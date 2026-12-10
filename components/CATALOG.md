@@ -7,7 +7,7 @@
 
 | 目录 | 数量 | 内容 |
 |---|---|---|
-| `components/kernel/` | 7 | `kernel` / `timer` / `cpu-arm64` / `exception-arm64` / `irq` / `pmm` / `mmu-arm64` |
+| `components/kernel/` | 8 | `kernel` / `timer` / `cpu-arm64` / `exception-arm64` / `irq` / `pmm` / `mmu-arm64` / `process` |
 | `components/boot/` | 6 | `boot-uefi` / `boot-multiboot` / `boot-uboot` / `boot-opensbi` / `boot-stm32` / `boot-arm64-virt` |
 | `components/runtime/` | 6 | `runtime-c` / `loader-elf` / `context-x86` / `context-arm64` / `context-riscv64` / `context-armv7m` |
 | `components/core/` | 4 | `sched` / `sched-rust` / `paging` / `paging-rust` |
@@ -18,7 +18,7 @@
 
 | 目录 | 放什么 | 不是 what |
 |---|---|---|
-| `components/kernel/` | 特权内核机制：`kernel`（kernel.v1）、`timer`（timer.v1）、`cpu-arm64`（cpu.v1）、`exception-arm64`（exception.v1）、`irq`（irq.v1）、`pmm`（pmm.v1）、`mmu-arm64`（mmu.v1） | 不是可替换的教学策略 |
+| `components/kernel/` | 特权内核机制：`kernel`（kernel.v1）、`timer`（timer.v1）、`cpu-arm64`（cpu.v1）、`exception-arm64`（exception.v1）、`irq`（irq.v1）、`pmm`（pmm.v1）、`mmu-arm64`（mmu.v1）、`process`（process.v1） | 不是可替换的教学策略 |
 | `components/core/` | 可替换、可教学的 OS 策略：`sched`、`paging`（及 Rust 版） | 不是内核本体，不实现 kernel.v1 |
 
 - `timer` 只产生 tick，`sched` 只决定下一个任务，职责不重复；
@@ -49,6 +49,7 @@
 | `irq` | `kernel/` | kernel | IRQ 注册、分发、使能和 EOI |
 | `pmm` | `kernel/` | kernel | 128 MiB 位图物理页分配 |
 | `mmu-arm64` | `kernel/` | kernel | AArch64 stage-1 identity mapping |
+| `process` | `kernel/` | kernel | PID、内核栈、用户栈、trap frame |
 | `runtime-c` | `runtime/` | runtime | freestanding C runtime（mem/string） |
 | `loader-elf` | `runtime/` | runtime | ELF64 PT_LOAD 加载器（0x48000000 用户区） |
 | `context-x86` | `runtime/` | runtime | x86_64 协作式上下文（planned） |

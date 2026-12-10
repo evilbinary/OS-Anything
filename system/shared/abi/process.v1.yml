@@ -1,0 +1,80 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: MIT
+# Date: 2026-12-10
+
+apiVersion: osa/v0
+kind: Interface
+id: process.v1
+version: 1.0.0
+status: draft
+summary: 最小进程表。管理 PID、内核栈、用户栈和 trap frame；本版本共享内核页表。
+
+types:
+  pid:
+    kind: alias
+    of: i32
+
+methods:
+  - name: process_init
+    summary: 清空进程表，当前 PID 置 0。
+    inputs: []
+    output: i32
+    side_effects: none
+
+  - name: process_create
+    summary: 创建一个 EL0 进程，返回 PID。
+    inputs:
+      - { name: entry, type: "void (*)(void *)" }
+      - { name: arg, type: "void *" }
+      - { name: user_stack_top, type: "void *" }
+      - { name: kernel_stack, type: "void *" }
+      - { name: kernel_stack_size, type: "unsigned long" }
+    output: i32
+    side_effects: none
+    invariants:
+      - entry 必须是已加载的用户地址
+      - PID 从 1 开始；失败返回负错误码
+    errors: [OA_EINVAL, OA_ENOSPC]
+
+  - name: process_frame
+    summary: 返回 PID 当前的 trap frame。
+    inputs:
+      - { name: pid, type: pid }
+    output: "void *"
+    side_effects: none
+    invariants:
+      - PID 不存在时返回 NULL
+
+  - name: process_set_frame
+    summary: 保存 PID 最新的 trap frame。
+    inputs:
+      - { name: pid, type: pid }
+      - { name: frame, type: "void *" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: process_current
+    summary: 返回当前 PID；没有进程时返回 0。
+    inputs: []
+    output: pid
+    side_effects: none
+
+  - name: process_set_current
+    summary: 设置当前 PID。
+    inputs:
+      - { name: pid, type: pid }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: process_count
+    summary: 返回已创建进程数。
+    inputs: []
+    output: i32
+    side_effects: none
+
+compatibility:
+  abi: function-call
+  languages: [c]

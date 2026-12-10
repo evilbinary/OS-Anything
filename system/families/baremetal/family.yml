@@ -18,6 +18,7 @@ interfaces:
   pmm: pmm.v1
   mmu: mmu.v1
   loader: loader.v1
+  process: process.v1
   sched: sched.v1
   timer: timer.v1
   context: context.v1

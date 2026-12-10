@@ -13,8 +13,9 @@ static long oa_syscall(long nr, long arg) {
 }
 
 void _start(void) {
-    oa_syscall(0, (long)"hello from EL0\n");
-    oa_syscall(1, 0);
     for (;;) {
+        oa_syscall(2, 0);
+        for (volatile int i = 0; i < 100000; i++) {
+        }
     }
 }

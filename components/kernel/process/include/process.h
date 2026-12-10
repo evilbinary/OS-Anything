@@ -1,0 +1,25 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: MIT
+ * Date: 2026-12-10
+ */
+
+#ifndef OA_PROCESS_H
+#define OA_PROCESS_H
+
+typedef int oa_pid_t;
+
+int process_init(void);
+oa_pid_t process_create(void (*entry)(void *),
+                        void *arg,
+                        void *user_stack_top,
+                        void *kernel_stack,
+                        unsigned long kernel_stack_size);
+void *process_frame(oa_pid_t pid);
+int process_set_frame(oa_pid_t pid, void *frame);
+oa_pid_t process_current(void);
+int process_set_current(oa_pid_t pid);
+int process_count(void);
+
+#endif

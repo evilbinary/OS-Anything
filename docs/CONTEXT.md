@@ -236,4 +236,7 @@ v2 再讨论：
 
 `loader.v1` + `loader-elf` 已把用户 ELF 放到 0x48000000，`exception_frame_create_user`
 从 EL0 进入，`svc #0` 通过 `svc_entry` 回到内核打印；这是最小用户态闭环。
-多进程地址空间、POSIX syscall、文件/网络还没接。
+
+`process.v1` + `process` 已创建 PID、独立用户栈和内核栈；定时器 IRQ 从 EL0
+进入 `irq_common`，保存/恢复 `SP_EL0`，在两个进程间抢占切换。当前进程共享
+同一个地址空间，per-process `TTBR0`、`fork/exec/wait` 和 POSIX syscall 还没接。

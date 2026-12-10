@@ -73,7 +73,7 @@ void *exception_frame_create_user(void (*entry)(void *),
 
     frame[0] = (unsigned long)arg;        /* x0 */
     frame[31] = (unsigned long)entry;     /* ELR_EL1 */
-    frame[32] = 0x80;                     /* EL0t, IRQ masked */
+    frame[32] = 0x0;                      /* EL0t, IRQ enabled */
     frame[33] = ((unsigned long)user_stack + user_stack_size) & ~15UL;
     return frame;
 }

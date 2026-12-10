@@ -15,31 +15,20 @@
 #include "pmm.h"
 #include "mmu.h"
 #include "loader.h"
+#include "process.h"
 #include "timer_arm_generic.h"
-
-extern char __kernel_end[];
-extern const unsigned char oa_user_elf[];
-extern const unsigned long oa_user_elf_size;
 
 #define OA_TASKS 2
 #define OA_STACK_SIZE 8192
 #define OA_TICKS 8
 
-static unsigned char g_stacks[OA_TASKS][OA_STACK_SIZE] __attribute__((aligned(16)));
-static unsigned char g_user_kstack[OA_STACK_SIZE] __attribute__((aligned(16)));
-static oa_task_t g_tasks[OA_TASKS];
-static void *g_frames[OA_TASKS];
-static int g_current = -1;
+extern char __kernel_end[];
+extern const unsigned char oa_user_elf[];
+extern const unsigned long oa_user_elf_size;
 
-static void task_entry(void *arg) {
-    int id = (int)(unsigned long)arg;
-    for (;;) {
-        uart_puts(id == 0 ? "[A] tick " : "[B] tick ");
-        uart_putu(timer_ticks());
-        uart_putc('\n');
-        cpu_wfi();
-    }
-}
+static unsigned char g_user_kstack[OA_TASKS][OA_STACK_SIZE] __attribute__((aligned(16)));
+static oa_task_t g_tasks[OA_TASKS];
+static unsigned long long g_user_tick[8];
 
 static void on_tick(void *arg) {
     (void)arg;
@@ -48,38 +37,27 @@ static void on_tick(void *arg) {
 void *svc_entry(void *frame) {
     unsigned long *f = (unsigned long *)frame;
     unsigned long nr = f[0];
+
     if (nr == 0) {
         uart_puts((const char *)f[1]);
         f[0] = 0;
     } else if (nr == 1) {
         uart_puts("[oa] user exit\n");
         cpu_halt();
+    } else if (nr == 2) {
+        int pid = process_current();
+        unsigned long long tick = timer_ticks();
+        if (pid > 0 && pid < 8 && g_user_tick[pid] != tick) {
+            g_user_tick[pid] = tick;
+            uart_puts("[pid ");
+            uart_putu((unsigned long long)pid);
+            uart_puts("] EL0\n");
+        }
+        f[0] = 0;
     } else {
         f[0] = (unsigned long)-1;
     }
     return frame;
-}
-
-static void run_user(void) {
-    exception_irq_disable();
-    oa_loaded_image_t img;
-    if (loader_load(oa_user_elf, oa_user_elf_size, &img) != 0) {
-        uart_puts("[oa] loader_load failed\n");
-        cpu_halt();
-    }
-    uart_puts("[oa] ELF entry=");
-    uart_putu(img.entry);
-    uart_puts(", segments=");
-    uart_putu((unsigned long long)img.segments);
-    uart_putc('\n');
-
-    void *frame = exception_frame_create_user((void (*)(void *))img.entry,
-                                              0,
-                                              g_user_kstack,
-                                              sizeof(g_user_kstack),
-                                              (void *)0x48200000UL,
-                                              0x100000UL);
-    exception_resume(frame);
 }
 
 void *irq_entry(void *frame) {
@@ -93,18 +71,21 @@ void *irq_entry(void *frame) {
 
     if (timer_ticks() >= OA_TICKS) {
         uart_puts("[oa] done\n");
-        run_user();
+        cpu_halt();
     }
 
-    if (g_current >= 0) {
-        g_frames[g_current] = frame;
+    int cur = process_current();
+    if (cur > 0) {
+        process_set_frame(cur, frame);
     }
 
-    sched_on_tick((int)timer_ticks(), g_current);
-    int next = sched_pick_next((int)timer_ticks(), g_current);
+    int cur_task = cur > 0 ? cur - 1 : -1;
+    sched_on_tick((int)timer_ticks(), cur_task);
+    int next = sched_pick_next((int)timer_ticks(), cur_task);
     if (next >= 0) {
-        g_current = next;
-        return g_frames[next];
+        int pid = next + 1;
+        process_set_current(pid);
+        return process_frame(pid);
     }
     return frame;
 }
@@ -153,6 +134,21 @@ void kernel_main(void) {
     uart_putu(mmu_translate((unsigned long)p0));
     uart_putc('\n');
 
+    oa_loaded_image_t image;
+    if (loader_load(oa_user_elf, oa_user_elf_size, &image) != 0) {
+        uart_puts("[oa] loader_load failed\n");
+        cpu_halt();
+    }
+    uart_puts("[oa] ELF entry=");
+    uart_putu(image.entry);
+    uart_puts(", segments=");
+    uart_putu((unsigned long long)image.segments);
+    uart_putc('\n');
+
+    if (process_init() != 0) {
+        uart_puts("[oa] process_init failed\n");
+        cpu_halt();
+    }
     for (int i = 0; i < OA_TASKS; i++) {
         g_tasks[i].id = i;
         g_tasks[i].arrival = 0;
@@ -161,11 +157,20 @@ void kernel_main(void) {
         g_tasks[i].started = 0;
         g_tasks[i].first_run = 0;
         g_tasks[i].completion = 0;
-        g_frames[i] = exception_frame_create(task_entry,
-                                             (void *)(unsigned long)i,
-                                             g_stacks[i],
-                                             sizeof(g_stacks[i]));
+
+        void *user_top = (void *)(0x48300000UL + (unsigned long)i * 0x80000UL);
+        if (process_create((void (*)(void *))image.entry,
+                           0,
+                           user_top,
+                           g_user_kstack[i],
+                           sizeof(g_user_kstack[i])) < 0) {
+            uart_puts("[oa] process_create failed\n");
+            cpu_halt();
+        }
     }
+    uart_puts("[oa] processes=");
+    uart_putu((unsigned long long)process_count());
+    uart_putc('\n');
 
     sched_init(g_tasks, OA_TASKS);
     timer_init(4);
@@ -178,7 +183,7 @@ void kernel_main(void) {
     }
 
     exception_set_dispatch(irq_entry);
-    uart_puts("[oa] timer IRQ 4 Hz, scheduling A/B\n");
+    uart_puts("[oa] timer IRQ 4 Hz, scheduling user processes\n");
     exception_irq_enable();
 
     cpu_halt();

@@ -86,6 +86,7 @@ teaching:
 | `irq` | `irq.v1` | 否 | `role: kernel`，IRQ 注册 / 分发 / EOI |
 | `pmm` | `pmm.v1` | 否 | `role: kernel`，位图物理页分配 |
 | `mmu-arm64` | `mmu.v1` | 否 | `role: kernel`，AArch64 identity mapping |
+| `process` | `process.v1` | 否 | `role: kernel`，PID / 栈 / trap frame |
 | `gic-v2` | `irq-controller.v1` | 否 | `role: driver`，GICv2 |
 | `timer-arm-generic` | - | 否 | `role: driver`，ARM generic timer / PPI 30 |
 | `context-x86` | `context.v1` | 否 | `role: runtime`，x86_64 上下文（planned） |
@@ -96,7 +97,7 @@ teaching:
 `role` 区分：
 
 - `runtime`：sched / paging / runtime-c / loader-elf / context-*；
-- `kernel`：kernel / timer / cpu-arm64 / exception-arm64 / irq / pmm / mmu-arm64；
+- `kernel`：kernel / timer / cpu-arm64 / exception-arm64 / irq / pmm / mmu-arm64 / process；
 - `driver`：gic-v2 / timer-arm-generic / virtio-* / ...；
 - `boot`：boot-uefi / multiboot / uboot / opensbi / stm32 / arm64-virt；
 - 只有带 `teaching` 的组件会出现在 `osa list`。
