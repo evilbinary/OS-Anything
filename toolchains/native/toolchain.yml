@@ -1,0 +1,15 @@
+apiVersion: osa/v0
+kind: Toolchain
+id: native
+version: 0.1.0
+
+language: c
+
+build:
+  system: yymake
+  command: ya -b
+  test: ya -t
+
+ui:
+  framework: yui
+  entry: ui/main.json

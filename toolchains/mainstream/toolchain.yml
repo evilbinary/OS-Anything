@@ -1,0 +1,15 @@
+apiVersion: osa/v0
+kind: Toolchain
+id: mainstream
+version: 0.1.0
+
+language: c
+
+build:
+  system: make
+  command: make
+  test: make test
+
+ui:
+  framework: lvgl
+  entry: ui/main.c

@@ -1,0 +1,15 @@
+# docs/system/
+
+`microkernel` family 的深设计。这里的文档不描述整个 OS-Anything，只描述一个 family。
+
+| 文件 | 内容 |
+|---|---|
+| `KERNEL.md` | 能力制微内核：对象、能力、IPC、调度、内存、HAL、驱动模型 |
+| `HARDWARE.md` | 硬件适配：引导路径、支持分级、驱动路线、移植清单 |
+| `PROTOCOL.md` | in-OS Agent 协议（`oa/0`）：能力、租约、证据、审计 |
+
+规则：
+
+- 其他 family（`sim`、`unikernel`、`RTOS`）各写各的，不共用这里的实现细节。
+- 跨 family 的接口放 `system/shared/abi/`，不放这里。
+- 文档里的 `seed` 一词若出现，指教学单元；内核本身属于 `system/families/microkernel/`。

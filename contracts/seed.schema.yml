@@ -1,0 +1,129 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://os-anything.dev/contracts/seed.schema.yml
+title: Seed
+description: 一个最小可运行教学单元。
+type: object
+additionalProperties: false
+required:
+  - apiVersion
+  - kind
+  - id
+  - version
+  - language
+  - targets
+  - provides
+  - concepts
+  - blank
+  - verify
+properties:
+  apiVersion:
+    const: osa/v0
+  kind:
+    const: Seed
+  id:
+    type: string
+    pattern: ^[a-z][a-z0-9-]*$
+  version:
+    type: string
+    pattern: ^\d+\.\d+\.\d+$
+  language:
+    enum: [rust, c, cpp]
+  targets:
+    type: array
+    minItems: 1
+    items:
+      enum: [host, qemu, metal]
+  provides:
+    type: array
+    items:
+      type: string
+  requires:
+    type: array
+    items:
+      type: string
+  toolchains:
+    type: array
+    description: 兼容的工具链预设；省略表示所有与 language 匹配的预设都可用。
+    items:
+      type: string
+  concepts:
+    type: array
+    minItems: 1
+    items:
+      type: object
+      additionalProperties: false
+      required: [id, name]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        prerequisites:
+          type: array
+          items:
+            type: string
+  blank:
+    type: object
+    additionalProperties: false
+    required: [file]
+    properties:
+      file:
+        type: string
+      symbols:
+        type: array
+        items:
+          type: string
+      baseline:
+        type: string
+  difficulty:
+    type: object
+    additionalProperties:
+      type: object
+      additionalProperties: false
+      properties:
+        workload:
+          type: string
+        budget:
+          type: object
+  verify:
+    type: object
+    additionalProperties: false
+    required: [suites]
+    properties:
+      suites:
+        type: array
+        minItems: 1
+        items:
+          type: object
+          additionalProperties: false
+          required: [id, workload]
+          properties:
+            id:
+              type: string
+            workload:
+              type: string
+            concepts:
+              type: array
+              items:
+                type: string
+            budget:
+              type: object
+              additionalProperties:
+                type: string
+      seeds:
+        type: array
+        items:
+          type: integer
+      holdout:
+        type: integer
+        minimum: 0
+      evidence:
+        type: array
+        items:
+          type: string
+  hints:
+    type: object
+    additionalProperties:
+      type: object
+      additionalProperties:
+        type: string

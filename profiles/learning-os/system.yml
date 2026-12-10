@@ -1,0 +1,25 @@
+apiVersion: osa/v0
+kind: System
+metadata:
+  name: learning-os
+  version: 0.1.0
+  channel: stable
+  description: 只读论文、做笔记、每天复习。
+
+family: sim@0.1
+target: host
+toolchain: native
+
+components:
+  sched: seeds/sched@0.1.0
+  paging: seeds/paging@0.1.0
+
+services: []
+apps: []
+
+policy:
+  network: deny
+  files: []
+
+build:
+  reproducible: true

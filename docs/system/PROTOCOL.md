@@ -1,7 +1,7 @@
 # OS-Anything Agent Protocol（oa/0）
 
 状态：草案
-用途：Forge / Tutor / Runtime 的 Agent 接口；也是应用与系统服务之间的高层协议
+用途：microkernel family 内 Agent 与系统服务的接口；harness/teach 也可复用其语义
 传输：JSON-RPC 2.0 over OA IPC 端点；开发机可用 UDS/TCP 桥
 端点：由 `policy`/命名服务返回的能力端点，不是全局路径
 编码：UTF-8 JSON；大对象用内容哈希引用，不内联

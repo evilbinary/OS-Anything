@@ -1,0 +1,60 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://os-anything.dev/contracts/system.schema.yml
+title: System
+description: 一个具体系统的定义。选 family、seeds、apps、policy、target。
+type: object
+additionalProperties: false
+required:
+  - apiVersion
+  - kind
+  - metadata
+  - family
+  - target
+properties:
+  apiVersion:
+    const: osa/v0
+  kind:
+    const: System
+  metadata:
+    type: object
+    additionalProperties: false
+    required: [name, version]
+    properties:
+      name:
+        type: string
+        pattern: ^[a-z][a-z0-9-]*$
+      version:
+        type: string
+        pattern: ^\d+\.\d+\.\d+$
+      channel:
+        enum: [stable, beta, edge]
+      description:
+        type: string
+  family:
+    type: string
+  target:
+    enum: [host, qemu, metal]
+  toolchain:
+    type: string
+    description: 选哪个工具链预设；省略时用 family 的默认预设。
+  hardware:
+    type: object
+    additionalProperties: true
+  components:
+    type: object
+    additionalProperties:
+      type: string
+  services:
+    type: array
+    items:
+      type: string
+  apps:
+    type: array
+    items:
+      type: string
+  policy:
+    type: object
+    additionalProperties: true
+  build:
+    type: object
+    additionalProperties: true

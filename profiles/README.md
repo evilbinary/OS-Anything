@@ -1,0 +1,30 @@
+# profiles/
+
+具体系统的定义。一个 profile 只描述“这次要拼一个什么 OS”，不写实现。
+
+```yaml
+apiVersion: osa/v0
+kind: System
+metadata:
+  name: learning-os
+  version: 0.1.0
+family: sim@0.1
+target: host
+components:
+  sched: seeds/sched@0.1.0
+  paging: seeds/paging@0.1.0
+services: []
+apps: []
+policy:
+  network: deny
+```
+
+规则：
+
+- `family` 决定架构（sim / microkernel / …）。
+- `components` 选择 seed 版本；一个接口只能有一个 provider（v0.1）。
+- `target` 决定跑在哪：`host` / `qemu` / `metal`。
+- `policy` 决定能力边界（网络、文件、屏幕、麦克风）。
+- `osa compose` 会检查 family 接口、seed provides、版本、target、ABI。
+
+v0.1 只有 `learning-os`。第二个 profile 建议做 `dev-os`，用来验证“同底座、不同变体”。

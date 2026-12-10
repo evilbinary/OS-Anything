@@ -1,0 +1,63 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://os-anything.dev/contracts/hub.schema.yml
+title: HubEntry
+description: OSHub 的注册表条目。源码优先，镜像可选。
+type: object
+additionalProperties: false
+required:
+  - apiVersion
+  - kind
+  - id
+  - version
+  - provides
+  - targets
+  - concepts
+  - license
+  - tarball
+  - signature
+properties:
+  apiVersion:
+    const: osa/v0
+  kind:
+    enum: [Seed, System, Component]
+  id:
+    type: string
+  version:
+    type: string
+  provides:
+    type: array
+    items:
+      type: string
+  requires:
+    type: array
+    items:
+      type: string
+  targets:
+    type: array
+    items:
+      enum: [host, qemu, metal]
+  language:
+    enum: [rust, c, cpp]
+  concepts:
+    type: array
+    items:
+      type: string
+  prerequisites:
+    type: array
+    items:
+      type: string
+  difficulty:
+    enum: [easy, medium, hard]
+  estimated_minutes:
+    type: integer
+    minimum: 1
+  license:
+    type: string
+  repo:
+    type: string
+  tarball:
+    type: string
+  signature:
+    type: string
+  verified:
+    type: boolean

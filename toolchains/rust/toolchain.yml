@@ -1,0 +1,15 @@
+apiVersion: osa/v0
+kind: Toolchain
+id: rust
+version: 0.1.0
+
+language: rust
+
+build:
+  system: cargo
+  command: cargo build --release
+  test: cargo test
+
+ui:
+  framework: slint
+  entry: ui/main.slint

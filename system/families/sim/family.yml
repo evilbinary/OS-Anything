@@ -1,0 +1,20 @@
+apiVersion: osa/v0
+kind: SystemFamily
+id: sim
+version: 0.1.0
+
+abi: sim-call.v1
+boot: host
+targets: [host]
+
+interfaces:
+  sched: sched.v1
+  paging: vm.paging.v1
+  fs: fs.v1
+
+toolchains: [native, mainstream, rust]
+
+constraints:
+  mmu: emulated
+  smp: single
+  posix: none

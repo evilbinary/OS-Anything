@@ -1,0 +1,49 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://os-anything.dev/contracts/verify.schema.yml
+title: VerifyResult
+description: 一次验证的结构化结果。必须带证据，不允许裸 pass/fail。
+type: object
+additionalProperties: false
+required:
+  - apiVersion
+  - run_id
+  - ok
+  - suites
+properties:
+  apiVersion:
+    const: osa/v0
+  run_id:
+    type: string
+  seed:
+    type: string
+  ok:
+    type: boolean
+  suites:
+    type: array
+    minItems: 1
+    items:
+      type: object
+      additionalProperties: false
+      required: [id, ok]
+      properties:
+        id:
+          type: string
+        kind:
+          enum: [unit, property, benchmark, boot, holdout]
+        ok:
+          type: boolean
+        metrics:
+          type: object
+          additionalProperties: true
+        evidence:
+          type: array
+          items:
+            type: string
+        concepts:
+          type: array
+          items:
+            type: string
+        message:
+          type: string
+  next:
+    type: string

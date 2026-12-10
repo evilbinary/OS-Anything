@@ -1,0 +1,48 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://os-anything.dev/contracts/family.schema.yml
+title: SystemFamily
+description: 一种 OS 实现。声明它接受哪些接口、支持哪些目标。
+type: object
+additionalProperties: false
+required:
+  - apiVersion
+  - kind
+  - id
+  - version
+  - abi
+  - boot
+  - targets
+  - interfaces
+properties:
+  apiVersion:
+    const: osa/v0
+  kind:
+    const: SystemFamily
+  id:
+    type: string
+    pattern: ^[a-z][a-z0-9-]*$
+  version:
+    type: string
+    pattern: ^\d+\.\d+\.\d+$
+  abi:
+    type: string
+  boot:
+    enum: [host, uefi, uboot, opensbi]
+  targets:
+    type: array
+    minItems: 1
+    items:
+      enum: [host, qemu, metal]
+  interfaces:
+    type: object
+    minProperties: 1
+    additionalProperties:
+      type: string
+  toolchains:
+    type: array
+    description: 这个 family 能接受哪些工具链预设。
+    items:
+      type: string
+  constraints:
+    type: object
+    additionalProperties: true

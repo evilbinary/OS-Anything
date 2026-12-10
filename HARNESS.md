@@ -1,0 +1,116 @@
+# HARNESS
+
+> `osa` 的方法论与命令契约。所有实现（CLI / REPL / MCP）共用这一套语义。
+
+## 七条不变量
+
+1. **所有命令可 JSON 化。** 人类看彩色，Agent 看 `--json`；两者调用同一套后端。
+2. **每次运行有 `run_id`。** `run` 产生 `runs/<run_id>/`，`verify --run <id>` 可复现。
+3. **没有隐藏状态。** `.osa/` 可读、可删、可重建；代码历史交给 git，不自己造 undo。
+4. **验证必须有证据。** `verify` 返回测试、指标、trace、diff；不给裸 pass/fail。
+5. **提示分层且记录。** `hint --level 1|2|3`，使用次数进入掌握度，不白给答案。
+6. **组装必须查契约。** `compose` 检查 `provides/requires`、版本、target、ABI；不兼容就拒绝。
+7. **失败要响。** 缺 QEMU、缺工具链、seed 不兼容，直接报错并给修复命令；不静默降级。
+
+## 命令分组
+
+| 组 | 命令 | 说明 |
+|---|---|---|
+| 发现 | `osa list` / `osa info <seed>` / `osa toolchains` | 本地 seeds + toolchains +（以后）hub |
+| 初始化 | `osa init <seed> --dir <path> --toolchain <id>` | 复制 seed、git init、写 `.osa/state.yml` |
+| 循环 | `osa build` / `run` / `verify` | 构建、运行、验证 |
+| 教学 | `osa status` / `hint` / `explain` | 进度、提示、复盘 |
+| 变更 | `osa diff` / `reset` | git diff / git checkout |
+| 组装 | `osa compose <system.yml> [--toolchain <id>]` | family + toolchain + seeds → 系统 |
+| 比较 | `osa compare <a> <b>` | 同 workload 对比 family/profile |
+| 分发 | `osa publish` / `install` | v0.5，接 OSHub |
+
+## JSON 信封
+
+```json
+{
+  "ok": true,
+  "command": "build",
+  "run_id": "run_01J...",
+  "seed": "paging@0.1.0",
+  "target": "sim",
+  "data": {},
+  "error": null,
+  "next": "run"
+}
+```
+
+错误：
+
+```json
+{
+  "ok": false,
+  "command": "build",
+  "run_id": null,
+  "error": {
+    "code": "OA_TOOLCHAIN_MISSING",
+    "message": "cargo not found",
+    "fix": "run `osa doctor` or install Rust"
+  }
+}
+```
+
+## 退出码
+
+| code | 含义 |
+|---|---|
+| 0 | 成功 |
+| 2 | 参数/契约错误 |
+| 3 | 构建失败 |
+| 4 | 运行失败 |
+| 5 | 验证失败 |
+| 6 | 环境缺失 |
+| 7 | 不兼容/冲突 |
+
+## 目录约定
+
+```
+<project>/
+├─ seed.yml              # 或 system.yml
+├─ seed.lock.yml         # 生成
+├─ .osa/
+│  ├─ state.yml          # 进度、hint 次数、最近 run
+│  └─ events.jsonl       # 教学事件
+├─ runs/<run_id>/
+│  ├─ serial.log
+│  ├─ trace.json
+│  └─ verify.json
+├─ build/
+└─ src/ tests/ guides/
+```
+
+代码历史用 git；`.osa/` 只放 harness 状态。
+
+## 验证套件
+
+| kind | 在哪跑 | 用途 |
+|---|---|---|
+| `unit` | 宿主 | 纯函数/数据结构 |
+| `property` | 宿主或 sim | 不变量（无饥饿、守恒） |
+| `benchmark` | sim/qemu | 吞吐、延迟、公平性、能耗 |
+| `boot` | qemu/metal | 能启动、服务就绪 |
+| `holdout` | sim/qemu | 未见场景，防过拟合 |
+
+每条结果包含：`id`、`ok`、`metrics`、`evidence`、`concepts`。
+
+## 组合规则
+
+- 一个接口在一个 system 里只能有一个 provider（v0.1）。
+- `provides` 必须覆盖 family 的 `interfaces`，否则拒绝。
+- `toolchain` 必须被 family 接受，且 `toolchain.language` 与 seed 的 `language` 匹配。
+- toolchain 的模板/构建适配器必须存在；没有就拒绝，不静默换。
+- `targets` 必须覆盖 system 的 `target`。
+- ABI major 必须一致。
+- `compose` 生成 `system.lock.yml`，记录精确版本与哈希。
+
+## 教学规则
+
+- `status` 报概念缺口，不只报测试数。
+- `hint` 先给 nudge，再给 concept，最后才给 pseudocode。
+- `explain` 要求用户/Agent 复述；Tutor 对照概念图找缺口。
+- 掌握度从事件推导：build/run/verify/hint/diff/explain。

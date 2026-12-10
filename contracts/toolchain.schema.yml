@@ -1,0 +1,47 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://os-anything.dev/contracts/toolchain.schema.yml
+title: Toolchain
+description: 语言 + 构建系统 + 应用框架的组合预设。
+type: object
+additionalProperties: false
+required:
+  - apiVersion
+  - kind
+  - id
+  - version
+  - language
+  - build
+  - ui
+properties:
+  apiVersion:
+    const: osa/v0
+  kind:
+    const: Toolchain
+  id:
+    type: string
+    pattern: ^[a-z][a-z0-9-]*$
+  version:
+    type: string
+    pattern: ^\d+\.\d+\.\d+$
+  language:
+    enum: [c, rust, cpp]
+  build:
+    type: object
+    additionalProperties: false
+    required: [system, command]
+    properties:
+      system:
+        enum: [yymake, cmake, meson, cargo, make]
+      command:
+        type: string
+      test:
+        type: string
+  ui:
+    type: object
+    additionalProperties: false
+    required: [framework]
+    properties:
+      framework:
+        enum: [yui, lvgl, slint, webview, console]
+      entry:
+        type: string

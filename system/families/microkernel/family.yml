@@ -1,0 +1,22 @@
+apiVersion: osa/v0
+kind: SystemFamily
+id: microkernel
+version: 0.1.0
+
+abi: oa-ipc.v1
+boot: uefi
+targets: [qemu, metal]
+
+interfaces:
+  sched: sched.v1
+  paging: vm.paging.v1
+  block: block.v1
+  fs: fs.v1
+
+toolchains: [native]
+# rust: ABI 绑定 + no_std runtime 就绪后再加入
+
+constraints:
+  mmu: required
+  smp: optional
+  posix: none

@@ -1,7 +1,7 @@
 # 硬件适配与可移植性
 
 版本：v0.1
-适用：**Seed OS** 的硬件层。Forge 负责把个人 Spec 映射到目标硬件；
+适用：**microkernel family** 的硬件层。profile/harness 负责把系统映射到目标硬件；
 本文定义“适配任何硬件”在 Seed 里的真实含义、接口、顺序与验收标准。
 
 ---
