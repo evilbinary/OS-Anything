@@ -3,7 +3,7 @@ kind: Interface
 id: context.v1
 version: 1.0.0
 status: draft
-summary: 执行上下文。保存/恢复一个执行流的 CPU 状态；不负责调度策略、地址空间和 IPC。
+summary: 执行上下文。保存/恢复一个执行流的 CPU 状态；不负责调度策略、地址空间和 IPC。可移植到 x86_64 / arm64 / riscv64 / armv7-m。
 
 types:
   context:
@@ -52,7 +52,7 @@ methods:
     output: i32
     side_effects: none
     invariants:
-      - stack 必须按 16 字节对齐（x86_64）或 8 字节对齐（ARM）
+      - stack 必须按架构 ABI 对齐：x86_64 / arm64 / riscv64 为 16 字节，armv7-m 为 8 字节
       - stack_size >= 4096，且栈内存在上下文生命周期内有效
       - flags 不支持时返回 OA_ENOTSUP
       - 成功时 *out 非空；失败时不修改 *out
@@ -99,7 +99,7 @@ methods:
     output: "unsigned long"
     side_effects: none
     invariants:
-      - OA_CONTEXT_CAP_FPU 表示切换时保存完整 FPU/SIMD 状态
+      - OA_CONTEXT_CAP_FPU 表示切换时保存架构要求的 FPU/SIMD 状态
       - OA_CONTEXT_CAP_IRQ 表示支持中断上下文切换（v2）
       - OA_CONTEXT_CAP_ASPACE 表示上下文可绑定独立地址空间（v2）
 
@@ -116,7 +116,10 @@ methods:
 conformance:
   - context/init
   - context/create-invalid-stack
-  - context/switch-ab
+  - context/switch-ab-x86_64
+  - context/switch-ab-arm64
+  - context/switch-ab-riscv64
+  - context/switch-ab-armv7m
   - context/destroy-current-rejected
 
 compatibility:

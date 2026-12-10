@@ -3,8 +3,8 @@
 定位：**机制**，不是策略。`context.v1` 只负责保存/恢复一个执行流的 CPU 状态；
 调度策略属于 `sched.v1`，地址空间属于 `vm.paging.v1`，IPC 属于未来的 `ipc.v1`。
 
-目标：先支持 unikernel 的协作式双任务切换，再扩展到时钟中断抢占；
-x86_64 优先，Cortex-M 随后。
+目标：x86_64、ARM64、RISC-V 64 三条主线，Cortex-M 作为 MCU 分支。
+接口保持架构中立，寄存器差异放在 provider 的汇编实现里。
 
 ---
 
@@ -49,7 +49,22 @@ unsigned long context_stack_peak(oa_context_t ctx);
 #define OA_CONTEXT_ENOTSUP    (-95)
 ```
 
-## 2. 状态模型
+## 2. 架构矩阵
+
+| 架构 | 典型目标 | 必须保存 | 栈对齐 | 可选状态 | 地址空间 |
+|---|---|---|---|---|---|
+| x86_64 | qemu-q35 / PC | `rbx`、`rbp`、`r12`–`r15`、`rsp`、返回地址 | 16 | `rflags`、FPU/SIMD | `cr3`（v2） |
+| arm64 | qemu-virt / rpi5 | `x19`–`x28`、`x29`、`x30`、`sp` | 16 | `fpcr`/`fpsr`、`q8`–`q15` | `ttbr0`（v2） |
+| riscv64 | qemu-virt / visionfive2 | `ra`、`sp`、`s0`–`s11` | 16 | `fcsr`、`fs0`–`fs11` | `satp`（v2） |
+| armv7-m | stm32f407 | `r4`–`r11`、`psp`、`EXC_RETURN` | 8 | `s16`–`s31`、`fpscr` | 无（v1） |
+
+说明：
+
+- `gp` / `tp` 这类全局/每 hart 寄存器不在 v1 上下文里切换；
+- 用户态/内核态切换、异常帧属于 v2；
+- 地址空间切换只在 `OA_CONTEXT_CAP_ASPACE` 实现里做。
+
+## 3. 状态模型
 
 ```
 uninitialized
@@ -69,7 +84,7 @@ context_create ──► ready ── 首次 switch ──► trampoline ──�
 - `context_destroy()` 只能回收已停止、非当前、非 root 的上下文。
 - 上下文对象由 provider 从静态池分配；栈由调用者提供，provider 不拥有栈。
 
-## 3. 切换语义
+## 4. 切换语义
 
 ```c
 /* A 执行流 */
@@ -86,21 +101,29 @@ context_switch(B);
 关键约束：
 
 - `context_switch()` 只能在普通执行流调用；v1 不支持中断上下文。
-- 实现必须保存 ABI 要求的 callee-saved 寄存器；调用者寄存器可以按 ABI 丢弃。
+- 实现必须保存目标架构 ABI 要求的 callee-saved 寄存器；调用者寄存器可以按 ABI 丢弃。
 - `context_caps()` 没有 `OA_CONTEXT_CAP_FPU` 时，不保证 FPU/SIMD 状态跨切换保留；
-  协作式切换发生在函数调用边界，普通 C 代码通常不依赖调用者保存的 XMM。
+  协作式切换发生在函数调用边界，普通 C 代码通常不依赖调用者保存的向量寄存器。
 - v1 单核、非线程安全；调用者负责串行化。
 - `entry` 不允许返回；需要结束时由上层调度器切换到下一个上下文并 `context_destroy()`。
 
-## 4. 栈契约
+## 5. 栈契约
 
 - `stack_size >= 4096`。
-- x86_64：栈顶按 16 字节对齐；ARM：8 字节对齐。
+- 栈顶对齐按架构 ABI：
+
+| 架构 | 对齐 |
+|---|---|
+| x86_64 | 16 |
+| arm64 | 16 |
+| riscv64 | 16 |
+| armv7-m | 8 |
+
 - 栈内存必须在上下文生命周期内有效；provider 不做 malloc。
 - provider 可在栈底放保护区，但 ABI 不暴露布局。
 - `context_stack_peak()` 返回高水位；不跟踪时返回 0。
 
-## 5. x86_64 实现提示
+## 6. x86_64 实现提示
 
 - SysV AMD64 callee-saved：`rbx`、`rbp`、`r12`–`r15`、`rsp`；返回地址在栈上。
 - 首次进入：在栈上构造 trampoline 返回地址和 `entry`/`arg`；
@@ -109,14 +132,32 @@ context_switch(B);
 - v1 不切 `cr3`；独立地址空间留给 `OA_CONTEXT_CAP_ASPACE`。
 - `context_switch()` 不关中断；v1 由调用者保证时钟中断不会触发调度。
 
-## 6. Cortex-M 实现提示
+## 7. ARM64 实现提示
+
+- AAPCS64 callee-saved：`x19`–`x28`、`x29`（FP）、`x30`（LR）、`sp`；栈 16 字节对齐。
+- 保存/恢复 `x19`–`x30` 和 `sp`；首次进入用 trampoline 设置 `x30` 和 `entry`/`arg`。
+- FP/SIMD：`q8`–`q15` 是 callee-saved 的低 64 位，`fpcr`/`fpsr` 按需保存；
+  由 `OA_CONTEXT_CAP_FPU` 报告。
+- EL1 协作式切换先做；用户态（EL0）通过异常帧返回，属于 v2。
+- `tpidr_el0`（TLS）和 `ttbr0_el1`（地址空间）不在 v1 切换。
+
+## 8. Cortex-M 实现提示
 
 - 任务使用 PSP，异常使用 MSP。
 - 协作式切换保存 `r4`–`r11`、`EXC_RETURN`、PSP；首次进入用 trampoline 设置 `LR`。
 - FPU 使用时保存 `s16`–`s31` 和 `FPSCR`，或依赖硬件 lazy stacking。
 - 抢占式切换走 PendSV，属于 v2。
 
-## 7. 与 sched 的关系
+## 9. RISC-V 实现提示
+
+- RV64（RV32 同理）callee-saved：`ra`、`sp`、`s0`–`s11`；栈 16 字节对齐。
+- 保存/恢复 `ra`、`sp`、`s0`–`s11`；首次进入用 trampoline 设置 `ra`。
+- `gp` 是全局指针，不切换；`tp` 是每 hart 的线程指针，v1 不按上下文切换。
+- FP：`f8`–`f9`、`f18`–`f27`（`fs0`–`fs11`）和 `fcsr` 按需保存；
+  由 `OA_CONTEXT_CAP_FPU` 报告。
+- S-mode 地址空间用 `satp`，v2 再切；中断抢占用 trap frame + `sstatus`，也属于 v2。
+
+## 10. 与 sched 的关系
 
 ```
 sched_pick_next(now, current) -> task_id
@@ -128,18 +169,21 @@ context_switch(tcb[task_id].context)
 - `context.v1` 只回答“怎么换过去”；
 - 未来的 `thread.v1` 把任务元数据、上下文和地址空间绑在一起。
 
-## 8. 验证计划
+## 11. 验证计划
 
 | 用例 | 期望 |
 |---|---|
 | `context/init` | `context_current() != NULL`，容量 >= 1 |
 | `context/create-invalid-stack` | 未对齐或 < 4 KiB 返回 `OA_CONTEXT_EINVAL` |
-| `context/switch-ab` | A/B 两个栈交替打印，串口输出 `A B A B ...` |
+| `context/switch-ab-x86_64` | A/B 交替打印，串口输出 `A B A B ...` |
+| `context/switch-ab-arm64` | 同上，QEMU `virt` |
+| `context/switch-ab-riscv64` | 同上，QEMU `virt` |
+| `context/switch-ab-armv7m` | 同上，QEMU `netduinoplus2` |
 | `context/destroy-current-rejected` | 返回 `OA_CONTEXT_EBUSY` |
 | `context/stack-peak` | 返回值 <= `stack_size` |
 | unikernel 集成 | UEFI 启动后从 boot 栈切到任务 A/B，再切回 boot |
 
-## 9. 版本边界
+## 12. 版本边界
 
 v1 只做：
 
@@ -150,7 +194,22 @@ v1 只做：
 
 v2 再讨论：
 
-- `context_switch_from_irq()` / PendSV 抢占；
-- `aspace` 绑定与 `cr3` 切换；
+- `context_switch_from_irq()` / PendSV / trap frame 抢占；
+- `aspace` 绑定与 `cr3` / `ttbr0` / `satp` 切换；
 - SMP 与 per-CPU current；
-- TLS（`fsbase`/`gsbase`）。
+- TLS（`fsbase`/`gsbase`、`tpidr_el0`、`tp`）。
+
+## 13. Provider 计划
+
+接口是同一个 `context.v1`，实现按架构拆成独立 component，避免汇编和
+架构头文件互相污染：
+
+| provider | 架构 | 状态 |
+|---|---|---|
+| `context-x86_64` | x86_64 | planned |
+| `context-arm64` | arm64 | planned |
+| `context-riscv64` | riscv64 | planned |
+| `context-armv7m` | arm | planned |
+
+每个 provider 声明 `provides: [context.v1]`、`architectures` 和对应的
+`toolchains`；family 的 `interfaces.context` 指向同一个 `context.v1`。
