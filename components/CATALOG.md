@@ -7,18 +7,18 @@
 
 | 目录 | 数量 | 内容 |
 |---|---|---|
-| `components/kernel/` | 2 | `kernel` / `timer` |
+| `components/kernel/` | 5 | `kernel` / `timer` / `cpu-arm64` / `exception-arm64` / `irq` |
 | `components/boot/` | 6 | `boot-uefi` / `boot-multiboot` / `boot-uboot` / `boot-opensbi` / `boot-stm32` / `boot-arm64-virt` |
 | `components/runtime/` | 5 | `runtime-c` / `context-x86` / `context-arm64` / `context-riscv64` / `context-armv7m` |
 | `components/core/` | 4 | `sched` / `sched-rust` / `paging` / `paging-rust` |
 | `components/services/` | 24 | init、vfs、net、ai 等系统服务 |
-| `components/drivers/` | 14 | virtio、nvme、ahci、e1000、stm32 等驱动 |
+| `components/drivers/` | 16 | virtio、nvme、ahci、e1000、gic-v2、timer-arm-generic 等驱动 |
 
 ## `kernel/` 与 `core/` 的边界
 
 | 目录 | 放什么 | 不是 what |
 |---|---|---|
-| `components/kernel/` | 特权内核机制：`kernel`（kernel.v1）、`timer`（timer.v1） | 不是可替换的教学策略 |
+| `components/kernel/` | 特权内核机制：`kernel`（kernel.v1）、`timer`（timer.v1）、`cpu-arm64`（cpu.v1）、`exception-arm64`（exception.v1）、`irq`（irq.v1） | 不是可替换的教学策略 |
 | `components/core/` | 可替换、可教学的 OS 策略：`sched`、`paging`（及 Rust 版） | 不是内核本体，不实现 kernel.v1 |
 
 - `timer` 只产生 tick，`sched` 只决定下一个任务，职责不重复；
@@ -44,6 +44,9 @@
 | `boot-stm32` | `boot/` | boot | Cortex-M4 向量表 / Reset_Handler / linker script |
 | `boot-arm64-virt` | `boot/` | boot | QEMU virt AArch64 启动 / PL011 / linker script |
 | `timer` | `kernel/` | kernel | tick 核心；handler 绑定 sched + context |
+| `cpu-arm64` | `kernel/` | kernel | AArch64 DAIF/WFI/屏障/计数器 |
+| `exception-arm64` | `kernel/` | kernel | AArch64 向量表 / exception frame / IRQ 开关 |
+| `irq` | `kernel/` | kernel | IRQ 注册、分发、使能和 EOI |
 | `runtime-c` | `runtime/` | runtime | freestanding C runtime（mem/string） |
 | `context-x86` | `runtime/` | runtime | x86_64 协作式上下文（planned） |
 | `context-arm64` | `runtime/` | runtime | AArch64 协作式上下文（experimental） |
@@ -52,17 +55,29 @@
 
 ## 任务切换组合
 
+抢占式（`raspi5-qemu`，ARM64）：
+
+```
+timer-arm-generic (IRQ 30)
+  └─ irq_dispatch → timer.timer_tick()
+       └─ exception-arm64 保存 trap frame
+            └─ irq_entry: intc_ack → irq_dispatch → sched_pick_next
+                 └─ 返回下一个 frame → eret
+```
+
+协作式（unikernel / sim）：
+
 ```
 timer.timer_tick()
-  └─ handler: sched.sched_on_tick(now, current)
-       └─ sched.sched_pick_next(now, current)
-            └─ context.context_switch(next)
+  └─ sched_on_tick → sched_pick_next
+       └─ context.context_switch(next)
 ```
 
 - `timer.v1` 只产生 tick，不决定切换给谁；
 - `sched.v1` 只决定下一个任务；
-- `context.v1` 只负责保存/恢复执行流；
-- `raspi5-qemu` profile 把三者组合在一起。
+- `context.v1` 负责协作式保存/恢复；
+- `exception.v1` 负责中断入口和 trap frame；
+- `irq.v1` / `gic-v2` 负责中断控制器和分发。
 
 ## 系统服务（`components/services/`，role: service）
 
@@ -86,6 +101,8 @@ timer.timer_tick()
 | `mmc` | block | `block.v1` | `dt:mmc` |
 | `usart-stm32` | serial | `console.v1` | `mmio:0x40004400` |
 | `gpio-stm32` | platform | `gpio.v1` | `mmio:0x40020000` |
+| `gic-v2` | platform | `irq-controller.v1` | `mmio:0x08000000` |
+| `timer-arm-generic` | platform | - | `dt:arm,armv8-timer` |
 
 ## 加组件的规则
 

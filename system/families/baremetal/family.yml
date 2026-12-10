@@ -14,9 +14,13 @@ targets: [metal, qemu]
 
 interfaces:
   console: console.v1
+  cpu: cpu.v1
   sched: sched.v1
   timer: timer.v1
   context: context.v1
+  exception: exception.v1
+  irq: irq.v1
+  irq-controller: irq-controller.v1
 
 toolchains: [arm-none-eabi, aarch64-none-elf]
 

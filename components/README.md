@@ -80,6 +80,11 @@ teaching:
 | `gpio-stm32` | `gpio.v1` | 否 | `role: driver`，GPIOA |
 | `runtime-c` | `runtime.c.v1` | 否 | `role: runtime`，freestanding C runtime |
 | `timer` | `timer.v1` | 否 | `role: kernel`，tick 核心 |
+| `cpu-arm64` | `cpu.v1` | 否 | `role: kernel`，DAIF / WFI / 屏障 / 计数器 |
+| `exception-arm64` | `exception.v1` | 否 | `role: kernel`，AArch64 向量表 / trap frame |
+| `irq` | `irq.v1` | 否 | `role: kernel`，IRQ 注册 / 分发 / EOI |
+| `gic-v2` | `irq-controller.v1` | 否 | `role: driver`，GICv2 |
+| `timer-arm-generic` | - | 否 | `role: driver`，ARM generic timer / PPI 30 |
 | `context-x86` | `context.v1` | 否 | `role: runtime`，x86_64 上下文（planned） |
 | `context-arm64` | `context.v1` | 否 | `role: runtime`，AArch64 上下文（experimental） |
 | `context-riscv64` | `context.v1` | 否 | `role: runtime`，RISC-V 64 上下文（planned） |
@@ -88,8 +93,9 @@ teaching:
 `role` 区分：
 
 - `runtime`：sched / paging / runtime-c / context-*；
-- `kernel`：kernel / timer；
-- `boot`：boot-uefi / multiboot / uboot / opensbi / stm32；
+- `kernel`：kernel / timer / cpu-arm64 / exception-arm64 / irq；
+- `driver`：gic-v2 / timer-arm-generic / virtio-* / ...；
+- `boot`：boot-uefi / multiboot / uboot / opensbi / stm32 / arm64-virt；
 - 只有带 `teaching` 的组件会出现在 `osa list`。
 
 先做一个组件，做到 4 个难度、完整 hint、完整 verify 报告，再做下一个。

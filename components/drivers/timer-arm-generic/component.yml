@@ -1,0 +1,37 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: MIT
+# Date: 2026-12-10
+
+apiVersion: osa/v0
+kind: Component
+id: timer-arm-generic
+role: driver
+version: 0.1.0
+status: experimental
+
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: [timer.v1, irq.v1, cpu.v1]
+
+protocol: platform
+matches:
+  - "dt:arm,armv8-timer"
+resources:
+  mmio: false
+  irq: 30
+  dma: false
+
+architectures: [arm64]
+
+implementations:
+  default:
+    source: src/timer_arm_generic.c
+    description: ARM generic physical timer (CNTP) + PPI 30
+
+build:
+  arm64:
+    include: [include]

@@ -1,0 +1,61 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: MIT
+# Date: 2026-12-10
+
+apiVersion: osa/v0
+kind: Interface
+id: irq-controller.v1
+version: 1.0.0
+status: draft
+summary: 中断控制器驱动接口。GIC/PLIC 等实现它，irq.v1 通过它完成 ACK/EOI 和使能。
+
+methods:
+  - name: intc_init
+    summary: 初始化中断控制器和 CPU 接口。
+    inputs: []
+    output: i32
+    side_effects: none
+    invariants:
+      - 成功后控制器可以接收和转发 IRQ
+    errors: [OA_EINVAL]
+
+  - name: intc_enable
+    summary: 使能指定 IRQ。
+    inputs:
+      - { name: irq, type: u32 }
+    output: i32
+    side_effects: none
+    invariants:
+      - irq < 1020
+    errors: [OA_EINVAL]
+
+  - name: intc_disable
+    summary: 关闭指定 IRQ。
+    inputs:
+      - { name: irq, type: u32 }
+    output: i32
+    side_effects: none
+    invariants:
+      - 重复关闭是幂等的
+
+  - name: intc_ack
+    summary: 读取并返回当前待处理 IRQ；没有时返回 1023。
+    inputs: []
+    output: u32
+    side_effects: none
+    invariants:
+      - 返回值 < 1020 或等于 1023
+
+  - name: intc_eoi
+    summary: 写入 EOI，允许控制器继续投递中断。
+    inputs:
+      - { name: irq, type: u32 }
+    output: void
+    side_effects: none
+    invariants:
+      - 必须在 handler 完成后调用
+
+compatibility:
+  abi: function-call
+  languages: [c]

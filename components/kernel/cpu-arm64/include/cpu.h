@@ -1,0 +1,21 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: MIT
+ * Date: 2026-12-10
+ */
+
+#ifndef OA_CPU_H
+#define OA_CPU_H
+
+void cpu_irq_enable(void);
+void cpu_irq_disable(void);
+unsigned long cpu_flags_save(void);
+void cpu_flags_restore(unsigned long flags);
+void cpu_wfi(void);
+void cpu_halt(void) __attribute__((noreturn));
+void cpu_barrier(void);
+unsigned long long cpu_counter_freq(void);
+unsigned long long cpu_counter_read(void);
+
+#endif

@@ -17,9 +17,13 @@ platform: raspi5-qemu
 toolchain: aarch64-none-elf
 
 components:
+  cpu: cpu-arm64@0.1.0
   sched: sched@0.1.0
   timer: timer@0.1.0
-  context: context-arm64@0.1.0
+  exception: exception-arm64@0.1.0
+  irq: irq@0.1.0
+  intc: gic-v2@0.1.0
+  timerh: timer-arm-generic@0.1.0
 
 policy:
   network: deny
@@ -28,7 +32,7 @@ build:
   reproducible: true
 
 run:
-  machine: virt
+  machine: "virt,gic-version=2"
   cpu: cortex-a53
   memory: 1G
   kernel: firmware.elf

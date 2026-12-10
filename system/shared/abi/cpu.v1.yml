@@ -1,0 +1,90 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: MIT
+# Date: 2026-12-10
+
+apiVersion: osa/v0
+kind: Interface
+id: cpu.v1
+version: 1.0.0
+status: draft
+summary: CPU 架构操作。中断开关、CPU flags、等待/停机、屏障和通用计数器；具体实现由 cpu-<arch> provider 提供。
+
+types:
+  cpu_flags:
+    kind: alias
+    of: "unsigned long"
+
+methods:
+  - name: cpu_irq_enable
+    summary: 在当前 CPU 上使能 IRQ。
+    inputs: []
+    output: void
+    side_effects: none
+    invariants:
+      - 只在异常向量和中断控制器初始化后调用
+
+  - name: cpu_irq_disable
+    summary: 在当前 CPU 上关闭 IRQ。
+    inputs: []
+    output: void
+    side_effects: none
+    invariants:
+      - 重复关闭是幂等的
+
+  - name: cpu_flags_save
+    summary: 保存当前 CPU 的中断/标志状态，用于临界区。
+    inputs: []
+    output: cpu_flags
+    side_effects: none
+    invariants:
+      - 返回值可传给 cpu_flags_restore
+
+  - name: cpu_flags_restore
+    summary: 恢复之前保存的 CPU flags。
+    inputs:
+      - { name: flags, type: cpu_flags }
+    output: void
+    side_effects: none
+    invariants:
+      - flags 来自 cpu_flags_save
+
+  - name: cpu_wfi
+    summary: 等待一个中断，然后继续执行。
+    inputs: []
+    output: void
+    side_effects: none
+
+  - name: cpu_halt
+    summary: 永久停机，不再返回。
+    inputs: []
+    output: void
+    side_effects: none
+    invariants:
+      - 不返回到调用者
+
+  - name: cpu_barrier
+    summary: 执行架构要求的指令/内存屏障。
+    inputs: []
+    output: void
+    side_effects: none
+
+  - name: cpu_counter_freq
+    summary: 返回 CPU 通用计数器的频率。
+    inputs: []
+    output: u64
+    side_effects: none
+    invariants:
+      - 单核 v1 中为常量
+
+  - name: cpu_counter_read
+    summary: 读取 CPU 通用计数器。
+    inputs: []
+    output: u64
+    side_effects: none
+    invariants:
+      - 单调递增
+
+compatibility:
+  abi: function-call
+  languages: [c]

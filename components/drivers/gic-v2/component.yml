@@ -1,0 +1,33 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: MIT
+# Date: 2026-12-10
+
+apiVersion: osa/v0
+kind: Component
+id: gic-v2
+role: driver
+version: 0.1.0
+status: experimental
+
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: [irq-controller.v1]
+requires: [cpu.v1]
+
+protocol: platform
+matches:
+  - "mmio:0x08000000"
+resources:
+  mmio: true
+  irq: 0
+  dma: false
+
+architectures: [arm64]
+
+implementations:
+  default:
+    source: src/gic_v2.c
+    description: QEMU virt / GICv2 distributor + CPU interface

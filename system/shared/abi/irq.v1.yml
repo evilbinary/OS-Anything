@@ -1,0 +1,86 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: MIT
+# Date: 2026-12-10
+
+apiVersion: osa/v0
+kind: Interface
+id: irq.v1
+version: 1.0.0
+status: draft
+summary: 通用中断核心。注册 handler、使能 IRQ、分发和 EOI；控制器细节由 irq-controller.v1 提供。
+
+types:
+  irq_handler:
+    kind: alias
+    of: "void (*)(unsigned int, void *)"
+
+methods:
+  - name: irq_init
+    summary: 初始化 IRQ 核心和中断控制器。
+    inputs: []
+    output: i32
+    side_effects: none
+    invariants:
+      - 必须在 irq_register / irq_enable 之前调用
+      - 返回 0 表示中断控制器可用
+    errors: [OA_EINVAL]
+
+  - name: irq_register
+    summary: 为 IRQ 号注册 handler；同一 IRQ 后注册的覆盖先前的。
+    inputs:
+      - { name: irq, type: u32 }
+      - { name: handler, type: irq_handler }
+      - { name: arg, type: "void *" }
+    output: i32
+    side_effects: none
+    invariants:
+      - irq < 1020
+      - handler 非 NULL
+    errors: [OA_EINVAL]
+
+  - name: irq_enable
+    summary: 在中断控制器中使能指定 IRQ。
+    inputs:
+      - { name: irq, type: u32 }
+    output: i32
+    side_effects: none
+    invariants:
+      - 只有已注册的 IRQ 才应被使能
+    errors: [OA_EINVAL]
+
+  - name: irq_disable
+    summary: 在中断控制器中关闭指定 IRQ。
+    inputs:
+      - { name: irq, type: u32 }
+    output: i32
+    side_effects: none
+    invariants:
+      - 重复关闭是幂等的
+
+  - name: irq_dispatch
+    summary: 调用 IRQ 对应的 handler；由异常入口在 ACK 后调用。
+    inputs:
+      - { name: irq, type: u32 }
+    output: void
+    side_effects: none
+    invariants:
+      - 未注册的 IRQ 是 no-op
+      - handler 运行在中断上下文，必须短小
+
+  - name: irq_eoi
+    summary: 通知中断控制器 IRQ 处理完成。
+    inputs:
+      - { name: irq, type: u32 }
+    output: void
+    side_effects: none
+    invariants:
+      - 必须在 handler 返回后调用
+
+conformance:
+  - irq/register-dispatch
+  - irq/enable-disable
+
+compatibility:
+  abi: function-call
+  languages: [c]

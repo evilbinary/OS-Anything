@@ -1,0 +1,82 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: MIT
+# Date: 2026-12-10
+
+apiVersion: osa/v0
+kind: Interface
+id: exception.v1
+version: 1.0.0
+status: draft
+summary: CPU 异常入口。安装向量表、保存/恢复 exception frame、分发 IRQ/同步异常；不处理具体设备。
+
+types:
+  exception_dispatch:
+    kind: alias
+    of: "void *(*)(void *)"
+
+methods:
+  - name: exception_init
+    summary: 安装当前架构的向量表（AArch64 为 VBAR_EL1）。
+    inputs: []
+    output: i32
+    side_effects: none
+    invariants:
+      - 必须在使能 IRQ 之前调用
+      - 成功后异常会进入 provider 的向量入口
+    errors: [OA_EINVAL]
+
+  - name: exception_set_dispatch
+    summary: 设置异常 frame 的分发函数；返回下一个要恢复的 frame。
+    inputs:
+      - { name: fn, type: exception_dispatch }
+    output: i32
+    side_effects: none
+    invariants:
+      - fn 接收当前 trap frame，返回要恢复的 frame
+      - fn 为 NULL 时恢复当前 frame
+    errors: [OA_EINVAL]
+
+  - name: exception_irq_enable
+    summary: 在 CPU 上使能 IRQ（AArch64 清 DAIF.I）。
+    inputs: []
+    output: i32
+    side_effects: none
+    invariants:
+      - 只有向量表和 IRQ 控制器初始化完成后才能调用
+
+  - name: exception_irq_disable
+    summary: 在 CPU 上关闭 IRQ（AArch64 置 DAIF.I）。
+    inputs: []
+    output: i32
+    side_effects: none
+    invariants:
+      - 关闭后不再进入 IRQ 向量
+
+  - name: exception_frame_create
+    summary: 为首次进入的 entry 创建初始 trap frame。
+    inputs:
+      - { name: entry, type: "void (*)(void *)" }
+      - { name: arg, type: "void *" }
+      - { name: stack, type: "void *" }
+      - { name: stack_size, type: "unsigned long" }
+    output: "void *"
+    side_effects: none
+    invariants:
+      - stack 按架构 ABI 对齐
+      - 返回的 frame 可直接交给异常返回路径
+      - stack_size 至少容纳一个 frame 加 entry 栈
+
+  - name: exception_resume
+    summary: 恢复指定 frame 并返回；不返回到调用者。
+    inputs:
+      - { name: frame, type: "void *" }
+    output: void
+    side_effects: none
+    invariants:
+      - frame 来自 exception_frame_create 或异常入口
+      - 不在普通函数调用中返回
+
+compatibility:
+  abi: function-call
+  languages: [c]

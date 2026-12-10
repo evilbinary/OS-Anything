@@ -10,6 +10,10 @@ fs.v1.yml
 console.v1.yml
 context.v1.yml
 timer.v1.yml
+cpu.v1.yml
+exception.v1.yml
+irq.v1.yml
+irq-controller.v1.yml
 ```
 
 一条接口定义包含：

@@ -18,6 +18,12 @@ cpu:
 memory:
   default: 8GiB
 devices:
+  - match: mmio:0x08000000
+    driver: gic-v2
+    note: GICv2 distributor
+  - match: dt:arm,armv8-timer
+    driver: timer-arm-generic
+    note: ARM generic timer / PPI 30
   - match: dt:mmc
     driver: mmc
     note: SD/eMMC
