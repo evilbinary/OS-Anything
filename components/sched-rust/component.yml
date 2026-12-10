@@ -1,0 +1,96 @@
+apiVersion: osa/v0
+kind: Component
+id: sched-rust
+version: 0.1.0
+status: experimental
+
+language: rust
+targets: [host]
+toolchains: [rust]
+
+provides: [sched.v1]
+requires: []
+
+implementations:
+  baseline:
+    source: src/sched.rs
+    description: 非抢占式 FIFO（Rust 版）。
+  default:
+    source: solutions/round_robin.rs
+    description: 轮转调度（Rust 版）；系统构建默认实现。
+
+teaching:
+  concepts:
+    - id: scheduling
+      name: 调度
+      prerequisites: [task]
+    - id: fairness
+      name: 公平性
+      prerequisites: [scheduling]
+    - id: latency
+      name: 延迟
+      prerequisites: [scheduling]
+    - id: throughput
+      name: 吞吐
+      prerequisites: [scheduling]
+
+  blank:
+    file: src/sched.rs
+    symbols: [pick_next, on_tick]
+    baseline: fifo
+
+  difficulty:
+    easy:
+      workload: two-tasks
+      budget:
+        max_wait_ms: "<= 10"
+    medium:
+      workload: bursty
+      budget:
+        max_wait_ms: "<= 12"
+        p99_latency_ms: "<= 40"
+    hard:
+      workload: mixed
+      budget:
+        max_wait_short_ms: "<= 10"
+        throughput: ">= 120"
+
+  verify:
+    seeds: [1, 2, 3, 4]
+    suites:
+      - id: correctness
+        workload: two-tasks
+        concepts: [scheduling]
+      - id: latency
+        workload: two-tasks
+        concepts: [latency]
+        budget:
+          max_wait_ms: "<= 10"
+      - id: fairness
+        workload: bursty
+        concepts: [fairness, latency]
+        budget:
+          max_wait_ms: "<= 12"
+          p99_latency_ms: "<= 40"
+      - id: mixed
+        workload: mixed
+        concepts: [fairness, throughput]
+        budget:
+          max_wait_short_ms: "<= 10"
+          throughput: ">= 120"
+    holdout: 8
+    evidence: [metrics, diff]
+
+  hints:
+    fairness:
+      "1": FIFO 会让先到的长任务一直占着 CPU。
+      "2": 给每个任务一个时间片，用完就换下一个就绪任务。
+      "3": 维护 last_id，每次从 last_id+1 开始找就绪任务。
+    latency:
+      "1": 最大等待来自被长任务堵住的短任务。
+      "2": 先让短任务跑完，再回到长任务。
+      "3": 用就绪队列；pick_next 选队首，tick 后放回队尾。
+    throughput:
+      "1": 不要让 CPU 空转。
+      "2": 时间片不要太小，避免切换开销。
+      "3": 用固定的 quantum（例如 4 tick）。

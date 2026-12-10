@@ -63,7 +63,6 @@ target: metal    # 真机，跑 microkernel family
 | **native**（默认） | C11 | yymake | YUI | OS-Anything 原生栈，最快闭环 |
 | **mainstream** | C11 | GNU Make | LVGL | 主流 C/嵌入式栈，便于外部贡献 |
 | **rust** | Rust | Cargo | Slint | 语言轴的第二选择，内存安全 |
-
 规则：component 声明 `language` + `toolchains`，`teaching` 段只放教学字段；family 声明它接受哪些 toolchain，profile 选择最终组合。
 三者交集才可选；没有模板的组合直接拒绝，不静默降级。
 
@@ -91,8 +90,9 @@ OS-Anything/
 │     └─ microkernel/       # 真能力制微内核
 ├─ components/
 │  ├─ _base/                # boot/serial/timer/test harness
-│  ├─ sched/                # component.yml（含 teaching）+ src + solutions
-│  └─ paging/               # 组件契约（源码待补）
+│  ├─ sched/                # C：component.yml（含 teaching）+ src + solutions
+│  ├─ sched-rust/           # Rust：同一个 sched.v1 接口
+│  └─ paging/               # 页面置换组件
 ├─ profiles/
 │  └─ learning-os/          # 第一个系统定义
 ├─ harness/
@@ -130,7 +130,7 @@ Tutor 不强制线性；同一个系统可以逐层深入。
 
 - **3 个 toolchain**：`native`（C + yymake + YUI）、`mainstream`（C + Make + LVGL）、`rust`（Rust + Cargo + Slint，模板待补）
 - **2 个 family**：`sim`、`microkernel`（family.yml 就位）
-- **2 个组件**：`sched`（baseline FIFO / default 轮转）、`paging`（baseline FIFO / default LRU）
+- **3 个组件**：`sched`（C）、`sched-rust`（Rust，同一个 `sched.v1`）、`paging`（C）
 - **4 个接口**：`sched.v1`、`vm.paging.v1`、`block.v1`、`fs.v1`（YAML 定义）
 - **1 条链路**：`init → build → verify → status → hint → diff → explain`
 - **compose**：校验 + plan + lock；`--build` 产出 sim bundle（每组件 default 实现）

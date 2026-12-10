@@ -1,0 +1,20 @@
+apiVersion: osa/v0
+kind: System
+metadata:
+  name: learning-os-rust
+  version: 0.1.0
+  channel: edge
+  description: 同一个学习 OS，用 Rust 实现调度组件。
+
+family: sim@0.1
+target: host
+toolchain: rust
+
+components:
+  sched: components/sched-rust@0.1.0
+
+policy:
+  network: deny
+
+build:
+  reproducible: true

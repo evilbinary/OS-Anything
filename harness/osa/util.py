@@ -175,22 +175,21 @@ def copy_into(src: Path, dst: Path) -> None:
 def find_binary(project: Path, target: str) -> Path | None:
     project = Path(project)
     names = [target, f"{target}.exe"]
-    candidates = []
-    for name in names:
-        candidates.append(project / "build" / name)
-        candidates.append(project / "build" / "bin" / name)
+    bases = [project / "build", project / "target" / "release"]
 
-    for c in candidates:
-        if c.is_file():
-            return c
-
-    build = project / "build"
-    if build.is_dir():
-        found = []
+    for base in bases:
         for name in names:
-            found.extend(build.rglob(name))
-        found = [p for p in found if p.is_file()]
-        if found:
-            found.sort(key=lambda p: p.stat().st_mtime, reverse=True)
-            return found[0]
+            candidate = base / name
+            if candidate.is_file():
+                return candidate
+
+    found = []
+    for base in bases:
+        if base.is_dir():
+            for name in names:
+                found.extend(base.rglob(name))
+    found = [p for p in found if p.is_file()]
+    if found:
+        found.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+        return found[0]
     return None

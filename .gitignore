@@ -64,3 +64,9 @@ runs/
 .cache/
 __pycache__/
 *.pyc
+
+# Rust
+target/
+
+# Python packaging
+*.egg-info/

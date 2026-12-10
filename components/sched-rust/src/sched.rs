@@ -1,0 +1,39 @@
+#[derive(Clone, Copy)]
+pub struct Task {
+    pub id: i32,
+    pub arrival: i32,
+    pub work: i32,
+    pub remaining: i32,
+    pub started: bool,
+    pub first_run: i32,
+    pub completion: i32,
+}
+
+pub fn init(_tasks: &mut [Task]) {}
+
+pub fn pick_next(tasks: &[Task], now: i32, current: i32) -> i32 {
+    if current >= 0 && (current as usize) < tasks.len() {
+        let t = &tasks[current as usize];
+        if t.arrival <= now && t.remaining > 0 {
+            return current;
+        }
+    }
+
+    let mut best = -1;
+    for (i, t) in tasks.iter().enumerate() {
+        if t.arrival > now || t.remaining <= 0 {
+            continue;
+        }
+        if best < 0
+            || t.arrival < tasks[best as usize].arrival
+            || (t.arrival == tasks[best as usize].arrival && t.id < tasks[best as usize].id)
+        {
+            best = i as i32;
+        }
+    }
+    best
+}
+
+pub fn on_spawn(_now: i32, _id: i32) {}
+pub fn on_tick(_now: i32, _id: i32) {}
+pub fn on_exit(_now: i32, _id: i32) {}

@@ -10,8 +10,9 @@
 
 三个都是正式 preset，不是占位。区别是组件是否已经提供对应模板：
 
-- `sched` / `paging` 当前提供 `native` + `mainstream` 的 C 模板；
-- Rust 模板按 seed 逐步补；没有模板的组合会被明确拒绝。
+- `sched` / `paging` 提供 `native` + `mainstream` 的 C 模板；
+- `sched-rust` 提供 `rust` 模板；
+- 没有模板的组合会被明确拒绝。
 
 规则：
 

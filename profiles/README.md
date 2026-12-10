@@ -27,4 +27,9 @@ policy:
 - `policy` 决定能力边界（网络、文件、屏幕、麦克风）。
 - `osa compose` 会检查 family 接口、seed provides、版本、target、ABI。
 
-v0.1 只有 `learning-os`。第二个 profile 建议做 `dev-os`，用来验证“同底座、不同变体”。
+v0.1 有两个 profile：
+
+- `learning-os`：sim + native/mainstream，组件 `sched` + `paging`
+- `learning-os-rust`：sim + rust，组件 `sched-rust`
+
+第二个 profile 用来验证“同一个 sched.v1 接口，不同语言实现”。

@@ -22,12 +22,16 @@
 | 改轮转后验证 | `osa verify` | **4/4**，exit 0 |
 | paging 基线 | `osa init paging` + `osa verify` | **3/4**，exit 5（hot-cold 失败） |
 | paging LRU | 改 `src/vm.c` 为 `solutions/lru.c` + `osa verify` | **4/4**，exit 0 |
+| sched-rust 基线 | `osa init sched-rust --toolchain rust` + `osa verify` | **1/4**，exit 5 |
+| sched-rust 轮转 | 改 `src/sched.rs` 为 `solutions/round_robin.rs` | **4/4**，exit 0 |
 | 构建（make） | `osa init ... --toolchain mainstream` + `osa build` | `build/sched.exe` |
 | 基线验证（make） | `osa verify` | **1/4**，exit 5 |
 | 组装 | `osa compose profiles/learning-os/system.yml` | plan（含接口）+ `system.lock.yml` |
 | sim 构建（native） | `osa compose ... --build` | `sim/sched/sched.exe` + `sim/paging/paging.exe`，built 2 |
 | sim 构建（make） | `osa compose ... --toolchain mainstream --build` | 同上 |
 | 系统运行 | `osa run-system out/learning-os/0.1.0/host/sim` | sched + paging 都 ok |
+| Rust 系统构建 | `osa compose profiles/learning-os-rust/system.yml --build` | built 1：`sched-rust` |
+| Rust 系统运行 | `osa run-system out/learning-os-rust/0.1.0/host/sim` | sched ok |
 | 不兼容拒绝 | `osa compose ... --toolchain rust` | `OA_CONFLICT`，exit 7 |
 
 基线 FIFO 的失败点是 `latency`、`fairness`、`mixed`；改成轮转后四项全过。
@@ -54,7 +58,7 @@ python -m osa explain --json
 
 - `compose --build` 产出的是 **sim bundle**（每组件二进制 + manifest），还不是单个链接好的系统。
 - 接口已用 YAML 定义，但还没有生成 C 头文件 / Rust trait。
-- `rust` toolchain 已定义，但 `sched`/`paging` 还没有 Rust 模板。
+- `rust` toolchain 已跑通 `sched-rust`；`paging` 目前只有 C 实现。
 - 没有 REPL、MCP server、`osa compare`。
 - 还没有跑 `qemu` / `metal` target；当前验证在 `host`。
 - Windows 下需要 MSYS2 的 gcc/make；`osa doctor` 会自动发现常见路径。
