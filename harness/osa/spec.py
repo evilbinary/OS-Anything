@@ -11,6 +11,7 @@ SCHEMAS = {
     "SystemFamily": "family.schema.yml",
     "System": "system.schema.yml",
     "Toolchain": "toolchain.schema.yml",
+    "Interface": "interface.schema.yml",
     "HubEntry": "hub.schema.yml",
 }
 
@@ -66,6 +67,29 @@ def load_family(root: Path, family_id: str) -> dict:
         doc = yaml.safe_load(f)
     validate_doc(root, doc)
     return doc
+
+
+def load_interface(root: Path, interface_id: str) -> dict:
+    path = Path(root) / "system" / "shared" / "abi" / f"{interface_id}.yml"
+    if not path.exists():
+        raise RuntimeError(f"interface not found: {interface_id} ({path})")
+    with path.open("r", encoding="utf-8") as f:
+        doc = yaml.safe_load(f)
+    validate_doc(root, doc)
+    return doc
+
+
+def list_interfaces(root: Path) -> list[dict]:
+    items = []
+    for path in sorted((Path(root) / "system" / "shared" / "abi").glob("*.yml")):
+        try:
+            with path.open("r", encoding="utf-8") as f:
+                doc = yaml.safe_load(f)
+            validate_doc(root, doc)
+            items.append(doc)
+        except Exception as exc:
+            items.append({"id": path.stem, "error": str(exc)})
+    return items
 
 
 def load_system(path: Path) -> dict:

@@ -202,6 +202,7 @@ osa compose profiles/learning-os/system.yml
 1. **加载 family**：`system/families/sim/family.yml`
    - `interfaces: { sched: sched.v1, paging: vm.paging.v1 }`
    - `toolchains: [native, mainstream]`
+   - 逐个加载 `system/shared/abi/<id>.yml`，校验接口定义
 2. **选择 toolchain**：`toolchain: native`
    - 加载 `toolchains/native/toolchain.yml`（C11 + yymake + YUI）
    - 检查 family 接受它、seed 的 `language` 匹配、模板存在
@@ -236,14 +237,18 @@ system: learning-os
 version: 0.1.0
 target: host
 family: sim@0.1.0
-hash: sha256:...
+toolchain: native@0.1.0
+interfaces:
+  sched.v1: 1.0.0
+  vm.paging.v1: 1.0.0
+  fs.v1: 1.0.0
 resolved:
-  family: sim@0.1.0
-  toolchain: native@0.1.0
-  seeds:
-    sched: 0.1.0
-    paging: 0.1.0
-  compiler: clang-18
+  sched:
+    seed: sched
+    version: 0.1.0
+  paging:
+    seed: paging
+    version: 0.1.0
 ```
 
 有了 lock，同一个 profile 在任何机器上都能构建出同一个系统。
@@ -377,6 +382,7 @@ out/learning-os/0.1.0/host/
 |---|---|
 | `seed.yml` | 一个组件提供/需要什么、空白在哪、怎么验证 |
 | `toolchain.yml` | 语言 + 构建 + UI：怎么构建、怎么跑、用哪个框架 |
+| `interface.yml` | 组件 ABI：类型、方法、不变量、conformance |
 | `family.yml` | 一种 OS 实现接受哪些接口/工具链、支持哪些 target、ABI 是什么 |
 | `system.yml` | 这一次要拼什么：family + toolchain + seeds + apps + policy + target |
 | `verify.json` | 结果是否可信：suites + metrics + evidence + concepts |

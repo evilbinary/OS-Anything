@@ -150,6 +150,41 @@ def list_cmd(as_json: bool) -> None:
     )
 
 
+@main.command("interfaces")
+@click.option("--json", "as_json", is_flag=True)
+def interfaces_cmd(as_json: bool) -> None:
+    root = util.repo_root()
+    items = []
+    for doc in spec.list_interfaces(root):
+        if "error" in doc:
+            items.append({"id": doc.get("id", "?"), "error": doc["error"]})
+            continue
+        items.append(
+            {
+                "id": doc["id"],
+                "version": doc["version"],
+                "status": doc["status"],
+                "summary": doc["summary"],
+                "methods": [m["name"] for m in doc.get("methods", [])],
+                "languages": (doc.get("compatibility") or {}).get("languages", []),
+            }
+        )
+
+    lines = []
+    for i in items:
+        if "error" in i:
+            lines.append(f"{i['id']:18} ERROR {i['error']}")
+        else:
+            lines.append(
+                f"{i['id']:18} {i['version']:8} {i['status']:12} "
+                f"{', '.join(i['methods'])}"
+            )
+    _finish(
+        util.envelope(True, "interfaces", data={"summary": "\n".join(lines), "interfaces": items}),
+        as_json,
+    )
+
+
 @main.command("init")
 @click.argument("seed_id")
 @click.option("--dir", "target_dir", type=click.Path(file_okay=False, path_type=Path), default=None)

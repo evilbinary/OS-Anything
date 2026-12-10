@@ -108,11 +108,48 @@ Contract 只固定 harness 需要的东西，不固定实现：
 
 文件：
 
-- `system/shared/abi/`：接口定义（`sched.v1`、`vm.paging.v1`…）
-- `contracts/*.schema.yml`：YAML schema
+- `system/shared/abi/*.yml`：接口定义（YAML）
+- `contracts/interface.schema.yml`：接口的 schema
+- `contracts/*.schema.yml`：其他 YAML schema
 - `harness/verify/contract/`：所有 family 必须通过的 conformance tests
 
-原则：**Contract 越小，family 越自由。**
+### 4.1 Interface YAML
+
+每个组件接口一个文件，例如 `sched.v1.yml`：
+
+```yaml
+apiVersion: osa/v0
+kind: Interface
+id: sched.v1
+version: 1.0.0
+status: stable
+summary: 调度器接口
+types:
+  task:
+    kind: struct
+    fields:
+      - { name: id, type: i32 }
+      - { name: remaining, type: i32 }
+methods:
+  - name: sched_pick_next
+    inputs:
+      - { name: now, type: i32 }
+      - { name: current, type: i32 }
+    output: i32
+    invariants:
+      - result == -1 or (0 <= result < n)
+      - result >= 0 时 tasks[result].remaining > 0
+compatibility:
+  abi: function-call
+  languages: [c, rust]
+```
+
+规则：
+
+- seed 的 `provides` / `requires` 必须引用已定义接口；
+- family 的 `interfaces` 是“插槽 → 接口 id”；
+- 接口 major 变化必须升版本（`sched.v1` → `sched.v2`）；
+- v0.1 以 YAML 为事实源，后续从它生成 C 头文件 / Rust trait。
 
 ---
 

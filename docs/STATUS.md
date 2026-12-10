@@ -10,13 +10,15 @@
 |---|---|---|
 | 环境 | `python -m osa doctor --json` | `ready` |
 | 契约 | `python -m osa validate seeds/sched/seed.yml` | `valid Seed` |
+| 接口 | `osa interfaces` | 4 个：`sched.v1` / `vm.paging.v1` / `block.v1` / `fs.v1` |
+| 接口校验 | `osa validate system/shared/abi/*.yml` | 全部 `valid Interface` |
 | 初始化 | `osa init sched --toolchain native` | 生成项目 + `.osa/` |
 | 构建（yymake） | `osa build` | `build/None/None/None/sched.exe` |
 | 基线验证 | `osa verify` | **1/4**，exit 5 |
 | 改轮转后验证 | `osa verify` | **4/4**，exit 0 |
 | 构建（make） | `osa init ... --toolchain mainstream` + `osa build` | `build/sched.exe` |
 | 基线验证（make） | `osa verify` | **1/4**，exit 5 |
-| 组装 | `osa compose profiles/learning-os/system.yml` | plan + `system.lock.yml` |
+| 组装 | `osa compose profiles/learning-os/system.yml` | plan（含接口）+ `system.lock.yml` |
 | 不兼容拒绝 | `osa compose ... --toolchain rust` | `OA_CONFLICT`，exit 7 |
 
 基线 FIFO 的失败点是 `latency`、`fairness`、`mixed`；改成轮转后四项全过。
@@ -42,6 +44,7 @@ python -m osa explain --json
 ## 已知限制
 
 - `compose` 只产出 `plan.yml` + `system.lock.yml`，还没有 glue/build/集成验证。
+- 接口已用 YAML 定义，但还没有生成 C 头文件 / Rust trait。
 - `paging` 只有契约与预算，没有实现。
 - `rust` toolchain 已定义，但 `sched`/`paging` 还没有 Rust 模板。
 - 没有 REPL、MCP server、`osa compare`。

@@ -75,10 +75,26 @@ def compose(root: Path, system_path: Path, toolchain_override: str | None = None
         )
 
     interface_slots = set((family.get("interfaces") or {}).values())
+    interface_docs = {}
+    checks = []
+    for slot, iface_id in (family.get("interfaces") or {}).items():
+        try:
+            iface = spec.load_interface(root, iface_id)
+        except Exception as exc:
+            return util.fail("compose", "OA_NOT_FOUND", str(exc))
+        interface_docs[slot] = iface
+        checks.append(
+            {
+                "check": f"interface.{slot}",
+                "ok": True,
+                "id": iface_id,
+                "version": iface["version"],
+            }
+        )
+
     providers: dict[str, str] = {}
     resolved = {}
     plan_components = {}
-    checks = []
 
     for key, ref in (system.get("components") or {}).items():
         seed_id, seed_version = _split_ref(ref)
@@ -159,6 +175,16 @@ def compose(root: Path, system_path: Path, toolchain_override: str | None = None
     out_dir = root / "out" / name / version / target
     out_dir.mkdir(parents=True, exist_ok=True)
 
+    plan_interfaces = {}
+    for slot, iface in interface_docs.items():
+        plan_interfaces[slot] = {
+            "id": iface["id"],
+            "version": iface["version"],
+            "status": iface["status"],
+            "methods": [m["name"] for m in iface.get("methods", [])],
+            "provider": providers.get(iface["id"]),
+        }
+
     lock = {
         "apiVersion": "osa/v0",
         "system": name,
@@ -166,6 +192,7 @@ def compose(root: Path, system_path: Path, toolchain_override: str | None = None
         "target": target,
         "family": f"{family_id}@{family['version']}",
         "toolchain": f"{toolchain_id}@{toolchain['version']}",
+        "interfaces": {iface["id"]: iface["version"] for iface in interface_docs.values()},
         "resolved": resolved,
     }
     plan = {
@@ -177,7 +204,7 @@ def compose(root: Path, system_path: Path, toolchain_override: str | None = None
         "family": f"{family_id}@{family['version']}",
         "toolchain": f"{toolchain_id}@{toolchain['version']}",
         "components": plan_components,
-        "interfaces": providers,
+        "interfaces": plan_interfaces,
         "checks": checks,
         "build": "not-implemented-in-v0.1",
     }
