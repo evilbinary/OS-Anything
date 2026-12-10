@@ -253,6 +253,51 @@ def build(
 
     log: list[str] = []
     objects: list[Path] = []
+
+    user_app = (system.get("build") or {}).get("user_app")
+    if user_app:
+        user_src = root / user_app
+        if not user_src.is_file():
+            return _error(f"user app not found: {user_src}")
+
+        user_obj = build_dir / "user-app.o"
+        command = [clang, *CFLAGS, "-c", str(user_src), "-o", str(user_obj)]
+        proc = subprocess.run(command, cwd=out_dir, capture_output=True, text=True, env=env)
+        log.append("$ " + " ".join(command))
+        log.append((proc.stdout or "") + (proc.stderr or ""))
+        if proc.returncode != 0:
+            log_path.write_text("\n".join(log), encoding="utf-8")
+            return _error("user app compile failed", log_path=str(log_path))
+
+        user_elf = build_dir / "user-app.elf"
+        if rust_lld:
+            user_link = [rust_lld, "-flavor", "gnu"]
+        else:
+            user_link = [lld]
+        user_ld = (system.get("build") or {}).get("user_ld")
+        if user_ld:
+            user_link += ["-T", str(root / user_ld)]
+        else:
+            user_link += ["-Ttext=0x48000000", "-e", "_start"]
+        user_link += ["-o", str(user_elf), str(user_obj)]
+        proc = subprocess.run(user_link, cwd=out_dir, capture_output=True, text=True, env=env)
+        log.append("$ " + " ".join(user_link))
+        log.append((proc.stdout or "") + (proc.stderr or ""))
+        if proc.returncode != 0:
+            log_path.write_text("\n".join(log), encoding="utf-8")
+            return _error("user app link failed", log_path=str(log_path))
+
+        data = user_elf.read_bytes()
+        user_c = build_dir / "user_elf.c"
+        lines = ["const unsigned char oa_user_elf[] = {"]
+        for offset in range(0, len(data), 16):
+            chunk = data[offset:offset + 16]
+            lines.append("    " + ", ".join(f"0x{byte:02x}" for byte in chunk) + ",")
+        lines.append("};")
+        lines.append(f"const unsigned long oa_user_elf_size = {len(data)};")
+        user_c.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        sources.append(user_c)
+
     for index, source in enumerate(sources):
         obj = build_dir / f"{index:02d}-{source.stem}.o"
         command = [clang, *CFLAGS]

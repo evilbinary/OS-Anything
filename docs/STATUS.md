@@ -13,13 +13,14 @@
 |---|---|---|
 | 环境 | `python -m osa doctor --json` | `ready` |
 | 契约 | `osa validate components/core/sched/component.yml` | `valid Component` |
-| 组件 | `osa components` / `osa list` | 62 个组件；4 个可教学（sched / paging + Rust） |
-| 接口 | `osa interfaces` | 13 个：`sched.v1` / `vm.paging.v1` / `block.v1` / `fs.v1` / `console.v1` / `context.v1` / `timer.v1` / `cpu.v1` / `exception.v1` / `irq.v1` / `irq-controller.v1` / `pmm.v1` / `mmu.v1` |
+| 组件 | `osa components` / `osa list` | 63 个组件；4 个可教学（sched / paging + Rust） |
+| 接口 | `osa interfaces` | 14 个：`sched.v1` / `vm.paging.v1` / `block.v1` / `fs.v1` / `console.v1` / `context.v1` / `timer.v1` / `cpu.v1` / `exception.v1` / `irq.v1` / `irq-controller.v1` / `pmm.v1` / `mmu.v1` / `loader.v1` |
 | 接口校验 | `osa validate system/shared/abi/*.yml` | 全部 `valid Interface` |
 | context 接口 | `osa validate system/shared/abi/context.v1.yml` | valid；arm64 provider 已在 QEMU virt 跑通 |
 | timer 接口 | `osa validate system/shared/abi/timer.v1.yml` | valid；init/start/stop/freq/ticks/handler/tick |
 | cpu 接口 | `osa validate system/shared/abi/cpu.v1.yml` | valid；`cpu-arm64` 提供 DAIF/WFI/屏障/计数器 |
 | pmm / mmu | `osa validate system/shared/abi/pmm.v1.yml` | valid；位图页分配 + AArch64 identity mapping 已开启 |
+| loader / EL0 | `osa compose profiles/raspi5-qemu/system.yml --build` | ELF 加载到 0x48000000，EL0 执行 `svc` 打印 `hello from EL0` |
 | exception 接口 | `osa validate system/shared/abi/exception.v1.yml` | valid；AArch64 向量表/trap frame 已在 QEMU virt 跑通 |
 | irq 接口 | `osa validate system/shared/abi/irq.v1.yml` | valid；irq.v1 / irq-controller.v1 |
 | timer 核心 | `gcc timer.c timer_test.c && timer_test.exe` | `ticks=3 calls=3 freq=100 reinit=50` |
@@ -58,14 +59,14 @@
 | unikernel QEMU | `sh image/run-qemu.sh` | sched + paging metrics 从串口输出 |
 | runtime component | `osa validate components/runtime/runtime-c/component.yml` | valid，`role: runtime` |
 | family matrix | `osa validate system/families/*/family.yml` | 11 个 family 全部 valid |
-| component catalog | `osa validate components/*/*/component.yml` | 62 个组件全部 valid |
-| component categories | `osa components --json` | kernel 7 / boot 6 / runtime 5 / core 4 / services 24 / drivers 16 |
+| component catalog | `osa validate components/*/*/component.yml` | 63 个组件全部 valid |
+| component categories | `osa components --json` | kernel 7 / boot 6 / runtime 6 / core 4 / services 24 / drivers 16 |
 | category path | `osa compose profiles/learning-os-qemu/system.yml` | plan source=`components/core/sched`，构建/QEMU 通过 |
 | platform catalog | `osa validate system/platforms/*/platform.yml` | 7 个平台全部 valid |
-| raspi5-qemu plan | `osa plan profiles/raspi5-qemu/system.yml` | baremetal / aarch64-none-elf / cpu+pmm+mmu+sched+timer+exception+irq+gic+timerh；run=virt,gic-version=2 |
-| raspi5-qemu compose | `osa compose profiles/raspi5-qemu/system.yml` | plan + lock 成功，cpu/pmm/mmu/exception/irq/irq-controller/sched/timer 都有 provider |
-| raspi5-qemu build | `osa compose profiles/raspi5-qemu/system.yml --build` | clang + rust-lld 生成 `firmware.elf`，built 9 |
-| raspi5-qemu run | `sh out/raspi5-qemu/0.1.0/qemu/image/run-qemu.sh` | `pmm ok` / `mmu ok`，定时器 IRQ 抢占 `[A]/[B] tick 1..7`、`[oa] done` |
+| raspi5-qemu plan | `osa plan profiles/raspi5-qemu/system.yml` | baremetal / aarch64-none-elf / cpu+pmm+mmu+loader+sched+timer+exception+irq+gic+timerh；run=virt,gic-version=2 |
+| raspi5-qemu compose | `osa compose profiles/raspi5-qemu/system.yml` | plan + lock 成功，cpu/pmm/mmu/loader/exception/irq/irq-controller/sched/timer 都有 provider |
+| raspi5-qemu build | `osa compose profiles/raspi5-qemu/system.yml --build` | clang + rust-lld 生成 `firmware.elf`，built 10 |
+| raspi5-qemu run | `sh out/raspi5-qemu/0.1.0/qemu/image/run-qemu.sh` | `pmm/mmu ok`，定时器 IRQ 抢占，最后加载 ELF 到 EL0 打印 `hello from EL0` |
 | STM32 plan | `osa plan profiles/stm32f407/system.yml` | target metal / baremetal / boot-stm32 / usart-stm32 + gpio-stm32 |
 | STM32 build | `osa compose profiles/stm32f407/system.yml --build` | 明确报 `firmware-image` 未实现，exit 3 |
 | qemu platform | `osa compose profiles/learning-os-qemu/system.yml` | platform=qemu-q35，drivers=virtio-blk/net/gpu/input |
@@ -105,6 +106,8 @@ python -m osa explain --json
 - `cpu.v1` 目前只有 `cpu-arm64`；`cpu-x86` / `cpu-riscv64` / `cpu-armv7m` 还是 planned。
 - `mmu-arm64` 目前只做 identity mapping，还没有独立地址空间、EL0 用户页表、`TTBR0` 切换和按需分页。
 - `pmm` 目前固定管理 QEMU virt 的 128 MiB 区域，还没有解析 ACPI/DTB 内存图。
+- EL0 目前只跑一个内嵌用户 ELF；还没有多进程地址空间、POSIX syscall 表、用户态文件/网络。
+- `loader-elf` 只处理 PT_LOAD，没有动态链接、重定位和权限分离。
 - `context-arm64` 已实现协作式切换；`raspi5-qemu` 的抢占式切换走 `exception.v1` 的 trap frame，不经过 `context.v1`。
 - `context-x86` / `context-riscv64` / `context-armv7m` 还是 planned。
 - 接口已用 YAML 定义，但还没有生成 C 头文件 / Rust trait。

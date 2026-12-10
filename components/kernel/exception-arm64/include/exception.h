@@ -22,6 +22,13 @@ void *exception_frame_create(void (*entry)(void *),
                              void *stack,
                              unsigned long stack_size);
 
+void *exception_frame_create_user(void (*entry)(void *),
+                                  void *arg,
+                                  void *kernel_stack,
+                                  unsigned long kernel_stack_size,
+                                  void *user_stack,
+                                  unsigned long user_stack_size);
+
 void exception_resume(void *frame) __attribute__((noreturn));
 
 #endif

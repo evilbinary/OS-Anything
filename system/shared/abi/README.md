@@ -13,6 +13,7 @@ timer.v1.yml
 cpu.v1.yml
 pmm.v1.yml
 mmu.v1.yml
+loader.v1.yml
 exception.v1.yml
 irq.v1.yml
 irq-controller.v1.yml

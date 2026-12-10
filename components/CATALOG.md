@@ -9,7 +9,7 @@
 |---|---|---|
 | `components/kernel/` | 7 | `kernel` / `timer` / `cpu-arm64` / `exception-arm64` / `irq` / `pmm` / `mmu-arm64` |
 | `components/boot/` | 6 | `boot-uefi` / `boot-multiboot` / `boot-uboot` / `boot-opensbi` / `boot-stm32` / `boot-arm64-virt` |
-| `components/runtime/` | 5 | `runtime-c` / `context-x86` / `context-arm64` / `context-riscv64` / `context-armv7m` |
+| `components/runtime/` | 6 | `runtime-c` / `loader-elf` / `context-x86` / `context-arm64` / `context-riscv64` / `context-armv7m` |
 | `components/core/` | 4 | `sched` / `sched-rust` / `paging` / `paging-rust` |
 | `components/services/` | 24 | init、vfs、net、ai 等系统服务 |
 | `components/drivers/` | 16 | virtio、nvme、ahci、e1000、gic-v2、timer-arm-generic 等驱动 |
@@ -50,6 +50,7 @@
 | `pmm` | `kernel/` | kernel | 128 MiB 位图物理页分配 |
 | `mmu-arm64` | `kernel/` | kernel | AArch64 stage-1 identity mapping |
 | `runtime-c` | `runtime/` | runtime | freestanding C runtime（mem/string） |
+| `loader-elf` | `runtime/` | runtime | ELF64 PT_LOAD 加载器（0x48000000 用户区） |
 | `context-x86` | `runtime/` | runtime | x86_64 协作式上下文（planned） |
 | `context-arm64` | `runtime/` | runtime | AArch64 协作式上下文（experimental） |
 | `context-riscv64` | `runtime/` | runtime | RISC-V 64 协作式上下文（planned） |

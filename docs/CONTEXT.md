@@ -233,3 +233,7 @@ v2 再讨论：
 - `pmm`：128 MiB 位图物理页分配；
 - `mmu-arm64`：AArch64 stage-1 identity mapping，已和 IRQ 抢占一起验证；
 - 独立地址空间、EL0 用户页表和按需分页还没实现。
+
+`loader.v1` + `loader-elf` 已把用户 ELF 放到 0x48000000，`exception_frame_create_user`
+从 EL0 进入，`svc #0` 通过 `svc_entry` 回到内核打印；这是最小用户态闭环。
+多进程地址空间、POSIX syscall、文件/网络还没接。

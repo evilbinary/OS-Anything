@@ -79,6 +79,7 @@ teaching:
 | `usart-stm32` | `console.v1` | 否 | `role: driver`，USART2 |
 | `gpio-stm32` | `gpio.v1` | 否 | `role: driver`，GPIOA |
 | `runtime-c` | `runtime.c.v1` | 否 | `role: runtime`，freestanding C runtime |
+| `loader-elf` | `loader.v1` | 否 | `role: runtime`，ELF64 PT_LOAD |
 | `timer` | `timer.v1` | 否 | `role: kernel`，tick 核心 |
 | `cpu-arm64` | `cpu.v1` | 否 | `role: kernel`，DAIF / WFI / 屏障 / 计数器 |
 | `exception-arm64` | `exception.v1` | 否 | `role: kernel`，AArch64 向量表 / trap frame |
@@ -94,7 +95,7 @@ teaching:
 
 `role` 区分：
 
-- `runtime`：sched / paging / runtime-c / context-*；
+- `runtime`：sched / paging / runtime-c / loader-elf / context-*；
 - `kernel`：kernel / timer / cpu-arm64 / exception-arm64 / irq / pmm / mmu-arm64；
 - `driver`：gic-v2 / timer-arm-generic / virtio-* / ...；
 - `boot`：boot-uefi / multiboot / uboot / opensbi / stm32 / arm64-virt；

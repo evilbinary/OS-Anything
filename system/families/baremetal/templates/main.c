@@ -14,15 +14,19 @@
 #include "cpu.h"
 #include "pmm.h"
 #include "mmu.h"
+#include "loader.h"
 #include "timer_arm_generic.h"
 
 extern char __kernel_end[];
+extern const unsigned char oa_user_elf[];
+extern const unsigned long oa_user_elf_size;
 
 #define OA_TASKS 2
 #define OA_STACK_SIZE 8192
 #define OA_TICKS 8
 
 static unsigned char g_stacks[OA_TASKS][OA_STACK_SIZE] __attribute__((aligned(16)));
+static unsigned char g_user_kstack[OA_STACK_SIZE] __attribute__((aligned(16)));
 static oa_task_t g_tasks[OA_TASKS];
 static void *g_frames[OA_TASKS];
 static int g_current = -1;
@@ -41,6 +45,43 @@ static void on_tick(void *arg) {
     (void)arg;
 }
 
+void *svc_entry(void *frame) {
+    unsigned long *f = (unsigned long *)frame;
+    unsigned long nr = f[0];
+    if (nr == 0) {
+        uart_puts((const char *)f[1]);
+        f[0] = 0;
+    } else if (nr == 1) {
+        uart_puts("[oa] user exit\n");
+        cpu_halt();
+    } else {
+        f[0] = (unsigned long)-1;
+    }
+    return frame;
+}
+
+static void run_user(void) {
+    exception_irq_disable();
+    oa_loaded_image_t img;
+    if (loader_load(oa_user_elf, oa_user_elf_size, &img) != 0) {
+        uart_puts("[oa] loader_load failed\n");
+        cpu_halt();
+    }
+    uart_puts("[oa] ELF entry=");
+    uart_putu(img.entry);
+    uart_puts(", segments=");
+    uart_putu((unsigned long long)img.segments);
+    uart_putc('\n');
+
+    void *frame = exception_frame_create_user((void (*)(void *))img.entry,
+                                              0,
+                                              g_user_kstack,
+                                              sizeof(g_user_kstack),
+                                              (void *)0x48200000UL,
+                                              0x100000UL);
+    exception_resume(frame);
+}
+
 void *irq_entry(void *frame) {
     unsigned int irq = intc_ack();
     if (irq >= 1020) {
@@ -52,7 +93,7 @@ void *irq_entry(void *frame) {
 
     if (timer_ticks() >= OA_TICKS) {
         uart_puts("[oa] done\n");
-        cpu_halt();
+        run_user();
     }
 
     if (g_current >= 0) {

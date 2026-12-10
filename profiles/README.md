@@ -33,7 +33,7 @@ policy:
 - `learning-os-rust`：sim + rust，组件 `sched-rust` + `paging-rust`
 - `learning-os-qemu`：unikernel + native，组件 `sched` + `paging`，目标 qemu
 - `stm32f407`：baremetal + arm-none-eabi，平台 `stm32f407`，目标 metal（构建占位）
-- `raspi5-qemu`：baremetal + aarch64-none-elf，平台 `raspi5-qemu`，组件 `cpu-arm64 + pmm + mmu-arm64 + sched + timer + exception-arm64 + irq + gic-v2 + timer-arm-generic`，已能在 QEMU virt 开 MMU 并跑定时器 IRQ 抢占
+- `raspi5-qemu`：baremetal + aarch64-none-elf，平台 `raspi5-qemu`，组件 `cpu-arm64 + pmm + mmu-arm64 + loader-elf + sched + timer + exception-arm64 + irq + gic-v2 + timer-arm-generic`，已能在 QEMU virt 开 MMU、跑定时器 IRQ 抢占，并加载 ELF 到 EL0
 
 `learning-os-rust` 用来验证“同一个 sched.v1 接口，不同语言实现”。
 `stm32f407` 用来验证平台/驱动/固件构建契约，`osa plan` 可完整解析。

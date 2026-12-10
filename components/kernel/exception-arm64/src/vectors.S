@@ -22,7 +22,7 @@ vector_table:
     ventry irq_common              /* 0x280 EL1h irq */
     ventry default_exception       /* 0x300 EL1h fiq */
     ventry default_exception       /* 0x380 EL1h serr */
-    ventry default_exception       /* 0x400 EL0 sync */
+    ventry svc_common               /* 0x400 EL0 sync */
     ventry default_exception       /* 0x480 EL0 irq */
     ventry default_exception       /* 0x500 EL0 fiq */
     ventry default_exception       /* 0x580 EL0 serr */
@@ -36,7 +36,7 @@ default_exception:
     wfi
     b 1b
 
-irq_common:
+    .macro SAVE_FRAME
     sub sp, sp, #272
     stp x0, x1, [sp, #0]
     stp x2, x3, [sp, #16]
@@ -58,11 +58,11 @@ irq_common:
     str x0, [sp, #248]
     mrs x0, spsr_el1
     str x0, [sp, #256]
+    mrs x0, sp_el0
+    str x0, [sp, #264]
+    .endm
 
-    mov x0, sp
-    bl exception_entry
-    mov sp, x0
-
+    .macro RESTORE_FRAME
     ldp x0, x1, [sp, #0]
     ldp x2, x3, [sp, #16]
     ldp x4, x5, [sp, #32]
@@ -79,36 +79,33 @@ irq_common:
     ldp x26, x27, [sp, #208]
     ldp x28, x29, [sp, #224]
     ldr x30, [sp, #240]
+    ldr x1, [sp, #264]
+    msr sp_el0, x1
     ldr x1, [sp, #248]
     msr elr_el1, x1
     ldr x1, [sp, #256]
     msr spsr_el1, x1
     add sp, sp, #272
+    .endm
+
+irq_common:
+    SAVE_FRAME
+    mov x0, sp
+    bl exception_entry
+    mov sp, x0
+    RESTORE_FRAME
+    eret
+
+svc_common:
+    SAVE_FRAME
+    mov x0, sp
+    bl svc_entry
+    mov sp, x0
+    RESTORE_FRAME
     eret
 
     .global exception_resume
 exception_resume:
     mov sp, x0
-
-    ldp x0, x1, [sp, #0]
-    ldp x2, x3, [sp, #16]
-    ldp x4, x5, [sp, #32]
-    ldp x6, x7, [sp, #48]
-    ldp x8, x9, [sp, #64]
-    ldp x10, x11, [sp, #80]
-    ldp x12, x13, [sp, #96]
-    ldp x14, x15, [sp, #112]
-    ldp x16, x17, [sp, #128]
-    ldp x18, x19, [sp, #144]
-    ldp x20, x21, [sp, #160]
-    ldp x22, x23, [sp, #176]
-    ldp x24, x25, [sp, #192]
-    ldp x26, x27, [sp, #208]
-    ldp x28, x29, [sp, #224]
-    ldr x30, [sp, #240]
-    ldr x1, [sp, #248]
-    msr elr_el1, x1
-    ldr x1, [sp, #256]
-    msr spsr_el1, x1
-    add sp, sp, #272
+    RESTORE_FRAME
     eret

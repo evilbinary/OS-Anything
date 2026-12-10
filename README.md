@@ -202,7 +202,7 @@ OS-Anything/
 ├─ components/
 │  ├─ kernel/               # kernel / timer / cpu-arm64 / exception-arm64 / irq / pmm / mmu-arm64
 │  ├─ boot/                 # boot-uefi / multiboot / uboot / opensbi / stm32 / arm64-virt
-│  ├─ runtime/              # runtime-c / context-x86 / context-arm64 / ...
+│  ├─ runtime/              # runtime-c / loader-elf / context-x86 / context-arm64 / ...
 │  ├─ core/                 # sched / paging（C + Rust，可教学）
 │  ├─ services/             # init / vfs / net / ai / ... 共 24 个
 │  ├─ drivers/              # virtio-* / nvme / ahci / e1000 / gic-v2 / timer-arm-generic / ... 共 16 个
@@ -255,8 +255,9 @@ Tutor 不强制线性；同一个系统可以逐层深入。
 - **context providers**：`context-arm64`（experimental，QEMU virt 已验证）、`context-x86` / `context-riscv64` / `context-armv7m`（planned）
 - **cpu**：`cpu-arm64` 提供 DAIF/WFI/屏障/计数器，其他架构实现同一 `cpu.v1`
 - **timer / IRQ**：`timer` tick 核心、`exception-arm64` 异常入口、`irq` 分发、`gic-v2` 控制器、`timer-arm-generic` PPI 30
-- **13 个接口**：`sched.v1`、`vm.paging.v1`、`block.v1`、`fs.v1`、`console.v1`、`context.v1`、`timer.v1`、`cpu.v1`、`exception.v1`、`irq.v1`、`irq-controller.v1`、`pmm.v1`、`mmu.v1`（YAML 定义）
-- **pmm / mmu**：128 MiB 位图物理页分配 + AArch64 identity mapping；`paging` 仍是教学用的页面置换模拟
+- **14 个接口**：`sched.v1`、`vm.paging.v1`、`block.v1`、`fs.v1`、`console.v1`、`context.v1`、`timer.v1`、`cpu.v1`、`exception.v1`、`irq.v1`、`irq-controller.v1`、`pmm.v1`、`mmu.v1`、`loader.v1`（YAML 定义）
+- **pmm / mmu / loader**：128 MiB 位图物理页分配 + AArch64 identity mapping + ELF 加载；`paging` 仍是教学用的页面置换模拟
+- **EL0 / SVC**：用户 ELF 能加载到 0x48000000，通过 `svc` 打印 `hello from EL0`
 - **1 条链路**：`init → build → verify → status → hint → diff → explain`
 - **compose**：校验 + plan + lock；`--build` 产出 sim bundle（每组件 default 实现）
 

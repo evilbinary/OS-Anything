@@ -54,5 +54,26 @@ void *exception_frame_create(void (*entry)(void *),
     frame[0] = (unsigned long)arg;        /* x0 */
     frame[31] = (unsigned long)entry;     /* ELR_EL1 */
     frame[32] = 0x5;                      /* EL1h, DAIF unmasked */
+    frame[33] = 0;                        /* SP_EL0 */
+    return frame;
+}
+
+void *exception_frame_create_user(void (*entry)(void *),
+                                  void *arg,
+                                  void *kernel_stack,
+                                  unsigned long kernel_stack_size,
+                                  void *user_stack,
+                                  unsigned long user_stack_size) {
+    unsigned long top = ((unsigned long)kernel_stack + kernel_stack_size) & ~15UL;
+    unsigned long *frame = (unsigned long *)(top - OA_EXCEPTION_FRAME_SIZE);
+
+    for (int i = 0; i < (int)(OA_EXCEPTION_FRAME_SIZE / 8); i++) {
+        frame[i] = 0;
+    }
+
+    frame[0] = (unsigned long)arg;        /* x0 */
+    frame[31] = (unsigned long)entry;     /* ELR_EL1 */
+    frame[32] = 0x80;                     /* EL0t, IRQ masked */
+    frame[33] = ((unsigned long)user_stack + user_stack_size) & ~15UL;
     return frame;
 }

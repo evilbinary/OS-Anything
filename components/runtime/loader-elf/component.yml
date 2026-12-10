@@ -1,0 +1,29 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: MIT
+# Date: 2026-12-10
+
+apiVersion: osa/v0
+kind: Component
+id: loader-elf
+role: runtime
+version: 0.1.0
+status: experimental
+
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: [loader.v1]
+requires: []
+
+architectures: [arm64]
+
+implementations:
+  default:
+    source: src/loader_elf.c
+    description: AArch64 ELF64 PT_LOAD 加载器
+
+build:
+  arm64:
+    include: [include]

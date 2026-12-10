@@ -20,6 +20,7 @@ components:
   cpu: cpu-arm64@0.1.0
   pmm: pmm@0.1.0
   mmu: mmu-arm64@0.1.0
+  loader: loader-elf@0.1.0
   sched: sched@0.1.0
   timer: timer@0.1.0
   exception: exception-arm64@0.1.0
@@ -32,6 +33,8 @@ policy:
 
 build:
   reproducible: true
+  user_app: profiles/raspi5-qemu/user/hello.c
+  user_ld: profiles/raspi5-qemu/user/user.ld
 
 run:
   machine: "virt,gic-version=2"

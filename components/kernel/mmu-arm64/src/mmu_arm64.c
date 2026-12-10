@@ -12,14 +12,30 @@
 #define MMU_BLOCK_NORMAL 0x705UL
 
 static unsigned long g_l1[512] __attribute__((aligned(4096)));
+static unsigned long g_l2[512] __attribute__((aligned(4096)));
+
+#define MMU_UXN (1UL << 54)
+#define MMU_PXN (1UL << 53)
+#define MMU_BLOCK_USER 0x745UL
 
 int mmu_init(void) {
     for (int i = 0; i < 512; i++) {
         g_l1[i] = 0;
+        g_l2[i] = 0;
     }
 
+    /* 0x40000000-0x80000000: 2 MiB blocks, EL1-only by default. */
+    for (int i = 0; i < 512; i++) {
+        g_l2[i] = (0x40000000UL + (unsigned long)i * 0x200000UL)
+                  | MMU_BLOCK_NORMAL | MMU_UXN;
+    }
+
+    /* 0x48000000: user code (EL0 RWX), 0x48200000: user stack (no exec). */
+    g_l2[64] = 0x48000000UL | MMU_BLOCK_USER;
+    g_l2[65] = 0x48200000UL | MMU_BLOCK_USER | MMU_UXN | MMU_PXN;
+
     g_l1[0] = 0x00000000UL | MMU_BLOCK_DEVICE; /* GIC / UART / peripherals */
-    g_l1[1] = 0x40000000UL | MMU_BLOCK_NORMAL; /* kernel RAM */
+    g_l1[1] = (unsigned long)g_l2 | 0x3UL;     /* table descriptor */
     g_l1[2] = 0x80000000UL | MMU_BLOCK_NORMAL; /* additional RAM */
 
     unsigned long mair = 0xFF00UL; /* attr0 device-nGnRnE, attr1 normal WB */
