@@ -209,50 +209,62 @@ harness 不硬编码某个 family 的构建逻辑，而是按 `build.kind` 分�
 - `microkernel` family 将来产出的是 boot image，由 `init` + service manager 接管；
 - 新增 family 时，写 `family.yml` + 对应 adapter，而不是改 `system_builder.py`。
 
-### 5.2 Boot provider：不同引导形式
+### 5.2 Boot：role: boot 的 component
 
-Boot **不是 `components/` 的运行期组件**。它发生在 `init`/IPC 之前，属于平台入口契约。
+Boot **也是 component**，但它的 `role` 是 `boot`：
 
-```
-system/boot/
-├─ uefi/boot.yml       # PE/COFF, UEFI firmware
-├─ multiboot/boot.yml  # ELF, QEMU -kernel
-├─ uboot/boot.yml      # FIT, arm64/riscv64
-└─ opensbi/boot.yml    # SBI, riscv64
-```
+- 它是构建期/平台入口，不是 `init` 启动的 runtime service；
+- 它仍然进 `components/`、Hub、签名、版本、语言/工具链体系；
+- `osa components` 能看到它，`osa list`（可教学组件）不会列它。
 
 ```yaml
+# components/boot-uefi/component.yml
 apiVersion: osa/v0
-kind: BootProvider
-id: uefi
-version: 0.1.0
+kind: Component
+id: boot-uefi
+role: boot
+language: c
+targets: [qemu, metal]
+toolchains: [native]
+provides: [boot.uefi]
 architectures: [x86_64, arm64]
 entry: pe-coff
+topologies: [kernel-stub, combined]
 firmware: uefi
 artifacts: [BOOTX64.EFI, BOOTAA64.EFI]
 ```
 
-`family.yml` 选择：
+`family.yml` 选择 boot component + topology：
 
 ```yaml
 build:
   kind: boot-image
-  boot: uefi
+  boot: boot-uefi
+  topology: kernel-stub
   wiring: ipc
 ```
 
-| boot form | 架构 | entry | firmware |
+| boot component | 架构 | entry | 支持的 topology |
 |---|---|---|---|
-| `uefi` | x86_64 / arm64 | `pe-coff` | UEFI |
-| `multiboot` | x86_64 | `elf` | QEMU |
-| `uboot` | arm64 / riscv64 | `fit` | U-Boot |
-| `opensbi` | riscv64 | `sbi` | OpenSBI |
+| `boot-uefi` | x86_64 / arm64 | `pe-coff` | `kernel-stub`, `combined` |
+| `boot-multiboot` | x86_64 | `elf` | `kernel-stub` |
+| `boot-uboot` | arm64 / riscv64 | `fit` | `separate-loader`, `payload` |
+| `boot-opensbi` | riscv64 | `sbi` | `payload` |
+
+四个 topology：
+
+| topology | 含义 |
+|---|---|
+| `separate-loader` | bootloader 与 kernel 分离 |
+| `kernel-stub` | boot stub 在 kernel 镜像里（EFI stub / multiboot header） |
+| `combined` | boot + kernel + app 合成一个镜像（unikernel） |
+| `payload` | 固件/引导器加载 payload（OpenSBI、U-Boot FIT） |
 
 规则：
 
-- boot provider 是**构建期/平台入口**，不实现运行期 `provides/requires`；
-- 不同 boot form 不是可互换的服务，不能塞进 `components/`；
-- `boot_image` adapter 读 `family.build.boot`，再加载 `system/boot/<id>/boot.yml`。
+- `boot_image` adapter 读 `family.build.boot`，加载对应 component，检查 `role: boot` 和 `topology`；
+- boot component 不实现 runtime `init` 生命周期，但共享 component 契约；
+- 不要把 boot 当成 `sched`/`paging` 那样的运行期服务。
 
 ---
 

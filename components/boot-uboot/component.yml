@@ -1,0 +1,27 @@
+apiVersion: osa/v0
+kind: Component
+id: boot-uboot
+role: boot
+version: 0.1.0
+status: draft
+
+language: c
+targets: [qemu, metal]
+toolchains: [native]
+
+provides: [boot.uboot]
+requires: []
+
+architectures: [arm64, riscv64]
+entry: fit
+topologies: [separate-loader, payload]
+firmware: uboot
+artifacts: [image.itb]
+
+implementations:
+  default:
+    source: src/boot.c
+    description: U-Boot FIT 打包（待实现）
+
+build:
+  kind: uboot-fit

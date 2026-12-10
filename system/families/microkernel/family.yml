@@ -3,8 +3,8 @@ kind: SystemFamily
 id: microkernel
 version: 0.1.0
 
+boot: boot-uefi
 abi: oa-ipc.v1
-boot: uefi
 targets: [qemu, metal]
 
 interfaces:
@@ -18,7 +18,8 @@ toolchains: [native]
 
 build:
   kind: boot-image
-  boot: uefi
+  boot: boot-uefi
+  topology: kernel-stub
   wiring: ipc
 
 constraints:

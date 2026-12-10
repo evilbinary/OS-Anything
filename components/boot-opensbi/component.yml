@@ -1,0 +1,27 @@
+apiVersion: osa/v0
+kind: Component
+id: boot-opensbi
+role: boot
+version: 0.1.0
+status: draft
+
+language: c
+targets: [qemu, metal]
+toolchains: [native]
+
+provides: [boot.opensbi]
+requires: []
+
+architectures: [riscv64]
+entry: sbi
+topologies: [payload]
+firmware: opensbi
+artifacts: [fw_payload.elf]
+
+implementations:
+  default:
+    source: src/boot.c
+    description: OpenSBI payload（待实现）
+
+build:
+  kind: sbi-payload

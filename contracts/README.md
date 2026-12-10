@@ -4,10 +4,9 @@
 
 | 文件 | 约束对象 |
 |---|---|
-| `component.schema.yml` | 组件：provides/requires、language、targets、implementations、可选 teaching |
+| `component.schema.yml` | 组件：role、provides/requires、language、targets、implementations、可选 teaching |
 | `toolchain.schema.yml` | 工具链预设：language、build、ui |
 | `family.schema.yml` | OS 实现：abi、boot、targets、interfaces、toolchains、build |
-| `boot.schema.yml` | 引导形式：architectures、entry、firmware、artifacts |
 | `interface.schema.yml` | 组件接口：types、methods、invariants、conformance |
 | `system.schema.yml` | 具体系统：family、target、components、services、apps、policy |
 | `verify.schema.yml` | 验证结果：suites、metrics、evidence、concepts |

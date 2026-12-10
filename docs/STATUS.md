@@ -43,8 +43,8 @@
 | 单入口 launcher（Rust） | `sim.exe list` / `sim.exe paging ...` | sched-rust/paging-rust 可分发 |
 | 单入口 launcher（baseline） | `sim-baseline/sim.exe sched ...` | 运行 baseline FIFO |
 | family adapter | `compose --build` 按 `family.build.kind` 分发 | `sim-bundle` ok；`boot-image` 占位 |
-| boot provider | `osa validate system/boot/*/boot.yml` | uefi / multiboot / uboot / opensbi 全部 valid |
-| boot-image 选择 | microkernel `compose --build` | 加载 `uefi` provider，明确报“未实现” |
+| boot components | `osa validate components/boot-*/component.yml` | boot-uefi / multiboot / uboot / opensbi 全部 valid |
+| boot-image 选择 | microkernel `compose --build` | 加载 `boot-uefi`，明确报“未实现” |
 | Rust 系统构建 | `osa compose profiles/learning-os-rust/system.yml --build` | built 2：`sched-rust` + `paging-rust` |
 | Rust 系统运行 | `osa run-system out/learning-os-rust/0.1.0/host/sim` | sched + paging 都 ok |
 | 不兼容拒绝 | `osa compose ... --toolchain rust` | `OA_CONFLICT`，exit 7 |

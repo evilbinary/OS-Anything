@@ -203,7 +203,7 @@ osa compose profiles/learning-os/system.yml --build
    - `interfaces: { sched: sched.v1, paging: vm.paging.v1 }`
    - `toolchains: [native, mainstream]`
    - `build.kind: sim-bundle` → 选 sim adapter
-   - `build.boot`（boot-image 时）→ 加载 `system/boot/<id>/boot.yml`
+   - `build.boot`（boot-image 时）→ 加载 `role: boot` 的 component
    - 逐个加载 `system/shared/abi/<id>.yml`，校验接口定义
 2. **选择 toolchain**：`toolchain: native`
    - 加载 `toolchains/native/toolchain.yml`（C11 + yymake + YUI）

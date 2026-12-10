@@ -1,0 +1,27 @@
+apiVersion: osa/v0
+kind: Component
+id: boot-uefi
+role: boot
+version: 0.1.0
+status: experimental
+
+language: c
+targets: [qemu, metal]
+toolchains: [native]
+
+provides: [boot.uefi]
+requires: []
+
+architectures: [x86_64, arm64]
+entry: pe-coff
+topologies: [kernel-stub, combined]
+firmware: uefi
+artifacts: [BOOTX64.EFI, BOOTAA64.EFI]
+
+implementations:
+  default:
+    source: src/boot.c
+    description: UEFI entry（待实现）
+
+build:
+  kind: uefi-app

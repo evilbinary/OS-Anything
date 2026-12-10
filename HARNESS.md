@@ -96,7 +96,7 @@
 | 系统（计划） | `osa compose <system.yml>` | `out/<system>/<version>/<target>/plan.yml` + `system.lock.yml` |
 | 系统构建 | `osa compose <system.yml> --build` | plan/lock + family adapter 产物（sim → `sim.exe`） |
 | 系统（baseline） | `osa compose <system.yml> --build --implementation baseline` | `out/.../sim-baseline/` |
-| 系统（boot-image） | `osa compose <system.yml> --build`（microkernel family） | 由 `family.build.boot` 选 boot provider；目前占位 |
+| 系统（boot-image） | `osa compose <system.yml> --build`（microkernel family） | `family.build.boot` 选 boot component；目前占位 |
 
 `sim/sim.exe` 是单入口 launcher（dispatcher）：`sim list`、`sim <component> ...`。
 它不是把 C/Rust 组件链进同一个地址空间，而是按组件名分发到各自二进制。

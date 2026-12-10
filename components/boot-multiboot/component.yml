@@ -1,0 +1,27 @@
+apiVersion: osa/v0
+kind: Component
+id: boot-multiboot
+role: boot
+version: 0.1.0
+status: draft
+
+language: c
+targets: [qemu]
+toolchains: [native]
+
+provides: [boot.multiboot]
+requires: []
+
+architectures: [x86_64]
+entry: elf
+topologies: [kernel-stub]
+firmware: qemu
+artifacts: [kernel.elf]
+
+implementations:
+  default:
+    source: src/boot.c
+    description: Multiboot2 header + entry（待实现）
+
+build:
+  kind: multiboot-elf

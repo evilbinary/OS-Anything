@@ -26,6 +26,8 @@ properties:
     pattern: ^\d+\.\d+\.\d+$
   status:
     enum: [draft, experimental, stable, deprecated]
+  role:
+    enum: [runtime, boot, driver, app, service, tool]
   language:
     enum: [c, rust, cpp]
   targets:
@@ -42,6 +44,22 @@ properties:
     items:
       type: string
   requires:
+    type: array
+    items:
+      type: string
+  architectures:
+    type: array
+    items:
+      enum: [x86_64, arm64, riscv64]
+  entry:
+    enum: [pe-coff, elf, fit, sbi, mbr]
+  topologies:
+    type: array
+    items:
+      enum: [separate-loader, kernel-stub, combined, payload]
+  firmware:
+    enum: [uefi, bios, uboot, opensbi, qemu]
+  artifacts:
     type: array
     items:
       type: string

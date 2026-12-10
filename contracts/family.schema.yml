@@ -28,7 +28,8 @@ properties:
   abi:
     type: string
   boot:
-    enum: [host, uefi, multiboot, uboot, opensbi, bios]
+    type: string
+    description: 默认 boot component id，例如 boot-uefi。
   targets:
     type: array
     minItems: 1
@@ -57,7 +58,10 @@ properties:
       layout:
         enum: [component-binaries]
       boot:
-        enum: [uefi, multiboot, uboot, opensbi, bios]
+        type: string
+        description: boot component id，例如 boot-uefi。
+      topology:
+        enum: [separate-loader, kernel-stub, combined, payload]
       wiring:
         enum: [ipc, function-call]
   constraints:
