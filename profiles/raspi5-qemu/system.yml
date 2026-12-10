@@ -1,0 +1,24 @@
+apiVersion: osa/v0
+kind: System
+metadata:
+  name: raspi5-qemu
+  version: 0.1.0
+  channel: edge
+  description: Raspberry Pi 5 class ARM64 QEMU 组合：timer tick + sched + context 任务切换。
+
+family: unikernel@0.1
+target: qemu
+platform: raspi5-qemu
+toolchain: aarch64-none-elf
+
+components:
+  sched: sched@0.1.0
+  paging: paging@0.1.0
+  timer: timer@0.1.0
+  context: context-arm64@0.1.0
+
+policy:
+  network: deny
+
+build:
+  reproducible: true

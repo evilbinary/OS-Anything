@@ -184,8 +184,8 @@ family: sim@0.1
 target: host
 
 components:
-  sched: components/core/sched@0.1.0
-  paging: components/core/paging@0.1.0
+  sched: sched@0.1.0
+  paging: paging@0.1.0
 
 policy:
   network: deny
@@ -211,7 +211,7 @@ osa compose profiles/learning-os/system.yml --build
 2. **选择 toolchain**：`toolchain: native`
    - 加载 `toolchains/native/toolchain.yml`（C11 + yymake + YUI）
    - 检查 family 接受它、component 的 `language` 匹配、模板存在
-3. **解析组件**：`components/core/sched@0.1.0`、`components/core/paging@0.1.0`
+3. **解析组件**：`sched@0.1.0`、`paging@0.1.0`
    - `sched` provides `sched.v1` ✅
    - `paging` provides `vm.paging.v1` ✅
 4. **检查 target**：family 支持 `host`，component 支持 `host` ✅

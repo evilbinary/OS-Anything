@@ -13,10 +13,12 @@
 |---|---|---|
 | 环境 | `python -m osa doctor --json` | `ready` |
 | 契约 | `osa validate components/core/sched/component.yml` | `valid Component` |
-| 组件 | `osa components` / `osa list` | 49 个组件；4 个可教学（sched / paging + Rust） |
-| 接口 | `osa interfaces` | 6 个：`sched.v1` / `vm.paging.v1` / `block.v1` / `fs.v1` / `console.v1` / `context.v1` |
+| 组件 | `osa components` / `osa list` | 54 个组件；4 个可教学（sched / paging + Rust） |
+| 接口 | `osa interfaces` | 7 个：`sched.v1` / `vm.paging.v1` / `block.v1` / `fs.v1` / `console.v1` / `context.v1` / `timer.v1` |
 | 接口校验 | `osa validate system/shared/abi/*.yml` | 全部 `valid Interface` |
 | context 接口 | `osa validate system/shared/abi/context.v1.yml` | valid；设计覆盖 x86_64 / arm64 / riscv64 / armv7-m |
+| timer 接口 | `osa validate system/shared/abi/timer.v1.yml` | valid；init/start/stop/freq/ticks/handler/tick |
+| timer 核心 | `gcc timer.c timer_test.c && timer_test.exe` | `ticks=3 calls=3 freq=100 reinit=50` |
 | 初始化 | `osa init sched --toolchain native` | 生成项目 + `.osa/` |
 | 构建（yymake） | `osa build` | `build/None/None/None/sched.exe` |
 | 基线验证 | `osa verify` | **1/4**，exit 5 |
@@ -52,10 +54,13 @@
 | unikernel QEMU | `sh image/run-qemu.sh` | sched + paging metrics 从串口输出 |
 | runtime component | `osa validate components/runtime/runtime-c/component.yml` | valid，`role: runtime` |
 | family matrix | `osa validate system/families/*/family.yml` | 11 个 family 全部 valid |
-| component catalog | `osa validate components/*/*/component.yml` | 49 个组件全部 valid |
-| component categories | `osa components --json` | kernel 1 / boot 5 / runtime 1 / core 4 / services 24 / drivers 14 |
+| component catalog | `osa validate components/*/*/component.yml` | 54 个组件全部 valid |
+| component categories | `osa components --json` | kernel 2 / boot 5 / runtime 5 / core 4 / services 24 / drivers 14 |
 | category path | `osa compose profiles/learning-os-qemu/system.yml` | plan source=`components/core/sched`，构建/QEMU 通过 |
-| platform catalog | `osa validate system/platforms/*/platform.yml` | 6 个平台全部 valid |
+| platform catalog | `osa validate system/platforms/*/platform.yml` | 7 个平台全部 valid |
+| raspi5-qemu plan | `osa plan profiles/raspi5-qemu/system.yml` | arm64 / aarch64-none-elf / sched+paging+timer+context-arm64 / mmc+usb-hid |
+| raspi5-qemu compose | `osa compose profiles/raspi5-qemu/system.yml` | plan + lock 成功，4 个接口全部有 provider |
+| raspi5-qemu build | 同上 `--build` | 明确报 arm64 boot-image 未实现，exit 3 |
 | STM32 plan | `osa plan profiles/stm32f407/system.yml` | target metal / baremetal / boot-stm32 / usart-stm32 + gpio-stm32 |
 | STM32 build | `osa compose profiles/stm32f407/system.yml --build` | 明确报 `firmware-image` 未实现，exit 3 |
 | qemu platform | `osa compose profiles/learning-os-qemu/system.yml` | platform=qemu-q35，drivers=virtio-blk/net/gpu/input |
@@ -89,9 +94,11 @@ python -m osa explain --json
 - `family.build.kind=boot-image` 已支持 unikernel（UEFI combined）；monolithic 还没实现。
 - 8 个 planned family（monolithic/exokernel/rtos/baremetal/multikernel/hypervisor/wasm/distributed）只有契约；`firmware-image`/`vm-image`/`wasm-bundle`/`cluster-bundle` 也是占位。
 - STM32 目前只到契约和 `osa plan`：`arm-none-eabi-gcc` 未安装，`firmware-image` adapter 未实现，startup 代码没有编译验证。
+- `timer.v1` 核心已在 host 编译测试；还没有 PIT / ARM generic timer / RISC-V timer 的硬件 ISR 实现。
+- `raspi5-qemu` 目前只到 plan/compose：QEMU 没有 raspi5 机器模型，且 `aarch64-none-elf-gcc` 未安装，ARM64 boot-image 还没实现。
 - 大部分新增组件是 `status: planned`；只有 kernel/runtime/boot 的契约，没有实现。
 - 接口已用 YAML 定义，但还没有生成 C 头文件 / Rust trait。
-- `context.v1` 只有契约和设计文档；`context-x86_64` / `context-arm64` / `context-riscv64` / `context-armv7m` provider 和切换汇编还没实现。
+- `context.v1` 只有契约和设计文档；`context-x86` / `context-arm64` / `context-riscv64` / `context-armv7m` provider 和切换汇编还没实现。
 - `rust` toolchain 已跑通 `sched-rust` 与 `paging-rust`；目前只支持 `host`。
 - 没有 REPL、MCP server。
 - `qemu` target 已跑通 UEFI unikernel；`metal` 还没有真实构建/烧录验证。

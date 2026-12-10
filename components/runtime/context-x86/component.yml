@@ -1,0 +1,24 @@
+apiVersion: osa/v0
+kind: Component
+id: context-x86
+role: runtime
+version: 0.1.0
+status: planned
+
+language: c
+targets: [qemu, metal]
+toolchains: [native]
+
+provides: [context.v1]
+requires: []
+
+architectures: [x86_64]
+
+implementations:
+  default:
+    source: src/context_x86_64.c
+    description: x86_64 协作式上下文切换（待实现）
+
+build:
+  sources: [src/context_x86_64.c]
+  include: [include]

@@ -1,0 +1,27 @@
+apiVersion: osa/v0
+kind: Component
+id: timer
+role: kernel
+version: 0.1.0
+status: experimental
+
+language: c
+targets: [host, qemu, metal]
+toolchains: [native, arm-none-eabi, aarch64-none-elf, riscv64-none-elf]
+
+provides: [timer.v1]
+requires: []
+
+architectures: [x86_64, arm, arm64, riscv64]
+
+implementations:
+  default:
+    source: src/timer.c
+    description: 可移植 tick 核心；硬件 ISR 或 sim 循环调用 timer_tick()
+
+build:
+  sources: [src/timer.c]
+  include: [include]
+  unikernel:
+    sources: [src/timer.c]
+    include: [include]

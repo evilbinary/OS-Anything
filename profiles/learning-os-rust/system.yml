@@ -11,8 +11,8 @@ target: host
 toolchain: rust
 
 components:
-  sched: components/core/sched-rust@0.1.0
-  paging: components/core/paging-rust@0.1.0
+  sched: sched-rust@0.1.0
+  paging: paging-rust@0.1.0
 
 policy:
   network: deny

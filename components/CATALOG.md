@@ -7,9 +7,9 @@
 
 | 目录 | 数量 | 内容 |
 |---|---|---|
-| `components/kernel/` | 1 | `kernel` |
+| `components/kernel/` | 2 | `kernel` / `timer` |
 | `components/boot/` | 5 | `boot-uefi` / `boot-multiboot` / `boot-uboot` / `boot-opensbi` / `boot-stm32` |
-| `components/runtime/` | 1 | `runtime-c` |
+| `components/runtime/` | 5 | `runtime-c` / `context-x86` / `context-arm64` / `context-riscv64` / `context-armv7m` |
 | `components/core/` | 4 | `sched` / `sched-rust` / `paging` / `paging-rust` |
 | `components/services/` | 24 | init、vfs、net、ai 等系统服务 |
 | `components/drivers/` | 14 | virtio、nvme、ahci、e1000、stm32 等驱动 |
@@ -31,7 +31,26 @@
 | `boot-uboot` | `boot/` | boot | U-Boot FIT |
 | `boot-opensbi` | `boot/` | boot | OpenSBI payload |
 | `boot-stm32` | `boot/` | boot | Cortex-M4 向量表 / Reset_Handler / linker script |
+| `timer` | `kernel/` | kernel | tick 核心；handler 绑定 sched + context |
 | `runtime-c` | `runtime/` | runtime | freestanding C runtime（mem/string） |
+| `context-x86` | `runtime/` | runtime | x86_64 协作式上下文（planned） |
+| `context-arm64` | `runtime/` | runtime | AArch64 协作式上下文（planned） |
+| `context-riscv64` | `runtime/` | runtime | RISC-V 64 协作式上下文（planned） |
+| `context-armv7m` | `runtime/` | runtime | Cortex-M 协作式上下文（planned） |
+
+## 任务切换组合
+
+```
+timer.timer_tick()
+  └─ handler: sched.sched_on_tick(now, current)
+       └─ sched.sched_pick_next(now, current)
+            └─ context.context_switch(next)
+```
+
+- `timer.v1` 只产生 tick，不决定切换给谁；
+- `sched.v1` 只决定下一个任务；
+- `context.v1` 只负责保存/恢复执行流；
+- `raspi5-qemu` profile 把三者组合在一起。
 
 ## 系统服务（`components/services/`，role: service）
 

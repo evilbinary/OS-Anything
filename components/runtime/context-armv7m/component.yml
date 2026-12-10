@@ -1,0 +1,24 @@
+apiVersion: osa/v0
+kind: Component
+id: context-armv7m
+role: runtime
+version: 0.1.0
+status: planned
+
+language: c
+targets: [qemu, metal]
+toolchains: [arm-none-eabi]
+
+provides: [context.v1]
+requires: []
+
+architectures: [arm]
+
+implementations:
+  default:
+    source: src/context_armv7m.c
+    description: Cortex-M 协作式上下文切换（待实现）
+
+build:
+  sources: [src/context_armv7m.c]
+  include: [include]

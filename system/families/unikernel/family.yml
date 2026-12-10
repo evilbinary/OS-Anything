@@ -11,8 +11,10 @@ targets: [qemu]
 interfaces:
   sched: sched.v1
   paging: vm.paging.v1
+  timer: timer.v1
+  context: context.v1
 
-toolchains: [native]
+toolchains: [native, aarch64-none-elf]
 
 build:
   kind: boot-image

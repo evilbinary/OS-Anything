@@ -77,7 +77,10 @@ def doctor_cmd(as_json: bool) -> None:
         check("cargo", False, _tool("cargo", env.get("PATH"))),
         check("qemu-system-x86_64", False, _tool("qemu-system-x86_64", env.get("PATH"))),
         check("arm-none-eabi-gcc", False, _tool("arm-none-eabi-gcc", env.get("PATH"))),
+        check("aarch64-none-elf-gcc", False, _tool("aarch64-none-elf-gcc", env.get("PATH"))),
+        check("riscv64-none-elf-gcc", False, _tool("riscv64-none-elf-gcc", env.get("PATH"))),
         check("qemu-system-arm", False, _tool("qemu-system-arm", env.get("PATH"))),
+        check("qemu-system-aarch64", False, _tool("qemu-system-aarch64", env.get("PATH"))),
     ]
 
     missing = [t["name"] for t in tools if t["required"] and not t["ok"]]

@@ -1,0 +1,89 @@
+apiVersion: osa/v0
+kind: Interface
+id: timer.v1
+version: 1.0.0
+status: draft
+summary: 周期 tick 源。硬件定时器 ISR 或 sim 循环调用 timer_tick()，handler 可绑定调度器和上下文切换。
+
+types:
+  timer_handler:
+    kind: alias
+    of: "void (*)(void *)"
+
+methods:
+  - name: timer_init
+    summary: 设置 tick 频率并重置计数器。
+    inputs:
+      - { name: hz, type: u32 }
+    output: i32
+    side_effects: none
+    invariants:
+      - hz >= 1
+      - 初始化后 ticks 为 0，timer 处于停止状态
+      - 运行中重复初始化返回 OA_EBUSY
+    errors: [OA_EINVAL, OA_EBUSY]
+
+  - name: timer_start
+    summary: 启动 tick；启动后 timer_tick() 才推进计数。
+    inputs: []
+    output: i32
+    side_effects: none
+    invariants:
+      - 未初始化时返回 OA_EINVAL
+      - 重复启动是幂等的
+    errors: [OA_EINVAL]
+
+  - name: timer_stop
+    summary: 停止 tick；计数保持不变。
+    inputs: []
+    output: i32
+    side_effects: none
+    invariants:
+      - 停止后 timer_tick() 不再增加 ticks，也不调用 handler
+      - 重复停止是幂等的
+
+  - name: timer_freq
+    summary: 返回初始化时设置的 tick 频率。
+    inputs: []
+    output: u32
+    side_effects: none
+    invariants:
+      - 未初始化时返回 0
+
+  - name: timer_ticks
+    summary: 返回自 timer_init 以来的 tick 数。
+    inputs: []
+    output: u64
+    side_effects: none
+    invariants:
+      - 单调递增，除非重新 timer_init
+
+  - name: timer_set_handler
+    summary: 绑定每个 tick 的回调；handler 运行在调用 timer_tick() 的上下文。
+    inputs:
+      - { name: handler, type: timer_handler }
+      - { name: arg, type: "void *" }
+    output: i32
+    side_effects: none
+    invariants:
+      - handler 必须短小；不得在 handler 里再次调用 timer_tick()
+      - handler 为 NULL 表示解除绑定
+
+  - name: timer_tick
+    summary: 推进一个 tick 并调用 handler；由硬件 ISR 或 sim 循环调用。
+    inputs: []
+    output: void
+    side_effects: none
+    invariants:
+      - 只有 timer 处于启动状态时才推进
+      - 先增加 ticks，再调用 handler
+      - 不可重入
+
+conformance:
+  - timer/init
+  - timer/tick-handler
+  - timer/stop
+
+compatibility:
+  abi: function-call
+  languages: [c]

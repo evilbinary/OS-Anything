@@ -12,7 +12,7 @@ platform: stm32f407
 toolchain: arm-none-eabi
 
 components:
-  console: components/services/console@0.1.0
+  console: console@0.1.0
 
 policy:
   network: deny

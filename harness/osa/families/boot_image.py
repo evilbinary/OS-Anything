@@ -119,6 +119,22 @@ def build(
             "image_dir": None,
         }
 
+    platform = plan.get("platform") or {}
+    arch = platform.get("arch")
+    if arch and arch != "x86_64":
+        return {
+            "ok": False,
+            "built": 0,
+            "skipped": 0,
+            "errors": [
+                f"boot-image build currently supports x86_64 only; "
+                f"platform {platform.get('id')} is {arch}"
+            ],
+            "manifest": {},
+            "manifest_path": None,
+            "image_dir": None,
+        }
+
     if boot_id != "boot-uefi" or topology != "combined":
         return not_implemented("boot-image", family)
 

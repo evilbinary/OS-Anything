@@ -10,7 +10,7 @@ def _split_ref(ref: str):
         name, version = ref.split("@", 1)
     else:
         name, version = ref, None
-    # 支持 `sched`、`components/sched`、`components/core/sched` 三种写法。
+    # 规范写法是组件 id（`sched`）；兼容旧的 `components/...` 路径写法。
     name = name.rstrip("/").rsplit("/", 1)[-1]
     return name, version
 

@@ -335,7 +335,7 @@ OVMF + FAT(vvfat) + -serial stdio
 STM32 当前只完成 platform / boot / driver / family / toolchain 契约和 `osa plan` 解析。
 
 组件按 `role` 分目录：`components/kernel/`、`boot/`、`runtime/`、`core/`、`services/`、`drivers/`。
-目录只用于组织，引用仍写组件 id（`sched` / `components/core/sched@0.1.0`），harness 按 id 解析实际路径。
+目录只用于组织，引用仍写组件 id（`sched` / `sched@0.1.0`），harness 按 id 解析实际路径。
 
 ### 5.4 Kernel / Runtime / Platform / Driver
 
@@ -443,8 +443,8 @@ metadata:
 family: sim@0.1
 target: host
 components:
-  sched: components/core/sched@0.1.0
-  paging: components/core/paging@0.1.0
+  sched: sched@0.1.0
+  paging: paging@0.1.0
 policy:
   network: deny
 ```

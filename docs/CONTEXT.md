@@ -157,14 +157,17 @@ context_switch(B);
   由 `OA_CONTEXT_CAP_FPU` 报告。
 - S-mode 地址空间用 `satp`，v2 再切；中断抢占用 trap frame + `sstatus`，也属于 v2。
 
-## 10. 与 sched 的关系
+## 10. 与 sched / timer 的关系
 
 ```
-sched_pick_next(now, current) -> task_id
-tcb[task_id].context
-context_switch(tcb[task_id].context)
+timer_tick()                      /* 硬件 ISR 或 sim 循环 */
+  └─ timer handler
+       └─ sched_on_tick(now, current)
+            └─ sched_pick_next(now, current) -> task_id
+                 └─ context_switch(tcb[task_id].context)
 ```
 
+- `timer.v1` 只产生 tick；
 - `sched.v1` 只回答“下一个是谁”；
 - `context.v1` 只回答“怎么换过去”；
 - 未来的 `thread.v1` 把任务元数据、上下文和地址空间绑在一起。
@@ -206,7 +209,7 @@ v2 再讨论：
 
 | provider | 架构 | 状态 |
 |---|---|---|
-| `context-x86_64` | x86_64 | planned |
+| `context-x86` | x86_64 | planned |
 | `context-arm64` | arm64 | planned |
 | `context-riscv64` | riscv64 | planned |
 | `context-armv7m` | arm | planned |

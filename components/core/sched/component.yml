@@ -6,7 +6,7 @@ status: stable
 
 language: c
 targets: [host, qemu]
-toolchains: [native, mainstream]
+toolchains: [native, mainstream, aarch64-none-elf, riscv64-none-elf]
 # rust: 模板待添加
 
 provides: [sched.v1]

@@ -9,6 +9,7 @@ block.v1.yml
 fs.v1.yml
 console.v1.yml
 context.v1.yml
+timer.v1.yml
 ```
 
 一条接口定义包含：

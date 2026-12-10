@@ -7,7 +7,7 @@ status: experimental
 
 language: c
 targets: [qemu, metal]
-toolchains: [native, arm-none-eabi]
+toolchains: [native, arm-none-eabi, aarch64-none-elf, riscv64-none-elf]
 
 provides: [runtime.c.v1]
 requires: []

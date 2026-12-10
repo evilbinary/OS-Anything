@@ -11,8 +11,8 @@ metadata:
 family: sim@0.1
 target: host
 components:
-  sched: components/core/sched@0.1.0
-  paging: components/core/paging@0.1.0
+  sched: sched@0.1.0
+  paging: paging@0.1.0
 services: []
 apps: []
 policy:
@@ -33,6 +33,8 @@ policy:
 - `learning-os-rust`：sim + rust，组件 `sched-rust` + `paging-rust`
 - `learning-os-qemu`：unikernel + native，组件 `sched` + `paging`，目标 qemu
 - `stm32f407`：baremetal + arm-none-eabi，平台 `stm32f407`，目标 metal（构建占位）
+- `raspi5-qemu`：unikernel + aarch64-none-elf，平台 `raspi5-qemu`，组件 `sched + paging + timer + context-arm64`（构建占位）
 
 `learning-os-rust` 用来验证“同一个 sched.v1 接口，不同语言实现”。
 `stm32f407` 用来验证平台/驱动/固件构建契约，`osa plan` 可完整解析。
+`raspi5-qemu` 用来验证 ARM64 的 timer -> sched -> context 组合，`osa plan` 可完整解析。

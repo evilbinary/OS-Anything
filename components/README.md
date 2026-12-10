@@ -30,8 +30,8 @@ components/<category>/<id>/
 └─ README.md
 ```
 
-分类只影响目录；引用仍然用组件 id（`components/core/sched@0.1.0` 或 `sched`），
-harness 会按 id 在 `components/*/<id>/` 里查找。
+分类只影响目录；引用写组件 id（`sched@0.1.0`），
+harness 会按 id 在 `components/*/<id>/` 里查找。旧的 `components/...` 路径写法仍兼容。
 
 ## component.yml
 
@@ -78,11 +78,17 @@ teaching:
 | `usart-stm32` | `console.v1` | 否 | `role: driver`，USART2 |
 | `gpio-stm32` | `gpio.v1` | 否 | `role: driver`，GPIOA |
 | `runtime-c` | `runtime.c.v1` | 否 | `role: runtime`，freestanding C runtime |
+| `timer` | `timer.v1` | 否 | `role: kernel`，tick 核心 |
+| `context-x86` | `context.v1` | 否 | `role: runtime`，x86_64 上下文（planned） |
+| `context-arm64` | `context.v1` | 否 | `role: runtime`，AArch64 上下文（planned） |
+| `context-riscv64` | `context.v1` | 否 | `role: runtime`，RISC-V 64 上下文（planned） |
+| `context-armv7m` | `context.v1` | 否 | `role: runtime`，Cortex-M 上下文（planned） |
 
 `role` 区分：
 
-- `runtime`：sched / paging / runtime-c；
-- `boot`：boot-uefi / multiboot / uboot / opensbi；
+- `runtime`：sched / paging / runtime-c / context-*；
+- `kernel`：kernel / timer；
+- `boot`：boot-uefi / multiboot / uboot / opensbi / stm32；
 - 只有带 `teaching` 的组件会出现在 `osa list`。
 
 先做一个组件，做到 4 个难度、完整 hint、完整 verify 报告，再做下一个。

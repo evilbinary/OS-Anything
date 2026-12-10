@@ -85,14 +85,14 @@ OS-Anything/
 ├─ toolchains/              # native / mainstream / rust(预留)
 ├─ system/
 │  ├─ shared/               # abi / libs / drivers / tools
-│  ├─ platforms/            # qemu / thinkpad / rpi5 / visionfive2 / stm32f407
+│  ├─ platforms/            # qemu / thinkpad / rpi5 / visionfive2 / stm32f407 / raspi5-qemu
 │  └─ families/
 │     ├─ sim/               # 确定性教学 OS
 │     └─ microkernel/       # 真能力制微内核
 ├─ components/
-│  ├─ kernel/               # kernel
+│  ├─ kernel/               # kernel / timer
 │  ├─ boot/                 # boot-uefi / multiboot / uboot / opensbi / stm32
-│  ├─ runtime/              # runtime-c
+│  ├─ runtime/              # runtime-c / context-x86 / context-arm64 / ...
 │  ├─ core/                 # sched / paging（C + Rust，可教学）
 │  ├─ services/             # init / vfs / net / ai / ... 共 24 个
 │  ├─ drivers/              # virtio-* / nvme / ahci / e1000 / stm32 / ... 共 14 个
@@ -100,7 +100,9 @@ OS-Anything/
 ├─ profiles/
 │  ├─ learning-os/          # sim + C
 │  ├─ learning-os-rust/     # sim + Rust
-│  └─ learning-os-qemu/     # unikernel + qemu
+│  ├─ learning-os-qemu/     # unikernel x86_64 + qemu
+│  ├─ stm32f407/            # baremetal + stm32
+│  └─ raspi5-qemu/          # unikernel arm64 + timer + context
 ├─ harness/
 │  ├─ osa/                  # Python 包：cli / repl / backend / teach
 │  └─ tests/
@@ -134,13 +136,15 @@ Tutor 不强制线性；同一个系统可以逐层深入。
 
 已实现并验证：
 
-- **4 个 toolchain**：`native`（C + yymake + YUI）、`mainstream`（C + Make + LVGL）、`rust`（Rust + Cargo + Slint，模板待补）、`arm-none-eabi`（Cortex-M，构建待实现）
+- **6 个 toolchain**：`native`、`mainstream`、`rust`、`arm-none-eabi`、`aarch64-none-elf`、`riscv64-none-elf`（后三个构建待实现）
 - **3 个核心 family**：`sim`（stable）、`unikernel`（experimental）、`microkernel`（experimental）
 - **8 个 planned family**：`monolithic`、`exokernel`、`rtos`、`baremetal`、`multikernel`、`hypervisor`、`wasm`、`distributed`
 - **4 个领域组件**：`sched`（C）、`sched-rust`（Rust）、`paging`（C）、`paging-rust`（Rust）
 - **5 个 boot 组件**：`boot-uefi`、`boot-multiboot`、`boot-uboot`、`boot-opensbi`、`boot-stm32`（`role: boot`）
 - **runtime-c**：freestanding C runtime（`role: runtime`）
-- **6 个接口**：`sched.v1`、`vm.paging.v1`、`block.v1`、`fs.v1`、`console.v1`、`context.v1`（YAML 定义）
+- **context providers**：`context-x86`、`context-arm64`、`context-riscv64`、`context-armv7m`（planned）
+- **timer**：`timer.v1` tick 核心，handler 可绑定 sched + context
+- **7 个接口**：`sched.v1`、`vm.paging.v1`、`block.v1`、`fs.v1`、`console.v1`、`context.v1`、`timer.v1`（YAML 定义）
 - **1 条链路**：`init → build → verify → status → hint → diff → explain`
 - **compose**：校验 + plan + lock；`--build` 产出 sim bundle（每组件 default 实现）
 

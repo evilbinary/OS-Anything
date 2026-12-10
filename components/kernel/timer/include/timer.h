@@ -1,0 +1,17 @@
+#ifndef OA_TIMER_H
+#define OA_TIMER_H
+
+typedef void (*oa_timer_handler_t)(void *arg);
+
+#define OA_TIMER_EINVAL (-22)
+#define OA_TIMER_EBUSY (-16)
+
+int timer_init(unsigned int hz);
+int timer_start(void);
+int timer_stop(void);
+unsigned int timer_freq(void);
+unsigned long long timer_ticks(void);
+int timer_set_handler(oa_timer_handler_t handler, void *arg);
+void timer_tick(void);
+
+#endif
