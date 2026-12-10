@@ -45,6 +45,8 @@
 | family adapter | `compose --build` 按 `family.build.kind` 分发 | `sim-bundle` ok；`boot-image` 占位 |
 | boot components | `osa validate components/boot-*/component.yml` | boot-uefi / multiboot / uboot / opensbi 全部 valid |
 | boot-image 选择 | microkernel `compose --build` | 加载 `boot-uefi`，明确报“未实现” |
+| unikernel plan | `osa compose profiles/learning-os-qemu/system.yml` | plan ok：sched + paging，target qemu |
+| unikernel build | 同上 `--build` | 加载 `boot-uefi`，topology=combined，占位 |
 | Rust 系统构建 | `osa compose profiles/learning-os-rust/system.yml --build` | built 2：`sched-rust` + `paging-rust` |
 | Rust 系统运行 | `osa run-system out/learning-os-rust/0.1.0/host/sim` | sched + paging 都 ok |
 | 不兼容拒绝 | `osa compose ... --toolchain rust` | `OA_CONFLICT`，exit 7 |

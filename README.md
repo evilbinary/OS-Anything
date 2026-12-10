@@ -96,7 +96,9 @@ OS-Anything/
 │  ├─ paging/               # C：vm.paging.v1
 │  └─ paging-rust/          # Rust：同一个 vm.paging.v1 接口
 ├─ profiles/
-│  └─ learning-os/          # 第一个系统定义
+│  ├─ learning-os/          # sim + C
+│  ├─ learning-os-rust/     # sim + Rust
+│  └─ learning-os-qemu/     # unikernel + qemu
 ├─ harness/
 │  ├─ osa/                  # Python 包：cli / repl / backend / teach
 │  └─ tests/

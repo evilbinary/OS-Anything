@@ -1,0 +1,21 @@
+apiVersion: osa/v0
+kind: System
+metadata:
+  name: learning-os-qemu
+  version: 0.1.0
+  channel: edge
+  description: 把 sched + paging 链接成一个 UEFI unikernel，在 QEMU 里跑。
+
+family: unikernel@0.1
+target: qemu
+toolchain: native
+
+components:
+  sched: components/sched@0.1.0
+  paging: components/paging@0.1.0
+
+policy:
+  network: deny
+
+build:
+  reproducible: true

@@ -1,0 +1,25 @@
+apiVersion: osa/v0
+kind: SystemFamily
+id: unikernel
+version: 0.1.0
+
+boot: boot-uefi
+abi: unikernel-call.v1
+targets: [qemu]
+
+interfaces:
+  sched: sched.v1
+  paging: vm.paging.v1
+
+toolchains: [native]
+
+build:
+  kind: boot-image
+  boot: boot-uefi
+  topology: combined
+  wiring: function-call
+
+constraints:
+  mmu: optional
+  smp: single
+  posix: none

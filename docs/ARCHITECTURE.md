@@ -266,6 +266,49 @@ build:
 - boot component 不实现 runtime `init` 生命周期，但共享 component 契约；
 - 不要把 boot 当成 `sched`/`paging` 那样的运行期服务。
 
+### 5.3 三种组合模型
+
+| family | 组合方式 | dispatcher | 产物 |
+|---|---|---|---|
+| `sim` | 进程级 | `sim.exe` | 组件二进制 + manifest |
+| `unikernel` | 链接级 | entry + generated main | 单镜像 |
+| `microkernel` | 服务级 | `init` + service manager | boot image + services |
+
+**unikernel（qemu）**：
+
+```yaml
+# family.yml
+build:
+  kind: boot-image
+  boot: boot-uefi
+  topology: combined
+  wiring: function-call
+```
+
+镜像里是：
+
+```
+boot-uefi (efi_main)
+  + freestanding runtime（serial / mem）
+  + sched default 实现
+  + paging default 实现
+  + generated unikernel_main
+  → BOOTX64.EFI
+```
+
+QEMU 启动：
+
+```
+OVMF + FAT(vvfat) + -serial stdio
+```
+
+关键差异：
+
+- `sim`：运行期 dispatcher，组件是独立进程；
+- `unikernel`：链接期 dispatcher，组件是 `.o` / 静态库；
+- `microkernel`：服务级 dispatcher，组件是 IPC 服务。
+- unikernel 的组件不能带自己的 `main()`；必须暴露可链接的 `run()` / 接口函数。
+
 ---
 
 ## 5.5 Toolchain：语言 / 构建 / UI

@@ -10,7 +10,7 @@
 | `sim` | 确定性教学模拟器，5 分钟闭环 | `sim-bundle` | v0.1 |
 | `microkernel` | 能力制微内核，QEMU/真机 | `boot-image` | 占位 |
 | `monolithic` | 性能/兼容优先 | — | 以后 |
-| `unikernel` | 单地址空间，云/嵌入式 | `boot-image` | 以后 |
+| `unikernel` | 单地址空间，云/嵌入式 | `boot-image` | qemu 契约 |
 | `rtos` | 实时，控制/机器人 | `boot-image` | 以后 |
 
 规则：
