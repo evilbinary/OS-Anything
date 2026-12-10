@@ -14,6 +14,17 @@
 | `components/services/` | 24 | init、vfs、net、ai 等系统服务 |
 | `components/drivers/` | 14 | virtio、nvme、ahci、e1000、stm32 等驱动 |
 
+## `kernel/` 与 `core/` 的边界
+
+| 目录 | 放什么 | 不是 what |
+|---|---|---|
+| `components/kernel/` | 特权内核机制：`kernel`（kernel.v1）、`timer`（timer.v1） | 不是可替换的教学策略 |
+| `components/core/` | 可替换、可教学的 OS 策略：`sched`、`paging`（及 Rust 版） | 不是内核本体，不实现 kernel.v1 |
+
+- `timer` 只产生 tick，`sched` 只决定下一个任务，职责不重复；
+- `core/` 的组件可以在 `sim` 里单独跑，也可以被 unikernel 链接；
+- `kernel/` 的组件属于特权内核路径，目前只有契约。
+
 ## 可教学组件（`components/core/`，带 `teaching`）
 
 | 组件 | 语言 | 领域 |
