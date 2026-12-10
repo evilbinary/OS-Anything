@@ -25,6 +25,8 @@
 #define SYS_UNLINK 10
 #define SYS_MKDIR 11
 #define SYS_STAT 12
+#define SYS_GETDENTS 13
+#define SYS_RMDIR 14
 #define SYS_GETPID 39
 #define SYS_EXIT 60
 
@@ -51,7 +53,7 @@ static long posix_open(long path, long flags, long a2, long a3, long a4, long a5
     if (rc < 0) {
         return rc;
     }
-    return vfs_open(pathbuf, (int)flags);
+    return vfs_open(process_current(), pathbuf, (int)flags);
 }
 
 static long posix_read(long fd, long buf, long len, long a3, long a4, long a5) {
@@ -63,7 +65,7 @@ static long posix_read(long fd, long buf, long len, long a3, long a4, long a5) {
     if (n > sizeof(kbuf)) {
         n = sizeof(kbuf);
     }
-    long read = vfs_read((int)fd, kbuf, n);
+    long read = vfs_read(process_current(), (int)fd, kbuf, n);
     if (read < 0) {
         return read;
     }
@@ -79,14 +81,14 @@ static long posix_close(long fd, long a1, long a2, long a3, long a4, long a5) {
     (void)a3;
     (void)a4;
     (void)a5;
-    return vfs_close((int)fd);
+    return vfs_close(process_current(), (int)fd);
 }
 
 static long posix_lseek(long fd, long offset, long whence, long a3, long a4, long a5) {
     (void)a3;
     (void)a4;
     (void)a5;
-    return vfs_seek((int)fd, offset, (int)whence);
+    return vfs_seek(process_current(), (int)fd, offset, (int)whence);
 }
 
 static long posix_unlink(long path, long a1, long a2, long a3, long a4, long a5) {
@@ -138,6 +140,46 @@ static long posix_stat(long path, long out, long a2, long a3, long a4, long a5) 
     return 0;
 }
 
+static long posix_getdents(long fd, long buf, long len, long a3, long a4, long a5) {
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    if (len <= 0 || (unsigned long)len < sizeof(oa_vfs_dirent_t)) {
+        return -22;
+    }
+    int pid = process_current();
+    unsigned long total = 0;
+    while (total + sizeof(oa_vfs_dirent_t) <= (unsigned long)len) {
+        oa_vfs_dirent_t de;
+        long rc = vfs_readdir(pid, (int)fd, &de);
+        if (rc < 0) {
+            return total > 0 ? (long)total : rc;
+        }
+        if (rc == 0) {
+            break;
+        }
+        if (copy_to_user((void *)(buf + (long)total), &de, sizeof(de)) != 0) {
+            return total > 0 ? (long)total : -14;
+        }
+        total += sizeof(de);
+    }
+    return (long)total;
+}
+
+static long posix_rmdir(long path, long a1, long a2, long a3, long a4, long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    char pathbuf[64];
+    int rc = copy_path(pathbuf, sizeof(pathbuf), path);
+    if (rc < 0) {
+        return rc;
+    }
+    return vfs_rmdir(pathbuf);
+}
+
 static long posix_write(long fd, long buf, long len, long a3, long a4, long a5) {
     (void)a3;
     (void)a4;
@@ -159,7 +201,7 @@ static long posix_write(long fd, long buf, long len, long a3, long a4, long a5) 
         }
         return (long)n;
     }
-    return vfs_write((int)fd, kbuf, n);
+    return vfs_write(process_current(), (int)fd, kbuf, n);
 }
 
 static long posix_mmap(long a0, long a1, long a2, long a3, long a4, long a5) {
@@ -231,6 +273,7 @@ static long posix_exit(long status, long a1, long a2, long a3, long a4, long a5)
     serial_puts("] exit code ");
     serial_putu((unsigned long long)status);
     serial_putc('\n');
+    vfs_close_all(pid);
     process_exit(pid, (int)status);
     int next = process_next_runnable(pid);
 
@@ -265,6 +308,8 @@ int posix_init(void) {
     syscall_register(SYS_UNLINK, posix_unlink);
     syscall_register(SYS_MKDIR, posix_mkdir);
     syscall_register(SYS_STAT, posix_stat);
+    syscall_register(SYS_GETDENTS, posix_getdents);
+    syscall_register(SYS_RMDIR, posix_rmdir);
     syscall_register(SYS_WAIT, posix_wait);
     syscall_register(SYS_MMAP, posix_mmap);
     syscall_register(SYS_GETPID, posix_getpid);

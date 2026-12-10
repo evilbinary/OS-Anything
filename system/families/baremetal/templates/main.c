@@ -19,6 +19,7 @@
 #include "process.h"
 #include "syscall.h"
 #include "posix.h"
+#include "vfs.h"
 #include "usercopy.h"
 #include "timer_arm_generic.h"
 
@@ -103,6 +104,7 @@ void *sync_entry(void *frame) {
     serial_puts("[pid ");
     serial_putu((unsigned long long)pid);
     serial_puts("] fault\n");
+    vfs_close_all(pid);
     process_exit(pid, -1);
 
     int next = process_next_runnable(pid);

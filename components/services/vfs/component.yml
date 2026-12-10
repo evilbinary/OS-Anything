@@ -22,7 +22,7 @@ architectures: [arm64]
 implementations:
   default:
     source: src/vfs.c
-    description: 可写内存 ramfs：目录、路径解析、fd 表、seek/stat/unlink
+    description: 可写内存 ramfs：目录、路径解析、per-process fd 表、seek/stat/readdir/rmdir
 
 build:
   arm64:

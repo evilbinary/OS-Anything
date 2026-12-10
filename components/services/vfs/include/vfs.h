@@ -11,6 +11,8 @@
 #define OA_VFS_TYPE_FILE 1
 #define OA_VFS_TYPE_DIR 2
 
+#define OA_VFS_NAME_MAX 31
+
 #define OA_VFS_SEEK_SET 0
 #define OA_VFS_SEEK_CUR 1
 #define OA_VFS_SEEK_END 2
@@ -29,14 +31,22 @@ typedef struct {
     unsigned long size;
 } oa_vfs_stat_t;
 
+typedef struct {
+    int type;
+    char name[OA_VFS_NAME_MAX + 1];
+} oa_vfs_dirent_t;
+
 int vfs_init(void);
-int vfs_open(const char *path, int flags);
-long vfs_read(int fd, void *buf, unsigned long len);
-long vfs_write(int fd, const void *buf, unsigned long len);
-long vfs_seek(int fd, long offset, int whence);
-int vfs_close(int fd);
+int vfs_open(int pid, const char *path, int flags);
+long vfs_read(int pid, int fd, void *buf, unsigned long len);
+long vfs_write(int pid, int fd, const void *buf, unsigned long len);
+long vfs_seek(int pid, int fd, long offset, int whence);
+int vfs_close(int pid, int fd);
+int vfs_close_all(int pid);
+long vfs_readdir(int pid, int fd, oa_vfs_dirent_t *out);
 int vfs_mkdir(const char *path);
 int vfs_unlink(const char *path);
+int vfs_rmdir(const char *path);
 int vfs_stat(const char *path, oa_vfs_stat_t *out);
 
 #endif

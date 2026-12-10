@@ -43,10 +43,21 @@ static void print_num(long value) {
     oa_syscall3(1, 1, (long)buf, (long)i);
 }
 
+static void print_str(const char *s) {
+    long n = 0;
+    while (s[n]) {
+        n++;
+    }
+    oa_syscall3(1, 1, (long)s, n);
+}
+
 static const char msg_init[] = "[init] waiting for worker\n";
+static const char msg_init_fd[] = "[init] motd fd ";
+static const char msg_init_motd[] = "[init] motd: ";
 static const char msg_wait_done[] = "[init] worker exit code ";
 static const char msg_worker[] = "[worker] exit code 42\n";
 static const char msg_hello[] = "hello from posix\n";
+static const char msg_hello_fd[] = "[worker] hello fd ";
 static const char msg_vfs[] = "[worker] vfs create/write/seek/read\n";
 static const char msg_readback[] = "[worker] read back: ";
 static const char msg_stat[] = "[worker] stat type ";
@@ -54,8 +65,11 @@ static const char msg_size[] = " size ";
 static const char msg_append[] = "[worker] append size ";
 static const char msg_excl[] = "[worker] excl ";
 static const char msg_dir[] = "[worker] dir type ";
+static const char msg_entry[] = "[worker] dir entry ";
 static const char msg_unlink[] = "[worker] unlink ";
 static const char msg_reopen[] = " reopen ";
+static const char msg_rmdir[] = "[worker] rmdir ";
+static const char msg_gone[] = " gone ";
 static const char msg_mkdir[] = "[worker] mkdir ";
 static const char vfs_payload[] = "vfs writable ramfs\n";
 
@@ -64,15 +78,36 @@ typedef struct {
     unsigned long size;
 } oa_stat_t;
 
+typedef struct {
+    int type;
+    char name[32];
+} oa_dirent_t;
+
 void _start(void) {
     long pid = oa_syscall(39, 0);
 
     if (pid == 1) {
+        long mfd = oa_syscall3(3, (long)"/motd", 0, 0);
+        oa_syscall3(1, 1, (long)msg_init_fd, sizeof(msg_init_fd) - 1);
+        print_num(mfd);
+        oa_syscall3(1, 1, (long)"\n", 1);
+
         oa_syscall3(1, 1, (long)msg_init, sizeof(msg_init) - 1);
         long code = oa_syscall(7, 0);
         oa_syscall3(1, 1, (long)msg_wait_done, sizeof(msg_wait_done) - 1);
         print_num(code);
         oa_syscall3(1, 1, (long)"\n", 1);
+
+        if (mfd >= 3) {
+            char mbuf[64];
+            long mn = oa_syscall3(4, mfd, (long)mbuf, 63);
+            if (mn > 0) {
+                mbuf[mn] = 0;
+                oa_syscall3(1, 1, (long)msg_init_motd, sizeof(msg_init_motd) - 1);
+                print_str(mbuf);
+            }
+            oa_syscall(5, mfd);
+        }
         oa_syscall(60, 0);
         for (;;) {
         }
@@ -81,6 +116,9 @@ void _start(void) {
     oa_syscall3(1, 1, (long)msg_hello, sizeof(msg_hello) - 1);
 
     long fd = oa_syscall3(3, (long)"/hello.txt", 0, 0);
+    oa_syscall3(1, 1, (long)msg_hello_fd, sizeof(msg_hello_fd) - 1);
+    print_num(fd);
+    oa_syscall3(1, 1, (long)"\n", 1);
     char buf[64];
     long n = oa_syscall3(4, fd, (long)buf, 63);
     if (n > 0) {
@@ -136,6 +174,30 @@ void _start(void) {
     oa_syscall3(12, (long)"/tmp/logs", (long)&stdir, 0);
     oa_syscall3(1, 1, (long)msg_dir, sizeof(msg_dir) - 1);
     print_num((long)stdir.type);
+    oa_syscall3(1, 1, (long)"\n", 1);
+
+    long dfd = oa_syscall3(3, (long)"/tmp", 0, 0);
+    if (dfd >= 3) {
+        oa_dirent_t entries[4];
+        long dn = oa_syscall3(13, dfd, (long)entries, (long)sizeof(entries));
+        long count = dn > 0 ? dn / (long)sizeof(oa_dirent_t) : 0;
+        for (long i = 0; i < count; i++) {
+            oa_syscall3(1, 1, (long)msg_entry, sizeof(msg_entry) - 1);
+            print_num(entries[i].type);
+            oa_syscall3(1, 1, (long)" ", 1);
+            print_str(entries[i].name);
+            oa_syscall3(1, 1, (long)"\n", 1);
+        }
+        oa_syscall(5, dfd);
+    }
+
+    long rmd = oa_syscall(14, (long)"/tmp/logs");
+    oa_stat_t gone;
+    long gr = oa_syscall3(12, (long)"/tmp/logs", (long)&gone, 0);
+    oa_syscall3(1, 1, (long)msg_rmdir, sizeof(msg_rmdir) - 1);
+    print_num(rmd);
+    oa_syscall3(1, 1, (long)msg_gone, sizeof(msg_gone) - 1);
+    print_num(gr);
     oa_syscall3(1, 1, (long)"\n", 1);
 
     long un = oa_syscall(10, (long)"/tmp/demo.txt");

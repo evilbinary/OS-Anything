@@ -9,6 +9,7 @@
 
 #define OA_VFS_MAX_NODES 24
 #define OA_VFS_MAX_FDS 16
+#define OA_VFS_MAX_PROC 8
 #define OA_VFS_FD_FIRST 3
 #define OA_VFS_NAME_MAX 31
 #define OA_VFS_FILE_MAX 1024
@@ -32,11 +33,15 @@ typedef struct {
 } oa_vfs_fd_t;
 
 static oa_vfs_node_t g_nodes[OA_VFS_MAX_NODES];
-static oa_vfs_fd_t g_fds[OA_VFS_MAX_FDS];
+static oa_vfs_fd_t g_fds[OA_VFS_MAX_PROC][OA_VFS_MAX_FDS];
 
 int strcmp(const char *a, const char *b);
 void *memcpy(void *dst, const void *src, unsigned long n);
 void *memset(void *s, int c, unsigned long n);
+
+static int valid_pid(int pid) {
+    return pid > 0 && pid < OA_VFS_MAX_PROC;
+}
 
 static int oa_streq(const char *a, const char *b) {
     return strcmp(a, b) == 0;
@@ -234,13 +239,18 @@ int vfs_init(void) {
     make_file("motd", "OS-Anything ramfs\n", 18);
     create_node(0, "tmp", OA_VFS_TYPE_DIR);
 
-    for (int i = 0; i < OA_VFS_MAX_FDS; i++) {
-        g_fds[i].node = -1;
+    for (int pid = 0; pid < OA_VFS_MAX_PROC; pid++) {
+        for (int fd = 0; fd < OA_VFS_MAX_FDS; fd++) {
+            g_fds[pid][fd].node = -1;
+        }
     }
     return 0;
 }
 
-int vfs_open(const char *path, int flags) {
+int vfs_open(int pid, const char *path, int flags) {
+    if (!valid_pid(pid)) {
+        return -22;
+    }
     int access = flags & OA_VFS_O_ACCMODE;
     if (access > OA_VFS_O_RDWR) {
         return -22;
@@ -285,24 +295,25 @@ int vfs_open(const char *path, int flags) {
     }
 
     for (int fd = OA_VFS_FD_FIRST; fd < OA_VFS_MAX_FDS; fd++) {
-        if (!g_fds[fd].used) {
-            g_fds[fd].used = 1;
-            g_fds[fd].node = node;
-            g_fds[fd].flags = flags;
-            g_fds[fd].offset = (flags & OA_VFS_O_APPEND)
-                                   ? (long)g_nodes[node].size
-                                   : 0;
+        if (!g_fds[pid][fd].used) {
+            g_fds[pid][fd].used = 1;
+            g_fds[pid][fd].node = node;
+            g_fds[pid][fd].flags = flags;
+            g_fds[pid][fd].offset = (flags & OA_VFS_O_APPEND)
+                                        ? (long)g_nodes[node].size
+                                        : 0;
             return fd;
         }
     }
     return -24;
 }
 
-long vfs_read(int fd, void *buf, unsigned long len) {
-    if (fd < OA_VFS_FD_FIRST || fd >= OA_VFS_MAX_FDS || !g_fds[fd].used) {
+long vfs_read(int pid, int fd, void *buf, unsigned long len) {
+    if (!valid_pid(pid) || fd < OA_VFS_FD_FIRST || fd >= OA_VFS_MAX_FDS ||
+        !g_fds[pid][fd].used) {
         return -9;
     }
-    oa_vfs_fd_t *file = &g_fds[fd];
+    oa_vfs_fd_t *file = &g_fds[pid][fd];
     oa_vfs_node_t *node = &g_nodes[file->node];
     if (node->type != OA_VFS_TYPE_FILE) {
         return -21;
@@ -330,11 +341,12 @@ long vfs_read(int fd, void *buf, unsigned long len) {
     return (long)len;
 }
 
-long vfs_write(int fd, const void *buf, unsigned long len) {
-    if (fd < OA_VFS_FD_FIRST || fd >= OA_VFS_MAX_FDS || !g_fds[fd].used) {
+long vfs_write(int pid, int fd, const void *buf, unsigned long len) {
+    if (!valid_pid(pid) || fd < OA_VFS_FD_FIRST || fd >= OA_VFS_MAX_FDS ||
+        !g_fds[pid][fd].used) {
         return -9;
     }
-    oa_vfs_fd_t *file = &g_fds[fd];
+    oa_vfs_fd_t *file = &g_fds[pid][fd];
     oa_vfs_node_t *node = &g_nodes[file->node];
     if (node->type != OA_VFS_TYPE_FILE) {
         return -21;
@@ -369,12 +381,17 @@ long vfs_write(int fd, const void *buf, unsigned long len) {
     return (long)len;
 }
 
-long vfs_seek(int fd, long offset, int whence) {
-    if (fd < OA_VFS_FD_FIRST || fd >= OA_VFS_MAX_FDS || !g_fds[fd].used) {
+long vfs_seek(int pid, int fd, long offset, int whence) {
+    if (!valid_pid(pid) || fd < OA_VFS_FD_FIRST || fd >= OA_VFS_MAX_FDS ||
+        !g_fds[pid][fd].used) {
         return -9;
     }
-    oa_vfs_fd_t *file = &g_fds[fd];
+    oa_vfs_fd_t *file = &g_fds[pid][fd];
     if (g_nodes[file->node].type != OA_VFS_TYPE_FILE) {
+        if (whence == OA_VFS_SEEK_SET && offset == 0) {
+            file->offset = 0;
+            return 0;
+        }
         return -21;
     }
 
@@ -407,14 +424,62 @@ long vfs_seek(int fd, long offset, int whence) {
     return file->offset;
 }
 
-int vfs_close(int fd) {
-    if (fd < OA_VFS_FD_FIRST || fd >= OA_VFS_MAX_FDS || !g_fds[fd].used) {
+int vfs_close(int pid, int fd) {
+    if (!valid_pid(pid) || fd < OA_VFS_FD_FIRST || fd >= OA_VFS_MAX_FDS ||
+        !g_fds[pid][fd].used) {
         return -9;
     }
-    g_fds[fd].used = 0;
-    g_fds[fd].node = -1;
-    g_fds[fd].offset = 0;
+    g_fds[pid][fd].used = 0;
+    g_fds[pid][fd].node = -1;
+    g_fds[pid][fd].offset = 0;
     return 0;
+}
+
+int vfs_close_all(int pid) {
+    if (!valid_pid(pid)) {
+        return -22;
+    }
+    for (int fd = OA_VFS_FD_FIRST; fd < OA_VFS_MAX_FDS; fd++) {
+        g_fds[pid][fd].used = 0;
+        g_fds[pid][fd].node = -1;
+        g_fds[pid][fd].offset = 0;
+    }
+    return 0;
+}
+
+long vfs_readdir(int pid, int fd, oa_vfs_dirent_t *out) {
+    if (!valid_pid(pid) || fd < OA_VFS_FD_FIRST || fd >= OA_VFS_MAX_FDS ||
+        !g_fds[pid][fd].used) {
+        return -9;
+    }
+    if (!out) {
+        return -22;
+    }
+    oa_vfs_fd_t *file = &g_fds[pid][fd];
+    oa_vfs_node_t *dir = &g_nodes[file->node];
+    if (dir->type != OA_VFS_TYPE_DIR) {
+        return -20;
+    }
+    if (file->offset < 0) {
+        return -22;
+    }
+
+    unsigned long skip = (unsigned long)file->offset;
+    int child = dir->first_child;
+    while (child >= 0 && skip > 0) {
+        child = g_nodes[child].next_sibling;
+        skip--;
+    }
+    if (child < 0) {
+        return 0;
+    }
+    out->type = g_nodes[child].type;
+    int rc = copy_name(out->name, g_nodes[child].name);
+    if (rc < 0) {
+        return rc;
+    }
+    file->offset++;
+    return 1;
 }
 
 int vfs_mkdir(const char *path) {
@@ -450,6 +515,30 @@ int vfs_unlink(const char *path) {
     }
     if (g_nodes[node].type != OA_VFS_TYPE_FILE) {
         return -21;
+    }
+    unlink_node(parent, node);
+    return 0;
+}
+
+int vfs_rmdir(const char *path) {
+    int parent = -1;
+    char leaf[OA_VFS_NAME_MAX + 1];
+    int rc = resolve_parent(path, &parent, leaf);
+    if (rc < 0) {
+        return rc;
+    }
+    if (!leaf[0]) {
+        return -22;
+    }
+    int node = find_child(parent, leaf);
+    if (node < 0) {
+        return -2;
+    }
+    if (g_nodes[node].type != OA_VFS_TYPE_DIR) {
+        return -20;
+    }
+    if (g_nodes[node].first_child >= 0) {
+        return -39;
     }
     unlink_node(parent, node);
     return 0;

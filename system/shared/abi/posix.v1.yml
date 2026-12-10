@@ -19,6 +19,11 @@ types:
     fields:
       - { name: type, type: i32 }
       - { name: size, type: "unsigned long" }
+  dirent:
+    kind: struct
+    fields:
+      - { name: type, type: i32 }
+      - { name: name, type: "char[32]" }
 
 methods:
   - name: posix_open
@@ -56,7 +61,7 @@ methods:
     side_effects: external
 
   - name: posix_lseek
-    summary: 调整 fd 偏移。whence 使用 SEEK_SET=0、SEEK_CUR=1、SEEK_END=2。
+    summary: 调整 fd 偏移。whence 使用 SEEK_SET=0、SEEK_CUR=1、SEEK_END=2；目录 fd 支持 lseek(fd,0,SEEK_SET) 回卷。
     inputs:
       - { name: fd, type: fd }
       - { name: offset, type: long }
@@ -88,8 +93,25 @@ methods:
     side_effects: none
     errors: [OA_EINVAL]
 
+  - name: posix_getdents
+    summary: 从目录 fd 读取若干 dirent 到用户缓冲区，返回写入字节数；0 表示目录结束。
+    inputs:
+      - { name: fd, type: fd }
+      - { name: buf, type: "void *" }
+      - { name: len, type: "unsigned long" }
+    output: long
+    side_effects: external
+    errors: [OA_EINVAL, OA_EBADF]
+
+  - name: posix_rmdir
+    summary: 删除空目录。
+    inputs:
+      - { name: path, type: "const char *" }
+    output: i32
+    side_effects: external
+
   - name: posix_exit
-    summary: 结束当前进程。
+    summary: 关闭当前进程全部 fd，然后结束进程。
     inputs:
       - { name: status, type: i32 }
     output: void

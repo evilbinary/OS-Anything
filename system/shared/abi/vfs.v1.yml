@@ -8,7 +8,7 @@ kind: Interface
 id: vfs.v1
 version: 1.0.0
 status: draft
-summary: 虚拟文件系统。可写内存 ramfs 树，支持目录、路径解析、fd 表和 lseek；后续可挂载磁盘文件系统。
+summary: 虚拟文件系统。可写内存 ramfs 树，支持目录、路径解析、per-process fd 表、lseek、stat、readdir；后续可挂载磁盘文件系统。
 
 types:
   vfs_fd:
@@ -19,17 +19,23 @@ types:
     fields:
       - { name: type, type: i32 }
       - { name: size, type: "unsigned long" }
+  vfs_dirent:
+    kind: struct
+    fields:
+      - { name: type, type: i32 }
+      - { name: name, type: "char[32]" }
 
 methods:
   - name: vfs_init
-    summary: 初始化 ramfs 根目录、预置文件和 fd 表。fd 0/1/2 保留给控制台，文件 fd 从 3 开始。
+    summary: 初始化 ramfs 根目录、预置文件和 per-process fd 表。fd 0/1/2 保留给控制台，文件 fd 从 3 开始。
     inputs: []
     output: i32
     side_effects: none
 
   - name: vfs_open
-    summary: 解析路径并打开文件；flags 使用 O_RDONLY=0、O_WRONLY=1、O_RDWR=2、O_CREAT=64、O_EXCL=128、O_TRUNC=512、O_APPEND=1024。
+    summary: 以 pid 的 fd 表解析路径并打开文件；flags 使用 O_RDONLY=0、O_WRONLY=1、O_RDWR=2、O_CREAT=64、O_EXCL=128、O_TRUNC=512、O_APPEND=1024。
     inputs:
+      - { name: pid, type: i32 }
       - { name: path, type: "const char *" }
       - { name: flags, type: i32 }
     output: i32
@@ -37,8 +43,9 @@ methods:
     errors: [OA_EINVAL, OA_NOT_FOUND, OA_EEXIST, OA_EISDIR, OA_ENOSPC]
 
   - name: vfs_read
-    summary: 从 fd 读取最多 len 字节，返回实际字节数。
+    summary: 从 pid 的 fd 读取最多 len 字节，返回实际字节数。
     inputs:
+      - { name: pid, type: i32 }
       - { name: fd, type: vfs_fd }
       - { name: buf, type: "void *" }
       - { name: len, type: "unsigned long" }
@@ -47,8 +54,9 @@ methods:
     errors: [OA_EBADF, OA_EISDIR]
 
   - name: vfs_write
-    summary: 向 fd 写入最多 len 字节；超出文件容量时返回已写入字节数或 ENOSPC。
+    summary: 向 pid 的 fd 写入最多 len 字节；超出文件容量时返回已写入字节数或 ENOSPC。
     inputs:
+      - { name: pid, type: i32 }
       - { name: fd, type: vfs_fd }
       - { name: buf, type: "const void *" }
       - { name: len, type: "unsigned long" }
@@ -57,8 +65,9 @@ methods:
     errors: [OA_EBADF, OA_EISDIR, OA_ENOSPC]
 
   - name: vfs_seek
-    summary: 调整文件偏移。whence 使用 SEEK_SET=0、SEEK_CUR=1、SEEK_END=2。
+    summary: 调整文件偏移或把目录 fd 回卷到 0。whence 使用 SEEK_SET=0、SEEK_CUR=1、SEEK_END=2。
     inputs:
+      - { name: pid, type: i32 }
       - { name: fd, type: vfs_fd }
       - { name: offset, type: long }
       - { name: whence, type: i32 }
@@ -67,12 +76,30 @@ methods:
     errors: [OA_EBADF, OA_EINVAL]
 
   - name: vfs_close
-    summary: 关闭 fd。
+    summary: 关闭 pid 的 fd。
     inputs:
+      - { name: pid, type: i32 }
       - { name: fd, type: vfs_fd }
     output: i32
     side_effects: external
     errors: [OA_EBADF]
+
+  - name: vfs_close_all
+    summary: 关闭 pid 的全部文件 fd；进程退出/出错时调用。
+    inputs:
+      - { name: pid, type: i32 }
+    output: i32
+    side_effects: external
+
+  - name: vfs_readdir
+    summary: 从目录 fd 读取一个条目，返回 1；目录读完返回 0。目录 fd 的 offset 作为遍历游标。
+    inputs:
+      - { name: pid, type: i32 }
+      - { name: fd, type: vfs_fd }
+      - { name: out, type: "vfs_dirent *" }
+    output: long
+    side_effects: external
+    errors: [OA_EBADF, OA_EINVAL]
 
   - name: vfs_mkdir
     summary: 创建目录；路径的父目录必须已存在。
@@ -83,12 +110,20 @@ methods:
     errors: [OA_EINVAL, OA_EEXIST, OA_ENOSPC]
 
   - name: vfs_unlink
-    summary: 删除普通文件；目录需要后续 rmdir。
+    summary: 删除普通文件；目录需要 rmdir。
     inputs:
       - { name: path, type: "const char *" }
     output: i32
     side_effects: external
     errors: [OA_EINVAL, OA_NOT_FOUND, OA_EISDIR]
+
+  - name: vfs_rmdir
+    summary: 删除空目录；非空目录返回 ENOTEMPTY。
+    inputs:
+      - { name: path, type: "const char *" }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_NOT_FOUND, OA_ENOTEMPTY]
 
   - name: vfs_stat
     summary: 查询路径的类型和大小。
