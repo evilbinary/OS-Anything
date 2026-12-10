@@ -1,0 +1,81 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import yaml
+from jsonschema import Draft202012Validator
+
+SCHEMAS = {
+    "Seed": "seed.schema.yml",
+    "SystemFamily": "family.schema.yml",
+    "System": "system.schema.yml",
+    "Toolchain": "toolchain.schema.yml",
+    "HubEntry": "hub.schema.yml",
+}
+
+
+def load_schema(root: Path, kind: str) -> dict:
+    name = SCHEMAS.get(kind)
+    if not name:
+        raise RuntimeError(f"no schema for kind={kind!r}; known: {sorted(SCHEMAS)}")
+    path = Path(root) / "contracts" / name
+    with path.open("r", encoding="utf-8") as f:
+        schema = yaml.safe_load(f)
+    return schema
+
+
+def validate_doc(root: Path, doc: dict) -> None:
+    kind = doc.get("kind")
+    schema = load_schema(root, kind)
+    validator = Draft202012Validator(schema)
+    errors = sorted(validator.iter_errors(doc), key=lambda e: list(e.path))
+    if errors:
+        lines = []
+        for e in errors:
+            where = ".".join(str(x) for x in e.path) or "<root>"
+            lines.append(f"{where}: {e.message}")
+        raise RuntimeError("schema validation failed:\n" + "\n".join(lines))
+
+
+def load_seed(root: Path, seed_id: str) -> dict:
+    path = Path(root) / "seeds" / seed_id / "seed.yml"
+    if not path.exists():
+        raise RuntimeError(f"seed not found: {seed_id} ({path})")
+    with path.open("r", encoding="utf-8") as f:
+        doc = yaml.safe_load(f)
+    validate_doc(root, doc)
+    return doc
+
+
+def load_toolchain(root: Path, toolchain_id: str) -> dict:
+    path = Path(root) / "toolchains" / toolchain_id / "toolchain.yml"
+    if not path.exists():
+        raise RuntimeError(f"toolchain not found: {toolchain_id} ({path})")
+    with path.open("r", encoding="utf-8") as f:
+        doc = yaml.safe_load(f)
+    validate_doc(root, doc)
+    return doc
+
+
+def load_family(root: Path, family_id: str) -> dict:
+    path = Path(root) / "system" / "families" / family_id / "family.yml"
+    if not path.exists():
+        raise RuntimeError(f"family not found: {family_id} ({path})")
+    with path.open("r", encoding="utf-8") as f:
+        doc = yaml.safe_load(f)
+    validate_doc(root, doc)
+    return doc
+
+
+def load_system(path: Path) -> dict:
+    with Path(path).open("r", encoding="utf-8") as f:
+        doc = yaml.safe_load(f)
+    return doc
+
+
+def validate_file(root: Path, path: Path) -> dict:
+    with Path(path).open("r", encoding="utf-8") as f:
+        doc = yaml.safe_load(f)
+    validate_doc(root, doc)
+    return doc

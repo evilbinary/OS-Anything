@@ -1,0 +1,410 @@
+from __future__ import annotations
+
+import difflib
+import shutil
+import sys
+from pathlib import Path
+
+import click
+import jsonschema
+import yaml
+
+from . import __version__, builder, compose as compose_mod, hints, runner, spec, util, verifier
+
+CODE_MAP = {
+    "OA_INVALID": 2,
+    "OA_BUILD_FAILED": 3,
+    "OA_RUN_FAILED": 4,
+    "OA_VERIFY_FAILED": 5,
+    "OA_TOOLCHAIN_MISSING": 6,
+    "OA_CONFLICT": 7,
+    "OA_NOT_BUILT": 4,
+}
+
+
+def _finish(env: dict, as_json: bool) -> None:
+    util.emit(env, as_json)
+    if not env["ok"]:
+        code = CODE_MAP.get((env.get("error") or {}).get("code"), 1)
+        raise SystemExit(code)
+
+
+def _project(dir: str | None) -> Path:
+    if dir:
+        p = Path(dir).resolve()
+        if not (p / ".osa" / "project.yml").exists():
+            raise RuntimeError(f"not an OS-Anything project: {p}")
+        return p
+    proj = util.find_project()
+    if proj is None:
+        raise RuntimeError("not an OS-Anything project (no .osa/project.yml); run `osa init`")
+    return proj
+
+
+def _tool(name: str, path: str | None = None) -> str | None:
+    return shutil.which(name, path=path)
+
+
+@click.group()
+@click.version_option(__version__, prog_name="osa")
+def main() -> None:
+    """OS-Anything harness: build, run, verify, and teach OS seeds."""
+
+
+@main.command("doctor")
+@click.option("--json", "as_json", is_flag=True, help="machine-readable output")
+def doctor_cmd(as_json: bool) -> None:
+    project = Path.cwd()
+    env = builder.build_env(project)
+
+    def check(name: str, required: bool, path: str | None) -> dict:
+        return {
+            "name": name,
+            "required": required,
+            "ok": bool(path),
+            "path": path,
+        }
+
+    tools = [
+        check("python", True, sys.executable),
+        check("click", True, getattr(click, "__file__", None)),
+        check("pyyaml", True, getattr(yaml, "__file__", None)),
+        check("jsonschema", True, getattr(jsonschema, "__file__", None)),
+        check("gcc", True, _tool("gcc", env.get("PATH"))),
+        check("make", True, _tool("make", env.get("PATH"))),
+        check("ya (yymake)", False, _tool("ya", env.get("PATH"))),
+        check("cargo", False, _tool("cargo", env.get("PATH"))),
+        check("qemu-system-x86_64", False, _tool("qemu-system-x86_64", env.get("PATH"))),
+    ]
+
+    missing = [t["name"] for t in tools if t["required"] and not t["ok"]]
+    optional = [t["name"] for t in tools if not t["required"] and not t["ok"]]
+
+    summary = "ready" if not missing else "missing required: " + ", ".join(missing)
+    if optional:
+        summary += "; optional missing: " + ", ".join(optional)
+
+    _finish(
+        util.envelope(True, "doctor", data={"summary": summary, "tools": tools}),
+        as_json,
+    )
+
+
+@main.command("toolchains")
+@click.option("--json", "as_json", is_flag=True)
+def toolchains_cmd(as_json: bool) -> None:
+    root = util.repo_root()
+    items = []
+    for path in sorted((root / "toolchains").glob("*/toolchain.yml")):
+        try:
+            doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+            items.append(
+                {
+                    "id": doc["id"],
+                    "language": doc["language"],
+                    "build": doc["build"]["system"],
+                    "ui": doc["ui"]["framework"],
+                    "version": doc["version"],
+                }
+            )
+        except Exception as exc:
+            items.append({"id": path.parent.name, "error": str(exc)})
+
+    lines = [f"{i['id']:12} {i.get('language',''):6} {i.get('build',''):10} {i.get('ui','')}" for i in items]
+    _finish(
+        util.envelope(True, "toolchains", data={"summary": "\n".join(lines), "toolchains": items}),
+        as_json,
+    )
+
+
+@main.command("list")
+@click.option("--json", "as_json", is_flag=True)
+def list_cmd(as_json: bool) -> None:
+    root = util.repo_root()
+    seeds = []
+    for path in sorted((root / "seeds").glob("*/seed.yml")):
+        try:
+            doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+            seeds.append(
+                {
+                    "id": doc["id"],
+                    "version": doc["version"],
+                    "language": doc["language"],
+                    "toolchains": doc.get("toolchains") or [],
+                    "provides": doc.get("provides") or [],
+                    "concepts": [c["name"] for c in doc.get("concepts") or []],
+                }
+            )
+        except Exception as exc:
+            seeds.append({"id": path.parent.name, "error": str(exc)})
+
+    lines = []
+    for s in seeds:
+        lines.append(
+            f"{s['id']:10} {s.get('language',''):6} "
+            f"{','.join(s.get('toolchains') or []):20} {', '.join(s.get('concepts') or [])}"
+        )
+    _finish(
+        util.envelope(True, "list", data={"summary": "\n".join(lines), "seeds": seeds}),
+        as_json,
+    )
+
+
+@main.command("init")
+@click.argument("seed_id")
+@click.option("--dir", "target_dir", type=click.Path(file_okay=False, path_type=Path), default=None)
+@click.option("--toolchain", "toolchain_id", default="native", show_default=True)
+@click.option("--force", is_flag=True, help="overwrite a non-empty target directory")
+@click.option("--json", "as_json", is_flag=True)
+def init_cmd(seed_id: str, target_dir: Path | None, toolchain_id: str, force: bool, as_json: bool) -> None:
+    try:
+        root = util.repo_root()
+        seed = spec.load_seed(root, seed_id)
+        spec.load_toolchain(root, toolchain_id)
+
+        supported = seed.get("toolchains") or []
+        if supported and toolchain_id not in supported:
+            raise RuntimeError(
+                f"seed {seed_id} does not support toolchain {toolchain_id}; "
+                f"supported: {', '.join(supported)}"
+            )
+
+        dst = (target_dir or (Path.cwd() / seed_id)).resolve()
+        util.copy_tree(root / "seeds" / seed_id, dst, force=force)
+
+        meta = {
+            "apiVersion": "osa/v0",
+            "seed": seed["id"],
+            "seed_version": seed["version"],
+            "toolchain": toolchain_id,
+            "root": str(root.resolve()),
+            "source": str((root / "seeds" / seed_id).resolve()),
+            "created": util.now_iso(),
+        }
+        util.save_yaml(dst / ".osa" / "project.yml", meta)
+        util.save_state(
+            dst,
+            {
+                "seed": seed["id"],
+                "toolchain": toolchain_id,
+                "status": "initialized",
+                "hints": {},
+            },
+        )
+
+        _finish(
+            util.envelope(
+                True,
+                "init",
+                data={
+                    "summary": f"initialized {seed['id']}@{seed['version']} in {dst} "
+                    f"with toolchain {toolchain_id}",
+                    "project": str(dst),
+                    "seed": seed["id"],
+                    "toolchain": toolchain_id,
+                    "next": f"cd {dst} && osa build",
+                },
+                seed=seed["id"],
+                target=toolchain_id,
+                next="build",
+            ),
+            as_json,
+        )
+    except Exception as exc:
+        _finish(util.fail("init", "OA_INVALID", str(exc)), as_json)
+
+
+@main.command("build")
+@click.option("--dir", "project_dir", type=click.Path(file_okay=False, path_type=Path), default=None)
+@click.option("--json", "as_json", is_flag=True)
+def build_cmd(project_dir: Path | None, as_json: bool) -> None:
+    try:
+        project = _project(str(project_dir) if project_dir else None)
+        _finish(builder.build(project), as_json)
+    except Exception as exc:
+        _finish(util.fail("build", "OA_BUILD_FAILED", str(exc)), as_json)
+
+
+@main.command("run")
+@click.option("--dir", "project_dir", type=click.Path(file_okay=False, path_type=Path), default=None)
+@click.option("--json", "as_json", is_flag=True)
+@click.argument("args", nargs=-1, type=click.UNPROCESSED)
+def run_cmd(project_dir: Path | None, as_json: bool, args: tuple[str, ...]) -> None:
+    try:
+        project = _project(str(project_dir) if project_dir else None)
+        _finish(runner.run(project, list(args) or None), as_json)
+    except Exception as exc:
+        _finish(util.fail("run", "OA_RUN_FAILED", str(exc)), as_json)
+
+
+@main.command("verify")
+@click.option("--dir", "project_dir", type=click.Path(file_okay=False, path_type=Path), default=None)
+@click.option("--json", "as_json", is_flag=True)
+def verify_cmd(project_dir: Path | None, as_json: bool) -> None:
+    try:
+        project = _project(str(project_dir) if project_dir else None)
+        _finish(verifier.verify(project), as_json)
+    except Exception as exc:
+        _finish(util.fail("verify", "OA_VERIFY_FAILED", str(exc)), as_json)
+
+
+@main.command("status")
+@click.option("--dir", "project_dir", type=click.Path(file_okay=False, path_type=Path), default=None)
+@click.option("--json", "as_json", is_flag=True)
+def status_cmd(project_dir: Path | None, as_json: bool) -> None:
+    try:
+        project = _project(str(project_dir) if project_dir else None)
+        meta = util.project_meta(project)
+        state = util.load_state(project)
+        last = state.get("last_verify")
+
+        if last:
+            suites = last.get("suites") or []
+            passed = sum(1 for s in suites if s.get("ok"))
+            failed = [s["id"] for s in suites if not s.get("ok")]
+            concepts = []
+            for s in suites:
+                if not s.get("ok"):
+                    for c in s.get("concepts") or []:
+                        if c not in concepts:
+                            concepts.append(c)
+            summary = f"{passed}/{len(suites)} suites passed"
+            if failed:
+                summary += f"; failed: {', '.join(failed)}"
+        else:
+            passed = 0
+            suites = []
+            failed = []
+            concepts = []
+            summary = "initialized; build and verify to get a score"
+
+        binary = state.get("binary")
+        if not binary:
+            nxt = "build"
+        elif not last:
+            nxt = "verify"
+        elif last.get("ok"):
+            nxt = "explain"
+        else:
+            nxt = "hint"
+
+        _finish(
+            util.envelope(
+                True,
+                "status",
+                data={
+                    "summary": summary,
+                    "seed": f"{meta['seed']}@{meta.get('seed_version','?')}",
+                    "toolchain": meta["toolchain"],
+                    "passed": passed,
+                    "total": len(suites),
+                    "failed": failed,
+                    "concepts": concepts,
+                    "hints": state.get("hints") or {},
+                },
+                seed=meta["seed"],
+                next=nxt,
+            ),
+            as_json,
+        )
+    except Exception as exc:
+        _finish(util.fail("status", "OA_INVALID", str(exc)), as_json)
+
+
+@main.command("hint")
+@click.option("--dir", "project_dir", type=click.Path(file_okay=False, path_type=Path), default=None)
+@click.option("--level", type=click.IntRange(1, 3), default=1, show_default=True)
+@click.option("--json", "as_json", is_flag=True)
+def hint_cmd(project_dir: Path | None, level: int, as_json: bool) -> None:
+    try:
+        project = _project(str(project_dir) if project_dir else None)
+        _finish(hints.get_hint(project, level), as_json)
+    except Exception as exc:
+        _finish(util.fail("hint", "OA_INVALID", str(exc)), as_json)
+
+
+@main.command("explain")
+@click.option("--dir", "project_dir", type=click.Path(file_okay=False, path_type=Path), default=None)
+@click.option("--json", "as_json", is_flag=True)
+def explain_cmd(project_dir: Path | None, as_json: bool) -> None:
+    try:
+        project = _project(str(project_dir) if project_dir else None)
+        _finish(hints.explain(project), as_json)
+    except Exception as exc:
+        _finish(util.fail("explain", "OA_INVALID", str(exc)), as_json)
+
+
+@main.command("diff")
+@click.option("--dir", "project_dir", type=click.Path(file_okay=False, path_type=Path), default=None)
+@click.option("--json", "as_json", is_flag=True)
+def diff_cmd(project_dir: Path | None, as_json: bool) -> None:
+    try:
+        project = _project(str(project_dir) if project_dir else None)
+        meta = util.project_meta(project)
+        source = Path(meta["source"])
+        ignore_dirs = {"build", "runs", ".osa", "__pycache__", ".cache"}
+
+        changes = []
+        for src in source.rglob("*"):
+            if not src.is_file():
+                continue
+            rel = src.relative_to(source)
+            if any(part in ignore_dirs for part in rel.parts):
+                continue
+            dst = project / rel
+            if not dst.exists():
+                changes.append({"file": str(rel), "status": "deleted"})
+            elif src.read_bytes() != dst.read_bytes():
+                changes.append({"file": str(rel), "status": "modified"})
+
+        for dst in project.rglob("*"):
+            if not dst.is_file():
+                continue
+            rel = dst.relative_to(project)
+            if any(part in ignore_dirs for part in rel.parts):
+                continue
+            if not (source / rel).exists():
+                changes.append({"file": str(rel), "status": "added"})
+
+        lines = [f"{c['status']:8} {c['file']}" for c in changes] or ["no changes"]
+        _finish(
+            util.envelope(True, "diff", data={"summary": "\n".join(lines), "changes": changes}),
+            as_json,
+        )
+    except Exception as exc:
+        _finish(util.fail("diff", "OA_INVALID", str(exc)), as_json)
+
+
+@main.command("validate")
+@click.argument("path", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--json", "as_json", is_flag=True)
+def validate_cmd(path: Path, as_json: bool) -> None:
+    try:
+        root = util.repo_root(path.parent)
+        doc = spec.validate_file(root, path)
+        _finish(
+            util.envelope(
+                True,
+                "validate",
+                data={"summary": f"valid {doc.get('kind')}: {path}", "kind": doc.get("kind")},
+            ),
+            as_json,
+        )
+    except Exception as exc:
+        _finish(util.fail("validate", "OA_INVALID", str(exc)), as_json)
+
+
+@main.command("compose")
+@click.argument("system_path", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--toolchain", "toolchain_id", default=None)
+@click.option("--json", "as_json", is_flag=True)
+def compose_cmd(system_path: Path, toolchain_id: str | None, as_json: bool) -> None:
+    try:
+        root = util.repo_root(system_path.parent)
+        _finish(compose_mod.compose(root, system_path, toolchain_id), as_json)
+    except Exception as exc:
+        _finish(util.fail("compose", "OA_CONFLICT", str(exc)), as_json)
+
+
+if __name__ == "__main__":
+    main()

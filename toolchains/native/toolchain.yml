@@ -7,8 +7,8 @@ language: c
 
 build:
   system: yymake
-  command: ya -b
-  test: ya -t
+  command: ya -b {target}
+  test: ya -b {target}
 
 ui:
   framework: yui

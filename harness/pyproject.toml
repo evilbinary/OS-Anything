@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "os-anything"
+version = "0.1.0"
+description = "OS-Anything harness: build, run, verify, and teach OS seeds."
+requires-python = ">=3.10"
+dependencies = [
+  "click>=8.1",
+  "PyYAML>=6.0",
+  "jsonschema>=4.20",
+]
+
+[project.scripts]
+osa = "osa.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["osa*"]
