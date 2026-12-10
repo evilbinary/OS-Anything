@@ -86,9 +86,9 @@ teaching:
 | `irq` | `irq.v1` | 否 | `role: kernel`，IRQ 注册 / 分发 / EOI |
 | `pmm` | `pmm.v1` | 否 | `role: kernel`，位图物理页分配 |
 | `mmu-arm64` | `mmu.v1` | 否 | `role: kernel`，AArch64 identity mapping |
-| `process` | `process.v1` | 否 | `role: kernel`，PID / 栈 / trap frame |
+| `process` | `process.v1` | 否 | `role: kernel`，PID / 栈 / trap frame / exit |
 | `syscall` | `syscall.v1` | 否 | `role: kernel`，SVC 分发表 |
-| `aspace-arm64` | `aspace.v1` | 否 | `role: kernel`，per-process TTBR0（experimental） |
+| `aspace-arm64` | `aspace.v1` | 否 | `role: kernel`，per-process TTBR0 + 4K mmap（experimental） |
 | `gic-v2` | `irq-controller.v1` | 否 | `role: driver`，GICv2 |
 | `uart-pl011` | `serial.v1` | 否 | `role: driver`，PL011 UART |
 | `timer-arm-generic` | - | 否 | `role: driver`，ARM generic timer / PPI 30 |

@@ -13,9 +13,23 @@ static long oa_syscall(long nr, long arg) {
 }
 
 void _start(void) {
+    long va = oa_syscall(4, 0);
+    long pid = oa_syscall(5, 0);
+    if (va > 0) {
+        *(volatile unsigned long *)va = 0xA000UL + (unsigned long)pid;
+    }
+
+    unsigned long last = 0;
+    for (int i = 0; i < 4; i++) {
+        unsigned long tick;
+        do {
+            tick = (unsigned long)oa_syscall(6, 0);
+        } while (tick == last);
+        last = tick;
+        oa_syscall(2, va);
+    }
+
+    oa_syscall(1, 0);
     for (;;) {
-        oa_syscall(2, 0);
-        for (volatile int i = 0; i < 100000; i++) {
-        }
     }
 }

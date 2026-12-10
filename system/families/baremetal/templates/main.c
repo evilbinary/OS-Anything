@@ -22,7 +22,6 @@
 
 #define OA_TASKS 2
 #define OA_STACK_SIZE 8192
-#define OA_TICKS 8
 
 extern char __kernel_end[];
 extern const unsigned char oa_user_elf[];
@@ -31,6 +30,8 @@ extern const unsigned long oa_user_elf_size;
 static unsigned char g_user_kstack[OA_TASKS][OA_STACK_SIZE] __attribute__((aligned(16)));
 static oa_task_t g_tasks[OA_TASKS];
 static unsigned long long g_user_tick[8];
+static void *g_svc_frame;
+static unsigned long g_mmap_next = 0x48600000UL;
 
 static void on_tick(void *arg) {
     (void)arg;
@@ -53,12 +54,26 @@ static long sys_exit(long a0, long a1, long a2, long a3, long a4, long a5) {
     (void)a3;
     (void)a4;
     (void)a5;
-    serial_puts("[oa] user exit\n");
+    int pid = process_current();
+    int next = process_next_runnable(pid);
+    serial_puts("[pid ");
+    serial_putu((unsigned long long)pid);
+    serial_puts("] exit\n");
+    if (pid > 0 && pid <= OA_TASKS) {
+        g_tasks[pid - 1].remaining = 0;
+    }
+    process_exit(pid, 0);
+    if (next > 0) {
+        process_set_current(next);
+        aspace_switch(process_aspace(next));
+        g_svc_frame = process_frame(next);
+        return 0;
+    }
+    serial_puts("[oa] all processes exited\n");
     cpu_halt();
 }
 
-static long sys_pid(long a0, long a1, long a2, long a3, long a4, long a5) {
-    (void)a0;
+static long sys_pid(long ptr, long a1, long a2, long a3, long a4, long a5) {
     (void)a1;
     (void)a2;
     (void)a3;
@@ -69,17 +84,61 @@ static long sys_pid(long a0, long a1, long a2, long a3, long a4, long a5) {
     if (pid > 0 && pid < 8 && g_user_tick[pid] != tick) {
         g_user_tick[pid] = tick;
         unsigned long magic = *(volatile unsigned long *)0x48400000UL;
+        unsigned long mapped = ptr ? *(volatile unsigned long *)ptr : 0;
         serial_puts("[pid ");
         serial_putu((unsigned long long)pid);
         serial_puts(" magic ");
         serial_putu(magic);
+        serial_puts(" mmap ");
+        serial_putu(mapped);
         serial_puts("] EL0\n");
     }
     return pid;
 }
 
+static long sys_getpid(long a0, long a1, long a2, long a3, long a4, long a5) {
+    (void)a0;
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    return process_current();
+}
+
+static long sys_mmap(long a0, long a1, long a2, long a3, long a4, long a5) {
+    (void)a0;
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    void *page = pmm_alloc();
+    if (!page) {
+        return -1;
+    }
+    unsigned long va = g_mmap_next;
+    g_mmap_next += 4096;
+    if (aspace_map(aspace_current(), va, (unsigned long)page, 4096, 0) != 0) {
+        pmm_free(page);
+        return -1;
+    }
+    return (long)va;
+}
+
+static long sys_ticks(long a0, long a1, long a2, long a3, long a4, long a5) {
+    (void)a0;
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    return (long)timer_ticks();
+}
+
 void *svc_entry(void *frame) {
     unsigned long *f = (unsigned long *)frame;
+    g_svc_frame = 0;
     long ret = syscall_dispatch((unsigned int)f[0],
                                 (long)f[1],
                                 (long)f[2],
@@ -88,7 +147,7 @@ void *svc_entry(void *frame) {
                                 (long)f[5],
                                 (long)f[6]);
     f[0] = (unsigned long)ret;
-    return frame;
+    return g_svc_frame ? g_svc_frame : frame;
 }
 
 void *irq_entry(void *frame) {
@@ -99,11 +158,6 @@ void *irq_entry(void *frame) {
 
     irq_dispatch(irq);
     intc_eoi(irq);
-
-    if (timer_ticks() >= OA_TICKS) {
-        serial_puts("[oa] done\n");
-        cpu_halt();
-    }
 
     int cur = process_current();
     if (cur > 0) {
@@ -221,6 +275,9 @@ void kernel_main(void) {
     syscall_register(0, sys_write);
     syscall_register(1, sys_exit);
     syscall_register(2, sys_pid);
+    syscall_register(4, sys_mmap);
+    syscall_register(5, sys_getpid);
+    syscall_register(6, sys_ticks);
 
     sched_init(g_tasks, OA_TASKS);
     timer_init(4);

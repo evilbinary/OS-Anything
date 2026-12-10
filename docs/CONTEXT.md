@@ -238,8 +238,13 @@ v2 再讨论：
 从 EL0 进入，`svc #0` 通过 `svc_entry` 回到内核打印；这是最小用户态闭环。
 
 `process.v1` + `process` 已创建 PID、独立用户栈和内核栈；定时器 IRQ 从 EL0
-进入 `irq_common`，保存/恢复 `SP_EL0`，在两个进程间抢占切换。当前进程共享
-同一个地址空间，per-process `TTBR0`、`fork/exec/wait` 和 POSIX syscall 还没接。
+进入 `irq_common`，保存/恢复 `SP_EL0`，在两个进程间抢占切换。`process_exit`
+标记 dead 并切到下一个 runnable 进程。
+
+`aspace-arm64` 已实现 per-process `TTBR0`：用户代码共享，栈/数据页独立；
+`0x48600000` 区域支持 4K `mmap`，`svc` 分配的页通过 `aspace_map` 映射。
+两个进程分别读到 magic 20481/20482、mmap 40961/40962。`process_wait`、
+`fork/exec` 和 POSIX syscall 还没接。
 
 后续契约已落：
 

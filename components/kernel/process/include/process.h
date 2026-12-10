@@ -23,5 +23,8 @@ void *process_aspace(oa_pid_t pid);
 oa_pid_t process_current(void);
 int process_set_current(oa_pid_t pid);
 int process_count(void);
+int process_exit(oa_pid_t pid, int code);
+oa_pid_t process_next_runnable(oa_pid_t current);
+int process_exit_code(oa_pid_t pid);
 
 #endif

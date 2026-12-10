@@ -22,6 +22,7 @@ typedef struct {
     int used;
     unsigned long l1_pa;
     unsigned long l2_pa;
+    unsigned long l3_pa;
     unsigned long stack_pa;
     unsigned long data_pa;
 } oa_aspace_impl_t;
@@ -55,22 +56,28 @@ oa_aspace_t aspace_create(void) {
 
     void *l1 = pmm_alloc();
     void *l2 = pmm_alloc();
+    void *l3 = pmm_alloc();
     unsigned long stack_pa;
     unsigned long data_pa;
-    if (!l1 || !l2 || alloc_block(&stack_pa) != 0 || alloc_block(&data_pa) != 0) {
+    if (!l1 || !l2 || !l3 || alloc_block(&stack_pa) != 0 || alloc_block(&data_pa) != 0) {
         if (l1) {
             pmm_free(l1);
         }
         if (l2) {
             pmm_free(l2);
         }
+        if (l3) {
+            pmm_free(l3);
+        }
         return 0;
     }
 
     unsigned long *l1p = (unsigned long *)l1;
     unsigned long *l2p = (unsigned long *)l2;
+    unsigned long *l3p = (unsigned long *)l3;
     memset(l1p, 0, 4096);
     memset(l2p, 0, 4096);
+    memset(l3p, 0, 4096);
 
     for (int i = 0; i < 64; i++) {
         l2p[i] = (0x40000000UL + (unsigned long)i * OA_USER_PA_STEP)
@@ -79,6 +86,7 @@ oa_aspace_t aspace_create(void) {
     l2p[64] = 0x48000000UL | OA_BLOCK_USER;              /* shared user code */
     l2p[65] = stack_pa | OA_BLOCK_USER | OA_UXN | OA_PXN; /* per-process stack */
     l2p[66] = data_pa | OA_BLOCK_USER | OA_UXN | OA_PXN;  /* per-process data */
+    l2p[67] = (unsigned long)l3 | 0x3UL;                  /* 4 KiB mmap region */
 
     l1p[0] = 0x00000000UL | 0x401UL;
     l1p[1] = (unsigned long)l2 | 0x3UL;
@@ -87,26 +95,58 @@ oa_aspace_t aspace_create(void) {
     space->used = 1;
     space->l1_pa = (unsigned long)l1;
     space->l2_pa = (unsigned long)l2;
+    space->l3_pa = (unsigned long)l3;
     space->stack_pa = stack_pa;
     space->data_pa = data_pa;
     return (oa_aspace_t)space;
 }
 
+#define OA_MMAP_BASE 0x48600000UL
+#define OA_MMAP_SIZE 0x200000UL
+#define OA_PAGE_USER 0x747UL
+
 int aspace_map(oa_aspace_t space, unsigned long va, unsigned long pa,
                unsigned long size, unsigned long flags) {
-    (void)space;
-    (void)va;
-    (void)pa;
-    (void)size;
+    oa_aspace_impl_t *target = (oa_aspace_impl_t *)space;
     (void)flags;
-    return -95;
+    if (!target || !target->used || !pa || !size) {
+        return -22;
+    }
+    if ((va & 0xFFFUL) || (pa & 0xFFFUL) || (size & 0xFFFUL)) {
+        return -22;
+    }
+    if (va < OA_MMAP_BASE || va + size > OA_MMAP_BASE + OA_MMAP_SIZE) {
+        return -22;
+    }
+    unsigned long *l3 = (unsigned long *)target->l3_pa;
+    for (unsigned long offset = 0; offset < size; offset += 4096) {
+        unsigned long index = (va + offset - OA_MMAP_BASE) / 4096;
+        l3[index] = (pa + offset) | OA_PAGE_USER | OA_UXN | OA_PXN;
+    }
+    __asm__ volatile("tlbi vmalle1" ::: "memory");
+    cpu_barrier();
+    return 0;
 }
 
 int aspace_unmap(oa_aspace_t space, unsigned long va, unsigned long size) {
-    (void)space;
-    (void)va;
-    (void)size;
-    return -95;
+    oa_aspace_impl_t *target = (oa_aspace_impl_t *)space;
+    if (!target || !target->used || !size) {
+        return -22;
+    }
+    if ((va & 0xFFFUL) || (size & 0xFFFUL)) {
+        return -22;
+    }
+    if (va < OA_MMAP_BASE || va + size > OA_MMAP_BASE + OA_MMAP_SIZE) {
+        return -22;
+    }
+    unsigned long *l3 = (unsigned long *)target->l3_pa;
+    for (unsigned long offset = 0; offset < size; offset += 4096) {
+        unsigned long index = (va + offset - OA_MMAP_BASE) / 4096;
+        l3[index] = 0;
+    }
+    __asm__ volatile("tlbi vmalle1" ::: "memory");
+    cpu_barrier();
+    return 0;
 }
 
 int aspace_switch(oa_aspace_t space) {
@@ -128,6 +168,7 @@ int aspace_destroy(oa_aspace_t space) {
     }
     pmm_free((void *)target->l1_pa);
     pmm_free((void *)target->l2_pa);
+    pmm_free((void *)target->l3_pa);
     target->used = 0;
     return 0;
 }

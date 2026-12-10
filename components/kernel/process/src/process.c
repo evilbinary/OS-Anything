@@ -12,6 +12,8 @@
 
 typedef struct {
     int used;
+    int state; /* 1 runnable, 2 dead */
+    int exit_code;
     void *frame;
     void *aspace;
 } oa_process_t;
@@ -22,6 +24,8 @@ static oa_pid_t g_current;
 int process_init(void) {
     for (int i = 0; i < OA_PROCESS_MAX; i++) {
         g_processes[i].used = 0;
+        g_processes[i].state = 0;
+        g_processes[i].exit_code = 0;
         g_processes[i].frame = 0;
         g_processes[i].aspace = 0;
     }
@@ -46,6 +50,8 @@ oa_pid_t process_create(void (*entry)(void *),
                                                       user_stack_top,
                                                       0);
             g_processes[pid].used = 1;
+            g_processes[pid].state = 1;
+            g_processes[pid].exit_code = 0;
             g_processes[pid].frame = frame;
             g_processes[pid].aspace = 0;
             return pid;
@@ -104,4 +110,36 @@ int process_count(void) {
         }
     }
     return count;
+}
+
+int process_exit(oa_pid_t pid, int code) {
+    if (pid <= 0 || pid >= OA_PROCESS_MAX || !g_processes[pid].used) {
+        return -22;
+    }
+    g_processes[pid].state = 2;
+    g_processes[pid].exit_code = code;
+    return 0;
+}
+
+oa_pid_t process_next_runnable(oa_pid_t current) {
+    for (int step = 1; step < OA_PROCESS_MAX; step++) {
+        int pid = current + step;
+        while (pid >= OA_PROCESS_MAX) {
+            pid -= (OA_PROCESS_MAX - 1);
+        }
+        if (pid == current) {
+            continue;
+        }
+        if (g_processes[pid].used && g_processes[pid].state == 1) {
+            return pid;
+        }
+    }
+    return 0;
+}
+
+int process_exit_code(oa_pid_t pid) {
+    if (pid <= 0 || pid >= OA_PROCESS_MAX || !g_processes[pid].used) {
+        return -22;
+    }
+    return g_processes[pid].exit_code;
 }

@@ -49,9 +49,9 @@
 | `irq` | `kernel/` | kernel | IRQ 注册、分发、使能和 EOI |
 | `pmm` | `kernel/` | kernel | 128 MiB 位图物理页分配 |
 | `mmu-arm64` | `kernel/` | kernel | AArch64 stage-1 identity mapping |
-| `process` | `kernel/` | kernel | PID、内核栈、用户栈、trap frame |
+| `process` | `kernel/` | kernel | PID、内核栈、用户栈、trap frame、exit |
 | `syscall` | `kernel/` | kernel | 64 项 SVC 分发表 |
-| `aspace-arm64` | `kernel/` | kernel | per-process TTBR0 地址空间（experimental） |
+| `aspace-arm64` | `kernel/` | kernel | per-process TTBR0 + 4K mmap（experimental） |
 | `runtime-c` | `runtime/` | runtime | freestanding C runtime（mem/string） |
 | `loader-elf` | `runtime/` | runtime | ELF64 PT_LOAD 加载器（0x48000000 用户区） |
 | `context-x86` | `runtime/` | runtime | x86_64 协作式上下文（planned） |

@@ -93,6 +93,31 @@ methods:
     output: i32
     side_effects: none
 
+  - name: process_exit
+    summary: 把进程标记为 dead 并记录 exit code；不负责切换上下文。
+    inputs:
+      - { name: pid, type: pid }
+      - { name: code, type: i32 }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: process_next_runnable
+    summary: 从 current 之后找下一个 runnable PID；没有则返回 0。
+    inputs:
+      - { name: current, type: pid }
+    output: pid
+    side_effects: none
+
+  - name: process_exit_code
+    summary: 返回已退出进程的 exit code。
+    inputs:
+      - { name: pid, type: pid }
+    output: i32
+    side_effects: none
+    invariants:
+      - 未退出进程返回 0
+
 compatibility:
   abi: function-call
   languages: [c]
