@@ -51,5 +51,6 @@ teaching:
 | `sched` | `sched.v1` | 是 | C，baseline FIFO / default 轮转 |
 | `sched-rust` | `sched.v1` | 是 | Rust，baseline FIFO / default 轮转 |
 | `paging` | `vm.paging.v1` | 是 | C，baseline FIFO / default LRU |
+| `paging-rust` | `vm.paging.v1` | 是 | Rust，baseline FIFO / default LRU |
 
 先做一个组件，做到 4 个难度、完整 hint、完整 verify 报告，再做下一个。

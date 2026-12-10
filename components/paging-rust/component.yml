@@ -1,0 +1,85 @@
+apiVersion: osa/v0
+kind: Component
+id: paging-rust
+version: 0.1.0
+status: experimental
+
+language: rust
+targets: [host]
+toolchains: [rust]
+
+provides: [vm.paging.v1]
+requires: []
+
+implementations:
+  baseline:
+    source: src/vm.rs
+    description: FIFO（Rust 版）。
+  default:
+    source: solutions/lru.rs
+    description: LRU（Rust 版）；系统构建默认实现。
+
+teaching:
+  concepts:
+    - id: virtual-memory
+      name: 虚拟内存
+      prerequisites: [memory]
+    - id: page-replacement
+      name: 页面置换
+      prerequisites: [virtual-memory]
+    - id: locality
+      name: 局部性
+      prerequisites: [page-replacement]
+
+  blank:
+    file: src/vm.rs
+    symbols: [access]
+    baseline: fifo
+
+  difficulty:
+    easy:
+      workload: sequential
+      budget:
+        fault_rate: "<= 0.40"
+    medium:
+      workload: hot-cold
+      budget:
+        fault_rate: "<= 0.30"
+    hard:
+      workload: random
+      budget:
+        fault_rate: "<= 0.10"
+
+  verify:
+    seeds: [1, 2, 3, 4]
+    suites:
+      - id: correctness
+        workload: sequential
+        concepts: [page-replacement]
+      - id: sequential
+        workload: sequential
+        concepts: [page-replacement]
+        budget:
+          fault_rate: "<= 0.40"
+      - id: hot-cold
+        workload: hot-cold
+        concepts: [locality]
+        budget:
+          fault_rate: "<= 0.30"
+      - id: random
+        workload: random
+        concepts: [page-replacement]
+        budget:
+          fault_rate: "<= 0.10"
+    holdout: 8
+    evidence: [metrics, diff]
+
+  hints:
+    page-replacement:
+      "1": FIFO 会把常用页换出去。
+      "2": 记录每页最近一次访问时间，优先换最久没用的。
+      "3": 用 Clock 近似 LRU：每页一个 referenced 位。
+    locality:
+      "1": 循环访问的工作集通常比帧数大一点。
+      "2": 保留热页，别让一次冷访问把它挤掉。
+      "3": 用 LRU/Clock，并观察 fault_rate 随帧数变化。

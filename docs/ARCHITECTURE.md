@@ -238,7 +238,7 @@ components/<id>/
 - **概念绑定**：每个失败套件映射到 concept，供 Tutor 使用。
 - **可组合**：`provides/requires` 声明接口，能被多个 profile 使用。
 - **角色分离**：`osa init` 用 `src/`，`osa compose` 用 `implementations.default`。
-- **多语言实现**：`sched`（C）与 `sched-rust`（Rust）都提供 `sched.v1`，接口不变。
+- **多语言实现**：`sched`（C）/`sched-rust`（Rust）、`paging`（C）/`paging-rust`（Rust）都提供同一接口。
 
 ---
 

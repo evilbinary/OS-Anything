@@ -30,6 +30,6 @@ policy:
 v0.1 有两个 profile：
 
 - `learning-os`：sim + native/mainstream，组件 `sched` + `paging`
-- `learning-os-rust`：sim + rust，组件 `sched-rust`
+- `learning-os-rust`：sim + rust，组件 `sched-rust` + `paging-rust`
 
 第二个 profile 用来验证“同一个 sched.v1 接口，不同语言实现”。
