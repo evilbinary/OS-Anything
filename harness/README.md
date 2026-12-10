@@ -6,23 +6,23 @@
 harness/
 ├─ osa/
 │  ├─ cli.py             # Click 入口（--json）
-│  ├─ repl.py            # prompt_toolkit 皮肤
-│  ├─ backend/
-│  │  ├─ builder.py      # 调 toolchain.build
-│  │  ├─ runner.py       # sim / qemu / metal
-│  │  ├─ verifier.py     # 读 verify suites，产出 verify.json
-│  │  └─ debugger.py     # GDB / trace 回放
-│  └─ teach/
-│     ├─ events.py       # build/run/verify/hint/diff/explain 事件
-│     ├─ hints.py        # 三级提示
-│     └─ mastery.py      # 概念掌握度
-└─ tests/
+│  ├─ builder.py         # 调 toolchain.build
+│  ├─ runner.py          # 运行二进制，采集 JSON 指标
+│  ├─ verifier.py        # 读 verify suites，产出 verify.json
+│  ├─ hints.py           # 三级提示 + explain
+│  ├─ compose.py         # family + seeds → plan + lock（v0.1）
+│  ├─ spec.py            # YAML 加载 / JSON Schema 校验
+│  ├─ util.py            # YAML、state、run_id、binary 查找
+│  ├─ __init__.py
+│  └─ __main__.py        # python -m osa
+├─ tests/
+└─ pyproject.toml
 ```
 
 原则：
 
-- CLI/JSON 是 API；REPL 是皮肤；MCP 是另一个皮肤。
-- 所有命令返回统一信封，带 `run_id`。
+- CLI/JSON 是 API；REPL/MCP 是后续皮肤。
+- 所有命令返回统一信封，`verify` 带 `run_id`。
 - 代码历史用 git；`.osa/` 只放 harness 状态。
 - 失败要响：缺工具链、不兼容、验证失败都返回稳定错误码。
 
@@ -32,4 +32,23 @@ osa doctor
 osa list --json
 ```
 
-实现状态：目录与契约已就位，代码从 `cli.py` / `builder.py` / `verifier.py` 开始。
+开发时也可以不安装：
+
+```bash
+PYTHONPATH=harness python -m osa doctor
+```
+
+## 已实现（v0.1）
+
+- `doctor` / `toolchains` / `list` / `validate`
+- `init`（native / mainstream）
+- `build`（yymake / make）
+- `run` / `verify` / `status` / `hint` / `explain` / `diff`
+- `compose`：校验 + plan + `system.lock.yml`（真正的 glue/build 是下一步）
+
+## 未实现
+
+- REPL、MCP server
+- `compose` 的实际构建与集成验证
+- `paging` seed 的实现
+- Rust seed 模板

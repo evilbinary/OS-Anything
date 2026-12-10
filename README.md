@@ -125,22 +125,35 @@ Tutor 不强制线性；同一个系统可以逐层深入。
 
 ## 起步（v0.1）
 
-只做：
+已实现并验证：
 
-- **2 个 family**：`sim`、`microkernel`
-- **3 个 seed**：`_base`、`sched`、`paging`
-- **1 个 profile**：`learning-os`
-- **1 条链路**：`osa init → status → build → run → verify → hint → diff → explain`
+- **3 个 toolchain**：`native`（C + yymake + YUI）、`mainstream`（C + Make + LVGL）、`rust`（Rust + Cargo + Slint，模板待补）
+- **2 个 family**：`sim`、`microkernel`（family.yml 就位）
+- **3 个 seed**：`_base`、`sched`（已实现）、`paging`（仅契约）
+- **1 条链路**：`init → build → verify → status → hint → diff → explain`
+- **compose**：校验 + plan + lock（真正的 glue/build 是下一步）
+
+安装：
+
+```bash
+pip install -e harness/
+# 或者不安装，开发时直接：
+PYTHONPATH=harness python -m osa doctor
+```
+
+学一个 seed：
 
 ```bash
 osa list
-osa init sched --dir my-sched
+osa init sched --dir my-sched --toolchain native
 cd my-sched
 osa status --json
 osa build
-osa run
-osa verify --json
-osa hint --level 2
+osa verify --json        # baseline FIFO: 1/4
+osa hint --level 1
+# 改 src/sched.c（例如改成轮转）
+osa build
+osa verify --json        # 轮转: 4/4
 osa diff
 osa explain
 ```
@@ -149,9 +162,11 @@ osa explain
 
 ```bash
 osa compose profiles/learning-os/system.yml
-osa run out/learning-os/0.1.0/host
-osa compare sim microkernel --workload scheduling
+# 产出 out/learning-os/0.1.0/host/plan.yml
+#      out/learning-os/0.1.0/host/system.lock.yml
 ```
+
+> v0.1 的 compose 只做契约校验、plan 和 lock；`osa compare` 与系统级 build 尚未实现。
 
 ---
 

@@ -210,14 +210,14 @@ osa compose profiles/learning-os/system.yml
    - `paging` provides `vm.paging.v1` ✅
 4. **检查 target**：family 支持 `host`，seed 支持 `host` ✅
 5. **检查 ABI**：`sim-call.v1` ✅
-6. **检查依赖**：`paging` requires `physmem.v1` → 必须有 provider，否则拒绝
-7. **生成胶水**：
+6. **检查依赖**：每个 seed 的 `requires` 都必须有 provider（当前 sched/paging 都是空）
+7. **生成胶水计划**：
    - `sim`：模块链接进一个进程，直接调 vtable；
    - `microkernel`：每个 seed 变成服务，生成 IPC 端点与能力授予。
 8. **写 lock**：`out/learning-os/0.1.0/host/system.lock.yml`
-9. **构建**：按 toolchain 的 build 命令
-10. **集成验证**：`osa verify --system out/...`
-11. **输出**：镜像/可执行文件 + 报告
+9. **v0.1 到这里**：`compose` 产出 `plan.yml` + `system.lock.yml`；
+   真正的 glue/build/集成验证是下一步。
+10. **后续**：按 family 生成接线，构建，跑 `osa verify --system`，输出镜像/可执行文件 + 报告
 
 ### 2.3 跑起来
 

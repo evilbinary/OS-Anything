@@ -228,6 +228,8 @@ policy:
 7. 一个接口是否只有一个 provider（v0.1）；
 8. 生成 glue、lock、build、verify。
 
+> v0.1 的 `compose` 只做到 **校验 + plan + lock**；glue/build/集成验证是下一步。
+
 失败时不静默替换；给出冲突双方与替代方案。
 
 ---
