@@ -1,0 +1,11 @@
+apiVersion: osa/v0
+kind: BootProvider
+id: multiboot
+version: 0.1.0
+status: draft
+
+architectures: [x86_64]
+entry: elf
+firmware: qemu
+artifacts: [kernel.elf]
+description: Multiboot2 ELF；QEMU -kernel 直接加载。

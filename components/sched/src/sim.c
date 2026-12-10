@@ -1,6 +1,3 @@
-#include <stdlib.h>
-#include <string.h>
-
 #include "sim.h"
 
 static int cmp_double(const void *a, const void *b) {
@@ -9,8 +6,20 @@ static int cmp_double(const void *a, const void *b) {
     return (x > y) - (x < y);
 }
 
+static void sort_doubles(double *a, int n) {
+    for (int i = 1; i < n; i++) {
+        double key = a[i];
+        int j = i - 1;
+        while (j >= 0 && a[j] > key) {
+            a[j + 1] = a[j];
+            j--;
+        }
+        a[j + 1] = key;
+    }
+}
+
 int sim_run(oa_workload_t *w, oa_metrics_t *m) {
-    memset(m, 0, sizeof(*m));
+    *m = (oa_metrics_t){0};
     m->n = w->n;
 
     sched_init(w->tasks, w->n);
@@ -96,9 +105,8 @@ int sim_run(oa_workload_t *w, oa_metrics_t *m) {
         sum_latency += latencies[i];
     }
 
-    qsort(latencies, (size_t)w->n, sizeof(double), cmp_double);
-    int p99_index = (int)(0.99 * (double)w->n);
-    if (p99_index >= w->n) {
+    sort_doubles(latencies, w->n);
+    int p99_index = (int)(0.99 * (double)w->n);    if (p99_index >= w->n) {
         p99_index = w->n - 1;
     }
 

@@ -1,6 +1,6 @@
-#include <string.h>
-
 #include "sim.h"
+
+int strcmp(const char *a, const char *b);
 
 static unsigned rng_state;
 
@@ -24,7 +24,7 @@ static void add(oa_workload_t *w, int arrival, int work) {
 }
 
 int workload_build(const char *name, int seed, oa_workload_t *w) {
-    memset(w, 0, sizeof(*w));
+    *w = (oa_workload_t){0};
     w->name = name;
     rng_state = (unsigned)seed;
 

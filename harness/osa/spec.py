@@ -11,6 +11,7 @@ SCHEMAS = {
     "System": "system.schema.yml",
     "Toolchain": "toolchain.schema.yml",
     "Interface": "interface.schema.yml",
+    "BootProvider": "boot.schema.yml",
     "HubEntry": "hub.schema.yml",
 }
 
@@ -97,6 +98,16 @@ def load_interface(root: Path, interface_id: str) -> dict:
     path = Path(root) / "system" / "shared" / "abi" / f"{interface_id}.yml"
     if not path.exists():
         raise RuntimeError(f"interface not found: {interface_id} ({path})")
+    with path.open("r", encoding="utf-8") as f:
+        doc = yaml.safe_load(f)
+    validate_doc(root, doc)
+    return doc
+
+
+def load_boot_provider(root: Path, boot_id: str) -> dict:
+    path = Path(root) / "system" / "boot" / boot_id / "boot.yml"
+    if not path.exists():
+        raise RuntimeError(f"boot provider not found: {boot_id} ({path})")
     with path.open("r", encoding="utf-8") as f:
         doc = yaml.safe_load(f)
     validate_doc(root, doc)

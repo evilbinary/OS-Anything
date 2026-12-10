@@ -85,6 +85,7 @@ OS-Anything/
 ├─ toolchains/              # native / mainstream / rust(预留)
 ├─ system/
 │  ├─ shared/               # abi / libs / drivers / tools
+│  ├─ boot/                 # uefi / multiboot / uboot / opensbi
 │  └─ families/
 │     ├─ sim/               # 确定性教学 OS
 │     └─ microkernel/       # 真能力制微内核

@@ -250,10 +250,13 @@ def compose(
         f"plan written to {plan_path}"
     )
     if build_result is not None:
-        summary += (
-            f"; built {build_result['built']} component(s) [{implementation}], "
-            f"skipped {build_result['skipped']} -> {build_result['sim_dir']}"
-        )
+        if build_result.get("sim_dir"):
+            summary += (
+                f"; built {build_result['built']} component(s) [{implementation}], "
+                f"skipped {build_result['skipped']} -> {build_result['sim_dir']}"
+            )
+        else:
+            summary += "; build adapter failed"
 
     data = {
         "summary": summary,
@@ -271,8 +274,8 @@ def compose(
             data=data,
             error={
                 "code": "OA_BUILD_FAILED",
-                "message": "sim bundle build failed: " + "; ".join(build_result["errors"]),
-                "fix": "inspect out/.../build/<component>/.build.log",
+                "message": "system build failed: " + "; ".join(build_result["errors"]),
+                "fix": "inspect data.build.errors; the family adapter decides what to build",
             },
             next=None,
         )

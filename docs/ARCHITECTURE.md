@@ -209,6 +209,51 @@ harness 不硬编码某个 family 的构建逻辑，而是按 `build.kind` 分�
 - `microkernel` family 将来产出的是 boot image，由 `init` + service manager 接管；
 - 新增 family 时，写 `family.yml` + 对应 adapter，而不是改 `system_builder.py`。
 
+### 5.2 Boot provider：不同引导形式
+
+Boot **不是 `components/` 的运行期组件**。它发生在 `init`/IPC 之前，属于平台入口契约。
+
+```
+system/boot/
+├─ uefi/boot.yml       # PE/COFF, UEFI firmware
+├─ multiboot/boot.yml  # ELF, QEMU -kernel
+├─ uboot/boot.yml      # FIT, arm64/riscv64
+└─ opensbi/boot.yml    # SBI, riscv64
+```
+
+```yaml
+apiVersion: osa/v0
+kind: BootProvider
+id: uefi
+version: 0.1.0
+architectures: [x86_64, arm64]
+entry: pe-coff
+firmware: uefi
+artifacts: [BOOTX64.EFI, BOOTAA64.EFI]
+```
+
+`family.yml` 选择：
+
+```yaml
+build:
+  kind: boot-image
+  boot: uefi
+  wiring: ipc
+```
+
+| boot form | 架构 | entry | firmware |
+|---|---|---|---|
+| `uefi` | x86_64 / arm64 | `pe-coff` | UEFI |
+| `multiboot` | x86_64 | `elf` | QEMU |
+| `uboot` | arm64 / riscv64 | `fit` | U-Boot |
+| `opensbi` | riscv64 | `sbi` | OpenSBI |
+
+规则：
+
+- boot provider 是**构建期/平台入口**，不实现运行期 `provides/requires`；
+- 不同 boot form 不是可互换的服务，不能塞进 `components/`；
+- `boot_image` adapter 读 `family.build.boot`，再加载 `system/boot/<id>/boot.yml`。
+
 ---
 
 ## 5.5 Toolchain：语言 / 构建 / UI
