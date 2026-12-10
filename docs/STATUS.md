@@ -20,10 +20,12 @@
 | 构建（yymake） | `osa build` | `build/None/None/None/sched.exe` |
 | 基线验证 | `osa verify` | **1/4**，exit 5 |
 | 改轮转后验证 | `osa verify` | **4/4**，exit 0 |
+| paging 基线 | `osa init paging` + `osa verify` | **3/4**，exit 5（hot-cold 失败） |
+| paging LRU | 改 `src/vm.c` 为 `solutions/lru.c` + `osa verify` | **4/4**，exit 0 |
 | 构建（make） | `osa init ... --toolchain mainstream` + `osa build` | `build/sched.exe` |
 | 基线验证（make） | `osa verify` | **1/4**，exit 5 |
 | 组装 | `osa compose profiles/learning-os/system.yml` | plan（含接口）+ `system.lock.yml` |
-| sim 构建（native） | `osa compose ... --build` | `sim/sched/sched.exe`（default），`paging` skip |
+| sim 构建（native） | `osa compose ... --build` | `sim/sched/sched.exe` + `sim/paging/paging.exe`，built 2 |
 | sim 构建（make） | `osa compose ... --toolchain mainstream --build` | 同上 |
 | 不兼容拒绝 | `osa compose ... --toolchain rust` | `OA_CONFLICT`，exit 7 |
 
@@ -51,7 +53,6 @@ python -m osa explain --json
 
 - `compose --build` 产出的是 **sim bundle**（每组件二进制 + manifest），还不是单个链接好的系统。
 - 接口已用 YAML 定义，但还没有生成 C 头文件 / Rust trait。
-- `paging` 组件只有契约与预算，没有实现。
 - `rust` toolchain 已定义，但 `sched`/`paging` 还没有 Rust 模板。
 - 没有 REPL、MCP server、`osa compare`。
 - 还没有跑 `qemu` / `metal` target；当前验证在 `host`。

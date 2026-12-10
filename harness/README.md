@@ -52,5 +52,4 @@ PYTHONPATH=harness python -m osa doctor
 
 - REPL、MCP server
 - 单体内核链接 / qemu / metal 镜像
-- `paging` 组件的实现
-- Rust seed 模板
+- Rust 模板

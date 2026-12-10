@@ -2,7 +2,7 @@ apiVersion: osa/v0
 kind: Component
 id: paging
 version: 0.1.0
-status: draft
+status: stable
 
 language: c
 targets: [host, qemu]
@@ -15,7 +15,10 @@ requires: []
 implementations:
   baseline:
     source: src/vm.c
-    description: 页面置换 baseline（尚未实现）。
+    description: FIFO；能跑，但会换掉热页。
+  default:
+    source: solutions/lru.c
+    description: LRU；用于系统构建的默认实现。
 
 teaching:
   concepts:
@@ -31,41 +34,44 @@ teaching:
 
   blank:
     file: src/vm.c
-    symbols: [handle_page_fault]
+    symbols: [vm_access]
     baseline: fifo
 
   difficulty:
     easy:
       workload: sequential
       budget:
-        fault_rate: "<= 0.35"
+        fault_rate: "<= 0.40"
     medium:
-      workload: loop
+      workload: hot-cold
       budget:
-        fault_rate: "<= 0.20"
+        fault_rate: "<= 0.30"
     hard:
       workload: random
       budget:
-        fault_rate: "<= 0.12"
+        fault_rate: "<= 0.10"
 
   verify:
     seeds: [1, 2, 3, 4]
     suites:
+      - id: correctness
+        workload: sequential
+        concepts: [page-replacement]
       - id: sequential
         workload: sequential
         concepts: [page-replacement]
         budget:
-          fault_rate: "<= 0.35"
-      - id: loop
-        workload: loop
+          fault_rate: "<= 0.40"
+      - id: hot-cold
+        workload: hot-cold
         concepts: [locality]
         budget:
-          fault_rate: "<= 0.20"
+          fault_rate: "<= 0.30"
       - id: random
         workload: random
         concepts: [page-replacement]
         budget:
-          fault_rate: "<= 0.12"
+          fault_rate: "<= 0.10"
     holdout: 8
     evidence: [metrics, diff]
 

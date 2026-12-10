@@ -130,7 +130,7 @@ Tutor 不强制线性；同一个系统可以逐层深入。
 
 - **3 个 toolchain**：`native`（C + yymake + YUI）、`mainstream`（C + Make + LVGL）、`rust`（Rust + Cargo + Slint，模板待补）
 - **2 个 family**：`sim`、`microkernel`（family.yml 就位）
-- **2 个组件**：`sched`（已实现，带 teaching 与 default solution）、`paging`（仅契约）
+- **2 个组件**：`sched`（baseline FIFO / default 轮转）、`paging`（baseline FIFO / default LRU）
 - **4 个接口**：`sched.v1`、`vm.paging.v1`、`block.v1`、`fs.v1`（YAML 定义）
 - **1 条链路**：`init → build → verify → status → hint → diff → explain`
 - **compose**：校验 + plan + lock；`--build` 产出 sim bundle（每组件 default 实现）
