@@ -7,18 +7,18 @@
 
 | 目录 | 数量 | 内容 |
 |---|---|---|
-| `components/kernel/` | 8 | `kernel` / `timer` / `cpu-arm64` / `exception-arm64` / `irq` / `pmm` / `mmu-arm64` / `process` |
+| `components/kernel/` | 10 | `kernel` / `timer` / `cpu-arm64` / `exception-arm64` / `irq` / `pmm` / `mmu-arm64` / `process` / `syscall` / `aspace-arm64` |
 | `components/boot/` | 6 | `boot-uefi` / `boot-multiboot` / `boot-uboot` / `boot-opensbi` / `boot-stm32` / `boot-arm64-virt` |
 | `components/runtime/` | 6 | `runtime-c` / `loader-elf` / `context-x86` / `context-arm64` / `context-riscv64` / `context-armv7m` |
 | `components/core/` | 4 | `sched` / `sched-rust` / `paging` / `paging-rust` |
-| `components/services/` | 24 | init、vfs、net、ai 等系统服务 |
-| `components/drivers/` | 16 | virtio、nvme、ahci、e1000、gic-v2、timer-arm-generic 等驱动 |
+| `components/services/` | 25 | init、vfs、net、ai、posix-core 等系统服务 |
+| `components/drivers/` | 17 | virtio、nvme、ahci、e1000、gic-v2、uart-pl011、timer-arm-generic 等驱动 |
 
 ## `kernel/` 与 `core/` 的边界
 
 | 目录 | 放什么 | 不是 what |
 |---|---|---|
-| `components/kernel/` | 特权内核机制：`kernel`（kernel.v1）、`timer`（timer.v1）、`cpu-arm64`（cpu.v1）、`exception-arm64`（exception.v1）、`irq`（irq.v1）、`pmm`（pmm.v1）、`mmu-arm64`（mmu.v1）、`process`（process.v1） | 不是可替换的教学策略 |
+| `components/kernel/` | 特权内核机制：`kernel`（kernel.v1）、`timer`（timer.v1）、`cpu-arm64`（cpu.v1）、`exception-arm64`（exception.v1）、`irq`（irq.v1）、`pmm`（pmm.v1）、`mmu-arm64`（mmu.v1）、`process`（process.v1）、`syscall`（syscall.v1）、`aspace-arm64`（aspace.v1） | 不是可替换的教学策略 |
 | `components/core/` | 可替换、可教学的 OS 策略：`sched`、`paging`（及 Rust 版） | 不是内核本体，不实现 kernel.v1 |
 
 - `timer` 只产生 tick，`sched` 只决定下一个任务，职责不重复；
@@ -50,6 +50,8 @@
 | `pmm` | `kernel/` | kernel | 128 MiB 位图物理页分配 |
 | `mmu-arm64` | `kernel/` | kernel | AArch64 stage-1 identity mapping |
 | `process` | `kernel/` | kernel | PID、内核栈、用户栈、trap frame |
+| `syscall` | `kernel/` | kernel | 64 项 SVC 分发表 |
+| `aspace-arm64` | `kernel/` | kernel | per-process TTBR0 地址空间（planned） |
 | `runtime-c` | `runtime/` | runtime | freestanding C runtime（mem/string） |
 | `loader-elf` | `runtime/` | runtime | ELF64 PT_LOAD 加载器（0x48000000 用户区） |
 | `context-x86` | `runtime/` | runtime | x86_64 协作式上下文（planned） |
@@ -85,7 +87,7 @@ timer.timer_tick()
 
 ## 系统服务（`components/services/`，role: service）
 
-`init`、`console`、`device`、`vfs`、`oafs`、`net`、`tcpip`、`tls`、`display`、`input`、`usb`、`audio`、`policy`、`audit`、`agent`、`know`、`ai`、`llm`、`embed`、`vision`、`learn`、`update`、`installer`、`store`
+`init`、`console`、`device`、`vfs`、`oafs`、`net`、`tcpip`、`tls`、`display`、`input`、`usb`、`audio`、`policy`、`audit`、`agent`、`know`、`ai`、`llm`、`embed`、`vision`、`learn`、`update`、`installer`、`store`、`posix-core`
 
 ## 驱动（`components/drivers/`，role: driver）
 
@@ -106,6 +108,7 @@ timer.timer_tick()
 | `usart-stm32` | serial | `console.v1` | `mmio:0x40004400` |
 | `gpio-stm32` | platform | `gpio.v1` | `mmio:0x40020000` |
 | `gic-v2` | platform | `irq-controller.v1` | `mmio:0x08000000` |
+| `uart-pl011` | platform | `serial.v1` | `mmio:0x09000000` |
 | `timer-arm-generic` | platform | - | `dt:arm,armv8-timer` |
 
 ## 加组件的规则

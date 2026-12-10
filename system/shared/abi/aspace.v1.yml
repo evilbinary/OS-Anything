@@ -1,0 +1,82 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: MIT
+# Date: 2026-12-10
+
+apiVersion: osa/v0
+kind: Interface
+id: aspace.v1
+version: 1.0.0
+status: draft
+summary: 进程地址空间。创建/切换页表、映射用户页、销毁地址空间；当前只有 identity mapping，per-process TTBR0 待实现。
+
+types:
+  aspace:
+    kind: alias
+    of: "void *"
+
+methods:
+  - name: aspace_create
+    summary: 创建新的地址空间，包含内核映射。
+    inputs: []
+    output: aspace
+    side_effects: none
+    invariants:
+      - 返回非 NULL 表示成功
+      - 内核映射在所有地址空间中保持一致
+
+  - name: aspace_map
+    summary: 在地址空间中映射一段虚拟内存。
+    inputs:
+      - { name: space, type: aspace }
+      - { name: va, type: "unsigned long" }
+      - { name: pa, type: "unsigned long" }
+      - { name: size, type: "unsigned long" }
+      - { name: flags, type: "unsigned long" }
+    output: i32
+    side_effects: none
+    invariants:
+      - va/size 按页对齐
+      - flags 决定 EL0/EL1 读写执行权限
+    errors: [OA_EINVAL]
+
+  - name: aspace_unmap
+    summary: 解除一段映射并刷新 TLB。
+    inputs:
+      - { name: space, type: aspace }
+      - { name: va, type: "unsigned long" }
+      - { name: size, type: "unsigned long" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: aspace_switch
+    summary: 切换到指定地址空间（TTBR0）。
+    inputs:
+      - { name: space, type: aspace }
+    output: i32
+    side_effects: none
+    invariants:
+      - 切换后当前 CPU 使用 space 的页表
+      - 必须执行 TLB/屏障操作
+    errors: [OA_EINVAL]
+
+  - name: aspace_destroy
+    summary: 销毁地址空间并释放页表页。
+    inputs:
+      - { name: space, type: aspace }
+    output: i32
+    side_effects: none
+    invariants:
+      - 不能销毁当前地址空间
+    errors: [OA_EINVAL, OA_EBUSY]
+
+  - name: aspace_current
+    summary: 返回当前地址空间。
+    inputs: []
+    output: aspace
+    side_effects: none
+
+compatibility:
+  abi: function-call
+  languages: [c]

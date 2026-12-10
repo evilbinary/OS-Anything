@@ -1,0 +1,48 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: MIT
+# Date: 2026-12-10
+
+apiVersion: osa/v0
+kind: Interface
+id: serial.v1
+version: 1.0.0
+status: draft
+summary: 串口/字符设备。初始化、输出一个字符、字符串和十进制整数。
+
+methods:
+  - name: serial_init
+    summary: 初始化串口设备。
+    inputs: []
+    output: i32
+    side_effects: none
+    invariants:
+      - 成功后 serial_putc 可用
+
+  - name: serial_putc
+    summary: 输出一个字符。
+    inputs:
+      - { name: c, type: char }
+    output: void
+    side_effects: external
+    invariants:
+      - 可以在中断上下文调用
+      - 不阻塞超过硬件 FIFO 排空时间
+
+  - name: serial_puts
+    summary: 输出 NUL 结尾字符串。
+    inputs:
+      - { name: s, type: "const char *" }
+    output: void
+    side_effects: external
+
+  - name: serial_putu
+    summary: 输出无符号十进制整数。
+    inputs:
+      - { name: v, type: "unsigned long long" }
+    output: void
+    side_effects: external
+
+compatibility:
+  abi: function-call
+  languages: [c]

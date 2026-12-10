@@ -87,8 +87,12 @@ teaching:
 | `pmm` | `pmm.v1` | 否 | `role: kernel`，位图物理页分配 |
 | `mmu-arm64` | `mmu.v1` | 否 | `role: kernel`，AArch64 identity mapping |
 | `process` | `process.v1` | 否 | `role: kernel`，PID / 栈 / trap frame |
+| `syscall` | `syscall.v1` | 否 | `role: kernel`，SVC 分发表 |
+| `aspace-arm64` | `aspace.v1` | 否 | `role: kernel`，per-process TTBR0（planned） |
 | `gic-v2` | `irq-controller.v1` | 否 | `role: driver`，GICv2 |
+| `uart-pl011` | `serial.v1` | 否 | `role: driver`，PL011 UART |
 | `timer-arm-generic` | - | 否 | `role: driver`，ARM generic timer / PPI 30 |
+| `posix-core` | `posix.v1` | 否 | `role: service`，最小 POSIX（planned） |
 | `context-x86` | `context.v1` | 否 | `role: runtime`，x86_64 上下文（planned） |
 | `context-arm64` | `context.v1` | 否 | `role: runtime`，AArch64 上下文（experimental） |
 | `context-riscv64` | `context.v1` | 否 | `role: runtime`，RISC-V 64 上下文（planned） |
@@ -97,8 +101,9 @@ teaching:
 `role` 区分：
 
 - `runtime`：sched / paging / runtime-c / loader-elf / context-*；
-- `kernel`：kernel / timer / cpu-arm64 / exception-arm64 / irq / pmm / mmu-arm64 / process；
-- `driver`：gic-v2 / timer-arm-generic / virtio-* / ...；
+- `kernel`：kernel / timer / cpu-arm64 / exception-arm64 / irq / pmm / mmu-arm64 / process / syscall / aspace-arm64；
+- `service`：vfs / net / ai / posix-core / ...；
+- `driver`：gic-v2 / uart-pl011 / timer-arm-generic / virtio-* / ...；
 - `boot`：boot-uefi / multiboot / uboot / opensbi / stm32 / arm64-virt；
 - 只有带 `teaching` 的组件会出现在 `osa list`。
 

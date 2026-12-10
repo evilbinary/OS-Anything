@@ -240,3 +240,10 @@ v2 再讨论：
 `process.v1` + `process` 已创建 PID、独立用户栈和内核栈；定时器 IRQ 从 EL0
 进入 `irq_common`，保存/恢复 `SP_EL0`，在两个进程间抢占切换。当前进程共享
 同一个地址空间，per-process `TTBR0`、`fork/exec/wait` 和 POSIX syscall 还没接。
+
+后续契约已落：
+
+- `aspace.v1` / `aspace-arm64`：per-process TTBR0 地址空间（planned）；
+- `posix.v1` / `posix-core`：最小 POSIX personality（planned）；
+- `syscall.v1` / `syscall`：SVC 分发表（已实现）；
+- `serial.v1` / `uart-pl011`：PL011 串口组件（已实现）。

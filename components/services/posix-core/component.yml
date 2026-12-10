@@ -1,0 +1,25 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: MIT
+# Date: 2026-12-10
+
+apiVersion: osa/v0
+kind: Component
+id: posix-core
+role: service
+version: 0.1.0
+status: planned
+
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: [posix.v1]
+requires: [syscall.v1, process.v1, fs.v1]
+
+architectures: [arm64]
+
+implementations:
+  default:
+    source: src/posix_core.c
+    description: 最小 POSIX syscall personality（待实现）

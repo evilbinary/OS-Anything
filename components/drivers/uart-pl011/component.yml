@@ -1,0 +1,37 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: MIT
+# Date: 2026-12-10
+
+apiVersion: osa/v0
+kind: Component
+id: uart-pl011
+role: driver
+version: 0.1.0
+status: experimental
+
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: [serial.v1]
+requires: []
+
+protocol: platform
+matches:
+  - "mmio:0x09000000"
+resources:
+  mmio: true
+  irq: 0
+  dma: false
+
+architectures: [arm64]
+
+implementations:
+  default:
+    source: src/uart_pl011.c
+    description: QEMU virt PL011 UART
+
+build:
+  arm64:
+    include: [include]

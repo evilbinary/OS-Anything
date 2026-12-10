@@ -200,12 +200,12 @@ OS-Anything/
 │     ├─ sim/               # 确定性教学 OS
 │     └─ microkernel/       # 真能力制微内核
 ├─ components/
-│  ├─ kernel/               # kernel / timer / cpu-arm64 / exception-arm64 / irq / pmm / mmu-arm64 / process
+│  ├─ kernel/               # kernel / timer / cpu-arm64 / exception-arm64 / irq / pmm / mmu-arm64 / process / syscall / aspace-arm64
 │  ├─ boot/                 # boot-uefi / multiboot / uboot / opensbi / stm32 / arm64-virt
 │  ├─ runtime/              # runtime-c / loader-elf / context-x86 / context-arm64 / ...
 │  ├─ core/                 # sched / paging（C + Rust，可教学）
-│  ├─ services/             # init / vfs / net / ai / ... 共 24 个
-│  ├─ drivers/              # virtio-* / nvme / ahci / e1000 / gic-v2 / timer-arm-generic / ... 共 16 个
+│  ├─ services/             # init / vfs / net / ai / posix-core / ... 共 25 个
+│  ├─ drivers/              # virtio-* / nvme / ahci / e1000 / gic-v2 / uart-pl011 / ... 共 17 个
 │  └─ _base/                # boot/serial/timer/test harness
 ├─ profiles/
 │  ├─ learning-os/          # sim + C
@@ -255,9 +255,11 @@ Tutor 不强制线性；同一个系统可以逐层深入。
 - **context providers**：`context-arm64`（experimental，QEMU virt 已验证）、`context-x86` / `context-riscv64` / `context-armv7m`（planned）
 - **cpu**：`cpu-arm64` 提供 DAIF/WFI/屏障/计数器，其他架构实现同一 `cpu.v1`
 - **timer / IRQ**：`timer` tick 核心、`exception-arm64` 异常入口、`irq` 分发、`gic-v2` 控制器、`timer-arm-generic` PPI 30
-- **15 个接口**：`sched.v1`、`vm.paging.v1`、`block.v1`、`fs.v1`、`console.v1`、`context.v1`、`timer.v1`、`cpu.v1`、`exception.v1`、`irq.v1`、`irq-controller.v1`、`pmm.v1`、`mmu.v1`、`loader.v1`、`process.v1`（YAML 定义）
+- **19 个接口**：`sched.v1`、`vm.paging.v1`、`block.v1`、`fs.v1`、`console.v1`、`context.v1`、`timer.v1`、`cpu.v1`、`exception.v1`、`irq.v1`、`irq-controller.v1`、`pmm.v1`、`mmu.v1`、`loader.v1`、`process.v1`、`serial.v1`、`syscall.v1`、`aspace.v1`、`posix.v1`（YAML 定义）
 - **pmm / mmu / loader**：128 MiB 位图物理页分配 + AArch64 identity mapping + ELF 加载；`paging` 仍是教学用的页面置换模拟
 - **EL0 / SVC / process**：用户 ELF 能加载到 0x48000000，`process.v1` 创建两个 EL0 进程，定时器 IRQ 抢占并打印 `[pid 1] EL0` / `[pid 2] EL0`
+- **serial / syscall**：`uart-pl011` 提供 `serial.v1`；`syscall` 组件提供 SVC 分发表
+- **aspace / posix**：`aspace.v1`（per-process TTBR0）和 `posix.v1`（最小 personality）已有契约，仍是 planned
 - **1 条链路**：`init → build → verify → status → hint → diff → explain`
 - **compose**：校验 + plan + lock；`--build` 产出 sim bundle（每组件 default 实现）
 

@@ -1,0 +1,16 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: MIT
+ * Date: 2026-12-10
+ */
+
+#ifndef OA_SERIAL_H
+#define OA_SERIAL_H
+
+int serial_init(void);
+void serial_putc(char c);
+void serial_puts(const char *s);
+void serial_putu(unsigned long long v);
+
+#endif

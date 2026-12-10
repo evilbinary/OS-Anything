@@ -1,0 +1,29 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: MIT
+# Date: 2026-12-10
+
+apiVersion: osa/v0
+kind: Component
+id: aspace-arm64
+role: kernel
+version: 0.1.0
+status: planned
+
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: [aspace.v1]
+requires: [pmm.v1, mmu.v1, cpu.v1]
+
+architectures: [arm64]
+
+implementations:
+  default:
+    source: src/aspace_arm64.c
+    description: per-process TTBR0 页表和地址空间切换（待实现）
+
+build:
+  arm64:
+    include: [include]

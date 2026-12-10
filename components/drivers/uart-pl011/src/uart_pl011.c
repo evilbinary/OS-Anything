@@ -5,7 +5,7 @@
  * Date: 2026-12-10
  */
 
-#include "uart.h"
+#include "serial.h"
 
 #define UART0_BASE 0x09000000UL
 #define UART_DR    0x00
@@ -19,31 +19,32 @@
 
 static volatile unsigned int *const uart = (volatile unsigned int *)UART0_BASE;
 
-void uart_init(void) {
+int serial_init(void) {
     uart[UART_CR / 4] = 0;
     uart[UART_IBRD / 4] = 13;
     uart[UART_FBRD / 4] = 37;
     uart[UART_LCR_H / 4] = 0x70;
     uart[UART_CR / 4] = 0x301;
+    return 0;
 }
 
-void uart_putc(char c) {
+void serial_putc(char c) {
     while (uart[UART_FR / 4] & UART_FR_TXFF) {
     }
     uart[UART_DR / 4] = (unsigned int)(unsigned char)c;
 }
 
-void uart_puts(const char *s) {
+void serial_puts(const char *s) {
     while (*s) {
-        uart_putc(*s++);
+        serial_putc(*s++);
     }
 }
 
-void uart_putu(unsigned long long v) {
+void serial_putu(unsigned long long v) {
     char buf[32];
     int i = 0;
     if (v == 0) {
-        uart_putc('0');
+        serial_putc('0');
         return;
     }
     while (v > 0 && i < (int)sizeof(buf)) {
@@ -51,6 +52,6 @@ void uart_putu(unsigned long long v) {
         v /= 10;
     }
     while (i > 0) {
-        uart_putc(buf[--i]);
+        serial_putc(buf[--i]);
     }
 }

@@ -7,7 +7,7 @@
 
 #include "sched.h"
 #include "timer.h"
-#include "uart.h"
+#include "serial.h"
 #include "exception.h"
 #include "irq.h"
 #include "intc.h"
@@ -16,6 +16,7 @@
 #include "mmu.h"
 #include "loader.h"
 #include "process.h"
+#include "syscall.h"
 #include "timer_arm_generic.h"
 
 #define OA_TASKS 2
@@ -34,29 +35,55 @@ static void on_tick(void *arg) {
     (void)arg;
 }
 
+static long sys_write(long ptr, long len, long a2, long a3, long a4, long a5) {
+    (void)len;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    serial_puts((const char *)ptr);
+    return 0;
+}
+
+static long sys_exit(long a0, long a1, long a2, long a3, long a4, long a5) {
+    (void)a0;
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    serial_puts("[oa] user exit\n");
+    cpu_halt();
+}
+
+static long sys_pid(long a0, long a1, long a2, long a3, long a4, long a5) {
+    (void)a0;
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = process_current();
+    unsigned long long tick = timer_ticks();
+    if (pid > 0 && pid < 8 && g_user_tick[pid] != tick) {
+        g_user_tick[pid] = tick;
+        serial_puts("[pid ");
+        serial_putu((unsigned long long)pid);
+        serial_puts("] EL0\n");
+    }
+    return pid;
+}
+
 void *svc_entry(void *frame) {
     unsigned long *f = (unsigned long *)frame;
-    unsigned long nr = f[0];
-
-    if (nr == 0) {
-        uart_puts((const char *)f[1]);
-        f[0] = 0;
-    } else if (nr == 1) {
-        uart_puts("[oa] user exit\n");
-        cpu_halt();
-    } else if (nr == 2) {
-        int pid = process_current();
-        unsigned long long tick = timer_ticks();
-        if (pid > 0 && pid < 8 && g_user_tick[pid] != tick) {
-            g_user_tick[pid] = tick;
-            uart_puts("[pid ");
-            uart_putu((unsigned long long)pid);
-            uart_puts("] EL0\n");
-        }
-        f[0] = 0;
-    } else {
-        f[0] = (unsigned long)-1;
-    }
+    long ret = syscall_dispatch((unsigned int)f[0],
+                                (long)f[1],
+                                (long)f[2],
+                                (long)f[3],
+                                (long)f[4],
+                                (long)f[5],
+                                (long)f[6]);
+    f[0] = (unsigned long)ret;
     return frame;
 }
 
@@ -70,7 +97,7 @@ void *irq_entry(void *frame) {
     intc_eoi(irq);
 
     if (timer_ticks() >= OA_TICKS) {
-        uart_puts("[oa] done\n");
+        serial_puts("[oa] done\n");
         cpu_halt();
     }
 
@@ -91,62 +118,62 @@ void *irq_entry(void *frame) {
 }
 
 void kernel_main(void) {
-    uart_init();
-    uart_puts("[oa] arm64 virt kernel\n");
+    serial_init();
+    serial_puts("[oa] arm64 virt kernel\n");
 
     if (exception_init() != 0) {
-        uart_puts("[oa] exception_init failed\n");
+        serial_puts("[oa] exception_init failed\n");
         cpu_halt();
     }
     if (irq_init() != 0) {
-        uart_puts("[oa] irq_init failed\n");
+        serial_puts("[oa] irq_init failed\n");
         cpu_halt();
     }
 
     if (pmm_init((unsigned long)__kernel_end, 0x48000000UL) != 0) {
-        uart_puts("[oa] pmm_init failed\n");
+        serial_puts("[oa] pmm_init failed\n");
         cpu_halt();
     }
     void *p0 = pmm_alloc();
     void *p1 = pmm_alloc();
     void *p2 = pmm_alloc();
     if (!p0 || !p1 || !p2) {
-        uart_puts("[oa] pmm_alloc failed\n");
+        serial_puts("[oa] pmm_alloc failed\n");
         cpu_halt();
     }
     *(volatile unsigned long *)p0 = 0x1122334455667788UL;
     *(volatile unsigned long *)p1 = 0x8877665544332211UL;
     if (*(volatile unsigned long *)p0 != 0x1122334455667788UL ||
         *(volatile unsigned long *)p1 != 0x8877665544332211UL) {
-        uart_puts("[oa] pmm readback failed\n");
+        serial_puts("[oa] pmm readback failed\n");
         cpu_halt();
     }
     pmm_free(p2);
-    uart_puts("[oa] pmm ok, free pages=");
-    uart_putu(pmm_free_count());
-    uart_putc('\n');
+    serial_puts("[oa] pmm ok, free pages=");
+    serial_putu(pmm_free_count());
+    serial_putc('\n');
 
     if (mmu_init() != 0 || mmu_enable() != 0) {
-        uart_puts("[oa] mmu init failed\n");
+        serial_puts("[oa] mmu init failed\n");
         cpu_halt();
     }
-    uart_puts("[oa] mmu ok, translate=");
-    uart_putu(mmu_translate((unsigned long)p0));
-    uart_putc('\n');
+    serial_puts("[oa] mmu ok, translate=");
+    serial_putu(mmu_translate((unsigned long)p0));
+    serial_putc('\n');
 
     oa_loaded_image_t image;
     if (loader_load(oa_user_elf, oa_user_elf_size, &image) != 0) {
-        uart_puts("[oa] loader_load failed\n");
+        serial_puts("[oa] loader_load failed\n");
         cpu_halt();
     }
-    uart_puts("[oa] ELF entry=");
-    uart_putu(image.entry);
-    uart_puts(", segments=");
-    uart_putu((unsigned long long)image.segments);
-    uart_putc('\n');
+    serial_puts("[oa] ELF entry=");
+    serial_putu(image.entry);
+    serial_puts(", segments=");
+    serial_putu((unsigned long long)image.segments);
+    serial_putc('\n');
 
     if (process_init() != 0) {
-        uart_puts("[oa] process_init failed\n");
+        serial_puts("[oa] process_init failed\n");
         cpu_halt();
     }
     for (int i = 0; i < OA_TASKS; i++) {
@@ -164,13 +191,21 @@ void kernel_main(void) {
                            user_top,
                            g_user_kstack[i],
                            sizeof(g_user_kstack[i])) < 0) {
-            uart_puts("[oa] process_create failed\n");
+            serial_puts("[oa] process_create failed\n");
             cpu_halt();
         }
     }
-    uart_puts("[oa] processes=");
-    uart_putu((unsigned long long)process_count());
-    uart_putc('\n');
+    serial_puts("[oa] processes=");
+    serial_putu((unsigned long long)process_count());
+    serial_putc('\n');
+
+    if (syscall_init() != 0) {
+        serial_puts("[oa] syscall_init failed\n");
+        cpu_halt();
+    }
+    syscall_register(0, sys_write);
+    syscall_register(1, sys_exit);
+    syscall_register(2, sys_pid);
 
     sched_init(g_tasks, OA_TASKS);
     timer_init(4);
@@ -178,12 +213,12 @@ void kernel_main(void) {
     timer_start();
 
     if (timer_arm_generic_init() != 0) {
-        uart_puts("[oa] timer_arm_generic_init failed\n");
+        serial_puts("[oa] timer_arm_generic_init failed\n");
         cpu_halt();
     }
 
     exception_set_dispatch(irq_entry);
-    uart_puts("[oa] timer IRQ 4 Hz, scheduling user processes\n");
+    serial_puts("[oa] timer IRQ 4 Hz, scheduling user processes\n");
     exception_irq_enable();
 
     cpu_halt();

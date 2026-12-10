@@ -1,0 +1,54 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: MIT
+# Date: 2026-12-10
+
+apiVersion: osa/v0
+kind: Interface
+id: syscall.v1
+version: 1.0.0
+status: draft
+summary: SVC syscall 分发表。按 syscall 号注册 handler，统一从 SVC 入口分发。
+
+types:
+  syscall_fn:
+    kind: alias
+    of: "long (*)(long, long, long, long, long, long)"
+
+methods:
+  - name: syscall_init
+    summary: 清空 syscall 表。
+    inputs: []
+    output: i32
+    side_effects: none
+
+  - name: syscall_register
+    summary: 注册 syscall handler。
+    inputs:
+      - { name: nr, type: u32 }
+      - { name: fn, type: syscall_fn }
+    output: i32
+    side_effects: none
+    invariants:
+      - nr < 64
+      - 后注册覆盖先前的 handler
+    errors: [OA_EINVAL]
+
+  - name: syscall_dispatch
+    summary: 按 syscall 号调用 handler，返回 long 结果。
+    inputs:
+      - { name: nr, type: u32 }
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: none
+    invariants:
+      - 未注册的 syscall 返回 -ENOSYS
+
+compatibility:
+  abi: function-call
+  languages: [c]

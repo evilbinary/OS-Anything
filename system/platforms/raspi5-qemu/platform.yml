@@ -18,6 +18,9 @@ cpu:
 memory:
   default: 8GiB
 devices:
+  - match: mmio:0x09000000
+    driver: uart-pl011
+    note: PL011 UART
   - match: mmio:0x08000000
     driver: gic-v2
     note: GICv2 distributor

@@ -1,0 +1,80 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: MIT
+# Date: 2026-12-10
+
+apiVersion: osa/v0
+kind: Interface
+id: posix.v1
+version: 1.0.0
+status: draft
+summary: 最小 POSIX personality。把用户 syscall 映射到 process/vfs/fs；不是完整 POSIX。
+
+types:
+  fd:
+    kind: alias
+    of: i32
+
+methods:
+  - name: posix_open
+    summary: 打开路径，返回 fd。
+    inputs:
+      - { name: path, type: "const char *" }
+      - { name: flags, type: i32 }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL]
+
+  - name: posix_read
+    summary: 从 fd 读取最多 len 字节。
+    inputs:
+      - { name: fd, type: fd }
+      - { name: buf, type: "void *" }
+      - { name: len, type: "unsigned long" }
+    output: long
+    side_effects: external
+
+  - name: posix_write
+    summary: 向 fd 写入 len 字节。
+    inputs:
+      - { name: fd, type: fd }
+      - { name: buf, type: "const void *" }
+      - { name: len, type: "unsigned long" }
+    output: long
+    side_effects: external
+
+  - name: posix_close
+    summary: 关闭 fd。
+    inputs:
+      - { name: fd, type: fd }
+    output: i32
+    side_effects: external
+
+  - name: posix_exit
+    summary: 结束当前进程。
+    inputs:
+      - { name: status, type: i32 }
+    output: void
+    side_effects: irreversible
+
+  - name: posix_getpid
+    summary: 返回当前 PID。
+    inputs: []
+    output: i32
+    side_effects: none
+
+  - name: posix_mmap
+    summary: 映射匿名内存或文件页。
+    inputs:
+      - { name: addr, type: "void *" }
+      - { name: len, type: "unsigned long" }
+      - { name: prot, type: i32 }
+      - { name: flags, type: i32 }
+      - { name: fd, type: fd }
+      - { name: offset, type: long }
+    output: "void *"
+    side_effects: none
+
+compatibility:
+  abi: syscall
+  languages: [c]

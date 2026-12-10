@@ -31,6 +31,5 @@ implementations:
 build:
   kind: arm64-virt
   arm64:
-    sources: [src/startup.S, src/uart.c]
-    include: [include]
+    sources: [src/startup.S]
     linker: linker.ld
