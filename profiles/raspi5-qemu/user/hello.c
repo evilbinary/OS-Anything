@@ -47,6 +47,22 @@ static const char msg_init[] = "[init] waiting for worker\n";
 static const char msg_wait_done[] = "[init] worker exit code ";
 static const char msg_worker[] = "[worker] exit code 42\n";
 static const char msg_hello[] = "hello from posix\n";
+static const char msg_vfs[] = "[worker] vfs create/write/seek/read\n";
+static const char msg_readback[] = "[worker] read back: ";
+static const char msg_stat[] = "[worker] stat type ";
+static const char msg_size[] = " size ";
+static const char msg_append[] = "[worker] append size ";
+static const char msg_excl[] = "[worker] excl ";
+static const char msg_dir[] = "[worker] dir type ";
+static const char msg_unlink[] = "[worker] unlink ";
+static const char msg_reopen[] = " reopen ";
+static const char msg_mkdir[] = "[worker] mkdir ";
+static const char vfs_payload[] = "vfs writable ramfs\n";
+
+typedef struct {
+    int type;
+    unsigned long size;
+} oa_stat_t;
 
 void _start(void) {
     long pid = oa_syscall(39, 0);
@@ -72,6 +88,63 @@ void _start(void) {
         oa_syscall3(1, 1, (long)buf, n);
     }
     oa_syscall(5, fd);
+
+    long made = oa_syscall(11, (long)"/tmp/logs");
+    oa_syscall3(1, 1, (long)msg_mkdir, sizeof(msg_mkdir) - 1);
+    print_num(made);
+    oa_syscall3(1, 1, (long)"\n", 1);
+
+    oa_syscall3(1, 1, (long)msg_vfs, sizeof(msg_vfs) - 1);
+    long fdw = oa_syscall3(3, (long)"/tmp/demo.txt", 2 | 64 | 512, 0);
+    if (fdw >= 3) {
+        oa_syscall3(1, fdw, (long)vfs_payload, sizeof(vfs_payload) - 1);
+        long lr = oa_syscall3(8, fdw, 0, 0);
+        char fbuf[64];
+        long fn = oa_syscall3(4, fdw, (long)fbuf, 63);
+        if (lr == 0 && fn > 0) {
+            oa_syscall3(1, 1, (long)msg_readback, sizeof(msg_readback) - 1);
+            oa_syscall3(1, 1, (long)fbuf, fn);
+        }
+        oa_syscall(5, fdw);
+    }
+
+    oa_stat_t st;
+    long src = oa_syscall3(12, (long)"/tmp/demo.txt", (long)&st, 0);
+    oa_syscall3(1, 1, (long)msg_stat, sizeof(msg_stat) - 1);
+    print_num(src == 0 ? st.type : src);
+    oa_syscall3(1, 1, (long)msg_size, sizeof(msg_size) - 1);
+    print_num(src == 0 ? (long)st.size : -1);
+    oa_syscall3(1, 1, (long)"\n", 1);
+
+    long fda = oa_syscall3(3, (long)"/tmp/demo.txt", 1 | 1024, 0);
+    if (fda >= 3) {
+        oa_syscall3(1, fda, (long)"!", 1);
+        oa_syscall(5, fda);
+    }
+    oa_stat_t sta;
+    oa_syscall3(12, (long)"/tmp/demo.txt", (long)&sta, 0);
+    oa_syscall3(1, 1, (long)msg_append, sizeof(msg_append) - 1);
+    print_num((long)sta.size);
+    oa_syscall3(1, 1, (long)"\n", 1);
+
+    long ex = oa_syscall3(3, (long)"/tmp/demo.txt", 2 | 64 | 128, 0);
+    oa_syscall3(1, 1, (long)msg_excl, sizeof(msg_excl) - 1);
+    print_num(ex);
+    oa_syscall3(1, 1, (long)"\n", 1);
+
+    oa_stat_t stdir;
+    oa_syscall3(12, (long)"/tmp/logs", (long)&stdir, 0);
+    oa_syscall3(1, 1, (long)msg_dir, sizeof(msg_dir) - 1);
+    print_num((long)stdir.type);
+    oa_syscall3(1, 1, (long)"\n", 1);
+
+    long un = oa_syscall(10, (long)"/tmp/demo.txt");
+    oa_syscall3(1, 1, (long)msg_unlink, sizeof(msg_unlink) - 1);
+    print_num(un);
+    long reopened = oa_syscall3(3, (long)"/tmp/demo.txt", 0, 0);
+    oa_syscall3(1, 1, (long)msg_reopen, sizeof(msg_reopen) - 1);
+    print_num(reopened);
+    oa_syscall3(1, 1, (long)"\n", 1);
 
     long va = oa_syscall(9, 0);
     if (va > 0) {

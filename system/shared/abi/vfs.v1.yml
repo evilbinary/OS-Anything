@@ -8,28 +8,33 @@ kind: Interface
 id: vfs.v1
 version: 1.0.0
 status: draft
-summary: 虚拟文件系统。最小实现是内存 ramfs；open/read/close 供 posix-core 使用。
+summary: 虚拟文件系统。可写内存 ramfs 树，支持目录、路径解析、fd 表和 lseek；后续可挂载磁盘文件系统。
 
 types:
   vfs_fd:
     kind: alias
     of: i32
+  vfs_stat:
+    kind: struct
+    fields:
+      - { name: type, type: i32 }
+      - { name: size, type: "unsigned long" }
 
 methods:
   - name: vfs_init
-    summary: 初始化 fd 表和挂载点。
+    summary: 初始化 ramfs 根目录、预置文件和 fd 表。fd 0/1/2 保留给控制台，文件 fd 从 3 开始。
     inputs: []
     output: i32
     side_effects: none
 
   - name: vfs_open
-    summary: 打开路径，返回 fd；失败返回负错误码。
+    summary: 解析路径并打开文件；flags 使用 O_RDONLY=0、O_WRONLY=1、O_RDWR=2、O_CREAT=64、O_EXCL=128、O_TRUNC=512、O_APPEND=1024。
     inputs:
       - { name: path, type: "const char *" }
       - { name: flags, type: i32 }
     output: i32
     side_effects: external
-    errors: [OA_EINVAL, OA_NOT_FOUND]
+    errors: [OA_EINVAL, OA_NOT_FOUND, OA_EEXIST, OA_EISDIR, OA_ENOSPC]
 
   - name: vfs_read
     summary: 从 fd 读取最多 len 字节，返回实际字节数。
@@ -39,15 +44,27 @@ methods:
       - { name: len, type: "unsigned long" }
     output: long
     side_effects: external
+    errors: [OA_EBADF, OA_EISDIR]
 
   - name: vfs_write
-    summary: 向 fd 写入 len 字节；ramfs 当前只读。
+    summary: 向 fd 写入最多 len 字节；超出文件容量时返回已写入字节数或 ENOSPC。
     inputs:
       - { name: fd, type: vfs_fd }
       - { name: buf, type: "const void *" }
       - { name: len, type: "unsigned long" }
     output: long
     side_effects: external
+    errors: [OA_EBADF, OA_EISDIR, OA_ENOSPC]
+
+  - name: vfs_seek
+    summary: 调整文件偏移。whence 使用 SEEK_SET=0、SEEK_CUR=1、SEEK_END=2。
+    inputs:
+      - { name: fd, type: vfs_fd }
+      - { name: offset, type: long }
+      - { name: whence, type: i32 }
+    output: long
+    side_effects: none
+    errors: [OA_EBADF, OA_EINVAL]
 
   - name: vfs_close
     summary: 关闭 fd。
@@ -55,6 +72,32 @@ methods:
       - { name: fd, type: vfs_fd }
     output: i32
     side_effects: external
+    errors: [OA_EBADF]
+
+  - name: vfs_mkdir
+    summary: 创建目录；路径的父目录必须已存在。
+    inputs:
+      - { name: path, type: "const char *" }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_EEXIST, OA_ENOSPC]
+
+  - name: vfs_unlink
+    summary: 删除普通文件；目录需要后续 rmdir。
+    inputs:
+      - { name: path, type: "const char *" }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_NOT_FOUND, OA_EISDIR]
+
+  - name: vfs_stat
+    summary: 查询路径的类型和大小。
+    inputs:
+      - { name: path, type: "const char *" }
+      - { name: out, type: "vfs_stat *" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_NOT_FOUND]
 
 compatibility:
   abi: function-call

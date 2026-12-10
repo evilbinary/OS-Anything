@@ -232,14 +232,18 @@ v2 再讨论：
 
 - `pmm`：128 MiB 位图物理页分配；
 - `mmu-arm64`：AArch64 stage-1 identity mapping，已和 IRQ 抢占一起验证；
-- 独立地址空间、EL0 用户页表和按需分页还没实现。
+- `aspace-arm64`：per-process TTBR0，用户栈/数据 2 MiB block + 4K mmap；按需分页/COW 还没实现。
 
 `loader.v1` + `loader-elf` 已把用户 ELF 放到 0x48000000，`exception_frame_create_user`
 从 EL0 进入，`svc #0` 通过 `svc_entry` 回到内核打印；这是最小用户态闭环。
 
 `process.v1` + `process` 已创建 PID、独立用户栈和内核栈；定时器 IRQ 从 EL0
 进入 `irq_common`，保存/恢复 `SP_EL0`，在两个进程间抢占切换。`process_exit`
-标记 dead 并切到下一个 runnable 进程。
+标记 dead、唤醒阻塞等待的 parent，并切到下一个 runnable 进程。
+
+`exception-arm64` 的 `RESTORE_FRAME` 在写入 `SP_EL0/ELR/SPSR` 后重新加载用户
+`x1`，避免返回 EL0 时把 `x1` 覆盖成 SPSR 的 NZCV 标志；syscall 返回保留
+`x1-x30`，只改 `x0`。
 
 `aspace-arm64` 已实现 per-process `TTBR0`：用户代码共享，栈/数据页独立；
 `0x48600000` 区域支持 4K `mmap`，`svc` 分配的页通过 `aspace_map` 映射。
@@ -247,14 +251,18 @@ v2 再讨论：
 
 `posix-core` 已把 POSIX 号接到 syscall 表：
 
-- `write=1`：串口输出；
-- `open=3` / `read=4` / `close=5`：只读 ramfs；
+- `write=1`：fd 1/2 走串口，其余 fd 写入 VFS；
+- `open=3` / `read=4` / `close=5`：可写 ramfs；
+- `lseek=8`：SEEK_SET/CUR/END；
+- `unlink=10` / `mkdir=11` / `stat=12`；
 - `wait=7`：阻塞等待子进程，返回 exit code；
 - `mmap=9`：PMM + `aspace_map`；
 - `getpid=39`；
 - `exit=60`：标记 dead、唤醒等待的 parent、切到下一个进程，全部退出后打印 exit code。
 
-`vfs` 目前是编译进内核的只读 ramfs（`/hello.txt`、`/motd`）。
+`vfs` 是可写内存 ramfs 树：根目录下预置 `/hello.txt`、`/motd`，并创建
+`/tmp`；支持目录、路径解析（`.` / `..`）、`O_CREAT/O_EXCL/O_TRUNC/O_APPEND`、
+`lseek`、`stat`、`unlink`。fd 0/1/2 保留给控制台，文件 fd 从 3 开始。
 `usercopy` 校验 0x48000000–0x48800000 的用户指针；EL0 data abort 进入
 `sync_entry`，只杀当前进程，不影响其他进程。
 

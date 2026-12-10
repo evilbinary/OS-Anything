@@ -20,11 +20,26 @@
 #define SYS_READ 4
 #define SYS_CLOSE 5
 #define SYS_WAIT 7
+#define SYS_LSEEK 8
 #define SYS_MMAP 9
+#define SYS_UNLINK 10
+#define SYS_MKDIR 11
+#define SYS_STAT 12
 #define SYS_GETPID 39
 #define SYS_EXIT 60
 
 static unsigned long g_mmap_next = 0x48600000UL;
+
+static int copy_path(char *dst, unsigned long size, long ptr) {
+    if (!ptr || size == 0) {
+        return -22;
+    }
+    if (copy_from_user(dst, (const void *)ptr, size - 1) != 0) {
+        return -14;
+    }
+    dst[size - 1] = 0;
+    return 0;
+}
 
 static long posix_open(long path, long flags, long a2, long a3, long a4, long a5) {
     (void)a2;
@@ -32,13 +47,10 @@ static long posix_open(long path, long flags, long a2, long a3, long a4, long a5
     (void)a4;
     (void)a5;
     char pathbuf[64];
-    if (!path) {
-        return -22;
+    int rc = copy_path(pathbuf, sizeof(pathbuf), path);
+    if (rc < 0) {
+        return rc;
     }
-    if (copy_from_user(pathbuf, (const void *)path, 63) != 0) {
-        return -14;
-    }
-    pathbuf[63] = 0;
     return vfs_open(pathbuf, (int)flags);
 }
 
@@ -70,8 +82,63 @@ static long posix_close(long fd, long a1, long a2, long a3, long a4, long a5) {
     return vfs_close((int)fd);
 }
 
+static long posix_lseek(long fd, long offset, long whence, long a3, long a4, long a5) {
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    return vfs_seek((int)fd, offset, (int)whence);
+}
+
+static long posix_unlink(long path, long a1, long a2, long a3, long a4, long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    char pathbuf[64];
+    int rc = copy_path(pathbuf, sizeof(pathbuf), path);
+    if (rc < 0) {
+        return rc;
+    }
+    return vfs_unlink(pathbuf);
+}
+
+static long posix_mkdir(long path, long mode, long a2, long a3, long a4, long a5) {
+    (void)mode;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    char pathbuf[64];
+    int rc = copy_path(pathbuf, sizeof(pathbuf), path);
+    if (rc < 0) {
+        return rc;
+    }
+    return vfs_mkdir(pathbuf);
+}
+
+static long posix_stat(long path, long out, long a2, long a3, long a4, long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    char pathbuf[64];
+    int rc = copy_path(pathbuf, sizeof(pathbuf), path);
+    if (rc < 0) {
+        return rc;
+    }
+    oa_vfs_stat_t st;
+    rc = vfs_stat(pathbuf, &st);
+    if (rc < 0) {
+        return rc;
+    }
+    if (copy_to_user((void *)out, &st, sizeof(st)) != 0) {
+        return -14;
+    }
+    return 0;
+}
+
 static long posix_write(long fd, long buf, long len, long a3, long a4, long a5) {
-    (void)fd;
     (void)a3;
     (void)a4;
     (void)a5;
@@ -86,10 +153,13 @@ static long posix_write(long fd, long buf, long len, long a3, long a4, long a5) 
     if (copy_from_user(kbuf, (const void *)buf, n) != 0) {
         return -14;
     }
-    for (unsigned long i = 0; i < n; i++) {
-        serial_putc(kbuf[i]);
+    if (fd == 1 || fd == 2) {
+        for (unsigned long i = 0; i < n; i++) {
+            serial_putc(kbuf[i]);
+        }
+        return (long)n;
     }
-    return (long)n;
+    return vfs_write((int)fd, kbuf, n);
 }
 
 static long posix_mmap(long a0, long a1, long a2, long a3, long a4, long a5) {
@@ -191,6 +261,10 @@ int posix_init(void) {
     syscall_register(SYS_OPEN, posix_open);
     syscall_register(SYS_READ, posix_read);
     syscall_register(SYS_CLOSE, posix_close);
+    syscall_register(SYS_LSEEK, posix_lseek);
+    syscall_register(SYS_UNLINK, posix_unlink);
+    syscall_register(SYS_MKDIR, posix_mkdir);
+    syscall_register(SYS_STAT, posix_stat);
     syscall_register(SYS_WAIT, posix_wait);
     syscall_register(SYS_MMAP, posix_mmap);
     syscall_register(SYS_GETPID, posix_getpid);

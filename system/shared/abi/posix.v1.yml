@@ -14,10 +14,15 @@ types:
   fd:
     kind: alias
     of: i32
+  stat:
+    kind: struct
+    fields:
+      - { name: type, type: i32 }
+      - { name: size, type: "unsigned long" }
 
 methods:
   - name: posix_open
-    summary: 打开路径，返回 fd。
+    summary: 打开路径，返回 fd。flags 使用 O_RDONLY=0、O_WRONLY=1、O_RDWR=2、O_CREAT=64、O_EXCL=128、O_TRUNC=512、O_APPEND=1024。
     inputs:
       - { name: path, type: "const char *" }
       - { name: flags, type: i32 }
@@ -49,6 +54,39 @@ methods:
       - { name: fd, type: fd }
     output: i32
     side_effects: external
+
+  - name: posix_lseek
+    summary: 调整 fd 偏移。whence 使用 SEEK_SET=0、SEEK_CUR=1、SEEK_END=2。
+    inputs:
+      - { name: fd, type: fd }
+      - { name: offset, type: long }
+      - { name: whence, type: i32 }
+    output: long
+    side_effects: none
+
+  - name: posix_unlink
+    summary: 删除文件。
+    inputs:
+      - { name: path, type: "const char *" }
+    output: i32
+    side_effects: external
+
+  - name: posix_mkdir
+    summary: 创建目录；mode 当前忽略。
+    inputs:
+      - { name: path, type: "const char *" }
+      - { name: mode, type: i32 }
+    output: i32
+    side_effects: external
+
+  - name: posix_stat
+    summary: 查询路径类型和大小，把简化 stat 结构写回用户指针。
+    inputs:
+      - { name: path, type: "const char *" }
+      - { name: out, type: "stat *" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
 
   - name: posix_exit
     summary: 结束当前进程。

@@ -85,6 +85,8 @@ default_exception:
     msr elr_el1, x1
     ldr x1, [sp, #256]
     msr spsr_el1, x1
+    /* x1 was scratch for the system registers; restore the user value. */
+    ldr x1, [sp, #8]
     add sp, sp, #272
     .endm
 
