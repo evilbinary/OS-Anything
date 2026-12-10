@@ -3,6 +3,7 @@
 系统层。不是“一个 OS”，而是：
 
 - `shared/`：跨 family 复用的 ABI、库、驱动、工具；
+- `platforms/`：机器/板级描述：arch、firmware、boot、设备列表；
 - `families/`：多个 OS 实现，每个实现自己的 boot/kernel/servers/apps。
 
 | family | 组合方式 | build.kind | wiring | 状态 |

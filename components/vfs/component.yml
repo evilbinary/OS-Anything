@@ -1,0 +1,18 @@
+apiVersion: osa/v0
+kind: Component
+id: vfs
+role: service
+version: 0.1.0
+status: planned
+
+language: c
+targets: [qemu, metal]
+toolchains: [native]
+
+provides: [vfs.v1]
+requires: [device.v1]
+
+implementations:
+  default:
+    source: src/vfs.c
+    description: 待实现

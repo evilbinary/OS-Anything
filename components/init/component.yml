@@ -1,0 +1,18 @@
+apiVersion: osa/v0
+kind: Component
+id: init
+role: service
+version: 0.1.0
+status: planned
+
+language: c
+targets: [qemu, metal]
+toolchains: [native]
+
+provides: [init.v1]
+requires: [kernel.v1]
+
+implementations:
+  default:
+    source: src/init.c
+    description: 待实现

@@ -1,0 +1,56 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://os-anything.dev/contracts/platform.schema.yml
+title: Platform
+description: 一块具体硬件/虚拟平台：arch、firmware、boot、设备列表。
+type: object
+additionalProperties: false
+required:
+  - apiVersion
+  - kind
+  - id
+  - version
+  - arch
+  - firmware
+  - boot
+  - devices
+properties:
+  apiVersion:
+    const: osa/v0
+  kind:
+    const: Platform
+  id:
+    type: string
+    pattern: ^[a-z][a-z0-9-]*$
+  version:
+    type: string
+    pattern: ^\d+\.\d+\.\d+$
+  arch:
+    enum: [x86_64, arm64, riscv64]
+  firmware:
+    enum: [uefi, bios, uboot, opensbi, qemu]
+  boot:
+    type: string
+    description: boot component id，例如 boot-uefi。
+  acpi:
+    type: boolean
+  dtb:
+    type: boolean
+  cpu:
+    type: object
+    additionalProperties: true
+  memory:
+    type: object
+    additionalProperties: true
+  devices:
+    type: array
+    items:
+      type: object
+      additionalProperties: false
+      required: [match]
+      properties:
+        match:
+          type: string
+        driver:
+          type: string
+        note:
+          type: string

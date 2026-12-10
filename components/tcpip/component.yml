@@ -1,0 +1,18 @@
+apiVersion: osa/v0
+kind: Component
+id: tcpip
+role: service
+version: 0.1.0
+status: planned
+
+language: c
+targets: [qemu, metal]
+toolchains: [native]
+
+provides: [tcpip.v1]
+requires: [net.v1]
+
+implementations:
+  default:
+    source: src/tcpip.c
+    description: 待实现

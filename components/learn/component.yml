@@ -1,0 +1,18 @@
+apiVersion: osa/v0
+kind: Component
+id: learn
+role: service
+version: 0.1.0
+status: planned
+
+language: c
+targets: [qemu, metal]
+toolchains: [native]
+
+provides: [learn.v1]
+requires: [know.v1, agent.v1]
+
+implementations:
+  default:
+    source: src/learn.c
+    description: 待实现

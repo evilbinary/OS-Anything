@@ -1,0 +1,18 @@
+apiVersion: osa/v0
+kind: Component
+id: embed
+role: service
+version: 0.1.0
+status: planned
+
+language: c
+targets: [qemu, metal]
+toolchains: [native]
+
+provides: [embed.v1]
+requires: [ai.v1]
+
+implementations:
+  default:
+    source: src/embed.c
+    description: 待实现

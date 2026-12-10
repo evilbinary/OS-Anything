@@ -1,0 +1,67 @@
+# system/platforms/
+
+一块具体硬件/虚拟平台：arch、firmware、boot、设备列表。
+
+```yaml
+apiVersion: osa/v0
+kind: Platform
+id: qemu-q35
+version: 0.1.0
+arch: x86_64
+firmware: uefi
+boot: boot-uefi
+acpi: true
+dtb: false
+devices:
+  - match: pci:1af4:1001
+    driver: virtio-blk
+  - match: pci:1af4:1000
+    driver: virtio-net
+```
+
+## 怎么串进系统
+
+```
+profile.platform = qemu-q35
+  → system/platforms/qemu-q35/platform.yml
+  → devices: [{match, driver}]
+  → components/<driver>/component.yml
+  → role: driver, protocol, matches, resources
+  → family adapter:
+      unikernel/monolithic: 链接进镜像
+      microkernel: 放进 initrd，由 device manager 启动
+```
+
+## 平台列表
+
+| id | arch | firmware | boot | 设备 |
+|---|---|---|---|---|
+| `qemu-q35` | x86_64 | UEFI | `boot-uefi` | virtio-blk/net/gpu/input |
+| `qemu-virt` | arm64 | UEFI | `boot-uefi` | virtio-blk/net/gpu/input |
+| `thinkpad-x1` | x86_64 | UEFI | `boot-uefi` | NVMe / e1000 / HDA / xHCI / PS2 |
+| `rpi5` | arm64 | U-Boot | `boot-uboot` | MMC / USB HID |
+| `visionfive2` | riscv64 | OpenSBI | `boot-opensbi` | MMC / USB HID |
+
+## 驱动匹配
+
+- `match`：`pci:<vendor>:<device>`、`pci:class:<class>`、`dt:<compatible>`、`acpi:<hid>`、`usb:<class>`。
+- `driver`：component id，必须 `role: driver`。
+- 驱动声明 `protocol`、`matches`、`resources`（MMIO/IRQ/DMA）。
+- family adapter 决定绑定方式：
+  - `unikernel` / `monolithic`：静态链接，直接调用；
+  - `microkernel`：用户态驱动 + IPC；
+  - `sim`：host stub，不碰真实硬件。
+
+## 硬件接入的分层
+
+```
+Platform (board/machine)
+  ├─ firmware / boot component
+  ├─ CPU / memory / ACPI / DTB
+  └─ devices
+       └─ driver component
+            ├─ MMIO / IRQ / DMA
+            └─ protocol (block/net/display/input/audio/usb)
+```
+
+平台描述“有什么”，驱动描述“怎么操作”，family 描述“怎么接线”。

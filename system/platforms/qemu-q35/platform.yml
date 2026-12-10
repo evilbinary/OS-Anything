@@ -1,0 +1,22 @@
+apiVersion: osa/v0
+kind: Platform
+id: qemu-q35
+version: 0.1.0
+arch: x86_64
+firmware: uefi
+boot: boot-uefi
+acpi: true
+dtb: false
+cpu:
+  smp: true
+memory:
+  default: 8GiB
+devices:
+  - match: pci:1af4:1001
+    driver: virtio-blk
+  - match: pci:1af4:1000
+    driver: virtio-net
+  - match: pci:1af4:1050
+    driver: virtio-gpu
+  - match: pci:1af4:1052
+    driver: virtio-input

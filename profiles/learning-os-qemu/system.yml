@@ -8,6 +8,7 @@ metadata:
 
 family: unikernel@0.1
 target: qemu
+platform: qemu-q35
 toolchain: native
 
 components:

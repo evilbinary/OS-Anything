@@ -1,0 +1,27 @@
+apiVersion: osa/v0
+kind: Component
+id: virtio-gpu
+role: driver
+version: 0.1.0
+status: planned
+
+language: c
+targets: [qemu, metal]
+toolchains: [native]
+
+provides: [display.v1]
+requires: []
+
+protocol: display
+matches:
+  - "pci:1af4:1050"
+  - "dt:virtio,gpu"
+resources:
+  mmio: true
+  irq: 1
+  dma: true
+
+implementations:
+  default:
+    source: src/virtio-gpu.c
+    description: 待实现

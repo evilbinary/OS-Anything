@@ -1,0 +1,18 @@
+apiVersion: osa/v0
+kind: Component
+id: know
+role: service
+version: 0.1.0
+status: planned
+
+language: c
+targets: [qemu, metal]
+toolchains: [native]
+
+provides: [know.v1]
+requires: [fs.v1]
+
+implementations:
+  default:
+    source: src/know.c
+    description: 待实现

@@ -330,6 +330,35 @@ OVMF + FAT(vvfat) + -serial stdio
 
 `vm-image`、`wasm-bundle`、`cluster-bundle` 目前是占位 adapter，返回“未实现”。
 
+### 5.4 Kernel / Runtime / Platform / Driver
+
+| 概念 | role | 管什么 | 例子 |
+|---|---|---|---|
+| **Kernel** | `kernel` | CPU、内存、中断、IPC、调度、保护 | `kernel` |
+| **Runtime** | `runtime` | 语言运行时、mem/string、启动/分配器 | `runtime-c` |
+| **Platform** | 平台描述 | 一块机器有什么：arch/firmware/ACPI/DT/设备 | `qemu-q35` |
+| **Driver** | `driver` | 一个设备怎么操作：匹配、MMIO/IRQ/DMA、协议 | `virtio-blk` |
+
+区别：
+
+- `kernel` 拥有硬件资源与保护边界；`runtime-c` 只是语言支持，没有调度/保护职责。
+- unikernel 可以没有 kernel，但仍然需要 runtime-c；microkernel 两者都有。
+- `platform` 是**机器描述**（YAML 数据），`driver` 是**实现**（component）。
+- platform 描述“有什么设备”，driver 描述“怎么操作设备”，family 决定“怎么接线”。
+
+硬件解析链：
+
+```
+profile.platform
+  → system/platforms/<id>/platform.yml
+  → devices: [{match, driver}]
+  → components/<driver>/component.yml  (role: driver)
+  → family adapter:
+      unikernel/monolithic → link
+      microkernel → initrd + IPC
+      sim → host stub
+```
+
 ---
 
 ## 5.5 Toolchain：语言 / 构建 / UI

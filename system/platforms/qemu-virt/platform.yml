@@ -1,0 +1,22 @@
+apiVersion: osa/v0
+kind: Platform
+id: qemu-virt
+version: 0.1.0
+arch: arm64
+firmware: uefi
+boot: boot-uefi
+acpi: false
+dtb: true
+cpu:
+  smp: true
+memory:
+  default: 4GiB
+devices:
+  - match: dt:virtio,blk
+    driver: virtio-blk
+  - match: dt:virtio,net
+    driver: virtio-net
+  - match: dt:virtio,gpu
+    driver: virtio-gpu
+  - match: dt:virtio,input
+    driver: virtio-input

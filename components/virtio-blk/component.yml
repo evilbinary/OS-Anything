@@ -1,0 +1,27 @@
+apiVersion: osa/v0
+kind: Component
+id: virtio-blk
+role: driver
+version: 0.1.0
+status: planned
+
+language: c
+targets: [qemu, metal]
+toolchains: [native]
+
+provides: [block.v1]
+requires: []
+
+protocol: block
+matches:
+  - "pci:1af4:1001"
+  - "dt:virtio,blk"
+resources:
+  mmio: true
+  irq: 1
+  dma: true
+
+implementations:
+  default:
+    source: src/virtio-blk.c
+    description: 待实现

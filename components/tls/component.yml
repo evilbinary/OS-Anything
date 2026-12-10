@@ -1,0 +1,18 @@
+apiVersion: osa/v0
+kind: Component
+id: tls
+role: service
+version: 0.1.0
+status: planned
+
+language: c
+targets: [qemu, metal]
+toolchains: [native]
+
+provides: [tls.v1]
+requires: [tcpip.v1]
+
+implementations:
+  default:
+    source: src/tls.c
+    description: 待实现

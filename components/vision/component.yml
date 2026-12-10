@@ -1,0 +1,18 @@
+apiVersion: osa/v0
+kind: Component
+id: vision
+role: service
+version: 0.1.0
+status: planned
+
+language: c
+targets: [qemu, metal]
+toolchains: [native]
+
+provides: [vision.v1]
+requires: [ai.v1]
+
+implementations:
+  default:
+    source: src/vision.c
+    description: 待实现

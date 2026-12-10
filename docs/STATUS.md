@@ -50,6 +50,9 @@
 | unikernel QEMU | `sh image/run-qemu.sh` | sched + paging metrics 从串口输出 |
 | runtime component | `osa validate components/runtime-c/component.yml` | valid，`role: runtime` |
 | family matrix | `osa validate system/families/*/family.yml` | 10 个 family 全部 valid |
+| component catalog | `osa validate components/*/component.yml` | 46 个组件全部 valid |
+| platform catalog | `osa validate system/platforms/*/platform.yml` | 5 个平台全部 valid |
+| qemu platform | `osa compose profiles/learning-os-qemu/system.yml` | platform=qemu-q35，drivers=virtio-blk/net/gpu/input |
 | Rust 系统构建 | `osa compose profiles/learning-os-rust/system.yml --build` | built 2：`sched-rust` + `paging-rust` |
 | Rust 系统运行 | `osa run-system out/learning-os-rust/0.1.0/host/sim` | sched + paging 都 ok |
 | 不兼容拒绝 | `osa compose ... --toolchain rust` | `OA_CONFLICT`，exit 7 |
@@ -79,6 +82,7 @@ python -m osa explain --json
 - `compose --build` 产出的是 **sim bundle** + `sim.exe` 单入口 dispatcher，还不是单地址空间链接。
 - `family.build.kind=boot-image` 已支持 unikernel（UEFI combined）；monolithic 还没实现。
 - 7 个 planned family（monolithic/exokernel/rtos/multikernel/hypervisor/wasm/distributed）只有契约；`vm-image`/`wasm-bundle`/`cluster-bundle` 也是占位。
+- 大部分新增组件是 `status: planned`；只有 kernel/runtime/boot 的契约，没有实现。
 - 接口已用 YAML 定义，但还没有生成 C 头文件 / Rust trait。
 - `rust` toolchain 已跑通 `sched-rust` 与 `paging-rust`；目前只支持 `host`。
 - 没有 REPL、MCP server、`osa compare`。

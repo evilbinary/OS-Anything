@@ -25,9 +25,9 @@ properties:
     type: string
     pattern: ^\d+\.\d+\.\d+$
   status:
-    enum: [draft, experimental, stable, deprecated]
+    enum: [planned, draft, experimental, stable, deprecated]
   role:
-    enum: [runtime, boot, driver, app, service, tool]
+    enum: [runtime, boot, kernel, platform, driver, app, service, tool]
   language:
     enum: [c, rust, cpp]
   targets:
@@ -63,6 +63,15 @@ properties:
     type: array
     items:
       type: string
+  protocol:
+    enum: [block, net, input, display, audio, usb, platform]
+  matches:
+    type: array
+    items:
+      type: string
+  resources:
+    type: object
+    additionalProperties: true
   implementations:
     type: object
     minProperties: 1

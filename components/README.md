@@ -1,5 +1,7 @@
 # components/
 
+> 常见组件目录见 [CATALOG.md](CATALOG.md)。
+
 组件是所有实现的单位。一个组件可以同时是：
 
 - **运行组件**：被 `osa compose` 选进系统；

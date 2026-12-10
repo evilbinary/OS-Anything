@@ -1,0 +1,18 @@
+apiVersion: osa/v0
+kind: Component
+id: input
+role: service
+version: 0.1.0
+status: planned
+
+language: c
+targets: [qemu, metal]
+toolchains: [native]
+
+provides: [input.v1]
+requires: [device.v1]
+
+implementations:
+  default:
+    source: src/input.c
+    description: 待实现

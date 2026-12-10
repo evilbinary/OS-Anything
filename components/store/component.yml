@@ -1,0 +1,18 @@
+apiVersion: osa/v0
+kind: Component
+id: store
+role: service
+version: 0.1.0
+status: planned
+
+language: c
+targets: [qemu, metal]
+toolchains: [native]
+
+provides: [store.v1]
+requires: [net.v1, fs.v1]
+
+implementations:
+  default:
+    source: src/store.c
+    description: 待实现

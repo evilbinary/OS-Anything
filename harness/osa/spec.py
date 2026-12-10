@@ -9,6 +9,7 @@ SCHEMAS = {
     "Component": "component.schema.yml",
     "SystemFamily": "family.schema.yml",
     "System": "system.schema.yml",
+    "Platform": "platform.schema.yml",
     "Toolchain": "toolchain.schema.yml",
     "Interface": "interface.schema.yml",
     "HubEntry": "hub.schema.yml",
@@ -97,6 +98,16 @@ def load_interface(root: Path, interface_id: str) -> dict:
     path = Path(root) / "system" / "shared" / "abi" / f"{interface_id}.yml"
     if not path.exists():
         raise RuntimeError(f"interface not found: {interface_id} ({path})")
+    with path.open("r", encoding="utf-8") as f:
+        doc = yaml.safe_load(f)
+    validate_doc(root, doc)
+    return doc
+
+
+def load_platform(root: Path, platform_id: str) -> dict:
+    path = Path(root) / "system" / "platforms" / platform_id / "platform.yml"
+    if not path.exists():
+        raise RuntimeError(f"platform not found: {platform_id} ({path})")
     with path.open("r", encoding="utf-8") as f:
         doc = yaml.safe_load(f)
     validate_doc(root, doc)

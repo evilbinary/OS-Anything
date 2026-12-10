@@ -1,0 +1,18 @@
+apiVersion: osa/v0
+kind: Component
+id: oafs
+role: service
+version: 0.1.0
+status: planned
+
+language: c
+targets: [qemu, metal]
+toolchains: [native]
+
+provides: [fs.v1]
+requires: [vfs.v1, block.v1]
+
+implementations:
+  default:
+    source: src/oafs.c
+    description: 待实现

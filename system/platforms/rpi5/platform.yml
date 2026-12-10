@@ -1,0 +1,18 @@
+apiVersion: osa/v0
+kind: Platform
+id: rpi5
+version: 0.1.0
+arch: arm64
+firmware: uboot
+boot: boot-uboot
+acpi: false
+dtb: true
+cpu:
+  smp: true
+memory:
+  default: 8GiB
+devices:
+  - match: dt:mmc
+    driver: mmc
+  - match: usb:hid
+    driver: usb-hid

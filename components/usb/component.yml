@@ -1,0 +1,18 @@
+apiVersion: osa/v0
+kind: Component
+id: usb
+role: service
+version: 0.1.0
+status: planned
+
+language: c
+targets: [qemu, metal]
+toolchains: [native]
+
+provides: [usb.v1]
+requires: [device.v1]
+
+implementations:
+  default:
+    source: src/usb.c
+    description: 待实现

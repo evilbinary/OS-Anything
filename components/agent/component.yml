@@ -1,0 +1,18 @@
+apiVersion: osa/v0
+kind: Component
+id: agent
+role: service
+version: 0.1.0
+status: planned
+
+language: c
+targets: [qemu, metal]
+toolchains: [native]
+
+provides: [agent.v1]
+requires: [know.v1, ai.v1]
+
+implementations:
+  default:
+    source: src/agent.c
+    description: 待实现

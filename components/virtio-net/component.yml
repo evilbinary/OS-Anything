@@ -1,0 +1,27 @@
+apiVersion: osa/v0
+kind: Component
+id: virtio-net
+role: driver
+version: 0.1.0
+status: planned
+
+language: c
+targets: [qemu, metal]
+toolchains: [native]
+
+provides: [net.v1]
+requires: []
+
+protocol: net
+matches:
+  - "pci:1af4:1000"
+  - "dt:virtio,net"
+resources:
+  mmio: true
+  irq: 1
+  dma: true
+
+implementations:
+  default:
+    source: src/virtio-net.c
+    description: 待实现

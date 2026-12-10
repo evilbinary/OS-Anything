@@ -1,0 +1,24 @@
+apiVersion: osa/v0
+kind: Platform
+id: thinkpad-x1
+version: 0.1.0
+arch: x86_64
+firmware: uefi
+boot: boot-uefi
+acpi: true
+dtb: false
+cpu:
+  smp: true
+memory:
+  default: 16GiB
+devices:
+  - match: pci:class:0108
+    driver: nvme
+  - match: pci:8086:15b8
+    driver: e1000
+  - match: pci:class:0403
+    driver: hda
+  - match: pci:class:0c0330
+    driver: xhci
+  - match: acpi:PNP0303
+    driver: ps2

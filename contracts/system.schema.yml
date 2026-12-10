@@ -34,6 +34,9 @@ properties:
     type: string
   target:
     enum: [host, qemu, metal]
+  platform:
+    type: string
+    description: system/platforms/<id>/platform.yml 的 id。
   toolchain:
     type: string
     description: 选哪个工具链预设；省略时用 family 的默认预设。

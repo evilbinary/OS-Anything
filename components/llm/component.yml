@@ -1,0 +1,18 @@
+apiVersion: osa/v0
+kind: Component
+id: llm
+role: service
+version: 0.1.0
+status: planned
+
+language: c
+targets: [qemu, metal]
+toolchains: [native]
+
+provides: [llm.v1]
+requires: [ai.v1]
+
+implementations:
+  default:
+    source: src/llm.c
+    description: 待实现

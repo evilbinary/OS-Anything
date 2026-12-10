@@ -1,0 +1,18 @@
+apiVersion: osa/v0
+kind: Component
+id: update
+role: service
+version: 0.1.0
+status: planned
+
+language: c
+targets: [qemu, metal]
+toolchains: [native]
+
+provides: [update.v1]
+requires: [policy.v1]
+
+implementations:
+  default:
+    source: src/update.c
+    description: 待实现

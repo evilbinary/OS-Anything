@@ -80,9 +80,59 @@ def compose(
             f"supported: {', '.join(family.get('targets') or [])}",
         )
 
+    checks = []
+    platform = None
+    drivers = {}
+
+    if system.get("platform"):
+        try:
+            platform = spec.load_platform(root, system["platform"])
+        except Exception as exc:
+            return util.fail("compose", "OA_NOT_FOUND", str(exc))
+
+        boot_ref = (family.get("build") or {}).get("boot") or family.get("boot")
+        if boot_ref:
+            boot_id = boot_ref.split("@", 1)[0]
+            if platform.get("boot") and platform["boot"] != boot_id:
+                return util.fail(
+                    "compose",
+                    "OA_CONFLICT",
+                    f"platform {platform['id']} needs boot={platform['boot']}, "
+                    f"family uses boot={boot_id}",
+                )
+
+        for device in platform.get("devices") or []:
+            driver_id = device.get("driver")
+            if not driver_id:
+                continue
+            try:
+                driver = spec.load_component(root, driver_id)
+            except Exception as exc:
+                return util.fail("compose", "OA_NOT_FOUND", str(exc))
+            if driver.get("role") != "driver":
+                return util.fail(
+                    "compose",
+                    "OA_CONFLICT",
+                    f"component {driver_id} has role={driver.get('role')}, expected driver",
+                )
+            if device["match"] not in (driver.get("matches") or []):
+                return util.fail(
+                    "compose",
+                    "OA_CONFLICT",
+                    f"driver {driver_id} does not match {device['match']}",
+                    f"matches: {', '.join(driver.get('matches') or [])}",
+                )
+            drivers[driver_id] = {
+                "match": device["match"],
+                "protocol": driver.get("protocol"),
+                "provides": driver.get("provides") or [],
+            }
+            checks.append(
+                {"check": f"driver.{driver_id}", "ok": True, "match": device["match"]}
+            )
+
     interface_slots = set((family.get("interfaces") or {}).values())
     interface_docs = {}
-    checks = []
     for slot, iface_id in (family.get("interfaces") or {}).items():
         try:
             iface = spec.load_interface(root, iface_id)
@@ -211,6 +261,8 @@ def compose(
         "target": target,
         "family": f"{family_id}@{family['version']}",
         "toolchain": f"{toolchain_id}@{toolchain['version']}",
+        "platform": platform["id"] if platform else None,
+        "drivers": drivers,
         "interfaces": {iface["id"]: iface["version"] for iface in interface_docs.values()},
         "resolved": resolved,
     }
@@ -222,6 +274,8 @@ def compose(
         "target": target,
         "family": f"{family_id}@{family['version']}",
         "toolchain": f"{toolchain_id}@{toolchain['version']}",
+        "platform": platform,
+        "drivers": drivers,
         "components": plan_components,
         "interfaces": plan_interfaces,
         "checks": checks,
