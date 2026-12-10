@@ -53,3 +53,14 @@ dkms.conf
 
 # debug information files
 *.dwo
+.tmp-*
+harness/osa/__pycache__/*
+
+# OS-Anything
+build/
+out/
+runs/
+.osa/
+.cache/
+__pycache__/
+*.pyc

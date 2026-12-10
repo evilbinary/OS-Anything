@@ -1,0 +1,72 @@
+apiVersion: osa/v0
+kind: Seed
+id: paging
+version: 0.1.0
+language: c
+targets: [host, qemu]
+toolchains: [native, mainstream]
+# rust: 模板待添加
+
+provides: [vm.paging.v1]
+requires: []
+
+concepts:
+  - id: virtual-memory
+    name: 虚拟内存
+    prerequisites: [memory]
+  - id: page-replacement
+    name: 页面置换
+    prerequisites: [virtual-memory]
+  - id: locality
+    name: 局部性
+    prerequisites: [page-replacement]
+
+blank:
+  file: src/vm.c
+  symbols: [handle_page_fault]
+  baseline: fifo
+
+difficulty:
+  easy:
+    workload: sequential
+    budget:
+      fault_rate: "<= 0.35"
+  medium:
+    workload: loop
+    budget:
+      fault_rate: "<= 0.20"
+  hard:
+    workload: random
+    budget:
+      fault_rate: "<= 0.12"
+
+verify:
+  seeds: [1, 2, 3, 4]
+  suites:
+    - id: sequential
+      workload: sequential
+      concepts: [page-replacement]
+      budget:
+        fault_rate: "<= 0.35"
+    - id: loop
+      workload: loop
+      concepts: [locality]
+      budget:
+        fault_rate: "<= 0.20"
+    - id: random
+      workload: random
+      concepts: [page-replacement]
+      budget:
+        fault_rate: "<= 0.12"
+  holdout: 8
+  evidence: [metrics, diff]
+
+hints:
+  page-replacement:
+    "1": FIFO 会把常用页换出去，尤其是在循环访问下。
+    "2": 记录每页最近一次访问时间，优先换掉最久没用的。
+    "3": 用 Clock 算法近似 LRU：每页一个引用位，扫描时给第二次机会。
+  locality:
+    "1": 循环访问的工作集通常比物理页数大一点，冲突就抖动。
+    "2": 保留热页，别让一次冷访问把它挤掉。
+    "3": 用 LRU/Clock，并记录命中率随帧数变化的曲线。

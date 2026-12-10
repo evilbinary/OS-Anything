@@ -1,0 +1,86 @@
+apiVersion: osa/v0
+kind: Seed
+id: sched
+version: 0.1.0
+language: c
+targets: [host, qemu]
+toolchains: [native, mainstream]
+# rust: 模板待添加
+
+provides: [sched.v1]
+requires: []
+
+concepts:
+  - id: scheduling
+    name: 调度
+    prerequisites: [task]
+  - id: fairness
+    name: 公平性
+    prerequisites: [scheduling]
+  - id: latency
+    name: 延迟
+    prerequisites: [scheduling]
+  - id: throughput
+    name: 吞吐
+    prerequisites: [scheduling]
+
+blank:
+  file: src/sched.c
+  symbols: [pick_next, on_tick]
+  baseline: fifo
+
+difficulty:
+  easy:
+    workload: two-tasks
+    budget:
+      max_wait_ms: "<= 10"
+  medium:
+    workload: bursty
+    budget:
+      max_wait_ms: "<= 12"
+      p99_latency_ms: "<= 40"
+  hard:
+    workload: mixed
+    budget:
+      max_wait_short_ms: "<= 10"
+      throughput: ">= 120"
+
+verify:
+  seeds: [1, 2, 3, 4]
+  suites:
+    - id: correctness
+      workload: two-tasks
+      concepts: [scheduling]
+    - id: latency
+      workload: two-tasks
+      concepts: [latency]
+      budget:
+        max_wait_ms: "<= 10"
+    - id: fairness
+      workload: bursty
+      concepts: [fairness, latency]
+      budget:
+        max_wait_ms: "<= 12"
+        p99_latency_ms: "<= 40"
+    - id: mixed
+      workload: mixed
+      concepts: [fairness, throughput]
+      budget:
+        max_wait_short_ms: "<= 10"
+        throughput: ">= 120"
+  holdout: 8
+  evidence: [metrics, diff]
+
+hints:
+  fairness:
+    "1": FIFO 会让先到的长任务一直占着 CPU，后面的短任务只能干等。
+    "2": 给每个任务一个时间片；用完就换下一个就绪任务，而不是等它跑完。
+    "3": 在 sched_pick_next 里维护 last_id，每次从 last_id+1 开始找就绪任务；在 on_tick 里累计时间片。
+  latency:
+    "1": 最大等待时间出现在被长任务堵住的短任务上。
+    "2": 先让短任务跑完，再回到长任务，能显著降低 max_wait。
+    "3": 维护一个就绪队列，pick_next 选队首；on_tick 里把当前任务放回队尾。
+  throughput:
+    "1": 不要让 CPU 空转；没有就绪任务时再进入 idle。
+    "2": 减少不必要的上下文切换，时间片不要太小。
+    "3": 用固定的 quantum（例如 4 tick），而不是每 tick 都切换。
