@@ -37,6 +37,12 @@ methods:
       - fn 为 NULL 时恢复当前 frame
     errors: [OA_EINVAL]
 
+  - name: exception_esr
+    summary: 返回当前异常的 ESR（AArch64 ESR_EL1），供同步异常分发。
+    inputs: []
+    output: "unsigned long"
+    side_effects: none
+
   - name: exception_irq_enable
     summary: 在 CPU 上使能 IRQ（AArch64 清 DAIF.I）。
     inputs: []

@@ -89,6 +89,7 @@ teaching:
 | `process` | `process.v1` | 否 | `role: kernel`，PID / 栈 / trap frame / exit |
 | `syscall` | `syscall.v1` | 否 | `role: kernel`，SVC 分发表 |
 | `aspace-arm64` | `aspace.v1` | 否 | `role: kernel`，per-process TTBR0 + 4K mmap（experimental） |
+| `usercopy` | `usercopy.v1` | 否 | `role: kernel`，用户指针校验 + copy |
 | `gic-v2` | `irq-controller.v1` | 否 | `role: driver`，GICv2 |
 | `uart-pl011` | `serial.v1` | 否 | `role: driver`，PL011 UART |
 | `timer-arm-generic` | - | 否 | `role: driver`，ARM generic timer / PPI 30 |
@@ -102,7 +103,7 @@ teaching:
 `role` 区分：
 
 - `runtime`：sched / paging / runtime-c / loader-elf / context-*；
-- `kernel`：kernel / timer / cpu-arm64 / exception-arm64 / irq / pmm / mmu-arm64 / process / syscall / aspace-arm64；
+- `kernel`：kernel / timer / cpu-arm64 / exception-arm64 / irq / pmm / mmu-arm64 / process / syscall / aspace-arm64 / usercopy；
 - `service`：vfs / net / ai / posix-core / ...；
 - `driver`：gic-v2 / uart-pl011 / timer-arm-generic / virtio-* / ...；
 - `boot`：boot-uefi / multiboot / uboot / opensbi / stm32 / arm64-virt；

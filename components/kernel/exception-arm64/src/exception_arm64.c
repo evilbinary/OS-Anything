@@ -23,6 +23,12 @@ int exception_set_dispatch(exception_dispatch_t fn) {
     return 0;
 }
 
+unsigned long exception_esr(void) {
+    unsigned long esr;
+    __asm__ volatile("mrs %0, esr_el1" : "=r"(esr));
+    return esr;
+}
+
 int exception_irq_enable(void) {
     cpu_irq_enable();
     return 0;

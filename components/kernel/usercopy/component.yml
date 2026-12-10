@@ -1,0 +1,29 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: MIT
+# Date: 2026-12-10
+
+apiVersion: osa/v0
+kind: Component
+id: usercopy
+role: kernel
+version: 0.1.0
+status: experimental
+
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: [usercopy.v1]
+requires: []
+
+architectures: [arm64]
+
+implementations:
+  default:
+    source: src/usercopy.c
+    description: 用户地址范围校验 + copy_from_user / copy_to_user
+
+build:
+  arm64:
+    include: [include]

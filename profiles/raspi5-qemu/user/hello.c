@@ -49,6 +49,10 @@ void _start(void) {
         oa_syscall(2, va);
     }
 
+    if (pid == 1) {
+        *(volatile unsigned long *)0x1UL = 0;
+    }
+
     oa_syscall(60, 0);
     for (;;) {
     }

@@ -22,6 +22,7 @@ interfaces:
   loader: loader.v1
   process: process.v1
   syscall: syscall.v1
+  usercopy: usercopy.v1
   posix: posix.v1
   vfs: vfs.v1
   sched: sched.v1

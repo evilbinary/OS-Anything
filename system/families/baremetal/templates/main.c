@@ -19,6 +19,7 @@
 #include "process.h"
 #include "syscall.h"
 #include "posix.h"
+#include "usercopy.h"
 #include "timer_arm_generic.h"
 
 #define OA_TASKS 2
@@ -47,7 +48,10 @@ static long sys_pid(long ptr, long a1, long a2, long a3, long a4, long a5) {
     if (pid > 0 && pid < 8 && g_user_tick[pid] != tick) {
         g_user_tick[pid] = tick;
         unsigned long magic = *(volatile unsigned long *)0x48400000UL;
-        unsigned long mapped = ptr ? *(volatile unsigned long *)ptr : 0;
+        unsigned long mapped = 0;
+        if (ptr) {
+            copy_from_user(&mapped, (const void *)ptr, sizeof(mapped));
+        }
         serial_puts("[pid ");
         serial_putu((unsigned long long)pid);
         serial_puts(" magic ");
@@ -82,6 +86,29 @@ void *svc_entry(void *frame) {
     f[0] = (unsigned long)ret;
     void *next = syscall_take_switch_frame();
     return next ? next : frame;
+}
+
+void *sync_entry(void *frame) {
+    unsigned long esr = exception_esr();
+    unsigned int ec = (unsigned int)((esr >> 26) & 0x3F);
+    if (ec == 0x15) {
+        return svc_entry(frame);
+    }
+
+    int pid = process_current();
+    serial_puts("[pid ");
+    serial_putu((unsigned long long)pid);
+    serial_puts("] fault\n");
+    process_exit(pid, -1);
+
+    int next = process_next_runnable(pid);
+    if (next > 0) {
+        process_set_current(next);
+        aspace_switch(process_aspace(next));
+        return process_frame(next);
+    }
+    serial_puts("[oa] all processes exited\n");
+    cpu_halt();
 }
 
 void *irq_entry(void *frame) {

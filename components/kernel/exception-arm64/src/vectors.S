@@ -99,7 +99,7 @@ irq_common:
 svc_common:
     SAVE_FRAME
     mov x0, sp
-    bl svc_entry
+    bl sync_entry
     mov sp, x0
     RESTORE_FRAME
     eret

@@ -1,0 +1,46 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: MIT
+# Date: 2026-12-10
+
+apiVersion: osa/v0
+kind: Interface
+id: usercopy.v1
+version: 1.0.0
+status: draft
+summary: 用户指针拷贝。校验用户地址范围后 copy；坏指针返回 -EFAULT，不直接解引用。
+
+methods:
+  - name: user_range_ok
+    summary: 判断 [ptr, ptr+len) 是否落在用户地址范围。
+    inputs:
+      - { name: ptr, type: "const void *" }
+      - { name: len, type: "unsigned long" }
+    output: i32
+    side_effects: none
+    invariants:
+      - 不访问 ptr 指向的内存
+
+  - name: copy_from_user
+    summary: 从用户地址拷贝到内核缓冲区。
+    inputs:
+      - { name: dst, type: "void *" }
+      - { name: src, type: "const void *" }
+      - { name: len, type: "unsigned long" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: copy_to_user
+    summary: 从内核缓冲区拷贝到用户地址。
+    inputs:
+      - { name: dst, type: "void *" }
+      - { name: src, type: "const void *" }
+      - { name: len, type: "unsigned long" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+compatibility:
+  abi: function-call
+  languages: [c]

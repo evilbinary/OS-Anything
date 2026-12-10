@@ -254,6 +254,9 @@ v2 再讨论：
 - `exit=60`：标记 dead、切到下一个进程，全部退出后打印 exit code。
 
 `vfs` 目前是编译进内核的只读 ramfs（`/hello.txt`、`/motd`）。
+`usercopy` 校验 0x48000000–0x48800000 的用户指针；EL0 data abort 进入
+`sync_entry`，只杀当前进程，不影响其他进程。
+
 `process_wait` 是非阻塞接口；`fork/exec`、virtio-blk/磁盘文件系统还没接。
 
 后续契约已落：

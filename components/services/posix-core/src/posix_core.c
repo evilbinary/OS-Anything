@@ -13,6 +13,7 @@
 #include "serial.h"
 #include "cpu.h"
 #include "vfs.h"
+#include "usercopy.h"
 
 #define SYS_WRITE 1
 #define SYS_OPEN 3
@@ -29,14 +30,34 @@ static long posix_open(long path, long flags, long a2, long a3, long a4, long a5
     (void)a3;
     (void)a4;
     (void)a5;
-    return vfs_open((const char *)path, (int)flags);
+    char pathbuf[64];
+    if (!path) {
+        return -22;
+    }
+    if (copy_from_user(pathbuf, (const void *)path, 63) != 0) {
+        return -14;
+    }
+    pathbuf[63] = 0;
+    return vfs_open(pathbuf, (int)flags);
 }
 
 static long posix_read(long fd, long buf, long len, long a3, long a4, long a5) {
     (void)a3;
     (void)a4;
     (void)a5;
-    return vfs_read((int)fd, (void *)buf, (unsigned long)len);
+    char kbuf[128];
+    unsigned long n = (unsigned long)len;
+    if (n > sizeof(kbuf)) {
+        n = sizeof(kbuf);
+    }
+    long read = vfs_read((int)fd, kbuf, n);
+    if (read < 0) {
+        return read;
+    }
+    if (copy_to_user((void *)buf, kbuf, (unsigned long)read) != 0) {
+        return -14;
+    }
+    return read;
 }
 
 static long posix_close(long fd, long a1, long a2, long a3, long a4, long a5) {
@@ -53,11 +74,21 @@ static long posix_write(long fd, long buf, long len, long a3, long a4, long a5) 
     (void)a3;
     (void)a4;
     (void)a5;
+    char kbuf[128];
     if (!buf) {
         return -22;
     }
-    serial_puts((const char *)buf);
-    return len;
+    unsigned long n = (unsigned long)len;
+    if (n > sizeof(kbuf)) {
+        n = sizeof(kbuf);
+    }
+    if (copy_from_user(kbuf, (const void *)buf, n) != 0) {
+        return -14;
+    }
+    for (unsigned long i = 0; i < n; i++) {
+        serial_putc(kbuf[i]);
+    }
+    return (long)n;
 }
 
 static long posix_mmap(long a0, long a1, long a2, long a3, long a4, long a5) {

@@ -14,6 +14,7 @@ typedef void *(*exception_dispatch_t)(void *frame);
 
 int exception_init(void);
 int exception_set_dispatch(exception_dispatch_t fn);
+unsigned long exception_esr(void);
 int exception_irq_enable(void);
 int exception_irq_disable(void);
 

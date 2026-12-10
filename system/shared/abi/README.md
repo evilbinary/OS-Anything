@@ -20,6 +20,7 @@ syscall.v1.yml
 aspace.v1.yml
 posix.v1.yml
 vfs.v1.yml
+usercopy.v1.yml
 exception.v1.yml
 irq.v1.yml
 irq-controller.v1.yml
