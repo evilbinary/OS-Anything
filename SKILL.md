@@ -77,6 +77,8 @@ osa build --json
 osa verify --json
 osa explain --json
 osa compose profiles/learning-os/system.yml --build --json
+osa compose profiles/learning-os/system.yml --build --implementation baseline --json
+osa compare out/learning-os/0.1.0/host/sim-baseline out/learning-os/0.1.0/host/sim --component sched --workload bursty --json
 osa run-system out/learning-os/0.1.0/host/sim --json
 osa verify-system out/learning-os/0.1.0/host/sim --json
 ```

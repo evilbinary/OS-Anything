@@ -194,7 +194,7 @@ policy:
 ### 2.2 组装
 
 ```bash
-osa compose profiles/learning-os/system.yml
+osa compose profiles/learning-os/system.yml --build
 ```
 
 内部按顺序：
@@ -216,14 +216,15 @@ osa compose profiles/learning-os/system.yml
    - `sim`：模块链接进一个进程，直接调 vtable；
    - `microkernel`：每个 component 变成服务，生成 IPC 端点与能力授予。
 8. **写 lock**：`out/learning-os/0.1.0/host/system.lock.yml`
-9. **`--build`（sim）**：对每个有 `implementations.default` 的组件：
-   - 复制到 `out/.../build/<component>/`
-   - 用 `default` 覆盖 `baseline`
+9. **`--build`（sim）**：对每个有 selected implementation 的组件：
+   - `--implementation default`（默认）或 `--implementation baseline`
+   - 复制到 `out/.../build/<component>-<impl>/`
+   - 用选中实现覆盖 `baseline`
    - 按 toolchain 构建
-   - 复制二进制到 `out/.../sim/<component>/`
+   - 复制二进制到 `out/.../sim*/<component>/`
    - 跑一次 smoke（第一个 verify suite）
-10. **输出**：`plan.yml`、`system.lock.yml`、`sim/manifest.yml`、`sim/<component>/<binary>`
-11. **没有 default 的组件**（当前 `paging`）明确 skip，不拿 baseline 充数。
+10. **输出**：`plan.yml`、`system.lock.yml`、`sim*/manifest.yml`、`sim*/<component>/<binary>`
+11. **没有该实现的组件**明确 skip，不拿别的实现充数。
 
 ### 2.3 跑起来
 
@@ -256,16 +257,24 @@ resolved:
   paging:
     component: paging
     version: 0.1.0
-    implementation: baseline
+    implementation: default
 ```
 
 有了 lock，同一个 profile 在任何机器上都能构建出同一个系统。
 
 ---
 
-## 3. 场景 C：对比 C 与 Rust
+## 3. 场景 C：对比 baseline/default 与 C/Rust
 
 ```bash
+# baseline vs default
+osa compose profiles/learning-os/system.yml --build --implementation baseline
+osa compare \
+  out/learning-os/0.1.0/host/sim-baseline \
+  out/learning-os/0.1.0/host/sim \
+  --component sched --workload bursty
+
+# C vs Rust
 osa compare \
   out/learning-os/0.1.0/host/sim \
   out/learning-os-rust/0.1.0/host/sim \

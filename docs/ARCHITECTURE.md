@@ -237,7 +237,7 @@ components/<id>/
 - **Verify 因果化**：测不变量与指标，不锁死单一答案。
 - **概念绑定**：每个失败套件映射到 concept，供 Tutor 使用。
 - **可组合**：`provides/requires` 声明接口，能被多个 profile 使用。
-- **角色分离**：`osa init` 用 `src/`，`osa compose` 用 `implementations.default`。
+- **角色分离**：`osa init` 用 `src/`；`osa compose` 用 `implementations.default`，`--implementation baseline` 可构建教学起点。
 - **多语言实现**：`sched`（C）/`sched-rust`（Rust）、`paging`（C）/`paging-rust`（Rust）都提供同一接口。
 
 ---
@@ -270,8 +270,8 @@ policy:
 7. 一个接口是否只有一个 provider（v0.1）；
 8. 写 lock；`--build` 为 sim family 生成 component bundle。
 
-> v0.1 的 `--build` 是 **sim bundle**：每个有 `implementations.default` 的组件单独构建并跑 smoke；
-> 没有 default 的组件明确 skip；单体内核链接和 qemu/metal 镜像还没实现。
+> v0.1 的 `--build` 是 **sim bundle**：按 `--implementation`（default/baseline）构建每个组件的实现并跑 smoke；
+> 没有该实现的组件明确 skip；单体内核链接和 qemu/metal 镜像还没实现。
 
 失败时不静默替换；给出冲突双方与替代方案。
 
@@ -288,7 +288,7 @@ policy:
 | 循环 | `build` / `run` / `verify` | builder / runner / verifier |
 | 教学 | `status` / `hint` / `explain` | teach |
 | 变更 | `diff` | 文件对比 |
-| 组装 | `compose` | 校验 + plan + lock；`--build` → sim bundle |
+| 组装 | `compose` | 校验 + plan + lock；`--build --implementation default\|baseline` → sim bundle |
 | 系统 | `run-system` / `verify-system` | 运行/验证 sim bundle |
 | 比较 | `compare` | 同 workload 对比两个 bundle |
 | 分发 | `publish` / `install` | hub（v0.5） |

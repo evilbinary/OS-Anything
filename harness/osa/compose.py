@@ -20,6 +20,7 @@ def compose(
     system_path: Path,
     toolchain_override: str | None = None,
     do_build: bool = False,
+    implementation: str = "default",
 ) -> dict:
     root = Path(root)
     system_path = Path(system_path)
@@ -159,20 +160,20 @@ def compose(
             providers[provided] = component_id
 
         implementations = component.get("implementations") or {}
-        implementation = "default" if "default" in implementations else next(iter(implementations), None)
-        impl = implementations.get(implementation) if implementation else {}
+        impl_name = "default" if "default" in implementations else next(iter(implementations), None)
+        impl = implementations.get(impl_name) if impl_name else {}
 
         resolved[key] = {
             "component": component_id,
             "version": component["version"],
-            "implementation": implementation,
+            "implementation": impl_name,
         }
         plan_components[key] = {
             "source": f"components/{component_id}",
             "version": component["version"],
             "provides": component.get("provides") or [],
             "requires": component.get("requires") or [],
-            "implementation": implementation,
+            "implementation": impl_name,
             "path": (impl or {}).get("source"),
         }
         checks.append({"check": f"{key}.provides", "ok": True})
@@ -234,7 +235,9 @@ def compose(
 
     build_result = None
     if do_build:
-        build_result = system_builder.build_sim(root, system, plan, toolchain, out_dir)
+        build_result = system_builder.build_sim(
+            root, system, plan, toolchain, out_dir, implementation_name=implementation
+        )
 
     summary = (
         f"composed {name}@{version} for {target} with {family_id}/{toolchain_id}; "
@@ -242,7 +245,7 @@ def compose(
     )
     if build_result is not None:
         summary += (
-            f"; built {build_result['built']} component(s), "
+            f"; built {build_result['built']} component(s) [{implementation}], "
             f"skipped {build_result['skipped']} -> {build_result['sim_dir']}"
         )
 

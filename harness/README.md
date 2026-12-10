@@ -46,7 +46,7 @@ PYTHONPATH=harness python -m osa doctor
 - `build`（yymake / make）
 - `run` / `verify` / `status` / `hint` / `explain` / `diff`
 - `compose`：校验 + plan + `system.lock.yml`
-- `compose --build`：sim bundle（每个 default 实现单独构建 + smoke）
+- `compose --build`：sim bundle（`--implementation default|baseline`）
 - `run-system`：读 `sim/manifest.yml`，运行构建好的组件
 - `verify-system`：对 bundle 跑完整 teaching verify suites，写 `sim/verify.json`
 - `compare`：同 workload 对比两个 bundle 的指标

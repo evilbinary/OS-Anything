@@ -64,10 +64,17 @@ def _smoke(component: dict, work: Path, binary: Path) -> dict:
     }
 
 
-def build_sim(root: Path, system: dict, plan: dict, toolchain: dict, out_dir: Path) -> dict:
+def build_sim(
+    root: Path,
+    system: dict,
+    plan: dict,
+    toolchain: dict,
+    out_dir: Path,
+    implementation_name: str = "default",
+) -> dict:
     root = Path(root)
     out_dir = Path(out_dir)
-    sim_dir = out_dir / "sim"
+    sim_dir = out_dir / ("sim" if implementation_name == "default" else f"sim-{implementation_name}")
     build_root = out_dir / "build"
     sim_dir.mkdir(parents=True, exist_ok=True)
 
@@ -79,6 +86,7 @@ def build_sim(root: Path, system: dict, plan: dict, toolchain: dict, out_dir: Pa
         "target": system["target"],
         "family": plan["family"],
         "toolchain": plan["toolchain"],
+        "implementation": implementation_name,
         "components": {},
     }
 
@@ -91,20 +99,20 @@ def build_sim(root: Path, system: dict, plan: dict, toolchain: dict, out_dir: Pa
         component = spec.load_component(root, component_id)
         implementations = component.get("implementations") or {}
 
-        if "default" not in implementations:
+        if implementation_name not in implementations:
             manifest["components"][key] = {
                 "component": component_id,
                 "ok": False,
-                "skipped": "no default implementation",
+                "skipped": f"no {implementation_name} implementation",
             }
             skipped += 1
             continue
 
-        implementation = implementations["default"]
+        impl = implementations[implementation_name]
         baseline = (implementations.get("baseline") or {}).get("source")
-        impl_source = implementation.get("source")
+        impl_source = impl.get("source")
 
-        work = build_root / component_id
+        work = build_root / f"{component_id}-{implementation_name}"
         _copy_component(root / "components" / component_id, work)
 
         if baseline and impl_source and baseline != impl_source:
@@ -137,7 +145,7 @@ def build_sim(root: Path, system: dict, plan: dict, toolchain: dict, out_dir: Pa
             manifest["components"][key] = {
                 "component": component_id,
                 "ok": False,
-                "implementation": "default",
+                "implementation": implementation_name,
                 "error": f"build failed ({proc.returncode})",
                 "log": str(log_path),
             }
@@ -149,7 +157,7 @@ def build_sim(root: Path, system: dict, plan: dict, toolchain: dict, out_dir: Pa
             manifest["components"][key] = {
                 "component": component_id,
                 "ok": False,
-                "implementation": "default",
+                "implementation": implementation_name,
                 "error": "binary not found",
                 "log": str(log_path),
             }
@@ -166,7 +174,7 @@ def build_sim(root: Path, system: dict, plan: dict, toolchain: dict, out_dir: Pa
         entry = {
             "component": component_id,
             "ok": smoke["ok"],
-            "implementation": "default",
+            "implementation": implementation_name,
             "source": impl_source,
             "binary": dest.relative_to(sim_dir).as_posix(),
             "smoke": smoke,

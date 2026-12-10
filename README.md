@@ -173,19 +173,27 @@ osa compose profiles/learning-os/system.yml --build
 #      out/learning-os/0.1.0/host/sim/sched/sched.exe
 #      out/learning-os/0.1.0/host/sim/paging/paging.exe
 
+# 构建 baseline bundle（教学起点）
+osa compose profiles/learning-os/system.yml --build --implementation baseline
+# 产出 out/learning-os/0.1.0/host/sim-baseline/
+
 osa run-system out/learning-os/0.1.0/host/sim
 osa run-system out/learning-os/0.1.0/host --component sched --workload bursty
 osa run-system out/learning-os/0.1.0/host --component paging --workload hot-cold
 
 osa verify-system out/learning-os/0.1.0/host/sim
 
+# 对比 baseline 与 default
+osa compare out/learning-os/0.1.0/host/sim-baseline out/learning-os/0.1.0/host/sim \
+  --component sched --workload bursty
+
 # 对比 C 版与 Rust 版
 osa compare out/learning-os/0.1.0/host/sim out/learning-os-rust/0.1.0/host/sim \
   --component sched --workload bursty
 ```
 
-> v0.1 的 `--build` 是 **sim bundle**：每个有 `implementations.default` 的组件单独构建并跑 smoke；
-> 没有 default 的组件（如 `paging`）会明确 skip。`osa compare` 与单体内核链接尚未实现。
+> `--build` 默认用 `implementations.default`；`--implementation baseline` 构建教学起点。
+> `compare` 可以对比 baseline/default，也可以对比 C/Rust。单体内核链接和 qemu/metal 镜像还没实现。
 
 ---
 

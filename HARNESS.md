@@ -23,7 +23,7 @@
 | 系统验证 | `osa verify-system <sim-dir>` | 对构建好的组件跑完整 teaching verify suites |
 | 教学 | `osa status` / `hint` / `explain` | 进度、提示、复盘 |
 | 变更 | `osa diff` | 文件对比 |
-| 组装 | `osa compose <system.yml> [--toolchain <id>] [--build]` | family + toolchain + components → plan/lock，`--build` 产出 sim bundle |
+| 组装 | `osa compose <system.yml> [--toolchain <id>] [--build] [--implementation default\|baseline]` | family + toolchain + components → plan/lock，`--build` 产出 sim bundle |
 | 比较 | `osa compare <sim-a> <sim-b> [--component] [--workload]` | 同 workload 对比两个 bundle |
 | 分发 | `osa publish` / `install` | v0.5，接 OSHub |
 
@@ -95,6 +95,7 @@
 | 单个组件（学习） | `osa build` | `<project>/build/<target>` |
 | 系统（计划） | `osa compose <system.yml>` | `out/<system>/<version>/<target>/plan.yml` + `system.lock.yml` |
 | 系统（sim） | `osa compose <system.yml> --build` | `out/.../sim/manifest.yml` + `sim/<component>/<binary>` |
+| 系统（baseline） | `osa compose <system.yml> --build --implementation baseline` | `out/.../sim-baseline/` |
 
 v0.1 的 `--build` 只做 **sim bundle**：每个有 `implementations.default` 的组件单独构建并跑 smoke；
 没有 default 的组件（如当前的 `paging`）会明确 skip，不会拿 baseline 充数。
