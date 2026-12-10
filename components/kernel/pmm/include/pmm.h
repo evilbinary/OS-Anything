@@ -1,0 +1,17 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: MIT
+ * Date: 2026-12-10
+ */
+
+#ifndef OA_PMM_H
+#define OA_PMM_H
+
+int pmm_init(unsigned long start, unsigned long end);
+void *pmm_alloc(void);
+void pmm_free(void *page);
+unsigned long pmm_free_count(void);
+unsigned long pmm_page_size(void);
+
+#endif

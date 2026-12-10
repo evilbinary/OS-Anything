@@ -1,0 +1,61 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: MIT
+# Date: 2026-12-10
+
+apiVersion: osa/v0
+kind: Interface
+id: mmu.v1
+version: 1.0.0
+status: draft
+summary: 内存管理单元。建立页表、开关 MMU、翻译虚拟地址；具体页表格式由架构 provider 提供。
+
+methods:
+  - name: mmu_init
+    summary: 建立内核页表（v1 先做 identity mapping）。
+    inputs: []
+    output: i32
+    side_effects: none
+    invariants:
+      - 必须在 mmu_enable 之前调用
+      - 页表内存必须在内核生命周期内保持有效
+    errors: [OA_EINVAL]
+
+  - name: mmu_enable
+    summary: 打开当前架构的 MMU。
+    inputs: []
+    output: i32
+    side_effects: none
+    invariants:
+      - 打开后所有已映射地址可继续访问
+      - 必须执行架构要求的屏障
+
+  - name: mmu_disable
+    summary: 关闭 MMU。
+    inputs: []
+    output: i32
+    side_effects: none
+    invariants:
+      - v1 只用于调试/测试
+
+  - name: mmu_translate
+    summary: 把虚拟地址翻译成物理地址。
+    inputs:
+      - { name: va, type: "unsigned long" }
+    output: "unsigned long"
+    side_effects: none
+    invariants:
+      - 未映射地址返回 0
+      - v1 identity mapping 下返回 va
+
+  - name: mmu_page_size
+    summary: 返回基础页大小。
+    inputs: []
+    output: "unsigned long"
+    side_effects: none
+    invariants:
+      - 返回值固定为 4096
+
+compatibility:
+  abi: function-call
+  languages: [c]

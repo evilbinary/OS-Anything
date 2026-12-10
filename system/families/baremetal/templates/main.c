@@ -12,7 +12,11 @@
 #include "irq.h"
 #include "intc.h"
 #include "cpu.h"
+#include "pmm.h"
+#include "mmu.h"
 #include "timer_arm_generic.h"
+
+extern char __kernel_end[];
 
 #define OA_TASKS 2
 #define OA_STACK_SIZE 8192
@@ -76,6 +80,37 @@ void kernel_main(void) {
         uart_puts("[oa] irq_init failed\n");
         cpu_halt();
     }
+
+    if (pmm_init((unsigned long)__kernel_end, 0x48000000UL) != 0) {
+        uart_puts("[oa] pmm_init failed\n");
+        cpu_halt();
+    }
+    void *p0 = pmm_alloc();
+    void *p1 = pmm_alloc();
+    void *p2 = pmm_alloc();
+    if (!p0 || !p1 || !p2) {
+        uart_puts("[oa] pmm_alloc failed\n");
+        cpu_halt();
+    }
+    *(volatile unsigned long *)p0 = 0x1122334455667788UL;
+    *(volatile unsigned long *)p1 = 0x8877665544332211UL;
+    if (*(volatile unsigned long *)p0 != 0x1122334455667788UL ||
+        *(volatile unsigned long *)p1 != 0x8877665544332211UL) {
+        uart_puts("[oa] pmm readback failed\n");
+        cpu_halt();
+    }
+    pmm_free(p2);
+    uart_puts("[oa] pmm ok, free pages=");
+    uart_putu(pmm_free_count());
+    uart_putc('\n');
+
+    if (mmu_init() != 0 || mmu_enable() != 0) {
+        uart_puts("[oa] mmu init failed\n");
+        cpu_halt();
+    }
+    uart_puts("[oa] mmu ok, translate=");
+    uart_putu(mmu_translate((unsigned long)p0));
+    uart_putc('\n');
 
     for (int i = 0; i < OA_TASKS; i++) {
         g_tasks[i].id = i;

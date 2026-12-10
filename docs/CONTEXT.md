@@ -227,3 +227,9 @@ v2 再讨论：
 - `raspi5-qemu` 的抢占式切换走 `exception.v1`，不走 `context_switch`。
 
 `cpu.v1` 的其他 provider（x86 / RISC-V / ARMv7-M）还是 planned。
+
+内存侧由 `pmm.v1` + `mmu.v1` 提供：
+
+- `pmm`：128 MiB 位图物理页分配；
+- `mmu-arm64`：AArch64 stage-1 identity mapping，已和 IRQ 抢占一起验证；
+- 独立地址空间、EL0 用户页表和按需分页还没实现。

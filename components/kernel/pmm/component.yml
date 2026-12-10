@@ -1,0 +1,29 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: MIT
+# Date: 2026-12-10
+
+apiVersion: osa/v0
+kind: Component
+id: pmm
+role: kernel
+version: 0.1.0
+status: experimental
+
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: [pmm.v1]
+requires: []
+
+architectures: [arm64]
+
+implementations:
+  default:
+    source: src/pmm.c
+    description: 128 MiB 位图物理页分配器
+
+build:
+  arm64:
+    include: [include]

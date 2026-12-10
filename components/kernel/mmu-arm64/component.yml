@@ -1,0 +1,29 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: MIT
+# Date: 2026-12-10
+
+apiVersion: osa/v0
+kind: Component
+id: mmu-arm64
+role: kernel
+version: 0.1.0
+status: experimental
+
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: [mmu.v1]
+requires: [cpu.v1]
+
+architectures: [arm64]
+
+implementations:
+  default:
+    source: src/mmu_arm64.c
+    description: AArch64 stage-1 identity mapping（4 KiB 页，L1 block）
+
+build:
+  arm64:
+    include: [include]

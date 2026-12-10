@@ -1,14 +1,13 @@
 # OS-Anything
 
 > **用 AI Agent，写任意 OS。**
-> 固定契约，不固定实现。
+> 人手一个os，自定义os
 
 OS-Anything 不是“一个 OS”，而是一套 **OS 定义与教学平台**：
 
 | 概念 | 是什么 |
 |---|---|
 | **Component** | 一个可运行实现：`provides/requires` + `implementations`。系统构建的单位。 |
-| **Seed** | 组件里的可选教学层：`blank`、`hints`、`verify`、`concepts`。 |
 | **Family** | 一种 OS 实现。`sim`、`microkernel`、`unikernel`、`RTOS`… |
 | **Profile** | 一个具体系统的定义：选 family + components + apps + policy + target。 |
 | **Harness** | `osa`：build / run / verify / hint / compose / compare。 |
@@ -90,7 +89,7 @@ OS-Anything/
 │     ├─ sim/               # 确定性教学 OS
 │     └─ microkernel/       # 真能力制微内核
 ├─ components/
-│  ├─ kernel/               # kernel / timer / cpu-arm64 / exception-arm64 / irq
+│  ├─ kernel/               # kernel / timer / cpu-arm64 / exception-arm64 / irq / pmm / mmu-arm64
 │  ├─ boot/                 # boot-uefi / multiboot / uboot / opensbi / stm32 / arm64-virt
 │  ├─ runtime/              # runtime-c / context-x86 / context-arm64 / ...
 │  ├─ core/                 # sched / paging（C + Rust，可教学）
@@ -145,7 +144,8 @@ Tutor 不强制线性；同一个系统可以逐层深入。
 - **context providers**：`context-arm64`（experimental，QEMU virt 已验证）、`context-x86` / `context-riscv64` / `context-armv7m`（planned）
 - **cpu**：`cpu-arm64` 提供 DAIF/WFI/屏障/计数器，其他架构实现同一 `cpu.v1`
 - **timer / IRQ**：`timer` tick 核心、`exception-arm64` 异常入口、`irq` 分发、`gic-v2` 控制器、`timer-arm-generic` PPI 30
-- **11 个接口**：`sched.v1`、`vm.paging.v1`、`block.v1`、`fs.v1`、`console.v1`、`context.v1`、`timer.v1`、`cpu.v1`、`exception.v1`、`irq.v1`、`irq-controller.v1`（YAML 定义）
+- **13 个接口**：`sched.v1`、`vm.paging.v1`、`block.v1`、`fs.v1`、`console.v1`、`context.v1`、`timer.v1`、`cpu.v1`、`exception.v1`、`irq.v1`、`irq-controller.v1`、`pmm.v1`、`mmu.v1`（YAML 定义）
+- **pmm / mmu**：128 MiB 位图物理页分配 + AArch64 identity mapping；`paging` 仍是教学用的页面置换模拟
 - **1 条链路**：`init → build → verify → status → hint → diff → explain`
 - **compose**：校验 + plan + lock；`--build` 产出 sim bundle（每组件 default 实现）
 

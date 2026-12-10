@@ -1,0 +1,65 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: MIT
+# Date: 2026-12-10
+
+apiVersion: osa/v0
+kind: Interface
+id: pmm.v1
+version: 1.0.0
+status: draft
+summary: 物理页管理器。按 4 KiB 页分配/释放物理页；不负责虚拟地址映射。
+
+types:
+  pmm_page:
+    kind: alias
+    of: "void *"
+
+methods:
+  - name: pmm_init
+    summary: 初始化物理页位图，把 [start, end) 标记为可用。
+    inputs:
+      - { name: start, type: "unsigned long" }
+      - { name: end, type: "unsigned long" }
+    output: i32
+    side_effects: none
+    invariants:
+      - start/end 按页对齐
+      - start < end
+    errors: [OA_EINVAL]
+
+  - name: pmm_alloc
+    summary: 分配一个 4 KiB 物理页。
+    inputs: []
+    output: pmm_page
+    side_effects: none
+    invariants:
+      - 返回页对齐地址；没有空闲页时返回 NULL
+
+  - name: pmm_free
+    summary: 释放一个之前分配的物理页。
+    inputs:
+      - { name: page, type: pmm_page }
+    output: void
+    side_effects: none
+    invariants:
+      - page 必须是 pmm_alloc 返回的地址
+      - 重复释放是调用方错误
+
+  - name: pmm_free_count
+    summary: 返回当前空闲物理页数。
+    inputs: []
+    output: "unsigned long"
+    side_effects: none
+
+  - name: pmm_page_size
+    summary: 返回页大小。
+    inputs: []
+    output: "unsigned long"
+    side_effects: none
+    invariants:
+      - 返回值固定为 4096
+
+compatibility:
+  abi: function-call
+  languages: [c]
