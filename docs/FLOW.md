@@ -233,6 +233,7 @@ osa run-system out/learning-os/0.1.0/host/sim
 ```
 
 `sim/manifest.yml` 记录了每个组件的实现、二进制和 smoke 结果；`osa run-system` 读它来跑。
+`osa verify-system` 会按每个组件的 `teaching.verify.suites` 跑完整验证，并写 `sim/verify.json`。
 
 ### 2.4 lock 长什么样
 

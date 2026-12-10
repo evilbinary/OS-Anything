@@ -19,6 +19,7 @@
 | “帮我看看这个 seed 为什么不过” | `osa status --json` → `osa verify --json` → `osa hint` |
 | “把调度和分页拼成一个 OS” | `osa compose <profile> --build` |
 | “跑一下构建好的系统” | `osa run-system <sim-dir>` |
+| “验证一下构建好的系统” | `osa verify-system <sim-dir>` |
 | “比较一下微内核和 unikernel” | `osa compare <family-a> <family-b>` |
 | “把这个 seed 发布出去” | `osa publish <seed>`（v0.5） |
 
@@ -76,4 +77,5 @@ osa verify --json
 osa explain --json
 osa compose profiles/learning-os/system.yml --build --json
 osa run-system out/learning-os/0.1.0/host/sim --json
+osa verify-system out/learning-os/0.1.0/host/sim --json
 ```

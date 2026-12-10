@@ -20,6 +20,7 @@
 | 初始化 | `osa init <id> --dir <path> --toolchain <id>` | 复制可教学组件、写 `.osa/state.yml` |
 | 循环 | `osa build` / `run` / `verify` | 构建、运行、验证 |
 | 系统运行 | `osa run-system <sim-dir>` | 读 `sim/manifest.yml`，跑构建好的组件 |
+| 系统验证 | `osa verify-system <sim-dir>` | 对构建好的组件跑完整 teaching verify suites |
 | 教学 | `osa status` / `hint` / `explain` | 进度、提示、复盘 |
 | 变更 | `osa diff` | 文件对比 |
 | 组装 | `osa compose <system.yml> [--toolchain <id>] [--build]` | family + toolchain + components → plan/lock，`--build` 产出 sim bundle |

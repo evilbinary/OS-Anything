@@ -289,6 +289,7 @@ policy:
 | 教学 | `status` / `hint` / `explain` | teach |
 | 变更 | `diff` | 文件对比 |
 | 组装 | `compose` | 校验 + plan + lock；`--build` → sim bundle |
+| 系统 | `run-system` / `verify-system` | 运行/验证 sim bundle |
 | 比较 | `compare` | 计划中 |
 | 分发 | `publish` / `install` | hub（v0.5） |
 

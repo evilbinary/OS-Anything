@@ -9,7 +9,7 @@ import click
 import jsonschema
 import yaml
 
-from . import __version__, builder, compose as compose_mod, hints, runner, spec, system_runner, util, verifier
+from . import __version__, builder, compose as compose_mod, hints, runner, spec, system_runner, system_verifier, util, verifier
 
 CODE_MAP = {
     "OA_INVALID": 2,
@@ -329,6 +329,17 @@ def run_system_cmd(
         _finish(system_runner.run_system(path, component, workload, seed), as_json)
     except Exception as exc:
         _finish(util.fail("run-system", "OA_RUN_FAILED", str(exc)), as_json)
+
+
+@main.command("verify-system")
+@click.argument("path", type=click.Path(exists=True, file_okay=False, path_type=Path))
+@click.option("--component", "component", default=None, help="only verify one component")
+@click.option("--json", "as_json", is_flag=True)
+def verify_system_cmd(path: Path, component: str | None, as_json: bool) -> None:
+    try:
+        _finish(system_verifier.verify_system(path, component), as_json)
+    except Exception as exc:
+        _finish(util.fail("verify-system", "OA_VERIFY_FAILED", str(exc)), as_json)
 
 
 @main.command("verify")
