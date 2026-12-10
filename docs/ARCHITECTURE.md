@@ -290,6 +290,7 @@ policy:
 | 变更 | `diff` | 文件对比 |
 | 组装 | `compose` | 校验 + plan + lock；`--build --implementation default\|baseline` → sim bundle |
 | 系统 | `run-system` / `verify-system` | 运行/验证 sim bundle |
+| 教学 | `tutor` | 把 baseline/default 差异变成问题 |
 | 比较 | `compare` | 同 workload 对比两个 bundle |
 | 分发 | `publish` / `install` | hub（v0.5） |
 

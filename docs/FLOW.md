@@ -293,7 +293,25 @@ sched (bursty):
 C 和 Rust 实现同一套 `sched.v1`，指标一致。
 如果有差异，说明移植改变了策略语义——这正是 compare 要抓的。
 
-Tutor 可以顺势讲：同一接口、不同语言，为什么行为必须一致。
+## 4. 场景 D：把差异变成问题
+
+```bash
+osa tutor out/learning-os/0.1.0/host/sim \
+  --baseline out/learning-os/0.1.0/host/sim-baseline
+```
+
+输出：
+
+```
+sched (bursty):
+  improved  max_wait_ms: 32.0 -> 7.0
+  improved  avg_latency_ms: 31.0 -> 7.0
+  regressed p99_latency_ms: 33.0 -> 37.0
+  question: max_wait_ms 从 32.0 变成 7.0，但 p99_latency_ms 从 33.0 变成 37.0。为什么会有这个 trade-off？
+  next: 把 quantum 从 1 改到 4，再 compare；观察 throughput 和 p99 的变化。
+```
+
+Tutor 会自动挑差异最大的 workload：`sched` 用 `bursty`，`paging` 用 `hot-cold`。
 
 ---
 

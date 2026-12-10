@@ -9,7 +9,7 @@ import click
 import jsonschema
 import yaml
 
-from . import __version__, builder, compare as compare_mod, compose as compose_mod, hints, runner, spec, system_runner, system_verifier, util, verifier
+from . import __version__, builder, compare as compare_mod, compose as compose_mod, hints, runner, spec, system_runner, system_verifier, tutor as tutor_mod, util, verifier
 
 CODE_MAP = {
     "OA_INVALID": 2,
@@ -329,6 +329,29 @@ def run_system_cmd(
         _finish(system_runner.run_system(path, component, workload, seed), as_json)
     except Exception as exc:
         _finish(util.fail("run-system", "OA_RUN_FAILED", str(exc)), as_json)
+
+
+@main.command("tutor")
+@click.argument("path", type=click.Path(exists=True, file_okay=False, path_type=Path))
+@click.option(
+    "--baseline",
+    "baseline_path",
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+    default=None,
+    help="baseline sim bundle to compare against",
+)
+@click.option("--component", "component", default=None, help="only tutor one component")
+@click.option("--json", "as_json", is_flag=True)
+def tutor_cmd(
+    path: Path,
+    baseline_path: Path | None,
+    component: str | None,
+    as_json: bool,
+) -> None:
+    try:
+        _finish(tutor_mod.tutor(path, baseline_path, component), as_json)
+    except Exception as exc:
+        _finish(util.fail("tutor", "OA_INVALID", str(exc)), as_json)
 
 
 @main.command("compare")

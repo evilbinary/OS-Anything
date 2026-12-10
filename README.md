@@ -187,6 +187,10 @@ osa verify-system out/learning-os/0.1.0/host/sim
 osa compare out/learning-os/0.1.0/host/sim-baseline out/learning-os/0.1.0/host/sim \
   --component sched --workload bursty
 
+# 把差异变成一道题
+osa tutor out/learning-os/0.1.0/host/sim \
+  --baseline out/learning-os/0.1.0/host/sim-baseline
+
 # 对比 C 版与 Rust 版
 osa compare out/learning-os/0.1.0/host/sim out/learning-os-rust/0.1.0/host/sim \
   --component sched --workload bursty
