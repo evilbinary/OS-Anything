@@ -210,7 +210,7 @@ v2 再讨论：
 | provider | 架构 | 状态 |
 |---|---|---|
 | `context-x86` | x86_64 | planned |
-| `context-arm64` | arm64 | planned |
+| `context-arm64` | arm64 | experimental（QEMU virt 已验证） |
 | `context-riscv64` | riscv64 | planned |
 | `context-armv7m` | arm | planned |
 

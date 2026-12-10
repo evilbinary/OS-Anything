@@ -1,0 +1,35 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: MIT
+ * Date: 2026-12-10
+ */
+
+/* QEMU virt AArch64 entry: set stack, clear BSS, call kernel_main. */
+    .section .text.boot
+    .global _start
+    .type _start, %function
+_start:
+    ldr x0, =__stack_top
+    mov sp, x0
+
+    /* Allow unaligned normal-memory accesses (SCTLR_EL1.A = 0). */
+    mrs x0, sctlr_el1
+    bic x0, x0, #(1 << 1)
+    msr sctlr_el1, x0
+    isb
+
+    ldr x0, =__bss_start
+    ldr x1, =__bss_end
+1:
+    cmp x0, x1
+    b.hs 2f
+    str xzr, [x0], #8
+    b 1b
+2:
+    bl kernel_main
+
+3:
+    wfi
+    b 3b
+    .size _start, .-_start

@@ -165,7 +165,7 @@ compatibility:
 | `monolithic` | 内核内 | `boot-image` | function-call | planned |
 | `exokernel` | 库级 | `boot-image` | library | planned |
 | `rtos` | 静态任务 | `boot-image` | function-call | planned |
-| `baremetal` | 单地址空间 | `firmware-image` | function-call | planned |
+| `baremetal` | 单地址空间 | `firmware-image` | function-call | experimental |
 | `multikernel` | 多核消息 | `boot-image` | message-passing | planned |
 | `hypervisor` | VM | `vm-image` | vm | planned |
 | `wasm` | WASM 模块 | `wasm-bundle` | wasm-import | planned |
@@ -208,7 +208,7 @@ harness 不硬编码某个 family 的构建逻辑，而是按 `build.kind` 分�
 |---|---|---|
 | `sim-bundle` | `harness/osa/families/sim.py` | 组件二进制 + `sim.exe` dispatcher |
 | `boot-image` | `harness/osa/families/boot_image.py` | unikernel/UEFI 已实现；monolithic 等占位 |
-| `firmware-image` | `harness/osa/families/firmware_image.py` | STM32 契约已接通；构建占位 |
+| `firmware-image` | `harness/osa/families/firmware_image.py` | ARM64 QEMU virt 已实现（ELF）；STM32 仍占位 |
 
 所以：
 
@@ -331,7 +331,8 @@ OVMF + FAT(vvfat) + -serial stdio
 - `distributed`：组件跨节点，RPC 组合。
 - unikernel 的组件不能带自己的 `main()`；必须暴露可链接的 `run()` / 接口函数。
 
-`firmware-image`、`vm-image`、`wasm-bundle`、`cluster-bundle` 目前是占位 adapter，返回“未实现”。
+`firmware-image` 已支持 ARM64 QEMU virt（clang + rust-lld → ELF）；STM32 和其他 topology 仍是占位。
+`vm-image`、`wasm-bundle`、`cluster-bundle` 目前也是占位 adapter，返回“未实现”。
 STM32 当前只完成 platform / boot / driver / family / toolchain 契约和 `osa plan` 解析。
 
 组件按 `role` 分目录：`components/kernel/`、`boot/`、`runtime/`、`core/`、`services/`、`drivers/`。

@@ -1,3 +1,8 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: MIT
+# Date: 2026-12-10
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -102,6 +107,25 @@ def compose(
                     "OA_CONFLICT",
                     f"platform {platform['id']} needs boot={platform['boot']}, "
                     f"family uses boot={boot_id}",
+                )
+        elif platform.get("boot"):
+            boot_id = platform["boot"]
+            try:
+                boot = spec.load_component(root, boot_id)
+            except Exception as exc:
+                return util.fail("compose", "OA_NOT_FOUND", str(exc))
+            if boot.get("role") != "boot":
+                return util.fail(
+                    "compose",
+                    "OA_CONFLICT",
+                    f"component {boot_id} has role={boot.get('role')}, expected boot",
+                )
+            topology = (family.get("build") or {}).get("topology")
+            if topology and topology not in (boot.get("topologies") or []):
+                return util.fail(
+                    "compose",
+                    "OA_CONFLICT",
+                    f"boot component {boot_id} does not support topology={topology}",
                 )
 
         for device in platform.get("devices") or []:
@@ -267,11 +291,14 @@ def compose(
         "family": f"{family_id}@{family['version']}",
         "toolchain": f"{toolchain_id}@{toolchain['version']}",
         "platform": platform["id"] if platform else None,
+        "run": system.get("run"),
         "drivers": drivers,
         "interfaces": {iface["id"]: iface["version"] for iface in interface_docs.values()},
         "resolved": resolved,
     }
-    family_build = family.get("build") or {}
+    family_build = dict(family.get("build") or {})
+    if platform and platform.get("boot") and not family_build.get("boot"):
+        family_build["boot"] = platform["boot"]
     plan = {
         "apiVersion": "osa/v0",
         "kind": "ComposePlan",
@@ -286,6 +313,7 @@ def compose(
             if family_build.get(key)
         },
         "platform": platform,
+        "run": system.get("run"),
         "drivers": drivers,
         "components": plan_components,
         "interfaces": plan_interfaces,
@@ -383,6 +411,15 @@ def render_plan(plan: dict, system_path: Path) -> str:
         )
     else:
         lines.append("platform   -")
+
+    run_cfg = plan.get("run") or {}
+    if run_cfg:
+        run_bits = " ".join(
+            f"{key}={run_cfg[key]}"
+            for key in ("machine", "cpu", "memory", "kernel", "serial", "display")
+            if run_cfg.get(key)
+        )
+        lines.append(f"run        {run_bits}")
 
     lines.append("")
     lines.append("interfaces")

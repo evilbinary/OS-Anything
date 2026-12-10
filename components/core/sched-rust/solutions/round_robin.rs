@@ -1,3 +1,8 @@
+// OS-Anything
+// Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+// SPDX-License-Identifier: MIT
+// Date: 2026-12-10
+
 use std::sync::atomic::{AtomicI32, Ordering};
 
 #[derive(Clone, Copy)]

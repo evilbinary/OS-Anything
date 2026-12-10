@@ -1,3 +1,8 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: MIT
+# Date: 2026-12-10
+
 apiVersion: osa/v0
 kind: System
 metadata:
@@ -6,14 +11,13 @@ metadata:
   channel: edge
   description: Raspberry Pi 5 class ARM64 QEMU 组合：timer tick + sched + context 任务切换。
 
-family: unikernel@0.1
+family: baremetal@0.1
 target: qemu
 platform: raspi5-qemu
 toolchain: aarch64-none-elf
 
 components:
   sched: sched@0.1.0
-  paging: paging@0.1.0
   timer: timer@0.1.0
   context: context-arm64@0.1.0
 
@@ -22,3 +26,11 @@ policy:
 
 build:
   reproducible: true
+
+run:
+  machine: virt
+  cpu: cortex-a53
+  memory: 1G
+  kernel: firmware.elf
+  serial: stdio
+  display: none

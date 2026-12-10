@@ -1,3 +1,10 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: MIT
+ * Date: 2026-12-10
+ */
+
 #include "sched_sim.h"
 
 int strcmp(const char *a, const char *b);

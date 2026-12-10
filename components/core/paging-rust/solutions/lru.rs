@@ -1,3 +1,8 @@
+// OS-Anything
+// Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+// SPDX-License-Identifier: MIT
+// Date: 2026-12-10
+
 pub const NO_PAGE: i32 = -1;
 
 #[derive(Clone, Copy)]

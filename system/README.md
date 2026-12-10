@@ -14,7 +14,7 @@
 | `monolithic` | 内核内 | `boot-image` | function-call | planned |
 | `exokernel` | 库级 | `boot-image` | library | planned |
 | `rtos` | 静态任务 | `boot-image` | function-call | planned |
-| `baremetal` | 单地址空间 | `firmware-image` | function-call | planned |
+| `baremetal` | 单地址空间 | `firmware-image` | function-call | experimental |
 | `multikernel` | 多核消息 | `boot-image` | message-passing | planned |
 | `hypervisor` | VM | `vm-image` | vm | planned |
 | `wasm` | WASM 模块 | `wasm-bundle` | wasm-import | planned |

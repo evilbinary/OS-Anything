@@ -8,7 +8,7 @@
 | 目录 | 数量 | 内容 |
 |---|---|---|
 | `components/kernel/` | 2 | `kernel` / `timer` |
-| `components/boot/` | 5 | `boot-uefi` / `boot-multiboot` / `boot-uboot` / `boot-opensbi` / `boot-stm32` |
+| `components/boot/` | 6 | `boot-uefi` / `boot-multiboot` / `boot-uboot` / `boot-opensbi` / `boot-stm32` / `boot-arm64-virt` |
 | `components/runtime/` | 5 | `runtime-c` / `context-x86` / `context-arm64` / `context-riscv64` / `context-armv7m` |
 | `components/core/` | 4 | `sched` / `sched-rust` / `paging` / `paging-rust` |
 | `components/services/` | 24 | init、vfs、net、ai 等系统服务 |
@@ -42,10 +42,11 @@
 | `boot-uboot` | `boot/` | boot | U-Boot FIT |
 | `boot-opensbi` | `boot/` | boot | OpenSBI payload |
 | `boot-stm32` | `boot/` | boot | Cortex-M4 向量表 / Reset_Handler / linker script |
+| `boot-arm64-virt` | `boot/` | boot | QEMU virt AArch64 启动 / PL011 / linker script |
 | `timer` | `kernel/` | kernel | tick 核心；handler 绑定 sched + context |
 | `runtime-c` | `runtime/` | runtime | freestanding C runtime（mem/string） |
 | `context-x86` | `runtime/` | runtime | x86_64 协作式上下文（planned） |
-| `context-arm64` | `runtime/` | runtime | AArch64 协作式上下文（planned） |
+| `context-arm64` | `runtime/` | runtime | AArch64 协作式上下文（experimental） |
 | `context-riscv64` | `runtime/` | runtime | RISC-V 64 协作式上下文（planned） |
 | `context-armv7m` | `runtime/` | runtime | Cortex-M 协作式上下文（planned） |
 

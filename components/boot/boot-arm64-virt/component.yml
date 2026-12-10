@@ -1,0 +1,36 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: MIT
+# Date: 2026-12-10
+
+apiVersion: osa/v0
+kind: Component
+id: boot-arm64-virt
+role: boot
+version: 0.1.0
+status: experimental
+
+language: c
+targets: [qemu]
+toolchains: [aarch64-none-elf]
+
+provides: [boot.arm64-virt]
+requires: []
+
+architectures: [arm64]
+entry: elf
+topologies: [combined]
+firmware: baremetal
+artifacts: [firmware.elf, firmware.bin]
+
+implementations:
+  default:
+    source: src/startup.S
+    description: QEMU virt 的 AArch64 启动、栈/BSS 初始化和 PL011 串口
+
+build:
+  kind: arm64-virt
+  arm64:
+    sources: [src/startup.S, src/uart.c]
+    include: [include]
+    linker: linker.ld

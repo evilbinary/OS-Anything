@@ -1,12 +1,17 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: MIT
+# Date: 2026-12-10
+
 apiVersion: osa/v0
 kind: Platform
 id: raspi5-qemu
 version: 0.1.0
 arch: arm64
-firmware: uefi
-boot: boot-uefi
-acpi: true
-dtb: false
+firmware: baremetal
+boot: boot-arm64-virt
+acpi: false
+dtb: true
 cpu:
   model: cortex-a76
   smp: true

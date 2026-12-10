@@ -1,0 +1,56 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: MIT
+ * Date: 2026-12-10
+ */
+
+#include "uart.h"
+
+#define UART0_BASE 0x09000000UL
+#define UART_DR    0x00
+#define UART_FR    0x18
+#define UART_IBRD  0x24
+#define UART_FBRD  0x28
+#define UART_LCR_H 0x2C
+#define UART_CR    0x30
+
+#define UART_FR_TXFF (1u << 5)
+
+static volatile unsigned int *const uart = (volatile unsigned int *)UART0_BASE;
+
+void uart_init(void) {
+    uart[UART_CR / 4] = 0;
+    uart[UART_IBRD / 4] = 13;
+    uart[UART_FBRD / 4] = 37;
+    uart[UART_LCR_H / 4] = 0x70;
+    uart[UART_CR / 4] = 0x301;
+}
+
+void uart_putc(char c) {
+    while (uart[UART_FR / 4] & UART_FR_TXFF) {
+    }
+    uart[UART_DR / 4] = (unsigned int)(unsigned char)c;
+}
+
+void uart_puts(const char *s) {
+    while (*s) {
+        uart_putc(*s++);
+    }
+}
+
+void uart_putu(unsigned long long v) {
+    char buf[32];
+    int i = 0;
+    if (v == 0) {
+        uart_putc('0');
+        return;
+    }
+    while (v > 0 && i < (int)sizeof(buf)) {
+        buf[i++] = (char)('0' + (int)(v % 10));
+        v /= 10;
+    }
+    while (i > 0) {
+        uart_putc(buf[--i]);
+    }
+}

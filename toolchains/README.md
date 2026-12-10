@@ -8,7 +8,7 @@
 | `mainstream` | C11 | GNU Make | LVGL | 主流 C/嵌入式栈，便于外部贡献 |
 | `rust` | Rust | Cargo | Slint | 语言轴的第二选择，内存安全 |
 | `arm-none-eabi` | C11 | GNU Make | console | Cortex-M 裸机；目前只接通契约和 plan，构建待实现 |
-| `aarch64-none-elf` | C11 | GNU Make | console | ARM64 裸机；`raspi5-qemu` 使用，构建待实现 |
+| `aarch64-none-elf` | C11 | clang + rust-lld | console | ARM64 裸机；`raspi5-qemu` 已在 QEMU virt 验证 |
 | `riscv64-none-elf` | C11 | GNU Make | console | RISC-V 64 裸机；构建待实现 |
 
 前三个都是正式 preset；后面三个是 ARM/RISC-V 方向的实验 preset。区别是组件是否已经提供对应模板：

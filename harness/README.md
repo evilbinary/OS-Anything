@@ -15,7 +15,7 @@ harness/
 │  ├─ families/
 │  │  ├─ sim.py          # sim-bundle：组件二进制 + launcher
 │  │  ├─ boot_image.py   # boot-image：unikernel UEFI 已实现；其他 topology 占位
-│  │  ├─ firmware_image.py # firmware-image：STM32 契约，构建占位
+│  │  ├─ firmware_image.py # firmware-image：ARM64 QEMU virt 已实现；STM32 占位
 │  │  ├─ vm_image.py     # vm-image：占位
 │  │  ├─ wasm_bundle.py  # wasm-bundle：占位
 │  │  ├─ cluster_bundle.py # cluster-bundle：占位
@@ -60,7 +60,7 @@ PYTHONPATH=harness python -m osa doctor
 - `run` / `verify` / `status` / `hint` / `explain` / `diff`
 - `plan`：只解析 profile 并打印 target/family/platform/组件/驱动关联，不写文件
 - `compose`：校验 + plan + `system.lock.yml`
-- `compose --build`：按 `family.build.kind` 分发；`sim-bundle` → 组件二进制 + `sim.exe`，`boot-image` → UEFI 镜像，`firmware-image` 占位
+- `compose --build`：按 `family.build.kind` 分发；`sim-bundle` → 组件二进制 + `sim.exe`，`boot-image` → UEFI 镜像，`firmware-image` → ARM64 QEMU ELF（STM32 占位）
 - `run-system`：读 `sim/manifest.yml`，运行构建好的组件
 - `verify-system`：对 bundle 跑完整 teaching verify suites，写 `sim/verify.json`
 - `compare`：同 workload 对比两个 bundle 的指标

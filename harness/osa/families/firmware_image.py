@@ -1,8 +1,123 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: MIT
+# Date: 2026-12-10
+
 from __future__ import annotations
 
+import os
+import shutil
+import subprocess
 from pathlib import Path
 
+from .. import builder, spec, util
 from .stub import not_implemented
+
+CFLAGS = [
+    "--target=aarch64-none-elf",
+    "-march=armv8-a",
+    "-ffreestanding",
+    "-fno-stack-protector",
+    "-fno-builtin",
+    "-fno-pic",
+    "-mgeneral-regs-only",
+    "-fno-asynchronous-unwind-tables",
+    "-O2",
+]
+
+EXTRA_BIN = [
+    Path(r"E:\soft\msys2\ucrt64\bin"),
+    Path(r"C:\msys64\ucrt64\bin"),
+    Path(r"E:\soft\msys2\mingw64\bin"),
+    Path(r"C:\msys64\mingw64\bin"),
+]
+
+
+def _split_ref(ref: str) -> str:
+    return ref.split("@", 1)[0].rstrip("/").rsplit("/", 1)[-1]
+
+
+def _which(env: dict, name: str) -> str | None:
+    found = shutil.which(name, path=env.get("PATH", ""))
+    if found:
+        return found
+    for directory in EXTRA_BIN:
+        for candidate in (directory / name, directory / f"{name}.exe"):
+            if candidate.is_file():
+                return str(candidate)
+    return None
+
+
+def _find_rust_lld(env: dict) -> str | None:
+    found = shutil.which("rust-lld", path=env.get("PATH", ""))
+    if found:
+        return found
+    home = Path.home()
+    for pattern in (
+        ".rustup/toolchains/*/lib/rustlib/*/bin/rust-lld.exe",
+        ".rustup/toolchains/*/lib/rustlib/*/bin/rust-lld",
+    ):
+        for candidate in home.glob(pattern):
+            if candidate.is_file():
+                return str(candidate)
+    return None
+
+
+def _add_bin_paths(env: dict) -> dict:
+    env = dict(env)
+    parts = [str(p) for p in EXTRA_BIN if p.is_dir()]
+    parts.append(env.get("PATH", ""))
+    env["PATH"] = os.pathsep.join(parts)
+    return env
+
+
+def _unique(paths: list[Path]) -> list[Path]:
+    seen = set()
+    out = []
+    for path in paths:
+        key = path.resolve()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(path)
+    return out
+
+
+def _write_run_scripts(image_dir: Path, qemu: str, run_cfg: dict) -> str:
+    machine = run_cfg.get("machine", "virt")
+    cpu = run_cfg.get("cpu", "cortex-a53")
+    memory = run_cfg.get("memory", "1G")
+    kernel = run_cfg.get("kernel", "firmware.elf")
+    serial = run_cfg.get("serial", "stdio")
+    display = run_cfg.get("display", "none")
+    extra = " ".join(run_cfg.get("extra_args") or [])
+
+    qemu_s = qemu.replace("\\", "/")
+    sh = image_dir / "run-qemu.sh"
+    sh.write_text(
+        "#!/usr/bin/env sh\n"
+        'DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"\n'
+        'if command -v cygpath >/dev/null 2>&1; then\n'
+        '  DIR="$(cygpath -w "$DIR")"\n'
+        "fi\n"
+        f'exec "{qemu_s}" -M {machine} -cpu {cpu} -m {memory} \\\n'
+        f'  -kernel "$DIR/{kernel}" \\\n'
+        f"  -serial {serial} -display {display} -no-reboot"
+        + (f" {extra}" if extra else "")
+        + "\n",
+        encoding="utf-8",
+    )
+    cmd = image_dir / "run-qemu.cmd"
+    cmd.write_text(
+        "@echo off\r\n"
+        f'"{qemu}" -M {machine} -cpu {cpu} -m {memory} '
+        f'-kernel "%~dp0{kernel}" '
+        f"-serial {serial} -display {display} -no-reboot"
+        + (f" {extra}" if extra else "")
+        + "\r\n",
+        encoding="utf-8",
+    )
+    return "run-qemu.cmd" if os.name == "nt" else "run-qemu.sh"
 
 
 def build(
@@ -14,4 +129,224 @@ def build(
     out_dir: Path,
     implementation_name: str = "default",
 ) -> dict:
-    return not_implemented("firmware-image", family)
+    root = Path(root)
+    out_dir = Path(out_dir)
+
+    platform = plan.get("platform") or {}
+    if platform.get("arch") != "arm64":
+        return _error(
+            "firmware-image currently builds arm64 QEMU images only; "
+            f"platform {platform.get('id')} is {platform.get('arch')}"
+        )
+
+    boot_ref = (
+        (family.get("build") or {}).get("boot")
+        or family.get("boot")
+        or platform.get("boot")
+    )
+    if not boot_ref:
+        return not_implemented("firmware-image", family)
+    boot_id = _split_ref(boot_ref)
+
+    try:
+        boot = spec.load_component(root, boot_id)
+    except Exception as exc:
+        return _error(str(exc))
+
+    if boot.get("role") != "boot":
+        return _error(f"component {boot_id} has role={boot.get('role')}, expected boot")
+
+    boot_build = (boot.get("build") or {}).get("arm64")
+    if not boot_build:
+        return not_implemented("firmware-image", family)
+
+    boot_dir = spec.component_dir(root, boot_id)
+    linker = boot_dir / boot_build.get("linker", "linker.ld")
+    if not linker.is_file():
+        return _error(f"boot linker script not found: {linker}")
+
+    template = (system.get("build") or {}).get("template")
+    if template:
+        template_path = root / template
+    else:
+        template_path = (
+            root / "system" / "families" / family["id"] / "templates" / "main.c"
+        )
+    if not template_path.is_file():
+        return _error(f"firmware template not found: {template_path}")
+
+    sources: list[Path] = [template_path]
+    includes: list[Path] = []
+
+    boot_impl = (boot.get("implementations") or {}).get(implementation_name)
+    if not boot_impl:
+        return _error(f"component {boot_id} has no implementation={implementation_name}")
+    sources.append(boot_dir / boot_impl["source"])
+    sources.extend(boot_dir / src for src in boot_build.get("sources") or [])
+    includes.extend(boot_dir / inc for inc in boot_build.get("include") or [])
+
+    built = 0
+    for key, info in (plan.get("components") or {}).items():
+        component_id = Path(info["source"]).name
+        component_path = root / info["source"]
+        if not (component_path / "component.yml").is_file():
+            component_path = spec.component_dir(root, component_id)
+        component = spec.load_component(root, component_id)
+
+        if component.get("language") != "c":
+            return _error(f"firmware-image supports C components only: {component_id}")
+
+        implementations = component.get("implementations") or {}
+        impl = implementations.get(implementation_name)
+        if not impl:
+            return _error(
+                f"component {component_id} has no implementation={implementation_name}"
+            )
+
+        build_meta = component.get("build") or {}
+        arm64 = build_meta.get("arm64") or {}
+        sources.append(component_path / impl["source"])
+        sources.extend(component_path / src for src in arm64.get("sources") or [])
+        includes.extend(component_path / inc for inc in arm64.get("include") or [])
+        includes.extend(component_path / inc for inc in build_meta.get("include") or [])
+        if not arm64.get("include") and not build_meta.get("include"):
+            includes.extend(
+                component_path / inc
+                for inc in (build_meta.get("unikernel") or {}).get("include") or []
+            )
+        built += 1
+
+    runtime_id = (family.get("build") or {}).get("runtime") or "runtime-c"
+    runtime = spec.load_component(root, runtime_id)
+    runtime_impl = (runtime.get("implementations") or {}).get(implementation_name)
+    if not runtime_impl:
+        return _error(f"component {runtime_id} has no implementation={implementation_name}")
+    runtime_dir = spec.component_dir(root, runtime_id)
+    sources.append(runtime_dir / runtime_impl["source"])
+    runtime_build = runtime.get("build") or {}
+    includes.extend(runtime_dir / inc for inc in runtime_build.get("include") or [])
+    includes.extend(
+        runtime_dir / inc
+        for inc in (runtime_build.get("arm64") or {}).get("include") or []
+    )
+
+    sources = _unique([s for s in sources if s.is_file()])
+    includes = _unique([i for i in includes if i.is_dir()])
+
+    env = _add_bin_paths(builder.build_env(out_dir))
+    clang = _which(env, "clang")
+    lld = _which(env, "ld.lld")
+    rust_lld = _find_rust_lld(env)
+    objcopy = _which(env, "llvm-objcopy")
+    if not clang or (not rust_lld and not lld):
+        return _error(
+            "clang + an ELF-capable lld not found; install LLVM and rust-lld"
+        )
+
+    build_dir = out_dir / "build"
+    build_dir.mkdir(parents=True, exist_ok=True)
+    image_dir = out_dir / "image"
+    image_dir.mkdir(parents=True, exist_ok=True)
+    elf = image_dir / "firmware.elf"
+    bin_path = image_dir / "firmware.bin"
+    log_path = image_dir / "build.log"
+
+    log: list[str] = []
+    objects: list[Path] = []
+    for index, source in enumerate(sources):
+        obj = build_dir / f"{index:02d}-{source.stem}.o"
+        command = [clang, *CFLAGS]
+        for include in includes:
+            command += ["-I", str(include)]
+        command += ["-c", str(source), "-o", str(obj)]
+        proc = subprocess.run(command, cwd=out_dir, capture_output=True, text=True, env=env)
+        log.append("$ " + " ".join(command))
+        log.append((proc.stdout or "") + (proc.stderr or ""))
+        if proc.returncode != 0:
+            log_path.write_text("\n".join(log), encoding="utf-8")
+            return _error(f"AArch64 compile failed: {source.name}", log_path=str(log_path))
+        objects.append(obj)
+
+    if rust_lld:
+        link_command = [
+            rust_lld,
+            "-flavor",
+            "gnu",
+            "-T",
+            str(linker),
+            "-o",
+            str(elf),
+            *[str(o) for o in objects],
+        ]
+    else:
+        link_command = [lld, "-T", str(linker), "-o", str(elf), *[str(o) for o in objects]]
+    proc = subprocess.run(link_command, cwd=out_dir, capture_output=True, text=True, env=env)
+    log.append("$ " + " ".join(link_command))
+    log.append((proc.stdout or "") + (proc.stderr or ""))
+    if proc.returncode != 0:
+        log_path.write_text("\n".join(log), encoding="utf-8")
+        return _error("AArch64 link failed", log_path=str(log_path))
+
+    if objcopy:
+        proc = subprocess.run(
+            [objcopy, "-O", "binary", str(elf), str(bin_path)],
+            cwd=out_dir,
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        log.append("$ " + " ".join([objcopy, "-O", "binary", str(elf), str(bin_path)]))
+        log.append((proc.stdout or "") + (proc.stderr or ""))
+    log_path.write_text("\n".join(log), encoding="utf-8")
+
+    qemu = _which(env, "qemu-system-aarch64") or "qemu-system-aarch64"
+    run_cfg = system.get("run") or {}
+    kernel_name = run_cfg.get("kernel", "firmware.elf")
+    if kernel_name != "firmware.elf":
+        shutil.copyfile(elf, image_dir / kernel_name)
+    run_script = _write_run_scripts(image_dir, qemu, run_cfg)
+
+    manifest = {
+        "apiVersion": "osa/v0",
+        "kind": "FirmwareImage",
+        "system": system["metadata"]["name"],
+        "version": system["metadata"]["version"],
+        "target": system["target"],
+        "family": plan["family"],
+        "toolchain": plan["toolchain"],
+        "platform": platform.get("id"),
+        "arch": platform.get("arch"),
+        "boot": boot_id,
+        "topology": (family.get("build") or {}).get("topology"),
+        "image": kernel_name,
+        "binary": "firmware.bin",
+        "run": run_script,
+        "run_config": run_cfg,
+        "built": built,
+    }
+    manifest_path = image_dir / "manifest.yml"
+    util.save_yaml(manifest_path, manifest)
+
+    return {
+        "ok": True,
+        "built": built,
+        "skipped": 0,
+        "errors": [],
+        "manifest": manifest,
+        "manifest_path": str(manifest_path),
+        "image_dir": str(image_dir),
+        "launcher": None,
+    }
+
+
+def _error(message: str, log_path: str | None = None) -> dict:
+    return {
+        "ok": False,
+        "built": 0,
+        "skipped": 0,
+        "errors": [message],
+        "manifest": {},
+        "manifest_path": None,
+        "image_dir": None,
+        "log": log_path,
+    }

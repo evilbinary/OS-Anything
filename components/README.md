@@ -75,12 +75,13 @@ teaching:
 | `boot-uboot` | `boot.uboot` | 否 | `role: boot`，FIT |
 | `boot-opensbi` | `boot.opensbi` | 否 | `role: boot`，SBI payload |
 | `boot-stm32` | `boot.stm32` | 否 | `role: boot`，Cortex-M4 向量表 / linker script |
+| `boot-arm64-virt` | `boot.arm64-virt` | 否 | `role: boot`，QEMU virt AArch64 启动 / PL011 |
 | `usart-stm32` | `console.v1` | 否 | `role: driver`，USART2 |
 | `gpio-stm32` | `gpio.v1` | 否 | `role: driver`，GPIOA |
 | `runtime-c` | `runtime.c.v1` | 否 | `role: runtime`，freestanding C runtime |
 | `timer` | `timer.v1` | 否 | `role: kernel`，tick 核心 |
 | `context-x86` | `context.v1` | 否 | `role: runtime`，x86_64 上下文（planned） |
-| `context-arm64` | `context.v1` | 否 | `role: runtime`，AArch64 上下文（planned） |
+| `context-arm64` | `context.v1` | 否 | `role: runtime`，AArch64 上下文（experimental） |
 | `context-riscv64` | `context.v1` | 否 | `role: runtime`，RISC-V 64 上下文（planned） |
 | `context-armv7m` | `context.v1` | 否 | `role: runtime`，Cortex-M 上下文（planned） |
 

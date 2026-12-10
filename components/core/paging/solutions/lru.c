@@ -1,3 +1,10 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: MIT
+ * Date: 2026-12-10
+ */
+
 #include "vm.h"
 
 void vm_init(oa_vm_t *vm, int n_pages, int n_frames) {

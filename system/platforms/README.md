@@ -42,7 +42,7 @@ profile.platform = qemu-q35
 | `rpi5` | arm64 | U-Boot | `boot-uboot` | MMC / USB HID |
 | `visionfive2` | riscv64 | OpenSBI | `boot-opensbi` | MMC / USB HID |
 | `stm32f407` | arm | baremetal | `boot-stm32` | USART2 / GPIOA |
-| `raspi5-qemu` | arm64 | UEFI | `boot-uefi` | MMC / USB HID |
+| `raspi5-qemu` | arm64 | baremetal | `boot-arm64-virt` | MMC / USB HID（QEMU 无 raspi5 机器模型，用 `-M virt`） |
 
 ## 驱动匹配
 

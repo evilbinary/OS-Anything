@@ -1,21 +1,27 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: MIT
+# Date: 2026-12-10
+
 apiVersion: osa/v0
 kind: SystemFamily
 id: baremetal
 version: 0.1.0
-status: planned
+status: experimental
 
-boot: boot-stm32
 abi: oa-mcu.v1
-targets: [metal]
+targets: [metal, qemu]
 
 interfaces:
   console: console.v1
+  sched: sched.v1
+  timer: timer.v1
+  context: context.v1
 
-toolchains: [arm-none-eabi]
+toolchains: [arm-none-eabi, aarch64-none-elf]
 
 build:
   kind: firmware-image
-  boot: boot-stm32
   runtime: runtime-c
   topology: combined
   wiring: function-call

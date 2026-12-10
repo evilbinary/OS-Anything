@@ -1,3 +1,8 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: MIT
+# Date: 2026-12-10
+
 project("paging", version="0.1.0", desc="OS-Anything paging seed")
 
 # Windows/MinGW: link with gcc instead of raw ld.

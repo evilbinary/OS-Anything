@@ -1,3 +1,10 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: MIT
+ * Date: 2026-12-10
+ */
+
 /* Minimal Cortex-M4 startup for STM32F407 (planned, not built yet). */
 #include <stdint.h>
 

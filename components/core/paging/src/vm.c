@@ -1,4 +1,11 @@
 /*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: MIT
+ * Date: 2026-12-10
+ */
+
+/*
  * vm.c -- 这是你要改的文件。
  *
  * 当前实现：FIFO。

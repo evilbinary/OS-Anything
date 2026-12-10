@@ -1,3 +1,10 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: MIT
+ * Date: 2026-12-10
+ */
+
 #ifndef OA_SCHED_H
 #define OA_SCHED_H
 
@@ -9,7 +16,7 @@ typedef struct {
     int started;
     int first_run;
     int completion;
-} oa_task_t;
+} __attribute__((aligned(8))) oa_task_t;
 
 void sched_init(oa_task_t *tasks, int n);
 int  sched_pick_next(int now, int current);

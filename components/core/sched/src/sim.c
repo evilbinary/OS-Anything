@@ -1,3 +1,10 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: MIT
+ * Date: 2026-12-10
+ */
+
 #include "sched_sim.h"
 
 static int cmp_double(const void *a, const void *b) {

@@ -91,7 +91,7 @@ OS-Anything/
 │     └─ microkernel/       # 真能力制微内核
 ├─ components/
 │  ├─ kernel/               # kernel / timer
-│  ├─ boot/                 # boot-uefi / multiboot / uboot / opensbi / stm32
+│  ├─ boot/                 # boot-uefi / multiboot / uboot / opensbi / stm32 / arm64-virt
 │  ├─ runtime/              # runtime-c / context-x86 / context-arm64 / ...
 │  ├─ core/                 # sched / paging（C + Rust，可教学）
 │  ├─ services/             # init / vfs / net / ai / ... 共 24 个
@@ -140,9 +140,9 @@ Tutor 不强制线性；同一个系统可以逐层深入。
 - **3 个核心 family**：`sim`（stable）、`unikernel`（experimental）、`microkernel`（experimental）
 - **8 个 planned family**：`monolithic`、`exokernel`、`rtos`、`baremetal`、`multikernel`、`hypervisor`、`wasm`、`distributed`
 - **4 个领域组件**：`sched`（C）、`sched-rust`（Rust）、`paging`（C）、`paging-rust`（Rust）
-- **5 个 boot 组件**：`boot-uefi`、`boot-multiboot`、`boot-uboot`、`boot-opensbi`、`boot-stm32`（`role: boot`）
+- **6 个 boot 组件**：`boot-uefi`、`boot-multiboot`、`boot-uboot`、`boot-opensbi`、`boot-stm32`、`boot-arm64-virt`（`role: boot`）
 - **runtime-c**：freestanding C runtime（`role: runtime`）
-- **context providers**：`context-x86`、`context-arm64`、`context-riscv64`、`context-armv7m`（planned）
+- **context providers**：`context-arm64`（experimental，QEMU virt 已验证）、`context-x86` / `context-riscv64` / `context-armv7m`（planned）
 - **timer**：`timer.v1` tick 核心，handler 可绑定 sched + context
 - **7 个接口**：`sched.v1`、`vm.paging.v1`、`block.v1`、`fs.v1`、`console.v1`、`context.v1`、`timer.v1`（YAML 定义）
 - **1 条链路**：`init → build → verify → status → hint → diff → explain`
