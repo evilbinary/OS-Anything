@@ -42,6 +42,7 @@
 | 单入口 launcher（C） | `sim.exe list` / `sim.exe sched ...` | sched/paging 可分发 |
 | 单入口 launcher（Rust） | `sim.exe list` / `sim.exe paging ...` | sched-rust/paging-rust 可分发 |
 | 单入口 launcher（baseline） | `sim-baseline/sim.exe sched ...` | 运行 baseline FIFO |
+| family adapter | `compose --build` 按 `family.build.kind` 分发 | `sim-bundle` ok；`boot-image` 占位 |
 | Rust 系统构建 | `osa compose profiles/learning-os-rust/system.yml --build` | built 2：`sched-rust` + `paging-rust` |
 | Rust 系统运行 | `osa run-system out/learning-os-rust/0.1.0/host/sim` | sched + paging 都 ok |
 | 不兼容拒绝 | `osa compose ... --toolchain rust` | `OA_CONFLICT`，exit 7 |
@@ -69,6 +70,7 @@ python -m osa explain --json
 ## 已知限制
 
 - `compose --build` 产出的是 **sim bundle** + `sim.exe` 单入口 dispatcher，还不是单地址空间链接。
+- `family.build.kind=boot-image` 的 adapter 目前是占位，还没生成 qemu/metal 镜像。
 - 接口已用 YAML 定义，但还没有生成 C 头文件 / Rust trait。
 - `rust` toolchain 已跑通 `sched-rust` 与 `paging-rust`；目前只支持 `host`。
 - 没有 REPL、MCP server、`osa compare`。

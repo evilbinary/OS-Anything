@@ -16,6 +16,11 @@ interfaces:
 toolchains: [native]
 # rust: ABI 绑定 + no_std runtime 就绪后再加入
 
+build:
+  kind: boot-image
+  boot: uefi
+  wiring: ipc
+
 constraints:
   mmu: required
   smp: optional

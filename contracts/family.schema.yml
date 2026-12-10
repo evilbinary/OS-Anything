@@ -13,6 +13,7 @@ required:
   - boot
   - targets
   - interfaces
+  - build
 properties:
   apiVersion:
     const: osa/v0
@@ -43,6 +44,22 @@ properties:
     description: 这个 family 能接受哪些工具链预设。
     items:
       type: string
+  build:
+    type: object
+    additionalProperties: false
+    required: [kind]
+    description: 这个 family 自己的构建/接线语义。
+    properties:
+      kind:
+        enum: [sim-bundle, boot-image]
+      launcher:
+        enum: [dispatcher]
+      layout:
+        enum: [component-binaries]
+      boot:
+        enum: [uefi, uboot, opensbi]
+      wiring:
+        enum: [ipc, function-call]
   constraints:
     type: object
     additionalProperties: true

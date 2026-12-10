@@ -157,24 +157,57 @@ compatibility:
 
 ## 5. Family：多个实现
 
-| family | 启动 | 隔离 | 适合 | 状态 |
-|---|---|---|---|---|
-| `sim` | host | 无/模拟 | 学概念、确定性验证 | v0.1 |
-| `microkernel` | UEFI/QEMU | 能力 + 地址空间 | 真机、IPC、驱动 | v0.1 |
-| `monolithic` | UEFI | 内核态 | 性能/兼容 | 以后 |
-| `unikernel` | QEMU/云 | 单地址空间 | 嵌入式/云 | 以后 |
-| `rtos` | 裸机 | 任务优先级 | 控制/机器人 | 以后 |
+| family | 启动 | build.kind | 状态 |
+|---|---|---|---|
+| `sim` | host | `sim-bundle` | 组件二进制 + `sim.exe` dispatcher |
+| `microkernel` | UEFI/QEMU | `boot-image` | init + service manager + boot image（占位） |
+| `monolithic` | UEFI | — | 以后 |
+| `unikernel` | QEMU/云 | `boot-image` | 以后 |
+| `rtos` | 裸机 | `boot-image` | 以后 |
 
 每个 family 提供：
 
 ```
 system/families/<id>/
-├─ family.yml        # abi / boot / targets / interfaces
+├─ family.yml        # abi / boot / targets / interfaces / build
 ├─ README.md         # 设计取舍、适用场景
 └─ ...               # boot/kernel/servers/apps，按需生长
 ```
 
 **不要一开始做五个 family。** 先 `sim` + `microkernel`，contract 稳定后再加。
+
+### 5.1 build.kind：family 决定怎么接线
+
+`family.yml` 不只声明接口，还声明**怎么构建/接线**：
+
+```yaml
+# sim
+build:
+  kind: sim-bundle
+  launcher: dispatcher
+  layout: component-binaries
+```
+
+```yaml
+# microkernel
+build:
+  kind: boot-image
+  boot: uefi
+  wiring: ipc
+```
+
+harness 不硬编码某个 family 的构建逻辑，而是按 `build.kind` 分发：
+
+| kind | adapter | 产物 |
+|---|---|---|
+| `sim-bundle` | `harness/osa/families/sim.py` | 组件二进制 + `sim.exe` dispatcher |
+| `boot-image` | `harness/osa/families/boot_image.py` | bootable image（占位，未实现） |
+
+所以：
+
+- `sim` family 的 dispatcher/launcher 是 **family 语义**，不是 harness 特例；
+- `microkernel` family 将来产出的是 boot image，由 `init` + service manager 接管；
+- 新增 family 时，写 `family.yml` + 对应 adapter，而不是改 `system_builder.py`。
 
 ---
 
@@ -198,8 +231,8 @@ version: 0.1.0
 language: c
 build:
   system: yymake
-  command: ya -b
-  test: ya -t
+  command: ya -b {target}
+  test: ya -b {target}
 ui:
   framework: yui
   entry: ui/main.json

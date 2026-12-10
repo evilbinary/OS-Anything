@@ -14,6 +14,11 @@ interfaces:
 
 toolchains: [native, mainstream, rust]
 
+build:
+  kind: sim-bundle
+  launcher: dispatcher
+  layout: component-binaries
+
 constraints:
   mmu: emulated
   smp: single

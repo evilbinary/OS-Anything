@@ -235,8 +235,14 @@ def compose(
 
     build_result = None
     if do_build:
-        build_result = system_builder.build_sim(
-            root, system, plan, toolchain, out_dir, implementation_name=implementation
+        build_result = system_builder.build_system(
+            root,
+            family,
+            system,
+            plan,
+            toolchain,
+            out_dir,
+            implementation_name=implementation,
         )
 
     summary = (

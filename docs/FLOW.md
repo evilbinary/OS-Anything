@@ -202,6 +202,7 @@ osa compose profiles/learning-os/system.yml --build
 1. **加载 family**：`system/families/sim/family.yml`
    - `interfaces: { sched: sched.v1, paging: vm.paging.v1 }`
    - `toolchains: [native, mainstream]`
+   - `build.kind: sim-bundle` → 选 sim adapter
    - 逐个加载 `system/shared/abi/<id>.yml`，校验接口定义
 2. **选择 toolchain**：`toolchain: native`
    - 加载 `toolchains/native/toolchain.yml`（C11 + yymake + YUI）
@@ -216,7 +217,7 @@ osa compose profiles/learning-os/system.yml --build
    - `sim`：模块链接进一个进程，直接调 vtable；
    - `microkernel`：每个 component 变成服务，生成 IPC 端点与能力授予。
 8. **写 lock**：`out/learning-os/0.1.0/host/system.lock.yml`
-9. **`--build`（sim）**：对每个有 selected implementation 的组件：
+9. **`--build`（sim）**：按 `family.build.kind` 选 adapter（当前 `sim-bundle`）：
    - `--implementation default`（默认）或 `--implementation baseline`
    - 复制到 `out/.../build/<component>-<impl>/`
    - 用选中实现覆盖 `baseline`
