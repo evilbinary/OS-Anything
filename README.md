@@ -32,6 +32,117 @@ OS-Anything 不是“一个 OS”，而是一套 **OS 定义与教学平台**：
 
 详细拆解见 [docs/FLOW.md](docs/FLOW.md)。
 
+### 具体例子
+
+#### 例 1：现在能跑（raspi5-qemu）
+
+用户意图：让 raspi5-qemu 跑一个能打印任务切换的内核。
+
+```bash
+osa plan profiles/raspi5-qemu/system.yml
+osa compose profiles/raspi5-qemu/system.yml --build
+sh out/raspi5-qemu/0.1.0/qemu/image/run-qemu.sh
+```
+
+实际输出：
+
+```
+[oa] arm64 virt kernel
+[oa] pmm ok, free pages=32740
+[oa] mmu ok, translate=1073848320
+[oa] timer IRQ 4 Hz, scheduling A/B
+[A] tick 1
+[B] tick 2
+[A] tick 3
+...
+[oa] done
+```
+
+这条链路已经闭合：
+
+```
+profile
+  → baremetal family
+  → cpu / pmm / mmu / exception / irq / gic-v2 / timer-arm-generic / timer / sched
+  → firmware.elf
+  → QEMU virt,gic-version=2
+  → 串口证据
+```
+
+#### 例 2：目标形态（raspi5 上的 LLVM 推理应用）
+
+用户一句话：
+
+> 我要给 raspi5 做一个 LLVM 推理应用：读模型、跑推理、串口打印 token。
+
+Agent 会把它拆成“内核 + 存储 + 推理服务 + app”：
+
+| 层 | 目标组件 | 当前状态 |
+|---|---|---|
+| CPU / 中断 | `cpu-arm64`、`exception-arm64`、`irq`、`gic-v2` | 已跑通 |
+| 内存 | `pmm`、`mmu-arm64` | 已跑通（identity mapping） |
+| 任务/时间 | `sched`、`timer`、`timer-arm-generic` | 已跑通 |
+| 控制台 | `console` | planned |
+| 存储 | `virtio-blk`、`oafs`、`vfs`、`device`、`init`、`kernel` | planned |
+| 推理 | `ai`、`policy`、`llm` | planned |
+| 应用 | `apps: [llm-infer]`（模型加载 + tokenizer + 推理循环） | 待建 |
+| 运行时 | LLVM/MLIR 或 llama.cpp 编进 app | 待接 |
+
+目标 profile 的组件清单（**目标形态，不是当前可直接 compose 的版本**）：
+
+```yaml
+metadata:
+  name: raspi5-llm
+family: baremetal@0.1
+target: qemu
+platform: raspi5-qemu
+toolchain: aarch64-none-elf
+
+components:
+  # 已跑通的内核/硬件层
+  cpu: cpu-arm64@0.1.0
+  pmm: pmm@0.1.0
+  mmu: mmu-arm64@0.1.0
+  exception: exception-arm64@0.1.0
+  irq: irq@0.1.0
+  intc: gic-v2@0.1.0
+  timerh: timer-arm-generic@0.1.0
+  sched: sched@0.1.0
+  timer: timer@0.1.0
+
+  # 目标层（planned）
+  kernel: kernel@0.1.0
+  init: init@0.1.0
+  policy: policy@0.1.0
+  ai: ai@0.1.0
+  llm: llm@0.1.0
+  device: device@0.1.0
+  vfs: vfs@0.1.0
+  oafs: oafs@0.1.0
+  block: virtio-blk@0.1.0
+  console: console@0.1.0
+
+apps: [llm-infer]
+
+run:
+  machine: "virt,gic-version=2"
+  cpu: cortex-a53
+  memory: 1G
+  kernel: firmware.elf
+  serial: stdio
+  display: none
+```
+
+要让它真正跑起来，还缺：
+
+1. `baremetal` family 增加 `kernel` / `init` / `device` / `vfs` / `fs` / `block` / `console` / `ai` / `llm` / `policy` 的 interface 槽位；
+2. 补 `llm` / `ai` / `policy` / `oafs` / `vfs` / `device` / `init` / `kernel` 的实现；
+3. 加模型加载器、tokenizer 和 LLVM/MLIR（或 llama.cpp）运行时；
+4. 用 `virtio-blk` + `oafs` 从镜像里读模型；
+5. 把 QEMU virt 验证推进到真实 Pi 5。
+
+一句话：**现在能跑“内核 + 内存 + 定时器抢占”；LLVM 推理是下一个系统级目标，不是当前已实现能力。**
+
 ---
 
 ## 为什么是 family matrix，不是一棵最小树
