@@ -267,9 +267,10 @@ policy:
 5. `requires` 是否都有 provider；
 6. ABI major 是否一致；
 7. 一个接口是否只有一个 provider（v0.1）；
-8. 生成 glue、lock、build、verify。
+8. 写 lock；`--build` 为 sim family 生成 component bundle。
 
-> v0.1 的 `compose` 只做到 **校验 + plan + lock**；glue/build/集成验证是下一步。
+> v0.1 的 `--build` 是 **sim bundle**：每个有 `implementations.default` 的组件单独构建并跑 smoke；
+> 没有 default 的组件明确 skip；单体内核链接和 qemu/metal 镜像还没实现。
 
 失败时不静默替换；给出冲突双方与替代方案。
 
@@ -286,7 +287,7 @@ policy:
 | 循环 | `build` / `run` / `verify` | builder / runner / verifier |
 | 教学 | `status` / `hint` / `explain` | teach |
 | 变更 | `diff` | 文件对比 |
-| 组装 | `compose` | 校验 + plan + lock（v0.1） |
+| 组装 | `compose` | 校验 + plan + lock；`--build` → sim bundle |
 | 比较 | `compare` | 计划中 |
 | 分发 | `publish` / `install` | hub（v0.5） |
 

@@ -10,7 +10,8 @@ harness/
 │  ├─ runner.py          # 运行二进制，采集 JSON 指标
 │  ├─ verifier.py        # 读 verify suites，产出 verify.json
 │  ├─ hints.py           # 三级提示 + explain
-│  ├─ compose.py         # family + components → plan + lock（v0.1）
+│  ├─ compose.py         # family + components → plan + lock
+│  ├─ system_builder.py  # sim bundle：default 实现 → out/.../sim/
 │  ├─ spec.py            # YAML 加载 / JSON Schema 校验
 │  ├─ util.py            # YAML、state、run_id、binary 查找
 │  ├─ __init__.py
@@ -44,11 +45,12 @@ PYTHONPATH=harness python -m osa doctor
 - `init`（native / mainstream）
 - `build`（yymake / make）
 - `run` / `verify` / `status` / `hint` / `explain` / `diff`
-- `compose`：校验 + plan + `system.lock.yml`（真正的 glue/build 是下一步）
+- `compose`：校验 + plan + `system.lock.yml`
+- `compose --build`：sim bundle（每个 default 实现单独构建 + smoke）
 
 ## 未实现
 
 - REPL、MCP server
-- `compose` 的实际构建与集成验证
+- 单体内核链接 / qemu / metal 镜像
 - `paging` 组件的实现
 - Rust seed 模板

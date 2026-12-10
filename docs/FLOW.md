@@ -216,18 +216,23 @@ osa compose profiles/learning-os/system.yml
    - `sim`：模块链接进一个进程，直接调 vtable；
    - `microkernel`：每个 component 变成服务，生成 IPC 端点与能力授予。
 8. **写 lock**：`out/learning-os/0.1.0/host/system.lock.yml`
-9. **v0.1 到这里**：`compose` 产出 `plan.yml` + `system.lock.yml`；
-   真正的 glue/build/集成验证是下一步。
-10. **后续**：按 family 生成接线，构建，跑 `osa verify --system`，输出镜像/可执行文件 + 报告
+9. **`--build`（sim）**：对每个有 `implementations.default` 的组件：
+   - 复制到 `out/.../build/<component>/`
+   - 用 `default` 覆盖 `baseline`
+   - 按 toolchain 构建
+   - 复制二进制到 `out/.../sim/<component>/`
+   - 跑一次 smoke（第一个 verify suite）
+10. **输出**：`plan.yml`、`system.lock.yml`、`sim/manifest.yml`、`sim/<component>/<binary>`
+11. **没有 default 的组件**（当前 `paging`）明确 skip，不拿 baseline 充数。
 
 ### 2.3 跑起来
 
 ```bash
-osa run out/learning-os/0.1.0/host
-# sim: 直接跑组合后的模拟器
-# qemu: 启动镜像，抓串口
-# metal: 刷机/启动真机（需审批）
+out/learning-os/0.1.0/host/sim/sched/sched.exe \
+  --workload bursty --seed 1 --json
 ```
+
+`sim/manifest.yml` 记录了每个组件的实现、二进制和 smoke 结果。
 
 ### 2.4 lock 长什么样
 

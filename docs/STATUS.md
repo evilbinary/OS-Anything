@@ -23,6 +23,8 @@
 | 构建（make） | `osa init ... --toolchain mainstream` + `osa build` | `build/sched.exe` |
 | 基线验证（make） | `osa verify` | **1/4**，exit 5 |
 | 组装 | `osa compose profiles/learning-os/system.yml` | plan（含接口）+ `system.lock.yml` |
+| sim 构建（native） | `osa compose ... --build` | `sim/sched/sched.exe`（default），`paging` skip |
+| sim 构建（make） | `osa compose ... --toolchain mainstream --build` | 同上 |
 | 不兼容拒绝 | `osa compose ... --toolchain rust` | `OA_CONFLICT`，exit 7 |
 
 基线 FIFO 的失败点是 `latency`、`fairness`、`mixed`；改成轮转后四项全过。
@@ -47,7 +49,7 @@ python -m osa explain --json
 
 ## 已知限制
 
-- `compose` 只产出 `plan.yml` + `system.lock.yml`，还没有 glue/build/集成验证。
+- `compose --build` 产出的是 **sim bundle**（每组件二进制 + manifest），还不是单个链接好的系统。
 - 接口已用 YAML 定义，但还没有生成 C 头文件 / Rust trait。
 - `paging` 组件只有契约与预算，没有实现。
 - `rust` toolchain 已定义，但 `sched`/`paging` 还没有 Rust 模板。

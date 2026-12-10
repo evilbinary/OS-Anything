@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import spec, util
+from . import spec, system_builder, util
 
 
 def _split_ref(ref: str):
@@ -15,7 +15,12 @@ def _split_ref(ref: str):
     return name, version
 
 
-def compose(root: Path, system_path: Path, toolchain_override: str | None = None) -> dict:
+def compose(
+    root: Path,
+    system_path: Path,
+    toolchain_override: str | None = None,
+    do_build: bool = False,
+) -> dict:
     root = Path(root)
     system_path = Path(system_path)
 
@@ -219,7 +224,7 @@ def compose(root: Path, system_path: Path, toolchain_override: str | None = None
         "components": plan_components,
         "interfaces": plan_interfaces,
         "checks": checks,
-        "build": "not-implemented-in-v0.1",
+        "build": "sim-bundle",
     }
 
     lock_path = out_dir / "system.lock.yml"
@@ -227,19 +232,40 @@ def compose(root: Path, system_path: Path, toolchain_override: str | None = None
     util.save_yaml(lock_path, lock)
     util.save_yaml(plan_path, plan)
 
-    return util.envelope(
-        True,
-        "compose",
-        data={
-            "summary": (
-                f"composed {name}@{version} for {target} with {family_id}/{toolchain_id}; "
-                f"plan written to {plan_path}"
-            ),
-            "plan": plan,
-            "lock": lock,
-            "plan_path": str(plan_path),
-            "lock_path": str(lock_path),
-            "build": "not-implemented-in-v0.1",
-        },
-        next=None,
+    build_result = None
+    if do_build:
+        build_result = system_builder.build_sim(root, system, plan, toolchain, out_dir)
+
+    summary = (
+        f"composed {name}@{version} for {target} with {family_id}/{toolchain_id}; "
+        f"plan written to {plan_path}"
     )
+    if build_result is not None:
+        summary += (
+            f"; built {build_result['built']} component(s), "
+            f"skipped {build_result['skipped']} -> {build_result['sim_dir']}"
+        )
+
+    data = {
+        "summary": summary,
+        "plan": plan,
+        "lock": lock,
+        "plan_path": str(plan_path),
+        "lock_path": str(lock_path),
+        "build": build_result if build_result is not None else "plan-only",
+    }
+
+    if build_result is not None and not build_result["ok"]:
+        return util.envelope(
+            False,
+            "compose",
+            data=data,
+            error={
+                "code": "OA_BUILD_FAILED",
+                "message": "sim bundle build failed: " + "; ".join(build_result["errors"]),
+                "fix": "inspect out/.../build/<component>/.build.log",
+            },
+            next=None,
+        )
+
+    return util.envelope(True, "compose", data=data, next=None)

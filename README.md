@@ -133,7 +133,7 @@ Tutor 不强制线性；同一个系统可以逐层深入。
 - **2 个组件**：`sched`（已实现，带 teaching 与 default solution）、`paging`（仅契约）
 - **4 个接口**：`sched.v1`、`vm.paging.v1`、`block.v1`、`fs.v1`（YAML 定义）
 - **1 条链路**：`init → build → verify → status → hint → diff → explain`
-- **compose**：校验 + plan + lock（真正的 glue/build 是下一步）
+- **compose**：校验 + plan + lock；`--build` 产出 sim bundle（每组件 default 实现）
 
 安装：
 
@@ -165,12 +165,15 @@ osa explain
 组装系统：
 
 ```bash
-osa compose profiles/learning-os/system.yml
+osa compose profiles/learning-os/system.yml --build
 # 产出 out/learning-os/0.1.0/host/plan.yml
 #      out/learning-os/0.1.0/host/system.lock.yml
+#      out/learning-os/0.1.0/host/sim/manifest.yml
+#      out/learning-os/0.1.0/host/sim/sched/sched.exe
 ```
 
-> v0.1 的 compose 只做契约校验、plan 和 lock；`osa compare` 与系统级 build 尚未实现。
+> v0.1 的 `--build` 是 **sim bundle**：每个有 `implementations.default` 的组件单独构建并跑 smoke；
+> 没有 default 的组件（如 `paging`）会明确 skip。`osa compare` 与单体内核链接尚未实现。
 
 ---
 

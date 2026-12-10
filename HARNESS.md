@@ -21,7 +21,7 @@
 | 循环 | `osa build` / `run` / `verify` | 构建、运行、验证 |
 | 教学 | `osa status` / `hint` / `explain` | 进度、提示、复盘 |
 | 变更 | `osa diff` | 文件对比 |
-| 组装 | `osa compose <system.yml> [--toolchain <id>]` | family + toolchain + components → 系统 |
+| 组装 | `osa compose <system.yml> [--toolchain <id>] [--build]` | family + toolchain + components → plan/lock，`--build` 产出 sim bundle |
 | 比较 | `osa compare <a> <b>` | 计划中 |
 | 分发 | `osa publish` / `install` | v0.5，接 OSHub |
 
@@ -85,6 +85,17 @@
 ```
 
 代码历史用 git；`.osa/` 只放 harness 状态。
+
+## 构建目标
+
+| 层 | 命令 | 产物 |
+|---|---|---|
+| 单个组件（学习） | `osa build` | `<project>/build/<target>` |
+| 系统（计划） | `osa compose <system.yml>` | `out/<system>/<version>/<target>/plan.yml` + `system.lock.yml` |
+| 系统（sim） | `osa compose <system.yml> --build` | `out/.../sim/manifest.yml` + `sim/<component>/<binary>` |
+
+v0.1 的 `--build` 只做 **sim bundle**：每个有 `implementations.default` 的组件单独构建并跑 smoke；
+没有 default 的组件（如当前的 `paging`）会明确 skip，不会拿 baseline 充数。
 
 ## 验证套件
 

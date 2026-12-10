@@ -476,11 +476,12 @@ def validate_cmd(path: Path, as_json: bool) -> None:
 @main.command("compose")
 @click.argument("system_path", type=click.Path(exists=True, dir_okay=False, path_type=Path))
 @click.option("--toolchain", "toolchain_id", default=None)
+@click.option("--build", "do_build", is_flag=True, help="build the sim bundle after compose")
 @click.option("--json", "as_json", is_flag=True)
-def compose_cmd(system_path: Path, toolchain_id: str | None, as_json: bool) -> None:
+def compose_cmd(system_path: Path, toolchain_id: str | None, do_build: bool, as_json: bool) -> None:
     try:
         root = util.repo_root(system_path.parent)
-        _finish(compose_mod.compose(root, system_path, toolchain_id), as_json)
+        _finish(compose_mod.compose(root, system_path, toolchain_id, do_build=do_build), as_json)
     except Exception as exc:
         _finish(util.fail("compose", "OA_CONFLICT", str(exc)), as_json)
 
