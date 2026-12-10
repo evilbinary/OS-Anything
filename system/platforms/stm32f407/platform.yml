@@ -1,0 +1,22 @@
+apiVersion: osa/v0
+kind: Platform
+id: stm32f407
+version: 0.1.0
+arch: arm
+firmware: baremetal
+boot: boot-stm32
+acpi: false
+dtb: false
+cpu:
+  model: cortex-m4
+  clock: 168MHz
+memory:
+  flash: 1MiB
+  ram: 128KiB
+devices:
+  - match: mmio:0x40004400
+    driver: usart-stm32
+    note: USART2，PA2/PA3
+  - match: mmio:0x40020000
+    driver: gpio-stm32
+    note: GPIOA

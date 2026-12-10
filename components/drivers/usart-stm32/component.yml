@@ -1,0 +1,26 @@
+apiVersion: osa/v0
+kind: Component
+id: usart-stm32
+role: driver
+version: 0.1.0
+status: planned
+
+language: c
+targets: [metal]
+toolchains: [arm-none-eabi]
+
+provides: [console.v1]
+requires: []
+
+protocol: serial
+matches:
+  - "mmio:0x40004400"
+resources:
+  mmio: true
+  irq: 38
+  dma: false
+
+implementations:
+  default:
+    source: src/usart-stm32.c
+    description: USART2 轮询输出（待实现）

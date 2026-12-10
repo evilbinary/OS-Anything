@@ -1,10 +1,11 @@
 from __future__ import annotations
 
-from . import boot_image, cluster_bundle, sim, vm_image, wasm_bundle
+from . import boot_image, cluster_bundle, firmware_image, sim, vm_image, wasm_bundle
 
 BUILDERS = {
     "sim-bundle": sim,
     "boot-image": boot_image,
+    "firmware-image": firmware_image,
     "vm-image": vm_image,
     "wasm-bundle": wasm_bundle,
     "cluster-bundle": cluster_bundle,

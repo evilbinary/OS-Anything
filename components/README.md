@@ -74,6 +74,9 @@ teaching:
 | `boot-multiboot` | `boot.multiboot` | 否 | `role: boot`，Multiboot ELF |
 | `boot-uboot` | `boot.uboot` | 否 | `role: boot`，FIT |
 | `boot-opensbi` | `boot.opensbi` | 否 | `role: boot`，SBI payload |
+| `boot-stm32` | `boot.stm32` | 否 | `role: boot`，Cortex-M4 向量表 / linker script |
+| `usart-stm32` | `console.v1` | 否 | `role: driver`，USART2 |
+| `gpio-stm32` | `gpio.v1` | 否 | `role: driver`，GPIOA |
 | `runtime-c` | `runtime.c.v1` | 否 | `role: runtime`，freestanding C runtime |
 
 `role` 区分：

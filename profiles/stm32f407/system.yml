@@ -1,0 +1,21 @@
+apiVersion: osa/v0
+kind: System
+metadata:
+  name: stm32f407-hello
+  version: 0.1.0
+  channel: edge
+  description: 最小 Cortex-M4 裸机系统：boot-stm32 + console + USART2。
+
+family: baremetal@0.1
+target: metal
+platform: stm32f407
+toolchain: arm-none-eabi
+
+components:
+  console: components/services/console@0.1.0
+
+policy:
+  network: deny
+
+build:
+  reproducible: true

@@ -85,17 +85,17 @@ OS-Anything/
 ├─ toolchains/              # native / mainstream / rust(预留)
 ├─ system/
 │  ├─ shared/               # abi / libs / drivers / tools
-│  ├─ platforms/            # qemu / thinkpad / rpi5 / visionfive2
+│  ├─ platforms/            # qemu / thinkpad / rpi5 / visionfive2 / stm32f407
 │  └─ families/
 │     ├─ sim/               # 确定性教学 OS
 │     └─ microkernel/       # 真能力制微内核
 ├─ components/
 │  ├─ kernel/               # kernel
-│  ├─ boot/                 # boot-uefi / multiboot / uboot / opensbi
+│  ├─ boot/                 # boot-uefi / multiboot / uboot / opensbi / stm32
 │  ├─ runtime/              # runtime-c
 │  ├─ core/                 # sched / paging（C + Rust，可教学）
 │  ├─ services/             # init / vfs / net / ai / ... 共 24 个
-│  ├─ drivers/              # virtio-* / nvme / ahci / e1000 / ... 共 12 个
+│  ├─ drivers/              # virtio-* / nvme / ahci / e1000 / stm32 / ... 共 14 个
 │  └─ _base/                # boot/serial/timer/test harness
 ├─ profiles/
 │  ├─ learning-os/          # sim + C
@@ -134,13 +134,13 @@ Tutor 不强制线性；同一个系统可以逐层深入。
 
 已实现并验证：
 
-- **3 个 toolchain**：`native`（C + yymake + YUI）、`mainstream`（C + Make + LVGL）、`rust`（Rust + Cargo + Slint，模板待补）
+- **4 个 toolchain**：`native`（C + yymake + YUI）、`mainstream`（C + Make + LVGL）、`rust`（Rust + Cargo + Slint，模板待补）、`arm-none-eabi`（Cortex-M，构建待实现）
 - **3 个核心 family**：`sim`（stable）、`unikernel`（experimental）、`microkernel`（experimental）
-- **7 个 planned family**：`monolithic`、`exokernel`、`rtos`、`multikernel`、`hypervisor`、`wasm`、`distributed`
+- **8 个 planned family**：`monolithic`、`exokernel`、`rtos`、`baremetal`、`multikernel`、`hypervisor`、`wasm`、`distributed`
 - **4 个领域组件**：`sched`（C）、`sched-rust`（Rust）、`paging`（C）、`paging-rust`（Rust）
-- **4 个 boot 组件**：`boot-uefi`、`boot-multiboot`、`boot-uboot`、`boot-opensbi`（`role: boot`）
+- **5 个 boot 组件**：`boot-uefi`、`boot-multiboot`、`boot-uboot`、`boot-opensbi`、`boot-stm32`（`role: boot`）
 - **runtime-c**：freestanding C runtime（`role: runtime`）
-- **4 个接口**：`sched.v1`、`vm.paging.v1`、`block.v1`、`fs.v1`（YAML 定义）
+- **5 个接口**：`sched.v1`、`vm.paging.v1`、`block.v1`、`fs.v1`、`console.v1`（YAML 定义）
 - **1 条链路**：`init → build → verify → status → hint → diff → explain`
 - **compose**：校验 + plan + lock；`--build` 产出 sim bundle（每组件 default 实现）
 

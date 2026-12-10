@@ -54,7 +54,7 @@ properties:
     description: 这个 family 自己的构建/接线语义。
     properties:
       kind:
-        enum: [sim-bundle, boot-image, vm-image, wasm-bundle, cluster-bundle]
+        enum: [sim-bundle, boot-image, firmware-image, vm-image, wasm-bundle, cluster-bundle]
       launcher:
         enum: [dispatcher]
       layout:

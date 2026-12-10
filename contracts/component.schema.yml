@@ -50,7 +50,7 @@ properties:
   architectures:
     type: array
     items:
-      enum: [x86_64, arm64, riscv64]
+      enum: [x86_64, arm, arm64, riscv64]
   entry:
     enum: [pe-coff, elf, fit, sbi, mbr]
   topologies:
@@ -58,13 +58,13 @@ properties:
     items:
       enum: [separate-loader, kernel-stub, combined, payload]
   firmware:
-    enum: [uefi, bios, uboot, opensbi, qemu]
+    enum: [uefi, bios, uboot, opensbi, qemu, baremetal]
   artifacts:
     type: array
     items:
       type: string
   protocol:
-    enum: [block, net, input, display, audio, usb, platform]
+    enum: [block, net, input, display, audio, usb, serial, platform]
   matches:
     type: array
     items:

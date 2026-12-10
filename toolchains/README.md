@@ -7,8 +7,9 @@
 | `native`（默认） | C11 | yymake | YUI | OS-Anything 原生栈，最快闭环 |
 | `mainstream` | C11 | GNU Make | LVGL | 主流 C/嵌入式栈，便于外部贡献 |
 | `rust` | Rust | Cargo | Slint | 语言轴的第二选择，内存安全 |
+| `arm-none-eabi` | C11 | GNU Make | console | Cortex-M 裸机；目前只接通契约和 plan，构建待实现 |
 
-三个都是正式 preset，不是占位。区别是组件是否已经提供对应模板：
+前三个都是正式 preset；`arm-none-eabi` 是 STM32 方向的实验 preset。区别是组件是否已经提供对应模板：
 
 - `sched` / `paging` 提供 `native` + `mainstream` 的 C 模板；
 - `sched-rust` / `paging-rust` 提供 `rust` 模板；

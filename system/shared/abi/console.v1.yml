@@ -1,0 +1,29 @@
+apiVersion: osa/v0
+kind: Interface
+id: console.v1
+version: 1.0.0
+status: draft
+summary: 字符控制台。组件通过它输出诊断和教学信息。
+
+methods:
+  - name: console_putc
+    summary: 输出一个字符。
+    inputs:
+      - { name: c, type: char }
+    output: void
+    side_effects: external
+  - name: console_puts
+    summary: 输出以 NUL 结尾的字符串。
+    inputs:
+      - { name: s, type: "const char*" }
+    output: void
+    side_effects: external
+  - name: console_init
+    summary: 初始化控制台后端。
+    inputs: []
+    output: i32
+    side_effects: external
+
+compatibility:
+  abi: function-call
+  languages: [c]

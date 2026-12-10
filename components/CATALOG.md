@@ -8,11 +8,11 @@
 | 目录 | 数量 | 内容 |
 |---|---|---|
 | `components/kernel/` | 1 | `kernel` |
-| `components/boot/` | 4 | `boot-uefi` / `boot-multiboot` / `boot-uboot` / `boot-opensbi` |
+| `components/boot/` | 5 | `boot-uefi` / `boot-multiboot` / `boot-uboot` / `boot-opensbi` / `boot-stm32` |
 | `components/runtime/` | 1 | `runtime-c` |
 | `components/core/` | 4 | `sched` / `sched-rust` / `paging` / `paging-rust` |
 | `components/services/` | 24 | init、vfs、net、ai 等系统服务 |
-| `components/drivers/` | 12 | virtio、nvme、ahci、e1000 等驱动 |
+| `components/drivers/` | 14 | virtio、nvme、ahci、e1000、stm32 等驱动 |
 
 ## 可教学组件（`components/core/`，带 `teaching`）
 
@@ -30,6 +30,7 @@
 | `boot-multiboot` | `boot/` | boot | Multiboot2 ELF |
 | `boot-uboot` | `boot/` | boot | U-Boot FIT |
 | `boot-opensbi` | `boot/` | boot | OpenSBI payload |
+| `boot-stm32` | `boot/` | boot | Cortex-M4 向量表 / Reset_Handler / linker script |
 | `runtime-c` | `runtime/` | runtime | freestanding C runtime（mem/string） |
 
 ## 系统服务（`components/services/`，role: service）
@@ -52,6 +53,8 @@
 | `ps2` | input | `input.v1` | `acpi:PNP0303` |
 | `usb-hid` | input | `input.v1` | `usb:hid` |
 | `mmc` | block | `block.v1` | `dt:mmc` |
+| `usart-stm32` | serial | `console.v1` | `mmio:0x40004400` |
+| `gpio-stm32` | platform | `gpio.v1` | `mmio:0x40020000` |
 
 ## 加组件的规则
 

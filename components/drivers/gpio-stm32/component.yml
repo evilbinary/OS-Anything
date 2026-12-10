@@ -1,0 +1,26 @@
+apiVersion: osa/v0
+kind: Component
+id: gpio-stm32
+role: driver
+version: 0.1.0
+status: planned
+
+language: c
+targets: [metal]
+toolchains: [arm-none-eabi]
+
+provides: [gpio.v1]
+requires: []
+
+protocol: platform
+matches:
+  - "mmio:0x40020000"
+resources:
+  mmio: true
+  irq: 0
+  dma: false
+
+implementations:
+  default:
+    source: src/gpio-stm32.c
+    description: GPIOA 时钟与引脚配置（待实现）

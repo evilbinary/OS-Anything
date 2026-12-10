@@ -27,10 +27,12 @@ policy:
 - `policy` 决定能力边界（网络、文件、屏幕、麦克风）。
 - `osa compose` 会检查 family 接口、seed provides、版本、target、ABI。
 
-v0.1 有两个 profile：
+当前 profile：
 
 - `learning-os`：sim + native/mainstream，组件 `sched` + `paging`
 - `learning-os-rust`：sim + rust，组件 `sched-rust` + `paging-rust`
 - `learning-os-qemu`：unikernel + native，组件 `sched` + `paging`，目标 qemu
+- `stm32f407`：baremetal + arm-none-eabi，平台 `stm32f407`，目标 metal（构建占位）
 
-第二个 profile 用来验证“同一个 sched.v1 接口，不同语言实现”。
+`learning-os-rust` 用来验证“同一个 sched.v1 接口，不同语言实现”。
+`stm32f407` 用来验证平台/驱动/固件构建契约，`osa plan` 可完整解析。

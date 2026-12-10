@@ -14,7 +14,7 @@ OS-Anything 是一个 **用 AI Agent 写任意 OS** 的平台。
 
 ```
 contract   固定最小规则（boot / service / capability / verify）
-family     多个 OS 实现（sim / unikernel / microkernel / monolithic / exokernel / rtos / multikernel / hypervisor / wasm / distributed）
+family     多个 OS 实现（sim / unikernel / microkernel / monolithic / exokernel / rtos / baremetal / multikernel / hypervisor / wasm / distributed）
 component   一个可运行实现（provides/requires + implementations）
 seed        组件里的可选教学段（blank/hints/verify）
 profile     一次具体的系统选择（family + components + apps + policy + target）
@@ -165,6 +165,7 @@ compatibility:
 | `monolithic` | 内核内 | `boot-image` | function-call | planned |
 | `exokernel` | 库级 | `boot-image` | library | planned |
 | `rtos` | 静态任务 | `boot-image` | function-call | planned |
+| `baremetal` | 单地址空间 | `firmware-image` | function-call | planned |
 | `multikernel` | 多核消息 | `boot-image` | message-passing | planned |
 | `hypervisor` | VM | `vm-image` | vm | planned |
 | `wasm` | WASM 模块 | `wasm-bundle` | wasm-import | planned |
@@ -207,6 +208,7 @@ harness 不硬编码某个 family 的构建逻辑，而是按 `build.kind` 分�
 |---|---|---|
 | `sim-bundle` | `harness/osa/families/sim.py` | 组件二进制 + `sim.exe` dispatcher |
 | `boot-image` | `harness/osa/families/boot_image.py` | unikernel/UEFI 已实现；monolithic 等占位 |
+| `firmware-image` | `harness/osa/families/firmware_image.py` | STM32 契约已接通；构建占位 |
 
 所以：
 
@@ -282,6 +284,7 @@ build:
 | `monolithic` | 内核内 | kernel entry | boot image |
 | `exokernel` | 库级 | libOS | boot image + libOS |
 | `rtos` | 静态任务 | scheduler | firmware image |
+| `baremetal` | 单地址空间 | boot-stm32 | firmware image |
 | `multikernel` | 多核消息 | per-core kernels | boot image |
 | `hypervisor` | VM | hypervisor | VM image |
 | `wasm` | WASM 模块 | wasm runtime | `.wasm` bundle |
@@ -328,7 +331,8 @@ OVMF + FAT(vvfat) + -serial stdio
 - `distributed`：组件跨节点，RPC 组合。
 - unikernel 的组件不能带自己的 `main()`；必须暴露可链接的 `run()` / 接口函数。
 
-`vm-image`、`wasm-bundle`、`cluster-bundle` 目前是占位 adapter，返回“未实现”。
+`firmware-image`、`vm-image`、`wasm-bundle`、`cluster-bundle` 目前是占位 adapter，返回“未实现”。
+STM32 当前只完成 platform / boot / driver / family / toolchain 契约和 `osa plan` 解析。
 
 组件按 `role` 分目录：`components/kernel/`、`boot/`、`runtime/`、`core/`、`services/`、`drivers/`。
 目录只用于组织，引用仍写组件 id（`sched` / `components/core/sched@0.1.0`），harness 按 id 解析实际路径。

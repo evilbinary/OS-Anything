@@ -41,10 +41,12 @@ profile.platform = qemu-q35
 | `thinkpad-x1` | x86_64 | UEFI | `boot-uefi` | NVMe / e1000 / HDA / xHCI / PS2 |
 | `rpi5` | arm64 | U-Boot | `boot-uboot` | MMC / USB HID |
 | `visionfive2` | riscv64 | OpenSBI | `boot-opensbi` | MMC / USB HID |
+| `stm32f407` | arm | baremetal | `boot-stm32` | USART2 / GPIOA |
 
 ## 驱动匹配
 
-- `match`：`pci:<vendor>:<device>`、`pci:class:<class>`、`dt:<compatible>`、`acpi:<hid>`、`usb:<class>`。
+- `match`：`pci:<vendor>:<device>`、`pci:class:<class>`、`dt:<compatible>`、`acpi:<hid>`、`usb:<class>`、`mmio:<base>`。
+- `mmio:<base>` 用于 MCU 外设，例如 STM32 的 USART2 `mmio:0x40004400`。
 - `driver`：component id，必须 `role: driver`。
 - 驱动声明 `protocol`、`matches`、`resources`（MMIO/IRQ/DMA）。
 - family adapter 决定绑定方式：

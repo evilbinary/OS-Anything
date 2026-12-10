@@ -13,7 +13,7 @@
 |---|---|---|
 | 环境 | `python -m osa doctor --json` | `ready` |
 | 契约 | `osa validate components/core/sched/component.yml` | `valid Component` |
-| 组件 | `osa components` / `osa list` | 46 个组件；4 个可教学（sched / paging + Rust） |
+| 组件 | `osa components` / `osa list` | 49 个组件；4 个可教学（sched / paging + Rust） |
 | 接口 | `osa interfaces` | 4 个：`sched.v1` / `vm.paging.v1` / `block.v1` / `fs.v1` |
 | 接口校验 | `osa validate system/shared/abi/*.yml` | 全部 `valid Interface` |
 | 初始化 | `osa init sched --toolchain native` | 生成项目 + `.osa/` |
@@ -43,18 +43,20 @@
 | 单入口 launcher（C） | `sim.exe list` / `sim.exe sched ...` | sched/paging 可分发 |
 | 单入口 launcher（Rust） | `sim.exe list` / `sim.exe paging ...` | sched-rust/paging-rust 可分发 |
 | 单入口 launcher（baseline） | `sim-baseline/sim.exe sched ...` | 运行 baseline FIFO |
-| family adapter | `compose --build` 按 `family.build.kind` 分发 | `sim-bundle` ok；`boot-image` 占位 |
-| boot components | `osa validate components/boot/*/component.yml` | boot-uefi / multiboot / uboot / opensbi 全部 valid |
+| family adapter | `compose --build` 按 `family.build.kind` 分发 | `sim-bundle` ok；`boot-image` unikernel；`firmware-image` 占位 |
+| boot components | `osa validate components/boot/*/component.yml` | boot-uefi / multiboot / uboot / opensbi / stm32 全部 valid |
 | boot-image 选择 | microkernel `compose --build` | 加载 `boot-uefi`，明确报“未实现” |
 | unikernel plan | `osa compose profiles/learning-os-qemu/system.yml` | plan ok：sched + paging，target qemu |
 | unikernel build | 同上 `--build` | UEFI `BOOTX64.EFI`，built 2 |
 | unikernel QEMU | `sh image/run-qemu.sh` | sched + paging metrics 从串口输出 |
 | runtime component | `osa validate components/runtime/runtime-c/component.yml` | valid，`role: runtime` |
-| family matrix | `osa validate system/families/*/family.yml` | 10 个 family 全部 valid |
-| component catalog | `osa validate components/*/*/component.yml` | 46 个组件全部 valid |
-| component categories | `osa components --json` | kernel 1 / boot 4 / runtime 1 / core 4 / services 24 / drivers 12 |
+| family matrix | `osa validate system/families/*/family.yml` | 11 个 family 全部 valid |
+| component catalog | `osa validate components/*/*/component.yml` | 49 个组件全部 valid |
+| component categories | `osa components --json` | kernel 1 / boot 5 / runtime 1 / core 4 / services 24 / drivers 14 |
 | category path | `osa compose profiles/learning-os-qemu/system.yml` | plan source=`components/core/sched`，构建/QEMU 通过 |
-| platform catalog | `osa validate system/platforms/*/platform.yml` | 5 个平台全部 valid |
+| platform catalog | `osa validate system/platforms/*/platform.yml` | 6 个平台全部 valid |
+| STM32 plan | `osa plan profiles/stm32f407/system.yml` | target metal / baremetal / boot-stm32 / usart-stm32 + gpio-stm32 |
+| STM32 build | `osa compose profiles/stm32f407/system.yml --build` | 明确报 `firmware-image` 未实现，exit 3 |
 | qemu platform | `osa compose profiles/learning-os-qemu/system.yml` | platform=qemu-q35，drivers=virtio-blk/net/gpu/input |
 | Rust 系统构建 | `osa compose profiles/learning-os-rust/system.yml --build` | built 2：`sched-rust` + `paging-rust` |
 | Rust 系统运行 | `osa run-system out/learning-os-rust/0.1.0/host/sim` | sched + paging 都 ok |
@@ -84,10 +86,11 @@ python -m osa explain --json
 
 - `compose --build` 产出的是 **sim bundle** + `sim.exe` 单入口 dispatcher，还不是单地址空间链接。
 - `family.build.kind=boot-image` 已支持 unikernel（UEFI combined）；monolithic 还没实现。
-- 7 个 planned family（monolithic/exokernel/rtos/multikernel/hypervisor/wasm/distributed）只有契约；`vm-image`/`wasm-bundle`/`cluster-bundle` 也是占位。
+- 8 个 planned family（monolithic/exokernel/rtos/baremetal/multikernel/hypervisor/wasm/distributed）只有契约；`firmware-image`/`vm-image`/`wasm-bundle`/`cluster-bundle` 也是占位。
+- STM32 目前只到契约和 `osa plan`：`arm-none-eabi-gcc` 未安装，`firmware-image` adapter 未实现，startup 代码没有编译验证。
 - 大部分新增组件是 `status: planned`；只有 kernel/runtime/boot 的契约，没有实现。
 - 接口已用 YAML 定义，但还没有生成 C 头文件 / Rust trait。
 - `rust` toolchain 已跑通 `sched-rust` 与 `paging-rust`；目前只支持 `host`。
-- 没有 REPL、MCP server、`osa compare`。
-- 还没有跑 `qemu` / `metal` target；当前验证在 `host`。
+- 没有 REPL、MCP server。
+- `qemu` target 已跑通 UEFI unikernel；`metal` 还没有真实构建/烧录验证。
 - Windows 下需要 MSYS2 的 gcc/make；`osa doctor` 会自动发现常见路径。
