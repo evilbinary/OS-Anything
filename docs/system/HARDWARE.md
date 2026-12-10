@@ -2,7 +2,7 @@
 
 版本：v0.1
 适用：**microkernel family** 的硬件层。profile/harness 负责把系统映射到目标硬件；
-本文定义“适配任何硬件”在 Seed 里的真实含义、接口、顺序与验收标准。
+本文定义“适配任何硬件”在 microkernel family 里的真实含义、接口、顺序与验收标准。
 
 ---
 

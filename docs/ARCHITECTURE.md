@@ -25,7 +25,7 @@ hub        组件与课程的注册分发（v0.5）
 核心主张：
 
 1. **固定契约，不固定实现。** 否则 OS-Anything 变成 OS-One。
-2. **Seed 是课程，System 是毕业设计。** 学习者从空白走到组装。
+2. **Teaching 是课程，System 是毕业设计。** 学习者从空白走到组装。
 3. **验证必须有证据。** 没有 metrics/trace/diff 的 pass 不算学会。
 4. **Agent 是一等用户。** CLI/JSON 是 API，REPL/MCP 是皮肤。
 5. **本地优先。** Hub 可选，断网也能 build/run/verify。

@@ -1,6 +1,6 @@
 # 端到端流程：从一句话到一台 OS
 
-本文回答一个问题：**`seeds/`、`system/`、`profiles/`、`harness/` 到底怎么串起来？**
+本文回答一个问题：**`components/`、`system/`、`profiles/`、`harness/` 到底怎么串起来？**
 
 ---
 
@@ -12,7 +12,7 @@
    ▼
 harness/osa ──────────────────────────────────────────────┐
    │ 读                                                     │
-   ├─ seeds/<id>/seed.yml          （教学单元）              │
+   ├─ components/<id>/component.yml （运行 + 可选 teaching）   │
    ├─ system/families/<id>/family.yml （OS 实现）            │
    ├─ profiles/<id>/system.yml     （具体系统）              │
    └─ contracts/*.schema.yml       （校验）                  │
@@ -36,7 +36,7 @@ out/<system>/<version>/<target>/                             │
 
 ---
 
-## 1. 场景 A：学一个 seed
+## 1. 场景 A：学一个组件（带 teaching）
 
 ### 1.1 发现
 
@@ -46,7 +46,7 @@ osa list
 # paging   页面置换    easy/medium/hard   provides vm.paging.v1
 ```
 
-`osa list` 读 `seeds/*/seed.yml`；v0.5 以后也会读 Hub。
+`osa list` 读 `components/*/component.yml` 里有 `teaching` 的组件；v0.5 以后也会读 Hub。
 
 ### 1.2 初始化
 
@@ -58,9 +58,8 @@ cd my-sched
 内部：
 
 ```
-复制 seeds/sched + seeds/_base → my-sched/
-写 .osa/state.yml
-git init（代码历史交给 git）
+复制 components/sched + components/_base → my-sched/
+写 .osa/project.yml 与 .osa/state.yml
 ```
 
 ### 1.3 看状态
@@ -75,9 +74,10 @@ osa status --json
   "command": "status",
   "seed": "sched@0.1.0",
   "data": {
-    "baseline": "fifo",
-    "tests": { "passed": 0, "total": 4 },
-    "concepts": ["scheduling", "fairness", "latency"],
+    "component": "sched@0.1.0",
+    "passed": 0,
+    "total": 4,
+    "concepts": ["latency", "fairness", "throughput"],
     "next": "hint"
   }
 }
@@ -85,7 +85,7 @@ osa status --json
 
 `status` 读三样东西：
 
-- `seed.yml`：概念、难度、verify 套件；
+- `component.yml` 的 `teaching`：概念、难度、verify 套件；
 - `.osa/state.yml`：最近一次 run、hint 次数；
 - `runs/<id>/verify.json`：上次结果。
 
@@ -108,7 +108,7 @@ osa hint --level 3
 
 ```bash
 osa build
-# 读 seed.yml.toolchain.build → cargo build --release
+# 读 toolchain.build → ya -b sched / make
 # 产物：build/
 
 osa run
@@ -116,7 +116,7 @@ osa run
 # 产物：runs/<run_id>/serial.log + trace.json
 
 osa verify --json
-# 读 seed.yml.verify.suites
+# 读 component.yml.teaching.verify.suites
 # 跑 correctness / fairness / latency / holdout
 # 产物：runs/<run_id>/verify.json
 ```
@@ -184,8 +184,8 @@ family: sim@0.1
 target: host
 
 components:
-  sched: seeds/sched@0.1.0
-  paging: seeds/paging@0.1.0
+  sched: components/sched@0.1.0
+  paging: components/paging@0.1.0
 
 policy:
   network: deny
@@ -205,16 +205,16 @@ osa compose profiles/learning-os/system.yml
    - 逐个加载 `system/shared/abi/<id>.yml`，校验接口定义
 2. **选择 toolchain**：`toolchain: native`
    - 加载 `toolchains/native/toolchain.yml`（C11 + yymake + YUI）
-   - 检查 family 接受它、seed 的 `language` 匹配、模板存在
-3. **解析组件**：`seeds/sched@0.1.0`、`seeds/paging@0.1.0`
+   - 检查 family 接受它、component 的 `language` 匹配、模板存在
+3. **解析组件**：`components/sched@0.1.0`、`components/paging@0.1.0`
    - `sched` provides `sched.v1` ✅
    - `paging` provides `vm.paging.v1` ✅
-4. **检查 target**：family 支持 `host`，seed 支持 `host` ✅
+4. **检查 target**：family 支持 `host`，component 支持 `host` ✅
 5. **检查 ABI**：`sim-call.v1` ✅
-6. **检查依赖**：每个 seed 的 `requires` 都必须有 provider（当前 sched/paging 都是空）
+6. **检查依赖**：每个 component 的 `requires` 都必须有 provider（当前 sched/paging 都是空）
 7. **生成胶水计划**：
    - `sim`：模块链接进一个进程，直接调 vtable；
-   - `microkernel`：每个 seed 变成服务，生成 IPC 端点与能力授予。
+   - `microkernel`：每个 component 变成服务，生成 IPC 端点与能力授予。
 8. **写 lock**：`out/learning-os/0.1.0/host/system.lock.yml`
 9. **v0.1 到这里**：`compose` 产出 `plan.yml` + `system.lock.yml`；
    真正的 glue/build/集成验证是下一步。
@@ -244,11 +244,13 @@ interfaces:
   fs.v1: 1.0.0
 resolved:
   sched:
-    seed: sched
+    component: sched
     version: 0.1.0
+    implementation: default
   paging:
-    seed: paging
+    component: paging
     version: 0.1.0
+    implementation: baseline
 ```
 
 有了 lock，同一个 profile 在任何机器上都能构建出同一个系统。
@@ -279,7 +281,7 @@ Tutor 顺势讲：为什么微内核 IPC 慢但隔离好；为什么 unikernel �
 ## 4. 内部数据流
 
 ```
-seed.yml / family.yml / system.yml
+component.yml / family.yml / system.yml
         │
         ▼
 contracts/*.schema.yml  ── validate ──▶ 错误：文件:行号 + 字段路径 + 修复建议
@@ -331,8 +333,7 @@ teach
 
 ```
 my-sched/
-├─ seed.yml
-├─ seed.lock.yml
+├─ component.yml
 ├─ .osa/
 │  ├─ state.yml
 │  └─ events.jsonl
@@ -380,11 +381,11 @@ out/learning-os/0.1.0/host/
 
 | 文件 | 决定什么 |
 |---|---|
-| `seed.yml` | 一个组件提供/需要什么、空白在哪、怎么验证 |
+| `component.yml` | 组件运行契约 + 可选 `teaching`（空白、概念、验证） |
 | `toolchain.yml` | 语言 + 构建 + UI：怎么构建、怎么跑、用哪个框架 |
 | `interface.yml` | 组件 ABI：类型、方法、不变量、conformance |
 | `family.yml` | 一种 OS 实现接受哪些接口/工具链、支持哪些 target、ABI 是什么 |
-| `system.yml` | 这一次要拼什么：family + toolchain + seeds + apps + policy + target |
+| `system.yml` | 这一次要拼什么：family + toolchain + components + apps + policy + target |
 | `verify.json` | 结果是否可信：suites + metrics + evidence + concepts |
 | `system.lock.yml` | 可复现：精确版本 + 哈希 |
 

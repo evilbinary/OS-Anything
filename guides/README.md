@@ -5,7 +5,7 @@
 计划中的 guides：
 
 - `getting-started.md`：5 分钟跑通第一个 seed
-- `seed-anatomy.md`：seed.yml、blank、verify 怎么读
+- `component-anatomy.md`：component.yml、teaching、verify 怎么读
 - `scheduler.md`：FIFO / RR / CFS 与指标
 - `paging.md`：LRU / Clock / 工作集
 - `compose.md`：provides/requires 与 system.yml

@@ -20,7 +20,7 @@ fs.v1.yml
 
 规则：
 
-- seed 的 `provides` / `requires` 必须引用这里已定义的接口。
+- component 的 `provides` / `requires` 必须引用这里已定义的接口。
 - family 的 `interfaces` 是“插槽 → 接口 id”的映射。
 - 破坏性变更必须升接口 major（`sched.v1` → `sched.v2`）。
 - 后续可以从 YAML 生成 C 头文件 / Rust trait；v0.1 先以 YAML 为事实源。

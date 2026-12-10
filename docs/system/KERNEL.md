@@ -2,7 +2,7 @@
 
 版本：v0.1（设计稿）
 定位：能力制微内核，**microkernel family** 的唯一特权代码
-说明：个人系统由 profile 组合 seeds 生成；本文只描述 microkernel 的内核。
+说明：个人系统由 profile 组合 components 生成；本文只描述 microkernel 的内核。
 目标架构：x86_64 → arm64 → riscv64
 语言：C11 + 少量汇编
 

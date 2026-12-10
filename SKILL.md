@@ -47,7 +47,7 @@ status → hint → edit → build → run → verify → diff → explain
 规则：
 
 1. 先 `status`，不要猜。
-2. 只改 `seed.yml` 里 `blank.file` 指向的文件；不要改 `_base`。
+2. 只改 `component.yml` 里 `teaching.blank.file` 指向的文件；不要改 `_base`。
 3. `verify` 失败时，先看 `data.concepts`，再看 `data.suites`。
 4. `hint` 有层级：1 = nudge，2 = concept，3 = pseudocode。先要 1。
 5. 通过后必须 `explain`，否则不算掌握。
@@ -55,7 +55,7 @@ status → hint → edit → build → run → verify → diff → explain
 
 ## 安全边界
 
-- 不要执行 `seed.yml` 之外的脚本。
+- 不要执行 `component.yml` 之外的脚本。
 - 不要访问未声明的能力/网络。
 - 不要修改 `contracts/`、`system/shared/abi/`。
 - 不要跳过 `verify` 直接 `run` 真机。
@@ -63,6 +63,7 @@ status → hint → edit → build → run → verify → diff → explain
 ## 最小示例
 
 ```bash
+osa components --json
 osa list --json
 osa interfaces --json
 osa init paging --dir my-paging --json

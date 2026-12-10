@@ -4,12 +4,16 @@
 平台：Windows / Git Bash / MSYS2
 工具链：Python 3.11.9、gcc 15.2（mingw64）、GNU Make 4.4.1、ymake 1.0.0、cargo 1.81
 
+> v0.1 已把 `seed.yml` 合并进 `component.yml` 的 `teaching:` 段。
+> “seed” 现在是一种角色（可教学组件），不是文件类型。
+
 ## 已跑通
 
 | 检查 | 命令 | 结果 |
 |---|---|---|
 | 环境 | `python -m osa doctor --json` | `ready` |
-| 契约 | `python -m osa validate seeds/sched/seed.yml` | `valid Seed` |
+| 契约 | `osa validate components/sched/component.yml` | `valid Component` |
+| 组件 | `osa components` / `osa list` | `sched`（baseline+default）、`paging`（baseline） |
 | 接口 | `osa interfaces` | 4 个：`sched.v1` / `vm.paging.v1` / `block.v1` / `fs.v1` |
 | 接口校验 | `osa validate system/shared/abi/*.yml` | 全部 `valid Interface` |
 | 初始化 | `osa init sched --toolchain native` | 生成项目 + `.osa/` |
@@ -45,7 +49,7 @@ python -m osa explain --json
 
 - `compose` 只产出 `plan.yml` + `system.lock.yml`，还没有 glue/build/集成验证。
 - 接口已用 YAML 定义，但还没有生成 C 头文件 / Rust trait。
-- `paging` 只有契约与预算，没有实现。
+- `paging` 组件只有契约与预算，没有实现。
 - `rust` toolchain 已定义，但 `sched`/`paging` 还没有 Rust 模板。
 - 没有 REPL、MCP server、`osa compare`。
 - 还没有跑 `qemu` / `metal` target；当前验证在 `host`。

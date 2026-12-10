@@ -19,7 +19,7 @@ properties:
   apiVersion:
     const: osa/v0
   kind:
-    enum: [Seed, System, Component]
+    enum: [Component, System]
   id:
     type: string
   version:

@@ -18,7 +18,7 @@
 1. 内核/服务/应用的差异只放在 family 内部。
 2. 跨 family 的接口放 `shared/abi/`，不允许 family 私自改 ABI。
 3. 新 family 必须通过同一套 contract tests：build、boot、service、capability、verify。
-4. 不在 `system/` 里放教学空白；教学空白属于 `seeds/`。
+4. 不在 `system/` 里放教学空白；教学空白属于 `components/` 的 `teaching` 段。
 
 ```bash
 osa new-family <name> --base sim

@@ -43,7 +43,7 @@ OS-Anything 不是“一个 OS”，而是一套 **OS 定义与教学平台**：
 
 - `system/shared/`：跨 family 的 ABI、库、驱动、工具；
 - `system/families/`：多个实现；
-- `components/`：跨 family 的组件（可选带 `seed.yml`）；
+- `components/`：跨 family 的组件（可选带 `teaching` 段）；
 - `profiles/`：具体系统定义。
 
 > **Contract 是宪法，Family 是政体，Component 是零件，Seed 是习题，Profile 是这一届政府。**
@@ -64,7 +64,7 @@ target: metal    # 真机，跑 microkernel family
 | **mainstream** | C11 | GNU Make | LVGL | 主流 C/嵌入式栈，便于外部贡献 |
 | **rust** | Rust | Cargo | Slint | 语言轴的第二选择，内存安全 |
 
-规则：component 声明 `language` + `toolchains`，`seed.yml` 只放教学字段；family 声明它接受哪些 toolchain，profile 选择最终组合。
+规则：component 声明 `language` + `toolchains`，`teaching` 段只放教学字段；family 声明它接受哪些 toolchain，profile 选择最终组合。
 三者交集才可选；没有模板的组合直接拒绝，不静默降级。
 
 ```bash
@@ -91,7 +91,7 @@ OS-Anything/
 │     └─ microkernel/       # 真能力制微内核
 ├─ components/
 │  ├─ _base/                # boot/serial/timer/test harness
-│  ├─ sched/                # component.yml + seed.yml + src + solutions
+│  ├─ sched/                # component.yml（含 teaching）+ src + solutions
 │  └─ paging/               # 组件契约（源码待补）
 ├─ profiles/
 │  └─ learning-os/          # 第一个系统定义
@@ -130,7 +130,7 @@ Tutor 不强制线性；同一个系统可以逐层深入。
 
 - **3 个 toolchain**：`native`（C + yymake + YUI）、`mainstream`（C + Make + LVGL）、`rust`（Rust + Cargo + Slint，模板待补）
 - **2 个 family**：`sim`、`microkernel`（family.yml 就位）
-- **2 个组件**：`sched`（已实现，带 seed.yml 与 default solution）、`paging`（仅契约）
+- **2 个组件**：`sched`（已实现，带 teaching 与 default solution）、`paging`（仅契约）
 - **4 个接口**：`sched.v1`、`vm.paging.v1`、`block.v1`、`fs.v1`（YAML 定义）
 - **1 条链路**：`init → build → verify → status → hint → diff → explain`
 - **compose**：校验 + plan + lock（真正的 glue/build 是下一步）
@@ -143,7 +143,7 @@ pip install -e harness/
 PYTHONPATH=harness python -m osa doctor
 ```
 
-学一个组件（带 seed.yml）：
+学一个组件（带 teaching 段）：
 
 ```bash
 osa components

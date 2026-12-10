@@ -15,7 +15,7 @@ OSHub：seed / profile / 组件的注册与分发中心。**v0.5 才做，现在
 
 - 不参与运行时；
 - 不托管任意二进制；
-- 不替代 `seeds/` 本地目录；
+- 不替代 `components/` 本地目录；
 - 不要求联网才能用（本地优先，Hub 是可选）。
 
-v0.1 只需要 `contracts/hub.schema.yml` 和本地 `seeds/`；等 seed 多了再接远端。
+v0.1 只需要 `contracts/hub.schema.yml` 和本地 `components/`；等组件多了再接远端。

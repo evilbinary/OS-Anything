@@ -10,7 +10,7 @@ harness/
 │  ├─ runner.py          # 运行二进制，采集 JSON 指标
 │  ├─ verifier.py        # 读 verify suites，产出 verify.json
 │  ├─ hints.py           # 三级提示 + explain
-│  ├─ compose.py         # family + seeds → plan + lock（v0.1）
+│  ├─ compose.py         # family + components → plan + lock（v0.1）
 │  ├─ spec.py            # YAML 加载 / JSON Schema 校验
 │  ├─ util.py            # YAML、state、run_id、binary 查找
 │  ├─ __init__.py
@@ -50,5 +50,5 @@ PYTHONPATH=harness python -m osa doctor
 
 - REPL、MCP server
 - `compose` 的实际构建与集成验证
-- `paging` seed 的实现
+- `paging` 组件的实现
 - Rust seed 模板
