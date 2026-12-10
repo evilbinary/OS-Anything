@@ -19,6 +19,7 @@
 #define SYS_OPEN 3
 #define SYS_READ 4
 #define SYS_CLOSE 5
+#define SYS_WAIT 7
 #define SYS_MMAP 9
 #define SYS_GETPID 39
 #define SYS_EXIT 60
@@ -121,6 +122,32 @@ static long posix_getpid(long a0, long a1, long a2, long a3, long a4, long a5) {
     return process_current();
 }
 
+static long posix_wait(long pid, long a1, long a2, long a3, long a4, long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int code = 0;
+    int child = process_try_wait((int)pid, &code);
+    if (child > 0) {
+        return code;
+    }
+    if (child == -11) {
+        int current = process_current();
+        process_block(current, (int)pid);
+        int next = process_next_runnable(current);
+        if (next > 0) {
+            process_set_current(next);
+            aspace_switch(process_aspace(next));
+            syscall_set_switch_frame(process_frame(next));
+            return 0;
+        }
+        cpu_halt();
+    }
+    return child;
+}
+
 static long posix_exit(long status, long a1, long a2, long a3, long a4, long a5) {
     (void)a1;
     (void)a2;
@@ -128,7 +155,6 @@ static long posix_exit(long status, long a1, long a2, long a3, long a4, long a5)
     (void)a4;
     (void)a5;
     int pid = process_current();
-    int next = process_next_runnable(pid);
 
     serial_puts("[pid ");
     serial_putu((unsigned long long)pid);
@@ -136,6 +162,7 @@ static long posix_exit(long status, long a1, long a2, long a3, long a4, long a5)
     serial_putu((unsigned long long)status);
     serial_putc('\n');
     process_exit(pid, (int)status);
+    int next = process_next_runnable(pid);
 
     if (next > 0) {
         process_set_current(next);
@@ -164,6 +191,7 @@ int posix_init(void) {
     syscall_register(SYS_OPEN, posix_open);
     syscall_register(SYS_READ, posix_read);
     syscall_register(SYS_CLOSE, posix_close);
+    syscall_register(SYS_WAIT, posix_wait);
     syscall_register(SYS_MMAP, posix_mmap);
     syscall_register(SYS_GETPID, posix_getpid);
     syscall_register(SYS_EXIT, posix_exit);

@@ -259,7 +259,7 @@ Tutor 不强制线性；同一个系统可以逐层深入。
 - **pmm / mmu / loader**：128 MiB 位图物理页分配 + AArch64 identity mapping + ELF 加载；`paging` 仍是教学用的页面置换模拟
 - **EL0 / SVC / process**：用户 ELF 能加载到 0x48000000，`process.v1` 创建两个 EL0 进程，定时器 IRQ 抢占，支持 `exit` 和 `mmap`
 - **serial / syscall**：`uart-pl011` 提供 `serial.v1`；`syscall` 组件提供 SVC 分发表
-- **aspace / posix / vfs**：`aspace-arm64` 已实现 per-process TTBR0 + 4K `mmap`；`posix-core` 已实现 `open/read/close/write/getpid/mmap/exit`；`vfs` 是只读 ramfs；`usercopy` 校验用户指针，EL0 fault 只杀当前进程
+- **aspace / posix / vfs**：`aspace-arm64` 已实现 per-process TTBR0 + 4K `mmap`；`posix-core` 已实现 `open/read/close/write/wait/getpid/mmap/exit`；`vfs` 是只读 ramfs；`usercopy` 校验用户指针，EL0 fault 只杀当前进程
 - **1 条链路**：`init → build → verify → status → hint → diff → explain`
 - **compose**：校验 + plan + lock；`--build` 产出 sim bundle（每组件 default 实现）
 

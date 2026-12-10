@@ -93,7 +93,7 @@ teaching:
 | `gic-v2` | `irq-controller.v1` | 否 | `role: driver`，GICv2 |
 | `uart-pl011` | `serial.v1` | 否 | `role: driver`，PL011 UART |
 | `timer-arm-generic` | - | 否 | `role: driver`，ARM generic timer / PPI 30 |
-| `posix-core` | `posix.v1` | 否 | `role: service`，open/read/close/write/mmap/getpid/exit（experimental） |
+| `posix-core` | `posix.v1` | 否 | `role: service`，open/read/close/write/wait/mmap/getpid/exit（experimental） |
 | `vfs` | `vfs.v1` | 否 | `role: service`，只读 ramfs + fd 表（experimental） |
 | `context-x86` | `context.v1` | 否 | `role: runtime`，x86_64 上下文（planned） |
 | `context-arm64` | `context.v1` | 否 | `role: runtime`，AArch64 上下文（experimental） |

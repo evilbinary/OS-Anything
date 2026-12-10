@@ -12,8 +12,10 @@
 
 typedef struct {
     int used;
-    int state; /* 1 runnable, 2 dead */
+    int state; /* 1 runnable, 2 blocked, 3 dead */
     int exit_code;
+    int parent;
+    int waiting_for;
     void *frame;
     void *aspace;
 } oa_process_t;
@@ -26,6 +28,8 @@ int process_init(void) {
         g_processes[i].used = 0;
         g_processes[i].state = 0;
         g_processes[i].exit_code = 0;
+        g_processes[i].parent = 0;
+        g_processes[i].waiting_for = 0;
         g_processes[i].frame = 0;
         g_processes[i].aspace = 0;
     }
@@ -52,6 +56,8 @@ oa_pid_t process_create(void (*entry)(void *),
             g_processes[pid].used = 1;
             g_processes[pid].state = 1;
             g_processes[pid].exit_code = 0;
+            g_processes[pid].parent = g_current;
+            g_processes[pid].waiting_for = 0;
             g_processes[pid].frame = frame;
             g_processes[pid].aspace = 0;
             return pid;
@@ -112,12 +118,32 @@ int process_count(void) {
     return count;
 }
 
+static void wake_parent(oa_pid_t child, int code) {
+    int parent = g_processes[child].parent;
+    if (parent <= 0 || parent >= OA_PROCESS_MAX || !g_processes[parent].used) {
+        return;
+    }
+    if (g_processes[parent].state != 2) {
+        return;
+    }
+    if (g_processes[parent].waiting_for != 0 &&
+        g_processes[parent].waiting_for != child) {
+        return;
+    }
+    g_processes[parent].state = 1;
+    g_processes[parent].waiting_for = 0;
+    if (g_processes[parent].frame) {
+        ((unsigned long *)g_processes[parent].frame)[0] = (unsigned long)code;
+    }
+}
+
 int process_exit(oa_pid_t pid, int code) {
     if (pid <= 0 || pid >= OA_PROCESS_MAX || !g_processes[pid].used) {
         return -22;
     }
-    g_processes[pid].state = 2;
+    g_processes[pid].state = 3;
     g_processes[pid].exit_code = code;
+    wake_parent(pid, code);
     return 0;
 }
 
@@ -139,7 +165,7 @@ oa_pid_t process_next_runnable(oa_pid_t current) {
 
 int process_exit_code(oa_pid_t pid) {
     if (pid <= 0 || pid >= OA_PROCESS_MAX || !g_processes[pid].used ||
-        g_processes[pid].state != 2) {
+        g_processes[pid].state != 3) {
         return -22;
     }
     return g_processes[pid].exit_code;
@@ -153,7 +179,7 @@ int process_is_runnable(oa_pid_t pid) {
 oa_pid_t process_wait(oa_pid_t pid, int *code) {
     if (pid > 0) {
         if (pid >= OA_PROCESS_MAX || !g_processes[pid].used ||
-            g_processes[pid].state != 2) {
+            g_processes[pid].state != 3) {
             return 0;
         }
         if (code) {
@@ -162,12 +188,62 @@ oa_pid_t process_wait(oa_pid_t pid, int *code) {
         return pid;
     }
     for (int i = 1; i < OA_PROCESS_MAX; i++) {
-        if (g_processes[i].used && g_processes[i].state == 2) {
+        if (g_processes[i].used && g_processes[i].state == 3) {
             if (code) {
                 *code = g_processes[i].exit_code;
             }
             return i;
         }
     }
+    return 0;
+}
+
+int process_set_parent(oa_pid_t pid, oa_pid_t parent) {
+    if (pid <= 0 || pid >= OA_PROCESS_MAX || !g_processes[pid].used ||
+        parent < 0 || parent >= OA_PROCESS_MAX) {
+        return -22;
+    }
+    g_processes[pid].parent = parent;
+    return 0;
+}
+
+int process_try_wait(oa_pid_t pid, int *code) {
+    int current = g_current;
+    if (pid > 0) {
+        if (pid >= OA_PROCESS_MAX || !g_processes[pid].used ||
+            g_processes[pid].parent != current) {
+            return -10;
+        }
+        if (g_processes[pid].state == 3) {
+            if (code) {
+                *code = g_processes[pid].exit_code;
+            }
+            return pid;
+        }
+        return -11;
+    }
+
+    int any_child = 0;
+    for (int i = 1; i < OA_PROCESS_MAX; i++) {
+        if (g_processes[i].used && g_processes[i].parent == current) {
+            any_child = 1;
+            if (g_processes[i].state == 3) {
+                if (code) {
+                    *code = g_processes[i].exit_code;
+                }
+                return i;
+            }
+        }
+    }
+    return any_child ? -11 : -10;
+}
+
+int process_block(oa_pid_t pid, oa_pid_t waiting_for) {
+    if (pid <= 0 || pid >= OA_PROCESS_MAX || !g_processes[pid].used ||
+        g_processes[pid].state != 1) {
+        return -22;
+    }
+    g_processes[pid].state = 2;
+    g_processes[pid].waiting_for = waiting_for;
     return 0;
 }

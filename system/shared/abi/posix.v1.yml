@@ -63,6 +63,16 @@ methods:
     output: i32
     side_effects: none
 
+  - name: posix_wait
+    summary: 等待子进程退出，返回 exit code；pid=0 等任意子进程。
+    inputs:
+      - { name: pid, type: i32 }
+    output: i32
+    side_effects: external
+    invariants:
+      - 子进程已退出时立即返回 code
+      - 子进程未退出时阻塞当前进程
+
   - name: posix_mmap
     summary: 映射匿名内存或文件页。
     inputs:

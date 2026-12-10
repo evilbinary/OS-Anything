@@ -74,6 +74,10 @@ static long sys_ticks(long a0, long a1, long a2, long a3, long a4, long a5) {
 }
 
 void *svc_entry(void *frame) {
+    int pid = process_current();
+    if (pid > 0) {
+        process_set_frame(pid, frame);
+    }
     unsigned long *f = (unsigned long *)frame;
     syscall_take_switch_frame();
     long ret = syscall_dispatch((unsigned int)f[0],
@@ -225,6 +229,9 @@ void kernel_main(void) {
             cpu_halt();
         }
         process_set_aspace(pid, space);
+        if (i > 0) {
+            process_set_parent(pid, 1);
+        }
         aspace_switch(space);
         *(volatile unsigned long *)0x48400000UL = 0x5000UL + (unsigned long)pid;
     }

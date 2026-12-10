@@ -249,19 +249,24 @@ v2 再讨论：
 
 - `write=1`：串口输出；
 - `open=3` / `read=4` / `close=5`：只读 ramfs；
+- `wait=7`：阻塞等待子进程，返回 exit code；
 - `mmap=9`：PMM + `aspace_map`；
 - `getpid=39`；
-- `exit=60`：标记 dead、切到下一个进程，全部退出后打印 exit code。
+- `exit=60`：标记 dead、唤醒等待的 parent、切到下一个进程，全部退出后打印 exit code。
 
 `vfs` 目前是编译进内核的只读 ramfs（`/hello.txt`、`/motd`）。
 `usercopy` 校验 0x48000000–0x48800000 的用户指针；EL0 data abort 进入
 `sync_entry`，只杀当前进程，不影响其他进程。
 
-`process_wait` 是非阻塞接口；`fork/exec`、virtio-blk/磁盘文件系统还没接。
+用户程序按 PID 分工：PID 1 走 init 路径，阻塞在 `wait`；PID 2 走 worker 路径，
+完成后 `exit(42)`。`process_exit` 唤醒 parent，并把 exit code 写进 parent 保存的
+SVC frame，parent 从 `wait` 返回后打印 42。
+
+还没有 `fork/exec`、孤儿进程 reparent、virtio-blk/磁盘文件系统。
 
 后续契约已落：
 
 - `aspace.v1` / `aspace-arm64`：per-process TTBR0 地址空间（experimental，2 MiB block + 静态用户物理区）；
-- `posix.v1` / `posix-core`：最小 POSIX personality（planned）；
+- `posix.v1` / `posix-core`：最小 POSIX personality（experimental）；
 - `syscall.v1` / `syscall`：SVC 分发表（已实现）；
 - `serial.v1` / `uart-pl011`：PL011 串口组件（已实现）。

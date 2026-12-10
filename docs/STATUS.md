@@ -24,9 +24,9 @@
 | process | `osa plan profiles/raspi5-qemu/system.yml` | 两个 EL0 进程，定时器 IRQ 抢占，支持 `exit` |
 | serial / syscall | `osa plan profiles/raspi5-qemu/system.yml` | `uart-pl011` 提供 serial.v1；SVC 走 syscall 分发表 |
 | aspace / mmap | `osa plan profiles/raspi5-qemu/system.yml` | per-process TTBR0 + 4K mmap；magic 20481/20482，mmap 40961/40962 |
-| posix | `osa plan profiles/raspi5-qemu/system.yml` | `posix-core` 实现 open/read/close/write/getpid/mmap/exit |
+| posix | `osa plan profiles/raspi5-qemu/system.yml` | `posix-core` 实现 open/read/close/write/wait/getpid/mmap/exit |
 | vfs | `osa plan profiles/raspi5-qemu/system.yml` | 只读 ramfs：`/hello.txt`、`/motd` |
-| usercopy / fault | `osa plan profiles/raspi5-qemu/system.yml` | 用户指针范围校验；PID 1 写坏指针只打印 `[pid 1] fault` |
+| usercopy / fault | `osa plan profiles/raspi5-qemu/system.yml` | 用户指针范围校验；已验证 PID 1 写坏指针只打印 `[pid 1] fault`（当前 demo 改为 init/worker） |
 | exception 接口 | `osa validate system/shared/abi/exception.v1.yml` | valid；AArch64 向量表/trap frame 已在 QEMU virt 跑通 |
 | irq 接口 | `osa validate system/shared/abi/irq.v1.yml` | valid；irq.v1 / irq-controller.v1 |
 | timer 核心 | `gcc timer.c timer_test.c && timer_test.exe` | `ticks=3 calls=3 freq=100 reinit=50` |
@@ -72,7 +72,7 @@
 | raspi5-qemu plan | `osa plan profiles/raspi5-qemu/system.yml` | baremetal / aarch64-none-elf / cpu+serial+pmm+mmu+aspace+loader+process+syscall+sched+timer+exception+irq+gic+timerh；run=virt,gic-version=2 |
 | raspi5-qemu compose | `osa compose profiles/raspi5-qemu/system.yml` | plan + lock 成功，cpu/serial/pmm/mmu/aspace/loader/process/syscall/exception/irq/irq-controller/sched/timer 都有 provider |
 | raspi5-qemu build | `osa compose profiles/raspi5-qemu/system.yml --build` | clang + rust-lld 生成 `firmware.elf`，built 17 |
-| raspi5-qemu run | `sh out/raspi5-qemu/0.1.0/qemu/image/run-qemu.sh` | `hello from posix` / `hello from ramfs`，PID 1 fault 隔离，PID 2 正常退出 |
+| raspi5-qemu run | `sh out/raspi5-qemu/0.1.0/qemu/image/run-qemu.sh` | PID 1 init 阻塞 wait，PID 2 worker 打印后 exit 42，init 回收并打印 code 42 |
 | STM32 plan | `osa plan profiles/stm32f407/system.yml` | target metal / baremetal / boot-stm32 / usart-stm32 + gpio-stm32 |
 | STM32 build | `osa compose profiles/stm32f407/system.yml --build` | 明确报 `firmware-image` 未实现，exit 3 |
 | qemu platform | `osa compose profiles/learning-os-qemu/system.yml` | platform=qemu-q35，drivers=virtio-blk/net/gpu/input |
@@ -110,15 +110,14 @@ python -m osa explain --json
 - `raspi5-qemu` 跑在 QEMU `virt,gic-version=2` 上；QEMU 没有 raspi5 机器模型，真实 Pi 5 还没验证。
 - 中断路径目前只支持 GICv2；GICv3 / PLIC / APIC 还没实现。
 - `cpu.v1` 目前只有 `cpu-arm64`；`cpu-x86` / `cpu-riscv64` / `cpu-armv7m` 还是 planned。
-- `mmu-arm64` 目前只做 identity mapping，还没有独立地址空间、EL0 用户页表、`TTBR0` 切换和按需分页。
+- `mmu-arm64` 负责内核 identity mapping 和 MMU 使能；用户地址空间由 `aspace-arm64` 的 per-process TTBR0 管理。
 - `pmm` 目前固定管理 QEMU virt 的 128 MiB 区域，还没有解析 ACPI/DTB 内存图。
-- EL0 现在有 2 个进程，但共享同一个地址空间；还没有 per-process TTBR0、`fork/exec/wait`、POSIX syscall 表。
-- `process` 最多 7 个进程；`process_exit` / 回收还没实现，`[oa] done` 直接停机。
+- EL0 现在有 2 个进程，各自有 TTBR0、用户栈、数据页和 4K mmap 区，并共用最小 POSIX syscall 表。
+- `process` 最多 7 个进程；`process_exit` / `process_wait` 已实现，全部退出后打印 code 并停机。
 - `loader-elf` 只处理 PT_LOAD，没有动态链接、重定位和权限分离。
 - `aspace-arm64` 已支持 per-process TTBR0 和 0x48600000 的 4K mmap 区；用户代码仍共享，栈/数据为 2 MiB block 静态物理区。
-- `process_wait` 还没实现；进程退出后直接切到下一个，全部退出后停机。
+- `posix_wait` 已支持阻塞等待和 exit code 回收；还没有 `fork/exec`、孤儿进程 reparent 和真正的 reaper。
 - `vfs` 是只读 ramfs，文件表编译进内核；还没有 virtio-blk / 磁盘文件系统。
-- `process_wait` 是非阻塞接口；还没有真正的 init/reaper 进程和阻塞 wait。
 - `usercopy` 只校验 0x48000000–0x48800000 的固定用户区；还没有 per-page 权限校验和按需分页。
 - `context-arm64` 已实现协作式切换；`raspi5-qemu` 的抢占式切换走 `exception.v1` 的 trap frame，不经过 `context.v1`。
 - `context-x86` / `context-riscv64` / `context-armv7m` 还是 planned。

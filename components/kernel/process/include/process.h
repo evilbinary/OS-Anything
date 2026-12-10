@@ -28,5 +28,8 @@ oa_pid_t process_next_runnable(oa_pid_t current);
 int process_exit_code(oa_pid_t pid);
 int process_is_runnable(oa_pid_t pid);
 oa_pid_t process_wait(oa_pid_t pid, int *code);
+int process_set_parent(oa_pid_t pid, oa_pid_t parent);
+int process_try_wait(oa_pid_t pid, int *code);
+int process_block(oa_pid_t pid, oa_pid_t waiting_for);
 
 #endif

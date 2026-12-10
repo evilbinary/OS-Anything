@@ -8,7 +8,7 @@ kind: Interface
 id: process.v1
 version: 1.0.0
 status: draft
-summary: 最小进程表。管理 PID、内核栈、用户栈和 trap frame；本版本共享内核页表。
+summary: 最小进程表。管理 PID、parent/child、runnable/blocked/dead 状态、内核栈、用户栈和 trap frame；地址空间由 aspace 绑定。
 
 types:
   pid:
@@ -135,6 +135,32 @@ methods:
     invariants:
       - 有已退出进程时返回 PID 并写入 code
       - 没有可回收进程时返回 0
+
+  - name: process_set_parent
+    summary: 设置进程的 parent PID。
+    inputs:
+      - { name: pid, type: pid }
+      - { name: parent, type: pid }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: process_try_wait
+    summary: 尝试回收子进程：返回子 PID 和 code，或 -EAGAIN / -ECHILD。
+    inputs:
+      - { name: pid, type: pid }
+      - { name: code, type: "int *" }
+    output: i32
+    side_effects: none
+
+  - name: process_block
+    summary: 把进程标记为 blocked，并记录等待目标。
+    inputs:
+      - { name: pid, type: pid }
+      - { name: waiting_for, type: pid }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
 
 compatibility:
   abi: function-call
