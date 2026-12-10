@@ -1,0 +1,13 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: MIT
+ * Date: 2026-12-10
+ */
+
+#ifndef OA_POSIX_H
+#define OA_POSIX_H
+
+int posix_init(void);
+
+#endif

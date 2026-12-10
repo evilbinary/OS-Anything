@@ -116,7 +116,25 @@ methods:
     output: i32
     side_effects: none
     invariants:
-      - 未退出进程返回 0
+      - 未退出进程返回负错误码
+
+  - name: process_is_runnable
+    summary: 判断 PID 是否处于 runnable 状态。
+    inputs:
+      - { name: pid, type: pid }
+    output: i32
+    side_effects: none
+
+  - name: process_wait
+    summary: 非阻塞等待：pid>0 等指定进程，pid=0 等任意已退出进程。
+    inputs:
+      - { name: pid, type: pid }
+      - { name: code, type: "int *" }
+    output: pid
+    side_effects: none
+    invariants:
+      - 有已退出进程时返回 PID 并写入 code
+      - 没有可回收进程时返回 0
 
 compatibility:
   abi: function-call

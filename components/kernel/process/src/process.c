@@ -138,8 +138,36 @@ oa_pid_t process_next_runnable(oa_pid_t current) {
 }
 
 int process_exit_code(oa_pid_t pid) {
-    if (pid <= 0 || pid >= OA_PROCESS_MAX || !g_processes[pid].used) {
+    if (pid <= 0 || pid >= OA_PROCESS_MAX || !g_processes[pid].used ||
+        g_processes[pid].state != 2) {
         return -22;
     }
     return g_processes[pid].exit_code;
+}
+
+int process_is_runnable(oa_pid_t pid) {
+    return pid > 0 && pid < OA_PROCESS_MAX && g_processes[pid].used &&
+           g_processes[pid].state == 1;
+}
+
+oa_pid_t process_wait(oa_pid_t pid, int *code) {
+    if (pid > 0) {
+        if (pid >= OA_PROCESS_MAX || !g_processes[pid].used ||
+            g_processes[pid].state != 2) {
+            return 0;
+        }
+        if (code) {
+            *code = g_processes[pid].exit_code;
+        }
+        return pid;
+    }
+    for (int i = 1; i < OA_PROCESS_MAX; i++) {
+        if (g_processes[i].used && g_processes[i].state == 2) {
+            if (code) {
+                *code = g_processes[i].exit_code;
+            }
+            return i;
+        }
+    }
+    return 0;
 }

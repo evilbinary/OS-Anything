@@ -8,18 +8,22 @@ kind: Component
 id: posix-core
 role: service
 version: 0.1.0
-status: planned
+status: experimental
 
 language: c
 targets: [qemu, metal]
 toolchains: [aarch64-none-elf]
 
 provides: [posix.v1]
-requires: [syscall.v1, process.v1, fs.v1]
+requires: [syscall.v1, process.v1, aspace.v1, pmm.v1, serial.v1, cpu.v1]
 
 architectures: [arm64]
 
 implementations:
   default:
     source: src/posix_core.c
-    description: 最小 POSIX syscall personality（待实现）
+    description: 最小 POSIX write/mmap/getpid/exit；open/read/close 暂未实现
+
+build:
+  arm64:
+    include: [include]

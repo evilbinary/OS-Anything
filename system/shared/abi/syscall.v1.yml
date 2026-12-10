@@ -49,6 +49,19 @@ methods:
     invariants:
       - 未注册的 syscall 返回 -ENOSYS
 
+  - name: syscall_set_switch_frame
+    summary: 请求 SVC 返回时切换到指定 trap frame（进程 exit 用）。
+    inputs:
+      - { name: frame, type: "void *" }
+    output: void
+    side_effects: none
+
+  - name: syscall_take_switch_frame
+    summary: 取出并清空待切换 frame。
+    inputs: []
+    output: "void *"
+    side_effects: none
+
 compatibility:
   abi: function-call
   languages: [c]

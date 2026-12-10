@@ -243,8 +243,16 @@ v2 再讨论：
 
 `aspace-arm64` 已实现 per-process `TTBR0`：用户代码共享，栈/数据页独立；
 `0x48600000` 区域支持 4K `mmap`，`svc` 分配的页通过 `aspace_map` 映射。
-两个进程分别读到 magic 20481/20482、mmap 40961/40962。`process_wait`、
-`fork/exec` 和 POSIX syscall 还没接。
+两个进程分别读到 magic 20481/20482、mmap 40961/40962。
+
+`posix-core` 已把 POSIX 号接到 syscall 表：
+
+- `write=1`：串口输出；
+- `mmap=9`：PMM + `aspace_map`；
+- `getpid=39`；
+- `exit=60`：标记 dead、切到下一个进程，全部退出后打印 exit code。
+
+`process_wait` 是非阻塞接口；`fork/exec`、`open/read/close`（VFS）还没接。
 
 后续契约已落：
 

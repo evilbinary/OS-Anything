@@ -18,6 +18,7 @@
 #include "loader.h"
 #include "process.h"
 #include "syscall.h"
+#include "posix.h"
 #include "timer_arm_generic.h"
 
 #define OA_TASKS 2
@@ -30,47 +31,9 @@ extern const unsigned long oa_user_elf_size;
 static unsigned char g_user_kstack[OA_TASKS][OA_STACK_SIZE] __attribute__((aligned(16)));
 static oa_task_t g_tasks[OA_TASKS];
 static unsigned long long g_user_tick[8];
-static void *g_svc_frame;
-static unsigned long g_mmap_next = 0x48600000UL;
 
 static void on_tick(void *arg) {
     (void)arg;
-}
-
-static long sys_write(long ptr, long len, long a2, long a3, long a4, long a5) {
-    (void)len;
-    (void)a2;
-    (void)a3;
-    (void)a4;
-    (void)a5;
-    serial_puts((const char *)ptr);
-    return 0;
-}
-
-static long sys_exit(long a0, long a1, long a2, long a3, long a4, long a5) {
-    (void)a0;
-    (void)a1;
-    (void)a2;
-    (void)a3;
-    (void)a4;
-    (void)a5;
-    int pid = process_current();
-    int next = process_next_runnable(pid);
-    serial_puts("[pid ");
-    serial_putu((unsigned long long)pid);
-    serial_puts("] exit\n");
-    if (pid > 0 && pid <= OA_TASKS) {
-        g_tasks[pid - 1].remaining = 0;
-    }
-    process_exit(pid, 0);
-    if (next > 0) {
-        process_set_current(next);
-        aspace_switch(process_aspace(next));
-        g_svc_frame = process_frame(next);
-        return 0;
-    }
-    serial_puts("[oa] all processes exited\n");
-    cpu_halt();
 }
 
 static long sys_pid(long ptr, long a1, long a2, long a3, long a4, long a5) {
@@ -96,36 +59,6 @@ static long sys_pid(long ptr, long a1, long a2, long a3, long a4, long a5) {
     return pid;
 }
 
-static long sys_getpid(long a0, long a1, long a2, long a3, long a4, long a5) {
-    (void)a0;
-    (void)a1;
-    (void)a2;
-    (void)a3;
-    (void)a4;
-    (void)a5;
-    return process_current();
-}
-
-static long sys_mmap(long a0, long a1, long a2, long a3, long a4, long a5) {
-    (void)a0;
-    (void)a1;
-    (void)a2;
-    (void)a3;
-    (void)a4;
-    (void)a5;
-    void *page = pmm_alloc();
-    if (!page) {
-        return -1;
-    }
-    unsigned long va = g_mmap_next;
-    g_mmap_next += 4096;
-    if (aspace_map(aspace_current(), va, (unsigned long)page, 4096, 0) != 0) {
-        pmm_free(page);
-        return -1;
-    }
-    return (long)va;
-}
-
 static long sys_ticks(long a0, long a1, long a2, long a3, long a4, long a5) {
     (void)a0;
     (void)a1;
@@ -138,7 +71,7 @@ static long sys_ticks(long a0, long a1, long a2, long a3, long a4, long a5) {
 
 void *svc_entry(void *frame) {
     unsigned long *f = (unsigned long *)frame;
-    g_svc_frame = 0;
+    syscall_take_switch_frame();
     long ret = syscall_dispatch((unsigned int)f[0],
                                 (long)f[1],
                                 (long)f[2],
@@ -147,7 +80,8 @@ void *svc_entry(void *frame) {
                                 (long)f[5],
                                 (long)f[6]);
     f[0] = (unsigned long)ret;
-    return g_svc_frame ? g_svc_frame : frame;
+    void *next = syscall_take_switch_frame();
+    return next ? next : frame;
 }
 
 void *irq_entry(void *frame) {
@@ -167,6 +101,10 @@ void *irq_entry(void *frame) {
     int cur_task = cur > 0 ? cur - 1 : -1;
     sched_on_tick((int)timer_ticks(), cur_task);
     int next = sched_pick_next((int)timer_ticks(), cur_task);
+    if (next >= 0 && !process_is_runnable(next + 1)) {
+        int pid = process_next_runnable(process_current());
+        next = pid > 0 ? pid - 1 : -1;
+    }
     if (next >= 0) {
         int pid = next + 1;
         process_set_current(pid);
@@ -272,12 +210,12 @@ void kernel_main(void) {
         serial_puts("[oa] syscall_init failed\n");
         cpu_halt();
     }
-    syscall_register(0, sys_write);
-    syscall_register(1, sys_exit);
     syscall_register(2, sys_pid);
-    syscall_register(4, sys_mmap);
-    syscall_register(5, sys_getpid);
     syscall_register(6, sys_ticks);
+    if (posix_init() != 0) {
+        serial_puts("[oa] posix_init failed\n");
+        cpu_halt();
+    }
 
     sched_init(g_tasks, OA_TASKS);
     timer_init(4);

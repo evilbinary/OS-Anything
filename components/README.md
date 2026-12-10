@@ -92,7 +92,7 @@ teaching:
 | `gic-v2` | `irq-controller.v1` | 否 | `role: driver`，GICv2 |
 | `uart-pl011` | `serial.v1` | 否 | `role: driver`，PL011 UART |
 | `timer-arm-generic` | - | 否 | `role: driver`，ARM generic timer / PPI 30 |
-| `posix-core` | `posix.v1` | 否 | `role: service`，最小 POSIX（planned） |
+| `posix-core` | `posix.v1` | 否 | `role: service`，write/mmap/getpid/exit（experimental） |
 | `context-x86` | `context.v1` | 否 | `role: runtime`，x86_64 上下文（planned） |
 | `context-arm64` | `context.v1` | 否 | `role: runtime`，AArch64 上下文（experimental） |
 | `context-riscv64` | `context.v1` | 否 | `role: runtime`，RISC-V 64 上下文（planned） |
