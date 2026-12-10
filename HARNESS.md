@@ -94,8 +94,11 @@
 |---|---|---|
 | 单个组件（学习） | `osa build` | `<project>/build/<target>` |
 | 系统（计划） | `osa compose <system.yml>` | `out/<system>/<version>/<target>/plan.yml` + `system.lock.yml` |
-| 系统（sim） | `osa compose <system.yml> --build` | `out/.../sim/manifest.yml` + `sim/<component>/<binary>` |
+| 系统（sim） | `osa compose <system.yml> --build` | `out/.../sim/manifest.yml` + `sim/<component>/<binary>` + `sim/sim.exe` |
 | 系统（baseline） | `osa compose <system.yml> --build --implementation baseline` | `out/.../sim-baseline/` |
+
+`sim/sim.exe` 是单入口 launcher（dispatcher）：`sim list`、`sim <component> ...`。
+它不是把 C/Rust 组件链进同一个地址空间，而是按组件名分发到各自二进制。
 
 v0.1 的 `--build` 只做 **sim bundle**：每个有 `implementations.default` 的组件单独构建并跑 smoke；
 没有 default 的组件（如当前的 `paging`）会明确 skip，不会拿 baseline 充数。

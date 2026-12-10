@@ -5,7 +5,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from . import builder, spec, util
+from . import builder, glue, spec, util
 
 IGNORE = shutil.ignore_patterns(
     ".osa", "build", "runs", "__pycache__", ".cache", "*.o", "*.obj", "*.exe"
@@ -186,9 +186,15 @@ def build_sim(
         else:
             errors.append(f"{component_id}: smoke test failed")
 
-    manifest["ok"] = not errors and built > 0
     manifest["built"] = built
     manifest["skipped"] = skipped
+
+    launcher = glue.build_launcher(sim_dir, manifest)
+    manifest["launcher"] = launcher
+    if launcher.get("error"):
+        errors.append(f"launcher: {launcher['error']}")
+
+    manifest["ok"] = not errors and built > 0
     manifest_path = sim_dir / "manifest.yml"
     util.save_yaml(manifest_path, manifest)
 
@@ -200,4 +206,5 @@ def build_sim(
         "manifest": manifest,
         "manifest_path": str(manifest_path),
         "sim_dir": str(sim_dir),
+        "launcher": launcher,
     }

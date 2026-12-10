@@ -51,6 +51,7 @@ PYTHONPATH=harness python -m osa doctor
 - `verify-system`：对 bundle 跑完整 teaching verify suites，写 `sim/verify.json`
 - `compare`：同 workload 对比两个 bundle 的指标
 - `tutor`：自动挑差异最大的 workload，把 baseline/default 差异变成问题
+- 单入口 launcher：`sim/sim.exe` 按组件名分发（C/Rust/baseline）
 - Rust 组件：`sched-rust` / `paging-rust`（Cargo，`target/release` 二进制发现）
 
 ## 未实现

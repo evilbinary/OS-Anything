@@ -39,6 +39,9 @@
 | baseline vs default | `osa compare .../sim-baseline .../sim --component sched --workload bursty` | `max_wait 32 -> 7` |
 | baseline 验证 | `osa verify-system .../sim-baseline` | 0/2 组件，4/8 suites（预期） |
 | Tutor | `osa tutor .../sim --baseline .../sim-baseline` | 自动选 bursty/hot-cold，生成 trade-off 问题 |
+| 单入口 launcher（C） | `sim.exe list` / `sim.exe sched ...` | sched/paging 可分发 |
+| 单入口 launcher（Rust） | `sim.exe list` / `sim.exe paging ...` | sched-rust/paging-rust 可分发 |
+| 单入口 launcher（baseline） | `sim-baseline/sim.exe sched ...` | 运行 baseline FIFO |
 | Rust 系统构建 | `osa compose profiles/learning-os-rust/system.yml --build` | built 2：`sched-rust` + `paging-rust` |
 | Rust 系统运行 | `osa run-system out/learning-os-rust/0.1.0/host/sim` | sched + paging 都 ok |
 | 不兼容拒绝 | `osa compose ... --toolchain rust` | `OA_CONFLICT`，exit 7 |
@@ -65,7 +68,7 @@ python -m osa explain --json
 
 ## 已知限制
 
-- `compose --build` 产出的是 **sim bundle**（每组件二进制 + manifest），还不是单个链接好的系统。
+- `compose --build` 产出的是 **sim bundle** + `sim.exe` 单入口 dispatcher，还不是单地址空间链接。
 - 接口已用 YAML 定义，但还没有生成 C 头文件 / Rust trait。
 - `rust` toolchain 已跑通 `sched-rust` 与 `paging-rust`；目前只支持 `host`。
 - 没有 REPL、MCP server、`osa compare`。

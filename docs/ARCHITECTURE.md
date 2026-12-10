@@ -270,8 +270,8 @@ policy:
 7. 一个接口是否只有一个 provider（v0.1）；
 8. 写 lock；`--build` 为 sim family 生成 component bundle。
 
-> v0.1 的 `--build` 是 **sim bundle**：按 `--implementation`（default/baseline）构建每个组件的实现并跑 smoke；
-> 没有该实现的组件明确 skip；单体内核链接和 qemu/metal 镜像还没实现。
+> v0.1 的 `--build` 是 **sim bundle**：按 `--implementation`（default/baseline）构建每个组件的实现并跑 smoke，
+> 再生成 `sim.exe` 单入口 dispatcher；没有该实现的组件明确 skip；单体内核链接和 qemu/metal 镜像还没实现。
 
 失败时不静默替换；给出冲突双方与替代方案。
 
@@ -288,7 +288,7 @@ policy:
 | 循环 | `build` / `run` / `verify` | builder / runner / verifier |
 | 教学 | `status` / `hint` / `explain` | teach |
 | 变更 | `diff` | 文件对比 |
-| 组装 | `compose` | 校验 + plan + lock；`--build --implementation default\|baseline` → sim bundle |
+| 组装 | `compose` | 校验 + plan + lock；`--build --implementation default\|baseline` → sim bundle + `sim.exe` |
 | 系统 | `run-system` / `verify-system` | 运行/验证 sim bundle |
 | 教学 | `tutor` | 把 baseline/default 差异变成问题 |
 | 比较 | `compare` | 同 workload 对比两个 bundle |

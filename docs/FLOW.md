@@ -224,13 +224,18 @@ osa compose profiles/learning-os/system.yml --build
    - 复制二进制到 `out/.../sim*/<component>/`
    - 跑一次 smoke（第一个 verify suite）
 10. **输出**：`plan.yml`、`system.lock.yml`、`sim*/manifest.yml`、`sim*/<component>/<binary>`
-11. **没有该实现的组件**明确 skip，不拿别的实现充数。
+11. **单入口 launcher**：生成 `sim*/sim.exe`，支持 `list` 和 `sim <component> ...`
+12. **没有该实现的组件**明确 skip，不拿别的实现充数。
 
 ### 2.3 跑起来
 
 ```bash
 osa run-system out/learning-os/0.1.0/host/sim
 # 或：osa run-system out/learning-os/0.1.0/host --component sched --workload bursty
+
+# 单入口 launcher
+out/learning-os/0.1.0/host/sim/sim.exe list
+out/learning-os/0.1.0/host/sim/sim.exe sched --workload bursty --seed 1 --json
 ```
 
 `sim/manifest.yml` 记录了每个组件的实现、二进制和 smoke 结果；`osa run-system` 读它来跑。

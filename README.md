@@ -172,6 +172,12 @@ osa compose profiles/learning-os/system.yml --build
 #      out/learning-os/0.1.0/host/sim/manifest.yml
 #      out/learning-os/0.1.0/host/sim/sched/sched.exe
 #      out/learning-os/0.1.0/host/sim/paging/paging.exe
+#      out/learning-os/0.1.0/host/sim/sim.exe
+#
+# 单入口 launcher：
+#      sim.exe list
+#      sim.exe sched --workload bursty --seed 1 --json
+#      sim.exe paging --workload hot-cold --seed 1 --json
 
 # 构建 baseline bundle（教学起点）
 osa compose profiles/learning-os/system.yml --build --implementation baseline
@@ -197,6 +203,7 @@ osa compare out/learning-os/0.1.0/host/sim out/learning-os-rust/0.1.0/host/sim \
 ```
 
 > `--build` 默认用 `implementations.default`；`--implementation baseline` 构建教学起点。
+> `sim/sim.exe` 是单入口 launcher，按组件名分发；不是单地址空间链接。
 > `compare` 可以对比 baseline/default，也可以对比 C/Rust。单体内核链接和 qemu/metal 镜像还没实现。
 
 ---
