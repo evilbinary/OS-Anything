@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import yaml
 from jsonschema import Draft202012Validator
 
 SCHEMAS = {
-    "Seed": "seed.schema.yml",
+    "Component": "component.schema.yml",
     "SystemFamily": "family.schema.yml",
     "System": "system.schema.yml",
     "Toolchain": "toolchain.schema.yml",
@@ -39,14 +38,39 @@ def validate_doc(root: Path, doc: dict) -> None:
         raise RuntimeError("schema validation failed:\n" + "\n".join(lines))
 
 
-def load_seed(root: Path, seed_id: str) -> dict:
-    path = Path(root) / "seeds" / seed_id / "seed.yml"
+def load_component(root: Path, component_id: str) -> dict:
+    path = Path(root) / "components" / component_id / "component.yml"
     if not path.exists():
-        raise RuntimeError(f"seed not found: {seed_id} ({path})")
+        raise RuntimeError(f"component not found: {component_id} ({path})")
     with path.open("r", encoding="utf-8") as f:
         doc = yaml.safe_load(f)
     validate_doc(root, doc)
     return doc
+
+
+def load_teaching(root: Path, component_id: str) -> tuple[dict, dict]:
+    component = load_component(root, component_id)
+    teaching = component.get("teaching")
+    if not teaching:
+        raise RuntimeError(f"component {component_id} has no teaching section")
+    return component, teaching
+
+
+def list_components(root: Path) -> list[dict]:
+    items = []
+    for path in sorted((Path(root) / "components").glob("*/component.yml")):
+        try:
+            with path.open("r", encoding="utf-8") as f:
+                doc = yaml.safe_load(f)
+            validate_doc(root, doc)
+            items.append(doc)
+        except Exception as exc:
+            items.append({"id": path.parent.name, "error": str(exc)})
+    return items
+
+
+def list_teachables(root: Path) -> list[dict]:
+    return [c for c in list_components(root) if c.get("teaching")]
 
 
 def load_toolchain(root: Path, toolchain_id: str) -> dict:

@@ -1,0 +1,54 @@
+# components/
+
+组件是所有实现的单位。一个组件可以同时是：
+
+- **运行组件**：被 `osa compose` 选进系统；
+- **教学组件**：带 `teaching:` 段，被 `osa init` 复制给学习者补空白。
+
+```
+components/<id>/
+├─ component.yml       # 运行契约 + 可选 teaching 段
+├─ src/                # baseline 实现（学习者从这里开始）
+├─ solutions/          # 参考实现（compose 默认用 default）
+├─ include/
+├─ guides/
+└─ README.md
+```
+
+## component.yml
+
+```yaml
+apiVersion: osa/v0
+kind: Component
+id: sched
+version: 0.1.0
+language: c
+targets: [host, qemu]
+toolchains: [native, mainstream]
+provides: [sched.v1]
+requires: []
+implementations:
+  baseline:
+    source: src/sched.c
+  default:
+    source: solutions/round_robin.c
+teaching:
+  concepts: [...]
+  blank:
+    file: src/sched.c
+  verify: {...}
+  hints: {...}
+```
+
+- `osa compose` 只读运行字段，用 `implementations.default`。
+- `osa init` 要求 `teaching` 存在，从 `src/` 开始。
+- 没有 `teaching` 的组件不可教学，但仍可被 compose。
+
+## v0.1
+
+| 组件 | provides | 可教学 | 状态 |
+|---|---|---|---|
+| `sched` | `sched.v1` | 是 | 已实现，baseline FIFO / default 轮转 |
+| `paging` | `vm.paging.v1` | 是 | 仅契约，源码待补 |
+
+先做一个组件，做到 4 个难度、完整 hint、完整 verify 报告，再做下一个。

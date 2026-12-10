@@ -58,7 +58,7 @@ def repo_root(start: Path | None = None) -> Path:
 
     p = Path(start or os.getcwd()).resolve()
     for parent in [p, *p.parents]:
-        if (parent / "seeds").is_dir() and (parent / "toolchains").is_dir():
+        if (parent / "components").is_dir() and (parent / "toolchains").is_dir():
             return parent
     return p
 
@@ -161,6 +161,15 @@ def copy_tree(src: Path, dst: Path, force: bool = False) -> None:
         ".osa", "build", "runs", "__pycache__", ".cache", "*.o", "*.obj", "*.exe"
     )
     shutil.copytree(src, dst, ignore=ignore)
+
+
+def copy_into(src: Path, dst: Path) -> None:
+    src = Path(src)
+    dst = Path(dst)
+    ignore = shutil.ignore_patterns(
+        ".osa", "build", "runs", "__pycache__", ".cache", "*.o", "*.obj", "*.exe"
+    )
+    shutil.copytree(src, dst, dirs_exist_ok=True, ignore=ignore)
 
 
 def find_binary(project: Path, target: str) -> Path | None:

@@ -10,8 +10,8 @@ def _split_ref(ref: str):
         name, version = ref.split("@", 1)
     else:
         name, version = ref, None
-    if name.startswith("seeds/"):
-        name = name[len("seeds/"):]
+    if name.startswith("components/"):
+        name = name[len("components/"):]
     return name, version
 
 
@@ -97,65 +97,78 @@ def compose(root: Path, system_path: Path, toolchain_override: str | None = None
     plan_components = {}
 
     for key, ref in (system.get("components") or {}).items():
-        seed_id, seed_version = _split_ref(ref)
+        component_id, component_version = _split_ref(ref)
         try:
-            seed = spec.load_seed(root, seed_id)
+            component = spec.load_component(root, component_id)
         except Exception as exc:
             return util.fail("compose", "OA_NOT_FOUND", str(exc))
 
-        if seed_version and seed["version"] != seed_version:
+        if component_version and component["version"] != component_version:
             return util.fail(
                 "compose",
                 "OA_CONFLICT",
-                f"seed version mismatch: {seed_id}@{seed_version}, available {seed['version']}",
+                f"component version mismatch: {component_id}@{component_version}, "
+                f"available {component['version']}",
             )
 
-        if toolchain["language"] != seed["language"]:
+        if toolchain["language"] != component["language"]:
             return util.fail(
                 "compose",
                 "OA_CONFLICT",
                 f"language mismatch: toolchain {toolchain_id}={toolchain['language']}, "
-                f"seed {seed_id}={seed['language']}",
+                f"component {component_id}={component['language']}",
             )
 
-        if seed.get("toolchains") and toolchain_id not in seed["toolchains"]:
+        if component.get("toolchains") and toolchain_id not in component["toolchains"]:
             return util.fail(
                 "compose",
                 "OA_CONFLICT",
-                f"seed {seed_id} does not support toolchain {toolchain_id}",
-                f"supported: {', '.join(seed['toolchains'])}",
+                f"component {component_id} does not support toolchain {toolchain_id}",
+                f"supported: {', '.join(component['toolchains'])}",
             )
 
-        if target not in (seed.get("targets") or []):
+        if target not in (component.get("targets") or []):
             return util.fail(
                 "compose",
                 "OA_CONFLICT",
-                f"seed {seed_id} does not support target {target}",
-                f"supported: {', '.join(seed.get('targets') or [])}",
+                f"component {component_id} does not support target {target}",
+                f"supported: {', '.join(component.get('targets') or [])}",
             )
 
-        for provided in seed.get("provides") or []:
+        for provided in component.get("provides") or []:
             if provided not in interface_slots:
                 return util.fail(
                     "compose",
                     "OA_CONFLICT",
-                    f"seed {seed_id} provides {provided}, which family {family_id} does not define",
+                    f"component {component_id} provides {provided}, "
+                    f"which family {family_id} does not define",
                 )
             if provided in providers:
                 return util.fail(
                     "compose",
                     "OA_CONFLICT",
-                    f"interface {provided} has two providers: {providers[provided]} and {seed_id}",
+                    f"interface {provided} has two providers: "
+                    f"{providers[provided]} and {component_id}",
                     "v0.1 allows exactly one provider per interface",
                 )
-            providers[provided] = seed_id
+            providers[provided] = component_id
 
-        resolved[key] = {"seed": seed_id, "version": seed["version"]}
+        implementations = component.get("implementations") or {}
+        implementation = "default" if "default" in implementations else next(iter(implementations), None)
+        impl = implementations.get(implementation) if implementation else {}
+
+        resolved[key] = {
+            "component": component_id,
+            "version": component["version"],
+            "implementation": implementation,
+        }
         plan_components[key] = {
-            "source": f"seeds/{seed_id}",
-            "version": seed["version"],
-            "provides": seed.get("provides") or [],
-            "requires": seed.get("requires") or [],
+            "source": f"components/{component_id}",
+            "version": component["version"],
+            "provides": component.get("provides") or [],
+            "requires": component.get("requires") or [],
+            "implementation": implementation,
+            "path": (impl or {}).get("source"),
         }
         checks.append({"check": f"{key}.provides", "ok": True})
 
@@ -169,7 +182,7 @@ def compose(root: Path, system_path: Path, toolchain_override: str | None = None
             "compose",
             "OA_CONFLICT",
             "unresolved interface requirements: " + "; ".join(missing),
-            "add a seed that provides the missing interface",
+            "add a component that provides the missing interface",
         )
 
     out_dir = root / "out" / name / version / target

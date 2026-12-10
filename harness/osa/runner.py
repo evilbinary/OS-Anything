@@ -11,12 +11,13 @@ from .builder import build_env
 def resolve_binary(project: Path) -> Path | None:
     project = Path(project)
     meta = util.project_meta(project)
-    seed = spec.load_seed(Path(meta["root"]), meta["seed"])
+    component_id = meta.get("component") or meta["seed"]
+    component = spec.load_component(Path(meta["root"]), component_id)
     state = util.load_state(project)
     binary = state.get("binary")
     if binary and Path(binary).is_file():
         return Path(binary)
-    return util.find_binary(project, seed["id"])
+    return util.find_binary(project, component["id"])
 
 
 def run_once(project: Path, binary: Path, args: list[str]):

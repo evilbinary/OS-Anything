@@ -33,7 +33,16 @@ def verify(project: Path) -> dict:
     project = Path(project)
     meta = util.project_meta(project)
     root = Path(meta["root"])
-    seed = spec.load_seed(root, meta["seed"])
+    component_id = meta.get("component") or meta["seed"]
+    component = spec.load_component(root, component_id)
+    teaching = component.get("teaching")
+    if not teaching:
+        return util.fail(
+            "verify",
+            "OA_NOT_TEACHABLE",
+            f"component {component_id} has no teaching section",
+            "run `osa components` to find teachable components",
+        )
     binary = runner.resolve_binary(project)
     if binary is None:
         return util.fail(
@@ -43,8 +52,8 @@ def verify(project: Path) -> dict:
             "run `osa build`",
         )
 
-    suites = seed["verify"]["suites"]
-    seeds = seed["verify"].get("seeds", [1])
+    suites = teaching["verify"]["suites"]
+    seeds = teaching["verify"].get("seeds", [1])
 
     run_id = util.new_run_id()
     run_dir = project / "runs" / run_id
@@ -143,7 +152,7 @@ def verify(project: Path) -> dict:
     doc = {
         "apiVersion": "osa/v0",
         "run_id": run_id,
-        "seed": f"{seed['id']}@{seed['version']}",
+        "seed": f"{component['id']}@{component['version']}",
         "ok": ok,
         "suites": results,
         "next": "explain" if ok else "hint",

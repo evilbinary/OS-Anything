@@ -35,10 +35,11 @@ def build(project: Path) -> dict:
     project = Path(project)
     meta = util.project_meta(project)
     root = Path(meta["root"])
-    seed = spec.load_seed(root, meta["seed"])
+    component_id = meta.get("component") or meta["seed"]
+    component = spec.load_component(root, component_id)
     toolchain = spec.load_toolchain(root, meta["toolchain"])
 
-    target = seed["id"]
+    target = component["id"]
     command = toolchain["build"]["command"].replace("{target}", target)
 
     log_dir = project / ".osa" / "logs"

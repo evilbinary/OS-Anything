@@ -2,7 +2,7 @@
 
 版本：v0.4（contract + family + seed + profile + harness）
 状态：设计稿
-关联：[FLOW](FLOW.md) · [SEED](../seeds/README.md) · [HARNESS](../HARNESS.md)
+关联：[FLOW](FLOW.md) · [COMPONENT](../components/README.md) · [HARNESS](../HARNESS.md)
 
 ---
 
@@ -15,8 +15,9 @@ OS-Anything 是一个 **用 AI Agent 写任意 OS** 的平台。
 ```
 contract   固定最小规则（boot / service / capability / verify）
 family     多个 OS 实现（sim / microkernel / unikernel / RTOS）
-seed       跨 family 的组件与教学单元
-profile    一次具体的系统选择（family + seeds + apps + policy + target）
+component   一个可运行实现（provides/requires + implementations）
+seed        组件里的可选教学段（blank/hints/verify）
+profile     一次具体的系统选择（family + components + apps + policy + target）
 harness    osa：build / run / verify / compose / compare / teach
 hub        组件与课程的注册分发（v0.5）
 ```
@@ -37,10 +38,10 @@ hub        组件与课程的注册分发（v0.5）
 
 | 目标 | 可度量标准 |
 |---|---|
-| 可发现 | `osa list` 能看到 seed 的概念、难度、依赖 |
+| 可发现 | `osa list` 能看到组件的概念、难度、依赖 |
 | 可运行 | `osa init` 到第一次 `osa run` < 5 分钟 |
 | 可验证 | 每次 `verify` 有 metrics + evidence + concepts |
-| 可组合 | 多个 seed 能按 `provides/requires` 拼成 system |
+| 可组合 | 多个 component 能按 `provides/requires` 拼成 system |
 | 可比较 | 同一 workload 能对比 family/profile |
 | 可教学 | `status`/`hint`/`explain` 能指出概念缺口 |
 | 可移植 | 同一 profile 能目标 host / qemu / metal |
@@ -60,15 +61,16 @@ hub        组件与课程的注册分发（v0.5）
 
 | 概念 | 定义 | 谁维护 | 变化频率 |
 |---|---|---|---|
-| **Contract** | 所有 family/seed/profile 必须遵守的最小规则 | 核心 | 慢 |
+| **Contract** | 所有 family/component/profile 必须遵守的最小规则 | 核心 | 慢 |
 | **Toolchain** | 语言 + 构建系统 + 应用框架的组合预设 | 核心/社区 | 中 |
 | **Family** | 一种 OS 实现：启动、内核/服务模型、ABI、target | 核心/社区 | 中 |
-| **Seed** | 最小可运行教学单元，留一个可验证的空白 | 作者/社区 | 快 |
-| **Profile** | 一个具体系统的选择：family + seeds + apps + policy | 用户 | 快 |
+| **Component** | 一个可运行实现：provides/requires + implementations | 作者/社区 | 快 |
+| **Seed** | 组件里的可选 `teaching` 段：空白、概念、提示、验证 | 作者/社区 | 快 |
+| **Profile** | 一个具体系统的选择：family + components + apps + policy | 用户 | 快 |
 | **Harness** | `osa` 的命令、后端、教学引擎 | 核心 | 中 |
 | **Hub** | 组件/课程的注册与分发 | 社区 | 快 |
 
-> **Contract 是宪法，Family 是政体，Seed 是零件，Profile 是这一届政府。**
+> **Contract 是宪法，Family 是政体，Component 是零件，Seed 是习题，Profile 是这一届政府。**
 
 ---
 
@@ -81,9 +83,9 @@ hub        组件与课程的注册分发（v0.5）
 │ harness/    osa：validate / resolve / build / run / verify    │
 │             compose / compare / hint / explain / status       │
 ├──────────────────────────────────────────────────────────────┤
-│ profiles/   具体系统：family + seeds + apps + policy + target  │
+│ profiles/   具体系统：family + components + apps + policy + target │
 ├──────────────────────────────────────────────────────────────┤
-│ seeds/      教学单元：sched / paging / fs / block ...          │
+│ components/ 组件：sched / paging / fs / block ...              │
 ├──────────────────────────────────────────────────────────────┤
 │ system/     families/（sim / microkernel / ...）               │
 │             shared/（abi / libs / drivers / tools）            │
@@ -146,7 +148,7 @@ compatibility:
 
 规则：
 
-- seed 的 `provides` / `requires` 必须引用已定义接口；
+- component 的 `provides` / `requires` 必须引用已定义接口；
 - family 的 `interfaces` 是“插槽 → 接口 id”；
 - 接口 major 变化必须升版本（`sched.v1` → `sched.v2`）；
 - v0.1 以 YAML 为事实源，后续从它生成 C 头文件 / Rust trait。
@@ -205,7 +207,7 @@ ui:
 
 选择规则：
 
-- seed 声明 `language` + `toolchains`；
+- component 声明 `language` + `toolchains`；`teaching` 段只放教学字段；
 - family 声明 `toolchains`；
 - profile 用 `toolchain:` 选最终组合；
 - 三者交集才可选；没有模板/适配器就拒绝。
@@ -214,16 +216,17 @@ ui:
 
 ---
 
-## 6. Seed：教学单元
+## 6. Component + teaching
 
-一个 seed 是一个完整的小项目：
+一个组件是一个完整的小项目；`teaching` 是可选段：
 
 ```
-seeds/<id>/
-├─ seed.yml          # 契约
-├─ src/              # 大部分已实现
-├─ tests/            # 单元/属性/基准/契约
-├─ guides/           # 渐进式提示
+components/<id>/
+├─ component.yml      # 运行契约 + 可选 teaching
+├─ src/               # baseline（大部分已实现）
+├─ solutions/         # 参考实现（compose 默认用 default）
+├─ include/
+├─ guides/            # 渐进式提示
 └─ README.md
 ```
 
@@ -234,6 +237,7 @@ seeds/<id>/
 - **Verify 因果化**：测不变量与指标，不锁死单一答案。
 - **概念绑定**：每个失败套件映射到 concept，供 Tutor 使用。
 - **可组合**：`provides/requires` 声明接口，能被多个 profile 使用。
+- **角色分离**：`osa init` 用 `src/`，`osa compose` 用 `implementations.default`。
 
 ---
 
@@ -248,8 +252,8 @@ metadata:
 family: sim@0.1
 target: host
 components:
-  sched: seeds/sched@0.1.0
-  paging: seeds/paging@0.1.0
+  sched: components/sched@0.1.0
+  paging: components/paging@0.1.0
 policy:
   network: deny
 ```
@@ -257,7 +261,7 @@ policy:
 解析顺序：
 
 1. family 是否存在、是否支持 target；
-2. **toolchain 是否被 family 接受、语言是否与 seed 匹配、模板是否存在**；
+2. **toolchain 是否被 family 接受、语言是否与 component 匹配、模板是否存在**；
 3. 每个 component 的版本是否存在；
 4. `provides` 是否覆盖 family 的 `interfaces`；
 5. `requires` 是否都有 provider；
@@ -277,8 +281,8 @@ policy:
 
 | 组 | 命令 | 后端 |
 |---|---|---|
-| 发现 | `list` / `info` / `toolchains` / `interfaces` | 本地 seeds + toolchains + ABI + 以后 hub |
-| 初始化 | `init` | 复制 seed、写 `.osa/` |
+| 发现 | `list` / `components` / `info` / `toolchains` / `interfaces` | 本地组件 + toolchains + ABI + 以后 hub |
+| 初始化 | `init` | 复制可教学组件、写 `.osa/` |
 | 循环 | `build` / `run` / `verify` | builder / runner / verifier |
 | 教学 | `status` / `hint` / `explain` | teach |
 | 变更 | `diff` | 文件对比 |
@@ -311,9 +315,9 @@ abi ───────┘
 
 - `provides/requires` 用 `name.vN`，major 不兼容即拒绝。
 - 一个接口一个 provider（v0.1）；多 provider 以后用 policy/namespace。
-- family 的 `interfaces` 是“它能接的插槽”；seed 的 `provides` 是“它能插的插头”。
+- family 的 `interfaces` 是“它能接的插槽”；component 的 `provides` 是“它能插的插头”。
 - 每个插槽/插头都必须有 `system/shared/abi/<id>.yml`，否则拒绝。
-- `target` 必须同时被 family 和 seed 支持。
+- `target` 必须同时被 family 和 component 支持。
 - lock 记录精确版本 + 哈希 + toolchain + 接口版本。
 
 ---
@@ -330,7 +334,7 @@ build / run / verify / hint / diff / explain
 
 - `concepts`：失败套件 → 概念；
 - `mastery`：曝光、回忆、迁移、误解、下次复习；
-- `next`：下一层 hint / 下一个 seed / 下一个练习。
+- `next`：下一层 hint / 下一个 component / 下一个练习。
 
 `hint` 三级：
 
@@ -347,9 +351,9 @@ build / run / verify / hint / diff / explain
 
 | 风险 | 机制 |
 |---|---|
-| 生成代码越权 | seed/app 声明能力；运行时能力租约 |
-| 不可信 seed | 签名、哈希、verified 徽章；默认本地 trusted |
-| 构建污染 | 构建目录隔离；不执行 seed.yml 之外的脚本 |
+| 生成代码越权 | component/app 声明能力；运行时能力租约 |
+| 不可信组件 | 签名、哈希、verified 徽章；默认本地 trusted |
+| 构建污染 | 构建目录隔离；不执行 component.yml 之外的脚本 |
 | 刷机误操作 | metal target 需显式审批 + 备份 |
 | 数据泄露 | 本地优先；policy 显式声明网络/文件 |
 | 测试作弊 | holdout + property；改测试视为失败 |
@@ -362,11 +366,11 @@ build / run / verify / hint / diff / explain
 
 | 风险 | 对策 |
 |---|---|
-| 范围爆炸 | 先 2 family + 3 seed + 1 profile |
+| 范围爆炸 | 先 2 family + 2 component + 1 profile |
 | 接口漂移 | 先冻结 ABI，再并行开发 |
-| 验证太脆 | sim 优先；逻辑时间；多 seed |
+| 验证太脆 | sim 优先；逻辑时间；多 seed 输入 |
 | 教学变装饰 | 事件驱动 mastery；explain 门槛 |
-| 生态过早 | Hub v0.5；先本地 seeds |
+| 生态过早 | Hub v0.5；先本地 components |
 | 多版本地狱 | 一条 system 主线；profiles 分化；lock + CI 矩阵 |
 
 ---

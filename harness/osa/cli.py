@@ -122,21 +122,22 @@ def toolchains_cmd(as_json: bool) -> None:
 def list_cmd(as_json: bool) -> None:
     root = util.repo_root()
     seeds = []
-    for path in sorted((root / "seeds").glob("*/seed.yml")):
-        try:
-            doc = yaml.safe_load(path.read_text(encoding="utf-8"))
-            seeds.append(
-                {
-                    "id": doc["id"],
-                    "version": doc["version"],
-                    "language": doc["language"],
-                    "toolchains": doc.get("toolchains") or [],
-                    "provides": doc.get("provides") or [],
-                    "concepts": [c["name"] for c in doc.get("concepts") or []],
-                }
-            )
-        except Exception as exc:
-            seeds.append({"id": path.parent.name, "error": str(exc)})
+    for component in spec.list_teachables(root):
+        if "error" in component:
+            seeds.append({"id": component.get("id", "?"), "error": component["error"]})
+            continue
+        teaching = component.get("teaching") or {}
+        seeds.append(
+            {
+                "id": component["id"],
+                "component": component["id"],
+                "version": component["version"],
+                "language": component["language"],
+                "toolchains": component.get("toolchains") or [],
+                "provides": component.get("provides") or [],
+                "concepts": [c["name"] for c in teaching.get("concepts") or []],
+            }
+        )
 
     lines = []
     for s in seeds:
@@ -146,6 +147,42 @@ def list_cmd(as_json: bool) -> None:
         )
     _finish(
         util.envelope(True, "list", data={"summary": "\n".join(lines), "seeds": seeds}),
+        as_json,
+    )
+
+
+@main.command("components")
+@click.option("--json", "as_json", is_flag=True)
+def components_cmd(as_json: bool) -> None:
+    root = util.repo_root()
+    items = []
+    for doc in spec.list_components(root):
+        if "error" in doc:
+            items.append({"id": doc.get("id", "?"), "error": doc["error"]})
+            continue
+        items.append(
+            {
+                "id": doc["id"],
+                "version": doc["version"],
+                "status": doc.get("status", "draft"),
+                "language": doc["language"],
+                "targets": doc.get("targets") or [],
+                "provides": doc.get("provides") or [],
+                "implementations": list((doc.get("implementations") or {}).keys()),
+            }
+        )
+
+    lines = []
+    for i in items:
+        if "error" in i:
+            lines.append(f"{i['id']:12} ERROR {i['error']}")
+        else:
+            lines.append(
+                f"{i['id']:12} {i['version']:8} {i['status']:12} "
+                f"{i['language']:6} {', '.join(i['implementations'])}"
+            )
+    _finish(
+        util.envelope(True, "components", data={"summary": "\n".join(lines), "components": items}),
         as_json,
     )
 
@@ -194,33 +231,39 @@ def interfaces_cmd(as_json: bool) -> None:
 def init_cmd(seed_id: str, target_dir: Path | None, toolchain_id: str, force: bool, as_json: bool) -> None:
     try:
         root = util.repo_root()
-        seed = spec.load_seed(root, seed_id)
+        component, teaching = spec.load_teaching(root, seed_id)
         spec.load_toolchain(root, toolchain_id)
 
-        supported = seed.get("toolchains") or []
+        supported = component.get("toolchains") or []
         if supported and toolchain_id not in supported:
             raise RuntimeError(
-                f"seed {seed_id} does not support toolchain {toolchain_id}; "
+                f"component {component['id']} does not support toolchain {toolchain_id}; "
                 f"supported: {', '.join(supported)}"
             )
 
         dst = (target_dir or (Path.cwd() / seed_id)).resolve()
-        util.copy_tree(root / "seeds" / seed_id, dst, force=force)
+        component_dir = root / "components" / component["id"]
+        base_dir = root / "components" / "_base"
+        if base_dir.is_dir():
+            util.copy_tree(base_dir, dst, force=force)
+            util.copy_into(component_dir, dst)
+        else:
+            util.copy_tree(component_dir, dst, force=force)
 
         meta = {
             "apiVersion": "osa/v0",
-            "seed": seed["id"],
-            "seed_version": seed["version"],
+            "component": component["id"],
+            "component_version": component["version"],
             "toolchain": toolchain_id,
             "root": str(root.resolve()),
-            "source": str((root / "seeds" / seed_id).resolve()),
+            "source": str(component_dir.resolve()),
             "created": util.now_iso(),
         }
         util.save_yaml(dst / ".osa" / "project.yml", meta)
         util.save_state(
             dst,
             {
-                "seed": seed["id"],
+                "component": component["id"],
                 "toolchain": toolchain_id,
                 "status": "initialized",
                 "hints": {},
@@ -232,14 +275,14 @@ def init_cmd(seed_id: str, target_dir: Path | None, toolchain_id: str, force: bo
                 True,
                 "init",
                 data={
-                    "summary": f"initialized {seed['id']}@{seed['version']} in {dst} "
-                    f"with toolchain {toolchain_id}",
+                    "summary": f"initialized {component['id']}@{component['version']} "
+                    f"in {dst} with toolchain {toolchain_id}",
                     "project": str(dst),
-                    "seed": seed["id"],
+                    "component": component["id"],
                     "toolchain": toolchain_id,
                     "next": f"cd {dst} && osa build",
                 },
-                seed=seed["id"],
+                seed=component["id"],
                 target=toolchain_id,
                 next="build",
             ),
@@ -329,7 +372,8 @@ def status_cmd(project_dir: Path | None, as_json: bool) -> None:
                 "status",
                 data={
                     "summary": summary,
-                    "seed": f"{meta['seed']}@{meta.get('seed_version','?')}",
+                    "component": f"{meta.get('component', meta.get('seed'))}"
+                    f"@{meta.get('component_version', meta.get('seed_version','?'))}",
                     "toolchain": meta["toolchain"],
                     "passed": passed,
                     "total": len(suites),
@@ -337,7 +381,7 @@ def status_cmd(project_dir: Path | None, as_json: bool) -> None:
                     "concepts": concepts,
                     "hints": state.get("hints") or {},
                 },
-                seed=meta["seed"],
+                seed=meta.get("component", meta.get("seed")),
                 next=nxt,
             ),
             as_json,

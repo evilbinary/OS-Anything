@@ -9,7 +9,9 @@ def get_hint(project: Path, level: int) -> dict:
     project = Path(project)
     meta = util.project_meta(project)
     root = Path(meta["root"])
-    seed = spec.load_seed(root, meta["seed"])
+    component_id = meta.get("component") or meta["seed"]
+    component = spec.load_component(root, component_id)
+    teaching = component.get("teaching") or {}
     state = util.load_state(project)
 
     last = state.get("last_verify") or {}
@@ -20,7 +22,7 @@ def get_hint(project: Path, level: int) -> dict:
         if concepts:
             concept = concepts[0]
 
-    hints = (seed.get("hints") or {}).get(concept) or {}
+    hints = (teaching.get("hints") or {}).get(concept) or {}
     text = hints.get(str(level)) or hints.get(level)
     if not text:
         text = (

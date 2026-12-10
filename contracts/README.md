@@ -1,10 +1,10 @@
 # contracts/
 
-机器可读的 YAML Schema。所有 `seed.yml`、`family.yml`、`system.yml`、verify 结果、Hub 条目都以这里为准。
+机器可读的 YAML Schema。所有 `component.yml`、`family.yml`、`system.yml`、接口、verify 结果、Hub 条目都以这里为准。
 
 | 文件 | 约束对象 |
 |---|---|
-| `seed.schema.yml` | 教学单元：provides/requires、language、toolchains、blank、difficulty、verify |
+| `component.schema.yml` | 组件：provides/requires、language、targets、implementations、可选 teaching |
 | `toolchain.schema.yml` | 工具链预设：language、build、ui |
 | `family.schema.yml` | OS 实现：abi、boot、targets、interfaces、toolchains |
 | `interface.schema.yml` | 组件接口：types、methods、invariants、conformance |
@@ -20,6 +20,6 @@
 - 破坏性变更升 `apiVersion`；`osa/v0` 阶段允许调整，但要写进 CHANGELOG。
 
 ```bash
-osa validate seed.yml
+osa validate component.yml
 osa validate system.yml
 ```

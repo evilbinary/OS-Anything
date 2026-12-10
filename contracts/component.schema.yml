@@ -1,0 +1,150 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://os-anything.dev/contracts/component.schema.yml
+title: Component
+description: 一个可运行、可组合、可选的被教学包装的实现。
+type: object
+additionalProperties: false
+required:
+  - apiVersion
+  - kind
+  - id
+  - version
+  - language
+  - targets
+  - provides
+  - implementations
+properties:
+  apiVersion:
+    const: osa/v0
+  kind:
+    const: Component
+  id:
+    type: string
+    pattern: ^[a-z][a-z0-9-]*$
+  version:
+    type: string
+    pattern: ^\d+\.\d+\.\d+$
+  status:
+    enum: [draft, experimental, stable, deprecated]
+  language:
+    enum: [c, rust, cpp]
+  targets:
+    type: array
+    minItems: 1
+    items:
+      enum: [host, qemu, metal]
+  toolchains:
+    type: array
+    items:
+      type: string
+  provides:
+    type: array
+    items:
+      type: string
+  requires:
+    type: array
+    items:
+      type: string
+  implementations:
+    type: object
+    minProperties: 1
+    additionalProperties:
+      type: object
+      additionalProperties: false
+      required: [source]
+      properties:
+        source:
+          type: string
+        description:
+          type: string
+        verify:
+          type: string
+  build:
+    type: object
+    additionalProperties: true
+  teaching:
+    type: object
+    additionalProperties: false
+    required: [concepts, blank, verify]
+    properties:
+      concepts:
+        type: array
+        minItems: 1
+        items:
+          type: object
+          additionalProperties: false
+          required: [id, name]
+          properties:
+            id:
+              type: string
+            name:
+              type: string
+            prerequisites:
+              type: array
+              items:
+                type: string
+      blank:
+        type: object
+        additionalProperties: false
+        required: [file]
+        properties:
+          file:
+            type: string
+          symbols:
+            type: array
+            items:
+              type: string
+          baseline:
+            type: string
+      difficulty:
+        type: object
+        additionalProperties:
+          type: object
+          additionalProperties: false
+          properties:
+            workload:
+              type: string
+            budget:
+              type: object
+      verify:
+        type: object
+        additionalProperties: false
+        required: [suites]
+        properties:
+          suites:
+            type: array
+            minItems: 1
+            items:
+              type: object
+              additionalProperties: false
+              required: [id, workload]
+              properties:
+                id:
+                  type: string
+                workload:
+                  type: string
+                concepts:
+                  type: array
+                  items:
+                    type: string
+                budget:
+                  type: object
+                  additionalProperties:
+                    type: string
+          seeds:
+            type: array
+            items:
+              type: integer
+          holdout:
+            type: integer
+            minimum: 0
+          evidence:
+            type: array
+            items:
+              type: string
+      hints:
+        type: object
+        additionalProperties:
+          type: object
+          additionalProperties:
+            type: string

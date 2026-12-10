@@ -7,11 +7,12 @@ OS-Anything 不是“一个 OS”，而是一套 **OS 定义与教学平台**：
 
 | 概念 | 是什么 |
 |---|---|
-| **Seed** | 最小可运行教学单元。留一个“能被验证的空白”，学习者补全。 |
+| **Component** | 一个可运行实现：`provides/requires` + `implementations`。系统构建的单位。 |
+| **Seed** | 组件里的可选教学层：`blank`、`hints`、`verify`、`concepts`。 |
 | **Family** | 一种 OS 实现。`sim`、`microkernel`、`unikernel`、`RTOS`… |
-| **Profile** | 一个具体系统的定义：选 family + seeds + apps + policy + target。 |
+| **Profile** | 一个具体系统的定义：选 family + components + apps + policy + target。 |
 | **Harness** | `osa`：build / run / verify / hint / compose / compare。 |
-| **Contract** | YAML schema + conformance tests。所有 family/seed/profile 必须遵守。 |
+| **Contract** | YAML schema + conformance tests。所有 family/component/seed/profile 必须遵守。 |
 | **Hub** | 组件、课程、系统定义的注册与分发（v0.5）。 |
 
 ---
@@ -21,7 +22,7 @@ OS-Anything 不是“一个 OS”，而是一套 **OS 定义与教学平台**：
 ```
 用户意图
   → profile/system.yml
-  → family + seeds
+  → family + components
   → 解析 provides/requires + 版本 + 目标
   → 生成胶水 + 构建
   → 运行（sim / qemu / metal）
@@ -42,10 +43,10 @@ OS-Anything 不是“一个 OS”，而是一套 **OS 定义与教学平台**：
 
 - `system/shared/`：跨 family 的 ABI、库、驱动、工具；
 - `system/families/`：多个实现；
-- `seeds/`：跨 family 的组件；
+- `components/`：跨 family 的组件（可选带 `seed.yml`）；
 - `profiles/`：具体系统定义。
 
-> **Contract 是宪法，Family 是政体，Seed 是零件，Profile 是这一届政府。**
+> **Contract 是宪法，Family 是政体，Component 是零件，Seed 是习题，Profile 是这一届政府。**
 
 三个后端：
 
@@ -63,7 +64,7 @@ target: metal    # 真机，跑 microkernel family
 | **mainstream** | C11 | GNU Make | LVGL | 主流 C/嵌入式栈，便于外部贡献 |
 | **rust** | Rust | Cargo | Slint | 语言轴的第二选择，内存安全 |
 
-规则：seed 声明 `language` + `toolchains`，family 声明它接受哪些 toolchain，profile 选择最终组合。
+规则：component 声明 `language` + `toolchains`，`seed.yml` 只放教学字段；family 声明它接受哪些 toolchain，profile 选择最终组合。
 三者交集才可选；没有模板的组合直接拒绝，不静默降级。
 
 ```bash
@@ -88,10 +89,10 @@ OS-Anything/
 │  └─ families/
 │     ├─ sim/               # 确定性教学 OS
 │     └─ microkernel/       # 真能力制微内核
-├─ seeds/
+├─ components/
 │  ├─ _base/                # boot/serial/timer/test harness
-│  ├─ sched/                # 调度 seed
-│  └─ paging/               # 页面置换 seed
+│  ├─ sched/                # component.yml + seed.yml + src + solutions
+│  └─ paging/               # 组件契约（源码待补）
 ├─ profiles/
 │  └─ learning-os/          # 第一个系统定义
 ├─ harness/
@@ -115,8 +116,8 @@ OS-Anything/
 
 | 角色 | 会做什么 | 学会什么 |
 |---|---|---|
-| **使用者** | 说需求、选 seed/profile、看 verify 报告 | 需求表达、AI 协作、隐私 |
-| **制作者** | 改 seed 的空白、写应用、做 profile | 调度/内存/FS/能力/数据流 |
+| **使用者** | 说需求、选 component/profile、看 verify 报告 | 需求表达、AI 协作、隐私 |
+| **制作者** | 改组件里的空白、写应用、做 profile | 调度/内存/FS/能力/数据流 |
 | **改造者** | 加 family、写驱动、移植硬件 | 内核、并发、IPC、硬件 |
 
 Tutor 不强制线性；同一个系统可以逐层深入。
@@ -129,7 +130,7 @@ Tutor 不强制线性；同一个系统可以逐层深入。
 
 - **3 个 toolchain**：`native`（C + yymake + YUI）、`mainstream`（C + Make + LVGL）、`rust`（Rust + Cargo + Slint，模板待补）
 - **2 个 family**：`sim`、`microkernel`（family.yml 就位）
-- **3 个 seed**：`_base`、`sched`（已实现）、`paging`（仅契约）
+- **2 个组件**：`sched`（已实现，带 seed.yml 与 default solution）、`paging`（仅契约）
 - **4 个接口**：`sched.v1`、`vm.paging.v1`、`block.v1`、`fs.v1`（YAML 定义）
 - **1 条链路**：`init → build → verify → status → hint → diff → explain`
 - **compose**：校验 + plan + lock（真正的 glue/build 是下一步）
@@ -142,9 +143,10 @@ pip install -e harness/
 PYTHONPATH=harness python -m osa doctor
 ```
 
-学一个 seed：
+学一个组件（带 seed.yml）：
 
 ```bash
+osa components
 osa list
 osa interfaces
 osa init sched --dir my-sched --toolchain native

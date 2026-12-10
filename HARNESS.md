@@ -10,19 +10,19 @@
 4. **验证必须有证据。** `verify` 返回测试、指标、trace、diff；不给裸 pass/fail。
 5. **提示分层且记录。** `hint --level 1|2|3`，使用次数进入掌握度，不白给答案。
 6. **组装必须查契约。** `compose` 检查 `provides/requires`、版本、target、ABI；不兼容就拒绝。
-7. **失败要响。** 缺 QEMU、缺工具链、seed 不兼容，直接报错并给修复命令；不静默降级。
+7. **失败要响。** 缺 QEMU、缺工具链、组件不兼容，直接报错并给修复命令；不静默降级。
 
 ## 命令分组
 
 | 组 | 命令 | 说明 |
 |---|---|---|
-| 发现 | `osa list` / `osa info <seed>` / `osa toolchains` / `osa interfaces` | 本地 seeds + toolchains + ABI +（以后）hub |
-| 初始化 | `osa init <seed> --dir <path> --toolchain <id>` | 复制 seed、git init、写 `.osa/state.yml` |
+| 发现 | `osa components` / `osa list` / `osa info <id>` / `osa toolchains` / `osa interfaces` | 本地组件 + toolchains + ABI +（以后）hub |
+| 初始化 | `osa init <id> --dir <path> --toolchain <id>` | 复制可教学组件、写 `.osa/state.yml` |
 | 循环 | `osa build` / `run` / `verify` | 构建、运行、验证 |
 | 教学 | `osa status` / `hint` / `explain` | 进度、提示、复盘 |
-| 变更 | `osa diff` / `reset` | git diff / git checkout |
-| 组装 | `osa compose <system.yml> [--toolchain <id>]` | family + toolchain + seeds → 系统 |
-| 比较 | `osa compare <a> <b>` | 同 workload 对比 family/profile |
+| 变更 | `osa diff` | 文件对比 |
+| 组装 | `osa compose <system.yml> [--toolchain <id>]` | family + toolchain + components → 系统 |
+| 比较 | `osa compare <a> <b>` | 计划中 |
 | 分发 | `osa publish` / `install` | v0.5，接 OSHub |
 
 ## JSON 信封
@@ -71,11 +71,11 @@
 
 ```
 <project>/
-├─ seed.yml              # 或 system.yml
-├─ seed.lock.yml         # 生成
+├─ component.yml          # 含 teaching 段；或 system.yml
 ├─ .osa/
-│  ├─ state.yml          # 进度、hint 次数、最近 run
-│  └─ events.jsonl       # 教学事件
+│  ├─ project.yml         # component / toolchain / root
+│  ├─ state.yml           # 进度、hint 次数、最近 run
+│  └─ events.jsonl        # 教学事件
 ├─ runs/<run_id>/
 │  ├─ serial.log
 │  ├─ trace.json
@@ -102,13 +102,13 @@
 
 - 一个接口在一个 system 里只能有一个 provider（v0.1）。
 - `family.interfaces` 里的每个 id 必须有 `system/shared/abi/<id>.yml`，并通过 schema。
-- seed 的 `provides` / `requires` 必须引用已定义的接口；未定义直接拒绝。
+- component 的 `provides` / `requires` 必须引用已定义的接口；未定义直接拒绝。
 - `provides` 必须覆盖 family 的 `interfaces`，否则拒绝。
-- `toolchain` 必须被 family 接受，且 `toolchain.language` 与 seed 的 `language` 匹配。
+- `toolchain` 必须被 family 接受，且 `toolchain.language` 与 component 的 `language` 匹配。
 - toolchain 的模板/构建适配器必须存在；没有就拒绝，不静默换。
 - `targets` 必须覆盖 system 的 `target`。
 - ABI major 必须一致。
-- `compose` 生成 `system.lock.yml`，记录精确版本与哈希。
+- `compose` 生成 `system.lock.yml`，记录精确版本 + 实现 + 接口版本。
 
 ## 教学规则
 
