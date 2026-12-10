@@ -1,0 +1,27 @@
+apiVersion: osa/v0
+kind: SystemFamily
+id: exokernel
+version: 0.1.0
+status: planned
+
+boot: boot-multiboot
+abi: exo-resource.v1
+targets: [qemu, metal]
+
+interfaces:
+  sched: sched.v1
+  paging: vm.paging.v1
+  block: block.v1
+
+toolchains: [native]
+
+build:
+  kind: boot-image
+  boot: boot-multiboot
+  topology: kernel-stub
+  wiring: library
+
+constraints:
+  mmu: optional
+  smp: optional
+  posix: none

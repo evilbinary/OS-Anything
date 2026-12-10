@@ -14,7 +14,11 @@ harness/
 │  ├─ system_builder.py  # 按 family.build.kind 分发
 │  ├─ families/
 │  │  ├─ sim.py          # sim-bundle：组件二进制 + launcher
-│  │  └─ boot_image.py   # boot-image：加载 role: boot 的 component
+│  │  ├─ boot_image.py   # boot-image：加载 role: boot 的 component
+│  │  ├─ vm_image.py     # vm-image：占位
+│  │  ├─ wasm_bundle.py  # wasm-bundle：占位
+│  │  ├─ cluster_bundle.py # cluster-bundle：占位
+│  │  └─ stub.py         # not-implemented helper
 │  ├─ glue.py            # 生成 sim.exe dispatcher
 │  ├─ system_runner.py   # run-system
 │  ├─ system_verifier.py # verify-system

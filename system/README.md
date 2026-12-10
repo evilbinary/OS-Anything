@@ -5,13 +5,18 @@
 - `shared/`：跨 family 复用的 ABI、库、驱动、工具；
 - `families/`：多个 OS 实现，每个实现自己的 boot/kernel/servers/apps。
 
-| family | 定位 | build.kind | 状态 |
-|---|---|---|---|
-| `sim` | 确定性教学模拟器，5 分钟闭环 | `sim-bundle` | v0.1 |
-| `microkernel` | 能力制微内核，QEMU/真机 | `boot-image` | 占位 |
-| `monolithic` | 性能/兼容优先 | — | 以后 |
-| `unikernel` | 单地址空间，云/嵌入式 | `boot-image` | qemu 契约 |
-| `rtos` | 实时，控制/机器人 | `boot-image` | 以后 |
+| family | 组合方式 | build.kind | wiring | 状态 |
+|---|---|---|---|---|
+| `sim` | 进程级 | `sim-bundle` | dispatcher | stable |
+| `unikernel` | 链接级 | `boot-image` | function-call | experimental |
+| `microkernel` | 服务级 | `boot-image` | ipc | experimental |
+| `monolithic` | 内核内 | `boot-image` | function-call | planned |
+| `exokernel` | 库级 | `boot-image` | library | planned |
+| `rtos` | 静态任务 | `boot-image` | function-call | planned |
+| `multikernel` | 多核消息 | `boot-image` | message-passing | planned |
+| `hypervisor` | VM | `vm-image` | vm | planned |
+| `wasm` | WASM 模块 | `wasm-bundle` | wasm-import | planned |
+| `distributed` | 多节点 RPC | `cluster-bundle` | rpc | planned |
 
 规则：
 
@@ -19,7 +24,7 @@
 2. 跨 family 的接口放 `shared/abi/`，不允许 family 私自改 ABI。
 3. 新 family 必须通过同一套 contract tests：build、boot、service、capability、verify。
 4. 不在 `system/` 里放教学空白；教学空白属于 `components/` 的 `teaching` 段。
-5. `family.yml` 必须声明 `build.kind`；harness 按它选 adapter（`sim-bundle`、`boot-image`）。
+5. `family.yml` 必须声明 `build.kind`；harness 按它选 adapter（`sim-bundle`、`boot-image`、`vm-image`、`wasm-bundle`、`cluster-bundle`）。
 6. 引导形式放 `components/boot-*`（`role: boot`），由 `family.build.boot` 选择。
 
 ```bash

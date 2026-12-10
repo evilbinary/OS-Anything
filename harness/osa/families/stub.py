@@ -1,0 +1,18 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+
+def not_implemented(kind: str, family: dict) -> dict:
+    return {
+        "ok": False,
+        "built": 0,
+        "skipped": 0,
+        "errors": [
+            f"build.kind={kind} is not implemented for family {family.get('id')}"
+        ],
+        "manifest": {},
+        "manifest_path": None,
+        "sim_dir": None,
+        "launcher": None,
+    }

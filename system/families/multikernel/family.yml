@@ -1,0 +1,26 @@
+apiVersion: osa/v0
+kind: SystemFamily
+id: multikernel
+version: 0.1.0
+status: planned
+
+boot: boot-uefi
+abi: mk-message.v1
+targets: [qemu, metal]
+
+interfaces:
+  sched: sched.v1
+  paging: vm.paging.v1
+
+toolchains: [native]
+
+build:
+  kind: boot-image
+  boot: boot-uefi
+  topology: kernel-stub
+  wiring: message-passing
+
+constraints:
+  mmu: required
+  smp: required
+  posix: none

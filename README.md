@@ -133,7 +133,8 @@ Tutor 不强制线性；同一个系统可以逐层深入。
 已实现并验证：
 
 - **3 个 toolchain**：`native`（C + yymake + YUI）、`mainstream`（C + Make + LVGL）、`rust`（Rust + Cargo + Slint，模板待补）
-- **2 个 family**：`sim`、`microkernel`（family.yml 就位）
+- **3 个核心 family**：`sim`（stable）、`unikernel`（experimental）、`microkernel`（experimental）
+- **7 个 planned family**：`monolithic`、`exokernel`、`rtos`、`multikernel`、`hypervisor`、`wasm`、`distributed`
 - **4 个组件**：`sched`（C）、`sched-rust`（Rust）、`paging`（C）、`paging-rust`（Rust）
 - **4 个接口**：`sched.v1`、`vm.paging.v1`、`block.v1`、`fs.v1`（YAML 定义）
 - **1 条链路**：`init → build → verify → status → hint → diff → explain`

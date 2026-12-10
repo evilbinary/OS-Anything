@@ -27,6 +27,8 @@ properties:
     pattern: ^\d+\.\d+\.\d+$
   abi:
     type: string
+  status:
+    enum: [planned, draft, experimental, stable, deprecated]
   boot:
     type: string
     description: 默认 boot component id，例如 boot-uefi。
@@ -52,7 +54,7 @@ properties:
     description: 这个 family 自己的构建/接线语义。
     properties:
       kind:
-        enum: [sim-bundle, boot-image]
+        enum: [sim-bundle, boot-image, vm-image, wasm-bundle, cluster-bundle]
       launcher:
         enum: [dispatcher]
       layout:
@@ -63,7 +65,14 @@ properties:
       topology:
         enum: [separate-loader, kernel-stub, combined, payload]
       wiring:
-        enum: [ipc, function-call]
+        enum:
+          - function-call
+          - ipc
+          - library
+          - message-passing
+          - vm
+          - wasm-import
+          - rpc
   constraints:
     type: object
     additionalProperties: true

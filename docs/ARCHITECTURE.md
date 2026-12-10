@@ -14,7 +14,7 @@ OS-Anything 是一个 **用 AI Agent 写任意 OS** 的平台。
 
 ```
 contract   固定最小规则（boot / service / capability / verify）
-family     多个 OS 实现（sim / microkernel / unikernel / RTOS）
+family     多个 OS 实现（sim / unikernel / microkernel / monolithic / exokernel / rtos / multikernel / hypervisor / wasm / distributed）
 component   一个可运行实现（provides/requires + implementations）
 seed        组件里的可选教学段（blank/hints/verify）
 profile     一次具体的系统选择（family + components + apps + policy + target）
@@ -157,13 +157,18 @@ compatibility:
 
 ## 5. Family：多个实现
 
-| family | 启动 | build.kind | 状态 |
-|---|---|---|---|
-| `sim` | host | `sim-bundle` | 组件二进制 + `sim.exe` dispatcher |
-| `microkernel` | UEFI/QEMU | `boot-image` | init + service manager + boot image（占位） |
-| `monolithic` | UEFI | — | 以后 |
-| `unikernel` | QEMU/云 | `boot-image` | 以后 |
-| `rtos` | 裸机 | `boot-image` | 以后 |
+| family | 组合方式 | build.kind | wiring | 状态 |
+|---|---|---|---|---|
+| `sim` | 进程级 | `sim-bundle` | dispatcher | stable |
+| `unikernel` | 链接级 | `boot-image` | function-call | experimental |
+| `microkernel` | 服务级 | `boot-image` | ipc | experimental |
+| `monolithic` | 内核内 | `boot-image` | function-call | planned |
+| `exokernel` | 库级 | `boot-image` | library | planned |
+| `rtos` | 静态任务 | `boot-image` | function-call | planned |
+| `multikernel` | 多核消息 | `boot-image` | message-passing | planned |
+| `hypervisor` | VM | `vm-image` | vm | planned |
+| `wasm` | WASM 模块 | `wasm-bundle` | wasm-import | planned |
+| `distributed` | 多节点 RPC | `cluster-bundle` | rpc | planned |
 
 每个 family 提供：
 
@@ -266,13 +271,20 @@ build:
 - boot component 不实现 runtime `init` 生命周期，但共享 component 契约；
 - 不要把 boot 当成 `sched`/`paging` 那样的运行期服务。
 
-### 5.3 三种组合模型
+### 5.3 组合模型矩阵
 
 | family | 组合方式 | dispatcher | 产物 |
 |---|---|---|---|
 | `sim` | 进程级 | `sim.exe` | 组件二进制 + manifest |
 | `unikernel` | 链接级 | entry + generated main | 单镜像 |
 | `microkernel` | 服务级 | `init` + service manager | boot image + services |
+| `monolithic` | 内核内 | kernel entry | boot image |
+| `exokernel` | 库级 | libOS | boot image + libOS |
+| `rtos` | 静态任务 | scheduler | firmware image |
+| `multikernel` | 多核消息 | per-core kernels | boot image |
+| `hypervisor` | VM | hypervisor | VM image |
+| `wasm` | WASM 模块 | wasm runtime | `.wasm` bundle |
+| `distributed` | 多节点 RPC | coordinator | cluster bundle |
 
 **unikernel（qemu）**：
 
@@ -306,8 +318,16 @@ OVMF + FAT(vvfat) + -serial stdio
 
 - `sim`：运行期 dispatcher，组件是独立进程；
 - `unikernel`：链接期 dispatcher，组件是 `.o` / 静态库；
-- `microkernel`：服务级 dispatcher，组件是 IPC 服务。
+- `microkernel`：服务级 dispatcher，组件是 IPC 服务；
+- `monolithic`：组件编进内核，直接函数调用；
+- `exokernel`：内核只给资源，组件在 libOS 里链接；
+- `multikernel`：每个核一个 kernel，核间消息；
+- `hypervisor`：组件是 VM，hypervisor 调度；
+- `wasm`：组件是 WASM 模块，runtime 做 import 链接；
+- `distributed`：组件跨节点，RPC 组合。
 - unikernel 的组件不能带自己的 `main()`；必须暴露可链接的 `run()` / 接口函数。
+
+`vm-image`、`wasm-bundle`、`cluster-bundle` 目前是占位 adapter，返回“未实现”。
 
 ---
 

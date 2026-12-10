@@ -1,0 +1,24 @@
+apiVersion: osa/v0
+kind: SystemFamily
+id: distributed
+version: 0.1.0
+status: planned
+
+boot: host
+abi: rpc.v1
+targets: [host, qemu]
+
+interfaces:
+  sched: sched.v1
+  paging: vm.paging.v1
+
+toolchains: [native, rust]
+
+build:
+  kind: cluster-bundle
+  wiring: rpc
+
+constraints:
+  mmu: optional
+  smp: required
+  posix: none

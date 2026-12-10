@@ -1,0 +1,23 @@
+apiVersion: osa/v0
+kind: SystemFamily
+id: wasm
+version: 0.1.0
+status: planned
+
+boot: host
+abi: wasi-preview1.v1
+targets: [host]
+
+interfaces:
+  sched: sched.v1
+
+toolchains: [native, rust]
+
+build:
+  kind: wasm-bundle
+  wiring: wasm-import
+
+constraints:
+  mmu: none
+  smp: single
+  posix: none

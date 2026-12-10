@@ -2,6 +2,7 @@ apiVersion: osa/v0
 kind: SystemFamily
 id: sim
 version: 0.1.0
+status: stable
 
 abi: sim-call.v1
 boot: host

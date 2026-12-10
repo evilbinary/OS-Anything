@@ -2,6 +2,7 @@ apiVersion: osa/v0
 kind: SystemFamily
 id: microkernel
 version: 0.1.0
+status: experimental
 
 boot: boot-uefi
 abi: oa-ipc.v1

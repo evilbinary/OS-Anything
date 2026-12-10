@@ -47,6 +47,7 @@
 | boot-image 选择 | microkernel `compose --build` | 加载 `boot-uefi`，明确报“未实现” |
 | unikernel plan | `osa compose profiles/learning-os-qemu/system.yml` | plan ok：sched + paging，target qemu |
 | unikernel build | 同上 `--build` | 加载 `boot-uefi`，topology=combined，占位 |
+| family matrix | `osa validate system/families/*/family.yml` | 10 个 family 全部 valid |
 | Rust 系统构建 | `osa compose profiles/learning-os-rust/system.yml --build` | built 2：`sched-rust` + `paging-rust` |
 | Rust 系统运行 | `osa run-system out/learning-os-rust/0.1.0/host/sim` | sched + paging 都 ok |
 | 不兼容拒绝 | `osa compose ... --toolchain rust` | `OA_CONFLICT`，exit 7 |
@@ -75,6 +76,7 @@ python -m osa explain --json
 
 - `compose --build` 产出的是 **sim bundle** + `sim.exe` 单入口 dispatcher，还不是单地址空间链接。
 - `family.build.kind=boot-image` 的 adapter 目前是占位，还没生成 qemu/metal 镜像。
+- 7 个 planned family（monolithic/exokernel/rtos/multikernel/hypervisor/wasm/distributed）只有契约；`vm-image`/`wasm-bundle`/`cluster-bundle` 也是占位。
 - 接口已用 YAML 定义，但还没有生成 C 头文件 / Rust trait。
 - `rust` toolchain 已跑通 `sched-rust` 与 `paging-rust`；目前只支持 `host`。
 - 没有 REPL、MCP server、`osa compare`。

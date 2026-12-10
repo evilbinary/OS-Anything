@@ -1,0 +1,28 @@
+apiVersion: osa/v0
+kind: SystemFamily
+id: monolithic
+version: 0.1.0
+status: planned
+
+boot: boot-uefi
+abi: oa-kernel-call.v1
+targets: [qemu, metal]
+
+interfaces:
+  sched: sched.v1
+  paging: vm.paging.v1
+  block: block.v1
+  fs: fs.v1
+
+toolchains: [native]
+
+build:
+  kind: boot-image
+  boot: boot-uefi
+  topology: kernel-stub
+  wiring: function-call
+
+constraints:
+  mmu: required
+  smp: optional
+  posix: none

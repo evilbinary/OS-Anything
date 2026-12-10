@@ -1,0 +1,26 @@
+apiVersion: osa/v0
+kind: SystemFamily
+id: rtos
+version: 0.1.0
+status: planned
+
+boot: boot-uefi
+abi: oa-rt.v1
+targets: [metal]
+
+interfaces:
+  sched: sched.v1
+
+toolchains: [native]
+
+build:
+  kind: boot-image
+  boot: boot-uefi
+  topology: combined
+  wiring: function-call
+
+constraints:
+  mmu: optional
+  smp: single
+  posix: none
+  realtime: required

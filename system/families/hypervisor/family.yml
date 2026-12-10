@@ -1,0 +1,25 @@
+apiVersion: osa/v0
+kind: SystemFamily
+id: hypervisor
+version: 0.1.0
+status: planned
+
+boot: boot-uefi
+abi: vm-exit.v1
+targets: [qemu, metal]
+
+interfaces:
+  sched: sched.v1
+
+toolchains: [native]
+
+build:
+  kind: vm-image
+  boot: boot-uefi
+  topology: kernel-stub
+  wiring: vm
+
+constraints:
+  mmu: required
+  smp: optional
+  posix: none
