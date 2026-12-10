@@ -28,6 +28,7 @@
 | paging-rust LRU | 改 `src/vm.rs` 为 `solutions/lru.rs` | **4/4**，exit 0 |
 | 构建（make） | `osa init ... --toolchain mainstream` + `osa build` | `build/sched.exe` |
 | 基线验证（make） | `osa verify` | **1/4**，exit 5 |
+| 关联查看 | `osa plan profiles/learning-os-qemu/system.yml` | target/family/toolchain/build/platform/interfaces/components/drivers 全部打印，`out/` 不生成 |
 | 组装 | `osa compose profiles/learning-os/system.yml` | plan（含接口）+ `system.lock.yml` |
 | sim 构建（native） | `osa compose ... --build` | `sim/sched/sched.exe` + `sim/paging/paging.exe`，built 2 |
 | sim 构建（make） | `osa compose ... --toolchain mainstream --build` | 同上 |

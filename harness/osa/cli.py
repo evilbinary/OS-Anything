@@ -580,5 +580,30 @@ def compose_cmd(
         _finish(util.fail("compose", "OA_CONFLICT", str(exc)), as_json)
 
 
+@main.command("plan")
+@click.argument("system_path", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--toolchain", "toolchain_id", default=None)
+@click.option("--json", "as_json", is_flag=True)
+def plan_cmd(system_path: Path, toolchain_id: str | None, as_json: bool) -> None:
+    """Print the resolved profile chain without writing or building."""
+    try:
+        root = util.repo_root(system_path.parent)
+        result = compose_mod.compose(
+            root,
+            system_path,
+            toolchain_id,
+            do_build=False,
+            persist=False,
+        )
+        result["command"] = "plan"
+        if result.get("ok"):
+            result["data"]["summary"] = compose_mod.render_plan(
+                result["data"]["plan"], system_path
+            )
+        _finish(result, as_json)
+    except Exception as exc:
+        _finish(util.fail("plan", "OA_CONFLICT", str(exc)), as_json)
+
+
 if __name__ == "__main__":
     main()

@@ -57,6 +57,7 @@ PYTHONPATH=harness python -m osa doctor
 - `init`（native / mainstream）
 - `build`（yymake / make）
 - `run` / `verify` / `status` / `hint` / `explain` / `diff`
+- `plan`：只解析 profile 并打印 target/family/platform/组件/驱动关联，不写文件
 - `compose`：校验 + plan + `system.lock.yml`
 - `compose --build`：按 `family.build.kind` 分发；`sim-bundle` → 组件二进制 + `sim.exe`
 - `run-system`：读 `sim/manifest.yml`，运行构建好的组件

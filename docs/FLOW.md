@@ -194,6 +194,9 @@ policy:
 ### 2.2 组装
 
 ```bash
+# 只打印解析结果：target/family/platform/interfaces/components/drivers
+osa plan profiles/learning-os/system.yml
+
 osa compose profiles/learning-os/system.yml --build
 ```
 

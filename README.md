@@ -174,6 +174,10 @@ osa explain
 组装系统：
 
 ```bash
+# 先看 profile 解析出的关联链（不写文件、不构建）
+osa plan profiles/learning-os/system.yml
+osa plan profiles/learning-os-qemu/system.yml
+
 osa compose profiles/learning-os/system.yml --build
 # 产出 out/learning-os/0.1.0/host/plan.yml
 #      out/learning-os/0.1.0/host/system.lock.yml

@@ -21,9 +21,12 @@ def compose(
     toolchain_override: str | None = None,
     do_build: bool = False,
     implementation: str = "default",
+    persist: bool = True,
 ) -> dict:
     root = Path(root)
     system_path = Path(system_path)
+    if do_build and not persist:
+        raise RuntimeError("compose: build requires persist=True")
 
     if not system_path.exists():
         return util.fail("compose", "OA_NOT_FOUND", f"system file not found: {system_path}")
@@ -243,7 +246,8 @@ def compose(
         )
 
     out_dir = root / "out" / name / version / target
-    out_dir.mkdir(parents=True, exist_ok=True)
+    if persist:
+        out_dir.mkdir(parents=True, exist_ok=True)
 
     plan_interfaces = {}
     for slot, iface in interface_docs.items():
@@ -267,6 +271,7 @@ def compose(
         "interfaces": {iface["id"]: iface["version"] for iface in interface_docs.values()},
         "resolved": resolved,
     }
+    family_build = family.get("build") or {}
     plan = {
         "apiVersion": "osa/v0",
         "kind": "ComposePlan",
@@ -275,18 +280,24 @@ def compose(
         "target": target,
         "family": f"{family_id}@{family['version']}",
         "toolchain": f"{toolchain_id}@{toolchain['version']}",
+        "family_build": {
+            key: family_build[key]
+            for key in ("kind", "boot", "runtime", "topology", "wiring")
+            if family_build.get(key)
+        },
         "platform": platform,
         "drivers": drivers,
         "components": plan_components,
         "interfaces": plan_interfaces,
         "checks": checks,
-        "build": "sim-bundle",
+        "build": family_build.get("kind") or "unknown",
     }
 
     lock_path = out_dir / "system.lock.yml"
     plan_path = out_dir / "plan.yml"
-    util.save_yaml(lock_path, lock)
-    util.save_yaml(plan_path, plan)
+    if persist:
+        util.save_yaml(lock_path, lock)
+        util.save_yaml(plan_path, plan)
 
     build_result = None
     if do_build:
@@ -300,10 +311,16 @@ def compose(
             implementation_name=implementation,
         )
 
-    summary = (
-        f"composed {name}@{version} for {target} with {family_id}/{toolchain_id}; "
-        f"plan written to {plan_path}"
-    )
+    if persist:
+        summary = (
+            f"composed {name}@{version} for {target} with {family_id}/{toolchain_id}; "
+            f"plan written to {plan_path}"
+        )
+    else:
+        summary = (
+            f"resolved {name}@{version} for {target} with {family_id}/{toolchain_id}; "
+            "nothing written"
+        )
     if build_result is not None:
         artifact_dir = build_result.get("sim_dir") or build_result.get("image_dir")
         if artifact_dir:
@@ -318,8 +335,8 @@ def compose(
         "summary": summary,
         "plan": plan,
         "lock": lock,
-        "plan_path": str(plan_path),
-        "lock_path": str(lock_path),
+        "plan_path": str(plan_path) if persist else None,
+        "lock_path": str(lock_path) if persist else None,
         "build": build_result if build_result is not None else "plan-only",
     }
 
@@ -337,3 +354,87 @@ def compose(
         )
 
     return util.envelope(True, "compose", data=data, next=None)
+
+
+def render_plan(plan: dict, system_path: Path) -> str:
+    """Human-readable association chain for a resolved profile."""
+    lines = [f"{plan['system']}@{plan['version']}  ({system_path})", ""]
+
+    lines.append(f"target     {plan['target']}")
+    lines.append(f"family     {plan['family']}")
+    lines.append(f"toolchain  {plan['toolchain']}")
+
+    build = plan.get("family_build") or {}
+    detail = "  ".join(
+        f"{key}={build[key]}"
+        for key in ("boot", "runtime", "topology", "wiring")
+        if build.get(key)
+    )
+    kind = plan.get("build") or "unknown"
+    lines.append(f"build      {kind}" + (f"  ({detail})" if detail else ""))
+
+    platform = plan.get("platform")
+    if platform:
+        flags = [name for name in ("acpi", "dtb") if platform.get(name)]
+        flag_text = f"  [{', '.join(flags)}]" if flags else ""
+        lines.append(
+            f"platform   {platform['id']}  {platform['arch']} / {platform['firmware']} / "
+            f"boot={platform['boot']}{flag_text}"
+        )
+    else:
+        lines.append("platform   -")
+
+    lines.append("")
+    lines.append("interfaces")
+    interfaces = plan.get("interfaces") or {}
+    if interfaces:
+        for slot, iface in interfaces.items():
+            provider = iface.get("provider") or "-"
+            lines.append(f"  {slot:10} {iface['id']}@{iface['version']:6} <- {provider}")
+    else:
+        lines.append("  -")
+
+    lines.append("")
+    lines.append("components")
+    components = plan.get("components") or {}
+    if components:
+        for key, comp in components.items():
+            provides = ",".join(comp.get("provides") or []) or "-"
+            lines.append(
+                f"  {key:10} {comp['source']}@{comp['version']:6} "
+                f"{comp['implementation']:8} {provides}"
+            )
+    else:
+        lines.append("  -")
+
+    lines.append("")
+    lines.append("drivers")
+    drivers = plan.get("drivers") or {}
+    if drivers:
+        for driver_id, info in drivers.items():
+            provides = ",".join(info.get("provides") or []) or "-"
+            lines.append(
+                f"  {driver_id:14} {info.get('match', ''):24} "
+                f"{info.get('protocol', ''):8} {provides}"
+            )
+    else:
+        lines.append("  -")
+
+    if platform:
+        lines.append("")
+        lines.append("devices")
+        devices = platform.get("devices") or []
+        if devices:
+            for device in devices:
+                lines.append(
+                    f"  {device['match']:24} -> {device.get('driver') or '-'}"
+                )
+        else:
+            lines.append("  -")
+
+    checks = plan.get("checks") or []
+    if checks:
+        lines.append("")
+        lines.append(f"checks     {len(checks)} passed")
+
+    return "\n".join(lines)
