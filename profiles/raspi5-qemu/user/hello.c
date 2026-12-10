@@ -53,6 +53,9 @@ static void print_str(const char *s) {
 
 static const char msg_init[] = "[init] waiting for worker\n";
 static const char msg_init_fd[] = "[init] motd fd ";
+static const char msg_init_cd[] = "[init] chdir /tmp ";
+static const char msg_init_cwd[] = "[init] cwd ";
+static const char msg_init_cwd2[] = "[init] cwd after worker ";
 static const char msg_init_motd[] = "[init] motd: ";
 static const char msg_wait_done[] = "[init] worker exit code ";
 static const char msg_worker[] = "[worker] exit code 42\n";
@@ -71,7 +74,16 @@ static const char msg_reopen[] = " reopen ";
 static const char msg_rmdir[] = "[worker] rmdir ";
 static const char msg_gone[] = " gone ";
 static const char msg_mkdir[] = "[worker] mkdir ";
+static const char msg_work[] = "[worker] mkdir work ";
+static const char msg_cwd[] = "[worker] cwd ";
+static const char msg_relstat[] = "[worker] rel stat ";
+static const char msg_relunlink[] = "[worker] rel unlink ";
+static const char msg_rmcwd[] = "[worker] rmdir cwd ";
+static const char msg_cdup[] = "[worker] cwd up ";
+static const char msg_rmwork[] = " rmdir work ";
+static const char msg_cwdhome[] = "[worker] cwd home ";
 static const char vfs_payload[] = "vfs writable ramfs\n";
+static const char note_payload[] = "relative path\n";
 
 typedef struct {
     int type;
@@ -92,10 +104,26 @@ void _start(void) {
         print_num(mfd);
         oa_syscall3(1, 1, (long)"\n", 1);
 
+        long icd = oa_syscall(15, (long)"/tmp");
+        char icwd[64];
+        oa_syscall3(16, (long)icwd, sizeof(icwd), 0);
+        oa_syscall3(1, 1, (long)msg_init_cd, sizeof(msg_init_cd) - 1);
+        print_num(icd);
+        oa_syscall3(1, 1, (long)" ", 1);
+        oa_syscall3(1, 1, (long)msg_init_cwd, sizeof(msg_init_cwd) - 1);
+        print_str(icwd);
+        oa_syscall3(1, 1, (long)"\n", 1);
+
         oa_syscall3(1, 1, (long)msg_init, sizeof(msg_init) - 1);
         long code = oa_syscall(7, 0);
         oa_syscall3(1, 1, (long)msg_wait_done, sizeof(msg_wait_done) - 1);
         print_num(code);
+        oa_syscall3(1, 1, (long)"\n", 1);
+
+        char icwd2[64];
+        oa_syscall3(16, (long)icwd2, sizeof(icwd2), 0);
+        oa_syscall3(1, 1, (long)msg_init_cwd2, sizeof(msg_init_cwd2) - 1);
+        print_str(icwd2);
         oa_syscall3(1, 1, (long)"\n", 1);
 
         if (mfd >= 3) {
@@ -206,6 +234,58 @@ void _start(void) {
     long reopened = oa_syscall3(3, (long)"/tmp/demo.txt", 0, 0);
     oa_syscall3(1, 1, (long)msg_reopen, sizeof(msg_reopen) - 1);
     print_num(reopened);
+    oa_syscall3(1, 1, (long)"\n", 1);
+
+    long made_work = oa_syscall(11, (long)"/tmp/work");
+    oa_syscall3(1, 1, (long)msg_work, sizeof(msg_work) - 1);
+    print_num(made_work);
+    oa_syscall3(1, 1, (long)"\n", 1);
+
+    oa_syscall(15, (long)"/tmp/work");
+    char wcwd[64];
+    oa_syscall3(16, (long)wcwd, sizeof(wcwd), 0);
+    oa_syscall3(1, 1, (long)msg_cwd, sizeof(msg_cwd) - 1);
+    print_str(wcwd);
+    oa_syscall3(1, 1, (long)"\n", 1);
+
+    long nfd = oa_syscall3(3, (long)"note.txt", 2 | 64 | 512, 0);
+    if (nfd >= 3) {
+        oa_syscall3(1, nfd, (long)note_payload, sizeof(note_payload) - 1);
+        oa_syscall(5, nfd);
+    }
+    oa_stat_t nst;
+    long nsrc = oa_syscall3(12, (long)"note.txt", (long)&nst, 0);
+    oa_syscall3(1, 1, (long)msg_relstat, sizeof(msg_relstat) - 1);
+    print_num(nsrc == 0 ? nst.type : nsrc);
+    oa_syscall3(1, 1, (long)msg_size, sizeof(msg_size) - 1);
+    print_num(nsrc == 0 ? (long)nst.size : -1);
+    oa_syscall3(1, 1, (long)"\n", 1);
+
+    long nun = oa_syscall(10, (long)"note.txt");
+    oa_syscall3(1, 1, (long)msg_relunlink, sizeof(msg_relunlink) - 1);
+    print_num(nun);
+    oa_syscall3(1, 1, (long)"\n", 1);
+
+    long busy = oa_syscall(14, (long)"/tmp/work");
+    oa_syscall3(1, 1, (long)msg_rmcwd, sizeof(msg_rmcwd) - 1);
+    print_num(busy);
+    oa_syscall3(1, 1, (long)"\n", 1);
+
+    oa_syscall(15, (long)"..");
+    char wcwd2[64];
+    oa_syscall3(16, (long)wcwd2, sizeof(wcwd2), 0);
+    long rmwork = oa_syscall(14, (long)"work");
+    oa_syscall3(1, 1, (long)msg_cdup, sizeof(msg_cdup) - 1);
+    print_str(wcwd2);
+    oa_syscall3(1, 1, (long)msg_rmwork, sizeof(msg_rmwork) - 1);
+    print_num(rmwork);
+    oa_syscall3(1, 1, (long)"\n", 1);
+
+    oa_syscall(15, (long)"/");
+    char wcwd3[64];
+    oa_syscall3(16, (long)wcwd3, sizeof(wcwd3), 0);
+    oa_syscall3(1, 1, (long)msg_cwdhome, sizeof(msg_cwdhome) - 1);
+    print_str(wcwd3);
     oa_syscall3(1, 1, (long)"\n", 1);
 
     long va = oa_syscall(9, 0);

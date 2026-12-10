@@ -104,7 +104,7 @@ void *sync_entry(void *frame) {
     serial_puts("[pid ");
     serial_putu((unsigned long long)pid);
     serial_puts("] fault\n");
-    vfs_close_all(pid);
+    vfs_process_cleanup(pid);
     process_exit(pid, -1);
 
     int next = process_next_runnable(pid);

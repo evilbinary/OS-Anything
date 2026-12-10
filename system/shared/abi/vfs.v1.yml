@@ -8,7 +8,7 @@ kind: Interface
 id: vfs.v1
 version: 1.0.0
 status: draft
-summary: 虚拟文件系统。可写内存 ramfs 树，支持目录、路径解析、per-process fd 表、lseek、stat、readdir；后续可挂载磁盘文件系统。
+summary: 虚拟文件系统。可写内存 ramfs 树，支持目录、路径解析、per-process cwd/fd 表、lseek、stat、readdir；后续可挂载磁盘文件系统。
 
 types:
   vfs_fd:
@@ -33,7 +33,7 @@ methods:
     side_effects: none
 
   - name: vfs_open
-    summary: 以 pid 的 fd 表解析路径并打开文件；flags 使用 O_RDONLY=0、O_WRONLY=1、O_RDWR=2、O_CREAT=64、O_EXCL=128、O_TRUNC=512、O_APPEND=1024。
+    summary: 以 pid 的 cwd 和 fd 表解析路径并打开文件；flags 使用 O_RDONLY=0、O_WRONLY=1、O_RDWR=2、O_CREAT=64、O_EXCL=128、O_TRUNC=512、O_APPEND=1024。
     inputs:
       - { name: pid, type: i32 }
       - { name: path, type: "const char *" }
@@ -84,8 +84,8 @@ methods:
     side_effects: external
     errors: [OA_EBADF]
 
-  - name: vfs_close_all
-    summary: 关闭 pid 的全部文件 fd；进程退出/出错时调用。
+  - name: vfs_process_cleanup
+    summary: 关闭 pid 的全部文件 fd 并把 cwd 重置到根目录；进程退出/出错时调用。
     inputs:
       - { name: pid, type: i32 }
     output: i32
@@ -102,37 +102,60 @@ methods:
     errors: [OA_EBADF, OA_EINVAL]
 
   - name: vfs_mkdir
-    summary: 创建目录；路径的父目录必须已存在。
+    summary: 以 pid 的 cwd 为基准创建目录；路径的父目录必须已存在。
     inputs:
+      - { name: pid, type: i32 }
       - { name: path, type: "const char *" }
     output: i32
     side_effects: external
     errors: [OA_EINVAL, OA_EEXIST, OA_ENOSPC]
 
   - name: vfs_unlink
-    summary: 删除普通文件；目录需要 rmdir。
+    summary: 以 pid 的 cwd 为基准删除普通文件；目录需要 rmdir。
     inputs:
+      - { name: pid, type: i32 }
       - { name: path, type: "const char *" }
     output: i32
     side_effects: external
     errors: [OA_EINVAL, OA_NOT_FOUND, OA_EISDIR]
 
   - name: vfs_rmdir
-    summary: 删除空目录；非空目录返回 ENOTEMPTY。
+    summary: 以 pid 的 cwd 为基准删除空目录；非空目录返回 ENOTEMPTY，仍作为 cwd 的目录返回 EBUSY。
     inputs:
+      - { name: pid, type: i32 }
       - { name: path, type: "const char *" }
     output: i32
     side_effects: external
-    errors: [OA_EINVAL, OA_NOT_FOUND, OA_ENOTEMPTY]
+    errors: [OA_EINVAL, OA_NOT_FOUND, OA_ENOTEMPTY, OA_EBUSY]
 
   - name: vfs_stat
-    summary: 查询路径的类型和大小。
+    summary: 以 pid 的 cwd 为基准查询路径的类型和大小。
     inputs:
+      - { name: pid, type: i32 }
       - { name: path, type: "const char *" }
       - { name: out, type: "vfs_stat *" }
     output: i32
     side_effects: none
     errors: [OA_EINVAL, OA_NOT_FOUND]
+
+  - name: vfs_chdir
+    summary: 把 pid 的 cwd 切换到目标目录；相对路径从当前 cwd 解析。
+    inputs:
+      - { name: pid, type: i32 }
+      - { name: path, type: "const char *" }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_NOT_FOUND, OA_ENOTDIR]
+
+  - name: vfs_getcwd
+    summary: 把 pid 的 cwd 绝对路径写入 buf；空间不足返回 ERANGE。
+    inputs:
+      - { name: pid, type: i32 }
+      - { name: buf, type: "char *" }
+      - { name: len, type: "unsigned long" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_ERANGE]
 
 compatibility:
   abi: function-call

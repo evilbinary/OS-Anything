@@ -254,16 +254,17 @@ v2 再讨论：
 - `write=1`：fd 1/2 走串口，其余 fd 写入 VFS；
 - `open=3` / `read=4` / `close=5`：可写 ramfs；
 - `lseek=8`：SEEK_SET/CUR/END；
-- `unlink=10` / `mkdir=11` / `stat=12` / `getdents=13` / `rmdir=14`；
+- `unlink=10` / `mkdir=11` / `stat=12` / `getdents=13` / `rmdir=14` / `chdir=15` / `getcwd=16`；
 - `wait=7`：阻塞等待子进程，返回 exit code；
 - `mmap=9`：PMM + `aspace_map`；
 - `getpid=39`；
-- `exit=60`：关闭当前进程 fd、标记 dead、唤醒等待的 parent、切到下一个进程，全部退出后打印 exit code。
+- `exit=60`：关闭当前进程 fd、重置 cwd、标记 dead、唤醒等待的 parent、切到下一个进程，全部退出后打印 exit code。
 
 `vfs` 是可写内存 ramfs 树：根目录下预置 `/hello.txt`、`/motd`，并创建
 `/tmp`；支持目录、路径解析（`.` / `..`）、`O_CREAT/O_EXCL/O_TRUNC/O_APPEND`、
-`lseek`、`stat`、`getdents`、`unlink`、`rmdir`。fd 表按 PID 隔离，fd 0/1/2
-保留给控制台，文件 fd 从 3 开始；进程退出或 fault 时关闭全部 fd。
+`lseek`、`stat`、`getdents`、`unlink`、`rmdir`。fd 表和 cwd 都按 PID 隔离，
+fd 0/1/2 保留给控制台，文件 fd 从 3 开始；进程退出或 fault 时关闭全部 fd
+并把 cwd 重置到根目录。仍作为某个进程 cwd 的目录不能被 `rmdir`（返回 EBUSY）。
 `usercopy` 校验 0x48000000–0x48800000 的用户指针；EL0 data abort 进入
 `sync_entry`，只杀当前进程，不影响其他进程。
 

@@ -8,7 +8,7 @@ kind: Interface
 id: posix.v1
 version: 1.0.0
 status: draft
-summary: 最小 POSIX personality。把用户 syscall 映射到 process/vfs/fs；不是完整 POSIX。
+summary: 最小 POSIX personality。把用户 syscall 映射到 process/vfs/fs；不是完整 POSIX。路径 syscall 使用 per-process cwd。
 
 types:
   fd:
@@ -70,14 +70,14 @@ methods:
     side_effects: none
 
   - name: posix_unlink
-    summary: 删除文件。
+    summary: 删除文件；相对路径从当前进程 cwd 解析。
     inputs:
       - { name: path, type: "const char *" }
     output: i32
     side_effects: external
 
   - name: posix_mkdir
-    summary: 创建目录；mode 当前忽略。
+    summary: 创建目录；mode 当前忽略，相对路径从 cwd 解析。
     inputs:
       - { name: path, type: "const char *" }
       - { name: mode, type: i32 }
@@ -85,7 +85,7 @@ methods:
     side_effects: external
 
   - name: posix_stat
-    summary: 查询路径类型和大小，把简化 stat 结构写回用户指针。
+    summary: 查询路径类型和大小，把简化 stat 结构写回用户指针；相对路径从 cwd 解析。
     inputs:
       - { name: path, type: "const char *" }
       - { name: out, type: "stat *" }
@@ -104,14 +104,29 @@ methods:
     errors: [OA_EINVAL, OA_EBADF]
 
   - name: posix_rmdir
-    summary: 删除空目录。
+    summary: 删除空目录；相对路径从 cwd 解析。
     inputs:
       - { name: path, type: "const char *" }
     output: i32
     side_effects: external
 
+  - name: posix_chdir
+    summary: 切换当前进程 cwd；相对路径从现有 cwd 解析。
+    inputs:
+      - { name: path, type: "const char *" }
+    output: i32
+    side_effects: external
+
+  - name: posix_getcwd
+    summary: 把当前进程 cwd 绝对路径写入用户缓冲区，返回 0。
+    inputs:
+      - { name: buf, type: "char *" }
+      - { name: len, type: "unsigned long" }
+    output: i32
+    side_effects: none
+
   - name: posix_exit
-    summary: 关闭当前进程全部 fd，然后结束进程。
+    summary: 关闭当前进程全部 fd、重置 cwd，然后结束进程。
     inputs:
       - { name: status, type: i32 }
     output: void

@@ -42,11 +42,13 @@ long vfs_read(int pid, int fd, void *buf, unsigned long len);
 long vfs_write(int pid, int fd, const void *buf, unsigned long len);
 long vfs_seek(int pid, int fd, long offset, int whence);
 int vfs_close(int pid, int fd);
-int vfs_close_all(int pid);
+int vfs_process_cleanup(int pid);
 long vfs_readdir(int pid, int fd, oa_vfs_dirent_t *out);
-int vfs_mkdir(const char *path);
-int vfs_unlink(const char *path);
-int vfs_rmdir(const char *path);
-int vfs_stat(const char *path, oa_vfs_stat_t *out);
+int vfs_mkdir(int pid, const char *path);
+int vfs_unlink(int pid, const char *path);
+int vfs_rmdir(int pid, const char *path);
+int vfs_stat(int pid, const char *path, oa_vfs_stat_t *out);
+int vfs_chdir(int pid, const char *path);
+int vfs_getcwd(int pid, char *buf, unsigned long len);
 
 #endif
