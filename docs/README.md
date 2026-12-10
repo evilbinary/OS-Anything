@@ -4,6 +4,7 @@
 |---|---|
 | `ARCHITECTURE.md` | 总体架构：contract / family / seed / profile / harness |
 | `FLOW.md` | 端到端流程：从用户意图到镜像、验证、教学 |
+| `STATUS.md` | v0.1 已跑通的命令、结果与已知限制 |
 | `RELATED.md` | 同类项目对照 |
 | `system/KERNEL.md` | microkernel family 的内核设计 |
 | `system/HARDWARE.md` | microkernel family 的硬件适配 |

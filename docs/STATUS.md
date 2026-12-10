@@ -1,0 +1,49 @@
+# 状态与验证（v0.1）
+
+日期：2026-12-10
+平台：Windows / Git Bash / MSYS2
+工具链：Python 3.11.9、gcc 15.2（mingw64）、GNU Make 4.4.1、ymake 1.0.0、cargo 1.81
+
+## 已跑通
+
+| 检查 | 命令 | 结果 |
+|---|---|---|
+| 环境 | `python -m osa doctor --json` | `ready` |
+| 契约 | `python -m osa validate seeds/sched/seed.yml` | `valid Seed` |
+| 初始化 | `osa init sched --toolchain native` | 生成项目 + `.osa/` |
+| 构建（yymake） | `osa build` | `build/None/None/None/sched.exe` |
+| 基线验证 | `osa verify` | **1/4**，exit 5 |
+| 改轮转后验证 | `osa verify` | **4/4**，exit 0 |
+| 构建（make） | `osa init ... --toolchain mainstream` + `osa build` | `build/sched.exe` |
+| 基线验证（make） | `osa verify` | **1/4**，exit 5 |
+| 组装 | `osa compose profiles/learning-os/system.yml` | plan + `system.lock.yml` |
+| 不兼容拒绝 | `osa compose ... --toolchain rust` | `OA_CONFLICT`，exit 7 |
+
+基线 FIFO 的失败点是 `latency`、`fairness`、`mixed`；改成轮转后四项全过。
+这说明“能跑但不对 → 改 → 通过”的教学闭环真的成立。
+
+## 复现
+
+```bash
+export PYTHONPATH=harness
+python -m osa doctor --json
+
+python -m osa init sched --dir /tmp/my-sched --toolchain native --json
+cd /tmp/my-sched
+python -m osa build --json
+python -m osa verify --json        # 1/4
+# 改 src/sched.c 为轮转
+python -m osa build --json
+python -m osa verify --json        # 4/4
+python -m osa diff --json
+python -m osa explain --json
+```
+
+## 已知限制
+
+- `compose` 只产出 `plan.yml` + `system.lock.yml`，还没有 glue/build/集成验证。
+- `paging` 只有契约与预算，没有实现。
+- `rust` toolchain 已定义，但 `sched`/`paging` 还没有 Rust 模板。
+- 没有 REPL、MCP server、`osa compare`。
+- 还没有跑 `qemu` / `metal` target；当前验证在 `host`。
+- Windows 下需要 MSYS2 的 gcc/make；`osa doctor` 会自动发现常见路径。
