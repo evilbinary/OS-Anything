@@ -12,8 +12,8 @@
 | 检查 | 命令 | 结果 |
 |---|---|---|
 | 环境 | `python -m osa doctor --json` | `ready` |
-| 契约 | `osa validate components/sched/component.yml` | `valid Component` |
-| 组件 | `osa components` / `osa list` | `sched`（baseline+default）、`paging`（baseline） |
+| 契约 | `osa validate components/core/sched/component.yml` | `valid Component` |
+| 组件 | `osa components` / `osa list` | 46 个组件；4 个可教学（sched / paging + Rust） |
 | 接口 | `osa interfaces` | 4 个：`sched.v1` / `vm.paging.v1` / `block.v1` / `fs.v1` |
 | 接口校验 | `osa validate system/shared/abi/*.yml` | 全部 `valid Interface` |
 | 初始化 | `osa init sched --toolchain native` | 生成项目 + `.osa/` |
@@ -43,14 +43,16 @@
 | 单入口 launcher（Rust） | `sim.exe list` / `sim.exe paging ...` | sched-rust/paging-rust 可分发 |
 | 单入口 launcher（baseline） | `sim-baseline/sim.exe sched ...` | 运行 baseline FIFO |
 | family adapter | `compose --build` 按 `family.build.kind` 分发 | `sim-bundle` ok；`boot-image` 占位 |
-| boot components | `osa validate components/boot-*/component.yml` | boot-uefi / multiboot / uboot / opensbi 全部 valid |
+| boot components | `osa validate components/boot/*/component.yml` | boot-uefi / multiboot / uboot / opensbi 全部 valid |
 | boot-image 选择 | microkernel `compose --build` | 加载 `boot-uefi`，明确报“未实现” |
 | unikernel plan | `osa compose profiles/learning-os-qemu/system.yml` | plan ok：sched + paging，target qemu |
 | unikernel build | 同上 `--build` | UEFI `BOOTX64.EFI`，built 2 |
 | unikernel QEMU | `sh image/run-qemu.sh` | sched + paging metrics 从串口输出 |
-| runtime component | `osa validate components/runtime-c/component.yml` | valid，`role: runtime` |
+| runtime component | `osa validate components/runtime/runtime-c/component.yml` | valid，`role: runtime` |
 | family matrix | `osa validate system/families/*/family.yml` | 10 个 family 全部 valid |
-| component catalog | `osa validate components/*/component.yml` | 46 个组件全部 valid |
+| component catalog | `osa validate components/*/*/component.yml` | 46 个组件全部 valid |
+| component categories | `osa components --json` | kernel 1 / boot 4 / runtime 1 / core 4 / services 24 / drivers 12 |
+| category path | `osa compose profiles/learning-os-qemu/system.yml` | plan source=`components/core/sched`，构建/QEMU 通过 |
 | platform catalog | `osa validate system/platforms/*/platform.yml` | 5 个平台全部 valid |
 | qemu platform | `osa compose profiles/learning-os-qemu/system.yml` | platform=qemu-q35，drivers=virtio-blk/net/gpu/input |
 | Rust 系统构建 | `osa compose profiles/learning-os-rust/system.yml --build` | built 2：`sched-rust` + `paging-rust` |

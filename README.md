@@ -90,13 +90,13 @@ OS-Anything/
 │     ├─ sim/               # 确定性教学 OS
 │     └─ microkernel/       # 真能力制微内核
 ├─ components/
-│  ├─ boot-uefi/            # role: boot，PE/COFF
-│  ├─ runtime-c/            # role: runtime，freestanding C
-│  ├─ _base/                # boot/serial/timer/test harness
-│  ├─ sched/                # C：component.yml（含 teaching）+ src + solutions
-│  ├─ sched-rust/           # Rust：同一个 sched.v1 接口
-│  ├─ paging/               # C：vm.paging.v1
-│  └─ paging-rust/          # Rust：同一个 vm.paging.v1 接口
+│  ├─ kernel/               # kernel
+│  ├─ boot/                 # boot-uefi / multiboot / uboot / opensbi
+│  ├─ runtime/              # runtime-c
+│  ├─ core/                 # sched / paging（C + Rust，可教学）
+│  ├─ services/             # init / vfs / net / ai / ... 共 24 个
+│  ├─ drivers/              # virtio-* / nvme / ahci / e1000 / ... 共 12 个
+│  └─ _base/                # boot/serial/timer/test harness
 ├─ profiles/
 │  ├─ learning-os/          # sim + C
 │  ├─ learning-os-rust/     # sim + Rust

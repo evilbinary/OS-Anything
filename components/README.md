@@ -8,7 +8,20 @@
 - **教学组件**：带 `teaching:` 段，被 `osa init` 复制给学习者补空白。
 
 ```
-components/<id>/
+components/
+├─ kernel/             # kernel
+├─ boot/               # boot-uefi / boot-multiboot / boot-uboot / boot-opensbi
+├─ runtime/            # runtime-c
+├─ core/               # sched / sched-rust / paging / paging-rust
+├─ services/           # init / console / vfs / net / ai / ...
+├─ drivers/            # virtio-* / nvme / ahci / e1000 / ...
+└─ _base/              # 教学项目模板（boot/serial/timer/test harness）
+```
+
+单个组件：
+
+```
+components/<category>/<id>/
 ├─ component.yml       # 运行契约 + 可选 teaching 段
 ├─ src/                # baseline 实现（学习者从这里开始）
 ├─ solutions/          # 参考实现（compose 默认用 default）
@@ -16,6 +29,9 @@ components/<id>/
 ├─ guides/
 └─ README.md
 ```
+
+分类只影响目录；引用仍然用组件 id（`components/core/sched@0.1.0` 或 `sched`），
+harness 会按 id 在 `components/*/<id>/` 里查找。
 
 ## component.yml
 

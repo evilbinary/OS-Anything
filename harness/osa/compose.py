@@ -10,8 +10,8 @@ def _split_ref(ref: str):
         name, version = ref.split("@", 1)
     else:
         name, version = ref, None
-    if name.startswith("components/"):
-        name = name[len("components/"):]
+    # 支持 `sched`、`components/sched`、`components/core/sched` 三种写法。
+    name = name.rstrip("/").rsplit("/", 1)[-1]
     return name, version
 
 
@@ -218,8 +218,9 @@ def compose(
             "version": component["version"],
             "implementation": impl_name,
         }
+        component_path = spec.component_dir(root, component_id).relative_to(root).as_posix()
         plan_components[key] = {
-            "source": f"components/{component_id}",
+            "source": component_path,
             "version": component["version"],
             "provides": component.get("provides") or [],
             "requires": component.get("requires") or [],

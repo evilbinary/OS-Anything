@@ -39,10 +39,29 @@ def validate_doc(root: Path, doc: dict) -> None:
         raise RuntimeError("schema validation failed:\n" + "\n".join(lines))
 
 
+def component_dirs(root: Path) -> list[Path]:
+    """All component directories, flat (legacy) or one category deep."""
+    base = Path(root) / "components"
+    dirs = []
+    for manifest in sorted(base.glob("*/component.yml")):
+        if manifest.parent.name != "_base":
+            dirs.append(manifest.parent)
+    for manifest in sorted(base.glob("*/*/component.yml")):
+        dirs.append(manifest.parent)
+    return dirs
+
+
+def component_dir(root: Path, component_id: str) -> Path:
+    base = Path(root) / "components"
+    candidates = [base / component_id, *sorted(base.glob(f"*/{component_id}"))]
+    for path in candidates:
+        if (path / "component.yml").is_file():
+            return path
+    raise RuntimeError(f"component not found: {component_id} (under {base})")
+
+
 def load_component(root: Path, component_id: str) -> dict:
-    path = Path(root) / "components" / component_id / "component.yml"
-    if not path.exists():
-        raise RuntimeError(f"component not found: {component_id} ({path})")
+    path = component_dir(root, component_id) / "component.yml"
     with path.open("r", encoding="utf-8") as f:
         doc = yaml.safe_load(f)
     validate_doc(root, doc)
@@ -59,14 +78,18 @@ def load_teaching(root: Path, component_id: str) -> tuple[dict, dict]:
 
 def list_components(root: Path) -> list[dict]:
     items = []
-    for path in sorted((Path(root) / "components").glob("*/component.yml")):
+    base = Path(root) / "components"
+    for path in component_dirs(root):
+        manifest = path / "component.yml"
         try:
-            with path.open("r", encoding="utf-8") as f:
+            with manifest.open("r", encoding="utf-8") as f:
                 doc = yaml.safe_load(f)
             validate_doc(root, doc)
+            if path.parent != base:
+                doc["category"] = path.parent.name
             items.append(doc)
         except Exception as exc:
-            items.append({"id": path.parent.name, "error": str(exc)})
+            items.append({"id": path.name, "error": str(exc)})
     return items
 
 

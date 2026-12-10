@@ -26,7 +26,7 @@
 3. 新 family 必须通过同一套 contract tests：build、boot、service、capability、verify。
 4. 不在 `system/` 里放教学空白；教学空白属于 `components/` 的 `teaching` 段。
 5. `family.yml` 必须声明 `build.kind`；harness 按它选 adapter（`sim-bundle`、`boot-image`、`vm-image`、`wasm-bundle`、`cluster-bundle`）。
-6. 引导形式放 `components/boot-*`（`role: boot`），由 `family.build.boot` 选择。
+6. 引导形式放 `components/boot/boot-*`（`role: boot`），由 `family.build.boot` 选择。
 
 ```bash
 osa new-family <name> --base sim

@@ -12,8 +12,8 @@ platform: qemu-q35
 toolchain: native
 
 components:
-  sched: components/sched@0.1.0
-  paging: components/paging@0.1.0
+  sched: components/core/sched@0.1.0
+  paging: components/core/paging@0.1.0
 
 policy:
   network: deny

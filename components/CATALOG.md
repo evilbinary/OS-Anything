@@ -1,8 +1,20 @@
 # 常见组件目录
 
+> 目录按 `role` 分类；引用仍用组件 id，harness 按 id 在 `components/*/<id>/` 查找。
 > 状态：`planned` 表示只有契约；`draft/experimental` 表示已有实现或部分实现。
 
-## 可教学组件（带 `teaching`）
+## 目录结构
+
+| 目录 | 数量 | 内容 |
+|---|---|---|
+| `components/kernel/` | 1 | `kernel` |
+| `components/boot/` | 4 | `boot-uefi` / `boot-multiboot` / `boot-uboot` / `boot-opensbi` |
+| `components/runtime/` | 1 | `runtime-c` |
+| `components/core/` | 4 | `sched` / `sched-rust` / `paging` / `paging-rust` |
+| `components/services/` | 24 | init、vfs、net、ai 等系统服务 |
+| `components/drivers/` | 12 | virtio、nvme、ahci、e1000 等驱动 |
+
+## 可教学组件（`components/core/`，带 `teaching`）
 
 | 组件 | 语言 | 领域 |
 |---|---|---|
@@ -11,20 +23,20 @@
 
 ## Kernel / Boot / Runtime
 
-| 组件 | role | 作用 |
-|---|---|---|
-| `kernel` | kernel | 内核主体：CPU/内存/中断/IPC/调度 |
-| `boot-uefi` | boot | UEFI PE/COFF 入口 |
-| `boot-multiboot` | boot | Multiboot2 ELF |
-| `boot-uboot` | boot | U-Boot FIT |
-| `boot-opensbi` | boot | OpenSBI payload |
-| `runtime-c` | runtime | freestanding C runtime（mem/string） |
+| 组件 | 目录 | role | 作用 |
+|---|---|---|---|
+| `kernel` | `kernel/` | kernel | 内核主体：CPU/内存/中断/IPC/调度 |
+| `boot-uefi` | `boot/` | boot | UEFI PE/COFF 入口 |
+| `boot-multiboot` | `boot/` | boot | Multiboot2 ELF |
+| `boot-uboot` | `boot/` | boot | U-Boot FIT |
+| `boot-opensbi` | `boot/` | boot | OpenSBI payload |
+| `runtime-c` | `runtime/` | runtime | freestanding C runtime（mem/string） |
 
-## 系统服务（role: service）
+## 系统服务（`components/services/`，role: service）
 
 `init`、`console`、`device`、`vfs`、`oafs`、`net`、`tcpip`、`tls`、`display`、`input`、`usb`、`audio`、`policy`、`audit`、`agent`、`know`、`ai`、`llm`、`embed`、`vision`、`learn`、`update`、`installer`、`store`
 
-## 驱动（role: driver）
+## 驱动（`components/drivers/`，role: driver）
 
 | 组件 | protocol | provides | 典型匹配 |
 |---|---|---|---|
@@ -43,8 +55,9 @@
 
 ## 加组件的规则
 
-1. 一个组件一个目录：`components/<id>/component.yml`。
+1. 一个组件一个目录：`components/<category>/<id>/component.yml`。
 2. 必须声明 `role`、`language`、`targets`、`provides`、`implementations`。
 3. 驱动额外声明 `protocol`、`matches`、`resources`。
 4. 可教学组件再加 `teaching` 段。
 5. 没有实现的组件标 `status: planned`，不要伪造可运行实现。
+6. 新分类只在 `components/` 下加目录；`osa components` 会显示 `category`。

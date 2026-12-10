@@ -11,8 +11,8 @@ metadata:
 family: sim@0.1
 target: host
 components:
-  sched: components/sched@0.1.0
-  paging: components/paging@0.1.0
+  sched: components/core/sched@0.1.0
+  paging: components/core/paging@0.1.0
 services: []
 apps: []
 policy:

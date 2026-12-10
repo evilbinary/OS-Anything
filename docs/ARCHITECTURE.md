@@ -219,11 +219,11 @@ harness 不硬编码某个 family 的构建逻辑，而是按 `build.kind` 分�
 Boot **也是 component**，但它的 `role` 是 `boot`：
 
 - 它是构建期/平台入口，不是 `init` 启动的 runtime service；
-- 它仍然进 `components/`、Hub、签名、版本、语言/工具链体系；
+- 它仍然进 `components/boot/`、Hub、签名、版本、语言/工具链体系；
 - `osa components` 能看到它，`osa list`（可教学组件）不会列它。
 
 ```yaml
-# components/boot-uefi/component.yml
+# components/boot/boot-uefi/component.yml
 apiVersion: osa/v0
 kind: Component
 id: boot-uefi
@@ -329,6 +329,9 @@ OVMF + FAT(vvfat) + -serial stdio
 - unikernel 的组件不能带自己的 `main()`；必须暴露可链接的 `run()` / 接口函数。
 
 `vm-image`、`wasm-bundle`、`cluster-bundle` 目前是占位 adapter，返回“未实现”。
+
+组件按 `role` 分目录：`components/kernel/`、`boot/`、`runtime/`、`core/`、`services/`、`drivers/`。
+目录只用于组织，引用仍写组件 id（`sched` / `components/core/sched@0.1.0`），harness 按 id 解析实际路径。
 
 ### 5.4 Kernel / Runtime / Platform / Driver
 
@@ -436,8 +439,8 @@ metadata:
 family: sim@0.1
 target: host
 components:
-  sched: components/sched@0.1.0
-  paging: components/paging@0.1.0
+  sched: components/core/sched@0.1.0
+  paging: components/core/paging@0.1.0
 policy:
   network: deny
 ```

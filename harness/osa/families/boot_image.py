@@ -138,11 +138,12 @@ def build(
             "image_dir": None,
         }
 
+    boot_dir = spec.component_dir(root, boot_id)
     sources = [
-        root / "components" / "boot-uefi" / "src" / "boot.c",
+        boot_dir / "src" / "boot.c",
         root / "system" / "families" / "unikernel" / "templates" / "main.c",
     ]
-    includes = [root / "components" / "boot-uefi" / "include"]
+    includes = [boot_dir / "include"]
 
     runtime_id = (family.get("build") or {}).get("runtime") or "runtime-c"
     try:
@@ -167,15 +168,19 @@ def build(
             "manifest_path": None,
             "image_dir": None,
         }
+    runtime_dir = spec.component_dir(root, runtime_id)
     runtime_build = (runtime.get("build") or {}).get("runtime") or {}
     for source in runtime_build.get("sources") or []:
-        sources.append(root / "components" / runtime_id / source)
+        sources.append(runtime_dir / source)
     for inc in runtime_build.get("include") or []:
-        includes.append(root / "components" / runtime_id / inc)
+        includes.append(runtime_dir / inc)
 
     built = 0
     for key, info in components.items():
         component_id = Path(info["source"]).name
+        component_path = root / info["source"]
+        if not (component_path / "component.yml").is_file():
+            component_path = spec.component_dir(root, component_id)
         component = spec.load_component(root, component_id)
         if component.get("language") != "c":
             return {
@@ -215,12 +220,10 @@ def build(
             }
 
         for source in unikernel.get("sources") or []:
-            sources.append(root / "components" / component_id / source)
-        sources.append(
-            root / "components" / component_id / implementations[implementation_name]["source"]
-        )
+            sources.append(component_path / source)
+        sources.append(component_path / implementations[implementation_name]["source"])
         for inc in unikernel.get("include") or []:
-            includes.append(root / "components" / component_id / inc)
+            includes.append(component_path / inc)
         built += 1
 
     env = builder.build_env(out_dir)

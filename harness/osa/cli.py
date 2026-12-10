@@ -164,6 +164,7 @@ def components_cmd(as_json: bool) -> None:
         items.append(
             {
                 "id": doc["id"],
+                "category": doc.get("category") or "-",
                 "version": doc["version"],
                 "status": doc.get("status", "draft"),
                 "language": doc["language"],
@@ -179,7 +180,7 @@ def components_cmd(as_json: bool) -> None:
             lines.append(f"{i['id']:12} ERROR {i['error']}")
         else:
             lines.append(
-                f"{i['id']:12} {i['version']:8} {i['status']:12} "
+                f"{i['id']:12} {i['category']:10} {i['version']:8} {i['status']:12} "
                 f"{i['language']:6} {', '.join(i['implementations'])}"
             )
     _finish(
@@ -243,7 +244,7 @@ def init_cmd(seed_id: str, target_dir: Path | None, toolchain_id: str, force: bo
             )
 
         dst = (target_dir or (Path.cwd() / seed_id)).resolve()
-        component_dir = root / "components" / component["id"]
+        component_dir = spec.component_dir(root, component["id"])
         base_dir = root / "components" / "_base"
         if base_dir.is_dir():
             util.copy_tree(base_dir, dst, force=force)

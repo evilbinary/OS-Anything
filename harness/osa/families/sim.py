@@ -114,7 +114,10 @@ def build(
         impl_source = impl.get("source")
 
         work = build_root / f"{component_id}-{implementation_name}"
-        _copy_component(root / "components" / component_id, work)
+        component_path = root / info["source"]
+        if not (component_path / "component.yml").is_file():
+            component_path = spec.component_dir(root, component_id)
+        _copy_component(component_path, work)
 
         if baseline and impl_source and baseline != impl_source:
             target = work / baseline
