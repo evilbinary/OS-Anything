@@ -14,6 +14,7 @@
 #include "cpu.h"
 #include "pmm.h"
 #include "mmu.h"
+#include "aspace.h"
 #include "loader.h"
 #include "process.h"
 #include "syscall.h"
@@ -67,8 +68,11 @@ static long sys_pid(long a0, long a1, long a2, long a3, long a4, long a5) {
     unsigned long long tick = timer_ticks();
     if (pid > 0 && pid < 8 && g_user_tick[pid] != tick) {
         g_user_tick[pid] = tick;
+        unsigned long magic = *(volatile unsigned long *)0x48400000UL;
         serial_puts("[pid ");
         serial_putu((unsigned long long)pid);
+        serial_puts(" magic ");
+        serial_putu(magic);
         serial_puts("] EL0\n");
     }
     return pid;
@@ -112,6 +116,7 @@ void *irq_entry(void *frame) {
     if (next >= 0) {
         int pid = next + 1;
         process_set_current(pid);
+        aspace_switch(process_aspace(pid));
         return process_frame(pid);
     }
     return frame;
@@ -185,16 +190,26 @@ void kernel_main(void) {
         g_tasks[i].first_run = 0;
         g_tasks[i].completion = 0;
 
+        oa_aspace_t space = aspace_create();
+        if (!space) {
+            serial_puts("[oa] aspace_create failed\n");
+            cpu_halt();
+        }
         void *user_top = (void *)(0x48300000UL + (unsigned long)i * 0x80000UL);
-        if (process_create((void (*)(void *))image.entry,
-                           0,
-                           user_top,
-                           g_user_kstack[i],
-                           sizeof(g_user_kstack[i])) < 0) {
+        int pid = process_create((void (*)(void *))image.entry,
+                                 0,
+                                 user_top,
+                                 g_user_kstack[i],
+                                 sizeof(g_user_kstack[i]));
+        if (pid < 0) {
             serial_puts("[oa] process_create failed\n");
             cpu_halt();
         }
+        process_set_aspace(pid, space);
+        aspace_switch(space);
+        *(volatile unsigned long *)0x48400000UL = 0x5000UL + (unsigned long)pid;
     }
+    aspace_switch(process_aspace(1));
     serial_puts("[oa] processes=");
     serial_putu((unsigned long long)process_count());
     serial_putc('\n');

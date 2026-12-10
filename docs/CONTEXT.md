@@ -243,7 +243,7 @@ v2 再讨论：
 
 后续契约已落：
 
-- `aspace.v1` / `aspace-arm64`：per-process TTBR0 地址空间（planned）；
+- `aspace.v1` / `aspace-arm64`：per-process TTBR0 地址空间（experimental，2 MiB block + 静态用户物理区）；
 - `posix.v1` / `posix-core`：最小 POSIX personality（planned）；
 - `syscall.v1` / `syscall`：SVC 分发表（已实现）；
 - `serial.v1` / `uart-pl011`：PL011 串口组件（已实现）。

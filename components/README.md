@@ -88,7 +88,7 @@ teaching:
 | `mmu-arm64` | `mmu.v1` | 否 | `role: kernel`，AArch64 identity mapping |
 | `process` | `process.v1` | 否 | `role: kernel`，PID / 栈 / trap frame |
 | `syscall` | `syscall.v1` | 否 | `role: kernel`，SVC 分发表 |
-| `aspace-arm64` | `aspace.v1` | 否 | `role: kernel`，per-process TTBR0（planned） |
+| `aspace-arm64` | `aspace.v1` | 否 | `role: kernel`，per-process TTBR0（experimental） |
 | `gic-v2` | `irq-controller.v1` | 否 | `role: driver`，GICv2 |
 | `uart-pl011` | `serial.v1` | 否 | `role: driver`，PL011 UART |
 | `timer-arm-generic` | - | 否 | `role: driver`，ARM generic timer / PPI 30 |

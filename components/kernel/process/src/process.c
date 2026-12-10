@@ -13,6 +13,7 @@
 typedef struct {
     int used;
     void *frame;
+    void *aspace;
 } oa_process_t;
 
 static oa_process_t g_processes[OA_PROCESS_MAX];
@@ -22,6 +23,7 @@ int process_init(void) {
     for (int i = 0; i < OA_PROCESS_MAX; i++) {
         g_processes[i].used = 0;
         g_processes[i].frame = 0;
+        g_processes[i].aspace = 0;
     }
     g_current = 0;
     return 0;
@@ -45,6 +47,7 @@ oa_pid_t process_create(void (*entry)(void *),
                                                       0);
             g_processes[pid].used = 1;
             g_processes[pid].frame = frame;
+            g_processes[pid].aspace = 0;
             return pid;
         }
     }
@@ -64,6 +67,21 @@ int process_set_frame(oa_pid_t pid, void *frame) {
     }
     g_processes[pid].frame = frame;
     return 0;
+}
+
+int process_set_aspace(oa_pid_t pid, void *space) {
+    if (pid <= 0 || pid >= OA_PROCESS_MAX || !g_processes[pid].used || !space) {
+        return -22;
+    }
+    g_processes[pid].aspace = space;
+    return 0;
+}
+
+void *process_aspace(oa_pid_t pid) {
+    if (pid <= 0 || pid >= OA_PROCESS_MAX || !g_processes[pid].used) {
+        return 0;
+    }
+    return g_processes[pid].aspace;
 }
 
 oa_pid_t process_current(void) {

@@ -1,0 +1,21 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: MIT
+ * Date: 2026-12-10
+ */
+
+#ifndef OA_ASPACE_H
+#define OA_ASPACE_H
+
+typedef void *oa_aspace_t;
+
+oa_aspace_t aspace_create(void);
+int aspace_map(oa_aspace_t space, unsigned long va, unsigned long pa,
+               unsigned long size, unsigned long flags);
+int aspace_unmap(oa_aspace_t space, unsigned long va, unsigned long size);
+int aspace_switch(oa_aspace_t space);
+int aspace_destroy(oa_aspace_t space);
+oa_aspace_t aspace_current(void);
+
+#endif

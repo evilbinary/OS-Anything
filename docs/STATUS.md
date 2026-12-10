@@ -23,7 +23,8 @@
 | loader / EL0 | `osa compose profiles/raspi5-qemu/system.yml --build` | ELF 加载到 0x48000000，EL0 执行 `svc` |
 | process | `osa plan profiles/raspi5-qemu/system.yml` | `process.v1` 创建两个 EL0 进程，定时器 IRQ 抢占 |
 | serial / syscall | `osa plan profiles/raspi5-qemu/system.yml` | `uart-pl011` 提供 serial.v1；SVC 走 syscall 分发表 |
-| aspace / posix | `osa validate system/shared/abi/aspace.v1.yml` | 契约 valid；per-process TTBR0 / POSIX 仍是 planned |
+| aspace | `osa plan profiles/raspi5-qemu/system.yml` | per-process TTBR0 已实现；PID 1/2 读到不同 magic |
+| posix | `osa validate system/shared/abi/posix.v1.yml` | 契约 valid；`posix-core` 仍是 planned |
 | exception 接口 | `osa validate system/shared/abi/exception.v1.yml` | valid；AArch64 向量表/trap frame 已在 QEMU virt 跑通 |
 | irq 接口 | `osa validate system/shared/abi/irq.v1.yml` | valid；irq.v1 / irq-controller.v1 |
 | timer 核心 | `gcc timer.c timer_test.c && timer_test.exe` | `ticks=3 calls=3 freq=100 reinit=50` |
@@ -66,10 +67,10 @@
 | component categories | `osa components --json` | kernel 10 / boot 6 / runtime 6 / core 4 / services 25 / drivers 17 |
 | category path | `osa compose profiles/learning-os-qemu/system.yml` | plan source=`components/core/sched`，构建/QEMU 通过 |
 | platform catalog | `osa validate system/platforms/*/platform.yml` | 7 个平台全部 valid |
-| raspi5-qemu plan | `osa plan profiles/raspi5-qemu/system.yml` | baremetal / aarch64-none-elf / cpu+serial+pmm+mmu+loader+process+syscall+sched+timer+exception+irq+gic+timerh；run=virt,gic-version=2 |
-| raspi5-qemu compose | `osa compose profiles/raspi5-qemu/system.yml` | plan + lock 成功，cpu/serial/pmm/mmu/loader/process/syscall/exception/irq/irq-controller/sched/timer 都有 provider |
-| raspi5-qemu build | `osa compose profiles/raspi5-qemu/system.yml --build` | clang + rust-lld 生成 `firmware.elf`，built 13 |
-| raspi5-qemu run | `sh out/raspi5-qemu/0.1.0/qemu/image/run-qemu.sh` | `processes=2`，定时器 IRQ 抢占，输出 `[pid 1] EL0` / `[pid 2] EL0` |
+| raspi5-qemu plan | `osa plan profiles/raspi5-qemu/system.yml` | baremetal / aarch64-none-elf / cpu+serial+pmm+mmu+aspace+loader+process+syscall+sched+timer+exception+irq+gic+timerh；run=virt,gic-version=2 |
+| raspi5-qemu compose | `osa compose profiles/raspi5-qemu/system.yml` | plan + lock 成功，cpu/serial/pmm/mmu/aspace/loader/process/syscall/exception/irq/irq-controller/sched/timer 都有 provider |
+| raspi5-qemu build | `osa compose profiles/raspi5-qemu/system.yml --build` | clang + rust-lld 生成 `firmware.elf`，built 14 |
+| raspi5-qemu run | `sh out/raspi5-qemu/0.1.0/qemu/image/run-qemu.sh` | `processes=2`，TTBR0 隔离，输出 `[pid 1 magic 20481]` / `[pid 2 magic 20482]` |
 | STM32 plan | `osa plan profiles/stm32f407/system.yml` | target metal / baremetal / boot-stm32 / usart-stm32 + gpio-stm32 |
 | STM32 build | `osa compose profiles/stm32f407/system.yml --build` | 明确报 `firmware-image` 未实现，exit 3 |
 | qemu platform | `osa compose profiles/learning-os-qemu/system.yml` | platform=qemu-q35，drivers=virtio-blk/net/gpu/input |
@@ -112,7 +113,8 @@ python -m osa explain --json
 - EL0 现在有 2 个进程，但共享同一个地址空间；还没有 per-process TTBR0、`fork/exec/wait`、POSIX syscall 表。
 - `process` 最多 7 个进程；`process_exit` / 回收还没实现，`[oa] done` 直接停机。
 - `loader-elf` 只处理 PT_LOAD，没有动态链接、重定位和权限分离。
-- `aspace-arm64` 和 `posix-core` 还是 planned；当前进程共享地址空间，POSIX syscall 还没有接到 syscall 表。
+- `aspace-arm64` 已实现 per-process TTBR0，但只支持 2 MiB block、静态用户物理区和固定 VA 布局；`aspace_map/unmap` 还是 -ENOTSUP。
+- `posix-core` 还是 planned；POSIX syscall 还没有接到 syscall 表。
 - `context-arm64` 已实现协作式切换；`raspi5-qemu` 的抢占式切换走 `exception.v1` 的 trap frame，不经过 `context.v1`。
 - `context-x86` / `context-riscv64` / `context-armv7m` 还是 planned。
 - 接口已用 YAML 定义，但还没有生成 C 头文件 / Rust trait。

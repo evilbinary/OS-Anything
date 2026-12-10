@@ -18,6 +18,7 @@ interfaces:
   cpu: cpu.v1
   pmm: pmm.v1
   mmu: mmu.v1
+  aspace: aspace.v1
   loader: loader.v1
   process: process.v1
   syscall: syscall.v1

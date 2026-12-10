@@ -55,6 +55,24 @@ methods:
     side_effects: none
     errors: [OA_EINVAL]
 
+  - name: process_set_aspace
+    summary: 绑定进程的地址空间。
+    inputs:
+      - { name: pid, type: pid }
+      - { name: space, type: "void *" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: process_aspace
+    summary: 返回进程绑定的地址空间。
+    inputs:
+      - { name: pid, type: pid }
+    output: "void *"
+    side_effects: none
+    invariants:
+      - PID 不存在时返回 NULL
+
   - name: process_current
     summary: 返回当前 PID；没有进程时返回 0。
     inputs: []

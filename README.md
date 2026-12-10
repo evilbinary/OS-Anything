@@ -259,7 +259,7 @@ Tutor 不强制线性；同一个系统可以逐层深入。
 - **pmm / mmu / loader**：128 MiB 位图物理页分配 + AArch64 identity mapping + ELF 加载；`paging` 仍是教学用的页面置换模拟
 - **EL0 / SVC / process**：用户 ELF 能加载到 0x48000000，`process.v1` 创建两个 EL0 进程，定时器 IRQ 抢占并打印 `[pid 1] EL0` / `[pid 2] EL0`
 - **serial / syscall**：`uart-pl011` 提供 `serial.v1`；`syscall` 组件提供 SVC 分发表
-- **aspace / posix**：`aspace.v1`（per-process TTBR0）和 `posix.v1`（最小 personality）已有契约，仍是 planned
+- **aspace / posix**：`aspace-arm64` 已实现 per-process TTBR0，两个进程的栈/数据页隔离；`posix.v1` / `posix-core` 仍是 planned
 - **1 条链路**：`init → build → verify → status → hint → diff → explain`
 - **compose**：校验 + plan + lock；`--build` 产出 sim bundle（每组件 default 实现）
 

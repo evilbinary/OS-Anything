@@ -18,6 +18,8 @@ oa_pid_t process_create(void (*entry)(void *),
                         unsigned long kernel_stack_size);
 void *process_frame(oa_pid_t pid);
 int process_set_frame(oa_pid_t pid, void *frame);
+int process_set_aspace(oa_pid_t pid, void *space);
+void *process_aspace(oa_pid_t pid);
 oa_pid_t process_current(void);
 int process_set_current(oa_pid_t pid);
 int process_count(void);
