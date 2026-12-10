@@ -25,5 +25,6 @@ typedef struct {
 
 int workload_build(const char *name, int seed, oa_workload_t *out);
 int sim_run(oa_workload_t *w, oa_metrics_t *m);
+int sched_sim(const char *workload, int seed, oa_metrics_t *out);
 
 #endif

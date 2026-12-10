@@ -250,10 +250,11 @@ def compose(
         f"plan written to {plan_path}"
     )
     if build_result is not None:
-        if build_result.get("sim_dir"):
+        artifact_dir = build_result.get("sim_dir") or build_result.get("image_dir")
+        if artifact_dir:
             summary += (
                 f"; built {build_result['built']} component(s) [{implementation}], "
-                f"skipped {build_result['skipped']} -> {build_result['sim_dir']}"
+                f"skipped {build_result['skipped']} -> {artifact_dir}"
             )
         else:
             summary += "; build adapter failed"

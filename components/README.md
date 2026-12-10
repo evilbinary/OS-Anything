@@ -52,5 +52,16 @@ teaching:
 | `sched-rust` | `sched.v1` | 是 | Rust，baseline FIFO / default 轮转 |
 | `paging` | `vm.paging.v1` | 是 | C，baseline FIFO / default LRU |
 | `paging-rust` | `vm.paging.v1` | 是 | Rust，baseline FIFO / default LRU |
+| `boot-uefi` | `boot.uefi` | 否 | `role: boot`，UEFI entry |
+| `boot-multiboot` | `boot.multiboot` | 否 | `role: boot`，Multiboot ELF |
+| `boot-uboot` | `boot.uboot` | 否 | `role: boot`，FIT |
+| `boot-opensbi` | `boot.opensbi` | 否 | `role: boot`，SBI payload |
+| `runtime-c` | `runtime.c.v1` | 否 | `role: runtime`，freestanding C runtime |
+
+`role` 区分：
+
+- `runtime`：sched / paging / runtime-c；
+- `boot`：boot-uefi / multiboot / uboot / opensbi；
+- 只有带 `teaching` 的组件会出现在 `osa list`。
 
 先做一个组件，做到 4 个难度、完整 hint、完整 verify 报告，再做下一个。

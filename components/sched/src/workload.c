@@ -1,4 +1,4 @@
-#include "sim.h"
+#include "sched_sim.h"
 
 int strcmp(const char *a, const char *b);
 

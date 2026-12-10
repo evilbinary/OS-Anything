@@ -206,7 +206,7 @@ harness 不硬编码某个 family 的构建逻辑，而是按 `build.kind` 分�
 | kind | adapter | 产物 |
 |---|---|---|
 | `sim-bundle` | `harness/osa/families/sim.py` | 组件二进制 + `sim.exe` dispatcher |
-| `boot-image` | `harness/osa/families/boot_image.py` | bootable image（占位，未实现） |
+| `boot-image` | `harness/osa/families/boot_image.py` | unikernel/UEFI 已实现；monolithic 等占位 |
 
 所以：
 
@@ -268,7 +268,8 @@ build:
 规则：
 
 - `boot_image` adapter 读 `family.build.boot`，加载对应 component，检查 `role: boot` 和 `topology`；
-- boot component 不实现 runtime `init` 生命周期，但共享 component 契约；
+- `family.build.runtime` 选择 reusable runtime component（如 `runtime-c`）；
+- boot/runtime component 不实现 runtime `init` 生命周期，但共享 component 契约；
 - 不要把 boot 当成 `sched`/`paging` 那样的运行期服务。
 
 ### 5.3 组合模型矩阵
@@ -301,7 +302,7 @@ build:
 
 ```
 boot-uefi (efi_main)
-  + freestanding runtime（serial / mem）
+  + runtime-c（freestanding mem/string）
   + sched default 实现
   + paging default 实现
   + generated unikernel_main

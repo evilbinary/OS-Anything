@@ -90,6 +90,7 @@ OS-Anything/
 │     └─ microkernel/       # 真能力制微内核
 ├─ components/
 │  ├─ boot-uefi/            # role: boot，PE/COFF
+│  ├─ runtime-c/            # role: runtime，freestanding C
 │  ├─ _base/                # boot/serial/timer/test harness
 │  ├─ sched/                # C：component.yml（含 teaching）+ src + solutions
 │  ├─ sched-rust/           # Rust：同一个 sched.v1 接口
@@ -135,7 +136,9 @@ Tutor 不强制线性；同一个系统可以逐层深入。
 - **3 个 toolchain**：`native`（C + yymake + YUI）、`mainstream`（C + Make + LVGL）、`rust`（Rust + Cargo + Slint，模板待补）
 - **3 个核心 family**：`sim`（stable）、`unikernel`（experimental）、`microkernel`（experimental）
 - **7 个 planned family**：`monolithic`、`exokernel`、`rtos`、`multikernel`、`hypervisor`、`wasm`、`distributed`
-- **4 个组件**：`sched`（C）、`sched-rust`（Rust）、`paging`（C）、`paging-rust`（Rust）
+- **4 个领域组件**：`sched`（C）、`sched-rust`（Rust）、`paging`（C）、`paging-rust`（Rust）
+- **4 个 boot 组件**：`boot-uefi`、`boot-multiboot`、`boot-uboot`、`boot-opensbi`（`role: boot`）
+- **runtime-c**：freestanding C runtime（`role: runtime`）
 - **4 个接口**：`sched.v1`、`vm.paging.v1`、`block.v1`、`fs.v1`（YAML 定义）
 - **1 条链路**：`init → build → verify → status → hint → diff → explain`
 - **compose**：校验 + plan + lock；`--build` 产出 sim bundle（每组件 default 实现）

@@ -64,6 +64,9 @@ properties:
         description: boot component id，例如 boot-uefi。
       topology:
         enum: [separate-loader, kernel-stub, combined, payload]
+      runtime:
+        type: string
+        description: 可复用 runtime component id，例如 runtime-c。
       wiring:
         enum:
           - function-call

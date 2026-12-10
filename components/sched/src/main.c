@@ -2,7 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "sim.h"
+#include "sched_sim.h"
 
 static void usage(void) {
     printf("usage: sched [--workload NAME] [--seed N] [--json]\n");

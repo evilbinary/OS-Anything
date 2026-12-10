@@ -17,6 +17,7 @@ toolchains: [native]
 build:
   kind: boot-image
   boot: boot-uefi
+  runtime: runtime-c
   topology: combined
   wiring: function-call
 

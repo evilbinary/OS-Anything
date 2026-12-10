@@ -1,4 +1,4 @@
-#include "sim.h"
+#include "sched_sim.h"
 
 static int cmp_double(const void *a, const void *b) {
     double x = *(const double *)a;
@@ -127,4 +127,12 @@ int sim_run(oa_workload_t *w, oa_metrics_t *m) {
     (void)sum_wait;
 
     return completed == w->n ? 0 : -1;
+}
+
+int sched_sim(const char *workload, int seed, oa_metrics_t *out) {
+    oa_workload_t w;
+    if (workload_build(workload, seed, &w) != 0) {
+        return -1;
+    }
+    return sim_run(&w, out);
 }

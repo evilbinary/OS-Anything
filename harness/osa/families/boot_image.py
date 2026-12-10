@@ -1,8 +1,66 @@
 from __future__ import annotations
 
+import os
+import shutil
+import subprocess
 from pathlib import Path
 
-from .. import spec
+from .. import builder, spec, util
+from .stub import not_implemented
+
+CFLAGS = [
+    "-ffreestanding",
+    "-fno-stack-protector",
+    "-mno-red-zone",
+    "-fno-pic",
+    "-fno-builtin",
+    "-mno-stack-arg-probe",
+    "-fno-asynchronous-unwind-tables",
+    "-O2",
+]
+
+
+def _split_ref(ref: str) -> str:
+    return ref.split("@", 1)[0]
+
+
+def _ovmf_paths(qemu: str):
+    share = Path(qemu).resolve().parent.parent / "share" / "qemu"
+    return share / "edk2-x86_64-code.fd", share / "edk2-i386-vars.fd"
+
+
+def _write_run_scripts(image_dir: Path, qemu: str, code: Path, vars_path: Path) -> str:
+    qemu_s = str(qemu).replace("\\", "/")
+    code_s = str(code).replace("\\", "/")
+
+    sh = image_dir / "run-qemu.sh"
+    sh.write_text(
+        "#!/usr/bin/env sh\n"
+        'DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"\n'
+        'if command -v cygpath >/dev/null 2>&1; then\n'
+        '  DIR_WIN="$(cygpath -w "$DIR")"\n'
+        "else\n"
+        '  DIR_WIN="$DIR"\n'
+        "fi\n"
+        f'"{qemu_s}" \\\n'
+        f'  -drive if=pflash,format=raw,readonly=on,file="{code_s}" \\\n'
+        '  -drive if=pflash,format=raw,file="$DIR_WIN/OVMF_VARS.fd" \\\n'
+        '  -drive file=fat:rw:"$DIR_WIN",format=raw,if=ide \\\n'
+        '  -serial stdio -display none -no-reboot\n',
+        encoding="utf-8",
+    )
+
+    cmd = image_dir / "run-qemu.cmd"
+    cmd.write_text(
+        "@echo off\r\n"
+        f'"{qemu}" '
+        f'-drive if=pflash,format=raw,readonly=on,file="{code}" '
+        '-drive if=pflash,format=raw,file="%~dp0OVMF_VARS.fd" '
+        '-drive file=fat:rw:%~dp0,format=raw,if=ide '
+        "-serial stdio -display none -no-reboot\r\n",
+        encoding="utf-8",
+    )
+    return "run-qemu.cmd" if os.name == "nt" else "run-qemu.sh"
 
 
 def build(
@@ -14,23 +72,16 @@ def build(
     out_dir: Path,
     implementation_name: str = "default",
 ) -> dict:
+    root = Path(root)
+    out_dir = Path(out_dir)
+
     boot_ref = (family.get("build") or {}).get("boot") or family.get("boot")
     if not boot_ref:
-        return {
-            "ok": False,
-            "built": 0,
-            "skipped": 0,
-            "errors": [f"family {family.get('id')} has no build.boot"],
-            "manifest": {},
-            "manifest_path": None,
-            "sim_dir": None,
-            "launcher": None,
-        }
+        return not_implemented("boot-image", family)
 
-    boot_id = boot_ref.split("@", 1)[0]
-
+    boot_id = _split_ref(boot_ref)
     try:
-        boot = spec.load_component(Path(root), boot_id)
+        boot = spec.load_component(root, boot_id)
     except Exception as exc:
         return {
             "ok": False,
@@ -39,8 +90,7 @@ def build(
             "errors": [str(exc)],
             "manifest": {},
             "manifest_path": None,
-            "sim_dir": None,
-            "launcher": None,
+            "image_dir": None,
         }
 
     if boot.get("role") != "boot":
@@ -51,8 +101,7 @@ def build(
             "errors": [f"component {boot_id} has role={boot.get('role')}, expected boot"],
             "manifest": {},
             "manifest_path": None,
-            "sim_dir": None,
-            "launcher": None,
+            "image_dir": None,
         }
 
     topology = (family.get("build") or {}).get("topology")
@@ -67,21 +116,192 @@ def build(
             ],
             "manifest": {},
             "manifest_path": None,
-            "sim_dir": None,
-            "launcher": None,
+            "image_dir": None,
         }
 
+    if boot_id != "boot-uefi" or topology != "combined":
+        return not_implemented("boot-image", family)
+
+    components = plan.get("components") or {}
+    component_ids = {Path(info["source"]).name for info in components.values()}
+    if not {"sched", "paging"}.issubset(component_ids):
+        return {
+            "ok": False,
+            "built": 0,
+            "skipped": 0,
+            "errors": [
+                "the current unikernel runtime template expects sched + paging; "
+                f"got: {', '.join(sorted(component_ids))}"
+            ],
+            "manifest": {},
+            "manifest_path": None,
+            "image_dir": None,
+        }
+
+    sources = [
+        root / "components" / "boot-uefi" / "src" / "boot.c",
+        root / "system" / "families" / "unikernel" / "templates" / "main.c",
+    ]
+    includes = [root / "components" / "boot-uefi" / "include"]
+
+    runtime_id = (family.get("build") or {}).get("runtime") or "runtime-c"
+    try:
+        runtime = spec.load_component(root, runtime_id)
+    except Exception as exc:
+        return {
+            "ok": False,
+            "built": 0,
+            "skipped": 0,
+            "errors": [str(exc)],
+            "manifest": {},
+            "manifest_path": None,
+            "image_dir": None,
+        }
+    if runtime.get("role") != "runtime":
+        return {
+            "ok": False,
+            "built": 0,
+            "skipped": 0,
+            "errors": [f"component {runtime_id} has role={runtime.get('role')}, expected runtime"],
+            "manifest": {},
+            "manifest_path": None,
+            "image_dir": None,
+        }
+    runtime_build = (runtime.get("build") or {}).get("runtime") or {}
+    for source in runtime_build.get("sources") or []:
+        sources.append(root / "components" / runtime_id / source)
+    for inc in runtime_build.get("include") or []:
+        includes.append(root / "components" / runtime_id / inc)
+
+    built = 0
+    for key, info in components.items():
+        component_id = Path(info["source"]).name
+        component = spec.load_component(root, component_id)
+        if component.get("language") != "c":
+            return {
+                "ok": False,
+                "built": 0,
+                "skipped": 0,
+                "errors": [f"unikernel build currently supports C components only: {component_id}"],
+                "manifest": {},
+                "manifest_path": None,
+                "image_dir": None,
+            }
+
+        unikernel = (component.get("build") or {}).get("unikernel")
+        if not unikernel:
+            return {
+                "ok": False,
+                "built": 0,
+                "skipped": 0,
+                "errors": [f"component {component_id} has no build.unikernel metadata"],
+                "manifest": {},
+                "manifest_path": None,
+                "image_dir": None,
+            }
+
+        implementations = component.get("implementations") or {}
+        if implementation_name not in implementations:
+            return {
+                "ok": False,
+                "built": 0,
+                "skipped": 0,
+                "errors": [
+                    f"component {component_id} has no implementation={implementation_name}"
+                ],
+                "manifest": {},
+                "manifest_path": None,
+                "image_dir": None,
+            }
+
+        for source in unikernel.get("sources") or []:
+            sources.append(root / "components" / component_id / source)
+        sources.append(
+            root / "components" / component_id / implementations[implementation_name]["source"]
+        )
+        for inc in unikernel.get("include") or []:
+            includes.append(root / "components" / component_id / inc)
+        built += 1
+
+    env = builder.build_env(out_dir)
+    gcc = shutil.which("gcc", path=env.get("PATH")) or shutil.which("cc", path=env.get("PATH"))
+    if not gcc:
+        return {
+            "ok": False,
+            "built": 0,
+            "skipped": 0,
+            "errors": ["no C compiler (gcc/cc) found for boot-image build"],
+            "manifest": {},
+            "manifest_path": None,
+            "image_dir": None,
+        }
+
+    image_dir = out_dir / "image"
+    efi_dir = image_dir / "EFI" / "BOOT"
+    efi_dir.mkdir(parents=True, exist_ok=True)
+    image_path = efi_dir / "BOOTX64.EFI"
+
+    command = [gcc, *CFLAGS]
+    for inc in includes:
+        command += ["-I", str(inc)]
+    command += [str(s) for s in sources]
+    command += [
+        "-nostdlib",
+        "-Wl,--subsystem,10",
+        "-Wl,-e,efi_main",
+        "-Wl,--no-insert-timestamp",
+        "-o",
+        str(image_path),
+    ]
+
+    log_path = out_dir / "image" / "build.log"
+    proc = subprocess.run(command, cwd=out_dir, capture_output=True, text=True, env=env)
+    log_path.write_text((proc.stdout or "") + (proc.stderr or ""), encoding="utf-8")
+
+    if proc.returncode != 0:
+        return {
+            "ok": False,
+            "built": 0,
+            "skipped": 0,
+            "errors": [f"UEFI link failed ({proc.returncode})"],
+            "manifest": {},
+            "manifest_path": None,
+            "image_dir": str(image_dir),
+            "log": str(log_path),
+        }
+
+    qemu = shutil.which("qemu-system-x86_64", path=env.get("PATH"))
+    run_script = None
+    if qemu:
+        code, vars_src = _ovmf_paths(qemu)
+        if code.is_file() and vars_src.is_file():
+            shutil.copyfile(vars_src, image_dir / "OVMF_VARS.fd")
+            run_script = _write_run_scripts(image_dir, qemu, code, vars_src)
+
+    manifest = {
+        "apiVersion": "osa/v0",
+        "kind": "BootImage",
+        "system": system["metadata"]["name"],
+        "version": system["metadata"]["version"],
+        "target": system["target"],
+        "family": plan["family"],
+        "toolchain": plan["toolchain"],
+        "boot": boot_id,
+        "topology": topology,
+        "image": "EFI/BOOT/BOOTX64.EFI",
+        "run": run_script,
+        "built": built,
+    }
+    manifest_path = image_dir / "manifest.yml"
+    util.save_yaml(manifest_path, manifest)
+
     return {
-        "ok": False,
-        "built": 0,
+        "ok": True,
+        "built": built,
         "skipped": 0,
-        "errors": [
-            f"boot component {boot_id} loaded "
-            f"(entry={boot.get('entry')}, firmware={boot.get('firmware')}, "
-            f"topology={topology}), but the boot-image builder is not implemented yet"
-        ],
-        "manifest": {},
-        "manifest_path": None,
-        "sim_dir": None,
+        "errors": [],
+        "manifest": manifest,
+        "manifest_path": str(manifest_path),
+        "image_dir": str(image_dir),
         "launcher": None,
     }
