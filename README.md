@@ -140,7 +140,7 @@ Tutor 不强制线性；同一个系统可以逐层深入。
 - **4 个领域组件**：`sched`（C）、`sched-rust`（Rust）、`paging`（C）、`paging-rust`（Rust）
 - **5 个 boot 组件**：`boot-uefi`、`boot-multiboot`、`boot-uboot`、`boot-opensbi`、`boot-stm32`（`role: boot`）
 - **runtime-c**：freestanding C runtime（`role: runtime`）
-- **5 个接口**：`sched.v1`、`vm.paging.v1`、`block.v1`、`fs.v1`、`console.v1`（YAML 定义）
+- **6 个接口**：`sched.v1`、`vm.paging.v1`、`block.v1`、`fs.v1`、`console.v1`、`context.v1`（YAML 定义）
 - **1 条链路**：`init → build → verify → status → hint → diff → explain`
 - **compose**：校验 + plan + lock；`--build` 产出 sim bundle（每组件 default 实现）
 

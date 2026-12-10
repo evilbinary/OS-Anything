@@ -271,6 +271,7 @@ struct oa_msg {
 ### 6.2 实现
 
 - 每 CPU 一个运行队列，32 个优先级，位图找下一个 O(1)。
+- 上下文切换走 `context.v1`（见 [CONTEXT](../CONTEXT.md)）；`arch_context_switch()` 是它的架构实现。
 - 时间片 4ms；`INTERACTIVE` 唤醒时临时提升。
 - 每任务 CPU 预算：默认 50% 配额，超出降级到 `BATCH`。
 - 空闲时 `WFI`；支持 tickless（后续）。

@@ -14,8 +14,9 @@
 | 环境 | `python -m osa doctor --json` | `ready` |
 | 契约 | `osa validate components/core/sched/component.yml` | `valid Component` |
 | 组件 | `osa components` / `osa list` | 49 个组件；4 个可教学（sched / paging + Rust） |
-| 接口 | `osa interfaces` | 4 个：`sched.v1` / `vm.paging.v1` / `block.v1` / `fs.v1` |
+| 接口 | `osa interfaces` | 6 个：`sched.v1` / `vm.paging.v1` / `block.v1` / `fs.v1` / `console.v1` / `context.v1` |
 | 接口校验 | `osa validate system/shared/abi/*.yml` | 全部 `valid Interface` |
+| context 接口 | `osa validate system/shared/abi/context.v1.yml` | valid；init/create/switch/current/destroy/caps/stack_peak |
 | 初始化 | `osa init sched --toolchain native` | 生成项目 + `.osa/` |
 | 构建（yymake） | `osa build` | `build/None/None/None/sched.exe` |
 | 基线验证 | `osa verify` | **1/4**，exit 5 |
@@ -90,6 +91,7 @@ python -m osa explain --json
 - STM32 目前只到契约和 `osa plan`：`arm-none-eabi-gcc` 未安装，`firmware-image` adapter 未实现，startup 代码没有编译验证。
 - 大部分新增组件是 `status: planned`；只有 kernel/runtime/boot 的契约，没有实现。
 - 接口已用 YAML 定义，但还没有生成 C 头文件 / Rust trait。
+- `context.v1` 只有契约和设计文档；context provider、x86_64/ARM 切换汇编还没实现。
 - `rust` toolchain 已跑通 `sched-rust` 与 `paging-rust`；目前只支持 `host`。
 - 没有 REPL、MCP server。
 - `qemu` target 已跑通 UEFI unikernel；`metal` 还没有真实构建/烧录验证。

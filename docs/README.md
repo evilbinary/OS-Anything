@@ -6,6 +6,7 @@
 | `FLOW.md` | 端到端流程：从用户意图到镜像、验证、教学 |
 | `STATUS.md` | v0.1 已跑通的命令、结果与已知限制 |
 | `RELATED.md` | 同类项目对照 |
+| `CONTEXT.md` | `context.v1`：执行上下文/切换接口设计 |
 | `system/KERNEL.md` | microkernel family 的内核设计 |
 | `system/HARDWARE.md` | microkernel family 的硬件适配 |
 | `system/PROTOCOL.md` | in-OS Agent 协议（oa/0） |

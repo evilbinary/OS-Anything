@@ -1,0 +1,124 @@
+apiVersion: osa/v0
+kind: Interface
+id: context.v1
+version: 1.0.0
+status: draft
+summary: 执行上下文。保存/恢复一个执行流的 CPU 状态；不负责调度策略、地址空间和 IPC。
+
+types:
+  context:
+    kind: alias
+    of: "struct oa_context *"
+  context_entry:
+    kind: alias
+    of: "void (*)(void *)"
+  context_flags:
+    kind: enum
+    values: [OA_CONTEXT_FLAG_NONE, OA_CONTEXT_FLAG_FPU]
+  context_cap:
+    kind: enum
+    values: [OA_CONTEXT_CAP_FPU, OA_CONTEXT_CAP_IRQ, OA_CONTEXT_CAP_ASPACE]
+
+methods:
+  - name: context_init
+    summary: 初始化上下文池，并为当前执行流建立 root context。
+    inputs: []
+    output: i32
+    side_effects: none
+    invariants:
+      - 必须在 context_create / context_switch 之前调用
+      - 重复调用返回 OA_EBUSY，不破坏已有上下文
+      - 成功后 context_current() 返回 root context
+    errors: [OA_EBUSY]
+
+  - name: context_capacity
+    summary: 返回上下文池容量（含 root context）。
+    inputs: []
+    output: "unsigned int"
+    side_effects: none
+    invariants:
+      - 返回值 >= 1
+      - 容量在 context_init 后保持不变
+
+  - name: context_create
+    summary: 用调用者提供的栈创建新上下文；首次调度时执行 entry(arg)。
+    inputs:
+      - { name: entry, type: context_entry }
+      - { name: arg, type: "void *" }
+      - { name: stack, type: "void *" }
+      - { name: stack_size, type: "unsigned long" }
+      - { name: flags, type: context_flags }
+      - { name: out, type: "context *" }
+    output: i32
+    side_effects: none
+    invariants:
+      - stack 必须按 16 字节对齐（x86_64）或 8 字节对齐（ARM）
+      - stack_size >= 4096，且栈内存在上下文生命周期内有效
+      - flags 不支持时返回 OA_ENOTSUP
+      - 成功时 *out 非空；失败时不修改 *out
+      - 新上下文处于 ready 状态，尚未运行
+      - entry 不允许返回；需要结束时由上层调度器切走
+    errors: [OA_EINVAL, OA_ENOSPC, OA_ENOTSUP]
+
+  - name: context_switch
+    summary: 保存当前上下文并切换到 next；next 首次运行时进入 entry。
+    inputs:
+      - { name: next, type: context }
+    output: void
+    side_effects: none
+    invariants:
+      - next 必须由 context_create 创建且未销毁
+      - 只能在普通执行流调用；v1 不支持在中断处理程序中调用
+      - 当前上下文被恢复时，从本次调用之后继续
+      - 实现必须保存 ABI 要求的 callee-saved 寄存器和栈指针
+      - 是否保存调用者寄存器和 FPU 状态由 context_caps() 报告
+
+  - name: context_current
+    summary: 返回当前上下文；context_init 之前返回 NULL。
+    inputs: []
+    output: context
+    side_effects: none
+    invariants:
+      - 返回值要么是 root context，要么是已创建且未销毁的上下文
+
+  - name: context_destroy
+    summary: 回收一个已停止的上下文槽位；调用者保留栈内存的所有权。
+    inputs:
+      - { name: ctx, type: context }
+    output: i32
+    side_effects: none
+    invariants:
+      - ctx 不能是当前上下文或 root context
+      - ctx 必须已停止，且不再被调度
+      - 销毁后 ctx 句柄失效
+    errors: [OA_EINVAL, OA_EBUSY]
+
+  - name: context_caps
+    summary: 返回实现支持的上下文能力位掩码。
+    inputs: []
+    output: "unsigned long"
+    side_effects: none
+    invariants:
+      - OA_CONTEXT_CAP_FPU 表示切换时保存完整 FPU/SIMD 状态
+      - OA_CONTEXT_CAP_IRQ 表示支持中断上下文切换（v2）
+      - OA_CONTEXT_CAP_ASPACE 表示上下文可绑定独立地址空间（v2）
+
+  - name: context_stack_peak
+    summary: 返回上下文栈的高水位（字节），用于教学和调试。
+    inputs:
+      - { name: ctx, type: context }
+    output: "unsigned long"
+    side_effects: none
+    invariants:
+      - 返回值 <= 创建时传入的 stack_size
+      - 实现可以不跟踪栈使用，此时返回 0
+
+conformance:
+  - context/init
+  - context/create-invalid-stack
+  - context/switch-ab
+  - context/destroy-current-rejected
+
+compatibility:
+  abi: function-call
+  languages: [c]
