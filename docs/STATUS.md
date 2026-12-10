@@ -34,6 +34,7 @@
 | 系统运行 | `osa run-system out/learning-os/0.1.0/host/sim` | sched + paging 都 ok |
 | 系统验证（C） | `osa verify-system out/learning-os/0.1.0/host/sim` | 2/2 组件，8/8 suites |
 | 系统验证（Rust） | `osa verify-system out/learning-os-rust/0.1.0/host/sim` | 2/2 组件，8/8 suites |
+| C/Rust 对比 | `osa compare ... --component sched --workload bursty` | 所有指标 delta 0 |
 | Rust 系统构建 | `osa compose profiles/learning-os-rust/system.yml --build` | built 2：`sched-rust` + `paging-rust` |
 | Rust 系统运行 | `osa run-system out/learning-os-rust/0.1.0/host/sim` | sched + paging 都 ok |
 | 不兼容拒绝 | `osa compose ... --toolchain rust` | `OA_CONFLICT`，exit 7 |

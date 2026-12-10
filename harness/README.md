@@ -49,6 +49,7 @@ PYTHONPATH=harness python -m osa doctor
 - `compose --build`：sim bundle（每个 default 实现单独构建 + smoke）
 - `run-system`：读 `sim/manifest.yml`，运行构建好的组件
 - `verify-system`：对 bundle 跑完整 teaching verify suites，写 `sim/verify.json`
+- `compare`：同 workload 对比两个 bundle 的指标
 - Rust 组件：`sched-rust` / `paging-rust`（Cargo，`target/release` 二进制发现）
 
 ## 未实现

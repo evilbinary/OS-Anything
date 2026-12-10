@@ -263,24 +263,28 @@ resolved:
 
 ---
 
-## 3. 场景 C：比较两个 family
+## 3. 场景 C：对比 C 与 Rust
 
 ```bash
-osa compare sim microkernel --workload scheduling
+osa compare \
+  out/learning-os/0.1.0/host/sim \
+  out/learning-os-rust/0.1.0/host/sim \
+  --component sched --workload bursty
 ```
 
 输出：
 
-| 指标 | sim | microkernel |
-|---|---|---|
-| 启动 | < 100ms | ~2s（QEMU） |
-| IPC 开销 | 函数调用 | ~5µs |
-| 隔离 | 无 | 能力 + 地址空间 |
-| 可验证性 | 确定性 | 依赖 QEMU 时序 |
-| 适合 | 学概念 | 学真实系统 |
+```
+sched (bursty):
+  max_wait_ms                     7.0 ->          7.0  (+0.0000)
+  p99_latency_ms                 37.0 ->         37.0  (+0.0000)
+  throughput                  216.216 ->      216.216  (+0.0000)
+```
 
-Tutor 顺势讲：为什么微内核 IPC 慢但隔离好；为什么 unikernel 快但生态窄。
-**架构选择本身成为课程内容。**
+C 和 Rust 实现同一套 `sched.v1`，指标一致。
+如果有差异，说明移植改变了策略语义——这正是 compare 要抓的。
+
+Tutor 可以顺势讲：同一接口、不同语言，为什么行为必须一致。
 
 ---
 

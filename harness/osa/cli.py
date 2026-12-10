@@ -9,7 +9,7 @@ import click
 import jsonschema
 import yaml
 
-from . import __version__, builder, compose as compose_mod, hints, runner, spec, system_runner, system_verifier, util, verifier
+from . import __version__, builder, compare as compare_mod, compose as compose_mod, hints, runner, spec, system_runner, system_verifier, util, verifier
 
 CODE_MAP = {
     "OA_INVALID": 2,
@@ -329,6 +329,27 @@ def run_system_cmd(
         _finish(system_runner.run_system(path, component, workload, seed), as_json)
     except Exception as exc:
         _finish(util.fail("run-system", "OA_RUN_FAILED", str(exc)), as_json)
+
+
+@main.command("compare")
+@click.argument("a", type=click.Path(exists=True, file_okay=False, path_type=Path))
+@click.argument("b", type=click.Path(exists=True, file_okay=False, path_type=Path))
+@click.option("--component", "component", default=None, help="only compare one component")
+@click.option("--workload", "workload", default=None, help="override the workload")
+@click.option("--seed", type=int, default=1, show_default=True)
+@click.option("--json", "as_json", is_flag=True)
+def compare_cmd(
+    a: Path,
+    b: Path,
+    component: str | None,
+    workload: str | None,
+    seed: int,
+    as_json: bool,
+) -> None:
+    try:
+        _finish(compare_mod.compare(a, b, component, workload, seed), as_json)
+    except Exception as exc:
+        _finish(util.fail("compare", "OA_RUN_FAILED", str(exc)), as_json)
 
 
 @main.command("verify-system")

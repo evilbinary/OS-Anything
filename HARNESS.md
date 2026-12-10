@@ -24,7 +24,7 @@
 | 教学 | `osa status` / `hint` / `explain` | 进度、提示、复盘 |
 | 变更 | `osa diff` | 文件对比 |
 | 组装 | `osa compose <system.yml> [--toolchain <id>] [--build]` | family + toolchain + components → plan/lock，`--build` 产出 sim bundle |
-| 比较 | `osa compare <a> <b>` | 计划中 |
+| 比较 | `osa compare <sim-a> <sim-b> [--component] [--workload]` | 同 workload 对比两个 bundle |
 | 分发 | `osa publish` / `install` | v0.5，接 OSHub |
 
 ## JSON 信封

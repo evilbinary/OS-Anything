@@ -20,6 +20,7 @@
 | “把调度和分页拼成一个 OS” | `osa compose <profile> --build` |
 | “跑一下构建好的系统” | `osa run-system <sim-dir>` |
 | “验证一下构建好的系统” | `osa verify-system <sim-dir>` |
+| “对比 C 和 Rust 实现” | `osa compare <sim-a> <sim-b> --component <id> --workload <w>` |
 | “比较一下微内核和 unikernel” | `osa compare <family-a> <family-b>` |
 | “把这个 seed 发布出去” | `osa publish <seed>`（v0.5） |
 

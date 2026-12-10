@@ -178,6 +178,10 @@ osa run-system out/learning-os/0.1.0/host --component sched --workload bursty
 osa run-system out/learning-os/0.1.0/host --component paging --workload hot-cold
 
 osa verify-system out/learning-os/0.1.0/host/sim
+
+# 对比 C 版与 Rust 版
+osa compare out/learning-os/0.1.0/host/sim out/learning-os-rust/0.1.0/host/sim \
+  --component sched --workload bursty
 ```
 
 > v0.1 的 `--build` 是 **sim bundle**：每个有 `implementations.default` 的组件单独构建并跑 smoke；
