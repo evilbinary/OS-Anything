@@ -170,6 +170,11 @@ osa compose profiles/learning-os/system.yml --build
 #      out/learning-os/0.1.0/host/system.lock.yml
 #      out/learning-os/0.1.0/host/sim/manifest.yml
 #      out/learning-os/0.1.0/host/sim/sched/sched.exe
+#      out/learning-os/0.1.0/host/sim/paging/paging.exe
+
+osa run-system out/learning-os/0.1.0/host/sim
+osa run-system out/learning-os/0.1.0/host --component sched --workload bursty
+osa run-system out/learning-os/0.1.0/host --component paging --workload hot-cold
 ```
 
 > v0.1 的 `--build` 是 **sim bundle**：每个有 `implementations.default` 的组件单独构建并跑 smoke；

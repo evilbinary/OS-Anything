@@ -168,7 +168,7 @@ def build_sim(root: Path, system: dict, plan: dict, toolchain: dict, out_dir: Pa
             "ok": smoke["ok"],
             "implementation": "default",
             "source": impl_source,
-            "binary": str(dest.relative_to(sim_dir)),
+            "binary": dest.relative_to(sim_dir).as_posix(),
             "smoke": smoke,
         }
         manifest["components"][key] = entry

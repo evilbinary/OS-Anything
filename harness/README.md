@@ -47,6 +47,7 @@ PYTHONPATH=harness python -m osa doctor
 - `run` / `verify` / `status` / `hint` / `explain` / `diff`
 - `compose`：校验 + plan + `system.lock.yml`
 - `compose --build`：sim bundle（每个 default 实现单独构建 + smoke）
+- `run-system`：读 `sim/manifest.yml`，运行构建好的组件
 
 ## 未实现
 

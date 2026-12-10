@@ -9,10 +9,11 @@ import click
 import jsonschema
 import yaml
 
-from . import __version__, builder, compose as compose_mod, hints, runner, spec, util, verifier
+from . import __version__, builder, compose as compose_mod, hints, runner, spec, system_runner, util, verifier
 
 CODE_MAP = {
     "OA_INVALID": 2,
+    "OA_NOT_FOUND": 2,
     "OA_BUILD_FAILED": 3,
     "OA_RUN_FAILED": 4,
     "OA_VERIFY_FAILED": 5,
@@ -313,6 +314,21 @@ def run_cmd(project_dir: Path | None, as_json: bool, args: tuple[str, ...]) -> N
         _finish(runner.run(project, list(args) or None), as_json)
     except Exception as exc:
         _finish(util.fail("run", "OA_RUN_FAILED", str(exc)), as_json)
+
+
+@main.command("run-system")
+@click.argument("path", type=click.Path(exists=True, file_okay=False, path_type=Path))
+@click.option("--component", "component", default=None, help="only run one component")
+@click.option("--workload", "workload", default=None, help="override the manifest workload")
+@click.option("--seed", type=int, default=1, show_default=True)
+@click.option("--json", "as_json", is_flag=True)
+def run_system_cmd(
+    path: Path, component: str | None, workload: str | None, seed: int, as_json: bool
+) -> None:
+    try:
+        _finish(system_runner.run_system(path, component, workload, seed), as_json)
+    except Exception as exc:
+        _finish(util.fail("run-system", "OA_RUN_FAILED", str(exc)), as_json)
 
 
 @main.command("verify")

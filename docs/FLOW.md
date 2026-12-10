@@ -228,11 +228,11 @@ osa compose profiles/learning-os/system.yml
 ### 2.3 跑起来
 
 ```bash
-out/learning-os/0.1.0/host/sim/sched/sched.exe \
-  --workload bursty --seed 1 --json
+osa run-system out/learning-os/0.1.0/host/sim
+# 或：osa run-system out/learning-os/0.1.0/host --component sched --workload bursty
 ```
 
-`sim/manifest.yml` 记录了每个组件的实现、二进制和 smoke 结果。
+`sim/manifest.yml` 记录了每个组件的实现、二进制和 smoke 结果；`osa run-system` 读它来跑。
 
 ### 2.4 lock 长什么样
 

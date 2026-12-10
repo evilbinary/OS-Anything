@@ -27,6 +27,7 @@
 | 组装 | `osa compose profiles/learning-os/system.yml` | plan（含接口）+ `system.lock.yml` |
 | sim 构建（native） | `osa compose ... --build` | `sim/sched/sched.exe` + `sim/paging/paging.exe`，built 2 |
 | sim 构建（make） | `osa compose ... --toolchain mainstream --build` | 同上 |
+| 系统运行 | `osa run-system out/learning-os/0.1.0/host/sim` | sched + paging 都 ok |
 | 不兼容拒绝 | `osa compose ... --toolchain rust` | `OA_CONFLICT`，exit 7 |
 
 基线 FIFO 的失败点是 `latency`、`fairness`、`mixed`；改成轮转后四项全过。
