@@ -24,6 +24,15 @@ static long oa_syscall3(long nr, long a0, long a1, long a2) {
 void _start(void) {
     oa_syscall3(1, 1, (long)"hello from posix\n", 17);
 
+    long fd = oa_syscall3(3, (long)"/hello.txt", 0, 0);
+    char buf[64];
+    long n = oa_syscall3(4, fd, (long)buf, 63);
+    if (n > 0) {
+        buf[n] = 0;
+        oa_syscall3(1, 1, (long)buf, n);
+    }
+    oa_syscall(5, fd);
+
     long va = oa_syscall(9, 0);
     long pid = oa_syscall(39, 0);
     if (va > 0) {

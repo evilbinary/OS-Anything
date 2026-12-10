@@ -15,14 +15,14 @@ targets: [qemu, metal]
 toolchains: [aarch64-none-elf]
 
 provides: [posix.v1]
-requires: [syscall.v1, process.v1, aspace.v1, pmm.v1, serial.v1, cpu.v1]
+requires: [syscall.v1, process.v1, aspace.v1, pmm.v1, serial.v1, cpu.v1, vfs.v1]
 
 architectures: [arm64]
 
 implementations:
   default:
     source: src/posix_core.c
-    description: 最小 POSIX write/mmap/getpid/exit；open/read/close 暂未实现
+    description: 最小 POSIX open/read/close/write/mmap/getpid/exit（ramfs）
 
 build:
   arm64:

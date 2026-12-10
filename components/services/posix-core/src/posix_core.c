@@ -12,13 +12,41 @@
 #include "pmm.h"
 #include "serial.h"
 #include "cpu.h"
+#include "vfs.h"
 
 #define SYS_WRITE 1
+#define SYS_OPEN 3
+#define SYS_READ 4
+#define SYS_CLOSE 5
 #define SYS_MMAP 9
 #define SYS_GETPID 39
 #define SYS_EXIT 60
 
 static unsigned long g_mmap_next = 0x48600000UL;
+
+static long posix_open(long path, long flags, long a2, long a3, long a4, long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    return vfs_open((const char *)path, (int)flags);
+}
+
+static long posix_read(long fd, long buf, long len, long a3, long a4, long a5) {
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    return vfs_read((int)fd, (void *)buf, (unsigned long)len);
+}
+
+static long posix_close(long fd, long a1, long a2, long a3, long a4, long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    return vfs_close((int)fd);
+}
 
 static long posix_write(long fd, long buf, long len, long a3, long a4, long a5) {
     (void)fd;
@@ -100,7 +128,11 @@ static long posix_exit(long status, long a1, long a2, long a3, long a4, long a5)
 }
 
 int posix_init(void) {
+    vfs_init();
     syscall_register(SYS_WRITE, posix_write);
+    syscall_register(SYS_OPEN, posix_open);
+    syscall_register(SYS_READ, posix_read);
+    syscall_register(SYS_CLOSE, posix_close);
     syscall_register(SYS_MMAP, posix_mmap);
     syscall_register(SYS_GETPID, posix_getpid);
     syscall_register(SYS_EXIT, posix_exit);

@@ -8,16 +8,22 @@ kind: Component
 id: vfs
 role: service
 version: 0.1.0
-status: planned
+status: experimental
 
 language: c
 targets: [qemu, metal]
-toolchains: [native]
+toolchains: [aarch64-none-elf]
 
 provides: [vfs.v1]
-requires: [device.v1]
+requires: []
+
+architectures: [arm64]
 
 implementations:
   default:
     source: src/vfs.c
-    description: 待实现
+    description: 内存 ramfs + fd 表
+
+build:
+  arm64:
+    include: [include]

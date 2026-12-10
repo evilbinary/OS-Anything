@@ -1,0 +1,61 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: MIT
+# Date: 2026-12-10
+
+apiVersion: osa/v0
+kind: Interface
+id: vfs.v1
+version: 1.0.0
+status: draft
+summary: 虚拟文件系统。最小实现是内存 ramfs；open/read/close 供 posix-core 使用。
+
+types:
+  vfs_fd:
+    kind: alias
+    of: i32
+
+methods:
+  - name: vfs_init
+    summary: 初始化 fd 表和挂载点。
+    inputs: []
+    output: i32
+    side_effects: none
+
+  - name: vfs_open
+    summary: 打开路径，返回 fd；失败返回负错误码。
+    inputs:
+      - { name: path, type: "const char *" }
+      - { name: flags, type: i32 }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_NOT_FOUND]
+
+  - name: vfs_read
+    summary: 从 fd 读取最多 len 字节，返回实际字节数。
+    inputs:
+      - { name: fd, type: vfs_fd }
+      - { name: buf, type: "void *" }
+      - { name: len, type: "unsigned long" }
+    output: long
+    side_effects: external
+
+  - name: vfs_write
+    summary: 向 fd 写入 len 字节；ramfs 当前只读。
+    inputs:
+      - { name: fd, type: vfs_fd }
+      - { name: buf, type: "const void *" }
+      - { name: len, type: "unsigned long" }
+    output: long
+    side_effects: external
+
+  - name: vfs_close
+    summary: 关闭 fd。
+    inputs:
+      - { name: fd, type: vfs_fd }
+    output: i32
+    side_effects: external
+
+compatibility:
+  abi: function-call
+  languages: [c]

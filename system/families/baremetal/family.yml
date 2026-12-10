@@ -23,6 +23,7 @@ interfaces:
   process: process.v1
   syscall: syscall.v1
   posix: posix.v1
+  vfs: vfs.v1
   sched: sched.v1
   timer: timer.v1
   context: context.v1

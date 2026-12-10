@@ -14,7 +14,7 @@
 | 环境 | `python -m osa doctor --json` | `ready` |
 | 契约 | `osa validate components/core/sched/component.yml` | `valid Component` |
 | 组件 | `osa components` / `osa list` | 68 个组件；4 个可教学（sched / paging + Rust） |
-| 接口 | `osa interfaces` | 19 个：`sched.v1` / `vm.paging.v1` / `block.v1` / `fs.v1` / `console.v1` / `context.v1` / `timer.v1` / `cpu.v1` / `exception.v1` / `irq.v1` / `irq-controller.v1` / `pmm.v1` / `mmu.v1` / `loader.v1` / `process.v1` / `serial.v1` / `syscall.v1` / `aspace.v1` / `posix.v1` |
+| 接口 | `osa interfaces` | 20 个：`sched.v1` / `vm.paging.v1` / `block.v1` / `fs.v1` / `console.v1` / `context.v1` / `timer.v1` / `cpu.v1` / `exception.v1` / `irq.v1` / `irq-controller.v1` / `pmm.v1` / `mmu.v1` / `loader.v1` / `process.v1` / `serial.v1` / `syscall.v1` / `aspace.v1` / `posix.v1` / `vfs.v1` |
 | 接口校验 | `osa validate system/shared/abi/*.yml` | 全部 `valid Interface` |
 | context 接口 | `osa validate system/shared/abi/context.v1.yml` | valid；arm64 provider 已在 QEMU virt 跑通 |
 | timer 接口 | `osa validate system/shared/abi/timer.v1.yml` | valid；init/start/stop/freq/ticks/handler/tick |
@@ -24,7 +24,8 @@
 | process | `osa plan profiles/raspi5-qemu/system.yml` | 两个 EL0 进程，定时器 IRQ 抢占，支持 `exit` |
 | serial / syscall | `osa plan profiles/raspi5-qemu/system.yml` | `uart-pl011` 提供 serial.v1；SVC 走 syscall 分发表 |
 | aspace / mmap | `osa plan profiles/raspi5-qemu/system.yml` | per-process TTBR0 + 4K mmap；magic 20481/20482，mmap 40961/40962 |
-| posix | `osa plan profiles/raspi5-qemu/system.yml` | `posix-core` 实现 write/getpid/mmap/exit；open/read/close 返回 ENOSYS |
+| posix | `osa plan profiles/raspi5-qemu/system.yml` | `posix-core` 实现 open/read/close/write/getpid/mmap/exit |
+| vfs | `osa plan profiles/raspi5-qemu/system.yml` | 只读 ramfs：`/hello.txt`、`/motd` |
 | exception 接口 | `osa validate system/shared/abi/exception.v1.yml` | valid；AArch64 向量表/trap frame 已在 QEMU virt 跑通 |
 | irq 接口 | `osa validate system/shared/abi/irq.v1.yml` | valid；irq.v1 / irq-controller.v1 |
 | timer 核心 | `gcc timer.c timer_test.c && timer_test.exe` | `ticks=3 calls=3 freq=100 reinit=50` |
@@ -69,8 +70,8 @@
 | platform catalog | `osa validate system/platforms/*/platform.yml` | 7 个平台全部 valid |
 | raspi5-qemu plan | `osa plan profiles/raspi5-qemu/system.yml` | baremetal / aarch64-none-elf / cpu+serial+pmm+mmu+aspace+loader+process+syscall+sched+timer+exception+irq+gic+timerh；run=virt,gic-version=2 |
 | raspi5-qemu compose | `osa compose profiles/raspi5-qemu/system.yml` | plan + lock 成功，cpu/serial/pmm/mmu/aspace/loader/process/syscall/exception/irq/irq-controller/sched/timer 都有 provider |
-| raspi5-qemu build | `osa compose profiles/raspi5-qemu/system.yml --build` | clang + rust-lld 生成 `firmware.elf`，built 15 |
-| raspi5-qemu run | `sh out/raspi5-qemu/0.1.0/qemu/image/run-qemu.sh` | `hello from posix`，`[pid N] exit code 0`，最后打印两个 `[pid N] code 0` |
+| raspi5-qemu build | `osa compose profiles/raspi5-qemu/system.yml --build` | clang + rust-lld 生成 `firmware.elf`，built 16 |
+| raspi5-qemu run | `sh out/raspi5-qemu/0.1.0/qemu/image/run-qemu.sh` | `hello from posix` / `hello from ramfs`，TTBR0+mmap 隔离，最后打印 exit code |
 | STM32 plan | `osa plan profiles/stm32f407/system.yml` | target metal / baremetal / boot-stm32 / usart-stm32 + gpio-stm32 |
 | STM32 build | `osa compose profiles/stm32f407/system.yml --build` | 明确报 `firmware-image` 未实现，exit 3 |
 | qemu platform | `osa compose profiles/learning-os-qemu/system.yml` | platform=qemu-q35，drivers=virtio-blk/net/gpu/input |
@@ -115,7 +116,7 @@ python -m osa explain --json
 - `loader-elf` 只处理 PT_LOAD，没有动态链接、重定位和权限分离。
 - `aspace-arm64` 已支持 per-process TTBR0 和 0x48600000 的 4K mmap 区；用户代码仍共享，栈/数据为 2 MiB block 静态物理区。
 - `process_wait` 还没实现；进程退出后直接切到下一个，全部退出后停机。
-- `posix-core` 已接 `write/mmap/getpid/exit`；`open/read/close` 仍未实现，等 VFS。
+- `vfs` 是只读 ramfs，文件表编译进内核；还没有 virtio-blk / 磁盘文件系统。
 - `process_wait` 是非阻塞接口；还没有真正的 init/reaper 进程和阻塞 wait。
 - syscall 还没有 copy_from_user 校验。
 - `context-arm64` 已实现协作式切换；`raspi5-qemu` 的抢占式切换走 `exception.v1` 的 trap frame，不经过 `context.v1`。

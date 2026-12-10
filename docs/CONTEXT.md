@@ -248,11 +248,13 @@ v2 再讨论：
 `posix-core` 已把 POSIX 号接到 syscall 表：
 
 - `write=1`：串口输出；
+- `open=3` / `read=4` / `close=5`：只读 ramfs；
 - `mmap=9`：PMM + `aspace_map`；
 - `getpid=39`；
 - `exit=60`：标记 dead、切到下一个进程，全部退出后打印 exit code。
 
-`process_wait` 是非阻塞接口；`fork/exec`、`open/read/close`（VFS）还没接。
+`vfs` 目前是编译进内核的只读 ramfs（`/hello.txt`、`/motd`）。
+`process_wait` 是非阻塞接口；`fork/exec`、virtio-blk/磁盘文件系统还没接。
 
 后续契约已落：
 
