@@ -16,7 +16,7 @@
 
 | 组 | 命令 | 说明 |
 |---|---|---|
-| 发现 | `osa list` / `osa info <seed>` / `osa toolchains` | 本地 seeds + toolchains +（以后）hub |
+| 发现 | `osa list` / `osa info <seed>` / `osa toolchains` / `osa interfaces` | 本地 seeds + toolchains + ABI +（以后）hub |
 | 初始化 | `osa init <seed> --dir <path> --toolchain <id>` | 复制 seed、git init、写 `.osa/state.yml` |
 | 循环 | `osa build` / `run` / `verify` | 构建、运行、验证 |
 | 教学 | `osa status` / `hint` / `explain` | 进度、提示、复盘 |
@@ -101,6 +101,8 @@
 ## 组合规则
 
 - 一个接口在一个 system 里只能有一个 provider（v0.1）。
+- `family.interfaces` 里的每个 id 必须有 `system/shared/abi/<id>.yml`，并通过 schema。
+- seed 的 `provides` / `requires` 必须引用已定义的接口；未定义直接拒绝。
 - `provides` 必须覆盖 family 的 `interfaces`，否则拒绝。
 - `toolchain` 必须被 family 接受，且 `toolchain.language` 与 seed 的 `language` 匹配。
 - toolchain 的模板/构建适配器必须存在；没有就拒绝，不静默换。

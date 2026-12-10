@@ -130,6 +130,7 @@ Tutor 不强制线性；同一个系统可以逐层深入。
 - **3 个 toolchain**：`native`（C + yymake + YUI）、`mainstream`（C + Make + LVGL）、`rust`（Rust + Cargo + Slint，模板待补）
 - **2 个 family**：`sim`、`microkernel`（family.yml 就位）
 - **3 个 seed**：`_base`、`sched`（已实现）、`paging`（仅契约）
+- **4 个接口**：`sched.v1`、`vm.paging.v1`、`block.v1`、`fs.v1`（YAML 定义）
 - **1 条链路**：`init → build → verify → status → hint → diff → explain`
 - **compose**：校验 + plan + lock（真正的 glue/build 是下一步）
 
@@ -145,6 +146,7 @@ PYTHONPATH=harness python -m osa doctor
 
 ```bash
 osa list
+osa interfaces
 osa init sched --dir my-sched --toolchain native
 cd my-sched
 osa status --json

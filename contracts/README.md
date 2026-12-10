@@ -7,6 +7,7 @@
 | `seed.schema.yml` | 教学单元：provides/requires、language、toolchains、blank、difficulty、verify |
 | `toolchain.schema.yml` | 工具链预设：language、build、ui |
 | `family.schema.yml` | OS 实现：abi、boot、targets、interfaces、toolchains |
+| `interface.schema.yml` | 组件接口：types、methods、invariants、conformance |
 | `system.schema.yml` | 具体系统：family、target、components、services、apps、policy |
 | `verify.schema.yml` | 验证结果：suites、metrics、evidence、concepts |
 | `hub.schema.yml` | OSHub 注册表条目（v0.5） |

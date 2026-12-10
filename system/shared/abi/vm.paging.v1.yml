@@ -1,0 +1,50 @@
+apiVersion: osa/v0
+kind: Interface
+id: vm.paging.v1
+version: 1.0.0
+status: draft
+summary: 页面置换接口。处理缺页，并选择要换出的页。
+
+types:
+  frame_id:
+    kind: alias
+    of: i32
+  fault:
+    kind: struct
+    fields:
+      - { name: vaddr, type: u64 }
+      - { name: write, type: i32 }
+      - { name: now, type: i32 }
+
+methods:
+  - name: vm_init
+    summary: 初始化页面置换器。
+    inputs:
+      - { name: frames, type: i32 }
+    output: void
+    side_effects: none
+    invariants:
+      - frames > 0
+  - name: handle_page_fault
+    summary: 处理一次缺页，返回装入的帧号。
+    inputs:
+      - { name: fault, type: "fault*" }
+    output: frame_id
+    side_effects: none
+    invariants:
+      - 返回的帧号在 [0, frames) 内
+  - name: vm_on_access
+    summary: 记录一次访问，用于 LRU/Clock 等策略。
+    inputs:
+      - { name: vaddr, type: u64 }
+      - { name: now, type: i32 }
+    output: void
+    side_effects: none
+
+conformance:
+  - paging/basic
+  - paging/fault-rate
+
+compatibility:
+  abi: function-call
+  languages: [c, rust]

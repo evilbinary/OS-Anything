@@ -1,0 +1,70 @@
+apiVersion: osa/v0
+kind: Interface
+id: sched.v1
+version: 1.0.0
+status: stable
+summary: 调度器接口。在就绪任务中选择下一个要运行的任务。
+
+types:
+  task:
+    kind: struct
+    fields:
+      - { name: id, type: i32 }
+      - { name: arrival, type: i32 }
+      - { name: work, type: i32 }
+      - { name: remaining, type: i32 }
+      - { name: started, type: i32 }
+      - { name: first_run, type: i32 }
+      - { name: completion, type: i32 }
+
+methods:
+  - name: sched_init
+    summary: 绑定任务数组并重置调度器状态。
+    inputs:
+      - { name: tasks, type: "task*" }
+      - { name: n, type: i32 }
+    output: void
+    side_effects: none
+    invariants:
+      - n >= 0
+      - tasks 在调度器生命周期内保持有效
+  - name: sched_pick_next
+    summary: 返回下一个要运行的任务 id；没有就绪任务时返回 -1。
+    inputs:
+      - { name: now, type: i32 }
+      - { name: current, type: i32 }
+    output: i32
+    side_effects: none
+    invariants:
+      - result == -1 or (0 <= result < n)
+      - result >= 0 时 tasks[result].arrival <= now
+      - result >= 0 时 tasks[result].remaining > 0
+  - name: sched_on_spawn
+    summary: 任务到达时调用。
+    inputs:
+      - { name: now, type: i32 }
+      - { name: task_id, type: i32 }
+    output: void
+    side_effects: none
+  - name: sched_on_tick
+    summary: 任务每执行一个 tick 后调用。
+    inputs:
+      - { name: now, type: i32 }
+      - { name: task_id, type: i32 }
+    output: void
+    side_effects: none
+  - name: sched_on_exit
+    summary: 任务完成时调用。
+    inputs:
+      - { name: now, type: i32 }
+      - { name: task_id, type: i32 }
+    output: void
+    side_effects: none
+
+conformance:
+  - sched/basic
+  - sched/ready-only
+
+compatibility:
+  abi: function-call
+  languages: [c, rust]

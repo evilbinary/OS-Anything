@@ -1,0 +1,52 @@
+apiVersion: osa/v0
+kind: Interface
+id: fs.v1
+version: 1.0.0
+status: draft
+summary: 文件系统接口。打开、读写、关闭文件。
+
+types:
+  fd:
+    kind: alias
+    of: i32
+  open_flags:
+    kind: enum
+    values: [read, write, create, truncate]
+
+methods:
+  - name: fs_open
+    summary: 打开文件，返回 fd；失败返回负错误码。
+    inputs:
+      - { name: path, type: "const char*" }
+      - { name: flags, type: u32 }
+    output: fd
+    side_effects: reversible
+  - name: fs_read
+    summary: 从 fd 读取最多 len 字节。
+    inputs:
+      - { name: fd, type: fd }
+      - { name: buf, type: "void*" }
+      - { name: len, type: u64 }
+    output: i64
+    side_effects: none
+  - name: fs_write
+    summary: 向 fd 写入 len 字节。
+    inputs:
+      - { name: fd, type: fd }
+      - { name: buf, type: "const void*" }
+      - { name: len, type: u64 }
+    output: i64
+    side_effects: irreversible
+  - name: fs_close
+    summary: 关闭 fd。
+    inputs:
+      - { name: fd, type: fd }
+    output: i32
+    side_effects: reversible
+
+conformance:
+  - fs/basic
+
+compatibility:
+  abi: function-call
+  languages: [c, rust]

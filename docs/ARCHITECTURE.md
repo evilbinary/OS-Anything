@@ -277,13 +277,13 @@ policy:
 
 | 组 | 命令 | 后端 |
 |---|---|---|
-| 发现 | `list` / `info` | 本地 seeds + 以后 hub |
-| 初始化 | `init` | 复制 seed、git init、写 state |
+| 发现 | `list` / `info` / `toolchains` / `interfaces` | 本地 seeds + toolchains + ABI + 以后 hub |
+| 初始化 | `init` | 复制 seed、写 `.osa/` |
 | 循环 | `build` / `run` / `verify` | builder / runner / verifier |
 | 教学 | `status` / `hint` / `explain` | teach |
-| 变更 | `diff` / `reset` | git |
-| 组装 | `compose` | resolver + glue + builder |
-| 比较 | `compare` | 多 family/profile 同 workload |
+| 变更 | `diff` | 文件对比 |
+| 组装 | `compose` | 校验 + plan + lock（v0.1） |
+| 比较 | `compare` | 计划中 |
 | 分发 | `publish` / `install` | hub（v0.5） |
 
 原则：
@@ -312,8 +312,9 @@ abi ───────┘
 - `provides/requires` 用 `name.vN`，major 不兼容即拒绝。
 - 一个接口一个 provider（v0.1）；多 provider 以后用 policy/namespace。
 - family 的 `interfaces` 是“它能接的插槽”；seed 的 `provides` 是“它能插的插头”。
+- 每个插槽/插头都必须有 `system/shared/abi/<id>.yml`，否则拒绝。
 - `target` 必须同时被 family 和 seed 支持。
-- lock 记录精确版本 + 哈希 + toolchain。
+- lock 记录精确版本 + 哈希 + toolchain + 接口版本。
 
 ---
 

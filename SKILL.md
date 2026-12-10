@@ -64,6 +64,7 @@ status → hint → edit → build → run → verify → diff → explain
 
 ```bash
 osa list --json
+osa interfaces --json
 osa init paging --dir my-paging --json
 cd my-paging
 osa status --json

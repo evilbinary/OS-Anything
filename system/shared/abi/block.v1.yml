@@ -1,0 +1,45 @@
+apiVersion: osa/v0
+kind: Interface
+id: block.v1
+version: 1.0.0
+status: draft
+summary: 块设备接口。按 512 字节扇区读写。
+
+types:
+  block_id:
+    kind: alias
+    of: i32
+
+methods:
+  - name: block_read
+    summary: 从逻辑块地址读取 count 个扇区。
+    inputs:
+      - { name: lba, type: u64 }
+      - { name: count, type: u32 }
+      - { name: buf, type: "u8*" }
+    output: i32
+    side_effects: none
+    invariants:
+      - buf 至少有 count * 512 字节
+  - name: block_write
+    summary: 向逻辑块地址写入 count 个扇区。
+    inputs:
+      - { name: lba, type: u64 }
+      - { name: count, type: u32 }
+      - { name: buf, type: "u8*" }
+    output: i32
+    side_effects: irreversible
+    invariants:
+      - buf 至少有 count * 512 字节
+  - name: block_flush
+    summary: 刷出写缓存。
+    inputs: []
+    output: i32
+    side_effects: irreversible
+
+conformance:
+  - block/basic
+
+compatibility:
+  abi: function-call
+  languages: [c, rust]
