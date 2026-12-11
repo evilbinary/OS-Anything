@@ -23,7 +23,7 @@
 | loader / EL0 | `osa compose profiles/raspi5-qemu/system.yml --build` | ELF 加载到 0x48000000，EL0 执行 `svc` |
 | process | `osa plan profiles/raspi5-qemu/system.yml` | 两个 EL0 进程，定时器 IRQ 抢占，支持 `exit` |
 | serial / syscall | `osa plan profiles/raspi5-qemu/system.yml` | `uart-pl011` 提供 serial.v1；SVC 走 syscall 分发表 |
-| aspace / mmap | `osa plan profiles/raspi5-qemu/system.yml` | per-process TTBR0 + 4 KiB 页级 COW + 加载后代码 W^X；magic 20481/20482，mmap 40961/40962 |
+| aspace / mmap | `osa plan profiles/raspi5-qemu/system.yml` | per-process TTBR0 + 4 KiB 代码/栈/数据/mmap 页 + 加载后 W^X；magic 20481/20482，mmap 40961/40962 |
 | posix | `osa plan profiles/raspi5-qemu/system.yml` | `posix-core` 实现 open/read/close/write/lseek/mkdir/unlink/rmdir/stat/getdents/chdir/getcwd/wait/mmap/spawn/execve/pipe/fork/exit |
 | vfs | `osa plan profiles/raspi5-qemu/system.yml` | 可写 ramfs 树 + per-process 路径 cwd/fd：`/hello.txt`、`/motd`、`/tmp`；O_CREAT/O_TRUNC/O_APPEND/O_EXCL、lseek、stat、readdir、rmdir |
 | oafs | `sh out/raspi5-qemu/0.1.0/qemu/image/run-qemu.sh` | VFS 快照持久化到 `disk.img`；`/persist.bin` 计数跨启动递增 |
@@ -142,7 +142,7 @@ python -m osa explain --json
 - EL0 启动 PID 1 shell；`spawn` 可动态创建子进程，每个进程有独立 TTBR0、代码块、用户栈、数据块和 4K mmap 区，共用最小 POSIX syscall 表；用户 `.data/.bss` 链接到 0x48500000 的数据块。
 - `process` 最多 7 个进程；`process_exit` / `process_wait` 已实现，父进程阻塞等待时子进程退出即回收 PID。
 - `loader-elf` 只处理 PT_LOAD，没有动态链接、重定位和权限分离；`spawn`/`execve` 已支持 argv/envp。
-- `aspace-arm64` 已支持 per-process TTBR0、加载后代码块只读（W^X）、按需分页的 4 KiB 栈/数据页、页级 COW；进程退出并切换后回收 aspace、代码块和页。
+- `aspace-arm64` 已支持 per-process TTBR0、按需加载的 4 KiB 代码页、加载后 W^X、按需分页的 4 KiB 栈/数据页、页级 COW；进程退出并切换后回收 aspace 和所有页。
 - `posix_fork` 已实现页级 COW；代码共享只读，栈/数据和 mmap 页都在写 fault 时按 4 KiB 复制。
 - `posix_wait` 已支持阻塞等待和 exit code 回收；还没有孤儿进程 reparent。
 - `sh` 已支持 `help/echo/pwd/cd/ls/cat/stat/mkdir/rm/rmdir/touch/run/exec/pid/exit`、`cmd1 | cmd2`（外部命令）、管道阶段级 `<`/`>` 和单命令 `<`/`>`；没有通配符。
