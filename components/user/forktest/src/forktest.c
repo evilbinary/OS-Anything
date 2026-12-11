@@ -43,6 +43,13 @@ int main(int argc, char **argv, char **envp) {
         oa_puts(" bss ");
         oa_put_num((long)g_bss_value);
         oa_puts("\n");
+        long va2 = oa_syscall(9, 0);
+        if (va2 > 0) {
+            *(volatile unsigned long *)va2 = 0x3333UL;
+        }
+        oa_puts("fork mmap2 child ");
+        oa_put_num(va2);
+        oa_puts("\n");
         char cwd[32];
         oa_syscall3(OA_SYS_GETCWD, (long)cwd, sizeof(cwd), 0);
         oa_puts("fork cwd ");
@@ -71,6 +78,10 @@ int main(int argc, char **argv, char **envp) {
     oa_put_num((long)g_data_value);
     oa_puts(" bss ");
     oa_put_num((long)g_bss_value);
+    oa_puts("\n");
+    long pva2 = oa_syscall(9, 0);
+    oa_puts("fork mmap2 parent ");
+    oa_put_num(pva2);
     oa_puts("\n");
     for (int round = 1; round <= 8; round++) {
         pid = oa_fork();
