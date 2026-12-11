@@ -26,6 +26,7 @@ interfaces:
   posix: posix.v1
   vfs: vfs.v1
   oafs: oafs.v1
+  oafs2: oafs2.v1
   block: block.v1
   sched: sched.v1
   timer: timer.v1

@@ -57,6 +57,7 @@ run:
       file: disk.img
       size: 16M
       interface: virtio
+      format: oafs2
       cache: writethrough
   extra_args:
     - "-global"

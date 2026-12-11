@@ -11,6 +11,7 @@ import subprocess
 from pathlib import Path
 
 from .. import builder, spec, util
+from ..oafs2_image import format_disk
 from .stub import not_implemented
 
 CFLAGS = [
@@ -109,6 +110,8 @@ def _create_disks(image_dir: Path, run_cfg: dict) -> None:
         if not path.exists() or path.stat().st_size < size:
             with path.open("wb") as handle:
                 handle.truncate(size)
+        if disk.get("format") == "oafs2":
+            format_disk(path)
 
 
 def _disk_args(run_cfg: dict, prefix: str) -> str:

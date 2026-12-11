@@ -103,5 +103,7 @@ properties:
               type: string
             interface:
               enum: [virtio]
+            format:
+              enum: [raw, oafs2]
             cache:
               enum: [writethrough, writeback, unsafe]

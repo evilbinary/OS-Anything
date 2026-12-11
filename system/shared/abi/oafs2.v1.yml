@@ -1,0 +1,73 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: MIT
+# Date: 2026-12-10
+
+apiVersion: osa/v0
+kind: Interface
+id: oafs2.v1
+version: 1.0.0
+status: draft
+summary: OA-FS v2 只读磁盘文件系统。超级块 + inode 表 + 目录项 + 连续数据块，挂载到 /mnt。
+
+types:
+  oafs2_stat:
+    kind: struct
+    fields:
+      - { name: type, type: i32 }
+      - { name: size, type: u32 }
+  oafs2_dirent:
+    kind: struct
+    fields:
+      - { name: type, type: i32 }
+      - { name: name, type: "char[48]" }
+
+methods:
+  - name: oafs2_mount
+    summary: 探测 OA-FS v2 超级块并校验 inode 表/数据区；成功返回 0。
+    inputs: []
+    output: i32
+    side_effects: none
+    errors: [OA_NOT_FOUND, OA_EINVAL]
+
+  - name: oafs2_lookup
+    summary: 在 OA-FS 内解析绝对路径，返回 inode 号。
+    inputs:
+      - { name: path, type: "const char *" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_NOT_FOUND]
+
+  - name: oafs2_read
+    summary: 从 inode 读取最多 len 字节。
+    inputs:
+      - { name: ino, type: i32 }
+      - { name: offset, type: "unsigned long" }
+      - { name: buf, type: "void *" }
+      - { name: len, type: "unsigned long" }
+    output: long
+    side_effects: none
+    errors: [OA_EINVAL, OA_EBADF]
+
+  - name: oafs2_readdir
+    summary: 从目录 inode 读取第 index 个条目，返回 1；结束返回 0。
+    inputs:
+      - { name: ino, type: i32 }
+      - { name: index, type: "unsigned long" }
+      - { name: out, type: "oafs2_dirent *" }
+    output: long
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: oafs2_stat
+    summary: 返回 inode 的类型和大小。
+    inputs:
+      - { name: ino, type: i32 }
+      - { name: out, type: "oafs2_stat *" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_NOT_FOUND]
+
+compatibility:
+  abi: function-call
+  languages: [c]

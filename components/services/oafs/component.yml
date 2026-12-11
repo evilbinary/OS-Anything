@@ -14,7 +14,7 @@ language: c
 targets: [qemu]
 toolchains: [aarch64-none-elf]
 
-provides: [oafs.v1]
+provides: [oafs.v1, oafs2.v1]
 requires: [block.v1]
 
 architectures: [arm64]
@@ -22,8 +22,9 @@ architectures: [arm64]
 implementations:
   default:
     source: src/oafs.c
-    description: OA-FS v1 快照区：超级块 + 连续 payload，VFS 负责序列化树
+    description: OA-FS v1 快照区；oafs2.c 提供只读 OA-FS v2 磁盘解析
 
 build:
   arm64:
     include: [include]
+    sources: [src/oafs2.c]

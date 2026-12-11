@@ -21,6 +21,7 @@ aspace.v1.yml
 posix.v1.yml
 vfs.v1.yml
 oafs.v1.yml
+oafs2.v1.yml
 usercopy.v1.yml
 exception.v1.yml
 irq.v1.yml

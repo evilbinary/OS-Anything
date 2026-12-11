@@ -83,6 +83,11 @@ static const char msg_cdup[] = "[worker] cwd up ";
 static const char msg_rmwork[] = " rmdir work ";
 static const char msg_cwdhome[] = "[worker] cwd home ";
 static const char msg_persist[] = "[worker] persist ";
+static const char msg_mnt_hello[] = "[worker] mnt hello: ";
+static const char msg_mnt_stat[] = "[worker] mnt stat type ";
+static const char msg_mnt_entry[] = "[worker] mnt entry ";
+static const char msg_mnt_write[] = "[worker] mnt write ";
+static const char msg_mnt_chdir[] = "[worker] mnt chdir ";
 static const char vfs_payload[] = "vfs writable ramfs\n";
 static const char note_payload[] = "relative path\n";
 
@@ -304,6 +309,50 @@ void _start(void) {
         print_num(counter);
         oa_syscall3(1, 1, (long)"\n", 1);
     }
+
+    long mntfd = oa_syscall3(3, (long)"/mnt/hello.txt", 0, 0);
+    if (mntfd >= 3) {
+        char mbuf[64];
+        long mn = oa_syscall3(4, mntfd, (long)mbuf, 63);
+        if (mn > 0) {
+            oa_syscall3(1, 1, (long)msg_mnt_hello, sizeof(msg_mnt_hello) - 1);
+            oa_syscall3(1, 1, (long)mbuf, mn);
+        }
+        oa_syscall(5, mntfd);
+    }
+
+    oa_stat_t mst;
+    long msrc = oa_syscall3(12, (long)"/mnt/hello.txt", (long)&mst, 0);
+    oa_syscall3(1, 1, (long)msg_mnt_stat, sizeof(msg_mnt_stat) - 1);
+    print_num(msrc == 0 ? mst.type : msrc);
+    oa_syscall3(1, 1, (long)msg_size, sizeof(msg_size) - 1);
+    print_num(msrc == 0 ? (long)mst.size : -1);
+    oa_syscall3(1, 1, (long)"\n", 1);
+
+    long mdir = oa_syscall3(3, (long)"/mnt", 0, 0);
+    if (mdir >= 3) {
+        oa_dirent_t ments[4];
+        long mdn = oa_syscall3(13, mdir, (long)ments, (long)sizeof(ments));
+        long mcount = mdn > 0 ? mdn / (long)sizeof(oa_dirent_t) : 0;
+        for (long i = 0; i < mcount; i++) {
+            oa_syscall3(1, 1, (long)msg_mnt_entry, sizeof(msg_mnt_entry) - 1);
+            print_num(ments[i].type);
+            oa_syscall3(1, 1, (long)" ", 1);
+            print_str(ments[i].name);
+            oa_syscall3(1, 1, (long)"\n", 1);
+        }
+        oa_syscall(5, mdir);
+    }
+
+    long mw = oa_syscall3(3, (long)"/mnt/new.txt", 2 | 64 | 512, 0);
+    oa_syscall3(1, 1, (long)msg_mnt_write, sizeof(msg_mnt_write) - 1);
+    print_num(mw);
+    oa_syscall3(1, 1, (long)"\n", 1);
+
+    long mcd = oa_syscall(15, (long)"/mnt");
+    oa_syscall3(1, 1, (long)msg_mnt_chdir, sizeof(msg_mnt_chdir) - 1);
+    print_num(mcd);
+    oa_syscall3(1, 1, (long)"\n", 1);
 
     long va = oa_syscall(9, 0);
     if (va > 0) {

@@ -95,7 +95,7 @@ teaching:
 | `timer-arm-generic` | - | 否 | `role: driver`，ARM generic timer / PPI 30 |
 | `posix-core` | `posix.v1` | 否 | `role: service`，open/read/close/write/lseek/mkdir/unlink/rmdir/stat/getdents/chdir/getcwd/wait/mmap/getpid/exit（experimental） |
 | `vfs` | `vfs.v1` | 否 | `role: service`，可写 ramfs 树 + per-process cwd/fd 表，目录/相对路径/seek/stat/readdir/rmdir（experimental） |
-| `oafs` | `oafs.v1` | 否 | `role: service`，OA-FS v1 快照存储，把 VFS 树持久化到块设备（experimental） |
+| `oafs` | `oafs.v1` / `oafs2.v1` | 否 | `role: service`，OA-FS v1 快照持久化 + OA-FS v2 只读磁盘解析（experimental） |
 | `context-x86` | `context.v1` | 否 | `role: runtime`，x86_64 上下文（planned） |
 | `context-arm64` | `context.v1` | 否 | `role: runtime`，AArch64 上下文（experimental） |
 | `context-riscv64` | `context.v1` | 否 | `role: runtime`，RISC-V 64 上下文（planned） |
