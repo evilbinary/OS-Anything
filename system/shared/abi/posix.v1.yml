@@ -54,6 +54,9 @@ methods:
       - { name: len, type: "unsigned long" }
     output: long
     side_effects: external
+    invariants:
+      - 向无读端的管道写入时触发 SIGPIPE，默认终止写端进程
+      - 管道满时返回 EAGAIN 并阻塞
 
   - name: posix_close
     summary: 关闭 fd。
@@ -151,7 +154,7 @@ methods:
       - 子进程未退出时阻塞当前进程
 
   - name: posix_kill
-    summary: 向指定 runnable 进程发送信号；当前默认动作是终止目标进程，退出码为 -sig。
+    summary: 向指定进程发送信号；当前默认动作是终止目标进程，退出码为 -sig。
     inputs:
       - { name: pid, type: i32 }
       - { name: sig, type: i32 }
@@ -159,7 +162,8 @@ methods:
     side_effects: irreversible
     invariants:
       - 只支持 1–31 的信号
-      - 暂不支持自定义信号处理、self-kill 和阻塞进程
+      - 支持终止其他 runnable 进程和 self-kill
+      - 暂不支持自定义信号处理、阻塞进程唤醒和 SIGPIPE 处理函数
     errors: [OA_EINVAL, OA_ESRCH]
 
   - name: posix_spawn

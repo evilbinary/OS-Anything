@@ -179,6 +179,39 @@ int main(int argc, char **argv, char **envp) {
         oa_syscall(OA_SYS_WAIT, pid);
     }
     oa_puts("fork orphan 6 ok\n");
+    pid = oa_fork();
+    if (pid < 0) {
+        oa_puts("fork self-kill test failed\n");
+        return 1;
+    }
+    if (pid == 0) {
+        long self = oa_syscall(OA_SYS_GETPID, 0);
+        oa_kill(self, 9);
+        oa_puts("fork self-kill survived\n");
+        return 0;
+    }
+    code = oa_syscall(OA_SYS_WAIT, pid);
+    oa_puts("fork self-kill ");
+    oa_put_num(code);
+    oa_puts("\n");
+    pid = oa_fork();
+    if (pid < 0) {
+        oa_puts("fork sigpipe test failed\n");
+        return 1;
+    }
+    if (pid == 0) {
+        int fds[2];
+        if (oa_pipe(fds) < 0) {
+            oa_syscall(OA_SYS_EXIT, 2);
+        }
+        oa_syscall(OA_SYS_CLOSE, fds[0]);
+        oa_syscall3(OA_SYS_WRITE, fds[1], (long)"x", 1);
+        oa_syscall(OA_SYS_EXIT, 3);
+    }
+    code = oa_syscall(OA_SYS_WAIT, pid);
+    oa_puts("fork sigpipe ");
+    oa_put_num(code);
+    oa_puts("\n");
     for (int round = 1; round <= 8; round++) {
         pid = oa_fork();
         if (pid < 0) {

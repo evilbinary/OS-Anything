@@ -84,6 +84,7 @@ static oa_pipe_wait_t g_pipe_waits[OA_POSIX_PROC_MAX];
 
 static void pipe_service_readers(int pipe_index);
 static void pipe_service_writers(int pipe_index);
+static void terminate_current(int status, const char *reason);
 static long pipe_block_current(void);
 
 static int copy_path(char *dst, unsigned long size, long ptr) {
@@ -625,6 +626,10 @@ static long posix_write(long fd, long buf, long len, long a3, long a4, long a5) 
     }
     if (pipe_fd_slot((int)fd) >= 0) {
         long written = pipe_write_fd(pid, (int)fd, kbuf, n);
+        if (written == -32) {
+            terminate_current(-13, "sigpipe");
+            return -32;
+        }
         if (written == -11) {
             return pipe_block_write(pid, (int)fd, kbuf, n);
         }
@@ -728,13 +733,20 @@ static long posix_kill(long pid, long sig, long a2, long a3, long a4, long a5) {
     if (pid <= 0 || pid >= OA_POSIX_PROC_MAX || sig <= 0 || sig > 31) {
         return -22;
     }
-    if ((int)pid == process_current() || !process_is_runnable((oa_pid_t)pid)) {
+    if ((int)pid == process_current()) {
+        terminate_current((int)-sig, "self-kill");
+        return 0;
+    }
+    if (!process_is_runnable((oa_pid_t)pid)) {
         return -22;
     }
     oa_aspace_t space = process_aspace((oa_pid_t)pid);
     if (!space) {
         return -22;
     }
+    serial_puts("[pid ");
+    serial_putu((unsigned long long)pid);
+    serial_puts("] killed\n");
     posix_process_cleanup((oa_pid_t)pid);
     process_exit((oa_pid_t)pid, (int)-sig);
     aspace_destroy(space);
@@ -892,22 +904,16 @@ static long posix_fork(long a0, long a1, long a2, long a3, long a4, long a5) {
     return child;
 }
 
-static long posix_exit(long status, long a1, long a2, long a3, long a4, long a5) {
-    (void)a1;
-    (void)a2;
-    (void)a3;
-    (void)a4;
-    (void)a5;
+static void terminate_current(int status, const char *reason) {
     int pid = process_current();
-
     serial_puts("[pid ");
     serial_putu((unsigned long long)pid);
-    serial_puts("] exit code ");
-    serial_putu((unsigned long long)status);
+    serial_puts("] ");
+    serial_puts(reason);
     serial_putc('\n');
     oa_aspace_t old_space = process_aspace(pid);
     posix_process_cleanup(pid);
-    process_exit(pid, (int)status);
+    process_exit(pid, status);
     int next = process_next_runnable(pid);
 
     if (next > 0) {
@@ -918,7 +924,7 @@ static long posix_exit(long status, long a1, long a2, long a3, long a4, long a5)
         }
         process_reap_orphans();
         syscall_set_switch_frame(process_frame(next));
-        return 0;
+        return;
     }
 
     serial_puts("[oa] all processes exited\n");
@@ -933,6 +939,16 @@ static long posix_exit(long status, long a1, long a2, long a3, long a4, long a5)
         }
     }
     cpu_halt();
+}
+
+static long posix_exit(long status, long a1, long a2, long a3, long a4, long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    terminate_current((int)status, "exit");
+    return 0;
 }
 
 int posix_init(void) {
