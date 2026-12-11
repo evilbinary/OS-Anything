@@ -86,7 +86,13 @@ static const char msg_persist[] = "[worker] persist ";
 static const char msg_mnt_hello[] = "[worker] mnt hello: ";
 static const char msg_mnt_stat[] = "[worker] mnt stat type ";
 static const char msg_mnt_entry[] = "[worker] mnt entry ";
-static const char msg_mnt_write[] = "[worker] mnt write ";
+static const char msg_mnt_note[] = "[worker] mnt note: ";
+static const char msg_mnt_unlink[] = "[worker] mnt unlink ";
+static const char msg_mnt_gone[] = " gone ";
+static const char msg_mnt_persist[] = "[worker] mnt persist ";
+static const char msg_mnt_mkdir[] = "[worker] mnt mkdir ";
+static const char msg_mnt_dirtype[] = " type ";
+static const char msg_mnt_rmdir[] = " rmdir ";
 static const char msg_mnt_chdir[] = "[worker] mnt chdir ";
 static const char vfs_payload[] = "vfs writable ramfs\n";
 static const char note_payload[] = "relative path\n";
@@ -344,9 +350,58 @@ void _start(void) {
         oa_syscall(5, mdir);
     }
 
-    long mw = oa_syscall3(3, (long)"/mnt/new.txt", 2 | 64 | 512, 0);
-    oa_syscall3(1, 1, (long)msg_mnt_write, sizeof(msg_mnt_write) - 1);
-    print_num(mw);
+    long wfd = oa_syscall3(3, (long)"/mnt/note.txt", 2 | 64 | 512, 0);
+    if (wfd >= 3) {
+        oa_syscall3(1, wfd, (long)"oafs2 writable\n", 15);
+        oa_syscall3(8, wfd, 0, 0);
+        char wbuf[64];
+        long wn = oa_syscall3(4, wfd, (long)wbuf, 63);
+        if (wn > 0) {
+            oa_syscall3(1, 1, (long)msg_mnt_note, sizeof(msg_mnt_note) - 1);
+            oa_syscall3(1, 1, (long)wbuf, wn);
+        }
+        oa_syscall(5, wfd);
+    }
+
+    long wun = oa_syscall(10, (long)"/mnt/note.txt");
+    oa_stat_t wgst;
+    long wg = oa_syscall3(12, (long)"/mnt/note.txt", (long)&wgst, 0);
+    oa_syscall3(1, 1, (long)msg_mnt_unlink, sizeof(msg_mnt_unlink) - 1);
+    print_num(wun);
+    oa_syscall3(1, 1, (long)msg_mnt_gone, sizeof(msg_mnt_gone) - 1);
+    print_num(wg);
+    oa_syscall3(1, 1, (long)"\n", 1);
+
+    long dpfd = oa_syscall3(3, (long)"/mnt/persist.bin", 2 | 64, 0);
+    if (dpfd >= 3) {
+        unsigned int dcounter = 0;
+        long dpn = oa_syscall3(4, dpfd, (long)&dcounter, 4);
+        if (dpn != 4) {
+            dcounter = 0;
+        }
+        dcounter++;
+        oa_syscall3(8, dpfd, 0, 0);
+        oa_syscall3(1, dpfd, (long)&dcounter, 4);
+        oa_syscall(5, dpfd);
+        oa_syscall3(1, 1, (long)msg_mnt_persist, sizeof(msg_mnt_persist) - 1);
+        print_num(dcounter);
+        oa_syscall3(1, 1, (long)"\n", 1);
+    }
+
+    long dmk = oa_syscall(11, (long)"/mnt/dir");
+    oa_stat_t dstat;
+    oa_syscall3(12, (long)"/mnt/dir", (long)&dstat, 0);
+    long drm = oa_syscall(14, (long)"/mnt/dir");
+    oa_stat_t dgone;
+    long dg = oa_syscall3(12, (long)"/mnt/dir", (long)&dgone, 0);
+    oa_syscall3(1, 1, (long)msg_mnt_mkdir, sizeof(msg_mnt_mkdir) - 1);
+    print_num(dmk);
+    oa_syscall3(1, 1, (long)msg_mnt_dirtype, sizeof(msg_mnt_dirtype) - 1);
+    print_num((long)dstat.type);
+    oa_syscall3(1, 1, (long)msg_mnt_rmdir, sizeof(msg_mnt_rmdir) - 1);
+    print_num(drm);
+    oa_syscall3(1, 1, (long)msg_mnt_gone, sizeof(msg_mnt_gone) - 1);
+    print_num(dg);
     oa_syscall3(1, 1, (long)"\n", 1);
 
     long mcd = oa_syscall(15, (long)"/mnt");

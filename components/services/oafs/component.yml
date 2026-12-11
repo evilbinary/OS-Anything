@@ -22,7 +22,7 @@ architectures: [arm64]
 implementations:
   default:
     source: src/oafs.c
-    description: OA-FS v1 快照区；oafs2.c 提供只读 OA-FS v2 磁盘解析
+    description: OA-FS v1 快照区；oafs2.c 提供可写 OA-FS v2 磁盘文件系统
 
 build:
   arm64:

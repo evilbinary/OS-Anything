@@ -401,26 +401,56 @@ int vfs_open(int pid, const char *path, int flags) {
     const char *rel;
     if (mount_relpath(path, &rel)) {
         int access = flags & OA_VFS_O_ACCMODE;
-        if (access != OA_VFS_O_RDONLY ||
-            (flags & (OA_VFS_O_CREAT | OA_VFS_O_EXCL |
-                      OA_VFS_O_TRUNC | OA_VFS_O_APPEND))) {
-            return -30;
+        if (access > OA_VFS_O_RDWR) {
+            return -22;
         }
         int ino = oafs2_lookup(rel);
-        if (ino < 0) {
-            return -2;
+        if (ino == -2) {
+            if (!(flags & OA_VFS_O_CREAT)) {
+                return -2;
+            }
+            int parent = -1;
+            char name[OA_OAFS2_NAME_MAX + 1];
+            int rc = oafs2_lookup_parent(rel, &parent, name, sizeof(name));
+            if (rc < 0) {
+                return rc;
+            }
+            rc = oafs2_create_file(parent, name, &ino);
+            if (rc < 0) {
+                return rc;
+            }
+        } else if (ino < 0) {
+            return ino;
+        } else if ((flags & (OA_VFS_O_CREAT | OA_VFS_O_EXCL)) ==
+                   (OA_VFS_O_CREAT | OA_VFS_O_EXCL)) {
+            return -17;
         }
+
         oa_oafs2_stat_t st;
         if (oafs2_stat(ino, &st) != 0) {
             return -5;
         }
+        if (st.type == OA_OAFS2_TYPE_DIR) {
+            if (access != OA_VFS_O_RDONLY) {
+                return -21;
+            }
+        } else if ((flags & OA_VFS_O_TRUNC) && access != OA_VFS_O_RDONLY) {
+            int rc = oafs2_truncate(ino, 0);
+            if (rc < 0) {
+                return rc;
+            }
+            st.size = 0;
+        }
+
         for (int fd = OA_VFS_FD_FIRST; fd < OA_VFS_MAX_FDS; fd++) {
             if (!g_fds[pid][fd].used) {
                 g_fds[pid][fd].used = 1;
                 g_fds[pid][fd].fs = OA_VFS_FS_OAFS2;
                 g_fds[pid][fd].node = ino;
                 g_fds[pid][fd].flags = flags;
-                g_fds[pid][fd].offset = 0;
+                g_fds[pid][fd].offset = (flags & OA_VFS_O_APPEND)
+                                            ? (long)st.size
+                                            : 0;
                 return fd;
             }
         }
@@ -544,7 +574,30 @@ long vfs_write(int pid, int fd, const void *buf, unsigned long len) {
     }
     oa_vfs_fd_t *file = &g_fds[pid][fd];
     if (file->fs == OA_VFS_FS_OAFS2) {
-        return -30;
+        if ((file->flags & OA_VFS_O_ACCMODE) == OA_VFS_O_RDONLY) {
+            return -9;
+        }
+        if (!buf && len) {
+            return -22;
+        }
+        if (len == 0) {
+            return 0;
+        }
+        if (file->offset < 0) {
+            return -22;
+        }
+        oa_oafs2_stat_t st;
+        if (oafs2_stat(file->node, &st) != 0) {
+            return -5;
+        }
+        unsigned long offset = (file->flags & OA_VFS_O_APPEND)
+                                   ? (unsigned long)st.size
+                                   : (unsigned long)file->offset;
+        long n = oafs2_write(file->node, offset, buf, len);
+        if (n > 0) {
+            file->offset = (long)(offset + (unsigned long)n);
+        }
+        return n;
     }
     oa_vfs_node_t *node = &g_nodes[file->node];
     if (node->type != OA_VFS_TYPE_FILE) {
@@ -749,7 +802,14 @@ int vfs_mkdir(int pid, const char *path) {
     }
     const char *rel;
     if (mount_relpath(path, &rel)) {
-        return -30;
+        int parent = -1;
+        char name[OA_OAFS2_NAME_MAX + 1];
+        int rc = oafs2_lookup_parent(rel, &parent, name, sizeof(name));
+        if (rc < 0) {
+            return rc;
+        }
+        int ino = 0;
+        return oafs2_mkdir(parent, name, &ino);
     }
     int parent = -1;
     char leaf[OA_VFS_NAME_MAX + 1];
@@ -777,7 +837,13 @@ int vfs_unlink(int pid, const char *path) {
     }
     const char *rel;
     if (mount_relpath(path, &rel)) {
-        return -30;
+        int parent = -1;
+        char name[OA_OAFS2_NAME_MAX + 1];
+        int rc = oafs2_lookup_parent(rel, &parent, name, sizeof(name));
+        if (rc < 0) {
+            return rc;
+        }
+        return oafs2_unlink(parent, name);
     }
     int parent = -1;
     char leaf[OA_VFS_NAME_MAX + 1];
@@ -806,7 +872,13 @@ int vfs_rmdir(int pid, const char *path) {
     }
     const char *rel;
     if (mount_relpath(path, &rel)) {
-        return -30;
+        int parent = -1;
+        char name[OA_OAFS2_NAME_MAX + 1];
+        int rc = oafs2_lookup_parent(rel, &parent, name, sizeof(name));
+        if (rc < 0) {
+            return rc;
+        }
+        return oafs2_rmdir(parent, name);
     }
     int parent = -1;
     char leaf[OA_VFS_NAME_MAX + 1];

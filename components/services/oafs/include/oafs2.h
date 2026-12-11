@@ -24,7 +24,16 @@ typedef struct {
 
 int oafs2_mount(void);
 int oafs2_lookup(const char *path);
+int oafs2_lookup_parent(const char *path, int *parent, char *name,
+                        unsigned long len);
 long oafs2_read(int ino, unsigned long offset, void *buf, unsigned long len);
+long oafs2_write(int ino, unsigned long offset, const void *buf,
+                 unsigned long len);
+int oafs2_truncate(int ino, unsigned long size);
+int oafs2_create_file(int parent, const char *name, int *ino_out);
+int oafs2_mkdir(int parent, const char *name, int *ino_out);
+int oafs2_unlink(int parent, const char *name);
+int oafs2_rmdir(int parent, const char *name);
 long oafs2_readdir(int ino, unsigned long index, oa_oafs2_dirent_t *out);
 int oafs2_stat(int ino, oa_oafs2_stat_t *out);
 

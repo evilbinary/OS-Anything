@@ -8,7 +8,7 @@ kind: Interface
 id: oafs2.v1
 version: 1.0.0
 status: draft
-summary: OA-FS v2 只读磁盘文件系统。超级块 + inode 表 + 目录项 + 连续数据块，挂载到 /mnt。
+summary: OA-FS v2 可写磁盘文件系统。超级块 + inode 表 + 目录项 + 连续数据块，挂载到 /mnt。
 
 types:
   oafs2_stat:
@@ -38,6 +38,17 @@ methods:
     side_effects: none
     errors: [OA_EINVAL, OA_NOT_FOUND]
 
+  - name: oafs2_lookup_parent
+    summary: 把绝对路径拆成父目录 inode 和最后一段名字。
+    inputs:
+      - { name: path, type: "const char *" }
+      - { name: parent, type: "int *" }
+      - { name: name, type: "char *" }
+      - { name: len, type: "unsigned long" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_NOT_FOUND, OA_ERANGE]
+
   - name: oafs2_read
     summary: 从 inode 读取最多 len 字节。
     inputs:
@@ -48,6 +59,64 @@ methods:
     output: long
     side_effects: none
     errors: [OA_EINVAL, OA_EBADF]
+
+  - name: oafs2_write
+    summary: 向 inode 写入 len 字节；需要时会分配连续数据块并迁移旧数据。
+    inputs:
+      - { name: ino, type: i32 }
+      - { name: offset, type: "unsigned long" }
+      - { name: buf, type: "const void *" }
+      - { name: len, type: "unsigned long" }
+    output: long
+    side_effects: irreversible
+    errors: [OA_EINVAL, OA_EBADF, OA_ENOSPC]
+
+  - name: oafs2_truncate
+    summary: 把文件截断到 size；当前只支持 0 或缩小。
+    inputs:
+      - { name: ino, type: i32 }
+      - { name: size, type: "unsigned long" }
+    output: i32
+    side_effects: irreversible
+    errors: [OA_EINVAL, OA_ENOTSUP]
+
+  - name: oafs2_create_file
+    summary: 在父目录下创建普通文件。
+    inputs:
+      - { name: parent, type: i32 }
+      - { name: name, type: "const char *" }
+      - { name: ino, type: "int *" }
+    output: i32
+    side_effects: irreversible
+    errors: [OA_EINVAL, OA_EEXIST, OA_ENOSPC]
+
+  - name: oafs2_mkdir
+    summary: 在父目录下创建子目录。
+    inputs:
+      - { name: parent, type: i32 }
+      - { name: name, type: "const char *" }
+      - { name: ino, type: "int *" }
+    output: i32
+    side_effects: irreversible
+    errors: [OA_EINVAL, OA_EEXIST, OA_ENOSPC]
+
+  - name: oafs2_unlink
+    summary: 删除父目录下的普通文件。
+    inputs:
+      - { name: parent, type: i32 }
+      - { name: name, type: "const char *" }
+    output: i32
+    side_effects: irreversible
+    errors: [OA_EINVAL, OA_NOT_FOUND, OA_EISDIR]
+
+  - name: oafs2_rmdir
+    summary: 删除父目录下的空目录。
+    inputs:
+      - { name: parent, type: i32 }
+      - { name: name, type: "const char *" }
+    output: i32
+    side_effects: irreversible
+    errors: [OA_EINVAL, OA_NOT_FOUND, OA_ENOTEMPTY]
 
   - name: oafs2_readdir
     summary: 从目录 inode 读取第 index 个条目，返回 1；结束返回 0。

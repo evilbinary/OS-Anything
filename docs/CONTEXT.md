@@ -281,19 +281,21 @@ version 2），用一条 8 项 virtqueue 轮询读写扇区；`disk.img` 由 bui
 `vfs_init` 启动时加载快照，之后在文件创建/写入/删除等变更后把整棵 VFS 树
 重新保存；用户程序对 `/persist.bin` 的计数因此能跨启动递增。
 
-`oafs2` 是 OA-FS v2 只读磁盘文件系统：LBA 2048 起是超级块，随后是 64 项
-inode 表和目录项/连续数据块。build 生成镜像里的 `hello.txt`、`motd`、
-`data.bin`；VFS 把它挂到 `/mnt`，支持 open/read/stat/getdents，写入和
-`chdir("/mnt")` 返回 EROFS。它不是快照，文件内容直接来自磁盘布局。
+`oafs2` 是 OA-FS v2 磁盘文件系统：LBA 2048 起是超级块，随后是 64 项
+inode 表和块位图，目录项/文件数据从 LBA 2080 起连续分配。build 在磁盘
+未格式化时写入 `hello.txt`、`motd`、`data.bin`；VFS 把它挂到 `/mnt`，
+支持 open/read/write/lseek/stat/getdents/mkdir/unlink/rmdir。文件增长时
+分配新的连续块并迁移旧数据；`chdir("/mnt")` 仍返回 EROFS，因为 cwd 目前
+还是 ramfs 节点索引，不是路径字符串。
 
-还没有 `fork/exec`、孤儿进程 reparent；磁盘 FS 目前只读，通用读写 FS 还没接。
+还没有 `fork/exec`、孤儿进程 reparent；OA-FS v2 已可写，但目录不能跨块增长，`/mnt` 也不能作为 cwd。
 
 后续契约已落：
 
 - `aspace.v1` / `aspace-arm64`：per-process TTBR0 地址空间（experimental，2 MiB block + 静态用户物理区）；
 - `vfs.v1` / `vfs`：可写 ramfs 树 + per-process cwd/fd（experimental）；
 - `oafs.v1` / `oafs`：VFS 快照持久化（experimental）；
-- `oafs2.v1` / `oafs`：只读 OA-FS v2 磁盘解析，挂载到 `/mnt`（experimental）；
+- `oafs2.v1` / `oafs`：可写 OA-FS v2 磁盘文件系统，挂载到 `/mnt`（experimental）；
 - `posix.v1` / `posix-core`：最小 POSIX personality（experimental）；
 - `syscall.v1` / `syscall`：SVC 分发表（已实现）；
 - `serial.v1` / `uart-pl011`：PL011 串口组件（已实现）。
