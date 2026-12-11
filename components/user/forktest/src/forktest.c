@@ -163,6 +163,22 @@ int main(int argc, char **argv, char **envp) {
     oa_puts(" code ");
     oa_put_num(code);
     oa_puts("\n");
+    for (int round = 0; round < 6; round++) {
+        pid = oa_fork();
+        if (pid < 0) {
+            oa_puts("fork orphan failed\n");
+            return 1;
+        }
+        if (pid == 0) {
+            long g = oa_fork();
+            if (g < 0) {
+                oa_syscall(OA_SYS_EXIT, 1);
+            }
+            return 0;
+        }
+        oa_syscall(OA_SYS_WAIT, pid);
+    }
+    oa_puts("fork orphan 6 ok\n");
     for (int round = 1; round <= 8; round++) {
         pid = oa_fork();
         if (pid < 0) {

@@ -290,15 +290,15 @@ inode 表和块位图，目录项/文件数据从 LBA 2080 起连续分配。bui
 
 `fat32` 从 LBA 16384 读取 BPB，沿 FAT 簇链读取 8.3 短名和 LFN 长文件名，
 挂到 `/fat`；它支持创建/写入/截断/unlink/mkdir/rmdir，簇分配和双 FAT 副本
-会同步更新。`ext2` 从 LBA 114688 读取 superblock、group descriptor 和
-inode，支持 direct blocks 与单级间接块，也支持创建/写入/截断/unlink/
-mkdir/rmdir，并用块位图/inode 位图分配资源，挂到 `/ext2`。
+会同步更新，目录可跨簇增长。`ext2` 从 LBA 114688 读取 superblock、group
+descriptor 和 inode，支持 direct/单级/双间接块，也支持创建/写入/截断/unlink/
+mkdir/rmdir，并用块位图/inode 位图分配资源，目录可跨块增长，挂到 `/ext2`。
 
-还没有 `fork/exec`、孤儿进程 reparent；OA-FS v2、FAT32、ext2 均已可写，目录不能跨块增长。
+`fork`/`execve`/COW fork、`kill` 和孤儿进程自动回收均已实现；OA-FS v2、FAT32、ext2 均已可写。
 
 后续契约已落：
 
-- `aspace.v1` / `aspace-arm64`：per-process TTBR0 地址空间（experimental，2 MiB block + 静态用户物理区）；
+- `aspace.v1` / `aspace-arm64`：per-process TTBR0 地址空间（experimental，4 KiB 页级代码/栈/数据/mmap + COW + 按需分页）；
 - `vfs.v1` / `vfs`：可写 ramfs 树 + per-process cwd/fd（experimental）；
 - `oafs.v1` / `oafs`：VFS 快照持久化（experimental）；
 - `oafs2.v1` / `oafs`：可写 OA-FS v2 磁盘文件系统，挂载到 `/mnt`（experimental）；

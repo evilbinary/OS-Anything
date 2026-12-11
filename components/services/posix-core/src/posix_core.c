@@ -738,6 +738,7 @@ static long posix_kill(long pid, long sig, long a2, long a3, long a4, long a5) {
     posix_process_cleanup((oa_pid_t)pid);
     process_exit((oa_pid_t)pid, (int)-sig);
     aspace_destroy(space);
+    process_reap_orphans();
     return 0;
 }
 
@@ -915,6 +916,7 @@ static long posix_exit(long status, long a1, long a2, long a3, long a4, long a5)
         if (old_space) {
             aspace_destroy(old_space);
         }
+        process_reap_orphans();
         syscall_set_switch_frame(process_frame(next));
         return 0;
     }

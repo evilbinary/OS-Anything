@@ -207,6 +207,16 @@ methods:
     side_effects: none
     errors: [OA_EINVAL]
 
+  - name: process_reap_orphans
+    summary: 回收所有已退出且 parent=0 的孤儿进程槽位。
+    inputs: []
+    output: i32
+    side_effects: none
+    invariants:
+      - 只回收 state=exited 且 parent=0 的进程
+      - 调用方必须已经销毁对应地址空间
+      - 返回回收数量
+
 compatibility:
   abi: function-call
   languages: [c]

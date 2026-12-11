@@ -219,6 +219,11 @@ int process_exit(oa_pid_t pid, int code) {
     if (pid <= 0 || pid >= OA_PROCESS_MAX || !g_processes[pid].used) {
         return -22;
     }
+    for (int i = 1; i < OA_PROCESS_MAX; i++) {
+        if (i != pid && g_processes[i].used && g_processes[i].parent == pid) {
+            g_processes[i].parent = 0;
+        }
+    }
     g_processes[pid].state = 3;
     g_processes[pid].exit_code = code;
     if (wake_parent(pid, code)) {
@@ -353,4 +358,16 @@ int process_wake(oa_pid_t pid) {
     g_processes[pid].state = 1;
     g_processes[pid].waiting_for = 0;
     return 0;
+}
+
+int process_reap_orphans(void) {
+    int count = 0;
+    for (int i = 1; i < OA_PROCESS_MAX; i++) {
+        if (g_processes[i].used && g_processes[i].state == 3 &&
+            g_processes[i].parent == 0) {
+            reap(i);
+            count++;
+        }
+    }
+    return count;
 }

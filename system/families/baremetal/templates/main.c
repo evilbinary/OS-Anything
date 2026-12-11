@@ -443,6 +443,7 @@ void *sync_entry(void *frame) {
         if (old_space) {
             aspace_destroy(old_space);
         }
+        process_reap_orphans();
         return process_frame(next);
     }
     serial_puts("[oa] all processes exited\n");
