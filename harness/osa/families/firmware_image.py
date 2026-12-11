@@ -11,7 +11,9 @@ import subprocess
 from pathlib import Path
 
 from .. import builder, spec, util
-from ..oafs2_image import format_disk, is_formatted
+from ..ext2_image import format_disk as format_ext2, is_formatted as ext2_is_formatted
+from ..fat32_image import format_disk as format_fat32, is_formatted as fat32_is_formatted
+from ..oafs2_image import format_disk as format_oafs2, is_formatted as oafs2_is_formatted
 from .stub import not_implemented
 
 CFLAGS = [
@@ -107,11 +109,28 @@ def _create_disks(image_dir: Path, run_cfg: dict) -> None:
             continue
         path = image_dir / name
         path.parent.mkdir(parents=True, exist_ok=True)
-        if not path.exists() or path.stat().st_size < size:
+        if not path.exists():
             with path.open("wb") as handle:
                 handle.truncate(size)
-        if disk.get("format") == "oafs2" and not is_formatted(path):
-            format_disk(path)
+        elif path.stat().st_size < size:
+            with path.open("r+b") as handle:
+                handle.truncate(size)
+        formats = disk.get("formats") or []
+        if formats:
+            for fmt in formats:
+                kind = fmt.get("type")
+                lba = int(fmt.get("lba", 0))
+                if kind == "oafs2":
+                    if not oafs2_is_formatted(path):
+                        format_oafs2(path)
+                elif kind == "fat32":
+                    if not fat32_is_formatted(path, lba):
+                        format_fat32(path, lba)
+                elif kind == "ext2":
+                    if not ext2_is_formatted(path, lba):
+                        format_ext2(path, lba)
+        elif disk.get("format") == "oafs2" and not oafs2_is_formatted(path):
+            format_oafs2(path)
 
 
 def _disk_args(run_cfg: dict, prefix: str) -> str:

@@ -1,0 +1,31 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: MIT
+ * Date: 2026-12-10
+ */
+
+#ifndef OA_FAT32_H
+#define OA_FAT32_H
+
+#define OA_FAT32_TYPE_FILE 1
+#define OA_FAT32_TYPE_DIR 2
+#define OA_FAT32_NAME_MAX 31
+
+typedef struct {
+    int type;
+    unsigned int size;
+} oa_fat32_stat_t;
+
+typedef struct {
+    int type;
+    char name[OA_FAT32_NAME_MAX + 1];
+} oa_fat32_dirent_t;
+
+int fat32_mount(void);
+int fat32_lookup(const char *path);
+long fat32_read(int handle, unsigned long offset, void *buf, unsigned long len);
+long fat32_readdir(int handle, unsigned long index, oa_fat32_dirent_t *out);
+int fat32_stat(int handle, oa_fat32_stat_t *out);
+
+#endif

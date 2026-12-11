@@ -96,6 +96,8 @@ teaching:
 | `posix-core` | `posix.v1` | 否 | `role: service`，open/read/close/write/lseek/mkdir/unlink/rmdir/stat/getdents/chdir/getcwd/wait/mmap/getpid/exit（experimental） |
 | `vfs` | `vfs.v1` | 否 | `role: service`，可写 ramfs 树 + per-process cwd/fd 表，目录/相对路径/seek/stat/readdir/rmdir（experimental） |
 | `oafs` | `oafs.v1` / `oafs2.v1` | 否 | `role: service`，OA-FS v1 快照持久化 + OA-FS v2 可写磁盘文件系统（experimental） |
+| `fat32` | `fat32.v1` | 否 | `role: service`，FAT32 只读解析（BPB/FAT 链/8.3 短名）（experimental） |
+| `ext2` | `ext2.v1` | 否 | `role: service`，ext2 只读解析（superblock/group descriptor/direct blocks）（experimental） |
 | `context-x86` | `context.v1` | 否 | `role: runtime`，x86_64 上下文（planned） |
 | `context-arm64` | `context.v1` | 否 | `role: runtime`，AArch64 上下文（experimental） |
 | `context-riscv64` | `context.v1` | 否 | `role: runtime`，RISC-V 64 上下文（planned） |
@@ -105,7 +107,7 @@ teaching:
 
 - `runtime`：sched / paging / runtime-c / loader-elf / context-*；
 - `kernel`：kernel / timer / cpu-arm64 / exception-arm64 / irq / pmm / mmu-arm64 / process / syscall / aspace-arm64 / usercopy；
-- `service`：vfs / oafs / net / ai / posix-core / ...；
+- `service`：vfs / oafs / fat32 / ext2 / net / ai / posix-core / ...；
 - `driver`：gic-v2 / uart-pl011 / timer-arm-generic / virtio-* / ...；
 - `boot`：boot-uefi / multiboot / uboot / opensbi / stm32 / arm64-virt；
 - 只有带 `teaching` 的组件会出现在 `osa list`。

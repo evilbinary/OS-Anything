@@ -15,7 +15,7 @@ targets: [qemu, metal]
 toolchains: [aarch64-none-elf]
 
 provides: [vfs.v1]
-requires: [oafs.v1, oafs2.v1]
+requires: [oafs.v1, oafs2.v1, fat32.v1, ext2.v1]
 
 architectures: [arm64]
 

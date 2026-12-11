@@ -1,0 +1,73 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: MIT
+# Date: 2026-12-10
+
+apiVersion: osa/v0
+kind: Interface
+id: fat32.v1
+version: 1.0.0
+status: draft
+summary: FAT32 只读文件系统解析（8.3 短名），挂载到 /fat。
+
+types:
+  fat32_stat:
+    kind: struct
+    fields:
+      - { name: type, type: i32 }
+      - { name: size, type: u32 }
+  fat32_dirent:
+    kind: struct
+    fields:
+      - { name: type, type: i32 }
+      - { name: name, type: "char[32]" }
+
+methods:
+  - name: fat32_mount
+    summary: 探测 FAT32 BPB 并初始化根目录。
+    inputs: []
+    output: i32
+    side_effects: none
+    errors: [OA_NOT_FOUND, OA_EINVAL]
+
+  - name: fat32_lookup
+    summary: 解析挂载点内路径，返回文件/目录 handle。
+    inputs:
+      - { name: path, type: "const char *" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_NOT_FOUND]
+
+  - name: fat32_read
+    summary: 按 FAT 簇链读取文件内容。
+    inputs:
+      - { name: handle, type: i32 }
+      - { name: offset, type: "unsigned long" }
+      - { name: buf, type: "void *" }
+      - { name: len, type: "unsigned long" }
+    output: long
+    side_effects: none
+    errors: [OA_EINVAL, OA_EISDIR]
+
+  - name: fat32_readdir
+    summary: 读取目录第 index 个短名条目。
+    inputs:
+      - { name: handle, type: i32 }
+      - { name: index, type: "unsigned long" }
+      - { name: out, type: "fat32_dirent *" }
+    output: long
+    side_effects: none
+    errors: [OA_EINVAL, OA_ENOTDIR]
+
+  - name: fat32_stat
+    summary: 返回 handle 的类型和大小。
+    inputs:
+      - { name: handle, type: i32 }
+      - { name: out, type: "fat32_stat *" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+compatibility:
+  abi: function-call
+  languages: [c]

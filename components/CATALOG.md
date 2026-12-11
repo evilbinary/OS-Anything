@@ -11,7 +11,7 @@
 | `components/boot/` | 6 | `boot-uefi` / `boot-multiboot` / `boot-uboot` / `boot-opensbi` / `boot-stm32` / `boot-arm64-virt` |
 | `components/runtime/` | 6 | `runtime-c` / `loader-elf` / `context-x86` / `context-arm64` / `context-riscv64` / `context-armv7m` |
 | `components/core/` | 4 | `sched` / `sched-rust` / `paging` / `paging-rust` |
-| `components/services/` | 25 | init、vfs、net、ai、posix-core 等系统服务 |
+| `components/services/` | 27 | init、vfs、oafs、fat32、ext2、net、ai、posix-core 等系统服务 |
 | `components/drivers/` | 17 | virtio、nvme、ahci、e1000、gic-v2、uart-pl011、timer-arm-generic 等驱动 |
 
 ## `kernel/` 与 `core/` 的边界
@@ -88,7 +88,7 @@ timer.timer_tick()
 
 ## 系统服务（`components/services/`，role: service）
 
-`init`、`console`、`device`、`vfs`、`oafs`、`net`、`tcpip`、`tls`、`display`、`input`、`usb`、`audio`、`policy`、`audit`、`agent`、`know`、`ai`、`llm`、`embed`、`vision`、`learn`、`update`、`installer`、`store`、`posix-core`
+`init`、`console`、`device`、`vfs`、`oafs`、`fat32`、`ext2`、`net`、`tcpip`、`tls`、`display`、`input`、`usb`、`audio`、`policy`、`audit`、`agent`、`know`、`ai`、`llm`、`embed`、`vision`、`learn`、`update`、`installer`、`store`、`posix-core`
 
 ## 驱动（`components/drivers/`，role: driver）
 

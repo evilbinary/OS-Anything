@@ -274,7 +274,7 @@ SVC frame，parent 从 `wait` 返回后打印 42。
 
 `virtio-blk` 探测 QEMU virt 的 virtio-mmio 槽位（0x0a000000 起，modern
 version 2），用一条 8 项 virtqueue 轮询读写扇区；`disk.img` 由 build 生成，
-当前 16 MiB（32768 个 512 字节扇区）。内核启动时对扇区 1000 做读-改-写并打印
+当前 96 MiB（196608 个 512 字节扇区）。内核启动时对扇区 1000 做读-改-写并打印
 `block counter`，多次运行计数持续递增，验证了跨 QEMU 运行的持久化。
 
 `oafs` 是 OA-FS v1 快照存储：块 0 是超级块，块 1 起存放 VFS 序列化 payload。
@@ -288,7 +288,11 @@ inode 表和块位图，目录项/文件数据从 LBA 2080 起连续分配。bui
 分配新的连续块并迁移旧数据；cwd 现在是 per-process 路径字符串，因此
 可以 `chdir("/mnt")` 并用相对路径访问磁盘文件。
 
-还没有 `fork/exec`、孤儿进程 reparent；OA-FS v2 已可写，但目录不能跨块增长。
+`fat32` 从 LBA 16384 读取 BPB，沿 FAT 簇链读取 8.3 短名文件/目录，挂到
+`/fat`；`ext2` 从 LBA 114688 读取 superblock、group descriptor 和 inode，
+按 direct blocks 读取文件，挂到 `/ext2`。两者目前都是只读，写入返回 EROFS。
+
+还没有 `fork/exec`、孤儿进程 reparent；OA-FS v2 已可写，FAT32/ext2 仍只读，目录不能跨块增长。
 
 后续契约已落：
 
@@ -296,6 +300,8 @@ inode 表和块位图，目录项/文件数据从 LBA 2080 起连续分配。bui
 - `vfs.v1` / `vfs`：可写 ramfs 树 + per-process cwd/fd（experimental）；
 - `oafs.v1` / `oafs`：VFS 快照持久化（experimental）；
 - `oafs2.v1` / `oafs`：可写 OA-FS v2 磁盘文件系统，挂载到 `/mnt`（experimental）；
+- `fat32.v1` / `fat32`：只读 FAT32（8.3 短名），挂载到 `/fat`（experimental）；
+- `ext2.v1` / `ext2`：只读 ext2（direct blocks），挂载到 `/ext2`（experimental）；
 - `posix.v1` / `posix-core`：最小 POSIX personality（experimental）；
 - `syscall.v1` / `syscall`：SVC 分发表（已实现）；
 - `serial.v1` / `uart-pl011`：PL011 串口组件（已实现）。

@@ -1,0 +1,73 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: MIT
+# Date: 2026-12-10
+
+apiVersion: osa/v0
+kind: Interface
+id: ext2.v1
+version: 1.0.0
+status: draft
+summary: ext2 只读文件系统解析（direct blocks），挂载到 /ext2。
+
+types:
+  ext2_stat:
+    kind: struct
+    fields:
+      - { name: type, type: i32 }
+      - { name: size, type: u32 }
+  ext2_dirent:
+    kind: struct
+    fields:
+      - { name: type, type: i32 }
+      - { name: name, type: "char[32]" }
+
+methods:
+  - name: ext2_mount
+    summary: 探测 ext2 超级块和 group descriptor。
+    inputs: []
+    output: i32
+    side_effects: none
+    errors: [OA_NOT_FOUND, OA_EINVAL]
+
+  - name: ext2_lookup
+    summary: 解析挂载点内路径，返回 inode 号。
+    inputs:
+      - { name: path, type: "const char *" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_NOT_FOUND]
+
+  - name: ext2_read
+    summary: 从 inode 的 direct blocks 读取文件内容。
+    inputs:
+      - { name: ino, type: i32 }
+      - { name: offset, type: "unsigned long" }
+      - { name: buf, type: "void *" }
+      - { name: len, type: "unsigned long" }
+    output: long
+    side_effects: none
+    errors: [OA_EINVAL, OA_EISDIR]
+
+  - name: ext2_readdir
+    summary: 读取目录第 index 个条目。
+    inputs:
+      - { name: ino, type: i32 }
+      - { name: index, type: "unsigned long" }
+      - { name: out, type: "ext2_dirent *" }
+    output: long
+    side_effects: none
+    errors: [OA_EINVAL, OA_ENOTDIR]
+
+  - name: ext2_stat
+    summary: 返回 inode 的类型和大小。
+    inputs:
+      - { name: ino, type: i32 }
+      - { name: out, type: "ext2_stat *" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+compatibility:
+  abi: function-call
+  languages: [c]

@@ -1,0 +1,31 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: MIT
+ * Date: 2026-12-10
+ */
+
+#ifndef OA_EXT2_H
+#define OA_EXT2_H
+
+#define OA_EXT2_TYPE_FILE 1
+#define OA_EXT2_TYPE_DIR 2
+#define OA_EXT2_NAME_MAX 31
+
+typedef struct {
+    int type;
+    unsigned int size;
+} oa_ext2_stat_t;
+
+typedef struct {
+    int type;
+    char name[OA_EXT2_NAME_MAX + 1];
+} oa_ext2_dirent_t;
+
+int ext2_mount(void);
+int ext2_lookup(const char *path);
+long ext2_read(int ino, unsigned long offset, void *buf, unsigned long len);
+long ext2_readdir(int ino, unsigned long index, oa_ext2_dirent_t *out);
+int ext2_stat(int ino, oa_ext2_stat_t *out);
+
+#endif

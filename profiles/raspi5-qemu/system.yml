@@ -30,6 +30,8 @@ components:
   vfs: vfs@0.1.0
   oafs: oafs@0.1.0
   block: virtio-blk@0.1.0
+  fat32: fat32@0.1.0
+  ext2: ext2@0.1.0
   sched: sched@0.1.0
   timer: timer@0.1.0
   exception: exception-arm64@0.1.0
@@ -55,10 +57,13 @@ run:
   disks:
     - id: blk
       file: disk.img
-      size: 16M
+      size: 96M
       interface: virtio
-      format: oafs2
       cache: writethrough
+      formats:
+        - { type: oafs2, lba: 2048 }
+        - { type: fat32, lba: 16384 }
+        - { type: ext2, lba: 114688 }
   extra_args:
     - "-global"
     - "virtio-mmio.force-legacy=false"

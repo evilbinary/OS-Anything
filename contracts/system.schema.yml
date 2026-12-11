@@ -105,5 +105,17 @@ properties:
               enum: [virtio]
             format:
               enum: [raw, oafs2]
+            formats:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required: [type, lba]
+                properties:
+                  type:
+                    enum: [oafs2, fat32, ext2]
+                  lba:
+                    type: integer
+                    minimum: 0
             cache:
               enum: [writethrough, writeback, unsafe]
