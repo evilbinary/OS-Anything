@@ -12,6 +12,10 @@ int main(int argc, char **argv, char **envp) {
     (void)argv;
     (void)envp;
     oa_puts("fork before\n");
+    long va = oa_syscall(9, 0);
+    if (va > 0) {
+        *(volatile unsigned long *)va = 0x1111UL;
+    }
     volatile int value = 1;
     long pid = oa_fork();
     if (pid < 0) {
@@ -20,6 +24,12 @@ int main(int argc, char **argv, char **envp) {
     }
     if (pid == 0) {
         value = 2;
+        if (va > 0) {
+            *(volatile unsigned long *)va = 0x2222UL;
+            oa_puts("fork mmap child ");
+            oa_put_num((long)*(volatile unsigned long *)va);
+            oa_puts("\n");
+        }
         oa_puts("fork child value ");
         oa_put_num(value);
         oa_puts("\n");
@@ -39,6 +49,11 @@ int main(int argc, char **argv, char **envp) {
     oa_puts(cwd);
     oa_puts("\n");
     long code = oa_syscall(OA_SYS_WAIT, pid);
+    if (va > 0) {
+        oa_puts("fork mmap parent ");
+        oa_put_num((long)*(volatile unsigned long *)va);
+        oa_puts("\n");
+    }
     oa_puts("fork wait ");
     oa_put_num(code);
     oa_puts("\n");

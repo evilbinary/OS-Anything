@@ -50,6 +50,8 @@ verify:
     - "fork parent"
     - "fork child value 2"
     - "fork parent value 1"
+    - "fork mmap child 8738"
+    - "fork mmap parent 4369"
     - "fork cwd /"
     - "fork wait 0"
     - "[sh] ready"

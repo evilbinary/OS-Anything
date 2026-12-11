@@ -48,6 +48,20 @@ methods:
       - page 必须是 pmm_alloc 返回的地址
       - 重复释放是调用方错误
 
+  - name: pmm_retain_page
+    summary: 增加物理页引用计数，用于 fork 共享 mmap 页。
+    inputs:
+      - { name: page, type: "unsigned long" }
+    output: void
+    side_effects: none
+
+  - name: pmm_release_page
+    summary: 减少物理页引用计数，计数归零时释放。
+    inputs:
+      - { name: page, type: "unsigned long" }
+    output: void
+    side_effects: none
+
   - name: pmm_free_count
     summary: 返回当前空闲物理页数。
     inputs: []

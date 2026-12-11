@@ -11,6 +11,8 @@
 int pmm_init(unsigned long start, unsigned long end);
 void *pmm_alloc(void);
 void pmm_free(void *page);
+void pmm_retain_page(unsigned long page);
+void pmm_release_page(unsigned long page);
 unsigned long pmm_free_count(void);
 unsigned long pmm_page_size(void);
 
