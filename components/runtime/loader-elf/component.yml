@@ -9,6 +9,9 @@ id: loader-elf
 role: runtime
 version: 0.1.0
 status: experimental
+description: "AArch64 ELF64 加载器：解析 PT_LOAD、加载用户镜像并返回入口，提供 loader.v1。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 language: c
 targets: [qemu, metal]

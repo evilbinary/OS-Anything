@@ -175,6 +175,9 @@ def components_cmd(as_json: bool) -> None:
             {
                 "id": doc["id"],
                 "category": doc.get("category") or "-",
+                "description": doc.get("description", ""),
+                "author": doc.get("author", ""),
+                "license": doc.get("license", ""),
                 "version": doc["version"],
                 "status": doc.get("status", "draft"),
                 "language": doc["language"],

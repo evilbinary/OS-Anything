@@ -9,6 +9,9 @@ id: mmu-arm64
 role: kernel
 version: 0.1.0
 status: experimental
+description: "AArch64 stage-1 MMU：identity mapping、设备/普通内存属性，提供 mmu.v1。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 language: c
 targets: [qemu, metal]

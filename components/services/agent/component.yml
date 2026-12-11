@@ -9,6 +9,9 @@ id: agent
 role: service
 version: 0.1.0
 status: planned
+description: "面向任务的代理服务契约：工具调用、计划与执行；目前 planned。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 language: c
 targets: [qemu, metal]

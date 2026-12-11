@@ -2,7 +2,9 @@
 
 > 常见组件目录见 [CATALOG.md](CATALOG.md)。
 
-组件是所有实现的单位。一个组件可以同时是：
+组件是所有实现的单位。每个 `component.yml` 顶层必须包含 `description`（功能描述）、`author`（开发者）和 `license`（SPDX 许可，当前为 MIT）。
+
+一个组件可以同时是：
 
 - **运行组件**：被 `osa compose` 选进系统；
 - **教学组件**：带 `teaching:` 段，被 `osa init` 复制给学习者补空白。

@@ -9,6 +9,9 @@ id: context-armv7m
 role: runtime
 version: 0.1.0
 status: planned
+description: "Cortex-M 协作式上下文切换；目前只有契约。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 language: c
 targets: [qemu, metal]

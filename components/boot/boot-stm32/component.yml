@@ -9,6 +9,9 @@ id: boot-stm32
 role: boot
 version: 0.1.0
 status: planned
+description: "STM32 Cortex-M4 启动入口：向量表、Reset_Handler、.data/.bss 初始化；目前只有契约。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 language: c
 targets: [metal]

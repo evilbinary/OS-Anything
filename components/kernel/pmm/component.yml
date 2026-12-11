@@ -9,6 +9,9 @@ id: pmm
 role: kernel
 version: 0.1.0
 status: experimental
+description: "物理页分配器：128 MiB 位图管理、页分配/释放，提供 pmm.v1。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 language: c
 targets: [qemu, metal]

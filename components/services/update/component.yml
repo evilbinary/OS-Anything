@@ -9,6 +9,9 @@ id: update
 role: service
 version: 0.1.0
 status: planned
+description: "更新服务契约：版本检查、下载与回滚；目前 planned。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 language: c
 targets: [qemu, metal]

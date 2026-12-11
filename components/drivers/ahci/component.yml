@@ -9,6 +9,9 @@ id: ahci
 role: driver
 version: 0.1.0
 status: planned
+description: "AHCI/SATA 块设备驱动，提供 block.v1；目前只有契约。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 language: c
 targets: [qemu, metal]

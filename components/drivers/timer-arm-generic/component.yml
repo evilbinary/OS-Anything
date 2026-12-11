@@ -9,6 +9,9 @@ id: timer-arm-generic
 role: driver
 version: 0.1.0
 status: experimental
+description: "ARM generic timer（CNTP）驱动，产生 PPI 30 定时中断，提供 timer 硬件后端。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 language: c
 targets: [qemu, metal]

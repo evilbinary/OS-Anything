@@ -9,6 +9,9 @@ id: aspace-arm64
 role: kernel
 version: 0.1.0
 status: experimental
+description: "AArch64 per-process 地址空间：TTBR0 页表、用户栈/数据块、4K mmap 和地址空间切换。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 language: c
 targets: [qemu, metal]

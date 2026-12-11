@@ -9,6 +9,9 @@ id: vfs
 role: service
 version: 0.1.0
 status: experimental
+description: "虚拟文件系统：可写 ramfs、per-process 路径 cwd/fd、挂载表，挂载 OA-FS/FAT32/ext2。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 language: c
 targets: [qemu, metal]

@@ -9,6 +9,9 @@ id: irq
 role: kernel
 version: 0.1.0
 status: experimental
+description: "可移植 IRQ 核心：注册、分发、使能和 EOI，提供 irq.v1。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 language: c
 targets: [qemu, metal]

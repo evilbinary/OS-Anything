@@ -9,6 +9,9 @@ id: tls
 role: service
 version: 0.1.0
 status: planned
+description: "TLS 服务契约：证书、握手与加密通道；目前 planned。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 language: c
 targets: [qemu, metal]

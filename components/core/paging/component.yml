@@ -8,6 +8,9 @@ kind: Component
 id: paging
 version: 0.1.0
 status: stable
+description: "页面置换策略：FIFO 基线 + LRU 默认实现，供 sim 和教学验证。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 language: c
 targets: [host, qemu]

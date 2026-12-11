@@ -9,6 +9,9 @@ id: kernel
 role: kernel
 version: 0.1.0
 status: planned
+description: "内核主体组件契约：CPU/内存/中断/IPC/调度等内核级能力；目前 planned。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 language: c
 targets: [qemu, metal]

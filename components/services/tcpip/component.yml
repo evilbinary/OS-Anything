@@ -9,6 +9,9 @@ id: tcpip
 role: service
 version: 0.1.0
 status: planned
+description: "TCP/IP 协议栈服务契约；目前 planned。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 language: c
 targets: [qemu, metal]

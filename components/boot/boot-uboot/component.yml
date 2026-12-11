@@ -9,6 +9,9 @@ id: boot-uboot
 role: boot
 version: 0.1.0
 status: draft
+description: "U-Boot FIT 镜像打包与启动入口；目前只有契约。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 language: c
 targets: [qemu, metal]

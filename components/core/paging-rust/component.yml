@@ -8,6 +8,9 @@ kind: Component
 id: paging-rust
 version: 0.1.0
 status: experimental
+description: "Rust 版页面置换策略：FIFO 基线 + LRU 默认实现，供 sim 和教学验证。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 language: rust
 targets: [host]

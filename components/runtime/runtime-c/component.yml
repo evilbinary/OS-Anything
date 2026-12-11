@@ -9,6 +9,9 @@ id: runtime-c
 role: runtime
 version: 0.1.0
 status: experimental
+description: "freestanding C runtime：memset/memcpy/memmove/strcmp/strlen，供裸机组件链接。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 language: c
 targets: [qemu, metal]

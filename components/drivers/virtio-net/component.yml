@@ -9,6 +9,9 @@ id: virtio-net
 role: driver
 version: 0.1.0
 status: planned
+description: "QEMU virtio-net 网卡驱动，提供 net.v1；目前只有契约。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 language: c
 targets: [qemu, metal]

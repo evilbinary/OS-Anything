@@ -9,6 +9,9 @@ id: input
 role: service
 version: 0.1.0
 status: planned
+description: "输入服务契约：键盘/鼠标/触摸事件；目前 planned。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 language: c
 targets: [qemu, metal]

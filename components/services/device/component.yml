@@ -9,6 +9,9 @@ id: device
 role: service
 version: 0.1.0
 status: planned
+description: "设备模型服务契约：设备树/总线枚举与驱动绑定；目前 planned。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 language: c
 targets: [qemu, metal]

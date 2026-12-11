@@ -9,6 +9,9 @@ id: mmc
 role: driver
 version: 0.1.0
 status: planned
+description: "SD/eMMC 主机控制器驱动，提供 block.v1；目前只有契约。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 language: c
 targets: [qemu, metal]

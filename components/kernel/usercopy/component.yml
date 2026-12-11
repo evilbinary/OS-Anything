@@ -9,6 +9,9 @@ id: usercopy
 role: kernel
 version: 0.1.0
 status: experimental
+description: "用户指针安全层：地址范围校验与 copy_from_user/copy_to_user，避免内核直接解引用用户指针。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 language: c
 targets: [qemu, metal]

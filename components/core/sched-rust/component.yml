@@ -8,6 +8,9 @@ kind: Component
 id: sched-rust
 version: 0.1.0
 status: experimental
+description: "Rust 版调度器：FIFO 基线与轮转默认实现，提供 sched.v1。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 language: rust
 targets: [host]

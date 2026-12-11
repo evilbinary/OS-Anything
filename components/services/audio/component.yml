@@ -9,6 +9,9 @@ id: audio
 role: service
 version: 0.1.0
 status: planned
+description: "音频服务契约：PCM/设备流与音量控制；目前 planned。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 language: c
 targets: [qemu, metal]

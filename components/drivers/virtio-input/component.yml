@@ -9,6 +9,9 @@ id: virtio-input
 role: driver
 version: 0.1.0
 status: planned
+description: "QEMU virtio-input 输入设备驱动，提供 input.v1；目前只有契约。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 language: c
 targets: [qemu, metal]

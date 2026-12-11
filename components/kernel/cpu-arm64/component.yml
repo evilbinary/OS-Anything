@@ -9,6 +9,9 @@ id: cpu-arm64
 role: kernel
 version: 0.1.0
 status: experimental
+description: "AArch64 CPU 原语：DAIF 中断开关、WFI、屏障和 generic counter，提供 cpu.v1。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 language: c
 targets: [qemu, metal]

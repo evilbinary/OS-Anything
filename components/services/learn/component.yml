@@ -9,6 +9,9 @@ id: learn
 role: service
 version: 0.1.0
 status: planned
+description: "学习服务契约：课程/练习/评测编排；目前 planned。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 language: c
 targets: [qemu, metal]

@@ -9,6 +9,9 @@ id: vision
 role: service
 version: 0.1.0
 status: planned
+description: "视觉服务契约：图像预处理、检测/识别；目前 planned。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 language: c
 targets: [qemu, metal]

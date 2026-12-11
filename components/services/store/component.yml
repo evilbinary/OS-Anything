@@ -9,6 +9,9 @@ id: store
 role: service
 version: 0.1.0
 status: planned
+description: "内容存储服务契约：对象/包/版本管理；目前 planned。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 language: c
 targets: [qemu, metal]

@@ -9,6 +9,9 @@ id: hda
 role: driver
 version: 0.1.0
 status: planned
+description: "Intel HDA 音频控制器驱动，提供 audio.v1；目前只有契约。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 language: c
 targets: [qemu, metal]

@@ -9,6 +9,9 @@ id: usart-stm32
 role: driver
 version: 0.1.0
 status: planned
+description: "STM32 USART2 轮询串口驱动，提供 console.v1；目前只有契约。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 language: c
 targets: [metal]

@@ -9,6 +9,9 @@ id: boot-opensbi
 role: boot
 version: 0.1.0
 status: draft
+description: "OpenSBI payload 入口，为 RISC-V 内核准备机器态环境；目前只有契约。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 language: c
 targets: [qemu, metal]

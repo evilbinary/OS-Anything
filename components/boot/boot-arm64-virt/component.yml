@@ -9,6 +9,9 @@ id: boot-arm64-virt
 role: boot
 version: 0.1.0
 status: experimental
+description: "QEMU virt AArch64 启动入口：设置栈、清零 BSS、跳转内核并初始化 PL011 串口。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 language: c
 targets: [qemu]
