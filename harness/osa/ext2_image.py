@@ -24,6 +24,32 @@ FILES = [
     ("data.bin", bytes(range(64)), 11),
 ]
 
+BIG_NAME = "big.bin"
+BIG_SIZE = 100 * 1024
+BIG_DIRECT = [12, 13, 14]
+BIG_INDIRECT = 15
+BIG_DATA_START = 16
+BIG_BLOCKS = BIG_SIZE // BLOCK_SIZE
+BIG_INDIRECT_COUNT = BIG_BLOCKS - len(BIG_DIRECT)
+
+
+def _big_data() -> bytes:
+    pattern = b"0123456789abcdef"
+    return (pattern * ((BIG_SIZE + len(pattern) - 1) // len(pattern)))[:BIG_SIZE]
+
+
+def _big_inode() -> bytes:
+    inode = bytearray(INODE_SIZE)
+    struct.pack_into("<H", inode, 0, 0x81A4)
+    struct.pack_into("<I", inode, 4, BIG_SIZE)
+    struct.pack_into("<H", inode, 26, 1)
+    struct.pack_into("<I", inode, 28, (BIG_SIZE + SECTOR - 1) // SECTOR)
+    for index, block in enumerate(BIG_DIRECT):
+        struct.pack_into("<I", inode, 40 + index * 4, block)
+    struct.pack_into("<I", inode, 40 + 12 * 4, BIG_INDIRECT)
+    return bytes(inode)
+
+
 
 def is_formatted(path: Path, base_lba: int = BASE_LBA) -> bool:
     path = Path(path)
@@ -65,6 +91,7 @@ def _root_dir() -> bytes:
         (3, "hello.txt", 1),
         (4, "motd", 1),
         (5, "data.bin", 1),
+        (6, BIG_NAME, 1),
     ]
     data = bytearray(BLOCK_SIZE)
     offset = 0
@@ -88,9 +115,9 @@ def format_disk(path: Path, base_lba: int = BASE_LBA) -> None:
         if handle.tell() < required:
             handle.truncate(required)
 
-        used_blocks = 12
+        used_blocks = BIG_DATA_START + BIG_INDIRECT_COUNT
         free_blocks = BLOCKS - used_blocks
-        free_inodes = INODES - 5
+        free_inodes = INODES - 6
 
         block0 = bytearray(BLOCK_SIZE)
         superblock = memoryview(block0)[1024:2048]
@@ -137,7 +164,7 @@ def format_disk(path: Path, base_lba: int = BASE_LBA) -> None:
             block_bitmap[bit // 8] |= 1 << (bit % 8)
 
         inode_bitmap = bytearray(BLOCK_SIZE)
-        for inode in range(1, 6):
+        for inode in range(1, 7):
             bit = inode - 1
             inode_bitmap[bit // 8] |= 1 << (bit % 8)
 
@@ -150,6 +177,7 @@ def format_disk(path: Path, base_lba: int = BASE_LBA) -> None:
             inode_table[(inode - 1) * INODE_SIZE:inode * INODE_SIZE] = _inode(
                 0x81A4, len(data), block, 1
             )
+        inode_table[5 * INODE_SIZE:6 * INODE_SIZE] = _big_inode()
 
         handle.seek(base_lba * SECTOR)
         handle.write(block0)
@@ -166,3 +194,20 @@ def format_disk(path: Path, base_lba: int = BASE_LBA) -> None:
         for _name, data, block in FILES:
             handle.seek((base_lba + block * (BLOCK_SIZE // SECTOR)) * SECTOR)
             handle.write(data.ljust(BLOCK_SIZE, b"\0"))
+
+        big = _big_data()
+        for index, block in enumerate(BIG_DIRECT):
+            handle.seek((base_lba + block * (BLOCK_SIZE // SECTOR)) * SECTOR)
+            chunk = big[index * BLOCK_SIZE:(index + 1) * BLOCK_SIZE]
+            handle.write(chunk.ljust(BLOCK_SIZE, b"\0"))
+        indirect = bytearray(BLOCK_SIZE)
+        for index in range(BIG_INDIRECT_COUNT):
+            struct.pack_into("<I", indirect, index * 4, BIG_DATA_START + index)
+            handle.seek(
+                (base_lba + (BIG_DATA_START + index) * (BLOCK_SIZE // SECTOR)) * SECTOR
+            )
+            offset = (len(BIG_DIRECT) + index) * BLOCK_SIZE
+            chunk = big[offset:offset + BLOCK_SIZE]
+            handle.write(chunk.ljust(BLOCK_SIZE, b"\0"))
+        handle.seek((base_lba + BIG_INDIRECT * (BLOCK_SIZE // SECTOR)) * SECTOR)
+        handle.write(indirect)

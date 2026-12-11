@@ -19,9 +19,10 @@ DATA_START = RESERVED_SECTORS + NUM_FATS * FAT_SECTORS
 ROOT_CLUSTER = 2
 
 FILES = [
-    ("HELLO   ", "TXT", 3, b"hello from fat32\n"),
-    ("MOTD    ", "TXT", 4, b"FAT32 mounted at /fat\n"),
-    ("DATA    ", "BIN", 5, bytes(range(64))),
+    ("HELLO   ", "TXT", 3, b"hello from fat32\n", None),
+    ("MOTD    ", "TXT", 4, b"FAT32 mounted at /fat\n", None),
+    ("DATA    ", "BIN", 5, bytes(range(64)), None),
+    ("LONGFI~1", "TXT", 6, b"hello from long fat32 name\n", "Long File Name.txt"),
 ]
 
 
@@ -37,6 +38,35 @@ def _dirent(name: bytes, ext: bytes, cluster: int, size: int) -> bytes:
     entry[26:28] = struct.pack("<H", cluster)
     entry[28:32] = struct.pack("<I", size)
     return bytes(entry)
+
+
+def _lfn_checksum(name: bytes, ext: bytes) -> int:
+    total = 0
+    for byte in name + ext:
+        total = (((total & 1) << 7) + (total >> 1) + byte) & 0xFF
+    return total
+
+
+def _lfn_entries(long_name: str, name: bytes, ext: bytes) -> list[bytes]:
+    encoded = long_name.encode("utf-16le")
+    units = [int.from_bytes(encoded[i:i + 2], "little") for i in range(0, len(encoded), 2)]
+    units.append(0)
+    while len(units) % 13:
+        units.append(0xFFFF)
+    checksum = _lfn_checksum(name, ext)
+    chunks = [units[i:i + 13] for i in range(0, len(units), 13)]
+    entries = []
+    for index in range(len(chunks), 0, -1):
+        chunk = chunks[index - 1]
+        entry = bytearray(32)
+        entry[0] = index | (0x40 if index == len(chunks) else 0)
+        entry[1:11] = struct.pack("<5H", *chunk[0:5])
+        entry[11] = 0x0F
+        entry[13] = checksum
+        entry[14:26] = struct.pack("<6H", *chunk[5:11])
+        entry[28:32] = struct.pack("<2H", *chunk[11:13])
+        entries.append(bytes(entry))
+    return entries
 
 
 def is_formatted(path: Path, base_lba: int = BASE_LBA) -> bool:
@@ -108,19 +138,25 @@ def format_disk(path: Path, base_lba: int = BASE_LBA) -> None:
         struct.pack_into("<I", fat, 0, 0x0FFFFFF8)
         struct.pack_into("<I", fat, 4, 0x0FFFFFFF)
         struct.pack_into("<I", fat, ROOT_CLUSTER * 4, 0x0FFFFFFF)
-        for _name, _ext, cluster, _data in FILES:
+        for _name, _ext, cluster, _data, _long in FILES:
             struct.pack_into("<I", fat, cluster * 4, 0x0FFFFFFF)
 
         root = bytearray(SECTOR)
-        for index, (name, ext, cluster, data) in enumerate(FILES):
+        position = 0
+        for name, ext, cluster, data, long_name in FILES:
             raw_name, raw_ext = _short_name(name, ext)
-            root[index * 32:(index + 1) * 32] = _dirent(
+            if long_name:
+                for entry in _lfn_entries(long_name, raw_name, raw_ext):
+                    root[position * 32:(position + 1) * 32] = entry
+                    position += 1
+            root[position * 32:(position + 1) * 32] = _dirent(
                 raw_name, raw_ext, cluster, len(data)
             )
-        root[len(FILES) * 32] = 0x00
+            position += 1
+        root[position * 32] = 0x00
 
         data_start = base_lba + DATA_START
-        for _name, _ext, cluster, data in FILES:
+        for _name, _ext, cluster, data, _long in FILES:
             handle.seek((data_start + cluster - 2) * SECTOR)
             handle.write(data.ljust(SECTOR, b"\0"))
 

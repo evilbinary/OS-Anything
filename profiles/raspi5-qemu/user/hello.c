@@ -94,9 +94,12 @@ static const char msg_mnt_rel[] = "[worker] mnt rel: ";
 static const char msg_mnt_back[] = "[worker] mnt back ";
 static const char msg_cwd_mid[] = "cwd ";
 static const char msg_fat_hello[] = "[worker] fat hello: ";
+static const char msg_fat_long[] = "[worker] fat long: ";
 static const char msg_fat_entry[] = "[worker] fat entry ";
 static const char msg_fat_write[] = "[worker] fat write ";
 static const char msg_ext2_hello[] = "[worker] ext2 hello: ";
+static const char msg_ext2_big[] = "[worker] ext2 big: ";
+static const char msg_ext2_big_size[] = "[worker] ext2 big size ";
 static const char msg_ext2_entry[] = "[worker] ext2 entry ";
 static const char msg_ext2_write[] = "[worker] ext2 write ";
 static const char msg_mnt_mkdir[] = "[worker] mnt mkdir ";
@@ -451,6 +454,16 @@ void _start(void) {
         }
         oa_syscall(5, fatfd);
     }
+    long fatlong = oa_syscall3(3, (long)"/fat/Long File Name.txt", 0, 0);
+    if (fatlong >= 3) {
+        char lbuf[64];
+        long ln = oa_syscall3(4, fatlong, (long)lbuf, 63);
+        if (ln > 0) {
+            oa_syscall3(1, 1, (long)msg_fat_long, sizeof(msg_fat_long) - 1);
+            oa_syscall3(1, 1, (long)lbuf, ln);
+        }
+        oa_syscall(5, fatlong);
+    }
     long fatdir = oa_syscall3(3, (long)"/fat", 0, 0);
     if (fatdir >= 3) {
         oa_dirent_t fents[4];
@@ -479,6 +492,22 @@ void _start(void) {
             oa_syscall3(1, 1, (long)ebuf, en);
         }
         oa_syscall(5, extfd);
+    }
+    long extbig = oa_syscall3(3, (long)"/ext2/big.bin", 0, 0);
+    if (extbig >= 3) {
+        char bbuf[64];
+        long bn = oa_syscall3(4, extbig, (long)bbuf, 63);
+        if (bn > 0) {
+            oa_syscall3(1, 1, (long)msg_ext2_big, sizeof(msg_ext2_big) - 1);
+            oa_syscall3(1, 1, (long)bbuf, bn);
+            oa_syscall3(1, 1, (long)"\n", 1);
+        }
+        oa_syscall(5, extbig);
+        oa_stat_t bst;
+        oa_syscall3(12, (long)"/ext2/big.bin", (long)&bst, 0);
+        oa_syscall3(1, 1, (long)msg_ext2_big_size, sizeof(msg_ext2_big_size) - 1);
+        print_num((long)bst.size);
+        oa_syscall3(1, 1, (long)"\n", 1);
     }
     long extdir = oa_syscall3(3, (long)"/ext2", 0, 0);
     if (extdir >= 3) {

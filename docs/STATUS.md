@@ -28,8 +28,8 @@
 | vfs | `osa plan profiles/raspi5-qemu/system.yml` | 可写 ramfs 树 + per-process 路径 cwd/fd：`/hello.txt`、`/motd`、`/tmp`；O_CREAT/O_TRUNC/O_APPEND/O_EXCL、lseek、stat、readdir、rmdir |
 | oafs | `sh out/raspi5-qemu/0.1.0/qemu/image/run-qemu.sh` | VFS 快照持久化到 `disk.img`；`/persist.bin` 计数跨启动递增 |
 | oafs2 | `sh out/raspi5-qemu/0.1.0/qemu/image/run-qemu.sh` | 可写 OA-FS v2 挂载 `/mnt`；文件写入/读回/unlink、mkdir/rmdir、`/mnt/persist.bin` 跨启动递增 |
-| fat32 | `sh out/raspi5-qemu/0.1.0/qemu/image/run-qemu.sh` | 只读 FAT32 挂载 `/fat`；读 hello.txt、列目录、写返回 `-30` |
-| ext2 | `sh out/raspi5-qemu/0.1.0/qemu/image/run-qemu.sh` | 只读 ext2 挂载 `/ext2`；读 hello.txt、列目录、写返回 `-30` |
+| fat32 | `sh out/raspi5-qemu/0.1.0/qemu/image/run-qemu.sh` | 只读 FAT32 挂载 `/fat`；读 8.3 和 LFN 长文件名、列目录、写返回 `-30` |
+| ext2 | `sh out/raspi5-qemu/0.1.0/qemu/image/run-qemu.sh` | 只读 ext2 挂载 `/ext2`；读 100 KiB `big.bin`（单级间接块）、列目录、写返回 `-30` |
 | block / virtio-blk | `sh out/raspi5-qemu/0.1.0/qemu/image/run-qemu.sh` | virtio-mmio modern block，196608 扇区；多次运行 `block counter` 持续递增，写盘持久化 |
 | usercopy / fault | `osa plan profiles/raspi5-qemu/system.yml` | 用户指针范围校验；已验证 PID 1 写坏指针只打印 `[pid 1] fault`（当前 demo 改为 init/worker） |
 | exception 接口 | `osa validate system/shared/abi/exception.v1.yml` | valid；AArch64 向量表/trap frame 已在 QEMU virt 跑通 |
@@ -124,7 +124,7 @@ python -m osa explain --json
 - `loader-elf` 只处理 PT_LOAD，没有动态链接、重定位和权限分离。
 - `aspace-arm64` 已支持 per-process TTBR0 和 0x48600000 的 4K mmap 区；用户代码仍共享，栈/数据为 2 MiB block 静态物理区。
 - `posix_wait` 已支持阻塞等待和 exit code 回收；还没有 `fork/exec`、孤儿进程 reparent 和真正的 reaper。
-- `vfs` 是可写内存 ramfs（24 个节点、单文件 1 KiB），支持目录/per-process 路径 cwd+fd/O_CREAT/O_TRUNC/O_APPEND/O_EXCL/lseek/stat/readdir/rmdir；`oafs` 把整棵 VFS 树快照持久化到磁盘；`oafs2` 提供可写 OA-FS v2 并挂到 `/mnt`；`fat32`/`ext2` 以只读方式挂到 `/fat`、`/ext2`（FAT32 仅 8.3 短名，ext2 仅 direct blocks）。
+- `vfs` 是可写内存 ramfs（24 个节点、单文件 1 KiB），支持目录/per-process 路径 cwd+fd/O_CREAT/O_TRUNC/O_APPEND/O_EXCL/lseek/stat/readdir/rmdir；`oafs` 把整棵 VFS 树快照持久化到磁盘；`oafs2` 提供可写 OA-FS v2 并挂到 `/mnt`；`fat32`/`ext2` 以只读方式挂到 `/fat`、`/ext2`（FAT32 支持 8.3 + LFN，ext2 支持 direct + 单级间接块）。
 - `usercopy` 只校验 0x48000000–0x48800000 的固定用户区；还没有 per-page 权限校验和按需分页。
 - `context-arm64` 已实现协作式切换；`raspi5-qemu` 的抢占式切换走 `exception.v1` 的 trap frame，不经过 `context.v1`。
 - `context-x86` / `context-riscv64` / `context-armv7m` 还是 planned。

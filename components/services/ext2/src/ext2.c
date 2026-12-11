@@ -263,10 +263,18 @@ long ext2_read(int ino, unsigned long offset, void *buf, unsigned long len) {
     unsigned long done = 0;
     while (done < len) {
         unsigned int block_index = (unsigned int)((offset + done) / g_block_size);
-        if (block_index >= 12) {
+        unsigned int block;
+        if (block_index < 12) {
+            block = node.block[block_index];
+        } else if (block_index < 12 + g_block_size / 4) {
+            if (node.block[12] == 0 ||
+                read_block(node.block[12], g_block) != 0) {
+                return -5;
+            }
+            block = rd32(g_block + (block_index - 12) * 4);
+        } else {
             return -38;
         }
-        unsigned int block = node.block[block_index];
         if (block == 0 || read_block(block, g_block) != 0) {
             return -5;
         }

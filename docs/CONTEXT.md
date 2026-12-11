@@ -288,9 +288,10 @@ inode 表和块位图，目录项/文件数据从 LBA 2080 起连续分配。bui
 分配新的连续块并迁移旧数据；cwd 现在是 per-process 路径字符串，因此
 可以 `chdir("/mnt")` 并用相对路径访问磁盘文件。
 
-`fat32` 从 LBA 16384 读取 BPB，沿 FAT 簇链读取 8.3 短名文件/目录，挂到
-`/fat`；`ext2` 从 LBA 114688 读取 superblock、group descriptor 和 inode，
-按 direct blocks 读取文件，挂到 `/ext2`。两者目前都是只读，写入返回 EROFS。
+`fat32` 从 LBA 16384 读取 BPB，沿 FAT 簇链读取 8.3 短名和 LFN 长文件名，
+挂到 `/fat`；`ext2` 从 LBA 114688 读取 superblock、group descriptor 和
+inode，支持 direct blocks 与单级间接块，挂到 `/ext2`。两者目前都是只读，
+写入返回 EROFS。
 
 还没有 `fork/exec`、孤儿进程 reparent；OA-FS v2 已可写，FAT32/ext2 仍只读，目录不能跨块增长。
 
@@ -300,8 +301,8 @@ inode 表和块位图，目录项/文件数据从 LBA 2080 起连续分配。bui
 - `vfs.v1` / `vfs`：可写 ramfs 树 + per-process cwd/fd（experimental）；
 - `oafs.v1` / `oafs`：VFS 快照持久化（experimental）；
 - `oafs2.v1` / `oafs`：可写 OA-FS v2 磁盘文件系统，挂载到 `/mnt`（experimental）；
-- `fat32.v1` / `fat32`：只读 FAT32（8.3 短名），挂载到 `/fat`（experimental）；
-- `ext2.v1` / `ext2`：只读 ext2（direct blocks），挂载到 `/ext2`（experimental）；
+- `fat32.v1` / `fat32`：只读 FAT32（8.3 + LFN），挂载到 `/fat`（experimental）；
+- `ext2.v1` / `ext2`：只读 ext2（direct + 单级间接块），挂载到 `/ext2`（experimental）；
 - `posix.v1` / `posix-core`：最小 POSIX personality（experimental）；
 - `syscall.v1` / `syscall`：SVC 分发表（已实现）；
 - `serial.v1` / `uart-pl011`：PL011 串口组件（已实现）。

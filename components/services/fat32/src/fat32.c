@@ -72,6 +72,26 @@ static void copy_name(char *dst, const char *src) {
     dst[i] = 0;
 }
 
+static int short_checksum(const unsigned char *entry) {
+    int sum = 0;
+    for (int i = 0; i < 11; i++) {
+        sum = (((sum & 1) << 7) + (sum >> 1) + entry[i]) & 0xFF;
+    }
+    return sum;
+}
+
+static void lfn_to_name(const unsigned short *units, int count, char *out) {
+    int n = 0;
+    for (int i = 0; i < count && n < OA_FAT32_NAME_MAX; i++) {
+        unsigned short unit = units[i];
+        if (unit == 0 || unit == 0xFFFF) {
+            break;
+        }
+        out[n++] = unit < 128 ? (char)unit : '?';
+    }
+    out[n] = 0;
+}
+
 static int handle_for(unsigned int cluster, unsigned int size, unsigned int attr) {
     for (int i = 0; i < FAT32_HANDLES; i++) {
         if (g_handles[i].used && g_handles[i].first_cluster == cluster &&
@@ -113,6 +133,10 @@ static int dir_iter(int handle, unsigned long index, char *name, int *type,
 
     unsigned long seen = 0;
     unsigned int cluster = dir->first_cluster;
+    unsigned short lfn_units[260];
+    int lfn_active = 0;
+    int lfn_max = 0;
+    int lfn_sum = 0;
     while (cluster >= 2 && cluster < g_total_clusters + 2 &&
            cluster < FAT32_CLUSTER_END) {
         for (unsigned int sector = 0; sector < g_cluster_size / FAT32_SECTOR_SIZE;
@@ -133,7 +157,31 @@ static int dir_iter(int handle, unsigned long index, char *name, int *type,
                     continue;
                 }
                 unsigned int attr = entry[11];
-                if (attr == FAT32_ATTR_LFN || (attr & FAT32_ATTR_VOLUME)) {
+                if (attr == FAT32_ATTR_LFN) {
+                    int ordinal = entry[0] & 0x3F;
+                    if (entry[0] & 0x40) {
+                        lfn_active = 1;
+                        lfn_max = ordinal;
+                        lfn_sum = entry[13];
+                    }
+                    if (lfn_active && ordinal > 0 && ordinal <= 20) {
+                        int offset = (ordinal - 1) * 13;
+                        for (int i = 0; i < 5; i++) {
+                            lfn_units[offset + i] = (unsigned short)rd16(entry + 1 + i * 2);
+                        }
+                        for (int i = 0; i < 6; i++) {
+                            lfn_units[offset + 5 + i] =
+                                (unsigned short)rd16(entry + 14 + i * 2);
+                        }
+                        for (int i = 0; i < 2; i++) {
+                            lfn_units[offset + 11 + i] =
+                                (unsigned short)rd16(entry + 28 + i * 2);
+                        }
+                    }
+                    continue;
+                }
+                if (attr & FAT32_ATTR_VOLUME) {
+                    lfn_active = 0;
                     continue;
                 }
 
@@ -163,6 +211,15 @@ static int dir_iter(int handle, unsigned long index, char *name, int *type,
                     }
                 }
                 full[n] = 0;
+                if (lfn_active && lfn_max > 0 && lfn_max <= 20 &&
+                    lfn_sum == short_checksum(entry)) {
+                    char long_name[OA_FAT32_NAME_MAX + 1];
+                    lfn_to_name(lfn_units, lfn_max * 13, long_name);
+                    if (long_name[0]) {
+                        copy_name(full, long_name);
+                    }
+                }
+                lfn_active = 0;
 
                 if (seen == index) {
                     copy_name(name, full);

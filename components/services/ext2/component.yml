@@ -9,7 +9,7 @@ id: ext2
 role: service
 version: 0.1.0
 status: experimental
-description: "ext2 只读文件系统：superblock、group descriptor、inode 和 direct blocks，挂载到 /ext2。"
+description: "ext2 只读文件系统：superblock、group descriptor、inode、direct blocks 和单级间接块，挂载到 /ext2。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: MIT
 
