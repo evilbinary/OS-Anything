@@ -38,6 +38,7 @@ verify:
     - "multi stage"
     - "stage file"
     - "argv[1] redir"
+    - "exec: error -22"
     - "ext2 dir entries 104"
     - "ext2 dir done 0"
     - "ext2 huge: bcdef0123456789a"
@@ -113,10 +114,13 @@ build:
     - { path: echo, app: echo }
     - { path: cat, app: cat }
     - { path: forktest, app: forktest }
+    - path: BAD.ELF
+      text: "this is not an elf\n"
     - path: boot.sh
       text: |
         hello
         args one two
+        exec /ext2/BAD.ELF
         forktest
         echo pipe works | cat
         echo multi stage | cat | cat

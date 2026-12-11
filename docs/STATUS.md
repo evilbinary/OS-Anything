@@ -20,7 +20,7 @@
 | timer 接口 | `osa validate system/shared/abi/timer.v1.yml` | valid；init/start/stop/freq/ticks/handler/tick |
 | cpu 接口 | `osa validate system/shared/abi/cpu.v1.yml` | valid；`cpu-arm64` 提供 DAIF/WFI/屏障/计数器 |
 | pmm / mmu | `osa validate system/shared/abi/pmm.v1.yml` | valid；位图页分配 + AArch64 identity mapping 已开启 |
-| loader / EL0 | `osa compose profiles/raspi5-qemu/system.yml --build` | ELF 加载到 0x48000000，EL0 执行 `svc` |
+| loader / EL0 | `osa compose profiles/raspi5-qemu/system.yml --build` | ELF 加载到 0x48000000；PT_LOAD/entry 限制在用户代码/数据区；非 ELF 返回 `exec: error -22` |
 | process | `osa plan profiles/raspi5-qemu/system.yml` | 两个 EL0 进程，定时器 IRQ 抢占，支持 `exit` |
 | serial / syscall | `osa plan profiles/raspi5-qemu/system.yml` | `uart-pl011` 提供 serial.v1；SVC 走 syscall 分发表 |
 | aspace / mmap | `osa plan profiles/raspi5-qemu/system.yml` | per-process TTBR0 + 4 KiB 代码/栈/数据/mmap 页 + 加载后 W^X；magic 20481/20482，mmap 40961/40962 |
@@ -36,7 +36,7 @@
 | ext2 double indirect | boot script | 5 MiB `/ext2/HUGE.BIN` 在 4 MiB 偏移读 `bcdef0123456789a`，写 `double-write` 后恢复；size `5243003` |
 | shell / exec | `osa run --system raspi5-qemu` | PID 1 启动 `sh`，读 `/ext2/boot.sh`；`spawn` 从 ext2 加载 `/ext2/hello`（带 argv/envp），`wait` 回收 PID，脚本结束后进入 `oa>` |
 | argv / envp | boot script `args one two` | `argc 3`、`argv[1] one`、`argv[2] two`、`env PATH=/ext2` |
-| pipe | boot script `echo pipe works \| cat` | 41/41 断言；2 段 `pipe works`、3 段 `multi stage`、阶段重定向 `stage file` 均通过；空/满时阻塞进程 |
+| pipe | boot script `echo pipe works \| cat` | 42/42 断言；2 段 `pipe works`、3 段 `multi stage`、阶段重定向 `stage file` 均通过；空/满时阻塞进程 |
 | redirect | boot script `args redir > /ext2/args.out` + `cat < /ext2/args.out` | 外部命令 `<`/`>` 文件重定向通过；`argv[1] redir` |
 | fork | boot script `forktest` | COW fork：`fork parent value 1`、`fork child value 2`、`fork data child 2 bss 7`、`fork data parent 1 bss 0`、`fork mmap2 child/parent 1214255104`、`fork cwd /`、`fork mmap 8738/4369`、`fork deep stack ok`、`fork code kill -1`、`fork stress 8 ok`；代码只读（W^X），栈/数据/mmap 均为 4 KiB 页级 COW，栈/数据按需分页 |
 | execve | interactive `exec /ext2/args` | 替换当前 shell 镜像，`argc 1`，退出后 `all processes exited` |
@@ -70,11 +70,11 @@
 | 系统验证（C） | `osa verify-system out/learning-os/0.1.0/host/sim` | 2/2 组件，8/8 suites |
 | 系统验证（Rust） | `osa verify-system out/learning-os-rust/0.1.0/host/sim` | 2/2 组件，8/8 suites |
 | 一键系统 | `osa run --system learning-os` | compose --build + verify：2/2 组件，8/8 suites |
-| 一键镜像 | `osa run --system raspi5-qemu` | compose --build + QEMU：41/41 串口断言 |
+| 一键镜像 | `osa run --system raspi5-qemu` | compose --build + QEMU：42/42 串口断言 |
 | 全仓库回归 | `osa run --all` | 132/132 契约，4/4 host/qemu 系统；metal 目标跳过 |
-| 组件 ABI 验证 | `osa verify-component pmm` | `pmm.v1/abi` 5/5 + 镜像 41/41 |
+| 组件 ABI 验证 | `osa verify-component pmm` | `pmm.v1/abi` 5/5 + 镜像 42/42 |
 | 组件教学验证 | `osa verify-component sched` | `sched.v1/abi` + teaching 4/4 suites |
-| 镜像验证 | `osa verify-image out/raspi5-qemu/0.1.0/qemu/image` | 41/41 串口断言，日志 `verify-image.log` |
+| 镜像验证 | `osa verify-image out/raspi5-qemu/0.1.0/qemu/image` | 42/42 串口断言，日志 `verify-image.log` |
 | C/Rust 对比 | `osa compare ... --component sched --workload bursty` | 所有指标 delta 0 |
 | baseline 构建 | `osa compose learning-os --build --implementation baseline` | `sim-baseline/`，built 2 |
 | baseline vs default | `osa compare .../sim-baseline .../sim --component sched --workload bursty` | `max_wait 32 -> 7` |
@@ -141,7 +141,7 @@ python -m osa explain --json
 - `pmm` 目前固定管理 QEMU virt 的 128 MiB 区域，还没有解析 ACPI/DTB 内存图。
 - EL0 启动 PID 1 shell；`spawn` 可动态创建子进程，每个进程有独立 TTBR0、代码块、用户栈、数据块和 4K mmap 区，共用最小 POSIX syscall 表；用户 `.data/.bss` 链接到 0x48500000 的数据块。
 - `process` 最多 7 个进程；`process_exit` / `process_wait` 已实现，父进程阻塞等待时子进程退出即回收 PID。
-- `loader-elf` 只处理 PT_LOAD，没有动态链接、重定位和权限分离；`spawn`/`execve` 已支持 argv/envp。
+- `loader-elf` 只处理 PT_LOAD，校验 segment/entry 必须落在用户代码/数据区，没有动态链接和重定位。
 - `aspace-arm64` 已支持 per-process TTBR0、按需加载的 4 KiB 代码页、加载后 W^X、按需分页的 4 KiB 栈/数据页、页级 COW；进程退出并切换后回收 aspace 和所有页。
 - `posix_fork` 已实现页级 COW；代码共享只读，栈/数据和 mmap 页都在写 fault 时按 4 KiB 复制。
 - `posix_wait` 已支持阻塞等待和 exit code 回收；还没有孤儿进程 reparent。

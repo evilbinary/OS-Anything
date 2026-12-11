@@ -33,7 +33,7 @@ methods:
       - 返回 0 表示可加载，非 0 表示不匹配
 
   - name: loader_load
-    summary: 加载镜像 segment，返回入口和覆盖范围。
+    summary: 加载镜像 segment，返回入口和覆盖范围；拒绝越界或重定位到非用户区的 segment。
     inputs:
       - { name: image, type: "const void *" }
       - { name: size, type: "unsigned long" }
@@ -42,6 +42,8 @@ methods:
     side_effects: none
     invariants:
       - 只处理 PT_LOAD segment
+      - segment 和 entry 必须落在用户代码区或数据区
+      - paddr 非 0 时必须等于 vaddr
       - 成功时 out->entry 非 0
     errors: [OA_EINVAL]
 

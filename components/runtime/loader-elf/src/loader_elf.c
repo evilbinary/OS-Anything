@@ -17,8 +17,17 @@ typedef unsigned long u64;
 #define EM_AARCH64 183
 #define PT_LOAD 1
 
+#define OA_USER_CODE_LO 0x48000000UL
+#define OA_USER_CODE_HI 0x48200000UL
+#define OA_USER_DATA_LO 0x48500000UL
+#define OA_USER_DATA_HI 0x48600000UL
+
 void *memcpy(void *dst, const void *src, unsigned long n);
 void *memset(void *dst, int c, unsigned long n);
+
+static int in_region(u64 va, u64 size, u64 lo, u64 hi) {
+    return va >= lo && va < hi && size <= hi - va;
+}
 
 static int check_header(const unsigned char *p, unsigned long size) {
     if (size < 64) {
@@ -55,6 +64,11 @@ int loader_load(const void *image, unsigned long size, oa_loaded_image_t *out) {
     u64 base = ~0UL;
     u64 end = 0;
     int segments = 0;
+    int entry_covered = 0;
+
+    if (phoff > size || (u64)phnum > (size - phoff) / 56) {
+        return -22;
+    }
 
     for (u16 i = 0; i < phnum; i++) {
         const unsigned char *ph = p + phoff + (u64)i * 56;
@@ -71,10 +85,21 @@ int loader_load(const void *image, unsigned long size, oa_loaded_image_t *out) {
         u64 filesz = *(const u64 *)(ph + 32);
         u64 memsz = *(const u64 *)(ph + 40);
 
-        if (off + filesz > size || memsz < filesz) {
+        if (off > size || filesz > size - off || memsz < filesz) {
             return -22;
         }
-        u64 dst = paddr ? paddr : vaddr;
+        if (paddr != 0 && paddr != vaddr) {
+            return -22;
+        }
+        if (!in_region(vaddr, memsz, OA_USER_CODE_LO, OA_USER_CODE_HI) &&
+            !in_region(vaddr, memsz, OA_USER_DATA_LO, OA_USER_DATA_HI)) {
+            return -22;
+        }
+        if (entry >= vaddr && entry < vaddr + memsz) {
+            entry_covered = 1;
+        }
+
+        u64 dst = vaddr;
         memcpy((void *)dst, p + off, filesz);
         if (memsz > filesz) {
             memset((void *)(dst + filesz), 0, memsz - filesz);
@@ -90,6 +115,9 @@ int loader_load(const void *image, unsigned long size, oa_loaded_image_t *out) {
     }
 
     if (segments == 0 || entry == 0) {
+        return -22;
+    }
+    if (entry < OA_USER_CODE_LO || entry >= OA_USER_CODE_HI || !entry_covered) {
         return -22;
     }
 
