@@ -9,7 +9,7 @@ metadata:
   name: raspi5-qemu
   version: 0.1.0
   channel: edge
-  description: Raspberry Pi 5 class ARM64 QEMU 组合：timer tick + sched + context 任务切换。
+  description: Raspberry Pi 5 class ARM64 QEMU 组合：shell + ext2 程序加载，timer tick + sched + 独立地址空间。
   author: "evilbinary <rootntsd@gmail.com>"
   license: MIT
 
@@ -22,11 +22,16 @@ verify:
   kind: image
   timeout: 45
   expect:
+    - "[sh] OS-Anything shell"
+    - "[sh] boot script"
     - "hello from posix"
     - "block capacity=196608"
     - "fat persist"
     - "ext2 persist"
-    - "all processes exited"
+    - "shell says hi"
+    - "type 1 size 14"
+    - "[sh] ready"
+    - "oa>"
 
 components:
   cpu: cpu-arm64@0.1.0
@@ -58,7 +63,20 @@ policy:
 build:
   reproducible: true
   user_app: profiles/raspi5-qemu/user/hello.c
+  user_init: profiles/raspi5-qemu/user/sh.c
   user_ld: profiles/raspi5-qemu/user/user.ld
+  user_files:
+    - { path: hello, app: hello }
+    - { path: sh, app: init }
+    - path: boot.sh
+      text: |
+        hello
+        ls /ext2
+        cat /ext2/hello.txt
+        echo shell says hi > /ext2/shell.txt
+        cat /ext2/shell.txt
+        stat /ext2/shell.txt
+        ls /ext2
 
 run:
   machine: "virt,gic-version=2"

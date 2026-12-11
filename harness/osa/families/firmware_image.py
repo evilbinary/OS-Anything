@@ -11,7 +11,7 @@ import subprocess
 from pathlib import Path
 
 from .. import builder, spec, util
-from ..ext2_image import format_disk as format_ext2, is_formatted as ext2_is_formatted
+from ..ext2_image import format_disk as format_ext2, install_file as install_ext2_file, is_formatted as ext2_is_formatted
 from ..fat32_image import format_disk as format_fat32, is_formatted as fat32_is_formatted
 from ..oafs2_image import format_disk as format_oafs2, is_formatted as oafs2_is_formatted
 from .stub import not_implemented
@@ -131,6 +131,50 @@ def _create_disks(image_dir: Path, run_cfg: dict) -> None:
                         format_ext2(path, lba)
         elif disk.get("format") == "oafs2" and not oafs2_is_formatted(path):
             format_oafs2(path)
+
+
+def _install_user_files(
+    image_dir: Path,
+    run_cfg: dict,
+    user_images: dict[str, bytes],
+    files: list[dict],
+) -> None:
+    if not files:
+        return
+    for disk in run_cfg.get("disks") or []:
+        name = disk.get("file")
+        if not name:
+            continue
+        disk_path = image_dir / name
+        if not disk_path.is_file():
+            continue
+        for fmt in disk.get("formats") or []:
+            if fmt.get("type") != "ext2":
+                continue
+            base_lba = int(fmt.get("lba", 114688))
+            for entry in files:
+                path = str(entry.get("path") or "")
+                if not path:
+                    continue
+                data = entry.get("text")
+                if data is None and entry.get("app"):
+                    data = user_images.get(str(entry["app"]))
+                if data is None:
+                    continue
+                if isinstance(data, str):
+                    data = data.encode("utf-8")
+                install_ext2_file(disk_path, path, data, base_lba)
+            return
+
+
+def _write_user_elf_c(path: Path, symbol: str, data: bytes) -> None:
+    lines = [f"const unsigned char {symbol}[] = {{"]
+    for offset in range(0, len(data), 16):
+        chunk = data[offset:offset + 16]
+        lines.append("    " + ", ".join(f"0x{byte:02x}" for byte in chunk) + ",")
+    lines.append("};")
+    lines.append(f"const unsigned long {symbol}_size = {len(data)};")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def _disk_args(run_cfg: dict, prefix: str) -> str:
@@ -323,27 +367,37 @@ def build(
     log: list[str] = []
     objects: list[Path] = []
 
-    user_app = (system.get("build") or {}).get("user_app")
-    if user_app:
+    build_cfg = system.get("build") or {}
+    user_images: dict[str, bytes] = {}
+    user_specs = []
+    if build_cfg.get("user_app"):
+        user_specs.append(("hello", build_cfg["user_app"]))
+    if build_cfg.get("user_init"):
+        user_specs.append(("init", build_cfg["user_init"]))
+    embed_name = "init" if any(name == "init" for name, _ in user_specs) else (
+        user_specs[0][0] if user_specs else None
+    )
+
+    for name, user_app in user_specs:
         user_src = root / user_app
         if not user_src.is_file():
             return _error(f"user app not found: {user_src}")
 
-        user_obj = build_dir / "user-app.o"
+        user_obj = build_dir / f"user-{name}.o"
         command = [clang, *CFLAGS, "-c", str(user_src), "-o", str(user_obj)]
         proc = subprocess.run(command, cwd=out_dir, capture_output=True, text=True, env=env)
         log.append("$ " + " ".join(command))
         log.append((proc.stdout or "") + (proc.stderr or ""))
         if proc.returncode != 0:
             log_path.write_text("\n".join(log), encoding="utf-8")
-            return _error("user app compile failed", log_path=str(log_path))
+            return _error(f"user app compile failed: {name}", log_path=str(log_path))
 
-        user_elf = build_dir / "user-app.elf"
+        user_elf = build_dir / f"user-{name}.elf"
         if rust_lld:
             user_link = [rust_lld, "-flavor", "gnu"]
         else:
             user_link = [lld]
-        user_ld = (system.get("build") or {}).get("user_ld")
+        user_ld = build_cfg.get("user_ld")
         if user_ld:
             user_link += ["-T", str(root / user_ld)]
         else:
@@ -354,18 +408,14 @@ def build(
         log.append((proc.stdout or "") + (proc.stderr or ""))
         if proc.returncode != 0:
             log_path.write_text("\n".join(log), encoding="utf-8")
-            return _error("user app link failed", log_path=str(log_path))
+            return _error(f"user app link failed: {name}", log_path=str(log_path))
 
         data = user_elf.read_bytes()
-        user_c = build_dir / "user_elf.c"
-        lines = ["const unsigned char oa_user_elf[] = {"]
-        for offset in range(0, len(data), 16):
-            chunk = data[offset:offset + 16]
-            lines.append("    " + ", ".join(f"0x{byte:02x}" for byte in chunk) + ",")
-        lines.append("};")
-        lines.append(f"const unsigned long oa_user_elf_size = {len(data)};")
-        user_c.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        sources.append(user_c)
+        user_images[name] = data
+        if name == embed_name:
+            user_c = build_dir / f"user-{name}_elf.c"
+            _write_user_elf_c(user_c, "oa_init_elf", data)
+            sources.append(user_c)
 
     for index, source in enumerate(sources):
         obj = build_dir / f"{index:02d}-{source.stem}.o"
@@ -416,6 +466,15 @@ def build(
     qemu = _which(env, "qemu-system-aarch64") or "qemu-system-aarch64"
     run_cfg = system.get("run") or {}
     _create_disks(image_dir, run_cfg)
+    try:
+        _install_user_files(
+            image_dir,
+            run_cfg,
+            user_images,
+            build_cfg.get("user_files") or [],
+        )
+    except Exception as exc:
+        return _error(f"user file install failed: {exc}")
     kernel_name = run_cfg.get("kernel", "firmware.elf")
     if kernel_name != "firmware.elf":
         shutil.copyfile(elf, image_dir / kernel_name)

@@ -9,7 +9,7 @@ id: posix-core
 role: service
 version: 0.1.0
 status: experimental
-description: "最小 POSIX personality：open/read/write/lseek/mkdir/unlink/rmdir/stat/getdents/chdir/getcwd/wait/mmap/getpid/exit。"
+description: "最小 POSIX personality：open/read/write/lseek/mkdir/unlink/rmdir/stat/getdents/chdir/getcwd/wait/mmap/getpid/spawn/exit。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: MIT
 language: c

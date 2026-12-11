@@ -8,7 +8,7 @@ kind: SystemFamily
 id: baremetal
 version: 0.1.0
 status: experimental
-description: "直接运行在硬件/QEMU 上的单地址空间内核 family，覆盖启动、内存、中断、进程和 POSIX 最小闭环。"
+description: "直接运行在硬件/QEMU 上的单地址空间内核 family，覆盖启动、内存、中断、进程、shell 和 POSIX 最小闭环。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: MIT
 

@@ -25,13 +25,14 @@
 #include "timer_arm_generic.h"
 
 #define OA_TASKS 2
-#define OA_STACK_SIZE 8192
+#define OA_USER_STACK_TOP 0x48400000UL
+#define OA_EXEC_BUF_SIZE (256UL * 1024UL)
 
 extern char __kernel_end[];
-extern const unsigned char oa_user_elf[];
-extern const unsigned long oa_user_elf_size;
+extern const unsigned char oa_init_elf[];
+extern const unsigned long oa_init_elf_size;
 
-static unsigned char g_user_kstack[OA_TASKS][OA_STACK_SIZE] __attribute__((aligned(16)));
+static unsigned char g_exec_buf[OA_EXEC_BUF_SIZE] __attribute__((aligned(16)));
 static unsigned char g_block_sector[512] __attribute__((aligned(16)));
 static oa_task_t g_tasks[OA_TASKS];
 static unsigned long long g_user_tick[8];
@@ -110,6 +111,67 @@ static long sys_ticks(long a0, long a1, long a2, long a3, long a4, long a5) {
     return (long)timer_ticks();
 }
 
+int oa_kernel_spawn(const char *path) {
+    int pid = process_current();
+    if (pid <= 0 || !path || !path[0]) {
+        return -22;
+    }
+    int fd = vfs_open(pid, path, OA_VFS_O_RDONLY);
+    if (fd < 0) {
+        return fd;
+    }
+    unsigned long total = 0;
+    while (total < sizeof(g_exec_buf)) {
+        long n = vfs_read(pid, fd, g_exec_buf + total, sizeof(g_exec_buf) - total);
+        if (n < 0) {
+            vfs_close(pid, fd);
+            return (int)n;
+        }
+        if (n == 0) {
+            break;
+        }
+        total += (unsigned long)n;
+    }
+    vfs_close(pid, fd);
+    if (total == 0) {
+        return -22;
+    }
+
+    oa_aspace_t prev = aspace_current();
+    oa_aspace_t space = aspace_create();
+    if (!space) {
+        return -12;
+    }
+    if (aspace_switch(space) != 0) {
+        aspace_destroy(space);
+        return -22;
+    }
+    oa_loaded_image_t image;
+    int rc = loader_load(g_exec_buf, total, &image);
+    __asm__ volatile("dsb sy; ic iallu; isb" ::: "memory");
+    if (prev) {
+        aspace_switch(prev);
+    }
+    if (rc != 0) {
+        aspace_destroy(space);
+        return rc;
+    }
+    int child = process_create_user((void (*)(void *))image.entry,
+                                    0,
+                                    (void *)OA_USER_STACK_TOP,
+                                    space);
+    if (child < 0) {
+        aspace_destroy(space);
+        return child;
+    }
+    oa_aspace_t parent = aspace_current();
+    if (aspace_switch(space) == 0) {
+        *(volatile unsigned long *)0x48400000UL = 0x5000UL + (unsigned long)child;
+        aspace_switch(parent);
+    }
+    return child;
+}
+
 void *svc_entry(void *frame) {
     int pid = process_current();
     if (pid > 0) {
@@ -140,6 +202,7 @@ void *sync_entry(void *frame) {
     serial_puts("[pid ");
     serial_putu((unsigned long long)pid);
     serial_puts("] fault\n");
+    oa_aspace_t old_space = process_aspace(pid);
     vfs_process_cleanup(pid);
     process_exit(pid, -1);
 
@@ -147,6 +210,9 @@ void *sync_entry(void *frame) {
     if (next > 0) {
         process_set_current(next);
         aspace_switch(process_aspace(next));
+        if (old_space) {
+            aspace_destroy(old_space);
+        }
         return process_frame(next);
     }
     serial_puts("[oa] all processes exited\n");
@@ -229,17 +295,6 @@ void kernel_main(void) {
 
     block_selftest();
 
-    oa_loaded_image_t image;
-    if (loader_load(oa_user_elf, oa_user_elf_size, &image) != 0) {
-        serial_puts("[oa] loader_load failed\n");
-        cpu_halt();
-    }
-    serial_puts("[oa] ELF entry=");
-    serial_putu(image.entry);
-    serial_puts(", segments=");
-    serial_putu((unsigned long long)image.segments);
-    serial_putc('\n');
-
     if (process_init() != 0) {
         serial_puts("[oa] process_init failed\n");
         cpu_halt();
@@ -252,30 +307,39 @@ void kernel_main(void) {
         g_tasks[i].started = 0;
         g_tasks[i].first_run = 0;
         g_tasks[i].completion = 0;
-
-        oa_aspace_t space = aspace_create();
-        if (!space) {
-            serial_puts("[oa] aspace_create failed\n");
-            cpu_halt();
-        }
-        void *user_top = (void *)(0x48300000UL + (unsigned long)i * 0x80000UL);
-        int pid = process_create((void (*)(void *))image.entry,
-                                 0,
-                                 user_top,
-                                 g_user_kstack[i],
-                                 sizeof(g_user_kstack[i]));
-        if (pid < 0) {
-            serial_puts("[oa] process_create failed\n");
-            cpu_halt();
-        }
-        process_set_aspace(pid, space);
-        if (i > 0) {
-            process_set_parent(pid, 1);
-        }
-        aspace_switch(space);
-        *(volatile unsigned long *)0x48400000UL = 0x5000UL + (unsigned long)pid;
     }
-    aspace_switch(process_aspace(1));
+
+    oa_aspace_t space = aspace_create();
+    if (!space) {
+        serial_puts("[oa] aspace_create failed\n");
+        cpu_halt();
+    }
+    if (aspace_switch(space) != 0) {
+        serial_puts("[oa] aspace_switch failed\n");
+        cpu_halt();
+    }
+    oa_loaded_image_t image;
+    if (loader_load(oa_init_elf, oa_init_elf_size, &image) != 0) {
+        serial_puts("[oa] loader_load failed\n");
+        cpu_halt();
+    }
+    __asm__ volatile("dsb sy; ic iallu; isb" ::: "memory");
+    serial_puts("[oa] ELF entry=");
+    serial_putu(image.entry);
+    serial_puts(", segments=");
+    serial_putu((unsigned long long)image.segments);
+    serial_putc('\n');
+
+    int pid = process_create_user((void (*)(void *))image.entry,
+                                  0,
+                                  (void *)OA_USER_STACK_TOP,
+                                  space);
+    if (pid < 0) {
+        serial_puts("[oa] process_create failed\n");
+        cpu_halt();
+    }
+    aspace_switch(process_aspace(pid));
+    *(volatile unsigned long *)0x48400000UL = 0x5000UL + (unsigned long)pid;
     serial_puts("[oa] processes=");
     serial_putu((unsigned long long)process_count());
     serial_putc('\n');

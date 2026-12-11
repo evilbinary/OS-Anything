@@ -84,6 +84,189 @@ def _dir_entry(inode: int, name: str, file_type: int, rec_len: int) -> bytes:
     return bytes(entry)
 
 
+def _align4(value: int) -> int:
+    return (value + 3) & ~3
+
+
+def _read_at(handle, offset: int, size: int) -> bytes:
+    handle.seek(offset)
+    data = handle.read(size)
+    if len(data) != size:
+        raise RuntimeError(f"short read at {offset}: {len(data)}/{size}")
+    return data
+
+
+def _write_at(handle, offset: int, data: bytes) -> None:
+    handle.seek(offset)
+    handle.write(data)
+
+
+def _install_file(handle, base_lba: int, name: str, data: bytes) -> None:
+    if not name or "/" in name or len(name) > 255:
+        raise RuntimeError(f"invalid ext2 file name: {name!r}")
+    super_off = base_lba * SECTOR + 1024
+    superblock = bytearray(_read_at(handle, super_off, 1024))
+    if struct.unpack_from("<H", superblock, 56)[0] != 0xEF53:
+        raise RuntimeError("ext2 superblock missing")
+
+    block_size = 1024 << struct.unpack_from("<I", superblock, 24)[0]
+    blocks_count = struct.unpack_from("<I", superblock, 4)[0]
+    inodes_count = struct.unpack_from("<I", superblock, 0)[0]
+    first_data_block = struct.unpack_from("<I", superblock, 20)[0]
+    inodes_per_group = struct.unpack_from("<I", superblock, 40)[0]
+    inode_size = struct.unpack_from("<H", superblock, 88)[0] or INODE_SIZE
+    first_ino = struct.unpack_from("<I", superblock, 84)[0] or 11
+
+    gd_block = first_data_block + 1
+    gd_off = base_lba * SECTOR + gd_block * block_size
+    group = bytearray(_read_at(handle, gd_off, block_size))
+    block_bitmap_block = struct.unpack_from("<I", group, 0)[0]
+    inode_bitmap_block = struct.unpack_from("<I", group, 4)[0]
+    inode_table_block = struct.unpack_from("<I", group, 8)[0]
+
+    def disk_block(block: int) -> int:
+        return base_lba * SECTOR + block * block_size
+
+    block_bitmap = bytearray(_read_at(handle, disk_block(block_bitmap_block), block_size))
+    inode_bitmap = bytearray(_read_at(handle, disk_block(inode_bitmap_block), block_size))
+
+    def inode_offset(ino: int) -> int:
+        return disk_block(inode_table_block) + (ino - 1) * inode_size
+
+    def read_inode(ino: int) -> bytearray:
+        return bytearray(_read_at(handle, inode_offset(ino), inode_size))
+
+    def write_inode(ino: int, inode: bytes) -> None:
+        _write_at(handle, inode_offset(ino), inode)
+
+    root = read_inode(ROOT_INODE)
+    root_block = struct.unpack_from("<I", root, 40)[0]
+    root_data = bytearray(_read_at(handle, disk_block(root_block), block_size))
+
+    needed = _align4(8 + len(name))
+    existing_ino = 0
+    slot_offset = -1
+    slot_rec_len = 0
+    slot_actual = 0
+    offset = 0
+    while offset + 8 <= block_size:
+        entry_ino = struct.unpack_from("<I", root_data, offset)[0]
+        rec_len = struct.unpack_from("<H", root_data, offset + 4)[0]
+        name_len = root_data[offset + 6]
+        if rec_len == 0:
+            break
+        if entry_ino != 0 and root_data[offset + 8:offset + 8 + name_len] == name.encode("ascii"):
+            existing_ino = entry_ino
+        actual = _align4(8 + name_len) if name_len else 8
+        if slot_offset < 0 and actual <= rec_len and rec_len >= actual + needed:
+            slot_offset = offset
+            slot_rec_len = rec_len
+            slot_actual = actual
+        offset += rec_len
+
+    freed_blocks = 0
+    if existing_ino:
+        ino = existing_ino
+        inode = read_inode(ino)
+        for index in range(12):
+            block = struct.unpack_from("<I", inode, 40 + index * 4)[0]
+            if block:
+                block_bitmap[block // 8] &= ~(1 << (block % 8))
+                freed_blocks += 1
+        indirect = struct.unpack_from("<I", inode, 40 + 12 * 4)[0]
+        if indirect:
+            indirect_data = _read_at(handle, disk_block(indirect), block_size)
+            for index in range(block_size // 4):
+                block = struct.unpack_from("<I", indirect_data, index * 4)[0]
+                if block:
+                    block_bitmap[block // 8] &= ~(1 << (block % 8))
+                    freed_blocks += 1
+            block_bitmap[indirect // 8] &= ~(1 << (indirect % 8))
+            freed_blocks += 1
+    else:
+        ino = 0
+        for bit in range(first_ino - 1, inodes_count):
+            if not (inode_bitmap[bit // 8] & (1 << (bit % 8))):
+                ino = bit + 1
+                inode_bitmap[bit // 8] |= 1 << (bit % 8)
+                break
+        if ino == 0:
+            raise RuntimeError("ext2: no free inode")
+        inode = bytearray(inode_size)
+        struct.pack_into("<H", inode, 0, 0x81A4)
+        struct.pack_into("<H", inode, 26, 1)
+
+        if slot_offset < 0:
+            raise RuntimeError("ext2: root directory has no space")
+        struct.pack_into("<H", root_data, slot_offset + 4, slot_actual)
+        new_offset = slot_offset + slot_actual
+        remaining = slot_rec_len - slot_actual
+        root_data[new_offset:new_offset + remaining] = _dir_entry(
+            ino, name, 1, remaining
+        )
+        _write_at(handle, disk_block(root_block), bytes(root_data))
+
+    blocks = [data[i:i + block_size] for i in range(0, len(data), block_size)]
+    allocated = []
+    for chunk in blocks:
+        block = 0
+        for bit in range(blocks_count):
+            if not (block_bitmap[bit // 8] & (1 << (bit % 8))):
+                block = bit
+                block_bitmap[bit // 8] |= 1 << (bit % 8)
+                break
+        if block == 0:
+            raise RuntimeError("ext2: no free block")
+        allocated.append(block)
+        _write_at(handle, disk_block(block), chunk.ljust(block_size, b"\0"))
+
+    for index in range(15):
+        struct.pack_into("<I", inode, 40 + index * 4, 0)
+    for index, block in enumerate(allocated[:12]):
+        struct.pack_into("<I", inode, 40 + index * 4, block)
+    indirect_block = 0
+    if len(allocated) > 12:
+        if len(allocated) > 12 + block_size // 4:
+            raise RuntimeError("ext2: file too large for single indirect")
+        for bit in range(blocks_count):
+            if not (block_bitmap[bit // 8] & (1 << (bit % 8))):
+                indirect_block = bit
+                block_bitmap[bit // 8] |= 1 << (bit % 8)
+                break
+        if indirect_block == 0:
+            raise RuntimeError("ext2: no free indirect block")
+        indirect = bytearray(block_size)
+        for index, block in enumerate(allocated[12:]):
+            struct.pack_into("<I", indirect, index * 4, block)
+        _write_at(handle, disk_block(indirect_block), bytes(indirect))
+        struct.pack_into("<I", inode, 40 + 12 * 4, indirect_block)
+
+    struct.pack_into("<I", inode, 4, len(data))
+    struct.pack_into("<I", inode, 28, (len(allocated) + (1 if indirect_block else 0)) * (block_size // SECTOR))
+
+    free_blocks = struct.unpack_from("<I", superblock, 12)[0]
+    free_inodes = struct.unpack_from("<I", superblock, 16)[0]
+    free_blocks += freed_blocks - len(allocated) - (1 if indirect_block else 0)
+    if not existing_ino:
+        free_inodes -= 1
+    struct.pack_into("<I", superblock, 12, free_blocks)
+    struct.pack_into("<I", superblock, 16, free_inodes)
+    struct.pack_into("<H", group, 12, free_blocks)
+    struct.pack_into("<H", group, 14, free_inodes)
+
+    write_inode(ino, bytes(inode))
+    _write_at(handle, disk_block(block_bitmap_block), bytes(block_bitmap))
+    _write_at(handle, disk_block(inode_bitmap_block), bytes(inode_bitmap))
+    _write_at(handle, gd_off, bytes(group))
+    _write_at(handle, super_off, bytes(superblock))
+
+
+def install_file(path: Path, name: str, data: bytes, base_lba: int = BASE_LBA) -> None:
+    path = Path(path)
+    with path.open("r+b") as handle:
+        _install_file(handle, base_lba, name, data)
+
+
 def _root_dir() -> bytes:
     entries = [
         (ROOT_INODE, ".", 2),

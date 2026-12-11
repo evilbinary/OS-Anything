@@ -37,6 +37,20 @@ methods:
     invariants:
       - entry 必须是已加载的用户地址
       - PID 从 1 开始；失败返回负错误码
+
+  - name: process_create_user
+    summary: 用内部内核栈池创建 EL0 进程，并绑定独立地址空间。
+    inputs:
+      - { name: entry, type: "void (*)(void *)" }
+      - { name: arg, type: "void *" }
+      - { name: user_stack_top, type: "void *" }
+      - { name: aspace, type: "void *" }
+    output: i32
+    side_effects: none
+    invariants:
+      - 新进程 parent 是调用者
+      - 每个 PID 使用独立内核栈
+      - 失败返回负错误码
     errors: [OA_EINVAL, OA_ENOSPC]
 
   - name: process_frame
@@ -96,7 +110,7 @@ methods:
     side_effects: none
 
   - name: process_exit
-    summary: 把进程标记为 dead 并记录 exit code；不负责切换上下文。
+    summary: 把进程标记为 dead 并记录 exit code；父进程正在等待时立即回收。
     inputs:
       - { name: pid, type: pid }
       - { name: code, type: i32 }
@@ -128,14 +142,14 @@ methods:
     side_effects: none
 
   - name: process_wait
-    summary: 非阻塞等待：pid>0 等指定进程，pid=0 等任意已退出进程。
+    summary: 非阻塞等待并回收：pid>0 等指定进程，pid=0 等任意已退出进程。
     inputs:
       - { name: pid, type: pid }
       - { name: code, type: "int *" }
     output: pid
     side_effects: none
     invariants:
-      - 有已退出进程时返回 PID 并写入 code
+      - 有已退出进程时返回 PID、写入 code 并回收该 PID
       - 没有可回收进程时返回 0
 
   - name: process_set_parent

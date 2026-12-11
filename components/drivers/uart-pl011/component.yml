@@ -9,7 +9,7 @@ id: uart-pl011
 role: driver
 version: 0.1.0
 status: experimental
-description: "QEMU virt PL011 UART 驱动，提供 serial.v1 串口输出。"
+description: "QEMU virt PL011 UART 驱动，提供 serial.v1 串口输入/输出。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: MIT
 language: c

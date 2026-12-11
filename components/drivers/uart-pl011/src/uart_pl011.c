@@ -16,6 +16,7 @@
 #define UART_CR    0x30
 
 #define UART_FR_TXFF (1u << 5)
+#define UART_FR_RXFE (1u << 4)
 
 static volatile unsigned int *const uart = (volatile unsigned int *)UART0_BASE;
 
@@ -54,4 +55,15 @@ void serial_putu(unsigned long long v) {
     while (i > 0) {
         serial_putc(buf[--i]);
     }
+}
+
+int serial_has_input(void) {
+    return (uart[UART_FR / 4] & UART_FR_RXFE) == 0;
+}
+
+int serial_getc(void) {
+    if (!serial_has_input()) {
+        return -1;
+    }
+    return (int)(uart[UART_DR / 4] & 0xFFu);
 }

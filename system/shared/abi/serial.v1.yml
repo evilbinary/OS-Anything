@@ -8,7 +8,7 @@ kind: Interface
 id: serial.v1
 version: 1.0.0
 status: draft
-summary: 串口/字符设备。初始化、输出一个字符、字符串和十进制整数。
+summary: 串口/字符设备。初始化、输出/读取一个字符、字符串和十进制整数。
 author: "evilbinary <rootntsd@gmail.com>"
 license: MIT
 
@@ -44,6 +44,23 @@ methods:
       - { name: v, type: "unsigned long long" }
     output: void
     side_effects: external
+
+  - name: serial_has_input
+    summary: 查询串口接收 FIFO 是否有数据。
+    inputs: []
+    output: i32
+    side_effects: none
+    invariants:
+      - 返回 1 表示 serial_getc 可以立即返回一个字符
+
+  - name: serial_getc
+    summary: 非阻塞读取一个字符。
+    inputs: []
+    output: i32
+    side_effects: external
+    invariants:
+      - 没有数据时返回 -1
+      - 有数据时返回 0..255
 
 compatibility:
   abi: function-call

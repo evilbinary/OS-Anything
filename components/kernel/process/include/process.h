@@ -16,6 +16,10 @@ oa_pid_t process_create(void (*entry)(void *),
                         void *user_stack_top,
                         void *kernel_stack,
                         unsigned long kernel_stack_size);
+oa_pid_t process_create_user(void (*entry)(void *),
+                             void *arg,
+                             void *user_stack_top,
+                             void *aspace);
 void *process_frame(oa_pid_t pid);
 int process_set_frame(oa_pid_t pid, void *frame);
 int process_set_aspace(oa_pid_t pid, void *space);

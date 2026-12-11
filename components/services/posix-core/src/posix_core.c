@@ -30,7 +30,10 @@
 #define SYS_CHDIR 15
 #define SYS_GETCWD 16
 #define SYS_GETPID 39
+#define SYS_SPAWN 40
 #define SYS_EXIT 60
+
+extern int oa_kernel_spawn(const char *path);
 
 static unsigned long g_mmap_next = 0x48600000UL;
 
@@ -66,6 +69,29 @@ static long posix_read(long fd, long buf, long len, long a3, long a4, long a5) {
     unsigned long n = (unsigned long)len;
     if (n > sizeof(kbuf)) {
         n = sizeof(kbuf);
+    }
+    if (n == 0) {
+        return 0;
+    }
+    if (fd == 0) {
+        unsigned long i = 0;
+        while (i < n) {
+            int c = serial_getc();
+            if (c < 0) {
+                break;
+            }
+            kbuf[i++] = (char)c;
+            if (c == '\n') {
+                break;
+            }
+        }
+        if (i == 0) {
+            return -11;
+        }
+        if (copy_to_user((void *)buf, kbuf, i) != 0) {
+            return -14;
+        }
+        return (long)i;
     }
     long read = vfs_read(process_current(), (int)fd, kbuf, n);
     if (read < 0) {
@@ -303,6 +329,20 @@ static long posix_wait(long pid, long a1, long a2, long a3, long a4, long a5) {
     return child;
 }
 
+static long posix_spawn(long path, long a1, long a2, long a3, long a4, long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    char pathbuf[64];
+    int rc = copy_path(pathbuf, sizeof(pathbuf), path);
+    if (rc < 0) {
+        return rc;
+    }
+    return oa_kernel_spawn(pathbuf);
+}
+
 static long posix_exit(long status, long a1, long a2, long a3, long a4, long a5) {
     (void)a1;
     (void)a2;
@@ -316,6 +356,7 @@ static long posix_exit(long status, long a1, long a2, long a3, long a4, long a5)
     serial_puts("] exit code ");
     serial_putu((unsigned long long)status);
     serial_putc('\n');
+    oa_aspace_t old_space = process_aspace(pid);
     vfs_process_cleanup(pid);
     process_exit(pid, (int)status);
     int next = process_next_runnable(pid);
@@ -323,6 +364,9 @@ static long posix_exit(long status, long a1, long a2, long a3, long a4, long a5)
     if (next > 0) {
         process_set_current(next);
         aspace_switch(process_aspace(next));
+        if (old_space) {
+            aspace_destroy(old_space);
+        }
         syscall_set_switch_frame(process_frame(next));
         return 0;
     }
@@ -358,6 +402,7 @@ int posix_init(void) {
     syscall_register(SYS_WAIT, posix_wait);
     syscall_register(SYS_MMAP, posix_mmap);
     syscall_register(SYS_GETPID, posix_getpid);
+    syscall_register(SYS_SPAWN, posix_spawn);
     syscall_register(SYS_EXIT, posix_exit);
     return 0;
 }

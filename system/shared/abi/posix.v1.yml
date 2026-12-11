@@ -150,6 +150,17 @@ methods:
       - 子进程已退出时立即返回 code
       - 子进程未退出时阻塞当前进程
 
+  - name: posix_spawn
+    summary: 从文件系统加载 ELF，创建子进程并返回 pid；不替换当前进程。
+    inputs:
+      - { name: path, type: "const char *" }
+    output: i32
+    side_effects: external
+    errors: [OA_ENOENT, OA_EINVAL, OA_ENOMEM]
+    invariants:
+      - 新进程的父进程是调用者
+      - 新进程使用独立的 code/stack/data 地址空间
+
   - name: posix_mmap
     summary: 映射匿名内存或文件页。
     inputs:

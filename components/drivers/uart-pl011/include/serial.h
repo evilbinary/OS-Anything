@@ -12,5 +12,7 @@ int serial_init(void);
 void serial_putc(char c);
 void serial_puts(const char *s);
 void serial_putu(unsigned long long v);
+int serial_getc(void);
+int serial_has_input(void);
 
 #endif

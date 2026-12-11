@@ -12,6 +12,7 @@
 #define OA_ASPACE_MAX 8
 #define OA_USER_PA_BASE 0x50000000UL
 #define OA_USER_PA_STEP 0x200000UL
+#define OA_BLOCK_POOL (OA_ASPACE_MAX * 3)
 
 #define OA_BLOCK_KERNEL 0x705UL
 #define OA_BLOCK_USER 0x745UL
@@ -23,6 +24,7 @@ typedef struct {
     unsigned long l1_pa;
     unsigned long l2_pa;
     unsigned long l3_pa;
+    unsigned long code_pa;
     unsigned long stack_pa;
     unsigned long data_pa;
 } oa_aspace_impl_t;
@@ -30,16 +32,29 @@ typedef struct {
 static oa_aspace_impl_t g_spaces[OA_ASPACE_MAX];
 static oa_aspace_impl_t *g_current;
 static unsigned long g_next_pa = OA_USER_PA_BASE;
+static unsigned long g_block_pool[OA_BLOCK_POOL];
+static int g_block_pool_count;
 
 void *memset(void *dst, int c, unsigned long n);
 
 static int alloc_block(unsigned long *out) {
+    if (g_block_pool_count > 0) {
+        *out = g_block_pool[--g_block_pool_count];
+        return 0;
+    }
     if (g_next_pa + OA_USER_PA_STEP > 0x80000000UL) {
         return -1;
     }
     *out = g_next_pa;
     g_next_pa += OA_USER_PA_STEP;
     return 0;
+}
+
+static void release_block(unsigned long pa) {
+    if (pa < OA_USER_PA_BASE || g_block_pool_count >= OA_BLOCK_POOL) {
+        return;
+    }
+    g_block_pool[g_block_pool_count++] = pa;
 }
 
 oa_aspace_t aspace_create(void) {
@@ -57,9 +72,11 @@ oa_aspace_t aspace_create(void) {
     void *l1 = pmm_alloc();
     void *l2 = pmm_alloc();
     void *l3 = pmm_alloc();
+    unsigned long code_pa;
     unsigned long stack_pa;
     unsigned long data_pa;
-    if (!l1 || !l2 || !l3 || alloc_block(&stack_pa) != 0 || alloc_block(&data_pa) != 0) {
+    if (!l1 || !l2 || !l3 || alloc_block(&code_pa) != 0 ||
+        alloc_block(&stack_pa) != 0 || alloc_block(&data_pa) != 0) {
         if (l1) {
             pmm_free(l1);
         }
@@ -83,7 +100,7 @@ oa_aspace_t aspace_create(void) {
         l2p[i] = (0x40000000UL + (unsigned long)i * OA_USER_PA_STEP)
                  | OA_BLOCK_KERNEL | OA_UXN;
     }
-    l2p[64] = 0x48000000UL | OA_BLOCK_USER;              /* shared user code */
+    l2p[64] = code_pa | OA_BLOCK_USER;                   /* per-process code */
     l2p[65] = stack_pa | OA_BLOCK_USER | OA_UXN | OA_PXN; /* per-process stack */
     l2p[66] = data_pa | OA_BLOCK_USER | OA_UXN | OA_PXN;  /* per-process data */
     l2p[67] = (unsigned long)l3 | 0x3UL;                  /* 4 KiB mmap region */
@@ -96,6 +113,7 @@ oa_aspace_t aspace_create(void) {
     space->l1_pa = (unsigned long)l1;
     space->l2_pa = (unsigned long)l2;
     space->l3_pa = (unsigned long)l3;
+    space->code_pa = code_pa;
     space->stack_pa = stack_pa;
     space->data_pa = data_pa;
     return (oa_aspace_t)space;
@@ -169,6 +187,9 @@ int aspace_destroy(oa_aspace_t space) {
     pmm_free((void *)target->l1_pa);
     pmm_free((void *)target->l2_pa);
     pmm_free((void *)target->l3_pa);
+    release_block(target->code_pa);
+    release_block(target->stack_pa);
+    release_block(target->data_pa);
     target->used = 0;
     return 0;
 }
