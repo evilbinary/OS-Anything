@@ -83,7 +83,7 @@ Agent 会把它拆成“内核 + 存储 + 推理服务 + app”：
 | 内存 | `pmm`、`mmu-arm64` | 已跑通（identity mapping） |
 | 任务/时间 | `sched`、`timer`、`timer-arm-generic` | 已跑通 |
 | 控制台 | `console` | planned |
-| 存储 | `virtio-blk`、`vfs`、`oafs`、`device`、`init`、`kernel` | virtio-blk raw block + ramfs 已跑通；oafs/磁盘文件系统 planned |
+| 存储 | `virtio-blk`、`oafs`、`vfs`、`device`、`init`、`kernel` | virtio-blk raw block + ramfs + OA-FS 快照持久化已跑通；通用磁盘 FS planned |
 | 推理 | `ai`、`policy`、`llm` | planned |
 | 应用 | `apps: [llm-infer]`（模型加载 + tokenizer + 推理循环） | 待建 |
 | 运行时 | LLVM/MLIR 或 llama.cpp 编进 app | 待接 |
@@ -136,7 +136,7 @@ run:
 要让它真正跑起来，还缺：
 
 1. `baremetal` family 增加 `kernel` / `init` / `device` / `vfs` / `fs` / `block` / `console` / `ai` / `llm` / `policy` 的 interface 槽位；
-2. 补 `llm` / `ai` / `policy` / `oafs` / `vfs` / `device` / `init` / `kernel` 的实现；
+2. 补 `llm` / `ai` / `policy` / `device` / `init` / `kernel` 和通用 inode 文件系统的实现；
 3. 加模型加载器、tokenizer 和 LLVM/MLIR（或 llama.cpp）运行时；
 4. 用 `virtio-blk` + `oafs` 从镜像里读模型；
 5. 把 QEMU virt 验证推进到真实 Pi 5。
@@ -255,11 +255,11 @@ Tutor 不强制线性；同一个系统可以逐层深入。
 - **context providers**：`context-arm64`（experimental，QEMU virt 已验证）、`context-x86` / `context-riscv64` / `context-armv7m`（planned）
 - **cpu**：`cpu-arm64` 提供 DAIF/WFI/屏障/计数器，其他架构实现同一 `cpu.v1`
 - **timer / IRQ**：`timer` tick 核心、`exception-arm64` 异常入口、`irq` 分发、`gic-v2` 控制器、`timer-arm-generic` PPI 30
-- **21 个接口**：`sched.v1`、`vm.paging.v1`、`block.v1`、`fs.v1`、`console.v1`、`context.v1`、`timer.v1`、`cpu.v1`、`exception.v1`、`irq.v1`、`irq-controller.v1`、`pmm.v1`、`mmu.v1`、`loader.v1`、`process.v1`、`serial.v1`、`syscall.v1`、`aspace.v1`、`posix.v1`、`vfs.v1`、`usercopy.v1`（YAML 定义）
+- **22 个接口**：`sched.v1`、`vm.paging.v1`、`block.v1`、`fs.v1`、`console.v1`、`context.v1`、`timer.v1`、`cpu.v1`、`exception.v1`、`irq.v1`、`irq-controller.v1`、`pmm.v1`、`mmu.v1`、`loader.v1`、`process.v1`、`serial.v1`、`syscall.v1`、`aspace.v1`、`posix.v1`、`vfs.v1`、`oafs.v1`、`usercopy.v1`（YAML 定义）
 - **pmm / mmu / loader**：128 MiB 位图物理页分配 + AArch64 identity mapping + ELF 加载；`paging` 仍是教学用的页面置换模拟
 - **EL0 / SVC / process**：用户 ELF 能加载到 0x48000000，`process.v1` 创建两个 EL0 进程，定时器 IRQ 抢占，支持 `exit` 和 `mmap`
 - **serial / syscall**：`uart-pl011` 提供 `serial.v1`；`syscall` 组件提供 SVC 分发表
-- **aspace / posix / vfs**：`aspace-arm64` 已实现 per-process TTBR0 + 4K `mmap`；`posix-core` 已实现 `open/read/close/write/lseek/mkdir/unlink/rmdir/stat/getdents/chdir/getcwd/wait/getpid/mmap/exit`；`vfs` 是可写 ramfs 树（per-process cwd/fd、目录、相对路径、O_CREAT/O_TRUNC/O_APPEND、seek/stat/readdir/rmdir）；`usercopy` 校验用户指针，EL0 fault 只杀当前进程
+- **aspace / posix / vfs / oafs**：`aspace-arm64` 已实现 per-process TTBR0 + 4K `mmap`；`posix-core` 已实现 `open/read/close/write/lseek/mkdir/unlink/rmdir/stat/getdents/chdir/getcwd/wait/getpid/mmap/exit`；`vfs` 是可写 ramfs 树（per-process cwd/fd、目录、相对路径、O_CREAT/O_TRUNC/O_APPEND、seek/stat/readdir/rmdir）；`oafs` 把 VFS 快照持久化到 `disk.img`；`usercopy` 校验用户指针，EL0 fault 只杀当前进程
 - **1 条链路**：`init → build → verify → status → hint → diff → explain`
 - **compose**：校验 + plan + lock；`--build` 产出 sim bundle（每组件 default 实现）
 

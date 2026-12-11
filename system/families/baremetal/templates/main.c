@@ -45,7 +45,7 @@ static void block_selftest(void) {
     serial_putu(block_capacity());
     serial_putc('\n');
 
-    if (block_read(1, 1, g_block_sector) != 0) {
+    if (block_read(1000, 1, g_block_sector) != 0) {
         serial_puts("[oa] block read failed\n");
         return;
     }
@@ -57,11 +57,11 @@ static void block_selftest(void) {
         words[0] = tag;
         words[1] = 1;
     }
-    if (block_write(1, 1, g_block_sector) != 0) {
+    if (block_write(1000, 1, g_block_sector) != 0) {
         serial_puts("[oa] block write failed\n");
         return;
     }
-    if (block_read(1, 1, g_block_sector) != 0) {
+    if (block_read(1000, 1, g_block_sector) != 0) {
         serial_puts("[oa] block reread failed\n");
         return;
     }

@@ -1,0 +1,47 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: MIT
+# Date: 2026-12-10
+
+apiVersion: osa/v0
+kind: Interface
+id: oafs.v1
+version: 1.0.0
+status: draft
+summary: OA-FS v1 快照存储。VFS 把整棵内存树序列化后保存到块设备，启动时加载回来；不是通用 inode 文件系统。
+
+methods:
+  - name: oafs_init
+    summary: 探测块设备并读取/初始化 OA-FS 超级块；空白磁盘会格式化为空快照。
+    inputs: []
+    output: i32
+    side_effects: external
+    errors: [OA_NOT_FOUND, OA_EINVAL]
+
+  - name: oafs_load
+    summary: 把快照读入缓冲区，返回快照字节数；空快照返回 0。
+    inputs:
+      - { name: buf, type: "void *" }
+      - { name: len, type: "unsigned long" }
+    output: long
+    side_effects: none
+    errors: [OA_EINVAL, OA_ERANGE]
+
+  - name: oafs_save
+    summary: 把缓冲区写入快照区并更新超级块；数据区不够返回 ENOSPC。
+    inputs:
+      - { name: buf, type: "const void *" }
+      - { name: len, type: "unsigned long" }
+    output: i32
+    side_effects: irreversible
+    errors: [OA_EINVAL, OA_ENOSPC]
+
+  - name: oafs_capacity
+    summary: 返回快照数据区容量，单位字节。
+    inputs: []
+    output: "unsigned long"
+    side_effects: none
+
+compatibility:
+  abi: function-call
+  languages: [c]

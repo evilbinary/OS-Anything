@@ -274,10 +274,15 @@ SVC frame，parent 从 `wait` 返回后打印 42。
 
 `virtio-blk` 探测 QEMU virt 的 virtio-mmio 槽位（0x0a000000 起，modern
 version 2），用一条 8 项 virtqueue 轮询读写扇区；`disk.img` 由 build 生成，
-当前 16 MiB（32768 个 512 字节扇区）。内核启动时对扇区 1 做读-改-写并打印
+当前 16 MiB（32768 个 512 字节扇区）。内核启动时对扇区 1000 做读-改-写并打印
 `block counter`，多次运行计数持续递增，验证了跨 QEMU 运行的持久化。
 
-还没有 `fork/exec`、孤儿进程 reparent；磁盘文件系统 / mount 还没接。
+`oafs` 是 OA-FS v1 快照存储：块 0 是超级块，块 1 起存放 VFS 序列化 payload。
+`vfs_init` 启动时加载快照，之后在文件创建/写入/删除等变更后把整棵 VFS 树
+重新保存；用户程序对 `/persist.bin` 的计数因此能跨启动递增。这是持久化
+ramfs，不是通用 inode 文件系统，也还没有 mount。
+
+还没有 `fork/exec`、孤儿进程 reparent；通用磁盘 FS / mount 还没接。
 
 后续契约已落：
 

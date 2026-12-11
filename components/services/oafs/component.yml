@@ -8,16 +8,22 @@ kind: Component
 id: oafs
 role: service
 version: 0.1.0
-status: planned
+status: experimental
 
 language: c
-targets: [qemu, metal]
-toolchains: [native]
+targets: [qemu]
+toolchains: [aarch64-none-elf]
 
-provides: [fs.v1]
-requires: [vfs.v1, block.v1]
+provides: [oafs.v1]
+requires: [block.v1]
+
+architectures: [arm64]
 
 implementations:
   default:
     source: src/oafs.c
-    description: 待实现
+    description: OA-FS v1 快照区：超级块 + 连续 payload，VFS 负责序列化树
+
+build:
+  arm64:
+    include: [include]

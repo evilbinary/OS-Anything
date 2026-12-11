@@ -82,6 +82,7 @@ static const char msg_rmcwd[] = "[worker] rmdir cwd ";
 static const char msg_cdup[] = "[worker] cwd up ";
 static const char msg_rmwork[] = " rmdir work ";
 static const char msg_cwdhome[] = "[worker] cwd home ";
+static const char msg_persist[] = "[worker] persist ";
 static const char vfs_payload[] = "vfs writable ramfs\n";
 static const char note_payload[] = "relative path\n";
 
@@ -287,6 +288,22 @@ void _start(void) {
     oa_syscall3(1, 1, (long)msg_cwdhome, sizeof(msg_cwdhome) - 1);
     print_str(wcwd3);
     oa_syscall3(1, 1, (long)"\n", 1);
+
+    long pfd = oa_syscall3(3, (long)"/persist.bin", 2 | 64, 0);
+    if (pfd >= 3) {
+        unsigned int counter = 0;
+        long pn = oa_syscall3(4, pfd, (long)&counter, 4);
+        if (pn != 4) {
+            counter = 0;
+        }
+        counter++;
+        oa_syscall3(8, pfd, 0, 0);
+        oa_syscall3(1, pfd, (long)&counter, 4);
+        oa_syscall(5, pfd);
+        oa_syscall3(1, 1, (long)msg_persist, sizeof(msg_persist) - 1);
+        print_num(counter);
+        oa_syscall3(1, 1, (long)"\n", 1);
+    }
 
     long va = oa_syscall(9, 0);
     if (va > 0) {
