@@ -316,3 +316,13 @@ int process_block(oa_pid_t pid, oa_pid_t waiting_for) {
     g_processes[pid].waiting_for = waiting_for;
     return 0;
 }
+
+int process_wake(oa_pid_t pid) {
+    if (pid <= 0 || pid >= OA_PROCESS_MAX || !g_processes[pid].used ||
+        g_processes[pid].state != 2) {
+        return -22;
+    }
+    g_processes[pid].state = 1;
+    g_processes[pid].waiting_for = 0;
+    return 0;
+}

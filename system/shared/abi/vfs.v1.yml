@@ -86,6 +86,16 @@ methods:
     side_effects: external
     errors: [OA_EBADF]
 
+  - name: vfs_dup
+    summary: 把源进程的 fd 复制到目标进程，返回目标 fd。
+    inputs:
+      - { name: src_pid, type: i32 }
+      - { name: dst_pid, type: i32 }
+      - { name: fd, type: vfs_fd }
+    output: i32
+    side_effects: none
+    errors: [OA_EBADF, OA_ENOMEM]
+
   - name: vfs_process_cleanup
     summary: 关闭 pid 的全部文件 fd 并把 cwd 重置到根目录；进程退出/出错时调用。
     inputs:

@@ -66,6 +66,22 @@ static oa_pipe_t g_pipes[OA_PIPE_MAX];
 static oa_pipe_fd_t g_pipe_fds[OA_POSIX_PROC_MAX][OA_PIPE_SLOTS];
 static int g_redirect[OA_POSIX_PROC_MAX][3];
 
+typedef struct {
+    int used;
+    int op;
+    int pipe;
+    int fd;
+    long user_buf;
+    unsigned long len;
+    unsigned char data[128];
+} oa_pipe_wait_t;
+
+static oa_pipe_wait_t g_pipe_waits[OA_POSIX_PROC_MAX];
+
+static void pipe_service_readers(int pipe_index);
+static void pipe_service_writers(int pipe_index);
+static long pipe_block_current(void);
+
 static int copy_path(char *dst, unsigned long size, long ptr) {
     if (!ptr || size == 0) {
         return -22;
@@ -120,6 +136,95 @@ static int pipe_dup_fd(int dst_pid, int src_pid, int src) {
     return out;
 }
 
+static long pipe_block_current(void) {
+    int current = process_current();
+    if (process_block(current, 0) != 0) {
+        return -22;
+    }
+    int next = process_next_runnable(current);
+    if (next > 0) {
+        process_set_current(next);
+        aspace_switch(process_aspace(next));
+        syscall_set_switch_frame(process_frame(next));
+        return 0;
+    }
+    cpu_halt();
+}
+
+static void pipe_service_readers(int pipe_index) {
+    oa_pipe_t *pipe = &g_pipes[pipe_index];
+    for (int pid = 1; pid < OA_POSIX_PROC_MAX; pid++) {
+        oa_pipe_wait_t *wait = &g_pipe_waits[pid];
+        if (!wait->used || wait->op != 0 || wait->pipe != pipe_index) {
+            continue;
+        }
+        unsigned long n = 0;
+        if (pipe->count > 0) {
+            n = wait->len;
+            if (n > pipe->count) {
+                n = pipe->count;
+            }
+        } else if (pipe->writers > 0) {
+            continue;
+        }
+        unsigned char temp[128];
+        for (unsigned long i = 0; i < n; i++) {
+            temp[i] = pipe->buf[pipe->head];
+            pipe->head = (pipe->head + 1) % OA_PIPE_BUF;
+            pipe->count--;
+        }
+        long result = (long)n;
+        if (n > 0) {
+            oa_aspace_t prev = aspace_current();
+            oa_aspace_t space = process_aspace(pid);
+            if (!space || aspace_switch(space) != 0 ||
+                copy_to_user((void *)wait->user_buf, temp, n) != 0) {
+                result = -14;
+            }
+            if (space) {
+                aspace_switch(prev);
+            }
+        }
+        unsigned long *frame = (unsigned long *)process_frame(pid);
+        if (frame) {
+            frame[0] = (unsigned long)result;
+        }
+        wait->used = 0;
+        process_wake(pid);
+    }
+}
+
+static void pipe_service_writers(int pipe_index) {
+    oa_pipe_t *pipe = &g_pipes[pipe_index];
+    for (int pid = 1; pid < OA_POSIX_PROC_MAX; pid++) {
+        oa_pipe_wait_t *wait = &g_pipe_waits[pid];
+        if (!wait->used || wait->op != 1 || wait->pipe != pipe_index) {
+            continue;
+        }
+        long result = 0;
+        if (pipe->readers == 0) {
+            result = -32;
+        } else {
+            unsigned long space = OA_PIPE_BUF - pipe->count;
+            if (space < wait->len) {
+                continue;
+            }
+            for (unsigned long i = 0; i < wait->len; i++) {
+                pipe->buf[pipe->tail] = wait->data[i];
+                pipe->tail = (pipe->tail + 1) % OA_PIPE_BUF;
+                pipe->count++;
+            }
+            result = (long)wait->len;
+        }
+        unsigned long *frame = (unsigned long *)process_frame(pid);
+        if (frame) {
+            frame[0] = (unsigned long)result;
+        }
+        wait->used = 0;
+        process_wake(pid);
+    }
+}
+
 static void pipe_close_fd(int pid, int fd) {
     int slot = pipe_fd_slot(fd);
     if (!valid_pipe_pid(pid) || slot < 0 || !g_pipe_fds[pid][slot].used) {
@@ -127,6 +232,7 @@ static void pipe_close_fd(int pid, int fd) {
     }
     oa_pipe_fd_t *entry = &g_pipe_fds[pid][slot];
     oa_pipe_t *pipe = &g_pipes[entry->pipe];
+    int pipe_index = entry->pipe;
     if (entry->write_end) {
         if (pipe->writers > 0) {
             pipe->writers--;
@@ -135,6 +241,12 @@ static void pipe_close_fd(int pid, int fd) {
         pipe->readers--;
     }
     entry->used = 0;
+    if (pipe->writers == 0) {
+        pipe_service_readers(pipe_index);
+    }
+    if (pipe->readers == 0) {
+        pipe_service_writers(pipe_index);
+    }
     if (pipe->readers == 0 && pipe->writers == 0) {
         pipe->used = 0;
     }
@@ -164,6 +276,7 @@ static long pipe_read_fd(int pid, int fd, void *buf, unsigned long len) {
         pipe->head = (pipe->head + 1) % OA_PIPE_BUF;
         pipe->count--;
     }
+    pipe_service_writers(entry->pipe);
     return (long)n;
 }
 
@@ -195,13 +308,58 @@ static long pipe_write_fd(int pid, int fd, const void *buf, unsigned long len) {
         pipe->tail = (pipe->tail + 1) % OA_PIPE_BUF;
         pipe->count++;
     }
+    pipe_service_readers(entry->pipe);
     return (long)n;
+}
+
+static long pipe_block_read(int pid, int fd, void *user_buf, unsigned long len) {
+    int slot = pipe_fd_slot(fd);
+    if (!valid_pipe_pid(pid) || slot < 0 || !g_pipe_fds[pid][slot].used ||
+        g_pipe_waits[pid].used) {
+        return -22;
+    }
+    oa_pipe_wait_t *wait = &g_pipe_waits[pid];
+    wait->used = 1;
+    wait->op = 0;
+    wait->pipe = g_pipe_fds[pid][slot].pipe;
+    wait->fd = fd;
+    wait->user_buf = (long)user_buf;
+    wait->len = len;
+    long rc = pipe_block_current();
+    if (rc < 0) {
+        wait->used = 0;
+    }
+    return rc;
+}
+
+static long pipe_block_write(int pid, int fd, const void *buf, unsigned long len) {
+    int slot = pipe_fd_slot(fd);
+    if (!valid_pipe_pid(pid) || slot < 0 || !g_pipe_fds[pid][slot].used ||
+        g_pipe_waits[pid].used || len > sizeof(g_pipe_waits[pid].data)) {
+        return -22;
+    }
+    oa_pipe_wait_t *wait = &g_pipe_waits[pid];
+    wait->used = 1;
+    wait->op = 1;
+    wait->pipe = g_pipe_fds[pid][slot].pipe;
+    wait->fd = fd;
+    wait->len = len;
+    const unsigned char *in = (const unsigned char *)buf;
+    for (unsigned long i = 0; i < len; i++) {
+        wait->data[i] = in[i];
+    }
+    long rc = pipe_block_current();
+    if (rc < 0) {
+        wait->used = 0;
+    }
+    return rc;
 }
 
 static void pipe_process_cleanup(int pid) {
     if (!valid_pipe_pid(pid)) {
         return;
     }
+    g_pipe_waits[pid].used = 0;
     for (int slot = 0; slot < OA_PIPE_SLOTS; slot++) {
         if (g_pipe_fds[pid][slot].used) {
             pipe_close_fd(pid, OA_PIPE_FD_BASE + slot);
@@ -248,6 +406,9 @@ static long posix_read(long fd, long buf, long len, long a3, long a4, long a5) {
     }
     if (pipe_fd_slot((int)fd) >= 0) {
         long read = pipe_read_fd(pid, (int)fd, kbuf, n);
+        if (read == -11) {
+            return pipe_block_read(pid, (int)fd, (void *)buf, n);
+        }
         if (read > 0 && copy_to_user((void *)buf, kbuf, (unsigned long)read) != 0) {
             return -14;
         }
@@ -459,7 +620,11 @@ static long posix_write(long fd, long buf, long len, long a3, long a4, long a5) 
         return -14;
     }
     if (pipe_fd_slot((int)fd) >= 0) {
-        return pipe_write_fd(pid, (int)fd, kbuf, n);
+        long written = pipe_write_fd(pid, (int)fd, kbuf, n);
+        if (written == -11) {
+            return pipe_block_write(pid, (int)fd, kbuf, n);
+        }
+        return written;
     }
     if (fd == 1 || fd == 2) {
         for (unsigned long i = 0; i < n; i++) {
@@ -526,6 +691,16 @@ static long posix_wait(long pid, long a1, long a2, long a3, long a4, long a5) {
     return child;
 }
 
+static int spawn_dup_fd(int child, int parent, int fd) {
+    if (pipe_fd_slot(fd) >= 0) {
+        return pipe_dup_fd(child, parent, fd);
+    }
+    if (fd >= 3) {
+        return vfs_dup(parent, child, fd);
+    }
+    return -22;
+}
+
 static long posix_spawn(long path, long argv, long envp, long stdin_fd, long stdout_fd, long a5) {
     (void)a5;
     char pathbuf[64];
@@ -533,6 +708,7 @@ static long posix_spawn(long path, long argv, long envp, long stdin_fd, long std
     if (rc < 0) {
         return rc;
     }
+    int parent = process_current();
     int child = oa_kernel_spawn(pathbuf,
                                 (const char *const *)argv,
                                 (const char *const *)envp);
@@ -544,13 +720,13 @@ static long posix_spawn(long path, long argv, long envp, long stdin_fd, long std
             g_redirect[child][fd] = -1;
         }
         if (stdin_fd >= 0) {
-            int fd = pipe_dup_fd(child, process_current(), (int)stdin_fd);
+            int fd = spawn_dup_fd(child, parent, (int)stdin_fd);
             if (fd >= 0) {
                 g_redirect[child][0] = fd;
             }
         }
         if (stdout_fd >= 0) {
-            int fd = pipe_dup_fd(child, process_current(), (int)stdout_fd);
+            int fd = spawn_dup_fd(child, parent, (int)stdout_fd);
             if (fd >= 0) {
                 g_redirect[child][1] = fd;
                 g_redirect[child][2] = fd;
@@ -673,6 +849,7 @@ int posix_init(void) {
         for (int slot = 0; slot < OA_PIPE_SLOTS; slot++) {
             g_pipe_fds[pid][slot].used = 0;
         }
+        g_pipe_waits[pid].used = 0;
         for (int fd = 0; fd < 3; fd++) {
             g_redirect[pid][fd] = -1;
         }

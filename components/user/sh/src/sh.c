@@ -103,8 +103,8 @@ static long spawn_external(char **argv, int in_fd, int out_fd) {
     return pid;
 }
 
-static int run_external(char **argv) {
-    long pid = spawn_external(argv, -1, -1);
+static int run_external(char **argv, int in_fd, int out_fd) {
+    long pid = spawn_external(argv, in_fd, out_fd);
     if (pid < 0) {
         return 0;
     }
@@ -220,6 +220,35 @@ static int file_exists(const char *path) {
     return 1;
 }
 
+static int open_redirect_in(const char *path) {
+    if (!path) {
+        return -1;
+    }
+    int fd = (int)oa_syscall3(OA_SYS_OPEN, (long)path, OA_O_RDONLY, 0);
+    if (fd < 0) {
+        oa_puts("sh: cannot read ");
+        oa_puts(path);
+        oa_puts("\n");
+    }
+    return fd;
+}
+
+static int open_redirect_out(const char *path) {
+    if (!path) {
+        return -1;
+    }
+    int fd = (int)oa_syscall3(OA_SYS_OPEN,
+                              (long)path,
+                              OA_O_WRONLY | OA_O_CREAT | OA_O_TRUNC,
+                              0);
+    if (fd < 0) {
+        oa_puts("sh: cannot write ");
+        oa_puts(path);
+        oa_puts("\n");
+    }
+    return fd;
+}
+
 static void execute_line(char *line) {
     char *stages[4];
     int stage_count = split_pipes(line, stages, 4);
@@ -234,16 +263,26 @@ static void execute_line(char *line) {
         return;
     }
 
-    const char *redirect = 0;
+    const char *redirect_in = 0;
+    const char *redirect_out = 0;
+    int kept = 1;
     for (int i = 1; i < argc; i++) {
         if (oa_str_eq(argv[i], ">")) {
             if (i + 1 < argc) {
-                redirect = argv[i + 1];
+                redirect_out = argv[i + 1];
+                i++;
             }
-            argc = i;
-            break;
+        } else if (oa_str_eq(argv[i], "<")) {
+            if (i + 1 < argc) {
+                redirect_in = argv[i + 1];
+                i++;
+            }
+        } else {
+            argv[kept++] = argv[i];
         }
     }
+    argc = kept;
+    argv[argc] = 0;
 
     if (oa_str_eq(argv[0], "help")) {
         oa_puts("builtins: help echo pwd cd ls cat stat mkdir rm rmdir touch run exec pid exit\n");
@@ -253,12 +292,9 @@ static void execute_line(char *line) {
     }
     if (oa_str_eq(argv[0], "echo")) {
         int fd = 1;
-        if (redirect) {
-            fd = (int)oa_syscall3(OA_SYS_OPEN, (long)redirect, OA_O_WRONLY | OA_O_CREAT | OA_O_TRUNC, 0);
+        if (redirect_out) {
+            fd = open_redirect_out(redirect_out);
             if (fd < 0) {
-                oa_puts("sh: cannot write ");
-                oa_puts(redirect);
-                oa_puts("\n");
                 return;
             }
         }
@@ -299,7 +335,7 @@ static void execute_line(char *line) {
         list_dir(argc > 1 ? argv[1] : ".");
         return;
     }
-    if (oa_str_eq(argv[0], "cat")) {
+    if (oa_str_eq(argv[0], "cat") && !redirect_in && !redirect_out) {
         if (argc < 2) {
             oa_puts("cat: missing path\n");
             return;
@@ -374,7 +410,15 @@ static void execute_line(char *line) {
             oa_puts("run: missing path\n");
             return;
         }
-        (void)run_external(&argv[1]);
+        int in_fd = open_redirect_in(redirect_in);
+        int out_fd = open_redirect_out(redirect_out);
+        (void)run_external(&argv[1], in_fd, out_fd);
+        if (in_fd >= 0) {
+            oa_syscall(OA_SYS_CLOSE, in_fd);
+        }
+        if (out_fd >= 0) {
+            oa_syscall(OA_SYS_CLOSE, out_fd);
+        }
         return;
     }
     if (oa_str_eq(argv[0], "exec")) {
@@ -401,7 +445,15 @@ static void execute_line(char *line) {
         }
     }
 
-    (void)run_external(argv);
+    int in_fd = open_redirect_in(redirect_in);
+    int out_fd = open_redirect_out(redirect_out);
+    (void)run_external(argv, in_fd, out_fd);
+    if (in_fd >= 0) {
+        oa_syscall(OA_SYS_CLOSE, in_fd);
+    }
+    if (out_fd >= 0) {
+        oa_syscall(OA_SYS_CLOSE, out_fd);
+    }
 }
 
 int main(int argc, char **argv, char **envp) {

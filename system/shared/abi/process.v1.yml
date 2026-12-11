@@ -188,6 +188,14 @@ methods:
     side_effects: none
     errors: [OA_EINVAL]
 
+  - name: process_wake
+    summary: 把 blocked 进程重新标记为 runnable。
+    inputs:
+      - { name: pid, type: pid }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
 compatibility:
   abi: function-call
   languages: [c]

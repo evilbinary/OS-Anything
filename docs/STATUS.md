@@ -32,7 +32,8 @@
 | ext2 | `sh out/raspi5-qemu/0.1.0/qemu/image/run-qemu.sh` | 可写 ext2 挂载 `/ext2`；direct/单级间接块读取、创建/写入/unlink/mkdir/rmdir、`/ext2/PERSIST.BIN` 跨启动递增 |
 | shell / exec | `osa run --system raspi5-qemu` | PID 1 启动 `sh`，读 `/ext2/boot.sh`；`spawn` 从 ext2 加载 `/ext2/hello`（带 argv/envp），`wait` 回收 PID，脚本结束后进入 `oa>` |
 | argv / envp | boot script `args one two` | `argc 3`、`argv[1] one`、`argv[2] two`、`env PATH=/ext2` |
-| pipe | boot script `echo pipe works \| cat` | 16/16 断言；2 段 `pipe works`、3 段 `multi stage` 均通过 |
+| pipe | boot script `echo pipe works \| cat` | 17/17 断言；2 段 `pipe works`、3 段 `multi stage` 均通过；空/满时阻塞进程 |
+| redirect | boot script `args redir > /ext2/args.out` + `cat < /ext2/args.out` | 外部命令 `<`/`>` 文件重定向通过；`argv[1] redir` |
 | execve | interactive `exec /ext2/args` | 替换当前 shell 镜像，`argc 1`，退出后 `all processes exited` |
 | interactive shell | 串口输入 | `help/ls/pwd/exit` 已通过 QEMU stdin 验证；`/ext2/interactive` 可跳过 boot script |
 | repeat spawn | interactive `hello` x2 | 3 次 spawn（boot + 2 interactive）均返回 42，PID/aspace 可回收 |
@@ -64,11 +65,11 @@
 | 系统验证（C） | `osa verify-system out/learning-os/0.1.0/host/sim` | 2/2 组件，8/8 suites |
 | 系统验证（Rust） | `osa verify-system out/learning-os-rust/0.1.0/host/sim` | 2/2 组件，8/8 suites |
 | 一键系统 | `osa run --system learning-os` | compose --build + verify：2/2 组件，8/8 suites |
-| 一键镜像 | `osa run --system raspi5-qemu` | compose --build + QEMU：10/10 串口断言 |
+| 一键镜像 | `osa run --system raspi5-qemu` | compose --build + QEMU：17/17 串口断言 |
 | 全仓库回归 | `osa run --all` | 131/131 契约，4/4 host/qemu 系统；metal 目标跳过 |
-| 组件 ABI 验证 | `osa verify-component pmm` | `pmm.v1/abi` 5/5 + 镜像 10/10 |
+| 组件 ABI 验证 | `osa verify-component pmm` | `pmm.v1/abi` 5/5 + 镜像 17/17 |
 | 组件教学验证 | `osa verify-component sched` | `sched.v1/abi` + teaching 4/4 suites |
-| 镜像验证 | `osa verify-image out/raspi5-qemu/0.1.0/qemu/image` | 10/10 串口断言，日志 `verify-image.log` |
+| 镜像验证 | `osa verify-image out/raspi5-qemu/0.1.0/qemu/image` | 17/17 串口断言，日志 `verify-image.log` |
 | C/Rust 对比 | `osa compare ... --component sched --workload bursty` | 所有指标 delta 0 |
 | baseline 构建 | `osa compose learning-os --build --implementation baseline` | `sim-baseline/`，built 2 |
 | baseline vs default | `osa compare .../sim-baseline .../sim --component sched --workload bursty` | `max_wait 32 -> 7` |
@@ -138,8 +139,8 @@ python -m osa explain --json
 - `loader-elf` 只处理 PT_LOAD，没有动态链接、重定位和权限分离；`spawn`/`execve` 已支持 argv/envp。
 - `aspace-arm64` 已支持 per-process TTBR0、独立 2 MiB 代码/栈/数据块和 0x48600000 的 4K mmap 区；进程退出并切换后回收 aspace 和块。
 - `posix_wait` 已支持阻塞等待和 exit code 回收；还没有 `fork`、孤儿进程 reparent。
-- `sh` 已支持 `help/echo/pwd/cd/ls/cat/stat/mkdir/rm/rmdir/touch/run/exec/pid/exit` 和 `cmd1 | cmd2`（外部命令）；没有通配符和完整重定向（只支持 `echo > file`）。
-- 管道是 512B 环形缓冲 + 非阻塞 EAGAIN；`cat`/`echo` 在用户态重试，还没有阻塞唤醒和 SIGPIPE。
+- `sh` 已支持 `help/echo/pwd/cd/ls/cat/stat/mkdir/rm/rmdir/touch/run/exec/pid/exit`、`cmd1 | cmd2`（外部命令）和外部命令 `<`/`>` 文件重定向；没有通配符。
+- 管道是 512B 环形缓冲，空/满时阻塞进程并在对端操作后唤醒；还没有 `SIGPIPE` 和阻塞写拆分（单次写入最多 512B，超出由用户态重试）。
 - `components/user/` 已收纳 `userlib`（EL0 syscall/libc）、`sh`、`args`、`hello`、`echo`、`cat`；`userlib` 提供 `crt0.S`/`user.ld`。
 - `vfs` 是可写内存 ramfs（24 个节点、单文件 1 KiB），支持目录/per-process 路径 cwd+fd/O_CREAT/O_TRUNC/O_APPEND/O_EXCL/lseek/stat/readdir/rmdir；`oafs` 把整棵 VFS 树快照持久化到磁盘；`oafs2`、`fat32`、`ext2` 都是可写磁盘文件系统，分别挂到 `/mnt`、`/fat`、`/ext2`。
 - `usercopy` 只校验 0x48000000–0x48800000 的固定用户区；还没有 per-page 权限校验和按需分页。

@@ -36,6 +36,7 @@ verify:
     - "env PATH=/ext2"
     - "pipe works"
     - "multi stage"
+    - "argv[1] redir"
     - "[sh] ready"
     - "oa>"
 
@@ -90,6 +91,8 @@ build:
         args one two
         echo pipe works | cat
         echo multi stage | cat | cat
+        args redir > /ext2/args.out
+        cat < /ext2/args.out
         ls /ext2
         cat /ext2/hello.txt
         echo shell says hi > /ext2/shell.txt

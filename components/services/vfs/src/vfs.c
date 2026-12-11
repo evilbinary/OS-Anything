@@ -1142,6 +1142,21 @@ int vfs_close(int pid, int fd) {
     return 0;
 }
 
+int vfs_dup(int src_pid, int dst_pid, int fd) {
+    if (!valid_pid(src_pid) || !valid_pid(dst_pid) ||
+        fd < OA_VFS_FD_FIRST || fd >= OA_VFS_MAX_FDS ||
+        !g_fds[src_pid][fd].used) {
+        return -9;
+    }
+    for (int dst = OA_VFS_FD_FIRST; dst < OA_VFS_MAX_FDS; dst++) {
+        if (!g_fds[dst_pid][dst].used) {
+            g_fds[dst_pid][dst] = g_fds[src_pid][fd];
+            return dst;
+        }
+    }
+    return -24;
+}
+
 int vfs_process_cleanup(int pid) {
     if (!valid_pid(pid)) {
         return -22;
