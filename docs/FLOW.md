@@ -41,12 +41,15 @@ out/<system>/<version>/<target>/                             │
 ### 1.1 发现
 
 ```bash
-osa list
+osa seeds
 # sched    调度        easy/medium/hard   provides sched.v1
 # paging   页面置换    easy/medium/hard   provides vm.paging.v1
+
+osa component sched
+# 查看单个组件的描述、实现、接口与教学概念
 ```
 
-`osa list` 读 `components/*/component.yml` 里有 `teaching` 的组件；v0.5 以后也会读 Hub。
+`osa seeds` 只读 `components/*/component.yml` 里有 `teaching` 的组件；`osa list` / `osa components` 列出完整目录。v0.5 以后也会读 Hub。
 
 ### 1.2 初始化
 
@@ -235,6 +238,9 @@ osa compose profiles/learning-os/system.yml --build
 ### 2.3 跑起来
 
 ```bash
+# 一条命令：compose --build + verify
+osa run --system learning-os
+
 osa run-system out/learning-os/0.1.0/host/sim
 # 或：osa run-system out/learning-os/0.1.0/host --component sched --workload bursty
 

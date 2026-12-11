@@ -12,7 +12,6 @@ status: experimental
 description: "UEFI PE/COFF 入口，从固件接管并进入内核；已有 x86_64 最小实现。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: MIT
-
 language: c
 targets: [qemu, metal]
 toolchains: [native]

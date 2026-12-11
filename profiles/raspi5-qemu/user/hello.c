@@ -104,7 +104,10 @@ static const char msg_ext2_hello[] = "[worker] ext2 hello: ";
 static const char msg_ext2_big[] = "[worker] ext2 big: ";
 static const char msg_ext2_big_size[] = "[worker] ext2 big size ";
 static const char msg_ext2_entry[] = "[worker] ext2 entry ";
-static const char msg_ext2_write[] = "[worker] ext2 write ";
+static const char msg_ext2_note[] = "[worker] ext2 note: ";
+static const char msg_ext2_persist[] = "[worker] ext2 persist ";
+static const char msg_ext2_unlink[] = "[worker] ext2 unlink ";
+static const char msg_ext2_mkdir[] = "[worker] ext2 mkdir ";
 static const char msg_mnt_mkdir[] = "[worker] mnt mkdir ";
 static const char msg_mnt_dirtype[] = " type ";
 static const char msg_mnt_rmdir[] = " rmdir ";
@@ -575,9 +578,58 @@ void _start(void) {
         }
         oa_syscall(5, extdir);
     }
-    long extw = oa_syscall3(3, (long)"/ext2/new.txt", 2 | 64 | 512, 0);
-    oa_syscall3(1, 1, (long)msg_ext2_write, sizeof(msg_ext2_write) - 1);
-    print_num(extw);
+    long extw = oa_syscall3(3, (long)"/ext2/NOTE.TXT", 2 | 64 | 512, 0);
+    if (extw >= 3) {
+        oa_syscall3(1, extw, (long)"ext2 writable\n", 14);
+        oa_syscall3(8, extw, 0, 0);
+        char ewbuf[64];
+        long ewn = oa_syscall3(4, extw, (long)ewbuf, 63);
+        if (ewn > 0) {
+            oa_syscall3(1, 1, (long)msg_ext2_note, sizeof(msg_ext2_note) - 1);
+            oa_syscall3(1, 1, (long)ewbuf, ewn);
+        }
+        oa_syscall(5, extw);
+    }
+
+    long eun = oa_syscall(10, (long)"/ext2/NOTE.TXT");
+    oa_stat_t egst;
+    long eg = oa_syscall3(12, (long)"/ext2/NOTE.TXT", (long)&egst, 0);
+    oa_syscall3(1, 1, (long)msg_ext2_unlink, sizeof(msg_ext2_unlink) - 1);
+    print_num(eun);
+    oa_syscall3(1, 1, (long)msg_mnt_gone, sizeof(msg_mnt_gone) - 1);
+    print_num(eg);
+    oa_syscall3(1, 1, (long)"\n", 1);
+
+    long epf = oa_syscall3(3, (long)"/ext2/PERSIST.BIN", 2 | 64, 0);
+    if (epf >= 3) {
+        unsigned int ecount = 0;
+        long epn = oa_syscall3(4, epf, (long)&ecount, 4);
+        if (epn != 4) {
+            ecount = 0;
+        }
+        ecount++;
+        oa_syscall3(8, epf, 0, 0);
+        oa_syscall3(1, epf, (long)&ecount, 4);
+        oa_syscall(5, epf);
+        oa_syscall3(1, 1, (long)msg_ext2_persist, sizeof(msg_ext2_persist) - 1);
+        print_num(ecount);
+        oa_syscall3(1, 1, (long)"\n", 1);
+    }
+
+    long emk = oa_syscall(11, (long)"/ext2/DIR");
+    oa_stat_t edst;
+    oa_syscall3(12, (long)"/ext2/DIR", (long)&edst, 0);
+    long erm = oa_syscall(14, (long)"/ext2/DIR");
+    oa_stat_t edg;
+    long edgv = oa_syscall3(12, (long)"/ext2/DIR", (long)&edg, 0);
+    oa_syscall3(1, 1, (long)msg_ext2_mkdir, sizeof(msg_ext2_mkdir) - 1);
+    print_num(emk);
+    oa_syscall3(1, 1, (long)msg_mnt_dirtype, sizeof(msg_mnt_dirtype) - 1);
+    print_num((long)edst.type);
+    oa_syscall3(1, 1, (long)msg_mnt_rmdir, sizeof(msg_mnt_rmdir) - 1);
+    print_num(erm);
+    oa_syscall3(1, 1, (long)msg_mnt_gone, sizeof(msg_mnt_gone) - 1);
+    print_num(edgv);
     oa_syscall3(1, 1, (long)"\n", 1);
 
     long va = oa_syscall(9, 0);

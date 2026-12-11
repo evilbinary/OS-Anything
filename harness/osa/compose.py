@@ -20,6 +20,45 @@ def _split_ref(ref: str):
     return name, version
 
 
+def _check_test_policy(root: Path, system: dict, plan_components: dict) -> dict | None:
+    verify = system.get("verify") or {}
+    kind = verify.get("kind")
+    if kind not in ("sim", "image"):
+        return util.fail(
+            "compose",
+            "OA_TEST_REQUIRED",
+            f"system {system.get('metadata', {}).get('name')} has no verify.kind",
+            "add verify: { kind: sim } or verify: { kind: image, expect: [...] }",
+        )
+    if kind == "image" and not verify.get("expect"):
+        return util.fail(
+            "compose",
+            "OA_TEST_REQUIRED",
+            "image system verify.expect is empty",
+            "add expected serial output patterns",
+        )
+
+    teachable = 0
+    for slot, info in plan_components.items():
+        component_id = Path(info["source"]).name
+        try:
+            component = spec.load_component(root, component_id)
+        except Exception as exc:
+            return util.fail("compose", "OA_TEST_REQUIRED", str(exc))
+        teaching_verify = (component.get("teaching") or {}).get("verify") or {}
+        if teaching_verify.get("suites"):
+            teachable += 1
+
+    if kind == "sim" and teachable == 0:
+        return util.fail(
+            "compose",
+            "OA_TEST_REQUIRED",
+            "sim system selects no component with teaching.verify",
+            "add a teachable component or use an image system",
+        )
+    return None
+
+
 def compose(
     root: Path,
     system_path: Path,
@@ -268,6 +307,10 @@ def compose(
             "unresolved interface requirements: " + "; ".join(missing),
             "add a component that provides the missing interface",
         )
+
+    test_error = _check_test_policy(root, system, plan_components)
+    if test_error is not None:
+        return test_error
 
     out_dir = root / "out" / name / version / target
     if persist:

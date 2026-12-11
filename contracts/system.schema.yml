@@ -15,6 +15,7 @@ required:
   - metadata
   - family
   - target
+  - verify
 properties:
   apiVersion:
     const: osa/v0
@@ -45,6 +46,20 @@ properties:
     type: string
   target:
     enum: [host, qemu, metal]
+  verify:
+    type: object
+    additionalProperties: false
+    required: [kind]
+    properties:
+      kind:
+        enum: [sim, image]
+      timeout:
+        type: integer
+        minimum: 1
+      expect:
+        type: array
+        items:
+          type: string
   platform:
     type: string
     description: system/platforms/<id>/platform.yml 的 id。

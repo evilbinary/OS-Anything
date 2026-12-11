@@ -8,7 +8,7 @@ kind: Interface
 id: ext2.v1
 version: 1.0.0
 status: draft
-summary: ext2 只读文件系统解析（direct + 单级间接块），挂载到 /ext2。
+summary: ext2 文件系统（direct + 单级间接块），支持读写、创建、删除和目录操作，挂载到 /ext2。
 author: "evilbinary <rootntsd@gmail.com>"
 license: MIT
 
@@ -40,8 +40,19 @@ methods:
     side_effects: none
     errors: [OA_EINVAL, OA_NOT_FOUND]
 
+  - name: ext2_lookup_parent
+    summary: 把绝对路径拆成父目录 inode 和最后一段名字。
+    inputs:
+      - { name: path, type: "const char *" }
+      - { name: parent, type: "int *" }
+      - { name: name, type: "char *" }
+      - { name: len, type: "unsigned long" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_NOT_FOUND, OA_ERANGE]
+
   - name: ext2_read
-    summary: 从 inode 的 direct blocks 读取文件内容。
+    summary: 从 inode 的 direct/单级间接块读取文件内容。
     inputs:
       - { name: ino, type: i32 }
       - { name: offset, type: "unsigned long" }
@@ -50,6 +61,62 @@ methods:
     output: long
     side_effects: none
     errors: [OA_EINVAL, OA_EISDIR]
+
+  - name: ext2_write
+    summary: 写入文件；按需分配 direct/间接块并更新 inode。
+    inputs:
+      - { name: ino, type: i32 }
+      - { name: offset, type: "unsigned long" }
+      - { name: buf, type: "const void *" }
+      - { name: len, type: "unsigned long" }
+    output: long
+    side_effects: irreversible
+    errors: [OA_EINVAL, OA_EISDIR, OA_ENOSPC]
+
+  - name: ext2_truncate
+    summary: 把文件截断到 size；size=0 时释放 direct/间接块。
+    inputs:
+      - { name: ino, type: i32 }
+      - { name: size, type: "unsigned long" }
+    output: i32
+    side_effects: irreversible
+    errors: [OA_EINVAL, OA_EISDIR]
+
+  - name: ext2_create_file
+    summary: 在父目录创建普通文件，返回 inode。
+    inputs:
+      - { name: parent, type: i32 }
+      - { name: name, type: "const char *" }
+    output: i32
+    side_effects: irreversible
+    errors: [OA_EINVAL, OA_EEXIST, OA_ENOSPC]
+
+  - name: ext2_mkdir
+    summary: 在父目录创建子目录，返回 inode。
+    inputs:
+      - { name: parent, type: i32 }
+      - { name: name, type: "const char *" }
+    output: i32
+    side_effects: irreversible
+    errors: [OA_EINVAL, OA_EEXIST, OA_ENOSPC]
+
+  - name: ext2_unlink
+    summary: 删除普通文件并释放 inode/块。
+    inputs:
+      - { name: parent, type: i32 }
+      - { name: name, type: "const char *" }
+    output: i32
+    side_effects: irreversible
+    errors: [OA_EINVAL, OA_NOT_FOUND, OA_EISDIR]
+
+  - name: ext2_rmdir
+    summary: 删除空目录并释放 inode/块。
+    inputs:
+      - { name: parent, type: i32 }
+      - { name: name, type: "const char *" }
+    output: i32
+    side_effects: irreversible
+    errors: [OA_EINVAL, OA_NOT_FOUND, OA_ENOTEMPTY]
 
   - name: ext2_readdir
     summary: 读取目录第 index 个条目。

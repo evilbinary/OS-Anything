@@ -12,7 +12,6 @@ status: experimental
 description: "OA-FS 存储服务：VFS 快照持久化（oafs.v1）和可写 OA-FS v2 磁盘文件系统（oafs2.v1）。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: MIT
-
 language: c
 targets: [qemu]
 toolchains: [aarch64-none-elf]

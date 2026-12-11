@@ -46,7 +46,7 @@ def verify(project: Path) -> dict:
             "verify",
             "OA_NOT_TEACHABLE",
             f"component {component_id} has no teaching section",
-            "run `osa components` to find teachable components",
+            "run `osa seeds` to find teachable components",
         )
     binary = runner.resolve_binary(project)
     if binary is None:

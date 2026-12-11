@@ -16,9 +16,10 @@
 
 | 组 | 命令 | 说明 |
 |---|---|---|
-| 发现 | `osa components` / `osa list` / `osa info <id>` / `osa toolchains` / `osa interfaces` | 本地组件 + toolchains + ABI +（以后）hub |
+| 发现 | `osa list` / `osa components` / `osa component <id>` / `osa show <id>` / `osa seeds` / `osa toolchains` / `osa interfaces` | 完整目录（含描述）、单组件详情、教学种子、toolchains、ABI |
 | 初始化 | `osa init <id> --dir <path> --toolchain <id>` | 复制可教学组件、写 `.osa/state.yml` |
 | 循环 | `osa build` / `run` / `verify` | 构建、运行、验证 |
+| 一键系统 | `osa run --system <profile>` / `osa run --all` | 解析 + 构建 + 运行/验证；`--all` 先校验全部契约，再跑 host/qemu profile |
 | 系统运行 | `osa run-system <sim-dir>` | 读 `sim/manifest.yml`，跑构建好的组件 |
 | 系统验证 | `osa verify-system <sim-dir>` | 对构建好的组件跑完整 teaching verify suites |
 | 教学 | `osa status` / `hint` / `explain` / `tutor` | 进度、提示、复盘、差异提问 |

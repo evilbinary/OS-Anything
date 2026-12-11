@@ -12,7 +12,6 @@ status: experimental
 description: "最小 POSIX personality：open/read/write/lseek/mkdir/unlink/rmdir/stat/getdents/chdir/getcwd/wait/mmap/getpid/exit。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: MIT
-
 language: c
 targets: [qemu, metal]
 toolchains: [aarch64-none-elf]

@@ -41,11 +41,15 @@ static unsigned int g_inodes_count;
 static unsigned int g_inodes_per_group;
 static unsigned int g_blocks_count;
 static unsigned int g_block_size;
+static unsigned int g_block_bitmap_block;
+static unsigned int g_inode_bitmap_block;
+static unsigned int g_first_ino = 11;
 static unsigned char g_super[1024];
 static unsigned char g_sector[EXT2_SECTOR_SIZE] __attribute__((aligned(16)));
 static unsigned char g_block[EXT2_MAX_BLOCK] __attribute__((aligned(16)));
 
 int strcmp(const char *a, const char *b);
+void *memset(void *s, int c, unsigned long n);
 void *memcpy(void *dst, const void *src, unsigned long n);
 
 static unsigned int rd16(const unsigned char *p) {
@@ -103,6 +107,92 @@ static int read_inode(int ino, ext2_inode_t *out) {
     return 0;
 }
 
+static int write_inode(int ino, const ext2_inode_t *inode) {
+    if (ino < 1 || (unsigned int)ino > g_inodes_count) {
+        return -22;
+    }
+    unsigned long offset = (unsigned long)(ino - 1) * g_inode_size;
+    unsigned long lba = g_inode_table_lba + offset / EXT2_SECTOR_SIZE;
+    unsigned long within = offset % EXT2_SECTOR_SIZE;
+    if (block_read(lba, 1, g_sector) != 0) {
+        return -5;
+    }
+    memcpy(g_sector + within, inode, sizeof(ext2_inode_t));
+    return block_write(lba, 1, g_sector);
+}
+
+static int write_block(unsigned int block, const unsigned char *data) {
+    if (block >= g_blocks_count) {
+        return -22;
+    }
+    unsigned int sectors = g_block_size / EXT2_SECTOR_SIZE;
+    unsigned long lba = EXT2_BASE_LBA + (unsigned long)block * sectors;
+    for (unsigned int i = 0; i < sectors; i++) {
+        if (block_write(lba + i, 1, data + i * EXT2_SECTOR_SIZE) != 0) {
+            return -5;
+        }
+    }
+    return 0;
+}
+
+static int bitmap_alloc(unsigned int bitmap_block, unsigned int start,
+                        unsigned int count, unsigned int *out) {
+    if (read_block(bitmap_block, g_block) != 0) {
+        return -5;
+    }
+    for (unsigned int bit = start; bit < start + count; bit++) {
+        if ((g_block[bit / 8] & (1U << (bit % 8))) == 0) {
+            g_block[bit / 8] |= (unsigned char)(1U << (bit % 8));
+            if (write_block(bitmap_block, g_block) != 0) {
+                return -5;
+            }
+            *out = bit;
+            return 0;
+        }
+    }
+    return -28;
+}
+
+static int bitmap_free(unsigned int bitmap_block, unsigned int bit) {
+    if (read_block(bitmap_block, g_block) != 0) {
+        return -5;
+    }
+    g_block[bit / 8] &= (unsigned char)~(1U << (bit % 8));
+    return write_block(bitmap_block, g_block);
+}
+
+static int alloc_block(unsigned int *out) {
+    return bitmap_alloc(g_block_bitmap_block, 0, g_blocks_count, out);
+}
+
+static int free_block(unsigned int block) {
+    if (block == 0 || block >= g_blocks_count) {
+        return -22;
+    }
+    return bitmap_free(g_block_bitmap_block, block);
+}
+
+static int alloc_inode(unsigned int *out) {
+    if (g_first_ino < 1 || g_first_ino > g_inodes_count) {
+        return -28;
+    }
+    unsigned int bit = 0;
+    int rc = bitmap_alloc(g_inode_bitmap_block, g_first_ino - 1,
+                          g_inodes_count - (g_first_ino - 1), &bit);
+    if (rc < 0) {
+        return rc;
+    }
+    *out = bit + 1;
+    return 0;
+}
+
+static int free_inode(unsigned int ino) {
+    if (ino < 1 || ino > g_inodes_count) {
+        return -22;
+    }
+    return bitmap_free(g_inode_bitmap_block, ino - 1);
+}
+
 static int is_dir(const ext2_inode_t *inode) {
     return (inode->mode & 0xF000) == 0x4000;
 }
@@ -148,6 +238,106 @@ static int dir_find(int ino, const char *name, int *child, int *child_type) {
                 *child = (int)entry_ino;
                 *child_type = (int)entry_type;
                 return 0;
+            }
+            offset += rec_len;
+        }
+    }
+    return -2;
+}
+
+static int dir_add(int parent, const char *name, int ino, int type) {
+    ext2_inode_t dir;
+    int rc = read_inode(parent, &dir);
+    if (rc < 0) {
+        return rc;
+    }
+    if (!is_dir(&dir)) {
+        return -20;
+    }
+    unsigned int name_len = 0;
+    while (name[name_len]) {
+        name_len++;
+    }
+    unsigned int needed = (8 + name_len + 3) & ~3U;
+
+    for (int b = 0; b < 12; b++) {
+        unsigned int block = dir.block[b];
+        if (block == 0) {
+            break;
+        }
+        if (read_block(block, g_block) != 0) {
+            return -5;
+        }
+        unsigned int offset = 0;
+        while (offset + 8 <= g_block_size) {
+            unsigned int rec_len = rd16(g_block + offset + 4);
+            unsigned int entry_name_len = g_block[offset + 6];
+            if (rec_len == 0) {
+                break;
+            }
+            unsigned int actual = (8 + entry_name_len + 3) & ~3U;
+            if (rec_len >= actual + needed) {
+                g_block[offset + 4] = (unsigned char)(actual & 0xFF);
+                g_block[offset + 5] = (unsigned char)(actual >> 8);
+                unsigned int new_off = offset + actual;
+                unsigned int new_rec = rec_len - actual;
+                g_block[new_off + 0] = (unsigned char)(ino & 0xFF);
+                g_block[new_off + 1] = (unsigned char)((ino >> 8) & 0xFF);
+                g_block[new_off + 2] = (unsigned char)((ino >> 16) & 0xFF);
+                g_block[new_off + 3] = (unsigned char)((ino >> 24) & 0xFF);
+                g_block[new_off + 4] = (unsigned char)(new_rec & 0xFF);
+                g_block[new_off + 5] = (unsigned char)(new_rec >> 8);
+                g_block[new_off + 6] = (unsigned char)name_len;
+                g_block[new_off + 7] = (unsigned char)type;
+                for (unsigned int i = 0; i < name_len; i++) {
+                    g_block[new_off + 8 + i] = (unsigned char)name[i];
+                }
+                return write_block(block, g_block);
+            }
+            offset += rec_len;
+        }
+    }
+    return -28;
+}
+
+static int dir_remove(int parent, const char *name) {
+    ext2_inode_t dir;
+    int rc = read_inode(parent, &dir);
+    if (rc < 0) {
+        return rc;
+    }
+    if (!is_dir(&dir)) {
+        return -20;
+    }
+    unsigned int name_len = 0;
+    while (name[name_len]) {
+        name_len++;
+    }
+
+    for (int b = 0; b < 12; b++) {
+        unsigned int block = dir.block[b];
+        if (block == 0) {
+            break;
+        }
+        if (read_block(block, g_block) != 0) {
+            return -5;
+        }
+        unsigned int offset = 0;
+        while (offset + 8 <= g_block_size) {
+            unsigned int entry_ino = rd32(g_block + offset);
+            unsigned int rec_len = rd16(g_block + offset + 4);
+            unsigned int entry_name_len = g_block[offset + 6];
+            if (rec_len == 0) {
+                break;
+            }
+            if (entry_ino != 0 && entry_name_len == name_len &&
+                text_equal_n((const char *)g_block + offset + 8, name,
+                             name_len)) {
+                g_block[offset + 0] = 0;
+                g_block[offset + 1] = 0;
+                g_block[offset + 2] = 0;
+                g_block[offset + 3] = 0;
+                return write_block(block, g_block);
             }
             offset += rec_len;
         }
@@ -201,7 +391,13 @@ int ext2_mount(void) {
     if (block_read(gd_lba, 1, g_sector) != 0) {
         return -5;
     }
+    g_block_bitmap_block = rd32(g_sector + 0);
+    g_inode_bitmap_block = rd32(g_sector + 4);
     unsigned int inode_table = rd32(g_sector + 8);
+    g_first_ino = rd32(g_super + 84);
+    if (g_first_ino < 1 || g_first_ino > g_inodes_count) {
+        g_first_ino = 11;
+    }
     g_inode_table_lba = EXT2_BASE_LBA +
                         inode_table * (g_block_size / EXT2_SECTOR_SIZE);
     g_ready = 1;
@@ -238,6 +434,475 @@ int ext2_lookup(const char *path) {
         }
         cur = child;
     }
+}
+
+static void put_dirent(unsigned char *buf, unsigned int offset, int ino,
+                       const char *name, unsigned int name_len,
+                       unsigned int type, unsigned int rec_len) {
+    buf[offset + 0] = (unsigned char)(ino & 0xFF);
+    buf[offset + 1] = (unsigned char)((ino >> 8) & 0xFF);
+    buf[offset + 2] = (unsigned char)((ino >> 16) & 0xFF);
+    buf[offset + 3] = (unsigned char)((ino >> 24) & 0xFF);
+    buf[offset + 4] = (unsigned char)(rec_len & 0xFF);
+    buf[offset + 5] = (unsigned char)((rec_len >> 8) & 0xFF);
+    buf[offset + 6] = (unsigned char)name_len;
+    buf[offset + 7] = (unsigned char)type;
+    for (unsigned int i = 0; i < name_len; i++) {
+        buf[offset + 8 + i] = (unsigned char)name[i];
+    }
+}
+
+static int init_dir_block(unsigned int block, int self, int parent) {
+    unsigned char *buf = g_block;
+    for (unsigned int i = 0; i < g_block_size; i++) {
+        buf[i] = 0;
+    }
+    put_dirent(buf, 0, self, ".", 1, 2, 12);
+    put_dirent(buf, 12, parent, "..", 2, 2, 12);
+    put_dirent(buf, 24, 0, "", 0, 0, g_block_size - 24);
+    return write_block(block, buf);
+}
+
+static int release_blocks(ext2_inode_t *inode) {
+    if (inode->block[13] != 0 || inode->block[14] != 0) {
+        return -38;
+    }
+    for (int i = 0; i < 12; i++) {
+        if (inode->block[i] != 0) {
+            int rc = free_block(inode->block[i]);
+            if (rc < 0) {
+                return rc;
+            }
+        }
+    }
+    if (inode->block[12] != 0) {
+        if (read_block(inode->block[12], g_block) != 0) {
+            return -5;
+        }
+        unsigned int count = g_block_size / 4;
+        for (unsigned int i = 0; i < count; i++) {
+            unsigned int block = rd32(g_block + i * 4);
+            if (block != 0) {
+                int rc = free_block(block);
+                if (rc < 0) {
+                    return rc;
+                }
+            }
+        }
+        int rc = free_block(inode->block[12]);
+        if (rc < 0) {
+            return rc;
+        }
+    }
+    for (int i = 0; i < 15; i++) {
+        inode->block[i] = 0;
+    }
+    inode->blocks = 0;
+    return 0;
+}
+
+static int create_node(int parent, const char *name, int type, int *ino_out) {
+    ext2_inode_t dir;
+    int rc = read_inode(parent, &dir);
+    if (rc < 0) {
+        return rc;
+    }
+    if (!is_dir(&dir) || !name || !name[0]) {
+        return -22;
+    }
+    int existing = -1;
+    int existing_type = 0;
+    if (dir_find(parent, name, &existing, &existing_type) == 0) {
+        return -17;
+    }
+
+    unsigned int ino = 0;
+    rc = alloc_inode(&ino);
+    if (rc < 0) {
+        return rc;
+    }
+    unsigned int block = 0;
+    rc = alloc_block(&block);
+    if (rc < 0) {
+        free_inode(ino);
+        return rc;
+    }
+    if (type == OA_EXT2_TYPE_DIR) {
+        rc = init_dir_block(block, (int)ino, parent);
+    } else {
+        memset(g_block, 0, g_block_size);
+        rc = write_block(block, g_block);
+    }
+    if (rc < 0) {
+        free_block(block);
+        free_inode(ino);
+        return rc;
+    }
+
+    ext2_inode_t node;
+    unsigned char *raw = (unsigned char *)&node;
+    for (unsigned int i = 0; i < sizeof(node); i++) {
+        raw[i] = 0;
+    }
+    node.mode = (unsigned short)(type == OA_EXT2_TYPE_DIR ? 0x41ED : 0x81A4);
+    node.size = type == OA_EXT2_TYPE_DIR ? g_block_size : 0;
+    node.links = type == OA_EXT2_TYPE_DIR ? 2 : 1;
+    node.blocks = g_block_size / EXT2_SECTOR_SIZE;
+    node.block[0] = block;
+    rc = write_inode((int)ino, &node);
+    if (rc < 0) {
+        free_block(block);
+        free_inode(ino);
+        return rc;
+    }
+    rc = dir_add(parent, name, (int)ino, type);
+    if (rc < 0) {
+        free_block(block);
+        free_inode(ino);
+        return rc;
+    }
+    *ino_out = (int)ino;
+    return 0;
+}
+
+int ext2_lookup_parent(const char *path, int *parent, char *name,
+                       unsigned long len) {
+    if (!g_ready || !path || path[0] != '/' || !parent || !name || len == 0) {
+        return -22;
+    }
+    unsigned long path_len = 0;
+    while (path[path_len]) {
+        path_len++;
+    }
+    int slash = -1;
+    for (unsigned long i = 0; i < path_len; i++) {
+        if (path[i] == '/') {
+            slash = (int)i;
+        }
+    }
+    if (slash < 0 || (unsigned long)slash + 1 >= path_len) {
+        return -22;
+    }
+    const char *leaf = path + slash + 1;
+    unsigned long leaf_len = path_len - (unsigned long)slash - 1;
+    if (leaf_len + 1 > len) {
+        return -36;
+    }
+    memcpy(name, leaf, leaf_len);
+    name[leaf_len] = 0;
+
+    char parent_path[160];
+    if (slash == 0) {
+        parent_path[0] = '/';
+        parent_path[1] = 0;
+    } else {
+        if ((unsigned long)slash >= sizeof(parent_path)) {
+            return -36;
+        }
+        memcpy(parent_path, path, (unsigned long)slash);
+        parent_path[slash] = 0;
+    }
+    int ino = ext2_lookup(parent_path);
+    if (ino < 0) {
+        return ino;
+    }
+    *parent = ino;
+    return 0;
+}
+
+static int ensure_block(ext2_inode_t *inode, unsigned int index,
+                        unsigned int *out) {
+    if (index < 12) {
+        if (inode->block[index] == 0) {
+            unsigned int block = 0;
+            int rc = alloc_block(&block);
+            if (rc < 0) {
+                return rc;
+            }
+            memset(g_block, 0, g_block_size);
+            rc = write_block(block, g_block);
+            if (rc < 0) {
+                free_block(block);
+                return rc;
+            }
+            inode->block[index] = block;
+        }
+        *out = inode->block[index];
+        return 0;
+    }
+    unsigned int per_block = g_block_size / 4;
+    if (index >= 12 + per_block) {
+        return -38;
+    }
+    if (inode->block[12] == 0) {
+        unsigned int block = 0;
+        int rc = alloc_block(&block);
+        if (rc < 0) {
+            return rc;
+        }
+        memset(g_block, 0, g_block_size);
+        rc = write_block(block, g_block);
+        if (rc < 0) {
+            free_block(block);
+            return rc;
+        }
+        inode->block[12] = block;
+    }
+    if (read_block(inode->block[12], g_block) != 0) {
+        return -5;
+    }
+    unsigned int at = (index - 12) * 4;
+    unsigned int block = rd32(g_block + at);
+    if (block == 0) {
+        int rc = alloc_block(&block);
+        if (rc < 0) {
+            return rc;
+        }
+        memset(g_block, 0, g_block_size);
+        rc = write_block(block, g_block);
+        if (rc < 0) {
+            free_block(block);
+            return rc;
+        }
+        g_block[at + 0] = (unsigned char)(block & 0xFF);
+        g_block[at + 1] = (unsigned char)((block >> 8) & 0xFF);
+        g_block[at + 2] = (unsigned char)((block >> 16) & 0xFF);
+        g_block[at + 3] = (unsigned char)((block >> 24) & 0xFF);
+        if (write_block(inode->block[12], g_block) != 0) {
+            return -5;
+        }
+    }
+    *out = block;
+    return 0;
+}
+
+long ext2_write(int ino, unsigned long offset, const void *buf,
+                unsigned long len) {
+    if (!g_ready || (!buf && len)) {
+        return -22;
+    }
+    if (len == 0) {
+        return 0;
+    }
+    ext2_inode_t node;
+    int rc = read_inode(ino, &node);
+    if (rc < 0) {
+        return rc;
+    }
+    if (!is_file(&node)) {
+        return -21;
+    }
+    if (offset + len < offset) {
+        return -22;
+    }
+    unsigned long end = offset + len;
+    unsigned int needed = (unsigned int)((end + g_block_size - 1) /
+                                         g_block_size);
+    if (needed > 12 + g_block_size / 4) {
+        return -38;
+    }
+    for (unsigned int i = 0; i < needed; i++) {
+        unsigned int block = 0;
+        rc = ensure_block(&node, i, &block);
+        if (rc < 0) {
+            return rc;
+        }
+    }
+
+    for (unsigned long pos = node.size; pos < offset;) {
+        unsigned int index = (unsigned int)(pos / g_block_size);
+        unsigned int block = 0;
+        rc = ensure_block(&node, index, &block);
+        if (rc < 0) {
+            return rc;
+        }
+        unsigned int within = (unsigned int)(pos % g_block_size);
+        unsigned int chunk = g_block_size - within;
+        if (chunk > offset - pos) {
+            chunk = offset - pos;
+        }
+        if (read_block(block, g_block) != 0) {
+            return -5;
+        }
+        memset(g_block + within, 0, chunk);
+        if (write_block(block, g_block) != 0) {
+            return -5;
+        }
+        pos += chunk;
+    }
+
+    unsigned long done = 0;
+    while (done < len) {
+        unsigned long pos = offset + done;
+        unsigned int index = (unsigned int)(pos / g_block_size);
+        unsigned int block = 0;
+        rc = ensure_block(&node, index, &block);
+        if (rc < 0) {
+            return rc;
+        }
+        unsigned int within = (unsigned int)(pos % g_block_size);
+        unsigned int chunk = g_block_size - within;
+        if (chunk > len - done) {
+            chunk = len - done;
+        }
+        if (read_block(block, g_block) != 0) {
+            return -5;
+        }
+        memcpy(g_block + within, (const unsigned char *)buf + done, chunk);
+        if (write_block(block, g_block) != 0) {
+            return -5;
+        }
+        done += chunk;
+    }
+
+    if (end > node.size) {
+        node.size = (unsigned int)end;
+    }
+    unsigned int data_blocks = 0;
+    for (int i = 0; i < 12; i++) {
+        if (node.block[i] != 0) {
+            data_blocks++;
+        }
+    }
+    if (node.block[12] != 0) {
+        unsigned int count = g_block_size / 4;
+        if (read_block(node.block[12], g_block) != 0) {
+            return -5;
+        }
+        for (unsigned int i = 0; i < count; i++) {
+            if (rd32(g_block + i * 4) != 0) {
+                data_blocks++;
+            }
+        }
+        data_blocks++;
+    }
+    node.blocks = data_blocks * (g_block_size / EXT2_SECTOR_SIZE);
+    rc = write_inode(ino, &node);
+    if (rc < 0) {
+        return rc;
+    }
+    return (long)len;
+}
+
+int ext2_truncate(int ino, unsigned long size) {
+    ext2_inode_t node;
+    int rc = read_inode(ino, &node);
+    if (rc < 0) {
+        return rc;
+    }
+    if (!is_file(&node)) {
+        return -21;
+    }
+    if (size > node.size) {
+        return -38;
+    }
+    if (size == 0) {
+        rc = release_blocks(&node);
+        if (rc < 0) {
+            return rc;
+        }
+    }
+    node.size = (unsigned int)size;
+    return write_inode(ino, &node);
+}
+
+int ext2_create_file(int parent, const char *name) {
+    int ino = -1;
+    int rc = create_node(parent, name, OA_EXT2_TYPE_FILE, &ino);
+    return rc < 0 ? rc : ino;
+}
+
+int ext2_mkdir(int parent, const char *name) {
+    int ino = -1;
+    int rc = create_node(parent, name, OA_EXT2_TYPE_DIR, &ino);
+    return rc < 0 ? rc : ino;
+}
+
+int ext2_unlink(int parent, const char *name) {
+    int ino = -1;
+    int type = 0;
+    int rc = dir_find(parent, name, &ino, &type);
+    if (rc < 0) {
+        return rc;
+    }
+    if (type != OA_EXT2_TYPE_FILE) {
+        return -21;
+    }
+    ext2_inode_t node;
+    rc = read_inode(ino, &node);
+    if (rc < 0) {
+        return rc;
+    }
+    rc = release_blocks(&node);
+    if (rc < 0) {
+        return rc;
+    }
+    rc = write_inode(ino, &node);
+    if (rc < 0) {
+        return rc;
+    }
+    rc = free_inode((unsigned int)ino);
+    if (rc < 0) {
+        return rc;
+    }
+    return dir_remove(parent, name);
+}
+
+int ext2_rmdir(int parent, const char *name) {
+    int ino = -1;
+    int type = 0;
+    int rc = dir_find(parent, name, &ino, &type);
+    if (rc < 0) {
+        return rc;
+    }
+    if (type != OA_EXT2_TYPE_DIR) {
+        return -20;
+    }
+    ext2_inode_t node;
+    rc = read_inode(ino, &node);
+    if (rc < 0) {
+        return rc;
+    }
+    for (int b = 0; b < 12; b++) {
+        unsigned int block = node.block[b];
+        if (block == 0) {
+            break;
+        }
+        if (read_block(block, g_block) != 0) {
+            return -5;
+        }
+        unsigned int offset = 0;
+        while (offset + 8 <= g_block_size) {
+            unsigned int entry_ino = rd32(g_block + offset);
+            unsigned int rec_len = rd16(g_block + offset + 4);
+            unsigned int name_len = g_block[offset + 6];
+            if (rec_len == 0 || entry_ino == 0) {
+                offset += rec_len ? rec_len : 8;
+                continue;
+            }
+            const char *entry_name = (const char *)g_block + offset + 8;
+            int dot = (name_len == 1 && entry_name[0] == '.') ||
+                      (name_len == 2 && entry_name[0] == '.' &&
+                       entry_name[1] == '.');
+            if (!dot) {
+                return -39;
+            }
+            offset += rec_len;
+        }
+    }
+    rc = release_blocks(&node);
+    if (rc < 0) {
+        return rc;
+    }
+    rc = write_inode(ino, &node);
+    if (rc < 0) {
+        return rc;
+    }
+    rc = free_inode((unsigned int)ino);
+    if (rc < 0) {
+        return rc;
+    }
+    return dir_remove(parent, name);
 }
 
 long ext2_read(int ino, unsigned long offset, void *buf, unsigned long len) {

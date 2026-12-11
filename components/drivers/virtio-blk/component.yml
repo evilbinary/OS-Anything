@@ -12,7 +12,6 @@ status: experimental
 description: "QEMU virtio-mmio modern 块设备驱动，轮询 virtqueue，提供 block.v1。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: MIT
-
 language: c
 targets: [qemu]
 toolchains: [aarch64-none-elf]

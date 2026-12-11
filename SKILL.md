@@ -15,9 +15,11 @@
 
 | 用户说 | 你做什么 |
 |---|---|
-| “我想学调度 / 页面置换 / 文件系统” | `osa list` → `osa init <seed>` |
+| “我想学调度 / 页面置换 / 文件系统” | `osa seeds` → `osa init <seed>` |
 | “帮我看看这个 seed 为什么不过” | `osa status --json` → `osa verify --json` → `osa hint` |
 | “把调度和分页拼成一个 OS” | `osa compose <profile> --build` |
+| “一条命令构建并跑通这个系统” | `osa run --system <profile>` |
+| “全仓库回归” | `osa run --all` |
 | “跑一下构建好的系统” | `osa run-system <sim-dir>` |
 | “验证一下构建好的系统” | `osa verify-system <sim-dir>` |
 | “对比 C 和 Rust 实现” | `osa compare <sim-a> <sim-b> --component <id> --workload <w>` |
@@ -68,8 +70,9 @@ status → hint → edit → build → run → verify → diff → explain
 ## 最小示例
 
 ```bash
-osa components --json
 osa list --json
+osa component paging --json
+osa seeds --json
 osa interfaces --json
 osa init paging --dir my-paging --json
 cd my-paging

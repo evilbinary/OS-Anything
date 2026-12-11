@@ -12,7 +12,6 @@ status: experimental
 description: "EL0 进程表：PID、parent/child、runnable/blocked/dead、内核栈和 trap frame，支持 wait/exit。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: MIT
-
 language: c
 targets: [qemu, metal]
 toolchains: [aarch64-none-elf]

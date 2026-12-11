@@ -17,6 +17,9 @@ family: sim@0.1
 target: host
 toolchain: native
 
+verify:
+  kind: sim
+
 components:
   sched: sched@0.1.0
   paging: paging@0.1.0

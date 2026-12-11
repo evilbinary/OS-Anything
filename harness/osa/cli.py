@@ -14,7 +14,7 @@ import click
 import jsonschema
 import yaml
 
-from . import __version__, builder, compare as compare_mod, compose as compose_mod, hints, runner, spec, system_runner, system_verifier, tutor as tutor_mod, util, verifier
+from . import __version__, abi_verifier, builder, compare as compare_mod, compose as compose_mod, hints, image_verifier, pipeline, runner, spec, system_runner, system_verifier, tutor as tutor_mod, util, verifier
 
 CODE_MAP = {
     "OA_INVALID": 2,
@@ -128,44 +128,7 @@ def toolchains_cmd(as_json: bool) -> None:
     )
 
 
-@main.command("list")
-@click.option("--json", "as_json", is_flag=True)
-def list_cmd(as_json: bool) -> None:
-    root = util.repo_root()
-    seeds = []
-    for component in spec.list_teachables(root):
-        if "error" in component:
-            seeds.append({"id": component.get("id", "?"), "error": component["error"]})
-            continue
-        teaching = component.get("teaching") or {}
-        seeds.append(
-            {
-                "id": component["id"],
-                "component": component["id"],
-                "version": component["version"],
-                "language": component["language"],
-                "toolchains": component.get("toolchains") or [],
-                "provides": component.get("provides") or [],
-                "concepts": [c["name"] for c in teaching.get("concepts") or []],
-            }
-        )
-
-    lines = []
-    for s in seeds:
-        lines.append(
-            f"{s['id']:10} {s.get('language',''):6} "
-            f"{','.join(s.get('toolchains') or []):20} {', '.join(s.get('concepts') or [])}"
-        )
-    _finish(
-        util.envelope(True, "list", data={"summary": "\n".join(lines), "seeds": seeds}),
-        as_json,
-    )
-
-
-@main.command("components")
-@click.option("--json", "as_json", is_flag=True)
-def components_cmd(as_json: bool) -> None:
-    root = util.repo_root()
+def _component_items(root: Path) -> list[dict]:
     items = []
     for doc in spec.list_components(root):
         if "error" in doc:
@@ -186,20 +149,128 @@ def components_cmd(as_json: bool) -> None:
                 "implementations": list((doc.get("implementations") or {}).keys()),
             }
         )
+    return items
 
+
+def _component_lines(items: list[dict]) -> list[str]:
     lines = []
-    for i in items:
-        if "error" in i:
-            lines.append(f"{i['id']:12} ERROR {i['error']}")
-        else:
-            lines.append(
-                f"{i['id']:12} {i['category']:10} {i['version']:8} {i['status']:12} "
-                f"{i['language']:6} {', '.join(i['implementations'])}"
-            )
+    for item in items:
+        if "error" in item:
+            lines.append(f"{item['id']:14} ERROR {item['error']}")
+            continue
+        lines.append(
+            f"{item['id']:14} {item['category']:11} {item['version']:8} "
+            f"{item['status']:12} {item['language']:6} "
+            f"{item['description']}"
+        )
+    return lines
+
+
+def _seed_items(root: Path) -> list[dict]:
+    seeds = []
+    for component in spec.list_teachables(root):
+        if "error" in component:
+            seeds.append({"id": component.get("id", "?"), "error": component["error"]})
+            continue
+        teaching = component.get("teaching") or {}
+        seeds.append(
+            {
+                "id": component["id"],
+                "component": component["id"],
+                "version": component["version"],
+                "language": component["language"],
+                "toolchains": component.get("toolchains") or [],
+                "provides": component.get("provides") or [],
+                "concepts": [c["name"] for c in teaching.get("concepts") or []],
+            }
+        )
+    return seeds
+
+
+@main.command("list", help="List all components with descriptions (same as components).")
+@click.option("--json", "as_json", is_flag=True)
+def list_cmd(as_json: bool) -> None:
+    root = util.repo_root()
+    items = _component_items(root)
+    lines = _component_lines(items)
+    _finish(
+        util.envelope(True, "list", data={"summary": "\n".join(lines), "components": items}),
+        as_json,
+    )
+
+
+@main.command("seeds", help="List teachable components only.")
+@click.option("--json", "as_json", is_flag=True)
+def seeds_cmd(as_json: bool) -> None:
+    root = util.repo_root()
+    seeds = _seed_items(root)
+    lines = [
+        f"{s['id']:10} {s.get('language',''):6} "
+        f"{','.join(s.get('toolchains') or []):20} {', '.join(s.get('concepts') or [])}"
+        for s in seeds
+    ]
+    _finish(
+        util.envelope(True, "seeds", data={"summary": "\n".join(lines), "seeds": seeds}),
+        as_json,
+    )
+
+
+@main.command("components", help="List all components with descriptions.")
+@click.option("--json", "as_json", is_flag=True)
+def components_cmd(as_json: bool) -> None:
+    root = util.repo_root()
+    items = _component_items(root)
+    lines = _component_lines(items)
     _finish(
         util.envelope(True, "components", data={"summary": "\n".join(lines), "components": items}),
         as_json,
     )
+
+
+def _component_detail(root: Path, component_id: str) -> dict:
+    doc = spec.load_component(root, component_id)
+    lines = [
+        f"{doc['id']}@{doc['version']}  [{doc.get('status', 'draft')}]  role={doc.get('role', '-')}",
+        f"description: {doc.get('description', '')}",
+        f"author: {doc.get('author', '')}",
+        f"license: {doc.get('license', '')}",
+        f"language: {doc.get('language', '')}",
+        f"targets: {', '.join(doc.get('targets') or [])}",
+        f"toolchains: {', '.join(doc.get('toolchains') or [])}",
+        f"provides: {', '.join(doc.get('provides') or [])}",
+        f"requires: {', '.join(doc.get('requires') or [])}",
+        "implementations:",
+    ]
+    for name, impl in (doc.get("implementations") or {}).items():
+        lines.append(f"  {name}: {impl.get('source', '')} - {impl.get('description', '')}")
+    teaching = doc.get("teaching") or {}
+    if teaching:
+        lines.append("teaching concepts:")
+        for concept in teaching.get("concepts") or []:
+            lines.append(f"  {concept.get('id', '')}: {concept.get('name', '')}")
+    return {"summary": "\n".join(lines), "component": doc}
+
+
+def _show_component(component_id: str, as_json: bool, command: str) -> None:
+    try:
+        data = _component_detail(util.repo_root(), component_id)
+        _finish(util.envelope(True, command, data=data), as_json)
+    except Exception as exc:
+        _finish(util.fail(command, "OA_NOT_FOUND", str(exc)), as_json)
+
+
+@main.command("component", help="Show one component in detail.")
+@click.argument("component_id")
+@click.option("--json", "as_json", is_flag=True)
+def component_cmd(component_id: str, as_json: bool) -> None:
+    _show_component(component_id, as_json, "component")
+
+
+@main.command("show", help="Alias of component.")
+@click.argument("component_id")
+@click.option("--json", "as_json", is_flag=True)
+def show_cmd(component_id: str, as_json: bool) -> None:
+    _show_component(component_id, as_json, "show")
 
 
 @main.command("interfaces")
@@ -318,12 +389,41 @@ def build_cmd(project_dir: Path | None, as_json: bool) -> None:
         _finish(util.fail("build", "OA_BUILD_FAILED", str(exc)), as_json)
 
 
-@main.command("run")
+@main.command("run", help="Run a teaching project, or use --system/--all for composed systems.")
 @click.option("--dir", "project_dir", type=click.Path(file_okay=False, path_type=Path), default=None)
+@click.option("--system", "system_target", default=None, help="profile name/path: compose, build, and verify one system")
+@click.option("--all", "all_systems", is_flag=True, help="validate all contracts and run every host/qemu profile")
+@click.option("--build/--no-build", "do_build", default=True, show_default=True)
+@click.option("--verify/--no-verify", "do_verify", default=True, show_default=True, help="verify built systems")
 @click.option("--json", "as_json", is_flag=True)
 @click.argument("args", nargs=-1, type=click.UNPROCESSED)
-def run_cmd(project_dir: Path | None, as_json: bool, args: tuple[str, ...]) -> None:
+def run_cmd(
+    project_dir: Path | None,
+    system_target: str | None,
+    all_systems: bool,
+    do_build: bool,
+    do_verify: bool,
+    as_json: bool,
+    args: tuple[str, ...],
+) -> None:
     try:
+        if all_systems or system_target:
+            if project_dir:
+                raise RuntimeError("--dir cannot be combined with --system/--all")
+            if all_systems and system_target:
+                raise RuntimeError("--system and --all are mutually exclusive")
+            if args:
+                raise RuntimeError("program arguments are only valid for teaching project runs")
+            root = util.repo_root()
+            if all_systems:
+                result = pipeline.run_all(root, do_build=do_build, do_verify=do_verify)
+            else:
+                profile = pipeline.resolve_profile(root, system_target)
+                result = pipeline.run_profile(
+                    root, profile, do_build=do_build, do_verify=do_verify
+                )
+            _finish(result, as_json)
+            return
         project = _project(str(project_dir) if project_dir else None)
         _finish(runner.run(project, list(args) or None), as_json)
     except Exception as exc:
@@ -409,6 +509,26 @@ def verify_cmd(project_dir: Path | None, as_json: bool) -> None:
         _finish(verifier.verify(project), as_json)
     except Exception as exc:
         _finish(util.fail("verify", "OA_VERIFY_FAILED", str(exc)), as_json)
+
+
+@main.command("verify-component")
+@click.argument("component_id")
+@click.option("--json", "as_json", is_flag=True)
+def verify_component_cmd(component_id: str, as_json: bool) -> None:
+    try:
+        _finish(abi_verifier.verify_component(util.repo_root(), component_id), as_json)
+    except Exception as exc:
+        _finish(util.fail("verify-component", "OA_VERIFY_FAILED", str(exc)), as_json)
+
+
+@main.command("verify-image")
+@click.argument("image_dir", type=click.Path(exists=True, file_okay=False, path_type=Path))
+@click.option("--json", "as_json", is_flag=True)
+def verify_image_cmd(image_dir: Path, as_json: bool) -> None:
+    try:
+        _finish(image_verifier.verify_image(image_dir), as_json)
+    except Exception as exc:
+        _finish(util.fail("verify-image", "OA_VERIFY_FAILED", str(exc)), as_json)
 
 
 @main.command("status")

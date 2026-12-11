@@ -17,6 +17,9 @@ family: sim@0.1
 target: host
 toolchain: rust
 
+verify:
+  kind: sim
+
 components:
   sched: sched-rust@0.1.0
   paging: paging-rust@0.1.0

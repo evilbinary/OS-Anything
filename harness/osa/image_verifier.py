@@ -1,0 +1,129 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: MIT
+# Date: 2026-12-10
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+from pathlib import Path
+
+from . import util
+
+
+def _kill_tree(proc: subprocess.Popen) -> None:
+    if os.name == "nt":
+        subprocess.run(
+            ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+            capture_output=True,
+            text=True,
+        )
+    else:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+
+
+def _run_script(script: Path, cwd: Path, timeout: int) -> str:
+    if os.name == "nt":
+        command = ["cmd", "/c", str(script)]
+    else:
+        command = ["sh", str(script)]
+    proc = subprocess.Popen(
+        command,
+        cwd=cwd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    try:
+        output, _ = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _kill_tree(proc)
+        output, _ = proc.communicate()
+    return output or ""
+
+
+def verify_image(image_dir: Path) -> dict:
+    image_dir = Path(image_dir).resolve()
+    manifest_path = image_dir / "manifest.yml"
+    if not manifest_path.is_file():
+        return util.fail("verify-image", "OA_NOT_FOUND", f"manifest not found: {manifest_path}")
+
+    manifest = util.load_yaml(manifest_path)
+    verify = manifest.get("verify") or {}
+    if verify.get("kind") != "image":
+        root = util.repo_root(image_dir)
+        profile = root / "profiles" / str(manifest.get("system") or "") / "system.yml"
+        if profile.is_file():
+            verify = util.load_yaml(profile).get("verify") or {}
+    if verify.get("kind") != "image":
+        return util.fail(
+            "verify-image",
+            "OA_TEST_REQUIRED",
+            "system verify.kind is not image",
+            "add verify: { kind: image, expect: [...] } to the profile",
+        )
+    expect = verify.get("expect") or []
+    if not expect:
+        return util.fail("verify-image", "OA_TEST_REQUIRED", "verify.expect is empty")
+
+    script_name = manifest.get("run") or "run-qemu.sh"
+    script = image_dir / str(script_name).replace("\\", "/")
+    if not script.is_file():
+        return util.fail("verify-image", "OA_NOT_FOUND", f"run script not found: {script}")
+
+    timeout = int(verify.get("timeout") or 45)
+    output = _run_script(script, image_dir, timeout)
+    log_path = image_dir / "verify-image.log"
+    log_path.write_text(output, encoding="utf-8")
+
+    missing = [pattern for pattern in expect if pattern not in output]
+    ok = not missing
+    suites = [
+        {
+            "id": "system/image",
+            "kind": "boot",
+            "ok": ok,
+            "metrics": {"expect": len(expect), "missing": len(missing)},
+            "evidence": [log_path.name],
+            "message": "passed" if ok else "missing: " + ", ".join(missing),
+        }
+    ]
+    doc = {
+        "apiVersion": "osa/v0",
+        "run_id": util.new_run_id(),
+        "seed": manifest.get("system"),
+        "ok": ok,
+        "suites": suites,
+        "verify": str(image_dir / "verify-image.json"),
+    }
+    (image_dir / "verify-image.json").write_text(
+        json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+
+    data = {
+        "summary": f"verify-image: {len(expect) - len(missing)}/{len(expect)} expectations",
+        "ok": ok,
+        "missing": missing,
+        "log": str(log_path),
+        "verify": doc["verify"],
+        "suites": suites,
+    }
+    if ok:
+        return util.envelope(True, "verify-image", run_id=doc["run_id"], data=data)
+    return util.envelope(
+        False,
+        "verify-image",
+        run_id=doc["run_id"],
+        data=data,
+        error={
+            "code": "OA_VERIFY_FAILED",
+            "message": "missing output: " + ", ".join(missing),
+            "fix": "inspect verify-image.log",
+        },
+    )

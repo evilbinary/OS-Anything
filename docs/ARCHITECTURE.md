@@ -38,7 +38,7 @@ hub        组件与课程的注册分发（v0.5）
 
 | 目标 | 可度量标准 |
 |---|---|
-| 可发现 | `osa list` 能看到组件的概念、难度、依赖 |
+| 可发现 | `osa list` 能看到组件与描述，`osa seeds` 能看到教学概念、难度、依赖 |
 | 可运行 | `osa init` 到第一次 `osa run` < 5 分钟 |
 | 可验证 | 每次 `verify` 有 metrics + evidence + concepts |
 | 可组合 | 多个 component 能按 `provides/requires` 拼成 system |
@@ -222,7 +222,7 @@ Boot **也是 component**，但它的 `role` 是 `boot`：
 
 - 它是构建期/平台入口，不是 `init` 启动的 runtime service；
 - 它仍然进 `components/boot/`、Hub、签名、版本、语言/工具链体系；
-- `osa components` 能看到它，`osa list`（可教学组件）不会列它。
+- `osa list` / `osa components` 能看到它，`osa seeds`（可教学组件）不会列它。
 
 ```yaml
 # components/boot/boot-uefi/component.yml

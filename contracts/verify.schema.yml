@@ -34,7 +34,7 @@ properties:
         id:
           type: string
         kind:
-          enum: [unit, property, benchmark, boot, holdout]
+          enum: [unit, property, benchmark, boot, holdout, abi]
         ok:
           type: boolean
         metrics:

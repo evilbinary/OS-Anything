@@ -12,7 +12,6 @@ status: experimental
 description: "AArch64 异常入口：VBAR_EL1 向量表、exception frame、SVC/IRQ 和 EL0 fault 隔离。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: MIT
-
 language: c
 targets: [qemu, metal]
 toolchains: [aarch64-none-elf]

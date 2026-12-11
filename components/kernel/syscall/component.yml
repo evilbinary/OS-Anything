@@ -12,7 +12,6 @@ status: experimental
 description: "SVC syscall 分发表：64 个槽位、注册/分发和 switch frame，提供 syscall.v1。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: MIT
-
 language: c
 targets: [qemu, metal]
 toolchains: [aarch64-none-elf]

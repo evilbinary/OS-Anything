@@ -12,7 +12,6 @@ status: experimental
 description: "AArch64 协作式上下文切换，提供 context.v1。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: MIT
-
 language: c
 targets: [qemu, metal]
 toolchains: [aarch64-none-elf]

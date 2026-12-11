@@ -12,7 +12,6 @@ status: experimental
 description: "可移植 tick 核心：频率、ticks、handler 和启停，硬件 ISR 或 sim 循环驱动。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: MIT
-
 language: c
 targets: [host, qemu, metal]
 toolchains: [native, arm-none-eabi, aarch64-none-elf, riscv64-none-elf]

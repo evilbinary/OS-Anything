@@ -39,6 +39,10 @@ OS-Anything 不是“一个 OS”，而是一套 **OS 定义与教学平台**：
 用户意图：让 raspi5-qemu 跑一个能打印任务切换的内核。
 
 ```bash
+# 一条命令：解析 + 构建 + 启动 QEMU + 断言串口输出
+osa run --system raspi5-qemu
+
+# 分步执行（调试时用）
 osa plan profiles/raspi5-qemu/system.yml
 osa compose profiles/raspi5-qemu/system.yml --build
 sh out/raspi5-qemu/0.1.0/qemu/image/run-qemu.sh
@@ -83,7 +87,7 @@ Agent 会把它拆成“内核 + 存储 + 推理服务 + app”：
 | 内存 | `pmm`、`mmu-arm64` | 已跑通（identity mapping） |
 | 任务/时间 | `sched`、`timer`、`timer-arm-generic` | 已跑通 |
 | 控制台 | `console` | planned |
-| 存储 | `virtio-blk`、`oafs`、`oafs2`、`fat32`、`ext2`、`vfs`、`device`、`init`、`kernel` | virtio-blk + ramfs + OA-FS 快照/可写 v2 + 可写 FAT32 + 只读 ext2 已跑通 |
+| 存储 | `virtio-blk`、`oafs`、`oafs2`、`fat32`、`ext2`、`vfs`、`device`、`init`、`kernel` | virtio-blk + ramfs + 可写 OA-FS v2/FAT32/ext2 + 快照持久化已跑通 |
 | 推理 | `ai`、`policy`、`llm` | planned |
 | 应用 | `apps: [llm-infer]`（模型加载 + tokenizer + 推理循环） | 待建 |
 | 运行时 | LLVM/MLIR 或 llama.cpp 编进 app | 待接 |
@@ -259,7 +263,7 @@ Tutor 不强制线性；同一个系统可以逐层深入。
 - **pmm / mmu / loader**：128 MiB 位图物理页分配 + AArch64 identity mapping + ELF 加载；`paging` 仍是教学用的页面置换模拟
 - **EL0 / SVC / process**：用户 ELF 能加载到 0x48000000，`process.v1` 创建两个 EL0 进程，定时器 IRQ 抢占，支持 `exit` 和 `mmap`
 - **serial / syscall**：`uart-pl011` 提供 `serial.v1`；`syscall` 组件提供 SVC 分发表
-- **aspace / posix / vfs / oafs**：`aspace-arm64` 已实现 per-process TTBR0 + 4K `mmap`；`posix-core` 已实现 `open/read/close/write/lseek/mkdir/unlink/rmdir/stat/getdents/chdir/getcwd/wait/getpid/mmap/exit`；`vfs` 是可写 ramfs 树（per-process 路径 cwd/fd、目录、相对路径、O_CREAT/O_TRUNC/O_APPEND、seek/stat/readdir/rmdir）；`oafs` 把 VFS 快照持久化到 `disk.img`，可写 OA-FS v2 挂到 `/mnt`，可写 FAT32 挂到 `/fat`，只读 ext2 挂到 `/ext2`；`usercopy` 校验用户指针，EL0 fault 只杀当前进程
+- **aspace / posix / vfs / oafs**：`aspace-arm64` 已实现 per-process TTBR0 + 4K `mmap`；`posix-core` 已实现 `open/read/close/write/lseek/mkdir/unlink/rmdir/stat/getdents/chdir/getcwd/wait/getpid/mmap/exit`；`vfs` 是可写 ramfs 树（per-process 路径 cwd/fd、目录、相对路径、O_CREAT/O_TRUNC/O_APPEND、seek/stat/readdir/rmdir）；`oafs` 把 VFS 快照持久化到 `disk.img`，可写 OA-FS v2 挂到 `/mnt`，可写 FAT32 挂到 `/fat`，可写 ext2 挂到 `/ext2`；`usercopy` 校验用户指针，EL0 fault 只杀当前进程
 - **1 条链路**：`init → build → verify → status → hint → diff → explain`
 - **compose**：校验 + plan + lock；`--build` 产出 sim bundle（每组件 default 实现）
 
@@ -274,8 +278,9 @@ PYTHONPATH=harness python -m osa doctor
 学一个组件（带 teaching 段）：
 
 ```bash
-osa components
-osa list
+osa list                    # 完整组件目录，带描述
+osa component sched         # 查看单个组件详情
+osa seeds                   # 只列可教学组件
 osa interfaces
 osa init sched --dir my-sched --toolchain native
 cd my-sched
@@ -293,6 +298,14 @@ osa explain
 组装系统：
 
 ```bash
+# 一条命令跑一个系统：compose --build + verify（sim 跑 teaching suites，image 跑 QEMU 断言）
+osa run --system learning-os
+osa run --system raspi5-qemu
+
+# 全仓库：校验所有契约，再构建并验证所有 host/qemu profile（metal 目标跳过）
+osa run --all
+osa run --all --no-build   # 只做契约校验 + plan
+
 # 先看 profile 解析出的关联链（不写文件、不构建）
 osa plan profiles/learning-os/system.yml
 osa plan profiles/learning-os-qemu/system.yml

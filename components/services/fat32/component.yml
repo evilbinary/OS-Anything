@@ -12,7 +12,6 @@ status: experimental
 description: "FAT32 文件系统：BPB、FAT 簇链、8.3 短名、LFN 长文件名和读写/目录操作，挂载到 /fat。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: MIT
-
 language: c
 targets: [qemu]
 toolchains: [aarch64-none-elf]

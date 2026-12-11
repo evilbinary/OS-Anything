@@ -106,6 +106,41 @@ properties:
   build:
     type: object
     additionalProperties: true
+  verify:
+    type: object
+    additionalProperties: false
+    properties:
+      cases:
+        type: array
+        items:
+          type: object
+          additionalProperties: false
+          required: [id, kind]
+          properties:
+            id:
+              type: string
+              minLength: 1
+            kind:
+              enum: [unit, property, benchmark, boot, holdout, abi]
+            suite:
+              type: string
+            system:
+              type: string
+            workload:
+              type: string
+            seed:
+              type: integer
+            timeout:
+              type: integer
+              minimum: 1
+            expect:
+              type: array
+              items:
+                type: string
+            budget:
+              type: object
+              additionalProperties:
+                type: string
   teaching:
     type: object
     additionalProperties: false

@@ -12,7 +12,6 @@ status: experimental
 description: "ARM GICv2 中断控制器驱动：distributor/CPU interface，提供 irq-controller.v1。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: MIT
-
 language: c
 targets: [qemu, metal]
 toolchains: [aarch64-none-elf]

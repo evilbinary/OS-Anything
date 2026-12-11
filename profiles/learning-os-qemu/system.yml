@@ -18,6 +18,14 @@ target: qemu
 platform: qemu-q35
 toolchain: native
 
+verify:
+  kind: image
+  timeout: 30
+  expect:
+    - "boot: UEFI unikernel"
+    - "metrics done"
+    - "halt"
+
 components:
   sched: sched@0.1.0
   paging: paging@0.1.0

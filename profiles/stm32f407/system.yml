@@ -18,6 +18,12 @@ target: metal
 platform: stm32f407
 toolchain: arm-none-eabi
 
+verify:
+  kind: image
+  timeout: 15
+  expect:
+    - "stm32"
+
 components:
   console: console@0.1.0
 

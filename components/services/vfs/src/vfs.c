@@ -710,20 +710,44 @@ int vfs_open(int pid, const char *path, int flags) {
                             (flags & OA_VFS_O_APPEND) ? (long)st.size : 0);
         }
         if (mfs == OA_VFS_FS_EXT2) {
-            if (access != OA_VFS_O_RDONLY ||
-                (flags & (OA_VFS_O_CREAT | OA_VFS_O_EXCL |
-                          OA_VFS_O_TRUNC | OA_VFS_O_APPEND))) {
-                return -30;
-            }
             int ino = ext2_lookup(rel);
-            if (ino < 0) {
+            if (ino == -2) {
+                if (!(flags & OA_VFS_O_CREAT)) {
+                    return -2;
+                }
+                int parent = -1;
+                char name[OA_EXT2_NAME_MAX + 1];
+                int rc = ext2_lookup_parent(rel, &parent, name, sizeof(name));
+                if (rc < 0) {
+                    return rc;
+                }
+                ino = ext2_create_file(parent, name);
+                if (ino < 0) {
+                    return ino;
+                }
+            } else if (ino < 0) {
                 return ino;
+            } else if ((flags & (OA_VFS_O_CREAT | OA_VFS_O_EXCL)) ==
+                       (OA_VFS_O_CREAT | OA_VFS_O_EXCL)) {
+                return -17;
             }
             oa_ext2_stat_t st;
             if (ext2_stat(ino, &st) != 0) {
                 return -5;
             }
-            return fd_alloc(pid, OA_VFS_FS_EXT2, ino, flags, 0);
+            if (st.type == OA_EXT2_TYPE_DIR) {
+                if (access != OA_VFS_O_RDONLY) {
+                    return -21;
+                }
+            } else if ((flags & OA_VFS_O_TRUNC) && access != OA_VFS_O_RDONLY) {
+                int rc = ext2_truncate(ino, 0);
+                if (rc < 0) {
+                    return rc;
+                }
+                st.size = 0;
+            }
+            return fd_alloc(pid, OA_VFS_FS_EXT2, ino, flags,
+                            (flags & OA_VFS_O_APPEND) ? (long)st.size : 0);
         }
         return -30;
     }
@@ -912,7 +936,30 @@ long vfs_write(int pid, int fd, const void *buf, unsigned long len) {
         return n;
     }
     if (file->fs == OA_VFS_FS_EXT2) {
-        return -30;
+        if ((file->flags & OA_VFS_O_ACCMODE) == OA_VFS_O_RDONLY) {
+            return -9;
+        }
+        if (!buf && len) {
+            return -22;
+        }
+        if (len == 0) {
+            return 0;
+        }
+        if (file->offset < 0) {
+            return -22;
+        }
+        oa_ext2_stat_t st;
+        if (ext2_stat(file->node, &st) != 0) {
+            return -5;
+        }
+        unsigned long offset = (file->flags & OA_VFS_O_APPEND)
+                                   ? (unsigned long)st.size
+                                   : (unsigned long)file->offset;
+        long n = ext2_write(file->node, offset, buf, len);
+        if (n > 0) {
+            file->offset = (long)(offset + (unsigned long)n);
+        }
+        return n;
     }
     oa_vfs_node_t *node = &g_nodes[file->node];
     if (node->type != OA_VFS_TYPE_FILE) {
@@ -1231,6 +1278,16 @@ int vfs_mkdir(int pid, const char *path) {
             int handle = fat32_mkdir(parent, name);
             return handle < 0 ? handle : 0;
         }
+        if (mfs == OA_VFS_FS_EXT2) {
+            int parent = -1;
+            char name[OA_EXT2_NAME_MAX + 1];
+            int rc = ext2_lookup_parent(rel, &parent, name, sizeof(name));
+            if (rc < 0) {
+                return rc;
+            }
+            int ino = ext2_mkdir(parent, name);
+            return ino < 0 ? ino : 0;
+        }
         return -30;
     }
     int parent = -1;
@@ -1282,6 +1339,15 @@ int vfs_unlink(int pid, const char *path) {
                 return rc;
             }
             return fat32_unlink(parent, name);
+        }
+        if (mfs == OA_VFS_FS_EXT2) {
+            int parent = -1;
+            char name[OA_EXT2_NAME_MAX + 1];
+            int rc = ext2_lookup_parent(rel, &parent, name, sizeof(name));
+            if (rc < 0) {
+                return rc;
+            }
+            return ext2_unlink(parent, name);
         }
         return -30;
     }
@@ -1335,6 +1401,15 @@ int vfs_rmdir(int pid, const char *path) {
                 return rc;
             }
             return fat32_rmdir(parent, name);
+        }
+        if (mfs == OA_VFS_FS_EXT2) {
+            int parent = -1;
+            char name[OA_EXT2_NAME_MAX + 1];
+            int rc = ext2_lookup_parent(rel, &parent, name, sizeof(name));
+            if (rc < 0) {
+                return rc;
+            }
+            return ext2_rmdir(parent, name);
         }
         return -30;
     }

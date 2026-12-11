@@ -9,10 +9,9 @@ id: ext2
 role: service
 version: 0.1.0
 status: experimental
-description: "ext2 只读文件系统：superblock、group descriptor、inode、direct blocks 和单级间接块，挂载到 /ext2。"
+description: "ext2 文件系统：superblock、group descriptor、inode、direct/单级间接块，支持读写和目录操作，挂载到 /ext2。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: MIT
-
 language: c
 targets: [qemu]
 toolchains: [aarch64-none-elf]

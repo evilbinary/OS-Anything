@@ -48,9 +48,10 @@ def verify_system(sim_path: Path, component: str | None = None) -> dict:
         if not teaching:
             results[key] = {
                 "component": component_id,
-                "ok": True,
-                "skipped": "no teaching verify",
+                "ok": False,
+                "error": "no teaching.verify or interface ABI test",
             }
+            ok = False
             continue
 
         binary = sim_dir / str(entry["binary"]).replace("\\", "/")

@@ -11,7 +11,7 @@ import subprocess
 from pathlib import Path
 
 from .. import builder, spec, util
-from ..ext2_image import format_disk as format_ext2
+from ..ext2_image import format_disk as format_ext2, is_formatted as ext2_is_formatted
 from ..fat32_image import format_disk as format_fat32, is_formatted as fat32_is_formatted
 from ..oafs2_image import format_disk as format_oafs2, is_formatted as oafs2_is_formatted
 from .stub import not_implemented
@@ -127,7 +127,8 @@ def _create_disks(image_dir: Path, run_cfg: dict) -> None:
                     if not fat32_is_formatted(path, lba):
                         format_fat32(path, lba)
                 elif kind == "ext2":
-                    format_ext2(path, lba)
+                    if not ext2_is_formatted(path, lba):
+                        format_ext2(path, lba)
         elif disk.get("format") == "oafs2" and not oafs2_is_formatted(path):
             format_oafs2(path)
 
@@ -436,6 +437,7 @@ def build(
         "binary": "firmware.bin",
         "run": run_script,
         "run_config": run_cfg,
+        "verify": system.get("verify") or {},
         "built": built,
     }
     manifest_path = image_dir / "manifest.yml"

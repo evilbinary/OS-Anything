@@ -1,0 +1,255 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: MIT
+# Date: 2026-12-10
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from . import compose as compose_mod, image_verifier, spec, system_verifier, util
+
+RUNNABLE_TARGETS = {"host", "qemu"}
+
+
+def resolve_profile(root: Path, target: str) -> Path:
+    """Accept a profile name, profile directory, or system.yml path."""
+    candidate = Path(target)
+    if candidate.is_file():
+        return candidate.resolve()
+    if candidate.is_dir():
+        system = candidate / "system.yml"
+        if system.is_file():
+            return system.resolve()
+    profile = Path(root) / "profiles" / target / "system.yml"
+    if profile.is_file():
+        return profile
+    raise RuntimeError(f"system profile not found: {target}")
+
+
+def _collect_contracts(root: Path) -> list[Path]:
+    paths: list[Path] = []
+    for directory in spec.component_dirs(root):
+        paths.append(directory / "component.yml")
+    for pattern in (
+        "system/families/*/family.yml",
+        "system/platforms/*/platform.yml",
+        "system/shared/abi/*.yml",
+        "toolchains/*/toolchain.yml",
+        "profiles/*/system.yml",
+    ):
+        paths.extend(sorted(root.glob(pattern)))
+    return paths
+
+
+def validate_all(root: Path) -> list[dict]:
+    results = []
+    for path in _collect_contracts(root):
+        item = {"path": str(path.relative_to(root))}
+        try:
+            doc = spec.validate_file(root, path)
+            item.update({"ok": True, "kind": doc.get("kind")})
+        except Exception as exc:
+            item.update({"ok": False, "error": str(exc)})
+        results.append(item)
+    return results
+
+
+def _artifact(build: dict) -> tuple[str, Path] | None:
+    sim_dir = build.get("sim_dir")
+    if sim_dir:
+        return "sim", Path(sim_dir)
+    image_dir = build.get("image_dir")
+    if image_dir:
+        return "image", Path(image_dir)
+    return None
+
+
+def _verify_artifact(kind: str, path: Path) -> dict:
+    if kind == "sim":
+        return system_verifier.verify_system(path)
+    return image_verifier.verify_image(path)
+
+
+def run_profile(
+    root: Path,
+    system_path: Path,
+    do_build: bool = True,
+    do_verify: bool = True,
+) -> dict:
+    system_path = Path(system_path)
+    system = util.load_yaml(system_path)
+    name = (system.get("metadata") or {}).get("name") or system_path.parent.name
+    target = system.get("target")
+
+    compose_result = compose_mod.compose(
+        root,
+        system_path,
+        None,
+        do_build=do_build,
+        implementation="default",
+    )
+    stages: dict[str, dict] = {"compose": compose_result}
+    checks = [
+        {
+            "id": "compose",
+            "ok": bool(compose_result.get("ok")),
+            "message": (compose_result.get("data") or {}).get("summary")
+            or (compose_result.get("error") or {}).get("message", ""),
+        }
+    ]
+    if not compose_result.get("ok"):
+        return _result(
+            name,
+            system_path,
+            target,
+            checks,
+            stages,
+            compose_result.get("error"),
+        )
+
+    if do_build and do_verify:
+        build = (compose_result.get("data") or {}).get("build") or {}
+        artifact = _artifact(build)
+        if artifact is None:
+            checks.append(
+                {
+                    "id": "verify",
+                    "ok": False,
+                    "message": "build produced no sim/image artifact",
+                }
+            )
+            return _result(
+                name,
+                system_path,
+                target,
+                checks,
+                stages,
+                {
+                    "code": "OA_TEST_REQUIRED",
+                    "message": "build produced no sim/image artifact",
+                    "fix": "check the family build adapter",
+                },
+            )
+        kind, path = artifact
+        verify_result = _verify_artifact(kind, path)
+        stages["verify"] = verify_result
+        verify_data = verify_result.get("data") or {}
+        checks.append(
+            {
+                "id": "verify",
+                "ok": bool(verify_result.get("ok")),
+                "message": verify_data.get("summary")
+                or (verify_result.get("error") or {}).get("message", ""),
+                "kind": kind,
+                "artifact": str(path),
+                "suites": verify_data.get("suites") or [],
+            }
+        )
+        if not verify_result.get("ok"):
+            return _result(
+                name,
+                system_path,
+                target,
+                checks,
+                stages,
+                verify_result.get("error"),
+            )
+
+    return _result(name, system_path, target, checks, stages, None)
+
+
+def _result(
+    name: str,
+    system_path: Path,
+    target: str | None,
+    checks: list[dict],
+    stages: dict,
+    error: dict | None,
+) -> dict:
+    ok = all(check.get("ok") for check in checks)
+    summary = "; ".join(f"{c['id']}: {'ok' if c['ok'] else 'fail'}" for c in checks)
+    data = {
+        "summary": f"run {name}: {summary}",
+        "system": name,
+        "profile": str(system_path),
+        "target": target,
+        "ok": ok,
+        "checks": checks,
+        "stages": stages,
+    }
+    if ok:
+        return util.envelope(True, "run", data=data)
+    return util.envelope(
+        False,
+        "run",
+        data=data,
+        error=error
+        or {
+            "code": "OA_RUN_FAILED",
+            "message": summary,
+            "fix": "inspect data.checks and data.stages",
+        },
+    )
+
+
+def run_all(
+    root: Path,
+    do_build: bool = True,
+    do_verify: bool = True,
+) -> dict:
+    validation = validate_all(root)
+    failed_contracts = [item for item in validation if not item["ok"]]
+    profiles = sorted(root.glob("profiles/*/system.yml"))
+
+    results = []
+    for profile in profiles:
+        system = util.load_yaml(profile)
+        target = system.get("target")
+        if target not in RUNNABLE_TARGETS:
+            results.append(
+                {
+                    "system": (system.get("metadata") or {}).get("name") or profile.parent.name,
+                    "profile": str(profile),
+                    "target": target,
+                    "ok": True,
+                    "skipped": f"target {target} is not runnable on this host",
+                }
+            )
+            continue
+        result = run_profile(root, profile, do_build=do_build, do_verify=do_verify)
+        results.append(
+            {
+                "system": result.get("data", {}).get("system"),
+                "profile": str(profile),
+                "target": target,
+                "ok": bool(result.get("ok")),
+                "summary": result.get("data", {}).get("summary"),
+                "checks": result.get("data", {}).get("checks") or [],
+                "error": result.get("error"),
+            }
+        )
+
+    ok = not failed_contracts and all(item.get("ok") for item in results)
+    ran = sum(1 for item in results if not item.get("skipped"))
+    data = {
+        "summary": (
+            f"run --all: {len(validation) - len(failed_contracts)}/{len(validation)} contracts, "
+            f"{sum(1 for item in results if item.get('ok') and not item.get('skipped'))}/{ran} systems"
+        ),
+        "ok": ok,
+        "contracts": validation,
+        "systems": results,
+    }
+    if ok:
+        return util.envelope(True, "run", data=data)
+    return util.envelope(
+        False,
+        "run",
+        data=data,
+        error={
+            "code": "OA_RUN_FAILED",
+            "message": data["summary"],
+            "fix": "inspect data.contracts and data.systems",
+        },
+    )
