@@ -94,7 +94,7 @@ timer.timer_tick()
 
 | 组件 | protocol | provides | 典型匹配 |
 |---|---|---|---|
-| `virtio-blk` | block | `block.v1` | `pci:1af4:1001` / `dt:virtio,blk` |
+| `virtio-blk` | block | `block.v1` | `pci:1af4:1001` / `dt:virtio,blk` / `mmio:0x0a000000` |
 | `virtio-net` | net | `net.v1` | `pci:1af4:1000` / `dt:virtio,net` |
 | `virtio-gpu` | display | `display.v1` | `pci:1af4:1050` / `dt:virtio,gpu` |
 | `virtio-input` | input | `input.v1` | `pci:1af4:1052` / `dt:virtio,input` |

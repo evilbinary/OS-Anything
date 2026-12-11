@@ -27,6 +27,9 @@ devices:
   - match: dt:arm,armv8-timer
     driver: timer-arm-generic
     note: ARM generic timer / PPI 30
+  - match: mmio:0x0a000000
+    driver: virtio-blk
+    note: QEMU virtio-mmio block device
   - match: dt:mmc
     driver: mmc
     note: SD/eMMC

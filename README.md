@@ -83,7 +83,7 @@ Agent 会把它拆成“内核 + 存储 + 推理服务 + app”：
 | 内存 | `pmm`、`mmu-arm64` | 已跑通（identity mapping） |
 | 任务/时间 | `sched`、`timer`、`timer-arm-generic` | 已跑通 |
 | 控制台 | `console` | planned |
-| 存储 | `virtio-blk`、`oafs`、`vfs`、`device`、`init`、`kernel` | planned |
+| 存储 | `virtio-blk`、`vfs`、`oafs`、`device`、`init`、`kernel` | virtio-blk raw block + ramfs 已跑通；oafs/磁盘文件系统 planned |
 | 推理 | `ai`、`policy`、`llm` | planned |
 | 应用 | `apps: [llm-infer]`（模型加载 + tokenizer + 推理循环） | 待建 |
 | 运行时 | LLVM/MLIR 或 llama.cpp 编进 app | 待接 |

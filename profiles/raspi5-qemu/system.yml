@@ -28,6 +28,7 @@ components:
   usercopy: usercopy@0.1.0
   posix: posix-core@0.1.0
   vfs: vfs@0.1.0
+  block: virtio-blk@0.1.0
   sched: sched@0.1.0
   timer: timer@0.1.0
   exception: exception-arm64@0.1.0
@@ -50,3 +51,12 @@ run:
   kernel: firmware.elf
   serial: stdio
   display: none
+  disks:
+    - id: blk
+      file: disk.img
+      size: 16M
+      interface: virtio
+      cache: writethrough
+  extra_args:
+    - "-global"
+    - "virtio-mmio.force-legacy=false"

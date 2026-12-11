@@ -83,6 +83,51 @@ def _unique(paths: list[Path]) -> list[Path]:
     return out
 
 
+def _parse_size(text: str) -> int:
+    text = str(text).strip().lower()
+    if not text:
+        return 0
+    units = {"k": 1024, "m": 1024 * 1024, "g": 1024 * 1024 * 1024}
+    scale = 1
+    if text[-1] in units:
+        scale = units[text[-1]]
+        text = text[:-1]
+    try:
+        return int(text) * scale
+    except ValueError:
+        return 0
+
+
+def _create_disks(image_dir: Path, run_cfg: dict) -> None:
+    for disk in run_cfg.get("disks") or []:
+        name = disk.get("file")
+        size = _parse_size(disk.get("size", "0"))
+        if not name or size <= 0:
+            continue
+        path = image_dir / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if not path.exists() or path.stat().st_size < size:
+            with path.open("wb") as handle:
+                handle.truncate(size)
+
+
+def _disk_args(run_cfg: dict, prefix: str) -> str:
+    args = []
+    for disk in run_cfg.get("disks") or []:
+        if (disk.get("interface") or "virtio") != "virtio":
+            continue
+        disk_id = disk.get("id") or "blk"
+        name = disk.get("file")
+        if not name:
+            continue
+        cache = disk.get("cache") or "writethrough"
+        args.append(
+            f'-drive "file={prefix}{name},if=none,format=raw,id={disk_id},cache={cache}"'
+        )
+        args.append(f"-device virtio-blk-device,drive={disk_id}")
+    return " ".join(args)
+
+
 def _write_run_scripts(image_dir: Path, qemu: str, run_cfg: dict) -> str:
     machine = run_cfg.get("machine", "virt")
     cpu = run_cfg.get("cpu", "cortex-a53")
@@ -91,6 +136,8 @@ def _write_run_scripts(image_dir: Path, qemu: str, run_cfg: dict) -> str:
     serial = run_cfg.get("serial", "stdio")
     display = run_cfg.get("display", "none")
     extra = " ".join(run_cfg.get("extra_args") or [])
+    sh_disks = _disk_args(run_cfg, "$DIR/")
+    cmd_disks = _disk_args(run_cfg, "%~dp0")
 
     qemu_s = qemu.replace("\\", "/")
     sh = image_dir / "run-qemu.sh"
@@ -102,7 +149,7 @@ def _write_run_scripts(image_dir: Path, qemu: str, run_cfg: dict) -> str:
         "fi\n"
         f'exec "{qemu_s}" -M {machine} -cpu {cpu} -m {memory} \\\n'
         f'  -kernel "$DIR/{kernel}" \\\n'
-        f"  -serial {serial} -display {display} -no-reboot"
+        f"  {sh_disks} -serial {serial} -display {display} -no-reboot"
         + (f" {extra}" if extra else "")
         + "\n",
         encoding="utf-8",
@@ -112,7 +159,7 @@ def _write_run_scripts(image_dir: Path, qemu: str, run_cfg: dict) -> str:
         "@echo off\r\n"
         f'"{qemu}" -M {machine} -cpu {cpu} -m {memory} '
         f'-kernel "%~dp0{kernel}" '
-        f"-serial {serial} -display {display} -no-reboot"
+        f"{cmd_disks} -serial {serial} -display {display} -no-reboot"
         + (f" {extra}" if extra else "")
         + "\r\n",
         encoding="utf-8",
@@ -346,6 +393,7 @@ def build(
 
     qemu = _which(env, "qemu-system-aarch64") or "qemu-system-aarch64"
     run_cfg = system.get("run") or {}
+    _create_disks(image_dir, run_cfg)
     kernel_name = run_cfg.get("kernel", "firmware.elf")
     if kernel_name != "firmware.elf":
         shutil.copyfile(elf, image_dir / kernel_name)

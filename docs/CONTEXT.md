@@ -272,7 +272,12 @@ fd 0/1/2 保留给控制台，文件 fd 从 3 开始；进程退出或 fault 时
 完成后 `exit(42)`。`process_exit` 唤醒 parent，并把 exit code 写进 parent 保存的
 SVC frame，parent 从 `wait` 返回后打印 42。
 
-还没有 `fork/exec`、孤儿进程 reparent、virtio-blk/磁盘文件系统。
+`virtio-blk` 探测 QEMU virt 的 virtio-mmio 槽位（0x0a000000 起，modern
+version 2），用一条 8 项 virtqueue 轮询读写扇区；`disk.img` 由 build 生成，
+当前 16 MiB（32768 个 512 字节扇区）。内核启动时对扇区 1 做读-改-写并打印
+`block counter`，多次运行计数持续递增，验证了跨 QEMU 运行的持久化。
+
+还没有 `fork/exec`、孤儿进程 reparent；磁盘文件系统 / mount 还没接。
 
 后续契约已落：
 

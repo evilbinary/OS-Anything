@@ -20,6 +20,7 @@
 #include "syscall.h"
 #include "posix.h"
 #include "vfs.h"
+#include "block.h"
 #include "usercopy.h"
 #include "timer_arm_generic.h"
 
@@ -31,8 +32,43 @@ extern const unsigned char oa_user_elf[];
 extern const unsigned long oa_user_elf_size;
 
 static unsigned char g_user_kstack[OA_TASKS][OA_STACK_SIZE] __attribute__((aligned(16)));
+static unsigned char g_block_sector[512] __attribute__((aligned(16)));
 static oa_task_t g_tasks[OA_TASKS];
 static unsigned long long g_user_tick[8];
+
+static void block_selftest(void) {
+    if (block_init() != 0) {
+        serial_puts("[oa] block init failed\n");
+        return;
+    }
+    serial_puts("[oa] block capacity=");
+    serial_putu(block_capacity());
+    serial_putc('\n');
+
+    if (block_read(1, 1, g_block_sector) != 0) {
+        serial_puts("[oa] block read failed\n");
+        return;
+    }
+    unsigned long long *words = (unsigned long long *)g_block_sector;
+    const unsigned long long tag = 0x4f412d424c4b3031ULL;
+    if (words[0] == tag) {
+        words[1]++;
+    } else {
+        words[0] = tag;
+        words[1] = 1;
+    }
+    if (block_write(1, 1, g_block_sector) != 0) {
+        serial_puts("[oa] block write failed\n");
+        return;
+    }
+    if (block_read(1, 1, g_block_sector) != 0) {
+        serial_puts("[oa] block reread failed\n");
+        return;
+    }
+    serial_puts("[oa] block counter=");
+    serial_putu(words[1]);
+    serial_putc('\n');
+}
 
 static void on_tick(void *arg) {
     (void)arg;
@@ -190,6 +226,8 @@ void kernel_main(void) {
     serial_puts("[oa] mmu ok, translate=");
     serial_putu(mmu_translate((unsigned long)p0));
     serial_putc('\n');
+
+    block_selftest();
 
     oa_loaded_image_t image;
     if (loader_load(oa_user_elf, oa_user_elf_size, &image) != 0) {

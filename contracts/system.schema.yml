@@ -88,3 +88,20 @@ properties:
         type: array
         items:
           type: string
+      disks:
+        type: array
+        items:
+          type: object
+          additionalProperties: false
+          required: [id, file, size]
+          properties:
+            id:
+              type: string
+            file:
+              type: string
+            size:
+              type: string
+            interface:
+              enum: [virtio]
+            cache:
+              enum: [writethrough, writeback, unsafe]

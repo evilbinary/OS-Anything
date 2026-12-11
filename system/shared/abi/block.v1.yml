@@ -16,6 +16,19 @@ types:
     of: i32
 
 methods:
+  - name: block_init
+    summary: 探测并初始化第一个块设备；返回 0 成功。
+    inputs: []
+    output: i32
+    side_effects: none
+    errors: [OA_NOT_FOUND, OA_ENOTSUP]
+
+  - name: block_capacity
+    summary: 返回设备容量，单位是 512 字节扇区。
+    inputs: []
+    output: u64
+    side_effects: none
+
   - name: block_read
     summary: 从逻辑块地址读取 count 个扇区。
     inputs:

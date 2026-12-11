@@ -8,25 +8,33 @@ kind: Component
 id: virtio-blk
 role: driver
 version: 0.1.0
-status: planned
+status: experimental
 
 language: c
-targets: [qemu, metal]
-toolchains: [native]
+targets: [qemu]
+toolchains: [aarch64-none-elf]
 
 provides: [block.v1]
-requires: []
+requires: [pmm.v1, cpu.v1]
+
+architectures: [arm64]
 
 protocol: block
 matches:
   - "pci:1af4:1001"
   - "dt:virtio,blk"
+  - "mmio:0x0a000000"
+
 resources:
   mmio: true
-  irq: 1
+  irq: 0
   dma: true
 
 implementations:
   default:
     source: src/virtio-blk.c
-    description: 待实现
+    description: QEMU virtio-mmio modern block，轮询请求队列
+
+build:
+  arm64:
+    include: [include]

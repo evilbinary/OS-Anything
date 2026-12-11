@@ -25,6 +25,7 @@ interfaces:
   usercopy: usercopy.v1
   posix: posix.v1
   vfs: vfs.v1
+  block: block.v1
   sched: sched.v1
   timer: timer.v1
   context: context.v1
