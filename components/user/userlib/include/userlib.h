@@ -13,6 +13,7 @@
 #define OA_SYS_READ 4
 #define OA_SYS_CLOSE 5
 #define OA_SYS_WAIT 7
+#define OA_SYS_MMAP 9
 #define OA_SYS_UNLINK 10
 #define OA_SYS_MKDIR 11
 #define OA_SYS_STAT 12
@@ -25,6 +26,7 @@
 #define OA_SYS_EXECVE 41
 #define OA_SYS_PIPE 42
 #define OA_SYS_FORK 43
+#define OA_SYS_MUNMAP 44
 #define OA_SYS_EXIT 60
 
 #define OA_O_RDONLY 0
@@ -51,6 +53,8 @@ long oa_write(int fd, const void *buf, unsigned long len);
 long oa_read(int fd, void *buf, unsigned long len);
 long oa_pipe(int fds[2]);
 long oa_fork(void);
+long oa_mmap(unsigned long len);
+long oa_munmap(void *addr, unsigned long len);
 void oa_puts(const char *s);
 void oa_put_num(long value);
 long oa_read_line(char *buf, int max);

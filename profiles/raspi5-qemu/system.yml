@@ -59,6 +59,8 @@ verify:
     - "fork mmap2 parent 1214255104"
     - "fork deep stack ok"
     - "fork code kill -1"
+    - "fork mmap multi 1214259200 unmap 0"
+    - "fork munmap kill -1"
     - "fork cwd /"
     - "fork wait 0"
     - "fork stress 8 ok"

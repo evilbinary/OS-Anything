@@ -27,7 +27,7 @@ int main(int argc, char **argv, char **envp) {
     (void)argv;
     (void)envp;
     oa_puts("fork before\n");
-    long va = oa_syscall(9, 0);
+    long va = oa_mmap(4096);
     if (va > 0) {
         *(volatile unsigned long *)va = 0x1111UL;
     }
@@ -55,7 +55,7 @@ int main(int argc, char **argv, char **envp) {
         oa_puts(" bss ");
         oa_put_num((long)g_bss_value);
         oa_puts("\n");
-        long va2 = oa_syscall(9, 0);
+        long va2 = oa_mmap(4096);
         if (va2 > 0) {
             *(volatile unsigned long *)va2 = 0x3333UL;
         }
@@ -92,7 +92,7 @@ int main(int argc, char **argv, char **envp) {
     oa_puts(" bss ");
     oa_put_num((long)g_bss_value);
     oa_puts("\n");
-    long pva2 = oa_syscall(9, 0);
+    long pva2 = oa_mmap(4096);
     oa_puts("fork mmap2 parent ");
     oa_put_num(pva2);
     oa_puts("\n");
@@ -109,6 +109,33 @@ int main(int argc, char **argv, char **envp) {
     }
     code = oa_syscall(OA_SYS_WAIT, pid);
     oa_puts("fork code kill ");
+    oa_put_num(code);
+    oa_puts("\n");
+    long m = oa_mmap(8192);
+    if (m <= 0) {
+        oa_puts("fork mmap multi failed\n");
+        return 1;
+    }
+    *(volatile unsigned long *)m = 0xaaaaUL;
+    *(volatile unsigned long *)(m + 4096) = 0xbbbbUL;
+    long mr = oa_munmap((void *)m, 8192);
+    oa_puts("fork mmap multi ");
+    oa_put_num(m);
+    oa_puts(" unmap ");
+    oa_put_num(mr);
+    oa_puts("\n");
+    pid = oa_fork();
+    if (pid < 0) {
+        oa_puts("fork munmap test failed\n");
+        return 1;
+    }
+    if (pid == 0) {
+        *(volatile unsigned long *)m = 0xccccUL;
+        oa_puts("fork munmap child survived\n");
+        return 0;
+    }
+    code = oa_syscall(OA_SYS_WAIT, pid);
+    oa_puts("fork munmap kill ");
     oa_put_num(code);
     oa_puts("\n");
     for (int round = 1; round <= 8; round++) {

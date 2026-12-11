@@ -34,6 +34,7 @@
 #define SYS_EXECVE 41
 #define SYS_PIPE 42
 #define SYS_FORK 43
+#define SYS_MUNMAP 44
 #define SYS_EXIT 60
 
 extern int oa_kernel_spawn(const char *path, const char *const argv[], const char *const envp[]);
@@ -639,31 +640,61 @@ static long posix_write(long fd, long buf, long len, long a3, long a4, long a5) 
     return vfs_write(pid, (int)fd, kbuf, n);
 }
 
-static long posix_mmap(long a0, long a1, long a2, long a3, long a4, long a5) {
-    (void)a0;
-    (void)a1;
-    (void)a2;
-    (void)a3;
-    (void)a4;
-    (void)a5;
+static long posix_mmap(long addr, long len, long prot, long flags, long fd, long off) {
+    (void)addr;
+    (void)prot;
+    (void)flags;
+    if (fd >= 0 || off != 0) {
+        return -22;
+    }
+    if (len <= 0) {
+        len = 4096;
+    }
+    unsigned long size = ((unsigned long)len + 4095UL) & ~4095UL;
+    if (size > OA_POSIX_MMAP_END - OA_POSIX_MMAP_BASE) {
+        return -22;
+    }
     int pid = process_current();
     if (pid <= 0 || pid >= OA_POSIX_PROC_MAX) {
         return -1;
     }
     unsigned long va = g_mmap_next[pid];
-    if (va < OA_POSIX_MMAP_BASE || va + 4096 > OA_POSIX_MMAP_END) {
+    if (va < OA_POSIX_MMAP_BASE || va + size > OA_POSIX_MMAP_END) {
         return -1;
     }
-    void *page = pmm_alloc();
-    if (!page) {
+    unsigned long done = 0;
+    while (done < size) {
+        void *page = pmm_alloc();
+        if (!page) {
+            break;
+        }
+        if (aspace_map(aspace_current(), va + done, (unsigned long)page,
+                       4096, 0) != 0) {
+            pmm_free(page);
+            break;
+        }
+        done += 4096;
+    }
+    if (done != size) {
+        if (done > 0) {
+            aspace_unmap(aspace_current(), va, done);
+        }
         return -1;
     }
-    if (aspace_map(aspace_current(), va, (unsigned long)page, 4096, 0) != 0) {
-        pmm_free(page);
-        return -1;
-    }
-    g_mmap_next[pid] = va + 4096;
+    g_mmap_next[pid] = va + size;
     return (long)va;
+}
+
+static long posix_munmap(long addr, long len, long a2, long a3, long a4, long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    if (addr <= 0 || len <= 0) {
+        return -22;
+    }
+    unsigned long size = ((unsigned long)len + 4095UL) & ~4095UL;
+    return aspace_unmap(aspace_current(), (unsigned long)addr, size);
 }
 
 static long posix_getpid(long a0, long a1, long a2, long a3, long a4, long a5) {
@@ -948,6 +979,7 @@ int posix_init(void) {
     syscall_register(SYS_EXECVE, posix_execve);
     syscall_register(SYS_PIPE, posix_pipe);
     syscall_register(SYS_FORK, posix_fork);
+    syscall_register(SYS_MUNMAP, posix_munmap);
     syscall_register(SYS_EXIT, posix_exit);
     return 0;
 }

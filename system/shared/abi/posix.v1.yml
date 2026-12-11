@@ -193,7 +193,7 @@ methods:
       - 写端全部关闭后读返回 EOF
 
   - name: posix_mmap
-    summary: 分配一页 4 KiB 匿名内存；当前实现忽略参数，仅支持匿名映射。
+    summary: 分配 len 字节（向上取整到 4 KiB）的匿名内存；当前只支持匿名映射。
     inputs:
       - { name: addr, type: "void *" }
       - { name: len, type: "unsigned long" }
@@ -206,7 +206,21 @@ methods:
     invariants:
       - 返回 0x48600000–0x48800000 内的页对齐 VA
       - VA 计数器按 PID 独立，fork 继承、spawn/execve 重置
-      - 尚未支持文件映射、munmap 和按需分页
+      - len<=0 时按一页处理；fd 必须为 -1 且 offset 为 0
+      - 尚未支持文件映射和按需分页的 mmap
+
+  - name: posix_munmap
+    summary: 解除一段匿名映射并释放物理页。
+    inputs:
+      - { name: addr, type: "void *" }
+      - { name: len, type: "unsigned long" }
+    output: i32
+    side_effects: none
+    invariants:
+      - addr 按 4 KiB 对齐，len 向上取整到 4 KiB
+      - 仅支持 0x48600000–0x48800000 的匿名映射
+      - 成功返回 0，越界返回 OA_EINVAL
+    errors: [OA_EINVAL]
 
 compatibility:
   abi: syscall

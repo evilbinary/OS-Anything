@@ -12,6 +12,20 @@ static long oa_syscall(long nr, long arg) {
     return x0;
 }
 
+static long oa_mmap(long len) {
+    register long x0 asm("x0") = 9;
+    register long x1 asm("x1") = 0;
+    register long x2 asm("x2") = len;
+    register long x3 asm("x3") = 0;
+    register long x4 asm("x4") = 0;
+    register long x5 asm("x5") = -1;
+    asm volatile("svc #0"
+                 : "+r"(x0)
+                 : "r"(x1), "r"(x2), "r"(x3), "r"(x4), "r"(x5)
+                 : "memory");
+    return x0;
+}
+
 static long oa_syscall3(long nr, long a0, long a1, long a2) {
     register long x0 asm("x0") = nr;
     register long x1 asm("x1") = a0;
@@ -829,7 +843,7 @@ int main(int argc, char **argv, char **envp) {
         oa_syscall(5, hfd);
     }
 
-    long va = oa_syscall(9, 0);
+    long va = oa_mmap(4096);
     if (va > 0) {
         *(volatile unsigned long *)va = 0xA000UL + (unsigned long)pid;
     }
