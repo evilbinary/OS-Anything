@@ -64,6 +64,19 @@ methods:
       - 已封存的代码页或非 COW 区域返回负错误码
       - 写已封存代码页始终返回 OA_EACCES
 
+  - name: aspace_mmap_alloc
+    summary: 在 0x48600000–0x48800000 内保留一段连续的 4 KiB 页；物理页在首次访问时按需分配。
+    inputs:
+      - { name: space, type: aspace }
+      - { name: pages, type: "unsigned long" }
+    output: "unsigned long"
+    side_effects: none
+    invariants:
+      - pages > 0 且不超过 512
+      - 返回页对齐 VA，失败返回 0
+      - 保留位在 fork 时复制到子地址空间
+      - munmap 清除保留位后 VA 可被复用
+
   - name: aspace_map
     summary: 在地址空间中映射一段虚拟内存。
     inputs:
@@ -77,10 +90,11 @@ methods:
     invariants:
       - va/size 按页对齐
       - flags 决定 EL0/EL1 读写执行权限
+      - 映射会同时设置 mmap 保留位
     errors: [OA_EINVAL]
 
   - name: aspace_unmap
-    summary: 解除一段映射并刷新 TLB。
+    summary: 解除一段映射、释放物理页并清除 mmap 保留位。
     inputs:
       - { name: space, type: aspace }
       - { name: va, type: "unsigned long" }

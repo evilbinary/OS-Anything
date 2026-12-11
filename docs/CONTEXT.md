@@ -232,7 +232,7 @@ v2 再讨论：
 
 - `pmm`：128 MiB 位图物理页分配；
 - `mmu-arm64`：AArch64 stage-1 identity mapping，已和 IRQ 抢占一起验证；
-- `aspace-arm64`：per-process TTBR0，用户代码/栈/数据/mmap 均为 4 KiB 页级映射与 COW；代码/栈/数据按需分页，mmap 由系统调用显式映射。
+- `aspace-arm64`：per-process TTBR0，用户代码/栈/数据/mmap 均为 4 KiB 页级映射与 COW；四类区域都按需分页，mmap 先保留 VA 再在首次访问时分配。
 
 `loader.v1` + `loader-elf` 已把用户 ELF 放到 0x48000000，`exception_frame_create_user`
 从 EL0 进入，`svc #0` 通过 `svc_entry` 回到内核打印；这是最小用户态闭环。

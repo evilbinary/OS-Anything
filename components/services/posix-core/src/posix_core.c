@@ -44,8 +44,6 @@ extern int oa_kernel_execve(const char *path, const char *const argv[], const ch
 #define OA_POSIX_MMAP_BASE 0x48600000UL
 #define OA_POSIX_MMAP_END 0x48800000UL
 
-static unsigned long g_mmap_next[OA_POSIX_PROC_MAX];
-
 #define OA_PIPE_MAX 4
 #define OA_PIPE_FD_BASE 20
 #define OA_PIPE_SLOTS 8
@@ -650,39 +648,13 @@ static long posix_mmap(long addr, long len, long prot, long flags, long fd, long
     if (len <= 0) {
         len = 4096;
     }
-    unsigned long size = ((unsigned long)len + 4095UL) & ~4095UL;
-    if (size > OA_POSIX_MMAP_END - OA_POSIX_MMAP_BASE) {
+    unsigned long size = (unsigned long)len;
+    if (size > OA_POSIX_MMAP_END - OA_POSIX_MMAP_BASE - 4095UL) {
         return -22;
     }
-    int pid = process_current();
-    if (pid <= 0 || pid >= OA_POSIX_PROC_MAX) {
-        return -1;
-    }
-    unsigned long va = g_mmap_next[pid];
-    if (va < OA_POSIX_MMAP_BASE || va + size > OA_POSIX_MMAP_END) {
-        return -1;
-    }
-    unsigned long done = 0;
-    while (done < size) {
-        void *page = pmm_alloc();
-        if (!page) {
-            break;
-        }
-        if (aspace_map(aspace_current(), va + done, (unsigned long)page,
-                       4096, 0) != 0) {
-            pmm_free(page);
-            break;
-        }
-        done += 4096;
-    }
-    if (done != size) {
-        if (done > 0) {
-            aspace_unmap(aspace_current(), va, done);
-        }
-        return -1;
-    }
-    g_mmap_next[pid] = va + size;
-    return (long)va;
+    unsigned long pages = (size + 4095UL) / 4096UL;
+    unsigned long va = aspace_mmap_alloc(aspace_current(), pages);
+    return va ? (long)va : -1;
 }
 
 static long posix_munmap(long addr, long len, long a2, long a3, long a4, long a5) {
@@ -693,7 +665,11 @@ static long posix_munmap(long addr, long len, long a2, long a3, long a4, long a5
     if (addr <= 0 || len <= 0) {
         return -22;
     }
-    unsigned long size = ((unsigned long)len + 4095UL) & ~4095UL;
+    unsigned long size = (unsigned long)len;
+    if (size > OA_POSIX_MMAP_END - OA_POSIX_MMAP_BASE) {
+        return -22;
+    }
+    size = (size + 4095UL) & ~4095UL;
     return aspace_unmap(aspace_current(), (unsigned long)addr, size);
 }
 
@@ -756,9 +732,6 @@ static long posix_spawn(long path, long argv, long envp, long stdin_fd, long std
                                 (const char *const *)envp);
     if (child < 0) {
         return child;
-    }
-    if (child < OA_POSIX_PROC_MAX) {
-        g_mmap_next[child] = OA_POSIX_MMAP_BASE;
     }
     if (valid_pipe_pid(child)) {
         for (int fd = 0; fd < 3; fd++) {
@@ -839,13 +812,9 @@ static long posix_execve(long path, long argv, long envp, long a3, long a4, long
     if (rc < 0) {
         return rc;
     }
-    int pid = process_current();
     int code = oa_kernel_execve(pathbuf,
                                 (const char *const *)argv,
                                 (const char *const *)envp);
-    if (code == 0 && pid > 0 && pid < OA_POSIX_PROC_MAX) {
-        g_mmap_next[pid] = OA_POSIX_MMAP_BASE;
-    }
     return code;
 }
 
@@ -868,9 +837,6 @@ static long posix_fork(long a0, long a1, long a2, long a3, long a4, long a5) {
     if (child < 0) {
         aspace_destroy(space);
         return child;
-    }
-    if (child < OA_POSIX_PROC_MAX) {
-        g_mmap_next[child] = g_mmap_next[parent];
     }
     int map[32];
     for (int i = 0; i < 32; i++) {
@@ -950,7 +916,6 @@ int posix_init(void) {
         g_pipes[i].used = 0;
     }
     for (int pid = 0; pid < OA_POSIX_PROC_MAX; pid++) {
-        g_mmap_next[pid] = OA_POSIX_MMAP_BASE;
         for (int slot = 0; slot < OA_PIPE_SLOTS; slot++) {
             g_pipe_fds[pid][slot].used = 0;
         }

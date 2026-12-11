@@ -124,6 +124,14 @@ int main(int argc, char **argv, char **envp) {
     oa_puts(" unmap ");
     oa_put_num(mr);
     oa_puts("\n");
+    long reuse = oa_mmap(4096);
+    if (reuse > 0) {
+        *(volatile unsigned long *)reuse = 0xddddUL;
+        oa_munmap((void *)reuse, 4096);
+    }
+    oa_puts("fork mmap reuse ");
+    oa_put_num(reuse);
+    oa_puts("\n");
     pid = oa_fork();
     if (pid < 0) {
         oa_puts("fork munmap test failed\n");

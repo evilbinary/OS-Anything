@@ -193,7 +193,7 @@ methods:
       - 写端全部关闭后读返回 EOF
 
   - name: posix_mmap
-    summary: 分配 len 字节（向上取整到 4 KiB）的匿名内存；当前只支持匿名映射。
+    summary: 在固定 mmap 区保留一段匿名内存；物理页在首次访问时按需分配。
     inputs:
       - { name: addr, type: "void *" }
       - { name: len, type: "unsigned long" }
@@ -205,9 +205,9 @@ methods:
     side_effects: none
     invariants:
       - 返回 0x48600000–0x48800000 内的页对齐 VA
-      - VA 计数器按 PID 独立，fork 继承、spawn/execve 重置
+      - 保留位按地址空间管理，fork 复制、munmap 后 VA 可复用
       - len<=0 时按一页处理；fd 必须为 -1 且 offset 为 0
-      - 尚未支持文件映射和按需分页的 mmap
+      - 尚未支持文件映射
 
   - name: posix_munmap
     summary: 解除一段匿名映射并释放物理页。

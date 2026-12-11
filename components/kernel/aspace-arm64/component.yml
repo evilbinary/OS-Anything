@@ -9,7 +9,7 @@ id: aspace-arm64
 role: kernel
 version: 0.1.0
 status: experimental
-description: "AArch64 per-process 地址空间：TTBR0 页表、按需加载的 4 KiB 代码页（W^X）、按需分页的 4 KiB 栈/数据页、页级 COW 和地址空间切换。"
+description: "AArch64 per-process 地址空间：TTBR0 页表、按需加载的 4 KiB 代码页（W^X）、按需分页的 4 KiB 栈/数据/mmap 页、页级 COW 和地址空间切换。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
