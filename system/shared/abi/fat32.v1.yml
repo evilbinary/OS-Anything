@@ -8,7 +8,7 @@ kind: Interface
 id: fat32.v1
 version: 1.0.0
 status: draft
-summary: FAT32 只读文件系统解析（8.3 短名 + LFN），挂载到 /fat。
+summary: FAT32 文件系统（8.3 + LFN），支持读写、创建、删除和目录操作，挂载到 /fat。
 author: "evilbinary <rootntsd@gmail.com>"
 license: MIT
 
@@ -40,6 +40,17 @@ methods:
     side_effects: none
     errors: [OA_EINVAL, OA_NOT_FOUND]
 
+  - name: fat32_lookup_parent
+    summary: 把绝对路径拆成父目录 handle 和最后一段名字。
+    inputs:
+      - { name: path, type: "const char *" }
+      - { name: parent, type: "int *" }
+      - { name: name, type: "char *" }
+      - { name: len, type: "unsigned long" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_NOT_FOUND, OA_ERANGE]
+
   - name: fat32_read
     summary: 按 FAT 簇链读取文件内容。
     inputs:
@@ -50,6 +61,62 @@ methods:
     output: long
     side_effects: none
     errors: [OA_EINVAL, OA_EISDIR]
+
+  - name: fat32_write
+    summary: 按 FAT 簇链写入文件；需要时分配新簇并更新目录项大小。
+    inputs:
+      - { name: handle, type: i32 }
+      - { name: offset, type: "unsigned long" }
+      - { name: buf, type: "const void *" }
+      - { name: len, type: "unsigned long" }
+    output: long
+    side_effects: irreversible
+    errors: [OA_EINVAL, OA_EISDIR, OA_ENOSPC]
+
+  - name: fat32_truncate
+    summary: 把文件截断到 size；size=0 时释放整条簇链。
+    inputs:
+      - { name: handle, type: i32 }
+      - { name: size, type: "unsigned long" }
+    output: i32
+    side_effects: irreversible
+    errors: [OA_EINVAL, OA_EISDIR]
+
+  - name: fat32_create_file
+    summary: 在父目录创建 8.3 短名普通文件，返回 handle。
+    inputs:
+      - { name: parent, type: i32 }
+      - { name: name, type: "const char *" }
+    output: i32
+    side_effects: irreversible
+    errors: [OA_EINVAL, OA_EEXIST, OA_ENOSPC]
+
+  - name: fat32_mkdir
+    summary: 在父目录创建子目录，返回 handle。
+    inputs:
+      - { name: parent, type: i32 }
+      - { name: name, type: "const char *" }
+    output: i32
+    side_effects: irreversible
+    errors: [OA_EINVAL, OA_EEXIST, OA_ENOSPC]
+
+  - name: fat32_unlink
+    summary: 删除普通文件并释放簇链。
+    inputs:
+      - { name: parent, type: i32 }
+      - { name: name, type: "const char *" }
+    output: i32
+    side_effects: irreversible
+    errors: [OA_EINVAL, OA_NOT_FOUND, OA_EISDIR]
+
+  - name: fat32_rmdir
+    summary: 删除空目录并释放簇。
+    inputs:
+      - { name: parent, type: i32 }
+      - { name: name, type: "const char *" }
+    output: i32
+    side_effects: irreversible
+    errors: [OA_EINVAL, OA_NOT_FOUND, OA_ENOTEMPTY]
 
   - name: fat32_readdir
     summary: 读取目录第 index 个短名条目。

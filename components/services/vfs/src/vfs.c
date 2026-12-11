@@ -669,23 +669,52 @@ int vfs_open(int pid, const char *path, int flags) {
                             (flags & OA_VFS_O_APPEND) ? (long)st.size : 0);
         }
 
-        if (access != OA_VFS_O_RDONLY ||
-            (flags & (OA_VFS_O_CREAT | OA_VFS_O_EXCL |
-                      OA_VFS_O_TRUNC | OA_VFS_O_APPEND))) {
-            return -30;
-        }
         if (mfs == OA_VFS_FS_FAT32) {
             int handle = fat32_lookup(rel);
-            if (handle < 0) {
+            if (handle == -2) {
+                if (!(flags & OA_VFS_O_CREAT)) {
+                    return -2;
+                }
+                int parent = -1;
+                char name[OA_FAT32_NAME_MAX + 1];
+                int rc = fat32_lookup_parent(rel, &parent, name, sizeof(name));
+                if (rc < 0) {
+                    return rc;
+                }
+                handle = fat32_create_file(parent, name);
+                if (handle < 0) {
+                    return handle;
+                }
+            } else if (handle < 0) {
                 return handle;
+            } else if ((flags & (OA_VFS_O_CREAT | OA_VFS_O_EXCL)) ==
+                       (OA_VFS_O_CREAT | OA_VFS_O_EXCL)) {
+                return -17;
             }
             oa_fat32_stat_t st;
             if (fat32_stat(handle, &st) != 0) {
                 return -5;
             }
-            return fd_alloc(pid, OA_VFS_FS_FAT32, handle, flags, 0);
+            if (st.type == OA_FAT32_TYPE_DIR) {
+                if (access != OA_VFS_O_RDONLY) {
+                    return -21;
+                }
+            } else if ((flags & OA_VFS_O_TRUNC) && access != OA_VFS_O_RDONLY) {
+                int rc = fat32_truncate(handle, 0);
+                if (rc < 0) {
+                    return rc;
+                }
+                st.size = 0;
+            }
+            return fd_alloc(pid, OA_VFS_FS_FAT32, handle, flags,
+                            (flags & OA_VFS_O_APPEND) ? (long)st.size : 0);
         }
         if (mfs == OA_VFS_FS_EXT2) {
+            if (access != OA_VFS_O_RDONLY ||
+                (flags & (OA_VFS_O_CREAT | OA_VFS_O_EXCL |
+                          OA_VFS_O_TRUNC | OA_VFS_O_APPEND))) {
+                return -30;
+            }
             int ino = ext2_lookup(rel);
             if (ino < 0) {
                 return ino;
@@ -856,7 +885,33 @@ long vfs_write(int pid, int fd, const void *buf, unsigned long len) {
         }
         return n;
     }
-    if (file->fs == OA_VFS_FS_FAT32 || file->fs == OA_VFS_FS_EXT2) {
+    if (file->fs == OA_VFS_FS_FAT32) {
+        if ((file->flags & OA_VFS_O_ACCMODE) == OA_VFS_O_RDONLY) {
+            return -9;
+        }
+        if (!buf && len) {
+            return -22;
+        }
+        if (len == 0) {
+            return 0;
+        }
+        if (file->offset < 0) {
+            return -22;
+        }
+        oa_fat32_stat_t st;
+        if (fat32_stat(file->node, &st) != 0) {
+            return -5;
+        }
+        unsigned long offset = (file->flags & OA_VFS_O_APPEND)
+                                   ? (unsigned long)st.size
+                                   : (unsigned long)file->offset;
+        long n = fat32_write(file->node, offset, buf, len);
+        if (n > 0) {
+            file->offset = (long)(offset + (unsigned long)n);
+        }
+        return n;
+    }
+    if (file->fs == OA_VFS_FS_EXT2) {
         return -30;
     }
     oa_vfs_node_t *node = &g_nodes[file->node];
@@ -1156,17 +1211,27 @@ int vfs_mkdir(int pid, const char *path) {
     int mfs = 0;
     const char *rel = 0;
     if (mount_lookup(abspath, &mfs, &rel)) {
-        if (mfs != OA_VFS_FS_OAFS2) {
-            return -30;
+        if (mfs == OA_VFS_FS_OAFS2) {
+            int parent = -1;
+            char name[OA_OAFS2_NAME_MAX + 1];
+            int rc = oafs2_lookup_parent(rel, &parent, name, sizeof(name));
+            if (rc < 0) {
+                return rc;
+            }
+            int ino = 0;
+            return oafs2_mkdir(parent, name, &ino);
         }
-        int parent = -1;
-        char name[OA_OAFS2_NAME_MAX + 1];
-        int rc = oafs2_lookup_parent(rel, &parent, name, sizeof(name));
-        if (rc < 0) {
-            return rc;
+        if (mfs == OA_VFS_FS_FAT32) {
+            int parent = -1;
+            char name[OA_FAT32_NAME_MAX + 1];
+            int rc = fat32_lookup_parent(rel, &parent, name, sizeof(name));
+            if (rc < 0) {
+                return rc;
+            }
+            int handle = fat32_mkdir(parent, name);
+            return handle < 0 ? handle : 0;
         }
-        int ino = 0;
-        return oafs2_mkdir(parent, name, &ino);
+        return -30;
     }
     int parent = -1;
     char leaf[OA_VFS_NAME_MAX + 1];
@@ -1200,16 +1265,25 @@ int vfs_unlink(int pid, const char *path) {
     int mfs = 0;
     const char *rel = 0;
     if (mount_lookup(abspath, &mfs, &rel)) {
-        if (mfs != OA_VFS_FS_OAFS2) {
-            return -30;
+        if (mfs == OA_VFS_FS_OAFS2) {
+            int parent = -1;
+            char name[OA_OAFS2_NAME_MAX + 1];
+            int rc = oafs2_lookup_parent(rel, &parent, name, sizeof(name));
+            if (rc < 0) {
+                return rc;
+            }
+            return oafs2_unlink(parent, name);
         }
-        int parent = -1;
-        char name[OA_OAFS2_NAME_MAX + 1];
-        int rc = oafs2_lookup_parent(rel, &parent, name, sizeof(name));
-        if (rc < 0) {
-            return rc;
+        if (mfs == OA_VFS_FS_FAT32) {
+            int parent = -1;
+            char name[OA_FAT32_NAME_MAX + 1];
+            int rc = fat32_lookup_parent(rel, &parent, name, sizeof(name));
+            if (rc < 0) {
+                return rc;
+            }
+            return fat32_unlink(parent, name);
         }
-        return oafs2_unlink(parent, name);
+        return -30;
     }
     int parent = -1;
     char leaf[OA_VFS_NAME_MAX + 1];
@@ -1244,16 +1318,25 @@ int vfs_rmdir(int pid, const char *path) {
     int mfs = 0;
     const char *rel = 0;
     if (mount_lookup(abspath, &mfs, &rel)) {
-        if (mfs != OA_VFS_FS_OAFS2) {
-            return -30;
+        if (mfs == OA_VFS_FS_OAFS2) {
+            int parent = -1;
+            char name[OA_OAFS2_NAME_MAX + 1];
+            int rc = oafs2_lookup_parent(rel, &parent, name, sizeof(name));
+            if (rc < 0) {
+                return rc;
+            }
+            return oafs2_rmdir(parent, name);
         }
-        int parent = -1;
-        char name[OA_OAFS2_NAME_MAX + 1];
-        int rc = oafs2_lookup_parent(rel, &parent, name, sizeof(name));
-        if (rc < 0) {
-            return rc;
+        if (mfs == OA_VFS_FS_FAT32) {
+            int parent = -1;
+            char name[OA_FAT32_NAME_MAX + 1];
+            int rc = fat32_lookup_parent(rel, &parent, name, sizeof(name));
+            if (rc < 0) {
+                return rc;
+            }
+            return fat32_rmdir(parent, name);
         }
-        return oafs2_rmdir(parent, name);
+        return -30;
     }
     int parent = -1;
     char leaf[OA_VFS_NAME_MAX + 1];

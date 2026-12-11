@@ -24,7 +24,16 @@ typedef struct {
 
 int fat32_mount(void);
 int fat32_lookup(const char *path);
+int fat32_lookup_parent(const char *path, int *parent, char *name,
+                        unsigned long len);
 long fat32_read(int handle, unsigned long offset, void *buf, unsigned long len);
+long fat32_write(int handle, unsigned long offset, const void *buf,
+                 unsigned long len);
+int fat32_truncate(int handle, unsigned long size);
+int fat32_create_file(int parent, const char *name);
+int fat32_mkdir(int parent, const char *name);
+int fat32_unlink(int parent, const char *name);
+int fat32_rmdir(int parent, const char *name);
 long fat32_readdir(int handle, unsigned long index, oa_fat32_dirent_t *out);
 int fat32_stat(int handle, oa_fat32_stat_t *out);
 
