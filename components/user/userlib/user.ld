@@ -17,6 +17,8 @@ SECTIONS
         *(.rodata*)
     }
 
+    . = 0x48500000;
+
     .data :
     {
         *(.data*)

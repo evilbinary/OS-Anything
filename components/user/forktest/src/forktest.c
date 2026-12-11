@@ -7,6 +7,9 @@
 
 #include "userlib.h"
 
+static volatile unsigned long g_data_value = 1;
+static volatile unsigned long g_bss_value;
+
 int main(int argc, char **argv, char **envp) {
     (void)argc;
     (void)argv;
@@ -24,6 +27,8 @@ int main(int argc, char **argv, char **envp) {
     }
     if (pid == 0) {
         value = 2;
+        g_data_value = 2;
+        g_bss_value = 7;
         if (va > 0) {
             *(volatile unsigned long *)va = 0x2222UL;
             oa_puts("fork mmap child ");
@@ -32,6 +37,11 @@ int main(int argc, char **argv, char **envp) {
         }
         oa_puts("fork child value ");
         oa_put_num(value);
+        oa_puts("\n");
+        oa_puts("fork data child ");
+        oa_put_num((long)g_data_value);
+        oa_puts(" bss ");
+        oa_put_num((long)g_bss_value);
         oa_puts("\n");
         char cwd[32];
         oa_syscall3(OA_SYS_GETCWD, (long)cwd, sizeof(cwd), 0);
@@ -56,6 +66,11 @@ int main(int argc, char **argv, char **envp) {
     }
     oa_puts("fork wait ");
     oa_put_num(code);
+    oa_puts("\n");
+    oa_puts("fork data parent ");
+    oa_put_num((long)g_data_value);
+    oa_puts(" bss ");
+    oa_put_num((long)g_bss_value);
     oa_puts("\n");
     for (int round = 1; round <= 8; round++) {
         pid = oa_fork();
