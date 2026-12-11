@@ -13,7 +13,7 @@
 |---|---|---|
 | 环境 | `python -m osa doctor --json` | `ready` |
 | 契约 | `osa validate components/core/sched/component.yml` | `valid Component` |
-| 组件 | `osa list` / `osa components` / `osa component <id>` | 71 个组件（带描述）；`osa seeds` 4 个可教学（sched / paging + Rust） |
+| 组件 | `osa list` / `osa components` / `osa component <id>` | 75 个组件（带描述）；`osa seeds` 4 个可教学（sched / paging + Rust） |
 | 接口 | `osa interfaces` | 25 个：`sched.v1` / `vm.paging.v1` / `block.v1` / `fs.v1` / `console.v1` / `context.v1` / `timer.v1` / `cpu.v1` / `exception.v1` / `irq.v1` / `irq-controller.v1` / `pmm.v1` / `mmu.v1` / `loader.v1` / `process.v1` / `serial.v1` / `syscall.v1` / `aspace.v1` / `posix.v1` / `vfs.v1` / `oafs.v1` / `oafs2.v1` / `fat32.v1` / `ext2.v1` / `usercopy.v1` |
 | 接口校验 | `osa validate system/shared/abi/*.yml` | 全部 `valid Interface` |
 | context 接口 | `osa validate system/shared/abi/context.v1.yml` | valid；arm64 provider 已在 QEMU virt 跑通 |
@@ -30,10 +30,13 @@
 | oafs2 | `sh out/raspi5-qemu/0.1.0/qemu/image/run-qemu.sh` | 可写 OA-FS v2 挂载 `/mnt`；文件写入/读回/unlink、mkdir/rmdir、`/mnt/persist.bin` 跨启动递增 |
 | fat32 | `sh out/raspi5-qemu/0.1.0/qemu/image/run-qemu.sh` | 可写 FAT32 挂载 `/fat`；8.3/LFN 读取、创建/写入/unlink/mkdir/rmdir、`/fat/PERSIST.BIN` 跨启动递增 |
 | ext2 | `sh out/raspi5-qemu/0.1.0/qemu/image/run-qemu.sh` | 可写 ext2 挂载 `/ext2`；direct/单级间接块读取、创建/写入/unlink/mkdir/rmdir、`/ext2/PERSIST.BIN` 跨启动递增 |
-| shell / exec | `osa run --system raspi5-qemu` | PID 1 启动 `sh`，读 `/ext2/boot.sh`；`spawn` 从 ext2 加载 `/ext2/hello`，`wait` 回收 PID，脚本结束后进入 `oa>` |
+| shell / exec | `osa run --system raspi5-qemu` | PID 1 启动 `sh`，读 `/ext2/boot.sh`；`spawn` 从 ext2 加载 `/ext2/hello`（带 argv/envp），`wait` 回收 PID，脚本结束后进入 `oa>` |
+| argv / envp | boot script `args one two` | `argc 3`、`argv[1] one`、`argv[2] two`、`env PATH=/ext2` |
+| execve | interactive `exec /ext2/args` | 替换当前 shell 镜像，`argc 1`，退出后 `all processes exited` |
 | interactive shell | 串口输入 | `help/ls/pwd/exit` 已通过 QEMU stdin 验证；`/ext2/interactive` 可跳过 boot script |
 | repeat spawn | interactive `hello` x2 | 3 次 spawn（boot + 2 interactive）均返回 42，PID/aspace 可回收 |
-| user files | `build.user_files` | 构建时把 `hello`、`sh`、`boot.sh` 写入 ext2，保留已有持久化文件 |
+| user files | `build.user_files` | 构建时把 `hello`、`sh`、`args`、`boot.sh` 写入 ext2，保留已有持久化文件 |
+| user components | `components/user/` | `userlib` + `sh` + `args` + `hello` 全部有 component.yml |
 | block / virtio-blk | `sh out/raspi5-qemu/0.1.0/qemu/image/run-qemu.sh` | virtio-mmio modern block，196608 扇区；多次运行 `block counter` 持续递增，写盘持久化 |
 | usercopy / fault | `osa plan profiles/raspi5-qemu/system.yml` | 用户指针范围校验；已验证 PID 1 写坏指针只打印 `[pid 1] fault`（当前 demo 改为 init/worker） |
 | exception 接口 | `osa validate system/shared/abi/exception.v1.yml` | valid；AArch64 向量表/trap frame 已在 QEMU virt 跑通 |
@@ -61,7 +64,7 @@
 | 系统验证（Rust） | `osa verify-system out/learning-os-rust/0.1.0/host/sim` | 2/2 组件，8/8 suites |
 | 一键系统 | `osa run --system learning-os` | compose --build + verify：2/2 组件，8/8 suites |
 | 一键镜像 | `osa run --system raspi5-qemu` | compose --build + QEMU：10/10 串口断言 |
-| 全仓库回归 | `osa run --all` | 125/125 契约，4/4 host/qemu 系统；metal 目标跳过 |
+| 全仓库回归 | `osa run --all` | 129/129 契约，4/4 host/qemu 系统；metal 目标跳过 |
 | 组件 ABI 验证 | `osa verify-component pmm` | `pmm.v1/abi` 5/5 + 镜像 10/10 |
 | 组件教学验证 | `osa verify-component sched` | `sched.v1/abi` + teaching 4/4 suites |
 | 镜像验证 | `osa verify-image out/raspi5-qemu/0.1.0/qemu/image` | 10/10 串口断言，日志 `verify-image.log` |
@@ -81,9 +84,9 @@
 | unikernel QEMU | `sh image/run-qemu.sh` | sched + paging metrics 从串口输出 |
 | runtime component | `osa validate components/runtime/runtime-c/component.yml` | valid，`role: runtime` |
 | family matrix | `osa validate system/families/*/family.yml` | 11 个 family 全部 valid |
-| component catalog | `osa validate components/*/*/component.yml` | 71 个组件全部 valid |
-| 契约元数据 | `osa validate ...` | 71 component + 25 interface + 11 family + 7 platform + 6 toolchain + 5 system 均有 description/summary + author + license=MIT |
-| component categories | `osa components --json` | kernel 11 / boot 6 / runtime 6 / core 4 / services 27 / drivers 17 |
+| component catalog | `osa validate components/*/*/component.yml` | 75 个组件全部 valid |
+| 契约元数据 | `osa validate ...` | 75 component + 25 interface + 11 family + 7 platform + 6 toolchain + 5 system 均有 description/summary + author + license=MIT |
+| component categories | `osa components --json` | kernel 11 / boot 6 / runtime 6 / core 4 / services 27 / drivers 17 / user 4 |
 | category path | `osa compose profiles/learning-os-qemu/system.yml` | plan source=`components/core/sched`，构建/QEMU 通过 |
 | platform catalog | `osa validate system/platforms/*/platform.yml` | 7 个平台全部 valid |
 | raspi5-qemu plan | `osa plan profiles/raspi5-qemu/system.yml` | baremetal / aarch64-none-elf / cpu+serial+pmm+mmu+aspace+loader+process+syscall+posix+vfs+oafs+oafs2+fat32+ext2+block+sched+timer+exception+irq+gic+timerh；run=virt,gic-version=2 + virtio-mmio blk |
@@ -131,10 +134,11 @@ python -m osa explain --json
 - `pmm` 目前固定管理 QEMU virt 的 128 MiB 区域，还没有解析 ACPI/DTB 内存图。
 - EL0 启动 PID 1 shell；`spawn` 可动态创建子进程，每个进程有独立 TTBR0、代码块、用户栈、数据块和 4K mmap 区，共用最小 POSIX syscall 表。
 - `process` 最多 7 个进程；`process_exit` / `process_wait` 已实现，父进程阻塞等待时子进程退出即回收 PID。
-- `loader-elf` 只处理 PT_LOAD，没有动态链接、重定位和权限分离；`spawn` 只传路径，不传 argv/env。
+- `loader-elf` 只处理 PT_LOAD，没有动态链接、重定位和权限分离；`spawn`/`execve` 已支持 argv/envp。
 - `aspace-arm64` 已支持 per-process TTBR0、独立 2 MiB 代码/栈/数据块和 0x48600000 的 4K mmap 区；进程退出并切换后回收 aspace 和块。
-- `posix_wait` 已支持阻塞等待和 exit code 回收；还没有 `fork`、`execve` 替换当前进程、孤儿进程 reparent。
-- `sh` 已支持 `help/echo/pwd/cd/ls/cat/stat/mkdir/rm/rmdir/touch/run/pid/exit`；没有管道、通配符、环境变量和完整重定向（只支持 `echo > file`）。
+- `posix_wait` 已支持阻塞等待和 exit code 回收；还没有 `fork`、孤儿进程 reparent。
+- `sh` 已支持 `help/echo/pwd/cd/ls/cat/stat/mkdir/rm/rmdir/touch/run/exec/pid/exit`；没有管道、通配符和完整重定向（只支持 `echo > file`）。
+- `components/user/` 已收纳 `userlib`（EL0 syscall/libc）、`sh`、`args` 和 `hello`；`userlib` 提供 `crt0.S`/`user.ld`。
 - `vfs` 是可写内存 ramfs（24 个节点、单文件 1 KiB），支持目录/per-process 路径 cwd+fd/O_CREAT/O_TRUNC/O_APPEND/O_EXCL/lseek/stat/readdir/rmdir；`oafs` 把整棵 VFS 树快照持久化到磁盘；`oafs2`、`fat32`、`ext2` 都是可写磁盘文件系统，分别挂到 `/mnt`、`/fat`、`/ext2`。
 - `usercopy` 只校验 0x48000000–0x48800000 的固定用户区；还没有 per-page 权限校验和按需分页。
 - `context-arm64` 已实现协作式切换；`raspi5-qemu` 的抢占式切换走 `exception.v1` 的 trap frame，不经过 `context.v1`。

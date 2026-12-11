@@ -1,0 +1,32 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: MIT
+# Date: 2026-12-10
+
+apiVersion: osa/v0
+kind: Component
+id: userlib
+role: runtime
+version: 0.1.0
+status: experimental
+description: "用户态最小 C 库：SVC syscall 封装、字符串、输出、行读取和 /ext2 路径解析，供 shell 与 coreutils 使用。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
+language: c
+targets: [qemu]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+implementations:
+  default:
+    source: src/userlib.c
+    description: AArch64 EL0 syscall/libc 最小运行时
+
+build:
+  user:
+    include: [include]
+    sources: [crt0.S]

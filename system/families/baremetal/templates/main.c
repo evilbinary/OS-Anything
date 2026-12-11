@@ -27,15 +27,23 @@
 #define OA_TASKS 2
 #define OA_USER_STACK_TOP 0x48400000UL
 #define OA_EXEC_BUF_SIZE (256UL * 1024UL)
+#define OA_ARG_MAX 8
+#define OA_ARG_LEN 96
 
 extern char __kernel_end[];
 extern const unsigned char oa_init_elf[];
 extern const unsigned long oa_init_elf_size;
 
 static unsigned char g_exec_buf[OA_EXEC_BUF_SIZE] __attribute__((aligned(16)));
+static char g_arg_strings[OA_ARG_MAX][OA_ARG_LEN];
+static char g_env_strings[OA_ARG_MAX][OA_ARG_LEN];
 static unsigned char g_block_sector[512] __attribute__((aligned(16)));
 static oa_task_t g_tasks[OA_TASKS];
 static unsigned long long g_user_tick[8];
+static void *g_svc_frame;
+static int g_exec_pending;
+
+void *memcpy(void *dst, const void *src, unsigned long n);
 
 static void block_selftest(void) {
     if (block_init() != 0) {
@@ -111,11 +119,108 @@ static long sys_ticks(long a0, long a1, long a2, long a3, long a4, long a5) {
     return (long)timer_ticks();
 }
 
-int oa_kernel_spawn(const char *path) {
+static unsigned long arg_len(const char *s) {
+    unsigned long n = 0;
+    while (s[n]) {
+        n++;
+    }
+    return n;
+}
+
+static int copy_user_string(char *dst, unsigned long size, const char *src) {
+    if (!dst || size == 0 || !src) {
+        return -22;
+    }
+    for (unsigned long i = 0; i + 1 < size; i++) {
+        char c = 0;
+        if (copy_from_user(&c, src + i, 1) != 0) {
+            return -14;
+        }
+        dst[i] = c;
+        if (c == 0) {
+            return 0;
+        }
+    }
+    dst[size - 1] = 0;
+    return -36;
+}
+
+static int collect_user_strings(const char *const src[],
+                                char dst[][OA_ARG_LEN],
+                                int max) {
+    if (!src) {
+        return 0;
+    }
+    int n = 0;
+    for (; n < max; n++) {
+        unsigned long ptr = 0;
+        if (copy_from_user(&ptr, (const void *)(src + n), sizeof(ptr)) != 0) {
+            return -14;
+        }
+        if (ptr == 0) {
+            break;
+        }
+        if (copy_user_string(dst[n], OA_ARG_LEN, (const char *)ptr) != 0) {
+            return -14;
+        }
+    }
+    return n;
+}
+
+static unsigned long build_user_args(unsigned long top,
+                                     int argc,
+                                     int envc,
+                                     unsigned long *argv_out,
+                                     unsigned long *envp_out) {
+    unsigned long ptr_bytes = (unsigned long)(argc + 1 + envc + 1) * 8UL;
+    unsigned long str_bytes = 0;
+    for (int i = 0; i < argc; i++) {
+        str_bytes += arg_len(g_arg_strings[i]) + 1;
+    }
+    for (int i = 0; i < envc; i++) {
+        str_bytes += arg_len(g_env_strings[i]) + 1;
+    }
+    unsigned long total = ptr_bytes + str_bytes;
+    if (total + 64 > OA_USER_STACK_TOP - 0x48200000UL) {
+        return 0;
+    }
+    unsigned long sp = (top - total) & ~15UL;
+    unsigned long *ptrs = (unsigned long *)sp;
+    unsigned long addr = sp + ptr_bytes;
+    for (int i = 0; i < argc; i++) {
+        unsigned long len = arg_len(g_arg_strings[i]) + 1;
+        ptrs[i] = addr;
+        memcpy((void *)addr, g_arg_strings[i], len);
+        addr += len;
+    }
+    ptrs[argc] = 0;
+    unsigned long *envs = (unsigned long *)(sp + (unsigned long)(argc + 1) * 8UL);
+    for (int i = 0; i < envc; i++) {
+        unsigned long len = arg_len(g_env_strings[i]) + 1;
+        envs[i] = addr;
+        memcpy((void *)addr, g_env_strings[i], len);
+        addr += len;
+    }
+    envs[envc] = 0;
+    *argv_out = sp;
+    *envp_out = (unsigned long)envs;
+    return sp;
+}
+
+int oa_kernel_spawn(const char *path, const char *const argv[], const char *const envp[]) {
     int pid = process_current();
     if (pid <= 0 || !path || !path[0]) {
         return -22;
     }
+    int argc = collect_user_strings(argv, g_arg_strings, OA_ARG_MAX);
+    if (argc < 0) {
+        return argc;
+    }
+    int envc = collect_user_strings(envp, g_env_strings, OA_ARG_MAX);
+    if (envc < 0) {
+        return envc;
+    }
+
     int fd = vfs_open(pid, path, OA_VFS_O_RDONLY);
     if (fd < 0) {
         return fd;
@@ -149,21 +254,36 @@ int oa_kernel_spawn(const char *path) {
     oa_loaded_image_t image;
     int rc = loader_load(g_exec_buf, total, &image);
     __asm__ volatile("dsb sy; ic iallu; isb" ::: "memory");
-    if (prev) {
-        aspace_switch(prev);
-    }
     if (rc != 0) {
+        if (prev) {
+            aspace_switch(prev);
+        }
         aspace_destroy(space);
         return rc;
     }
+    unsigned long argv_va = 0;
+    unsigned long envp_va = 0;
+    unsigned long sp = build_user_args(
+        OA_USER_STACK_TOP, argc, envc, &argv_va, &envp_va);
+    if (sp == 0) {
+        if (prev) {
+            aspace_switch(prev);
+        }
+        aspace_destroy(space);
+        return -7;
+    }
+    if (prev) {
+        aspace_switch(prev);
+    }
     int child = process_create_user((void (*)(void *))image.entry,
                                     0,
-                                    (void *)OA_USER_STACK_TOP,
+                                    (void *)sp,
                                     space);
     if (child < 0) {
         aspace_destroy(space);
         return child;
     }
+    process_set_user_args(child, (unsigned long)argc, argv_va, envp_va);
     oa_aspace_t parent = aspace_current();
     if (aspace_switch(space) == 0) {
         *(volatile unsigned long *)0x48400000UL = 0x5000UL + (unsigned long)child;
@@ -172,11 +292,108 @@ int oa_kernel_spawn(const char *path) {
     return child;
 }
 
+int oa_kernel_execve(const char *path, const char *const argv[], const char *const envp[]) {
+    int pid = process_current();
+    if (pid <= 0 || !path || !path[0]) {
+        return -22;
+    }
+    int argc = collect_user_strings(argv, g_arg_strings, OA_ARG_MAX);
+    if (argc < 0) {
+        return argc;
+    }
+    int envc = collect_user_strings(envp, g_env_strings, OA_ARG_MAX);
+    if (envc < 0) {
+        return envc;
+    }
+    int fd = vfs_open(pid, path, OA_VFS_O_RDONLY);
+    if (fd < 0) {
+        return fd;
+    }
+    unsigned long total = 0;
+    while (total < sizeof(g_exec_buf)) {
+        long n = vfs_read(pid, fd, g_exec_buf + total, sizeof(g_exec_buf) - total);
+        if (n < 0) {
+            vfs_close(pid, fd);
+            return (int)n;
+        }
+        if (n == 0) {
+            break;
+        }
+        total += (unsigned long)n;
+    }
+    vfs_close(pid, fd);
+    if (total == 0) {
+        return -22;
+    }
+
+    oa_aspace_t old = aspace_current();
+    oa_aspace_t space = aspace_create();
+    if (!space) {
+        return -12;
+    }
+    if (aspace_switch(space) != 0) {
+        aspace_destroy(space);
+        return -22;
+    }
+    oa_loaded_image_t image;
+    int rc = loader_load(g_exec_buf, total, &image);
+    __asm__ volatile("dsb sy; ic iallu; isb" ::: "memory");
+    if (rc != 0) {
+        if (old) {
+            aspace_switch(old);
+        }
+        aspace_destroy(space);
+        return rc;
+    }
+    unsigned long argv_va = 0;
+    unsigned long envp_va = 0;
+    unsigned long sp = build_user_args(
+        OA_USER_STACK_TOP, argc, envc, &argv_va, &envp_va);
+    if (sp == 0) {
+        if (old) {
+            aspace_switch(old);
+        }
+        aspace_destroy(space);
+        return -7;
+    }
+    *(volatile unsigned long *)0x48400000UL = 0x5000UL + (unsigned long)pid;
+    if (process_set_aspace(pid, space) != 0) {
+        if (old) {
+            aspace_switch(old);
+        }
+        aspace_destroy(space);
+        return -22;
+    }
+    if (!g_svc_frame) {
+        process_set_aspace(pid, old);
+        if (old) {
+            aspace_switch(old);
+        }
+        aspace_destroy(space);
+        return -22;
+    }
+    if (old) {
+        aspace_destroy(old);
+    }
+    unsigned long *uf = (unsigned long *)g_svc_frame;
+    uf[0] = (unsigned long)argc;
+    uf[1] = argv_va;
+    uf[2] = envp_va;
+    uf[29] = 0;
+    uf[30] = 0;
+    uf[31] = image.entry;
+    uf[32] = 0;
+    uf[33] = sp;
+    g_exec_pending = 1;
+    return 0;
+}
+
 void *svc_entry(void *frame) {
     int pid = process_current();
     if (pid > 0) {
         process_set_frame(pid, frame);
     }
+    g_svc_frame = frame;
     unsigned long *f = (unsigned long *)frame;
     syscall_take_switch_frame();
     long ret = syscall_dispatch((unsigned int)f[0],
@@ -186,7 +403,11 @@ void *svc_entry(void *frame) {
                                 (long)f[4],
                                 (long)f[5],
                                 (long)f[6]);
-    f[0] = (unsigned long)ret;
+    if (g_exec_pending) {
+        g_exec_pending = 0;
+    } else {
+        f[0] = (unsigned long)ret;
+    }
     void *next = syscall_take_switch_frame();
     return next ? next : frame;
 }

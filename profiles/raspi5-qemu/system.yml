@@ -30,6 +30,10 @@ verify:
     - "ext2 persist"
     - "shell says hi"
     - "type 1 size 14"
+    - "argc 3"
+    - "argv[1] one"
+    - "argv[2] two"
+    - "env PATH=/ext2"
     - "[sh] ready"
     - "oa>"
 
@@ -62,15 +66,22 @@ policy:
 
 build:
   reproducible: true
-  user_app: profiles/raspi5-qemu/user/hello.c
-  user_init: profiles/raspi5-qemu/user/sh.c
-  user_ld: profiles/raspi5-qemu/user/user.ld
+  user_ld: components/user/userlib/user.ld
+  user_crt0: components/user/userlib/crt0.S
+  user_include: [components/user/userlib/include]
+  user_libs: [userlib]
+  user_apps:
+    - { id: hello, source: components/user/hello/src/hello.c }
+    - { id: init, source: components/user/sh/src/sh.c, embed: true }
+    - { id: args, source: components/user/args/src/args.c }
   user_files:
     - { path: hello, app: hello }
     - { path: sh, app: init }
+    - { path: args, app: args }
     - path: boot.sh
       text: |
         hello
+        args one two
         ls /ext2
         cat /ext2/hello.txt
         echo shell says hi > /ext2/shell.txt

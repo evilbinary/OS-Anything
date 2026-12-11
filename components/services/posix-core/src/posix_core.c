@@ -31,9 +31,11 @@
 #define SYS_GETCWD 16
 #define SYS_GETPID 39
 #define SYS_SPAWN 40
+#define SYS_EXECVE 41
 #define SYS_EXIT 60
 
-extern int oa_kernel_spawn(const char *path);
+extern int oa_kernel_spawn(const char *path, const char *const argv[], const char *const envp[]);
+extern int oa_kernel_execve(const char *path, const char *const argv[], const char *const envp[]);
 
 static unsigned long g_mmap_next = 0x48600000UL;
 
@@ -329,9 +331,7 @@ static long posix_wait(long pid, long a1, long a2, long a3, long a4, long a5) {
     return child;
 }
 
-static long posix_spawn(long path, long a1, long a2, long a3, long a4, long a5) {
-    (void)a1;
-    (void)a2;
+static long posix_spawn(long path, long argv, long envp, long a3, long a4, long a5) {
     (void)a3;
     (void)a4;
     (void)a5;
@@ -340,7 +340,23 @@ static long posix_spawn(long path, long a1, long a2, long a3, long a4, long a5) 
     if (rc < 0) {
         return rc;
     }
-    return oa_kernel_spawn(pathbuf);
+    return oa_kernel_spawn(pathbuf,
+                           (const char *const *)argv,
+                           (const char *const *)envp);
+}
+
+static long posix_execve(long path, long argv, long envp, long a3, long a4, long a5) {
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    char pathbuf[64];
+    int rc = copy_path(pathbuf, sizeof(pathbuf), path);
+    if (rc < 0) {
+        return rc;
+    }
+    return oa_kernel_execve(pathbuf,
+                            (const char *const *)argv,
+                            (const char *const *)envp);
 }
 
 static long posix_exit(long status, long a1, long a2, long a3, long a4, long a5) {
@@ -403,6 +419,7 @@ int posix_init(void) {
     syscall_register(SYS_MMAP, posix_mmap);
     syscall_register(SYS_GETPID, posix_getpid);
     syscall_register(SYS_SPAWN, posix_spawn);
+    syscall_register(SYS_EXECVE, posix_execve);
     syscall_register(SYS_EXIT, posix_exit);
     return 0;
 }

@@ -20,6 +20,10 @@ oa_pid_t process_create_user(void (*entry)(void *),
                              void *arg,
                              void *user_stack_top,
                              void *aspace);
+int process_set_user_args(oa_pid_t pid,
+                          unsigned long argc,
+                          unsigned long argv,
+                          unsigned long envp);
 void *process_frame(oa_pid_t pid);
 int process_set_frame(oa_pid_t pid, void *frame);
 int process_set_aspace(oa_pid_t pid, void *space);

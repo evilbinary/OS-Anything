@@ -107,6 +107,21 @@ void *process_frame(oa_pid_t pid) {
     return g_processes[pid].frame;
 }
 
+int process_set_user_args(oa_pid_t pid,
+                          unsigned long argc,
+                          unsigned long argv,
+                          unsigned long envp) {
+    void *frame = process_frame(pid);
+    if (!frame) {
+        return -22;
+    }
+    unsigned long *f = (unsigned long *)frame;
+    f[0] = argc;
+    f[1] = argv;
+    f[2] = envp;
+    return 0;
+}
+
 int process_set_frame(oa_pid_t pid, void *frame) {
     if (pid <= 0 || pid >= OA_PROCESS_MAX || !g_processes[pid].used || !frame) {
         return -22;

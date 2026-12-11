@@ -1,0 +1,31 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: MIT
+# Date: 2026-12-10
+
+apiVersion: osa/v0
+kind: Component
+id: args
+role: app
+version: 0.1.0
+status: experimental
+description: "用户态测试程序：打印 argc/argv/envp，用于验证 spawn/execve 参数传递。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
+language: c
+targets: [qemu]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+implementations:
+  default:
+    source: src/args.c
+    description: AArch64 EL0 argc/argv/envp smoke test
+
+build:
+  user:
+    include: [../userlib/include]

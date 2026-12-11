@@ -51,7 +51,17 @@ methods:
       - 新进程 parent 是调用者
       - 每个 PID 使用独立内核栈
       - 失败返回负错误码
-    errors: [OA_EINVAL, OA_ENOSPC]
+
+  - name: process_set_user_args
+    summary: 设置进程 trap frame 的 argc/argv/envp。
+    inputs:
+      - { name: pid, type: pid }
+      - { name: argc, type: "unsigned long" }
+      - { name: argv, type: "unsigned long" }
+      - { name: envp, type: "unsigned long" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
 
   - name: process_frame
     summary: 返回 PID 当前的 trap frame。

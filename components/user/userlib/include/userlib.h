@@ -1,0 +1,54 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: MIT
+ * Date: 2026-12-10
+ */
+
+#ifndef OA_USERLIB_H
+#define OA_USERLIB_H
+
+#define OA_SYS_WRITE 1
+#define OA_SYS_OPEN 3
+#define OA_SYS_READ 4
+#define OA_SYS_CLOSE 5
+#define OA_SYS_WAIT 7
+#define OA_SYS_UNLINK 10
+#define OA_SYS_MKDIR 11
+#define OA_SYS_STAT 12
+#define OA_SYS_GETDENTS 13
+#define OA_SYS_RMDIR 14
+#define OA_SYS_CHDIR 15
+#define OA_SYS_GETCWD 16
+#define OA_SYS_GETPID 39
+#define OA_SYS_SPAWN 40
+#define OA_SYS_EXECVE 41
+#define OA_SYS_EXIT 60
+
+#define OA_O_RDONLY 0
+#define OA_O_WRONLY 1
+#define OA_O_CREAT 64
+#define OA_O_TRUNC 512
+
+typedef struct {
+    int type;
+    unsigned long size;
+} oa_stat_t;
+
+typedef struct {
+    int type;
+    char name[32];
+} oa_dirent_t;
+
+long oa_syscall(long nr, long arg);
+long oa_syscall3(long nr, long a0, long a1, long a2);
+unsigned long oa_strlen(const char *s);
+int oa_str_eq(const char *a, const char *b);
+long oa_write(int fd, const void *buf, unsigned long len);
+void oa_puts(const char *s);
+void oa_put_num(long value);
+long oa_read_line(char *buf, int max);
+int oa_split_line(char *line, char **argv, int max);
+void oa_make_path(char *out, unsigned long size, const char *name);
+
+#endif

@@ -61,13 +61,17 @@ hello from posix
 ...
 [worker] ext2 persist 7
 [sh] exit 42
+argc 3
+argv[1] one
+argv[2] two
+env PATH=/ext2
 shell says hi
 type 1 size 14
 [sh] ready
 oa>
 ```
 
-`/ext2/boot.sh` 是启动脚本；脚本执行完后仍进入 `oa>` 交互 shell。创建 `/ext2/interactive` 可跳过脚本直接进 REPL。shell 支持 `help/echo/pwd/cd/ls/cat/stat/mkdir/rm/rmdir/touch/run/pid/exit`，外部命令从 `/ext2/<name>` 加载。
+`/ext2/boot.sh` 是启动脚本；脚本执行完后仍进入 `oa>` 交互 shell。创建 `/ext2/interactive` 可跳过脚本直接进 REPL。shell 支持 `help/echo/pwd/cd/ls/cat/stat/mkdir/rm/rmdir/touch/run/exec/pid/exit`，外部命令从 `/ext2/<name>` 加载，`spawn` 传 `argc/argv/envp`，`exec` 用 `execve` 替换当前镜像。
 
 这条链路已经闭合：
 
@@ -268,10 +272,11 @@ Tutor 不强制线性；同一个系统可以逐层深入。
 - **timer / IRQ**：`timer` tick 核心、`exception-arm64` 异常入口、`irq` 分发、`gic-v2` 控制器、`timer-arm-generic` PPI 30
 - **25 个接口**：`sched.v1`、`vm.paging.v1`、`block.v1`、`fs.v1`、`console.v1`、`context.v1`、`timer.v1`、`cpu.v1`、`exception.v1`、`irq.v1`、`irq-controller.v1`、`pmm.v1`、`mmu.v1`、`loader.v1`、`process.v1`、`serial.v1`、`syscall.v1`、`aspace.v1`、`posix.v1`、`vfs.v1`、`oafs.v1`、`oafs2.v1`、`fat32.v1`、`ext2.v1`、`usercopy.v1`（YAML 定义）
 - **pmm / mmu / loader**：128 MiB 位图物理页分配 + AArch64 identity mapping + ELF 加载；`paging` 仍是教学用的页面置换模拟
-- **EL0 / SVC / process**：shell ELF 加载到 0x48000000；`process.v1` 有 per-PID 内核栈和独立地址空间，定时器 IRQ 抢占，支持 `spawn`/`wait`/`exit`/`mmap`；`spawn` 从 ext2 读取 ELF 并创建子进程
+- **EL0 / SVC / process**：shell ELF 加载到 0x48000000；`process.v1` 有 per-PID 内核栈和独立地址空间，定时器 IRQ 抢占，支持 `spawn`/`execve`/`wait`/`exit`/`mmap`；`spawn` 从 ext2 读取 ELF 并传递 `argc/argv/envp`
 - **serial / syscall**：`uart-pl011` 提供 `serial.v1` 输入/输出；`syscall` 组件提供 SVC 分发表
-- **shell / exec**：`sh` 作为 PID 1 启动，执行 `/ext2/boot.sh`，可按名字从 `/ext2` 加载程序；`/ext2/interactive` 存在时进入交互 `oa>` shell
-- **aspace / posix / vfs / oafs**：`aspace-arm64` 已实现 per-process TTBR0 + 独立代码/栈/数据块 + 4K `mmap`；`posix-core` 已实现 `open/read/close/write/lseek/mkdir/unlink/rmdir/stat/getdents/chdir/getcwd/wait/mmap/getpid/spawn/exit`；`vfs` 是可写 ramfs 树（per-process 路径 cwd/fd、目录、相对路径、O_CREAT/O_TRUNC/O_APPEND、seek/stat/readdir/rmdir）；`oafs` 把 VFS 快照持久化到 `disk.img`，可写 OA-FS v2 挂到 `/mnt`，可写 FAT32 挂到 `/fat`，可写 ext2 挂到 `/ext2`；`usercopy` 校验用户指针，EL0 fault 只杀当前进程
+- **shell / exec**：`components/user/sh` 作为 PID 1 启动，执行 `/ext2/boot.sh`，可按名字从 `/ext2` 加载程序并传参；`/ext2/interactive` 存在时进入交互 `oa>` shell
+- **user components**：`components/user/userlib` 提供 EL0 syscall/libc 与 `crt0.S`/`user.ld`；`sh`、`args`、`hello` 是用户态 app 组件
+- **aspace / posix / vfs / oafs**：`aspace-arm64` 已实现 per-process TTBR0 + 独立代码/栈/数据块 + 4K `mmap`；`posix-core` 已实现 `open/read/close/write/lseek/mkdir/unlink/rmdir/stat/getdents/chdir/getcwd/wait/mmap/getpid/spawn/execve/exit`；`vfs` 是可写 ramfs 树（per-process 路径 cwd/fd、目录、相对路径、O_CREAT/O_TRUNC/O_APPEND、seek/stat/readdir/rmdir）；`oafs` 把 VFS 快照持久化到 `disk.img`，可写 OA-FS v2 挂到 `/mnt`，可写 FAT32 挂到 `/fat`，可写 ext2 挂到 `/ext2`；`usercopy` 校验用户指针，EL0 fault 只杀当前进程
 - **1 条链路**：`init → build → verify → status → hint → diff → explain`
 - **compose**：校验 + plan + lock；`--build` 产出 sim bundle（每组件 default 实现）
 

@@ -17,6 +17,7 @@ components/
 ├─ core/               # sched / sched-rust / paging / paging-rust
 ├─ services/           # init / console / vfs / net / ai / ...
 ├─ drivers/            # virtio-* / nvme / ahci / e1000 / ...
+├─ user/               # userlib / sh / args / hello（EL0 用户态）
 └─ _base/              # 教学项目模板（boot/serial/timer/test harness）
 ```
 
@@ -95,7 +96,7 @@ teaching:
 | `gic-v2` | `irq-controller.v1` | 否 | `role: driver`，GICv2 |
 | `uart-pl011` | `serial.v1` | 否 | `role: driver`，PL011 UART |
 | `timer-arm-generic` | - | 否 | `role: driver`，ARM generic timer / PPI 30 |
-| `posix-core` | `posix.v1` | 否 | `role: service`，open/read/close/write/lseek/mkdir/unlink/rmdir/stat/getdents/chdir/getcwd/wait/mmap/getpid/exit（experimental） |
+| `posix-core` | `posix.v1` | 否 | `role: service`，open/read/close/write/lseek/mkdir/unlink/rmdir/stat/getdents/chdir/getcwd/wait/mmap/getpid/spawn/execve/exit（experimental） |
 | `vfs` | `vfs.v1` | 否 | `role: service`，可写 ramfs 树 + per-process cwd/fd 表，目录/相对路径/seek/stat/readdir/rmdir（experimental） |
 | `oafs` | `oafs.v1` / `oafs2.v1` | 否 | `role: service`，OA-FS v1 快照持久化 + OA-FS v2 可写磁盘文件系统（experimental） |
 | `fat32` | `fat32.v1` | 否 | `role: service`，FAT32 读写（BPB/FAT 链/8.3 + LFN/目录项）（experimental） |
@@ -104,6 +105,10 @@ teaching:
 | `context-arm64` | `context.v1` | 否 | `role: runtime`，AArch64 上下文（experimental） |
 | `context-riscv64` | `context.v1` | 否 | `role: runtime`，RISC-V 64 上下文（planned） |
 | `context-armv7m` | `context.v1` | 否 | `role: runtime`，Cortex-M 上下文（planned） |
+| `userlib` | - | 否 | `role: runtime`，EL0 syscall/libc + crt0/user.ld |
+| `sh` | - | 否 | `role: app`，用户态 shell / boot script / spawn/exec |
+| `args` | - | 否 | `role: app`，argc/argv/envp smoke test |
+| `hello` | - | 否 | `role: app`，文件系统读写/持久化 demo |
 
 `role` 区分：
 
@@ -112,6 +117,7 @@ teaching:
 - `service`：vfs / oafs / fat32 / ext2 / net / ai / posix-core / ...；
 - `driver`：gic-v2 / uart-pl011 / timer-arm-generic / virtio-* / ...；
 - `boot`：boot-uefi / multiboot / uboot / opensbi / stm32 / arm64-virt；
+- `user`：userlib / sh / args / hello（EL0 用户态库和应用）；
 - 只有带 `teaching` 的组件会出现在 `osa seeds`；`osa list` 列出完整目录。
 
 先做一个组件，做到 4 个难度、完整 hint、完整 verify 报告，再做下一个。

@@ -13,6 +13,7 @@
 | `components/core/` | 4 | `sched` / `sched-rust` / `paging` / `paging-rust` |
 | `components/services/` | 27 | init、vfs、oafs、fat32、ext2、net、ai、posix-core 等系统服务 |
 | `components/drivers/` | 17 | virtio、nvme、ahci、e1000、gic-v2、uart-pl011、timer-arm-generic 等驱动 |
+| `components/user/` | 4 | `userlib`（EL0 syscall/libc）/ `sh`（交互 shell）/ `args`（argv/envp 测试）/ `hello`（文件系统 demo） |
 
 ## `kernel/` 与 `core/` 的边界
 
@@ -111,6 +112,17 @@ timer.timer_tick()
 | `gic-v2` | platform | `irq-controller.v1` | `mmio:0x08000000` |
 | `uart-pl011` | platform | `serial.v1` | `mmio:0x09000000` |
 | `timer-arm-generic` | platform | - | `dt:arm,armv8-timer` |
+
+## 用户态（`components/user/`，role: runtime/app）
+
+| 组件 | role | 作用 |
+|---|---|---|
+| `userlib` | runtime | EL0 syscall 封装、字符串、输出、行读取、`/ext2` 路径解析 |
+| `sh` | app | 交互 shell、boot script、内建命令、重定向、spawn/execve |
+| `args` | app | argc/argv/envp smoke test |
+| `hello` | app | ramfs/OA-FS2/FAT32/ext2 读写与持久化 demo |
+
+`userlib` 提供 `crt0.S` 和 `user.ld`；profile 的 `build.user_libs` 会把它链接进每个用户程序。
 
 ## 加组件的规则
 

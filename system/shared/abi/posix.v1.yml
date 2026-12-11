@@ -151,15 +151,31 @@ methods:
       - 子进程未退出时阻塞当前进程
 
   - name: posix_spawn
-    summary: 从文件系统加载 ELF，创建子进程并返回 pid；不替换当前进程。
+    summary: 从文件系统加载 ELF，带 argv/envp 创建子进程并返回 pid；不替换当前进程。
     inputs:
       - { name: path, type: "const char *" }
+      - { name: argv, type: "const char *const *" }
+      - { name: envp, type: "const char *const *" }
     output: i32
     side_effects: external
     errors: [OA_ENOENT, OA_EINVAL, OA_ENOMEM]
     invariants:
       - 新进程的父进程是调用者
       - 新进程使用独立的 code/stack/data 地址空间
+      - x0=argc, x1=argv, x2=envp
+
+  - name: posix_execve
+    summary: 用文件系统 ELF 替换当前进程镜像，成功后不返回。
+    inputs:
+      - { name: path, type: "const char *" }
+      - { name: argv, type: "const char *const *" }
+      - { name: envp, type: "const char *const *" }
+    output: i32
+    side_effects: external
+    errors: [OA_ENOENT, OA_EINVAL, OA_ENOMEM]
+    invariants:
+      - 成功时当前 aspace 被替换并跳转到新入口
+      - 失败时保留原进程镜像并返回负错误码
 
   - name: posix_mmap
     summary: 映射匿名内存或文件页。

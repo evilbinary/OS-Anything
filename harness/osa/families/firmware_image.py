@@ -369,22 +369,87 @@ def build(
 
     build_cfg = system.get("build") or {}
     user_images: dict[str, bytes] = {}
-    user_specs = []
-    if build_cfg.get("user_app"):
-        user_specs.append(("hello", build_cfg["user_app"]))
-    if build_cfg.get("user_init"):
-        user_specs.append(("init", build_cfg["user_init"]))
-    embed_name = "init" if any(name == "init" for name, _ in user_specs) else (
-        user_specs[0][0] if user_specs else None
-    )
+    user_includes: list[Path] = [
+        root / inc for inc in build_cfg.get("user_include") or []
+    ]
+    lib_objects: list[Path] = []
+    for lib_id in build_cfg.get("user_libs") or []:
+        lib = spec.load_component(root, str(lib_id))
+        lib_dir = spec.component_dir(root, str(lib_id))
+        impl = (lib.get("implementations") or {}).get("default")
+        if not impl:
+            return _error(f"user lib {lib_id} has no default implementation")
+        lib_user = (lib.get("build") or {}).get("user") or {}
+        lib_includes = [lib_dir / inc for inc in lib_user.get("include") or []]
+        user_includes.extend(lib_includes)
+        lib_src = lib_dir / impl["source"]
+        lib_obj = build_dir / f"userlib-{lib_id}.o"
+        command = [clang, *CFLAGS]
+        for include in _unique(user_includes):
+            command += ["-I", str(include)]
+        command += ["-c", str(lib_src), "-o", str(lib_obj)]
+        proc = subprocess.run(command, cwd=out_dir, capture_output=True, text=True, env=env)
+        log.append("$ " + " ".join(command))
+        log.append((proc.stdout or "") + (proc.stderr or ""))
+        if proc.returncode != 0:
+            log_path.write_text("\n".join(log), encoding="utf-8")
+            return _error(f"user lib compile failed: {lib_id}", log_path=str(log_path))
+        lib_objects.append(lib_obj)
+    user_includes = _unique(user_includes)
+    user_specs: list[dict] = []
+    raw_apps = build_cfg.get("user_apps")
+    if raw_apps:
+        for entry in raw_apps:
+            if isinstance(entry, str):
+                app_id = Path(entry).stem
+                source = entry
+                embed = app_id == "init"
+            else:
+                app_id = str(entry.get("id") or Path(str(entry.get("source"))).stem)
+                source = str(entry.get("source") or "")
+                embed = bool(entry.get("embed", False))
+            user_specs.append({"id": app_id, "source": source, "embed": embed})
+    else:
+        if build_cfg.get("user_app"):
+            user_specs.append(
+                {"id": "hello", "source": build_cfg["user_app"], "embed": False}
+            )
+        if build_cfg.get("user_init"):
+            user_specs.append(
+                {"id": "init", "source": build_cfg["user_init"], "embed": True}
+            )
 
-    for name, user_app in user_specs:
+    embed_name = next((spec["id"] for spec in user_specs if spec["embed"]), None)
+    if embed_name is None and user_specs:
+        embed_name = "init" if any(spec["id"] == "init" for spec in user_specs) else user_specs[0]["id"]
+
+    crt0_obj = None
+    user_crt0 = build_cfg.get("user_crt0")
+    if user_crt0:
+        crt0_src = root / user_crt0
+        if not crt0_src.is_file():
+            return _error(f"user crt0 not found: {crt0_src}")
+        crt0_obj = build_dir / "user-crt0.o"
+        command = [clang, *CFLAGS, "-c", str(crt0_src), "-o", str(crt0_obj)]
+        proc = subprocess.run(command, cwd=out_dir, capture_output=True, text=True, env=env)
+        log.append("$ " + " ".join(command))
+        log.append((proc.stdout or "") + (proc.stderr or ""))
+        if proc.returncode != 0:
+            log_path.write_text("\n".join(log), encoding="utf-8")
+            return _error("user crt0 compile failed", log_path=str(log_path))
+
+    for app in user_specs:
+        name = app["id"]
+        user_app = app["source"]
         user_src = root / user_app
         if not user_src.is_file():
             return _error(f"user app not found: {user_src}")
 
         user_obj = build_dir / f"user-{name}.o"
-        command = [clang, *CFLAGS, "-c", str(user_src), "-o", str(user_obj)]
+        command = [clang, *CFLAGS]
+        for include in user_includes:
+            command += ["-I", str(include)]
+        command += ["-c", str(user_src), "-o", str(user_obj)]
         proc = subprocess.run(command, cwd=out_dir, capture_output=True, text=True, env=env)
         log.append("$ " + " ".join(command))
         log.append((proc.stdout or "") + (proc.stderr or ""))
@@ -402,6 +467,9 @@ def build(
             user_link += ["-T", str(root / user_ld)]
         else:
             user_link += ["-Ttext=0x48000000", "-e", "_start"]
+        if crt0_obj:
+            user_link.append(str(crt0_obj))
+        user_link += [str(obj) for obj in lib_objects]
         user_link += ["-o", str(user_elf), str(user_obj)]
         proc = subprocess.run(user_link, cwd=out_dir, capture_output=True, text=True, env=env)
         log.append("$ " + " ".join(user_link))

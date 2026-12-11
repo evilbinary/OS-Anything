@@ -125,7 +125,10 @@ typedef struct {
     char name[32];
 } oa_dirent_t;
 
-void _start(void) {
+int main(int argc, char **argv, char **envp) {
+    (void)argc;
+    (void)argv;
+    (void)envp;
     long pid = oa_syscall(39, 0);
 
     if (pid == 1) {
