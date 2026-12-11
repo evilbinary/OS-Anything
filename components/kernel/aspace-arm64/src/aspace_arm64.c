@@ -16,8 +16,15 @@
 
 #define OA_BLOCK_KERNEL 0x705UL
 #define OA_BLOCK_USER 0x745UL
+#define OA_BLOCK_USER_RO 0x7C5UL
 #define OA_UXN (1UL << 54)
 #define OA_PXN (1UL << 53)
+
+#define OA_CODE_VA 0x48000000UL
+#define OA_STACK_VA 0x48200000UL
+#define OA_DATA_VA 0x48400000UL
+#define OA_COW_STACK 0x1U
+#define OA_COW_DATA 0x2U
 
 typedef struct {
     int used;
@@ -27,12 +34,14 @@ typedef struct {
     unsigned long code_pa;
     unsigned long stack_pa;
     unsigned long data_pa;
+    unsigned int cow;
 } oa_aspace_impl_t;
 
 static oa_aspace_impl_t g_spaces[OA_ASPACE_MAX];
 static oa_aspace_impl_t *g_current;
 static unsigned long g_next_pa = OA_USER_PA_BASE;
 static unsigned long g_block_pool[OA_BLOCK_POOL];
+static unsigned int g_block_refs[OA_BLOCK_POOL];
 static int g_block_pool_count;
 
 void *memset(void *dst, int c, unsigned long n);
@@ -40,9 +49,24 @@ void *memcpy(void *dst, const void *src, unsigned long n);
 
 static unsigned char g_clone_buf[OA_USER_PA_STEP] __attribute__((aligned(16)));
 
+static int block_index(unsigned long pa) {
+    if (pa < OA_USER_PA_BASE) {
+        return -1;
+    }
+    unsigned long index = (pa - OA_USER_PA_BASE) / OA_USER_PA_STEP;
+    if (index >= OA_BLOCK_POOL) {
+        return -1;
+    }
+    return (int)index;
+}
+
 static int alloc_block(unsigned long *out) {
     if (g_block_pool_count > 0) {
         *out = g_block_pool[--g_block_pool_count];
+        int index = block_index(*out);
+        if (index >= 0) {
+            g_block_refs[index] = 1;
+        }
         return 0;
     }
     if (g_next_pa + OA_USER_PA_STEP > 0x80000000UL) {
@@ -50,14 +74,29 @@ static int alloc_block(unsigned long *out) {
     }
     *out = g_next_pa;
     g_next_pa += OA_USER_PA_STEP;
+    int index = block_index(*out);
+    if (index >= 0) {
+        g_block_refs[index] = 1;
+    }
     return 0;
 }
 
+static void retain_block(unsigned long pa) {
+    int index = block_index(pa);
+    if (index >= 0) {
+        g_block_refs[index]++;
+    }
+}
+
 static void release_block(unsigned long pa) {
-    if (pa < OA_USER_PA_BASE || g_block_pool_count >= OA_BLOCK_POOL) {
+    int index = block_index(pa);
+    if (index < 0 || g_block_refs[index] == 0) {
         return;
     }
-    g_block_pool[g_block_pool_count++] = pa;
+    g_block_refs[index]--;
+    if (g_block_refs[index] == 0 && g_block_pool_count < OA_BLOCK_POOL) {
+        g_block_pool[g_block_pool_count++] = pa;
+    }
 }
 
 oa_aspace_t aspace_create(void) {
@@ -119,6 +158,7 @@ oa_aspace_t aspace_create(void) {
     space->code_pa = code_pa;
     space->stack_pa = stack_pa;
     space->data_pa = data_pa;
+    space->cow = 0;
     return (oa_aspace_t)space;
 }
 
@@ -127,35 +167,82 @@ oa_aspace_t aspace_clone(oa_aspace_t space) {
     if (!src || !src->used) {
         return 0;
     }
-    oa_aspace_t dst = aspace_create();
-    if (!dst) {
+    oa_aspace_t handle = aspace_create();
+    if (!handle) {
         return 0;
     }
-    oa_aspace_t prev = aspace_current();
-    if (!prev || aspace_switch(space) != 0) {
-        aspace_destroy(dst);
-        return 0;
+    oa_aspace_impl_t *dst = (oa_aspace_impl_t *)handle;
+    release_block(dst->code_pa);
+    release_block(dst->stack_pa);
+    release_block(dst->data_pa);
+
+    retain_block(src->code_pa);
+    retain_block(src->stack_pa);
+    retain_block(src->data_pa);
+    dst->code_pa = src->code_pa;
+    dst->stack_pa = src->stack_pa;
+    dst->data_pa = src->data_pa;
+
+    unsigned long *src_l2 = (unsigned long *)src->l2_pa;
+    unsigned long *dst_l2 = (unsigned long *)dst->l2_pa;
+    src_l2[64] = src->code_pa | OA_BLOCK_USER_RO;
+    src_l2[65] = src->stack_pa | OA_BLOCK_USER_RO | OA_UXN | OA_PXN;
+    src_l2[66] = src->data_pa | OA_BLOCK_USER_RO | OA_UXN | OA_PXN;
+    dst_l2[64] = src->code_pa | OA_BLOCK_USER_RO;
+    dst_l2[65] = src->stack_pa | OA_BLOCK_USER_RO | OA_UXN | OA_PXN;
+    dst_l2[66] = src->data_pa | OA_BLOCK_USER_RO | OA_UXN | OA_PXN;
+    src->cow |= OA_COW_STACK | OA_COW_DATA;
+    dst->cow = OA_COW_STACK | OA_COW_DATA;
+
+    __asm__ volatile("tlbi vmalle1" ::: "memory");
+    cpu_barrier();
+    return handle;
+}
+
+int aspace_handle_fault(oa_aspace_t space, unsigned long va) {
+    oa_aspace_impl_t *target = (oa_aspace_impl_t *)space;
+    if (!target || !target->used || target != g_current) {
+        return -22;
     }
-    memcpy(g_clone_buf, (void *)0x48000000UL, OA_USER_PA_STEP);
-    if (aspace_switch(dst) != 0) {
-        aspace_switch(prev);
-        aspace_destroy(dst);
-        return 0;
+    unsigned long region;
+    unsigned int cow_bit;
+    unsigned long flags;
+    int index;
+    if (va >= OA_CODE_VA && va < OA_CODE_VA + OA_USER_PA_STEP) {
+        region = OA_CODE_VA;
+        cow_bit = 0;
+        flags = OA_BLOCK_USER_RO;
+        index = 64;
+    } else if (va >= OA_STACK_VA && va < OA_STACK_VA + OA_USER_PA_STEP) {
+        region = OA_STACK_VA;
+        cow_bit = OA_COW_STACK;
+        flags = OA_BLOCK_USER | OA_UXN | OA_PXN;
+        index = 65;
+    } else if (va >= OA_DATA_VA && va < OA_DATA_VA + OA_USER_PA_STEP) {
+        region = OA_DATA_VA;
+        cow_bit = OA_COW_DATA;
+        flags = OA_BLOCK_USER | OA_UXN | OA_PXN;
+        index = 66;
+    } else {
+        return -22;
     }
-    memcpy((void *)0x48000000UL, g_clone_buf, OA_USER_PA_STEP);
-
-    aspace_switch(space);
-    memcpy(g_clone_buf, (void *)0x48200000UL, OA_USER_PA_STEP);
-    aspace_switch(dst);
-    memcpy((void *)0x48200000UL, g_clone_buf, OA_USER_PA_STEP);
-
-    aspace_switch(space);
-    memcpy(g_clone_buf, (void *)0x48400000UL, OA_USER_PA_STEP);
-    aspace_switch(dst);
-    memcpy((void *)0x48400000UL, g_clone_buf, OA_USER_PA_STEP);
-
-    aspace_switch(prev);
-    return dst;
+    if (cow_bit == 0 || (target->cow & cow_bit) == 0) {
+        return -13;
+    }
+    memcpy(g_clone_buf, (void *)region, OA_USER_PA_STEP);
+    unsigned long fresh = 0;
+    if (alloc_block(&fresh) != 0) {
+        return -12;
+    }
+    unsigned long *l2 = (unsigned long *)target->l2_pa;
+    unsigned long old = l2[index] & 0x0000FFFFFFE00000UL;
+    l2[index] = fresh | flags;
+    __asm__ volatile("tlbi vmalle1" ::: "memory");
+    cpu_barrier();
+    memcpy((void *)region, g_clone_buf, OA_USER_PA_STEP);
+    release_block(old);
+    target->cow &= ~cow_bit;
+    return 0;
 }
 
 #define OA_MMAP_BASE 0x48600000UL

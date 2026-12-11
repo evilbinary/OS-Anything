@@ -418,6 +418,13 @@ void *sync_entry(void *frame) {
     if (ec == 0x15) {
         return svc_entry(frame);
     }
+    if (ec == 0x24 || ec == 0x25) {
+        unsigned long far;
+        __asm__ volatile("mrs %0, far_el1" : "=r"(far));
+        if (aspace_handle_fault(aspace_current(), far) == 0) {
+            return frame;
+        }
+    }
 
     int pid = process_current();
     serial_puts("[pid ");

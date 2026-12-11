@@ -36,9 +36,9 @@
 | ext2 double indirect | boot script | 5 MiB `/ext2/HUGE.BIN` 在 4 MiB 偏移读 `bcdef0123456789a`，写 `double-write` 后恢复；size `5243003` |
 | shell / exec | `osa run --system raspi5-qemu` | PID 1 启动 `sh`，读 `/ext2/boot.sh`；`spawn` 从 ext2 加载 `/ext2/hello`（带 argv/envp），`wait` 回收 PID，脚本结束后进入 `oa>` |
 | argv / envp | boot script `args one two` | `argc 3`、`argv[1] one`、`argv[2] two`、`env PATH=/ext2` |
-| pipe | boot script `echo pipe works \| cat` | 29/29 断言；2 段 `pipe works`、3 段 `multi stage`、阶段重定向 `stage file` 均通过；空/满时阻塞进程 |
+| pipe | boot script `echo pipe works \| cat` | 32/32 断言；2 段 `pipe works`、3 段 `multi stage`、阶段重定向 `stage file` 均通过；空/满时阻塞进程 |
 | redirect | boot script `args redir > /ext2/args.out` + `cat < /ext2/args.out` | 外部命令 `<`/`>` 文件重定向通过；`argv[1] redir` |
-| fork | boot script `forktest` | `fork parent` / `fork child` / `fork wait 0`；地址空间、cwd、fd 克隆 |
+| fork | boot script `forktest` | COW fork：`fork parent value 1` / `fork child value 2` / `fork cwd /`；代码共享只读，栈/数据写时复制（含 EL1 copy_to_user） |
 | execve | interactive `exec /ext2/args` | 替换当前 shell 镜像，`argc 1`，退出后 `all processes exited` |
 | interactive shell | 串口输入 | `help/ls/pwd/exit` 已通过 QEMU stdin 验证；`/ext2/interactive` 可跳过 boot script |
 | repeat spawn | interactive `hello` x2 | 3 次 spawn（boot + 2 interactive）均返回 42，PID/aspace 可回收 |
@@ -70,11 +70,11 @@
 | 系统验证（C） | `osa verify-system out/learning-os/0.1.0/host/sim` | 2/2 组件，8/8 suites |
 | 系统验证（Rust） | `osa verify-system out/learning-os-rust/0.1.0/host/sim` | 2/2 组件，8/8 suites |
 | 一键系统 | `osa run --system learning-os` | compose --build + verify：2/2 组件，8/8 suites |
-| 一键镜像 | `osa run --system raspi5-qemu` | compose --build + QEMU：29/29 串口断言 |
+| 一键镜像 | `osa run --system raspi5-qemu` | compose --build + QEMU：32/32 串口断言 |
 | 全仓库回归 | `osa run --all` | 132/132 契约，4/4 host/qemu 系统；metal 目标跳过 |
-| 组件 ABI 验证 | `osa verify-component pmm` | `pmm.v1/abi` 5/5 + 镜像 29/29 |
+| 组件 ABI 验证 | `osa verify-component pmm` | `pmm.v1/abi` 5/5 + 镜像 32/32 |
 | 组件教学验证 | `osa verify-component sched` | `sched.v1/abi` + teaching 4/4 suites |
-| 镜像验证 | `osa verify-image out/raspi5-qemu/0.1.0/qemu/image` | 29/29 串口断言，日志 `verify-image.log` |
+| 镜像验证 | `osa verify-image out/raspi5-qemu/0.1.0/qemu/image` | 32/32 串口断言，日志 `verify-image.log` |
 | C/Rust 对比 | `osa compare ... --component sched --workload bursty` | 所有指标 delta 0 |
 | baseline 构建 | `osa compose learning-os --build --implementation baseline` | `sim-baseline/`，built 2 |
 | baseline vs default | `osa compare .../sim-baseline .../sim --component sched --workload bursty` | `max_wait 32 -> 7` |
@@ -142,8 +142,8 @@ python -m osa explain --json
 - EL0 启动 PID 1 shell；`spawn` 可动态创建子进程，每个进程有独立 TTBR0、代码块、用户栈、数据块和 4K mmap 区，共用最小 POSIX syscall 表。
 - `process` 最多 7 个进程；`process_exit` / `process_wait` 已实现，父进程阻塞等待时子进程退出即回收 PID。
 - `loader-elf` 只处理 PT_LOAD，没有动态链接、重定位和权限分离；`spawn`/`execve` 已支持 argv/envp。
-- `aspace-arm64` 已支持 per-process TTBR0、独立 2 MiB 代码/栈/数据块和 0x48600000 的 4K mmap 区；进程退出并切换后回收 aspace 和块。
-- `posix_fork` 已实现；克隆 code/stack/data 和 trap frame，但不复制 0x48600000 mmap 页，也没有 COW。
+- `aspace-arm64` 已支持 per-process TTBR0、独立 2 MiB 代码/栈/数据块、COW 写时复制和 0x48600000 的 4K mmap 区；进程退出并切换后回收 aspace 和块。
+- `posix_fork` 已实现 COW；代码共享只读，栈/数据写时复制，但不复制 0x48600000 mmap 页。
 - `posix_wait` 已支持阻塞等待和 exit code 回收；还没有孤儿进程 reparent。
 - `sh` 已支持 `help/echo/pwd/cd/ls/cat/stat/mkdir/rm/rmdir/touch/run/exec/pid/exit`、`cmd1 | cmd2`（外部命令）、管道阶段级 `<`/`>` 和单命令 `<`/`>`；没有通配符。
 - 管道是 512B 环形缓冲，空/满时阻塞进程并在对端操作后唤醒；还没有 `SIGPIPE`。

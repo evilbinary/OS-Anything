@@ -18,7 +18,7 @@ vector_table:
     ventry default_exception       /* 0x080 EL1t irq */
     ventry default_exception       /* 0x100 EL1t fiq */
     ventry default_exception       /* 0x180 EL1t serr */
-    ventry default_exception       /* 0x200 EL1h sync */
+    ventry svc_common              /* 0x200 EL1h sync */
     ventry irq_common              /* 0x280 EL1h irq */
     ventry default_exception       /* 0x300 EL1h fiq */
     ventry default_exception       /* 0x380 EL1h serr */

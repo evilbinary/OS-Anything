@@ -12,16 +12,32 @@ int main(int argc, char **argv, char **envp) {
     (void)argv;
     (void)envp;
     oa_puts("fork before\n");
+    volatile int value = 1;
     long pid = oa_fork();
     if (pid < 0) {
         oa_puts("fork failed\n");
         return 1;
     }
     if (pid == 0) {
-        oa_puts("fork child\n");
+        value = 2;
+        oa_puts("fork child value ");
+        oa_put_num(value);
+        oa_puts("\n");
+        char cwd[32];
+        oa_syscall3(OA_SYS_GETCWD, (long)cwd, sizeof(cwd), 0);
+        oa_puts("fork cwd ");
+        oa_puts(cwd);
+        oa_puts("\n");
         return 0;
     }
-    oa_puts("fork parent\n");
+    oa_puts("fork parent value ");
+    oa_put_num(value);
+    oa_puts("\n");
+    char cwd[32];
+    oa_syscall3(OA_SYS_GETCWD, (long)cwd, sizeof(cwd), 0);
+    oa_puts("fork cwd ");
+    oa_puts(cwd);
+    oa_puts("\n");
     long code = oa_syscall(OA_SYS_WAIT, pid);
     oa_puts("fork wait ");
     oa_put_num(code);
