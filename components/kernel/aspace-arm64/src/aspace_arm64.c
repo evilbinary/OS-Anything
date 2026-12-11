@@ -242,6 +242,18 @@ oa_aspace_t aspace_clone(oa_aspace_t space) {
     return handle;
 }
 
+int aspace_protect_code(oa_aspace_t space) {
+    oa_aspace_impl_t *target = (oa_aspace_impl_t *)space;
+    if (!target || !target->used) {
+        return -22;
+    }
+    unsigned long *l2 = (unsigned long *)target->l2_pa;
+    l2[64] = target->code_pa | OA_BLOCK_USER_RO;
+    __asm__ volatile("tlbi vmalle1" ::: "memory");
+    cpu_barrier();
+    return 0;
+}
+
 int aspace_handle_fault(oa_aspace_t space, unsigned long va) {
     oa_aspace_impl_t *target = (oa_aspace_impl_t *)space;
     if (!target || !target->used || target != g_current) {

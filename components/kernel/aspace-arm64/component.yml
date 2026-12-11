@@ -9,7 +9,7 @@ id: aspace-arm64
 role: kernel
 version: 0.1.0
 status: experimental
-description: "AArch64 per-process 地址空间：TTBR0 页表、共享代码块、按需分页的 4 KiB 栈/数据页、页级 COW 和地址空间切换。"
+description: "AArch64 per-process 地址空间：TTBR0 页表、共享只读代码块（W^X）、按需分页的 4 KiB 栈/数据页、页级 COW 和地址空间切换。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -24,7 +24,7 @@ architectures: [arm64]
 implementations:
   default:
     source: src/aspace_arm64.c
-    description: per-process TTBR0、按需分页、4 KiB 页级 COW 和 TLB 切换
+    description: per-process TTBR0、W^X 代码块、按需分页、4 KiB 页级 COW 和 TLB 切换
 
 build:
   arm64:

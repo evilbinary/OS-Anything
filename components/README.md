@@ -91,7 +91,7 @@ teaching:
 | `mmu-arm64` | `mmu.v1` | 否 | `role: kernel`，AArch64 identity mapping |
 | `process` | `process.v1` | 否 | `role: kernel`，PID / 栈 / trap frame / exit |
 | `syscall` | `syscall.v1` | 否 | `role: kernel`，SVC 分发表 |
-| `aspace-arm64` | `aspace.v1` | 否 | `role: kernel`，per-process TTBR0 + 按需分页 + 4 KiB 页级 COW（experimental） |
+| `aspace-arm64` | `aspace.v1` | 否 | `role: kernel`，per-process TTBR0 + W^X + 按需分页 + 4 KiB 页级 COW（experimental） |
 | `usercopy` | `usercopy.v1` | 否 | `role: kernel`，用户指针校验 + copy |
 | `gic-v2` | `irq-controller.v1` | 否 | `role: driver`，GICv2 |
 | `uart-pl011` | `serial.v1` | 否 | `role: driver`，PL011 UART |

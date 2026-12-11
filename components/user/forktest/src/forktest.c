@@ -97,6 +97,20 @@ int main(int argc, char **argv, char **envp) {
     oa_put_num(pva2);
     oa_puts("\n");
     deep_stack_probe();
+    pid = oa_fork();
+    if (pid < 0) {
+        oa_puts("fork code test failed\n");
+        return 1;
+    }
+    if (pid == 0) {
+        *(volatile unsigned long *)0x48000000UL = 0;
+        oa_puts("fork code child survived\n");
+        return 0;
+    }
+    code = oa_syscall(OA_SYS_WAIT, pid);
+    oa_puts("fork code kill ");
+    oa_put_num(code);
+    oa_puts("\n");
     for (int round = 1; round <= 8; round++) {
         pid = oa_fork();
         if (pid < 0) {

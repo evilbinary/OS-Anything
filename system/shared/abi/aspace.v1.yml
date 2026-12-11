@@ -39,6 +39,17 @@ methods:
       - 未映射的栈/数据页保持未映射，由缺页处理按需分配
       - 返回 NULL 表示失败
 
+  - name: aspace_protect_code
+    summary: 将代码块标记为只读，完成单进程加载后的 W^X 加固。
+    inputs:
+      - { name: space, type: aspace }
+    output: i32
+    side_effects: none
+    invariants:
+      - 只影响代码块，栈/数据/mmap 不受影响
+      - 重复调用是幂等的
+    errors: [OA_EINVAL]
+
   - name: aspace_handle_fault
     summary: 处理 EL0/EL1 数据访问异常；按需分配栈/数据页，并对已映射的写保护页执行 4 KiB COW。
     inputs:

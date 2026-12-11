@@ -261,6 +261,7 @@ int oa_kernel_spawn(const char *path, const char *const argv[], const char *cons
         aspace_destroy(space);
         return rc;
     }
+    aspace_protect_code(space);
     unsigned long argv_va = 0;
     unsigned long envp_va = 0;
     unsigned long sp = build_user_args(
@@ -345,6 +346,7 @@ int oa_kernel_execve(const char *path, const char *const argv[], const char *con
         aspace_destroy(space);
         return rc;
     }
+    aspace_protect_code(space);
     unsigned long argv_va = 0;
     unsigned long envp_va = 0;
     unsigned long sp = build_user_args(
@@ -551,6 +553,7 @@ void kernel_main(void) {
         serial_puts("[oa] loader_load failed\n");
         cpu_halt();
     }
+    aspace_protect_code(space);
     __asm__ volatile("dsb sy; ic iallu; isb" ::: "memory");
     serial_puts("[oa] ELF entry=");
     serial_putu(image.entry);
