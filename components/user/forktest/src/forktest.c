@@ -146,6 +146,23 @@ int main(int argc, char **argv, char **envp) {
     oa_puts("fork munmap kill ");
     oa_put_num(code);
     oa_puts("\n");
+    pid = oa_fork();
+    if (pid < 0) {
+        oa_puts("fork kill test failed\n");
+        return 1;
+    }
+    if (pid == 0) {
+        for (;;) {
+            oa_syscall(6, 0);
+        }
+    }
+    long kr = oa_kill(pid, 9);
+    code = oa_syscall(OA_SYS_WAIT, pid);
+    oa_puts("fork kill ");
+    oa_put_num(kr);
+    oa_puts(" code ");
+    oa_put_num(code);
+    oa_puts("\n");
     for (int round = 1; round <= 8; round++) {
         pid = oa_fork();
         if (pid < 0) {

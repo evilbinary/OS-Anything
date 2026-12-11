@@ -81,6 +81,10 @@ long oa_munmap(void *addr, unsigned long len) {
     return oa_syscall3(OA_SYS_MUNMAP, (long)addr, (long)len, 0);
 }
 
+long oa_kill(long pid, long sig) {
+    return oa_syscall3(OA_SYS_KILL, pid, sig, 0);
+}
+
 void oa_puts(const char *s) {
     oa_write(1, s, oa_strlen(s));
 }

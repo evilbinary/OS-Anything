@@ -62,6 +62,7 @@ verify:
     - "fork mmap multi 1214259200 unmap 0"
     - "fork mmap reuse 1214259200"
     - "fork munmap kill -1"
+    - "fork kill 0 code -9"
     - "fork cwd /"
     - "fork wait 0"
     - "fork stress 8 ok"

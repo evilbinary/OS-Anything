@@ -35,6 +35,7 @@
 #define SYS_PIPE 42
 #define SYS_FORK 43
 #define SYS_MUNMAP 44
+#define SYS_KILL 45
 #define SYS_EXIT 60
 
 extern int oa_kernel_spawn(const char *path, const char *const argv[], const char *const envp[]);
@@ -719,6 +720,27 @@ static int spawn_dup_fd(int child, int parent, int fd) {
     return -22;
 }
 
+static long posix_kill(long pid, long sig, long a2, long a3, long a4, long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    if (pid <= 0 || pid >= OA_POSIX_PROC_MAX || sig <= 0 || sig > 31) {
+        return -22;
+    }
+    if ((int)pid == process_current() || !process_is_runnable((oa_pid_t)pid)) {
+        return -22;
+    }
+    oa_aspace_t space = process_aspace((oa_pid_t)pid);
+    if (!space) {
+        return -22;
+    }
+    posix_process_cleanup((oa_pid_t)pid);
+    process_exit((oa_pid_t)pid, (int)-sig);
+    aspace_destroy(space);
+    return 0;
+}
+
 static long posix_spawn(long path, long argv, long envp, long stdin_fd, long stdout_fd, long a5) {
     (void)a5;
     char pathbuf[64];
@@ -945,6 +967,7 @@ int posix_init(void) {
     syscall_register(SYS_PIPE, posix_pipe);
     syscall_register(SYS_FORK, posix_fork);
     syscall_register(SYS_MUNMAP, posix_munmap);
+    syscall_register(SYS_KILL, posix_kill);
     syscall_register(SYS_EXIT, posix_exit);
     return 0;
 }
