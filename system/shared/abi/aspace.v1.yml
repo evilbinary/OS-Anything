@@ -28,18 +28,19 @@ methods:
       - 内核映射在所有地址空间中保持一致
 
   - name: aspace_clone
-    summary: 以 COW 方式克隆地址空间，用于 fork；代码块共享只读，栈/数据/mmap 按 4 KiB 页写时复制。
+    summary: 以 COW 方式克隆地址空间，用于 fork；代码块共享只读，已映射的栈/数据/mmap 页按 4 KiB 写时复制。
     inputs:
       - { name: space, type: aspace }
     output: aspace
     side_effects: none
     invariants:
       - 代码块共享且只读
-      - 栈/数据/mmap 页写时复制，粒度为 4 KiB
+      - 已映射的栈/数据/mmap 页写时复制，粒度为 4 KiB
+      - 未映射的栈/数据页保持未映射，由缺页处理按需分配
       - 返回 NULL 表示失败
 
   - name: aspace_handle_fault
-    summary: 处理 EL0/EL1 数据访问异常，必要时执行 4 KiB 页级 COW。
+    summary: 处理 EL0/EL1 数据访问异常；按需分配栈/数据页，并对已映射的写保护页执行 4 KiB COW。
     inputs:
       - { name: space, type: aspace }
       - { name: va, type: "unsigned long" }
@@ -47,6 +48,7 @@ methods:
     side_effects: none
     invariants:
       - 成功返回 0，调用者重新执行指令
+      - 栈/数据的未映射页分配零页；mmap 页必须显式映射
       - 代码块或非 COW 区域返回负错误码
       - 写代码页始终返回 OA_EACCES
 

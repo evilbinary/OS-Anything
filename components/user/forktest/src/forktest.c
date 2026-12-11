@@ -10,6 +10,18 @@
 static volatile unsigned long g_data_value = 1;
 static volatile unsigned long g_bss_value;
 
+static void deep_stack_probe(void) {
+    volatile unsigned long buf[1024];
+    buf[0] = 0x1111222233334444UL;
+    buf[1023] = 0x5555666677778888UL;
+    if (buf[0] != 0x1111222233334444UL ||
+        buf[1023] != 0x5555666677778888UL) {
+        oa_puts("fork deep stack bad\n");
+        return;
+    }
+    oa_puts("fork deep stack ok\n");
+}
+
 int main(int argc, char **argv, char **envp) {
     (void)argc;
     (void)argv;
@@ -50,6 +62,7 @@ int main(int argc, char **argv, char **envp) {
         oa_puts("fork mmap2 child ");
         oa_put_num(va2);
         oa_puts("\n");
+        deep_stack_probe();
         char cwd[32];
         oa_syscall3(OA_SYS_GETCWD, (long)cwd, sizeof(cwd), 0);
         oa_puts("fork cwd ");
@@ -83,6 +96,7 @@ int main(int argc, char **argv, char **envp) {
     oa_puts("fork mmap2 parent ");
     oa_put_num(pva2);
     oa_puts("\n");
+    deep_stack_probe();
     for (int round = 1; round <= 8; round++) {
         pid = oa_fork();
         if (pid < 0) {

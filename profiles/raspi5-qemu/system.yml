@@ -56,6 +56,7 @@ verify:
     - "fork data parent 1 bss 0"
     - "fork mmap2 child 1214255104"
     - "fork mmap2 parent 1214255104"
+    - "fork deep stack ok"
     - "fork cwd /"
     - "fork wait 0"
     - "fork stress 8 ok"
