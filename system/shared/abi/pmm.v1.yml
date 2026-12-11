@@ -9,6 +9,8 @@ id: pmm.v1
 version: 1.0.0
 status: draft
 summary: 物理页管理器。按 4 KiB 页分配/释放物理页；不负责虚拟地址映射。
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 types:
   pmm_page:

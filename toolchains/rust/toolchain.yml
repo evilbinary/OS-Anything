@@ -7,6 +7,9 @@ apiVersion: osa/v0
 kind: Toolchain
 id: rust
 version: 0.1.0
+description: "Rust host 工具链，用于 sched-rust/paging-rust。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 language: rust
 

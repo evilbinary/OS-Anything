@@ -8,6 +8,9 @@ kind: SystemFamily
 id: sim
 version: 0.1.0
 status: stable
+description: "在 host 上运行组件/工作负载模拟的 family，用于 sched、paging 和教学验证。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 abi: sim-call.v1
 boot: host

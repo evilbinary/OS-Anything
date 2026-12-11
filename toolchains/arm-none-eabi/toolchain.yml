@@ -7,6 +7,9 @@ apiVersion: osa/v0
 kind: Toolchain
 id: arm-none-eabi
 version: 0.1.0
+description: "ARM Cortex-M 裸机工具链：arm-none-eabi-gcc 构建固件。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 language: c
 

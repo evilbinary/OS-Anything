@@ -10,6 +10,8 @@ metadata:
   version: 0.1.0
   channel: stable
   description: 只读论文、做笔记、每天复习。
+  author: "evilbinary <rootntsd@gmail.com>"
+  license: MIT
 
 family: sim@0.1
 target: host

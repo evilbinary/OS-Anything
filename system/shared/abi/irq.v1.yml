@@ -9,6 +9,8 @@ id: irq.v1
 version: 1.0.0
 status: draft
 summary: 通用中断核心。注册 handler、使能 IRQ、分发和 EOI；控制器细节由 irq-controller.v1 提供。
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 types:
   irq_handler:

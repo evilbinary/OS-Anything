@@ -8,6 +8,9 @@ kind: SystemFamily
 id: rtos
 version: 0.1.0
 status: planned
+description: "面向实时任务的 RTOS family，强调优先级和确定性调度。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 boot: boot-uefi
 abi: oa-rt.v1

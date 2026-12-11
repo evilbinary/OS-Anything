@@ -9,6 +9,8 @@ id: sched.v1
 version: 1.0.0
 status: stable
 summary: 调度器接口。在就绪任务中选择下一个要运行的任务。
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 types:
   task:

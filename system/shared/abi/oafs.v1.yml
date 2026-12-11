@@ -9,6 +9,8 @@ id: oafs.v1
 version: 1.0.0
 status: draft
 summary: OA-FS v1 快照存储。VFS 把整棵内存树序列化后保存到块设备，启动时加载回来；不是通用 inode 文件系统。
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 methods:
   - name: oafs_init

@@ -10,6 +10,8 @@ metadata:
   version: 0.1.0
   channel: edge
   description: Raspberry Pi 5 class ARM64 QEMU 组合：timer tick + sched + context 任务切换。
+  author: "evilbinary <rootntsd@gmail.com>"
+  license: MIT
 
 family: baremetal@0.1
 target: qemu

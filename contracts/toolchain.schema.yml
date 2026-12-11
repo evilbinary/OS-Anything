@@ -14,6 +14,9 @@ required:
   - kind
   - id
   - version
+  - description
+  - author
+  - license
   - language
   - build
   - ui
@@ -25,6 +28,15 @@ properties:
   id:
     type: string
     pattern: ^[a-z][a-z0-9-]*$
+  description:
+    type: string
+    minLength: 1
+  author:
+    type: string
+    minLength: 1
+  license:
+    type: string
+    minLength: 1
   version:
     type: string
     pattern: ^\d+\.\d+\.\d+$

@@ -9,6 +9,8 @@ id: exception.v1
 version: 1.0.0
 status: draft
 summary: CPU 异常入口。安装向量表、保存/恢复 exception frame、分发 IRQ/同步异常；不处理具体设备。
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 types:
   exception_dispatch:

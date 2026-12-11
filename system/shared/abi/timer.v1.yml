@@ -9,6 +9,8 @@ id: timer.v1
 version: 1.0.0
 status: draft
 summary: 周期 tick 源。硬件定时器 ISR 或 sim 循环调用 timer_tick()，handler 可绑定调度器和上下文切换。
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 types:
   timer_handler:

@@ -9,6 +9,8 @@ id: fs.v1
 version: 1.0.0
 status: draft
 summary: 文件系统接口。打开、读写、关闭文件。
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 types:
   fd:

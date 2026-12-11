@@ -9,6 +9,8 @@ id: fat32.v1
 version: 1.0.0
 status: draft
 summary: FAT32 只读文件系统解析（8.3 短名），挂载到 /fat。
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 types:
   fat32_stat:

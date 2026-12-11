@@ -9,6 +9,8 @@ id: context.v1
 version: 1.0.0
 status: draft
 summary: 执行上下文。保存/恢复一个执行流的 CPU 状态；不负责调度策略、地址空间和 IPC。可移植到 x86_64 / arm64 / riscv64 / armv7-m。
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 types:
   context:

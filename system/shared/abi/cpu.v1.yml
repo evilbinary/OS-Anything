@@ -9,6 +9,8 @@ id: cpu.v1
 version: 1.0.0
 status: draft
 summary: CPU 架构操作。中断开关、CPU flags、等待/停机、屏障和通用计数器；具体实现由 cpu-<arch> provider 提供。
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 types:
   cpu_flags:

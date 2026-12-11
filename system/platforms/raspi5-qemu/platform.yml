@@ -7,6 +7,9 @@ apiVersion: osa/v0
 kind: Platform
 id: raspi5-qemu
 version: 0.1.0
+description: "Raspberry Pi 5 风格的 QEMU virt ARM64 平台：PL011、GICv2、generic timer 和 virtio-blk。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 arch: arm64
 firmware: baremetal
 boot: boot-arm64-virt

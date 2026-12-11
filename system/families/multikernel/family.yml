@@ -8,6 +8,9 @@ kind: SystemFamily
 id: multikernel
 version: 0.1.0
 status: planned
+description: "多核各自运行内核实例、通过消息协作的 multikernel family。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 boot: boot-uefi
 abi: mk-message.v1

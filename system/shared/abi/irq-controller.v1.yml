@@ -9,6 +9,8 @@ id: irq-controller.v1
 version: 1.0.0
 status: draft
 summary: 中断控制器驱动接口。GIC/PLIC 等实现它，irq.v1 通过它完成 ACK/EOI 和使能。
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 methods:
   - name: intc_init

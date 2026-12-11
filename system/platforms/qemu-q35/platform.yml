@@ -7,6 +7,9 @@ apiVersion: osa/v0
 kind: Platform
 id: qemu-q35
 version: 0.1.0
+description: "QEMU q35 x86_64 虚拟平台，UEFI 启动，提供 virtio-blk/net/gpu/input。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 arch: x86_64
 firmware: uefi
 boot: boot-uefi

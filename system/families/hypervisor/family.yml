@@ -8,6 +8,9 @@ kind: SystemFamily
 id: hypervisor
 version: 0.1.0
 status: planned
+description: "在虚拟化层运行多个客户机的 hypervisor family。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 boot: boot-uefi
 abi: vm-exit.v1

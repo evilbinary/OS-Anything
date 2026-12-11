@@ -8,6 +8,9 @@ kind: SystemFamily
 id: distributed
 version: 0.1.0
 status: planned
+description: "把多节点资源组织成统一系统的 distributed family。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 boot: host
 abi: rpc.v1

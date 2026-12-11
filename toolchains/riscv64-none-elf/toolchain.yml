@@ -7,6 +7,9 @@ apiVersion: osa/v0
 kind: Toolchain
 id: riscv64-none-elf
 version: 0.1.0
+description: "RISC-V 64 裸机工具链。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 language: c
 

@@ -7,6 +7,9 @@ apiVersion: osa/v0
 kind: Platform
 id: visionfive2
 version: 0.1.0
+description: "StarFive VisionFive 2 RISC-V 64 平台契约。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 arch: riscv64
 firmware: opensbi
 boot: boot-opensbi

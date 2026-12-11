@@ -7,6 +7,9 @@ apiVersion: osa/v0
 kind: Toolchain
 id: mainstream
 version: 0.1.0
+description: "host 原生 GCC/Clang 工具链，用于 sim 和教学组件。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 language: c
 

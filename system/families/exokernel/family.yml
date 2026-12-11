@@ -8,6 +8,9 @@ kind: SystemFamily
 id: exokernel
 version: 0.1.0
 status: planned
+description: "把资源保护与分配拆开、库 OS 直接管理硬件的 exokernel family。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 boot: boot-multiboot
 abi: exo-resource.v1

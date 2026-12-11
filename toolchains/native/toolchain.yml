@@ -7,6 +7,9 @@ apiVersion: osa/v0
 kind: Toolchain
 id: native
 version: 0.1.0
+description: "host 原生 C 工具链，用于 sim 和单元测试。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 language: c
 

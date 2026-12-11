@@ -8,6 +8,9 @@ kind: SystemFamily
 id: unikernel
 version: 0.1.0
 status: experimental
+description: "把内核与组件链接成单一 UEFI 镜像的 unikernel family。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 boot: boot-uefi
 abi: unikernel-call.v1

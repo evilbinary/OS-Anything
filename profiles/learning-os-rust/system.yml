@@ -10,6 +10,8 @@ metadata:
   version: 0.1.0
   channel: edge
   description: 同一个学习 OS，用 Rust 实现调度组件。
+  author: "evilbinary <rootntsd@gmail.com>"
+  license: MIT
 
 family: sim@0.1
 target: host

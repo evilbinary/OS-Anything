@@ -8,6 +8,9 @@ kind: SystemFamily
 id: monolithic
 version: 0.1.0
 status: planned
+description: "内核态集中实现驱动、文件系统、网络等子系统的 monolithic family。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 boot: boot-uefi
 abi: oa-kernel-call.v1

@@ -9,6 +9,8 @@ id: console.v1
 version: 1.0.0
 status: draft
 summary: 字符控制台。组件通过它输出诊断和教学信息。
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 methods:
   - name: console_putc

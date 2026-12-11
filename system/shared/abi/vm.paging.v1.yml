@@ -9,6 +9,8 @@ id: vm.paging.v1
 version: 1.0.0
 status: draft
 summary: 页面置换接口。处理缺页，并选择要换出的页。
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 types:
   frame_id:

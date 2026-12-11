@@ -9,6 +9,8 @@ id: syscall.v1
 version: 1.0.0
 status: draft
 summary: SVC syscall 分发表。按 syscall 号注册 handler，统一从 SVC 入口分发。
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 types:
   syscall_fn:

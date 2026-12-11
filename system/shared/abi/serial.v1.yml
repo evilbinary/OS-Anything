@@ -9,6 +9,8 @@ id: serial.v1
 version: 1.0.0
 status: draft
 summary: 串口/字符设备。初始化、输出一个字符、字符串和十进制整数。
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 methods:
   - name: serial_init

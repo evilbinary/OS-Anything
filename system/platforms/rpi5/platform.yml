@@ -7,6 +7,9 @@ apiVersion: osa/v0
 kind: Platform
 id: rpi5
 version: 0.1.0
+description: "真实 Raspberry Pi 5 平台契约：ARM64、UART、GIC、SD/eMMC 和 USB。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 arch: arm64
 firmware: uboot
 boot: boot-uboot

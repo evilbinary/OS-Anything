@@ -7,6 +7,9 @@ apiVersion: osa/v0
 kind: Platform
 id: thinkpad-x1
 version: 0.1.0
+description: "ThinkPad X1 x86_64 笔记本平台契约：PCIe、NVMe、USB 和网络。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 arch: x86_64
 firmware: uefi
 boot: boot-uefi

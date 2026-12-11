@@ -9,6 +9,8 @@ id: ext2.v1
 version: 1.0.0
 status: draft
 summary: ext2 只读文件系统解析（direct blocks），挂载到 /ext2。
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 types:
   ext2_stat:

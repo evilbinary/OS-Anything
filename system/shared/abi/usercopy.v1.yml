@@ -9,6 +9,8 @@ id: usercopy.v1
 version: 1.0.0
 status: draft
 summary: 用户指针拷贝。校验用户地址范围后 copy；坏指针返回 -EFAULT，不直接解引用。
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 methods:
   - name: user_range_ok

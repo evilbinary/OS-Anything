@@ -9,6 +9,8 @@ id: loader.v1
 version: 1.0.0
 status: draft
 summary: 可执行镜像加载器。probe 判断格式，load 把 segment 放到目标地址并返回入口。
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 types:
   loaded_image:

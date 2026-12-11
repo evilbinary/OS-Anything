@@ -7,6 +7,9 @@ apiVersion: osa/v0
 kind: Platform
 id: stm32f407
 version: 0.1.0
+description: "STM32F407 Cortex-M4 裸机平台：USART2 和 GPIO。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 arch: arm
 firmware: baremetal
 boot: boot-stm32

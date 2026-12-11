@@ -8,6 +8,9 @@ kind: SystemFamily
 id: microkernel
 version: 0.1.0
 status: experimental
+description: "只保留最小内核，服务在用户态通过 IPC 组合的 microkernel family。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 boot: boot-uefi
 abi: oa-ipc.v1

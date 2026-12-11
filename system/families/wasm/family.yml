@@ -8,6 +8,9 @@ kind: SystemFamily
 id: wasm
 version: 0.1.0
 status: planned
+description: "以 WebAssembly/WASI 为应用边界的 wasm family。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 boot: host
 abi: wasi-preview1.v1

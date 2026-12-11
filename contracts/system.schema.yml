@@ -23,7 +23,7 @@ properties:
   metadata:
     type: object
     additionalProperties: false
-    required: [name, version]
+    required: [name, version, description, author, license]
     properties:
       name:
         type: string
@@ -35,6 +35,12 @@ properties:
         enum: [stable, beta, edge]
       description:
         type: string
+      author:
+        type: string
+        minLength: 1
+      license:
+        type: string
+        minLength: 1
   family:
     type: string
   target:

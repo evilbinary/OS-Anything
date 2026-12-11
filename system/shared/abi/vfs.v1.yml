@@ -9,6 +9,8 @@ id: vfs.v1
 version: 1.0.0
 status: draft
 summary: 虚拟文件系统。可写内存 ramfs 树，支持目录、路径解析、per-process cwd/fd 表、lseek、stat、readdir；后续可挂载磁盘文件系统。
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 types:
   vfs_fd:

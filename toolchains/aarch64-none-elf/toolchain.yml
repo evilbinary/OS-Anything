@@ -7,6 +7,9 @@ apiVersion: osa/v0
 kind: Toolchain
 id: aarch64-none-elf
 version: 0.1.0
+description: "AArch64 裸机工具链：clang/rust-lld 链接 firmware.elf。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 language: c
 

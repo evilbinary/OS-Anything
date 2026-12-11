@@ -9,6 +9,8 @@ id: aspace.v1
 version: 1.0.0
 status: draft
 summary: 进程地址空间。创建/切换页表、映射用户页、销毁地址空间；当前只有 identity mapping，per-process TTBR0 待实现。
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 types:
   aspace:

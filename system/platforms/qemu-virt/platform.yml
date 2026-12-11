@@ -7,6 +7,9 @@ apiVersion: osa/v0
 kind: Platform
 id: qemu-virt
 version: 0.1.0
+description: "QEMU virt ARM64 虚拟平台，UEFI 启动，提供 virtio-mmio 设备。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 arch: arm64
 firmware: uefi
 boot: boot-uefi

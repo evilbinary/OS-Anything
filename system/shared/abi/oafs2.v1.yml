@@ -9,6 +9,8 @@ id: oafs2.v1
 version: 1.0.0
 status: draft
 summary: OA-FS v2 可写磁盘文件系统。超级块 + inode 表 + 目录项 + 连续数据块，挂载到 /mnt。
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
 
 types:
   oafs2_stat:
