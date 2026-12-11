@@ -132,28 +132,62 @@ static int split_pipes(char *line, char **stages, int max) {
     return count;
 }
 
+static int open_redirect_in(const char *path);
+static int open_redirect_out(const char *path);
+
 static void run_pipeline(char **stages, int count) {
     long pids[4];
     int pid_count = 0;
     int previous = -1;
     for (int i = 0; i < count; i++) {
         int fds[2] = {-1, -1};
-        int out_fd = -1;
         if (i + 1 < count) {
             if (oa_pipe(fds) < 0) {
                 oa_puts("sh: pipe failed\n");
                 break;
             }
-            out_fd = fds[1];
         }
         char *argv[8];
         int argc = oa_split_line(stages[i], argv, 8);
+        const char *in_path = 0;
+        const char *out_path = 0;
+        int kept = 1;
+        for (int a = 1; a < argc; a++) {
+            if (oa_str_eq(argv[a], "<")) {
+                if (a + 1 < argc) {
+                    in_path = argv[a + 1];
+                    a++;
+                }
+            } else if (oa_str_eq(argv[a], ">")) {
+                if (a + 1 < argc) {
+                    out_path = argv[a + 1];
+                    a++;
+                }
+            } else {
+                argv[kept++] = argv[a];
+            }
+        }
+        argc = kept;
+        argv[argc] = 0;
         if (argc == 0) {
             oa_puts("sh: empty pipe stage\n");
         } else {
-            long pid = spawn_external(argv, previous, out_fd);
+            int in_fd = previous;
+            int explicit_in = open_redirect_in(in_path);
+            if (explicit_in >= 0) {
+                in_fd = explicit_in;
+            }
+            int explicit_out = open_redirect_out(out_path);
+            int out_fd = explicit_out >= 0 ? explicit_out : (i + 1 < count ? fds[1] : -1);
+            long pid = spawn_external(argv, in_fd, out_fd);
             if (pid >= 0 && pid_count < 4) {
                 pids[pid_count++] = pid;
+            }
+            if (explicit_in >= 0) {
+                oa_syscall(OA_SYS_CLOSE, explicit_in);
+            }
+            if (explicit_out >= 0) {
+                oa_syscall(OA_SYS_CLOSE, explicit_out);
             }
         }
         if (previous >= 0) {

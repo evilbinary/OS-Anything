@@ -36,6 +36,9 @@ static unsigned long g_block_pool[OA_BLOCK_POOL];
 static int g_block_pool_count;
 
 void *memset(void *dst, int c, unsigned long n);
+void *memcpy(void *dst, const void *src, unsigned long n);
+
+static unsigned char g_clone_buf[OA_USER_PA_STEP] __attribute__((aligned(16)));
 
 static int alloc_block(unsigned long *out) {
     if (g_block_pool_count > 0) {
@@ -117,6 +120,42 @@ oa_aspace_t aspace_create(void) {
     space->stack_pa = stack_pa;
     space->data_pa = data_pa;
     return (oa_aspace_t)space;
+}
+
+oa_aspace_t aspace_clone(oa_aspace_t space) {
+    oa_aspace_impl_t *src = (oa_aspace_impl_t *)space;
+    if (!src || !src->used) {
+        return 0;
+    }
+    oa_aspace_t dst = aspace_create();
+    if (!dst) {
+        return 0;
+    }
+    oa_aspace_t prev = aspace_current();
+    if (!prev || aspace_switch(space) != 0) {
+        aspace_destroy(dst);
+        return 0;
+    }
+    memcpy(g_clone_buf, (void *)0x48000000UL, OA_USER_PA_STEP);
+    if (aspace_switch(dst) != 0) {
+        aspace_switch(prev);
+        aspace_destroy(dst);
+        return 0;
+    }
+    memcpy((void *)0x48000000UL, g_clone_buf, OA_USER_PA_STEP);
+
+    aspace_switch(space);
+    memcpy(g_clone_buf, (void *)0x48200000UL, OA_USER_PA_STEP);
+    aspace_switch(dst);
+    memcpy((void *)0x48200000UL, g_clone_buf, OA_USER_PA_STEP);
+
+    aspace_switch(space);
+    memcpy(g_clone_buf, (void *)0x48400000UL, OA_USER_PA_STEP);
+    aspace_switch(dst);
+    memcpy((void *)0x48400000UL, g_clone_buf, OA_USER_PA_STEP);
+
+    aspace_switch(prev);
+    return dst;
 }
 
 #define OA_MMAP_BASE 0x48600000UL

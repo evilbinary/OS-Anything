@@ -24,6 +24,7 @@ int process_set_user_args(oa_pid_t pid,
                           unsigned long argc,
                           unsigned long argv,
                           unsigned long envp);
+oa_pid_t process_fork(oa_pid_t parent, void *aspace);
 void *process_frame(oa_pid_t pid);
 int process_set_frame(oa_pid_t pid, void *frame);
 int process_set_aspace(oa_pid_t pid, void *space);

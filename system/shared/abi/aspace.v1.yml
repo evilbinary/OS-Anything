@@ -27,6 +27,16 @@ methods:
       - 返回非 NULL 表示成功
       - 内核映射在所有地址空间中保持一致
 
+  - name: aspace_clone
+    summary: 克隆地址空间的代码/栈/数据块，用于 fork。
+    inputs:
+      - { name: space, type: aspace }
+    output: aspace
+    side_effects: none
+    invariants:
+      - 不复制 0x48600000 mmap 页
+      - 返回 NULL 表示失败
+
   - name: aspace_map
     summary: 在地址空间中映射一段虚拟内存。
     inputs:

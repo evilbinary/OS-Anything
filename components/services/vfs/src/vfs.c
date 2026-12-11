@@ -1157,6 +1157,16 @@ int vfs_dup(int src_pid, int dst_pid, int fd) {
     return -24;
 }
 
+int vfs_copy_cwd(int src_pid, int dst_pid) {
+    if (!valid_pid(src_pid) || !valid_pid(dst_pid)) {
+        return -22;
+    }
+    for (int i = 0; i < OA_VFS_PATH_MAX; i++) {
+        g_cwd[dst_pid][i] = g_cwd[src_pid][i];
+    }
+    return 0;
+}
+
 int vfs_process_cleanup(int pid) {
     if (!valid_pid(pid)) {
         return -22;

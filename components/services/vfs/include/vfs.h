@@ -43,6 +43,7 @@ long vfs_write(int pid, int fd, const void *buf, unsigned long len);
 long vfs_seek(int pid, int fd, long offset, int whence);
 int vfs_close(int pid, int fd);
 int vfs_dup(int src_pid, int dst_pid, int fd);
+int vfs_copy_cwd(int src_pid, int dst_pid);
 int vfs_process_cleanup(int pid);
 long vfs_readdir(int pid, int fd, oa_vfs_dirent_t *out);
 int vfs_mkdir(int pid, const char *path);

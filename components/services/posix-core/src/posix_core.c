@@ -33,6 +33,7 @@
 #define SYS_SPAWN 40
 #define SYS_EXECVE 41
 #define SYS_PIPE 42
+#define SYS_FORK 43
 #define SYS_EXIT 60
 
 extern int oa_kernel_spawn(const char *path, const char *const argv[], const char *const envp[]);
@@ -799,6 +800,57 @@ static long posix_execve(long path, long argv, long envp, long a3, long a4, long
                             (const char *const *)envp);
 }
 
+static long posix_fork(long a0, long a1, long a2, long a3, long a4, long a5) {
+    (void)a0;
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int parent = process_current();
+    if (parent <= 0) {
+        return -22;
+    }
+    oa_aspace_t space = aspace_clone(aspace_current());
+    if (!space) {
+        return -12;
+    }
+    int child = process_fork(parent, space);
+    if (child < 0) {
+        aspace_destroy(space);
+        return child;
+    }
+    int map[32];
+    for (int i = 0; i < 32; i++) {
+        map[i] = -1;
+    }
+    for (int fd = 3; fd < 16; fd++) {
+        int copy = vfs_dup(parent, child, fd);
+        if (copy >= 0) {
+            map[fd] = copy;
+        }
+    }
+    for (int slot = 0; slot < OA_PIPE_SLOTS; slot++) {
+        if (g_pipe_fds[parent][slot].used) {
+            int fd = OA_PIPE_FD_BASE + slot;
+            int copy = pipe_dup_fd(child, parent, fd);
+            if (copy >= 0) {
+                map[fd] = copy;
+            }
+        }
+    }
+    vfs_copy_cwd(parent, child);
+    for (int fd = 0; fd < 3; fd++) {
+        int target = g_redirect[parent][fd];
+        if (target >= 0 && target < 32 && map[target] >= 0) {
+            g_redirect[child][fd] = map[target];
+        } else {
+            g_redirect[child][fd] = -1;
+        }
+    }
+    return child;
+}
+
 static long posix_exit(long status, long a1, long a2, long a3, long a4, long a5) {
     (void)a1;
     (void)a2;
@@ -873,6 +925,7 @@ int posix_init(void) {
     syscall_register(SYS_SPAWN, posix_spawn);
     syscall_register(SYS_EXECVE, posix_execve);
     syscall_register(SYS_PIPE, posix_pipe);
+    syscall_register(SYS_FORK, posix_fork);
     syscall_register(SYS_EXIT, posix_exit);
     return 0;
 }

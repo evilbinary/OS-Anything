@@ -24,6 +24,7 @@
 #define OA_SYS_SPAWN 40
 #define OA_SYS_EXECVE 41
 #define OA_SYS_PIPE 42
+#define OA_SYS_FORK 43
 #define OA_SYS_EXIT 60
 
 #define OA_O_RDONLY 0
@@ -49,6 +50,7 @@ int oa_str_eq(const char *a, const char *b);
 long oa_write(int fd, const void *buf, unsigned long len);
 long oa_read(int fd, void *buf, unsigned long len);
 long oa_pipe(int fds[2]);
+long oa_fork(void);
 void oa_puts(const char *s);
 void oa_put_num(long value);
 long oa_read_line(char *buf, int max);

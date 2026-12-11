@@ -63,6 +63,17 @@ methods:
     side_effects: none
     errors: [OA_EINVAL]
 
+  - name: process_fork
+    summary: 克隆父进程 trap frame，子进程返回值为 0。
+    inputs:
+      - { name: parent, type: pid }
+      - { name: aspace, type: "void *" }
+    output: pid
+    side_effects: none
+    invariants:
+      - 子进程 parent 指向传入的 parent
+      - 失败返回负错误码
+
   - name: process_frame
     summary: 返回 PID 当前的 trap frame。
     inputs:

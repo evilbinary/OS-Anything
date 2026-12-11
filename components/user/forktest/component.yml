@@ -1,0 +1,31 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: MIT
+# Date: 2026-12-10
+
+apiVersion: osa/v0
+kind: Component
+id: forktest
+role: app
+version: 0.1.0
+status: experimental
+description: "用户态 fork 测试：父进程 wait，子进程返回 0，验证地址空间和 fd 克隆。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
+language: c
+targets: [qemu]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+implementations:
+  default:
+    source: src/forktest.c
+    description: AArch64 EL0 fork/wait smoke test
+
+build:
+  user:
+    include: [../userlib/include]

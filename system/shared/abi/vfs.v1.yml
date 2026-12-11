@@ -96,6 +96,15 @@ methods:
     side_effects: none
     errors: [OA_EBADF, OA_ENOMEM]
 
+  - name: vfs_copy_cwd
+    summary: 复制源进程的 cwd 到目标进程。
+    inputs:
+      - { name: src_pid, type: i32 }
+      - { name: dst_pid, type: i32 }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
   - name: vfs_process_cleanup
     summary: 关闭 pid 的全部文件 fd 并把 cwd 重置到根目录；进程退出/出错时调用。
     inputs:

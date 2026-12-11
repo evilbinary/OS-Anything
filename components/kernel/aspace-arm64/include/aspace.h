@@ -11,6 +11,7 @@
 typedef void *oa_aspace_t;
 
 oa_aspace_t aspace_create(void);
+oa_aspace_t aspace_clone(oa_aspace_t space);
 int aspace_map(oa_aspace_t space, unsigned long va, unsigned long pa,
                unsigned long size, unsigned long flags);
 int aspace_unmap(oa_aspace_t space, unsigned long va, unsigned long size);

@@ -69,6 +69,10 @@ long oa_pipe(int fds[2]) {
     return oa_syscall(OA_SYS_PIPE, (long)fds);
 }
 
+long oa_fork(void) {
+    return oa_syscall(OA_SYS_FORK, 0);
+}
+
 void oa_puts(const char *s) {
     oa_write(1, s, oa_strlen(s));
 }

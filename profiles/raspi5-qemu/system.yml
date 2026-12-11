@@ -36,7 +36,11 @@ verify:
     - "env PATH=/ext2"
     - "pipe works"
     - "multi stage"
+    - "stage file"
     - "argv[1] redir"
+    - "fork child"
+    - "fork parent"
+    - "fork wait 0"
     - "[sh] ready"
     - "oa>"
 
@@ -79,18 +83,24 @@ build:
     - { id: args, source: components/user/args/src/args.c }
     - { id: echo, source: components/user/echo/src/echo.c }
     - { id: cat, source: components/user/cat/src/cat.c }
+    - { id: forktest, source: components/user/forktest/src/forktest.c }
   user_files:
     - { path: hello, app: hello }
     - { path: sh, app: init }
     - { path: args, app: args }
     - { path: echo, app: echo }
     - { path: cat, app: cat }
+    - { path: forktest, app: forktest }
     - path: boot.sh
       text: |
         hello
         args one two
+        forktest
         echo pipe works | cat
         echo multi stage | cat | cat
+        cat < /ext2/hello.txt | cat
+        echo stage file | cat > /ext2/stage.out
+        cat < /ext2/stage.out
         args redir > /ext2/args.out
         cat < /ext2/args.out
         ls /ext2

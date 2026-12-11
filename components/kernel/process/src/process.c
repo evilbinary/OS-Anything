@@ -26,6 +26,8 @@ static unsigned char g_kernel_stacks[OA_PROCESS_MAX][OA_KERNEL_STACK_SIZE]
     __attribute__((aligned(16)));
 static oa_pid_t g_current;
 
+void *memcpy(void *dst, const void *src, unsigned long n);
+
 static void reap(oa_pid_t pid);
 
 int process_init(void) {
@@ -120,6 +122,32 @@ int process_set_user_args(oa_pid_t pid,
     f[1] = argv;
     f[2] = envp;
     return 0;
+}
+
+oa_pid_t process_fork(oa_pid_t parent, void *aspace) {
+    if (parent <= 0 || parent >= OA_PROCESS_MAX || !g_processes[parent].used ||
+        !g_processes[parent].frame || !aspace) {
+        return -22;
+    }
+    for (int pid = 1; pid < OA_PROCESS_MAX; pid++) {
+        if (!g_processes[pid].used) {
+            unsigned long top =
+                (unsigned long)(g_kernel_stacks[pid] + OA_KERNEL_STACK_SIZE) & ~15UL;
+            unsigned long *frame =
+                (unsigned long *)(top - OA_EXCEPTION_FRAME_SIZE);
+            memcpy(frame, g_processes[parent].frame, OA_EXCEPTION_FRAME_SIZE);
+            frame[0] = 0;
+            g_processes[pid].used = 1;
+            g_processes[pid].state = 1;
+            g_processes[pid].exit_code = 0;
+            g_processes[pid].parent = parent;
+            g_processes[pid].waiting_for = 0;
+            g_processes[pid].frame = frame;
+            g_processes[pid].aspace = aspace;
+            return pid;
+        }
+    }
+    return -28;
 }
 
 int process_set_frame(oa_pid_t pid, void *frame) {
