@@ -1,6 +1,6 @@
 # OS-Anything
 # Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Apache-2.0
 # Date: 2026-12-10
 
 apiVersion: osa/v0
@@ -10,7 +10,7 @@ version: 1.0.0
 status: draft
 summary: OA-FS v2 可写磁盘文件系统。超级块 + inode 表 + 目录项 + 连续数据块，挂载到 /mnt。
 author: "evilbinary <rootntsd@gmail.com>"
-license: MIT
+license: Apache-2.0
 
 types:
   oafs2_stat:

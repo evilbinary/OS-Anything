@@ -1,6 +1,6 @@
 # OS-Anything
 # Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Apache-2.0
 # Date: 2026-12-10
 
 apiVersion: osa/v0
@@ -9,7 +9,7 @@ id: qemu-virt
 version: 0.1.0
 description: "QEMU virt ARM64 虚拟平台，UEFI 启动，提供 virtio-mmio 设备。"
 author: "evilbinary <rootntsd@gmail.com>"
-license: MIT
+license: Apache-2.0
 arch: arm64
 firmware: uefi
 boot: boot-uefi

@@ -1,6 +1,6 @@
 # OS-Anything
 # Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Apache-2.0
 # Date: 2026-12-10
 
 apiVersion: osa/v0
@@ -11,7 +11,7 @@ version: 0.1.0
 status: experimental
 description: "AArch64 per-process 地址空间：TTBR0 页表、独立用户代码/栈/数据块、4K mmap、fork 克隆和地址空间切换。"
 author: "evilbinary <rootntsd@gmail.com>"
-license: MIT
+license: Apache-2.0
 language: c
 targets: [qemu, metal]
 toolchains: [aarch64-none-elf]

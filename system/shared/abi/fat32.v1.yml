@@ -1,6 +1,6 @@
 # OS-Anything
 # Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Apache-2.0
 # Date: 2026-12-10
 
 apiVersion: osa/v0
@@ -10,7 +10,7 @@ version: 1.0.0
 status: draft
 summary: FAT32 文件系统（8.3 + LFN），支持读写、创建、删除和目录操作，挂载到 /fat。
 author: "evilbinary <rootntsd@gmail.com>"
-license: MIT
+license: Apache-2.0
 
 types:
   fat32_stat:

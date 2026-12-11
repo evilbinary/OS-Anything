@@ -1,6 +1,6 @@
 # OS-Anything
 # Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Apache-2.0
 # Date: 2026-12-10
 
 apiVersion: osa/v0
@@ -10,7 +10,7 @@ version: 0.1.0
 status: stable
 description: "在 host 上运行组件/工作负载模拟的 family，用于 sched、paging 和教学验证。"
 author: "evilbinary <rootntsd@gmail.com>"
-license: MIT
+license: Apache-2.0
 
 abi: sim-call.v1
 boot: host

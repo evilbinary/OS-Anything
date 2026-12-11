@@ -1,6 +1,6 @@
 # OS-Anything
 # Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Apache-2.0
 # Date: 2026-12-10
 
 apiVersion: osa/v0
@@ -10,7 +10,7 @@ version: 0.1.0
 status: stable
 description: "调度器：FIFO 基线与轮转默认实现，提供 sched.v1，可在 sim 中教学验证。"
 author: "evilbinary <rootntsd@gmail.com>"
-license: MIT
+license: Apache-2.0
 
 language: c
 targets: [host, qemu]

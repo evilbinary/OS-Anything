@@ -1,6 +1,6 @@
 # OS-Anything
 # Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Apache-2.0
 # Date: 2026-12-10
 
 apiVersion: osa/v0
@@ -11,7 +11,7 @@ metadata:
   channel: edge
   description: 最小 Cortex-M4 裸机系统：boot-stm32 + console + USART2。
   author: "evilbinary <rootntsd@gmail.com>"
-  license: MIT
+  license: Apache-2.0
 
 family: baremetal@0.1
 target: metal

@@ -88,7 +88,7 @@
 | runtime component | `osa validate components/runtime/runtime-c/component.yml` | valid，`role: runtime` |
 | family matrix | `osa validate system/families/*/family.yml` | 11 个 family 全部 valid |
 | component catalog | `osa validate components/*/*/component.yml` | 78 个组件全部 valid |
-| 契约元数据 | `osa validate ...` | 78 component + 25 interface + 11 family + 7 platform + 6 toolchain + 5 system 均有 description/summary + author + license=MIT |
+| 契约元数据 | `osa validate ...` | 78 component + 25 interface + 11 family + 7 platform + 6 toolchain + 5 system 均有 description/summary + author + license=Apache-2.0 |
 | component categories | `osa components --json` | kernel 11 / boot 6 / runtime 6 / core 4 / services 27 / drivers 17 / user 7 |
 | category path | `osa compose profiles/learning-os-qemu/system.yml` | plan source=`components/core/sched`，构建/QEMU 通过 |
 | platform catalog | `osa validate system/platforms/*/platform.yml` | 7 个平台全部 valid |

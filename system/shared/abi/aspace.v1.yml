@@ -1,6 +1,6 @@
 # OS-Anything
 # Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Apache-2.0
 # Date: 2026-12-10
 
 apiVersion: osa/v0
@@ -10,7 +10,7 @@ version: 1.0.0
 status: draft
 summary: 进程地址空间。创建/切换页表、映射用户页、销毁地址空间；当前只有 identity mapping，per-process TTBR0 待实现。
 author: "evilbinary <rootntsd@gmail.com>"
-license: MIT
+license: Apache-2.0
 
 types:
   aspace:

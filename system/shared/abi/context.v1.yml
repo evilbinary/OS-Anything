@@ -1,6 +1,6 @@
 # OS-Anything
 # Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Apache-2.0
 # Date: 2026-12-10
 
 apiVersion: osa/v0
@@ -10,7 +10,7 @@ version: 1.0.0
 status: draft
 summary: 执行上下文。保存/恢复一个执行流的 CPU 状态；不负责调度策略、地址空间和 IPC。可移植到 x86_64 / arm64 / riscv64 / armv7-m。
 author: "evilbinary <rootntsd@gmail.com>"
-license: MIT
+license: Apache-2.0
 
 types:
   context:

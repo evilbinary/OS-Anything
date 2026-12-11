@@ -1,6 +1,6 @@
 # OS-Anything
 # Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Apache-2.0
 # Date: 2026-12-10
 
 apiVersion: osa/v0
@@ -9,7 +9,7 @@ id: raspi5-qemu
 version: 0.1.0
 description: "Raspberry Pi 5 风格的 QEMU virt ARM64 平台：PL011、GICv2、generic timer 和 virtio-blk。"
 author: "evilbinary <rootntsd@gmail.com>"
-license: MIT
+license: Apache-2.0
 arch: arm64
 firmware: baremetal
 boot: boot-arm64-virt

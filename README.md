@@ -381,4 +381,4 @@ osa compare out/learning-os/0.1.0/host/sim out/learning-os-rust/0.1.0/host/sim \
 
 ## License
 
-MIT
+Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

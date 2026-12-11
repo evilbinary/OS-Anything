@@ -1,6 +1,6 @@
 # OS-Anything
 # Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Apache-2.0
 # Date: 2026-12-10
 
 apiVersion: osa/v0
@@ -11,7 +11,7 @@ version: 0.1.0
 status: experimental
 description: "ext2 文件系统：superblock、group descriptor、inode、direct/单级间接块，支持读写和目录操作，挂载到 /ext2。"
 author: "evilbinary <rootntsd@gmail.com>"
-license: MIT
+license: Apache-2.0
 language: c
 targets: [qemu]
 toolchains: [aarch64-none-elf]

@@ -1,6 +1,6 @@
 # OS-Anything
 # Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Apache-2.0
 # Date: 2026-12-10
 
 apiVersion: osa/v0
@@ -11,7 +11,7 @@ metadata:
   channel: edge
   description: 同一个学习 OS，用 Rust 实现调度组件。
   author: "evilbinary <rootntsd@gmail.com>"
-  license: MIT
+  license: Apache-2.0
 
 family: sim@0.1
 target: host

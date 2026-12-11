@@ -1,6 +1,6 @@
 # OS-Anything
 # Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Apache-2.0
 # Date: 2026-12-10
 
 apiVersion: osa/v0
@@ -11,7 +11,7 @@ version: 0.1.0
 status: experimental
 description: "可移植 tick 核心：频率、ticks、handler 和启停，硬件 ISR 或 sim 循环驱动。"
 author: "evilbinary <rootntsd@gmail.com>"
-license: MIT
+license: Apache-2.0
 language: c
 targets: [host, qemu, metal]
 toolchains: [native, arm-none-eabi, aarch64-none-elf, riscv64-none-elf]

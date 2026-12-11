@@ -1,6 +1,6 @@
 # OS-Anything
 # Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Apache-2.0
 # Date: 2026-12-10
 
 apiVersion: osa/v0
@@ -11,7 +11,7 @@ version: 0.1.0
 status: experimental
 description: "UEFI PE/COFF 入口，从固件接管并进入内核；已有 x86_64 最小实现。"
 author: "evilbinary <rootntsd@gmail.com>"
-license: MIT
+license: Apache-2.0
 language: c
 targets: [qemu, metal]
 toolchains: [native]

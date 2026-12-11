@@ -1,6 +1,6 @@
 # OS-Anything
 # Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Apache-2.0
 # Date: 2026-12-10
 
 apiVersion: osa/v0
@@ -9,7 +9,7 @@ id: rpi5
 version: 0.1.0
 description: "真实 Raspberry Pi 5 平台契约：ARM64、UART、GIC、SD/eMMC 和 USB。"
 author: "evilbinary <rootntsd@gmail.com>"
-license: MIT
+license: Apache-2.0
 arch: arm64
 firmware: uboot
 boot: boot-uboot

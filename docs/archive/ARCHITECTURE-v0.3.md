@@ -293,7 +293,7 @@ tests:
   - launch
   - open_markdown
   - citation_jump
-license: MIT
+license: Apache-2.0
 signature: "..."
 ```
 

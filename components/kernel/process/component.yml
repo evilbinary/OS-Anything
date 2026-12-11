@@ -1,6 +1,6 @@
 # OS-Anything
 # Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Apache-2.0
 # Date: 2026-12-10
 
 apiVersion: osa/v0
@@ -11,7 +11,7 @@ version: 0.1.0
 status: experimental
 description: "EL0 进程表：PID、parent/child、runnable/blocked/dead、per-PID 内核栈和 trap frame，支持 wait/exit/reap/fork。"
 author: "evilbinary <rootntsd@gmail.com>"
-license: MIT
+license: Apache-2.0
 language: c
 targets: [qemu, metal]
 toolchains: [aarch64-none-elf]

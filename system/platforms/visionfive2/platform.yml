@@ -1,6 +1,6 @@
 # OS-Anything
 # Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Apache-2.0
 # Date: 2026-12-10
 
 apiVersion: osa/v0
@@ -9,7 +9,7 @@ id: visionfive2
 version: 0.1.0
 description: "StarFive VisionFive 2 RISC-V 64 平台契约。"
 author: "evilbinary <rootntsd@gmail.com>"
-license: MIT
+license: Apache-2.0
 arch: riscv64
 firmware: opensbi
 boot: boot-opensbi

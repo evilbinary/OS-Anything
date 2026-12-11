@@ -2,7 +2,7 @@
 
 > 常见组件目录见 [CATALOG.md](CATALOG.md)。
 
-组件是所有实现的单位。每个 `component.yml` 顶层必须包含 `description`（功能描述）、`author`（开发者）和 `license`（SPDX 许可，当前为 MIT）。
+组件是所有实现的单位。每个 `component.yml` 顶层必须包含 `description`（功能描述）、`author`（开发者）和 `license`（SPDX 许可，当前为 Apache-2.0）。
 
 一个组件可以同时是：
 
