@@ -183,6 +183,23 @@ def _install_file(handle, base_lba: int, name: str, data: bytes) -> None:
                     freed_blocks += 1
             block_bitmap[indirect // 8] &= ~(1 << (indirect % 8))
             freed_blocks += 1
+        double = struct.unpack_from("<I", inode, 40 + 13 * 4)[0]
+        if double:
+            double_data = _read_at(handle, disk_block(double), block_size)
+            for index in range(block_size // 4):
+                outer = struct.unpack_from("<I", double_data, index * 4)[0]
+                if not outer:
+                    continue
+                outer_data = _read_at(handle, disk_block(outer), block_size)
+                for j in range(block_size // 4):
+                    block = struct.unpack_from("<I", outer_data, j * 4)[0]
+                    if block:
+                        block_bitmap[block // 8] &= ~(1 << (block % 8))
+                        freed_blocks += 1
+                block_bitmap[outer // 8] &= ~(1 << (outer % 8))
+                freed_blocks += 1
+            block_bitmap[double // 8] &= ~(1 << (double % 8))
+            freed_blocks += 1
     else:
         ino = 0
         for bit in range(first_ino - 1, inodes_count):
@@ -207,6 +224,7 @@ def _install_file(handle, base_lba: int, name: str, data: bytes) -> None:
         _write_at(handle, disk_block(root_block), bytes(root_data))
 
     blocks = [data[i:i + block_size] for i in range(0, len(data), block_size)]
+    per_block = block_size // 4
     allocated = []
     for chunk in blocks:
         block = 0
@@ -224,10 +242,15 @@ def _install_file(handle, base_lba: int, name: str, data: bytes) -> None:
         struct.pack_into("<I", inode, 40 + index * 4, 0)
     for index, block in enumerate(allocated[:12]):
         struct.pack_into("<I", inode, 40 + index * 4, block)
-    indirect_block = 0
-    if len(allocated) > 12:
-        if len(allocated) > 12 + block_size // 4:
-            raise RuntimeError("ext2: file too large for single indirect")
+
+    single_count = min(max(len(allocated) - 12, 0), per_block)
+    double_count = max(len(allocated) - 12 - single_count, 0)
+    if double_count > per_block * per_block:
+        raise RuntimeError("ext2: file too large for double indirect")
+    metadata_blocks = 0
+
+    if single_count:
+        indirect_block = 0
         for bit in range(blocks_count):
             if not (block_bitmap[bit // 8] & (1 << (bit % 8))):
                 indirect_block = bit
@@ -236,17 +259,56 @@ def _install_file(handle, base_lba: int, name: str, data: bytes) -> None:
         if indirect_block == 0:
             raise RuntimeError("ext2: no free indirect block")
         indirect = bytearray(block_size)
-        for index, block in enumerate(allocated[12:]):
+        for index, block in enumerate(allocated[12:12 + single_count]):
             struct.pack_into("<I", indirect, index * 4, block)
         _write_at(handle, disk_block(indirect_block), bytes(indirect))
         struct.pack_into("<I", inode, 40 + 12 * 4, indirect_block)
+        metadata_blocks += 1
+
+    if double_count:
+        double_block = 0
+        for bit in range(blocks_count):
+            if not (block_bitmap[bit // 8] & (1 << (bit % 8))):
+                double_block = bit
+                block_bitmap[bit // 8] |= 1 << (bit % 8)
+                break
+        if double_block == 0:
+            raise RuntimeError("ext2: no free double indirect block")
+        double_data = bytearray(block_size)
+        data_index = 12 + single_count
+        outer_count = (double_count + per_block - 1) // per_block
+        for outer_index in range(outer_count):
+            outer_block = 0
+            for bit in range(blocks_count):
+                if not (block_bitmap[bit // 8] & (1 << (bit % 8))):
+                    outer_block = bit
+                    block_bitmap[bit // 8] |= 1 << (bit % 8)
+                    break
+            if outer_block == 0:
+                raise RuntimeError("ext2: no free outer indirect block")
+            outer_data = bytearray(block_size)
+            remaining = min(per_block, double_count - outer_index * per_block)
+            for index in range(remaining):
+                struct.pack_into("<I", outer_data, index * 4, allocated[data_index])
+                data_index += 1
+            _write_at(handle, disk_block(outer_block), bytes(outer_data))
+            struct.pack_into("<I", double_data, outer_index * 4, outer_block)
+            metadata_blocks += 1
+        _write_at(handle, disk_block(double_block), bytes(double_data))
+        struct.pack_into("<I", inode, 40 + 13 * 4, double_block)
+        metadata_blocks += 1
 
     struct.pack_into("<I", inode, 4, len(data))
-    struct.pack_into("<I", inode, 28, (len(allocated) + (1 if indirect_block else 0)) * (block_size // SECTOR))
+    struct.pack_into(
+        "<I",
+        inode,
+        28,
+        (len(allocated) + metadata_blocks) * (block_size // SECTOR),
+    )
 
     free_blocks = struct.unpack_from("<I", superblock, 12)[0]
     free_inodes = struct.unpack_from("<I", superblock, 16)[0]
-    free_blocks += freed_blocks - len(allocated) - (1 if indirect_block else 0)
+    free_blocks += freed_blocks - len(allocated) - metadata_blocks
     if not existing_ino:
         free_inodes -= 1
     struct.pack_into("<I", superblock, 12, free_blocks)

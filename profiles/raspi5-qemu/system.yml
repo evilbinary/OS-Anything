@@ -38,6 +38,11 @@ verify:
     - "multi stage"
     - "stage file"
     - "argv[1] redir"
+    - "ext2 dir entries 104"
+    - "ext2 dir done 0"
+    - "ext2 huge: bcdef0123456789a"
+    - "ext2 huge write: double-write"
+    - "ext2 huge size 5243003"
     - "fork child"
     - "fork parent"
     - "fork wait 0"
@@ -84,6 +89,8 @@ build:
     - { id: echo, source: components/user/echo/src/echo.c }
     - { id: cat, source: components/user/cat/src/cat.c }
     - { id: forktest, source: components/user/forktest/src/forktest.c }
+  ext2_files:
+    - { path: HUGE.BIN, size: 5243003, pattern: "0123456789abcdef" }
   user_files:
     - { path: hello, app: hello }
     - { path: sh, app: init }

@@ -108,6 +108,12 @@ static const char msg_ext2_note[] = "[worker] ext2 note: ";
 static const char msg_ext2_persist[] = "[worker] ext2 persist ";
 static const char msg_ext2_unlink[] = "[worker] ext2 unlink ";
 static const char msg_ext2_mkdir[] = "[worker] ext2 mkdir ";
+static const char msg_ext2_grow[] = "[worker] ext2 dir grow ";
+static const char msg_ext2_grow_entries[] = "[worker] ext2 dir entries ";
+static const char msg_ext2_grow_done[] = "[worker] ext2 dir done ";
+static const char msg_ext2_huge[] = "[worker] ext2 huge: ";
+static const char msg_ext2_huge_write[] = "[worker] ext2 huge write: ";
+static const char msg_ext2_huge_size[] = "[worker] ext2 huge size ";
 static const char msg_mnt_mkdir[] = "[worker] mnt mkdir ";
 static const char msg_mnt_dirtype[] = " type ";
 static const char msg_mnt_rmdir[] = " rmdir ";
@@ -634,6 +640,100 @@ int main(int argc, char **argv, char **envp) {
     oa_syscall3(1, 1, (long)msg_mnt_gone, sizeof(msg_mnt_gone) - 1);
     print_num(edgv);
     oa_syscall3(1, 1, (long)"\n", 1);
+
+    long grow = oa_syscall(11, (long)"/ext2/MANY");
+    oa_syscall3(1, 1, (long)msg_ext2_grow, sizeof(msg_ext2_grow) - 1);
+    print_num(grow);
+    oa_syscall3(1, 1, (long)"\n", 1);
+
+    static const char grow_prefix[] = "/ext2/MANY/verylongfilenameabcdefghijkl";
+    char growpath[64];
+    int prefix_len = 0;
+    while (grow_prefix[prefix_len]) {
+        growpath[prefix_len] = grow_prefix[prefix_len];
+        prefix_len++;
+    }
+    int created = 0;
+    for (int i = 0; i < 104; i++) {
+        int v = i;
+        growpath[prefix_len + 0] = (char)('0' + (v / 100) % 10);
+        growpath[prefix_len + 1] = (char)('0' + (v / 10) % 10);
+        growpath[prefix_len + 2] = (char)('0' + v % 10);
+        growpath[prefix_len + 3] = 0;
+        long fd = oa_syscall3(3, (long)growpath, 2 | 64, 0);
+        if (fd >= 3) {
+            oa_syscall(5, fd);
+            created++;
+        }
+    }
+    oa_syscall3(1, 1, (long)msg_ext2_grow_entries, sizeof(msg_ext2_grow_entries) - 1);
+    print_num(created);
+    oa_syscall3(1, 1, (long)"\n", 1);
+
+    long growdir = oa_syscall3(3, (long)"/ext2/MANY", 0, 0);
+    int entries = 0;
+    if (growdir >= 3) {
+        oa_dirent_t gents[8];
+        for (;;) {
+            long gn = oa_syscall3(13, growdir, (long)gents, (long)sizeof(gents));
+            if (gn <= 0) {
+                break;
+            }
+            entries += (int)(gn / (long)sizeof(oa_dirent_t));
+        }
+        oa_syscall(5, growdir);
+    }
+    oa_syscall3(1, 1, (long)msg_ext2_grow_entries, sizeof(msg_ext2_grow_entries) - 1);
+    print_num(entries);
+    oa_syscall3(1, 1, (long)"\n", 1);
+
+    for (int i = 0; i < 104; i++) {
+        int v = i;
+        growpath[prefix_len + 0] = (char)('0' + (v / 100) % 10);
+        growpath[prefix_len + 1] = (char)('0' + (v / 10) % 10);
+        growpath[prefix_len + 2] = (char)('0' + v % 10);
+        growpath[prefix_len + 3] = 0;
+        oa_syscall(10, (long)growpath);
+    }
+    long growrm = oa_syscall(14, (long)"/ext2/MANY");
+    oa_syscall3(1, 1, (long)msg_ext2_grow_done, sizeof(msg_ext2_grow_done) - 1);
+    print_num(growrm);
+    oa_syscall3(1, 1, (long)"\n", 1);
+
+    long hfd = oa_syscall3(3, (long)"/ext2/HUGE.BIN", 2, 0);
+    if (hfd >= 3) {
+        unsigned long huge_off = 4UL * 1024UL * 1024UL + 123UL;
+        char huge_buf[16];
+        oa_syscall3(8, hfd, (long)huge_off, 0);
+        long hn = oa_syscall3(4, hfd, (long)huge_buf, sizeof(huge_buf));
+        if (hn > 0) {
+            oa_syscall3(1, 1, (long)msg_ext2_huge, sizeof(msg_ext2_huge) - 1);
+            oa_syscall3(1, 1, (long)huge_buf, hn);
+            oa_syscall3(1, 1, (long)"\n", 1);
+        }
+        static const char huge_marker[] = "double-write";
+        oa_syscall3(8, hfd, (long)huge_off, 0);
+        oa_syscall3(1, hfd, (long)huge_marker, sizeof(huge_marker) - 1);
+        oa_syscall3(8, hfd, (long)huge_off, 0);
+        char huge_check[16];
+        long hc = oa_syscall3(4, hfd, (long)huge_check, sizeof(huge_check));
+        if (hc > 0) {
+            oa_syscall3(1, 1, (long)msg_ext2_huge_write,
+                        sizeof(msg_ext2_huge_write) - 1);
+            oa_syscall3(1, 1, (long)huge_check, hc);
+            oa_syscall3(1, 1, (long)"\n", 1);
+        }
+        oa_syscall3(8, hfd, (long)huge_off, 0);
+        oa_syscall3(1, hfd, (long)huge_buf, (unsigned long)hn);
+        oa_stat_t hst;
+        if (oa_syscall3(12, (long)"/ext2/HUGE.BIN", (long)&hst, 0) == 0) {
+            oa_syscall3(1, 1, (long)msg_ext2_huge_size,
+                        sizeof(msg_ext2_huge_size) - 1);
+            print_num((long)hst.size);
+            oa_syscall3(1, 1, (long)"\n", 1);
+        }
+        oa_syscall(5, hfd);
+    }
 
     long va = oa_syscall(9, 0);
     if (va > 0) {

@@ -160,6 +160,8 @@ def _install_user_files(
                 if data is None and entry.get("app"):
                     data = user_images.get(str(entry["app"]))
                 if data is None:
+                    data = entry.get("data")
+                if data is None:
                     continue
                 if isinstance(data, str):
                     data = data.encode("utf-8")
@@ -535,11 +537,22 @@ def build(
     run_cfg = system.get("run") or {}
     _create_disks(image_dir, run_cfg)
     try:
+        ext2_files = []
+        for file_spec in build_cfg.get("ext2_files") or []:
+            size = int(file_spec.get("size") or 0)
+            if size < 0 or not file_spec.get("path"):
+                continue
+            pattern = str(file_spec.get("pattern") or "").encode("utf-8")
+            if pattern:
+                data = (pattern * ((size + len(pattern) - 1) // len(pattern)))[:size]
+            else:
+                data = bytes(size)
+            ext2_files.append({"path": file_spec["path"], "data": data})
         _install_user_files(
             image_dir,
             run_cfg,
             user_images,
-            build_cfg.get("user_files") or [],
+            (build_cfg.get("user_files") or []) + ext2_files,
         )
     except Exception as exc:
         return _error(f"user file install failed: {exc}")

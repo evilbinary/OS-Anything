@@ -9,7 +9,7 @@ id: ext2
 role: service
 version: 0.1.0
 status: experimental
-description: "ext2 文件系统：superblock、group descriptor、inode、direct/单级间接块，支持读写和目录操作，挂载到 /ext2。"
+description: "ext2 文件系统：superblock、group descriptor、inode、direct/单级/双间接块、目录跨块增长，支持读写和目录操作，挂载到 /ext2。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -24,7 +24,7 @@ architectures: [arm64]
 implementations:
   default:
     source: src/ext2.c
-    description: ext2 只读解析（superblock/group descriptor/direct blocks）
+    description: ext2 读写（superblock/group descriptor/direct/单级/双间接块/目录增长）
 
 build:
   arm64:

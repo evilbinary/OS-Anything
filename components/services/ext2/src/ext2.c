@@ -47,6 +47,8 @@ static unsigned int g_first_ino = 11;
 static unsigned char g_super[1024];
 static unsigned char g_sector[EXT2_SECTOR_SIZE] __attribute__((aligned(16)));
 static unsigned char g_block[EXT2_MAX_BLOCK] __attribute__((aligned(16)));
+static unsigned char g_block2[EXT2_MAX_BLOCK] __attribute__((aligned(16)));
+static unsigned char g_bitmap[EXT2_MAX_BLOCK] __attribute__((aligned(16)));
 
 int strcmp(const char *a, const char *b);
 void *memset(void *s, int c, unsigned long n);
@@ -137,13 +139,13 @@ static int write_block(unsigned int block, const unsigned char *data) {
 
 static int bitmap_alloc(unsigned int bitmap_block, unsigned int start,
                         unsigned int count, unsigned int *out) {
-    if (read_block(bitmap_block, g_block) != 0) {
+    if (read_block(bitmap_block, g_bitmap) != 0) {
         return -5;
     }
     for (unsigned int bit = start; bit < start + count; bit++) {
-        if ((g_block[bit / 8] & (1U << (bit % 8))) == 0) {
-            g_block[bit / 8] |= (unsigned char)(1U << (bit % 8));
-            if (write_block(bitmap_block, g_block) != 0) {
+        if ((g_bitmap[bit / 8] & (1U << (bit % 8))) == 0) {
+            g_bitmap[bit / 8] |= (unsigned char)(1U << (bit % 8));
+            if (write_block(bitmap_block, g_bitmap) != 0) {
                 return -5;
             }
             *out = bit;
@@ -154,11 +156,11 @@ static int bitmap_alloc(unsigned int bitmap_block, unsigned int start,
 }
 
 static int bitmap_free(unsigned int bitmap_block, unsigned int bit) {
-    if (read_block(bitmap_block, g_block) != 0) {
+    if (read_block(bitmap_block, g_bitmap) != 0) {
         return -5;
     }
-    g_block[bit / 8] &= (unsigned char)~(1U << (bit % 8));
-    return write_block(bitmap_block, g_block);
+    g_bitmap[bit / 8] &= (unsigned char)~(1U << (bit % 8));
+    return write_block(bitmap_block, g_bitmap);
 }
 
 static int alloc_block(unsigned int *out) {
@@ -296,6 +298,46 @@ static int dir_add(int parent, const char *name, int ino, int type) {
             }
             offset += rec_len;
         }
+    }
+
+    for (int b = 0; b < 12; b++) {
+        if (dir.block[b] != 0) {
+            continue;
+        }
+        unsigned int block = 0;
+        rc = alloc_block(&block);
+        if (rc < 0) {
+            return rc;
+        }
+        memset(g_block, 0, g_block_size);
+        g_block[0] = (unsigned char)(ino & 0xFF);
+        g_block[1] = (unsigned char)((ino >> 8) & 0xFF);
+        g_block[2] = (unsigned char)((ino >> 16) & 0xFF);
+        g_block[3] = (unsigned char)((ino >> 24) & 0xFF);
+        g_block[4] = (unsigned char)(g_block_size & 0xFF);
+        g_block[5] = (unsigned char)((g_block_size >> 8) & 0xFF);
+        g_block[6] = (unsigned char)name_len;
+        g_block[7] = (unsigned char)type;
+        for (unsigned int i = 0; i < name_len; i++) {
+            g_block[8 + i] = (unsigned char)name[i];
+        }
+        rc = write_block(block, g_block);
+        if (rc < 0) {
+            free_block(block);
+            return rc;
+        }
+        dir.block[b] = block;
+        dir.size += g_block_size;
+        dir.blocks += g_block_size / EXT2_SECTOR_SIZE;
+        rc = write_inode(parent, &dir);
+        if (rc < 0) {
+            free_block(block);
+            dir.block[b] = 0;
+            dir.size -= g_block_size;
+            dir.blocks -= g_block_size / EXT2_SECTOR_SIZE;
+            return rc;
+        }
+        return 0;
     }
     return -28;
 }
@@ -464,7 +506,7 @@ static int init_dir_block(unsigned int block, int self, int parent) {
 }
 
 static int release_blocks(ext2_inode_t *inode) {
-    if (inode->block[13] != 0 || inode->block[14] != 0) {
+    if (inode->block[14] != 0) {
         return -38;
     }
     for (int i = 0; i < 12; i++) {
@@ -490,6 +532,38 @@ static int release_blocks(ext2_inode_t *inode) {
             }
         }
         int rc = free_block(inode->block[12]);
+        if (rc < 0) {
+            return rc;
+        }
+    }
+    if (inode->block[13] != 0) {
+        if (read_block(inode->block[13], g_block) != 0) {
+            return -5;
+        }
+        unsigned int count = g_block_size / 4;
+        for (unsigned int i = 0; i < count; i++) {
+            unsigned int outer = rd32(g_block + i * 4);
+            if (outer == 0) {
+                continue;
+            }
+            if (read_block(outer, g_block2) != 0) {
+                return -5;
+            }
+            for (unsigned int j = 0; j < count; j++) {
+                unsigned int block = rd32(g_block2 + j * 4);
+                if (block != 0) {
+                    int rc = free_block(block);
+                    if (rc < 0) {
+                        return rc;
+                    }
+                }
+            }
+            int rc = free_block(outer);
+            if (rc < 0) {
+                return rc;
+            }
+        }
+        int rc = free_block(inode->block[13]);
         if (rc < 0) {
             return rc;
         }
@@ -612,6 +686,7 @@ int ext2_lookup_parent(const char *path, int *parent, char *name,
 
 static int ensure_block(ext2_inode_t *inode, unsigned int index,
                         unsigned int *out) {
+    unsigned int per_block = g_block_size / 4;
     if (index < 12) {
         if (inode->block[index] == 0) {
             unsigned int block = 0;
@@ -630,11 +705,55 @@ static int ensure_block(ext2_inode_t *inode, unsigned int index,
         *out = inode->block[index];
         return 0;
     }
-    unsigned int per_block = g_block_size / 4;
-    if (index >= 12 + per_block) {
+    if (index < 12 + per_block) {
+        if (inode->block[12] == 0) {
+            unsigned int block = 0;
+            int rc = alloc_block(&block);
+            if (rc < 0) {
+                return rc;
+            }
+            memset(g_block, 0, g_block_size);
+            rc = write_block(block, g_block);
+            if (rc < 0) {
+                free_block(block);
+                return rc;
+            }
+            inode->block[12] = block;
+        }
+        if (read_block(inode->block[12], g_block) != 0) {
+            return -5;
+        }
+        unsigned int at = (index - 12) * 4;
+        unsigned int block = rd32(g_block + at);
+        if (block == 0) {
+            int rc = alloc_block(&block);
+            if (rc < 0) {
+                return rc;
+            }
+            memset(g_block2, 0, g_block_size);
+            rc = write_block(block, g_block2);
+            if (rc < 0) {
+                free_block(block);
+                return rc;
+            }
+            g_block[at + 0] = (unsigned char)(block & 0xFF);
+            g_block[at + 1] = (unsigned char)((block >> 8) & 0xFF);
+            g_block[at + 2] = (unsigned char)((block >> 16) & 0xFF);
+            g_block[at + 3] = (unsigned char)((block >> 24) & 0xFF);
+            if (write_block(inode->block[12], g_block) != 0) {
+                return -5;
+            }
+        }
+        *out = block;
+        return 0;
+    }
+    if (index >= 12 + per_block + per_block * per_block) {
         return -38;
     }
-    if (inode->block[12] == 0) {
+    unsigned int dindex = index - (12 + per_block);
+    unsigned int outer = dindex / per_block;
+    unsigned int inner = dindex % per_block;
+    if (inode->block[13] == 0) {
         unsigned int block = 0;
         int rc = alloc_block(&block);
         if (rc < 0) {
@@ -646,30 +765,52 @@ static int ensure_block(ext2_inode_t *inode, unsigned int index,
             free_block(block);
             return rc;
         }
-        inode->block[12] = block;
+        inode->block[13] = block;
     }
-    if (read_block(inode->block[12], g_block) != 0) {
+    if (read_block(inode->block[13], g_block) != 0) {
         return -5;
     }
-    unsigned int at = (index - 12) * 4;
-    unsigned int block = rd32(g_block + at);
+    unsigned int outer_block = rd32(g_block + outer * 4);
+    if (outer_block == 0) {
+        int rc = alloc_block(&outer_block);
+        if (rc < 0) {
+            return rc;
+        }
+        memset(g_block2, 0, g_block_size);
+        rc = write_block(outer_block, g_block2);
+        if (rc < 0) {
+            free_block(outer_block);
+            return rc;
+        }
+        g_block[outer * 4 + 0] = (unsigned char)(outer_block & 0xFF);
+        g_block[outer * 4 + 1] = (unsigned char)((outer_block >> 8) & 0xFF);
+        g_block[outer * 4 + 2] = (unsigned char)((outer_block >> 16) & 0xFF);
+        g_block[outer * 4 + 3] = (unsigned char)((outer_block >> 24) & 0xFF);
+        if (write_block(inode->block[13], g_block) != 0) {
+            return -5;
+        }
+    }
+    if (read_block(outer_block, g_block2) != 0) {
+        return -5;
+    }
+    unsigned int block = rd32(g_block2 + inner * 4);
     if (block == 0) {
         int rc = alloc_block(&block);
         if (rc < 0) {
             return rc;
         }
-        memset(g_block, 0, g_block_size);
-        rc = write_block(block, g_block);
+        g_block2[inner * 4 + 0] = (unsigned char)(block & 0xFF);
+        g_block2[inner * 4 + 1] = (unsigned char)((block >> 8) & 0xFF);
+        g_block2[inner * 4 + 2] = (unsigned char)((block >> 16) & 0xFF);
+        g_block2[inner * 4 + 3] = (unsigned char)((block >> 24) & 0xFF);
+        if (write_block(outer_block, g_block2) != 0) {
+            return -5;
+        }
+        memset(g_block2, 0, g_block_size);
+        rc = write_block(block, g_block2);
         if (rc < 0) {
             free_block(block);
             return rc;
-        }
-        g_block[at + 0] = (unsigned char)(block & 0xFF);
-        g_block[at + 1] = (unsigned char)((block >> 8) & 0xFF);
-        g_block[at + 2] = (unsigned char)((block >> 16) & 0xFF);
-        g_block[at + 3] = (unsigned char)((block >> 24) & 0xFF);
-        if (write_block(inode->block[12], g_block) != 0) {
-            return -5;
         }
     }
     *out = block;
@@ -698,7 +839,8 @@ long ext2_write(int ino, unsigned long offset, const void *buf,
     unsigned long end = offset + len;
     unsigned int needed = (unsigned int)((end + g_block_size - 1) /
                                          g_block_size);
-    if (needed > 12 + g_block_size / 4) {
+    unsigned int per_block = g_block_size / 4;
+    if (needed > 12 + per_block + per_block * per_block) {
         return -38;
     }
     for (unsigned int i = 0; i < needed; i++) {
@@ -772,6 +914,28 @@ long ext2_write(int ino, unsigned long offset, const void *buf,
         for (unsigned int i = 0; i < count; i++) {
             if (rd32(g_block + i * 4) != 0) {
                 data_blocks++;
+            }
+        }
+        data_blocks++;
+    }
+    if (node.block[13] != 0) {
+        unsigned int count = g_block_size / 4;
+        if (read_block(node.block[13], g_block) != 0) {
+            return -5;
+        }
+        for (unsigned int i = 0; i < count; i++) {
+            unsigned int outer = rd32(g_block + i * 4);
+            if (outer == 0) {
+                continue;
+            }
+            data_blocks++;
+            if (read_block(outer, g_block2) != 0) {
+                return -5;
+            }
+            for (unsigned int j = 0; j < count; j++) {
+                if (rd32(g_block2 + j * 4) != 0) {
+                    data_blocks++;
+                }
             }
         }
         data_blocks++;
@@ -926,17 +1090,29 @@ long ext2_read(int ino, unsigned long offset, void *buf, unsigned long len) {
     }
 
     unsigned long done = 0;
+    unsigned int per_block = g_block_size / 4;
     while (done < len) {
         unsigned int block_index = (unsigned int)((offset + done) / g_block_size);
         unsigned int block;
         if (block_index < 12) {
             block = node.block[block_index];
-        } else if (block_index < 12 + g_block_size / 4) {
+        } else if (block_index < 12 + per_block) {
             if (node.block[12] == 0 ||
                 read_block(node.block[12], g_block) != 0) {
                 return -5;
             }
             block = rd32(g_block + (block_index - 12) * 4);
+        } else if (block_index < 12 + per_block + per_block * per_block) {
+            if (node.block[13] == 0 ||
+                read_block(node.block[13], g_block) != 0) {
+                return -5;
+            }
+            unsigned int dindex = block_index - (12 + per_block);
+            unsigned int outer = rd32(g_block + (dindex / per_block) * 4);
+            if (outer == 0 || read_block(outer, g_block2) != 0) {
+                return -5;
+            }
+            block = rd32(g_block2 + (dindex % per_block) * 4);
         } else {
             return -38;
         }
