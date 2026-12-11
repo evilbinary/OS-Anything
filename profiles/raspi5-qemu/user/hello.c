@@ -54,7 +54,7 @@ static void print_str(const char *s) {
 static const char msg_init[] = "[init] waiting for worker\n";
 static const char msg_init_fd[] = "[init] motd fd ";
 static const char msg_init_cd[] = "[init] chdir /tmp ";
-static const char msg_init_cwd[] = "[init] cwd ";
+static const char msg_init_cwd[] = "cwd ";
 static const char msg_init_cwd2[] = "[init] cwd after worker ";
 static const char msg_init_motd[] = "[init] motd: ";
 static const char msg_wait_done[] = "[init] worker exit code ";
@@ -90,6 +90,9 @@ static const char msg_mnt_note[] = "[worker] mnt note: ";
 static const char msg_mnt_unlink[] = "[worker] mnt unlink ";
 static const char msg_mnt_gone[] = " gone ";
 static const char msg_mnt_persist[] = "[worker] mnt persist ";
+static const char msg_mnt_rel[] = "[worker] mnt rel: ";
+static const char msg_mnt_back[] = "[worker] mnt back ";
+static const char msg_cwd_mid[] = "cwd ";
 static const char msg_mnt_mkdir[] = "[worker] mnt mkdir ";
 static const char msg_mnt_dirtype[] = " type ";
 static const char msg_mnt_rmdir[] = " rmdir ";
@@ -405,8 +408,31 @@ void _start(void) {
     oa_syscall3(1, 1, (long)"\n", 1);
 
     long mcd = oa_syscall(15, (long)"/mnt");
+    char mcwd[64];
+    oa_syscall3(16, (long)mcwd, sizeof(mcwd), 0);
     oa_syscall3(1, 1, (long)msg_mnt_chdir, sizeof(msg_mnt_chdir) - 1);
     print_num(mcd);
+    oa_syscall3(1, 1, (long)" ", 1);
+    oa_syscall3(1, 1, (long)msg_cwd_mid, sizeof(msg_cwd_mid) - 1);
+    print_str(mcwd);
+    oa_syscall3(1, 1, (long)"\n", 1);
+
+    long mrel = oa_syscall3(3, (long)"hello.txt", 0, 0);
+    if (mrel >= 3) {
+        char rbuf[64];
+        long rn = oa_syscall3(4, mrel, (long)rbuf, 63);
+        if (rn > 0) {
+            oa_syscall3(1, 1, (long)msg_mnt_rel, sizeof(msg_mnt_rel) - 1);
+            oa_syscall3(1, 1, (long)rbuf, rn);
+        }
+        oa_syscall(5, mrel);
+    }
+
+    oa_syscall(15, (long)"..");
+    char mcwd2[64];
+    oa_syscall3(16, (long)mcwd2, sizeof(mcwd2), 0);
+    oa_syscall3(1, 1, (long)msg_mnt_back, sizeof(msg_mnt_back) - 1);
+    print_str(mcwd2);
     oa_syscall3(1, 1, (long)"\n", 1);
 
     long va = oa_syscall(9, 0);

@@ -285,10 +285,10 @@ version 2），用一条 8 项 virtqueue 轮询读写扇区；`disk.img` 由 bui
 inode 表和块位图，目录项/文件数据从 LBA 2080 起连续分配。build 在磁盘
 未格式化时写入 `hello.txt`、`motd`、`data.bin`；VFS 把它挂到 `/mnt`，
 支持 open/read/write/lseek/stat/getdents/mkdir/unlink/rmdir。文件增长时
-分配新的连续块并迁移旧数据；`chdir("/mnt")` 仍返回 EROFS，因为 cwd 目前
-还是 ramfs 节点索引，不是路径字符串。
+分配新的连续块并迁移旧数据；cwd 现在是 per-process 路径字符串，因此
+可以 `chdir("/mnt")` 并用相对路径访问磁盘文件。
 
-还没有 `fork/exec`、孤儿进程 reparent；OA-FS v2 已可写，但目录不能跨块增长，`/mnt` 也不能作为 cwd。
+还没有 `fork/exec`、孤儿进程 reparent；OA-FS v2 已可写，但目录不能跨块增长。
 
 后续契约已落：
 
