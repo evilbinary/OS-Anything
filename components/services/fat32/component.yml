@@ -9,7 +9,7 @@ id: fat32
 role: service
 version: 0.1.0
 status: experimental
-description: "FAT32 文件系统：BPB、FAT 簇链、8.3 短名、LFN 长文件名和读写/目录操作，挂载到 /fat。"
+description: "FAT32 文件系统：BPB、FAT 簇链、8.3/LFN 长文件名创建与读取、目录跨簇增长和读写操作，挂载到 /fat。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -24,7 +24,7 @@ architectures: [arm64]
 implementations:
   default:
     source: src/fat32.c
-    description: FAT32 只读解析（BPB/FAT 链/8.3 短名）
+    description: FAT32 读写（BPB/FAT 链/8.3/LFN 创建/目录跨簇）
 
 build:
   arm64:

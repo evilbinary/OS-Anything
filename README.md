@@ -100,7 +100,7 @@ Agent 会把它拆成“内核 + 存储 + 推理服务 + app”：
 | 内存 | `pmm`、`mmu-arm64` | 已跑通（identity mapping） |
 | 任务/时间 | `sched`、`timer`、`timer-arm-generic` | 已跑通 |
 | 控制台 | `console` | planned |
-| 存储 | `virtio-blk`、`oafs`、`oafs2`、`fat32`、`ext2`、`vfs`、`device`、`init`、`kernel` | virtio-blk + ramfs + 可写 OA-FS v2/FAT32/ext2 + 快照持久化已跑通；shell 可从 ext2 加载程序 |
+| 存储 | `virtio-blk`、`oafs`、`oafs2`、`fat32`、`ext2`、`vfs`、`device`、`init`、`kernel` | virtio-blk + ramfs + 可写 OA-FS v2/FAT32/ext2 + 快照持久化；FAT32 LFN/目录跨簇、ext2 双间接/目录跨块已跑通；shell 可从 ext2 加载程序 |
 | 推理 | `ai`、`policy`、`llm` | planned |
 | 应用 | `apps: [llm-infer]`（模型加载 + tokenizer + 推理循环） | 待建 |
 | 运行时 | LLVM/MLIR 或 llama.cpp 编进 app | 待接 |

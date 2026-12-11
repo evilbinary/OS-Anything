@@ -10,7 +10,7 @@
 
 #define FAT32_BASE_LBA 16384
 #define FAT32_SECTOR_SIZE 512
-#define FAT32_HANDLES 32
+#define FAT32_HANDLES 128
 #define FAT32_ATTR_DIR 0x10
 #define FAT32_ATTR_VOLUME 0x08
 #define FAT32_ATTR_LFN 0x0F
@@ -310,11 +310,99 @@ static int dir_find_short(int parent, const unsigned char short11[11],
     return -2;
 }
 
-static int find_free_entry(int parent, unsigned long *entry_lba,
-                           unsigned int *entry_off) {
+static int dir_iter(int handle, unsigned long index, char *name, int *type,
+                    unsigned int *size, unsigned int *cluster_out,
+                    unsigned long *entry_lba, unsigned int *entry_off);
+
+static int dir_find_name(int parent, const char *name,
+                         unsigned long *entry_lba, unsigned int *entry_off,
+                         unsigned int *cluster_out, unsigned int *size_out,
+                         unsigned int *attr_out) {
+    for (unsigned long i = 0;; i++) {
+        char existing[OA_FAT32_NAME_MAX + 1];
+        int type = 0;
+        unsigned int size = 0;
+        unsigned int cluster = 0;
+        unsigned long lba = 0;
+        unsigned int off = 0;
+        int rc = dir_iter(parent, i, existing, &type, &size, &cluster, &lba,
+                          &off);
+        if (rc < 0) {
+            return rc;
+        }
+        if (rc == 0) {
+            break;
+        }
+        if (name_equal(existing, name)) {
+            if (entry_lba) {
+                *entry_lba = lba;
+            }
+            if (entry_off) {
+                *entry_off = off;
+            }
+            *cluster_out = cluster;
+            *size_out = size;
+            *attr_out = type == OA_FAT32_TYPE_DIR ? FAT32_ATTR_DIR : 0x20;
+            return 0;
+        }
+    }
+    return -2;
+}
+
+static int update_entry(fat32_handle_t *handle);
+
+static int fill_tail(unsigned int cluster) {
+    unsigned int sectors = g_cluster_size / FAT32_SECTOR_SIZE;
+    unsigned long base = g_data_start + (unsigned long)(cluster - 2) * sectors;
+    int filling = 0;
+    for (unsigned int sector = 0; sector < sectors; sector++) {
+        if (block_read(base + sector, 1, g_sector) != 0) {
+            return -5;
+        }
+        int changed = 0;
+        for (int e = 0; e < 16; e++) {
+            unsigned char *entry = g_sector + e * 32;
+            if (!filling && entry[0] == 0x00) {
+                filling = 1;
+            }
+            if (filling && entry[0] != 0xE5) {
+                entry[0] = 0xE5;
+                changed = 1;
+            }
+        }
+        if (changed && block_write(base + sector, 1, g_sector) != 0) {
+            return -5;
+        }
+    }
+    return 0;
+}
+
+static int find_free_run(int parent, unsigned int count, unsigned long *entry_lba,
+                         unsigned int *entry_off) {
+    if (count == 0 || count > 16) {
+        return -22;
+    }
     fat32_handle_t *dir = &g_handles[parent];
+    if (dir->first_cluster < 2) {
+        int rc = fat_alloc_cluster(&dir->first_cluster);
+        if (rc < 0) {
+            return rc;
+        }
+        rc = zero_cluster(dir->first_cluster);
+        if (rc < 0) {
+            fat_free_chain(dir->first_cluster);
+            dir->first_cluster = 0;
+            return rc;
+        }
+        rc = update_entry(dir);
+        if (rc < 0) {
+            return rc;
+        }
+    }
     unsigned int cluster = dir->first_cluster;
+    unsigned int last = 0;
     unsigned int guard = 0;
+    int end_seen = 0;
     while (cluster >= 2 && cluster < g_total_clusters + 2 &&
            cluster < FAT32_CLUSTER_END && guard++ < g_total_clusters) {
         unsigned int sectors = g_cluster_size / FAT32_SECTOR_SIZE;
@@ -324,18 +412,64 @@ static int find_free_entry(int parent, unsigned long *entry_lba,
             if (block_read(lba, 1, g_sector) != 0) {
                 return -5;
             }
+            int run = 0;
+            int start = -1;
+            int saw_zero = 0;
             for (int e = 0; e < 16; e++) {
                 unsigned char first = g_sector[e * 32];
+                if (first == 0x00) {
+                    saw_zero = 1;
+                }
                 if (first == 0x00 || first == 0xE5) {
-                    *entry_lba = lba;
-                    *entry_off = (unsigned int)e * 32;
-                    return 0;
+                    if (run == 0) {
+                        start = e;
+                    }
+                    run++;
+                    if ((unsigned int)run >= count) {
+                        *entry_lba = lba;
+                        *entry_off = (unsigned int)start * 32;
+                        return 0;
+                    }
+                } else {
+                    run = 0;
                 }
             }
+            if (saw_zero) {
+                end_seen = 1;
+                break;
+            }
+        }
+        last = cluster;
+        if (end_seen) {
+            break;
         }
         cluster = fat_next(cluster);
     }
-    return -28;
+    if (last == 0) {
+        return -28;
+    }
+    if (fill_tail(last) != 0) {
+        return -5;
+    }
+    unsigned int fresh = 0;
+    int rc = fat_alloc_cluster(&fresh);
+    if (rc < 0) {
+        return rc;
+    }
+    rc = zero_cluster(fresh);
+    if (rc < 0) {
+        fat_free_chain(fresh);
+        return rc;
+    }
+    rc = fat_set(last, fresh);
+    if (rc < 0) {
+        fat_free_chain(fresh);
+        return rc;
+    }
+    *entry_lba = g_data_start +
+                 (unsigned long)(fresh - 2) * (g_cluster_size / FAT32_SECTOR_SIZE);
+    *entry_off = 0;
+    return 0;
 }
 
 static void put_cluster(unsigned char *entry, unsigned int cluster) {
@@ -367,6 +501,133 @@ static int write_entry_bytes(unsigned long lba, unsigned int off,
     return block_write(lba, 1, g_sector);
 }
 
+static void entry_advance(unsigned long *lba, unsigned int *off) {
+    *off += 32;
+    if (*off >= FAT32_SECTOR_SIZE) {
+        *off = 0;
+        (*lba)++;
+    }
+}
+
+static void make_alias(const char *name, int index, unsigned char out[11]) {
+    for (int i = 0; i < 11; i++) {
+        out[i] = ' ';
+    }
+    int len = 0;
+    int dot = -1;
+    while (name[len]) {
+        if (name[len] == '.') {
+            dot = len;
+        }
+        len++;
+    }
+    int base_len = dot < 0 ? len : dot;
+    int n = 0;
+    for (int i = 0; i < base_len && n < 5; i++) {
+        char c = name[i];
+        if (c == ' ' || c == '"' || c == '*' || c == '/' || c == ':' ||
+            c == '<' || c == '>' || c == '?' || c == '\\' || c == '|') {
+            continue;
+        }
+        out[n++] = (unsigned char)(c >= 'a' && c <= 'z' ? c - 32 : c);
+    }
+    while (n < 5) {
+        out[n++] = '_';
+    }
+    out[5] = '~';
+    out[6] = (unsigned char)('0' + (index / 10) % 10);
+    out[7] = (unsigned char)('0' + index % 10);
+    if (dot >= 0 && dot + 1 < len) {
+        int e = 0;
+        for (int i = dot + 1; i < len && e < 3; i++) {
+            char c = name[i];
+            if (c == ' ' || c == '"' || c == '*' || c == '/' || c == ':' ||
+                c == '<' || c == '>' || c == '?' || c == '\\' || c == '|') {
+                continue;
+            }
+            out[8 + e++] = (unsigned char)(c >= 'a' && c <= 'z' ? c - 32 : c);
+        }
+    }
+}
+
+static int choose_short_name(int parent, const char *name,
+                             unsigned char short11[11]) {
+    if (make_short_name(name, short11) == 0) {
+        return 0;
+    }
+    for (int index = 1; index <= 99; index++) {
+        make_alias(name, index, short11);
+        unsigned long lba = 0;
+        unsigned int off = 0;
+        unsigned int cluster = 0;
+        unsigned int size = 0;
+        unsigned int attr = 0;
+        int rc = dir_find_short(parent, short11, &lba, &off, &cluster, &size,
+                                &attr);
+        if (rc == -2) {
+            return 0;
+        }
+        if (rc < 0 && rc != -2) {
+            return rc;
+        }
+    }
+    return -28;
+}
+
+static int write_lfn_entries(unsigned long *lba, unsigned int *off,
+                             const char *name, int count,
+                             unsigned char checksum) {
+    int len = 0;
+    while (name[len]) {
+        len++;
+    }
+    for (int ordinal = count; ordinal >= 1; ordinal--) {
+        unsigned char entry[32];
+        for (int i = 0; i < 32; i++) {
+            entry[i] = 0;
+        }
+        entry[0] = (unsigned char)(ordinal | (ordinal == count ? 0x40 : 0));
+        entry[11] = FAT32_ATTR_LFN;
+        entry[13] = checksum;
+        unsigned short units[13];
+        for (int i = 0; i < 13; i++) {
+            int pos = (ordinal - 1) * 13 + i;
+            if (pos < len) {
+                units[i] = (unsigned char)name[pos];
+            } else if (pos == len) {
+                units[i] = 0;
+            } else {
+                units[i] = 0xFFFF;
+            }
+        }
+        for (int i = 0; i < 5; i++) {
+            unsigned short u = units[i];
+            entry[1 + i * 2] = (unsigned char)(u & 0xFF);
+            entry[2 + i * 2] = (unsigned char)(u >> 8);
+        }
+        for (int i = 0; i < 6; i++) {
+            unsigned short u = units[5 + i];
+            entry[14 + i * 2] = (unsigned char)(u & 0xFF);
+            entry[15 + i * 2] = (unsigned char)(u >> 8);
+        }
+        for (int i = 0; i < 2; i++) {
+            unsigned short u = units[11 + i];
+            entry[28 + i * 2] = (unsigned char)(u & 0xFF);
+            entry[29 + i * 2] = (unsigned char)(u >> 8);
+        }
+        int rc = write_entry_bytes(*lba, *off, entry);
+        if (rc < 0) {
+            return rc;
+        }
+        entry_advance(lba, off);
+    }
+    return 0;
+}
+
+static int dir_iter(int handle, unsigned long index, char *name, int *type,
+                    unsigned int *size, unsigned int *cluster_out,
+                    unsigned long *entry_lba, unsigned int *entry_off);
+
 static int create_node(int parent, const char *name, unsigned int attr,
                        int *handle_out) {
     if (parent < 0 || parent >= FAT32_HANDLES || !g_handles[parent].used) {
@@ -376,20 +637,43 @@ static int create_node(int parent, const char *name, unsigned int attr,
         return -20;
     }
     unsigned char short11[11];
-    int rc = make_short_name(name, short11);
-    if (rc < 0) {
-        return rc;
+    int needs_lfn = make_short_name(name, short11) != 0;
+    int rc;
+    if (needs_lfn) {
+        rc = choose_short_name(parent, name, short11);
+        if (rc < 0) {
+            return rc;
+        }
     }
+
+    for (unsigned long i = 0;; i++) {
+        char existing[OA_FAT32_NAME_MAX + 1];
+        int type = 0;
+        unsigned int size = 0;
+        unsigned int cluster = 0;
+        unsigned long lba = 0;
+        unsigned int off = 0;
+        rc = dir_iter(parent, i, existing, &type, &size, &cluster, &lba, &off);
+        if (rc < 0) {
+            return rc;
+        }
+        if (rc == 0) {
+            break;
+        }
+        if (name_equal(existing, name)) {
+            return -17;
+        }
+    }
+
+    int name_len = 0;
+    while (name[name_len]) {
+        name_len++;
+    }
+    int lfn_count = needs_lfn ? (name_len + 12) / 13 : 0;
     unsigned long entry_lba = 0;
     unsigned int entry_off = 0;
-    unsigned int old_cluster = 0;
-    unsigned int old_size = 0;
-    unsigned int old_attr = 0;
-    if (dir_find_short(parent, short11, &entry_lba, &entry_off,
-                       &old_cluster, &old_size, &old_attr) == 0) {
-        return -17;
-    }
-    rc = find_free_entry(parent, &entry_lba, &entry_off);
+    rc = find_free_run(parent, (unsigned int)(lfn_count + 1), &entry_lba,
+                       &entry_off);
     if (rc < 0) {
         return rc;
     }
@@ -414,7 +698,18 @@ static int create_node(int parent, const char *name, unsigned int attr,
     }
     entry[11] = (unsigned char)attr;
     put_cluster(entry, cluster);
-    rc = write_entry_bytes(entry_lba, entry_off, entry);
+
+    unsigned long short_lba = entry_lba;
+    unsigned int short_off = entry_off;
+    if (lfn_count > 0) {
+        rc = write_lfn_entries(&short_lba, &short_off, name, lfn_count,
+                               (unsigned char)short_checksum(short11));
+        if (rc < 0) {
+            fat_free_chain(cluster);
+            return rc;
+        }
+    }
+    rc = write_entry_bytes(short_lba, short_off, entry);
     if (rc < 0) {
         fat_free_chain(cluster);
         return rc;
@@ -447,7 +742,7 @@ static int create_node(int parent, const char *name, unsigned int attr,
         }
     }
 
-    int handle = handle_for(cluster, 0, attr, entry_lba, entry_off);
+    int handle = handle_for(cluster, 0, attr, short_lba, short_off);
     if (handle < 0) {
         return handle;
     }
@@ -676,19 +971,32 @@ int fat32_truncate(int handle, unsigned long size) {
     return update_entry(file);
 }
 
-int fat32_unlink(int parent, const char *name) {
-    unsigned char short11[11];
-    int rc = make_short_name(name, short11);
-    if (rc < 0) {
-        return rc;
+static int delete_entry_with_lfn(unsigned long entry_lba, unsigned int entry_off) {
+    if (block_read(entry_lba, 1, g_sector) != 0) {
+        return -5;
     }
+    unsigned char checksum = (unsigned char)short_checksum(g_sector + entry_off);
+    g_sector[entry_off] = 0xE5;
+    unsigned int off = entry_off;
+    for (int guard = 0; guard < 20 && off >= 32; guard++) {
+        off -= 32;
+        unsigned char *entry = g_sector + off;
+        if (entry[11] != FAT32_ATTR_LFN || entry[13] != checksum) {
+            break;
+        }
+        entry[0] = 0xE5;
+    }
+    return block_write(entry_lba, 1, g_sector);
+}
+
+int fat32_unlink(int parent, const char *name) {
     unsigned long entry_lba = 0;
     unsigned int entry_off = 0;
     unsigned int cluster = 0;
     unsigned int size = 0;
     unsigned int attr = 0;
-    rc = dir_find_short(parent, short11, &entry_lba, &entry_off, &cluster,
-                        &size, &attr);
+    int rc = dir_find_name(parent, name, &entry_lba, &entry_off, &cluster,
+                           &size, &attr);
     if (rc < 0) {
         return rc;
     }
@@ -701,26 +1009,17 @@ int fat32_unlink(int parent, const char *name) {
             return rc;
         }
     }
-    if (block_read(entry_lba, 1, g_sector) != 0) {
-        return -5;
-    }
-    g_sector[entry_off] = 0xE5;
-    return block_write(entry_lba, 1, g_sector);
+    return delete_entry_with_lfn(entry_lba, entry_off);
 }
 
 int fat32_rmdir(int parent, const char *name) {
-    unsigned char short11[11];
-    int rc = make_short_name(name, short11);
-    if (rc < 0) {
-        return rc;
-    }
     unsigned long entry_lba = 0;
     unsigned int entry_off = 0;
     unsigned int cluster = 0;
     unsigned int size = 0;
     unsigned int attr = 0;
-    rc = dir_find_short(parent, short11, &entry_lba, &entry_off, &cluster,
-                        &size, &attr);
+    int rc = dir_find_name(parent, name, &entry_lba, &entry_off, &cluster,
+                           &size, &attr);
     if (rc < 0) {
         return rc;
     }
@@ -747,6 +1046,10 @@ int fat32_rmdir(int parent, const char *name) {
                 if (entry[0] == 0xE5) {
                     continue;
                 }
+                if (entry[11] == FAT32_ATTR_LFN ||
+                    (entry[11] & FAT32_ATTR_VOLUME)) {
+                    continue;
+                }
                 if (entry[0] == '.' &&
                     (entry[1] == ' ' || entry[1] == '.')) {
                     continue;
@@ -762,11 +1065,7 @@ int fat32_rmdir(int parent, const char *name) {
             return rc;
         }
     }
-    if (block_read(entry_lba, 1, g_sector) != 0) {
-        return -5;
-    }
-    g_sector[entry_off] = 0xE5;
-    return block_write(entry_lba, 1, g_sector);
+    return delete_entry_with_lfn(entry_lba, entry_off);
 }
 
 static int dir_iter(int handle, unsigned long index, char *name, int *type,

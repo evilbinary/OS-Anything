@@ -100,6 +100,9 @@ static const char msg_fat_note[] = "[worker] fat note: ";
 static const char msg_fat_persist[] = "[worker] fat persist ";
 static const char msg_fat_unlink[] = "[worker] fat unlink ";
 static const char msg_fat_mkdir[] = "[worker] fat mkdir ";
+static const char msg_fat_lfn[] = "[worker] fat lfn: ";
+static const char msg_fat_lfn_entries[] = "[worker] fat dir entries ";
+static const char msg_fat_lfn_done[] = "[worker] fat dir done ";
 static const char msg_ext2_hello[] = "[worker] ext2 hello: ";
 static const char msg_ext2_big[] = "[worker] ext2 big: ";
 static const char msg_ext2_big_size[] = "[worker] ext2 big size ";
@@ -546,6 +549,97 @@ int main(int argc, char **argv, char **envp) {
     oa_syscall3(1, 1, (long)msg_mnt_gone, sizeof(msg_mnt_gone) - 1);
     print_num(fdgv);
     oa_syscall3(1, 1, (long)"\n", 1);
+
+    long lfnfd = oa_syscall3(3, (long)"/fat/Long Created Name.txt", 2 | 64 | 512, 0);
+    if (lfnfd >= 3) {
+        oa_syscall3(1, lfnfd, (long)"fat lfn writable\n", 17);
+        oa_syscall(5, lfnfd);
+    }
+    long lfnrd = oa_syscall3(3, (long)"/fat/Long Created Name.txt", 0, 0);
+    if (lfnrd >= 3) {
+        char lbuf[64];
+        long ln = oa_syscall3(4, lfnrd, (long)lbuf, 63);
+        if (ln > 0) {
+            oa_syscall3(1, 1, (long)msg_fat_lfn, sizeof(msg_fat_lfn) - 1);
+            oa_syscall3(1, 1, (long)lbuf, ln);
+        }
+        oa_syscall(5, lfnrd);
+    }
+    oa_syscall(10, (long)"/fat/Long Created Name.txt");
+
+    long ldir = oa_syscall(11, (long)"/fat/Long Directory Name");
+    oa_stat_t ldst;
+    oa_syscall3(12, (long)"/fat/Long Directory Name", (long)&ldst, 0);
+    long ldirrm = oa_syscall(14, (long)"/fat/Long Directory Name");
+    oa_syscall3(1, 1, (long)msg_fat_mkdir, sizeof(msg_fat_mkdir) - 1);
+    print_num(ldir);
+    oa_syscall3(1, 1, (long)msg_mnt_dirtype, sizeof(msg_mnt_dirtype) - 1);
+    print_num((long)ldst.type);
+    oa_syscall3(1, 1, (long)msg_mnt_rmdir, sizeof(msg_mnt_rmdir) - 1);
+    print_num(ldirrm);
+    oa_syscall3(1, 1, (long)"\n", 1);
+
+    long fmany = oa_syscall(11, (long)"/fat/MANY");
+    static const char fat_prefix[] = "/fat/MANY/fatlongfilename";
+    char fatpath[64];
+    int fprefix = 0;
+    while (fat_prefix[fprefix]) {
+        fatpath[fprefix] = fat_prefix[fprefix];
+        fprefix++;
+    }
+    int fat_created = 0;
+    for (int i = 0; i < 40; i++) {
+        int v = i;
+        fatpath[fprefix + 0] = (char)('0' + (v / 10) % 10);
+        fatpath[fprefix + 1] = (char)('0' + v % 10);
+        fatpath[fprefix + 2] = '.';
+        fatpath[fprefix + 3] = 't';
+        fatpath[fprefix + 4] = 'x';
+        fatpath[fprefix + 5] = 't';
+        fatpath[fprefix + 6] = 0;
+        long fd = oa_syscall3(3, (long)fatpath, 2 | 64, 0);
+        if (fd >= 3) {
+            oa_syscall(5, fd);
+            fat_created++;
+        }
+    }
+    oa_syscall3(1, 1, (long)msg_fat_lfn_entries, sizeof(msg_fat_lfn_entries) - 1);
+    print_num(fat_created);
+    oa_syscall3(1, 1, (long)"\n", 1);
+
+    long fmdir = oa_syscall3(3, (long)"/fat/MANY", 0, 0);
+    int fat_entries = 0;
+    if (fmdir >= 3) {
+        oa_dirent_t fents2[8];
+        for (;;) {
+            long fn2 = oa_syscall3(13, fmdir, (long)fents2, (long)sizeof(fents2));
+            if (fn2 <= 0) {
+                break;
+            }
+            fat_entries += (int)(fn2 / (long)sizeof(oa_dirent_t));
+        }
+        oa_syscall(5, fmdir);
+    }
+    oa_syscall3(1, 1, (long)msg_fat_lfn_entries, sizeof(msg_fat_lfn_entries) - 1);
+    print_num(fat_entries);
+    oa_syscall3(1, 1, (long)"\n", 1);
+
+    for (int i = 0; i < 40; i++) {
+        int v = i;
+        fatpath[fprefix + 0] = (char)('0' + (v / 10) % 10);
+        fatpath[fprefix + 1] = (char)('0' + v % 10);
+        fatpath[fprefix + 2] = '.';
+        fatpath[fprefix + 3] = 't';
+        fatpath[fprefix + 4] = 'x';
+        fatpath[fprefix + 5] = 't';
+        fatpath[fprefix + 6] = 0;
+        oa_syscall(10, (long)fatpath);
+    }
+    long fmanyrm = oa_syscall(14, (long)"/fat/MANY");
+    oa_syscall3(1, 1, (long)msg_fat_lfn_done, sizeof(msg_fat_lfn_done) - 1);
+    print_num(fmanyrm);
+    oa_syscall3(1, 1, (long)"\n", 1);
+    (void)fmany;
 
     long extfd = oa_syscall3(3, (long)"/ext2/hello.txt", 0, 0);
     if (extfd >= 3) {
