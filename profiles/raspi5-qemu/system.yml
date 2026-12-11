@@ -54,6 +54,7 @@ verify:
     - "fork mmap parent 4369"
     - "fork cwd /"
     - "fork wait 0"
+    - "fork stress 8 ok"
     - "[sh] ready"
     - "oa>"
 

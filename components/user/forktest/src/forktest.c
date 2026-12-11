@@ -57,5 +57,18 @@ int main(int argc, char **argv, char **envp) {
     oa_puts("fork wait ");
     oa_put_num(code);
     oa_puts("\n");
+    for (int round = 1; round <= 8; round++) {
+        pid = oa_fork();
+        if (pid < 0) {
+            oa_puts("fork stress failed\n");
+            return 1;
+        }
+        if (pid == 0) {
+            value = round;
+            return 0;
+        }
+        oa_syscall(OA_SYS_WAIT, pid);
+    }
+    oa_puts("fork stress 8 ok\n");
     return 0;
 }
