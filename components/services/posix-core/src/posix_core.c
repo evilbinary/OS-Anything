@@ -32,12 +32,39 @@
 #define SYS_GETPID 39
 #define SYS_SPAWN 40
 #define SYS_EXECVE 41
+#define SYS_PIPE 42
 #define SYS_EXIT 60
 
 extern int oa_kernel_spawn(const char *path, const char *const argv[], const char *const envp[]);
 extern int oa_kernel_execve(const char *path, const char *const argv[], const char *const envp[]);
 
 static unsigned long g_mmap_next = 0x48600000UL;
+
+#define OA_POSIX_PROC_MAX 8
+#define OA_PIPE_MAX 4
+#define OA_PIPE_FD_BASE 20
+#define OA_PIPE_SLOTS 8
+#define OA_PIPE_BUF 512
+
+typedef struct {
+    int used;
+    int readers;
+    int writers;
+    unsigned int head;
+    unsigned int tail;
+    unsigned int count;
+    unsigned char buf[OA_PIPE_BUF];
+} oa_pipe_t;
+
+typedef struct {
+    int used;
+    int pipe;
+    int write_end;
+} oa_pipe_fd_t;
+
+static oa_pipe_t g_pipes[OA_PIPE_MAX];
+static oa_pipe_fd_t g_pipe_fds[OA_POSIX_PROC_MAX][OA_PIPE_SLOTS];
+static int g_redirect[OA_POSIX_PROC_MAX][3];
 
 static int copy_path(char *dst, unsigned long size, long ptr) {
     if (!ptr || size == 0) {
@@ -48,6 +75,146 @@ static int copy_path(char *dst, unsigned long size, long ptr) {
     }
     dst[size - 1] = 0;
     return 0;
+}
+
+static int valid_pipe_pid(int pid) {
+    return pid > 0 && pid < OA_POSIX_PROC_MAX;
+}
+
+static int pipe_fd_slot(int fd) {
+    int slot = fd - OA_PIPE_FD_BASE;
+    return (slot >= 0 && slot < OA_PIPE_SLOTS) ? slot : -1;
+}
+
+static int pipe_alloc_fd(int pid, int pipe, int write_end) {
+    if (!valid_pipe_pid(pid) || pipe < 0 || pipe >= OA_PIPE_MAX) {
+        return -22;
+    }
+    for (int slot = 0; slot < OA_PIPE_SLOTS; slot++) {
+        if (!g_pipe_fds[pid][slot].used) {
+            g_pipe_fds[pid][slot].used = 1;
+            g_pipe_fds[pid][slot].pipe = pipe;
+            g_pipe_fds[pid][slot].write_end = write_end;
+            return OA_PIPE_FD_BASE + slot;
+        }
+    }
+    return -24;
+}
+
+static int pipe_dup_fd(int dst_pid, int src_pid, int src) {
+    int slot = pipe_fd_slot(src);
+    if (!valid_pipe_pid(dst_pid) || !valid_pipe_pid(src_pid) ||
+        slot < 0 || !g_pipe_fds[src_pid][slot].used) {
+        return -22;
+    }
+    oa_pipe_fd_t *fd = &g_pipe_fds[src_pid][slot];
+    int out = pipe_alloc_fd(dst_pid, fd->pipe, fd->write_end);
+    if (out < 0) {
+        return out;
+    }
+    if (fd->write_end) {
+        g_pipes[fd->pipe].writers++;
+    } else {
+        g_pipes[fd->pipe].readers++;
+    }
+    return out;
+}
+
+static void pipe_close_fd(int pid, int fd) {
+    int slot = pipe_fd_slot(fd);
+    if (!valid_pipe_pid(pid) || slot < 0 || !g_pipe_fds[pid][slot].used) {
+        return;
+    }
+    oa_pipe_fd_t *entry = &g_pipe_fds[pid][slot];
+    oa_pipe_t *pipe = &g_pipes[entry->pipe];
+    if (entry->write_end) {
+        if (pipe->writers > 0) {
+            pipe->writers--;
+        }
+    } else if (pipe->readers > 0) {
+        pipe->readers--;
+    }
+    entry->used = 0;
+    if (pipe->readers == 0 && pipe->writers == 0) {
+        pipe->used = 0;
+    }
+}
+
+static long pipe_read_fd(int pid, int fd, void *buf, unsigned long len) {
+    int slot = pipe_fd_slot(fd);
+    if (!valid_pipe_pid(pid) || slot < 0 || !g_pipe_fds[pid][slot].used ||
+        !buf || len == 0) {
+        return -22;
+    }
+    oa_pipe_fd_t *entry = &g_pipe_fds[pid][slot];
+    if (entry->write_end) {
+        return -9;
+    }
+    oa_pipe_t *pipe = &g_pipes[entry->pipe];
+    if (pipe->count == 0) {
+        return pipe->writers > 0 ? -11 : 0;
+    }
+    unsigned long n = len;
+    if (n > pipe->count) {
+        n = pipe->count;
+    }
+    unsigned char *out = (unsigned char *)buf;
+    for (unsigned long i = 0; i < n; i++) {
+        out[i] = pipe->buf[pipe->head];
+        pipe->head = (pipe->head + 1) % OA_PIPE_BUF;
+        pipe->count--;
+    }
+    return (long)n;
+}
+
+static long pipe_write_fd(int pid, int fd, const void *buf, unsigned long len) {
+    int slot = pipe_fd_slot(fd);
+    if (!valid_pipe_pid(pid) || slot < 0 || !g_pipe_fds[pid][slot].used ||
+        !buf || len == 0) {
+        return -22;
+    }
+    oa_pipe_fd_t *entry = &g_pipe_fds[pid][slot];
+    if (!entry->write_end) {
+        return -9;
+    }
+    oa_pipe_t *pipe = &g_pipes[entry->pipe];
+    if (pipe->readers == 0) {
+        return -32;
+    }
+    unsigned long space = OA_PIPE_BUF - pipe->count;
+    if (space == 0) {
+        return -11;
+    }
+    unsigned long n = len;
+    if (n > space) {
+        n = space;
+    }
+    const unsigned char *in = (const unsigned char *)buf;
+    for (unsigned long i = 0; i < n; i++) {
+        pipe->buf[pipe->tail] = in[i];
+        pipe->tail = (pipe->tail + 1) % OA_PIPE_BUF;
+        pipe->count++;
+    }
+    return (long)n;
+}
+
+static void pipe_process_cleanup(int pid) {
+    if (!valid_pipe_pid(pid)) {
+        return;
+    }
+    for (int slot = 0; slot < OA_PIPE_SLOTS; slot++) {
+        if (g_pipe_fds[pid][slot].used) {
+            pipe_close_fd(pid, OA_PIPE_FD_BASE + slot);
+        }
+    }
+    for (int fd = 0; fd < 3; fd++) {
+        g_redirect[pid][fd] = -1;
+    }
+}
+
+void posix_process_cleanup(int pid) {
+    pipe_process_cleanup(pid);
+    vfs_process_cleanup(pid);
 }
 
 static long posix_open(long path, long flags, long a2, long a3, long a4, long a5) {
@@ -67,6 +234,7 @@ static long posix_read(long fd, long buf, long len, long a3, long a4, long a5) {
     (void)a3;
     (void)a4;
     (void)a5;
+    int pid = process_current();
     char kbuf[128];
     unsigned long n = (unsigned long)len;
     if (n > sizeof(kbuf)) {
@@ -74,6 +242,16 @@ static long posix_read(long fd, long buf, long len, long a3, long a4, long a5) {
     }
     if (n == 0) {
         return 0;
+    }
+    if (valid_pipe_pid(pid) && fd == 0 && g_redirect[pid][0] >= 0) {
+        fd = g_redirect[pid][0];
+    }
+    if (pipe_fd_slot((int)fd) >= 0) {
+        long read = pipe_read_fd(pid, (int)fd, kbuf, n);
+        if (read > 0 && copy_to_user((void *)buf, kbuf, (unsigned long)read) != 0) {
+            return -14;
+        }
+        return read;
     }
     if (fd == 0) {
         unsigned long i = 0;
@@ -95,7 +273,7 @@ static long posix_read(long fd, long buf, long len, long a3, long a4, long a5) {
         }
         return (long)i;
     }
-    long read = vfs_read(process_current(), (int)fd, kbuf, n);
+    long read = vfs_read(pid, (int)fd, kbuf, n);
     if (read < 0) {
         return read;
     }
@@ -111,6 +289,10 @@ static long posix_close(long fd, long a1, long a2, long a3, long a4, long a5) {
     (void)a3;
     (void)a4;
     (void)a5;
+    if (pipe_fd_slot((int)fd) >= 0) {
+        pipe_close_fd(process_current(), (int)fd);
+        return 0;
+    }
     return vfs_close(process_current(), (int)fd);
 }
 
@@ -118,6 +300,9 @@ static long posix_lseek(long fd, long offset, long whence, long a3, long a4, lon
     (void)a3;
     (void)a4;
     (void)a5;
+    if (pipe_fd_slot((int)fd) >= 0) {
+        return -29;
+    }
     return vfs_seek(process_current(), (int)fd, offset, (int)whence);
 }
 
@@ -174,6 +359,9 @@ static long posix_getdents(long fd, long buf, long len, long a3, long a4, long a
     (void)a3;
     (void)a4;
     (void)a5;
+    if (pipe_fd_slot((int)fd) >= 0) {
+        return -22;
+    }
     if (len <= 0 || (unsigned long)len < sizeof(oa_vfs_dirent_t)) {
         return -22;
     }
@@ -255,6 +443,10 @@ static long posix_write(long fd, long buf, long len, long a3, long a4, long a5) 
     (void)a3;
     (void)a4;
     (void)a5;
+    int pid = process_current();
+    if ((fd == 1 || fd == 2) && valid_pipe_pid(pid) && g_redirect[pid][fd] >= 0) {
+        fd = g_redirect[pid][fd];
+    }
     char kbuf[128];
     if (!buf) {
         return -22;
@@ -266,13 +458,16 @@ static long posix_write(long fd, long buf, long len, long a3, long a4, long a5) 
     if (copy_from_user(kbuf, (const void *)buf, n) != 0) {
         return -14;
     }
+    if (pipe_fd_slot((int)fd) >= 0) {
+        return pipe_write_fd(pid, (int)fd, kbuf, n);
+    }
     if (fd == 1 || fd == 2) {
         for (unsigned long i = 0; i < n; i++) {
             serial_putc(kbuf[i]);
         }
         return (long)n;
     }
-    return vfs_write(process_current(), (int)fd, kbuf, n);
+    return vfs_write(pid, (int)fd, kbuf, n);
 }
 
 static long posix_mmap(long a0, long a1, long a2, long a3, long a4, long a5) {
@@ -331,18 +526,87 @@ static long posix_wait(long pid, long a1, long a2, long a3, long a4, long a5) {
     return child;
 }
 
-static long posix_spawn(long path, long argv, long envp, long a3, long a4, long a5) {
-    (void)a3;
-    (void)a4;
+static long posix_spawn(long path, long argv, long envp, long stdin_fd, long stdout_fd, long a5) {
     (void)a5;
     char pathbuf[64];
     int rc = copy_path(pathbuf, sizeof(pathbuf), path);
     if (rc < 0) {
         return rc;
     }
-    return oa_kernel_spawn(pathbuf,
-                           (const char *const *)argv,
-                           (const char *const *)envp);
+    int child = oa_kernel_spawn(pathbuf,
+                                (const char *const *)argv,
+                                (const char *const *)envp);
+    if (child < 0) {
+        return child;
+    }
+    if (valid_pipe_pid(child)) {
+        for (int fd = 0; fd < 3; fd++) {
+            g_redirect[child][fd] = -1;
+        }
+        if (stdin_fd >= 0) {
+            int fd = pipe_dup_fd(child, process_current(), (int)stdin_fd);
+            if (fd >= 0) {
+                g_redirect[child][0] = fd;
+            }
+        }
+        if (stdout_fd >= 0) {
+            int fd = pipe_dup_fd(child, process_current(), (int)stdout_fd);
+            if (fd >= 0) {
+                g_redirect[child][1] = fd;
+                g_redirect[child][2] = fd;
+            }
+        }
+    }
+    return child;
+}
+
+static long posix_pipe(long fds_ptr, long a1, long a2, long a3, long a4, long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = process_current();
+    if (!valid_pipe_pid(pid) || !fds_ptr) {
+        return -22;
+    }
+    int index = -1;
+    for (int i = 0; i < OA_PIPE_MAX; i++) {
+        if (!g_pipes[i].used) {
+            index = i;
+            break;
+        }
+    }
+    if (index < 0) {
+        return -24;
+    }
+    oa_pipe_t *pipe = &g_pipes[index];
+    pipe->used = 1;
+    pipe->readers = 1;
+    pipe->writers = 1;
+    pipe->head = 0;
+    pipe->tail = 0;
+    pipe->count = 0;
+    int read_fd = pipe_alloc_fd(pid, index, 0);
+    int write_fd = pipe_alloc_fd(pid, index, 1);
+    if (read_fd < 0 || write_fd < 0) {
+        if (read_fd >= 0) {
+            pipe_close_fd(pid, read_fd);
+        }
+        if (write_fd >= 0) {
+            pipe_close_fd(pid, write_fd);
+        }
+        pipe->used = 0;
+        return -24;
+    }
+    int fds[2] = {read_fd, write_fd};
+    if (copy_to_user((void *)fds_ptr, fds, sizeof(fds)) != 0) {
+        pipe_close_fd(pid, read_fd);
+        pipe_close_fd(pid, write_fd);
+        pipe->used = 0;
+        return -14;
+    }
+    return 0;
 }
 
 static long posix_execve(long path, long argv, long envp, long a3, long a4, long a5) {
@@ -373,7 +637,7 @@ static long posix_exit(long status, long a1, long a2, long a3, long a4, long a5)
     serial_putu((unsigned long long)status);
     serial_putc('\n');
     oa_aspace_t old_space = process_aspace(pid);
-    vfs_process_cleanup(pid);
+    posix_process_cleanup(pid);
     process_exit(pid, (int)status);
     int next = process_next_runnable(pid);
 
@@ -402,6 +666,17 @@ static long posix_exit(long status, long a1, long a2, long a3, long a4, long a5)
 }
 
 int posix_init(void) {
+    for (int i = 0; i < OA_PIPE_MAX; i++) {
+        g_pipes[i].used = 0;
+    }
+    for (int pid = 0; pid < OA_POSIX_PROC_MAX; pid++) {
+        for (int slot = 0; slot < OA_PIPE_SLOTS; slot++) {
+            g_pipe_fds[pid][slot].used = 0;
+        }
+        for (int fd = 0; fd < 3; fd++) {
+            g_redirect[pid][fd] = -1;
+        }
+    }
     vfs_init();
     syscall_register(SYS_WRITE, posix_write);
     syscall_register(SYS_OPEN, posix_open);
@@ -420,6 +695,7 @@ int posix_init(void) {
     syscall_register(SYS_GETPID, posix_getpid);
     syscall_register(SYS_SPAWN, posix_spawn);
     syscall_register(SYS_EXECVE, posix_execve);
+    syscall_register(SYS_PIPE, posix_pipe);
     syscall_register(SYS_EXIT, posix_exit);
     return 0;
 }

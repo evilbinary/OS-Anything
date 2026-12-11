@@ -82,17 +82,30 @@ static void show_stat(const char *path) {
     oa_puts("\n");
 }
 
-static int run_external(char **argv) {
+static long spawn_external(char **argv, int in_fd, int out_fd) {
     if (!argv || !argv[0]) {
-        return 0;
+        return -22;
     }
     char path[64];
     oa_make_path(path, sizeof(path), argv[0]);
-    long pid = oa_syscall3(OA_SYS_SPAWN, (long)path, (long)argv, (long)g_envp);
+    long pid = oa_syscall6(OA_SYS_SPAWN,
+                           (long)path,
+                           (long)argv,
+                           (long)g_envp,
+                           in_fd,
+                           out_fd,
+                           0);
     if (pid < 0) {
         oa_puts("sh: not found: ");
         oa_puts(argv[0]);
         oa_puts("\n");
+    }
+    return pid;
+}
+
+static int run_external(char **argv) {
+    long pid = spawn_external(argv, -1, -1);
+    if (pid < 0) {
         return 0;
     }
     long code = oa_syscall(OA_SYS_WAIT, pid);
@@ -100,6 +113,64 @@ static int run_external(char **argv) {
     oa_put_num(code);
     oa_puts("\n");
     return 1;
+}
+
+static int split_pipes(char *line, char **stages, int max) {
+    int count = 0;
+    char *p = line;
+    while (*p && count < max) {
+        stages[count++] = p;
+        while (*p && *p != '|') {
+            p++;
+        }
+        if (*p == '|') {
+            *p++ = 0;
+        } else {
+            break;
+        }
+    }
+    return count;
+}
+
+static void run_pipeline(char **stages, int count) {
+    long pids[4];
+    int pid_count = 0;
+    int previous = -1;
+    for (int i = 0; i < count; i++) {
+        int fds[2] = {-1, -1};
+        int out_fd = -1;
+        if (i + 1 < count) {
+            if (oa_pipe(fds) < 0) {
+                oa_puts("sh: pipe failed\n");
+                break;
+            }
+            out_fd = fds[1];
+        }
+        char *argv[8];
+        int argc = oa_split_line(stages[i], argv, 8);
+        if (argc == 0) {
+            oa_puts("sh: empty pipe stage\n");
+        } else {
+            long pid = spawn_external(argv, previous, out_fd);
+            if (pid >= 0 && pid_count < 4) {
+                pids[pid_count++] = pid;
+            }
+        }
+        if (previous >= 0) {
+            oa_syscall(OA_SYS_CLOSE, previous);
+            previous = -1;
+        }
+        if (i + 1 < count) {
+            oa_syscall(OA_SYS_CLOSE, fds[1]);
+            previous = fds[0];
+        }
+    }
+    if (previous >= 0) {
+        oa_syscall(OA_SYS_CLOSE, previous);
+    }
+    for (int i = 0; i < pid_count; i++) {
+        oa_syscall(OA_SYS_WAIT, pids[i]);
+    }
 }
 
 static void execute_line(char *line);
@@ -150,6 +221,13 @@ static int file_exists(const char *path) {
 }
 
 static void execute_line(char *line) {
+    char *stages[4];
+    int stage_count = split_pipes(line, stages, 4);
+    if (stage_count > 1) {
+        run_pipeline(stages, stage_count);
+        return;
+    }
+
     char *argv[8];
     int argc = oa_split_line(line, argv, 8);
     if (argc == 0) {
@@ -170,6 +248,7 @@ static void execute_line(char *line) {
     if (oa_str_eq(argv[0], "help")) {
         oa_puts("builtins: help echo pwd cd ls cat stat mkdir rm rmdir touch run exec pid exit\n");
         oa_puts("external: commands resolve to /ext2/<name>\n");
+        oa_puts("pipes: cmd1 | cmd2 (external commands)\n");
         return;
     }
     if (oa_str_eq(argv[0], "echo")) {

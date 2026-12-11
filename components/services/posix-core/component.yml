@@ -9,7 +9,7 @@ id: posix-core
 role: service
 version: 0.1.0
 status: experimental
-description: "最小 POSIX personality：open/read/write/lseek/mkdir/unlink/rmdir/stat/getdents/chdir/getcwd/wait/mmap/getpid/spawn/exit。"
+description: "最小 POSIX personality：open/read/write/lseek/mkdir/unlink/rmdir/stat/getdents/chdir/getcwd/wait/mmap/getpid/spawn/execve/pipe/exit。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: MIT
 language: c
@@ -24,7 +24,7 @@ architectures: [arm64]
 implementations:
   default:
     source: src/posix_core.c
-    description: 最小 POSIX open/read/close/write/lseek/mkdir/unlink/rmdir/stat/getdents/chdir/getcwd/wait/mmap/getpid/exit（ramfs）
+    description: 最小 POSIX open/read/close/write/lseek/mkdir/unlink/rmdir/stat/getdents/chdir/getcwd/wait/mmap/getpid/spawn/execve/pipe/exit（ramfs）
 
 build:
   arm64:

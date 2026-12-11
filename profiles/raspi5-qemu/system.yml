@@ -34,6 +34,8 @@ verify:
     - "argv[1] one"
     - "argv[2] two"
     - "env PATH=/ext2"
+    - "pipe works"
+    - "multi stage"
     - "[sh] ready"
     - "oa>"
 
@@ -74,14 +76,20 @@ build:
     - { id: hello, source: components/user/hello/src/hello.c }
     - { id: init, source: components/user/sh/src/sh.c, embed: true }
     - { id: args, source: components/user/args/src/args.c }
+    - { id: echo, source: components/user/echo/src/echo.c }
+    - { id: cat, source: components/user/cat/src/cat.c }
   user_files:
     - { path: hello, app: hello }
     - { path: sh, app: init }
     - { path: args, app: args }
+    - { path: echo, app: echo }
+    - { path: cat, app: cat }
     - path: boot.sh
       text: |
         hello
         args one two
+        echo pipe works | cat
+        echo multi stage | cat | cat
         ls /ext2
         cat /ext2/hello.txt
         echo shell says hi > /ext2/shell.txt

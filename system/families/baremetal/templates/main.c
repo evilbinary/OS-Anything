@@ -424,7 +424,7 @@ void *sync_entry(void *frame) {
     serial_putu((unsigned long long)pid);
     serial_puts("] fault\n");
     oa_aspace_t old_space = process_aspace(pid);
-    vfs_process_cleanup(pid);
+    posix_process_cleanup(pid);
     process_exit(pid, -1);
 
     int next = process_next_runnable(pid);

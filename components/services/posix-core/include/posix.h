@@ -9,5 +9,6 @@
 #define OA_POSIX_H
 
 int posix_init(void);
+void posix_process_cleanup(int pid);
 
 #endif

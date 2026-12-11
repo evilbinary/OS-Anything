@@ -13,7 +13,7 @@
 | `components/core/` | 4 | `sched` / `sched-rust` / `paging` / `paging-rust` |
 | `components/services/` | 27 | init、vfs、oafs、fat32、ext2、net、ai、posix-core 等系统服务 |
 | `components/drivers/` | 17 | virtio、nvme、ahci、e1000、gic-v2、uart-pl011、timer-arm-generic 等驱动 |
-| `components/user/` | 4 | `userlib`（EL0 syscall/libc）/ `sh`（交互 shell）/ `args`（argv/envp 测试）/ `hello`（文件系统 demo） |
+| `components/user/` | 6 | `userlib`（EL0 syscall/libc）/ `sh`（交互 shell）/ `args`（argv/envp 测试）/ `hello`（文件系统 demo）/ `echo` / `cat` |
 
 ## `kernel/` 与 `core/` 的边界
 
@@ -121,6 +121,8 @@ timer.timer_tick()
 | `sh` | app | 交互 shell、boot script、内建命令、重定向、spawn/execve |
 | `args` | app | argc/argv/envp smoke test |
 | `hello` | app | ramfs/OA-FS2/FAT32/ext2 读写与持久化 demo |
+| `echo` | app | 写 argv 到 stdout，支持管道 |
+| `cat` | app | 从 stdin 读并写 stdout，支持管道 |
 
 `userlib` 提供 `crt0.S` 和 `user.ld`；profile 的 `build.user_libs` 会把它链接进每个用户程序。
 

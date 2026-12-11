@@ -156,6 +156,8 @@ methods:
       - { name: path, type: "const char *" }
       - { name: argv, type: "const char *const *" }
       - { name: envp, type: "const char *const *" }
+      - { name: stdin_fd, type: i32 }
+      - { name: stdout_fd, type: i32 }
     output: i32
     side_effects: external
     errors: [OA_ENOENT, OA_EINVAL, OA_ENOMEM]
@@ -163,6 +165,7 @@ methods:
       - 新进程的父进程是调用者
       - 新进程使用独立的 code/stack/data 地址空间
       - x0=argc, x1=argv, x2=envp
+      - stdin_fd/stdout_fd 为管道 fd 时复制到子进程
 
   - name: posix_execve
     summary: 用文件系统 ELF 替换当前进程镜像，成功后不返回。
@@ -176,6 +179,18 @@ methods:
     invariants:
       - 成功时当前 aspace 被替换并跳转到新入口
       - 失败时保留原进程镜像并返回负错误码
+
+  - name: posix_pipe
+    summary: 创建匿名管道，返回 [read_fd, write_fd]。
+    inputs:
+      - { name: fds, type: "int *" }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_ENOMEM]
+    invariants:
+      - 两端初始引用计数均为 1
+      - 读空且写端仍打开时返回 EAGAIN
+      - 写端全部关闭后读返回 EOF
 
   - name: posix_mmap
     summary: 映射匿名内存或文件页。
