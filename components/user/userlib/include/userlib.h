@@ -75,6 +75,7 @@ long oa_read(int fd, void *buf, unsigned long len);
 long oa_pipe(int fds[2]);
 long oa_fork(void);
 long oa_mmap(unsigned long len);
+long oa_mmap_file(int fd, unsigned long len, unsigned long off, int prot);
 long oa_munmap(void *addr, unsigned long len);
 long oa_kill(long pid, long sig);
 long oa_dup(int fd);

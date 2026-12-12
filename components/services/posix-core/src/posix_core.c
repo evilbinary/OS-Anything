@@ -15,6 +15,8 @@
 #include "vfs.h"
 #include "usercopy.h"
 
+void *memset(void *dst, int c, unsigned long n);
+
 #define SYS_WRITE 1
 #define SYS_OPEN 3
 #define SYS_READ 4
@@ -710,11 +712,7 @@ static long posix_write(long fd, long buf, long len, long a3, long a4, long a5) 
 
 static long posix_mmap(long addr, long len, long prot, long flags, long fd, long off) {
     (void)addr;
-    (void)prot;
     (void)flags;
-    if (fd >= 0 || off != 0) {
-        return -22;
-    }
     if (len <= 0) {
         len = 4096;
     }
@@ -723,8 +721,66 @@ static long posix_mmap(long addr, long len, long prot, long flags, long fd, long
         return -22;
     }
     unsigned long pages = (size + 4095UL) / 4096UL;
+    if (fd < 0) {
+        unsigned long va = aspace_mmap_alloc(aspace_current(), pages);
+        return va ? (long)va : -1;
+    }
+    if (off < 0 || (off & 0xFFFUL) || prot != OA_PROT_READ) {
+        return -22;
+    }
+    int pid = process_current();
+    if (pipe_fd_slot((int)fd) >= 0 || !vfs_fd_valid(pid, (int)fd)) {
+        return -22;
+    }
     unsigned long va = aspace_mmap_alloc(aspace_current(), pages);
-    return va ? (long)va : -1;
+    if (!va) {
+        return -1;
+    }
+    long saved = vfs_seek(pid, (int)fd, 0, OA_VFS_SEEK_CUR);
+    long fsize = vfs_seek(pid, (int)fd, 0, OA_VFS_SEEK_END);
+    if (fsize < 0) {
+        vfs_seek(pid, (int)fd, saved, OA_VFS_SEEK_SET);
+        aspace_unmap(aspace_current(), va, size);
+        return -1;
+    }
+    unsigned long done = 0;
+    while (done < size) {
+        void *page = pmm_alloc();
+        if (!page) {
+            break;
+        }
+        memset(page, 0, 4096);
+        unsigned long file_off = (unsigned long)off + done;
+        if (file_off < (unsigned long)fsize) {
+            vfs_seek(pid, (int)fd, (long)file_off, OA_VFS_SEEK_SET);
+            unsigned long want = 4096;
+            if (want > (unsigned long)fsize - file_off) {
+                want = (unsigned long)fsize - file_off;
+            }
+            if (vfs_read(pid, (int)fd, page, want) < 0) {
+                pmm_free(page);
+                break;
+            }
+        }
+        if (aspace_map(aspace_current(), va + done, (unsigned long)page,
+                       4096, 0) != 0) {
+            pmm_free(page);
+            break;
+        }
+        done += 4096;
+    }
+    vfs_seek(pid, (int)fd, saved, OA_VFS_SEEK_SET);
+    if (done != size) {
+        if (done > 0) {
+            aspace_unmap(aspace_current(), va, done);
+        }
+        return -1;
+    }
+    if (aspace_protect(aspace_current(), va, size, OA_PROT_READ) != 0) {
+        aspace_unmap(aspace_current(), va, size);
+        return -1;
+    }
+    return (long)va;
 }
 
 static long posix_dup(long oldfd, long a1, long a2, long a3, long a4, long a5) {

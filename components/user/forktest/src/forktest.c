@@ -379,6 +379,30 @@ int main(int argc, char **argv, char **envp) {
         oa_put_num((long)*(volatile unsigned long *)mp);
         oa_puts("\n");
     }
+    long fmfd = oa_syscall3(OA_SYS_OPEN, (long)"/filemap.txt",
+                            OA_O_CREAT | OA_O_TRUNC | OA_O_WRONLY, 0);
+    if (fmfd >= 0) {
+        oa_syscall3(OA_SYS_WRITE, fmfd, (long)"filemap-data", 12);
+        oa_syscall(OA_SYS_CLOSE, fmfd);
+    }
+    fmfd = oa_syscall3(OA_SYS_OPEN, (long)"/filemap.txt", OA_O_RDONLY, 0);
+    long fmap = fmfd >= 0 ? oa_mmap_file((int)fmfd, 4096, 0, OA_PROT_READ) : -1;
+    char fmbuf[16];
+    if (fmap > 0) {
+        for (int i = 0; i < 12; i++) {
+            fmbuf[i] = *(volatile char *)(fmap + i);
+        }
+        fmbuf[12] = 0;
+    } else {
+        fmbuf[0] = 0;
+    }
+    if (fmfd >= 0) {
+        oa_syscall(OA_SYS_CLOSE, fmfd);
+    }
+    oa_puts("fork filemap ");
+    oa_puts(fmbuf);
+    oa_puts("\n");
+    oa_munmap((void *)fmap, 4096);
     long dfd = oa_syscall3(OA_SYS_OPEN, (long)"/dup.txt",
                            OA_O_CREAT | OA_O_TRUNC | OA_O_WRONLY, 0);
     if (dfd >= 0) {

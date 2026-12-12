@@ -79,6 +79,7 @@ verify:
     - "fork stop 0 cont 0 code 0"
     - "fork mprotect kill -1"
     - "fork mprotect rw 13107"
+    - "fork filemap filemap-data"
     - "fork dup 4 dup-data"
     - "fork dup2 dup2-ok"
     - "[1] started"
