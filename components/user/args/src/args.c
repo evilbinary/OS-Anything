@@ -25,5 +25,8 @@ int main(int argc, char **argv, char **envp) {
             oa_puts("\n");
         }
     }
+    if (argc > 1 && oa_str_eq(argv[1], "stderr")) {
+        oa_write(2, "args stderr line\n", 17);
+    }
     return 0;
 }

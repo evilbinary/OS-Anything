@@ -209,14 +209,16 @@ methods:
       - { name: envp, type: "const char *const *" }
       - { name: stdin_fd, type: i32 }
       - { name: stdout_fd, type: i32 }
+      - { name: stderr_fd, type: i32 }
     output: i32
     side_effects: external
     errors: [OA_ENOENT, OA_EINVAL, OA_ENOMEM]
     invariants:
       - 新进程的父进程是调用者
-      - 新进程使用独立的 code/stack/data 地址空间
+      - 新进程使用独立地址空间
       - x0=argc, x1=argv, x2=envp
       - stdin_fd/stdout_fd 为管道 fd 时复制到子进程
+      - stdout_fd 默认同时映射 stderr；stderr_fd>=0 时覆盖 stderr
 
   - name: posix_execve
     summary: 用文件系统 ELF 替换当前进程镜像，成功后不返回。

@@ -38,6 +38,7 @@ verify:
     - "multi stage"
     - "stage file"
     - "argv[1] redir"
+    - "args stderr line"
     - "exec: error -22"
     - "ext2 dir entries 104"
     - "ext2 dir done 0"
@@ -143,6 +144,8 @@ build:
         cat < /ext2/stage.out
         args redir > /ext2/args.out
         cat < /ext2/args.out
+        args stderr 2> /ext2/args.err
+        cat < /ext2/args.err
         ls /ext2
         cat /ext2/hello.txt
         echo shell says hi > /ext2/shell.txt

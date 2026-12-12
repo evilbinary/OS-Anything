@@ -853,8 +853,7 @@ static long posix_kill(long pid, long sig, long a2, long a3, long a4, long a5) {
     return 0;
 }
 
-static long posix_spawn(long path, long argv, long envp, long stdin_fd, long stdout_fd, long a5) {
-    (void)a5;
+static long posix_spawn(long path, long argv, long envp, long stdin_fd, long stdout_fd, long stderr_fd) {
     char pathbuf[64];
     int rc = copy_path(pathbuf, sizeof(pathbuf), path);
     if (rc < 0) {
@@ -881,6 +880,12 @@ static long posix_spawn(long path, long argv, long envp, long stdin_fd, long std
             int fd = spawn_dup_fd(child, parent, (int)stdout_fd);
             if (fd >= 0) {
                 g_redirect[child][1] = fd;
+                g_redirect[child][2] = fd;
+            }
+        }
+        if (stderr_fd >= 0) {
+            int fd = spawn_dup_fd(child, parent, (int)stderr_fd);
+            if (fd >= 0) {
                 g_redirect[child][2] = fd;
             }
         }

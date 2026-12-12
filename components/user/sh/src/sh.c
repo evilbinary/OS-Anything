@@ -183,7 +183,7 @@ static void show_stat(const char *path) {
     oa_puts("\n");
 }
 
-static long spawn_external(char **argv, int in_fd, int out_fd) {
+static long spawn_external(char **argv, int in_fd, int out_fd, int err_fd) {
     if (!argv || !argv[0]) {
         return -22;
     }
@@ -195,7 +195,7 @@ static long spawn_external(char **argv, int in_fd, int out_fd) {
                            (long)g_envp,
                            in_fd,
                            out_fd,
-                           0);
+                           err_fd);
     if (pid < 0) {
         oa_puts("sh: not found: ");
         oa_puts(argv[0]);
@@ -204,8 +204,8 @@ static long spawn_external(char **argv, int in_fd, int out_fd) {
     return pid;
 }
 
-static int run_external(char **argv, int in_fd, int out_fd, int background) {
-    long pid = spawn_external(argv, in_fd, out_fd);
+static int run_external(char **argv, int in_fd, int out_fd, int err_fd, int background) {
+    long pid = spawn_external(argv, in_fd, out_fd, err_fd);
     if (pid < 0) {
         return 0;
     }
@@ -257,11 +257,17 @@ static void run_pipeline(char **stages, int count, int background) {
         int argc = oa_split_line(stages[i], argv, 8);
         const char *in_path = 0;
         const char *out_path = 0;
+        const char *err_path = 0;
         int kept = 1;
         for (int a = 1; a < argc; a++) {
             if (oa_str_eq(argv[a], "<")) {
                 if (a + 1 < argc) {
                     in_path = argv[a + 1];
+                    a++;
+                }
+            } else if (oa_str_eq(argv[a], "2>")) {
+                if (a + 1 < argc) {
+                    err_path = argv[a + 1];
                     a++;
                 }
             } else if (oa_str_eq(argv[a], ">")) {
@@ -285,7 +291,8 @@ static void run_pipeline(char **stages, int count, int background) {
             }
             int explicit_out = open_redirect_out(out_path);
             int out_fd = explicit_out >= 0 ? explicit_out : (i + 1 < count ? fds[1] : -1);
-            long pid = spawn_external(argv, in_fd, out_fd);
+            int explicit_err = open_redirect_out(err_path);
+            long pid = spawn_external(argv, in_fd, out_fd, explicit_err);
             if (pid >= 0 && pid_count < 4) {
                 pids[pid_count++] = pid;
             }
@@ -294,6 +301,9 @@ static void run_pipeline(char **stages, int count, int background) {
             }
             if (explicit_out >= 0) {
                 oa_syscall(OA_SYS_CLOSE, explicit_out);
+            }
+            if (explicit_err >= 0) {
+                oa_syscall(OA_SYS_CLOSE, explicit_err);
             }
         }
         if (previous >= 0) {
@@ -429,11 +439,17 @@ static void execute_line(char *line) {
 
     const char *redirect_in = 0;
     const char *redirect_out = 0;
+    const char *redirect_err = 0;
     int kept = 1;
     for (int i = 1; i < argc; i++) {
         if (oa_str_eq(argv[i], ">")) {
             if (i + 1 < argc) {
                 redirect_out = argv[i + 1];
+                i++;
+            }
+        } else if (oa_str_eq(argv[i], "2>")) {
+            if (i + 1 < argc) {
+                redirect_err = argv[i + 1];
                 i++;
             }
         } else if (oa_str_eq(argv[i], "<")) {
@@ -577,12 +593,16 @@ static void execute_line(char *line) {
         }
         int in_fd = open_redirect_in(redirect_in);
         int out_fd = open_redirect_out(redirect_out);
-        (void)run_external(&argv[1], in_fd, out_fd, background);
+        int err_fd = open_redirect_out(redirect_err);
+        (void)run_external(&argv[1], in_fd, out_fd, err_fd, background);
         if (in_fd >= 0) {
             oa_syscall(OA_SYS_CLOSE, in_fd);
         }
         if (out_fd >= 0) {
             oa_syscall(OA_SYS_CLOSE, out_fd);
+        }
+        if (err_fd >= 0) {
+            oa_syscall(OA_SYS_CLOSE, err_fd);
         }
         return;
     }
@@ -630,12 +650,16 @@ static void execute_line(char *line) {
 
     int in_fd = open_redirect_in(redirect_in);
     int out_fd = open_redirect_out(redirect_out);
-    (void)run_external(argv, in_fd, out_fd, background);
+    int err_fd = open_redirect_out(redirect_err);
+    (void)run_external(argv, in_fd, out_fd, err_fd, background);
     if (in_fd >= 0) {
         oa_syscall(OA_SYS_CLOSE, in_fd);
     }
     if (out_fd >= 0) {
         oa_syscall(OA_SYS_CLOSE, out_fd);
+    }
+    if (err_fd >= 0) {
+        oa_syscall(OA_SYS_CLOSE, err_fd);
     }
 }
 
