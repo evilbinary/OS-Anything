@@ -23,6 +23,7 @@
 #include "block.h"
 #include "usercopy.h"
 #include "timer_arm_generic.h"
+#include "spinlock.h"
 
 #define OA_TASKS 2
 #define OA_USER_STACK_TOP 0x48400000UL
@@ -41,6 +42,12 @@ static volatile unsigned long g_smp_ready;
 static volatile unsigned long g_smp_gic;
 static volatile unsigned long g_smp_ipi;
 static volatile unsigned long g_smp_timer;
+static spinlock_t g_smp_lock = SPINLOCK_INIT;
+static volatile unsigned long g_smp_counter;
+static volatile unsigned long g_smp_race;
+static volatile unsigned long g_smp_ping;
+static volatile unsigned long g_smp_in_critical;
+static volatile unsigned long g_smp_lock_test;
 
 static unsigned long psci_cpu_on(unsigned long target, unsigned long entry,
                                  unsigned long context) {
@@ -150,9 +157,43 @@ static int smp_start_secondaries(void) {
     }
     if (g_smp_timer) {
         serial_puts("[oa] smp timer ok\n");
+    } else {
+        serial_puts("[oa] smp timer timeout\n");
+        return -1;
+    }
+    g_smp_counter = 0;
+    g_smp_race = 0;
+    g_smp_in_critical = 0;
+    g_smp_ping = 1000;
+    g_smp_lock_test = 1;
+    intc_send_ipi(1, 0);
+    for (unsigned long i = 0; i < 1000; i++) {
+        spin_lock(&g_smp_lock);
+        if (g_smp_in_critical) {
+            g_smp_race = 1;
+        }
+        g_smp_in_critical = 1;
+        for (volatile unsigned long d = 0; d < 200; d++) {
+        }
+        g_smp_counter++;
+        g_smp_in_critical = 0;
+        spin_unlock(&g_smp_lock);
+    }
+    for (volatile unsigned long spin = 0; spin < 400000000UL; spin++) {
+        if (g_smp_ping == 0) {
+            break;
+        }
+    }
+    g_smp_lock_test = 0;
+    if (g_smp_ping == 0 && g_smp_counter == 2000 && !g_smp_race) {
+        serial_puts("[oa] smp lock ok\n");
         return 0;
     }
-    serial_puts("[oa] smp timer timeout\n");
+    serial_puts("[oa] smp lock failed counter=");
+    serial_putu(g_smp_counter);
+    serial_puts(" race=");
+    serial_putu(g_smp_race);
+    serial_puts("\n");
     return -1;
 }
 #define OA_ARG_LEN 96
@@ -590,6 +631,21 @@ void *irq_entry(void *frame) {
         if (irq < 1020) {
             if (irq == 0) {
                 g_smp_ipi++;
+                if (g_smp_lock_test) {
+                    while (g_smp_ping > 0) {
+                        spin_lock(&g_smp_lock);
+                        if (g_smp_in_critical) {
+                            g_smp_race = 1;
+                        }
+                        g_smp_in_critical = 1;
+                        for (volatile unsigned long d = 0; d < 200; d++) {
+                        }
+                        g_smp_counter++;
+                        g_smp_in_critical = 0;
+                        spin_unlock(&g_smp_lock);
+                        g_smp_ping--;
+                    }
+                }
             } else if (irq == 30) {
                 g_smp_timer++;
                 unsigned long freq;

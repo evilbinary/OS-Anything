@@ -1,0 +1,37 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: Apache-2.0
+ * Date: 2026-12-12
+ */
+
+#ifndef OA_SPINLOCK_H
+#define OA_SPINLOCK_H
+
+typedef struct {
+    volatile unsigned int locked;
+} spinlock_t;
+
+#define SPINLOCK_INIT {0}
+
+static inline void spin_lock(spinlock_t *lock) {
+    unsigned int tmp;
+    unsigned int one = 1;
+    __asm__ volatile(
+        "1:\n"
+        "ldaxr %w0, [%1]\n"
+        "cbnz %w0, 1b\n"
+        "stxr %w0, %w2, [%1]\n"
+        "cbnz %w0, 1b\n"
+        : "=&r"(tmp)
+        : "r"(&lock->locked), "r"(one)
+        : "memory");
+}
+
+static inline void spin_unlock(spinlock_t *lock) {
+    __asm__ volatile("stlr %w0, [%1]"
+                     :: "r"(0u), "r"(&lock->locked)
+                     : "memory");
+}
+
+#endif
