@@ -355,6 +355,30 @@ int main(int argc, char **argv, char **envp) {
     oa_puts(" code ");
     oa_put_num(code);
     oa_puts("\n");
+    long mp = oa_mmap(4096);
+    if (mp > 0) {
+        *(volatile unsigned long *)mp = 0x1111UL;
+        oa_mprotect((void *)mp, 4096, OA_PROT_READ);
+        pid = oa_fork();
+        if (pid < 0) {
+            oa_puts("fork mprotect test failed\n");
+            return 1;
+        }
+        if (pid == 0) {
+            *(volatile unsigned long *)mp = 0x2222UL;
+            oa_puts("fork mprotect child survived\n");
+            return 0;
+        }
+        code = oa_syscall(OA_SYS_WAIT, pid);
+        oa_puts("fork mprotect kill ");
+        oa_put_num(code);
+        oa_puts("\n");
+        oa_mprotect((void *)mp, 4096, OA_PROT_READ | OA_PROT_WRITE);
+        *(volatile unsigned long *)mp = 0x3333UL;
+        oa_puts("fork mprotect rw ");
+        oa_put_num((long)*(volatile unsigned long *)mp);
+        oa_puts("\n");
+    }
     long dfd = oa_syscall3(OA_SYS_OPEN, (long)"/dup.txt",
                            OA_O_CREAT | OA_O_TRUNC | OA_O_WRONLY, 0);
     if (dfd >= 0) {

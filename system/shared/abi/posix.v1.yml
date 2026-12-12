@@ -312,6 +312,20 @@ methods:
       - 成功返回 0，越界返回 OA_EINVAL
     errors: [OA_EINVAL]
 
+  - name: posix_mprotect
+    summary: 修改匿名 mmap 页的读/写/执行权限。
+    inputs:
+      - { name: addr, type: "void *" }
+      - { name: len, type: "unsigned long" }
+      - { name: prot, type: i32 }
+    output: i32
+    side_effects: none
+    invariants:
+      - prot 使用 OA_PROT_READ/WRITE/EXEC 位
+      - 要求 READ，拒绝 WRITE|EXEC（W^X）
+      - COW 共享页改为可写时先复制
+    errors: [OA_EINVAL, OA_EACCES]
+
 compatibility:
   abi: syscall
   languages: [c]

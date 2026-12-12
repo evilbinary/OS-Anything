@@ -42,6 +42,7 @@
 #define SYS_SIGACTION 49
 #define SYS_SIGRETURN 50
 #define SYS_SIGPROCMASK 51
+#define SYS_MPROTECT 52
 #define SYS_EXIT 60
 
 extern int oa_kernel_spawn(const char *path, const char *const argv[], const char *const envp[]);
@@ -784,6 +785,22 @@ static long posix_dup2(long oldfd, long newfd, long a2, long a3, long a4, long a
     return vfs_dup2(pid, src, dst);
 }
 
+static long posix_mprotect(long addr, long len, long prot, long a3, long a4, long a5) {
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    if (addr <= 0 || len <= 0) {
+        return -22;
+    }
+    unsigned long size = (unsigned long)len;
+    if (size > OA_POSIX_MMAP_END - OA_POSIX_MMAP_BASE) {
+        return -22;
+    }
+    size = (size + 4095UL) & ~4095UL;
+    return aspace_protect(aspace_current(), (unsigned long)addr, size,
+                          (unsigned long)prot);
+}
+
 static long posix_munmap(long addr, long len, long a2, long a3, long a4, long a5) {
     (void)a2;
     (void)a3;
@@ -1324,6 +1341,7 @@ int posix_init(void) {
     syscall_register(SYS_SIGACTION, posix_sigaction);
     syscall_register(SYS_SIGRETURN, posix_sigreturn);
     syscall_register(SYS_SIGPROCMASK, posix_sigprocmask);
+    syscall_register(SYS_MPROTECT, posix_mprotect);
     syscall_register(SYS_EXIT, posix_exit);
     return 0;
 }

@@ -34,7 +34,12 @@
 #define OA_SYS_SIGACTION 49
 #define OA_SYS_SIGRETURN 50
 #define OA_SYS_SIGPROCMASK 51
+#define OA_SYS_MPROTECT 52
 #define OA_SYS_EXIT 60
+
+#define OA_PROT_READ 1
+#define OA_PROT_WRITE 2
+#define OA_PROT_EXEC 4
 
 #define OA_SIG_DFL 0
 #define OA_SIG_IGN 1
@@ -77,6 +82,7 @@ long oa_dup2(int oldfd, int newfd);
 long oa_wait_nohang(long pid);
 long oa_signal(int sig, oa_sighandler_t handler);
 long oa_sigprocmask(int how, unsigned int mask);
+long oa_mprotect(void *addr, unsigned long len, int prot);
 void oa_puts(const char *s);
 void oa_put_num(long value);
 long oa_read_line(char *buf, int max);

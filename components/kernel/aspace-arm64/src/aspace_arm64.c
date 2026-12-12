@@ -37,6 +37,7 @@ typedef struct {
     unsigned long data_l3_pa;
     unsigned long mmap_l3_pa;
     unsigned char mmap_bitmap[OA_MMAP_PAGES / 8];
+    unsigned char mmap_prot[OA_MMAP_PAGES];
     unsigned int code_ro;
     unsigned int cow;
     unsigned int mmap_cow;
@@ -58,6 +59,14 @@ static void mmap_set(oa_aspace_impl_t *space, unsigned long index) {
 
 static void mmap_clear(oa_aspace_impl_t *space, unsigned long index) {
     space->mmap_bitmap[index / 8] &= (unsigned char)~(1U << (index % 8));
+}
+
+static unsigned long page_flags(unsigned char prot) {
+    unsigned long flags = (prot & OA_PROT_WRITE) ? OA_PAGE_USER : OA_PAGE_USER_RO;
+    if (!(prot & OA_PROT_EXEC)) {
+        flags |= OA_UXN | OA_PXN;
+    }
+    return flags;
 }
 
 static void share_region(unsigned long *src, unsigned long *dst,
@@ -158,6 +167,7 @@ oa_aspace_t aspace_create(void) {
     space->data_l3_pa = (unsigned long)data;
     space->mmap_l3_pa = (unsigned long)mmap;
     memset(space->mmap_bitmap, 0, sizeof(space->mmap_bitmap));
+    memset(space->mmap_prot, 0, sizeof(space->mmap_prot));
     space->code_ro = 0;
     space->cow = 0;
     space->mmap_cow = 0;
@@ -184,10 +194,22 @@ oa_aspace_t aspace_clone(oa_aspace_t space) {
     share_region((unsigned long *)src->data_l3_pa,
                  (unsigned long *)dst->data_l3_pa,
                  OA_PAGE_USER_RO | OA_UXN | OA_PXN);
-    share_region((unsigned long *)src->mmap_l3_pa,
-                 (unsigned long *)dst->mmap_l3_pa,
-                 OA_PAGE_USER_RO | OA_UXN | OA_PXN);
+    unsigned long *src_mmap = (unsigned long *)src->mmap_l3_pa;
+    unsigned long *dst_mmap = (unsigned long *)dst->mmap_l3_pa;
+    for (int i = 0; i < 512; i++) {
+        unsigned long entry = src_mmap[i];
+        if ((entry & 1UL) == 0) {
+            dst_mmap[i] = 0;
+            continue;
+        }
+        unsigned long pa = entry & 0x0000FFFFFFFFF000UL;
+        pmm_retain_page(pa);
+        unsigned long flags = page_flags(src->mmap_prot[i]) | (1UL << 7);
+        src_mmap[i] = pa | flags;
+        dst_mmap[i] = src_mmap[i];
+    }
     memcpy(dst->mmap_bitmap, src->mmap_bitmap, sizeof(src->mmap_bitmap));
+    memcpy(dst->mmap_prot, src->mmap_prot, sizeof(src->mmap_prot));
 
     src->code_ro = 1;
     dst->code_ro = 1;
@@ -269,6 +291,11 @@ int aspace_handle_fault(oa_aspace_t space, unsigned long va) {
         return -22;
     }
 
+    unsigned long map_flags = OA_PAGE_USER | OA_UXN | OA_PXN;
+    if (cow_bit == 0) {
+        map_flags = page_flags(target->mmap_prot[page_index]);
+    }
+
     unsigned long entry = l3[page_index];
     if ((entry & 1UL) == 0) {
         void *fresh = pmm_alloc();
@@ -276,7 +303,7 @@ int aspace_handle_fault(oa_aspace_t space, unsigned long va) {
             return -12;
         }
         memset(fresh, 0, 4096);
-        l3[page_index] = (unsigned long)fresh | OA_PAGE_USER | OA_UXN | OA_PXN;
+        l3[page_index] = (unsigned long)fresh | map_flags;
         __asm__ volatile("tlbi vmalle1" ::: "memory");
         cpu_barrier();
         return 0;
@@ -291,6 +318,9 @@ int aspace_handle_fault(oa_aspace_t space, unsigned long va) {
     } else if (!target->mmap_cow) {
         return -13;
     }
+    if (cow_bit == 0 && !(target->mmap_prot[page_index] & OA_PROT_WRITE)) {
+        return -13;
+    }
 
     unsigned long old = entry & 0x0000FFFFFFFFF000UL;
     void *fresh = pmm_alloc();
@@ -298,10 +328,60 @@ int aspace_handle_fault(oa_aspace_t space, unsigned long va) {
         return -12;
     }
     memcpy(fresh, (void *)old, 4096);
-    l3[page_index] = (unsigned long)fresh | OA_PAGE_USER | OA_UXN | OA_PXN;
+    l3[page_index] = (unsigned long)fresh | map_flags;
     __asm__ volatile("tlbi vmalle1" ::: "memory");
     cpu_barrier();
     pmm_release_page(old);
+    return 0;
+}
+
+int aspace_protect(oa_aspace_t space, unsigned long va, unsigned long size,
+                   unsigned long prot) {
+    oa_aspace_impl_t *target = (oa_aspace_impl_t *)space;
+    if (!target || !target->used || !size) {
+        return -22;
+    }
+    if ((va & 0xFFFUL) || (size & 0xFFFUL)) {
+        return -22;
+    }
+    if (va < OA_MMAP_BASE || va + size > OA_MMAP_BASE + OA_MMAP_SIZE) {
+        return -22;
+    }
+    if (!(prot & OA_PROT_READ) ||
+        ((prot & (OA_PROT_WRITE | OA_PROT_EXEC)) ==
+         (OA_PROT_WRITE | OA_PROT_EXEC))) {
+        return -13;
+    }
+    unsigned long *l3 = (unsigned long *)target->mmap_l3_pa;
+    for (unsigned long offset = 0; offset < size; offset += 4096) {
+        unsigned long index = (va + offset - OA_MMAP_BASE) / 4096;
+        if (!mmap_reserved(target, index)) {
+            return -22;
+        }
+        target->mmap_prot[index] = (unsigned char)prot;
+        unsigned long entry = l3[index];
+        if ((entry & 1UL) == 0) {
+            continue;
+        }
+        unsigned long old = entry & 0x0000FFFFFFFFF000UL;
+        unsigned long flags = page_flags(prot);
+        if ((prot & OA_PROT_WRITE) && (entry & (1UL << 7))) {
+            void *fresh = pmm_alloc();
+            if (!fresh) {
+                return -12;
+            }
+            memcpy(fresh, (void *)old, 4096);
+            l3[index] = (unsigned long)fresh | flags;
+            pmm_release_page(old);
+        } else {
+            l3[index] = old | flags;
+        }
+    }
+    __asm__ volatile("tlbi vmalle1" ::: "memory");
+    cpu_barrier();
+    if (prot & OA_PROT_EXEC) {
+        __asm__ volatile("dsb sy; ic iallu; isb" ::: "memory");
+    }
     return 0;
 }
 
@@ -318,6 +398,7 @@ unsigned long aspace_mmap_alloc(oa_aspace_t space, unsigned long pages) {
         if (i == pages) {
             for (i = 0; i < pages; i++) {
                 mmap_set(target, start + i);
+                target->mmap_prot[start + i] = OA_PROT_READ | OA_PROT_WRITE;
             }
             return OA_MMAP_BASE + start * 4096UL;
         }
@@ -347,6 +428,7 @@ int aspace_map(oa_aspace_t space, unsigned long va, unsigned long pa,
             pmm_release_page(old);
         }
         mmap_set(target, index);
+        target->mmap_prot[index] = OA_PROT_READ | OA_PROT_WRITE;
         l3[index] = (pa + offset) | OA_PAGE_USER | OA_UXN | OA_PXN;
     }
     __asm__ volatile("tlbi vmalle1" ::: "memory");
@@ -374,6 +456,7 @@ int aspace_unmap(oa_aspace_t space, unsigned long va, unsigned long size) {
             pmm_release_page(old);
         }
         mmap_clear(target, index);
+        target->mmap_prot[index] = 0;
         l3[index] = 0;
     }
     __asm__ volatile("tlbi vmalle1" ::: "memory");

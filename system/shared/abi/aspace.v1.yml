@@ -77,6 +77,22 @@ methods:
       - 保留位在 fork 时复制到子地址空间
       - munmap 清除保留位后 VA 可被复用
 
+  - name: aspace_protect
+    summary: 修改 mmap 页的读/写/执行权限，并保持 COW 语义。
+    inputs:
+      - { name: space, type: aspace }
+      - { name: va, type: "unsigned long" }
+      - { name: size, type: "unsigned long" }
+      - { name: prot, type: "unsigned long" }
+    output: i32
+    side_effects: none
+    invariants:
+      - va/size 页对齐且在 mmap 区
+      - PROT_WRITE|PROT_EXEC 被拒绝（W^X）
+      - 对已映射的 RO 页设置 WRITE 时先复制页，避免破坏 COW
+      - 仅修改已保留的页
+    errors: [OA_EINVAL, OA_EACCES]
+
   - name: aspace_map
     summary: 在地址空间中映射一段虚拟内存。
     inputs:

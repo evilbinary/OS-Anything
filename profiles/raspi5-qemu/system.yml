@@ -77,6 +77,8 @@ verify:
     - "fork eintr exit 0 kill 0"
     - "fork blocked kill 0 -15"
     - "fork stop 0 cont 0 code 0"
+    - "fork mprotect kill -1"
+    - "fork mprotect rw 13107"
     - "fork dup 4 dup-data"
     - "fork dup2 dup2-ok"
     - "[1] started"

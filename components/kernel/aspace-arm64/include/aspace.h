@@ -13,10 +13,16 @@ typedef void *oa_aspace_t;
 #define OA_SIGNAL_TRAMPOLINE_VA 0x481FF000UL
 #define OA_SIGNAL_SIGRETURN 50
 
+#define OA_PROT_READ 0x1UL
+#define OA_PROT_WRITE 0x2UL
+#define OA_PROT_EXEC 0x4UL
+
 oa_aspace_t aspace_create(void);
 oa_aspace_t aspace_clone(oa_aspace_t space);
 int aspace_handle_fault(oa_aspace_t space, unsigned long va);
 int aspace_protect_code(oa_aspace_t space);
+int aspace_protect(oa_aspace_t space, unsigned long va, unsigned long size,
+                   unsigned long prot);
 unsigned long aspace_mmap_alloc(oa_aspace_t space, unsigned long pages);
 int aspace_map(oa_aspace_t space, unsigned long va, unsigned long pa,
                unsigned long size, unsigned long flags);
