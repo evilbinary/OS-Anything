@@ -34,7 +34,7 @@ devices:
     note: ARM generic timer / PPI 30
   - match: mmio:0x0a000000
     driver: virtio-blk
-    note: QEMU virtio-mmio 块设备，模拟 4 GiB eMMC
+    note: QEMU virtio-mmio 块设备；disk.img 按 ext2 布局自动定容
   - match: dt:panel,lx04
     note: 3.97 英寸 800x480 触摸屏；display/input 驱动仍为 planned
   - match: dt:audio,lx04

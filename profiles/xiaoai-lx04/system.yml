@@ -35,7 +35,7 @@ verify:
   timeout: 45
   expect:
     - "[oa] arm64 virt kernel"
-    - "[oa] block capacity=8388608"
+    - "[oa] block capacity=196608"
     - "[sh] OS-Anything shell"
     - "[xiaoai] Xiao Ai LX04 system 0.1.0"
     - "[xiaoai] soc MT8167A"
@@ -118,7 +118,7 @@ run:
   disks:
     - id: blk
       file: disk.img
-      size: 4G
+      size: 96M
       interface: virtio
       cache: writethrough
       formats:

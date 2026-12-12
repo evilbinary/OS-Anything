@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 from .families import get_builder
@@ -18,6 +19,7 @@ def build_system(
     toolchain: dict,
     out_dir: Path,
     implementation_name: str = "default",
+    progress: Callable[[int, str], None] | None = None,
 ) -> dict:
     kind = (family.get("build") or {}).get("kind")
     if not kind:
@@ -54,4 +56,5 @@ def build_system(
         toolchain,
         Path(out_dir),
         implementation_name=implementation_name,
+        progress=progress,
     )

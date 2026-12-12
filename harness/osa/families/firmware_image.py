@@ -8,12 +8,30 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 from .. import builder, spec, util
-from ..ext2_image import format_disk as format_ext2, install_file as install_ext2_file, is_formatted as ext2_is_formatted
-from ..fat32_image import format_disk as format_fat32, is_formatted as fat32_is_formatted
-from ..oafs2_image import format_disk as format_oafs2, is_formatted as oafs2_is_formatted
+from ..ext2_image import (
+    BLOCK_SIZE as EXT2_BLOCK_SIZE,
+    BLOCKS as EXT2_BLOCKS,
+    format_disk as format_ext2,
+    install_file as install_ext2_file,
+    is_formatted as ext2_is_formatted,
+)
+from ..fat32_image import (
+    SECTOR as FAT32_SECTOR,
+    TOTAL_SECTORS as FAT32_TOTAL_SECTORS,
+    format_disk as format_fat32,
+    is_formatted as fat32_is_formatted,
+)
+from ..oafs2_image import (
+    BASE_LBA as OAFS2_BASE_LBA,
+    DATA_START_LBA as OAFS2_DATA_START_LBA,
+    ROOT_DIR_BLOCKS as OAFS2_ROOT_DIR_BLOCKS,
+    format_disk as format_oafs2,
+    is_formatted as oafs2_is_formatted,
+)
 from .stub import not_implemented
 
 CFLAGS = [
@@ -92,6 +110,13 @@ def _default_include(path: Path) -> list[Path]:
     return [include] if include.is_dir() else []
 
 
+def _report(
+    progress: Callable[[int, str], None] | None, percent: int, label: str
+) -> None:
+    if progress:
+        progress(max(0, min(100, percent)), label)
+
+
 def _parse_size(text: str) -> int:
     text = str(text).strip().lower()
     if not text:
@@ -107,10 +132,38 @@ def _parse_size(text: str) -> int:
         return 0
 
 
+def _disk_size(disk: dict) -> int:
+    """Size a formatted disk from its filesystem layout, not disk.size.
+
+    A profile's ``size`` is a raw-disk fallback.  For formatted disks the
+    required end is the maximum of each format's LBA + filesystem footprint;
+    rounding happens in 16 MiB steps to keep capacities predictable.
+    """
+    formats = disk.get("formats") or []
+    required = 0
+    for fmt in formats:
+        kind = fmt.get("type")
+        lba = int(fmt.get("lba", 0))
+        if kind == "ext2":
+            length = EXT2_BLOCKS * EXT2_BLOCK_SIZE
+        elif kind == "fat32":
+            length = FAT32_TOTAL_SECTORS * FAT32_SECTOR
+        elif kind == "oafs2":
+            length = (OAFS2_DATA_START_LBA - OAFS2_BASE_LBA + OAFS2_ROOT_DIR_BLOCKS) * 512
+        else:
+            continue
+        required = max(required, lba * 512 + length)
+    if required == 0:
+        return _parse_size(disk.get("size", "0"))
+    required += 1024 * 1024
+    granularity = 16 * 1024 * 1024
+    return (required + granularity - 1) // granularity * granularity
+
+
 def _create_disks(image_dir: Path, run_cfg: dict) -> None:
     for disk in run_cfg.get("disks") or []:
         name = disk.get("file")
-        size = _parse_size(disk.get("size", "0"))
+        size = _disk_size(disk)
         if not name or size <= 0:
             continue
         path = image_dir / name
@@ -118,7 +171,7 @@ def _create_disks(image_dir: Path, run_cfg: dict) -> None:
         if not path.exists():
             with path.open("wb") as handle:
                 handle.truncate(size)
-        elif path.stat().st_size < size:
+        elif path.stat().st_size != size:
             with path.open("r+b") as handle:
                 handle.truncate(size)
         formats = disk.get("formats") or []
@@ -252,10 +305,12 @@ def build(
     toolchain: dict,
     out_dir: Path,
     implementation_name: str = "default",
+    progress: Callable[[int, str], None] | None = None,
 ) -> dict:
     root = Path(root)
     out_dir = Path(out_dir)
 
+    _report(progress, 0, "准备镜像")
     platform = plan.get("platform") or {}
     arch = platform.get("arch")
     if arch != "arm64":
@@ -400,7 +455,11 @@ def build(
         root / inc for inc in build_cfg.get("user_include") or []
     ]
     lib_objects: list[Path] = []
-    for lib_id in build_cfg.get("user_libs") or []:
+    _report(progress, 2, "编译用户态库")
+    user_libs = build_cfg.get("user_libs") or []
+    for lib_index, lib_id in enumerate(user_libs):
+        _report(progress, 2 + int(3 * lib_index / max(1, len(user_libs))),
+                f"编译 {lib_id}")
         lib = spec.load_component(root, str(lib_id))
         lib_dir = spec.component_dir(root, str(lib_id))
         impl = (lib.get("implementations") or {}).get("default")
@@ -466,7 +525,9 @@ def build(
             log_path.write_text("\n".join(log), encoding="utf-8")
             return _error("user crt0 compile failed", log_path=str(log_path))
 
-    for app in user_specs:
+    for app_index, app in enumerate(user_specs):
+        _report(progress, 5 + int(5 * app_index / max(1, len(user_specs))),
+                f"编译用户态 {app['id']}")
         name = app["id"]
         user_app = app["source"]
         user_src = root / user_app
@@ -513,7 +574,11 @@ def build(
             _write_user_elf_c(user_c, "oa_init_elf", data)
             sources.append(user_c)
 
+    _report(progress, 10, "编译内核组件")
+    total_sources = max(1, len(sources))
     for index, source in enumerate(sources):
+        _report(progress, 10 + int(80 * index / total_sources),
+                f"编译 {source.name}")
         obj = build_dir / f"{index:02d}-{source.stem}.o"
         command = [clang, *CFLAGS]
         for include in includes:
@@ -527,6 +592,7 @@ def build(
             return _error(f"AArch64 compile failed: {source.name}", log_path=str(log_path))
         objects.append(obj)
 
+    _report(progress, 92, "链接内核")
     if rust_lld:
         link_command = [
             rust_lld,
@@ -547,6 +613,7 @@ def build(
         log_path.write_text("\n".join(log), encoding="utf-8")
         return _error("AArch64 link failed", log_path=str(log_path))
 
+    _report(progress, 96, "生成镜像文件")
     if objcopy:
         proc = subprocess.run(
             [objcopy, "-O", "binary", str(elf), str(bin_path)],
@@ -608,6 +675,7 @@ def build(
         "verify": system.get("verify") or {},
         "built": built,
     }
+    _report(progress, 100, "完成")
     if system.get("target") == "metal":
         manifest["load"] = {
             "interface": "uboot",

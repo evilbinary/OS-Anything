@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 from .. import builder, spec, util
@@ -76,9 +77,16 @@ def build(
     toolchain: dict,
     out_dir: Path,
     implementation_name: str = "default",
+    progress: Callable[[int, str], None] | None = None,
 ) -> dict:
     root = Path(root)
     out_dir = Path(out_dir)
+
+    def report(percent: int, label: str) -> None:
+        if progress:
+            progress(max(0, min(100, percent)), label)
+
+    report(0, "准备镜像")
 
     boot_ref = (family.get("build") or {}).get("boot") or family.get("boot")
     if not boot_ref:
@@ -210,8 +218,10 @@ def build(
     includes.append(runtime_dir / "include")
 
     built = 0
-    for key, info in components.items():
+    total_components = max(1, len(components))
+    for index, (key, info) in enumerate(components.items()):
         component_id = Path(info["source"]).name
+        report(5 + int(80 * index / total_components), f"编译 {component_id}")
         component_path = root / info["source"]
         if not (component_path / "component.yml").is_file():
             component_path = spec.component_dir(root, component_id)
@@ -298,6 +308,7 @@ def build(
     efi_dir.mkdir(parents=True, exist_ok=True)
     image_path = efi_dir / "BOOTX64.EFI"
 
+    report(90, "链接 UEFI 镜像")
     command = [gcc, *CFLAGS]
     for inc in includes:
         command += ["-I", str(inc)]
@@ -316,6 +327,7 @@ def build(
     log_path.write_text((proc.stdout or "") + (proc.stderr or ""), encoding="utf-8")
 
     if proc.returncode != 0:
+        report(100, "链接失败")
         return {
             "ok": False,
             "built": 0,
@@ -351,6 +363,7 @@ def build(
     }
     manifest_path = image_dir / "manifest.yml"
     util.save_yaml(manifest_path, manifest)
+    report(100, "完成")
 
     return {
         "ok": True,

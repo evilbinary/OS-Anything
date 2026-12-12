@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 from .. import builder, glue, spec, util
@@ -77,12 +78,20 @@ def build(
     toolchain: dict,
     out_dir: Path,
     implementation_name: str = "default",
+    progress: Callable[[int, str], None] | None = None,
 ) -> dict:
     root = Path(root)
     out_dir = Path(out_dir)
     sim_dir = out_dir / ("sim" if implementation_name == "default" else f"sim-{implementation_name}")
     build_root = out_dir / "build"
     sim_dir.mkdir(parents=True, exist_ok=True)
+
+    def report(percent: int, label: str) -> None:
+        if progress:
+            progress(max(0, min(100, percent)), label)
+
+    report(0, "准备组件")
+    components = plan.get("components") or {}
 
     manifest = {
         "apiVersion": "osa/v0",
@@ -100,8 +109,10 @@ def build(
     skipped = 0
     errors = []
 
-    for key, info in (plan.get("components") or {}).items():
+    total_components = max(1, len(components))
+    for index, (key, info) in enumerate(components.items()):
         component_id = Path(info["source"]).name
+        report(5 + int(90 * index / total_components), f"构建 {component_id}")
         component = spec.load_component(root, component_id)
         implementations = component.get("implementations") or {}
 
@@ -203,6 +214,7 @@ def build(
     if launcher.get("error"):
         errors.append(f"launcher: {launcher['error']}")
 
+    report(100, "完成")
     manifest["ok"] = not errors and built > 0
     manifest_path = sim_dir / "manifest.yml"
     util.save_yaml(manifest_path, manifest)

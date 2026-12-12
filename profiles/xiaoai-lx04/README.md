@@ -18,7 +18,7 @@ OS-Anything 现有的 ARM64 baremetal 栈上，在 QEMU `virt` 上跑一个可�
 | SoC | MediaTek MT8167A | QEMU `cortex-a35` |
 | CPU | 4 × Cortex-A35 | 单核调度，QEMU `virt` |
 | 内存 | 1 GiB | 1 GiB |
-| 存储 | 4 GiB eMMC | 4 GiB sparse `disk.img` + ext2 |
+| 存储 | 4 GiB eMMC | 按 ext2 布局自动生成 96 MiB sparse `disk.img` |
 | 屏幕 | 3.97 英寸 800×480 触摸屏 | `hardware.display` 元数据，串口替身 |
 | 音频 | 麦克风阵列 + 扬声器 | `hardware.audio` 元数据，串口替身 |
 | 网络 | Wi-Fi 2.4/5 GHz + 蓝牙 | `policy.network: planned` |

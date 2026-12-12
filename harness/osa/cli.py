@@ -51,6 +51,32 @@ def _tool(name: str, path: str | None = None) -> str | None:
     return shutil.which(name, path=path)
 
 
+_last_progress_len = 0
+
+
+def _render_progress_bar(percent: int, label: str) -> None:
+    global _last_progress_len
+    if not sys.stderr.isatty():
+        return
+    width = 24
+    filled = max(0, min(width, width * percent // 100))
+    bar = "#" * filled + "-" * (width - filled)
+    line = f"[osa] [{bar}] {percent:3d}%  {label}"
+    # A shorter label must erase the tail of the previous, longer line.
+    pad = max(0, _last_progress_len - len(line))
+    print(
+        "\r" + line + (" " * pad),
+        end="",
+        file=sys.stderr,
+        flush=True,
+    )
+    if percent >= 100:
+        print(file=sys.stderr)
+        _last_progress_len = 0
+    else:
+        _last_progress_len = len(line)
+
+
 @click.group()
 @click.version_option(__version__, prog_name="osa")
 def main() -> None:
@@ -405,27 +431,37 @@ def init_cmd(seed_id: str, target_dir: Path | None, toolchain_id: str, force: bo
         _finish(util.fail("init", "OA_INVALID", str(exc)), as_json)
 
 
-@main.command("build")
+@main.command("build", help="Build a teaching component or a composed system profile.")
 @click.option("--dir", "project_dir", type=click.Path(file_okay=False, path_type=Path), default=None)
+@click.option("--system", "system_target", default=None, help="profile name/path to compose and build")
 @click.option("--quiet", "-q", is_flag=True, help="suppress the progress bar")
 @click.option("--json", "as_json", is_flag=True)
-def build_cmd(project_dir: Path | None, quiet: bool, as_json: bool) -> None:
+def build_cmd(
+    project_dir: Path | None,
+    system_target: str | None,
+    quiet: bool,
+    as_json: bool,
+) -> None:
     def progress(percent: int, label: str) -> None:
-        if as_json or quiet or not sys.stderr.isatty():
-            return
-        width = 24
-        filled = max(0, min(width, width * percent // 100))
-        bar = "#" * filled + "-" * (width - filled)
-        print(
-            f"\r[osa] [{bar}] {percent:3d}%  {label}",
-            end="",
-            file=sys.stderr,
-            flush=True,
-        )
-        if percent >= 100:
-            print(file=sys.stderr)
+        if not as_json and not quiet:
+            _render_progress_bar(percent, label)
 
     try:
+        if system_target:
+            if project_dir:
+                raise RuntimeError("--dir cannot be combined with --system")
+            root = util.repo_root()
+            profile = pipeline.resolve_profile(root, system_target)
+            if not as_json and not quiet:
+                print(f"[osa] 构建系统：{system_target} ...", file=sys.stderr, flush=True)
+            result = compose_mod.compose(
+                root,
+                profile,
+                do_build=True,
+                progress=progress,
+            )
+            _finish(result, as_json)
+            return
         project = _project(str(project_dir) if project_dir else None)
         _finish(builder.build(project, progress=progress), as_json)
     except Exception as exc:
@@ -462,6 +498,10 @@ def run_cmd(
         if not as_json and not quiet:
             print(message, file=sys.stderr, flush=True)
 
+    def build_progress(percent: int, label: str) -> None:
+        if not as_json and not quiet:
+            _render_progress_bar(percent, label)
+
     try:
         if all_systems or system_target:
             if project_dir:
@@ -481,6 +521,7 @@ def run_cmd(
                     do_build=do_build,
                     do_verify=do_verify,
                     progress=progress,
+                    build_progress=build_progress,
                 )
             else:
                 profile = pipeline.resolve_profile(root, system_target)
@@ -491,6 +532,7 @@ def run_cmd(
                     do_verify=do_verify,
                     interactive=interactive,
                     progress=progress,
+                    build_progress=build_progress,
                 )
             _finish(result, as_json)
             return
@@ -760,14 +802,20 @@ def validate_cmd(path: Path, as_json: bool) -> None:
     show_default=True,
     help="implementation to build: default | baseline",
 )
+@click.option("--quiet", "-q", is_flag=True, help="suppress the progress bar")
 @click.option("--json", "as_json", is_flag=True)
 def compose_cmd(
     system_path: Path,
     toolchain_id: str | None,
     do_build: bool,
     implementation: str,
+    quiet: bool,
     as_json: bool,
 ) -> None:
+    def progress(percent: int, label: str) -> None:
+        if not as_json and not quiet:
+            _render_progress_bar(percent, label)
+
     try:
         root = util.repo_root(system_path.parent)
         _finish(
@@ -777,6 +825,7 @@ def compose_cmd(
                 toolchain_id,
                 do_build=do_build,
                 implementation=implementation,
+                progress=progress,
             ),
             as_json,
         )

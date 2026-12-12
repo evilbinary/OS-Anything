@@ -120,6 +120,10 @@ implementations:
 `firmware-image` / `boot-image` 会自动把每个组件、boot、runtime 的 `include/` 目录加入头文件搜索路径；
 只有非标准目录才需要在 `implementations.<name>.arm64.include` 等位置显式声明。
 
+格式化磁盘的 `disk.size` 只是 raw 磁盘的 fallback。带 `formats` 的磁盘会按
+`lba + ext2/fat32/oafs2 文件系统大小` 自动计算 `disk.img` 容量，并按 16 MiB 对齐，
+不会因为 profile 写了 `4G` 就真的分配 4 GiB。
+
 v0.1 的 `--build` 只做 **sim bundle**：每个有 `implementations.default` 的组件单独构建并跑 smoke；
 没有 default 的组件（如当前的 `paging`）会明确 skip，不会拿 baseline 充数。
 

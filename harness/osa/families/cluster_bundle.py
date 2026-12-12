@@ -18,5 +18,6 @@ def build(
     toolchain: dict,
     out_dir: Path,
     implementation_name: str = "default",
+    progress=None,
 ) -> dict:
     return not_implemented("cluster-bundle", family)

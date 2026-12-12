@@ -98,7 +98,7 @@ devices:
     driver: timer-arm-generic
   - match: mmio:0x0a000000
     driver: virtio-blk
-    note: QEMU virtio-mmio 块设备，模拟 4 GiB eMMC
+    note: QEMU virtio-mmio 块设备；disk.img 按 ext2 布局自动定容
   - match: dt:panel,lx04
     note: 触摸屏；display/input 驱动仍为 planned
 ```
@@ -172,7 +172,7 @@ verify:
   timeout: 45
   expect:
     - "[oa] arm64 virt kernel"
-    - "[oa] block capacity=8388608"
+    - "[oa] block capacity=196608"
     - "[xiaoai] Xiao Ai LX04 system 0.1.0"
     - "[xiaoai] storage: boot counter ok"
     - "[xiaoai] weather ok"
@@ -266,7 +266,7 @@ oa> xiaoai
 | 能输入字符，Enter 不提交 | QEMU raw 模式发 `\r`，`oa_read_line()` 只认 `\n` | `\r`/`\n` 都结束一行，并吞掉 CRLF 的后一个 LF |
 | QEMU 里不知道咋退出 | `-serial stdio` 不提供 Ctrl-A escape | image 运行脚本改用 `-serial mon:stdio`，`Ctrl-A x` 退出 |
 | 启动计数断言不稳定 | 每次启动计数递增 | 断言 `[xiaoai] storage: boot counter ok`，不绑数值 |
-| 4 GiB 盘断言容量 | 块大小 512B | `4G / 512 = 8388608`，断言 `block capacity=8388608` |
+| 盘容量断言 | 按 ext2 布局自动取 96 MiB，块大小 512B | `96M / 512 = 196608`，断言 `block capacity=196608` |
 | 少选 fs 组件 | `vfs` 同时 require oafs/oafs2/fat32/ext2 | 直接复制已验证组件集 |
 
 ---

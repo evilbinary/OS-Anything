@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 from . import spec, system_builder, util
@@ -66,6 +67,7 @@ def compose(
     do_build: bool = False,
     implementation: str = "default",
     persist: bool = True,
+    progress: Callable[[int, str], None] | None = None,
 ) -> dict:
     root = Path(root)
     system_path = Path(system_path)
@@ -380,6 +382,7 @@ def compose(
             toolchain,
             out_dir,
             implementation_name=implementation,
+            progress=progress,
         )
 
     if persist:
