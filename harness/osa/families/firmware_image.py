@@ -86,6 +86,12 @@ def _unique(paths: list[Path]) -> list[Path]:
     return out
 
 
+def _default_include(path: Path) -> list[Path]:
+    """Every component's conventional header directory is include/."""
+    include = Path(path) / "include"
+    return [include] if include.is_dir() else []
+
+
 def _parse_size(text: str) -> int:
     text = str(text).strip().lower()
     if not text:
@@ -302,6 +308,7 @@ def build(
     sources.append(boot_dir / boot_impl["source"])
     sources.extend(boot_dir / src for src in boot_build.get("sources") or [])
     includes.extend(boot_dir / inc for inc in boot_build.get("include") or [])
+    includes.extend(_default_include(boot_dir))
 
     built = 0
     for key, info in (plan.get("components") or {}).items():
@@ -327,6 +334,7 @@ def build(
         sources.extend(component_path / src for src in arm64.get("sources") or [])
         includes.extend(component_path / inc for inc in arm64.get("include") or [])
         includes.extend(component_path / inc for inc in build_meta.get("include") or [])
+        includes.extend(_default_include(component_path))
         if not arm64.get("include") and not build_meta.get("include"):
             includes.extend(
                 component_path / inc
@@ -347,6 +355,7 @@ def build(
         runtime_dir / inc
         for inc in (runtime_build.get("arm64") or {}).get("include") or []
     )
+    includes.extend(_default_include(runtime_dir))
 
     sources = _unique([s for s in sources if s.is_file()])
     includes = _unique([i for i in includes if i.is_dir()])

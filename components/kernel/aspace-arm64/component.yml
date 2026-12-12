@@ -25,7 +25,3 @@ implementations:
   default:
     source: src/aspace_arm64.c
     description: per-process TTBR0、4 KiB 代码页、W^X、按需分页、页级 COW 和 TLB 切换
-
-build:
-  arm64:
-    include: [include]

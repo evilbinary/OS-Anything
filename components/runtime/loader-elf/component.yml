@@ -25,7 +25,3 @@ implementations:
   default:
     source: src/loader_elf.c
     description: AArch64 ELF64 PT_LOAD 加载器
-
-build:
-  arm64:
-    include: [include]

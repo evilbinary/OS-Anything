@@ -25,7 +25,3 @@ implementations:
   default:
     source: src/mmu_arm64.c
     description: AArch64 stage-1 identity mapping（4 KiB 页，L1 block）
-
-build:
-  arm64:
-    include: [include]

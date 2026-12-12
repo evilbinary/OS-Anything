@@ -25,7 +25,3 @@ implementations:
   default:
     source: src/cpu_arm64.c
     description: AArch64 DAIF、WFI、屏障和 generic counter
-
-build:
-  arm64:
-    include: [include]

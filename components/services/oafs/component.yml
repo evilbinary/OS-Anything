@@ -28,5 +28,4 @@ implementations:
 
 build:
   arm64:
-    include: [include]
     sources: [src/oafs2.c]

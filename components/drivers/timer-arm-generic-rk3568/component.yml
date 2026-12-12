@@ -34,7 +34,3 @@ implementations:
   default:
     source: src/timer_arm_generic_rk3568.c
     description: ARM generic virtual timer (CNTV) + PPI 27
-
-build:
-  arm64:
-    include: [include]

@@ -33,7 +33,3 @@ implementations:
   default:
     source: src/uart_pl011.c
     description: QEMU virt PL011 UART
-
-build:
-  arm64:
-    include: [include]

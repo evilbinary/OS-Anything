@@ -25,7 +25,3 @@ implementations:
   default:
     source: src/fat32.c
     description: FAT32 读写（BPB/FAT 链/8.3/LFN 创建/目录跨簇）
-
-build:
-  arm64:
-    include: [include]

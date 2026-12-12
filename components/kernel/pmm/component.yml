@@ -25,7 +25,3 @@ implementations:
   default:
     source: src/pmm.c
     description: 128 MiB 位图物理页分配器
-
-build:
-  arm64:
-    include: [include]

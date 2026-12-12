@@ -25,7 +25,3 @@ implementations:
   default:
     source: src/posix_core.c
     description: 最小 POSIX open/read/close/write/lseek/mkdir/unlink/rmdir/stat/getdents/chdir/getcwd/wait/mmap/getpid/spawn/execve/pipe/fork/exit（ramfs）
-
-build:
-  arm64:
-    include: [include]

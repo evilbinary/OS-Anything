@@ -35,7 +35,3 @@ implementations:
   default:
     source: src/uart_dw_apb.c
     description: DW APB 16550 轮询串口
-
-build:
-  arm64:
-    include: [include]

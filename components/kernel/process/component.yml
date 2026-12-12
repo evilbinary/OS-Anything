@@ -25,7 +25,3 @@ implementations:
   default:
     source: src/process.c
     description: 最多 7 个 EL0 进程的进程表（per-PID 内核栈、独立地址空间、wait 回收）
-
-build:
-  arm64:
-    include: [include]

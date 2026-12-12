@@ -33,7 +33,3 @@ implementations:
   default:
     source: src/timer_arm_generic.c
     description: ARM generic physical timer (CNTP) + PPI 30
-
-build:
-  arm64:
-    include: [include]

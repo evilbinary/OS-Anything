@@ -25,7 +25,3 @@ implementations:
   default:
     source: src/irq.c
     description: IRQ 注册、分发、使能和 EOI
-
-build:
-  arm64:
-    include: [include]

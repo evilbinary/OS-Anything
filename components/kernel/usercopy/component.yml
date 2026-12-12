@@ -25,7 +25,3 @@ implementations:
   default:
     source: src/usercopy.c
     description: 用户地址范围校验 + copy_from_user / copy_to_user
-
-build:
-  arm64:
-    include: [include]

@@ -29,4 +29,3 @@ implementations:
 build:
   arm64:
     sources: [src/switch.S]
-    include: [include]
