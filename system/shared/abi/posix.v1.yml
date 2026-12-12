@@ -225,6 +225,18 @@ methods:
       - 非法帧会终止当前进程
     errors: [OA_EINVAL]
 
+  - name: posix_sigprocmask
+    summary: 设置信号屏蔽字；how=0 BLOCK / 1 UNBLOCK / 2 SETMASK，返回旧掩码。
+    inputs:
+      - { name: how, type: i32 }
+      - { name: mask, type: i32 }
+    output: i32
+    side_effects: none
+    invariants:
+      - SIGKILL/SIGSTOP 不能被屏蔽
+      - 被屏蔽的 pending 信号保留，解除屏蔽后在返回 EL0 前投递
+    errors: [OA_EINVAL]
+
   - name: posix_spawn
     summary: 从文件系统加载 ELF，带 argv/envp 创建子进程并返回 pid；不替换当前进程。
     inputs:

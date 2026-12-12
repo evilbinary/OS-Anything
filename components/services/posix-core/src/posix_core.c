@@ -41,6 +41,7 @@
 #define SYS_WAIT_NOHANG 48
 #define SYS_SIGACTION 49
 #define SYS_SIGRETURN 50
+#define SYS_SIGPROCMASK 51
 #define SYS_EXIT 60
 
 extern int oa_kernel_spawn(const char *path, const char *const argv[], const char *const envp[]);
@@ -80,6 +81,7 @@ static oa_pipe_t g_pipes[OA_PIPE_MAX];
 static oa_pipe_fd_t g_pipe_fds[OA_POSIX_PROC_MAX][OA_PIPE_SLOTS];
 static unsigned long g_sig_handlers[OA_POSIX_PROC_MAX][32];
 static unsigned int g_sig_pending[OA_POSIX_PROC_MAX];
+static unsigned int g_sig_blocked[OA_POSIX_PROC_MAX];
 static int g_redirect[OA_POSIX_PROC_MAX][3];
 
 typedef struct {
@@ -416,6 +418,7 @@ void posix_process_cleanup(int pid) {
     vfs_process_cleanup(pid);
     if (valid_pipe_pid(pid)) {
         g_sig_pending[pid] = 0;
+        g_sig_blocked[pid] = 0;
         for (int sig = 0; sig < 32; sig++) {
             g_sig_handlers[pid][sig] = 0;
         }
@@ -909,6 +912,28 @@ static long posix_sigreturn(long a0, long a1, long a2, long a3, long a4, long a5
     return (long)buf[0];
 }
 
+static long posix_sigprocmask(long how, long mask, long a2, long a3, long a4, long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = process_current();
+    if (!valid_pipe_pid(pid) || how < 0 || how > 2) {
+        return -22;
+    }
+    unsigned int old = g_sig_blocked[pid];
+    unsigned int value = (unsigned int)mask;
+    if (how == 0) {
+        g_sig_blocked[pid] |= value;
+    } else if (how == 1) {
+        g_sig_blocked[pid] &= ~value;
+    } else {
+        g_sig_blocked[pid] = value;
+    }
+    g_sig_blocked[pid] &= ~((1U << (9 - 1)) | (1U << (19 - 1)));
+    return (long)old;
+}
+
 void posix_deliver_signal(unsigned long *frame) {
     int pid = process_current();
     if (!valid_pipe_pid(pid) || !frame) {
@@ -919,7 +944,7 @@ void posix_deliver_signal(unsigned long *frame) {
     }
     for (int sig = 1; sig < 32; sig++) {
         unsigned int bit = 1U << (sig - 1);
-        if (!(g_sig_pending[pid] & bit)) {
+        if (!(g_sig_pending[pid] & bit) || (g_sig_blocked[pid] & bit)) {
             continue;
         }
         unsigned long handler = g_sig_handlers[pid][sig];
@@ -1010,6 +1035,7 @@ static long posix_spawn(long path, long argv, long envp, long stdin_fd, long std
     }
     if (valid_pipe_pid(child)) {
         g_sig_pending[child] = 0;
+        g_sig_blocked[child] = 0;
         for (int sig = 0; sig < 32; sig++) {
             g_sig_handlers[child][sig] = 0;
         }
@@ -1103,6 +1129,7 @@ static long posix_execve(long path, long argv, long envp, long a3, long a4, long
                                 (const char *const *)envp);
     if (code == 0 && valid_pipe_pid(pid)) {
         g_sig_pending[pid] = 0;
+        g_sig_blocked[pid] = 0;
         for (int sig = 0; sig < 32; sig++) {
             g_sig_handlers[pid][sig] = 0;
         }
@@ -1132,6 +1159,7 @@ static long posix_fork(long a0, long a1, long a2, long a3, long a4, long a5) {
     }
     if (valid_pipe_pid(child)) {
         g_sig_pending[child] = 0;
+        g_sig_blocked[child] = g_sig_blocked[parent];
         for (int sig = 0; sig < 32; sig++) {
             g_sig_handlers[child][sig] = g_sig_handlers[parent][sig];
         }
@@ -1220,6 +1248,7 @@ int posix_init(void) {
     }
     for (int pid = 0; pid < OA_POSIX_PROC_MAX; pid++) {
         g_sig_pending[pid] = 0;
+        g_sig_blocked[pid] = 0;
         for (int sig = 0; sig < 32; sig++) {
             g_sig_handlers[pid][sig] = 0;
         }
@@ -1258,6 +1287,7 @@ int posix_init(void) {
     syscall_register(SYS_WAIT_NOHANG, posix_wait_nohang);
     syscall_register(SYS_SIGACTION, posix_sigaction);
     syscall_register(SYS_SIGRETURN, posix_sigreturn);
+    syscall_register(SYS_SIGPROCMASK, posix_sigprocmask);
     syscall_register(SYS_EXIT, posix_exit);
     return 0;
 }

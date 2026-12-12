@@ -71,6 +71,8 @@ verify:
     - "fork sig 0 code 0 act 0"
     - "fork sigpipe handled 13 -32"
     - "fork sigpipe2 0"
+    - "fork sig blocked 0"
+    - "fork sig unblocked 10"
     - "fork dup 4 dup-data"
     - "fork dup2 dup2-ok"
     - "[1] started"

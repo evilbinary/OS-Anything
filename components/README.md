@@ -96,7 +96,7 @@ teaching:
 | `gic-v2` | `irq-controller.v1` | 否 | `role: driver`，GICv2 |
 | `uart-pl011` | `serial.v1` | 否 | `role: driver`，PL011 UART |
 | `timer-arm-generic` | - | 否 | `role: driver`，ARM generic timer / PPI 30 |
-| `posix-core` | `posix.v1` | 否 | `role: service`，open/read/close/write/lseek/mkdir/unlink/rmdir/stat/getdents/chdir/getcwd/wait/wait_nohang/mmap/munmap/kill/sigaction/sigreturn/dup/dup2/getpid/spawn/execve/pipe/fork/exit（experimental） |
+| `posix-core` | `posix.v1` | 否 | `role: service`，open/read/close/write/lseek/mkdir/unlink/rmdir/stat/getdents/chdir/getcwd/wait/wait_nohang/mmap/munmap/kill/sigaction/sigreturn/sigprocmask/dup/dup2/getpid/spawn/execve/pipe/fork/exit（experimental） |
 | `vfs` | `vfs.v1` | 否 | `role: service`，可写 ramfs 树 + per-process cwd/fd 表，目录/相对路径/seek/stat/readdir/rmdir + 跨进程 fd/cwd 复制（experimental） |
 | `oafs` | `oafs.v1` / `oafs2.v1` | 否 | `role: service`，OA-FS v1 快照持久化 + OA-FS v2 可写磁盘文件系统（experimental） |
 | `fat32` | `fat32.v1` | 否 | `role: service`，FAT32 读写（BPB/FAT 链/8.3 + LFN 创建/读取/目录跨簇）（experimental） |

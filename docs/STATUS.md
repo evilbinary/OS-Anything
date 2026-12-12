@@ -24,7 +24,7 @@
 | process | `osa plan profiles/raspi5-qemu/system.yml` | 两个 EL0 进程，定时器 IRQ 抢占，支持 `exit` |
 | serial / syscall | `osa plan profiles/raspi5-qemu/system.yml` | `uart-pl011` 提供 serial.v1；SVC 走 syscall 分发表 |
 | aspace / mmap | `osa plan profiles/raspi5-qemu/system.yml` | per-process TTBR0 + 4 KiB 代码/栈/数据/mmap 页 + 加载后 W^X；magic 20481/20482，mmap 40961/40962 |
-| posix | `osa plan profiles/raspi5-qemu/system.yml` | `posix-core` 实现 open/read/close/write/lseek/mkdir/unlink/rmdir/stat/getdents/chdir/getcwd/wait/wait_nohang/mmap/munmap/kill/sigaction/sigreturn/dup/dup2/spawn/execve/pipe/fork/exit |
+| posix | `osa plan profiles/raspi5-qemu/system.yml` | `posix-core` 实现 open/read/close/write/lseek/mkdir/unlink/rmdir/stat/getdents/chdir/getcwd/wait/wait_nohang/mmap/munmap/kill/sigaction/sigreturn/sigprocmask/dup/dup2/spawn/execve/pipe/fork/exit |
 | vfs | `osa plan profiles/raspi5-qemu/system.yml` | 可写 ramfs 树 + per-process 路径 cwd/fd：`/hello.txt`、`/motd`、`/tmp`；O_CREAT/O_TRUNC/O_APPEND/O_EXCL、lseek、stat、readdir、rmdir |
 | oafs | `sh out/raspi5-qemu/0.1.0/qemu/image/run-qemu.sh` | VFS 快照持久化到 `disk.img`；`/persist.bin` 计数跨启动递增 |
 | oafs2 | `sh out/raspi5-qemu/0.1.0/qemu/image/run-qemu.sh` | 可写 OA-FS v2 挂载 `/mnt`；文件写入/读回/unlink、mkdir/rmdir、`/mnt/persist.bin` 跨启动递增 |
@@ -36,9 +36,9 @@
 | ext2 double indirect | boot script | 5 MiB `/ext2/HUGE.BIN` 在 4 MiB 偏移读 `bcdef0123456789a`，写 `double-write` 后恢复；size `5243003` |
 | shell / exec | `osa run --system raspi5-qemu` | PID 1 启动 `sh`，读 `/ext2/boot.sh`；`spawn` 从 ext2 加载 `/ext2/hello`（带 argv/envp），`wait` 回收 PID，脚本结束后进入 `oa>` |
 | argv / envp | boot script `args one two` | `argc 3`、`argv[1] one`、`argv[2] two`、`env PATH=/ext2` |
-| pipe | boot script `echo pipe works \| cat` | 59/59 断言；2 段 `pipe works`、3 段 `multi stage`、阶段重定向 `stage file` 均通过；空/满时阻塞进程 |
+| pipe | boot script `echo pipe works \| cat` | 61/61 断言；2 段 `pipe works`、3 段 `multi stage`、阶段重定向 `stage file` 均通过；空/满时阻塞进程 |
 | redirect | boot script `args redir > /ext2/args.out` + `cat < /ext2/args.out` | 外部命令 `<`/`>` 文件重定向通过；`argv[1] redir` |
-| fork | boot script `forktest` | COW fork：`fork parent value 1`、`fork child value 2`、`fork data child 2 bss 7`、`fork data parent 1 bss 0`、`fork mmap2 child/parent 1214255104`、`fork cwd /`、`fork mmap 8738/4369`、`fork deep stack ok`、`fork code kill -1`、`fork mmap multi 1214259200 unmap 0`、`fork mmap reuse 1214259200`、`fork munmap kill -1`、`fork kill 0 code -9`、`fork orphan 6 ok`、`fork self-kill -9`、`fork sigpipe -13`、`fork sig seen`、`fork sig 0 code 0 act 0`、`fork sigpipe handled 13 -32`、`fork sigpipe2 0`、`fork dup 4 dup-data`、`fork dup2 dup2-ok`、`fork stress 8 ok`；代码只读（W^X），栈/数据/mmap 均为 4 KiB 页级 COW，四类区域均按需分页 |
+| fork | boot script `forktest` | COW fork：`fork parent value 1`、`fork child value 2`、`fork data child 2 bss 7`、`fork data parent 1 bss 0`、`fork mmap2 child/parent 1214255104`、`fork cwd /`、`fork mmap 8738/4369`、`fork deep stack ok`、`fork code kill -1`、`fork mmap multi 1214259200 unmap 0`、`fork mmap reuse 1214259200`、`fork munmap kill -1`、`fork kill 0 code -9`、`fork orphan 6 ok`、`fork self-kill -9`、`fork sigpipe -13`、`fork sig seen`、`fork sig 0 code 0 act 0`、`fork sigpipe handled 13 -32`、`fork sigpipe2 0`、`fork sig blocked 0`、`fork sig unblocked 10`、`fork dup 4 dup-data`、`fork dup2 dup2-ok`、`fork stress 8 ok`；代码只读（W^X），栈/数据/mmap 均为 4 KiB 页级 COW，四类区域均按需分页 |
 | jobs / fg | boot script `sleep 4 &` + `jobs` + `fg 1` | `[1] started` / `[1] running 2` / `[1] done`；`wait_nohang` 非阻塞回收 |
 | execve | interactive `exec /ext2/args` | 替换当前 shell 镜像，`argc 1`，退出后 `all processes exited` |
 | interactive shell | 串口输入 | `help/ls/pwd/exit` 已通过 QEMU stdin 验证；`/ext2/interactive` 可跳过 boot script |
@@ -71,11 +71,11 @@
 | 系统验证（C） | `osa verify-system out/learning-os/0.1.0/host/sim` | 2/2 组件，8/8 suites |
 | 系统验证（Rust） | `osa verify-system out/learning-os-rust/0.1.0/host/sim` | 2/2 组件，8/8 suites |
 | 一键系统 | `osa run --system learning-os` | compose --build + verify：2/2 组件，8/8 suites |
-| 一键镜像 | `osa run --system raspi5-qemu` | compose --build + QEMU：59/59 串口断言 |
+| 一键镜像 | `osa run --system raspi5-qemu` | compose --build + QEMU：61/61 串口断言 |
 | 全仓库回归 | `osa run --all` | 133/133 契约，4/4 host/qemu 系统；metal 目标跳过 |
-| 组件 ABI 验证 | `osa verify-component pmm` | `pmm.v1/abi` 5/5 + 镜像 59/59 |
+| 组件 ABI 验证 | `osa verify-component pmm` | `pmm.v1/abi` 5/5 + 镜像 61/61 |
 | 组件教学验证 | `osa verify-component sched` | `sched.v1/abi` + teaching 4/4 suites |
-| 镜像验证 | `osa verify-image out/raspi5-qemu/0.1.0/qemu/image` | 59/59 串口断言，日志 `verify-image.log` |
+| 镜像验证 | `osa verify-image out/raspi5-qemu/0.1.0/qemu/image` | 61/61 串口断言，日志 `verify-image.log` |
 | C/Rust 对比 | `osa compare ... --component sched --workload bursty` | 所有指标 delta 0 |
 | baseline 构建 | `osa compose learning-os --build --implementation baseline` | `sim-baseline/`，built 2 |
 | baseline vs default | `osa compare .../sim-baseline .../sim --component sched --workload bursty` | `max_wait 32 -> 7` |
@@ -146,7 +146,7 @@ python -m osa explain --json
 - `aspace-arm64` 已支持 per-process TTBR0、按需加载的 4 KiB 代码页、加载后 W^X、按需分页的 4 KiB 栈/数据页、页级 COW；代码区最后一页保留为 sigreturn trampoline；进程退出并切换后回收 aspace 和所有页。
 - `posix_fork` 已实现页级 COW；代码共享只读，栈/数据和 mmap 页都在写 fault 时按 4 KiB 复制。
 - `posix_wait` 已支持阻塞等待和 exit code 回收；父进程退出时子进程标记为孤儿，孤儿退出后自动回收槽位。
-- `posix_kill` 支持 runnable 进程、self-kill、默认终止和用户 handler；信号在返回 EL0 前投递，handler 返回时通过 0x481FF000 trampoline 执行 `sigreturn`。还没有信号屏蔽、挂起队列、`SA_RESTART` 和阻塞进程唤醒。
+- `posix_kill` 支持 runnable 进程、self-kill、默认终止和用户 handler；信号在返回 EL0 前投递，handler 通过 0x481FF000 trampoline 执行 `sigreturn`。`sigprocmask` 支持屏蔽/解除屏蔽，被屏蔽的 pending 信号保留。还没有 `EINTR`、排队信号、`SA_RESTART` 和阻塞进程唤醒。
 - `dup` 的文件 fd 共享 inode 但 offset 独立；`dup2` 跨类型目标仅支持 0–2 的 per-process 重定向。
 - `sh` 已支持 `help/echo/pwd/cd/ls/cat/stat/mkdir/rm/rmdir/touch/run/exec/pid/jobs/fg/exit`、`cmd1 | cmd2`（外部命令）、`cmd &` 后台作业、`<`/`>`/`2>` 重定向和管道阶段级重定向；没有通配符。
 - 管道是 512B 环形缓冲，空/满时阻塞进程并在对端操作后唤醒；无读端写入触发 SIGPIPE，有 handler 时投递并返回 EPIPE，否则终止写端。

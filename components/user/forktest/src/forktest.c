@@ -265,6 +265,20 @@ int main(int argc, char **argv, char **envp) {
     oa_puts("fork sigpipe2 ");
     oa_put_num(code);
     oa_puts("\n");
+    g_sig_seen = 0;
+    oa_signal(OA_SIGUSR1, sig_handler);
+    unsigned int sigmask = 1U << (OA_SIGUSR1 - 1);
+    oa_sigprocmask(OA_SIG_BLOCK, sigmask);
+    long self_pid = oa_syscall(OA_SYS_GETPID, 0);
+    oa_kill(self_pid, OA_SIGUSR1);
+    oa_puts("fork sig blocked ");
+    oa_put_num(g_sig_seen);
+    oa_puts("\n");
+    oa_sigprocmask(OA_SIG_UNBLOCK, sigmask);
+    oa_puts("fork sig unblocked ");
+    oa_put_num(g_sig_seen);
+    oa_puts("\n");
+    oa_signal(OA_SIGUSR1, OA_SIG_DFL);
     long dfd = oa_syscall3(OA_SYS_OPEN, (long)"/dup.txt",
                            OA_O_CREAT | OA_O_TRUNC | OA_O_WRONLY, 0);
     if (dfd >= 0) {
