@@ -19,7 +19,6 @@
 #include "mmu.h"
 #include "timer.h"
 
-extern char __kernel_end[];
 
 __attribute__((weak)) int oa_board_init(void) {
     return 0;
@@ -73,10 +72,7 @@ void kernel_main(const oa_boot_info_t *boot) {
     }
     serial_puts("[oa] irq ready\n");
 
-    oa_mem_region_t regions[OA_BOOT_MAP_MAX];
-    oa_mem_map_t map = oa_boot_memmap(boot, (unsigned long)__kernel_end,
-                                      regions, OA_BOOT_MAP_MAX);
-    if (map.count == 0 || pmm_init_map(&map) != 0) {
+    if (pmm_init_map(&boot->memmap) != 0) {
         halt("pmm init failed");
     }
     serial_puts("[oa] pmm ok, free pages=");

@@ -8,8 +8,11 @@
 #include "kernel.h"
 
 extern unsigned long long oa_boot_dtb;
+extern char __kernel_end[];
 
-static oa_mem_region_t g_memmap[1];
+#define BOOT_MEM_REGIONS 4
+
+static oa_mem_region_t g_memmap[BOOT_MEM_REGIONS];
 
 static unsigned int be32(const unsigned char *p) {
     return ((unsigned int)p[0] << 24) | ((unsigned int)p[1] << 16) |
@@ -18,9 +21,14 @@ static unsigned int be32(const unsigned char *p) {
 
 void boot_main(void) {
     oa_boot_info_t info;
-    g_memmap[0].base = 0x40000000UL;
-    g_memmap[0].size = 0x40000000UL; /* QEMU virt profiles use 1 GiB */
-    g_memmap[0].type = OA_MEM_USABLE;
+    unsigned long count = 0;
+    unsigned long ram_base = 0x40000000UL;
+    unsigned long ram_size = 0x40000000UL; /* QEMU virt profiles use 1 GiB */
+
+    g_memmap[count].base = ram_base;
+    g_memmap[count].size = ram_size;
+    g_memmap[count].type = OA_MEM_USABLE;
+    count++;
 
     unsigned long dtb_size = 0;
     if (oa_boot_dtb) {
@@ -30,13 +38,27 @@ void boot_main(void) {
         }
     }
 
+    unsigned long kernel_end = (unsigned long)__kernel_end;
+    if (kernel_end > ram_base && count < BOOT_MEM_REGIONS) {
+        g_memmap[count].base = ram_base;
+        g_memmap[count].size = kernel_end - ram_base;
+        g_memmap[count].type = OA_MEM_RESERVED;
+        count++;
+    }
+    if (dtb_size && count < BOOT_MEM_REGIONS) {
+        g_memmap[count].base = (unsigned long)oa_boot_dtb;
+        g_memmap[count].size = dtb_size;
+        g_memmap[count].type = OA_MEM_RESERVED;
+        count++;
+    }
+
     info.dtb = (void *)oa_boot_dtb;
     info.dtb_size = dtb_size;
-    info.ram_base = g_memmap[0].base;
-    info.ram_size = g_memmap[0].size;
+    info.ram_base = ram_base;
+    info.ram_size = ram_size;
     info.console = 0;
     info.platform_id = 0x0710;
     info.memmap.regions = g_memmap;
-    info.memmap.count = 1;
+    info.memmap.count = count;
     kernel_main(&info);
 }

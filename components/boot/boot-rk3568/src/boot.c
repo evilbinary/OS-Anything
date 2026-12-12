@@ -211,7 +211,11 @@ int oa_board_init(void) {
     return 0;
 }
 
-static oa_mem_region_t g_memmap[1];
+extern char __kernel_end[];
+
+#define BOOT_MEM_REGIONS 4
+
+static oa_mem_region_t g_memmap[BOOT_MEM_REGIONS];
 
 void boot_main(void) {
     oa_boot_info_t info;
@@ -244,17 +248,33 @@ void boot_main(void) {
         usable_end = 0x48000000UL;
     }
 
-    g_memmap[0].base = usable_base;
-    g_memmap[0].size = usable_end - usable_base;
-    g_memmap[0].type = OA_MEM_USABLE;
+    unsigned long count = 0;
+    g_memmap[count].base = usable_base;
+    g_memmap[count].size = usable_end - usable_base;
+    g_memmap[count].type = OA_MEM_USABLE;
+    count++;
+
+    unsigned long kernel_end = (unsigned long)__kernel_end;
+    if (kernel_end > 0x40000000UL && count < BOOT_MEM_REGIONS) {
+        g_memmap[count].base = 0x40000000UL;
+        g_memmap[count].size = kernel_end - 0x40000000UL;
+        g_memmap[count].type = OA_MEM_RESERVED;
+        count++;
+    }
+    if (g_dtb_size && count < BOOT_MEM_REGIONS) {
+        g_memmap[count].base = (unsigned long)oa_boot_dtb;
+        g_memmap[count].size = g_dtb_size;
+        g_memmap[count].type = OA_MEM_RESERVED;
+        count++;
+    }
 
     info.dtb = (void *)oa_boot_dtb;
     info.dtb_size = g_dtb_size;
-    info.ram_base = g_memmap[0].base;
-    info.ram_size = g_memmap[0].size;
+    info.ram_base = usable_base;
+    info.ram_size = usable_end - usable_base;
     info.console = 0;
     info.platform_id = 0x3568;
     info.memmap.regions = g_memmap;
-    info.memmap.count = 1;
+    info.memmap.count = count;
     kernel_main(&info);
 }
