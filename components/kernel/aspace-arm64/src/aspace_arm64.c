@@ -17,6 +17,7 @@
 #define OA_PAGE_USER 0x747UL
 #define OA_PAGE_USER_RO 0x7C7UL
 #define OA_PAGE_KERNEL_RW 0x707UL
+#define OA_PAGE_DEVICE_USER 0x743UL
 #define OA_UXN (1UL << 54)
 #define OA_PXN (1UL << 53)
 
@@ -483,6 +484,33 @@ int aspace_map(oa_aspace_t space, unsigned long va, unsigned long pa,
         mmap_set(target, index);
         target->mmap_prot[index] = OA_PROT_READ | OA_PROT_WRITE;
         l3[index] = (pa + offset) | OA_PAGE_USER | OA_UXN | OA_PXN;
+    }
+    __asm__ volatile("tlbi vmalle1" ::: "memory");
+    cpu_barrier();
+    return 0;
+}
+
+int aspace_map_device(oa_aspace_t space, unsigned long va, unsigned long pa,
+                      unsigned long size) {
+    oa_aspace_impl_t *target = (oa_aspace_impl_t *)space;
+    if (!target || !target->used || !pa || !size) {
+        return -22;
+    }
+    if ((va & 0xFFFUL) || (pa & 0xFFFUL) || (size & 0xFFFUL)) {
+        return -22;
+    }
+    if (va < OA_MMAP_BASE || va + size > OA_MMAP_BASE + OA_MMAP_SIZE) {
+        return -22;
+    }
+    unsigned long *l3 = (unsigned long *)target->mmap_l3_pa;
+    for (unsigned long offset = 0; offset < size; offset += 4096) {
+        unsigned long index = (va + offset - OA_MMAP_BASE) / 4096;
+        if ((l3[index] & 1UL) != 0) {
+            return -16;
+        }
+        mmap_set(target, index);
+        target->mmap_prot[index] = OA_PROT_READ | OA_PROT_WRITE;
+        l3[index] = (pa + offset) | OA_PAGE_DEVICE_USER | OA_UXN | OA_PXN;
     }
     __asm__ volatile("tlbi vmalle1" ::: "memory");
     cpu_barrier();

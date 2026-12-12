@@ -60,6 +60,13 @@ properties:
         type: array
         items:
           type: string
+      input:
+        type: string
+        description: 启动后写入串口 stdin 的脚本，用于交互 shell 验证。
+      input_delay:
+        type: number
+        minimum: 0
+        description: 写入 input 前等待的秒数。
   platform:
     type: string
     description: system/platforms/<id>/platform.yml 的 id。

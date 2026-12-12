@@ -21,6 +21,12 @@ toolchain: aarch64-none-elf
 verify:
   kind: image
   timeout: 20
+  input_delay: 3
+  input: |
+    help
+    echo shell input ok
+    ticks
+    ps
   expect:
     - "[oa] microkernel: boot"
     - "[console] microkernel console online"
@@ -40,6 +46,10 @@ verify:
     - "name=shell"
     - "[shell] ready"
     - "oa> "
+    - "oa> help"
+    - "[shell] echo: shell input ok"
+    - "oa> ticks"
+    - "oa> ps"
 
 components:
   kernel: microkernel@0.1.0

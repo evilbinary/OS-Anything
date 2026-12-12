@@ -44,7 +44,6 @@ extern const unsigned long oa_user_mk_worker_elf_size;
 extern const unsigned char oa_user_mk_shell_elf[];
 extern const unsigned long oa_user_mk_shell_elf_size;
 
-static int g_console_pid;
 static int g_clock_pid;
 
 static void switch_to(int pid) {
@@ -77,48 +76,6 @@ static void *task_exit_current(int code) {
     }
     process_reap_orphans();
     return process_frame(next);
-}
-
-static long sys_debug_write(long ptr, long len, long a2, long a3, long a4,
-                            long a5) {
-    (void)a2;
-    (void)a3;
-    (void)a4;
-    (void)a5;
-    int pid = process_current();
-    if (pid != g_console_pid) {
-        return -1;
-    }
-    if (len < 0 || len > 4096 ||
-        !user_range_ok((const void *)ptr, (unsigned long)len)) {
-        return -22;
-    }
-    for (long i = 0; i < len; i++) {
-        serial_putc(((const char *)ptr)[i]);
-    }
-    return len;
-}
-
-static long sys_debug_read(long ptr, long len, long a2, long a3, long a4,
-                           long a5) {
-    (void)a2;
-    (void)a3;
-    (void)a4;
-    (void)a5;
-    int pid = process_current();
-    if (pid != g_console_pid) {
-        return -1;
-    }
-    if (len <= 0 || len > 16 ||
-        !user_range_ok((const void *)ptr, (unsigned long)len)) {
-        return -22;
-    }
-    int c = serial_getc();
-    if (c < 0) {
-        return 0;
-    }
-    ((char *)ptr)[0] = (char)c;
-    return 1;
 }
 
 static int append_str(char *buf, int pos, int max, const char *text) {
@@ -321,7 +278,7 @@ void *irq_entry(void *frame) {
 }
 
 static int start_image(const unsigned char *elf, unsigned long size,
-                       const char *name) {
+                       const char *name, unsigned long device_pa) {
     oa_aspace_t space = aspace_create();
     if (!space) {
         serial_puts("[oa] microkernel: aspace_create failed\n");
@@ -329,6 +286,11 @@ static int start_image(const unsigned char *elf, unsigned long size,
     }
     if (aspace_switch(space) != 0) {
         serial_puts("[oa] microkernel: aspace_switch failed\n");
+        cpu_halt();
+    }
+    if (device_pa &&
+        aspace_map_device(space, 0x48600000UL, device_pa, 4096) != 0) {
+        serial_puts("[oa] microkernel: device map failed\n");
         cpu_halt();
     }
     oa_loaded_image_t image;
@@ -384,8 +346,6 @@ void kernel_main(const oa_boot_info_t *boot) {
     }
     ipc_init();
 
-    syscall_register(MK_SYS_DEBUG_WRITE, sys_debug_write);
-    syscall_register(MK_SYS_DEBUG_READ, sys_debug_read);
     syscall_register(MK_SYS_IPC_RECV, sys_ipc_recv);
     syscall_register(MK_SYS_IPC_REPLY, sys_ipc_reply);
     syscall_register(MK_SYS_IPC_CALL, sys_ipc_call);
@@ -397,19 +357,19 @@ void kernel_main(const oa_boot_info_t *boot) {
 
     int console_pid = start_image(oa_user_mk_console_elf,
                                   oa_user_mk_console_elf_size,
-                                  "console");
+                                  "console", 0x09000000UL);
     int clock_pid = start_image(oa_user_mk_clock_elf,
                                 oa_user_mk_clock_elf_size,
-                                "clock");
+                                "clock", 0);
     int init_pid = start_image(oa_user_mk_init_elf,
                                oa_user_mk_init_elf_size,
-                               "init");
+                               "init", 0);
     int worker_pid = start_image(oa_user_mk_worker_elf,
                                  oa_user_mk_worker_elf_size,
-                                 "worker");
+                                 "worker", 0);
     int shell_pid = start_image(oa_user_mk_shell_elf,
                                 oa_user_mk_shell_elf_size,
-                                "shell");
+                                "shell", 0);
 
     ipc_create(MK_EP_CONSOLE, console_pid);
     ipc_create(MK_EP_CLOCK, clock_pid);
@@ -424,7 +384,6 @@ void kernel_main(const oa_boot_info_t *boot) {
     ipc_grant(shell_pid, MK_EP_CONSOLE);
     ipc_grant(shell_pid, MK_EP_CLOCK);
     ipc_grant(shell_pid, MK_EP_SHELL);
-    g_console_pid = console_pid;
     g_clock_pid = clock_pid;
 
     timer_init(OA_MK_TIMER_HZ);

@@ -133,6 +133,20 @@ methods:
       - 映射会同时设置 mmap 保留位
     errors: [OA_EINVAL]
 
+  - name: aspace_map_device
+    summary: 把一段 MMIO 物理页映射到用户地址空间，使用 Device-nGnRnE 属性。
+    inputs:
+      - { name: space, type: aspace }
+      - { name: va, type: "unsigned long" }
+      - { name: pa, type: "unsigned long" }
+      - { name: size, type: "unsigned long" }
+    output: i32
+    side_effects: none
+    invariants:
+      - va/pa/size 按页对齐
+      - 只映射设备页，不进入 PMM 引用计数
+    errors: [OA_EINVAL, OA_EBUSY]
+
   - name: aspace_unmap
     summary: 解除一段映射、释放物理页并清除 mmap 保留位。
     inputs:

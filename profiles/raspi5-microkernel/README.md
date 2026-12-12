@@ -31,6 +31,9 @@ ps
 exit
 ```
 
+`osa run --system raspi5-microkernel` 会自动向串口输入
+`help / echo shell input ok / ticks / ps`，并断言对应的 shell 输出。
+
 产物：
 
 ```text
@@ -81,7 +84,7 @@ microkernel (EL1)
   ├─ 定时抢占：timer + timer-arm-generic + gic-v2
   ├─ IPC：独立的 ipc 组件（ipc.v1）
   └─ 启动 5 个 EL0 任务
-       ├─ console  端点 1，拥有 debug 读写能力
+       ├─ console  端点 1，拥有 UART MMIO 页（0x48600000 -> 0x09000000）
        ├─ clock    端点 2，拥有 clock_get 能力
        ├─ init     持有 console/clock/shell 能力，发起 IPC
        ├─ worker   持有 console 能力，独立客户端
@@ -105,7 +108,7 @@ microkernel (EL1)
 用户态提供：
 
 - `mkuser`：IPC call/recv/reply、console RPC、clock RPC、yield/exit
-- `mk-console`：从 IPC 端点收写/读请求，调用内核 debug 能力输出和读取 UART
+- `mk-console`：直接读写映射到 0x48600000 的 PL011 MMIO，通过 IPC 提供 console write/read
 - `mk-clock`：提供 tick 查询和 sleep
 - `mk-init`：服务编排 demo，最后通过 IPC 启动 shell
 - `mk-worker`：独立客户端任务
@@ -117,7 +120,7 @@ v0.1 是 bring-up 版本，能力表是内核启动时写死的 bootstrap 策略
 
 | 任务 | 能力 |
 |---|---|
-| console | debug 读写、console 端点 |
+| console | UART MMIO 页、console 端点 |
 | clock | clock_get、clock 端点、console 端点（用于启动日志） |
 | init | console + clock + shell 端点 |
 | worker | console 端点 |

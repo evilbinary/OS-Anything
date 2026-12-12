@@ -31,6 +31,8 @@ int aspace_mmap_private(oa_aspace_t space, unsigned long va,
 unsigned long aspace_mmap_alloc(oa_aspace_t space, unsigned long pages);
 int aspace_map(oa_aspace_t space, unsigned long va, unsigned long pa,
                unsigned long size, unsigned long flags);
+int aspace_map_device(oa_aspace_t space, unsigned long va, unsigned long pa,
+                      unsigned long size);
 int aspace_unmap(oa_aspace_t space, unsigned long va, unsigned long size);
 int aspace_switch(oa_aspace_t space);
 int aspace_destroy(oa_aspace_t space);

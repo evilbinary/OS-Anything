@@ -42,14 +42,6 @@ long mk_syscall6(long nr, long a0, long a1, long a2, long a3, long a4,
     return x0;
 }
 
-long mk_debug_write(const char *buf, unsigned long len) {
-    return mk_syscall6(MK_SYS_DEBUG_WRITE, (long)buf, (long)len, 0, 0, 0, 0);
-}
-
-long mk_debug_read(char *ch) {
-    return mk_syscall6(MK_SYS_DEBUG_READ, (long)ch, 1, 0, 0, 0, 0);
-}
-
 long mk_ipc_call(int ep, mk_msg_t *msg) {
     long result;
     do {

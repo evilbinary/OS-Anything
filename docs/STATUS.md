@@ -91,7 +91,7 @@
 | boot components | `osa validate components/boot/*/component.yml` | boot-uefi / multiboot / uboot / opensbi / stm32 / arm64-virt 全部 valid |
 | microkernel plan | `osa plan profiles/raspi5-microkernel/system.yml` | `microkernel` + 独立 `ipc` + 14 个内核/驱动组件，family build=`firmware-image`，wiring=ipc |
 | microkernel build | `osa compose profiles/raspi5-microkernel/system.yml --build` | ARM64 `firmware.elf`，嵌入 console/clock/init/worker/shell 五个 EL0 ELF，built 16 |
-| microkernel QEMU | `osa run --system raspi5-microkernel` | 18/18 断言；console/clock 服务与 init/worker/shell 通过 IPC call/reply 运行，shell 支持 help/echo/ticks/sleep/ps/exit，ps 显示进程名 |
+| microkernel QEMU | `osa run --system raspi5-microkernel` | 22/22 断言；console 通过用户态 PL011 MMIO 驱动；shell 输入 help/echo/ticks/ps 自动验证，ps 显示进程名 |
 | unikernel plan | `osa compose profiles/learning-os-qemu/system.yml` | plan ok：sched + paging，target qemu |
 | unikernel build | 同上 `--build` | UEFI `BOOTX64.EFI`，built 2 |
 | unikernel QEMU | `sh image/run-qemu.sh` | sched + paging metrics 从串口输出 |
@@ -170,7 +170,7 @@ python -m osa explain --json
 
 - `compose --build` 产出的是 **sim bundle** + `sim.exe` 单入口 dispatcher，还不是单地址空间链接。
 - `family.build.kind=boot-image` 已支持 unikernel（UEFI combined）；monolithic 还没实现。
-- `microkernel` 已在 ARM64 QEMU virt 跑通最小闭环：`microkernel`（任务/地址空间/抢占）+ 独立 `ipc` 组件 + EL0 console/clock/init/worker/shell。console 仍通过内核 `debug_read/debug_write` 能力访问 UART，shell 输入经 console IPC；用户态 MMIO/IRQ 能力、能力派生/撤销、共享内存、异步 notification 和多核 SMP 还没实现；`ipc.v1` 已可替换实现。
+- `microkernel` 已在 ARM64 QEMU virt 跑通最小闭环：`microkernel`（任务/地址空间/抢占）+ 独立 `ipc` 组件 + EL0 console/clock/init/worker/shell。console 已改为用户态 PL011 MMIO 驱动（由内核映射 0x48600000），shell 输入经 console IPC；用户态 IRQ 通知、能力派生/撤销、共享内存、多消息队列和多核 SMP 还没实现；`ipc.v1` 已可替换实现。
 - 7 个 planned family（monolithic/exokernel/rtos/multikernel/hypervisor/wasm/distributed）只有契约；`vm-image`/`wasm-bundle`/`cluster-bundle` 还是占位。
 - `firmware-image` 已实现 ARM64 QEMU virt；STM32 仍然只有契约，`arm-none-eabi-gcc` 未安装。
 - `timer.v1` 核心已在 host 和 ARM64 QEMU 上验证；ARM generic timer 的 PPI 30 中断已接通，PIT / RISC-V timer 还没实现。

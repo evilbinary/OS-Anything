@@ -9,6 +9,7 @@ import json
 import os
 import signal
 import subprocess
+import time
 from pathlib import Path
 
 from . import util
@@ -39,7 +40,13 @@ def _kill_tree(proc: subprocess.Popen) -> None:
         proc.wait(timeout=5)
 
 
-def _run_script(script: Path, cwd: Path, timeout: int) -> str:
+def _run_script(
+    script: Path,
+    cwd: Path,
+    timeout: int,
+    stdin_text: str | None = None,
+    input_delay: float = 0.0,
+) -> str:
     if os.name == "nt":
         command = ["cmd", "/c", str(script)]
     else:
@@ -47,12 +54,18 @@ def _run_script(script: Path, cwd: Path, timeout: int) -> str:
     proc = subprocess.Popen(
         command,
         cwd=cwd,
-        stdin=subprocess.DEVNULL,
+        stdin=subprocess.PIPE if stdin_text else subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
         start_new_session=os.name != "nt",
     )
+    if stdin_text:
+        time.sleep(input_delay)
+        for line in stdin_text.splitlines():
+            proc.stdin.write(line + "\n")
+            proc.stdin.flush()
+            time.sleep(0.35)
     try:
         output, _ = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -142,7 +155,15 @@ def verify_image(image_dir: Path) -> dict:
         return util.fail("verify-image", "OA_NOT_FOUND", f"run script not found: {script}")
 
     timeout = int(verify.get("timeout") or 45)
-    output = _run_script(script, image_dir, timeout)
+    stdin_text = verify.get("input")
+    input_delay = float(verify.get("input_delay") or 3.0)
+    output = _run_script(
+        script,
+        image_dir,
+        timeout,
+        stdin_text=stdin_text if isinstance(stdin_text, str) and stdin_text else None,
+        input_delay=input_delay,
+    )
     log_path = image_dir / "verify-image.log"
     log_path.write_text(output, encoding="utf-8")
 
