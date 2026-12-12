@@ -5,7 +5,7 @@
 
 apiVersion: osa/v0
 kind: Component
-id: kernel-unikernel
+id: unikernel
 role: kernel
 version: 0.1.0
 status: experimental

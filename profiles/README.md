@@ -31,7 +31,7 @@ policy:
 
 - `learning-os`：sim + native/mainstream，组件 `sched` + `paging`
 - `learning-os-rust`：sim + rust，组件 `sched-rust` + `paging-rust`
-- `learning-os-qemu`：unikernel + native，组件 `kernel-unikernel` + `sched` + `paging`，目标 qemu
+- `learning-os-qemu`：unikernel + native，组件 `unikernel` + `sched` + `paging`，目标 qemu
 - `raspi5-microkernel`：microkernel + aarch64-none-elf，平台 `raspi5-qemu`，`microkernel` + console/clock/init/worker 四个 EL0 服务；`osa run --system raspi5-microkernel` 在 QEMU virt 上断言 9 条串口输出（详见 `profiles/raspi5-microkernel/README.md`）
 - `stm32f407`：baremetal + arm-none-eabi，平台 `stm32f407`，目标 metal（构建占位）
 - `xiaoai-lx04`：baremetal + aarch64-none-elf，平台 `xiaoai-lx04-qemu`，小米小爱触屏音箱 LX04 风格系统；组件集与 `raspi5-qemu` 基本相同（kernel 用 `kernel-posix`，CPU 用兼容入口 `cpu-arm64`），新增 `components/user/xiaoai` 语音助手 demo，启动计数写入 `/ext2/xiaoai.state`，`osa run --system xiaoai-lx04` 在 QEMU virt 上断言 19 条串口输出（详见 `profiles/xiaoai-lx04/README.md`）

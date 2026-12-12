@@ -7,16 +7,16 @@
 
 - 路径：`components/<role>/<id>/`；目录只负责分类，组件 id 全局唯一。
 - id 使用小写 kebab-case；基础实现用短名，例如 `kernel`、`cpu`、`pmm`、`ipc`、`process`。
-- 同一类实现有多个变体时用 `<base>-<variant>`，例如 `kernel-posix`、`kernel-unikernel`、`cpu-arm64`。
+- 同一类实现有多个变体时用 `<base>-<variant>`，例如 `kernel-posix`、`cpu-arm64`；完整内核实现可用短名词，例如 `kernel`、`unikernel`、`microkernel`。
 - 驱动用 `<protocol>-<platform>`，例如 `uart-pl011`、`gic-v3`、`sdhci-rk3568`、`timer-arm-generic-rk3568`。
-- 不要在 id 里重复 role：`components/kernel/microkernel` 而不是 `kernel-microkernel`。
+- 不要在 id 里重复 role：`components/kernel/microkernel` 而不是 `kernel-microkernel`，`components/kernel/unikernel` 而不是 `kernel-unikernel`。
 - Component 和 SystemFamily 是不同命名空间；`microkernel` 组件与 `microkernel` family 可以同名，语义也一致。
 
 ## 目录结构
 
 | 目录 | 数量 | 内容 |
 |---|---|---|
-| `components/kernel/` | 16 | `kernel` / `kernel-posix` / `kernel-unikernel` / `microkernel` / `ipc` / `timer` / `cpu` / `cpu-arm64` / `exception-arm64` / `irq` / `pmm` / `mmu-arm64` / `process` / `syscall` / `aspace-arm64` / `usercopy` |
+| `components/kernel/` | 16 | `kernel` / `kernel-posix` / `unikernel` / `microkernel` / `ipc` / `timer` / `cpu` / `cpu-arm64` / `exception-arm64` / `irq` / `pmm` / `mmu-arm64` / `process` / `syscall` / `aspace-arm64` / `usercopy` |
 | `components/boot/` | 7 | `boot-uefi` / `boot-multiboot` / `boot-uboot` / `boot-opensbi` / `boot-stm32` / `boot-arm64-virt` / `boot-rk3568` |
 | `components/runtime/` | 6 | `runtime-c` / `loader-elf` / `context-x86` / `context-arm64` / `context-riscv64` / `context-armv7m` |
 | `components/core/` | 4 | `sched` / `sched-rust` / `paging` / `paging-rust` |
@@ -28,7 +28,7 @@
 
 | 目录 | 放什么 | 不是 what |
 |---|---|---|
-| `components/kernel/` | 特权内核机制：`kernel`（最小 kernel.v1）、`kernel-posix`（POSIX kernel.v1）、`kernel-unikernel`（unikernel kernel.v1）、`microkernel`（kernel.v1）、`ipc`（ipc.v1，可替换的同步端点 IPC）、`timer`（timer.v1）、`cpu`（多架构 cpu.v1）、`cpu-arm64`（兼容 cpu.v1）、`exception-arm64`（exception.v1）、`irq`（irq.v1）、`pmm`（pmm.v1）、`mmu-arm64`（mmu.v1）、`process`（process.v1）、`syscall`（syscall.v1）、`aspace-arm64`（aspace.v1）、`usercopy`（usercopy.v1） | 不是可替换的教学策略 |
+| `components/kernel/` | 特权内核机制：`kernel`（最小 kernel.v1）、`kernel-posix`（POSIX kernel.v1）、`unikernel`（unikernel kernel.v1）、`microkernel`（kernel.v1）、`ipc`（ipc.v1，可替换的同步端点 IPC）、`timer`（timer.v1）、`cpu`（多架构 cpu.v1）、`cpu-arm64`（兼容 cpu.v1）、`exception-arm64`（exception.v1）、`irq`（irq.v1）、`pmm`（pmm.v1）、`mmu-arm64`（mmu.v1）、`process`（process.v1）、`syscall`（syscall.v1）、`aspace-arm64`（aspace.v1）、`usercopy`（usercopy.v1） | 不是可替换的教学策略 |
 | `components/core/` | 可替换、可教学的 OS 策略：`sched`、`paging`（及 Rust 版） | 不是内核本体，不实现 kernel.v1 |
 
 - `timer` 只产生 tick，`sched` 只决定下一个任务，职责不重复；
@@ -56,7 +56,7 @@
 | `boot-rk3568` | `boot/` | boot | RK3568 U-Boot payload / EL2→EL1 / boot_info |
 | `kernel` | `kernel/` | kernel | 通用最小内核：serial/irq/pmm/mmu/timer |
 | `kernel-posix` | `kernel/` | kernel | QEMU POSIX/shell 内核（原 baremetal main.c） |
-| `kernel-unikernel` | `kernel/` | kernel | unikernel sched+paging metrics 内核 |
+| `unikernel` | `kernel/` | kernel | unikernel sched+paging metrics 内核 |
 | `microkernel` | `kernel/` | kernel | ARM64 QEMU 微内核：EL0 任务、地址空间、定时抢占 |
 | `ipc` | `kernel/` | kernel | 同步端点 IPC：消息路由、端点能力、call/recv/reply、阻塞/唤醒；可替换 |
 | `timer` | `kernel/` | kernel | tick 核心；handler 绑定 sched + context |

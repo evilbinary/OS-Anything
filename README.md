@@ -217,7 +217,7 @@ OS-Anything/
 │     ├─ sim/               # 确定性教学 OS
 │     └─ microkernel/       # 真能力制微内核
 ├─ components/
-│  ├─ kernel/               # kernel / kernel-posix / kernel-unikernel / microkernel / ipc / timer / cpu / cpu-arm64 / exception-arm64 / irq / pmm / mmu-arm64 / process / syscall / aspace-arm64 / usercopy
+│  ├─ kernel/               # kernel / kernel-posix / unikernel / microkernel / ipc / timer / cpu / cpu-arm64 / exception-arm64 / irq / pmm / mmu-arm64 / process / syscall / aspace-arm64 / usercopy
 │  ├─ boot/                 # boot-uefi / multiboot / uboot / opensbi / stm32 / arm64-virt
 │  ├─ runtime/              # runtime-c / loader-elf / context-x86 / context-arm64 / ...
 │  ├─ core/                 # sched / paging（C + Rust，可教学）
@@ -270,7 +270,7 @@ Tutor 不强制线性；同一个系统可以逐层深入。
 - **3 个核心 family**：`sim`（stable）、`unikernel`（experimental）、`microkernel`（experimental）
 - **7 个 planned family**：`monolithic`、`exokernel`、`rtos`、`multikernel`、`hypervisor`、`wasm`、`distributed`；`baremetal` 已能构建 QEMU/metal 镜像
 - **4 个领域组件**：`sched`（C）、`sched-rust`（Rust）、`paging`（C）、`paging-rust`（Rust）
-- **kernel 版本**：`kernel`（最小 bring-up）、`kernel-posix`（QEMU POSIX/shell）、`kernel-unikernel`（sched+paging metrics）、`microkernel`（EL0 任务/地址空间/抢占）都实现同一 `kernel.v1`；family 模板不再写内核主体
+- **kernel 版本**：`kernel`（最小 bring-up）、`kernel-posix`（QEMU POSIX/shell）、`unikernel`（sched+paging metrics）、`microkernel`（EL0 任务/地址空间/抢占）都实现同一 `kernel.v1`；family 模板不再写内核主体
 - **可替换 IPC**：`ipc` 组件独立提供 `ipc.v1`（call/recv/reply、端点能力、阻塞/唤醒）；`microkernel` 只依赖接口和转发 syscall，后续可以换 IPC 实现
 - **7 个 boot 组件**：`boot-uefi`、`boot-multiboot`、`boot-uboot`、`boot-opensbi`、`boot-stm32`、`boot-arm64-virt`、`boot-rk3568`（`role: boot`）
 - **runtime-c**：freestanding C runtime（`role: runtime`）
