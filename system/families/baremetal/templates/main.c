@@ -40,6 +40,7 @@ static unsigned char g_smp_stacks[OA_SMP_CPUS][OA_SMP_STACK_SIZE]
 static volatile unsigned long g_smp_ready;
 static volatile unsigned long g_smp_gic;
 static volatile unsigned long g_smp_ipi;
+static volatile unsigned long g_smp_timer;
 
 static unsigned long psci_cpu_on(unsigned long target, unsigned long entry,
                                  unsigned long context) {
@@ -80,6 +81,12 @@ static void secondary_main(unsigned long cpu) {
     g_smp_ready = cpu + 1;
     __asm__ volatile("dsb sy" ::: "memory");
     intc_cpu_init();
+    intc_enable(30);
+    unsigned long freq;
+    __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(freq));
+    unsigned long interval = freq / 4UL;
+    __asm__ volatile("msr cntp_tval_el0, %0" :: "r"(interval));
+    __asm__ volatile("msr cntp_ctl_el0, %0" :: "r"(1UL));
     g_smp_gic = 1;
     __asm__ volatile("dsb sy" ::: "memory");
     __asm__ volatile("msr daifclr, #2" ::: "memory");
@@ -132,9 +139,20 @@ static int smp_start_secondaries(void) {
     }
     if (g_smp_ipi) {
         serial_puts("[oa] smp ipi ok\n");
+    } else {
+        serial_puts("[oa] smp ipi timeout\n");
+        return -1;
+    }
+    for (volatile unsigned long spin = 0; spin < 200000000UL; spin++) {
+        if (g_smp_timer) {
+            break;
+        }
+    }
+    if (g_smp_timer) {
+        serial_puts("[oa] smp timer ok\n");
         return 0;
     }
-    serial_puts("[oa] smp ipi timeout\n");
+    serial_puts("[oa] smp timer timeout\n");
     return -1;
 }
 #define OA_ARG_LEN 96
@@ -572,6 +590,13 @@ void *irq_entry(void *frame) {
         if (irq < 1020) {
             if (irq == 0) {
                 g_smp_ipi++;
+            } else if (irq == 30) {
+                g_smp_timer++;
+                unsigned long freq;
+                __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(freq));
+                unsigned long interval = freq / 4UL;
+                __asm__ volatile("msr cntp_tval_el0, %0" :: "r"(interval));
+                __asm__ volatile("msr cntp_ctl_el0, %0" :: "r"(1UL));
             }
             intc_eoi(irq);
         }

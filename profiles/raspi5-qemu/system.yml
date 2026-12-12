@@ -27,6 +27,7 @@ verify:
     - "[oa] smp cpu1 ready"
     - "[oa] smp gic ok"
     - "[oa] smp ipi ok"
+    - "[oa] smp timer ok"
     - "hello from posix"
     - "block capacity=196608"
     - "fat persist"
