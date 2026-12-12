@@ -994,12 +994,31 @@ static long posix_kill(long pid, long sig, long a2, long a3, long a4, long a5) {
     int current = (int)pid == process_current();
     int runnable = process_is_runnable((oa_pid_t)pid);
     int blocked = process_is_blocked((oa_pid_t)pid);
-    if (!current && !runnable && !blocked) {
+    int stopped = process_is_stopped((oa_pid_t)pid);
+    if (sig == 19) {
+        if (current) {
+            return -22;
+        }
+        if (runnable) {
+            return process_stop((oa_pid_t)pid);
+        }
+        return stopped ? 0 : -22;
+    }
+    if (sig == 18) {
+        if (current) {
+            return 0;
+        }
+        if (stopped) {
+            return process_continue((oa_pid_t)pid);
+        }
+        return (runnable || blocked) ? 0 : -22;
+    }
+    if (!current && !runnable && !blocked && !stopped) {
         return -22;
     }
     unsigned int bit = 1U << (sig - 1);
     unsigned long handler = g_sig_handlers[(int)pid][(int)sig];
-    if (sig != 9 && sig != 19 && handler > 1) {
+    if (sig != 9 && handler > 1) {
         g_sig_pending[(int)pid] |= bit;
         if (current) {
             return 0;
@@ -1014,7 +1033,7 @@ static long posix_kill(long pid, long sig, long a2, long a3, long a4, long a5) {
         }
         return 0;
     }
-    if (sig != 9 && sig != 19 && handler == 1) {
+    if (sig != 9 && handler == 1) {
         return 0;
     }
     if (current) {

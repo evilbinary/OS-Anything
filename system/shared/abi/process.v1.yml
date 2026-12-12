@@ -169,6 +169,29 @@ methods:
     output: i32
     side_effects: none
 
+  - name: process_is_stopped
+    summary: 判断 PID 是否处于 stopped 状态。
+    inputs:
+      - { name: pid, type: pid }
+    output: i32
+    side_effects: none
+
+  - name: process_stop
+    summary: 把 runnable 进程标记为 stopped，调度器不再选择它。
+    inputs:
+      - { name: pid, type: pid }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: process_continue
+    summary: 把 stopped 进程恢复为 runnable。
+    inputs:
+      - { name: pid, type: pid }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
   - name: process_wait
     summary: 非阻塞等待并回收：pid>0 等指定进程，pid=0 等任意已退出进程。
     inputs:

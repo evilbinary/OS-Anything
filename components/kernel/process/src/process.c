@@ -266,6 +266,31 @@ int process_is_blocked(oa_pid_t pid) {
            g_processes[pid].state == 2;
 }
 
+int process_is_stopped(oa_pid_t pid) {
+    return pid > 0 && pid < OA_PROCESS_MAX && g_processes[pid].used &&
+           g_processes[pid].state == 4;
+}
+
+int process_stop(oa_pid_t pid) {
+    if (pid <= 0 || pid >= OA_PROCESS_MAX || !g_processes[pid].used ||
+        g_processes[pid].state != 1) {
+        return -22;
+    }
+    g_processes[pid].state = 4;
+    g_processes[pid].waiting_for = 0;
+    return 0;
+}
+
+int process_continue(oa_pid_t pid) {
+    if (pid <= 0 || pid >= OA_PROCESS_MAX || !g_processes[pid].used) {
+        return -22;
+    }
+    if (g_processes[pid].state == 4) {
+        g_processes[pid].state = 1;
+    }
+    return 0;
+}
+
 static void reap(oa_pid_t pid) {
     if (pid <= 0 || pid >= OA_PROCESS_MAX) {
         return;

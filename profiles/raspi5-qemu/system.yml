@@ -76,10 +76,12 @@ verify:
     - "fork eintr -4 10"
     - "fork eintr exit 0 kill 0"
     - "fork blocked kill 0 -15"
+    - "fork stop 0 cont 0 code 0"
     - "fork dup 4 dup-data"
     - "fork dup2 dup2-ok"
     - "[1] started"
     - "[1] running"
+    - "[1] stopped"
     - "[1] done"
     - "fork cwd /"
     - "fork wait 0"
@@ -163,6 +165,9 @@ build:
         ls /ext2
         sleep 4 &
         jobs
+        stop 1
+        jobs
+        bg 1
         fg 1
 
 run:

@@ -14,6 +14,7 @@ static char *g_envp[] = {"PATH=/ext2", "HOME=/", 0};
 typedef struct {
     int used;
     int done;
+    int stopped;
     int count;
     int pids[4];
 } oa_job_t;
@@ -28,6 +29,7 @@ static int job_add(long *pids, int count) {
         if (!g_jobs[i].used) {
             g_jobs[i].used = 1;
             g_jobs[i].done = 0;
+            g_jobs[i].stopped = 0;
             g_jobs[i].count = count < 4 ? count : 4;
             for (int j = 0; j < g_jobs[i].count; j++) {
                 g_jobs[i].pids[j] = (int)pids[j];
@@ -78,7 +80,7 @@ static void job_list(void) {
         oa_puts("[");
         oa_put_num(i + 1);
         oa_puts("] ");
-        oa_puts(job->done ? "done" : "running");
+        oa_puts(job->done ? "done" : (job->stopped ? "stopped" : "running"));
         for (int j = 0; j < job->count; j++) {
             if (job->pids[j] > 0) {
                 oa_puts(" ");
@@ -95,6 +97,14 @@ static void job_fg(int id) {
         return;
     }
     oa_job_t *job = &g_jobs[id - 1];
+    if (job->stopped) {
+        for (int j = 0; j < job->count; j++) {
+            if (job->pids[j] > 0) {
+                oa_kill(job->pids[j], 18);
+            }
+        }
+        job->stopped = 0;
+    }
     if (!job->done) {
         for (int j = 0; j < job->count; j++) {
             if (job->pids[j] > 0) {
@@ -108,6 +118,48 @@ static void job_fg(int id) {
     oa_put_num(id);
     oa_puts("] done\n");
     job->used = 0;
+}
+
+static void job_stop(int id) {
+    if (id < 1 || id > SH_MAX_JOBS || !g_jobs[id - 1].used) {
+        oa_puts("stop: no such job\n");
+        return;
+    }
+    oa_job_t *job = &g_jobs[id - 1];
+    if (job->done) {
+        oa_puts("stop: job already done\n");
+        return;
+    }
+    for (int j = 0; j < job->count; j++) {
+        if (job->pids[j] > 0) {
+            oa_kill(job->pids[j], 19);
+        }
+    }
+    job->stopped = 1;
+    oa_puts("[");
+    oa_put_num(id);
+    oa_puts("] stopped\n");
+}
+
+static void job_bg(int id) {
+    if (id < 1 || id > SH_MAX_JOBS || !g_jobs[id - 1].used) {
+        oa_puts("bg: no such job\n");
+        return;
+    }
+    oa_job_t *job = &g_jobs[id - 1];
+    if (job->done) {
+        oa_puts("bg: job already done\n");
+        return;
+    }
+    for (int j = 0; j < job->count; j++) {
+        if (job->pids[j] > 0) {
+            oa_kill(job->pids[j], 18);
+        }
+    }
+    job->stopped = 0;
+    oa_puts("[");
+    oa_put_num(id);
+    oa_puts("] running\n");
 }
 
 static void list_dir(const char *path) {
@@ -465,7 +517,7 @@ static void execute_line(char *line) {
     argv[argc] = 0;
 
     if (oa_str_eq(argv[0], "help")) {
-        oa_puts("builtins: help echo pwd cd ls cat stat mkdir rm rmdir touch run exec pid jobs fg exit\n");
+        oa_puts("builtins: help echo pwd cd ls cat stat mkdir rm rmdir touch run exec pid jobs fg stop bg exit\n");
         oa_puts("external: commands resolve to /ext2/<name>\n");
         oa_puts("pipes: cmd1 | cmd2 (external commands)\n");
         oa_puts("background: cmd &\n");
@@ -622,6 +674,34 @@ static void execute_line(char *line) {
             return;
         }
         job_fg(id);
+        return;
+    }
+    if (oa_str_eq(argv[0], "stop")) {
+        int id = 0;
+        if (argc > 1) {
+            for (const char *p = argv[1]; *p >= '0' && *p <= '9'; p++) {
+                id = id * 10 + (*p - '0');
+            }
+        }
+        if (id <= 0) {
+            oa_puts("stop: usage stop <job>\n");
+            return;
+        }
+        job_stop(id);
+        return;
+    }
+    if (oa_str_eq(argv[0], "bg")) {
+        int id = 0;
+        if (argc > 1) {
+            for (const char *p = argv[1]; *p >= '0' && *p <= '9'; p++) {
+                id = id * 10 + (*p - '0');
+            }
+        }
+        if (id <= 0) {
+            oa_puts("bg: usage bg <job>\n");
+            return;
+        }
+        job_bg(id);
         return;
     }
     if (oa_str_eq(argv[0], "exec")) {

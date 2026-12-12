@@ -334,6 +334,27 @@ int main(int argc, char **argv, char **envp) {
     oa_puts(" ");
     oa_put_num(code);
     oa_puts("\n");
+    pid = oa_fork();
+    if (pid < 0) {
+        oa_puts("fork stop test failed\n");
+        return 1;
+    }
+    if (pid == 0) {
+        unsigned long sbegin = (unsigned long)oa_syscall(6, 0);
+        while ((unsigned long)oa_syscall(6, 0) - sbegin < 5) {
+        }
+        return 0;
+    }
+    long sk = oa_kill(pid, 19);
+    long ck = oa_kill(pid, 18);
+    code = oa_syscall(OA_SYS_WAIT, pid);
+    oa_puts("fork stop ");
+    oa_put_num(sk);
+    oa_puts(" cont ");
+    oa_put_num(ck);
+    oa_puts(" code ");
+    oa_put_num(code);
+    oa_puts("\n");
     long dfd = oa_syscall3(OA_SYS_OPEN, (long)"/dup.txt",
                            OA_O_CREAT | OA_O_TRUNC | OA_O_WRONLY, 0);
     if (dfd >= 0) {
