@@ -35,7 +35,3 @@ implementations:
   default:
     source: src/gic_v3.c
     description: GICv3 distributor + redistributor + ICC 系统寄存器接口
-
-build:
-  arm64:
-    include: [include]
