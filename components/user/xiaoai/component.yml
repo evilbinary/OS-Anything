@@ -1,0 +1,31 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-12
+
+apiVersion: osa/v0
+kind: Component
+id: xiaoai
+role: app
+version: 0.1.0
+status: experimental
+description: "小米小爱触屏音箱 LX04 风格语音助手：演示唤醒、天气、音乐、智能家居、状态查询和 ext2 启动计数。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+implementations:
+  default:
+    source: src/xiaoai.c
+    description: AArch64 EL0 小爱助手 demo + 交互 REPL
+
+build:
+  user:
+    include: [../userlib/include]

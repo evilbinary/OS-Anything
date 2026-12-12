@@ -212,7 +212,7 @@ OS-Anything/
 ├─ toolchains/              # native / mainstream / rust(预留)
 ├─ system/
 │  ├─ shared/               # abi / libs / drivers / tools
-│  ├─ platforms/            # qemu / thinkpad / rpi5 / visionfive2 / stm32f407 / raspi5-qemu
+│  ├─ platforms/            # qemu / thinkpad / rpi5 / visionfive2 / stm32f407 / raspi5-qemu / xiaoai-lx04-qemu
 │  └─ families/
 │     ├─ sim/               # 确定性教学 OS
 │     └─ microkernel/       # 真能力制微内核
@@ -229,7 +229,8 @@ OS-Anything/
 │  ├─ learning-os-rust/     # sim + Rust
 │  ├─ learning-os-qemu/     # unikernel x86_64 + qemu
 │  ├─ stm32f407/            # baremetal + stm32
-│  └─ raspi5-qemu/          # unikernel arm64 + timer + context
+│  ├─ raspi5-qemu/          # unikernel arm64 + timer + context
+│  └─ xiaoai-lx04/          # 小爱触屏音箱 LX04 风格：QEMU virt + 语音助手 demo
 ├─ harness/
 │  ├─ osa/                  # Python 包：cli / repl / backend / teach
 │  └─ tests/
@@ -277,7 +278,8 @@ Tutor 不强制线性；同一个系统可以逐层深入。
 - **EL0 / SVC / process**：shell ELF 加载到 0x48000000；用户 `.data/.bss` 加载到 0x48500000 数据块；`process.v1` 有 per-PID 内核栈和独立地址空间，定时器 IRQ 抢占，支持 `spawn`/`execve`/`fork`/`wait`/`exit`/`mmap`/`kill`（含 self-kill、SIGPIPE、用户 handler/sigreturn、SIGSTOP/SIGCONT）和孤儿自动回收；`spawn` 从 ext2 读取 ELF 并传递 `argc/argv/envp`，`fork` 使用 COW，四类用户区域按需分页
 - **serial / syscall**：`uart-pl011` 提供 `serial.v1` 输入/输出；`syscall` 组件提供 SVC 分发表
 - **shell / exec**：`components/user/sh` 作为 PID 1 启动，执行 `/ext2/boot.sh`，可按名字从 `/ext2` 加载程序并传参；支持 `cmd1 | cmd2` 管道、`cmd &` 后台作业、`jobs`/`fg`/`stop`/`bg`、`<`/`>`/`2>` 重定向；`/ext2/interactive` 存在时进入交互 `oa>` shell
-- **user components**：`components/user/userlib` 提供 EL0 syscall/libc 与 `crt0.S`/`user.ld`；`sh`、`args`、`hello`、`echo`、`cat`、`forktest`、`sleep` 是用户态 app 组件
+- **user components**：`components/user/userlib` 提供 EL0 syscall/libc 与 `crt0.S`/`user.ld`；`sh`、`args`、`hello`、`echo`、`cat`、`forktest`、`sleep`、`xiaoai` 是用户态 app 组件
+- **xiaoai-lx04**：小爱触屏音箱 LX04 风格系统；`osa run --system xiaoai-lx04` 在 QEMU virt 上跑语音助手 demo，启动计数写入 `/ext2/xiaoai.state`，断言 18 条串口输出
 - **aspace / posix / vfs / oafs**：`aspace-arm64` 已实现 per-process TTBR0 + 按需加载的 4 KiB 代码页 + W^X + 按需分页的 4 KiB 栈/数据/mmap 页 + mmap VA 保留/复用/mprotect/文件映射（只读按需缺页/私有 COW/SHARED 写回/msync）+ 页级 COW；用户 `.data/.bss` 位于数据块；`posix-core` 已实现 `open/read/close/write/lseek/mkdir/unlink/rmdir/stat/fstat/getdents/chdir/getcwd/wait/wait_nohang/mmap/munmap/mprotect/msync/kill/sigaction/sigreturn/sigprocmask/dup/dup2/getpid/spawn/execve/pipe/fork/exit`；`vfs` 是可写 ramfs 树（per-process 路径 cwd/fd、目录、相对路径、O_CREAT/O_TRUNC/O_APPEND、seek/stat/fstat/readdir/rmdir、跨进程 `vfs_dup`、32 页文件页缓存）；`oafs` 把 VFS 快照持久化到 `disk.img`，可写 OA-FS v2 挂到 `/mnt`，可写 FAT32 挂到 `/fat`，可写 ext2 挂到 `/ext2`；`usercopy` 校验用户指针，EL0 fault 只杀当前进程
 - **1 条链路**：`init → build → verify → status → hint → diff → explain`
 - **compose**：校验 + plan + lock；`--build` 产出 sim bundle（每组件 default 实现）
@@ -316,6 +318,9 @@ osa explain
 # 一条命令跑一个系统：compose --build + verify（sim 跑 teaching suites，image 跑 QEMU 断言）
 osa run --system learning-os
 osa run --system raspi5-qemu
+
+# 交互式跑 image 系统：构建后把 QEMU 接到当前终端（跳过自动 verify）
+osa run --system xiaoai-lx04 --interactive
 
 # 全仓库：校验所有契约，再构建并验证所有 host/qemu profile（metal 目标跳过）
 osa run --all
@@ -369,6 +374,7 @@ osa compare out/learning-os/0.1.0/host/sim out/learning-os-rust/0.1.0/host/sim \
 
 ## 文档
 
+- [产品 → OS 示例](examples/06-product-to-os/README.md)
 - [架构](docs/ARCHITECTURE.md)
 - [端到端流程](docs/FLOW.md)
 - [同类项目对照](docs/RELATED.md)

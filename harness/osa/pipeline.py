@@ -76,10 +76,12 @@ def run_profile(
     system_path: Path,
     do_build: bool = True,
     do_verify: bool = True,
+    interactive: bool = False,
 ) -> dict:
     system_path = Path(system_path)
     system = util.load_yaml(system_path)
     name = (system.get("metadata") or {}).get("name") or system_path.parent.name
+    version = (system.get("metadata") or {}).get("version") or "0.0.0"
     target = system.get("target")
 
     compose_result = compose_mod.compose(
@@ -107,6 +109,70 @@ def run_profile(
             stages,
             compose_result.get("error"),
         )
+
+    if interactive:
+        build = (compose_result.get("data") or {}).get("build") or {}
+        artifact = _artifact(build) if isinstance(build, dict) else None
+        if artifact is None:
+            image_dir = root / "out" / name / version / str(target) / "image"
+            if (image_dir / "manifest.yml").is_file():
+                artifact = ("image", image_dir)
+        if artifact is None:
+            message = (
+                "interactive run needs a built image; "
+                f"no artifact found for {name}@{version} ({target})"
+            )
+            checks.append({"id": "interactive", "ok": False, "message": message})
+            return _result(
+                name,
+                system_path,
+                target,
+                checks,
+                stages,
+                {
+                    "code": "OA_NOT_BUILT",
+                    "message": message,
+                    "fix": "drop --no-build, or run `osa compose <system.yml> --build` first",
+                },
+            )
+        kind, path = artifact
+        if kind != "image":
+            message = f"interactive run currently supports image systems only; {name} built a {kind} bundle"
+            checks.append({"id": "interactive", "ok": False, "message": message})
+            return _result(
+                name,
+                system_path,
+                target,
+                checks,
+                stages,
+                {
+                    "code": "OA_INVALID",
+                    "message": message,
+                    "fix": "use the sim bundle launcher for host systems",
+                },
+            )
+        run_result = image_verifier.run_interactive(path)
+        stages["interactive"] = run_result
+        run_data = run_result.get("data") or {}
+        checks.append(
+            {
+                "id": "interactive",
+                "ok": bool(run_result.get("ok")),
+                "message": run_data.get("summary")
+                or (run_result.get("error") or {}).get("message", ""),
+                "artifact": str(path),
+            }
+        )
+        if not run_result.get("ok"):
+            return _result(
+                name,
+                system_path,
+                target,
+                checks,
+                stages,
+                run_result.get("error"),
+            )
+        return _result(name, system_path, target, checks, stages, None)
 
     if do_build and do_verify:
         build = (compose_result.get("data") or {}).get("build") or {}

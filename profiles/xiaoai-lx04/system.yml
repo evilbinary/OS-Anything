@@ -1,0 +1,126 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-12
+
+apiVersion: osa/v0
+kind: System
+metadata:
+  name: xiaoai-lx04
+  version: 0.1.0
+  channel: edge
+  description: "小米小爱触屏音箱 LX04 风格系统：ARM64 语音助手 + ext2 持久化 + oa> shell。QEMU virt 上模拟 4 英寸触屏、麦克风阵列和扬声器。"
+  author: "evilbinary <rootntsd@gmail.com>"
+  license: Apache-2.0
+
+family: baremetal@0.1
+target: qemu
+platform: xiaoai-lx04-qemu
+toolchain: aarch64-none-elf
+
+hardware:
+  model: LX04
+  product: 小米小爱触屏音箱
+  soc: MediaTek MT8167A
+  cpu: 4x Cortex-A35
+  ram: 1GiB
+  storage: 4GiB eMMC
+  display: 3.97in 800x480 touch
+  audio: microphone array + speaker
+  wireless: Wi-Fi 2.4/5 GHz + Bluetooth
+  note: "QEMU 没有 LX04 机器模型；本 profile 在 virt 上复刻其软件形态，不是可刷入真机的固件。"
+
+verify:
+  kind: image
+  timeout: 45
+  expect:
+    - "[oa] arm64 virt kernel"
+    - "[oa] block capacity=8388608"
+    - "[sh] OS-Anything shell"
+    - "[xiaoai] Xiao Ai LX04 system 0.1.0"
+    - "[xiaoai] soc MT8167A"
+    - "[xiaoai] display 3.97in 800x480 touch"
+    - "[xiaoai] audio mic-array speaker"
+    - "[xiaoai] network wifi-2.4/5g bt"
+    - "[xiaoai] storage: boot counter ok"
+    - "[xiaoai] wake word: 小爱同学"
+    - "[xiaoai] weather ok"
+    - "[xiaoai] music ok"
+    - "[xiaoai] home ok"
+    - "[xiaoai] time ok"
+    - "[xiaoai] demo done"
+    - "[xiaoai] status model=LX04"
+    - "[sh] ready"
+    - "oa>"
+
+components:
+  cpu: cpu-arm64@0.1.0
+  serial: uart-pl011@0.1.0
+  pmm: pmm@0.1.0
+  mmu: mmu-arm64@0.1.0
+  aspace: aspace-arm64@0.1.0
+  loader: loader-elf@0.1.0
+  process: process@0.1.0
+  syscall: syscall@0.1.0
+  usercopy: usercopy@0.1.0
+  posix: posix-core@0.1.0
+  vfs: vfs@0.1.0
+  oafs: oafs@0.1.0
+  block: virtio-blk@0.1.0
+  fat32: fat32@0.1.0
+  ext2: ext2@0.1.0
+  sched: sched@0.1.0
+  timer: timer@0.1.0
+  exception: exception-arm64@0.1.0
+  context: context-arm64@0.1.0
+  irq: irq@0.1.0
+  intc: gic-v2@0.1.0
+  timerh: timer-arm-generic@0.1.0
+
+policy:
+  network: planned
+  microphone: allow
+  speaker: allow
+  display: planned
+  files:
+    - path: /ext2/xiaoai.state
+      mode: rw
+    - path: /ext2/boot.sh
+      mode: ro
+
+build:
+  reproducible: true
+  user_ld: components/user/userlib/user.ld
+  user_crt0: components/user/userlib/crt0.S
+  user_include: [components/user/userlib/include]
+  user_libs: [userlib]
+  user_apps:
+    - { id: init, source: components/user/sh/src/sh.c, embed: true }
+    - { id: xiaoai, source: components/user/xiaoai/src/xiaoai.c }
+  user_files:
+    - { path: sh, app: init }
+    - { path: xiaoai, app: xiaoai }
+    - path: boot.sh
+      text: |
+        xiaoai demo
+        xiaoai status
+        echo xiaoai shell ready
+
+run:
+  machine: "virt,gic-version=2"
+  cpu: cortex-a35
+  memory: 1G
+  kernel: firmware.elf
+  serial: stdio
+  display: none
+  disks:
+    - id: blk
+      file: disk.img
+      size: 4G
+      interface: virtio
+      cache: writethrough
+      formats:
+        - { type: ext2, lba: 114688 }
+  extra_args:
+    - "-global"
+    - "virtio-mmio.force-legacy=false"

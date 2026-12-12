@@ -48,6 +48,57 @@ def _run_script(script: Path, cwd: Path, timeout: int) -> str:
     return output or ""
 
 
+def _run_command(script: Path) -> list[str]:
+    if os.name == "nt":
+        return ["cmd", "/c", str(script)]
+    return ["sh", str(script)]
+
+
+def run_interactive(image_dir: Path) -> dict:
+    """Build image session that keeps the caller's terminal attached.
+
+    Unlike verify_image(), this does not capture QEMU output and does not
+    impose a verification timeout. The generated run script uses
+    ``-serial mon:stdio`` so the QEMU escape sequence (Ctrl-A x) can quit.
+    """
+    image_dir = Path(image_dir).resolve()
+    manifest_path = image_dir / "manifest.yml"
+    if not manifest_path.is_file():
+        return util.fail(
+            "run", "OA_NOT_FOUND", f"manifest not found: {manifest_path}"
+        )
+
+    manifest = util.load_yaml(manifest_path)
+    script_name = manifest.get("run") or "run-qemu.sh"
+    script = image_dir / str(script_name).replace("\\", "/")
+    if not script.is_file():
+        return util.fail("run", "OA_NOT_FOUND", f"run script not found: {script}")
+
+    try:
+        code = subprocess.run(_run_command(script), cwd=image_dir).returncode
+    except KeyboardInterrupt:
+        code = 130
+
+    data = {
+        "summary": f"interactive image session ended (exit {code})",
+        "code": code,
+        "image_dir": str(image_dir),
+        "run": str(script),
+    }
+    if code == 0:
+        return util.envelope(True, "run", data=data)
+    return util.envelope(
+        False,
+        "run",
+        data=data,
+        error={
+            "code": "OA_RUN_FAILED",
+            "message": f"interactive image session ended with exit code {code}",
+            "fix": "run the image script directly to see the shell exit status",
+        },
+    )
+
+
 def verify_image(image_dir: Path) -> dict:
     image_dir = Path(image_dir).resolve()
     manifest_path = image_dir / "manifest.yml"

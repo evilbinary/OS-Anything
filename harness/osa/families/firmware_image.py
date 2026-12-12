@@ -202,6 +202,9 @@ def _write_run_scripts(image_dir: Path, qemu: str, run_cfg: dict) -> str:
     memory = run_cfg.get("memory", "1G")
     kernel = run_cfg.get("kernel", "firmware.elf")
     serial = run_cfg.get("serial", "stdio")
+    # mon:stdio keeps QEMU's Ctrl-A escape (Ctrl-A x to quit) available for
+    # interactive sessions; automated verification does not send Ctrl-A.
+    serial_arg = "mon:stdio" if serial == "stdio" else serial
     display = run_cfg.get("display", "none")
     extra = " ".join(run_cfg.get("extra_args") or [])
     sh_disks = _disk_args(run_cfg, "$DIR/")
@@ -217,7 +220,7 @@ def _write_run_scripts(image_dir: Path, qemu: str, run_cfg: dict) -> str:
         "fi\n"
         f'exec "{qemu_s}" -M {machine} -cpu {cpu} -m {memory} \\\n'
         f'  -kernel "$DIR/{kernel}" \\\n'
-        f"  {sh_disks} -serial {serial} -display {display} -no-reboot"
+        f"  {sh_disks} -serial {serial_arg} -display {display} -no-reboot"
         + (f" {extra}" if extra else "")
         + "\n",
         encoding="utf-8",
@@ -227,7 +230,7 @@ def _write_run_scripts(image_dir: Path, qemu: str, run_cfg: dict) -> str:
         "@echo off\r\n"
         f'"{qemu}" -M {machine} -cpu {cpu} -m {memory} '
         f'-kernel "%~dp0{kernel}" '
-        f"{cmd_disks} -serial {serial} -display {display} -no-reboot"
+        f"{cmd_disks} -serial {serial_arg} -display {display} -no-reboot"
         + (f" {extra}" if extra else "")
         + "\r\n",
         encoding="utf-8",

@@ -395,6 +395,12 @@ def build_cmd(project_dir: Path | None, as_json: bool) -> None:
 @click.option("--all", "all_systems", is_flag=True, help="validate all contracts and run every host/qemu profile")
 @click.option("--build/--no-build", "do_build", default=True, show_default=True)
 @click.option("--verify/--no-verify", "do_verify", default=True, show_default=True, help="verify built systems")
+@click.option(
+    "--interactive",
+    "-i",
+    is_flag=True,
+    help="with --system: build an image then attach QEMU to the terminal (skips verify)",
+)
 @click.option("--json", "as_json", is_flag=True)
 @click.argument("args", nargs=-1, type=click.UNPROCESSED)
 def run_cmd(
@@ -403,6 +409,7 @@ def run_cmd(
     all_systems: bool,
     do_build: bool,
     do_verify: bool,
+    interactive: bool,
     as_json: bool,
     args: tuple[str, ...],
 ) -> None:
@@ -412,6 +419,10 @@ def run_cmd(
                 raise RuntimeError("--dir cannot be combined with --system/--all")
             if all_systems and system_target:
                 raise RuntimeError("--system and --all are mutually exclusive")
+            if interactive and all_systems:
+                raise RuntimeError("--interactive cannot be combined with --all")
+            if interactive and not system_target:
+                raise RuntimeError("--interactive requires --system <profile>")
             if args:
                 raise RuntimeError("program arguments are only valid for teaching project runs")
             root = util.repo_root()
@@ -419,8 +430,18 @@ def run_cmd(
                 result = pipeline.run_all(root, do_build=do_build, do_verify=do_verify)
             else:
                 profile = pipeline.resolve_profile(root, system_target)
+                if interactive and not as_json:
+                    print(
+                        f"[osa] building {system_target} and attaching QEMU; "
+                        "quit with Ctrl-A x",
+                        file=sys.stderr,
+                    )
                 result = pipeline.run_profile(
-                    root, profile, do_build=do_build, do_verify=do_verify
+                    root,
+                    profile,
+                    do_build=do_build,
+                    do_verify=do_verify,
+                    interactive=interactive,
                 )
             _finish(result, as_json)
             return

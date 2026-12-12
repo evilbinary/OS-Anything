@@ -154,16 +154,22 @@ void oa_put_num(long value) {
 
 long oa_read_line(char *buf, int max) {
     int len = 0;
+    static int swallow_lf = 0;
     for (;;) {
         char c = 0;
         long n = oa_syscall3(OA_SYS_READ, 0, (long)&c, 1);
         if (n <= 0) {
             continue;
         }
-        if (c == '\r') {
+        if (c == '\n' && swallow_lf) {
+            swallow_lf = 0;
             continue;
         }
-        if (c == '\n') {
+        swallow_lf = 0;
+        if (c == '\r') {
+            swallow_lf = 1;
+        }
+        if (c == '\r' || c == '\n') {
             oa_write(1, "\n", 1);
             buf[len] = 0;
             return len;

@@ -1,0 +1,43 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-12
+
+apiVersion: osa/v0
+kind: Platform
+id: xiaoai-lx04-qemu
+version: 0.1.0
+description: "小米小爱触屏音箱 LX04 风格平台：MT8167A 级 ARM64、1 GiB RAM、4 GiB eMMC、3.97 英寸触摸屏、麦克风阵列和扬声器；QEMU virt 复刻串口、GICv2、generic timer 和 virtio-blk。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+arch: arm64
+firmware: baremetal
+boot: boot-arm64-virt
+acpi: false
+dtb: true
+cpu:
+  model: cortex-a35
+  cores: 4
+  clock: 1.5GHz
+memory:
+  default: 1GiB
+  emmc: 4GiB
+devices:
+  - match: mmio:0x09000000
+    driver: uart-pl011
+    note: QEMU virt PL011 UART，LX04 调试串口的替身
+  - match: mmio:0x08000000
+    driver: gic-v2
+    note: GICv2 distributor
+  - match: dt:arm,armv8-timer
+    driver: timer-arm-generic
+    note: ARM generic timer / PPI 30
+  - match: mmio:0x0a000000
+    driver: virtio-blk
+    note: QEMU virtio-mmio 块设备，模拟 4 GiB eMMC
+  - match: dt:panel,lx04
+    note: 3.97 英寸 800x480 触摸屏；display/input 驱动仍为 planned
+  - match: dt:audio,lx04
+    note: 麦克风阵列 + 扬声器；audio 驱动仍为 planned
+  - match: dt:wifi,lx04
+    note: Wi-Fi 2.4/5 GHz + 蓝牙；net 驱动仍为 planned

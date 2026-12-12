@@ -9,6 +9,7 @@
 - 构建/运行/验证：在 `sim`、`qemu`、`metal` 上跑
 - 给提示：按层级给 nudge / concept / pseudocode，不直接给答案
 - 组装系统：把多个 seed + family 拼成一个 OS
+- 从产品生成系统：用户只给产品名/型号时，按 `examples/06-product-to-os/README.md` 调研硬件、映射平台、生成 profile 并验证
 - 解释：通过后解释为什么，失败时指出概念缺口
 
 ## 何时使用
@@ -18,7 +19,9 @@
 | “我想学调度 / 页面置换 / 文件系统” | `osa seeds` → `osa init <seed>` |
 | “帮我看看这个 seed 为什么不过” | `osa status --json` → `osa verify --json` → `osa hint` |
 | “把调度和分页拼成一个 OS” | `osa compose <profile> --build` |
+| “给我生成 XX 电子产品的 OS” | 先读 `examples/06-product-to-os/README.md`，再按产品→platform→profile→verify 的流程生成 |
 | “一条命令构建并跑通这个系统” | `osa run --system <profile>` |
+| “构建后交互式跑 image 系统” | `osa run --system <profile> --interactive` |
 | “全仓库回归” | `osa run --all` |
 | “跑一下构建好的系统” | `osa run-system <sim-dir>` |
 | “验证一下构建好的系统” | `osa verify-system <sim-dir>` |
@@ -86,4 +89,6 @@ osa compose profiles/learning-os/system.yml --build --implementation baseline --
 osa compare out/learning-os/0.1.0/host/sim-baseline out/learning-os/0.1.0/host/sim --component sched --workload bursty --json
 osa run-system out/learning-os/0.1.0/host/sim --json
 osa verify-system out/learning-os/0.1.0/host/sim --json
+osa run --system xiaoai-lx04 --json
+osa run --system xiaoai-lx04 --interactive
 ```
