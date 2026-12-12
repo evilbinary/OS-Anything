@@ -499,11 +499,18 @@ def build(
     log: list[str] = []
     objects: list[Path] = []
 
-    build_cfg = system.get("build") or {}
+    build_cfg = dict(family.get("build") or {})
+    build_cfg.update(system.get("build") or {})
     user_images: dict[str, bytes] = {}
     user_includes: list[Path] = [
         root / inc for inc in build_cfg.get("user_include") or []
     ]
+    user_crt0_path: Path | None = None
+    user_ld_path: Path | None = None
+    if build_cfg.get("user_crt0"):
+        user_crt0_path = root / build_cfg["user_crt0"]
+    if build_cfg.get("user_ld"):
+        user_ld_path = root / build_cfg["user_ld"]
     lib_objects: list[Path] = []
     _report(progress, 2, "编译用户态库")
     user_libs = build_cfg.get("user_libs") or []
@@ -516,6 +523,10 @@ def build(
         if not impl:
             return _error(f"user lib {lib_id} has no default implementation")
         lib_user = impl.get("user") or {}
+        if user_crt0_path is None and lib_user.get("crt0"):
+            user_crt0_path = lib_dir / lib_user["crt0"]
+        if user_ld_path is None and lib_user.get("linker"):
+            user_ld_path = lib_dir / lib_user["linker"]
         lib_includes = [lib_dir / inc for inc in lib_user.get("include") or []]
         lib_includes.extend(_default_include(lib_dir))
         user_includes.extend(lib_includes)
@@ -562,9 +573,8 @@ def build(
             )
 
     crt0_obj = None
-    user_crt0 = build_cfg.get("user_crt0")
-    if user_crt0:
-        crt0_src = root / user_crt0
+    if user_crt0_path is not None:
+        crt0_src = user_crt0_path
         if not crt0_src.is_file():
             return _error(f"user crt0 not found: {crt0_src}")
         crt0_obj = build_dir / "user-crt0.o"
@@ -604,9 +614,8 @@ def build(
             user_link = [rust_lld, "-flavor", "gnu"]
         else:
             user_link = [lld]
-        user_ld = build_cfg.get("user_ld")
-        if user_ld:
-            user_link += ["-T", str(root / user_ld)]
+        if user_ld_path is not None:
+            user_link += ["-T", str(user_ld_path)]
         else:
             user_link += ["-Ttext=0x48000000", "-e", "_start"]
         if crt0_obj:

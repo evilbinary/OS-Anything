@@ -46,6 +46,7 @@ toolchains: [arm-none-eabi, aarch64-none-elf]
 build:
   kind: firmware-image
   runtime: runtime-c
+  user_libs: [userlib]
   topology: combined
   wiring: function-call
 

@@ -83,6 +83,11 @@ properties:
       runtime:
         type: string
         description: 可复用 runtime component id，例如 runtime-c。
+      user_libs:
+        type: array
+        description: 该 family 默认链接的用户态库组件。
+        items:
+          type: string
       wiring:
         enum:
           - function-call

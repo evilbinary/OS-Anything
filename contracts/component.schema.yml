@@ -26,6 +26,8 @@ $defs:
           type: string
       linker:
         type: string
+      crt0:
+        type: string
       implementation_slot:
         type: string
       kind:

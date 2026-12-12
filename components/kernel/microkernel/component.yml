@@ -16,7 +16,7 @@ language: c
 targets: [qemu]
 toolchains: [aarch64-none-elf]
 
-provides: [kernel.v1]
+provides: [kernel.v1, task-factory.v1]
 requires:
   - cpu.v1
   - serial.v1
@@ -29,6 +29,7 @@ requires:
   - loader.v1
   - process.v1
   - syscall.v1
+  - mk.syscall.v1
   - timer.v1
   - ipc.v1
   - usercopy.v1
@@ -40,4 +41,4 @@ implementations:
     source: src/kernel.c
     description: 微内核主体 + 用户态服务加载
     arm64:
-      include: [../kernel/include]
+      include: [../kernel/include, ../../services/syscall-mk/include]

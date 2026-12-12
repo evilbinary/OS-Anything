@@ -65,7 +65,7 @@ components:
   process: process@0.1.0
   syscall: syscall@0.1.0
   usercopy: usercopy@0.1.0
-  posix: posix-core@0.1.0
+  posix: syscall-posix@0.1.0
   vfs: vfs@0.1.0
   oafs: oafs@0.1.0
   block: virtio-blk@0.1.0
@@ -92,10 +92,6 @@ policy:
 
 build:
   reproducible: true
-  user_ld: components/user/userlib/user.ld
-  user_crt0: components/user/userlib/crt0.S
-  user_include: [components/user/userlib/include]
-  user_libs: [userlib]
   user_apps:
     - { id: init, component: sh, embed: true }
     - xiaoai

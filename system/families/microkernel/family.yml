@@ -27,6 +27,8 @@ interfaces:
   loader: loader.v1
   process: process.v1
   syscall: syscall.v1
+  mk-syscall: mk.syscall.v1
+  task-factory: task-factory.v1
   usercopy: usercopy.v1
   exception: exception.v1
   irq: irq.v1
@@ -39,6 +41,7 @@ build:
   kind: firmware-image
   boot: boot-arm64-virt
   runtime: runtime-c
+  user_libs: [mkuser]
   topology: combined
   wiring: ipc
 

@@ -26,6 +26,7 @@
 #include "process.h"
 #include "string.h"
 #include "syscall.h"
+#include "syscall_mk.h"
 #include "timer.h"
 #include "usercopy.h"
 
@@ -64,7 +65,6 @@ static const mk_image_t g_images[] = {
 };
 
 static int g_console_pid;
-static int g_clock_pid;
 
 static void uart_irq(unsigned int irq, void *arg) {
     (void)irq;
@@ -80,215 +80,6 @@ static const mk_image_t *find_image(const char *name) {
             return &g_images[i];
         }
     }
-    return 0;
-}
-
-static void switch_to(int pid) {
-    process_set_current(pid);
-    aspace_switch(process_aspace(pid));
-    syscall_set_switch_frame(process_frame(pid));
-}
-
-static void *task_exit_current(int code) {
-    int pid = process_current();
-    oa_aspace_t space = pid > 0 ? process_aspace(pid) : 0;
-    serial_puts("[oa] task exit pid=");
-    serial_putu((unsigned long long)pid);
-    serial_puts(" code=");
-    serial_putu((unsigned long long)(unsigned int)code);
-    serial_putc('\n');
-    if (pid > 0) {
-        ipc_release(pid);
-        process_exit(pid, code);
-    }
-    int next = pid > 0 ? process_next_runnable(pid) : 0;
-    if (next <= 0) {
-        serial_puts("[oa] microkernel: all clients done\n");
-        cpu_halt();
-    }
-    process_set_current(next);
-    aspace_switch(process_aspace(next));
-    if (space) {
-        aspace_destroy(space);
-    }
-    process_reap_orphans();
-    return process_frame(next);
-}
-
-static int append_str(char *buf, int pos, int max, const char *text) {
-    while (*text && pos < max) {
-        buf[pos++] = *text++;
-    }
-    return pos;
-}
-
-static int append_num(char *buf, int pos, int max, unsigned long value) {
-    char tmp[20];
-    int n = 0;
-    if (value == 0) {
-        tmp[n++] = '0';
-    }
-    while (value > 0) {
-        tmp[n++] = (char)('0' + (value % 10));
-        value /= 10;
-    }
-    while (n > 0 && pos < max) {
-        buf[pos++] = tmp[--n];
-    }
-    return pos;
-}
-
-static const char *process_state_name(int state) {
-    if (state == 1) {
-        return "runnable";
-    }
-    if (state == 2) {
-        return "blocked";
-    }
-    if (state == 3) {
-        return "dead";
-    }
-    return "unknown";
-}
-
-static long sys_task_info(long ptr, long len, long a2, long a3, long a4,
-                          long a5) {
-    (void)a2;
-    (void)a3;
-    (void)a4;
-    (void)a5;
-    if (len <= 0 || len > 512 ||
-        !user_range_ok((const void *)ptr, (unsigned long)len)) {
-        return -22;
-    }
-    char out[256];
-    int pos = 0;
-    for (oa_pid_t pid = process_first(); pid > 0; pid = process_next(pid)) {
-        oa_process_info_t info;
-        if (process_info(pid, &info) != 0) {
-            continue;
-        }
-        pos = append_str(out, pos, (int)sizeof(out), "pid=");
-        pos = append_num(out, pos, (int)sizeof(out), (unsigned long)pid);
-        pos = append_str(out, pos, (int)sizeof(out), " name=");
-        pos = append_str(out, pos, (int)sizeof(out),
-                         info.name[0] ? info.name : "?");
-        pos = append_str(out, pos, (int)sizeof(out), " state=");
-        pos = append_str(out, pos, (int)sizeof(out),
-                         process_state_name(info.state));
-        pos = append_str(out, pos, (int)sizeof(out), "\n");
-    }
-    if (pos > len) {
-        pos = (int)len;
-    }
-    if (copy_to_user((void *)ptr, out, (unsigned long)pos) != 0) {
-        return -22;
-    }
-    return pos;
-}
-
-static long sys_ipc_call(long ep, long msg_ptr, long a2, long a3, long a4,
-                         long a5) {
-    (void)a2;
-    (void)a3;
-    (void)a4;
-    (void)a5;
-    return ipc_call(ep, msg_ptr);
-}
-
-static long sys_ipc_recv(long ep, long msg_ptr, long a2, long a3, long a4,
-                         long a5) {
-    (void)a2;
-    (void)a3;
-    (void)a4;
-    (void)a5;
-    return ipc_recv(ep, msg_ptr);
-}
-
-static long sys_ipc_try_recv(long ep, long msg_ptr, long a2, long a3,
-                             long a4, long a5) {
-    (void)a2;
-    (void)a3;
-    (void)a4;
-    (void)a5;
-    return ipc_try_recv(ep, msg_ptr);
-}
-
-static long sys_ipc_reply(long msg_ptr, long a1, long a2, long a3, long a4,
-                          long a5) {
-    (void)a1;
-    (void)a2;
-    (void)a3;
-    (void)a4;
-    (void)a5;
-    return ipc_reply(msg_ptr);
-}
-
-static long sys_wait(long mask, long a1, long a2, long a3, long a4, long a5) {
-    (void)a1;
-    (void)a2;
-    (void)a3;
-    (void)a4;
-    (void)a5;
-    int pid = process_current();
-    if (pid <= 0 || mask == 0) {
-        return -22;
-    }
-    unsigned long events = process_take_events(pid, (unsigned long)mask);
-    if (events != 0) {
-        return (long)events;
-    }
-    process_set_wait_mask(pid, (unsigned long)mask);
-    process_block(pid, 0);
-    int next = process_next_runnable(pid);
-    if (next > 0) {
-        process_set_current(next);
-        aspace_switch(process_aspace(next));
-        syscall_set_switch_frame(process_frame(next));
-        return 0;
-    }
-    /* No idle task yet: return to the caller and retry after an IRQ. */
-    process_wake(pid);
-    return 0;
-}
-
-static long sys_clock_get(long a0, long a1, long a2, long a3, long a4,
-                          long a5) {
-    (void)a0;
-    (void)a1;
-    (void)a2;
-    (void)a3;
-    (void)a4;
-    (void)a5;
-    if (process_current() != g_clock_pid) {
-        return -1;
-    }
-    return (long)timer_ticks();
-}
-
-static long sys_yield(long a0, long a1, long a2, long a3, long a4, long a5) {
-    (void)a0;
-    (void)a1;
-    (void)a2;
-    (void)a3;
-    (void)a4;
-    (void)a5;
-    int pid = process_current();
-    int next = process_next_runnable(pid);
-    if (next > 0) {
-        switch_to(next);
-    }
-    return 0;
-}
-
-static long sys_exit(long code, long a1, long a2, long a3, long a4, long a5) {
-    (void)a1;
-    (void)a2;
-    (void)a3;
-    (void)a4;
-    (void)a5;
-    void *next = task_exit_current((int)code);
-    syscall_set_switch_frame(next);
     return 0;
 }
 
@@ -329,7 +120,7 @@ void *sync_entry(void *frame) {
     serial_puts(" esr=");
     serial_putu((unsigned long long)esr);
     serial_putc('\n');
-    return task_exit_current(-1);
+    return mk_exit_current(-1);
 }
 
 void *irq_entry(void *frame) {
@@ -397,19 +188,7 @@ static int start_image(const unsigned char *elf, unsigned long size,
     return pid;
 }
 
-static long sys_spawn(long name_ptr, long a1, long a2, long a3, long a4,
-                      long a5) {
-    (void)a1;
-    (void)a2;
-    (void)a3;
-    (void)a4;
-    (void)a5;
-    char name[16];
-    if (!user_range_ok((const void *)name_ptr, 1) ||
-        copy_from_user(name, (const void *)name_ptr, sizeof(name) - 1) != 0) {
-        return -22;
-    }
-    name[sizeof(name) - 1] = 0;
+int task_spawn_image(const char *name) {
     const mk_image_t *image = find_image(name);
     if (!image) {
         return -22;
@@ -452,18 +231,6 @@ void kernel_main(const oa_boot_info_t *boot) {
     }
     ipc_init();
 
-    syscall_register(MK_SYS_IPC_RECV, sys_ipc_recv);
-    syscall_register(MK_SYS_IPC_TRY_RECV, sys_ipc_try_recv);
-    syscall_register(MK_SYS_IPC_REPLY, sys_ipc_reply);
-    syscall_register(MK_SYS_IPC_CALL, sys_ipc_call);
-    syscall_register(MK_SYS_CLOCK_GET, sys_clock_get);
-    syscall_register(MK_SYS_TASK_INFO, sys_task_info);
-    syscall_register(MK_SYS_SPAWN, sys_spawn);
-    syscall_register(MK_SYS_WAIT, sys_wait);
-    syscall_register(MK_SYS_YIELD, sys_yield);
-    syscall_register(MK_SYS_EXIT, sys_exit);
-    syscall_register(60, sys_exit);
-
     int console_pid = start_image(oa_user_mk_console_elf,
                                   oa_user_mk_console_elf_size,
                                   "console", 0x09000000UL);
@@ -494,7 +261,11 @@ void kernel_main(const oa_boot_info_t *boot) {
     ipc_grant(shell_pid, MK_EP_CLOCK);
     ipc_grant(shell_pid, MK_EP_SHELL);
     g_console_pid = console_pid;
-    g_clock_pid = clock_pid;
+
+    if (mk_syscall_init(console_pid, clock_pid) != 0) {
+        serial_puts("[oa] microkernel: syscall-mk init failed\n");
+        cpu_halt();
+    }
 
     if (irq_register(OA_MK_UART_IRQ, uart_irq, 0) != 0 ||
         irq_enable(OA_MK_UART_IRQ) != 0) {

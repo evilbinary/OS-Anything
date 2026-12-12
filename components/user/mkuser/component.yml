@@ -25,3 +25,7 @@ implementations:
   default:
     source: src/mkuser.c
     description: AArch64 EL0 microkernel IPC 用户库
+    user:
+      crt0: ../userlib/crt0.S
+      linker: ../userlib/user.ld
+      include: [include, ../../services/syscall-mk/include]

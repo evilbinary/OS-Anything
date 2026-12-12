@@ -105,7 +105,8 @@ microkernel (EL1)
 - 提供 `ipc.v1`：`ipc_call` / `ipc_recv` / `ipc_reply`
 - 负责端点表、端点能力位、消息拷贝、阻塞/唤醒
 - 依赖 `process.v1`、`aspace.v1`、`syscall.v1`、`usercopy.v1`
-- `microkernel` 只依赖 `ipc.v1` 并转发 syscall，后续可以替换成别的 IPC 实现
+- `microkernel` 只依赖 `ipc.v1`；`syscall-mk` 是同级 service，负责微内核 syscall ABI/handler
+- `syscall-mk` 通过 `task-factory.v1` 调用内核特权 spawn，不直接持有镜像表
 
 用户态提供：
 
@@ -130,7 +131,7 @@ v0.1 是 bring-up 版本，能力表是内核启动时写死的 bootstrap 策略
 
 还没有实现的能力：
 
-- 用户态驱动通过 MMIO/IRQ 能力访问真实设备（console 仍走内核 debug syscall）
+- 用户态驱动的 IRQ 目前是固定 UART 通知，还没有通用 IRQ 能力分配
 - 能力派生/撤销、共享内存、异步 notification
 - 多端点队列、优先级继承
 - 多核 SMP、用户态 elf 动态加载

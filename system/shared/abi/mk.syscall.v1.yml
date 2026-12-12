@@ -1,0 +1,39 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-13
+
+apiVersion: osa/v0
+kind: Interface
+id: mk.syscall.v1
+version: 1.0.0
+status: draft
+summary: 微内核 syscall ABI/personality。注册 IPC、clock、ps、wait、yield、exit、spawn 等 handler；特权内核只提供 task factory。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+types:
+  pid:
+    kind: alias
+    of: i32
+
+methods:
+  - name: mk_syscall_init
+    summary: 注册微内核 syscall handler，并绑定 console/clock 服务 PID。
+    inputs:
+      - { name: console_pid, type: i32 }
+      - { name: clock_pid, type: i32 }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: mk_exit_current
+    summary: 退出当前任务并返回下一个 trap frame；由 syscall 和 fault 路径共用。
+    inputs:
+      - { name: code, type: i32 }
+    output: "void *"
+    side_effects: irreversible
+
+compatibility:
+  abi: function-call
+  languages: [c]

@@ -1,0 +1,37 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-13
+
+apiVersion: osa/v0
+kind: Component
+id: syscall-mk
+role: service
+version: 0.1.0
+status: experimental
+description: "微内核 syscall ABI 与 handler：IPC、clock、ps、wait、yield、exit、spawn 分发。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu]
+toolchains: [aarch64-none-elf]
+
+provides: [mk.syscall.v1]
+requires:
+  - syscall.v1
+  - ipc.v1
+  - process.v1
+  - aspace.v1
+  - timer.v1
+  - usercopy.v1
+  - serial.v1
+  - exception.v1
+  - cpu.v1
+  - task-factory.v1
+
+architectures: [arm64]
+
+implementations:
+  default:
+    source: src/syscall_mk.c
+    description: 微内核 syscall 表与 handler

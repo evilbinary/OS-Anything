@@ -56,6 +56,7 @@ verify:
 
 components:
   kernel: microkernel@0.1.0
+  syscallmk: syscall-mk@0.1.0
   ipc: ipc@0.1.0
   usercopy: usercopy@0.1.0
   cpu: cpu@0.1.0
@@ -78,10 +79,6 @@ policy:
 build:
   reproducible: true
   embed_all_users: true
-  user_crt0: components/user/userlib/crt0.S
-  user_ld: components/user/userlib/user.ld
-  user_include: [components/user/mkuser/include]
-  user_libs: [mkuser]
   user_apps: [mk-console, mk-clock, mk-init, mk-worker, mk-hello, mk-shell]
 
 run:

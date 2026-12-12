@@ -249,7 +249,7 @@ v2 再讨论：
 `0x48600000` 区域支持 4K `mmap`，`svc` 分配的页通过 `aspace_map` 映射。
 两个进程分别读到 magic 20481/20482、mmap 40961/40962。
 
-`posix-core` 已把 POSIX 号接到 syscall 表：
+`syscall-posix` 已把 POSIX 号接到 syscall 表：
 
 - `write=1`：fd 1/2 走串口，其余 fd 写入 VFS；
 - `open=3` / `read=4` / `close=5`：可写 ramfs；
@@ -304,6 +304,6 @@ mkdir/rmdir，并用块位图/inode 位图分配资源，目录可跨块增长�
 - `oafs2.v1` / `oafs`：可写 OA-FS v2 磁盘文件系统，挂载到 `/mnt`（experimental）；
 - `fat32.v1` / `fat32`：可写 FAT32（8.3 + LFN），挂载到 `/fat`（experimental）；
 - `ext2.v1` / `ext2`：可写 ext2（direct + 单级间接块），挂载到 `/ext2`（experimental）；
-- `posix.v1` / `posix-core`：最小 POSIX personality（experimental）；
+- `posix.v1` / `syscall-posix`：最小 POSIX personality（experimental）；
 - `syscall.v1` / `syscall`：SVC 分发表（已实现）；
 - `serial.v1` / `uart-pl011`：PL011 串口组件（已实现）。

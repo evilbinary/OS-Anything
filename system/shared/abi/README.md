@@ -16,6 +16,9 @@ mmu.v1.yml
 loader.v1.yml
 process.v1.yml
 syscall.v1.yml
+ipc.v1.yml
+mk.syscall.v1.yml
+task-factory.v1.yml
 aspace.v1.yml
 posix.v1.yml
 vfs.v1.yml

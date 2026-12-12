@@ -1,0 +1,31 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-13
+
+apiVersion: osa/v0
+kind: Interface
+id: task-factory.v1
+version: 1.0.0
+status: draft
+summary: 特权 task factory。从内核嵌入的镜像名创建用户任务；syscall-mk 的 spawn 通过它调用。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+types:
+  pid:
+    kind: alias
+    of: i32
+
+methods:
+  - name: task_spawn_image
+    summary: 按镜像名创建一个 EL0 任务并返回 PID。
+    inputs:
+      - { name: name, type: "const char *" }
+    output: pid
+    side_effects: irreversible
+    errors: [OA_EINVAL]
+
+compatibility:
+  abi: function-call
+  languages: [c]

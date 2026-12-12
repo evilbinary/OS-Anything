@@ -26,4 +26,6 @@ implementations:
     source: src/userlib.c
     description: AArch64 EL0 syscall/libc 最小运行时
     user:
-      sources: [crt0.S]
+      crt0: crt0.S
+      linker: user.ld
+      include: [include]
