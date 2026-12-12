@@ -297,7 +297,8 @@ methods:
       - 返回 0x48600000–0x48800000 内的页对齐 VA
       - fd<0 时为匿名映射，物理页首次访问按需分配
       - fd>=0 时为文件映射：offset 页对齐，prot 为 PROT_READ 或 PROT_READ|PROT_WRITE
-      - 私有可写文件映射使用 COW，不写回文件
+      - flags & MAP_SHARED 时在精确范围的 munmap 写回文件；私有映射使用 COW、不写回
+      - MAP_SHARED 映射在 fork 后按私有 COW 处理，不继承写回元数据
       - 文件映射是 mmap 时的快照；保留位按地址空间管理，munmap 后 VA 可复用
     errors: [OA_EINVAL, OA_EBADF, OA_ENOMEM]
 

@@ -37,6 +37,8 @@
 #define OA_SYS_MPROTECT 52
 #define OA_SYS_EXIT 60
 
+#define OA_MAP_SHARED 1
+
 #define OA_PROT_READ 1
 #define OA_PROT_WRITE 2
 #define OA_PROT_EXEC 4
@@ -50,6 +52,7 @@
 
 #define OA_O_RDONLY 0
 #define OA_O_WRONLY 1
+#define OA_O_RDWR 2
 #define OA_O_CREAT 64
 #define OA_O_TRUNC 512
 
@@ -76,6 +79,7 @@ long oa_pipe(int fds[2]);
 long oa_fork(void);
 long oa_mmap(unsigned long len);
 long oa_mmap_file(int fd, unsigned long len, unsigned long off, int prot);
+long oa_mmap_shared(int fd, unsigned long len, unsigned long off, int prot);
 long oa_munmap(void *addr, unsigned long len);
 long oa_kill(long pid, long sig);
 long oa_dup(int fd);

@@ -81,6 +81,11 @@ long oa_mmap_file(int fd, unsigned long len, unsigned long off, int prot) {
     return oa_syscall6(OA_SYS_MMAP, 0, (long)len, prot, 0, fd, (long)off);
 }
 
+long oa_mmap_shared(int fd, unsigned long len, unsigned long off, int prot) {
+    return oa_syscall6(OA_SYS_MMAP, 0, (long)len, prot, OA_MAP_SHARED,
+                       fd, (long)off);
+}
+
 long oa_munmap(void *addr, unsigned long len) {
     return oa_syscall3(OA_SYS_MUNMAP, (long)addr, (long)len, 0);
 }

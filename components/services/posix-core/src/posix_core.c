@@ -85,6 +85,21 @@ static oa_pipe_fd_t g_pipe_fds[OA_POSIX_PROC_MAX][OA_PIPE_SLOTS];
 static unsigned long g_sig_handlers[OA_POSIX_PROC_MAX][32];
 static unsigned int g_sig_pending[OA_POSIX_PROC_MAX];
 static unsigned int g_sig_blocked[OA_POSIX_PROC_MAX];
+
+#define OA_MAP_SHARED 1
+#define OA_MMAP_META_MAX 4
+
+typedef struct {
+    int used;
+    unsigned long va;
+    unsigned long size;
+    unsigned long off;
+    unsigned long fsize;
+    int fd;
+    int writable;
+} oa_mmap_meta_t;
+
+static oa_mmap_meta_t g_mmap_meta[OA_POSIX_PROC_MAX][OA_MMAP_META_MAX];
 static int g_redirect[OA_POSIX_PROC_MAX][3];
 
 typedef struct {
@@ -424,9 +439,24 @@ static void pipe_cancel_wait(int pid) {
     }
 }
 
+static void mmap_meta_clear(int pid) {
+    if (!valid_pipe_pid(pid)) {
+        return;
+    }
+    for (int i = 0; i < OA_MMAP_META_MAX; i++) {
+        if (g_mmap_meta[pid][i].used) {
+            if (g_mmap_meta[pid][i].fd >= 0) {
+                vfs_close(pid, g_mmap_meta[pid][i].fd);
+            }
+            g_mmap_meta[pid][i].used = 0;
+        }
+    }
+}
+
 void posix_process_cleanup(int pid) {
     pipe_process_cleanup(pid);
     vfs_process_cleanup(pid);
+    mmap_meta_clear(pid);
     if (valid_pipe_pid(pid)) {
         g_sig_pending[pid] = 0;
         g_sig_blocked[pid] = 0;
@@ -712,7 +742,6 @@ static long posix_write(long fd, long buf, long len, long a3, long a4, long a5) 
 
 static long posix_mmap(long addr, long len, long prot, long flags, long fd, long off) {
     (void)addr;
-    (void)flags;
     if (len <= 0) {
         len = 4096;
     }
@@ -725,17 +754,39 @@ static long posix_mmap(long addr, long len, long prot, long flags, long fd, long
         unsigned long va = aspace_mmap_alloc(aspace_current(), pages);
         return va ? (long)va : -1;
     }
+    int shared = (flags & OA_MAP_SHARED) != 0;
     if (off < 0 || (off & 0xFFFUL) ||
         (prot != OA_PROT_READ &&
          prot != (OA_PROT_READ | OA_PROT_WRITE))) {
         return -22;
     }
     int pid = process_current();
-    if (pipe_fd_slot((int)fd) >= 0 || !vfs_fd_valid(pid, (int)fd)) {
+    if (!valid_pipe_pid(pid) || pipe_fd_slot((int)fd) >= 0 ||
+        !vfs_fd_valid(pid, (int)fd)) {
         return -22;
+    }
+    int meta_index = -1;
+    int dupfd = -1;
+    if (shared) {
+        for (int i = 0; i < OA_MMAP_META_MAX; i++) {
+            if (!g_mmap_meta[pid][i].used) {
+                meta_index = i;
+                break;
+            }
+        }
+        if (meta_index < 0) {
+            return -1;
+        }
+        dupfd = vfs_dup(pid, pid, (int)fd);
+        if (dupfd < 0) {
+            return -1;
+        }
     }
     unsigned long va = aspace_mmap_alloc(aspace_current(), pages);
     if (!va) {
+        if (dupfd >= 0) {
+            vfs_close(pid, dupfd);
+        }
         return -1;
     }
     long saved = vfs_seek(pid, (int)fd, 0, OA_VFS_SEEK_CUR);
@@ -743,6 +794,9 @@ static long posix_mmap(long addr, long len, long prot, long flags, long fd, long
     if (fsize < 0) {
         vfs_seek(pid, (int)fd, saved, OA_VFS_SEEK_SET);
         aspace_unmap(aspace_current(), va, size);
+        if (dupfd >= 0) {
+            vfs_close(pid, dupfd);
+        }
         return -1;
     }
     unsigned long done = 0;
@@ -776,14 +830,30 @@ static long posix_mmap(long addr, long len, long prot, long flags, long fd, long
         if (done > 0) {
             aspace_unmap(aspace_current(), va, done);
         }
+        if (dupfd >= 0) {
+            vfs_close(pid, dupfd);
+        }
         return -1;
     }
     if (aspace_protect(aspace_current(), va, size, (unsigned long)prot) != 0) {
         aspace_unmap(aspace_current(), va, size);
+        if (dupfd >= 0) {
+            vfs_close(pid, dupfd);
+        }
         return -1;
     }
-    if (prot & OA_PROT_WRITE) {
+    if ((prot & OA_PROT_WRITE) && !shared) {
         aspace_mmap_private(aspace_current(), va, size);
+    }
+    if (shared) {
+        oa_mmap_meta_t *meta = &g_mmap_meta[pid][meta_index];
+        meta->used = 1;
+        meta->va = va;
+        meta->size = size;
+        meta->off = (unsigned long)off;
+        meta->fsize = (unsigned long)fsize;
+        meta->fd = dupfd;
+        meta->writable = (prot & OA_PROT_WRITE) != 0;
     }
     return (long)va;
 }
@@ -862,6 +932,36 @@ static long posix_mprotect(long addr, long len, long prot, long a3, long a4, lon
                           (unsigned long)prot);
 }
 
+static void mmap_meta_writeback(int pid, unsigned long va, unsigned long size) {
+    if (!valid_pipe_pid(pid)) {
+        return;
+    }
+    for (int i = 0; i < OA_MMAP_META_MAX; i++) {
+        oa_mmap_meta_t *meta = &g_mmap_meta[pid][i];
+        if (!meta->used || meta->va != va || meta->size != size) {
+            continue;
+        }
+        if (meta->writable) {
+            for (unsigned long offset = 0; offset < meta->size; offset += 4096) {
+                unsigned long file_off = meta->off + offset;
+                if (file_off >= meta->fsize) {
+                    break;
+                }
+                unsigned long want = 4096;
+                if (want > meta->fsize - file_off) {
+                    want = meta->fsize - file_off;
+                }
+                vfs_seek(pid, meta->fd, (long)file_off, OA_VFS_SEEK_SET);
+                vfs_write(pid, meta->fd, (void *)(va + offset), want);
+            }
+        }
+        if (meta->fd >= 0) {
+            vfs_close(pid, meta->fd);
+        }
+        meta->used = 0;
+    }
+}
+
 static long posix_munmap(long addr, long len, long a2, long a3, long a4, long a5) {
     (void)a2;
     (void)a3;
@@ -875,7 +975,13 @@ static long posix_munmap(long addr, long len, long a2, long a3, long a4, long a5
         return -22;
     }
     size = (size + 4095UL) & ~4095UL;
-    return aspace_unmap(aspace_current(), (unsigned long)addr, size);
+    unsigned long va = (unsigned long)addr;
+    if ((va & 0xFFFUL) || va < OA_POSIX_MMAP_BASE ||
+        va + size > OA_POSIX_MMAP_END) {
+        return -22;
+    }
+    mmap_meta_writeback(process_current(), va, size);
+    return aspace_unmap(aspace_current(), va, size);
 }
 
 static long posix_getpid(long a0, long a1, long a2, long a3, long a4, long a5) {
@@ -1145,6 +1251,7 @@ static long posix_spawn(long path, long argv, long envp, long stdin_fd, long std
     if (child < 0) {
         return child;
     }
+    mmap_meta_clear(child);
     if (valid_pipe_pid(child)) {
         g_sig_pending[child] = 0;
         g_sig_blocked[child] = 0;
@@ -1240,6 +1347,7 @@ static long posix_execve(long path, long argv, long envp, long a3, long a4, long
                                 (const char *const *)argv,
                                 (const char *const *)envp);
     if (code == 0 && valid_pipe_pid(pid)) {
+        mmap_meta_clear(pid);
         g_sig_pending[pid] = 0;
         g_sig_blocked[pid] = 0;
         for (int sig = 0; sig < 32; sig++) {
@@ -1269,6 +1377,7 @@ static long posix_fork(long a0, long a1, long a2, long a3, long a4, long a5) {
         aspace_destroy(space);
         return child;
     }
+    mmap_meta_clear(child);
     if (valid_pipe_pid(child)) {
         g_sig_pending[child] = 0;
         g_sig_blocked[child] = g_sig_blocked[parent];
@@ -1363,6 +1472,9 @@ int posix_init(void) {
     for (int pid = 0; pid < OA_POSIX_PROC_MAX; pid++) {
         g_sig_pending[pid] = 0;
         g_sig_blocked[pid] = 0;
+        for (int i = 0; i < OA_MMAP_META_MAX; i++) {
+            g_mmap_meta[pid][i].used = 0;
+        }
         for (int sig = 0; sig < 32; sig++) {
             g_sig_handlers[pid][sig] = 0;
         }

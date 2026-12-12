@@ -426,6 +426,34 @@ int main(int argc, char **argv, char **envp) {
     oa_puts("\n");
     oa_munmap((void *)rwmap, 4096);
     oa_munmap((void *)fmap, 4096);
+    long smfd = oa_syscall3(OA_SYS_OPEN, (long)"/sharedmap.txt",
+                            OA_O_CREAT | OA_O_TRUNC | OA_O_WRONLY, 0);
+    if (smfd >= 0) {
+        oa_syscall3(OA_SYS_WRITE, smfd, (long)"shared-data", 11);
+        oa_syscall(OA_SYS_CLOSE, smfd);
+    }
+    smfd = oa_syscall3(OA_SYS_OPEN, (long)"/sharedmap.txt", OA_O_RDWR, 0);
+    long smap = smfd >= 0
+                    ? oa_mmap_shared((int)smfd, 4096, 0,
+                                     OA_PROT_READ | OA_PROT_WRITE)
+                    : -1;
+    if (smap > 0) {
+        *(volatile char *)smap = 'S';
+    }
+    oa_munmap((void *)smap, 4096);
+    if (smfd >= 0) {
+        oa_syscall(OA_SYS_CLOSE, smfd);
+    }
+    char sfirst = 0;
+    long srfd = oa_syscall3(OA_SYS_OPEN, (long)"/sharedmap.txt", OA_O_RDONLY, 0);
+    if (srfd >= 0) {
+        oa_syscall3(OA_SYS_READ, srfd, (long)&sfirst, 1);
+        oa_syscall(OA_SYS_CLOSE, srfd);
+    }
+    char sbuf[2] = {sfirst, 0};
+    oa_puts("fork sharedmap ");
+    oa_puts(sbuf);
+    oa_puts("\n");
     long dfd = oa_syscall3(OA_SYS_OPEN, (long)"/dup.txt",
                            OA_O_CREAT | OA_O_TRUNC | OA_O_WRONLY, 0);
     if (dfd >= 0) {

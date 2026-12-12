@@ -81,6 +81,7 @@ verify:
     - "fork mprotect rw 13107"
     - "fork filemap filemap-data"
     - "fork filemap rw F f"
+    - "fork sharedmap S"
     - "fork dup 4 dup-data"
     - "fork dup2 dup2-ok"
     - "[1] started"
