@@ -240,6 +240,31 @@ int main(int argc, char **argv, char **envp) {
     oa_puts(" act ");
     oa_put_num(sact);
     oa_puts("\n");
+    g_sig_seen = 0;
+    pid = oa_fork();
+    if (pid < 0) {
+        oa_puts("fork sigpipe handler test failed\n");
+        return 1;
+    }
+    if (pid == 0) {
+        int pfds[2];
+        if (oa_pipe(pfds) < 0) {
+            oa_syscall(OA_SYS_EXIT, 2);
+        }
+        oa_syscall(OA_SYS_CLOSE, pfds[0]);
+        oa_signal(13, sig_handler);
+        long wr = oa_syscall3(OA_SYS_WRITE, pfds[1], (long)"x", 1);
+        oa_puts("fork sigpipe handled ");
+        oa_put_num(g_sig_seen);
+        oa_puts(" ");
+        oa_put_num(wr);
+        oa_puts("\n");
+        return g_sig_seen == 13 ? 0 : 1;
+    }
+    code = oa_syscall(OA_SYS_WAIT, pid);
+    oa_puts("fork sigpipe2 ");
+    oa_put_num(code);
+    oa_puts("\n");
     long dfd = oa_syscall3(OA_SYS_OPEN, (long)"/dup.txt",
                            OA_O_CREAT | OA_O_TRUNC | OA_O_WRONLY, 0);
     if (dfd >= 0) {

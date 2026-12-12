@@ -55,7 +55,7 @@ methods:
     output: long
     side_effects: external
     invariants:
-      - 向无读端的管道写入时触发 SIGPIPE，默认终止写端进程
+      - 向无读端的管道写入时触发 SIGPIPE：有 handler 时投递并返回 EPIPE，SIG_IGN 返回 EPIPE，否则终止写端
       - 管道满时返回 EAGAIN 并阻塞
 
   - name: posix_close

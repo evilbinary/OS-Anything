@@ -669,6 +669,16 @@ static long posix_write(long fd, long buf, long len, long a3, long a4, long a5) 
     if (pipe_fd_slot((int)fd) >= 0) {
         long written = pipe_write_fd(pid, (int)fd, kbuf, n);
         if (written == -32) {
+            if (valid_pipe_pid(pid)) {
+                unsigned long handler = g_sig_handlers[pid][13];
+                if (handler > 1) {
+                    g_sig_pending[pid] |= 1U << 12;
+                    return -32;
+                }
+                if (handler == 1) {
+                    return -32;
+                }
+            }
             terminate_current(-13, "sigpipe");
             return -32;
         }

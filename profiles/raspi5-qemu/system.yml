@@ -69,6 +69,8 @@ verify:
     - "fork sigpipe -13"
     - "fork sig seen"
     - "fork sig 0 code 0 act 0"
+    - "fork sigpipe handled 13 -32"
+    - "fork sigpipe2 0"
     - "fork dup 4 dup-data"
     - "fork dup2 dup2-ok"
     - "[1] started"
