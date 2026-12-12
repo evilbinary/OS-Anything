@@ -8,6 +8,9 @@
 #include "serial.h"
 #include "kernel.h"
 
+/* PE/COFF targets reference _fltused when floating point is emitted. */
+int _fltused = 0;
+
 typedef unsigned long long u64;
 typedef unsigned short u16;
 typedef unsigned char u8;

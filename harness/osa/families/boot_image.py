@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 
@@ -28,6 +29,21 @@ CFLAGS = [
 
 def _split_ref(ref: str) -> str:
     return ref.split("@", 1)[0]
+
+
+def _find_rust_lld(env: dict) -> str | None:
+    found = shutil.which("rust-lld", path=env.get("PATH", ""))
+    if found:
+        return found
+    home = Path.home()
+    for pattern in (
+        ".rustup/toolchains/*/lib/rustlib/*/bin/rust-lld",
+        ".rustup/toolchains/*/lib/rustlib/*/bin/rust-lld.exe",
+    ):
+        for candidate in home.glob(pattern):
+            if candidate.is_file():
+                return str(candidate)
+    return None
 
 
 def _ovmf_paths(qemu: str):
@@ -288,13 +304,18 @@ def build(
         built += 1
 
     env = builder.build_env(out_dir)
-    gcc = shutil.which("gcc", path=env.get("PATH")) or shutil.which("cc", path=env.get("PATH"))
+    if sys.platform == "darwin":
+        gcc = shutil.which("clang", path=env.get("PATH"))
+    else:
+        gcc = shutil.which("gcc", path=env.get("PATH")) or shutil.which(
+            "cc", path=env.get("PATH")
+        )
     if not gcc:
         return {
             "ok": False,
             "built": 0,
             "skipped": 0,
-            "errors": ["no C compiler (gcc/cc) found for boot-image build"],
+            "errors": ["no C compiler (clang/gcc/cc) found for boot-image build"],
             "manifest": {},
             "manifest_path": None,
             "image_dir": None,
@@ -306,30 +327,93 @@ def build(
     image_path = efi_dir / "BOOTX64.EFI"
 
     report(90, "链接 UEFI 镜像")
-    command = [gcc, *CFLAGS]
-    for inc in includes:
-        command += ["-I", str(inc)]
-    command += [str(s) for s in sources]
-    command += [
-        "-nostdlib",
-        "-Wl,--subsystem,10",
-        "-Wl,-e,efi_main",
-        "-Wl,--no-insert-timestamp",
-        "-o",
-        str(image_path),
-    ]
-
     log_path = out_dir / "image" / "build.log"
-    proc = subprocess.run(command, cwd=out_dir, capture_output=True, text=True, env=env)
-    log_path.write_text((proc.stdout or "") + (proc.stderr or ""), encoding="utf-8")
+    log_lines: list[str] = []
 
-    if proc.returncode != 0:
+    def run_logged(command: list[str]) -> int:
+        proc = subprocess.run(command, cwd=out_dir, capture_output=True, text=True, env=env)
+        log_lines.append("$ " + " ".join(command))
+        log_lines.append((proc.stdout or "") + (proc.stderr or ""))
+        return proc.returncode
+
+    if sys.platform == "darwin":
+        # Apple ld cannot emit PE/COFF.  Compile COFF objects with clang's
+        # Windows target and link BOOTX64.EFI with rust-lld's link flavor.
+        rust_lld = _find_rust_lld(env)
+        if not rust_lld:
+            log_path.write_text(
+                "clang is available but rust-lld (COFF) was not found\n",
+                encoding="utf-8",
+            )
+            report(100, "链接失败")
+            return {
+                "ok": False,
+                "built": 0,
+                "skipped": 0,
+                "errors": ["rust-lld not found for UEFI PE/COFF link"],
+                "manifest": {},
+                "manifest_path": None,
+                "image_dir": str(image_dir),
+                "log": str(log_path),
+            }
+        obj_dir = out_dir / "build" / "uefi"
+        obj_dir.mkdir(parents=True, exist_ok=True)
+        objects: list[str] = []
+        for index, source in enumerate(sources):
+            obj = obj_dir / f"{index:02d}-{source.stem}.obj"
+            command = [gcc, "--target=x86_64-pc-win32", *CFLAGS]
+            for inc in includes:
+                command += ["-I", str(inc)]
+            command += ["-c", str(source), "-o", str(obj)]
+            code = run_logged(command)
+            if code != 0:
+                log_path.write_text("\n".join(log_lines), encoding="utf-8")
+                report(100, "编译失败")
+                return {
+                    "ok": False,
+                    "built": 0,
+                    "skipped": 0,
+                    "errors": [f"UEFI COFF compile failed ({code}): {source.name}"],
+                    "manifest": {},
+                    "manifest_path": None,
+                    "image_dir": str(image_dir),
+                    "log": str(log_path),
+                }
+            objects.append(str(obj))
+        command = [
+            rust_lld,
+            "-flavor",
+            "link",
+            "/subsystem:efi_application",
+            "/entry:efi_main",
+            "/nodefaultlib",
+            f"/out:{image_path}",
+            *objects,
+        ]
+        code = run_logged(command)
+    else:
+        command = [gcc, *CFLAGS]
+        for inc in includes:
+            command += ["-I", str(inc)]
+        command += [str(s) for s in sources]
+        command += [
+            "-nostdlib",
+            "-Wl,--subsystem,10",
+            "-Wl,-e,efi_main",
+            "-Wl,--no-insert-timestamp",
+            "-o",
+            str(image_path),
+        ]
+        code = run_logged(command)
+
+    log_path.write_text("\n".join(log_lines), encoding="utf-8")
+    if code != 0:
         report(100, "链接失败")
         return {
             "ok": False,
             "built": 0,
             "skipped": 0,
-            "errors": [f"UEFI link failed ({proc.returncode})"],
+            "errors": [f"UEFI link failed ({code})"],
             "manifest": {},
             "manifest_path": None,
             "image_dir": str(image_dir),

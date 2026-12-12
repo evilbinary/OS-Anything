@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import subprocess
 from pathlib import Path
 
@@ -20,12 +21,22 @@ def _kill_tree(proc: subprocess.Popen) -> None:
             capture_output=True,
             text=True,
         )
-    else:
-        proc.terminate()
+        return
+    # The run script starts QEMU as a child.  Kill the whole process group so
+    # QEMU releases the captured stdout pipe; terminating only the shell would
+    # leave the pipe open and the follow-up communicate() would block forever.
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
         try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        proc.wait(timeout=5)
 
 
 def _run_script(script: Path, cwd: Path, timeout: int) -> str:
@@ -36,15 +47,17 @@ def _run_script(script: Path, cwd: Path, timeout: int) -> str:
     proc = subprocess.Popen(
         command,
         cwd=cwd,
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
+        start_new_session=os.name != "nt",
     )
     try:
         output, _ = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
         _kill_tree(proc)
-        output, _ = proc.communicate()
+        output, _ = proc.communicate(timeout=10)
     return output or ""
 
 
