@@ -10,6 +10,7 @@
 
 void cpu_irq_enable(void);
 void cpu_irq_disable(void);
+unsigned int cpu_id(void);
 unsigned long cpu_flags_save(void);
 void cpu_flags_restore(unsigned long flags);
 void cpu_wfi(void);

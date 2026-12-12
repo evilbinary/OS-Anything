@@ -32,6 +32,9 @@ int main(int argc, char **argv, char **envp) {
     (void)argv;
     (void)envp;
     oa_puts("fork before\n");
+    oa_puts("fork cpu ");
+    oa_put_num(oa_getcpu());
+    oa_puts("\n");
     long va = oa_mmap(4096);
     if (va > 0) {
         *(volatile unsigned long *)va = 0x1111UL;

@@ -47,6 +47,7 @@ void *memset(void *dst, int c, unsigned long n);
 #define SYS_MPROTECT 52
 #define SYS_MSYNC 53
 #define SYS_FSTAT 54
+#define SYS_GETCPU 55
 #define SYS_EXIT 60
 
 extern int oa_kernel_spawn(const char *path, const char *const argv[], const char *const envp[]);
@@ -1064,6 +1065,16 @@ static long posix_fstat(long fd, long buf, long a2, long a3, long a4, long a5) {
     return 0;
 }
 
+static long posix_getcpu(long a0, long a1, long a2, long a3, long a4, long a5) {
+    (void)a0;
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    return (long)cpu_id();
+}
+
 static long posix_getpid(long a0, long a1, long a2, long a3, long a4, long a5) {
     (void)a0;
     (void)a1;
@@ -1609,6 +1620,7 @@ int posix_init(void) {
     syscall_register(SYS_MPROTECT, posix_mprotect);
     syscall_register(SYS_MSYNC, posix_msync);
     syscall_register(SYS_FSTAT, posix_fstat);
+    syscall_register(SYS_GETCPU, posix_getcpu);
     syscall_register(SYS_EXIT, posix_exit);
     return 0;
 }

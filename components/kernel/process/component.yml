@@ -17,7 +17,7 @@ targets: [qemu, metal]
 toolchains: [aarch64-none-elf]
 
 provides: [process.v1]
-requires: [exception.v1, aspace.v1]
+requires: [cpu.v1, exception.v1, aspace.v1]
 
 architectures: [arm64]
 

@@ -39,6 +39,7 @@ extern char vector_table[];
 static unsigned char g_smp_stacks[OA_SMP_CPUS][OA_SMP_STACK_SIZE]
     __attribute__((used, aligned(16)));
 static volatile unsigned long g_smp_ready;
+static volatile unsigned long g_smp_cpu1_id;
 static volatile unsigned long g_smp_gic;
 static volatile unsigned long g_smp_ipi;
 static volatile unsigned long g_smp_timer;
@@ -85,6 +86,8 @@ static void secondary_main(unsigned long cpu) {
     __asm__ volatile("msr daifset, #0xf");
     __asm__ volatile("msr vbar_el1, %0" :: "r"((unsigned long)vector_table));
     __asm__ volatile("dsb sy" ::: "memory");
+    g_smp_cpu1_id = cpu_id();
+    __asm__ volatile("dsb sy" ::: "memory");
     g_smp_ready = cpu + 1;
     __asm__ volatile("dsb sy" ::: "memory");
     intc_cpu_init();
@@ -123,6 +126,9 @@ static int smp_start_secondaries(void) {
     }
     if (g_smp_ready) {
         serial_puts("[oa] smp cpu1 ready\n");
+        serial_puts("[oa] smp cpu1 id ");
+        serial_putu(g_smp_cpu1_id);
+        serial_puts("\n");
     } else {
         serial_puts("[oa] smp cpu1 timeout\n");
         return -1;

@@ -15,6 +15,12 @@ void cpu_irq_disable(void) {
     __asm__ volatile("msr daifset, #2" ::: "memory");
 }
 
+unsigned int cpu_id(void) {
+    unsigned long mpidr;
+    __asm__ volatile("mrs %0, mpidr_el1" : "=r"(mpidr));
+    return (unsigned int)(mpidr & 0xFFUL);
+}
+
 unsigned long cpu_flags_save(void) {
     unsigned long flags;
     __asm__ volatile("mrs %0, daif" : "=r"(flags));

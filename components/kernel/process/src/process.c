@@ -7,9 +7,11 @@
 
 #include "process.h"
 #include "exception.h"
+#include "cpu.h"
 
 #define OA_PROCESS_MAX 8
 #define OA_KERNEL_STACK_SIZE 8192
+#define OA_PROCESS_CPUS 4
 
 typedef struct {
     int used;
@@ -24,7 +26,7 @@ typedef struct {
 static oa_process_t g_processes[OA_PROCESS_MAX];
 static unsigned char g_kernel_stacks[OA_PROCESS_MAX][OA_KERNEL_STACK_SIZE]
     __attribute__((aligned(16)));
-static oa_pid_t g_current;
+static oa_pid_t g_current[OA_PROCESS_CPUS];
 
 void *memcpy(void *dst, const void *src, unsigned long n);
 
@@ -40,7 +42,9 @@ int process_init(void) {
         g_processes[i].frame = 0;
         g_processes[i].aspace = 0;
     }
-    g_current = 0;
+    for (unsigned int i = 0; i < OA_PROCESS_CPUS; i++) {
+        g_current[i] = 0;
+    }
     return 0;
 }
 
@@ -63,7 +67,7 @@ oa_pid_t process_create(void (*entry)(void *),
             g_processes[pid].used = 1;
             g_processes[pid].state = 1;
             g_processes[pid].exit_code = 0;
-            g_processes[pid].parent = g_current;
+            g_processes[pid].parent = process_current();
             g_processes[pid].waiting_for = 0;
             g_processes[pid].frame = frame;
             g_processes[pid].aspace = 0;
@@ -92,7 +96,7 @@ oa_pid_t process_create_user(void (*entry)(void *),
             g_processes[pid].used = 1;
             g_processes[pid].state = 1;
             g_processes[pid].exit_code = 0;
-            g_processes[pid].parent = g_current;
+            g_processes[pid].parent = process_current();
             g_processes[pid].waiting_for = 0;
             g_processes[pid].frame = frame;
             g_processes[pid].aspace = aspace;
@@ -173,15 +177,20 @@ void *process_aspace(oa_pid_t pid) {
     return g_processes[pid].aspace;
 }
 
+static unsigned int current_slot(void) {
+    unsigned int id = cpu_id();
+    return id < OA_PROCESS_CPUS ? id : 0;
+}
+
 oa_pid_t process_current(void) {
-    return g_current;
+    return g_current[current_slot()];
 }
 
 int process_set_current(oa_pid_t pid) {
     if (pid < 0 || pid >= OA_PROCESS_MAX || (pid > 0 && !g_processes[pid].used)) {
         return -22;
     }
-    g_current = pid;
+    g_current[current_slot()] = pid;
     return 0;
 }
 
@@ -350,7 +359,7 @@ int process_set_parent(oa_pid_t pid, oa_pid_t parent) {
 }
 
 int process_try_wait(oa_pid_t pid, int *code) {
-    int current = g_current;
+    int current = process_current();
     if (pid > 0) {
         if (pid >= OA_PROCESS_MAX || !g_processes[pid].used ||
             g_processes[pid].parent != current) {

@@ -34,4 +34,18 @@ static inline void spin_unlock(spinlock_t *lock) {
                      : "memory");
 }
 
+static inline unsigned long spin_lock_irqsave(spinlock_t *lock) {
+    unsigned long flags;
+    __asm__ volatile("mrs %0, daif" : "=r"(flags));
+    __asm__ volatile("msr daifset, #2" ::: "memory");
+    spin_lock(lock);
+    return flags;
+}
+
+static inline void spin_unlock_irqrestore(spinlock_t *lock,
+                                          unsigned long flags) {
+    spin_unlock(lock);
+    __asm__ volatile("msr daif, %0" :: "r"(flags) : "memory");
+}
+
 #endif
