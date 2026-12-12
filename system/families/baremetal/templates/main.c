@@ -28,6 +28,75 @@
 #define OA_USER_STACK_TOP 0x48400000UL
 #define OA_EXEC_BUF_SIZE (256UL * 1024UL)
 #define OA_ARG_MAX 8
+
+#define OA_SMP_CPUS 4
+#define OA_SMP_STACK_SIZE 16384UL
+#define OA_SMP_START_CPUS 2
+
+extern char vector_table[];
+
+static unsigned char g_smp_stacks[OA_SMP_CPUS][OA_SMP_STACK_SIZE]
+    __attribute__((aligned(16)));
+static volatile unsigned long g_smp_ready;
+
+static unsigned long psci_cpu_on(unsigned long target, unsigned long entry,
+                                 unsigned long context) {
+    register unsigned long x0 asm("x0") = 0xC4000003UL;
+    register unsigned long x1 asm("x1") = target;
+    register unsigned long x2 asm("x2") = entry;
+    register unsigned long x3 asm("x3") = context;
+    asm volatile("hvc #0"
+                 : "+r"(x0)
+                 : "r"(x1), "r"(x2), "r"(x3)
+                 : "memory");
+    return x0;
+}
+
+static void secondary_entry(unsigned long cpu) {
+    if (cpu >= OA_SMP_CPUS) {
+        for (;;) {
+            __asm__ volatile("wfi");
+        }
+    }
+    __asm__ volatile("msr spsel, #1");
+    unsigned long sp = (unsigned long)&g_smp_stacks[cpu][OA_SMP_STACK_SIZE];
+    __asm__ volatile("mov sp, %0" :: "r"(sp));
+    __asm__ volatile("msr daifset, #0xf");
+    __asm__ volatile("msr vbar_el1, %0" :: "r"((unsigned long)vector_table));
+    __asm__ volatile("dsb sy" ::: "memory");
+    g_smp_ready = cpu + 1;
+    __asm__ volatile("dsb sy" ::: "memory");
+    for (;;) {
+        __asm__ volatile("wfi");
+    }
+}
+
+static int smp_start_secondaries(void) {
+    unsigned long mpidr;
+    __asm__ volatile("mrs %0, mpidr_el1" : "=r"(mpidr));
+    __asm__ volatile("dsb sy; ic iallu; isb" ::: "memory");
+    for (unsigned long cpu = 1; cpu < OA_SMP_START_CPUS; cpu++) {
+        unsigned long target = (mpidr & 0x00FFFFFFUL & ~0xFFUL) | cpu;
+        unsigned long rc = psci_cpu_on(target, (unsigned long)&secondary_entry, cpu);
+        if (rc != 0) {
+            serial_puts("[oa] smp cpu_on failed ");
+            serial_putu(rc);
+            serial_puts("\n");
+            return -1;
+        }
+    }
+    for (volatile unsigned long spin = 0; spin < 200000000UL; spin++) {
+        if (g_smp_ready) {
+            break;
+        }
+    }
+    if (g_smp_ready) {
+        serial_puts("[oa] smp cpu1 ready\n");
+        return 0;
+    }
+    serial_puts("[oa] smp cpu1 timeout\n");
+    return -1;
+}
 #define OA_ARG_LEN 96
 
 extern char __kernel_end[];
@@ -606,6 +675,7 @@ void kernel_main(void) {
     }
 
     exception_set_dispatch(irq_entry);
+    smp_start_secondaries();
     serial_puts("[oa] timer IRQ 4 Hz, scheduling user processes\n");
     exception_irq_enable();
 
