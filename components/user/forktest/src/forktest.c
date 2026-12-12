@@ -454,6 +454,35 @@ int main(int argc, char **argv, char **envp) {
     oa_puts("fork sharedmap ");
     oa_puts(sbuf);
     oa_puts("\n");
+    long mfd = oa_syscall3(OA_SYS_OPEN, (long)"/msync.txt",
+                           OA_O_CREAT | OA_O_TRUNC | OA_O_WRONLY, 0);
+    if (mfd >= 0) {
+        oa_syscall3(OA_SYS_WRITE, mfd, (long)"msync-data", 10);
+        oa_syscall(OA_SYS_CLOSE, mfd);
+    }
+    mfd = oa_syscall3(OA_SYS_OPEN, (long)"/msync.txt", OA_O_RDWR, 0);
+    long msmap = mfd >= 0
+                     ? oa_mmap_shared((int)mfd, 4096, 0,
+                                      OA_PROT_READ | OA_PROT_WRITE)
+                     : -1;
+    if (msmap > 0) {
+        *(volatile char *)msmap = 'M';
+    }
+    oa_msync((void *)msmap, 4096);
+    char mfirst = 0;
+    long mrfd = oa_syscall3(OA_SYS_OPEN, (long)"/msync.txt", OA_O_RDONLY, 0);
+    if (mrfd >= 0) {
+        oa_syscall3(OA_SYS_READ, mrfd, (long)&mfirst, 1);
+        oa_syscall(OA_SYS_CLOSE, mrfd);
+    }
+    char mbuf[2] = {mfirst, 0};
+    oa_puts("fork msync ");
+    oa_puts(mbuf);
+    oa_puts("\n");
+    oa_munmap((void *)msmap, 4096);
+    if (mfd >= 0) {
+        oa_syscall(OA_SYS_CLOSE, mfd);
+    }
     long dfd = oa_syscall3(OA_SYS_OPEN, (long)"/dup.txt",
                            OA_O_CREAT | OA_O_TRUNC | OA_O_WRONLY, 0);
     if (dfd >= 0) {

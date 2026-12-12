@@ -118,6 +118,10 @@ long oa_mprotect(void *addr, unsigned long len, int prot) {
     return oa_syscall3(OA_SYS_MPROTECT, (long)addr, (long)len, prot);
 }
 
+long oa_msync(void *addr, unsigned long len) {
+    return oa_syscall3(OA_SYS_MSYNC, (long)addr, (long)len, 0);
+}
+
 void oa_puts(const char *s) {
     oa_write(1, s, oa_strlen(s));
 }

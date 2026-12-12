@@ -45,6 +45,7 @@ void *memset(void *dst, int c, unsigned long n);
 #define SYS_SIGRETURN 50
 #define SYS_SIGPROCMASK 51
 #define SYS_MPROTECT 52
+#define SYS_MSYNC 53
 #define SYS_EXIT 60
 
 extern int oa_kernel_spawn(const char *path, const char *const argv[], const char *const envp[]);
@@ -932,6 +933,25 @@ static long posix_mprotect(long addr, long len, long prot, long a3, long a4, lon
                           (unsigned long)prot);
 }
 
+static void mmap_meta_writeback_range(int pid, oa_mmap_meta_t *meta,
+                                      unsigned long va, unsigned long size) {
+    if (!meta->writable) {
+        return;
+    }
+    for (unsigned long offset = 0; offset < size; offset += 4096) {
+        unsigned long file_off = meta->off + (va - meta->va) + offset;
+        if (file_off >= meta->fsize) {
+            break;
+        }
+        unsigned long want = 4096;
+        if (want > meta->fsize - file_off) {
+            want = meta->fsize - file_off;
+        }
+        vfs_seek(pid, meta->fd, (long)file_off, OA_VFS_SEEK_SET);
+        vfs_write(pid, meta->fd, (void *)(va + offset), want);
+    }
+}
+
 static void mmap_meta_writeback(int pid, unsigned long va, unsigned long size) {
     if (!valid_pipe_pid(pid)) {
         return;
@@ -941,25 +961,43 @@ static void mmap_meta_writeback(int pid, unsigned long va, unsigned long size) {
         if (!meta->used || meta->va != va || meta->size != size) {
             continue;
         }
-        if (meta->writable) {
-            for (unsigned long offset = 0; offset < meta->size; offset += 4096) {
-                unsigned long file_off = meta->off + offset;
-                if (file_off >= meta->fsize) {
-                    break;
-                }
-                unsigned long want = 4096;
-                if (want > meta->fsize - file_off) {
-                    want = meta->fsize - file_off;
-                }
-                vfs_seek(pid, meta->fd, (long)file_off, OA_VFS_SEEK_SET);
-                vfs_write(pid, meta->fd, (void *)(va + offset), want);
-            }
-        }
+        mmap_meta_writeback_range(pid, meta, meta->va, meta->size);
         if (meta->fd >= 0) {
             vfs_close(pid, meta->fd);
         }
         meta->used = 0;
     }
+}
+
+static long posix_msync(long addr, long len, long a2, long a3, long a4, long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    if (addr <= 0 || len <= 0) {
+        return -22;
+    }
+    unsigned long size = ((unsigned long)len + 4095UL) & ~4095UL;
+    unsigned long va = (unsigned long)addr;
+    if ((va & 0xFFFUL) || va < OA_POSIX_MMAP_BASE ||
+        va + size > OA_POSIX_MMAP_END) {
+        return -22;
+    }
+    int pid = process_current();
+    if (!valid_pipe_pid(pid)) {
+        return -22;
+    }
+    for (int i = 0; i < OA_MMAP_META_MAX; i++) {
+        oa_mmap_meta_t *meta = &g_mmap_meta[pid][i];
+        if (!meta->used) {
+            continue;
+        }
+        if (va >= meta->va && va + size <= meta->va + meta->size) {
+            mmap_meta_writeback_range(pid, meta, va, size);
+            return 0;
+        }
+    }
+    return -22;
 }
 
 static long posix_munmap(long addr, long len, long a2, long a3, long a4, long a5) {
@@ -1515,6 +1553,7 @@ int posix_init(void) {
     syscall_register(SYS_SIGRETURN, posix_sigreturn);
     syscall_register(SYS_SIGPROCMASK, posix_sigprocmask);
     syscall_register(SYS_MPROTECT, posix_mprotect);
+    syscall_register(SYS_MSYNC, posix_msync);
     syscall_register(SYS_EXIT, posix_exit);
     return 0;
 }

@@ -82,6 +82,7 @@ verify:
     - "fork filemap filemap-data"
     - "fork filemap rw F f"
     - "fork sharedmap S"
+    - "fork msync M"
     - "fork dup 4 dup-data"
     - "fork dup2 dup2-ok"
     - "[1] started"

@@ -329,6 +329,18 @@ methods:
       - COW 共享页改为可写时先复制
     errors: [OA_EINVAL, OA_EACCES]
 
+  - name: posix_msync
+    summary: 把 MAP_SHARED 映射的脏页写回文件，不解除映射。
+    inputs:
+      - { name: addr, type: "void *" }
+      - { name: len, type: "unsigned long" }
+    output: i32
+    side_effects: external
+    invariants:
+      - 范围必须完全落在一个 shared 映射内
+      - 只写回原文件大小范围内的字节
+    errors: [OA_EINVAL]
+
 compatibility:
   abi: syscall
   languages: [c]
