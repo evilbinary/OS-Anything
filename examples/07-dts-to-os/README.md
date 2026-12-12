@@ -4,7 +4,12 @@
 > **目标**：把板级设备树变成 OS-Anything 能用的硬件清单、platform 和后续 profile。
 > **实例产物**：`system/platforms/rk3568-z96a/platform.yml`（设计平台，尚不可 compose 成真机镜像）。
 
-本示例把“用户给一个 DTS/DTB，Agent 生成 OS”固化成流程。  
+> 输入文件不在仓库内；本文保留本机路径和提取结果。换一台机器时把路径换成你的板级
+> `.dts`/`.dtb` 即可。YiYiYa 的引用也是本机路径，没有该仓库时按表里的 Linux 驱动/TRM
+> 对应关系查找。
+
+本示例把“用户给一个 DTS/DTB，Agent 生成 OS”固化成流程。
+
 结论先说：**DTS/DTB 能告诉你板子上有什么，但不能替代 boot、驱动和 family 适配。**
 
 ---
@@ -28,6 +33,7 @@ chosen     bootargs=earlycon=uart8250,mmio32,0xfe660000 console=ttyFIQ0 root=PAR
 aliases    mmc0=&sdhci mmc1=&sdmmc0 mmc2=&sdmmc1 mmc3=&sdmmc2
 
 serial
+  /fiq-debugger  rockchip,fiq-debugger
   /&uart1  from-include
 
 storage
@@ -80,11 +86,13 @@ usb
 - `reg` 地址、CPU、内存这些通常在 `rk3568.dtsi` 里，最好用 **DTB** 或 `dtc -I dtb -O dts` 得到展开后的视图；
 - 不要因为 `.dts` 里没写 `/memory` 就猜一个 RAM 大小。本例的 4 GiB 来自板级 README。
 
-原项目还提供了 DTB：
+如果手上有同板 DTB（例如从原机固件提取），优先：
 
-```text
-https://github.com/bingo1991/rk3568_sunniwell_Z96A/blob/main/rk3568-z96a.dtb
+```bash
+osa dts /path/to/rk3568-z96a.dtb
 ```
+
+本次输入只有 `.dts`，所以内存/CPU 这类 DTSI 内容来自板级 README，并在后文明确标注。
 
 ---
 
@@ -159,12 +167,23 @@ osa validate system/platforms/rk3568-z96a/platform.yml
 4. `timer-arm-generic` 固定 PPI 30，RK3568 用 PPI 27（CNTVIRQ）。
 
 所以当前只登记 platform，不建 `target: metal` 的 profile；否则 `osa compose` 会正确拒绝。
+未来的 profile 骨架会是这样（先留着，等 boot/family/driver 补齐）：
+
+```yaml
+family: baremetal@0.1
+target: metal
+platform: rk3568-z96a
+toolchain: aarch64-none-elf
+# BLOCKED: baremetal topology=combined
+#          boot-uboot topologies=[separate-loader, payload]
+```
 
 ---
 
 ## 4. 缺什么组件，去哪里参考
 
-`/Users/evil/dev/c/YiYiYa` 已经在本机 RK3568 Z96A 上跑通过一批驱动，可以直接作为移植参考。  
+`/Users/evil/dev/c/YiYiYa` 已经在本机 RK3568 Z96A 上跑通过一批驱动，可以直接作为移植参考。
+
 不要直接复制整个文件；OS-Anything 需要把它们拆成 `component.yml` 契约 + `provides/requires`。
 
 | 功能 | OS-Anything 接口 | 缺口 | YiYiYa 参考 |
@@ -184,6 +203,17 @@ osa validate system/platforms/rk3568-z96a/platform.yml
 | 多核启动 | `cpu.v1` / `exception.v1` | PSCI `CPU_ON` + 每核 GIC 初始化 | `duck/platform/rk3568/init.c` 的 `lcpu_send_start` / `psci_call` |
 | 内存范围 | `pmm.v1` | 从 DTB `/memory` 取 RAM，不能写死 128 MiB | `osa dts` 的 `memory` 输出；YiYiYa 也仍是写死范围 |
 | Boot | `boot-uboot` / family adapter | `baremetal` + `boot-uboot` 拓扑不匹配，需要新的 family/adapter | `zdata/rk3568.md` 里的 U-Boot + rkbin 流程 |
+
+### 建议 bring-up 顺序
+
+1. `uart-dw-apb`：先能在 1500000 8N1 上打印
+2. `gic-v3` + timer PPI 27：能收中断、能 tick
+3. `pmm` 从 DTB `/memory` 取范围 + `mmu-arm64` 映射
+4. `sdhci-rk3568`：读 eMMC，接 `block.v1`
+5. `boot-uboot` family/adapter：FIT/`go` 启动链
+6. 显示/输入/音频/USB/WiFi：产品层
+
+不要反过来先写显示驱动：没有串口和中断，显示问题无法定位。
 
 ---
 

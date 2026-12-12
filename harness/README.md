@@ -26,6 +26,7 @@ harness/
 │  ├─ compare.py         # compare bundles
 │  ├─ tutor.py           # baseline/default → 问题
 │  ├─ spec.py            # YAML 加载 / JSON Schema 校验
+│  ├─ dts.py             # DTS/DTB → 硬件清单（model/memory/cpus/devices）
 │  ├─ util.py            # YAML、state、run_id、binary 查找
 │  ├─ __init__.py
 │  └─ __main__.py        # python -m osa
@@ -54,7 +55,8 @@ PYTHONPATH=harness python -m osa doctor
 
 ## 已实现（v0.1）
 
-- `doctor` / `toolchains` / `list` / `validate`
+- `doctor` / `toolchains` / `list` / `validate` / `dts`
+- `run --system <profile> --interactive`：构建 image 后把 QEMU 接到当前终端
 - `init`（native / mainstream）
 - `build`（yymake / make）
 - `run` / `verify` / `status` / `hint` / `explain` / `diff`
