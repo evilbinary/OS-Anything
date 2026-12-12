@@ -27,6 +27,7 @@ interfaces:
   loader: loader.v1
   process: process.v1
   syscall: syscall.v1
+  usercopy: usercopy.v1
   exception: exception.v1
   irq: irq.v1
   irq-controller: irq-controller.v1

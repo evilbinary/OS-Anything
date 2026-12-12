@@ -1,0 +1,27 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-12
+
+apiVersion: osa/v0
+kind: Component
+id: ipc
+role: kernel
+version: 0.1.0
+status: experimental
+description: "同步端点 IPC：消息路由、端点能力、call/recv/reply、阻塞与唤醒。通过 ipc.v1 可替换。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu]
+toolchains: [aarch64-none-elf]
+
+provides: [ipc.v1]
+requires: [process.v1, aspace.v1, syscall.v1, usercopy.v1]
+
+architectures: [arm64]
+
+implementations:
+  default:
+    source: src/ipc.c
+    description: 同步端点 IPC + 端点能力位

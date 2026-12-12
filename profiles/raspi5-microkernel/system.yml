@@ -33,7 +33,9 @@ verify:
     - "[oa] microkernel: all clients done"
 
 components:
-  kernel: kernel-microkernel@0.1.0
+  kernel: microkernel@0.1.0
+  ipc: ipc@0.1.0
+  usercopy: usercopy@0.1.0
   cpu: cpu@0.1.0
   serial: uart-pl011@0.1.0
   pmm: pmm@0.1.0

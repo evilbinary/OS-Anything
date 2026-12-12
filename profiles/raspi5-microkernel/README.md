@@ -43,10 +43,10 @@ out/raspi5-microkernel/0.1.0/qemu/image/run-qemu.sh
 ## 结构
 
 ```text
-kernel-microkernel (EL1)
+microkernel (EL1)
   ├─ 任务/地址空间：process + aspace-arm64 + loader-elf
   ├─ 定时抢占：timer + timer-arm-generic + gic-v2
-  ├─ 同步 IPC：call / recv / reply + 端点能力位
+  ├─ IPC：独立的 ipc 组件（ipc.v1）
   └─ 启动 4 个 EL0 任务
        ├─ console  端点 1，拥有 debug 输出能力
        ├─ clock    端点 2，拥有 clock_get 能力
@@ -59,8 +59,14 @@ kernel-microkernel (EL1)
 - EL0 任务与内核栈、trap frame
 - per-process TTBR0 地址空间
 - timer IRQ 抢占和 round-robin 切换
-- 端点消息路由、阻塞/唤醒、能力检查
 - 启动时把 4 个嵌入式 ELF 加载进独立地址空间
+
+`ipc` 是独立组件：
+
+- 提供 `ipc.v1`：`ipc_call` / `ipc_recv` / `ipc_reply`
+- 负责端点表、端点能力位、消息拷贝、阻塞/唤醒
+- 依赖 `process.v1`、`aspace.v1`、`syscall.v1`、`usercopy.v1`
+- `microkernel` 只依赖 `ipc.v1` 并转发 syscall，后续可以替换成别的 IPC 实现
 
 用户态提供：
 

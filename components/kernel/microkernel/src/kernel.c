@@ -13,6 +13,7 @@
 
 #include "kernel.h"
 #include "microkernel.h"
+#include "ipc.h"
 #include "serial.h"
 #include "exception.h"
 #include "irq.h"
@@ -25,9 +26,8 @@
 #include "process.h"
 #include "syscall.h"
 #include "timer.h"
+#include "usercopy.h"
 
-#define OA_USER_VA_LO 0x48000000UL
-#define OA_USER_VA_HI 0x48600000UL
 #define OA_USER_STACK_TOP 0x48400000UL
 #define OA_MK_TASKS 8
 #define OA_MK_TIMER_HZ 100
@@ -43,44 +43,7 @@ extern const unsigned long oa_user_mk_init_elf_size;
 extern const unsigned char oa_user_mk_worker_elf[];
 extern const unsigned long oa_user_mk_worker_elf_size;
 
-void *memcpy(void *dst, const void *src, unsigned long n);
-
-typedef struct {
-    int used;
-    int owner;
-    int has_msg;
-    int sender;
-    unsigned long sender_va;
-    mk_msg_t msg;
-    int recv_wait;
-    unsigned long recv_va;
-    int reply_pending;
-    int reply_to;
-    unsigned long reply_va;
-} mk_endpoint_t;
-
-static mk_endpoint_t g_endpoints[MK_EP_MAX];
 static unsigned long g_caps[OA_MK_TASKS];
-
-static int user_range(unsigned long ptr, unsigned long len) {
-    return ptr >= OA_USER_VA_LO && len <= OA_USER_VA_HI - ptr;
-}
-
-static int copy_from_user(void *dst, unsigned long src, unsigned long len) {
-    if (!user_range(src, len)) {
-        return MK_EINVAL;
-    }
-    memcpy(dst, (const void *)src, len);
-    return 0;
-}
-
-static int copy_to_user(unsigned long dst, const void *src, unsigned long len) {
-    if (!user_range(dst, len)) {
-        return MK_EINVAL;
-    }
-    memcpy((void *)dst, src, len);
-    return 0;
-}
 
 static int has_cap(int pid, unsigned long cap) {
     if (pid <= 0 || pid >= OA_MK_TASKS || !g_caps[pid]) {
@@ -89,51 +52,10 @@ static int has_cap(int pid, unsigned long cap) {
     return (g_caps[pid] & cap) != 0;
 }
 
-static void ipc_init(void) {
-    for (int i = 0; i < MK_EP_MAX; i++) {
-        g_endpoints[i].used = 0;
-        g_endpoints[i].owner = 0;
-        g_endpoints[i].has_msg = 0;
-        g_endpoints[i].recv_wait = 0;
-        g_endpoints[i].reply_pending = 0;
-    }
-    for (int i = 0; i < OA_MK_TASKS; i++) {
-        g_caps[i] = 0;
-    }
-}
-
-static int ipc_create(int ep, int owner) {
-    if (ep <= 0 || ep >= MK_EP_MAX || owner <= 0) {
-        return MK_EINVAL;
-    }
-    g_endpoints[ep].used = 1;
-    g_endpoints[ep].owner = owner;
-    return 0;
-}
-
 static void switch_to(int pid) {
     process_set_current(pid);
     aspace_switch(process_aspace(pid));
     syscall_set_switch_frame(process_frame(pid));
-}
-
-static long block_current(void) {
-    int pid = process_current();
-    if (pid <= 0) {
-        return MK_EINVAL;
-    }
-    unsigned long *frame = (unsigned long *)process_frame(pid);
-    if (frame) {
-        frame[0] = 0; /* resume the syscall with success */
-    }
-    process_block(pid, 0);
-    int next = process_next_runnable(pid);
-    if (next <= 0) {
-        serial_puts("[oa] microkernel: deadlock\n");
-        cpu_halt();
-    }
-    switch_to(next);
-    return 0;
 }
 
 static void *task_exit_current(int code) {
@@ -172,9 +94,9 @@ static long sys_debug_write(long ptr, long len, long a2, long a3, long a4,
     if (!has_cap(pid, MK_CAP_DEBUG)) {
         return -1;
     }
-    if (len < 0 || len > 4096 || !user_range((unsigned long)ptr,
-                                             (unsigned long)len)) {
-        return MK_EINVAL;
+    if (len < 0 || len > 4096 ||
+        !user_range_ok((const void *)ptr, (unsigned long)len)) {
+        return -22;
     }
     for (long i = 0; i < len; i++) {
         serial_putc(((const char *)ptr)[i]);
@@ -188,52 +110,7 @@ static long sys_ipc_call(long ep, long msg_ptr, long a2, long a3, long a4,
     (void)a3;
     (void)a4;
     (void)a5;
-    int pid = process_current();
-    if (ep <= 0 || ep >= MK_EP_MAX ||
-        !has_cap(pid, MK_CAP_EP((int)ep))) {
-        return -1;
-    }
-    mk_endpoint_t *endpoint = &g_endpoints[(int)ep];
-    if (!endpoint->used) {
-        return MK_EPIPE;
-    }
-    int owner = endpoint->owner;
-    if (owner <= 0 ||
-        (!process_is_runnable(owner) && !process_is_blocked(owner))) {
-        return MK_EPIPE;
-    }
-    if (endpoint->has_msg) {
-        return MK_EAGAIN;
-    }
-
-    mk_msg_t msg;
-    if (copy_from_user(&msg, (unsigned long)msg_ptr, sizeof(msg)) != 0) {
-        return MK_EINVAL;
-    }
-    msg.from = pid;
-    msg.code = 0;
-    endpoint->msg = msg;
-    endpoint->has_msg = 1;
-    endpoint->sender = pid;
-    endpoint->sender_va = (unsigned long)msg_ptr;
-
-    if (endpoint->recv_wait > 0) {
-        int receiver = endpoint->recv_wait;
-        unsigned long recv_va = endpoint->recv_va;
-        oa_aspace_t current = aspace_current();
-        if (aspace_switch(process_aspace(receiver)) == 0) {
-            copy_to_user(recv_va, &endpoint->msg, sizeof(endpoint->msg));
-            aspace_switch(current);
-        }
-        endpoint->recv_wait = 0;
-        endpoint->has_msg = 0;
-        endpoint->reply_pending = 1;
-        endpoint->reply_to = pid;
-        endpoint->reply_va = (unsigned long)msg_ptr;
-        process_wake(receiver);
-    }
-
-    return block_current();
+    return ipc_call(ep, msg_ptr);
 }
 
 static long sys_ipc_recv(long ep, long msg_ptr, long a2, long a3, long a4,
@@ -242,31 +119,7 @@ static long sys_ipc_recv(long ep, long msg_ptr, long a2, long a3, long a4,
     (void)a3;
     (void)a4;
     (void)a5;
-    int pid = process_current();
-    if (ep <= 0 || ep >= MK_EP_MAX ||
-        !has_cap(pid, MK_CAP_EP((int)ep))) {
-        return -1;
-    }
-    mk_endpoint_t *endpoint = &g_endpoints[(int)ep];
-    if (!endpoint->used || endpoint->owner != pid) {
-        return -1;
-    }
-    if (!user_range((unsigned long)msg_ptr, sizeof(mk_msg_t))) {
-        return MK_EINVAL;
-    }
-
-    if (endpoint->has_msg) {
-        copy_to_user((unsigned long)msg_ptr, &endpoint->msg, sizeof(mk_msg_t));
-        endpoint->has_msg = 0;
-        endpoint->reply_pending = 1;
-        endpoint->reply_to = endpoint->sender;
-        endpoint->reply_va = endpoint->sender_va;
-        return 0;
-    }
-
-    endpoint->recv_wait = pid;
-    endpoint->recv_va = (unsigned long)msg_ptr;
-    return block_current();
+    return ipc_recv(ep, msg_ptr);
 }
 
 static long sys_ipc_reply(long msg_ptr, long a1, long a2, long a3, long a4,
@@ -276,30 +129,7 @@ static long sys_ipc_reply(long msg_ptr, long a1, long a2, long a3, long a4,
     (void)a3;
     (void)a4;
     (void)a5;
-    int pid = process_current();
-    for (int ep = 1; ep < MK_EP_MAX; ep++) {
-        mk_endpoint_t *endpoint = &g_endpoints[ep];
-        if (!endpoint->used || endpoint->owner != pid ||
-            !endpoint->reply_pending) {
-            continue;
-        }
-        mk_msg_t reply;
-        if (copy_from_user(&reply, (unsigned long)msg_ptr, sizeof(reply)) != 0) {
-            return MK_EINVAL;
-        }
-        int sender = endpoint->reply_to;
-        unsigned long sender_va = endpoint->reply_va;
-        oa_aspace_t current = aspace_current();
-        if (sender > 0 && process_aspace(sender) &&
-            aspace_switch(process_aspace(sender)) == 0) {
-            copy_to_user(sender_va, &reply, sizeof(reply));
-            aspace_switch(current);
-        }
-        endpoint->reply_pending = 0;
-        process_wake(sender);
-        return 0;
-    }
-    return -1;
+    return ipc_reply(msg_ptr);
 }
 
 static long sys_clock_get(long a0, long a1, long a2, long a3, long a4,
@@ -492,11 +322,14 @@ void kernel_main(const oa_boot_info_t *boot) {
 
     ipc_create(MK_EP_CONSOLE, console_pid);
     ipc_create(MK_EP_CLOCK, clock_pid);
-    g_caps[console_pid] = MK_CAP_DEBUG | MK_CAP_EP(MK_EP_CONSOLE);
-    g_caps[clock_pid] = MK_CAP_CLOCK | MK_CAP_EP(MK_EP_CLOCK) |
-                        MK_CAP_EP(MK_EP_CONSOLE);
-    g_caps[init_pid] = MK_CAP_EP(MK_EP_CONSOLE) | MK_CAP_EP(MK_EP_CLOCK);
-    g_caps[worker_pid] = MK_CAP_EP(MK_EP_CONSOLE);
+    ipc_grant(console_pid, MK_EP_CONSOLE);
+    ipc_grant(clock_pid, MK_EP_CLOCK);
+    ipc_grant(clock_pid, MK_EP_CONSOLE);
+    ipc_grant(init_pid, MK_EP_CONSOLE);
+    ipc_grant(init_pid, MK_EP_CLOCK);
+    ipc_grant(worker_pid, MK_EP_CONSOLE);
+    g_caps[console_pid] = MK_CAP_DEBUG;
+    g_caps[clock_pid] = MK_CAP_CLOCK;
 
     timer_init(OA_MK_TIMER_HZ);
     timer_start();

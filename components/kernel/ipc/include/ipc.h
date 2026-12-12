@@ -1,0 +1,33 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: Apache-2.0
+ * Date: 2026-12-12
+ */
+
+#ifndef OA_IPC_H
+#define OA_IPC_H
+
+#define OA_IPC_MSG_WORDS 6
+#define OA_IPC_MAX_ENDPOINTS 8
+
+#define OA_IPC_EPIPE (-32)
+#define OA_IPC_EAGAIN (-11)
+#define OA_IPC_EBUSY (-16)
+#define OA_IPC_EINVAL (-22)
+
+typedef struct {
+    unsigned long label;
+    unsigned long words[OA_IPC_MSG_WORDS];
+    long from;
+    long code;
+} oa_ipc_msg_t;
+
+int ipc_init(void);
+int ipc_create(unsigned int ep, int owner);
+int ipc_grant(int pid, unsigned int ep);
+long ipc_call(long ep, long msg_ptr);
+long ipc_recv(long ep, long msg_ptr);
+long ipc_reply(long msg_ptr);
+
+#endif

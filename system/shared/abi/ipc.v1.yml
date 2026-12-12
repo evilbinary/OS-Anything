@@ -49,11 +49,6 @@ methods:
       - { name: msg, type: "oa_ipc_msg_t *" }
     output: long
     side_effects: external
-  - name: oa_ipc_yield
-    summary: 让出 CPU，允许端点对端或下一个可运行任务推进。
-    inputs: []
-    output: long
-    side_effects: none
 
 compatibility:
   abi: syscall

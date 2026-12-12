@@ -5,7 +5,7 @@
 
 apiVersion: osa/v0
 kind: Component
-id: kernel-microkernel
+id: microkernel
 role: kernel
 version: 0.1.0
 status: experimental
@@ -16,7 +16,7 @@ language: c
 targets: [qemu]
 toolchains: [aarch64-none-elf]
 
-provides: [kernel.v1, ipc.v1]
+provides: [kernel.v1]
 requires:
   - cpu.v1
   - serial.v1
@@ -30,6 +30,8 @@ requires:
   - process.v1
   - syscall.v1
   - timer.v1
+  - ipc.v1
+  - usercopy.v1
 
 architectures: [arm64]
 
