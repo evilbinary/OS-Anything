@@ -9,6 +9,107 @@
 
 static char *g_envp[] = {"PATH=/ext2", "HOME=/", 0};
 
+#define SH_MAX_JOBS 4
+
+typedef struct {
+    int used;
+    int done;
+    int count;
+    int pids[4];
+} oa_job_t;
+
+static oa_job_t g_jobs[SH_MAX_JOBS];
+
+static int job_add(long *pids, int count) {
+    if (count <= 0) {
+        return -1;
+    }
+    for (int i = 0; i < SH_MAX_JOBS; i++) {
+        if (!g_jobs[i].used) {
+            g_jobs[i].used = 1;
+            g_jobs[i].done = 0;
+            g_jobs[i].count = count < 4 ? count : 4;
+            for (int j = 0; j < g_jobs[i].count; j++) {
+                g_jobs[i].pids[j] = (int)pids[j];
+            }
+            oa_puts("[");
+            oa_put_num(i + 1);
+            oa_puts("] started\n");
+            return i + 1;
+        }
+    }
+    oa_puts("sh: too many jobs\n");
+    return -1;
+}
+
+static void job_reap(void) {
+    for (int i = 0; i < SH_MAX_JOBS; i++) {
+        oa_job_t *job = &g_jobs[i];
+        if (!job->used || job->done) {
+            continue;
+        }
+        int alive = 0;
+        for (int j = 0; j < job->count; j++) {
+            if (job->pids[j] <= 0) {
+                continue;
+            }
+            long rc = oa_wait_nohang(job->pids[j]);
+            if (rc == -11) {
+                alive = 1;
+            } else {
+                job->pids[j] = -1;
+            }
+        }
+        if (!alive) {
+            job->done = 1;
+            oa_puts("[");
+            oa_put_num(i + 1);
+            oa_puts("] done\n");
+        }
+    }
+}
+
+static void job_list(void) {
+    for (int i = 0; i < SH_MAX_JOBS; i++) {
+        oa_job_t *job = &g_jobs[i];
+        if (!job->used) {
+            continue;
+        }
+        oa_puts("[");
+        oa_put_num(i + 1);
+        oa_puts("] ");
+        oa_puts(job->done ? "done" : "running");
+        for (int j = 0; j < job->count; j++) {
+            if (job->pids[j] > 0) {
+                oa_puts(" ");
+                oa_put_num(job->pids[j]);
+            }
+        }
+        oa_puts("\n");
+    }
+}
+
+static void job_fg(int id) {
+    if (id < 1 || id > SH_MAX_JOBS || !g_jobs[id - 1].used) {
+        oa_puts("fg: no such job\n");
+        return;
+    }
+    oa_job_t *job = &g_jobs[id - 1];
+    if (!job->done) {
+        for (int j = 0; j < job->count; j++) {
+            if (job->pids[j] > 0) {
+                oa_syscall(OA_SYS_WAIT, job->pids[j]);
+                job->pids[j] = -1;
+            }
+        }
+        job->done = 1;
+    }
+    oa_puts("[");
+    oa_put_num(id);
+    oa_puts("] done\n");
+    job->used = 0;
+}
+
 static void list_dir(const char *path) {
     int fd = (int)oa_syscall3(OA_SYS_OPEN, (long)path, OA_O_RDONLY, 0);
     if (fd < 0) {
@@ -103,10 +204,15 @@ static long spawn_external(char **argv, int in_fd, int out_fd) {
     return pid;
 }
 
-static int run_external(char **argv, int in_fd, int out_fd) {
+static int run_external(char **argv, int in_fd, int out_fd, int background) {
     long pid = spawn_external(argv, in_fd, out_fd);
     if (pid < 0) {
         return 0;
+    }
+    if (background) {
+        long pids[1] = {pid};
+        job_add(pids, 1);
+        return 1;
     }
     long code = oa_syscall(OA_SYS_WAIT, pid);
     oa_puts("[sh] exit ");
@@ -135,7 +241,7 @@ static int split_pipes(char *line, char **stages, int max) {
 static int open_redirect_in(const char *path);
 static int open_redirect_out(const char *path);
 
-static void run_pipeline(char **stages, int count) {
+static void run_pipeline(char **stages, int count, int background) {
     long pids[4];
     int pid_count = 0;
     int previous = -1;
@@ -202,8 +308,14 @@ static void run_pipeline(char **stages, int count) {
     if (previous >= 0) {
         oa_syscall(OA_SYS_CLOSE, previous);
     }
-    for (int i = 0; i < pid_count; i++) {
-        oa_syscall(OA_SYS_WAIT, pids[i]);
+    if (pid_count > 0) {
+        if (background) {
+            job_add(pids, pid_count);
+        } else {
+            for (int i = 0; i < pid_count; i++) {
+                oa_syscall(OA_SYS_WAIT, pids[i]);
+            }
+        }
     }
 }
 
@@ -284,10 +396,28 @@ static int open_redirect_out(const char *path) {
 }
 
 static void execute_line(char *line) {
+    job_reap();
+    unsigned long len = oa_strlen(line);
+    while (len > 0) {
+        char c = line[len - 1];
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+            line[--len] = 0;
+        } else {
+            break;
+        }
+    }
+    int background = 0;
+    if (len > 0 && line[len - 1] == '&') {
+        background = 1;
+        line[--len] = 0;
+        while (len > 0 && (line[len - 1] == ' ' || line[len - 1] == '\t')) {
+            line[--len] = 0;
+        }
+    }
     char *stages[4];
     int stage_count = split_pipes(line, stages, 4);
     if (stage_count > 1) {
-        run_pipeline(stages, stage_count);
+        run_pipeline(stages, stage_count, background);
         return;
     }
 
@@ -319,9 +449,10 @@ static void execute_line(char *line) {
     argv[argc] = 0;
 
     if (oa_str_eq(argv[0], "help")) {
-        oa_puts("builtins: help echo pwd cd ls cat stat mkdir rm rmdir touch run exec pid exit\n");
+        oa_puts("builtins: help echo pwd cd ls cat stat mkdir rm rmdir touch run exec pid jobs fg exit\n");
         oa_puts("external: commands resolve to /ext2/<name>\n");
         oa_puts("pipes: cmd1 | cmd2 (external commands)\n");
+        oa_puts("background: cmd &\n");
         return;
     }
     if (oa_str_eq(argv[0], "echo")) {
@@ -446,13 +577,31 @@ static void execute_line(char *line) {
         }
         int in_fd = open_redirect_in(redirect_in);
         int out_fd = open_redirect_out(redirect_out);
-        (void)run_external(&argv[1], in_fd, out_fd);
+        (void)run_external(&argv[1], in_fd, out_fd, background);
         if (in_fd >= 0) {
             oa_syscall(OA_SYS_CLOSE, in_fd);
         }
         if (out_fd >= 0) {
             oa_syscall(OA_SYS_CLOSE, out_fd);
         }
+        return;
+    }
+    if (oa_str_eq(argv[0], "jobs")) {
+        job_list();
+        return;
+    }
+    if (oa_str_eq(argv[0], "fg")) {
+        int id = 0;
+        if (argc > 1) {
+            for (const char *p = argv[1]; *p >= '0' && *p <= '9'; p++) {
+                id = id * 10 + (*p - '0');
+            }
+        }
+        if (id <= 0) {
+            oa_puts("fg: usage fg <job>\n");
+            return;
+        }
+        job_fg(id);
         return;
     }
     if (oa_str_eq(argv[0], "exec")) {
@@ -481,7 +630,7 @@ static void execute_line(char *line) {
 
     int in_fd = open_redirect_in(redirect_in);
     int out_fd = open_redirect_out(redirect_out);
-    (void)run_external(argv, in_fd, out_fd);
+    (void)run_external(argv, in_fd, out_fd, background);
     if (in_fd >= 0) {
         oa_syscall(OA_SYS_CLOSE, in_fd);
     }
@@ -501,6 +650,7 @@ int main(int argc, char **argv, char **envp) {
     oa_puts("[sh] ready\n");
     char line[160];
     for (;;) {
+        job_reap();
         oa_puts("oa> ");
         int n = oa_read_line(line, sizeof(line));
         if (n >= 0) {

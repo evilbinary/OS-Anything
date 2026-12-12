@@ -93,6 +93,10 @@ long oa_dup2(int oldfd, int newfd) {
     return oa_syscall3(OA_SYS_DUP2, oldfd, newfd, 0);
 }
 
+long oa_wait_nohang(long pid) {
+    return oa_syscall(OA_SYS_WAIT_NOHANG, pid);
+}
+
 void oa_puts(const char *s) {
     oa_write(1, s, oa_strlen(s));
 }

@@ -178,6 +178,16 @@ methods:
       - 子进程已退出时立即返回 code
       - 子进程未退出时阻塞当前进程
 
+  - name: posix_wait_nohang
+    summary: 非阻塞回收子进程；返回 exit code，子进程仍运行返回 -11，没有子进程返回 -10。
+    inputs:
+      - { name: pid, type: i32 }
+    output: i32
+    side_effects: none
+    invariants:
+      - 只回收当前进程的子进程
+      - 不会阻塞当前进程
+
   - name: posix_kill
     summary: 向指定进程发送信号；当前默认动作是终止目标进程，退出码为 -sig。
     inputs:

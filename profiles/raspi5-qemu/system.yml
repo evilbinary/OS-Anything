@@ -68,6 +68,9 @@ verify:
     - "fork sigpipe -13"
     - "fork dup 4 dup-data"
     - "fork dup2 dup2-ok"
+    - "[1] started"
+    - "[1] running"
+    - "[1] done"
     - "fork cwd /"
     - "fork wait 0"
     - "fork stress 8 ok"
@@ -114,6 +117,7 @@ build:
     - { id: echo, source: components/user/echo/src/echo.c }
     - { id: cat, source: components/user/cat/src/cat.c }
     - { id: forktest, source: components/user/forktest/src/forktest.c }
+    - { id: sleep, source: components/user/sleep/src/sleep.c }
   ext2_files:
     - { path: HUGE.BIN, size: 5243003, pattern: "0123456789abcdef" }
   user_files:
@@ -123,6 +127,7 @@ build:
     - { path: echo, app: echo }
     - { path: cat, app: cat }
     - { path: forktest, app: forktest }
+    - { path: sleep, app: sleep }
     - path: BAD.ELF
       text: "this is not an elf\n"
     - path: boot.sh
@@ -144,6 +149,9 @@ build:
         cat /ext2/shell.txt
         stat /ext2/shell.txt
         ls /ext2
+        sleep 4 &
+        jobs
+        fg 1
 
 run:
   machine: "virt,gic-version=2"

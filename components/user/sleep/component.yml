@@ -1,0 +1,31 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-12
+
+apiVersion: osa/v0
+kind: Component
+id: sleep
+role: app
+version: 0.1.0
+status: experimental
+description: "用户态测试程序：按 timer tick 睡眠指定数量后退出，用于验证后台作业与 fg。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+implementations:
+  default:
+    source: src/sleep.c
+    description: AArch64 EL0 timer-tick sleep
+
+build:
+  user:
+    include: [../userlib/include]

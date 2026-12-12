@@ -38,6 +38,7 @@
 #define SYS_KILL 45
 #define SYS_DUP 46
 #define SYS_DUP2 47
+#define SYS_WAIT_NOHANG 48
 #define SYS_EXIT 60
 
 extern int oa_kernel_spawn(const char *path, const char *const argv[], const char *const envp[]);
@@ -799,6 +800,20 @@ static long posix_wait(long pid, long a1, long a2, long a3, long a4, long a5) {
     return child;
 }
 
+static long posix_wait_nohang(long pid, long a1, long a2, long a3, long a4, long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int code = 0;
+    int child = process_try_wait((int)pid, &code);
+    if (child > 0) {
+        return code;
+    }
+    return child;
+}
+
 static int spawn_dup_fd(int child, int parent, int fd) {
     if (pipe_fd_slot(fd) >= 0) {
         return pipe_dup_fd(child, parent, fd);
@@ -1072,6 +1087,7 @@ int posix_init(void) {
     syscall_register(SYS_KILL, posix_kill);
     syscall_register(SYS_DUP, posix_dup);
     syscall_register(SYS_DUP2, posix_dup2);
+    syscall_register(SYS_WAIT_NOHANG, posix_wait_nohang);
     syscall_register(SYS_EXIT, posix_exit);
     return 0;
 }

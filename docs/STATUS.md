@@ -13,7 +13,7 @@
 |---|---|---|
 | 环境 | `python -m osa doctor --json` | `ready` |
 | 契约 | `osa validate components/core/sched/component.yml` | `valid Component` |
-| 组件 | `osa list` / `osa components` / `osa component <id>` | 78 个组件（带描述）；`osa seeds` 4 个可教学（sched / paging + Rust） |
+| 组件 | `osa list` / `osa components` / `osa component <id>` | 79 个组件（带描述）；`osa seeds` 4 个可教学（sched / paging + Rust） |
 | 接口 | `osa interfaces` | 25 个：`sched.v1` / `vm.paging.v1` / `block.v1` / `fs.v1` / `console.v1` / `context.v1` / `timer.v1` / `cpu.v1` / `exception.v1` / `irq.v1` / `irq-controller.v1` / `pmm.v1` / `mmu.v1` / `loader.v1` / `process.v1` / `serial.v1` / `syscall.v1` / `aspace.v1` / `posix.v1` / `vfs.v1` / `oafs.v1` / `oafs2.v1` / `fat32.v1` / `ext2.v1` / `usercopy.v1` |
 | 接口校验 | `osa validate system/shared/abi/*.yml` | 全部 `valid Interface` |
 | context 接口 | `osa validate system/shared/abi/context.v1.yml` | valid；arm64 provider 已在 QEMU virt 跑通 |
@@ -24,7 +24,7 @@
 | process | `osa plan profiles/raspi5-qemu/system.yml` | 两个 EL0 进程，定时器 IRQ 抢占，支持 `exit` |
 | serial / syscall | `osa plan profiles/raspi5-qemu/system.yml` | `uart-pl011` 提供 serial.v1；SVC 走 syscall 分发表 |
 | aspace / mmap | `osa plan profiles/raspi5-qemu/system.yml` | per-process TTBR0 + 4 KiB 代码/栈/数据/mmap 页 + 加载后 W^X；magic 20481/20482，mmap 40961/40962 |
-| posix | `osa plan profiles/raspi5-qemu/system.yml` | `posix-core` 实现 open/read/close/write/lseek/mkdir/unlink/rmdir/stat/getdents/chdir/getcwd/wait/mmap/munmap/kill/dup/dup2/spawn/execve/pipe/fork/exit |
+| posix | `osa plan profiles/raspi5-qemu/system.yml` | `posix-core` 实现 open/read/close/write/lseek/mkdir/unlink/rmdir/stat/getdents/chdir/getcwd/wait/wait_nohang/mmap/munmap/kill/dup/dup2/spawn/execve/pipe/fork/exit |
 | vfs | `osa plan profiles/raspi5-qemu/system.yml` | 可写 ramfs 树 + per-process 路径 cwd/fd：`/hello.txt`、`/motd`、`/tmp`；O_CREAT/O_TRUNC/O_APPEND/O_EXCL、lseek、stat、readdir、rmdir |
 | oafs | `sh out/raspi5-qemu/0.1.0/qemu/image/run-qemu.sh` | VFS 快照持久化到 `disk.img`；`/persist.bin` 计数跨启动递增 |
 | oafs2 | `sh out/raspi5-qemu/0.1.0/qemu/image/run-qemu.sh` | 可写 OA-FS v2 挂载 `/mnt`；文件写入/读回/unlink、mkdir/rmdir、`/mnt/persist.bin` 跨启动递增 |
@@ -36,14 +36,15 @@
 | ext2 double indirect | boot script | 5 MiB `/ext2/HUGE.BIN` 在 4 MiB 偏移读 `bcdef0123456789a`，写 `double-write` 后恢复；size `5243003` |
 | shell / exec | `osa run --system raspi5-qemu` | PID 1 启动 `sh`，读 `/ext2/boot.sh`；`spawn` 从 ext2 加载 `/ext2/hello`（带 argv/envp），`wait` 回收 PID，脚本结束后进入 `oa>` |
 | argv / envp | boot script `args one two` | `argc 3`、`argv[1] one`、`argv[2] two`、`env PATH=/ext2` |
-| pipe | boot script `echo pipe works \| cat` | 51/51 断言；2 段 `pipe works`、3 段 `multi stage`、阶段重定向 `stage file` 均通过；空/满时阻塞进程 |
+| pipe | boot script `echo pipe works \| cat` | 54/54 断言；2 段 `pipe works`、3 段 `multi stage`、阶段重定向 `stage file` 均通过；空/满时阻塞进程 |
 | redirect | boot script `args redir > /ext2/args.out` + `cat < /ext2/args.out` | 外部命令 `<`/`>` 文件重定向通过；`argv[1] redir` |
 | fork | boot script `forktest` | COW fork：`fork parent value 1`、`fork child value 2`、`fork data child 2 bss 7`、`fork data parent 1 bss 0`、`fork mmap2 child/parent 1214255104`、`fork cwd /`、`fork mmap 8738/4369`、`fork deep stack ok`、`fork code kill -1`、`fork mmap multi 1214259200 unmap 0`、`fork mmap reuse 1214259200`、`fork munmap kill -1`、`fork kill 0 code -9`、`fork orphan 6 ok`、`fork self-kill -9`、`fork sigpipe -13`、`fork dup 4 dup-data`、`fork dup2 dup2-ok`、`fork stress 8 ok`；代码只读（W^X），栈/数据/mmap 均为 4 KiB 页级 COW，四类区域均按需分页 |
+| jobs / fg | boot script `sleep 4 &` + `jobs` + `fg 1` | `[1] started` / `[1] running 2` / `[1] done`；`wait_nohang` 非阻塞回收 |
 | execve | interactive `exec /ext2/args` | 替换当前 shell 镜像，`argc 1`，退出后 `all processes exited` |
 | interactive shell | 串口输入 | `help/ls/pwd/exit` 已通过 QEMU stdin 验证；`/ext2/interactive` 可跳过 boot script |
 | repeat spawn | interactive `hello` x2 | 3 次 spawn（boot + 2 interactive）均返回 42，PID/aspace 可回收 |
 | user files | `build.user_files` / `build.ext2_files` | 构建时把 `hello`、`sh`、`args`、`echo`、`cat`、`forktest`、`boot.sh` 写入 ext2，并生成 5 MiB `HUGE.BIN` 测试双间接块 |
-| user components | `components/user/` | `userlib` + `sh` + `args` + `hello` + `echo` + `cat` 全部有 component.yml |
+| user components | `components/user/` | `userlib` + `sh` + `args` + `hello` + `echo` + `cat` + `forktest` + `sleep` 全部有 component.yml |
 | block / virtio-blk | `sh out/raspi5-qemu/0.1.0/qemu/image/run-qemu.sh` | virtio-mmio modern block，196608 扇区；多次运行 `block counter` 持续递增，写盘持久化 |
 | usercopy / fault | `osa plan profiles/raspi5-qemu/system.yml` | 用户指针范围校验；已验证 PID 1 写坏指针只打印 `[pid 1] fault`（当前 demo 改为 init/worker） |
 | exception 接口 | `osa validate system/shared/abi/exception.v1.yml` | valid；AArch64 向量表/trap frame 已在 QEMU virt 跑通 |
@@ -70,11 +71,11 @@
 | 系统验证（C） | `osa verify-system out/learning-os/0.1.0/host/sim` | 2/2 组件，8/8 suites |
 | 系统验证（Rust） | `osa verify-system out/learning-os-rust/0.1.0/host/sim` | 2/2 组件，8/8 suites |
 | 一键系统 | `osa run --system learning-os` | compose --build + verify：2/2 组件，8/8 suites |
-| 一键镜像 | `osa run --system raspi5-qemu` | compose --build + QEMU：51/51 串口断言 |
-| 全仓库回归 | `osa run --all` | 132/132 契约，4/4 host/qemu 系统；metal 目标跳过 |
-| 组件 ABI 验证 | `osa verify-component pmm` | `pmm.v1/abi` 5/5 + 镜像 51/51 |
+| 一键镜像 | `osa run --system raspi5-qemu` | compose --build + QEMU：54/54 串口断言 |
+| 全仓库回归 | `osa run --all` | 133/133 契约，4/4 host/qemu 系统；metal 目标跳过 |
+| 组件 ABI 验证 | `osa verify-component pmm` | `pmm.v1/abi` 5/5 + 镜像 54/54 |
 | 组件教学验证 | `osa verify-component sched` | `sched.v1/abi` + teaching 4/4 suites |
-| 镜像验证 | `osa verify-image out/raspi5-qemu/0.1.0/qemu/image` | 51/51 串口断言，日志 `verify-image.log` |
+| 镜像验证 | `osa verify-image out/raspi5-qemu/0.1.0/qemu/image` | 54/54 串口断言，日志 `verify-image.log` |
 | C/Rust 对比 | `osa compare ... --component sched --workload bursty` | 所有指标 delta 0 |
 | baseline 构建 | `osa compose learning-os --build --implementation baseline` | `sim-baseline/`，built 2 |
 | baseline vs default | `osa compare .../sim-baseline .../sim --component sched --workload bursty` | `max_wait 32 -> 7` |
@@ -91,8 +92,8 @@
 | unikernel QEMU | `sh image/run-qemu.sh` | sched + paging metrics 从串口输出 |
 | runtime component | `osa validate components/runtime/runtime-c/component.yml` | valid，`role: runtime` |
 | family matrix | `osa validate system/families/*/family.yml` | 11 个 family 全部 valid |
-| component catalog | `osa validate components/*/*/component.yml` | 78 个组件全部 valid |
-| 契约元数据 | `osa validate ...` | 78 component + 25 interface + 11 family + 7 platform + 6 toolchain + 5 system 均有 description/summary + author + license=Apache-2.0 |
+| component catalog | `osa validate components/*/*/component.yml` | 79 个组件全部 valid |
+| 契约元数据 | `osa validate ...` | 79 component + 25 interface + 11 family + 7 platform + 6 toolchain + 5 system 均有 description/summary + author + license=Apache-2.0 |
 | component categories | `osa components --json` | kernel 11 / boot 6 / runtime 6 / core 4 / services 27 / drivers 17 / user 7 |
 | category path | `osa compose profiles/learning-os-qemu/system.yml` | plan source=`components/core/sched`，构建/QEMU 通过 |
 | platform catalog | `osa validate system/platforms/*/platform.yml` | 7 个平台全部 valid |
@@ -147,9 +148,9 @@ python -m osa explain --json
 - `posix_wait` 已支持阻塞等待和 exit code 回收；父进程退出时子进程标记为孤儿，孤儿退出后自动回收槽位。
 - `posix_kill` 支持 runnable 进程、self-kill 和默认终止；向无读端管道写入触发 SIGPIPE。还没有自定义信号处理、挂起信号和阻塞进程唤醒。
 - `dup` 的文件 fd 共享 inode 但 offset 独立；`dup2` 跨类型目标仅支持 0–2 的 per-process 重定向。
-- `sh` 已支持 `help/echo/pwd/cd/ls/cat/stat/mkdir/rm/rmdir/touch/run/exec/pid/exit`、`cmd1 | cmd2`（外部命令）、管道阶段级 `<`/`>` 和单命令 `<`/`>`；没有通配符。
+- `sh` 已支持 `help/echo/pwd/cd/ls/cat/stat/mkdir/rm/rmdir/touch/run/exec/pid/jobs/fg/exit`、`cmd1 | cmd2`（外部命令）、`cmd &` 后台作业、管道阶段级 `<`/`>` 和单命令 `<`/`>`；没有通配符。
 - 管道是 512B 环形缓冲，空/满时阻塞进程并在对端操作后唤醒；无读端写入会触发 SIGPIPE 终止写端。
-- `components/user/` 已收纳 `userlib`（EL0 syscall/libc）、`sh`、`args`、`hello`、`echo`、`cat`、`forktest`；`userlib` 提供 `crt0.S`/`user.ld`。
+- `components/user/` 已收纳 `userlib`（EL0 syscall/libc）、`sh`、`args`、`hello`、`echo`、`cat`、`forktest`、`sleep`；`userlib` 提供 `crt0.S`/`user.ld`。
 - `vfs` 是可写内存 ramfs（24 个节点、单文件 1 KiB），支持目录/per-process 路径 cwd+fd/O_CREAT/O_TRUNC/O_APPEND/O_EXCL/lseek/stat/readdir/rmdir；`oafs` 把整棵 VFS 树快照持久化到磁盘；`oafs2`、`fat32`、`ext2` 都是可写磁盘文件系统，分别挂到 `/mnt`、`/fat`、`/ext2`。
 - `ext2` 支持 direct/单级/双间接块和目录跨块增长（最多 12 个直接目录块）；还没有 triple indirect、部分截断和稀疏文件优化。
 - `fat32` 支持 8.3/LFN 创建和目录跨簇；LFN 当前按 ASCII 编码，非 ASCII 字符会显示为 `?`。

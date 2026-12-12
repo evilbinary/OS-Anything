@@ -12,23 +12,23 @@ SECTOR = 512
 BASE_LBA = 114688
 BLOCK_SIZE = 4096
 BLOCKS = 8192
-INODES = 128
+INODES = 512
 INODE_SIZE = 128
 INODE_TABLE_BLOCK = 4
 ROOT_INODE = 2
-ROOT_BLOCK = 8
+ROOT_BLOCK = 20
 
 FILES = [
-    ("hello.txt", b"hello from ext2\n", 9),
-    ("motd", b"EXT2 mounted at /ext2\n", 10),
-    ("data.bin", bytes(range(64)), 11),
+    ("hello.txt", b"hello from ext2\n", 21),
+    ("motd", b"EXT2 mounted at /ext2\n", 22),
+    ("data.bin", bytes(range(64)), 23),
 ]
 
 BIG_NAME = "big.bin"
 BIG_SIZE = 100 * 1024
-BIG_DIRECT = [12, 13, 14]
-BIG_INDIRECT = 15
-BIG_DATA_START = 16
+BIG_DIRECT = [24, 25, 26]
+BIG_INDIRECT = 27
+BIG_DATA_START = 28
 BIG_BLOCKS = BIG_SIZE // BLOCK_SIZE
 BIG_INDIRECT_COUNT = BIG_BLOCKS - len(BIG_DIRECT)
 
@@ -60,7 +60,9 @@ def is_formatted(path: Path, base_lba: int = BASE_LBA) -> bool:
         superblock = handle.read(1024)
     if len(superblock) < 1024:
         return False
-    return struct.unpack_from("<H", superblock, 56)[0] == 0xEF53
+    if struct.unpack_from("<H", superblock, 56)[0] != 0xEF53:
+        return False
+    return struct.unpack_from("<I", superblock, 0)[0] >= INODES
 
 
 def _inode(mode: int, size: int, block: int, links: int = 1) -> bytes:
