@@ -307,6 +307,30 @@ methods:
     output: pid
     side_effects: none
 
+  - name: process_set_wait_mask
+    summary: 设置任务等待的事件位集合。
+    inputs:
+      - { name: pid, type: pid }
+      - { name: mask, type: "unsigned long" }
+    output: i32
+    side_effects: none
+
+  - name: process_take_events
+    summary: 取出并清除 mask 内已挂起的事件位。
+    inputs:
+      - { name: pid, type: pid }
+      - { name: mask, type: "unsigned long" }
+    output: "unsigned long"
+    side_effects: none
+
+  - name: process_raise_event
+    summary: 给任务投递事件位；若任务正在等待匹配事件则唤醒。
+    inputs:
+      - { name: pid, type: pid }
+      - { name: bits, type: "unsigned long" }
+    output: i32
+    side_effects: none
+
 compatibility:
   abi: function-call
   languages: [c]

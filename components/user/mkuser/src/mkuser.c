@@ -57,6 +57,14 @@ long mk_ipc_recv(int ep, mk_msg_t *msg) {
     return mk_syscall6(MK_SYS_IPC_RECV, ep, (long)msg, 0, 0, 0, 0);
 }
 
+long mk_ipc_try_recv(int ep, mk_msg_t *msg) {
+    return mk_syscall6(MK_SYS_IPC_TRY_RECV, ep, (long)msg, 0, 0, 0, 0);
+}
+
+unsigned long mk_wait(unsigned long mask) {
+    return (unsigned long)mk_syscall6(MK_SYS_WAIT, (long)mask, 0, 0, 0, 0, 0);
+}
+
 long mk_ipc_reply(mk_msg_t *msg) {
     return mk_syscall6(MK_SYS_IPC_REPLY, (long)msg, 0, 0, 0, 0, 0);
 }

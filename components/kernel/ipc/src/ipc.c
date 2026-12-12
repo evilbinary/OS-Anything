@@ -189,6 +189,8 @@ long ipc_call(long ep, long msg_ptr) {
         endpoint->reply_to = pid;
         endpoint->reply_va = (unsigned long)msg_ptr;
         process_wake(receiver);
+    } else {
+        process_raise_event(owner, OA_IPC_EVENT);
     }
 
     return block_current();
@@ -222,6 +224,33 @@ long ipc_recv(long ep, long msg_ptr) {
     endpoint->recv_wait = pid;
     endpoint->recv_va = (unsigned long)msg_ptr;
     return block_current();
+}
+
+long ipc_try_recv(long ep, long msg_ptr) {
+    int pid = process_current();
+    if (!has_cap(pid, (unsigned int)ep)) {
+        return OA_IPC_EINVAL;
+    }
+    ipc_endpoint_t *endpoint = &g_endpoints[(unsigned int)ep];
+    if (!endpoint->used || endpoint->owner != pid) {
+        return OA_IPC_EINVAL;
+    }
+    if (!user_range_ok((const void *)msg_ptr, sizeof(oa_ipc_msg_t))) {
+        return OA_IPC_EINVAL;
+    }
+    if (!endpoint->has_msg) {
+        return OA_IPC_EAGAIN;
+    }
+    if (copy_to_user((void *)msg_ptr, &endpoint->msg,
+                     sizeof(oa_ipc_msg_t)) != 0) {
+        return OA_IPC_EINVAL;
+    }
+    endpoint->has_msg = 0;
+    endpoint->reply_pending = 1;
+    endpoint->reply_to = endpoint->sender;
+    endpoint->reply_va = endpoint->sender_va;
+    process_take_events(pid, OA_IPC_EVENT);
+    return 0;
 }
 
 long ipc_reply(long msg_ptr) {

@@ -26,6 +26,9 @@ int process_set_name(oa_pid_t pid, const char *name);
 const char *process_name(oa_pid_t pid);
 oa_pid_t process_first(void);
 oa_pid_t process_next(oa_pid_t pid);
+int process_set_wait_mask(oa_pid_t pid, unsigned long mask);
+unsigned long process_take_events(oa_pid_t pid, unsigned long mask);
+int process_raise_event(oa_pid_t pid, unsigned long bits);
 oa_pid_t process_create(void (*entry)(void *),
                         void *arg,
                         void *user_stack_top,

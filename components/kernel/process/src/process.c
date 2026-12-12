@@ -26,6 +26,8 @@ typedef struct oa_process {
     oa_pid_t waiting_for;
     int affinity;
     int cpu;
+    unsigned long events;
+    unsigned long wait_mask;
     void *frame;
     void *aspace;
     void *kernel_stack;
@@ -285,6 +287,45 @@ oa_pid_t process_first(void) {
 oa_pid_t process_next(oa_pid_t pid) {
     oa_process_t *p = find_process(pid);
     return p && p->next ? p->next->pid : 0;
+}
+
+int process_set_wait_mask(oa_pid_t pid, unsigned long mask) {
+    oa_process_t *p = find_process(pid);
+    if (!p) {
+        return -22;
+    }
+    p->wait_mask = mask;
+    return 0;
+}
+
+unsigned long process_take_events(oa_pid_t pid, unsigned long mask) {
+    oa_process_t *p = find_process(pid);
+    if (!p) {
+        return 0;
+    }
+    unsigned long ready = p->events & mask;
+    p->events &= ~mask;
+    return ready;
+}
+
+int process_raise_event(oa_pid_t pid, unsigned long bits) {
+    oa_process_t *p = find_process(pid);
+    if (!p) {
+        return -22;
+    }
+    p->events |= bits;
+    if (p->state == 2 && p->wait_mask != 0 &&
+        (p->events & p->wait_mask) != 0) {
+        unsigned long ready = p->events & p->wait_mask;
+        p->events &= ~ready;
+        p->wait_mask = 0;
+        p->state = 1;
+        p->waiting_for = 0;
+        if (p->frame) {
+            ((unsigned long *)p->frame)[0] = ready;
+        }
+    }
+    return 0;
 }
 
 oa_pid_t process_current(void) {
@@ -557,6 +598,7 @@ int process_wake(oa_pid_t pid) {
     }
     p->state = 1;
     p->waiting_for = 0;
+    p->wait_mask = 0;
     return 0;
 }
 

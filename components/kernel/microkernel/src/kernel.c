@@ -31,6 +31,7 @@
 
 #define OA_USER_STACK_TOP 0x48400000UL
 #define OA_MK_TIMER_HZ 100
+#define OA_MK_UART_IRQ 33
 
 extern char __kernel_end[];
 
@@ -62,7 +63,16 @@ static const mk_image_t g_images[] = {
     {"hello", oa_user_mk_hello_elf, &oa_user_mk_hello_elf_size},
 };
 
+static int g_console_pid;
 static int g_clock_pid;
+
+static void uart_irq(unsigned int irq, void *arg) {
+    (void)irq;
+    (void)arg;
+    if (g_console_pid > 0) {
+        process_raise_event(g_console_pid, MK_EVENT_UART);
+    }
+}
 
 static const mk_image_t *find_image(const char *name) {
     for (unsigned long i = 0; i < sizeof(g_images) / sizeof(g_images[0]); i++) {
@@ -195,6 +205,15 @@ static long sys_ipc_recv(long ep, long msg_ptr, long a2, long a3, long a4,
     return ipc_recv(ep, msg_ptr);
 }
 
+static long sys_ipc_try_recv(long ep, long msg_ptr, long a2, long a3,
+                             long a4, long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    return ipc_try_recv(ep, msg_ptr);
+}
+
 static long sys_ipc_reply(long msg_ptr, long a1, long a2, long a3, long a4,
                           long a5) {
     (void)a1;
@@ -203,6 +222,34 @@ static long sys_ipc_reply(long msg_ptr, long a1, long a2, long a3, long a4,
     (void)a4;
     (void)a5;
     return ipc_reply(msg_ptr);
+}
+
+static long sys_wait(long mask, long a1, long a2, long a3, long a4, long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = process_current();
+    if (pid <= 0 || mask == 0) {
+        return -22;
+    }
+    unsigned long events = process_take_events(pid, (unsigned long)mask);
+    if (events != 0) {
+        return (long)events;
+    }
+    process_set_wait_mask(pid, (unsigned long)mask);
+    process_block(pid, 0);
+    int next = process_next_runnable(pid);
+    if (next > 0) {
+        process_set_current(next);
+        aspace_switch(process_aspace(next));
+        syscall_set_switch_frame(process_frame(next));
+        return 0;
+    }
+    /* No idle task yet: return to the caller and retry after an IRQ. */
+    process_wake(pid);
+    return 0;
 }
 
 static long sys_clock_get(long a0, long a1, long a2, long a3, long a4,
@@ -406,11 +453,13 @@ void kernel_main(const oa_boot_info_t *boot) {
     ipc_init();
 
     syscall_register(MK_SYS_IPC_RECV, sys_ipc_recv);
+    syscall_register(MK_SYS_IPC_TRY_RECV, sys_ipc_try_recv);
     syscall_register(MK_SYS_IPC_REPLY, sys_ipc_reply);
     syscall_register(MK_SYS_IPC_CALL, sys_ipc_call);
     syscall_register(MK_SYS_CLOCK_GET, sys_clock_get);
     syscall_register(MK_SYS_TASK_INFO, sys_task_info);
     syscall_register(MK_SYS_SPAWN, sys_spawn);
+    syscall_register(MK_SYS_WAIT, sys_wait);
     syscall_register(MK_SYS_YIELD, sys_yield);
     syscall_register(MK_SYS_EXIT, sys_exit);
     syscall_register(60, sys_exit);
@@ -444,7 +493,14 @@ void kernel_main(const oa_boot_info_t *boot) {
     ipc_grant(shell_pid, MK_EP_CONSOLE);
     ipc_grant(shell_pid, MK_EP_CLOCK);
     ipc_grant(shell_pid, MK_EP_SHELL);
+    g_console_pid = console_pid;
     g_clock_pid = clock_pid;
+
+    if (irq_register(OA_MK_UART_IRQ, uart_irq, 0) != 0 ||
+        irq_enable(OA_MK_UART_IRQ) != 0) {
+        serial_puts("[oa] microkernel: uart irq setup failed\n");
+        cpu_halt();
+    }
 
     timer_init(OA_MK_TIMER_HZ);
     timer_start();

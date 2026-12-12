@@ -1,7 +1,7 @@
 # OS-Anything
 
 > **用 AI Agent，写任意 OS。**
-> 人手一个os，自定义os
+> 人手一个OS，自定义OS
 
 OS-Anything 不是“一个 OS”，而是一套 **OS 定义与教学平台**：
 

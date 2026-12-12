@@ -16,6 +16,8 @@
 #define OA_IPC_EBUSY (-16)
 #define OA_IPC_EINVAL (-22)
 
+#define OA_IPC_EVENT (1UL << 0)
+
 typedef struct {
     unsigned long label;
     unsigned long words[OA_IPC_MSG_WORDS];
@@ -29,6 +31,7 @@ int ipc_grant(int pid, unsigned int ep);
 int ipc_release(int pid);
 long ipc_call(long ep, long msg_ptr);
 long ipc_recv(long ep, long msg_ptr);
+long ipc_try_recv(long ep, long msg_ptr);
 long ipc_reply(long msg_ptr);
 
 #endif
