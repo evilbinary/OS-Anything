@@ -97,6 +97,10 @@ long oa_wait_nohang(long pid) {
     return oa_syscall(OA_SYS_WAIT_NOHANG, pid);
 }
 
+long oa_signal(int sig, oa_sighandler_t handler) {
+    return oa_syscall3(OA_SYS_SIGACTION, sig, (long)handler, 0);
+}
+
 void oa_puts(const char *s) {
     oa_write(1, s, oa_strlen(s));
 }

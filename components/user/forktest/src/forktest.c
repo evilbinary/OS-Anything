@@ -9,6 +9,11 @@
 
 static volatile unsigned long g_data_value = 1;
 static volatile unsigned long g_bss_value;
+static volatile int g_sig_seen;
+
+static void sig_handler(int sig) {
+    g_sig_seen = sig;
+}
 
 static void deep_stack_probe(void) {
     volatile unsigned long buf[1024];
@@ -211,6 +216,29 @@ int main(int argc, char **argv, char **envp) {
     code = oa_syscall(OA_SYS_WAIT, pid);
     oa_puts("fork sigpipe ");
     oa_put_num(code);
+    oa_puts("\n");
+    g_sig_seen = 0;
+    long sact = oa_signal(OA_SIGUSR1, sig_handler);
+    pid = oa_fork();
+    if (pid < 0) {
+        oa_puts("fork sig test failed\n");
+        return 1;
+    }
+    if (pid == 0) {
+        while (!g_sig_seen) {
+            oa_syscall(6, 0);
+        }
+        oa_puts("fork sig seen\n");
+        return 0;
+    }
+    long killrc = oa_kill(pid, OA_SIGUSR1);
+    code = oa_syscall(OA_SYS_WAIT, pid);
+    oa_puts("fork sig ");
+    oa_put_num(killrc);
+    oa_puts(" code ");
+    oa_put_num(code);
+    oa_puts(" act ");
+    oa_put_num(sact);
     oa_puts("\n");
     long dfd = oa_syscall3(OA_SYS_OPEN, (long)"/dup.txt",
                            OA_O_CREAT | OA_O_TRUNC | OA_O_WRONLY, 0);

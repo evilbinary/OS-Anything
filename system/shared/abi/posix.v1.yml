@@ -189,7 +189,7 @@ methods:
       - 不会阻塞当前进程
 
   - name: posix_kill
-    summary: 向指定进程发送信号；当前默认动作是终止目标进程，退出码为 -sig。
+    summary: 向指定进程发送信号；有 handler 时设置 pending，否则默认终止。
     inputs:
       - { name: pid, type: i32 }
       - { name: sig, type: i32 }
@@ -197,9 +197,33 @@ methods:
     side_effects: irreversible
     invariants:
       - 只支持 1–31 的信号
-      - 支持终止其他 runnable 进程和 self-kill
-      - 暂不支持自定义信号处理、阻塞进程唤醒和 SIGPIPE 处理函数
+      - 已安装 handler 时在返回 EL0 前投递，支持 self-kill
+      - SIGKILL/SIGSTOP 始终默认终止
+      - 暂不支持阻塞进程唤醒和信号屏蔽
     errors: [OA_EINVAL, OA_ESRCH]
+
+  - name: posix_sigaction
+    summary: 安装信号处理函数；0=SIG_DFL，1=SIG_IGN，其他为用户代码地址。
+    inputs:
+      - { name: sig, type: i32 }
+      - { name: handler, type: "void (*)(int)" }
+    output: i32
+    side_effects: none
+    invariants:
+      - 只支持 1–31，SIGKILL/SIGSTOP 不可捕获
+      - handler 必须位于 0x48000000–0x48200000
+    errors: [OA_EINVAL]
+
+  - name: posix_sigreturn
+    summary: 从用户栈信号帧恢复被中断的上下文；由 0x481FF000 trampoline 调用。
+    inputs: []
+    output: i32
+    side_effects: none
+    invariants:
+      - 恢复的 ELR 必须在用户代码区，SP 必须在用户栈区
+      - SPSR 必须是 EL0t
+      - 非法帧会终止当前进程
+    errors: [OA_EINVAL]
 
   - name: posix_spawn
     summary: 从文件系统加载 ELF，带 argv/envp 创建子进程并返回 pid；不替换当前进程。

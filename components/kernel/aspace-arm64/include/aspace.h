@@ -10,6 +10,9 @@
 
 typedef void *oa_aspace_t;
 
+#define OA_SIGNAL_TRAMPOLINE_VA 0x481FF000UL
+#define OA_SIGNAL_SIGRETURN 50
+
 oa_aspace_t aspace_create(void);
 oa_aspace_t aspace_clone(oa_aspace_t space);
 int aspace_handle_fault(oa_aspace_t space, unsigned long va);

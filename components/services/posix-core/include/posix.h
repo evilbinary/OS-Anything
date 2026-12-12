@@ -10,5 +10,6 @@
 
 int posix_init(void);
 void posix_process_cleanup(int pid);
+void posix_deliver_signal(unsigned long *frame);
 
 #endif

@@ -39,6 +39,8 @@
 #define SYS_DUP 46
 #define SYS_DUP2 47
 #define SYS_WAIT_NOHANG 48
+#define SYS_SIGACTION 49
+#define SYS_SIGRETURN 50
 #define SYS_EXIT 60
 
 extern int oa_kernel_spawn(const char *path, const char *const argv[], const char *const envp[]);
@@ -47,6 +49,11 @@ extern int oa_kernel_execve(const char *path, const char *const argv[], const ch
 #define OA_POSIX_PROC_MAX 8
 #define OA_POSIX_MMAP_BASE 0x48600000UL
 #define OA_POSIX_MMAP_END 0x48800000UL
+#define OA_USER_CODE_LO 0x48000000UL
+#define OA_USER_CODE_HI 0x48200000UL
+#define OA_USER_STACK_LO 0x48200000UL
+#define OA_USER_STACK_HI 0x48400000UL
+#define OA_SIGNAL_FRAME_WORDS 34UL
 
 #define OA_PIPE_MAX 4
 #define OA_PIPE_FD_BASE 20
@@ -71,6 +78,8 @@ typedef struct {
 
 static oa_pipe_t g_pipes[OA_PIPE_MAX];
 static oa_pipe_fd_t g_pipe_fds[OA_POSIX_PROC_MAX][OA_PIPE_SLOTS];
+static unsigned long g_sig_handlers[OA_POSIX_PROC_MAX][32];
+static unsigned int g_sig_pending[OA_POSIX_PROC_MAX];
 static int g_redirect[OA_POSIX_PROC_MAX][3];
 
 typedef struct {
@@ -405,6 +414,12 @@ static void pipe_process_cleanup(int pid) {
 void posix_process_cleanup(int pid) {
     pipe_process_cleanup(pid);
     vfs_process_cleanup(pid);
+    if (valid_pipe_pid(pid)) {
+        g_sig_pending[pid] = 0;
+        for (int sig = 0; sig < 32; sig++) {
+            g_sig_handlers[pid][sig] = 0;
+        }
+    }
 }
 
 static long posix_open(long path, long flags, long a2, long a3, long a4, long a5) {
@@ -824,12 +839,129 @@ static int spawn_dup_fd(int child, int parent, int fd) {
     return -22;
 }
 
+static long posix_sigaction(long sig, long handler, long a2, long a3, long a4, long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = process_current();
+    if (!valid_pipe_pid(pid) || sig < 1 || sig >= 32) {
+        return -22;
+    }
+    if (sig == 9 || sig == 19) {
+        return -22;
+    }
+    if (handler != 0 && handler != 1 &&
+        (handler < (long)OA_USER_CODE_LO || handler >= (long)OA_USER_CODE_HI)) {
+        return -22;
+    }
+    g_sig_handlers[pid][sig] = (unsigned long)handler;
+    return 0;
+}
+
+static long posix_sigreturn(long a0, long a1, long a2, long a3, long a4, long a5) {
+    (void)a0;
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = process_current();
+    if (!valid_pipe_pid(pid)) {
+        return -22;
+    }
+    unsigned long *frame = (unsigned long *)process_frame(pid);
+    if (!frame) {
+        return -22;
+    }
+    unsigned long saved = frame[33];
+    if ((saved & 0xFUL) || saved < OA_USER_STACK_LO + OA_SIGNAL_FRAME_WORDS * 8 ||
+        saved > OA_USER_STACK_HI) {
+        terminate_current(-1, "bad sigreturn");
+        return 0;
+    }
+    unsigned long buf[OA_SIGNAL_FRAME_WORDS];
+    if (copy_from_user(buf, (const void *)saved, sizeof(buf)) != 0) {
+        terminate_current(-1, "bad sigreturn");
+        return 0;
+    }
+    unsigned long spsr = buf[32];
+    unsigned long elr = buf[31];
+    unsigned long sp = buf[33];
+    if ((spsr & 0xFUL) != 0 || elr < OA_USER_CODE_LO || elr >= OA_USER_CODE_HI ||
+        sp < OA_USER_STACK_LO || sp >= OA_USER_STACK_HI) {
+        terminate_current(-1, "bad sigreturn");
+        return 0;
+    }
+    for (unsigned long i = 0; i < OA_SIGNAL_FRAME_WORDS; i++) {
+        frame[i] = buf[i];
+    }
+    return (long)buf[0];
+}
+
+void posix_deliver_signal(unsigned long *frame) {
+    int pid = process_current();
+    if (!valid_pipe_pid(pid) || !frame) {
+        return;
+    }
+    if ((frame[32] & 0xFUL) != 0) {
+        return;
+    }
+    for (int sig = 1; sig < 32; sig++) {
+        unsigned int bit = 1U << (sig - 1);
+        if (!(g_sig_pending[pid] & bit)) {
+            continue;
+        }
+        unsigned long handler = g_sig_handlers[pid][sig];
+        g_sig_pending[pid] &= ~bit;
+        if (handler <= 1 || handler < OA_USER_CODE_LO || handler >= OA_USER_CODE_HI) {
+            continue;
+        }
+        unsigned long sp = frame[33];
+        if (sp < OA_USER_STACK_LO + OA_SIGNAL_FRAME_WORDS * 8 ||
+            sp > OA_USER_STACK_HI) {
+            continue;
+        }
+        unsigned long saved = (sp - OA_SIGNAL_FRAME_WORDS * 8) & ~0xFUL;
+        if (saved < OA_USER_STACK_LO ||
+            saved + OA_SIGNAL_FRAME_WORDS * 8 > OA_USER_STACK_HI) {
+            continue;
+        }
+        if (copy_to_user((void *)saved, frame, OA_SIGNAL_FRAME_WORDS * 8) != 0) {
+            continue;
+        }
+        frame[0] = (unsigned long)sig;
+        frame[30] = OA_SIGNAL_TRAMPOLINE_VA;
+        frame[31] = handler;
+        frame[33] = saved;
+        return;
+    }
+}
+
 static long posix_kill(long pid, long sig, long a2, long a3, long a4, long a5) {
     (void)a2;
     (void)a3;
     (void)a4;
     (void)a5;
     if (pid <= 0 || pid >= OA_POSIX_PROC_MAX || sig <= 0 || sig > 31) {
+        return -22;
+    }
+    unsigned long handler = g_sig_handlers[(int)pid][(int)sig];
+    if (sig != 9 && sig != 19 && handler > 1) {
+        if ((int)pid == process_current()) {
+            g_sig_pending[pid] |= 1U << (sig - 1);
+            return 0;
+        }
+        if (!process_is_runnable((oa_pid_t)pid)) {
+            return -22;
+        }
+        g_sig_pending[pid] |= 1U << (sig - 1);
+        return 0;
+    }
+    if (sig != 9 && sig != 19 && handler == 1) {
+        if ((int)pid == process_current() || process_is_runnable((oa_pid_t)pid)) {
+            return 0;
+        }
         return -22;
     }
     if ((int)pid == process_current()) {
@@ -867,6 +999,10 @@ static long posix_spawn(long path, long argv, long envp, long stdin_fd, long std
         return child;
     }
     if (valid_pipe_pid(child)) {
+        g_sig_pending[child] = 0;
+        for (int sig = 0; sig < 32; sig++) {
+            g_sig_handlers[child][sig] = 0;
+        }
         for (int fd = 0; fd < 3; fd++) {
             g_redirect[child][fd] = -1;
         }
@@ -951,9 +1087,16 @@ static long posix_execve(long path, long argv, long envp, long a3, long a4, long
     if (rc < 0) {
         return rc;
     }
+    int pid = process_current();
     int code = oa_kernel_execve(pathbuf,
                                 (const char *const *)argv,
                                 (const char *const *)envp);
+    if (code == 0 && valid_pipe_pid(pid)) {
+        g_sig_pending[pid] = 0;
+        for (int sig = 0; sig < 32; sig++) {
+            g_sig_handlers[pid][sig] = 0;
+        }
+    }
     return code;
 }
 
@@ -976,6 +1119,12 @@ static long posix_fork(long a0, long a1, long a2, long a3, long a4, long a5) {
     if (child < 0) {
         aspace_destroy(space);
         return child;
+    }
+    if (valid_pipe_pid(child)) {
+        g_sig_pending[child] = 0;
+        for (int sig = 0; sig < 32; sig++) {
+            g_sig_handlers[child][sig] = g_sig_handlers[parent][sig];
+        }
     }
     int map[32];
     for (int i = 0; i < 32; i++) {
@@ -1060,6 +1209,10 @@ int posix_init(void) {
         g_pipes[i].used = 0;
     }
     for (int pid = 0; pid < OA_POSIX_PROC_MAX; pid++) {
+        g_sig_pending[pid] = 0;
+        for (int sig = 0; sig < 32; sig++) {
+            g_sig_handlers[pid][sig] = 0;
+        }
         for (int slot = 0; slot < OA_PIPE_SLOTS; slot++) {
             g_pipe_fds[pid][slot].used = 0;
         }
@@ -1093,6 +1246,8 @@ int posix_init(void) {
     syscall_register(SYS_DUP, posix_dup);
     syscall_register(SYS_DUP2, posix_dup2);
     syscall_register(SYS_WAIT_NOHANG, posix_wait_nohang);
+    syscall_register(SYS_SIGACTION, posix_sigaction);
+    syscall_register(SYS_SIGRETURN, posix_sigreturn);
     syscall_register(SYS_EXIT, posix_exit);
     return 0;
 }

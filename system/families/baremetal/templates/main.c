@@ -411,6 +411,9 @@ void *svc_entry(void *frame) {
         f[0] = (unsigned long)ret;
     }
     void *next = syscall_take_switch_frame();
+    if (!next) {
+        posix_deliver_signal((unsigned long *)frame);
+    }
     return next ? next : frame;
 }
 
@@ -475,8 +478,11 @@ void *irq_entry(void *frame) {
         int pid = next + 1;
         process_set_current(pid);
         aspace_switch(process_aspace(pid));
-        return process_frame(pid);
+        void *next_frame = process_frame(pid);
+        posix_deliver_signal((unsigned long *)next_frame);
+        return next_frame;
     }
+    posix_deliver_signal((unsigned long *)frame);
     return frame;
 }
 

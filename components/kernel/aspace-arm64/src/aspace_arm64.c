@@ -93,7 +93,8 @@ oa_aspace_t aspace_create(void) {
     void *stack = pmm_alloc();
     void *data = pmm_alloc();
     void *mmap = pmm_alloc();
-    if (!l1 || !l2 || !code || !stack || !data || !mmap) {
+    void *tramp = pmm_alloc();
+    if (!l1 || !l2 || !code || !stack || !data || !mmap || !tramp) {
         if (l1) {
             pmm_free(l1);
         }
@@ -111,6 +112,9 @@ oa_aspace_t aspace_create(void) {
         }
         if (mmap) {
             pmm_free(mmap);
+        }
+        if (tramp) {
+            pmm_free(tramp);
         }
         return 0;
     }
@@ -132,6 +136,15 @@ oa_aspace_t aspace_create(void) {
     l2p[65] = (unsigned long)stack | 0x3UL; /* demand-paged stack */
     l2p[66] = (unsigned long)data | 0x3UL;  /* demand-paged data */
     l2p[67] = (unsigned long)mmap | 0x3UL;  /* 4 KiB mmap region */
+
+    unsigned int *tramp_code = (unsigned int *)tramp;
+    tramp_code[0] = 0xD2800640; /* movz x0, #OA_SIGNAL_SIGRETURN */
+    tramp_code[1] = 0xD4000001; /* svc #0 */
+    tramp_code[2] = 0x14000000; /* b . */
+    tramp_code[3] = 0xD503201F; /* nop */
+    unsigned long *code_l3 = (unsigned long *)code;
+    unsigned long tramp_index = (OA_SIGNAL_TRAMPOLINE_VA - OA_CODE_VA) / 4096;
+    code_l3[tramp_index] = (unsigned long)tramp | OA_PAGE_USER_RO;
 
     l1p[0] = 0x00000000UL | 0x401UL;
     l1p[1] = (unsigned long)l2 | 0x3UL;

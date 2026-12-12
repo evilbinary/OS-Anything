@@ -31,7 +31,13 @@
 #define OA_SYS_DUP 46
 #define OA_SYS_DUP2 47
 #define OA_SYS_WAIT_NOHANG 48
+#define OA_SYS_SIGACTION 49
+#define OA_SYS_SIGRETURN 50
 #define OA_SYS_EXIT 60
+
+#define OA_SIG_DFL 0
+#define OA_SIG_IGN 1
+#define OA_SIGUSR1 10
 
 #define OA_O_RDONLY 0
 #define OA_O_WRONLY 1
@@ -48,6 +54,8 @@ typedef struct {
     char name[32];
 } oa_dirent_t;
 
+typedef void (*oa_sighandler_t)(int);
+
 long oa_syscall(long nr, long arg);
 long oa_syscall3(long nr, long a0, long a1, long a2);
 long oa_syscall6(long nr, long a0, long a1, long a2, long a3, long a4, long a5);
@@ -63,6 +71,7 @@ long oa_kill(long pid, long sig);
 long oa_dup(int fd);
 long oa_dup2(int oldfd, int newfd);
 long oa_wait_nohang(long pid);
+long oa_signal(int sig, oa_sighandler_t handler);
 void oa_puts(const char *s);
 void oa_put_num(long value);
 long oa_read_line(char *buf, int max);
