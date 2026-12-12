@@ -15,9 +15,9 @@
 | 契约 | `osa validate components/core/sched/component.yml` | `valid Component` |
 | 组件 | `osa list` / `osa components` / `osa component <id>` | 96 个组件（带描述）；`osa seeds` 4 个可教学（sched / paging + Rust） |
 | 接口 | `osa interfaces` | 27 个：`sched.v1` / `vm.paging.v1` / `block.v1` / `fs.v1` / `console.v1` / `context.v1` / `timer.v1` / `cpu.v1` / `exception.v1` / `irq.v1` / `irq-controller.v1` / `pmm.v1` / `mmu.v1` / `loader.v1` / `process.v1` / `serial.v1` / `syscall.v1` / `aspace.v1` / `posix.v1` / `vfs.v1` / `oafs.v1` / `oafs2.v1` / `fat32.v1` / `ext2.v1` / `usercopy.v1` / `kernel.v1` / `ipc.v1` |
-| 接口校验 | `osa validate system/shared/abi/*.yml` | 全部 `valid Interface` |
+| 接口校验 | `osa interfaces` | 全部接口 `valid`（含 `abi/` 与 `drivers/`） |
 | context 接口 | `osa validate system/shared/abi/context.v1.yml` | valid；arm64 provider 已在 QEMU virt 跑通 |
-| timer 接口 | `osa validate system/shared/abi/timer.v1.yml` | valid；init/start/stop/freq/ticks/handler/tick |
+| timer 接口 | `osa validate system/shared/drivers/timer.v1.yml` | valid；init/start/stop/freq/ticks/handler/tick |
 | cpu 接口 | `osa validate system/shared/abi/cpu.v1.yml` | valid；`cpu`（arm64）提供 DAIF/WFI/屏障/计数器，`cpu-arm64` 保留兼容 |
 | pmm / mmu | `osa validate system/shared/abi/pmm.v1.yml` | valid；位图页分配 + AArch64 identity mapping 已开启 |
 | loader / EL0 | `osa compose profiles/raspi5-qemu/system.yml --build` | ELF 加载到 0x48000000；PT_LOAD/entry 限制在用户代码/数据区；非 ELF 返回 `exec: error -22` |
@@ -51,7 +51,7 @@
 | usercopy / fault | `osa plan profiles/raspi5-qemu/system.yml` | 用户指针范围校验；已验证 PID 1 写坏指针只打印 `[pid 1] fault`（当前 demo 改为 init/worker） |
 | exception 接口 | `osa validate system/shared/abi/exception.v1.yml` | valid；AArch64 向量表/trap frame 已在 QEMU virt 跑通 |
 | trap frame 寄存器 | `sh out/raspi5-qemu/0.1.0/qemu/image/run-qemu.sh` | 修复 `RESTORE_FRAME` 用 x1 写 SPSR 导致用户 x1 被覆盖；syscall 返回保留 x1-x30 |
-| irq 接口 | `osa validate system/shared/abi/irq.v1.yml` | valid；irq.v1 / irq-controller.v1 |
+| irq 接口 | `osa validate system/shared/abi/irq.v1.yml` + `system/shared/drivers/irq-controller.v1.yml` | valid；irq.v1 在 abi，控制器协议在 drivers |
 | timer 核心 | `gcc timer.c timer_test.c && timer_test.exe` | `ticks=3 calls=3 freq=100 reinit=50` |
 | 初始化 | `osa init sched --toolchain native` | 生成项目 + `.osa/` |
 | 构建（yymake） | `osa build` | `build/None/None/None/sched.exe` |

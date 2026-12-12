@@ -123,10 +123,24 @@ def load_family(root: Path, family_id: str) -> dict:
     return doc
 
 
+def _interface_candidates(root: Path, interface_id: str) -> list[Path]:
+    shared = Path(root) / "system" / "shared"
+    candidates = [
+        shared / "abi" / f"{interface_id}.yml",
+        shared / "drivers" / f"{interface_id}.yml",
+    ]
+    candidates.extend(sorted(shared.glob(f"drivers/*/{interface_id}.yml")))
+    return candidates
+
+
 def load_interface(root: Path, interface_id: str) -> dict:
-    path = Path(root) / "system" / "shared" / "abi" / f"{interface_id}.yml"
-    if not path.exists():
-        raise RuntimeError(f"interface not found: {interface_id} ({path})")
+    candidates = _interface_candidates(root, interface_id)
+    path = next((candidate for candidate in candidates if candidate.exists()), None)
+    if path is None:
+        raise RuntimeError(
+            f"interface not found: {interface_id} "
+            f"({', '.join(str(candidate) for candidate in candidates)})"
+        )
     with path.open("r", encoding="utf-8") as f:
         doc = yaml.safe_load(f)
     validate_doc(root, doc)
@@ -144,8 +158,16 @@ def load_platform(root: Path, platform_id: str) -> dict:
 
 
 def list_interfaces(root: Path) -> list[dict]:
+    shared = Path(root) / "system" / "shared"
+    paths = list((shared / "abi").glob("*.yml"))
+    paths += list((shared / "drivers").glob("*.yml"))
+    paths += list((shared / "drivers").glob("*/*.yml"))
     items = []
-    for path in sorted((Path(root) / "system" / "shared" / "abi").glob("*.yml")):
+    seen: set[Path] = set()
+    for path in sorted(paths, key=lambda p: str(p)):
+        if path in seen:
+            continue
+        seen.add(path)
         try:
             with path.open("r", encoding="utf-8") as f:
                 doc = yaml.safe_load(f)

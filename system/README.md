@@ -23,7 +23,7 @@
 规则：
 
 1. 内核/服务/应用的差异只放在 family 内部。
-2. 跨 family 的接口放 `shared/abi/`，不允许 family 私自改 ABI。
+2. 跨 family 的内核接口放 `shared/abi/`，硬件驱动协议放 `shared/drivers/`；不允许 family 私自改 ABI。
 3. 新 family 必须通过同一套 contract tests：build、boot、service、capability、verify。
 4. 不在 `system/` 里放教学空白；教学空白属于 `components/` 的 `teaching` 段。
 5. `family.yml` 必须声明 `build.kind`；harness 按它选 adapter（`sim-bundle`、`boot-image`、`firmware-image`、`vm-image`、`wasm-bundle`、`cluster-bundle`）。

@@ -11,5 +11,5 @@
 规则：
 
 - 其他 family（`sim`、`unikernel`、`RTOS`）各写各的，不共用这里的实现细节。
-- 跨 family 的接口放 `system/shared/abi/`，不放这里。
+- 跨 family 的内核接口放 `system/shared/abi/`，硬件驱动协议放 `system/shared/drivers/`，不放这里。
 - 文档里的 `seed` 一词若出现，指教学单元；内核本身属于 `system/families/microkernel/`。

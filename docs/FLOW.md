@@ -210,7 +210,7 @@ osa compose profiles/learning-os/system.yml --build
    - `toolchains: [native, mainstream]`
    - `build.kind: sim-bundle` → 选 sim adapter
    - `build.boot`（boot-image 时）→ 加载 `role: boot` 的 component
-   - 逐个加载 `system/shared/abi/<id>.yml`，校验接口定义
+   - 逐个加载 `system/shared/abi/<id>.yml` 或 `system/shared/drivers/<id>.yml`，校验接口定义
 2. **选择 toolchain**：`toolchain: native`
    - 加载 `toolchains/native/toolchain.yml`（C11 + yymake + YUI）
    - 检查 family 接受它、component 的 `language` 匹配、模板存在

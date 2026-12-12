@@ -110,7 +110,8 @@ Contract 只固定 harness 需要的东西，不固定实现：
 
 文件：
 
-- `system/shared/abi/*.yml`：接口定义（YAML）
+- `system/shared/abi/*.yml`：内核/系统级接口定义（YAML）
+- `system/shared/drivers/*.yml`：硬件驱动协议（block/serial/irq-controller/timer）
 - `contracts/interface.schema.yml`：接口的 schema
 - `contracts/*.schema.yml`：其他 YAML schema
 - `harness/verify/contract/`：所有 family 必须通过的 conformance tests
@@ -511,7 +512,7 @@ abi ───────┘
 - `provides/requires` 用 `name.vN`，major 不兼容即拒绝。
 - 一个接口一个 provider（v0.1）；多 provider 以后用 policy/namespace。
 - family 的 `interfaces` 是“它能接的插槽”；component 的 `provides` 是“它能插的插头”。
-- 每个插槽/插头都必须有 `system/shared/abi/<id>.yml`，否则拒绝。
+- 每个插槽/插头都必须有 `system/shared/abi/<id>.yml` 或 `system/shared/drivers/<id>.yml`，否则拒绝。
 - `target` 必须同时被 family 和 component 支持。
 - lock 记录精确版本 + 哈希 + toolchain + 接口版本。
 

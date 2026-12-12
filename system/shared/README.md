@@ -4,9 +4,9 @@
 
 | 目录 | 放什么 |
 |---|---|
-| `abi/` | YAML 接口契约：`sched.v1.yml`、`vm.paging.v1.yml`、`block.v1.yml`、`fs.v1.yml` |
+| `abi/` | 内核/系统级 YAML 接口契约：`kernel.v1.yml`、`sched.v1.yml`、`vm.paging.v1.yml`、`process.v1.yml` 等 |
+| `drivers/` | 硬件驱动协议：`block.v1.yml`、`serial.v1.yml`、`irq-controller.v1.yml`、`timer.v1.yml`；后续放用户态驱动实现 |
 | `libs/` | 公共库标准：`libc/libc.v1.yml` 定义 freestanding `mem*`/`str*` ABI 与约束；实现放 `components/` |
-| `drivers/` | 可被多个 family 复用的用户态驱动 |
 | `tools/` | 构建、镜像、mkfs、qemu 脚本 |
 
 规则：
