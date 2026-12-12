@@ -9,6 +9,9 @@
 
 int main(int argc, char **argv, char **envp) {
     (void)envp;
+    oa_puts("sleep cpu ");
+    oa_put_num(oa_getcpu());
+    oa_puts("\n");
     long ticks = 1;
     if (argc > 1) {
         ticks = 0;

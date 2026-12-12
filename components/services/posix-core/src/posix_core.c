@@ -47,11 +47,14 @@ void *memset(void *dst, int c, unsigned long n);
 #define SYS_MPROTECT 52
 #define SYS_MSYNC 53
 #define SYS_FSTAT 54
-#define SYS_GETCPU 55
+#define SYS_GETCPU 57 /* 55/56 are kernel-owned poweroff/ps */
+#define SYS_SETAFFINITY 58
 #define SYS_EXIT 60
 
 extern int oa_kernel_spawn(const char *path, const char *const argv[], const char *const envp[]);
 extern int oa_kernel_execve(const char *path, const char *const argv[], const char *const envp[]);
+extern void oa_kernel_idle_release(oa_aspace_t old_space)
+    __attribute__((noreturn));
 
 #define OA_POSIX_PROC_MAX 8
 #define OA_POSIX_MMAP_BASE 0x48600000UL
@@ -215,7 +218,8 @@ static long pipe_block_current(void) {
         syscall_set_switch_frame(next_frame);
         return 0;
     }
-    cpu_halt();
+    oa_kernel_idle_release(0);
+    return 0;
 }
 
 static void pipe_service_readers(int pipe_index) {
@@ -1075,6 +1079,18 @@ static long posix_getcpu(long a0, long a1, long a2, long a3, long a4, long a5) {
     return (long)cpu_id();
 }
 
+static long posix_setaffinity(long pid, long cpu, long a2, long a3, long a4,
+                              long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    if (pid == 0) {
+        pid = (long)process_current();
+    }
+    return (long)process_set_affinity((oa_pid_t)pid, (int)cpu);
+}
+
 static long posix_getpid(long a0, long a1, long a2, long a3, long a4, long a5) {
     (void)a0;
     (void)a1;
@@ -1108,7 +1124,8 @@ static long posix_wait(long pid, long a1, long a2, long a3, long a4, long a5) {
             syscall_set_switch_frame(next_frame);
             return 0;
         }
-        cpu_halt();
+        oa_kernel_idle_release(0);
+        return 0;
     }
     return child;
 }
@@ -1543,7 +1560,14 @@ static void terminate_current(int status, const char *reason) {
         return;
     }
 
-    serial_puts("[oa] all processes exited\n");
+    int others = process_count();
+    oa_process_info_t info;
+    if (process_info(pid, &info) == 0) {
+        others--;
+    }
+    if (others == 0) {
+        serial_puts("[oa] all processes exited\n");
+    }
     for (int p = 1; p < 8; p++) {
         int code = process_exit_code(p);
         if (code >= 0) {
@@ -1554,7 +1578,7 @@ static void terminate_current(int status, const char *reason) {
             serial_putc('\n');
         }
     }
-    cpu_halt();
+    oa_kernel_idle_release(old_space);
 }
 
 static long posix_exit(long status, long a1, long a2, long a3, long a4, long a5) {
@@ -1621,6 +1645,7 @@ int posix_init(void) {
     syscall_register(SYS_MSYNC, posix_msync);
     syscall_register(SYS_FSTAT, posix_fstat);
     syscall_register(SYS_GETCPU, posix_getcpu);
+    syscall_register(SYS_SETAFFINITY, posix_setaffinity);
     syscall_register(SYS_EXIT, posix_exit);
     return 0;
 }

@@ -140,7 +140,7 @@ methods:
     errors: [OA_EINVAL]
 
   - name: process_next_runnable
-    summary: 从 current 之后找下一个 runnable PID；没有则返回 0。
+    summary: 从 current 之后找下一个可在当前 CPU 运行的 runnable PID；没有则返回 0。
     inputs:
       - { name: current, type: pid }
     output: pid
@@ -175,6 +175,29 @@ methods:
       - { name: pid, type: pid }
     output: i32
     side_effects: none
+
+  - name: process_is_available
+    summary: 判断 PID 是否可在当前 CPU 运行（state、affinity、运行 CPU 均匹配）。
+    inputs:
+      - { name: pid, type: pid }
+    output: i32
+    side_effects: none
+
+  - name: process_affinity
+    summary: 返回进程的 CPU affinity；-1 表示默认 CPU0。
+    inputs:
+      - { name: pid, type: pid }
+    output: i32
+    side_effects: none
+
+  - name: process_set_affinity
+    summary: 设置进程允许运行的 CPU；-1 表示默认 CPU0。
+    inputs:
+      - { name: pid, type: pid }
+      - { name: cpu, type: i32 }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
 
   - name: process_stop
     summary: 把 runnable 进程标记为 stopped，调度器不再选择它。

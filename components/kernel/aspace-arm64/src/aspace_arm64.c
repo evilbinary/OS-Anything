@@ -10,6 +10,7 @@
 #include "cpu.h"
 
 #define OA_ASPACE_MAX 8
+#define OA_ASPACE_CPUS 4
 #define OA_REGION_SIZE 0x200000UL
 
 #define OA_BLOCK_KERNEL 0x705UL
@@ -44,8 +45,13 @@ typedef struct {
 } oa_aspace_impl_t;
 
 static oa_aspace_impl_t g_spaces[OA_ASPACE_MAX];
-static oa_aspace_impl_t *g_current;
+static oa_aspace_impl_t *g_current[OA_ASPACE_CPUS];
 static oa_aspace_fill_t g_fill;
+
+static unsigned int aspace_cpu_slot(void) {
+    unsigned int id = cpu_id();
+    return id < OA_ASPACE_CPUS ? id : 0;
+}
 
 void *memset(void *dst, int c, unsigned long n);
 void *memcpy(void *dst, const void *src, unsigned long n);
@@ -246,7 +252,7 @@ int aspace_protect_code(oa_aspace_t space) {
 
 int aspace_handle_fault(oa_aspace_t space, unsigned long va) {
     oa_aspace_impl_t *target = (oa_aspace_impl_t *)space;
-    if (!target || !target->used || target != g_current) {
+    if (!target || !target->used || target != g_current[aspace_cpu_slot()]) {
         return -22;
     }
     if (va >= OA_CODE_VA && va < OA_CODE_VA + OA_REGION_SIZE) {
@@ -511,7 +517,7 @@ int aspace_switch(oa_aspace_t space) {
     __asm__ volatile("msr ttbr0_el1, %0" :: "r"(next->l1_pa) : "memory");
     __asm__ volatile("tlbi vmalle1" ::: "memory");
     cpu_barrier();
-    g_current = next;
+    g_current[aspace_cpu_slot()] = next;
     return 0;
 }
 
@@ -527,8 +533,13 @@ static void release_region(unsigned long *l3) {
 
 int aspace_destroy(oa_aspace_t space) {
     oa_aspace_impl_t *target = (oa_aspace_impl_t *)space;
-    if (!target || !target->used || target == g_current) {
+    if (!target || !target->used) {
         return -22;
+    }
+    for (unsigned int cpu = 0; cpu < OA_ASPACE_CPUS; cpu++) {
+        if (target == g_current[cpu]) {
+            return -22;
+        }
     }
     release_region((unsigned long *)target->code_l3_pa);
     release_region((unsigned long *)target->stack_l3_pa);
@@ -545,7 +556,7 @@ int aspace_destroy(oa_aspace_t space) {
 }
 
 oa_aspace_t aspace_current(void) {
-    return (oa_aspace_t)g_current;
+    return (oa_aspace_t)g_current[aspace_cpu_slot()];
 }
 
 void aspace_set_fill(oa_aspace_fill_t fn) {

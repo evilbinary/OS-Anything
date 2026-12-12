@@ -19,6 +19,8 @@ typedef struct {
     int exit_code;
     int parent;
     int waiting_for;
+    int affinity; /* -1 default CPU0, >=0 pinned CPU */
+    int cpu;      /* CPU currently running this PID, -1 if none */
     void *frame;
     void *aspace;
 } oa_process_t;
@@ -31,6 +33,7 @@ static oa_pid_t g_current[OA_PROCESS_CPUS];
 void *memcpy(void *dst, const void *src, unsigned long n);
 
 static void reap(oa_pid_t pid);
+int process_is_available(oa_pid_t pid);
 
 int process_init(void) {
     for (int i = 0; i < OA_PROCESS_MAX; i++) {
@@ -39,6 +42,8 @@ int process_init(void) {
         g_processes[i].exit_code = 0;
         g_processes[i].parent = 0;
         g_processes[i].waiting_for = 0;
+        g_processes[i].affinity = -1;
+        g_processes[i].cpu = -1;
         g_processes[i].frame = 0;
         g_processes[i].aspace = 0;
     }
@@ -69,6 +74,8 @@ oa_pid_t process_create(void (*entry)(void *),
             g_processes[pid].exit_code = 0;
             g_processes[pid].parent = process_current();
             g_processes[pid].waiting_for = 0;
+            g_processes[pid].affinity = -1;
+            g_processes[pid].cpu = -1;
             g_processes[pid].frame = frame;
             g_processes[pid].aspace = 0;
             return pid;
@@ -98,6 +105,8 @@ oa_pid_t process_create_user(void (*entry)(void *),
             g_processes[pid].exit_code = 0;
             g_processes[pid].parent = process_current();
             g_processes[pid].waiting_for = 0;
+            g_processes[pid].affinity = -1;
+            g_processes[pid].cpu = -1;
             g_processes[pid].frame = frame;
             g_processes[pid].aspace = aspace;
             return pid;
@@ -146,6 +155,8 @@ oa_pid_t process_fork(oa_pid_t parent, void *aspace) {
             g_processes[pid].exit_code = 0;
             g_processes[pid].parent = parent;
             g_processes[pid].waiting_for = 0;
+            g_processes[pid].affinity = g_processes[parent].affinity;
+            g_processes[pid].cpu = -1;
             g_processes[pid].frame = frame;
             g_processes[pid].aspace = aspace;
             return pid;
@@ -190,7 +201,15 @@ int process_set_current(oa_pid_t pid) {
     if (pid < 0 || pid >= OA_PROCESS_MAX || (pid > 0 && !g_processes[pid].used)) {
         return -22;
     }
-    g_current[current_slot()] = pid;
+    unsigned int slot = current_slot();
+    oa_pid_t old = g_current[slot];
+    if (old > 0 && old < OA_PROCESS_MAX && g_processes[old].cpu == (int)slot) {
+        g_processes[old].cpu = -1;
+    }
+    g_current[slot] = pid;
+    if (pid > 0) {
+        g_processes[pid].cpu = (int)slot;
+    }
     return 0;
 }
 
@@ -254,6 +273,7 @@ int process_exit(oa_pid_t pid, int code) {
 }
 
 oa_pid_t process_next_runnable(oa_pid_t current) {
+    unsigned int cpu = cpu_id();
     for (int step = 1; step < OA_PROCESS_MAX; step++) {
         int pid = current + step;
         while (pid >= OA_PROCESS_MAX) {
@@ -262,7 +282,7 @@ oa_pid_t process_next_runnable(oa_pid_t current) {
         if (pid == current) {
             continue;
         }
-        if (g_processes[pid].used && g_processes[pid].state == 1) {
+        if (process_is_available(pid) && g_processes[pid].cpu != (int)cpu) {
             return pid;
         }
     }
@@ -280,6 +300,39 @@ int process_exit_code(oa_pid_t pid) {
 int process_is_runnable(oa_pid_t pid) {
     return pid > 0 && pid < OA_PROCESS_MAX && g_processes[pid].used &&
            g_processes[pid].state == 1;
+}
+
+int process_is_available(oa_pid_t pid) {
+    if (pid <= 0 || pid >= OA_PROCESS_MAX || !g_processes[pid].used ||
+        g_processes[pid].state != 1) {
+        return 0;
+    }
+    unsigned int cpu = cpu_id();
+    int owner = g_processes[pid].cpu;
+    if (owner >= 0 && owner != (int)cpu) {
+        return 0;
+    }
+    int affinity = g_processes[pid].affinity;
+    if (affinity < 0) {
+        return cpu == 0;
+    }
+    return (unsigned int)affinity == cpu;
+}
+
+int process_affinity(oa_pid_t pid) {
+    if (pid <= 0 || pid >= OA_PROCESS_MAX || !g_processes[pid].used) {
+        return -22;
+    }
+    return g_processes[pid].affinity;
+}
+
+int process_set_affinity(oa_pid_t pid, int cpu) {
+    if (pid <= 0 || pid >= OA_PROCESS_MAX || !g_processes[pid].used ||
+        cpu < -1 || cpu >= OA_PROCESS_CPUS) {
+        return -22;
+    }
+    g_processes[pid].affinity = cpu;
+    return 0;
 }
 
 int process_is_blocked(oa_pid_t pid) {
@@ -321,6 +374,8 @@ static void reap(oa_pid_t pid) {
     g_processes[pid].exit_code = 0;
     g_processes[pid].parent = 0;
     g_processes[pid].waiting_for = 0;
+    g_processes[pid].affinity = -1;
+    g_processes[pid].cpu = -1;
     g_processes[pid].frame = 0;
     g_processes[pid].aspace = 0;
 }
