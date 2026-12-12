@@ -221,7 +221,7 @@ v2 再讨论：
 
 `context.v1` 只做协作式保存/恢复；CPU 级操作拆到 `cpu.v1`：
 
-- `cpu-arm64`：DAIF 开关、WFI、屏障、generic counter；
+- `cpu`（arm64）：DAIF 开关、WFI、屏障、generic counter；`cpu-arm64` 是旧 profile 的兼容入口；
 - `exception-arm64`：VBAR、向量表、trap frame，使用 `cpu.v1` 的 IRQ 开关/屏障；
 - `timer-arm-generic`：CNTP 定时器和 PPI 30，频率来自 `cpu_counter_freq()`；
 - `raspi5-qemu` 的抢占式切换走 `exception.v1`，不走 `context_switch`。

@@ -1,0 +1,28 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-12
+
+apiVersion: osa/v0
+kind: Component
+id: cpu
+role: kernel
+version: 0.1.0
+status: experimental
+description: "多架构 CPU 原语：按 platform.arch 选择 arm64 / riscv64 / x86_64 / arm 实现，提供 cpu.v1；当前 arm64 可用。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf, riscv64-none-elf]
+
+provides: [cpu.v1]
+requires: []
+
+architectures: [arm64, riscv64, x86_64, arm]
+
+implementations:
+  default:
+    description: 按目标架构选择 CPU 原语实现
+    arm64:
+      source: src/arm64/cpu_arm64.c

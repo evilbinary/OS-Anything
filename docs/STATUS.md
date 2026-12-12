@@ -18,7 +18,7 @@
 | 接口校验 | `osa validate system/shared/abi/*.yml` | 全部 `valid Interface` |
 | context 接口 | `osa validate system/shared/abi/context.v1.yml` | valid；arm64 provider 已在 QEMU virt 跑通 |
 | timer 接口 | `osa validate system/shared/abi/timer.v1.yml` | valid；init/start/stop/freq/ticks/handler/tick |
-| cpu 接口 | `osa validate system/shared/abi/cpu.v1.yml` | valid；`cpu-arm64` 提供 DAIF/WFI/屏障/计数器 |
+| cpu 接口 | `osa validate system/shared/abi/cpu.v1.yml` | valid；`cpu`（arm64）提供 DAIF/WFI/屏障/计数器，`cpu-arm64` 保留兼容 |
 | pmm / mmu | `osa validate system/shared/abi/pmm.v1.yml` | valid；位图页分配 + AArch64 identity mapping 已开启 |
 | loader / EL0 | `osa compose profiles/raspi5-qemu/system.yml --build` | ELF 加载到 0x48000000；PT_LOAD/entry 限制在用户代码/数据区；非 ELF 返回 `exec: error -22` |
 | process | `osa plan profiles/raspi5-qemu/system.yml` | 两个 EL0 进程，定时器 IRQ 抢占，支持 `exit` |
@@ -140,7 +140,7 @@ python -m osa explain --json
 - `raspi5-qemu` 跑在 QEMU `virt,gic-version=2` 上；QEMU 没有 raspi5 机器模型，真实 Pi 5 还没验证。
 - 中断路径目前只支持 GICv2；GICv3 / PLIC / APIC 还没实现。
 - SMP 阶段 1：QEMU virt `-smp 2`，CPU1 通过 PSCI HVC 启动、使用独立栈并停在 `wfi`；调度/IRQ 仍只在 CPU0，尚无 spinlock 和多核调度。
-- `cpu.v1` 目前只有 `cpu-arm64`；`cpu-x86` / `cpu-riscv64` / `cpu-armv7m` 还是 planned。
+- `cpu.v1` 目前由 `cpu`（arm64）和兼容入口 `cpu-arm64` 提供；riscv64/x86_64/arm 实现还是 planned。
 - `mmu-arm64` 负责内核 identity mapping 和 MMU 使能；用户地址空间由 `aspace-arm64` 的 per-process TTBR0 管理。
 - `pmm` 目前固定管理 QEMU virt 的 128 MiB 区域，还没有解析 ACPI/DTB 内存图。
 - EL0 启动 PID 1 shell；`spawn` 可动态创建子进程，每个进程有独立 TTBR0、代码块、用户栈、数据块和 4K mmap 区，共用最小 POSIX syscall 表；用户 `.data/.bss` 链接到 0x48500000 的数据块。

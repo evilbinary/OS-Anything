@@ -242,7 +242,16 @@ def _component_detail(root: Path, component_id: str) -> dict:
         "implementations:",
     ]
     for name, impl in (doc.get("implementations") or {}).items():
-        lines.append(f"  {name}: {impl.get('source', '')} - {impl.get('description', '')}")
+        sources = []
+        if impl.get("source"):
+            sources.append(str(impl["source"]))
+        for arch in ("arm64", "riscv64", "x86_64", "arm"):
+            arch_build = impl.get(arch) or {}
+            if arch_build.get("source"):
+                sources.append(f"{arch}:{arch_build['source']}")
+        lines.append(
+            f"  {name}: {', '.join(sources) or '-'} - {impl.get('description', '')}"
+        )
     teaching = doc.get("teaching") or {}
     if teaching:
         lines.append("teaching concepts:")

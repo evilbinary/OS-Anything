@@ -96,7 +96,7 @@ Agent 会把它拆成“内核 + 存储 + 推理服务 + app”：
 
 | 层 | 目标组件 | 当前状态 |
 |---|---|---|
-| CPU / 中断 | `cpu-arm64`、`exception-arm64`、`irq`、`gic-v2` | 已跑通 |
+| CPU / 中断 | `cpu`（arm64）、`exception-arm64`、`irq`、`gic-v2` | 已跑通 |
 | 内存 | `pmm`、`mmu-arm64` | 已跑通（identity mapping） |
 | 任务/时间 | `sched`、`timer`、`timer-arm-generic` | 已跑通 |
 | 控制台 | `console` | planned |
@@ -117,7 +117,7 @@ toolchain: aarch64-none-elf
 
 components:
   # 已跑通的内核/硬件层
-  cpu: cpu-arm64@0.1.0
+  cpu: cpu@0.1.0
   pmm: pmm@0.1.0
   mmu: mmu-arm64@0.1.0
   exception: exception-arm64@0.1.0
@@ -217,7 +217,7 @@ OS-Anything/
 │     ├─ sim/               # 确定性教学 OS
 │     └─ microkernel/       # 真能力制微内核
 ├─ components/
-│  ├─ kernel/               # kernel / timer / cpu-arm64 / exception-arm64 / irq / pmm / mmu-arm64 / process / syscall / aspace-arm64 / usercopy
+│  ├─ kernel/               # kernel / timer / cpu / cpu-arm64 / exception-arm64 / irq / pmm / mmu-arm64 / process / syscall / aspace-arm64 / usercopy
 │  ├─ boot/                 # boot-uefi / multiboot / uboot / opensbi / stm32 / arm64-virt
 │  ├─ runtime/              # runtime-c / loader-elf / context-x86 / context-arm64 / ...
 │  ├─ core/                 # sched / paging（C + Rust，可教学）
@@ -272,7 +272,7 @@ Tutor 不强制线性；同一个系统可以逐层深入。
 - **6 个 boot 组件**：`boot-uefi`、`boot-multiboot`、`boot-uboot`、`boot-opensbi`、`boot-stm32`、`boot-arm64-virt`（`role: boot`）
 - **runtime-c**：freestanding C runtime（`role: runtime`）
 - **context providers**：`context-arm64`（experimental，QEMU virt 已验证）、`context-x86` / `context-riscv64` / `context-armv7m`（planned）
-- **cpu**：`cpu-arm64` 提供 DAIF/WFI/屏障/计数器，其他架构实现同一 `cpu.v1`
+- **cpu**：`components/kernel/cpu` 按 `platform.arch` 提供 DAIF/WFI/屏障/计数器（当前 arm64）；`cpu-arm64` 作为旧 profile 的兼容入口保留
 - **timer / IRQ**：`timer` tick 核心、`exception-arm64` 异常入口、`irq` 分发、`gic-v2` 控制器、`timer-arm-generic` PPI 30
 - **25 个接口**：`sched.v1`、`vm.paging.v1`、`block.v1`、`fs.v1`、`console.v1`、`context.v1`、`timer.v1`、`cpu.v1`、`exception.v1`、`irq.v1`、`irq-controller.v1`、`pmm.v1`、`mmu.v1`、`loader.v1`、`process.v1`、`serial.v1`、`syscall.v1`、`aspace.v1`、`posix.v1`、`vfs.v1`、`oafs.v1`、`oafs2.v1`、`fat32.v1`、`ext2.v1`、`usercopy.v1`（YAML 定义）
 - **pmm / mmu / loader**：128 MiB 位图物理页分配 + AArch64 identity mapping + ELF 加载；`paging` 仍是教学用的页面置换模拟

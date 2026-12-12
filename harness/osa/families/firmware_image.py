@@ -257,10 +257,11 @@ def build(
     out_dir = Path(out_dir)
 
     platform = plan.get("platform") or {}
-    if platform.get("arch") != "arm64":
+    arch = platform.get("arch")
+    if arch != "arm64":
         return _error(
             "firmware-image currently builds arm64 QEMU images only; "
-            f"platform {platform.get('id')} is {platform.get('arch')}"
+            f"platform {platform.get('id')} is {arch}"
         )
 
     boot_ref = (
@@ -283,12 +284,12 @@ def build(
     boot_impl = (boot.get("implementations") or {}).get(implementation_name)
     if not boot_impl:
         return _error(f"component {boot_id} has no implementation={implementation_name}")
-    boot_arm64 = boot_impl.get("arm64")
-    if not boot_arm64:
+    boot_arch = boot_impl.get(arch)
+    if not boot_arch:
         return not_implemented("firmware-image", family)
 
     boot_dir = spec.component_dir(root, boot_id)
-    linker = boot_dir / boot_arm64.get("linker", "linker.ld")
+    linker = boot_dir / boot_arch.get("linker", "linker.ld")
     if not linker.is_file():
         return _error(f"boot linker script not found: {linker}")
 
@@ -305,12 +306,15 @@ def build(
     sources: list[Path] = [template_path]
     includes: list[Path] = []
 
-    sources.append(boot_dir / boot_arm64.get("source", boot_impl["source"]))
+    boot_source = boot_arch.get("source") or boot_impl.get("source")
+    if not boot_source:
+        return _error(f"component {boot_id} has no source for arch={arch}")
+    sources.append(boot_dir / boot_source)
     sources.extend(
-        boot_dir / src for src in (boot_arm64.get("sources") or boot_impl.get("sources") or [])
+        boot_dir / src for src in (boot_arch.get("sources") or boot_impl.get("sources") or [])
     )
     includes.extend(
-        boot_dir / inc for inc in (boot_arm64.get("include") or boot_impl.get("include") or [])
+        boot_dir / inc for inc in (boot_arch.get("include") or boot_impl.get("include") or [])
     )
     includes.extend(_default_include(boot_dir))
 
@@ -332,13 +336,20 @@ def build(
                 f"component {component_id} has no implementation={implementation_name}"
             )
 
-        arm64 = impl.get("arm64") or {}
-        sources.append(component_path / arm64.get("source", impl["source"]))
+        arch_build = impl.get(arch) or {}
+        main_source = arch_build.get("source") or impl.get("source")
+        if not main_source:
+            return _error(
+                f"component {component_id} has no source for arch={arch}"
+            )
+        sources.append(component_path / main_source)
         sources.extend(
-            component_path / src for src in (arm64.get("sources") or impl.get("sources") or [])
+            component_path / src
+            for src in (arch_build.get("sources") or impl.get("sources") or [])
         )
         includes.extend(
-            component_path / inc for inc in (arm64.get("include") or impl.get("include") or [])
+            component_path / inc
+            for inc in (arch_build.get("include") or impl.get("include") or [])
         )
         includes.extend(_default_include(component_path))
         built += 1

@@ -255,13 +255,29 @@ def build(
                 "image_dir": None,
             }
         unikernel = impl.get("unikernel") or {}
+        arch_build = impl.get(arch or "x86_64") or {}
+        main_source = arch_build.get("source") or impl.get("source")
+        if not main_source:
+            return {
+                "ok": False,
+                "built": 0,
+                "skipped": 0,
+                "errors": [
+                    f"component {component_id} has no source for arch={arch or 'x86_64'}"
+                ],
+                "manifest": {},
+                "manifest_path": None,
+                "image_dir": None,
+            }
 
         for source in unikernel.get("sources") or []:
             sources.append(component_path / source)
-        sources.append(component_path / impl["source"])
+        sources.append(component_path / main_source)
         for inc in unikernel.get("include") or []:
             includes.append(component_path / inc)
-        includes.append(component_path / "include")
+        include_dir = component_path / "include"
+        if include_dir.is_dir():
+            includes.append(include_dir)
         built += 1
 
     env = builder.build_env(out_dir)

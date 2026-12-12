@@ -116,7 +116,24 @@ properties:
     additionalProperties:
       type: object
       additionalProperties: false
-      required: [source]
+      anyOf:
+        - required: [source]
+        - required: [arm64]
+          properties:
+            arm64:
+              required: [source]
+        - required: [riscv64]
+          properties:
+            riscv64:
+              required: [source]
+        - required: [x86_64]
+          properties:
+            x86_64:
+              required: [source]
+        - required: [arm]
+          properties:
+            arm:
+              required: [source]
       properties:
         source:
           type: string
@@ -137,6 +154,12 @@ properties:
         linker:
           type: string
         arm64:
+          $ref: "#/$defs/implementationBuild"
+        riscv64:
+          $ref: "#/$defs/implementationBuild"
+        x86_64:
+          $ref: "#/$defs/implementationBuild"
+        arm:
           $ref: "#/$defs/implementationBuild"
         unikernel:
           $ref: "#/$defs/implementationBuild"
