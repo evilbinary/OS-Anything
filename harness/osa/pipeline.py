@@ -5,11 +5,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 from . import compose as compose_mod, image_verifier, spec, system_verifier, util
 
 RUNNABLE_TARGETS = {"host", "qemu"}
+
+
+def _notify(progress: Callable[[str], None] | None, message: str) -> None:
+    if progress:
+        progress(message)
 
 
 def resolve_profile(root: Path, target: str) -> Path:
@@ -77,6 +83,7 @@ def run_profile(
     do_build: bool = True,
     do_verify: bool = True,
     interactive: bool = False,
+    progress: Callable[[str], None] | None = None,
 ) -> dict:
     system_path = Path(system_path)
     system = util.load_yaml(system_path)
@@ -84,6 +91,11 @@ def run_profile(
     version = (system.get("metadata") or {}).get("version") or "0.0.0"
     target = system.get("target")
 
+    _notify(progress, f"[osa] 正在生成 OS：{name} ({target}) ...")
+    _notify(
+        progress,
+        "[osa] 解析 profile" + ("、构建组件" if do_build else "") + " ...",
+    )
     compose_result = compose_mod.compose(
         root,
         system_path,
@@ -101,6 +113,7 @@ def run_profile(
         }
     ]
     if not compose_result.get("ok"):
+        _notify(progress, "[osa] 生成失败")
         return _result(
             name,
             system_path,
@@ -109,6 +122,15 @@ def run_profile(
             stages,
             compose_result.get("error"),
         )
+
+    build_info = (compose_result.get("data") or {}).get("build") or {}
+    if do_build and isinstance(build_info, dict):
+        built = build_info.get("built")
+        if isinstance(built, int):
+            _notify(progress, f"[osa] 构建完成：{built} 个组件")
+        artifact_dir = build_info.get("image_dir") or build_info.get("sim_dir")
+        if artifact_dir:
+            _notify(progress, f"[osa] 产物：{artifact_dir}")
 
     if interactive and target == "metal":
         message = f"interactive QEMU is not available for metal system {name}"
@@ -153,6 +175,7 @@ def run_profile(
                 "expect": (system.get("verify") or {}).get("expect") or [],
             }
         )
+        _notify(progress, "[osa] metal 镜像已生成；请按 LOAD.txt 在真机上验证")
         return _result(name, system_path, target, checks, stages, None)
 
     if interactive:
@@ -196,6 +219,7 @@ def run_profile(
                     "fix": "use the sim bundle launcher for host systems",
                 },
             )
+        _notify(progress, "[osa] 把 QEMU 交给当前终端；退出用 Ctrl-A x")
         run_result = image_verifier.run_interactive(path)
         stages["interactive"] = run_result
         run_data = run_result.get("data") or {}
@@ -243,9 +267,17 @@ def run_profile(
                 },
             )
         kind, path = artifact
+        what = "QEMU" if kind == "image" else "sim"
+        expect = (system.get("verify") or {}).get("expect") or []
+        if kind == "image" and expect:
+            _notify(progress, f"[osa] 启动 {what} 验证（{len(expect)} 条断言）...")
+        else:
+            _notify(progress, f"[osa] 启动 {what} 验证 ...")
         verify_result = _verify_artifact(kind, path)
         stages["verify"] = verify_result
         verify_data = verify_result.get("data") or {}
+        summary = verify_data.get("summary") or "验证完成"
+        _notify(progress, f"[osa] {summary}")
         checks.append(
             {
                 "id": "verify",
@@ -308,19 +340,28 @@ def run_all(
     root: Path,
     do_build: bool = True,
     do_verify: bool = True,
+    progress: Callable[[str], None] | None = None,
 ) -> dict:
+    _notify(progress, "[osa] 全仓库回归：校验契约并运行所有 host/qemu profile ...")
     validation = validate_all(root)
     failed_contracts = [item for item in validation if not item["ok"]]
     profiles = sorted(root.glob("profiles/*/system.yml"))
+    _notify(
+        progress,
+        f"[osa] 契约：{len(validation) - len(failed_contracts)}/{len(validation)}，"
+        f"profile：{len(profiles)}",
+    )
 
     results = []
     for profile in profiles:
         system = util.load_yaml(profile)
         target = system.get("target")
         if target not in RUNNABLE_TARGETS:
+            name = (system.get("metadata") or {}).get("name") or profile.parent.name
+            _notify(progress, f"[osa] 跳过 {name} (target {target})")
             results.append(
                 {
-                    "system": (system.get("metadata") or {}).get("name") or profile.parent.name,
+                    "system": name,
                     "profile": str(profile),
                     "target": target,
                     "ok": True,
@@ -328,7 +369,13 @@ def run_all(
                 }
             )
             continue
-        result = run_profile(root, profile, do_build=do_build, do_verify=do_verify)
+        result = run_profile(
+            root,
+            profile,
+            do_build=do_build,
+            do_verify=do_verify,
+            progress=progress,
+        )
         results.append(
             {
                 "system": result.get("data", {}).get("system"),
@@ -352,6 +399,7 @@ def run_all(
         "contracts": validation,
         "systems": results,
     }
+    _notify(progress, f"[osa] {data['summary']}")
     if ok:
         return util.envelope(True, "run", data=data)
     return util.envelope(

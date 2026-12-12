@@ -428,6 +428,7 @@ def build_cmd(project_dir: Path | None, as_json: bool) -> None:
     is_flag=True,
     help="with --system: build an image then attach QEMU to the terminal (skips verify)",
 )
+@click.option("--quiet", "-q", is_flag=True, help="suppress progress messages")
 @click.option("--json", "as_json", is_flag=True)
 @click.argument("args", nargs=-1, type=click.UNPROCESSED)
 def run_cmd(
@@ -437,9 +438,14 @@ def run_cmd(
     do_build: bool,
     do_verify: bool,
     interactive: bool,
+    quiet: bool,
     as_json: bool,
     args: tuple[str, ...],
 ) -> None:
+    def progress(message: str) -> None:
+        if not as_json and not quiet:
+            print(message, file=sys.stderr, flush=True)
+
     try:
         if all_systems or system_target:
             if project_dir:
@@ -454,26 +460,26 @@ def run_cmd(
                 raise RuntimeError("program arguments are only valid for teaching project runs")
             root = util.repo_root()
             if all_systems:
-                result = pipeline.run_all(root, do_build=do_build, do_verify=do_verify)
+                result = pipeline.run_all(
+                    root,
+                    do_build=do_build,
+                    do_verify=do_verify,
+                    progress=progress,
+                )
             else:
                 profile = pipeline.resolve_profile(root, system_target)
-                profile_doc = util.load_yaml(profile) or {}
-                if interactive and not as_json and profile_doc.get("target") != "metal":
-                    print(
-                        f"[osa] building {system_target} and attaching QEMU; "
-                        "quit with Ctrl-A x",
-                        file=sys.stderr,
-                    )
                 result = pipeline.run_profile(
                     root,
                     profile,
                     do_build=do_build,
                     do_verify=do_verify,
                     interactive=interactive,
+                    progress=progress,
                 )
             _finish(result, as_json)
             return
         project = _project(str(project_dir) if project_dir else None)
+        progress("[osa] 运行组件 ...")
         _finish(runner.run(project, list(args) or None), as_json)
     except Exception as exc:
         _finish(util.fail("run", "OA_RUN_FAILED", str(exc)), as_json)
