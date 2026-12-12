@@ -279,6 +279,61 @@ int main(int argc, char **argv, char **envp) {
     oa_put_num(g_sig_seen);
     oa_puts("\n");
     oa_signal(OA_SIGUSR1, OA_SIG_DFL);
+    g_sig_seen = 0;
+    pid = oa_fork();
+    if (pid < 0) {
+        oa_puts("fork eintr test failed\n");
+        return 1;
+    }
+    if (pid == 0) {
+        oa_signal(OA_SIGUSR1, sig_handler);
+        int efds[2];
+        if (oa_pipe(efds) < 0) {
+            oa_syscall(OA_SYS_EXIT, 2);
+        }
+        char ch;
+        long rr = oa_syscall3(OA_SYS_READ, efds[0], (long)&ch, 1);
+        oa_puts("fork eintr ");
+        oa_put_num(rr);
+        oa_puts(" ");
+        oa_put_num(g_sig_seen);
+        oa_puts("\n");
+        return 0;
+    }
+    unsigned long ebegin = (unsigned long)oa_syscall(6, 0);
+    while ((unsigned long)oa_syscall(6, 0) - ebegin < 2) {
+    }
+    long ek = oa_kill(pid, OA_SIGUSR1);
+    code = oa_syscall(OA_SYS_WAIT, pid);
+    oa_puts("fork eintr exit ");
+    oa_put_num(code);
+    oa_puts(" kill ");
+    oa_put_num(ek);
+    oa_puts("\n");
+    pid = oa_fork();
+    if (pid < 0) {
+        oa_puts("fork blocked kill test failed\n");
+        return 1;
+    }
+    if (pid == 0) {
+        int bfds[2];
+        if (oa_pipe(bfds) < 0) {
+            oa_syscall(OA_SYS_EXIT, 2);
+        }
+        char ch;
+        oa_syscall3(OA_SYS_READ, bfds[0], (long)&ch, 1);
+        oa_syscall(OA_SYS_EXIT, 0);
+    }
+    unsigned long bbegin = (unsigned long)oa_syscall(6, 0);
+    while ((unsigned long)oa_syscall(6, 0) - bbegin < 2) {
+    }
+    long bk = oa_kill(pid, 15);
+    code = oa_syscall(OA_SYS_WAIT, pid);
+    oa_puts("fork blocked kill ");
+    oa_put_num(bk);
+    oa_puts(" ");
+    oa_put_num(code);
+    oa_puts("\n");
     long dfd = oa_syscall3(OA_SYS_OPEN, (long)"/dup.txt",
                            OA_O_CREAT | OA_O_TRUNC | OA_O_WRONLY, 0);
     if (dfd >= 0) {

@@ -199,7 +199,8 @@ methods:
       - 只支持 1–31 的信号
       - 已安装 handler 时在返回 EL0 前投递，支持 self-kill
       - SIGKILL/SIGSTOP 始终默认终止
-      - 暂不支持阻塞进程唤醒和信号屏蔽
+      - blocked 进程收到未屏蔽的 handler 信号时解除阻塞，阻塞系统调用返回 OA_EINTR
+      - 暂不支持排队信号和 SA_RESTART
     errors: [OA_EINVAL, OA_ESRCH]
 
   - name: posix_sigaction

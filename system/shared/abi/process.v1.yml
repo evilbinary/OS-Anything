@@ -162,6 +162,13 @@ methods:
     output: i32
     side_effects: none
 
+  - name: process_is_blocked
+    summary: 判断 PID 是否处于 blocked 状态。
+    inputs:
+      - { name: pid, type: pid }
+    output: i32
+    side_effects: none
+
   - name: process_wait
     summary: 非阻塞等待并回收：pid>0 等指定进程，pid=0 等任意已退出进程。
     inputs:

@@ -261,6 +261,11 @@ int process_is_runnable(oa_pid_t pid) {
            g_processes[pid].state == 1;
 }
 
+int process_is_blocked(oa_pid_t pid) {
+    return pid > 0 && pid < OA_PROCESS_MAX && g_processes[pid].used &&
+           g_processes[pid].state == 2;
+}
+
 static void reap(oa_pid_t pid) {
     if (pid <= 0 || pid >= OA_PROCESS_MAX) {
         return;

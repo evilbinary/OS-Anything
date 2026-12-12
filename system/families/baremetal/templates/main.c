@@ -447,7 +447,9 @@ void *sync_entry(void *frame) {
             aspace_destroy(old_space);
         }
         process_reap_orphans();
-        return process_frame(next);
+        void *next_frame = process_frame(next);
+        posix_deliver_signal((unsigned long *)next_frame);
+        return next_frame;
     }
     serial_puts("[oa] all processes exited\n");
     cpu_halt();

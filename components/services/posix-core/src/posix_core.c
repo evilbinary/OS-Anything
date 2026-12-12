@@ -188,7 +188,9 @@ static long pipe_block_current(void) {
     if (next > 0) {
         process_set_current(next);
         aspace_switch(process_aspace(next));
-        syscall_set_switch_frame(process_frame(next));
+        void *next_frame = process_frame(next);
+        posix_deliver_signal((unsigned long *)next_frame);
+        syscall_set_switch_frame(next_frame);
         return 0;
     }
     cpu_halt();
@@ -410,6 +412,12 @@ static void pipe_process_cleanup(int pid) {
     }
     for (int fd = 0; fd < 3; fd++) {
         g_redirect[pid][fd] = -1;
+    }
+}
+
+static void pipe_cancel_wait(int pid) {
+    if (valid_pipe_pid(pid)) {
+        g_pipe_waits[pid].used = 0;
     }
 }
 
@@ -820,7 +828,9 @@ static long posix_wait(long pid, long a1, long a2, long a3, long a4, long a5) {
         if (next > 0) {
             process_set_current(next);
             aspace_switch(process_aspace(next));
-            syscall_set_switch_frame(process_frame(next));
+            void *next_frame = process_frame(next);
+            posix_deliver_signal((unsigned long *)next_frame);
+            syscall_set_switch_frame(next_frame);
             return 0;
         }
         cpu_halt();
@@ -981,30 +991,35 @@ static long posix_kill(long pid, long sig, long a2, long a3, long a4, long a5) {
     if (pid <= 0 || pid >= OA_POSIX_PROC_MAX || sig <= 0 || sig > 31) {
         return -22;
     }
+    int current = (int)pid == process_current();
+    int runnable = process_is_runnable((oa_pid_t)pid);
+    int blocked = process_is_blocked((oa_pid_t)pid);
+    if (!current && !runnable && !blocked) {
+        return -22;
+    }
+    unsigned int bit = 1U << (sig - 1);
     unsigned long handler = g_sig_handlers[(int)pid][(int)sig];
     if (sig != 9 && sig != 19 && handler > 1) {
-        if ((int)pid == process_current()) {
-            g_sig_pending[pid] |= 1U << (sig - 1);
+        g_sig_pending[(int)pid] |= bit;
+        if (current) {
             return 0;
         }
-        if (!process_is_runnable((oa_pid_t)pid)) {
-            return -22;
+        if (blocked && !(g_sig_blocked[(int)pid] & bit)) {
+            pipe_cancel_wait((int)pid);
+            unsigned long *frame = (unsigned long *)process_frame((oa_pid_t)pid);
+            if (frame) {
+                frame[0] = (unsigned long)-4;
+            }
+            process_wake((oa_pid_t)pid);
         }
-        g_sig_pending[pid] |= 1U << (sig - 1);
         return 0;
     }
     if (sig != 9 && sig != 19 && handler == 1) {
-        if ((int)pid == process_current() || process_is_runnable((oa_pid_t)pid)) {
-            return 0;
-        }
-        return -22;
-    }
-    if ((int)pid == process_current()) {
-        terminate_current((int)-sig, "self-kill");
         return 0;
     }
-    if (!process_is_runnable((oa_pid_t)pid)) {
-        return -22;
+    if (current) {
+        terminate_current((int)-sig, "self-kill");
+        return 0;
     }
     oa_aspace_t space = process_aspace((oa_pid_t)pid);
     if (!space) {
@@ -1214,7 +1229,9 @@ static void terminate_current(int status, const char *reason) {
             aspace_destroy(old_space);
         }
         process_reap_orphans();
-        syscall_set_switch_frame(process_frame(next));
+        void *next_frame = process_frame(next);
+        posix_deliver_signal((unsigned long *)next_frame);
+        syscall_set_switch_frame(next_frame);
         return;
     }
 
