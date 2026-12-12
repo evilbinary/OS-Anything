@@ -66,7 +66,7 @@
 | `irq` | `kernel/` | kernel | IRQ 注册、分发、使能和 EOI |
 | `pmm` | `kernel/` | kernel | 128 MiB 位图物理页分配 |
 | `mmu-arm64` | `kernel/` | kernel | AArch64 stage-1 identity mapping |
-| `process` | `kernel/` | kernel | PID、内核栈、用户栈、trap frame、exit |
+| `process` | `kernel/` | kernel | 动态 PID 表、名称、内核栈、用户栈、trap frame、exit；数量只受内存限制 |
 | `syscall` | `kernel/` | kernel | 64 项 SVC 分发表 |
 | `aspace-arm64` | `kernel/` | kernel | per-process TTBR0 + 4K mmap（experimental） |
 | `usercopy` | `kernel/` | kernel | 用户指针范围校验 + copy_from/to_user |

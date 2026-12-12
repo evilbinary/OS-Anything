@@ -3,55 +3,146 @@
  * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
  * SPDX-License-Identifier: Apache-2.0
  * Date: 2026-12-10
+ *
+ * Dynamic process table.  Descriptors and kernel stacks are allocated from
+ * PMM pages and recycled through free lists; there is no fixed process count.
  */
 
 #include "process.h"
-#include "exception.h"
 #include "cpu.h"
+#include "exception.h"
+#include "pmm.h"
+#include "string.h"
 
-#define OA_PROCESS_MAX 8
-#define OA_KERNEL_STACK_SIZE 8192
+#define OA_KERNEL_STACK_SIZE 4096
+#define OA_PAGE_SIZE 4096
 #define OA_PROCESS_CPUS 4
 
-typedef struct {
-    int used;
-    int state; /* 1 runnable, 2 blocked, 3 dead */
+typedef struct oa_process {
+    oa_pid_t pid;
+    int state; /* 1 runnable, 2 blocked, 3 dead, 4 stopped */
     int exit_code;
-    int parent;
-    int waiting_for;
-    int affinity; /* -1 default CPU0, >=0 pinned CPU */
-    int cpu;      /* CPU currently running this PID, -1 if none */
+    oa_pid_t parent;
+    oa_pid_t waiting_for;
+    int affinity;
+    int cpu;
     void *frame;
     void *aspace;
+    void *kernel_stack;
     char name[OA_PROCESS_NAME_MAX];
+    struct oa_process *next;
 } oa_process_t;
 
-static oa_process_t g_processes[OA_PROCESS_MAX];
-static unsigned char g_kernel_stacks[OA_PROCESS_MAX][OA_KERNEL_STACK_SIZE]
-    __attribute__((aligned(16)));
-static oa_pid_t g_current[OA_PROCESS_CPUS];
+static oa_process_t *g_head;
+static oa_process_t *g_free_procs;
+static void *g_free_stacks;
+static oa_process_t *g_current[OA_PROCESS_CPUS];
+static int g_count;
 
-void *memcpy(void *dst, const void *src, unsigned long n);
+static unsigned int current_slot(void) {
+    unsigned int id = cpu_id();
+    return id < OA_PROCESS_CPUS ? id : 0;
+}
 
-static void reap(oa_pid_t pid);
-int process_is_available(oa_pid_t pid);
+static oa_process_t *find_process(oa_pid_t pid) {
+    for (oa_process_t *p = g_head; p; p = p->next) {
+        if (p->pid == pid) {
+            return p;
+        }
+    }
+    return 0;
+}
+
+static void *alloc_page(void) {
+    void *page = pmm_alloc();
+    if (page) {
+        memset(page, 0, OA_PAGE_SIZE);
+    }
+    return page;
+}
+
+static void *alloc_stack(void) {
+    void *stack = g_free_stacks;
+    if (stack) {
+        g_free_stacks = *(void **)stack;
+        memset(stack, 0, OA_PAGE_SIZE);
+    } else {
+        stack = alloc_page();
+    }
+    return stack;
+}
+
+static void free_stack(void *stack) {
+    if (!stack) {
+        return;
+    }
+    *(void **)stack = g_free_stacks;
+    g_free_stacks = stack;
+}
+
+static oa_process_t *alloc_process(void) {
+    oa_process_t *p = g_free_procs;
+    if (p) {
+        g_free_procs = p->next;
+        memset(p, 0, OA_PAGE_SIZE);
+        return p;
+    }
+    return alloc_page();
+}
+
+static void free_process(oa_process_t *p) {
+    if (!p) {
+        return;
+    }
+    free_stack(p->kernel_stack);
+    p->kernel_stack = 0;
+    p->next = g_free_procs;
+    g_free_procs = p;
+}
+
+static oa_pid_t alloc_pid(void) {
+    for (oa_pid_t pid = 1; pid > 0; pid++) {
+        if (!find_process(pid)) {
+            return pid;
+        }
+    }
+    return 0;
+}
+
+static void link_process(oa_process_t *p) {
+    p->next = g_head;
+    g_head = p;
+    g_count++;
+}
+
+static void reap_process(oa_process_t *p) {
+    oa_process_t **link = &g_head;
+    while (*link && *link != p) {
+        link = &(*link)->next;
+    }
+    if (*link != p) {
+        return;
+    }
+    *link = p->next;
+    g_count--;
+    for (unsigned int cpu = 0; cpu < OA_PROCESS_CPUS; cpu++) {
+        if (g_current[cpu] == p) {
+            g_current[cpu] = 0;
+        }
+    }
+    p->affinity = -1;
+    p->cpu = -1;
+    free_process(p);
+}
 
 int process_init(void) {
-    for (int i = 0; i < OA_PROCESS_MAX; i++) {
-        g_processes[i].used = 0;
-        g_processes[i].state = 0;
-        g_processes[i].exit_code = 0;
-        g_processes[i].parent = 0;
-        g_processes[i].waiting_for = 0;
-        g_processes[i].affinity = -1;
-        g_processes[i].cpu = -1;
-        g_processes[i].frame = 0;
-        g_processes[i].aspace = 0;
-        g_processes[i].name[0] = 0;
-    }
+    g_head = 0;
+    g_free_procs = 0;
+    g_free_stacks = 0;
     for (unsigned int i = 0; i < OA_PROCESS_CPUS; i++) {
         g_current[i] = 0;
     }
+    g_count = 0;
     return 0;
 }
 
@@ -63,28 +154,24 @@ oa_pid_t process_create(void (*entry)(void *),
     if (!entry || !user_stack_top || !kernel_stack || kernel_stack_size < 4096) {
         return -22;
     }
-    for (int pid = 1; pid < OA_PROCESS_MAX; pid++) {
-        if (!g_processes[pid].used) {
-            void *frame = exception_frame_create_user(entry,
-                                                      arg,
-                                                      kernel_stack,
-                                                      kernel_stack_size,
-                                                      user_stack_top,
-                                                      0);
-            g_processes[pid].used = 1;
-            g_processes[pid].state = 1;
-            g_processes[pid].exit_code = 0;
-            g_processes[pid].parent = process_current();
-            g_processes[pid].waiting_for = 0;
-            g_processes[pid].affinity = -1;
-            g_processes[pid].cpu = -1;
-            g_processes[pid].frame = frame;
-            g_processes[pid].aspace = 0;
-            g_processes[pid].name[0] = 0;
-            return pid;
-        }
+    oa_process_t *p = alloc_process();
+    if (!p) {
+        return -12;
     }
-    return -28;
+    p->pid = alloc_pid();
+    p->state = 1;
+    p->parent = process_current();
+    p->affinity = -1;
+    p->cpu = -1;
+    p->frame = exception_frame_create_user(entry,
+                                           arg,
+                                           kernel_stack,
+                                           kernel_stack_size,
+                                           user_stack_top,
+                                           0);
+    p->kernel_stack = 0;
+    link_process(p);
+    return p->pid;
 }
 
 oa_pid_t process_create_user(void (*entry)(void *),
@@ -94,36 +181,33 @@ oa_pid_t process_create_user(void (*entry)(void *),
     if (!entry || !user_stack_top || !aspace) {
         return -22;
     }
-    for (int pid = 1; pid < OA_PROCESS_MAX; pid++) {
-        if (!g_processes[pid].used) {
-            void *frame = exception_frame_create_user(
-                entry,
-                arg,
-                g_kernel_stacks[pid],
-                OA_KERNEL_STACK_SIZE,
-                user_stack_top,
-                0);
-            g_processes[pid].used = 1;
-            g_processes[pid].state = 1;
-            g_processes[pid].exit_code = 0;
-            g_processes[pid].parent = process_current();
-            g_processes[pid].waiting_for = 0;
-            g_processes[pid].affinity = -1;
-            g_processes[pid].cpu = -1;
-            g_processes[pid].frame = frame;
-            g_processes[pid].aspace = aspace;
-            g_processes[pid].name[0] = 0;
-            return pid;
-        }
+    void *stack = alloc_stack();
+    oa_process_t *p = alloc_process();
+    if (!stack || !p) {
+        free_stack(stack);
+        free_process(p);
+        return -12;
     }
-    return -28;
+    p->pid = alloc_pid();
+    p->state = 1;
+    p->parent = process_current();
+    p->affinity = -1;
+    p->cpu = -1;
+    p->aspace = aspace;
+    p->kernel_stack = stack;
+    p->frame = exception_frame_create_user(entry,
+                                           arg,
+                                           stack,
+                                           OA_KERNEL_STACK_SIZE,
+                                           user_stack_top,
+                                           0);
+    link_process(p);
+    return p->pid;
 }
 
 void *process_frame(oa_pid_t pid) {
-    if (pid <= 0 || pid >= OA_PROCESS_MAX || !g_processes[pid].used) {
-        return 0;
-    }
-    return g_processes[pid].frame;
+    oa_process_t *p = find_process(pid);
+    return p ? p->frame : 0;
 }
 
 int process_set_user_args(oa_pid_t pid,
@@ -142,339 +226,314 @@ int process_set_user_args(oa_pid_t pid,
 }
 
 oa_pid_t process_fork(oa_pid_t parent, void *aspace) {
-    if (parent <= 0 || parent >= OA_PROCESS_MAX || !g_processes[parent].used ||
-        !g_processes[parent].frame || !aspace) {
+    oa_process_t *parent_process = find_process(parent);
+    if (!parent_process || !parent_process->frame || !aspace) {
         return -22;
     }
-    for (int pid = 1; pid < OA_PROCESS_MAX; pid++) {
-        if (!g_processes[pid].used) {
-            unsigned long top =
-                (unsigned long)(g_kernel_stacks[pid] + OA_KERNEL_STACK_SIZE) & ~15UL;
-            unsigned long *frame =
-                (unsigned long *)(top - OA_EXCEPTION_FRAME_SIZE);
-            memcpy(frame, g_processes[parent].frame, OA_EXCEPTION_FRAME_SIZE);
-            frame[0] = 0;
-            g_processes[pid].used = 1;
-            g_processes[pid].state = 1;
-            g_processes[pid].exit_code = 0;
-            g_processes[pid].parent = parent;
-            g_processes[pid].waiting_for = 0;
-            g_processes[pid].affinity = g_processes[parent].affinity;
-            g_processes[pid].cpu = -1;
-            g_processes[pid].frame = frame;
-            g_processes[pid].aspace = aspace;
-            memcpy(g_processes[pid].name, g_processes[parent].name,
-                   sizeof(g_processes[pid].name));
-            return pid;
-        }
+    void *stack = alloc_stack();
+    oa_process_t *p = alloc_process();
+    if (!stack || !p) {
+        free_stack(stack);
+        free_process(p);
+        return -12;
     }
-    return -28;
+    unsigned long top = (unsigned long)stack + OA_KERNEL_STACK_SIZE;
+    unsigned long *frame = (unsigned long *)(top - OA_EXCEPTION_FRAME_SIZE);
+    memcpy(frame, parent_process->frame, OA_EXCEPTION_FRAME_SIZE);
+    frame[0] = 0;
+
+    p->pid = alloc_pid();
+    p->state = 1;
+    p->parent = parent;
+    p->affinity = parent_process->affinity;
+    p->cpu = -1;
+    p->aspace = aspace;
+    p->kernel_stack = stack;
+    p->frame = frame;
+    memcpy(p->name, parent_process->name, sizeof(p->name));
+    link_process(p);
+    return p->pid;
 }
 
 int process_set_frame(oa_pid_t pid, void *frame) {
-    if (pid <= 0 || pid >= OA_PROCESS_MAX || !g_processes[pid].used || !frame) {
+    oa_process_t *p = find_process(pid);
+    if (!p || !frame) {
         return -22;
     }
-    g_processes[pid].frame = frame;
+    p->frame = frame;
     return 0;
 }
 
 int process_set_aspace(oa_pid_t pid, void *space) {
-    if (pid <= 0 || pid >= OA_PROCESS_MAX || !g_processes[pid].used || !space) {
+    oa_process_t *p = find_process(pid);
+    if (!p || !space) {
         return -22;
     }
-    g_processes[pid].aspace = space;
+    p->aspace = space;
     return 0;
 }
 
 void *process_aspace(oa_pid_t pid) {
-    if (pid <= 0 || pid >= OA_PROCESS_MAX || !g_processes[pid].used) {
-        return 0;
-    }
-    return g_processes[pid].aspace;
+    oa_process_t *p = find_process(pid);
+    return p ? p->aspace : 0;
 }
 
-static unsigned int current_slot(void) {
-    unsigned int id = cpu_id();
-    return id < OA_PROCESS_CPUS ? id : 0;
+oa_pid_t process_first(void) {
+    return g_head ? g_head->pid : 0;
+}
+
+oa_pid_t process_next(oa_pid_t pid) {
+    oa_process_t *p = find_process(pid);
+    return p && p->next ? p->next->pid : 0;
 }
 
 oa_pid_t process_current(void) {
-    return g_current[current_slot()];
+    oa_process_t *p = g_current[current_slot()];
+    return p ? p->pid : 0;
 }
 
 int process_set_current(oa_pid_t pid) {
-    if (pid < 0 || pid >= OA_PROCESS_MAX || (pid > 0 && !g_processes[pid].used)) {
+    unsigned int slot = current_slot();
+    oa_process_t *old = g_current[slot];
+    if (old && old->cpu == (int)slot) {
+        old->cpu = -1;
+    }
+    if (pid == 0) {
+        g_current[slot] = 0;
+        return 0;
+    }
+    oa_process_t *p = find_process(pid);
+    if (!p) {
         return -22;
     }
-    unsigned int slot = current_slot();
-    oa_pid_t old = g_current[slot];
-    if (old > 0 && old < OA_PROCESS_MAX && g_processes[old].cpu == (int)slot) {
-        g_processes[old].cpu = -1;
-    }
-    g_current[slot] = pid;
-    if (pid > 0) {
-        g_processes[pid].cpu = (int)slot;
-    }
+    g_current[slot] = p;
+    p->cpu = (int)slot;
     return 0;
 }
 
 int process_count(void) {
-    int count = 0;
-    for (int i = 1; i < OA_PROCESS_MAX; i++) {
-        if (g_processes[i].used) {
-            count++;
-        }
-    }
-    return count;
+    return g_count;
 }
 
 int process_info(oa_pid_t pid, oa_process_info_t *info) {
-    if (!info || pid <= 0 || pid >= OA_PROCESS_MAX ||
-        !g_processes[pid].used) {
+    oa_process_t *p = find_process(pid);
+    if (!info || !p) {
         return -22;
     }
-    info->pid = pid;
-    info->parent = g_processes[pid].parent;
-    info->state = g_processes[pid].state;
-    info->exit_code = g_processes[pid].exit_code;
-    int i = 0;
-    while (i < OA_PROCESS_NAME_MAX - 1 && g_processes[pid].name[i]) {
-        info->name[i] = g_processes[pid].name[i];
-        i++;
-    }
-    info->name[i] = 0;
+    info->pid = p->pid;
+    info->parent = p->parent;
+    info->state = p->state;
+    info->exit_code = p->exit_code;
+    strncpy(info->name, p->name, OA_PROCESS_NAME_MAX - 1);
+    info->name[OA_PROCESS_NAME_MAX - 1] = 0;
     return 0;
 }
 
 int process_set_name(oa_pid_t pid, const char *name) {
-    if (pid <= 0 || pid >= OA_PROCESS_MAX || !g_processes[pid].used) {
+    oa_process_t *p = find_process(pid);
+    if (!p) {
         return -22;
     }
-    int i = 0;
-    if (name) {
-        while (i < OA_PROCESS_NAME_MAX - 1 && name[i]) {
-            g_processes[pid].name[i] = name[i];
-            i++;
-        }
-    }
-    g_processes[pid].name[i] = 0;
+    strncpy(p->name, name ? name : "", OA_PROCESS_NAME_MAX - 1);
+    p->name[OA_PROCESS_NAME_MAX - 1] = 0;
     return 0;
 }
 
 const char *process_name(oa_pid_t pid) {
-    if (pid <= 0 || pid >= OA_PROCESS_MAX || !g_processes[pid].used) {
-        return "";
-    }
-    return g_processes[pid].name;
+    oa_process_t *p = find_process(pid);
+    return p ? p->name : "";
 }
 
 static int wake_parent(oa_pid_t child, int code) {
-    int parent = g_processes[child].parent;
-    if (parent <= 0 || parent >= OA_PROCESS_MAX || !g_processes[parent].used) {
+    oa_process_t *p = find_process(child);
+    if (!p) {
         return 0;
     }
-    if (g_processes[parent].state != 2) {
+    oa_process_t *parent = find_process(p->parent);
+    if (!parent || parent->state != 2) {
         return 0;
     }
-    if (g_processes[parent].waiting_for != 0 &&
-        g_processes[parent].waiting_for != child) {
+    if (parent->waiting_for != 0 && parent->waiting_for != child) {
         return 0;
     }
-    g_processes[parent].state = 1;
-    g_processes[parent].waiting_for = 0;
-    if (g_processes[parent].frame) {
-        ((unsigned long *)g_processes[parent].frame)[0] = (unsigned long)code;
+    parent->state = 1;
+    parent->waiting_for = 0;
+    if (parent->frame) {
+        ((unsigned long *)parent->frame)[0] = (unsigned long)code;
     }
     return 1;
 }
 
 int process_exit(oa_pid_t pid, int code) {
-    if (pid <= 0 || pid >= OA_PROCESS_MAX || !g_processes[pid].used) {
+    oa_process_t *p = find_process(pid);
+    if (!p) {
         return -22;
     }
-    for (int i = 1; i < OA_PROCESS_MAX; i++) {
-        if (i != pid && g_processes[i].used && g_processes[i].parent == pid) {
-            g_processes[i].parent = 0;
+    for (oa_process_t *q = g_head; q; q = q->next) {
+        if (q != p && q->parent == pid) {
+            q->parent = 0;
         }
     }
-    g_processes[pid].state = 3;
-    g_processes[pid].exit_code = code;
+    p->state = 3;
+    p->exit_code = code;
     if (wake_parent(pid, code)) {
-        reap(pid);
+        reap_process(p);
     }
     return 0;
 }
 
 oa_pid_t process_next_runnable(oa_pid_t current) {
-    unsigned int cpu = cpu_id();
-    for (int step = 1; step < OA_PROCESS_MAX; step++) {
-        int pid = current + step;
-        while (pid >= OA_PROCESS_MAX) {
-            pid -= (OA_PROCESS_MAX - 1);
-        }
-        if (pid == current) {
-            continue;
-        }
-        if (process_is_available(pid) && g_processes[pid].cpu != (int)cpu) {
-            return pid;
-        }
+    if (!g_head) {
+        return 0;
     }
+    unsigned int cpu = cpu_id();
+    oa_process_t *cur = find_process(current);
+    oa_process_t *start = cur && cur->next ? cur->next : g_head;
+    oa_process_t *p = start;
+    do {
+        if (process_is_available(p->pid) && p->cpu != (int)cpu) {
+            return p->pid;
+        }
+        p = p->next ? p->next : g_head;
+    } while (p != start);
     return 0;
 }
 
 int process_exit_code(oa_pid_t pid) {
-    if (pid <= 0 || pid >= OA_PROCESS_MAX || !g_processes[pid].used ||
-        g_processes[pid].state != 3) {
+    oa_process_t *p = find_process(pid);
+    if (!p || p->state != 3) {
         return -22;
     }
-    return g_processes[pid].exit_code;
+    return p->exit_code;
 }
 
 int process_is_runnable(oa_pid_t pid) {
-    return pid > 0 && pid < OA_PROCESS_MAX && g_processes[pid].used &&
-           g_processes[pid].state == 1;
+    oa_process_t *p = find_process(pid);
+    return p && p->state == 1;
 }
 
 int process_is_available(oa_pid_t pid) {
-    if (pid <= 0 || pid >= OA_PROCESS_MAX || !g_processes[pid].used ||
-        g_processes[pid].state != 1) {
+    oa_process_t *p = find_process(pid);
+    if (!p || p->state != 1) {
         return 0;
     }
     unsigned int cpu = cpu_id();
-    int owner = g_processes[pid].cpu;
-    if (owner >= 0 && owner != (int)cpu) {
+    if (p->cpu >= 0 && p->cpu != (int)cpu) {
         return 0;
     }
-    int affinity = g_processes[pid].affinity;
-    if (affinity < 0) {
+    if (p->affinity < 0) {
         return cpu == 0;
     }
-    return (unsigned int)affinity == cpu;
+    return (unsigned int)p->affinity == cpu;
 }
 
 int process_affinity(oa_pid_t pid) {
-    if (pid <= 0 || pid >= OA_PROCESS_MAX || !g_processes[pid].used) {
-        return -22;
-    }
-    return g_processes[pid].affinity;
+    oa_process_t *p = find_process(pid);
+    return p ? p->affinity : -22;
 }
 
 int process_set_affinity(oa_pid_t pid, int cpu) {
-    if (pid <= 0 || pid >= OA_PROCESS_MAX || !g_processes[pid].used ||
-        cpu < -1 || cpu >= OA_PROCESS_CPUS) {
+    oa_process_t *p = find_process(pid);
+    if (!p || cpu < -1 || cpu >= OA_PROCESS_CPUS) {
         return -22;
     }
-    g_processes[pid].affinity = cpu;
+    p->affinity = cpu;
     return 0;
 }
 
 int process_is_blocked(oa_pid_t pid) {
-    return pid > 0 && pid < OA_PROCESS_MAX && g_processes[pid].used &&
-           g_processes[pid].state == 2;
+    oa_process_t *p = find_process(pid);
+    return p && p->state == 2;
 }
 
 int process_is_stopped(oa_pid_t pid) {
-    return pid > 0 && pid < OA_PROCESS_MAX && g_processes[pid].used &&
-           g_processes[pid].state == 4;
+    oa_process_t *p = find_process(pid);
+    return p && p->state == 4;
 }
 
 int process_stop(oa_pid_t pid) {
-    if (pid <= 0 || pid >= OA_PROCESS_MAX || !g_processes[pid].used ||
-        g_processes[pid].state != 1) {
+    oa_process_t *p = find_process(pid);
+    if (!p || p->state != 1) {
         return -22;
     }
-    g_processes[pid].state = 4;
-    g_processes[pid].waiting_for = 0;
+    p->state = 4;
+    p->waiting_for = 0;
     return 0;
 }
 
 int process_continue(oa_pid_t pid) {
-    if (pid <= 0 || pid >= OA_PROCESS_MAX || !g_processes[pid].used) {
+    oa_process_t *p = find_process(pid);
+    if (!p) {
         return -22;
     }
-    if (g_processes[pid].state == 4) {
-        g_processes[pid].state = 1;
+    if (p->state == 4) {
+        p->state = 1;
     }
     return 0;
 }
 
-static void reap(oa_pid_t pid) {
-    if (pid <= 0 || pid >= OA_PROCESS_MAX) {
-        return;
-    }
-    g_processes[pid].used = 0;
-    g_processes[pid].state = 0;
-    g_processes[pid].exit_code = 0;
-    g_processes[pid].parent = 0;
-    g_processes[pid].waiting_for = 0;
-    g_processes[pid].affinity = -1;
-    g_processes[pid].cpu = -1;
-    g_processes[pid].frame = 0;
-    g_processes[pid].aspace = 0;
-    g_processes[pid].name[0] = 0;
-}
-
 oa_pid_t process_wait(oa_pid_t pid, int *code) {
     if (pid > 0) {
-        if (pid >= OA_PROCESS_MAX || !g_processes[pid].used ||
-            g_processes[pid].state != 3) {
+        oa_process_t *p = find_process(pid);
+        if (!p || p->state != 3) {
             return 0;
         }
         if (code) {
-            *code = g_processes[pid].exit_code;
+            *code = p->exit_code;
         }
-        reap(pid);
+        reap_process(p);
         return pid;
     }
-    for (int i = 1; i < OA_PROCESS_MAX; i++) {
-        if (g_processes[i].used && g_processes[i].state == 3) {
+    for (oa_process_t *p = g_head; p; p = p->next) {
+        if (p->state == 3) {
+            oa_pid_t found = p->pid;
             if (code) {
-                *code = g_processes[i].exit_code;
+                *code = p->exit_code;
             }
-            reap(i);
-            return i;
+            reap_process(p);
+            return found;
         }
     }
     return 0;
 }
 
 int process_set_parent(oa_pid_t pid, oa_pid_t parent) {
-    if (pid <= 0 || pid >= OA_PROCESS_MAX || !g_processes[pid].used ||
-        parent < 0 || parent >= OA_PROCESS_MAX) {
+    oa_process_t *p = find_process(pid);
+    if (!p || (parent != 0 && !find_process(parent))) {
         return -22;
     }
-    g_processes[pid].parent = parent;
+    p->parent = parent;
     return 0;
 }
 
 int process_try_wait(oa_pid_t pid, int *code) {
-    int current = process_current();
+    oa_pid_t current = process_current();
     if (pid > 0) {
-        if (pid >= OA_PROCESS_MAX || !g_processes[pid].used ||
-            g_processes[pid].parent != current) {
+        oa_process_t *p = find_process(pid);
+        if (!p || p->parent != current) {
             return -10;
         }
-        if (g_processes[pid].state == 3) {
+        if (p->state == 3) {
             if (code) {
-                *code = g_processes[pid].exit_code;
+                *code = p->exit_code;
             }
-            reap(pid);
+            reap_process(p);
             return pid;
         }
         return -11;
     }
 
     int any_child = 0;
-    for (int i = 1; i < OA_PROCESS_MAX; i++) {
-        if (g_processes[i].used && g_processes[i].parent == current) {
+    for (oa_process_t *p = g_head; p; p = p->next) {
+        if (p->parent == current) {
             any_child = 1;
-            if (g_processes[i].state == 3) {
+            if (p->state == 3) {
+                oa_pid_t found = p->pid;
                 if (code) {
-                    *code = g_processes[i].exit_code;
+                    *code = p->exit_code;
                 }
-                reap(i);
-                return i;
+                reap_process(p);
+                return found;
             }
         }
     }
@@ -482,33 +541,35 @@ int process_try_wait(oa_pid_t pid, int *code) {
 }
 
 int process_block(oa_pid_t pid, oa_pid_t waiting_for) {
-    if (pid <= 0 || pid >= OA_PROCESS_MAX || !g_processes[pid].used ||
-        g_processes[pid].state != 1) {
+    oa_process_t *p = find_process(pid);
+    if (!p || p->state != 1) {
         return -22;
     }
-    g_processes[pid].state = 2;
-    g_processes[pid].waiting_for = waiting_for;
+    p->state = 2;
+    p->waiting_for = waiting_for;
     return 0;
 }
 
 int process_wake(oa_pid_t pid) {
-    if (pid <= 0 || pid >= OA_PROCESS_MAX || !g_processes[pid].used ||
-        g_processes[pid].state != 2) {
+    oa_process_t *p = find_process(pid);
+    if (!p || p->state != 2) {
         return -22;
     }
-    g_processes[pid].state = 1;
-    g_processes[pid].waiting_for = 0;
+    p->state = 1;
+    p->waiting_for = 0;
     return 0;
 }
 
 int process_reap_orphans(void) {
     int count = 0;
-    for (int i = 1; i < OA_PROCESS_MAX; i++) {
-        if (g_processes[i].used && g_processes[i].state == 3 &&
-            g_processes[i].parent == 0) {
-            reap(i);
+    oa_process_t *p = g_head;
+    while (p) {
+        oa_process_t *next = p->next;
+        if (p->state == 3 && p->parent == 0) {
+            reap_process(p);
             count++;
         }
+        p = next;
     }
     return count;
 }

@@ -14,9 +14,6 @@
 #define MK_EP_CLOCK 2
 #define MK_EP_SHELL 3
 
-#define MK_CAP_DEBUG (1UL << 0)
-#define MK_CAP_CLOCK (1UL << 1)
-
 #define MK_SYS_DEBUG_WRITE 1
 #define MK_SYS_IPC_RECV 2
 #define MK_SYS_IPC_REPLY 3

@@ -8,8 +8,8 @@
 #include "aspace.h"
 #include "pmm.h"
 #include "cpu.h"
+#include "string.h"
 
-#define OA_ASPACE_MAX 8
 #define OA_ASPACE_CPUS 4
 #define OA_REGION_SIZE 0x200000UL
 
@@ -29,7 +29,7 @@
 #define OA_COW_STACK 0x1U
 #define OA_COW_DATA 0x2U
 
-typedef struct {
+typedef struct oa_aspace_impl {
     int used;
     unsigned long l1_pa;
     unsigned long l2_pa;
@@ -42,9 +42,11 @@ typedef struct {
     unsigned int code_ro;
     unsigned int cow;
     unsigned int mmap_cow;
+    struct oa_aspace_impl *next;
 } oa_aspace_impl_t;
 
-static oa_aspace_impl_t g_spaces[OA_ASPACE_MAX];
+static oa_aspace_impl_t *g_spaces;
+static oa_aspace_impl_t *g_free_spaces;
 static oa_aspace_impl_t *g_current[OA_ASPACE_CPUS];
 static oa_aspace_fill_t g_fill;
 
@@ -52,9 +54,6 @@ static unsigned int aspace_cpu_slot(void) {
     unsigned int id = cpu_id();
     return id < OA_ASPACE_CPUS ? id : 0;
 }
-
-void *memset(void *dst, int c, unsigned long n);
-void *memcpy(void *dst, const void *src, unsigned long n);
 
 static int mmap_reserved(const oa_aspace_impl_t *space, unsigned long index) {
     return (space->mmap_bitmap[index / 8] >> (index % 8)) & 1U;
@@ -92,15 +91,16 @@ static void share_region(unsigned long *src, unsigned long *dst,
 }
 
 oa_aspace_t aspace_create(void) {
-    oa_aspace_impl_t *space = 0;
-    for (int i = 0; i < OA_ASPACE_MAX; i++) {
-        if (!g_spaces[i].used) {
-            space = &g_spaces[i];
-            break;
+    oa_aspace_impl_t *space = g_free_spaces;
+    if (space) {
+        g_free_spaces = space->next;
+        memset(space, 0, 4096);
+    } else {
+        space = pmm_alloc();
+        if (!space) {
+            return 0;
         }
-    }
-    if (!space) {
-        return 0;
+        memset(space, 0, 4096);
     }
 
     void *l1 = pmm_alloc();
@@ -132,6 +132,8 @@ oa_aspace_t aspace_create(void) {
         if (tramp) {
             pmm_free(tramp);
         }
+        space->next = g_free_spaces;
+        g_free_spaces = space;
         return 0;
     }
 
@@ -178,6 +180,8 @@ oa_aspace_t aspace_create(void) {
     space->code_ro = 0;
     space->cow = 0;
     space->mmap_cow = 0;
+    space->next = g_spaces;
+    g_spaces = space;
     return (oa_aspace_t)space;
 }
 
@@ -551,7 +555,16 @@ int aspace_destroy(oa_aspace_t space) {
     pmm_free((void *)target->stack_l3_pa);
     pmm_free((void *)target->data_l3_pa);
     pmm_free((void *)target->mmap_l3_pa);
+    oa_aspace_impl_t **link = &g_spaces;
+    while (*link && *link != target) {
+        link = &(*link)->next;
+    }
+    if (*link == target) {
+        *link = target->next;
+    }
     target->used = 0;
+    target->next = g_free_spaces;
+    g_free_spaces = target;
     return 0;
 }
 

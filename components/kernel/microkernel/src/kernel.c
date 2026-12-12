@@ -29,7 +29,6 @@
 #include "usercopy.h"
 
 #define OA_USER_STACK_TOP 0x48400000UL
-#define OA_MK_TASKS 8
 #define OA_MK_TIMER_HZ 100
 
 extern char __kernel_end[];
@@ -45,14 +44,8 @@ extern const unsigned long oa_user_mk_worker_elf_size;
 extern const unsigned char oa_user_mk_shell_elf[];
 extern const unsigned long oa_user_mk_shell_elf_size;
 
-static unsigned long g_caps[OA_MK_TASKS];
-
-static int has_cap(int pid, unsigned long cap) {
-    if (pid <= 0 || pid >= OA_MK_TASKS || !g_caps[pid]) {
-        return 0;
-    }
-    return (g_caps[pid] & cap) != 0;
-}
+static int g_console_pid;
+static int g_clock_pid;
 
 static void switch_to(int pid) {
     process_set_current(pid);
@@ -69,7 +62,7 @@ static void *task_exit_current(int code) {
     serial_putu((unsigned long long)(unsigned int)code);
     serial_putc('\n');
     if (pid > 0) {
-        g_caps[pid] = 0;
+        ipc_release(pid);
         process_exit(pid, code);
     }
     int next = pid > 0 ? process_next_runnable(pid) : 0;
@@ -93,7 +86,7 @@ static long sys_debug_write(long ptr, long len, long a2, long a3, long a4,
     (void)a4;
     (void)a5;
     int pid = process_current();
-    if (!has_cap(pid, MK_CAP_DEBUG)) {
+    if (pid != g_console_pid) {
         return -1;
     }
     if (len < 0 || len > 4096 ||
@@ -113,7 +106,7 @@ static long sys_debug_read(long ptr, long len, long a2, long a3, long a4,
     (void)a4;
     (void)a5;
     int pid = process_current();
-    if (!has_cap(pid, MK_CAP_DEBUG)) {
+    if (pid != g_console_pid) {
         return -1;
     }
     if (len <= 0 || len > 16 ||
@@ -176,7 +169,7 @@ static long sys_task_info(long ptr, long len, long a2, long a3, long a4,
     }
     char out[256];
     int pos = 0;
-    for (int pid = 1; pid < OA_MK_TASKS; pid++) {
+    for (oa_pid_t pid = process_first(); pid > 0; pid = process_next(pid)) {
         oa_process_info_t info;
         if (process_info(pid, &info) != 0) {
             continue;
@@ -236,7 +229,7 @@ static long sys_clock_get(long a0, long a1, long a2, long a3, long a4,
     (void)a3;
     (void)a4;
     (void)a5;
-    if (!has_cap(process_current(), MK_CAP_CLOCK)) {
+    if (process_current() != g_clock_pid) {
         return -1;
     }
     return (long)timer_ticks();
@@ -435,8 +428,8 @@ void kernel_main(const oa_boot_info_t *boot) {
     ipc_grant(shell_pid, MK_EP_CONSOLE);
     ipc_grant(shell_pid, MK_EP_CLOCK);
     ipc_grant(shell_pid, MK_EP_SHELL);
-    g_caps[console_pid] = MK_CAP_DEBUG;
-    g_caps[clock_pid] = MK_CAP_CLOCK;
+    g_console_pid = console_pid;
+    g_clock_pid = clock_pid;
 
     timer_init(OA_MK_TIMER_HZ);
     timer_start();

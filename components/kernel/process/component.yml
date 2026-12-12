@@ -9,7 +9,7 @@ id: process
 role: kernel
 version: 0.1.0
 status: experimental
-description: "EL0 进程表：PID、parent/child、runnable/blocked/dead、per-PID 内核栈和 trap frame，支持 wait/exit/reap/fork。"
+description: "动态 EL0 进程表：PID、名称、parent/child、runnable/blocked/dead、per-PID 内核栈和 trap frame，数量只受内存限制。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -17,11 +17,11 @@ targets: [qemu, metal]
 toolchains: [aarch64-none-elf]
 
 provides: [process.v1]
-requires: [cpu.v1, exception.v1, aspace.v1]
+requires: [cpu.v1, exception.v1, aspace.v1, pmm.v1]
 
 architectures: [arm64]
 
 implementations:
   default:
     source: src/process.c
-    description: 最多 7 个 EL0 进程的进程表（per-PID 内核栈、独立地址空间、wait 回收）
+    description: 动态 EL0 进程表（PMM 页分配/回收、per-PID 内核栈、独立地址空间、wait 回收）

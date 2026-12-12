@@ -8,7 +8,7 @@ kind: Interface
 id: process.v1
 version: 1.1.0
 status: draft
-summary: 最小进程表。管理 PID、parent/child、runnable/blocked/dead 状态、内核栈、用户栈和 trap frame；地址空间由 aspace 绑定。
+summary: 动态进程表。管理 PID、名称、parent/child、runnable/blocked/dead 状态、内核栈、用户栈和 trap frame；数量只受内存限制，地址空间由 aspace 绑定。
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
@@ -292,6 +292,19 @@ methods:
     inputs:
       - { name: pid, type: pid }
     output: "const char *"
+    side_effects: none
+
+  - name: process_first
+    summary: 返回进程表中的第一个 PID；空表返回 0。
+    inputs: []
+    output: pid
+    side_effects: none
+
+  - name: process_next
+    summary: 返回给定 PID 之后的下一个 PID；没有更多返回 0。
+    inputs:
+      - { name: pid, type: pid }
+    output: pid
     side_effects: none
 
 compatibility:

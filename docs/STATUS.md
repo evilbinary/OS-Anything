@@ -134,6 +134,38 @@ python -m osa diff --json
 python -m osa explain --json
 ```
 
+---
+
+## 起步（v0.1）
+
+已实现并验证：
+
+- **6 个 toolchain**：`native`、`mainstream`、`rust`、`arm-none-eabi`、`aarch64-none-elf`、`riscv64-none-elf`（后三个构建待实现）
+- **3 个核心 family**：`sim`（stable）、`unikernel`（experimental）、`microkernel`（experimental）
+- **7 个 planned family**：`monolithic`、`exokernel`、`rtos`、`multikernel`、`hypervisor`、`wasm`、`distributed`；`baremetal` 已能构建 QEMU/metal 镜像
+- **4 个领域组件**：`sched`（C）、`sched-rust`（Rust）、`paging`（C）、`paging-rust`（Rust）
+- **kernel 版本**：`kernel`（最小 bring-up）、`kernel-posix`（QEMU POSIX/shell）、`unikernel`（sched+paging metrics）、`microkernel`（EL0 任务/地址空间/抢占）都实现同一 `kernel.v1`；family 模板不再写内核主体
+- **可替换 IPC**：`ipc` 组件独立提供 `ipc.v1`（call/recv/reply、端点能力、阻塞/唤醒）；`microkernel` 只依赖接口和转发 syscall，后续可以换 IPC 实现
+- **7 个 boot 组件**：`boot-uefi`、`boot-multiboot`、`boot-uboot`、`boot-opensbi`、`boot-stm32`、`boot-arm64-virt`、`boot-rk3568`（`role: boot`）
+- **runtime-c**：freestanding C runtime（`role: runtime`），实现 `system/shared/libs/libc/libc.v1.yml` 的 `mem*`/`str*` 标准
+- **context providers**：`context-arm64`（experimental，QEMU virt 已验证）、`context-x86` / `context-riscv64` / `context-armv7m`（planned）
+- **cpu**：`components/kernel/cpu` 按 `platform.arch` 提供 DAIF/WFI/屏障/计数器（当前 arm64）；`cpu-arm64` 作为旧 profile 的兼容入口保留
+- **timer / IRQ**：`timer` tick 核心、`exception-arm64` 异常入口、`irq` 分发、`gic-v2` 控制器、`timer-arm-generic` PPI 30
+- **27 个接口**：`sched.v1`、`vm.paging.v1`、`block.v1`、`fs.v1`、`console.v1`、`context.v1`、`timer.v1`、`cpu.v1`、`exception.v1`、`irq.v1`、`irq-controller.v1`、`pmm.v1`、`mmu.v1`、`loader.v1`、`process.v1`、`serial.v1`、`syscall.v1`、`aspace.v1`、`posix.v1`、`vfs.v1`、`oafs.v1`、`oafs2.v1`、`fat32.v1`、`ext2.v1`、`usercopy.v1`、`kernel.v1`、`ipc.v1`（YAML 定义）
+- **pmm / mmu / loader**：128 MiB 位图物理页分配 + AArch64 identity mapping + ELF 加载；`paging` 仍是教学用的页面置换模拟
+- **EL0 / SVC / process**：shell ELF 加载到 0x48000000；用户 `.data/.bss` 加载到 0x48500000 数据块；`process.v1` 使用动态进程表（PMM 页分配，数量只受内存限制），有 per-PID 内核栈和独立地址空间，定时器 IRQ 抢占，支持 `spawn`/`execve`/`fork`/`wait`/`exit`/`mmap`/`kill`（含 self-kill、SIGPIPE、用户 handler/sigreturn、SIGSTOP/SIGCONT）和孤儿自动回收；`spawn` 从 ext2 读取 ELF 并传递 `argc/argv/envp`，`fork` 使用 COW，四类用户区域按需分页
+- **serial / syscall**：`uart-pl011` 提供 `serial.v1` 输入/输出；`syscall` 组件提供 SVC 分发表
+- **shell / exec**：`components/user/sh` 作为 PID 1 启动，执行 `/ext2/boot.sh`，可按名字从 `/ext2` 加载程序并传参；支持 `cmd1 | cmd2` 管道、`cmd &` 后台作业、`jobs`/`fg`/`stop`/`bg`、`<`/`>`/`2>` 重定向；`/ext2/interactive` 存在时进入交互 `oa>` shell
+- **user components**：`components/user/userlib` 提供 EL0 syscall/libc 与 `crt0.S`/`user.ld`；`sh`、`args`、`hello`、`echo`、`cat`、`forktest`、`sleep`、`xiaoai` 是用户态 app 组件；`mkuser` + `mk-console` / `mk-clock` / `mk-init` / `mk-worker` / `mk-shell` 是微内核 IPC 用户态服务、客户端和交互 shell
+- **microkernel（ARM64 QEMU）**：`microkernel` 只保留 EL0 任务、地址空间和定时抢占，IPC 由独立 `ipc` 组件提供；console/clock/init/worker/shell 是独立用户态任务，通过 `ipc.v1` 的 call/recv/reply 组合；shell 提供 `help/echo/ticks/sleep/ps/exit`，`osa run --system raspi5-microkernel` 在 QEMU virt 上断言 18 条串口输出
+- **xiaoai-lx04**：小爱触屏音箱 LX04 风格系统；`osa run --system xiaoai-lx04` 在 QEMU virt 上跑语音助手 demo，启动计数写入 `/ext2/xiaoai.state`，断言 19 条串口输出
+- **SMP（阶段 3b）**：QEMU virt `-smp 2`，CPU0 通过 PSCI HVC 启动 CPU1；CPU1 使用独立 16 KiB 栈、初始化 GIC CPU 接口、处理 SGI/IPI、运行独立 CNTP/PPI 30 定时器；新增 ARM64 spinlock 原语并通过 CPU0/CPU1 互斥计数测试；用户调度仍在 CPU0
+- **aspace / posix / vfs / oafs**：`aspace-arm64` 已实现 per-process TTBR0 + 按需加载的 4 KiB 代码页 + W^X + 按需分页的 4 KiB 栈/数据/mmap 页 + mmap VA 保留/复用/mprotect/文件映射（只读按需缺页/私有 COW/SHARED 写回/msync）+ 页级 COW；用户 `.data/.bss` 位于数据块；`posix-core` 已实现 `open/read/close/write/lseek/mkdir/unlink/rmdir/stat/fstat/getdents/chdir/getcwd/wait/wait_nohang/mmap/munmap/mprotect/msync/kill/sigaction/sigreturn/sigprocmask/dup/dup2/getpid/spawn/execve/pipe/fork/exit`；`vfs` 是可写 ramfs 树（per-process 路径 cwd/fd、目录、相对路径、O_CREAT/O_TRUNC/O_APPEND、seek/stat/fstat/readdir/rmdir、跨进程 `vfs_dup`、32 页文件页缓存）；`oafs` 把 VFS 快照持久化到 `disk.img`，可写 OA-FS v2 挂到 `/mnt`，可写 FAT32 挂到 `/fat`，可写 ext2 挂到 `/ext2`；`usercopy` 校验用户指针，EL0 fault 只杀当前进程
+- **DTS/DTB 入口**：`osa dts <file> --json` 提取 model / compatible / chosen / aliases / memory / cpus / devices；`--check-platform` 对照现有 `platform.yml`，`--emit-platform --base` 生成/刷新平台（写盘前按 platform schema 校验）
+- **RK3568 真机 bring-up**：`osa run --system rk3568-z96a` 构建 `firmware.bin`（`boot-rk3568` + UART2 + GICv3 + timer PPI 27 + eMMC SDHCI），通过 U-Boot `loady 0x40000000` + `go` 启动；尚未做真机串口验证
+- **1 条链路**：`init → build → verify → status → hint → diff → explain`
+- **compose**：校验 + plan + lock；`--build` 按 `family.build.kind` 产出 sim bundle、UEFI boot image 或 ARM64 firmware image
+
 ## 已知限制
 
 - `compose --build` 产出的是 **sim bundle** + `sim.exe` 单入口 dispatcher，还不是单地址空间链接。
@@ -149,7 +181,7 @@ python -m osa explain --json
 - `mmu-arm64` 负责内核 identity mapping 和 MMU 使能；用户地址空间由 `aspace-arm64` 的 per-process TTBR0 管理。
 - `pmm` 目前固定管理 QEMU virt 的 128 MiB 区域，还没有解析 ACPI/DTB 内存图。
 - EL0 启动 PID 1 shell；`spawn` 可动态创建子进程，每个进程有独立 TTBR0、代码块、用户栈、数据块和 4K mmap 区，共用最小 POSIX syscall 表；用户 `.data/.bss` 链接到 0x48500000 的数据块。
-- `process` 最多 7 个进程；`process_exit` / `process_wait` 已实现，父进程阻塞等待时子进程退出即回收 PID。
+- `process` 改为动态进程表：描述符和内核栈从 PMM 页分配并回收，没有固定进程数上限；`process_exit` / `process_wait` 已实现，父进程阻塞等待时子进程退出即回收 PID。VFS/posix 的 per-PID 状态也改为按 PID 哈希分配，不再使用固定的 8 进程表。
 - `loader-elf` 只处理 PT_LOAD，校验 segment/entry 必须落在用户代码/数据区，没有动态链接和重定位。
 - `aspace-arm64` 已支持 per-process TTBR0、按需加载的 4 KiB 代码页、加载后 W^X、按需分页的 4 KiB 栈/数据页、页级 COW；代码区最后一页保留为 sigreturn trampoline；进程退出并切换后回收 aspace 和所有页。
 - `posix_fork` 已实现页级 COW；代码共享只读，栈/数据和 mmap 页都在写 fault 时按 4 KiB 复制；只读文件映射页在 fork 后共享只读。

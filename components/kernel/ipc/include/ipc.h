@@ -26,6 +26,7 @@ typedef struct {
 int ipc_init(void);
 int ipc_create(unsigned int ep, int owner);
 int ipc_grant(int pid, unsigned int ep);
+int ipc_release(int pid);
 long ipc_call(long ep, long msg_ptr);
 long ipc_recv(long ep, long msg_ptr);
 long ipc_reply(long msg_ptr);

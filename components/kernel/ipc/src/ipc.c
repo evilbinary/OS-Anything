@@ -11,11 +11,11 @@
 
 #include "ipc.h"
 #include "aspace.h"
+#include "pmm.h"
 #include "process.h"
+#include "string.h"
 #include "syscall.h"
 #include "usercopy.h"
-
-#define OA_IPC_TASKS 8
 
 typedef struct {
     int used;
@@ -31,14 +31,31 @@ typedef struct {
     unsigned long reply_va;
 } ipc_endpoint_t;
 
+typedef struct ipc_cap_entry {
+    int pid;
+    unsigned long caps;
+    struct ipc_cap_entry *next;
+} ipc_cap_entry_t;
+
 static ipc_endpoint_t g_endpoints[OA_IPC_MAX_ENDPOINTS];
-static unsigned long g_ep_caps[OA_IPC_TASKS];
+static ipc_cap_entry_t *g_caps;
+static ipc_cap_entry_t *g_free_caps;
+
+static ipc_cap_entry_t *find_caps(int pid) {
+    for (ipc_cap_entry_t *entry = g_caps; entry; entry = entry->next) {
+        if (entry->pid == pid) {
+            return entry;
+        }
+    }
+    return 0;
+}
 
 static int has_cap(int pid, unsigned int ep) {
-    if (pid <= 0 || pid >= OA_IPC_TASKS || ep >= OA_IPC_MAX_ENDPOINTS) {
+    ipc_cap_entry_t *entry = find_caps(pid);
+    if (!entry || ep >= OA_IPC_MAX_ENDPOINTS) {
         return 0;
     }
-    return (g_ep_caps[pid] & (1UL << ep)) != 0;
+    return (entry->caps & (1UL << ep)) != 0;
 }
 
 int ipc_init(void) {
@@ -49,9 +66,8 @@ int ipc_init(void) {
         g_endpoints[i].recv_wait = 0;
         g_endpoints[i].reply_pending = 0;
     }
-    for (int i = 0; i < OA_IPC_TASKS; i++) {
-        g_ep_caps[i] = 0;
-    }
+    g_caps = 0;
+    g_free_caps = 0;
     return 0;
 }
 
@@ -65,11 +81,43 @@ int ipc_create(unsigned int ep, int owner) {
 }
 
 int ipc_grant(int pid, unsigned int ep) {
-    if (pid <= 0 || pid >= OA_IPC_TASKS || ep == 0 ||
-        ep >= OA_IPC_MAX_ENDPOINTS || !g_endpoints[ep].used) {
+    if (pid <= 0 || ep == 0 || ep >= OA_IPC_MAX_ENDPOINTS ||
+        !g_endpoints[ep].used) {
         return OA_IPC_EINVAL;
     }
-    g_ep_caps[pid] |= 1UL << ep;
+    ipc_cap_entry_t *entry = find_caps(pid);
+    if (!entry) {
+        entry = g_free_caps;
+        if (entry) {
+            g_free_caps = entry->next;
+            memset(entry, 0, 4096);
+        } else {
+            entry = pmm_alloc();
+            if (!entry) {
+                return -12;
+            }
+            memset(entry, 0, 4096);
+            entry->pid = pid;
+            entry->next = g_caps;
+            g_caps = entry;
+        }
+    }
+    entry->caps |= 1UL << ep;
+    return 0;
+}
+
+int ipc_release(int pid) {
+    ipc_cap_entry_t **link = &g_caps;
+    while (*link && (*link)->pid != pid) {
+        link = &(*link)->next;
+    }
+    if (!*link) {
+        return 0;
+    }
+    ipc_cap_entry_t *entry = *link;
+    *link = entry->next;
+    entry->next = g_free_caps;
+    g_free_caps = entry;
     return 0;
 }
 

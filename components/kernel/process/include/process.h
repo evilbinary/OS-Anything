@@ -24,6 +24,8 @@ int process_init(void);
 int process_info(oa_pid_t pid, oa_process_info_t *info);
 int process_set_name(oa_pid_t pid, const char *name);
 const char *process_name(oa_pid_t pid);
+oa_pid_t process_first(void);
+oa_pid_t process_next(oa_pid_t pid);
 oa_pid_t process_create(void (*entry)(void *),
                         void *arg,
                         void *user_stack_top,

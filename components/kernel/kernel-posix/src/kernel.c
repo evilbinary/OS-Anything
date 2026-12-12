@@ -257,7 +257,8 @@ static char g_arg_strings[OA_ARG_MAX][OA_ARG_LEN];
 static char g_env_strings[OA_ARG_MAX][OA_ARG_LEN];
 static unsigned char g_block_sector[512] __attribute__((aligned(16)));
 static oa_task_t g_tasks[OA_TASKS];
-static unsigned long long g_user_tick[8];
+static unsigned long long g_user_tick;
+static int g_user_tick_pid;
 static void *g_svc_frame;
 static int g_exec_pending;
 static oa_aspace_t g_idle_space;
@@ -330,8 +331,9 @@ static long sys_pid(long ptr, long a1, long a2, long a3, long a4, long a5) {
     (void)a5;
     int pid = process_current();
     unsigned long long tick = timer_ticks();
-    if (pid > 0 && pid < 8 && g_user_tick[pid] != tick) {
-        g_user_tick[pid] = tick;
+    if (pid > 0 && (pid != g_user_tick_pid || g_user_tick != tick)) {
+        g_user_tick_pid = pid;
+        g_user_tick = tick;
         unsigned long magic = *(volatile unsigned long *)0x48400000UL;
         unsigned long mapped = 0;
         if (ptr) {
@@ -409,7 +411,7 @@ static long sys_ps(long buf, long len, long a2, long a3, long a4, long a5) {
     int max = (int)sizeof(kbuf);
     int pos = ps_append(kbuf, 0, max, "PID PPID STATE    EXIT\n");
     int current = process_current();
-    for (int pid = 1; pid < 8; pid++) {
+    for (oa_pid_t pid = process_first(); pid > 0; pid = process_next(pid)) {
         oa_process_info_t info;
         if (process_info(pid, &info) != 0) {
             continue;
