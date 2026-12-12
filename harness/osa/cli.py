@@ -448,7 +448,8 @@ def run_cmd(
                 result = pipeline.run_all(root, do_build=do_build, do_verify=do_verify)
             else:
                 profile = pipeline.resolve_profile(root, system_target)
-                if interactive and not as_json:
+                profile_doc = util.load_yaml(profile) or {}
+                if interactive and not as_json and profile_doc.get("target") != "metal":
                     print(
                         f"[osa] building {system_target} and attaching QEMU; "
                         "quit with Ctrl-A x",

@@ -34,6 +34,7 @@ policy:
 - `learning-os-qemu`：unikernel + native，组件 `sched` + `paging`，目标 qemu
 - `stm32f407`：baremetal + arm-none-eabi，平台 `stm32f407`，目标 metal（构建占位）
 - `xiaoai-lx04`：baremetal + aarch64-none-elf，平台 `xiaoai-lx04-qemu`，小米小爱触屏音箱 LX04 风格系统；组件集与 `raspi5-qemu` 相同，新增 `components/user/xiaoai` 语音助手 demo，启动计数写入 `/ext2/xiaoai.state`，`osa run --system xiaoai-lx04` 在 QEMU virt 上断言 18 条串口输出（详见 `profiles/xiaoai-lx04/README.md`）
+- `rk3568-z96a`：baremetal + aarch64-none-elf，平台 `rk3568-z96a`，Sunniwell Z96A RK3568 真机最小 bring-up；`boot-rk3568` + UART2 + GICv3 + timer PPI 27，`osa run --system rk3568-z96a` 构建 `firmware.bin`，通过 U-Boot `loady 0x40000000`/`go` 启动并串口打印 tick（详见 `profiles/rk3568-z96a/README.md`）
 - `raspi5-qemu`：baremetal + aarch64-none-elf，平台 `raspi5-qemu`，组件 `cpu-arm64 + uart-pl011 + pmm + mmu-arm64 + aspace-arm64 + loader-elf + process + syscall + usercopy + posix-core + vfs + oafs + virtio-blk + fat32 + ext2 + sched + timer + exception-arm64 + irq + gic-v2 + timer-arm-generic`，已能在 QEMU virt 开 MMU、跑定时器 IRQ 抢占，用 per-process TTBR0 调度 EL0 shell，支持 POSIX open/read/close/write/lseek/mkdir/unlink/rmdir/stat/getdents/chdir/getcwd/wait/mmap/spawn/execve/pipe/fork/exit（可写 ramfs + 可写 OA-FS v2 `/mnt`，per-process 路径 cwd/fd），并通过 virtio-mmio 读写 96 MiB 磁盘，可写 FAT32 挂到 `/fat`（8.3/LFN 创建、目录跨簇），可写 ext2 挂到 `/ext2`（双间接、目录跨块）；用户态程序来自 `components/user/`，构建时把 `/ext2/hello`、`/ext2/sh`、`/ext2/args`、`/ext2/echo`、`/ext2/cat`、`/ext2/forktest`、`/ext2/boot.sh` 写入 ext2
 
 `learning-os-rust` 用来验证“同一个 sched.v1 接口，不同语言实现”。

@@ -1,0 +1,41 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-12
+
+apiVersion: osa/v0
+kind: Component
+id: gic-v3
+role: driver
+version: 0.1.0
+status: experimental
+description: "RK3568 GICv3 中断控制器：GICD 0xfd400000、GICR 0xfd460000，系统寄存器 CPU interface，提供 irq-controller.v1。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [metal, qemu]
+toolchains: [aarch64-none-elf]
+
+provides: [irq-controller.v1]
+requires: [cpu.v1]
+
+protocol: platform
+matches:
+  - "dt:arm,gic-v3"
+  - "mmio:0xfd400000"
+
+resources:
+  mmio: true
+  irq: 0
+  dma: false
+
+architectures: [arm64]
+
+implementations:
+  default:
+    source: src/gic_v3.c
+    description: GICv3 distributor + redistributor + ICC 系统寄存器接口
+
+build:
+  arm64:
+    include: [include]

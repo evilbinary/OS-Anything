@@ -1,0 +1,51 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-12
+
+apiVersion: osa/v0
+kind: System
+metadata:
+  name: rk3568-z96a
+  version: 0.1.0
+  channel: edge
+  description: "Sunniwell Z96A RK3568 真机 bring-up：UART2 + GICv3 + generic timer PPI 27；U-Boot loady/go 启动，串口输出 tick。"
+  author: "evilbinary <rootntsd@gmail.com>"
+  license: Apache-2.0
+
+family: baremetal@0.1
+target: metal
+platform: rk3568-z96a
+toolchain: aarch64-none-elf
+
+verify:
+  kind: image
+  timeout: 15
+  expect:
+    - "[oa] rk3568 z96a bring-up"
+    - "[oa] uart2 0xfe660000"
+    - "[oa] gicv3 ready"
+    - "[oa] pmm ok"
+    - "[oa] pmm alloc ok"
+    - "[oa] mmu ok"
+    - "[oa] timer irq 4 Hz"
+    - "[oa] tick 4"
+
+components:
+  cpu: cpu-arm64@0.1.0
+  serial: uart-dw-apb@0.1.0
+  pmm: pmm@0.1.0
+  mmu: mmu-arm64@0.1.0
+  exception: exception-arm64@0.1.0
+  irq: irq@0.1.0
+  intc: gic-v3@0.1.0
+  timer: timer@0.1.0
+  timerh: timer-arm-generic-rk3568@0.1.0
+
+policy:
+  network: deny
+  display: deny
+
+build:
+  reproducible: true
+  template: system/families/baremetal/templates/main-rk3568.c

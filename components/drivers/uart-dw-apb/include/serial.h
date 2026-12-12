@@ -1,0 +1,18 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: Apache-2.0
+ * Date: 2026-12-12
+ */
+
+#ifndef OA_SERIAL_H
+#define OA_SERIAL_H
+
+int serial_init(void);
+void serial_putc(char c);
+void serial_puts(const char *s);
+void serial_putu(unsigned long long v);
+int serial_getc(void);
+int serial_has_input(void);
+
+#endif

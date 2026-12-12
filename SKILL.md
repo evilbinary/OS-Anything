@@ -24,6 +24,7 @@
 | “根据这个 dts/dtb 生成 OS” | `osa dts <file> --json`，再按 `examples/07-dts-to-os/README.md` 映射 platform、标出驱动缺口 |
 | “一条命令构建并跑通这个系统” | `osa run --system <profile>` |
 | “构建后交互式跑 image 系统” | `osa run --system <profile> --interactive` |
+| “构建真机 metal 镜像” | `osa run --system rk3568-z96a`，产物在 `out/.../metal/image/firmware.bin`；按 profile README 用 U-Boot `loady`/`go` 验证 |
 | “全仓库回归” | `osa run --all` |
 | “跑一下构建好的系统” | `osa run-system <sim-dir>` |
 | “验证一下构建好的系统” | `osa verify-system <sim-dir>` |
@@ -95,4 +96,5 @@ osa run --system xiaoai-lx04 --json
 osa run --system xiaoai-lx04 --interactive
 osa dts /path/to/board.dts --json
 osa dts /path/to/board.dtb --json
+osa run --system rk3568-z96a --json
 ```

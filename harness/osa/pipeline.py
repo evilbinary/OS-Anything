@@ -110,6 +110,51 @@ def run_profile(
             compose_result.get("error"),
         )
 
+    if interactive and target == "metal":
+        message = f"interactive QEMU is not available for metal system {name}"
+        checks.append({"id": "interactive", "ok": False, "message": message})
+        return _result(
+            name,
+            system_path,
+            target,
+            checks,
+            stages,
+            {
+                "code": "OA_INVALID",
+                "message": message,
+                "fix": "build with `osa compose <system.yml> --build`, then load the image on the board",
+            },
+        )
+
+    if target == "metal" and do_build and do_verify:
+        build = (compose_result.get("data") or {}).get("build") or {}
+        artifact = _artifact(build) if isinstance(build, dict) else None
+        if artifact is None:
+            message = "metal build produced no image artifact"
+            checks.append({"id": "verify", "ok": False, "message": message})
+            return _result(
+                name,
+                system_path,
+                target,
+                checks,
+                stages,
+                {
+                    "code": "OA_BUILD_FAILED",
+                    "message": message,
+                    "fix": "inspect data.stages.compose.data.build",
+                },
+            )
+        checks.append(
+            {
+                "id": "manual",
+                "ok": True,
+                "message": "metal image built; load it on the board and check the expected serial output",
+                "artifact": str(artifact[1]),
+                "expect": (system.get("verify") or {}).get("expect") or [],
+            }
+        )
+        return _result(name, system_path, target, checks, stages, None)
+
     if interactive:
         build = (compose_result.get("data") or {}).get("build") or {}
         artifact = _artifact(build) if isinstance(build, dict) else None

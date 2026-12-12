@@ -2,7 +2,7 @@
 
 > **输入**：`/Users/evil/Downloads/rk3568-z96a.dts`
 > **目标**：把板级设备树变成 OS-Anything 能用的硬件清单、platform 和后续 profile。
-> **实例产物**：`system/platforms/rk3568-z96a/platform.yml`（设计平台，尚不可 compose 成真机镜像）。
+> **实例产物**：`system/platforms/rk3568-z96a/platform.yml` + `profiles/rk3568-z96a/system.yml`（最小 metal bring-up，可构建 `firmware.bin`）。
 
 > 输入文件不在仓库内；本文保留本机路径和提取结果。换一台机器时把路径换成你的板级
 > `.dts`/`.dtb` 即可。YiYiYa 的引用也是本机路径，没有该仓库时按表里的 Linux 驱动/TRM
@@ -127,16 +127,17 @@ osa dts /path/to/rk3568-z96a.dtb
 
 ## 3. 映射成 OS-Anything platform
 
-已生成设计平台：
+已生成平台和最小 bring-up profile：
 
 **`system/platforms/rk3568-z96a/platform.yml`**
+**`profiles/rk3568-z96a/system.yml`**
 
 关键字段：
 
 ```yaml
 arch: arm64
 firmware: uboot
-boot: boot-uboot
+boot: boot-rk3568
 dtb: true
 cpu:
   model: cortex-a55
@@ -146,37 +147,51 @@ memory:
   default: 4GiB
 devices:
   - match: "mmio:0xfe660000"   # UART2
+    driver: uart-dw-apb
   - match: "mmio:0xfd400000"   # GICv3 distributor
-  - match: "mmio:0xfe310000"   # eMMC
-  - match: "mmio:0xfe2c0000"   # SDIO WiFi
-  - match: "mmio:0xfe0c0000"   # eDP
+    driver: gic-v3
+  - match: "mmio:0xfe310000"   # eMMC（待接入）
+  - match: "mmio:0xfe2c0000"   # SDIO WiFi（待接入）
+  - match: "mmio:0xfe0c0000"   # eDP（待接入）
 ```
 
-这是一个 **design platform**：
+现在可以构建：
 
 ```bash
-osa validate system/platforms/rk3568-z96a/platform.yml
-# valid Platform
+osa run --system rk3568-z96a
 ```
 
-但它现在还不能 compose 成可运行镜像，原因是：
+产物：
 
-1. `baremetal` family 的 `topology: combined` 和 `boot-uboot` 的 `topologies: [separate-loader, payload]` 不匹配；
-2. 没有 RK3568 的 UART/GICv3/eMMC/显示/USB 组件；
-3. `pmm` 仍固定管理 128 MiB，需要从 DTB 的 `/memory` 读取真实内存范围；
-4. `timer-arm-generic` 固定 PPI 30，RK3568 用 PPI 27（CNTVIRQ）。
-
-所以当前只登记 platform，不建 `target: metal` 的 profile；否则 `osa compose` 会正确拒绝。
-未来的 profile 骨架会是这样（先留着，等 boot/family/driver 补齐）：
-
-```yaml
-family: baremetal@0.1
-target: metal
-platform: rk3568-z96a
-toolchain: aarch64-none-elf
-# BLOCKED: baremetal topology=combined
-#          boot-uboot topologies=[separate-loader, payload]
+```text
+out/rk3568-z96a/0.1.0/metal/image/firmware.elf
+out/rk3568-z96a/0.1.0/metal/image/firmware.bin
 ```
+
+已实现的最小闭环：
+
+- `boot-rk3568`：EL2/EL3 → EL1，链接 `0x40000000`，U-Boot payload
+- `uart-dw-apb`：UART2 `0xfe660000`，1500000 8N1
+- `gic-v3`：GICD `0xfd400000` + GICR `0xfd460000`
+- `timer-arm-generic-rk3568`：CNTV + PPI 27
+- `pmm` + `mmu-arm64`：128 MiB 页池和 identity mapping
+
+串口预期：
+
+```text
+[oa] rk3568 z96a bring-up
+[oa] uart2 0xfe660000 1500000 8n1
+[oa] gicv3 ready
+[oa] pmm ok, free pages=...
+[oa] pmm alloc ok
+[oa] mmu ok
+[oa] timer irq 4 Hz
+[oa] tick 4
+```
+
+仍然缺：eMMC/文件系统、进程和 shell、eDP/HDMI、USB、RK817、WiFi/BT。
+这些不会阻塞第一阶段“串口 + tick”的真机验证。加载步骤见
+`profiles/rk3568-z96a/README.md`。
 
 ---
 
@@ -186,11 +201,11 @@ toolchain: aarch64-none-elf
 
 不要直接复制整个文件；OS-Anything 需要把它们拆成 `component.yml` 契约 + `provides/requires`。
 
-| 功能 | OS-Anything 接口 | 缺口 | YiYiYa 参考 |
+| 功能 | OS-Anything 接口 | 状态 / 缺口 | YiYiYa 参考 |
 |---|---|---|---|
-| 调试串口 UART2 | `serial.v1` | 新增 `uart-dw-apb`（16550 兼容），现有 `uart-pl011` 不适用 | `duck/platform/rk3568/init.c` 的 `uart_init/send/receive`，`duck/modules/serial/16450.c` |
-| 中断控制器 | `irq-controller.v1` | 新增 `gic-v3`，现有只有 `gic-v2` | `duck/libs/include/archcommon/gic3.h`、`libs/libarchcommon/arm64/gic3.c`、`duck/platform/rk3568/init.c` |
-| 定时器 PPI 27 | `timer.v1` | `timer-arm-generic` 参数化 PPI | `duck/platform/rk3568/init.c` 的 `timer_init` |
+| 调试串口 UART2 | `serial.v1` | 已实现 `uart-dw-apb`（16550 兼容） | `duck/platform/rk3568/init.c` 的 `uart_init/send/receive`，`duck/modules/serial/16450.c` |
+| 中断控制器 | `irq-controller.v1` | 已实现 `gic-v3` | `duck/libs/include/archcommon/gic3.h`、`libs/libarchcommon/arm64/gic3.c`、`duck/platform/rk3568/init.c` |
+| 定时器 PPI 27 | `timer.v1` | 已实现 `timer-arm-generic-rk3568`（CNTV + PPI 27） | `duck/platform/rk3568/init.c` 的 `timer_init` |
 | eMMC / SD / SDIO | `block.v1` | 新增 `sdhci-rk3568` / DWCMSHC | `duck/modules/mmc/rk3568.c`、`sdhci.h` |
 | eDP / VOP2 | `display.v1` | 新增 `vop2-rk3568` + `edp-rk3568` | `duck/modules/gpu/rk3568.c`（内置屏已点亮） |
 | HDMI | `display.v1` | 新增 `hdmi-rk3568` | 先从 YiYiYa/内核 DRM 的 rockchip HDMI 驱动对照 |
@@ -201,17 +216,17 @@ toolchain: aarch64-none-elf
 | 键盘/触摸板 | `input.v1` | 新增 USB HID + OHCI 输入 | `duck/modules/usb/rk3568.c`、`keyboard/`、`mouse/` |
 | PMIC/电池/充电 | `policy` / `audio` | 新增 RK817 regulator/battery + ADC | `duck/modules/i2c/rk3568.c`，DTS 的 `rk817,battery` |
 | 多核启动 | `cpu.v1` / `exception.v1` | PSCI `CPU_ON` + 每核 GIC 初始化 | `duck/platform/rk3568/init.c` 的 `lcpu_send_start` / `psci_call` |
-| 内存范围 | `pmm.v1` | 从 DTB `/memory` 取 RAM，不能写死 128 MiB | `osa dts` 的 `memory` 输出；YiYiYa 也仍是写死范围 |
-| Boot | `boot-uboot` / family adapter | `baremetal` + `boot-uboot` 拓扑不匹配，需要新的 family/adapter | `zdata/rk3568.md` 里的 U-Boot + rkbin 流程 |
+| 内存范围 | `pmm.v1` | 当前 `0x40000000-0x48000000` 固定 128 MiB；后续从 DTB `/memory` 扩展 | `osa dts` 的 `memory` 输出；YiYiYa 也仍是写死范围 |
+| Boot | `boot-rk3568` | 已实现 combined payload；U-Boot `loady 0x40000000` + `go` | `zdata/rk3568.md` 里的 U-Boot + rkbin 流程 |
 
 ### 建议 bring-up 顺序
 
-1. `uart-dw-apb`：先能在 1500000 8N1 上打印
-2. `gic-v3` + timer PPI 27：能收中断、能 tick
-3. `pmm` 从 DTB `/memory` 取范围 + `mmu-arm64` 映射
-4. `sdhci-rk3568`：读 eMMC，接 `block.v1`
-5. `boot-uboot` family/adapter：FIT/`go` 启动链
-6. 显示/输入/音频/USB/WiFi：产品层
+1. ✅ `uart-dw-apb`：UART2 1500000 8N1 打印
+2. ✅ `gic-v3` + timer PPI 27：收中断、tick
+3. ✅ `boot-rk3568`：U-Boot payload、EL2/EL3 → EL1
+4. ⏳ `sdhci-rk3568`：读 eMMC，接 `block.v1`
+5. ⏳ `vfs` + `ext2` + shell：用户态最小闭环
+6. ⏳ 显示/输入/音频/USB/WiFi：产品层
 
 不要反过来先写显示驱动：没有串口和中断，显示问题无法定位。
 
@@ -219,14 +234,46 @@ toolchain: aarch64-none-elf
 
 ## 5. 真机启动链路
 
-YiYiYa 的 `zdata/rk3568.md` 记录了本机验证过的路径，后续 OS-Anything 可以参考：
+YiYiYa 的 `zdata/rk3568.md` 记录了本机验证过的 U-Boot/串口路径。OS-Anything 的
+最小 bring-up 镜像可以直接用 U-Boot 的 `loady` / `go` 验证，不需要先写 eMMC：
+
+```bash
+osa run --system rk3568-z96a
+# out/rk3568-z96a/0.1.0/metal/image/firmware.bin
+```
+
+U-Boot 里：
+
+```text
+loady 0x40000000
+```
+
+然后用 YMODEM 发送 `firmware.bin`，再：
+
+```text
+go 0x40000000
+```
+
+串口预期：
+
+```text
+[oa] rk3568 z96a bring-up
+[oa] uart2 0xfe660000 1500000 8n1
+[oa] gicv3 ready
+[oa] pmm ok, free pages=...
+[oa] pmm alloc ok
+[oa] mmu ok
+[oa] timer irq 4 Hz
+[oa] tick 4
+```
+
+补充：
 
 1. U-Boot：`generic-rk3568_defconfig`，UART2 `0xfe660000`，1500000 8N1；
-2. 固件：`rkbin` 的 BL31 + DDR TPL，产出 `idbloader.img` / `u-boot.itb`；
-3. 内核：YiYiYa 当前链接在 `0x02080000`，用 U-Boot `go 0x02080000`；
-4. 串口：macOS 需要 `IOSSIOSPEED` 才能设 1500000；普通 termios 最高 230400；
-5. 写入 eMMC 前先确认 loader 模式，不要随手整盘 `wl 0x0`；
-6. 先把 UART、GICv3、timer、eMMC 跑通，再谈显示/音频/USB。
+2. 串口：macOS 需要 `IOSSIOSPEED` 才能设 1500000；普通 termios 最高 230400；
+3. OS-Anything 的 payload 链接在 `0x40000000`；YiYiYa 的旧内核链接在 `0x02080000`，两者是不同 load 地址；
+4. 写入 eMMC 前先确认 loader 模式，不要随手整盘 `wl 0x0`；
+5. 先验证 UART + tick，再谈 eMMC/显示/音频/USB。
 
 OS-Anything 要做的是把这些能力拆成 family 可组合的 components，而不是把 YiYiYa 的 monolith 直接复制进来。
 
@@ -247,10 +294,11 @@ OS-Anything 要做的是把这些能力拆成 family 可组合的 components，�
    interrupt/timer 分类，映射到 family 的接口槽位。
 4. 缺组件时先找本机参考（如 YiYiYa）和 Linux 驱动，列清楚“接口/缺口/参考文件”；
    不要为了 compose 通过而伪造 driver。
-5. 生成 design platform；只有当 boot/family/driver 都齐了，才生成
-   `target: metal` 的 profile 并跑 `osa plan`。
-6. 验证：osa validate platform → osa plan profile → QEMU/真机串口证据。
-7. 汇报：提取到的硬件、缺口、参考实现、真机风险。
+5. 先生成 design platform；最小闭环（boot/serial/interrupt/timer）齐了就先建
+   `target: metal` 的 bring-up profile，再逐步补 eMMC/显示等。
+6. 验证：osa validate platform → osa plan profile → `osa run --system <name>`
+   构建 → U-Boot `loady`/`go` → 串口证据。
+7. 汇报：提取到的硬件、已实现/缺口、参考实现、真机风险和加载地址。
 ```
 
 ---
@@ -262,15 +310,21 @@ OS-Anything 要做的是把这些能力拆成 family 可组合的 components，�
 - [ ] 每个 `mmio` 地址都来自 DTS/DTB/TRM，不是凭感觉写
 - [ ] platform 的 `boot` / `firmware` / `arch` 与 family 约束匹配
 - [ ] 没有驱动时只写 `match` + `note`，不挂假 driver
-- [ ] 真机不可运行时，文档明确写“design platform，不能 compose”
+- [ ] 最小 bring-up 是否明确写了 U-Boot load 地址和串口预期
 - [ ] 缺组件有参考来源（YiYiYa / Linux / TRM）
-- [ ] 只有 boot/family/driver 齐了才声称“可以上真机”
+- [ ] 没有真机串口证据时，明确写“已构建，未上机验证”
 
 ---
 
 ## 8. 相关文件
 
 - `system/platforms/rk3568-z96a/platform.yml`
+- `profiles/rk3568-z96a/system.yml` + `profiles/rk3568-z96a/README.md`
+- `components/boot/boot-rk3568/`
+- `components/drivers/uart-dw-apb/`
+- `components/drivers/gic-v3/`
+- `components/drivers/timer-arm-generic-rk3568/`
+- `system/families/baremetal/templates/main-rk3568.c`
 - `harness/osa/dts.py`（DTS/DTB 摘要）
 - `examples/06-product-to-os/README.md`（产品名 → OS 的上一个场景）
 - `/Users/evil/Downloads/rk3568-z96a.dts`（本次输入）

@@ -1,0 +1,41 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-12
+
+apiVersion: osa/v0
+kind: Component
+id: uart-dw-apb
+role: driver
+version: 0.1.0
+status: experimental
+description: "RK3568 UART2 @ 0xfe660000 的 DesignWare APB 16550 兼容驱动，提供 serial.v1；保留 U-Boot 已配置的 1500000 8N1 分频。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [metal, qemu]
+toolchains: [aarch64-none-elf]
+
+provides: [serial.v1]
+requires: []
+
+protocol: serial
+matches:
+  - "dt:snps,dw-apb-uart"
+  - "mmio:0xfe660000"
+
+resources:
+  mmio: true
+  irq: 0
+  dma: false
+
+architectures: [arm64]
+
+implementations:
+  default:
+    source: src/uart_dw_apb.c
+    description: DW APB 16550 轮询串口
+
+build:
+  arm64:
+    include: [include]

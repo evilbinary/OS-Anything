@@ -57,6 +57,7 @@ PYTHONPATH=harness python -m osa doctor
 
 - `doctor` / `toolchains` / `list` / `validate` / `dts`
 - `run --system <profile> --interactive`：构建 image 后把 QEMU 接到当前终端
+- `run --system <profile>`（`target: metal`）：构建 metal image，输出 `firmware.bin` / `LOAD.txt`，不自动跑 QEMU
 - `init`（native / mainstream）
 - `build`（yymake / make）
 - `run` / `verify` / `status` / `hint` / `explain` / `diff`

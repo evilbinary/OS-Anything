@@ -355,7 +355,11 @@ def build(
     clang = _which(env, "clang")
     lld = _which(env, "ld.lld")
     rust_lld = _find_rust_lld(env)
-    objcopy = _which(env, "llvm-objcopy")
+    objcopy = (
+        _which(env, "llvm-objcopy")
+        or _which(env, "aarch64-none-elf-objcopy")
+        or _which(env, "objcopy")
+    )
     if not clang or (not rust_lld and not lld):
         return _error(
             "clang + an ELF-capable lld not found; install LLVM and rust-lld"
@@ -562,7 +566,9 @@ def build(
     kernel_name = run_cfg.get("kernel", "firmware.elf")
     if kernel_name != "firmware.elf":
         shutil.copyfile(elf, image_dir / kernel_name)
-    run_script = _write_run_scripts(image_dir, qemu, run_cfg)
+    run_script = None
+    if system.get("target") != "metal":
+        run_script = _write_run_scripts(image_dir, qemu, run_cfg)
 
     manifest = {
         "apiVersion": "osa/v0",
@@ -583,6 +589,30 @@ def build(
         "verify": system.get("verify") or {},
         "built": built,
     }
+    if system.get("target") == "metal":
+        manifest["load"] = {
+            "interface": "uboot",
+            "address": "0x40000000",
+            "binary": "firmware.bin",
+            "note": "load the binary at 0x40000000, then `go 0x40000000`",
+        }
+        expect = (system.get("verify") or {}).get("expect") or []
+        load_lines = [
+            f"OS-Anything metal image: {system['metadata']['name']}@{system['metadata']['version']}",
+            "",
+            "U-Boot (YMODEM):",
+            "  loady 0x40000000",
+            "  <send firmware.bin with ymodem>",
+            "  go 0x40000000",
+            "",
+            "U-Boot (FAT boot partition):",
+            "  fatload mmc 0:1 0x40000000 firmware.bin",
+            "  go 0x40000000",
+            "",
+            "Expected serial output:",
+        ]
+        load_lines.extend(f"  {line}" for line in expect)
+        (image_dir / "LOAD.txt").write_text("\n".join(load_lines) + "\n", encoding="utf-8")
     manifest_path = image_dir / "manifest.yml"
     util.save_yaml(manifest_path, manifest)
 

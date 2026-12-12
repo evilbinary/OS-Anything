@@ -1,0 +1,40 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-12
+
+apiVersion: osa/v0
+kind: Component
+id: timer-arm-generic-rk3568
+role: driver
+version: 0.1.0
+status: experimental
+description: "RK3568 ARM generic virtual timer（CNTV），产生 PPI 27 定时中断；与 QEMU 版 CNTP/PPI30 分开，避免地址/PPI 混用。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [metal, qemu]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: [timer.v1, irq.v1, cpu.v1]
+
+protocol: platform
+matches:
+  - "dt:arm,armv8-timer"
+
+resources:
+  mmio: false
+  irq: 27
+  dma: false
+
+architectures: [arm64]
+
+implementations:
+  default:
+    source: src/timer_arm_generic_rk3568.c
+    description: ARM generic virtual timer (CNTV) + PPI 27
+
+build:
+  arm64:
+    include: [include]

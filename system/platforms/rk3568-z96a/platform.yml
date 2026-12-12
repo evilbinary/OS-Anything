@@ -7,12 +7,12 @@ apiVersion: osa/v0
 kind: Platform
 id: rk3568-z96a
 version: 0.1.0
-description: "Sunniwell Z96A RK3568 云笔电设计平台：4×Cortex-A55、4 GiB LPDDR4X、32 GiB eMMC、1920×1080 eDP、RK817、RTL8821CS、USB3。硬件描述来自 rk3568-z96a.dts/DTSI 与 YiYiYa 实测记录；boot-uboot 拓扑和 RK3568 驱动尚未接入，当前不能 compose 成可运行镜像。"
+description: "Sunniwell Z96A RK3568 云笔电平台：4×Cortex-A55、4 GiB LPDDR4X、32 GiB eMMC、1920×1080 eDP、RK817、RTL8821CS、USB3。硬件描述来自 rk3568-z96a.dts/DTSI 与 YiYiYa 实测记录；当前支持 UART+GICv3+timer 的最小 metal bring-up，eMMC/显示/音频/WiFi 驱动仍待接入。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 arch: arm64
 firmware: uboot
-boot: boot-uboot
+boot: boot-rk3568
 acpi: false
 dtb: true
 cpu:
@@ -26,8 +26,10 @@ memory:
   storage: 32GiB
 devices:
   - match: "mmio:0xfe660000"
+    driver: uart-dw-apb
     note: "UART2 调试控制台，1500000 8N1；DTS chosen 的 earlycon 地址，fiq-debugger serial-id=2"
   - match: "mmio:0xfd400000"
+    driver: gic-v3
     note: "GICv3 distributor；GICR 在 0xfd460000，每核 0x20000"
   - match: "mmio:0xfe310000"
     note: "eMMC 5.1（sdhci）"

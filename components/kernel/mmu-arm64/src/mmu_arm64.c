@@ -34,9 +34,13 @@ int mmu_init(void) {
     g_l2[64] = 0x48000000UL | MMU_BLOCK_USER;
     g_l2[65] = 0x48200000UL | MMU_BLOCK_USER | MMU_UXN | MMU_PXN;
 
-    g_l1[0] = 0x00000000UL | MMU_BLOCK_DEVICE; /* GIC / UART / peripherals */
+    g_l1[0] = 0x00000000UL | MMU_BLOCK_DEVICE; /* low peripherals / holes */
     g_l1[1] = (unsigned long)g_l2 | 0x3UL;     /* table descriptor */
     g_l1[2] = 0x80000000UL | MMU_BLOCK_NORMAL; /* additional RAM */
+    /* RK3568 peripherals (GIC 0xfd400000, UART2 0xfe660000, CRU/GPIO)
+     * live in the 0xc0000000-0xffffffff 1 GiB block.  QEMU does not use
+     * this block, so mapping it as Device-nGnRnE is safe for both. */
+    g_l1[3] = 0xC0000000UL | MMU_BLOCK_DEVICE;
 
     unsigned long mair = 0xFF00UL; /* attr0 device-nGnRnE, attr1 normal WB */
     unsigned long tcr = 25UL | (1UL << 8) | (1UL << 10) | (3UL << 12)

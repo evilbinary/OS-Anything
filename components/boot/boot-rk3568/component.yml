@@ -1,0 +1,37 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-12
+
+apiVersion: osa/v0
+kind: Component
+id: boot-rk3568
+role: boot
+version: 0.1.0
+status: experimental
+description: "RK3568 Z96A U-Boot payload 入口：EL2/EL3 降到 EL1、设置栈/BSS、跳转 kernel_main；链接在 0x40000000。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [metal]
+toolchains: [aarch64-none-elf]
+
+provides: [boot.rk3568]
+requires: []
+
+architectures: [arm64]
+entry: elf
+topologies: [combined]
+firmware: uboot
+artifacts: [firmware.elf, firmware.bin]
+
+implementations:
+  default:
+    source: src/startup.S
+    description: RK3568 U-Boot payload 启动、EL2/EL3 降级、栈/BSS 初始化
+
+build:
+  kind: rk3568-uboot
+  arm64:
+    sources: [src/startup.S]
+    linker: linker.ld
