@@ -151,7 +151,7 @@ python -m osa explain --json
 - `posix_wait` 已支持阻塞等待和 exit code 回收；父进程退出时子进程标记为孤儿，孤儿退出后自动回收槽位。
 - `posix_kill` 支持 runnable/blocked/stopped 进程、self-kill、默认终止和用户 handler；SIGSTOP/SIGCONT 实现 stop/continue；阻塞进程收到未屏蔽的 handler 信号时返回 `-4`（EINTR）。还没有排队信号、`SA_RESTART` 和终端 Ctrl-Z 作业控制。
 - `dup` 的文件 fd 共享 inode 但 offset 独立；`dup2` 跨类型目标仅支持 0–2 的 per-process 重定向。
-- `sh` 已支持 `help/echo/pwd/cd/ls/cat/stat/mkdir/rm/rmdir/touch/run/exec/pid/jobs/fg/stop/bg/exit`、`cmd1 | cmd2`（外部命令）、`cmd &` 后台作业、`<`/`>`/`2>` 重定向和管道阶段级重定向；没有通配符。
+- `sh` 已支持 `help/echo/pwd/cd/ls/cat/stat/mkdir/rm/rmdir/touch/run/exec/pid/ps/poweroff/jobs/fg/stop/bg/exit`、`cmd1 | cmd2`（外部命令）、`cmd &` 后台作业、`<`/`>`/`2>` 重定向和管道阶段级重定向；没有通配符。
 - 管道是 512B 环形缓冲，空/满时阻塞进程并在对端操作后唤醒；无读端写入触发 SIGPIPE，有 handler 时投递并返回 EPIPE，否则终止写端。
 - `components/user/` 已收纳 `userlib`（EL0 syscall/libc）、`sh`、`args`、`hello`、`echo`、`cat`、`forktest`、`sleep`；`userlib` 提供 `crt0.S`/`user.ld`。
 - `vfs` 是可写内存 ramfs（24 个节点、单文件 1 KiB），支持目录/per-process 路径 cwd+fd/O_CREAT/O_TRUNC/O_APPEND/O_EXCL/lseek/stat/readdir/rmdir；`oafs` 把整棵 VFS 树快照持久化到磁盘；`oafs2`、`fat32`、`ext2` 都是可写磁盘文件系统，分别挂到 `/mnt`、`/fat`、`/ext2`。

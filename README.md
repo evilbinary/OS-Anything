@@ -73,7 +73,7 @@ type 1 size 14
 oa>
 ```
 
-`/ext2/boot.sh` 是启动脚本；脚本执行完后仍进入 `oa>` 交互 shell。创建 `/ext2/interactive` 可跳过脚本直接进 REPL。shell 支持 `help/echo/pwd/cd/ls/cat/stat/mkdir/rm/rmdir/touch/run/exec/pid/jobs/fg/stop/bg/exit`、`cmd1 | cmd2`、`cmd &` 后台作业、`<`/`>`/`2>` 重定向和管道阶段级重定向；外部命令从 `/ext2/<name>` 加载，`spawn` 传 `argc/argv/envp`，`exec` 用 `execve` 替换当前镜像。
+`/ext2/boot.sh` 是启动脚本；脚本执行完后仍进入 `oa>` 交互 shell。创建 `/ext2/interactive` 可跳过脚本直接进 REPL。shell 支持 `help/echo/pwd/cd/ls/cat/stat/mkdir/rm/rmdir/touch/run/exec/pid/ps/poweroff/jobs/fg/stop/bg/exit`、`cmd1 | cmd2`、`cmd &` 后台作业、`<`/`>`/`2>` 重定向和管道阶段级重定向；外部命令从 `/ext2/<name>` 加载，`spawn` 传 `argc/argv/envp`，`exec` 用 `execve` 替换当前镜像。
 
 这条链路已经闭合：
 
@@ -280,7 +280,7 @@ Tutor 不强制线性；同一个系统可以逐层深入。
 - **serial / syscall**：`uart-pl011` 提供 `serial.v1` 输入/输出；`syscall` 组件提供 SVC 分发表
 - **shell / exec**：`components/user/sh` 作为 PID 1 启动，执行 `/ext2/boot.sh`，可按名字从 `/ext2` 加载程序并传参；支持 `cmd1 | cmd2` 管道、`cmd &` 后台作业、`jobs`/`fg`/`stop`/`bg`、`<`/`>`/`2>` 重定向；`/ext2/interactive` 存在时进入交互 `oa>` shell
 - **user components**：`components/user/userlib` 提供 EL0 syscall/libc 与 `crt0.S`/`user.ld`；`sh`、`args`、`hello`、`echo`、`cat`、`forktest`、`sleep`、`xiaoai` 是用户态 app 组件
-- **xiaoai-lx04**：小爱触屏音箱 LX04 风格系统；`osa run --system xiaoai-lx04` 在 QEMU virt 上跑语音助手 demo，启动计数写入 `/ext2/xiaoai.state`，断言 18 条串口输出
+- **xiaoai-lx04**：小爱触屏音箱 LX04 风格系统；`osa run --system xiaoai-lx04` 在 QEMU virt 上跑语音助手 demo，启动计数写入 `/ext2/xiaoai.state`，断言 19 条串口输出
 - **SMP（阶段 1）**：QEMU virt `-smp 2`，CPU0 通过 PSCI HVC 启动 CPU1；CPU1 使用独立 16 KiB 栈并停在 `wfi`，调度仍在 CPU0
 - **aspace / posix / vfs / oafs**：`aspace-arm64` 已实现 per-process TTBR0 + 按需加载的 4 KiB 代码页 + W^X + 按需分页的 4 KiB 栈/数据/mmap 页 + mmap VA 保留/复用/mprotect/文件映射（只读按需缺页/私有 COW/SHARED 写回/msync）+ 页级 COW；用户 `.data/.bss` 位于数据块；`posix-core` 已实现 `open/read/close/write/lseek/mkdir/unlink/rmdir/stat/fstat/getdents/chdir/getcwd/wait/wait_nohang/mmap/munmap/mprotect/msync/kill/sigaction/sigreturn/sigprocmask/dup/dup2/getpid/spawn/execve/pipe/fork/exit`；`vfs` 是可写 ramfs 树（per-process 路径 cwd/fd、目录、相对路径、O_CREAT/O_TRUNC/O_APPEND、seek/stat/fstat/readdir/rmdir、跨进程 `vfs_dup`、32 页文件页缓存）；`oafs` 把 VFS 快照持久化到 `disk.img`，可写 OA-FS v2 挂到 `/mnt`，可写 FAT32 挂到 `/fat`，可写 ext2 挂到 `/ext2`；`usercopy` 校验用户指针，EL0 fault 只杀当前进程
 - **DTS/DTB 入口**：`osa dts <file> --json` 提取 model / compatible / chosen / aliases / memory / cpus / devices，供“产品→OS”和“板级→OS”场景生成 platform/profile
@@ -306,7 +306,7 @@ osa interfaces
 osa init sched --dir my-sched --toolchain native
 cd my-sched
 osa status --json
-osa build
+osa build                # 终端显示 0-100% 构建进度
 osa verify --json        # baseline FIFO: 1/4
 osa hint --level 1
 # 改 src/sched.c（例如改成轮转）

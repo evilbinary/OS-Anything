@@ -10,7 +10,15 @@
 
 typedef int oa_pid_t;
 
+typedef struct {
+    oa_pid_t pid;
+    oa_pid_t parent;
+    int state;
+    int exit_code;
+} oa_process_info_t;
+
 int process_init(void);
+int process_info(oa_pid_t pid, oa_process_info_t *info);
 oa_pid_t process_create(void (*entry)(void *),
                         void *arg,
                         void *user_stack_top,

@@ -517,7 +517,7 @@ static void execute_line(char *line) {
     argv[argc] = 0;
 
     if (oa_str_eq(argv[0], "help")) {
-        oa_puts("builtins: help echo pwd cd ls cat stat mkdir rm rmdir touch run exec pid jobs fg stop bg exit\n");
+        oa_puts("builtins: help echo pwd cd ls cat stat mkdir rm rmdir touch run exec pid ps poweroff jobs fg stop bg exit\n");
         oa_puts("external: commands resolve to /ext2/<name>\n");
         oa_puts("pipes: cmd1 | cmd2 (external commands)\n");
         oa_puts("background: cmd &\n");
@@ -720,6 +720,24 @@ static void execute_line(char *line) {
     if (oa_str_eq(argv[0], "pid")) {
         oa_put_num(oa_syscall(OA_SYS_GETPID, 0));
         oa_puts("\n");
+        return;
+    }
+    if (oa_str_eq(argv[0], "ps")) {
+        char buf[512];
+        long n = oa_ps(buf, sizeof(buf));
+        if (n > 0) {
+            oa_write(1, buf, (unsigned long)n);
+        } else {
+            oa_puts("ps: error ");
+            oa_put_num(n);
+            oa_puts("\n");
+        }
+        return;
+    }
+    if (oa_str_eq(argv[0], "poweroff")) {
+        oa_puts("[sh] poweroff\n");
+        oa_poweroff();
+        oa_puts("[sh] poweroff failed\n");
         return;
     }
     if (oa_str_eq(argv[0], "exit")) {

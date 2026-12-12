@@ -195,6 +195,18 @@ int process_count(void) {
     return count;
 }
 
+int process_info(oa_pid_t pid, oa_process_info_t *info) {
+    if (!info || pid <= 0 || pid >= OA_PROCESS_MAX ||
+        !g_processes[pid].used) {
+        return -22;
+    }
+    info->pid = pid;
+    info->parent = g_processes[pid].parent;
+    info->state = g_processes[pid].state;
+    info->exit_code = g_processes[pid].exit_code;
+    return 0;
+}
+
 static int wake_parent(oa_pid_t child, int code) {
     int parent = g_processes[child].parent;
     if (parent <= 0 || parent >= OA_PROCESS_MAX || !g_processes[parent].used) {

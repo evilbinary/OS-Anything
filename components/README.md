@@ -106,7 +106,7 @@ teaching:
 | `context-riscv64` | `context.v1` | 否 | `role: runtime`，RISC-V 64 上下文（planned） |
 | `context-armv7m` | `context.v1` | 否 | `role: runtime`，Cortex-M 上下文（planned） |
 | `userlib` | - | 否 | `role: runtime`，EL0 syscall/libc + crt0/user.ld |
-| `sh` | - | 否 | `role: app`，用户态 shell / boot script / spawn/exec / jobs/fg/stop/bg / `2>` |
+| `sh` | - | 否 | `role: app`，用户态 shell / boot script / spawn/exec / jobs/fg/stop/bg / `ps` / `poweroff` / `2>` |
 | `args` | - | 否 | `role: app`，argc/argv/envp smoke test |
 | `hello` | - | 否 | `role: app`，文件系统读写/持久化 demo |
 | `echo` | - | 否 | `role: app`，stdout/管道 echo |

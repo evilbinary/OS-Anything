@@ -37,6 +37,8 @@
 #define OA_SYS_MPROTECT 52
 #define OA_SYS_MSYNC 53
 #define OA_SYS_FSTAT 54
+#define OA_SYS_POWEROFF 55
+#define OA_SYS_PS 56
 #define OA_SYS_EXIT 60
 
 #define OA_MAP_SHARED 1
@@ -92,6 +94,8 @@ long oa_sigprocmask(int how, unsigned int mask);
 long oa_mprotect(void *addr, unsigned long len, int prot);
 long oa_msync(void *addr, unsigned long len);
 long oa_fstat(int fd, oa_stat_t *st);
+long oa_ps(char *buf, unsigned long len);
+long oa_poweroff(void);
 void oa_puts(const char *s);
 void oa_put_num(long value);
 long oa_read_line(char *buf, int max);

@@ -33,7 +33,7 @@ QEMU 没有 LX04 机器模型，所以平台 id 是 `xiaoai-lx04-qemu`，与 `ra
 # 只解析关联链
 osa plan profiles/xiaoai-lx04/system.yml
 
-# 构建并跑 QEMU，断言 18 条串口输出
+# 构建并跑 QEMU，断言 19 条串口输出
 osa run --system xiaoai-lx04
 
 # 交互式：构建后把 QEMU 接到当前终端（跳过自动 verify）

@@ -6,7 +6,7 @@
 
 | 示例 | 演示什么 |
 |---|---|
-| [06-product-to-os](06-product-to-os/README.md) | 从一句“生成 XX 产品系统”到可运行 profile：LX04 实例，含硬件映射、QEMU 替身平台、产品 demo、18 条断言和交互运行 |
+| [06-product-to-os](06-product-to-os/README.md) | 从一句“生成 XX 产品系统”到可运行 profile：LX04 实例，含硬件映射、QEMU 替身平台、产品 demo、19 条断言和交互运行 |
 | [07-dts-to-os](07-dts-to-os/README.md) | 从 `.dts` / `.dtb` 提取板级硬件并生成 design platform：RK3568 Z96A 实例，含 `osa dts`、最小真机 bring-up（UART + GICv3 + timer）、U-Boot 加载和 YiYiYa 组件缺口表 |
 
 计划：

@@ -50,6 +50,7 @@ verify:
     - "[xiaoai] time ok"
     - "[xiaoai] demo done"
     - "[xiaoai] status model=LX04"
+    - "PID PPID STATE"
     - "[sh] ready"
     - "oa>"
 
@@ -104,6 +105,7 @@ build:
       text: |
         xiaoai demo
         xiaoai status
+        ps
         echo xiaoai shell ready
 
 run:

@@ -183,7 +183,7 @@ verify:
     - "oa>"
 ```
 
-完整列表是 18 条；见 `profiles/xiaoai-lx04/system.yml`。
+完整列表是 19 条；见 `profiles/xiaoai-lx04/system.yml`。
 
 ---
 
@@ -198,7 +198,7 @@ osa plan profiles/xiaoai-lx04/system.yml
 
 # 构建 + QEMU 断言
 osa run --system xiaoai-lx04
-# => verify-image: 18/18 expectations
+# => verify-image: 19/19 expectations
 
 # 交互式：构建后把 QEMU 接到当前终端
 osa run --system xiaoai-lx04 --interactive
