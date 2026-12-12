@@ -1,0 +1,60 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-12
+
+apiVersion: osa/v0
+kind: Interface
+id: ipc.v1
+version: 1.0.0
+status: draft
+summary: 微内核同步 IPC：端点能力、内联消息、call/reply/recv 阻塞语义。内核只负责路由和唤醒，服务在用户态。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+types:
+  oa_ipc_msg_t:
+    kind: struct
+    fields:
+      - { name: label, type: "unsigned long" }
+      - { name: words, type: "unsigned long[6]" }
+      - { name: from, type: "long" }
+      - { name: code, type: "long" }
+  oa_ipc_cap_t:
+    kind: alias
+    of: "unsigned int"
+
+methods:
+  - name: oa_ipc_call
+    summary: 向端点发送消息并阻塞等待一次 reply；返回时消息缓冲区被回复覆盖。
+    inputs:
+      - { name: ep, type: "oa_ipc_cap_t" }
+      - { name: msg, type: "oa_ipc_msg_t *" }
+    output: long
+    side_effects: external
+    invariants:
+      - 调用方必须持有该端点的 send 能力
+      - 端点队列满时返回 OA_EAGAIN
+      - 对端退出时返回 OA_EPIPE
+  - name: oa_ipc_recv
+    summary: 从自己拥有的端点接收一条消息；无消息时阻塞。
+    inputs:
+      - { name: ep, type: "oa_ipc_cap_t" }
+      - { name: msg, type: "oa_ipc_msg_t *" }
+    output: long
+    side_effects: external
+  - name: oa_ipc_reply
+    summary: 回复最近一次 recv 的调用方；内核把回复拷贝回调用方缓冲区。
+    inputs:
+      - { name: msg, type: "oa_ipc_msg_t *" }
+    output: long
+    side_effects: external
+  - name: oa_ipc_yield
+    summary: 让出 CPU，允许端点对端或下一个可运行任务推进。
+    inputs: []
+    output: long
+    side_effects: none
+
+compatibility:
+  abi: syscall
+  languages: [c]

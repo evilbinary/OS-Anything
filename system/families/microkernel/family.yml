@@ -8,30 +8,40 @@ kind: SystemFamily
 id: microkernel
 version: 0.1.0
 status: experimental
-description: "只保留最小内核，服务在用户态通过 IPC 组合的 microkernel family。"
+description: "只保留特权内核（调度、地址空间、IPC、中断），控制台/时钟/init 在用户态通过同步 IPC 组合的 microkernel family。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
-boot: boot-uefi
+boot: boot-arm64-virt
 abi: oa-ipc.v1
 targets: [qemu, metal]
 
 interfaces:
-  sched: sched.v1
-  paging: vm.paging.v1
-  block: block.v1
-  fs: fs.v1
+  kernel: kernel.v1
+  ipc: ipc.v1
+  serial: serial.v1
+  cpu: cpu.v1
+  pmm: pmm.v1
+  mmu: mmu.v1
+  aspace: aspace.v1
+  loader: loader.v1
+  process: process.v1
+  syscall: syscall.v1
+  exception: exception.v1
+  irq: irq.v1
+  irq-controller: irq-controller.v1
+  timer: timer.v1
 
-toolchains: [native]
-# rust: ABI 绑定 + no_std runtime 就绪后再加入
+toolchains: [aarch64-none-elf]
 
 build:
-  kind: boot-image
-  boot: boot-uefi
-  topology: kernel-stub
+  kind: firmware-image
+  boot: boot-arm64-virt
+  runtime: runtime-c
+  topology: combined
   wiring: ipc
 
 constraints:
   mmu: required
-  smp: optional
+  smp: single
   posix: none

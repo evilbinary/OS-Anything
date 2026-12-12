@@ -217,19 +217,20 @@ OS-Anything/
 │     ├─ sim/               # 确定性教学 OS
 │     └─ microkernel/       # 真能力制微内核
 ├─ components/
-│  ├─ kernel/               # kernel / kernel-posix / kernel-unikernel / timer / cpu / cpu-arm64 / exception-arm64 / irq / pmm / mmu-arm64 / process / syscall / aspace-arm64 / usercopy
+│  ├─ kernel/               # kernel / kernel-posix / kernel-unikernel / kernel-microkernel / timer / cpu / cpu-arm64 / exception-arm64 / irq / pmm / mmu-arm64 / process / syscall / aspace-arm64 / usercopy
 │  ├─ boot/                 # boot-uefi / multiboot / uboot / opensbi / stm32 / arm64-virt
 │  ├─ runtime/              # runtime-c / loader-elf / context-x86 / context-arm64 / ...
 │  ├─ core/                 # sched / paging（C + Rust，可教学）
-│  ├─ services/             # init / vfs / net / ai / posix-core / ... 共 25 个
-│  ├─ drivers/              # virtio-* / nvme / ahci / e1000 / gic-v2 / uart-pl011 / ... 共 17 个
+│  ├─ services/             # init / vfs / net / ai / posix-core / ... 共 27 个
+│  ├─ drivers/              # virtio-* / nvme / ahci / e1000 / gic-v2 / uart-pl011 / ... 共 21 个
 │  └─ _base/                # boot/serial/timer/test harness
 ├─ profiles/
 │  ├─ learning-os/          # sim + C
 │  ├─ learning-os-rust/     # sim + Rust
 │  ├─ learning-os-qemu/     # unikernel x86_64 + qemu
 │  ├─ stm32f407/            # baremetal + stm32
-│  ├─ raspi5-qemu/          # unikernel arm64 + timer + context
+│  ├─ raspi5-qemu/          # baremetal arm64 + POSIX shell + timer + context
+│  ├─ raspi5-microkernel/   # 微内核 arm64：EL0 console/clock/init IPC
 │  ├─ xiaoai-lx04/          # 小爱触屏音箱 LX04 风格：QEMU virt + 语音助手 demo
 │  └─ rk3568-z96a/          # RK3568 Z96A 真机最小 bring-up：UART + GICv3 + timer
 ├─ harness/
@@ -267,27 +268,28 @@ Tutor 不强制线性；同一个系统可以逐层深入。
 
 - **6 个 toolchain**：`native`、`mainstream`、`rust`、`arm-none-eabi`、`aarch64-none-elf`、`riscv64-none-elf`（后三个构建待实现）
 - **3 个核心 family**：`sim`（stable）、`unikernel`（experimental）、`microkernel`（experimental）
-- **8 个 planned family**：`monolithic`、`exokernel`、`rtos`、`baremetal`、`multikernel`、`hypervisor`、`wasm`、`distributed`
+- **7 个 planned family**：`monolithic`、`exokernel`、`rtos`、`multikernel`、`hypervisor`、`wasm`、`distributed`；`baremetal` 已能构建 QEMU/metal 镜像
 - **4 个领域组件**：`sched`（C）、`sched-rust`（Rust）、`paging`（C）、`paging-rust`（Rust）
-- **kernel 版本**：`kernel`（最小 bring-up）、`kernel-posix`（QEMU POSIX/shell）、`kernel-unikernel`（sched+paging metrics）都实现同一 `kernel.v1`；family 模板不再写内核主体
+- **kernel 版本**：`kernel`（最小 bring-up）、`kernel-posix`（QEMU POSIX/shell）、`kernel-unikernel`（sched+paging metrics）、`kernel-microkernel`（EL0 任务 + 同步 IPC）都实现同一 `kernel.v1`；family 模板不再写内核主体
 - **7 个 boot 组件**：`boot-uefi`、`boot-multiboot`、`boot-uboot`、`boot-opensbi`、`boot-stm32`、`boot-arm64-virt`、`boot-rk3568`（`role: boot`）
 - **runtime-c**：freestanding C runtime（`role: runtime`）
 - **context providers**：`context-arm64`（experimental，QEMU virt 已验证）、`context-x86` / `context-riscv64` / `context-armv7m`（planned）
 - **cpu**：`components/kernel/cpu` 按 `platform.arch` 提供 DAIF/WFI/屏障/计数器（当前 arm64）；`cpu-arm64` 作为旧 profile 的兼容入口保留
 - **timer / IRQ**：`timer` tick 核心、`exception-arm64` 异常入口、`irq` 分发、`gic-v2` 控制器、`timer-arm-generic` PPI 30
-- **25 个接口**：`sched.v1`、`vm.paging.v1`、`block.v1`、`fs.v1`、`console.v1`、`context.v1`、`timer.v1`、`cpu.v1`、`exception.v1`、`irq.v1`、`irq-controller.v1`、`pmm.v1`、`mmu.v1`、`loader.v1`、`process.v1`、`serial.v1`、`syscall.v1`、`aspace.v1`、`posix.v1`、`vfs.v1`、`oafs.v1`、`oafs2.v1`、`fat32.v1`、`ext2.v1`、`usercopy.v1`（YAML 定义）
+- **27 个接口**：`sched.v1`、`vm.paging.v1`、`block.v1`、`fs.v1`、`console.v1`、`context.v1`、`timer.v1`、`cpu.v1`、`exception.v1`、`irq.v1`、`irq-controller.v1`、`pmm.v1`、`mmu.v1`、`loader.v1`、`process.v1`、`serial.v1`、`syscall.v1`、`aspace.v1`、`posix.v1`、`vfs.v1`、`oafs.v1`、`oafs2.v1`、`fat32.v1`、`ext2.v1`、`usercopy.v1`、`kernel.v1`、`ipc.v1`（YAML 定义）
 - **pmm / mmu / loader**：128 MiB 位图物理页分配 + AArch64 identity mapping + ELF 加载；`paging` 仍是教学用的页面置换模拟
 - **EL0 / SVC / process**：shell ELF 加载到 0x48000000；用户 `.data/.bss` 加载到 0x48500000 数据块；`process.v1` 有 per-PID 内核栈和独立地址空间，定时器 IRQ 抢占，支持 `spawn`/`execve`/`fork`/`wait`/`exit`/`mmap`/`kill`（含 self-kill、SIGPIPE、用户 handler/sigreturn、SIGSTOP/SIGCONT）和孤儿自动回收；`spawn` 从 ext2 读取 ELF 并传递 `argc/argv/envp`，`fork` 使用 COW，四类用户区域按需分页
 - **serial / syscall**：`uart-pl011` 提供 `serial.v1` 输入/输出；`syscall` 组件提供 SVC 分发表
 - **shell / exec**：`components/user/sh` 作为 PID 1 启动，执行 `/ext2/boot.sh`，可按名字从 `/ext2` 加载程序并传参；支持 `cmd1 | cmd2` 管道、`cmd &` 后台作业、`jobs`/`fg`/`stop`/`bg`、`<`/`>`/`2>` 重定向；`/ext2/interactive` 存在时进入交互 `oa>` shell
-- **user components**：`components/user/userlib` 提供 EL0 syscall/libc 与 `crt0.S`/`user.ld`；`sh`、`args`、`hello`、`echo`、`cat`、`forktest`、`sleep`、`xiaoai` 是用户态 app 组件
+- **user components**：`components/user/userlib` 提供 EL0 syscall/libc 与 `crt0.S`/`user.ld`；`sh`、`args`、`hello`、`echo`、`cat`、`forktest`、`sleep`、`xiaoai` 是用户态 app 组件；`mkuser` + `mk-console` / `mk-clock` / `mk-init` / `mk-worker` 是微内核 IPC 用户态服务和客户端
+- **microkernel（ARM64 QEMU）**：`kernel-microkernel` 只保留 EL0 任务、地址空间、定时抢占和同步 IPC；console/clock/init/worker 是独立用户态任务，通过 `ipc.v1` 的 call/recv/reply 组合；`osa run --system raspi5-microkernel` 在 QEMU virt 上断言 9 条串口输出
 - **xiaoai-lx04**：小爱触屏音箱 LX04 风格系统；`osa run --system xiaoai-lx04` 在 QEMU virt 上跑语音助手 demo，启动计数写入 `/ext2/xiaoai.state`，断言 19 条串口输出
 - **SMP（阶段 3b）**：QEMU virt `-smp 2`，CPU0 通过 PSCI HVC 启动 CPU1；CPU1 使用独立 16 KiB 栈、初始化 GIC CPU 接口、处理 SGI/IPI、运行独立 CNTP/PPI 30 定时器；新增 ARM64 spinlock 原语并通过 CPU0/CPU1 互斥计数测试；用户调度仍在 CPU0
 - **aspace / posix / vfs / oafs**：`aspace-arm64` 已实现 per-process TTBR0 + 按需加载的 4 KiB 代码页 + W^X + 按需分页的 4 KiB 栈/数据/mmap 页 + mmap VA 保留/复用/mprotect/文件映射（只读按需缺页/私有 COW/SHARED 写回/msync）+ 页级 COW；用户 `.data/.bss` 位于数据块；`posix-core` 已实现 `open/read/close/write/lseek/mkdir/unlink/rmdir/stat/fstat/getdents/chdir/getcwd/wait/wait_nohang/mmap/munmap/mprotect/msync/kill/sigaction/sigreturn/sigprocmask/dup/dup2/getpid/spawn/execve/pipe/fork/exit`；`vfs` 是可写 ramfs 树（per-process 路径 cwd/fd、目录、相对路径、O_CREAT/O_TRUNC/O_APPEND、seek/stat/fstat/readdir/rmdir、跨进程 `vfs_dup`、32 页文件页缓存）；`oafs` 把 VFS 快照持久化到 `disk.img`，可写 OA-FS v2 挂到 `/mnt`，可写 FAT32 挂到 `/fat`，可写 ext2 挂到 `/ext2`；`usercopy` 校验用户指针，EL0 fault 只杀当前进程
 - **DTS/DTB 入口**：`osa dts <file> --json` 提取 model / compatible / chosen / aliases / memory / cpus / devices；`--check-platform` 对照现有 `platform.yml`，`--emit-platform --base` 生成/刷新平台（写盘前按 platform schema 校验）
 - **RK3568 真机 bring-up**：`osa run --system rk3568-z96a` 构建 `firmware.bin`（`boot-rk3568` + UART2 + GICv3 + timer PPI 27 + eMMC SDHCI），通过 U-Boot `loady 0x40000000` + `go` 启动；尚未做真机串口验证
 - **1 条链路**：`init → build → verify → status → hint → diff → explain`
-- **compose**：校验 + plan + lock；`--build` 产出 sim bundle（每组件 default 实现）
+- **compose**：校验 + plan + lock；`--build` 按 `family.build.kind` 产出 sim bundle、UEFI boot image 或 ARM64 firmware image
 
 安装：
 

@@ -1,0 +1,91 @@
+# raspi5-microkernel
+
+在 `raspi5-qemu` 平台上运行的最小 ARM64 微内核。它和 `raspi5-qemu` 共用平台、UART、GICv2、timer 和 QEMU virt 启动链，但 family 是 `microkernel`，控制台/时钟/init 都在 EL0。
+
+## 跑起来
+
+```bash
+osa run --system raspi5-microkernel
+```
+
+产物：
+
+```text
+out/raspi5-microkernel/0.1.0/qemu/image/firmware.elf
+out/raspi5-microkernel/0.1.0/qemu/image/firmware.bin
+out/raspi5-microkernel/0.1.0/qemu/image/run-qemu.sh
+```
+
+预期串口：
+
+```text
+[oa] microkernel: boot
+[oa] microkernel: task console pid=1
+[oa] microkernel: task clock pid=2
+[oa] microkernel: task init pid=3
+[oa] microkernel: task worker pid=4
+[oa] microkernel: ipc ready, entering user mode
+[console] microkernel console online
+[clock] microkernel clock online
+[init] microkernel service manager
+[init] console ipc online
+[worker] microkernel client online
+[worker] client exiting
+[oa] task exit pid=4 code=0
+[init] clock ticks 1
+[init] clock sleep ok
+[init] ipc call/reply ok
+[init] init exiting
+[oa] task exit pid=3 code=0
+[oa] microkernel: all clients done
+```
+
+## 结构
+
+```text
+kernel-microkernel (EL1)
+  ├─ 任务/地址空间：process + aspace-arm64 + loader-elf
+  ├─ 定时抢占：timer + timer-arm-generic + gic-v2
+  ├─ 同步 IPC：call / recv / reply + 端点能力位
+  └─ 启动 4 个 EL0 任务
+       ├─ console  端点 1，拥有 debug 输出能力
+       ├─ clock    端点 2，拥有 clock_get 能力
+       ├─ init     持有 console/clock 能力，发起 IPC
+       └─ worker   持有 console 能力，独立客户端
+```
+
+内核只保留：
+
+- EL0 任务与内核栈、trap frame
+- per-process TTBR0 地址空间
+- timer IRQ 抢占和 round-robin 切换
+- 端点消息路由、阻塞/唤醒、能力检查
+- 启动时把 4 个嵌入式 ELF 加载进独立地址空间
+
+用户态提供：
+
+- `mkuser`：IPC call/recv/reply、console RPC、clock RPC、yield/exit
+- `mk-console`：从 IPC 端点收写请求，调用内核 debug 能力输出
+- `mk-clock`：提供 tick 查询和 sleep
+- `mk-init`：服务编排 demo，只通过 IPC 调用服务
+- `mk-worker`：独立客户端任务
+
+## 能力边界
+
+v0.1 是 bring-up 版本，能力表是内核启动时写死的 bootstrap 策略：
+
+| 任务 | 能力 |
+|---|---|
+| console | debug 输出、console 端点 |
+| clock | clock_get、clock 端点、console 端点（用于启动日志） |
+| init | console + clock 端点 |
+| worker | console 端点 |
+
+还没有实现的能力：
+
+- 用户态驱动通过 MMIO/IRQ 能力访问真实设备（console 仍走内核 debug syscall）
+- 能力派生/撤销、共享内存、异步 notification
+- 多端点队列、优先级继承
+- 多核 SMP、用户态 elf 动态加载
+
+这些是后续 microkernel 阶段，不阻塞当前“内核 + 用户态服务 + IPC”的闭环。

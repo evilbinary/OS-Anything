@@ -6,6 +6,10 @@
 目标架构：x86_64 → arm64 → riscv64
 语言：C11 + 少量汇编
 
+> 当前可运行实现：ARM64 QEMU virt 的 `kernel-microkernel` + EL0 console/clock/init/worker，
+> profile 见 `profiles/raspi5-microkernel/`。它先实现任务/地址空间/IPC/定时抢占，
+> 能力表是启动时写死的 bootstrap 策略；用户态驱动、能力派生/撤销和 SMP 仍在后续阶段。
+
 ---
 
 ## 1. 范围与原则

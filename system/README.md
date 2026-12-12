@@ -10,7 +10,7 @@
 |---|---|---|---|---|
 | `sim` | 进程级 | `sim-bundle` | dispatcher | stable |
 | `unikernel` | 链接级 | `boot-image` | function-call | experimental |
-| `microkernel` | 服务级 | `boot-image` | ipc | experimental |
+| `microkernel` | 服务级 | `firmware-image` | ipc | experimental |
 | `monolithic` | 内核内 | `boot-image` | function-call | planned |
 | `exokernel` | 库级 | `boot-image` | library | planned |
 | `rtos` | 静态任务 | `boot-image` | function-call | planned |

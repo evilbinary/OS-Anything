@@ -1,0 +1,73 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-12
+
+apiVersion: osa/v0
+kind: System
+metadata:
+  name: raspi5-microkernel
+  version: 0.1.0
+  channel: edge
+  description: Raspberry Pi 5 风格 QEMU virt 上的 ARM64 微内核：特权内核只做任务/地址空间/IPC/定时抢占，console/clock/init 是 EL0 服务。
+  author: "evilbinary <rootntsd@gmail.com>"
+  license: Apache-2.0
+
+family: microkernel@0.1
+target: qemu
+platform: raspi5-qemu
+toolchain: aarch64-none-elf
+
+verify:
+  kind: image
+  timeout: 20
+  expect:
+    - "[oa] microkernel: boot"
+    - "[console] microkernel console online"
+    - "[clock] microkernel clock online"
+    - "[init] microkernel service manager"
+    - "[init] clock ticks"
+    - "[init] clock sleep ok"
+    - "[init] ipc call/reply ok"
+    - "[worker] microkernel client online"
+    - "[oa] microkernel: all clients done"
+
+components:
+  kernel: kernel-microkernel@0.1.0
+  cpu: cpu@0.1.0
+  serial: uart-pl011@0.1.0
+  pmm: pmm@0.1.0
+  mmu: mmu-arm64@0.1.0
+  aspace: aspace-arm64@0.1.0
+  loader: loader-elf@0.1.0
+  process: process@0.1.0
+  syscall: syscall@0.1.0
+  exception: exception-arm64@0.1.0
+  irq: irq@0.1.0
+  intc: gic-v2@0.1.0
+  timer: timer@0.1.0
+  timerh: timer-arm-generic@0.1.0
+
+policy:
+  network: deny
+
+build:
+  reproducible: true
+  embed_all_users: true
+  user_crt0: components/user/userlib/crt0.S
+  user_ld: components/user/userlib/user.ld
+  user_include: [components/user/mkuser/include]
+  user_libs: [mkuser]
+  user_apps:
+    - { id: mk-console, source: components/user/mk-console/src/main.c }
+    - { id: mk-clock, source: components/user/mk-clock/src/main.c }
+    - { id: mk-init, source: components/user/mk-init/src/main.c }
+    - { id: mk-worker, source: components/user/mk-worker/src/main.c }
+
+run:
+  machine: "virt,gic-version=2"
+  cpu: cortex-a53
+  memory: 1G
+  kernel: firmware.elf
+  serial: stdio
+  display: none

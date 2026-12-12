@@ -58,6 +58,10 @@ def _split_ref(ref: str) -> str:
     return ref.split("@", 1)[0].rstrip("/").rsplit("/", 1)[-1]
 
 
+def _symbol_name(text: str) -> str:
+    return "".join(ch if ch.isalnum() else "_" for ch in text)
+
+
 def _which(env: dict, name: str) -> str | None:
     found = shutil.which(name, path=env.get("PATH", ""))
     if found:
@@ -508,9 +512,16 @@ def build(
                 {"id": "init", "source": build_cfg["user_init"], "embed": True}
             )
 
-    embed_name = next((spec["id"] for spec in user_specs if spec["embed"]), None)
-    if embed_name is None and user_specs:
-        embed_name = "init" if any(spec["id"] == "init" for spec in user_specs) else user_specs[0]["id"]
+    embed_all = bool(build_cfg.get("embed_all_users"))
+    embed_name = None
+    if not embed_all:
+        embed_name = next((spec["id"] for spec in user_specs if spec["embed"]), None)
+        if embed_name is None and user_specs:
+            embed_name = (
+                "init"
+                if any(spec["id"] == "init" for spec in user_specs)
+                else user_specs[0]["id"]
+            )
 
     crt0_obj = None
     user_crt0 = build_cfg.get("user_crt0")
@@ -571,9 +582,14 @@ def build(
 
         data = user_elf.read_bytes()
         user_images[name] = data
-        if name == embed_name:
+        if embed_all or name == embed_name:
             user_c = build_dir / f"user-{name}_elf.c"
-            _write_user_elf_c(user_c, "oa_init_elf", data)
+            symbol = (
+                f"oa_user_{_symbol_name(name)}_elf"
+                if embed_all
+                else "oa_init_elf"
+            )
+            _write_user_elf_c(user_c, symbol, data)
             sources.append(user_c)
 
     _report(progress, 10, "编译内核组件")
