@@ -1,0 +1,38 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-12
+
+apiVersion: osa/v0
+kind: Component
+id: sdhci-rk3568
+role: driver
+version: 0.1.0
+status: experimental
+description: "RK3568 eMMC DWCMSHC @ 0xfe310000，SDHCI PIO 单扇区读写，提供 block.v1；参照 YiYiYa 的 rk3568.c。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [metal]
+toolchains: [aarch64-none-elf]
+
+provides: [block.v1]
+requires: [cpu.v1]
+
+architectures: [arm64]
+
+protocol: block
+matches:
+  - "mmio:0xfe310000"
+  - "dt:arasan,sdhci-5.1"
+
+resources:
+  mmio: true
+  irq: 0
+  dma: false
+
+implementations:
+  default:
+    source: src/sdhci_rk3568.c
+    description: RK3568 DWCMSHC eMMC PIO 块设备
+

@@ -32,7 +32,8 @@ devices:
     driver: gic-v3
     note: "GICv3 distributor；GICR 在 0xfd460000，每核 0x20000"
   - match: "mmio:0xfe310000"
-    note: "eMMC 5.1（sdhci）"
+    driver: sdhci-rk3568
+    note: "eMMC 5.1（sdhci），SDHCI PIO 单扇区"
   - match: "mmio:0xfe2b0000"
     note: "SD 卡（sdmmc0）"
   - match: "mmio:0xfe2c0000"

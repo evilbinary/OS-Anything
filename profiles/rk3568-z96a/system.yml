@@ -9,7 +9,7 @@ metadata:
   name: rk3568-z96a
   version: 0.1.0
   channel: edge
-  description: "Sunniwell Z96A RK3568 真机 bring-up：UART2 + GICv3 + generic timer PPI 27；U-Boot loady/go 启动，串口输出 tick。"
+  description: "Sunniwell Z96A RK3568 真机 bring-up：UART2 + GICv3 + generic timer PPI 27 + eMMC 读取；U-Boot loady/go 启动，串口输出 tick。"
   author: "evilbinary <rootntsd@gmail.com>"
   license: Apache-2.0
 
@@ -28,6 +28,8 @@ verify:
     - "[oa] pmm ok"
     - "[oa] pmm alloc ok"
     - "[oa] mmu ok"
+    - "[oa] emmc capacity="
+    - "[oa] emmc read ok"
     - "[oa] timer irq 4 Hz"
     - "[oa] tick 4"
 
@@ -36,6 +38,7 @@ components:
   serial: uart-dw-apb@0.1.0
   pmm: pmm@0.1.0
   mmu: mmu-arm64@0.1.0
+  block: sdhci-rk3568@0.1.0
   exception: exception-arm64@0.1.0
   irq: irq@0.1.0
   intc: gic-v3@0.1.0

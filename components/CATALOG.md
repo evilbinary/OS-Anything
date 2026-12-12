@@ -12,7 +12,7 @@
 | `components/runtime/` | 6 | `runtime-c` / `loader-elf` / `context-x86` / `context-arm64` / `context-riscv64` / `context-armv7m` |
 | `components/core/` | 4 | `sched` / `sched-rust` / `paging` / `paging-rust` |
 | `components/services/` | 27 | init、vfs、oafs、fat32、ext2、net、ai、posix-core 等系统服务 |
-| `components/drivers/` | 17 | virtio、nvme、ahci、e1000、gic-v2、uart-pl011、timer-arm-generic 等驱动 |
+| `components/drivers/` | 21 | virtio、nvme、ahci、e1000、gic-v2/gic-v3、uart-pl011/dw-apb、timer-arm-generic、sdhci-rk3568 等驱动 |
 | `components/user/` | 8 | `userlib`（EL0 syscall/libc）/ `sh`（交互 shell）/ `args`（argv/envp 测试）/ `hello`（文件系统 demo）/ `echo` / `cat` / `forktest` / `xiaoai`（LX04 助手 demo） |
 
 ## `kernel/` 与 `core/` 的边界
@@ -108,11 +108,15 @@ timer.timer_tick()
 | `ps2` | input | `input.v1` | `acpi:PNP0303` |
 | `usb-hid` | input | `input.v1` | `usb:hid` |
 | `mmc` | block | `block.v1` | `dt:mmc` |
+| `sdhci-rk3568` | block | `block.v1` | `mmio:0xfe310000` / `dt:arasan,sdhci-5.1` |
 | `usart-stm32` | serial | `console.v1` | `mmio:0x40004400` |
 | `gpio-stm32` | platform | `gpio.v1` | `mmio:0x40020000` |
 | `gic-v2` | platform | `irq-controller.v1` | `mmio:0x08000000` |
+| `gic-v3` | platform | `irq-controller.v1` | `mmio:0xfd400000` / `dt:arm,gic-v3` |
 | `uart-pl011` | platform | `serial.v1` | `mmio:0x09000000` |
+| `uart-dw-apb` | serial | `serial.v1` | `mmio:0xfe660000` / `dt:snps,dw-apb-uart` |
 | `timer-arm-generic` | platform | - | `dt:arm,armv8-timer` |
+| `timer-arm-generic-rk3568` | platform | - | `dt:arm,armv8-timer` |
 
 ## 用户态（`components/user/`，role: runtime/app）
 

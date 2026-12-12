@@ -5,7 +5,7 @@ Sunniwell Z96A（RK3568B2 云笔电）的真机 bring-up profile。
 ## 当前状态
 
 > **镜像已构建，尚未在真机串口上验证。** 下面是最小 bring-up 镜像的加载步骤；
-> 第一次上机请先只验证串口 + tick，不要写 eMMC。
+> 第一次上机请先验证串口 + tick + eMMC 读取，不要写 eMMC。
 
 **可以构建**一个最小 metal 镜像：
 
@@ -27,6 +27,7 @@ out/rk3568-z96a/0.1.0/metal/image/LOAD.txt   # U-Boot 加载命令 + 预期输�
 - UART2 `0xfe660000`，1500000 8N1，保留 U-Boot 分频
 - GICv3（GICD `0xfd400000`，GICR `0xfd460000`）
 - ARM generic virtual timer，PPI 27
+- eMMC DWCMSHC `0xfe310000`，SDHCI PIO 单扇区；启动时读 EXT_CSD 容量并读扇区 0
 - PMM（`__kernel_end` 到 `0x48000000`）
 - MMU identity mapping，RK3568 外设区 `0xc0000000-0xffffffff` 映射为 Device
 
@@ -39,13 +40,15 @@ out/rk3568-z96a/0.1.0/metal/image/LOAD.txt   # U-Boot 加载命令 + 预期输�
 [oa] pmm ok, free pages=...
 [oa] pmm alloc ok
 [oa] mmu ok
+[oa] emmc capacity=...
+[oa] emmc read ok
 [oa] timer irq 4 Hz
 [oa] tick 4
 [oa] tick 8
 ...
 ```
 
-**还不是完整桌面/用户态系统**：没有 eMMC、进程、shell、eDP、音频、WiFi 驱动。
+**还不是完整桌面/用户态系统**：eMMC 已能初始化和读取，但还没有进程、shell、eDP、音频、WiFi 驱动。
 
 ## 在真机上加载
 
@@ -91,10 +94,9 @@ go 0x40000000
 
 ## 下一步
 
-1. 用 U-Boot/YMODEM 验证最小串口 + tick
-2. 把 `sdhci-rk3568`（YiYiYa `duck/modules/mmc/rk3568.c`）接成 `block.v1`
-3. 接 `vfs`/`ext2`，把 shell 跑起来
-4. 接 eDP（YiYiYa `duck/modules/gpu/rk3568.c`）、USB HID、RK817、WiFi/BT
+1. 用 U-Boot/YMODEM 验证串口 + tick + eMMC 读取
+2. 接 `vfs`/`ext2`，把 shell 跑起来
+3. 接 eDP（YiYiYa `duck/modules/gpu/rk3568.c`）、USB HID、RK817、WiFi/BT
 
 ## 相关文件
 
@@ -104,4 +106,5 @@ go 0x40000000
 - `components/drivers/uart-dw-apb/`
 - `components/drivers/gic-v3/`
 - `components/drivers/timer-arm-generic-rk3568/`
+- `components/drivers/sdhci-rk3568/`
 - `system/families/baremetal/templates/main-rk3568.c`

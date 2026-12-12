@@ -150,7 +150,8 @@ devices:
     driver: uart-dw-apb
   - match: "mmio:0xfd400000"   # GICv3 distributor
     driver: gic-v3
-  - match: "mmio:0xfe310000"   # eMMC（待接入）
+  - match: "mmio:0xfe310000"   # eMMC
+    driver: sdhci-rk3568
   - match: "mmio:0xfe2c0000"   # SDIO WiFi（待接入）
   - match: "mmio:0xfe0c0000"   # eDP（待接入）
 ```
@@ -185,11 +186,13 @@ out/rk3568-z96a/0.1.0/metal/image/firmware.bin
 [oa] pmm ok, free pages=...
 [oa] pmm alloc ok
 [oa] mmu ok
+[oa] emmc capacity=...
+[oa] emmc read ok
 [oa] timer irq 4 Hz
 [oa] tick 4
 ```
 
-仍然缺：eMMC/文件系统、进程和 shell、eDP/HDMI、USB、RK817、WiFi/BT。
+仍然缺：文件系统/vfs、进程和 shell、eDP/HDMI、USB、RK817、WiFi/BT。
 这些不会阻塞第一阶段“串口 + tick”的真机验证。加载步骤见
 `profiles/rk3568-z96a/README.md`。
 
@@ -206,7 +209,7 @@ out/rk3568-z96a/0.1.0/metal/image/firmware.bin
 | 调试串口 UART2 | `serial.v1` | 已实现 `uart-dw-apb`（16550 兼容） | `duck/platform/rk3568/init.c` 的 `uart_init/send/receive`，`duck/modules/serial/16450.c` |
 | 中断控制器 | `irq-controller.v1` | 已实现 `gic-v3` | `duck/libs/include/archcommon/gic3.h`、`libs/libarchcommon/arm64/gic3.c`、`duck/platform/rk3568/init.c` |
 | 定时器 PPI 27 | `timer.v1` | 已实现 `timer-arm-generic-rk3568`（CNTV + PPI 27） | `duck/platform/rk3568/init.c` 的 `timer_init` |
-| eMMC / SD / SDIO | `block.v1` | 新增 `sdhci-rk3568` / DWCMSHC | `duck/modules/mmc/rk3568.c`、`sdhci.h` |
+| eMMC / SD / SDIO | `block.v1` | 已实现 `sdhci-rk3568`（DWCMSHC/PIO） | `duck/modules/mmc/rk3568.c`、`sdhci.h` |
 | eDP / VOP2 | `display.v1` | 新增 `vop2-rk3568` + `edp-rk3568` | `duck/modules/gpu/rk3568.c`（内置屏已点亮） |
 | HDMI | `display.v1` | 新增 `hdmi-rk3568` | 先从 YiYiYa/内核 DRM 的 rockchip HDMI 驱动对照 |
 | RK817 PMIC/codec | `i2c.v1` / `audio.v1` | 新增 `i2c-rk3x`、`rk817` | `duck/modules/i2c/rk3568.c`、DTS 的 `&i2c0/pmic@20` |
@@ -224,7 +227,7 @@ out/rk3568-z96a/0.1.0/metal/image/firmware.bin
 1. ✅ `uart-dw-apb`：UART2 1500000 8N1 打印
 2. ✅ `gic-v3` + timer PPI 27：收中断、tick
 3. ✅ `boot-rk3568`：U-Boot payload、EL2/EL3 → EL1
-4. ⏳ `sdhci-rk3568`：读 eMMC，接 `block.v1`
+4. ✅ `sdhci-rk3568`：读 eMMC，接 `block.v1`
 5. ⏳ `vfs` + `ext2` + shell：用户态最小闭环
 6. ⏳ 显示/输入/音频/USB/WiFi：产品层
 
@@ -263,6 +266,8 @@ go 0x40000000
 [oa] pmm ok, free pages=...
 [oa] pmm alloc ok
 [oa] mmu ok
+[oa] emmc capacity=...
+[oa] emmc read ok
 [oa] timer irq 4 Hz
 [oa] tick 4
 ```
@@ -273,7 +278,7 @@ go 0x40000000
 2. 串口：macOS 需要 `IOSSIOSPEED` 才能设 1500000；普通 termios 最高 230400；
 3. OS-Anything 的 payload 链接在 `0x40000000`；YiYiYa 的旧内核链接在 `0x02080000`，两者是不同 load 地址；
 4. 写入 eMMC 前先确认 loader 模式，不要随手整盘 `wl 0x0`；
-5. 先验证 UART + tick，再谈 eMMC/显示/音频/USB。
+5. 先验证 UART + tick + eMMC 读取，再谈文件系统/显示/音频/USB。
 
 OS-Anything 要做的是把这些能力拆成 family 可组合的 components，而不是把 YiYiYa 的 monolith 直接复制进来。
 
@@ -295,7 +300,7 @@ OS-Anything 要做的是把这些能力拆成 family 可组合的 components，�
 4. 缺组件时先找本机参考（如 YiYiYa）和 Linux 驱动，列清楚“接口/缺口/参考文件”；
    不要为了 compose 通过而伪造 driver。
 5. 先生成 design platform；最小闭环（boot/serial/interrupt/timer）齐了就先建
-   `target: metal` 的 bring-up profile，再逐步补 eMMC/显示等。
+   `target: metal` 的 bring-up profile，再逐步补文件系统/显示等。
 6. 验证：osa validate platform → osa plan profile → `osa run --system <name>`
    构建 → U-Boot `loady`/`go` → 串口证据。
 7. 汇报：提取到的硬件、已实现/缺口、参考实现、真机风险和加载地址。
@@ -324,6 +329,7 @@ OS-Anything 要做的是把这些能力拆成 family 可组合的 components，�
 - `components/drivers/uart-dw-apb/`
 - `components/drivers/gic-v3/`
 - `components/drivers/timer-arm-generic-rk3568/`
+- `components/drivers/sdhci-rk3568/`
 - `system/families/baremetal/templates/main-rk3568.c`
 - `harness/osa/dts.py`（DTS/DTB 摘要）
 - `examples/06-product-to-os/README.md`（产品名 → OS 的上一个场景）

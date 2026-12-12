@@ -18,6 +18,7 @@
 #include "mmu.h"
 #include "timer.h"
 #include "timer_arm_generic.h"
+#include "block.h"
 
 extern char __kernel_end[];
 
@@ -88,6 +89,18 @@ void kernel_main(void) {
         halt("mmu init failed");
     }
     serial_puts("[oa] mmu ok\n");
+
+    if (block_init() != 0) {
+        halt("emmc init failed");
+    }
+    serial_puts("[oa] emmc capacity=");
+    serial_putu(block_capacity());
+    serial_putc('\n');
+    unsigned char sector[512] __attribute__((aligned(16)));
+    if (block_read(0, 1, sector) != 0) {
+        halt("emmc read failed");
+    }
+    serial_puts("[oa] emmc read ok\n");
 
     timer_init(4);
     timer_set_handler(on_tick, 0);
