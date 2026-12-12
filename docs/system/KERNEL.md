@@ -7,7 +7,7 @@
 语言：C11 + 少量汇编
 
 > 当前可运行实现：ARM64 QEMU virt 的 `microkernel` + 独立 `ipc` 组件 +
-> EL0 console/clock/init/worker，profile 见 `profiles/raspi5-microkernel/`。
+> EL0 console/clock/init/worker/shell，profile 见 `profiles/raspi5-microkernel/`。
 > 内核只做任务/地址空间/定时抢占，IPC 由 `ipc.v1` 的 provider 提供，后续可以替换；
 > 能力表是启动时写死的 bootstrap 策略；用户态驱动、能力派生/撤销和 SMP 仍在后续阶段。
 

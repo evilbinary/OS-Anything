@@ -22,7 +22,11 @@ int main(void) {
     }
 
     mk_console_puts("[init] ipc call/reply ok\n");
-    mk_console_puts("[init] init exiting\n");
+    mk_console_puts("[init] starting shell\n");
+    mk_msg_t msg;
+    memset(&msg, 0, sizeof(msg));
+    msg.label = MK_OP_SHELL_START;
+    mk_ipc_call(MK_EP_SHELL, &msg);
     mk_exit(0);
     return 0;
 }

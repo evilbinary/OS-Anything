@@ -46,6 +46,10 @@ long mk_debug_write(const char *buf, unsigned long len) {
     return mk_syscall6(MK_SYS_DEBUG_WRITE, (long)buf, (long)len, 0, 0, 0, 0);
 }
 
+long mk_debug_read(char *ch) {
+    return mk_syscall6(MK_SYS_DEBUG_READ, (long)ch, 1, 0, 0, 0, 0);
+}
+
 long mk_ipc_call(int ep, mk_msg_t *msg) {
     long result;
     do {
@@ -67,6 +71,10 @@ long mk_ipc_reply(mk_msg_t *msg) {
 
 long mk_clock_get(void) {
     return mk_syscall6(MK_SYS_CLOCK_GET, 0, 0, 0, 0, 0, 0);
+}
+
+long mk_task_info(char *buf, unsigned long len) {
+    return mk_syscall6(MK_SYS_TASK_INFO, (long)buf, (long)len, 0, 0, 0, 0);
 }
 
 void mk_yield(void) {
@@ -114,6 +122,26 @@ long mk_console_write(const char *text, unsigned long len) {
 
 long mk_console_puts(const char *text) {
     return mk_console_write(text, mk_strlen(text));
+}
+
+long mk_console_readline(char *buf, unsigned long max) {
+    mk_msg_t msg;
+    memset(&msg, 0, sizeof(msg));
+    msg.label = MK_OP_CONSOLE_READ;
+    msg.words[0] = max;
+    long rc = mk_ipc_call(MK_EP_CONSOLE, &msg);
+    if (rc < 0) {
+        return rc;
+    }
+    unsigned long len = msg.words[0];
+    if (len > max) {
+        len = max;
+    }
+    if (len > MK_CHUNK) {
+        len = MK_CHUNK;
+    }
+    memcpy(buf, &msg.words[1], len);
+    return (long)len;
 }
 
 void mk_print_u(unsigned long value) {

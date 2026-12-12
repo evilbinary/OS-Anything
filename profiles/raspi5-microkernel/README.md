@@ -1,11 +1,34 @@
 # raspi5-microkernel
 
-在 `raspi5-qemu` 平台上运行的最小 ARM64 微内核。它和 `raspi5-qemu` 共用平台、UART、GICv2、timer 和 QEMU virt 启动链，但 family 是 `microkernel`，控制台/时钟/init 都在 EL0。
+在 `raspi5-qemu` 平台上运行的最小 ARM64 微内核。它和 `raspi5-qemu` 共用平台、UART、GICv2、timer 和 QEMU virt 启动链，但 family 是 `microkernel`，控制台/时钟/init/shell 都在 EL0。
 
 ## 跑起来
 
 ```bash
 osa run --system raspi5-microkernel
+```
+
+交互式进入 shell：
+
+```bash
+osa run --system raspi5-microkernel --interactive
+```
+
+或直接运行生成的脚本：
+
+```bash
+sh out/raspi5-microkernel/0.1.0/qemu/image/run-qemu.sh
+```
+
+shell 支持：
+
+```text
+help
+echo <text>
+ticks
+sleep <ms>
+ps
+exit
 ```
 
 产物：
@@ -24,6 +47,7 @@ out/raspi5-microkernel/0.1.0/qemu/image/run-qemu.sh
 [oa] microkernel: task clock pid=2
 [oa] microkernel: task init pid=3
 [oa] microkernel: task worker pid=4
+[oa] microkernel: task shell pid=5
 [oa] microkernel: ipc ready, entering user mode
 [console] microkernel console online
 [clock] microkernel clock online
@@ -35,9 +59,18 @@ out/raspi5-microkernel/0.1.0/qemu/image/run-qemu.sh
 [init] clock ticks 1
 [init] clock sleep ok
 [init] ipc call/reply ok
-[init] init exiting
+[init] starting shell
 [oa] task exit pid=3 code=0
-[oa] microkernel: all clients done
+[shell] microkernel shell
+[shell] commands: help, echo, ticks, sleep, ps, exit
+[shell] echo: microkernel shell
+[shell] ticks: 16
+[shell] ps:
+pid=1 state=blocked
+pid=2 state=blocked
+pid=5 state=runnable
+[shell] ready
+oa>
 ```
 
 ## 结构
@@ -47,11 +80,12 @@ microkernel (EL1)
   ├─ 任务/地址空间：process + aspace-arm64 + loader-elf
   ├─ 定时抢占：timer + timer-arm-generic + gic-v2
   ├─ IPC：独立的 ipc 组件（ipc.v1）
-  └─ 启动 4 个 EL0 任务
-       ├─ console  端点 1，拥有 debug 输出能力
+  └─ 启动 5 个 EL0 任务
+       ├─ console  端点 1，拥有 debug 读写能力
        ├─ clock    端点 2，拥有 clock_get 能力
-       ├─ init     持有 console/clock 能力，发起 IPC
-       └─ worker   持有 console 能力，独立客户端
+       ├─ init     持有 console/clock/shell 能力，发起 IPC
+       ├─ worker   持有 console 能力，独立客户端
+       └─ shell    端点 3，持有 console/clock 能力，交互式命令行
 ```
 
 内核只保留：
@@ -59,7 +93,7 @@ microkernel (EL1)
 - EL0 任务与内核栈、trap frame
 - per-process TTBR0 地址空间
 - timer IRQ 抢占和 round-robin 切换
-- 启动时把 4 个嵌入式 ELF 加载进独立地址空间
+- 启动时把 5 个嵌入式 ELF 加载进独立地址空间
 
 `ipc` 是独立组件：
 
@@ -71,10 +105,11 @@ microkernel (EL1)
 用户态提供：
 
 - `mkuser`：IPC call/recv/reply、console RPC、clock RPC、yield/exit
-- `mk-console`：从 IPC 端点收写请求，调用内核 debug 能力输出
+- `mk-console`：从 IPC 端点收写/读请求，调用内核 debug 能力输出和读取 UART
 - `mk-clock`：提供 tick 查询和 sleep
-- `mk-init`：服务编排 demo，只通过 IPC 调用服务
+- `mk-init`：服务编排 demo，最后通过 IPC 启动 shell
 - `mk-worker`：独立客户端任务
+- `mk-shell`：交互 shell，支持 `help/echo/ticks/sleep/ps/exit`；输入通过 console IPC 读取
 
 ## 能力边界
 
@@ -82,10 +117,11 @@ v0.1 是 bring-up 版本，能力表是内核启动时写死的 bootstrap 策略
 
 | 任务 | 能力 |
 |---|---|
-| console | debug 输出、console 端点 |
+| console | debug 读写、console 端点 |
 | clock | clock_get、clock 端点、console 端点（用于启动日志） |
-| init | console + clock 端点 |
+| init | console + clock + shell 端点 |
 | worker | console 端点 |
+| shell | console + clock + shell 端点 |
 
 还没有实现的能力：
 

@@ -29,8 +29,15 @@ verify:
     - "[init] clock ticks"
     - "[init] clock sleep ok"
     - "[init] ipc call/reply ok"
+    - "[init] starting shell"
     - "[worker] microkernel client online"
-    - "[oa] microkernel: all clients done"
+    - "[shell] microkernel shell"
+    - "[shell] commands: help, echo, ticks, sleep, ps, exit"
+    - "[shell] echo: microkernel shell"
+    - "[shell] ticks:"
+    - "[shell] ps:"
+    - "[shell] ready"
+    - "oa> "
 
 components:
   kernel: microkernel@0.1.0
@@ -65,6 +72,7 @@ build:
     - { id: mk-clock, source: components/user/mk-clock/src/main.c }
     - { id: mk-init, source: components/user/mk-init/src/main.c }
     - { id: mk-worker, source: components/user/mk-worker/src/main.c }
+    - { id: mk-shell, source: components/user/mk-shell/src/main.c }
 
 run:
   machine: "virt,gic-version=2"

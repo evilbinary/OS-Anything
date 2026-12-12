@@ -42,6 +42,8 @@ extern const unsigned char oa_user_mk_init_elf[];
 extern const unsigned long oa_user_mk_init_elf_size;
 extern const unsigned char oa_user_mk_worker_elf[];
 extern const unsigned long oa_user_mk_worker_elf_size;
+extern const unsigned char oa_user_mk_shell_elf[];
+extern const unsigned long oa_user_mk_shell_elf_size;
 
 static unsigned long g_caps[OA_MK_TASKS];
 
@@ -102,6 +104,97 @@ static long sys_debug_write(long ptr, long len, long a2, long a3, long a4,
         serial_putc(((const char *)ptr)[i]);
     }
     return len;
+}
+
+static long sys_debug_read(long ptr, long len, long a2, long a3, long a4,
+                           long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = process_current();
+    if (!has_cap(pid, MK_CAP_DEBUG)) {
+        return -1;
+    }
+    if (len <= 0 || len > 16 ||
+        !user_range_ok((const void *)ptr, (unsigned long)len)) {
+        return -22;
+    }
+    int c = serial_getc();
+    if (c < 0) {
+        return 0;
+    }
+    ((char *)ptr)[0] = (char)c;
+    return 1;
+}
+
+static int append_str(char *buf, int pos, int max, const char *text) {
+    while (*text && pos < max) {
+        buf[pos++] = *text++;
+    }
+    return pos;
+}
+
+static int append_num(char *buf, int pos, int max, unsigned long value) {
+    char tmp[20];
+    int n = 0;
+    if (value == 0) {
+        tmp[n++] = '0';
+    }
+    while (value > 0) {
+        tmp[n++] = (char)('0' + (value % 10));
+        value /= 10;
+    }
+    while (n > 0 && pos < max) {
+        buf[pos++] = tmp[--n];
+    }
+    return pos;
+}
+
+static const char *process_state_name(int state) {
+    if (state == 1) {
+        return "runnable";
+    }
+    if (state == 2) {
+        return "blocked";
+    }
+    if (state == 3) {
+        return "dead";
+    }
+    return "unknown";
+}
+
+static long sys_task_info(long ptr, long len, long a2, long a3, long a4,
+                          long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    if (len <= 0 || len > 512 ||
+        !user_range_ok((const void *)ptr, (unsigned long)len)) {
+        return -22;
+    }
+    char out[256];
+    int pos = 0;
+    for (int pid = 1; pid < OA_MK_TASKS; pid++) {
+        oa_process_info_t info;
+        if (process_info(pid, &info) != 0) {
+            continue;
+        }
+        pos = append_str(out, pos, (int)sizeof(out), "pid=");
+        pos = append_num(out, pos, (int)sizeof(out), (unsigned long)pid);
+        pos = append_str(out, pos, (int)sizeof(out), " state=");
+        pos = append_str(out, pos, (int)sizeof(out),
+                         process_state_name(info.state));
+        pos = append_str(out, pos, (int)sizeof(out), "\n");
+    }
+    if (pos > len) {
+        pos = (int)len;
+    }
+    if (copy_to_user((void *)ptr, out, (unsigned long)pos) != 0) {
+        return -22;
+    }
+    return pos;
 }
 
 static long sys_ipc_call(long ep, long msg_ptr, long a2, long a3, long a4,
@@ -299,10 +392,12 @@ void kernel_main(const oa_boot_info_t *boot) {
     ipc_init();
 
     syscall_register(MK_SYS_DEBUG_WRITE, sys_debug_write);
+    syscall_register(MK_SYS_DEBUG_READ, sys_debug_read);
     syscall_register(MK_SYS_IPC_RECV, sys_ipc_recv);
     syscall_register(MK_SYS_IPC_REPLY, sys_ipc_reply);
     syscall_register(MK_SYS_IPC_CALL, sys_ipc_call);
     syscall_register(MK_SYS_CLOCK_GET, sys_clock_get);
+    syscall_register(MK_SYS_TASK_INFO, sys_task_info);
     syscall_register(MK_SYS_YIELD, sys_yield);
     syscall_register(MK_SYS_EXIT, sys_exit);
     syscall_register(60, sys_exit);
@@ -319,15 +414,23 @@ void kernel_main(const oa_boot_info_t *boot) {
     int worker_pid = start_image(oa_user_mk_worker_elf,
                                  oa_user_mk_worker_elf_size,
                                  "worker");
+    int shell_pid = start_image(oa_user_mk_shell_elf,
+                                oa_user_mk_shell_elf_size,
+                                "shell");
 
     ipc_create(MK_EP_CONSOLE, console_pid);
     ipc_create(MK_EP_CLOCK, clock_pid);
+    ipc_create(MK_EP_SHELL, shell_pid);
     ipc_grant(console_pid, MK_EP_CONSOLE);
     ipc_grant(clock_pid, MK_EP_CLOCK);
     ipc_grant(clock_pid, MK_EP_CONSOLE);
     ipc_grant(init_pid, MK_EP_CONSOLE);
     ipc_grant(init_pid, MK_EP_CLOCK);
+    ipc_grant(init_pid, MK_EP_SHELL);
     ipc_grant(worker_pid, MK_EP_CONSOLE);
+    ipc_grant(shell_pid, MK_EP_CONSOLE);
+    ipc_grant(shell_pid, MK_EP_CLOCK);
+    ipc_grant(shell_pid, MK_EP_SHELL);
     g_caps[console_pid] = MK_CAP_DEBUG;
     g_caps[clock_pid] = MK_CAP_CLOCK;
 
