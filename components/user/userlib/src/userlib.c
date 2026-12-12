@@ -85,6 +85,14 @@ long oa_kill(long pid, long sig) {
     return oa_syscall3(OA_SYS_KILL, pid, sig, 0);
 }
 
+long oa_dup(int fd) {
+    return oa_syscall(OA_SYS_DUP, fd);
+}
+
+long oa_dup2(int oldfd, int newfd) {
+    return oa_syscall3(OA_SYS_DUP2, oldfd, newfd, 0);
+}
+
 void oa_puts(const char *s) {
     oa_write(1, s, oa_strlen(s));
 }

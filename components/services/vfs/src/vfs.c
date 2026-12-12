@@ -12,10 +12,7 @@
 #include "ext2.h"
 
 #define OA_VFS_MAX_NODES 24
-#define OA_VFS_MAX_FDS 16
 #define OA_VFS_MAX_PROC 8
-#define OA_VFS_FD_FIRST 3
-#define OA_VFS_NAME_MAX 31
 #define OA_VFS_FILE_MAX 1024
 #define OA_VFS_PATH_MAX 160
 
@@ -1155,6 +1152,27 @@ int vfs_dup(int src_pid, int dst_pid, int fd) {
         }
     }
     return -24;
+}
+
+int vfs_dup2(int pid, int src, int dst) {
+    if (!valid_pid(pid) || src < OA_VFS_FD_FIRST || src >= OA_VFS_MAX_FDS ||
+        dst < OA_VFS_FD_FIRST || dst >= OA_VFS_MAX_FDS ||
+        !g_fds[pid][src].used) {
+        return -9;
+    }
+    if (src == dst) {
+        return dst;
+    }
+    if (g_fds[pid][dst].used) {
+        vfs_close(pid, dst);
+    }
+    g_fds[pid][dst] = g_fds[pid][src];
+    return dst;
+}
+
+int vfs_fd_valid(int pid, int fd) {
+    return valid_pid(pid) && fd >= OA_VFS_FD_FIRST && fd < OA_VFS_MAX_FDS &&
+           g_fds[pid][fd].used;
 }
 
 int vfs_copy_cwd(int src_pid, int dst_pid) {

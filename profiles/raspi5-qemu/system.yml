@@ -66,6 +66,8 @@ verify:
     - "fork orphan 6 ok"
     - "fork self-kill -9"
     - "fork sigpipe -13"
+    - "fork dup 4 dup-data"
+    - "fork dup2 dup2-ok"
     - "fork cwd /"
     - "fork wait 0"
     - "fork stress 8 ok"

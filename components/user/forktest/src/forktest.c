@@ -212,6 +212,46 @@ int main(int argc, char **argv, char **envp) {
     oa_puts("fork sigpipe ");
     oa_put_num(code);
     oa_puts("\n");
+    long dfd = oa_syscall3(OA_SYS_OPEN, (long)"/dup.txt",
+                           OA_O_CREAT | OA_O_TRUNC | OA_O_WRONLY, 0);
+    if (dfd >= 0) {
+        oa_syscall3(OA_SYS_WRITE, dfd, (long)"dup-data", 8);
+        oa_syscall(OA_SYS_CLOSE, dfd);
+    }
+    dfd = oa_syscall3(OA_SYS_OPEN, (long)"/dup.txt", OA_O_RDONLY, 0);
+    long dfd2 = oa_dup((int)dfd);
+    char dbuf[16];
+    long dn = oa_syscall3(OA_SYS_READ, dfd2, (long)dbuf, 8);
+    dbuf[dn > 0 ? dn : 0] = 0;
+    oa_syscall(OA_SYS_CLOSE, dfd);
+    oa_syscall(OA_SYS_CLOSE, dfd2);
+    oa_puts("fork dup ");
+    oa_put_num(dfd2);
+    oa_puts(" ");
+    oa_puts(dbuf);
+    oa_puts("\n");
+    dfd = oa_syscall3(OA_SYS_OPEN, (long)"/dup2.txt",
+                      OA_O_CREAT | OA_O_TRUNC | OA_O_WRONLY, 0);
+    pid = oa_fork();
+    if (pid < 0) {
+        oa_puts("fork dup2 test failed\n");
+        return 1;
+    }
+    if (pid == 0) {
+        oa_dup2((int)dfd, 1);
+        oa_syscall3(OA_SYS_WRITE, 1, (long)"dup2-ok", 7);
+        oa_syscall(OA_SYS_EXIT, 0);
+    }
+    oa_syscall(OA_SYS_WAIT, pid);
+    oa_syscall(OA_SYS_CLOSE, dfd);
+    dfd = oa_syscall3(OA_SYS_OPEN, (long)"/dup2.txt", OA_O_RDONLY, 0);
+    char dbuf2[16];
+    long dn2 = oa_syscall3(OA_SYS_READ, dfd, (long)dbuf2, 7);
+    dbuf2[dn2 > 0 ? dn2 : 0] = 0;
+    oa_syscall(OA_SYS_CLOSE, dfd);
+    oa_puts("fork dup2 ");
+    oa_puts(dbuf2);
+    oa_puts("\n");
     for (int round = 1; round <= 8; round++) {
         pid = oa_fork();
         if (pid < 0) {

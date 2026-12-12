@@ -36,6 +36,8 @@
 #define SYS_FORK 43
 #define SYS_MUNMAP 44
 #define SYS_KILL 45
+#define SYS_DUP 46
+#define SYS_DUP2 47
 #define SYS_EXIT 60
 
 extern int oa_kernel_spawn(const char *path, const char *const argv[], const char *const envp[]);
@@ -84,6 +86,7 @@ static oa_pipe_wait_t g_pipe_waits[OA_POSIX_PROC_MAX];
 
 static void pipe_service_readers(int pipe_index);
 static void pipe_service_writers(int pipe_index);
+static void pipe_close_fd(int pid, int fd);
 static void terminate_current(int status, const char *reason);
 static long pipe_block_current(void);
 
@@ -139,6 +142,29 @@ static int pipe_dup_fd(int dst_pid, int src_pid, int src) {
         g_pipes[fd->pipe].readers++;
     }
     return out;
+}
+
+static int pipe_dup2_fd(int pid, int src, int dst) {
+    int sslot = pipe_fd_slot(src);
+    int dslot = pipe_fd_slot(dst);
+    if (!valid_pipe_pid(pid) || sslot < 0 || dslot < 0 ||
+        !g_pipe_fds[pid][sslot].used) {
+        return -9;
+    }
+    if (sslot == dslot) {
+        return dst;
+    }
+    oa_pipe_fd_t saved = g_pipe_fds[pid][sslot];
+    if (g_pipe_fds[pid][dslot].used) {
+        pipe_close_fd(pid, dst);
+    }
+    g_pipe_fds[pid][dslot] = saved;
+    if (saved.write_end) {
+        g_pipes[saved.pipe].writers++;
+    } else {
+        g_pipes[saved.pipe].readers++;
+    }
+    return dst;
 }
 
 static long pipe_block_current(void) {
@@ -663,6 +689,64 @@ static long posix_mmap(long addr, long len, long prot, long flags, long fd, long
     return va ? (long)va : -1;
 }
 
+static long posix_dup(long oldfd, long a1, long a2, long a3, long a4, long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = process_current();
+    if (!valid_pipe_pid(pid)) {
+        return -9;
+    }
+    int fd = (int)oldfd;
+    if (pipe_fd_slot(fd) >= 0) {
+        return pipe_dup_fd(pid, pid, fd);
+    }
+    if (vfs_fd_valid(pid, fd)) {
+        return vfs_dup(pid, pid, fd);
+    }
+    return -9;
+}
+
+static long posix_dup2(long oldfd, long newfd, long a2, long a3, long a4, long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = process_current();
+    if (!valid_pipe_pid(pid)) {
+        return -9;
+    }
+    int src = (int)oldfd;
+    int dst = (int)newfd;
+    int sslot = pipe_fd_slot(src);
+    if (sslot >= 0) {
+        if (!g_pipe_fds[pid][sslot].used) {
+            return -9;
+        }
+    } else if (!vfs_fd_valid(pid, src)) {
+        return -9;
+    }
+    if (src == dst) {
+        return dst;
+    }
+    if (dst >= 0 && dst <= 2) {
+        g_redirect[pid][dst] = src;
+        return dst;
+    }
+    if (sslot >= 0) {
+        if (pipe_fd_slot(dst) < 0) {
+            return -9;
+        }
+        return pipe_dup2_fd(pid, src, dst);
+    }
+    if (dst < OA_VFS_FD_FIRST || dst >= OA_VFS_MAX_FDS) {
+        return -9;
+    }
+    return vfs_dup2(pid, src, dst);
+}
+
 static long posix_munmap(long addr, long len, long a2, long a3, long a4, long a5) {
     (void)a2;
     (void)a3;
@@ -986,6 +1070,8 @@ int posix_init(void) {
     syscall_register(SYS_FORK, posix_fork);
     syscall_register(SYS_MUNMAP, posix_munmap);
     syscall_register(SYS_KILL, posix_kill);
+    syscall_register(SYS_DUP, posix_dup);
+    syscall_register(SYS_DUP2, posix_dup2);
     syscall_register(SYS_EXIT, posix_exit);
     return 0;
 }

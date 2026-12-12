@@ -65,6 +65,31 @@ methods:
     output: i32
     side_effects: external
 
+  - name: posix_dup
+    summary: 复制 fd 到同类空闲槽位，返回新 fd。
+    inputs:
+      - { name: oldfd, type: fd }
+    output: i32
+    side_effects: external
+    invariants:
+      - 只支持 fd >= 3
+      - 文件 fd 复制为独立 offset；pipe fd 共享同一管道
+      - 返回最低空闲同类槽位
+    errors: [OA_EBADF, OA_ENOSPC]
+
+  - name: posix_dup2
+    summary: 把 oldfd 复制到 newfd；newfd 为 0–2 时通过 per-process 重定向映射。
+    inputs:
+      - { name: oldfd, type: fd }
+      - { name: newfd, type: fd }
+    output: i32
+    side_effects: external
+    invariants:
+      - 文件 fd 只能复制到文件 fd，pipe fd 只能复制到 pipe fd 或 0–2
+      - newfd 为 0–2 时更新重定向，不关闭原目标
+      - newfd 已打开且为同类 fd 时先关闭
+    errors: [OA_EBADF, OA_EINVAL]
+
   - name: posix_lseek
     summary: 调整 fd 偏移。whence 使用 SEEK_SET=0、SEEK_CUR=1、SEEK_END=2；目录 fd 支持 lseek(fd,0,SEEK_SET) 回卷。
     inputs:

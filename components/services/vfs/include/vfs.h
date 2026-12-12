@@ -12,6 +12,8 @@
 #define OA_VFS_TYPE_DIR 2
 
 #define OA_VFS_NAME_MAX 31
+#define OA_VFS_FD_FIRST 3
+#define OA_VFS_MAX_FDS 16
 
 #define OA_VFS_SEEK_SET 0
 #define OA_VFS_SEEK_CUR 1
@@ -43,6 +45,8 @@ long vfs_write(int pid, int fd, const void *buf, unsigned long len);
 long vfs_seek(int pid, int fd, long offset, int whence);
 int vfs_close(int pid, int fd);
 int vfs_dup(int src_pid, int dst_pid, int fd);
+int vfs_dup2(int pid, int src, int dst);
+int vfs_fd_valid(int pid, int fd);
 int vfs_copy_cwd(int src_pid, int dst_pid);
 int vfs_process_cleanup(int pid);
 long vfs_readdir(int pid, int fd, oa_vfs_dirent_t *out);

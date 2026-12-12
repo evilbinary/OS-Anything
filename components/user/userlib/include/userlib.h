@@ -28,6 +28,8 @@
 #define OA_SYS_FORK 43
 #define OA_SYS_MUNMAP 44
 #define OA_SYS_KILL 45
+#define OA_SYS_DUP 46
+#define OA_SYS_DUP2 47
 #define OA_SYS_EXIT 60
 
 #define OA_O_RDONLY 0
@@ -57,6 +59,8 @@ long oa_fork(void);
 long oa_mmap(unsigned long len);
 long oa_munmap(void *addr, unsigned long len);
 long oa_kill(long pid, long sig);
+long oa_dup(int fd);
+long oa_dup2(int oldfd, int newfd);
 void oa_puts(const char *s);
 void oa_put_num(long value);
 long oa_read_line(char *buf, int max);
