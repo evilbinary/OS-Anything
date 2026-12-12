@@ -87,6 +87,12 @@ methods:
     invariants:
       - 单调递增
 
+  - name: cpu_id
+    summary: 返回当前 CPU 的 Aff0 id。
+    inputs: []
+    output: i32
+    side_effects: none
+
 compatibility:
   abi: function-call
   languages: [c]

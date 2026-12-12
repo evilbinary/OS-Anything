@@ -262,6 +262,7 @@ static int run_external(char **argv, int in_fd, int out_fd, int err_fd, int back
         return 0;
     }
     if (background) {
+        (void)oa_setaffinity((int)pid, 1);
         long pids[1] = {pid};
         job_add(pids, 1);
         return 1;
@@ -372,6 +373,9 @@ static void run_pipeline(char **stages, int count, int background) {
     }
     if (pid_count > 0) {
         if (background) {
+            for (int i = 0; i < pid_count; i++) {
+                (void)oa_setaffinity((int)pids[i], 1);
+            }
             job_add(pids, pid_count);
         } else {
             for (int i = 0; i < pid_count; i++) {

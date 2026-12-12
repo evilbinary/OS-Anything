@@ -126,6 +126,14 @@ long oa_fstat(int fd, oa_stat_t *st) {
     return oa_syscall3(OA_SYS_FSTAT, fd, (long)st, 0);
 }
 
+long oa_getcpu(void) {
+    return oa_syscall(OA_SYS_GETCPU, 0);
+}
+
+long oa_setaffinity(int pid, int cpu) {
+    return oa_syscall3(OA_SYS_SETAFFINITY, pid, cpu, 0);
+}
+
 long oa_ps(char *buf, unsigned long len) {
     return oa_syscall3(OA_SYS_PS, (long)buf, (long)len, 0);
 }

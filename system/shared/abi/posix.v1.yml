@@ -168,6 +168,21 @@ methods:
     output: i32
     side_effects: none
 
+  - name: posix_getcpu
+    summary: 返回当前 CPU 的 Aff0 id。
+    inputs: []
+    output: i32
+    side_effects: none
+
+  - name: posix_setaffinity
+    summary: 设置进程允许运行的 CPU；pid=0 表示当前进程，cpu=-1 恢复默认 CPU0。
+    inputs:
+      - { name: pid, type: i32 }
+      - { name: cpu, type: i32 }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
   - name: posix_wait
     summary: 等待子进程退出，返回 exit code；pid=0 等任意子进程。
     inputs:

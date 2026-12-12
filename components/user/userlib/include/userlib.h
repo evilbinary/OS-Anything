@@ -21,6 +21,8 @@
 #define OA_SYS_RMDIR 14
 #define OA_SYS_CHDIR 15
 #define OA_SYS_GETCWD 16
+#define OA_SYS_GETCPU 57 /* 55/56 are kernel-owned poweroff/ps */
+#define OA_SYS_SETAFFINITY 58
 #define OA_SYS_GETPID 39
 #define OA_SYS_SPAWN 40
 #define OA_SYS_EXECVE 41
@@ -94,6 +96,8 @@ long oa_sigprocmask(int how, unsigned int mask);
 long oa_mprotect(void *addr, unsigned long len, int prot);
 long oa_msync(void *addr, unsigned long len);
 long oa_fstat(int fd, oa_stat_t *st);
+long oa_getcpu(void);
+long oa_setaffinity(int pid, int cpu);
 long oa_ps(char *buf, unsigned long len);
 long oa_poweroff(void);
 void oa_puts(const char *s);

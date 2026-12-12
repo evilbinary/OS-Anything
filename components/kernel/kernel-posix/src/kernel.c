@@ -33,21 +33,60 @@
 #define OA_SMP_CPUS 4
 #define OA_SMP_STACK_SIZE 16384UL
 #define OA_SMP_START_CPUS 2
+#define OA_BKL_NONE 0xFFFFFFFFU
 
 extern char vector_table[];
 
 static unsigned char g_smp_stacks[OA_SMP_CPUS][OA_SMP_STACK_SIZE]
     __attribute__((used, aligned(16)));
 static volatile unsigned long g_smp_ready;
+static volatile unsigned long g_smp_cpu1_id;
 static volatile unsigned long g_smp_gic;
 static volatile unsigned long g_smp_ipi;
 static volatile unsigned long g_smp_timer;
 static spinlock_t g_smp_lock = SPINLOCK_INIT;
+/* Big Kernel Lock: serializes SVC/IRQ/fault paths across CPUs. Recursive so a
+ * page fault raised by a syscall can re-enter the fault handler safely. */
+static spinlock_t g_bkl = SPINLOCK_INIT;
+static volatile unsigned int g_bkl_owner = OA_BKL_NONE;
+static volatile unsigned int g_bkl_depth;
 static volatile unsigned long g_smp_counter;
 static volatile unsigned long g_smp_race;
 static volatile unsigned long g_smp_ping;
 static volatile unsigned long g_smp_in_critical;
 static volatile unsigned long g_smp_lock_test;
+
+static void bkl_lock(void) {
+    unsigned int cpu = cpu_id();
+    if (g_bkl_owner == cpu) {
+        g_bkl_depth++;
+        return;
+    }
+    spin_lock(&g_bkl);
+    g_bkl_owner = cpu;
+    g_bkl_depth = 1;
+}
+
+static void bkl_unlock(void) {
+    unsigned int cpu = cpu_id();
+    if (g_bkl_owner != cpu || g_bkl_depth == 0) {
+        return;
+    }
+    if (--g_bkl_depth != 0) {
+        return;
+    }
+    g_bkl_owner = OA_BKL_NONE;
+    spin_unlock(&g_bkl);
+}
+
+static void bkl_release_all(void) {
+    unsigned int cpu = cpu_id();
+    if (g_bkl_owner == cpu && g_bkl_depth != 0) {
+        g_bkl_depth = 0;
+        g_bkl_owner = OA_BKL_NONE;
+        spin_unlock(&g_bkl);
+    }
+}
 
 static unsigned long psci_cpu_on(unsigned long target, unsigned long entry,
                                  unsigned long context) {
@@ -84,6 +123,14 @@ static void secondary_main(unsigned long cpu) {
     }
     __asm__ volatile("msr daifset, #0xf");
     __asm__ volatile("msr vbar_el1, %0" :: "r"((unsigned long)vector_table));
+    __asm__ volatile("dsb sy" ::: "memory");
+    if (mmu_init() != 0 || mmu_enable() != 0) {
+        for (;;) {
+            __asm__ volatile("wfi");
+        }
+    }
+    serial_puts("[oa] smp mmu ok\n");
+    g_smp_cpu1_id = cpu_id();
     __asm__ volatile("dsb sy" ::: "memory");
     g_smp_ready = cpu + 1;
     __asm__ volatile("dsb sy" ::: "memory");
@@ -123,6 +170,9 @@ static int smp_start_secondaries(void) {
     }
     if (g_smp_ready) {
         serial_puts("[oa] smp cpu1 ready\n");
+        serial_puts("[oa] smp cpu1 id ");
+        serial_putu(g_smp_cpu1_id);
+        serial_puts("\n");
     } else {
         serial_puts("[oa] smp cpu1 timeout\n");
         return -1;
@@ -210,6 +260,27 @@ static oa_task_t g_tasks[OA_TASKS];
 static unsigned long long g_user_tick[8];
 static void *g_svc_frame;
 static int g_exec_pending;
+static oa_aspace_t g_idle_space;
+static volatile int g_smp_sched;
+static volatile unsigned long g_smp_user_sched;
+
+void oa_kernel_idle_release(oa_aspace_t old_space) __attribute__((noreturn));
+
+void oa_kernel_idle_release(oa_aspace_t old_space) {
+    process_set_current(0);
+    if (g_idle_space && aspace_current() != g_idle_space) {
+        aspace_switch(g_idle_space);
+    }
+    if (old_space) {
+        aspace_destroy(old_space);
+    }
+    process_reap_orphans();
+    bkl_release_all();
+    cpu_irq_enable();
+    for (;;) {
+        cpu_wfi();
+    }
+}
 
 void *memcpy(void *dst, const void *src, unsigned long n);
 
@@ -649,6 +720,7 @@ int oa_kernel_execve(const char *path, const char *const argv[], const char *con
 }
 
 void *svc_entry(void *frame) {
+    bkl_lock();
     int pid = process_current();
     if (pid > 0) {
         process_set_frame(pid, frame);
@@ -672,6 +744,7 @@ void *svc_entry(void *frame) {
     if (!next) {
         posix_deliver_signal((unsigned long *)frame);
     }
+    bkl_unlock();
     return next ? next : frame;
 }
 
@@ -681,10 +754,12 @@ void *sync_entry(void *frame) {
     if (ec == 0x15) {
         return svc_entry(frame);
     }
+    bkl_lock();
     if (ec == 0x24 || ec == 0x25) {
         unsigned long far;
         __asm__ volatile("mrs %0, far_el1" : "=r"(far));
         if (aspace_handle_fault(aspace_current(), far) == 0) {
+            bkl_unlock();
             return frame;
         }
     }
@@ -707,13 +782,50 @@ void *sync_entry(void *frame) {
         process_reap_orphans();
         void *next_frame = process_frame(next);
         posix_deliver_signal((unsigned long *)next_frame);
+        bkl_unlock();
         return next_frame;
     }
-    serial_puts("[oa] all processes exited\n");
-    cpu_halt();
+    int others = process_count();
+    oa_process_info_t info;
+    if (process_info(pid, &info) == 0) {
+        others--;
+    }
+    if (others == 0) {
+        serial_puts("[oa] all processes exited\n");
+    }
+    oa_kernel_idle_release(old_space);
+}
+
+static void *smp_schedule_cpu1(void *frame) {
+    int cur = process_current();
+    if (cur > 0) {
+        process_set_frame(cur, frame);
+        if (process_is_available(cur)) {
+            void *cur_frame = process_frame(cur);
+            posix_deliver_signal((unsigned long *)cur_frame);
+            return cur_frame;
+        }
+    }
+    int next = process_next_runnable(cur);
+    if (next > 0) {
+        process_set_current(next);
+        aspace_switch(process_aspace(next));
+        void *next_frame = process_frame(next);
+        posix_deliver_signal((unsigned long *)next_frame);
+        if (!g_smp_user_sched) {
+            g_smp_user_sched = 1;
+            serial_puts("[oa] smp user cpu1\n");
+        }
+        return next_frame;
+    }
+    if (cur > 0) {
+        oa_kernel_idle_release(0);
+    }
+    return frame;
 }
 
 void *irq_entry(void *frame) {
+    bkl_lock();
     unsigned long mpidr;
     __asm__ volatile("mrs %0, mpidr_el1" : "=r"(mpidr));
     if ((mpidr & 0xFFUL) != 0) {
@@ -746,11 +858,18 @@ void *irq_entry(void *frame) {
             }
             intc_eoi(irq);
         }
-        return frame;
+        if (!g_smp_sched) {
+            bkl_unlock();
+            return frame;
+        }
+        void *next_frame = smp_schedule_cpu1(frame);
+        bkl_unlock();
+        return next_frame;
     }
 
     unsigned int irq = intc_ack();
     if (irq >= 1020) {
+        bkl_unlock();
         return frame;
     }
 
@@ -765,19 +884,27 @@ void *irq_entry(void *frame) {
     int cur_task = cur > 0 ? cur - 1 : -1;
     sched_on_tick((int)timer_ticks(), cur_task);
     int next = sched_pick_next((int)timer_ticks(), cur_task);
-    if (next >= 0 && !process_is_runnable(next + 1)) {
+    if (next >= 0 && !process_is_available(next + 1)) {
         int pid = process_next_runnable(process_current());
         next = pid > 0 ? pid - 1 : -1;
     }
     if (next >= 0) {
         int pid = next + 1;
         process_set_current(pid);
+        if (!g_smp_sched) {
+            g_smp_sched = 1;
+        }
         aspace_switch(process_aspace(pid));
         void *next_frame = process_frame(pid);
         posix_deliver_signal((unsigned long *)next_frame);
+        bkl_unlock();
         return next_frame;
     }
     posix_deliver_signal((unsigned long *)frame);
+    if (cur > 0 && !process_is_available(cur)) {
+        oa_kernel_idle_release(0);
+    }
+    bkl_unlock();
     return frame;
 }
 
@@ -833,6 +960,11 @@ void kernel_main(const oa_boot_info_t *boot) {
 
     if (process_init() != 0) {
         serial_puts("[oa] process_init failed\n");
+        cpu_halt();
+    }
+    g_idle_space = aspace_create();
+    if (!g_idle_space) {
+        serial_puts("[oa] idle aspace failed\n");
         cpu_halt();
     }
     for (int i = 0; i < OA_TASKS; i++) {
