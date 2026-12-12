@@ -16,14 +16,20 @@ from either:
 
 It is intentionally not a full device-tree compiler.  It answers the questions
 an OS profile needs: model/compatible, memory, CPUs, chosen bootargs, aliases,
-and devices with compatible/reg/status.
+and devices with compatible/reg/status.  The same inventory can be compared
+with, or emitted as, a ``platform.yml`` (``--check-platform`` /
+``--emit-platform``).
 """
 
 from __future__ import annotations
 
+import copy
 import re
 import struct
+from datetime import date
 from pathlib import Path
+
+import yaml
 
 FDT_MAGIC = 0xD00DFEED
 
@@ -801,3 +807,348 @@ def _scalar(value) -> str:
     if value is None:
         return "-"
     return str(value)
+
+
+# ---------------------------------------------------------------------------
+# Platform generation / comparison
+# ---------------------------------------------------------------------------
+
+PLATFORM_AUTHOR = "evilbinary <rootntsd@gmail.com>"
+
+DRIVER_HINTS = (
+    (("arm,gic-v3",), "gic-v3"),
+    (("arm,gic-400", "arm,cortex-a15-gic", "arm,cortex-a9-gic"), "gic-v2"),
+    (("arm,pl011",), "uart-pl011"),
+    (("snps,dw-apb-uart", "rockchip,rk3568-uart", "ns16550a", "8250"), "uart-dw-apb"),
+    (("rockchip,rk3568-dwcmshc", "rockchip,rk3568-sdhci"), "sdhci-rk3568"),
+)
+
+
+def _int_value(value) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str):
+        try:
+            return int(value, 0)
+        except ValueError:
+            return None
+    return None
+
+
+def _human_size(value: int) -> str:
+    units = (("GiB", 1024 ** 3), ("MiB", 1024 ** 2), ("KiB", 1024))
+    for suffix, scale in units:
+        if value and value % scale == 0:
+            return f"{value // scale}{suffix}"
+    return f"{value}B"
+
+
+def _memory_info(info: dict) -> dict | None:
+    regions = []
+    total = 0
+    for item in info.get("memory") or []:
+        base = _int_value(item.get("base"))
+        size = _int_value(item.get("size"))
+        if not size:
+            continue
+        regions.append({"base": hex(base) if base is not None else None, "size": hex(size)})
+        total += size
+    if not regions:
+        return None
+    result = {"default": _human_size(total), "regions": regions}
+    if len(regions) == 1 and regions[0]["base"]:
+        result["base"] = regions[0]["base"]
+    return result
+
+
+def _cpu_info(info: dict) -> dict | None:
+    cpus = [item for item in info.get("cpus") or [] if item.get("compatible")]
+    if not cpus:
+        return None
+    model = None
+    for item in cpus:
+        for compat in item.get("compatible") or []:
+            if "cortex-" in compat and not compat.startswith("arm,armv8"):
+                model = compat.split(",", 1)[-1]
+                break
+        if model:
+            break
+    if model is None:
+        model = (cpus[0].get("compatible") or ["cpu"])[0].split(",", 1)[-1]
+    result = {"model": model, "cores": len(cpus)}
+    if len(cpus) > 1:
+        result["smp"] = True
+    return result
+
+
+def _infer_arch(info: dict) -> str | None:
+    text = " ".join(info.get("compatible") or []) + " " + str(info.get("model") or "")
+    text = text.lower()
+    if "riscv" in text:
+        return "riscv64"
+    if any(word in text for word in ("rockchip,rk3", "arm,", "cortex-", "raspberrypi")):
+        return "arm64"
+    if any(word in text for word in ("x86", "intel,")):
+        return "x86_64"
+    return None
+
+
+def _infer_firmware(info: dict) -> str:
+    text = " ".join(info.get("compatible") or []).lower()
+    if "rockchip,rk3" in text:
+        return "uboot"
+    return "baremetal"
+
+
+def _infer_boot(info: dict) -> str | None:
+    text = " ".join(info.get("compatible") or []).lower()
+    if "rockchip,rk3568" in text:
+        return "boot-rk3568"
+    return None
+
+
+def _is_enabled(device: dict) -> bool:
+    status = device.get("status")
+    return status in (None, "okay", "ok")
+
+
+def _driver_hint(device: dict, soc: str = "") -> str | None:
+    compat = " ".join(device.get("compatible") or []).lower()
+    if "arm,armv8-timer" in compat:
+        if "rockchip,rk3568" in soc:
+            return "timer-arm-generic-rk3568"
+        return "timer-arm-generic"
+    for needles, driver in DRIVER_HINTS:
+        if any(needle in compat for needle in needles):
+            return driver
+    return None
+
+
+def _device_match(device: dict) -> str | None:
+    base = _int_value(device.get("base"))
+    if base is not None:
+        return f"mmio:{hex(base)}"
+    compatible = device.get("compatible") or []
+    if compatible:
+        return f"dt:{compatible[0]}"
+    return None
+
+
+def _entry_matches(entry: dict, device: dict) -> bool:
+    match = str(entry.get("match") or "")
+    if match.startswith("mmio:"):
+        entry_base = _int_value(match.split(":", 1)[1])
+        device_base = _int_value(device.get("base"))
+        return entry_base is not None and entry_base == device_base
+    if match.startswith("dt:"):
+        want = match.split(":", 1)[1]
+        return want in (device.get("compatible") or []) or want == device.get("name")
+    return False
+
+
+def _platform_candidates(info: dict) -> list[dict]:
+    out = []
+    for device in info.get("devices") or []:
+        if not _is_enabled(device):
+            continue
+        if device.get("category") == "other":
+            continue
+        if not device.get("compatible") and not device.get("base"):
+            continue
+        out.append(device)
+    return out
+
+
+def compare_platform(info: dict, platform: dict) -> dict:
+    entries = platform.get("devices") or []
+    candidates = _platform_candidates(info)
+    soc = " ".join(info.get("compatible") or []).lower()
+    matched_entries: set[int] = set()
+    matched_devices = 0
+    missing: list[dict] = []
+    driver_gaps: list[dict] = []
+
+    for device in candidates:
+        hit = None
+        for index, entry in enumerate(entries):
+            if _entry_matches(entry, device):
+                hit = index
+                break
+        if hit is None:
+            # DT-only board nodes (regulators, panels, ...) are often not
+            # modelled as platform devices.  Flag resolved MMIO nodes and
+            # nodes with a known driver hint, not every overlay leaf.
+            if device.get("base") or _driver_hint(device, soc):
+                missing.append(device)
+            continue
+        matched_devices += 1
+        matched_entries.add(hit)
+        hint = _driver_hint(device, soc)
+        if hint and not entries[hit].get("driver"):
+            driver_gaps.append({"device": device, "driver": hint})
+
+    platform_only = [
+        entry for index, entry in enumerate(entries) if index not in matched_entries
+    ]
+    partial = any(device.get("unresolved") for device in info.get("devices") or [])
+    if not partial:
+        partial = any(
+            "includes are not expanded" in warning
+            for warning in info.get("warnings") or []
+        )
+
+    return {
+        "dts_devices": len(candidates),
+        "platform_devices": len(entries),
+        "matched": matched_devices,
+        "missing_in_platform": missing,
+        "platform_only": platform_only,
+        "driver_gaps": driver_gaps,
+        "partial": partial,
+    }
+
+
+def build_platform(
+    info: dict,
+    *,
+    platform_id: str | None = None,
+    base: dict | None = None,
+    boot: str | None = None,
+    firmware: str | None = None,
+    arch: str | None = None,
+) -> dict:
+    if base:
+        doc = copy.deepcopy(base)
+    else:
+        resolved_arch = arch or _infer_arch(info)
+        resolved_boot = boot or _infer_boot(info)
+        if not platform_id:
+            raise RuntimeError("--id is required when emitting a platform without --base")
+        if not resolved_arch:
+            raise RuntimeError("cannot infer arch from this tree; pass --arch")
+        if not resolved_boot:
+            raise RuntimeError("cannot infer boot component from this tree; pass --boot")
+        model = info.get("model") or ", ".join(info.get("compatible") or []) or platform_id
+        doc = {
+            "apiVersion": "osa/v0",
+            "kind": "Platform",
+            "id": platform_id,
+            "version": "0.1.0",
+            "description": f"{model} platform generated from {info.get('source')}",
+            "author": PLATFORM_AUTHOR,
+            "license": "Apache-2.0",
+            "arch": resolved_arch,
+            "firmware": firmware or _infer_firmware(info),
+            "boot": resolved_boot,
+            "acpi": False,
+            "dtb": True,
+            "devices": [],
+        }
+
+    if platform_id:
+        doc["id"] = platform_id
+    if boot:
+        doc["boot"] = boot
+    if firmware:
+        doc["firmware"] = firmware
+    if arch:
+        doc["arch"] = arch
+    doc.setdefault("author", PLATFORM_AUTHOR)
+    doc.setdefault("license", "Apache-2.0")
+    doc.setdefault("version", "0.1.0")
+
+    entries = doc.setdefault("devices", [])
+    soc = " ".join(info.get("compatible") or []).lower()
+    for device in _platform_candidates(info):
+        hint = _driver_hint(device, soc)
+        if not device.get("base") and not hint:
+            # Keep manual DT-only entries; a generated platform needs either
+            # a concrete MMIO node or a device we know how to drive.
+            continue
+        match = _device_match(device)
+        if not match:
+            continue
+        index = next(
+            (i for i, entry in enumerate(entries) if _entry_matches(entry, device)),
+            None,
+        )
+        if index is not None:
+            if hint and not entries[index].get("driver"):
+                entries[index]["driver"] = hint
+            continue
+        note = device.get("name") or match
+        compatible = device.get("compatible") or []
+        if compatible:
+            note += " (" + ", ".join(compatible) + ")"
+        item = {"match": match}
+        if hint:
+            item["driver"] = hint
+        item["note"] = note
+        entries.append(item)
+
+    if not doc.get("memory"):
+        memory = _memory_info(info)
+        if memory:
+            doc["memory"] = memory
+    if not doc.get("cpu"):
+        cpu = _cpu_info(info)
+        if cpu:
+            doc["cpu"] = cpu
+    return doc
+
+
+def render_platform_report(report: dict) -> str:
+    lines = [
+        "platform check: "
+        f"{report['matched']} matched, "
+        f"{len(report['missing_in_platform'])} dts-only, "
+        f"{len(report['platform_only'])} platform-only, "
+        f"{len(report['driver_gaps'])} driver gap(s)"
+    ]
+    missing = report.get("missing_in_platform") or []
+    if missing:
+        lines.append("  dts only:")
+        seen: set[str] = set()
+        for device in missing:
+            match = _device_match(device) or device.get("path")
+            if match in seen:
+                continue
+            seen.add(match)
+            lines.append(f"    + {match}  {device.get('path')}")
+    platform_only = report.get("platform_only") or []
+    if platform_only and report.get("partial"):
+        lines.append(
+            f"  platform only: {len(platform_only)} unverified "
+            "(DTS includes are not expanded)"
+        )
+    elif platform_only:
+        lines.append("  platform only:")
+        for entry in platform_only:
+            lines.append(f"    - {entry.get('match')}")
+    gaps = report.get("driver_gaps") or []
+    if gaps:
+        lines.append("  driver gaps:")
+        for gap in gaps:
+            device = gap["device"]
+            lines.append(
+                f"    ! {_device_match(device) or device.get('path')} -> {gap['driver']}"
+            )
+    return "\n".join(lines)
+
+
+def write_platform(path: str | Path, platform: dict) -> Path:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    header = (
+        "# OS-Anything\n"
+        "# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>\n"
+        "# SPDX-License-Identifier: Apache-2.0\n"
+        f"# Date: {date.today().isoformat()}\n\n"
+    )
+    path.write_text(
+        header + yaml.safe_dump(platform, sort_keys=False, allow_unicode=True),
+        encoding="utf-8",
+    )
+    return path

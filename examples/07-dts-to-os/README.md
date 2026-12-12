@@ -23,6 +23,29 @@ osa dts /Users/evil/Downloads/rk3568-z96a.dts
 osa dts /Users/evil/Downloads/rk3568-z96a.dts --json > rk3568-z96a.hardware.json
 ```
 
+### 生成/校验 platform
+
+`osa dts` 还可以把硬件清单直接对到 `platform.yml`：
+
+```bash
+# 对照现有 platform：列出 DTS 里有、platform 没接的 MMIO/已知驱动节点
+osa dts /Users/evil/Downloads/rk3568-z96a.dts \
+  --check-platform system/platforms/rk3568-z96a/platform.yml
+
+# 以现有 platform 为底稿，用 DTS 刷新 MMIO 设备；保留手写 driver/note
+osa dts /Users/evil/Downloads/rk3568-z96a.dts \
+  --emit-platform /tmp/rk3568-z96a.platform.yml \
+  --base system/platforms/rk3568-z96a/platform.yml --force
+```
+
+生成结果会先按 `contracts/platform.schema.yml` 校验再写入。`--base` 保留人工整理的
+`description/cpu/memory/note`，DTS 只补充或更新带 `reg` 的 MMIO 设备；因此不会把
+板级 regulator、panel 之类的 overlay 叶子全部塞进平台。
+
+如果输入是展开后的 DTB，`--emit-platform` 还会从 `/memory`、`/cpus` 生成
+`memory.default` 和 `cpu.model/cores`。只有 `.dts` 且 includes 未展开时，这两项
+必须来自 `--base` 或板级文档，工具会在 `warnings` 里明确提示。
+
 本次输出的关键部分：
 
 ```text
@@ -171,7 +194,7 @@ out/rk3568-z96a/0.1.0/metal/image/firmware.bin
 
 已实现的最小闭环：
 
-- `boot-rk3568`：EL2/EL3 → EL1，链接 `0x40000000`，U-Boot payload
+- `boot-rk3568`：EL2/EL3 → EL1，链接 `0x40000000`，U-Boot payload；从 FDT `/memory` 读取 RAM base/size
 - `uart-dw-apb`：UART2 `0xfe660000`，1500000 8N1
 - `gic-v3`：GICD `0xfd400000` + GICR `0xfd460000`
 - `timer-arm-generic-rk3568`：CNTV + PPI 27
@@ -182,6 +205,7 @@ out/rk3568-z96a/0.1.0/metal/image/firmware.bin
 ```text
 [oa] rk3568 z96a bring-up
 [oa] uart2 0xfe660000 1500000 8n1
+[oa] dtb ram base=1073741824 size=...
 [oa] gicv3 ready
 [oa] pmm ok, free pages=...
 [oa] pmm alloc ok
@@ -219,7 +243,7 @@ out/rk3568-z96a/0.1.0/metal/image/firmware.bin
 | 键盘/触摸板 | `input.v1` | 新增 USB HID + OHCI 输入 | `duck/modules/usb/rk3568.c`、`keyboard/`、`mouse/` |
 | PMIC/电池/充电 | `policy` / `audio` | 新增 RK817 regulator/battery + ADC | `duck/modules/i2c/rk3568.c`，DTS 的 `rk817,battery` |
 | 多核启动 | `cpu.v1` / `exception.v1` | PSCI `CPU_ON` + 每核 GIC 初始化 | `duck/platform/rk3568/init.c` 的 `lcpu_send_start` / `psci_call` |
-| 内存范围 | `pmm.v1` | 当前 `0x40000000-0x48000000` 固定 128 MiB；后续从 DTB `/memory` 扩展 | `osa dts` 的 `memory` 输出；YiYiYa 也仍是写死范围 |
+| 内存范围 | `pmm.v1` | `boot-rk3568` 已从 DTB `/memory` 读取 RAM base/size；`pmm` 仍只管理 `0x40000000-0x48000000` 的 128 MiB 窗口 | `osa dts` 的 `memory` 输出；YiYiYa 也仍是写死范围 |
 | Boot | `boot-rk3568` | 已实现 combined payload；U-Boot `loady 0x40000000` + `go` | `zdata/rk3568.md` 里的 U-Boot + rkbin 流程 |
 
 ### 建议 bring-up 顺序
@@ -262,6 +286,7 @@ go 0x40000000
 ```text
 [oa] rk3568 z96a bring-up
 [oa] uart2 0xfe660000 1500000 8n1
+[oa] dtb ram base=1073741824 size=...
 [oa] gicv3 ready
 [oa] pmm ok, free pages=...
 [oa] pmm alloc ok

@@ -7,7 +7,7 @@ apiVersion: osa/v0
 kind: Platform
 id: rk3568-z96a
 version: 0.1.0
-description: "Sunniwell Z96A RK3568 云笔电平台：4×Cortex-A55、4 GiB LPDDR4X、32 GiB eMMC、1920×1080 eDP、RK817、RTL8821CS、USB3。硬件描述来自 rk3568-z96a.dts/DTSI 与 YiYiYa 实测记录；当前支持 UART+GICv3+timer 的最小 metal bring-up，eMMC/显示/音频/WiFi 驱动仍待接入。"
+description: "Sunniwell Z96A RK3568 云笔电平台：4×Cortex-A55、4 GiB LPDDR4X、32 GiB eMMC、1920×1080 eDP、RK817、RTL8821CS、USB3。硬件描述来自 rk3568-z96a.dts/DTSI 与 YiYiYa 实测记录；当前支持 UART+GICv3+timer+eMMC 的最小 metal bring-up，显示/音频/WiFi 驱动仍待接入。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 arch: arm64
@@ -55,4 +55,4 @@ devices:
   - match: "dt:rockchip,rk817"
     note: "PMIC + codec + charger/battery；I2C0"
   - match: "dt:arm,gic-v3"
-    note: "GICv3 中断控制器；当前 OS-Anything 只有 gic-v2，需要新增 gic-v3"
+    note: "GICv3 中断控制器；gic-v3 组件已实现 GICD/GICR 初始化"

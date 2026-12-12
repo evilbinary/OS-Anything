@@ -343,20 +343,97 @@ def interfaces_cmd(as_json: bool) -> None:
     )
 
 
-@main.command("dts", help="Summarize a .dts/.dtb board tree as a hardware inventory.")
+@main.command("dts", help="Summarize a .dts/.dtb board tree and emit or check a platform.")
 @click.argument("path", type=click.Path(exists=True, dir_okay=False, path_type=Path))
 @click.option("--json", "as_json", is_flag=True)
-def dts_cmd(path: Path, as_json: bool) -> None:
+@click.option(
+    "--emit-platform",
+    type=click.Path(dir_okay=False, path_type=Path),
+    default=None,
+    help="write a platform.yml generated from the tree",
+)
+@click.option(
+    "--base",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    default=None,
+    help="existing platform.yml whose curated fields/notes are preserved",
+)
+@click.option(
+    "--check-platform",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    default=None,
+    help="compare the tree against an existing platform.yml",
+)
+@click.option("--id", "platform_id", default=None, help="platform id for --emit-platform")
+@click.option("--boot", default=None, help="boot component id for --emit-platform")
+@click.option(
+    "--firmware",
+    type=click.Choice(["uefi", "bios", "uboot", "opensbi", "qemu", "baremetal"]),
+    default=None,
+)
+@click.option(
+    "--arch",
+    type=click.Choice(["x86_64", "arm", "arm64", "riscv64"]),
+    default=None,
+)
+@click.option("--force", is_flag=True, help="overwrite an existing --emit-platform file")
+def dts_cmd(
+    path: Path,
+    as_json: bool,
+    emit_platform: Path | None,
+    base: Path | None,
+    check_platform: Path | None,
+    platform_id: str | None,
+    boot: str | None,
+    firmware: str | None,
+    arch: str | None,
+    force: bool,
+) -> None:
     try:
+        if base and not emit_platform:
+            raise RuntimeError("--base requires --emit-platform")
         info = dts.summarize(path)
-        _finish(
-            util.envelope(
-                True,
-                "dts",
-                data={"summary": dts.render_summary(info), "hardware": info},
-            ),
-            as_json,
-        )
+        data = {
+            "summary": dts.render_summary(info),
+            "hardware": info,
+        }
+        extra: list[str] = []
+
+        if check_platform:
+            checked = util.load_yaml(check_platform)
+            spec.validate_doc(util.repo_root(), checked)
+            report = dts.compare_platform(info, checked)
+            data["check_platform"] = str(check_platform)
+            data["check_report"] = report
+            extra.append(dts.render_platform_report(report))
+
+        if emit_platform:
+            if emit_platform.exists() and not force:
+                raise RuntimeError(
+                    f"platform already exists: {emit_platform} (pass --force to overwrite)"
+                )
+            base_doc = util.load_yaml(base) if base else None
+            platform = dts.build_platform(
+                info,
+                platform_id=platform_id,
+                base=base_doc,
+                boot=boot,
+                firmware=firmware,
+                arch=arch,
+            )
+            spec.validate_doc(util.repo_root(), platform)
+            dts.write_platform(emit_platform, platform)
+            report = dts.compare_platform(info, platform)
+            data["platform"] = platform
+            data["platform_path"] = str(emit_platform)
+            data["report"] = report
+            extra.append(
+                f"wrote platform: {emit_platform}\n" + dts.render_platform_report(report)
+            )
+
+        if extra:
+            data["summary"] = data["summary"] + "\n\n" + "\n\n".join(extra)
+        _finish(util.envelope(True, "dts", data=data), as_json)
     except Exception as exc:
         _finish(util.fail("dts", "OA_INVALID", str(exc)), as_json)
 

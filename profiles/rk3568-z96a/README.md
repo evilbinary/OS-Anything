@@ -21,6 +21,20 @@ out/rk3568-z96a/0.1.0/metal/image/firmware.bin
 out/rk3568-z96a/0.1.0/metal/image/LOAD.txt   # U-Boot 加载命令 + 预期输出
 ```
 
+平台配置可以用 DTS 对照/刷新：
+
+```bash
+osa dts /Users/evil/Downloads/rk3568-z96a.dts \
+  --check-platform system/platforms/rk3568-z96a/platform.yml
+
+osa dts /Users/evil/Downloads/rk3568-z96a.dts \
+  --emit-platform /tmp/rk3568-platform.yml \
+  --base system/platforms/rk3568-z96a/platform.yml --force
+```
+
+本例的 `.dts` 没有展开 `rk3568.dtsi`，所以大部分 MMIO 地址来自 `--base` 和板级
+文档；工具会把 12 条 platform-only 标成 “unverified”，而不是假装 DTS 已经验证过。
+
 包含：
 
 - U-Boot payload 入口 `boot-rk3568`，链接地址 `0x40000000`
@@ -36,6 +50,7 @@ out/rk3568-z96a/0.1.0/metal/image/LOAD.txt   # U-Boot 加载命令 + 预期输�
 ```text
 [oa] rk3568 z96a bring-up
 [oa] uart2 0xfe660000 1500000 8n1
+[oa] dtb ram base=1073741824 size=...
 [oa] gicv3 ready
 [oa] pmm ok, free pages=...
 [oa] pmm alloc ok
@@ -87,7 +102,7 @@ go 0x40000000
 按顺序排查：
 
 1. 串口是不是 UART2、1500000 8N1；macOS termios 设不了 1500000 时必须用 `IOSSIOSPEED`。
-2. `loady` 是否真的写到了 `0x40000000`，大小是否等于 `firmware.bin`（约 9 KB）。
+2. `loady` 是否真的写到了 `0x40000000`，大小是否等于 `firmware.bin`（约 14 KB）。
 3. 当前 U-Boot 是否把 CPU 留在 EL2/EL1；`boot-rk3568` 会处理 EL2/EL3 → EL1。
 4. 先确认 U-Boot 自己能在 UART2 打印；如果 U-Boot 都没输出，先修串口/波特率。
 5. 如果 `go` 后立刻复位，重点查 load 地址是否与 U-Boot 保留内存冲突；备选链接地址是 YiYiYa 使用的 `0x02080000`（需要同步调整 profile/链接脚本）。
