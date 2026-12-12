@@ -23,6 +23,7 @@
 #include "block.h"
 #include "usercopy.h"
 #include "timer_arm_generic.h"
+#include "spinlock.h"
 
 #define OA_TASKS 2
 #define OA_USER_STACK_TOP 0x48400000UL
@@ -36,8 +37,17 @@
 extern char vector_table[];
 
 static unsigned char g_smp_stacks[OA_SMP_CPUS][OA_SMP_STACK_SIZE]
-    __attribute__((aligned(16)));
+    __attribute__((used, aligned(16)));
 static volatile unsigned long g_smp_ready;
+static volatile unsigned long g_smp_gic;
+static volatile unsigned long g_smp_ipi;
+static volatile unsigned long g_smp_timer;
+static spinlock_t g_smp_lock = SPINLOCK_INIT;
+static volatile unsigned long g_smp_counter;
+static volatile unsigned long g_smp_race;
+static volatile unsigned long g_smp_ping;
+static volatile unsigned long g_smp_in_critical;
+static volatile unsigned long g_smp_lock_test;
 
 static unsigned long psci_cpu_on(unsigned long target, unsigned long entry,
                                  unsigned long context) {
@@ -52,20 +62,41 @@ static unsigned long psci_cpu_on(unsigned long target, unsigned long entry,
     return x0;
 }
 
-static void secondary_entry(unsigned long cpu) {
+static void secondary_main(unsigned long cpu) __attribute__((used));
+
+__attribute__((naked)) static void secondary_entry(unsigned long cpu) {
+    __asm__ volatile(
+        "msr spsel, #1\n"
+        "adrp x1, g_smp_stacks\n"
+        "add x1, x1, :lo12:g_smp_stacks\n"
+        "lsl x2, x0, #14\n"
+        "add x1, x1, x2\n"
+        "add x1, x1, #16384\n"
+        "mov sp, x1\n"
+        "b secondary_main\n");
+}
+
+static void secondary_main(unsigned long cpu) {
     if (cpu >= OA_SMP_CPUS) {
         for (;;) {
             __asm__ volatile("wfi");
         }
     }
-    __asm__ volatile("msr spsel, #1");
-    unsigned long sp = (unsigned long)&g_smp_stacks[cpu][OA_SMP_STACK_SIZE];
-    __asm__ volatile("mov sp, %0" :: "r"(sp));
     __asm__ volatile("msr daifset, #0xf");
     __asm__ volatile("msr vbar_el1, %0" :: "r"((unsigned long)vector_table));
     __asm__ volatile("dsb sy" ::: "memory");
     g_smp_ready = cpu + 1;
     __asm__ volatile("dsb sy" ::: "memory");
+    intc_cpu_init();
+    intc_enable(30);
+    unsigned long freq;
+    __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(freq));
+    unsigned long interval = freq / 4UL;
+    __asm__ volatile("msr cntp_tval_el0, %0" :: "r"(interval));
+    __asm__ volatile("msr cntp_ctl_el0, %0" :: "r"(1UL));
+    g_smp_gic = 1;
+    __asm__ volatile("dsb sy" ::: "memory");
+    __asm__ volatile("msr daifclr, #2" ::: "memory");
     for (;;) {
         __asm__ volatile("wfi");
     }
@@ -92,9 +123,77 @@ static int smp_start_secondaries(void) {
     }
     if (g_smp_ready) {
         serial_puts("[oa] smp cpu1 ready\n");
+    } else {
+        serial_puts("[oa] smp cpu1 timeout\n");
+        return -1;
+    }
+    for (volatile unsigned long spin = 0; spin < 200000000UL; spin++) {
+        if (g_smp_gic) {
+            break;
+        }
+    }
+    if (!g_smp_gic) {
+        serial_puts("[oa] smp gic timeout\n");
+        return -1;
+    }
+    serial_puts("[oa] smp gic ok\n");
+    intc_enable(0);
+    intc_send_ipi(1, 0);
+    for (volatile unsigned long spin = 0; spin < 200000000UL; spin++) {
+        if (g_smp_ipi) {
+            break;
+        }
+    }
+    if (g_smp_ipi) {
+        serial_puts("[oa] smp ipi ok\n");
+    } else {
+        serial_puts("[oa] smp ipi timeout\n");
+        return -1;
+    }
+    for (volatile unsigned long spin = 0; spin < 200000000UL; spin++) {
+        if (g_smp_timer) {
+            break;
+        }
+    }
+    if (g_smp_timer) {
+        serial_puts("[oa] smp timer ok\n");
+    } else {
+        serial_puts("[oa] smp timer timeout\n");
+        return -1;
+    }
+    g_smp_counter = 0;
+    g_smp_race = 0;
+    g_smp_in_critical = 0;
+    g_smp_ping = 1000;
+    g_smp_lock_test = 1;
+    intc_send_ipi(1, 0);
+    for (unsigned long i = 0; i < 1000; i++) {
+        spin_lock(&g_smp_lock);
+        if (g_smp_in_critical) {
+            g_smp_race = 1;
+        }
+        g_smp_in_critical = 1;
+        for (volatile unsigned long d = 0; d < 200; d++) {
+        }
+        g_smp_counter++;
+        g_smp_in_critical = 0;
+        spin_unlock(&g_smp_lock);
+    }
+    for (volatile unsigned long spin = 0; spin < 400000000UL; spin++) {
+        if (g_smp_ping == 0) {
+            break;
+        }
+    }
+    g_smp_lock_test = 0;
+    if (g_smp_ping == 0 && g_smp_counter == 2000 && !g_smp_race) {
+        serial_puts("[oa] smp lock ok\n");
         return 0;
     }
-    serial_puts("[oa] smp cpu1 timeout\n");
+    serial_puts("[oa] smp lock failed counter=");
+    serial_putu(g_smp_counter);
+    serial_puts(" race=");
+    serial_putu(g_smp_race);
+    serial_puts("\n");
     return -1;
 }
 #define OA_ARG_LEN 96
@@ -615,6 +714,41 @@ void *sync_entry(void *frame) {
 }
 
 void *irq_entry(void *frame) {
+    unsigned long mpidr;
+    __asm__ volatile("mrs %0, mpidr_el1" : "=r"(mpidr));
+    if ((mpidr & 0xFFUL) != 0) {
+        unsigned int irq = intc_ack();
+        if (irq < 1020) {
+            if (irq == 0) {
+                g_smp_ipi++;
+                if (g_smp_lock_test) {
+                    while (g_smp_ping > 0) {
+                        spin_lock(&g_smp_lock);
+                        if (g_smp_in_critical) {
+                            g_smp_race = 1;
+                        }
+                        g_smp_in_critical = 1;
+                        for (volatile unsigned long d = 0; d < 200; d++) {
+                        }
+                        g_smp_counter++;
+                        g_smp_in_critical = 0;
+                        spin_unlock(&g_smp_lock);
+                        g_smp_ping--;
+                    }
+                }
+            } else if (irq == 30) {
+                g_smp_timer++;
+                unsigned long freq;
+                __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(freq));
+                unsigned long interval = freq / 4UL;
+                __asm__ volatile("msr cntp_tval_el0, %0" :: "r"(interval));
+                __asm__ volatile("msr cntp_ctl_el0, %0" :: "r"(1UL));
+            }
+            intc_eoi(irq);
+        }
+        return frame;
+    }
+
     unsigned int irq = intc_ack();
     if (irq >= 1020) {
         return frame;

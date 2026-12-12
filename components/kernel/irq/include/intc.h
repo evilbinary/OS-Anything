@@ -9,9 +9,11 @@
 #define OA_INTC_H
 
 int intc_init(void);
+int intc_cpu_init(void);
 int intc_enable(unsigned int irq);
 int intc_disable(unsigned int irq);
 unsigned int intc_ack(void);
 void intc_eoi(unsigned int irq);
+int intc_send_ipi(unsigned int cpu, unsigned int irq);
 
 #endif
