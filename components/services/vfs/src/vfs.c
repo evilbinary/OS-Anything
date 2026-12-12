@@ -10,6 +10,7 @@
 #include "oafs2.h"
 #include "fat32.h"
 #include "ext2.h"
+#include "pmm.h"
 
 #define OA_VFS_MAX_NODES 24
 #define OA_VFS_MAX_PROC 8
@@ -57,6 +58,20 @@ static int g_persist;
 #define OA_VFS_FS_FAT32 2
 #define OA_VFS_FS_EXT2 3
 #define OA_VFS_MOUNT_MAX 4
+
+#define OA_VFS_CACHE_PAGES 32
+
+typedef struct {
+    int used;
+    int fs;
+    int node;
+    unsigned long page;
+    unsigned long pa;
+    unsigned long age;
+} oa_vfs_cache_t;
+
+static oa_vfs_cache_t g_cache[OA_VFS_CACHE_PAGES];
+static unsigned long g_cache_age;
 
 typedef struct {
     char path[16];
@@ -874,7 +889,91 @@ long vfs_read(int pid, int fd, void *buf, unsigned long len) {
     return (long)len;
 }
 
+static long vfs_write_impl(int pid, int fd, const void *buf, unsigned long len);
+
 long vfs_write(int pid, int fd, const void *buf, unsigned long len) {
+    long n = vfs_write_impl(pid, fd, buf, len);
+    if (n > 0 && valid_pid(pid) && fd >= OA_VFS_FD_FIRST &&
+        fd < OA_VFS_MAX_FDS && g_fds[pid][fd].used) {
+        vfs_cache_invalidate(g_fds[pid][fd].fs, g_fds[pid][fd].node);
+    }
+    return n;
+}
+
+void vfs_cache_invalidate(int fs, int node) {
+    for (int i = 0; i < OA_VFS_CACHE_PAGES; i++) {
+        if (g_cache[i].used && g_cache[i].fs == fs && g_cache[i].node == node) {
+            pmm_release_page(g_cache[i].pa);
+            g_cache[i].used = 0;
+        }
+    }
+}
+
+unsigned long vfs_cache_get(int pid, int fd, unsigned long offset) {
+    if (!valid_pid(pid) || fd < OA_VFS_FD_FIRST || fd >= OA_VFS_MAX_FDS ||
+        !g_fds[pid][fd].used) {
+        return 0;
+    }
+    oa_vfs_fd_t *file = &g_fds[pid][fd];
+    unsigned long page_index = offset / 4096UL;
+    for (int i = 0; i < OA_VFS_CACHE_PAGES; i++) {
+        if (g_cache[i].used && g_cache[i].fs == file->fs &&
+            g_cache[i].node == file->node && g_cache[i].page == page_index) {
+            g_cache[i].age = ++g_cache_age;
+            pmm_retain_page(g_cache[i].pa);
+            return g_cache[i].pa;
+        }
+    }
+
+    void *page = pmm_alloc();
+    if (!page) {
+        return 0;
+    }
+    memset(page, 0, 4096);
+    long saved = vfs_seek(pid, fd, 0, OA_VFS_SEEK_CUR);
+    long size = vfs_seek(pid, fd, 0, OA_VFS_SEEK_END);
+    long rc = 0;
+    if (size > (long)offset) {
+        vfs_seek(pid, fd, (long)offset, OA_VFS_SEEK_SET);
+        unsigned long want = 4096;
+        if ((unsigned long)size - offset < want) {
+            want = (unsigned long)size - offset;
+        }
+        rc = vfs_read(pid, fd, page, want);
+    }
+    vfs_seek(pid, fd, saved, OA_VFS_SEEK_SET);
+    if (size < 0 || rc < 0) {
+        pmm_free(page);
+        return 0;
+    }
+
+    int slot = -1;
+    for (int i = 0; i < OA_VFS_CACHE_PAGES; i++) {
+        if (!g_cache[i].used) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot < 0) {
+        slot = 0;
+        for (int i = 1; i < OA_VFS_CACHE_PAGES; i++) {
+            if (g_cache[i].age < g_cache[slot].age) {
+                slot = i;
+            }
+        }
+        pmm_release_page(g_cache[slot].pa);
+    }
+    g_cache[slot].used = 1;
+    g_cache[slot].fs = file->fs;
+    g_cache[slot].node = file->node;
+    g_cache[slot].page = page_index;
+    g_cache[slot].pa = (unsigned long)page;
+    g_cache[slot].age = ++g_cache_age;
+    pmm_retain_page((unsigned long)page);
+    return (unsigned long)page;
+}
+
+static long vfs_write_impl(int pid, int fd, const void *buf, unsigned long len) {
     if (!valid_pid(pid) || fd < OA_VFS_FD_FIRST || fd >= OA_VFS_MAX_FDS ||
         !g_fds[pid][fd].used) {
         return -9;

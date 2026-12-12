@@ -84,6 +84,7 @@ verify:
     - "fork sharedmap S"
     - "fork msync M"
     - "fork fstat 0 1 10"
+    - "fork bigmap ABC"
     - "fork dup 4 dup-data"
     - "fork dup2 dup2-ok"
     - "[1] started"

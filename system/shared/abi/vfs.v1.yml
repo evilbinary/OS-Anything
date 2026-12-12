@@ -169,6 +169,27 @@ methods:
     side_effects: none
     errors: [OA_EINVAL, OA_EBADF]
 
+  - name: vfs_cache_get
+    summary: 获取文件页缓存中的 4 KiB 页；未命中时读入并缓存，返回带调用方引用的 PMM 页地址。
+    inputs:
+      - { name: pid, type: i32 }
+      - { name: fd, type: fd }
+      - { name: offset, type: "unsigned long" }
+    output: "unsigned long"
+    side_effects: none
+    invariants:
+      - 按 (fs, node, page) 去重
+      - 返回 0 表示失败
+      - 调用方必须用 pmm_release_page 释放引用
+
+  - name: vfs_cache_invalidate
+    summary: 失效某个 fs/node 的所有页缓存；已有映射的页由映射引用维持。
+    inputs:
+      - { name: fs, type: i32 }
+      - { name: node, type: i32 }
+    output: void
+    side_effects: none
+
   - name: vfs_chdir
     summary: 把 pid 的 cwd 切换到目标目录；相对路径从当前 cwd 解析。
     inputs:

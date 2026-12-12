@@ -39,6 +39,16 @@ methods:
       - 未映射的栈/数据页保持未映射，由缺页处理按需分配
       - 返回 NULL 表示失败
 
+  - name: aspace_set_fill
+    summary: 注册 mmap 缺页填充回调；回调返回带映射引用的 PMM 页，0 表示回退为零页。
+    inputs:
+      - { name: fn, type: "oa_aspace_fill_t" }
+    output: void
+    side_effects: none
+    invariants:
+      - 仅对 mmap 区未映射页调用
+      - 返回页必须是 4 KiB 对齐的 PMM 页
+
   - name: aspace_protect_code
     summary: 将代码页标记为 EL0 只读可执行，完成加载后的 W^X 加固。
     inputs:

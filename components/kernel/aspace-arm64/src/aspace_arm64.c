@@ -45,6 +45,7 @@ typedef struct {
 
 static oa_aspace_impl_t g_spaces[OA_ASPACE_MAX];
 static oa_aspace_impl_t *g_current;
+static oa_aspace_fill_t g_fill;
 
 void *memset(void *dst, int c, unsigned long n);
 void *memcpy(void *dst, const void *src, unsigned long n);
@@ -298,6 +299,15 @@ int aspace_handle_fault(oa_aspace_t space, unsigned long va) {
 
     unsigned long entry = l3[page_index];
     if ((entry & 1UL) == 0) {
+        if (cow_bit == 0 && g_fill) {
+            unsigned long filled = g_fill(target, va);
+            if (filled) {
+                l3[page_index] = filled | map_flags;
+                __asm__ volatile("tlbi vmalle1" ::: "memory");
+                cpu_barrier();
+                return 0;
+            }
+        }
         void *fresh = pmm_alloc();
         if (!fresh) {
             return -12;
@@ -536,4 +546,8 @@ int aspace_destroy(oa_aspace_t space) {
 
 oa_aspace_t aspace_current(void) {
     return (oa_aspace_t)g_current;
+}
+
+void aspace_set_fill(oa_aspace_fill_t fn) {
+    g_fill = fn;
 }

@@ -9,6 +9,9 @@
 #define OA_ASPACE_H
 
 typedef void *oa_aspace_t;
+typedef unsigned long (*oa_aspace_fill_t)(oa_aspace_t space, unsigned long va);
+
+void aspace_set_fill(oa_aspace_fill_t fn);
 
 #define OA_SIGNAL_TRAMPOLINE_VA 0x481FF000UL
 #define OA_SIGNAL_SIGRETURN 50

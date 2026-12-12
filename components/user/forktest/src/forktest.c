@@ -502,6 +502,33 @@ int main(int argc, char **argv, char **envp) {
     oa_puts(" ");
     oa_put_num((long)fst.size);
     oa_puts("\n");
+    long bfd = oa_syscall3(OA_SYS_OPEN, (long)"/ext2/BIGMAP.BIN",
+                           OA_O_CREAT | OA_O_TRUNC | OA_O_WRONLY, 0);
+    if (bfd >= 0) {
+        char pbuf[4096];
+        for (int p = 0; p < 3; p++) {
+            for (int i = 0; i < 4096; i++) {
+                pbuf[i] = (char)('A' + p);
+            }
+            oa_syscall3(8, bfd, (long)(p * 4096), 0);
+            oa_syscall3(OA_SYS_WRITE, bfd, (long)pbuf, 4096);
+        }
+        oa_syscall(OA_SYS_CLOSE, bfd);
+    }
+    bfd = oa_syscall3(OA_SYS_OPEN, (long)"/ext2/BIGMAP.BIN", OA_O_RDONLY, 0);
+    long bmap = bfd >= 0 ? oa_mmap_file((int)bfd, 3 * 4096, 0, OA_PROT_READ) : -1;
+    char bbytes[4];
+    for (int p = 0; p < 3; p++) {
+        bbytes[p] = bmap > 0 ? *(volatile char *)(bmap + p * 4096) : '?';
+    }
+    bbytes[3] = 0;
+    if (bfd >= 0) {
+        oa_syscall(OA_SYS_CLOSE, bfd);
+    }
+    oa_puts("fork bigmap ");
+    oa_puts(bbytes);
+    oa_puts("\n");
+    oa_munmap((void *)bmap, 3 * 4096);
     long dfd = oa_syscall3(OA_SYS_OPEN, (long)"/dup.txt",
                            OA_O_CREAT | OA_O_TRUNC | OA_O_WRONLY, 0);
     if (dfd >= 0) {
