@@ -6,7 +6,7 @@
 apiVersion: osa/v0
 kind: Interface
 id: process.v1
-version: 1.0.0
+version: 1.1.0
 status: draft
 summary: 最小进程表。管理 PID、parent/child、runnable/blocked/dead 状态、内核栈、用户栈和 trap frame；地址空间由 aspace 绑定。
 author: "evilbinary <rootntsd@gmail.com>"
@@ -16,6 +16,14 @@ types:
   pid:
     kind: alias
     of: i32
+  process_info:
+    kind: struct
+    fields:
+      - { name: pid, type: pid }
+      - { name: parent, type: pid }
+      - { name: state, type: i32 }
+      - { name: exit_code, type: i32 }
+      - { name: name, type: "char[16]" }
 
 methods:
   - name: process_init
@@ -246,6 +254,22 @@ methods:
       - 只回收 state=exited 且 parent=0 的进程
       - 调用方必须已经销毁对应地址空间
       - 返回回收数量
+
+  - name: process_set_name
+    summary: 设置进程的调试名称，最长 15 字节。
+    inputs:
+      - { name: pid, type: pid }
+      - { name: name, type: "const char *" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: process_name
+    summary: 返回进程调试名称；无效 PID 返回空字符串。
+    inputs:
+      - { name: pid, type: pid }
+    output: "const char *"
+    side_effects: none
 
 compatibility:
   abi: function-call

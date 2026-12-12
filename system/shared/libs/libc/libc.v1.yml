@@ -1,0 +1,65 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-12
+
+apiVersion: osa/v0
+kind: Library
+id: libc
+version: 0.1.0
+status: experimental
+summary: "Freestanding C memory/string subset shared by kernel and firmware components. No malloc, stdio, floating point formatting or architecture-specific code."
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+headers: [string.h]
+
+types:
+  oa_size_t:
+    kind: alias
+    of: "unsigned long"
+
+symbols:
+  - name: memcpy
+    signature: "void *memcpy(void *dst, const void *src, oa_size_t n)"
+    summary: "Copy n bytes; regions must not overlap."
+  - name: memmove
+    signature: "void *memmove(void *dst, const void *src, oa_size_t n)"
+    summary: "Copy n bytes; overlapping regions are allowed."
+  - name: memset
+    signature: "void *memset(void *dst, int c, oa_size_t n)"
+    summary: "Fill n bytes with c."
+  - name: memcmp
+    signature: "int memcmp(const void *a, const void *b, oa_size_t n)"
+    summary: "Compare n bytes; return <0, 0 or >0."
+  - name: strlen
+    signature: "oa_size_t strlen(const char *s)"
+    summary: "Return the length excluding the NUL terminator."
+  - name: strcmp
+    signature: "int strcmp(const char *a, const char *b)"
+    summary: "Lexicographic compare of two NUL-terminated strings."
+  - name: strncmp
+    signature: "int strncmp(const char *a, const char *b, oa_size_t n)"
+    summary: "Compare at most n bytes of two NUL-terminated strings."
+  - name: strcpy
+    signature: "char *strcpy(char *dst, const char *src)"
+    summary: "Copy src including the NUL terminator."
+  - name: strncpy
+    signature: "char *strncpy(char *dst, const char *src, oa_size_t n)"
+    summary: "Copy at most n bytes and zero-pad the remainder."
+  - name: strchr
+    signature: "char *strchr(const char *s, int c)"
+    summary: "Return the first occurrence of c, or NULL."
+
+constraints:
+  - "No malloc/free or heap policy."
+  - "No stdio, file system or floating point formatting."
+  - "No family, platform or board headers."
+  - "Implementations must be freestanding and usable by ARM64 kernel and x86_64 UEFI builds."
+
+providers:
+  - runtime-c
+
+compatibility:
+  abi: function-call
+  languages: [c]

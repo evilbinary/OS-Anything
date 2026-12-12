@@ -17,6 +17,7 @@ SCHEMAS = {
     "Platform": "platform.schema.yml",
     "Toolchain": "toolchain.schema.yml",
     "Interface": "interface.schema.yml",
+    "Library": "library.schema.yml",
     "HubEntry": "hub.schema.yml",
 }
 

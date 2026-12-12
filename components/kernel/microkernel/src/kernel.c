@@ -183,6 +183,9 @@ static long sys_task_info(long ptr, long len, long a2, long a3, long a4,
         }
         pos = append_str(out, pos, (int)sizeof(out), "pid=");
         pos = append_num(out, pos, (int)sizeof(out), (unsigned long)pid);
+        pos = append_str(out, pos, (int)sizeof(out), " name=");
+        pos = append_str(out, pos, (int)sizeof(out),
+                         info.name[0] ? info.name : "?");
         pos = append_str(out, pos, (int)sizeof(out), " state=");
         pos = append_str(out, pos, (int)sizeof(out),
                          process_state_name(info.state));
@@ -352,6 +355,7 @@ static int start_image(const unsigned char *elf, unsigned long size,
         serial_puts("[oa] microkernel: process_create failed\n");
         cpu_halt();
     }
+    process_set_name(pid, name);
     serial_puts("[oa] microkernel: task ");
     serial_puts(name);
     serial_puts(" pid=");

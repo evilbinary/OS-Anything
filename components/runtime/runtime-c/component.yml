@@ -9,7 +9,7 @@ id: runtime-c
 role: runtime
 version: 0.1.0
 status: experimental
-description: "freestanding C runtime：memset/memcpy/memmove/strcmp/strlen，供裸机组件链接。"
+description: "freestanding C runtime 实现：遵循 system/shared/libs/libc/libc.v1.yml 的 mem/string 标准，供裸机内核和 firmware 链接。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -21,5 +21,10 @@ requires: []
 
 implementations:
   default:
-    source: src/freestanding.c
-    description: freestanding memset / memcpy / memmove / strcmp / strlen
+    source: src/memory.c
+    description: freestanding libc memory/string implementation
+    runtime:
+      sources:
+        - src/string.c
+      include:
+        - include

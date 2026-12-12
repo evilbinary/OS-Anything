@@ -70,7 +70,7 @@
 | `syscall` | `kernel/` | kernel | 64 项 SVC 分发表 |
 | `aspace-arm64` | `kernel/` | kernel | per-process TTBR0 + 4K mmap（experimental） |
 | `usercopy` | `kernel/` | kernel | 用户指针范围校验 + copy_from/to_user |
-| `runtime-c` | `runtime/` | runtime | freestanding C runtime（mem/string） |
+| `runtime-c` | `runtime/` | runtime | freestanding C runtime，实现 `system/shared/libs/libc/libc.v1.yml` 的 mem/string 标准 |
 | `loader-elf` | `runtime/` | runtime | ELF64 PT_LOAD 加载器（0x48000000 用户区） |
 | `context-x86` | `runtime/` | runtime | x86_64 协作式上下文（planned） |
 | `context-arm64` | `runtime/` | runtime | AArch64 协作式上下文（experimental） |

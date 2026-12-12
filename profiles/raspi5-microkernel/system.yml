@@ -36,6 +36,8 @@ verify:
     - "[shell] echo: microkernel shell"
     - "[shell] ticks:"
     - "[shell] ps:"
+    - "name=console"
+    - "name=shell"
     - "[shell] ready"
     - "oa> "
 

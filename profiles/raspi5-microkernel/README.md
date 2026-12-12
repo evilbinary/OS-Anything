@@ -66,9 +66,9 @@ out/raspi5-microkernel/0.1.0/qemu/image/run-qemu.sh
 [shell] echo: microkernel shell
 [shell] ticks: 16
 [shell] ps:
-pid=1 state=blocked
-pid=2 state=blocked
-pid=5 state=runnable
+pid=1 name=console state=blocked
+pid=2 name=clock state=blocked
+pid=5 name=shell state=runnable
 [shell] ready
 oa>
 ```

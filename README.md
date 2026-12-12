@@ -273,7 +273,7 @@ Tutor 不强制线性；同一个系统可以逐层深入。
 - **kernel 版本**：`kernel`（最小 bring-up）、`kernel-posix`（QEMU POSIX/shell）、`unikernel`（sched+paging metrics）、`microkernel`（EL0 任务/地址空间/抢占）都实现同一 `kernel.v1`；family 模板不再写内核主体
 - **可替换 IPC**：`ipc` 组件独立提供 `ipc.v1`（call/recv/reply、端点能力、阻塞/唤醒）；`microkernel` 只依赖接口和转发 syscall，后续可以换 IPC 实现
 - **7 个 boot 组件**：`boot-uefi`、`boot-multiboot`、`boot-uboot`、`boot-opensbi`、`boot-stm32`、`boot-arm64-virt`、`boot-rk3568`（`role: boot`）
-- **runtime-c**：freestanding C runtime（`role: runtime`）
+- **runtime-c**：freestanding C runtime（`role: runtime`），实现 `system/shared/libs/libc/libc.v1.yml` 的 `mem*`/`str*` 标准
 - **context providers**：`context-arm64`（experimental，QEMU virt 已验证）、`context-x86` / `context-riscv64` / `context-armv7m`（planned）
 - **cpu**：`components/kernel/cpu` 按 `platform.arch` 提供 DAIF/WFI/屏障/计数器（当前 arm64）；`cpu-arm64` 作为旧 profile 的兼容入口保留
 - **timer / IRQ**：`timer` tick 核心、`exception-arm64` 异常入口、`irq` 分发、`gic-v2` 控制器、`timer-arm-generic` PPI 30
@@ -283,7 +283,7 @@ Tutor 不强制线性；同一个系统可以逐层深入。
 - **serial / syscall**：`uart-pl011` 提供 `serial.v1` 输入/输出；`syscall` 组件提供 SVC 分发表
 - **shell / exec**：`components/user/sh` 作为 PID 1 启动，执行 `/ext2/boot.sh`，可按名字从 `/ext2` 加载程序并传参；支持 `cmd1 | cmd2` 管道、`cmd &` 后台作业、`jobs`/`fg`/`stop`/`bg`、`<`/`>`/`2>` 重定向；`/ext2/interactive` 存在时进入交互 `oa>` shell
 - **user components**：`components/user/userlib` 提供 EL0 syscall/libc 与 `crt0.S`/`user.ld`；`sh`、`args`、`hello`、`echo`、`cat`、`forktest`、`sleep`、`xiaoai` 是用户态 app 组件；`mkuser` + `mk-console` / `mk-clock` / `mk-init` / `mk-worker` / `mk-shell` 是微内核 IPC 用户态服务、客户端和交互 shell
-- **microkernel（ARM64 QEMU）**：`microkernel` 只保留 EL0 任务、地址空间和定时抢占，IPC 由独立 `ipc` 组件提供；console/clock/init/worker/shell 是独立用户态任务，通过 `ipc.v1` 的 call/recv/reply 组合；shell 提供 `help/echo/ticks/sleep/ps/exit`，`osa run --system raspi5-microkernel` 在 QEMU virt 上断言 16 条串口输出
+- **microkernel（ARM64 QEMU）**：`microkernel` 只保留 EL0 任务、地址空间和定时抢占，IPC 由独立 `ipc` 组件提供；console/clock/init/worker/shell 是独立用户态任务，通过 `ipc.v1` 的 call/recv/reply 组合；shell 提供 `help/echo/ticks/sleep/ps/exit`，`osa run --system raspi5-microkernel` 在 QEMU virt 上断言 18 条串口输出
 - **xiaoai-lx04**：小爱触屏音箱 LX04 风格系统；`osa run --system xiaoai-lx04` 在 QEMU virt 上跑语音助手 demo，启动计数写入 `/ext2/xiaoai.state`，断言 19 条串口输出
 - **SMP（阶段 3b）**：QEMU virt `-smp 2`，CPU0 通过 PSCI HVC 启动 CPU1；CPU1 使用独立 16 KiB 栈、初始化 GIC CPU 接口、处理 SGI/IPI、运行独立 CNTP/PPI 30 定时器；新增 ARM64 spinlock 原语并通过 CPU0/CPU1 互斥计数测试；用户调度仍在 CPU0
 - **aspace / posix / vfs / oafs**：`aspace-arm64` 已实现 per-process TTBR0 + 按需加载的 4 KiB 代码页 + W^X + 按需分页的 4 KiB 栈/数据/mmap 页 + mmap VA 保留/复用/mprotect/文件映射（只读按需缺页/私有 COW/SHARED 写回/msync）+ 页级 COW；用户 `.data/.bss` 位于数据块；`posix-core` 已实现 `open/read/close/write/lseek/mkdir/unlink/rmdir/stat/fstat/getdents/chdir/getcwd/wait/wait_nohang/mmap/munmap/mprotect/msync/kill/sigaction/sigreturn/sigprocmask/dup/dup2/getpid/spawn/execve/pipe/fork/exit`；`vfs` 是可写 ramfs 树（per-process 路径 cwd/fd、目录、相对路径、O_CREAT/O_TRUNC/O_APPEND、seek/stat/fstat/readdir/rmdir、跨进程 `vfs_dup`、32 页文件页缓存）；`oafs` 把 VFS 快照持久化到 `disk.img`，可写 OA-FS v2 挂到 `/mnt`，可写 FAT32 挂到 `/fat`，可写 ext2 挂到 `/ext2`；`usercopy` 校验用户指针，EL0 fault 只杀当前进程

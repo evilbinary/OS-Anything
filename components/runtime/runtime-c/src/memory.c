@@ -2,17 +2,19 @@
  * OS-Anything
  * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
  * SPDX-License-Identifier: Apache-2.0
- * Date: 2026-12-10
+ * Date: 2026-12-12
+ *
+ * Shared freestanding memory routines.
  */
 
-typedef unsigned long oa_size_t;
+#include "string.h"
 
-void *memset(void *s, int c, oa_size_t n) {
-    unsigned char *p = (unsigned char *)s;
+void *memset(void *dst, int c, oa_size_t n) {
+    unsigned char *d = (unsigned char *)dst;
     while (n--) {
-        *p++ = (unsigned char)c;
+        *d++ = (unsigned char)c;
     }
-    return s;
+    return dst;
 }
 
 void *memcpy(void *dst, const void *src, oa_size_t n) {
@@ -41,18 +43,15 @@ void *memmove(void *dst, const void *src, oa_size_t n) {
     return dst;
 }
 
-int strcmp(const char *a, const char *b) {
-    while (*a && *a == *b) {
-        a++;
-        b++;
+int memcmp(const void *a, const void *b, oa_size_t n) {
+    const unsigned char *x = (const unsigned char *)a;
+    const unsigned char *y = (const unsigned char *)b;
+    while (n--) {
+        if (*x != *y) {
+            return (int)*x - (int)*y;
+        }
+        x++;
+        y++;
     }
-    return (unsigned char)*a - (unsigned char)*b;
-}
-
-oa_size_t strlen(const char *s) {
-    const char *p = s;
-    while (*p) {
-        p++;
-    }
-    return (oa_size_t)(p - s);
+    return 0;
 }

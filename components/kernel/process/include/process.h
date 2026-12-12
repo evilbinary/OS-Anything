@@ -10,15 +10,20 @@
 
 typedef int oa_pid_t;
 
+#define OA_PROCESS_NAME_MAX 16
+
 typedef struct {
     oa_pid_t pid;
     oa_pid_t parent;
     int state;
     int exit_code;
+    char name[OA_PROCESS_NAME_MAX];
 } oa_process_info_t;
 
 int process_init(void);
 int process_info(oa_pid_t pid, oa_process_info_t *info);
+int process_set_name(oa_pid_t pid, const char *name);
+const char *process_name(oa_pid_t pid);
 oa_pid_t process_create(void (*entry)(void *),
                         void *arg,
                         void *user_stack_top,

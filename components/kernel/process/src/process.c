@@ -19,6 +19,7 @@ typedef struct {
     int waiting_for;
     void *frame;
     void *aspace;
+    char name[OA_PROCESS_NAME_MAX];
 } oa_process_t;
 
 static oa_process_t g_processes[OA_PROCESS_MAX];
@@ -39,6 +40,7 @@ int process_init(void) {
         g_processes[i].waiting_for = 0;
         g_processes[i].frame = 0;
         g_processes[i].aspace = 0;
+        g_processes[i].name[0] = 0;
     }
     g_current = 0;
     return 0;
@@ -67,6 +69,7 @@ oa_pid_t process_create(void (*entry)(void *),
             g_processes[pid].waiting_for = 0;
             g_processes[pid].frame = frame;
             g_processes[pid].aspace = 0;
+            g_processes[pid].name[0] = 0;
             return pid;
         }
     }
@@ -96,6 +99,7 @@ oa_pid_t process_create_user(void (*entry)(void *),
             g_processes[pid].waiting_for = 0;
             g_processes[pid].frame = frame;
             g_processes[pid].aspace = aspace;
+            g_processes[pid].name[0] = 0;
             return pid;
         }
     }
@@ -144,6 +148,8 @@ oa_pid_t process_fork(oa_pid_t parent, void *aspace) {
             g_processes[pid].waiting_for = 0;
             g_processes[pid].frame = frame;
             g_processes[pid].aspace = aspace;
+            memcpy(g_processes[pid].name, g_processes[parent].name,
+                   sizeof(g_processes[pid].name));
             return pid;
         }
     }
@@ -204,7 +210,35 @@ int process_info(oa_pid_t pid, oa_process_info_t *info) {
     info->parent = g_processes[pid].parent;
     info->state = g_processes[pid].state;
     info->exit_code = g_processes[pid].exit_code;
+    int i = 0;
+    while (i < OA_PROCESS_NAME_MAX - 1 && g_processes[pid].name[i]) {
+        info->name[i] = g_processes[pid].name[i];
+        i++;
+    }
+    info->name[i] = 0;
     return 0;
+}
+
+int process_set_name(oa_pid_t pid, const char *name) {
+    if (pid <= 0 || pid >= OA_PROCESS_MAX || !g_processes[pid].used) {
+        return -22;
+    }
+    int i = 0;
+    if (name) {
+        while (i < OA_PROCESS_NAME_MAX - 1 && name[i]) {
+            g_processes[pid].name[i] = name[i];
+            i++;
+        }
+    }
+    g_processes[pid].name[i] = 0;
+    return 0;
+}
+
+const char *process_name(oa_pid_t pid) {
+    if (pid <= 0 || pid >= OA_PROCESS_MAX || !g_processes[pid].used) {
+        return "";
+    }
+    return g_processes[pid].name;
 }
 
 static int wake_parent(oa_pid_t child, int code) {
@@ -314,6 +348,7 @@ static void reap(oa_pid_t pid) {
     g_processes[pid].waiting_for = 0;
     g_processes[pid].frame = 0;
     g_processes[pid].aspace = 0;
+    g_processes[pid].name[0] = 0;
 }
 
 oa_pid_t process_wait(oa_pid_t pid, int *code) {
