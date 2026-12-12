@@ -73,7 +73,7 @@
 | 系统验证（Rust） | `osa verify-system out/learning-os-rust/0.1.0/host/sim` | 2/2 组件，8/8 suites |
 | 一键系统 | `osa run --system learning-os` | compose --build + verify：2/2 组件，8/8 suites |
 | 一键镜像 | `osa run --system raspi5-qemu` | compose --build + QEMU：81/81 串口断言 |
-| SMP boot / IPI / timer / lock | QEMU `-smp 2` | CPU1 PSCI 启动、独立栈、GIC CPU 接口、SGI/IPI、独立 CNTP/PPI 30 定时器、spinlock 互斥计数、per-CPU `current`/`cpu_id`/`getcpu`；调度仍在 CPU0 |
+| SMP boot / IPI / timer / lock | QEMU `-smp 2` | CPU1 PSCI 启动、独立栈、GIC CPU 接口、SGI/IPI、独立 CNTP/PPI 30 定时器、spinlock 互斥计数、per-CPU `current`/`cpu_id`/`getcpu`、SVC/IRQ/缺页递归 BKL；调度仍在 CPU0 |
 | 全仓库回归 | `osa run --all` | 147/147 契约，5/5 host/qemu 系统；metal 目标跳过 |
 | 组件 ABI 验证 | `osa verify-component pmm` | `pmm.v1/abi` 5/5 + 镜像 81/81 |
 | 组件教学验证 | `osa verify-component sched` | `sched.v1/abi` + teaching 4/4 suites |
@@ -139,7 +139,7 @@ python -m osa explain --json
 - `timer.v1` 核心已在 host 和 ARM64 QEMU 上验证；ARM generic timer 的 PPI 30 中断已接通，PIT / RISC-V timer 还没实现。
 - `raspi5-qemu` 跑在 QEMU `virt,gic-version=2` 上；QEMU 没有 raspi5 机器模型，真实 Pi 5 还没验证。
 - 中断路径目前只支持 GICv2；GICv3 / PLIC / APIC 还没实现。
-- SMP 阶段 3c-1：QEMU virt `-smp 2`，CPU1 已完成 PSCI 启动、独立栈、GIC CPU 接口、SGI/IPI、独立 CNTP/PPI 30 定时器；新增 per-CPU `current`、`cpu_id()` 与 `getcpu` syscall，CPU1 上报 Aff0=1，`spinlock` 含 IRQ-safe 变体；调度/用户进程仍只在 CPU0。
+- SMP 阶段 3c-2：SVC、IRQ、缺页异常入口统一获取递归 BKL（同 CPU 允许嵌套，缺页可由 syscall 触发），跨 CPU 串行化进程/VFS/PMM 等全局内核表；3c-1 的 per-CPU `current`、`cpu_id()`/`getcpu` 与 CPU1 Aff0=1 已验证。CPU0 运行用户进程，CPU1 仍只处理 timer/IPI，调度/用户进程仍只在 CPU0。
 - `cpu.v1` 目前由 `cpu`（arm64）和兼容入口 `cpu-arm64` 提供；riscv64/x86_64/arm 实现还是 planned。
 - `mmu-arm64` 负责内核 identity mapping 和 MMU 使能；用户地址空间由 `aspace-arm64` 的 per-process TTBR0 管理。
 - `pmm` 目前固定管理 QEMU virt 的 128 MiB 区域，还没有解析 ACPI/DTB 内存图。
