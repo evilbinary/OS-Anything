@@ -46,6 +46,7 @@ void *memset(void *dst, int c, unsigned long n);
 #define SYS_SIGPROCMASK 51
 #define SYS_MPROTECT 52
 #define SYS_MSYNC 53
+#define SYS_FSTAT 54
 #define SYS_EXIT 60
 
 extern int oa_kernel_spawn(const char *path, const char *const argv[], const char *const envp[]);
@@ -1022,6 +1023,28 @@ static long posix_munmap(long addr, long len, long a2, long a3, long a4, long a5
     return aspace_unmap(aspace_current(), va, size);
 }
 
+static long posix_fstat(long fd, long buf, long a2, long a3, long a4, long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    if (buf <= 0) {
+        return -22;
+    }
+    oa_vfs_stat_t st;
+    int rc = vfs_fstat(process_current(), (int)fd, &st);
+    if (rc < 0) {
+        return rc;
+    }
+    oa_vfs_stat_t out;
+    out.type = st.type;
+    out.size = st.size;
+    if (copy_to_user((void *)buf, &out, sizeof(out)) != 0) {
+        return -14;
+    }
+    return 0;
+}
+
 static long posix_getpid(long a0, long a1, long a2, long a3, long a4, long a5) {
     (void)a0;
     (void)a1;
@@ -1554,6 +1577,7 @@ int posix_init(void) {
     syscall_register(SYS_SIGPROCMASK, posix_sigprocmask);
     syscall_register(SYS_MPROTECT, posix_mprotect);
     syscall_register(SYS_MSYNC, posix_msync);
+    syscall_register(SYS_FSTAT, posix_fstat);
     syscall_register(SYS_EXIT, posix_exit);
     return 0;
 }

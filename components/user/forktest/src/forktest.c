@@ -483,6 +483,25 @@ int main(int argc, char **argv, char **envp) {
     if (mfd >= 0) {
         oa_syscall(OA_SYS_CLOSE, mfd);
     }
+    long stfd = oa_syscall3(OA_SYS_OPEN, (long)"/fstat.txt",
+                            OA_O_CREAT | OA_O_TRUNC | OA_O_WRONLY, 0);
+    if (stfd >= 0) {
+        oa_syscall3(OA_SYS_WRITE, stfd, (long)"fstat-data", 10);
+        oa_syscall(OA_SYS_CLOSE, stfd);
+    }
+    stfd = oa_syscall3(OA_SYS_OPEN, (long)"/fstat.txt", OA_O_RDONLY, 0);
+    oa_stat_t fst = {0, 0};
+    long frc = stfd >= 0 ? oa_fstat((int)stfd, &fst) : -1;
+    if (stfd >= 0) {
+        oa_syscall(OA_SYS_CLOSE, stfd);
+    }
+    oa_puts("fork fstat ");
+    oa_put_num(frc);
+    oa_puts(" ");
+    oa_put_num(fst.type);
+    oa_puts(" ");
+    oa_put_num((long)fst.size);
+    oa_puts("\n");
     long dfd = oa_syscall3(OA_SYS_OPEN, (long)"/dup.txt",
                            OA_O_CREAT | OA_O_TRUNC | OA_O_WRONLY, 0);
     if (dfd >= 0) {

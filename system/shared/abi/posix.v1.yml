@@ -341,6 +341,18 @@ methods:
       - 只写回原文件大小范围内的字节
     errors: [OA_EINVAL]
 
+  - name: posix_fstat
+    summary: 查询已打开 fd 的类型和大小。
+    inputs:
+      - { name: fd, type: fd }
+      - { name: buf, type: "stat *" }
+    output: i32
+    side_effects: none
+    invariants:
+      - 不改变 fd offset
+      - 支持 ramfs/oafs2/fat32/ext2 fd
+    errors: [OA_EINVAL, OA_EBADF]
+
 compatibility:
   abi: syscall
   languages: [c]

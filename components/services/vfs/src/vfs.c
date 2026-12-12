@@ -1548,6 +1548,44 @@ int vfs_stat(int pid, const char *path, oa_vfs_stat_t *out) {
     return 0;
 }
 
+int vfs_fstat(int pid, int fd, oa_vfs_stat_t *out) {
+    if (!valid_pid(pid) || fd < OA_VFS_FD_FIRST || fd >= OA_VFS_MAX_FDS ||
+        !g_fds[pid][fd].used || !out) {
+        return -9;
+    }
+    oa_vfs_fd_t *file = &g_fds[pid][fd];
+    if (file->fs == OA_VFS_FS_OAFS2) {
+        oa_oafs2_stat_t st;
+        if (oafs2_stat(file->node, &st) != 0) {
+            return -5;
+        }
+        out->type = st.type;
+        out->size = st.size;
+        return 0;
+    }
+    if (file->fs == OA_VFS_FS_FAT32) {
+        oa_fat32_stat_t st;
+        if (fat32_stat(file->node, &st) != 0) {
+            return -5;
+        }
+        out->type = st.type;
+        out->size = st.size;
+        return 0;
+    }
+    if (file->fs == OA_VFS_FS_EXT2) {
+        oa_ext2_stat_t st;
+        if (ext2_stat(file->node, &st) != 0) {
+            return -5;
+        }
+        out->type = st.type;
+        out->size = st.size;
+        return 0;
+    }
+    out->type = g_nodes[file->node].type;
+    out->size = g_nodes[file->node].size;
+    return 0;
+}
+
 int vfs_chdir(int pid, const char *path) {
     if (!valid_pid(pid)) {
         return -22;

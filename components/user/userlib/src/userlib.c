@@ -122,6 +122,10 @@ long oa_msync(void *addr, unsigned long len) {
     return oa_syscall3(OA_SYS_MSYNC, (long)addr, (long)len, 0);
 }
 
+long oa_fstat(int fd, oa_stat_t *st) {
+    return oa_syscall3(OA_SYS_FSTAT, fd, (long)st, 0);
+}
+
 void oa_puts(const char *s) {
     oa_write(1, s, oa_strlen(s));
 }
