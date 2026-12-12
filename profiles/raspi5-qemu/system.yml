@@ -24,6 +24,7 @@ verify:
   expect:
     - "[sh] OS-Anything shell"
     - "[sh] boot script"
+    - "[oa] smp cpu1 ready"
     - "hello from posix"
     - "block capacity=196608"
     - "fat persist"
@@ -198,3 +199,5 @@ run:
   extra_args:
     - "-global"
     - "virtio-mmio.force-legacy=false"
+    - "-smp"
+    - "2"
