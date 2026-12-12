@@ -36,8 +36,10 @@
 extern char vector_table[];
 
 static unsigned char g_smp_stacks[OA_SMP_CPUS][OA_SMP_STACK_SIZE]
-    __attribute__((aligned(16)));
+    __attribute__((used, aligned(16)));
 static volatile unsigned long g_smp_ready;
+static volatile unsigned long g_smp_gic;
+static volatile unsigned long g_smp_ipi;
 
 static unsigned long psci_cpu_on(unsigned long target, unsigned long entry,
                                  unsigned long context) {
@@ -52,20 +54,35 @@ static unsigned long psci_cpu_on(unsigned long target, unsigned long entry,
     return x0;
 }
 
-static void secondary_entry(unsigned long cpu) {
+static void secondary_main(unsigned long cpu) __attribute__((used));
+
+__attribute__((naked)) static void secondary_entry(unsigned long cpu) {
+    __asm__ volatile(
+        "msr spsel, #1\n"
+        "adrp x1, g_smp_stacks\n"
+        "add x1, x1, :lo12:g_smp_stacks\n"
+        "lsl x2, x0, #14\n"
+        "add x1, x1, x2\n"
+        "add x1, x1, #16384\n"
+        "mov sp, x1\n"
+        "b secondary_main\n");
+}
+
+static void secondary_main(unsigned long cpu) {
     if (cpu >= OA_SMP_CPUS) {
         for (;;) {
             __asm__ volatile("wfi");
         }
     }
-    __asm__ volatile("msr spsel, #1");
-    unsigned long sp = (unsigned long)&g_smp_stacks[cpu][OA_SMP_STACK_SIZE];
-    __asm__ volatile("mov sp, %0" :: "r"(sp));
     __asm__ volatile("msr daifset, #0xf");
     __asm__ volatile("msr vbar_el1, %0" :: "r"((unsigned long)vector_table));
     __asm__ volatile("dsb sy" ::: "memory");
     g_smp_ready = cpu + 1;
     __asm__ volatile("dsb sy" ::: "memory");
+    intc_cpu_init();
+    g_smp_gic = 1;
+    __asm__ volatile("dsb sy" ::: "memory");
+    __asm__ volatile("msr daifclr, #2" ::: "memory");
     for (;;) {
         __asm__ volatile("wfi");
     }
@@ -92,9 +109,32 @@ static int smp_start_secondaries(void) {
     }
     if (g_smp_ready) {
         serial_puts("[oa] smp cpu1 ready\n");
+    } else {
+        serial_puts("[oa] smp cpu1 timeout\n");
+        return -1;
+    }
+    for (volatile unsigned long spin = 0; spin < 200000000UL; spin++) {
+        if (g_smp_gic) {
+            break;
+        }
+    }
+    if (!g_smp_gic) {
+        serial_puts("[oa] smp gic timeout\n");
+        return -1;
+    }
+    serial_puts("[oa] smp gic ok\n");
+    intc_enable(0);
+    intc_send_ipi(1, 0);
+    for (volatile unsigned long spin = 0; spin < 200000000UL; spin++) {
+        if (g_smp_ipi) {
+            break;
+        }
+    }
+    if (g_smp_ipi) {
+        serial_puts("[oa] smp ipi ok\n");
         return 0;
     }
-    serial_puts("[oa] smp cpu1 timeout\n");
+    serial_puts("[oa] smp ipi timeout\n");
     return -1;
 }
 #define OA_ARG_LEN 96
@@ -525,6 +565,19 @@ void *sync_entry(void *frame) {
 }
 
 void *irq_entry(void *frame) {
+    unsigned long mpidr;
+    __asm__ volatile("mrs %0, mpidr_el1" : "=r"(mpidr));
+    if ((mpidr & 0xFFUL) != 0) {
+        unsigned int irq = intc_ack();
+        if (irq < 1020) {
+            if (irq == 0) {
+                g_smp_ipi++;
+            }
+            intc_eoi(irq);
+        }
+        return frame;
+    }
+
     unsigned int irq = intc_ack();
     if (irq >= 1020) {
         return frame;

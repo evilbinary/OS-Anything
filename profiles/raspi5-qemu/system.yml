@@ -25,6 +25,8 @@ verify:
     - "[sh] OS-Anything shell"
     - "[sh] boot script"
     - "[oa] smp cpu1 ready"
+    - "[oa] smp gic ok"
+    - "[oa] smp ipi ok"
     - "hello from posix"
     - "block capacity=196608"
     - "fat persist"

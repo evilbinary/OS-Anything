@@ -18,6 +18,21 @@ methods:
     inputs: []
     output: i32
     side_effects: none
+
+  - name: intc_cpu_init
+    summary: 只初始化当前 CPU 的 GICv2 CPU interface（PMR/CTLR），供 secondary CPU 使用。
+    inputs: []
+    output: i32
+    side_effects: none
+
+  - name: intc_send_ipi
+    summary: 向指定 CPU 发送 SGI（0–15）。
+    inputs:
+      - { name: cpu, type: i32 }
+      - { name: irq, type: i32 }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
     invariants:
       - 成功后控制器可以接收和转发 IRQ
     errors: [OA_EINVAL]
