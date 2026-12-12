@@ -385,6 +385,35 @@ int aspace_protect(oa_aspace_t space, unsigned long va, unsigned long size,
     return 0;
 }
 
+int aspace_mmap_private(oa_aspace_t space, unsigned long va,
+                        unsigned long size) {
+    oa_aspace_impl_t *target = (oa_aspace_impl_t *)space;
+    if (!target || !target->used || !size) {
+        return -22;
+    }
+    if ((va & 0xFFFUL) || (size & 0xFFFUL)) {
+        return -22;
+    }
+    if (va < OA_MMAP_BASE || va + size > OA_MMAP_BASE + OA_MMAP_SIZE) {
+        return -22;
+    }
+    unsigned long *l3 = (unsigned long *)target->mmap_l3_pa;
+    for (unsigned long offset = 0; offset < size; offset += 4096) {
+        unsigned long index = (va + offset - OA_MMAP_BASE) / 4096;
+        if (!mmap_reserved(target, index)) {
+            return -22;
+        }
+        unsigned long entry = l3[index];
+        if ((entry & 1UL) != 0) {
+            l3[index] = entry | (1UL << 7);
+        }
+    }
+    target->mmap_cow = 1;
+    __asm__ volatile("tlbi vmalle1" ::: "memory");
+    cpu_barrier();
+    return 0;
+}
+
 unsigned long aspace_mmap_alloc(oa_aspace_t space, unsigned long pages) {
     oa_aspace_impl_t *target = (oa_aspace_impl_t *)space;
     if (!target || !target->used || pages == 0 || pages > OA_MMAP_PAGES) {

@@ -77,6 +77,20 @@ methods:
       - 保留位在 fork 时复制到子地址空间
       - munmap 清除保留位后 VA 可被复用
 
+  - name: aspace_mmap_private
+    summary: 把 mmap 页标记为私有 COW：保留目标权限，但 PTE 先设为只读。
+    inputs:
+      - { name: space, type: aspace }
+      - { name: va, type: "unsigned long" }
+      - { name: size, type: "unsigned long" }
+    output: i32
+    side_effects: none
+    invariants:
+      - va/size 页对齐且在 mmap 区
+      - 只影响已保留页
+      - 设置 mmap_cow，写 fault 时复制 4 KiB
+    errors: [OA_EINVAL]
+
   - name: aspace_protect
     summary: 修改 mmap 页的读/写/执行权限，并保持 COW 语义。
     inputs:

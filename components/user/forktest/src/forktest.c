@@ -396,12 +396,35 @@ int main(int argc, char **argv, char **envp) {
     } else {
         fmbuf[0] = 0;
     }
+    long rwmap = fmfd >= 0
+                     ? oa_mmap_file((int)fmfd, 4096, 0,
+                                    OA_PROT_READ | OA_PROT_WRITE)
+                     : -1;
+    char rw_first = 0;
+    if (rwmap > 0) {
+        *(volatile char *)rwmap = 'F';
+        rw_first = *(volatile char *)rwmap;
+    }
+    char file_first = 0;
+    long rfd = oa_syscall3(OA_SYS_OPEN, (long)"/filemap.txt", OA_O_RDONLY, 0);
+    if (rfd >= 0) {
+        oa_syscall3(OA_SYS_READ, rfd, (long)&file_first, 1);
+        oa_syscall(OA_SYS_CLOSE, rfd);
+    }
     if (fmfd >= 0) {
         oa_syscall(OA_SYS_CLOSE, fmfd);
     }
     oa_puts("fork filemap ");
     oa_puts(fmbuf);
     oa_puts("\n");
+    char rbuf[2] = {rw_first, 0};
+    char fbuf2[2] = {file_first, 0};
+    oa_puts("fork filemap rw ");
+    oa_puts(rbuf);
+    oa_puts(" ");
+    oa_puts(fbuf2);
+    oa_puts("\n");
+    oa_munmap((void *)rwmap, 4096);
     oa_munmap((void *)fmap, 4096);
     long dfd = oa_syscall3(OA_SYS_OPEN, (long)"/dup.txt",
                            OA_O_CREAT | OA_O_TRUNC | OA_O_WRONLY, 0);

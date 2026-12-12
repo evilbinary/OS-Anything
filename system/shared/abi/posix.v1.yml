@@ -283,7 +283,7 @@ methods:
       - 写端全部关闭后读返回 EOF
 
   - name: posix_mmap
-    summary: 保留匿名内存或只读文件映射；文件页在 mmap 时读入，映射为 PROT_READ。
+    summary: 保留匿名内存或文件映射；文件页在 mmap 时读入，支持只读和私有可写映射。
     inputs:
       - { name: addr, type: "void *" }
       - { name: len, type: "unsigned long" }
@@ -296,9 +296,9 @@ methods:
     invariants:
       - 返回 0x48600000–0x48800000 内的页对齐 VA
       - fd<0 时为匿名映射，物理页首次访问按需分配
-      - fd>=0 时为只读文件映射：offset 页对齐、prot 必须为 PROT_READ
-      - 文件映射是 mmap 时的快照，不支持写回
-      - 保留位按地址空间管理，fork 复制、munmap 后 VA 可复用
+      - fd>=0 时为文件映射：offset 页对齐，prot 为 PROT_READ 或 PROT_READ|PROT_WRITE
+      - 私有可写文件映射使用 COW，不写回文件
+      - 文件映射是 mmap 时的快照；保留位按地址空间管理，munmap 后 VA 可复用
     errors: [OA_EINVAL, OA_EBADF, OA_ENOMEM]
 
   - name: posix_munmap

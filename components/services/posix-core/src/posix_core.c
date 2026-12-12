@@ -725,7 +725,9 @@ static long posix_mmap(long addr, long len, long prot, long flags, long fd, long
         unsigned long va = aspace_mmap_alloc(aspace_current(), pages);
         return va ? (long)va : -1;
     }
-    if (off < 0 || (off & 0xFFFUL) || prot != OA_PROT_READ) {
+    if (off < 0 || (off & 0xFFFUL) ||
+        (prot != OA_PROT_READ &&
+         prot != (OA_PROT_READ | OA_PROT_WRITE))) {
         return -22;
     }
     int pid = process_current();
@@ -776,9 +778,12 @@ static long posix_mmap(long addr, long len, long prot, long flags, long fd, long
         }
         return -1;
     }
-    if (aspace_protect(aspace_current(), va, size, OA_PROT_READ) != 0) {
+    if (aspace_protect(aspace_current(), va, size, (unsigned long)prot) != 0) {
         aspace_unmap(aspace_current(), va, size);
         return -1;
+    }
+    if (prot & OA_PROT_WRITE) {
+        aspace_mmap_private(aspace_current(), va, size);
     }
     return (long)va;
 }

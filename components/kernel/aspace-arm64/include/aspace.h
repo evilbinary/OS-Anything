@@ -23,6 +23,8 @@ int aspace_handle_fault(oa_aspace_t space, unsigned long va);
 int aspace_protect_code(oa_aspace_t space);
 int aspace_protect(oa_aspace_t space, unsigned long va, unsigned long size,
                    unsigned long prot);
+int aspace_mmap_private(oa_aspace_t space, unsigned long va,
+                        unsigned long size);
 unsigned long aspace_mmap_alloc(oa_aspace_t space, unsigned long pages);
 int aspace_map(oa_aspace_t space, unsigned long va, unsigned long pa,
                unsigned long size, unsigned long flags);
