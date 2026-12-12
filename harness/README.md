@@ -56,6 +56,7 @@ PYTHONPATH=harness python -m osa doctor
 ## 已实现（v0.1）
 
 - `doctor` / `toolchains` / `list` / `validate` / `dts`
+- `build`：单组件构建，人类模式显示 0-100% 进度条（`--quiet` 关闭）
 - `run --system <profile> --interactive`：构建 image 后把 QEMU 接到当前终端
 - `run --system <profile>`（`target: metal`）：构建 metal image，输出 `firmware.bin` / `LOAD.txt`，不自动跑 QEMU
 - `run`：人类模式默认在 stderr 打印生成进度；`--quiet` 关闭，`--json` 保持纯 JSON

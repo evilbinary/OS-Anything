@@ -407,11 +407,27 @@ def init_cmd(seed_id: str, target_dir: Path | None, toolchain_id: str, force: bo
 
 @main.command("build")
 @click.option("--dir", "project_dir", type=click.Path(file_okay=False, path_type=Path), default=None)
+@click.option("--quiet", "-q", is_flag=True, help="suppress the progress bar")
 @click.option("--json", "as_json", is_flag=True)
-def build_cmd(project_dir: Path | None, as_json: bool) -> None:
+def build_cmd(project_dir: Path | None, quiet: bool, as_json: bool) -> None:
+    def progress(percent: int, label: str) -> None:
+        if as_json or quiet or not sys.stderr.isatty():
+            return
+        width = 24
+        filled = max(0, min(width, width * percent // 100))
+        bar = "#" * filled + "-" * (width - filled)
+        print(
+            f"\r[osa] [{bar}] {percent:3d}%  {label}",
+            end="",
+            file=sys.stderr,
+            flush=True,
+        )
+        if percent >= 100:
+            print(file=sys.stderr)
+
     try:
         project = _project(str(project_dir) if project_dir else None)
-        _finish(builder.build(project), as_json)
+        _finish(builder.build(project, progress=progress), as_json)
     except Exception as exc:
         _finish(util.fail("build", "OA_BUILD_FAILED", str(exc)), as_json)
 

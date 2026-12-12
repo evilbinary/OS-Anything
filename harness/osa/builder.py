@@ -8,6 +8,8 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import time
+from collections.abc import Callable
 from pathlib import Path
 
 from . import spec, util
@@ -36,7 +38,10 @@ def build_env(project: Path) -> dict:
     return env
 
 
-def build(project: Path) -> dict:
+def build(
+    project: Path,
+    progress: Callable[[int, str], None] | None = None,
+) -> dict:
     project = Path(project)
     meta = util.project_meta(project)
     root = Path(meta["root"])
@@ -47,30 +52,49 @@ def build(project: Path) -> dict:
     target = component["id"]
     command = toolchain["build"]["command"].replace("{target}", target)
 
+    def report(percent: int, label: str) -> None:
+        if progress:
+            progress(percent, label)
+
+    report(0, f"准备 {target}")
     log_dir = project / ".osa" / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
     log_path = log_dir / "build.log"
 
-    proc = subprocess.run(
-        command,
-        cwd=project,
-        shell=True,
-        capture_output=True,
-        text=True,
-        env=build_env(project),
-    )
-    log_path.write_text((proc.stdout or "") + (proc.stderr or ""), encoding="utf-8")
+    report(5, f"构建 {target}")
+    start = time.monotonic()
+    expected = 8.0 if "cargo" not in command else 20.0
+    with log_path.open("w", encoding="utf-8") as log:
+        proc = subprocess.Popen(
+            command,
+            cwd=project,
+            shell=True,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            text=True,
+            env=build_env(project),
+        )
+        while proc.poll() is None:
+            if progress:
+                elapsed = time.monotonic() - start
+                percent = min(90, 10 + int(80.0 * elapsed / expected))
+                report(percent, f"构建 {target}")
+            time.sleep(0.1)
+        code = proc.returncode
 
-    if proc.returncode != 0:
+    report(95, f"检查 {target} 产物")
+    if code != 0:
+        report(100, "构建失败")
         return util.fail(
             "build",
             "OA_BUILD_FAILED",
-            f"build command failed ({proc.returncode}): {command}",
+            f"build command failed ({code}): {command}",
             f"see {log_path}; run `osa doctor` if the toolchain is missing",
         )
 
     binary = util.find_binary(project, target)
     if binary is None:
+        report(100, "构建失败")
         return util.fail(
             "build",
             "OA_BINARY_NOT_FOUND",
@@ -86,6 +110,7 @@ def build(project: Path) -> dict:
         project,
         {"ts": util.now_iso(), "event": "build", "ok": True, "binary": str(binary)},
     )
+    report(100, "完成")
 
     return util.envelope(
         True,
