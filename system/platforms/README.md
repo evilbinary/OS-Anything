@@ -43,6 +43,7 @@ profile.platform = qemu-q35
 | `visionfive2` | riscv64 | OpenSBI | `boot-opensbi` | MMC / USB HID |
 | `stm32f407` | arm | baremetal | `boot-stm32` | USART2 / GPIOA |
 | `raspi5-qemu` | arm64 | baremetal | `boot-arm64-virt` | PL011 / GICv2 / ARM generic timer / MMC / USB HID（QEMU 无 raspi5 机器模型，用 `-M virt,gic-version=2`） |
+| `rk3568-z96a` | arm64 | U-Boot | `boot-uboot` | 设计平台（Sunniwell Z96A）：UART2 / GICv3 / eMMC / SDIO WiFi / eDP / RK817；驱动和 boot 拓扑尚未接入，暂不能 compose |
 
 ## 驱动匹配
 

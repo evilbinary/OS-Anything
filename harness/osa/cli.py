@@ -14,7 +14,7 @@ import click
 import jsonschema
 import yaml
 
-from . import __version__, abi_verifier, builder, compare as compare_mod, compose as compose_mod, hints, image_verifier, pipeline, runner, spec, system_runner, system_verifier, tutor as tutor_mod, util, verifier
+from . import __version__, abi_verifier, builder, compare as compare_mod, compose as compose_mod, dts, hints, image_verifier, pipeline, runner, spec, system_runner, system_verifier, tutor as tutor_mod, util, verifier
 
 CODE_MAP = {
     "OA_INVALID": 2,
@@ -306,6 +306,24 @@ def interfaces_cmd(as_json: bool) -> None:
         util.envelope(True, "interfaces", data={"summary": "\n".join(lines), "interfaces": items}),
         as_json,
     )
+
+
+@main.command("dts", help="Summarize a .dts/.dtb board tree as a hardware inventory.")
+@click.argument("path", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--json", "as_json", is_flag=True)
+def dts_cmd(path: Path, as_json: bool) -> None:
+    try:
+        info = dts.summarize(path)
+        _finish(
+            util.envelope(
+                True,
+                "dts",
+                data={"summary": dts.render_summary(info), "hardware": info},
+            ),
+            as_json,
+        )
+    except Exception as exc:
+        _finish(util.fail("dts", "OA_INVALID", str(exc)), as_json)
 
 
 @main.command("init")

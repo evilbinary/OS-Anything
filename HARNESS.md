@@ -16,7 +16,7 @@
 
 | 组 | 命令 | 说明 |
 |---|---|---|
-| 发现 | `osa list` / `osa components` / `osa component <id>` / `osa show <id>` / `osa seeds` / `osa toolchains` / `osa interfaces` | 完整目录（含描述）、单组件详情、教学种子、toolchains、ABI |
+| 发现 | `osa list` / `osa components` / `osa component <id>` / `osa show <id>` / `osa seeds` / `osa toolchains` / `osa interfaces` / `osa dts <file>` | 完整目录（含描述）、单组件详情、教学种子、toolchains、ABI、DTS/DTB 硬件清单 |
 | 初始化 | `osa init <id> --dir <path> --toolchain <id>` | 复制可教学组件、写 `.osa/state.yml` |
 | 循环 | `osa build` / `run` / `verify` | 构建、运行、验证 |
 | 一键系统 | `osa run --system <profile> [--interactive]` / `osa run --all` | 解析 + 构建 + 运行/验证；`--interactive` 构建后把 image 的 QEMU 接到当前终端并跳过 verify；`--all` 先校验全部契约，再跑 host/qemu profile |

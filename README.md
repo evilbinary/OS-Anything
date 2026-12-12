@@ -212,7 +212,7 @@ OS-Anything/
 ├─ toolchains/              # native / mainstream / rust(预留)
 ├─ system/
 │  ├─ shared/               # abi / libs / drivers / tools
-│  ├─ platforms/            # qemu / thinkpad / rpi5 / visionfive2 / stm32f407 / raspi5-qemu / xiaoai-lx04-qemu
+│  ├─ platforms/            # qemu / thinkpad / rpi5 / visionfive2 / stm32f407 / raspi5-qemu / xiaoai-lx04-qemu / rk3568-z96a
 │  └─ families/
 │     ├─ sim/               # 确定性教学 OS
 │     └─ microkernel/       # 真能力制微内核
@@ -375,6 +375,7 @@ osa compare out/learning-os/0.1.0/host/sim out/learning-os-rust/0.1.0/host/sim \
 ## 文档
 
 - [产品 → OS 示例](examples/06-product-to-os/README.md)
+- [DTS/DTB → OS 示例](examples/07-dts-to-os/README.md)
 - [架构](docs/ARCHITECTURE.md)
 - [端到端流程](docs/FLOW.md)
 - [同类项目对照](docs/RELATED.md)

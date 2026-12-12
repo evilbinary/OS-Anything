@@ -1,0 +1,55 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-12
+
+apiVersion: osa/v0
+kind: Platform
+id: rk3568-z96a
+version: 0.1.0
+description: "Sunniwell Z96A RK3568 云笔电设计平台：4×Cortex-A55、4 GiB LPDDR4X、32 GiB eMMC、1920×1080 eDP、RK817、RTL8821CS、USB3。硬件描述由 rk3568-z96a.dts 提取；boot-uboot 拓扑和 RK3568 驱动尚未接入，当前不能 compose 成可运行镜像。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+arch: arm64
+firmware: uboot
+boot: boot-uboot
+acpi: false
+dtb: true
+cpu:
+  model: cortex-a55
+  cores: 4
+  clock: 2.0GHz
+  psci: true
+memory:
+  default: 4GiB
+  type: LPDDR4X
+  storage: 32GiB
+devices:
+  - match: "mmio:0xfe660000"
+    note: "UART2 调试控制台，1500000 8N1；DTS chosen 的 earlycon 地址，fiq-debugger serial-id=2"
+  - match: "mmio:0xfd400000"
+    note: "GICv3 distributor；GICR 在 0xfd460000，每核 0x20000"
+  - match: "mmio:0xfe310000"
+    note: "eMMC 5.1（sdhci）"
+  - match: "mmio:0xfe2b0000"
+    note: "SD 卡（sdmmc0）"
+  - match: "mmio:0xfe2c0000"
+    note: "SDIO WiFi RTL8821CS（sdmmc1）"
+  - match: "mmio:0xfe040000"
+    note: "VOP2 显示控制器"
+  - match: "mmio:0xfe0c0000"
+    note: "eDP 控制器；PHY GRF 0xfdcb0000，面板 BOE NV140FHM-N48 1920×1080"
+  - match: "mmio:0xfe0a0000"
+    note: "HDMI 2.0 输出"
+  - match: "mmio:0xfdd40000"
+    note: "I2C0，RK817 PMIC/codec 地址 0x20"
+  - match: "mmio:0xfe8a0000"
+    note: "USB2 PHY0；OHCI0 0xfd840000、OHCI1 0xfd8c0000（键盘/触摸板）"
+  - match: "dt:snps,dwc3"
+    note: "USB3 OTG DWC3（DTSI 节点 usbdrd30）"
+  - match: "dt:realtek,rtl8821cs-bt"
+    note: "蓝牙挂在 UART1；WiFi 走 SDIO"
+  - match: "dt:rockchip,rk817"
+    note: "PMIC + codec + charger/battery；I2C0"
+  - match: "dt:arm,gic-v3"
+    note: "GICv3 中断控制器；当前 OS-Anything 只有 gic-v2，需要新增 gic-v3"
