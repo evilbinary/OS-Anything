@@ -102,8 +102,23 @@
 `sim/sim.exe` 是单入口 launcher（dispatcher）：`sim list`、`sim <component> ...`。
 它不是把 C/Rust 组件链进同一个地址空间，而是按组件名分发到各自二进制。
 
-`firmware-image` 会自动把每个组件、boot、runtime 的 `include/` 目录加入头文件搜索路径；
-只有非标准目录才需要在 `build.arm64.include` 里显式声明。
+组件构建信息放在对应实现下，不再单独写 `build:`：
+
+```yaml
+implementations:
+  default:
+    source: src/foo.c
+    arm64:
+      sources: [src/vectors.S]
+      linker: linker.ld
+    unikernel:
+      sources: [src/sim.c]
+    user:
+      sources: [crt0.S]
+```
+
+`firmware-image` / `boot-image` 会自动把每个组件、boot、runtime 的 `include/` 目录加入头文件搜索路径；
+只有非标准目录才需要在 `implementations.<name>.arm64.include` 等位置显式声明。
 
 v0.1 的 `--build` 只做 **sim bundle**：每个有 `implementations.default` 的组件单独构建并跑 smoke；
 没有 default 的组件（如当前的 `paging`）会明确 skip，不会拿 baseline 充数。

@@ -190,11 +190,24 @@ def build(
             "image_dir": None,
         }
     runtime_dir = spec.component_dir(root, runtime_id)
-    runtime_build = (runtime.get("build") or {}).get("runtime") or {}
+    runtime_impl = (runtime.get("implementations") or {}).get(implementation_name)
+    if not runtime_impl:
+        return {
+            "ok": False,
+            "built": 0,
+            "skipped": 0,
+            "errors": [f"component {runtime_id} has no implementation={implementation_name}"],
+            "manifest": {},
+            "manifest_path": None,
+            "image_dir": None,
+        }
+    runtime_build = runtime_impl.get("runtime") or {}
+    sources.append(runtime_dir / runtime_build.get("source", runtime_impl["source"]))
     for source in runtime_build.get("sources") or []:
         sources.append(runtime_dir / source)
     for inc in runtime_build.get("include") or []:
         includes.append(runtime_dir / inc)
+    includes.append(runtime_dir / "include")
 
     built = 0
     for key, info in components.items():
@@ -214,18 +227,6 @@ def build(
                 "image_dir": None,
             }
 
-        unikernel = (component.get("build") or {}).get("unikernel")
-        if not unikernel:
-            return {
-                "ok": False,
-                "built": 0,
-                "skipped": 0,
-                "errors": [f"component {component_id} has no build.unikernel metadata"],
-                "manifest": {},
-                "manifest_path": None,
-                "image_dir": None,
-            }
-
         implementations = component.get("implementations") or {}
         if implementation_name not in implementations:
             return {
@@ -240,11 +241,27 @@ def build(
                 "image_dir": None,
             }
 
+        impl = implementations[implementation_name]
+        if "unikernel" not in impl:
+            return {
+                "ok": False,
+                "built": 0,
+                "skipped": 0,
+                "errors": [
+                    f"component {component_id} has no implementations.{implementation_name}.unikernel metadata"
+                ],
+                "manifest": {},
+                "manifest_path": None,
+                "image_dir": None,
+            }
+        unikernel = impl.get("unikernel") or {}
+
         for source in unikernel.get("sources") or []:
             sources.append(component_path / source)
-        sources.append(component_path / implementations[implementation_name]["source"])
+        sources.append(component_path / impl["source"])
         for inc in unikernel.get("include") or []:
             includes.append(component_path / inc)
+        includes.append(component_path / "include")
         built += 1
 
     env = builder.build_env(out_dir)

@@ -26,7 +26,4 @@ implementations:
   default:
     source: src/context_armv7m.c
     description: Cortex-M 协作式上下文切换（待实现）
-
-build:
-  sources: [src/context_armv7m.c]
-  include: [include]
+    sources: [src/context_armv7m.c]

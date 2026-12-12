@@ -25,7 +25,5 @@ implementations:
   default:
     source: src/exception_arm64.c
     description: AArch64 VBAR_EL1 向量表、exception frame 和 IRQ 开关
-
-build:
-  arm64:
-    sources: [src/vectors.S]
+    arm64:
+      sources: [src/vectors.S]

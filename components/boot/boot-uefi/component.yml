@@ -29,6 +29,4 @@ implementations:
   default:
     source: src/boot.c
     description: UEFI entry（待实现）
-
-build:
-  kind: uefi-app
+    kind: uefi-app

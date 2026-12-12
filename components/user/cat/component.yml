@@ -25,7 +25,3 @@ implementations:
   default:
     source: src/cat.c
     description: AArch64 EL0 cat
-
-build:
-  user:
-    include: [../userlib/include]

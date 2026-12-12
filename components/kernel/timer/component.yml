@@ -25,10 +25,4 @@ implementations:
   default:
     source: src/timer.c
     description: 可移植 tick 核心；硬件 ISR 或 sim 循环调用 timer_tick()
-
-build:
-  sources: [src/timer.c]
-  include: [include]
-  unikernel:
-    sources: [src/timer.c]
-    include: [include]
+    unikernel: {}

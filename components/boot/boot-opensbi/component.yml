@@ -30,6 +30,4 @@ implementations:
   default:
     source: src/boot.c
     description: OpenSBI payload（待实现）
-
-build:
-  kind: sbi-payload
+    kind: sbi-payload

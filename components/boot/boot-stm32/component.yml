@@ -30,7 +30,5 @@ implementations:
   default:
     source: src/startup.c
     description: Cortex-M4 向量表、Reset_Handler、.data/.bss 初始化（待实现）
-
-build:
-  kind: stm32-firmware
-  linker: stm32f407.ld
+    kind: stm32-firmware
+    linker: stm32f407.ld

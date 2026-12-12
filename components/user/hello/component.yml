@@ -25,7 +25,3 @@ implementations:
   default:
     source: src/hello.c
     description: AArch64 EL0 文件系统 smoke test
-
-build:
-  user:
-    include: []

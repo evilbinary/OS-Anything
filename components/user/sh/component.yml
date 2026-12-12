@@ -25,7 +25,3 @@ implementations:
   default:
     source: src/sh.c
     description: AArch64 EL0 shell + boot script
-
-build:
-  user:
-    include: [../userlib/include]

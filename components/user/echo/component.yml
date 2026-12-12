@@ -25,7 +25,3 @@ implementations:
   default:
     source: src/echo.c
     description: AArch64 EL0 echo
-
-build:
-  user:
-    include: [../userlib/include]

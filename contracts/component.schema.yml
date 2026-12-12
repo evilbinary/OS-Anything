@@ -9,6 +9,27 @@ title: Component
 description: 一个可运行、可组合、可选的被教学包装的实现。
 type: object
 additionalProperties: false
+$defs:
+  implementationBuild:
+    type: object
+    additionalProperties: false
+    properties:
+      source:
+        type: string
+      sources:
+        type: array
+        items:
+          type: string
+      include:
+        type: array
+        items:
+          type: string
+      linker:
+        type: string
+      implementation_slot:
+        type: string
+      kind:
+        type: string
 required:
   - apiVersion
   - kind
@@ -103,6 +124,26 @@ properties:
           type: string
         verify:
           type: string
+        kind:
+          type: string
+        sources:
+          type: array
+          items:
+            type: string
+        include:
+          type: array
+          items:
+            type: string
+        linker:
+          type: string
+        arm64:
+          $ref: "#/$defs/implementationBuild"
+        unikernel:
+          $ref: "#/$defs/implementationBuild"
+        runtime:
+          $ref: "#/$defs/implementationBuild"
+        user:
+          $ref: "#/$defs/implementationBuild"
   build:
     type: object
     additionalProperties: true

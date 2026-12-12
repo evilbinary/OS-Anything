@@ -25,7 +25,3 @@ implementations:
   default:
     source: src/forktest.c
     description: AArch64 EL0 fork/wait smoke test
-
-build:
-  user:
-    include: [../userlib/include]

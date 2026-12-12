@@ -25,7 +25,3 @@ implementations:
   default:
     source: src/args.c
     description: AArch64 EL0 argc/argv/envp smoke test
-
-build:
-  user:
-    include: [../userlib/include]

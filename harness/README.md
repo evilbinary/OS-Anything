@@ -58,7 +58,8 @@ PYTHONPATH=harness python -m osa doctor
 - `doctor` / `toolchains` / `list` / `validate` / `dts`
 - `run --system <profile> --interactive`：构建 image 后把 QEMU 接到当前终端
 - `run --system <profile>`（`target: metal`）：构建 metal image，输出 `firmware.bin` / `LOAD.txt`，不自动跑 QEMU
-- firmware-image 自动把组件的 `include/` 加入 `-I`；`build.arm64.include` 只用于非标准目录
+- 架构/适配器构建信息放在 `implementations.<name>.arm64 / unikernel / runtime / user` 下，不再单独写 `build:`
+- firmware-image 自动把组件的 `include/` 加入 `-I`；只有非标准目录才需要显式 `include`
 - `init`（native / mainstream）
 - `build`（yymake / make）
 - `run` / `verify` / `status` / `hint` / `explain` / `diff`

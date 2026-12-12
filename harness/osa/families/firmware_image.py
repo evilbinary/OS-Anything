@@ -280,12 +280,15 @@ def build(
     if boot.get("role") != "boot":
         return _error(f"component {boot_id} has role={boot.get('role')}, expected boot")
 
-    boot_build = (boot.get("build") or {}).get("arm64")
-    if not boot_build:
+    boot_impl = (boot.get("implementations") or {}).get(implementation_name)
+    if not boot_impl:
+        return _error(f"component {boot_id} has no implementation={implementation_name}")
+    boot_arm64 = boot_impl.get("arm64")
+    if not boot_arm64:
         return not_implemented("firmware-image", family)
 
     boot_dir = spec.component_dir(root, boot_id)
-    linker = boot_dir / boot_build.get("linker", "linker.ld")
+    linker = boot_dir / boot_arm64.get("linker", "linker.ld")
     if not linker.is_file():
         return _error(f"boot linker script not found: {linker}")
 
@@ -302,12 +305,13 @@ def build(
     sources: list[Path] = [template_path]
     includes: list[Path] = []
 
-    boot_impl = (boot.get("implementations") or {}).get(implementation_name)
-    if not boot_impl:
-        return _error(f"component {boot_id} has no implementation={implementation_name}")
-    sources.append(boot_dir / boot_impl["source"])
-    sources.extend(boot_dir / src for src in boot_build.get("sources") or [])
-    includes.extend(boot_dir / inc for inc in boot_build.get("include") or [])
+    sources.append(boot_dir / boot_arm64.get("source", boot_impl["source"]))
+    sources.extend(
+        boot_dir / src for src in (boot_arm64.get("sources") or boot_impl.get("sources") or [])
+    )
+    includes.extend(
+        boot_dir / inc for inc in (boot_arm64.get("include") or boot_impl.get("include") or [])
+    )
     includes.extend(_default_include(boot_dir))
 
     built = 0
@@ -328,18 +332,15 @@ def build(
                 f"component {component_id} has no implementation={implementation_name}"
             )
 
-        build_meta = component.get("build") or {}
-        arm64 = build_meta.get("arm64") or {}
-        sources.append(component_path / impl["source"])
-        sources.extend(component_path / src for src in arm64.get("sources") or [])
-        includes.extend(component_path / inc for inc in arm64.get("include") or [])
-        includes.extend(component_path / inc for inc in build_meta.get("include") or [])
+        arm64 = impl.get("arm64") or {}
+        sources.append(component_path / arm64.get("source", impl["source"]))
+        sources.extend(
+            component_path / src for src in (arm64.get("sources") or impl.get("sources") or [])
+        )
+        includes.extend(
+            component_path / inc for inc in (arm64.get("include") or impl.get("include") or [])
+        )
         includes.extend(_default_include(component_path))
-        if not arm64.get("include") and not build_meta.get("include"):
-            includes.extend(
-                component_path / inc
-                for inc in (build_meta.get("unikernel") or {}).get("include") or []
-            )
         built += 1
 
     runtime_id = (family.get("build") or {}).get("runtime") or "runtime-c"
@@ -348,13 +349,10 @@ def build(
     if not runtime_impl:
         return _error(f"component {runtime_id} has no implementation={implementation_name}")
     runtime_dir = spec.component_dir(root, runtime_id)
-    sources.append(runtime_dir / runtime_impl["source"])
-    runtime_build = runtime.get("build") or {}
+    runtime_build = runtime_impl.get("runtime") or {}
+    sources.append(runtime_dir / runtime_build.get("source", runtime_impl["source"]))
+    sources.extend(runtime_dir / src for src in runtime_build.get("sources") or [])
     includes.extend(runtime_dir / inc for inc in runtime_build.get("include") or [])
-    includes.extend(
-        runtime_dir / inc
-        for inc in (runtime_build.get("arm64") or {}).get("include") or []
-    )
     includes.extend(_default_include(runtime_dir))
 
     sources = _unique([s for s in sources if s.is_file()])
@@ -397,8 +395,9 @@ def build(
         impl = (lib.get("implementations") or {}).get("default")
         if not impl:
             return _error(f"user lib {lib_id} has no default implementation")
-        lib_user = (lib.get("build") or {}).get("user") or {}
+        lib_user = impl.get("user") or {}
         lib_includes = [lib_dir / inc for inc in lib_user.get("include") or []]
+        lib_includes.extend(_default_include(lib_dir))
         user_includes.extend(lib_includes)
         lib_src = lib_dir / impl["source"]
         lib_obj = build_dir / f"userlib-{lib_id}.o"

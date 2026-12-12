@@ -25,7 +25,5 @@ implementations:
   default:
     source: src/context_arm64.c
     description: AArch64 协作式上下文切换
-
-build:
-  arm64:
-    sources: [src/switch.S]
+    arm64:
+      sources: [src/switch.S]

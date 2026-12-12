@@ -25,7 +25,3 @@ implementations:
   default:
     source: src/xiaoai.c
     description: AArch64 EL0 小爱助手 demo + 交互 REPL
-
-build:
-  user:
-    include: [../userlib/include]

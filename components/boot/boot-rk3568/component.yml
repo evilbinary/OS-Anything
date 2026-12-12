@@ -29,9 +29,6 @@ implementations:
   default:
     source: src/startup.S
     description: RK3568 U-Boot payload 启动、EL2/EL3 降级、栈/BSS 初始化
-
-build:
-  kind: rk3568-uboot
-  arm64:
-    sources: [src/startup.S]
-    linker: linker.ld
+    kind: rk3568-uboot
+    arm64:
+      linker: linker.ld

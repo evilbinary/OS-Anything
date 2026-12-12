@@ -27,12 +27,9 @@ implementations:
   default:
     source: solutions/round_robin.c
     description: 轮转调度；用于系统构建的默认实现。
-
-build:
-  unikernel:
-    sources: [src/sim.c, src/workload.c]
-    include: [include]
-    implementation_slot: src/sched.c
+    unikernel:
+      sources: [src/sim.c, src/workload.c]
+      implementation_slot: src/sched.c
 
 teaching:
   concepts:

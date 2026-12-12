@@ -30,6 +30,4 @@ implementations:
   default:
     source: src/boot.c
     description: U-Boot FIT 打包（待实现）
-
-build:
-  kind: uboot-fit
+    kind: uboot-fit

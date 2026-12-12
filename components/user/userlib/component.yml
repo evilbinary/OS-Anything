@@ -25,8 +25,5 @@ implementations:
   default:
     source: src/userlib.c
     description: AArch64 EL0 syscall/libc 最小运行时
-
-build:
-  user:
-    include: [include]
-    sources: [crt0.S]
+    user:
+      sources: [crt0.S]

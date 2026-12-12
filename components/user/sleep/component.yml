@@ -25,7 +25,3 @@ implementations:
   default:
     source: src/sleep.c
     description: AArch64 EL0 timer-tick sleep
-
-build:
-  user:
-    include: [../userlib/include]

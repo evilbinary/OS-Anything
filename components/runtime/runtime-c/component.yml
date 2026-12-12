@@ -23,7 +23,3 @@ implementations:
   default:
     source: src/freestanding.c
     description: freestanding memset / memcpy / memmove / strcmp / strlen
-
-build:
-  runtime:
-    sources: [src/freestanding.c]

@@ -26,7 +26,4 @@ implementations:
   default:
     source: src/context_riscv64.c
     description: RISC-V 64 协作式上下文切换（待实现）
-
-build:
-  sources: [src/context_riscv64.c]
-  include: [include]
+    sources: [src/context_riscv64.c]

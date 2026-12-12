@@ -27,12 +27,9 @@ implementations:
   default:
     source: solutions/lru.c
     description: LRU；用于系统构建的默认实现。
-
-build:
-  unikernel:
-    sources: [src/sim.c]
-    include: [include]
-    implementation_slot: src/vm.c
+    unikernel:
+      sources: [src/sim.c]
+      implementation_slot: src/vm.c
 
 teaching:
   concepts:

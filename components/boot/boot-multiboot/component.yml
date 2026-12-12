@@ -30,6 +30,4 @@ implementations:
   default:
     source: src/boot.c
     description: Multiboot2 header + entry（待实现）
-
-build:
-  kind: multiboot-elf
+    kind: multiboot-elf
