@@ -142,13 +142,13 @@ build:
   user_include: [components/user/userlib/include]
   user_libs: [userlib]
   user_apps:
-    - { id: hello, source: components/user/hello/src/hello.c }
-    - { id: init, source: components/user/sh/src/sh.c, embed: true }
-    - { id: args, source: components/user/args/src/args.c }
-    - { id: echo, source: components/user/echo/src/echo.c }
-    - { id: cat, source: components/user/cat/src/cat.c }
-    - { id: forktest, source: components/user/forktest/src/forktest.c }
-    - { id: sleep, source: components/user/sleep/src/sleep.c }
+    - hello
+    - { id: init, component: sh, embed: true }
+    - args
+    - echo
+    - cat
+    - forktest
+    - sleep
   ext2_files:
     - { path: HUGE.BIN, size: 5243003, pattern: "0123456789abcdef" }
   user_files:

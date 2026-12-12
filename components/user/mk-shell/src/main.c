@@ -28,7 +28,21 @@ static unsigned long parse_u(const char *s) {
 }
 
 static void cmd_help(void) {
-    mk_console_puts("[shell] commands: help, echo, ticks, sleep, ps, exit\n");
+    mk_console_puts(
+        "[shell] commands: help, echo, ticks, sleep, ps, spawn, exit\n");
+}
+
+static void cmd_spawn(const char *arg) {
+    if (!*arg) {
+        mk_console_puts("[shell] usage: spawn hello|worker\n");
+        return;
+    }
+    long pid = mk_spawn(arg);
+    mk_console_puts("[shell] spawn ");
+    mk_console_puts(arg);
+    mk_console_puts(" pid=");
+    mk_print_u((unsigned long)pid);
+    mk_console_puts("\n");
 }
 
 static void cmd_ticks(void) {
@@ -117,6 +131,8 @@ int main(void) {
             cmd_sleep(arg);
         } else if (same(cmd, "ps")) {
             cmd_ps();
+        } else if (same(cmd, "spawn")) {
+            cmd_spawn(arg);
         } else if (same(cmd, "exit")) {
             mk_console_puts("[shell] bye\n");
             mk_exit(0);

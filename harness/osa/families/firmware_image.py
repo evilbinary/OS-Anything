@@ -232,6 +232,50 @@ def _install_user_files(
             return
 
 
+def _resolve_user_app(root: Path, entry) -> dict:
+    """Resolve a user app from a component id or a legacy source path.
+
+    Preferred form is a component id (or {"id": alias, "component": id}).
+    The C source then comes from the component manifest, not from the profile.
+    """
+    if isinstance(entry, str):
+        app_id = entry
+        component_id = entry
+        source = None
+        embed = False
+    else:
+        app_id = entry.get("id")
+        component_id = entry.get("component")
+        source = entry.get("source")
+        embed = bool(entry.get("embed", False))
+
+    if source:
+        source_path = Path(source)
+        if not source_path.is_absolute():
+            source_path = root / source_path
+        if app_id is None:
+            app_id = source_path.stem
+    else:
+        component_id = component_id or app_id
+        if not component_id:
+            raise RuntimeError("user app needs id, component or source")
+        component = spec.load_component(root, str(component_id))
+        impl = (component.get("implementations") or {}).get("default")
+        if not impl or not impl.get("source"):
+            raise RuntimeError(f"user app {component_id} has no default source")
+        source_path = spec.component_dir(root, str(component_id)) / impl["source"]
+        if app_id is None:
+            app_id = component_id
+
+    if not source_path.is_file():
+        raise RuntimeError(f"user app source not found: {source_path}")
+    return {
+        "id": str(app_id),
+        "source": str(source_path),
+        "embed": embed,
+    }
+
+
 def _write_user_elf_c(path: Path, symbol: str, data: bytes) -> None:
     lines = [f"const unsigned char {symbol}[] = {{"]
     for offset in range(0, len(data), 16):
@@ -492,16 +536,10 @@ def build(
     user_specs: list[dict] = []
     raw_apps = build_cfg.get("user_apps")
     if raw_apps:
-        for entry in raw_apps:
-            if isinstance(entry, str):
-                app_id = Path(entry).stem
-                source = entry
-                embed = app_id == "init"
-            else:
-                app_id = str(entry.get("id") or Path(str(entry.get("source"))).stem)
-                source = str(entry.get("source") or "")
-                embed = bool(entry.get("embed", False))
-            user_specs.append({"id": app_id, "source": source, "embed": embed})
+        try:
+            user_specs = [_resolve_user_app(root, entry) for entry in raw_apps]
+        except Exception as exc:
+            return _error(str(exc))
     else:
         if build_cfg.get("user_app"):
             user_specs.append(
@@ -543,7 +581,9 @@ def build(
                 f"编译用户态 {app['id']}")
         name = app["id"]
         user_app = app["source"]
-        user_src = root / user_app
+        user_src = Path(user_app)
+        if not user_src.is_absolute():
+            user_src = root / user_src
         if not user_src.is_file():
             return _error(f"user app not found: {user_src}")
 

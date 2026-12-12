@@ -97,8 +97,8 @@ build:
   user_include: [components/user/userlib/include]
   user_libs: [userlib]
   user_apps:
-    - { id: init, source: components/user/sh/src/sh.c, embed: true }
-    - { id: xiaoai, source: components/user/xiaoai/src/xiaoai.c }
+    - { id: init, component: sh, embed: true }
+    - xiaoai
   user_files:
     - { path: sh, app: init }
     - { path: xiaoai, app: xiaoai }

@@ -21,6 +21,7 @@
 #define MK_SYS_YIELD 7
 #define MK_SYS_EXIT 8
 #define MK_SYS_TASK_INFO 9
+#define MK_SYS_SPAWN 10
 
 #define MK_OP_CONSOLE_WRITE 1
 #define MK_OP_CLOCK_GET 1

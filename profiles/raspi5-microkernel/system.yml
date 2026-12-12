@@ -27,6 +27,7 @@ verify:
     echo shell input ok
     ticks
     ps
+    spawn hello
   expect:
     - "[oa] microkernel: boot"
     - "[console] microkernel console online"
@@ -38,7 +39,7 @@ verify:
     - "[init] starting shell"
     - "[worker] microkernel client online"
     - "[shell] microkernel shell"
-    - "[shell] commands: help, echo, ticks, sleep, ps, exit"
+    - "[shell] commands: help, echo, ticks, sleep, ps, spawn, exit"
     - "[shell] echo: microkernel shell"
     - "[shell] ticks:"
     - "[shell] ps:"
@@ -50,6 +51,8 @@ verify:
     - "[shell] echo: shell input ok"
     - "oa> ticks"
     - "oa> ps"
+    - "[oa] microkernel: task hello pid="
+    - "[hello] spawned task running"
 
 components:
   kernel: microkernel@0.1.0
@@ -79,12 +82,7 @@ build:
   user_ld: components/user/userlib/user.ld
   user_include: [components/user/mkuser/include]
   user_libs: [mkuser]
-  user_apps:
-    - { id: mk-console, source: components/user/mk-console/src/main.c }
-    - { id: mk-clock, source: components/user/mk-clock/src/main.c }
-    - { id: mk-init, source: components/user/mk-init/src/main.c }
-    - { id: mk-worker, source: components/user/mk-worker/src/main.c }
-    - { id: mk-shell, source: components/user/mk-shell/src/main.c }
+  user_apps: [mk-console, mk-clock, mk-init, mk-worker, mk-hello, mk-shell]
 
 run:
   machine: "virt,gic-version=2"

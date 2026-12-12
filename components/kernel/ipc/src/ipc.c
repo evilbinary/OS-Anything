@@ -91,6 +91,9 @@ int ipc_grant(int pid, unsigned int ep) {
         if (entry) {
             g_free_caps = entry->next;
             memset(entry, 0, 4096);
+            entry->pid = pid;
+            entry->next = g_caps;
+            g_caps = entry;
         } else {
             entry = pmm_alloc();
             if (!entry) {

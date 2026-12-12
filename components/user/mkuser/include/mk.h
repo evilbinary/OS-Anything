@@ -22,6 +22,7 @@
 #define MK_SYS_YIELD 7
 #define MK_SYS_EXIT 8
 #define MK_SYS_TASK_INFO 9
+#define MK_SYS_SPAWN 10
 
 #define MK_OP_CONSOLE_WRITE 1
 #define MK_OP_CONSOLE_READ 2
@@ -48,6 +49,7 @@ long mk_ipc_recv(int ep, mk_msg_t *msg);
 long mk_ipc_reply(mk_msg_t *msg);
 long mk_clock_get(void);
 long mk_task_info(char *buf, unsigned long len);
+long mk_spawn(const char *name);
 void mk_yield(void);
 void mk_exit(int code) __attribute__((noreturn));
 

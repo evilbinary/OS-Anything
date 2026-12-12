@@ -24,6 +24,7 @@
 #include "aspace.h"
 #include "loader.h"
 #include "process.h"
+#include "string.h"
 #include "syscall.h"
 #include "timer.h"
 #include "usercopy.h"
@@ -43,8 +44,34 @@ extern const unsigned char oa_user_mk_worker_elf[];
 extern const unsigned long oa_user_mk_worker_elf_size;
 extern const unsigned char oa_user_mk_shell_elf[];
 extern const unsigned long oa_user_mk_shell_elf_size;
+extern const unsigned char oa_user_mk_hello_elf[];
+extern const unsigned long oa_user_mk_hello_elf_size;
+
+typedef struct {
+    const char *name;
+    const unsigned char *elf;
+    const unsigned long *size;
+} mk_image_t;
+
+static const mk_image_t g_images[] = {
+    {"console", oa_user_mk_console_elf, &oa_user_mk_console_elf_size},
+    {"clock", oa_user_mk_clock_elf, &oa_user_mk_clock_elf_size},
+    {"init", oa_user_mk_init_elf, &oa_user_mk_init_elf_size},
+    {"worker", oa_user_mk_worker_elf, &oa_user_mk_worker_elf_size},
+    {"shell", oa_user_mk_shell_elf, &oa_user_mk_shell_elf_size},
+    {"hello", oa_user_mk_hello_elf, &oa_user_mk_hello_elf_size},
+};
 
 static int g_clock_pid;
+
+static const mk_image_t *find_image(const char *name) {
+    for (unsigned long i = 0; i < sizeof(g_images) / sizeof(g_images[0]); i++) {
+        if (strcmp(g_images[i].name, name) == 0) {
+            return &g_images[i];
+        }
+    }
+    return 0;
+}
 
 static void switch_to(int pid) {
     process_set_current(pid);
@@ -279,6 +306,7 @@ void *irq_entry(void *frame) {
 
 static int start_image(const unsigned char *elf, unsigned long size,
                        const char *name, unsigned long device_pa) {
+    oa_aspace_t previous = aspace_current();
     oa_aspace_t space = aspace_create();
     if (!space) {
         serial_puts("[oa] microkernel: aspace_create failed\n");
@@ -302,6 +330,9 @@ static int start_image(const unsigned char *elf, unsigned long size,
     }
     aspace_protect_code(space);
     __asm__ volatile("dsb sy; ic iallu; isb" ::: "memory");
+    if (previous) {
+        aspace_switch(previous);
+    }
     int pid = process_create_user((void (*)(void *))image.entry,
                                   0,
                                   (void *)OA_USER_STACK_TOP,
@@ -316,6 +347,34 @@ static int start_image(const unsigned char *elf, unsigned long size,
     serial_puts(" pid=");
     serial_putu((unsigned long long)pid);
     serial_putc('\n');
+    return pid;
+}
+
+static long sys_spawn(long name_ptr, long a1, long a2, long a3, long a4,
+                      long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    char name[16];
+    if (!user_range_ok((const void *)name_ptr, 1) ||
+        copy_from_user(name, (const void *)name_ptr, sizeof(name) - 1) != 0) {
+        return -22;
+    }
+    name[sizeof(name) - 1] = 0;
+    const mk_image_t *image = find_image(name);
+    if (!image) {
+        return -22;
+    }
+    if (strcmp(name, "hello") != 0 && strcmp(name, "worker") != 0) {
+        return -1;
+    }
+    int pid = start_image(image->elf, *image->size, image->name, 0);
+    if (pid > 0) {
+        process_set_parent(pid, 0);
+        ipc_grant(pid, MK_EP_CONSOLE);
+    }
     return pid;
 }
 
@@ -351,6 +410,7 @@ void kernel_main(const oa_boot_info_t *boot) {
     syscall_register(MK_SYS_IPC_CALL, sys_ipc_call);
     syscall_register(MK_SYS_CLOCK_GET, sys_clock_get);
     syscall_register(MK_SYS_TASK_INFO, sys_task_info);
+    syscall_register(MK_SYS_SPAWN, sys_spawn);
     syscall_register(MK_SYS_YIELD, sys_yield);
     syscall_register(MK_SYS_EXIT, sys_exit);
     syscall_register(60, sys_exit);

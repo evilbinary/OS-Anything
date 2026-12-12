@@ -28,11 +28,13 @@ echo <text>
 ticks
 sleep <ms>
 ps
+spawn hello
 exit
 ```
 
 `osa run --system raspi5-microkernel` 会自动向串口输入
-`help / echo shell input ok / ticks / ps`，并断言对应的 shell 输出。
+`help / echo shell input ok / ticks / ps / spawn hello`，并断言对应的
+shell 输出和动态创建任务的输出。
 
 产物：
 
