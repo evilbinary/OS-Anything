@@ -198,7 +198,7 @@ out/rk3568-z96a/0.1.0/metal/image/firmware.bin
 - `uart-dw-apb`：UART2 `0xfe660000`，1500000 8N1
 - `gic-v3`：GICD `0xfd400000` + GICR `0xfd460000`
 - `timer-arm-generic-rk3568`：CNTV + PPI 27
-- `pmm` + `mmu-arm64`：128 MiB 页池和 identity mapping
+- `pmm` + `mmu-arm64`：按 boot memmap 动态管理的页池和 identity mapping
 
 串口预期：
 
@@ -243,7 +243,7 @@ out/rk3568-z96a/0.1.0/metal/image/firmware.bin
 | 键盘/触摸板 | `input.v1` | 新增 USB HID + OHCI 输入 | `duck/modules/usb/rk3568.c`、`keyboard/`、`mouse/` |
 | PMIC/电池/充电 | `policy` / `audio` | 新增 RK817 regulator/battery + ADC | `duck/modules/i2c/rk3568.c`，DTS 的 `rk817,battery` |
 | 多核启动 | `cpu.v1` / `exception.v1` | PSCI `CPU_ON` + 每核 GIC 初始化 | `duck/platform/rk3568/init.c` 的 `lcpu_send_start` / `psci_call` |
-| 内存范围 | `pmm.v1` | `boot-rk3568` 已从 DTB `/memory` 读取 RAM base/size；`pmm` 仍只管理 `0x40000000-0x48000000` 的 128 MiB 窗口 | `osa dts` 的 `memory` 输出；YiYiYa 也仍是写死范围 |
+| 内存范围 | `pmm.v1` | `boot-rk3568` 从 DTB `/memory` 读取 RAM base/size 并生成 memmap；`pmm_init_map` 动态管理可用区域，当前默认限制在 MMU 已映射的 `0x40000000-0xC0000000` 安全窗口 | `osa dts` 的 `memory` 输出；YiYiYa 也仍是写死范围 |
 | Boot | `boot-rk3568` | 已实现 combined payload；U-Boot `loady 0x40000000` + `go` | `zdata/rk3568.md` 里的 U-Boot + rkbin 流程 |
 
 ### 建议 bring-up 顺序

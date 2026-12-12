@@ -154,6 +154,10 @@ oa_aspace_t aspace_create(void) {
     l2p[65] = (unsigned long)stack | 0x3UL; /* demand-paged stack */
     l2p[66] = (unsigned long)data | 0x3UL;  /* demand-paged data */
     l2p[67] = (unsigned long)mmap | 0x3UL;  /* 4 KiB mmap region */
+    for (int i = 68; i < 512; i++) {
+        l2p[i] = (0x40000000UL + (unsigned long)i * OA_REGION_SIZE)
+                 | OA_BLOCK_KERNEL | OA_UXN;
+    }
 
     unsigned int *tramp_code = (unsigned int *)tramp;
     tramp_code[0] = 0xD2800640; /* movz x0, #OA_SIGNAL_SIGRETURN */

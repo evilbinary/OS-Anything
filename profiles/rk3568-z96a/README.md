@@ -42,7 +42,7 @@ osa dts /Users/evil/Downloads/rk3568-z96a.dts \
 - GICv3（GICD `0xfd400000`，GICR `0xfd460000`）
 - ARM generic virtual timer，PPI 27
 - eMMC DWCMSHC `0xfe310000`，SDHCI PIO 单扇区；启动时读 EXT_CSD 容量并读扇区 0
-- PMM（`__kernel_end` 到 `0x48000000`）
+- PMM（boot memmap 动态初始化；默认使用 `0x40000000-0xC0000000` 的安全窗口）
 - MMU identity mapping，RK3568 外设区 `0xc0000000-0xffffffff` 映射为 Device
 
 串口预期：

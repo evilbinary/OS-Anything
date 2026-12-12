@@ -13,6 +13,17 @@ author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
 types:
+  oa_mem_region_t:
+    kind: struct
+    fields:
+      - { name: base, type: "unsigned long" }
+      - { name: size, type: "unsigned long" }
+      - { name: type, type: "unsigned int" }
+  oa_mem_map_t:
+    kind: struct
+    fields:
+      - { name: regions, type: "const oa_mem_region_t *" }
+      - { name: count, type: "unsigned long" }
   oa_boot_info_t:
     kind: struct
     fields:
@@ -22,6 +33,7 @@ types:
       - { name: ram_size, type: "unsigned long" }
       - { name: console, type: "void *" }
       - { name: platform_id, type: "unsigned long" }
+      - { name: memmap, type: "oa_mem_map_t" }
 
 methods:
   - name: kernel_main

@@ -211,10 +211,12 @@ int oa_board_init(void) {
     return 0;
 }
 
+static oa_mem_region_t g_memmap[1];
+
 void boot_main(void) {
     oa_boot_info_t info;
     unsigned long ram_base = 0x40000000UL;
-    unsigned long ram_size = 0x08000000UL;
+    unsigned long ram_size = 0x80000000UL; /* safe default: 2 GiB */
 
     g_dtb_size = 0;
     if (oa_boot_dtb) {
@@ -224,8 +226,6 @@ void boot_main(void) {
             unsigned long fdt_base = 0;
             unsigned long fdt_size = 0;
             if (fdt_memory(fdt, &fdt_base, &fdt_size) == 0) {
-                /* boot_info carries the real FDT range; pmm still caps
-                 * itself to its 128 MiB window at 0x48000000. */
                 ram_base = fdt_base;
                 ram_size = fdt_size;
                 g_dtb_ram_base = fdt_base;
@@ -234,11 +234,27 @@ void boot_main(void) {
         }
     }
 
+    unsigned long usable_base = ram_base < 0x40000000UL ? 0x40000000UL : ram_base;
+    unsigned long usable_end = ram_base + ram_size;
+    if (usable_end < usable_base || usable_end > 0xC0000000UL) {
+        usable_end = 0xC0000000UL;
+    }
+    if (usable_end <= usable_base) {
+        usable_base = 0x40000000UL;
+        usable_end = 0x48000000UL;
+    }
+
+    g_memmap[0].base = usable_base;
+    g_memmap[0].size = usable_end - usable_base;
+    g_memmap[0].type = OA_MEM_USABLE;
+
     info.dtb = (void *)oa_boot_dtb;
     info.dtb_size = g_dtb_size;
-    info.ram_base = ram_base;
-    info.ram_size = ram_size;
+    info.ram_base = g_memmap[0].base;
+    info.ram_size = g_memmap[0].size;
     info.console = 0;
     info.platform_id = 0x3568;
+    info.memmap.regions = g_memmap;
+    info.memmap.count = 1;
     kernel_main(&info);
 }

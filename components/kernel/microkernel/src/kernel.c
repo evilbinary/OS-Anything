@@ -366,11 +366,10 @@ void kernel_main(const oa_boot_info_t *boot) {
         cpu_halt();
     }
 
-    unsigned long ram_end = 0x48000000UL;
-    if (boot && boot->ram_size != 0) {
-        ram_end = boot->ram_base + boot->ram_size;
-    }
-    if (pmm_init((unsigned long)__kernel_end, ram_end) != 0) {
+    oa_mem_region_t regions[OA_BOOT_MAP_MAX];
+    oa_mem_map_t map = oa_boot_memmap(boot, (unsigned long)__kernel_end,
+                                      regions, OA_BOOT_MAP_MAX);
+    if (map.count == 0 || pmm_init_map(&map) != 0) {
         serial_puts("[oa] microkernel: pmm_init failed\n");
         cpu_halt();
     }

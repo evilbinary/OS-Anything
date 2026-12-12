@@ -16,10 +16,21 @@ types:
   pmm_page:
     kind: alias
     of: "void *"
+  oa_mem_region_t:
+    kind: struct
+    fields:
+      - { name: base, type: "unsigned long" }
+      - { name: size, type: "unsigned long" }
+      - { name: type, type: "unsigned int" }
+  oa_mem_map_t:
+    kind: struct
+    fields:
+      - { name: regions, type: "const oa_mem_region_t *" }
+      - { name: count, type: "unsigned long" }
 
 methods:
   - name: pmm_init
-    summary: 初始化物理页位图，把 [start, end) 标记为可用。
+    summary: 单区域兼容入口：把 [start, end) 标记为可用。
     inputs:
       - { name: start, type: "unsigned long" }
       - { name: end, type: "unsigned long" }
@@ -28,6 +39,18 @@ methods:
     invariants:
       - start/end 按页对齐
       - start < end
+    errors: [OA_EINVAL]
+
+  - name: pmm_init_map
+    summary: 从归一化内存图初始化：usable 区域可分配，reserved/MMIO 标记已用，metadata 自动放在空闲页。
+    inputs:
+      - { name: map, type: "const oa_mem_map_t *" }
+    output: i32
+    side_effects: none
+    invariants:
+      - boot/kernel 负责提供归一化区域
+      - pmm 不解析 DTB/ACPI
+      - 内核镜像、metadata、DTB 和 reserved 区域不可分配
     errors: [OA_EINVAL]
 
   - name: pmm_alloc

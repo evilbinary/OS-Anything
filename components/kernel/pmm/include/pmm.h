@@ -8,7 +8,11 @@
 #ifndef OA_PMM_H
 #define OA_PMM_H
 
+typedef struct oa_mem_region oa_mem_region_t;
+typedef struct oa_mem_map oa_mem_map_t;
+
 int pmm_init(unsigned long start, unsigned long end);
+int pmm_init_map(const oa_mem_map_t *map);
 void *pmm_alloc(void);
 void pmm_free(void *page);
 void pmm_retain_page(unsigned long page);

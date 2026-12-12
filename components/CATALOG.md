@@ -64,7 +64,7 @@
 | `cpu-arm64` | `kernel/` | kernel | AArch64 DAIF/WFI/屏障/计数器（兼容入口，指向 `cpu`） |
 | `exception-arm64` | `kernel/` | kernel | AArch64 向量表 / exception frame / IRQ 开关 |
 | `irq` | `kernel/` | kernel | IRQ 注册、分发、使能和 EOI |
-| `pmm` | `kernel/` | kernel | 128 MiB 位图物理页分配 |
+| `pmm` | `kernel/` | kernel | 按 `oa_mem_map_t` 动态初始化位图物理页分配；内核/DTB 作为 reserved |
 | `mmu-arm64` | `kernel/` | kernel | AArch64 stage-1 identity mapping |
 | `process` | `kernel/` | kernel | 动态 PID 表、名称、内核栈、用户栈、trap frame、exit；数量只受内存限制 |
 | `syscall` | `kernel/` | kernel | 64 项 SVC 分发表 |

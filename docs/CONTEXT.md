@@ -230,7 +230,7 @@ v2 再讨论：
 
 内存侧由 `pmm.v1` + `mmu.v1` 提供：
 
-- `pmm`：128 MiB 位图物理页分配；
+- `pmm`：按 `oa_mem_map_t` 动态初始化位图物理页分配，内核/DTB 是 reserved 区域，metadata 自动放入空闲页；
 - `mmu-arm64`：AArch64 stage-1 identity mapping，已和 IRQ 抢占一起验证；
 - `aspace-arm64`：per-process TTBR0，用户代码/栈/数据/mmap 均为 4 KiB 页级映射与 COW；四类区域都按需分页，mmap 先保留 VA 再在首次访问时分配。
 

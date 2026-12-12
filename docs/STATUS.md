@@ -152,7 +152,7 @@ python -m osa explain --json
 - **cpu**：`components/kernel/cpu` 按 `platform.arch` 提供 DAIF/WFI/屏障/计数器（当前 arm64）；`cpu-arm64` 作为旧 profile 的兼容入口保留
 - **timer / IRQ**：`timer` tick 核心、`exception-arm64` 异常入口、`irq` 分发、`gic-v2` 控制器、`timer-arm-generic` PPI 30
 - **27 个接口**：`sched.v1`、`vm.paging.v1`、`block.v1`、`fs.v1`、`console.v1`、`context.v1`、`timer.v1`、`cpu.v1`、`exception.v1`、`irq.v1`、`irq-controller.v1`、`pmm.v1`、`mmu.v1`、`loader.v1`、`process.v1`、`serial.v1`、`syscall.v1`、`aspace.v1`、`posix.v1`、`vfs.v1`、`oafs.v1`、`oafs2.v1`、`fat32.v1`、`ext2.v1`、`usercopy.v1`、`kernel.v1`、`ipc.v1`（YAML 定义）
-- **pmm / mmu / loader**：128 MiB 位图物理页分配 + AArch64 identity mapping + ELF 加载；`paging` 仍是教学用的页面置换模拟
+- **pmm / mmu / loader**：PMM 按 `oa_mem_map_t` 动态管理 RAM（内核/DTB 为 reserved，metadata 自动放入空闲页）+ AArch64 identity mapping + ELF 加载；`paging` 仍是教学用的页面置换模拟
 - **EL0 / SVC / process**：shell ELF 加载到 0x48000000；用户 `.data/.bss` 加载到 0x48500000 数据块；`process.v1` 使用动态进程表（PMM 页分配，数量只受内存限制），有 per-PID 内核栈和独立地址空间，定时器 IRQ 抢占，支持 `spawn`/`execve`/`fork`/`wait`/`exit`/`mmap`/`kill`（含 self-kill、SIGPIPE、用户 handler/sigreturn、SIGSTOP/SIGCONT）和孤儿自动回收；`spawn` 从 ext2 读取 ELF 并传递 `argc/argv/envp`，`fork` 使用 COW，四类用户区域按需分页
 - **serial / syscall**：`uart-pl011` 提供 `serial.v1` 输入/输出；`syscall` 组件提供 SVC 分发表
 - **shell / exec**：`components/user/sh` 作为 PID 1 启动，执行 `/ext2/boot.sh`，可按名字从 `/ext2` 加载程序并传参；支持 `cmd1 | cmd2` 管道、`cmd &` 后台作业、`jobs`/`fg`/`stop`/`bg`、`<`/`>`/`2>` 重定向；`/ext2/interactive` 存在时进入交互 `oa>` shell
@@ -179,7 +179,7 @@ python -m osa explain --json
 - SMP 阶段 3c-3：CPU1 启用 MMU 后参与用户进程调度；新增 per-CPU aspace current、进程运行 CPU 标记、`process_set_affinity`/`posix_setaffinity`。默认进程只在 CPU0，shell 后台作业（`cmd &`）pin 到 CPU1，CPU1 timer 从 `process_next_runnable` 选 pinned 进程并完成用户态执行、退出和 idle 回收；`sleep 4 &` 在 CPU1 上输出 `sleep cpu 1`。
 - `cpu.v1` 目前由 `cpu`（arm64）和兼容入口 `cpu-arm64` 提供；riscv64/x86_64/arm 实现还是 planned。
 - `mmu-arm64` 负责内核 identity mapping 和 MMU 使能；用户地址空间由 `aspace-arm64` 的 per-process TTBR0 管理。
-- `pmm` 目前固定管理 QEMU virt 的 128 MiB 区域，还没有解析 ACPI/DTB 内存图。
+- `pmm` 现在接收 boot/kernel 归一化的 `oa_mem_map_t`：DTB/UEFI/默认配置由 boot 负责，PMM 不解析 DTB/ACPI；内核镜像和 DTB 作为 `OA_MEM_RESERVED` 区域加入 map，PMM 自动选择空闲页放 bitmap/refcount。
 - EL0 启动 PID 1 shell；`spawn` 可动态创建子进程，每个进程有独立 TTBR0、代码块、用户栈、数据块和 4K mmap 区，共用最小 POSIX syscall 表；用户 `.data/.bss` 链接到 0x48500000 的数据块。
 - `process` 改为动态进程表：描述符和内核栈从 PMM 页分配并回收，没有固定进程数上限；`process_exit` / `process_wait` 已实现，父进程阻塞等待时子进程退出即回收 PID。VFS/posix 的 per-PID 状态也改为按 PID 哈希分配，不再使用固定的 8 进程表。
 - `loader-elf` 只处理 PT_LOAD，校验 segment/entry 必须落在用户代码/数据区，没有动态链接和重定位。

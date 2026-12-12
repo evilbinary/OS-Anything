@@ -73,12 +73,10 @@ void kernel_main(const oa_boot_info_t *boot) {
     }
     serial_puts("[oa] irq ready\n");
 
-    unsigned long ram_start = boot->ram_base;
-    if ((unsigned long)__kernel_end > ram_start) {
-        ram_start = (unsigned long)__kernel_end;
-    }
-    unsigned long ram_end = boot->ram_base + boot->ram_size;
-    if (pmm_init(ram_start, ram_end) != 0) {
+    oa_mem_region_t regions[OA_BOOT_MAP_MAX];
+    oa_mem_map_t map = oa_boot_memmap(boot, (unsigned long)__kernel_end,
+                                      regions, OA_BOOT_MAP_MAX);
+    if (map.count == 0 || pmm_init_map(&map) != 0) {
         halt("pmm init failed");
     }
     serial_puts("[oa] pmm ok, free pages=");

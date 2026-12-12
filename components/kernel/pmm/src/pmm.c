@@ -3,62 +3,199 @@
  * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
  * SPDX-License-Identifier: Apache-2.0
  * Date: 2026-12-10
+ *
+ * Dynamic physical page allocator.  It consumes a normalized memory map from
+ * boot; it never parses DTB/ACPI itself.  Bitmap and refcount storage are
+ * placed after the kernel image and reserved before allocation starts.
  */
 
 #include "pmm.h"
+#include "kernel.h"
 
-#define PMM_BASE 0x40000000UL
-#define PMM_SIZE (128UL * 1024UL * 1024UL)
 #define PMM_PAGE 4096UL
-#define PMM_PAGES (PMM_SIZE / PMM_PAGE)
-#define PMM_WORDS ((PMM_PAGES + 63UL) / 64UL)
 
-static unsigned long g_bitmap[PMM_WORDS];
-static unsigned short g_refs[PMM_PAGES];
+static unsigned long g_base;
+static unsigned long g_end;
+static unsigned long g_pages;
+static unsigned long *g_bitmap;
+static unsigned short *g_refs;
 
-static void set_used(unsigned long page) {
-    g_bitmap[page / 64] |= 1UL << (page % 64);
+static unsigned long align_up(unsigned long value) {
+    return (value + PMM_PAGE - 1) & ~(PMM_PAGE - 1);
 }
 
-static void set_free(unsigned long page) {
-    g_bitmap[page / 64] &= ~(1UL << (page % 64));
+static unsigned long align_down(unsigned long value) {
+    return value & ~(PMM_PAGE - 1);
 }
 
-static int is_free(unsigned long page) {
-    return (g_bitmap[page / 64] & (1UL << (page % 64))) == 0;
+static void set_used(unsigned long index) {
+    g_bitmap[index / 64] |= 1UL << (index % 64);
 }
 
-int pmm_init(unsigned long start, unsigned long end) {
-    if (start < PMM_BASE) {
-        start = PMM_BASE;
-    }
-    if (end > PMM_BASE + PMM_SIZE) {
-        end = PMM_BASE + PMM_SIZE;
-    }
-    start = (start + PMM_PAGE - 1) & ~(PMM_PAGE - 1);
-    end &= ~(PMM_PAGE - 1);
-    if (start >= end) {
-        return -22;
-    }
+static void set_free(unsigned long index) {
+    g_bitmap[index / 64] &= ~(1UL << (index % 64));
+}
 
-    for (unsigned long i = 0; i < PMM_WORDS; i++) {
-        g_bitmap[i] = ~0UL;
+static int is_free(unsigned long index) {
+    return (g_bitmap[index / 64] & (1UL << (index % 64))) == 0;
+}
+
+static void mark_range(unsigned long base, unsigned long size, int used) {
+    if (size == 0) {
+        return;
     }
-    for (unsigned long i = 0; i < PMM_PAGES; i++) {
-        g_refs[i] = 0;
+    unsigned long start = base;
+    unsigned long end = base + size;
+    if (end < start) {
+        end = ~0UL;
+    }
+    if (start < g_base) {
+        start = g_base;
+    }
+    if (end > g_end) {
+        end = g_end;
+    }
+    start = used ? align_down(start) : align_up(start);
+    end = used ? align_up(end) : align_down(end);
+    if (end > g_end) {
+        end = g_end;
     }
     for (unsigned long addr = start; addr < end; addr += PMM_PAGE) {
-        set_free((addr - PMM_BASE) / PMM_PAGE);
+        unsigned long index = (addr - g_base) / PMM_PAGE;
+        if (used) {
+            set_used(index);
+            g_refs[index] = 1;
+        } else {
+            set_free(index);
+            g_refs[index] = 0;
+        }
+    }
+}
+
+static int overlaps_reserved(const oa_mem_region_t *regions,
+                             unsigned long count,
+                             unsigned long base, unsigned long size) {
+    unsigned long end = base + size;
+    for (unsigned long i = 0; i < count; i++) {
+        if (regions[i].type == OA_MEM_USABLE || regions[i].size == 0) {
+            continue;
+        }
+        unsigned long region_end = regions[i].base + regions[i].size;
+        if (base < region_end && end > regions[i].base) {
+            return 1;
+        }
     }
     return 0;
 }
 
+static unsigned long find_metadata(const oa_mem_region_t *regions,
+                                   unsigned long count,
+                                   unsigned long meta_size) {
+    for (unsigned long i = 0; i < count; i++) {
+        if (regions[i].type != OA_MEM_USABLE || regions[i].size == 0) {
+            continue;
+        }
+        unsigned long start = align_up(regions[i].base);
+        unsigned long end = align_down(regions[i].base + regions[i].size);
+        if (start + meta_size > end) {
+            continue;
+        }
+        for (unsigned long addr = start; addr + meta_size <= end;
+             addr += PMM_PAGE) {
+            if (!overlaps_reserved(regions, count, addr, meta_size)) {
+                return addr;
+            }
+        }
+    }
+    return ~0UL;
+}
+
+int pmm_init_map(const oa_mem_map_t *map) {
+    if (!map || !map->regions || map->count == 0) {
+        return -22;
+    }
+    const oa_mem_region_t *regions = map->regions;
+    unsigned long count = map->count;
+
+    unsigned long base = ~0UL;
+    unsigned long end = 0;
+    for (unsigned long i = 0; i < count; i++) {
+        if (regions[i].type != OA_MEM_USABLE || regions[i].size == 0) {
+            continue;
+        }
+        unsigned long region_end = regions[i].base + regions[i].size;
+        if (region_end < regions[i].base) {
+            continue;
+        }
+        if (regions[i].base < base) {
+            base = regions[i].base;
+        }
+        if (region_end > end) {
+            end = region_end;
+        }
+    }
+    if (base == ~0UL || end <= base) {
+        return -22;
+    }
+    base = align_down(base);
+    end = align_up(end);
+    if (end <= base) {
+        return -22;
+    }
+
+    g_base = base;
+    g_end = end;
+    g_pages = (g_end - g_base) / PMM_PAGE;
+
+    unsigned long words = (g_pages + 63UL) / 64UL;
+    unsigned long bitmap_bytes = words * sizeof(unsigned long);
+    unsigned long refs_bytes = g_pages * sizeof(unsigned short);
+    unsigned long meta_size = bitmap_bytes + refs_bytes;
+    unsigned long meta = find_metadata(regions, count, meta_size);
+    if (meta == ~0UL || meta < g_base || meta + meta_size > g_end) {
+        return -22;
+    }
+
+    g_bitmap = (unsigned long *)meta;
+    g_refs = (unsigned short *)(meta + bitmap_bytes);
+    for (unsigned long i = 0; i < words; i++) {
+        g_bitmap[i] = ~0UL;
+    }
+    for (unsigned long i = 0; i < g_pages; i++) {
+        g_refs[i] = 0;
+    }
+
+    for (unsigned long i = 0; i < count; i++) {
+        if (regions[i].type == OA_MEM_USABLE) {
+            mark_range(regions[i].base, regions[i].size, 0);
+        }
+    }
+    for (unsigned long i = 0; i < count; i++) {
+        if (regions[i].type != OA_MEM_USABLE) {
+            mark_range(regions[i].base, regions[i].size, 1);
+        }
+    }
+    mark_range(meta, meta_size, 1);
+    return 0;
+}
+
+int pmm_init(unsigned long start, unsigned long end) {
+    oa_mem_region_t region;
+    region.base = start;
+    region.size = end > start ? end - start : 0;
+    region.type = OA_MEM_USABLE;
+    oa_mem_map_t map;
+    map.regions = &region;
+    map.count = 1;
+    return pmm_init_map(&map);
+}
+
 void *pmm_alloc(void) {
-    for (unsigned long page = 0; page < PMM_PAGES; page++) {
-        if (is_free(page)) {
-            set_used(page);
-            g_refs[page] = 1;
-            return (void *)(PMM_BASE + page * PMM_PAGE);
+    for (unsigned long index = 0; index < g_pages; index++) {
+        if (is_free(index)) {
+            set_used(index);
+            g_refs[index] = 1;
+            return (void *)(g_base + index * PMM_PAGE);
         }
     }
     return 0;
@@ -66,34 +203,29 @@ void *pmm_alloc(void) {
 
 void pmm_free(void *page) {
     unsigned long addr = (unsigned long)page;
-    if (addr < PMM_BASE || addr >= PMM_BASE + PMM_SIZE) {
+    if (addr < g_base || addr >= g_end || (addr & (PMM_PAGE - 1)) != 0) {
         return;
     }
-    if ((addr & (PMM_PAGE - 1)) != 0) {
-        return;
-    }
-    unsigned long index = (addr - PMM_BASE) / PMM_PAGE;
+    unsigned long index = (addr - g_base) / PMM_PAGE;
     g_refs[index] = 0;
     set_free(index);
 }
 
 void pmm_retain_page(unsigned long page) {
-    if (page < PMM_BASE || page >= PMM_BASE + PMM_SIZE ||
-        (page & (PMM_PAGE - 1)) != 0) {
+    if (page < g_base || page >= g_end || (page & (PMM_PAGE - 1)) != 0) {
         return;
     }
-    unsigned long index = (page - PMM_BASE) / PMM_PAGE;
+    unsigned long index = (page - g_base) / PMM_PAGE;
     if (g_refs[index] > 0) {
         g_refs[index]++;
     }
 }
 
 void pmm_release_page(unsigned long page) {
-    if (page < PMM_BASE || page >= PMM_BASE + PMM_SIZE ||
-        (page & (PMM_PAGE - 1)) != 0) {
+    if (page < g_base || page >= g_end || (page & (PMM_PAGE - 1)) != 0) {
         return;
     }
-    unsigned long index = (page - PMM_BASE) / PMM_PAGE;
+    unsigned long index = (page - g_base) / PMM_PAGE;
     if (g_refs[index] == 0) {
         return;
     }
@@ -105,8 +237,8 @@ void pmm_release_page(unsigned long page) {
 
 unsigned long pmm_free_count(void) {
     unsigned long count = 0;
-    for (unsigned long page = 0; page < PMM_PAGES; page++) {
-        if (is_free(page)) {
+    for (unsigned long index = 0; index < g_pages; index++) {
+        if (is_free(index)) {
             count++;
         }
     }
