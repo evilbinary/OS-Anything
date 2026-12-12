@@ -16,6 +16,7 @@ abi: oa-mcu.v1
 targets: [metal, qemu]
 
 interfaces:
+  kernel: kernel.v1
   console: console.v1
   serial: serial.v1
   cpu: cpu.v1

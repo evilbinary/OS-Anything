@@ -348,17 +348,19 @@ def build(
     if not linker.is_file():
         return _error(f"boot linker script not found: {linker}")
 
-    template = (system.get("build") or {}).get("template")
-    if template:
-        template_path = root / template
-    else:
-        template_path = (
-            root / "system" / "families" / family["id"] / "templates" / "main.c"
-        )
-    if not template_path.is_file():
-        return _error(f"firmware template not found: {template_path}")
+    template_path = None
+    if not boot_arch.get("no_template"):
+        template = (system.get("build") or {}).get("template")
+        if template:
+            template_path = root / template
+        else:
+            template_path = (
+                root / "system" / "families" / family["id"] / "templates" / "main.c"
+            )
+        if not template_path.is_file():
+            return _error(f"firmware template not found: {template_path}")
 
-    sources: list[Path] = [template_path]
+    sources: list[Path] = [template_path] if template_path else []
     includes: list[Path] = []
 
     boot_source = boot_arch.get("source") or boot_impl.get("source")

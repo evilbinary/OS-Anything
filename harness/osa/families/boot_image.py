@@ -168,10 +168,7 @@ def build(
         }
 
     boot_dir = spec.component_dir(root, boot_id)
-    sources = [
-        boot_dir / "src" / "boot.c",
-        root / "system" / "families" / "unikernel" / "templates" / "main.c",
-    ]
+    sources = [boot_dir / "src" / "boot.c"]
     includes = [boot_dir / "include"]
 
     runtime_id = (family.get("build") or {}).get("runtime") or "runtime-c"

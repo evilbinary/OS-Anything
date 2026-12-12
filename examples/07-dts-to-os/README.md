@@ -330,7 +330,8 @@ OS-Anything 要做的是把这些能力拆成 family 可组合的 components，�
 - `components/drivers/gic-v3/`
 - `components/drivers/timer-arm-generic-rk3568/`
 - `components/drivers/sdhci-rk3568/`
-- `system/families/baremetal/templates/main-rk3568.c`
+- `components/kernel/kernel/`（通用 `kernel.v1`）
+- `components/boot/boot-rk3568/src/boot.c`（板级 boot_info / eMMC hook）
 - `harness/osa/dts.py`（DTS/DTB 摘要）
 - `examples/06-product-to-os/README.md`（产品名 → OS 的上一个场景）
 - `/Users/evil/Downloads/rk3568-z96a.dts`（本次输入）

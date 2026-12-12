@@ -26,6 +26,10 @@ static void timer_irq(unsigned int irq, void *arg) {
     set_interval(timer_freq());
 }
 
+int timer_backend_init(void) {
+    return timer_arm_generic_init();
+}
+
 int timer_arm_generic_init(void) {
     unsigned int hz = timer_freq();
     if (hz == 0) {

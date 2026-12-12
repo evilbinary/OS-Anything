@@ -22,18 +22,20 @@ verify:
   kind: image
   timeout: 15
   expect:
-    - "[oa] rk3568 z96a bring-up"
-    - "[oa] uart2 0xfe660000"
-    - "[oa] gicv3 ready"
+    - "[oa] kernel"
+    - "[oa] irq ready"
     - "[oa] pmm ok"
     - "[oa] pmm alloc ok"
     - "[oa] mmu ok"
+    - "[oa] rk3568 z96a bring-up"
+    - "[oa] uart2 0xfe660000"
     - "[oa] emmc capacity="
     - "[oa] emmc read ok"
     - "[oa] timer irq 4 Hz"
     - "[oa] tick 4"
 
 components:
+  kernel: kernel@0.1.0
   cpu: cpu-arm64@0.1.0
   serial: uart-dw-apb@0.1.0
   pmm: pmm@0.1.0
@@ -51,4 +53,3 @@ policy:
 
 build:
   reproducible: true
-  template: system/families/baremetal/templates/main-rk3568.c

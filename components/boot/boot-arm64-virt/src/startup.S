@@ -10,6 +10,9 @@
     .global _start
     .type _start, %function
 _start:
+    adrp x9, oa_boot_dtb
+    str x0, [x9, :lo12:oa_boot_dtb]
+
     ldr x0, =__stack_top
     mov sp, x0
 
@@ -27,9 +30,15 @@ _start:
     str xzr, [x0], #8
     b 1b
 2:
-    bl kernel_main
+    bl boot_main
 
 3:
     wfi
     b 3b
     .size _start, .-_start
+
+    .data
+    .balign 8
+    .global oa_boot_dtb
+oa_boot_dtb:
+    .quad 0

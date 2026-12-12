@@ -1,26 +1,27 @@
 # OS-Anything
 # Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
-# Date: 2026-12-10
+# Date: 2026-12-12
 
 apiVersion: osa/v0
 kind: Component
 id: kernel
 role: kernel
 version: 0.1.0
-status: planned
-description: "内核主体组件契约：CPU/内存/中断/IPC/调度等内核级能力；目前 planned。"
+status: experimental
+description: "通用 baremetal 内核主体：从 boot_info 接管，初始化 serial/irq/pmm/mmu/timer；板级地址由 boot/platform/driver 提供。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
-
 language: c
 targets: [qemu, metal]
-toolchains: [native]
+toolchains: [aarch64-none-elf]
 
 provides: [kernel.v1]
-requires: []
+requires: [cpu.v1, serial.v1, exception.v1, irq.v1, irq-controller.v1, pmm.v1, mmu.v1, timer.v1]
+
+architectures: [arm64]
 
 implementations:
   default:
     source: src/kernel.c
-    description: 待实现
+    description: boot_info + serial/irq/pmm/mmu/timer 的通用内核闭环

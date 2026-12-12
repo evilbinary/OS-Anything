@@ -51,7 +51,7 @@ sh out/raspi5-qemu/0.1.0/qemu/image/run-qemu.sh
 实际输出：
 
 ```
-[oa] arm64 virt kernel
+[oa] kernel-posix
 [oa] pmm ok, free pages=32612
 [oa] mmu ok, translate=1074372608
 [oa] timer IRQ 4 Hz, scheduling user processes
@@ -217,7 +217,7 @@ OS-Anything/
 │     ├─ sim/               # 确定性教学 OS
 │     └─ microkernel/       # 真能力制微内核
 ├─ components/
-│  ├─ kernel/               # kernel / timer / cpu / cpu-arm64 / exception-arm64 / irq / pmm / mmu-arm64 / process / syscall / aspace-arm64 / usercopy
+│  ├─ kernel/               # kernel / kernel-posix / kernel-unikernel / timer / cpu / cpu-arm64 / exception-arm64 / irq / pmm / mmu-arm64 / process / syscall / aspace-arm64 / usercopy
 │  ├─ boot/                 # boot-uefi / multiboot / uboot / opensbi / stm32 / arm64-virt
 │  ├─ runtime/              # runtime-c / loader-elf / context-x86 / context-arm64 / ...
 │  ├─ core/                 # sched / paging（C + Rust，可教学）
@@ -269,7 +269,8 @@ Tutor 不强制线性；同一个系统可以逐层深入。
 - **3 个核心 family**：`sim`（stable）、`unikernel`（experimental）、`microkernel`（experimental）
 - **8 个 planned family**：`monolithic`、`exokernel`、`rtos`、`baremetal`、`multikernel`、`hypervisor`、`wasm`、`distributed`
 - **4 个领域组件**：`sched`（C）、`sched-rust`（Rust）、`paging`（C）、`paging-rust`（Rust）
-- **6 个 boot 组件**：`boot-uefi`、`boot-multiboot`、`boot-uboot`、`boot-opensbi`、`boot-stm32`、`boot-arm64-virt`（`role: boot`）
+- **kernel 版本**：`kernel`（最小 bring-up）、`kernel-posix`（QEMU POSIX/shell）、`kernel-unikernel`（sched+paging metrics）都实现同一 `kernel.v1`；family 模板不再写内核主体
+- **7 个 boot 组件**：`boot-uefi`、`boot-multiboot`、`boot-uboot`、`boot-opensbi`、`boot-stm32`、`boot-arm64-virt`、`boot-rk3568`（`role: boot`）
 - **runtime-c**：freestanding C runtime（`role: runtime`）
 - **context providers**：`context-arm64`（experimental，QEMU virt 已验证）、`context-x86` / `context-riscv64` / `context-armv7m`（planned）
 - **cpu**：`components/kernel/cpu` 按 `platform.arch` 提供 DAIF/WFI/屏障/计数器（当前 arm64）；`cpu-arm64` 作为旧 profile 的兼容入口保留

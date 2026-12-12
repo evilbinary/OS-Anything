@@ -1,0 +1,26 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: Apache-2.0
+ * Date: 2026-12-12
+ */
+
+#ifndef OA_KERNEL_H
+#define OA_KERNEL_H
+
+typedef struct {
+    void *dtb;
+    unsigned long dtb_size;
+    unsigned long ram_base;
+    unsigned long ram_size;
+    void *console;
+    unsigned long platform_id;
+} oa_boot_info_t;
+
+void kernel_main(const oa_boot_info_t *boot) __attribute__((noreturn));
+
+/* Optional board hook implemented by the selected boot/board component.
+ * The kernel provides a weak no-op default. */
+int oa_board_init(void);
+
+#endif

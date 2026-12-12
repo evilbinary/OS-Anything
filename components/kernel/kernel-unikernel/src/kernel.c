@@ -8,6 +8,7 @@
 #include "sched_sim.h"
 #include "paging_sim.h"
 #include "serial.h"
+#include "kernel.h"
 
 static void print_sched(const char *workload, oa_metrics_t *m) {
     oa_serial_puts("{\"component\":\"sched\",\"workload\":\"");
@@ -53,7 +54,8 @@ static void print_paging(const char *workload, oa_paging_metrics_t *m) {
     oa_serial_puts("}\n");
 }
 
-void oa_unikernel_main(void) {
+void kernel_main(const oa_boot_info_t *boot) {
+    (void)boot;
     oa_serial_puts("[oa] unikernel: sched + paging\n");
 
     oa_metrics_t sm;
@@ -71,4 +73,8 @@ void oa_unikernel_main(void) {
     }
 
     oa_serial_puts("[oa] metrics done\n");
+    oa_serial_puts("[oa] halt\n");
+    for (;;) {
+        __asm__ volatile("hlt");
+    }
 }

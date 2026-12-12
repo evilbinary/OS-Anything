@@ -17,7 +17,7 @@ targets: [qemu]
 toolchains: [aarch64-none-elf]
 
 provides: [boot.arm64-virt]
-requires: []
+requires: [kernel.v1]
 
 architectures: [arm64]
 entry: elf
@@ -31,4 +31,6 @@ implementations:
     description: QEMU virt 的 AArch64 启动、栈/BSS 初始化和 PL011 串口
     kind: arm64-virt
     arm64:
+      sources: [src/boot.c]
       linker: linker.ld
+      no_template: true

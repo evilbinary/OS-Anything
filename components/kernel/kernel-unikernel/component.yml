@@ -1,0 +1,29 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-12
+
+apiVersion: osa/v0
+kind: Component
+id: kernel-unikernel
+role: kernel
+version: 0.1.0
+status: experimental
+description: "极简 unikernel 内核：把 sched + paging 编进同一个 UEFI 镜像并输出 metrics。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu]
+toolchains: [native]
+
+provides: [kernel.v1]
+requires: [sched.v1, vm.paging.v1]
+
+architectures: [x86_64]
+
+implementations:
+  default:
+    source: src/kernel.c
+    description: sched + paging metrics unikernel
+    unikernel:
+      include: [../kernel/include]

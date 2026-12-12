@@ -107,4 +107,5 @@ go 0x40000000
 - `components/drivers/gic-v3/`
 - `components/drivers/timer-arm-generic-rk3568/`
 - `components/drivers/sdhci-rk3568/`
-- `system/families/baremetal/templates/main-rk3568.c`
+- `components/kernel/kernel/`（通用 `kernel.v1` 实现）
+- `components/boot/boot-rk3568/src/boot.c`（板级 boot_info / eMMC hook）

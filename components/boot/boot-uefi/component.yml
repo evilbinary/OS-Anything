@@ -17,7 +17,7 @@ targets: [qemu, metal]
 toolchains: [native]
 
 provides: [boot.uefi]
-requires: []
+requires: [kernel.v1]
 
 architectures: [x86_64, arm64]
 entry: pe-coff

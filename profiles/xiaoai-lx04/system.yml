@@ -34,7 +34,7 @@ verify:
   kind: image
   timeout: 45
   expect:
-    - "[oa] arm64 virt kernel"
+    - "[oa] kernel-posix"
     - "[oa] block capacity=196608"
     - "[sh] OS-Anything shell"
     - "[xiaoai] Xiao Ai LX04 system 0.1.0"
@@ -55,6 +55,7 @@ verify:
     - "oa>"
 
 components:
+  kernel: kernel-posix@0.1.0
   cpu: cpu-arm64@0.1.0
   serial: uart-pl011@0.1.0
   pmm: pmm@0.1.0

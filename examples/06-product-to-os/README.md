@@ -117,7 +117,7 @@ devices:
 LX04 直接沿用了 `raspi5-qemu` 的 ARM64 baremetal 组件集：
 
 ```text
-cpu-arm64, uart-pl011, pmm, mmu-arm64, aspace-arm64, loader-elf,
+kernel-posix, cpu-arm64, uart-pl011, pmm, mmu-arm64, aspace-arm64, loader-elf,
 process, syscall, usercopy, posix-core, vfs, oafs, virtio-blk,
 fat32, ext2, sched, timer, exception-arm64, context-arm64,
 irq, gic-v2, timer-arm-generic
@@ -171,7 +171,7 @@ verify:
   kind: image
   timeout: 45
   expect:
-    - "[oa] arm64 virt kernel"
+    - "[oa] kernel-posix"
     - "[oa] block capacity=196608"
     - "[xiaoai] Xiao Ai LX04 system 0.1.0"
     - "[xiaoai] storage: boot counter ok"

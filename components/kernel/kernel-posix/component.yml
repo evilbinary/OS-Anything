@@ -1,0 +1,46 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-12
+
+apiVersion: osa/v0
+kind: Component
+id: kernel-posix
+role: kernel
+version: 0.1.0
+status: experimental
+description: "QEMU ARM64 POSIX/shell 内核：在通用 kernel.v1 上组合 process/aspace/posix/vfs/shell；不含板级 MMIO 地址。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu]
+toolchains: [aarch64-none-elf]
+
+provides: [kernel.v1]
+requires:
+  - cpu.v1
+  - serial.v1
+  - exception.v1
+  - irq.v1
+  - irq-controller.v1
+  - pmm.v1
+  - mmu.v1
+  - aspace.v1
+  - loader.v1
+  - process.v1
+  - syscall.v1
+  - usercopy.v1
+  - posix.v1
+  - vfs.v1
+  - block.v1
+  - sched.v1
+  - timer.v1
+
+architectures: [arm64]
+
+implementations:
+  default:
+    source: src/kernel.c
+    description: arm64 QEMU POSIX/shell 内核
+    arm64:
+      include: [../kernel/include]

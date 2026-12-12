@@ -6,6 +6,7 @@
  */
 
 #include "serial.h"
+#include "kernel.h"
 
 typedef unsigned long long u64;
 typedef unsigned short u16;
@@ -14,8 +15,6 @@ typedef unsigned char u8;
 typedef void *EFI_HANDLE;
 typedef void *EFI_SYSTEM_TABLE;
 typedef u64 EFI_STATUS;
-
-void oa_unikernel_main(void);
 
 static inline void outb(u16 port, u8 val) {
     __asm__ volatile("outb %0, %1" :: "a"(val), "Nd"(port));
@@ -92,7 +91,8 @@ EFI_STATUS efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st) {
 
     oa_serial_init();
     oa_serial_puts("[oa] boot: UEFI unikernel\n");
-    oa_unikernel_main();
+    oa_boot_info_t info = {0};
+    kernel_main(&info);
     oa_serial_puts("[oa] halt\n");
 
     for (;;) {

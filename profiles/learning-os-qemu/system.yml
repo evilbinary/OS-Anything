@@ -27,6 +27,7 @@ verify:
     - "halt"
 
 components:
+  kernel: kernel-unikernel@0.1.0
   sched: sched@0.1.0
   paging: paging@0.1.0
 

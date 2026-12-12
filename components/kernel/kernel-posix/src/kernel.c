@@ -22,7 +22,7 @@
 #include "vfs.h"
 #include "block.h"
 #include "usercopy.h"
-#include "timer_arm_generic.h"
+#include "kernel.h"
 #include "spinlock.h"
 
 #define OA_TASKS 2
@@ -781,9 +781,9 @@ void *irq_entry(void *frame) {
     return frame;
 }
 
-void kernel_main(void) {
+void kernel_main(const oa_boot_info_t *boot) {
     serial_init();
-    serial_puts("[oa] arm64 virt kernel\n");
+    serial_puts("[oa] kernel-posix\n");
 
     if (exception_init() != 0) {
         serial_puts("[oa] exception_init failed\n");
@@ -794,7 +794,11 @@ void kernel_main(void) {
         cpu_halt();
     }
 
-    if (pmm_init((unsigned long)__kernel_end, 0x48000000UL) != 0) {
+    unsigned long ram_end = 0x48000000UL;
+    if (boot && boot->ram_size != 0) {
+        ram_end = boot->ram_base + boot->ram_size;
+    }
+    if (pmm_init((unsigned long)__kernel_end, ram_end) != 0) {
         serial_puts("[oa] pmm_init failed\n");
         cpu_halt();
     }
@@ -895,7 +899,7 @@ void kernel_main(void) {
     timer_set_handler(on_tick, 0);
     timer_start();
 
-    if (timer_arm_generic_init() != 0) {
+    if (timer_backend_init() != 0) {
         serial_puts("[oa] timer_arm_generic_init failed\n");
         cpu_halt();
     }

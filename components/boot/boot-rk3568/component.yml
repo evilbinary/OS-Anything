@@ -17,7 +17,7 @@ targets: [metal]
 toolchains: [aarch64-none-elf]
 
 provides: [boot.rk3568]
-requires: []
+requires: [kernel.v1, block.v1]
 
 architectures: [arm64]
 entry: elf
@@ -31,4 +31,6 @@ implementations:
     description: RK3568 U-Boot payload 启动、EL2/EL3 降级、栈/BSS 初始化
     kind: rk3568-uboot
     arm64:
+      sources: [src/boot.c]
       linker: linker.ld
+      no_template: true

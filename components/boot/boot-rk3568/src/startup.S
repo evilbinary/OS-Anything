@@ -14,6 +14,10 @@
     .global _start
     .type _start, %function
 _start:
+    /* U-Boot passes the DTB pointer in x0; preserve it before clobbering. */
+    adrp x9, oa_boot_dtb
+    str x0, [x9, :lo12:oa_boot_dtb]
+
     mrs x0, CurrentEL
     lsr x0, x0, #2
     cmp x0, #3
@@ -85,9 +89,15 @@ el1_entry:
     dsb sy
     isb
 
-    bl kernel_main
+    bl boot_main
 
 3:
     wfi
     b 3b
     .size _start, .-_start
+
+    .data
+    .balign 8
+    .global oa_boot_dtb
+oa_boot_dtb:
+    .quad 0

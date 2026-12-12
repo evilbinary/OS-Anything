@@ -1,0 +1,40 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-12
+
+apiVersion: osa/v0
+kind: Interface
+id: kernel.v1
+version: 1.0.0
+status: draft
+summary: 通用内核入口。boot 组件完成早期启动后，把 boot_info 交给所选 kernel 实现；kernel 不包含板级地址。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+types:
+  oa_boot_info_t:
+    kind: struct
+    fields:
+      - { name: dtb, type: "void *" }
+      - { name: dtb_size, type: "unsigned long" }
+      - { name: ram_base, type: "unsigned long" }
+      - { name: ram_size, type: "unsigned long" }
+      - { name: console, type: "void *" }
+      - { name: platform_id, type: "unsigned long" }
+
+methods:
+  - name: kernel_main
+    summary: 从 boot/early init 接管系统；不返回。
+    inputs:
+      - { name: boot, type: "const oa_boot_info_t *" }
+    output: void
+    side_effects: none
+    invariants:
+      - boot 非空
+      - ram_base/ram_size 描述可用 RAM
+      - kernel_main 不返回
+
+compatibility:
+  abi: function-call
+  languages: [c]

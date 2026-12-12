@@ -30,6 +30,8 @@ $defs:
         type: string
       kind:
         type: string
+      no_template:
+        type: boolean
 required:
   - apiVersion
   - kind

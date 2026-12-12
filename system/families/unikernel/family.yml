@@ -17,6 +17,7 @@ abi: unikernel-call.v1
 targets: [qemu]
 
 interfaces:
+  kernel: kernel.v1
   sched: sched.v1
   paging: vm.paging.v1
   timer: timer.v1

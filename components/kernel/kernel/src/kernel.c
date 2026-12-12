@@ -4,11 +4,12 @@
  * SPDX-License-Identifier: Apache-2.0
  * Date: 2026-12-12
  *
- * Minimal RK3568 Z96A bring-up template:
- * UART -> GICv3 -> PMM/MMU -> generic timer PPI 27.
- * The full shell/process stack comes after the first serial+timer milestone.
+ * Generic baremetal kernel.  Board specifics arrive through oa_boot_info_t and
+ * through the selected driver components; this file contains no board MMIO
+ * addresses.
  */
 
+#include "kernel.h"
 #include "serial.h"
 #include "exception.h"
 #include "irq.h"
@@ -17,10 +18,12 @@
 #include "pmm.h"
 #include "mmu.h"
 #include "timer.h"
-#include "timer_arm_generic.h"
-#include "block.h"
 
 extern char __kernel_end[];
+
+__attribute__((weak)) int oa_board_init(void) {
+    return 0;
+}
 
 static void on_tick(void *arg) {
     (void)arg;
@@ -50,24 +53,32 @@ void *sync_entry(void *frame) {
 static void halt(const char *message) {
     serial_puts("[oa] ");
     serial_puts(message);
-    serial_puts("\n");
+    serial_putc('\n');
     cpu_halt();
 }
 
-void kernel_main(void) {
+void kernel_main(const oa_boot_info_t *boot) {
+    if (!boot || boot->ram_size == 0) {
+        cpu_halt();
+    }
+
     serial_init();
-    serial_puts("[oa] rk3568 z96a bring-up\n");
-    serial_puts("[oa] uart2 0xfe660000 1500000 8n1\n");
+    serial_puts("[oa] kernel\n");
 
     if (exception_init() != 0) {
         halt("exception init failed");
     }
     if (irq_init() != 0) {
-        halt("gicv3 init failed");
+        halt("irq init failed");
     }
-    serial_puts("[oa] gicv3 ready\n");
+    serial_puts("[oa] irq ready\n");
 
-    if (pmm_init((unsigned long)__kernel_end, 0x48000000UL) != 0) {
+    unsigned long ram_start = boot->ram_base;
+    if ((unsigned long)__kernel_end > ram_start) {
+        ram_start = (unsigned long)__kernel_end;
+    }
+    unsigned long ram_end = boot->ram_base + boot->ram_size;
+    if (pmm_init(ram_start, ram_end) != 0) {
         halt("pmm init failed");
     }
     serial_puts("[oa] pmm ok, free pages=");
@@ -90,22 +101,14 @@ void kernel_main(void) {
     }
     serial_puts("[oa] mmu ok\n");
 
-    if (block_init() != 0) {
-        halt("emmc init failed");
+    if (oa_board_init() != 0) {
+        halt("board init failed");
     }
-    serial_puts("[oa] emmc capacity=");
-    serial_putu(block_capacity());
-    serial_putc('\n');
-    unsigned char sector[512] __attribute__((aligned(16)));
-    if (block_read(0, 1, sector) != 0) {
-        halt("emmc read failed");
-    }
-    serial_puts("[oa] emmc read ok\n");
 
     timer_init(4);
     timer_set_handler(on_tick, 0);
     timer_start();
-    if (timer_arm_generic_init() != 0) {
+    if (timer_backend_init() != 0) {
         halt("timer init failed");
     }
 
