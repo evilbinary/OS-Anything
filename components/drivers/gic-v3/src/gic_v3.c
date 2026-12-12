@@ -125,6 +125,26 @@ static void cpu_interface_init(void) {
     __asm__ volatile("isb");
 }
 
+int intc_cpu_init(void) {
+    pick_redistributor();
+    redistributor_wake();
+    wr32(g_gicr_sgi, GICR_IGROUPR0, 0xFFFFFFFFu);
+    cpu_barrier();
+    cpu_interface_init();
+    return 0;
+}
+
+int intc_send_ipi(unsigned int cpu, unsigned int irq) {
+    if (irq > 15 || cpu >= 8) {
+        return -22;
+    }
+    unsigned long long sgi = ((unsigned long long)(irq & 0xF) << 24) |
+                             (1ULL << (cpu & 0xF));
+    __asm__ volatile("msr icc_sgi1r_el1, %0" :: "r"(sgi));
+    cpu_barrier();
+    return 0;
+}
+
 int intc_init(void) {
     wr32(gicd, GICD_CTLR, 0);
     if (wait_rwp(gicd) != 0) {
