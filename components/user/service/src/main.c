@@ -112,7 +112,7 @@ static int mk_authorize_hook(void *ctx, int consumer,
     if (task_name(consumer, name, sizeof(name)) != 0) {
         return -1;
     }
-    return name_eq(name, "shell") ? 0 : -1;
+    return (name_eq(name, "shell") || name_eq(name, "init")) ? 0 : -1;
 }
 
 int main(void) {

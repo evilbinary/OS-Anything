@@ -53,6 +53,7 @@ verify:
     - "[init] clock ticks"
     - "[init] clock sleep ok"
     - "[init] ipc call/reply ok"
+    - "[init] services ready"
     - "[init] starting shell"
     - "[worker] microkernel client online"
     - "[vfs-ramfs] microkernel vfs online"

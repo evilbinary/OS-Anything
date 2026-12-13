@@ -7,6 +7,18 @@
 
 #include "mk.h"
 
+static int service_ready(const char *name) {
+    for (int i = 0; i < 50; i++) {
+        int ep = 0;
+        int version = 0;
+        if (mk_service_lookup(name, 1, &ep, &version) == 0) {
+            return ep;
+        }
+        mk_clock_rpc(MK_OP_CLOCK_SLEEP, 20);
+    }
+    return -1;
+}
+
 int main(void) {
     mk_console_puts("[init] microkernel service manager\n");
     mk_console_puts("[init] console ipc online\n");
@@ -22,6 +34,13 @@ int main(void) {
     }
 
     mk_console_puts("[init] ipc call/reply ok\n");
+
+    if (service_ready("console") < 0 || service_ready("clock") < 0 ||
+        service_ready("vfs") < 0) {
+        mk_console_puts("[init] service wait failed\n");
+        mk_exit(1);
+    }
+    mk_console_puts("[init] services ready\n");
     mk_console_puts("[init] starting shell\n");
     mk_msg_t msg;
     memset(&msg, 0, sizeof(msg));

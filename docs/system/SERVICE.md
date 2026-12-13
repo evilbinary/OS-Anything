@@ -985,7 +985,7 @@ mk_grant_hook(ctx, consumer, endpoint, rights):
 `set_state` 校验状态值、wire `CAP_REQUEST` 支持 rights、`oa_service_open` 使用 `service_cap_bind`、
 CAP_REQUEST 先过 `authorize`、
 `reap_dead` 按 endpoint owner 惰性清理已退出 provider、unregister/revoke 回收已 grant 的 endpoint、
-`LIST` 返回 binding/rights/owner/state；`mk-service` 目前按任务名允许 `shell` 请求。
+`LIST` 返回 binding/rights/owner/state；`mk-service` 目前按任务名允许 `init` / `shell` 请求。
 
 ## 16. 最小测试矩阵
 
