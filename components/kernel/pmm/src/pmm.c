@@ -248,3 +248,7 @@ unsigned long pmm_free_count(void) {
 unsigned long pmm_page_size(void) {
     return PMM_PAGE;
 }
+
+unsigned long long mk_phys(void *ptr) {
+    return (unsigned long long)(unsigned long)ptr;
+}

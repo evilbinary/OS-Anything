@@ -35,7 +35,7 @@ from ..oafs2_image import (
 from .stub import not_implemented
 
 USER_CFLAGS = [
-    "-DOA_BLOCK_USER_API",
+    "-DVIRTIO_MMIO_BASE=0x48600000UL",
 ]
 
 CFLAGS = [

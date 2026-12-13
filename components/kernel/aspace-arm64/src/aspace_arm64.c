@@ -545,6 +545,35 @@ int aspace_unmap(oa_aspace_t space, unsigned long va, unsigned long size) {
     return 0;
 }
 
+unsigned long aspace_translate(oa_aspace_t space, unsigned long va) {
+    oa_aspace_impl_t *target = (oa_aspace_impl_t *)space;
+    if (!target || !target->used) {
+        return 0;
+    }
+    unsigned long *l3 = 0;
+    unsigned long base = 0;
+    if (va >= OA_CODE_VA && va < OA_CODE_VA + OA_REGION_SIZE) {
+        l3 = (unsigned long *)target->code_l3_pa;
+        base = OA_CODE_VA;
+    } else if (va >= OA_STACK_VA && va < OA_STACK_VA + OA_REGION_SIZE) {
+        l3 = (unsigned long *)target->stack_l3_pa;
+        base = OA_STACK_VA;
+    } else if (va >= OA_DATA_VA && va < OA_DATA_VA + OA_REGION_SIZE) {
+        l3 = (unsigned long *)target->data_l3_pa;
+        base = OA_DATA_VA;
+    } else if (va >= OA_MMAP_BASE && va < OA_MMAP_BASE + OA_MMAP_SIZE) {
+        l3 = (unsigned long *)target->mmap_l3_pa;
+        base = OA_MMAP_BASE;
+    } else {
+        return 0;
+    }
+    unsigned long entry = l3[(va - base) / 4096];
+    if ((entry & 1UL) == 0) {
+        return 0;
+    }
+    return (entry & 0x0000FFFFFFFFF000UL) | (va & 0xFFFUL);
+}
+
 int aspace_switch(oa_aspace_t space) {
     oa_aspace_impl_t *next = (oa_aspace_impl_t *)space;
     if (!next || !next->used) {

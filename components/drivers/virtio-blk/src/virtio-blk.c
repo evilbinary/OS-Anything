@@ -6,10 +6,10 @@
  */
 
 #include "block.h"
-#include "cpu.h"
-#include "pmm.h"
 
+#ifndef VIRTIO_MMIO_BASE
 #define VIRTIO_MMIO_BASE 0x0a000000UL
+#endif
 #define VIRTIO_MMIO_STRIDE 0x200UL
 #define VIRTIO_MMIO_SLOTS 32
 
@@ -92,9 +92,20 @@ static unsigned short g_used_seen;
 static unsigned long long g_capacity;
 static int g_initialized;
 
-static virtio_blk_req_t g_req __attribute__((aligned(16)));
-static unsigned char g_data[512] __attribute__((aligned(16)));
-static volatile unsigned char g_status;
+static unsigned char g_queue_page[4096] __attribute__((aligned(4096)));
+static unsigned char g_io_page[4096] __attribute__((aligned(4096)));
+static unsigned long long g_queue_pa;
+static unsigned long long g_io_pa;
+
+#define G_REQ ((virtio_blk_req_t *)g_io_page)
+#define G_DATA (g_io_page + 64)
+#define G_STATUS (g_io_page + 576)
+
+unsigned long long mk_phys(void *ptr);
+
+static void virtio_barrier(void) {
+    __asm__ volatile("dsb sy" ::: "memory");
+}
 
 void *memcpy(void *dst, const void *src, unsigned long n);
 void *memset(void *dst, int c, unsigned long n);
@@ -134,26 +145,28 @@ static int queue_setup(void) {
     }
     mmio_write32(VIRTIO_MMIO_QUEUE_NUM, VIRTQ_SIZE);
 
-    void *page = pmm_alloc();
-    if (!page) {
+    memset(g_queue_page, 0, sizeof(g_queue_page));
+    memset(g_io_page, 0, sizeof(g_io_page));
+    g_queue_pa = mk_phys(g_queue_page);
+    g_io_pa = mk_phys(g_io_page);
+    if (!g_queue_pa || !g_io_pa) {
         return -12;
     }
-    memset(page, 0, 4096);
-    unsigned long queue = (unsigned long)page;
-    g_desc = (virtq_desc_t *)(queue + VIRTQ_DESC_OFF);
-    g_avail = (volatile virtq_avail_t *)(queue + VIRTQ_AVAIL_OFF);
-    g_used = (volatile virtq_used_t *)(queue + VIRTQ_USED_OFF);
+    g_desc = (virtq_desc_t *)(g_queue_page + VIRTQ_DESC_OFF);
+    g_avail = (volatile virtq_avail_t *)(g_queue_page + VIRTQ_AVAIL_OFF);
+    g_used = (volatile virtq_used_t *)(g_queue_page + VIRTQ_USED_OFF);
 
-    mmio_write32(VIRTIO_MMIO_QUEUE_DESC_LOW, (unsigned int)queue);
-    mmio_write32(VIRTIO_MMIO_QUEUE_DESC_HIGH, (unsigned int)(queue >> 32));
+    mmio_write32(VIRTIO_MMIO_QUEUE_DESC_LOW, (unsigned int)g_queue_pa);
+    mmio_write32(VIRTIO_MMIO_QUEUE_DESC_HIGH,
+                 (unsigned int)(g_queue_pa >> 32));
     mmio_write32(VIRTIO_MMIO_QUEUE_DRIVER_LOW,
-                 (unsigned int)(queue + VIRTQ_AVAIL_OFF));
+                 (unsigned int)(g_queue_pa + VIRTQ_AVAIL_OFF));
     mmio_write32(VIRTIO_MMIO_QUEUE_DRIVER_HIGH,
-                 (unsigned int)((queue + VIRTQ_AVAIL_OFF) >> 32));
+                 (unsigned int)((g_queue_pa + VIRTQ_AVAIL_OFF) >> 32));
     mmio_write32(VIRTIO_MMIO_QUEUE_DEVICE_LOW,
-                 (unsigned int)(queue + VIRTQ_USED_OFF));
+                 (unsigned int)(g_queue_pa + VIRTQ_USED_OFF));
     mmio_write32(VIRTIO_MMIO_QUEUE_DEVICE_HIGH,
-                 (unsigned int)((queue + VIRTQ_USED_OFF) >> 32));
+                 (unsigned int)((g_queue_pa + VIRTQ_USED_OFF) >> 32));
     mmio_write32(VIRTIO_MMIO_QUEUE_READY, 1);
     return 0;
 }
@@ -167,14 +180,14 @@ int block_init(void) {
     }
 
     mmio_write32(VIRTIO_MMIO_STATUS, 0);
-    cpu_barrier();
+    virtio_barrier();
 
     unsigned int status = VIRTIO_STATUS_ACKNOWLEDGE;
     mmio_write32(VIRTIO_MMIO_STATUS, status);
-    cpu_barrier();
+    virtio_barrier();
     status |= VIRTIO_STATUS_DRIVER;
     mmio_write32(VIRTIO_MMIO_STATUS, status);
-    cpu_barrier();
+    virtio_barrier();
 
     mmio_write32(VIRTIO_MMIO_DEVICE_FEATURES_SEL, 1);
     unsigned int features_hi = mmio_read32(VIRTIO_MMIO_DEVICE_FEATURES);
@@ -187,11 +200,11 @@ int block_init(void) {
     mmio_write32(VIRTIO_MMIO_DRIVER_FEATURES_SEL, 1);
     mmio_write32(VIRTIO_MMIO_DRIVER_FEATURES,
                  1U << (VIRTIO_F_VERSION_1 - 32));
-    cpu_barrier();
+    virtio_barrier();
 
     status |= VIRTIO_STATUS_FEATURES_OK;
     mmio_write32(VIRTIO_MMIO_STATUS, status);
-    cpu_barrier();
+    virtio_barrier();
     if (!(mmio_read32(VIRTIO_MMIO_STATUS) & VIRTIO_STATUS_FEATURES_OK)) {
         mmio_write32(VIRTIO_MMIO_STATUS, status | VIRTIO_STATUS_FAILED);
         return -5;
@@ -201,10 +214,10 @@ int block_init(void) {
         mmio_write32(VIRTIO_MMIO_STATUS, status | VIRTIO_STATUS_FAILED);
         return -5;
     }
-    cpu_barrier();
+    virtio_barrier();
     status |= VIRTIO_STATUS_DRIVER_OK;
     mmio_write32(VIRTIO_MMIO_STATUS, status);
-    cpu_barrier();
+    virtio_barrier();
 
     g_capacity = (unsigned long long)mmio_read32(VIRTIO_MMIO_CONFIG) |
                  ((unsigned long long)mmio_read32(VIRTIO_MMIO_CONFIG + 4) << 32);
@@ -217,32 +230,33 @@ unsigned long long block_capacity(void) {
     return g_capacity;
 }
 
-static int block_request(unsigned int type, unsigned long long lba, int with_data) {
+static int block_request(unsigned int type, unsigned long long lba,
+                         int with_data) {
     if (!g_initialized) {
         return -6;
     }
-    g_req.type = type;
-    g_req.reserved = 0;
-    g_req.sector = lba;
-    g_status = 0xff;
+    G_REQ->type = type;
+    G_REQ->reserved = 0;
+    G_REQ->sector = lba;
+    *G_STATUS = 0xff;
 
-    g_desc[0].addr = (unsigned long long)(unsigned long)&g_req;
-    g_desc[0].len = sizeof(g_req);
+    g_desc[0].addr = g_io_pa;
+    g_desc[0].len = sizeof(virtio_blk_req_t);
     g_desc[0].flags = VIRTQ_DESC_F_NEXT;
     g_desc[0].next = 1;
 
     if (with_data) {
-        g_desc[1].addr = (unsigned long long)(unsigned long)g_data;
-        g_desc[1].len = sizeof(g_data);
+        g_desc[1].addr = g_io_pa + 64;
+        g_desc[1].len = 512;
         g_desc[1].flags = VIRTQ_DESC_F_NEXT |
                           (type == VIRTIO_BLK_T_IN ? VIRTQ_DESC_F_WRITE : 0);
         g_desc[1].next = 2;
-        g_desc[2].addr = (unsigned long long)(unsigned long)&g_status;
+        g_desc[2].addr = g_io_pa + 576;
         g_desc[2].len = 1;
         g_desc[2].flags = VIRTQ_DESC_F_WRITE;
         g_desc[2].next = 0;
     } else {
-        g_desc[1].addr = (unsigned long long)(unsigned long)&g_status;
+        g_desc[1].addr = g_io_pa + 576;
         g_desc[1].len = 1;
         g_desc[1].flags = VIRTQ_DESC_F_WRITE;
         g_desc[1].next = 0;
@@ -250,22 +264,22 @@ static int block_request(unsigned int type, unsigned long long lba, int with_dat
 
     unsigned short ring = g_avail->idx % VIRTQ_SIZE;
     g_avail->ring[ring] = 0;
-    cpu_barrier();
+    virtio_barrier();
     g_avail->idx++;
-    cpu_barrier();
+    virtio_barrier();
     mmio_write32(VIRTIO_MMIO_QUEUE_NOTIFY, 0);
-    cpu_barrier();
+    virtio_barrier();
 
     while (g_used->idx == g_used_seen) {
-        cpu_barrier();
+        virtio_barrier();
     }
     unsigned short used_index = g_used_seen % VIRTQ_SIZE;
     if (g_used->ring[used_index].id != 0) {
         return -5;
     }
     g_used_seen++;
-    cpu_barrier();
-    if (g_status != 0) {
+    virtio_barrier();
+    if (*G_STATUS != 0) {
         return -5;
     }
     return 0;
@@ -283,7 +297,7 @@ int block_read(unsigned long long lba, unsigned int count, unsigned char *buf) {
         if (rc != 0) {
             return rc;
         }
-        memcpy(buf + (unsigned long)i * 512UL, g_data, 512);
+        memcpy(buf + (unsigned long)i * 512UL, G_DATA, 512);
     }
     return 0;
 }
@@ -296,7 +310,7 @@ int block_write(unsigned long long lba, unsigned int count, const unsigned char 
         if (lba + i >= g_capacity) {
             return -22;
         }
-        memcpy(g_data, buf + (unsigned long)i * 512UL, 512);
+        memcpy(G_DATA, buf + (unsigned long)i * 512UL, 512);
         int rc = block_request(VIRTIO_BLK_T_OUT, lba + i, 1);
         if (rc != 0) {
             return rc;

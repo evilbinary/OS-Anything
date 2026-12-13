@@ -100,6 +100,10 @@ long mk_getcpu(void) {
     return mk_syscall6(MK_SYS_GETCPU, 0, 0, 0, 0, 0, 0);
 }
 
+long mk_phys(const void *va) {
+    return mk_syscall6(MK_SYS_PHYS, (long)va, 0, 0, 0, 0, 0);
+}
+
 void mk_yield(void) {
     mk_syscall6(MK_SYS_YIELD, 0, 0, 0, 0, 0, 0);
 }

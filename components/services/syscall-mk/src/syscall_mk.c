@@ -212,6 +212,20 @@ static long sys_getcpu(long a0, long a1, long a2, long a3, long a4, long a5) {
     return (long)cpu_id();
 }
 
+static long sys_phys(long va, long a1, long a2, long a3, long a4,
+                     long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    if (!user_range_ok((const void *)va, 1)) {
+        return -22;
+    }
+    unsigned long pa = aspace_translate(aspace_current(), (unsigned long)va);
+    return pa ? (long)pa : -22;
+}
+
 static long sys_clock_get(long a0, long a1, long a2, long a3, long a4,
                           long a5) {
     (void)a0;
@@ -332,6 +346,7 @@ int mk_syscall_init(int console_pid, int clock_pid) {
         syscall_register(MK_SYS_SPAWN, sys_spawn) != 0 ||
         syscall_register(MK_SYS_WAIT, sys_wait) != 0 ||
         syscall_register(MK_SYS_GETCPU, sys_getcpu) != 0 ||
+        syscall_register(MK_SYS_PHYS, sys_phys) != 0 ||
         syscall_register(MK_SYS_CAP_GRANT, sys_cap_grant) != 0 ||
         syscall_register(MK_SYS_CAP_REVOKE, sys_cap_revoke) != 0 ||
         syscall_register(MK_SYS_EP_OWNER, sys_ep_owner) != 0 ||

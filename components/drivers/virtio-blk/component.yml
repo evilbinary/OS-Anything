@@ -17,7 +17,7 @@ targets: [qemu]
 toolchains: [aarch64-none-elf]
 
 provides: [block.v1]
-requires: [pmm.v1, cpu.v1]
+requires: [runtime.v1, cpu.v1]
 
 architectures: [arm64]
 
@@ -37,5 +37,6 @@ implementations:
     source: src/virtio-blk.c
     description: QEMU virtio-mmio modern block，轮询请求队列
     user:
+      source: src/virtio-blk.c
       include:
         - include

@@ -444,7 +444,8 @@ void *irq_entry(void *frame) {
 }
 
 static int start_image(const unsigned char *elf, unsigned long size,
-                       const char *name, unsigned long device_pa) {
+                       const char *name, unsigned long device_pa,
+                       unsigned long device_va, unsigned long device_size) {
     oa_aspace_t previous = aspace_current();
     oa_aspace_t space = aspace_create();
     if (!space) {
@@ -456,7 +457,7 @@ static int start_image(const unsigned char *elf, unsigned long size,
         cpu_halt();
     }
     if (device_pa &&
-        aspace_map_device(space, 0x48600000UL, device_pa, 4096) != 0) {
+        aspace_map_device(space, device_va, device_pa, device_size) != 0) {
         serial_puts("[oa] microkernel: device map failed\n");
         cpu_halt();
     }
@@ -497,7 +498,7 @@ int task_spawn_image(const char *name) {
     if (strcmp(name, "hello") != 0 && strcmp(name, "worker") != 0) {
         return -1;
     }
-    int pid = start_image(image->elf, *image->size, image->name, 0);
+    int pid = start_image(image->elf, *image->size, image->name, 0, 0, 0);
     if (pid > 0) {
         process_set_parent(pid, 0);
         ipc_grant(pid, MK_EP_CONSOLE);
@@ -549,25 +550,25 @@ void kernel_main(const oa_boot_info_t *boot) {
 
     int console_pid = start_image(oa_user_console_elf,
                                   oa_user_console_elf_size,
-                                  "console", 0x09000000UL);
+                                  "console", 0x09000000UL, 0x48600000UL, 4096);
     int clock_pid = start_image(oa_user_clock_elf,
                                 oa_user_clock_elf_size,
-                                "clock", 0);
+                                "clock", 0, 0, 0);
     int init_pid = start_image(oa_user_init_elf,
                                oa_user_init_elf_size,
-                               "init", 0);
+                               "init", 0, 0, 0);
     int vfs_pid = start_image(oa_user_vfs_elf,
                               oa_user_vfs_elf_size,
-                              "vfs", 0);
+                              "vfs", 0x0a000000UL, 0x48600000UL, 0x4000UL);
     int worker_pid = start_image(oa_user_worker_elf,
                                  oa_user_worker_elf_size,
-                                 "worker", 0);
+                                 "worker", 0, 0, 0);
     int service_pid = start_image(oa_user_service_elf,
                                   oa_user_service_elf_size,
-                                  "service", 0);
+                                  "service", 0, 0, 0);
     int shell_pid = start_image(oa_user_shell_elf,
                                 oa_user_shell_elf_size,
-                                "shell", 0);
+                                "shell", 0, 0, 0);
     (void)process_set_affinity(worker_pid, 1);
     (void)process_set_affinity(shell_pid, 1);
 
