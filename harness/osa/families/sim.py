@@ -149,7 +149,8 @@ def build(
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
 
-        command = toolchain["build"]["command"].replace("{target}", component_id)
+        build_target = component_id.rsplit("/", 1)[-1]
+        command = toolchain["build"]["command"].replace("{target}", build_target)
         proc = subprocess.run(
             command,
             cwd=work,

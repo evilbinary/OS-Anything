@@ -1469,6 +1469,11 @@ int vfs_mkdir(int pid, const char *path) {
         if (parent.ops == &g_ramfs_ops && existing.ops != &g_ramfs_ops) {
             return -22;
         }
+        /* Persistent boot media may already contain the directory; make the
+         * boot-script mkdir idempotent instead of failing the whole run. */
+        if (existing.type == OA_VFS_TYPE_DIR) {
+            return 0;
+        }
         return -17;
     }
     if (rc != -2) {

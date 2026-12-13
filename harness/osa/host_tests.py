@@ -12,7 +12,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import spec
+from . import builder, spec
 
 
 def collect(root: Path, component_id: str | None = None) -> list[dict]:
@@ -39,11 +39,17 @@ def collect(root: Path, component_id: str | None = None) -> list[dict]:
     return items
 
 
-def _compiler() -> str | None:
-    env = os.environ.get("CC")
-    if env:
-        return env
-    return shutil.which("clang") or shutil.which("cc")
+def _compiler(env: dict | None = None) -> str | None:
+    source = env or os.environ
+    explicit = source.get("CC")
+    if explicit:
+        return explicit
+    path = source.get("PATH")
+    return (
+        shutil.which("gcc", path=path)
+        or shutil.which("clang", path=path)
+        or shutil.which("cc", path=path)
+    )
 
 
 def run_one(root: Path, item: dict) -> dict:
@@ -53,15 +59,16 @@ def run_one(root: Path, item: dict) -> dict:
     name = f"{item['component']}-{item['id']}"
     out_dir = root / "out" / "tests" / name
     out_dir.mkdir(parents=True, exist_ok=True)
-    binary = out_dir / "test"
+    binary = out_dir / ("test.exe" if os.name == "nt" else "test")
 
-    compiler = _compiler()
+    env = builder.build_env(root)
+    compiler = _compiler(env)
     if not compiler:
         return {
             "id": item["id"],
             "component": item["component"],
             "ok": False,
-            "error": "no C compiler found (cc/clang)",
+            "error": "no C compiler found (gcc/clang/cc)",
         }
 
     sources = []
@@ -94,7 +101,7 @@ def run_one(root: Path, item: dict) -> dict:
     command += ["-o", str(binary)]
 
     started = time.monotonic()
-    proc = subprocess.run(command, capture_output=True, text=True, cwd=root)
+    proc = subprocess.run(command, capture_output=True, text=True, cwd=root, env=env)
     if proc.returncode != 0:
         return {
             "id": item["id"],
@@ -109,7 +116,8 @@ def run_one(root: Path, item: dict) -> dict:
     timeout = int(test.get("timeout") or 30)
     try:
         run = subprocess.run(
-            [str(binary)], capture_output=True, text=True, cwd=root, timeout=timeout
+            [str(binary)], capture_output=True, text=True, cwd=root,
+            timeout=timeout, env=env
         )
     except subprocess.TimeoutExpired as exc:
         return {

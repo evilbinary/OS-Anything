@@ -510,10 +510,31 @@ def build(
         ]
         code = run_logged(command)
     else:
-        command = [gcc, *CFLAGS]
-        for inc in includes:
-            command += ["-I", str(inc)]
-        command += [str(s) for s in sources]
+        obj_dir = out_dir / "build" / "uefi-obj"
+        obj_dir.mkdir(parents=True, exist_ok=True)
+        objects: list[str] = []
+        for index, source in enumerate(sources):
+            obj = obj_dir / f"{index:02d}-{source.stem}.o"
+            command = [gcc, *cflags, *source_flags.get(source, [])]
+            for inc in includes:
+                command += ["-I", str(inc)]
+            command += ["-c", str(source), "-o", str(obj)]
+            code = run_logged(command)
+            if code != 0:
+                log_path.write_text("\n".join(log_lines), encoding="utf-8")
+                report(100, "编译失败")
+                return {
+                    "ok": False,
+                    "built": 0,
+                    "skipped": 0,
+                    "errors": [f"UEFI compile failed ({code}): {source.name}"],
+                    "manifest": {},
+                    "manifest_path": None,
+                    "image_dir": str(image_dir),
+                    "log": str(log_path),
+                }
+            objects.append(str(obj))
+        command = [gcc, *objects]
         command += [
             "-nostdlib",
             "-Wl,--subsystem,10",

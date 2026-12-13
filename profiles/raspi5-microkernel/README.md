@@ -43,7 +43,7 @@ exit
 
 `osa run --system raspi5-microkernel` 会自动向串口输入
 `help / echo shell input ok / ticks / cpu / ps / services / ls / / cat /hello.txt /
-mkdir /tmp / write /tmp/note.txt hi-vfs / cat /tmp/note.txt / cd /etc / pwd /
+mkdir /tmp/oa-test / write /tmp/oa-test/note.txt hi-vfs / cat /tmp/oa-test/note.txt / cd /etc / pwd /
 cat version / cd / / spawn hello`，并断言对应的 shell 输出、VFS 读写结果和
 动态创建任务的输出。
 
@@ -110,11 +110,11 @@ oa> ls /
   etc/
 oa> cat /hello.txt
 hello from microkernel vfs
-oa> mkdir /tmp
-[shell] mkdir /tmp
-oa> write /tmp/note.txt hi-vfs
+oa> mkdir /tmp/oa-test
+[shell] mkdir /tmp/oa-test
+oa> write /tmp/oa-test/note.txt hi-vfs
 [shell] wrote 6 bytes
-oa> cat /tmp/note.txt
+oa> cat /tmp/oa-test/note.txt
 hi-vfs
 oa> cd /etc
 [shell] cwd: /etc

@@ -93,6 +93,7 @@ def verify_system(sim_path: Path, component: str | None = None) -> dict:
                 log_dir = sim_dir / "verify" / "logs"
                 log_dir.mkdir(parents=True, exist_ok=True)
                 log_path = log_dir / f"{component_id}-{suite['id']}-seed{s}.log"
+                log_path.parent.mkdir(parents=True, exist_ok=True)
                 log_path.write_text(proc.stdout or "", encoding="utf-8")
 
                 metrics = system_runner._parse_metrics(proc.stdout or "")

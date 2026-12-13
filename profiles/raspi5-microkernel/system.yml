@@ -31,9 +31,9 @@ verify:
     services
     ls /
     cat /hello.txt
-    mkdir /tmp
-    write /tmp/note.txt hi-vfs
-    cat /tmp/note.txt
+    mkdir /tmp/oa-test
+    write /tmp/oa-test/note.txt hi-vfs
+    cat /tmp/oa-test/note.txt
     cd /etc
     pwd
     cat version
@@ -92,11 +92,11 @@ verify:
     - "hello.txt"
     - "oa> cat /hello.txt"
     - "hello from microkernel vfs"
-    - "oa> mkdir /tmp"
-    - "[shell] mkdir /tmp"
-    - "oa> write /tmp/note.txt hi-vfs"
+    - "oa> mkdir /tmp/oa-test"
+    - "[shell] mkdir /tmp/oa-test"
+    - "oa> write /tmp/oa-test/note.txt hi-vfs"
     - "[shell] wrote 6 bytes"
-    - "oa> cat /tmp/note.txt"
+    - "oa> cat /tmp/oa-test/note.txt"
     - "hi-vfs"
     - "oa> cd /etc"
     - "[shell] cwd: /etc"

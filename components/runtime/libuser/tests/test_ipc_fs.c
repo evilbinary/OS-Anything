@@ -14,9 +14,15 @@
 #include "libuser.h"
 #include "mk.h"
 
-#include <string.h>
-
 static int failures;
+
+static int str_eq(const char *a, const char *b) {
+    while (*a && *a == *b) {
+        a++;
+        b++;
+    }
+    return *a == 0 && *b == 0;
+}
 
 #define CHECK(cond)                                                          \
     do {                                                                     \
@@ -76,7 +82,7 @@ static void test_open_path(void) {
     CHECK(g_msg.words[0] == 0);
 
     const char *path = (const char *)&g_msg.words[1];
-    CHECK(strcmp(path, "/hello.txt") == 0);
+    CHECK(str_eq(path, "/hello.txt"));
 
     /* cached endpoint: no second capability request */
     fd = fs_open("/hello.txt", 0);
@@ -89,7 +95,7 @@ static void test_read_write(void) {
     memset(buf, 0, sizeof(buf));
     long n = fs_read(3, buf, 4);
     CHECK(n == 4);
-    CHECK(strcmp(buf, "abcd") == 0);
+    CHECK(str_eq(buf, "abcd"));
     CHECK(g_msg.label == FS_IPC_OP_READ);
     CHECK(g_msg.words[0] == 3);
     CHECK(g_msg.words[1] == 4);
@@ -99,7 +105,7 @@ static void test_read_write(void) {
     CHECK(g_msg.label == FS_IPC_OP_WRITE);
     CHECK(g_msg.words[0] == 3);
     CHECK(g_msg.words[1] == 3);
-    CHECK(strcmp((const char *)&g_msg.words[2], "xyz") == 0);
+    CHECK(str_eq((const char *)&g_msg.words[2], "xyz"));
 }
 
 int main(void) {

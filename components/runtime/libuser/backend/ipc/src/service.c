@@ -10,6 +10,7 @@
 #include "mk.h"
 #include "service.h"
 #include "fs.h"
+#include "libuser.h"
 
 static void service_put_name(mk_msg_t *msg, int first, const char *name) {
     unsigned char *dst = (unsigned char *)&msg->words[first];

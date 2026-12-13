@@ -179,7 +179,8 @@ def copy_into(src: Path, dst: Path) -> None:
 
 def find_binary(project: Path, target: str) -> Path | None:
     project = Path(project)
-    names = [target, f"{target}.exe"]
+    target_name = Path(target).name
+    names = [target_name, f"{target_name}.exe"]
     bases = [project / "build", project / "target" / "release"]
 
     for base in bases:
