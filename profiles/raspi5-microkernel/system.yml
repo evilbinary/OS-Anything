@@ -75,6 +75,7 @@ components:
   aspace: aspace-arm64@0.1.0
   loader: loader-elf@0.1.0
   process: process@0.1.0
+  sched: sched@0.1.0
   syscall: syscall@0.1.0
   exception: exception-arm64@0.1.0
   irq: irq@0.1.0

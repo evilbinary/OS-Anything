@@ -75,6 +75,7 @@
 | 一键系统 | `osa run --system learning-os` | compose --build + verify：2/2 组件，8/8 suites |
 | 一键镜像 | `osa run --system raspi5-qemu` | compose --build + QEMU：84/84 串口断言 |
 | SMP boot / IPI / timer / lock | QEMU `-smp 2` | CPU1 PSCI 启动 + MMU、独立栈、GIC CPU 接口、SGI/IPI、独立 CNTP/PPI 30 定时器、spinlock 互斥计数、per-CPU `current`/`aspace`/`cpu_id`/`getcpu`、SVC/IRQ/缺页递归 BKL、affinity 后台作业在 CPU1 运行；普通进程默认 CPU0 |
+| 进程调度组件 | kernel-posix / microkernel | `sched.v1` 新增 `sched_pick_pid`：内核提供当前 CPU 可运行 PID 列表，组件按 CPU 独立轮转；timer/IPI/exit/yield 统一走该策略 |
 | 全仓库回归 | `osa run --all` | 162/162 契约，6/6 host/qemu 系统；metal 目标跳过 |
 | 组件 ABI 验证 | `osa verify-component pmm` | `pmm.v1/abi` 5/5 + 镜像 84/84 |
 | 组件教学验证 | `osa verify-component sched` | `sched.v1/abi` + teaching 4/4 suites |
@@ -89,8 +90,8 @@
 | 单入口 launcher（baseline） | `sim-baseline/sim.exe sched ...` | 运行 baseline FIFO |
 | family adapter | `compose --build` 按 `family.build.kind` 分发 | `sim-bundle` ok；`boot-image` unikernel；`firmware-image` 支持 baremetal 与 microkernel |
 | boot components | `osa validate components/boot/*/component.yml` | boot-uefi / multiboot / uboot / opensbi / stm32 / arm64-virt 全部 valid |
-| microkernel plan | `osa plan profiles/raspi5-microkernel/system.yml` | `microkernel` + `syscall-mk` + 独立 `ipc` + 14 个内核/驱动组件，family build=`firmware-image`，wiring=ipc |
-| microkernel build | `osa compose profiles/raspi5-microkernel/system.yml --build` | ARM64 `firmware.elf`，嵌入 console/clock/init/worker/hello/shell 六个 EL0 ELF，built 17 |
+| microkernel plan | `osa plan profiles/raspi5-microkernel/system.yml` | `microkernel` + `syscall-mk` + `sched` + 独立 `ipc` + 14 个内核/驱动组件，family build=`firmware-image`，wiring=ipc |
+| microkernel build | `osa compose profiles/raspi5-microkernel/system.yml --build` | ARM64 `firmware.elf`，嵌入 console/clock/init/worker/hello/shell 六个 EL0 ELF，built 18 |
 | microkernel QEMU | `osa run --system raspi5-microkernel` | 32/32 断言；QEMU `-smp 2`，console/clock/init 在 CPU0、worker/shell 在 CPU1；SGI 1 做跨核 reschedule IPI；console 通过用户态 PL011 MMIO 驱动并经 UART IRQ 33 接收输入；shell 输入 help/echo/ticks/cpu/ps/spawn hello 自动验证，`cpu` 输出 1 |
 | unikernel plan | `osa compose profiles/learning-os-qemu/system.yml` | plan ok：sched + paging，target qemu |
 | unikernel build | 同上 `--build` | UEFI `BOOTX64.EFI`，built 2 |

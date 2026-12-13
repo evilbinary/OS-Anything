@@ -25,6 +25,7 @@ extern void oa_kernel_idle(void) __attribute__((noreturn));
 extern void oa_kernel_idle_release(oa_aspace_t old_space)
     __attribute__((noreturn));
 extern void oa_kernel_event_rearm(int pid, unsigned long mask);
+extern int oa_kernel_pick_next(int current);
 
 static int g_clock_pid;
 static int g_console_pid;
@@ -41,7 +42,7 @@ void *mk_exit_current(int code) {
         ipc_release(pid);
         process_exit(pid, code);
     }
-    int next = pid > 0 ? process_next_runnable(pid) : 0;
+    int next = pid > 0 ? oa_kernel_pick_next(pid) : 0;
     if (next <= 0) {
         int others = process_count();
         oa_process_info_t info;
@@ -190,7 +191,7 @@ static long sys_wait(long mask, long a1, long a2, long a3, long a4, long a5) {
     }
     process_set_wait_mask(pid, (unsigned long)mask);
     process_block(pid, 0);
-    int next = process_next_runnable(pid);
+    int next = oa_kernel_pick_next(pid);
     if (next > 0) {
         process_set_current(next);
         aspace_switch(process_aspace(next));
@@ -232,7 +233,7 @@ static long sys_yield(long a0, long a1, long a2, long a3, long a4, long a5) {
     (void)a4;
     (void)a5;
     int pid = process_current();
-    int next = process_next_runnable(pid);
+    int next = oa_kernel_pick_next(pid);
     if (next > 0) {
         process_set_current(next);
         aspace_switch(process_aspace(next));

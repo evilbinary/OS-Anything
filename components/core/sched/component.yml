@@ -8,7 +8,7 @@ kind: Component
 id: sched
 version: 0.1.0
 status: stable
-description: "调度器：FIFO 基线与轮转默认实现，提供 sched.v1，可在 sim 中教学验证。"
+description: "调度器：FIFO/轮转教学实现 + 进程级 PID 轮转策略，提供 sched.v1。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
@@ -23,12 +23,14 @@ requires: []
 implementations:
   baseline:
     source: src/sched.c
+    sources: [src/sched_pid.c]
     description: 非抢占式 FIFO；能跑，但公平性和延迟差。
   default:
     source: solutions/round_robin.c
+    sources: [src/sched_pid.c]
     description: 轮转调度；用于系统构建的默认实现。
     unikernel:
-      sources: [src/sim.c, src/workload.c]
+      sources: [src/sim.c, src/workload.c, src/sched_pid.c]
       implementation_slot: src/sched.c
 
 teaching:

@@ -25,7 +25,6 @@
 #include "kernel.h"
 #include "spinlock.h"
 
-#define OA_TASKS 2
 #define OA_USER_STACK_TOP 0x48400000UL
 #define OA_EXEC_BUF_SIZE (256UL * 1024UL)
 #define OA_ARG_MAX 8
@@ -34,6 +33,7 @@
 #define OA_SMP_STACK_SIZE 16384UL
 #define OA_SMP_START_CPUS 2
 #define OA_BKL_NONE 0xFFFFFFFFU
+#define OA_SCHED_PIDS 64
 
 extern char vector_table[];
 
@@ -256,7 +256,6 @@ static unsigned char g_exec_buf[OA_EXEC_BUF_SIZE] __attribute__((aligned(16)));
 static char g_arg_strings[OA_ARG_MAX][OA_ARG_LEN];
 static char g_env_strings[OA_ARG_MAX][OA_ARG_LEN];
 static unsigned char g_block_sector[512] __attribute__((aligned(16)));
-static oa_task_t g_tasks[OA_TASKS];
 static unsigned long long g_user_tick;
 static int g_user_tick_pid;
 static void *g_svc_frame;
@@ -281,6 +280,21 @@ void oa_kernel_idle_release(oa_aspace_t old_space) {
     for (;;) {
         cpu_wfi();
     }
+}
+
+int oa_kernel_pick_next(int current) {
+    (void)current;
+    int pids[OA_SCHED_PIDS];
+    int count = 0;
+    for (oa_pid_t pid = process_first();
+         pid > 0 && count < OA_SCHED_PIDS;
+         pid = process_next(pid)) {
+        if (process_is_available(pid)) {
+            pids[count++] = (int)pid;
+        }
+    }
+    int next = sched_pick_pid((int)cpu_id(), pids, count);
+    return next > 0 ? next : 0;
 }
 
 void *memcpy(void *dst, const void *src, unsigned long n);
@@ -774,7 +788,7 @@ void *sync_entry(void *frame) {
     posix_process_cleanup(pid);
     process_exit(pid, -1);
 
-    int next = process_next_runnable(pid);
+    int next = oa_kernel_pick_next(pid);
     if (next > 0) {
         process_set_current(next);
         aspace_switch(process_aspace(next));
@@ -802,13 +816,8 @@ static void *smp_schedule_cpu1(void *frame) {
     int cur = process_current();
     if (cur > 0) {
         process_set_frame(cur, frame);
-        if (process_is_available(cur)) {
-            void *cur_frame = process_frame(cur);
-            posix_deliver_signal((unsigned long *)cur_frame);
-            return cur_frame;
-        }
     }
-    int next = process_next_runnable(cur);
+    int next = oa_kernel_pick_next(cur);
     if (next > 0) {
         process_set_current(next);
         aspace_switch(process_aspace(next));
@@ -883,21 +892,14 @@ void *irq_entry(void *frame) {
         process_set_frame(cur, frame);
     }
 
-    int cur_task = cur > 0 ? cur - 1 : -1;
-    sched_on_tick((int)timer_ticks(), cur_task);
-    int next = sched_pick_next((int)timer_ticks(), cur_task);
-    if (next >= 0 && !process_is_available(next + 1)) {
-        int pid = process_next_runnable(process_current());
-        next = pid > 0 ? pid - 1 : -1;
-    }
-    if (next >= 0) {
-        int pid = next + 1;
-        process_set_current(pid);
+    int next = oa_kernel_pick_next(cur);
+    if (next > 0) {
+        process_set_current(next);
         if (!g_smp_sched) {
             g_smp_sched = 1;
         }
-        aspace_switch(process_aspace(pid));
-        void *next_frame = process_frame(pid);
+        aspace_switch(process_aspace(next));
+        void *next_frame = process_frame(next);
         posix_deliver_signal((unsigned long *)next_frame);
         bkl_unlock();
         return next_frame;
@@ -965,15 +967,7 @@ void kernel_main(const oa_boot_info_t *boot) {
         serial_puts("[oa] idle aspace failed\n");
         cpu_halt();
     }
-    for (int i = 0; i < OA_TASKS; i++) {
-        g_tasks[i].id = i;
-        g_tasks[i].arrival = 0;
-        g_tasks[i].work = 1;
-        g_tasks[i].remaining = 1000000;
-        g_tasks[i].started = 0;
-        g_tasks[i].first_run = 0;
-        g_tasks[i].completion = 0;
-    }
+    sched_reset_pid();
 
     oa_aspace_t space = aspace_create();
     if (!space) {
@@ -1024,7 +1018,6 @@ void kernel_main(const oa_boot_info_t *boot) {
         cpu_halt();
     }
 
-    sched_init(g_tasks, OA_TASKS);
     timer_init(4);
     timer_set_handler(on_tick, 0);
     timer_start();

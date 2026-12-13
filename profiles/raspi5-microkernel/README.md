@@ -93,6 +93,7 @@ oa>
 microkernel (EL1, CPU0 + CPU1)
   ├─ 任务/地址空间：process + aspace-arm64 + loader-elf
   ├─ 定时抢占：timer + timer-arm-generic + gic-v2（CPU0/CPU1 各自 PPI 30）
+  ├─ 调度：sched.v1 的 sched_pick_pid（per-CPU PID 轮转）
   ├─ 同步：recursive BKL 串行化 SVC/IRQ/IPC/进程表
   ├─ IPI：SGI 1 跨核 reschedule；IPC wake 立即触发目标 CPU
   ├─ IPC：独立的 ipc 组件（ipc.v1）
@@ -109,7 +110,7 @@ microkernel (EL1, CPU0 + CPU1)
 - EL0 任务与内核栈、trap frame
 - per-CPU `current` / aspace current 和进程运行 CPU 标记
 - CPU1 PSCI 启动、独立栈、MMU、GIC CPU 接口和 CNTP timer
-- timer IRQ 抢占和 round-robin 切换；SVC/IRQ 入口用递归 BKL
+- timer IRQ 抢占和 round-robin 切换；SVC/IRQ 入口用递归 BKL；PID 轮转由 `sched` 组件决定
 - 启动时把 5 个嵌入式 ELF 加载进独立地址空间
 
 `ipc` 是独立组件：

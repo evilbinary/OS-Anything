@@ -6,9 +6,9 @@
 apiVersion: osa/v0
 kind: Interface
 id: sched.v1
-version: 1.0.0
+version: 1.1.0
 status: stable
-summary: 调度器接口。在就绪任务中选择下一个要运行的任务。
+summary: 调度器接口。在就绪任务或 PID 列表中选择下一个要运行的任务。
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
@@ -67,6 +67,25 @@ methods:
       - { name: task_id, type: i32 }
     output: void
     side_effects: none
+
+  - name: sched_reset_pid
+    summary: 重置所有 CPU 的进程级轮转游标。
+    inputs: []
+    output: void
+    side_effects: none
+
+  - name: sched_pick_pid
+    summary: 从当前 CPU 的可运行 PID 列表中选择下一个 PID；按 PID 轮转，没有候选返回 -1。
+    inputs:
+      - { name: cpu, type: i32 }
+      - { name: pids, type: "i32*" }
+      - { name: count, type: i32 }
+    output: i32
+    side_effects: none
+    invariants:
+      - count >= 0
+      - 返回值是 pids[0..count) 中的一个，或 -1
+      - 每个 CPU 独立维护轮转游标
 
 conformance:
   - sched/basic

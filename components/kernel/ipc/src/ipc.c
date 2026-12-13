@@ -42,6 +42,7 @@ static ipc_cap_entry_t *g_caps;
 static ipc_cap_entry_t *g_free_caps;
 static void (*g_idle_hook)(void);
 static void (*g_wake_hook)(int pid);
+static int (*g_pick_hook)(int current);
 
 void ipc_set_idle_hook(void (*fn)(void)) {
     g_idle_hook = fn;
@@ -49,6 +50,10 @@ void ipc_set_idle_hook(void (*fn)(void)) {
 
 void ipc_set_wake_hook(void (*fn)(int pid)) {
     g_wake_hook = fn;
+}
+
+void ipc_set_pick_hook(int (*fn)(int current)) {
+    g_pick_hook = fn;
 }
 
 static void wake_task(int pid) {
@@ -151,7 +156,7 @@ static long block_current(void) {
         frame[0] = 0;
     }
     process_block(pid, 0);
-    int next = process_next_runnable(pid);
+    int next = g_pick_hook ? g_pick_hook(pid) : process_next_runnable(pid);
     if (next <= 0) {
         if (g_idle_hook) {
             g_idle_hook();

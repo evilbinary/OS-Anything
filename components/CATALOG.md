@@ -85,8 +85,8 @@
 timer-arm-generic (IRQ 30)
   └─ irq_dispatch → timer.timer_tick()
        └─ exception-arm64 保存 trap frame
-            └─ irq_entry: intc_ack → irq_dispatch → sched_pick_next
-                 └─ 返回下一个 frame → eret
+            └─ irq_entry: intc_ack → irq_dispatch → sched_pick_pid
+                 └─ 返回下一个 PID → aspace_switch → eret
 ```
 
 协作式（unikernel / sim）：
@@ -98,7 +98,7 @@ timer.timer_tick()
 ```
 
 - `timer.v1` 只产生 tick，不决定切换给谁；
-- `sched.v1` 只决定下一个任务；
+- `sched.v1` 只决定下一个任务或 PID；微内核和 kernel-posix 使用 PID 轮转，sim/unikernel 还保留 task 模拟接口；
 - `context.v1` 负责协作式保存/恢复；
 - `exception.v1` 负责中断入口和 trap frame；
 - `irq.v1` / `gic-v2` 负责中断控制器和分发。
