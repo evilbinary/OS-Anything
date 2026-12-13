@@ -681,9 +681,10 @@ reply:
 request:
   words[0] = index
 reply:
-  words[0] = endpoint
-  words[1] = version
-  words[2..5] = interface_id
+  words[0] = endpoint (16) | owner (16)
+  words[1] = version (16) | binding (8) | state (8)
+  words[2] = rights
+  words[3..5] = interface_id
 ```
 
 ### 9.4 调用时序
@@ -843,12 +844,13 @@ handle_list(srv, msg):
   msg->code = service_registry_list(&srv->svc->registry, index, &info)
   if msg->code < 0:
       return
-  msg->words[0] = info.endpoint
-  msg->words[1] = info.version
-  msg_put_id(msg, 2, info.interface_id)
+  msg->words[0] = (endpoint & 0xffff) | (owner << 16)
+  msg->words[1] = (version & 0xffff) | (binding << 16) | (state << 24)
+  msg->words[2] = rights
+  msg_put_id(msg, 3, info.interface_id)
 ```
 
-当前 reply 只带 endpoint/version/id，不带 binding/rights/owner/state。
+reply 现在同时带 endpoint/version/rights/owner/binding/state 和 id；id 使用 words[3..5] 的 24 字节。
 
 ## 11. 用户态 adapter：`user/service`
 
@@ -963,18 +965,17 @@ mk_grant_hook(ctx, consumer, endpoint, rights):
 
 | # | 差距 | 影响 | 建议 |
 |---:|---|---|---|
-| 1 | `LIST` reply 缺 binding/rights/owner/state | 调用方信息不全 | v2 扩展 reply 或增加分页结构 |
-| 2 | 生命周期只有状态字段 | 无法 start/stop/restart | 独立 lifecycle ABI，不放注册表 |
-| 3 | 无并发保护 | 多线程调用会破坏 registry | 约定串行或增加锁 |
-| 4 | 固定 8 条、线性扫描 | 规模受限 | 需要时增加动态表或哈希 |
-| 5 | 不支持同一 id 多版本共存 | 无法灰度/回滚 | 版本化 provider 表 |
-| 6 | 无持久化 | service 重启后注册丢失 | 由 init/编排层重新注册 |
-| 7 | console/clock 还没走 `oa_service_open` | 仍是固定 endpoint | 补 console/clock iface ops |
-| 8 | direct backend 未接 vfs | unikernel 只能 serial | 增加 direct vfs |
+| 1 | 生命周期只有状态字段 | 无法 start/stop/restart | 独立 lifecycle ABI，不放注册表 |
+| 2 | 无并发保护 | 多线程调用会破坏 registry | 约定串行或增加锁 |
+| 3 | 固定 8 条、线性扫描 | 规模受限 | 需要时增加动态表或哈希 |
+| 4 | 不支持同一 id 多版本共存 | 无法灰度/回滚 | 版本化 provider 表 |
+| 5 | 无持久化 | service 重启后注册丢失 | 由 init/编排层重新注册 |
+| 6 | direct backend vfs 只有 weak hook | unikernel 未链接 vfs 时仍返回 `-ENOSYS` | 给 unikernel 增加 vfs 组件 |
 
 已修复：超长 id 拒绝、`revoke` 支持非 RUNNING 条目、`bind` 失败不写半成品、
 `set_state` 校验状态值、wire `CAP_REQUEST` 支持 rights、`oa_service_open` 使用 `service_cap_bind`、
-`reap_dead` 按 endpoint owner 惰性清理已退出 provider、unregister/revoke 回收已 grant 的 endpoint。
+`reap_dead` 按 endpoint owner 惰性清理已退出 provider、unregister/revoke 回收已 grant 的 endpoint、
+`LIST` 返回 binding/rights/owner/state。
 
 ## 16. 最小测试矩阵
 
@@ -1001,6 +1002,7 @@ mk_grant_hook(ctx, consumer, endpoint, rights):
 | IPC bind 不传 `ipc_ctx` | `ctx == endpoint` |
 | wire REGISTER 冒用他人 endpoint | `-1` |
 | wire LIST 越界 | `-2` |
+| wire LIST 返回元数据 | rights/owner/binding/state 可读 |
 | 未知 wire label | `-22` |
 | provider 退出后再次 dispatch | entry 被 `reap_dead` 回收 |
 | unregister/revoke 后 | 已 grant 的 consumer cap 被 `revoke` 回收 |

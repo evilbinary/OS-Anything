@@ -13,6 +13,7 @@
 #define OA_SYS_READ 4
 #define OA_SYS_CLOSE 5
 #define OA_SYS_WAIT 7
+#define OA_SYS_LSEEK 8
 #define OA_SYS_MMAP 9
 #define OA_SYS_UNLINK 10
 #define OA_SYS_MKDIR 11
@@ -79,6 +80,14 @@ long oa_syscall3(long nr, long a0, long a1, long a2);
 long oa_syscall6(long nr, long a0, long a1, long a2, long a3, long a4, long a5);
 unsigned long oa_strlen(const char *s);
 int oa_str_eq(const char *a, const char *b);
+long oa_open(const char *path, int flags, int mode);
+long oa_close(int fd);
+long oa_lseek(int fd, long offset, int whence);
+long oa_stat(const char *path, oa_stat_t *st);
+long oa_mkdir(const char *path);
+long oa_unlink(const char *path);
+long oa_chdir(const char *path);
+long oa_getcwd(char *buf, unsigned long len);
 long oa_write(int fd, const void *buf, unsigned long len);
 long oa_read(int fd, void *buf, unsigned long len);
 long oa_pipe(int fds[2]);

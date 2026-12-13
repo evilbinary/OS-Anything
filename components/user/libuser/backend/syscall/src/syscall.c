@@ -41,6 +41,38 @@ long oa_syscall6(long nr, long a0, long a1, long a2, long a3, long a4, long a5) 
 }
 
 
+long oa_open(const char *path, int flags, int mode) {
+    return oa_syscall3(OA_SYS_OPEN, (long)path, flags, mode);
+}
+
+long oa_close(int fd) {
+    return oa_syscall(OA_SYS_CLOSE, fd);
+}
+
+long oa_lseek(int fd, long offset, int whence) {
+    return oa_syscall3(OA_SYS_LSEEK, fd, offset, whence);
+}
+
+long oa_stat(const char *path, oa_stat_t *st) {
+    return oa_syscall3(OA_SYS_STAT, (long)path, (long)st, 0);
+}
+
+long oa_mkdir(const char *path) {
+    return oa_syscall(OA_SYS_MKDIR, (long)path);
+}
+
+long oa_unlink(const char *path) {
+    return oa_syscall(OA_SYS_UNLINK, (long)path);
+}
+
+long oa_chdir(const char *path) {
+    return oa_syscall(OA_SYS_CHDIR, (long)path);
+}
+
+long oa_getcwd(char *buf, unsigned long len) {
+    return oa_syscall3(OA_SYS_GETCWD, (long)buf, (long)len, 0);
+}
+
 long oa_write(int fd, const void *buf, unsigned long len) {
     return oa_syscall3(OA_SYS_WRITE, fd, (long)buf, (long)len);
 }

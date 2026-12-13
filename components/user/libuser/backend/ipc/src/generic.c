@@ -14,6 +14,45 @@
 #define OA_IPC_EBADF (-9)
 #define OA_IPC_ENOSYS (-95)
 
+long oa_open(const char *path, int flags, int mode) {
+    (void)mode;
+    return fs_open(path, flags);
+}
+
+long oa_close(int fd) {
+    return fs_close(fd);
+}
+
+long oa_lseek(int fd, long offset, int whence) {
+    return fs_lseek(fd, offset, whence);
+}
+
+long oa_stat(const char *path, oa_stat_t *st) {
+    fs_stat_t info;
+    long rc = fs_stat(path, &info);
+    if (rc >= 0 && st) {
+        st->type = info.type;
+        st->size = info.size;
+    }
+    return rc;
+}
+
+long oa_mkdir(const char *path) {
+    return fs_mkdir(path);
+}
+
+long oa_unlink(const char *path) {
+    return fs_unlink(path);
+}
+
+long oa_chdir(const char *path) {
+    return fs_chdir(path);
+}
+
+long oa_getcwd(char *buf, unsigned long len) {
+    return fs_getcwd(buf, len);
+}
+
 long oa_write(int fd, const void *buf, unsigned long len) {
     if (fd == 1 || fd == 2) {
         return mk_console_write_raw(buf, len);

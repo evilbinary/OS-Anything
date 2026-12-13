@@ -108,12 +108,20 @@ int oa_service_open(const char *name, int min_version, unsigned int rights,
         return MK_EINVAL;
     }
     const char *service_name = name;
-    if (oa_str_eq(name, "fs.v1")) {
+    const void *stub_ops = 0;
+    if (oa_str_eq(name, "fs.v1") || oa_str_eq(name, "vfs")) {
         service_name = "vfs";
-    }
-    if (!oa_str_eq(service_name, "vfs")) {
+        stub_ops = &fs_ipc_ops;
+    } else if (oa_str_eq(name, "console.v1") || oa_str_eq(name, "console")) {
+        service_name = "console";
+        stub_ops = &console_ipc_ops;
+    } else if (oa_str_eq(name, "clock.v1") || oa_str_eq(name, "clock")) {
+        service_name = "clock";
+        stub_ops = &clock_ipc_ops;
+    } else {
         return -95;
     }
+
     service_cap_handle_t handle;
     int rc = oa_service_cap_request(service_name, min_version, rights,
                                     &handle);
@@ -123,8 +131,17 @@ int oa_service_open(const char *name, int min_version, unsigned int rights,
     if (handle.binding != SERVICE_BINDING_IPC || handle.endpoint <= 0) {
         return -95;
     }
-    return service_cap_bind(&handle, &fs_ipc_ops,
-                            (void *)(unsigned long)handle.endpoint, out);
+    rc = service_cap_bind(&handle, stub_ops,
+                          (void *)(unsigned long)handle.endpoint, out);
+    if (rc < 0) {
+        return rc;
+    }
+    if (oa_str_eq(service_name, "console")) {
+        mk_console_set_endpoint(handle.endpoint);
+    } else if (oa_str_eq(service_name, "clock")) {
+        mk_clock_set_endpoint(handle.endpoint);
+    }
+    return 0;
 }
 
 long mk_service_unregister(const char *name) {
@@ -162,13 +179,13 @@ long mk_service_list(int index, char *name, unsigned long max,
         return (long)msg.code;
     }
     if (ep) {
-        *ep = (int)msg.words[0];
+        *ep = (int)(msg.words[0] & 0xffffUL);
     }
     if (version) {
-        *version = (int)msg.words[1];
+        *version = (int)(msg.words[1] & 0xffffUL);
     }
-    const unsigned char *src = (const unsigned char *)&msg.words[2];
-    unsigned long cap = (MK_MSG_WORDS - 2) * sizeof(unsigned long);
+    const unsigned char *src = (const unsigned char *)&msg.words[3];
+    unsigned long cap = (MK_MSG_WORDS - 3) * sizeof(unsigned long);
     unsigned long i = 0;
     while (i < cap && i + 1 < max && src[i]) {
         name[i] = (char)src[i];
@@ -176,6 +193,41 @@ long mk_service_list(int index, char *name, unsigned long max,
     }
     name[i] = 0;
     return 1;
+}
+
+long mk_service_list_info(int index, service_info_t *out) {
+    if (index < 0 || !out) {
+        return MK_EINVAL;
+    }
+    mk_msg_t msg;
+    memset(&msg, 0, sizeof(msg));
+    msg.label = MK_OP_SERVICE_LIST;
+    msg.words[0] = (unsigned long)index;
+    long rc = mk_ipc_call(MK_EP_SERVICE, &msg);
+    if (rc < 0) {
+        return rc;
+    }
+    if (msg.code < 0) {
+        return (long)msg.code;
+    }
+
+    out->endpoint = (int)(msg.words[0] & 0xffffUL);
+    out->owner = (int)((msg.words[0] >> 16) & 0xffffUL);
+    out->version = (int)(msg.words[1] & 0xffffUL);
+    out->binding = (int)((msg.words[1] >> 16) & 0xffUL);
+    out->state = (int)((msg.words[1] >> 24) & 0xffUL);
+    out->rights = (unsigned int)msg.words[2];
+    out->ops = 0;
+    out->ctx = 0;
+    const unsigned char *src = (const unsigned char *)&msg.words[3];
+    unsigned long cap = (MK_MSG_WORDS - 3) * sizeof(unsigned long);
+    unsigned long i = 0;
+    while (i < cap && i < SERVICE_ID_MAX && src[i]) {
+        out->interface_id[i] = (char)src[i];
+        i++;
+    }
+    out->interface_id[i] = 0;
+    return 0;
 }
 
 long mk_cap_grant(int target_pid, int ep) {

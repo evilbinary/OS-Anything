@@ -9,6 +9,21 @@
 
 #define MK_CHUNK (MK_MSG_WORDS - 1) * sizeof(unsigned long)
 
+static int g_console_ep = MK_EP_CONSOLE;
+static int g_clock_ep = MK_EP_CLOCK;
+
+void mk_console_set_endpoint(int ep) {
+    if (ep > 0) {
+        g_console_ep = ep;
+    }
+}
+
+void mk_clock_set_endpoint(int ep) {
+    if (ep > 0) {
+        g_clock_ep = ep;
+    }
+}
+
 void *memcpy(void *dst, const void *src, unsigned long n) {
     unsigned char *d = (unsigned char *)dst;
     const unsigned char *s = (const unsigned char *)src;
@@ -111,14 +126,14 @@ void mk_msg_set(mk_msg_t *msg, const char *text, unsigned long len) {
     memcpy(&msg->words[1], text, len);
 }
 
-long mk_console_write_raw(const char *text, unsigned long len) {
+static long console_write_ep(int ep, const char *text, unsigned long len) {
     while (len > 0) {
         unsigned long chunk = len > MK_CHUNK ? MK_CHUNK : len;
         mk_msg_t msg;
         memset(&msg, 0, sizeof(msg));
         msg.label = MK_OP_CONSOLE_WRITE;
         mk_msg_set(&msg, text, chunk);
-        long rc = mk_ipc_call(MK_EP_CONSOLE, &msg);
+        long rc = mk_ipc_call(ep, &msg);
         if (rc < 0) {
             return rc;
         }
@@ -126,6 +141,10 @@ long mk_console_write_raw(const char *text, unsigned long len) {
         len -= chunk;
     }
     return 0;
+}
+
+long mk_console_write_raw(const char *text, unsigned long len) {
+    return console_write_ep(g_console_ep, text, len);
 }
 
 long mk_console_write(const char *text, unsigned long len) {
@@ -136,12 +155,12 @@ long mk_console_puts(const char *text) {
     return mk_console_write(text, mk_strlen(text));
 }
 
-long mk_console_readline(char *buf, unsigned long max) {
+static long console_readline_ep(int ep, char *buf, unsigned long max) {
     mk_msg_t msg;
     memset(&msg, 0, sizeof(msg));
     msg.label = MK_OP_CONSOLE_READ;
     msg.words[0] = max;
-    long rc = mk_ipc_call(MK_EP_CONSOLE, &msg);
+    long rc = mk_ipc_call(ep, &msg);
     if (rc < 0) {
         return rc;
     }
@@ -154,6 +173,10 @@ long mk_console_readline(char *buf, unsigned long max) {
     }
     memcpy(buf, &msg.words[1], len);
     return (long)len;
+}
+
+long mk_console_readline(char *buf, unsigned long max) {
+    return console_readline_ep(g_console_ep, buf, max);
 }
 
 void mk_print_u(unsigned long value) {
@@ -174,17 +197,48 @@ void mk_print_u(unsigned long value) {
     mk_console_write(buf, (unsigned long)i);
 }
 
-long mk_clock_rpc(unsigned long op, unsigned long arg) {
+static long clock_rpc_ep(int ep, unsigned long op, unsigned long arg) {
     mk_msg_t msg;
     memset(&msg, 0, sizeof(msg));
     msg.label = op;
     msg.words[0] = arg;
-    long rc = mk_ipc_call(MK_EP_CLOCK, &msg);
+    long rc = mk_ipc_call(ep, &msg);
     if (rc < 0) {
         return rc;
     }
     return (long)msg.words[0];
 }
+
+long mk_clock_rpc(unsigned long op, unsigned long arg) {
+    return clock_rpc_ep(g_clock_ep, op, arg);
+}
+
+static long console_iface_write(void *ctx, const char *text,
+                                unsigned long len) {
+    return console_write_ep((int)(long)ctx, text, len);
+}
+
+static long console_iface_read_line(void *ctx, char *buf, unsigned long max) {
+    return console_readline_ep((int)(long)ctx, buf, max);
+}
+
+const mk_console_ops_t console_ipc_ops = {
+    .write = console_iface_write,
+    .read_line = console_iface_read_line,
+};
+
+static long clock_iface_get(void *ctx) {
+    return clock_rpc_ep((int)(long)ctx, MK_OP_CLOCK_GET, 0);
+}
+
+static long clock_iface_sleep(void *ctx, unsigned long ms) {
+    return clock_rpc_ep((int)(long)ctx, MK_OP_CLOCK_SLEEP, ms);
+}
+
+const mk_clock_ops_t clock_ipc_ops = {
+    .get = clock_iface_get,
+    .sleep = clock_iface_sleep,
+};
 
 void mk_sleep(unsigned long ms) {
     unsigned long ticks = (ms * MK_TIMER_HZ + 999) / 1000;

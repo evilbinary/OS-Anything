@@ -283,9 +283,11 @@ SYSCALL:   查内核内置服务表 -> 构造 oa_iface_t，或返回 -ENOSYS
 应用只拿到 `out->ops / out->ctx`，不关心 provider 在哪个地址空间。
 
 当前实现：`libuser/backend/ipc/service.c` 提供
-`oa_service_cap_request()` 和 `oa_service_open()`；`oa_service_open("vfs")`
-会 `CAP_REQUEST` + `service_cap_bind`，返回带 `fs_ipc_ops` 的 `oa_iface_t`。
-`fs.c` 用这个 iface 缓存 endpoint，现有 `fs_*` 全局函数继续走 wire。
+`oa_service_cap_request()` 和 `oa_service_open()`；`oa_service_open()` 支持
+`fs.v1` / `console.v1` / `clock.v1`，会 `CAP_REQUEST` + `service_cap_bind`，
+返回带对应 `*_ipc_ops` 的 `oa_iface_t`。shell 启动时用
+`oa_service_open` 打开 console/clock/vfs，console/clock endpoint 缓存到
+`libuser` backend。
 
 ### 4.3 backend 直接实现 `oa_*`，不经过 wrapper
 
@@ -412,8 +414,10 @@ libuser/backend/direct/
 特点：
 
 - 没有 SVC、没有 IPC、没有 crt0。
-- 当前 x86_64 UEFI 起步：`oa_write` 走 `oa_serial_putc`，其余未实现操作
-  返回 `-ENOSYS`。
+- 当前 x86_64 UEFI 起步：`oa_write` 走 `oa_serial_putc`；`oa_open/read/write`
+  通过 weak `vfs_*` hook 接到 unikernel 的 vfs（未链接 vfs 时返回 `-ENOSYS`）。
+- unikernel build 支持多个 user app：每个 app 的 `main` 编译期重命名，
+  生成 `oa_app_entry` 顺序调用；profile 可给每个 app 配 `args` / `env`。
 - `main` 由 kernel 的 task trampoline 直接调用：
 
 ```c

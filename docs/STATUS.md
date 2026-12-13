@@ -94,8 +94,8 @@
 | microkernel build | `osa compose profiles/raspi5-microkernel/system.yml --build` | ARM64 `firmware.elf`，嵌入 console/clock/init/vfs-ramfs/worker/service/hello/shell 八个 EL0 ELF，built 21 |
 | microkernel QEMU | `osa run --system raspi5-microkernel` | 57/57 断言；QEMU `-smp 2`，console/clock/init/vfs-ramfs/service 在 CPU0、worker/shell 在 CPU1；SGI 1 做跨核 reschedule IPI；console 通过用户态 PL011 MMIO 驱动并经 UART IRQ 33 接收输入；`vfs-ramfs` 通过 IPC 提供 `fs.v1`，EL0 使用 `runtime-user`，内核使用 `runtime-kernel`；shell 输入 help/echo/ticks/cpu/ps/services/ls/cat/mkdir/write/rm/pwd/cd/spawn hello 自动验证，`cpu` 输出 1 |
 | unikernel plan | `osa compose profiles/learning-os-qemu/system.yml` | plan ok：sched + paging，target qemu |
-| unikernel build | 同上 `--build` | UEFI `BOOTX64.EFI`，built 4（含 libuser + args） |
-| unikernel QEMU | `osa run --system learning-os-qemu` | sched + paging metrics + 用户态 args app 从串口输出 |
+| unikernel build | 同上 `--build` | UEFI `BOOTX64.EFI`，built 5（libuser + args + echo） |
+| unikernel QEMU | `osa run --system learning-os-qemu` | sched + paging metrics + args/echo 两个 user app（带 argv）从串口输出 |
 | runtime component | `osa validate components/runtime/runtime-c/component.yml` | valid，`role: runtime` |
 | libc standard | `osa validate system/shared/libs/libc/libc.v1.yml` | valid Library：`mem*`/`str*` ABI、约束和 `runtime-c` provider |
 | family matrix | `osa validate system/families/*/family.yml` | 11 个 family 全部 valid |

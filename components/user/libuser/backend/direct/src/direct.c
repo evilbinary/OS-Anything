@@ -12,10 +12,87 @@
 #include "libuser.h"
 #include "serial.h"
 
+extern int vfs_open(int pid, const char *path, int flags) __attribute__((weak));
+extern long vfs_read(int pid, int fd, void *buf, unsigned long len)
+    __attribute__((weak));
+extern long vfs_write(int pid, int fd, const void *buf, unsigned long len)
+    __attribute__((weak));
+extern long vfs_seek(int pid, int fd, long offset, int whence)
+    __attribute__((weak));
+extern int vfs_close(int pid, int fd) __attribute__((weak));
+extern int vfs_stat(int pid, const char *path, void *out)
+    __attribute__((weak));
+extern int vfs_fstat(int pid, int fd, void *out) __attribute__((weak));
+extern int vfs_mkdir(int pid, const char *path) __attribute__((weak));
+extern int vfs_unlink(int pid, const char *path) __attribute__((weak));
+extern int vfs_chdir(int pid, const char *path) __attribute__((weak));
+extern int vfs_getcwd(int pid, char *buf, unsigned long len)
+    __attribute__((weak));
+
 #define OA_DIRECT_ENOSYS (-95)
 #define OA_DIRECT_EBADF (-9)
 
+long oa_open(const char *path, int flags, int mode) {
+    (void)mode;
+    if (!vfs_open) {
+        return OA_DIRECT_ENOSYS;
+    }
+    return vfs_open(0, path, flags);
+}
+
+long oa_close(int fd) {
+    if (!vfs_close) {
+        return OA_DIRECT_ENOSYS;
+    }
+    return vfs_close(0, fd);
+}
+
+long oa_lseek(int fd, long offset, int whence) {
+    if (!vfs_seek) {
+        return OA_DIRECT_ENOSYS;
+    }
+    return vfs_seek(0, fd, offset, whence);
+}
+
+long oa_stat(const char *path, oa_stat_t *st) {
+    if (!vfs_stat) {
+        return OA_DIRECT_ENOSYS;
+    }
+    return vfs_stat(0, path, st);
+}
+
+long oa_mkdir(const char *path) {
+    if (!vfs_mkdir) {
+        return OA_DIRECT_ENOSYS;
+    }
+    return vfs_mkdir(0, path);
+}
+
+long oa_unlink(const char *path) {
+    if (!vfs_unlink) {
+        return OA_DIRECT_ENOSYS;
+    }
+    return vfs_unlink(0, path);
+}
+
+long oa_chdir(const char *path) {
+    if (!vfs_chdir) {
+        return OA_DIRECT_ENOSYS;
+    }
+    return vfs_chdir(0, path);
+}
+
+long oa_getcwd(char *buf, unsigned long len) {
+    if (!vfs_getcwd) {
+        return OA_DIRECT_ENOSYS;
+    }
+    return vfs_getcwd(0, buf, len);
+}
+
 long oa_write(int fd, const void *buf, unsigned long len) {
+    if (fd >= 3) {
+        return vfs_write ? vfs_write(0, fd, buf, len) : OA_DIRECT_ENOSYS;
+    }
     if (fd != 1 && fd != 2) {
         return OA_DIRECT_EBADF;
     }
@@ -27,9 +104,9 @@ long oa_write(int fd, const void *buf, unsigned long len) {
 }
 
 long oa_read(int fd, void *buf, unsigned long len) {
-    (void)fd;
-    (void)buf;
-    (void)len;
+    if (fd >= 3 && vfs_read) {
+        return vfs_read(0, fd, buf, len);
+    }
     return OA_DIRECT_ENOSYS;
 }
 
@@ -117,9 +194,10 @@ long oa_msync(void *addr, unsigned long len) {
 }
 
 long oa_fstat(int fd, oa_stat_t *st) {
-    (void)fd;
-    (void)st;
-    return OA_DIRECT_ENOSYS;
+    if (!vfs_fstat) {
+        return OA_DIRECT_ENOSYS;
+    }
+    return vfs_fstat(0, fd, st);
 }
 
 long oa_getcpu(void) {

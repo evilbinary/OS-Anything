@@ -25,7 +25,10 @@ verify:
     - "boot: UEFI unikernel"
     - "metrics done"
     - "unikernel: app start"
-    - "argc 0"
+    - "argc 3"
+    - "argv[1] hello"
+    - "argv[2] a b"
+    - "hi-unikernel"
     - "unikernel: app exit 0"
     - "halt"
 
@@ -39,4 +42,6 @@ policy:
 
 build:
   reproducible: true
-  user_apps: [args]
+  user_apps:
+    - { id: args, args: [args, hello, "a b"] }
+    - { id: echo, args: [echo, hi-unikernel] }

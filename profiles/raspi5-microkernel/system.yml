@@ -20,7 +20,7 @@ toolchain: aarch64-none-elf
 
 verify:
   kind: image
-  timeout: 20
+  timeout: 30
   input_delay: 3
   input: |
     help

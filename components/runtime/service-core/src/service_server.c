@@ -238,9 +238,13 @@ static void handle_list(service_server_t *srv, service_msg_t *msg) {
     if (msg->code < 0) {
         return;
     }
-    msg->words[0] = (unsigned long)info.endpoint;
-    msg->words[1] = (unsigned long)info.version;
-    msg_put_id(msg, 2, info.interface_id);
+    msg->words[0] = (unsigned long)((unsigned int)info.endpoint |
+                                    ((unsigned int)info.owner << 16));
+    msg->words[1] = (unsigned long)((unsigned int)info.version |
+                                    ((unsigned int)info.binding << 16) |
+                                    ((unsigned int)info.state << 24));
+    msg->words[2] = (unsigned long)info.rights;
+    msg_put_id(msg, 3, info.interface_id);
 }
 
 void service_server_init(service_server_t *srv, service_t *svc,

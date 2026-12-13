@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -186,6 +187,7 @@ def build(
     boot_dir = spec.component_dir(root, boot_id)
     sources = [boot_dir / "src" / "boot.c"]
     includes = [boot_dir / "include"]
+    source_flags: dict[Path, list[str]] = {}
 
     runtime_id = (family.get("build") or {}).get("runtime") or "runtime-c"
     try:
@@ -321,16 +323,6 @@ def build(
                 "manifest_path": None,
                 "image_dir": None,
             }
-        if len(user_apps) > 1:
-            return {
-                "ok": False,
-                "built": 0,
-                "skipped": 0,
-                "errors": ["boot-image currently supports one user app"],
-                "manifest": {},
-                "manifest_path": None,
-                "image_dir": None,
-            }
         lib = spec.load_component(root, "libuser")
         lib_dir = spec.component_dir(root, "libuser")
         impls = lib.get("implementations") or {}
@@ -354,44 +346,79 @@ def build(
         for src in lib_impl.get("sources") or []:
             sources.append(lib_dir / src)
 
-        entry = user_apps[0]
-        if isinstance(entry, str):
-            app_id = entry
-        else:
-            app_id = entry.get("component") or entry.get("id")
-        app = spec.load_component(root, str(app_id))
-        app_dir = spec.component_dir(root, str(app_id))
-        app_impl = (app.get("implementations") or {}).get("default")
-        if not app_impl:
-            return {
-                "ok": False,
-                "built": 0,
-                "skipped": 0,
-                "errors": [f"user app {app_id} has no default implementation"],
-                "manifest": {},
-                "manifest_path": None,
-                "image_dir": None,
-            }
-        app_user = app_impl.get("user") or {}
-        app_source = app_user.get("source") or app_impl.get("source")
-        sources.append(app_dir / app_source)
-        includes.extend(app_dir / inc for inc in (app_user.get("include") or app_impl.get("include") or []))
-        app_include = app_dir / "include"
-        if app_include.is_dir():
-            includes.append(app_include)
+        app_decls: list[str] = []
+        app_calls: list[str] = []
+        for app_index, entry in enumerate(user_apps):
+            if isinstance(entry, str):
+                app_id = entry
+                app_args = [entry]
+                app_env: list[str] = []
+            else:
+                app_id = entry.get("component") or entry.get("id")
+                app_args = entry.get("args") or [str(app_id)]
+                app_env = entry.get("env") or []
+            app = spec.load_component(root, str(app_id))
+            app_dir = spec.component_dir(root, str(app_id))
+            app_impl = (app.get("implementations") or {}).get("default")
+            if not app_impl:
+                return {
+                    "ok": False,
+                    "built": 0,
+                    "skipped": 0,
+                    "errors": [f"user app {app_id} has no default implementation"],
+                    "manifest": {},
+                    "manifest_path": None,
+                    "image_dir": None,
+                }
+            app_user = app_impl.get("user") or {}
+            app_source = app_user.get("source") or app_impl.get("source")
+            app_source_path = app_dir / app_source
+            sources.append(app_source_path)
+            source_flags[app_source_path] = [f"-Dmain=oa_app_{app_index}_main"]
+            includes.extend(
+                app_dir / inc
+                for inc in (app_user.get("include") or app_impl.get("include") or [])
+            )
+            app_include = app_dir / "include"
+            if app_include.is_dir():
+                includes.append(app_include)
+
+            sym = f"oa_app_{app_index}_main"
+            argv_name = f"oa_app_{app_index}_argv"
+            env_name = f"oa_app_{app_index}_envp"
+            argv_lits = ", ".join(
+                [json.dumps(str(x)) for x in app_args] + ["0"]
+            )
+            env_lits = ", ".join(
+                [json.dumps(str(x)) for x in app_env] + ["0"]
+            )
+            app_decls.append(f"extern int {sym}(int, char **, char **);")
+            app_decls.append(f"static char *{argv_name}[] = {{ {argv_lits} }};")
+            app_decls.append(f"static char *{env_name}[] = {{ {env_lits} }};")
+            app_calls.append(
+                f"    rc |= {sym}({len(app_args)}, {argv_name}, {env_name});"
+            )
 
         app_entry = out_dir / "build" / "app_entry.c"
         app_entry.parent.mkdir(parents=True, exist_ok=True)
         app_entry.write_text(
-            "extern int main(int argc, char **argv, char **envp);\n"
-            "int oa_app_entry(int argc, char **argv, char **envp) {\n"
-            "    return main(argc, argv, envp);\n"
-            "}\n",
+            "\n".join(
+                app_decls
+                + [
+                    "int oa_app_entry(int argc, char **argv, char **envp) {",
+                    "    (void)argc; (void)argv; (void)envp;",
+                    "    int rc = 0;",
+                    *app_calls,
+                    "    return rc;",
+                    "}",
+                    "",
+                ]
+            ),
             encoding="utf-8",
         )
         sources.append(app_entry)
         cflags.append("-DOA_HAS_USER_APP")
-        built += 1
+        built += len(user_apps)
 
     env = builder.build_env(out_dir)
     if sys.platform == "darwin":
@@ -451,7 +478,8 @@ def build(
         objects: list[str] = []
         for index, source in enumerate(sources):
             obj = obj_dir / f"{index:02d}-{source.stem}.obj"
-            command = [gcc, "--target=x86_64-pc-win32", *cflags]
+            command = [gcc, "--target=x86_64-pc-win32", *cflags,
+                       *source_flags.get(source, [])]
             for inc in includes:
                 command += ["-I", str(inc)]
             command += ["-c", str(source), "-o", str(obj)]

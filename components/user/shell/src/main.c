@@ -243,11 +243,10 @@ static void cmd_sleep(const char *arg) {
 }
 
 static void bootstrap_services(void) {
-    int ep = 0;
-    int version = 0;
-    (void)mk_service_lookup("console", 1, &ep, &version);
-    (void)mk_service_lookup("clock", 1, &ep, &version);
-    (void)mk_service_lookup("vfs", 1, &ep, &version);
+    oa_iface_t iface;
+    (void)oa_service_open("console.v1", 1, 0, &iface);
+    (void)oa_service_open("clock.v1", 1, 0, &iface);
+    (void)oa_service_open("fs.v1", 1, 0, &iface);
 }
 
 int main(void) {

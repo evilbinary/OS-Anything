@@ -49,9 +49,11 @@
  *
  * LIST:
  *   words[0] = index
- *   reply: words[0] = endpoint
- *           words[1] = version
- *           words[2..5] = interface_id
+ *   reply: words[0] = endpoint (low 16) | owner (high 16)
+ *           words[1] = version (low 16) | binding (bits 16-23) |
+ *                      state (bits 24-31)
+ *           words[2] = rights
+ *           words[3..5] = interface_id
  */
 
 #endif
