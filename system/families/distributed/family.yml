@@ -24,7 +24,8 @@ toolchains: [native, rust]
 
 build:
   kind: cluster-bundle
-  wiring: rpc
+  binding: rpc
+  delivery: process
 
 constraints:
   mmu: optional

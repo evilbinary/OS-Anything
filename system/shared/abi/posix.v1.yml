@@ -368,5 +368,5 @@ methods:
     errors: [OA_EINVAL, OA_EBADF]
 
 compatibility:
-  abi: syscall
+  abi: function-call
   languages: [c]

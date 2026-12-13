@@ -112,7 +112,8 @@ properties:
     required: [abi, languages]
     properties:
       abi:
-        enum: [function-call, ipc, syscall]
+        const: function-call
+        description: 接口始终是本地函数调用 ABI；IPC/RPC/VM 属于 binding。
       languages:
         type: array
         minItems: 1

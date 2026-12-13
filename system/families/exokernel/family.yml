@@ -27,7 +27,8 @@ build:
   kind: boot-image
   boot: boot-multiboot
   topology: kernel-stub
-  wiring: library
+  binding: direct
+  delivery: library
 
 constraints:
   mmu: optional

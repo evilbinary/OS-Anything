@@ -354,7 +354,7 @@ def compose(
         "toolchain": f"{toolchain_id}@{toolchain['version']}",
         "family_build": {
             key: family_build[key]
-            for key in ("kind", "boot", "runtime", "topology", "wiring")
+            for key in ("kind", "boot", "runtime", "topology", "binding", "delivery")
             if family_build.get(key)
         },
         "platform": platform,
@@ -441,7 +441,7 @@ def render_plan(plan: dict, system_path: Path) -> str:
     build = plan.get("family_build") or {}
     detail = "  ".join(
         f"{key}={build[key]}"
-        for key in ("boot", "runtime", "topology", "wiring")
+        for key in ("boot", "runtime", "topology", "binding", "delivery")
         if build.get(key)
     )
     kind = plan.get("build") or "unknown"

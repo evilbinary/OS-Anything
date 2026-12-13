@@ -10,6 +10,7 @@
 | `system/KERNEL.md` | microkernel family 的内核设计 |
 | `system/HARDWARE.md` | microkernel family 的硬件适配 |
 | `system/PROTOCOL.md` | in-OS Agent 协议（oa/0） |
+| `adr/0001-function-call-bindings.md` | 函数调用 ABI + 可替换 binding（B′） |
 | `archive/` | 旧版设计，保留不删 |
 
 | 目录 | 内容 |

@@ -48,7 +48,8 @@ build:
   runtime: runtime-c
   user_libs: [userlib]
   topology: combined
-  wiring: function-call
+  binding: direct
+  delivery: library
 
 constraints:
   mmu: none

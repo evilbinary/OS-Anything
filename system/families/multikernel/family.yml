@@ -26,7 +26,8 @@ build:
   kind: boot-image
   boot: boot-uefi
   topology: kernel-stub
-  wiring: message-passing
+  binding: message-passing
+  delivery: service
 
 constraints:
   mmu: required

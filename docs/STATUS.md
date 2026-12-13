@@ -90,7 +90,7 @@
 | 单入口 launcher（baseline） | `sim-baseline/sim.exe sched ...` | 运行 baseline FIFO |
 | family adapter | `compose --build` 按 `family.build.kind` 分发 | `sim-bundle` ok；`boot-image` unikernel；`firmware-image` 支持 baremetal 与 microkernel |
 | boot components | `osa validate components/boot/*/component.yml` | boot-uefi / multiboot / uboot / opensbi / stm32 / arm64-virt 全部 valid |
-| microkernel plan | `osa plan profiles/raspi5-microkernel/system.yml` | `microkernel` + `syscall-mk` + `sched` + 独立 `ipc` + 14 个内核/驱动组件，family build=`firmware-image`，wiring=ipc |
+| microkernel plan | `osa plan profiles/raspi5-microkernel/system.yml` | `microkernel` + `syscall-mk` + `sched` + 独立 `ipc` + 14 个内核/驱动组件，family build=`firmware-image`，binding=ipc/delivery=service |
 | microkernel build | `osa compose profiles/raspi5-microkernel/system.yml --build` | ARM64 `firmware.elf`，嵌入 console/clock/init/worker/hello/shell 六个 EL0 ELF，built 18 |
 | microkernel QEMU | `osa run --system raspi5-microkernel` | 32/32 断言；QEMU `-smp 2`，console/clock/init 在 CPU0、worker/shell 在 CPU1；SGI 1 做跨核 reschedule IPI；console 通过用户态 PL011 MMIO 驱动并经 UART IRQ 33 接收输入；shell 输入 help/echo/ticks/cpu/ps/spawn hello 自动验证，`cpu` 输出 1 |
 | unikernel plan | `osa compose profiles/learning-os-qemu/system.yml` | plan ok：sched + paging，target qemu |

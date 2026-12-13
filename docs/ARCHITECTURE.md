@@ -158,19 +158,22 @@ compatibility:
 
 ## 5. Family：多个实现
 
-| family | 组合方式 | build.kind | wiring | 状态 |
-|---|---|---|---|---|
-| `sim` | 进程级 | `sim-bundle` | dispatcher | stable |
-| `unikernel` | 链接级 | `boot-image` | function-call | experimental |
-| `microkernel` | 服务级 | `firmware-image` | ipc | experimental |
-| `monolithic` | 内核内 | `boot-image` | function-call | planned |
-| `exokernel` | 库级 | `boot-image` | library | planned |
-| `rtos` | 静态任务 | `boot-image` | function-call | planned |
-| `baremetal` | 单地址空间 | `firmware-image` | function-call | experimental |
-| `multikernel` | 多核消息 | `boot-image` | message-passing | planned |
-| `hypervisor` | VM | `vm-image` | vm | planned |
-| `wasm` | WASM 模块 | `wasm-bundle` | wasm-import | planned |
-| `distributed` | 多节点 RPC | `cluster-bundle` | rpc | planned |
+> 接线模型：接口 ABI 固定为 `function-call`，`binding` 描述调用如何到达实现，
+> `delivery` 描述部署形态。详见 `docs/adr/0001-function-call-bindings.md`。
+
+| family | 组合方式 | build.kind | binding | delivery | 状态 |
+|---|---|---|---|---|---|
+| `sim` | 进程级 | `sim-bundle` | n/a | `process` | stable |
+| `unikernel` | 链接级 | `boot-image` | `direct` | `library` | experimental |
+| `microkernel` | 服务级 | `firmware-image` | `ipc` | `service` | experimental |
+| `monolithic` | 内核内 | `boot-image` | `direct` | `library` | planned |
+| `exokernel` | 库级 | `boot-image` | `direct` | `library` | planned |
+| `rtos` | 静态任务 | `boot-image` | `direct` | `library` | planned |
+| `baremetal` | 单地址空间 | `firmware-image` | `direct` | `library` | experimental |
+| `multikernel` | 多核消息 | `boot-image` | `message-passing` | `service` | planned |
+| `hypervisor` | VM | `vm-image` | `vm` | `module` | planned |
+| `wasm` | WASM 模块 | `wasm-bundle` | `wasm-import` | `module` | planned |
+| `distributed` | 多节点 RPC | `cluster-bundle` | `rpc` | `process` | planned |
 
 每个 family 提供：
 
@@ -200,7 +203,8 @@ build:
 build:
   kind: boot-image
   boot: uefi
-  wiring: ipc
+  binding: ipc
+  delivery: service
 ```
 
 harness 不硬编码某个 family 的构建逻辑，而是按 `build.kind` 分发：
@@ -249,7 +253,8 @@ build:
   kind: boot-image
   boot: boot-uefi
   topology: kernel-stub
-  wiring: ipc
+  binding: ipc
+  delivery: service
 ```
 
 | boot component | 架构 | entry | 支持的 topology |
@@ -299,7 +304,8 @@ build:
   kind: boot-image
   boot: boot-uefi
   topology: combined
-  wiring: function-call
+  binding: direct
+  delivery: library
 ```
 
 镜像里是：

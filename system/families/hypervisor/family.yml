@@ -25,7 +25,8 @@ build:
   kind: vm-image
   boot: boot-uefi
   topology: kernel-stub
-  wiring: vm
+  binding: vm
+  delivery: module
 
 constraints:
   mmu: required

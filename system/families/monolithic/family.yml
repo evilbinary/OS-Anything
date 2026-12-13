@@ -28,7 +28,8 @@ build:
   kind: boot-image
   boot: boot-uefi
   topology: kernel-stub
-  wiring: function-call
+  binding: direct
+  delivery: library
 
 constraints:
   mmu: required

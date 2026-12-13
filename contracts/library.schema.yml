@@ -107,7 +107,8 @@ properties:
     required: [abi, languages]
     properties:
       abi:
-        enum: [function-call, ipc, syscall]
+        const: function-call
+        description: 库始终是本地函数调用 ABI；部署形态由 delivery 描述。
       languages:
         type: array
         minItems: 1

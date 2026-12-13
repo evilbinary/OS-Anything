@@ -80,6 +80,20 @@ properties:
     type: object
     additionalProperties:
       type: string
+  bindings:
+    type: object
+    description: 按组件覆盖 family 的默认 binding/delivery。
+    additionalProperties:
+      oneOf:
+        - enum: [direct, syscall, ipc, message-passing, rpc, vm, wasm-import]
+        - type: object
+          additionalProperties: false
+          required: [binding]
+          properties:
+            binding:
+              enum: [direct, syscall, ipc, message-passing, rpc, vm, wasm-import]
+            delivery:
+              enum: [library, service, module, process]
   services:
     type: array
     items:

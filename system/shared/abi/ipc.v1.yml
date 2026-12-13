@@ -51,5 +51,5 @@ methods:
     side_effects: external
 
 compatibility:
-  abi: syscall
+  abi: function-call
   languages: [c]

@@ -44,7 +44,8 @@ build:
   runtime: runtime-c
   user_libs: [mkuser]
   topology: combined
-  wiring: ipc
+  binding: ipc
+  delivery: service
 
 constraints:
   mmu: required

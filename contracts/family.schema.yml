@@ -88,15 +88,19 @@ properties:
         description: 该 family 默认链接的用户态库组件。
         items:
           type: string
-      wiring:
+      binding:
         enum:
-          - function-call
+          - direct
+          - syscall
           - ipc
-          - library
           - message-passing
+          - rpc
           - vm
           - wasm-import
-          - rpc
+        description: 该 family 默认的调用转发方式；接口 ABI 始终是 function-call。
+      delivery:
+        enum: [library, service, module, process]
+        description: 该 family 默认的组件部署形态。
   constraints:
     type: object
     additionalProperties: true

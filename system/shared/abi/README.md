@@ -47,7 +47,8 @@ system/shared/drivers/timer.v1.yml
 - `methods`：参数、返回值、副作用、错误；
 - `invariants`：provider 必须满足的语义约束；
 - `conformance`：接口级契约测试；
-- `compatibility`：ABI 形式（function-call/ipc/syscall）与语言绑定。
+- `compatibility`：固定为 `abi: function-call`；IPC/RPC/VM 属于 binding，
+  消息布局放在单独的 wire protocol 里。
 
 规则：
 

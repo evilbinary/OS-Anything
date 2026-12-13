@@ -23,7 +23,8 @@ toolchains: [native, rust]
 
 build:
   kind: wasm-bundle
-  wiring: wasm-import
+  binding: wasm-import
+  delivery: module
 
 constraints:
   mmu: none

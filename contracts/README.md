@@ -12,6 +12,47 @@
 | `verify.schema.yml` | 验证结果：suites、metrics、evidence、concepts |
 | `hub.schema.yml` | OSHub 注册表条目（v0.5） |
 
+## 接线模型
+
+接口 ABI 固定为本地函数调用；部署方式由 binding/delivery 描述。详见
+`docs/adr/0001-function-call-bindings.md`。
+
+```yaml
+compatibility:
+  abi: function-call
+  languages: [c]
+```
+
+family 默认值：
+
+```yaml
+build:
+  binding: ipc       # direct / syscall / ipc / message-passing / rpc / vm / wasm-import
+  delivery: service  # library / service / module / process
+```
+
+system 可按组件覆盖：
+
+```yaml
+bindings:
+  vfs: ipc
+  libc:
+    binding: direct
+    delivery: library
+```
+
+component 声明实现支持哪些 binding：
+
+```yaml
+implementations:
+  default:
+    source: src/vfs.c
+    bindings: [direct, ipc]
+```
+
+IPC/RPC 的消息布局属于 wire protocol（例如 `vfs.ipc.v1`），不写进
+`vfs.v1` 的函数 ABI。
+
 规则：
 
 - 严格模式：未知字段报错，防止拼写错误静默通过。

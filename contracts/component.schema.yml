@@ -34,6 +34,10 @@ $defs:
         type: string
       no_template:
         type: boolean
+      bindings:
+        type: array
+        items:
+          enum: [direct, syscall, ipc, message-passing, rpc, vm, wasm-import]
 required:
   - apiVersion
   - kind
@@ -157,6 +161,10 @@ properties:
             type: string
         linker:
           type: string
+        bindings:
+          type: array
+          items:
+            enum: [direct, syscall, ipc, message-passing, rpc, vm, wasm-import]
         arm64:
           $ref: "#/$defs/implementationBuild"
         riscv64:
