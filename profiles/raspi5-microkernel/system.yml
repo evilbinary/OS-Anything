@@ -56,7 +56,7 @@ verify:
     - "[init] services ready"
     - "[init] starting shell"
     - "[worker] microkernel client online"
-    - "[vfs-ramfs] microkernel vfs online"
+    - "[vfs] microkernel vfs online"
     - "[shell] services online"
     - "[shell] microkernel shell"
     - "[shell] commands: help, echo, ticks, cpu, sleep, ps, services, ls, cat, mkdir, write, rm, pwd, cd, spawn, exit"
@@ -65,7 +65,7 @@ verify:
     - "[shell] ps:"
     - "name=console"
     - "name=shell"
-    - "name=vfs-ramfs"
+    - "name=vfs"
     - "name=service"
     - "[shell] ready"
     - "oa> "
@@ -128,10 +128,10 @@ policy:
 build:
   reproducible: true
   embed_all_users: true
-  user_apps: [console, clock, init, vfs-ramfs, worker, service, hello, shell]
+  user_apps: [console, clock, init, { id: vfs, component: vfs-user }, worker, service, hello, shell]
 
 bindings:
-  vfs-ramfs: ipc
+  vfs: ipc
 
 run:
   machine: "virt,gic-version=2"

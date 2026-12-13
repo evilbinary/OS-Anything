@@ -9,7 +9,7 @@ id: service-core
 role: runtime
 version: 0.1.0
 status: experimental
-description: "服务注册表运行时库：提供 service.v1 的注册、版本、owner 校验、查找、卸载、枚举、cap 和 binding；不包含进程 main，用户态入口在 user/service。"
+description: "服务注册表运行时库：提供 service.v1 的注册、版本、owner 校验、查找、卸载、枚举、cap 和 binding；不包含进程 main，用户态入口在 components/system/service。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c

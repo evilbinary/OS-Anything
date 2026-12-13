@@ -277,6 +277,6 @@ oa> xiaoai
 - `profiles/xiaoai-lx04/README.md`
 - `system/platforms/xiaoai-lx04-qemu/platform.yml`
 - `components/user/xiaoai/`
-- `components/user/libuser/src/libuser.c`
+- `components/runtime/libuser/src/libuser.c`
 - `harness/osa/pipeline.py`（`--interactive`）
 - `harness/osa/image_verifier.py`（交互式 image 会话）

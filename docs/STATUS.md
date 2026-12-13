@@ -46,7 +46,7 @@
 | interactive shell | 串口输入 | `help/ls/pwd/exit` 已通过 QEMU stdin 验证；`/ext2/interactive` 可跳过 boot script |
 | repeat spawn | interactive `hello` x2 | 3 次 spawn（boot + 2 interactive）均返回 42，PID/aspace 可回收 |
 | user files | `build.user_files` / `build.ext2_files` | 构建时把 `hello`、`sh`、`args`、`echo`、`cat`、`forktest`、`boot.sh` 写入 ext2，并生成 5 MiB `HUGE.BIN` 测试双间接块 |
-| user components | `components/user/` | `libuser` + `sh` + `args` + `fs-demo` + `echo` + `cat` + `forktest` + `sleep` 全部有 component.yml |
+| user components | `components/user/` / `components/system/` | user 全部有 component.yml；system 为 console/clock/init/service/vfs-user |
 | block / virtio-blk | `sh out/raspi5-qemu/0.1.0/qemu/image/run-qemu.sh` | virtio-mmio modern block，196608 扇区；多次运行 `block counter` 持续递增，写盘持久化 |
 | usercopy / fault | `osa plan profiles/raspi5-qemu/system.yml` | 用户指针范围校验；已验证 PID 1 写坏指针只打印 `[pid 1] fault`（当前 demo 改为 init/worker） |
 | exception 接口 | `osa validate system/shared/abi/exception.v1.yml` | valid；AArch64 向量表/trap frame 已在 QEMU virt 跑通 |
@@ -91,8 +91,8 @@
 | family adapter | `compose --build` 按 `family.build.kind` 分发 | `sim-bundle` ok；`boot-image` unikernel；`firmware-image` 支持 baremetal 与 microkernel |
 | boot components | `osa validate components/boot/*/component.yml` | boot-uefi / multiboot / uboot / opensbi / stm32 / arm64-virt 全部 valid |
 | microkernel plan | `osa plan profiles/raspi5-microkernel/system.yml` | `microkernel` + `syscall-mk` + `sched` + `cap` + `runtime-core` + `runtime-kernel` + 独立 `ipc` + 14 个内核/驱动组件，family build=`firmware-image`，binding=ipc/delivery=service |
-| microkernel build | `osa compose profiles/raspi5-microkernel/system.yml --build` | ARM64 `firmware.elf`，嵌入 console/clock/init/vfs-ramfs/worker/service/hello/shell 八个 EL0 ELF，built 21 |
-| microkernel QEMU | `osa run --system raspi5-microkernel` | 58/58 断言；QEMU `-smp 2`，console/clock/init/vfs-ramfs/service 在 CPU0、worker/shell 在 CPU1；SGI 1 做跨核 reschedule IPI；console 通过用户态 PL011 MMIO 驱动并经 UART IRQ 33 接收输入；`vfs-ramfs` 通过 IPC 提供 `fs.v1`，EL0 使用 `runtime-user`，内核使用 `runtime-kernel`；shell 输入 help/echo/ticks/cpu/ps/services/ls/cat/mkdir/write/rm/pwd/cd/spawn hello 自动验证，`cpu` 输出 1 |
+| microkernel build | `osa compose profiles/raspi5-microkernel/system.yml --build` | ARM64 `firmware.elf`，嵌入 console/clock/init/vfs/worker/service/hello/shell 八个 EL0 ELF，built 21 |
+| microkernel QEMU | `osa run --system raspi5-microkernel` | 58/58 断言；QEMU `-smp 2`，console/clock/init/vfs/service 在 CPU0、worker/shell 在 CPU1；SGI 1 做跨核 reschedule IPI；console 通过用户态 PL011 MMIO 驱动并经 UART IRQ 33 接收输入；`vfs` 通过 IPC 提供 `fs.v1`，EL0 使用 `runtime-user`，内核使用 `runtime-kernel`；shell 输入 help/echo/ticks/cpu/ps/services/ls/cat/mkdir/write/rm/pwd/cd/spawn hello 自动验证，`cpu` 输出 1 |
 | unikernel plan | `osa compose profiles/learning-os-qemu/system.yml` | plan ok：sched + paging，target qemu |
 | unikernel build | 同上 `--build` | UEFI `BOOTX64.EFI`，built 6（libuser + args + echo + vfs-demo） |
 | unikernel QEMU | `osa run --system learning-os-qemu` | sched + paging metrics + args/echo/vfs-demo 三个 user app（带 argv）从串口输出 |
@@ -101,7 +101,7 @@
 | family matrix | `osa validate system/families/*/family.yml` | 11 个 family 全部 valid |
 | component catalog | `osa validate components/*/*/component.yml` | 103 个组件全部 valid |
 | 契约元数据 | `osa validate ...` | 103 component + 32 interface + 1 library + 11 family + 7 platform + 6 toolchain + 7 profile 均有 description/summary + author + license=Apache-2.0 |
-| component categories | `osa components --json` | kernel 16 / boot 7 / runtime 11 / core 4 / services 29 / drivers 21 / user 17 |
+| component categories | `osa components --json` | kernel 16 / boot 7 / runtime 12 / core 4 / services 28 / drivers 21 / user 12 / system 5 |
 | category path | `osa compose profiles/learning-os-qemu/system.yml` | plan source=`components/core/sched`，构建/QEMU 通过 |
 | platform catalog | `osa validate system/platforms/*/platform.yml` | 7 个平台全部 valid |
 | raspi5-qemu plan | `osa plan profiles/raspi5-qemu/system.yml` | baremetal / aarch64-none-elf / cpu+serial+pmm+mmu+aspace+loader+process+syscall+posix+vfs+oafs+oafs2+fat32+ext2+block+sched+timer+exception+irq+gic+timerh；run=virt,gic-version=2 + virtio-mmio blk |
@@ -157,8 +157,8 @@ python -m osa explain --json
 - **EL0 / SVC / process**：shell ELF 加载到 0x48000000；用户 `.data/.bss` 加载到 0x48500000 数据块；`process.v1` 使用动态进程表（PMM 页分配，数量只受内存限制），有 per-PID 内核栈和独立地址空间，定时器 IRQ 抢占，支持 `spawn`/`execve`/`fork`/`wait`/`exit`/`mmap`/`kill`（含 self-kill、SIGPIPE、用户 handler/sigreturn、SIGSTOP/SIGCONT）和孤儿自动回收；`spawn` 从 ext2 读取 ELF 并传递 `argc/argv/envp`，`fork` 使用 COW，四类用户区域按需分页
 - **serial / syscall**：`uart-pl011` 提供 `serial.v1` 输入/输出；`syscall` 组件提供 SVC 分发表
 - **shell / exec**：`components/user/sh` 作为 PID 1 启动，执行 `/ext2/boot.sh`，可按名字从 `/ext2` 加载程序并传参；支持 `cmd1 | cmd2` 管道、`cmd &` 后台作业、`jobs`/`fg`/`stop`/`bg`、`<`/`>`/`2>` 重定向；`/ext2/interactive` 存在时进入交互 `oa>` shell
-- **user components**：`components/user/libuser` 提供用户态 C 库 core、`backend/ipc` / `backend/syscall` / `backend/direct` 和 `crt0.S`/`user.ld`；`sh`、`args`、`fs-demo`、`echo`、`cat`、`forktest`、`sleep`、`xiaoai` 是用户态 app 组件；`runtime-user` + `service` / `console` / `clock` / `init` / `worker` / `hello` / `shell` 是 IPC 用户态服务、客户端和交互 shell；`service-core` 是 service 注册表链接的运行时库
-- **microkernel（ARM64 QEMU）**：`microkernel` 只保留 EL0 任务、地址空间和定时抢占，IPC 由独立 `ipc` 组件提供；console/clock/init/vfs-ramfs/worker/service/shell 是独立用户态任务，通过 `ipc.v1` 的 call/recv/reply 组合；QEMU `-smp 2` 下 CPU0 跑 console/clock/init/vfs-ramfs/service，CPU1 跑 worker/shell，SGI 1 负责跨核 reschedule，跨核 IPC 由递归 BKL 串行化；`vfs-ramfs` 通过 IPC 提供 `fs.v1` 的 open/read/write/stat/readdir/mkdir/unlink/chdir；shell 提供 `help/echo/ticks/cpu/sleep/ps/services/ls/cat/mkdir/write/rm/pwd/cd/spawn/exit`，`osa run --system raspi5-microkernel` 断言 58 条串口输出
+- **user components**：`components/runtime/libuser` 提供用户态 C 库 core、`backend/ipc` / `backend/syscall` / `backend/direct` 和 `crt0.S`/`user.ld`；`sh`、`args`、`fs-demo`、`echo`、`cat`、`forktest`、`sleep`、`xiaoai` 是用户态 app 组件；`runtime-user` + `service` / `console` / `clock` / `init` / `worker` / `hello` / `shell` 是 IPC 用户态服务、客户端和交互 shell；`service-core` 是 service 注册表链接的运行时库
+- **microkernel（ARM64 QEMU）**：`microkernel` 只保留 EL0 任务、地址空间和定时抢占，IPC 由独立 `ipc` 组件提供；console/clock/init/vfs/worker/service/shell 是独立用户态任务，通过 `ipc.v1` 的 call/recv/reply 组合；QEMU `-smp 2` 下 CPU0 跑 console/clock/init/vfs/service，CPU1 跑 worker/shell，SGI 1 负责跨核 reschedule，跨核 IPC 由递归 BKL 串行化；`vfs` 通过 IPC 提供 `fs.v1` 的 open/read/write/stat/readdir/mkdir/unlink/chdir；shell 提供 `help/echo/ticks/cpu/sleep/ps/services/ls/cat/mkdir/write/rm/pwd/cd/spawn/exit`，`osa run --system raspi5-microkernel` 断言 58 条串口输出
 - **xiaoai-lx04**：小爱触屏音箱 LX04 风格系统；`osa run --system xiaoai-lx04` 在 QEMU virt 上跑语音助手 demo，启动计数写入 `/ext2/xiaoai.state`，断言 19 条串口输出
 - **SMP（kernel-posix / microkernel）**：QEMU virt `-smp 2`，CPU0 通过 PSCI HVC 启动 CPU1；CPU1 使用独立 16 KiB 栈、独立 MMU、GIC CPU 接口和 CNTP/PPI 30 定时器；SVC/IRQ/缺页入口使用递归 BKL，per-CPU 维护 current/aspace。kernel-posix 用 affinity 调度后台作业；microkernel 让 console/clock/init 留在 CPU0、worker/shell 运行在 CPU1，跨核 IPC、`spawn` 和任务退出均验证通过
 - **aspace / posix / vfs / oafs**：`aspace-arm64` 已实现 per-process TTBR0 + 按需加载的 4 KiB 代码页 + W^X + 按需分页的 4 KiB 栈/数据/mmap 页 + mmap VA 保留/复用/mprotect/文件映射（只读按需缺页/私有 COW/SHARED 写回/msync）+ 页级 COW；用户 `.data/.bss` 位于数据块；`syscall-posix` 已实现 `open/read/close/write/lseek/mkdir/unlink/rmdir/stat/fstat/getdents/chdir/getcwd/wait/wait_nohang/mmap/munmap/mprotect/msync/kill/sigaction/sigreturn/sigprocmask/dup/dup2/getpid/spawn/execve/pipe/fork/exit`；`vfs` 是可写 ramfs 树（per-process 路径 cwd/fd、目录、相对路径、O_CREAT/O_TRUNC/O_APPEND、seek/stat/fstat/readdir/rmdir、跨进程 `vfs_dup`、32 页文件页缓存）；`oafs` 把 VFS 快照持久化到 `disk.img`，可写 OA-FS v2 挂到 `/mnt`，可写 FAT32 挂到 `/fat`，可写 ext2 挂到 `/ext2`；`usercopy` 校验用户指针，EL0 fault 只杀当前进程
@@ -171,7 +171,7 @@ python -m osa explain --json
 
 - `compose --build` 产出的是 **sim bundle** + `sim.exe` 单入口 dispatcher，还不是单地址空间链接。
 - `family.build.kind=boot-image` 已支持 unikernel（UEFI combined）；monolithic 还没实现。
-- `microkernel` 已在 ARM64 QEMU virt 跑通最小闭环：`microkernel`（任务/地址空间/抢占）+ 独立 `ipc` 组件 + `syscall-mk` service + EL0 console/clock/init/vfs-ramfs/worker/service/shell。console 已改为用户态 PL011 MMIO 驱动（内核映射 0x48600000），UART IRQ 33 通过 event 通知 console；`vfs-ramfs` 通过 IPC 提供 `fs.v1` 的内存 ramfs，支持目录和文件读写；shell 的 `spawn hello` 仍从嵌入式 ELF 通过 `task-factory.v1` 动态创建任务，还不是从文件系统加载。SMP 已支持 CPU0/CPU1 分工和 SGI 1 reschedule IPI。通用 IRQ 能力分配、能力派生/撤销、共享内存、多消息队列、VFS 持久化和 TLB shootdown 还没实现；`ipc.v1`/`mk.syscall.v1` 已可替换实现。B′ 的 binding 元数据已进入契约，generic stub/adapter 生成还没实现，当前只为 `vfs-ramfs` 手写了 `fs.v1` 的 IPC binding。
+- `microkernel` 已在 ARM64 QEMU virt 跑通最小闭环：`microkernel`（任务/地址空间/抢占）+ 独立 `ipc` 组件 + `syscall-mk` service + EL0 console/clock/init/vfs/worker/service/shell。console 已改为用户态 PL011 MMIO 驱动（内核映射 0x48600000），UART IRQ 33 通过 event 通知 console；`vfs` 通过 IPC 提供 `fs.v1` 的内存 ramfs，支持目录和文件读写；shell 的 `spawn hello` 仍从嵌入式 ELF 通过 `task-factory.v1` 动态创建任务，还不是从文件系统加载。SMP 已支持 CPU0/CPU1 分工和 SGI 1 reschedule IPI。通用 IRQ 能力分配、能力派生/撤销、共享内存、多消息队列、VFS 持久化和 TLB shootdown 还没实现；`ipc.v1`/`mk.syscall.v1` 已可替换实现。B′ 的 binding 元数据已进入契约，generic stub/adapter 生成还没实现，当前只为 `vfs` 手写了 `fs.v1` 的 IPC binding。
 - 7 个 planned family（monolithic/exokernel/rtos/multikernel/hypervisor/wasm/distributed）只有契约；`vm-image`/`wasm-bundle`/`cluster-bundle` 还是占位。
 - `firmware-image` 已实现 ARM64 QEMU virt；STM32 仍然只有契约，`arm-none-eabi-gcc` 未安装。
 - `timer.v1` 核心已在 host 和 ARM64 QEMU 上验证；ARM generic timer 的 PPI 30 中断已接通，PIT / RISC-V timer 还没实现。
@@ -192,7 +192,7 @@ python -m osa explain --json
 - `dup` 的文件 fd 共享 inode 但 offset 独立；`dup2` 跨类型目标仅支持 0–2 的 per-process 重定向。
 - `sh` 已支持 `help/echo/pwd/cd/ls/cat/stat/mkdir/rm/rmdir/touch/run/exec/pid/ps/poweroff/jobs/fg/stop/bg/exit`、`cmd1 | cmd2`（外部命令）、`cmd &` 后台作业、`<`/`>`/`2>` 重定向和管道阶段级重定向；没有通配符。
 - 管道是 512B 环形缓冲，空/满时阻塞进程并在对端操作后唤醒；无读端写入触发 SIGPIPE，有 handler 时投递并返回 EPIPE，否则终止写端。
-- `components/user/` 已收纳 `libuser`（core + backend/ipc/syscall/direct）、`sh`、`args`、`fs-demo`、`echo`、`cat`、`forktest`、`sleep`；`libuser` 提供 `crt0.S`/`user.ld`。
+- `components/runtime/` 已收纳 `libuser`（core + backend/ipc/syscall/direct）；`components/user/` 收纳 `sh`、`args`、`fs-demo`、`echo`、`cat`、`forktest`、`sleep`；`components/system/` 收纳 console/clock/init/service/vfs-user；`libuser` 提供 `crt0.S`/`user.ld`。
 - `vfs` 是可写内存 ramfs（24 个节点、单文件 1 KiB），支持目录/per-process 路径 cwd+fd/O_CREAT/O_TRUNC/O_APPEND/O_EXCL/lseek/stat/readdir/rmdir；`oafs` 把整棵 VFS 树快照持久化到磁盘；`oafs2`、`fat32`、`ext2` 都是可写磁盘文件系统，分别挂到 `/mnt`、`/fat`、`/ext2`。
 - `ext2` 支持 direct/单级/双间接块和目录跨块增长（最多 12 个直接目录块）；还没有 triple indirect、部分截断和稀疏文件优化。
 - `fat32` 支持 8.3/LFN 创建和目录跨簇；LFN 当前按 ASCII 编码，非 ASCII 字符会显示为 `?`。

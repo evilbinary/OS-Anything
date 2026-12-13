@@ -219,11 +219,12 @@ OS-Anything/
 ├─ components/
 │  ├─ kernel/               # kernel / kernel-posix / unikernel / microkernel / ipc / timer / cpu / cpu-arm64 / exception-arm64 / irq / pmm / mmu-arm64 / process / syscall / aspace-arm64 / usercopy
 │  ├─ boot/                 # boot-uefi / multiboot / uboot / opensbi / stm32 / arm64-virt
-│  ├─ runtime/              # runtime-c / loader-elf / cap / runtime-core / runtime-user / runtime-kernel / service-core / context-x86 / context-arm64 / ...
+│  ├─ runtime/              # runtime-c / loader-elf / cap / runtime-core / runtime-user / runtime-kernel / service-core / libuser / context-x86 / context-arm64 / ...
 │  ├─ core/                 # sched / paging（C + Rust，可教学）
-│  ├─ services/             # init-contract / console-contract / vfs / vfs-ramfs / net / ai / syscall-posix / syscall-mk / ... 共 29 个
+│  ├─ services/             # init-contract / console-contract / vfs / net / ai / syscall-posix / syscall-mk / ... 共 28 个
 │  ├─ drivers/              # virtio-* / nvme / ahci / e1000 / gic-v2 / uart-pl011 / ... 共 21 个
-│  ├─ user/                 # libuser / sh / service / console / clock / init / worker / hello / shell / ... 共 17 个
+│  ├─ user/                 # sh / args / echo / cat / forktest / sleep / xiaoai / vfs-demo / worker / hello / shell / ... 共 12 个
+│  ├─ system/               # console / clock / init / service / vfs-user 共 5 个
 │  └─ _base/                # boot/serial/timer/test harness
 ├─ profiles/
 │  ├─ learning-os/          # sim + C

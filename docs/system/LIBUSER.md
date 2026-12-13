@@ -2,7 +2,7 @@
 
 状态：experimental（ipc/syscall/direct backend 已实现；direct 先支持 x86_64 UEFI 单 app）  
 日期：2026-12-13  
-相关：`docs/system/RUNTIME.md`、`docs/system/SERVICE.md`、`components/user/libuser/`
+相关：`docs/system/RUNTIME.md`、`docs/system/SERVICE.md`、`components/runtime/libuser/`
 
 ## 1. 目标
 
@@ -33,7 +33,7 @@ family/profile 选择 binding，就能构建到：
 
 ## 2. 现状与问题
 
-当前 `components/user/libuser/` 是一个混合体：
+当前 `components/runtime/libuser/` 是一个混合体：
 
 ```text
 libuser/
@@ -90,7 +90,7 @@ libuser/
 `libuser` 是一个组件、一个目录，backend 是目录内的实现变体，不是独立组件：
 
 ```text
-components/user/libuser/
+components/runtime/libuser/
 ├─ component.yml
 ├─ include/
 │  └─ libuser.h             公共 API，应用只包含这个
@@ -655,7 +655,7 @@ link boot + kernel + runtime + apps into one image
 ### 7.6 组件元数据
 
 ```yaml
-# components/user/libuser/component.yml
+# components/runtime/libuser/component.yml
 id: libuser
 role: runtime
 provides: []

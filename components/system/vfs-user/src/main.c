@@ -534,7 +534,7 @@ int main(void) {
     g_nodes = (vfs_node_t *)nodes;
     fs_seed();
 
-    static const char online[] = "[vfs-ramfs] microkernel vfs online\n";
+    static const char online[] = "[vfs] microkernel vfs online\n";
     oa_iface_t log_cap;
     if (g_vfs_runtime.ops->get_cap(&g_vfs_runtime, OA_CAP_LOG, 0,
                                    &log_cap) == OA_OK) {

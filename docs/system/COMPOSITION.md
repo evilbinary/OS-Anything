@@ -22,7 +22,7 @@
 | Cap Provider | 提供 runtime/service/device cap |
 | Service | 注册、发现、绑定、生命周期 |
 | Cap Broker | security cap 的 grant/derive/revoke |
-| Provider Component | 提供接口实现，例如 vfs-ramfs |
+| Provider Component | 提供接口实现，例如 vfs |
 | Consumer Component | 使用接口，例如 shell |
 | Kernel IPC | endpoint 消息、阻塞/唤醒 |
 
@@ -35,7 +35,7 @@ sequenceDiagram
     participant SK as Family Skeleton
     participant RT as runtime-kernel
     participant SM as Service
-    participant P as Provider (vfs-ramfs)
+    participant P as Provider (vfs)
     participant U as libuser
     participant C as Consumer (shell)
 
@@ -223,7 +223,7 @@ sequenceDiagram
     participant C as console
     participant CL as clock
     participant I as init
-    participant V as vfs-ramfs
+    participant V as vfs
     participant SM as service
     participant S as shell
 
@@ -259,7 +259,7 @@ sequenceDiagram
 console  -> MK_EP_CONSOLE + service
 clock    -> MK_EP_CLOCK + console + service
 init     -> console + clock + shell
-vfs-ramfs -> MK_EP_VFS + console + clock + service
+vfs -> MK_EP_VFS + console + clock + service
 service  -> MK_EP_SERVICE + console
 worker   -> console
 shell    -> MK_EP_SHELL + service
@@ -284,7 +284,7 @@ sequenceDiagram
     participant S as shell
     participant U as runtime-user stub
     participant K as kernel ipc
-    participant V as vfs-ramfs
+    participant V as vfs
 
     S->>U: fs_open("/hello.txt", 0)
     U->>K: ipc_call(MK_EP_VFS, OPEN)
@@ -315,7 +315,7 @@ sequenceDiagram
 ```mermaid
 flowchart LR
     Shell[shell]
-    VFS[vfs-ramfs]
+    VFS[vfs]
     Console[console]
     Clock[clock]
     Init[init]
@@ -383,7 +383,7 @@ family skeleton 提供 boot/trap/MMU/timer/SMP
 - `runtime-core`：静态 cap 表、get_cap/count_cap
 - `runtime-kernel` / `runtime-user` 实例
 - `service` 注册表：register / lookup / endpoint cap grant
-- `fs.v1` + `vfs-ramfs` IPC binding
+- `fs.v1` + `vfs` IPC binding
 - shell 通过 service 查找 console/clock/vfs
 
 未实现：

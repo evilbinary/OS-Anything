@@ -58,8 +58,8 @@ extern const unsigned char oa_user_shell_elf[];
 extern const unsigned long oa_user_shell_elf_size;
 extern const unsigned char oa_user_hello_elf[];
 extern const unsigned long oa_user_hello_elf_size;
-extern const unsigned char oa_user_vfs_ramfs_elf[];
-extern const unsigned long oa_user_vfs_ramfs_elf_size;
+extern const unsigned char oa_user_vfs_elf[];
+extern const unsigned long oa_user_vfs_elf_size;
 extern const unsigned char oa_user_service_elf[];
 extern const unsigned long oa_user_service_elf_size;
 
@@ -73,7 +73,7 @@ static const mk_image_t g_images[] = {
     {"console", oa_user_console_elf, &oa_user_console_elf_size},
     {"clock", oa_user_clock_elf, &oa_user_clock_elf_size},
     {"init", oa_user_init_elf, &oa_user_init_elf_size},
-    {"vfs-ramfs", oa_user_vfs_ramfs_elf, &oa_user_vfs_ramfs_elf_size},
+    {"vfs", oa_user_vfs_elf, &oa_user_vfs_elf_size},
     {"worker", oa_user_worker_elf, &oa_user_worker_elf_size},
     {"service", oa_user_service_elf, &oa_user_service_elf_size},
     {"shell", oa_user_shell_elf, &oa_user_shell_elf_size},
@@ -556,9 +556,9 @@ void kernel_main(const oa_boot_info_t *boot) {
     int init_pid = start_image(oa_user_init_elf,
                                oa_user_init_elf_size,
                                "init", 0);
-    int vfs_pid = start_image(oa_user_vfs_ramfs_elf,
-                              oa_user_vfs_ramfs_elf_size,
-                              "vfs-ramfs", 0);
+    int vfs_pid = start_image(oa_user_vfs_elf,
+                              oa_user_vfs_elf_size,
+                              "vfs", 0);
     int worker_pid = start_image(oa_user_worker_elf,
                                  oa_user_worker_elf_size,
                                  "worker", 0);

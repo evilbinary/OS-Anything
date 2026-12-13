@@ -5,11 +5,11 @@
 
 apiVersion: osa/v0
 kind: Component
-id: vfs-ramfs
-role: service
+id: vfs-user
+role: app
 version: 0.1.0
 status: experimental
-description: "ramfs 文件服务：通过 fs.v1 提供内存文件树，支持目录、文件、seek、stat、readdir、mkdir/unlink；binding 由系统选择。"
+description: "EL0 vfs 文件服务：通过 fs.v1 IPC 提供内存 ramfs，绑定由 runtime 决定。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -25,4 +25,4 @@ implementations:
   default:
     source: src/main.c
     bindings: [ipc]
-    description: 内存 ramfs 服务，提供 fs.v1
+    description: 微内核 EL0 ramfs 服务

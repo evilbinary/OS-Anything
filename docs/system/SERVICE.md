@@ -1,6 +1,6 @@
 # service 详细设计
 
-状态：experimental（运行时库在 `components/runtime/service-core/`，用户态进程在 `components/user/service/`）  
+状态：experimental（运行时库在 `components/runtime/service-core/`，用户态进程在 `components/system/service/`）  
 日期：2026-12-13  
 相关：`system/shared/abi/service.v1.yml`、`docs/system/RUNTIME.md`、`docs/system/COMPOSITION.md`
 
@@ -69,7 +69,7 @@ service 有两条入口路径，但只有一套核心：
 | registry | `service_registry.c` | 无（纯 C） | IPC、cap、mk |
 | cap | `service_cap.c` | `cap.h`（`oa_iface_t`） | IPC、mk |
 | server | `service_server.c` | `service_cap.h` / `service_wire.h` | IPC、mk |
-| adapter | `components/user/service/src/main.c` | `mk.h` + service 头文件 | 把 mk 调用下沉到 runtime/service-core |
+| adapter | `components/system/service/src/main.c` | `mk.h` + service 头文件 | 把 mk 调用下沉到 runtime/service-core |
 
 核心层不认识 endpoint 是什么，只把它当成一个 `int`；只有 adapter 知道
 endpoint 属于哪个进程、怎么 grant。
@@ -79,7 +79,7 @@ endpoint 属于哪个进程、怎么 grant。
 | 组件 | 位置 | role | 内容 |
 |---|---|---|---|
 | `service-core` | `components/runtime/service-core/` | runtime | 纯运行时库：core + registry + cap + server/wire |
-| `service` | `components/user/service/` | app | 用户态进程：`main.c` + recv/reply + hooks |
+| `service` | `components/system/service/` | app | 用户态进程：`main.c` + recv/reply + hooks |
 
 组件契约：
 
@@ -90,7 +90,7 @@ role: runtime
 provides: [service.v1]
 requires: [cap.v1, runtime.v1]
 
-# components/user/service/component.yml
+# components/system/service/component.yml
 id: service
 role: app
 requires: [service.v1, mk.syscall.v1, cap.v1]
@@ -861,7 +861,7 @@ handle_list(srv, msg):
 
 reply 现在同时带 endpoint/version/rights/owner/binding/state 和 id；id 使用 words[3..5] 的 24 字节。
 
-## 11. 用户态 adapter：`user/service`
+## 11. 用户态 adapter：`system/service`
 
 adapter 不属于 `runtime/service-core`，而是独立的 `service` 用户态组件。它只
 负责进程入口、消息转换和 mk 调用。
@@ -905,7 +905,7 @@ mk_grant_hook(ctx, consumer, endpoint, rights):
 ```
 
 `runtime/service-core` 库本身不包含任何 `mk_ipc_*` 调用；这些只出现在
-`components/user/service/src/main.c`。
+`components/system/service/src/main.c`。
 
 ## 12. 错误码
 

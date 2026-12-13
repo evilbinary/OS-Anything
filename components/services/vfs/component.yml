@@ -9,7 +9,7 @@ id: vfs
 role: service
 version: 0.1.0
 status: experimental
-description: "虚拟文件系统：可写 ramfs、per-process 路径 cwd/fd、挂载表、跨进程 fd/cwd 复制，挂载 OA-FS/FAT32/ext2。"
+description: "kernel direct 虚拟文件系统：ramfs、挂载 OA-FS/FAT32/ext2，供 kernel-posix。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -25,4 +25,4 @@ implementations:
   default:
     source: src/vfs.c
     bindings: [direct]
-    description: 可写内存 ramfs：目录、路径解析、per-process cwd/fd 表、seek/stat/readdir/rmdir；通过 oafs 持久化整棵树
+    description: kernel direct VFS：可写内存 ramfs、挂载 OA-FS/FAT32/ext2
