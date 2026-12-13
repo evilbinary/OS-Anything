@@ -13,7 +13,6 @@
 
 #include "vfs.h"
 #include "vfs_internal.h"
-#include "pmm.h"
 #include "string.h"
 
 typedef struct {
@@ -250,14 +249,6 @@ static const vfs_node_ops_t g_disk_node_ops = {
     .stat = backend_stat,
     .readdir = backend_readdir,
 };
-
-void vfs_page_retain(unsigned long pa) {
-    pmm_retain_page(pa);
-}
-
-void vfs_page_release(unsigned long pa) {
-    pmm_release_page(pa);
-}
 
 static vfs_mount_ctx_t g_oafs2_mount;
 static vfs_mount_ctx_t g_fat32_mount;

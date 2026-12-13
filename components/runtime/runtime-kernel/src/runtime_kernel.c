@@ -59,6 +59,20 @@ static void kernel_free(void *ctx, void *ptr) {
     }
 }
 
+static void kernel_retain(void *ctx, void *ptr) {
+    (void)ctx;
+    if (ptr) {
+        pmm_retain_page((unsigned long)ptr);
+    }
+}
+
+static void kernel_release(void *ctx, void *ptr) {
+    (void)ctx;
+    if (ptr) {
+        pmm_release_page((unsigned long)ptr);
+    }
+}
+
 static oa_status_t kernel_lock_create(void *ctx, oa_u32_t kind,
                                       oa_lock_t **out) {
     (void)ctx;
@@ -158,6 +172,8 @@ static const oa_mem_ops_t g_kernel_mem_ops = {
     .size = sizeof(oa_mem_ops_t),
     .alloc = kernel_alloc,
     .free = kernel_free,
+    .retain = kernel_retain,
+    .release = kernel_release,
 };
 
 static const oa_sync_ops_t g_kernel_sync_ops = {

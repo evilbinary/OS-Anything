@@ -64,6 +64,16 @@ static void user_free(void *ctx, void *ptr) {
     (void)ptr;
 }
 
+static void user_retain(void *ctx, void *ptr) {
+    (void)ctx;
+    (void)ptr;
+}
+
+static void user_release(void *ctx, void *ptr) {
+    (void)ctx;
+    (void)ptr;
+}
+
 static oa_status_t user_lock_create(void *ctx, oa_u32_t kind,
                                     oa_lock_t **out) {
     (void)ctx;
@@ -143,6 +153,8 @@ static const oa_mem_ops_t g_user_mem_ops = {
     .size = sizeof(oa_mem_ops_t),
     .alloc = user_alloc,
     .free = user_free,
+    .retain = user_retain,
+    .release = user_release,
 };
 
 static const oa_sync_ops_t g_user_sync_ops = {

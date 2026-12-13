@@ -24,9 +24,6 @@ extern long vfs_backend_store_load(void *buf, unsigned long len)
 extern int vfs_backend_store_save(const void *buf, unsigned long len)
     __attribute__((weak));
 extern int vfs_backend_mount_all(void) __attribute__((weak));
-extern void vfs_page_retain(unsigned long pa) __attribute__((weak));
-extern void vfs_page_release(unsigned long pa) __attribute__((weak));
-
 static int vfs_streq(const char *a, const char *b) {
     while (*a && *a == *b) {
         a++;
@@ -1174,7 +1171,9 @@ long vfs_write(int pid, int fd, const void *buf, unsigned long len) {
 void vfs_cache_invalidate(int fs, int node) {
     for (int i = 0; i < OA_VFS_CACHE_PAGES; i++) {
         if (g_cache[i].used && g_cache[i].fs == fs && g_cache[i].node == node) {
-            if (vfs_page_release) vfs_page_release(g_cache[i].pa);
+            if (g_mem_ops && g_mem_ops->release) {
+                g_mem_ops->release(g_mem_ctx, (void *)g_cache[i].pa);
+            }
             g_cache[i].used = 0;
         }
     }
@@ -1192,7 +1191,9 @@ unsigned long vfs_cache_get(int pid, int fd, unsigned long offset) {
             g_cache[i].node == file->node.id &&
             g_cache[i].page == page_index) {
             g_cache[i].age = ++g_cache_age;
-            if (vfs_page_retain) vfs_page_retain(g_cache[i].pa);
+            if (g_mem_ops && g_mem_ops->retain) {
+                g_mem_ops->retain(g_mem_ctx, (void *)g_cache[i].pa);
+            }
             return g_cache[i].pa;
         }
     }
@@ -1233,7 +1234,9 @@ unsigned long vfs_cache_get(int pid, int fd, unsigned long offset) {
                 slot = i;
             }
         }
-        if (vfs_page_release) vfs_page_release(g_cache[slot].pa);
+        if (g_mem_ops && g_mem_ops->release) {
+            g_mem_ops->release(g_mem_ctx, (void *)g_cache[slot].pa);
+        }
     }
     g_cache[slot].used = 1;
     g_cache[slot].fs = file->node.fs;
@@ -1241,7 +1244,9 @@ unsigned long vfs_cache_get(int pid, int fd, unsigned long offset) {
     g_cache[slot].page = page_index;
     g_cache[slot].pa = (unsigned long)page;
     g_cache[slot].age = ++g_cache_age;
-    if (vfs_page_retain) vfs_page_retain((unsigned long)page);
+    if (g_mem_ops && g_mem_ops->retain) {
+        g_mem_ops->retain(g_mem_ctx, page);
+    }
     return (unsigned long)page;
 }
 

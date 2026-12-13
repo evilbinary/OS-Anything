@@ -53,6 +53,8 @@ typedef struct {
     oa_status_t (*alloc)(void *ctx, oa_u64_t size, oa_u64_t align,
                          oa_u32_t flags, void **out);
     void (*free)(void *ctx, void *ptr);
+    void (*retain)(void *ctx, void *ptr);
+    void (*release)(void *ctx, void *ptr);
 } oa_mem_ops_t;
 
 typedef struct oa_lock oa_lock_t;
