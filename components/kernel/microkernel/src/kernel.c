@@ -29,9 +29,15 @@
 #include "syscall_mk.h"
 #include "timer.h"
 #include "usercopy.h"
+#include "spinlock.h"
 
 #define OA_USER_STACK_TOP 0x48400000UL
 #define OA_MK_TIMER_HZ 100
+#define OA_MK_CPUS 4
+#define OA_MK_STACK_SIZE 16384UL
+#define OA_MK_START_CPUS 2
+#define OA_BKL_NONE 0xFFFFFFFFU
+#define OA_MK_IPI 1
 #define OA_MK_UART_IRQ 33
 
 extern char __kernel_end[];
@@ -69,9 +75,107 @@ static int g_console_pid;
 static void uart_irq(unsigned int irq, void *arg) {
     (void)irq;
     (void)arg;
+    /* PL011 RX is level-triggered: mask it until console drains the FIFO and
+     * arms the next wait, otherwise the IRQ re-fires before EL0 can progress. */
+    irq_disable(OA_MK_UART_IRQ);
     if (g_console_pid > 0) {
         process_raise_event(g_console_pid, MK_EVENT_UART);
     }
+}
+
+void oa_kernel_event_rearm(int pid, unsigned long mask) {
+    if (pid == g_console_pid && (mask & MK_EVENT_UART) != 0) {
+        irq_enable(OA_MK_UART_IRQ);
+    }
+}
+static oa_aspace_t g_idle_space;
+static unsigned char g_smp_stacks[OA_MK_CPUS][OA_MK_STACK_SIZE]
+    __attribute__((used, aligned(16)));
+static volatile unsigned long g_smp_ready;
+static volatile unsigned long g_smp_cpu1_id;
+static volatile unsigned long g_smp_timer;
+static volatile unsigned long g_smp_ipi;
+static volatile int g_smp_sched;
+static volatile unsigned long g_smp_user_sched;
+static spinlock_t g_bkl = SPINLOCK_INIT;
+static volatile unsigned int g_bkl_owner = OA_BKL_NONE;
+static volatile unsigned int g_bkl_depth;
+
+static void bkl_lock(void) {
+    unsigned int cpu = cpu_id();
+    if (g_bkl_owner == cpu) {
+        g_bkl_depth++;
+        return;
+    }
+    spin_lock(&g_bkl);
+    g_bkl_owner = cpu;
+    g_bkl_depth = 1;
+}
+
+static void bkl_unlock(void) {
+    unsigned int cpu = cpu_id();
+    if (g_bkl_owner != cpu || g_bkl_depth == 0) {
+        return;
+    }
+    if (--g_bkl_depth != 0) {
+        return;
+    }
+    g_bkl_owner = OA_BKL_NONE;
+    spin_unlock(&g_bkl);
+}
+
+static void bkl_release_all(void) {
+    unsigned int cpu = cpu_id();
+    if (g_bkl_owner == cpu && g_bkl_depth != 0) {
+        g_bkl_depth = 0;
+        g_bkl_owner = OA_BKL_NONE;
+        spin_unlock(&g_bkl);
+    }
+}
+
+static void idle_common(void) {
+    process_set_current(0);
+    if (g_idle_space && aspace_current() != g_idle_space) {
+        aspace_switch(g_idle_space);
+    }
+}
+
+void oa_kernel_idle(void) __attribute__((noreturn));
+
+void oa_kernel_idle(void) {
+    idle_common();
+    bkl_release_all();
+    cpu_irq_enable();
+    for (;;) {
+        cpu_wfi();
+    }
+}
+
+void oa_kernel_idle_release(oa_aspace_t old_space) __attribute__((noreturn));
+
+void oa_kernel_idle_release(oa_aspace_t old_space) {
+    idle_common();
+    if (old_space) {
+        aspace_destroy(old_space);
+    }
+    process_reap_orphans();
+    bkl_release_all();
+    cpu_irq_enable();
+    for (;;) {
+        cpu_wfi();
+    }
+}
+
+void oa_kernel_wake(int pid) {
+    int affinity = process_affinity(pid);
+    if (affinity == -22) {
+        return;
+    }
+    unsigned int cpu = affinity < 0 ? 0U : (unsigned int)affinity;
+    if (cpu >= OA_MK_START_CPUS || (cpu != 0 && !g_smp_sched)) {
+        return;
+    }
+    intc_send_ipi(cpu, OA_MK_IPI);
 }
 
 static const mk_image_t *find_image(const char *name) {
@@ -83,7 +187,123 @@ static const mk_image_t *find_image(const char *name) {
     return 0;
 }
 
+extern char vector_table[];
+
+static unsigned long psci_cpu_on(unsigned long target, unsigned long entry,
+                                 unsigned long context) {
+    register unsigned long x0 asm("x0") = 0xC4000003UL;
+    register unsigned long x1 asm("x1") = target;
+    register unsigned long x2 asm("x2") = entry;
+    register unsigned long x3 asm("x3") = context;
+    asm volatile("hvc #0"
+                 : "+r"(x0)
+                 : "r"(x1), "r"(x2), "r"(x3)
+                 : "memory");
+    return x0;
+}
+
+static void secondary_main(unsigned long cpu) __attribute__((used));
+
+__attribute__((naked)) static void secondary_entry(unsigned long cpu) {
+    __asm__ volatile(
+        "msr spsel, #1\n"
+        "adrp x1, g_smp_stacks\n"
+        "add x1, x1, :lo12:g_smp_stacks\n"
+        "lsl x2, x0, #14\n"
+        "add x1, x1, x2\n"
+        "add x1, x1, #16384\n"
+        "mov sp, x1\n"
+        "b secondary_main\n");
+}
+
+static void secondary_main(unsigned long cpu) {
+    if (cpu >= OA_MK_CPUS) {
+        for (;;) {
+            __asm__ volatile("wfi");
+        }
+    }
+    __asm__ volatile("msr daifset, #0xf");
+    __asm__ volatile("msr vbar_el1, %0" :: "r"((unsigned long)vector_table));
+    __asm__ volatile("dsb sy" ::: "memory");
+    if (mmu_init() != 0 || mmu_enable() != 0) {
+        for (;;) {
+            __asm__ volatile("wfi");
+        }
+    }
+    if (g_idle_space) {
+        aspace_switch(g_idle_space);
+    }
+    serial_puts("[oa] mk smp mmu ok\n");
+    g_smp_cpu1_id = cpu_id();
+    intc_cpu_init();
+    intc_enable(30);
+    intc_enable(OA_MK_IPI);
+    serial_puts("[oa] mk smp gic ok\n");
+    unsigned long freq;
+    __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(freq));
+    unsigned long interval = freq / OA_MK_TIMER_HZ;
+    __asm__ volatile("msr cntp_tval_el0, %0" :: "r"(interval));
+    __asm__ volatile("msr cntp_ctl_el0, %0" :: "r"(1UL));
+    __asm__ volatile("dsb sy" ::: "memory");
+    g_smp_ready = cpu + 1;
+    __asm__ volatile("dsb sy" ::: "memory");
+    __asm__ volatile("msr daifclr, #2" ::: "memory");
+    for (;;) {
+        __asm__ volatile("wfi");
+    }
+}
+
+static int smp_start_secondaries(void) {
+    unsigned long mpidr;
+    __asm__ volatile("mrs %0, mpidr_el1" : "=r"(mpidr));
+    __asm__ volatile("dsb sy; ic iallu; isb" ::: "memory");
+    for (unsigned long cpu = 1; cpu < OA_MK_START_CPUS; cpu++) {
+        unsigned long target = (mpidr & 0x00FFFFFFUL & ~0xFFUL) | cpu;
+        unsigned long rc = psci_cpu_on(target, (unsigned long)&secondary_entry, cpu);
+        if (rc != 0) {
+            serial_puts("[oa] mk smp cpu_on failed ");
+            serial_putu(rc);
+            serial_puts("\n");
+            return -1;
+        }
+    }
+    for (volatile unsigned long spin = 0; spin < 200000000UL; spin++) {
+        if (g_smp_ready) {
+            break;
+        }
+    }
+    if (!g_smp_ready) {
+        serial_puts("[oa] mk smp cpu1 timeout\n");
+        return -1;
+    }
+    serial_puts("[oa] mk smp cpu1 ready\n");
+    serial_puts("[oa] mk smp cpu1 id ");
+    serial_putu(g_smp_cpu1_id);
+    serial_puts("\n");
+    intc_enable(OA_MK_IPI);
+    g_smp_ipi = 0;
+    intc_send_ipi(1, OA_MK_IPI);
+    for (volatile unsigned long spin = 0; spin < 200000000UL; spin++) {
+        if (g_smp_ipi) {
+            break;
+        }
+    }
+    if (!g_smp_ipi) {
+        serial_puts("[oa] mk smp ipi timeout\n");
+        return -1;
+    }
+    serial_puts("[oa] mk smp ipi ok\n");
+    return 0;
+}
+
+static void switch_to(int pid) {
+    process_set_current(pid);
+    aspace_switch(process_aspace(pid));
+    syscall_set_switch_frame(process_frame(pid));
+}
+
 static void *svc_entry(void *frame) {
+    bkl_lock();
     int pid = process_current();
     if (pid > 0) {
         process_set_frame(pid, frame);
@@ -98,6 +318,7 @@ static void *svc_entry(void *frame) {
                                 (long)f[6]);
     f[0] = (unsigned long)ret;
     void *next = syscall_take_switch_frame();
+    bkl_unlock();
     return next ? next : frame;
 }
 
@@ -107,10 +328,12 @@ void *sync_entry(void *frame) {
     if (ec == 0x15) {
         return svc_entry(frame);
     }
+    bkl_lock();
     if (ec == 0x24 || ec == 0x25) {
         unsigned long far;
         __asm__ volatile("mrs %0, far_el1" : "=r"(far));
         if (aspace_handle_fault(aspace_current(), far) == 0) {
+            bkl_unlock();
             return frame;
         }
     }
@@ -120,13 +343,68 @@ void *sync_entry(void *frame) {
     serial_puts(" esr=");
     serial_putu((unsigned long long)esr);
     serial_putc('\n');
-    return mk_exit_current(-1);
+    void *next = mk_exit_current(-1);
+    bkl_release_all();
+    return next;
+}
+
+static void *mk_schedule_cpu1(void *frame) {
+    int cur = process_current();
+    if (cur > 0) {
+        process_set_frame(cur, frame);
+    }
+    int next = process_next_runnable(cur);
+    if (next > 0) {
+        process_set_current(next);
+        aspace_switch(process_aspace(next));
+        if (!g_smp_user_sched) {
+            g_smp_user_sched = 1;
+            serial_puts("[oa] mk smp user cpu1\n");
+        }
+        return process_frame(next);
+    }
+    if (cur > 0 && process_is_available(cur)) {
+        return frame;
+    }
+    if (cur > 0) {
+        oa_kernel_idle();
+    }
+    return frame;
 }
 
 void *irq_entry(void *frame) {
+    bkl_lock();
+    unsigned long mpidr;
+    __asm__ volatile("mrs %0, mpidr_el1" : "=r"(mpidr));
     unsigned int irq = intc_ack();
+    if ((mpidr & 0xFFUL) != 0) {
+        if (irq < 1020) {
+            if (irq == 30) {
+                g_smp_timer++;
+                unsigned long freq;
+                __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(freq));
+                unsigned long interval = freq / OA_MK_TIMER_HZ;
+                __asm__ volatile("msr cntp_tval_el0, %0" :: "r"(interval));
+                __asm__ volatile("msr cntp_ctl_el0, %0" :: "r"(1UL));
+            } else if (irq == OA_MK_IPI) {
+                g_smp_ipi++;
+            }
+            intc_eoi(irq);
+        }
+        if (!g_smp_sched) {
+            bkl_unlock();
+            return frame;
+        }
+        void *next_frame = mk_schedule_cpu1(frame);
+        bkl_unlock();
+        return next_frame;
+    }
     if (irq < 1020) {
-        irq_dispatch(irq);
+        if (irq == OA_MK_IPI) {
+            g_smp_ipi++;
+        } else {
+            irq_dispatch(irq);
+        }
         intc_eoi(irq);
     }
     int current = process_current();
@@ -137,8 +415,10 @@ void *irq_entry(void *frame) {
     if (next > 0 && next != current) {
         process_set_current(next);
         aspace_switch(process_aspace(next));
+        bkl_unlock();
         return process_frame(next);
     }
+    bkl_unlock();
     return frame;
 }
 
@@ -200,6 +480,7 @@ int task_spawn_image(const char *name) {
     if (pid > 0) {
         process_set_parent(pid, 0);
         ipc_grant(pid, MK_EP_CONSOLE);
+        oa_kernel_wake(pid);
     }
     return pid;
 }
@@ -225,11 +506,19 @@ void kernel_main(const oa_boot_info_t *boot) {
         serial_puts("[oa] microkernel: process_init failed\n");
         cpu_halt();
     }
+    g_idle_space = aspace_create();
+    if (!g_idle_space || aspace_switch(g_idle_space) != 0) {
+        serial_puts("[oa] microkernel: idle aspace failed\n");
+        cpu_halt();
+    }
     if (syscall_init() != 0) {
         serial_puts("[oa] microkernel: syscall_init failed\n");
         cpu_halt();
     }
     ipc_init();
+    ipc_set_idle_hook(oa_kernel_idle);
+    ipc_set_wake_hook(oa_kernel_wake);
+
 
     int console_pid = start_image(oa_user_mk_console_elf,
                                   oa_user_mk_console_elf_size,
@@ -246,6 +535,8 @@ void kernel_main(const oa_boot_info_t *boot) {
     int shell_pid = start_image(oa_user_mk_shell_elf,
                                 oa_user_mk_shell_elf_size,
                                 "shell", 0);
+    (void)process_set_affinity(worker_pid, 1);
+    (void)process_set_affinity(shell_pid, 1);
 
     ipc_create(MK_EP_CONSOLE, console_pid);
     ipc_create(MK_EP_CLOCK, clock_pid);
@@ -261,12 +552,10 @@ void kernel_main(const oa_boot_info_t *boot) {
     ipc_grant(shell_pid, MK_EP_CLOCK);
     ipc_grant(shell_pid, MK_EP_SHELL);
     g_console_pid = console_pid;
-
     if (mk_syscall_init(console_pid, clock_pid) != 0) {
         serial_puts("[oa] microkernel: syscall-mk init failed\n");
         cpu_halt();
     }
-
     if (irq_register(OA_MK_UART_IRQ, uart_irq, 0) != 0 ||
         irq_enable(OA_MK_UART_IRQ) != 0) {
         serial_puts("[oa] microkernel: uart irq setup failed\n");
@@ -280,6 +569,12 @@ void kernel_main(const oa_boot_info_t *boot) {
         cpu_halt();
     }
     exception_set_dispatch(irq_entry);
+    if (smp_start_secondaries() == 0) {
+        g_smp_sched = 1;
+    } else {
+        (void)process_set_affinity(worker_pid, 0);
+        (void)process_set_affinity(shell_pid, 0);
+    }
     exception_irq_enable();
     serial_puts("[oa] microkernel: ipc ready, entering user mode\n");
     cpu_halt();

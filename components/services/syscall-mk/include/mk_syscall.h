@@ -24,7 +24,8 @@
 #define MK_SYS_EXIT 8
 #define MK_SYS_TASK_INFO 9
 #define MK_SYS_SPAWN 10
-#define MK_SYS_WAIT 11
+#define MK_SYS_GETCPU 11
+#define MK_SYS_WAIT 12
 
 #define MK_EVENT_IPC (1UL << 0)
 #define MK_EVENT_UART (1UL << 1)

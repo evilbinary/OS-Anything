@@ -29,6 +29,8 @@ int ipc_init(void);
 int ipc_create(unsigned int ep, int owner);
 int ipc_grant(int pid, unsigned int ep);
 int ipc_release(int pid);
+void ipc_set_idle_hook(void (*fn)(void));
+void ipc_set_wake_hook(void (*fn)(int pid));
 long ipc_call(long ep, long msg_ptr);
 long ipc_recv(long ep, long msg_ptr);
 long ipc_try_recv(long ep, long msg_ptr);

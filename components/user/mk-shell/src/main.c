@@ -29,7 +29,13 @@ static unsigned long parse_u(const char *s) {
 
 static void cmd_help(void) {
     mk_console_puts(
-        "[shell] commands: help, echo, ticks, sleep, ps, spawn, exit\n");
+        "[shell] commands: help, echo, ticks, cpu, sleep, ps, spawn, exit\n");
+}
+
+static void cmd_cpu(void) {
+    mk_console_puts("[shell] cpu: ");
+    mk_print_u((unsigned long)mk_getcpu());
+    mk_console_puts("\n");
 }
 
 static void cmd_spawn(const char *arg) {
@@ -127,6 +133,8 @@ int main(void) {
             mk_console_puts("\n");
         } else if (same(cmd, "ticks")) {
             cmd_ticks();
+        } else if (same(cmd, "cpu")) {
+            cmd_cpu();
         } else if (same(cmd, "sleep")) {
             cmd_sleep(arg);
         } else if (same(cmd, "ps")) {

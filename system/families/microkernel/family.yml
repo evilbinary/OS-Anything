@@ -47,5 +47,5 @@ build:
 
 constraints:
   mmu: required
-  smp: single
+  smp: optional
   posix: none

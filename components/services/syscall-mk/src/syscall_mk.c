@@ -21,8 +21,13 @@
 #include "usercopy.h"
 
 extern int task_spawn_image(const char *name);
+extern void oa_kernel_idle(void) __attribute__((noreturn));
+extern void oa_kernel_idle_release(oa_aspace_t old_space)
+    __attribute__((noreturn));
+extern void oa_kernel_event_rearm(int pid, unsigned long mask);
 
 static int g_clock_pid;
+static int g_console_pid;
 
 void *mk_exit_current(int code) {
     int pid = process_current();
@@ -38,8 +43,15 @@ void *mk_exit_current(int code) {
     }
     int next = pid > 0 ? process_next_runnable(pid) : 0;
     if (next <= 0) {
-        serial_puts("[oa] microkernel: all clients done\n");
-        cpu_halt();
+        int others = process_count();
+        oa_process_info_t info;
+        if (pid > 0 && process_info(pid, &info) == 0) {
+            others--;
+        }
+        if (others <= 0) {
+            serial_puts("[oa] microkernel: all clients done\n");
+        }
+        oa_kernel_idle_release(space);
     }
     process_set_current(next);
     aspace_switch(process_aspace(next));
@@ -173,6 +185,9 @@ static long sys_wait(long mask, long a1, long a2, long a3, long a4, long a5) {
     if (events != 0) {
         return (long)events;
     }
+    if (pid == g_console_pid && ((unsigned long)mask & MK_EVENT_UART) != 0) {
+        oa_kernel_event_rearm(pid, (unsigned long)mask);
+    }
     process_set_wait_mask(pid, (unsigned long)mask);
     process_block(pid, 0);
     int next = process_next_runnable(pid);
@@ -182,9 +197,17 @@ static long sys_wait(long mask, long a1, long a2, long a3, long a4, long a5) {
         syscall_set_switch_frame(process_frame(next));
         return 0;
     }
-    /* No idle task yet: return to the caller and retry after an IRQ. */
-    process_wake(pid);
-    return 0;
+    oa_kernel_idle();
+}
+
+static long sys_getcpu(long a0, long a1, long a2, long a3, long a4, long a5) {
+    (void)a0;
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    return (long)cpu_id();
 }
 
 static long sys_clock_get(long a0, long a1, long a2, long a3, long a4,
@@ -246,7 +269,7 @@ static long sys_spawn(long name_ptr, long a1, long a2, long a3, long a4,
 }
 
 int mk_syscall_init(int console_pid, int clock_pid) {
-    (void)console_pid;
+    g_console_pid = console_pid;
     g_clock_pid = clock_pid;
     if (syscall_register(MK_SYS_IPC_RECV, sys_ipc_recv) != 0 ||
         syscall_register(MK_SYS_IPC_TRY_RECV, sys_ipc_try_recv) != 0 ||
@@ -256,6 +279,7 @@ int mk_syscall_init(int console_pid, int clock_pid) {
         syscall_register(MK_SYS_TASK_INFO, sys_task_info) != 0 ||
         syscall_register(MK_SYS_SPAWN, sys_spawn) != 0 ||
         syscall_register(MK_SYS_WAIT, sys_wait) != 0 ||
+        syscall_register(MK_SYS_GETCPU, sys_getcpu) != 0 ||
         syscall_register(MK_SYS_YIELD, sys_yield) != 0 ||
         syscall_register(MK_SYS_EXIT, sys_exit) != 0 ||
         syscall_register(60, sys_exit) != 0) {

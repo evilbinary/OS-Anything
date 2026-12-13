@@ -26,10 +26,17 @@ verify:
     help
     echo shell input ok
     ticks
+    cpu
     ps
     spawn hello
   expect:
     - "[oa] microkernel: boot"
+    - "[oa] mk smp mmu ok"
+    - "[oa] mk smp gic ok"
+    - "[oa] mk smp cpu1 ready"
+    - "[oa] mk smp cpu1 id 1"
+    - "[oa] mk smp ipi ok"
+    - "[oa] mk smp user cpu1"
     - "[console] microkernel console online"
     - "[clock] microkernel clock online"
     - "[init] microkernel service manager"
@@ -39,7 +46,7 @@ verify:
     - "[init] starting shell"
     - "[worker] microkernel client online"
     - "[shell] microkernel shell"
-    - "[shell] commands: help, echo, ticks, sleep, ps, spawn, exit"
+    - "[shell] commands: help, echo, ticks, cpu, sleep, ps, spawn, exit"
     - "[shell] echo: microkernel shell"
     - "[shell] ticks:"
     - "[shell] ps:"
@@ -50,6 +57,8 @@ verify:
     - "oa> help"
     - "[shell] echo: shell input ok"
     - "oa> ticks"
+    - "oa> cpu"
+    - "[shell] cpu: 1"
     - "oa> ps"
     - "[oa] microkernel: task hello pid="
     - "[hello] spawned task running"
@@ -88,3 +97,6 @@ run:
   kernel: firmware.elf
   serial: stdio
   display: none
+  extra_args:
+    - "-smp"
+    - "2"

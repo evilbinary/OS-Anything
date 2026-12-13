@@ -47,14 +47,14 @@ int intc_enable(unsigned int irq) {
     if (irq >= 1020) {
         return -22;
     }
-    if (irq < 32) {
-        volatile unsigned char *prio = (volatile unsigned char *)gicd;
+    volatile unsigned char *prio = (volatile unsigned char *)gicd;
+    prio[GICD_IPRIORITYR + irq] = 0xA0;
+    if (irq >= 32) {
         volatile unsigned char *target = (volatile unsigned char *)gicd;
-        prio[GICD_IPRIORITYR + irq] = 0xA0;
         target[GICD_ITARGETSR + irq] = 0x01;
-        gicd[GICD_ISENABLER0 / 4] = 1u << irq;
-        cpu_barrier();
     }
+    gicd[GICD_ISENABLER0 / 4 + irq / 32] = 1u << (irq % 32);
+    cpu_barrier();
     return 0;
 }
 
@@ -62,10 +62,8 @@ int intc_disable(unsigned int irq) {
     if (irq >= 1020) {
         return -22;
     }
-    if (irq < 32) {
-        gicd[GICD_ICENABLER0 / 4] = 1u << irq;
-        cpu_barrier();
-    }
+    gicd[GICD_ICENABLER0 / 4 + irq / 32] = 1u << (irq % 32);
+    cpu_barrier();
     return 0;
 }
 
