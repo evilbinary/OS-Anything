@@ -53,6 +53,8 @@ cap 不是安全权限。runtime cap、service cap、device cap、security cap �
 代码类型使用 `oa_iface_t` 表示可调用能力句柄；微内核安全 capability 仍使用
 `oa_cap_t`（CSpace slot），两者不要混用。
 
+> 组件启动、cap 获取和调用时序见 `docs/system/COMPOSITION.md`。
+
 ## 3. 总体架构
 
 ```text
