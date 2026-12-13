@@ -17,13 +17,11 @@ targets: [qemu]
 toolchains: [aarch64-none-elf]
 
 provides: [ext2.v1]
-requires: [block.v1, runtime.v1]
+requires: [block.v1]
 
 architectures: [arm64]
 
 implementations:
   default:
-    include:
-      - ../../runtime/runtime-core/include
     source: src/ext2.c
     description: ext2 读写（superblock/group descriptor/direct/单级/双间接块/目录增长）

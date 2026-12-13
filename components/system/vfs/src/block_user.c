@@ -3,64 +3,34 @@
  * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
  * SPDX-License-Identifier: Apache-2.0
  *
- * User-mode block provider shim.  block_read/block_write consume the
- * OA_CAP_BLOCK cap from the default runtime.  A real virtio-blk user driver
- * can register that cap later; until then the calls fail cleanly.
+ * User-mode block library boundary.  A real block driver (virtio-blk user)
+ * links this implementation; no capability lookup is used.
  */
 
-#include "runtime.h"
 #include "block.h"
 
-static const oa_block_ops_t *g_block_ops;
-static void *g_block_ctx;
-static int g_ready;
+int block_init(void) {
+    return -1;
+}
 
-static void block_bind(void) {
-    if (g_ready) {
-        return;
-    }
-    g_ready = 1;
-    oa_runtime_t *rt = runtime_default();
-    if (!rt || !rt->ops || !rt->ops->get_cap) {
-        return;
-    }
-    oa_iface_t cap;
-    if (rt->ops->get_cap(rt, OA_CAP_BLOCK, 0, &cap) != OA_OK || !cap.ops) {
-        return;
-    }
-    g_block_ops = (const oa_block_ops_t *)cap.ops;
-    g_block_ctx = cap.ctx;
+unsigned long long block_capacity(void) {
+    return 0;
 }
 
 int block_read(unsigned long long lba, unsigned int count,
                unsigned char *buf) {
-    block_bind();
-    if (!g_block_ops || !g_block_ops->read) {
-        return -1;
-    }
-    return g_block_ops->read(g_block_ctx, lba, buf, count);
+    (void)lba;
+    (void)count;
+    (void)buf;
+    return -1;
 }
 
 int block_write(unsigned long long lba, unsigned int count,
                 const unsigned char *buf) {
-    block_bind();
-    if (!g_block_ops || !g_block_ops->write) {
-        return -1;
-    }
-    return g_block_ops->write(g_block_ctx, lba, buf, count);
-}
-
-int block_init(void) {
-    block_bind();
-    return g_block_ops ? 0 : -1;
-}
-
-unsigned long long block_capacity(void) {
-    block_bind();
-    if (!g_block_ops) {
-        return 0;
-    }
-    return g_block_ops->sectors;
+    (void)lba;
+    (void)count;
+    (void)buf;
+    return -1;
 }
 
 int block_flush(void) {

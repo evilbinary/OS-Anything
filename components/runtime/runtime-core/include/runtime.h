@@ -24,7 +24,6 @@
 #define OA_CAP_MMIO 8
 #define OA_CAP_IRQ 9
 #define OA_CAP_DMA 10
-#define OA_CAP_BLOCK 11
 
 #define OA_ALLOC_ZERO (1U << 0)
 
@@ -35,15 +34,6 @@
 #define OA_LOG_INFO 1
 #define OA_LOG_WARN 2
 #define OA_LOG_ERROR 3
-
-typedef struct {
-    unsigned int sector_size;
-    unsigned long long sectors;
-    int (*read)(void *ctx, unsigned long long lba, void *buf,
-                unsigned int count);
-    int (*write)(void *ctx, unsigned long long lba, const void *buf,
-                 unsigned int count);
-} oa_block_ops_t;
 
 typedef struct oa_runtime oa_runtime_t;
 typedef struct oa_runtime_ops oa_runtime_ops_t;

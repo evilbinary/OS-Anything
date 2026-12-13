@@ -21,7 +21,7 @@ types:
       - { name: caps, type: u64 }
   cap_id:
     kind: enum
-    values: [mem, sync, time, log, sched, task, fatal, mmio, irq, dma, block]
+    values: [mem, sync, time, log, sched, task, fatal, mmio, irq, dma]
 
 methods:
   - name: runtime_get_cap
