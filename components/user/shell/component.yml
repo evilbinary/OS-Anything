@@ -1,0 +1,27 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-12
+
+apiVersion: osa/v0
+kind: Component
+id: shell
+role: app
+version: 0.1.0
+status: experimental
+description: "IPC 用户态 shell：通过 console/clock IPC 提供 help/echo/ticks/sleep/ps/exit 和交互式行输入。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+implementations:
+  default:
+    source: src/main.c
+    description: AArch64 EL0 microkernel shell

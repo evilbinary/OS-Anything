@@ -6,7 +6,7 @@
  *
  * service.v1 wire protocol.
  *
- * Matches the existing microkernel userlib protocol: a register carries
+ * Matches the existing microkernel libuser protocol: a register carries
  * endpoint/version/name, a lookup carries min_version/name.  The reply carries
  * only handles and metadata, never provider function pointers.
  */

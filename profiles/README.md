@@ -27,7 +27,7 @@ policy:
 - `policy` 决定能力边界（网络、文件、屏幕、麦克风）。
 - `osa compose` 会检查 family 接口、seed provides、版本、target、ABI。
 - `build.user_apps` 只写组件 id，源码从 `components/user/<id>/component.yml` 的 `implementations.default.source` 解析；需要别名时写 `{ id: init, component: sh, embed: true }`。
-- `build.user_libs` 由 family 默认（baremetal=`userlib`，microkernel=`cap + runtime-core + runtime-user`）；`crt0`/`linker`/`include` 由 user runtime 组件的 `implementations.default.user` 元数据推断，profile 不再重复。
+- `build.user_libs` 由 family 默认（microkernel=`cap + runtime-core + runtime-user + service-core`）；`libuser` 在 `user_apps` 非空时由 harness 自动加入。`crt0`/`linker`/`include` 由所选 `libuser` implementation 的 `user` 元数据推断，profile 不再重复。
 - `bindings` 按组件覆盖 family 默认的 binding/delivery；接口 ABI 始终是 `function-call`，例如 `vfs-ramfs: ipc`。
 
 当前 profile：

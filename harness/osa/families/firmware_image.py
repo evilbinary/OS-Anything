@@ -529,15 +529,25 @@ def build(
         user_ld_path = root / build_cfg["user_ld"]
     lib_objects: list[Path] = []
     _report(progress, 2, "编译用户态库")
-    user_libs = build_cfg.get("user_libs") or []
+    user_libs = list(build_cfg.get("user_libs") or [])
+    if build_cfg.get("user_apps") and "libuser" not in user_libs:
+        user_libs.insert(0, "libuser")
+    user_backend = spec.resolve_user_backend(family)
     for lib_index, lib_id in enumerate(user_libs):
         _report(progress, 2 + int(3 * lib_index / max(1, len(user_libs))),
                 f"编译 {lib_id}")
         lib = spec.load_component(root, str(lib_id))
         lib_dir = spec.component_dir(root, str(lib_id))
-        impl = (lib.get("implementations") or {}).get("default")
+        implementations = lib.get("implementations") or {}
+        backend = user_backend
+        impl_name = implementation_name
+        if backend and backend in implementations:
+            impl_name = backend
+        impl = implementations.get(impl_name) or implementations.get("default")
         if not impl:
             return _error(f"user lib {lib_id} has no default implementation")
+        if lib_id == "libuser" and backend and backend not in implementations:
+            return _error(f"user lib {lib_id} has no backend={backend}")
         lib_user = impl.get("user") or {}
         if user_crt0_path is None and lib_user.get("crt0"):
             user_crt0_path = lib_dir / lib_user["crt0"]
@@ -553,7 +563,7 @@ def build(
         )
         for lib_source_index, lib_src in enumerate(lib_sources):
             suffix = "" if len(lib_sources) == 1 else f"-{lib_source_index}"
-            lib_obj = build_dir / f"userlib-{lib_id}{suffix}.o"
+            lib_obj = build_dir / f"libuser-{lib_id}{suffix}.o"
             command = [clang, *CFLAGS]
             for include in _unique(user_includes):
                 command += ["-I", str(include)]

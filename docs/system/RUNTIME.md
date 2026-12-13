@@ -58,7 +58,7 @@ oa_cap_t    跨进程 capability handle
 oa_iface_t  本地 bound callable interface
 ```
 
-service 返回 `oa_cap_t`；userlib 用 `cap_bind` 在本地构造 `oa_iface_t`。
+service 返回 `oa_cap_t`；libuser 用 `cap_bind` 在本地构造 `oa_iface_t`。
 runtime 的本地 cap 可以直接返回 `oa_iface_t`，因为它们不跨进程。
 
 微内核安全 capability 的 slot/generation 应作为 `oa_cap_t` 的一种
@@ -195,7 +195,7 @@ long cap_bind(const oa_cap_t *cap, oa_iface_t *out);
 ```
 
 `service_cap_request` 内部完成 lookup、binding 选择、cap-broker 授权和
-`cap_bind`；调用方只看到 `ops + ctx`。所有 component/userlib/app 都使用这个入口。
+`cap_bind`；调用方只看到 `ops + ctx`。所有 component/libuser/app 都使用这个入口。
 
 `cap_bind` 选择本地 stub：
 

@@ -22,7 +22,7 @@
 | `components/core/` | 4 | `sched` / `sched-rust` / `paging` / `paging-rust` |
 | `components/services/` | 29 | init-contract、console-contract、vfs、vfs-ramfs、oafs、fat32、ext2、net、ai、syscall-posix、syscall-mk 等系统服务 |
 | `components/drivers/` | 21 | virtio、nvme、ahci、e1000、gic-v2/gic-v3、uart-pl011/dw-apb、timer-arm-generic、sdhci-rk3568 等驱动 |
-| `components/user/` | 16 | `userlib`（EL0 syscall/libc）/ `sh`（交互 shell）/ `args` / `fs-demo` / `echo` / `cat` / `forktest` / `sleep` / `xiaoai` / `service` / `console` / `clock` / `init` / `worker` / `hello` / `shell` |
+| `components/user/` | 16 | `libuser`（EL0 syscall/libc）/ `sh`（交互 shell）/ `args` / `fs-demo` / `echo` / `cat` / `forktest` / `sleep` / `xiaoai` / `service` / `console` / `clock` / `init` / `worker` / `hello` / `shell` |
 
 ## `kernel/` 与 `core/` 的边界
 
@@ -152,7 +152,7 @@ timer.timer_tick()
 
 | 组件 | role | 作用 |
 |---|---|---|
-| `userlib` | runtime | EL0 syscall 封装、字符串、输出、行读取、`/ext2` 路径解析 |
+| `libuser` | runtime | 用户态 C 库 core：字符串、输出、行读取、路径解析 + `backend/ipc` / `backend/syscall` / `backend/direct` |
 | `sh` | app | 交互 shell、boot script、内建命令、重定向、spawn/execve |
 | `args` | app | argc/argv/envp smoke test |
 | `fs-demo` | app | ramfs/OA-FS2/FAT32/ext2 读写与持久化 demo |
@@ -168,7 +168,7 @@ timer.timer_tick()
 | `hello` | app | 由 shell `spawn` 动态创建的一次性任务 |
 | `shell` | app | 交互 shell：help/echo/ticks/sleep/ps/services/ls/cat/mkdir/write/rm/pwd/cd/spawn/exit，输入经 console IPC |
 
-`userlib` 提供 POSIX 用户程序的 `crt0.S` 和 `user.ld`；`runtime-user` 提供微内核 IPC/syscall 用户库。profile 的 `build.user_libs` 决定链接哪一个。
+`libuser` 提供 POSIX 用户程序的 `crt0.S` 和 `user.ld`；`runtime-user` 提供微内核 IPC/syscall 用户库。profile 的 `build.user_libs` 决定链接哪一个。
 
 ## 加组件的规则
 

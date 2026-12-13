@@ -5,7 +5,7 @@
 相关：`system/shared/abi/service.v1.yml`、`docs/system/RUNTIME.md`、`docs/system/COMPOSITION.md`
 
 本文只描述 `service` 组件本身：注册表、cap、binding、wire 协议和 server
-dispatch。consumer/userlib 只作为外部调用方出现，不在本文展开。
+dispatch。consumer/libuser 只作为外部调用方出现，不在本文展开。
 
 ## 1. 目标与非目标
 
@@ -31,7 +31,7 @@ dispatch。consumer/userlib 只作为外部调用方出现，不在本文展开�
 - 不转发业务数据，不做 RPC 序列化。
 - 不做策略决策（网络/设备/安全策略由 policy 组件负责）。
 - 不生成 client stub；`service_cap_bind` 只接收调用方提供的本地 stub。
-- 不定义 userlib/consumer API 的内部实现。
+- 不定义 libuser/consumer API 的内部实现。
 
 ## 2. 分层与依赖
 

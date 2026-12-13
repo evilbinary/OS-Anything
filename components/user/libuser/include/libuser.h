@@ -5,8 +5,8 @@
  * Date: 2026-12-10
  */
 
-#ifndef OA_USERLIB_H
-#define OA_USERLIB_H
+#ifndef OA_LIBUSER_H
+#define OA_LIBUSER_H
 
 #define OA_SYS_WRITE 1
 #define OA_SYS_OPEN 3

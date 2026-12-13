@@ -44,7 +44,7 @@ build:
   kind: firmware-image
   boot: boot-arm64-virt
   runtime: runtime-c
-  user_libs: [userlib, cap, runtime-core, runtime-user, service-core]
+  user_libs: [cap, runtime-core, runtime-user, service-core]
   topology: combined
   binding: ipc
   delivery: service

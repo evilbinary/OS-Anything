@@ -5,7 +5,7 @@
  * Date: 2026-12-10
  */
 
-#include "userlib.h"
+#include "libuser.h"
 
 static char *g_envp[] = {"PATH=/ext2", "HOME=/", 0};
 

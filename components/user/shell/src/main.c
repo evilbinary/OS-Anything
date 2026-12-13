@@ -1,0 +1,341 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: Apache-2.0
+ * Date: 2026-12-12
+ */
+
+#include "mk.h"
+#include "fs.h"
+
+static int same(const char *a, const char *b) {
+    while (*a && *a == *b) {
+        a++;
+        b++;
+    }
+    return *a == 0 && *b == 0;
+}
+
+static unsigned long parse_u(const char *s) {
+    unsigned long value = 0;
+    while (*s >= '0' && *s <= '9') {
+        value = value * 10 + (unsigned long)(*s - '0');
+        s++;
+    }
+    if (value > 10000) {
+        value = 10000;
+    }
+    return value;
+}
+
+static void cmd_help(void) {
+    mk_console_puts("[shell] commands: help, echo, ticks, cpu, sleep, ps, "
+                    "services, ls, cat, mkdir, write, rm, pwd, cd, spawn, "
+                    "exit\n");
+}
+
+static void cmd_services(void) {
+    mk_console_puts("[shell] services:\n");
+    char name[MK_SERVICE_NAME_MAX + 1];
+    int version = 0;
+    int ep = 0;
+    for (int i = 0;; i++) {
+        long rc = mk_service_list(i, name, sizeof(name), &version, &ep);
+        if (rc <= 0) {
+            break;
+        }
+        mk_console_puts(name);
+        mk_console_puts(" v");
+        mk_print_u((unsigned long)version);
+        mk_console_puts("\n");
+    }
+}
+
+static void cmd_error(const char *what, long rc) {
+    (void)rc;
+    mk_console_puts("[shell] ");
+    mk_console_puts(what);
+    mk_console_puts(" error\n");
+}
+
+static void cmd_cpu(void) {
+    mk_console_puts("[shell] cpu: ");
+    mk_print_u((unsigned long)mk_getcpu());
+    mk_console_puts("\n");
+}
+
+static void cmd_spawn(const char *arg) {
+    if (!*arg) {
+        mk_console_puts("[shell] usage: spawn hello|worker\n");
+        return;
+    }
+    long pid = mk_spawn(arg);
+    mk_console_puts("[shell] spawn ");
+    mk_console_puts(arg);
+    mk_console_puts(" pid=");
+    mk_print_u((unsigned long)pid);
+    mk_console_puts("\n");
+}
+
+static void cmd_ticks(void) {
+    long ticks = mk_clock_rpc(MK_OP_CLOCK_GET, 0);
+    if (ticks < 0) {
+        mk_console_puts("[shell] clock error\n");
+        return;
+    }
+    mk_console_puts("[shell] ticks: ");
+    mk_print_u((unsigned long)ticks);
+    mk_console_puts("\n");
+}
+
+static void cmd_ps(void) {
+    char buf[256];
+    long n = mk_task_info(buf, sizeof(buf));
+    if (n <= 0) {
+        mk_console_puts("[shell] ps error\n");
+        return;
+    }
+    mk_console_puts("[shell] ps:\n");
+    mk_console_write(buf, (unsigned long)n);
+}
+
+static void cmd_ls(const char *arg) {
+    const char *path = *arg ? arg : ".";
+    mk_console_puts("[shell] ls ");
+    mk_console_puts(path);
+    mk_console_puts(":\n");
+
+    fs_dirent_t entry;
+    unsigned long cursor = 0;
+    int count = 0;
+    long rc;
+    while ((rc = fs_readdir(path, cursor++, &entry)) > 0) {
+        mk_console_puts("  ");
+        mk_console_puts(entry.name);
+        if (entry.type == FS_TYPE_DIR) {
+            mk_console_puts("/");
+        }
+        mk_console_puts("\n");
+        count++;
+    }
+    if (rc < 0) {
+        cmd_error("ls", rc);
+    } else if (count == 0) {
+        mk_console_puts("  (empty)\n");
+    }
+}
+
+static void cmd_cat(const char *arg) {
+    if (!*arg) {
+        mk_console_puts("[shell] usage: cat <path>\n");
+        return;
+    }
+    long fd = fs_open(arg, FS_O_RDONLY);
+    if (fd < 0) {
+        cmd_error("cat", fd);
+        return;
+    }
+    char buf[64];
+    long n;
+    while ((n = fs_read(fd, buf, sizeof(buf))) > 0) {
+        mk_console_write(buf, (unsigned long)n);
+    }
+    fs_close(fd);
+    if (n < 0) {
+        cmd_error("cat", n);
+    }
+}
+
+static void cmd_mkdir(const char *arg) {
+    if (!*arg) {
+        mk_console_puts("[shell] usage: mkdir <path>\n");
+        return;
+    }
+    long rc = fs_mkdir(arg);
+    if (rc < 0) {
+        cmd_error("mkdir", rc);
+        return;
+    }
+    mk_console_puts("[shell] mkdir ");
+    mk_console_puts(arg);
+    mk_console_puts("\n");
+}
+
+static void cmd_write(const char *arg) {
+    char path[FS_NAME_MAX + 1];
+    int i = 0;
+    while (arg[i] && arg[i] != ' ' && i + 1 < (int)sizeof(path)) {
+        path[i] = arg[i];
+        i++;
+    }
+    path[i] = 0;
+    while (arg[i] == ' ') {
+        i++;
+    }
+    const char *text = arg + i;
+    if (!path[0] || !*text) {
+        mk_console_puts("[shell] usage: write <path> <text>\n");
+        return;
+    }
+    long fd = fs_open(path, FS_O_CREAT | FS_O_TRUNC | FS_O_WRONLY);
+    if (fd < 0) {
+        cmd_error("write", fd);
+        return;
+    }
+    long n = fs_write(fd, text, mk_strlen(text));
+    fs_close(fd);
+    if (n < 0) {
+        cmd_error("write", n);
+        return;
+    }
+    mk_console_puts("[shell] wrote ");
+    mk_print_u((unsigned long)n);
+    mk_console_puts(" bytes\n");
+}
+
+static void cmd_rm(const char *arg) {
+    if (!*arg) {
+        mk_console_puts("[shell] usage: rm <path>\n");
+        return;
+    }
+    long rc = fs_unlink(arg);
+    if (rc < 0) {
+        cmd_error("rm", rc);
+        return;
+    }
+    mk_console_puts("[shell] rm ");
+    mk_console_puts(arg);
+    mk_console_puts("\n");
+}
+
+static void cmd_pwd(void) {
+    char buf[FS_PATH_MAX + 1];
+    long n = fs_getcwd(buf, sizeof(buf));
+    if (n < 0) {
+        cmd_error("pwd", n);
+        return;
+    }
+    mk_console_puts("[shell] cwd: ");
+    mk_console_puts(buf);
+    mk_console_puts("\n");
+}
+
+static void cmd_cd(const char *arg) {
+    if (!*arg) {
+        mk_console_puts("[shell] usage: cd <path>\n");
+        return;
+    }
+    long rc = fs_chdir(arg);
+    if (rc < 0) {
+        cmd_error("cd", rc);
+        return;
+    }
+    cmd_pwd();
+}
+
+static void cmd_sleep(const char *arg) {
+    unsigned long ms = parse_u(arg);
+    mk_console_puts("[shell] sleep ");
+    mk_print_u(ms);
+    mk_console_puts(" ms\n");
+    mk_clock_rpc(MK_OP_CLOCK_SLEEP, ms);
+    mk_console_puts("[shell] sleep ok\n");
+}
+
+static void bootstrap_services(void) {
+    int ep = 0;
+    int version = 0;
+    (void)mk_service_lookup("console", 1, &ep, &version);
+    (void)mk_service_lookup("clock", 1, &ep, &version);
+    (void)mk_service_lookup("vfs", 1, &ep, &version);
+}
+
+int main(void) {
+    mk_msg_t start;
+    if (mk_ipc_recv(MK_EP_SHELL, &start) < 0) {
+        mk_exit(1);
+    }
+    mk_ipc_reply(&start);
+    bootstrap_services();
+    mk_console_puts("[shell] services online\n");
+    mk_clock_rpc(MK_OP_CLOCK_SLEEP, 50);
+
+    mk_console_puts("[shell] microkernel shell\n");
+    cmd_help();
+    mk_console_puts("[shell] echo: microkernel shell\n");
+    cmd_ticks();
+    cmd_ps();
+    mk_console_puts("[shell] ready\n");
+
+    for (;;) {
+        mk_console_puts("oa> ");
+        char line[40];
+        long n = mk_console_readline(line, sizeof(line) - 1);
+        if (n < 0) {
+            break;
+        }
+        line[n] = 0;
+
+        char *p = line;
+        while (*p == ' ' || *p == '\t') {
+            p++;
+        }
+        char *cmd = p;
+        while (*p && *p != ' ' && *p != '\t') {
+            p++;
+        }
+        if (*p) {
+            *p++ = 0;
+            while (*p == ' ' || *p == '\t') {
+                p++;
+            }
+        }
+        char *arg = p;
+        if (!*cmd) {
+            continue;
+        }
+
+        if (same(cmd, "help")) {
+            cmd_help();
+        } else if (same(cmd, "echo")) {
+            mk_console_puts("[shell] echo: ");
+            mk_console_puts(arg);
+            mk_console_puts("\n");
+        } else if (same(cmd, "ticks")) {
+            cmd_ticks();
+        } else if (same(cmd, "cpu")) {
+            cmd_cpu();
+        } else if (same(cmd, "sleep")) {
+            cmd_sleep(arg);
+        } else if (same(cmd, "ps")) {
+            cmd_ps();
+        } else if (same(cmd, "services")) {
+            cmd_services();
+        } else if (same(cmd, "ls")) {
+            cmd_ls(arg);
+        } else if (same(cmd, "cat")) {
+            cmd_cat(arg);
+        } else if (same(cmd, "mkdir")) {
+            cmd_mkdir(arg);
+        } else if (same(cmd, "write")) {
+            cmd_write(arg);
+        } else if (same(cmd, "rm")) {
+            cmd_rm(arg);
+        } else if (same(cmd, "pwd")) {
+            cmd_pwd();
+        } else if (same(cmd, "cd")) {
+            cmd_cd(arg);
+        } else if (same(cmd, "spawn")) {
+            cmd_spawn(arg);
+        } else if (same(cmd, "exit")) {
+            mk_console_puts("[shell] bye\n");
+            mk_exit(0);
+        } else {
+            mk_console_puts("[shell] unknown: ");
+            mk_console_puts(cmd);
+            mk_console_puts("\n");
+        }
+    }
+    mk_exit(0);
+    return 0;
+}

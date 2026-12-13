@@ -113,6 +113,43 @@ def load_toolchain(root: Path, toolchain_id: str) -> dict:
     return doc
 
 
+def resolve_user_backend(family: dict) -> str:
+    """Resolve the userlib backend from explicit config or family shape.
+
+    Explicit build.user_backend wins (useful for firmware-image families
+    such as baremetal).  Otherwise derive from build.kind + interfaces:
+      firmware-image + posix  -> syscall
+      firmware-image + ipc    -> ipc
+      boot-image              -> direct (message-passing -> ipc)
+      sim-bundle              -> none
+      cluster-bundle          -> rpc
+      wasm-bundle             -> wasm
+      vm-image                -> none
+    """
+    build = family.get("build") or {}
+    explicit = build.get("user_backend")
+    if explicit:
+        return str(explicit)
+    kind = build.get("kind")
+    interfaces = family.get("interfaces") or {}
+    binding = build.get("binding")
+    if kind == "firmware-image":
+        if "posix" in interfaces:
+            return "syscall"
+        if "ipc" in interfaces:
+            return "ipc"
+        return "direct" if binding == "direct" else "none"
+    if kind == "boot-image":
+        return "ipc" if binding == "message-passing" else "direct"
+    if kind == "cluster-bundle":
+        return "rpc"
+    if kind == "wasm-bundle":
+        return "wasm"
+    if kind in ("sim-bundle", "vm-image"):
+        return "none"
+    return "none"
+
+
 def load_family(root: Path, family_id: str) -> dict:
     path = Path(root) / "system" / "families" / family_id / "family.yml"
     if not path.exists():

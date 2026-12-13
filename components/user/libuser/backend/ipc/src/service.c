@@ -1,0 +1,124 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: Apache-2.0
+ * Date: 2026-12-13
+ *
+ * IPC service consumer: register/lookup/list over MK_EP_SERVICE.
+ */
+
+#include "mk.h"
+#include "service.h"
+
+static void service_put_name(mk_msg_t *msg, int first, const char *name) {
+    unsigned char *dst = (unsigned char *)&msg->words[first];
+    unsigned long cap =
+        (unsigned long)(MK_MSG_WORDS - first) * sizeof(unsigned long);
+    unsigned long i = 0;
+    while (name[i] && i + 1 < cap) {
+        dst[i] = (unsigned char)name[i];
+        i++;
+    }
+    dst[i] = 0;
+}
+
+long mk_service_register(const char *name, int version, int ep) {
+    if (!name || version <= 0 || ep <= 0) {
+        return MK_EINVAL;
+    }
+    mk_msg_t msg;
+    memset(&msg, 0, sizeof(msg));
+    msg.label = MK_OP_SERVICE_REGISTER;
+    msg.words[0] = (unsigned long)ep;
+    msg.words[1] = (unsigned long)version;
+    service_put_name(&msg, 2, name);
+    long rc = mk_ipc_call(MK_EP_SERVICE, &msg);
+    if (rc < 0) {
+        return rc;
+    }
+    return (long)msg.code;
+}
+
+long mk_service_lookup(const char *name, int min_version, int *ep,
+                       int *version) {
+    if (!name || min_version < 0 || !ep) {
+        return MK_EINVAL;
+    }
+    mk_msg_t msg;
+    memset(&msg, 0, sizeof(msg));
+    msg.label = MK_OP_SERVICE_LOOKUP;
+    msg.words[0] = (unsigned long)min_version;
+    service_put_name(&msg, 1, name);
+    long rc = mk_ipc_call(MK_EP_SERVICE, &msg);
+    if (rc < 0) {
+        return rc;
+    }
+    if (msg.code < 0) {
+        return (long)msg.code;
+    }
+    *ep = (int)msg.words[0];
+    if (version) {
+        *version = (int)msg.words[1];
+    }
+    return 0;
+}
+
+long mk_service_unregister(const char *name) {
+    if (!name) {
+        return MK_EINVAL;
+    }
+    mk_msg_t msg;
+    memset(&msg, 0, sizeof(msg));
+    msg.label = MK_OP_SERVICE_UNREGISTER;
+    service_put_name(&msg, 0, name);
+    long rc = mk_ipc_call(MK_EP_SERVICE, &msg);
+    if (rc < 0) {
+        return rc;
+    }
+    return (long)msg.code;
+}
+
+long mk_service_list(int index, char *name, unsigned long max,
+                     int *version, int *ep) {
+    if (index < 0 || !name || max == 0) {
+        return MK_EINVAL;
+    }
+    mk_msg_t msg;
+    memset(&msg, 0, sizeof(msg));
+    msg.label = MK_OP_SERVICE_LIST;
+    msg.words[0] = (unsigned long)index;
+    long rc = mk_ipc_call(MK_EP_SERVICE, &msg);
+    if (rc < 0) {
+        return rc;
+    }
+    if (msg.code == -2) {
+        return 0;
+    }
+    if (msg.code < 0) {
+        return (long)msg.code;
+    }
+    if (ep) {
+        *ep = (int)msg.words[0];
+    }
+    if (version) {
+        *version = (int)msg.words[1];
+    }
+    const unsigned char *src = (const unsigned char *)&msg.words[2];
+    unsigned long cap = (MK_MSG_WORDS - 2) * sizeof(unsigned long);
+    unsigned long i = 0;
+    while (i < cap && i + 1 < max && src[i]) {
+        name[i] = (char)src[i];
+        i++;
+    }
+    name[i] = 0;
+    return 1;
+}
+
+long mk_cap_grant(int target_pid, int ep) {
+    return mk_syscall6(MK_SYS_CAP_GRANT, (long)target_pid, (long)ep,
+                       0, 0, 0, 0);
+}
+
+long mk_endpoint_owner(int ep) {
+    return mk_syscall6(MK_SYS_EP_OWNER, (long)ep, 0, 0, 0, 0, 0);
+}

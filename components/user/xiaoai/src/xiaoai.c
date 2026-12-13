@@ -9,7 +9,7 @@
  * console and stores a boot counter in /ext2/xiaoai.state.
  */
 
-#include "userlib.h"
+#include "libuser.h"
 
 #define XIAOAI_STATE "/ext2/xiaoai.state"
 #define XIAOAI_SYS_LSEEK 8

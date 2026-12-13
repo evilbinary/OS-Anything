@@ -5,7 +5,7 @@
  * Date: 2026-12-10
  */
 
-#include "userlib.h"
+#include "libuser.h"
 
 static void write_all(const char *buf, unsigned long len) {
     while (len > 0) {

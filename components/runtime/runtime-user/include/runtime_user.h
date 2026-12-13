@@ -5,7 +5,7 @@
  * Date: 2026-12-13
  *
  * Microkernel user-mode runtime capabilities.  Runtime-user only provides
- * mem/sync/time/log/fatal caps; syscall/IPC/client stubs live in userlib.
+ * mem/sync/time/log/fatal caps; syscall/IPC/client stubs live in libuser.
  */
 
 #ifndef OA_RUNTIME_USER_H

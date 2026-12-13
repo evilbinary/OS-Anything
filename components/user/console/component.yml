@@ -1,0 +1,27 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-12
+
+apiVersion: osa/v0
+kind: Component
+id: console
+role: app
+version: 0.1.0
+status: experimental
+description: "IPC 控制台服务：通过映射到 0x48600000 的 PL011 MMIO 直接读写 UART，经 IPC 提供 console write/read。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+implementations:
+  default:
+    source: src/main.c
+    description: AArch64 EL0 console IPC service

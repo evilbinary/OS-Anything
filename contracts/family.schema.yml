@@ -88,6 +88,9 @@ properties:
         description: 该 family 默认链接的用户态库组件。
         items:
           type: string
+      user_backend:
+        enum: [ipc, direct, syscall, host, rpc, wasm, none]
+        description: 用户态库 backend；决定 libuser 的 implementations.<backend>。
       binding:
         enum:
           - direct

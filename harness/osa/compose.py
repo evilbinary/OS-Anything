@@ -129,6 +129,26 @@ def compose(
             f"supported: {', '.join(family.get('targets') or [])}",
         )
 
+    family_build_cfg = family.get("build") or {}
+    user_backend = spec.resolve_user_backend(family)
+    allowed = {
+        "firmware-image": {"ipc", "syscall"},
+        "boot-image": {"direct", "ipc"},
+        "sim-bundle": {"host", "none"},
+        "cluster-bundle": {"rpc"},
+        "wasm-bundle": {"wasm"},
+        "vm-image": {"none"},
+    }
+    kind = family_build_cfg.get("kind")
+    if user_backend not in allowed.get(kind, set()):
+        return util.fail(
+            "compose",
+            "OA_CONFLICT",
+            f"family {family_id} build.kind={kind} cannot use "
+            f"user_backend={user_backend}",
+            f"allowed: {', '.join(sorted(allowed.get(kind, set()))) or '-'}",
+        )
+
     checks = []
     platform = None
     drivers = {}
@@ -353,9 +373,13 @@ def compose(
         "family": f"{family_id}@{family['version']}",
         "toolchain": f"{toolchain_id}@{toolchain['version']}",
         "family_build": {
-            key: family_build[key]
-            for key in ("kind", "boot", "runtime", "topology", "binding", "delivery")
-            if family_build.get(key)
+            **{
+                key: family_build[key]
+                for key in ("kind", "boot", "runtime", "user_libs",
+                            "topology", "binding", "delivery")
+                if family_build.get(key)
+            },
+            "user_backend": user_backend,
         },
         "platform": platform,
         "run": system.get("run"),

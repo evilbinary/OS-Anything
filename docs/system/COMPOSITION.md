@@ -36,7 +36,7 @@ sequenceDiagram
     participant RT as runtime-kernel
     participant SM as Service
     participant P as Provider (vfs-ramfs)
-    participant U as userlib
+    participant U as libuser
     participant C as Consumer (shell)
 
     FW->>SK: boot
@@ -69,7 +69,7 @@ sequenceDiagram
 sequenceDiagram
     autonumber
     participant C as Consumer
-    participant U as userlib
+    participant U as libuser
     participant SM as Service
     participant P as Provider
 
@@ -98,7 +98,7 @@ sequenceDiagram
 sequenceDiagram
     autonumber
     participant C as Consumer
-    participant U as userlib
+    participant U as libuser
     participant SM as Service
     participant K as Kernel IPC
     participant P as Provider
@@ -123,7 +123,7 @@ sequenceDiagram
 
 - Consumer 仍然只调用 `fs->open`
 - service 只返回 descriptor，不返回 provider ops
-- userlib 在本地选择 stub ops
+- libuser 在本地选择 stub ops
 - binding 在 cap 构造时确定
 - Consumer 不判断自己用的是 direct 还是 IPC
 
@@ -133,7 +133,7 @@ sequenceDiagram
 sequenceDiagram
     autonumber
     participant C as Consumer
-    participant U as userlib
+    participant U as libuser
     participant K as Kernel
     participant KC as Kernel Component
 
@@ -175,7 +175,7 @@ sequenceDiagram
 sequenceDiagram
     autonumber
     participant C as Component
-    participant U as userlib
+    participant U as libuser
     participant SM as Service
     participant P as Provider
 
@@ -353,7 +353,7 @@ consumer 需要 fs.v1
        -> cap-broker grant endpoint/rights
        -> service 选择 binding
   -> wire 返回 handle/rights
-  -> userlib 构造 oa_iface_t
+  -> libuser 构造 oa_iface_t
        direct: ops = 真实实现 + provider ctx
        ipc:    ops = 本地 client stub + endpoint
        syscall:ops = syscall wrapper

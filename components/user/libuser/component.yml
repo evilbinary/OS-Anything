@@ -1,0 +1,66 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-10
+
+apiVersion: osa/v0
+kind: Component
+id: libuser
+role: runtime
+version: 0.1.0
+status: experimental
+description: "用户态 C 库：core + syscall/IPC/direct backend；family 的 build.user_backend 选择实现，应用只 include libuser.h。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+implementations:
+  default:
+    source: src/libuser.c
+    sources: [backend/syscall/src/syscall.c]
+    description: libuser core + SVC syscall backend
+    user:
+      crt0: crt0.S
+      linker: user.ld
+      include:
+        - include
+
+  syscall:
+    source: src/libuser.c
+    sources: [backend/syscall/src/syscall.c]
+    description: EL0 SVC syscall backend（kernel-posix / baremetal）
+    user:
+      crt0: crt0.S
+      linker: user.ld
+      include:
+        - include
+
+  ipc:
+    source: src/libuser.c
+    sources:
+      - backend/ipc/src/ipc.c
+      - backend/ipc/src/fs.c
+      - backend/ipc/src/service.c
+      - backend/ipc/src/generic.c
+    description: EL0 IPC backend（microkernel）
+    user:
+      crt0: crt0.S
+      linker: user.ld
+      include:
+        - include
+        - backend/ipc/include
+        - ../../services/syscall-mk/include
+
+  direct:
+    source: src/libuser.c
+    description: unikernel direct backend（待实现）
+    user:
+      include:
+        - include
