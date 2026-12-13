@@ -30,6 +30,10 @@ implementations:
       source: src/main.c
       sources:
         - ../../services/vfs/src/vfs.c
+        - ../../services/vfs/src/vfs_backends.c
+        - ../../services/vfs/src/vfs_backend_ext2.c
+        - ../../services/vfs/src/vfs_backend_fat32.c
+        - ../../services/vfs/src/vfs_backend_oafs.c
         - ../../services/ext2/src/ext2.c
         - ../../services/fat32/src/fat32.c
         - ../../services/oafs/src/oafs.c
@@ -37,6 +41,7 @@ implementations:
         - src/block_user.c
       include:
         - ../../services/vfs/include
+        - ../../services/vfs/src
         - ../../runtime/runtime-core/include
         - ../../runtime/runtime-c/include
         - ../../services/ext2/include
