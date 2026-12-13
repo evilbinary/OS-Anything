@@ -9,7 +9,7 @@ id: vfs
 role: service
 version: 0.1.0
 status: experimental
-description: "kernel direct 虚拟文件系统：ramfs、挂载 OA-FS/FAT32/ext2，供 kernel-posix。"
+description: "kernel direct 通用虚拟文件系统：vfs_node_ops_t 节点树、ramfs、挂载 OA-FS/FAT32/ext2。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -24,7 +24,8 @@ architectures: [arm64]
 implementations:
   default:
     source: src/vfs.c
+    sources: [src/vfs_backends.c]
     include:
       - ../../runtime/runtime-core/include
     bindings: [direct]
-    description: kernel direct VFS：可写内存 ramfs、挂载 OA-FS/FAT32/ext2
+    description: kernel direct VFS：节点 ops 分发、可写内存 ramfs、挂载 OA-FS/FAT32/ext2
