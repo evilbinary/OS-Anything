@@ -16,8 +16,12 @@ def _split_ref(ref: str):
         name, version = ref.split("@", 1)
     else:
         name, version = ref, None
-    # 规范写法是组件 id（`sched`）；兼容旧的 `components/...` 路径写法。
-    name = name.rstrip("/").rsplit("/", 1)[-1]
+    # 规范写法是组件 id（`sched`）或 category/id（`services/vfs`）；
+    # 兼容旧的 `components/...` 路径写法。
+    name = name.rstrip("/")
+    if name.startswith("components/"):
+        parts = name.split("/")
+        name = "/".join(parts[-2:]) if len(parts) >= 3 else parts[-1]
     return name, version
 
 
@@ -41,7 +45,7 @@ def _check_test_policy(root: Path, system: dict, plan_components: dict) -> dict 
 
     teachable = 0
     for slot, info in plan_components.items():
-        component_id = Path(info["source"]).name
+        component_id = spec.component_id_from_source(info["source"])
         try:
             component = spec.load_component(root, component_id)
         except Exception as exc:

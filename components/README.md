@@ -18,7 +18,7 @@ components/
 ├─ services/           # init-contract / console-contract / vfs / net / ai / ...
 ├─ drivers/            # virtio-* / nvme / ahci / e1000 / ...
 ├─ user/               # sh / args / echo / cat / vfs-demo / worker / hello / shell（EL0 应用）
-├─ system/             # console / clock / init / service / vfs-user（EL0 系统服务）
+├─ system/             # console / clock / init / service / vfs（EL0 系统服务）
 └─ _base/              # 教学项目模板（boot/serial/timer/test harness）
 ```
 
@@ -104,7 +104,7 @@ teaching:
 | `syscall-posix` | `posix.v1` | 否 | `role: service`，open/read/close/write/lseek/mkdir/unlink/rmdir/stat/fstat/getdents/chdir/getcwd/wait/wait_nohang/mmap/munmap/mprotect/msync/kill/sigaction/sigreturn/sigprocmask/dup/dup2/getpid/spawn/execve/pipe/fork/exit（experimental） |
 | `syscall-mk` | `mk.syscall.v1` | 否 | `role: service`，微内核 IPC/clock/ps/wait/yield/exit/spawn syscall ABI 与 handler |
 | `vfs` | `vfs.v1` | 否 | `role: service`，kernel direct VFS（kernel-posix） |
-| `vfs-user` | `fs.v1` | 否 | `role: app`，EL0 ramfs 应用服务（microkernel） |
+| `vfs` | `fs.v1` | 否 | `role: app`，EL0 ramfs 服务（microkernel） |
 | `service-core` | `service.v1` | 否 | `role: runtime`，服务注册表运行时库：runtime 决定 ipc/direct binding；register/cap request/bind/derive/revoke |
 | `oafs` | `oafs.v1` / `oafs2.v1` | 否 | `role: service`，OA-FS v1 快照持久化 + OA-FS v2 可写磁盘文件系统（experimental） |
 | `fat32` | `fat32.v1` | 否 | `role: service`，FAT32 读写（BPB/FAT 链/8.3 + LFN 创建/读取/目录跨簇）（experimental） |
@@ -138,7 +138,7 @@ teaching:
 - `driver`：gic-v2 / uart-pl011 / timer-arm-generic / virtio-* / ...；
 - `boot`：boot-uefi / multiboot / uboot / opensbi / stm32 / arm64-virt；
 - `user`：sh / args / fs-demo / echo / cat / forktest / sleep / vfs-demo / worker / hello / shell；
-- `system`：console / clock / init / service / vfs-user；
+- `system`：console / clock / init / service / vfs；
 - 只有带 `teaching` 的组件会出现在 `osa seeds`；`osa list` 列出完整目录。
 
 先做一个组件，做到 4 个难度、完整 hint、完整 verify 报告，再做下一个。

@@ -23,7 +23,7 @@
 | `components/services/` | 28 | init-contract、console-contract、vfs、oafs、fat32、ext2、net、ai、syscall-posix、syscall-mk 等系统服务 |
 | `components/drivers/` | 21 | virtio、nvme、ahci、e1000、gic-v2/gic-v3、uart-pl011/dw-apb、timer-arm-generic、sdhci-rk3568 等驱动 |
 | `components/user/` | 12 | `sh` / `args` / `fs-demo` / `echo` / `cat` / `forktest` / `sleep` / `xiaoai` / `vfs-demo` / `worker` / `hello` / `shell` |
-| `components/system/` | 5 | `console` / `clock` / `init` / `service` / `vfs-user` |
+| `components/system/` | 5 | `console` / `clock` / `init` / `service` / `vfs` |
 
 ## `kernel/` 与 `core/` 的边界
 
@@ -118,7 +118,7 @@ timer.timer_tick()
 
 | 组件 | role | 作用 |
 |---|---|---|
-| `vfs` | service | 内存 ramfs，通过 `fs.v1` 的 IPC binding 提供 open/read/write/seek/stat/readdir/mkdir/unlink |
+| `vfs` | service | kernel direct `vfs.v1`：可写 ramfs、挂载 OA-FS/FAT32/ext2 |
 
 `service-core` 是传输无关的运行时库，放在 `components/runtime/`；用户态进程
 入口是 `components/system/service/`。profile 用 `user_libs: [service-core]`
@@ -175,7 +175,7 @@ timer.timer_tick()
 | `clock` | app | 时钟服务，提供 tick/sleep |
 | `init` | app | init/服务编排 demo，最后通过 IPC 启动 shell |
 | `service` | app | 服务注册表进程：recv/reply + endpoint owner/grant hooks，核心逻辑来自 `runtime/service-core` |
-| `vfs-user` | app | EL0 vfs 应用服务；通过 fs.v1 IPC 提供 ramfs |
+| `vfs` | app | EL0 vfs 应用服务；通过 fs.v1 IPC 提供 ramfs |
 
 `libuser` 提供 POSIX 用户程序的 `crt0.S` 和 `user.ld`；`runtime-user` 提供微内核 IPC/syscall 用户库。profile 的 `build.user_libs` 决定链接哪一个。
 

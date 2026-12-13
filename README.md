@@ -224,7 +224,7 @@ OS-Anything/
 │  ├─ services/             # init-contract / console-contract / vfs / net / ai / syscall-posix / syscall-mk / ... 共 28 个
 │  ├─ drivers/              # virtio-* / nvme / ahci / e1000 / gic-v2 / uart-pl011 / ... 共 21 个
 │  ├─ user/                 # sh / args / echo / cat / forktest / sleep / xiaoai / vfs-demo / worker / hello / shell / ... 共 12 个
-│  ├─ system/               # console / clock / init / service / vfs-user 共 5 个
+│  ├─ system/               # console / clock / init / service / vfs 共 5 个
 │  └─ _base/                # boot/serial/timer/test harness
 ├─ profiles/
 │  ├─ learning-os/          # sim + C

@@ -235,7 +235,7 @@ def build(
     built = 0
     total_components = max(1, len(components))
     for index, (key, info) in enumerate(components.items()):
-        component_id = Path(info["source"]).name
+        component_id = spec.component_id_from_source(info["source"])
         report(5 + int(80 * index / total_components), f"编译 {component_id}")
         component_path = root / info["source"]
         if not (component_path / "component.yml").is_file():

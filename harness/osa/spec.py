@@ -57,12 +57,38 @@ def component_dirs(root: Path) -> list[Path]:
     return dirs
 
 
+def component_id_from_source(source) -> str:
+    parts = Path(source).parts
+    if "components" in parts:
+        index = parts.index("components")
+        tail = parts[index + 1 :]
+        if len(tail) >= 2:
+            return f"{tail[0]}/{tail[1]}"
+    return Path(source).name
+
+
 def component_dir(root: Path, component_id: str) -> Path:
     base = Path(root) / "components"
-    candidates = [base / component_id, *sorted(base.glob(f"*/{component_id}"))]
-    for path in candidates:
+    if "/" in component_id:
+        category, cid = component_id.split("/", 1)
+        path = base / category / cid
         if (path / "component.yml").is_file():
             return path
+        raise RuntimeError(f"component not found: {component_id} (under {base})")
+
+    candidates = [base / component_id, *sorted(base.glob(f"*/{component_id}"))]
+    matches = [path for path in candidates if (path / "component.yml").is_file()]
+    if len(matches) == 1:
+        return matches[0]
+    if len(matches) > 1:
+        names = ", ".join(
+            f"{p.parent.name}/{p.name}" if p.parent != base else p.name
+            for p in matches
+        )
+        raise RuntimeError(
+            f"component id is ambiguous: {component_id} ({names}); "
+            f"use <category>/<id>"
+        )
     raise RuntimeError(f"component not found: {component_id} (under {base})")
 
 

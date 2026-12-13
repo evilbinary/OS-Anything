@@ -111,7 +111,7 @@ def build(
 
     total_components = max(1, len(components))
     for index, (key, info) in enumerate(components.items()):
-        component_id = Path(info["source"]).name
+        component_id = spec.component_id_from_source(info["source"])
         report(5 + int(90 * index / total_components), f"构建 {component_id}")
         component = spec.load_component(root, component_id)
         implementations = component.get("implementations") or {}

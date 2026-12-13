@@ -119,7 +119,7 @@ components:
   syscall: syscall@0.1.0
   usercopy: usercopy@0.1.0
   posix: syscall-posix@0.1.0
-  vfs: vfs@0.1.0
+  vfs: services/vfs@0.1.0
   oafs: oafs@0.1.0
   block: virtio-blk@0.1.0
   fat32: fat32@0.1.0

@@ -46,7 +46,7 @@
 | interactive shell | 串口输入 | `help/ls/pwd/exit` 已通过 QEMU stdin 验证；`/ext2/interactive` 可跳过 boot script |
 | repeat spawn | interactive `hello` x2 | 3 次 spawn（boot + 2 interactive）均返回 42，PID/aspace 可回收 |
 | user files | `build.user_files` / `build.ext2_files` | 构建时把 `hello`、`sh`、`args`、`echo`、`cat`、`forktest`、`boot.sh` 写入 ext2，并生成 5 MiB `HUGE.BIN` 测试双间接块 |
-| user components | `components/user/` / `components/system/` | user 全部有 component.yml；system 为 console/clock/init/service/vfs-user |
+| user components | `components/user/` / `components/system/` | user 全部有 component.yml；system 为 console/clock/init/service/vfs |
 | block / virtio-blk | `sh out/raspi5-qemu/0.1.0/qemu/image/run-qemu.sh` | virtio-mmio modern block，196608 扇区；多次运行 `block counter` 持续递增，写盘持久化 |
 | usercopy / fault | `osa plan profiles/raspi5-qemu/system.yml` | 用户指针范围校验；已验证 PID 1 写坏指针只打印 `[pid 1] fault`（当前 demo 改为 init/worker） |
 | exception 接口 | `osa validate system/shared/abi/exception.v1.yml` | valid；AArch64 向量表/trap frame 已在 QEMU virt 跑通 |
@@ -192,7 +192,7 @@ python -m osa explain --json
 - `dup` 的文件 fd 共享 inode 但 offset 独立；`dup2` 跨类型目标仅支持 0–2 的 per-process 重定向。
 - `sh` 已支持 `help/echo/pwd/cd/ls/cat/stat/mkdir/rm/rmdir/touch/run/exec/pid/ps/poweroff/jobs/fg/stop/bg/exit`、`cmd1 | cmd2`（外部命令）、`cmd &` 后台作业、`<`/`>`/`2>` 重定向和管道阶段级重定向；没有通配符。
 - 管道是 512B 环形缓冲，空/满时阻塞进程并在对端操作后唤醒；无读端写入触发 SIGPIPE，有 handler 时投递并返回 EPIPE，否则终止写端。
-- `components/runtime/` 已收纳 `libuser`（core + backend/ipc/syscall/direct）；`components/user/` 收纳 `sh`、`args`、`fs-demo`、`echo`、`cat`、`forktest`、`sleep`；`components/system/` 收纳 console/clock/init/service/vfs-user；`libuser` 提供 `crt0.S`/`user.ld`。
+- `components/runtime/` 已收纳 `libuser`（core + backend/ipc/syscall/direct）；`components/user/` 收纳 `sh`、`args`、`fs-demo`、`echo`、`cat`、`forktest`、`sleep`；`components/system/` 收纳 console/clock/init/service/vfs；`libuser` 提供 `crt0.S`/`user.ld`。
 - `vfs` 是可写内存 ramfs（24 个节点、单文件 1 KiB），支持目录/per-process 路径 cwd+fd/O_CREAT/O_TRUNC/O_APPEND/O_EXCL/lseek/stat/readdir/rmdir；`oafs` 把整棵 VFS 树快照持久化到磁盘；`oafs2`、`fat32`、`ext2` 都是可写磁盘文件系统，分别挂到 `/mnt`、`/fat`、`/ext2`。
 - `ext2` 支持 direct/单级/双间接块和目录跨块增长（最多 12 个直接目录块）；还没有 triple indirect、部分截断和稀疏文件优化。
 - `fat32` 支持 8.3/LFN 创建和目录跨簇；LFN 当前按 ASCII 编码，非 ASCII 字符会显示为 `?`。

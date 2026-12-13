@@ -128,7 +128,7 @@ policy:
 build:
   reproducible: true
   embed_all_users: true
-  user_apps: [console, clock, init, { id: vfs, component: vfs-user }, worker, service, hello, shell]
+  user_apps: [console, clock, init, { id: vfs, component: system/vfs }, worker, service, hello, shell]
 
 bindings:
   vfs: ipc

@@ -50,7 +50,7 @@ def _symbols(elf: Path) -> set[str]:
 def _plan_components(plan: dict) -> set[str]:
     ids = set()
     for info in (plan.get("components") or {}).values():
-        ids.add(Path(info["source"]).name)
+        ids.add(spec.component_id_from_source(info["source"]))
     family_build = plan.get("family_build") or {}
     for key in ("boot", "runtime"):
         if family_build.get(key):

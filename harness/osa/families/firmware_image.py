@@ -441,7 +441,7 @@ def build(
 
     built = 0
     for key, info in (plan.get("components") or {}).items():
-        component_id = Path(info["source"]).name
+        component_id = spec.component_id_from_source(info["source"])
         component_path = root / info["source"]
         if not (component_path / "component.yml").is_file():
             component_path = spec.component_dir(root, component_id)
