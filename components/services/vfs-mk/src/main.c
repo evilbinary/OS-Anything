@@ -11,6 +11,7 @@
 #include "mk.h"
 #include "fs.h"
 #include "fs_ipc.h"
+#include "runtime_user.h"
 
 #define VFS_MAX_NODES 24
 #define VFS_FILE_MAX 512
@@ -36,8 +37,11 @@ typedef struct {
     int flags;
 } vfs_handle_t;
 
-static vfs_node_t g_nodes[VFS_MAX_NODES];
+static vfs_node_t *g_nodes;
 static vfs_handle_t g_handles[VFS_MAX_HANDLES];
+static unsigned char g_vfs_arena[16384];
+static oa_runtime_t g_vfs_runtime;
+static oa_runtime_table_t g_vfs_caps;
 
 static int str_eq(const char *a, const char *b) {
     while (*a && *a == *b) {
@@ -178,7 +182,7 @@ static void node_destroy(int node) {
 }
 
 static void fs_seed(void) {
-    memset(g_nodes, 0, sizeof(g_nodes));
+    memset(g_nodes, 0, sizeof(vfs_node_t) * VFS_MAX_NODES);
     memset(g_handles, 0, sizeof(g_handles));
     g_nodes[0].used = 1;
     g_nodes[0].type = FS_TYPE_DIR;
@@ -480,8 +484,33 @@ static void handle_request(mk_msg_t *msg) {
 }
 
 int main(void) {
+    if (runtime_user_init(&g_vfs_runtime, &g_vfs_caps,
+                          g_vfs_arena, sizeof(g_vfs_arena)) != OA_OK) {
+        mk_exit(1);
+    }
+
+    oa_iface_t mem_cap;
+    if (g_vfs_runtime.ops->get_cap(&g_vfs_runtime, OA_CAP_MEM, 0,
+                                   &mem_cap) != OA_OK) {
+        mk_exit(1);
+    }
+    const oa_mem_ops_t *mem = (const oa_mem_ops_t *)mem_cap.ops;
+    void *nodes = 0;
+    if (mem->alloc(mem_cap.ctx, sizeof(vfs_node_t) * VFS_MAX_NODES, 8,
+                   OA_ALLOC_ZERO, &nodes) != OA_OK) {
+        mk_exit(1);
+    }
+    g_nodes = (vfs_node_t *)nodes;
     fs_seed();
-    mk_console_puts("[vfs-mk] microkernel vfs online\n");
+
+    static const char online[] = "[vfs-mk] microkernel vfs online\n";
+    oa_iface_t log_cap;
+    if (g_vfs_runtime.ops->get_cap(&g_vfs_runtime, OA_CAP_LOG, 0,
+                                   &log_cap) == OA_OK) {
+        const oa_log_ops_t *log = (const oa_log_ops_t *)log_cap.ops;
+        log->write(log_cap.ctx, OA_LOG_INFO, (const oa_u8_t *)online,
+                   sizeof(online) - 1);
+    }
     mk_msg_t msg;
     for (;;) {
         if (mk_ipc_recv(MK_EP_VFS, &msg) < 0) {

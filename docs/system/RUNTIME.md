@@ -174,6 +174,9 @@ components/runtime/cap/             cap 句柄库
 components/runtime/runtime-core/    runtime base 容器
   include/runtime.h                 runtime / cap ops / cap ids
   src/runtime.c                     get_cap / count_cap / cap table
+components/runtime/runtime-user/   微内核用户态 runtime
+  include/runtime_user.h            初始化入口
+  src/runtime_user.c                arena mem / sync / time / log / fatal
 ```
 
 `oa_iface_t` 是可调用能力句柄；微内核安全 capability 仍使用

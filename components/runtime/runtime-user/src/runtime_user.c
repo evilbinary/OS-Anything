@@ -1,0 +1,199 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: Apache-2.0
+ * Date: 2026-12-13
+ */
+
+#include "runtime_user.h"
+#include "mk.h"
+
+typedef struct {
+    unsigned char *base;
+    oa_u64_t size;
+    oa_u64_t used;
+} runtime_user_arena_t;
+
+struct oa_lock {
+    volatile int locked;
+};
+
+static runtime_user_arena_t g_arena;
+
+static oa_u64_t user_align_up(oa_u64_t value, oa_u64_t align) {
+    if (align < 2) {
+        return value;
+    }
+    return (value + align - 1) & ~(align - 1);
+}
+
+static oa_status_t user_alloc(void *ctx, oa_u64_t size, oa_u64_t align,
+                              oa_u32_t flags, void **out) {
+    (void)ctx;
+    if (!out || size == 0) {
+        return OA_EINVAL;
+    }
+    if (align == 0) {
+        align = 8;
+    }
+    if ((align & (align - 1)) != 0) {
+        return OA_EINVAL;
+    }
+    oa_u64_t start = user_align_up(g_arena.used, align);
+    if (start > g_arena.size || size > g_arena.size - start) {
+        return OA_ENOMEM;
+    }
+    void *ptr = g_arena.base + start;
+    g_arena.used = start + size;
+    if ((flags & OA_ALLOC_ZERO) != 0) {
+        memset(ptr, 0, (unsigned long)size);
+    }
+    *out = ptr;
+    return OA_OK;
+}
+
+static void user_free(void *ctx, void *ptr) {
+    (void)ctx;
+    (void)ptr;
+}
+
+static oa_status_t user_lock_create(void *ctx, oa_u32_t kind,
+                                    oa_lock_t **out) {
+    (void)ctx;
+    if (!out || (kind != OA_LOCK_SPIN && kind != OA_LOCK_BLOCKING)) {
+        return OA_EINVAL;
+    }
+    void *ptr = 0;
+    oa_status_t rc = user_alloc(0, sizeof(oa_lock_t), 8,
+                                OA_ALLOC_ZERO, &ptr);
+    if (rc != OA_OK) {
+        return rc;
+    }
+    *out = (oa_lock_t *)ptr;
+    return OA_OK;
+}
+
+static void user_lock_destroy(void *ctx, oa_lock_t *lock) {
+    (void)ctx;
+    (void)lock;
+}
+
+static oa_status_t user_lock_acquire(void *ctx, oa_lock_t *lock) {
+    (void)ctx;
+    if (!lock) {
+        return OA_EINVAL;
+    }
+    while (__atomic_exchange_n(&lock->locked, 1, __ATOMIC_ACQUIRE) != 0) {
+    }
+    return OA_OK;
+}
+
+static oa_status_t user_lock_try(void *ctx, oa_lock_t *lock) {
+    (void)ctx;
+    if (!lock) {
+        return OA_EINVAL;
+    }
+    if (__atomic_exchange_n(&lock->locked, 1, __ATOMIC_ACQUIRE) != 0) {
+        return OA_EBUSY;
+    }
+    return OA_OK;
+}
+
+static void user_lock_release(void *ctx, oa_lock_t *lock) {
+    (void)ctx;
+    if (lock) {
+        __atomic_store_n(&lock->locked, 0, __ATOMIC_RELEASE);
+    }
+}
+
+static oa_u64_t user_now_ns(void *ctx) {
+    (void)ctx;
+    long ticks = mk_clock_rpc(MK_OP_CLOCK_GET, 0);
+    if (ticks < 0) {
+        return 0;
+    }
+    return (oa_u64_t)ticks * (1000000000ULL / MK_TIMER_HZ);
+}
+
+static void user_log(void *ctx, oa_u32_t level, const oa_u8_t *data,
+                     oa_u64_t len) {
+    (void)ctx;
+    (void)level;
+    if (data && len) {
+        mk_console_write((const char *)data, (unsigned long)len);
+    }
+}
+
+static void user_terminate(void *ctx, const oa_u8_t *msg, oa_u64_t len) {
+    (void)ctx;
+    if (msg && len) {
+        mk_console_write((const char *)msg, (unsigned long)len);
+    }
+    mk_exit(1);
+}
+
+static const oa_mem_ops_t g_user_mem_ops = {
+    .size = sizeof(oa_mem_ops_t),
+    .alloc = user_alloc,
+    .free = user_free,
+};
+
+static const oa_sync_ops_t g_user_sync_ops = {
+    .size = sizeof(oa_sync_ops_t),
+    .lock_create = user_lock_create,
+    .lock_destroy = user_lock_destroy,
+    .lock_acquire = user_lock_acquire,
+    .lock_try = user_lock_try,
+    .lock_release = user_lock_release,
+};
+
+static const oa_time_ops_t g_user_time_ops = {
+    .size = sizeof(oa_time_ops_t),
+    .now_ns = user_now_ns,
+};
+
+static const oa_log_ops_t g_user_log_ops = {
+    .size = sizeof(oa_log_ops_t),
+    .write = user_log,
+};
+
+static const oa_fatal_ops_t g_user_fatal_ops = {
+    .size = sizeof(oa_fatal_ops_t),
+    .terminate = user_terminate,
+};
+
+static oa_status_t user_add_cap(oa_runtime_t *rt, oa_u32_t id,
+                                const void *ops) {
+    oa_iface_t cap;
+    oa_status_t rc = cap_init(&cap, id, 1, OA_CAP_KIND_RUNTIME,
+                              OA_BINDING_DIRECT, ops, 0,
+                              OA_RIGHT_READ | OA_RIGHT_WRITE |
+                                  OA_RIGHT_EXEC | OA_RIGHT_CONTROL);
+    if (rc != OA_OK) {
+        return rc;
+    }
+    return runtime_add_cap(rt, &cap);
+}
+
+oa_status_t runtime_user_init(oa_runtime_t *rt, oa_runtime_table_t *table,
+                              void *arena, oa_u64_t arena_size) {
+    if (!rt || !table || !arena || arena_size == 0) {
+        return OA_EINVAL;
+    }
+    g_arena.base = (unsigned char *)arena;
+    g_arena.size = arena_size;
+    g_arena.used = 0;
+
+    oa_status_t rc = runtime_init(rt, table);
+    if (rc != OA_OK) {
+        return rc;
+    }
+    if ((rc = user_add_cap(rt, OA_CAP_MEM, &g_user_mem_ops)) != OA_OK ||
+        (rc = user_add_cap(rt, OA_CAP_SYNC, &g_user_sync_ops)) != OA_OK ||
+        (rc = user_add_cap(rt, OA_CAP_TIME, &g_user_time_ops)) != OA_OK ||
+        (rc = user_add_cap(rt, OA_CAP_LOG, &g_user_log_ops)) != OA_OK ||
+        (rc = user_add_cap(rt, OA_CAP_FATAL, &g_user_fatal_ops)) != OA_OK) {
+        return rc;
+    }
+    return OA_OK;
+}

@@ -570,6 +570,7 @@ void kernel_main(const oa_boot_info_t *boot) {
     ipc_grant(init_pid, MK_EP_SHELL);
     ipc_grant(vfs_pid, MK_EP_VFS);
     ipc_grant(vfs_pid, MK_EP_CONSOLE);
+    ipc_grant(vfs_pid, MK_EP_CLOCK);
     ipc_grant(worker_pid, MK_EP_CONSOLE);
     ipc_grant(shell_pid, MK_EP_CONSOLE);
     ipc_grant(shell_pid, MK_EP_CLOCK);

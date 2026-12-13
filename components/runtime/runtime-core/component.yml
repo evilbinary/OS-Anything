@@ -25,3 +25,7 @@ implementations:
   default:
     source: src/runtime.c
     description: 静态 cap 表 + get_cap/count_cap；具体 platform 由 runtime-kernel/user 注入
+    user:
+      include:
+        - include
+        - ../cap/include

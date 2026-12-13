@@ -24,6 +24,7 @@ shell / 其他 EL0 服务
        └─ mkuser client stub       # fs_ipc.h，IPC binding
             └─ MK_EP_VFS 端点
                  └─ vfs-mk       # ramfs 服务
+                      └─ runtime-user  # mem/sync/time/log/fatal caps
 ```
 
 `fs.v1` 的接口定义在 `system/shared/abi/fs.v1.yml`，ABI 固定为

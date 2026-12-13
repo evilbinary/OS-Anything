@@ -42,7 +42,7 @@ build:
   kind: firmware-image
   boot: boot-arm64-virt
   runtime: runtime-c
-  user_libs: [mkuser]
+  user_libs: [mkuser, cap, runtime-core, runtime-user]
   topology: combined
   binding: ipc
   delivery: service

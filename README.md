@@ -219,7 +219,7 @@ OS-Anything/
 ├─ components/
 │  ├─ kernel/               # kernel / kernel-posix / unikernel / microkernel / ipc / timer / cpu / cpu-arm64 / exception-arm64 / irq / pmm / mmu-arm64 / process / syscall / aspace-arm64 / usercopy
 │  ├─ boot/                 # boot-uefi / multiboot / uboot / opensbi / stm32 / arm64-virt
-│  ├─ runtime/              # runtime-c / loader-elf / cap / runtime-core / context-x86 / context-arm64 / ...
+│  ├─ runtime/              # runtime-c / loader-elf / cap / runtime-core / runtime-user / context-x86 / context-arm64 / ...
 │  ├─ core/                 # sched / paging（C + Rust，可教学）
 │  ├─ services/             # init / vfs / vfs-mk / net / ai / syscall-posix / syscall-mk / ... 共 29 个
 │  ├─ drivers/              # virtio-* / nvme / ahci / e1000 / gic-v2 / uart-pl011 / ... 共 21 个

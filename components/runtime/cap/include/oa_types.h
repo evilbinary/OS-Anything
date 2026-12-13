@@ -22,6 +22,7 @@ typedef int32_t oa_i32_t;
 #define OA_EPERM (-1)
 #define OA_ENOENT (-2)
 #define OA_ENOMEM (-12)
+#define OA_EBUSY (-16)
 #define OA_EINVAL (-22)
 #define OA_ENOTSUP (-95)
 
