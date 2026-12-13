@@ -33,10 +33,51 @@ static void msg_put_id(service_msg_t *msg, int first, const char *id) {
     dst[i] = 0;
 }
 
+static int word_to_int(unsigned long w, int *out) {
+    if (w > 0x7fffffffUL) {
+        return 0;
+    }
+    *out = (int)w;
+    return 1;
+}
+
+static int word_to_u32(unsigned long w, unsigned int *out) {
+    if (w > 0xffffffffUL) {
+        return 0;
+    }
+    *out = (unsigned int)w;
+    return 1;
+}
+
+static void reap_dead(service_server_t *srv) {
+    if (!srv->hooks.endpoint_owner) {
+        return;
+    }
+    service_registry_t *reg = &srv->svc->registry;
+    for (int i = 0; i < SERVICE_REGISTRY_MAX; i++) {
+        service_entry_t *entry = &reg->entries[i];
+        if (!entry->used || entry->binding != SERVICE_BINDING_IPC ||
+            entry->endpoint <= 0) {
+            continue;
+        }
+        int owner = srv->hooks.endpoint_owner(srv->hooks.ctx, entry->endpoint);
+        if (owner != entry->owner) {
+            service_registry_unregister(reg, entry->interface_id,
+                                        entry->owner);
+        }
+    }
+}
+
 static void handle_register(service_server_t *srv, service_msg_t *msg) {
     char interface_id[SERVICE_ID_MAX + 1];
-    int endpoint = (int)msg->words[0];
-    int version = (int)msg->words[1];
+    int endpoint = 0;
+    int version = 0;
+    if (!word_to_int(msg->words[0], &endpoint) ||
+        !word_to_int(msg->words[1], &version) ||
+        endpoint <= 0 || version <= 0) {
+        msg->code = -22;
+        return;
+    }
     msg_get_id(msg, 2, interface_id, sizeof(interface_id));
 
     if (!srv->hooks.endpoint_owner) {
@@ -68,8 +109,13 @@ static void handle_unregister(service_server_t *srv, service_msg_t *msg) {
 
 static void handle_cap_request(service_server_t *srv, service_msg_t *msg) {
     char interface_id[SERVICE_ID_MAX + 1];
-    int min_version = (int)msg->words[0];
-    unsigned int rights = (unsigned int)msg->words[1];
+    int min_version = 0;
+    unsigned int rights = 0;
+    if (!word_to_int(msg->words[0], &min_version) ||
+        !word_to_u32(msg->words[1], &rights)) {
+        msg->code = -22;
+        return;
+    }
     msg_get_id(msg, 2, interface_id, sizeof(interface_id));
 
     service_cap_handle_t cap;
@@ -107,7 +153,11 @@ static void handle_cap_revoke(service_server_t *srv, service_msg_t *msg) {
 }
 
 static void handle_list(service_server_t *srv, service_msg_t *msg) {
-    int index = (int)msg->words[0];
+    int index = 0;
+    if (!word_to_int(msg->words[0], &index)) {
+        msg->code = -22;
+        return;
+    }
     service_info_t info;
     msg->code = service_registry_list(&srv->svc->registry, index, &info);
     if (msg->code < 0) {
@@ -138,6 +188,7 @@ int service_server_dispatch(service_server_t *srv, service_msg_t *msg) {
         return -22;
     }
     msg->code = 0;
+    reap_dead(srv);
     switch (msg->label) {
     case SERVICE_OP_REGISTER:
         handle_register(srv, msg);

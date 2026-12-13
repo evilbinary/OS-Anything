@@ -726,6 +726,7 @@ service_server_dispatch(srv, msg):
   if srv == NULL or srv->svc == NULL or msg == NULL:
       return -22
   msg->code = 0
+  reap_dead(srv)        # endpoint owner 已消失的 entry 惰性回收
   switch msg->label:
     case REGISTER:     handle_register(srv, msg)
     case UNREGISTER:   handle_unregister(srv, msg)
@@ -949,7 +950,6 @@ mk_grant_hook(ctx, consumer, endpoint, rights):
 |---:|---|---|---|
 | 2 | `LIST` reply 缺 binding/rights/owner/state | 调用方信息不全 | v2 扩展 reply 或增加分页结构 |
 | 3 | 生命周期只有状态字段 | 无法 start/stop/restart | 独立 lifecycle ABI，不放注册表 |
-| 4 | owner 退出不自动清理 | 残留 entry 占满 8 条 | owner 退出时调用 unregister/revoke |
 | 5 | revoke 不传播 | 已 bind 的 iface 仍可调用 | cap broker + endpoint 回收 |
 | 6 | 无并发保护 | 多线程调用会破坏 registry | 约定串行或增加锁 |
 | 7 | wire word → int 无范围检查 | 超大值截断/实现定义 | 解码时检查范围 |
@@ -958,7 +958,8 @@ mk_grant_hook(ctx, consumer, endpoint, rights):
 | 10 | 无持久化 | service 重启后注册丢失 | 由 init/编排层重新注册 |
 
 已修复：超长 id 拒绝、`revoke` 支持非 RUNNING 条目、`bind` 失败不写半成品、
-`set_state` 校验状态值、wire `CAP_REQUEST` 支持 rights、`oa_service_open` 使用 `service_cap_bind`。
+`set_state` 校验状态值、wire `CAP_REQUEST` 支持 rights、`oa_service_open` 使用 `service_cap_bind`、
+`reap_dead` 按 endpoint owner 惰性清理已退出 provider。
 
 ## 16. 最小测试矩阵
 
@@ -986,6 +987,7 @@ mk_grant_hook(ctx, consumer, endpoint, rights):
 | wire REGISTER 冒用他人 endpoint | `-1` |
 | wire LIST 越界 | `-2` |
 | 未知 wire label | `-22` |
+| provider 退出后再次 dispatch | entry 被 `reap_dead` 回收 |
 | 成功 CAP_REQUEST 后 endpoint 已 grant | grant hook 被调用一次 |
 | wire reply 不含 ops/ctx | 只含 endpoint/version/rights/binding/state |
 | direct 模式调用 | 不进入 `service_server_dispatch` |
