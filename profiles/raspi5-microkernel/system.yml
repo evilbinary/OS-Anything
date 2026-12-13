@@ -135,6 +135,10 @@ components:
   intc: gic-v2@0.1.0
   timer: timer@0.1.0
   timerh: timer-arm-generic@0.1.0
+  vfs-core: services/vfs@0.1.0
+  oafs: oafs@0.1.0
+  fat32: fat32@0.1.0
+  ext2: ext2@0.1.0
   block: virtio-blk@0.1.0
 
 policy:

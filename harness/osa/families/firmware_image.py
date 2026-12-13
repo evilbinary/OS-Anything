@@ -252,11 +252,59 @@ def _resolve_providers(root: Path, system: dict) -> dict[str, str]:
     return providers
 
 
-def _resolve_user_app(root: Path, entry, providers: dict[str, str] | None = None) -> dict:
+def _provider_deps(
+    root: Path,
+    provider_id: str,
+    providers: dict[str, str],
+    arch: str | None,
+    sources: list[Path],
+    includes: list[Path],
+    seen: set[str],
+) -> None:
+    """Append a selected provider's user sources/includes and recurse."""
+    if provider_id in seen:
+        return
+    seen.add(provider_id)
+
+    provider = spec.load_component(root, provider_id)
+    impl = (provider.get("implementations") or {}).get("default")
+    if not impl:
+        return
+    provider_dir = spec.component_dir(root, provider_id)
+    arch_impl = (impl.get(arch) or {}) if arch else {}
+    user_impl = impl.get("user") or {}
+    if not user_impl:
+        return
+
+    role = str(provider.get("role") or "")
+    if role in ("service", "driver"):
+        source = user_impl.get("source")
+        if source:
+            sources.append(provider_dir / source)
+        sources.extend(provider_dir / src
+                       for src in user_impl.get("sources") or [])
+
+    for inc in (user_impl.get("include") or []):
+        includes.append(provider_dir / inc)
+    for inc in (arch_impl.get("include") or []):
+        includes.append(provider_dir / inc)
+    includes.extend(_default_include(provider_dir))
+
+    for interface_id in provider.get("requires") or []:
+        next_id = providers.get(str(interface_id))
+        if next_id:
+            _provider_deps(root, next_id, providers, arch, sources, includes,
+                           seen)
+
+
+def _resolve_user_app(root: Path, entry, providers: dict[str, str] | None = None,
+                      arch: str | None = None) -> dict:
     """Resolve a user app from a component id or a legacy source path.
 
     Preferred form is a component id (or {"id": alias, "component": id}).
     The C source then comes from the component manifest, not from the profile.
+    Required providers are resolved from the system profile and their user
+    sources/includes are appended recursively.
     """
     if isinstance(entry, str):
         app_id = entry
@@ -295,23 +343,14 @@ def _resolve_user_app(root: Path, entry, providers: dict[str, str] | None = None
             component_dir / inc
             for inc in (user_impl.get("include") or impl.get("include") or [])
         ]
+        seen: set[str] = set()
         for interface_id in component.get("requires") or []:
             provider_id = (providers or {}).get(str(interface_id))
-            if not provider_id:
-                continue
-            provider = spec.load_component(root, provider_id)
-            provider_impl = (provider.get("implementations") or {}).get("default")
-            if not provider_impl:
-                continue
-            provider_user = provider_impl.get("user") or {}
-            provider_dir = spec.component_dir(root, provider_id)
-            provider_source = provider_user.get("source")
-            if provider_source:
-                sources.append(provider_dir / provider_source)
-                sources.extend(provider_dir / src
-                               for src in provider_user.get("sources") or [])
-            includes.extend(provider_dir / inc
-                            for inc in provider_user.get("include") or [])
+            if provider_id:
+                _provider_deps(root, provider_id, providers or {}, arch,
+                               sources, includes, seen)
+        sources = _unique(sources)
+        includes = _unique(includes)
         if app_id is None:
             app_id = component_id
     if source:
@@ -558,6 +597,19 @@ def build(
     user_includes: list[Path] = [
         root / inc for inc in build_cfg.get("user_include") or []
     ]
+    runtime_id = (family.get("build") or {}).get("runtime") or "runtime-c"
+    try:
+        runtime = spec.load_component(root, runtime_id)
+        runtime_impl = (runtime.get("implementations") or {}).get(
+            implementation_name)
+        runtime_dir = spec.component_dir(root, runtime_id)
+        runtime_user = (runtime_impl or {}).get("runtime") or {}
+        for inc in (runtime_user.get("include")
+                    or (runtime_impl or {}).get("include") or []):
+            user_includes.append(runtime_dir / inc)
+        user_includes.extend(_default_include(runtime_dir))
+    except Exception:
+        pass
     user_crt0_path: Path | None = None
     user_ld_path: Path | None = None
     if build_cfg.get("user_crt0"):
@@ -621,7 +673,7 @@ def build(
     if raw_apps:
         try:
             providers = _resolve_providers(root, system)
-            user_specs = [_resolve_user_app(root, entry, providers)
+            user_specs = [_resolve_user_app(root, entry, providers, arch)
                           for entry in raw_apps]
         except Exception as exc:
             return _error(str(exc))

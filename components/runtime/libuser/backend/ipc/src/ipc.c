@@ -41,6 +41,14 @@ void *memset(void *dst, int c, unsigned long n) {
     return dst;
 }
 
+int strcmp(const char *a, const char *b) {
+    while (*a && *a == *b) {
+        a++;
+        b++;
+    }
+    return (unsigned char)*a - (unsigned char)*b;
+}
+
 long mk_syscall6(long nr, long a0, long a1, long a2, long a3, long a4,
                  long a5) {
     register long x0 asm("x0") = nr;

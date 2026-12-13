@@ -25,7 +25,8 @@ implementations:
   default:
     source: src/vfs.c
     sources: [src/vfs_backends.c, src/vfs_backend_fat32.c, src/vfs_backend_ext2.c, src/vfs_backend_oafs.c]
-    include:
-      - ../../runtime/runtime-core/include
     bindings: [direct]
     description: kernel direct VFS：节点 ops 分发、可写内存 ramfs、挂载 OA-FS/FAT32/ext2
+    user:
+      source: src/vfs.c
+      sources: [src/vfs_backends.c, src/vfs_backend_fat32.c, src/vfs_backend_ext2.c, src/vfs_backend_oafs.c]

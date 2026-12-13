@@ -37,6 +37,11 @@ interfaces:
   irq: irq.v1
   irq-controller: irq-controller.v1
   timer: timer.v1
+  vfs: vfs.v1
+  oafs: oafs.v1
+  oafs2: oafs2.v1
+  fat32: fat32.v1
+  ext2: ext2.v1
   block: block.v1
 
 toolchains: [aarch64-none-elf]
