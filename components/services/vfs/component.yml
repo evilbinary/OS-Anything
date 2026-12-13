@@ -24,7 +24,7 @@ architectures: [arm64]
 implementations:
   default:
     source: src/vfs.c
-    sources: [src/vfs_backends.c]
+    sources: [src/vfs_backends.c, src/vfs_backend_fat32.c, src/vfs_backend_ext2.c, src/vfs_backend_oafs.c]
     include:
       - ../../runtime/runtime-core/include
     bindings: [direct]

@@ -13,10 +13,6 @@
 
 #include "vfs.h"
 #include "vfs_internal.h"
-#include "oafs.h"
-#include "oafs2.h"
-#include "fat32.h"
-#include "ext2.h"
 #include "pmm.h"
 #include "string.h"
 
@@ -255,19 +251,6 @@ static const vfs_node_ops_t g_disk_node_ops = {
     .readdir = backend_readdir,
 };
 
-/* OA-FS persistence area. */
-int vfs_backend_store_init(void) {
-    return oafs_init();
-}
-
-long vfs_backend_store_load(void *buf, unsigned long len) {
-    return oafs_load(buf, len);
-}
-
-int vfs_backend_store_save(const void *buf, unsigned long len) {
-    return oafs_save(buf, len);
-}
-
 void vfs_page_retain(unsigned long pa) {
     pmm_retain_page(pa);
 }
@@ -276,150 +259,13 @@ void vfs_page_release(unsigned long pa) {
     pmm_release_page(pa);
 }
 
-/* OA-FS2 adapters. */
-static int oafs2_fs_root(void) {
-    return oafs2_lookup("/");
-}
-
-static int oafs2_fs_create_file(int parent, const char *name) {
-    int ino = -1;
-    int rc = oafs2_create_file(parent, name, &ino);
-    return rc < 0 ? rc : ino;
-}
-
-static int oafs2_fs_mkdir(int parent, const char *name) {
-    int ino = -1;
-    int rc = oafs2_mkdir(parent, name, &ino);
-    return rc < 0 ? rc : ino;
-}
-
-static long oafs2_fs_readdir(int node, unsigned long index,
-                             oa_vfs_dirent_t *out) {
-    oa_oafs2_dirent_t de;
-    long rc = oafs2_readdir(node, index, &de);
-    if (rc <= 0) {
-        return rc;
-    }
-    out->type = de.type;
-    fs_copy_name(out->name, de.name);
-    return 1;
-}
-
-static int oafs2_fs_stat(int node, oa_vfs_stat_t *out) {
-    oa_oafs2_stat_t st;
-    if (oafs2_stat(node, &st) != 0) {
-        return -5;
-    }
-    out->type = st.type;
-    out->size = st.size;
-    return 0;
-}
-
-static const vfs_fs_ops_t g_oafs2_fs_ops = {
-    .mount = oafs2_mount,
-    .root = oafs2_fs_root,
-    .lookup = oafs2_lookup,
-    .lookup_parent = oafs2_lookup_parent,
-    .read = oafs2_read,
-    .write = oafs2_write,
-    .truncate = oafs2_truncate,
-    .create_file = oafs2_fs_create_file,
-    .mkdir = oafs2_fs_mkdir,
-    .unlink = oafs2_unlink,
-    .rmdir = oafs2_rmdir,
-    .readdir = oafs2_fs_readdir,
-    .stat = oafs2_fs_stat,
-};
-
-/* FAT32 adapters. */
-static int fat32_fs_root(void) {
-    return fat32_lookup("/");
-}
-
-static long fat32_fs_readdir(int node, unsigned long index,
-                             oa_vfs_dirent_t *out) {
-    oa_fat32_dirent_t de;
-    long rc = fat32_readdir(node, index, &de);
-    if (rc <= 0) {
-        return rc;
-    }
-    out->type = de.type;
-    fs_copy_name(out->name, de.name);
-    return 1;
-}
-
-static int fat32_fs_stat(int node, oa_vfs_stat_t *out) {
-    oa_fat32_stat_t st;
-    if (fat32_stat(node, &st) != 0) {
-        return -5;
-    }
-    out->type = st.type;
-    out->size = st.size;
-    return 0;
-}
-
-static const vfs_fs_ops_t g_fat32_fs_ops = {
-    .mount = fat32_mount,
-    .root = fat32_fs_root,
-    .lookup = fat32_lookup,
-    .lookup_parent = fat32_lookup_parent,
-    .read = fat32_read,
-    .write = fat32_write,
-    .truncate = fat32_truncate,
-    .create_file = fat32_create_file,
-    .mkdir = fat32_mkdir,
-    .unlink = fat32_unlink,
-    .rmdir = fat32_rmdir,
-    .readdir = fat32_fs_readdir,
-    .stat = fat32_fs_stat,
-};
-
-/* ext2 adapters. */
-static int ext2_fs_root(void) {
-    return ext2_lookup("/");
-}
-
-static long ext2_fs_readdir(int node, unsigned long index,
-                            oa_vfs_dirent_t *out) {
-    oa_ext2_dirent_t de;
-    long rc = ext2_readdir(node, index, &de);
-    if (rc <= 0) {
-        return rc;
-    }
-    out->type = de.type;
-    fs_copy_name(out->name, de.name);
-    return 1;
-}
-
-static int ext2_fs_stat(int node, oa_vfs_stat_t *out) {
-    oa_ext2_stat_t st;
-    if (ext2_stat(node, &st) != 0) {
-        return -5;
-    }
-    out->type = st.type;
-    out->size = st.size;
-    return 0;
-}
-
-static const vfs_fs_ops_t g_ext2_fs_ops = {
-    .mount = ext2_mount,
-    .root = ext2_fs_root,
-    .lookup = ext2_lookup,
-    .lookup_parent = ext2_lookup_parent,
-    .read = ext2_read,
-    .write = ext2_write,
-    .truncate = ext2_truncate,
-    .create_file = ext2_create_file,
-    .mkdir = ext2_mkdir,
-    .unlink = ext2_unlink,
-    .rmdir = ext2_rmdir,
-    .readdir = ext2_fs_readdir,
-    .stat = ext2_fs_stat,
-};
-
 static vfs_mount_ctx_t g_oafs2_mount;
 static vfs_mount_ctx_t g_fat32_mount;
 static vfs_mount_ctx_t g_ext2_mount;
+
+extern const vfs_fs_ops_t g_vfs_oafs2_ops;
+extern const vfs_fs_ops_t g_vfs_fat32_ops;
+extern const vfs_fs_ops_t g_vfs_ext2_ops;
 
 static int backend_mount_one(const char *path, const vfs_fs_ops_t *fs,
                              int fs_id, vfs_mount_ctx_t *ctx) {
@@ -454,11 +300,11 @@ static int backend_mount_one(const char *path, const vfs_fs_ops_t *fs,
 
 int vfs_backend_mount_all(void) {
     int changed = 0;
-    changed |= backend_mount_one("/mnt", &g_oafs2_fs_ops,
+    changed |= backend_mount_one("/mnt", &g_vfs_oafs2_ops,
                                  OA_VFS_FS_OAFS2, &g_oafs2_mount);
-    changed |= backend_mount_one("/fat", &g_fat32_fs_ops, OA_VFS_FS_FAT32,
+    changed |= backend_mount_one("/fat", &g_vfs_fat32_ops, OA_VFS_FS_FAT32,
                                  &g_fat32_mount);
-    changed |= backend_mount_one("/ext2", &g_ext2_fs_ops, OA_VFS_FS_EXT2,
+    changed |= backend_mount_one("/ext2", &g_vfs_ext2_ops, OA_VFS_FS_EXT2,
                                  &g_ext2_mount);
     return changed ? 1 : 0;
 }
