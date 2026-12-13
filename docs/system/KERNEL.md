@@ -9,7 +9,7 @@
 > 当前可运行实现：ARM64 QEMU virt 的 `microkernel` + 独立 `ipc` 组件 +
 > EL0 console/clock/init/worker/shell，profile 见 `profiles/raspi5-microkernel/`。
 > 内核只做任务/地址空间/定时抢占，IPC 由 `ipc.v1` 的 provider 提供，后续可以替换；
-> 能力表是启动时写死的 bootstrap 策略；用户态驱动、能力派生/撤销和 SMP 仍在后续阶段。
+> 能力表是启动时写死的 bootstrap 策略；用户态驱动、能力派生/撤销仍在后续阶段；ARM64 QEMU 已完成 CPU0/CPU1 双核 bring-up 和跨核 IPC。
 
 ---
 
@@ -356,6 +356,8 @@ struct oa_msg {
 - 每 CPU 数据：当前线程、运行队列、IPI 状态。
 - IPI：reschedule、TLB shootdown、halt。
 - 锁：自旋锁 + 中断禁用；锁顺序文档化；开启 lockdep（调试构建）。
+
+当前 ARM64 QEMU 实现：PSCI HVC 启动 CPU1，CPU1 启用 MMU、GIC CPU 接口和独立 CNTP timer；per-CPU current/aspace，SVC/IRQ/缺页入口使用递归 BKL；microkernel 已让 console/clock/init 与 worker/shell 分居 CPU0/CPU1。跨核唤醒仍依赖 timer 轮询，IPI 唤醒、TLB shootdown 和 lockdep 还未实现。
 
 ---
 

@@ -40,6 +40,11 @@ typedef struct ipc_cap_entry {
 static ipc_endpoint_t g_endpoints[OA_IPC_MAX_ENDPOINTS];
 static ipc_cap_entry_t *g_caps;
 static ipc_cap_entry_t *g_free_caps;
+static void (*g_idle_hook)(void);
+
+void ipc_set_idle_hook(void (*fn)(void)) {
+    g_idle_hook = fn;
+}
 
 static ipc_cap_entry_t *find_caps(int pid) {
     for (ipc_cap_entry_t *entry = g_caps; entry; entry = entry->next) {
@@ -136,6 +141,9 @@ static long block_current(void) {
     process_block(pid, 0);
     int next = process_next_runnable(pid);
     if (next <= 0) {
+        if (g_idle_hook) {
+            g_idle_hook();
+        }
         process_wake(pid);
         return OA_IPC_EPIPE;
     }

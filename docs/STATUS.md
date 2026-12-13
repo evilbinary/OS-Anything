@@ -91,7 +91,7 @@
 | boot components | `osa validate components/boot/*/component.yml` | boot-uefi / multiboot / uboot / opensbi / stm32 / arm64-virt 全部 valid |
 | microkernel plan | `osa plan profiles/raspi5-microkernel/system.yml` | `microkernel` + 独立 `ipc` + 14 个内核/驱动组件，family build=`firmware-image`，wiring=ipc |
 | microkernel build | `osa compose profiles/raspi5-microkernel/system.yml --build` | ARM64 `firmware.elf`，嵌入 console/clock/init/worker/shell 五个 EL0 ELF，built 16 |
-| microkernel QEMU | `osa run --system raspi5-microkernel` | 24/24 断言；console 通过用户态 PL011 MMIO 驱动；shell 输入 help/echo/ticks/ps/spawn hello 自动验证，ps 显示进程名 |
+| microkernel QEMU | `osa run --system raspi5-microkernel` | 31/31 断言；QEMU `-smp 2`，console/clock/init 在 CPU0、worker/shell 在 CPU1；console 通过用户态 PL011 MMIO 驱动；shell 输入 help/echo/ticks/cpu/ps/spawn hello 自动验证，`cpu` 输出 1 |
 | unikernel plan | `osa compose profiles/learning-os-qemu/system.yml` | plan ok：sched + paging，target qemu |
 | unikernel build | 同上 `--build` | UEFI `BOOTX64.EFI`，built 2 |
 | unikernel QEMU | `sh image/run-qemu.sh` | sched + paging metrics 从串口输出 |
@@ -157,9 +157,10 @@ python -m osa explain --json
 - **serial / syscall**：`uart-pl011` 提供 `serial.v1` 输入/输出；`syscall` 组件提供 SVC 分发表
 - **shell / exec**：`components/user/sh` 作为 PID 1 启动，执行 `/ext2/boot.sh`，可按名字从 `/ext2` 加载程序并传参；支持 `cmd1 | cmd2` 管道、`cmd &` 后台作业、`jobs`/`fg`/`stop`/`bg`、`<`/`>`/`2>` 重定向；`/ext2/interactive` 存在时进入交互 `oa>` shell
 - **user components**：`components/user/userlib` 提供 EL0 syscall/libc 与 `crt0.S`/`user.ld`；`sh`、`args`、`hello`、`echo`、`cat`、`forktest`、`sleep`、`xiaoai` 是用户态 app 组件；`mkuser` + `mk-console` / `mk-clock` / `mk-init` / `mk-worker` / `mk-hello` / `mk-shell` 是微内核 IPC 用户态服务、客户端和交互 shell
-- **microkernel（ARM64 QEMU）**：`microkernel` 只保留 EL0 任务、地址空间和定时抢占，IPC 由独立 `ipc` 组件提供；console/clock/init/worker/shell 是独立用户态任务，通过 `ipc.v1` 的 call/recv/reply 组合；shell 提供 `help/echo/ticks/sleep/ps/exit`，`osa run --system raspi5-microkernel` 在 QEMU virt 上断言 18 条串口输出
+- **microkernel（ARM64 QEMU）**：`microkernel` 只保留 EL0 任务、地址空间和定时抢占，IPC 由独立 `ipc` 组件提供；console/clock/init/worker/shell 是独立用户态任务，通过 `ipc.v1` 的 call/recv/reply 组合；QEMU `-smp 2` 下 CPU0 跑 console/clock/init，CPU1 跑 worker/shell，跨核 IPC 由递归 BKL 串行化；shell 提供 `help/echo/ticks/cpu/sleep/ps/spawn/exit`，`osa run --system raspi5-microkernel` 断言 31 条串口输出
 - **xiaoai-lx04**：小爱触屏音箱 LX04 风格系统；`osa run --system xiaoai-lx04` 在 QEMU virt 上跑语音助手 demo，启动计数写入 `/ext2/xiaoai.state`，断言 19 条串口输出
-- **SMP（阶段 3b）**：QEMU virt `-smp 2`，CPU0 通过 PSCI HVC 启动 CPU1；CPU1 使用独立 16 KiB 栈、初始化 GIC CPU 接口、处理 SGI/IPI、运行独立 CNTP/PPI 30 定时器；新增 ARM64 spinlock 原语并通过 CPU0/CPU1 互斥计数测试；用户调度仍在 CPU0
+- **SMP（kernel-posix）**：QEMU virt `-smp 2`，CPU0 通过 PSCI HVC 启动 CPU1；CPU1 使用独立 16 KiB 栈、初始化 GIC CPU 接口、处理 SGI/IPI、运行独立 CNTP/PPI 30 定时器；按 CPU 维护 current/aspace，SVC/IRQ/缺页使用递归 BKL，affinity 后台作业可在 CPU1 运行
+- **SMP（microkernel）**：同一套 CPU1 启动/MMU/BKL 机制接入微内核；CPU0 运行 console/clock/init，CPU1 运行 worker/shell，跨核 IPC、`spawn` 和任务退出均验证通过
 - **aspace / posix / vfs / oafs**：`aspace-arm64` 已实现 per-process TTBR0 + 按需加载的 4 KiB 代码页 + W^X + 按需分页的 4 KiB 栈/数据/mmap 页 + mmap VA 保留/复用/mprotect/文件映射（只读按需缺页/私有 COW/SHARED 写回/msync）+ 页级 COW；用户 `.data/.bss` 位于数据块；`posix-core` 已实现 `open/read/close/write/lseek/mkdir/unlink/rmdir/stat/fstat/getdents/chdir/getcwd/wait/wait_nohang/mmap/munmap/mprotect/msync/kill/sigaction/sigreturn/sigprocmask/dup/dup2/getpid/spawn/execve/pipe/fork/exit`；`vfs` 是可写 ramfs 树（per-process 路径 cwd/fd、目录、相对路径、O_CREAT/O_TRUNC/O_APPEND、seek/stat/fstat/readdir/rmdir、跨进程 `vfs_dup`、32 页文件页缓存）；`oafs` 把 VFS 快照持久化到 `disk.img`，可写 OA-FS v2 挂到 `/mnt`，可写 FAT32 挂到 `/fat`，可写 ext2 挂到 `/ext2`；`usercopy` 校验用户指针，EL0 fault 只杀当前进程
 - **DTS/DTB 入口**：`osa dts <file> --json` 提取 model / compatible / chosen / aliases / memory / cpus / devices；`--check-platform` 对照现有 `platform.yml`，`--emit-platform --base` 生成/刷新平台（写盘前按 platform schema 校验）
 - **RK3568 真机 bring-up**：`osa run --system rk3568-z96a` 构建 `firmware.bin`（`boot-rk3568` + UART2 + GICv3 + timer PPI 27 + eMMC SDHCI），通过 U-Boot `loady 0x40000000` + `go` 启动；尚未做真机串口验证
@@ -170,13 +171,14 @@ python -m osa explain --json
 
 - `compose --build` 产出的是 **sim bundle** + `sim.exe` 单入口 dispatcher，还不是单地址空间链接。
 - `family.build.kind=boot-image` 已支持 unikernel（UEFI combined）；monolithic 还没实现。
-- `microkernel` 已在 ARM64 QEMU virt 跑通最小闭环：`microkernel`（任务/地址空间/抢占）+ 独立 `ipc` 组件 + EL0 console/clock/init/worker/shell。console 已改为用户态 PL011 MMIO 驱动（由内核映射 0x48600000），shell 输入经 console IPC，shell 的 `spawn hello` 会调用内核从嵌入式 ELF 动态创建任务；用户态 IRQ 通知、能力派生/撤销、共享内存、多消息队列和多核 SMP 还没实现；`ipc.v1` 已可替换实现。
+- `microkernel` 已在 ARM64 QEMU virt 跑通最小闭环：`microkernel`（任务/地址空间/抢占）+ 独立 `ipc` 组件 + EL0 console/clock/init/worker/shell。console 已改为用户态 PL011 MMIO 驱动（由内核映射 0x48600000），shell 输入经 console IPC，shell 的 `spawn hello` 会调用内核从嵌入式 ELF 动态创建任务；SMP 已支持 CPU0/CPU1 分工，但用户态 IRQ 通知、能力派生/撤销、共享内存、多消息队列、跨核 IPI 唤醒还没实现；`ipc.v1` 已可替换实现。
 - 7 个 planned family（monolithic/exokernel/rtos/multikernel/hypervisor/wasm/distributed）只有契约；`vm-image`/`wasm-bundle`/`cluster-bundle` 还是占位。
 - `firmware-image` 已实现 ARM64 QEMU virt；STM32 仍然只有契约，`arm-none-eabi-gcc` 未安装。
 - `timer.v1` 核心已在 host 和 ARM64 QEMU 上验证；ARM generic timer 的 PPI 30 中断已接通，PIT / RISC-V timer 还没实现。
 - `raspi5-qemu` 跑在 QEMU `virt,gic-version=2` 上；QEMU 没有 raspi5 机器模型，真实 Pi 5 还没验证。
 - 中断路径目前只支持 GICv2；GICv3 / PLIC / APIC 还没实现。
 - SMP 阶段 3c-3：CPU1 启用 MMU 后参与用户进程调度；新增 per-CPU aspace current、进程运行 CPU 标记、`process_set_affinity`/`posix_setaffinity`。默认进程只在 CPU0，shell 后台作业（`cmd &`）pin 到 CPU1，CPU1 timer 从 `process_next_runnable` 选 pinned 进程并完成用户态执行、退出和 idle 回收；`sleep 4 &` 在 CPU1 上输出 `sleep cpu 1`。
+- microkernel SMP：CPU0 运行 console/clock/init，CPU1 运行 worker/shell；`ipc` 增加 idle hook，阻塞任务所在 CPU 没有可运行任务时进入 WFI，跨核 IPC 由递归 BKL 串行化；跨核唤醒仍靠 100 Hz timer 轮询，还没有 IPI。
 - `cpu.v1` 目前由 `cpu`（arm64）和兼容入口 `cpu-arm64` 提供；riscv64/x86_64/arm 实现还是 planned。
 - `mmu-arm64` 负责内核 identity mapping 和 MMU 使能；用户地址空间由 `aspace-arm64` 的 per-process TTBR0 管理。
 - `pmm` 现在接收 boot/kernel 归一化的 `oa_mem_map_t`：DTB/UEFI/默认配置由 boot 负责，PMM 不解析 DTB/ACPI；内核镜像和 DTB 作为 `OA_MEM_RESERVED` 区域加入 map，PMM 自动选择空闲页放 bitmap/refcount。

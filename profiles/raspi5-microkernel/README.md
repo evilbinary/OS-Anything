@@ -1,6 +1,6 @@
 # raspi5-microkernel
 
-在 `raspi5-qemu` 平台上运行的最小 ARM64 微内核。它和 `raspi5-qemu` 共用平台、UART、GICv2、timer 和 QEMU virt 启动链，但 family 是 `microkernel`，控制台/时钟/init/shell 都在 EL0。
+在 `raspi5-qemu` 平台上运行的最小 ARM64 微内核。它和 `raspi5-qemu` 共用平台、UART、GICv2、timer 和 QEMU virt 启动链，但 family 是 `microkernel`，控制台/时钟/init/shell 都在 EL0。QEMU 以 `-smp 2` 启动：console/clock/init 在 CPU0，worker/shell pin 在 CPU1，跨核 IPC 通过共享端点完成。
 
 ## 跑起来
 
@@ -26,6 +26,7 @@ shell 支持：
 help
 echo <text>
 ticks
+cpu
 sleep <ms>
 ps
 spawn hello
@@ -33,7 +34,7 @@ exit
 ```
 
 `osa run --system raspi5-microkernel` 会自动向串口输入
-`help / echo shell input ok / ticks / ps / spawn hello`，并断言对应的
+`help / echo shell input ok / ticks / cpu / ps / spawn hello`，并断言对应的
 shell 输出和动态创建任务的输出。
 
 产物：
@@ -53,7 +54,12 @@ out/raspi5-microkernel/0.1.0/qemu/image/run-qemu.sh
 [oa] microkernel: task init pid=3
 [oa] microkernel: task worker pid=4
 [oa] microkernel: task shell pid=5
+[oa] mk smp mmu ok
+[oa] mk smp gic ok
+[oa] mk smp cpu1 ready
+[oa] mk smp cpu1 id 1
 [oa] microkernel: ipc ready, entering user mode
+[oa] mk smp user cpu1
 [console] microkernel console online
 [clock] microkernel clock online
 [init] microkernel service manager
@@ -67,7 +73,7 @@ out/raspi5-microkernel/0.1.0/qemu/image/run-qemu.sh
 [init] starting shell
 [oa] task exit pid=3 code=0
 [shell] microkernel shell
-[shell] commands: help, echo, ticks, sleep, ps, exit
+[shell] commands: help, echo, ticks, cpu, sleep, ps, spawn, exit
 [shell] echo: microkernel shell
 [shell] ticks: 16
 [shell] ps:
@@ -78,26 +84,30 @@ pid=5 name=shell state=runnable
 oa>
 ```
 
+交互输入 `cpu` 会输出 `[shell] cpu: 1`，说明 shell 运行在 CPU1。
+
 ## 结构
 
 ```text
-microkernel (EL1)
+microkernel (EL1, CPU0 + CPU1)
   ├─ 任务/地址空间：process + aspace-arm64 + loader-elf
-  ├─ 定时抢占：timer + timer-arm-generic + gic-v2
+  ├─ 定时抢占：timer + timer-arm-generic + gic-v2（CPU0/CPU1 各自 PPI 30）
+  ├─ 同步：recursive BKL 串行化 SVC/IRQ/IPC/进程表
   ├─ IPC：独立的 ipc 组件（ipc.v1）
   └─ 启动 5 个 EL0 任务
-       ├─ console  端点 1，拥有 UART MMIO 页（0x48600000 -> 0x09000000）
-       ├─ clock    端点 2，拥有 clock_get 能力
-       ├─ init     持有 console/clock/shell 能力，发起 IPC
-       ├─ worker   持有 console 能力，独立客户端
-       └─ shell    端点 3，持有 console/clock 能力，交互式命令行
+       ├─ console  端点 1，拥有 UART MMIO 页（0x48600000 -> 0x09000000），CPU0
+       ├─ clock    端点 2，拥有 clock_get 能力，CPU0
+       ├─ init     持有 console/clock/shell 能力，发起 IPC，CPU0
+       ├─ worker   持有 console 能力，独立客户端，CPU1
+       └─ shell    端点 3，持有 console/clock 能力，交互式命令行，CPU1
 ```
 
 内核只保留：
 
 - EL0 任务与内核栈、trap frame
-- per-process TTBR0 地址空间
-- timer IRQ 抢占和 round-robin 切换
+- per-CPU `current` / aspace current 和进程运行 CPU 标记
+- CPU1 PSCI 启动、独立栈、MMU、GIC CPU 接口和 CNTP timer
+- timer IRQ 抢占和 round-robin 切换；SVC/IRQ 入口用递归 BKL
 - 启动时把 5 个嵌入式 ELF 加载进独立地址空间
 
 `ipc` 是独立组件：
@@ -114,25 +124,26 @@ microkernel (EL1)
 - `mk-clock`：提供 tick 查询和 sleep
 - `mk-init`：服务编排 demo，最后通过 IPC 启动 shell
 - `mk-worker`：独立客户端任务
-- `mk-shell`：交互 shell，支持 `help/echo/ticks/sleep/ps/exit`；输入通过 console IPC 读取
+- `mk-shell`：交互 shell，支持 `help/echo/ticks/cpu/sleep/ps/spawn/exit`；输入通过 console IPC 读取；`cpu` 在 CPU1 上输出 `1`
 
 ## 能力边界
 
 v0.1 是 bring-up 版本，能力表是内核启动时写死的 bootstrap 策略：
 
-| 任务 | 能力 |
-|---|---|
-| console | UART MMIO 页、console 端点 |
-| clock | clock_get、clock 端点、console 端点（用于启动日志） |
-| init | console + clock + shell 端点 |
-| worker | console 端点 |
-| shell | console + clock + shell 端点 |
+| 任务 | 能力 | CPU |
+|---|---|---|
+| console | UART MMIO 页、console 端点 | CPU0 |
+| clock | clock_get、clock 端点、console 端点（用于启动日志） | CPU0 |
+| init | console + clock + shell 端点 | CPU0 |
+| worker | console 端点 | CPU1 |
+| shell | console + clock + shell 端点 | CPU1 |
 
 还没有实现的能力：
 
-- 用户态驱动通过 MMIO/IRQ 能力访问真实设备（console 仍走内核 debug syscall）
+- 用户态 IRQ 能力：console 仍轮询 PL011 RX FIFO，还没有 IRQ notification
 - 能力派生/撤销、共享内存、异步 notification
 - 多端点队列、优先级继承
-- 多核 SMP、用户态 elf 动态加载
+- 跨核唤醒仍依赖 100 Hz timer 轮询，还没有 IPI 唤醒
+- 用户态 ELF 动态加载（当前只 spawn 嵌入式镜像）
 
-这些是后续 microkernel 阶段，不阻塞当前“内核 + 用户态服务 + IPC”的闭环。
+这些是后续 microkernel 阶段，不阻塞当前“内核 + 用户态服务 + IPC + 双核”的闭环。
