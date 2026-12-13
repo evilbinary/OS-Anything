@@ -6,6 +6,7 @@
  */
 
 #include "vfs.h"
+#include "runtime.h"
 #include "oafs.h"
 #include "oafs2.h"
 #include "fat32.h"
@@ -61,6 +62,10 @@ typedef struct oa_vfs_proc {
 #define OA_VFS_FS_EXT2 3
 #define OA_VFS_MOUNT_MAX 4
 
+static oa_runtime_t *g_rt;
+static const oa_mem_ops_t *g_mem_ops;
+static void *g_mem_ctx;
+
 static oa_vfs_node_t g_nodes[OA_VFS_MAX_NODES];
 static oa_vfs_proc_t *g_procs[OA_VFS_PID_BUCKETS];
 static oa_vfs_snapshot_t g_snapshot;
@@ -79,7 +84,16 @@ static oa_vfs_proc_t *vfs_proc(int pid, int create) {
     if (!create) {
         return 0;
     }
-    oa_vfs_proc_t *p = pmm_alloc();
+    void *mem = 0;
+    if (g_mem_ops) {
+        if (g_mem_ops->alloc(g_mem_ctx, 4096, 4096, OA_ALLOC_ZERO, &mem) !=
+            OA_OK) {
+            return 0;
+        }
+    } else {
+        mem = pmm_alloc();
+    }
+    oa_vfs_proc_t *p = (oa_vfs_proc_t *)mem;
     if (!p) {
         return 0;
     }
@@ -590,6 +604,17 @@ static void vfs_persist(void) {
 }
 
 int vfs_init(void) {
+    g_rt = runtime_default();
+    g_mem_ops = 0;
+    g_mem_ctx = 0;
+    if (g_rt && g_rt->ops && g_rt->ops->get_cap) {
+        oa_iface_t cap;
+        if (g_rt->ops->get_cap(g_rt, OA_CAP_MEM, 0, &cap) == OA_OK) {
+            g_mem_ops = (const oa_mem_ops_t *)cap.ops;
+            g_mem_ctx = cap.ctx;
+        }
+    }
+
     memset(g_nodes, 0, sizeof(g_nodes));
     memset(g_procs, 0, sizeof(g_procs));
 

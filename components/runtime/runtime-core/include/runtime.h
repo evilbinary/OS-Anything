@@ -106,5 +106,7 @@ typedef struct {
 
 oa_status_t runtime_init(oa_runtime_t *rt, oa_runtime_table_t *table);
 oa_status_t runtime_add_cap(oa_runtime_t *rt, const oa_iface_t *cap);
+oa_status_t runtime_register_default(oa_runtime_t *rt);
+oa_runtime_t *runtime_default(void);
 
 #endif

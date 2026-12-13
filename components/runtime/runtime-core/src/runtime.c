@@ -7,6 +7,8 @@
 
 #include "runtime.h"
 
+static oa_runtime_t *g_runtime_default;
+
 static oa_status_t runtime_get_cap(oa_runtime_t *rt, oa_u32_t id,
                                    oa_u32_t index, oa_iface_t *out) {
     if (!rt || !out) {
@@ -62,7 +64,22 @@ oa_status_t runtime_init(oa_runtime_t *rt, oa_runtime_table_t *table) {
     rt->ops = &g_runtime_core_ops;
     rt->ctx = table;
     rt->caps = 0;
+    if (!g_runtime_default) {
+        g_runtime_default = rt;
+    }
     return OA_OK;
+}
+
+oa_status_t runtime_register_default(oa_runtime_t *rt) {
+    if (!rt || !rt->ops) {
+        return OA_EINVAL;
+    }
+    g_runtime_default = rt;
+    return OA_OK;
+}
+
+oa_runtime_t *runtime_default(void) {
+    return g_runtime_default;
 }
 
 oa_status_t runtime_add_cap(oa_runtime_t *rt, const oa_iface_t *cap) {

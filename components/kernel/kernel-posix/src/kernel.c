@@ -24,6 +24,7 @@
 #include "usercopy.h"
 #include "kernel.h"
 #include "spinlock.h"
+#include "runtime_kernel.h"
 
 #define OA_USER_STACK_TOP 0x48400000UL
 #define OA_EXEC_BUF_SIZE (256UL * 1024UL)
@@ -912,6 +913,9 @@ void *irq_entry(void *frame) {
     return frame;
 }
 
+static oa_runtime_t g_kernel_runtime;
+static oa_runtime_table_t g_kernel_runtime_caps;
+
 void kernel_main(const oa_boot_info_t *boot) {
     serial_init();
     serial_puts("[oa] kernel-posix\n");
@@ -1004,6 +1008,11 @@ void kernel_main(const oa_boot_info_t *boot) {
     serial_puts("[oa] processes=");
     serial_putu((unsigned long long)process_count());
     serial_putc('\n');
+
+    if (runtime_kernel_init(&g_kernel_runtime, &g_kernel_runtime_caps) != OA_OK) {
+        serial_puts("[oa] runtime_kernel_init failed\n");
+        cpu_halt();
+    }
 
     if (syscall_init() != 0) {
         serial_puts("[oa] syscall_init failed\n");

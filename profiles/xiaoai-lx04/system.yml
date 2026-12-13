@@ -67,6 +67,9 @@ components:
   usercopy: usercopy@0.1.0
   posix: syscall-posix@0.1.0
   vfs: services/vfs@0.1.0
+  cap: cap@0.1.0
+  runtimecore: runtime-core@0.1.0
+  runtimekernel: runtime-kernel@0.1.0
   oafs: oafs@0.1.0
   block: virtio-blk@0.1.0
   fat32: fat32@0.1.0

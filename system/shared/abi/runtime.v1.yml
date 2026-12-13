@@ -42,6 +42,18 @@ methods:
     output: u32
     side_effects: none
 
+  - name: runtime_register_default
+    summary: 注册进程/内核的默认 runtime，供 VFS 等组件使用。
+    inputs:
+      - { name: rt, type: "oa_runtime_t *" }
+    output: status
+    errors: [OA_EINVAL]
+
+  - name: runtime_default
+    summary: 返回默认 runtime；没有注册时返回 NULL。
+    inputs: []
+    output: "oa_runtime_t *"
+
 compatibility:
   abi: function-call
   languages: [c, rust, cpp, zig]

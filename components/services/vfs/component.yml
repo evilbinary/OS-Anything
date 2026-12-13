@@ -24,5 +24,7 @@ architectures: [arm64]
 implementations:
   default:
     source: src/vfs.c
+    include:
+      - ../../runtime/runtime-core/include
     bindings: [direct]
     description: kernel direct VFS：可写内存 ramfs、挂载 OA-FS/FAT32/ext2

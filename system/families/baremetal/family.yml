@@ -27,6 +27,8 @@ interfaces:
   process: process.v1
   syscall: syscall.v1
   usercopy: usercopy.v1
+  runtime: runtime.v1
+  cap: cap.v1
   posix: posix.v1
   vfs: vfs.v1
   oafs: oafs.v1
