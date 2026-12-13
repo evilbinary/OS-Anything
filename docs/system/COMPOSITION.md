@@ -20,9 +20,9 @@
 | runtime-kernel | kernel 态 runtime cap |
 | runtime-user | user 态 runtime cap |
 | Cap Provider | 提供 runtime/service/device cap |
-| Service Manager | 注册、发现、绑定、生命周期 |
+| Service | 注册、发现、绑定、生命周期 |
 | Cap Broker | security cap 的 grant/derive/revoke |
-| Provider Component | 提供接口实现，例如 vfs-mk |
+| Provider Component | 提供接口实现，例如 vfs-ramfs |
 | Consumer Component | 使用接口，例如 shell |
 | Kernel IPC | endpoint 消息、阻塞/唤醒 |
 
@@ -34,29 +34,34 @@ sequenceDiagram
     participant FW as Boot/Firmware
     participant SK as Family Skeleton
     participant RT as runtime-kernel
-    participant SM as Service Manager
-    participant P as Provider (vfs-mk)
+    participant SM as Service
+    participant P as Provider (vfs-ramfs)
+    participant U as userlib
     participant C as Consumer (shell)
 
     FW->>SK: boot
     SK->>RT: runtime_init
     RT->>RT: register mem/sync/time/log caps
-    SK->>SM: start service manager
+    SK->>SM: start Service
     SM->>P: create and start
     P->>SM: register fs.v1 endpoint
     SM->>C: create and start
-    C->>SM: require fs.v1
+    C->>U: service_cap_request(fs.v1)
+    U->>SM: lookup + cap request
     SM->>SM: choose binding = ipc
-    SM-->>C: grant cap(stub_ops, endpoint)
+    SM->>SM: cap-broker grant(endpoint, rights)
+    SM-->>U: cap descriptor(binding, endpoint, rights)
+    U->>U: cap_bind -> oa_iface_t(stub_ops, endpoint)
+    U-->>C: oa_iface_t(ops)
     Note over C,P: data path does not go through SM
 ```
 
 关键点：
 
-- Service Manager 只在控制平面。
+- Service 只在控制平面。
 - Provider 注册的是接口和 endpoint，不是全局函数指针。
 - Consumer 获得的是已经绑定好的 cap。
-- 数据调用不经过 Service Manager。
+- 数据调用不经过 Service。
 
 ## 3. 目标模型：direct binding
 
@@ -64,12 +69,17 @@ sequenceDiagram
 sequenceDiagram
     autonumber
     participant C as Consumer
-    participant SM as Service Manager
+    participant U as userlib
+    participant SM as Service
     participant P as Provider
 
-    C->>SM: require fs.v1
+    C->>U: service_cap_request(fs.v1)
+    U->>SM: lookup + cap request
     SM->>SM: choose binding = direct
-    SM-->>C: cap(real_ops, provider_ctx)
+    SM->>SM: cap-broker grant(rights)
+    SM-->>U: cap descriptor(binding=direct, rights)
+    U->>U: cap_bind -> oa_iface_t(real_ops, provider_ctx)
+    U-->>C: oa_iface_t(ops)
     C->>P: fs->open(ctx, path, flags)
     P-->>C: result
 ```
@@ -79,7 +89,8 @@ sequenceDiagram
 - 同地址空间、可信组件
 - 没有 IPC
 - 没有内核参与
-- cap 的 `ops` 是真实实现
+- `ops` 是真实实现
+- direct 的 `ops/ctx` 只在同地址空间有效
 
 ## 4. 目标模型：IPC binding
 
@@ -87,26 +98,32 @@ sequenceDiagram
 sequenceDiagram
     autonumber
     participant C as Consumer
-    participant SM as Service Manager
-    participant ST as Client Stub
+    participant U as userlib
+    participant SM as Service
     participant K as Kernel IPC
     participant P as Provider
 
-    C->>SM: require fs.v1
-    SM-->>C: cap(stub_ops, endpoint)
-    C->>ST: fs->open(ctx, path, flags)
-    ST->>K: ipc_call(endpoint, msg)
+    C->>U: service_cap_request(fs.v1)
+    U->>SM: lookup + cap request
+    SM->>SM: choose binding = ipc
+    SM->>SM: cap-broker grant(endpoint, rights)
+    SM-->>U: cap descriptor(binding=ipc, endpoint, rights)
+    U->>U: cap_bind -> oa_iface_t(stub_ops, endpoint)
+    U-->>C: oa_iface_t(ops)
+    C->>U: fs->open(ctx, path, flags)
+    U->>K: ipc_call(endpoint, msg)
     K->>P: deliver msg
     P->>P: fs_open()
     P-->>K: ipc_reply(msg)
-    K-->>ST: reply
-    ST-->>C: result
+    K-->>U: reply
+    U-->>C: result
 ```
 
 特点：
 
 - Consumer 仍然只调用 `fs->open`
-- `ops` 是本地 stub
+- service 只返回 descriptor，不返回 provider ops
+- userlib 在本地选择 stub ops
 - binding 在 cap 构造时确定
 - Consumer 不判断自己用的是 direct 还是 IPC
 
@@ -158,14 +175,17 @@ sequenceDiagram
 sequenceDiagram
     autonumber
     participant C as Component
-    participant SM as Service Manager
+    participant U as userlib
+    participant SM as Service
     participant P as Provider
 
-    C->>SM: lookup(fs.v1, version)
-    SM->>P: query endpoint
-    P-->>SM: endpoint / provider info
-    SM->>SM: build cap(stub_ops, endpoint)
-    SM-->>C: oa_iface_t
+    C->>U: service_cap_request(fs.v1, version, rights)
+    U->>SM: lookup + cap request
+    SM->>SM: lookup provider + choose binding
+    SM->>SM: cap-broker grant(endpoint, rights)
+    SM-->>U: cap descriptor(binding, endpoint, rights)
+    U->>U: cap_bind -> oa_iface_t(stub_ops, endpoint)
+    U-->>C: oa_iface_t(ops)
 ```
 
 ### 跨进程 cap 转移
@@ -191,10 +211,10 @@ sequenceDiagram
 - 接收方 runtime 构造本地 stub
 - revoke 后旧 cap 失效
 
-## 7. 当前微内核：静态启动与授权
+## 7. 当前微内核：启动、注册与授权
 
-当前 `raspi5-microkernel` 还没有 service-manager，也没有动态 cap broker。  
-kernel 在启动时直接创建任务、端点和授权。
+当前 `raspi5-microkernel` 有一个 EL0 `service` 注册表。kernel 仍然负责创建任务和
+endpoint，但 consumer 的 console/clock/vfs endpoint cap 通过 lookup 动态授予。
 
 ```mermaid
 sequenceDiagram
@@ -203,44 +223,55 @@ sequenceDiagram
     participant C as console
     participant CL as clock
     participant I as init
-    participant V as vfs-mk
-    participant W as worker
+    participant V as vfs-ramfs
+    participant SM as service
     participant S as shell
 
     K->>C: start, endpoint 1
     K->>CL: start, endpoint 2
     K->>I: start, endpoint 3
     K->>V: start, endpoint 4
-    K->>W: start
+    K->>SM: start, endpoint 5
     K->>S: start
-    K->>S: grant console/clock/vfs endpoints
+    K->>SM: grant service + console
+    K->>C: grant service
+    K->>CL: grant service
+    K->>V: grant service
 
-    C-->>K: online
-    CL-->>K: online
-    V-->>K: online
-    I->>CL: clock_get / clock_sleep
+    C->>SM: register console
+    CL->>SM: register clock
+    V->>SM: register vfs
     I->>S: shell_start
+    S->>SM: lookup console
+    SM-->>S: endpoint cap
+    S->>SM: lookup clock
+    SM-->>S: endpoint cap
+    S->>SM: lookup vfs
+    SM-->>S: endpoint cap
     S->>V: fs_open / fs_read / fs_close
     V-->>S: reply
     S->>C: console_write
 ```
 
-当前静态授权对应：
+当前启动授权：
 
 ```text
-console  -> MK_EP_CONSOLE
-clock    -> MK_EP_CLOCK + console
+console  -> MK_EP_CONSOLE + service
+clock    -> MK_EP_CLOCK + console + service
 init     -> console + clock + shell
-vfs-mk   -> MK_EP_VFS + console
+vfs-ramfs -> MK_EP_VFS + console + clock + service
+service  -> MK_EP_SERVICE + console
 worker   -> console
-shell    -> console + clock + shell + vfs
+shell    -> MK_EP_SHELL + service
 ```
+
+shell 的 console/clock/vfs cap 由 `service` 通过可信 `MK_SYS_CAP_GRANT` syscall 授予。
 
 它和动态模型的关系：
 
 ```text
-现在：kernel 直接 ipc_create + ipc_grant
-以后：service-manager 注册 + lookup + grant
+现在：kernel 创建 endpoint；service 负责 name -> endpoint 和 grant
+以后：service 负责生命周期，cap broker 负责 revoke/derive
 ```
 
 调用路径本身不变。
@@ -251,9 +282,9 @@ shell    -> console + clock + shell + vfs
 sequenceDiagram
     autonumber
     participant S as shell
-    participant U as mkuser stub
+    participant U as runtime-user stub
     participant K as kernel ipc
-    participant V as vfs-mk
+    participant V as vfs-ramfs
 
     S->>U: fs_open("/hello.txt", 0)
     U->>K: ipc_call(MK_EP_VFS, OPEN)
@@ -284,10 +315,10 @@ sequenceDiagram
 ```mermaid
 flowchart LR
     Shell[shell]
-    VFS[vfs-mk]
-    Console[mk-console]
-    Clock[mk-clock]
-    Init[mk-init]
+    VFS[vfs-ramfs]
+    Console[console]
+    Clock[clock]
+    Init[init]
     Kernel[microkernel]
     RuntimeK[runtime-kernel]
     RuntimeU[runtime-user]
@@ -316,22 +347,27 @@ flowchart LR
 
 ```text
 consumer 需要 fs.v1
-  -> 向 service manager / runtime 请求 cap
-  -> cap 构造时选择 binding
-       direct: ops = 真实实现
-       ipc:    ops = client stub
+  -> service_cap_request(fs.v1, version, rights)
+       -> service lookup provider
+       -> service choose binding
+       -> cap-broker grant endpoint/rights
+       -> service 选择 binding
+  -> wire 返回 handle/rights
+  -> userlib 构造 oa_iface_t
+       direct: ops = 真实实现 + provider ctx
+       ipc:    ops = 本地 client stub + endpoint
        syscall:ops = syscall wrapper
        rpc:    ops = rpc stub
        wasm:   ops = host import
   -> consumer 调用 ops
-  -> 数据路径不经过 service manager
+  -> 数据路径不经过 Service
 ```
 
 ## 11. 边界
 
 ```text
 runtime       提供 mem/sync/time/log/fatal
-service manager 提供 service cap / endpoint
+Service 提供 service cap / endpoint
 cap broker    提供 security cap 的 grant/derive/revoke
 kernel ipc    提供 endpoint 和阻塞/唤醒
 family skeleton 提供 boot/trap/MMU/timer/SMP
@@ -345,15 +381,17 @@ family skeleton 提供 boot/trap/MMU/timer/SMP
 
 - `cap` 库：`oa_iface_t`、rights、derive/drop
 - `runtime-core`：静态 cap 表、get_cap/count_cap
-- 微内核静态启动和授权
-- `fs.v1` + `vfs-mk` IPC binding
+- `runtime-kernel` / `runtime-user` 实例
+- `service` 注册表：register / lookup / endpoint cap grant
+- `fs.v1` + `vfs-ramfs` IPC binding
+- shell 通过 service 查找 console/clock/vfs
 
 未实现：
 
-- service-manager
-- 动态 cap broker
-- runtime-kernel/runtime-user 实例
-- cap 跨进程转移
-- revoke 后失效传播
+- 服务生命周期（stop/restart/lease）
+- 动态 cap broker / revoke
+- 通用 cap 跨进程转移
+- service 高可用和集群注册
+- `vfs-core` 抽取
 
 这些是后续阶段。

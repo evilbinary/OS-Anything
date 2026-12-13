@@ -46,20 +46,22 @@
 
 extern char __kernel_end[];
 
-extern const unsigned char oa_user_mk_console_elf[];
-extern const unsigned long oa_user_mk_console_elf_size;
-extern const unsigned char oa_user_mk_clock_elf[];
-extern const unsigned long oa_user_mk_clock_elf_size;
-extern const unsigned char oa_user_mk_init_elf[];
-extern const unsigned long oa_user_mk_init_elf_size;
-extern const unsigned char oa_user_mk_worker_elf[];
-extern const unsigned long oa_user_mk_worker_elf_size;
-extern const unsigned char oa_user_mk_shell_elf[];
-extern const unsigned long oa_user_mk_shell_elf_size;
-extern const unsigned char oa_user_mk_hello_elf[];
-extern const unsigned long oa_user_mk_hello_elf_size;
-extern const unsigned char oa_user_vfs_mk_elf[];
-extern const unsigned long oa_user_vfs_mk_elf_size;
+extern const unsigned char oa_user_console_elf[];
+extern const unsigned long oa_user_console_elf_size;
+extern const unsigned char oa_user_clock_elf[];
+extern const unsigned long oa_user_clock_elf_size;
+extern const unsigned char oa_user_init_elf[];
+extern const unsigned long oa_user_init_elf_size;
+extern const unsigned char oa_user_worker_elf[];
+extern const unsigned long oa_user_worker_elf_size;
+extern const unsigned char oa_user_shell_elf[];
+extern const unsigned long oa_user_shell_elf_size;
+extern const unsigned char oa_user_hello_elf[];
+extern const unsigned long oa_user_hello_elf_size;
+extern const unsigned char oa_user_vfs_ramfs_elf[];
+extern const unsigned long oa_user_vfs_ramfs_elf_size;
+extern const unsigned char oa_user_service_elf[];
+extern const unsigned long oa_user_service_elf_size;
 
 typedef struct {
     const char *name;
@@ -68,13 +70,14 @@ typedef struct {
 } mk_image_t;
 
 static const mk_image_t g_images[] = {
-    {"console", oa_user_mk_console_elf, &oa_user_mk_console_elf_size},
-    {"clock", oa_user_mk_clock_elf, &oa_user_mk_clock_elf_size},
-    {"init", oa_user_mk_init_elf, &oa_user_mk_init_elf_size},
-    {"vfs-mk", oa_user_vfs_mk_elf, &oa_user_vfs_mk_elf_size},
-    {"worker", oa_user_mk_worker_elf, &oa_user_mk_worker_elf_size},
-    {"shell", oa_user_mk_shell_elf, &oa_user_mk_shell_elf_size},
-    {"hello", oa_user_mk_hello_elf, &oa_user_mk_hello_elf_size},
+    {"console", oa_user_console_elf, &oa_user_console_elf_size},
+    {"clock", oa_user_clock_elf, &oa_user_clock_elf_size},
+    {"init", oa_user_init_elf, &oa_user_init_elf_size},
+    {"vfs-ramfs", oa_user_vfs_ramfs_elf, &oa_user_vfs_ramfs_elf_size},
+    {"worker", oa_user_worker_elf, &oa_user_worker_elf_size},
+    {"service", oa_user_service_elf, &oa_user_service_elf_size},
+    {"shell", oa_user_shell_elf, &oa_user_shell_elf_size},
+    {"hello", oa_user_hello_elf, &oa_user_hello_elf_size},
 };
 
 static int g_console_pid;
@@ -544,23 +547,26 @@ void kernel_main(const oa_boot_info_t *boot) {
     ipc_set_pick_hook(oa_kernel_pick_next);
 
 
-    int console_pid = start_image(oa_user_mk_console_elf,
-                                  oa_user_mk_console_elf_size,
+    int console_pid = start_image(oa_user_console_elf,
+                                  oa_user_console_elf_size,
                                   "console", 0x09000000UL);
-    int clock_pid = start_image(oa_user_mk_clock_elf,
-                                oa_user_mk_clock_elf_size,
+    int clock_pid = start_image(oa_user_clock_elf,
+                                oa_user_clock_elf_size,
                                 "clock", 0);
-    int init_pid = start_image(oa_user_mk_init_elf,
-                               oa_user_mk_init_elf_size,
+    int init_pid = start_image(oa_user_init_elf,
+                               oa_user_init_elf_size,
                                "init", 0);
-    int vfs_pid = start_image(oa_user_vfs_mk_elf,
-                              oa_user_vfs_mk_elf_size,
-                              "vfs-mk", 0);
-    int worker_pid = start_image(oa_user_mk_worker_elf,
-                                 oa_user_mk_worker_elf_size,
+    int vfs_pid = start_image(oa_user_vfs_ramfs_elf,
+                              oa_user_vfs_ramfs_elf_size,
+                              "vfs-ramfs", 0);
+    int worker_pid = start_image(oa_user_worker_elf,
+                                 oa_user_worker_elf_size,
                                  "worker", 0);
-    int shell_pid = start_image(oa_user_mk_shell_elf,
-                                oa_user_mk_shell_elf_size,
+    int service_pid = start_image(oa_user_service_elf,
+                                  oa_user_service_elf_size,
+                                  "service", 0);
+    int shell_pid = start_image(oa_user_shell_elf,
+                                oa_user_shell_elf_size,
                                 "shell", 0);
     (void)process_set_affinity(worker_pid, 1);
     (void)process_set_affinity(shell_pid, 1);
@@ -569,6 +575,7 @@ void kernel_main(const oa_boot_info_t *boot) {
     ipc_create(MK_EP_CLOCK, clock_pid);
     ipc_create(MK_EP_SHELL, shell_pid);
     ipc_create(MK_EP_VFS, vfs_pid);
+    ipc_create(MK_EP_SERVICE, service_pid);
     ipc_grant(console_pid, MK_EP_CONSOLE);
     ipc_grant(clock_pid, MK_EP_CLOCK);
     ipc_grant(clock_pid, MK_EP_CONSOLE);
@@ -578,12 +585,16 @@ void kernel_main(const oa_boot_info_t *boot) {
     ipc_grant(vfs_pid, MK_EP_VFS);
     ipc_grant(vfs_pid, MK_EP_CONSOLE);
     ipc_grant(vfs_pid, MK_EP_CLOCK);
+    ipc_grant(console_pid, MK_EP_SERVICE);
+    ipc_grant(clock_pid, MK_EP_SERVICE);
+    ipc_grant(vfs_pid, MK_EP_SERVICE);
     ipc_grant(worker_pid, MK_EP_CONSOLE);
-    ipc_grant(shell_pid, MK_EP_CONSOLE);
-    ipc_grant(shell_pid, MK_EP_CLOCK);
+    ipc_grant(service_pid, MK_EP_SERVICE);
+    ipc_grant(service_pid, MK_EP_CONSOLE);
+    ipc_grant(shell_pid, MK_EP_SERVICE);
     ipc_grant(shell_pid, MK_EP_SHELL);
-    ipc_grant(shell_pid, MK_EP_VFS);
     g_console_pid = console_pid;
+    mk_syscall_set_service(service_pid);
     if (mk_syscall_init(console_pid, clock_pid) != 0) {
         serial_puts("[oa] microkernel: syscall-mk init failed\n");
         cpu_halt();

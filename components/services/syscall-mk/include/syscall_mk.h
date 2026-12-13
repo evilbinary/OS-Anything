@@ -9,6 +9,7 @@
 #define OA_SYSCALL_MK_H
 
 int mk_syscall_init(int console_pid, int clock_pid);
+void mk_syscall_set_service(int service_pid);
 void *mk_exit_current(int code);
 
 #endif

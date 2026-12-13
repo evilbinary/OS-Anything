@@ -6,7 +6,6 @@
  */
 
 #include "runtime_user.h"
-#include "mk.h"
 
 typedef struct {
     unsigned char *base;
@@ -19,12 +18,20 @@ struct oa_lock {
 };
 
 static runtime_user_arena_t g_arena;
+static runtime_user_config_t g_config;
 
 static oa_u64_t user_align_up(oa_u64_t value, oa_u64_t align) {
     if (align < 2) {
         return value;
     }
     return (value + align - 1) & ~(align - 1);
+}
+
+static void user_zero(void *ptr, oa_u64_t len) {
+    unsigned char *p = (unsigned char *)ptr;
+    for (oa_u64_t i = 0; i < len; i++) {
+        p[i] = 0;
+    }
 }
 
 static oa_status_t user_alloc(void *ctx, oa_u64_t size, oa_u64_t align,
@@ -46,7 +53,7 @@ static oa_status_t user_alloc(void *ctx, oa_u64_t size, oa_u64_t align,
     void *ptr = g_arena.base + start;
     g_arena.used = start + size;
     if ((flags & OA_ALLOC_ZERO) != 0) {
-        memset(ptr, 0, (unsigned long)size);
+        user_zero(ptr, size);
     }
     *out = ptr;
     return OA_OK;
@@ -108,28 +115,28 @@ static void user_lock_release(void *ctx, oa_lock_t *lock) {
 
 static oa_u64_t user_now_ns(void *ctx) {
     (void)ctx;
-    long ticks = mk_clock_rpc(MK_OP_CLOCK_GET, 0);
-    if (ticks < 0) {
+    if (!g_config.now_ns) {
         return 0;
     }
-    return (oa_u64_t)ticks * (1000000000ULL / MK_TIMER_HZ);
+    return g_config.now_ns(g_config.time_ctx);
 }
 
 static void user_log(void *ctx, oa_u32_t level, const oa_u8_t *data,
                      oa_u64_t len) {
     (void)ctx;
     (void)level;
-    if (data && len) {
-        mk_console_write((const char *)data, (unsigned long)len);
+    if (g_config.log && data && len) {
+        g_config.log(g_config.log_ctx, data, len);
     }
 }
 
 static void user_terminate(void *ctx, const oa_u8_t *msg, oa_u64_t len) {
     (void)ctx;
-    if (msg && len) {
-        mk_console_write((const char *)msg, (unsigned long)len);
+    if (g_config.terminate) {
+        g_config.terminate(g_config.fatal_ctx, msg, len);
     }
-    mk_exit(1);
+    for (;;) {
+    }
 }
 
 static const oa_mem_ops_t g_user_mem_ops = {
@@ -176,12 +183,14 @@ static oa_status_t user_add_cap(oa_runtime_t *rt, oa_u32_t id,
 }
 
 oa_status_t runtime_user_init(oa_runtime_t *rt, oa_runtime_table_t *table,
-                              void *arena, oa_u64_t arena_size) {
-    if (!rt || !table || !arena || arena_size == 0) {
+                              const runtime_user_config_t *config) {
+    if (!rt || !table || !config || !config->arena ||
+        config->arena_size == 0) {
         return OA_EINVAL;
     }
-    g_arena.base = (unsigned char *)arena;
-    g_arena.size = arena_size;
+    g_config = *config;
+    g_arena.base = (unsigned char *)config->arena;
+    g_arena.size = config->arena_size;
     g_arena.used = 0;
 
     oa_status_t rc = runtime_init(rt, table);
@@ -189,9 +198,18 @@ oa_status_t runtime_user_init(oa_runtime_t *rt, oa_runtime_table_t *table,
         return rc;
     }
     if ((rc = user_add_cap(rt, OA_CAP_MEM, &g_user_mem_ops)) != OA_OK ||
-        (rc = user_add_cap(rt, OA_CAP_SYNC, &g_user_sync_ops)) != OA_OK ||
-        (rc = user_add_cap(rt, OA_CAP_TIME, &g_user_time_ops)) != OA_OK ||
-        (rc = user_add_cap(rt, OA_CAP_LOG, &g_user_log_ops)) != OA_OK ||
+        (rc = user_add_cap(rt, OA_CAP_SYNC, &g_user_sync_ops)) != OA_OK) {
+        return rc;
+    }
+    if (config->now_ns &&
+        (rc = user_add_cap(rt, OA_CAP_TIME, &g_user_time_ops)) != OA_OK) {
+        return rc;
+    }
+    if (config->log &&
+        (rc = user_add_cap(rt, OA_CAP_LOG, &g_user_log_ops)) != OA_OK) {
+        return rc;
+    }
+    if (config->terminate &&
         (rc = user_add_cap(rt, OA_CAP_FATAL, &g_user_fatal_ops)) != OA_OK) {
         return rc;
     }

@@ -1,6 +1,6 @@
 # raspi5-microkernel
 
-在 `raspi5-qemu` 平台上运行的最小 ARM64 微内核。它和 `raspi5-qemu` 共用平台、UART、GICv2、timer 和 QEMU virt 启动链，但 family 是 `microkernel`，控制台/时钟/init/vfs-mk/shell 都在 EL0。QEMU 以 `-smp 2` 启动：console/clock/init/vfs-mk 在 CPU0，worker/shell pin 在 CPU1，跨核 IPC 通过共享端点完成。
+在 `raspi5-qemu` 平台上运行的最小 ARM64 微内核。它和 `raspi5-qemu` 共用平台、UART、GICv2、timer 和 QEMU virt 启动链，但 family 是 `microkernel`，控制台/时钟/init/vfs-ramfs/shell 都在 EL0。QEMU 以 `-smp 2` 启动：console/clock/init/vfs-ramfs 在 CPU0，worker/shell pin 在 CPU1，跨核 IPC 通过共享端点完成。
 
 ## 跑起来
 
@@ -29,6 +29,7 @@ ticks
 cpu
 sleep <ms>
 ps
+services
 ls [path]
 cat <path>
 mkdir <path>
@@ -41,7 +42,7 @@ exit
 ```
 
 `osa run --system raspi5-microkernel` 会自动向串口输入
-`help / echo shell input ok / ticks / cpu / ps / ls / / cat /hello.txt /
+`help / echo shell input ok / ticks / cpu / ps / services / ls / / cat /hello.txt /
 mkdir /tmp / write /tmp/note.txt hi-vfs / cat /tmp/note.txt / cd /etc / pwd /
 cat version / cd / / spawn hello`，并断言对应的 shell 输出、VFS 读写结果和
 动态创建任务的输出。
@@ -61,9 +62,10 @@ out/raspi5-microkernel/0.1.0/qemu/image/run-qemu.sh
 [oa] microkernel: task console pid=1
 [oa] microkernel: task clock pid=2
 [oa] microkernel: task init pid=3
-[oa] microkernel: task vfs-mk pid=4
+[oa] microkernel: task vfs-ramfs pid=4
 [oa] microkernel: task worker pid=5
-[oa] microkernel: task shell pid=6
+[oa] microkernel: task service pid=6
+[oa] microkernel: task shell pid=7
 [oa] mk smp mmu ok
 [oa] mk smp gic ok
 [oa] mk smp cpu1 ready
@@ -79,21 +81,28 @@ out/raspi5-microkernel/0.1.0/qemu/image/run-qemu.sh
 [worker] client exiting
 [oa] task exit pid=5 code=0
 [init] clock ticks 1
-[vfs] microkernel vfs online
+[vfs-ramfs] microkernel vfs online
 [init] clock sleep ok
 [init] ipc call/reply ok
 [init] starting shell
 [oa] task exit pid=3 code=0
+[shell] services online
 [shell] microkernel shell
-[shell] commands: help, echo, ticks, cpu, sleep, ps, ls, cat, mkdir, write, rm, pwd, cd, spawn, exit
+[shell] commands: help, echo, ticks, cpu, sleep, ps, services, ls, cat, mkdir, write, rm, pwd, cd, spawn, exit
 [shell] echo: microkernel shell
 [shell] ticks: 16
 [shell] ps:
 pid=1 name=console state=blocked
 pid=2 name=clock state=blocked
-pid=4 name=vfs-mk state=blocked
-pid=6 name=shell state=runnable
+pid=4 name=vfs-ramfs state=blocked
+pid=6 name=service state=blocked
+pid=7 name=shell state=runnable
 [shell] ready
+oa> services
+[shell] services:
+  console v1 ep=1
+  clock v1 ep=2
+  vfs v1 ep=4
 oa> ls /
 [shell] ls /:
   readme.txt
@@ -131,14 +140,15 @@ microkernel (EL1, CPU0 + CPU1)
   ├─ 同步：recursive BKL 串行化 SVC/IRQ/IPC/进程表
   ├─ IPI：SGI 1 跨核 reschedule；IPC wake 立即触发目标 CPU
   ├─ IPC：独立的 ipc 组件（ipc.v1）
-  ├─ 文件服务：vfs-mk 在 EL0 通过 fs.v1 的 IPC binding 提供内存 ramfs
-  └─ 启动 6 个 EL0 任务
+  ├─ 文件服务：vfs-ramfs 在 EL0 通过 fs.v1 的 IPC binding 提供内存 ramfs
+  └─ 启动 7 个 EL0 任务
        ├─ console  端点 1，拥有 UART MMIO 页（0x48600000 -> 0x09000000），CPU0
        ├─ clock    端点 2，拥有 clock_get 能力，CPU0
        ├─ init     持有 console/clock/shell 能力，发起 IPC，CPU0
-       ├─ vfs-mk   端点 4，持有 console 能力，提供 fs.v1，CPU0
+       ├─ vfs-ramfs   端点 4，持有 console 能力，提供 fs.v1，CPU0
        ├─ worker   持有 console 能力，独立客户端，CPU1
-       └─ shell    端点 3，持有 console/clock/vfs-mk 能力，交互式命令行，CPU1
+       ├─ service  端点 5，服务注册表，CPU0
+       └─ shell    端点 3，通过 service 查找 console/clock/vfs-ramfs，交互式命令行，CPU1
 ```
 
 内核只保留：
@@ -147,7 +157,7 @@ microkernel (EL1, CPU0 + CPU1)
 - per-CPU `current` / aspace current 和进程运行 CPU 标记
 - CPU1 PSCI 启动、独立栈、MMU、GIC CPU 接口和 CNTP timer
 - timer IRQ 抢占和 round-robin 切换；SVC/IRQ 入口用递归 BKL；PID 轮转由 `sched` 组件决定
-- 启动时把 console/clock/init/vfs-mk/worker/shell 6 个嵌入式 ELF 加载进独立地址空间
+- 启动时把 console/clock/init/vfs-ramfs/worker/service/shell 7 个嵌入式 ELF 加载进独立地址空间
 
 `ipc` 是独立组件：
 
@@ -159,14 +169,15 @@ microkernel (EL1, CPU0 + CPU1)
 
 运行在 EL0 的服务与客户端：
 
-- `mkuser`：IPC call/recv/reply、console RPC、clock RPC、`fs.v1` 的 IPC binding stub、yield/exit
-- `runtime-user`：EL0 runtime cap：arena mem、sync、clock time、console log、fatal；`vfs-mk` 用 mem cap 分配节点、用 log cap 输出启动日志
-- `mk-console`：直接读写映射到 0x48600000 的 PL011 MMIO，通过 IPC 提供 console write/read
-- `mk-clock`：提供 tick 查询和 sleep
-- `mk-init`：服务编排 demo，最后通过 IPC 启动 shell
-- `vfs-mk`：位于 `components/services/`，当前以 EL0 服务运行，通过 IPC 提供 `fs.v1` 的 open/read/write/seek/stat/readdir/mkdir/unlink
-- `mk-worker`：独立客户端任务
-- `mk-shell`：交互 shell，支持 `help/echo/ticks/cpu/sleep/ps/ls/cat/mkdir/write/rm/pwd/cd/spawn/exit`；输入通过 console IPC 读取；`cpu` 在 CPU1 上输出 `1`
+- `runtime-user`：IPC/syscall、console/clock/fs/service client stub、arena mem、sync、fatal
+- `runtime-user`：EL0 runtime cap：arena mem、sync、clock time、console log、fatal；`vfs-ramfs` 用 mem cap 分配节点、用 log cap 输出启动日志
+- `console`：直接读写映射到 0x48600000 的 PL011 MMIO，通过 IPC 提供 console write/read
+- `clock`：提供 tick 查询和 sleep
+- `init`：服务编排 demo，最后通过 IPC 启动 shell
+- `vfs-ramfs`：位于 `components/services/`，当前以 EL0 服务运行，通过 IPC 提供 `fs.v1` 的 open/read/write/seek/stat/readdir/mkdir/unlink
+- `service`：通用服务注册表，提供 `service.v1`；console/clock/vfs-ramfs 注册版本化服务，shell 通过 lookup 获取 endpoint cap
+- `worker`：独立客户端任务
+- `shell`：交互 shell，支持 `help/echo/ticks/cpu/sleep/ps/services/ls/cat/mkdir/write/rm/pwd/cd/spawn/exit`；输入通过 console IPC 读取；`cpu` 在 CPU1 上输出 `1`
 
 ## 能力边界
 
@@ -177,9 +188,10 @@ v0.1 是 bring-up 版本，能力表是内核启动时写死的 bootstrap 策略
 | console | UART MMIO 页、console 端点 | CPU0 |
 | clock | clock_get、clock 端点、console 端点（用于启动日志） | CPU0 |
 | init | console + clock + shell 端点 | CPU0 |
-| vfs-mk | console + vfs-mk 端点 | CPU0 |
+| vfs-ramfs | console + clock + vfs-ramfs + service 端点 | CPU0 |
 | worker | console 端点 | CPU1 |
-| shell | console + clock + shell + vfs-mk 端点 | CPU1 |
+| service | service + console 端点 | CPU0 |
+| shell | shell + service 端点；console/clock/vfs-ramfs 由 lookup 授予 | CPU1 |
 
 还没有实现的能力：
 

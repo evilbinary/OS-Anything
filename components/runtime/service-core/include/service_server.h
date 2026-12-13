@@ -1,0 +1,44 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: Apache-2.0
+ * Date: 2026-12-13
+ *
+ * Transport-neutral service dispatcher.
+ *
+ * A microkernel entry feeds mk_msg_t through this dispatcher; a unikernel
+ * calls the registry/cap API directly.  The dispatcher never calls IPC.
+ */
+
+#ifndef OA_SERVICE_SERVER_H
+#define OA_SERVICE_SERVER_H
+
+#include "service_core.h"
+
+#define SERVICE_MSG_WORDS 6
+
+typedef struct {
+    unsigned long label;
+    unsigned long words[SERVICE_MSG_WORDS];
+    long from;
+    long code;
+} service_msg_t;
+
+typedef struct {
+    int (*endpoint_owner)(void *ctx, int endpoint);
+    int (*grant)(void *ctx, int consumer, int endpoint,
+                 unsigned int rights);
+    void *ctx;
+} service_server_hooks_t;
+
+typedef struct {
+    service_t *svc;
+    service_server_hooks_t hooks;
+} service_server_t;
+
+void service_server_init(service_server_t *srv, service_t *svc,
+                         const service_server_hooks_t *hooks);
+
+int service_server_dispatch(service_server_t *srv, service_msg_t *msg);
+
+#endif

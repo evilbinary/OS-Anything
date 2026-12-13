@@ -15,9 +15,9 @@ components/
 ├─ boot/               # boot-uefi / boot-multiboot / boot-uboot / boot-opensbi
 ├─ runtime/            # runtime-c / cap / runtime-core
 ├─ core/               # sched / sched-rust / paging / paging-rust
-├─ services/           # init / console / vfs / net / ai / ...
+├─ services/           # init-contract / console-contract / vfs / net / ai / ...
 ├─ drivers/            # virtio-* / nvme / ahci / e1000 / ...
-├─ user/               # userlib / sh / args / hello / echo / cat / forktest / sleep（EL0 用户态）
+├─ user/               # userlib / sh / service / console / clock / init / worker / hello / shell（EL0 用户态）
 └─ _base/              # 教学项目模板（boot/serial/timer/test harness）
 ```
 
@@ -103,6 +103,8 @@ teaching:
 | `syscall-posix` | `posix.v1` | 否 | `role: service`，open/read/close/write/lseek/mkdir/unlink/rmdir/stat/fstat/getdents/chdir/getcwd/wait/wait_nohang/mmap/munmap/mprotect/msync/kill/sigaction/sigreturn/sigprocmask/dup/dup2/getpid/spawn/execve/pipe/fork/exit（experimental） |
 | `syscall-mk` | `mk.syscall.v1` | 否 | `role: service`，微内核 IPC/clock/ps/wait/yield/exit/spawn syscall ABI 与 handler |
 | `vfs` | `vfs.v1` | 否 | `role: service`，可写 ramfs 树 + per-process cwd/fd 表，目录/相对路径/seek/stat/fstat/readdir/rmdir + 跨进程 fd/cwd 复制 + 32 页文件页缓存（experimental） |
+| `vfs-ramfs` | `fs.v1` | 否 | `role: service`，EL0 ramfs 文件服务，通过 IPC binding 提供 fs.v1 |
+| `service-core` | `service.v1` | 否 | `role: runtime`，服务注册表运行时库：runtime 决定 ipc/direct binding；register/cap request/bind/derive/revoke |
 | `oafs` | `oafs.v1` / `oafs2.v1` | 否 | `role: service`，OA-FS v1 快照持久化 + OA-FS v2 可写磁盘文件系统（experimental） |
 | `fat32` | `fat32.v1` | 否 | `role: service`，FAT32 读写（BPB/FAT 链/8.3 + LFN 创建/读取/目录跨簇）（experimental） |
 | `ext2` | `ext2.v1` | 否 | `role: service`，ext2 读写（superblock/group descriptor/direct + 单级/双间接块/目录跨块增长）（experimental） |
@@ -113,20 +115,27 @@ teaching:
 | `userlib` | - | 否 | `role: runtime`，EL0 syscall/libc + crt0/user.ld |
 | `sh` | - | 否 | `role: app`，用户态 shell / boot script / spawn/exec / jobs/fg/stop/bg / `ps` / `poweroff` / `2>` |
 | `args` | - | 否 | `role: app`，argc/argv/envp smoke test |
-| `hello` | - | 否 | `role: app`，文件系统读写/持久化 demo |
+| `fs-demo` | - | 否 | `role: app`，文件系统读写/持久化 demo |
 | `echo` | - | 否 | `role: app`，stdout/管道 echo |
 | `cat` | - | 否 | `role: app`，stdin/管道 cat |
 | `forktest` | - | 否 | `role: app`，fork/wait smoke test |
 | `sleep` | - | 否 | `role: app`，timer tick sleep（后台作业测试） |
+| `service` | - | 否 | `role: app`，服务注册表进程，链接 `runtime/service-core` 库 |
+| `console` | - | 否 | `role: app`，IPC 控制台服务 |
+| `clock` | - | 否 | `role: app`，IPC 时钟服务 |
+| `init` | - | 否 | `role: app`，IPC 服务编排 demo |
+| `worker` | - | 否 | `role: app`，IPC 客户端任务 |
+| `hello` | - | 否 | `role: app`，由 shell spawn 的动态任务 |
+| `shell` | - | 否 | `role: app`，IPC 交互 shell |
 
 `role` 区分：
 
-- `runtime`：sched / paging / runtime-c / loader-elf / cap / runtime-core / runtime-user / runtime-kernel / context-*；
+- `runtime`：sched / paging / runtime-c / loader-elf / cap / runtime-core / runtime-user / runtime-kernel / service-core / context-*；
 - `kernel`：kernel / timer / cpu-arm64 / exception-arm64 / irq / pmm / mmu-arm64 / process / syscall / aspace-arm64 / usercopy；
-- `service`：vfs / oafs / fat32 / ext2 / net / ai / syscall-posix / ...；
+- `service`：vfs / vfs-ramfs / oafs / fat32 / ext2 / net / ai / syscall-posix / ...；
 - `driver`：gic-v2 / uart-pl011 / timer-arm-generic / virtio-* / ...；
 - `boot`：boot-uefi / multiboot / uboot / opensbi / stm32 / arm64-virt；
-- `user`：userlib / sh / args / hello / echo / cat / forktest / sleep（EL0 用户态库和应用）；
+- `user`：userlib / sh / args / fs-demo / echo / cat / forktest / sleep / service / console / clock / init / worker / hello / shell（EL0 用户态库和应用）；
 - 只有带 `teaching` 的组件会出现在 `osa seeds`；`osa list` 列出完整目录。
 
 先做一个组件，做到 4 个难度、完整 hint、完整 verify 报告，再做下一个。

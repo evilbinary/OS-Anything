@@ -29,6 +29,7 @@ int ipc_init(void);
 int ipc_create(unsigned int ep, int owner);
 int ipc_grant(int pid, unsigned int ep);
 int ipc_release(int pid);
+int ipc_endpoint_owner(unsigned int ep);
 void ipc_set_idle_hook(void (*fn)(void));
 void ipc_set_wake_hook(void (*fn)(int pid));
 void ipc_set_pick_hook(int (*fn)(int current));

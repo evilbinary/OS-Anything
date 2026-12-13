@@ -9,7 +9,7 @@ id: runtime-user
 role: runtime
 version: 0.1.0
 status: experimental
-description: "微内核用户态 runtime：arena 内存、无阻塞锁、clock RPC、console 日志和 fatal exit。"
+description: "微内核用户态 runtime cap：arena 内存、sync、可注入 time/log 和 fatal；不包含 syscall/IPC/client stub。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -30,4 +30,3 @@ implementations:
         - include
         - ../cap/include
         - ../runtime-core/include
-        - ../../user/mkuser/include

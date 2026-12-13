@@ -1,0 +1,162 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-13
+
+apiVersion: osa/v0
+kind: Interface
+id: service.v1
+version: 1.2.0
+status: draft
+summary: 服务注册表与 cap 管理。provider 注册 interface、版本和 provider（IPC endpoint 或本地 ops/ctx）；consumer 请求 cap 后由 service 决定 binding，consumer 只拿本地 ops 调用。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+types:
+  service_name:
+    kind: alias
+    of: "char[24]"
+  endpoint:
+    kind: alias
+    of: i32
+  rights:
+    kind: alias
+    of: u32
+  binding:
+    kind: enum
+    values: [direct, ipc]
+  runtime:
+    kind: enum
+    values: [microkernel, unikernel]
+  provider:
+    kind: struct
+    fields:
+      - { name: interface_id, type: service_name }
+      - { name: version, type: u32 }
+      - { name: binding, type: binding }
+      - { name: endpoint, type: endpoint }
+      - { name: ops, type: "const void *" }
+      - { name: ctx, type: "void *" }
+      - { name: rights, type: rights }
+  cap_handle:
+    kind: struct
+    fields:
+      - { name: interface_id, type: service_name }
+      - { name: version, type: u32 }
+      - { name: binding, type: binding }
+      - { name: endpoint, type: endpoint }
+      - { name: ops, type: "const void *" }
+      - { name: ctx, type: "void *" }
+      - { name: rights, type: rights }
+  service_info:
+    kind: struct
+    fields:
+      - { name: interface_id, type: service_name }
+      - { name: version, type: u32 }
+      - { name: binding, type: binding }
+      - { name: endpoint, type: endpoint }
+      - { name: owner, type: i32 }
+      - { name: rights, type: rights }
+      - { name: state, type: u32 }
+  iface:
+    kind: struct
+    fields:
+      - { name: ops, type: "const void *" }
+      - { name: ctx, type: "void *" }
+      - { name: binding, type: binding }
+      - { name: rights, type: rights }
+
+methods:
+  - name: service_init
+    summary: 按 runtime 初始化 service，并选择默认 binding：microkernel 用 ipc，unikernel 用 direct。
+    inputs:
+      - { name: runtime, type: runtime }
+    output: status
+    side_effects: none
+    errors: [OA_EINVAL]
+    invariants:
+      - microkernel 默认 binding 为 ipc
+      - unikernel 默认 binding 为 direct
+
+  - name: service_register
+    summary: 注册 interface、版本和 provider。IPC provider 带 endpoint，本地 provider 带 ops/ctx；同一 interface 只有 owner 可以更新。
+    inputs:
+      - { name: owner, type: i32 }
+      - { name: provider, type: provider }
+    output: status
+    side_effects: external
+    errors: [OA_EINVAL, OA_EPERM, OA_ENOMEM, OA_ENOTSUP]
+    invariants:
+      - ipc provider 的 endpoint 必须大于 0
+      - ipc provider 的 owner 必须等于 endpoint owner
+      - direct provider 的 ops 必须非空
+      - version 必须大于 0
+
+  - name: service_cap_request
+    summary: 按 interface 和最低版本查找 provider，检查 rights，返回带 binding 的 cap handle。consumer 不选择 binding。
+    inputs:
+      - { name: interface_id, type: service_name }
+      - { name: min_version, type: u32 }
+      - { name: rights, type: rights }
+    output: cap_handle
+    side_effects: external
+    errors: [OA_EINVAL, OA_ENOENT, OA_ENOTSUP, OA_EPERM]
+    invariants:
+      - 返回的 version >= min_version
+      - 返回的 rights 是 provider rights 的子集
+      - binding 由 provider 和 runtime 决定
+      - ipc reply 只携带 endpoint，不携带 provider ops
+
+  - name: service_cap_derive
+    summary: 从父 cap 派生一个 rights 更窄的 cap；不允许扩大 rights。
+    inputs:
+      - { name: parent, type: cap_handle }
+      - { name: rights, type: rights }
+    output: cap_handle
+    side_effects: none
+    errors: [OA_EINVAL, OA_EPERM]
+    invariants:
+      - 新 rights 必须是 parent rights 的子集
+
+  - name: service_cap_revoke
+    summary: 撤销 interface 的注册；只有 provider owner 可以撤销。
+    inputs:
+      - { name: interface_id, type: service_name }
+      - { name: owner, type: i32 }
+    output: status
+    side_effects: external
+    errors: [OA_EINVAL, OA_ENOENT, OA_EPERM]
+
+  - name: service_cap_bind
+    summary: 把 cap handle 转成本地可调用 iface。direct 直接用 provider ops/ctx；ipc 用 consumer 的本地 stub，ctx 默认取 endpoint。
+    inputs:
+      - { name: handle, type: cap_handle }
+      - { name: ipc_ops, type: "const void *" }
+      - { name: ipc_ctx, type: "void *" }
+    output: iface
+    side_effects: none
+    errors: [OA_EINVAL, OA_ENOTSUP]
+    invariants:
+      - direct binding 忽略 ipc_ops/ipc_ctx
+      - ipc binding 要求 ipc_ops 非空
+      - 返回的 iface 只暴露本地 ops
+
+  - name: service_unregister
+    summary: 注销 interface；只有注册该 interface 的 owner 可以注销。
+    inputs:
+      - { name: interface_id, type: service_name }
+    output: status
+    side_effects: external
+    errors: [OA_EINVAL, OA_ENOENT, OA_EPERM]
+
+  - name: service_list
+    summary: 按索引枚举已注册服务；索引越界返回 ENOENT。
+    inputs:
+      - { name: index, type: u32 }
+    output: service_info
+    side_effects: none
+    errors: [OA_EINVAL, OA_ENOENT]
+
+compatibility:
+  abi: function-call
+  languages: [c]

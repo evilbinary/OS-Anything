@@ -28,6 +28,7 @@ verify:
     ticks
     cpu
     ps
+    services
     ls /
     cat /hello.txt
     mkdir /tmp
@@ -54,15 +55,17 @@ verify:
     - "[init] ipc call/reply ok"
     - "[init] starting shell"
     - "[worker] microkernel client online"
-    - "[vfs-mk] microkernel vfs online"
+    - "[vfs-ramfs] microkernel vfs online"
+    - "[shell] services online"
     - "[shell] microkernel shell"
-    - "[shell] commands: help, echo, ticks, cpu, sleep, ps, ls, cat, mkdir, write, rm, pwd, cd, spawn, exit"
+    - "[shell] commands: help, echo, ticks, cpu, sleep, ps, services, ls, cat, mkdir, write, rm, pwd, cd, spawn, exit"
     - "[shell] echo: microkernel shell"
     - "[shell] ticks:"
     - "[shell] ps:"
     - "name=console"
     - "name=shell"
-    - "name=vfs-mk"
+    - "name=vfs-ramfs"
+    - "name=service"
     - "[shell] ready"
     - "oa> "
     - "oa> help"
@@ -71,6 +74,10 @@ verify:
     - "oa> cpu"
     - "[shell] cpu: 1"
     - "oa> ps"
+    - "oa> services"
+    - "[shell] services:"
+    - "console v1"
+    - "vfs v1"
     - "oa> ls /"
     - "[shell] ls /:"
     - "hello.txt"
@@ -120,10 +127,10 @@ policy:
 build:
   reproducible: true
   embed_all_users: true
-  user_apps: [mk-console, mk-clock, mk-init, vfs-mk, mk-worker, mk-hello, mk-shell]
+  user_apps: [console, clock, init, vfs-ramfs, worker, service, hello, shell]
 
 bindings:
-  vfs-mk: ipc
+  vfs-ramfs: ipc
 
 run:
   machine: "virt,gic-version=2"

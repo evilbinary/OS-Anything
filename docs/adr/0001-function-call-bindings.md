@@ -143,8 +143,8 @@ build:
 
 ```yaml
 components:
-  vfs: vfs-mk@0.1.0
-  console: mk-console@0.1.0
+  vfs: vfs-ramfs@0.1.0
+  console: console@0.1.0
 
 bindings:
   vfs: ipc
@@ -231,7 +231,7 @@ fs_close(fd);
 
 ```yaml
 components:
-  vfs: vfs-mk@0.1.0
+  vfs: vfs-ramfs@0.1.0
 bindings:
   vfs: ipc
 ```
@@ -241,7 +241,7 @@ bindings:
 ```text
 fs_open()
   -> mk_ipc_call(MK_EP_VFS, ...)
-  -> vfs-mk 服务端 fs_open()
+  -> vfs-ramfs 服务端 fs_open()
 ```
 
 以后改成同地址空间：

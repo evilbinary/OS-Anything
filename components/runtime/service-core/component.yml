@@ -1,0 +1,29 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-13
+
+apiVersion: osa/v0
+kind: Component
+id: service-core
+role: runtime
+version: 0.1.0
+status: experimental
+description: "服务注册表运行时库：提供 service.v1 的注册、版本、owner 校验、查找、卸载、枚举、cap 和 binding；不包含进程 main，用户态入口在 user/service。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu]
+toolchains: [aarch64-none-elf]
+
+provides: [service.v1]
+requires: [cap.v1, runtime.v1]
+
+architectures: [arm64]
+
+implementations:
+  default:
+    source: src/service_core.c
+    sources: [src/service_registry.c, src/service_cap.c, src/service_server.c]
+    description: 与传输无关的服务控制平面库；按 runtime 选择 IPC 或本地 binding
+    include: [include]

@@ -253,6 +253,7 @@ def _resolve_user_app(root: Path, entry) -> dict:
         source_path = Path(source)
         if not source_path.is_absolute():
             source_path = root / source_path
+        sources = [source_path]
         if app_id is None:
             app_id = source_path.stem
     else:
@@ -261,17 +262,32 @@ def _resolve_user_app(root: Path, entry) -> dict:
             raise RuntimeError("user app needs id, component or source")
         component = spec.load_component(root, str(component_id))
         impl = (component.get("implementations") or {}).get("default")
-        if not impl or not impl.get("source"):
-            raise RuntimeError(f"user app {component_id} has no default source")
-        source_path = spec.component_dir(root, str(component_id)) / impl["source"]
+        if not impl:
+            raise RuntimeError(f"user app {component_id} has no default implementation")
+        user_impl = impl.get("user") or {}
+        app_source = user_impl.get("source") or impl.get("source")
+        if not app_source:
+            raise RuntimeError(f"user app {component_id} has no source")
+        component_dir = spec.component_dir(root, str(component_id))
+        sources = [component_dir / app_source]
+        sources.extend(component_dir / src for src in user_impl.get("sources") or [])
+        includes = [
+            component_dir / inc
+            for inc in (user_impl.get("include") or impl.get("include") or [])
+        ]
         if app_id is None:
             app_id = component_id
+    if source:
+        includes = []
 
-    if not source_path.is_file():
-        raise RuntimeError(f"user app source not found: {source_path}")
+    for source_path in sources:
+        if not source_path.is_file():
+            raise RuntimeError(f"user app source not found: {source_path}")
     return {
         "id": str(app_id),
-        "source": str(source_path),
+        "source": str(sources[0]),
+        "sources": [str(path) for path in sources],
+        "include": [str(path) for path in includes],
         "embed": embed,
     }
 
@@ -530,19 +546,30 @@ def build(
         lib_includes = [lib_dir / inc for inc in lib_user.get("include") or []]
         lib_includes.extend(_default_include(lib_dir))
         user_includes.extend(lib_includes)
-        lib_src = lib_dir / impl["source"]
-        lib_obj = build_dir / f"userlib-{lib_id}.o"
-        command = [clang, *CFLAGS]
-        for include in _unique(user_includes):
-            command += ["-I", str(include)]
-        command += ["-c", str(lib_src), "-o", str(lib_obj)]
-        proc = subprocess.run(command, cwd=out_dir, capture_output=True, text=True, env=env)
-        log.append("$ " + " ".join(command))
-        log.append((proc.stdout or "") + (proc.stderr or ""))
-        if proc.returncode != 0:
-            log_path.write_text("\n".join(log), encoding="utf-8")
-            return _error(f"user lib compile failed: {lib_id}", log_path=str(log_path))
-        lib_objects.append(lib_obj)
+        lib_sources = [lib_dir / impl["source"]]
+        lib_sources.extend(
+            lib_dir / src
+            for src in (impl.get("sources") or lib_user.get("sources") or [])
+        )
+        for lib_source_index, lib_src in enumerate(lib_sources):
+            suffix = "" if len(lib_sources) == 1 else f"-{lib_source_index}"
+            lib_obj = build_dir / f"userlib-{lib_id}{suffix}.o"
+            command = [clang, *CFLAGS]
+            for include in _unique(user_includes):
+                command += ["-I", str(include)]
+            command += ["-c", str(lib_src), "-o", str(lib_obj)]
+            proc = subprocess.run(
+                command, cwd=out_dir, capture_output=True, text=True, env=env
+            )
+            log.append("$ " + " ".join(command))
+            log.append((proc.stdout or "") + (proc.stderr or ""))
+            if proc.returncode != 0:
+                log_path.write_text("\n".join(log), encoding="utf-8")
+                return _error(
+                    f"user lib compile failed: {lib_id}",
+                    log_path=str(log_path),
+                )
+            lib_objects.append(lib_obj)
     user_includes = _unique(user_includes)
     user_specs: list[dict] = []
     raw_apps = build_cfg.get("user_apps")
@@ -590,24 +617,32 @@ def build(
         _report(progress, 5 + int(5 * app_index / max(1, len(user_specs))),
                 f"编译用户态 {app['id']}")
         name = app["id"]
-        user_app = app["source"]
-        user_src = Path(user_app)
-        if not user_src.is_absolute():
-            user_src = root / user_src
-        if not user_src.is_file():
-            return _error(f"user app not found: {user_src}")
+        app_sources = app.get("sources") or [app["source"]]
+        app_includes = list(user_includes)
+        app_includes.extend(Path(inc) for inc in app.get("include") or [])
+        user_objs: list[Path] = []
+        for source_index, user_app in enumerate(app_sources):
+            user_src = Path(user_app)
+            if not user_src.is_absolute():
+                user_src = root / user_src
+            if not user_src.is_file():
+                return _error(f"user app not found: {user_src}")
 
-        user_obj = build_dir / f"user-{name}.o"
-        command = [clang, *CFLAGS]
-        for include in user_includes:
-            command += ["-I", str(include)]
-        command += ["-c", str(user_src), "-o", str(user_obj)]
-        proc = subprocess.run(command, cwd=out_dir, capture_output=True, text=True, env=env)
-        log.append("$ " + " ".join(command))
-        log.append((proc.stdout or "") + (proc.stderr or ""))
-        if proc.returncode != 0:
-            log_path.write_text("\n".join(log), encoding="utf-8")
-            return _error(f"user app compile failed: {name}", log_path=str(log_path))
+            suffix = "" if len(app_sources) == 1 else f"-{source_index}"
+            user_obj = build_dir / f"user-{name}{suffix}.o"
+            command = [clang, *CFLAGS]
+            for include in app_includes:
+                command += ["-I", str(include)]
+            command += ["-c", str(user_src), "-o", str(user_obj)]
+            proc = subprocess.run(
+                command, cwd=out_dir, capture_output=True, text=True, env=env
+            )
+            log.append("$ " + " ".join(command))
+            log.append((proc.stdout or "") + (proc.stderr or ""))
+            if proc.returncode != 0:
+                log_path.write_text("\n".join(log), encoding="utf-8")
+                return _error(f"user app compile failed: {name}", log_path=str(log_path))
+            user_objs.append(user_obj)
 
         user_elf = build_dir / f"user-{name}.elf"
         if rust_lld:
@@ -621,7 +656,8 @@ def build(
         if crt0_obj:
             user_link.append(str(crt0_obj))
         user_link += [str(obj) for obj in lib_objects]
-        user_link += ["-o", str(user_elf), str(user_obj)]
+        user_link += [str(obj) for obj in user_objs]
+        user_link += ["-o", str(user_elf)]
         proc = subprocess.run(user_link, cwd=out_dir, capture_output=True, text=True, env=env)
         log.append("$ " + " ".join(user_link))
         log.append((proc.stdout or "") + (proc.stderr or ""))

@@ -15,6 +15,7 @@
 #define MK_EP_CLOCK 2
 #define MK_EP_SHELL 3
 #define MK_EP_VFS 4
+#define MK_EP_SERVICE 5
 
 #define MK_SYS_IPC_RECV 2
 #define MK_SYS_IPC_REPLY 3
@@ -27,6 +28,8 @@
 #define MK_SYS_SPAWN 10
 #define MK_SYS_GETCPU 11
 #define MK_SYS_WAIT 12
+#define MK_SYS_CAP_GRANT 13
+#define MK_SYS_EP_OWNER 14
 
 #define MK_EVENT_IPC (1UL << 0)
 #define MK_EVENT_UART (1UL << 1)

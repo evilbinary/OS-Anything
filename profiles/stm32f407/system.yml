@@ -25,7 +25,7 @@ verify:
     - "stm32"
 
 components:
-  console: console@0.1.0
+  console: console-contract@0.1.0
 
 policy:
   network: deny

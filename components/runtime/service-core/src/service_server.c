@@ -1,0 +1,161 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: Apache-2.0
+ * Date: 2026-12-13
+ */
+
+#include "service_cap.h"
+#include "service_server.h"
+#include "service_wire.h"
+
+static void msg_get_id(const service_msg_t *msg, int first,
+                       char *out, int max) {
+    const unsigned char *src = (const unsigned char *)&msg->words[first];
+    int cap = (SERVICE_MSG_WORDS - first) * (int)sizeof(unsigned long);
+    int i = 0;
+    while (i < cap && i + 1 < max && src[i]) {
+        out[i] = (char)src[i];
+        i++;
+    }
+    out[i] = 0;
+}
+
+static void msg_put_id(service_msg_t *msg, int first, const char *id) {
+    unsigned char *dst = (unsigned char *)&msg->words[first];
+    unsigned long cap =
+        (unsigned long)(SERVICE_MSG_WORDS - first) * sizeof(unsigned long);
+    unsigned long i = 0;
+    while (id[i] && i + 1 < cap) {
+        dst[i] = (unsigned char)id[i];
+        i++;
+    }
+    dst[i] = 0;
+}
+
+static void handle_register(service_server_t *srv, service_msg_t *msg) {
+    char interface_id[SERVICE_ID_MAX + 1];
+    int endpoint = (int)msg->words[0];
+    int version = (int)msg->words[1];
+    msg_get_id(msg, 2, interface_id, sizeof(interface_id));
+
+    if (!srv->hooks.endpoint_owner) {
+        msg->code = -95;
+        return;
+    }
+    int owner = srv->hooks.endpoint_owner(srv->hooks.ctx, endpoint);
+    if (owner != msg->from) {
+        msg->code = -1;
+        return;
+    }
+
+    service_provider_t provider = {
+        .interface_id = interface_id,
+        .version = version,
+        .binding = SERVICE_BINDING_IPC,
+        .endpoint = endpoint,
+        .rights = SERVICE_RIGHTS_ALL,
+    };
+    msg->code = service_register(srv->svc, owner, &provider);
+}
+
+static void handle_unregister(service_server_t *srv, service_msg_t *msg) {
+    char interface_id[SERVICE_ID_MAX + 1];
+    msg_get_id(msg, 0, interface_id, sizeof(interface_id));
+    msg->code = service_registry_unregister(&srv->svc->registry,
+                                            interface_id, (int)msg->from);
+}
+
+static void handle_cap_request(service_server_t *srv, service_msg_t *msg) {
+    char interface_id[SERVICE_ID_MAX + 1];
+    int min_version = (int)msg->words[0];
+    msg_get_id(msg, 1, interface_id, sizeof(interface_id));
+
+    service_cap_handle_t cap;
+    msg->code = service_cap_request(&srv->svc->registry, interface_id,
+                                    min_version, 0, &cap);
+    if (msg->code < 0) {
+        return;
+    }
+
+    if (cap.binding == SERVICE_BINDING_IPC) {
+        if (!srv->hooks.grant) {
+            msg->code = -95;
+            return;
+        }
+        int rc = srv->hooks.grant(srv->hooks.ctx, (int)msg->from,
+                                  cap.endpoint, cap.rights);
+        if (rc < 0) {
+            msg->code = rc;
+            return;
+        }
+    }
+
+    msg->words[0] = (unsigned long)cap.endpoint;
+    msg->words[1] = (unsigned long)cap.version;
+    msg->words[2] = (unsigned long)cap.rights;
+    msg->words[3] = (unsigned long)cap.binding;
+    msg->words[4] = (unsigned long)SERVICE_STATE_RUNNING;
+}
+
+static void handle_cap_revoke(service_server_t *srv, service_msg_t *msg) {
+    char interface_id[SERVICE_ID_MAX + 1];
+    msg_get_id(msg, 0, interface_id, sizeof(interface_id));
+    msg->code = service_cap_revoke(&srv->svc->registry, interface_id,
+                                   (int)msg->from);
+}
+
+static void handle_list(service_server_t *srv, service_msg_t *msg) {
+    int index = (int)msg->words[0];
+    service_info_t info;
+    msg->code = service_registry_list(&srv->svc->registry, index, &info);
+    if (msg->code < 0) {
+        return;
+    }
+    msg->words[0] = (unsigned long)info.endpoint;
+    msg->words[1] = (unsigned long)info.version;
+    msg_put_id(msg, 2, info.interface_id);
+}
+
+void service_server_init(service_server_t *srv, service_t *svc,
+                         const service_server_hooks_t *hooks) {
+    if (!srv) {
+        return;
+    }
+    srv->svc = svc;
+    if (hooks) {
+        srv->hooks = *hooks;
+    } else {
+        srv->hooks.endpoint_owner = 0;
+        srv->hooks.grant = 0;
+        srv->hooks.ctx = 0;
+    }
+}
+
+int service_server_dispatch(service_server_t *srv, service_msg_t *msg) {
+    if (!srv || !srv->svc || !msg) {
+        return -22;
+    }
+    msg->code = 0;
+    switch (msg->label) {
+    case SERVICE_OP_REGISTER:
+        handle_register(srv, msg);
+        break;
+    case SERVICE_OP_UNREGISTER:
+        handle_unregister(srv, msg);
+        break;
+    case SERVICE_OP_CAP_REQUEST:
+        handle_cap_request(srv, msg);
+        break;
+    case SERVICE_OP_CAP_REVOKE:
+        handle_cap_revoke(srv, msg);
+        break;
+    case SERVICE_OP_LIST:
+        handle_list(srv, msg);
+        break;
+    default:
+        msg->code = -22;
+        break;
+    }
+    return (int)msg->code;
+}

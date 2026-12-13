@@ -24,8 +24,11 @@ architectures: [arm64]
 implementations:
   default:
     source: src/userlib.c
-    description: AArch64 EL0 syscall/libc 最小运行时
+    sources: [src/mkbase.c, src/mkfs.c, src/mkservice.c]
+    description: 统一 EL0 userlib：POSIX syscall/libc + microkernel IPC/client stub
     user:
       crt0: crt0.S
       linker: user.ld
-      include: [include]
+      include:
+        - include
+        - ../../services/syscall-mk/include

@@ -1,0 +1,27 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-13
+
+apiVersion: osa/v0
+kind: Component
+id: service
+role: app
+version: 0.1.0
+status: experimental
+description: "服务注册表进程：通过 IPC 提供 service.v1，负责注册、查找、owner 校验和 endpoint cap grant；核心逻辑来自 runtime/service-core 库。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: [service.v1, mk.syscall.v1, cap.v1]
+
+architectures: [arm64]
+
+implementations:
+  default:
+    source: src/main.c
+    description: 用户态 service registry 进程（recv/reply + adapter hooks）

@@ -18,11 +18,11 @@
 |---|---|---|
 | `components/kernel/` | 16 | `kernel` / `kernel-posix` / `unikernel` / `microkernel` / `ipc` / `timer` / `cpu` / `cpu-arm64` / `exception-arm64` / `irq` / `pmm` / `mmu-arm64` / `process` / `syscall` / `aspace-arm64` / `usercopy` |
 | `components/boot/` | 7 | `boot-uefi` / `boot-multiboot` / `boot-uboot` / `boot-opensbi` / `boot-stm32` / `boot-arm64-virt` / `boot-rk3568` |
-| `components/runtime/` | 10 | `runtime-c` / `loader-elf` / `cap` / `runtime-core` / `runtime-user` / `runtime-kernel` / `context-x86` / `context-arm64` / `context-riscv64` / `context-armv7m` |
+| `components/runtime/` | 11 | `runtime-c` / `loader-elf` / `cap` / `runtime-core` / `runtime-user` / `runtime-kernel` / `service-core` / `context-x86` / `context-arm64` / `context-riscv64` / `context-armv7m` |
 | `components/core/` | 4 | `sched` / `sched-rust` / `paging` / `paging-rust` |
-| `components/services/` | 29 | init、vfs、vfs-mk、oafs、fat32、ext2、net、ai、syscall-posix、syscall-mk 等系统服务 |
+| `components/services/` | 29 | init-contract、console-contract、vfs、vfs-ramfs、oafs、fat32、ext2、net、ai、syscall-posix、syscall-mk 等系统服务 |
 | `components/drivers/` | 21 | virtio、nvme、ahci、e1000、gic-v2/gic-v3、uart-pl011/dw-apb、timer-arm-generic、sdhci-rk3568 等驱动 |
-| `components/user/` | 16 | `userlib`（EL0 syscall/libc）/ `sh`（交互 shell）/ `args` / `hello` / `echo` / `cat` / `forktest` / `sleep` / `xiaoai` / `mkuser` + `mk-console` / `mk-clock` / `mk-init` / `mk-worker` / `mk-hello` / `mk-shell`（微内核 IPC） |
+| `components/user/` | 16 | `userlib`（EL0 syscall/libc）/ `sh`（交互 shell）/ `args` / `fs-demo` / `echo` / `cat` / `forktest` / `sleep` / `xiaoai` / `service` / `console` / `clock` / `init` / `worker` / `hello` / `shell` |
 
 ## `kernel/` 与 `core/` 的边界
 
@@ -76,6 +76,7 @@
 | `runtime-core` | `runtime/` | runtime | `runtime.v1` 基础容器：cap 注册、get_cap/count_cap |
 | `runtime-user` | `runtime/` | runtime | 微内核用户态 runtime：arena mem、sync、clock time、console log、fatal |
 | `runtime-kernel` | `runtime/` | runtime | 内核态 runtime：pmm、spinlock、timer、serial、process/cpu、halt |
+| `service-core` | `runtime/` | runtime | 服务注册表运行时库：registry/cap/server，runtime 决定 ipc/direct binding；不含进程入口 |
 | `context-x86` | `runtime/` | runtime | x86_64 协作式上下文（planned） |
 | `context-arm64` | `runtime/` | runtime | AArch64 协作式上下文（experimental） |
 | `context-riscv64` | `runtime/` | runtime | RISC-V 64 协作式上下文（planned） |
@@ -109,13 +110,17 @@ timer.timer_tick()
 
 ## 系统服务（`components/services/`，role: service）
 
-`init`、`console`、`device`、`vfs`、`vfs-mk`、`oafs`、`fat32`、`ext2`、`net`、`tcpip`、`tls`、`display`、`input`、`usb`、`audio`、`policy`、`audit`、`agent`、`know`、`ai`、`llm`、`embed`、`vision`、`learn`、`update`、`installer`、`store`、`syscall-posix`、`syscall-mk`
+`init-contract`、`console-contract`、`device`、`vfs`、`vfs-ramfs`、`oafs`、`fat32`、`ext2`、`net`、`tcpip`、`tls`、`display`、`input`、`usb`、`audio`、`policy`、`audit`、`agent`、`know`、`ai`、`llm`、`embed`、`vision`、`learn`、`update`、`installer`、`store`、`syscall-posix`、`syscall-mk`
 
 微内核文件服务：
 
 | 组件 | role | 作用 |
 |---|---|---|
-| `vfs-mk` | service | 内存 ramfs，通过 `fs.v1` 的 IPC binding 提供 open/read/write/seek/stat/readdir/mkdir/unlink |
+| `vfs-ramfs` | service | 内存 ramfs，通过 `fs.v1` 的 IPC binding 提供 open/read/write/seek/stat/readdir/mkdir/unlink |
+
+`service-core` 是传输无关的运行时库，放在 `components/runtime/`；用户态进程
+入口是 `components/user/service/`。profile 用 `user_libs: [service-core]`
+链接库，用 `user_apps: [service]` 嵌入进程。
 
 ## 驱动（`components/drivers/`，role: driver）
 
@@ -150,20 +155,20 @@ timer.timer_tick()
 | `userlib` | runtime | EL0 syscall 封装、字符串、输出、行读取、`/ext2` 路径解析 |
 | `sh` | app | 交互 shell、boot script、内建命令、重定向、spawn/execve |
 | `args` | app | argc/argv/envp smoke test |
-| `hello` | app | ramfs/OA-FS2/FAT32/ext2 读写与持久化 demo |
+| `fs-demo` | app | ramfs/OA-FS2/FAT32/ext2 读写与持久化 demo |
 | `echo` | app | 写 argv 到 stdout，支持管道 |
 | `cat` | app | 从 stdin 读并写 stdout，支持管道 |
 | `forktest` | app | fork/wait smoke test |
 | `sleep` | app | 后台 sleep / jobs demo |
-| `mkuser` | runtime | 微内核 EL0 IPC call/recv/reply、console/clock RPC、fs.v1 IPC binding、yield/exit |
-| `mk-console` | app | 微内核 console 服务，从 IPC 端点接收写请求 |
-| `mk-clock` | app | 微内核 clock 服务，提供 tick/sleep |
-| `mk-init` | app | 微内核 init/服务编排 demo，最后通过 IPC 启动 shell |
-| `mk-worker` | app | 微内核独立客户端任务 |
-| `mk-hello` | app | 由 shell `spawn` 动态创建的一次性任务 |
-| `mk-shell` | app | 微内核交互 shell：help/echo/ticks/sleep/ps/ls/cat/mkdir/write/rm/pwd/cd/spawn/exit，输入经 console IPC |
+| `console` | app | 控制台服务，从 IPC 端点接收写请求 |
+| `clock` | app | 时钟服务，提供 tick/sleep |
+| `init` | app | init/服务编排 demo，最后通过 IPC 启动 shell |
+| `worker` | app | 独立客户端任务 |
+| `service` | app | 服务注册表进程：recv/reply + endpoint owner/grant hooks，核心逻辑来自 `runtime/service-core` |
+| `hello` | app | 由 shell `spawn` 动态创建的一次性任务 |
+| `shell` | app | 交互 shell：help/echo/ticks/sleep/ps/services/ls/cat/mkdir/write/rm/pwd/cd/spawn/exit，输入经 console IPC |
 
-`userlib` 提供 POSIX 用户程序的 `crt0.S` 和 `user.ld`；`mkuser` 提供微内核 IPC 用户库。profile 的 `build.user_libs` 决定链接哪一个。
+`userlib` 提供 POSIX 用户程序的 `crt0.S` 和 `user.ld`；`runtime-user` 提供微内核 IPC/syscall 用户库。profile 的 `build.user_libs` 决定链接哪一个。
 
 ## 加组件的规则
 

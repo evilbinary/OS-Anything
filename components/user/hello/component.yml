@@ -1,7 +1,7 @@
 # OS-Anything
 # Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
-# Date: 2026-12-10
+# Date: 2026-12-12
 
 apiVersion: osa/v0
 kind: Component
@@ -9,7 +9,7 @@ id: hello
 role: app
 version: 0.1.0
 status: experimental
-description: "用户态文件系统 demo：验证 ramfs、OA-FS v2、FAT32、ext2 的读写、目录操作和跨启动持久化。"
+description: "IPC 动态 spawn 测试任务：由 shell 请求内核从嵌入式 ELF 创建。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -23,5 +23,5 @@ architectures: [arm64]
 
 implementations:
   default:
-    source: src/hello.c
-    description: AArch64 EL0 文件系统 smoke test
+    source: src/main.c
+    description: AArch64 EL0 dynamically spawned task

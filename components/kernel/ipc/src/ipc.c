@@ -131,6 +131,13 @@ int ipc_grant(int pid, unsigned int ep) {
     return 0;
 }
 
+int ipc_endpoint_owner(unsigned int ep) {
+    if (ep == 0 || ep >= OA_IPC_MAX_ENDPOINTS || !g_endpoints[ep].used) {
+        return -1;
+    }
+    return g_endpoints[ep].owner;
+}
+
 int ipc_release(int pid) {
     ipc_cap_entry_t **link = &g_caps;
     while (*link && (*link)->pid != pid) {

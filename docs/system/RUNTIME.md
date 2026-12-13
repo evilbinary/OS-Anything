@@ -38,7 +38,8 @@ component
 |---|---|
 | component | 组件纯逻辑，不依赖具体内核 |
 | runtime | 组件运行所需的最小环境 |
-| cap | 统一能力句柄，包含接口 id、版本、ops、ctx、rights |
+| cap | 跨进程能力句柄，包含 id、version、kind、binding、handle、rights |
+| iface | 本地 callable 接口，包含 ops、ctx、rights |
 | runtime cap | runtime 提供的功能能力组，例如 mem/sync/log |
 | service cap | 其他组件提供的接口能力，例如 fs.v1/block.v1 |
 | device cap | 硬件资源能力，例如 mmio/irq/dma |
@@ -50,8 +51,18 @@ component
 
 cap 不是安全权限。runtime cap、service cap、device cap、security cap 必须分开建模。
 
-代码类型使用 `oa_iface_t` 表示可调用能力句柄；微内核安全 capability 仍使用
-`oa_cap_t`（CSpace slot），两者不要混用。
+目标类型：
+
+```text
+oa_cap_t    跨进程 capability handle
+oa_iface_t  本地 bound callable interface
+```
+
+service 返回 `oa_cap_t`；userlib 用 `cap_bind` 在本地构造 `oa_iface_t`。
+runtime 的本地 cap 可以直接返回 `oa_iface_t`，因为它们不跨进程。
+
+微内核安全 capability 的 slot/generation 应作为 `oa_cap_t` 的一种
+`kind=security` 实现，不再与 service cap 使用两个冲突类型。
 
 > 组件启动、cap 获取和调用时序见 `docs/system/COMPOSITION.md`。
 
@@ -163,6 +174,39 @@ struct oa_runtime_ops {
 
 base ops 只负责能力查找和枚举。
 
+### 4.2.1 service cap 与本地 bind
+
+API 层 service 返回 `oa_iface_t`（ops）；wire 层只传 handle：
+
+```c
+typedef struct {
+    oa_u32_t id;
+    oa_u32_t version;
+    oa_u32_t kind;
+    oa_u32_t binding;
+    oa_u64_t handle;   /* endpoint / object handle */
+    oa_u64_t rights;
+} oa_cap_t;
+
+long service_cap_request(const char *interface_id, int min_version,
+                         oa_u64_t rights, oa_iface_t *out);
+
+long cap_bind(const oa_cap_t *cap, oa_iface_t *out);
+```
+
+`service_cap_request` 内部完成 lookup、binding 选择、cap-broker 授权和
+`cap_bind`；调用方只看到 `ops + ctx`。所有 component/userlib/app 都使用这个入口。
+
+`cap_bind` 选择本地 stub：
+
+```text
+binding=ipc     -> iface.ops = fs_ipc_stub_ops, ctx = endpoint
+binding=direct  -> iface.ops = fs_direct_ops,   ctx = provider object
+binding=syscall -> iface.ops = syscall wrapper
+```
+
+跨进程不能返回 provider 的 `ops`；direct 的 `ops/ctx` 只在同地址空间有效。
+
 实现位置：
 
 ```text
@@ -182,8 +226,9 @@ components/runtime/runtime-kernel/ 内核态 runtime
   src/runtime_kernel.c              pmm / spinlock / timer / serial / process / halt
 ```
 
-`oa_iface_t` 是可调用能力句柄；微内核安全 capability 仍使用
-`oa_cap_t`（CSpace slot）。
+`oa_iface_t` 是本地可调用接口；`oa_cap_t` 是跨进程 capability handle。
+微内核安全 slot/generation 应作为 `oa_cap_t` 的一种 `kind=security` 实现，
+不再与 service cap 使用两个冲突类型；具体命名待最终确认。
 
 cap 不只能由 runtime 提供。provider 可以是：
 
@@ -624,8 +669,11 @@ static const component_desc_t g_components[] = {
 适用于 monolithic、小型 microkernel：
 
 ```c
-service_register("vfs", &vfs_ep);
+service_register("vfs", 1, vfs_ep);
 ```
+
+当前 `service.v1` v1.1 实现 register、unregister、lookup 和 list；start/stop/restart
+属于后续 service lifecycle，不放进注册表 ABI。
 
 ### 动态服务
 
@@ -764,7 +812,7 @@ user
 
 - vfs-core
 - vfs kernel 部署
-- vfs-mk user 部署
+- vfs-ramfs user 部署
 - 同一套 fs.v1 测试
 
 ### 阶段 4：service manager

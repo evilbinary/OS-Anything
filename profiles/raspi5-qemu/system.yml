@@ -138,7 +138,7 @@ policy:
 build:
   reproducible: true
   user_apps:
-    - hello
+    - fs-demo
     - { id: init, component: sh, embed: true }
     - args
     - echo
@@ -148,7 +148,7 @@ build:
   ext2_files:
     - { path: HUGE.BIN, size: 5243003, pattern: "0123456789abcdef" }
   user_files:
-    - { path: hello, app: hello }
+    - { path: hello, app: fs-demo }
     - { path: sh, app: init }
     - { path: args, app: args }
     - { path: echo, app: echo }
