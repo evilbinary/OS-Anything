@@ -13,7 +13,7 @@
 components/
 ├─ kernel/             # kernel
 ├─ boot/               # boot-uefi / boot-multiboot / boot-uboot / boot-opensbi
-├─ runtime/            # runtime-c
+├─ runtime/            # runtime-c / cap / runtime-core
 ├─ core/               # sched / sched-rust / paging / paging-rust
 ├─ services/           # init / console / vfs / net / ai / ...
 ├─ drivers/            # virtio-* / nvme / ahci / e1000 / ...
@@ -84,6 +84,7 @@ teaching:
 | `runtime-c` | `runtime.c.v1` | 否 | `role: runtime`，freestanding C runtime |
 | `loader-elf` | `loader.v1` | 否 | `role: runtime`，ELF64 PT_LOAD |
 | `cap` | `cap.v1` | 否 | `role: runtime`，oa_iface_t 能力句柄与 rights 辅助 |
+| `runtime-core` | `runtime.v1` | 否 | `role: runtime`，runtime cap 注册与 get_cap/count_cap |
 | `timer` | `timer.v1` | 否 | `role: kernel`，tick 核心 |
 | `cpu-arm64` | `cpu.v1` | 否 | `role: kernel`，DAIF / WFI / 屏障 / 计数器 |
 | `exception-arm64` | `exception.v1` | 否 | `role: kernel`，AArch64 向量表 / trap frame |
@@ -118,7 +119,7 @@ teaching:
 
 `role` 区分：
 
-- `runtime`：sched / paging / runtime-c / loader-elf / cap / context-*；
+- `runtime`：sched / paging / runtime-c / loader-elf / cap / runtime-core / context-*；
 - `kernel`：kernel / timer / cpu-arm64 / exception-arm64 / irq / pmm / mmu-arm64 / process / syscall / aspace-arm64 / usercopy；
 - `service`：vfs / oafs / fat32 / ext2 / net / ai / syscall-posix / ...；
 - `driver`：gic-v2 / uart-pl011 / timer-arm-generic / virtio-* / ...；

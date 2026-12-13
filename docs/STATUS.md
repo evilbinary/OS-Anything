@@ -13,7 +13,7 @@
 |---|---|---|
 | 环境 | `python -m osa doctor --json` | `ready` |
 | 契约 | `osa validate components/core/sched/component.yml` | `valid Component` |
-| 组件 | `osa list` / `osa components` / `osa component <id>` | 100 个组件（带描述）；`osa seeds` 4 个可教学（sched / paging + Rust） |
+| 组件 | `osa list` / `osa components` / `osa component <id>` | 101 个组件（带描述）；`osa seeds` 4 个可教学（sched / paging + Rust） |
 | 接口 | `osa interfaces` | 27 个：`sched.v1` / `vm.paging.v1` / `block.v1` / `fs.v1` / `console.v1` / `context.v1` / `timer.v1` / `cpu.v1` / `exception.v1` / `irq.v1` / `irq-controller.v1` / `pmm.v1` / `mmu.v1` / `loader.v1` / `process.v1` / `serial.v1` / `syscall.v1` / `aspace.v1` / `posix.v1` / `vfs.v1` / `oafs.v1` / `oafs2.v1` / `fat32.v1` / `ext2.v1` / `usercopy.v1` / `kernel.v1` / `ipc.v1` |
 | 接口校验 | `osa interfaces` | 全部接口 `valid`（含 `abi/` 与 `drivers/`） |
 | context 接口 | `osa validate system/shared/abi/context.v1.yml` | valid；arm64 provider 已在 QEMU virt 跑通 |
@@ -76,7 +76,7 @@
 | 一键镜像 | `osa run --system raspi5-qemu` | compose --build + QEMU：84/84 串口断言 |
 | SMP boot / IPI / timer / lock | QEMU `-smp 2` | CPU1 PSCI 启动 + MMU、独立栈、GIC CPU 接口、SGI/IPI、独立 CNTP/PPI 30 定时器、spinlock 互斥计数、per-CPU `current`/`aspace`/`cpu_id`/`getcpu`、SVC/IRQ/缺页递归 BKL、affinity 后台作业在 CPU1 运行；普通进程默认 CPU0 |
 | 进程调度组件 | kernel-posix / microkernel | `sched.v1` 新增 `sched_pick_pid`：内核提供当前 CPU 可运行 PID 列表，组件按 CPU 独立轮转；timer/IPI/exit/yield 统一走该策略 |
-| 全仓库回归 | `osa run --all` | 165/165 契约，6/6 host/qemu 系统；metal 目标跳过 |
+| 全仓库回归 | `osa run --all` | 167/167 契约，6/6 host/qemu 系统；metal 目标跳过 |
 | 组件 ABI 验证 | `osa verify-component pmm` | `pmm.v1/abi` 5/5 + 镜像 84/84 |
 | 组件教学验证 | `osa verify-component sched` | `sched.v1/abi` + teaching 4/4 suites |
 | 镜像验证 | `osa verify-image out/raspi5-qemu/0.1.0/qemu/image` | 84/84 串口断言，日志 `verify-image.log` |
@@ -99,8 +99,8 @@
 | runtime component | `osa validate components/runtime/runtime-c/component.yml` | valid，`role: runtime` |
 | libc standard | `osa validate system/shared/libs/libc/libc.v1.yml` | valid Library：`mem*`/`str*` ABI、约束和 `runtime-c` provider |
 | family matrix | `osa validate system/families/*/family.yml` | 11 个 family 全部 valid |
-| component catalog | `osa validate components/*/*/component.yml` | 100 个组件全部 valid |
-| 契约元数据 | `osa validate ...` | 100 component + 30 interface + 1 library + 11 family + 7 platform + 6 toolchain + 7 profile 均有 description/summary + author + license=Apache-2.0 |
+| component catalog | `osa validate components/*/*/component.yml` | 101 个组件全部 valid |
+| 契约元数据 | `osa validate ...` | 101 component + 31 interface + 1 library + 11 family + 7 platform + 6 toolchain + 7 profile 均有 description/summary + author + license=Apache-2.0 |
 | component categories | `osa components --json` | kernel 11 / boot 6 / runtime 6 / core 4 / services 27 / drivers 17 / user 7 |
 | category path | `osa compose profiles/learning-os-qemu/system.yml` | plan source=`components/core/sched`，构建/QEMU 通过 |
 | platform catalog | `osa validate system/platforms/*/platform.yml` | 7 个平台全部 valid |
@@ -152,7 +152,7 @@ python -m osa explain --json
 - **context providers**：`context-arm64`（experimental，QEMU virt 已验证）、`context-x86` / `context-riscv64` / `context-armv7m`（planned）
 - **cpu**：`components/kernel/cpu` 按 `platform.arch` 提供 DAIF/WFI/屏障/计数器（当前 arm64）；`cpu-arm64` 作为旧 profile 的兼容入口保留
 - **timer / IRQ**：`timer` tick 核心、`exception-arm64` 异常入口、`irq` 分发、`gic-v2` 控制器、`timer-arm-generic` PPI 30
-- **30 个接口**：`sched.v1`、`vm.paging.v1`、`block.v1`、`fs.v1`、`cap.v1`、`console.v1`、`context.v1`、`timer.v1`、`cpu.v1`、`exception.v1`、`irq.v1`、`irq-controller.v1`、`pmm.v1`、`mmu.v1`、`loader.v1`、`process.v1`、`serial.v1`、`syscall.v1`、`aspace.v1`、`posix.v1`、`vfs.v1`、`oafs.v1`、`oafs2.v1`、`fat32.v1`、`ext2.v1`、`usercopy.v1`、`kernel.v1`、`ipc.v1`、`mk.syscall.v1`、`task-factory.v1`（YAML 定义）
+- **31 个接口**：`sched.v1`、`vm.paging.v1`、`block.v1`、`fs.v1`、`cap.v1`、`runtime.v1`、`console.v1`、`context.v1`、`timer.v1`、`cpu.v1`、`exception.v1`、`irq.v1`、`irq-controller.v1`、`pmm.v1`、`mmu.v1`、`loader.v1`、`process.v1`、`serial.v1`、`syscall.v1`、`aspace.v1`、`posix.v1`、`vfs.v1`、`oafs.v1`、`oafs2.v1`、`fat32.v1`、`ext2.v1`、`usercopy.v1`、`kernel.v1`、`ipc.v1`、`mk.syscall.v1`、`task-factory.v1`（YAML 定义）
 - **pmm / mmu / loader**：PMM 按 `oa_mem_map_t` 动态管理 RAM（内核/DTB 为 reserved，metadata 自动放入空闲页）+ AArch64 identity mapping + ELF 加载；`paging` 仍是教学用的页面置换模拟
 - **EL0 / SVC / process**：shell ELF 加载到 0x48000000；用户 `.data/.bss` 加载到 0x48500000 数据块；`process.v1` 使用动态进程表（PMM 页分配，数量只受内存限制），有 per-PID 内核栈和独立地址空间，定时器 IRQ 抢占，支持 `spawn`/`execve`/`fork`/`wait`/`exit`/`mmap`/`kill`（含 self-kill、SIGPIPE、用户 handler/sigreturn、SIGSTOP/SIGCONT）和孤儿自动回收；`spawn` 从 ext2 读取 ELF 并传递 `argc/argv/envp`，`fork` 使用 COW，四类用户区域按需分页
 - **serial / syscall**：`uart-pl011` 提供 `serial.v1` 输入/输出；`syscall` 组件提供 SVC 分发表

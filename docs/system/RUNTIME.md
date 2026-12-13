@@ -164,10 +164,14 @@ base ops 只负责能力查找和枚举。
 实现位置：
 
 ```text
-system/shared/abi/cap.v1.yml        ABI 契约
+system/shared/abi/cap.v1.yml        cap ABI 契约
+system/shared/abi/runtime.v1.yml    runtime ABI 契约
 components/runtime/cap/             cap 句柄库
   include/cap.h                     oa_iface_t / kind / binding / rights
   src/cap.c                         valid / check / derive / drop
+components/runtime/runtime-core/    runtime base 容器
+  include/runtime.h                 runtime / cap ops / cap ids
+  src/runtime.c                     get_cap / count_cap / cap table
 ```
 
 `oa_iface_t` 是可调用能力句柄；微内核安全 capability 仍使用

@@ -1,0 +1,47 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-13
+
+apiVersion: osa/v0
+kind: Interface
+id: runtime.v1
+version: 1.0.0
+status: draft
+summary: 组件运行时能力容器。base ops 只负责按 id/index 查找 runtime cap；具体 mem/sync/time/log 由 provider 注入。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+types:
+  runtime:
+    kind: struct
+    fields:
+      - { name: ops, type: "const oa_runtime_ops_t *" }
+      - { name: ctx, type: "void *" }
+      - { name: caps, type: u64 }
+  cap_id:
+    kind: enum
+    values: [mem, sync, time, log, sched, task, fatal, mmio, irq, dma]
+
+methods:
+  - name: runtime_get_cap
+    summary: 按 cap id 和实例 index 获取一个本地可调用的 cap；binding 在 cap 构造时已经确定。
+    inputs:
+      - { name: rt, type: "oa_runtime_t *" }
+      - { name: id, type: u32 }
+      - { name: index, type: u32 }
+      - { name: out, type: "oa_iface_t *" }
+    output: status
+    errors: [OA_EINVAL, OA_ENOENT]
+
+  - name: runtime_count_cap
+    summary: 返回某个 cap id 的实例数量。
+    inputs:
+      - { name: rt, type: "oa_runtime_t *" }
+      - { name: id, type: u32 }
+    output: u32
+    side_effects: none
+
+compatibility:
+  abi: function-call
+  languages: [c, rust, cpp, zig]

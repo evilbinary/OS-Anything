@@ -9,6 +9,7 @@ sched.v1.yml
 vm.paging.v1.yml
 fs.v1.yml
 cap.v1.yml
+runtime.v1.yml
 console.v1.yml
 context.v1.yml
 cpu.v1.yml
