@@ -490,6 +490,20 @@ static int start_image(const unsigned char *elf, unsigned long size,
     return pid;
 }
 
+int task_spawn_elf(const unsigned char *elf, unsigned long size,
+                   const char *name) {
+    if (!elf || size == 0 || !name || !name[0]) {
+        return -22;
+    }
+    int pid = start_image(elf, size, name, 0, 0, 0);
+    if (pid > 0) {
+        process_set_parent(pid, 0);
+        ipc_grant(pid, MK_EP_CONSOLE);
+        oa_kernel_wake(pid);
+    }
+    return pid;
+}
+
 int task_spawn_image(const char *name) {
     const mk_image_t *image = find_image(name);
     if (!image) {

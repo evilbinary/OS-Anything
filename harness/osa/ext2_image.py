@@ -32,6 +32,9 @@ BIG_DATA_START = 28
 BIG_BLOCKS = BIG_SIZE // BLOCK_SIZE
 BIG_INDIRECT_COUNT = BIG_BLOCKS - len(BIG_DIRECT)
 
+BIN_INODE = 7
+BIN_BLOCK = BIG_DATA_START + BIG_INDIRECT_COUNT
+
 
 def _big_data() -> bytes:
     pattern = b"0123456789abcdef"
@@ -103,9 +106,12 @@ def _write_at(handle, offset: int, data: bytes) -> None:
     handle.write(data)
 
 
-def _install_file(handle, base_lba: int, name: str, data: bytes) -> None:
+def _install_file(handle, base_lba: int, name: str, data: bytes,
+                  parent: str = "") -> None:
     if not name or "/" in name or len(name) > 255:
         raise RuntimeError(f"invalid ext2 file name: {name!r}")
+    if parent not in ("", "bin"):
+        raise RuntimeError(f"invalid ext2 parent directory: {parent!r}")
     super_off = base_lba * SECTOR + 1024
     superblock = bytearray(_read_at(handle, super_off, 1024))
     if struct.unpack_from("<H", superblock, 56)[0] != 0xEF53:
@@ -141,9 +147,10 @@ def _install_file(handle, base_lba: int, name: str, data: bytes) -> None:
     def write_inode(ino: int, inode: bytes) -> None:
         _write_at(handle, inode_offset(ino), inode)
 
-    root = read_inode(ROOT_INODE)
-    root_block = struct.unpack_from("<I", root, 40)[0]
-    root_data = bytearray(_read_at(handle, disk_block(root_block), block_size))
+    parent_inode = BIN_INODE if parent == "bin" else ROOT_INODE
+    parent_data_inode = read_inode(parent_inode)
+    parent_block = struct.unpack_from("<I", parent_data_inode, 40)[0]
+    parent_data = bytearray(_read_at(handle, disk_block(parent_block), block_size))
 
     needed = _align4(8 + len(name))
     existing_ino = 0
@@ -152,12 +159,12 @@ def _install_file(handle, base_lba: int, name: str, data: bytes) -> None:
     slot_actual = 0
     offset = 0
     while offset + 8 <= block_size:
-        entry_ino = struct.unpack_from("<I", root_data, offset)[0]
-        rec_len = struct.unpack_from("<H", root_data, offset + 4)[0]
-        name_len = root_data[offset + 6]
+        entry_ino = struct.unpack_from("<I", parent_data, offset)[0]
+        rec_len = struct.unpack_from("<H", parent_data, offset + 4)[0]
+        name_len = parent_data[offset + 6]
         if rec_len == 0:
             break
-        if entry_ino != 0 and root_data[offset + 8:offset + 8 + name_len] == name.encode("ascii"):
+        if entry_ino != 0 and parent_data[offset + 8:offset + 8 + name_len] == name.encode("ascii"):
             existing_ino = entry_ino
         actual = _align4(8 + name_len) if name_len else 8
         if slot_offset < 0 and actual <= rec_len and rec_len >= actual + needed:
@@ -216,14 +223,14 @@ def _install_file(handle, base_lba: int, name: str, data: bytes) -> None:
         struct.pack_into("<H", inode, 26, 1)
 
         if slot_offset < 0:
-            raise RuntimeError("ext2: root directory has no space")
-        struct.pack_into("<H", root_data, slot_offset + 4, slot_actual)
+            raise RuntimeError("ext2: directory has no space")
+        struct.pack_into("<H", parent_data, slot_offset + 4, slot_actual)
         new_offset = slot_offset + slot_actual
         remaining = slot_rec_len - slot_actual
-        root_data[new_offset:new_offset + remaining] = _dir_entry(
+        parent_data[new_offset:new_offset + remaining] = _dir_entry(
             ino, name, 1, remaining
         )
-        _write_at(handle, disk_block(root_block), bytes(root_data))
+        _write_at(handle, disk_block(parent_block), bytes(parent_data))
 
     blocks = [data[i:i + block_size] for i in range(0, len(data), block_size)]
     per_block = block_size // 4
@@ -327,18 +334,39 @@ def _install_file(handle, base_lba: int, name: str, data: bytes) -> None:
 
 def install_file(path: Path, name: str, data: bytes, base_lba: int = BASE_LBA) -> None:
     path = Path(path)
+    parent, _, leaf = name.rpartition("/")
+    if "/" in parent or parent not in ("", "bin"):
+        raise RuntimeError(f"invalid ext2 path: {name!r}")
     with path.open("r+b") as handle:
-        _install_file(handle, base_lba, name, data)
+        _install_file(handle, base_lba, leaf, data, parent)
 
 
 def _root_dir() -> bytes:
     entries = [
         (ROOT_INODE, ".", 2),
         (ROOT_INODE, "..", 2),
+        (BIN_INODE, "bin", 2),
         (3, "hello.txt", 1),
         (4, "motd", 1),
         (5, "data.bin", 1),
         (6, BIG_NAME, 1),
+    ]
+    data = bytearray(BLOCK_SIZE)
+    offset = 0
+    for index, (inode, name, file_type) in enumerate(entries):
+        length = 8 + len(name)
+        rec_len = (length + 3) & ~3
+        if index == len(entries) - 1:
+            rec_len = BLOCK_SIZE - offset
+        data[offset:offset + rec_len] = _dir_entry(inode, name, file_type, rec_len)
+        offset += rec_len
+    return bytes(data)
+
+
+def _bin_dir() -> bytes:
+    entries = [
+        (BIN_INODE, ".", 2),
+        (ROOT_INODE, "..", 2),
     ]
     data = bytearray(BLOCK_SIZE)
     offset = 0
@@ -362,9 +390,9 @@ def format_disk(path: Path, base_lba: int = BASE_LBA) -> None:
         if handle.tell() < required:
             handle.truncate(required)
 
-        used_blocks = BIG_DATA_START + BIG_INDIRECT_COUNT
+        used_blocks = BIN_BLOCK + 1
         free_blocks = BLOCKS - used_blocks
-        free_inodes = INODES - 6
+        free_inodes = INODES - 7
 
         block0 = bytearray(BLOCK_SIZE)
         superblock = memoryview(block0)[1024:2048]
@@ -411,13 +439,16 @@ def format_disk(path: Path, base_lba: int = BASE_LBA) -> None:
             block_bitmap[bit // 8] |= 1 << (bit % 8)
 
         inode_bitmap = bytearray(BLOCK_SIZE)
-        for inode in range(1, 7):
+        for inode in range(1, 8):
             bit = inode - 1
             inode_bitmap[bit // 8] |= 1 << (bit % 8)
 
         inode_table = bytearray(INODES * INODE_SIZE)
         inode_table[(ROOT_INODE - 1) * INODE_SIZE:ROOT_INODE * INODE_SIZE] = _inode(
             0x41ED, BLOCK_SIZE, ROOT_BLOCK, 2
+        )
+        inode_table[(BIN_INODE - 1) * INODE_SIZE:BIN_INODE * INODE_SIZE] = _inode(
+            0x41ED, BLOCK_SIZE, BIN_BLOCK, 2
         )
         for index, (_name, data, block) in enumerate(FILES):
             inode = index + 3
@@ -438,6 +469,8 @@ def format_disk(path: Path, base_lba: int = BASE_LBA) -> None:
         handle.write(inode_table)
         handle.seek((base_lba + ROOT_BLOCK * (BLOCK_SIZE // SECTOR)) * SECTOR)
         handle.write(_root_dir())
+        handle.seek((base_lba + BIN_BLOCK * (BLOCK_SIZE // SECTOR)) * SECTOR)
+        handle.write(_bin_dir())
         for _name, data, block in FILES:
             handle.seek((base_lba + block * (BLOCK_SIZE // SECTOR)) * SECTOR)
             handle.write(data.ljust(BLOCK_SIZE, b"\0"))

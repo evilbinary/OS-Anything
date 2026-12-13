@@ -37,6 +37,7 @@ long mk_task_info(char *buf, unsigned long len);
 long mk_spawn(const char *name);
 long mk_getcpu(void);
 long mk_phys(const void *va);
+long mk_exec_image(const void *elf, unsigned long size, const char *name);
 void mk_yield(void);
 void mk_exit(int code) __attribute__((noreturn));
 

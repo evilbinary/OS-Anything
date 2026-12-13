@@ -21,6 +21,8 @@
 #include "usercopy.h"
 
 extern int task_spawn_image(const char *name);
+extern int task_spawn_elf(const unsigned char *elf, unsigned long size,
+                          const char *name);
 extern void oa_kernel_idle(void) __attribute__((noreturn));
 extern void oa_kernel_idle_release(oa_aspace_t old_space)
     __attribute__((noreturn));
@@ -232,6 +234,31 @@ static long sys_phys(long va, long a1, long a2, long a3, long a4,
     return pa ? (long)pa : -22;
 }
 
+#define MK_EXEC_MAX (256UL * 1024UL)
+static unsigned char g_exec_image[MK_EXEC_MAX] __attribute__((aligned(16)));
+
+static long sys_exec_image(long elf, long size, long name_ptr, long a3,
+                           long a4, long a5) {
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    if (size <= 0 || (unsigned long)size > MK_EXEC_MAX ||
+        !user_range_ok((const void *)elf, (unsigned long)size) ||
+        !user_range_ok((const void *)name_ptr, 1)) {
+        return -22;
+    }
+    char name[16];
+    if (copy_from_user(name, (const void *)name_ptr, sizeof(name) - 1) != 0) {
+        return -22;
+    }
+    name[sizeof(name) - 1] = 0;
+    if (copy_from_user(g_exec_image, (const void *)elf,
+                       (unsigned long)size) != 0) {
+        return -22;
+    }
+    return task_spawn_elf(g_exec_image, (unsigned long)size, name);
+}
+
 static long sys_clock_get(long a0, long a1, long a2, long a3, long a4,
                           long a5) {
     (void)a0;
@@ -353,6 +380,7 @@ int mk_syscall_init(int console_pid, int clock_pid) {
         syscall_register(MK_SYS_WAIT, sys_wait) != 0 ||
         syscall_register(MK_SYS_GETCPU, sys_getcpu) != 0 ||
         syscall_register(MK_SYS_PHYS, sys_phys) != 0 ||
+        syscall_register(MK_SYS_EXEC_IMAGE, sys_exec_image) != 0 ||
         syscall_register(MK_SYS_CAP_GRANT, sys_cap_grant) != 0 ||
         syscall_register(MK_SYS_CAP_REVOKE, sys_cap_revoke) != 0 ||
         syscall_register(MK_SYS_EP_OWNER, sys_ep_owner) != 0 ||

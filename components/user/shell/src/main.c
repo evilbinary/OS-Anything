@@ -8,6 +8,12 @@
 #include "mk.h"
 #include "fs.h"
 
+#define SHELL_BIN_DEFAULT "/ext2/bin"
+#define SHELL_EXEC_MAX (256UL * 1024UL)
+
+static unsigned char g_exec_buf[SHELL_EXEC_MAX] __attribute__((aligned(16)));
+static char g_bin_path[FS_PATH_MAX + 1] = SHELL_BIN_DEFAULT;
+
 static int same(const char *a, const char *b) {
     while (*a && *a == *b) {
         a++;
@@ -30,8 +36,8 @@ static unsigned long parse_u(const char *s) {
 
 static void cmd_help(void) {
     mk_console_puts("[shell] commands: help, echo, ticks, cpu, sleep, ps, "
-                    "services, ls, cat, mkdir, write, rm, pwd, cd, spawn, "
-                    "exit\n");
+                    "services, ls, cat, mkdir, write, rm, pwd, cd, bin, exec, "
+                    "spawn, exit\n");
 }
 
 static void cmd_services(void) {
@@ -72,6 +78,105 @@ static void cmd_spawn(const char *arg) {
     long pid = mk_spawn(arg);
     mk_console_puts("[shell] spawn ");
     mk_console_puts(arg);
+    mk_console_puts(" pid=");
+    mk_print_u((unsigned long)pid);
+    mk_console_puts("\n");
+}
+
+static void copy_text(char *dst, const char *src, unsigned long max) {
+    unsigned long i = 0;
+    while (src[i] && i + 1 < max) {
+        dst[i] = src[i];
+        i++;
+    }
+    dst[i] = 0;
+}
+
+static int has_slash(const char *text) {
+    while (*text) {
+        if (*text == '/') {
+            return 1;
+        }
+        text++;
+    }
+    return 0;
+}
+
+static const char *base_name(const char *path) {
+    const char *name = path;
+    while (*path) {
+        if (*path == '/') {
+            name = path + 1;
+        }
+        path++;
+    }
+    return name;
+}
+
+static void cmd_bin(const char *arg) {
+    if (*arg) {
+        copy_text(g_bin_path, arg, sizeof(g_bin_path));
+    }
+    mk_console_puts("[shell] bin: ");
+    mk_console_puts(g_bin_path);
+    mk_console_puts("\n");
+}
+
+static void cmd_exec(const char *arg) {
+    if (!*arg) {
+        mk_console_puts("[shell] usage: exec <name|path>\n");
+        return;
+    }
+
+    char path[FS_PATH_MAX + 1];
+    if (has_slash(arg)) {
+        copy_text(path, arg, sizeof(path));
+    } else {
+        copy_text(path, g_bin_path, sizeof(path));
+        unsigned long len = mk_strlen(path);
+        if (len > 0 && path[len - 1] != '/' && len + 1 < sizeof(path)) {
+            path[len++] = '/';
+            path[len] = 0;
+        }
+        if (len < sizeof(path)) {
+            copy_text(path + len, arg, sizeof(path) - len);
+        }
+    }
+
+    long fd = fs_open(path, FS_O_RDONLY);
+    if (fd < 0) {
+        cmd_error("exec", fd);
+        return;
+    }
+
+    long total = 0;
+    while (total < (long)sizeof(g_exec_buf)) {
+        long n = fs_read(fd, g_exec_buf + total,
+                         sizeof(g_exec_buf) - (unsigned long)total);
+        if (n < 0) {
+            fs_close(fd);
+            cmd_error("exec", n);
+            return;
+        }
+        if (n == 0) {
+            break;
+        }
+        total += n;
+    }
+    fs_close(fd);
+
+    if (total <= 0) {
+        mk_console_puts("[shell] exec: empty file\n");
+        return;
+    }
+    long pid = mk_exec_image(g_exec_buf, (unsigned long)total,
+                             base_name(path));
+    if (pid < 0) {
+        cmd_error("exec", pid);
+        return;
+    }
+    mk_console_puts("[shell] exec ");
+    mk_console_puts(path);
     mk_console_puts(" pid=");
     mk_print_u((unsigned long)pid);
     mk_console_puts("\n");
@@ -324,15 +429,17 @@ int main(void) {
             cmd_pwd();
         } else if (same(cmd, "cd")) {
             cmd_cd(arg);
+        } else if (same(cmd, "bin")) {
+            cmd_bin(arg);
+        } else if (same(cmd, "exec")) {
+            cmd_exec(arg);
         } else if (same(cmd, "spawn")) {
             cmd_spawn(arg);
         } else if (same(cmd, "exit")) {
             mk_console_puts("[shell] bye\n");
             mk_exit(0);
         } else {
-            mk_console_puts("[shell] unknown: ");
-            mk_console_puts(cmd);
-            mk_console_puts("\n");
+            cmd_exec(cmd);
         }
     }
     mk_exit(0);

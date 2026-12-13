@@ -112,6 +112,11 @@ long mk_phys(const void *va) {
     return mk_syscall6(MK_SYS_PHYS, (long)va, 0, 0, 0, 0, 0);
 }
 
+long mk_exec_image(const void *elf, unsigned long size, const char *name) {
+    return mk_syscall6(MK_SYS_EXEC_IMAGE, (long)elf, (long)size,
+                       (long)name, 0, 0, 0);
+}
+
 void mk_yield(void) {
     mk_syscall6(MK_SYS_YIELD, 0, 0, 0, 0, 0, 0);
 }
