@@ -57,6 +57,8 @@ extern const unsigned char oa_user_mk_shell_elf[];
 extern const unsigned long oa_user_mk_shell_elf_size;
 extern const unsigned char oa_user_mk_hello_elf[];
 extern const unsigned long oa_user_mk_hello_elf_size;
+extern const unsigned char oa_user_mk_vfs_elf[];
+extern const unsigned long oa_user_mk_vfs_elf_size;
 
 typedef struct {
     const char *name;
@@ -68,6 +70,7 @@ static const mk_image_t g_images[] = {
     {"console", oa_user_mk_console_elf, &oa_user_mk_console_elf_size},
     {"clock", oa_user_mk_clock_elf, &oa_user_mk_clock_elf_size},
     {"init", oa_user_mk_init_elf, &oa_user_mk_init_elf_size},
+    {"vfs", oa_user_mk_vfs_elf, &oa_user_mk_vfs_elf_size},
     {"worker", oa_user_mk_worker_elf, &oa_user_mk_worker_elf_size},
     {"shell", oa_user_mk_shell_elf, &oa_user_mk_shell_elf_size},
     {"hello", oa_user_mk_hello_elf, &oa_user_mk_hello_elf_size},
@@ -543,6 +546,9 @@ void kernel_main(const oa_boot_info_t *boot) {
     int init_pid = start_image(oa_user_mk_init_elf,
                                oa_user_mk_init_elf_size,
                                "init", 0);
+    int vfs_pid = start_image(oa_user_mk_vfs_elf,
+                              oa_user_mk_vfs_elf_size,
+                              "vfs", 0);
     int worker_pid = start_image(oa_user_mk_worker_elf,
                                  oa_user_mk_worker_elf_size,
                                  "worker", 0);
@@ -555,16 +561,20 @@ void kernel_main(const oa_boot_info_t *boot) {
     ipc_create(MK_EP_CONSOLE, console_pid);
     ipc_create(MK_EP_CLOCK, clock_pid);
     ipc_create(MK_EP_SHELL, shell_pid);
+    ipc_create(MK_EP_VFS, vfs_pid);
     ipc_grant(console_pid, MK_EP_CONSOLE);
     ipc_grant(clock_pid, MK_EP_CLOCK);
     ipc_grant(clock_pid, MK_EP_CONSOLE);
     ipc_grant(init_pid, MK_EP_CONSOLE);
     ipc_grant(init_pid, MK_EP_CLOCK);
     ipc_grant(init_pid, MK_EP_SHELL);
+    ipc_grant(vfs_pid, MK_EP_VFS);
+    ipc_grant(vfs_pid, MK_EP_CONSOLE);
     ipc_grant(worker_pid, MK_EP_CONSOLE);
     ipc_grant(shell_pid, MK_EP_CONSOLE);
     ipc_grant(shell_pid, MK_EP_CLOCK);
     ipc_grant(shell_pid, MK_EP_SHELL);
+    ipc_grant(shell_pid, MK_EP_VFS);
     g_console_pid = console_pid;
     if (mk_syscall_init(console_pid, clock_pid) != 0) {
         serial_puts("[oa] microkernel: syscall-mk init failed\n");

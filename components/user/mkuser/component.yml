@@ -9,7 +9,7 @@ id: mkuser
 role: runtime
 version: 0.1.0
 status: experimental
-description: "微内核用户态最小库：IPC call/recv/reply、console RPC、时钟 RPC、yield/exit 封装。"
+description: "微内核用户态最小库：IPC call/recv/reply、console/clock RPC、fs.v1 的 IPC binding stub、yield/exit 封装。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c

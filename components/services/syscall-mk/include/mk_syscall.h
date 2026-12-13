@@ -14,6 +14,7 @@
 #define MK_EP_CONSOLE 1
 #define MK_EP_CLOCK 2
 #define MK_EP_SHELL 3
+#define MK_EP_VFS 4
 
 #define MK_SYS_IPC_RECV 2
 #define MK_SYS_IPC_REPLY 3

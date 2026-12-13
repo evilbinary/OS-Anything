@@ -6,9 +6,9 @@
 apiVersion: osa/v0
 kind: Interface
 id: fs.v1
-version: 1.0.0
+version: 1.1.0
 status: draft
-summary: 文件系统接口。打开、读写、关闭文件。
+summary: 文件系统接口。路径打开、读写、seek、stat、目录遍历和目录操作；ABI 固定为本地函数调用。
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
@@ -18,38 +18,117 @@ types:
     of: i32
   open_flags:
     kind: enum
-    values: [read, write, create, truncate]
+    values: [read, write, create, truncate, append]
+  fs_stat:
+    kind: struct
+    fields:
+      - { name: type, type: i32 }
+      - { name: size, type: u64 }
+  fs_dirent:
+    kind: struct
+    fields:
+      - { name: type, type: i32 }
+      - { name: name, type: "char[32]" }
 
 methods:
   - name: fs_open
-    summary: 打开文件，返回 fd；失败返回负错误码。
+    summary: 打开文件，返回 fd；失败返回负错误码。相对路径从进程 cwd 解析。
     inputs:
       - { name: path, type: "const char*" }
       - { name: flags, type: u32 }
     output: fd
-    side_effects: reversible
+    side_effects: external
+    errors: [OA_EINVAL, OA_NOT_FOUND, OA_EISDIR, OA_ENOSPC]
+
   - name: fs_read
-    summary: 从 fd 读取最多 len 字节。
+    summary: 从 fd 读取最多 len 字节，返回实际字节数。
     inputs:
       - { name: fd, type: fd }
       - { name: buf, type: "void*" }
       - { name: len, type: u64 }
     output: i64
     side_effects: none
+    errors: [OA_EBADF, OA_EISDIR]
+
   - name: fs_write
-    summary: 向 fd 写入 len 字节。
+    summary: 向 fd 写入最多 len 字节，返回实际写入字节数。
     inputs:
       - { name: fd, type: fd }
       - { name: buf, type: "const void*" }
       - { name: len, type: u64 }
     output: i64
     side_effects: irreversible
+    errors: [OA_EBADF, OA_EISDIR, OA_ENOSPC]
+
+  - name: fs_lseek
+    summary: 调整 fd 偏移，whence 使用 SEEK_SET=0、SEEK_CUR=1、SEEK_END=2。
+    inputs:
+      - { name: fd, type: fd }
+      - { name: offset, type: i64 }
+      - { name: whence, type: i32 }
+    output: i64
+    side_effects: none
+    errors: [OA_EBADF, OA_EINVAL]
+
   - name: fs_close
     summary: 关闭 fd。
     inputs:
       - { name: fd, type: fd }
     output: i32
     side_effects: reversible
+    errors: [OA_EBADF]
+
+  - name: fs_stat
+    summary: 查询路径的类型和大小。
+    inputs:
+      - { name: path, type: "const char*" }
+      - { name: out, type: "fs_stat*" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_NOT_FOUND]
+
+  - name: fs_readdir
+    summary: 从路径对应目录读取 cursor 位置的条目；目录读完返回 0。
+    inputs:
+      - { name: path, type: "const char*" }
+      - { name: cursor, type: u64 }
+      - { name: out, type: "fs_dirent*" }
+    output: long
+    side_effects: none
+    errors: [OA_EINVAL, OA_NOT_FOUND, OA_ENOTDIR]
+
+  - name: fs_mkdir
+    summary: 创建目录，父目录必须已存在。
+    inputs:
+      - { name: path, type: "const char*" }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_EEXIST, OA_ENOSPC]
+
+  - name: fs_unlink
+    summary: 删除普通文件。
+    inputs:
+      - { name: path, type: "const char*" }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_NOT_FOUND, OA_EISDIR]
+
+  - name: fs_chdir
+    summary: 切换进程 cwd；目标必须是目录。
+    inputs:
+      - { name: path, type: "const char*" }
+    output: i32
+    side_effects: reversible
+    errors: [OA_EINVAL, OA_NOT_FOUND, OA_ENOTDIR]
+
+  - name: fs_getcwd
+    summary: 把进程 cwd 写入 buf；空间不足返回 ERANGE。
+    inputs:
+      - { name: buf, type: "char*" }
+      - { name: len, type: u64 }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_ERANGE]
 
 conformance:
   - fs/basic

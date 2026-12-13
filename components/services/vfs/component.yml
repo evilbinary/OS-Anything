@@ -24,4 +24,5 @@ architectures: [arm64]
 implementations:
   default:
     source: src/vfs.c
+    bindings: [direct]
     description: 可写内存 ramfs：目录、路径解析、per-process cwd/fd 表、seek/stat/readdir/rmdir；通过 oafs 持久化整棵树

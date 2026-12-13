@@ -28,6 +28,15 @@ verify:
     ticks
     cpu
     ps
+    ls /
+    cat /hello.txt
+    mkdir /tmp
+    write /tmp/note.txt hi-vfs
+    cat /tmp/note.txt
+    cd /etc
+    pwd
+    cat version
+    cd /
     spawn hello
   expect:
     - "[oa] microkernel: boot"
@@ -45,13 +54,15 @@ verify:
     - "[init] ipc call/reply ok"
     - "[init] starting shell"
     - "[worker] microkernel client online"
+    - "[vfs] microkernel vfs online"
     - "[shell] microkernel shell"
-    - "[shell] commands: help, echo, ticks, cpu, sleep, ps, spawn, exit"
+    - "[shell] commands: help, echo, ticks, cpu, sleep, ps, ls, cat, mkdir, write, rm, pwd, cd, spawn, exit"
     - "[shell] echo: microkernel shell"
     - "[shell] ticks:"
     - "[shell] ps:"
     - "name=console"
     - "name=shell"
+    - "name=vfs"
     - "[shell] ready"
     - "oa> "
     - "oa> help"
@@ -60,6 +71,23 @@ verify:
     - "oa> cpu"
     - "[shell] cpu: 1"
     - "oa> ps"
+    - "oa> ls /"
+    - "[shell] ls /:"
+    - "hello.txt"
+    - "oa> cat /hello.txt"
+    - "hello from microkernel vfs"
+    - "oa> mkdir /tmp"
+    - "[shell] mkdir /tmp"
+    - "oa> write /tmp/note.txt hi-vfs"
+    - "[shell] wrote 6 bytes"
+    - "oa> cat /tmp/note.txt"
+    - "hi-vfs"
+    - "oa> cd /etc"
+    - "[shell] cwd: /etc"
+    - "oa> pwd"
+    - "oa> cat version"
+    - "OS-Anything microkernel vfs 0.1"
+    - "oa> cd /"
     - "[oa] microkernel: task hello pid="
     - "[hello] spawned task running"
 
@@ -89,7 +117,10 @@ policy:
 build:
   reproducible: true
   embed_all_users: true
-  user_apps: [mk-console, mk-clock, mk-init, mk-worker, mk-hello, mk-shell]
+  user_apps: [mk-console, mk-clock, mk-init, mk-vfs, mk-worker, mk-hello, mk-shell]
+
+bindings:
+  mk-vfs: ipc
 
 run:
   machine: "virt,gic-version=2"

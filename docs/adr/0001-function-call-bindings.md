@@ -207,10 +207,13 @@ implementations:
 
 ## 示例：VFS
 
+`vfs.v1` 保留为内核态 ramfs 的实现接口；EL0 服务使用更通用的文件接口
+`fs.v1`。两者都是固定 `function-call` ABI。
+
 接口：
 
 ```yaml
-id: vfs.v1
+id: fs.v1
 compatibility:
   abi: function-call
 ```
@@ -218,10 +221,10 @@ compatibility:
 应用：
 
 ```c
-long fd = vfs_open("/hello.txt", 0);
+long fd = fs_open("/hello.txt", 0);
 char buf[64];
-long n = vfs_read(fd, buf, sizeof(buf));
-vfs_close(fd);
+long n = fs_read(fd, buf, sizeof(buf));
+fs_close(fd);
 ```
 
 系统选择 IPC：
@@ -233,13 +236,12 @@ bindings:
   vfs: ipc
 ```
 
-构建器链接 IPC client stub：
+构建器选择 IPC client stub：
 
 ```text
-vfs_open()
-  -> mk_vfs_open()
+fs_open()
   -> mk_ipc_call(MK_EP_VFS, ...)
-  -> mk-vfs 服务端 vfs_open()
+  -> mk-vfs 服务端 fs_open()
 ```
 
 以后改成同地址空间：
@@ -249,7 +251,9 @@ bindings:
   vfs: direct
 ```
 
-应用和 `vfs.v1` 都不改，只替换 stub 与实现。
+应用和 `fs.v1` 都不改，只替换 stub 与实现。当前 wire protocol 记录在
+`docs/system/VFS.md`，实现头文件是 `fs_ipc.h`；未来可以升级为独立的
+`fs.ipc.v1` protocol 契约。
 
 ## 后果
 
@@ -282,5 +286,6 @@ bindings:
 4. **推广**：console、block、fs 等接口复用同一模式
 5. **通用化**：参数注解、stub 模板/IDL、RPC/VM/WASM adapter
 
-阶段 1 完成后所有现有系统应保持通过；阶段 3 的验收标准是同一套 `vfs.v1`
-conformance 用例在 `direct` 和 `ipc` 两种 binding 下都通过。
+阶段 1 完成后所有现有系统应保持通过；阶段 3 的验收标准是同一套 `fs.v1`
+conformance 用例在 `direct` 和 `ipc` 两种 binding 下都通过。当前已完成
+`fs.v1` 的 `ipc` binding；`direct` binding 还需要抽 `vfs-core`。

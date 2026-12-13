@@ -22,7 +22,7 @@
 | `components/core/` | 4 | `sched` / `sched-rust` / `paging` / `paging-rust` |
 | `components/services/` | 28 | init、vfs、oafs、fat32、ext2、net、ai、syscall-posix、syscall-mk 等系统服务 |
 | `components/drivers/` | 21 | virtio、nvme、ahci、e1000、gic-v2/gic-v3、uart-pl011/dw-apb、timer-arm-generic、sdhci-rk3568 等驱动 |
-| `components/user/` | 16 | `userlib`（EL0 syscall/libc）/ `sh`（交互 shell）/ `args` / `hello` / `echo` / `cat` / `forktest` / `sleep` / `xiaoai` / `mkuser` + `mk-console` / `mk-clock` / `mk-init` / `mk-worker` / `mk-hello` / `mk-shell`（微内核 IPC） |
+| `components/user/` | 17 | `userlib`（EL0 syscall/libc）/ `sh`（交互 shell）/ `args` / `hello` / `echo` / `cat` / `forktest` / `sleep` / `xiaoai` / `mkuser` + `mk-console` / `mk-clock` / `mk-init` / `mk-vfs` / `mk-worker` / `mk-hello` / `mk-shell`（微内核 IPC） |
 
 ## `kernel/` 与 `core/` 的边界
 
@@ -145,13 +145,14 @@ timer.timer_tick()
 | `cat` | app | 从 stdin 读并写 stdout，支持管道 |
 | `forktest` | app | fork/wait smoke test |
 | `sleep` | app | 后台 sleep / jobs demo |
-| `mkuser` | runtime | 微内核 EL0 IPC call/recv/reply、console/clock RPC、yield/exit |
+| `mkuser` | runtime | 微内核 EL0 IPC call/recv/reply、console/clock RPC、fs.v1 IPC binding、yield/exit |
 | `mk-console` | app | 微内核 console 服务，从 IPC 端点接收写请求 |
 | `mk-clock` | app | 微内核 clock 服务，提供 tick/sleep |
 | `mk-init` | app | 微内核 init/服务编排 demo，最后通过 IPC 启动 shell |
+| `mk-vfs` | app | 微内核 EL0 ramfs 服务，通过 IPC 提供 fs.v1：open/read/write/seek/stat/readdir/mkdir/unlink |
 | `mk-worker` | app | 微内核独立客户端任务 |
 | `mk-hello` | app | 由 shell `spawn` 动态创建的一次性任务 |
-| `mk-shell` | app | 微内核交互 shell：help/echo/ticks/sleep/ps/spawn/exit，输入经 console IPC |
+| `mk-shell` | app | 微内核交互 shell：help/echo/ticks/sleep/ps/ls/cat/mkdir/write/rm/pwd/cd/spawn/exit，输入经 console IPC |
 
 `userlib` 提供 POSIX 用户程序的 `crt0.S` 和 `user.ld`；`mkuser` 提供微内核 IPC 用户库。profile 的 `build.user_libs` 决定链接哪一个。
 
