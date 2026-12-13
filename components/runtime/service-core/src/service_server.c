@@ -69,11 +69,12 @@ static void handle_unregister(service_server_t *srv, service_msg_t *msg) {
 static void handle_cap_request(service_server_t *srv, service_msg_t *msg) {
     char interface_id[SERVICE_ID_MAX + 1];
     int min_version = (int)msg->words[0];
-    msg_get_id(msg, 1, interface_id, sizeof(interface_id));
+    unsigned int rights = (unsigned int)msg->words[1];
+    msg_get_id(msg, 2, interface_id, sizeof(interface_id));
 
     service_cap_handle_t cap;
     msg->code = service_cap_request(&srv->svc->registry, interface_id,
-                                    min_version, 0, &cap);
+                                    min_version, rights, &cap);
     if (msg->code < 0) {
         return;
     }

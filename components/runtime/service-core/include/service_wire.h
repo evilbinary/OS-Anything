@@ -32,7 +32,8 @@
  *
  * CAP_REQUEST (LOOKUP):
  *   words[0] = min_version
- *   words[1..5] = interface_id
+ *   words[1] = requested rights (0 = provider max)
+ *   words[2..5] = interface_id
  *   reply: words[0] = endpoint
  *           words[1] = version
  *           words[2] = rights

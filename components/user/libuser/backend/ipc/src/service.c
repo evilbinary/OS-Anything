@@ -48,7 +48,8 @@ long mk_service_lookup(const char *name, int min_version, int *ep,
     memset(&msg, 0, sizeof(msg));
     msg.label = MK_OP_SERVICE_LOOKUP;
     msg.words[0] = (unsigned long)min_version;
-    service_put_name(&msg, 1, name);
+    msg.words[1] = 0;
+    service_put_name(&msg, 2, name);
     long rc = mk_ipc_call(MK_EP_SERVICE, &msg);
     if (rc < 0) {
         return rc;
@@ -72,7 +73,8 @@ int oa_service_cap_request(const char *name, int min_version,
     memset(&msg, 0, sizeof(msg));
     msg.label = MK_OP_SERVICE_LOOKUP;
     msg.words[0] = (unsigned long)min_version;
-    service_put_name(&msg, 1, name);
+    msg.words[1] = (unsigned long)rights;
+    service_put_name(&msg, 2, name);
     long rc = mk_ipc_call(MK_EP_SERVICE, &msg);
     if (rc < 0) {
         return (int)rc;

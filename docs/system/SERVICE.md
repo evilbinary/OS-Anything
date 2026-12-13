@@ -650,7 +650,8 @@ reply:
 ```text
 request:
   words[0] = min_version
-  words[1..5] = interface_id
+  words[1] = requested rights（0 = provider 全量）
+  words[2..5] = interface_id
 reply:
   words[0] = endpoint
   words[1] = version
@@ -788,10 +789,11 @@ handle_cap_revoke(srv, msg):
 ```text
 handle_cap_request(srv, msg):
   min_version = (int)msg->words[0]
-  id = msg_get_id(msg, 1)
+  rights = (unsigned int)msg->words[1]
+  id = msg_get_id(msg, 2)
 
   msg->code = service_cap_request(&srv->svc->registry, id,
-                                    min_version, 0, &cap)
+                                    min_version, rights, &cap)
   if msg->code < 0:
       return
 
@@ -945,7 +947,6 @@ mk_grant_hook(ctx, consumer, endpoint, rights):
 
 | # | 差距 | 影响 | 建议 |
 |---:|---|---|---|
-| 1 | wire `CAP_REQUEST` 无 rights | 只能申请全量权限 | v2 增加 rights word 或改用结构化消息 |
 | 2 | `LIST` reply 缺 binding/rights/owner/state | 调用方信息不全 | v2 扩展 reply 或增加分页结构 |
 | 3 | 生命周期只有状态字段 | 无法 start/stop/restart | 独立 lifecycle ABI，不放注册表 |
 | 4 | owner 退出不自动清理 | 残留 entry 占满 8 条 | owner 退出时调用 unregister/revoke |
@@ -958,7 +959,7 @@ mk_grant_hook(ctx, consumer, endpoint, rights):
 | 11 | consumer 还没用 `service_cap_bind` | fs.c 只拿到 endpoint，没有本地 iface | 定义 fs/console stub ops，统一 `oa_iface_t` |
 
 已修复：超长 id 拒绝、`revoke` 支持非 RUNNING 条目、`bind` 失败不写半成品、
-`set_state` 校验状态值。
+`set_state` 校验状态值、wire `CAP_REQUEST` 支持 rights。
 
 ## 16. 最小测试矩阵
 
