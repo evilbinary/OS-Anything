@@ -35,6 +35,7 @@ verify:
     - "[oa] mk smp gic ok"
     - "[oa] mk smp cpu1 ready"
     - "[oa] mk smp cpu1 id 1"
+    - "[oa] mk smp ipi ok"
     - "[oa] mk smp user cpu1"
     - "[console] microkernel console online"
     - "[clock] microkernel clock online"

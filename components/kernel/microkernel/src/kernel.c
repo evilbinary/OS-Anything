@@ -36,6 +36,7 @@
 #define OA_MK_STACK_SIZE 16384UL
 #define OA_MK_START_CPUS 2
 #define OA_BKL_NONE 0xFFFFFFFFU
+#define OA_MK_IPI 1
 
 extern char __kernel_end[];
 
@@ -74,6 +75,7 @@ static unsigned char g_smp_stacks[OA_MK_CPUS][OA_MK_STACK_SIZE]
 static volatile unsigned long g_smp_ready;
 static volatile unsigned long g_smp_cpu1_id;
 static volatile unsigned long g_smp_timer;
+static volatile unsigned long g_smp_ipi;
 static volatile int g_smp_sched;
 static volatile unsigned long g_smp_user_sched;
 static spinlock_t g_bkl = SPINLOCK_INIT;
@@ -145,6 +147,18 @@ void oa_kernel_idle_release(oa_aspace_t old_space) {
     }
 }
 
+void oa_kernel_wake(int pid) {
+    int affinity = process_affinity(pid);
+    if (affinity == -22) {
+        return;
+    }
+    unsigned int cpu = affinity < 0 ? 0U : (unsigned int)affinity;
+    if (cpu >= OA_MK_START_CPUS || (cpu != 0 && !g_smp_sched)) {
+        return;
+    }
+    intc_send_ipi(cpu, OA_MK_IPI);
+}
+
 static const mk_image_t *find_image(const char *name) {
     for (unsigned long i = 0; i < sizeof(g_images) / sizeof(g_images[0]); i++) {
         if (strcmp(g_images[i].name, name) == 0) {
@@ -204,6 +218,7 @@ static void secondary_main(unsigned long cpu) {
     g_smp_cpu1_id = cpu_id();
     intc_cpu_init();
     intc_enable(30);
+    intc_enable(OA_MK_IPI);
     serial_puts("[oa] mk smp gic ok\n");
     unsigned long freq;
     __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(freq));
@@ -246,6 +261,19 @@ static int smp_start_secondaries(void) {
     serial_puts("[oa] mk smp cpu1 id ");
     serial_putu(g_smp_cpu1_id);
     serial_puts("\n");
+    intc_enable(OA_MK_IPI);
+    g_smp_ipi = 0;
+    intc_send_ipi(1, OA_MK_IPI);
+    for (volatile unsigned long spin = 0; spin < 200000000UL; spin++) {
+        if (g_smp_ipi) {
+            break;
+        }
+    }
+    if (!g_smp_ipi) {
+        serial_puts("[oa] mk smp ipi timeout\n");
+        return -1;
+    }
+    serial_puts("[oa] mk smp ipi ok\n");
     return 0;
 }
 
@@ -490,9 +518,6 @@ static void *mk_schedule_cpu1(void *frame) {
     int cur = process_current();
     if (cur > 0) {
         process_set_frame(cur, frame);
-        if (process_is_available(cur)) {
-            return frame;
-        }
     }
     int next = process_next_runnable(cur);
     if (next > 0) {
@@ -503,6 +528,9 @@ static void *mk_schedule_cpu1(void *frame) {
             serial_puts("[oa] mk smp user cpu1\n");
         }
         return process_frame(next);
+    }
+    if (cur > 0 && process_is_available(cur)) {
+        return frame;
     }
     if (cur > 0) {
         oa_kernel_idle();
@@ -524,6 +552,8 @@ void *irq_entry(void *frame) {
                 unsigned long interval = freq / OA_MK_TIMER_HZ;
                 __asm__ volatile("msr cntp_tval_el0, %0" :: "r"(interval));
                 __asm__ volatile("msr cntp_ctl_el0, %0" :: "r"(1UL));
+            } else if (irq == OA_MK_IPI) {
+                g_smp_ipi++;
             }
             intc_eoi(irq);
         }
@@ -536,7 +566,11 @@ void *irq_entry(void *frame) {
         return next_frame;
     }
     if (irq < 1020) {
-        irq_dispatch(irq);
+        if (irq == OA_MK_IPI) {
+            g_smp_ipi++;
+        } else {
+            irq_dispatch(irq);
+        }
         intc_eoi(irq);
     }
     int current = process_current();
@@ -624,6 +658,7 @@ static long sys_spawn(long name_ptr, long a1, long a2, long a3, long a4,
     if (pid > 0) {
         process_set_parent(pid, 0);
         ipc_grant(pid, MK_EP_CONSOLE);
+        oa_kernel_wake(pid);
     }
     return pid;
 }
@@ -660,6 +695,7 @@ void kernel_main(const oa_boot_info_t *boot) {
     }
     ipc_init();
     ipc_set_idle_hook(oa_kernel_idle);
+    ipc_set_wake_hook(oa_kernel_wake);
 
     syscall_register(MK_SYS_IPC_RECV, sys_ipc_recv);
     syscall_register(MK_SYS_IPC_REPLY, sys_ipc_reply);

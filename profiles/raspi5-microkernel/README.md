@@ -58,6 +58,7 @@ out/raspi5-microkernel/0.1.0/qemu/image/run-qemu.sh
 [oa] mk smp gic ok
 [oa] mk smp cpu1 ready
 [oa] mk smp cpu1 id 1
+[oa] mk smp ipi ok
 [oa] microkernel: ipc ready, entering user mode
 [oa] mk smp user cpu1
 [console] microkernel console online
@@ -93,6 +94,7 @@ microkernel (EL1, CPU0 + CPU1)
   ├─ 任务/地址空间：process + aspace-arm64 + loader-elf
   ├─ 定时抢占：timer + timer-arm-generic + gic-v2（CPU0/CPU1 各自 PPI 30）
   ├─ 同步：recursive BKL 串行化 SVC/IRQ/IPC/进程表
+  ├─ IPI：SGI 1 跨核 reschedule；IPC wake 立即触发目标 CPU
   ├─ IPC：独立的 ipc 组件（ipc.v1）
   └─ 启动 5 个 EL0 任务
        ├─ console  端点 1，拥有 UART MMIO 页（0x48600000 -> 0x09000000），CPU0
@@ -143,7 +145,7 @@ v0.1 是 bring-up 版本，能力表是内核启动时写死的 bootstrap 策略
 - 用户态 IRQ 能力：console 仍轮询 PL011 RX FIFO，还没有 IRQ notification
 - 能力派生/撤销、共享内存、异步 notification
 - 多端点队列、优先级继承
-- 跨核唤醒仍依赖 100 Hz timer 轮询，还没有 IPI 唤醒
+- TLB shootdown / 远端 halt IPI；当前只实现 reschedule IPI
 - 用户态 ELF 动态加载（当前只 spawn 嵌入式镜像）
 
 这些是后续 microkernel 阶段，不阻塞当前“内核 + 用户态服务 + IPC + 双核”的闭环。

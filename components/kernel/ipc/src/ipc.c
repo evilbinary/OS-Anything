@@ -41,9 +41,21 @@ static ipc_endpoint_t g_endpoints[OA_IPC_MAX_ENDPOINTS];
 static ipc_cap_entry_t *g_caps;
 static ipc_cap_entry_t *g_free_caps;
 static void (*g_idle_hook)(void);
+static void (*g_wake_hook)(int pid);
 
 void ipc_set_idle_hook(void (*fn)(void)) {
     g_idle_hook = fn;
+}
+
+void ipc_set_wake_hook(void (*fn)(int pid)) {
+    g_wake_hook = fn;
+}
+
+static void wake_task(int pid) {
+    process_wake(pid);
+    if (g_wake_hook) {
+        g_wake_hook(pid);
+    }
 }
 
 static ipc_cap_entry_t *find_caps(int pid) {
@@ -196,7 +208,7 @@ long ipc_call(long ep, long msg_ptr) {
         endpoint->reply_pending = 1;
         endpoint->reply_to = pid;
         endpoint->reply_va = (unsigned long)msg_ptr;
-        process_wake(receiver);
+        wake_task(receiver);
     }
 
     return block_current();
@@ -253,7 +265,7 @@ long ipc_reply(long msg_ptr) {
             aspace_switch(current);
         }
         endpoint->reply_pending = 0;
-        process_wake(sender);
+        wake_task(sender);
         return 0;
     }
     return OA_IPC_EINVAL;

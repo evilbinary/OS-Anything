@@ -357,7 +357,7 @@ struct oa_msg {
 - IPI：reschedule、TLB shootdown、halt。
 - 锁：自旋锁 + 中断禁用；锁顺序文档化；开启 lockdep（调试构建）。
 
-当前 ARM64 QEMU 实现：PSCI HVC 启动 CPU1，CPU1 启用 MMU、GIC CPU 接口和独立 CNTP timer；per-CPU current/aspace，SVC/IRQ/缺页入口使用递归 BKL；microkernel 已让 console/clock/init 与 worker/shell 分居 CPU0/CPU1。跨核唤醒仍依赖 timer 轮询，IPI 唤醒、TLB shootdown 和 lockdep 还未实现。
+当前 ARM64 QEMU 实现：PSCI HVC 启动 CPU1，CPU1 启用 MMU、GIC CPU 接口和独立 CNTP timer；per-CPU current/aspace，SVC/IRQ/缺页入口使用递归 BKL；microkernel 已让 console/clock/init 与 worker/shell 分居 CPU0/CPU1，IPC wake 通过 SGI 1 reschedule IPI 立即投递。TLB shootdown、远端 halt IPI 和 lockdep 还未实现。
 
 ---
 
