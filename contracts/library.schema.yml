@@ -113,4 +113,4 @@ properties:
         type: array
         minItems: 1
         items:
-          enum: [c, rust, cpp]
+          enum: [c, rust, cpp, zig]

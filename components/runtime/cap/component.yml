@@ -1,0 +1,27 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-13
+
+apiVersion: osa/v0
+kind: Component
+id: cap
+role: runtime
+version: 0.1.0
+status: experimental
+description: "能力句柄库：oa_iface_t、cap kind/binding/rights、valid/check/derive/drop 辅助；不包含 provider 和 IPC。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [host, qemu, metal]
+toolchains: [native, mainstream, aarch64-none-elf, riscv64-none-elf, arm-none-eabi]
+
+provides: [cap.v1]
+requires: []
+
+architectures: [x86_64, arm64, riscv64, arm]
+
+implementations:
+  default:
+    source: src/cap.c
+    description: 通用 cap 句柄与 rights 辅助库

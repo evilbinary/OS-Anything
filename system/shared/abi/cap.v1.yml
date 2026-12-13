@@ -1,0 +1,80 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-13
+
+apiVersion: osa/v0
+kind: Interface
+id: cap.v1
+version: 1.0.0
+status: draft
+summary: 能力句柄 ABI。oa_iface_t 统一描述 runtime/service/device cap 的 id、ops、ctx、binding 和 rights。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+types:
+  iface:
+    kind: struct
+    fields:
+      - { name: id, type: u32 }
+      - { name: version, type: u32 }
+      - { name: kind, type: u32 }
+      - { name: binding, type: u32 }
+      - { name: ops, type: "const void *" }
+      - { name: ctx, type: "void *" }
+      - { name: rights, type: u64 }
+  cap_kind:
+    kind: enum
+    values: [runtime, service, device, security]
+  binding:
+    kind: enum
+    values: [direct, ipc, syscall, rpc, wasm]
+
+methods:
+  - name: cap_init
+    summary: 初始化一个 cap 句柄；ops 必须是本地可调用的能力表。
+    inputs:
+      - { name: cap, type: "oa_iface_t *" }
+      - { name: id, type: u32 }
+      - { name: version, type: u32 }
+      - { name: kind, type: u32 }
+      - { name: binding, type: u32 }
+      - { name: ops, type: "const void *" }
+      - { name: ctx, type: "void *" }
+      - { name: rights, type: u64 }
+    output: status
+    errors: [OA_EINVAL]
+
+  - name: cap_valid
+    summary: 判断 cap 是否可用；只检查本地句柄字段，不访问 provider。
+    inputs:
+      - { name: cap, type: "const oa_iface_t *" }
+    output: bool
+    side_effects: none
+
+  - name: cap_check_rights
+    summary: 检查 cap 是否包含请求的 rights。
+    inputs:
+      - { name: cap, type: "const oa_iface_t *" }
+      - { name: rights, type: u64 }
+    output: status
+    errors: [OA_EINVAL, OA_EPERM]
+
+  - name: cap_derive
+    summary: 从 parent 派生一个 rights 更窄的 cap；需要 parent 持有 GRANT，派生只复制本地句柄，不复制 provider 对象。
+    inputs:
+      - { name: parent, type: "const oa_iface_t *" }
+      - { name: rights, type: u64 }
+      - { name: out, type: "oa_iface_t *" }
+    output: status
+    errors: [OA_EINVAL, OA_EPERM]
+
+  - name: cap_drop
+    summary: 丢弃本地 cap 句柄；不负责释放 provider 对象。
+    inputs:
+      - { name: cap, type: "oa_iface_t *" }
+    output: void
+
+compatibility:
+  abi: function-call
+  languages: [c, rust, cpp, zig]

@@ -11,6 +11,7 @@
 | `system/HARDWARE.md` | microkernel family 的硬件适配 |
 | `system/PROTOCOL.md` | in-OS Agent 协议（oa/0） |
 | `system/VFS.md` | 微内核 `fs.v1` 与 IPC binding 的当前实现 |
+| `system/RUNTIME.md` | runtime.v1、runtime cap、binding 和不同内核形态的适配设计 |
 | `adr/0001-function-call-bindings.md` | 函数调用 ABI + 可替换 binding（B′） |
 | `archive/` | 旧版设计，保留不删 |
 

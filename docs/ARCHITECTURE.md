@@ -160,6 +160,7 @@ compatibility:
 
 > 接线模型：接口 ABI 固定为 `function-call`，`binding` 描述调用如何到达实现，
 > `delivery` 描述部署形态。详见 `docs/adr/0001-function-call-bindings.md`。
+> 组件运行环境与 capability 分组见 `docs/system/RUNTIME.md`。
 
 | family | 组合方式 | build.kind | binding | delivery | 状态 |
 |---|---|---|---|---|---|
