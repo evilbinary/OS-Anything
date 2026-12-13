@@ -282,10 +282,10 @@ SYSCALL:   查内核内置服务表 -> 构造 oa_iface_t，或返回 -ENOSYS
 
 应用只拿到 `out->ops / out->ctx`，不关心 provider 在哪个地址空间。
 
-当前实现：`libuser/backend/ipc/service.c` 已提供
-`oa_service_cap_request()`，通过 wire `CAP_REQUEST` 返回
-`service_cap_handle_t`；`fs.c` 已用它解析 `vfs` endpoint。`service_cap_bind`
-统一 `oa_iface_t` 还在下一步。
+当前实现：`libuser/backend/ipc/service.c` 提供
+`oa_service_cap_request()` 和 `oa_service_open()`；`oa_service_open("vfs")`
+会 `CAP_REQUEST` + `service_cap_bind`，返回带 `fs_ipc_ops` 的 `oa_iface_t`。
+`fs.c` 用这个 iface 缓存 endpoint，现有 `fs_*` 全局函数继续走 wire。
 
 ### 4.3 backend 直接实现 `oa_*`，不经过 wrapper
 
@@ -351,7 +351,7 @@ libuser/backend/ipc/
 ├─ include/libuser_ipc.h
 ├─ src/ipc.c          mk_syscall / mk_ipc_* / console
 ├─ src/fs.c           fs.v1 client stub（走 oa_service_cap_request 解析 vfs）
-├─ src/service.c      mk_service_* + oa_service_cap_request
+├─ src/service.c      mk_service_* + oa_service_cap_request/open
 └─ src/entry_el0.S    _start -> main -> exit
 ```
 

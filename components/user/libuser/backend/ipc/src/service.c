@@ -9,6 +9,7 @@
 
 #include "mk.h"
 #include "service.h"
+#include "fs.h"
 
 static void service_put_name(mk_msg_t *msg, int first, const char *name) {
     unsigned char *dst = (unsigned char *)&msg->words[first];
@@ -99,6 +100,31 @@ int oa_service_cap_request(const char *name, int min_version,
         return -1;
     }
     return 0;
+}
+
+int oa_service_open(const char *name, int min_version, unsigned int rights,
+                    oa_iface_t *out) {
+    if (!name || !out) {
+        return MK_EINVAL;
+    }
+    const char *service_name = name;
+    if (oa_str_eq(name, "fs.v1")) {
+        service_name = "vfs";
+    }
+    if (!oa_str_eq(service_name, "vfs")) {
+        return -95;
+    }
+    service_cap_handle_t handle;
+    int rc = oa_service_cap_request(service_name, min_version, rights,
+                                    &handle);
+    if (rc < 0) {
+        return rc;
+    }
+    if (handle.binding != SERVICE_BINDING_IPC || handle.endpoint <= 0) {
+        return -95;
+    }
+    return service_cap_bind(&handle, &fs_ipc_ops,
+                            (void *)(unsigned long)handle.endpoint, out);
 }
 
 long mk_service_unregister(const char *name) {

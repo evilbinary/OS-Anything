@@ -956,10 +956,9 @@ mk_grant_hook(ctx, consumer, endpoint, rights):
 | 8 | 固定 8 条、线性扫描 | 规模受限 | 需要时增加动态表或哈希 |
 | 9 | 不支持同一 id 多版本共存 | 无法灰度/回滚 | 版本化 provider 表 |
 | 10 | 无持久化 | service 重启后注册丢失 | 由 init/编排层重新注册 |
-| 11 | consumer 还没用 `service_cap_bind` | fs.c 只拿到 endpoint，没有本地 iface | 定义 fs/console stub ops，统一 `oa_iface_t` |
 
 已修复：超长 id 拒绝、`revoke` 支持非 RUNNING 条目、`bind` 失败不写半成品、
-`set_state` 校验状态值、wire `CAP_REQUEST` 支持 rights。
+`set_state` 校验状态值、wire `CAP_REQUEST` 支持 rights、`oa_service_open` 使用 `service_cap_bind`。
 
 ## 16. 最小测试矩阵
 

@@ -30,6 +30,8 @@ long mk_service_list(int index, char *name, unsigned long max,
 
 int oa_service_cap_request(const char *name, int min_version,
                            unsigned int rights, service_cap_handle_t *out);
+int oa_service_open(const char *name, int min_version, unsigned int rights,
+                    oa_iface_t *out);
 
 long mk_cap_grant(int target_pid, int ep);
 long mk_endpoint_owner(int ep);

@@ -49,6 +49,23 @@ typedef struct {
     char name[FS_NAME_MAX + 1];
 } fs_dirent_t;
 
+typedef struct {
+    long (*open)(void *ctx, const char *path, int flags);
+    long (*read)(void *ctx, int fd, void *buf, unsigned long len);
+    long (*write)(void *ctx, int fd, const void *buf, unsigned long len);
+    long (*lseek)(void *ctx, int fd, long offset, int whence);
+    long (*close)(void *ctx, int fd);
+    long (*stat)(void *ctx, const char *path, fs_stat_t *out);
+    long (*readdir)(void *ctx, const char *path, unsigned long cursor,
+                    fs_dirent_t *out);
+    long (*mkdir)(void *ctx, const char *path);
+    long (*unlink)(void *ctx, const char *path);
+    long (*chdir)(void *ctx, const char *path);
+    long (*getcwd)(void *ctx, char *buf, unsigned long len);
+} fs_ops_t;
+
+extern const fs_ops_t fs_ipc_ops;
+
 long fs_open(const char *path, int flags);
 long fs_read(int fd, void *buf, unsigned long len);
 long fs_write_raw(int fd, const void *buf, unsigned long len);
