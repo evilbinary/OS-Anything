@@ -36,3 +36,6 @@ implementations:
   default:
     source: src/virtio-blk.c
     description: QEMU virtio-mmio modern block，轮询请求队列
+    user:
+      include:
+        - include

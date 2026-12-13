@@ -37,6 +37,7 @@ interfaces:
   irq: irq.v1
   irq-controller: irq-controller.v1
   timer: timer.v1
+  block: block.v1
 
 toolchains: [aarch64-none-elf]
 

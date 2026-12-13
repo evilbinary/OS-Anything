@@ -38,6 +38,10 @@ verify:
     pwd
     cat version
     cd /
+    ls /ext2
+    cat /ext2/hello.txt
+    ls /fat
+    cat /fat/hello.txt
     spawn hello
   expect:
     - "[oa] microkernel: boot"
@@ -96,6 +100,16 @@ verify:
     - "oa> cat version"
     - "OS-Anything microkernel vfs 0.1"
     - "oa> cd /"
+    - "oa> ls /ext2"
+    - "[shell] ls /ext2:"
+    - "hello.txt"
+    - "oa> cat /ext2/hello.txt"
+    - "hello from ext2"
+    - "oa> ls /fat"
+    - "[shell] ls /fat:"
+    - "hello.txt"
+    - "oa> cat /fat/hello.txt"
+    - "hello from fat32"
     - "[oa] microkernel: task hello pid="
     - "[hello] spawned task running"
 
@@ -121,6 +135,7 @@ components:
   intc: gic-v2@0.1.0
   timer: timer@0.1.0
   timerh: timer-arm-generic@0.1.0
+  block: virtio-blk@0.1.0
 
 policy:
   network: deny
@@ -140,6 +155,18 @@ run:
   kernel: firmware.elf
   serial: stdio
   display: none
+  disks:
+    - id: blk
+      file: disk.img
+      size: 96M
+      interface: virtio
+      cache: writethrough
+      formats:
+        - { type: oafs2, lba: 2048 }
+        - { type: fat32, lba: 16384 }
+        - { type: ext2, lba: 114688 }
   extra_args:
+    - "-global"
+    - "virtio-mmio.force-legacy=false"
     - "-smp"
     - "2"

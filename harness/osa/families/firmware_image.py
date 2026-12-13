@@ -34,6 +34,10 @@ from ..oafs2_image import (
 )
 from .stub import not_implemented
 
+USER_CFLAGS = [
+    "-DOA_BLOCK_USER_API",
+]
+
 CFLAGS = [
     "--target=aarch64-none-elf",
     "-march=armv8-a",
@@ -45,6 +49,8 @@ CFLAGS = [
     "-fno-asynchronous-unwind-tables",
     "-O2",
 ]
+
+CFLAGS_USER = CFLAGS + USER_CFLAGS
 
 EXTRA_BIN = [
     Path(r"E:\soft\msys2\ucrt64\bin"),
@@ -232,7 +238,21 @@ def _install_user_files(
             return
 
 
-def _resolve_user_app(root: Path, entry) -> dict:
+def _resolve_providers(root: Path, system: dict) -> dict[str, str]:
+    """Map interface ids to the components selected by the system profile."""
+    providers: dict[str, str] = {}
+    for ref in (system.get("components") or {}).values():
+        component_id = str(ref).split("@", 1)[0]
+        try:
+            component = spec.load_component(root, component_id)
+        except Exception:
+            continue
+        for interface_id in component.get("provides") or []:
+            providers.setdefault(str(interface_id), component_id)
+    return providers
+
+
+def _resolve_user_app(root: Path, entry, providers: dict[str, str] | None = None) -> dict:
     """Resolve a user app from a component id or a legacy source path.
 
     Preferred form is a component id (or {"id": alias, "component": id}).
@@ -275,6 +295,23 @@ def _resolve_user_app(root: Path, entry) -> dict:
             component_dir / inc
             for inc in (user_impl.get("include") or impl.get("include") or [])
         ]
+        for interface_id in component.get("requires") or []:
+            provider_id = (providers or {}).get(str(interface_id))
+            if not provider_id:
+                continue
+            provider = spec.load_component(root, provider_id)
+            provider_impl = (provider.get("implementations") or {}).get("default")
+            if not provider_impl:
+                continue
+            provider_user = provider_impl.get("user") or {}
+            provider_dir = spec.component_dir(root, provider_id)
+            provider_source = provider_user.get("source")
+            if provider_source:
+                sources.append(provider_dir / provider_source)
+                sources.extend(provider_dir / src
+                               for src in provider_user.get("sources") or [])
+            includes.extend(provider_dir / inc
+                            for inc in provider_user.get("include") or [])
         if app_id is None:
             app_id = component_id
     if source:
@@ -583,7 +620,9 @@ def build(
     raw_apps = build_cfg.get("user_apps")
     if raw_apps:
         try:
-            user_specs = [_resolve_user_app(root, entry) for entry in raw_apps]
+            providers = _resolve_providers(root, system)
+            user_specs = [_resolve_user_app(root, entry, providers)
+                          for entry in raw_apps]
         except Exception as exc:
             return _error(str(exc))
     else:
@@ -638,7 +677,7 @@ def build(
 
             suffix = "" if len(app_sources) == 1 else f"-{source_index}"
             user_obj = build_dir / f"user-{name}{suffix}.o"
-            command = [clang, *CFLAGS]
+            command = [clang, *CFLAGS_USER]
             for include in app_includes:
                 command += ["-I", str(include)]
             command += ["-c", str(user_src), "-o", str(user_obj)]
