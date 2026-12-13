@@ -280,6 +280,8 @@ typedef struct {
                  unsigned int rights);
     int (*revoke)(void *ctx, int consumer, int endpoint,
                   unsigned int rights);
+    int (*authorize)(void *ctx, int consumer, const char *interface_id,
+                     unsigned int rights);
     void *ctx;
 } service_server_hooks_t;
 
@@ -297,6 +299,7 @@ typedef struct {
 | `endpoint_owner(ctx, endpoint)` | 查询 endpoint 属于哪个进程 | owner pid；失败返回 `< 0` |
 | `grant(ctx, consumer, endpoint, rights)` | 把 endpoint cap 授予 consumer | `0` 成功，`< 0` 失败 |
 | `revoke(ctx, consumer, endpoint, rights)` | 回收 consumer 的 endpoint cap | `0` 成功，`< 0` 失败 |
+| `authorize(ctx, consumer, interface_id, rights)` | 是否允许 consumer 请求该服务 | `0` 允许，`< 0` 拒绝 |
 
 ## 5. 公共接口
 
@@ -809,6 +812,12 @@ handle_cap_request(srv, msg):
   if msg->code < 0:
       return
 
+  if srv->hooks.authorize &&
+      srv->hooks.authorize(hook_ctx, (int)msg->from, interface_id,
+                           cap.rights) < 0:
+      msg->code = -1
+      return
+
   if cap.binding == IPC:
       if srv->hooks.grant == NULL:
           msg->code = -95
@@ -974,8 +983,9 @@ mk_grant_hook(ctx, consumer, endpoint, rights):
 
 已修复：超长 id 拒绝、`revoke` 支持非 RUNNING 条目、`bind` 失败不写半成品、
 `set_state` 校验状态值、wire `CAP_REQUEST` 支持 rights、`oa_service_open` 使用 `service_cap_bind`、
+CAP_REQUEST 先过 `authorize`、
 `reap_dead` 按 endpoint owner 惰性清理已退出 provider、unregister/revoke 回收已 grant 的 endpoint、
-`LIST` 返回 binding/rights/owner/state。
+`LIST` 返回 binding/rights/owner/state；`mk-service` 目前按任务名允许 `shell` 请求。
 
 ## 16. 最小测试矩阵
 

@@ -53,6 +53,7 @@ static void get_id(const service_msg_t *msg, int first, char *out,
 static int g_ep_owner[8];
 static int g_grant_count;
 static int g_revoke_count;
+static int g_allow = 1;
 
 static int hook_owner(void *ctx, int endpoint) {
     (void)ctx;
@@ -70,6 +71,15 @@ static int hook_grant(void *ctx, int consumer, int endpoint,
     (void)rights;
     g_grant_count++;
     return 0;
+}
+
+static int hook_authorize(void *ctx, int consumer, const char *interface_id,
+                          unsigned int rights) {
+    (void)ctx;
+    (void)consumer;
+    (void)interface_id;
+    (void)rights;
+    return g_allow ? 0 : -1;
 }
 
 static int hook_revoke(void *ctx, int consumer, int endpoint,
@@ -221,6 +231,7 @@ static void test_server(void) {
         .endpoint_owner = hook_owner,
         .grant = hook_grant,
         .revoke = hook_revoke,
+        .authorize = hook_authorize,
         .ctx = 0,
     };
     CHECK(service_init(&svc, SERVICE_RUNTIME_MICROKERNEL) == 0);
@@ -253,6 +264,18 @@ static void test_server(void) {
     msg.words[1] = 1;
     put_id(&msg, 2, "vfs");
     CHECK(service_server_dispatch(&srv, &msg) == -1);
+
+    /* authorization deny */
+    g_allow = 0;
+    memset(&msg, 0, sizeof(msg));
+    msg.label = SERVICE_OP_CAP_REQUEST;
+    msg.from = 20;
+    msg.words[0] = 1;
+    msg.words[1] = OA_RIGHT_READ;
+    put_id(&msg, 2, "vfs");
+    CHECK(service_server_dispatch(&srv, &msg) == -1);
+    CHECK(g_grant_count == 0);
+    g_allow = 1;
 
     /* cap request + grant */
     memset(&msg, 0, sizeof(msg));

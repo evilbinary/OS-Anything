@@ -187,6 +187,13 @@ static void handle_cap_request(service_server_t *srv, service_msg_t *msg) {
         return;
     }
 
+    if (srv->hooks.authorize &&
+        srv->hooks.authorize(srv->hooks.ctx, (int)msg->from, interface_id,
+                             cap.rights) < 0) {
+        msg->code = -1;
+        return;
+    }
+
     if (cap.binding == SERVICE_BINDING_IPC) {
         if (!srv->hooks.grant) {
             msg->code = -95;
@@ -264,6 +271,7 @@ void service_server_init(service_server_t *srv, service_t *svc,
         srv->hooks.endpoint_owner = 0;
         srv->hooks.grant = 0;
         srv->hooks.revoke = 0;
+        srv->hooks.authorize = 0;
         srv->hooks.ctx = 0;
     }
 }

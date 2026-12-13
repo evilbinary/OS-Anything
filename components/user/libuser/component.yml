@@ -30,6 +30,18 @@ tests:
       - include
     timeout: 30
 
+  - id: libuser-ipc-fs-unit
+    source: tests/test_ipc_fs.c
+    sources:
+      - backend/ipc/src/fs.c
+    include:
+      - include
+      - backend/ipc/include
+      - ../../services/syscall-mk/include
+      - ../../runtime/service-core/include
+      - ../../runtime/cap/include
+    timeout: 30
+
 implementations:
   default:
     source: src/libuser.c

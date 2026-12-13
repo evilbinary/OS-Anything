@@ -31,6 +31,8 @@ typedef struct {
                  unsigned int rights);
     int (*revoke)(void *ctx, int consumer, int endpoint,
                   unsigned int rights);
+    int (*authorize)(void *ctx, int consumer, const char *interface_id,
+                     unsigned int rights);
     void *ctx;
 } service_server_hooks_t;
 

@@ -40,6 +40,81 @@ static int mk_revoke_hook(void *ctx, int consumer, int endpoint,
     return rc < 0 ? (int)rc : 0;
 }
 
+static int starts_with(const char *s, const char *prefix) {
+    while (*prefix) {
+        if (*s++ != *prefix++) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int name_eq(const char *a, const char *b) {
+    while (*a && *a == *b) {
+        a++;
+        b++;
+    }
+    return *a == 0 && *b == 0;
+}
+
+static int task_name(int pid, char *out, unsigned long max) {
+    char buf[192];
+    long n = mk_task_info(buf, sizeof(buf));
+    if (n <= 0) {
+        return -1;
+    }
+    if (n > (long)sizeof(buf)) {
+        n = (long)sizeof(buf);
+    }
+    for (long i = 0; i < n;) {
+        long start = i;
+        while (i < n && buf[i] != '\n') {
+            i++;
+        }
+        long end = i;
+        if (i < n && buf[i] == '\n') {
+            i++;
+        }
+        if (end - start < 5 || !starts_with(buf + start, "pid=")) {
+            continue;
+        }
+        long p = start + 4;
+        long value = 0;
+        while (p < end && buf[p] >= '0' && buf[p] <= '9') {
+            value = value * 10 + (buf[p] - '0');
+            p++;
+        }
+        if (value != pid) {
+            continue;
+        }
+        for (long k = p; k + 5 < end; k++) {
+            if (buf[k] == ' ' && starts_with(buf + k + 1, "name=")) {
+                long q = k + 6;
+                long w = 0;
+                while (q < end && buf[q] != ' ' && w + 1 < (long)max) {
+                    out[w++] = buf[q++];
+                }
+                out[w] = 0;
+                return w > 0 ? 0 : -1;
+            }
+        }
+    }
+    return -1;
+}
+
+static int mk_authorize_hook(void *ctx, int consumer,
+                              const char *interface_id,
+                              unsigned int rights) {
+    (void)ctx;
+    (void)interface_id;
+    (void)rights;
+    char name[16];
+    if (task_name(consumer, name, sizeof(name)) != 0) {
+        return -1;
+    }
+    return name_eq(name, "shell") ? 0 : -1;
+}
+
 int main(void) {
     static service_t svc;
     static service_server_t server;
@@ -52,6 +127,7 @@ int main(void) {
         .endpoint_owner = mk_endpoint_owner_hook,
         .grant = mk_grant_hook,
         .revoke = mk_revoke_hook,
+        .authorize = mk_authorize_hook,
         .ctx = 0,
     };
     service_server_init(&server, &svc, &hooks);
