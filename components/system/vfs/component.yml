@@ -25,4 +25,13 @@ implementations:
   default:
     source: src/main.c
     bindings: [ipc]
-    description: 微内核 EL0 ramfs 服务
+    description: 微内核 EL0 vfs 服务
+    user:
+      source: src/main.c
+      sources:
+        - ../../services/vfs/src/vfs.c
+        - src/backend_user.c
+      include:
+        - ../../services/vfs/include
+        - ../../runtime/runtime-core/include
+        - ../../runtime/runtime-c/include

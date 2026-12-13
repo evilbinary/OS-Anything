@@ -693,6 +693,20 @@ static int vfs_persist(void) {
     return vfs_backend_store_save(&g_snapshot, sizeof(g_snapshot));
 }
 
+static int make_file_at(int parent, const char *name, const char *data,
+                        unsigned long size) {
+    int node = ramfs_create_node(parent, name, OA_VFS_TYPE_FILE, 0);
+    if (node < 0) {
+        return node;
+    }
+    if (size > OA_VFS_FILE_MAX) {
+        size = OA_VFS_FILE_MAX;
+    }
+    memcpy(g_nodes[node]->data, data, size);
+    g_nodes[node]->size = size;
+    return node;
+}
+
 static int make_file(const char *name, const char *data, unsigned long size) {
     int node = ramfs_create_node(0, name, OA_VFS_TYPE_FILE, 0);
     if (node < 0) {
@@ -956,9 +970,16 @@ int vfs_init(void) {
     g_nodes[0]->name[1] = 0;
     ramfs_node_handle(0, &g_nodes[0]->node);
 
-    make_file("hello.txt", "hello from ramfs\n", 17);
-    make_file("motd", "OS-Anything ramfs\n", 18);
-    ramfs_create_node(0, "tmp", OA_VFS_TYPE_DIR, 0);
+    make_file("hello.txt", "hello from microkernel vfs\n",
+              sizeof("hello from microkernel vfs\n") - 1);
+    make_file("motd", "OS-Anything microkernel vfs 0.1\n",
+              sizeof("OS-Anything microkernel vfs 0.1\n") - 1);
+    int etc = ramfs_create_node(0, "etc", OA_VFS_TYPE_DIR, 0);
+    if (etc >= 0) {
+        make_file_at(etc, "version",
+                     "OS-Anything microkernel vfs 0.1",
+                     sizeof("OS-Anything microkernel vfs 0.1") - 1);
+    }
 
     if (vfs_backend_store_init() == 0) {
         long loaded = vfs_backend_store_load(&g_snapshot, sizeof(g_snapshot));
