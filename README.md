@@ -223,7 +223,7 @@ OS-Anything/
 │  ├─ core/                 # sched / paging（C + Rust，可教学）
 │  ├─ services/             # init-contract / console-contract / vfs / vfs-ramfs / net / ai / syscall-posix / syscall-mk / ... 共 29 个
 │  ├─ drivers/              # virtio-* / nvme / ahci / e1000 / gic-v2 / uart-pl011 / ... 共 21 个
-│  ├─ user/                 # libuser / sh / service / console / clock / init / worker / hello / shell / ... 共 16 个
+│  ├─ user/                 # libuser / sh / service / console / clock / init / worker / hello / shell / ... 共 17 个
 │  └─ _base/                # boot/serial/timer/test harness
 ├─ profiles/
 │  ├─ learning-os/          # sim + C

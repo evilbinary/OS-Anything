@@ -22,7 +22,7 @@
 | `components/core/` | 4 | `sched` / `sched-rust` / `paging` / `paging-rust` |
 | `components/services/` | 29 | init-contract、console-contract、vfs、vfs-ramfs、oafs、fat32、ext2、net、ai、syscall-posix、syscall-mk 等系统服务 |
 | `components/drivers/` | 21 | virtio、nvme、ahci、e1000、gic-v2/gic-v3、uart-pl011/dw-apb、timer-arm-generic、sdhci-rk3568 等驱动 |
-| `components/user/` | 16 | `libuser`（core + backend）/ `sh`（交互 shell）/ `args` / `fs-demo` / `echo` / `cat` / `forktest` / `sleep` / `xiaoai` / `service` / `console` / `clock` / `init` / `worker` / `hello` / `shell` |
+| `components/user/` | 17 | `libuser`（core + backend）/ `sh`（交互 shell）/ `args` / `fs-demo` / `echo` / `cat` / `forktest` / `sleep` / `xiaoai` / `vfs-demo` / `service` / `console` / `clock` / `init` / `worker` / `hello` / `shell` |
 
 ## `kernel/` 与 `core/` 的边界
 
@@ -156,6 +156,7 @@ timer.timer_tick()
 | `sh` | app | 交互 shell、boot script、内建命令、重定向、spawn/execve |
 | `args` | app | argc/argv/envp smoke test |
 | `fs-demo` | app | ramfs/OA-FS2/FAT32/ext2 读写与持久化 demo |
+| `vfs-demo` | app | libuser 通用打开/读取/关闭 demo，用于 unikernel direct vfs |
 | `echo` | app | 写 argv 到 stdout，支持管道 |
 | `cat` | app | 从 stdin 读并写 stdout，支持管道 |
 | `forktest` | app | fork/wait smoke test |

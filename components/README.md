@@ -116,6 +116,7 @@ teaching:
 | `sh` | - | 否 | `role: app`，用户态 shell / boot script / spawn/exec / jobs/fg/stop/bg / `ps` / `poweroff` / `2>` |
 | `args` | - | 否 | `role: app`，argc/argv/envp smoke test |
 | `fs-demo` | - | 否 | `role: app`，文件系统读写/持久化 demo |
+| `vfs-demo` | - | 否 | `role: app`，libuser `oa_open`/`oa_read` direct vfs demo |
 | `echo` | - | 否 | `role: app`，stdout/管道 echo |
 | `cat` | - | 否 | `role: app`，stdin/管道 cat |
 | `forktest` | - | 否 | `role: app`，fork/wait smoke test |

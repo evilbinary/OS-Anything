@@ -94,14 +94,14 @@
 | microkernel build | `osa compose profiles/raspi5-microkernel/system.yml --build` | ARM64 `firmware.elf`，嵌入 console/clock/init/vfs-ramfs/worker/service/hello/shell 八个 EL0 ELF，built 21 |
 | microkernel QEMU | `osa run --system raspi5-microkernel` | 57/57 断言；QEMU `-smp 2`，console/clock/init/vfs-ramfs/service 在 CPU0、worker/shell 在 CPU1；SGI 1 做跨核 reschedule IPI；console 通过用户态 PL011 MMIO 驱动并经 UART IRQ 33 接收输入；`vfs-ramfs` 通过 IPC 提供 `fs.v1`，EL0 使用 `runtime-user`，内核使用 `runtime-kernel`；shell 输入 help/echo/ticks/cpu/ps/services/ls/cat/mkdir/write/rm/pwd/cd/spawn hello 自动验证，`cpu` 输出 1 |
 | unikernel plan | `osa compose profiles/learning-os-qemu/system.yml` | plan ok：sched + paging，target qemu |
-| unikernel build | 同上 `--build` | UEFI `BOOTX64.EFI`，built 5（libuser + args + echo） |
-| unikernel QEMU | `osa run --system learning-os-qemu` | sched + paging metrics + args/echo 两个 user app（带 argv）从串口输出 |
+| unikernel build | 同上 `--build` | UEFI `BOOTX64.EFI`，built 6（libuser + args + echo + vfs-demo） |
+| unikernel QEMU | `osa run --system learning-os-qemu` | sched + paging metrics + args/echo/vfs-demo 三个 user app（带 argv）从串口输出 |
 | runtime component | `osa validate components/runtime/runtime-c/component.yml` | valid，`role: runtime` |
 | libc standard | `osa validate system/shared/libs/libc/libc.v1.yml` | valid Library：`mem*`/`str*` ABI、约束和 `runtime-c` provider |
 | family matrix | `osa validate system/families/*/family.yml` | 11 个 family 全部 valid |
 | component catalog | `osa validate components/*/*/component.yml` | 103 个组件全部 valid |
 | 契约元数据 | `osa validate ...` | 103 component + 32 interface + 1 library + 11 family + 7 platform + 6 toolchain + 7 profile 均有 description/summary + author + license=Apache-2.0 |
-| component categories | `osa components --json` | kernel 16 / boot 7 / runtime 11 / core 4 / services 29 / drivers 21 / user 16 |
+| component categories | `osa components --json` | kernel 16 / boot 7 / runtime 11 / core 4 / services 29 / drivers 21 / user 17 |
 | category path | `osa compose profiles/learning-os-qemu/system.yml` | plan source=`components/core/sched`，构建/QEMU 通过 |
 | platform catalog | `osa validate system/platforms/*/platform.yml` | 7 个平台全部 valid |
 | raspi5-qemu plan | `osa plan profiles/raspi5-qemu/system.yml` | baremetal / aarch64-none-elf / cpu+serial+pmm+mmu+aspace+loader+process+syscall+posix+vfs+oafs+oafs2+fat32+ext2+block+sched+timer+exception+irq+gic+timerh；run=virt,gic-version=2 + virtio-mmio blk |

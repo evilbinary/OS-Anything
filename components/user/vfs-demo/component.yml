@@ -1,0 +1,27 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-13
+
+apiVersion: osa/v0
+kind: Component
+id: vfs-demo
+role: app
+version: 0.1.0
+status: experimental
+description: "libuser 通用 API demo：打开、读取、关闭 /hello.txt，用于 unikernel direct vfs。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu]
+toolchains: [aarch64-none-elf, native]
+
+provides: []
+requires: []
+
+architectures: [arm64, x86_64]
+
+implementations:
+  default:
+    source: src/main.c
+    description: oa_open/read/close smoke test
