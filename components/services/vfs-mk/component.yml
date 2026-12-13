@@ -5,11 +5,11 @@
 
 apiVersion: osa/v0
 kind: Component
-id: mk-vfs
-role: app
+id: vfs-mk
+role: service
 version: 0.1.0
 status: experimental
-description: "微内核用户态文件服务：通过 IPC 提供 fs.v1 的函数调用 binding，内存 ramfs 支持目录、文件、seek、stat、readdir、mkdir/unlink。"
+description: "文件服务：通过 fs.v1 的 IPC binding 提供内存 ramfs，支持目录、文件、seek、stat、readdir、mkdir/unlink。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -25,4 +25,4 @@ implementations:
   default:
     source: src/main.c
     bindings: [ipc]
-    description: AArch64 EL0 ramfs service over fs.v1 IPC binding
+    description: 内存 ramfs 服务，提供 fs.v1 的 IPC binding

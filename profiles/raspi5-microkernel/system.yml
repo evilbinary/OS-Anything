@@ -54,7 +54,7 @@ verify:
     - "[init] ipc call/reply ok"
     - "[init] starting shell"
     - "[worker] microkernel client online"
-    - "[vfs] microkernel vfs online"
+    - "[vfs-mk] microkernel vfs online"
     - "[shell] microkernel shell"
     - "[shell] commands: help, echo, ticks, cpu, sleep, ps, ls, cat, mkdir, write, rm, pwd, cd, spawn, exit"
     - "[shell] echo: microkernel shell"
@@ -62,7 +62,7 @@ verify:
     - "[shell] ps:"
     - "name=console"
     - "name=shell"
-    - "name=vfs"
+    - "name=vfs-mk"
     - "[shell] ready"
     - "oa> "
     - "oa> help"
@@ -117,10 +117,10 @@ policy:
 build:
   reproducible: true
   embed_all_users: true
-  user_apps: [mk-console, mk-clock, mk-init, mk-vfs, mk-worker, mk-hello, mk-shell]
+  user_apps: [mk-console, mk-clock, mk-init, vfs-mk, mk-worker, mk-hello, mk-shell]
 
 bindings:
-  mk-vfs: ipc
+  vfs-mk: ipc
 
 run:
   machine: "virt,gic-version=2"

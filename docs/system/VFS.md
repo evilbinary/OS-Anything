@@ -8,8 +8,13 @@
 ```text
 fs.v1       函数调用 ABI（稳定）
 fs IPC      当前 binding 的 wire protocol（细节）
-mk-vfs      EL0 服务端实现
+vfs-mk      服务端实现（当前 runtime=user）
 ```
+
+组件位置：`components/services/vfs-mk`。
+
+它是 `role: service`，不按内核态/用户态放在不同目录；当前 profile 选择
+`runtime=user + binding=ipc`，以后可以增加其他 runtime adapter。
 
 ## 1. 分层
 
@@ -18,7 +23,7 @@ shell / 其他 EL0 服务
   └─ fs_open/read/write/...        # fs.h，本地函数调用
        └─ mkuser client stub       # fs_ipc.h，IPC binding
             └─ MK_EP_VFS 端点
-                 └─ mk-vfs       # EL0 ramfs 服务
+                 └─ vfs-mk       # ramfs 服务
 ```
 
 `fs.v1` 的接口定义在 `system/shared/abi/fs.v1.yml`，ABI 固定为
@@ -26,7 +31,7 @@ shell / 其他 EL0 服务
 
 ## 2. 服务启动
 
-kernel 启动 `mk-vfs` EL0 任务，并建立端点：
+当前 profile 下 kernel 启动 `vfs-mk` 服务任务，并建立端点：
 
 ```c
 ipc_create(MK_EP_VFS, vfs_pid);
@@ -35,7 +40,7 @@ ipc_grant(vfs_pid, MK_EP_CONSOLE);
 ipc_grant(shell_pid, MK_EP_VFS);
 ```
 
-`mk-vfs` 启动后阻塞在 `mk_ipc_recv(MK_EP_VFS, &msg)`，等待文件请求。
+`vfs-mk` 启动后阻塞在 `mk_ipc_recv(MK_EP_VFS, &msg)`，等待文件请求。
 
 ## 3. 当前 ramfs 能力
 
@@ -147,7 +152,7 @@ fs_close(fd);
 ## 7. 后续路线
 
 1. 进程退出时通知 VFS 关闭该 pid 的全部 fd
-2. 把 ramfs 核心抽成 `vfs-core`，让 `vfs` 和 `mk-vfs` 共用
+2. 把 ramfs 核心抽成 `vfs-core`，让 `vfs` 和 `vfs-mk` 共用
 3. 增加用户态 virtio-blk binding，挂载 oafs2/fat32/ext2
 4. 从 VFS 读取 ELF，替换嵌入式 `spawn`
 5. 用 B′ 的 `bindings` 选择 `direct` 或 `ipc`

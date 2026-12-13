@@ -221,7 +221,7 @@ OS-Anything/
 │  ├─ boot/                 # boot-uefi / multiboot / uboot / opensbi / stm32 / arm64-virt
 │  ├─ runtime/              # runtime-c / loader-elf / context-x86 / context-arm64 / ...
 │  ├─ core/                 # sched / paging（C + Rust，可教学）
-│  ├─ services/             # init / vfs / net / ai / syscall-posix / syscall-mk / ... 共 28 个
+│  ├─ services/             # init / vfs / vfs-mk / net / ai / syscall-posix / syscall-mk / ... 共 29 个
 │  ├─ drivers/              # virtio-* / nvme / ahci / e1000 / gic-v2 / uart-pl011 / ... 共 21 个
 │  └─ _base/                # boot/serial/timer/test harness
 ├─ profiles/
@@ -282,8 +282,9 @@ Tutor 不强制线性；同一个系统可以逐层深入。
 - **EL0 / SVC / process**：shell ELF 加载到 0x48000000；用户 `.data/.bss` 加载到 0x48500000 数据块；`process.v1` 使用动态进程表（PMM 页分配，数量只受内存限制），有 per-PID 内核栈和独立地址空间，定时器 IRQ 抢占，支持 `spawn`/`execve`/`fork`/`wait`/`exit`/`mmap`/`kill`（含 self-kill、SIGPIPE、用户 handler/sigreturn、SIGSTOP/SIGCONT）和孤儿自动回收；`spawn` 从 ext2 读取 ELF 并传递 `argc/argv/envp`，`fork` 使用 COW，四类用户区域按需分页
 - **serial / syscall**：`uart-pl011` 提供 `serial.v1` 输入/输出；`syscall` 组件提供 SVC 分发表
 - **shell / exec**：`components/user/sh` 作为 PID 1 启动，执行 `/ext2/boot.sh`，可按名字从 `/ext2` 加载程序并传参；支持 `cmd1 | cmd2` 管道、`cmd &` 后台作业、`jobs`/`fg`/`stop`/`bg`、`<`/`>`/`2>` 重定向；`/ext2/interactive` 存在时进入交互 `oa>` shell
-- **user components**：`components/user/userlib` 提供 EL0 syscall/libc 与 `crt0.S`/`user.ld`；`sh`、`args`、`hello`、`echo`、`cat`、`forktest`、`sleep`、`xiaoai` 是用户态 app 组件；`mkuser` + `mk-console` / `mk-clock` / `mk-init` / `mk-vfs` / `mk-worker` / `mk-hello` / `mk-shell` 是微内核 IPC 用户态服务、客户端和交互 shell
-- **microkernel（ARM64 QEMU）**：`microkernel` 只保留 EL0 任务、地址空间和定时抢占，IPC 由独立 `ipc` 组件提供，进程选择由 `sched` 组件提供；console/clock/init/vfs/worker/shell 是独立用户态任务，通过 `ipc.v1` 的 call/recv/reply 组合；console 是用户态 PL011 MMIO 驱动，`mk-vfs` 通过 IPC 提供 `fs.v1` 的 open/read/write/stat/readdir/mkdir/unlink/chdir；shell 提供 `help/echo/ticks/cpu/sleep/ps/ls/cat/mkdir/write/rm/pwd/cd/spawn/exit`，并能通过 `spawn` 动态创建 hello 任务；`osa run --system raspi5-microkernel` 会通过串口输入执行 shell 命令并断言 51 条输出
+- **user components**：`components/user/userlib` 提供 EL0 syscall/libc 与 `crt0.S`/`user.ld`；`sh`、`args`、`hello`、`echo`、`cat`、`forktest`、`sleep`、`xiaoai` 是用户态 app 组件；`mkuser` + `mk-console` / `mk-clock` / `mk-init` / `mk-worker` / `mk-hello` / `mk-shell` 是微内核 IPC 用户态服务、客户端和交互 shell
+- **microkernel services**：`vfs-mk` 位于 `components/services/`，以 `fs.v1` 的 IPC binding 提供 ramfs；组件目录不按特权级分类，运行位置由 profile 的 binding/runtime 决定
+- **microkernel（ARM64 QEMU）**：`microkernel` 只保留 EL0 任务、地址空间和定时抢占，IPC 由独立 `ipc` 组件提供，进程选择由 `sched` 组件提供；console/clock/init/vfs-mk/worker/shell 是独立用户态任务，通过 `ipc.v1` 的 call/recv/reply 组合；console 是用户态 PL011 MMIO 驱动，`vfs-mk` 通过 IPC 提供 `fs.v1` 的 open/read/write/stat/readdir/mkdir/unlink/chdir；shell 提供 `help/echo/ticks/cpu/sleep/ps/ls/cat/mkdir/write/rm/pwd/cd/spawn/exit`，并能通过 `spawn` 动态创建 hello 任务；`osa run --system raspi5-microkernel` 会通过串口输入执行 shell 命令并断言 51 条输出
 - **xiaoai-lx04**：小爱触屏音箱 LX04 风格系统；`osa run --system xiaoai-lx04` 在 QEMU virt 上跑语音助手 demo，启动计数写入 `/ext2/xiaoai.state`，断言 19 条串口输出
 - **SMP（kernel-posix / microkernel）**：QEMU virt `-smp 2`，CPU0 通过 PSCI HVC 启动 CPU1；CPU1 使用独立 16 KiB 栈、独立 MMU、GIC CPU 接口和 CNTP/PPI 30 定时器；SVC/IRQ/缺页入口使用递归 BKL，per-CPU 维护 current/aspace，`sched_pick_pid` 按 CPU 独立轮转。kernel-posix 用 affinity 调度后台作业；microkernel 让 console/clock/init 留在 CPU0、worker/shell 运行在 CPU1，跨核 IPC 使用同一组端点并通过 SGI 1 reschedule IPI 唤醒
 - **aspace / posix / vfs / oafs**：`aspace-arm64` 已实现 per-process TTBR0 + 按需加载的 4 KiB 代码页 + W^X + 按需分页的 4 KiB 栈/数据/mmap 页 + mmap VA 保留/复用/mprotect/文件映射（只读按需缺页/私有 COW/SHARED 写回/msync）+ 页级 COW；用户 `.data/.bss` 位于数据块；`syscall-posix` 已实现 `open/read/close/write/lseek/mkdir/unlink/rmdir/stat/fstat/getdents/chdir/getcwd/wait/wait_nohang/mmap/munmap/mprotect/msync/kill/sigaction/sigreturn/sigprocmask/dup/dup2/getpid/spawn/execve/pipe/fork/exit`；`vfs` 是可写 ramfs 树（per-process 路径 cwd/fd、目录、相对路径、O_CREAT/O_TRUNC/O_APPEND、seek/stat/fstat/readdir/rmdir、跨进程 `vfs_dup`、32 页文件页缓存）；`oafs` 把 VFS 快照持久化到 `disk.img`，可写 OA-FS v2 挂到 `/mnt`，可写 FAT32 挂到 `/fat`，可写 ext2 挂到 `/ext2`；`usercopy` 校验用户指针，EL0 fault 只杀当前进程

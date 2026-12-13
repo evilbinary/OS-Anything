@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  * Date: 2026-12-13
  *
- * EL0 ramfs service.  The fs.v1 ABI is function-call; this process owns the
+ * Ramfs service.  The fs.v1 ABI is function-call; this process owns the
  * IPC endpoint and implements the same operations on the service side.
  */
 
@@ -481,7 +481,7 @@ static void handle_request(mk_msg_t *msg) {
 
 int main(void) {
     fs_seed();
-    mk_console_puts("[vfs] microkernel vfs online\n");
+    mk_console_puts("[vfs-mk] microkernel vfs online\n");
     mk_msg_t msg;
     for (;;) {
         if (mk_ipc_recv(MK_EP_VFS, &msg) < 0) {

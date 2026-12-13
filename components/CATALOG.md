@@ -20,9 +20,9 @@
 | `components/boot/` | 7 | `boot-uefi` / `boot-multiboot` / `boot-uboot` / `boot-opensbi` / `boot-stm32` / `boot-arm64-virt` / `boot-rk3568` |
 | `components/runtime/` | 6 | `runtime-c` / `loader-elf` / `context-x86` / `context-arm64` / `context-riscv64` / `context-armv7m` |
 | `components/core/` | 4 | `sched` / `sched-rust` / `paging` / `paging-rust` |
-| `components/services/` | 28 | init、vfs、oafs、fat32、ext2、net、ai、syscall-posix、syscall-mk 等系统服务 |
+| `components/services/` | 29 | init、vfs、vfs-mk、oafs、fat32、ext2、net、ai、syscall-posix、syscall-mk 等系统服务 |
 | `components/drivers/` | 21 | virtio、nvme、ahci、e1000、gic-v2/gic-v3、uart-pl011/dw-apb、timer-arm-generic、sdhci-rk3568 等驱动 |
-| `components/user/` | 17 | `userlib`（EL0 syscall/libc）/ `sh`（交互 shell）/ `args` / `hello` / `echo` / `cat` / `forktest` / `sleep` / `xiaoai` / `mkuser` + `mk-console` / `mk-clock` / `mk-init` / `mk-vfs` / `mk-worker` / `mk-hello` / `mk-shell`（微内核 IPC） |
+| `components/user/` | 16 | `userlib`（EL0 syscall/libc）/ `sh`（交互 shell）/ `args` / `hello` / `echo` / `cat` / `forktest` / `sleep` / `xiaoai` / `mkuser` + `mk-console` / `mk-clock` / `mk-init` / `mk-worker` / `mk-hello` / `mk-shell`（微内核 IPC） |
 
 ## `kernel/` 与 `core/` 的边界
 
@@ -105,7 +105,13 @@ timer.timer_tick()
 
 ## 系统服务（`components/services/`，role: service）
 
-`init`、`console`、`device`、`vfs`、`oafs`、`fat32`、`ext2`、`net`、`tcpip`、`tls`、`display`、`input`、`usb`、`audio`、`policy`、`audit`、`agent`、`know`、`ai`、`llm`、`embed`、`vision`、`learn`、`update`、`installer`、`store`、`syscall-posix`、`syscall-mk`
+`init`、`console`、`device`、`vfs`、`vfs-mk`、`oafs`、`fat32`、`ext2`、`net`、`tcpip`、`tls`、`display`、`input`、`usb`、`audio`、`policy`、`audit`、`agent`、`know`、`ai`、`llm`、`embed`、`vision`、`learn`、`update`、`installer`、`store`、`syscall-posix`、`syscall-mk`
+
+微内核文件服务：
+
+| 组件 | role | 作用 |
+|---|---|---|
+| `vfs-mk` | service | 内存 ramfs，通过 `fs.v1` 的 IPC binding 提供 open/read/write/seek/stat/readdir/mkdir/unlink |
 
 ## 驱动（`components/drivers/`，role: driver）
 
@@ -149,7 +155,6 @@ timer.timer_tick()
 | `mk-console` | app | 微内核 console 服务，从 IPC 端点接收写请求 |
 | `mk-clock` | app | 微内核 clock 服务，提供 tick/sleep |
 | `mk-init` | app | 微内核 init/服务编排 demo，最后通过 IPC 启动 shell |
-| `mk-vfs` | app | 微内核 EL0 ramfs 服务，通过 IPC 提供 fs.v1：open/read/write/seek/stat/readdir/mkdir/unlink |
 | `mk-worker` | app | 微内核独立客户端任务 |
 | `mk-hello` | app | 由 shell `spawn` 动态创建的一次性任务 |
 | `mk-shell` | app | 微内核交互 shell：help/echo/ticks/sleep/ps/ls/cat/mkdir/write/rm/pwd/cd/spawn/exit，输入经 console IPC |

@@ -28,14 +28,14 @@ policy:
 - `osa compose` 会检查 family 接口、seed provides、版本、target、ABI。
 - `build.user_apps` 只写组件 id，源码从 `components/user/<id>/component.yml` 的 `implementations.default.source` 解析；需要别名时写 `{ id: init, component: sh, embed: true }`。
 - `build.user_libs` 由 family 默认（baremetal=`userlib`，microkernel=`mkuser`）；`crt0`/`linker`/`include` 由 user runtime 组件的 `implementations.default.user` 元数据推断，profile 不再重复。
-- `bindings` 按组件覆盖 family 默认的 binding/delivery；接口 ABI 始终是 `function-call`，例如 `mk-vfs: ipc`。
+- `bindings` 按组件覆盖 family 默认的 binding/delivery；接口 ABI 始终是 `function-call`，例如 `vfs-mk: ipc`。
 
 当前 profile：
 
 - `learning-os`：sim + native/mainstream，组件 `sched` + `paging`
 - `learning-os-rust`：sim + rust，组件 `sched-rust` + `paging-rust`
 - `learning-os-qemu`：unikernel + native，组件 `unikernel` + `sched` + `paging`，目标 qemu
-- `raspi5-microkernel`：microkernel + aarch64-none-elf，平台 `raspi5-qemu`，`microkernel` + `syscall-mk` + `sched` + console/clock/init/vfs/worker/shell 六个 EL0 任务，QEMU `-smp 2` 下 CPU0 跑 console/clock/init/vfs、CPU1 跑 worker/shell，SGI 1 做跨核 reschedule；console 是用户态 PL011 MMIO 驱动并通过 UART IRQ 33 接收输入，`mk-vfs` 通过 IPC 提供 `fs.v1`，shell 支持 help/echo/ticks/cpu/sleep/ps/ls/cat/mkdir/write/rm/pwd/cd/spawn/exit；`osa run --system raspi5-microkernel` 会通过串口输入执行命令、动态 spawn hello 并断言 51 条输出（详见 `profiles/raspi5-microkernel/README.md`）
+- `raspi5-microkernel`：microkernel + aarch64-none-elf，平台 `raspi5-qemu`，`microkernel` + `syscall-mk` + `sched` + console/clock/init/vfs-mk/worker/shell 六个 EL0 任务，QEMU `-smp 2` 下 CPU0 跑 console/clock/init/vfs-mk、CPU1 跑 worker/shell，SGI 1 做跨核 reschedule；console 是用户态 PL011 MMIO 驱动并通过 UART IRQ 33 接收输入，`vfs-mk` 通过 IPC 提供 `fs.v1`，shell 支持 help/echo/ticks/cpu/sleep/ps/ls/cat/mkdir/write/rm/pwd/cd/spawn/exit；`osa run --system raspi5-microkernel` 会通过串口输入执行命令、动态 spawn hello 并断言 51 条输出（详见 `profiles/raspi5-microkernel/README.md`）
 - `stm32f407`：baremetal + arm-none-eabi，平台 `stm32f407`，目标 metal（构建占位）
 - `xiaoai-lx04`：baremetal + aarch64-none-elf，平台 `xiaoai-lx04-qemu`，小米小爱触屏音箱 LX04 风格系统；组件集与 `raspi5-qemu` 基本相同（kernel 用 `kernel-posix`，CPU 用兼容入口 `cpu-arm64`），新增 `components/user/xiaoai` 语音助手 demo，启动计数写入 `/ext2/xiaoai.state`，`osa run --system xiaoai-lx04` 在 QEMU virt 上断言 19 条串口输出（详见 `profiles/xiaoai-lx04/README.md`）
 - `rk3568-z96a`：baremetal + aarch64-none-elf，平台 `rk3568-z96a`，Sunniwell Z96A RK3568 真机最小 bring-up；`boot-rk3568` + UART2 + GICv3 + timer PPI 27 + eMMC SDHCI，`osa run --system rk3568-z96a` 构建 `firmware.bin`，通过 U-Boot `loady 0x40000000`/`go` 启动，串口打印 tick 和 eMMC 容量（详见 `profiles/rk3568-z96a/README.md`）
