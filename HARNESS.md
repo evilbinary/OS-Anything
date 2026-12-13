@@ -22,6 +22,7 @@
 | 一键系统 | `osa run --system <profile> [--interactive] [--quiet]` / `osa run --all` | 解析 + 构建 + 运行/验证；人类模式默认在 stderr 打印进度，`--quiet` 关闭；`--interactive` 构建后把 image 的 QEMU 接到当前终端并跳过 verify；`target: metal` 构建后提示手动上机验证；`--all` 先校验全部契约，再跑 host/qemu profile |
 | 系统运行 | `osa run-system <sim-dir>` | 读 `sim/manifest.yml`，跑构建好的组件 |
 | 系统验证 | `osa verify-system <sim-dir>` | 对构建好的组件跑完整 teaching verify suites |
+| 单元测试 | `osa test [--component <id>]` | 收集 `component.yml` 的 `tests:`，编译并运行 host 测试 |
 | 教学 | `osa status` / `hint` / `explain` / `tutor` | 进度、提示、复盘、差异提问 |
 | 变更 | `osa diff` | 文件对比 |
 | 组装 | `osa compose <system.yml> [--toolchain <id>] [--build] [--implementation default\|baseline]` | 按 family.build.kind 分发；`sim-bundle` → sim bundle |
@@ -129,10 +130,12 @@ v0.1 的 `--build` 只做 **sim bundle**：每个有 `implementations.default` �
 
 ## 验证套件
 
-宿主单元测试：
+宿主单元测试由 `component.yml` 的 `tests:` 段声明，`osa test` 自动收集、
+编译并运行：
 
 ```bash
-make test
+osa test
+osa test --component libuser
 ```
 
 | kind | 在哪跑 | 用途 |

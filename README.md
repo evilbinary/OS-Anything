@@ -269,8 +269,8 @@ pip install -e harness/
 # 或者不安装，开发时直接：
 PYTHONPATH=harness python -m osa doctor
 
-# host 单元测试（service-core / libuser core / harness）
-make test
+# host 单元测试（component.yml 的 tests 段）
+osa test
 ```
 
 学一个组件（带 teaching 段）：

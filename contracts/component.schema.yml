@@ -217,6 +217,36 @@ properties:
               type: object
               additionalProperties:
                 type: string
+  tests:
+    type: array
+    description: host unit tests collected by `osa test`.
+    items:
+      type: object
+      additionalProperties: false
+      required: [id, source]
+      properties:
+        id:
+          type: string
+          pattern: ^[a-z][a-z0-9-]*$
+        source:
+          type: string
+        sources:
+          type: array
+          items:
+            type: string
+        include:
+          type: array
+          items:
+            type: string
+        defines:
+          type: array
+          items:
+            type: string
+        language:
+          enum: [c]
+        timeout:
+          type: integer
+          minimum: 1
   teaching:
     type: object
     additionalProperties: false

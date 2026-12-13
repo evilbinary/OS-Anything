@@ -21,6 +21,15 @@ requires: []
 
 architectures: [arm64, x86_64]
 
+tests:
+  - id: libuser-core-unit
+    source: tests/test_core.c
+    sources:
+      - src/libuser.c
+    include:
+      - include
+    timeout: 30
+
 implementations:
   default:
     source: src/libuser.c

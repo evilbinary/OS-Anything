@@ -1,0 +1,191 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-13
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from . import spec
+
+
+def collect(root: Path, component_id: str | None = None) -> list[dict]:
+    root = Path(root)
+    items: list[dict] = []
+    for component_path in spec.component_dirs(root):
+        try:
+            doc = spec.load_component(root, component_path.name)
+        except Exception:
+            continue
+        if component_id and doc.get("id") != component_id:
+            continue
+        for index, test in enumerate(doc.get("tests") or []):
+            if not isinstance(test, dict):
+                continue
+            items.append(
+                {
+                    "component": doc.get("id"),
+                    "component_dir": component_path,
+                    "id": test.get("id") or f"test-{index}",
+                    "spec": test,
+                }
+            )
+    return items
+
+
+def _compiler() -> str | None:
+    env = os.environ.get("CC")
+    if env:
+        return env
+    return shutil.which("clang") or shutil.which("cc")
+
+
+def run_one(root: Path, item: dict) -> dict:
+    root = Path(root)
+    component_dir = Path(item["component_dir"])
+    test = item["spec"]
+    name = f"{item['component']}-{item['id']}"
+    out_dir = root / "out" / "tests" / name
+    out_dir.mkdir(parents=True, exist_ok=True)
+    binary = out_dir / "test"
+
+    compiler = _compiler()
+    if not compiler:
+        return {
+            "id": item["id"],
+            "component": item["component"],
+            "ok": False,
+            "error": "no C compiler found (cc/clang)",
+        }
+
+    sources = []
+    for rel in [test.get("source"), *(test.get("sources") or [])]:
+        if not rel:
+            continue
+        path = (component_dir / rel).resolve()
+        if not path.is_file():
+            return {
+                "id": item["id"],
+                "component": item["component"],
+                "ok": False,
+                "error": f"source not found: {path}",
+            }
+        sources.append(path)
+    if not sources:
+        return {
+            "id": item["id"],
+            "component": item["component"],
+            "ok": False,
+            "error": "test has no source",
+        }
+
+    command = [compiler, "-std=c11", "-Wall", "-Wextra"]
+    for inc in test.get("include") or []:
+        command += ["-I", str((component_dir / inc).resolve())]
+    for define in test.get("defines") or []:
+        command += [f"-D{define}"]
+    command += [str(path) for path in sources]
+    command += ["-o", str(binary)]
+
+    started = time.monotonic()
+    proc = subprocess.run(command, capture_output=True, text=True, cwd=root)
+    if proc.returncode != 0:
+        return {
+            "id": item["id"],
+            "component": item["component"],
+            "ok": False,
+            "error": "compile failed",
+            "command": command,
+            "stdout": proc.stdout,
+            "stderr": proc.stderr,
+        }
+
+    timeout = int(test.get("timeout") or 30)
+    try:
+        run = subprocess.run(
+            [str(binary)], capture_output=True, text=True, cwd=root, timeout=timeout
+        )
+    except subprocess.TimeoutExpired as exc:
+        return {
+            "id": item["id"],
+            "component": item["component"],
+            "ok": False,
+            "error": f"timeout after {timeout}s",
+            "command": command,
+            "stdout": exc.stdout or "",
+            "stderr": exc.stderr or "",
+        }
+
+    elapsed = time.monotonic() - started
+    return {
+        "id": item["id"],
+        "component": item["component"],
+        "ok": run.returncode == 0,
+        "command": command,
+        "returncode": run.returncode,
+        "seconds": round(elapsed, 3),
+        "stdout": run.stdout,
+        "stderr": run.stderr,
+    }
+
+
+def run_python(root: Path) -> dict:
+    tests_dir = Path(root) / "harness" / "tests"
+    if not tests_dir.is_dir():
+        return {}
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(Path(root) / "harness") + os.pathsep + env.get("PYTHONPATH", "")
+    command = [
+        sys.executable,
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        str(tests_dir),
+        "-p",
+        "test_*.py",
+    ]
+    started = time.monotonic()
+    try:
+        proc = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            cwd=root,
+            env=env,
+            timeout=60,
+        )
+    except subprocess.TimeoutExpired as exc:
+        return {
+            "id": "unit",
+            "component": "harness",
+            "ok": False,
+            "error": "timeout after 60s",
+            "stdout": exc.stdout or "",
+            "stderr": exc.stderr or "",
+        }
+    return {
+        "id": "unit",
+        "component": "harness",
+        "ok": proc.returncode == 0,
+        "command": command,
+        "returncode": proc.returncode,
+        "seconds": round(time.monotonic() - started, 3),
+        "stdout": proc.stdout,
+        "stderr": proc.stderr,
+    }
+
+
+def run(root: Path, component_id: str | None = None) -> list[dict]:
+    results = [run_one(root, item) for item in collect(root, component_id)]
+    if component_id is None:
+        python_result = run_python(root)
+        if python_result:
+            results.append(python_result)
+    return results

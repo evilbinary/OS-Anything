@@ -14,7 +14,7 @@ import click
 import jsonschema
 import yaml
 
-from . import __version__, abi_verifier, builder, compare as compare_mod, compose as compose_mod, dts, hints, image_verifier, pipeline, runner, spec, system_runner, system_verifier, tutor as tutor_mod, util, verifier
+from . import __version__, abi_verifier, builder, compare as compare_mod, compose as compose_mod, dts, hints, host_tests, image_verifier, pipeline, runner, spec, system_runner, system_verifier, tutor as tutor_mod, util, verifier
 
 CODE_MAP = {
     "OA_INVALID": 2,
@@ -292,6 +292,41 @@ def _show_component(component_id: str, as_json: bool, command: str) -> None:
         _finish(util.envelope(True, command, data=data), as_json)
     except Exception as exc:
         _finish(util.fail(command, "OA_NOT_FOUND", str(exc)), as_json)
+
+
+@main.command("test", help="Build and run host unit tests declared in component.yml.")
+@click.option("--json", "as_json", is_flag=True)
+@click.option("--component", "component_id", default=None)
+def test_cmd(as_json: bool, component_id: str | None) -> None:
+    root = util.repo_root()
+    results = host_tests.run(root, component_id)
+    if not results:
+        _finish(
+            util.envelope(True, "test", data={"summary": "no host tests", "tests": []}),
+            as_json,
+        )
+        return
+
+    lines = [
+        f"{r['component']}/{r['id']}  "
+        f"{'ok' if r.get('ok') else 'FAIL'}  "
+        f"{r.get('seconds', 0)}s"
+        for r in results
+    ]
+    ok = all(r.get("ok") for r in results)
+    env = util.envelope(
+        ok,
+        "test",
+        data={"summary": "\n".join(lines), "tests": results},
+        error=None
+        if ok
+        else {
+            "code": "OA_VERIFY_FAILED",
+            "message": "host tests failed",
+            "fix": "inspect data.tests for compile/run output",
+        },
+    )
+    _finish(env, as_json)
 
 
 @main.command("component", help="Show one component in detail.")
