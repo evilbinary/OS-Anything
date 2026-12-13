@@ -34,6 +34,7 @@ int oa_service_open(const char *name, int min_version, unsigned int rights,
                     oa_iface_t *out);
 
 long mk_cap_grant(int target_pid, int ep);
+long mk_cap_revoke(int target_pid, int ep);
 long mk_endpoint_owner(int ep);
 
 #endif

@@ -32,6 +32,14 @@ static int mk_grant_hook(void *ctx, int consumer, int endpoint,
     return rc < 0 ? (int)rc : 0;
 }
 
+static int mk_revoke_hook(void *ctx, int consumer, int endpoint,
+                          unsigned int rights) {
+    (void)ctx;
+    (void)rights;
+    long rc = mk_cap_revoke(consumer, endpoint);
+    return rc < 0 ? (int)rc : 0;
+}
+
 int main(void) {
     static service_t svc;
     static service_server_t server;
@@ -43,6 +51,7 @@ int main(void) {
     service_server_hooks_t hooks = {
         .endpoint_owner = mk_endpoint_owner_hook,
         .grant = mk_grant_hook,
+        .revoke = mk_revoke_hook,
         .ctx = 0,
     };
     service_server_init(&server, &svc, &hooks);

@@ -278,12 +278,15 @@ typedef struct {
     int (*endpoint_owner)(void *ctx, int endpoint);
     int (*grant)(void *ctx, int consumer, int endpoint,
                  unsigned int rights);
+    int (*revoke)(void *ctx, int consumer, int endpoint,
+                  unsigned int rights);
     void *ctx;
 } service_server_hooks_t;
 
 typedef struct {
     service_t *svc;
     service_server_hooks_t hooks;
+    service_grant_t grants[SERVICE_GRANTS_MAX];
 } service_server_t;
 ```
 
@@ -293,6 +296,7 @@ typedef struct {
 |---|---|---|
 | `endpoint_owner(ctx, endpoint)` | 查询 endpoint 属于哪个进程 | owner pid；失败返回 `< 0` |
 | `grant(ctx, consumer, endpoint, rights)` | 把 endpoint cap 授予 consumer | `0` 成功，`< 0` 失败 |
+| `revoke(ctx, consumer, endpoint, rights)` | 回收 consumer 的 endpoint cap | `0` 成功，`< 0` 失败 |
 
 ## 5. 公共接口
 
@@ -774,13 +778,19 @@ handle_register(srv, msg):
 ```text
 handle_unregister(srv, msg):
   id = msg_get_id(msg, 0)
+  endpoint = entry_endpoint(srv, id)
   msg->code = service_registry_unregister(&srv->svc->registry,
                                             id, (int)msg->from)
+  if msg->code == 0 and endpoint > 0:
+      revoke_grants(srv, endpoint)
 
 handle_cap_revoke(srv, msg):
   id = msg_get_id(msg, 0)
+  endpoint = entry_endpoint(srv, id)
   msg->code = service_cap_revoke(&srv->svc->registry,
                                    id, (int)msg->from)
+  if msg->code == 0 and endpoint > 0:
+      revoke_grants(srv, endpoint)
 ```
 
 两者都用 `msg->from` 作为调用方 owner，不接受 wire 里自报的 owner。
@@ -806,6 +816,11 @@ handle_cap_request(srv, msg):
       if rc < 0:
           msg->code = rc
           return
+      if record_grant(srv, (int)msg->from, cap.endpoint, cap.rights) < 0:
+          if srv->hooks.revoke:
+              revoke(hook_ctx, (int)msg->from, cap.endpoint, cap.rights)
+          msg->code = -12
+          return
 
   msg->words[0] = cap.endpoint
   msg->words[1] = cap.version
@@ -816,7 +831,7 @@ handle_cap_request(srv, msg):
 
 注意：
 
-- v1 wire 没有 rights 字段，`rights = 0` 表示申请 provider 全量 rights。
+- `rights = 0` 表示申请 provider 全量 rights。
 - 只有 IPC binding 需要 grant；direct binding 不在 wire 场景使用。
 - `ops/ctx` 永远不会写入 reply。
 
@@ -948,18 +963,18 @@ mk_grant_hook(ctx, consumer, endpoint, rights):
 
 | # | 差距 | 影响 | 建议 |
 |---:|---|---|---|
-| 2 | `LIST` reply 缺 binding/rights/owner/state | 调用方信息不全 | v2 扩展 reply 或增加分页结构 |
-| 3 | 生命周期只有状态字段 | 无法 start/stop/restart | 独立 lifecycle ABI，不放注册表 |
-| 5 | revoke 不传播 | 已 bind 的 iface 仍可调用 | cap broker + endpoint 回收 |
-| 6 | 无并发保护 | 多线程调用会破坏 registry | 约定串行或增加锁 |
-| 7 | wire word → int 无范围检查 | 超大值截断/实现定义 | 解码时检查范围 |
-| 8 | 固定 8 条、线性扫描 | 规模受限 | 需要时增加动态表或哈希 |
-| 9 | 不支持同一 id 多版本共存 | 无法灰度/回滚 | 版本化 provider 表 |
-| 10 | 无持久化 | service 重启后注册丢失 | 由 init/编排层重新注册 |
+| 1 | `LIST` reply 缺 binding/rights/owner/state | 调用方信息不全 | v2 扩展 reply 或增加分页结构 |
+| 2 | 生命周期只有状态字段 | 无法 start/stop/restart | 独立 lifecycle ABI，不放注册表 |
+| 3 | 无并发保护 | 多线程调用会破坏 registry | 约定串行或增加锁 |
+| 4 | 固定 8 条、线性扫描 | 规模受限 | 需要时增加动态表或哈希 |
+| 5 | 不支持同一 id 多版本共存 | 无法灰度/回滚 | 版本化 provider 表 |
+| 6 | 无持久化 | service 重启后注册丢失 | 由 init/编排层重新注册 |
+| 7 | console/clock 还没走 `oa_service_open` | 仍是固定 endpoint | 补 console/clock iface ops |
+| 8 | direct backend 未接 vfs | unikernel 只能 serial | 增加 direct vfs |
 
 已修复：超长 id 拒绝、`revoke` 支持非 RUNNING 条目、`bind` 失败不写半成品、
 `set_state` 校验状态值、wire `CAP_REQUEST` 支持 rights、`oa_service_open` 使用 `service_cap_bind`、
-`reap_dead` 按 endpoint owner 惰性清理已退出 provider。
+`reap_dead` 按 endpoint owner 惰性清理已退出 provider、unregister/revoke 回收已 grant 的 endpoint。
 
 ## 16. 最小测试矩阵
 
@@ -988,6 +1003,7 @@ mk_grant_hook(ctx, consumer, endpoint, rights):
 | wire LIST 越界 | `-2` |
 | 未知 wire label | `-22` |
 | provider 退出后再次 dispatch | entry 被 `reap_dead` 回收 |
+| unregister/revoke 后 | 已 grant 的 consumer cap 被 `revoke` 回收 |
 | 成功 CAP_REQUEST 后 endpoint 已 grant | grant hook 被调用一次 |
 | wire reply 不含 ops/ctx | 只含 endpoint/version/rights/binding/state |
 | direct 模式调用 | 不进入 `service_server_dispatch` |

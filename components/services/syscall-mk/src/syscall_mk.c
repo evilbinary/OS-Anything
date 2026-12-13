@@ -269,6 +269,21 @@ static long sys_cap_grant(long target, long ep, long a2, long a3, long a4,
     return ipc_grant((int)target, (unsigned int)ep);
 }
 
+static long sys_cap_revoke(long target, long ep, long a2, long a3, long a4,
+                           long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    if (process_current() != g_service_pid) {
+        return -1;
+    }
+    if (target <= 0 || ep <= 0 || ep >= OA_IPC_MAX_ENDPOINTS) {
+        return -22;
+    }
+    return ipc_revoke((int)target, (unsigned int)ep);
+}
+
 static long sys_ep_owner(long ep, long a1, long a2, long a3, long a4,
                          long a5) {
     (void)a1;
@@ -318,6 +333,7 @@ int mk_syscall_init(int console_pid, int clock_pid) {
         syscall_register(MK_SYS_WAIT, sys_wait) != 0 ||
         syscall_register(MK_SYS_GETCPU, sys_getcpu) != 0 ||
         syscall_register(MK_SYS_CAP_GRANT, sys_cap_grant) != 0 ||
+        syscall_register(MK_SYS_CAP_REVOKE, sys_cap_revoke) != 0 ||
         syscall_register(MK_SYS_EP_OWNER, sys_ep_owner) != 0 ||
         syscall_register(MK_SYS_YIELD, sys_yield) != 0 ||
         syscall_register(MK_SYS_EXIT, sys_exit) != 0 ||

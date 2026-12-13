@@ -131,6 +131,18 @@ int ipc_grant(int pid, unsigned int ep) {
     return 0;
 }
 
+int ipc_revoke(int pid, unsigned int ep) {
+    if (pid <= 0 || ep == 0 || ep >= OA_IPC_MAX_ENDPOINTS) {
+        return OA_IPC_EINVAL;
+    }
+    ipc_cap_entry_t *entry = find_caps(pid);
+    if (!entry) {
+        return 0;
+    }
+    entry->caps &= ~(1UL << ep);
+    return 0;
+}
+
 int ipc_endpoint_owner(unsigned int ep) {
     if (ep == 0 || ep >= OA_IPC_MAX_ENDPOINTS || !g_endpoints[ep].used) {
         return -1;

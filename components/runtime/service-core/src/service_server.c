@@ -33,6 +33,8 @@ static void msg_put_id(service_msg_t *msg, int first, const char *id) {
     dst[i] = 0;
 }
 
+static void revoke_grants(service_server_t *srv, int endpoint);
+
 static int word_to_int(unsigned long w, int *out) {
     if (w > 0x7fffffffUL) {
         return 0;
@@ -62,10 +64,61 @@ static void reap_dead(service_server_t *srv) {
         }
         int owner = srv->hooks.endpoint_owner(srv->hooks.ctx, entry->endpoint);
         if (owner != entry->owner) {
+            revoke_grants(srv, entry->endpoint);
             service_registry_unregister(reg, entry->interface_id,
                                         entry->owner);
         }
     }
+}
+
+static int id_same(const char *a, const char *b) {
+    while (*a && *a == *b) {
+        a++;
+        b++;
+    }
+    return *a == 0 && *b == 0;
+}
+
+static int entry_endpoint(service_server_t *srv, const char *interface_id) {
+    service_registry_t *reg = &srv->svc->registry;
+    for (int i = 0; i < SERVICE_REGISTRY_MAX; i++) {
+        service_entry_t *entry = &reg->entries[i];
+        if (entry->used && entry->binding == SERVICE_BINDING_IPC &&
+            id_same(entry->interface_id, interface_id)) {
+            return entry->endpoint;
+        }
+    }
+    return 0;
+}
+
+static void revoke_grants(service_server_t *srv, int endpoint) {
+    for (int i = 0; i < SERVICE_GRANTS_MAX; i++) {
+        service_grant_t *grant = &srv->grants[i];
+        if (grant->consumer <= 0 || grant->endpoint != endpoint) {
+            continue;
+        }
+        if (srv->hooks.revoke) {
+            (void)srv->hooks.revoke(srv->hooks.ctx, grant->consumer,
+                                    grant->endpoint, grant->rights);
+        }
+        grant->consumer = 0;
+        grant->endpoint = 0;
+        grant->rights = 0;
+    }
+}
+
+static int record_grant(service_server_t *srv, int consumer, int endpoint,
+                        unsigned int rights) {
+    for (int i = 0; i < SERVICE_GRANTS_MAX; i++) {
+        service_grant_t *grant = &srv->grants[i];
+        if (grant->consumer == 0) {
+            grant->consumer = consumer;
+            grant->endpoint = endpoint;
+            grant->rights = rights;
+            return 0;
+        }
+    }
+    return -12;
 }
 
 static void handle_register(service_server_t *srv, service_msg_t *msg) {
@@ -90,6 +143,11 @@ static void handle_register(service_server_t *srv, service_msg_t *msg) {
         return;
     }
 
+    int old_endpoint = entry_endpoint(srv, interface_id);
+    if (old_endpoint > 0) {
+        revoke_grants(srv, old_endpoint);
+    }
+
     service_provider_t provider = {
         .interface_id = interface_id,
         .version = version,
@@ -103,8 +161,12 @@ static void handle_register(service_server_t *srv, service_msg_t *msg) {
 static void handle_unregister(service_server_t *srv, service_msg_t *msg) {
     char interface_id[SERVICE_ID_MAX + 1];
     msg_get_id(msg, 0, interface_id, sizeof(interface_id));
+    int endpoint = entry_endpoint(srv, interface_id);
     msg->code = service_registry_unregister(&srv->svc->registry,
                                             interface_id, (int)msg->from);
+    if (msg->code == 0 && endpoint > 0) {
+        revoke_grants(srv, endpoint);
+    }
 }
 
 static void handle_cap_request(service_server_t *srv, service_msg_t *msg) {
@@ -136,6 +198,15 @@ static void handle_cap_request(service_server_t *srv, service_msg_t *msg) {
             msg->code = rc;
             return;
         }
+        if (record_grant(srv, (int)msg->from, cap.endpoint,
+                         cap.rights) < 0) {
+            if (srv->hooks.revoke) {
+                (void)srv->hooks.revoke(srv->hooks.ctx, (int)msg->from,
+                                        cap.endpoint, cap.rights);
+            }
+            msg->code = -12;
+            return;
+        }
     }
 
     msg->words[0] = (unsigned long)cap.endpoint;
@@ -148,8 +219,12 @@ static void handle_cap_request(service_server_t *srv, service_msg_t *msg) {
 static void handle_cap_revoke(service_server_t *srv, service_msg_t *msg) {
     char interface_id[SERVICE_ID_MAX + 1];
     msg_get_id(msg, 0, interface_id, sizeof(interface_id));
+    int endpoint = entry_endpoint(srv, interface_id);
     msg->code = service_cap_revoke(&srv->svc->registry, interface_id,
                                    (int)msg->from);
+    if (msg->code == 0 && endpoint > 0) {
+        revoke_grants(srv, endpoint);
+    }
 }
 
 static void handle_list(service_server_t *srv, service_msg_t *msg) {
@@ -174,11 +249,17 @@ void service_server_init(service_server_t *srv, service_t *svc,
         return;
     }
     srv->svc = svc;
+    for (int i = 0; i < SERVICE_GRANTS_MAX; i++) {
+        srv->grants[i].consumer = 0;
+        srv->grants[i].endpoint = 0;
+        srv->grants[i].rights = 0;
+    }
     if (hooks) {
         srv->hooks = *hooks;
     } else {
         srv->hooks.endpoint_owner = 0;
         srv->hooks.grant = 0;
+        srv->hooks.revoke = 0;
         srv->hooks.ctx = 0;
     }
 }
