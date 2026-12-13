@@ -28,6 +28,7 @@ requires:
   - aspace.v1
   - loader.v1
   - process.v1
+  - sched.v1
   - syscall.v1
   - timer.v1
   - ipc.v1

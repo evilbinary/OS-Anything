@@ -55,6 +55,7 @@ extern int oa_kernel_spawn(const char *path, const char *const argv[], const cha
 extern int oa_kernel_execve(const char *path, const char *const argv[], const char *const envp[]);
 extern void oa_kernel_idle_release(oa_aspace_t old_space)
     __attribute__((noreturn));
+extern int oa_kernel_pick_next(int current);
 
 #define OA_POSIX_MMAP_BASE 0x48600000UL
 #define OA_POSIX_MMAP_END 0x48800000UL
@@ -249,7 +250,7 @@ static long pipe_block_current(void) {
     if (process_block(current, 0) != 0) {
         return -22;
     }
-    int next = process_next_runnable(current);
+    int next = oa_kernel_pick_next(current);
     if (next > 0) {
         process_set_current(next);
         aspace_switch(process_aspace(next));
@@ -1155,7 +1156,7 @@ static long posix_wait(long pid, long a1, long a2, long a3, long a4, long a5) {
     if (child == -11) {
         int current = process_current();
         process_block(current, (int)pid);
-        int next = process_next_runnable(current);
+        int next = oa_kernel_pick_next(current);
         if (next > 0) {
             process_set_current(next);
             aspace_switch(process_aspace(next));
@@ -1587,7 +1588,7 @@ static void terminate_current(int status, const char *reason) {
     oa_aspace_t old_space = process_aspace(pid);
     posix_process_cleanup(pid);
     process_exit(pid, status);
-    int next = process_next_runnable(pid);
+    int next = oa_kernel_pick_next(pid);
 
     if (next > 0) {
         process_set_current(next);

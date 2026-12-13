@@ -29,6 +29,7 @@
 #include "timer.h"
 #include "usercopy.h"
 #include "spinlock.h"
+#include "sched.h"
 
 #define OA_USER_STACK_TOP 0x48400000UL
 #define OA_MK_TIMER_HZ 100
@@ -37,6 +38,7 @@
 #define OA_MK_START_CPUS 2
 #define OA_BKL_NONE 0xFFFFFFFFU
 #define OA_MK_IPI 1
+#define OA_SCHED_PIDS 64
 
 extern char __kernel_end[];
 
@@ -283,6 +285,21 @@ static void switch_to(int pid) {
     syscall_set_switch_frame(process_frame(pid));
 }
 
+static int mk_pick_next(int current) {
+    (void)current;
+    int pids[OA_SCHED_PIDS];
+    int count = 0;
+    for (oa_pid_t pid = process_first();
+         pid > 0 && count < OA_SCHED_PIDS;
+         pid = process_next(pid)) {
+        if (process_is_available(pid)) {
+            pids[count++] = (int)pid;
+        }
+    }
+    int next = sched_pick_pid((int)cpu_id(), pids, count);
+    return next > 0 ? next : 0;
+}
+
 static void *task_exit_current(int code) {
     int pid = process_current();
     oa_aspace_t space = pid > 0 ? process_aspace(pid) : 0;
@@ -295,7 +312,7 @@ static void *task_exit_current(int code) {
         ipc_release(pid);
         process_exit(pid, code);
     }
-    int next = pid > 0 ? process_next_runnable(pid) : 0;
+    int next = pid > 0 ? mk_pick_next(pid) : 0;
     if (next <= 0) {
         int others = process_count();
         oa_process_info_t info;
@@ -448,7 +465,7 @@ static long sys_yield(long a0, long a1, long a2, long a3, long a4, long a5) {
     (void)a4;
     (void)a5;
     int pid = process_current();
-    int next = process_next_runnable(pid);
+    int next = mk_pick_next(pid);
     if (next > 0) {
         switch_to(next);
     } else {
@@ -519,7 +536,7 @@ static void *mk_schedule_cpu1(void *frame) {
     if (cur > 0) {
         process_set_frame(cur, frame);
     }
-    int next = process_next_runnable(cur);
+    int next = mk_pick_next(cur);
     if (next > 0) {
         process_set_current(next);
         aspace_switch(process_aspace(next));
@@ -577,7 +594,7 @@ void *irq_entry(void *frame) {
     if (current > 0) {
         process_set_frame(current, frame);
     }
-    int next = process_next_runnable(current);
+    int next = mk_pick_next(current);
     if (next > 0 && next != current) {
         process_set_current(next);
         aspace_switch(process_aspace(next));
@@ -689,6 +706,7 @@ void kernel_main(const oa_boot_info_t *boot) {
         serial_puts("[oa] microkernel: idle aspace failed\n");
         cpu_halt();
     }
+    sched_reset_pid();
     if (syscall_init() != 0) {
         serial_puts("[oa] microkernel: syscall_init failed\n");
         cpu_halt();
@@ -696,6 +714,7 @@ void kernel_main(const oa_boot_info_t *boot) {
     ipc_init();
     ipc_set_idle_hook(oa_kernel_idle);
     ipc_set_wake_hook(oa_kernel_wake);
+    ipc_set_pick_hook(mk_pick_next);
 
     syscall_register(MK_SYS_IPC_RECV, sys_ipc_recv);
     syscall_register(MK_SYS_IPC_REPLY, sys_ipc_reply);

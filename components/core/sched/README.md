@@ -53,6 +53,15 @@ make
 2. 时间片不要太小，否则上下文切换会拖低吞吐。
 3. 用 `last_id` 做轮转，用 `on_tick` 累计 quantum。
 
+## 进程级策略
+
+内核还使用同一个 `sched.v1` 的 PID 轮转 API：
+
+- `sched_reset_pid()`：重置 per-CPU 游标。
+- `sched_pick_pid(cpu, pids, count)`：内核传入当前 CPU 可运行的 PID 列表，组件返回下一个 PID；每个 CPU 独立轮转。
+
+kernel-posix 和 microkernel 的 timer、IPI、exit、yield 与阻塞切换都走这条路径；`sched` 组件本身不依赖 `process.v1`，候选列表由内核提供。
+
 ## 构建
 
 ```bash

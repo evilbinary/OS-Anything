@@ -26,6 +26,7 @@ interfaces:
   aspace: aspace.v1
   loader: loader.v1
   process: process.v1
+  sched: sched.v1
   syscall: syscall.v1
   usercopy: usercopy.v1
   exception: exception.v1

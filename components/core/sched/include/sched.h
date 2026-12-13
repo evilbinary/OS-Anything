@@ -24,4 +24,8 @@ void sched_on_spawn(int now, int task_id);
 void sched_on_tick(int now, int task_id);
 void sched_on_exit(int now, int task_id);
 
+/* 进程级调度策略：内核提供当前 CPU 可运行的 PID 列表，组件负责轮转。 */
+void sched_reset_pid(void);
+int sched_pick_pid(int cpu, const int *pids, int count);
+
 #endif
