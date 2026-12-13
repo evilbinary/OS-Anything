@@ -16,6 +16,7 @@ typedef struct {
     oa_pid_t pid;
     oa_pid_t parent;
     int state;
+    int cpu;
     int exit_code;
     char name[OA_PROCESS_NAME_MAX];
 } oa_process_info_t;

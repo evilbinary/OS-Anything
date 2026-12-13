@@ -26,6 +26,7 @@ typedef struct oa_process {
     oa_pid_t waiting_for;
     int affinity;
     int cpu;
+    int last_cpu;
     unsigned long events;
     unsigned long wait_mask;
     void *frame;
@@ -134,6 +135,7 @@ static void reap_process(oa_process_t *p) {
     }
     p->affinity = -1;
     p->cpu = -1;
+    p->last_cpu = -1;
     free_process(p);
 }
 
@@ -165,6 +167,7 @@ oa_pid_t process_create(void (*entry)(void *),
     p->parent = process_current();
     p->affinity = -1;
     p->cpu = -1;
+    p->last_cpu = -1;
     p->frame = exception_frame_create_user(entry,
                                            arg,
                                            kernel_stack,
@@ -195,6 +198,7 @@ oa_pid_t process_create_user(void (*entry)(void *),
     p->parent = process_current();
     p->affinity = -1;
     p->cpu = -1;
+    p->last_cpu = -1;
     p->aspace = aspace;
     p->kernel_stack = stack;
     p->frame = exception_frame_create_user(entry,
@@ -249,6 +253,7 @@ oa_pid_t process_fork(oa_pid_t parent, void *aspace) {
     p->parent = parent;
     p->affinity = parent_process->affinity;
     p->cpu = -1;
+    p->last_cpu = -1;
     p->aspace = aspace;
     p->kernel_stack = stack;
     p->frame = frame;
@@ -349,6 +354,7 @@ int process_set_current(oa_pid_t pid) {
     }
     g_current[slot] = p;
     p->cpu = (int)slot;
+    p->last_cpu = (int)slot;
     return 0;
 }
 
@@ -364,6 +370,7 @@ int process_info(oa_pid_t pid, oa_process_info_t *info) {
     info->pid = p->pid;
     info->parent = p->parent;
     info->state = p->state;
+    info->cpu = p->cpu >= 0 ? p->cpu : p->last_cpu;
     info->exit_code = p->exit_code;
     strncpy(info->name, p->name, OA_PROCESS_NAME_MAX - 1);
     info->name[OA_PROCESS_NAME_MAX - 1] = 0;

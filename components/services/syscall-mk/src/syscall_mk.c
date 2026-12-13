@@ -126,12 +126,11 @@ static long sys_task_info(long ptr, long len, long a2, long a3, long a4,
         pos = append_str(out, pos, (int)sizeof(out),
                          process_state_name(info.state));
         pos = append_str(out, pos, (int)sizeof(out), " cpu=");
-        int cpu = process_affinity(pid);
+        int cpu = info.cpu >= 0 ? info.cpu : process_affinity(pid);
         if (cpu < 0) {
-            pos = append_str(out, pos, (int)sizeof(out), "any");
-        } else {
-            pos = append_num(out, pos, (int)sizeof(out), (unsigned long)cpu);
+            cpu = 0;
         }
+        pos = append_num(out, pos, (int)sizeof(out), (unsigned long)cpu);
         pos = append_str(out, pos, (int)sizeof(out), "\n");
     }
     if (pos > len) {
