@@ -177,6 +177,9 @@ components/runtime/runtime-core/    runtime base 容器
 components/runtime/runtime-user/   微内核用户态 runtime
   include/runtime_user.h            初始化入口
   src/runtime_user.c                arena mem / sync / time / log / fatal
+components/runtime/runtime-kernel/ 内核态 runtime
+  include/runtime_kernel.h          初始化入口
+  src/runtime_kernel.c              pmm / spinlock / timer / serial / process / halt
 ```
 
 `oa_iface_t` 是可调用能力句柄；微内核安全 capability 仍使用

@@ -27,6 +27,8 @@ interfaces:
   loader: loader.v1
   process: process.v1
   sched: sched.v1
+  cap: cap.v1
+  runtime: runtime.v1
   syscall: syscall.v1
   mk-syscall: mk.syscall.v1
   task-factory: task-factory.v1

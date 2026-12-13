@@ -13,7 +13,7 @@
 |---|---|---|
 | 环境 | `python -m osa doctor --json` | `ready` |
 | 契约 | `osa validate components/core/sched/component.yml` | `valid Component` |
-| 组件 | `osa list` / `osa components` / `osa component <id>` | 102 个组件（带描述）；`osa seeds` 4 个可教学（sched / paging + Rust） |
+| 组件 | `osa list` / `osa components` / `osa component <id>` | 103 个组件（带描述）；`osa seeds` 4 个可教学（sched / paging + Rust） |
 | 接口 | `osa interfaces` | 27 个：`sched.v1` / `vm.paging.v1` / `block.v1` / `fs.v1` / `console.v1` / `context.v1` / `timer.v1` / `cpu.v1` / `exception.v1` / `irq.v1` / `irq-controller.v1` / `pmm.v1` / `mmu.v1` / `loader.v1` / `process.v1` / `serial.v1` / `syscall.v1` / `aspace.v1` / `posix.v1` / `vfs.v1` / `oafs.v1` / `oafs2.v1` / `fat32.v1` / `ext2.v1` / `usercopy.v1` / `kernel.v1` / `ipc.v1` |
 | 接口校验 | `osa interfaces` | 全部接口 `valid`（含 `abi/` 与 `drivers/`） |
 | context 接口 | `osa validate system/shared/abi/context.v1.yml` | valid；arm64 provider 已在 QEMU virt 跑通 |
@@ -76,7 +76,7 @@
 | 一键镜像 | `osa run --system raspi5-qemu` | compose --build + QEMU：84/84 串口断言 |
 | SMP boot / IPI / timer / lock | QEMU `-smp 2` | CPU1 PSCI 启动 + MMU、独立栈、GIC CPU 接口、SGI/IPI、独立 CNTP/PPI 30 定时器、spinlock 互斥计数、per-CPU `current`/`aspace`/`cpu_id`/`getcpu`、SVC/IRQ/缺页递归 BKL、affinity 后台作业在 CPU1 运行；普通进程默认 CPU0 |
 | 进程调度组件 | kernel-posix / microkernel | `sched.v1` 新增 `sched_pick_pid`：内核提供当前 CPU 可运行 PID 列表，组件按 CPU 独立轮转；timer/IPI/exit/yield 统一走该策略 |
-| 全仓库回归 | `osa run --all` | 168/168 契约，6/6 host/qemu 系统；metal 目标跳过 |
+| 全仓库回归 | `osa run --all` | 169/169 契约，6/6 host/qemu 系统；metal 目标跳过 |
 | 组件 ABI 验证 | `osa verify-component pmm` | `pmm.v1/abi` 5/5 + 镜像 84/84 |
 | 组件教学验证 | `osa verify-component sched` | `sched.v1/abi` + teaching 4/4 suites |
 | 镜像验证 | `osa verify-image out/raspi5-qemu/0.1.0/qemu/image` | 84/84 串口断言，日志 `verify-image.log` |
@@ -90,17 +90,17 @@
 | 单入口 launcher（baseline） | `sim-baseline/sim.exe sched ...` | 运行 baseline FIFO |
 | family adapter | `compose --build` 按 `family.build.kind` 分发 | `sim-bundle` ok；`boot-image` unikernel；`firmware-image` 支持 baremetal 与 microkernel |
 | boot components | `osa validate components/boot/*/component.yml` | boot-uefi / multiboot / uboot / opensbi / stm32 / arm64-virt 全部 valid |
-| microkernel plan | `osa plan profiles/raspi5-microkernel/system.yml` | `microkernel` + `syscall-mk` + `sched` + 独立 `ipc` + 14 个内核/驱动组件，family build=`firmware-image`，binding=ipc/delivery=service |
-| microkernel build | `osa compose profiles/raspi5-microkernel/system.yml --build` | ARM64 `firmware.elf`，嵌入 console/clock/init/vfs-mk/worker/hello/shell 七个 EL0 ELF，built 18 |
-| microkernel QEMU | `osa run --system raspi5-microkernel` | 51/51 断言；QEMU `-smp 2`，console/clock/init/vfs-mk 在 CPU0、worker/shell 在 CPU1；SGI 1 做跨核 reschedule IPI；console 通过用户态 PL011 MMIO 驱动并经 UART IRQ 33 接收输入；`vfs-mk` 通过 IPC 提供 `fs.v1`；shell 输入 help/echo/ticks/cpu/ps/ls/cat/mkdir/write/rm/pwd/cd/spawn hello 自动验证，`cpu` 输出 1 |
+| microkernel plan | `osa plan profiles/raspi5-microkernel/system.yml` | `microkernel` + `syscall-mk` + `sched` + `cap` + `runtime-core` + `runtime-kernel` + 独立 `ipc` + 14 个内核/驱动组件，family build=`firmware-image`，binding=ipc/delivery=service |
+| microkernel build | `osa compose profiles/raspi5-microkernel/system.yml --build` | ARM64 `firmware.elf`，嵌入 console/clock/init/vfs-mk/worker/hello/shell 七个 EL0 ELF，built 21 |
+| microkernel QEMU | `osa run --system raspi5-microkernel` | 51/51 断言；QEMU `-smp 2`，console/clock/init/vfs-mk 在 CPU0、worker/shell 在 CPU1；SGI 1 做跨核 reschedule IPI；console 通过用户态 PL011 MMIO 驱动并经 UART IRQ 33 接收输入；`vfs-mk` 通过 IPC 提供 `fs.v1`，EL0 使用 `runtime-user`，内核使用 `runtime-kernel`；shell 输入 help/echo/ticks/cpu/ps/ls/cat/mkdir/write/rm/pwd/cd/spawn hello 自动验证，`cpu` 输出 1 |
 | unikernel plan | `osa compose profiles/learning-os-qemu/system.yml` | plan ok：sched + paging，target qemu |
 | unikernel build | 同上 `--build` | UEFI `BOOTX64.EFI`，built 2 |
 | unikernel QEMU | `sh image/run-qemu.sh` | sched + paging metrics 从串口输出 |
 | runtime component | `osa validate components/runtime/runtime-c/component.yml` | valid，`role: runtime` |
 | libc standard | `osa validate system/shared/libs/libc/libc.v1.yml` | valid Library：`mem*`/`str*` ABI、约束和 `runtime-c` provider |
 | family matrix | `osa validate system/families/*/family.yml` | 11 个 family 全部 valid |
-| component catalog | `osa validate components/*/*/component.yml` | 102 个组件全部 valid |
-| 契约元数据 | `osa validate ...` | 102 component + 31 interface + 1 library + 11 family + 7 platform + 6 toolchain + 7 profile 均有 description/summary + author + license=Apache-2.0 |
+| component catalog | `osa validate components/*/*/component.yml` | 103 个组件全部 valid |
+| 契约元数据 | `osa validate ...` | 103 component + 31 interface + 1 library + 11 family + 7 platform + 6 toolchain + 7 profile 均有 description/summary + author + license=Apache-2.0 |
 | component categories | `osa components --json` | kernel 11 / boot 6 / runtime 6 / core 4 / services 27 / drivers 17 / user 7 |
 | category path | `osa compose profiles/learning-os-qemu/system.yml` | plan source=`components/core/sched`，构建/QEMU 通过 |
 | platform catalog | `osa validate system/platforms/*/platform.yml` | 7 个平台全部 valid |

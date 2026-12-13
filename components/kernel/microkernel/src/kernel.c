@@ -27,6 +27,7 @@
 #include "string.h"
 #include "syscall.h"
 #include "syscall_mk.h"
+#include "runtime_kernel.h"
 #include "timer.h"
 #include "usercopy.h"
 #include "spinlock.h"
@@ -77,6 +78,8 @@ static const mk_image_t g_images[] = {
 };
 
 static int g_console_pid;
+static oa_runtime_t g_kernel_runtime;
+static oa_runtime_table_t g_kernel_caps;
 
 static void uart_irq(unsigned int irq, void *arg) {
     (void)irq;
@@ -527,6 +530,10 @@ void kernel_main(const oa_boot_info_t *boot) {
         cpu_halt();
     }
     sched_reset_pid();
+    if (runtime_kernel_init(&g_kernel_runtime, &g_kernel_caps) != OA_OK) {
+        serial_puts("[oa] microkernel: kernel runtime init failed\n");
+        cpu_halt();
+    }
     if (syscall_init() != 0) {
         serial_puts("[oa] microkernel: syscall_init failed\n");
         cpu_halt();

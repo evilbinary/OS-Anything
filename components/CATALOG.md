@@ -18,7 +18,7 @@
 |---|---|---|
 | `components/kernel/` | 16 | `kernel` / `kernel-posix` / `unikernel` / `microkernel` / `ipc` / `timer` / `cpu` / `cpu-arm64` / `exception-arm64` / `irq` / `pmm` / `mmu-arm64` / `process` / `syscall` / `aspace-arm64` / `usercopy` |
 | `components/boot/` | 7 | `boot-uefi` / `boot-multiboot` / `boot-uboot` / `boot-opensbi` / `boot-stm32` / `boot-arm64-virt` / `boot-rk3568` |
-| `components/runtime/` | 9 | `runtime-c` / `loader-elf` / `cap` / `runtime-core` / `runtime-user` / `context-x86` / `context-arm64` / `context-riscv64` / `context-armv7m` |
+| `components/runtime/` | 10 | `runtime-c` / `loader-elf` / `cap` / `runtime-core` / `runtime-user` / `runtime-kernel` / `context-x86` / `context-arm64` / `context-riscv64` / `context-armv7m` |
 | `components/core/` | 4 | `sched` / `sched-rust` / `paging` / `paging-rust` |
 | `components/services/` | 29 | init、vfs、vfs-mk、oafs、fat32、ext2、net、ai、syscall-posix、syscall-mk 等系统服务 |
 | `components/drivers/` | 21 | virtio、nvme、ahci、e1000、gic-v2/gic-v3、uart-pl011/dw-apb、timer-arm-generic、sdhci-rk3568 等驱动 |
@@ -75,6 +75,7 @@
 | `cap` | `runtime/` | runtime | 能力句柄库：`oa_iface_t`、kind/binding/rights、valid/check/derive/drop |
 | `runtime-core` | `runtime/` | runtime | `runtime.v1` 基础容器：cap 注册、get_cap/count_cap |
 | `runtime-user` | `runtime/` | runtime | 微内核用户态 runtime：arena mem、sync、clock time、console log、fatal |
+| `runtime-kernel` | `runtime/` | runtime | 内核态 runtime：pmm、spinlock、timer、serial、process/cpu、halt |
 | `context-x86` | `runtime/` | runtime | x86_64 协作式上下文（planned） |
 | `context-arm64` | `runtime/` | runtime | AArch64 协作式上下文（experimental） |
 | `context-riscv64` | `runtime/` | runtime | RISC-V 64 协作式上下文（planned） |
