@@ -303,6 +303,96 @@ def build(
             includes.append(include_dir)
         built += 1
 
+    build_cfg = dict(family.get("build") or {})
+    build_cfg.update(system.get("build") or {})
+    user_apps = build_cfg.get("user_apps") or []
+    user_backend = spec.resolve_user_backend(family)
+    cflags = list(CFLAGS)
+    if user_apps:
+        if user_backend != "direct":
+            return {
+                "ok": False,
+                "built": 0,
+                "skipped": 0,
+                "errors": [
+                    f"boot-image user apps require user_backend=direct, got {user_backend}"
+                ],
+                "manifest": {},
+                "manifest_path": None,
+                "image_dir": None,
+            }
+        if len(user_apps) > 1:
+            return {
+                "ok": False,
+                "built": 0,
+                "skipped": 0,
+                "errors": ["boot-image currently supports one user app"],
+                "manifest": {},
+                "manifest_path": None,
+                "image_dir": None,
+            }
+        lib = spec.load_component(root, "libuser")
+        lib_dir = spec.component_dir(root, "libuser")
+        impls = lib.get("implementations") or {}
+        lib_impl = impls.get(user_backend)
+        if not lib_impl:
+            return {
+                "ok": False,
+                "built": 0,
+                "skipped": 0,
+                "errors": [f"libuser has no implementation={user_backend}"],
+                "manifest": {},
+                "manifest_path": None,
+                "image_dir": None,
+            }
+        lib_user = lib_impl.get("user") or {}
+        includes.extend(lib_dir / inc for inc in lib_user.get("include") or [])
+        lib_include = lib_dir / "include"
+        if lib_include.is_dir():
+            includes.append(lib_include)
+        sources.append(lib_dir / lib_impl["source"])
+        for src in lib_impl.get("sources") or []:
+            sources.append(lib_dir / src)
+
+        entry = user_apps[0]
+        if isinstance(entry, str):
+            app_id = entry
+        else:
+            app_id = entry.get("component") or entry.get("id")
+        app = spec.load_component(root, str(app_id))
+        app_dir = spec.component_dir(root, str(app_id))
+        app_impl = (app.get("implementations") or {}).get("default")
+        if not app_impl:
+            return {
+                "ok": False,
+                "built": 0,
+                "skipped": 0,
+                "errors": [f"user app {app_id} has no default implementation"],
+                "manifest": {},
+                "manifest_path": None,
+                "image_dir": None,
+            }
+        app_user = app_impl.get("user") or {}
+        app_source = app_user.get("source") or app_impl.get("source")
+        sources.append(app_dir / app_source)
+        includes.extend(app_dir / inc for inc in (app_user.get("include") or app_impl.get("include") or []))
+        app_include = app_dir / "include"
+        if app_include.is_dir():
+            includes.append(app_include)
+
+        app_entry = out_dir / "build" / "app_entry.c"
+        app_entry.parent.mkdir(parents=True, exist_ok=True)
+        app_entry.write_text(
+            "extern int main(int argc, char **argv, char **envp);\n"
+            "int oa_app_entry(int argc, char **argv, char **envp) {\n"
+            "    return main(argc, argv, envp);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        sources.append(app_entry)
+        cflags.append("-DOA_HAS_USER_APP")
+        built += 1
+
     env = builder.build_env(out_dir)
     if sys.platform == "darwin":
         gcc = shutil.which("clang", path=env.get("PATH"))
@@ -361,7 +451,7 @@ def build(
         objects: list[str] = []
         for index, source in enumerate(sources):
             obj = obj_dir / f"{index:02d}-{source.stem}.obj"
-            command = [gcc, "--target=x86_64-pc-win32", *CFLAGS]
+            command = [gcc, "--target=x86_64-pc-win32", *cflags]
             for inc in includes:
                 command += ["-I", str(inc)]
             command += ["-c", str(source), "-o", str(obj)]

@@ -13,17 +13,16 @@ static int fs_endpoint(void) {
     if (g_fs_ep > 0) {
         return g_fs_ep;
     }
-    int ep = 0;
-    int version = 0;
-    long rc = mk_service_lookup("vfs", 1, &ep, &version);
+    service_cap_handle_t handle;
+    int rc = oa_service_cap_request("vfs", 1, 0, &handle);
     if (rc < 0) {
-        return (int)rc;
+        return rc;
     }
-    if (ep <= 0) {
+    if (handle.binding != SERVICE_BINDING_IPC || handle.endpoint <= 0) {
         return -95;
     }
-    g_fs_ep = ep;
-    return ep;
+    g_fs_ep = handle.endpoint;
+    return g_fs_ep;
 }
 
 static inline long fs_call(mk_msg_t *msg) {

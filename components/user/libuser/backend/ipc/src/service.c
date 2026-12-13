@@ -63,6 +63,42 @@ long mk_service_lookup(const char *name, int min_version, int *ep,
     return 0;
 }
 
+int oa_service_cap_request(const char *name, int min_version,
+                           unsigned int rights, service_cap_handle_t *out) {
+    if (!name || min_version < 0 || !out) {
+        return MK_EINVAL;
+    }
+    mk_msg_t msg;
+    memset(&msg, 0, sizeof(msg));
+    msg.label = MK_OP_SERVICE_LOOKUP;
+    msg.words[0] = (unsigned long)min_version;
+    service_put_name(&msg, 1, name);
+    long rc = mk_ipc_call(MK_EP_SERVICE, &msg);
+    if (rc < 0) {
+        return (int)rc;
+    }
+    if (msg.code < 0) {
+        return (int)msg.code;
+    }
+
+    unsigned long i = 0;
+    while (name[i] && i < SERVICE_ID_MAX) {
+        out->interface_id[i] = name[i];
+        i++;
+    }
+    out->interface_id[i] = 0;
+    out->endpoint = (int)msg.words[0];
+    out->version = (int)msg.words[1];
+    out->rights = (unsigned int)msg.words[2];
+    out->binding = (int)msg.words[3];
+    out->ops = 0;
+    out->ctx = 0;
+    if (rights != 0 && (out->rights & rights) != rights) {
+        return -1;
+    }
+    return 0;
+}
+
 long mk_service_unregister(const char *name) {
     if (!name) {
         return MK_EINVAL;

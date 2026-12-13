@@ -945,19 +945,20 @@ mk_grant_hook(ctx, consumer, endpoint, rights):
 
 | # | 差距 | 影响 | 建议 |
 |---:|---|---|---|
-| 1 | 超长 id 被静默截断 | 两个长 id 可能碰撞 | 注册时校验长度，超长返回 `-22` |
-| 2 | `revoke` 依赖 `lookup` | 非 RUNNING 条目无法撤销 | 直接按 id + owner 删除 |
-| 3 | wire `CAP_REQUEST` 无 rights | 只能申请全量权限 | v2 增加 rights word 或改用结构化消息 |
-| 4 | `LIST` reply 缺 binding/rights/owner/state | 调用方信息不全 | v2 扩展 reply 或增加分页结构 |
-| 5 | 生命周期只有状态字段 | 无法 start/stop/restart | 独立 lifecycle ABI，不放注册表 |
-| 6 | owner 退出不自动清理 | 残留 entry 占满 8 条 | owner 退出时调用 unregister/revoke |
-| 7 | revoke 不传播 | 已 bind 的 iface 仍可调用 | cap broker + endpoint 回收 |
-| 8 | 无并发保护 | 多线程调用会破坏 registry | 约定串行或增加锁 |
-| 9 | wire word → int 无范围检查 | 超大值截断/实现定义 | 解码时检查范围 |
-| 10 | bind 失败时 `out` 部分写入 | 调用方误用半成品 | 先校验后写，或临时变量提交 |
-| 11 | 固定 8 条、线性扫描 | 规模受限 | 需要时增加动态表或哈希 |
-| 12 | 不支持同一 id 多版本共存 | 无法灰度/回滚 | 版本化 provider 表 |
-| 13 | 无持久化 | service 重启后注册丢失 | 由 init/编排层重新注册 |
+| 1 | wire `CAP_REQUEST` 无 rights | 只能申请全量权限 | v2 增加 rights word 或改用结构化消息 |
+| 2 | `LIST` reply 缺 binding/rights/owner/state | 调用方信息不全 | v2 扩展 reply 或增加分页结构 |
+| 3 | 生命周期只有状态字段 | 无法 start/stop/restart | 独立 lifecycle ABI，不放注册表 |
+| 4 | owner 退出不自动清理 | 残留 entry 占满 8 条 | owner 退出时调用 unregister/revoke |
+| 5 | revoke 不传播 | 已 bind 的 iface 仍可调用 | cap broker + endpoint 回收 |
+| 6 | 无并发保护 | 多线程调用会破坏 registry | 约定串行或增加锁 |
+| 7 | wire word → int 无范围检查 | 超大值截断/实现定义 | 解码时检查范围 |
+| 8 | 固定 8 条、线性扫描 | 规模受限 | 需要时增加动态表或哈希 |
+| 9 | 不支持同一 id 多版本共存 | 无法灰度/回滚 | 版本化 provider 表 |
+| 10 | 无持久化 | service 重启后注册丢失 | 由 init/编排层重新注册 |
+| 11 | consumer 还没用 `service_cap_bind` | fs.c 只拿到 endpoint，没有本地 iface | 定义 fs/console stub ops，统一 `oa_iface_t` |
+
+已修复：超长 id 拒绝、`revoke` 支持非 RUNNING 条目、`bind` 失败不写半成品、
+`set_state` 校验状态值。
 
 ## 16. 最小测试矩阵
 

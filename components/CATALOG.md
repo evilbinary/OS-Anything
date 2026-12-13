@@ -22,7 +22,7 @@
 | `components/core/` | 4 | `sched` / `sched-rust` / `paging` / `paging-rust` |
 | `components/services/` | 29 | init-contract、console-contract、vfs、vfs-ramfs、oafs、fat32、ext2、net、ai、syscall-posix、syscall-mk 等系统服务 |
 | `components/drivers/` | 21 | virtio、nvme、ahci、e1000、gic-v2/gic-v3、uart-pl011/dw-apb、timer-arm-generic、sdhci-rk3568 等驱动 |
-| `components/user/` | 16 | `libuser`（EL0 syscall/libc）/ `sh`（交互 shell）/ `args` / `fs-demo` / `echo` / `cat` / `forktest` / `sleep` / `xiaoai` / `service` / `console` / `clock` / `init` / `worker` / `hello` / `shell` |
+| `components/user/` | 16 | `libuser`（core + backend）/ `sh`（交互 shell）/ `args` / `fs-demo` / `echo` / `cat` / `forktest` / `sleep` / `xiaoai` / `service` / `console` / `clock` / `init` / `worker` / `hello` / `shell` |
 
 ## `kernel/` 与 `core/` 的边界
 

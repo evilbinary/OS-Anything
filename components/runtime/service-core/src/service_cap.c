@@ -64,14 +64,6 @@ int service_cap_revoke(service_registry_t *registry,
     if (!registry || !interface_id) {
         return -22;
     }
-    service_info_t info;
-    int rc = service_registry_lookup(registry, interface_id, 0, &info);
-    if (rc < 0) {
-        return rc;
-    }
-    if (info.owner != owner) {
-        return -1;
-    }
     return service_registry_unregister(registry, interface_id, owner);
 }
 
@@ -82,27 +74,29 @@ int service_cap_bind(const service_cap_handle_t *handle,
         return -22;
     }
 
-    out->id = SERVICE_CAP_ID;
-    out->version = (oa_u32_t)handle->version;
-    out->kind = OA_CAP_KIND_SERVICE;
-    out->binding = (oa_u32_t)handle->binding;
-    out->rights = (oa_u64_t)handle->rights;
+    oa_iface_t tmp = {0};
+    tmp.id = SERVICE_CAP_ID;
+    tmp.version = (oa_u32_t)handle->version;
+    tmp.kind = OA_CAP_KIND_SERVICE;
+    tmp.binding = (oa_u32_t)handle->binding;
+    tmp.rights = (oa_u64_t)handle->rights;
 
     if (handle->binding == SERVICE_BINDING_DIRECT) {
         if (!handle->ops) {
             return -95;
         }
-        out->ops = handle->ops;
-        out->ctx = handle->ctx;
+        tmp.ops = handle->ops;
+        tmp.ctx = handle->ctx;
     } else if (handle->binding == SERVICE_BINDING_IPC) {
         if (!ipc_ops) {
             return -95;
         }
-        out->ops = ipc_ops;
-        out->ctx = ipc_ctx ? ipc_ctx
-                           : (void *)(unsigned long)handle->endpoint;
+        tmp.ops = ipc_ops;
+        tmp.ctx = ipc_ctx ? ipc_ctx
+                          : (void *)(unsigned long)handle->endpoint;
     } else {
         return -95;
     }
+    *out = tmp;
     return 0;
 }

@@ -14,12 +14,12 @@ author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
 targets: [qemu]
-toolchains: [aarch64-none-elf]
+toolchains: [aarch64-none-elf, native]
 
 provides: []
 requires: []
 
-architectures: [arm64]
+architectures: [arm64, x86_64]
 
 implementations:
   default:
@@ -57,10 +57,13 @@ implementations:
         - include
         - backend/ipc/include
         - ../../services/syscall-mk/include
+        - ../../runtime/cap/include
+        - ../../runtime/service-core/include
 
   direct:
     source: src/libuser.c
-    description: unikernel direct backend（待实现）
+    sources: [backend/direct/src/direct.c]
+    description: unikernel direct backend（x86_64 UEFI 起步）
     user:
       include:
         - include

@@ -10,6 +10,8 @@
 #ifndef OA_LIBUSER_SERVICE_H
 #define OA_LIBUSER_SERVICE_H
 
+#include "service_cap.h"
+
 #define MK_SERVICE_NAME_MAX 23
 #define MK_SERVICE_MAX 8
 
@@ -25,6 +27,9 @@ long mk_service_lookup(const char *name, int min_version, int *ep,
 long mk_service_unregister(const char *name);
 long mk_service_list(int index, char *name, unsigned long max,
                      int *version, int *ep);
+
+int oa_service_cap_request(const char *name, int min_version,
+                           unsigned int rights, service_cap_handle_t *out);
 
 long mk_cap_grant(int target_pid, int ep);
 long mk_endpoint_owner(int ep);

@@ -10,6 +10,10 @@
 #include "serial.h"
 #include "kernel.h"
 
+#ifdef OA_HAS_USER_APP
+extern int oa_app_entry(int argc, char **argv, char **envp);
+#endif
+
 static void print_sched(const char *workload, oa_metrics_t *m) {
     oa_serial_puts("{\"component\":\"sched\",\"workload\":\"");
     oa_serial_puts(workload);
@@ -73,6 +77,15 @@ void kernel_main(const oa_boot_info_t *boot) {
     }
 
     oa_serial_puts("[oa] metrics done\n");
+
+#ifdef OA_HAS_USER_APP
+    oa_serial_puts("[oa] unikernel: app start\n");
+    int app_rc = oa_app_entry(0, 0, 0);
+    oa_serial_puts("[oa] unikernel: app exit ");
+    oa_serial_putu((unsigned long long)app_rc);
+    oa_serial_puts("\n");
+#endif
+
     oa_serial_puts("[oa] halt\n");
     for (;;) {
         __asm__ volatile("hlt");

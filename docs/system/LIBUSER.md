@@ -1,6 +1,6 @@
 # libuser 统一设计（microkernel / unikernel / POSIX）
 
-状态：experimental（ipc/syscall backend 已实现，direct 待实现）  
+状态：experimental（ipc/syscall/direct backend 已实现；direct 先支持 x86_64 UEFI 单 app）  
 日期：2026-12-13  
 相关：`docs/system/RUNTIME.md`、`docs/system/SERVICE.md`、`components/user/libuser/`
 
@@ -112,7 +112,9 @@ components/user/libuser/
    ├─ syscall/
    │  └─ src/
    │     └─ syscall.c       oa_syscall* + POSIX 包装
-   └─ direct/               unikernel backend（planned）
+   └─ direct/
+      └─ src/
+         └─ direct.c       unikernel direct backend（x86_64 UEFI）
 ```
 
 `component.yml` 用 `implementations` 表达 backend：
@@ -280,6 +282,11 @@ SYSCALL:   查内核内置服务表 -> 构造 oa_iface_t，或返回 -ENOSYS
 
 应用只拿到 `out->ops / out->ctx`，不关心 provider 在哪个地址空间。
 
+当前实现：`libuser/backend/ipc/service.c` 已提供
+`oa_service_cap_request()`，通过 wire `CAP_REQUEST` 返回
+`service_cap_handle_t`；`fs.c` 已用它解析 `vfs` endpoint。`service_cap_bind`
+统一 `oa_iface_t` 还在下一步。
+
 ### 4.3 backend 直接实现 `oa_*`，不经过 wrapper
 
 只有一个公共头文件：`include/libuser.h`。**没有** `libuser_backend.h`，
@@ -342,9 +349,9 @@ app -> oa_write -> oa_write -> 真正实现
 ```text
 libuser/backend/ipc/
 ├─ include/libuser_ipc.h
-├─ src/sys_ipc.c      mk_syscall / mk_ipc_* 封装
-├─ src/fs_ipc.c       fs.v1 client stub
-├─ src/service_ipc.c  CAP_REQUEST + service_cap_bind
+├─ src/ipc.c          mk_syscall / mk_ipc_* / console
+├─ src/fs.c           fs.v1 client stub（走 oa_service_cap_request 解析 vfs）
+├─ src/service.c      mk_service_* + oa_service_cap_request
 └─ src/entry_el0.S    _start -> main -> exit
 ```
 
@@ -398,14 +405,15 @@ oa_service_open(id, ver, rights, out):
 
 ```text
 libuser/backend/direct/
-├─ include/libuser_direct.h
-├─ src/sys_direct.c    直接调用 kernel/runtime/vfs
-└─ src/service_direct.c service registry + service_cap_bind
+└─ src/
+   └─ direct.c         直接调用 kernel/serial；暂未接 vfs
 ```
 
 特点：
 
 - 没有 SVC、没有 IPC、没有 crt0。
+- 当前 x86_64 UEFI 起步：`oa_write` 走 `oa_serial_putc`，其余未实现操作
+  返回 `-ENOSYS`。
 - `main` 由 kernel 的 task trampoline 直接调用：
 
 ```c
@@ -495,7 +503,7 @@ build: {}        # libuser 自动加入
 | family | 状态 | build.kind | binding | user_backend | libuser 组件 | 入口 | user_apps |
 |---|---|---|---|---|---|---|---|
 | `microkernel` | experimental | firmware-image | ipc | `ipc` | `libuser`（backend=ipc） | crt0 | 支持 |
-| `unikernel` | experimental | boot-image | direct | `direct` | `libuser`（backend=direct） | kernel run | 待接入 |
+| `unikernel` | experimental | boot-image | direct | `direct` | `libuser`（backend=direct） | kernel run | 支持（单 app） |
 | `baremetal` | experimental | firmware-image | direct | `syscall` | `libuser`（backend=syscall） | crt0 | 支持 |
 | `sim` | stable | sim-bundle | host | `none` | 不需要 | host main | 不需要 |
 | `monolithic` | planned | boot-image | direct | `direct` | `libuser`（backend=direct） | kernel run | planned |
@@ -708,8 +716,8 @@ implementations:
 4. **IPC backend**：已在 `libuser/backend/ipc` 实现 `ipc.c` / `fs.c` /
    `service.c`；后续把 service consumer 改为
    `service_cap_request` + `service_cap_bind`。
-5. **实现 direct backend**：用 `vfs_*` / `serial_*` / `process_*` 直接函数
-   实现同一组 `oa_*`。
+5. **direct backend**：已实现 x86_64 UEFI 起步版（serial write + 其余
+   `-ENOSYS`）；下一步补 vfs direct 和 task/process direct。
 6. **改 harness**：`boot_image` 支持 `user_libs` / `user_apps`；`firmware_image`
    按 `build.user_backend` 选择 `libuser` 的 implementation，crt0/linker 从该
    implementation 读取。
@@ -747,7 +755,7 @@ implementations:
 ```text
 1. libuser core + libuser/backend/syscall        （保证现有 kernel-posix 不回归）
 2. libuser/backend/ipc                           （恢复 microkernel build）
-3. libuser/backend/direct                        （unikernel 首次可链接 app）
+3. libuser/backend/direct                        （已支持 x86_64 UEFI 单 app）
 4. oa_service_open 统一服务入口           （microkernel + unikernel）
 5. harness 的 unikernel user_apps 支持
 6. 同一 hello 双 backend 验证

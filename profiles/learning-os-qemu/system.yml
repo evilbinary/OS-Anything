@@ -24,6 +24,9 @@ verify:
   expect:
     - "boot: UEFI unikernel"
     - "metrics done"
+    - "unikernel: app start"
+    - "argc 0"
+    - "unikernel: app exit 0"
     - "halt"
 
 components:
@@ -36,3 +39,4 @@ policy:
 
 build:
   reproducible: true
+  user_apps: [args]

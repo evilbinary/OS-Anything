@@ -7,6 +7,17 @@
 
 #include "service_registry.h"
 
+static int id_too_long(const char *s) {
+    int n = 0;
+    while (s[n]) {
+        if (n >= SERVICE_ID_MAX) {
+            return 1;
+        }
+        n++;
+    }
+    return 0;
+}
+
 static int id_eq(const char *a, const char *b) {
     while (*a && *a == *b) {
         a++;
@@ -75,7 +86,8 @@ void service_registry_init(service_registry_t *sm) {
 int service_registry_register(service_registry_t *sm, int owner,
                               const service_provider_t *provider) {
     if (!sm || !provider || !provider->interface_id ||
-        !provider->interface_id[0] || provider->version <= 0) {
+        !provider->interface_id[0] || provider->version <= 0 ||
+        id_too_long(provider->interface_id)) {
         return -22;
     }
 
@@ -188,6 +200,9 @@ int service_registry_list(const service_registry_t *sm, int index,
 
 int service_registry_set_state(service_registry_t *sm,
                                const char *interface_id, int state) {
+    if (state < SERVICE_STATE_STARTING || state > SERVICE_STATE_FAILED) {
+        return -22;
+    }
     service_entry_t *entry = find_entry(sm, interface_id);
     if (!entry) {
         return -2;
