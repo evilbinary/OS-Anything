@@ -43,7 +43,8 @@ verify:
     ls /fat
     cat /fat/hello.txt
     bin
-    ls /ext2/bin
+    cat /etc/fstab
+    ls /bin
     hello
     spawn hello
   expect:
@@ -114,12 +115,15 @@ verify:
     - "oa> cat /fat/hello.txt"
     - "hello from fat32"
     - "oa> bin"
-    - "[shell] bin: /ext2/bin"
-    - "oa> ls /ext2/bin"
-    - "[shell] ls /ext2/bin:"
+    - "[shell] bin: /bin"
+    - "oa> cat /etc/fstab"
+    - "# target source"
+    - "/bin /ext2/bin"
+    - "oa> ls /bin"
+    - "[shell] ls /bin:"
     - "hello"
     - "oa> hello"
-    - "[shell] exec /ext2/bin/hello pid="
+    - "[shell] exec /bin/hello"
     - "[hello] spawned task running"
     - "[oa] microkernel: task hello pid="
     - "[hello] spawned task running"
@@ -179,6 +183,8 @@ run:
   kernel: firmware.elf
   serial: stdio
   display: none
+  mounts:
+    - { path: /bin, source: /ext2/bin }
   disks:
     - id: blk
       file: disk.img

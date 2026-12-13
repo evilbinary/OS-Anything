@@ -130,6 +130,17 @@ properties:
         type: array
         items:
           type: string
+      mounts:
+        type: array
+        items:
+          type: object
+          additionalProperties: false
+          required: [path, source]
+          properties:
+            path:
+              type: string
+            source:
+              type: string
       disks:
         type: array
         items:

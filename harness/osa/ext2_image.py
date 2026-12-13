@@ -34,6 +34,8 @@ BIG_INDIRECT_COUNT = BIG_BLOCKS - len(BIG_DIRECT)
 
 BIN_INODE = 7
 BIN_BLOCK = BIG_DATA_START + BIG_INDIRECT_COUNT
+ETC_INODE = 8
+ETC_BLOCK = BIN_BLOCK + 1
 
 
 def _big_data() -> bytes:
@@ -110,7 +112,7 @@ def _install_file(handle, base_lba: int, name: str, data: bytes,
                   parent: str = "") -> None:
     if not name or "/" in name or len(name) > 255:
         raise RuntimeError(f"invalid ext2 file name: {name!r}")
-    if parent not in ("", "bin"):
+    if parent not in ("", "bin", "etc"):
         raise RuntimeError(f"invalid ext2 parent directory: {parent!r}")
     super_off = base_lba * SECTOR + 1024
     superblock = bytearray(_read_at(handle, super_off, 1024))
@@ -147,7 +149,12 @@ def _install_file(handle, base_lba: int, name: str, data: bytes,
     def write_inode(ino: int, inode: bytes) -> None:
         _write_at(handle, inode_offset(ino), inode)
 
-    parent_inode = BIN_INODE if parent == "bin" else ROOT_INODE
+    if parent == "bin":
+        parent_inode = BIN_INODE
+    elif parent == "etc":
+        parent_inode = ETC_INODE
+    else:
+        parent_inode = ROOT_INODE
     parent_data_inode = read_inode(parent_inode)
     parent_block = struct.unpack_from("<I", parent_data_inode, 40)[0]
     parent_data = bytearray(_read_at(handle, disk_block(parent_block), block_size))
@@ -335,7 +342,7 @@ def _install_file(handle, base_lba: int, name: str, data: bytes,
 def install_file(path: Path, name: str, data: bytes, base_lba: int = BASE_LBA) -> None:
     path = Path(path)
     parent, _, leaf = name.rpartition("/")
-    if "/" in parent or parent not in ("", "bin"):
+    if "/" in parent or parent not in ("", "bin", "etc"):
         raise RuntimeError(f"invalid ext2 path: {name!r}")
     with path.open("r+b") as handle:
         _install_file(handle, base_lba, leaf, data, parent)
@@ -346,6 +353,7 @@ def _root_dir() -> bytes:
         (ROOT_INODE, ".", 2),
         (ROOT_INODE, "..", 2),
         (BIN_INODE, "bin", 2),
+        (ETC_INODE, "etc", 2),
         (3, "hello.txt", 1),
         (4, "motd", 1),
         (5, "data.bin", 1),
@@ -380,6 +388,23 @@ def _bin_dir() -> bytes:
     return bytes(data)
 
 
+def _etc_dir() -> bytes:
+    entries = [
+        (ETC_INODE, ".", 2),
+        (ROOT_INODE, "..", 2),
+    ]
+    data = bytearray(BLOCK_SIZE)
+    offset = 0
+    for index, (inode, name, file_type) in enumerate(entries):
+        length = 8 + len(name)
+        rec_len = (length + 3) & ~3
+        if index == len(entries) - 1:
+            rec_len = BLOCK_SIZE - offset
+        data[offset:offset + rec_len] = _dir_entry(inode, name, file_type, rec_len)
+        offset += rec_len
+    return bytes(data)
+
+
 def format_disk(path: Path, base_lba: int = BASE_LBA) -> None:
     path = Path(path)
     if not path.exists():
@@ -390,9 +415,9 @@ def format_disk(path: Path, base_lba: int = BASE_LBA) -> None:
         if handle.tell() < required:
             handle.truncate(required)
 
-        used_blocks = BIN_BLOCK + 1
+        used_blocks = ETC_BLOCK + 1
         free_blocks = BLOCKS - used_blocks
-        free_inodes = INODES - 7
+        free_inodes = INODES - 8
 
         block0 = bytearray(BLOCK_SIZE)
         superblock = memoryview(block0)[1024:2048]
@@ -439,7 +464,7 @@ def format_disk(path: Path, base_lba: int = BASE_LBA) -> None:
             block_bitmap[bit // 8] |= 1 << (bit % 8)
 
         inode_bitmap = bytearray(BLOCK_SIZE)
-        for inode in range(1, 8):
+        for inode in range(1, 9):
             bit = inode - 1
             inode_bitmap[bit // 8] |= 1 << (bit % 8)
 
@@ -449,6 +474,9 @@ def format_disk(path: Path, base_lba: int = BASE_LBA) -> None:
         )
         inode_table[(BIN_INODE - 1) * INODE_SIZE:BIN_INODE * INODE_SIZE] = _inode(
             0x41ED, BLOCK_SIZE, BIN_BLOCK, 2
+        )
+        inode_table[(ETC_INODE - 1) * INODE_SIZE:ETC_INODE * INODE_SIZE] = _inode(
+            0x41ED, BLOCK_SIZE, ETC_BLOCK, 2
         )
         for index, (_name, data, block) in enumerate(FILES):
             inode = index + 3
@@ -471,6 +499,8 @@ def format_disk(path: Path, base_lba: int = BASE_LBA) -> None:
         handle.write(_root_dir())
         handle.seek((base_lba + BIN_BLOCK * (BLOCK_SIZE // SECTOR)) * SECTOR)
         handle.write(_bin_dir())
+        handle.seek((base_lba + ETC_BLOCK * (BLOCK_SIZE // SECTOR)) * SECTOR)
+        handle.write(_etc_dir())
         for _name, data, block in FILES:
             handle.seek((base_lba + block * (BLOCK_SIZE // SECTOR)) * SECTOR)
             handle.write(data.ljust(BLOCK_SIZE, b"\0"))

@@ -8,7 +8,7 @@
 #include "mk.h"
 #include "fs.h"
 
-#define SHELL_BIN_DEFAULT "/ext2/bin"
+#define SHELL_BIN_DEFAULT "/bin"
 #define SHELL_EXEC_MAX (256UL * 1024UL)
 
 static unsigned char g_exec_buf[SHELL_EXEC_MAX] __attribute__((aligned(16)));
@@ -169,17 +169,14 @@ static void cmd_exec(const char *arg) {
         mk_console_puts("[shell] exec: empty file\n");
         return;
     }
+    mk_console_puts("[shell] exec ");
+    mk_console_puts(path);
+    mk_console_puts("\n");
     long pid = mk_exec_image(g_exec_buf, (unsigned long)total,
                              base_name(path));
     if (pid < 0) {
         cmd_error("exec", pid);
-        return;
     }
-    mk_console_puts("[shell] exec ");
-    mk_console_puts(path);
-    mk_console_puts(" pid=");
-    mk_print_u((unsigned long)pid);
-    mk_console_puts("\n");
 }
 
 static void cmd_ticks(void) {

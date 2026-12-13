@@ -21,6 +21,16 @@
 /* Attach an already mounted filesystem root at an absolute VFS path. */
 int vfs_mount_node(const char *path, const vfs_node_t *root);
 
+/* Resolve an absolute path to a node in the current VFS namespace. */
+int vfs_resolve_node(const char *path, vfs_node_t *out);
+
+/* Read from a resolved node without going through a pid/fd. */
+long vfs_node_read(vfs_node_t *node, unsigned long offset, void *buf,
+                   unsigned long len);
+
+/* Create or truncate a ramfs file for boot-time configuration. */
+int vfs_write_file(const char *path, const void *data, unsigned long len);
+
 /* Persistent ramfs snapshot backend (OA-FS). */
 int vfs_backend_store_init(void);
 long vfs_backend_store_load(void *buf, unsigned long len);

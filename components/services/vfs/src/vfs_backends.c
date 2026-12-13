@@ -289,6 +289,68 @@ static int backend_mount_one(const char *path, const vfs_fs_ops_t *fs,
     return rc > 0 ? 1 : 0;
 }
 
+static int backend_apply_fstab(void) {
+    vfs_node_t file;
+    if (vfs_resolve_node("/ext2/etc/fstab", &file) < 0 ||
+        file.type != OA_VFS_TYPE_FILE) {
+        return 0;
+    }
+    char data[512];
+    long n = vfs_node_read(&file, 0, data, sizeof(data) - 1);
+    if (n <= 0) {
+        return 0;
+    }
+    data[n] = 0;
+    (void)vfs_write_file("/etc/fstab", data, (unsigned long)n);
+
+    int changed = 0;
+    char *p = data;
+    while (*p) {
+        char *line = p;
+        while (*p && *p != '\n') {
+            p++;
+        }
+        if (*p) {
+            *p++ = 0;
+        }
+        char *s = line;
+        while (*s == ' ' || *s == '\t' || *s == '\r') {
+            s++;
+        }
+        if (*s == 0 || *s == '#') {
+            continue;
+        }
+        char *target = s;
+        while (*s && *s != ' ' && *s != '\t' && *s != '\r') {
+            s++;
+        }
+        if (*s == 0) {
+            continue;
+        }
+        *s++ = 0;
+        while (*s == ' ' || *s == '\t' || *s == '\r') {
+            s++;
+        }
+        char *source = s;
+        while (*s && *s != ' ' && *s != '\t' && *s != '\r') {
+            s++;
+        }
+        *s = 0;
+        if (target[0] != '/' || source[0] != '/') {
+            continue;
+        }
+        vfs_node_t node;
+        if (vfs_resolve_node(source, &node) < 0 ||
+            node.type != OA_VFS_TYPE_DIR) {
+            continue;
+        }
+        if (vfs_mount_node(target, &node) > 0) {
+            changed = 1;
+        }
+    }
+    return changed;
+}
+
 int vfs_backend_mount_all(void) {
     int changed = 0;
     changed |= backend_mount_one("/mnt", &g_vfs_oafs2_ops,
@@ -297,5 +359,6 @@ int vfs_backend_mount_all(void) {
                                  &g_fat32_mount);
     changed |= backend_mount_one("/ext2", &g_vfs_ext2_ops, OA_VFS_FS_EXT2,
                                  &g_ext2_mount);
+    changed |= backend_apply_fstab();
     return changed ? 1 : 0;
 }

@@ -932,6 +932,60 @@ static int ensure_dir_path(const char *path, vfs_node_t *out, int *created) {
     }
 }
 
+int vfs_resolve_node(const char *path, vfs_node_t *out) {
+    if (!path || path[0] != '/' || !out) {
+        return -22;
+    }
+    vfs_node_t parent;
+    char leaf[OA_VFS_NAME_MAX + 1];
+    int rc = resolve_parent_node(path, &parent, leaf);
+    if (rc < 0) {
+        return rc;
+    }
+    if (!leaf[0]) {
+        *out = parent;
+        return 0;
+    }
+    return node_lookup(&parent, leaf, out);
+}
+
+long vfs_node_read(vfs_node_t *node, unsigned long offset, void *buf,
+                   unsigned long len) {
+    if (!node || !buf) {
+        return -22;
+    }
+    return node_read(node, offset, buf, len);
+}
+
+int vfs_write_file(const char *path, const void *data, unsigned long len) {
+    if (!path || path[0] != '/' || (!data && len)) {
+        return -22;
+    }
+    vfs_node_t parent;
+    char leaf[OA_VFS_NAME_MAX + 1];
+    int rc = resolve_parent_node(path, &parent, leaf);
+    if (rc < 0) {
+        return rc;
+    }
+    if (!leaf[0] || parent.type != OA_VFS_TYPE_DIR) {
+        return -20;
+    }
+    vfs_node_t node;
+    rc = node_lookup(&parent, leaf, &node);
+    if (rc == -2) {
+        rc = node_create(&parent, leaf, OA_VFS_TYPE_FILE, &node);
+        if (rc < 0) {
+            return rc;
+        }
+    } else if (rc < 0) {
+        return rc;
+    }
+    if (node.type != OA_VFS_TYPE_FILE) {
+        return -21;
+    }
+    return node_write(&node, 0, data, len) < 0 ? -5 : 0;
+}
+
 int vfs_mount_node(const char *path, const vfs_node_t *root) {
     if (!path || path[0] != '/' || !root || root->type != OA_VFS_TYPE_DIR) {
         return -22;

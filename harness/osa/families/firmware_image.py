@@ -843,6 +843,18 @@ def build(
             else:
                 data = bytes(size)
             ext2_files.append({"path": file_spec["path"], "data": data})
+        mounts = run_cfg.get("mounts") or []
+        if mounts:
+            mount_lines = ["# target source"]
+            for mount in mounts:
+                path = str(mount.get("path") or "")
+                source = str(mount.get("source") or "")
+                if path.startswith("/") and source.startswith("/"):
+                    mount_lines.append(f"{path} {source}")
+            ext2_files.append({
+                "path": "etc/fstab",
+                "data": ("\n".join(mount_lines) + "\n").encode("utf-8"),
+            })
         _install_user_files(
             image_dir,
             run_cfg,
