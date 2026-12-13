@@ -7,6 +7,47 @@
 
 #include "ext2.h"
 #include "block.h"
+#include "runtime.h"
+
+
+static const oa_block_ops_t *g_ext2_block_ops;
+static void *g_ext2_block_ctx;
+static int g_ext2_block_ready;
+
+static void ext2_block_runtime(void) {
+    if (g_ext2_block_ready) {
+        return;
+    }
+    g_ext2_block_ready = 1;
+    oa_runtime_t *rt = runtime_default();
+    if (!rt || !rt->ops || !rt->ops->get_cap) {
+        return;
+    }
+    oa_iface_t cap;
+    if (rt->ops->get_cap(rt, OA_CAP_BLOCK, 0, &cap) != OA_OK || !cap.ops) {
+        return;
+    }
+    g_ext2_block_ops = (const oa_block_ops_t *)cap.ops;
+    g_ext2_block_ctx = cap.ctx;
+}
+
+static int ext2_block_read(unsigned long long lba, unsigned int count,
+                               unsigned char *buf) {
+    ext2_block_runtime();
+    if (g_ext2_block_ops && g_ext2_block_ops->read) {
+        return g_ext2_block_ops->read(g_ext2_block_ctx, lba, buf, count);
+    }
+    return block_read(lba, count, buf);
+}
+
+static int ext2_block_write(unsigned long long lba, unsigned int count,
+                                const unsigned char *buf) {
+    ext2_block_runtime();
+    if (g_ext2_block_ops && g_ext2_block_ops->write) {
+        return g_ext2_block_ops->write(g_ext2_block_ctx, lba, buf, count);
+    }
+    return block_write(lba, count, buf);
+}
 
 #define EXT2_BASE_LBA 114688
 #define EXT2_SECTOR_SIZE 512
@@ -88,7 +129,7 @@ static int read_block(unsigned int block, unsigned char *out) {
     unsigned int sectors = g_block_size / EXT2_SECTOR_SIZE;
     unsigned long lba = EXT2_BASE_LBA + (unsigned long)block * sectors;
     for (unsigned int i = 0; i < sectors; i++) {
-        if (block_read(lba + i, 1, out + i * EXT2_SECTOR_SIZE) != 0) {
+        if (ext2_block_read(lba + i, 1, out + i * EXT2_SECTOR_SIZE) != 0) {
             return -5;
         }
     }
@@ -102,7 +143,7 @@ static int read_inode(int ino, ext2_inode_t *out) {
     unsigned long offset = (unsigned long)(ino - 1) * g_inode_size;
     unsigned long lba = g_inode_table_lba + offset / EXT2_SECTOR_SIZE;
     unsigned long within = offset % EXT2_SECTOR_SIZE;
-    if (block_read(lba, 1, g_sector) != 0) {
+    if (ext2_block_read(lba, 1, g_sector) != 0) {
         return -5;
     }
     memcpy(out, g_sector + within, sizeof(ext2_inode_t));
@@ -116,11 +157,11 @@ static int write_inode(int ino, const ext2_inode_t *inode) {
     unsigned long offset = (unsigned long)(ino - 1) * g_inode_size;
     unsigned long lba = g_inode_table_lba + offset / EXT2_SECTOR_SIZE;
     unsigned long within = offset % EXT2_SECTOR_SIZE;
-    if (block_read(lba, 1, g_sector) != 0) {
+    if (ext2_block_read(lba, 1, g_sector) != 0) {
         return -5;
     }
     memcpy(g_sector + within, inode, sizeof(ext2_inode_t));
-    return block_write(lba, 1, g_sector);
+    return ext2_block_write(lba, 1, g_sector);
 }
 
 static int write_block(unsigned int block, const unsigned char *data) {
@@ -130,7 +171,7 @@ static int write_block(unsigned int block, const unsigned char *data) {
     unsigned int sectors = g_block_size / EXT2_SECTOR_SIZE;
     unsigned long lba = EXT2_BASE_LBA + (unsigned long)block * sectors;
     for (unsigned int i = 0; i < sectors; i++) {
-        if (block_write(lba + i, 1, data + i * EXT2_SECTOR_SIZE) != 0) {
+        if (ext2_block_write(lba + i, 1, data + i * EXT2_SECTOR_SIZE) != 0) {
             return -5;
         }
     }
@@ -396,8 +437,8 @@ int ext2_mount(void) {
     }
     unsigned long super_lba = (unsigned long)EXT2_BASE_LBA +
                              1024 / EXT2_SECTOR_SIZE;
-    if (block_read(super_lba, 1, g_super) != 0 ||
-        block_read(super_lba + 1, 1, g_super + EXT2_SECTOR_SIZE) != 0) {
+    if (ext2_block_read(super_lba, 1, g_super) != 0 ||
+        ext2_block_read(super_lba + 1, 1, g_super + EXT2_SECTOR_SIZE) != 0) {
         return -5;
     }
     if (rd16(g_super + 56) != 0xEF53) {
@@ -430,7 +471,7 @@ int ext2_mount(void) {
     unsigned long gd_lba = EXT2_BASE_LBA +
                            (unsigned long)gd_block *
                                (g_block_size / EXT2_SECTOR_SIZE);
-    if (block_read(gd_lba, 1, g_sector) != 0) {
+    if (ext2_block_read(gd_lba, 1, g_sector) != 0) {
         return -5;
     }
     g_block_bitmap_block = rd32(g_sector + 0);
