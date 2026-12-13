@@ -150,6 +150,13 @@ def resolve_user_backend(family: dict) -> str:
     return "none"
 
 
+def resolve_user_libs(build_cfg: dict) -> list[str]:
+    libs = list(build_cfg.get("user_libs") or [])
+    if build_cfg.get("user_apps") and "libuser" not in libs:
+        libs.insert(0, "libuser")
+    return libs
+
+
 def load_family(root: Path, family_id: str) -> dict:
     path = Path(root) / "system" / "families" / family_id / "family.yml"
     if not path.exists():

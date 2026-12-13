@@ -268,6 +268,9 @@ Tutor 不强制线性；同一个系统可以逐层深入。
 pip install -e harness/
 # 或者不安装，开发时直接：
 PYTHONPATH=harness python -m osa doctor
+
+# host 单元测试（service-core / libuser core / harness）
+make test
 ```
 
 学一个组件（带 teaching 段）：

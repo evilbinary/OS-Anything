@@ -129,6 +129,12 @@ v0.1 的 `--build` 只做 **sim bundle**：每个有 `implementations.default` �
 
 ## 验证套件
 
+宿主单元测试：
+
+```bash
+make test
+```
+
 | kind | 在哪跑 | 用途 |
 |---|---|---|
 | `unit` | 宿主 | 纯函数/数据结构 |

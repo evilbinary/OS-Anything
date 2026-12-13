@@ -529,9 +529,7 @@ def build(
         user_ld_path = root / build_cfg["user_ld"]
     lib_objects: list[Path] = []
     _report(progress, 2, "编译用户态库")
-    user_libs = list(build_cfg.get("user_libs") or [])
-    if build_cfg.get("user_apps") and "libuser" not in user_libs:
-        user_libs.insert(0, "libuser")
+    user_libs = spec.resolve_user_libs(build_cfg)
     user_backend = spec.resolve_user_backend(family)
     for lib_index, lib_id in enumerate(user_libs):
         _report(progress, 2 + int(3 * lib_index / max(1, len(user_libs))),
