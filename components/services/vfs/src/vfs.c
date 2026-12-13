@@ -18,6 +18,23 @@
 #include "runtime.h"
 #include "string.h"
 
+extern int vfs_backend_store_init(void) __attribute__((weak));
+extern long vfs_backend_store_load(void *buf, unsigned long len)
+    __attribute__((weak));
+extern int vfs_backend_store_save(const void *buf, unsigned long len)
+    __attribute__((weak));
+extern int vfs_backend_mount_all(void) __attribute__((weak));
+extern void vfs_page_retain(unsigned long pa) __attribute__((weak));
+extern void vfs_page_release(unsigned long pa) __attribute__((weak));
+
+static int vfs_streq(const char *a, const char *b) {
+    while (*a && *a == *b) {
+        a++;
+        b++;
+    }
+    return *a == 0 && *b == 0;
+}
+
 #define OA_VFS_MAX_NODES 24
 #define OA_VFS_FILE_MAX 1024
 #define OA_VFS_PID_BUCKETS 64
@@ -157,7 +174,7 @@ static unsigned long text_len(const char *s) {
 }
 
 static int oa_streq(const char *a, const char *b) {
-    return strcmp(a, b) == 0;
+    return vfs_streq(a, b);
 }
 
 static int copy_name(char *dst, const char *src) {
@@ -690,6 +707,9 @@ static int vfs_persist(void) {
         return 0;
     }
     snapshot_build();
+    if (!vfs_backend_store_save) {
+        return 0;
+    }
     return vfs_backend_store_save(&g_snapshot, sizeof(g_snapshot));
 }
 
@@ -981,8 +1001,10 @@ int vfs_init(void) {
                      sizeof("OS-Anything microkernel vfs 0.1") - 1);
     }
 
-    if (vfs_backend_store_init() == 0) {
-        long loaded = vfs_backend_store_load(&g_snapshot, sizeof(g_snapshot));
+    if (vfs_backend_store_init && vfs_backend_store_init() == 0) {
+        long loaded = vfs_backend_store_load
+                           ? vfs_backend_store_load(&g_snapshot, sizeof(g_snapshot))
+                           : 0;
         int restored = loaded > 0 && snapshot_valid();
         if (restored) {
             snapshot_restore();
@@ -993,7 +1015,7 @@ int vfs_init(void) {
         }
     }
 
-    int changed = vfs_backend_mount_all();
+    int changed = vfs_backend_mount_all ? vfs_backend_mount_all() : 0;
     if (changed > 0 && g_persist) {
         vfs_persist();
     }
@@ -1152,7 +1174,7 @@ long vfs_write(int pid, int fd, const void *buf, unsigned long len) {
 void vfs_cache_invalidate(int fs, int node) {
     for (int i = 0; i < OA_VFS_CACHE_PAGES; i++) {
         if (g_cache[i].used && g_cache[i].fs == fs && g_cache[i].node == node) {
-            vfs_page_release(g_cache[i].pa);
+            if (vfs_page_release) vfs_page_release(g_cache[i].pa);
             g_cache[i].used = 0;
         }
     }
@@ -1170,7 +1192,7 @@ unsigned long vfs_cache_get(int pid, int fd, unsigned long offset) {
             g_cache[i].node == file->node.id &&
             g_cache[i].page == page_index) {
             g_cache[i].age = ++g_cache_age;
-            vfs_page_retain(g_cache[i].pa);
+            if (vfs_page_retain) vfs_page_retain(g_cache[i].pa);
             return g_cache[i].pa;
         }
     }
@@ -1211,7 +1233,7 @@ unsigned long vfs_cache_get(int pid, int fd, unsigned long offset) {
                 slot = i;
             }
         }
-        vfs_page_release(g_cache[slot].pa);
+        if (vfs_page_release) vfs_page_release(g_cache[slot].pa);
     }
     g_cache[slot].used = 1;
     g_cache[slot].fs = file->node.fs;
@@ -1219,7 +1241,7 @@ unsigned long vfs_cache_get(int pid, int fd, unsigned long offset) {
     g_cache[slot].page = page_index;
     g_cache[slot].pa = (unsigned long)page;
     g_cache[slot].age = ++g_cache_age;
-    vfs_page_retain((unsigned long)page);
+    if (vfs_page_retain) vfs_page_retain((unsigned long)page);
     return (unsigned long)page;
 }
 

@@ -17,7 +17,7 @@ targets: [qemu]
 toolchains: [aarch64-none-elf]
 
 provides: [fs.v1]
-requires: []
+requires: [ext2.v1, fat32.v1, oafs.v1, oafs2.v1, block.v1, runtime.v1]
 
 architectures: [arm64]
 
@@ -30,8 +30,16 @@ implementations:
       source: src/main.c
       sources:
         - ../../services/vfs/src/vfs.c
-        - src/backend_user.c
+        - ../../services/ext2/src/ext2.c
+        - ../../services/fat32/src/fat32.c
+        - ../../services/oafs/src/oafs.c
+        - ../../services/oafs/src/oafs2.c
+        - src/block_user.c
       include:
         - ../../services/vfs/include
         - ../../runtime/runtime-core/include
         - ../../runtime/runtime-c/include
+        - ../../services/ext2/include
+        - ../../services/fat32/include
+        - ../../services/oafs/include
+        - ../../drivers/virtio-blk/include
