@@ -15,7 +15,7 @@
 | `system/COMPOSITION.md` | 组件启动、cap 获取、direct/ipc/syscall 调用时序 |
 | `system/SERVICE.md` | service 详细设计：注册表、cap/bind、wire、server dispatch 与实现伪代码 |
 | `system/LIBUSER.md` | libuser 统一设计：core、backend、service consumer、crt0 与 microkernel/unikernel 构建选择 |
-| `system/DEPENDENCIES.md` | 目标组件依赖：provides/requires、link/runtime、启动和禁止依赖 |
+| `system/DEVELOP.md` | service 组件与 system 组件开发指南：manifest、依赖自动解析、profile、磁盘与验证 |
 | `adr/0001-function-call-bindings.md` | 函数调用 ABI + 可替换 binding（B′） |
 | `archive/` | 旧版设计，保留不删 |
 

@@ -1,0 +1,659 @@
+# 如何开发 service 组件和 system 组件
+
+状态：draft  
+日期：2026-12-14  
+相关：`docs/system/SERVICE.md`、`docs/system/COMPOSITION.md`、`docs/ARCHITECTURE.md`、`docs/FLOW.md`
+
+本文是一篇开发指南，回答两个问题：
+
+1. 怎样新增一个 `service` 组件，并让它在 profile 里跑起来。
+2. 怎样新增一个 `system` 组件（profile），把 family、组件、应用、驱动和验证串起来。
+
+本文以当前 `microkernel` family 的 `system/vfs` 为例；其他 family 的
+`build.kind` / `binding` 不同，但组件和 system 的声明方式一致。
+
+---
+
+## 1. 先分清 component、family、system
+
+| 概念 | 文件 | 作用 |
+|---|---|---|
+| component | `components/<category>/<id>/component.yml` | 一个可构建实现：源码、`provides`、`requires`、`implementations` |
+| family | `system/families/<id>/family.yml` | 一类 OS：接口插槽、启动方式、binding、build.kind |
+| system | `profiles/<id>/system.yml` | 一次具体选型：family + components + apps + run + verify |
+
+三者的关系：
+
+```text
+system.yml
+  family: microkernel@0.1          # 选 OS 形态
+  components:
+    block: virtio-blk@0.1.0        # 选接口 provider
+  build:
+    user_apps: [console, vfs]      # 选 EL0 进程
+```
+
+`component.yml` 的 `provides` / `requires` 是**接口 id**，不是组件 id。
+组件的具体实现由 profile 的 `components:` 选择。
+
+---
+
+## 2. 文件布局
+
+新增组件时按角色放目录：
+
+```text
+components/
+  runtime/<id>/       # 可链接库：runtime-core、service-core、block
+  system/<id>/        # EL0 服务进程：vfs、console、clock
+  user/<id>/          # 普通用户程序：shell、init、hello
+  drivers/<id>/       # 内核驱动：virtio-blk、sdhci-rk3568
+```
+
+一个组件的最小目录：
+
+```text
+components/system/demo/
+  component.yml
+  src/main.c
+  include/            # 可选
+```
+
+一个 system 的最小目录：
+
+```text
+profiles/demo/
+  system.yml
+```
+
+接口定义放在：
+
+```text
+system/shared/abi/<interface>.yml       # 系统/软件接口
+system/shared/drivers/<interface>.yml   # 硬件驱动接口
+```
+
+---
+
+## 3. 接口先行
+
+在写组件之前，先确定接口。
+
+### 3.1 定义接口
+
+例如 `system/shared/abi/demo.v1.yml`：
+
+```yaml
+apiVersion: osa/v0
+kind: Interface
+id: demo.v1
+version: 1.0.0
+status: draft
+summary: demo 服务接口
+author: "you <you@example.com>"
+license: Apache-2.0
+methods:
+  - name: demo_ping
+    summary: 返回 0 表示服务可用
+    inputs: []
+    output: i32
+    side_effects: none
+compatibility:
+  abi: function-call
+  languages: [c]
+```
+
+接口 id 用小写字母、数字、`.`、`-`，以 `.vN` 结尾。
+
+### 3.2 在 family 里声明插槽
+
+`system/families/microkernel/family.yml`：
+
+```yaml
+interfaces:
+  demo: demo.v1
+```
+
+这一步不能忘。组件 `provides: [demo.v1]` 时，如果 family 没有声明
+`demo.v1`，compose 会报：
+
+```text
+OA_CONFLICT: component demo provides demo.v1, which family microkernel does not define
+```
+
+### 3.3 provides / requires 规则
+
+```yaml
+provides: [demo.v1]       # 我实现哪些接口
+requires: [mk.syscall.v1] # 我依赖哪些接口
+```
+
+- `provides` 和 `requires` 必须引用已经定义的接口。
+- 同一个接口在一个 system 里只应有一个 provider。
+- 纯库组件可以 `provides: []`，只被其他组件源码链接。
+- 驱动组件通常 `provides: [block.v1]`。
+
+---
+
+## 4. 开发 service 组件
+
+### 4.1 service 进程还是库？
+
+| 形态 | role 建议 | 入口 | 例子 |
+|---|---|---|---|
+| EL0 服务进程 | `app` | `main()` + IPC 循环 | `system/vfs`、`system/console` |
+| 可链接库 | `runtime` | 无 `main()` | `service-core`、`block` |
+| 内核驱动 | `driver` | 无 `main()`，由内核调用 | `virtio-blk` |
+
+当前仓库的 EL0 服务进程使用 `role: app`，通过 `provides` 声明接口，
+通过 `mk_service_register` 在运行时注册 endpoint。
+
+### 4.2 component.yml 模板
+
+`components/system/demo/component.yml`：
+
+```yaml
+apiVersion: osa/v0
+kind: Component
+id: demo
+role: app
+version: 0.1.0
+status: experimental
+description: "demo EL0 服务：通过 demo.v1 IPC 提供 ping。"
+author: "you <you@example.com>"
+license: Apache-2.0
+language: c
+targets: [qemu]
+toolchains: [aarch64-none-elf]
+
+provides: [demo.v1]
+requires: [mk.syscall.v1, runtime.v1]
+
+architectures: [arm64]
+
+implementations:
+  default:
+    source: src/main.c
+    bindings: [ipc]
+    description: demo EL0 IPC 服务
+    user:
+      source: src/main.c
+      sources:
+        - ../../runtime/runtime-c/src/string.c
+      include:
+        - ../../runtime/runtime-core/include
+        - ../../runtime/runtime-c/include
+```
+
+几个关键点：
+
+- `source` 是默认实现入口。
+- `user.source` / `user.sources` / `user.include` 只用于 EL0 用户态构建。
+- 如果同一个组件既要有内核实现又要有用户态实现，用 `user` 子段区分，
+  不要复制成 `*-user.c`。
+- `bindings: [ipc]` 表示这个服务通过 IPC 暴露。
+
+### 4.3 service core 的发现循环
+
+microkernel 里有一个独立的 `service` 进程，它才是服务发现的控制平面。
+`components/system/service/src/main.c` 使用 `service-core`，不是自己维护
+一张注册表：
+
+```c
+#include "mk.h"
+#include "service_core.h"
+#include "service_server.h"
+#include "service_wire.h"
+
+int main(void) {
+    static service_t svc;
+    static service_server_t server;
+
+    service_init(&svc, SERVICE_RUNTIME_MICROKERNEL);
+
+    service_server_hooks_t hooks = {
+        .endpoint_owner = mk_endpoint_owner_hook,
+        .grant = mk_grant_hook,
+        .revoke = mk_revoke_hook,
+        .authorize = mk_authorize_hook,
+        .ctx = 0,
+    };
+    service_server_init(&server, &svc, &hooks);
+
+    for (;;) {
+        mk_msg_t msg;
+        if (mk_ipc_recv(MK_EP_SERVICE, &msg) < 0) {
+            break;
+        }
+
+        service_msg_t smsg = {
+            .label = msg.label,
+            .from = msg.from,
+            .code = 0,
+        };
+        for (int i = 0; i < SERVICE_MSG_WORDS; i++) {
+            smsg.words[i] = msg.words[i];
+        }
+
+        service_server_dispatch(&server, &smsg);
+
+        msg.code = smsg.code;
+        for (int i = 0; i < SERVICE_MSG_WORDS; i++) {
+            msg.words[i] = smsg.words[i];
+        }
+        msg.label = MK_OP_REPLY;
+        mk_ipc_reply(&msg);
+    }
+}
+```
+
+这一层的职责：
+
+- `service_init` 把 runtime 映射成默认 binding（microkernel → IPC）。
+- `service_server_dispatch` 处理 `REGISTER / CAP_REQUEST / LIST / REVOKE`
+  wire 消息。
+- registry/cap 核心不直接调用 IPC；只有这个 adapter 做消息转换。
+
+### 4.4 provider 如何注册自己
+
+provider（例如 `vfs`、`console`、`clock`）不自己实现服务发现，而是通过
+libuser 的 `mk_service_register` 把 endpoint 注册到 service core：
+
+```c
+int main(void) {
+    mk_service_register("demo", 1, DEMO_EP);  /* service core discovery */
+
+    for (;;) {
+        mk_wait(MK_EVENT_IPC);
+
+        mk_msg_t msg;
+        while (mk_ipc_try_recv(DEMO_EP, &msg) == 0) {
+            if (msg.label == DEMO_OP_PING) {
+                msg.words[0] = 0;
+            } else {
+                msg.code = -22;
+            }
+            msg.label = MK_OP_REPLY;
+            mk_ipc_reply(&msg);
+        }
+    }
+}
+```
+
+要点：
+
+- `mk_service_register` 是 microkernel 下对 service core 的注册入口，
+  不是本地注册表。
+- manifest 里的 `provides` 是构建期契约；运行时仍然要注册 endpoint。
+- 一个 endpoint 对应一个 owner 进程；service core 会校验 owner。
+- provider 只负责自己的 endpoint，不负责全局发现。
+- direct/unikernel 没有独立 service 进程时，才直接调用
+  `service_init` + `service_register`。
+
+consumer 侧通过 service core 发现服务：
+
+```c
+service_cap_handle_t handle;
+oa_service_cap_request("demo", 1, 0, &handle);
+service_cap_bind(&handle, &demo_ipc_ops,
+                 (void *)(unsigned long)handle.endpoint, &iface);
+```
+
+`oa_service_cap_request` / `service_cap_bind` 属于 service-core 的
+控制平面；数据调用仍然直接走 provider 的 endpoint 或本地 ops。
+
+### 4.5 声明依赖，不要手写供应商源码
+
+`requires` 只声明接口。源码由 harness 根据 profile 选中的 provider 自动补：
+
+```yaml
+# components/system/vfs/component.yml
+requires: [block.v1, runtime.v1]
+```
+
+```yaml
+# profiles/raspi5-microkernel/system.yml
+components:
+  block: virtio-blk@0.1.0
+```
+
+```yaml
+# components/drivers/virtio-blk/component.yml
+implementations:
+  default:
+    source: src/virtio-blk.c
+    user:
+      source: src/virtio-blk.c
+      include:
+        - include
+```
+
+构建 `system/vfs` 时，harness 会：
+
+1. 在 `system.components` 里找 `block.v1` 的 provider；
+2. 找到 `virtio-blk`；
+3. 把它的 `implementations.default.user.source` / `sources` / `include`
+   自动追加到 VFS 的编译单元。
+
+所以 VFS 的 `component.yml` 不需要写：
+
+```yaml
+# 不要这样
+sources:
+  - ../../drivers/virtio-blk/src/virtio-blk.c
+```
+
+这条规则只在解析**用户 app 组件**时生效，并且只对 `requires` 里能在
+profile 找到 provider 的接口生效。provider 没有 `user` 子段时，只补
+`include`，不补源码。
+
+### 4.6 把 service 放进 profile
+
+在 `profiles/<id>/system.yml`：
+
+```yaml
+components:
+  demo: system/demo@0.1.0
+  service: service@0.1.0
+
+build:
+  user_apps:
+    - console
+    - { id: demo, component: system/demo }
+```
+
+如果服务需要共享库：
+
+```yaml
+build:
+  user_libs: [runtime-core, runtime-user, service-core]
+```
+
+`user_libs` 会被链接进所有用户 app；`user_apps` 是实际进程。
+
+### 4.7 service 自检清单
+
+```text
+[ ] 接口定义在 system/shared/abi 或 system/shared/drivers
+[ ] family.interfaces 声明了接口插槽
+[ ] component.yml provides 与接口 id 一致
+[ ] component.yml requires 只写接口，不写组件路径
+[ ] EL0 入口在 implementations.default.user.source
+[ ] 服务注册走 service core（mk_service_register 或 service_register）
+[ ] consumer 通过 oa_service_cap_request + service_cap_bind 发现服务
+[ ] profile 的 build.user_apps 包含该组件
+[ ] osa compose --build 通过
+[ ] osa run 的 verify 能观察到服务输出
+```
+
+---
+
+## 5. 开发 system 组件
+
+system 组件就是 `profiles/<id>/system.yml`。它不写代码，只做选择。
+
+### 5.1 最小 system.yml
+
+```yaml
+apiVersion: osa/v0
+kind: System
+metadata:
+  name: demo
+  version: 0.1.0
+  channel: edge
+  description: demo 微内核系统
+  author: "you <you@example.com>"
+  license: Apache-2.0
+
+family: microkernel@0.1
+target: qemu
+platform: raspi5-qemu
+toolchain: aarch64-none-elf
+
+components:
+  kernel: microkernel@0.1.0
+  syscallmk: syscall-mk@0.1.0
+  ipc: ipc@0.1.0
+  usercopy: usercopy@0.1.0
+  cpu: cpu@0.1.0
+  pmm: pmm@0.1.0
+  mmu: mmu-arm64@0.1.0
+  aspace: aspace-arm64@0.1.0
+  loader: loader-elf@0.1.0
+  process: process@0.1.0
+  sched: sched@0.1.0
+  cap: cap@0.1.0
+  runtimecore: runtime-core@0.1.0
+  runtimekernel: runtime-kernel@0.1.0
+  syscall: syscall@0.1.0
+  exception: exception-arm64@0.1.0
+  irq: irq@0.1.0
+  intc: gic-v2@0.1.0
+  timer: timer@0.1.0
+  timerh: timer-arm-generic@0.1.0
+  block: virtio-blk@0.1.0
+
+policy:
+  network: deny
+
+build:
+  reproducible: true
+  embed_all_users: true
+  user_apps:
+    - console
+    - clock
+    - init
+    - { id: vfs, component: system/vfs }
+    - service
+    - shell
+
+bindings:
+  vfs: ipc
+
+run:
+  machine: "virt,gic-version=2"
+  cpu: cortex-a53
+  memory: 1G
+  kernel: firmware.elf
+  serial: stdio
+  display: none
+  extra_args:
+    - "-global"
+    - "virtio-mmio.force-legacy=false"
+    - "-smp"
+    - "2"
+```
+
+### 5.2 components 选择规则
+
+```yaml
+components:
+  block: virtio-blk@0.1.0
+```
+
+- key 是别名，可以任意取；value 是 `component-id@version`。
+- 所有 `role: kernel` / `runtime` / `driver` 的源码会链接进 firmware。
+- 用户态进程由 `build.user_apps` 单独选择，不会因为写进 `components` 就自动
+  变成 EL0 进程。
+- 同一个接口只能选一个 provider；否则 compose 报冲突。
+- 组件 `provides` 的接口必须出现在 family 的 `interfaces` 中。
+
+### 5.3 build 段
+
+| 字段 | 作用 |
+|---|---|
+| `user_apps` | EL0 进程列表；字符串或 `{id, component, embed}` |
+| `user_libs` | 链接进所有用户 app 的库 |
+| `embed_all_users` | 把所有用户 ELF 嵌入内核镜像 |
+| `user_files` | 安装到 ext2 的文件/程序 |
+| `ext2_files` | 生成指定大小/模式的 ext2 测试文件 |
+| `reproducible` | 可复现构建标记 |
+
+### 5.4 run 段与磁盘
+
+```yaml
+run:
+  disks:
+    - id: blk
+      file: disk.img
+      size: 96M
+      interface: virtio
+      cache: writethrough
+      formats:
+        - { type: oafs2, lba: 2048 }
+        - { type: fat32, lba: 16384 }
+        - { type: ext2, lba: 114688 }
+  extra_args:
+    - "-global"
+    - "virtio-mmio.force-legacy=false"
+```
+
+- `formats` 的 LBA 必须和文件系统驱动里的基址一致。
+- 使用 virtio-mmio 时加 `virtio-mmio.force-legacy=false`，驱动走 modern。
+- 磁盘镜像在 `out/<system>/<version>/<target>/image/` 下；验证持久化行为时
+  注意旧 `disk.img` 会影响下次启动。
+- 需要干净启动时：
+
+```bash
+rm -f out/<system>/<version>/<target>/image/disk.img
+```
+
+### 5.5 verify 段
+
+```yaml
+verify:
+  kind: image
+  timeout: 30
+  input_delay: 3
+  input: |
+    ls /
+    cat /hello.txt
+    ls /ext2
+    cat /ext2/hello.txt
+  expect:
+    - "[shell] ls /"
+    - "hello.txt"
+    - "hello from ext2"
+```
+
+- `input` 会按行发送给 QEMU 串口。
+- `expect` 是输出中必须出现的片段；顺序也参与匹配。
+- 验证脚本会把串口输出写入 `verify-image.log`，失败时先看这个文件。
+
+### 5.6 构建和验证
+
+```bash
+# 只解析并构建
+PYTHONPATH=harness python3 -m osa compose profiles/demo/system.yml --build
+
+# 构建 + 启动 QEMU + 验证
+PYTHONPATH=harness python3 -m osa run --system demo
+
+# harness 自测
+PYTHONPATH=harness python3 -m osa test
+```
+
+---
+
+## 6. 一个完整例子：VFS + virtio-blk
+
+当前 `raspi5-microkernel` 的链路：
+
+```text
+profiles/raspi5-microkernel/system.yml
+  components:
+    block: virtio-blk@0.1.0
+  build:
+    user_apps:
+      - { id: vfs, component: system/vfs }
+
+components/system/vfs/component.yml
+  requires: [block.v1, runtime.v1]
+  user.sources: vfs + ext2 + fat32 + oafs
+
+components/drivers/virtio-blk/component.yml
+  provides: [block.v1]
+  implementations.default:
+    source: src/virtio-blk.c          # 内核驱动
+    user:
+      source: src/virtio-blk.c        # EL0 VFS 也链接同一份驱动
+      include: [include]
+```
+
+构建结果：
+
+```text
+kernel:
+  virtio-blk.c 作为内核驱动链接
+
+system/vfs:
+  vfs.c + ext2.c + fat32.c + oafs.c
+  + 自动依赖的 virtio-blk.c
+```
+
+运行时：
+
+```text
+VFS 的 ext2/fat32/oafs 直接调用 block_read/block_write
+驱动通过 MMIO + DMA 访问块设备
+不需要 block service，也不需要 OA_CAP_BLOCK
+```
+
+这就是“库方式”的核心：**provider 由 profile 选，源码由依赖自动链接，
+消费方只调用接口**。
+
+---
+
+## 7. 常见错误
+
+| 现象 | 原因 | 处理 |
+|---|---|---|
+| `interface not found: xxx.v1` | 没有 `system/shared/abi/xxx.v1.yml` | 补接口定义 |
+| `component xxx provides yyy.v1, which family ... does not define` | family.interfaces 缺插槽 | 在 family.yml 里加 `yyy: yyy.v1` |
+| `undefined symbol: block_read` | 消费方 `requires` 没有 provider，或 provider 没有 `user.source` | 检查 profile 的 `components` 和 provider 的 `user` 子段 |
+| `user app link failed` | 用户 app 源码/头文件路径错误 | 看 `image/build.log` 的完整 clang 命令 |
+| verify 少一条 | 旧 `disk.img` 恢复了上次状态 | 删除 `image/disk.img` 后重跑 |
+| 服务没出现 | 忘记 `mk_service_register` 或没加 endpoint grant | 检查 service 主循环和 kernel grant |
+| `OA_CONFLICT` | 同一接口两个 provider | profile 只保留一个 |
+
+---
+
+## 8. 反模式
+
+- **不要**在消费方 `component.yml` 里硬编码 provider 的源码路径。
+  用 `requires` + profile 的 `components` 自动解析。
+- **不要**为同一驱动创建 `*-user.c` 副本。用 `implementations.default.user`
+  区分内核实现和用户态实现；确实需要不同源码时再拆 implementation。
+- **不要**把纯库包成 service。库用 `role: runtime`，直接链接。
+- **不要**为了块设备引入 `OA_CAP_BLOCK`。块设备是库 + 驱动，不是 runtime cap。
+- **不要**在服务里自报 owner。owner 由内核 endpoint 所有权决定。
+- **不要**把 `provides` 当成运行时注册。manifest 是构建期契约，运行时还要
+  `mk_service_register`。
+- **不要**依赖旧的 `disk.img` 做验证。需要干净状态时先删除镜像。
+
+---
+
+## 9. 最小验收流程
+
+```bash
+# 1. 构建
+PYTHONPATH=harness python3 -m osa compose profiles/<id>/system.yml --build
+
+# 2. 干净磁盘（如果 verify 依赖初始文件系统）
+rm -f out/<id>/<version>/<target>/image/disk.img
+
+# 3. 运行 + 验证
+PYTHONPATH=harness python3 -m osa run --system <id>
+
+# 4. 回归
+PYTHONPATH=harness python3 -m osa run --system raspi5-qemu
+PYTHONPATH=harness python3 -m osa test
+```
+
+通过标准：
+
+```text
+compose: ok
+verify: ok
+osa test: 所有 unit ok
+```
