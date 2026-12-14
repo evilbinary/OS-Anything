@@ -29,7 +29,10 @@ implementations:
     description: LRU；用于系统构建的默认实现。
     unikernel:
       sources: [src/sim.c]
-      implementation_slot: src/vm.c
+  sim:
+    source: src/main.c
+    sources: [src/sim.c, src/vm.c]
+    description: host sim 入口；用教学 FIFO 实现跑页面访问序列并输出指标。
 
 teaching:
   concepts:

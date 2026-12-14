@@ -31,7 +31,10 @@ implementations:
     description: 轮转调度；用于系统构建的默认实现。
     unikernel:
       sources: [src/sim.c, src/workload.c, src/sched_pid.c]
-      implementation_slot: src/sched.c
+  sim:
+    source: src/main.c
+    sources: [src/sim.c, src/workload.c, src/sched.c]
+    description: host sim 入口；用教学 FIFO 实现跑 workload 并输出指标。
 
 teaching:
   concepts:
