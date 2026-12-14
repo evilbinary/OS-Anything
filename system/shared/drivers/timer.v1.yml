@@ -30,6 +30,22 @@ methods:
       - 运行中重复初始化返回 OA_EBUSY
     errors: [OA_EINVAL, OA_EBUSY]
 
+  - name: timer_init_with_irq
+    summary: 设置硬件 timer IRQ 并初始化 timer 后端。
+    inputs:
+      - { name: irq, type: u32 }
+    output: i32
+    side_effects: none
+    invariants:
+      - irq == 0 时使用后端默认 IRQ
+      - 成功后硬件 timer 已启动
+
+  - name: timer_backend_init
+    summary: 初始化 profile 选择的 timer 硬件后端。
+    inputs: []
+    output: i32
+    side_effects: none
+
   - name: timer_start
     summary: 启动 tick；启动后 timer_tick() 才推进计数。
     inputs: []

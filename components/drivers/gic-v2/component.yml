@@ -22,6 +22,7 @@ requires: [cpu.v1]
 protocol: platform
 matches:
   - "mmio:0x08000000"
+  - "mmio:0x107fff9000"
 resources:
   mmio: true
   irq: 0

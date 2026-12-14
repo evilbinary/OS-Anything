@@ -98,7 +98,7 @@ static void smp_secondary_main(unsigned long cpu) {
     __asm__ volatile("msr daifset, #0xf");
     __asm__ volatile("msr vbar_el1, %0" :: "r"((unsigned long)g_vector));
     smp_barrier();
-    if (mmu_init() != 0 || mmu_enable() != 0) {
+    if (mmu_init(0) != 0 || mmu_enable() != 0) {
         smp_cpu_halt();
     }
     if (g_secondary) {

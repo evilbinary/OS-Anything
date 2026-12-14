@@ -37,6 +37,12 @@ static void wr(unsigned int off, unsigned int value) {
     uart[off / 4] = value;
 }
 
+int serial_init_with_base(unsigned long base, unsigned long clock) {
+    (void)base;
+    (void)clock;
+    return serial_init();
+}
+
 int serial_init(void) {
     wr(UART_IER, 0x00);       /* polled console */
     wr(UART_LCR, UART_LCR_8N1); /* DLAB=0; keep U-Boot divisor */

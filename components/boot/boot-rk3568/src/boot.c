@@ -218,7 +218,7 @@ extern char __kernel_end[];
 static oa_mem_region_t g_memmap[BOOT_MEM_REGIONS];
 
 void boot_main(void) {
-    oa_boot_info_t info;
+    oa_boot_info_t info = {0};
     unsigned long ram_base = 0x40000000UL;
     unsigned long ram_size = 0x80000000UL; /* safe default: 2 GiB */
 

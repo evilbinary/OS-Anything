@@ -8,6 +8,7 @@
 #ifndef OA_INTC_H
 #define OA_INTC_H
 
+int intc_init_with_base(unsigned long gicd_base, unsigned long gicc_base);
 int intc_init(void);
 int intc_cpu_init(void);
 int intc_enable(unsigned int irq);

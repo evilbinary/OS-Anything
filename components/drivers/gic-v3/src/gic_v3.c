@@ -145,7 +145,19 @@ int intc_send_ipi(unsigned int cpu, unsigned int irq) {
     return 0;
 }
 
+static int g_intc_ready;
+
+int intc_init_with_base(unsigned long gicd_base, unsigned long gicc_base) {
+    (void)gicd_base;
+    (void)gicc_base;
+    g_intc_ready = 0;
+    return intc_init();
+}
+
 int intc_init(void) {
+    if (g_intc_ready) {
+        return 0;
+    }
     wr32(gicd, GICD_CTLR, 0);
     if (wait_rwp(gicd) != 0) {
         return -1;
@@ -168,6 +180,7 @@ int intc_init(void) {
     wr32(g_gicr_sgi, GICR_IGROUPR0, 0xFFFFFFFFu);
     cpu_barrier();
     cpu_interface_init();
+    g_intc_ready = 1;
     return 0;
 }
 

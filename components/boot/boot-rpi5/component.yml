@@ -1,0 +1,36 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-14
+
+apiVersion: osa/v0
+kind: Component
+id: boot-rpi5
+role: boot
+version: 0.1.0
+status: experimental
+description: "Raspberry Pi 5 / BCM2712 firmware 直载入口：kernel8.img @ 0x80000，保留 DTB，降到 EL1 后进入 kernel_main。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [metal]
+toolchains: [aarch64-none-elf]
+
+provides: [boot.rpi5]
+requires: [kernel.v1]
+
+architectures: [arm64]
+entry: elf
+topologies: [combined]
+firmware: baremetal
+artifacts: [kernel8.img]
+
+implementations:
+  default:
+    source: src/startup.S
+    description: BCM2712 firmware 直载启动、DTB 内存解析、EL2/EL3 降到 EL1
+    kind: rpi5-firmware
+    arm64:
+      sources: [src/boot.c]
+      linker: linker.ld
+      no_template: true

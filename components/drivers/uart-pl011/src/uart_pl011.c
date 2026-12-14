@@ -7,7 +7,7 @@
 
 #include "serial.h"
 
-#define UART0_BASE 0x09000000UL
+#define UART0_BASE_DEFAULT 0x09000000UL
 #define UART_DR    0x00
 #define UART_FR    0x18
 #define UART_IBRD  0x24
@@ -18,12 +18,37 @@
 #define UART_FR_TXFF (1u << 5)
 #define UART_FR_RXFE (1u << 4)
 
-static volatile unsigned int *const uart = (volatile unsigned int *)UART0_BASE;
+static volatile unsigned int *uart =
+    (volatile unsigned int *)UART0_BASE_DEFAULT;
+static unsigned long g_uart_base = UART0_BASE_DEFAULT;
+static unsigned long g_uart_clock;
+
+int serial_init_with_base(unsigned long base, unsigned long clock) {
+    if (base) {
+        g_uart_base = base;
+    }
+    g_uart_clock = clock;
+    return serial_init();
+}
 
 int serial_init(void) {
+    uart = (volatile unsigned int *)g_uart_base;
+    unsigned long clock = g_uart_clock;
+    unsigned int ibrd = 13;
+    unsigned int fbrd = 37;
+    if (clock) {
+        unsigned long div = 16UL * 115200UL;
+        ibrd = (unsigned int)(clock / div);
+        unsigned long rem = clock % div;
+        fbrd = (unsigned int)((rem * 64UL + div / 2UL) / div);
+        if (fbrd > 63U) {
+            fbrd = 63U;
+        }
+    }
+
     uart[UART_CR / 4] = 0;
-    uart[UART_IBRD / 4] = 13;
-    uart[UART_FBRD / 4] = 37;
+    uart[UART_IBRD / 4] = ibrd;
+    uart[UART_FBRD / 4] = fbrd;
     uart[UART_LCR_H / 4] = 0x70;
     uart[UART_CR / 4] = 0x301;
     return 0;

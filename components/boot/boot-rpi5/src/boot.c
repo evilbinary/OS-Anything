@@ -1,0 +1,284 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: Apache-2.0
+ * Date: 2026-12-14
+ *
+ * Raspberry Pi 5 / BCM2712 board glue for firmware direct boot.
+ * The firmware passes a DTB in x0; we derive the usable memory map from it
+ * and provide the platform MMIO/timer hooks consumed by the generic drivers.
+ */
+
+#include "kernel.h"
+#include "mmu.h"
+#include "serial.h"
+
+typedef unsigned int u32;
+typedef unsigned long long u64;
+typedef unsigned char u8;
+
+#define FDT_MAGIC 0xD00DFEEDu
+#define FDT_BEGIN_NODE 1u
+#define FDT_END_NODE 2u
+#define FDT_PROP 3u
+#define FDT_NOP 4u
+#define FDT_END 9u
+
+#define KERNEL_LOAD_ADDR 0x80000UL
+#define DEFAULT_RAM_SIZE 0x28000000UL
+#define LOW_RAM_END 0x40000000UL
+
+#define BCM2712_PERIPH_BASE 0x1000000000UL
+#define BCM2712_UART_BASE (BCM2712_PERIPH_BASE + 0x7d001000UL)
+#define BCM2712_UART_CLOCK 9216000UL
+#define BCM2712_GICD_BASE (BCM2712_PERIPH_BASE + 0x7fff9000UL)
+#define BCM2712_GICC_BASE (BCM2712_PERIPH_BASE + 0x7fffa000UL)
+#define BCM2712_CNTP_IRQ 14
+
+#define BOOT_MEM_REGIONS 8
+
+extern unsigned long long oa_boot_dtb;
+extern char __kernel_end[];
+
+static oa_mem_region_t g_memmap[BOOT_MEM_REGIONS];
+
+static u32 fdt_be32(const u8 *p) {
+    return ((u32)p[0] << 24) | ((u32)p[1] << 16) |
+           ((u32)p[2] << 8) | p[3];
+}
+
+static const u8 *fdt_align(const u8 *p) {
+    return (const u8 *)(((unsigned long)p + 3UL) & ~3UL);
+}
+
+static int fdt_streq(const char *a, const char *b) {
+    while (*a && *a == *b) {
+        a++;
+        b++;
+    }
+    return *a == *b;
+}
+
+static int fdt_starts_with(const char *text, const char *prefix) {
+    while (*prefix) {
+        if (*text++ != *prefix++) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int fdt_memory(const void *blob, unsigned long *base_out,
+                      unsigned long *size_out) {
+    if (!blob) {
+        return -1;
+    }
+    const u8 *fdt = (const u8 *)blob;
+    if (fdt_be32(fdt) != FDT_MAGIC) {
+        return -2;
+    }
+    u32 total = fdt_be32(fdt + 4);
+    u32 off_struct = fdt_be32(fdt + 8);
+    u32 off_strings = fdt_be32(fdt + 12);
+    if (total < 40 || off_struct >= total || off_strings >= total) {
+        return -3;
+    }
+
+    const u8 *p = fdt + off_struct;
+    const u8 *end = fdt + total;
+    const char *strings = (const char *)(fdt + off_strings);
+    u32 address_cells = 2;
+    u32 size_cells = 2;
+    int depth = 0;
+    int in_memory = 0;
+    int found = 0;
+    u64 mem_base = 0;
+    u64 mem_size = 0;
+
+    while (p + 4 <= end) {
+        u32 token = fdt_be32(p);
+        p += 4;
+        if (token == FDT_BEGIN_NODE) {
+            const char *name = (const char *)p;
+            while (p < end && *p) {
+                p++;
+            }
+            p++;
+            p = fdt_align(p);
+            depth++;
+            if (depth == 2 && (fdt_streq(name, "memory") ||
+                               fdt_starts_with(name, "memory@"))) {
+                in_memory = 1;
+            }
+        } else if (token == FDT_END_NODE) {
+            if (in_memory) {
+                in_memory = 0;
+            }
+            depth--;
+            if (depth <= 0) {
+                break;
+            }
+        } else if (token == FDT_PROP) {
+            if (p + 8 > end) {
+                return -4;
+            }
+            u32 len = fdt_be32(p);
+            u32 name_off = fdt_be32(p + 4);
+            p += 8;
+            if (p + len > end || name_off >= total - off_strings) {
+                return -4;
+            }
+            const char *name = strings + name_off;
+            const u8 *value = p;
+            p = fdt_align(p + len);
+            if (depth == 1) {
+                if (len >= 4 && fdt_streq(name, "#address-cells")) {
+                    address_cells = fdt_be32(value);
+                } else if (len >= 4 && fdt_streq(name, "#size-cells")) {
+                    size_cells = fdt_be32(value);
+                }
+            } else if (in_memory && depth == 2 && fdt_streq(name, "reg")) {
+                if (address_cells < 1) {
+                    address_cells = 1;
+                }
+                if (size_cells < 1) {
+                    size_cells = 1;
+                }
+                if (address_cells > 2) {
+                    address_cells = 2;
+                }
+                if (size_cells > 2) {
+                    size_cells = 2;
+                }
+                u32 cells = address_cells + size_cells;
+                u32 offset = 0;
+                while (offset + cells * 4 <= len) {
+                    u64 base = 0;
+                    u64 size = 0;
+                    for (u32 i = 0; i < address_cells; i++) {
+                        base = (base << 32) | fdt_be32(value + (offset + i) * 4);
+                    }
+                    for (u32 i = 0; i < size_cells; i++) {
+                        size = (size << 32) |
+                               fdt_be32(value + (offset + address_cells + i) * 4);
+                    }
+                    offset += cells * 4;
+                    if (size == 0) {
+                        continue;
+                    }
+                    if (!found) {
+                        mem_base = base;
+                        mem_size = size;
+                        found = 1;
+                    }
+                }
+            }
+        } else if (token == FDT_NOP) {
+            continue;
+        } else if (token == FDT_END) {
+            break;
+        } else {
+            return -5;
+        }
+    }
+
+    if (!found) {
+        return -6;
+    }
+    *base_out = (unsigned long)mem_base;
+    *size_out = (unsigned long)mem_size;
+    return 0;
+}
+
+static const oa_mem_region_t g_rpi5_mmu_regions[] = {
+    { 0x00000000UL, 0x40000000UL, OA_MEM_USABLE },
+    { BCM2712_PERIPH_BASE, 0x100000000UL, OA_MEM_MMIO },
+};
+
+int oa_board_init(void) {
+    serial_puts("[oa] rpi5 bcm2712 bring-up\n");
+    serial_puts("[oa] uart 0x107d001000 9216000 8n1\n");
+    serial_puts("[oa] gic 0x107fff9000 cntp irq 14\n");
+    return 0;
+}
+
+/* ------------------------------------------------------------------------- */
+/* Boot memory map                                                            */
+/* ------------------------------------------------------------------------- */
+
+void boot_main(void) {
+    oa_boot_info_t info;
+    unsigned long dtb = (unsigned long)oa_boot_dtb;
+    unsigned long dtb_size = 0;
+    unsigned long ram_base = 0;
+    unsigned long ram_size = DEFAULT_RAM_SIZE;
+
+    if (dtb) {
+        const u8 *fdt = (const u8 *)dtb;
+        if (fdt_be32(fdt) == FDT_MAGIC) {
+            dtb_size = fdt_be32(fdt + 4);
+            unsigned long parsed_base = 0;
+            unsigned long parsed_size = 0;
+            if (fdt_memory(fdt, &parsed_base, &parsed_size) == 0) {
+                ram_base = parsed_base;
+                ram_size = parsed_size;
+            }
+        }
+    }
+
+    unsigned long ram_end = ram_base + ram_size;
+    if (ram_end < ram_base || ram_end > LOW_RAM_END) {
+        ram_end = LOW_RAM_END;
+    }
+    if (ram_end <= ram_base) {
+        ram_base = 0;
+        ram_end = DEFAULT_RAM_SIZE;
+    }
+
+    unsigned long kernel_end = (unsigned long)__kernel_end;
+    unsigned long count = 0;
+
+    g_memmap[count].base = ram_base;
+    g_memmap[count].size = ram_end - ram_base;
+    g_memmap[count].type = OA_MEM_USABLE;
+    count++;
+
+    if (KERNEL_LOAD_ADDR > ram_base &&
+        KERNEL_LOAD_ADDR < ram_end && count < BOOT_MEM_REGIONS) {
+        g_memmap[count].base = ram_base;
+        g_memmap[count].size = KERNEL_LOAD_ADDR - ram_base;
+        g_memmap[count].type = OA_MEM_RESERVED;
+        count++;
+    }
+    if (kernel_end > KERNEL_LOAD_ADDR &&
+        kernel_end <= ram_end && count < BOOT_MEM_REGIONS) {
+        g_memmap[count].base = KERNEL_LOAD_ADDR;
+        g_memmap[count].size = kernel_end - KERNEL_LOAD_ADDR;
+        g_memmap[count].type = OA_MEM_RESERVED;
+        count++;
+    }
+    if (dtb_size && count < BOOT_MEM_REGIONS) {
+        g_memmap[count].base = dtb;
+        g_memmap[count].size = dtb_size;
+        g_memmap[count].type = OA_MEM_RESERVED;
+        count++;
+    }
+
+    info.dtb = (void *)oa_boot_dtb;
+    info.dtb_size = dtb_size;
+    info.ram_base = ram_base;
+    info.ram_size = ram_end - ram_base;
+    info.console = 0;
+    info.platform_id = 0x2712;
+    info.memmap.regions = g_memmap;
+    info.memmap.count = count;
+    info.uart_base = BCM2712_UART_BASE;
+    info.uart_clock = BCM2712_UART_CLOCK;
+    info.gicd_base = BCM2712_GICD_BASE;
+    info.gicc_base = BCM2712_GICC_BASE;
+    info.timer_irq = BCM2712_CNTP_IRQ;
+    info.mmu_map.regions = g_rpi5_mmu_regions;
+    info.mmu_map.count =
+        sizeof(g_rpi5_mmu_regions) / sizeof(g_rpi5_mmu_regions[0]);
+    kernel_main(&info);
+}

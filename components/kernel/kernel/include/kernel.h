@@ -31,6 +31,12 @@ typedef struct oa_boot_info {
     void *console;
     unsigned long platform_id;
     oa_mem_map_t memmap;
+    unsigned long uart_base;
+    unsigned long uart_clock;
+    unsigned long gicd_base;
+    unsigned long gicc_base;
+    unsigned int timer_irq;
+    oa_mem_map_t mmu_map;
 } oa_boot_info_t;
 
 void kernel_main(const oa_boot_info_t *boot) __attribute__((noreturn));

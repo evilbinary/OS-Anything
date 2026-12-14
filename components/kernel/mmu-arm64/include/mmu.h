@@ -8,7 +8,9 @@
 #ifndef OA_MMU_H
 #define OA_MMU_H
 
-int mmu_init(void);
+#include "kernel.h"
+
+int mmu_init(const oa_mem_map_t *map);
 int mmu_enable(void);
 int mmu_disable(void);
 unsigned long mmu_translate(unsigned long va);

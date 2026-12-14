@@ -108,6 +108,16 @@ properties:
   build:
     type: object
     additionalProperties: true
+  load:
+    type: object
+    additionalProperties: false
+    properties:
+      kind:
+        enum: [uboot, rpi-firmware]
+      file:
+        type: string
+      address:
+        type: string
   run:
     type: object
     additionalProperties: false

@@ -10,7 +10,16 @@
 #include "cpu.h"
 #include "timer_arm_generic.h"
 
-#define TIMER_IRQ 30
+#define TIMER_IRQ_DEFAULT 30
+
+static unsigned int g_timer_irq = TIMER_IRQ_DEFAULT;
+
+int timer_init_with_irq(unsigned int irq) {
+    if (irq) {
+        g_timer_irq = irq;
+    }
+    return timer_backend_init();
+}
 
 static void set_interval(unsigned int hz) {
     unsigned long long value = cpu_counter_freq() / (unsigned long long)hz;
@@ -35,10 +44,11 @@ int timer_arm_generic_init(void) {
     if (hz == 0) {
         return -22;
     }
-    if (irq_register(TIMER_IRQ, timer_irq, 0) != 0) {
+    unsigned int irq = g_timer_irq;
+    if (irq_register(irq, timer_irq, 0) != 0) {
         return -1;
     }
-    if (irq_enable(TIMER_IRQ) != 0) {
+    if (irq_enable(irq) != 0) {
         return -1;
     }
     set_interval(hz);

@@ -37,6 +37,11 @@ static void timer_irq(unsigned int irq, void *arg) {
     set_interval(timer_freq());
 }
 
+int timer_init_with_irq(unsigned int irq) {
+    (void)irq;
+    return timer_backend_init();
+}
+
 int timer_backend_init(void) {
     return timer_arm_generic_init();
 }

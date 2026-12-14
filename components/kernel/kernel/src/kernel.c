@@ -61,9 +61,12 @@ void kernel_main(const oa_boot_info_t *boot) {
         cpu_halt();
     }
 
-    serial_init();
+    (void)serial_init_with_base(boot->uart_base, boot->uart_clock);
     serial_puts("[oa] kernel\n");
 
+    if (intc_init_with_base(boot->gicd_base, boot->gicc_base) != 0) {
+        halt("intc init failed");
+    }
     if (exception_init() != 0) {
         halt("exception init failed");
     }
@@ -90,7 +93,7 @@ void kernel_main(const oa_boot_info_t *boot) {
     pmm_free(probe);
     serial_puts("[oa] pmm alloc ok\n");
 
-    if (mmu_init() != 0 || mmu_enable() != 0) {
+    if (mmu_init(&boot->mmu_map) != 0 || mmu_enable() != 0) {
         halt("mmu init failed");
     }
     serial_puts("[oa] mmu ok\n");
@@ -102,7 +105,7 @@ void kernel_main(const oa_boot_info_t *boot) {
     timer_init(4);
     timer_set_handler(on_tick, 0);
     timer_start();
-    if (timer_backend_init() != 0) {
+    if (timer_init_with_irq(boot->timer_irq) != 0) {
         halt("timer init failed");
     }
 

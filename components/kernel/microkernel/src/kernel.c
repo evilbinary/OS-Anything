@@ -498,7 +498,7 @@ void kernel_main(const oa_boot_info_t *boot) {
         serial_puts("[oa] microkernel: pmm_init failed\n");
         cpu_halt();
     }
-    if (mmu_init() != 0 || mmu_enable() != 0) {
+    if (mmu_init(&boot->mmu_map) != 0 || mmu_enable() != 0) {
         serial_puts("[oa] microkernel: mmu init failed\n");
         cpu_halt();
     }

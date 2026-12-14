@@ -270,7 +270,7 @@ void kernel_main(const oa_boot_info_t *boot) {
     serial_putu(pmm_free_count());
     serial_putc('\n');
 
-    if (mmu_init() != 0 || mmu_enable() != 0) {
+    if (mmu_init(&boot->mmu_map) != 0 || mmu_enable() != 0) {
         serial_puts("[oa] mmu init failed\n");
         cpu_halt();
     }

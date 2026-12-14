@@ -8,6 +8,7 @@
 #ifndef OA_SERIAL_H
 #define OA_SERIAL_H
 
+int serial_init_with_base(unsigned long base, unsigned long clock);
 int serial_init(void);
 void serial_putc(char c);
 void serial_puts(const char *s);

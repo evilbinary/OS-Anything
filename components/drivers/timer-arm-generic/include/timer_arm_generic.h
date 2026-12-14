@@ -8,6 +8,7 @@
 #ifndef OA_TIMER_ARM_GENERIC_H
 #define OA_TIMER_ARM_GENERIC_H
 
+int timer_init_with_irq(unsigned int irq);
 int timer_arm_generic_init(void);
 
 #endif

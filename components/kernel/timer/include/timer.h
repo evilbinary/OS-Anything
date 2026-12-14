@@ -22,6 +22,7 @@ int timer_set_handler(oa_timer_handler_t handler, void *arg);
 void timer_tick(void);
 
 /* Optional hardware backend selected by the profile (PPI/timer driver). */
+int timer_init_with_irq(unsigned int irq);
 int timer_backend_init(void);
 
 #endif

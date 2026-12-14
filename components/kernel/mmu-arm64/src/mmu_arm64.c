@@ -18,7 +18,9 @@ static unsigned long g_l2[512] __attribute__((aligned(4096)));
 #define MMU_PXN (1UL << 53)
 #define MMU_BLOCK_USER 0x745UL
 
-int mmu_init(void) {
+static oa_mem_map_t g_platform_map;
+
+int mmu_init(const oa_mem_map_t *map) {
     for (int i = 0; i < 512; i++) {
         g_l1[i] = 0;
         g_l2[i] = 0;
@@ -41,6 +43,32 @@ int mmu_init(void) {
      * live in the 0xc0000000-0xffffffff 1 GiB block.  QEMU does not use
      * this block, so mapping it as Device-nGnRnE is safe for both. */
     g_l1[3] = 0xC0000000UL | MMU_BLOCK_DEVICE;
+
+    if (map) {
+        g_platform_map = *map;
+    }
+    const oa_mem_region_t *regions = g_platform_map.regions;
+    unsigned long count = g_platform_map.count;
+
+    if (count && regions) {
+        for (unsigned long i = 0; i < count; i++) {
+            const oa_mem_region_t *region = &regions[i];
+            if (!region->size || (region->base & 0x3FFFFFFFUL) ||
+                (region->size & 0x3FFFFFFFUL)) {
+                continue;
+            }
+            unsigned long flags = region->type == OA_MEM_MMIO
+                                      ? (MMU_BLOCK_DEVICE | MMU_UXN | MMU_PXN)
+                                      : (MMU_BLOCK_NORMAL | MMU_UXN);
+            for (unsigned long addr = region->base;
+                 addr < region->base + region->size; addr += 0x40000000UL) {
+                unsigned long index = addr >> 30;
+                if (index < 512) {
+                    g_l1[index] = addr | flags;
+                }
+            }
+        }
+    }
 
     unsigned long mair = 0xFF00UL; /* attr0 device-nGnRnE, attr1 normal WB */
     unsigned long tcr = 25UL | (1UL << 8) | (1UL << 10) | (3UL << 12)

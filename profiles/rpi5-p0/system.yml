@@ -1,0 +1,56 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-14
+
+apiVersion: osa/v0
+kind: System
+metadata:
+  name: rpi5-p0
+  version: 0.1.0
+  channel: edge
+  description: "Raspberry Pi 5 P0 bring-up：Pi firmware 直载 kernel8.img，BCM2712 UART/GIC/timer，串口打印串。"
+  author: "evilbinary <rootntsd@gmail.com>"
+  license: Apache-2.0
+
+family: baremetal@0.1
+target: metal
+platform: rpi5
+toolchain: aarch64-none-elf
+
+load:
+  kind: rpi-firmware
+  file: kernel8.img
+  address: "0x80000"
+
+verify:
+  kind: image
+  timeout: 10
+  expect:
+    - "[oa] kernel"
+    - "[oa] irq ready"
+    - "[oa] pmm ok"
+    - "[oa] mmu ok"
+    - "[oa] rpi5 bcm2712 bring-up"
+    - "[oa] uart 0x107d001000"
+    - "[oa] timer irq 4 Hz"
+    - "[oa] tick 4"
+
+components:
+  kernel: kernel@0.1.0
+  cpu: cpu-arm64@0.1.0
+  serial: uart-pl011@0.1.0
+  pmm: pmm@0.1.0
+  mmu: mmu-arm64@0.1.0
+  exception: exception-arm64@0.1.0
+  irq: irq@0.1.0
+  intc: gic-v2@0.1.0
+  timer: timer@0.1.0
+  timerh: timer-arm-generic@0.1.0
+
+policy:
+  network: deny
+  display: deny
+
+build:
+  reproducible: true

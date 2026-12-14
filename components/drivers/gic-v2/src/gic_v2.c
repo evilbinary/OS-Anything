@@ -8,8 +8,8 @@
 #include "intc.h"
 #include "cpu.h"
 
-#define GICD_BASE 0x08000000UL
-#define GICC_BASE 0x08010000UL
+#define GICD_BASE_DEFAULT 0x08000000UL
+#define GICC_BASE_DEFAULT 0x08010000UL
 
 #define GICD_CTLR       0x000
 #define GICD_ISENABLER0 0x100
@@ -23,20 +23,48 @@
 #define GICC_IAR  0x00C
 #define GICC_EOIR 0x010
 
-static volatile unsigned int *const gicd = (volatile unsigned int *)GICD_BASE;
-static volatile unsigned int *const gicc = (volatile unsigned int *)GICC_BASE;
+static unsigned long g_gicd_base = GICD_BASE_DEFAULT;
+static unsigned long g_gicc_base = GICC_BASE_DEFAULT;
+static volatile unsigned int *gicd =
+    (volatile unsigned int *)GICD_BASE_DEFAULT;
+static volatile unsigned int *gicc =
+    (volatile unsigned int *)GICC_BASE_DEFAULT;
+
+static int g_intc_ready;
+
+int intc_init_with_base(unsigned long gicd_base, unsigned long gicc_base) {
+    if (gicd_base) {
+        g_gicd_base = gicd_base;
+    }
+    if (gicc_base) {
+        g_gicc_base = gicc_base;
+    }
+    g_intc_ready = 0;
+    return intc_init();
+}
+
+static void gic_config(void) {
+    gicd = (volatile unsigned int *)g_gicd_base;
+    gicc = (volatile unsigned int *)g_gicc_base;
+}
 
 int intc_init(void) {
+    if (g_intc_ready) {
+        return 0;
+    }
+    gic_config();
     gicd[GICD_CTLR / 4] = 0;
     gicc[GICC_CTLR / 4] = 0;
     gicd[GICD_CTLR / 4] = 1;
     gicc[GICC_PMR / 4] = 0xFF;
     gicc[GICC_CTLR / 4] = 1;
     cpu_barrier();
+    g_intc_ready = 1;
     return 0;
 }
 
 int intc_cpu_init(void) {
+    gic_config();
     gicc[GICC_PMR / 4] = 0xFF;
     gicc[GICC_CTLR / 4] = 1;
     cpu_barrier();

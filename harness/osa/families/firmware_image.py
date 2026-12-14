@@ -891,27 +891,53 @@ def build(
     }
     _report(progress, 100, "完成")
     if system.get("target") == "metal":
-        manifest["load"] = {
-            "interface": "uboot",
-            "address": "0x40000000",
-            "binary": "firmware.bin",
-            "note": "load the binary at 0x40000000, then `go 0x40000000`",
-        }
         expect = (system.get("verify") or {}).get("expect") or []
-        load_lines = [
-            f"OS-Anything metal image: {system['metadata']['name']}@{system['metadata']['version']}",
-            "",
-            "U-Boot (YMODEM):",
-            "  loady 0x40000000",
-            "  <send firmware.bin with ymodem>",
-            "  go 0x40000000",
-            "",
-            "U-Boot (FAT boot partition):",
-            "  fatload mmc 0:1 0x40000000 firmware.bin",
-            "  go 0x40000000",
-            "",
-            "Expected serial output:",
-        ]
+        load_cfg = system.get("load") or {}
+        if load_cfg.get("kind") == "rpi-firmware":
+            load_file = str(load_cfg.get("file") or "kernel_2712.img")
+            shutil.copyfile(bin_path, image_dir / load_file)
+            manifest["load"] = {
+                "interface": "rpi-firmware",
+                "address": str(load_cfg.get("address") or "0x200000"),
+                "binary": load_file,
+                "note": "copy the raw binary to the Raspberry Pi boot partition",
+            }
+            load_lines = [
+                f"OS-Anything Raspberry Pi 5 image: {system['metadata']['name']}@{system['metadata']['version']}",
+                "",
+                "Raspberry Pi 5 firmware:",
+                f"  copy {load_file} to the boot partition",
+                "  config.txt:",
+                "    arm_64bit=1",
+                f"    kernel={load_file}",
+                "    enable_uart=1",
+                "    uart_2ndstage=1",
+                "",
+                "Expected serial output:",
+            ]
+        else:
+            address = str(load_cfg.get("address") or "0x40000000")
+            binary = str(load_cfg.get("file") or "firmware.bin")
+            manifest["load"] = {
+                "interface": "uboot",
+                "address": address,
+                "binary": binary,
+                "note": f"load the binary at {address}, then `go {address}`",
+            }
+            load_lines = [
+                f"OS-Anything metal image: {system['metadata']['name']}@{system['metadata']['version']}",
+                "",
+                "U-Boot (YMODEM):",
+                f"  loady {address}",
+                f"  <send {binary} with ymodem>",
+                f"  go {address}",
+                "",
+                "U-Boot (FAT boot partition):",
+                f"  fatload mmc 0:1 {address} {binary}",
+                f"  go {address}",
+                "",
+                "Expected serial output:",
+            ]
         load_lines.extend(f"  {line}" for line in expect)
         (image_dir / "LOAD.txt").write_text("\n".join(load_lines) + "\n", encoding="utf-8")
     manifest_path = image_dir / "manifest.yml"

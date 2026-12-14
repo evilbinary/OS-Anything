@@ -13,8 +13,20 @@ author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
 methods:
+  - name: intc_init_with_base
+    summary: 设置 GIC distributor/CPU interface 基址并初始化中断控制器。
+    inputs:
+      - { name: gicd_base, type: u64 }
+      - { name: gicc_base, type: u64 }
+    output: i32
+    side_effects: none
+    invariants:
+      - 基址为 0 时使用驱动默认值
+      - 成功后控制器可以接收和转发 IRQ
+    errors: [OA_EINVAL]
+
   - name: intc_init
-    summary: 初始化中断控制器和 CPU 接口。
+    summary: 使用当前配置初始化中断控制器和 CPU 接口。
     inputs: []
     output: i32
     side_effects: none
