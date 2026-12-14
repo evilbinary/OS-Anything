@@ -160,6 +160,57 @@ long mk_service_unregister(const char *name) {
     return (long)msg.code;
 }
 
+long mk_service_stop(const char *name) {
+    if (!name) {
+        return MK_EINVAL;
+    }
+    mk_msg_t msg;
+    memset(&msg, 0, sizeof(msg));
+    msg.label = MK_OP_SERVICE_STOP;
+    service_put_name(&msg, 0, name);
+    long rc = mk_ipc_call(MK_EP_SERVICE, &msg);
+    if (rc < 0) {
+        return rc;
+    }
+    return (long)msg.code;
+}
+
+long mk_service_start(const char *name) {
+    if (!name) {
+        return MK_EINVAL;
+    }
+    mk_msg_t msg;
+    memset(&msg, 0, sizeof(msg));
+    msg.label = MK_OP_SERVICE_START;
+    service_put_name(&msg, 0, name);
+    long rc = mk_ipc_call(MK_EP_SERVICE, &msg);
+    if (rc < 0) {
+        return rc;
+    }
+    if (msg.code < 0) {
+        return (long)msg.code;
+    }
+    return (long)msg.words[0];
+}
+
+long mk_service_restart(const char *name) {
+    if (!name) {
+        return MK_EINVAL;
+    }
+    mk_msg_t msg;
+    memset(&msg, 0, sizeof(msg));
+    msg.label = MK_OP_SERVICE_RESTART;
+    service_put_name(&msg, 0, name);
+    long rc = mk_ipc_call(MK_EP_SERVICE, &msg);
+    if (rc < 0) {
+        return rc;
+    }
+    if (msg.code < 0) {
+        return (long)msg.code;
+    }
+    return (long)msg.words[0];
+}
+
 long mk_service_list(int index, char *name, unsigned long max,
                      int *version, int *ep) {
     if (index < 0 || !name || max == 0) {

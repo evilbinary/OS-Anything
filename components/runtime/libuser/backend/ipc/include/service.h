@@ -20,11 +20,17 @@
 #define MK_OP_SERVICE_UNREGISTER 3
 #define MK_OP_SERVICE_LIST 4
 #define MK_OP_SERVICE_CAP_REVOKE 5
+#define MK_OP_SERVICE_STOP 6
+#define MK_OP_SERVICE_START 7
+#define MK_OP_SERVICE_RESTART 8
 
 long mk_service_register(const char *name, int version, int ep);
 long mk_service_lookup(const char *name, int min_version, int *ep,
                        int *version);
 long mk_service_unregister(const char *name);
+long mk_service_stop(const char *name);
+long mk_service_start(const char *name);
+long mk_service_restart(const char *name);
 long mk_service_list(int index, char *name, unsigned long max,
                      int *version, int *ep);
 long mk_service_list_info(int index, service_info_t *out);

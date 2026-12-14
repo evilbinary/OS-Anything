@@ -40,6 +40,18 @@ static int mk_revoke_hook(void *ctx, int consumer, int endpoint,
     return rc < 0 ? (int)rc : 0;
 }
 
+static int mk_kill_hook(void *ctx, int pid) {
+    (void)ctx;
+    long rc = mk_kill(pid);
+    return rc < 0 ? (int)rc : 0;
+}
+
+static int mk_spawn_hook(void *ctx, const char *image) {
+    (void)ctx;
+    long pid = mk_spawn(image);
+    return (int)pid;
+}
+
 static int starts_with(const char *s, const char *prefix) {
     while (*prefix) {
         if (*s++ != *prefix++) {
@@ -128,6 +140,8 @@ int main(void) {
         .grant = mk_grant_hook,
         .revoke = mk_revoke_hook,
         .authorize = mk_authorize_hook,
+        .kill = mk_kill_hook,
+        .spawn = mk_spawn_hook,
         .ctx = 0,
     };
     service_server_init(&server, &svc, &hooks);

@@ -234,6 +234,73 @@ static void handle_cap_revoke(service_server_t *srv, service_msg_t *msg) {
     }
 }
 
+static void handle_stop(service_server_t *srv, service_msg_t *msg) {
+    char interface_id[SERVICE_ID_MAX + 1];
+    msg_get_id(msg, 0, interface_id, sizeof(interface_id));
+    service_info_t info;
+    int rc = service_registry_lookup(&srv->svc->registry, interface_id, 0,
+                                     &info);
+    if (rc < 0) {
+        msg->code = rc;
+        return;
+    }
+    if (info.binding == SERVICE_BINDING_IPC && srv->hooks.kill) {
+        rc = srv->hooks.kill(srv->hooks.ctx, info.owner);
+        if (rc < 0) {
+            msg->code = rc;
+            return;
+        }
+    }
+    int endpoint = entry_endpoint(srv, interface_id);
+    msg->code = service_registry_unregister(&srv->svc->registry,
+                                            interface_id, info.owner);
+    if (msg->code == 0 && endpoint > 0) {
+        revoke_grants(srv, endpoint);
+    }
+}
+
+static void service_image_name(const char *interface_id, char *out,
+                               int max) {
+    int i = 0;
+    while (interface_id[i] && interface_id[i] != '.' && i + 1 < max) {
+        out[i] = interface_id[i];
+        i++;
+    }
+    out[i] = 0;
+}
+
+static void handle_start(service_server_t *srv, service_msg_t *msg) {
+    char interface_id[SERVICE_ID_MAX + 1];
+    msg_get_id(msg, 0, interface_id, sizeof(interface_id));
+    service_info_t info;
+    if (service_registry_lookup(&srv->svc->registry, interface_id, 0,
+                                &info) == 0) {
+        msg->code = -16;
+        return;
+    }
+    if (!srv->hooks.spawn) {
+        msg->code = -95;
+        return;
+    }
+    char image[SERVICE_ID_MAX + 1];
+    service_image_name(interface_id, image, sizeof(image));
+    int pid = srv->hooks.spawn(srv->hooks.ctx, image);
+    if (pid > 0) {
+        msg->words[0] = (unsigned long)pid;
+        msg->code = 0;
+    } else {
+        msg->code = pid;
+    }
+}
+
+static void handle_restart(service_server_t *srv, service_msg_t *msg) {
+    handle_stop(srv, msg);
+    if (msg->code < 0) {
+        return;
+    }
+    handle_start(srv, msg);
+}
+
 static void handle_list(service_server_t *srv, service_msg_t *msg) {
     int index = 0;
     if (!word_to_int(msg->words[0], &index)) {
@@ -272,6 +339,8 @@ void service_server_init(service_server_t *srv, service_t *svc,
         srv->hooks.grant = 0;
         srv->hooks.revoke = 0;
         srv->hooks.authorize = 0;
+        srv->hooks.kill = 0;
+        srv->hooks.spawn = 0;
         srv->hooks.ctx = 0;
     }
 }
@@ -294,6 +363,15 @@ int service_server_dispatch(service_server_t *srv, service_msg_t *msg) {
         break;
     case SERVICE_OP_CAP_REVOKE:
         handle_cap_revoke(srv, msg);
+        break;
+    case SERVICE_OP_STOP:
+        handle_stop(srv, msg);
+        break;
+    case SERVICE_OP_START:
+        handle_start(srv, msg);
+        break;
+    case SERVICE_OP_RESTART:
+        handle_restart(srv, msg);
         break;
     case SERVICE_OP_LIST:
         handle_list(srv, msg);

@@ -23,6 +23,7 @@
 extern int task_spawn_image(const char *name);
 extern int task_spawn_elf(const unsigned char *elf, unsigned long size,
                           const char *name);
+extern int task_kill(int pid);
 extern void oa_kernel_idle(void) __attribute__((noreturn));
 extern void oa_kernel_idle_release(oa_aspace_t old_space)
     __attribute__((noreturn));
@@ -363,6 +364,15 @@ static long sys_spawn(long name_ptr, long a1, long a2, long a3, long a4,
     return task_spawn_image(name);
 }
 
+static long sys_kill(long pid, long a1, long a2, long a3, long a4, long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    return task_kill((int)pid);
+}
+
 void mk_syscall_set_service(int service_pid) {
     g_service_pid = service_pid;
 }
@@ -381,6 +391,7 @@ int mk_syscall_init(int console_pid, int clock_pid) {
         syscall_register(MK_SYS_GETCPU, sys_getcpu) != 0 ||
         syscall_register(MK_SYS_PHYS, sys_phys) != 0 ||
         syscall_register(MK_SYS_EXEC_IMAGE, sys_exec_image) != 0 ||
+        syscall_register(MK_SYS_KILL, sys_kill) != 0 ||
         syscall_register(MK_SYS_CAP_GRANT, sys_cap_grant) != 0 ||
         syscall_register(MK_SYS_CAP_REVOKE, sys_cap_revoke) != 0 ||
         syscall_register(MK_SYS_EP_OWNER, sys_ep_owner) != 0 ||

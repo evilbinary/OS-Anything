@@ -19,7 +19,12 @@
 #define UART_FR_TXFF (1U << 5)
 #define UART_RXIM (1U << 4)
 
+#define UART_RX_SIZE 256
+
 static volatile unsigned int *const uart = (volatile unsigned int *)UART_BASE;
+static unsigned char g_rx[UART_RX_SIZE];
+static unsigned int g_rx_head;
+static unsigned int g_rx_tail;
 
 static void uart_putc(char c) {
     while (uart[UART_FR / 4] & UART_FR_TXFF) {
@@ -38,6 +43,27 @@ static int uart_getc(void) {
         return -1;
     }
     return (int)(uart[UART_DR / 4] & 0xFFU);
+}
+
+static void uart_drain(void) {
+    int c;
+    while ((c = uart_getc()) >= 0) {
+        unsigned int next = (g_rx_head + 1) % UART_RX_SIZE;
+        if (next == g_rx_tail) {
+            g_rx_tail = (g_rx_tail + 1) % UART_RX_SIZE;
+        }
+        g_rx[g_rx_head] = (unsigned char)c;
+        g_rx_head = next;
+    }
+}
+
+static int rx_getc(void) {
+    if (g_rx_head == g_rx_tail) {
+        return -1;
+    }
+    int c = (int)g_rx[g_rx_tail];
+    g_rx_tail = (g_rx_tail + 1) % UART_RX_SIZE;
+    return c;
 }
 
 static void uart_rx_enable(void) {
@@ -67,11 +93,12 @@ static void console_read(mk_msg_t *msg) {
     }
     char line[40];
     unsigned long n = 0;
-    uart_rx_enable();
+    uart_drain();
     while (n < max) {
-        int c = uart_getc();
+        int c = rx_getc();
         if (c < 0) {
             mk_wait(MK_EVENT_UART);
+            uart_drain();
             continue;
         }
         if (c == '\r' || c == '\n') {
@@ -88,7 +115,6 @@ static void console_read(mk_msg_t *msg) {
         line[n++] = (char)c;
         uart_putc((char)c);
     }
-    uart_rx_disable();
     msg->label = MK_OP_REPLY;
     msg->words[0] = n;
     memcpy(&msg->words[1], line, n);
@@ -100,8 +126,12 @@ int main(void) {
 
     uart_write(online, sizeof(online) - 1);
     mk_service_register("console", 1, MK_EP_CONSOLE);
+    uart_rx_enable();
     for (;;) {
-        unsigned long events = mk_wait(MK_EVENT_IPC);
+        unsigned long events = mk_wait(MK_EVENT_IPC | MK_EVENT_UART);
+        if (events & MK_EVENT_UART) {
+            uart_drain();
+        }
         if ((events & MK_EVENT_IPC) == 0) {
             continue;
         }

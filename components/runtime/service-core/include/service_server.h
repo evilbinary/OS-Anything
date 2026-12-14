@@ -33,6 +33,8 @@ typedef struct {
                   unsigned int rights);
     int (*authorize)(void *ctx, int consumer, const char *interface_id,
                      unsigned int rights);
+    int (*kill)(void *ctx, int pid);
+    int (*spawn)(void *ctx, const char *image);
     void *ctx;
 } service_server_hooks_t;
 

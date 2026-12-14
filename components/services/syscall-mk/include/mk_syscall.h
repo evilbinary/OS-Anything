@@ -33,6 +33,7 @@
 #define MK_SYS_CAP_REVOKE 15
 #define MK_SYS_PHYS 16
 #define MK_SYS_EXEC_IMAGE 17
+#define MK_SYS_KILL 18
 
 #define MK_EVENT_IPC (1UL << 0)
 #define MK_EVENT_UART (1UL << 1)

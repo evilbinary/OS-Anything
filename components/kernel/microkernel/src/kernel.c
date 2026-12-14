@@ -509,16 +509,48 @@ int task_spawn_image(const char *name) {
     if (!image) {
         return -22;
     }
-    if (strcmp(name, "hello") != 0 && strcmp(name, "worker") != 0) {
+    if (strcmp(name, "hello") != 0 && strcmp(name, "worker") != 0 &&
+        strcmp(name, "vfs") != 0) {
         return -1;
     }
-    int pid = start_image(image->elf, *image->size, image->name, 0, 0, 0);
+    int is_vfs = strcmp(name, "vfs") == 0;
+    unsigned long device_pa = is_vfs ? 0x0A000000UL : 0;
+    unsigned long device_va = is_vfs ? 0x48600000UL : 0;
+    unsigned long device_size = is_vfs ? 0x4000UL : 0;
+    int pid = start_image(image->elf, *image->size, image->name, device_pa,
+                          device_va, device_size);
     if (pid > 0) {
         process_set_parent(pid, 0);
-        ipc_grant(pid, MK_EP_CONSOLE);
+        if (is_vfs) {
+            ipc_create(MK_EP_VFS, pid);
+            ipc_grant(pid, MK_EP_VFS);
+            ipc_grant(pid, MK_EP_CONSOLE);
+            ipc_grant(pid, MK_EP_CLOCK);
+            ipc_grant(pid, MK_EP_SERVICE);
+        } else {
+            ipc_grant(pid, MK_EP_CONSOLE);
+        }
         oa_kernel_wake(pid);
     }
     return pid;
+}
+
+int task_kill(int pid) {
+    if (pid <= 0 || pid == process_current()) {
+        return -22;
+    }
+    oa_process_info_t info;
+    if (process_info(pid, &info) != 0 || info.state == 1) {
+        return -16;
+    }
+    oa_aspace_t space = process_aspace(pid);
+    ipc_release(pid);
+    process_exit(pid, -9);
+    if (space) {
+        aspace_destroy(space);
+    }
+    process_reap_orphans();
+    return 0;
 }
 
 void kernel_main(const oa_boot_info_t *boot) {

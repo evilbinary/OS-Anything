@@ -150,7 +150,60 @@ int ipc_endpoint_owner(unsigned int ep) {
     return g_endpoints[ep].owner;
 }
 
+static void fail_waiter(int pid, int code) {
+    if (pid <= 0) {
+        return;
+    }
+    unsigned long *frame = (unsigned long *)process_frame(pid);
+    if (frame) {
+        frame[0] = (unsigned long)code;
+    }
+    if (process_is_blocked(pid)) {
+        process_wake(pid);
+        if (g_wake_hook) {
+            g_wake_hook(pid);
+        }
+    }
+}
+
 int ipc_release(int pid) {
+    for (int ep = 1; ep < OA_IPC_MAX_ENDPOINTS; ep++) {
+        ipc_endpoint_t *endpoint = &g_endpoints[ep];
+        if (endpoint->sender == pid) {
+            endpoint->has_msg = 0;
+            endpoint->sender = 0;
+            endpoint->sender_va = 0;
+        }
+        if (endpoint->reply_to == pid) {
+            endpoint->reply_pending = 0;
+            endpoint->reply_to = 0;
+            endpoint->reply_va = 0;
+        }
+        if (endpoint->recv_wait == pid) {
+            endpoint->recv_wait = 0;
+            endpoint->recv_va = 0;
+        }
+        if (!endpoint->used || endpoint->owner != pid) {
+            continue;
+        }
+        if (endpoint->has_msg && endpoint->sender > 0) {
+            fail_waiter(endpoint->sender, OA_IPC_EPIPE);
+        }
+        if (endpoint->reply_pending && endpoint->reply_to > 0) {
+            fail_waiter(endpoint->reply_to, OA_IPC_EPIPE);
+        }
+        endpoint->used = 0;
+        endpoint->owner = 0;
+        endpoint->has_msg = 0;
+        endpoint->sender = 0;
+        endpoint->sender_va = 0;
+        endpoint->recv_wait = 0;
+        endpoint->recv_va = 0;
+        endpoint->reply_pending = 0;
+        endpoint->reply_to = 0;
+        endpoint->reply_va = 0;
+    }
+
     ipc_cap_entry_t **link = &g_caps;
     while (*link && (*link)->pid != pid) {
         link = &(*link)->next;

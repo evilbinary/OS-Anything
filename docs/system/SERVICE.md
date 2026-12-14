@@ -1063,3 +1063,21 @@ endpoint 回收与重新授权
 ```
 
 这些都不应硬编码进当前的 registry/cap 核心；core 保持控制平面最小语义。
+
+## 19. 服务生命周期（v0.1）
+
+`service.v1` 现在提供：
+
+- `service_stop(interface_id)`：调用 runtime 的 `task_kill` 终止 provider，回收 endpoint，撤销已发放的 grants，并移除注册项。
+- `service_start(interface_id)`：通过 `task-factory.v1` 启动同名嵌入式镜像；provider 启动后自行注册。
+- `service_restart(interface_id)`：stop + start，返回新 PID。
+- `service_check`：shell 通过 `service_lookup` 判断 provider 是否仍在 RUNNING。
+
+owner 退出清理在 `ipc_release(pid)` 中完成：清空该 PID 拥有的 endpoint，唤醒仍在等待 reply 的 caller（返回 `OA_IPC_EPIPE`），并回收 cap 表。service registry 的 `reap_dead` 在每次 dispatch 时对比 endpoint owner，发现死亡 provider 后注销并撤销 grants。
+
+当前限制：
+
+- `task_kill` 只终止 blocked/stopped 任务；正在运行的 provider 返回 `OA_EBUSY`。
+- 停止服务只撤销 provider 侧 endpoint/grant；客户端缓存的 iface 需要重新 lookup。
+- 客户端异常退出时 VFS fd 的主动清理仍未接入 exit notification。
+- 重启镜像来自内核嵌入表，不是从文件系统加载。

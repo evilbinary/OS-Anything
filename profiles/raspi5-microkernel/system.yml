@@ -47,6 +47,11 @@ verify:
     ls /bin
     hello
     spawn hello
+    services stop vfs
+    services check vfs
+    services start vfs
+    sleep 200
+    services check vfs
   expect:
     - "[oa] microkernel: boot"
     - "[oa] mk smp mmu ok"
@@ -127,6 +132,14 @@ verify:
     - "[hello] spawned task running"
     - "[oa] microkernel: task hello pid="
     - "[hello] spawned task running"
+    - "oa> services stop vfs"
+    - "[shell] stop vfs ok"
+    - "oa> services check vfs"
+    - "[shell] vfs missing"
+    - "oa> services start vfs"
+    - "[shell] start vfs pid="
+    - "oa> services check vfs"
+    - "[shell] vfs running v1"
 
 components:
   kernel: microkernel@0.1.0

@@ -104,6 +104,10 @@ long mk_spawn(const char *name) {
     return mk_syscall6(MK_SYS_SPAWN, (long)name, 0, 0, 0, 0, 0);
 }
 
+long mk_kill(int pid) {
+    return mk_syscall6(MK_SYS_KILL, pid, 0, 0, 0, 0, 0);
+}
+
 long mk_getcpu(void) {
     return mk_syscall6(MK_SYS_GETCPU, 0, 0, 0, 0, 0, 0);
 }

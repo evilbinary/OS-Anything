@@ -29,7 +29,7 @@ ticks
 cpu
 sleep <ms>
 ps
-services
+services [list|check <name>|stop <name>|start <name>|restart <name>]
 ls [path]
 cat <path>
 mkdir <path>
@@ -44,8 +44,9 @@ exit
 `osa run --system raspi5-microkernel` 会自动向串口输入
 `help / echo shell input ok / ticks / cpu / ps / services / ls / / cat /hello.txt /
 mkdir /tmp/oa-test / write /tmp/oa-test/note.txt hi-vfs / cat /tmp/oa-test/note.txt / cd /etc / pwd /
-cat version / cd / / spawn hello`，并断言对应的 shell 输出、VFS 读写结果和
-动态创建任务的输出。
+cat version / cd / / spawn hello / services stop vfs / services check vfs /
+services start vfs / sleep 200 / services check vfs`，并断言对应的 shell 输出、VFS 读写结果、
+服务停止/重启结果和动态创建任务的输出。
 
 产物：
 
@@ -100,9 +101,9 @@ pid=7 name=shell state=runnable
 [shell] ready
 oa> services
 [shell] services:
-  console v1 ep=1
-  clock v1 ep=2
-  vfs v1 ep=4
+console v1
+clock v1
+vfs v1
 oa> ls /
 [shell] ls /:
   readme.txt
@@ -124,6 +125,18 @@ oa> cat version
 OS-Anything microkernel vfs 0.1
 oa> cd /
 [shell] cwd: /
+oa> services stop vfs
+[shell] stop vfs ok
+oa> services check vfs
+[shell] vfs missing
+oa> services start vfs
+[oa] microkernel: task vfs pid=
+[shell] start vfs pid=
+oa> sleep 200
+[shell] sleep 200 ms
+[shell] sleep ok
+oa> services check vfs
+[shell] vfs running v1
 oa>
 ```
 
@@ -175,7 +188,7 @@ microkernel (EL1, CPU0 + CPU1)
 - `clock`：提供 tick 查询和 sleep
 - `init`：服务编排 demo，最后通过 IPC 启动 shell
 - `vfs`：位于 `components/services/`，当前以 EL0 服务运行，通过 IPC 提供 `fs.v1` 的 open/read/write/seek/stat/readdir/mkdir/unlink
-- `service`：通用服务注册表，提供 `service.v1`；console/clock/vfs 注册版本化服务，shell 通过 lookup 获取 endpoint cap
+- `service`：通用服务注册表，提供 `service.v1`；console/clock/vfs 注册版本化服务，shell 通过 lookup 获取 endpoint cap；支持 `services stop/start/restart`，provider 退出会回收 endpoint 并撤销 grants
 - `worker`：独立客户端任务
 - `shell`：交互 shell，支持 `help/echo/ticks/cpu/sleep/ps/services/ls/cat/mkdir/write/rm/pwd/cd/spawn/exit`；输入通过 console IPC 读取；`cpu` 在 CPU1 上输出 `1`
 

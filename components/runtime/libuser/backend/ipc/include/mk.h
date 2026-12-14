@@ -35,6 +35,7 @@ unsigned long mk_wait(unsigned long mask);
 long mk_clock_get(void);
 long mk_task_info(char *buf, unsigned long len);
 long mk_spawn(const char *name);
+long mk_kill(int pid);
 long mk_getcpu(void);
 long mk_phys(const void *va);
 long mk_exec_image(const void *elf, unsigned long size, const char *name);

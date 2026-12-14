@@ -6,7 +6,7 @@
 apiVersion: osa/v0
 kind: Interface
 id: task-factory.v1
-version: 1.0.0
+version: 1.1.0
 status: draft
 summary: 特权 task factory。从内核嵌入的镜像名创建用户任务；syscall-mk 的 spawn 通过它调用。
 author: "evilbinary <rootntsd@gmail.com>"
@@ -25,6 +25,14 @@ methods:
     output: pid
     side_effects: irreversible
     errors: [OA_EINVAL]
+
+  - name: task_kill
+    summary: 终止一个非当前、且不在运行的 EL0 任务，回收其 endpoint、aspace 和进程表项。
+    inputs:
+      - { name: pid, type: pid }
+    output: status
+    side_effects: irreversible
+    errors: [OA_EINVAL, OA_EBUSY]
 
 compatibility:
   abi: function-call

@@ -22,6 +22,8 @@ static int same(const char *a, const char *b) {
     return *a == 0 && *b == 0;
 }
 
+static void cmd_error(const char *what, long rc);
+
 static unsigned long parse_u(const char *s) {
     unsigned long value = 0;
     while (*s >= '0' && *s <= '9') {
@@ -40,7 +42,74 @@ static void cmd_help(void) {
                     "spawn, exit\n");
 }
 
-static void cmd_services(void) {
+static int starts_with(const char *s, const char *prefix) {
+    while (*prefix) {
+        if (*s++ != *prefix++) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static void cmd_services(const char *arg) {
+    if (starts_with(arg, "stop ")) {
+        const char *name = arg + 5;
+        long rc = mk_service_stop(name);
+        if (rc < 0) {
+            cmd_error("stop", rc);
+            return;
+        }
+        mk_console_puts("[shell] stop ");
+        mk_console_puts(name);
+        mk_console_puts(" ok\n");
+        return;
+    }
+    if (starts_with(arg, "start ")) {
+        const char *name = arg + 6;
+        long pid = mk_service_start(name);
+        if (pid < 0) {
+            cmd_error("start", pid);
+            return;
+        }
+        mk_console_puts("[shell] start ");
+        mk_console_puts(name);
+        mk_console_puts(" pid=");
+        mk_print_u((unsigned long)pid);
+        mk_console_puts("\n");
+        return;
+    }
+    if (starts_with(arg, "restart ")) {
+        const char *name = arg + 8;
+        long pid = mk_service_restart(name);
+        if (pid < 0) {
+            cmd_error("restart", pid);
+            return;
+        }
+        mk_console_puts("[shell] restart ");
+        mk_console_puts(name);
+        mk_console_puts(" pid=");
+        mk_print_u((unsigned long)pid);
+        mk_console_puts("\n");
+        return;
+    }
+    if (starts_with(arg, "check ")) {
+        const char *name = arg + 6;
+        int version = 0;
+        int ep = 0;
+        long rc = mk_service_lookup(name, 1, &ep, &version);
+        if (rc == 0) {
+            mk_console_puts("[shell] ");
+            mk_console_puts(name);
+            mk_console_puts(" running v");
+            mk_print_u((unsigned long)version);
+            mk_console_puts("\n");
+        } else {
+            mk_console_puts("[shell] ");
+            mk_console_puts(name);
+            mk_console_puts(" missing\n");
+        }
+        return;
+    }
     mk_console_puts("[shell] services:\n");
     char name[MK_SERVICE_NAME_MAX + 1];
     int version = 0;
@@ -411,7 +480,7 @@ int main(void) {
         } else if (same(cmd, "ps")) {
             cmd_ps();
         } else if (same(cmd, "services")) {
-            cmd_services();
+            cmd_services(arg);
         } else if (same(cmd, "ls")) {
             cmd_ls(arg);
         } else if (same(cmd, "cat")) {
