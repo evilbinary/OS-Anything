@@ -17,6 +17,7 @@
 #define MK_EAGAIN (-11)
 #define MK_EBUSY (-16)
 #define MK_EINVAL (-22)
+#define MK_EPIPE (-32)
 
 typedef struct {
     unsigned long label;

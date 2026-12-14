@@ -23,6 +23,9 @@ static int same(const char *a, const char *b) {
 }
 
 static void cmd_error(const char *what, long rc);
+static void copy_text(char *dst, const char *src, unsigned long max);
+static int has_slash(const char *text);
+static const char *base_name(const char *path);
 
 static unsigned long parse_u(const char *s) {
     unsigned long value = 0;
@@ -141,13 +144,57 @@ static void cmd_cpu(void) {
 
 static void cmd_spawn(const char *arg) {
     if (!*arg) {
-        mk_console_puts("[shell] usage: spawn hello|worker\n");
+        mk_console_puts("[shell] usage: spawn <name|path>\n");
         return;
     }
-    long pid = mk_spawn(arg);
+    char path[FS_PATH_MAX + 1];
+    if (has_slash(arg)) {
+        copy_text(path, arg, sizeof(path));
+    } else {
+        copy_text(path, g_bin_path, sizeof(path));
+        unsigned long len = mk_strlen(path);
+        if (len > 0 && path[len - 1] != '/' && len + 1 < sizeof(path)) {
+            path[len++] = '/';
+            path[len] = 0;
+        }
+        if (len < sizeof(path)) {
+            copy_text(path + len, arg, sizeof(path) - len);
+        }
+    }
+
+    long fd = fs_open(path, FS_O_RDONLY);
+    if (fd < 0) {
+        cmd_error("spawn", fd);
+        return;
+    }
+    long total = 0;
+    while (total < (long)sizeof(g_exec_buf)) {
+        long n = fs_read(fd, g_exec_buf + total,
+                         sizeof(g_exec_buf) - (unsigned long)total);
+        if (n < 0) {
+            fs_close(fd);
+            cmd_error("spawn", n);
+            return;
+        }
+        if (n == 0) {
+            break;
+        }
+        total += n;
+    }
+    fs_close(fd);
+    if (total <= 0) {
+        mk_console_puts("[shell] spawn: empty file\n");
+        return;
+    }
     mk_console_puts("[shell] spawn ");
-    mk_console_puts(arg);
+    mk_console_puts(path);
     mk_console_puts(" pid=");
+    long pid = mk_exec_image(g_exec_buf, (unsigned long)total,
+                             base_name(path));
+    if (pid < 0) {
+        cmd_error("spawn", pid);
+        return;
+    }
     mk_print_u((unsigned long)pid);
     mk_console_puts("\n");
 }

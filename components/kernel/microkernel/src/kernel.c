@@ -499,6 +499,8 @@ int task_spawn_elf(const unsigned char *elf, unsigned long size,
     if (pid > 0) {
         process_set_parent(pid, 0);
         ipc_grant(pid, MK_EP_CONSOLE);
+        ipc_grant(pid, MK_EP_VFS);
+        ipc_grant(pid, MK_EP_SERVICE);
         oa_kernel_wake(pid);
     }
     return pid;
@@ -529,6 +531,8 @@ int task_spawn_image(const char *name) {
             ipc_grant(pid, MK_EP_SERVICE);
         } else {
             ipc_grant(pid, MK_EP_CONSOLE);
+            ipc_grant(pid, MK_EP_VFS);
+            ipc_grant(pid, MK_EP_SERVICE);
         }
         oa_kernel_wake(pid);
     }

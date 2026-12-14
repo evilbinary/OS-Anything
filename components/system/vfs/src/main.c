@@ -14,9 +14,93 @@
 #include "runtime_user.h"
 #include "vfs.h"
 
+#define VFS_CLIENT_MAX 16
+
 static unsigned char g_vfs_arena[65536];
 static oa_runtime_t g_vfs_runtime;
 static oa_runtime_table_t g_vfs_caps;
+static int g_clients[VFS_CLIENT_MAX];
+static int g_client_count;
+
+static int text_eq(const char *a, const char *b, int n) {
+    for (int i = 0; i < n; i++) {
+        if (a[i] != b[i]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int task_alive(int pid) {
+    char buf[256];
+    long n = mk_task_info(buf, sizeof(buf));
+    if (n <= 0) {
+        return 0;
+    }
+    long i = 0;
+    while (i < n) {
+        long start = i;
+        while (i < n && buf[i] != '\n') {
+            i++;
+        }
+        long end = i;
+        if (i < n) {
+            i++;
+        }
+        if (end - start < 4 || !text_eq(buf + start, "pid=", 4)) {
+            continue;
+        }
+        long p = start + 4;
+        long value = 0;
+        while (p < end && buf[p] >= '0' && buf[p] <= '9') {
+            value = value * 10 + (buf[p] - '0');
+            p++;
+        }
+        if (value != pid) {
+            continue;
+        }
+        for (long k = p; k + 11 <= end; k++) {
+            if (text_eq(buf + k, " state=", 7)) {
+                return !text_eq(buf + k + 7, "dead", 4);
+            }
+        }
+        return 1;
+    }
+    return 0;
+}
+
+static void client_remember(int pid) {
+    if (pid <= 0) {
+        return;
+    }
+    for (int i = 0; i < g_client_count; i++) {
+        if (g_clients[i] == pid) {
+            return;
+        }
+    }
+    if (g_client_count < VFS_CLIENT_MAX) {
+        g_clients[g_client_count++] = pid;
+    }
+}
+
+static void client_reap(void) {
+    int i = 0;
+    while (i < g_client_count) {
+        int pid = g_clients[i];
+        if (pid > 0 && !task_alive(pid)) {
+            vfs_process_cleanup(pid);
+            mk_console_puts("[vfs] client gone pid=");
+            mk_print_u((unsigned long)pid);
+            mk_console_puts("\n");
+            for (int j = i; j + 1 < g_client_count; j++) {
+                g_clients[j] = g_clients[j + 1];
+            }
+            g_client_count--;
+        } else {
+            i++;
+        }
+    }
+}
 
 static void msg_get_path(const mk_msg_t *msg, int first, char *out, int max) {
     const unsigned char *src = (const unsigned char *)&msg->words[first];
@@ -163,6 +247,8 @@ static void op_unlink(mk_msg_t *msg) {
 }
 
 static void handle_request(mk_msg_t *msg) {
+    client_remember((int)msg->from);
+    client_reap();
     msg->code = 0;
     switch (msg->label) {
     case FS_IPC_OP_OPEN:

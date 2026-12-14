@@ -47,11 +47,16 @@ verify:
     ls /bin
     hello
     spawn hello
+    spawn leak
+    sleep 20
+    ls /
     services stop vfs
     services check vfs
     services start vfs
     sleep 200
     services check vfs
+    write /after.txt ok
+    cat /after.txt
   expect:
     - "[oa] microkernel: boot"
     - "[oa] mk smp mmu ok"
@@ -132,6 +137,12 @@ verify:
     - "[hello] spawned task running"
     - "[oa] microkernel: task hello pid="
     - "[hello] spawned task running"
+    - "[shell] spawn /bin/hello pid="
+    - "oa> spawn leak"
+    - "[shell] spawn /bin/leak pid="
+    - "[leak] exit with fd open"
+    - "oa> ls /"
+    - "[vfs] client gone pid="
     - "oa> services stop vfs"
     - "[shell] stop vfs ok"
     - "oa> services check vfs"
@@ -140,6 +151,10 @@ verify:
     - "[shell] start vfs pid="
     - "oa> services check vfs"
     - "[shell] vfs running v1"
+    - "oa> write /after.txt ok"
+    - "[shell] wrote 2 bytes"
+    - "oa> cat /after.txt"
+    - "ok"
 
 components:
   kernel: microkernel@0.1.0
@@ -175,7 +190,7 @@ policy:
 build:
   reproducible: true
   embed_all_users: true
-  user_apps: [console, clock, init, { id: vfs, component: system/vfs }, worker, service, hello, shell]
+  user_apps: [console, clock, init, { id: vfs, component: system/vfs }, worker, service, hello, leak, shell]
   user_files:
     - { path: bin/console, app: console }
     - { path: bin/clock, app: clock }
@@ -184,6 +199,7 @@ build:
     - { path: bin/worker, app: worker }
     - { path: bin/service, app: service }
     - { path: bin/hello, app: hello }
+    - { path: bin/leak, app: leak }
     - { path: bin/shell, app: shell }
 
 bindings:

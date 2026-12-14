@@ -26,6 +26,16 @@ methods:
     side_effects: irreversible
     errors: [OA_EINVAL]
 
+  - name: task_spawn_elf
+    summary: 从内存中的 ELF 镜像创建一个 EL0 任务并返回 PID；VFS spawn/exec 使用。
+    inputs:
+      - { name: elf, type: "const unsigned char *" }
+      - { name: size, type: u64 }
+      - { name: name, type: "const char *" }
+    output: pid
+    side_effects: irreversible
+    errors: [OA_EINVAL, OA_ENOMEM]
+
   - name: task_kill
     summary: 终止一个非当前、且不在运行的 EL0 任务，回收其 endpoint、aspace 和进程表项。
     inputs:

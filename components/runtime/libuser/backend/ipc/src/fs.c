@@ -38,7 +38,16 @@ static inline long fs_call(mk_msg_t *msg) {
     if (ep < 0) {
         return ep;
     }
-    return mk_ipc_call(ep, msg);
+    long rc = mk_ipc_call(ep, msg);
+    if (rc == MK_EPIPE || rc == MK_EINVAL) {
+        g_fs_iface.ops = 0;
+        g_fs_ep = 0;
+        ep = fs_endpoint();
+        if (ep > 0) {
+            rc = mk_ipc_call(ep, msg);
+        }
+    }
+    return rc;
 }
 
 static unsigned long fs_str_len(const char *s) {
