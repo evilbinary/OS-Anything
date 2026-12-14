@@ -8,22 +8,36 @@
 #ifndef OA_VM_H
 #define OA_VM_H
 
-#define OA_MAX_FRAMES 64
+#define OA_MAX_FRAMES 1024
 #define OA_NO_PAGE (-1)
 
 typedef struct {
+    unsigned long owner;
     int page;
     int last_used;
     int referenced;
 } oa_frame_t;
 
 typedef struct {
-    int n_pages;
+    unsigned long owner;
+    unsigned long vaddr;
+    int write;
+    int now;
+} oa_fault_t;
+
+typedef struct {
     int n_frames;
     oa_frame_t frames[OA_MAX_FRAMES];
 } oa_vm_t;
 
-void vm_init(oa_vm_t *vm, int n_pages, int n_frames);
-int  vm_access(oa_vm_t *vm, int page, int now);
+/* vm.paging.v1 ABI */
+void vm_init(int frames);
+int vm_handle_page_fault(oa_fault_t *fault);
+void vm_on_access(unsigned long owner, unsigned long vaddr, int now);
+void vm_release_frame(int frame);
+void vm_set_eviction(int enabled);
+
+/* Teaching/sim helper: returns 1 on hit, 0 on fault. */
+int paging_sim_access(int page, int now);
 
 #endif

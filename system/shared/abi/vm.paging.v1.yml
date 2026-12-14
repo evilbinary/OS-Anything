@@ -6,9 +6,9 @@
 apiVersion: osa/v0
 kind: Interface
 id: vm.paging.v1
-version: 1.0.0
+version: 1.1.0
 status: draft
-summary: 页面置换接口。处理缺页，并选择要换出的页。
+summary: 页面置换/页帧接口。处理缺页、记录访问，并可释放页帧。
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
@@ -19,6 +19,7 @@ types:
   fault:
     kind: struct
     fields:
+      - { name: owner, type: u64 }
       - { name: vaddr, type: u64 }
       - { name: write, type: i32 }
       - { name: now, type: i32 }
@@ -32,21 +33,42 @@ methods:
     side_effects: none
     invariants:
       - frames > 0
-  - name: handle_page_fault
-    summary: 处理一次缺页，返回装入的帧号。
+  - name: vm_handle_page_fault
+    summary: 处理一次缺页，按 owner+vaddr 选择/回收帧，返回帧号。
     inputs:
       - { name: fault, type: "fault*" }
     output: frame_id
     side_effects: none
     invariants:
-      - 返回的帧号在 [0, frames) 内
+      - owner 区分不同地址空间
+      - 返回的帧号在 [0, frames) 内；无可用帧且关闭换出时返回 -1
   - name: vm_on_access
-    summary: 记录一次访问，用于 LRU/Clock 等策略。
+    summary: 记录一次 owner 地址空间内 vaddr 的访问，用于 LRU/Clock。
     inputs:
+      - { name: owner, type: u64 }
       - { name: vaddr, type: u64 }
       - { name: now, type: i32 }
     output: void
     side_effects: none
+
+  - name: vm_release_frame
+    summary: 释放一个页帧，使其可以被后续缺页重新分配。
+    inputs:
+      - { name: frame, type: frame_id }
+    output: void
+    side_effects: none
+    invariants:
+      - frame 在 [0, frames) 内时幂等
+
+  - name: vm_set_eviction
+    summary: 打开/关闭换出；关闭后没有空闲帧时 vm_handle_page_fault 返回 -1。
+    inputs:
+      - { name: enabled, type: i32 }
+    output: void
+    side_effects: none
+    invariants:
+      - 默认开启
+      - 关闭时调用者负责在帧耗尽时返回 ENOMEM
 
 conformance:
   - paging/basic

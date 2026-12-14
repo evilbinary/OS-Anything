@@ -4,7 +4,7 @@
 
 ## 你要做什么
 
-只改 `src/vm.c` 的 `vm_access`：
+只改 `src/vm.c` 的 `map_page` / `paging_sim_access`：
 
 - 命中时更新 `last_used` / `referenced`；
 - 缺页时选一个帧换入；

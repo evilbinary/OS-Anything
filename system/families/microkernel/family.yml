@@ -38,6 +38,7 @@ interfaces:
   irq-controller: irq-controller.v1
   timer: timer.v1
   smp: smp.v1
+  paging: vm.paging.v1
   vfs: vfs.v1
   oafs: oafs.v1
   oafs2: oafs2.v1

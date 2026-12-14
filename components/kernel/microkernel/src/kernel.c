@@ -33,6 +33,7 @@
 #include "smp.h"
 #include "sched.h"
 #include "sched.h"
+#include "vm.h"
 
 #define OA_USER_STACK_TOP 0x48400000UL
 #define OA_MK_TIMER_HZ 100
@@ -41,6 +42,7 @@
 #define OA_MK_IPI 1
 #define OA_MK_UART_IRQ 33
 #define OA_SCHED_PIDS 64
+#define OA_MK_PAGING_FRAMES 1024
 
 extern char __kernel_end[];
 
@@ -101,6 +103,41 @@ void oa_kernel_event_rearm(int pid, unsigned long mask) {
 static oa_aspace_t g_idle_space;
 static volatile int g_smp_sched;
 static volatile unsigned long g_smp_user_sched;
+static void *g_page_pool[OA_MK_PAGING_FRAMES];
+
+void *oa_paging_alloc(unsigned long owner, unsigned long va, int write) {
+    oa_fault_t fault = {owner, va, write, (int)timer_ticks()};
+    int frame = vm_handle_page_fault(&fault);
+    if (frame < 0 || frame >= OA_MK_PAGING_FRAMES) {
+        return 0;
+    }
+    if (!g_page_pool[frame]) {
+        g_page_pool[frame] = pmm_alloc();
+        if (!g_page_pool[frame]) {
+            vm_release_frame(frame);
+            return 0;
+        }
+    }
+    return g_page_pool[frame];
+}
+
+int oa_paging_owns(const void *page) {
+    for (int i = 0; i < OA_MK_PAGING_FRAMES; i++) {
+        if (g_page_pool[i] == page) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+void oa_paging_release(void *page) {
+    for (int i = 0; i < OA_MK_PAGING_FRAMES; i++) {
+        if (g_page_pool[i] == page) {
+            vm_release_frame(i);
+            return;
+        }
+    }
+}
 
 static void mk_secondary_init(unsigned int cpu) {
     (void)cpu;
@@ -468,6 +505,8 @@ void kernel_main(const oa_boot_info_t *boot) {
         serial_puts("[oa] microkernel: idle aspace failed\n");
         cpu_halt();
     }
+    vm_init(OA_MK_PAGING_FRAMES);
+    vm_set_eviction(0);
     sched_reset_pid();
     if (runtime_kernel_init(&g_kernel_runtime, &g_kernel_caps) != OA_OK) {
         serial_puts("[oa] microkernel: kernel runtime init failed\n");

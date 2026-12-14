@@ -51,6 +51,29 @@ static oa_aspace_impl_t *g_free_spaces;
 static oa_aspace_impl_t *g_current[OA_ASPACE_CPUS];
 static oa_aspace_fill_t g_fill;
 
+extern void *oa_paging_alloc(unsigned long owner, unsigned long va, int write)
+    __attribute__((weak));
+extern int oa_paging_owns(const void *page) __attribute__((weak));
+extern void oa_paging_release(void *page) __attribute__((weak));
+
+static void *aspace_alloc_page(unsigned long owner, unsigned long va, int write) {
+    if (oa_paging_alloc) {
+        void *page = oa_paging_alloc(owner, va, write);
+        if (page) {
+            return page;
+        }
+    }
+    return pmm_alloc();
+}
+
+static void aspace_release_page(unsigned long pa) {
+    if (oa_paging_owns && oa_paging_release && oa_paging_owns((void *)pa)) {
+        oa_paging_release((void *)pa);
+        return;
+    }
+    pmm_release_page(pa);
+}
+
 static unsigned int aspace_cpu_slot(void) {
     unsigned int id = cpu_id();
     return id < OA_ASPACE_CPUS ? id : 0;
@@ -273,7 +296,7 @@ int aspace_handle_fault(oa_aspace_t space, unsigned long va) {
         if ((l3[page_index] & 1UL) != 0) {
             return -13;
         }
-        void *fresh = pmm_alloc();
+        void *fresh = aspace_alloc_page((unsigned long)target, va, 0);
         if (!fresh) {
             return -12;
         }
@@ -323,7 +346,7 @@ int aspace_handle_fault(oa_aspace_t space, unsigned long va) {
                 return 0;
             }
         }
-        void *fresh = pmm_alloc();
+        void *fresh = aspace_alloc_page((unsigned long)target, va, 1);
         if (!fresh) {
             return -12;
         }
@@ -348,7 +371,7 @@ int aspace_handle_fault(oa_aspace_t space, unsigned long va) {
     }
 
     unsigned long old = entry & 0x0000FFFFFFFFF000UL;
-    void *fresh = pmm_alloc();
+    void *fresh = aspace_alloc_page((unsigned long)target, va, 1);
     if (!fresh) {
         return -12;
     }
@@ -356,7 +379,7 @@ int aspace_handle_fault(oa_aspace_t space, unsigned long va) {
     l3[page_index] = (unsigned long)fresh | map_flags;
     __asm__ volatile("tlbi vmalle1" ::: "memory");
     cpu_barrier();
-    pmm_release_page(old);
+    aspace_release_page(old);
     return 0;
 }
 
@@ -391,13 +414,13 @@ int aspace_protect(oa_aspace_t space, unsigned long va, unsigned long size,
         unsigned long old = entry & 0x0000FFFFFFFFF000UL;
         unsigned long flags = page_flags(prot);
         if ((prot & OA_PROT_WRITE) && (entry & (1UL << 7))) {
-            void *fresh = pmm_alloc();
+            void *fresh = aspace_alloc_page((unsigned long)target, va + offset, 1);
             if (!fresh) {
                 return -12;
             }
             memcpy(fresh, (void *)old, 4096);
             l3[index] = (unsigned long)fresh | flags;
-            pmm_release_page(old);
+            aspace_release_page(old);
         } else {
             l3[index] = old | flags;
         }
@@ -479,7 +502,7 @@ int aspace_map(oa_aspace_t space, unsigned long va, unsigned long pa,
         unsigned long entry = l3[index];
         if ((entry & 1UL) != 0) {
             unsigned long old = entry & 0x0000FFFFFFFFF000UL;
-            pmm_release_page(old);
+            aspace_release_page(old);
         }
         mmap_set(target, index);
         target->mmap_prot[index] = OA_PROT_READ | OA_PROT_WRITE;
@@ -534,7 +557,7 @@ int aspace_unmap(oa_aspace_t space, unsigned long va, unsigned long size) {
         unsigned long entry = l3[index];
         if ((entry & 1UL) != 0) {
             unsigned long old = entry & 0x0000FFFFFFFFF000UL;
-            pmm_release_page(old);
+            aspace_release_page(old);
         }
         mmap_clear(target, index);
         target->mmap_prot[index] = 0;
@@ -592,7 +615,7 @@ static void release_region(unsigned long *l3) {
         if ((entry & 1UL) == 0) {
             continue;
         }
-        pmm_release_page(entry & 0x0000FFFFFFFFF000UL);
+        aspace_release_page(entry & 0x0000FFFFFFFFF000UL);
     }
 }
 

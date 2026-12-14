@@ -182,6 +182,7 @@ components:
   intc: gic-v2@0.1.0
   timer: timer@0.1.0
   smp: smp-arm64@0.1.0
+  paging: paging@0.1.0
   timerh: timer-arm-generic@0.1.0
   vfs-core: services/vfs@0.1.0
   oafs: oafs@0.1.0

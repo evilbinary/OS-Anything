@@ -69,15 +69,14 @@ int paging_sim(const char *workload, int seed, oa_paging_metrics_t *m) {
         return -1;
     }
 
-    oa_vm_t vm;
     *m = (oa_paging_metrics_t){0};
     m->accesses = w.accesses;
     m->pages = w.pages;
     m->frames = w.frames;
 
-    vm_init(&vm, w.pages, w.frames);
+    vm_init(w.frames);
     for (int i = 0; i < w.accesses; i++) {
-        if (vm_access(&vm, w.refs[i], i)) {
+        if (paging_sim_access(w.refs[i], i)) {
             m->hits++;
         } else {
             m->faults++;

@@ -33,6 +33,7 @@ requires:
   - mk.syscall.v1
   - timer.v1
   - smp.v1
+  - vm.paging.v1
   - ipc.v1
   - usercopy.v1
 
