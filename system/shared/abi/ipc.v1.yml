@@ -52,6 +52,16 @@ methods:
     output: long
     side_effects: external
 
+  - name: oa_ipc_revoke_endpoint
+    summary: 撤销所有任务对某个端点的 cap；服务停止/注销时使用，派生句柄随端点一起失效。
+    inputs:
+      - { name: ep, type: "oa_ipc_cap_t" }
+    output: long
+    side_effects: reversible
+    invariants:
+      - 只清除 cap，不销毁端点本身
+      - 已阻塞的调用在端点恢复后仍需重新获取 cap
+
 compatibility:
   abi: function-call
   languages: [c]

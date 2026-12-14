@@ -31,6 +31,7 @@ typedef struct {
                  unsigned int rights);
     int (*revoke)(void *ctx, int consumer, int endpoint,
                   unsigned int rights);
+    int (*revoke_endpoint)(void *ctx, int endpoint);
     int (*authorize)(void *ctx, int consumer, const char *interface_id,
                      unsigned int rights);
     int (*kill)(void *ctx, int pid);

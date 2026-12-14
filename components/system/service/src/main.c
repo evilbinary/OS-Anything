@@ -40,6 +40,12 @@ static int mk_revoke_hook(void *ctx, int consumer, int endpoint,
     return rc < 0 ? (int)rc : 0;
 }
 
+static int mk_revoke_endpoint_hook(void *ctx, int endpoint) {
+    (void)ctx;
+    long rc = mk_cap_revoke_endpoint(endpoint);
+    return rc < 0 ? (int)rc : 0;
+}
+
 static int mk_kill_hook(void *ctx, int pid) {
     (void)ctx;
     long rc = mk_kill(pid);
@@ -140,6 +146,7 @@ int main(void) {
         .endpoint_owner = mk_endpoint_owner_hook,
         .grant = mk_grant_hook,
         .revoke = mk_revoke_hook,
+        .revoke_endpoint = mk_revoke_endpoint_hook,
         .authorize = mk_authorize_hook,
         .kill = mk_kill_hook,
         .spawn = mk_spawn_hook,

@@ -58,6 +58,7 @@ void mk_clock_set_endpoint(int ep);
 
 long mk_cap_grant(int target_pid, int ep, unsigned int rights);
 long mk_cap_revoke(int target_pid, int ep);
+long mk_cap_revoke_endpoint(int ep);
 long mk_endpoint_owner(int ep);
 
 #endif

@@ -292,6 +292,10 @@ long mk_cap_revoke(int target_pid, int ep) {
                        0, 0, 0, 0);
 }
 
+long mk_cap_revoke_endpoint(int ep) {
+    return mk_syscall6(MK_SYS_CAP_REVOKE_EP, (long)ep, 0, 0, 0, 0, 0);
+}
+
 long mk_endpoint_owner(int ep) {
     return mk_syscall6(MK_SYS_EP_OWNER, (long)ep, 0, 0, 0, 0, 0);
 }

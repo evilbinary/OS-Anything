@@ -105,6 +105,9 @@ static void revoke_grants(service_server_t *srv, int endpoint) {
         grant->endpoint = 0;
         grant->rights = 0;
     }
+    if (srv->hooks.revoke_endpoint) {
+        (void)srv->hooks.revoke_endpoint(srv->hooks.ctx, endpoint);
+    }
 }
 
 static int record_grant(service_server_t *srv, int consumer, int endpoint,

@@ -53,6 +53,7 @@ static void get_id(const service_msg_t *msg, int first, char *out,
 static int g_ep_owner[8];
 static int g_grant_count;
 static int g_revoke_count;
+static int g_revoke_ep_count;
 static int g_allow = 1;
 
 static int hook_owner(void *ctx, int endpoint) {
@@ -89,6 +90,13 @@ static int hook_revoke(void *ctx, int consumer, int endpoint,
     (void)endpoint;
     (void)rights;
     g_revoke_count++;
+    return 0;
+}
+
+static int hook_revoke_endpoint(void *ctx, int endpoint) {
+    (void)ctx;
+    (void)endpoint;
+    g_revoke_ep_count++;
     return 0;
 }
 
@@ -231,6 +239,7 @@ static void test_server(void) {
         .endpoint_owner = hook_owner,
         .grant = hook_grant,
         .revoke = hook_revoke,
+        .revoke_endpoint = hook_revoke_endpoint,
         .authorize = hook_authorize,
         .ctx = 0,
     };
@@ -240,6 +249,7 @@ static void test_server(void) {
     g_ep_owner[1] = 10;
     g_grant_count = 0;
     g_revoke_count = 0;
+    g_revoke_ep_count = 0;
 
     service_msg_t msg;
     memset(&msg, 0, sizeof(msg));
@@ -315,6 +325,7 @@ static void test_server(void) {
     msg.words[0] = 0;
     CHECK(service_server_dispatch(&srv, &msg) == -2);
     CHECK(g_revoke_count == 1);
+    CHECK(g_revoke_ep_count == 1);
 
     /* revoke via wire removes interface and revokes grants */
     g_ep_owner[2] = 10;
@@ -339,6 +350,7 @@ static void test_server(void) {
     put_id(&msg, 0, "console");
     CHECK(service_server_dispatch(&srv, &msg) == 0);
     CHECK(g_revoke_count == 2);
+    CHECK(g_revoke_ep_count == 2);
 }
 
 int main(void) {
