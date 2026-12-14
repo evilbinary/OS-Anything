@@ -11,34 +11,11 @@
 
 ## 3. 一条复现命令
 
-> 状态：示例 profile 待补。当前可用 `raspi5-qemu` 平台（baremetal boot）；`qemu-virt` 是 UEFI 平台，需要另外的 boot 适配。
-
-目标 profile 建议放在 `profiles/basic-os-qemu/system.yml`：
-
-```yaml
-family: baremetal@0.1
-target: qemu
-platform: raspi5-qemu
-toolchain: aarch64-none-elf
-
-components:
-  kernel: kernel@0.1.0
-  cpu: cpu-arm64@0.1.0
-  serial: uart-pl011@0.1.0
-  pmm: pmm@0.1.0
-  mmu: mmu-arm64@0.1.0
-  exception: exception-arm64@0.1.0
-  irq: irq@0.1.0
-  intc: gic-v2@0.1.0
-  timer: timer@0.1.0
-  timerh: timer-arm-generic@0.1.0
-```
-
-运行：
-
 ```bash
 osa run --system basic-os-qemu
 ```
+
+profile 在 `profiles/basic-os-qemu/system.yml`。它使用 `raspi5-qemu` 平台（baremetal `boot-arm64-virt`）；`qemu-virt` 是 UEFI 平台，需要另外的 boot 适配。
 
 ## 4. 预期输出
 

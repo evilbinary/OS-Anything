@@ -1,0 +1,49 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-14
+
+apiVersion: osa/v0
+kind: System
+metadata:
+  name: basic-os-qemu
+  version: 0.1.0
+  channel: edge
+  description: "最小 baremetal OS：通用 kernel + PL011 + PMM + MMU + GICv2 + ARM generic timer。"
+  author: "evilbinary <rootntsd@gmail.com>"
+  license: Apache-2.0
+
+family: baremetal@0.1
+target: qemu
+platform: raspi5-qemu
+toolchain: aarch64-none-elf
+
+verify:
+  kind: image
+  timeout: 30
+  expect:
+    - "[oa] kernel"
+    - "[oa] irq ready"
+    - "[oa] pmm ok"
+    - "[oa] pmm alloc ok"
+    - "[oa] mmu ok"
+    - "[oa] timer irq 4 Hz"
+    - "[oa] tick 4"
+
+components:
+  kernel: kernel@0.1.0
+  cpu: cpu@0.1.0
+  serial: uart-pl011@0.1.0
+  pmm: pmm@0.1.0
+  mmu: mmu-arm64@0.1.0
+  exception: exception-arm64@0.1.0
+  irq: irq@0.1.0
+  intc: gic-v2@0.1.0
+  timer: timer@0.1.0
+  timerh: timer-arm-generic@0.1.0
+
+policy:
+  network: deny
+
+build:
+  reproducible: true

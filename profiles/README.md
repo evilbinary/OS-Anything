@@ -32,6 +32,7 @@ policy:
 
 当前 profile：
 
+- `basic-os-qemu`：baremetal + aarch64-none-elf，平台 `raspi5-qemu`，组件 `kernel` + `cpu` + `uart-pl011` + `pmm` + `mmu-arm64` + `exception-arm64` + `irq` + `gic-v2` + `timer` + `timer-arm-generic`；QEMU 最小内核闭环
 - `learning-os`：sim + native/mainstream，组件 `sched` + `paging`
 - `learning-os-rust`：sim + rust，组件 `sched-rust` + `paging-rust`
 - `learning-os-qemu`：unikernel + native，组件 `unikernel` + `sched` + `paging` + `runtime-core` + `cap`，`user_apps: [args, echo, vfs-demo, fs-api-demo]`（带 argv），目标 qemu；`fs-api-demo` 用 direct `fs.v1` 复用 `services/vfs`

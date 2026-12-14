@@ -1,0 +1,38 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-14
+
+apiVersion: osa/v0
+kind: Component
+id: hello-service
+role: service
+version: 0.1.0
+status: experimental
+description: "最小示例组件：实现 hello.v1，带 host test，用于组件开发教学。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [host, qemu]
+toolchains: [native, aarch64-none-elf]
+
+provides: [hello.v1]
+requires: []
+
+architectures: [x86_64, arm64]
+
+tests:
+  - id: hello-unit
+    source: tests/test_hello.c
+    sources:
+      - src/hello_service.c
+    include:
+      - include
+    timeout: 30
+
+implementations:
+  default:
+    source: src/hello_service.c
+    description: hello.v1 参考实现
+    user:
+      include: [include]

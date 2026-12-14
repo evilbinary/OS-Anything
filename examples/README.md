@@ -18,7 +18,7 @@
 |---|---|---|---|
 | 04 | [compose-learning-os](04-compose-learning-os/README.md) | `sched + paging → learning-os` | 文档 |
 | 05 | [compare-c-rust](05-compare-c-rust/README.md) | 同一个 `sched.v1` 的 C / Rust 实现对比 | 文档 |
-| 06 | [basic-os](06-basic-os/README.md) | 用 `components/kernel/kernel` 拼一个最小 OS | 待补 profile |
+| 06 | [basic-os](06-basic-os/README.md) | 用 `components/kernel/kernel` 拼一个最小 OS | 已实现 |
 
 ### 产品与平台
 
@@ -40,7 +40,7 @@
 
 | # | 示例 | 演示什么 | 状态 |
 |---|---|---|---|
-| 13 | [new-component](13-new-component/README.md) | 从零写组件 + 接口 + host test | 待补示例 |
+| 13 | [new-component](13-new-component/README.md) | 从零写组件 + 接口 + host test | 已实现 |
 | 14 | [binding-generator](14-binding-generator/README.md) | B′：YAML 生成 dispatch / codec / client | 文档 |
 | 15 | [service-capability](15-service-capability/README.md) | cap rights、grant/revoke、服务停止/重启 | 文档 |
 

@@ -1,0 +1,31 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-14
+
+apiVersion: osa/v0
+kind: Interface
+id: hello.v1
+version: 1.0.0
+status: draft
+summary: 最小示例接口。用于演示 component.yml、provides/requires、源码和 host test 的最小组合。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+methods:
+  - name: hello_format
+    summary: 把示例问候语写入调用者缓冲区。
+    inputs:
+      - { name: buf, type: "char*" }
+      - { name: len, type: u64 }
+    output: i32
+    side_effects: none
+    invariants:
+      - buf 非 NULL
+      - len >= 1
+      - 返回值是写入的字节数，不含结尾 NUL
+    errors: [OA_EINVAL]
+
+compatibility:
+  abi: function-call
+  languages: [c]

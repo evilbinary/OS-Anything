@@ -11,24 +11,25 @@
 
 ## 3. 一条复现命令
 
-> 状态：示例组件待补。下面是最小步骤，最终会落到 `examples/13-new-component/hello-service/`。
+示例组件在 `components/examples/hello-service/`，提供 `hello.v1`：
 
 ```bash
-# 1. 以现有组件为模板
-cp -r components/core/sched out/examples/13-new-component
-
-# 2. 改 component.yml：id、description、provides、tests
-# 3. 实现 src/*.c，保持接口签名
-# 4. 声明 host test
-osa validate out/examples/13-new-component/component.yml
-osa test --component <new-id>
+osa validate components/examples/hello-service/component.yml
+osa validate system/shared/abi/hello.v1.yml
+osa test --component hello-service
+osa interfaces | grep hello
 ```
 
 ## 4. 预期输出
 
-- `osa validate`：`valid Component`
-- `osa test`：新增的 `*-unit` suite 通过
-- 系统 profile 引用新组件后，`osa plan` 能解析 `provides/requires`
+```text
+valid Component: components/examples/hello-service/component.yml
+valid Interface: system/shared/abi/hello.v1.yml
+hello-service/hello-unit  ok
+hello.v1
+```
+
+host test 会覆盖正常写入、缓冲区截断和 `OA_EINVAL`。
 
 ## 5. 对应 ABI / 组件 / binding
 

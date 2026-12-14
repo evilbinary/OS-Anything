@@ -356,6 +356,7 @@ osa compare out/learning-os/0.1.0/host/sim out/learning-os-rust/0.1.0/host/sim \
 
 ## 文档
 
+- [示例总览](examples/README.md)
 - [产品 → OS 示例](examples/07-product-to-os/README.md)
 - [DTS/DTB → OS 示例](examples/08-dts-to-os/README.md)
 - [架构](docs/ARCHITECTURE.md)
