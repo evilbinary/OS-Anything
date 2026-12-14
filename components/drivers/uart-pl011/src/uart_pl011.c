@@ -34,27 +34,31 @@ int serial_init_with_base(unsigned long base, unsigned long clock) {
 int serial_init(void) {
     uart = (volatile unsigned int *)g_uart_base;
     unsigned long clock = g_uart_clock;
-    unsigned int ibrd = 13;
-    unsigned int fbrd = 37;
+
+    uart[UART_CR / 4] = 0;
     if (clock) {
         unsigned long div = 16UL * 115200UL;
-        ibrd = (unsigned int)(clock / div);
+        unsigned int ibrd = (unsigned int)(clock / div);
         unsigned long rem = clock % div;
-        fbrd = (unsigned int)((rem * 64UL + div / 2UL) / div);
+        unsigned int fbrd =
+            (unsigned int)((rem * 64UL + div / 2UL) / div);
         if (fbrd > 63U) {
             fbrd = 63U;
         }
+        uart[UART_IBRD / 4] = ibrd;
+        uart[UART_FBRD / 4] = fbrd;
     }
-
-    uart[UART_CR / 4] = 0;
-    uart[UART_IBRD / 4] = ibrd;
-    uart[UART_FBRD / 4] = fbrd;
     uart[UART_LCR_H / 4] = 0x70;
     uart[UART_CR / 4] = 0x301;
     return 0;
 }
 
 void serial_putc(char c) {
+    if (c == '\n') {
+        while (uart[UART_FR / 4] & UART_FR_TXFF) {
+        }
+        uart[UART_DR / 4] = '\r';
+    }
     while (uart[UART_FR / 4] & UART_FR_TXFF) {
     }
     uart[UART_DR / 4] = (unsigned int)(unsigned char)c;

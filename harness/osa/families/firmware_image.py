@@ -894,8 +894,25 @@ def build(
         expect = (system.get("verify") or {}).get("expect") or []
         load_cfg = system.get("load") or {}
         if load_cfg.get("kind") == "rpi-firmware":
-            load_file = str(load_cfg.get("file") or "kernel_2712.img")
-            shutil.copyfile(bin_path, image_dir / load_file)
+            load_file = str(load_cfg.get("file") or "kernel8.img")
+            load_path = image_dir / load_file
+            if objcopy:
+                proc = subprocess.run(
+                    [objcopy, "-O", "binary", str(elf), str(load_path)],
+                    cwd=out_dir,
+                    capture_output=True,
+                    text=True,
+                    env=env,
+                )
+                log.append("$ " + " ".join(
+                    [objcopy, "-O", "binary", str(elf), str(load_path)]))
+                log.append((proc.stdout or "") + (proc.stderr or ""))
+                log_path.write_text("\n".join(log), encoding="utf-8")
+                if proc.returncode != 0:
+                    return _error("Raspberry Pi kernel image objcopy failed",
+                                  log_path=str(log_path))
+            else:
+                shutil.copyfile(bin_path, load_path)
             manifest["load"] = {
                 "interface": "rpi-firmware",
                 "address": str(load_cfg.get("address") or "0x200000"),
@@ -910,6 +927,7 @@ def build(
                 "  config.txt:",
                 "    arm_64bit=1",
                 f"    kernel={load_file}",
+                f"    kernel_address={load_cfg.get('address') or '0x80000'}",
                 "    enable_uart=1",
                 "    uart_2ndstage=1",
                 "",

@@ -197,7 +197,7 @@ static const oa_mem_region_t g_rpi5_mmu_regions[] = {
 
 int oa_board_init(void) {
     serial_puts("[oa] rpi5 bcm2712 bring-up\n");
-    serial_puts("[oa] uart 0x107d001000 9216000 8n1\n");
+    serial_puts("[oa] uart 0x107d001000 firmware baud 8n1\n");
     serial_puts("[oa] gic 0x107fff9000 cntp irq 14\n");
     return 0;
 }
@@ -273,7 +273,8 @@ void boot_main(void) {
     info.memmap.regions = g_memmap;
     info.memmap.count = count;
     info.uart_base = BCM2712_UART_BASE;
-    info.uart_clock = BCM2712_UART_CLOCK;
+    /* Keep the firmware-programmed PL011 divisors. */
+    info.uart_clock = 0;
     info.gicd_base = BCM2712_GICD_BASE;
     info.gicc_base = BCM2712_GICC_BASE;
     info.timer_irq = BCM2712_CNTP_IRQ;

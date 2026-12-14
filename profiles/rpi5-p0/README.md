@@ -29,6 +29,7 @@ cp out/rpi5-p0/0.1.0/metal/image/kernel8.img .
 ```ini
 arm_64bit=1
 kernel=kernel8.img
+kernel_address=0x80000
 enable_uart=1
 uart_2ndstage=1
 ```

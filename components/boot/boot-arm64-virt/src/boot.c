@@ -61,7 +61,7 @@ void boot_main(void) {
     info.memmap.regions = g_memmap;
     info.memmap.count = count;
     info.uart_base = 0x09000000UL;
-    info.uart_clock = 0;
+    info.uart_clock = 24000000UL;
     info.gicd_base = 0x08000000UL;
     info.gicc_base = 0x08010000UL;
     info.timer_irq = 30;
