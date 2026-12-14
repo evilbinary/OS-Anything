@@ -33,6 +33,17 @@ class BindingTests(unittest.TestCase):
         text = bindings.generate_codec(doc)
         self.assertEqual(target.read_text(encoding="utf-8"), text)
 
+    def test_fs_client_is_generated(self) -> None:
+        spec = ROOT / "system/shared/bindings/fs.ipc.yml"
+        target = (
+            ROOT
+            / "components/runtime/libuser/backend/ipc/include/"
+            "fs_ipc_client.generated.h"
+        )
+        doc = bindings.load_binding(spec)
+        text = bindings.generate_client(doc)
+        self.assertEqual(target.read_text(encoding="utf-8"), text)
+
     def test_all_bindings_load(self) -> None:
         for path in sorted((ROOT / "system/shared/bindings").glob("*.yml")):
             with self.subTest(path=path.name):
@@ -114,8 +125,9 @@ operations:
 
     def test_ipc_bytes_client(self) -> None:
         code = bindings.generate_client(self._load("fs.ipc.yml"))
-        self.assertIn("fs_ipc_put_bytes(msg, 2", code)
-        self.assertIn("fs_ipc_put_string(msg, 1, path, 40UL)", code)
+        self.assertIn('#include "fs_ipc_wire.generated.h"', code)
+        self.assertIn("fs_ipc_encode_write(&msg, fd, want,", code)
+        self.assertIn("fs_ipc_encode_open(&msg, flags, abs)", code)
 
     def test_syscall_client(self) -> None:
         code = bindings.generate_client(self._load("ping.syscall.yml"))

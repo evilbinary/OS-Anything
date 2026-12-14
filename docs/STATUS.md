@@ -76,7 +76,7 @@
 | 一键镜像 | `osa run --system raspi5-qemu` | compose --build + QEMU：84/84 串口断言 |
 | SMP boot / IPI / timer / lock | QEMU `-smp 2` | CPU1 PSCI 启动 + MMU、独立栈、GIC CPU 接口、SGI/IPI、独立 CNTP/PPI 30 定时器、spinlock 互斥计数、per-CPU `current`/`aspace`/`cpu_id`/`getcpu`、SVC/IRQ/缺页递归 BKL、affinity 后台作业在 CPU1 运行；普通进程默认 CPU0 |
 | 进程调度组件 | kernel-posix / microkernel | `sched.v1` 新增 `sched_pick_pid`：内核提供当前 CPU 可运行 PID 列表，组件按 CPU 独立轮转；timer/IPI/exit/yield 统一走该策略 |
-| B′ binding 生成 | `python -m osa.bindings ... --check` | 同一份 `fs.ipc` wire 注解生成 server dispatch、string/bytes 编解码器和 C client；`fs.c` 与 `system/vfs` 共用 codec；`rpc`/`wasm`、Rust 语言/toolchain 预留；host test 防漂移 |
+| B′ binding 生成 | `python -m osa.bindings ... --check` | 同一份 `fs.ipc` wire 注解生成 server dispatch、string/bytes 编解码器和完整 `fs_*` client；`policy:` 驱动路径归一化与分块传输，`fs.c` 只保留 cwd/transport；`rpc`/`wasm`、Rust 语言/toolchain 预留；host test 防漂移 |
 | 全仓库回归 | `osa run --all` | 175/175 契约，6/6 host/qemu 系统；metal 目标跳过 |
 | 宿主单元测试 | `osa test` | 4/4：libuser core、libuser IPC fs、service-core、harness unit |
 | 组件 ABI 验证 | `osa verify-component pmm` | `pmm.v1/abi` 5/5 + 镜像 84/84 |

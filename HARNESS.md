@@ -148,11 +148,16 @@ PYTHONPATH=harness python -m osa.bindings \
 PYTHONPATH=harness python -m osa.bindings \
   system/shared/bindings/fs.ipc.yml --kind codec \
   --check components/runtime/libuser/backend/ipc/include/fs_ipc_wire.generated.h
+PYTHONPATH=harness python -m osa.bindings \
+  system/shared/bindings/fs.ipc.yml --kind client \
+  --check components/runtime/libuser/backend/ipc/include/fs_ipc_client.generated.h
 ```
 
 生成器从 `system/shared/bindings/*.yml` 的 opcode/handler 声明生成 server
 dispatch table，并从同一份 wire 注解生成 string/bytes 请求编解码器；`fs.c`
-和 `system/vfs` 都使用生成的 codec，不再手写 message 布局。C 的
+和 `system/vfs` 都使用生成的 codec，不再手写 message 布局。`policy:` 块进一步
+声明 transport、路径归一化与分块大小，生成的 `fs_open/read/write/...` 直接提供
+公共 API，`fs.c` 只保留 cwd、transport 和 ops adapter。C 的
 `direct`/`ipc`/`syscall` client stub 已支持，Rust 和 `rpc`/`wasm` 等 mode
 预留；host test 检查生成文件没有漂移。
 

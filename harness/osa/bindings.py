@@ -110,6 +110,10 @@ def _c_type(arg: dict) -> str:
     return "long"
 
 
+def _decl(ctype: str, name: str) -> str:
+    return f"{ctype}{'' if ctype.endswith('*') else ' '}{name}"
+
+
 def _arg_params(op: dict) -> list[str]:
     params = []
     for arg in op.get("args") or []:
@@ -119,7 +123,7 @@ def _arg_params(op: dict) -> list[str]:
         elif kind in BUFFER_TYPES:
             params.append(f"const void *{arg['name']}")
         else:
-            params.append(f"{_c_type(arg)} {arg['name']}")
+            params.append(_decl(_c_type(arg), arg["name"]))
     return params
 
 
@@ -232,6 +236,8 @@ def _validate_operation(doc: dict, op: dict) -> None:
             raise BindingError(
                 f"{binding} operation {op_name}: non-scalar result is reserved"
             )
+    if "client" in op:
+        _validate_client(doc, op)
 
 
 def load_binding(path: Path) -> dict:
@@ -418,11 +424,301 @@ def _encode_args(doc: dict, op: dict, indent: str = "    ") -> list[str]:
     return lines
 
 
-def _has_wire_args(op: dict) -> bool:
-    return any(
-        arg["type"] in STRING_TYPES + BUFFER_TYPES
+CLIENT_RESULT_KINDS = ("word", "status", "fields", "read", "write", "dirent")
+
+
+def _extra_params(cfg: dict) -> dict:
+    extras: dict[str, dict] = {}
+    for item in cfg.get("extra_params") or []:
+        if not isinstance(item, dict):
+            raise BindingError("client extra_params must be mappings")
+        name = _identifier(item.get("name"), "client extra param")
+        if not item.get("c_type"):
+            raise BindingError(f"client extra param {name} needs c_type")
+        if name in extras:
+            raise BindingError(f"duplicate client extra param {name}")
+        extras[name] = item
+    return extras
+
+
+def _validate_client(doc: dict, op: dict) -> None:
+    cfg = op.get("client")
+    if not isinstance(cfg, dict):
+        raise BindingError(f"operation {op['name']} client must be a mapping")
+    _identifier(cfg.get("name"), f"operation {op['name']} client name")
+    policy = doc.get("policy")
+    if not isinstance(policy, dict):
+        raise BindingError(f"operation {op['name']} client needs policy")
+    for key in ("transport", "normalize", "invalid"):
+        if not policy.get(key):
+            raise BindingError(f"policy missing {key}")
+    wire = {arg["name"]: arg for arg in op.get("args") or []}
+    extras = _extra_params(cfg)
+    params = cfg.get("params")
+    if params:
+        names = [_identifier(name, "client param") for name in params]
+        for name in wire:
+            if name not in names:
+                raise BindingError(
+                    f"operation {op['name']} client params missing {name}"
+                )
+        for name in names:
+            if name not in wire and name not in extras:
+                raise BindingError(
+                    f"operation {op['name']} client param {name} unknown"
+                )
+    path = cfg.get("path")
+    if path:
+        if path.get("arg") not in wire:
+            raise BindingError(
+                f"operation {op['name']} client path arg unknown"
+            )
+        if path.get("fits", True) and not policy.get("fits"):
+            raise BindingError(
+                f"operation {op['name']} client path needs policy fits"
+            )
+    result = cfg.get("result") or {}
+    kind = result.get("kind")
+    if kind not in CLIENT_RESULT_KINDS:
+        raise BindingError(
+            f"operation {op['name']} client result kind {kind}"
+        )
+    if kind == "word":
+        _word(result.get("word", 0), f"operation {op['name']} client result")
+    elif kind == "fields":
+        out = result.get("out")
+        if out not in extras:
+            raise BindingError(
+                f"operation {op['name']} client fields out unknown"
+            )
+        fields = result.get("fields") or []
+        if not fields:
+            raise BindingError(
+                f"operation {op['name']} client fields empty"
+            )
+        for field in fields:
+            _identifier(field.get("name"), "client field")
+            _word(field.get("word"), "client field")
+            if not field.get("c_type"):
+                raise BindingError("client field needs c_type")
+    elif kind == "dirent":
+        if result.get("out") not in extras:
+            raise BindingError(
+                f"operation {op['name']} client dirent out unknown"
+            )
+        for key in ("type_word", "len_word", "name_word"):
+            _word(result.get(key), f"operation {op['name']} client {key}")
+        if not result.get("name_max"):
+            raise BindingError("client dirent needs name_max")
+    elif kind == "read":
+        if result.get("buffer") not in extras:
+            raise BindingError("client read buffer unknown")
+        if result.get("length") not in wire:
+            raise BindingError("client read length unknown")
+        if int(result.get("chunk", 0)) <= 0:
+            raise BindingError("client read chunk must be positive")
+        _word(result.get("reply_len_word"), "client read reply_len_word")
+        _word(result.get("reply_data_word"), "client read reply_data_word")
+    elif kind == "write":
+        data = wire.get(result.get("data"))
+        if not data or data["type"] not in BUFFER_TYPES:
+            raise BindingError("client write data must be a bytes arg")
+        if result.get("length") not in wire:
+            raise BindingError("client write length unknown")
+        if int(result.get("chunk", 0)) <= 0:
+            raise BindingError("client write chunk must be positive")
+        _word(result.get("reply_len_word"), "client write reply_len_word")
+
+
+def _client_params(doc: dict, op: dict) -> tuple[list[str], dict]:
+    cfg = op["client"]
+    wire = {arg["name"]: arg for arg in op.get("args") or []}
+    extras = _extra_params(cfg)
+    names = list(cfg.get("params") or [])
+    if not names:
+        for arg in op.get("args") or []:
+            names.append(arg["name"])
+            for extra in extras.values():
+                if extra.get("after") == arg["name"]:
+                    names.append(extra["name"])
+        names += [name for name in extras if name not in names]
+    parts = []
+    for name in names:
+        if name in wire:
+            parts.append(_decl(_c_type(wire[name]), name))
+        else:
+            parts.append(_decl(extras[name]["c_type"], name))
+    return parts, extras
+
+
+def _encode_call(doc: dict, op: dict, overrides: dict[str, str]) -> str:
+    prefix = _prefix(doc)
+    args = [
+        overrides.get(arg["name"], arg["name"])
         for arg in op.get("args") or []
-    )
+    ]
+    extra = "".join(f", {arg}" for arg in args)
+    return f"{prefix}_encode_{op['name']}(&msg{extra})"
+
+
+def _emit_result(doc: dict, op: dict, result: dict) -> list[str]:
+    kind = result.get("kind")
+    lines: list[str] = []
+    if kind == "status":
+        lines.append("    return (long)msg.code;")
+        return lines
+    lines.append("    if (msg.code < 0) {")
+    lines.append("        return (long)msg.code;")
+    lines.append("    }")
+    if kind == "word":
+        lines.append(f"    return (long)msg.words[{int(result.get('word', 0))}];")
+    elif kind == "fields":
+        out = result["out"]
+        for field in result["fields"]:
+            lines.append(
+                f"    {out}->{field['name']} = "
+                f"({field['c_type']})msg.words[{int(field['word'])}];"
+            )
+        lines.append("    return 0;")
+    elif kind == "dirent":
+        out = result["out"]
+        lines.append(
+            f"    {out}->type = (int)msg.words[{int(result['type_word'])}];"
+        )
+        lines.append(f"    if ({out}->type == 0) {{")
+        lines.append("        return 0;")
+        lines.append("    }")
+        lines.append(
+            f"    unsigned long n = msg.words[{int(result['len_word'])}];"
+        )
+        lines.append(f"    if (n > {result['name_max']}) {{")
+        lines.append(f"        n = {result['name_max']};")
+        lines.append("    }")
+        lines.append(
+            f"    memcpy({out}->name, &msg.words[{int(result['name_word'])}], n);"
+        )
+        lines.append(f"    {out}->name[n] = 0;")
+        lines.append("    return 1;")
+    return lines
+
+
+def _emit_transfer(doc: dict, op: dict, result: dict,
+                   overrides: dict[str, str]) -> list[str]:
+    policy = doc["policy"]
+    transport = policy["transport"]
+    kind = result["kind"]
+    length = result["length"]
+    chunk = int(result["chunk"])
+    len_word = int(result["reply_len_word"])
+    lines = [
+        "    unsigned long total = 0;",
+        f"    while (total < {length}) {{",
+        f"        unsigned long want = {length} - total;",
+        f"        if (want > {chunk}) {{",
+        f"            want = {chunk};",
+        "        }",
+        "        mk_msg_t msg;",
+    ]
+    call_overrides = dict(overrides)
+    call_overrides[length] = "want"
+    if kind == "write":
+        call_overrides[result["data"]] = (
+            f"(const unsigned char *){result['data']} + total"
+        )
+    lines.append(f"        {_encode_call(doc, op, call_overrides)};")
+    lines.append(f"        long rc = {transport}(&msg);")
+    lines.append("        if (rc < 0) {")
+    lines.append("            return total ? (long)total : rc;")
+    lines.append("        }")
+    lines.append("        if (msg.code < 0) {")
+    lines.append("            return total ? (long)total : (long)msg.code;")
+    lines.append("        }")
+    lines.append(f"        unsigned long n = msg.words[{len_word}];")
+    lines.append("        if (n == 0) {")
+    lines.append("            break;")
+    lines.append("        }")
+    lines.append("        if (n > want) {")
+    lines.append("            n = want;")
+    lines.append("        }")
+    if kind == "read":
+        lines.append(
+            f"        memcpy((unsigned char *){result['buffer']} + total,"
+        )
+        lines.append(
+            f"               &msg.words[{int(result['reply_data_word'])}], n);"
+        )
+    lines.append("        total += n;")
+    lines.append("        if (n < want) {")
+    lines.append("            break;")
+    lines.append("        }")
+    lines.append("    }")
+    lines.append("    return (long)total;")
+    return lines
+
+
+def _emit_client_function(doc: dict, op: dict) -> list[str]:
+    cfg = op["client"]
+    policy = doc["policy"]
+    params, extras = _client_params(doc, op)
+    lines = [
+        f"long {cfg['name']}({', '.join(params) if params else 'void'}) {{"
+    ]
+    for extra in extras.values():
+        if extra.get("check"):
+            lines.append(f"    if (!{extra['name']}) {{")
+            lines.append(f"        return {policy['invalid']};")
+            lines.append("    }")
+    overrides: dict[str, str] = {}
+    path = cfg.get("path")
+    if path:
+        wire = {arg["name"]: arg for arg in op.get("args") or []}
+        word = int(wire[path["arg"]]["word"])
+        fits = ""
+        if path.get("fits", True):
+            fits = f" || !{policy['fits']}(abs, {word})"
+        lines.append(f"    char abs[{policy.get('path_size', 'FS_PATH_MAX')}];")
+        lines.append(
+            f"    if ({policy['normalize']}({path['arg']}, abs, sizeof(abs))"
+            f" != 0{fits}) {{"
+        )
+        lines.append(f"        return {policy['invalid']};")
+        lines.append("    }")
+        overrides[path["arg"]] = "abs"
+    result = cfg.get("result") or {}
+    if result.get("kind") in ("read", "write"):
+        lines += _emit_transfer(doc, op, result, overrides)
+        lines.append("}")
+        lines.append("")
+        return lines
+    lines.append("    mk_msg_t msg;")
+    lines.append(f"    {_encode_call(doc, op, overrides)};")
+    lines.append(f"    long rc = {policy['transport']}(&msg);")
+    lines.append("    if (rc < 0) {")
+    lines.append("        return rc;")
+    lines.append("    }")
+    lines += _emit_result(doc, op, result)
+    lines.append("}")
+    lines.append("")
+    return lines
+
+
+def generate_policy_client(doc: dict) -> str:
+    if doc.get("binding") != "ipc":
+        raise BindingError("policy client generation requires binding: ipc")
+    if not isinstance(doc.get("policy"), dict):
+        raise BindingError("policy client generation requires policy")
+    lines = _preamble(doc)
+    wire_header = doc["policy"].get("wire_header")
+    if wire_header:
+        lines.append(f'#include "{wire_header}"')
+        lines.append("")
+    for op in doc["operations"]:
+        if "client" not in op:
+            raise BindingError(
+                f"operation {op['name']} missing client block"
+            )
+        lines += _emit_client_function(doc, op)
+    return "\n".join(lines)
 
 
 def _decode_arg_name(doc: dict, op: dict, arg: dict) -> str:
@@ -494,6 +790,8 @@ def generate_codec(doc: dict) -> str:
 
 def generate_client(doc: dict) -> str:
     binding = doc["binding"]
+    if any("client" in op for op in doc["operations"]):
+        return generate_policy_client(doc)
     prefix = _prefix(doc)
     lines = _preamble(doc)
     if binding == "ipc":

@@ -295,7 +295,9 @@ handler 与 wire 字段，`harness/osa/bindings.py` 生成
 `components/system/vfs/src/fs_ipc_dispatch.generated.h` 和
 `components/runtime/libuser/backend/ipc/include/fs_ipc_wire.generated.h`。`system/vfs`
 不再手写 switch dispatch，`fs.c` 与 VFS 服务也不再手写消息布局；host test 会检查
-两份生成文件与 YAML 一致。生成器现已支持 C 的 `direct`/`ipc`/`syscall` client
-stub、string/bytes 参数注解与请求编解码；`rpc`/`wasm`/`message-passing` 与 Rust
+生成文件与 YAML 一致。生成器现已支持 C 的 `direct`/`ipc`/`syscall` client
+stub、string/bytes 参数注解与请求编解码；`policy:` 块声明 transport、路径
+归一化和分块大小后，`--kind client` 直接生成 `fs_open/read/write/...`，`fs.c`
+只保留 cwd、transport 和 ops adapter。`rpc`/`wasm`/`message-passing` 与 Rust
 语言/toolchain 明确返回 reserved。下一步是 direct binding metadata、指针生命周期
 注解与 Rust backend。

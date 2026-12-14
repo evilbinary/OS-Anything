@@ -1,0 +1,196 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: Apache-2.0
+ * Date: 2026-12-14
+ *
+ * Generated from fs.ipc; do not edit.
+ */
+
+#include "mk.h"
+
+#include "fs_ipc_wire.generated.h"
+
+long fs_open(const char *path, int flags) {
+    char abs[FS_IPC_MAX_PATH];
+    if (fs_normalize(path, abs, sizeof(abs)) != 0 || !fs_msg_path_fits(abs, 1)) {
+        return FS_EINVAL;
+    }
+    mk_msg_t msg;
+    fs_ipc_encode_open(&msg, flags, abs);
+    long rc = fs_call(&msg);
+    if (rc < 0) {
+        return rc;
+    }
+    if (msg.code < 0) {
+        return (long)msg.code;
+    }
+    return (long)msg.words[0];
+}
+
+long fs_read(int fd, void *buf, unsigned long len) {
+    unsigned long total = 0;
+    while (total < len) {
+        unsigned long want = len - total;
+        if (want > 40) {
+            want = 40;
+        }
+        mk_msg_t msg;
+        fs_ipc_encode_read(&msg, fd, want);
+        long rc = fs_call(&msg);
+        if (rc < 0) {
+            return total ? (long)total : rc;
+        }
+        if (msg.code < 0) {
+            return total ? (long)total : (long)msg.code;
+        }
+        unsigned long n = msg.words[0];
+        if (n == 0) {
+            break;
+        }
+        if (n > want) {
+            n = want;
+        }
+        memcpy((unsigned char *)buf + total,
+               &msg.words[1], n);
+        total += n;
+        if (n < want) {
+            break;
+        }
+    }
+    return (long)total;
+}
+
+long fs_write(int fd, const void *data, unsigned long len) {
+    unsigned long total = 0;
+    while (total < len) {
+        unsigned long want = len - total;
+        if (want > 32) {
+            want = 32;
+        }
+        mk_msg_t msg;
+        fs_ipc_encode_write(&msg, fd, want, (const unsigned char *)data + total);
+        long rc = fs_call(&msg);
+        if (rc < 0) {
+            return total ? (long)total : rc;
+        }
+        if (msg.code < 0) {
+            return total ? (long)total : (long)msg.code;
+        }
+        unsigned long n = msg.words[0];
+        if (n == 0) {
+            break;
+        }
+        if (n > want) {
+            n = want;
+        }
+        total += n;
+        if (n < want) {
+            break;
+        }
+    }
+    return (long)total;
+}
+
+long fs_lseek(int fd, long offset, int whence) {
+    mk_msg_t msg;
+    fs_ipc_encode_lseek(&msg, fd, offset, whence);
+    long rc = fs_call(&msg);
+    if (rc < 0) {
+        return rc;
+    }
+    if (msg.code < 0) {
+        return (long)msg.code;
+    }
+    return (long)msg.words[0];
+}
+
+long fs_close(int fd) {
+    mk_msg_t msg;
+    fs_ipc_encode_close(&msg, fd);
+    long rc = fs_call(&msg);
+    if (rc < 0) {
+        return rc;
+    }
+    return (long)msg.code;
+}
+
+long fs_stat(const char *path, fs_stat_t *out) {
+    if (!out) {
+        return FS_EINVAL;
+    }
+    char abs[FS_IPC_MAX_PATH];
+    if (fs_normalize(path, abs, sizeof(abs)) != 0 || !fs_msg_path_fits(abs, 0)) {
+        return FS_EINVAL;
+    }
+    mk_msg_t msg;
+    fs_ipc_encode_stat(&msg, abs);
+    long rc = fs_call(&msg);
+    if (rc < 0) {
+        return rc;
+    }
+    if (msg.code < 0) {
+        return (long)msg.code;
+    }
+    out->type = (int)msg.words[0];
+    out->size = (unsigned long)msg.words[1];
+    return 0;
+}
+
+long fs_readdir(const char *path, unsigned long cursor, fs_dirent_t *out) {
+    if (!out) {
+        return FS_EINVAL;
+    }
+    char abs[FS_IPC_MAX_PATH];
+    if (fs_normalize(path, abs, sizeof(abs)) != 0 || !fs_msg_path_fits(abs, 1)) {
+        return FS_EINVAL;
+    }
+    mk_msg_t msg;
+    fs_ipc_encode_readdir(&msg, cursor, abs);
+    long rc = fs_call(&msg);
+    if (rc < 0) {
+        return rc;
+    }
+    if (msg.code < 0) {
+        return (long)msg.code;
+    }
+    out->type = (int)msg.words[0];
+    if (out->type == 0) {
+        return 0;
+    }
+    unsigned long n = msg.words[1];
+    if (n > FS_NAME_MAX) {
+        n = FS_NAME_MAX;
+    }
+    memcpy(out->name, &msg.words[2], n);
+    out->name[n] = 0;
+    return 1;
+}
+
+long fs_mkdir(const char *path) {
+    char abs[FS_IPC_MAX_PATH];
+    if (fs_normalize(path, abs, sizeof(abs)) != 0 || !fs_msg_path_fits(abs, 0)) {
+        return FS_EINVAL;
+    }
+    mk_msg_t msg;
+    fs_ipc_encode_mkdir(&msg, abs);
+    long rc = fs_call(&msg);
+    if (rc < 0) {
+        return rc;
+    }
+    return (long)msg.code;
+}
+
+long fs_unlink(const char *path) {
+    char abs[FS_IPC_MAX_PATH];
+    if (fs_normalize(path, abs, sizeof(abs)) != 0 || !fs_msg_path_fits(abs, 0)) {
+        return FS_EINVAL;
+    }
+    mk_msg_t msg;
+    fs_ipc_encode_unlink(&msg, abs);
+    long rc = fs_call(&msg);
+    if (rc < 0) {
+        return rc;
+    }
+    return (long)msg.code;
+}

@@ -6,10 +6,10 @@
 # fs.v1 IPC binding declaration.  This file is the wire source of truth:
 #   --kind dispatch  server opcode -> handler table
 #   --kind codec     request encoders/decoders used by client and server
-#   --kind client    reference client for the fs service
+#   --kind client    full public fs_* client generated from policy below
 #
-# Path normalization and chunked read/write remain in the fs stub; the
-# encoders below only cover fixed words, strings and byte buffers.
+# The policy names the transport, path normalization and chunk sizes; the
+# generated client keeps interface-specific mechanics out of fs.c.
 
 apiVersion: osa/v0
 kind: Binding
@@ -24,6 +24,13 @@ dispatch_type: fs_ipc_op_t
 dispatch_symbol: g_fs_ipc_dispatch
 dispatch_count: FS_IPC_DISPATCH_COUNT
 include: [mk.h]
+policy:
+  wire_header: fs_ipc_wire.generated.h
+  transport: fs_call
+  normalize: fs_normalize
+  path_size: FS_IPC_MAX_PATH
+  invalid: FS_EINVAL
+  fits: fs_msg_path_fits
 operations:
   - name: open
     op: FS_IPC_OP_OPEN
@@ -32,6 +39,11 @@ operations:
       - { name: flags, type: i32, word: 0, c_type: int }
       - { name: path, type: string, word: 1, max: 40 }
     result: { type: i32, word: 0 }
+    client:
+      name: fs_open
+      params: [path, flags]
+      path: { arg: path, fits: true }
+      result: { kind: word, word: 0 }
 
   - name: read
     op: FS_IPC_OP_READ
@@ -40,6 +52,18 @@ operations:
       - { name: fd, type: i32, word: 0, c_type: int }
       - { name: len, type: u32, word: 1, c_type: unsigned long }
     result: { type: u32, word: 0 }
+    client:
+      name: fs_read
+      params: [fd, buf, len]
+      extra_params:
+        - { name: buf, c_type: void * }
+      result:
+        kind: read
+        buffer: buf
+        length: len
+        chunk: 40
+        reply_len_word: 0
+        reply_data_word: 1
 
   - name: write
     op: FS_IPC_OP_WRITE
@@ -49,6 +73,15 @@ operations:
       - { name: len, type: u32, word: 1, c_type: unsigned long }
       - { name: data, type: bytes, word: 2, max: 32, len_arg: len }
     result: { type: u32, word: 0 }
+    client:
+      name: fs_write
+      params: [fd, data, len]
+      result:
+        kind: write
+        data: data
+        length: len
+        chunk: 32
+        reply_len_word: 0
 
   - name: lseek
     op: FS_IPC_OP_LSEEK
@@ -58,6 +91,10 @@ operations:
       - { name: offset, type: i32, word: 1, c_type: long }
       - { name: whence, type: i32, word: 2, c_type: int }
     result: { type: i32, word: 0 }
+    client:
+      name: fs_lseek
+      params: [fd, offset, whence]
+      result: { kind: word, word: 0 }
 
   - name: close
     op: FS_IPC_OP_CLOSE
@@ -65,6 +102,9 @@ operations:
     args:
       - { name: fd, type: i32, word: 0, c_type: int }
     result: { type: i32, word: 0 }
+    client:
+      name: fs_close
+      result: { kind: status }
 
   - name: stat
     op: FS_IPC_OP_STAT
@@ -72,6 +112,18 @@ operations:
     args:
       - { name: path, type: string, word: 0, max: 48 }
     result: { type: i32, word: 0 }
+    client:
+      name: fs_stat
+      params: [path, out]
+      path: { arg: path, fits: true }
+      extra_params:
+        - { name: out, c_type: fs_stat_t *, check: true }
+      result:
+        kind: fields
+        out: out
+        fields:
+          - { name: type, word: 0, c_type: int }
+          - { name: size, word: 1, c_type: unsigned long }
 
   - name: readdir
     op: FS_IPC_OP_READDIR
@@ -80,6 +132,19 @@ operations:
       - { name: cursor, type: u32, word: 0, c_type: unsigned long }
       - { name: path, type: string, word: 1, max: 40 }
     result: { type: i32, word: 0 }
+    client:
+      name: fs_readdir
+      params: [path, cursor, out]
+      path: { arg: path, fits: true }
+      extra_params:
+        - { name: out, c_type: fs_dirent_t *, check: true }
+      result:
+        kind: dirent
+        out: out
+        type_word: 0
+        len_word: 1
+        name_word: 2
+        name_max: FS_NAME_MAX
 
   - name: mkdir
     op: FS_IPC_OP_MKDIR
@@ -87,6 +152,10 @@ operations:
     args:
       - { name: path, type: string, word: 0, max: 48 }
     result: { type: i32, word: 0 }
+    client:
+      name: fs_mkdir
+      path: { arg: path, fits: true }
+      result: { kind: status }
 
   - name: unlink
     op: FS_IPC_OP_UNLINK
@@ -94,3 +163,7 @@ operations:
     args:
       - { name: path, type: string, word: 0, max: 48 }
     result: { type: i32, word: 0 }
+    client:
+      name: fs_unlink
+      path: { arg: path, fits: true }
+      result: { kind: status }
