@@ -16,6 +16,7 @@ typedef struct {
     int page;
     int last_used;
     int referenced;
+    int dirty;
 } oa_frame_t;
 
 typedef struct {
@@ -36,6 +37,7 @@ int vm_handle_page_fault(oa_fault_t *fault);
 void vm_on_access(unsigned long owner, unsigned long vaddr, int now);
 void vm_release_frame(int frame);
 void vm_set_eviction(int enabled);
+int vm_take_evicted(unsigned long *owner, unsigned long *vaddr);
 
 /* Teaching/sim helper: returns 1 on hit, 0 on fault. */
 int paging_sim_access(int page, int now);

@@ -111,6 +111,12 @@ void *oa_paging_alloc(unsigned long owner, unsigned long va, int write) {
     if (frame < 0 || frame >= OA_MK_PAGING_FRAMES) {
         return 0;
     }
+    unsigned long evicted_owner = 0;
+    unsigned long evicted_vaddr = 0;
+    if (vm_take_evicted(&evicted_owner, &evicted_vaddr) &&
+        evicted_owner != 0) {
+        aspace_unmap_page((oa_aspace_t)evicted_owner, evicted_vaddr);
+    }
     if (!g_page_pool[frame]) {
         g_page_pool[frame] = pmm_alloc();
         if (!g_page_pool[frame]) {
@@ -506,7 +512,7 @@ void kernel_main(const oa_boot_info_t *boot) {
         cpu_halt();
     }
     vm_init(OA_MK_PAGING_FRAMES);
-    vm_set_eviction(0);
+    vm_set_eviction(1);
     sched_reset_pid();
     if (runtime_kernel_init(&g_kernel_runtime, &g_kernel_caps) != OA_OK) {
         serial_puts("[oa] microkernel: kernel runtime init failed\n");

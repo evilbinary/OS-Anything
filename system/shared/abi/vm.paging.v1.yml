@@ -70,6 +70,17 @@ methods:
       - 默认开启
       - 关闭时调用者负责在帧耗尽时返回 ENOMEM
 
+  - name: vm_take_evicted
+    summary: 取走最近一次换出的 owner/vaddr；调用者负责解除该虚拟页的映射。
+    inputs:
+      - { name: owner, type: "u64*" }
+      - { name: vaddr, type: "u64*" }
+    output: i32
+    side_effects: none
+    invariants:
+      - 返回 1 表示有换出页，0 表示没有
+      - 只换出 clean 帧；dirty 帧不会出现在这里
+
 conformance:
   - paging/basic
   - paging/fault-rate

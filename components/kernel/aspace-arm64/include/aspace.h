@@ -34,6 +34,7 @@ int aspace_map(oa_aspace_t space, unsigned long va, unsigned long pa,
 int aspace_map_device(oa_aspace_t space, unsigned long va, unsigned long pa,
                       unsigned long size);
 int aspace_unmap(oa_aspace_t space, unsigned long va, unsigned long size);
+int aspace_unmap_page(oa_aspace_t space, unsigned long va);
 unsigned long aspace_translate(oa_aspace_t space, unsigned long va);
 int aspace_switch(oa_aspace_t space);
 int aspace_destroy(oa_aspace_t space);

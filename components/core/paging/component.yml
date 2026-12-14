@@ -20,6 +20,15 @@ toolchains: [native, mainstream, aarch64-none-elf, riscv64-none-elf]
 provides: [vm.paging.v1]
 requires: []
 
+tests:
+  - id: paging-vm-unit
+    source: tests/test_vm_paging.c
+    sources:
+      - solutions/lru.c
+    include:
+      - include
+    timeout: 30
+
 implementations:
   baseline:
     source: src/vm.c

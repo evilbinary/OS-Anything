@@ -296,7 +296,7 @@ int aspace_handle_fault(oa_aspace_t space, unsigned long va) {
         if ((l3[page_index] & 1UL) != 0) {
             return -13;
         }
-        void *fresh = aspace_alloc_page((unsigned long)target, va, 0);
+        void *fresh = aspace_alloc_page((unsigned long)target, va, 1);
         if (!fresh) {
             return -12;
         }
@@ -565,6 +565,37 @@ int aspace_unmap(oa_aspace_t space, unsigned long va, unsigned long size) {
     }
     __asm__ volatile("tlbi vmalle1" ::: "memory");
     cpu_barrier();
+    return 0;
+}
+
+int aspace_unmap_page(oa_aspace_t space, unsigned long va) {
+    oa_aspace_impl_t *target = (oa_aspace_impl_t *)space;
+    if (!target || !target->used) {
+        return -22;
+    }
+    unsigned long *l3;
+    unsigned long base;
+    if (va >= OA_CODE_VA && va < OA_CODE_VA + OA_REGION_SIZE) {
+        l3 = (unsigned long *)target->code_l3_pa;
+        base = OA_CODE_VA;
+    } else if (va >= OA_STACK_VA && va < OA_STACK_VA + OA_REGION_SIZE) {
+        l3 = (unsigned long *)target->stack_l3_pa;
+        base = OA_STACK_VA;
+    } else if (va >= OA_DATA_VA && va < OA_DATA_VA + OA_REGION_SIZE) {
+        l3 = (unsigned long *)target->data_l3_pa;
+        base = OA_DATA_VA;
+    } else if (va >= OA_MMAP_BASE && va < OA_MMAP_BASE + OA_MMAP_SIZE) {
+        l3 = (unsigned long *)target->mmap_l3_pa;
+        base = OA_MMAP_BASE;
+    } else {
+        return 0;
+    }
+    unsigned long index = (va - base) / 4096;
+    if ((l3[index] & 1UL) != 0) {
+        l3[index] = 0;
+        __asm__ volatile("tlbi vmalle1" ::: "memory");
+        cpu_barrier();
+    }
     return 0;
 }
 
