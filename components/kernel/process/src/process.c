@@ -27,6 +27,7 @@ typedef struct oa_process {
     int affinity;
     int cpu;
     int last_cpu;
+    int kill_pending;
     unsigned long events;
     unsigned long wait_mask;
     void *frame;
@@ -136,6 +137,7 @@ static void reap_process(oa_process_t *p) {
     p->affinity = -1;
     p->cpu = -1;
     p->last_cpu = -1;
+    p->kill_pending = 0;
     free_process(p);
 }
 
@@ -465,6 +467,9 @@ int process_is_available(oa_pid_t pid) {
     if (!p || p->state != 1) {
         return 0;
     }
+    if (p->kill_pending) {
+        return 0;
+    }
     unsigned int cpu = cpu_id();
     if (p->cpu >= 0 && p->cpu != (int)cpu) {
         return 0;
@@ -478,6 +483,20 @@ int process_is_available(oa_pid_t pid) {
 int process_affinity(oa_pid_t pid) {
     oa_process_t *p = find_process(pid);
     return p ? p->affinity : -22;
+}
+
+int process_mark_kill(oa_pid_t pid) {
+    oa_process_t *p = find_process(pid);
+    if (!p) {
+        return -22;
+    }
+    p->kill_pending = 1;
+    return 0;
+}
+
+int process_kill_pending(oa_pid_t pid) {
+    oa_process_t *p = find_process(pid);
+    return p ? p->kill_pending : 0;
 }
 
 int process_set_affinity(oa_pid_t pid, int cpu) {

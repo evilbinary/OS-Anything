@@ -323,8 +323,18 @@ int oa_kernel_pick_next(int current) {
     return next > 0 ? next : 0;
 }
 
+static int current_pending_kill(void) {
+    int pid = process_current();
+    return pid > 0 && process_kill_pending(pid);
+}
+
 static void *svc_entry(void *frame) {
     bkl_lock();
+    if (current_pending_kill()) {
+        void *next = mk_exit_current(-9);
+        bkl_release_all();
+        return next;
+    }
     int pid = process_current();
     if (pid > 0) {
         process_set_frame(pid, frame);
@@ -350,6 +360,11 @@ void *sync_entry(void *frame) {
         return svc_entry(frame);
     }
     bkl_lock();
+    if (current_pending_kill()) {
+        void *next = mk_exit_current(-9);
+        bkl_release_all();
+        return next;
+    }
     if (ec == 0x24 || ec == 0x25) {
         unsigned long far;
         __asm__ volatile("mrs %0, far_el1" : "=r"(far));
@@ -412,6 +427,11 @@ void *irq_entry(void *frame) {
             }
             intc_eoi(irq);
         }
+        if (current_pending_kill()) {
+            void *next = mk_exit_current(-9);
+            bkl_release_all();
+            return next;
+        }
         if (!g_smp_sched) {
             bkl_unlock();
             return frame;
@@ -427,6 +447,11 @@ void *irq_entry(void *frame) {
             irq_dispatch(irq);
         }
         intc_eoi(irq);
+    }
+    if (current_pending_kill()) {
+        void *next = mk_exit_current(-9);
+        bkl_release_all();
+        return next;
     }
     int current = process_current();
     if (current > 0) {
@@ -548,7 +573,15 @@ int task_kill(int pid) {
         return -22;
     }
     if (info.state == 1 && info.cpu >= 0) {
-        return -16;
+        if (info.cpu == (int)cpu_id()) {
+            return -16;
+        }
+        ipc_release(pid);
+        if (process_mark_kill(pid) != 0) {
+            return -22;
+        }
+        intc_send_ipi((unsigned int)info.cpu, OA_MK_IPI);
+        return 0;
     }
     oa_aspace_t space = process_aspace(pid);
     ipc_release(pid);

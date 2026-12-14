@@ -37,7 +37,7 @@ methods:
     errors: [OA_EINVAL, OA_ENOMEM]
 
   - name: task_kill
-    summary: 终止一个非当前、且未在其他 CPU 执行的 EL0 任务，回收其 endpoint、aspace 和进程表项。
+    summary: 终止任务；若任务正在其他 CPU 执行，则清除 endpoint/cap、标记 kill-pending 并发送 IPI，在下一次 trap 退出并回收 aspace。
     inputs:
       - { name: pid, type: pid }
     output: status

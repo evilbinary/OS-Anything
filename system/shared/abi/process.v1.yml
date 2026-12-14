@@ -6,7 +6,7 @@
 apiVersion: osa/v0
 kind: Interface
 id: process.v1
-version: 1.1.0
+version: 1.2.0
 status: draft
 summary: 动态进程表。管理 PID、名称、parent/child、runnable/blocked/dead 状态、内核栈、用户栈和 trap frame；数量只受内存限制，地址空间由 aspace 绑定。
 author: "evilbinary <rootntsd@gmail.com>"
@@ -206,6 +206,21 @@ methods:
     output: i32
     side_effects: none
     errors: [OA_EINVAL]
+
+  - name: process_mark_kill
+    summary: 标记进程在下次进入内核时退出（用于跨 CPU 终止）。
+    inputs:
+      - { name: pid, type: pid }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: process_kill_pending
+    summary: 返回进程是否已标记延迟终止。
+    inputs:
+      - { name: pid, type: pid }
+    output: i32
+    side_effects: none
 
   - name: process_stop
     summary: 把 runnable 进程标记为 stopped，调度器不再选择它。
