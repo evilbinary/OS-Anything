@@ -15,6 +15,12 @@ firmware: baremetal
 boot: boot-arm64-virt
 acpi: false
 dtb: true
+homepage: https://github.com/evilbinary/OS-Anything
+board:
+  vendor: Xiaomi (QEMU style)
+  model: XiaoAi LX04 (QEMU virt)
+  soc: MT8167A class
+  firmware: QEMU
 cpu:
   model: cortex-a35
   cores: 4

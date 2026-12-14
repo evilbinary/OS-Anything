@@ -32,5 +32,6 @@ implementations:
     kind: rk3568-uboot
     arm64:
       sources: [src/boot.c]
+      include: [../common/include]
       linker: linker.ld
       no_template: true

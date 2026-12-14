@@ -15,6 +15,12 @@ firmware: uboot
 boot: boot-rk3568
 acpi: false
 dtb: true
+homepage: https://github.com/evilbinary/OS-Anything
+board:
+  vendor: Sunniwell
+  model: Z96A RK3568
+  soc: RK3568
+  firmware: U-Boot
 cpu:
   model: cortex-a55
   cores: 4

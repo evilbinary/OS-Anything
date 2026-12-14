@@ -15,7 +15,16 @@ firmware: uefi
 boot: boot-uefi
 acpi: true
 dtb: false
+homepage: https://github.com/evilbinary/OS-Anything
+board:
+  vendor: QEMU
+  model: QEMU q35
+  soc: x86_64
+  firmware: UEFI
 cpu:
+  model: x86_64
+  cores: 1
+  clock: virtual
   smp: true
 memory:
   default: 8GiB

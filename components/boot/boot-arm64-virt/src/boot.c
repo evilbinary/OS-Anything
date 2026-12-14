@@ -6,6 +6,8 @@
  */
 
 #include "kernel.h"
+#include "boot_banner.h"
+#include "serial.h"
 
 extern unsigned long long oa_boot_dtb;
 extern char __kernel_end[];
@@ -69,5 +71,10 @@ void boot_main(void) {
     info.psci_smc = 0;
     info.mpidr_shift = 0;
     info.smp_start_cpus = 2;
+
+    serial_init_with_base(info.uart_base, info.uart_clock);
+    unsigned long freq;
+    __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(freq));
+    oa_boot_banner(info.ram_size, freq);
     kernel_main(&info);
 }

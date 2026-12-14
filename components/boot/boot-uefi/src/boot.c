@@ -67,6 +67,10 @@ void oa_serial_putu(unsigned long long v) {
     }
 }
 
+#define OA_BANNER_PUTS oa_serial_puts
+#define OA_BANNER_PUTU oa_serial_putu
+#include "boot_banner.h"
+
 void oa_serial_putf(double v, int prec) {
     if (v < 0.0) {
         oa_serial_putc('-');
@@ -93,6 +97,7 @@ EFI_STATUS efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st) {
     (void)st;
 
     oa_serial_init();
+    oa_boot_banner(0, 0);
     oa_serial_puts("[oa] boot: UEFI unikernel\n");
     oa_boot_info_t info = {0};
     kernel_main(&info);

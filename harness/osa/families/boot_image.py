@@ -14,6 +14,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from .. import builder, spec, util
+from .firmware_image import _write_build_info_header
 from .stub import not_implemented
 
 CFLAGS = [
@@ -186,7 +187,7 @@ def build(
 
     boot_dir = spec.component_dir(root, boot_id)
     sources = [boot_dir / "src" / "boot.c"]
-    includes = [boot_dir / "include"]
+    includes = [boot_dir / "include", boot_dir.parent / "common" / "include"]
     source_flags: dict[Path, list[str]] = {}
 
     runtime_id = (family.get("build") or {}).get("runtime") or "runtime-c"
@@ -310,6 +311,13 @@ def build(
     user_apps = build_cfg.get("user_apps") or []
     user_backend = spec.resolve_user_backend(family)
     cflags = list(CFLAGS)
+    info_dir = out_dir / "build"
+    info_dir.mkdir(parents=True, exist_ok=True)
+    info_header = info_dir / "oa_build_info.h"
+    _write_build_info_header(
+        info_header, system, plan.get("platform") or {}
+    )
+    cflags += ["-include", str(info_header)]
     if user_apps:
         if user_backend != "direct":
             return {

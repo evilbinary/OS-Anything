@@ -13,6 +13,9 @@ int serial_init(void);
 void serial_putc(char c);
 void serial_puts(const char *s);
 void serial_putu(unsigned long long v);
+void serial_puthex(unsigned long long v);
+int serial_rx_irq_enable(void);
+int serial_rx_irq_disable(void);
 int serial_getc(void);
 int serial_has_input(void);
 

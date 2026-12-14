@@ -10,6 +10,7 @@
  */
 
 #include "kernel.h"
+#include "boot_banner.h"
 #include "mmu.h"
 #include "pcie.h"
 #include "serial.h"
@@ -48,15 +49,6 @@ typedef unsigned char u8;
 #define BCM2712_PCIE2_BASE 0x1000120000UL
 
 #define BOOT_MEM_REGIONS 8
-
-#ifndef OA_PROJECT_URL
-#define OA_PROJECT_URL "https://github.com/evilbinary/OS-Anything"
-#endif
-#ifndef OA_BOOT_VERSION
-#define OA_BOOT_VERSION "0.1.0"
-#endif
-#define OA_BOARD_NAME "Raspberry Pi 5 Model B (BCM2712)"
-#define OA_CPU_NAME "Cortex-A76 x4 @ 2.4 GHz"
 
 extern unsigned long long oa_boot_dtb;
 extern char __kernel_end[];
@@ -219,33 +211,6 @@ static const oa_mem_region_t g_rpi5_mmu_regions[] = {
     { BCM2712_RP1_BASE, 0x40000000UL, OA_MEM_MMIO },
 };
 
-static void boot_banner(const oa_boot_info_t *info) {
-    unsigned long freq;
-    __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(freq));
-
-    serial_puts("\n");
-    serial_puts("   ____  _____    _    \n");
-    serial_puts("  / __ \\/ ____|  / \\   \n");
-    serial_puts(" | |  | | (___   / _ \\  \n");
-    serial_puts(" | |__| |\\___ \\ / ___ \\ \n");
-    serial_puts("  \\____/|_____//_/   \\_\\\n");
-    serial_puts("\n");
-    serial_puts("OS-Anything " OA_BOOT_VERSION "\n");
-    serial_puts("project  " OA_PROJECT_URL "\n");
-    serial_puts("author   evilbinary <rootntsd@gmail.com>\n");
-    serial_puts("board    " OA_BOARD_NAME "\n");
-    serial_puts("firmware Pi firmware + BL31\n");
-    serial_puts("cpu      " OA_CPU_NAME "\n");
-    serial_puts("memory   ");
-    serial_putu((unsigned long long)(info->ram_size / (1024UL * 1024UL)));
-    serial_puts(" MiB usable\n");
-    serial_puts("timer    ");
-    serial_putu((unsigned long long)(freq / 1000000UL));
-    serial_puts(" MHz\n");
-    serial_puts("uart     PL011 UART10 115200 8n1\n");
-    serial_puts("boot     kernel8.img @ 0x80000\n\n");
-}
-
 int oa_board_init(void) {
     serial_puts("[oa] rpi5 bcm2712 bring-up\n");
     serial_puts("[oa] uart 0x107d001000 firmware baud 8n1\n");
@@ -399,6 +364,10 @@ void boot_main(void) {
         sizeof(g_rpi5_mmu_regions) / sizeof(g_rpi5_mmu_regions[0]);
 
     serial_init_with_base(info.uart_base, info.uart_clock);
-    boot_banner(&info);
+    unsigned long freq;
+    __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(freq));
+    oa_boot_banner(info.ram_size, freq);
+    serial_puts("uart     PL011 UART10 115200 8n1\n");
+    serial_puts("boot     kernel8.img @ 0x80000\n\n");
     kernel_main(&info);
 }

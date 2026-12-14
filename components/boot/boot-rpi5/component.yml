@@ -32,5 +32,6 @@ implementations:
     kind: rpi5-firmware
     arm64:
       sources: [src/boot.c]
+      include: [../common/include]
       linker: linker.ld
       no_template: true

@@ -56,13 +56,15 @@ IBRD/FBRD，内核只重设 LCR_H/CR，保留固件分频，否则真机会输�
   \____/|_____//_/   \_\
 
 OS-Anything 0.1.0
+system   rpi5
 project  https://github.com/evilbinary/OS-Anything
 author   evilbinary <rootntsd@gmail.com>
 board    Raspberry Pi 5 Model B (BCM2712)
 firmware Pi firmware + BL31
-cpu      Cortex-A76 x4 @ 2.4 GHz
+cpu      Cortex-A76 x4 @ 2.4GHz
 memory   ... MiB usable
 timer    54 MHz
+platform rpi5
 uart     PL011 UART10 115200 8n1
 boot     kernel8.img @ 0x80000
 

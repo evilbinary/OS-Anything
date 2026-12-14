@@ -15,8 +15,16 @@ firmware: baremetal
 boot: boot-arm64-virt
 acpi: false
 dtb: true
+homepage: https://github.com/evilbinary/OS-Anything
+board:
+  vendor: QEMU
+  model: Raspberry Pi 5
+  soc: QEMU virt
+  firmware: QEMU
 cpu:
   model: cortex-a76
+  cores: 2
+  clock: virtual
   smp: true
 memory:
   default: 8GiB

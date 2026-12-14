@@ -9,6 +9,7 @@
  */
 
 #include "kernel.h"
+#include "boot_banner.h"
 #include "serial.h"
 #include "block.h"
 
@@ -276,5 +277,10 @@ void boot_main(void) {
     info.platform_id = 0x3568;
     info.memmap.regions = g_memmap;
     info.memmap.count = count;
+
+    serial_init_with_base(0, 0);
+    unsigned long freq;
+    __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(freq));
+    oa_boot_banner(info.ram_size, freq);
     kernel_main(&info);
 }

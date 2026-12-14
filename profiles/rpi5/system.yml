@@ -30,6 +30,7 @@ verify:
   timeout: 10
   expect:
     - "OS-Anything 0.1.0"
+    - "system   rpi5"
     - "project  https://github.com/evilbinary/OS-Anything"
     - "board    Raspberry Pi 5 Model B"
     - "cpu      Cortex-A76 x4"

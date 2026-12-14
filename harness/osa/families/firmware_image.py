@@ -368,6 +368,56 @@ def _resolve_user_app(root: Path, entry, providers: dict[str, str] | None = None
     }
 
 
+def _c_string(value: object) -> str:
+    text = str(value if value is not None else "")
+    text = text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ")
+    return f'"{text}"'
+
+
+def _write_build_info_header(path: Path, system: dict, platform: dict) -> None:
+    meta = system.get("metadata") or {}
+    board = platform.get("board") or {}
+    cpu = platform.get("cpu") or {}
+
+    model = str(cpu.get("model") or "unknown cpu")
+    display_names = {
+        "cortex-a76": "Cortex-A76",
+        "cortex-a55": "Cortex-A55",
+        "cortex-a53": "Cortex-A53",
+        "cortex-a35": "Cortex-A35",
+    }
+    cpu_text = display_names.get(model.lower(), model)
+    if cpu.get("cores"):
+        cpu_text += f" x{cpu['cores']}"
+    if cpu.get("clock"):
+        cpu_text += f" @ {cpu['clock']}"
+
+    board_name = str(board.get("model") or platform.get("id") or "unknown board")
+    soc = board.get("soc")
+    board_text = f"{board_name} ({soc})" if soc else board_name
+    firmware = board.get("firmware") or platform.get("firmware") or "baremetal"
+    homepage = (
+        meta.get("homepage")
+        or meta.get("repository")
+        or "https://github.com/evilbinary/OS-Anything"
+    )
+
+    lines = [
+        "#ifndef OA_BUILD_INFO_H",
+        "#define OA_BUILD_INFO_H",
+        f"#define OA_SYSTEM_NAME {_c_string(meta.get('name') or 'OS-Anything')}",
+        f"#define OA_SYSTEM_VERSION {_c_string(meta.get('version') or '0.0.0')}",
+        f"#define OA_PROJECT_URL {_c_string(homepage)}",
+        f"#define OA_PROJECT_AUTHOR {_c_string(meta.get('author') or '')}",
+        f"#define OA_BOARD_SUMMARY {_c_string(board_text)}",
+        f"#define OA_FIRMWARE_NAME {_c_string(firmware)}",
+        f"#define OA_CPU_SUMMARY {_c_string(cpu_text)}",
+        f"#define OA_PLATFORM_ID {_c_string(platform.get('id') or '')}",
+        "#endif",
+    ]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def _write_user_elf_c(path: Path, symbol: str, data: bytes) -> None:
     lines = [f"const unsigned char {symbol}[] = {{"]
     for offset in range(0, len(data), 16):
@@ -582,6 +632,11 @@ def build(
 
     build_dir = out_dir / "build"
     build_dir.mkdir(parents=True, exist_ok=True)
+    info_header = build_dir / "oa_build_info.h"
+    _write_build_info_header(
+        info_header, system, plan.get("platform") or {}
+    )
+    info_flags = ["-include", str(info_header)]
     image_dir = out_dir / "image"
     image_dir.mkdir(parents=True, exist_ok=True)
     elf = image_dir / "firmware.elf"
@@ -651,7 +706,7 @@ def build(
         for lib_source_index, lib_src in enumerate(lib_sources):
             suffix = "" if len(lib_sources) == 1 else f"-{lib_source_index}"
             lib_obj = build_dir / f"libuser-{lib_id}{suffix}.o"
-            command = [clang, *CFLAGS]
+            command = [clang, *CFLAGS, *info_flags]
             for include in _unique(user_includes):
                 command += ["-I", str(include)]
             command += ["-c", str(lib_src), "-o", str(lib_obj)]
@@ -704,7 +759,8 @@ def build(
         if not crt0_src.is_file():
             return _error(f"user crt0 not found: {crt0_src}")
         crt0_obj = build_dir / "user-crt0.o"
-        command = [clang, *CFLAGS, "-c", str(crt0_src), "-o", str(crt0_obj)]
+        command = [clang, *CFLAGS, *info_flags, "-c", str(crt0_src),
+                   "-o", str(crt0_obj)]
         proc = subprocess.run(command, cwd=out_dir, capture_output=True, text=True, env=env)
         log.append("$ " + " ".join(command))
         log.append((proc.stdout or "") + (proc.stderr or ""))
@@ -729,7 +785,7 @@ def build(
 
             suffix = "" if len(app_sources) == 1 else f"-{source_index}"
             user_obj = build_dir / f"user-{name}{suffix}.o"
-            command = [clang, *CFLAGS_USER]
+            command = [clang, *CFLAGS_USER, *info_flags]
             for include in app_includes:
                 command += ["-I", str(include)]
             command += ["-c", str(user_src), "-o", str(user_obj)]
@@ -782,7 +838,7 @@ def build(
         _report(progress, 10 + int(80 * index / total_sources),
                 f"编译 {source.name}")
         obj = build_dir / f"{index:02d}-{source.stem}.o"
-        command = [clang, *CFLAGS]
+        command = [clang, *CFLAGS, *info_flags]
         for include in includes:
             command += ["-I", str(include)]
         command += ["-c", str(source), "-o", str(obj)]

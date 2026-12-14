@@ -68,6 +68,23 @@ void serial_puts(const char *s) {
     }
 }
 
+void serial_puthex(unsigned long long value) {
+    char buf[16];
+    int i = 0;
+    if (value == 0) {
+        serial_putc('0');
+        return;
+    }
+    while (value > 0 && i < (int)sizeof(buf)) {
+        unsigned int d = (unsigned int)(value & 0xFU);
+        buf[i++] = (char)(d < 10U ? ('0' + d) : ('a' + d - 10U));
+        value >>= 4;
+    }
+    while (i > 0) {
+        serial_putc(buf[--i]);
+    }
+}
+
 void serial_putu(unsigned long long value) {
     char buf[32];
     int i = 0;
@@ -82,6 +99,16 @@ void serial_putu(unsigned long long value) {
     while (i > 0) {
         serial_putc(buf[--i]);
     }
+}
+
+int serial_rx_irq_enable(void) {
+    wr(UART_IER, 0x01); /* received-data-available interrupt */
+    return 0;
+}
+
+int serial_rx_irq_disable(void) {
+    wr(UART_IER, 0x00);
+    return 0;
 }
 
 int serial_has_input(void) {
