@@ -17,7 +17,7 @@ targets: [qemu]
 toolchains: [native]
 
 provides: [kernel.v1]
-requires: [sched.v1, vm.paging.v1]
+requires: [sched.v1, vm.paging.v1, runtime.v1]
 
 architectures: [x86_64]
 

@@ -23,6 +23,7 @@ verify:
   timeout: 30
   expect:
     - "boot: UEFI unikernel"
+    - "runtime mem ok"
     - "metrics done"
     - "unikernel: app start"
     - "argc 3"
@@ -37,6 +38,8 @@ components:
   kernel: unikernel@0.1.0
   sched: sched@0.1.0
   paging: paging@0.1.0
+  runtimecore: runtime-core@0.1.0
+  cap: cap@0.1.0
 
 policy:
   network: deny

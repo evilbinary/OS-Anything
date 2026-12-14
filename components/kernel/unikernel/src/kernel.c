@@ -8,11 +8,92 @@
 #include "sched_sim.h"
 #include "paging_sim.h"
 #include "serial.h"
+#include "string.h"
 #include "kernel.h"
+#include "runtime.h"
 
 #ifdef OA_HAS_USER_APP
 extern int oa_app_entry(int argc, char **argv, char **envp);
 #endif
+
+#define OA_UNIKERNEL_RUNTIME_ARENA (64UL * 1024UL)
+
+static unsigned char g_runtime_arena[OA_UNIKERNEL_RUNTIME_ARENA]
+    __attribute__((aligned(4096)));
+static oa_u64_t g_runtime_used;
+
+static oa_status_t unikernel_mem_alloc(void *ctx, oa_u64_t size,
+                                       oa_u64_t align, oa_u32_t flags,
+                                       void **out) {
+    (void)ctx;
+    if (!out || size == 0) {
+        return OA_EINVAL;
+    }
+    if (align == 0) {
+        align = 8;
+    }
+    if ((align & (align - 1)) != 0) {
+        return OA_EINVAL;
+    }
+    oa_u64_t start = (g_runtime_used + align - 1) & ~(align - 1);
+    if (start > OA_UNIKERNEL_RUNTIME_ARENA ||
+        size > OA_UNIKERNEL_RUNTIME_ARENA - start) {
+        return OA_ENOMEM;
+    }
+    void *ptr = &g_runtime_arena[start];
+    g_runtime_used = start + size;
+    if ((flags & OA_ALLOC_ZERO) != 0) {
+        memset(ptr, 0, (unsigned long)size);
+    }
+    *out = ptr;
+    return OA_OK;
+}
+
+static void unikernel_mem_free(void *ctx, void *ptr) {
+    (void)ctx;
+    (void)ptr;
+}
+
+static void unikernel_mem_retain(void *ctx, void *ptr) {
+    (void)ctx;
+    (void)ptr;
+}
+
+static void unikernel_mem_release(void *ctx, void *ptr) {
+    (void)ctx;
+    (void)ptr;
+}
+
+static const oa_mem_ops_t g_runtime_mem_ops = {
+    .size = sizeof(oa_mem_ops_t),
+    .alloc = unikernel_mem_alloc,
+    .free = unikernel_mem_free,
+    .retain = unikernel_mem_retain,
+    .release = unikernel_mem_release,
+};
+
+static oa_runtime_t g_runtime;
+static oa_runtime_table_t g_runtime_caps;
+
+static int runtime_boot(void) {
+    if (runtime_init(&g_runtime, &g_runtime_caps) != OA_OK) {
+        return -1;
+    }
+    runtime_register_default(&g_runtime);
+
+    oa_iface_t mem;
+    memset(&mem, 0, sizeof(mem));
+    mem.id = OA_CAP_MEM;
+    mem.version = 1;
+    mem.kind = OA_CAP_KIND_RUNTIME;
+    mem.binding = OA_BINDING_DIRECT;
+    mem.ops = &g_runtime_mem_ops;
+    mem.rights = OA_RIGHT_READ | OA_RIGHT_WRITE;
+    if (runtime_add_cap(&g_runtime, &mem) != OA_OK) {
+        return -1;
+    }
+    return 0;
+}
 
 static void print_sched(const char *workload, oa_metrics_t *m) {
     oa_serial_puts("{\"component\":\"sched\",\"workload\":\"");
@@ -61,6 +142,11 @@ static void print_paging(const char *workload, oa_paging_metrics_t *m) {
 void kernel_main(const oa_boot_info_t *boot) {
     (void)boot;
     oa_serial_puts("[oa] unikernel: sched + paging\n");
+    if (runtime_boot() != 0) {
+        oa_serial_puts("[oa] runtime init failed\n");
+    } else {
+        oa_serial_puts("[oa] runtime mem ok\n");
+    }
 
     oa_metrics_t sm;
     if (sched_sim("bursty", 1, &sm) == 0) {

@@ -95,9 +95,9 @@
 | microkernel plan | `osa plan profiles/raspi5-microkernel/system.yml` | `microkernel` + `syscall-mk` + `sched` + `cap` + `runtime-core` + `runtime-kernel` + 独立 `ipc` + 14 个内核/驱动组件，family build=`firmware-image`，binding=ipc/delivery=service |
 | microkernel build | `osa compose profiles/raspi5-microkernel/system.yml --build` | ARM64 `firmware.elf`，嵌入 console/clock/init/vfs/worker/service/hello/shell 八个 EL0 ELF，built 21 |
 | microkernel QEMU | `osa run --system raspi5-microkernel` | 100/100 断言；QEMU `-smp 2`，console/clock/init/vfs/service 在 CPU0、worker/shell 在 CPU1；SGI 1 做跨核 reschedule IPI；console 通过用户态 PL011 MMIO 驱动并经 UART IRQ 33 接收输入；`vfs` 通过 IPC 提供 `fs.v1`，EL0 使用 `runtime-user`，内核使用 `runtime-kernel`；shell 支持 `services check/stop/start/restart`，停止 vfs 后注销并撤销 grants，重启后重新注册；`spawn` 从 `/bin` 读取 ELF 动态加载；VFS 清理退出客户端的 fd，fs stub 在 EPIPE/EINVAL 后自动重连；VFS 按 cap rights 强制 read/write/meta 权限；输入 help/echo/ticks/cpu/ps/services/ls/cat/mkdir/write/rm/pwd/cd/spawn hello 及 lifecycle/rights 自动验证 |
-| unikernel plan | `osa compose profiles/learning-os-qemu/system.yml` | plan ok：sched + paging，target qemu |
-| unikernel build | 同上 `--build` | UEFI `BOOTX64.EFI`，built 6（libuser + args + echo + vfs-demo） |
-| unikernel QEMU | `osa run --system learning-os-qemu` | sched + paging metrics + args/echo/vfs-demo 三个 user app（带 argv）从串口输出 |
+| unikernel plan | `osa compose profiles/learning-os-qemu/system.yml` | plan ok：sched + paging + runtime-core + cap，target qemu |
+| unikernel build | 同上 `--build` | UEFI `BOOTX64.EFI`，built 8（libuser + runtime-core + cap + args + echo + vfs-demo） |
+| unikernel QEMU | `osa run --system learning-os-qemu` | sched + paging metrics、runtime mem 初始化 + args/echo/vfs-demo 三个 user app（带 argv）从串口输出 |
 | runtime component | `osa validate components/runtime/runtime-c/component.yml` | valid，`role: runtime` |
 | libc standard | `osa validate system/shared/libs/libc/libc.v1.yml` | valid Library：`mem*`/`str*` ABI、约束和 `runtime-c` provider |
 | family matrix | `osa validate system/families/*/family.yml` | 11 个 family 全部 valid |

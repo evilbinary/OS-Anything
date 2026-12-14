@@ -25,3 +25,4 @@ implementations:
   default:
     source: src/cap.c
     description: 通用 cap 句柄与 rights 辅助库
+    unikernel: {}

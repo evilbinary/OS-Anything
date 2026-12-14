@@ -22,6 +22,8 @@ interfaces:
   paging: vm.paging.v1
   timer: timer.v1
   context: context.v1
+  runtime: runtime.v1
+  cap: cap.v1
 
 toolchains: [native, aarch64-none-elf]
 
