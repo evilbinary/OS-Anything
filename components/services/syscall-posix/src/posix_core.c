@@ -15,8 +15,12 @@
 #include "timer.h"
 #include "vfs.h"
 #include "usercopy.h"
+#include "sched.h"
+#include "loader.h"
+#include "smp.h"
 
 void *memset(void *dst, int c, unsigned long n);
+void *memcpy(void *dst, const void *src, unsigned long n);
 
 #define SYS_WRITE 1
 #define SYS_PID 2
@@ -56,19 +60,25 @@ void *memset(void *dst, int c, unsigned long n);
 #define SYS_SETAFFINITY 58
 #define SYS_EXIT 60
 
-extern int oa_kernel_spawn(const char *path, const char *const argv[], const char *const envp[]);
-extern int oa_kernel_execve(const char *path, const char *const argv[], const char *const envp[]);
-extern void oa_kernel_idle_release(oa_aspace_t old_space)
-    __attribute__((noreturn));
-extern int oa_kernel_pick_next(int current);
-
 #define OA_POSIX_MMAP_BASE 0x48600000UL
 #define OA_POSIX_MMAP_END 0x48800000UL
 #define OA_USER_CODE_LO 0x48000000UL
 #define OA_USER_CODE_HI 0x48200000UL
 #define OA_USER_STACK_LO 0x48200000UL
 #define OA_USER_STACK_HI 0x48400000UL
+#define OA_USER_STACK_TOP OA_USER_STACK_HI
 #define OA_SIGNAL_FRAME_WORDS 34UL
+
+#define OA_EXEC_BUF_SIZE (256UL * 1024UL)
+#define OA_ARG_MAX 8
+#define OA_ARG_LEN 96
+#define OA_SCHED_PIDS 64
+
+static unsigned char g_exec_buf[OA_EXEC_BUF_SIZE] __attribute__((aligned(16)));
+static char g_arg_strings[OA_ARG_MAX][OA_ARG_LEN];
+static char g_env_strings[OA_ARG_MAX][OA_ARG_LEN];
+static oa_aspace_t g_idle_space;
+static int g_exec_pending;
 
 #define OA_PIPE_MAX 4
 #define OA_PIPE_FD_BASE 20
@@ -257,7 +267,7 @@ static long pipe_block_current(void) {
     if (process_block(current, 0) != 0) {
         return -22;
     }
-    int next = oa_kernel_pick_next(current);
+    int next = posix_pick_next(current);
     if (next > 0) {
         process_set_current(next);
         aspace_switch(process_aspace(next));
@@ -266,7 +276,7 @@ static long pipe_block_current(void) {
         syscall_set_switch_frame(next_frame);
         return 0;
     }
-    oa_kernel_idle_release(0);
+    posix_idle_release(0);
     return 0;
 }
 
@@ -1149,6 +1159,47 @@ static long posix_getpid(long a0, long a1, long a2, long a3, long a4, long a5) {
     return process_current();
 }
 
+void posix_set_idle_space(oa_aspace_t space) {
+    g_idle_space = space;
+}
+
+int posix_take_exec_pending(void) {
+    int pending = g_exec_pending;
+    g_exec_pending = 0;
+    return pending;
+}
+
+int posix_pick_next(int current) {
+    (void)current;
+    int pids[OA_SCHED_PIDS];
+    int count = 0;
+    for (oa_pid_t pid = process_first();
+         pid > 0 && count < OA_SCHED_PIDS;
+         pid = process_next(pid)) {
+        if (process_is_available(pid)) {
+            pids[count++] = (int)pid;
+        }
+    }
+    int next = sched_pick_pid((int)cpu_id(), pids, count);
+    return next > 0 ? next : 0;
+}
+
+void posix_idle_release(oa_aspace_t old_space) {
+    process_set_current(0);
+    if (g_idle_space && aspace_current() != g_idle_space) {
+        aspace_switch(g_idle_space);
+    }
+    if (old_space) {
+        aspace_destroy(old_space);
+    }
+    process_reap_orphans();
+    smp_unlock_all();
+    cpu_irq_enable();
+    for (;;) {
+        cpu_wfi();
+    }
+}
+
 static long posix_pid(long ptr, long a1, long a2, long a3, long a4, long a5) {
     (void)a1;
     (void)a2;
@@ -1296,7 +1347,7 @@ static long posix_wait(long pid, long a1, long a2, long a3, long a4, long a5) {
     if (child == -11) {
         int current = process_current();
         process_block(current, (int)pid);
-        int next = oa_kernel_pick_next(current);
+        int next = posix_pick_next(current);
         if (next > 0) {
             process_set_current(next);
             aspace_switch(process_aspace(next));
@@ -1305,7 +1356,7 @@ static long posix_wait(long pid, long a1, long a2, long a3, long a4, long a5) {
             syscall_set_switch_frame(next_frame);
             return 0;
         }
-        oa_kernel_idle_release(0);
+        posix_idle_release(0);
         return 0;
     }
     return child;
@@ -1529,6 +1580,280 @@ static long posix_kill(long pid, long sig, long a2, long a3, long a4, long a5) {
     return 0;
 }
 
+static unsigned long arg_len(const char *s) {
+    unsigned long n = 0;
+    while (s[n]) {
+        n++;
+    }
+    return n;
+}
+
+static int copy_user_string(char *dst, unsigned long size, const char *src) {
+    if (!dst || size == 0 || !src) {
+        return -22;
+    }
+    for (unsigned long i = 0; i + 1 < size; i++) {
+        char c = 0;
+        if (copy_from_user(&c, src + i, 1) != 0) {
+            return -14;
+        }
+        dst[i] = c;
+        if (c == 0) {
+            return 0;
+        }
+    }
+    dst[size - 1] = 0;
+    return -36;
+}
+
+static int collect_user_strings(const char *const src[],
+                                char dst[][OA_ARG_LEN],
+                                int max) {
+    if (!src) {
+        return 0;
+    }
+    int n = 0;
+    for (; n < max; n++) {
+        unsigned long ptr = 0;
+        if (copy_from_user(&ptr, (const void *)(src + n), sizeof(ptr)) != 0) {
+            return -14;
+        }
+        if (ptr == 0) {
+            break;
+        }
+        if (copy_user_string(dst[n], OA_ARG_LEN, (const char *)ptr) != 0) {
+            return -14;
+        }
+    }
+    return n;
+}
+
+static unsigned long build_user_args(unsigned long top,
+                                     int argc,
+                                     int envc,
+                                     unsigned long *argv_out,
+                                     unsigned long *envp_out) {
+    unsigned long ptr_bytes = (unsigned long)(argc + 1 + envc + 1) * 8UL;
+    unsigned long str_bytes = 0;
+    for (int i = 0; i < argc; i++) {
+        str_bytes += arg_len(g_arg_strings[i]) + 1;
+    }
+    for (int i = 0; i < envc; i++) {
+        str_bytes += arg_len(g_env_strings[i]) + 1;
+    }
+    unsigned long total = ptr_bytes + str_bytes;
+    if (total + 64 > OA_USER_STACK_TOP - OA_USER_STACK_LO) {
+        return 0;
+    }
+    unsigned long sp = (top - total) & ~15UL;
+    unsigned long *ptrs = (unsigned long *)sp;
+    unsigned long addr = sp + ptr_bytes;
+    for (int i = 0; i < argc; i++) {
+        unsigned long len = arg_len(g_arg_strings[i]) + 1;
+        ptrs[i] = addr;
+        memcpy((void *)addr, g_arg_strings[i], len);
+        addr += len;
+    }
+    ptrs[argc] = 0;
+    unsigned long *envs = (unsigned long *)(sp + (unsigned long)(argc + 1) * 8UL);
+    for (int i = 0; i < envc; i++) {
+        unsigned long len = arg_len(g_env_strings[i]) + 1;
+        envs[i] = addr;
+        memcpy((void *)addr, g_env_strings[i], len);
+        addr += len;
+    }
+    envs[envc] = 0;
+    *argv_out = sp;
+    *envp_out = (unsigned long)envs;
+    return sp;
+}
+
+static int posix_spawn_elf(const char *path, const char *const argv[],
+                           const char *const envp[]) {
+    int pid = process_current();
+    if (pid <= 0 || !path || !path[0]) {
+        return -22;
+    }
+    int argc = collect_user_strings(argv, g_arg_strings, OA_ARG_MAX);
+    if (argc < 0) {
+        return argc;
+    }
+    int envc = collect_user_strings(envp, g_env_strings, OA_ARG_MAX);
+    if (envc < 0) {
+        return envc;
+    }
+
+    int fd = vfs_open(pid, path, OA_VFS_O_RDONLY);
+    if (fd < 0) {
+        return fd;
+    }
+    unsigned long total = 0;
+    while (total < sizeof(g_exec_buf)) {
+        long n = vfs_read(pid, fd, g_exec_buf + total,
+                          sizeof(g_exec_buf) - total);
+        if (n < 0) {
+            vfs_close(pid, fd);
+            return (int)n;
+        }
+        if (n == 0) {
+            break;
+        }
+        total += (unsigned long)n;
+    }
+    vfs_close(pid, fd);
+    if (total == 0) {
+        return -22;
+    }
+
+    oa_aspace_t prev = aspace_current();
+    oa_aspace_t space = aspace_create();
+    if (!space) {
+        return -12;
+    }
+    if (aspace_switch(space) != 0) {
+        aspace_destroy(space);
+        return -22;
+    }
+    oa_loaded_image_t image;
+    int rc = loader_load(g_exec_buf, total, &image);
+    __asm__ volatile("dsb sy; ic iallu; isb" ::: "memory");
+    if (rc != 0) {
+        if (prev) {
+            aspace_switch(prev);
+        }
+        aspace_destroy(space);
+        return rc;
+    }
+    aspace_protect_code(space);
+    unsigned long argv_va = 0;
+    unsigned long envp_va = 0;
+    unsigned long sp = build_user_args(OA_USER_STACK_TOP, argc, envc,
+                                       &argv_va, &envp_va);
+    if (sp == 0) {
+        if (prev) {
+            aspace_switch(prev);
+        }
+        aspace_destroy(space);
+        return -7;
+    }
+    if (prev) {
+        aspace_switch(prev);
+    }
+    int child = process_create_user((void (*)(void *))image.entry, 0,
+                                    (void *)sp, space);
+    if (child < 0) {
+        aspace_destroy(space);
+        return child;
+    }
+    process_set_user_args(child, (unsigned long)argc, argv_va, envp_va);
+    oa_aspace_t parent = aspace_current();
+    if (aspace_switch(space) == 0) {
+        *(volatile unsigned long *)OA_USER_STACK_TOP =
+            0x5000UL + (unsigned long)child;
+        aspace_switch(parent);
+    }
+    return child;
+}
+
+static int posix_exec_elf(const char *path, const char *const argv[],
+                          const char *const envp[]) {
+    int pid = process_current();
+    if (pid <= 0 || !path || !path[0]) {
+        return -22;
+    }
+    int argc = collect_user_strings(argv, g_arg_strings, OA_ARG_MAX);
+    if (argc < 0) {
+        return argc;
+    }
+    int envc = collect_user_strings(envp, g_env_strings, OA_ARG_MAX);
+    if (envc < 0) {
+        return envc;
+    }
+    int fd = vfs_open(pid, path, OA_VFS_O_RDONLY);
+    if (fd < 0) {
+        return fd;
+    }
+    unsigned long total = 0;
+    while (total < sizeof(g_exec_buf)) {
+        long n = vfs_read(pid, fd, g_exec_buf + total,
+                          sizeof(g_exec_buf) - total);
+        if (n < 0) {
+            vfs_close(pid, fd);
+            return (int)n;
+        }
+        if (n == 0) {
+            break;
+        }
+        total += (unsigned long)n;
+    }
+    vfs_close(pid, fd);
+    if (total == 0) {
+        return -22;
+    }
+
+    oa_aspace_t old = aspace_current();
+    oa_aspace_t space = aspace_create();
+    if (!space) {
+        return -12;
+    }
+    if (aspace_switch(space) != 0) {
+        aspace_destroy(space);
+        return -22;
+    }
+    oa_loaded_image_t image;
+    int rc = loader_load(g_exec_buf, total, &image);
+    __asm__ volatile("dsb sy; ic iallu; isb" ::: "memory");
+    if (rc != 0) {
+        if (old) {
+            aspace_switch(old);
+        }
+        aspace_destroy(space);
+        return rc;
+    }
+    aspace_protect_code(space);
+    unsigned long argv_va = 0;
+    unsigned long envp_va = 0;
+    unsigned long sp = build_user_args(OA_USER_STACK_TOP, argc, envc,
+                                       &argv_va, &envp_va);
+    if (sp == 0) {
+        if (old) {
+            aspace_switch(old);
+        }
+        aspace_destroy(space);
+        return -7;
+    }
+    *(volatile unsigned long *)OA_USER_STACK_TOP = 0x5000UL + (unsigned long)pid;
+    if (process_set_aspace(pid, space) != 0) {
+        if (old) {
+            aspace_switch(old);
+        }
+        aspace_destroy(space);
+        return -22;
+    }
+    unsigned long *uf = (unsigned long *)process_frame(pid);
+    if (!uf) {
+        process_set_aspace(pid, old);
+        if (old) {
+            aspace_switch(old);
+        }
+        aspace_destroy(space);
+        return -22;
+    }
+    if (old) {
+        aspace_destroy(old);
+    }
+    uf[0] = (unsigned long)argc;
+    uf[1] = argv_va;
+    uf[2] = envp_va;
+    uf[29] = 0;
+    uf[30] = 0;
+    uf[31] = image.entry;
+    uf[32] = 0;
+    uf[33] = sp;
+    g_exec_pending = 1;
+    return 0;
+}
+
 static long posix_spawn(long path, long argv, long envp, long stdin_fd, long stdout_fd, long stderr_fd) {
     char pathbuf[64];
     int rc = copy_path(pathbuf, sizeof(pathbuf), path);
@@ -1536,7 +1861,7 @@ static long posix_spawn(long path, long argv, long envp, long stdin_fd, long std
         return rc;
     }
     int parent = process_current();
-    int child = oa_kernel_spawn(pathbuf,
+    int child = posix_spawn_elf(pathbuf,
                                 (const char *const *)argv,
                                 (const char *const *)envp);
     if (child < 0) {
@@ -1634,7 +1959,7 @@ static long posix_execve(long path, long argv, long envp, long a3, long a4, long
         return rc;
     }
     int pid = process_current();
-    int code = oa_kernel_execve(pathbuf,
+    int code = posix_exec_elf(pathbuf,
                                 (const char *const *)argv,
                                 (const char *const *)envp);
     if (code == 0 && valid_pipe_pid(pid)) {
@@ -1728,7 +2053,7 @@ static void terminate_current(int status, const char *reason) {
     oa_aspace_t old_space = process_aspace(pid);
     posix_process_cleanup(pid);
     process_exit(pid, status);
-    int next = oa_kernel_pick_next(pid);
+    int next = posix_pick_next(pid);
 
     if (next > 0) {
         process_set_current(next);
@@ -1761,7 +2086,7 @@ static void terminate_current(int status, const char *reason) {
             serial_putc('\n');
         }
     }
-    oa_kernel_idle_release(old_space);
+    posix_idle_release(old_space);
 }
 
 static long posix_exit(long status, long a1, long a2, long a3, long a4, long a5) {

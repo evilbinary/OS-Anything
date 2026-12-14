@@ -13,8 +13,8 @@
 |---|---|---|
 | 环境 | `python -m osa doctor --json` | `ready` |
 | 契约 | `osa validate components/core/sched/component.yml` | `valid Component` |
-| 组件 | `osa list` / `osa components` / `osa component <id>` | 103 个组件（带描述）；`osa seeds` 4 个可教学（sched / paging + Rust） |
-| 接口 | `osa interfaces` | 27 个：`sched.v1` / `vm.paging.v1` / `block.v1` / `fs.v1` / `console.v1` / `context.v1` / `timer.v1` / `cpu.v1` / `exception.v1` / `irq.v1` / `irq-controller.v1` / `pmm.v1` / `mmu.v1` / `loader.v1` / `process.v1` / `serial.v1` / `syscall.v1` / `aspace.v1` / `posix.v1` / `vfs.v1` / `oafs.v1` / `oafs2.v1` / `fat32.v1` / `ext2.v1` / `usercopy.v1` / `kernel.v1` / `ipc.v1` |
+| 组件 | `osa list` / `osa components` / `osa component <id>` | 108 个组件（带描述）；`osa seeds` 4 个可教学（sched / paging + Rust） |
+| 接口 | `osa interfaces` | 34 个：`aspace.v1` / `block.v1` / `cap.v1` / `console.v1` / `context.v1` / `cpu.v1` / `exception.v1` / `ext2.v1` / `fat32.v1` / `fs.v1` / `ipc.v1` / `irq.v1` / `kernel.v1` / `loader.v1` / `mk.syscall.v1` / `mmu.v1` / `oafs.v1` / `oafs2.v1` / `pmm.v1` / `posix.v1` / `process.v1` / `runtime.v1` / `sched.v1` / `service.v1` / `smp.v1` / `syscall.v1` / `task-factory.v1` / `usercopy.v1` / `vfs.v1` / `vm.paging.v1` / `block.v1` / `irq-controller.v1` / `serial.v1` / `timer.v1` |
 | 接口校验 | `osa interfaces` | 全部接口 `valid`（含 `abi/` 与 `drivers/`） |
 | context 接口 | `osa validate system/shared/abi/context.v1.yml` | valid；arm64 provider 已在 QEMU virt 跑通 |
 | timer 接口 | `osa validate system/shared/drivers/timer.v1.yml` | valid；init/start/stop/freq/ticks/handler/tick |
@@ -74,10 +74,10 @@
 | 系统验证（Rust） | `osa verify-system out/learning-os-rust/0.1.0/host/sim` | 2/2 组件，8/8 suites |
 | 一键系统 | `osa run --system learning-os` | compose --build + verify：2/2 组件，8/8 suites |
 | 一键镜像 | `osa run --system raspi5-qemu` | compose --build + QEMU：84/84 串口断言 |
-| SMP boot / IPI / timer / lock | QEMU `-smp 2` | CPU1 PSCI 启动 + MMU、独立栈、GIC CPU 接口、SGI/IPI、独立 CNTP/PPI 30 定时器、spinlock 互斥计数、per-CPU `current`/`aspace`/`cpu_id`/`getcpu`、SVC/IRQ/缺页递归 BKL、affinity 后台作业在 CPU1 运行；普通进程默认 CPU0 |
+| SMP boot / IPI / timer / lock | QEMU `-smp 2` | `smp-arm64` 提供 `smp.v1`：CPU1 PSCI 启动 + MMU、独立栈、GIC CPU 接口、SGI/IPI、独立 CNTP/PPI 30 定时器、spinlock 互斥计数、per-CPU `current`/`aspace`/`cpu_id`/`getcpu`、SVC/IRQ/缺页递归 BKL、affinity 后台作业在 CPU1 运行；普通进程默认 CPU0 |
 | 进程调度组件 | kernel-posix / microkernel | `sched.v1` 新增 `sched_pick_pid`：内核提供当前 CPU 可运行 PID 列表，组件按 CPU 独立轮转；timer/IPI/exit/yield 统一走该策略 |
 | B′ binding 生成 | `python -m osa.bindings ... --check` | 同一份 `fs.ipc` wire 注解生成 server dispatch、string/bytes 编解码器和完整 `fs_*` client；`policy:` 驱动路径归一化与分块传输，`fs.c` 只保留 cwd/transport；`rpc`/`wasm`、Rust 语言/toolchain 预留；host test 防漂移 |
-| 全仓库回归 | `osa run --all` | 175/175 契约，6/6 host/qemu 系统；metal 目标跳过 |
+| 全仓库回归 | `osa run --all` | 177/177 契约，6/6 host/qemu 系统；metal 目标跳过 |
 | 宿主单元测试 | `osa test` | 4/4：libuser core、libuser IPC fs、service-core、harness unit |
 | 组件 ABI 验证 | `osa verify-component pmm` | `pmm.v1/abi` 5/5 + 镜像 84/84 |
 | 组件教学验证 | `osa verify-component sched` | `sched.v1/abi` + teaching 4/4 suites |
@@ -154,7 +154,7 @@ python -m osa explain --json
 - **context providers**：`context-arm64`（experimental，QEMU virt 已验证）、`context-x86` / `context-riscv64` / `context-armv7m`（planned）
 - **cpu**：`components/kernel/cpu` 按 `platform.arch` 提供 DAIF/WFI/屏障/计数器（当前 arm64）；`cpu-arm64` 作为旧 profile 的兼容入口保留
 - **timer / IRQ**：`timer` tick 核心、`exception-arm64` 异常入口、`irq` 分发、`gic-v2` 控制器、`timer-arm-generic` PPI 30
-- **32 个接口**：`sched.v1`、`vm.paging.v1`、`block.v1`、`fs.v1`、`cap.v1`、`runtime.v1`、`service.v1`、`console.v1`、`context.v1`、`timer.v1`、`cpu.v1`、`exception.v1`、`irq.v1`、`irq-controller.v1`、`pmm.v1`、`mmu.v1`、`loader.v1`、`process.v1`、`serial.v1`、`syscall.v1`、`aspace.v1`、`posix.v1`、`vfs.v1`、`oafs.v1`、`oafs2.v1`、`fat32.v1`、`ext2.v1`、`usercopy.v1`、`kernel.v1`、`ipc.v1`、`mk.syscall.v1`、`task-factory.v1`（YAML 定义）
+- **34 个接口**：`aspace.v1`、`block.v1`、`cap.v1`、`console.v1`、`context.v1`、`cpu.v1`、`exception.v1`、`ext2.v1`、`fat32.v1`、`fs.v1`、`ipc.v1`、`irq.v1`、`kernel.v1`、`loader.v1`、`mk.syscall.v1`、`mmu.v1`、`oafs.v1`、`oafs2.v1`、`pmm.v1`、`posix.v1`、`process.v1`、`runtime.v1`、`sched.v1`、`service.v1`、`smp.v1`、`syscall.v1`、`task-factory.v1`、`usercopy.v1`、`vfs.v1`、`vm.paging.v1`、`irq-controller.v1`、`serial.v1`、`timer.v1`（YAML 定义）
 - **pmm / mmu / loader**：PMM 按 `oa_mem_map_t` 动态管理 RAM（内核/DTB 为 reserved，metadata 自动放入空闲页）+ AArch64 identity mapping + ELF 加载；`paging` 仍是教学用的页面置换模拟
 - **EL0 / SVC / process**：shell ELF 加载到 0x48000000；用户 `.data/.bss` 加载到 0x48500000 数据块；`process.v1` 使用动态进程表（PMM 页分配，数量只受内存限制），有 per-PID 内核栈和独立地址空间，定时器 IRQ 抢占，支持 `spawn`/`execve`/`fork`/`wait`/`exit`/`mmap`/`kill`（含 self-kill、SIGPIPE、用户 handler/sigreturn、SIGSTOP/SIGCONT）和孤儿自动回收；`spawn` 从 ext2 读取 ELF 并传递 `argc/argv/envp`，`fork` 使用 COW，四类用户区域按需分页
 - **serial / syscall**：`uart-pl011` 提供 `serial.v1` 输入/输出；`syscall` 组件提供 SVC 分发表
@@ -162,7 +162,7 @@ python -m osa explain --json
 - **user components**：`components/runtime/libuser` 提供用户态 C 库 core、`backend/ipc` / `backend/syscall` / `backend/direct` 和 `crt0.S`/`user.ld`；`sh`、`args`、`fs-demo`、`echo`、`cat`、`forktest`、`sleep`、`xiaoai` 是用户态 app 组件；`runtime-user` + `service` / `console` / `clock` / `init` / `worker` / `hello` / `shell` 是 IPC 用户态服务、客户端和交互 shell；`service-core` 是 service 注册表链接的运行时库
 - **microkernel（ARM64 QEMU）**：`microkernel` 只保留 EL0 任务、地址空间和定时抢占，IPC 由独立 `ipc` 组件提供；console/clock/init/vfs/worker/service/shell 是独立用户态任务，通过 `ipc.v1` 的 call/recv/reply 组合；QEMU `-smp 2` 下 CPU0 跑 console/clock/init/vfs/service，CPU1 跑 worker/shell，SGI 1 负责跨核 reschedule，跨核 IPC 由递归 BKL 串行化；`vfs` 通过 IPC 提供 `fs.v1` 的 open/read/write/stat/readdir/mkdir/unlink/chdir；shell 提供 `help/echo/ticks/cpu/sleep/ps/services/ls/cat/mkdir/write/rm/pwd/cd/spawn/exit`，`osa run --system raspi5-microkernel` 断言 100 条串口输出
 - **xiaoai-lx04**：小爱触屏音箱 LX04 风格系统；`osa run --system xiaoai-lx04` 在 QEMU virt 上跑语音助手 demo，启动计数写入 `/ext2/xiaoai.state`，断言 19 条串口输出
-- **SMP（kernel-posix / microkernel）**：QEMU virt `-smp 2`，CPU0 通过 PSCI HVC 启动 CPU1；CPU1 使用独立 16 KiB 栈、独立 MMU、GIC CPU 接口和 CNTP/PPI 30 定时器；SVC/IRQ/缺页入口使用递归 BKL，per-CPU 维护 current/aspace。kernel-posix 用 affinity 调度后台作业；microkernel 让 console/clock/init 留在 CPU0、worker/shell 运行在 CPU1，跨核 IPC、`spawn` 和任务退出均验证通过
+- **SMP（kernel-posix / microkernel）**：QEMU virt `-smp 2`，`smp-arm64` 提供 `smp.v1`：CPU0 通过 PSCI HVC 启动 CPU1，CPU1 使用独立 16 KiB 栈、独立 MMU、GIC CPU 接口和 CNTP/PPI 30 定时器；SVC/IRQ/缺页入口使用 `smp_lock` 递归 BKL，per-CPU 维护 current/aspace。kernel-posix 用 affinity 调度后台作业；microkernel 让 console/clock/init 留在 CPU0、worker/shell 运行在 CPU1，跨核 IPC、`spawn` 和任务退出均验证通过
 - **aspace / posix / vfs / oafs**：`aspace-arm64` 已实现 per-process TTBR0 + 按需加载的 4 KiB 代码页 + W^X + 按需分页的 4 KiB 栈/数据/mmap 页 + mmap VA 保留/复用/mprotect/文件映射（只读按需缺页/私有 COW/SHARED 写回/msync）+ 页级 COW；用户 `.data/.bss` 位于数据块；`syscall-posix` 已实现 `open/read/close/write/lseek/mkdir/unlink/rmdir/stat/fstat/getdents/chdir/getcwd/wait/wait_nohang/mmap/munmap/mprotect/msync/kill/sigaction/sigreturn/sigprocmask/dup/dup2/getpid/spawn/execve/pipe/fork/exit/pid/ticks/poweroff/ps`；`vfs` 是可写 ramfs 树（per-process 路径 cwd/fd、目录、相对路径、O_CREAT/O_TRUNC/O_APPEND、seek/stat/fstat/readdir/rmdir、跨进程 `vfs_dup`、32 页文件页缓存）；`oafs` 把 VFS 快照持久化到 `disk.img`，可写 OA-FS v2 挂到 `/mnt`，可写 FAT32 挂到 `/fat`，可写 ext2 挂到 `/ext2`；`usercopy` 校验用户指针，EL0 fault 只杀当前进程
 - **DTS/DTB 入口**：`osa dts <file> --json` 提取 model / compatible / chosen / aliases / memory / cpus / devices；`--check-platform` 对照现有 `platform.yml`，`--emit-platform --base` 生成/刷新平台（写盘前按 platform schema 校验）
 - **RK3568 真机 bring-up**：`osa run --system rk3568-z96a` 构建 `firmware.bin`（`boot-rk3568` + UART2 + GICv3 + timer PPI 27 + eMMC SDHCI），通过 U-Boot `loady 0x40000000` + `go` 启动；尚未做真机串口验证

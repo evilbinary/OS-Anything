@@ -35,6 +35,7 @@ requires:
   - block.v1
   - sched.v1
   - timer.v1
+  - smp.v1
 
 architectures: [arm64]
 

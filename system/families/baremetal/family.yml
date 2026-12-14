@@ -38,6 +38,7 @@ interfaces:
   block: block.v1
   sched: sched.v1
   timer: timer.v1
+  smp: smp.v1
   context: context.v1
   exception: exception.v1
   irq: irq.v1
@@ -54,6 +55,6 @@ build:
 
 constraints:
   mmu: none
-  smp: single
+  smp: optional
   posix: none
   realtime: optional

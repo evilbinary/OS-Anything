@@ -32,6 +32,7 @@ requires:
   - syscall.v1
   - mk.syscall.v1
   - timer.v1
+  - smp.v1
   - ipc.v1
   - usercopy.v1
 

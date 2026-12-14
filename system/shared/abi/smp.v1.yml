@@ -1,0 +1,107 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-14
+
+apiVersion: osa/v0
+kind: Interface
+id: smp.v1
+version: 1.0.0
+status: draft
+summary: 对称多处理启动与核间同步。启动从核、查询 online 状态、处理次级 CPU 的 IPI/timer IRQ，并提供递归 Big Kernel Lock。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+types:
+  smp_secondary:
+    kind: alias
+    of: "void (*)(u32)"
+
+methods:
+  - name: smp_init
+    summary: 保存 CPU 数量、启动数量、异常向量、timer/IPI 号和日志标签；不启动从核。
+    inputs:
+      - { name: cpus, type: u32 }
+      - { name: start_cpus, type: u32 }
+      - { name: vector, type: "void*" }
+      - { name: timer_hz, type: u32 }
+      - { name: ipi_irq, type: u32 }
+      - { name: tag, type: "const char*" }
+      - { name: secondary, type: smp_secondary }
+    output: i32
+    side_effects: none
+    invariants:
+      - cpus >= 1
+      - start_cpus <= cpus
+      - vector 非 NULL
+      - timer_hz >= 1
+      - ipi_irq < 1020
+      - tag 非 NULL
+      - secondary 可为 NULL
+      - 重复初始化是幂等的
+    errors: [OA_EINVAL]
+
+  - name: smp_start
+    summary: 通过 PSCI CPU_ON 启动 1..start_cpus-1 号从核，并等待它们完成 MMU/GIC/timer 初始化。
+    inputs: []
+    output: i32
+    side_effects: external
+    invariants:
+      - 必须先调用 smp_init
+      - 从核栈来自 provider 的静态池
+    errors: [OA_EINVAL, OA_EBUSY]
+
+  - name: smp_selftest
+    summary: 按 mask 运行 IPI(1)/次级 timer(2)/递归锁(4) 自检；输出固定串口结果。
+    inputs:
+      - { name: mask, type: u32 }
+    output: i32
+    side_effects: none
+    invariants:
+      - 必须在 smp_start 成功后调用
+      - mask=0 时直接返回 0
+    errors: [OA_EINVAL]
+
+  - name: smp_handle_irq
+    summary: 次级 CPU 的 IRQ 入口调用；处理配置的 IPI 号和 timer(30) 并返回 1，未处理返回 0。
+    inputs:
+      - { name: irq, type: u32 }
+    output: i32
+    side_effects: none
+    invariants:
+      - 调用者负责 intc_ack/intc_eoi
+
+  - name: smp_cpu_online
+    summary: 返回指定 CPU 是否已经报告 online。
+    inputs:
+      - { name: cpu, type: u32 }
+    output: i32
+    side_effects: none
+
+  - name: smp_online_count
+    summary: 返回当前 online 的 CPU 数量，包含 boot CPU。
+    inputs: []
+    output: u32
+    side_effects: none
+
+  - name: smp_lock
+    summary: 进入递归 Big Kernel Lock；同一 CPU 可重入。
+    inputs: []
+    output: void
+    side_effects: none
+
+  - name: smp_unlock
+    summary: 退出当前 CPU 的一层 Big Kernel Lock。
+    inputs: []
+    output: void
+    side_effects: none
+
+  - name: smp_unlock_all
+    summary: 强制释放当前 CPU 持有的全部 BKL 层数；用于异常退出路径。
+    inputs: []
+    output: void
+    side_effects: none
+
+compatibility:
+  abi: function-call
+  languages: [c]

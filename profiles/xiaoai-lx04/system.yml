@@ -76,6 +76,7 @@ components:
   ext2: ext2@0.1.0
   sched: sched@0.1.0
   timer: timer@0.1.0
+  smp: smp-arm64@0.1.0
   exception: exception-arm64@0.1.0
   context: context-arm64@0.1.0
   irq: irq@0.1.0

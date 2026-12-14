@@ -1,0 +1,359 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: Apache-2.0
+ * Date: 2026-12-14
+ *
+ * AArch64 SMP bring-up and inter-core synchronization.
+ */
+
+#include "smp.h"
+#include "cpu.h"
+#include "mmu.h"
+#include "serial.h"
+#include "intc.h"
+#include "spinlock.h"
+
+#define OA_SMP_MAX_CPUS 4
+#define OA_SMP_STACK_SIZE 16384UL
+#define OA_SMP_BKL_NONE 0xFFFFFFFFU
+
+static unsigned char g_stacks[OA_SMP_MAX_CPUS][OA_SMP_STACK_SIZE]
+    __attribute__((used, aligned(16)));
+
+static unsigned int g_cpus;
+static unsigned int g_start_cpus;
+static unsigned int g_timer_hz;
+static unsigned int g_ipi_irq;
+static void *g_vector;
+static const char *g_tag;
+static smp_secondary_fn g_secondary;
+
+static volatile unsigned long g_online[OA_SMP_MAX_CPUS];
+static volatile unsigned long g_cpu_ids[OA_SMP_MAX_CPUS];
+static volatile unsigned long g_online_count;
+static volatile unsigned long g_ipi_count;
+static volatile unsigned long g_timer_count;
+
+static spinlock_t g_test_lock = SPINLOCK_INIT;
+static volatile unsigned long g_test_counter;
+static volatile unsigned long g_test_race;
+static volatile unsigned long g_test_ping;
+static volatile unsigned long g_test_in_critical;
+static volatile unsigned long g_test_active;
+
+static spinlock_t g_bkl = SPINLOCK_INIT;
+static volatile unsigned int g_bkl_owner = OA_SMP_BKL_NONE;
+static volatile unsigned int g_bkl_depth;
+
+static void smp_barrier(void) {
+    __asm__ volatile("dsb sy" ::: "memory");
+}
+
+static void smp_cpu_halt(void) {
+    for (;;) {
+        __asm__ volatile("wfi");
+    }
+}
+
+static unsigned long psci_cpu_on(unsigned long target, unsigned long entry,
+                                 unsigned long context) {
+    register unsigned long x0 asm("x0") = 0xC4000003UL;
+    register unsigned long x1 asm("x1") = target;
+    register unsigned long x2 asm("x2") = entry;
+    register unsigned long x3 asm("x3") = context;
+    asm volatile("hvc #0"
+                 : "+r"(x0)
+                 : "r"(x1), "r"(x2), "r"(x3)
+                 : "memory");
+    return x0;
+}
+
+static void smp_timer_rearm(void) {
+    unsigned long freq;
+    __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(freq));
+    unsigned long interval = freq / g_timer_hz;
+    __asm__ volatile("msr cntp_tval_el0, %0" :: "r"(interval));
+    __asm__ volatile("msr cntp_ctl_el0, %0" :: "r"(1UL));
+}
+
+static void smp_secondary_main(unsigned long cpu) __attribute__((used));
+
+__attribute__((naked)) static void smp_secondary_entry(unsigned long cpu) {
+    __asm__ volatile(
+        "msr spsel, #1\n"
+        "adrp x1, g_stacks\n"
+        "add x1, x1, :lo12:g_stacks\n"
+        "lsl x2, x0, #14\n"
+        "add x1, x1, x2\n"
+        "add x1, x1, #16384\n"
+        "mov sp, x1\n"
+        "b smp_secondary_main\n");
+}
+
+static void smp_secondary_main(unsigned long cpu) {
+    if (cpu >= g_cpus) {
+        smp_cpu_halt();
+    }
+    __asm__ volatile("msr daifset, #0xf");
+    __asm__ volatile("msr vbar_el1, %0" :: "r"((unsigned long)g_vector));
+    smp_barrier();
+    if (mmu_init() != 0 || mmu_enable() != 0) {
+        smp_cpu_halt();
+    }
+    if (g_secondary) {
+        g_secondary((unsigned int)cpu);
+    }
+    serial_puts(g_tag);
+    serial_puts(" mmu ok\n");
+
+    intc_cpu_init();
+    intc_enable(30);
+    intc_enable(g_ipi_irq);
+    smp_timer_rearm();
+    serial_puts(g_tag);
+    serial_puts(" gic ok\n");
+
+    g_cpu_ids[cpu] = (unsigned long)cpu_id();
+    g_online[cpu] = 1;
+    g_online_count++;
+    smp_barrier();
+    __asm__ volatile("msr daifclr, #2" ::: "memory");
+    for (;;) {
+        __asm__ volatile("wfi");
+    }
+}
+
+static int wait_until(volatile unsigned long *value, unsigned long want,
+                      int greater) {
+    for (volatile unsigned long spin = 0; spin < 200000000UL; spin++) {
+        unsigned long current = *value;
+        if (greater ? current > want : current >= want) {
+            return 0;
+        }
+    }
+    return -1;
+}
+
+int smp_init(unsigned int cpus, unsigned int start_cpus, void *vector,
+             unsigned int timer_hz, unsigned int ipi_irq, const char *tag,
+             smp_secondary_fn secondary) {
+    if (cpus == 0 || cpus > OA_SMP_MAX_CPUS || start_cpus == 0 ||
+        start_cpus > cpus || !vector || timer_hz == 0 || ipi_irq >= 1020 ||
+        !tag) {
+        return -22;
+    }
+    if (g_cpus != 0) {
+        if (g_cpus != cpus || g_start_cpus != start_cpus ||
+            g_vector != vector || g_timer_hz != timer_hz ||
+            g_ipi_irq != ipi_irq || g_tag != tag ||
+            g_secondary != secondary) {
+            return -16;
+        }
+        return 0;
+    }
+    g_cpus = cpus;
+    g_start_cpus = start_cpus;
+    g_timer_hz = timer_hz;
+    g_ipi_irq = ipi_irq;
+    g_vector = vector;
+    g_tag = tag;
+    g_secondary = secondary;
+    for (unsigned int cpu = 0; cpu < OA_SMP_MAX_CPUS; cpu++) {
+        g_online[cpu] = 0;
+        g_cpu_ids[cpu] = 0;
+    }
+    g_online[0] = 1;
+    g_online_count = 1;
+    g_ipi_count = 0;
+    g_timer_count = 0;
+    return 0;
+}
+
+int smp_start(void) {
+    if (g_cpus == 0) {
+        return -22;
+    }
+    if (g_start_cpus <= 1) {
+        return 0;
+    }
+
+    unsigned long mpidr;
+    __asm__ volatile("mrs %0, mpidr_el1" : "=r"(mpidr));
+    __asm__ volatile("dsb sy; ic iallu; isb" ::: "memory");
+    for (unsigned long cpu = 1; cpu < g_start_cpus; cpu++) {
+        unsigned long target = (mpidr & 0x00FFFFFFUL & ~0xFFUL) | cpu;
+        unsigned long rc =
+            psci_cpu_on(target, (unsigned long)&smp_secondary_entry, cpu);
+        if (rc != 0) {
+            serial_puts("[oa] smp cpu_on failed ");
+            serial_putu(rc);
+            serial_puts("\n");
+            return -1;
+        }
+    }
+
+    if (wait_until(&g_online_count, g_start_cpus, 0) != 0) {
+        serial_puts(g_tag);
+        serial_puts(" cpu1 timeout\n");
+        return -1;
+    }
+    for (unsigned int cpu = 1; cpu < g_start_cpus; cpu++) {
+        serial_puts(g_tag);
+        serial_puts(" cpu");
+        serial_putu(cpu);
+        serial_puts(" ready\n");
+        serial_puts(g_tag);
+        serial_puts(" cpu");
+        serial_putu(cpu);
+        serial_puts(" id ");
+        serial_putu(g_cpu_ids[cpu]);
+        serial_puts("\n");
+    }
+    return 0;
+}
+
+int smp_handle_irq(unsigned int irq) {
+    if (irq == g_ipi_irq) {
+        g_ipi_count++;
+        if (g_test_active) {
+            while (g_test_ping > 0) {
+                spin_lock(&g_test_lock);
+                if (g_test_in_critical) {
+                    g_test_race = 1;
+                }
+                g_test_in_critical = 1;
+                for (volatile unsigned long d = 0; d < 200; d++) {
+                }
+                g_test_counter++;
+                g_test_in_critical = 0;
+                spin_unlock(&g_test_lock);
+                g_test_ping--;
+            }
+        }
+        return 1;
+    }
+    if (irq == 30) {
+        g_timer_count++;
+        smp_timer_rearm();
+        return 1;
+    }
+    return 0;
+}
+
+int smp_selftest(unsigned int mask) {
+    if (g_cpus == 0) {
+        return -22;
+    }
+    if (mask == 0) {
+        return 0;
+    }
+    if (g_start_cpus <= 1) {
+        return 0;
+    }
+    if (g_online_count < g_start_cpus) {
+        return -22;
+    }
+
+    intc_enable(g_ipi_irq);
+    if ((mask & SMP_SELFTEST_IPI) != 0) {
+        unsigned long ipi_before = g_ipi_count;
+        intc_send_ipi(1, g_ipi_irq);
+        if (wait_until(&g_ipi_count, ipi_before, 1) != 0) {
+            serial_puts(g_tag);
+            serial_puts(" ipi timeout\n");
+            return -1;
+        }
+        serial_puts(g_tag);
+        serial_puts(" ipi ok\n");
+    }
+    if ((mask & SMP_SELFTEST_TIMER) != 0) {
+        unsigned long timer_before = g_timer_count;
+        if (wait_until(&g_timer_count, timer_before, 1) != 0) {
+            serial_puts(g_tag);
+            serial_puts(" timer timeout\n");
+            return -1;
+        }
+        serial_puts(g_tag);
+        serial_puts(" timer ok\n");
+    }
+    if ((mask & SMP_SELFTEST_LOCK) != 0) {
+        g_test_counter = 0;
+        g_test_race = 0;
+        g_test_in_critical = 0;
+        g_test_ping = 1000;
+        g_test_active = 1;
+        intc_send_ipi(1, g_ipi_irq);
+        for (unsigned long i = 0; i < 1000; i++) {
+            spin_lock(&g_test_lock);
+            if (g_test_in_critical) {
+                g_test_race = 1;
+            }
+            g_test_in_critical = 1;
+            for (volatile unsigned long d = 0; d < 200; d++) {
+            }
+            g_test_counter++;
+            g_test_in_critical = 0;
+            spin_unlock(&g_test_lock);
+        }
+        for (volatile unsigned long spin = 0; spin < 400000000UL; spin++) {
+            if (g_test_ping == 0) {
+                break;
+            }
+        }
+        g_test_active = 0;
+        if (g_test_ping == 0 && g_test_counter == 2000 && !g_test_race) {
+            serial_puts(g_tag);
+            serial_puts(" lock ok\n");
+        } else {
+            serial_puts(g_tag);
+            serial_puts(" lock failed counter=");
+            serial_putu(g_test_counter);
+            serial_puts(" race=");
+            serial_putu(g_test_race);
+            serial_puts("\n");
+            return -1;
+        }
+    }
+    return 0;
+}
+
+int smp_cpu_online(unsigned int cpu) {
+    return cpu < g_cpus && g_online[cpu] != 0;
+}
+
+unsigned int smp_online_count(void) {
+    return (unsigned int)g_online_count;
+}
+
+void smp_lock(void) {
+    unsigned int cpu = (unsigned int)cpu_id();
+    if (g_bkl_owner == cpu) {
+        g_bkl_depth++;
+        return;
+    }
+    spin_lock(&g_bkl);
+    g_bkl_owner = cpu;
+    g_bkl_depth = 1;
+}
+
+void smp_unlock(void) {
+    unsigned int cpu = (unsigned int)cpu_id();
+    if (g_bkl_owner != cpu || g_bkl_depth == 0) {
+        return;
+    }
+    if (--g_bkl_depth != 0) {
+        return;
+    }
+    g_bkl_owner = OA_SMP_BKL_NONE;
+    spin_unlock(&g_bkl);
+}
+
+void smp_unlock_all(void) {
+    unsigned int cpu = (unsigned int)cpu_id();
+    if (g_bkl_owner == cpu && g_bkl_depth != 0) {
+        g_bkl_depth = 0;
+        g_bkl_owner = OA_SMP_BKL_NONE;
+        spin_unlock(&g_bkl);
+    }
+}
