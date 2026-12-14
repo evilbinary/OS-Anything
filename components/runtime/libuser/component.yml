@@ -83,8 +83,18 @@ implementations:
 
   direct:
     source: src/libuser.c
-    sources: [backend/direct/src/direct.c, backend/direct/src/vfs.c]
+    sources:
+      - backend/direct/src/direct.c
+      - backend/direct/src/fs.c
+      - backend/direct/src/vfs_boot.c
+      - ../../services/vfs/src/vfs.c
     description: unikernel direct backend（x86_64 UEFI 起步）
     user:
       include:
         - include
+        - backend/direct/include
+        - backend/ipc/include
+        - ../../services/vfs/include
+        - ../../runtime/runtime-core/include
+        - ../../runtime/cap/include
+        - ../../runtime/runtime-c/include

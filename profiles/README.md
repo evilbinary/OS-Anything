@@ -34,7 +34,7 @@ policy:
 
 - `learning-os`：sim + native/mainstream，组件 `sched` + `paging`
 - `learning-os-rust`：sim + rust，组件 `sched-rust` + `paging-rust`
-- `learning-os-qemu`：unikernel + native，组件 `unikernel` + `sched` + `paging` + `runtime-core` + `cap`，`user_apps: [args, echo, vfs-demo]`（带 argv），目标 qemu
+- `learning-os-qemu`：unikernel + native，组件 `unikernel` + `sched` + `paging` + `runtime-core` + `cap`，`user_apps: [args, echo, vfs-demo, fs-api-demo]`（带 argv），目标 qemu；`fs-api-demo` 用 direct `fs.v1` 复用 `services/vfs`
 - `raspi5-microkernel`：microkernel + aarch64-none-elf，平台 `raspi5-qemu`，`microkernel` + `syscall-mk` + `sched` + `smp-arm64` + console/clock/init/vfs/worker/service/shell 七个 EL0 任务，QEMU `-smp 2` 下 CPU0 跑 console/clock/init/vfs、service、CPU1 跑 worker/shell，SGI 1 做跨核 reschedule；console 是用户态 PL011 MMIO 驱动并通过 UART IRQ 33 接收输入，`vfs` 通过 IPC 提供 `fs.v1`，shell 支持 help/echo/ticks/cpu/sleep/ps/services/ls/cat/mkdir/write/rm/pwd/cd/spawn/exit；`osa run --system raspi5-microkernel` 会通过串口输入执行命令、动态 spawn hello、停止/重启 vfs 服务、验证只读 cap 拒绝 mkdir，并断言 100 条输出（详见 `profiles/raspi5-microkernel/README.md`）
 - `stm32f407`：baremetal + arm-none-eabi，平台 `stm32f407`，目标 metal（构建占位）
 - `xiaoai-lx04`：baremetal + aarch64-none-elf，平台 `xiaoai-lx04-qemu`，小米小爱触屏音箱 LX04 风格系统；组件集与 `raspi5-qemu` 基本相同（kernel 用 `kernel-posix`，CPU 用兼容入口 `cpu-arm64`），新增 `components/user/xiaoai` 语音助手 demo，启动计数写入 `/ext2/xiaoai.state`，`osa run --system xiaoai-lx04` 在 QEMU virt 上断言 19 条串口输出（详见 `profiles/xiaoai-lx04/README.md`）

@@ -11,6 +11,7 @@
 
 #include "libuser.h"
 #include "serial.h"
+#include "direct_vfs.h"
 
 extern int vfs_open(int pid, const char *path, int flags) __attribute__((weak));
 extern long vfs_read(int pid, int fd, void *buf, unsigned long len)
@@ -34,64 +35,68 @@ extern int vfs_getcwd(int pid, char *buf, unsigned long len)
 
 long oa_open(const char *path, int flags, int mode) {
     (void)mode;
-    if (!vfs_open) {
+    if (direct_vfs_ensure() != 0 || !vfs_open) {
         return OA_DIRECT_ENOSYS;
     }
-    return vfs_open(0, path, flags);
+    return vfs_open(VFS_DIRECT_OWNER, path, flags);
 }
 
 long oa_close(int fd) {
-    if (!vfs_close) {
+    if (direct_vfs_ensure() != 0 || !vfs_close) {
         return OA_DIRECT_ENOSYS;
     }
-    return vfs_close(0, fd);
+    return vfs_close(VFS_DIRECT_OWNER, fd);
 }
 
 long oa_lseek(int fd, long offset, int whence) {
-    if (!vfs_seek) {
+    if (direct_vfs_ensure() != 0 || !vfs_seek) {
         return OA_DIRECT_ENOSYS;
     }
-    return vfs_seek(0, fd, offset, whence);
+    return vfs_seek(VFS_DIRECT_OWNER, fd, offset, whence);
 }
 
 long oa_stat(const char *path, oa_stat_t *st) {
-    if (!vfs_stat) {
+    if (direct_vfs_ensure() != 0 || !vfs_stat) {
         return OA_DIRECT_ENOSYS;
     }
-    return vfs_stat(0, path, st);
+    return vfs_stat(VFS_DIRECT_OWNER, path, st);
 }
 
 long oa_mkdir(const char *path) {
-    if (!vfs_mkdir) {
+    if (direct_vfs_ensure() != 0 || !vfs_mkdir) {
         return OA_DIRECT_ENOSYS;
     }
-    return vfs_mkdir(0, path);
+    return vfs_mkdir(VFS_DIRECT_OWNER, path);
 }
 
 long oa_unlink(const char *path) {
-    if (!vfs_unlink) {
+    if (direct_vfs_ensure() != 0 || !vfs_unlink) {
         return OA_DIRECT_ENOSYS;
     }
-    return vfs_unlink(0, path);
+    return vfs_unlink(VFS_DIRECT_OWNER, path);
 }
 
 long oa_chdir(const char *path) {
-    if (!vfs_chdir) {
+    if (direct_vfs_ensure() != 0 || !vfs_chdir) {
         return OA_DIRECT_ENOSYS;
     }
-    return vfs_chdir(0, path);
+    return vfs_chdir(VFS_DIRECT_OWNER, path);
 }
 
 long oa_getcwd(char *buf, unsigned long len) {
-    if (!vfs_getcwd) {
+    if (direct_vfs_ensure() != 0 || !vfs_getcwd) {
         return OA_DIRECT_ENOSYS;
     }
-    return vfs_getcwd(0, buf, len);
+    return vfs_getcwd(VFS_DIRECT_OWNER, buf, len);
 }
 
 long oa_write(int fd, const void *buf, unsigned long len) {
     if (fd >= 3) {
-        return vfs_write ? vfs_write(0, fd, buf, len) : OA_DIRECT_ENOSYS;
+        if (direct_vfs_ensure() != 0) {
+            return OA_DIRECT_ENOSYS;
+        }
+        return vfs_write ? vfs_write(VFS_DIRECT_OWNER, fd, buf, len)
+                         : OA_DIRECT_ENOSYS;
     }
     if (fd != 1 && fd != 2) {
         return OA_DIRECT_EBADF;
@@ -105,7 +110,10 @@ long oa_write(int fd, const void *buf, unsigned long len) {
 
 long oa_read(int fd, void *buf, unsigned long len) {
     if (fd >= 3 && vfs_read) {
-        return vfs_read(0, fd, buf, len);
+        if (direct_vfs_ensure() != 0) {
+            return OA_DIRECT_ENOSYS;
+        }
+        return vfs_read(VFS_DIRECT_OWNER, fd, buf, len);
     }
     return OA_DIRECT_ENOSYS;
 }
@@ -194,10 +202,10 @@ long oa_msync(void *addr, unsigned long len) {
 }
 
 long oa_fstat(int fd, oa_stat_t *st) {
-    if (!vfs_fstat) {
+    if (direct_vfs_ensure() != 0 || !vfs_fstat) {
         return OA_DIRECT_ENOSYS;
     }
-    return vfs_fstat(0, fd, st);
+    return vfs_fstat(VFS_DIRECT_OWNER, fd, st);
 }
 
 long oa_getcpu(void) {

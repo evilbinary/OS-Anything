@@ -13,7 +13,7 @@
 |---|---|---|
 | 环境 | `python -m osa doctor --json` | `ready` |
 | 契约 | `osa validate components/core/sched/component.yml` | `valid Component` |
-| 组件 | `osa list` / `osa components` / `osa component <id>` | 108 个组件（带描述）；`osa seeds` 4 个可教学（sched / paging + Rust） |
+| 组件 | `osa list` / `osa components` / `osa component <id>` | 109 个组件（带描述）；`osa seeds` 4 个可教学（sched / paging + Rust） |
 | 接口 | `osa interfaces` | 34 个：`aspace.v1` / `block.v1` / `cap.v1` / `console.v1` / `context.v1` / `cpu.v1` / `exception.v1` / `ext2.v1` / `fat32.v1` / `fs.v1` / `ipc.v1` / `irq.v1` / `kernel.v1` / `loader.v1` / `mk.syscall.v1` / `mmu.v1` / `oafs.v1` / `oafs2.v1` / `pmm.v1` / `posix.v1` / `process.v1` / `runtime.v1` / `sched.v1` / `service.v1` / `smp.v1` / `syscall.v1` / `task-factory.v1` / `usercopy.v1` / `vfs.v1` / `vm.paging.v1` / `block.v1` / `irq-controller.v1` / `serial.v1` / `timer.v1` |
 | 接口校验 | `osa interfaces` | 全部接口 `valid`（含 `abi/` 与 `drivers/`） |
 | context 接口 | `osa validate system/shared/abi/context.v1.yml` | valid；arm64 provider 已在 QEMU virt 跑通 |
@@ -77,7 +77,8 @@
 | SMP boot / IPI / timer / lock | QEMU `-smp 2` | `smp-arm64` 提供 `smp.v1`：CPU1 PSCI 启动 + MMU、独立栈、GIC CPU 接口、SGI/IPI、独立 CNTP/PPI 30 定时器、spinlock 互斥计数、per-CPU `current`/`aspace`/`cpu_id`/`getcpu`、SVC/IRQ/缺页递归 BKL、affinity 后台作业在 CPU1 运行；普通进程默认 CPU0 |
 | 进程调度组件 | kernel-posix / microkernel | `sched.v1` 新增 `sched_pick_pid`：内核提供当前 CPU 可运行 PID 列表，组件按 CPU 独立轮转；timer/IPI/exit/yield 统一走该策略 |
 | B′ binding 生成 | `python -m osa.bindings ... --check` | 同一份 `fs.ipc` wire 注解生成 server dispatch、string/bytes 编解码器和完整 `fs_*` client；`policy:` 驱动路径归一化与分块传输，`fs.c` 只保留 cwd/transport；`rpc`/`wasm`、Rust 语言/toolchain 预留；host test 防漂移 |
-| 全仓库回归 | `osa run --all` | 177/177 契约，6/6 host/qemu 系统；metal 目标跳过 |
+| fs.v1 direct | `osa run --system learning-os-qemu` | libuser direct 的 `fs.c` 把 `fs_*` 映射到 `services/vfs`（owner=1）；`vfs-demo` 的 `oa_*` 和 `fs-api-demo` 的 `fs_*` 共用同一 ramfs，不再维护 toy vfs |
+| 全仓库回归 | `osa run --all` | 178/178 契约，6/6 host/qemu 系统；metal 目标跳过 |
 | 宿主单元测试 | `osa test` | 4/4：libuser core、libuser IPC fs、service-core、harness unit |
 | 组件 ABI 验证 | `osa verify-component pmm` | `pmm.v1/abi` 5/5 + 镜像 84/84 |
 | 组件教学验证 | `osa verify-component sched` | `sched.v1/abi` + teaching 4/4 suites |
@@ -96,8 +97,8 @@
 | microkernel build | `osa compose profiles/raspi5-microkernel/system.yml --build` | ARM64 `firmware.elf`，嵌入 console/clock/init/vfs/worker/service/hello/shell 八个 EL0 ELF，built 21 |
 | microkernel QEMU | `osa run --system raspi5-microkernel` | 100/100 断言；QEMU `-smp 2`，console/clock/init/vfs/service 在 CPU0、worker/shell 在 CPU1；SGI 1 做跨核 reschedule IPI；console 通过用户态 PL011 MMIO 驱动并经 UART IRQ 33 接收输入；`vfs` 通过 IPC 提供 `fs.v1`，EL0 使用 `runtime-user`，内核使用 `runtime-kernel`；shell 支持 `services check/stop/start/restart`，停止 vfs 后注销并撤销 grants，重启后重新注册；`spawn` 从 `/bin` 读取 ELF 动态加载；VFS 清理退出客户端的 fd，fs stub 在 EPIPE/EINVAL 后自动重连；VFS 按 cap rights 强制 read/write/meta 权限；输入 help/echo/ticks/cpu/ps/services/ls/cat/mkdir/write/rm/pwd/cd/spawn hello 及 lifecycle/rights 自动验证 |
 | unikernel plan | `osa compose profiles/learning-os-qemu/system.yml` | plan ok：sched + paging + runtime-core + cap，target qemu |
-| unikernel build | 同上 `--build` | UEFI `BOOTX64.EFI`，built 8（libuser + runtime-core + cap + args + echo + vfs-demo） |
-| unikernel QEMU | `osa run --system learning-os-qemu` | sched + paging metrics、runtime mem 初始化 + args/echo/vfs-demo 三个 user app（带 argv）从串口输出 |
+| unikernel build | 同上 `--build` | UEFI `BOOTX64.EFI`，built 9（libuser + runtime-core + cap + args + echo + vfs-demo + fs-api-demo） |
+| unikernel QEMU | `osa run --system learning-os-qemu` | sched + paging metrics、runtime mem 初始化 + args/echo/vfs-demo/fs-api-demo 四个 user app（带 argv）从串口输出；fs-api-demo 走 direct `fs.v1` 复用 services/vfs |
 | runtime component | `osa validate components/runtime/runtime-c/component.yml` | valid，`role: runtime` |
 | libc standard | `osa validate system/shared/libs/libc/libc.v1.yml` | valid Library：`mem*`/`str*` ABI、约束和 `runtime-c` provider |
 | family matrix | `osa validate system/families/*/family.yml` | 11 个 family 全部 valid |

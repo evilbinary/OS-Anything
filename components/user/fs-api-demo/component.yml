@@ -1,0 +1,27 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-14
+
+apiVersion: osa/v0
+kind: Component
+id: fs-api-demo
+role: app
+version: 0.1.0
+status: experimental
+description: "fs.v1 direct smoke test：打开/读取、mkdir、写入、readdir、chdir 和相对路径。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu]
+toolchains: [native, aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [x86_64, arm64]
+
+implementations:
+  default:
+    source: src/main.c
+    description: direct fs.v1 smoke test

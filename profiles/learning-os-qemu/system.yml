@@ -30,7 +30,9 @@ verify:
     - "argv[1] hello"
     - "argv[2] a b"
     - "hi-unikernel"
-    - "hello from unikernel vfs"
+    - "hello from microkernel vfs"
+    - "fs-api: dirent note.txt"
+    - "fs-api: ok"
     - "unikernel: app exit 0"
     - "halt"
 
@@ -50,3 +52,4 @@ build:
     - { id: args, args: [args, hello, "a b"] }
     - { id: echo, args: [echo, hi-unikernel] }
     - { id: vfs-demo, args: [vfs-demo] }
+    - { id: fs-api-demo, args: [fs-api-demo] }

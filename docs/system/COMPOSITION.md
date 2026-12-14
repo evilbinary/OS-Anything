@@ -392,6 +392,6 @@ family skeleton 提供 boot/trap/MMU/timer/SMP
 - 动态 cap broker / revoke
 - 通用 cap 跨进程转移
 - service 高可用和集群注册
-- `vfs-core` 抽取
+- 通用 binding 自动选择（`fs.v1` direct 已可用）
 
 这些是后续阶段。

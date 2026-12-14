@@ -152,8 +152,8 @@ fs_close(fd);
 
 ## 7. 后续路线
 
-1. 进程退出时通知 VFS 关闭该 pid 的全部 fd
-2. 把 ramfs 核心抽成 `vfs-core`，让 `vfs` 和 `vfs` 共用
+1. 进程退出时通知 VFS 关闭该 pid 的全部 fd（已完成：`vfs_process_cleanup` + fs stub 重连）
+2. 不抽 `vfs-core`：`services/vfs` 已经同时服务 kernel `vfs.v1` 和 EL0 `system/vfs`；direct 的 `fs.c` 直接复用同一实现（owner=1）
 3. 增加用户态 virtio-blk binding，挂载 oafs2/fat32/ext2
-4. 从 VFS 读取 ELF，替换嵌入式 `spawn`
-5. 用 B′ 的 `bindings` 选择 `direct` 或 `ipc`
+4. 从 VFS 读取 ELF，替换嵌入式 `spawn`（已完成：`spawn` 从 `/bin` 动态加载）
+5. 用 B′ 的 `bindings` 自动选择 `direct` 或 `ipc`

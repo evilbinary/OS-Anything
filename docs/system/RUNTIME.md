@@ -461,7 +461,7 @@ component
 ### 5.2 manifest
 
 ```yaml
-id: vfs-core
+id: vfs-service
 language: c
 provides: [fs.v1]
 requires: []
@@ -810,10 +810,10 @@ user
 
 ### 阶段 3：样板组件
 
-- vfs-core
+- 复用 `services/vfs`（kernel `vfs.v1` + EL0 `fs.v1`）
 - vfs kernel 部署
-- vfs-ramfs user 部署
-- 同一套 fs.v1 测试
+- EL0 system/vfs 部署
+- 同一套 fs.v1 direct/ipc 测试
 
 ### 阶段 4：service manager
 

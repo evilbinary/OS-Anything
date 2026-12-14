@@ -288,7 +288,8 @@ bindings:
 
 阶段 1 完成后所有现有系统应保持通过；阶段 3 的验收标准是同一套 `fs.v1`
 conformance 用例在 `direct` 和 `ipc` 两种 binding 下都通过。当前已完成
-`fs.v1` 的 `ipc` binding；`direct` binding 还需要抽 `vfs-core`。
+`fs.v1` 的 `ipc` binding；`direct` binding 由 libuser direct 的 `fs.c`
+复用 `services/vfs`（owner=1），不另抽 `vfs-core`。
 
 2026-12-14 第一阶段生成器已落地：`system/shared/bindings/fs.ipc.yml` 声明 opcode、
 handler 与 wire 字段，`harness/osa/bindings.py` 生成
