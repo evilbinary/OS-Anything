@@ -9,7 +9,7 @@ id: uart-pl011
 role: driver
 version: 0.1.0
 status: experimental
-description: "QEMU virt PL011 UART 驱动，提供 serial.v1 串口输入/输出。"
+description: "PL011 UART 驱动（QEMU virt / Pi5 UART10），提供 serial.v1 串口输入/输出和 RX IRQ 控制。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -33,4 +33,6 @@ architectures: [arm64]
 implementations:
   default:
     source: src/uart_pl011.c
-    description: QEMU virt PL011 UART
+    description: PL011 UART（kernel 与 EL0 驱动共用同一实现）
+    user:
+      source: src/uart_pl011.c

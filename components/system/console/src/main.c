@@ -4,55 +4,30 @@
  * SPDX-License-Identifier: Apache-2.0
  * Date: 2026-12-12
  *
- * User-space PL011 console with RX interrupt notification.  The kernel maps
- * the UART MMIO page at 0x48600000 and raises MK_EVENT_UART for its owner.
+ * User-space console built on serial.v1.  The kernel maps the UART MMIO page
+ * at 0x48600000, routes the UART IRQ and raises MK_EVENT_UART for this owner;
+ * the PL011 register access itself comes from the uart-pl011 user driver.
  */
 
 #include "mk.h"
+#include "serial.h"
 
 #define UART_BASE 0x48600000UL
-#define UART_DR 0x000
-#define UART_FR 0x018
-#define UART_IMSC 0x038
-#define UART_ICR 0x044
-#define UART_FR_RXFE (1U << 4)
-#define UART_FR_TXFF (1U << 5)
-#define UART_RXIM (1U << 4)
-
 #define UART_RX_SIZE 256
 
-static volatile unsigned int *const uart = (volatile unsigned int *)UART_BASE;
 static unsigned char g_rx[UART_RX_SIZE];
 static unsigned int g_rx_head;
 static unsigned int g_rx_tail;
 
-static void uart_putc(char c) {
-    if (c == '\n') {
-        while (uart[UART_FR / 4] & UART_FR_TXFF) {
-        }
-        uart[UART_DR / 4] = '\r';
-    }
-    while (uart[UART_FR / 4] & UART_FR_TXFF) {
-    }
-    uart[UART_DR / 4] = (unsigned int)(unsigned char)c;
-}
-
 static void uart_write(const char *text, unsigned long len) {
     for (unsigned long i = 0; i < len; i++) {
-        uart_putc(text[i]);
+        serial_putc(text[i]);
     }
-}
-
-static int uart_getc(void) {
-    if (uart[UART_FR / 4] & UART_FR_RXFE) {
-        return -1;
-    }
-    return (int)(uart[UART_DR / 4] & 0xFFU);
 }
 
 static void uart_drain(void) {
     int c;
-    while ((c = uart_getc()) >= 0) {
+    while ((c = serial_getc()) >= 0) {
         unsigned int next = (g_rx_head + 1) % UART_RX_SIZE;
         if (next == g_rx_tail) {
             g_rx_tail = (g_rx_tail + 1) % UART_RX_SIZE;
@@ -72,13 +47,11 @@ static int rx_getc(void) {
 }
 
 static void uart_rx_enable(void) {
-    uart[UART_ICR / 4] = 0x7FFU;
-    uart[UART_IMSC / 4] = UART_RXIM;
+    serial_rx_irq_enable();
 }
 
 static void uart_rx_disable(void) {
-    uart[UART_IMSC / 4] = 0;
-    uart[UART_ICR / 4] = 0x7FFU;
+    serial_rx_irq_disable();
 }
 
 static void console_write(mk_msg_t *msg) {
@@ -107,7 +80,7 @@ static void console_read(mk_msg_t *msg) {
             continue;
         }
         if (c == '\r' || c == '\n') {
-            uart_putc('\n');
+            serial_putc('\n');
             break;
         }
         if (c == 8 || c == 127) {
@@ -118,7 +91,7 @@ static void console_read(mk_msg_t *msg) {
             continue;
         }
         line[n++] = (char)c;
-        uart_putc((char)c);
+        serial_putc((char)c);
     }
     msg->label = MK_OP_REPLY;
     msg->words[0] = n;
@@ -129,6 +102,7 @@ int main(void) {
     mk_msg_t msg;
     static const char online[] = "[console] microkernel console online\n";
 
+    serial_init_with_base(UART_BASE, 0);
     uart_write(online, sizeof(online) - 1);
     mk_service_register("console", 1, MK_EP_CONSOLE);
     uart_rx_enable();

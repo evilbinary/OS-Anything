@@ -63,6 +63,21 @@ methods:
     output: void
     side_effects: external
 
+  - name: serial_rx_irq_enable
+    summary: 使能串口接收中断（RX FIFO 阈值 + receive timeout）。
+    inputs: []
+    output: i32
+    side_effects: external
+    invariants:
+      - 必须先初始化串口
+      - 单字节接收也能触发中断
+
+  - name: serial_rx_irq_disable
+    summary: 关闭串口接收中断并清除挂起中断。
+    inputs: []
+    output: i32
+    side_effects: external
+
   - name: serial_has_input
     summary: 查询串口接收 FIFO 是否有数据。
     inputs: []

@@ -14,9 +14,15 @@
 #define UART_FBRD  0x28
 #define UART_LCR_H 0x2C
 #define UART_CR    0x30
+#define UART_IFLS  0x34
+#define UART_IMSC  0x38
+#define UART_ICR   0x44
 
 #define UART_FR_TXFF (1u << 5)
 #define UART_FR_RXFE (1u << 4)
+#define UART_RXIM (1u << 4)
+#define UART_RTIM (1u << 6)
+#define UART_ICR_ALL 0x7FFu
 
 static volatile unsigned int *uart =
     (volatile unsigned int *)UART0_BASE_DEFAULT;
@@ -103,6 +109,29 @@ void serial_putu(unsigned long long v) {
     while (i > 0) {
         serial_putc(buf[--i]);
     }
+}
+
+int serial_rx_irq_enable(void) {
+    if (!uart) {
+        return -1;
+    }
+    /* RX/TX FIFO trigger at 1/8; RXIM handles the threshold and RTIM handles
+     * the receive-timeout case so a single byte still raises an interrupt. */
+    uart[UART_IFLS / 4] = 0;
+    uart[UART_ICR / 4] = UART_ICR_ALL;
+    uart[UART_IMSC / 4] = UART_RXIM | UART_RTIM;
+    __asm__ volatile("dsb sy" ::: "memory");
+    return 0;
+}
+
+int serial_rx_irq_disable(void) {
+    if (!uart) {
+        return -1;
+    }
+    uart[UART_IMSC / 4] = 0;
+    uart[UART_ICR / 4] = UART_ICR_ALL;
+    __asm__ volatile("dsb sy" ::: "memory");
+    return 0;
 }
 
 int serial_has_input(void) {

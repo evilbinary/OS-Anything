@@ -66,10 +66,14 @@ IBRD/FBRD，内核只重设 LCR_H/CR，保留固件分频，否则真机会输�
 RP1 探测行里 PeriphID 应为 `0x11`，说明 RP1 寄存器窗口
 （PCIe2 非预取窗口 `0x1f00000000`）已经可用。
 
+EL0 `console` 不再直接操作 PL011 寄存器：它声明 `requires: [serial.v1]`，
+构建时链接 `uart-pl011` 的 user 实现，通过 `serial_*` 收发。输入中断由
+内核注册 UART10 IRQ 152，PL011 侧使能 `RXIM|RTIM` 并设置 FIFO 阈值。
+
 ## 当前范围
 
 ```text
-microkernel + EL0 console/clock/init/vfs/shell
+microkernel + EL0 console(serial.v1)/clock/init/vfs/shell
 boot-rpi5
 MMU 高低地址映射（含 Pi5 低地址内核可缓存映射、RP1 窗口）
 PL011 UART10

@@ -12,6 +12,7 @@
 #define GICC_BASE_DEFAULT 0x08010000UL
 
 #define GICD_CTLR       0x000
+#define GICD_IGROUPR0   0x080
 #define GICD_ISENABLER0 0x100
 #define GICD_ICENABLER0 0x180
 #define GICD_IPRIORITYR 0x400
@@ -77,6 +78,9 @@ int intc_enable(unsigned int irq) {
     }
     volatile unsigned char *prio = (volatile unsigned char *)gicd;
     prio[GICD_IPRIORITYR + irq] = 0xA0;
+    /* Force group 0.  Some firmware leaves SPIs in group 1 even though the
+     * kernel only enables GICC_CTLR.EnableGrp0. */
+    gicd[(GICD_IGROUPR0 + (irq / 32) * 4) / 4] &= ~(1u << (irq % 32));
     if (irq >= 32) {
         volatile unsigned char *target = (volatile unsigned char *)gicd;
         target[GICD_ITARGETSR + irq] = 0x01;
