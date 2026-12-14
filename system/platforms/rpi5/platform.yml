@@ -15,11 +15,22 @@ firmware: baremetal
 boot: boot-rpi5
 acpi: false
 dtb: true
+homepage: https://github.com/evilbinary/OS-Anything
+board:
+  vendor: Raspberry Pi
+  model: Raspberry Pi 5 Model B
+  soc: BCM2712
+  firmware: Pi firmware + BL31
 cpu:
   model: cortex-a76
+  cores: 4
+  clock: 2.4GHz
+  isa: armv8-a
   smp: true
 memory:
   default: 8GiB
+  type: LPDDR4X-4267
+  note: "bring-up 当前使用低 1GiB 视图"
 devices:
   - match: mmio:0x107d001000
     driver: uart-pl011

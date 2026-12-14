@@ -3,6 +3,8 @@
 > **用 AI Agent，写任意 OS。**
 > 人手一个OS，自定义OS
 
+项目地址：<https://github.com/evilbinary/OS-Anything>
+
 OS-Anything 不是“一个 OS”，而是一套 **OS 定义与教学平台**：
 
 | 概念 | 是什么 |

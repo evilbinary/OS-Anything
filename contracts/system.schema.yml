@@ -42,6 +42,12 @@ properties:
       license:
         type: string
         minLength: 1
+      homepage:
+        type: string
+        description: 项目/系统主页。
+      repository:
+        type: string
+        description: 源码仓库地址。
   family:
     type: string
   target:

@@ -12,6 +12,8 @@ metadata:
   description: "Raspberry Pi 5 / BCM2712 微内核 bring-up：Pi firmware 直载 kernel8.img，UART/GIC/MMU/CNTV timer/PCIe2/RP1。"
   author: "evilbinary <rootntsd@gmail.com>"
   license: Apache-2.0
+  homepage: https://github.com/evilbinary/OS-Anything
+  repository: https://github.com/evilbinary/OS-Anything.git
 
 family: microkernel@0.1
 target: metal
@@ -27,6 +29,10 @@ verify:
   kind: image
   timeout: 10
   expect:
+    - "OS-Anything 0.1.0"
+    - "project  https://github.com/evilbinary/OS-Anything"
+    - "board    Raspberry Pi 5 Model B"
+    - "cpu      Cortex-A76 x4"
     - "[oa] microkernel: boot"
     - "[oa] rpi5 bcm2712 bring-up"
     - "[oa] pcie rp1 id 0x"
