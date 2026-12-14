@@ -12,7 +12,6 @@ description: "只保留特权内核（调度、地址空间、IPC、中断），
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
-boot: boot-arm64-virt
 abi: oa-ipc.v1
 targets: [qemu, metal]
 
@@ -45,12 +44,12 @@ interfaces:
   fat32: fat32.v1
   ext2: ext2.v1
   block: block.v1
+  pcie: pcie.v1
 
 toolchains: [aarch64-none-elf]
 
 build:
   kind: firmware-image
-  boot: boot-arm64-virt
   runtime: runtime-c
   user_libs: [cap, runtime-core, runtime-user, service-core]
   topology: combined

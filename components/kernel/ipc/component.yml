@@ -13,7 +13,7 @@ description: "同步端点 IPC：消息路由、端点能力、cap token 派生/
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [qemu]
+targets: [qemu, metal]
 toolchains: [aarch64-none-elf]
 
 provides: [ipc.v1]

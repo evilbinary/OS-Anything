@@ -27,6 +27,11 @@ static unsigned int g_rx_head;
 static unsigned int g_rx_tail;
 
 static void uart_putc(char c) {
+    if (c == '\n') {
+        while (uart[UART_FR / 4] & UART_FR_TXFF) {
+        }
+        uart[UART_DR / 4] = '\r';
+    }
     while (uart[UART_FR / 4] & UART_FR_TXFF) {
     }
     uart[UART_DR / 4] = (unsigned int)(unsigned char)c;

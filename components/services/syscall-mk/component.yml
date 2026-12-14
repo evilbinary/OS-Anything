@@ -13,7 +13,7 @@ description: "微内核 syscall ABI 与 handler：IPC、clock、ps、wait、yiel
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [qemu]
+targets: [qemu, metal]
 toolchains: [aarch64-none-elf]
 
 provides: [mk.syscall.v1]

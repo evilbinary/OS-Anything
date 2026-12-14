@@ -1,0 +1,36 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-14
+
+apiVersion: osa/v0
+kind: Component
+id: pcie-brcm
+role: driver
+version: 0.1.0
+status: experimental
+description: "Broadcom BCM2712 PCIe2 根复合体驱动：链路训练、outbound/inbound 窗口、配置空间访问，提供 pcie.v1。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [metal]
+toolchains: [aarch64-none-elf]
+
+provides: [pcie.v1]
+requires: [cpu.v1]
+
+protocol: pcie
+matches:
+  - "mmio:0x1000120000"
+  - "dt:brcm,bcm2712-pcie"
+resources:
+  mmio: true
+  irq: 0
+  dma: true
+
+architectures: [arm64]
+
+implementations:
+  default:
+    source: src/pcie_brcm.c
+    description: BCM2712 PCIe2 根复合体 + 配置空间间接访问

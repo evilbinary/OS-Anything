@@ -13,7 +13,7 @@ description: "IPC 动态 spawn 测试任务：由 shell 请求内核从嵌入式
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [qemu]
+targets: [qemu, metal]
 toolchains: [aarch64-none-elf]
 
 provides: []

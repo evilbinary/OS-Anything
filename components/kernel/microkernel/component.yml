@@ -13,7 +13,7 @@ description: "ARM64 QEMU 微内核：只做 EL0 任务、地址空间、定时�
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [qemu]
+targets: [qemu, metal]
 toolchains: [aarch64-none-elf]
 
 provides: [kernel.v1, task-factory.v1]

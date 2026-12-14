@@ -13,7 +13,7 @@ description: "IPC init/服务编排 demo：通过 IPC 调用 console 与 clock �
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [qemu]
+targets: [qemu, metal]
 toolchains: [aarch64-none-elf]
 
 provides: []

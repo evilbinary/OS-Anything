@@ -65,5 +65,9 @@ void boot_main(void) {
     info.gicd_base = 0x08000000UL;
     info.gicc_base = 0x08010000UL;
     info.timer_irq = 30;
+    info.uart_irq = 33;
+    info.psci_smc = 0;
+    info.mpidr_shift = 0;
+    info.smp_start_cpus = 2;
     kernel_main(&info);
 }

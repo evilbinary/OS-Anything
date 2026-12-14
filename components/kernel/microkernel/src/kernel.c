@@ -40,11 +40,12 @@
 #define OA_MK_CPUS 4
 #define OA_MK_START_CPUS 2
 #define OA_MK_IPI 1
-#define OA_MK_UART_IRQ 33
+#define OA_MK_UART_IRQ_DEFAULT 33
 #define OA_SCHED_PIDS 64
 #define OA_MK_PAGING_FRAMES 1024
 
 extern char __kernel_end[];
+extern int oa_board_init(void) __attribute__((weak));
 
 extern const unsigned char oa_user_console_elf[];
 extern const unsigned long oa_user_console_elf_size;
@@ -81,6 +82,8 @@ static const mk_image_t g_images[] = {
 };
 
 static int g_console_pid;
+static unsigned int g_uart_irq = OA_MK_UART_IRQ_DEFAULT;
+static unsigned int g_start_cpus = OA_MK_START_CPUS;
 static oa_runtime_t g_kernel_runtime;
 static oa_runtime_table_t g_kernel_caps;
 
@@ -89,7 +92,7 @@ static void uart_irq(unsigned int irq, void *arg) {
     (void)arg;
     /* PL011 RX is level-triggered: mask it until console drains the FIFO and
      * arms the next wait, otherwise the IRQ re-fires before EL0 can progress. */
-    irq_disable(OA_MK_UART_IRQ);
+    irq_disable(g_uart_irq);
     if (g_console_pid > 0) {
         process_raise_event(g_console_pid, MK_EVENT_UART);
     }
@@ -97,7 +100,7 @@ static void uart_irq(unsigned int irq, void *arg) {
 
 void oa_kernel_event_rearm(int pid, unsigned long mask) {
     if (pid == g_console_pid && (mask & MK_EVENT_UART) != 0) {
-        irq_enable(OA_MK_UART_IRQ);
+        irq_enable(g_uart_irq);
     }
 }
 static oa_aspace_t g_idle_space;
@@ -191,7 +194,7 @@ void oa_kernel_wake(int pid) {
         return;
     }
     unsigned int cpu = affinity < 0 ? 0U : (unsigned int)affinity;
-    if (cpu >= OA_MK_START_CPUS || (cpu != 0 && !g_smp_sched)) {
+    if (cpu >= g_start_cpus || (cpu != 0 && !g_smp_sched)) {
         return;
     }
     intc_send_ipi(cpu, OA_MK_IPI);
@@ -486,9 +489,25 @@ int task_kill(int pid) {
 }
 
 void kernel_main(const oa_boot_info_t *boot) {
-    serial_init();
+    serial_init_with_base(boot ? boot->uart_base : 0,
+                          boot ? boot->uart_clock : 0);
     serial_puts("[oa] microkernel: boot\n");
 
+    if (!boot || boot->ram_size == 0) {
+        serial_puts("[oa] microkernel: no boot info\n");
+        cpu_halt();
+    }
+    g_uart_irq = boot->uart_irq ? boot->uart_irq : OA_MK_UART_IRQ_DEFAULT;
+    g_start_cpus = boot->smp_start_cpus ? boot->smp_start_cpus
+                                        : OA_MK_START_CPUS;
+    if (g_start_cpus > OA_MK_CPUS) {
+        g_start_cpus = OA_MK_CPUS;
+    }
+
+    if (intc_init_with_base(boot->gicd_base, boot->gicc_base) != 0) {
+        serial_puts("[oa] microkernel: intc init failed\n");
+        cpu_halt();
+    }
     if (exception_init() != 0 || irq_init() != 0) {
         serial_puts("[oa] microkernel: exception/irq init failed\n");
         cpu_halt();
@@ -500,6 +519,10 @@ void kernel_main(const oa_boot_info_t *boot) {
     }
     if (mmu_init(&boot->mmu_map) != 0 || mmu_enable() != 0) {
         serial_puts("[oa] microkernel: mmu init failed\n");
+        cpu_halt();
+    }
+    if (oa_board_init && oa_board_init() != 0) {
+        serial_puts("[oa] microkernel: board init failed\n");
         cpu_halt();
     }
     if (process_init() != 0) {
@@ -530,7 +553,8 @@ void kernel_main(const oa_boot_info_t *boot) {
 
     int console_pid = start_image(oa_user_console_elf,
                                   oa_user_console_elf_size,
-                                  "console", 0x09000000UL, 0x48600000UL, 4096);
+                                  "console", boot->uart_base, 0x48600000UL,
+                                  4096);
     int clock_pid = start_image(oa_user_clock_elf,
                                 oa_user_clock_elf_size,
                                 "clock", 0, 0, 0);
@@ -549,8 +573,10 @@ void kernel_main(const oa_boot_info_t *boot) {
     int shell_pid = start_image(oa_user_shell_elf,
                                 oa_user_shell_elf_size,
                                 "shell", 0, 0, 0);
-    (void)process_set_affinity(worker_pid, 1);
-    (void)process_set_affinity(shell_pid, 1);
+    if (g_start_cpus > 1) {
+        (void)process_set_affinity(worker_pid, 1);
+        (void)process_set_affinity(shell_pid, 1);
+    }
 
     ipc_create(MK_EP_CONSOLE, console_pid);
     ipc_create(MK_EP_CLOCK, clock_pid);
@@ -581,27 +607,31 @@ void kernel_main(const oa_boot_info_t *boot) {
         serial_puts("[oa] microkernel: syscall-mk init failed\n");
         cpu_halt();
     }
-    if (irq_register(OA_MK_UART_IRQ, uart_irq, 0) != 0 ||
-        irq_enable(OA_MK_UART_IRQ) != 0) {
+    if (irq_register(g_uart_irq, uart_irq, 0) != 0 ||
+        irq_enable(g_uart_irq) != 0) {
         serial_puts("[oa] microkernel: uart irq setup failed\n");
         cpu_halt();
     }
 
     timer_init(OA_MK_TIMER_HZ);
     timer_start();
-    if (timer_backend_init() != 0) {
+    if (timer_init_with_irq(boot->timer_irq) != 0) {
         serial_puts("[oa] microkernel: timer backend failed\n");
         cpu_halt();
     }
     exception_set_dispatch(irq_entry);
-    if (smp_init(OA_MK_CPUS, OA_MK_START_CPUS, vector_table, OA_MK_TIMER_HZ,
+    if (smp_configure(boot->timer_irq, boot->mpidr_shift,
+                      boot->psci_smc) != 0 ||
+        smp_init(OA_MK_CPUS, g_start_cpus, vector_table, OA_MK_TIMER_HZ,
                  OA_MK_IPI, "[oa] mk smp", mk_secondary_init) != 0) {
         serial_puts("[oa] microkernel: smp init failed\n");
         cpu_halt();
     }
-    if (smp_start() == 0 && smp_selftest(SMP_SELFTEST_IPI) == 0) {
+    if (g_start_cpus > 1 && smp_start() == 0 &&
+        smp_selftest(SMP_SELFTEST_IPI) == 0) {
         g_smp_sched = 1;
     } else {
+        g_smp_sched = 0;
         (void)process_set_affinity(worker_pid, 0);
         (void)process_set_affinity(shell_pid, 0);
     }

@@ -13,7 +13,7 @@ description: "IPC 独立客户端任务：只通过 console 端点输出，用�
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [qemu]
+targets: [qemu, metal]
 toolchains: [aarch64-none-elf]
 
 provides: []

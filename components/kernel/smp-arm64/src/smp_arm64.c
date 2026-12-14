@@ -24,7 +24,10 @@ static unsigned char g_stacks[OA_SMP_MAX_CPUS][OA_SMP_STACK_SIZE]
 static unsigned int g_cpus;
 static unsigned int g_start_cpus;
 static unsigned int g_timer_hz;
+static unsigned int g_timer_irq = 30;
 static unsigned int g_ipi_irq;
+static unsigned int g_mpidr_shift;
+static unsigned int g_psci_smc;
 static void *g_vector;
 static const char *g_tag;
 static smp_secondary_fn g_secondary;
@@ -62,10 +65,17 @@ static unsigned long psci_cpu_on(unsigned long target, unsigned long entry,
     register unsigned long x1 asm("x1") = target;
     register unsigned long x2 asm("x2") = entry;
     register unsigned long x3 asm("x3") = context;
-    asm volatile("hvc #0"
-                 : "+r"(x0)
-                 : "r"(x1), "r"(x2), "r"(x3)
-                 : "memory");
+    if (g_psci_smc) {
+        asm volatile("smc #0"
+                     : "+r"(x0)
+                     : "r"(x1), "r"(x2), "r"(x3)
+                     : "memory");
+    } else {
+        asm volatile("hvc #0"
+                     : "+r"(x0)
+                     : "r"(x1), "r"(x2), "r"(x3)
+                     : "memory");
+    }
     return x0;
 }
 
@@ -73,8 +83,13 @@ static void smp_timer_rearm(void) {
     unsigned long freq;
     __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(freq));
     unsigned long interval = freq / g_timer_hz;
-    __asm__ volatile("msr cntp_tval_el0, %0" :: "r"(interval));
-    __asm__ volatile("msr cntp_ctl_el0, %0" :: "r"(1UL));
+    if (g_timer_irq == 27) {
+        __asm__ volatile("msr cntv_tval_el0, %0" :: "r"(interval));
+        __asm__ volatile("msr cntv_ctl_el0, %0" :: "r"(1UL));
+    } else {
+        __asm__ volatile("msr cntp_tval_el0, %0" :: "r"(interval));
+        __asm__ volatile("msr cntp_ctl_el0, %0" :: "r"(1UL));
+    }
 }
 
 static void smp_secondary_main(unsigned long cpu) __attribute__((used));
@@ -108,7 +123,7 @@ static void smp_secondary_main(unsigned long cpu) {
     serial_puts(" mmu ok\n");
 
     intc_cpu_init();
-    intc_enable(30);
+    intc_enable(g_timer_irq);
     intc_enable(g_ipi_irq);
     smp_timer_rearm();
     serial_puts(g_tag);
@@ -133,6 +148,19 @@ static int wait_until(volatile unsigned long *value, unsigned long want,
         }
     }
     return -1;
+}
+
+int smp_configure(unsigned int timer_irq, unsigned int mpidr_shift,
+                  unsigned int psci_smc) {
+    if (timer_irq >= 1020 || mpidr_shift > 24 || psci_smc > 1) {
+        return -22;
+    }
+    if (timer_irq) {
+        g_timer_irq = timer_irq;
+    }
+    g_mpidr_shift = mpidr_shift;
+    g_psci_smc = psci_smc;
+    return 0;
 }
 
 int smp_init(unsigned int cpus, unsigned int start_cpus, void *vector,
@@ -182,7 +210,9 @@ int smp_start(void) {
     __asm__ volatile("mrs %0, mpidr_el1" : "=r"(mpidr));
     __asm__ volatile("dsb sy; ic iallu; isb" ::: "memory");
     for (unsigned long cpu = 1; cpu < g_start_cpus; cpu++) {
-        unsigned long target = (mpidr & 0x00FFFFFFUL & ~0xFFUL) | cpu;
+        unsigned long field_mask = 0xFFUL << g_mpidr_shift;
+        unsigned long target = (mpidr & 0x00FFFFFFUL & ~field_mask) |
+                               (cpu << g_mpidr_shift);
         unsigned long rc =
             psci_cpu_on(target, (unsigned long)&smp_secondary_entry, cpu);
         if (rc != 0) {
@@ -233,7 +263,7 @@ int smp_handle_irq(unsigned int irq) {
         }
         return 1;
     }
-    if (irq == 30) {
+    if (irq == g_timer_irq) {
         g_timer_count++;
         smp_timer_rearm();
         return 1;

@@ -110,7 +110,7 @@ properties:
     items:
       type: string
   protocol:
-    enum: [block, net, input, display, audio, usb, serial, platform]
+    enum: [block, net, input, display, audio, usb, serial, pcie, platform]
   matches:
     type: array
     items:

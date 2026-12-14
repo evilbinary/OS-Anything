@@ -1,6 +1,6 @@
 # rpi5-p0
 
-Raspberry Pi 5 / BCM2712 的 P0 串口 bring-up 目标。
+Raspberry Pi 5 / BCM2712 微内核 bring-up 目标（family: microkernel，boot-rpi5 直载）。
 
 ## 构建
 
@@ -36,40 +36,47 @@ kernel_address=0x80000
 enable_uart=1
 ```
 
-把 `kernel8.img` 和 `config.txt` 放到 boot 分区。P0 使用：
+把 `kernel8.img` 和 `config.txt` 放到 boot 分区。启动使用：
 
 ```text
 bcm2712d0-rpi-5-b.dtb
 ```
 
 串口参数：`115200 8n1`，UART10 / PL011 `0x10_7d001000`。固件已经配好
-IBRD/FBRD，P0 只重设 LCR_H/CR，保留固件分频，否则真机会输出乱码。
+IBRD/FBRD，内核只重设 LCR_H/CR，保留固件分频，否则真机会输出乱码。
 
-## P0 预期输出
+## 预期输出
 
 ```text
-[oa] kernel
-[oa] irq ready
-[oa] pmm ok, free pages=...
-[oa] pmm alloc ok
-[oa] mmu ok
+[oa] microkernel: boot
 [oa] rpi5 bcm2712 bring-up
 [oa] uart 0x107d001000 firmware baud 8n1
 [oa] gic 0x107fff9000 cntv irq 27
-[oa] timer irq 4 Hz
-[oa] tick 4
+[oa] pcie status 0x... link 1 init 0
+[oa] pcie rp1 id 0x11de4
+[oa] rp1 uart periphid 0x11 gpio14 0x... gpio15 0x... pad14 0x...
+[oa] microkernel: task console pid=...
+...
+[oa] microkernel: ipc ready, entering user mode
+[console] microkernel console online
+[clock] microkernel clock online
+[init] microkernel service manager
 ```
+
+RP1 探测行里 PeriphID 应为 `0x11`，说明 RP1 寄存器窗口
+（PCIe2 非预取窗口 `0x1f00000000`）已经可用。
 
 ## 当前范围
 
-P0 只包含：
-
 ```text
+microkernel + EL0 console/clock/init/vfs/shell
 boot-rpi5
-MMU 高低地址映射
+MMU 高低地址映射（含 Pi5 低地址内核可缓存映射、RP1 窗口）
 PL011 UART10
 GIC-400
 ARM generic timer CNTV / GIC PPI 11（INTID 27）
+pcie-brcm（BCM2712 PCIe2 根复合体、outbound 窗口、RP1 配置空间）
+RP1 窗口探测（UART PeriphID、GPIO14/15、PADS14）
 ```
 
-SD 卡、GPIO、mailbox、RP1 PCIe 还没接入。
+Pi5 当前先单核启动（`smp_start_cpus=1`）；SD 卡、GPIO 驱动、mailbox 还没接入。

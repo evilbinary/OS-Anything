@@ -45,7 +45,19 @@ void *irq_entry(void *frame) {
 
 void *sync_entry(void *frame) {
     (void)frame;
-    serial_puts("[oa] sync exception\n");
+    unsigned long esr;
+    unsigned long elr;
+    unsigned long far;
+    __asm__ volatile("mrs %0, esr_el1" : "=r"(esr));
+    __asm__ volatile("mrs %0, elr_el1" : "=r"(elr));
+    __asm__ volatile("mrs %0, far_el1" : "=r"(far));
+    serial_puts("[oa] sync exception esr=0x");
+    serial_puthex(esr);
+    serial_puts(" elr=0x");
+    serial_puthex(elr);
+    serial_puts(" far=0x");
+    serial_puthex(far);
+    serial_putc('\n');
     cpu_halt();
 }
 

@@ -36,6 +36,10 @@ typedef struct oa_boot_info {
     unsigned long gicd_base;
     unsigned long gicc_base;
     unsigned int timer_irq;
+    unsigned int uart_irq;
+    unsigned int psci_smc;
+    unsigned int mpidr_shift;
+    unsigned int smp_start_cpus;
     oa_mem_map_t mmu_map;
 } oa_boot_info_t;
 

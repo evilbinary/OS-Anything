@@ -13,7 +13,7 @@ description: "IPC 控制台服务：通过映射到 0x48600000 的 PL011 MMIO �
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [qemu]
+targets: [qemu, metal]
 toolchains: [aarch64-none-elf]
 
 provides: []

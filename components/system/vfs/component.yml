@@ -13,7 +13,7 @@ description: "EL0 vfs 文件服务：通过 fs.v1 IPC 提供内存 ramfs，绑�
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [qemu]
+targets: [qemu, metal]
 toolchains: [aarch64-none-elf]
 
 provides: []

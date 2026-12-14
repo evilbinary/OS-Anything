@@ -51,6 +51,8 @@ static oa_aspace_impl_t *g_free_spaces;
 static oa_aspace_impl_t *g_current[OA_ASPACE_CPUS];
 static oa_aspace_fill_t g_fill;
 
+extern char _start[];
+
 extern void *oa_paging_alloc(unsigned long owner, unsigned long va, int write)
     __attribute__((weak));
 extern int oa_paging_owns(const void *page) __attribute__((weak));
@@ -192,9 +194,22 @@ oa_aspace_t aspace_create(void) {
     unsigned long tramp_index = (OA_SIGNAL_TRAMPOLINE_VA - OA_CODE_VA) / 4096;
     code_l3[tramp_index] = (unsigned long)tramp | OA_PAGE_USER_RO;
 
-    l1p[0] = 0x00000000UL | 0x401UL;
+    /* QEMU virt links the kernel at 0x40000000 and needs the low 1 GiB as
+     * Device for virtio/mmio; Pi5 links the kernel at 0x80000, where it must
+     * stay Normal cacheable (atomics and instruction fetch require it). */
+    if ((unsigned long)_start < 0x40000000UL) {
+        l1p[0] = 0x00000000UL | OA_BLOCK_KERNEL | OA_UXN;
+    } else {
+        l1p[0] = 0x00000000UL | 0x401UL;
+    }
     l1p[1] = (unsigned long)l2 | 0x3UL;
     l1p[2] = 0x80000000UL | OA_BLOCK_KERNEL;
+    /* BCM2712 64 GiB peripheral window and the RP1 0x1f00000000 window. */
+    for (int i = 0; i < 4; i++) {
+        l1p[64 + i] = (0x1000000000UL + (unsigned long)i * 0x40000000UL)
+                      | 0x401UL | OA_UXN | OA_PXN;
+    }
+    l1p[124] = 0x1F00000000UL | 0x401UL | OA_UXN | OA_PXN;
 
     space->used = 1;
     space->l1_pa = (unsigned long)l1;

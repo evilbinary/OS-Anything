@@ -13,7 +13,7 @@ description: "VFS cap token 树测试：只读 cap 拒绝 mkdir，派生只读�
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [qemu]
+targets: [qemu, metal]
 toolchains: [aarch64-none-elf]
 
 provides: []

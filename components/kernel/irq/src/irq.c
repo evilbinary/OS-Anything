@@ -8,7 +8,7 @@
 #include "irq.h"
 #include "intc.h"
 
-#define OA_IRQ_MAX 64
+#define OA_IRQ_MAX 256
 
 static oa_irq_handler_t g_handlers[OA_IRQ_MAX];
 static void *g_args[OA_IRQ_MAX];

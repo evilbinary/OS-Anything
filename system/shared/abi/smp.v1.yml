@@ -18,6 +18,21 @@ types:
     of: "void (*)(u32)"
 
 methods:
+  - name: smp_configure
+    summary: 配置平台定时器 IRQ、MPIDR 亲和位移和 PSCI 调用方式（smc/hvc）。
+    inputs:
+      - { name: timer_irq, type: u32 }
+      - { name: mpidr_shift, type: u32 }
+      - { name: psci_smc, type: u32 }
+    output: i32
+    side_effects: none
+    invariants:
+      - timer_irq < 1020
+      - mpidr_shift <= 24
+      - psci_smc 为 0 或 1
+      - 必须在 smp_init/smp_start 之前调用
+    errors: [OA_EINVAL]
+
   - name: smp_init
     summary: 保存 CPU 数量、启动数量、异常向量、timer/IPI 号和日志标签；不启动从核。
     inputs:
@@ -63,7 +78,7 @@ methods:
     errors: [OA_EINVAL]
 
   - name: smp_handle_irq
-    summary: 次级 CPU 的 IRQ 入口调用；处理配置的 IPI 号和 timer(30) 并返回 1，未处理返回 0。
+    summary: 次级 CPU 的 IRQ 入口调用；处理配置的 IPI 号和 timer IRQ 并返回 1，未处理返回 0。
     inputs:
       - { name: irq, type: u32 }
     output: i32

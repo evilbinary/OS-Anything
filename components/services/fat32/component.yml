@@ -13,7 +13,7 @@ description: "FAT32 文件系统：BPB、FAT 簇链、8.3/LFN 长文件名创建
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [qemu]
+targets: [qemu, metal]
 toolchains: [aarch64-none-elf]
 
 provides: [fat32.v1]

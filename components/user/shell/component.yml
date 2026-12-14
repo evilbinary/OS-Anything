@@ -13,7 +13,7 @@ description: "IPC 用户态 shell：通过 console/clock IPC 提供 help/echo/ti
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [qemu]
+targets: [qemu, metal]
 toolchains: [aarch64-none-elf]
 
 provides: []

@@ -9,11 +9,11 @@ metadata:
   name: rpi5-p0
   version: 0.1.0
   channel: edge
-  description: "Raspberry Pi 5 P0 bring-up：Pi firmware 直载 kernel8.img，BCM2712 UART/GIC/timer，串口打印串。"
+  description: "Raspberry Pi 5 / BCM2712 微内核 bring-up：Pi firmware 直载 kernel8.img，UART/GIC/MMU/CNTV timer/PCIe2/RP1。"
   author: "evilbinary <rootntsd@gmail.com>"
   license: Apache-2.0
 
-family: baremetal@0.1
+family: microkernel@0.1
 target: metal
 platform: rpi5
 toolchain: aarch64-none-elf
@@ -27,26 +27,43 @@ verify:
   kind: image
   timeout: 10
   expect:
-    - "[oa] kernel"
-    - "[oa] irq ready"
-    - "[oa] pmm ok"
-    - "[oa] mmu ok"
+    - "[oa] microkernel: boot"
     - "[oa] rpi5 bcm2712 bring-up"
-    - "[oa] uart 0x107d001000"
-    - "[oa] timer irq 4 Hz"
-    - "[oa] tick 4"
+    - "[oa] pcie rp1 id 0x"
+    - "[oa] rp1 uart periphid 0x11"
+    - "[oa] microkernel: ipc ready, entering user mode"
+    - "[console] microkernel console online"
 
 components:
-  kernel: kernel@0.1.0
-  cpu: cpu-arm64@0.1.0
+  kernel: microkernel@0.1.0
+  syscallmk: syscall-mk@0.1.0
+  ipc: ipc@0.1.0
+  usercopy: usercopy@0.1.0
+  cpu: cpu@0.1.0
   serial: uart-pl011@0.1.0
   pmm: pmm@0.1.0
   mmu: mmu-arm64@0.1.0
+  aspace: aspace-arm64@0.1.0
+  loader: loader-elf@0.1.0
+  process: process@0.1.0
+  sched: sched@0.1.0
+  cap: cap@0.1.0
+  runtimecore: runtime-core@0.1.0
+  runtimekernel: runtime-kernel@0.1.0
+  syscall: syscall@0.1.0
   exception: exception-arm64@0.1.0
   irq: irq@0.1.0
   intc: gic-v2@0.1.0
   timer: timer@0.1.0
+  smp: smp-arm64@0.1.0
+  paging: paging@0.1.0
   timerh: timer-arm-generic@0.1.0
+  pcie: pcie-brcm@0.1.0
+  vfs-core: services/vfs@0.1.0
+  oafs: oafs@0.1.0
+  fat32: fat32@0.1.0
+  ext2: ext2@0.1.0
+  block: virtio-blk@0.1.0
 
 policy:
   network: deny
@@ -54,3 +71,5 @@ policy:
 
 build:
   reproducible: true
+  embed_all_users: true
+  user_apps: [console, clock, init, { id: vfs, component: system/vfs }, worker, service, hello, leak, rofs, shell]

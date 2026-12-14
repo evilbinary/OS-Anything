@@ -1,0 +1,123 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-14
+
+apiVersion: osa/v0
+kind: Interface
+id: pcie.v1
+version: 1.0.0
+status: draft
+summary: PCIe 根复合体驱动接口。初始化控制器与链路、访问配置空间、配置 outbound 窗口和下游总线。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+methods:
+  - name: pcie_init_with_base
+    summary: 设置根复合体寄存器基址并初始化控制器；链路未起来时尝试训练链路。
+    inputs:
+      - { name: base, type: u64 }
+    output: i32
+    side_effects: external
+    invariants:
+      - base == 0 时使用驱动默认基址
+      - 成功后可通过 pcie_config_* 访问配置空间
+    errors: [OA_EINVAL]
+
+  - name: pcie_init
+    summary: 使用当前基址初始化 PCIe 根复合体。
+    inputs: []
+    output: i32
+    side_effects: external
+    invariants:
+      - 成功后 pcie_link_up 可查询链路状态
+
+  - name: pcie_link_up
+    summary: 返回 PCIe 链路是否已建立（PHYLINKUP 且 DL_ACTIVE）。
+    inputs: []
+    output: i32
+    side_effects: none
+    invariants:
+      - 返回 1 表示链路已建立，0 表示未建立
+
+  - name: pcie_status
+    summary: 读取 PCIe 控制器的 PCIE_STATUS 原始寄存器值。
+    inputs: []
+    output: u32
+    side_effects: none
+
+  - name: pcie_config_read32
+    summary: 读取 PCIe 配置空间 32 位寄存器。
+    inputs:
+      - { name: bus, type: u32 }
+      - { name: devfn, type: u32 }
+      - { name: where, type: u32 }
+    output: u32
+    side_effects: none
+    invariants:
+      - where 必须 4 字节对齐且位于 0..0xfff
+      - 设备不存在时返回 0xffffffff
+      - 链路未建立或控制器未初始化时不访问总线并返回 0xffffffff
+
+  - name: pcie_config_write32
+    summary: 写入 PCIe 配置空间 32 位寄存器。
+    inputs:
+      - { name: bus, type: u32 }
+      - { name: devfn, type: u32 }
+      - { name: where, type: u32 }
+      - { name: value, type: u32 }
+    output: i32
+    side_effects: external
+    invariants:
+      - where 必须 4 字节对齐且位于 0..0xfff
+
+  - name: pcie_config_read16
+    summary: 读取 PCIe 配置空间 16 位寄存器。
+    inputs:
+      - { name: bus, type: u32 }
+      - { name: devfn, type: u32 }
+      - { name: where, type: u32 }
+    output: u32
+    side_effects: none
+    invariants:
+      - where 必须 2 字节对齐且位于 0..0xfff
+
+  - name: pcie_config_write16
+    summary: 写入 PCIe 配置空间 16 位寄存器。
+    inputs:
+      - { name: bus, type: u32 }
+      - { name: devfn, type: u32 }
+      - { name: where, type: u32 }
+      - { name: value, type: u16 }
+    output: i32
+    side_effects: external
+    invariants:
+      - where 必须 2 字节对齐且位于 0..0xfff
+
+  - name: pcie_enable_bus
+    summary: 配置根端口桥的 secondary/subordinate 总线号并打开下游内存转发。
+    inputs:
+      - { name: secondary_bus, type: u32 }
+    output: i32
+    side_effects: external
+    invariants:
+      - secondary_bus 必须在 1..255
+      - 成功后可访问该总线上的设备配置空间
+
+  - name: pcie_set_outbound_window
+    summary: 配置 CPU 地址到 PCIe 地址的 outbound 窗口。
+    inputs:
+      - { name: win, type: u32 }
+      - { name: cpu_base, type: u64 }
+      - { name: pci_base, type: u64 }
+      - { name: size, type: u64 }
+    output: i32
+    side_effects: external
+    invariants:
+      - win < 4
+      - size > 0 且 cpu_base 按 1 MiB 对齐（硬件窗口粒度）
+      - cpu_base + size 不得溢出
+
+compatibility:
+  abi: function-call
+  languages: [c]

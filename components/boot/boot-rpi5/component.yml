@@ -17,7 +17,7 @@ targets: [metal]
 toolchains: [aarch64-none-elf]
 
 provides: [boot.rpi5]
-requires: [kernel.v1]
+requires: [kernel.v1, pcie.v1]
 
 architectures: [arm64]
 entry: elf

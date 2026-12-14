@@ -18,7 +18,14 @@ void cpu_irq_disable(void) {
 unsigned int cpu_id(void) {
     unsigned long mpidr;
     __asm__ volatile("mrs %0, mpidr_el1" : "=r"(mpidr));
-    return (unsigned int)(mpidr & 0xFFUL);
+    unsigned int aff0 = (unsigned int)(mpidr & 0xFFUL);
+    unsigned int aff1 = (unsigned int)((mpidr >> 8) & 0xFFUL);
+    /* Pi5 Cortex-A76 DynamIQ reports the core number in Aff1 (DT reg 0x100,
+     * 0x200, 0x300); QEMU virt uses Aff0. */
+    if (aff0 == 0 && aff1 != 0) {
+        return aff1;
+    }
+    return aff0;
 }
 
 unsigned long cpu_flags_save(void) {

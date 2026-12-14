@@ -7,7 +7,7 @@ apiVersion: osa/v0
 kind: Platform
 id: rpi5
 version: 0.1.0
-description: "真实 Raspberry Pi 5 / BCM2712 平台：Pi firmware 直载 kernel_2712.img，PL011 UART10、GIC-400、ARM generic timer。"
+description: "真实 Raspberry Pi 5 / BCM2712 平台：Pi firmware 直载 kernel8.img，PL011 UART10、GIC-400、ARM generic timer。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 arch: arm64
@@ -29,4 +29,7 @@ devices:
     note: BCM2712 GIC-400 distributor
   - match: dt:arm,armv8-timer
     driver: timer-arm-generic
-    note: ARM generic timer，CNTP PPI 14
+    note: ARM generic timer，CNTV PPI 11 / GIC INTID 27
+  - match: dt:brcm,bcm2712-pcie
+    driver: pcie-brcm
+    note: BCM2712 PCIe2 根复合体，RP1 南桥入口

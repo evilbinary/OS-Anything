@@ -13,7 +13,7 @@ author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
 language: c
-targets: [host, qemu]
+targets: [host, qemu, metal]
 toolchains: [native, mainstream, aarch64-none-elf, riscv64-none-elf]
 # rust: 模板待添加
 

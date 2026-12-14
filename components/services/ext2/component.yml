@@ -13,7 +13,7 @@ description: "ext2 文件系统：superblock、group descriptor、inode、direct
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [qemu]
+targets: [qemu, metal]
 toolchains: [aarch64-none-elf]
 
 provides: [ext2.v1]

@@ -13,7 +13,7 @@ description: "OA-FS 存储服务：VFS 快照持久化（oafs.v1）和可写 OA-
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [qemu]
+targets: [qemu, metal]
 toolchains: [aarch64-none-elf]
 
 provides: [oafs.v1, oafs2.v1]

@@ -56,6 +56,13 @@ methods:
     output: void
     side_effects: external
 
+  - name: serial_puthex
+    summary: 输出无符号十六进制整数（小写，无前缀）。
+    inputs:
+      - { name: v, type: "unsigned long long" }
+    output: void
+    side_effects: external
+
   - name: serial_has_input
     summary: 查询串口接收 FIFO 是否有数据。
     inputs: []

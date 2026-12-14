@@ -13,7 +13,7 @@ description: "服务注册表运行时库：提供 service.v1 的注册、版本
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [qemu]
+targets: [qemu, metal]
 toolchains: [aarch64-none-elf]
 
 provides: [service.v1]
