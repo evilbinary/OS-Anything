@@ -9,7 +9,7 @@ id: syscall-posix
 role: service
 version: 0.1.0
 status: experimental
-description: "最小 POSIX personality：open/read/write/lseek/mkdir/unlink/rmdir/stat/getdents/chdir/getcwd/wait/mmap/getpid/spawn/execve/pipe/fork/exit。"
+description: "最小 POSIX personality：open/read/write/lseek/mkdir/unlink/rmdir/stat/getdents/chdir/getcwd/wait/mmap/getpid/spawn/execve/pipe/fork/exit/pid/ticks/poweroff/ps。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -17,7 +17,7 @@ targets: [qemu, metal]
 toolchains: [aarch64-none-elf]
 
 provides: [posix.v1]
-requires: [syscall.v1, process.v1, aspace.v1, pmm.v1, serial.v1, cpu.v1, vfs.v1]
+requires: [syscall.v1, process.v1, aspace.v1, pmm.v1, serial.v1, cpu.v1, timer.v1, vfs.v1]
 
 architectures: [arm64]
 

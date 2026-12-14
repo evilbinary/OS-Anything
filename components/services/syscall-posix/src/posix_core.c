@@ -12,15 +12,18 @@
 #include "pmm.h"
 #include "serial.h"
 #include "cpu.h"
+#include "timer.h"
 #include "vfs.h"
 #include "usercopy.h"
 
 void *memset(void *dst, int c, unsigned long n);
 
 #define SYS_WRITE 1
+#define SYS_PID 2
 #define SYS_OPEN 3
 #define SYS_READ 4
 #define SYS_CLOSE 5
+#define SYS_TICKS 6
 #define SYS_WAIT 7
 #define SYS_LSEEK 8
 #define SYS_MMAP 9
@@ -47,7 +50,9 @@ void *memset(void *dst, int c, unsigned long n);
 #define SYS_MPROTECT 52
 #define SYS_MSYNC 53
 #define SYS_FSTAT 54
-#define SYS_GETCPU 57 /* 55/56 are kernel-owned poweroff/ps */
+#define SYS_POWEROFF 55
+#define SYS_PS 56
+#define SYS_GETCPU 57
 #define SYS_SETAFFINITY 58
 #define SYS_EXIT 60
 
@@ -125,6 +130,8 @@ typedef struct oa_posix_proc {
 
 static oa_pipe_t g_pipes[OA_PIPE_MAX];
 static oa_posix_proc_t *g_procs[OA_POSIX_PID_BUCKETS];
+static unsigned long long g_user_tick;
+static int g_user_tick_pid;
 
 static oa_posix_proc_t *posix_proc(int pid, int create) {
     if (pid <= 0) {
@@ -1142,6 +1149,139 @@ static long posix_getpid(long a0, long a1, long a2, long a3, long a4, long a5) {
     return process_current();
 }
 
+static long posix_pid(long ptr, long a1, long a2, long a3, long a4, long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = process_current();
+    unsigned long long tick = timer_ticks();
+    if (pid > 0 && (pid != g_user_tick_pid || g_user_tick != tick)) {
+        g_user_tick_pid = pid;
+        g_user_tick = tick;
+        unsigned long magic = *(volatile unsigned long *)0x48400000UL;
+        unsigned long mapped = 0;
+        if (ptr) {
+            copy_from_user(&mapped, (const void *)ptr, sizeof(mapped));
+        }
+        serial_puts("[pid ");
+        serial_putu((unsigned long long)pid);
+        serial_puts(" magic ");
+        serial_putu(magic);
+        serial_puts(" mmap ");
+        serial_putu(mapped);
+        serial_puts("] EL0\n");
+    }
+    return pid;
+}
+
+static long posix_ticks(long a0, long a1, long a2, long a3, long a4, long a5) {
+    (void)a0;
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    return (long)timer_ticks();
+}
+
+static int ps_append(char *buf, int pos, int max, const char *text) {
+    while (*text && pos < max) {
+        buf[pos++] = *text++;
+    }
+    return pos;
+}
+
+static int ps_number(char *buf, int pos, int max, long value) {
+    char tmp[24];
+    int n = 0;
+    if (value < 0) {
+        if (pos < max) {
+            buf[pos++] = '-';
+        }
+        value = -value;
+    }
+    if (value == 0) {
+        tmp[n++] = '0';
+    }
+    while (value > 0 && n < (int)sizeof(tmp)) {
+        tmp[n++] = (char)('0' + (value % 10));
+        value /= 10;
+    }
+    while (n > 0 && pos < max) {
+        buf[pos++] = tmp[--n];
+    }
+    return pos;
+}
+
+static const char *ps_state(int state) {
+    switch (state) {
+        case 1:
+            return "runnable";
+        case 2:
+            return "blocked";
+        case 3:
+            return "dead";
+        case 4:
+            return "stopped";
+        default:
+            return "unknown";
+    }
+}
+
+static long posix_ps(long buf, long len, long a2, long a3, long a4, long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    if (!buf || len <= 0) {
+        return -22;
+    }
+    char kbuf[512];
+    int max = (int)sizeof(kbuf);
+    int pos = ps_append(kbuf, 0, max, "PID PPID STATE    EXIT\n");
+    int current = process_current();
+    for (oa_pid_t pid = process_first(); pid > 0; pid = process_next(pid)) {
+        oa_process_info_t info;
+        if (process_info(pid, &info) != 0) {
+            continue;
+        }
+        pos = ps_number(kbuf, pos, max, info.pid);
+        pos = ps_append(kbuf, pos, max, " ");
+        pos = ps_number(kbuf, pos, max, info.parent);
+        pos = ps_append(kbuf, pos, max, " ");
+        pos = ps_append(kbuf, pos, max, ps_state(info.state));
+        pos = ps_append(kbuf, pos, max, " ");
+        pos = ps_number(kbuf, pos, max, info.exit_code);
+        if (pid == current) {
+            pos = ps_append(kbuf, pos, max, " *");
+        }
+        pos = ps_append(kbuf, pos, max, "\n");
+    }
+    if ((long)pos > len) {
+        pos = (int)len;
+    }
+    if (copy_to_user((void *)buf, kbuf, (unsigned long)pos) != 0) {
+        return -14;
+    }
+    return pos;
+}
+
+static long posix_poweroff(long a0, long a1, long a2, long a3, long a4,
+                           long a5) {
+    (void)a0;
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    serial_puts("[oa] poweroff\n");
+    register unsigned long x0 asm("x0") = 0x84000008UL;
+    asm volatile("hvc #0" : "+r"(x0) : : "memory");
+    cpu_halt();
+}
+
 static long posix_wait(long pid, long a1, long a2, long a3, long a4, long a5) {
     (void)a1;
     (void)a2;
@@ -1641,6 +1781,10 @@ int posix_init(void) {
     }
     memset(g_procs, 0, sizeof(g_procs));
     vfs_init();
+    syscall_register(SYS_PID, posix_pid);
+    syscall_register(SYS_TICKS, posix_ticks);
+    syscall_register(SYS_POWEROFF, posix_poweroff);
+    syscall_register(SYS_PS, posix_ps);
     syscall_register(SYS_WRITE, posix_write);
     syscall_register(SYS_OPEN, posix_open);
     syscall_register(SYS_READ, posix_read);

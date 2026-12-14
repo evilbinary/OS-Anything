@@ -257,8 +257,6 @@ static unsigned char g_exec_buf[OA_EXEC_BUF_SIZE] __attribute__((aligned(16)));
 static char g_arg_strings[OA_ARG_MAX][OA_ARG_LEN];
 static char g_env_strings[OA_ARG_MAX][OA_ARG_LEN];
 static unsigned char g_block_sector[512] __attribute__((aligned(16)));
-static unsigned long long g_user_tick;
-static int g_user_tick_pid;
 static void *g_svc_frame;
 static int g_exec_pending;
 static oa_aspace_t g_idle_space;
@@ -336,133 +334,6 @@ static void block_selftest(void) {
 
 static void on_tick(void *arg) {
     (void)arg;
-}
-
-static long sys_pid(long ptr, long a1, long a2, long a3, long a4, long a5) {
-    (void)a1;
-    (void)a2;
-    (void)a3;
-    (void)a4;
-    (void)a5;
-    int pid = process_current();
-    unsigned long long tick = timer_ticks();
-    if (pid > 0 && (pid != g_user_tick_pid || g_user_tick != tick)) {
-        g_user_tick_pid = pid;
-        g_user_tick = tick;
-        unsigned long magic = *(volatile unsigned long *)0x48400000UL;
-        unsigned long mapped = 0;
-        if (ptr) {
-            copy_from_user(&mapped, (const void *)ptr, sizeof(mapped));
-        }
-        serial_puts("[pid ");
-        serial_putu((unsigned long long)pid);
-        serial_puts(" magic ");
-        serial_putu(magic);
-        serial_puts(" mmap ");
-        serial_putu(mapped);
-        serial_puts("] EL0\n");
-    }
-    return pid;
-}
-
-static long sys_ticks(long a0, long a1, long a2, long a3, long a4, long a5) {
-    (void)a0;
-    (void)a1;
-    (void)a2;
-    (void)a3;
-    (void)a4;
-    (void)a5;
-    return (long)timer_ticks();
-}
-
-static int ps_append(char *buf, int pos, int max, const char *text) {
-    while (*text && pos < max) {
-        buf[pos++] = *text++;
-    }
-    return pos;
-}
-
-static int ps_number(char *buf, int pos, int max, long value) {
-    char tmp[24];
-    int n = 0;
-    if (value < 0) {
-        if (pos < max) {
-            buf[pos++] = '-';
-        }
-        value = -value;
-    }
-    if (value == 0) {
-        tmp[n++] = '0';
-    }
-    while (value > 0 && n < (int)sizeof(tmp)) {
-        tmp[n++] = (char)('0' + (value % 10));
-        value /= 10;
-    }
-    while (n > 0 && pos < max) {
-        buf[pos++] = tmp[--n];
-    }
-    return pos;
-}
-
-static const char *ps_state(int state) {
-    switch (state) {
-        case 1: return "runnable";
-        case 2: return "blocked";
-        case 3: return "dead";
-        case 4: return "stopped";
-        default: return "unknown";
-    }
-}
-
-static long sys_ps(long buf, long len, long a2, long a3, long a4, long a5) {
-    (void)a2;
-    (void)a3;
-    (void)a4;
-    (void)a5;
-    if (!buf || len <= 0) {
-        return -22;
-    }
-    char kbuf[512];
-    int max = (int)sizeof(kbuf);
-    int pos = ps_append(kbuf, 0, max, "PID PPID STATE    EXIT\n");
-    int current = process_current();
-    for (oa_pid_t pid = process_first(); pid > 0; pid = process_next(pid)) {
-        oa_process_info_t info;
-        if (process_info(pid, &info) != 0) {
-            continue;
-        }
-        pos = ps_number(kbuf, pos, max, info.pid);
-        pos = ps_append(kbuf, pos, max, " ");
-        pos = ps_number(kbuf, pos, max, info.parent);
-        pos = ps_append(kbuf, pos, max, " ");
-        pos = ps_append(kbuf, pos, max, ps_state(info.state));
-        pos = ps_append(kbuf, pos, max, " ");
-        pos = ps_number(kbuf, pos, max, info.exit_code);
-        if (pid == current) {
-            pos = ps_append(kbuf, pos, max, " *");
-        }
-        pos = ps_append(kbuf, pos, max, "\n");
-    }
-    if ((long)pos > len) {
-        pos = (int)len;
-    }
-    if (copy_to_user((void *)buf, kbuf, (unsigned long)pos) != 0) {
-        return -14;
-    }
-    return pos;
-}
-
-static long sys_poweroff(long a0, long a1, long a2, long a3, long a4, long a5) {
-    (void)a0;
-    (void)a1;
-    (void)a2;
-    (void)a3;
-    (void)a4;
-    (void)a5;
-    serial_puts("[oa] poweroff\n");
-    register unsigned long x0 asm("x0") = 0x84000008UL;
-    asm volatile("hvc #0" : "+r"(x0) : : "memory");
-    cpu_halt();
 }
 
 static unsigned long arg_len(const char *s) {
@@ -1018,10 +889,6 @@ void kernel_main(const oa_boot_info_t *boot) {
         serial_puts("[oa] syscall_init failed\n");
         cpu_halt();
     }
-    syscall_register(2, sys_pid);
-    syscall_register(6, sys_ticks);
-    syscall_register(55, sys_poweroff);
-    syscall_register(56, sys_ps);
     if (posix_init() != 0) {
         serial_puts("[oa] posix_init failed\n");
         cpu_halt();

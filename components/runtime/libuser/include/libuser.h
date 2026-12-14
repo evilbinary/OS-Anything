@@ -22,7 +22,7 @@
 #define OA_SYS_RMDIR 14
 #define OA_SYS_CHDIR 15
 #define OA_SYS_GETCWD 16
-#define OA_SYS_GETCPU 57 /* 55/56 are kernel-owned poweroff/ps */
+#define OA_SYS_GETCPU 57
 #define OA_SYS_SETAFFINITY 58
 #define OA_SYS_GETPID 39
 #define OA_SYS_SPAWN 40
