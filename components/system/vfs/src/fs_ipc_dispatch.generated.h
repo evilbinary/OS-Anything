@@ -1,0 +1,28 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: Apache-2.0
+ * Date: 2026-12-14
+ *
+ * Generated from fs.ipc; do not edit.
+ */
+
+#ifndef OA_FS_IPC_DISPATCH_GENERATED_H
+#define OA_FS_IPC_DISPATCH_GENERATED_H
+
+static const fs_ipc_op_t g_fs_ipc_dispatch[] = {
+    {FS_IPC_OP_OPEN, op_open},
+    {FS_IPC_OP_READ, op_read},
+    {FS_IPC_OP_WRITE, op_write},
+    {FS_IPC_OP_LSEEK, op_lseek},
+    {FS_IPC_OP_CLOSE, op_close},
+    {FS_IPC_OP_STAT, op_stat},
+    {FS_IPC_OP_READDIR, op_readdir},
+    {FS_IPC_OP_MKDIR, op_mkdir},
+    {FS_IPC_OP_UNLINK, op_unlink},
+};
+
+#define FS_IPC_DISPATCH_COUNT \
+    (sizeof(g_fs_ipc_dispatch) / sizeof(g_fs_ipc_dispatch[0]))
+
+#endif

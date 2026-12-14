@@ -1,0 +1,19 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-14
+apiVersion: osa/v0
+kind: Binding
+id: ping.ipc
+interface: ping.v1
+binding: ipc
+language: c
+toolchain: c
+endpoint: MK_EP_PING
+include: [mk.h]
+operations:
+  - name: ping
+    op: 1
+    args:
+      - { name: value, type: i32, word: 0, c_type: int }
+    result: { type: i32, word: 0 }

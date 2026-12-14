@@ -1,0 +1,24 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-14
+#
+# fs.v1 IPC binding declaration.  The server dispatch table is generated from
+# this file; client-side path/normalization logic stays in the fs stub.
+
+apiVersion: osa/v0
+kind: Binding
+id: fs.ipc
+interface: fs.v1
+binding: ipc
+endpoint: MK_EP_VFS
+operations:
+  - { name: fs_open, op: FS_IPC_OP_OPEN, handler: op_open }
+  - { name: fs_read, op: FS_IPC_OP_READ, handler: op_read }
+  - { name: fs_write, op: FS_IPC_OP_WRITE, handler: op_write }
+  - { name: fs_lseek, op: FS_IPC_OP_LSEEK, handler: op_lseek }
+  - { name: fs_close, op: FS_IPC_OP_CLOSE, handler: op_close }
+  - { name: fs_stat, op: FS_IPC_OP_STAT, handler: op_stat }
+  - { name: fs_readdir, op: FS_IPC_OP_READDIR, handler: op_readdir }
+  - { name: fs_mkdir, op: FS_IPC_OP_MKDIR, handler: op_mkdir }
+  - { name: fs_unlink, op: FS_IPC_OP_UNLINK, handler: op_unlink }

@@ -298,42 +298,24 @@ static void op_unlink(mk_msg_t *msg) {
     }
 }
 
+typedef struct {
+    unsigned int op;
+    void (*fn)(mk_msg_t *msg);
+} fs_ipc_op_t;
+
+#include "fs_ipc_dispatch.generated.h"
+
 static void handle_request(mk_msg_t *msg) {
     client_remember((int)msg->from);
     client_reap();
     msg->code = 0;
-    switch (msg->label) {
-    case FS_IPC_OP_OPEN:
-        op_open(msg);
-        break;
-    case FS_IPC_OP_READ:
-        op_read(msg);
-        break;
-    case FS_IPC_OP_WRITE:
-        op_write(msg);
-        break;
-    case FS_IPC_OP_LSEEK:
-        op_lseek(msg);
-        break;
-    case FS_IPC_OP_CLOSE:
-        op_close(msg);
-        break;
-    case FS_IPC_OP_STAT:
-        op_stat(msg);
-        break;
-    case FS_IPC_OP_READDIR:
-        op_readdir(msg);
-        break;
-    case FS_IPC_OP_MKDIR:
-        op_mkdir(msg);
-        break;
-    case FS_IPC_OP_UNLINK:
-        op_unlink(msg);
-        break;
-    default:
-        msg->code = -FS_EINVAL;
-        break;
+    for (unsigned int i = 0; i < FS_IPC_DISPATCH_COUNT; i++) {
+        if (g_fs_ipc_dispatch[i].op == (unsigned int)msg->label) {
+            g_fs_ipc_dispatch[i].fn(msg);
+            return;
+        }
     }
+    msg->code = -FS_EINVAL;
 }
 
 static void vfs_log(void *ctx, const oa_u8_t *data, oa_u64_t len) {
