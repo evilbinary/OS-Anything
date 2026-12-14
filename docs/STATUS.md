@@ -13,7 +13,7 @@
 |---|---|---|
 | 环境 | `python -m osa doctor --json` | `ready` |
 | 契约 | `osa validate components/core/sched/component.yml` | `valid Component` |
-| 组件 | `osa list` / `osa components` / `osa component <id>` | 110 个组件（带描述）；`osa seeds` 4 个可教学（sched / paging + Rust） |
+| 组件 | `osa list` / `osa components` / `osa component <id>` | 110 个组件（带描述）；`osa seeds` 5 个可教学（sched / paging + Rust + hello-service 示例） |
 | 接口 | `osa interfaces` | 35 个：`aspace.v1` / `block.v1` / `cap.v1` / `console.v1` / `context.v1` / `cpu.v1` / `exception.v1` / `ext2.v1` / `fat32.v1` / `fs.v1` / `hello.v1` / `ipc.v1` / `irq.v1` / `kernel.v1` / `loader.v1` / `mk.syscall.v1` / `mmu.v1` / `oafs.v1` / `oafs2.v1` / `pmm.v1` / `posix.v1` / `process.v1` / `runtime.v1` / `sched.v1` / `service.v1` / `smp.v1` / `syscall.v1` / `task-factory.v1` / `usercopy.v1` / `vfs.v1` / `vm.paging.v1` / `block.v1` / `irq-controller.v1` / `serial.v1` / `timer.v1` |
 | 接口校验 | `osa interfaces` | 全部接口 `valid`（含 `abi/` 与 `drivers/`） |
 | context 接口 | `osa validate system/shared/abi/context.v1.yml` | valid；arm64 provider 已在 QEMU virt 跑通 |

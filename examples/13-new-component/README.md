@@ -11,22 +11,41 @@
 
 ## 3. 一条复现命令
 
-示例组件在 `components/examples/hello-service/`，提供 `hello.v1`：
+示例组件在 `components/services/hello-service/`，提供 `hello.v1`：
 
 ```bash
-osa validate components/examples/hello-service/component.yml
+osa validate components/services/hello-service/component.yml
 osa validate system/shared/abi/hello.v1.yml
 osa test --component hello-service
 osa interfaces | grep hello
+osa seeds | grep hello-service
+```
+
+作为 seed 走完整闭环：
+
+```bash
+osa init hello-service --dir out/examples/13-hello-seed --force
+osa build --dir out/examples/13-hello-seed
+osa run --dir out/examples/13-hello-seed
+osa verify --dir out/examples/13-hello-seed
 ```
 
 ## 4. 预期输出
 
 ```text
-valid Component: components/examples/hello-service/component.yml
+valid Component: components/services/hello-service/component.yml
 valid Interface: system/shared/abi/hello.v1.yml
 hello-service/hello-unit  ok
 hello.v1
+hello-service  c      native,aarch64-none-elf  组件契约
+```
+
+seed 闭环：
+
+```text
+build: built hello-service -> .../hello-service.exe
+run:   tasks=1 completed=1
+verify: 1/1 suites passed
 ```
 
 host test 会覆盖正常写入、缓冲区截断和 `OA_EINVAL`。

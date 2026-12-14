@@ -21,6 +21,30 @@ requires: []
 
 architectures: [x86_64, arm64]
 
+teaching:
+  concepts:
+    - id: component-contract
+      name: 组件契约
+      prerequisites: []
+  blank:
+    file: src/hello_service.c
+    symbols: [hello_format]
+  difficulty:
+    easy:
+      workload: host
+  verify:
+    seeds: [1]
+    suites:
+      - id: hello
+        workload: host
+        concepts: [component-contract]
+    evidence: [metrics]
+  hints:
+    component-contract:
+      "1": 组件通过 component.yml 声明 provides/requires 和 tests。
+      "2": 接口签名在 system/shared/abi/hello.v1.yml，实现必须匹配。
+      "3": 在 hello_format 里写入文本并返回长度，注意 NUL 和缓冲区边界。
+
 tests:
   - id: hello-unit
     source: tests/test_hello.c
