@@ -243,12 +243,13 @@ typedef struct {
     const void *ops;   /* DIRECT */
     void *ctx;         /* DIRECT */
     unsigned int rights;
+    unsigned int cap;  /* 内核 cap token (IPC) */
 } service_cap_handle_t;
 ```
 
 `service_cap_handle_t` 是控制平面对象，不是安全能力本身。它可能包含
 direct 模式的 ops/ctx，因此**不能跨地址空间传递**；微内核 wire 只发送
-endpoint/version/rights/binding。
+endpoint/version/rights/binding/token，IPC 的 token 存在 `cap` 字段。
 
 ```c
 typedef struct oa_iface {
@@ -280,6 +281,7 @@ typedef struct {
                  unsigned int rights);
     int (*revoke)(void *ctx, int consumer, int endpoint,
                   unsigned int rights);
+    int (*revoke_endpoint)(void *ctx, int endpoint);
     int (*authorize)(void *ctx, int consumer, const char *interface_id,
                      unsigned int rights);
     void *ctx;
@@ -297,8 +299,9 @@ typedef struct {
 | hook | 作用 | 返回 |
 |---|---|---|
 | `endpoint_owner(ctx, endpoint)` | 查询 endpoint 属于哪个进程 | owner pid；失败返回 `< 0` |
-| `grant(ctx, consumer, endpoint, rights)` | 把 endpoint cap 授予 consumer | `0` 成功，`< 0` 失败 |
-| `revoke(ctx, consumer, endpoint, rights)` | 回收 consumer 的 endpoint cap | `0` 成功，`< 0` 失败 |
+| `grant(ctx, consumer, endpoint, rights)` | 把 endpoint cap 授予 consumer | `> 0` 内核 cap token；`< 0` 失败 |
+| `revoke(ctx, consumer, endpoint, rights)` | 回收 consumer 的 endpoint cap 及其派生 token | `0` 成功，`< 0` 失败 |
+| `revoke_endpoint(ctx, endpoint)` | 回收所有 consumer 对该 endpoint 的 cap 和派生 token | `0` 成功，`< 0` 失败 |
 | `authorize(ctx, consumer, interface_id, rights)` | 是否允许 consumer 请求该服务 | `0` 允许，`< 0` 拒绝 |
 
 ## 5. 公共接口
@@ -515,13 +518,10 @@ service_cap_revoke(registry, id, owner):
   return registry_unregister(id, owner)
 ```
 
-当前 `revoke` 等价于“owner 注销注册”。它不会：
-
-- 使已 bind 的 `oa_iface_t` 失效；
-- 收回已 grant 的 endpoint；
-- 通知已经拿到 cap 的 consumer。
-
-这些属于后续 cap broker 的职责。
+当前 `service_cap_revoke` 本身等价于“owner 注销注册”；`service_server` 的
+CAP_REVOKE / UNREGISTER / STOP 路径还会调用 `revoke_grants`，回收 consumer
+持有的 endpoint cap 和派生的 cap token。它仍然不会主动通知已经阻塞的
+consumer；consumer 在下一次调用时通过 `EINVAL`/重连发现 cap 已失效。
 
 ### 7.4 bind
 
@@ -822,15 +822,16 @@ handle_cap_request(srv, msg):
       if srv->hooks.grant == NULL:
           msg->code = -95
           return
-      rc = grant(hook_ctx, (int)msg->from, cap.endpoint, cap.rights)
-      if rc < 0:
-          msg->code = rc
+      token = grant(hook_ctx, (int)msg->from, cap.endpoint, cap.rights)
+      if token <= 0:
+          msg->code = token < 0 ? token : -1
           return
       if record_grant(srv, (int)msg->from, cap.endpoint, cap.rights) < 0:
           if srv->hooks.revoke:
               revoke(hook_ctx, (int)msg->from, cap.endpoint, cap.rights)
           msg->code = -12
           return
+      msg->words[5] = token
 
   msg->words[0] = cap.endpoint
   msg->words[1] = cap.version
@@ -843,6 +844,7 @@ handle_cap_request(srv, msg):
 
 - `rights = 0` 表示申请 provider 全量 rights。
 - 只有 IPC binding 需要 grant；direct binding 不在 wire 场景使用。
+- `msg->words[5]` 是内核分配的 cap token，`cap_handle.cap` 保存该值。
 - `ops/ctx` 永远不会写入 reply。
 
 ### 10.5 LIST
@@ -900,8 +902,8 @@ mk_endpoint_owner_hook(ctx, endpoint):
   return mk_endpoint_owner(endpoint)
 
 mk_grant_hook(ctx, consumer, endpoint, rights):
-  rc = mk_cap_grant(consumer, endpoint)
-  return rc < 0 ? rc : 0
+  token = mk_cap_grant(consumer, endpoint, rights)
+  return (int)token
 ```
 
 `runtime/service-core` 库本身不包含任何 `mk_ipc_*` 调用；这些只出现在
@@ -984,7 +986,7 @@ mk_grant_hook(ctx, consumer, endpoint, rights):
 已修复：超长 id 拒绝、`revoke` 支持非 RUNNING 条目、`bind` 失败不写半成品、
 `set_state` 校验状态值、wire `CAP_REQUEST` 支持 rights、`oa_service_open` 使用 `service_cap_bind`、
 CAP_REQUEST 先过 `authorize`、
-`reap_dead` 按 endpoint owner 惰性清理已退出 provider、unregister/revoke 回收已 grant 的 endpoint、
+`reap_dead` 按 endpoint owner 惰性清理已退出 provider、unregister/revoke 回收已 grant 的 endpoint 和 cap token、
 `LIST` 返回 binding/rights/owner/state；`mk-service` 目前按任务名允许 `init` / `shell` 请求。
 
 ## 16. 最小测试矩阵
@@ -1003,7 +1005,7 @@ CAP_REQUEST 先过 `authorize`、
 | `set_state(STOPPED)` 后 lookup | `-2` |
 | `request` 申请全量 rights | `0`，rights 等于 provider |
 | `request` 申请超出 rights | `-1` |
-| `derive` 收窄 rights | `0` |
+| `derive` 收窄 rights | `0`，IPC 分配独立子 token |
 | `derive` 扩大 rights | `-1` |
 | 非 owner 调用 `unregister` | `-1` |
 | 非 owner 调用 `revoke` | `-1` |
@@ -1015,9 +1017,10 @@ CAP_REQUEST 先过 `authorize`、
 | wire LIST 返回元数据 | rights/owner/binding/state 可读 |
 | 未知 wire label | `-22` |
 | provider 退出后再次 dispatch | entry 被 `reap_dead` 回收 |
-| unregister/revoke 后 | 已 grant 的 consumer cap 被 `revoke` 回收 |
-| 成功 CAP_REQUEST 后 endpoint 已 grant | grant hook 被调用一次 |
-| wire reply 不含 ops/ctx | 只含 endpoint/version/rights/binding/state |
+| unregister/revoke 后 | 已 grant 的 consumer cap 和派生 token 被 `revoke` 回收 |
+| 成功 CAP_REQUEST 后 endpoint 已 grant | grant hook 调用一次，reply 携带 token |
+| 撤销子 token 后 | 子 token 调用 `EINVAL`，父 token 仍可用 |
+| wire reply 不含 ops/ctx | 只含 endpoint/version/rights/binding/state/token |
 | direct 模式调用 | 不进入 `service_server_dispatch` |
 
 ## 17. 设计决策
@@ -1073,7 +1076,7 @@ endpoint 回收与重新授权
 - `service_restart(interface_id)`：stop + start，返回新 PID。
 - `service_check`：shell 通过 `service_lookup` 判断 provider 是否仍在 RUNNING。
 
-owner 退出清理在 `ipc_release(pid)` 中完成：清空该 PID 拥有的 endpoint，唤醒仍在等待 reply 的 caller（返回 `OA_IPC_EPIPE`），并回收 cap 表。service registry 的 `reap_dead` 在每次 dispatch 时对比 endpoint owner，发现死亡 provider 后注销并撤销 grants。
+owner 退出清理在 `ipc_release(pid)` 中完成：清空该 PID 拥有的 endpoint，唤醒仍在等待 reply 的 caller（返回 `OA_IPC_EPIPE`），并回收 cap 表和该 PID 的 token 节点。service registry 的 `reap_dead` 在每次 dispatch 时对比 endpoint owner，发现死亡 provider 后注销并撤销 grants。
 
 当前限制：
 
@@ -1084,7 +1087,10 @@ owner 退出清理在 `ipc_release(pid)` 中完成：清空该 PID 拥有的 end
 
 ## 20. Rights enforcement（v0.1）
 
-- `ipc_grant_rights(pid, endpoint, rights)` 把 rights 存在内核 cap 表；`ipc_call` 在消息头填入 `msg.rights`，服务端据此做操作级校验。
+- `ipc_grant(pid, endpoint)` 保留启动期的基础 endpoint cap；`ipc_grant_rights(pid, endpoint, rights)` 为服务发放带 rights 的 cap token 节点，并返回 token。
+- `ipc_call` 优先使用 `msg.reserved` 中的 token：内核按 `pid + endpoint + token` 查找节点，把节点 rights 写入 `msg.rights`；`reserved == 0` 时回退到基础 endpoint cap。服务端据此做操作级校验。
 - `fs.v1` 定义 `FS_RIGHT_READ/WRITE/META`：open/read/stat/readdir 需要 READ，write 需要 WRITE，mkdir/unlink 需要 META；`rofs` 只申请 READ 后 mkdir 被拒绝。
+- `service_cap_derive` 对 IPC handle 调用 `mk_cap_derive`，内核分配独立子 token 并记录 parent；direct handle 仍在本地收窄。
+- `ipc_revoke_token` 撤销单个 token 并递归撤销其子 token，parent 不受影响；`ipc_revoke`/`ipc_revoke_endpoint` 标记对应 consumer 或 endpoint 的全部 token，派生 token 一起失效。
+- `rofs` 自动验证：只读 cap 拒绝 mkdir、扩大 rights 的 derive 被拒绝、只读子 token 拒绝 mkdir、父 token 允许 mkdir、单 token 撤销后子 token 失效而父 token 继续可用。
 - rights 写入 `oa_ipc_msg_t`/`mk_msg_t` 的 `rights` 字段，`ipc.v1` 契约同步。
-- 当前 derive 仍是客户端本地收窄；服务端按 endpoint 的授权 rights 检查，尚未为每个派生 handle 建立独立内核 cap 节点。递归 revoke 通过 endpoint 级 grant 撤销覆盖同一 endpoint 的所有消费者。

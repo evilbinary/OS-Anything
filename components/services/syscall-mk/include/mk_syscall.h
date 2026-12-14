@@ -35,6 +35,8 @@
 #define MK_SYS_EXEC_IMAGE 17
 #define MK_SYS_KILL 18
 #define MK_SYS_CAP_REVOKE_EP 19
+#define MK_SYS_CAP_DERIVE 20
+#define MK_SYS_CAP_REVOKE_TOKEN 21
 
 #define MK_EVENT_IPC (1UL << 0)
 #define MK_EVENT_UART (1UL << 1)

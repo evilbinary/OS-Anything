@@ -10,7 +10,7 @@
 > EL0 console/clock/init/vfs-ramfs/worker/shell，profile 见 `profiles/raspi5-microkernel/`。
 > 内核只做任务/地址空间/定时抢占，IPC 由 `ipc.v1` 的 provider 提供，后续可以替换；
 > `vfs-ramfs` 通过 `fs.v1` 的 IPC binding 提供内存 ramfs；能力表是启动时写死的 bootstrap 策略；
-> 用户态块驱动、VFS 持久化、能力派生/撤销仍在后续阶段；ARM64 QEMU 已完成 CPU0/CPU1 双核 bring-up 和跨核 IPC。
+> IPC cap 已有派生、单 token 撤销和递归撤销；用户态块驱动、VFS 持久化、共享内存和 TLB shootdown 仍在后续阶段；ARM64 QEMU 已完成 CPU0/CPU1 双核 bring-up 和跨核 IPC。
 
 ---
 

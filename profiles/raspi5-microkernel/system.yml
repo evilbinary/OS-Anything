@@ -51,6 +51,7 @@ verify:
     sleep 20
     ls /
     spawn rofs
+    sleep 100
     services stop vfs
     services check vfs
     services start vfs
@@ -147,6 +148,12 @@ verify:
     - "oa> spawn rofs"
     - "[shell] spawn /bin/rofs pid="
     - "[rofs] mkdir denied"
+    - "[rofs] derive denied"
+    - "[rofs] child mkdir denied"
+    - "[rofs] parent mkdir allowed"
+    - "[rofs] child revoked"
+    - "[rofs] revoked call denied"
+    - "[rofs] parent still allowed"
     - "oa> services stop vfs"
     - "[shell] stop vfs ok"
     - "oa> services check vfs"

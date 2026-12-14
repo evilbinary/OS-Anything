@@ -71,7 +71,7 @@ static int hook_grant(void *ctx, int consumer, int endpoint,
     (void)endpoint;
     (void)rights;
     g_grant_count++;
-    return 0;
+    return g_grant_count;
 }
 
 static int hook_authorize(void *ctx, int consumer, const char *interface_id,
@@ -97,6 +97,17 @@ static int hook_revoke_endpoint(void *ctx, int endpoint) {
     (void)ctx;
     (void)endpoint;
     g_revoke_ep_count++;
+    return 0;
+}
+
+static int g_derive_count;
+
+static int hook_derive(const service_cap_handle_t *parent,
+                       unsigned int rights, service_cap_handle_t *out) {
+    g_derive_count++;
+    *out = *parent;
+    out->rights = rights;
+    out->cap = parent->cap + 100;
     return 0;
 }
 
@@ -195,6 +206,15 @@ static void test_registry(void) {
     CHECK(service_cap_derive(&cap, OA_RIGHT_READ, &derived) == 0);
     CHECK(service_cap_derive(&cap, OA_RIGHT_EXEC, &derived) == -1);
     CHECK(service_cap_derive(&cap, 0, &derived) == -22);
+
+    g_derive_count = 0;
+    cap.cap = 7;
+    service_cap_set_derive_hook(hook_derive);
+    CHECK(service_cap_derive(&cap, OA_RIGHT_READ, &derived) == 0);
+    CHECK(g_derive_count == 1);
+    CHECK(derived.cap == 107);
+    CHECK(derived.rights == OA_RIGHT_READ);
+    service_cap_set_derive_hook(0);
 
     oa_iface_t iface;
     memset(&iface, 0x5a, sizeof(iface));
@@ -299,6 +319,7 @@ static void test_server(void) {
     CHECK(msg.words[1] == 1);
     CHECK(msg.words[2] == (unsigned long)OA_RIGHT_READ);
     CHECK(msg.words[3] == SERVICE_BINDING_IPC);
+    CHECK(msg.words[5] == 1);
     CHECK(g_grant_count == 1);
 
     /* list packed metadata */

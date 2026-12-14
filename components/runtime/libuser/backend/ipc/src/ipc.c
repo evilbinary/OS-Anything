@@ -11,6 +11,31 @@
 
 static int g_console_ep = MK_EP_CONSOLE;
 static int g_clock_ep = MK_EP_CLOCK;
+static unsigned int g_ep_caps[16];
+
+void mk_ipc_bind_cap(int ep, unsigned int cap) {
+    if (ep > 0 && ep < 16) {
+        g_ep_caps[ep] = cap;
+    }
+}
+
+static long ipc_call_sys(long ep, mk_msg_t *msg) {
+    long result;
+    do {
+        result = mk_syscall6(MK_SYS_IPC_CALL, ep, (long)msg, 0, 0, 0, 0);
+        if (result == MK_EAGAIN) {
+            mk_yield();
+        }
+    } while (result == MK_EAGAIN);
+    return result;
+}
+
+long mk_ipc_call_cap(int ep, unsigned int cap, mk_msg_t *msg) {
+    if (msg) {
+        msg->reserved = cap;
+    }
+    return ipc_call_sys(ep, msg);
+}
 
 void mk_console_set_endpoint(int ep) {
     if (ep > 0) {
@@ -66,14 +91,10 @@ long mk_syscall6(long nr, long a0, long a1, long a2, long a3, long a4,
 }
 
 long mk_ipc_call(int ep, mk_msg_t *msg) {
-    long result;
-    do {
-        result = mk_syscall6(MK_SYS_IPC_CALL, ep, (long)msg, 0, 0, 0, 0);
-        if (result == MK_EAGAIN) {
-            mk_yield();
-        }
-    } while (result == MK_EAGAIN);
-    return result;
+    if (msg && ep > 0 && ep < 16 && g_ep_caps[ep] != 0) {
+        msg->reserved = g_ep_caps[ep];
+    }
+    return ipc_call_sys(ep, msg);
 }
 
 long mk_ipc_recv(int ep, mk_msg_t *msg) {

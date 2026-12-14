@@ -38,9 +38,23 @@ typedef struct ipc_cap_entry {
     struct ipc_cap_entry *next;
 } ipc_cap_entry_t;
 
+#define OA_IPC_MAX_CAPS 128
+
+typedef struct {
+    int used;
+    unsigned int token;
+    int pid;
+    unsigned int ep;
+    unsigned int rights;
+    unsigned int parent;
+    int revoked;
+} ipc_cap_node_t;
+
 static ipc_endpoint_t g_endpoints[OA_IPC_MAX_ENDPOINTS];
 static ipc_cap_entry_t *g_caps;
 static ipc_cap_entry_t *g_free_caps;
+static ipc_cap_node_t g_cap_nodes[OA_IPC_MAX_CAPS];
+static unsigned int g_next_token = 1;
 static void (*g_idle_hook)(void);
 static void (*g_wake_hook)(int pid);
 static int (*g_pick_hook)(int current);
@@ -98,6 +112,11 @@ int ipc_init(void) {
         g_endpoints[i].recv_wait = 0;
         g_endpoints[i].reply_pending = 0;
     }
+    for (int i = 0; i < OA_IPC_MAX_CAPS; i++) {
+        g_cap_nodes[i].used = 0;
+        g_cap_nodes[i].revoked = 0;
+    }
+    g_next_token = 1;
     g_caps = 0;
     g_free_caps = 0;
     return 0;
@@ -113,10 +132,6 @@ int ipc_create(unsigned int ep, int owner) {
 }
 
 int ipc_grant(int pid, unsigned int ep) {
-    return ipc_grant_rights(pid, ep, 0xFFFFFFFFu);
-}
-
-int ipc_grant_rights(int pid, unsigned int ep, unsigned int rights) {
     if (pid <= 0 || ep == 0 || ep >= OA_IPC_MAX_ENDPOINTS ||
         !g_endpoints[ep].used) {
         return OA_IPC_EINVAL;
@@ -142,8 +157,98 @@ int ipc_grant_rights(int pid, unsigned int ep, unsigned int rights) {
         }
     }
     entry->caps |= 1UL << ep;
-    entry->rights[ep] = rights;
+    entry->rights[ep] = 0xFFFFFFFFu;
     return 0;
+}
+
+static ipc_cap_node_t *find_cap_token(int pid, unsigned int ep,
+                                      unsigned int token) {
+    if (token == 0) {
+        return 0;
+    }
+    for (int i = 0; i < OA_IPC_MAX_CAPS; i++) {
+        ipc_cap_node_t *node = &g_cap_nodes[i];
+        if (node->used && !node->revoked && node->token == token &&
+            node->pid == pid && node->ep == ep) {
+            return node;
+        }
+    }
+    return 0;
+}
+
+static int alloc_cap_node(int pid, unsigned int ep, unsigned int rights,
+                          unsigned int parent) {
+    for (int i = 0; i < OA_IPC_MAX_CAPS; i++) {
+        ipc_cap_node_t *node = &g_cap_nodes[i];
+        if (node->used) {
+            continue;
+        }
+        if (g_next_token == 0) {
+            g_next_token = 1;
+        }
+        node->used = 1;
+        node->token = g_next_token++;
+        node->pid = pid;
+        node->ep = ep;
+        node->rights = rights;
+        node->parent = parent;
+        node->revoked = 0;
+        return (int)node->token;
+    }
+    return -12;
+}
+
+static void revoke_children(unsigned int parent) {
+    for (int i = 0; i < OA_IPC_MAX_CAPS; i++) {
+        ipc_cap_node_t *node = &g_cap_nodes[i];
+        if (node->used && node->parent == parent) {
+            node->revoked = 1;
+            revoke_children(node->token);
+            node->used = 0;
+        }
+    }
+}
+
+int ipc_grant_rights(int pid, unsigned int ep, unsigned int rights) {
+    if (pid <= 0 || ep == 0 || ep >= OA_IPC_MAX_ENDPOINTS ||
+        !g_endpoints[ep].used || rights == 0) {
+        return OA_IPC_EINVAL;
+    }
+    return alloc_cap_node(pid, ep, rights, 0);
+}
+
+int ipc_derive_rights(int pid, unsigned int parent, unsigned int rights) {
+    if (pid <= 0 || parent == 0 || rights == 0) {
+        return OA_IPC_EINVAL;
+    }
+    for (int i = 0; i < OA_IPC_MAX_CAPS; i++) {
+        ipc_cap_node_t *node = &g_cap_nodes[i];
+        if (!node->used || node->revoked || node->token != parent ||
+            node->pid != pid) {
+            continue;
+        }
+        if ((node->rights & rights) != rights) {
+            return -1;
+        }
+        return alloc_cap_node(pid, node->ep, rights, parent);
+    }
+    return OA_IPC_EINVAL;
+}
+
+int ipc_revoke_token(int pid, unsigned int token) {
+    if (pid <= 0 || token == 0) {
+        return OA_IPC_EINVAL;
+    }
+    for (int i = 0; i < OA_IPC_MAX_CAPS; i++) {
+        ipc_cap_node_t *node = &g_cap_nodes[i];
+        if (node->used && node->token == token && node->pid == pid) {
+            node->revoked = 1;
+            revoke_children(token);
+            node->used = 0;
+            return 0;
+        }
+    }
+    return OA_IPC_EINVAL;
 }
 
 int ipc_revoke(int pid, unsigned int ep) {
@@ -151,11 +256,18 @@ int ipc_revoke(int pid, unsigned int ep) {
         return OA_IPC_EINVAL;
     }
     ipc_cap_entry_t *entry = find_caps(pid);
-    if (!entry) {
-        return 0;
+    if (entry) {
+        entry->caps &= ~(1UL << ep);
+        entry->rights[ep] = 0;
     }
-    entry->caps &= ~(1UL << ep);
-    entry->rights[ep] = 0;
+    for (int i = 0; i < OA_IPC_MAX_CAPS; i++) {
+        ipc_cap_node_t *node = &g_cap_nodes[i];
+        if (node->used && node->pid == pid && node->ep == ep) {
+            node->revoked = 1;
+            revoke_children(node->token);
+            node->used = 0;
+        }
+    }
     return 0;
 }
 
@@ -166,6 +278,14 @@ int ipc_revoke_endpoint(unsigned int ep) {
     for (ipc_cap_entry_t *entry = g_caps; entry; entry = entry->next) {
         entry->caps &= ~(1UL << ep);
         entry->rights[ep] = 0;
+    }
+    for (int i = 0; i < OA_IPC_MAX_CAPS; i++) {
+        ipc_cap_node_t *node = &g_cap_nodes[i];
+        if (node->used && node->ep == ep) {
+            node->revoked = 1;
+            revoke_children(node->token);
+            node->used = 0;
+        }
     }
     return 0;
 }
@@ -242,6 +362,13 @@ int ipc_release(int pid) {
     *link = entry->next;
     entry->next = g_free_caps;
     g_free_caps = entry;
+    for (int i = 0; i < OA_IPC_MAX_CAPS; i++) {
+        ipc_cap_node_t *node = &g_cap_nodes[i];
+        if (node->used && node->pid == pid) {
+            node->revoked = 1;
+            node->used = 0;
+        }
+    }
     return 0;
 }
 
@@ -271,10 +398,29 @@ static long block_current(void) {
 
 long ipc_call(long ep, long msg_ptr) {
     int pid = process_current();
-    if (!has_cap(pid, (unsigned int)ep)) {
+    unsigned int ep_index = (unsigned int)ep;
+    if (ep_index == 0 || ep_index >= OA_IPC_MAX_ENDPOINTS) {
         return OA_IPC_EINVAL;
     }
-    ipc_endpoint_t *endpoint = &g_endpoints[(unsigned int)ep];
+    oa_ipc_msg_t msg;
+    if (copy_from_user(&msg, (const void *)msg_ptr, sizeof(msg)) != 0) {
+        return OA_IPC_EINVAL;
+    }
+    unsigned int token = msg.reserved;
+    unsigned int rights = 0;
+    if (token != 0) {
+        ipc_cap_node_t *node = find_cap_token(pid, ep_index, token);
+        if (!node) {
+            return OA_IPC_EINVAL;
+        }
+        rights = node->rights;
+    } else {
+        if (!has_cap(pid, ep_index)) {
+            return OA_IPC_EINVAL;
+        }
+        rights = cap_rights(pid, ep_index);
+    }
+    ipc_endpoint_t *endpoint = &g_endpoints[ep_index];
     if (!endpoint->used) {
         return OA_IPC_EPIPE;
     }
@@ -287,14 +433,10 @@ long ipc_call(long ep, long msg_ptr) {
         return OA_IPC_EAGAIN;
     }
 
-    oa_ipc_msg_t msg;
-    if (copy_from_user(&msg, (const void *)msg_ptr, sizeof(msg)) != 0) {
-        return OA_IPC_EINVAL;
-    }
     msg.from = pid;
     msg.code = 0;
-    msg.rights = cap_rights(pid, (unsigned int)ep);
-    msg.reserved = 0;
+    msg.rights = rights;
+    msg.reserved = token;
     endpoint->msg = msg;
     endpoint->has_msg = 1;
     endpoint->sender = pid;

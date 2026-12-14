@@ -48,6 +48,7 @@ types:
       - { name: ops, type: "const void *" }
       - { name: ctx, type: "void *" }
       - { name: rights, type: rights }
+      - { name: cap, type: u32 }
   service_info:
     kind: struct
     fields:
@@ -93,7 +94,7 @@ methods:
       - version 必须大于 0
 
   - name: service_cap_request
-    summary: 按 interface 和最低版本查找 provider，检查 rights，返回带 binding 的 cap handle。consumer 不选择 binding。
+    summary: 按 interface 和最低版本查找 provider，检查 rights，返回带 binding 的 cap handle。consumer 不选择 binding；IPC binding 同时返回内核 cap token。
     inputs:
       - { name: interface_id, type: service_name }
       - { name: min_version, type: u32 }
@@ -105,10 +106,10 @@ methods:
       - 返回的 version >= min_version
       - 返回的 rights 是 provider rights 的子集
       - binding 由 provider 和 runtime 决定
-      - ipc reply 只携带 endpoint，不携带 provider ops
+      - ipc reply 只携带 endpoint 和 cap token，不携带 provider ops
 
   - name: service_cap_derive
-    summary: 从父 cap 派生一个 rights 更窄的 cap；不允许扩大 rights。
+    summary: 从父 cap 派生一个 rights 更窄的 cap；内核为 IPC binding 分配独立 token，不允许扩大 rights。
     inputs:
       - { name: parent, type: cap_handle }
       - { name: rights, type: rights }
@@ -117,6 +118,8 @@ methods:
     errors: [OA_EINVAL, OA_EPERM]
     invariants:
       - 新 rights 必须是 parent rights 的子集
+      - 派生 token 记录 parent token；撤销 parent 时递归撤销所有后代
+      - 派生 token 可以单独撤销，不影响 parent
 
   - name: service_cap_revoke
     summary: 撤销 interface 的注册；只有 provider owner 可以撤销。
@@ -150,7 +153,7 @@ methods:
     errors: [OA_EINVAL, OA_ENOENT, OA_EPERM]
 
   - name: service_stop
-    summary: 停止 interface 的 provider 任务，撤销已发放的 grants 并移除注册项。
+    summary: 停止 interface 的 provider 任务，撤销已发放的 grants、派生 token 并移除注册项。
     inputs:
       - { name: interface_id, type: service_name }
     output: status

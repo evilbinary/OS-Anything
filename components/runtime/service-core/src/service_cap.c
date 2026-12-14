@@ -7,6 +7,12 @@
 
 #include "service_cap.h"
 
+static service_cap_derive_fn g_derive_hook;
+
+void service_cap_set_derive_hook(service_cap_derive_fn fn) {
+    g_derive_hook = fn;
+}
+
 static void cap_copy_id(char *dst, const char *src) {
     int i = 0;
     while (src[i] && i < SERVICE_ID_MAX) {
@@ -43,6 +49,7 @@ int service_cap_request(const service_registry_t *registry,
     out->ops = info.ops;
     out->ctx = info.ctx;
     out->rights = rights;
+    out->cap = 0;
     return 0;
 }
 
@@ -53,6 +60,9 @@ int service_cap_derive(const service_cap_handle_t *parent,
     }
     if ((parent->rights & rights) != rights) {
         return -1;
+    }
+    if (g_derive_hook && parent->binding == SERVICE_BINDING_IPC) {
+        return g_derive_hook(parent, rights, out);
     }
     *out = *parent;
     out->rights = rights;

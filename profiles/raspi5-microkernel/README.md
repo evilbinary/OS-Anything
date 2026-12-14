@@ -215,7 +215,7 @@ v0.1 是 bring-up 版本，能力表是内核启动时写死的 bootstrap 策略
 还没有实现的能力：
 
 - 用户态 IRQ：console 通过固定的 UART IRQ 33 接收 event 通知，还没有通用 IRQ 能力分配
-- 能力派生/撤销、共享内存、异步 notification
+- cap token 已支持派生和递归撤销；共享内存、异步 notification 还未实现
 - 多端点队列、优先级继承
 - TLB shootdown / 远端 halt IPI；当前只实现 reschedule IPI
 - VFS 目前是内存 ramfs，没有块设备、持久化和用户态 block 驱动

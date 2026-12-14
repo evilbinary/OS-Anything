@@ -31,10 +31,13 @@ int ipc_init(void);
 int ipc_create(unsigned int ep, int owner);
 int ipc_grant(int pid, unsigned int ep);
 int ipc_grant_rights(int pid, unsigned int ep, unsigned int rights);
+int ipc_derive_rights(int pid, unsigned int parent, unsigned int rights);
 int ipc_revoke(int pid, unsigned int ep);
+int ipc_revoke_token(int pid, unsigned int token);
 int ipc_revoke_endpoint(unsigned int ep);
 int ipc_release(int pid);
 int ipc_endpoint_owner(unsigned int ep);
+/* ipc_call: msg.reserved != 0 selects a cap token; 0 uses the endpoint cap. */
 void ipc_set_idle_hook(void (*fn)(void));
 void ipc_set_wake_hook(void (*fn)(int pid));
 void ipc_set_pick_hook(int (*fn)(int current));

@@ -36,6 +36,7 @@ methods:
     side_effects: external
     invariants:
       - 调用方必须持有该端点的 send 能力
+      - msg.reserved 非 0 时表示内核 cap token；0 表示使用端点基础 cap
       - 端点队列满时返回 OA_EAGAIN
       - 对端退出时返回 OA_EPIPE
   - name: oa_ipc_recv

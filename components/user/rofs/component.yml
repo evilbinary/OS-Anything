@@ -9,7 +9,7 @@ id: rofs
 role: app
 version: 0.1.0
 status: experimental
-description: "只读 VFS cap 测试：申请 FS_RIGHT_READ 后尝试 mkdir，验证服务端 rights 强制。"
+description: "VFS cap token 树测试：只读 cap 拒绝 mkdir，派生只读子 cap、单 token 撤销和父 token 存活。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -24,4 +24,4 @@ architectures: [arm64]
 implementations:
   default:
     source: src/main.c
-    description: AArch64 EL0 read-only fs cap probe
+    description: AArch64 EL0 fs cap token tree probe

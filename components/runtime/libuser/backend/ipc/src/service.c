@@ -66,10 +66,32 @@ long mk_service_lookup(const char *name, int min_version, int *ep,
     return 0;
 }
 
+static int g_service_derive_hook_ready;
+
+static int service_derive_kernel(const service_cap_handle_t *parent,
+                                 unsigned int rights,
+                                 service_cap_handle_t *out) {
+    if (!parent->cap) {
+        return -1;
+    }
+    long token = mk_cap_derive(parent->cap, rights);
+    if (token <= 0) {
+        return (int)token;
+    }
+    *out = *parent;
+    out->rights = rights;
+    out->cap = (unsigned int)token;
+    return 0;
+}
+
 int oa_service_cap_request(const char *name, int min_version,
                            unsigned int rights, service_cap_handle_t *out) {
     if (!name || min_version < 0 || !out) {
         return MK_EINVAL;
+    }
+    if (!g_service_derive_hook_ready) {
+        service_cap_set_derive_hook(service_derive_kernel);
+        g_service_derive_hook_ready = 1;
     }
     mk_msg_t msg;
     memset(&msg, 0, sizeof(msg));
@@ -97,6 +119,10 @@ int oa_service_cap_request(const char *name, int min_version,
     out->binding = (int)msg.words[3];
     out->ops = 0;
     out->ctx = 0;
+    out->cap = (unsigned int)msg.words[5];
+    if (out->cap != 0) {
+        mk_ipc_bind_cap(out->endpoint, out->cap);
+    }
     if (rights != 0 && (out->rights & rights) != rights) {
         return -1;
     }
@@ -294,6 +320,15 @@ long mk_cap_revoke(int target_pid, int ep) {
 
 long mk_cap_revoke_endpoint(int ep) {
     return mk_syscall6(MK_SYS_CAP_REVOKE_EP, (long)ep, 0, 0, 0, 0, 0);
+}
+
+long mk_cap_derive(unsigned int parent, unsigned int rights) {
+    return mk_syscall6(MK_SYS_CAP_DERIVE, (long)parent, (long)rights,
+                       0, 0, 0, 0);
+}
+
+long mk_cap_revoke_token(unsigned int token) {
+    return mk_syscall6(MK_SYS_CAP_REVOKE_TOKEN, (long)token, 0, 0, 0, 0, 0);
 }
 
 long mk_endpoint_owner(int ep) {

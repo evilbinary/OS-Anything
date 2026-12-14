@@ -202,10 +202,10 @@ static void handle_cap_request(service_server_t *srv, service_msg_t *msg) {
             msg->code = -95;
             return;
         }
-        int rc = srv->hooks.grant(srv->hooks.ctx, (int)msg->from,
-                                  cap.endpoint, cap.rights);
-        if (rc < 0) {
-            msg->code = rc;
+        int token = srv->hooks.grant(srv->hooks.ctx, (int)msg->from,
+                                     cap.endpoint, cap.rights);
+        if (token <= 0) {
+            msg->code = token < 0 ? token : -1;
             return;
         }
         if (record_grant(srv, (int)msg->from, cap.endpoint,
@@ -217,6 +217,7 @@ static void handle_cap_request(service_server_t *srv, service_msg_t *msg) {
             msg->code = -12;
             return;
         }
+        msg->words[5] = (unsigned long)token;
     }
 
     msg->words[0] = (unsigned long)cap.endpoint;

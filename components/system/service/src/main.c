@@ -27,9 +27,8 @@ static int mk_endpoint_owner_hook(void *ctx, int endpoint) {
 static int mk_grant_hook(void *ctx, int consumer, int endpoint,
                          unsigned int rights) {
     (void)ctx;
-    (void)rights;
     long rc = mk_cap_grant(consumer, endpoint, rights);
-    return rc < 0 ? (int)rc : 0;
+    return (int)rc;
 }
 
 static int mk_revoke_hook(void *ctx, int consumer, int endpoint,

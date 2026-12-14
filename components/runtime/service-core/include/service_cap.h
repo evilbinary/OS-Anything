@@ -26,7 +26,14 @@ typedef struct {
     const void *ops;   /* SERVICE_BINDING_DIRECT */
     void *ctx;         /* SERVICE_BINDING_DIRECT */
     unsigned int rights;
+    unsigned int cap;  /* kernel cap token (IPC) */
 } service_cap_handle_t;
+
+typedef int (*service_cap_derive_fn)(const service_cap_handle_t *parent,
+                                     unsigned int rights,
+                                     service_cap_handle_t *out);
+
+void service_cap_set_derive_hook(service_cap_derive_fn fn);
 
 int service_cap_request(const service_registry_t *registry,
                         const char *interface_id, int min_version,

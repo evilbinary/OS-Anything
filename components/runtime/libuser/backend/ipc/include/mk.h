@@ -30,7 +30,9 @@ typedef struct {
 
 long mk_syscall6(long nr, long a0, long a1, long a2, long a3, long a4,
                  long a5);
+long mk_ipc_call_cap(int ep, unsigned int cap, mk_msg_t *msg);
 long mk_ipc_call(int ep, mk_msg_t *msg);
+void mk_ipc_bind_cap(int ep, unsigned int cap);
 long mk_ipc_recv(int ep, mk_msg_t *msg);
 long mk_ipc_try_recv(int ep, mk_msg_t *msg);
 long mk_ipc_reply(mk_msg_t *msg);

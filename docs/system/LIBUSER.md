@@ -108,7 +108,7 @@ components/runtime/libuser/
    │  └─ src/
    │     ├─ ipc.c           mk_* + console helpers
    │     ├─ fs.c            fs.v1 client stub
-   │     └─ service.c       mk_service_* + cap grant/owner
+   │     └─ service.c       mk_service_* + cap grant/derive/revoke/owner
    ├─ syscall/
    │  └─ src/
    │     └─ syscall.c       oa_syscall* + POSIX 包装
@@ -372,21 +372,34 @@ _start:
 服务访问：
 
 ```text
-oa_service_open(id, ver, rights, out):
+oa_service_cap_request(id, ver, rights, out):
   msg.label = SERVICE_OP_CAP_REQUEST
   msg.words[0] = min_version
-  put_id(msg, 1, interface_id)
+  msg.words[1] = rights
+  put_id(msg, 2, interface_id)
   mk_ipc_call(MK_EP_SERVICE, &msg)
   if msg.code < 0: return msg.code
   handle = {
     interface_id = id,
+    endpoint = msg.words[0],
     version = msg.words[1],
     rights = msg.words[2],
     binding = msg.words[3],
-    endpoint = msg.words[0],
+    cap = msg.words[5],
   }
-  return service_cap_bind(&handle, stub_ops, endpoint, out)
+  if handle.cap != 0: mk_ipc_bind_cap(handle.endpoint, handle.cap)
+  if rights 不是 handle.rights 的子集: return -1
+  return 0
+
+oa_service_open(id, ver, rights, out):
+  oa_service_cap_request(...) -> handle
+  service_cap_bind(&handle, stub_ops, endpoint, out)
 ```
+
+`oa_service_cap_request` 第一次调用时注册 derive hook：IPC handle 的
+`service_cap_derive` 走 `mk_cap_derive` 分配内核子 token；direct handle
+仍在本地收窄。`mk_ipc_call` 会自动带上绑定到 endpoint 的 token，
+`mk_ipc_call_cap` 用于显式使用某个派生 token。
 
 文件/控制台：
 
