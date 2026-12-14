@@ -1,20 +1,20 @@
-# rpi5-p0
+# rpi5
 
 Raspberry Pi 5 / BCM2712 微内核 bring-up 目标（family: microkernel，boot-rpi5 直载）。
 
 ## 构建
 
 ```bash
-PYTHONPATH=harness python3 -m osa compose profiles/rpi5-p0/system.yml --build
+PYTHONPATH=harness python3 -m osa compose profiles/rpi5/system.yml --build
 ```
 
 产物：
 
 ```text
-out/rpi5-p0/0.1.0/metal/image/firmware.elf
-out/rpi5-p0/0.1.0/metal/image/firmware.bin
-out/rpi5-p0/0.1.0/metal/image/kernel8.img
-out/rpi5-p0/0.1.0/metal/image/config.txt
+out/rpi5/0.1.0/metal/image/firmware.elf
+out/rpi5/0.1.0/metal/image/firmware.bin
+out/rpi5/0.1.0/metal/image/kernel8.img
+out/rpi5/0.1.0/metal/image/config.txt
 ```
 
 ## 放进 Pi 5 启动分区
@@ -22,8 +22,8 @@ out/rpi5-p0/0.1.0/metal/image/config.txt
 Pi firmware 用 `kernel8.img`，加载地址是 `0x80000`：
 
 ```bash
-cp out/rpi5-p0/0.1.0/metal/image/kernel8.img .
-cp out/rpi5-p0/0.1.0/metal/image/config.txt .
+cp out/rpi5/0.1.0/metal/image/kernel8.img .
+cp out/rpi5/0.1.0/metal/image/config.txt .
 ```
 
 生成的 `config.txt`：
