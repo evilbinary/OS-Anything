@@ -3,15 +3,21 @@
 # SPDX-License-Identifier: Apache-2.0
 # Date: 2026-12-14
 #
-# Generic B' binding generator (C first; Rust reserved).
+# Generic B' binding generator.
 #
-# Supported bindings: direct, ipc, syscall.
-# Reserved: rpc, wasm, message-passing, vm, wasm-import.
-# Supported language/toolchain: c.  Rust is reserved.
+# Implemented bindings: direct, ipc, syscall.
+# Reserved bindings: rpc, wasm, message-passing, vm, wasm-import.
+# Implemented languages/toolchains: C.  Rust and other languages are reserved.
+#
+# Artifacts:
+#   --kind client    full client functions for a binding
+#   --kind dispatch  server opcode -> handler table (ipc)
+#   --kind codec     wire helpers + request encoders/decoders (ipc)
 
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from pathlib import Path
 
@@ -20,21 +26,212 @@ from . import util
 SUPPORTED_BINDINGS = ("direct", "ipc", "syscall")
 RESERVED_BINDINGS = ("rpc", "wasm", "message-passing", "vm", "wasm-import")
 SUPPORTED_LANGUAGES = ("c",)
+RESERVED_LANGUAGES = ("rust", "c++", "cpp", "python", "zig")
 SUPPORTED_TOOLCHAINS = ("c", "default")
+RESERVED_TOOLCHAINS = ("rust", "cargo")
+
+MSG_WORDS = 6
+WORD_BYTES = 8
+
+SCALAR_TYPES = (
+    "i32",
+    "i64",
+    "long",
+    "i",
+    "u32",
+    "u64",
+    "unsigned",
+    "u",
+    "ulong",
+    "ptr",
+    "pointer",
+    "void *",
+)
+STRING_TYPES = ("string", "str")
+BUFFER_TYPES = ("bytes",)
+ALL_TYPES = SCALAR_TYPES + STRING_TYPES + BUFFER_TYPES
+
+IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 class BindingError(ValueError):
     pass
 
 
+def _identifier(value, what: str) -> str:
+    name = str(value)
+    if not IDENTIFIER.match(name):
+        raise BindingError(f"{what} must be a C identifier: {name}")
+    return name
+
+
+def _word(value, what: str) -> int:
+    try:
+        word = int(value)
+    except (TypeError, ValueError) as exc:
+        raise BindingError(f"{what} word must be an integer") from exc
+    if word < 0 or word >= MSG_WORDS:
+        raise BindingError(f"{what} word {word} outside 0..{MSG_WORDS - 1}")
+    return word
+
+
+def _word_capacity(word: int) -> int:
+    return (MSG_WORDS - word) * WORD_BYTES
+
+
+def _prefix(doc: dict) -> str:
+    if doc.get("prefix"):
+        return _identifier(doc["prefix"], "prefix")
+    return _identifier(
+        re.sub(r"[^0-9A-Za-z_]", "_", str(doc.get("id") or "binding")), "id"
+    )
+
+
 def _scalar(expr: str, type_name: str) -> str:
     if type_name in ("i32", "i64", "long", "i"):
-        return f"(long)({expr})"
+        return f"(unsigned long)(long)({expr})"
     if type_name in ("u32", "u64", "unsigned", "u", "ulong"):
         return f"(unsigned long)({expr})"
-    if type_name in ("string", "str", "ptr", "void *"):
+    if type_name in ("ptr", "pointer", "void *") or type_name in STRING_TYPES:
         return f"(unsigned long)({expr})"
     raise BindingError(f"unsupported scalar type: {type_name}")
+
+
+def _c_type(arg: dict) -> str:
+    if arg.get("c_type"):
+        return str(arg["c_type"])
+    kind = arg.get("type")
+    if kind in STRING_TYPES:
+        return "const char *"
+    if kind in BUFFER_TYPES:
+        return "const void *"
+    if kind in ("ptr", "pointer", "void *"):
+        return "void *"
+    return "long"
+
+
+def _arg_params(op: dict) -> list[str]:
+    params = []
+    for arg in op.get("args") or []:
+        kind = arg["type"]
+        if kind in STRING_TYPES:
+            params.append(f"const char *{arg['name']}")
+        elif kind in BUFFER_TYPES:
+            params.append(f"const void *{arg['name']}")
+        else:
+            params.append(f"{_c_type(arg)} {arg['name']}")
+    return params
+
+
+def _result_out_params(result: dict) -> list[str]:
+    kind = result.get("type")
+    if kind in STRING_TYPES:
+        return ["char *out", "unsigned long out_max"]
+    if kind in BUFFER_TYPES:
+        return ["void *out", "unsigned long out_max"]
+    return []
+
+
+def _validate_operation(doc: dict, op: dict) -> None:
+    binding = doc["binding"]
+    op_name = _identifier(op.get("name"), "operation name")
+    if op.get("op") is None:
+        raise BindingError(f"operation {op_name} missing op")
+    handler = op.get("handler")
+    if handler:
+        _identifier(handler, f"operation {op_name} handler")
+
+    args = op.get("args") or []
+    if not isinstance(args, list):
+        raise BindingError(f"operation {op_name} args must be a list")
+    if binding == "syscall" and len(args) > 5:
+        raise BindingError(f"syscall operation {op_name} has more than 5 args")
+
+    seen_words: set[int] = set()
+    arg_names: set[str] = set()
+    arg_words: dict[str, int] = {}
+    for arg in args:
+        if not isinstance(arg, dict):
+            raise BindingError(f"operation {op_name} has malformed arg")
+        name = _identifier(arg.get("name"), f"operation {op_name} arg name")
+        kind = arg.get("type")
+        if kind not in ALL_TYPES:
+            raise BindingError(f"operation {op_name} arg {name} has type {kind}")
+        if name in arg_names:
+            raise BindingError(f"operation {op_name} duplicate arg {name}")
+        arg_names.add(name)
+        word = _word(arg.get("word"), f"operation {op_name} arg {name}")
+        if word in seen_words:
+            raise BindingError(
+                f"operation {op_name} has two args in word {word}"
+            )
+        seen_words.add(word)
+        arg_words[name] = word
+        if kind in STRING_TYPES or kind in BUFFER_TYPES:
+            if "max" not in arg:
+                raise BindingError(
+                    f"operation {op_name} arg {name} needs max"
+                )
+            maximum = int(arg["max"])
+            if maximum <= 0 or maximum > _word_capacity(word):
+                raise BindingError(
+                    f"operation {op_name} arg {name} max {maximum} "
+                    f"does not fit word {word}"
+                )
+        if binding == "syscall" and kind in BUFFER_TYPES:
+            raise BindingError(
+                f"syscall operation {op_name} arg {name}: bytes is reserved"
+            )
+        if kind in BUFFER_TYPES and not arg.get("len_arg"):
+            raise BindingError(
+                f"operation {op_name} arg {name}: bytes needs len_arg"
+            )
+    for arg in args:
+        if arg["type"] in BUFFER_TYPES and arg.get("len_arg"):
+            length_name = _identifier(
+                arg["len_arg"], f"operation {op_name} arg {arg['name']} len_arg"
+            )
+            if length_name not in arg_names:
+                raise BindingError(
+                    f"operation {op_name} arg {arg['name']} len_arg "
+                    f"{length_name} is not an argument"
+                )
+
+    result = op.get("result")
+    if result is not None:
+        if not isinstance(result, dict):
+            raise BindingError(f"operation {op_name} result must be a mapping")
+        kind = result.get("type", "i32")
+        if kind != "void" and kind not in ALL_TYPES:
+            raise BindingError(
+                f"operation {op_name} result has type {kind}"
+            )
+        _word(result.get("word", 0), f"operation {op_name} result")
+        if kind in STRING_TYPES or kind in BUFFER_TYPES:
+            if "max" not in result:
+                raise BindingError(
+                    f"operation {op_name} result needs max"
+                )
+            maximum = int(result["max"])
+            if maximum <= 0 or maximum > _word_capacity(
+                _word(result.get("word", 0), f"operation {op_name} result")
+            ):
+                raise BindingError(
+                    f"operation {op_name} result max {maximum} does not fit"
+                )
+        if kind in BUFFER_TYPES:
+            if result.get("len_word") is None:
+                raise BindingError(
+                    f"operation {op_name} bytes result needs len_word"
+                )
+            _word(
+                result["len_word"],
+                f"operation {op_name} result len_word",
+            )
+        if binding in ("direct", "syscall") and kind in STRING_TYPES + BUFFER_TYPES:
+            raise BindingError(
+                f"{binding} operation {op_name}: non-scalar result is reserved"
+            )
 
 
 def load_binding(path: Path) -> dict:
@@ -44,24 +241,6 @@ def load_binding(path: Path) -> dict:
     operations = doc.get("operations") or []
     if not operations:
         raise BindingError("binding has no operations")
-    seen_ops: set[str] = set()
-    seen_handlers: set[str] = set()
-    for item in operations:
-        if not isinstance(item, dict):
-            raise BindingError("operation must be a mapping")
-        if not item.get("name"):
-            raise BindingError("operation missing name")
-        if item.get("op") is None:
-            raise BindingError("operation missing op")
-        op = str(item["op"])
-        if op in seen_ops:
-            raise BindingError(f"duplicate op {op}")
-        seen_ops.add(op)
-        handler = item.get("handler")
-        if handler:
-            if handler in seen_handlers:
-                raise BindingError(f"duplicate handler {handler}")
-            seen_handlers.add(handler)
 
     binding = doc.get("binding")
     if binding is None:
@@ -72,11 +251,32 @@ def load_binding(path: Path) -> dict:
         raise BindingError(f"unsupported binding: {binding}")
 
     language = doc.get("language", "c")
-    toolchain = doc.get("toolchain", "c")
-    if language != "c":
+    if language in RESERVED_LANGUAGES:
         raise BindingError(f"language {language} is reserved (C only)")
-    if toolchain not in SUPPORTED_TOOLCHAINS:
+    if language not in SUPPORTED_LANGUAGES:
+        raise BindingError(f"unsupported language: {language}")
+
+    toolchain = doc.get("toolchain", "c")
+    if toolchain in RESERVED_TOOLCHAINS:
         raise BindingError(f"toolchain {toolchain} is reserved (C only)")
+    if toolchain not in SUPPORTED_TOOLCHAINS:
+        raise BindingError(f"unsupported toolchain: {toolchain}")
+
+    seen_ops: set[str] = set()
+    seen_handlers: set[str] = set()
+    for item in operations:
+        if not isinstance(item, dict):
+            raise BindingError("operation must be a mapping")
+        _validate_operation(doc, item)
+        op = str(item["op"])
+        if op in seen_ops:
+            raise BindingError(f"duplicate op {op}")
+        seen_ops.add(op)
+        handler = item.get("handler")
+        if handler:
+            if handler in seen_handlers:
+                raise BindingError(f"duplicate handler {handler}")
+            seen_handlers.add(handler)
     return doc
 
 
@@ -102,32 +302,217 @@ def _preamble(doc: dict) -> list[str]:
     return lines
 
 
-def _operation_args(op: dict) -> list[dict]:
-    args = op.get("args") or []
-    for arg in args:
-        if "name" not in arg or "type" not in arg or "word" not in arg:
-            raise BindingError(f"operation {op.get('name')} has malformed arg")
-    return args
+def _wire_helpers(doc: dict) -> list[str]:
+    prefix = _prefix(doc)
+    put_string_pad = " " * len(f"static inline void {prefix}_put_string(")
+    get_string_pad = " " * len(f"static inline int {prefix}_get_string(")
+    put_bytes_pad = " " * len(f"static inline void {prefix}_put_bytes(")
+    get_bytes_pad = " " * len(f"static inline unsigned long {prefix}_get_bytes(")
+    return [
+        f"static inline void {prefix}_put_string(mk_msg_t *msg, unsigned int word,",
+        f"{put_string_pad}const char *text, unsigned long max) {{",
+        "    unsigned char *dst = (unsigned char *)&msg->words[word];",
+        "    unsigned long cap =",
+        "        (unsigned long)(MK_MSG_WORDS - word) * sizeof(unsigned long);",
+        "    if (max < cap) {",
+        "        cap = max;",
+        "    }",
+        "    unsigned long i = 0;",
+        "    if (text) {",
+        "        while (text[i] && i + 1 < cap) {",
+        "            dst[i] = (unsigned char)text[i];",
+        "            i++;",
+        "        }",
+        "    }",
+        "    dst[i] = 0;",
+        "}",
+        "",
+        f"static inline int {prefix}_get_string(const mk_msg_t *msg,",
+        f"{get_string_pad}unsigned int word, char *out,",
+        f"{get_string_pad}unsigned long max) {{",
+        "    const unsigned char *src =",
+        "        (const unsigned char *)&msg->words[word];",
+        "    unsigned long cap =",
+        "        (unsigned long)(MK_MSG_WORDS - word) * sizeof(unsigned long);",
+        "    unsigned long i = 0;",
+        "    if (!out || max == 0) {",
+        "        return -1;",
+        "    }",
+        "    while (i + 1 < cap && i + 1 < max && src[i]) {",
+        "        out[i] = (char)src[i];",
+        "        i++;",
+        "    }",
+        "    out[i] = 0;",
+        "    return (int)i;",
+        "}",
+        "",
+        f"static inline void {prefix}_put_bytes(mk_msg_t *msg, unsigned int word,",
+        f"{put_bytes_pad}const void *data, unsigned long len,",
+        f"{put_bytes_pad}unsigned long max) {{",
+        "    unsigned char *dst = (unsigned char *)&msg->words[word];",
+        "    unsigned long cap =",
+        "        (unsigned long)(MK_MSG_WORDS - word) * sizeof(unsigned long);",
+        "    const unsigned char *src = (const unsigned char *)data;",
+        "    if (!src) {",
+        "        return;",
+        "    }",
+        "    if (max < cap) {",
+        "        cap = max;",
+        "    }",
+        "    if (len > cap) {",
+        "        len = cap;",
+        "    }",
+        "    for (unsigned long i = 0; i < len; i++) {",
+        "        dst[i] = src[i];",
+        "    }",
+        "}",
+        "",
+        f"static inline unsigned long {prefix}_get_bytes(const mk_msg_t *msg,",
+        f"{get_bytes_pad}unsigned int word, void *out,",
+        f"{get_bytes_pad}unsigned long len, unsigned long max) {{",
+        "    const unsigned char *src =",
+        "        (const unsigned char *)&msg->words[word];",
+        "    unsigned long cap =",
+        "        (unsigned long)(MK_MSG_WORDS - word) * sizeof(unsigned long);",
+        "    unsigned char *dst = (unsigned char *)out;",
+        "    if (!dst) {",
+        "        return 0;",
+        "    }",
+        "    if (max < cap) {",
+        "        cap = max;",
+        "    }",
+        "    if (len > cap) {",
+        "        len = cap;",
+        "    }",
+        "    for (unsigned long i = 0; i < len; i++) {",
+        "        dst[i] = src[i];",
+        "    }",
+        "    return len;",
+        "}",
+        "",
+    ]
+
+
+def _encode_args(doc: dict, op: dict, indent: str = "    ") -> list[str]:
+    prefix = _prefix(doc)
+    lines = []
+    for arg in op.get("args") or []:
+        kind = arg["type"]
+        word = int(arg["word"])
+        name = arg["name"]
+        if kind in STRING_TYPES:
+            lines.append(
+                f"{indent}{prefix}_put_string(msg, {word}, {name}, "
+                f"{int(arg['max'])}UL);"
+            )
+        elif kind in BUFFER_TYPES:
+            length_name = arg.get("len_arg") or f"{name}_len"
+            lines.append(
+                f"{indent}{prefix}_put_bytes(msg, {word}, {name}, "
+                f"(unsigned long)({length_name}), {int(arg['max'])}UL);"
+            )
+        else:
+            lines.append(
+                f"{indent}msg->words[{word}] = {_scalar(name, kind)};"
+            )
+    return lines
+
+
+def _has_wire_args(op: dict) -> bool:
+    return any(
+        arg["type"] in STRING_TYPES + BUFFER_TYPES
+        for arg in op.get("args") or []
+    )
+
+
+def _decode_arg_name(doc: dict, op: dict, arg: dict) -> str:
+    return f"{_prefix(doc)}_decode_{op['name']}_{arg['name']}"
+
+
+def generate_codec(doc: dict) -> str:
+    if doc.get("binding") != "ipc":
+        raise BindingError("codec generation requires binding: ipc")
+    prefix = _prefix(doc)
+    guard = f"OA_{prefix.upper()}_WIRE_GENERATED_H"
+    lines = _preamble(doc)
+    lines += [
+        f"#ifndef {guard}",
+        f"#define {guard}",
+        "",
+    ]
+    lines += _wire_helpers(doc)
+    for op in doc["operations"]:
+        params = _arg_params(op)
+        signature = ", ".join(["mk_msg_t *msg"] + params)
+        lines.append(
+            f"static inline void {prefix}_encode_{op['name']}({signature}) {{"
+        )
+        lines.append("    memset(msg, 0, sizeof(*msg));")
+        lines.append(f"    msg->label = {op['op']};")
+        lines += _encode_args(doc, op)
+        lines.append("}")
+        lines.append("")
+        for arg in op.get("args") or []:
+            if arg["type"] not in STRING_TYPES + BUFFER_TYPES:
+                continue
+            name = _decode_arg_name(doc, op, arg)
+            if arg["type"] in STRING_TYPES:
+                lines.append(
+                    f"static inline int {name}(const mk_msg_t *msg, "
+                    f"char *out, unsigned long max) {{"
+                )
+                lines.append(
+                    f"    return {prefix}_get_string(msg, "
+                    f"{int(arg['word'])}, out, max);"
+                )
+            else:
+                length_name = arg.get("len_arg") or f"{arg['name']}_len"
+                length_word = None
+                for other in op.get("args") or []:
+                    if other["name"] == length_name:
+                        length_word = int(other["word"])
+                        break
+                if length_word is None:
+                    raise BindingError(
+                        f"operation {op['name']} bytes arg {arg['name']} "
+                        f"needs len_arg"
+                    )
+                lines.append(
+                    f"static inline unsigned long {name}(const mk_msg_t *msg, "
+                    f"void *out, unsigned long max) {{"
+                )
+                lines.append(
+                    f"    return {prefix}_get_bytes(msg, "
+                    f"{int(arg['word'])}, out, "
+                    f"(unsigned long)msg->words[{length_word}], max);"
+                )
+            lines.append("}")
+            lines.append("")
+    lines += [f"#endif /* {guard} */", ""]
+    return "\n".join(lines)
 
 
 def generate_client(doc: dict) -> str:
     binding = doc["binding"]
+    prefix = _prefix(doc)
     lines = _preamble(doc)
+    if binding == "ipc":
+        lines += _wire_helpers(doc)
     if binding == "direct":
         ops_type = doc.get("ops_type")
         if not ops_type:
             raise BindingError("direct binding requires ops_type")
         for op in doc["operations"]:
-            args = _operation_args(op)
-            params = ["void *ctx"]
-            for arg in args:
-                ctype = arg.get("c_type") or "long"
-                params.append(f"{ctype} {arg['name']}")
-            result = (op.get("result") or {}).get("type", "i32")
-            ret = "void" if result == "void" else "long"
-            lines.append(f"static inline {ret} {op['name']}({', '.join(params)}) {{")
-            lines.append(f"    const {ops_type} *ops = (const {ops_type} *)ctx;")
-            call = ", ".join(["ctx"] + [arg["name"] for arg in args])
+            params = ["void *ctx"] + _arg_params(op)
+            result = op.get("result") or {}
+            ret = "void" if result.get("type") == "void" else "long"
+            lines.append(
+                f"static inline {ret} {op['name']}({', '.join(params)}) {{"
+            )
+            lines.append(
+                f"    const {ops_type} *ops = (const {ops_type} *)ctx;"
+            )
+            call = ", ".join(["ctx"] + [arg["name"] for arg in op.get("args") or []])
             if ret == "void":
                 lines.append(f"    ops->{op['name']}({call});")
             else:
@@ -139,49 +524,64 @@ def generate_client(doc: dict) -> str:
         if not endpoint:
             raise BindingError("ipc binding requires endpoint")
         for op in doc["operations"]:
-            args = _operation_args(op)
-            params = []
-            for arg in args:
-                ctype = arg.get("c_type") or "long"
-                params.append(f"{ctype} {arg['name']}")
+            params = _arg_params(op)
             result = op.get("result") or {}
-            ret = "void" if result.get("type") == "void" else "long"
-            lines.append(f"{ret} {op['name']}({', '.join(params) if params else 'void'}) {{")
+            params += _result_out_params(result)
+            kind = result.get("type")
+            ret = "void" if kind == "void" else "long"
+            lines.append(
+                f"{ret} {op['name']}({', '.join(params) if params else 'void'}) {{"
+            )
             lines.append("    mk_msg_t msg;")
             lines.append("    memset(&msg, 0, sizeof(msg));")
             lines.append(f"    msg.label = {op['op']};")
-            for arg in args:
-                lines.append(
-                    f"    msg.words[{arg['word']}] = {_scalar(arg['name'], arg['type'])};"
-                )
+            lines += _encode_args(doc, op)
+            if kind == "void":
+                lines.append(f"    (void)mk_ipc_call({endpoint}, &msg);")
+                lines.append("}")
+                lines.append("")
+                continue
             lines.append(f"    long rc = mk_ipc_call({endpoint}, &msg);")
             lines.append("    if (rc < 0) {")
             lines.append("        return rc;")
             lines.append("    }")
-            if ret == "void":
+            if kind in STRING_TYPES:
+                lines.append(
+                    f"    return {prefix}_get_string(&msg, "
+                    f"{int(result.get('word', 0))}, out, out_max);"
+                )
+            elif kind in BUFFER_TYPES:
+                lines.append(
+                    f"    return (long){prefix}_get_bytes(&msg, "
+                    f"{int(result.get('word', 0))}, out, "
+                    f"(unsigned long)msg.words[{int(result['len_word'])}], "
+                    f"out_max);"
+                )
+            elif kind == "void":
                 lines.append("    (void)msg;")
             else:
-                word = result.get("word", 0)
-                lines.append(f"    return (long)msg.words[{word}];")
+                lines.append(
+                    f"    return (long)msg.words[{int(result.get('word', 0))}];"
+                )
             lines.append("}")
             lines.append("")
     elif binding == "syscall":
         for op in doc["operations"]:
-            args = _operation_args(op)
-            params = []
-            for arg in args:
-                ctype = arg.get("c_type") or "long"
-                params.append(f"{ctype} {arg['name']}")
+            params = _arg_params(op)
             nr = op.get("syscall")
             if nr is None:
                 raise BindingError(f"syscall operation {op['name']} missing syscall")
             result = op.get("result") or {}
             ret = "void" if result.get("type") == "void" else "long"
-            lines.append(f"{ret} {op['name']}({', '.join(params) if params else 'void'}) {{")
-            call_args = [arg["name"] for arg in args]
+            lines.append(
+                f"{ret} {op['name']}({', '.join(params) if params else 'void'}) {{"
+            )
+            call_args = [
+                _scalar(arg["name"], arg["type"]) for arg in op.get("args") or []
+            ]
             while len(call_args) < 5:
                 call_args.append("0")
-            call = ", ".join([f"(long)({nr})"] + [f"(long)({a})" for a in call_args[:5]])
+            call = ", ".join([f"(long)({nr})"] + call_args[:5])
             lines.append(f"    return oa_syscall6({call});")
             lines.append("}")
             lines.append("")
@@ -191,8 +591,13 @@ def generate_client(doc: dict) -> str:
 def generate_dispatch(doc: dict, source: str = "") -> str:
     if doc.get("binding") != "ipc":
         raise BindingError("dispatch generation requires binding: ipc")
+    prefix = _prefix(doc)
     binding_id = doc.get("id") or "binding"
     origin = source or binding_id
+    dispatch_type = doc.get("dispatch_type") or f"{prefix}_op_t"
+    dispatch_symbol = doc.get("dispatch_symbol") or f"g_{prefix}_dispatch"
+    count_macro = doc.get("dispatch_count") or f"{prefix.upper()}_DISPATCH_COUNT"
+    guard = f"OA_{prefix.upper()}_DISPATCH_GENERATED_H"
     lines = [
         "/*",
         " * OS-Anything",
@@ -203,10 +608,10 @@ def generate_dispatch(doc: dict, source: str = "") -> str:
         f" * Generated from {origin}; do not edit.",
         " */",
         "",
-        "#ifndef OA_FS_IPC_DISPATCH_GENERATED_H",
-        "#define OA_FS_IPC_DISPATCH_GENERATED_H",
+        f"#ifndef {guard}",
+        f"#define {guard}",
         "",
-        "static const fs_ipc_op_t g_fs_ipc_dispatch[] = {",
+        f"static const {dispatch_type} {dispatch_symbol}[] = {{",
     ]
     for item in doc["operations"]:
         if not item.get("handler"):
@@ -215,26 +620,47 @@ def generate_dispatch(doc: dict, source: str = "") -> str:
     lines += [
         "};",
         "",
-        "#define FS_IPC_DISPATCH_COUNT \\",
-        "    (sizeof(g_fs_ipc_dispatch) / sizeof(g_fs_ipc_dispatch[0]))",
+        f"#define {count_macro} \\",
+        f"    (sizeof({dispatch_symbol}) / sizeof({dispatch_symbol}[0]))",
         "",
-        "#endif",
+        f"#endif /* {guard} */",
         "",
     ]
     return "\n".join(lines)
 
 
+def _list_modes() -> str:
+    return "\n".join(
+        [
+            "bindings: " + ", ".join(SUPPORTED_BINDINGS),
+            "reserved bindings: " + ", ".join(RESERVED_BINDINGS),
+            "languages: " + ", ".join(SUPPORTED_LANGUAGES),
+            "reserved languages: " + ", ".join(RESERVED_LANGUAGES),
+            "toolchains: " + ", ".join(SUPPORTED_TOOLCHAINS),
+            "reserved toolchains: " + ", ".join(RESERVED_TOOLCHAINS),
+        ]
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="generate a B' binding")
-    parser.add_argument("binding", type=Path)
-    parser.add_argument("--kind", choices=["client", "dispatch"], default="client")
+    parser.add_argument("binding", nargs="?", type=Path)
+    parser.add_argument("--kind", choices=["client", "dispatch", "codec"], default="client")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--check", type=Path)
+    parser.add_argument("--list", action="store_true")
     args = parser.parse_args(argv)
+    if args.list:
+        print(_list_modes())
+        return 0
+    if args.binding is None:
+        parser.error("binding is required unless --list is used")
     try:
         doc = load_binding(args.binding)
         if args.kind == "dispatch":
             text = generate_dispatch(doc)
+        elif args.kind == "codec":
+            text = generate_codec(doc)
         else:
             text = generate_client(doc)
     except BindingError as exc:

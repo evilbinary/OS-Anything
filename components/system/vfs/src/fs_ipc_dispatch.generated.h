@@ -25,4 +25,4 @@ static const fs_ipc_op_t g_fs_ipc_dispatch[] = {
 #define FS_IPC_DISPATCH_COUNT \
     (sizeof(g_fs_ipc_dispatch) / sizeof(g_fs_ipc_dispatch[0]))
 
-#endif
+#endif /* OA_FS_IPC_DISPATCH_GENERATED_H */

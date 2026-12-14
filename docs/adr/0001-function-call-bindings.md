@@ -290,9 +290,12 @@ bindings:
 conformance 用例在 `direct` 和 `ipc` 两种 binding 下都通过。当前已完成
 `fs.v1` 的 `ipc` binding；`direct` binding 还需要抽 `vfs-core`。
 
-2026-12-14 第一阶段生成器已落地：`system/shared/bindings/fs.ipc.yml` 声明 opcode 与
-handler，`harness/osa/bindings.py` 生成
-`components/system/vfs/src/fs_ipc_dispatch.generated.h`，`system/vfs` 不再手写
-switch dispatch，host test 会检查生成文件与 YAML 一致。生成器现已支持 C 的
-`direct`/`ipc`/`syscall` client stub；`rpc`/`wasm`/`message-passing` 与 Rust
-语言/toolchain 明确返回 reserved。下一步是 string/pointer 参数注解与 Rust backend。
+2026-12-14 第一阶段生成器已落地：`system/shared/bindings/fs.ipc.yml` 声明 opcode、
+handler 与 wire 字段，`harness/osa/bindings.py` 生成
+`components/system/vfs/src/fs_ipc_dispatch.generated.h` 和
+`components/runtime/libuser/backend/ipc/include/fs_ipc_wire.generated.h`。`system/vfs`
+不再手写 switch dispatch，`fs.c` 与 VFS 服务也不再手写消息布局；host test 会检查
+两份生成文件与 YAML 一致。生成器现已支持 C 的 `direct`/`ipc`/`syscall` client
+stub、string/bytes 参数注解与请求编解码；`rpc`/`wasm`/`message-passing` 与 Rust
+语言/toolchain 明确返回 reserved。下一步是 direct binding metadata、指针生命周期
+注解与 Rust backend。

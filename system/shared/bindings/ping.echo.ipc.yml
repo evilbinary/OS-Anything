@@ -1,0 +1,21 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-14
+#
+# String request/response fixture for the IPC client generator.
+apiVersion: osa/v0
+kind: Binding
+id: ping.echo.ipc
+interface: ping.v1
+binding: ipc
+language: c
+toolchain: c
+endpoint: MK_EP_PING
+include: [mk.h]
+operations:
+  - name: echo
+    op: 2
+    args:
+      - { name: text, type: string, word: 0, max: 24 }
+    result: { type: string, word: 0, max: 24 }

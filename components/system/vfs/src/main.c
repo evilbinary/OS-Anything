@@ -10,6 +10,7 @@
 
 #include "fs.h"
 #include "fs_ipc.h"
+#include "fs_ipc_wire.generated.h"
 #include "mk.h"
 #include "runtime_user.h"
 #include "vfs.h"
@@ -122,35 +123,13 @@ static int open_rights(unsigned long flags) {
     return (int)need;
 }
 
-static void msg_get_path(const mk_msg_t *msg, int first, char *out, int max) {
-    const unsigned char *src = (const unsigned char *)&msg->words[first];
-    int cap = (MK_MSG_WORDS - first) * (int)sizeof(unsigned long);
-    int i = 0;
-    while (i < cap && i + 1 < max && src[i]) {
-        out[i] = (char)src[i];
-        i++;
-    }
-    out[i] = 0;
-}
-
-static void put_name(mk_msg_t *msg, int first, const char *name) {
-    unsigned char *dst = (unsigned char *)&msg->words[first];
-    int cap = (MK_MSG_WORDS - first) * (int)sizeof(unsigned long);
-    int i = 0;
-    while (name[i] && i + 1 < cap) {
-        dst[i] = (unsigned char)name[i];
-        i++;
-    }
-    dst[i] = 0;
-}
-
 static void op_open(mk_msg_t *msg) {
     if (!rights_have(msg, (unsigned int)open_rights(msg->words[0]))) {
         msg->code = -13;
         return;
     }
     char path[FS_IPC_MAX_PATH];
-    msg_get_path(msg, 1, path, sizeof(path));
+    fs_ipc_decode_open_path(msg, path, sizeof(path));
     long fd = vfs_open((int)msg->from, path, (int)msg->words[0]);
     if (fd < 0) {
         msg->code = fd;
@@ -222,7 +201,7 @@ static void op_stat(mk_msg_t *msg) {
         return;
     }
     char path[FS_IPC_MAX_PATH];
-    msg_get_path(msg, 0, path, sizeof(path));
+    fs_ipc_decode_stat_path(msg, path, sizeof(path));
     oa_vfs_stat_t st;
     long rc = vfs_stat((int)msg->from, path, &st);
     if (rc < 0) {
@@ -239,7 +218,7 @@ static void op_readdir(mk_msg_t *msg) {
         return;
     }
     char path[FS_IPC_MAX_PATH];
-    msg_get_path(msg, 1, path, sizeof(path));
+    fs_ipc_decode_readdir_path(msg, path, sizeof(path));
     unsigned long cursor = msg->words[0];
     long fd = vfs_open((int)msg->from, path, 0);
     if (fd < 0) {
@@ -269,7 +248,7 @@ static void op_readdir(mk_msg_t *msg) {
         n++;
     }
     msg->words[1] = n;
-    put_name(msg, 2, entry.name);
+    fs_ipc_put_string(msg, 2, entry.name, 32);
 }
 
 static void op_mkdir(mk_msg_t *msg) {
@@ -278,7 +257,7 @@ static void op_mkdir(mk_msg_t *msg) {
         return;
     }
     char path[FS_IPC_MAX_PATH];
-    msg_get_path(msg, 0, path, sizeof(path));
+    fs_ipc_decode_mkdir_path(msg, path, sizeof(path));
     long rc = vfs_mkdir((int)msg->from, path);
     if (rc < 0) {
         msg->code = rc;
@@ -291,7 +270,7 @@ static void op_unlink(mk_msg_t *msg) {
         return;
     }
     char path[FS_IPC_MAX_PATH];
-    msg_get_path(msg, 0, path, sizeof(path));
+    fs_ipc_decode_unlink_path(msg, path, sizeof(path));
     long rc = vfs_unlink((int)msg->from, path);
     if (rc < 0) {
         msg->code = rc;

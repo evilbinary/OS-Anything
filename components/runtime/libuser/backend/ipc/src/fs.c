@@ -1,6 +1,7 @@
 #include "mk.h"
 #include "fs.h"
 #include "fs_ipc.h"
+#include "fs_ipc_wire.generated.h"
 
 /* fs.v1 IPC binding: the public API stays local function-call; these stubs
  * marshal it to the fs service endpoint. */
@@ -133,18 +134,6 @@ static int fs_msg_path_fits(const char *path, int first) {
     return fs_str_len(path) + 1 <= cap;
 }
 
-static void fs_msg_put_path(mk_msg_t *msg, int first, const char *path) {
-    unsigned char *dst = (unsigned char *)&msg->words[first];
-    unsigned long cap =
-        (unsigned long)(MK_MSG_WORDS - first) * sizeof(unsigned long);
-    unsigned long i = 0;
-    while (path[i] && i + 1 < cap) {
-        dst[i] = (unsigned char)path[i];
-        i++;
-    }
-    dst[i] = 0;
-}
-
 long fs_open(const char *path, int flags) {
     char abs[FS_IPC_MAX_PATH];
     if (fs_normalize(path, abs, sizeof(abs)) != 0 ||
@@ -152,10 +141,7 @@ long fs_open(const char *path, int flags) {
         return FS_EINVAL;
     }
     mk_msg_t msg;
-    memset(&msg, 0, sizeof(msg));
-    msg.label = FS_IPC_OP_OPEN;
-    msg.words[0] = (unsigned long)flags;
-    fs_msg_put_path(&msg, 1, abs);
+    fs_ipc_encode_open(&msg, flags, abs);
     long rc = fs_call(&msg);
     if (rc < 0) {
         return rc;
@@ -174,10 +160,7 @@ long fs_read(int fd, void *buf, unsigned long len) {
             want = FS_IPC_READ_CHUNK;
         }
         mk_msg_t msg;
-        memset(&msg, 0, sizeof(msg));
-        msg.label = FS_IPC_OP_READ;
-        msg.words[0] = (unsigned long)fd;
-        msg.words[1] = want;
+        fs_ipc_encode_read(&msg, fd, want);
         long rc = fs_call(&msg);
         if (rc < 0) {
             return total ? (long)total : rc;
@@ -209,11 +192,8 @@ long fs_write_raw(int fd, const void *buf, unsigned long len) {
             want = FS_IPC_WRITE_CHUNK;
         }
         mk_msg_t msg;
-        memset(&msg, 0, sizeof(msg));
-        msg.label = FS_IPC_OP_WRITE;
-        msg.words[0] = (unsigned long)fd;
-        msg.words[1] = want;
-        memcpy(&msg.words[2], (const unsigned char *)buf + total, want);
+        fs_ipc_encode_write(&msg, fd, want,
+                            (const unsigned char *)buf + total);
         long rc = fs_call(&msg);
         if (rc < 0) {
             return total ? (long)total : rc;
@@ -239,11 +219,7 @@ long fs_write(int fd, const void *buf, unsigned long len) {
 
 long fs_lseek(int fd, long offset, int whence) {
     mk_msg_t msg;
-    memset(&msg, 0, sizeof(msg));
-    msg.label = FS_IPC_OP_LSEEK;
-    msg.words[0] = (unsigned long)fd;
-    msg.words[1] = (unsigned long)offset;
-    msg.words[2] = (unsigned long)whence;
+    fs_ipc_encode_lseek(&msg, fd, offset, whence);
     long rc = fs_call(&msg);
     if (rc < 0) {
         return rc;
@@ -256,9 +232,7 @@ long fs_lseek(int fd, long offset, int whence) {
 
 long fs_close(int fd) {
     mk_msg_t msg;
-    memset(&msg, 0, sizeof(msg));
-    msg.label = FS_IPC_OP_CLOSE;
-    msg.words[0] = (unsigned long)fd;
+    fs_ipc_encode_close(&msg, fd);
     long rc = fs_call(&msg);
     if (rc < 0) {
         return rc;
@@ -276,9 +250,7 @@ long fs_stat(const char *path, fs_stat_t *out) {
         return FS_EINVAL;
     }
     mk_msg_t msg;
-    memset(&msg, 0, sizeof(msg));
-    msg.label = FS_IPC_OP_STAT;
-    fs_msg_put_path(&msg, 0, abs);
+    fs_ipc_encode_stat(&msg, abs);
     long rc = fs_call(&msg);
     if (rc < 0) {
         return rc;
@@ -301,10 +273,7 @@ long fs_readdir(const char *path, unsigned long cursor, fs_dirent_t *out) {
         return FS_EINVAL;
     }
     mk_msg_t msg;
-    memset(&msg, 0, sizeof(msg));
-    msg.label = FS_IPC_OP_READDIR;
-    msg.words[0] = cursor;
-    fs_msg_put_path(&msg, 1, abs);
+    fs_ipc_encode_readdir(&msg, cursor, abs);
     long rc = fs_call(&msg);
     if (rc < 0) {
         return rc;
@@ -332,9 +301,7 @@ long fs_mkdir(const char *path) {
         return FS_EINVAL;
     }
     mk_msg_t msg;
-    memset(&msg, 0, sizeof(msg));
-    msg.label = FS_IPC_OP_MKDIR;
-    fs_msg_put_path(&msg, 0, abs);
+    fs_ipc_encode_mkdir(&msg, abs);
     long rc = fs_call(&msg);
     if (rc < 0) {
         return rc;
@@ -349,9 +316,7 @@ long fs_unlink(const char *path) {
         return FS_EINVAL;
     }
     mk_msg_t msg;
-    memset(&msg, 0, sizeof(msg));
-    msg.label = FS_IPC_OP_UNLINK;
-    fs_msg_put_path(&msg, 0, abs);
+    fs_ipc_encode_unlink(&msg, abs);
     long rc = fs_call(&msg);
     if (rc < 0) {
         return rc;

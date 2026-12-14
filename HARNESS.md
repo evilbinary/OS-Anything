@@ -138,17 +138,23 @@ osa test
 osa test --component libuser
 ```
 
-Binding 生成器（B′ 第一阶段）：
+Binding 生成器（B′）：
 
 ```bash
+PYTHONPATH=harness python -m osa.bindings --list
 PYTHONPATH=harness python -m osa.bindings \
   system/shared/bindings/fs.ipc.yml --kind dispatch \
   --check components/system/vfs/src/fs_ipc_dispatch.generated.h
+PYTHONPATH=harness python -m osa.bindings \
+  system/shared/bindings/fs.ipc.yml --kind codec \
+  --check components/runtime/libuser/backend/ipc/include/fs_ipc_wire.generated.h
 ```
 
 生成器从 `system/shared/bindings/*.yml` 的 opcode/handler 声明生成 server
-dispatch table；C 的 `direct`/`ipc`/`syscall` client stub 已支持，Rust 和
-`rpc`/`wasm` 等 mode 预留；host test 检查生成文件没有漂移。
+dispatch table，并从同一份 wire 注解生成 string/bytes 请求编解码器；`fs.c`
+和 `system/vfs` 都使用生成的 codec，不再手写 message 布局。C 的
+`direct`/`ipc`/`syscall` client stub 已支持，Rust 和 `rpc`/`wasm` 等 mode
+预留；host test 检查生成文件没有漂移。
 
 | kind | 在哪跑 | 用途 |
 |---|---|---|

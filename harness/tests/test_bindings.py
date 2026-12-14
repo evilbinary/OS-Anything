@@ -22,6 +22,22 @@ class BindingTests(unittest.TestCase):
         text = bindings.generate_dispatch(doc)
         self.assertEqual(target.read_text(encoding="utf-8"), text)
 
+    def test_fs_wire_is_generated(self) -> None:
+        spec = ROOT / "system/shared/bindings/fs.ipc.yml"
+        target = (
+            ROOT
+            / "components/runtime/libuser/backend/ipc/include/"
+            "fs_ipc_wire.generated.h"
+        )
+        doc = bindings.load_binding(spec)
+        text = bindings.generate_codec(doc)
+        self.assertEqual(target.read_text(encoding="utf-8"), text)
+
+    def test_all_bindings_load(self) -> None:
+        for path in sorted((ROOT / "system/shared/bindings").glob("*.yml")):
+            with self.subTest(path=path.name):
+                bindings.load_binding(path)
+
     def test_duplicate_opcode_rejected(self) -> None:
         text = """
 apiVersion: osa/v0
@@ -39,6 +55,45 @@ operations:
             with self.assertRaises(ValueError):
                 bindings.load_binding(path)
 
+    def test_duplicate_word_rejected(self) -> None:
+        text = """
+apiVersion: osa/v0
+kind: Binding
+id: test.ipc
+interface: test.v1
+binding: ipc
+operations:
+  - name: a
+    op: 1
+    args:
+      - { name: x, type: i32, word: 1 }
+      - { name: y, type: i32, word: 1 }
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "test.ipc.yml"
+            path.write_text(text, encoding="utf-8")
+            with self.assertRaises(bindings.BindingError):
+                bindings.load_binding(path)
+
+    def test_string_must_fit_message(self) -> None:
+        text = """
+apiVersion: osa/v0
+kind: Binding
+id: test.ipc
+interface: test.v1
+binding: ipc
+operations:
+  - name: a
+    op: 1
+    args:
+      - { name: text, type: string, word: 5, max: 64 }
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "test.ipc.yml"
+            path.write_text(text, encoding="utf-8")
+            with self.assertRaises(bindings.BindingError):
+                bindings.load_binding(path)
+
     def _load(self, name: str) -> dict:
         return bindings.load_binding(ROOT / f"system/shared/bindings/{name}")
 
@@ -52,9 +107,43 @@ operations:
         self.assertIn("mk_ipc_call(MK_EP_PING", code)
         self.assertIn("msg.words[0]", code)
 
+    def test_ipc_string_client(self) -> None:
+        code = bindings.generate_client(self._load("ping.echo.ipc.yml"))
+        self.assertIn("ping_echo_ipc_put_string(msg, 0, text, 24UL)", code)
+        self.assertIn("ping_echo_ipc_get_string(&msg, 0, out, out_max)", code)
+
+    def test_ipc_bytes_client(self) -> None:
+        code = bindings.generate_client(self._load("fs.ipc.yml"))
+        self.assertIn("fs_ipc_put_bytes(msg, 2", code)
+        self.assertIn("fs_ipc_put_string(msg, 1, path, 40UL)", code)
+
     def test_syscall_client(self) -> None:
         code = bindings.generate_client(self._load("ping.syscall.yml"))
         self.assertIn("oa_syscall6((long)(200)", code)
+
+    def test_void_ipc_result(self) -> None:
+        text = """
+apiVersion: osa/v0
+kind: Binding
+id: test.void.ipc
+interface: test.v1
+binding: ipc
+endpoint: MK_EP_TEST
+include: [mk.h]
+operations:
+  - name: notify
+    op: 1
+    args:
+      - { name: value, type: i32, word: 0, c_type: int }
+    result: { type: void }
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "test.void.ipc.yml"
+            path.write_text(text, encoding="utf-8")
+            doc = bindings.load_binding(path)
+            code = bindings.generate_client(doc)
+            self.assertIn("void notify(int value)", code)
+            self.assertIn("(void)mk_ipc_call(MK_EP_TEST, &msg);", code)
 
     def test_reserved_binding_and_language(self) -> None:
         base = """
