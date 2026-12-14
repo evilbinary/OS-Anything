@@ -8,7 +8,7 @@ kind: Component
 id: paging-rust
 version: 0.1.0
 status: experimental
-description: "Rust 版页面置换策略：FIFO 基线 + LRU 默认实现，供 sim 和教学验证。"
+description: "Rust 版页面置换策略：FIFO 基线 + LRU 默认实现；同时导出 vm.paging.v1 的 C ABI（staticlib）。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 

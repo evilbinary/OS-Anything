@@ -204,7 +204,7 @@ python -m osa explain --json
 - `context-arm64` 已实现协作式切换；`raspi5-qemu` 的抢占式切换走 `exception.v1` 的 trap frame，不经过 `context.v1`。
 - `context-x86` / `context-riscv64` / `context-armv7m` 还是 planned。
 - 接口已用 YAML 定义，但还没有生成 C 头文件 / Rust trait。
-- `rust` toolchain 已跑通 `sched-rust` 与 `paging-rust`；目前只支持 `host`。
+- `rust` toolchain 已跑通 `sched-rust` 与 `paging-rust`；目前只支持 `host`。`paging-rust` 额外导出 `vm.paging.v1` 的 C ABI（`staticlib`/`rlib`），`cargo test` 覆盖 clean 页回收、dirty 保护和帧释放。
 - 没有网络、MCP server。
 - `qemu` target 已跑通 x86_64 UEFI unikernel 和 ARM64 baremetal；`metal` 还没有真实构建/烧录验证。
 - Windows 下需要 MSYS2 的 gcc/make；`osa doctor` 会自动发现常见路径。

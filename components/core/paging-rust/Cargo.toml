@@ -7,5 +7,10 @@ edition = "2021"
 name = "paging-rust"
 path = "src/main.rs"
 
+[lib]
+name = "paging_rust"
+path = "src/lib.rs"
+crate-type = ["staticlib", "rlib"]
+
 [profile.release]
 opt-level = 2

@@ -15,6 +15,25 @@ cargo build --release
 ./target/release/paging-rust --workload hot-cold --seed 1 --json
 ```
 
+## C ABI
+
+`src/kernel.rs` 用 `#[no_mangle] extern "C"` 导出与 C 版一致的：
+
+```c
+vm_init
+vm_handle_page_fault
+vm_on_access
+vm_release_frame
+vm_set_eviction
+vm_take_evicted
+```
+
+Cargo 同时构建 `staticlib`/`rlib`，供 C 或 Rust 内核链接。ABI 行为测试：
+
+```bash
+cargo test
+```
+
 ## 教学
 
 与 C 版 `paging` 相同：
