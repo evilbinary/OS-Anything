@@ -24,6 +24,8 @@ typedef struct {
     unsigned long words[MK_MSG_WORDS];
     long from;
     long code;
+    unsigned int rights;
+    unsigned int reserved;
 } mk_msg_t;
 
 long mk_syscall6(long nr, long a0, long a1, long a2, long a3, long a4,

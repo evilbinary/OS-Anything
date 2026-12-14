@@ -302,9 +302,8 @@ static long sys_exit(long code, long a1, long a2, long a3, long a4, long a5) {
     return 0;
 }
 
-static long sys_cap_grant(long target, long ep, long a2, long a3, long a4,
-                          long a5) {
-    (void)a2;
+static long sys_cap_grant(long target, long ep, long rights, long a3,
+                          long a4, long a5) {
     (void)a3;
     (void)a4;
     (void)a5;
@@ -314,7 +313,8 @@ static long sys_cap_grant(long target, long ep, long a2, long a3, long a4,
     if (target <= 0 || ep <= 0 || ep >= OA_IPC_MAX_ENDPOINTS) {
         return -22;
     }
-    return ipc_grant((int)target, (unsigned int)ep);
+    unsigned int value = rights ? (unsigned int)rights : 0xFFFFFFFFu;
+    return ipc_grant_rights((int)target, (unsigned int)ep, value);
 }
 
 static long sys_cap_revoke(long target, long ep, long a2, long a3, long a4,

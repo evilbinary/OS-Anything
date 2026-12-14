@@ -23,11 +23,14 @@ typedef struct {
     unsigned long words[OA_IPC_MSG_WORDS];
     long from;
     long code;
+    unsigned int rights;
+    unsigned int reserved;
 } oa_ipc_msg_t;
 
 int ipc_init(void);
 int ipc_create(unsigned int ep, int owner);
 int ipc_grant(int pid, unsigned int ep);
+int ipc_grant_rights(int pid, unsigned int ep, unsigned int rights);
 int ipc_revoke(int pid, unsigned int ep);
 int ipc_release(int pid);
 int ipc_endpoint_owner(unsigned int ep);

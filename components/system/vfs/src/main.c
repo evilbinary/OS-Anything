@@ -102,6 +102,26 @@ static void client_reap(void) {
     }
 }
 
+static int rights_have(const mk_msg_t *msg, unsigned int need) {
+    return (msg->rights & need) == need;
+}
+
+static int open_rights(unsigned long flags) {
+    unsigned int acc = (unsigned int)flags & FS_O_ACCMODE;
+    unsigned int need = 0;
+    if (acc == FS_O_RDONLY) {
+        need = FS_RIGHT_READ;
+    } else if (acc == FS_O_RDWR) {
+        need = FS_RIGHT_READ | FS_RIGHT_WRITE;
+    } else {
+        need = FS_RIGHT_WRITE;
+    }
+    if (flags & (FS_O_CREAT | FS_O_TRUNC | FS_O_APPEND)) {
+        need |= FS_RIGHT_WRITE;
+    }
+    return (int)need;
+}
+
 static void msg_get_path(const mk_msg_t *msg, int first, char *out, int max) {
     const unsigned char *src = (const unsigned char *)&msg->words[first];
     int cap = (MK_MSG_WORDS - first) * (int)sizeof(unsigned long);
@@ -125,6 +145,10 @@ static void put_name(mk_msg_t *msg, int first, const char *name) {
 }
 
 static void op_open(mk_msg_t *msg) {
+    if (!rights_have(msg, (unsigned int)open_rights(msg->words[0]))) {
+        msg->code = -13;
+        return;
+    }
     char path[FS_IPC_MAX_PATH];
     msg_get_path(msg, 1, path, sizeof(path));
     long fd = vfs_open((int)msg->from, path, (int)msg->words[0]);
@@ -136,6 +160,10 @@ static void op_open(mk_msg_t *msg) {
 }
 
 static void op_read(mk_msg_t *msg) {
+    if (!rights_have(msg, FS_RIGHT_READ)) {
+        msg->code = -13;
+        return;
+    }
     long fd = (long)msg->words[0];
     unsigned long want = msg->words[1];
     if (want > FS_IPC_READ_CHUNK) {
@@ -150,6 +178,10 @@ static void op_read(mk_msg_t *msg) {
 }
 
 static void op_write(mk_msg_t *msg) {
+    if (!rights_have(msg, FS_RIGHT_WRITE)) {
+        msg->code = -13;
+        return;
+    }
     long fd = (long)msg->words[0];
     unsigned long len = msg->words[1];
     if (len > FS_IPC_WRITE_CHUNK) {
@@ -164,6 +196,10 @@ static void op_write(mk_msg_t *msg) {
 }
 
 static void op_lseek(mk_msg_t *msg) {
+    if (!(msg->rights & (FS_RIGHT_READ | FS_RIGHT_WRITE))) {
+        msg->code = -13;
+        return;
+    }
     long rc = vfs_seek((int)msg->from, (int)msg->words[0],
                        (long)msg->words[1], (int)msg->words[2]);
     if (rc < 0) {
@@ -181,6 +217,10 @@ static void op_close(mk_msg_t *msg) {
 }
 
 static void op_stat(mk_msg_t *msg) {
+    if (!rights_have(msg, FS_RIGHT_READ)) {
+        msg->code = -13;
+        return;
+    }
     char path[FS_IPC_MAX_PATH];
     msg_get_path(msg, 0, path, sizeof(path));
     oa_vfs_stat_t st;
@@ -194,6 +234,10 @@ static void op_stat(mk_msg_t *msg) {
 }
 
 static void op_readdir(mk_msg_t *msg) {
+    if (!rights_have(msg, FS_RIGHT_READ)) {
+        msg->code = -13;
+        return;
+    }
     char path[FS_IPC_MAX_PATH];
     msg_get_path(msg, 1, path, sizeof(path));
     unsigned long cursor = msg->words[0];
@@ -229,6 +273,10 @@ static void op_readdir(mk_msg_t *msg) {
 }
 
 static void op_mkdir(mk_msg_t *msg) {
+    if (!rights_have(msg, FS_RIGHT_META)) {
+        msg->code = -13;
+        return;
+    }
     char path[FS_IPC_MAX_PATH];
     msg_get_path(msg, 0, path, sizeof(path));
     long rc = vfs_mkdir((int)msg->from, path);
@@ -238,6 +286,10 @@ static void op_mkdir(mk_msg_t *msg) {
 }
 
 static void op_unlink(mk_msg_t *msg) {
+    if (!rights_have(msg, FS_RIGHT_META)) {
+        msg->code = -13;
+        return;
+    }
     char path[FS_IPC_MAX_PATH];
     msg_get_path(msg, 0, path, sizeof(path));
     long rc = vfs_unlink((int)msg->from, path);

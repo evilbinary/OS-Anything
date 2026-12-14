@@ -50,6 +50,7 @@ verify:
     spawn leak
     sleep 20
     ls /
+    spawn rofs
     services stop vfs
     services check vfs
     services start vfs
@@ -143,6 +144,9 @@ verify:
     - "[leak] exit with fd open"
     - "oa> ls /"
     - "[vfs] client gone pid="
+    - "oa> spawn rofs"
+    - "[shell] spawn /bin/rofs pid="
+    - "[rofs] mkdir denied"
     - "oa> services stop vfs"
     - "[shell] stop vfs ok"
     - "oa> services check vfs"
@@ -190,7 +194,7 @@ policy:
 build:
   reproducible: true
   embed_all_users: true
-  user_apps: [console, clock, init, { id: vfs, component: system/vfs }, worker, service, hello, leak, shell]
+  user_apps: [console, clock, init, { id: vfs, component: system/vfs }, worker, service, hello, leak, rofs, shell]
   user_files:
     - { path: bin/console, app: console }
     - { path: bin/clock, app: clock }
@@ -200,6 +204,7 @@ build:
     - { path: bin/service, app: service }
     - { path: bin/hello, app: hello }
     - { path: bin/leak, app: leak }
+    - { path: bin/rofs, app: rofs }
     - { path: bin/shell, app: shell }
 
 bindings:

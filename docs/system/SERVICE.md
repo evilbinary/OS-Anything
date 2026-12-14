@@ -1081,3 +1081,10 @@ owner 退出清理在 `ipc_release(pid)` 中完成：清空该 PID 拥有的 end
 - 停止服务时客户端缓存的 iface 会被撤销；VFS stub 已支持 EPIPE/EINVAL 后自动重新 lookup，其他服务 stub 尚未通用化。
 - 客户端异常退出时 VFS 通过已知客户端列表和 `mk_task_info` 做惰性清扫，回收 fd；还没有内核 exit notification 推送。
 - 重启镜像来自内核嵌入表，不是从文件系统加载。
+
+## 20. Rights enforcement（v0.1）
+
+- `ipc_grant_rights(pid, endpoint, rights)` 把 rights 存在内核 cap 表；`ipc_call` 在消息头填入 `msg.rights`，服务端据此做操作级校验。
+- `fs.v1` 定义 `FS_RIGHT_READ/WRITE/META`：open/read/stat/readdir 需要 READ，write 需要 WRITE，mkdir/unlink 需要 META；`rofs` 只申请 READ 后 mkdir 被拒绝。
+- rights 写入 `oa_ipc_msg_t`/`mk_msg_t` 的 `rights` 字段，`ipc.v1` 契约同步。
+- 当前 derive 仍是客户端本地收窄；服务端按 endpoint 的授权 rights 检查，尚未为每个派生 handle 建立独立内核 cap 节点。递归 revoke 通过 endpoint 级 grant 撤销覆盖同一 endpoint 的所有消费者。

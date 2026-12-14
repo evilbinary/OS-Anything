@@ -282,9 +282,9 @@ long mk_service_list_info(int index, service_info_t *out) {
     return 0;
 }
 
-long mk_cap_grant(int target_pid, int ep) {
+long mk_cap_grant(int target_pid, int ep, unsigned int rights) {
     return mk_syscall6(MK_SYS_CAP_GRANT, (long)target_pid, (long)ep,
-                       0, 0, 0, 0);
+                       (long)rights, 0, 0, 0);
 }
 
 long mk_cap_revoke(int target_pid, int ep) {

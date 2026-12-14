@@ -28,7 +28,7 @@ static int mk_grant_hook(void *ctx, int consumer, int endpoint,
                          unsigned int rights) {
     (void)ctx;
     (void)rights;
-    long rc = mk_cap_grant(consumer, endpoint);
+    long rc = mk_cap_grant(consumer, endpoint, rights);
     return rc < 0 ? (int)rc : 0;
 }
 
@@ -125,7 +125,7 @@ static int mk_authorize_hook(void *ctx, int consumer,
         return -1;
     }
     return (name_eq(name, "shell") || name_eq(name, "init") ||
-            name_eq(name, "leak")) ? 0 : -1;
+            name_eq(name, "leak") || name_eq(name, "rofs")) ? 0 : -1;
 }
 
 int main(void) {

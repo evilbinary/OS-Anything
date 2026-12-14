@@ -28,4 +28,9 @@
 #define FS_IPC_OP_MKDIR 8
 #define FS_IPC_OP_UNLINK 9
 
+#define FS_RIGHT_READ (1U << 0)
+#define FS_RIGHT_WRITE (1U << 1)
+#define FS_RIGHT_META (1U << 2)
+#define FS_RIGHT_ALL (FS_RIGHT_READ | FS_RIGHT_WRITE | FS_RIGHT_META)
+
 #endif

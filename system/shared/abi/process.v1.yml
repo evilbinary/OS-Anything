@@ -6,7 +6,7 @@
 apiVersion: osa/v0
 kind: Interface
 id: process.v1
-version: 1.2.0
+version: 1.3.0
 status: draft
 summary: 动态进程表。管理 PID、名称、parent/child、runnable/blocked/dead 状态、内核栈、用户栈和 trap frame；数量只受内存限制，地址空间由 aspace 绑定。
 author: "evilbinary <rootntsd@gmail.com>"
@@ -217,6 +217,13 @@ methods:
 
   - name: process_kill_pending
     summary: 返回进程是否已标记延迟终止。
+    inputs:
+      - { name: pid, type: pid }
+    output: i32
+    side_effects: none
+
+  - name: process_running_cpu
+    summary: 返回当前正在执行该进程的 CPU；未运行返回 -1（不包含 last_cpu）。
     inputs:
       - { name: pid, type: pid }
     output: i32

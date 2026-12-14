@@ -34,6 +34,7 @@ typedef struct {
 typedef struct ipc_cap_entry {
     int pid;
     unsigned long caps;
+    unsigned int rights[OA_IPC_MAX_ENDPOINTS];
     struct ipc_cap_entry *next;
 } ipc_cap_entry_t;
 
@@ -80,6 +81,15 @@ static int has_cap(int pid, unsigned int ep) {
     return (entry->caps & (1UL << ep)) != 0;
 }
 
+static unsigned int cap_rights(int pid, unsigned int ep) {
+    ipc_cap_entry_t *entry = find_caps(pid);
+    if (!entry || ep >= OA_IPC_MAX_ENDPOINTS ||
+        (entry->caps & (1UL << ep)) == 0) {
+        return 0;
+    }
+    return entry->rights[ep];
+}
+
 int ipc_init(void) {
     for (int i = 0; i < OA_IPC_MAX_ENDPOINTS; i++) {
         g_endpoints[i].used = 0;
@@ -103,6 +113,10 @@ int ipc_create(unsigned int ep, int owner) {
 }
 
 int ipc_grant(int pid, unsigned int ep) {
+    return ipc_grant_rights(pid, ep, 0xFFFFFFFFu);
+}
+
+int ipc_grant_rights(int pid, unsigned int ep, unsigned int rights) {
     if (pid <= 0 || ep == 0 || ep >= OA_IPC_MAX_ENDPOINTS ||
         !g_endpoints[ep].used) {
         return OA_IPC_EINVAL;
@@ -128,6 +142,7 @@ int ipc_grant(int pid, unsigned int ep) {
         }
     }
     entry->caps |= 1UL << ep;
+    entry->rights[ep] = rights;
     return 0;
 }
 
@@ -140,6 +155,7 @@ int ipc_revoke(int pid, unsigned int ep) {
         return 0;
     }
     entry->caps &= ~(1UL << ep);
+    entry->rights[ep] = 0;
     return 0;
 }
 
@@ -266,6 +282,8 @@ long ipc_call(long ep, long msg_ptr) {
     }
     msg.from = pid;
     msg.code = 0;
+    msg.rights = cap_rights(pid, (unsigned int)ep);
+    msg.reserved = 0;
     endpoint->msg = msg;
     endpoint->has_msg = 1;
     endpoint->sender = pid;

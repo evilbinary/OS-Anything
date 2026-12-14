@@ -499,6 +499,11 @@ int process_kill_pending(oa_pid_t pid) {
     return p ? p->kill_pending : 0;
 }
 
+int process_running_cpu(oa_pid_t pid) {
+    oa_process_t *p = find_process(pid);
+    return p ? p->cpu : -1;
+}
+
 int process_set_affinity(oa_pid_t pid, int cpu) {
     oa_process_t *p = find_process(pid);
     if (!p || cpu < -1 || cpu >= OA_PROCESS_CPUS) {

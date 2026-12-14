@@ -59,6 +59,7 @@ int process_is_available(oa_pid_t pid);
 int process_affinity(oa_pid_t pid);
 int process_mark_kill(oa_pid_t pid);
 int process_kill_pending(oa_pid_t pid);
+int process_running_cpu(oa_pid_t pid);
 int process_set_affinity(oa_pid_t pid, int cpu);
 int process_is_blocked(oa_pid_t pid);
 int process_is_stopped(oa_pid_t pid);

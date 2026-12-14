@@ -572,15 +572,16 @@ int task_kill(int pid) {
     if (process_info(pid, &info) != 0) {
         return -22;
     }
-    if (info.state == 1 && info.cpu >= 0) {
-        if (info.cpu == (int)cpu_id()) {
+    int running_cpu = process_running_cpu(pid);
+    if (info.state == 1 && running_cpu >= 0) {
+        if (running_cpu == (int)cpu_id()) {
             return -16;
         }
         ipc_release(pid);
         if (process_mark_kill(pid) != 0) {
             return -22;
         }
-        intc_send_ipi((unsigned int)info.cpu, OA_MK_IPI);
+        intc_send_ipi((unsigned int)running_cpu, OA_MK_IPI);
         return 0;
     }
     oa_aspace_t space = process_aspace(pid);
