@@ -75,11 +75,11 @@
 | 一键系统 | `osa run --system learning-os` | compose --build + verify：2/2 组件，8/8 suites |
 | 一键镜像 | `osa run --system raspi5-qemu` | compose --build + QEMU：84/84 串口断言 |
 | SMP boot / IPI / timer / lock | QEMU `-smp 2` | `smp-arm64` 提供 `smp.v1`：CPU1 PSCI 启动 + MMU、独立栈、GIC CPU 接口、SGI/IPI、独立 CNTP/PPI 30 定时器、spinlock 互斥计数、per-CPU `current`/`aspace`/`cpu_id`/`getcpu`、SVC/IRQ/缺页递归 BKL、affinity 后台作业在 CPU1 运行；普通进程默认 CPU0 |
-| 进程调度组件 | kernel-posix / microkernel | `sched.v1` 新增 `sched_pick_pid`：内核提供当前 CPU 可运行 PID 列表，组件按 CPU 独立轮转；timer/IPI/exit/yield 统一走该策略 |
+| 进程调度组件 | kernel-posix / microkernel | `sched.v1` 新增 `sched_pick_pid`：内核提供当前 CPU 可运行 PID 列表，组件按 CPU 独立轮转；timer/IPI/exit/yield 统一走该策略；`sched-pid-unit` 覆盖 per-CPU 轮转、稀疏 PID 和空列表 |
 | B′ binding 生成 | `python -m osa.bindings ... --check` | 同一份 `fs.ipc` wire 注解生成 server dispatch、string/bytes 编解码器和完整 `fs_*` client；`policy:` 驱动路径归一化与分块传输，`fs.c` 只保留 cwd/transport；`rpc`/`wasm`、Rust 语言/toolchain 预留；host test 防漂移 |
 | fs.v1 direct | `osa run --system learning-os-qemu` | libuser direct 的 `fs.c` 把 `fs_*` 映射到 `services/vfs`（owner=1）；`vfs-demo` 的 `oa_*` 和 `fs-api-demo` 的 `fs_*` 共用同一 ramfs，不再维护 toy vfs |
 | 全仓库回归 | `osa run --all` | 181/181 契约，7/7 host/qemu 系统；metal 目标跳过 |
-| 宿主单元测试 | `osa test` | 4/4：libuser core、libuser IPC fs、service-core、harness unit |
+| 宿主单元测试 | `osa test` | 6/6：sched PID 轮转、libuser core、libuser IPC fs、service-core、hello-service、harness unit |
 | 组件 ABI 验证 | `osa verify-component pmm` | `pmm.v1/abi` 5/5 + 镜像 84/84 |
 | 组件教学验证 | `osa verify-component sched` | `sched.v1/abi` + teaching 4/4 suites |
 | 镜像验证 | `osa verify-image out/raspi5-qemu/0.1.0/qemu/image` | 84/84 串口断言，日志 `verify-image.log` |

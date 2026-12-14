@@ -20,6 +20,15 @@ toolchains: [native, mainstream, aarch64-none-elf, riscv64-none-elf]
 provides: [sched.v1]
 requires: []
 
+tests:
+  - id: sched-pid-unit
+    source: tests/test_sched_pid.c
+    sources:
+      - src/sched_pid.c
+    include:
+      - include
+    timeout: 30
+
 implementations:
   baseline:
     source: src/sched.c
