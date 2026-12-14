@@ -228,7 +228,7 @@ oa> xiaoai
 ```text
 用户：生成 <产品名/型号> 的 OS。
 
-请按 examples/06-product-to-os/README.md 的流程执行：
+请按 examples/07-product-to-os/README.md 的流程执行：
 
 1. 调研并记录 SoC / CPU / 内存 / 存储 / 显示 / 音频 / 网络 / 启动链；
    不确定的规格标注“级/约”，不要编造。

@@ -314,7 +314,7 @@ OS-Anything 要做的是把这些能力拆成 family 可组合的 components，�
 ```text
 输入：一个 .dts 或 .dtb 文件。
 
-请按 examples/07-dts-to-os/README.md 执行：
+请按 examples/08-dts-to-os/README.md 执行：
 
 1. 运行 `osa dts <file> --json`，记录 model、compatible、chosen、aliases、
    memory、cpus、devices；不要跳过 warnings。
@@ -358,7 +358,7 @@ OS-Anything 要做的是把这些能力拆成 family 可组合的 components，�
 - `components/kernel/kernel/`（通用 `kernel.v1`）
 - `components/boot/boot-rk3568/src/boot.c`（板级 boot_info / eMMC hook）
 - `harness/osa/dts.py`（DTS/DTB 摘要）
-- `examples/06-product-to-os/README.md`（产品名 → OS 的上一个场景）
+- `examples/07-product-to-os/README.md`（产品名 → OS 的上一个场景）
 - `/Users/evil/Downloads/rk3568-z96a.dts`（本次输入）
 - `/Users/evil/dev/c/YiYiYa`（RK3568 驱动/启动参考）
 - `/Users/evil/dev/c/YiYiYa/zdata/rk3568.md`（U-Boot/串口/真机记录）

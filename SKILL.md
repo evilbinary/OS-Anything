@@ -9,8 +9,8 @@
 - 构建/运行/验证：在 `sim`、`qemu`、`metal` 上跑
 - 给提示：按层级给 nudge / concept / pseudocode，不直接给答案
 - 组装系统：把多个 seed + family 拼成一个 OS
-- 从产品生成系统：用户只给产品名/型号时，按 `examples/06-product-to-os/README.md` 调研硬件、映射平台、生成 profile 并验证
-- 从 DTS/DTB 生成系统：用 `osa dts <file>` 提取硬件清单，再按 `examples/07-dts-to-os/README.md` 映射 platform 和后续 profile
+- 从产品生成系统：用户只给产品名/型号时，按 `examples/07-product-to-os/README.md` 调研硬件、映射平台、生成 profile 并验证
+- 从 DTS/DTB 生成系统：用 `osa dts <file>` 提取硬件清单，再按 `examples/08-dts-to-os/README.md` 映射 platform 和后续 profile
 - 解释：通过后解释为什么，失败时指出概念缺口
 
 ## 何时使用
@@ -20,8 +20,8 @@
 | “我想学调度 / 页面置换 / 文件系统” | `osa seeds` → `osa init <seed>` |
 | “帮我看看这个 seed 为什么不过” | `osa status --json` → `osa verify --json` → `osa hint` |
 | “把调度和分页拼成一个 OS” | `osa compose <profile> --build` |
-| “给我生成 XX 电子产品的 OS” | 先读 `examples/06-product-to-os/README.md`，再按产品→platform→profile→verify 的流程生成 |
-| “根据这个 dts/dtb 生成 OS” | `osa dts <file> --json`，再按 `examples/07-dts-to-os/README.md` 映射 platform、标出驱动缺口 |
+| “给我生成 XX 电子产品的 OS” | 先读 `examples/07-product-to-os/README.md`，再按产品→platform→profile→verify 的流程生成 |
+| “根据这个 dts/dtb 生成 OS” | `osa dts <file> --json`，再按 `examples/08-dts-to-os/README.md` 映射 platform、标出驱动缺口 |
 | “一条命令构建并跑通这个系统” | `osa run --system <profile>` |
 | “构建后交互式跑 image 系统” | `osa run --system <profile> --interactive` |
 | “构建真机 metal 镜像” | `osa run --system rk3568-z96a`，产物在 `out/.../metal/image/firmware.bin`；按 profile README 用 U-Boot `loady`/`go` 验证 |
