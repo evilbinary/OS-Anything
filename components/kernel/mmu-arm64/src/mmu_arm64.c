@@ -72,19 +72,23 @@ int mmu_init(const oa_mem_map_t *map) {
 
     unsigned long mair = 0xFF00UL; /* attr0 device-nGnRnE, attr1 normal WB */
     unsigned long tcr = 25UL | (1UL << 8) | (1UL << 10) | (3UL << 12)
-                        | (25UL << 16) | (1UL << 23);
+                        | (25UL << 16) | (1UL << 23) | (2UL << 32);
 
     __asm__ volatile("msr mair_el1, %0" :: "r"(mair));
     __asm__ volatile("msr tcr_el1, %0" :: "r"(tcr));
     __asm__ volatile("msr ttbr0_el1, %0" :: "r"((unsigned long)g_l1));
     __asm__ volatile("msr ttbr1_el1, %0" :: "r"(0UL));
-    cpu_barrier();
+    __asm__ volatile("tlbi vmalle1is\n"
+                     "dsb sy\n"
+                     "isb" ::: "memory");
     return 0;
 }
 
 int mmu_enable(void) {
     unsigned long sctlr;
     __asm__ volatile("mrs %0, sctlr_el1" : "=r"(sctlr));
+    /* WXN/UWXN must be clear: kernel text is mapped writable in low RAM. */
+    sctlr &= ~((1UL << 19) | (1UL << 20) | (1UL << 1) | (1UL << 3));
     sctlr |= (1UL << 0) | (1UL << 2) | (1UL << 12);
     __asm__ volatile("msr sctlr_el1, %0" :: "r"(sctlr) : "memory");
     cpu_barrier();

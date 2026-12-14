@@ -35,8 +35,9 @@ int serial_init(void) {
     uart = (volatile unsigned int *)g_uart_base;
     unsigned long clock = g_uart_clock;
 
-    uart[UART_CR / 4] = 0;
     if (clock) {
+        /* Reconfigure only when the caller knows the real UART clock. */
+        uart[UART_CR / 4] = 0;
         unsigned long div = 16UL * 115200UL;
         unsigned int ibrd = (unsigned int)(clock / div);
         unsigned long rem = clock % div;
@@ -48,6 +49,7 @@ int serial_init(void) {
         uart[UART_IBRD / 4] = ibrd;
         uart[UART_FBRD / 4] = fbrd;
     }
+    /* clock == 0: keep the firmware-programmed divisors and baud rate. */
     uart[UART_LCR_H / 4] = 0x70;
     uart[UART_CR / 4] = 0x301;
     return 0;

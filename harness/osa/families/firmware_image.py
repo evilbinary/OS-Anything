@@ -913,11 +913,24 @@ def build(
                                   log_path=str(log_path))
             else:
                 shutil.copyfile(bin_path, load_path)
+            config_path = image_dir / "config.txt"
+            config_path.write_text(
+                "\n".join([
+                    "# OS-Anything Raspberry Pi 5",
+                    "arm_64bit=1",
+                    f"kernel={load_file}",
+                    "kernel_address=" +
+                    str(load_cfg.get("address") or "0x80000"),
+                    "enable_uart=1",
+                ]) + "\n",
+                encoding="utf-8",
+            )
             manifest["load"] = {
                 "interface": "rpi-firmware",
-                "address": str(load_cfg.get("address") or "0x200000"),
+                "address": str(load_cfg.get("address") or "0x80000"),
                 "binary": load_file,
-                "note": "copy the raw binary to the Raspberry Pi boot partition",
+                "config": "config.txt",
+                "note": "copy config.txt and the raw binary to the boot partition",
             }
             load_lines = [
                 f"OS-Anything Raspberry Pi 5 image: {system['metadata']['name']}@{system['metadata']['version']}",

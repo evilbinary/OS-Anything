@@ -33,7 +33,8 @@ typedef unsigned char u8;
 #define BCM2712_UART_CLOCK 9216000UL
 #define BCM2712_GICD_BASE (BCM2712_PERIPH_BASE + 0x7fff9000UL)
 #define BCM2712_GICC_BASE (BCM2712_PERIPH_BASE + 0x7fffa000UL)
-#define BCM2712_CNTP_IRQ 14
+/* GIC INTID 27 = virtual timer PPI 11 (DTB arm,armv8-timer). */
+#define BCM2712_TIMER_IRQ 27
 
 #define BOOT_MEM_REGIONS 8
 
@@ -198,7 +199,7 @@ static const oa_mem_region_t g_rpi5_mmu_regions[] = {
 int oa_board_init(void) {
     serial_puts("[oa] rpi5 bcm2712 bring-up\n");
     serial_puts("[oa] uart 0x107d001000 firmware baud 8n1\n");
-    serial_puts("[oa] gic 0x107fff9000 cntp irq 14\n");
+    serial_puts("[oa] gic 0x107fff9000 cntv irq 27\n");
     return 0;
 }
 
@@ -273,11 +274,13 @@ void boot_main(void) {
     info.memmap.regions = g_memmap;
     info.memmap.count = count;
     info.uart_base = BCM2712_UART_BASE;
-    /* Keep the firmware-programmed PL011 divisors. */
+    /* The Pi5 firmware already programs the RP1 PL011 divisors for 115200.
+     * Recomputing them from a guessed clock produces garbage on real hardware,
+     * so keep the firmware values (clock == 0 means "do not touch IBRD/FBRD"). */
     info.uart_clock = 0;
     info.gicd_base = BCM2712_GICD_BASE;
     info.gicc_base = BCM2712_GICC_BASE;
-    info.timer_irq = BCM2712_CNTP_IRQ;
+    info.timer_irq = BCM2712_TIMER_IRQ;
     info.mmu_map.regions = g_rpi5_mmu_regions;
     info.mmu_map.count =
         sizeof(g_rpi5_mmu_regions) / sizeof(g_rpi5_mmu_regions[0]);

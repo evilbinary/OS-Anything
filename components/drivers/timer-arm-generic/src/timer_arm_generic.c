@@ -13,18 +13,26 @@
 #define TIMER_IRQ_DEFAULT 30
 
 static unsigned int g_timer_irq = TIMER_IRQ_DEFAULT;
+static int g_timer_virtual;
 
 int timer_init_with_irq(unsigned int irq) {
     if (irq) {
         g_timer_irq = irq;
     }
+    /* GIC INTID 27 = virtual timer PPI 11 (Pi5 uses CNTV). */
+    g_timer_virtual = g_timer_irq == 27;
     return timer_backend_init();
 }
 
 static void set_interval(unsigned int hz) {
     unsigned long long value = cpu_counter_freq() / (unsigned long long)hz;
-    __asm__ volatile("msr cntp_tval_el0, %0" :: "r"(value));
-    __asm__ volatile("msr cntp_ctl_el0, %0" :: "r"(1ULL));
+    if (g_timer_virtual) {
+        __asm__ volatile("msr cntv_tval_el0, %0" :: "r"(value));
+        __asm__ volatile("msr cntv_ctl_el0, %0" :: "r"(1ULL));
+    } else {
+        __asm__ volatile("msr cntp_tval_el0, %0" :: "r"(value));
+        __asm__ volatile("msr cntp_ctl_el0, %0" :: "r"(1ULL));
+    }
     cpu_barrier();
 }
 
