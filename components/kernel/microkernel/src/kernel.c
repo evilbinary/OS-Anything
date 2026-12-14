@@ -544,7 +544,10 @@ int task_kill(int pid) {
         return -22;
     }
     oa_process_info_t info;
-    if (process_info(pid, &info) != 0 || info.state == 1) {
+    if (process_info(pid, &info) != 0) {
+        return -22;
+    }
+    if (info.state == 1 && info.cpu >= 0) {
         return -16;
     }
     oa_aspace_t space = process_aspace(pid);

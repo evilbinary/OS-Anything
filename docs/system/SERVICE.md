@@ -1077,7 +1077,7 @@ owner 退出清理在 `ipc_release(pid)` 中完成：清空该 PID 拥有的 end
 
 当前限制：
 
-- `task_kill` 只终止 blocked/stopped 任务；正在运行的 provider 返回 `OA_EBUSY`。
+- `task_kill` 支持 blocked/stopped 任务和排队但未在其他 CPU 执行的 runnable 任务；正在 CPU 上运行的 provider 返回 `OA_EBUSY`。
 - 停止服务时客户端缓存的 iface 会被撤销；VFS stub 已支持 EPIPE/EINVAL 后自动重新 lookup，其他服务 stub 尚未通用化。
 - 客户端异常退出时 VFS 通过已知客户端列表和 `mk_task_info` 做惰性清扫，回收 fd；还没有内核 exit notification 推送。
 - 重启镜像来自内核嵌入表，不是从文件系统加载。
