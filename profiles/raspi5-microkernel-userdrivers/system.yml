@@ -1,0 +1,293 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-12
+
+apiVersion: osa/v0
+kind: System
+metadata:
+  name: raspi5-microkernel-userdrivers
+  version: 0.1.0
+  channel: edge
+  description: Raspberry Pi 5 风格 QEMU virt 上的 ARM64 微内核：用户态驱动变体，VFS 通过 block.v1 IPC 访问独立 EL0 block 服务，后者独占 virtio-blk。
+  author: "evilbinary <rootntsd@gmail.com>"
+  license: Apache-2.0
+
+family: microkernel@0.1
+target: qemu
+platform: raspi5-qemu
+toolchain: aarch64-none-elf
+
+verify:
+  kind: image
+  timeout: 60
+  input_delay: 3
+  input: |
+    help
+    echo shell input ok
+    ticks
+    cpu
+    ps
+    services
+    services check block
+    ls /
+    cat /hello.txt
+    mkdir /tmp
+    mkdir /tmp/oa-test
+    write /tmp/oa-test/note.txt hi-vfs
+    cat /tmp/oa-test/note.txt
+    cd /etc
+    pwd
+    cat version
+    cd /
+    ls /ext2
+    cat /ext2/hello.txt
+    ls /fat
+    cat /fat/hello.txt
+    bin
+    cat /etc/fstab
+    ls /bin
+    hello
+    spawn hello
+    spawn leak
+    sleep 20
+    ls /
+    spawn rofs
+    sleep 100
+    write /persist-mk.txt before-stop
+    services stop vfs
+    services check vfs
+    services start vfs
+    sleep 200
+    services check vfs
+    cat /persist-mk.txt
+    write /after.txt ok
+    cat /after.txt
+    services restart block
+    sleep 200
+    services check block
+    cat /after.txt
+    write /after-block.txt ok
+    cat /after-block.txt
+    spawn shm
+    sleep 200
+  expect:
+    - "[oa] microkernel: boot"
+    - "[oa] mk smp mmu ok"
+    - "[oa] mk smp gic ok"
+    - "[oa] mk smp cpu1 ready"
+    - "[oa] mk smp cpu1 id 1"
+    - "[oa] mk smp ipi ok"
+    - "[oa] mk smp user cpu1"
+    - "[console] microkernel console online"
+    - "[clock] microkernel clock online"
+    - "[init] microkernel service manager"
+    - "[init] clock ticks"
+    - "[init] clock sleep ok"
+    - "[init] ipc call/reply ok"
+    - "[init] services ready"
+    - "[init] starting shell"
+    - "[worker] microkernel client online"
+    - "[block] microkernel block service online"
+    - "[block] capacity "
+    - "[vfs] microkernel vfs online"
+    - "[shell] services online"
+    - "[shell] microkernel shell"
+    - "[shell] commands: help, echo, ticks, cpu, sleep, ps, services, ls, cat, mkdir, write, rm, pwd, cd, bin, exec, spawn, exit"
+    - "[shell] echo: microkernel shell"
+    - "[shell] ticks:"
+    - "[shell] ps:"
+    - "name=console"
+    - "name=shell"
+    - "name=vfs"
+    - "name=service"
+    - "[shell] ready"
+    - "oa> "
+    - "oa> help"
+    - "[shell] echo: shell input ok"
+    - "oa> ticks"
+    - "oa> cpu"
+    - "[shell] cpu: 1"
+    - "oa> ps"
+    - "oa> services"
+    - "[shell] services:"
+    - "console v1"
+    - "block v1"
+    - "vfs v1"
+    - "oa> services check block"
+    - "[shell] block running v1"
+    - "oa> ls /"
+    - "[shell] ls /:"
+    - "hello.txt"
+    - "oa> cat /hello.txt"
+    - "hello from microkernel vfs"
+    - "oa> mkdir /tmp"
+    - "[shell] mkdir /tmp"
+    - "oa> mkdir /tmp/oa-test"
+    - "[shell] mkdir /tmp/oa-test"
+    - "oa> write /tmp/oa-test/note.txt hi-vfs"
+    - "[shell] wrote 6 bytes"
+    - "oa> cat /tmp/oa-test/note.txt"
+    - "hi-vfs"
+    - "oa> cd /etc"
+    - "[shell] cwd: /etc"
+    - "oa> pwd"
+    - "oa> cat version"
+    - "OS-Anything microkernel vfs 0.1"
+    - "oa> cd /"
+    - "oa> ls /ext2"
+    - "[shell] ls /ext2:"
+    - "hello.txt"
+    - "oa> cat /ext2/hello.txt"
+    - "hello from ext2"
+    - "oa> ls /fat"
+    - "[shell] ls /fat:"
+    - "hello.txt"
+    - "oa> cat /fat/hello.txt"
+    - "hello from fat32"
+    - "oa> bin"
+    - "[shell] bin: /bin"
+    - "oa> cat /etc/fstab"
+    - "# target source"
+    - "/bin /ext2/bin"
+    - "oa> ls /bin"
+    - "[shell] ls /bin:"
+    - "hello"
+    - "oa> hello"
+    - "[shell] exec /bin/hello"
+    - "[hello] spawned task running"
+    - "[oa] microkernel: task hello pid="
+    - "[hello] spawned task running"
+    - "[shell] spawn /bin/hello pid="
+    - "oa> spawn leak"
+    - "[shell] spawn /bin/leak pid="
+    - "[leak] exit with fd open"
+    - "oa> ls /"
+    - "[vfs] client gone pid="
+    - "oa> spawn rofs"
+    - "[shell] spawn /bin/rofs pid="
+    - "[rofs] mkdir denied"
+    - "[rofs] derive denied"
+    - "[rofs] child mkdir denied"
+    - "[rofs] parent mkdir allowed"
+    - "[rofs] child revoked"
+    - "[rofs] revoked call denied"
+    - "[rofs] parent still allowed"
+    - "oa> write /persist-mk.txt before-stop"
+    - "[shell] wrote 11 bytes"
+    - "oa> services stop vfs"
+    - "[shell] stop vfs ok"
+    - "oa> services check vfs"
+    - "[shell] vfs missing"
+    - "oa> services start vfs"
+    - "[shell] start vfs pid="
+    - "oa> services check vfs"
+    - "[shell] vfs running v1"
+    - "before-stopoa>"
+    - "oa> write /after.txt ok"
+    - "[shell] wrote 2 bytes"
+    - "oa> cat /after.txt"
+    - "ok"
+    - "oa> services restart block"
+    - "[shell] restart block pid="
+    - "oa> services check block"
+    - "[shell] block running v1"
+    - "oa> write /after-block.txt ok"
+    - "[shell] wrote 2 bytes"
+    - "oa> cat /after-block.txt"
+    - "oa> spawn shm"
+    - "[shell] spawn /bin/shm pid="
+    - "[shm] notify ok"
+    - "[shm] peer ok cpu="
+    - "[shm] page2 ok"
+    - "[shm] revoke ok"
+    - "[shm] remap denied"
+    - "[shm-peer] async notify"
+    - "[shm-peer] async queued"
+    - "[captest] try wait ok"
+    - "[captest] cap transfer ok"
+    - "[captest] revoke cascade ok"
+
+components:
+  kernel: microkernel@0.1.0
+  syscallmk: syscall-mk@0.1.0
+  ipc: ipc@0.1.0
+  usercopy: usercopy@0.1.0
+  cpu: cpu@0.1.0
+  serial: uart-pl011@0.1.0
+  pmm: pmm@0.1.0
+  mmu: mmu-arm64@0.1.0
+  aspace: aspace-arm64@0.1.0
+  loader: loader-elf@0.1.0
+  process: process@0.1.0
+  sched: sched@0.1.0
+  cap: cap@0.1.0
+  iface: iface@0.1.0
+  notify: notify@0.1.0
+  runtimecore: runtime-core@0.1.0
+  runtimekernel: runtime-kernel@0.1.0
+  syscall: syscall@0.1.0
+  exception: exception-arm64@0.1.0
+  irq: irq@0.1.0
+  intc: gic-v2@0.1.0
+  timer: timer@0.1.0
+  smp: smp-arm64@0.1.0
+  paging: paging@0.1.0
+  timerh: timer-arm-generic@0.1.0
+  vfs-core: services/vfs@0.1.0
+  oafs: oafs@0.1.0
+  fat32: fat32@0.1.0
+  ext2: ext2@0.1.0
+  block: block-client@0.1.0
+  blocksvc: services/block-service@0.1.0
+
+policy:
+  network: deny
+
+build:
+  reproducible: true
+  embed_all_users: true
+  kernel_exclude: [vfs-core, oafs, fat32, ext2, block, blocksvc]
+  user_apps: [console, clock, init, { id: vfs, component: system/vfs }, { id: block, component: system/block }, worker, service, hello, leak, rofs, shm, shm-peer, captest, shell]
+  user_files:
+    - { path: bin/console, app: console }
+    - { path: bin/clock, app: clock }
+    - { path: bin/init, app: init }
+    - { path: bin/vfs, app: vfs }
+    - { path: bin/block, app: block }
+    - { path: bin/worker, app: worker }
+    - { path: bin/service, app: service }
+    - { path: bin/hello, app: hello }
+    - { path: bin/leak, app: leak }
+    - { path: bin/rofs, app: rofs }
+    - { path: bin/shm, app: shm }
+    - { path: bin/shm-peer, app: shm-peer }
+    - { path: bin/shell, app: shell }
+
+bindings:
+  vfs: ipc
+
+run:
+  machine: "virt,gic-version=2"
+  cpu: cortex-a53
+  memory: 1G
+  kernel: firmware.elf
+  serial: stdio
+  display: none
+  mounts:
+    - { path: /bin, source: /ext2/bin }
+  disks:
+    - id: blk
+      file: disk.img
+      size: 96M
+      interface: virtio
+      cache: writethrough
+      formats:
+        - { type: oafs2, lba: 2048 }
+        - { type: fat32, lba: 16384 }
+        - { type: ext2, lba: 114688 }
+  extra_args:
+    - "-global"
+    - "virtio-mmio.force-legacy=false"
+    - "-smp"
+    - "2"

@@ -9,7 +9,7 @@ id: vfs
 role: app
 version: 0.1.0
 status: experimental
-description: "EL0 vfs 文件服务：通过 fs.v1 IPC 提供 ramfs，并挂载 ext2/fat32/OAFS 磁盘后端；用户态链接 virtio-blk，OAFS 快照持久化。"
+description: "EL0 vfs 文件服务：通过 fs.v1 IPC 提供 ramfs，并挂载 ext2/fat32/OAFS 磁盘后端；block.v1 provider 由 profile 选择（内嵌 virtio-blk 或 services/block-client IPC 客户端），OAFS 快照持久化。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c

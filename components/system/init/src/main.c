@@ -8,7 +8,7 @@
 #include "mk.h"
 
 static int service_ready(const char *name) {
-    for (int i = 0; i < 50; i++) {
+    for (int i = 0; i < 500; i++) {
         int ep = 0;
         int version = 0;
         if (mk_service_lookup(name, 1, &ep, &version) == 0) {

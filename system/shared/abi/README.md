@@ -7,6 +7,8 @@
 kernel.v1.yml
 sched.v1.yml
 vm.paging.v1.yml
+block.v1.yml
+block-service.v1.yml
 fs.v1.yml
 cap.v1.yml
 iface.v1.yml

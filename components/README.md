@@ -15,12 +15,18 @@ components/
 ├─ boot/               # boot-uefi / boot-multiboot / boot-uboot / boot-opensbi
 ├─ runtime/            # runtime-c / iface / runtime-core / libuser
 ├─ core/               # sched / sched-rust / paging / paging-rust
-├─ services/           # init-contract / console-contract / vfs / net / ai / ...
-├─ drivers/            # virtio-* / nvme / ahci / e1000 / ...
-├─ user/               # sh / args / echo / cat / vfs-demo / worker / hello / shell（EL0 应用）
-├─ system/             # console / clock / init / service / vfs（EL0 系统服务）
+├─ services/           # 接口/可链接库：init-contract / console-contract / vfs / block-client / block-service / ...（不放 main.c）
+├─ drivers/            # virtio-* / nvme / ahci / e1000 / ...（不放 main.c）
+├─ user/               # sh / args / echo / cat / vfs-demo / worker / hello / shell（EL0 应用 main.c）
+├─ system/             # console / clock / init / service / vfs / block（EL0 系统服务 main.c）
 └─ _base/              # 教学项目模板（boot/serial/timer/test harness）
 ```
+
+> 规则：`components/services/` 下只放接口契约和可链接实现，**不放 `main.c`**；
+> 进程入口 `main.c` 放在 `components/system/`（EL0 系统服务）或
+> `components/user/`（普通用户程序）。例如 `services/vfs` 提供 VFS 核心，
+> `system/vfs/src/main.c` 是进程入口；`services/block-client` 提供 `block.v1` 客户端，
+> `services/block-service` 提供服务核心，`system/block/src/main.c` 是 block 进程入口。
 
 单个组件：
 

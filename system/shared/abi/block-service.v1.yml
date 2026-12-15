@@ -1,0 +1,39 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-15
+
+apiVersion: osa/v0
+kind: Interface
+id: block-service.v1
+version: 1.0.0
+status: draft
+summary: EL0 block 服务核心接口：初始化块设备、查询容量、处理 MK_EP_BLOCK 请求消息（attach/read/write/flush）。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+methods:
+  - name: block_service_init
+    summary: 初始化 profile 选择的块设备并缓存容量；返回 0 成功。
+    inputs: []
+    output: i32
+    side_effects: none
+    errors: [OA_NOT_FOUND, OA_ENOTSUP]
+
+  - name: block_service_capacity
+    summary: 返回缓存的块设备容量，单位是 512 字节扇区。
+    inputs: []
+    output: u64
+    side_effects: none
+
+  - name: block_service_handle
+    summary: 处理一条 MK_EP_BLOCK 请求消息；msg 指向 mk_msg_t，返回结果码。
+    inputs:
+      - { name: msg, type: "void *" }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_ENOMEM]
+
+compatibility:
+  abi: function-call
+  languages: [c]

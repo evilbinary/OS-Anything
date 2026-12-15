@@ -46,6 +46,7 @@ interfaces:
   fat32: fat32.v1
   ext2: ext2.v1
   block: block.v1
+  block-service: block-service.v1
   pcie: pcie.v1
 
 toolchains: [aarch64-none-elf]

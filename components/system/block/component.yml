@@ -1,0 +1,30 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-15
+
+apiVersion: osa/v0
+kind: Component
+id: block
+role: app
+version: 0.1.0
+status: experimental
+description: "EL0 block 服务进程入口：持有 MK_EP_BLOCK，启动 services/block-service 核心并循环 recv/reply；进程名为 block。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: [block-service.v1, runtime.v1]
+
+architectures: [arm64]
+
+implementations:
+  default:
+    source: src/main.c
+    bindings: [ipc]
+    description: 微内核 EL0 block 服务进程
+    user:
+      source: src/main.c

@@ -81,6 +81,11 @@ endpoint 属于哪个进程、怎么 grant。
 | `service-core` | `components/runtime/service-core/` | runtime | 纯运行时库：core + registry + cap + server/wire |
 | `service` | `components/system/service/` | app | 用户态进程：`main.c` + recv/reply + hooks |
 
+规则：`components/services/` 只放接口/可链接核心实现，不放 `main.c`；
+进程入口 `main.c` 放在 `components/system/`（EL0 系统服务）或
+`components/user/`（普通用户程序）。类似 `services/block-client` +
+`services/block-service` 放接口与核心，`system/block/src/main.c` 放入口。
+
 组件契约：
 
 ```yaml

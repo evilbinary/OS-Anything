@@ -13,7 +13,7 @@
 #include "serial.h"
 
 #define UART_BASE 0x48600000UL
-#define UART_RX_SIZE 256
+#define UART_RX_SIZE 2048
 
 static unsigned char g_rx[UART_RX_SIZE];
 static unsigned int g_rx_head;

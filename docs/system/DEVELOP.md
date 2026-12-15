@@ -44,13 +44,19 @@ system.yml
 
 ```text
 components/
-  runtime/<id>/       # 可链接库：runtime-core、service-core、block
-  system/<id>/        # EL0 服务进程：vfs、console、clock
-  user/<id>/          # 普通用户程序：shell、init、hello
-  drivers/<id>/       # 内核驱动：virtio-blk、sdhci-rk3568
+  runtime/<id>/       # 可链接库：runtime-core、service-core
+  services/<id>/      # 接口/可链接库：vfs、oafs、block-client、block-service；只提供接口和实现，不放 main.c
+  drivers/<id>/       # 驱动：virtio-blk、sdhci-rk3568；不放 main.c
+  system/<id>/        # EL0 系统服务入口：main.c + IPC 循环（vfs、console、clock、block）
+  user/<id>/          # 普通用户程序入口：main.c（shell、init、hello）
 ```
 
-一个组件的最小目录：
+> 规则：`components/services/` 只提供接口/可链接实现，**不放 `main.c`**。
+> 进程入口 `main.c` 放 `components/system/`（系统服务进程）或
+> `components/user/`（普通用户程序）。`services/block-client` 是 `block.v1` 客户端，
+> `services/block-service` 是服务核心，`system/block/src/main.c` 是 EL0 进程入口。
+
+一个 system 组件的最小目录：
 
 ```text
 components/system/demo/
@@ -59,7 +65,7 @@ components/system/demo/
   include/            # 可选
 ```
 
-一个 system 的最小目录：
+一个 system（profile）的最小目录：
 
 ```text
 profiles/demo/
@@ -141,12 +147,16 @@ requires: [mk.syscall.v1] # 我依赖哪些接口
 
 | 形态 | role 建议 | 入口 | 例子 |
 |---|---|---|---|
-| EL0 服务进程 | `app` | `main()` + IPC 循环 | `system/vfs`、`system/console` |
-| 可链接库 | `runtime` | 无 `main()` | `service-core`、`block` |
+| EL0 服务进程 | `app` | `main()` + IPC 循环 | `system/vfs`、`system/console`、`system/block` |
+| 可链接库 | `service` / `runtime` | 无 `main()` | `services/vfs`、`services/block-client`、`services/block-service`、`service-core` |
 | 内核驱动 | `driver` | 无 `main()`，由内核调用 | `virtio-blk` |
 
-当前仓库的 EL0 服务进程使用 `role: app`，通过 `provides` 声明接口，
-通过 `mk_service_register` 在运行时注册 endpoint。
+规则：**`components/services/` 只放接口契约和可链接实现，不放 `main.c`**；
+`main.c` 放在 `components/system/`（EL0 系统服务进程）或
+`components/user/`（普通用户程序）。接口 provider 放 `services/<id>`，
+进程入口放 `system/<id>`；`system` 进程通过 `requires` 链接 `services`
+的接口实现。当前仓库里 `system/vfs` / `system/block` 使用 `role: app`，
+入口 `main.c` 通过 `mk_service_register` 在运行时注册 endpoint。
 
 ### 4.2 component.yml 模板
 
@@ -184,6 +194,11 @@ implementations:
         - ../../runtime/runtime-core/include
         - ../../runtime/runtime-c/include
 ```
+
+> 注意：上面的 demo 模板展示字段。按本仓库规则，`provides: [demo.v1]`
+> 的实现应放 `components/services/demo/`（无 `main.c`），
+> `components/system/demo/` 只保留进程入口 `main.c` 并 `requires: [demo.v1]`，
+> 不要把接口实现和 `main()` 混在同一个组件里。
 
 几个关键点：
 

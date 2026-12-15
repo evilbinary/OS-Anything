@@ -17,6 +17,7 @@
 #define MK_EP_VFS 4
 #define MK_EP_SERVICE 5
 #define MK_EP_TEST 6
+#define MK_EP_BLOCK 7
 
 #define MK_SYS_IPC_RECV 2
 #define MK_SYS_IPC_REPLY 3

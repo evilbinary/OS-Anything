@@ -10,6 +10,7 @@
 
 #define SHELL_BIN_DEFAULT "/bin"
 #define SHELL_EXEC_MAX (256UL * 1024UL)
+#define SHELL_LINE_MAX 96
 
 static unsigned char g_exec_buf[SHELL_EXEC_MAX] __attribute__((aligned(16)));
 static char g_bin_path[FS_PATH_MAX + 1] = SHELL_BIN_DEFAULT;
@@ -54,7 +55,35 @@ static int starts_with(const char *s, const char *prefix) {
     return 1;
 }
 
+static unsigned long line_text(char *buf, unsigned long pos, const char *text) {
+    while (*text && pos + 1 < SHELL_LINE_MAX) {
+        buf[pos++] = *text++;
+    }
+    buf[pos] = 0;
+    return pos;
+}
+
+static unsigned long line_num(char *buf, unsigned long pos,
+                              unsigned long value) {
+    char tmp[20];
+    int n = 0;
+    if (value == 0) {
+        tmp[n++] = '0';
+    }
+    while (value > 0) {
+        tmp[n++] = (char)('0' + (value % 10));
+        value /= 10;
+    }
+    while (n > 0 && pos + 1 < SHELL_LINE_MAX) {
+        buf[pos++] = tmp[--n];
+    }
+    buf[pos] = 0;
+    return pos;
+}
+
 static void cmd_services(const char *arg) {
+    char line[SHELL_LINE_MAX];
+    unsigned long n = 0;
     if (starts_with(arg, "stop ")) {
         const char *name = arg + 5;
         long rc = mk_service_stop(name);
@@ -62,9 +91,10 @@ static void cmd_services(const char *arg) {
             cmd_error("stop", rc);
             return;
         }
-        mk_console_puts("[shell] stop ");
-        mk_console_puts(name);
-        mk_console_puts(" ok\n");
+        n = line_text(line, 0, "[shell] stop ");
+        n = line_text(line, n, name);
+        line_text(line, n, " ok\n");
+        mk_console_puts(line);
         return;
     }
     if (starts_with(arg, "start ")) {
@@ -74,11 +104,12 @@ static void cmd_services(const char *arg) {
             cmd_error("start", pid);
             return;
         }
-        mk_console_puts("[shell] start ");
-        mk_console_puts(name);
-        mk_console_puts(" pid=");
-        mk_print_u((unsigned long)pid);
-        mk_console_puts("\n");
+        n = line_text(line, 0, "[shell] start ");
+        n = line_text(line, n, name);
+        n = line_text(line, n, " pid=");
+        n = line_num(line, n, (unsigned long)pid);
+        line_text(line, n, "\n");
+        mk_console_puts(line);
         return;
     }
     if (starts_with(arg, "restart ")) {
@@ -88,11 +119,12 @@ static void cmd_services(const char *arg) {
             cmd_error("restart", pid);
             return;
         }
-        mk_console_puts("[shell] restart ");
-        mk_console_puts(name);
-        mk_console_puts(" pid=");
-        mk_print_u((unsigned long)pid);
-        mk_console_puts("\n");
+        n = line_text(line, 0, "[shell] restart ");
+        n = line_text(line, n, name);
+        n = line_text(line, n, " pid=");
+        n = line_num(line, n, (unsigned long)pid);
+        line_text(line, n, "\n");
+        mk_console_puts(line);
         return;
     }
     if (starts_with(arg, "check ")) {
@@ -100,17 +132,16 @@ static void cmd_services(const char *arg) {
         int version = 0;
         int ep = 0;
         long rc = mk_service_lookup(name, 1, &ep, &version);
+        n = line_text(line, 0, "[shell] ");
+        n = line_text(line, n, name);
         if (rc == 0) {
-            mk_console_puts("[shell] ");
-            mk_console_puts(name);
-            mk_console_puts(" running v");
-            mk_print_u((unsigned long)version);
-            mk_console_puts("\n");
+            n = line_text(line, n, " running v");
+            n = line_num(line, n, (unsigned long)version);
         } else {
-            mk_console_puts("[shell] ");
-            mk_console_puts(name);
-            mk_console_puts(" missing\n");
+            n = line_text(line, n, " missing");
         }
+        line_text(line, n, "\n");
+        mk_console_puts(line);
         return;
     }
     mk_console_puts("[shell] services:\n");
@@ -122,10 +153,11 @@ static void cmd_services(const char *arg) {
         if (rc <= 0) {
             break;
         }
-        mk_console_puts(name);
-        mk_console_puts(" v");
-        mk_print_u((unsigned long)version);
-        mk_console_puts("\n");
+        n = line_text(line, 0, name);
+        n = line_text(line, n, " v");
+        n = line_num(line, n, (unsigned long)version);
+        line_text(line, n, "\n");
+        mk_console_puts(line);
     }
 }
 

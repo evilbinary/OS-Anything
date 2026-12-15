@@ -566,8 +566,14 @@ def build(
     includes.extend(_default_include(boot_dir))
 
     built = 0
+    kernel_exclude = {
+        str(item)
+        for item in ((system.get("build") or {}).get("kernel_exclude") or [])
+    }
     for key, info in (plan.get("components") or {}).items():
         component_id = spec.component_id_from_source(info["source"])
+        if key in kernel_exclude or component_id in kernel_exclude:
+            continue
         component_path = root / info["source"]
         if not (component_path / "component.yml").is_file():
             component_path = spec.component_dir(root, component_id)

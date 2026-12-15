@@ -123,11 +123,13 @@ static int mk_authorize_hook(void *ctx, int consumer,
                               const char *interface_id,
                               unsigned int rights) {
     (void)ctx;
-    (void)interface_id;
     (void)rights;
     char name[16];
     if (task_name(consumer, name, sizeof(name)) != 0) {
         return -1;
+    }
+    if (name_eq(name, "vfs") && name_eq(interface_id, "block")) {
+        return 0;
     }
     return (name_eq(name, "shell") || name_eq(name, "init") ||
             name_eq(name, "leak") || name_eq(name, "rofs")) ? 0 : -1;

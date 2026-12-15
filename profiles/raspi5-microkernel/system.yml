@@ -168,7 +168,7 @@ verify:
     - "[shell] start vfs pid="
     - "oa> services check vfs"
     - "[shell] vfs running v1"
-    - "before-stop"
+    - "before-stopoa>"
     - "oa> write /after.txt ok"
     - "[shell] wrote 2 bytes"
     - "oa> cat /after.txt"
