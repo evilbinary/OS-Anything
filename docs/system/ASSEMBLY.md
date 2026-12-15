@@ -242,6 +242,32 @@ uart0 (domain=console) -> console 同域：direct
 pcie (domain=kernel)   -> kernel binding / kernel resource table
 ```
 
+### 3.1.1 简写形式
+
+完整 `domains/instances` 适合表达任意拓扑；常见单内核 + 多 app 布局可以用薄语法糖：
+
+```yaml
+assembly:
+  domains:
+    kernel:
+      kind: kernel
+      entry: microkernel
+  instances:
+    kernel: microkernel@0.1.0
+    serial: uart-pl011@0.1.0
+    vfs-core: services/vfs@0.1.0
+  apps:
+    console: console
+    vfs: system/vfs@0.1.0
+```
+
+规则：
+
+- `instances.<name>: <component-ref>` 是 shorthand；domain 取 kernel domain（没有时取 host domain）。
+- 对象形式仍可显式写 `domain`、`interfaces`、`config`、`needs`、`resources`；省略 `domain` 时同样使用默认 domain。
+- `apps` 可用映射或数组（与旧 `build.user_apps` 相同）；每个 app 自动生成 `process` domain 和 entry instance。
+- 仍然归一化为同一个 `AssemblyPlan`，完整形式和简写形式可以按需使用，不产生第二套模型。
+
 ### 3.2 同一组件换形态：UART/console 的三种放置
 
 ```yaml

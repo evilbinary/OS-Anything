@@ -118,28 +118,45 @@ properties:
         type: object
         minProperties: 1
         additionalProperties:
-          type: object
-          additionalProperties: false
-          required: [component, domain]
-          properties:
-            component:
-              type: string
-            domain:
-              type: string
-            interfaces:
-              type: array
-              items:
-                type: string
-            config:
-              type: object
-              additionalProperties: true
-            needs:
-              type: array
-              items:
-                type: string
-            resources:
-              type: array
-              items: {}
+          oneOf:
+            - type: string
+            - type: object
+              additionalProperties: false
+              required: [component]
+              properties:
+                component:
+                  type: string
+                domain:
+                  type: string
+                interfaces:
+                  type: array
+                  items:
+                    type: string
+                config:
+                  type: object
+                  additionalProperties: true
+                needs:
+                  type: array
+                  items:
+                    type: string
+                resources:
+                  type: array
+                  items: {}
+      apps:
+        description: "进程 app 简写；等价于每个 app 一个 process domain + entry instance。支持数组或 {app-id: component} 映射。"
+        oneOf:
+          - type: array
+            items:
+              oneOf:
+                - type: string
+                - type: object
+                  additionalProperties: true
+          - type: object
+            additionalProperties:
+              oneOf:
+                - type: string
+                - type: object
+                  additionalProperties: true
       links:
         type: array
         items:

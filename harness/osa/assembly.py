@@ -235,6 +235,129 @@ def _normalize_legacy(
     }
 
 
+def _normalize_declared(system: dict) -> dict:
+    assembly = copy.deepcopy(system["assembly"])
+    if not isinstance(assembly, dict):
+        raise AssemblyError("assembly must be a mapping")
+    domains = assembly.get("domains") or {}
+    instances_in = assembly.get("instances") or {}
+    if not isinstance(domains, dict):
+        raise AssemblyError("assembly.domains must be a mapping")
+    if not isinstance(instances_in, dict):
+        raise AssemblyError("assembly.instances must be a mapping")
+
+    default_domain = None
+    for domain_name, domain in domains.items():
+        if isinstance(domain, dict) and domain.get("kind") == "kernel":
+            default_domain = domain_name
+            break
+    if default_domain is None:
+        for domain_name, domain in domains.items():
+            if isinstance(domain, dict) and domain.get("kind") == "host":
+                default_domain = domain_name
+                break
+    if default_domain is None and len(domains) == 1:
+        default_domain = next(iter(domains))
+
+    instances: dict[str, dict] = {}
+    for name, value in instances_in.items():
+        if isinstance(value, str):
+            if default_domain is None:
+                raise AssemblyError(
+                    f"assembly instance {name} needs a domain "
+                    "(no default kernel/host domain)"
+                )
+            instances[str(name)] = {
+                "component": value,
+                "domain": default_domain,
+            }
+            continue
+        if not isinstance(value, dict):
+            raise AssemblyError(
+                f"assembly instance {name} must be a component string or mapping"
+            )
+        item = copy.deepcopy(value)
+        if not item.get("component"):
+            raise AssemblyError(f"assembly instance {name} missing component")
+        if not item.get("domain"):
+            if default_domain is None:
+                raise AssemblyError(
+                    f"assembly instance {name} needs a domain "
+                    "(no default kernel/host domain)"
+                )
+            item["domain"] = default_domain
+        instances[str(name)] = item
+
+    raw_apps = assembly.get("apps")
+    app_entries: list[tuple[str, str, dict]] = []
+    if raw_apps is not None:
+        if isinstance(raw_apps, dict):
+            for app_id, value in raw_apps.items():
+                if isinstance(value, str):
+                    app_entries.append((str(app_id), value, {}))
+                elif isinstance(value, dict):
+                    item = copy.deepcopy(value)
+                    component_ref = item.pop("component", None) or str(app_id)
+                    item.pop("id", None)
+                    app_entries.append(
+                        (str(app_id), str(component_ref), item)
+                    )
+                else:
+                    raise AssemblyError(
+                        f"assembly app {app_id} must be a component string or mapping"
+                    )
+        elif isinstance(raw_apps, list):
+            for raw in raw_apps:
+                if isinstance(raw, str):
+                    app_entries.append((raw, raw, {}))
+                elif isinstance(raw, dict):
+                    app_id = raw.get("id") or raw.get("component")
+                    component_ref = raw.get("component") or raw.get("id")
+                    if not app_id or not component_ref:
+                        raise AssemblyError(
+                            "assembly app entry needs id and component"
+                        )
+                    config = {
+                        key: copy.deepcopy(value)
+                        for key, value in raw.items()
+                        if key not in ("id", "component")
+                    }
+                    app_entries.append(
+                        (str(app_id), str(component_ref), config)
+                    )
+                else:
+                    raise AssemblyError(
+                        "assembly app entries must be strings or mappings"
+                    )
+        else:
+            raise AssemblyError("assembly.apps must be a mapping or list")
+
+    for app_id, component_ref, config in app_entries:
+        if app_id in domains:
+            raise AssemblyError(
+                f"assembly app {app_id} duplicates domain {app_id}"
+            )
+        if app_id in instances:
+            raise AssemblyError(
+                f"assembly app {app_id} duplicates instance {app_id}"
+            )
+        domains[app_id] = {"kind": "process", "entry": app_id}
+        instance: dict = {
+            "component": component_ref,
+            "domain": app_id,
+        }
+        if config:
+            instance["config"] = config
+        instances[app_id] = instance
+
+    return {
+        "domains": domains,
+        "instances": instances,
+        "links": assembly.get("links") or [],
+        "_source": "declared",
+    }
+
+
 def normalize(
     root: Path, system: dict, family: dict, cache: dict | None = None
 ) -> dict:
@@ -248,16 +371,7 @@ def normalize(
             raise AssemblyError(
                 "system cannot define both assembly and legacy build.user_apps"
             )
-        assembly = copy.deepcopy(system["assembly"])
-        if not isinstance(assembly, dict):
-            raise AssemblyError("assembly must be a mapping")
-        raw = {
-            "domains": assembly.get("domains") or {},
-            "instances": assembly.get("instances") or {},
-            "links": assembly.get("links") or [],
-            "_source": "declared",
-        }
-        return raw
+        return _normalize_declared(system)
     return _normalize_legacy(root, system, family, cache)
 
 

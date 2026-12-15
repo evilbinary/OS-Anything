@@ -116,6 +116,37 @@ class AssemblyTest(unittest.TestCase):
             links[("console", "serial.v1")]["provider"], "serial"
         )
 
+    def test_shorthand_instances_and_apps_sugar(self) -> None:
+        system = {
+            "assembly": {
+                "domains": {"kernel": {"kind": "kernel", "entry": "microkernel"}},
+                "instances": {
+                    "microkernel": "microkernel@0.1.0",
+                    "uart": {
+                        "component": "uart-pl011@0.1.0",
+                        "interfaces": ["serial.v1"],
+                    },
+                },
+                "apps": {
+                    "console": "console",
+                    "vfs": {
+                        "component": "system/vfs@0.1.0",
+                        "embed": True,
+                    },
+                },
+            }
+        }
+        raw = assembly.normalize(ROOT, system, {})
+        self.assertEqual(raw["instances"]["microkernel"]["domain"], "kernel")
+        self.assertEqual(raw["instances"]["uart"]["domain"], "kernel")
+        self.assertEqual(raw["domains"]["console"]["kind"], "process")
+        self.assertEqual(raw["domains"]["console"]["entry"], "console")
+        self.assertEqual(raw["instances"]["console"]["domain"], "console")
+        self.assertEqual(
+            raw["instances"]["vfs"]["component"], "system/vfs@0.1.0"
+        )
+        self.assertTrue(raw["instances"]["vfs"]["config"]["embed"])
+
     def test_explicit_direct_and_kernel_and_ipc_binding(self) -> None:
         kernel_system = _explicit_system(
             {
