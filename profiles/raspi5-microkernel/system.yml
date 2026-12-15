@@ -52,11 +52,13 @@ verify:
     ls /
     spawn rofs
     sleep 100
+    write /persist-mk.txt before-stop
     services stop vfs
     services check vfs
     services start vfs
     sleep 200
     services check vfs
+    cat /persist-mk.txt
     write /after.txt ok
     cat /after.txt
     spawn shm
@@ -156,6 +158,8 @@ verify:
     - "[rofs] child revoked"
     - "[rofs] revoked call denied"
     - "[rofs] parent still allowed"
+    - "oa> write /persist-mk.txt before-stop"
+    - "[shell] wrote 11 bytes"
     - "oa> services stop vfs"
     - "[shell] stop vfs ok"
     - "oa> services check vfs"
@@ -164,6 +168,7 @@ verify:
     - "[shell] start vfs pid="
     - "oa> services check vfs"
     - "[shell] vfs running v1"
+    - "before-stop"
     - "oa> write /after.txt ok"
     - "[shell] wrote 2 bytes"
     - "oa> cat /after.txt"

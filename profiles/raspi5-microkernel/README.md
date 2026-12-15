@@ -47,7 +47,7 @@ mkdir /tmp/oa-test / write /tmp/oa-test/note.txt hi-vfs / cat /tmp/oa-test/note.
 cat version / cd / / spawn hello / services stop vfs / services check vfs /
 services start vfs / sleep 200 / services check vfs / write /after.txt ok / cat /after.txt /
 spawn rofs`，并断言对应的 shell 输出、VFS 读写结果、
-服务停止/重启结果和动态创建任务的输出。`spawn hello` 会解析为 `/bin/hello`，从 VFS 读取 ELF 后通过 `task-factory.v1` 动态创建任务，不再依赖内核内嵌镜像白名单。VFS 服务会清理已退出客户端的 fd；`fs` stub 在 `EPIPE`/`EINVAL` 后自动重新 lookup 并绑定，因此 `services restart vfs` 后 shell 仍可继续读写文件。`spawn rofs` 申请只读 VFS cap 后尝试 `mkdir`，服务端按 `msg.rights` 返回拒绝，验证 capability rights 不只是元数据。
+服务停止/重启结果和动态创建任务的输出。`spawn hello` 会解析为 `/bin/hello`，从 VFS 读取 ELF 后通过 `task-factory.v1` 动态创建任务，不再依赖内核内嵌镜像白名单。VFS 服务使用用户态 virtio-blk + OAFS 快照持久化，停止/重启 VFS 后仍可读取已写文件；VFS 服务会清理已退出客户端的 fd；`fs` stub 在 `EPIPE`/`EINVAL` 后自动重新 lookup 并绑定，因此 `services restart vfs` 后 shell 仍可继续读写文件。`spawn rofs` 申请只读 VFS cap 后尝试 `mkdir`，服务端按 `msg.rights` 返回拒绝，验证 capability rights 不只是元数据。
 
 产物：
 
