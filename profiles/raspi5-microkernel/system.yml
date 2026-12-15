@@ -186,37 +186,183 @@ verify:
     - "[captest] cap transfer ok"
     - "[captest] revoke cascade ok"
 
-components:
-  kernel: microkernel@0.1.0
-  syscallmk: syscall-mk@0.1.0
-  ipc: ipc@0.1.0
-  usercopy: usercopy@0.1.0
-  cpu: cpu@0.1.0
-  serial: uart-pl011@0.1.0
-  pmm: pmm@0.1.0
-  mmu: mmu-arm64@0.1.0
-  aspace: aspace-arm64@0.1.0
-  loader: loader-elf@0.1.0
-  process: process@0.1.0
-  sched: sched@0.1.0
-  cap: cap@0.1.0
-  iface: iface@0.1.0
-  notify: notify@0.1.0
-  runtimecore: runtime-core@0.1.0
-  runtimekernel: runtime-kernel@0.1.0
-  syscall: syscall@0.1.0
-  exception: exception-arm64@0.1.0
-  irq: irq@0.1.0
-  intc: gic-v2@0.1.0
-  timer: timer@0.1.0
-  smp: smp-arm64@0.1.0
-  paging: paging@0.1.0
-  timerh: timer-arm-generic@0.1.0
-  vfs-core: services/vfs@0.1.0
-  oafs: oafs@0.1.0
-  fat32: fat32@0.1.0
-  ext2: ext2@0.1.0
-  block: virtio-blk@0.1.0
+assembly:
+  domains:
+    kernel:
+      kind: kernel
+      entry: microkernel
+    console:
+      kind: process
+      entry: console
+    clock:
+      kind: process
+      entry: clock
+    init:
+      kind: process
+      entry: init
+    vfs:
+      kind: process
+      entry: vfs
+    worker:
+      kind: process
+      entry: worker
+    service:
+      kind: process
+      entry: service
+    hello:
+      kind: process
+      entry: hello
+    leak:
+      kind: process
+      entry: leak
+    rofs:
+      kind: process
+      entry: rofs
+    shm:
+      kind: process
+      entry: shm
+    shm-peer:
+      kind: process
+      entry: shm-peer
+    captest:
+      kind: process
+      entry: captest
+    shell:
+      kind: process
+      entry: shell
+  instances:
+    kernel:
+      component: microkernel@0.1.0
+      domain: kernel
+    syscallmk:
+      component: syscall-mk@0.1.0
+      domain: kernel
+    ipc:
+      component: ipc@0.1.0
+      domain: kernel
+    usercopy:
+      component: usercopy@0.1.0
+      domain: kernel
+    cpu:
+      component: cpu@0.1.0
+      domain: kernel
+    serial:
+      component: uart-pl011@0.1.0
+      domain: kernel
+    pmm:
+      component: pmm@0.1.0
+      domain: kernel
+    mmu:
+      component: mmu-arm64@0.1.0
+      domain: kernel
+    aspace:
+      component: aspace-arm64@0.1.0
+      domain: kernel
+    loader:
+      component: loader-elf@0.1.0
+      domain: kernel
+    process:
+      component: process@0.1.0
+      domain: kernel
+    sched:
+      component: sched@0.1.0
+      domain: kernel
+    cap:
+      component: cap@0.1.0
+      domain: kernel
+    iface:
+      component: iface@0.1.0
+      domain: kernel
+    notify:
+      component: notify@0.1.0
+      domain: kernel
+    runtimecore:
+      component: runtime-core@0.1.0
+      domain: kernel
+    runtimekernel:
+      component: runtime-kernel@0.1.0
+      domain: kernel
+    syscall:
+      component: syscall@0.1.0
+      domain: kernel
+    exception:
+      component: exception-arm64@0.1.0
+      domain: kernel
+    irq:
+      component: irq@0.1.0
+      domain: kernel
+    intc:
+      component: gic-v2@0.1.0
+      domain: kernel
+    timer:
+      component: timer@0.1.0
+      domain: kernel
+    smp:
+      component: smp-arm64@0.1.0
+      domain: kernel
+    paging:
+      component: paging@0.1.0
+      domain: kernel
+    timerh:
+      component: timer-arm-generic@0.1.0
+      domain: kernel
+    vfs-core:
+      component: services/vfs@0.1.0
+      domain: kernel
+    oafs:
+      component: oafs@0.1.0
+      domain: kernel
+    fat32:
+      component: fat32@0.1.0
+      domain: kernel
+    ext2:
+      component: ext2@0.1.0
+      domain: kernel
+    block:
+      component: virtio-blk@0.1.0
+      domain: kernel
+    console:
+      component: console
+      domain: console
+    clock:
+      component: clock
+      domain: clock
+    init:
+      component: init
+      domain: init
+    vfs:
+      component: system/vfs
+      domain: vfs
+    worker:
+      component: worker
+      domain: worker
+    service:
+      component: service
+      domain: service
+    hello:
+      component: hello
+      domain: hello
+    leak:
+      component: leak
+      domain: leak
+    rofs:
+      component: rofs
+      domain: rofs
+    shm:
+      component: shm
+      domain: shm
+    shm-peer:
+      component: shm-peer
+      domain: shm-peer
+    captest:
+      component: captest
+      domain: captest
+    shell:
+      component: shell
+      domain: shell
+    service-core:
+      component: service-core@0.1.0
+      domain: service
 
 policy:
   network: deny
@@ -224,7 +370,6 @@ policy:
 build:
   reproducible: true
   embed_all_users: true
-  user_apps: [console, clock, init, { id: vfs, component: system/vfs }, worker, service, hello, leak, rofs, shm, shm-peer, captest, shell]
   user_files:
     - { path: bin/console, app: console }
     - { path: bin/clock, app: clock }
@@ -239,8 +384,6 @@ build:
     - { path: bin/shm-peer, app: shm-peer }
     - { path: bin/shell, app: shell }
 
-bindings:
-  vfs: ipc
 
 run:
   machine: "virt,gic-version=2"

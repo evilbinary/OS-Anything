@@ -679,6 +679,12 @@ def build(
         for item in ((system.get("build") or {}).get("kernel_exclude") or [])
     }
     assembly_plan = plan.get("assembly")
+    app_entries: list[dict] = []
+    if assembly_plan:
+        try:
+            app_entries = assembly.user_apps(assembly_plan)
+        except Exception as exc:
+            return _error(str(exc))
     kernel_components = plan.get("components") or {}
     if assembly_plan:
         assembly_domains = assembly_plan.get("domains") or {}
@@ -805,6 +811,8 @@ def build(
     lib_objects: list[Path] = []
     _report(progress, 2, "编译用户态库")
     user_libs = spec.resolve_user_libs(build_cfg)
+    if app_entries and "libuser" not in user_libs:
+        user_libs.insert(0, "libuser")
     user_backend = spec.resolve_user_backend(family)
     for lib_index, lib_id in enumerate(user_libs):
         _report(progress, 2 + int(3 * lib_index / max(1, len(user_libs))),
@@ -860,7 +868,7 @@ def build(
             providers = assembly.providers(assembly_plan)
             user_specs = [
                 _resolve_user_app(root, entry, providers, arch)
-                for entry in assembly.user_apps(assembly_plan)
+                for entry in app_entries
             ]
         except Exception as exc:
             return _error(str(exc))

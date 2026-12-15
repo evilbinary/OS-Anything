@@ -47,9 +47,12 @@ class AssemblyTest(unittest.TestCase):
 
     def test_legacy_profiles_have_assembly_plan(self) -> None:
         cases = {
-            "rpi5": "legacy",
             "raspi5-microkernel-userdrivers": "legacy",
+            "xiaoai-lx04": "legacy",
             "learning-os": "declared",
+            "basic-os-qemu": "declared",
+            "raspi5-microkernel": "declared",
+            "rpi5": "declared",
         }
         for name, source in cases.items():
             with self.subTest(profile=name):
@@ -63,12 +66,13 @@ class AssemblyTest(unittest.TestCase):
                 self.assertEqual(plan["assembly"]["source"], source)
                 self.assertIn("assembly", result["data"]["lock"])
 
-    def test_legacy_process_and_kernel_links(self) -> None:
+    def test_declared_process_and_kernel_links(self) -> None:
         result = compose.compose(
             ROOT, ROOT / "profiles" / "rpi5" / "system.yml", persist=False
         )
         self.assertTrue(result["ok"], result.get("error"))
         plan = result["data"]["plan"]["assembly"]
+        self.assertEqual(plan["source"], "declared")
         self.assertEqual(plan["domains"]["kernel"]["kind"], "kernel")
         self.assertEqual(plan["domains"]["vfs"]["kind"], "process")
         self.assertEqual(plan["domains"]["vfs"]["entry"], "vfs")
@@ -104,6 +108,12 @@ class AssemblyTest(unittest.TestCase):
         )
         self.assertEqual(
             links[("block", "block-service.v1")]["binding"], "direct"
+        )
+        self.assertEqual(
+            links[("vfs", "runtime.v1")]["binding"], "kernel"
+        )
+        self.assertEqual(
+            links[("console", "serial.v1")]["provider"], "serial"
         )
 
     def test_explicit_direct_and_kernel_and_ipc_binding(self) -> None:
