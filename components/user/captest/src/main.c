@@ -54,12 +54,13 @@ int main(void) {
     }
 
     rc = mk_notify_signal((long)object, 1UL);
-    long bits = mk_notify_wait(nid, 1UL);
+    long bits = mk_notify_try_wait(nid, 1UL);
     if (rc != 0 || bits != 1L) {
         mk_console_puts("[captest] transfer use failed\n");
         mk_exit(1);
         return 1;
     }
+    mk_console_puts("[captest] try wait ok\n");
     mk_console_puts("[captest] cap transfer ok\n");
 
     rc = mk_cap_revoke_token((unsigned int)tok);

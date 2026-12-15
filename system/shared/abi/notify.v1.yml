@@ -51,8 +51,19 @@ methods:
     side_effects: none
     errors: [OA_EINVAL, OA_EPERM]
 
+  - name: notify_signal_mode
+    summary: 按模式发送 notification：WAKE_ONE 只唤醒一个匹配等待者，WAKE_ALL 唤醒所有匹配等待者。
+    inputs:
+      - { name: pid, type: i32 }
+      - { name: id, type: i64 }
+      - { name: bits, type: "unsigned long" }
+      - { name: mode, type: u32 }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_EPERM]
+
   - name: notify_signal
-    summary: 设置 notification bits；按等待者 mask 分配 ready bits 并唤醒等待者。
+    summary: 默认 wake-all 信号：设置 bits 并按所有等待者 mask 唤醒，消费已交付的 bits。
     inputs:
       - { name: pid, type: i32 }
       - { name: id, type: i64 }

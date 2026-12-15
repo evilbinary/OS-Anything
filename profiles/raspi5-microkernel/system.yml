@@ -177,6 +177,7 @@ verify:
     - "[shm] remap denied"
     - "[shm-peer] async notify"
     - "[shm-peer] async queued"
+    - "[captest] try wait ok"
     - "[captest] cap transfer ok"
     - "[captest] revoke cascade ok"
 

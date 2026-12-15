@@ -661,13 +661,22 @@ static long sys_notify_grant(long target, long id, long rights, long a3,
                         (unsigned int)rights);
 }
 
-static long sys_notify_signal(long id, long bits, long a2, long a3,
+static long sys_notify_signal(long id, long bits, long mode, long a3,
                               long a4, long a5) {
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    return notify_signal_mode(process_current(), id, (unsigned long)bits,
+                              (unsigned int)mode);
+}
+
+static long sys_notify_try_wait(long id, long mask, long a2, long a3,
+                                long a4, long a5) {
     (void)a2;
     (void)a3;
     (void)a4;
     (void)a5;
-    return notify_signal(process_current(), id, (unsigned long)bits);
+    return notify_wait_try(process_current(), id, (unsigned long)mask);
 }
 
 static long sys_notify_wait(long id, long mask, long a2, long a3, long a4,
@@ -1010,6 +1019,7 @@ int mk_syscall_init(int console_pid, int clock_pid) {
         syscall_register(MK_SYS_NOTIFY_CREATE, sys_notify_create) != 0 ||
         syscall_register(MK_SYS_NOTIFY_GRANT, sys_notify_grant) != 0 ||
         syscall_register(MK_SYS_NOTIFY_SIGNAL, sys_notify_signal) != 0 ||
+        syscall_register(MK_SYS_NOTIFY_TRY_WAIT, sys_notify_try_wait) != 0 ||
         syscall_register(MK_SYS_NOTIFY_WAIT, sys_notify_wait) != 0 ||
         syscall_register(MK_SYS_NOTIFY_REVOKE, sys_notify_revoke) != 0 ||
         syscall_register(MK_SYS_NOTIFY_DESTROY, sys_notify_destroy) != 0 ||

@@ -49,6 +49,8 @@ long mk_cap_token(unsigned int kind, unsigned int object);
 long mk_notify_create(unsigned int rights);
 long mk_notify_grant(int target_pid, long id, unsigned int rights);
 long mk_notify_signal(long id, unsigned long bits);
+long mk_notify_signal_mode(long id, unsigned long bits, unsigned int mode);
+long mk_notify_try_wait(long id, unsigned long mask);
 long mk_notify_wait(long id, unsigned long mask);
 long mk_notify_revoke(long id);
 long mk_notify_destroy(long id);

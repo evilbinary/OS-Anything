@@ -122,15 +122,38 @@ int notify_grant(int pid, int target, long id, unsigned int rights) {
     return token < 0 ? token : 0;
 }
 
-int notify_signal(int pid, long id, unsigned long bits) {
+int notify_signal_mode(int pid, long id, unsigned long bits,
+                       unsigned int mode) {
     notify_obj_t *obj = notify_lookup(id);
-    if (pid <= 0 || !obj || bits == 0) {
+    if (pid <= 0 || !obj || bits == 0 ||
+        (mode != OA_NOTIFY_SIGNAL_WAKE_ALL &&
+         mode != OA_NOTIFY_SIGNAL_WAKE_ONE)) {
         return -22;
     }
     if ((notify_rights(pid, id) & OA_NOTIFY_RIGHT_SIGNAL) == 0) {
         return -1;
     }
     obj->bits |= bits;
+    if (mode == OA_NOTIFY_SIGNAL_WAKE_ONE) {
+        for (int i = 0; i < OA_NOTIFY_WAITERS; i++) {
+            notify_waiter_t *w = &g_waiters[i];
+            if (!w->used || w->id != (int)id) {
+                continue;
+            }
+            unsigned long ready = obj->bits & w->mask;
+            if (ready == 0) {
+                continue;
+            }
+            obj->bits &= ~ready;
+            int wpid = w->pid;
+            w->used = 0;
+            notify_wake_pid(wpid, ready);
+            return 0;
+        }
+        return 0;
+    }
+    unsigned long consumed = 0;
+    int woke = 0;
     for (int i = 0; i < OA_NOTIFY_WAITERS; i++) {
         notify_waiter_t *w = &g_waiters[i];
         if (!w->used || w->id != (int)id) {
@@ -140,12 +163,20 @@ int notify_signal(int pid, long id, unsigned long bits) {
         if (ready == 0) {
             continue;
         }
-        obj->bits &= ~ready;
+        consumed |= ready;
         int wpid = w->pid;
         w->used = 0;
         notify_wake_pid(wpid, ready);
+        woke = 1;
+    }
+    if (woke) {
+        obj->bits &= ~consumed;
     }
     return 0;
+}
+
+int notify_signal(int pid, long id, unsigned long bits) {
+    return notify_signal_mode(pid, id, bits, OA_NOTIFY_SIGNAL_WAKE_ALL);
 }
 
 long notify_wait_try(int pid, long id, unsigned long mask) {

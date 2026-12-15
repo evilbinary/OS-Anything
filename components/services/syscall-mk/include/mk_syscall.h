@@ -61,6 +61,7 @@
 #define MK_SYS_CAP_TRANSFER 42
 #define MK_SYS_CAP_INSPECT 43
 #define MK_SYS_CAP_TOKEN 44
+#define MK_SYS_NOTIFY_TRY_WAIT 45
 
 #define MK_CAP_OBJ_ENDPOINT 1
 #define MK_CAP_OBJ_IRQ 2
@@ -75,6 +76,9 @@
 
 #define MK_NOTIFY_RIGHT_SIGNAL (1U << 0)
 #define MK_NOTIFY_RIGHT_WAIT (1U << 1)
+
+#define MK_NOTIFY_SIGNAL_WAKE_ALL 0
+#define MK_NOTIFY_SIGNAL_WAKE_ONE 1
 
 #define MK_SHM_READ (1U << 0)
 #define MK_SHM_WRITE (1U << 1)

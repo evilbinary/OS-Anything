@@ -160,7 +160,17 @@ long mk_notify_grant(int target_pid, long id, unsigned int rights) {
 }
 
 long mk_notify_signal(long id, unsigned long bits) {
-    return mk_syscall6(MK_SYS_NOTIFY_SIGNAL, id, (long)bits, 0, 0, 0, 0);
+    return mk_syscall6(MK_SYS_NOTIFY_SIGNAL, id, (long)bits,
+                       MK_NOTIFY_SIGNAL_WAKE_ALL, 0, 0, 0);
+}
+
+long mk_notify_signal_mode(long id, unsigned long bits, unsigned int mode) {
+    return mk_syscall6(MK_SYS_NOTIFY_SIGNAL, id, (long)bits, (long)mode,
+                       0, 0, 0);
+}
+
+long mk_notify_try_wait(long id, unsigned long mask) {
+    return mk_syscall6(MK_SYS_NOTIFY_TRY_WAIT, id, (long)mask, 0, 0, 0, 0);
 }
 
 long mk_notify_wait(long id, unsigned long mask) {

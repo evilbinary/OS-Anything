@@ -19,6 +19,18 @@ toolchains: [aarch64-none-elf]
 provides: [notify.v1]
 requires: [process.v1, cap.v1]
 
+tests:
+  - id: notify-unit
+    source: tests/test_notify.c
+    sources:
+      - src/notify.c
+      - ../cap/src/cap.c
+    include:
+      - include
+      - ../cap/include
+      - ../process/include
+    timeout: 30
+
 architectures: [arm64]
 
 implementations:
