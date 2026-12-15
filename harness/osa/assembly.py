@@ -355,6 +355,7 @@ def _normalize_declared(system: dict) -> dict:
         "instances": instances,
         "links": assembly.get("links") or [],
         "_source": "declared",
+        "_legacy_bindings": copy.deepcopy(system.get("bindings") or {}),
     }
 
 
