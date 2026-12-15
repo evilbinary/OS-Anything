@@ -4,9 +4,13 @@
  * SPDX-License-Identifier: Apache-2.0
  * Date: 2026-12-15
  *
- * User-space block.v1 client.  It implements the same function-call ABI as
- * the in-process virtio-blk driver, but forwards each request to the EL0
- * block service over MK_EP_BLOCK.  The filesystem code is unchanged.
+ * User-space block.v1 client.  Message encoding and IPC stubs are generated
+ * from system/shared/bindings/block.ipc.yml; this file keeps the stateful
+ * SHM/attach/reconnect transport and the public block.v1 wrappers.
+ *
+ * These symbols are weak because libuser is linked into every EL0 app:
+ * profiles that link virtio-blk directly (and the block service process
+ * itself) provide strong block_* definitions that override this client.
  */
 
 #include "block.h"
@@ -14,6 +18,7 @@
 #include "mk.h"
 
 #define BLOCK_SECTOR_SIZE 512UL
+#define OA_BLOCK_WEAK __attribute__((weak))
 
 static unsigned char *g_page;
 static long g_shm_id;
@@ -46,6 +51,19 @@ static int block_bind_endpoint(void) {
     return 0;
 }
 
+static long block_call(mk_msg_t *msg) {
+    if (g_ep <= 0) {
+        int rc = block_bind_endpoint();
+        if (rc != 0) {
+            return rc;
+        }
+    }
+    return mk_ipc_call(g_ep, msg);
+}
+
+/* Generated from block.ipc: block_ipc_attach/read/write/flush/capacity. */
+#include "block_ipc_client.generated.h"
+
 static int block_attach(void) {
     if (g_attached) {
         return 0;
@@ -73,22 +91,12 @@ static int block_attach(void) {
         }
         g_shm_token = (unsigned int)token;
     }
-
-    mk_msg_t msg;
-    memset(&msg, 0, sizeof(msg));
-    msg.label = BLOCK_IPC_LABEL;
-    msg.words[0] = BLOCK_OP_ATTACH;
-    msg.words[4] = BLOCK_IPC_MAGIC;
-    msg.words[5] = BLOCK_IPC_VERSION;
-    msg.cap = g_shm_token;
-    long call = mk_ipc_call(g_ep, &msg);
-    if (call < 0) {
-        return (int)call;
+    long capacity = block_ipc_attach(BLOCK_IPC_MAGIC, BLOCK_IPC_VERSION,
+                                     g_shm_token);
+    if (capacity <= 0) {
+        return capacity < 0 ? (int)capacity : BLOCK_IPC_INVALID;
     }
-    if (msg.code != BLOCK_IPC_OK) {
-        return (int)msg.code;
-    }
-    g_capacity = msg.words[4];
+    g_capacity = (unsigned long)capacity;
     g_attached = 1;
     return 0;
 }
@@ -106,51 +114,40 @@ static int block_wait_service(void) {
         }
         mk_sleep(10);
     }
-    if (rc != 0) {
-    }
     return rc;
 }
 
-static int block_request(unsigned long op, unsigned long long lba,
-                         unsigned long count, int retried) {
-    if (!g_attached) {
-        int rc = block_wait_service();
-        if (rc != 0) {
-            return rc;
-        }
-    }
-
-    mk_msg_t msg;
-    memset(&msg, 0, sizeof(msg));
-    msg.label = BLOCK_IPC_LABEL;
-    msg.words[0] = op;
-    msg.words[1] = (unsigned long)lba;
-    msg.words[2] = count;
-    long rc = mk_ipc_call(g_ep, &msg);
-    if (rc < 0) {
-        g_attached = 0;
-        if (!retried) {
-            int arc = block_wait_service();
-            if (arc == 0) {
-                return block_request(op, lba, count, 1);
-            }
-        }
-        return (int)rc;
-    }
-    if (msg.code == BLOCK_IPC_NO_CLIENT && !retried) {
+static int block_io_retry_read(unsigned long lba, unsigned int count) {
+    long rc = block_ipc_read(lba, count);
+    if (rc != 0) {
         g_attached = 0;
         int arc = block_wait_service();
         if (arc == 0) {
-            return block_request(op, lba, count, 1);
+            rc = block_ipc_read(lba, count);
+        }
+        if (rc != 0) {
+            return (int)rc;
         }
     }
-    if (msg.code != BLOCK_IPC_OK) {
-        g_attached = 0;
-    }
-    return (int)msg.code;
+    return 0;
 }
 
-int block_init(void) {
+static int block_io_retry_write(unsigned long lba, unsigned int count) {
+    long rc = block_ipc_write(lba, count);
+    if (rc != 0) {
+        g_attached = 0;
+        int arc = block_wait_service();
+        if (arc == 0) {
+            rc = block_ipc_write(lba, count);
+        }
+        if (rc != 0) {
+            return (int)rc;
+        }
+    }
+    return 0;
+}
+
+OA_BLOCK_WEAK int block_init(void) {
     if (g_ready) {
         return 0;
     }
@@ -162,15 +159,15 @@ int block_init(void) {
     return 0;
 }
 
-unsigned long long block_capacity(void) {
+OA_BLOCK_WEAK unsigned long long block_capacity(void) {
     if (!g_ready && block_init() != 0) {
         return 0;
     }
     return g_capacity;
 }
 
-int block_read(unsigned long long lba, unsigned int count,
-               unsigned char *buf) {
+OA_BLOCK_WEAK int block_read(unsigned long long lba, unsigned int count,
+                             unsigned char *buf) {
     if (!buf || count == 0) {
         return BLOCK_IPC_INVALID;
     }
@@ -186,7 +183,7 @@ int block_read(unsigned long long lba, unsigned int count,
         if (chunk > BLOCK_IPC_MAX_SECTORS) {
             chunk = (unsigned int)BLOCK_IPC_MAX_SECTORS;
         }
-        int rc = block_request(BLOCK_OP_READ, lba + done, chunk, 0);
+        int rc = block_io_retry_read((unsigned long)(lba + done), chunk);
         if (rc != 0) {
             return rc;
         }
@@ -197,8 +194,8 @@ int block_read(unsigned long long lba, unsigned int count,
     return 0;
 }
 
-int block_write(unsigned long long lba, unsigned int count,
-                const unsigned char *buf) {
+OA_BLOCK_WEAK int block_write(unsigned long long lba, unsigned int count,
+                              const unsigned char *buf) {
     if (!buf || count == 0) {
         return BLOCK_IPC_INVALID;
     }
@@ -216,7 +213,7 @@ int block_write(unsigned long long lba, unsigned int count,
         }
         memcpy(g_page, buf + (unsigned long)done * BLOCK_SECTOR_SIZE,
                (unsigned long)chunk * BLOCK_SECTOR_SIZE);
-        int rc = block_request(BLOCK_OP_WRITE, lba + done, chunk, 0);
+        int rc = block_io_retry_write((unsigned long)(lba + done), chunk);
         if (rc != 0) {
             return rc;
         }
@@ -225,9 +222,20 @@ int block_write(unsigned long long lba, unsigned int count,
     return 0;
 }
 
-int block_flush(void) {
+OA_BLOCK_WEAK int block_flush(void) {
     if (!g_ready && block_init() != 0) {
         return BLOCK_IPC_NO_DEVICE;
     }
-    return block_request(BLOCK_OP_FLUSH, 0, 0, 0);
+    long rc = block_ipc_flush();
+    if (rc != 0) {
+        g_attached = 0;
+        int arc = block_wait_service();
+        if (arc == 0) {
+            rc = block_ipc_flush();
+        }
+        if (rc != 0) {
+            return (int)rc;
+        }
+    }
+    return 0;
 }

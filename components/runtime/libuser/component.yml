@@ -9,14 +9,14 @@ id: libuser
 role: runtime
 version: 0.1.0
 status: experimental
-description: "用户态 C 库：core + syscall/IPC/direct backend；family 的 build.user_backend 选择实现，应用只 include libuser.h。"
+description: "用户态 C 库：core + syscall/IPC/direct backend；family 的 build.user_backend 选择实现，应用只 include libuser.h。IPC backend 提供 fs.v1 和 block.v1 客户端 stub（block.v1 为 weak，可被直接链接的 virtio-blk 强符号覆盖）。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
 targets: [qemu, metal]
 toolchains: [aarch64-none-elf, native]
 
-provides: []
+provides: [block.v1]
 requires: []
 
 architectures: [arm64, x86_64]
@@ -68,6 +68,7 @@ implementations:
     sources:
       - backend/ipc/src/ipc.c
       - backend/ipc/src/fs.c
+      - backend/ipc/src/block.c
       - backend/ipc/src/service.c
       - backend/ipc/src/generic.c
     description: EL0 IPC backend（microkernel）
@@ -80,6 +81,7 @@ implementations:
         - ../../services/syscall-mk/include
         - ../../runtime/iface/include
         - ../../runtime/service-core/include
+        - ../../drivers/virtio-blk/include
 
   direct:
     source: src/libuser.c

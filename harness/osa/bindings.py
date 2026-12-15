@@ -49,7 +49,8 @@ SCALAR_TYPES = (
 )
 STRING_TYPES = ("string", "str")
 BUFFER_TYPES = ("bytes",)
-ALL_TYPES = SCALAR_TYPES + STRING_TYPES + BUFFER_TYPES
+CAP_TYPES = ("cap",)
+ALL_TYPES = SCALAR_TYPES + STRING_TYPES + BUFFER_TYPES + CAP_TYPES
 
 IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
@@ -164,6 +165,16 @@ def _validate_operation(doc: dict, op: dict) -> None:
         if name in arg_names:
             raise BindingError(f"operation {op_name} duplicate arg {name}")
         arg_names.add(name)
+        if kind in CAP_TYPES:
+            if binding != "ipc":
+                raise BindingError(
+                    f"{binding} operation {op_name} arg {name}: cap is reserved"
+                )
+            if "word" in arg:
+                raise BindingError(
+                    f"operation {op_name} arg {name}: cap does not use a word"
+                )
+            continue
         word = _word(arg.get("word"), f"operation {op_name} arg {name}")
         if word in seen_words:
             raise BindingError(
@@ -206,6 +217,10 @@ def _validate_operation(doc: dict, op: dict) -> None:
         if not isinstance(result, dict):
             raise BindingError(f"operation {op_name} result must be a mapping")
         kind = result.get("type", "i32")
+        if kind in CAP_TYPES:
+            raise BindingError(
+                f"operation {op_name} result has type {kind}"
+            )
         if kind != "void" and kind not in ALL_TYPES:
             raise BindingError(
                 f"operation {op_name} result has type {kind}"
@@ -404,8 +419,11 @@ def _encode_args(doc: dict, op: dict, indent: str = "    ") -> list[str]:
     lines = []
     for arg in op.get("args") or []:
         kind = arg["type"]
-        word = int(arg["word"])
         name = arg["name"]
+        if kind in CAP_TYPES:
+            lines.append(f"{indent}msg->cap = (unsigned int)({name});")
+            continue
+        word = int(arg["word"])
         if kind in STRING_TYPES:
             lines.append(
                 f"{indent}{prefix}_put_string(msg, {word}, {name}, "
@@ -449,7 +467,7 @@ def _validate_client(doc: dict, op: dict) -> None:
     policy = doc.get("policy")
     if not isinstance(policy, dict):
         raise BindingError(f"operation {op['name']} client needs policy")
-    for key in ("transport", "normalize", "invalid"):
+    for key in ("transport", "invalid"):
         if not policy.get(key):
             raise BindingError(f"policy missing {key}")
     wire = {arg["name"]: arg for arg in op.get("args") or []}
@@ -472,6 +490,10 @@ def _validate_client(doc: dict, op: dict) -> None:
         if path.get("arg") not in wire:
             raise BindingError(
                 f"operation {op['name']} client path arg unknown"
+            )
+        if not policy.get("normalize"):
+            raise BindingError(
+                f"operation {op['name']} client path needs policy normalize"
             )
         if path.get("fits", True) and not policy.get("fits"):
             raise BindingError(

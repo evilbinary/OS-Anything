@@ -223,7 +223,7 @@ OS-Anything/
 │  ├─ boot/                 # boot-uefi / multiboot / uboot / opensbi / stm32 / arm64-virt
 │  ├─ runtime/              # runtime-c / loader-elf / cap / runtime-core / runtime-user / runtime-kernel / service-core / libuser / context-x86 / context-arm64 / ...
 │  ├─ core/                 # sched / paging（C + Rust，可教学）
-│  ├─ services/             # init-contract / console-contract / vfs / net / ai / syscall-posix / syscall-mk / block-client / block-service / ... 共 31 个
+│  ├─ services/             # init-contract / console-contract / vfs / net / ai / syscall-posix / syscall-mk / block / ... 共 30 个
 │  ├─ drivers/              # virtio-* / nvme / ahci / e1000 / gic-v2 / uart-pl011 / ... 共 22 个
 │  ├─ user/                 # sh / args / echo / cat / forktest / sleep / xiaoai / vfs-demo / worker / hello / shell / ... 共 18 个
 │  ├─ system/               # console / clock / init / service / vfs / block 共 6 个
@@ -235,7 +235,7 @@ OS-Anything/
 │  ├─ stm32f407/            # baremetal + stm32
 │  ├─ raspi5-qemu/          # baremetal arm64 + POSIX shell + timer + context
 │  ├─ raspi5-microkernel/   # 微内核 arm64：EL0 console/clock/init IPC
-│  ├─ raspi5-microkernel-userdrivers/ # 微内核 arm64：独立 EL0 block 服务 + services/block-client
+│  ├─ raspi5-microkernel-userdrivers/ # 微内核 arm64：独立 EL0 block 服务 + libuser block.v1 客户端
 │  ├─ xiaoai-lx04/          # 小爱触屏音箱 LX04 风格：QEMU virt + 语音助手 demo
 │  └─ rk3568-z96a/          # RK3568 Z96A 真机最小 bring-up：UART + GICv3 + timer
 ├─ harness/

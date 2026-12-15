@@ -44,6 +44,37 @@ class BindingTests(unittest.TestCase):
         text = bindings.generate_client(doc)
         self.assertEqual(target.read_text(encoding="utf-8"), text)
 
+    def test_block_dispatch_is_generated(self) -> None:
+        spec = ROOT / "system/shared/bindings/block.ipc.yml"
+        target = ROOT / "components/services/block/src/block_ipc_dispatch.generated.h"
+        doc = bindings.load_binding(spec)
+        text = bindings.generate_dispatch(doc)
+        self.assertEqual(target.read_text(encoding="utf-8"), text)
+
+    def test_block_wire_is_generated(self) -> None:
+        spec = ROOT / "system/shared/bindings/block.ipc.yml"
+        target = (
+            ROOT
+            / "components/runtime/libuser/backend/ipc/include/"
+            "block_ipc_wire.generated.h"
+        )
+        doc = bindings.load_binding(spec)
+        text = bindings.generate_codec(doc)
+        self.assertEqual(target.read_text(encoding="utf-8"), text)
+        self.assertIn("msg->cap = (unsigned int)(cap);", text)
+
+    def test_block_client_is_generated(self) -> None:
+        spec = ROOT / "system/shared/bindings/block.ipc.yml"
+        target = (
+            ROOT
+            / "components/runtime/libuser/backend/ipc/include/"
+            "block_ipc_client.generated.h"
+        )
+        doc = bindings.load_binding(spec)
+        text = bindings.generate_client(doc)
+        self.assertEqual(target.read_text(encoding="utf-8"), text)
+        self.assertIn("block_ipc_encode_attach(&msg, magic, version, cap)", text)
+
     def test_all_bindings_load(self) -> None:
         for path in sorted((ROOT / "system/shared/bindings").glob("*.yml")):
             with self.subTest(path=path.name):

@@ -83,8 +83,8 @@ endpoint 属于哪个进程、怎么 grant。
 
 规则：`components/services/` 只放接口/可链接核心实现，不放 `main.c`；
 进程入口 `main.c` 放在 `components/system/`（EL0 系统服务）或
-`components/user/`（普通用户程序）。类似 `services/block-client` +
-`services/block-service` 放接口与核心，`system/block/src/main.c` 放入口。
+`components/user/`（普通用户程序）。类似 `libuser/backend/ipc` 放 block.v1 客户端、
+`services/block` 放服务核心、`system/block/src/main.c` 放入口。
 
 组件契约：
 

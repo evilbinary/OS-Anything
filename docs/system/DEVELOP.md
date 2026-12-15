@@ -45,7 +45,7 @@ system.yml
 ```text
 components/
   runtime/<id>/       # 可链接库：runtime-core、service-core
-  services/<id>/      # 接口/可链接库：vfs、oafs、block-client、block-service；只提供接口和实现，不放 main.c
+  services/<id>/      # 接口/可链接库：vfs、oafs、block；只提供接口和实现，不放 main.c
   drivers/<id>/       # 驱动：virtio-blk、sdhci-rk3568；不放 main.c
   system/<id>/        # EL0 系统服务入口：main.c + IPC 循环（vfs、console、clock、block）
   user/<id>/          # 普通用户程序入口：main.c（shell、init、hello）
@@ -53,8 +53,8 @@ components/
 
 > 规则：`components/services/` 只提供接口/可链接实现，**不放 `main.c`**。
 > 进程入口 `main.c` 放 `components/system/`（系统服务进程）或
-> `components/user/`（普通用户程序）。`services/block-client` 是 `block.v1` 客户端，
-> `services/block-service` 是服务核心，`system/block/src/main.c` 是 EL0 进程入口。
+> `components/user/`（普通用户程序）。`runtime/libuser/backend/ipc` 提供 `block.v1`
+> IPC 客户端，`services/block` 是服务核心，`system/block/src/main.c` 是 EL0 进程入口。
 
 一个 system 组件的最小目录：
 
@@ -148,7 +148,7 @@ requires: [mk.syscall.v1] # 我依赖哪些接口
 | 形态 | role 建议 | 入口 | 例子 |
 |---|---|---|---|
 | EL0 服务进程 | `app` | `main()` + IPC 循环 | `system/vfs`、`system/console`、`system/block` |
-| 可链接库 | `service` / `runtime` | 无 `main()` | `services/vfs`、`services/block-client`、`services/block-service`、`service-core` |
+| 可链接库 | `service` / `runtime` | 无 `main()` | `services/vfs`、`services/block`、`runtime/libuser`、`service-core` |
 | 内核驱动 | `driver` | 无 `main()`，由内核调用 | `virtio-blk` |
 
 规则：**`components/services/` 只放接口契约和可链接实现，不放 `main.c`**；

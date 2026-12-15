@@ -2,7 +2,7 @@
 
 在 `raspi5-qemu` 平台上运行的最小 ARM64 微内核。它和 `raspi5-qemu` 共用平台、UART、GICv2、timer 和 QEMU virt 启动链，但 family 是 `microkernel`，控制台/时钟/init/vfs/shell 都在 EL0。QEMU 以 `-smp 2` 启动：console/clock/init/vfs 在 CPU0，worker/shell pin 在 CPU1，跨核 IPC 通过共享端点完成。
 
-> 用户态驱动变体见 `profiles/raspi5-microkernel-userdrivers/`：VFS 不再内嵌 virtio-blk，而是通过 `services/block-client` 的 `block.v1` IPC 客户端访问独立 EL0 `block` 服务（进程入口在 `system/block`）。
+> 用户态驱动变体见 `profiles/raspi5-microkernel-userdrivers/`：VFS 不再内嵌 virtio-blk，而是通过 `libuser` IPC backend 的 weak `block.v1` 客户端访问独立 EL0 `block` 服务（核心在 `services/block`，进程入口在 `system/block`）。
 
 ## 跑起来
 

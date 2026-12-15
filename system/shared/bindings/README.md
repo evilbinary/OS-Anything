@@ -20,6 +20,12 @@ Current scope:
   - `components/system/vfs/src/fs_ipc_dispatch.generated.h`
   - `components/runtime/libuser/backend/ipc/include/fs_ipc_wire.generated.h`
   - `components/runtime/libuser/backend/ipc/include/fs_ipc_client.generated.h`
+- `block.ipc.yml` is the wire source of truth for `block.v1` IPC:
+  - `components/services/block/src/block_ipc_dispatch.generated.h`
+  - `components/runtime/libuser/backend/ipc/include/block_ipc_wire.generated.h`
+  - `components/runtime/libuser/backend/ipc/include/block_ipc_client.generated.h`
+  - `cap` argument type maps to `msg->cap`; block.c keeps the stateful
+    SHM/attach/retry transport and the generated client covers request words/cap.
 - Client policy annotations:
   - `transport` — function that performs one IPC call (`fs_call`).
   - `normalize` / `path_size` / `fits` — path normalization and capacity check.

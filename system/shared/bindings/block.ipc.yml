@@ -1,0 +1,86 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-15
+#
+# block.v1 IPC binding declaration.
+#
+# Wire source of truth for:
+#   --kind codec     block_ipc_wire.generated.h      (request encoders)
+#   --kind client    block_ipc_client.generated.h    (IPC client stubs)
+#   --kind dispatch  block_ipc_dispatch.generated.h  (server opcode table)
+#
+# Data transfer uses a 4 KiB SHM page (BLOCK_IPC_SHM_VA), so the generated
+# client only marshals request words/cap; block.c keeps the SHM/attach/retry
+# transport in hand-written wrappers.
+
+apiVersion: osa/v0
+kind: Binding
+id: block.ipc
+interface: block.v1
+binding: ipc
+language: c
+toolchain: c
+endpoint: MK_EP_BLOCK
+prefix: block_ipc
+dispatch_type: block_ipc_op_t
+dispatch_symbol: g_block_ipc_dispatch
+dispatch_count: BLOCK_IPC_DISPATCH_COUNT
+include: [mk.h]
+policy:
+  wire_header: block_ipc_wire.generated.h
+  transport: block_call
+  invalid: BLOCK_IPC_INVALID
+operations:
+  - name: attach
+    op: BLOCK_IPC_OP_ATTACH
+    handler: op_attach
+    args:
+      - { name: magic, type: u32, word: 0, c_type: unsigned long }
+      - { name: version, type: u32, word: 1, c_type: unsigned long }
+      - { name: cap, type: cap, c_type: unsigned int }
+    result: { type: u64, word: 4 }
+    client:
+      name: block_ipc_attach
+      params: [magic, version, cap]
+      result: { kind: word, word: 4 }
+
+  - name: capacity
+    op: BLOCK_IPC_OP_CAPACITY
+    handler: op_capacity
+    result: { type: u64, word: 1 }
+    client:
+      name: block_ipc_capacity
+      result: { kind: word, word: 1 }
+
+  - name: read
+    op: BLOCK_IPC_OP_READ
+    handler: op_read
+    args:
+      - { name: lba, type: u64, word: 0, c_type: unsigned long }
+      - { name: count, type: u32, word: 1, c_type: unsigned int }
+    result: { type: i32, word: 0 }
+    client:
+      name: block_ipc_read
+      params: [lba, count]
+      result: { kind: status }
+
+  - name: write
+    op: BLOCK_IPC_OP_WRITE
+    handler: op_write
+    args:
+      - { name: lba, type: u64, word: 0, c_type: unsigned long }
+      - { name: count, type: u32, word: 1, c_type: unsigned int }
+    result: { type: i32, word: 0 }
+    client:
+      name: block_ipc_write
+      params: [lba, count]
+      result: { kind: status }
+
+  - name: flush
+    op: BLOCK_IPC_OP_FLUSH
+    handler: op_flush
+    result: { type: i32, word: 0 }
+    client:
+      name: block_ipc_flush
+      result: { kind: status }
