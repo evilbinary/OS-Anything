@@ -1,80 +1,168 @@
 # OS-Anything
 # Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
-# Date: 2026-12-13
+# Date: 2026-12-15
 
 apiVersion: osa/v0
 kind: Interface
 id: cap.v1
 version: 1.0.0
 status: draft
-summary: 能力句柄 ABI。oa_iface_t 统一描述 runtime/service/device cap 的 id、ops、ctx、binding 和 rights。
+summary: 内核安全能力表：按 pid/type/object 维护 rights、parent token、派生和递归撤销；IPC/IRQ/SHM 共用同一棵 token 树。
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
 types:
-  iface:
-    kind: struct
-    fields:
-      - { name: id, type: u32 }
-      - { name: version, type: u32 }
-      - { name: kind, type: u32 }
-      - { name: binding, type: u32 }
-      - { name: ops, type: "const void *" }
-      - { name: ctx, type: "void *" }
-      - { name: rights, type: u64 }
   cap_kind:
     kind: enum
-    values: [runtime, service, device, security]
-  binding:
-    kind: enum
-    values: [direct, ipc, syscall, rpc, wasm]
+    values: [endpoint, irq, shm, device]
+  cap_entry:
+    kind: struct
+    fields:
+      - { name: used, type: i32 }
+      - { name: token, type: u32 }
+      - { name: pid, type: i32 }
+      - { name: kind, type: u32 }
+      - { name: object, type: u32 }
+      - { name: rights, type: u32 }
+      - { name: parent, type: u32 }
+      - { name: revoked, type: i32 }
+      - { name: base, type: i32 }
 
 methods:
-  - name: cap_init
-    summary: 初始化一个 cap 句柄；ops 必须是本地可调用的能力表。
+  - name: cap_table_init
+    summary: 清空内核安全 cap 表和 token 计数器。
+    inputs: []
+    output: void
+    side_effects: none
+
+  - name: cap_grant_base
+    summary: 发放基础 cap（启动期 bootstrap 或对象所有者根 cap）。
     inputs:
-      - { name: cap, type: "oa_iface_t *" }
-      - { name: id, type: u32 }
-      - { name: version, type: u32 }
+      - { name: pid, type: i32 }
       - { name: kind, type: u32 }
-      - { name: binding, type: u32 }
-      - { name: ops, type: "const void *" }
-      - { name: ctx, type: "void *" }
-      - { name: rights, type: u64 }
-    output: status
+      - { name: object, type: u32 }
+      - { name: rights, type: u32 }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_ENOMEM]
+
+  - name: cap_grant
+    summary: 给进程发放一个对象 cap；parent=0 为非基础 token，非 0 为派生/委托子 cap。
+    inputs:
+      - { name: pid, type: i32 }
+      - { name: kind, type: u32 }
+      - { name: object, type: u32 }
+      - { name: rights, type: u32 }
+      - { name: parent, type: u32 }
+    output: i32
+    side_effects: none
+    invariants:
+      - 返回 > 0 的全局 token；失败返回负错误码
+      - rights 不能为 0
+    errors: [OA_EINVAL, OA_ENOMEM]
+
+  - name: cap_derive
+    summary: 从同 pid 的父 token 派生更窄 rights 的子 token。
+    inputs:
+      - { name: pid, type: i32 }
+      - { name: parent, type: u32 }
+      - { name: rights, type: u32 }
+    output: i32
+    side_effects: none
+    errors: [OA_EPERM]
+
+  - name: cap_revoke_token
+    summary: 撤销单个 token，并递归撤销所有子 token。
+    inputs:
+      - { name: pid, type: i32 }
+      - { name: token, type: u32 }
+    output: i32
+    side_effects: none
     errors: [OA_EINVAL]
 
-  - name: cap_valid
-    summary: 判断 cap 是否可用；只检查本地句柄字段，不访问 provider。
+  - name: cap_revoke
+    summary: 撤销指定 pid 对某个 kind/object 的全部 cap，并在需要时递归子 cap。
     inputs:
-      - { name: cap, type: "const oa_iface_t *" }
+      - { name: pid, type: i32 }
+      - { name: kind, type: u32 }
+      - { name: object, type: u32 }
+    output: i32
+    side_effects: none
+
+  - name: cap_revoke_object
+    summary: 撤销所有进程对某个 kind/object 的 cap；用于 endpoint 停止、SHM 销毁。
+    inputs:
+      - { name: kind, type: u32 }
+      - { name: object, type: u32 }
+    output: i32
+    side_effects: none
+
+  - name: cap_release
+    summary: 进程退出时释放其全部 cap，并递归失效其后代。
+    inputs:
+      - { name: pid, type: i32 }
+    output: i32
+    side_effects: none
+
+  - name: cap_lookup
+    summary: 校验 pid/kind/object/token 并返回 rights；token=0 时只查找基础 cap。
+    inputs:
+      - { name: pid, type: i32 }
+      - { name: kind, type: u32 }
+      - { name: object, type: u32 }
+      - { name: token, type: u32 }
+      - { name: rights, type: "u32 *" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: cap_lookup_root
+    summary: 只查找基础 cap（base=1）。
+    inputs:
+      - { name: pid, type: i32 }
+      - { name: kind, type: u32 }
+      - { name: object, type: u32 }
+      - { name: rights, type: "u32 *" }
+    output: i32
+    side_effects: none
+
+  - name: cap_rights_any
+    summary: 汇总进程对某对象所有有效 cap 的 rights；供无显式 token 的 IRQ/SHM 路径使用。
+    inputs:
+      - { name: pid, type: i32 }
+      - { name: kind, type: u32 }
+      - { name: object, type: u32 }
+    output: u32
+    side_effects: none
+
+  - name: cap_token_any
+    summary: 返回进程对某对象的一个有效 cap token，用作委托时的 parent。
+    inputs:
+      - { name: pid, type: i32 }
+      - { name: kind, type: u32 }
+      - { name: object, type: u32 }
+    output: u32
+    side_effects: none
+
+  - name: cap_root_token
+    summary: 返回进程对某对象的基础 cap token；不存在返回 0。
+    inputs:
+      - { name: pid, type: i32 }
+      - { name: kind, type: u32 }
+      - { name: object, type: u32 }
+    output: u32
+    side_effects: none
+
+  - name: cap_has
+    summary: 判断进程是否持有某对象的基础 cap。
+    inputs:
+      - { name: pid, type: i32 }
+      - { name: kind, type: u32 }
+      - { name: object, type: u32 }
     output: bool
     side_effects: none
 
-  - name: cap_check_rights
-    summary: 检查 cap 是否包含请求的 rights。
-    inputs:
-      - { name: cap, type: "const oa_iface_t *" }
-      - { name: rights, type: u64 }
-    output: status
-    errors: [OA_EINVAL, OA_EPERM]
-
-  - name: cap_derive
-    summary: 从 parent 派生一个 rights 更窄的 cap；需要 parent 持有 GRANT，派生只复制本地句柄，不复制 provider 对象。
-    inputs:
-      - { name: parent, type: "const oa_iface_t *" }
-      - { name: rights, type: u64 }
-      - { name: out, type: "oa_iface_t *" }
-    output: status
-    errors: [OA_EINVAL, OA_EPERM]
-
-  - name: cap_drop
-    summary: 丢弃本地 cap 句柄；不负责释放 provider 对象。
-    inputs:
-      - { name: cap, type: "oa_iface_t *" }
-    output: void
-
 compatibility:
   abi: function-call
-  languages: [c, rust, cpp, zig]
+  languages: [c]

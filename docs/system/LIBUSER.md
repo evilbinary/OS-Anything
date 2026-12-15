@@ -264,7 +264,7 @@ void oa_make_path(char *out, unsigned long size, const char *name);
 
 ```c
 #include "libuser_service.h"
-#include "cap.h"
+#include "iface.h"
 
 int oa_service_open(const char *interface_id, int min_version,
                     oa_u64_t rights, oa_iface_t *out);

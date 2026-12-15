@@ -97,6 +97,49 @@ long mk_ipc_call(int ep, mk_msg_t *msg) {
     return ipc_call_sys(ep, msg);
 }
 
+long mk_ipc_send(int ep, mk_msg_t *msg) {
+    if (msg && ep > 0 && ep < 16 && g_ep_caps[ep] != 0) {
+        msg->reserved = g_ep_caps[ep];
+    }
+    return mk_syscall6(MK_SYS_IPC_SEND, ep, (long)msg, 0, 0, 0, 0);
+}
+
+long mk_irq_attach(unsigned int irq, unsigned long event_bit) {
+    return mk_syscall6(MK_SYS_IRQ_ATTACH, (long)irq, (long)event_bit,
+                       0, 0, 0, 0);
+}
+
+long mk_irq_detach(unsigned int irq) {
+    return mk_syscall6(MK_SYS_IRQ_DETACH, (long)irq, 0, 0, 0, 0, 0);
+}
+
+long mk_shm_create(unsigned long size, unsigned int rights) {
+    return mk_syscall6(MK_SYS_SHM_CREATE, (long)size, (long)rights,
+                       0, 0, 0, 0);
+}
+
+long mk_shm_grant(int target_pid, long id, unsigned int rights) {
+    return mk_syscall6(MK_SYS_SHM_GRANT, (long)target_pid, id,
+                       (long)rights, 0, 0, 0);
+}
+
+long mk_shm_map(long id, unsigned long va, unsigned int prot) {
+    return mk_syscall6(MK_SYS_SHM_MAP, id, (long)va, (long)prot,
+                       0, 0, 0);
+}
+
+long mk_shm_unmap(long id, unsigned long va) {
+    return mk_syscall6(MK_SYS_SHM_UNMAP, id, (long)va, 0, 0, 0, 0);
+}
+
+long mk_shm_revoke(long id) {
+    return mk_syscall6(MK_SYS_SHM_REVOKE, id, 0, 0, 0, 0, 0);
+}
+
+long mk_shm_destroy(long id) {
+    return mk_syscall6(MK_SYS_SHM_DESTROY, id, 0, 0, 0, 0, 0);
+}
+
 long mk_ipc_recv(int ep, mk_msg_t *msg) {
     return mk_syscall6(MK_SYS_IPC_RECV, ep, (long)msg, 0, 0, 0, 0);
 }

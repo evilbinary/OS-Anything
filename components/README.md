@@ -13,7 +13,7 @@
 components/
 ├─ kernel/             # kernel
 ├─ boot/               # boot-uefi / boot-multiboot / boot-uboot / boot-opensbi
-├─ runtime/            # runtime-c / cap / runtime-core / libuser
+├─ runtime/            # runtime-c / iface / runtime-core / libuser
 ├─ core/               # sched / sched-rust / paging / paging-rust
 ├─ services/           # init-contract / console-contract / vfs / net / ai / ...
 ├─ drivers/            # virtio-* / nvme / ahci / e1000 / ...
@@ -84,8 +84,9 @@ teaching:
 | `gpio-stm32` | `gpio.v1` | 否 | `role: driver`，GPIOA |
 | `runtime-c` | `runtime.c.v1` | 否 | `role: runtime`，freestanding C runtime |
 | `loader-elf` | `loader.v1` | 否 | `role: runtime`，ELF64 PT_LOAD |
-| `cap` | `cap.v1` | 否 | `role: runtime`，oa_iface_t 能力句柄与 rights 辅助 |
-| `runtime-core` | `runtime.v1` | 否 | `role: runtime`，runtime cap 注册与 get_cap/count_cap |
+| `iface` | `iface.v1` | 否 | `role: runtime`，本地 oa_iface_t 句柄、valid/drop；不做安全授权 |
+| `cap` | `cap.v1` | 否 | `role: kernel`，统一安全 cap token 表：rights/parent/派生/递归撤销 |
+| `runtime-core` | `runtime.v1` | 否 | `role: runtime`，runtime iface 注册与 get_iface/count_iface |
 | `runtime-user` | - | 是 | `role: runtime`，微内核用户态 arena/sync/time/log/fatal runtime |
 | `runtime-kernel` | - | 否 | `role: runtime`，内核态 pmm/spinlock/timer/serial/process/halt runtime |
 | `timer` | `timer.v1` | 否 | `role: kernel`，tick 核心 |
@@ -132,8 +133,8 @@ teaching:
 
 `role` 区分：
 
-- `runtime`：sched / paging / runtime-c / loader-elf / cap / runtime-core / runtime-user / runtime-kernel / service-core / libuser / context-*；
-- `kernel`：kernel / timer / cpu-arm64 / exception-arm64 / irq / pmm / mmu-arm64 / process / syscall / aspace-arm64 / usercopy；
+- `runtime`：sched / paging / runtime-c / loader-elf / iface / runtime-core / runtime-user / runtime-kernel / service-core / libuser / context-*；
+- `kernel`：kernel / cap / timer / cpu-arm64 / exception-arm64 / irq / pmm / mmu-arm64 / process / syscall / aspace-arm64 / usercopy；
 - `service`：vfs / oafs / fat32 / ext2 / net / ai / syscall-posix / ...；
 - `driver`：gic-v2 / uart-pl011 / timer-arm-generic / virtio-* / ...；
 - `boot`：boot-uefi / multiboot / uboot / opensbi / stm32 / arm64-virt；

@@ -55,6 +55,7 @@ components:
   process: process@0.1.0
   sched: sched@0.1.0
   cap: cap@0.1.0
+  iface: iface@0.1.0
   runtimecore: runtime-core@0.1.0
   runtimekernel: runtime-kernel@0.1.0
   syscall: syscall@0.1.0
@@ -79,4 +80,4 @@ policy:
 build:
   reproducible: true
   embed_all_users: true
-  user_apps: [console, clock, init, { id: vfs, component: system/vfs }, worker, service, hello, leak, rofs, shell]
+  user_apps: [console, clock, init, { id: vfs, component: system/vfs }, worker, service, hello, leak, rofs, shm, shm-peer, shell]

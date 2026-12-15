@@ -1013,11 +1013,11 @@ int vfs_init(void) {
     g_rt = runtime_default();
     g_mem_ops = 0;
     g_mem_ctx = 0;
-    if (g_rt && g_rt->ops && g_rt->ops->get_cap) {
-        oa_iface_t cap;
-        if (g_rt->ops->get_cap(g_rt, OA_CAP_MEM, 0, &cap) == OA_OK) {
-            g_mem_ops = (const oa_mem_ops_t *)cap.ops;
-            g_mem_ctx = cap.ctx;
+    if (g_rt && g_rt->ops && g_rt->ops->get_iface) {
+        oa_iface_t iface;
+        if (g_rt->ops->get_iface(g_rt, OA_IFACE_MEM, 0, &iface) == OA_OK) {
+            g_mem_ops = (const oa_mem_ops_t *)iface.ops;
+            g_mem_ctx = iface.ctx;
         }
     }
 

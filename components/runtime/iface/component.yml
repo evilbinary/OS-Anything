@@ -5,24 +5,24 @@
 
 apiVersion: osa/v0
 kind: Component
-id: cap
+id: iface
 role: runtime
 version: 0.1.0
 status: experimental
-description: "能力句柄库：oa_iface_t、cap kind/binding/rights、valid/check/derive/drop 辅助；不包含 provider 和 IPC。"
+description: "本地接口句柄库：oa_iface_t、kind/binding/rights 元数据、valid/drop 辅助；不提供安全授权、token 或撤销。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
 targets: [host, qemu, metal]
 toolchains: [native, mainstream, aarch64-none-elf, riscv64-none-elf, arm-none-eabi]
 
-provides: [cap.v1]
+provides: [iface.v1]
 requires: []
 
 architectures: [x86_64, arm64, riscv64, arm]
 
 implementations:
   default:
-    source: src/cap.c
-    description: 通用 cap 句柄与 rights 辅助库
+    source: src/iface.c
+    description: 通用本地 iface 句柄辅助库
     unikernel: {}

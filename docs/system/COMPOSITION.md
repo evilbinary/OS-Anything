@@ -17,8 +17,8 @@
 |---|---|
 | Boot/Firmware | 加载内核镜像 |
 | Family Skeleton | boot/trap/MMU/context/timer/SMP |
-| runtime-kernel | kernel 态 runtime cap |
-| runtime-user | user 态 runtime cap |
+| runtime-kernel | kernel 态 runtime iface |
+| runtime-user | user 态 runtime iface |
 | Cap Provider | 提供 runtime/service/device cap |
 | Service | 注册、发现、绑定、生命周期 |
 | Cap Broker | security cap 的 grant/derive/revoke |
@@ -155,7 +155,7 @@ sequenceDiagram
 
 ## 6. 目标模型：cap 获取与转移
 
-### runtime cap
+### runtime iface
 
 ```mermaid
 sequenceDiagram
@@ -163,7 +163,7 @@ sequenceDiagram
     participant C as Component
     participant RT as runtime
 
-    C->>RT: get_cap(OA_CAP_MEM, index)
+    C->>RT: get_iface(OA_IFACE_MEM, index)
     RT->>RT: select cap instance
     RT-->>C: oa_iface_t(ops, ctx, rights)
     C->>C: mem->alloc(ctx, ...)
@@ -330,10 +330,10 @@ flowchart LR
     Shell -->|clock.v1 ipc| Clock
     Init -->|shell_start ipc| Shell
     Init -->|clock ipc| Clock
-    VFS -->|runtime cap| RuntimeU
+    VFS -->|runtime iface| RuntimeU
     Console -->|mmio/irq cap| Kernel
     Clock -->|time cap| RuntimeU
-    Kernel -->|runtime cap| RuntimeK
+    Kernel -->|runtime iface| RuntimeK
     RuntimeK --> Cap
     RuntimeU --> Cap
     SM -.->|lookup/bind| Shell
@@ -380,7 +380,7 @@ family skeleton 提供 boot/trap/MMU/timer/SMP
 已实现：
 
 - `cap` 库：`oa_iface_t`、rights、derive/drop
-- `runtime-core`：静态 cap 表、get_cap/count_cap
+- `runtime-core`：静态 cap 表、get_iface/count_iface
 - `runtime-kernel` / `runtime-user` 实例
 - `service` 注册表：register / lookup / endpoint cap grant
 - `fs.v1` + `vfs` IPC binding

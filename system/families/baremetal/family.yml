@@ -29,6 +29,7 @@ interfaces:
   usercopy: usercopy.v1
   runtime: runtime.v1
   cap: cap.v1
+  iface: iface.v1
   posix: posix.v1
   vfs: vfs.v1
   oafs: oafs.v1

@@ -106,6 +106,11 @@ int main(void) {
     uart_write(online, sizeof(online) - 1);
     mk_service_register("console", 1, MK_EP_CONSOLE);
     uart_rx_enable();
+    long irq = mk_irq_attach(MK_IRQ_UART, MK_EVENT_UART);
+    if (irq < 0) {
+        static const char no_irq[] = "[console] irq attach failed\n";
+        uart_write(no_irq, sizeof(no_irq) - 1);
+    }
     for (;;) {
         unsigned long events = mk_wait(MK_EVENT_IPC | MK_EVENT_UART);
         if (events & MK_EVENT_UART) {

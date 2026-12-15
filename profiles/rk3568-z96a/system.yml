@@ -42,6 +42,7 @@ components:
   mmu: mmu-arm64@0.1.0
   block: sdhci-rk3568@0.1.0
   exception: exception-arm64@0.1.0
+  cap: cap@0.1.0
   irq: irq@0.1.0
   intc: gic-v3@0.1.0
   timer: timer@0.1.0

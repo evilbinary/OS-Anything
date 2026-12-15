@@ -13,6 +13,9 @@
 #include "cpu.h"
 #include "exception.h"
 #include "ipc.h"
+#include "irq.h"
+#include "cap.h"
+#include "pmm.h"
 #include "process.h"
 #include "serial.h"
 #include "string.h"
@@ -27,12 +30,223 @@ extern int task_kill(int pid);
 extern void oa_kernel_idle(void) __attribute__((noreturn));
 extern void oa_kernel_idle_release(oa_aspace_t old_space)
     __attribute__((noreturn));
-extern void oa_kernel_event_rearm(int pid, unsigned long mask);
 extern int oa_kernel_pick_next(int current);
 
 static int g_clock_pid;
-static int g_console_pid;
 static int g_service_pid;
+
+#define MK_SHM_MAX 8
+#define MK_SHM_PAGE 4096
+#define MK_SHM_RIGHTS (MK_SHM_READ | MK_SHM_WRITE)
+
+typedef struct {
+    int used;
+    int owner;
+    void *page;
+    unsigned int maps;
+    int destroy;
+} mk_shm_t;
+
+static mk_shm_t g_shms[MK_SHM_MAX];
+
+static mk_shm_t *shm_lookup(long id) {
+    if (id <= 0 || id > MK_SHM_MAX) {
+        return 0;
+    }
+    mk_shm_t *shm = &g_shms[id - 1];
+    return shm->used ? shm : 0;
+}
+
+static void shm_release_slot(mk_shm_t *shm) {
+    if (!shm || !shm->used) {
+        return;
+    }
+    if (shm->page) {
+        pmm_free(shm->page);
+    }
+    memset(shm, 0, sizeof(*shm));
+}
+
+void shm_release(int pid) {
+    if (pid <= 0) {
+        return;
+    }
+    for (int i = 0; i < MK_SHM_MAX; i++) {
+        mk_shm_t *shm = &g_shms[i];
+        if (!shm->used) {
+            continue;
+        }
+        if (shm->owner == pid) {
+            shm->destroy = 1;
+        }
+        if (shm->destroy && shm->maps == 0) {
+            shm_release_slot(shm);
+        }
+    }
+}
+
+static long sys_shm_create(long size, long rights, long a2, long a3, long a4,
+                           long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = process_current();
+    if (pid <= 0 || size <= 0 || size > MK_SHM_PAGE) {
+        return -22;
+    }
+    unsigned int value = rights ? (unsigned int)rights : MK_SHM_RIGHTS;
+    if ((value & ~MK_SHM_RIGHTS) != 0 || value == 0) {
+        return -22;
+    }
+    for (int i = 0; i < MK_SHM_MAX; i++) {
+        mk_shm_t *shm = &g_shms[i];
+        if (shm->used) {
+            continue;
+        }
+        void *page = pmm_alloc();
+        if (!page) {
+            return -12;
+        }
+        memset(page, 0, MK_SHM_PAGE);
+        memset(shm, 0, sizeof(*shm));
+        int token = cap_grant_base(pid, OA_CAP_OBJ_SHM,
+                                    (unsigned int)(i + 1), value);
+        if (token < 0) {
+            pmm_free(page);
+            return token;
+        }
+        shm->used = 1;
+        shm->owner = pid;
+        shm->page = page;
+        return i + 1;
+    }
+    return -12;
+}
+
+static long sys_shm_grant(long target, long id, long rights, long a3,
+                          long a4, long a5) {
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = process_current();
+    mk_shm_t *shm = shm_lookup(id);
+    if (pid <= 0 || target <= 0 || !shm) {
+        return -22;
+    }
+    unsigned int have = cap_rights_any(pid, OA_CAP_OBJ_SHM,
+                                        (unsigned int)id);
+    unsigned int value = rights ? (unsigned int)rights : have;
+    if (have == 0 || (value & ~have) != 0 || (value & ~MK_SHM_RIGHTS) != 0 ||
+        value == 0) {
+        return -1;
+    }
+    unsigned int parent = cap_token_any(pid, OA_CAP_OBJ_SHM,
+                                         (unsigned int)id);
+    int token = cap_grant((int)target, OA_CAP_OBJ_SHM, (unsigned int)id,
+                           value, parent);
+    return token < 0 ? token : 0;
+}
+
+static long sys_shm_map(long id, long va, long prot, long a3, long a4,
+                        long a5) {
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = process_current();
+    mk_shm_t *shm = shm_lookup(id);
+    if (pid <= 0 || !shm || va <= 0) {
+        return -22;
+    }
+    unsigned int have = cap_rights_any(pid, OA_CAP_OBJ_SHM,
+                                        (unsigned int)id);
+    unsigned int value = (unsigned int)prot;
+    if (have == 0 || (value & MK_SHM_READ) == 0 ||
+        (value & ~MK_SHM_RIGHTS) != 0 || (value & ~have) != 0) {
+        return -1;
+    }
+    oa_aspace_t space = process_aspace(pid);
+    if (!space) {
+        return -22;
+    }
+    int rc = aspace_map_shared(space, (unsigned long)va,
+                               (unsigned long)shm->page, MK_SHM_PAGE,
+                               value);
+    if (rc == 0) {
+        shm->maps++;
+    }
+    return rc;
+}
+
+static long sys_shm_unmap(long id, long va, long a2, long a3, long a4,
+                          long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = process_current();
+    mk_shm_t *shm = shm_lookup(id);
+    if (pid <= 0 || !shm || va <= 0) {
+        return -22;
+    }
+    oa_aspace_t space = process_aspace(pid);
+    if (!space) {
+        return -22;
+    }
+    unsigned long pa = aspace_translate(space, (unsigned long)va);
+    if (pa != (unsigned long)shm->page) {
+        return -22;
+    }
+    int rc = aspace_unmap(space, (unsigned long)va, MK_SHM_PAGE);
+    if (rc == 0 && shm->maps > 0) {
+        shm->maps--;
+    }
+    if (shm->destroy && shm->maps == 0) {
+        shm_release_slot(shm);
+    }
+    return rc;
+}
+
+static long sys_shm_revoke(long id, long a1, long a2, long a3, long a4,
+                           long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = process_current();
+    mk_shm_t *shm = shm_lookup(id);
+    if (pid <= 0 || !shm) {
+        return -22;
+    }
+    if (shm->owner != pid) {
+        return -1;
+    }
+    return cap_revoke_object(OA_CAP_OBJ_SHM, (unsigned int)id);
+}
+
+static long sys_shm_destroy(long id, long a1, long a2, long a3, long a4,
+                            long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = process_current();
+    mk_shm_t *shm = shm_lookup(id);
+    if (pid <= 0 || !shm) {
+        return -22;
+    }
+    if (shm->owner != pid) {
+        return -1;
+    }
+    (void)cap_revoke_object(OA_CAP_OBJ_SHM, (unsigned int)id);
+    shm->destroy = 1;
+    if (shm->maps == 0) {
+        shm_release_slot(shm);
+    }
+    return 0;
+}
 
 void *mk_exit_current(int code) {
     int pid = process_current();
@@ -44,6 +258,8 @@ void *mk_exit_current(int code) {
     serial_putc('\n');
     if (pid > 0) {
         ipc_release(pid);
+        irq_release(pid);
+        shm_release(pid);
         process_exit(pid, code);
     }
     int next = pid > 0 ? oa_kernel_pick_next(pid) : 0;
@@ -154,6 +370,15 @@ static long sys_ipc_call(long ep, long msg_ptr, long a2, long a3, long a4,
     return ipc_call(ep, msg_ptr);
 }
 
+static long sys_ipc_send(long ep, long msg_ptr, long a2, long a3, long a4,
+                         long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    return ipc_send(ep, msg_ptr);
+}
+
 static long sys_ipc_recv(long ep, long msg_ptr, long a2, long a3, long a4,
                          long a5) {
     (void)a2;
@@ -196,9 +421,7 @@ static long sys_wait(long mask, long a1, long a2, long a3, long a4, long a5) {
     if (events != 0) {
         return (long)events;
     }
-    if (pid == g_console_pid && ((unsigned long)mask & MK_EVENT_UART) != 0) {
-        oa_kernel_event_rearm(pid, (unsigned long)mask);
-    }
+    (void)irq_rearm(pid, (unsigned long)mask);
     process_set_wait_mask(pid, (unsigned long)mask);
     process_block(pid, 0);
     int next = oa_kernel_pick_next(pid);
@@ -209,6 +432,32 @@ static long sys_wait(long mask, long a1, long a2, long a3, long a4, long a5) {
         return 0;
     }
     oa_kernel_idle();
+}
+
+static long sys_irq_attach(long irq, long event, long a2, long a3, long a4,
+                           long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    if (irq < 0 || irq >= 1020) {
+        return -22;
+    }
+    return irq_attach(process_current(), (unsigned int)irq,
+                      (unsigned long)event);
+}
+
+static long sys_irq_detach(long irq, long a1, long a2, long a3, long a4,
+                           long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    if (irq < 0 || irq >= 1020) {
+        return -22;
+    }
+    return irq_detach(process_current(), (unsigned int)irq);
 }
 
 static long sys_getcpu(long a0, long a1, long a2, long a3, long a4, long a5) {
@@ -420,12 +669,13 @@ void mk_syscall_set_service(int service_pid) {
 }
 
 int mk_syscall_init(int console_pid, int clock_pid) {
-    g_console_pid = console_pid;
+    (void)console_pid;
     g_clock_pid = clock_pid;
     if (syscall_register(MK_SYS_IPC_RECV, sys_ipc_recv) != 0 ||
         syscall_register(MK_SYS_IPC_TRY_RECV, sys_ipc_try_recv) != 0 ||
         syscall_register(MK_SYS_IPC_REPLY, sys_ipc_reply) != 0 ||
         syscall_register(MK_SYS_IPC_CALL, sys_ipc_call) != 0 ||
+        syscall_register(MK_SYS_IPC_SEND, sys_ipc_send) != 0 ||
         syscall_register(MK_SYS_CLOCK_GET, sys_clock_get) != 0 ||
         syscall_register(MK_SYS_TASK_INFO, sys_task_info) != 0 ||
         syscall_register(MK_SYS_SPAWN, sys_spawn) != 0 ||
@@ -439,6 +689,14 @@ int mk_syscall_init(int console_pid, int clock_pid) {
         syscall_register(MK_SYS_CAP_REVOKE_EP, sys_cap_revoke_ep) != 0 ||
         syscall_register(MK_SYS_CAP_DERIVE, sys_cap_derive) != 0 ||
         syscall_register(MK_SYS_CAP_REVOKE_TOKEN, sys_cap_revoke_token) != 0 ||
+        syscall_register(MK_SYS_IRQ_ATTACH, sys_irq_attach) != 0 ||
+        syscall_register(MK_SYS_IRQ_DETACH, sys_irq_detach) != 0 ||
+        syscall_register(MK_SYS_SHM_CREATE, sys_shm_create) != 0 ||
+        syscall_register(MK_SYS_SHM_GRANT, sys_shm_grant) != 0 ||
+        syscall_register(MK_SYS_SHM_MAP, sys_shm_map) != 0 ||
+        syscall_register(MK_SYS_SHM_UNMAP, sys_shm_unmap) != 0 ||
+        syscall_register(MK_SYS_SHM_REVOKE, sys_shm_revoke) != 0 ||
+        syscall_register(MK_SYS_SHM_DESTROY, sys_shm_destroy) != 0 ||
         syscall_register(MK_SYS_EP_OWNER, sys_ep_owner) != 0 ||
         syscall_register(MK_SYS_YIELD, sys_yield) != 0 ||
         syscall_register(MK_SYS_EXIT, sys_exit) != 0 ||

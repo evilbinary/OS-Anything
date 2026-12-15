@@ -121,6 +121,7 @@ components:
   posix: syscall-posix@0.1.0
   vfs: services/vfs@0.1.0
   cap: cap@0.1.0
+  iface: iface@0.1.0
   runtimecore: runtime-core@0.1.0
   runtimekernel: runtime-kernel@0.1.0
   oafs: oafs@0.1.0

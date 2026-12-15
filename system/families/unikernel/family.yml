@@ -23,7 +23,7 @@ interfaces:
   timer: timer.v1
   context: context.v1
   runtime: runtime.v1
-  cap: cap.v1
+  iface: iface.v1
 
 toolchains: [native, aarch64-none-elf]
 

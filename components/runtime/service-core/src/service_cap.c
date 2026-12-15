@@ -87,7 +87,7 @@ int service_cap_bind(const service_cap_handle_t *handle,
     oa_iface_t tmp = {0};
     tmp.id = SERVICE_CAP_ID;
     tmp.version = (oa_u32_t)handle->version;
-    tmp.kind = OA_CAP_KIND_SERVICE;
+    tmp.kind = OA_IFACE_KIND_SERVICE;
     tmp.binding = (oa_u32_t)handle->binding;
     tmp.rights = (oa_u64_t)handle->rights;
 

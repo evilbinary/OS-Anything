@@ -20,7 +20,7 @@ component
 目标：
 
 - 组件源码不感知内核态/用户态
-- 组件只依赖接口和 runtime cap
+- 组件只依赖接口和 runtime iface
 - 不同内核提供不同的 runtime 实现
 - kernel ↔ component、component ↔ component 有统一规则
 - 保持可验证的兼容矩阵，而不是“理论上全兼容”
@@ -38,9 +38,9 @@ component
 |---|---|
 | component | 组件纯逻辑，不依赖具体内核 |
 | runtime | 组件运行所需的最小环境 |
-| cap | 跨进程能力句柄，包含 id、version、kind、binding、handle、rights |
-| iface | 本地 callable 接口，包含 ops、ctx、rights |
-| runtime cap | runtime 提供的功能能力组，例如 mem/sync/log |
+| cap | 内核安全能力 token：pid/kind/object/rights/parent |
+| iface | 本地 callable 接口，包含 id/version/kind/binding/ops/ctx/rights |
+| runtime iface | runtime 提供的功能能力组，例如 mem/sync/log |
 | service cap | 其他组件提供的接口能力，例如 fs.v1/block.v1 |
 | device cap | 硬件资源能力，例如 mmio/irq/dma |
 | security cap | 权限 capability，例如 read/write/endpoint |
@@ -49,20 +49,17 @@ component
 | family skeleton | boot/trap/MMU/context/timer/SMP/安全模型 |
 | platform adapter | runtime 在某内核/环境下的实现 |
 
-cap 不是安全权限。runtime cap、service cap、device cap、security cap 必须分开建模。
+`iface` 不是安全权限。安全授权只在 `cap.v1` 内核表中建模。
 
 目标类型：
 
 ```text
-oa_cap_t    跨进程 capability handle
+oa_cap_t    内核安全 capability 表项（token/rights/parent）
 oa_iface_t  本地 bound callable interface
 ```
 
-service 返回 `oa_cap_t`；libuser 用 `cap_bind` 在本地构造 `oa_iface_t`。
-runtime 的本地 cap 可以直接返回 `oa_iface_t`，因为它们不跨进程。
-
-微内核安全 capability 的 slot/generation 应作为 `oa_cap_t` 的一种
-`kind=security` 实现，不再与 service cap 使用两个冲突类型。
+service 返回控制平面 handle；libuser 用 `service_cap_bind` 在本地构造 `oa_iface_t`。
+runtime 的本地接口可以直接返回 `oa_iface_t`，因为它们不跨进程。
 
 > 组件启动、cap 获取和调用时序见 `docs/system/COMPOSITION.md`。
 
@@ -76,7 +73,7 @@ runtime 的本地 cap 可以直接返回 `oa_iface_t`，因为它们不跨进程
                 │ runtime handle + cap handles
 ┌───────────────▼─────────────────────────┐
 │                runtime                   │
-│  base ops: get_cap / count_cap            │
+│  base ops: get_iface / count_iface            │
 │  cap[mem] / cap[sync] / cap[time] / ...   │
 └───────────────┬─────────────────────────┘
                 │ 由 family skeleton / platform 实现
@@ -166,9 +163,9 @@ struct oa_runtime_ops {
     oa_u32_t size;
     oa_u32_t abi_version;
 
-    oa_status_t (*get_cap)(oa_runtime_t *rt, oa_u32_t id,
+    oa_status_t (*get_iface)(oa_runtime_t *rt, oa_u32_t id,
                            oa_u32_t index, oa_iface_t *out);
-    oa_u32_t (*count_cap)(oa_runtime_t *rt, oa_u32_t id);
+    oa_u32_t (*count_iface)(oa_runtime_t *rt, oa_u32_t id);
 };
 ```
 
@@ -210,14 +207,14 @@ binding=syscall -> iface.ops = syscall wrapper
 实现位置：
 
 ```text
-system/shared/abi/cap.v1.yml        cap ABI 契约
+system/shared/abi/iface.v1.yml      iface ABI 契约
 system/shared/abi/runtime.v1.yml    runtime ABI 契约
-components/runtime/cap/             cap 句柄库
-  include/cap.h                     oa_iface_t / kind / binding / rights
-  src/cap.c                         valid / check / derive / drop
+components/runtime/iface/           iface 句柄库
+  include/iface.h                   oa_iface_t / kind / binding / rights
+  src/iface.c                       init / valid / drop
 components/runtime/runtime-core/    runtime base 容器
   include/runtime.h                 runtime / cap ops / cap ids
-  src/runtime.c                     get_cap / count_cap / cap table
+  src/runtime.c                     get_iface / count_iface / cap table
 components/runtime/runtime-user/   微内核用户态 runtime
   include/runtime_user.h            初始化入口
   src/runtime_user.c                arena mem / sync / time / log / fatal
@@ -226,9 +223,8 @@ components/runtime/runtime-kernel/ 内核态 runtime
   src/runtime_kernel.c              pmm / spinlock / timer / serial / process / halt
 ```
 
-`oa_iface_t` 是本地可调用接口；`oa_cap_t` 是跨进程 capability handle。
-微内核安全 slot/generation 应作为 `oa_cap_t` 的一种 `kind=security` 实现，
-不再与 service cap 使用两个冲突类型；具体命名待最终确认。
+`oa_iface_t` 是本地可调用接口；`oa_cap_t` 是内核安全 capability 表项。
+两者分层，不合并。
 
 cap 不只能由 runtime 提供。provider 可以是：
 
@@ -246,10 +242,10 @@ cap 不只能由 runtime 提供。provider 可以是：
 cap kind / binding / service cap id：
 
 ```c
-#define OA_CAP_KIND_RUNTIME  1
-#define OA_CAP_KIND_SERVICE  2
-#define OA_CAP_KIND_DEVICE   3
-#define OA_CAP_KIND_SECURITY 4
+#define OA_IFACE_KIND_RUNTIME  1
+#define OA_IFACE_KIND_SERVICE  2
+#define OA_IFACE_KIND_DEVICE   3
+#define OA_IFACE_KIND_SECURITY 4
 
 #define OA_BINDING_DIRECT    1
 #define OA_BINDING_IPC       2
@@ -275,7 +271,7 @@ direct：
 oa_iface_t fs_cap = {
     .id = OA_CAP_SERVICE_FS,
     .version = 1,
-    .kind = OA_CAP_KIND_SERVICE,
+    .kind = OA_IFACE_KIND_SERVICE,
     .binding = OA_BINDING_DIRECT,
     .ops = &g_vfs_direct_ops,
     .ctx = vfs_instance,
@@ -288,7 +284,7 @@ ipc：
 oa_iface_t fs_cap = {
     .id = OA_CAP_SERVICE_FS,
     .version = 1,
-    .kind = OA_CAP_KIND_SERVICE,
+    .kind = OA_IFACE_KIND_SERVICE,
     .binding = OA_BINDING_IPC,
     .ops = &g_vfs_ipc_stub_ops,
     .ctx = (void *)(unsigned long)MK_EP_VFS,
@@ -324,16 +320,16 @@ endpoint handle
 ### 4.4 cap 列表
 
 ```c
-#define OA_CAP_MEM    1
-#define OA_CAP_SYNC   2
-#define OA_CAP_TIME   3
-#define OA_CAP_LOG    4
-#define OA_CAP_SCHED  5
-#define OA_CAP_TASK   6
-#define OA_CAP_FATAL  7
-#define OA_CAP_MMIO   8
-#define OA_CAP_IRQ    9
-#define OA_CAP_DMA    10
+#define OA_IFACE_MEM    1
+#define OA_IFACE_SYNC   2
+#define OA_IFACE_TIME   3
+#define OA_IFACE_LOG    4
+#define OA_IFACE_SCHED  5
+#define OA_IFACE_TASK   6
+#define OA_IFACE_FATAL  7
+#define OA_IFACE_MMIO   8
+#define OA_IFACE_IRQ    9
+#define OA_IFACE_DMA    10
 ```
 
 一个 cap 是一个功能组，不是单个函数。
@@ -409,14 +405,14 @@ typedef struct {
 cap 不只有类型，还有实例：
 
 ```c
-get_cap(rt, OA_CAP_MEM, 0, &heap_cap);
-get_cap(rt, OA_CAP_MEM, 1, &dma_cap);
+get_iface(rt, OA_IFACE_MEM, 0, &heap_cap);
+get_iface(rt, OA_IFACE_MEM, 1, &dma_cap);
 
-get_cap(rt, OA_CAP_LOG, 0, &serial_log);
-get_cap(rt, OA_CAP_LOG, 1, &file_log);
+get_iface(rt, OA_IFACE_LOG, 0, &serial_log);
+get_iface(rt, OA_IFACE_LOG, 1, &file_log);
 ```
 
-`count_cap` 用于枚举。
+`count_iface` 用于枚举。
 
 ### 4.7 错误码
 
@@ -454,7 +450,7 @@ component
 ├─ core            纯逻辑
 ├─ provided        fs.v1 / block.v1 / ...
 ├─ required        fs.v1 / block.v1 / ...
-├─ runtime caps    mem/sync/time/log/...
+├─ runtime ifaces    mem/sync/time/log/...
 └─ binding         direct/ipc/syscall/...
 ```
 
@@ -479,10 +475,10 @@ oa_status_t vfs_create(oa_runtime_t *rt, vfs_t **out) {
     oa_iface_t mem_cap;
     oa_iface_t sync_cap;
 
-    if (rt->ops->get_cap(rt, OA_CAP_MEM, 0, &mem_cap) != OA_OK) {
+    if (rt->ops->get_iface(rt, OA_IFACE_MEM, 0, &mem_cap) != OA_OK) {
         return OA_ENOTSUP;
     }
-    if (rt->ops->get_cap(rt, OA_CAP_SYNC, 0, &sync_cap) != OA_OK) {
+    if (rt->ops->get_iface(rt, OA_IFACE_SYNC, 0, &sync_cap) != OA_OK) {
         return OA_ENOTSUP;
     }
 
@@ -718,16 +714,16 @@ stage 3
 
 ## 11. 安全能力
 
-runtime cap 是功能组，不是权限。
+runtime `iface` 是本地可调用句柄，不是权限。
 
-安全能力使用独立模型：
+安全能力使用独立的内核模型：
 
 ```text
-cap.v1
-  grant
-  derive
-  revoke
-  inspect
+cap.v1（内核安全表）
+  cap_grant / cap_grant_base
+  cap_derive
+  cap_revoke_* / cap_release
+  cap_lookup
 ```
 
 权限检查发生在边界操作：
@@ -790,7 +786,7 @@ user
 5. `task_id/cpu_id` 是否进入 v1？
 6. 是否接受 `size/version` 的 ABI 演进方式？
 7. `mmio/irq/dma` 是否全部拆成独立接口？
-8. runtime cap 与 security cap 的命名边界？
+8. runtime iface 与 security cap 的命名边界？
 9. service-manager 在 microkernel 中是否独立服务？
 10. RTOS 是否需要 `runtime-rtos` 专用 cap 集？
 

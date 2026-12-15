@@ -83,13 +83,13 @@ static int runtime_boot(void) {
 
     oa_iface_t mem;
     memset(&mem, 0, sizeof(mem));
-    mem.id = OA_CAP_MEM;
+    mem.id = OA_IFACE_MEM;
     mem.version = 1;
-    mem.kind = OA_CAP_KIND_RUNTIME;
+    mem.kind = OA_IFACE_KIND_RUNTIME;
     mem.binding = OA_BINDING_DIRECT;
     mem.ops = &g_runtime_mem_ops;
     mem.rights = OA_RIGHT_READ | OA_RIGHT_WRITE;
-    if (runtime_add_cap(&g_runtime, &mem) != OA_OK) {
+    if (runtime_add_iface(&g_runtime, &mem) != OA_OK) {
         return -1;
     }
     return 0;

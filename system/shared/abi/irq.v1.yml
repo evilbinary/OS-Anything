@@ -79,6 +79,68 @@ methods:
     invariants:
       - 必须在 handler 返回后调用
 
+  - name: irq_set_event_hook
+    summary: 注册 IRQ owner 事件回调；IRQ 触发时内核用 pid 和事件位唤醒用户任务。
+    inputs:
+      - { name: fn, type: "int (*)(int, unsigned long)" }
+    output: void
+    side_effects: none
+
+  - name: irq_cap_grant
+    summary: 把一个 IRQ 的独占能力授予进程；只有持有该 cap 的进程可以 attach。
+    inputs:
+      - { name: pid, type: i32 }
+      - { name: irq, type: u32 }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_EBUSY]
+
+  - name: irq_cap_revoke
+    summary: 撤销进程的 IRQ cap；如果已经 attach，同时 mask 并解绑。
+    inputs:
+      - { name: pid, type: i32 }
+      - { name: irq, type: u32 }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_EPERM]
+
+  - name: irq_attach
+    summary: 把已授权的 IRQ 绑定到 owner 的事件位并 enable；触发后自动 mask，等待 rearm。
+    inputs:
+      - { name: pid, type: i32 }
+      - { name: irq, type: u32 }
+      - { name: event_bit, type: "unsigned long" }
+    output: i32
+    side_effects: none
+    invariants:
+      - 只能 attach 自己持有 cap 的 IRQ
+      - 内核 handler 占用的 IRQ 不可 attach
+    errors: [OA_EINVAL, OA_EPERM, OA_EBUSY]
+
+  - name: irq_detach
+    summary: 解绑并 mask 当前进程的 IRQ。
+    inputs:
+      - { name: pid, type: i32 }
+      - { name: irq, type: u32 }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_EPERM]
+
+  - name: irq_rearm
+    summary: 按等待事件掩码重新 enable 该进程已 attach 的 IRQ；阻塞等待前调用。
+    inputs:
+      - { name: pid, type: i32 }
+      - { name: event_mask, type: "unsigned long" }
+    output: i32
+    side_effects: none
+
+  - name: irq_release
+    summary: 进程退出时清理其全部 IRQ cap、绑定并 mask。
+    inputs:
+      - { name: pid, type: i32 }
+    output: void
+    side_effects: none
+
 conformance:
   - irq/register-dispatch
   - irq/enable-disable

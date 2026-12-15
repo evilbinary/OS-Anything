@@ -133,6 +133,23 @@ methods:
       - 映射会同时设置 mmap 保留位
     errors: [OA_EINVAL]
 
+  - name: aspace_map_shared
+    summary: 把已存在的共享物理页映射到用户 mmap 区；unmap/destroy 不释放该页。
+    inputs:
+      - { name: space, type: aspace }
+      - { name: va, type: "unsigned long" }
+      - { name: pa, type: "unsigned long" }
+      - { name: size, type: "unsigned long" }
+      - { name: prot, type: "unsigned long" }
+    output: i32
+    side_effects: none
+    invariants:
+      - va/pa/size 按页对齐
+      - prot 必须包含 READ 且不允许 EXEC
+      - 目标页必须已经映射为空
+      - 解除映射时只清 PTE，不释放共享页
+    errors: [OA_EINVAL, OA_EBUSY]
+
   - name: aspace_map_device
     summary: 把一段 MMIO 物理页映射到用户地址空间，使用 Device-nGnRnE 属性。
     inputs:
@@ -148,7 +165,7 @@ methods:
     errors: [OA_EINVAL, OA_EBUSY]
 
   - name: aspace_unmap
-    summary: 解除一段映射、释放物理页并清除 mmap 保留位。
+    summary: 解除一段映射；私有页释放物理页，共享页只清 PTE，并清除 mmap 保留位。
     inputs:
       - { name: space, type: aspace }
       - { name: va, type: "unsigned long" }

@@ -1,0 +1,70 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: Apache-2.0
+ * Date: 2026-12-15
+ */
+
+#include "mk.h"
+
+#define SHM_VA 0x48700000UL
+#define SHM_MAGIC 0x53484D31UL
+#define SHM_PEER 0x50454552UL
+
+static int wait_peer(volatile unsigned long *page) {
+    for (int i = 0; i < 200000; i++) {
+        if (page[1] == SHM_PEER) {
+            return 0;
+        }
+        mk_yield();
+    }
+    return -1;
+}
+
+int main(void) {
+    long id = mk_shm_create(4096, MK_SHM_READ | MK_SHM_WRITE);
+    if (id <= 0) {
+        mk_console_puts("[shm] create failed\n");
+        mk_exit(1);
+        return 1;
+    }
+    if (mk_shm_map(id, SHM_VA, MK_SHM_READ | MK_SHM_WRITE) < 0) {
+        mk_console_puts("[shm] map failed\n");
+        mk_exit(1);
+        return 1;
+    }
+
+    volatile unsigned long *page = (volatile unsigned long *)SHM_VA;
+    page[0] = SHM_MAGIC;
+    page[1] = 0;
+    page[2] = 0;
+
+    long pid = mk_spawn("shm-peer");
+    if (pid <= 0) {
+        mk_console_puts("[shm] spawn failed\n");
+        (void)mk_shm_unmap(id, SHM_VA);
+        (void)mk_shm_destroy(id);
+        mk_exit(1);
+        return 1;
+    }
+    if (mk_shm_grant((int)pid, id, MK_SHM_READ | MK_SHM_WRITE) < 0) {
+        mk_console_puts("[shm] grant failed\n");
+        (void)mk_shm_unmap(id, SHM_VA);
+        (void)mk_shm_destroy(id);
+        mk_exit(1);
+        return 1;
+    }
+
+    if (wait_peer(page) != 0) {
+        mk_console_puts("[shm] peer timeout\n");
+    } else {
+        mk_console_puts("[shm] peer ok cpu=");
+        mk_print_u(page[2]);
+        mk_console_puts("\n");
+    }
+
+    (void)mk_shm_unmap(id, SHM_VA);
+    (void)mk_shm_destroy(id);
+    mk_exit(0);
+    return 0;
+}

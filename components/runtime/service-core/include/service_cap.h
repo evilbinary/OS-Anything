@@ -13,7 +13,7 @@
 #ifndef OA_SERVICE_CAP_H
 #define OA_SERVICE_CAP_H
 
-#include "cap.h"
+#include "iface.h"
 #include "service_registry.h"
 
 #define SERVICE_CAP_ID 0x1000U

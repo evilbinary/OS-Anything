@@ -1,0 +1,36 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-15
+
+apiVersion: osa/v0
+kind: Component
+id: cap
+role: kernel
+version: 0.1.0
+status: experimental
+description: "内核安全能力表：按 pid/type/object 维护 rights、parent token、派生和递归撤销；IPC/IRQ/SHM 共用。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [host, qemu, metal]
+toolchains: [native, mainstream, aarch64-none-elf, riscv64-none-elf, arm-none-eabi]
+
+provides: [cap.v1]
+requires: []
+
+tests:
+  - id: cap-unit
+    source: tests/test_cap.c
+    sources:
+      - src/cap.c
+    include:
+      - include
+    timeout: 30
+
+architectures: [x86_64, arm64, riscv64, arm]
+
+implementations:
+  default:
+    source: src/cap.c
+    description: 内核安全 cap token 表

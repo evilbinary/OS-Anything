@@ -222,7 +222,7 @@ static void test_registry(void) {
                            (void *)0x77, &iface) == 0);
     CHECK(iface.ops == (const void *)0x99);
     CHECK(iface.ctx == (void *)0x77);
-    CHECK(iface.kind == OA_CAP_KIND_SERVICE);
+    CHECK(iface.kind == OA_IFACE_KIND_SERVICE);
 
     service_cap_handle_t direct_cap;
     CHECK(service_cap_request(&svc.registry, "vfs", 1, 0,

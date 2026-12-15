@@ -14,6 +14,8 @@
 #include "kernel.h"
 #include "microkernel.h"
 #include "ipc.h"
+#include "irq.h"
+#include "cap.h"
 #include "serial.h"
 #include "exception.h"
 #include "irq.h"
@@ -46,6 +48,7 @@
 
 extern char __kernel_end[];
 extern int oa_board_init(void) __attribute__((weak));
+extern void shm_release(int pid);
 
 extern const unsigned char oa_user_console_elf[];
 extern const unsigned long oa_user_console_elf_size;
@@ -63,6 +66,10 @@ extern const unsigned char oa_user_vfs_elf[];
 extern const unsigned long oa_user_vfs_elf_size;
 extern const unsigned char oa_user_service_elf[];
 extern const unsigned long oa_user_service_elf_size;
+extern const unsigned char oa_user_shm_elf[];
+extern const unsigned long oa_user_shm_elf_size;
+extern const unsigned char oa_user_shm_peer_elf[];
+extern const unsigned long oa_user_shm_peer_elf_size;
 
 typedef struct {
     const char *name;
@@ -79,30 +86,15 @@ static const mk_image_t g_images[] = {
     {"service", oa_user_service_elf, &oa_user_service_elf_size},
     {"shell", oa_user_shell_elf, &oa_user_shell_elf_size},
     {"hello", oa_user_hello_elf, &oa_user_hello_elf_size},
+    {"shm", oa_user_shm_elf, &oa_user_shm_elf_size},
+    {"shm-peer", oa_user_shm_peer_elf, &oa_user_shm_peer_elf_size},
 };
 
-static int g_console_pid;
 static unsigned int g_uart_irq = OA_MK_UART_IRQ_DEFAULT;
 static unsigned int g_start_cpus = OA_MK_START_CPUS;
 static oa_runtime_t g_kernel_runtime;
 static oa_runtime_table_t g_kernel_caps;
 
-static void uart_irq(unsigned int irq, void *arg) {
-    (void)irq;
-    (void)arg;
-    /* PL011 RX is level-triggered: mask it until console drains the FIFO and
-     * arms the next wait, otherwise the IRQ re-fires before EL0 can progress. */
-    irq_disable(g_uart_irq);
-    if (g_console_pid > 0) {
-        process_raise_event(g_console_pid, MK_EVENT_UART);
-    }
-}
-
-void oa_kernel_event_rearm(int pid, unsigned long mask) {
-    if (pid == g_console_pid && (mask & MK_EVENT_UART) != 0) {
-        irq_enable(g_uart_irq);
-    }
-}
 static oa_aspace_t g_idle_space;
 static volatile int g_smp_sched;
 static volatile unsigned long g_smp_user_sched;
@@ -430,10 +422,6 @@ int task_spawn_image(const char *name) {
     if (!image) {
         return -22;
     }
-    if (strcmp(name, "hello") != 0 && strcmp(name, "worker") != 0 &&
-        strcmp(name, "vfs") != 0) {
-        return -1;
-    }
     int is_vfs = strcmp(name, "vfs") == 0;
     unsigned long device_pa = is_vfs ? 0x0A000000UL : 0;
     unsigned long device_va = is_vfs ? 0x48600000UL : 0;
@@ -472,6 +460,8 @@ int task_kill(int pid) {
             return -16;
         }
         ipc_release(pid);
+        irq_release(pid);
+        shm_release(pid);
         if (process_mark_kill(pid) != 0) {
             return -22;
         }
@@ -480,6 +470,8 @@ int task_kill(int pid) {
     }
     oa_aspace_t space = process_aspace(pid);
     ipc_release(pid);
+    irq_release(pid);
+    shm_release(pid);
     process_exit(pid, -9);
     if (space) {
         aspace_destroy(space);
@@ -545,10 +537,12 @@ void kernel_main(const oa_boot_info_t *boot) {
         serial_puts("[oa] microkernel: syscall_init failed\n");
         cpu_halt();
     }
+    cap_table_init();
     ipc_init();
     ipc_set_idle_hook(oa_kernel_idle);
     ipc_set_wake_hook(oa_kernel_wake);
     ipc_set_pick_hook(oa_kernel_pick_next);
+    irq_set_event_hook(process_raise_event);
 
 
     int console_pid = start_image(oa_user_console_elf,
@@ -601,15 +595,12 @@ void kernel_main(const oa_boot_info_t *boot) {
     ipc_grant(service_pid, MK_EP_CONSOLE);
     ipc_grant(shell_pid, MK_EP_SERVICE);
     ipc_grant(shell_pid, MK_EP_SHELL);
-    g_console_pid = console_pid;
+    if (irq_cap_grant(console_pid, g_uart_irq) != 0) {
+        serial_puts("[oa] microkernel: uart irq cap failed\n");
+    }
     mk_syscall_set_service(service_pid);
     if (mk_syscall_init(console_pid, clock_pid) != 0) {
         serial_puts("[oa] microkernel: syscall-mk init failed\n");
-        cpu_halt();
-    }
-    if (irq_register(g_uart_irq, uart_irq, 0) != 0 ||
-        irq_enable(g_uart_irq) != 0) {
-        serial_puts("[oa] microkernel: uart irq setup failed\n");
         cpu_halt();
     }
 

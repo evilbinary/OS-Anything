@@ -1,0 +1,63 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-13
+
+apiVersion: osa/v0
+kind: Interface
+id: iface.v1
+version: 1.0.0
+status: draft
+summary: 本地接口句柄 ABI。oa_iface_t 描述 id、version、kind、binding、ops、ctx 和缓存 rights；不提供内核安全授权、token 或撤销。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+types:
+  iface:
+    kind: struct
+    fields:
+      - { name: id, type: u32 }
+      - { name: version, type: u32 }
+      - { name: kind, type: u32 }
+      - { name: binding, type: u32 }
+      - { name: ops, type: "const void *" }
+      - { name: ctx, type: "void *" }
+      - { name: rights, type: u64 }
+  iface_kind:
+    kind: enum
+    values: [runtime, service, device, security]
+  binding:
+    kind: enum
+    values: [direct, ipc, syscall, rpc, wasm]
+
+methods:
+  - name: iface_init
+    summary: 初始化一个本地 iface 句柄；ops 必须是本地可调用的接口表。
+    inputs:
+      - { name: iface, type: "oa_iface_t *" }
+      - { name: id, type: u32 }
+      - { name: version, type: u32 }
+      - { name: kind, type: u32 }
+      - { name: binding, type: u32 }
+      - { name: ops, type: "const void *" }
+      - { name: ctx, type: "void *" }
+      - { name: rights, type: u64 }
+    output: status
+    errors: [OA_EINVAL]
+
+  - name: iface_valid
+    summary: 判断 iface 句柄字段是否完整；只检查本地字段，不访问 provider。
+    inputs:
+      - { name: iface, type: "const oa_iface_t *" }
+    output: bool
+    side_effects: none
+
+  - name: iface_drop
+    summary: 丢弃本地 iface 句柄；不负责释放 provider 对象，也不撤销内核 cap。
+    inputs:
+      - { name: iface, type: "oa_iface_t *" }
+    output: void
+
+compatibility:
+  abi: function-call
+  languages: [c, rust, cpp, zig]

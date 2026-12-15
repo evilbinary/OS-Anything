@@ -39,7 +39,7 @@ tests:
       - backend/ipc/include
       - ../../services/syscall-mk/include
       - ../../runtime/service-core/include
-      - ../../runtime/cap/include
+      - ../../runtime/iface/include
     timeout: 30
 
 implementations:
@@ -78,7 +78,7 @@ implementations:
         - include
         - backend/ipc/include
         - ../../services/syscall-mk/include
-        - ../../runtime/cap/include
+        - ../../runtime/iface/include
         - ../../runtime/service-core/include
 
   direct:
@@ -96,5 +96,5 @@ implementations:
         - backend/ipc/include
         - ../../services/vfs/include
         - ../../runtime/runtime-core/include
-        - ../../runtime/cap/include
+        - ../../runtime/iface/include
         - ../../runtime/runtime-c/include

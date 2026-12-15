@@ -11,7 +11,7 @@
 | `system/HARDWARE.md` | microkernel family 的硬件适配 |
 | `system/PROTOCOL.md` | in-OS Agent 协议（oa/0） |
 | `system/VFS.md` | 微内核 `fs.v1` 与 IPC binding 的当前实现 |
-| `system/RUNTIME.md` | runtime.v1、runtime cap、binding 和不同内核形态的适配设计 |
+| `system/RUNTIME.md` | runtime.v1、runtime iface、binding 和不同内核形态的适配设计 |
 | `system/COMPOSITION.md` | 组件启动、cap 获取、direct/ipc/syscall 调用时序 |
 | `system/SERVICE.md` | service 详细设计：注册表、cap/bind、wire、server dispatch 与实现伪代码 |
 | `system/LIBUSER.md` | libuser 统一设计：core、backend、service consumer、crt0 与 microkernel/unikernel 构建选择 |

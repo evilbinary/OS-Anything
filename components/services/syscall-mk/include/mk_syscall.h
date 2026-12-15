@@ -37,9 +37,24 @@
 #define MK_SYS_CAP_REVOKE_EP 19
 #define MK_SYS_CAP_DERIVE 20
 #define MK_SYS_CAP_REVOKE_TOKEN 21
+#define MK_SYS_IPC_SEND 22
+#define MK_SYS_IRQ_ATTACH 23
+#define MK_SYS_IRQ_DETACH 24
+#define MK_SYS_SHM_CREATE 25
+#define MK_SYS_SHM_GRANT 26
+#define MK_SYS_SHM_MAP 27
+#define MK_SYS_SHM_UNMAP 28
+#define MK_SYS_SHM_REVOKE 29
+#define MK_SYS_SHM_DESTROY 30
+
+#define MK_SHM_READ (1U << 0)
+#define MK_SHM_WRITE (1U << 1)
+
+#define MK_IRQ_UART 33
 
 #define MK_EVENT_IPC (1UL << 0)
 #define MK_EVENT_UART (1UL << 1)
+#define MK_EVENT_IRQ (1UL << 2)
 
 #define MK_OP_CONSOLE_WRITE 1
 #define MK_OP_CONSOLE_READ 2

@@ -9,7 +9,7 @@ id: runtime-core
 role: runtime
 version: 0.1.0
 status: experimental
-description: "runtime.v1 基础容器：注册 runtime cap，提供 get_cap/count_cap；不做分配、锁、时钟或日志实现。"
+description: "runtime.v1 基础容器：注册 runtime iface，提供 get_iface/count_iface；不做分配、锁、时钟或日志实现。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -17,16 +17,16 @@ targets: [host, qemu, metal]
 toolchains: [native, mainstream, aarch64-none-elf, riscv64-none-elf, arm-none-eabi]
 
 provides: [runtime.v1]
-requires: [cap.v1]
+requires: [iface.v1]
 
 architectures: [x86_64, arm64, riscv64, arm]
 
 implementations:
   default:
     source: src/runtime.c
-    description: 静态 cap 表 + get_cap/count_cap；具体 platform 由 runtime-kernel/user 注入
+    description: 静态 cap 表 + get_iface/count_iface；具体 platform 由 runtime-kernel/user 注入
     unikernel: {}
     user:
       include:
         - include
-        - ../cap/include
+        - ../iface/include

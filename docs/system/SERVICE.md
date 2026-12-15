@@ -67,7 +67,7 @@ service 有两条入口路径，但只有一套核心：
 |---|---|---|---|
 | core | `service_core.c` | `service_registry.h` | IPC、mk、用户态头文件 |
 | registry | `service_registry.c` | 无（纯 C） | IPC、cap、mk |
-| cap | `service_cap.c` | `cap.h`（`oa_iface_t`） | IPC、mk |
+| iface | `service_cap.c` | `iface.h`（`oa_iface_t`） | IPC、mk |
 | server | `service_server.c` | `service_cap.h` / `service_wire.h` | IPC、mk |
 | adapter | `components/system/service/src/main.c` | `mk.h` + service 头文件 | 把 mk 调用下沉到 runtime/service-core |
 
@@ -88,12 +88,12 @@ endpoint 属于哪个进程、怎么 grant。
 id: service-core
 role: runtime
 provides: [service.v1]
-requires: [cap.v1, runtime.v1]
+requires: [iface.v1, runtime.v1]
 
 # components/system/service/component.yml
 id: service
 role: app
-requires: [service.v1, mk.syscall.v1, cap.v1]
+requires: [service.v1, mk.syscall.v1, iface.v1]
 ```
 
 `runtime/service-core` 不包含 `main()`，也不依赖 `mk.syscall.v1`。微内核 profile
@@ -530,7 +530,7 @@ service_cap_bind(handle, ipc_ops, ipc_ctx):
   if handle/out 为空: return -22
   out.id = SERVICE_CAP_ID
   out.version = handle.version
-  out.kind = OA_CAP_KIND_SERVICE
+  out.kind = OA_IFACE_KIND_SERVICE
   out.binding = handle.binding
   out.rights = handle.rights
 

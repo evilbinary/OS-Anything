@@ -181,17 +181,17 @@ static const oa_fatal_ops_t g_user_fatal_ops = {
     .terminate = user_terminate,
 };
 
-static oa_status_t user_add_cap(oa_runtime_t *rt, oa_u32_t id,
+static oa_status_t user_add_iface(oa_runtime_t *rt, oa_u32_t id,
                                 const void *ops) {
-    oa_iface_t cap;
-    oa_status_t rc = cap_init(&cap, id, 1, OA_CAP_KIND_RUNTIME,
+    oa_iface_t iface;
+    oa_status_t rc = iface_init(&iface, id, 1, OA_IFACE_KIND_RUNTIME,
                               OA_BINDING_DIRECT, ops, 0,
                               OA_RIGHT_READ | OA_RIGHT_WRITE |
                                   OA_RIGHT_EXEC | OA_RIGHT_CONTROL);
     if (rc != OA_OK) {
         return rc;
     }
-    return runtime_add_cap(rt, &cap);
+    return runtime_add_iface(rt, &iface);
 }
 
 oa_status_t runtime_user_init(oa_runtime_t *rt, oa_runtime_table_t *table,
@@ -209,20 +209,20 @@ oa_status_t runtime_user_init(oa_runtime_t *rt, oa_runtime_table_t *table,
     if (rc != OA_OK) {
         return rc;
     }
-    if ((rc = user_add_cap(rt, OA_CAP_MEM, &g_user_mem_ops)) != OA_OK ||
-        (rc = user_add_cap(rt, OA_CAP_SYNC, &g_user_sync_ops)) != OA_OK) {
+    if ((rc = user_add_iface(rt, OA_IFACE_MEM, &g_user_mem_ops)) != OA_OK ||
+        (rc = user_add_iface(rt, OA_IFACE_SYNC, &g_user_sync_ops)) != OA_OK) {
         return rc;
     }
     if (config->now_ns &&
-        (rc = user_add_cap(rt, OA_CAP_TIME, &g_user_time_ops)) != OA_OK) {
+        (rc = user_add_iface(rt, OA_IFACE_TIME, &g_user_time_ops)) != OA_OK) {
         return rc;
     }
     if (config->log &&
-        (rc = user_add_cap(rt, OA_CAP_LOG, &g_user_log_ops)) != OA_OK) {
+        (rc = user_add_iface(rt, OA_IFACE_LOG, &g_user_log_ops)) != OA_OK) {
         return rc;
     }
     if (config->terminate &&
-        (rc = user_add_cap(rt, OA_CAP_FATAL, &g_user_fatal_ops)) != OA_OK) {
+        (rc = user_add_iface(rt, OA_IFACE_FATAL, &g_user_fatal_ops)) != OA_OK) {
         return rc;
     }
     return OA_OK;

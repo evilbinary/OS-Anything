@@ -141,16 +141,24 @@ struct oa_boot_info {
 
 ```c
 typedef struct {
-    uint32_t slot;       /* CSpace 槽位 */
-    uint32_t generation; /* 防止 use-after-free */
+    int used;
+    unsigned int token;
+    int pid;
+    unsigned int kind;    /* ENDPOINT / IRQ / SHM / DEVICE */
+    unsigned int object;
+    unsigned int rights;
+    unsigned int parent;  /* 父 token，0 为根 */
+    int revoked;
+    int base;             /* 启动期基础 cap */
 } oa_cap_t;
 ```
 
-- 每个任务有独立 CSpace（基数树/槽表）。
-- 能力带权限位：`READ`、`WRITE`、`EXEC`、`GRANT`、`REVOKE`、`CONTROL`、`SEND`、`RECV`、`MAP`。
-- `cap_derive` 只能收窄权限，不能放大。
-- `cap_revoke` 递归撤销派生能力（seL4 风格）。
-- 能力可以随 IPC 消息转移；接收方获得一个新槽位。
+- 内核维护统一的 cap 表（`cap.v1`），按 `pid + kind + object + token` 索引；
+- 能力带权限位：`READ`、`WRITE`、`EXEC`、`GRANT`、`REVOKE`、`CONTROL`、`SEND`、`RECV`、`MAP`；
+- `cap_derive` 只能收窄权限，不能放大；
+- `cap_revoke_token` / `cap_revoke_object` / `cap_release` 递归撤销派生能力；
+- IPC endpoint、IRQ、共享内存对象各自只保存对象状态，授权统一查 cap 表；
+- 用户态 `oa_iface_t` 只是本地可调用句柄（ops/ctx/binding），不是安全能力；
 - 内核不解释“用户/组”；策略全在用户态。
 
 ### 3.3 启动能力

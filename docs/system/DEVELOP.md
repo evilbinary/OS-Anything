@@ -596,7 +596,7 @@ system/vfs:
 ```text
 VFS 的 ext2/fat32/oafs 直接调用 block_read/block_write
 驱动通过 MMIO + DMA 访问块设备
-不需要 block service，也不需要 OA_CAP_BLOCK
+不需要 block service，也不需要 OA_IFACE_BLOCK
 ```
 
 这就是“库方式”的核心：**provider 由 profile 选，源码由依赖自动链接，
@@ -625,7 +625,7 @@ VFS 的 ext2/fat32/oafs 直接调用 block_read/block_write
 - **不要**为同一驱动创建 `*-user.c` 副本。用 `implementations.default.user`
   区分内核实现和用户态实现；确实需要不同源码时再拆 implementation。
 - **不要**把纯库包成 service。库用 `role: runtime`，直接链接。
-- **不要**为了块设备引入 `OA_CAP_BLOCK`。块设备是库 + 驱动，不是 runtime cap。
+- **不要**为了块设备引入 `OA_IFACE_BLOCK`。块设备是库 + 驱动，不是 runtime iface。
 - **不要**在服务里自报 owner。owner 由内核 endpoint 所有权决定。
 - **不要**把 `provides` 当成运行时注册。manifest 是构建期契约，运行时还要
   `mk_service_register`。

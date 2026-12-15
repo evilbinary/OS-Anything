@@ -32,7 +32,16 @@ long mk_syscall6(long nr, long a0, long a1, long a2, long a3, long a4,
                  long a5);
 long mk_ipc_call_cap(int ep, unsigned int cap, mk_msg_t *msg);
 long mk_ipc_call(int ep, mk_msg_t *msg);
+long mk_ipc_send(int ep, mk_msg_t *msg);
 void mk_ipc_bind_cap(int ep, unsigned int cap);
+long mk_irq_attach(unsigned int irq, unsigned long event_bit);
+long mk_irq_detach(unsigned int irq);
+long mk_shm_create(unsigned long size, unsigned int rights);
+long mk_shm_grant(int target_pid, long id, unsigned int rights);
+long mk_shm_map(long id, unsigned long va, unsigned int prot);
+long mk_shm_unmap(long id, unsigned long va);
+long mk_shm_revoke(long id);
+long mk_shm_destroy(long id);
 long mk_ipc_recv(int ep, mk_msg_t *msg);
 long mk_ipc_try_recv(int ep, mk_msg_t *msg);
 long mk_ipc_reply(mk_msg_t *msg);

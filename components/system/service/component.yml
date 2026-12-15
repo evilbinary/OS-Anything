@@ -17,7 +17,7 @@ targets: [qemu, metal]
 toolchains: [aarch64-none-elf]
 
 provides: []
-requires: [service.v1, mk.syscall.v1, cap.v1]
+requires: [service.v1, mk.syscall.v1, iface.v1]
 
 architectures: [arm64]
 

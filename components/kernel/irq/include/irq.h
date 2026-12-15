@@ -17,4 +17,15 @@ int irq_disable(unsigned int irq);
 void irq_dispatch(unsigned int irq);
 void irq_eoi(unsigned int irq);
 
+/* IRQ capability routing: a process may bind an IRQ it has a cap for to an
+ * event bit; dispatch masks the IRQ and raises the event, and irq_rearm()
+ * re-enables it when the owner waits again. */
+void irq_set_event_hook(int (*fn)(int pid, unsigned long bits));
+int irq_cap_grant(int pid, unsigned int irq);
+int irq_cap_revoke(int pid, unsigned int irq);
+int irq_attach(int pid, unsigned int irq, unsigned long event_bit);
+int irq_detach(int pid, unsigned int irq);
+int irq_rearm(int pid, unsigned long event_mask);
+void irq_release(int pid);
+
 #endif

@@ -17,7 +17,7 @@ targets: [qemu, metal]
 toolchains: [aarch64-none-elf]
 
 provides: [ipc.v1]
-requires: [process.v1, aspace.v1, syscall.v1, usercopy.v1, pmm.v1]
+requires: [process.v1, aspace.v1, syscall.v1, usercopy.v1, cap.v1]
 
 architectures: [arm64]
 

@@ -8,7 +8,7 @@ kind: Interface
 id: mk.syscall.v1
 version: 1.0.0
 status: draft
-summary: 微内核 syscall ABI/personality。注册 IPC、clock、ps、wait、yield、exit、spawn 等 handler；特权内核只提供 task factory。
+summary: 微内核 syscall ABI/personality。注册 IPC（call/send/recv）、IRQ cap、SHM cap、clock、ps、wait、yield、exit、spawn 等 handler；特权内核只提供 task factory。
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 

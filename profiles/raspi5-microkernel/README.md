@@ -189,7 +189,7 @@ microkernel (EL1, CPU0 + CPU1)
 运行在 EL0 的服务与客户端：
 
 - `runtime-user`：IPC/syscall、console/clock/fs/service client stub、arena mem、sync、fatal
-- `runtime-user`：EL0 runtime cap：arena mem、sync、clock time、console log、fatal；`vfs` 用 mem cap 分配节点、用 log cap 输出启动日志
+- `runtime-user`：EL0 runtime iface：arena mem、sync、clock time、console log、fatal；`vfs` 用 mem iface 分配节点、用 log iface 输出启动日志
 - `console`：直接读写映射到 0x48600000 的 PL011 MMIO，通过 IPC 提供 console write/read
 - `clock`：提供 tick 查询和 sleep
 - `init`：服务编排 demo，最后通过 IPC 启动 shell

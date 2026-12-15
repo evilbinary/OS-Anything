@@ -17,7 +17,7 @@ targets: [qemu, metal]
 toolchains: [aarch64-none-elf]
 
 provides: [service.v1]
-requires: [cap.v1, runtime.v1]
+requires: [iface.v1, runtime.v1]
 
 architectures: [arm64]
 
@@ -31,7 +31,7 @@ tests:
       - src/service_server.c
     include:
       - include
-      - ../cap/include
+      - ../iface/include
     timeout: 30
 
 implementations:

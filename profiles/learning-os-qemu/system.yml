@@ -41,7 +41,7 @@ components:
   sched: sched@0.1.0
   paging: paging@0.1.0
   runtimecore: runtime-core@0.1.0
-  cap: cap@0.1.0
+  iface: iface@0.1.0
 
 policy:
   network: deny

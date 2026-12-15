@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  * Date: 2026-12-13
  *
- * Microkernel user-mode runtime capabilities.  Runtime-user only provides
+ * Microkernel user-mode runtime ifaceabilities.  Runtime-user only provides
  * mem/sync/time/log/fatal caps; syscall/IPC/client stubs live in libuser.
  */
 

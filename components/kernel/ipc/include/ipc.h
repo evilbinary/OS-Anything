@@ -42,6 +42,7 @@ void ipc_set_idle_hook(void (*fn)(void));
 void ipc_set_wake_hook(void (*fn)(int pid));
 void ipc_set_pick_hook(int (*fn)(int current));
 long ipc_call(long ep, long msg_ptr);
+long ipc_send(long ep, long msg_ptr);
 long ipc_recv(long ep, long msg_ptr);
 long ipc_try_recv(long ep, long msg_ptr);
 long ipc_reply(long msg_ptr);

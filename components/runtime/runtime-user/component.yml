@@ -9,7 +9,7 @@ id: runtime-user
 role: runtime
 version: 0.1.0
 status: experimental
-description: "微内核用户态 runtime cap：arena 内存、sync、可注入 time/log 和 fatal；不包含 syscall/IPC/client stub。"
+description: "微内核用户态 runtime iface：arena 内存、sync、可注入 time/log 和 fatal；不包含 syscall/IPC/client stub。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -17,16 +17,16 @@ targets: [qemu, metal]
 toolchains: [aarch64-none-elf]
 
 provides: []
-requires: [cap.v1, runtime.v1]
+requires: [iface.v1, runtime.v1]
 
 architectures: [arm64]
 
 implementations:
   default:
     source: src/runtime_user.c
-    description: 用户态 runtime cap provider
+    description: 用户态 runtime iface provider
     user:
       include:
         - include
-        - ../cap/include
+        - ../iface/include
         - ../runtime-core/include

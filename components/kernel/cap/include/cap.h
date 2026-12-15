@@ -1,0 +1,51 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: Apache-2.0
+ * Date: 2026-12-15
+ *
+ * Unified kernel capability table.  Object-specific components keep only
+ * object state; rights, derivation and recursive revocation live here.
+ */
+
+#ifndef OA_CAP_H
+#define OA_CAP_H
+
+#define OA_CAP_OBJ_ENDPOINT 1U
+#define OA_CAP_OBJ_IRQ 2U
+#define OA_CAP_OBJ_SHM 3U
+#define OA_CAP_OBJ_DEVICE 4U
+#define OA_CAP_MAX 128
+
+typedef struct oa_cap {
+    int used;
+    unsigned int token;
+    int pid;
+    unsigned int kind;
+    unsigned int object;
+    unsigned int rights;
+    unsigned int parent;
+    int revoked;
+    int base;
+} oa_cap_t;
+
+void cap_table_init(void);
+int cap_grant(int pid, unsigned int kind, unsigned int object,
+               unsigned int rights, unsigned int parent);
+int cap_grant_base(int pid, unsigned int kind, unsigned int object,
+                    unsigned int rights);
+int cap_derive(int pid, unsigned int parent, unsigned int rights);
+int cap_revoke_token(int pid, unsigned int token);
+int cap_revoke(int pid, unsigned int kind, unsigned int object);
+int cap_revoke_object(unsigned int kind, unsigned int object);
+int cap_release(int pid);
+int cap_lookup(int pid, unsigned int kind, unsigned int object,
+                unsigned int token, unsigned int *rights);
+int cap_lookup_root(int pid, unsigned int kind, unsigned int object,
+                     unsigned int *rights);
+unsigned int cap_root_token(int pid, unsigned int kind, unsigned int object);
+unsigned int cap_rights_any(int pid, unsigned int kind, unsigned int object);
+unsigned int cap_token_any(int pid, unsigned int kind, unsigned int object);
+int cap_has(int pid, unsigned int kind, unsigned int object);
+
+#endif

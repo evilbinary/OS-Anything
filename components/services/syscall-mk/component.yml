@@ -20,6 +20,9 @@ provides: [mk.syscall.v1]
 requires:
   - syscall.v1
   - ipc.v1
+  - irq.v1
+  - cap.v1
+  - pmm.v1
   - process.v1
   - aspace.v1
   - timer.v1

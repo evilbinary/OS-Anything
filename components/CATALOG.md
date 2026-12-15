@@ -74,7 +74,7 @@
 | `runtime-c` | `runtime/` | runtime | freestanding C runtime，实现 `system/shared/libs/libc/libc.v1.yml` 的 mem/string 标准 |
 | `loader-elf` | `runtime/` | runtime | ELF64 PT_LOAD 加载器（0x48000000 用户区） |
 | `cap` | `runtime/` | runtime | 能力句柄库：`oa_iface_t`、kind/binding/rights、valid/check/derive/drop |
-| `runtime-core` | `runtime/` | runtime | `runtime.v1` 基础容器：cap 注册、get_cap/count_cap |
+| `runtime-core` | `runtime/` | runtime | `runtime.v1` 基础容器：cap 注册、get_iface/count_iface |
 | `runtime-user` | `runtime/` | runtime | 微内核用户态 runtime：arena mem、sync、clock time、console log、fatal |
 | `runtime-kernel` | `runtime/` | runtime | 内核态 runtime：pmm、spinlock、timer、serial、process/cpu、halt |
 | `libuser` | `runtime/` | runtime | 用户态 C 库：core + `backend/ipc` / `backend/syscall` / `backend/direct` |

@@ -4,26 +4,26 @@
  * SPDX-License-Identifier: Apache-2.0
  * Date: 2026-12-13
  *
- * Runtime core: base cap lookup and runtime cap ops.
+ * Runtime core: local iface lookup and runtime interface ops.
  */
 
 #ifndef OA_RUNTIME_H
 #define OA_RUNTIME_H
 
-#include "cap.h"
+#include "iface.h"
 
-#define OA_RUNTIME_MAX_CAPS 32
+#define OA_RUNTIME_MAX_IFACES 32
 
-#define OA_CAP_MEM 1
-#define OA_CAP_SYNC 2
-#define OA_CAP_TIME 3
-#define OA_CAP_LOG 4
-#define OA_CAP_SCHED 5
-#define OA_CAP_TASK 6
-#define OA_CAP_FATAL 7
-#define OA_CAP_MMIO 8
-#define OA_CAP_IRQ 9
-#define OA_CAP_DMA 10
+#define OA_IFACE_MEM 1
+#define OA_IFACE_SYNC 2
+#define OA_IFACE_TIME 3
+#define OA_IFACE_LOG 4
+#define OA_IFACE_SCHED 5
+#define OA_IFACE_TASK 6
+#define OA_IFACE_FATAL 7
+#define OA_IFACE_MMIO 8
+#define OA_IFACE_IRQ 9
+#define OA_IFACE_DMA 10
 
 #define OA_ALLOC_ZERO (1U << 0)
 
@@ -90,24 +90,24 @@ struct oa_runtime_ops {
     oa_u32_t size;
     oa_u32_t abi_version;
 
-    oa_status_t (*get_cap)(oa_runtime_t *rt, oa_u32_t id,
+    oa_status_t (*get_iface)(oa_runtime_t *rt, oa_u32_t id,
                           oa_u32_t index, oa_iface_t *out);
-    oa_u32_t (*count_cap)(oa_runtime_t *rt, oa_u32_t id);
+    oa_u32_t (*count_iface)(oa_runtime_t *rt, oa_u32_t id);
 };
 
 struct oa_runtime {
     const oa_runtime_ops_t *ops;
     void *ctx;
-    oa_u64_t caps;
+    oa_u64_t ifaces;
 };
 
 typedef struct {
     oa_u32_t count;
-    oa_iface_t caps[OA_RUNTIME_MAX_CAPS];
+    oa_iface_t ifaces[OA_RUNTIME_MAX_IFACES];
 } oa_runtime_table_t;
 
 oa_status_t runtime_init(oa_runtime_t *rt, oa_runtime_table_t *table);
-oa_status_t runtime_add_cap(oa_runtime_t *rt, const oa_iface_t *cap);
+oa_status_t runtime_add_iface(oa_runtime_t *rt, const oa_iface_t *iface);
 oa_status_t runtime_register_default(oa_runtime_t *rt);
 oa_runtime_t *runtime_default(void);
 

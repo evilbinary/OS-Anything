@@ -18,7 +18,7 @@ toolchains: [aarch64-none-elf]
 
 provides: []
 requires:
-  - cap.v1
+  - iface.v1
   - runtime.v1
   - pmm.v1
   - serial.v1
@@ -31,4 +31,4 @@ architectures: [arm64]
 implementations:
   default:
     source: src/runtime_kernel.c
-    description: AArch64 EL1 runtime cap provider
+    description: AArch64 EL1 runtime iface provider
