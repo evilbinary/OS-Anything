@@ -226,26 +226,44 @@ assembly:
       component: service-core@0.1.0
       domain: service
   apps:
-    console: console
-    clock: clock
-    init: init
-    vfs: system/vfs
-    worker: worker
-    service: service
+    console:
+      component: console
+      embed: true
+    clock:
+      component: clock
+      embed: true
+    init:
+      component: init
+      embed: true
+    vfs:
+      component: system/vfs
+      embed: true
+    worker:
+      component: worker
+      embed: true
+    service:
+      component: service
+      embed: true
     hello: hello
     leak: leak
     rofs: rofs
     shm: shm
-    shm-peer: shm-peer
-    captest: captest
-    shell: shell
+    shm-peer:
+      component: shm-peer
+      embed: true
+    captest:
+      component: captest
+      embed: true
+    shell:
+      component: shell
+      embed: true
 
 policy:
   network: deny
 
 build:
   reproducible: true
-  embed_all_users: true
+  embed_all_users: false
   user_files:
     - { path: bin/console, app: console }
     - { path: bin/clock, app: clock }

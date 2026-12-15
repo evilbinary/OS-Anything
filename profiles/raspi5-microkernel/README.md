@@ -224,3 +224,13 @@ v0.1 是 bring-up 版本，能力表是内核启动时写死的 bootstrap 策略
 - 用户态 ELF 动态加载（当前只 spawn 嵌入式镜像，还不从 fs.v1 读取 ELF）
 
 这些是后续 microkernel 阶段，不阻塞当前“内核 + 用户态服务 + IPC + 双核”的闭环。
+
+## 文件系统独立应用示例
+
+`profiles/raspi5-microkernel/system.yml` 使用 `build.embed_all_users: false`：
+
+- 启动所需服务在 assembly `apps` 里显式标注 `embed: true`：`console`、`clock`、`init`、`vfs`、`worker`、`service`、`shell`、`captest`、`shm-peer`
+- `hello`、`leak`、`rofs`、`shm` 不嵌入内核，只通过 `build.user_files` 安装到 ext2 文件系统 `/bin`
+- shell 的 `hello` / `spawn hello` / `spawn leak` / `spawn rofs` / `spawn shm` 从 VFS 读取 ELF，经 `mk_exec_image` 动态启动
+
+因此 `oa_kernel_apps.generated.h` 中这些 app 的 `elf/size` 为 `0`，内核镜像不再包含它们的副本。

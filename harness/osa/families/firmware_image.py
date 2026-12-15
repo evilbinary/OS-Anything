@@ -482,8 +482,20 @@ def _write_assembly_header(path: Path, plan: dict) -> None:
     path.write_text("\n".join(lines), encoding="utf-8")
 
 
+def _embedded_app_symbol(
+    name: str, embed_all: bool, embedded: set[str]
+) -> str | None:
+    if embed_all:
+        return f"oa_user_{_symbol_name(name)}_elf"
+    if name not in embedded:
+        return None
+    if name == "init" or len(embedded) == 1:
+        return "oa_init_elf"
+    return f"oa_user_{_symbol_name(name)}_elf"
+
+
 def _write_kernel_apps_header(
-    path: Path, apps: list[dict], embed_all: bool, embed_name: str | None
+    path: Path, apps: list[dict], embed_all: bool, embedded: set[str]
 ) -> None:
     lines = [
         "/* Generated from AssemblyPlan process apps; do not edit. */",
@@ -498,27 +510,23 @@ def _write_kernel_apps_header(
         "",
     ]
     if apps:
-        if embed_all:
-            for app in apps:
-                symbol = f"oa_user_{_symbol_name(app['id'])}_elf"
-                lines.append(f"extern const unsigned char {symbol}[];")
-                lines.append(f"extern const unsigned long {symbol}_size;")
-        elif embed_name is not None and any(
-            app["id"] == embed_name for app in apps
-        ):
-            lines.append("extern const unsigned char oa_init_elf[];")
-            lines.append("extern const unsigned long oa_init_elf_size;")
-        lines.append("")
+        symbols: list[str] = []
+        for app in apps:
+            symbol = _embedded_app_symbol(app["id"], embed_all, embedded)
+            if symbol and symbol not in symbols:
+                symbols.append(symbol)
+        for symbol in symbols:
+            lines.append(f"extern const unsigned char {symbol}[];")
+            lines.append(f"extern const unsigned long {symbol}_size;")
+        if symbols:
+            lines.append("")
         lines.append("static const oa_kernel_app_t g_oa_kernel_apps[] = {")
         for app in apps:
             name = app["id"]
-            if embed_all:
-                symbol = f"oa_user_{_symbol_name(name)}_elf"
+            symbol = _embedded_app_symbol(name, embed_all, embedded)
+            if symbol:
                 elf_expr = symbol
                 size_expr = f"&{symbol}_size"
-            elif embed_name is not None and name == embed_name:
-                elf_expr = "oa_init_elf"
-                size_expr = "&oa_init_elf_size"
             else:
                 elf_expr = "0"
                 size_expr = "0"
@@ -945,11 +953,13 @@ def build(
             )
 
     embed_all = bool(build_cfg.get("embed_all_users"))
-    embed_name = None
+    embedded: set[str] = set()
     if not embed_all:
-        embed_name = next((spec["id"] for spec in user_specs if spec["embed"]), None)
-        if embed_name is None and user_specs:
-            embed_name = (
+        embedded = {
+            spec["id"] for spec in user_specs if spec.get("embed")
+        }
+        if not embedded and user_specs:
+            embedded.add(
                 "init"
                 if any(spec["id"] == "init" for spec in user_specs)
                 else user_specs[0]["id"]
@@ -1024,13 +1034,9 @@ def build(
 
         data = user_elf.read_bytes()
         user_images[name] = data
-        if embed_all or name == embed_name:
+        symbol = _embedded_app_symbol(name, embed_all, embedded)
+        if symbol:
             user_c = build_dir / f"user-{name}_elf.c"
-            symbol = (
-                f"oa_user_{_symbol_name(name)}_elf"
-                if embed_all
-                else "oa_init_elf"
-            )
             _write_user_elf_c(user_c, symbol, data)
             sources.append(user_c)
 
@@ -1038,7 +1044,7 @@ def build(
         build_dir / "oa_kernel_apps.generated.h",
         user_specs,
         embed_all,
-        embed_name,
+        embedded,
     )
     if build_dir not in includes:
         includes.append(build_dir)

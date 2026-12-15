@@ -116,6 +116,26 @@ class AssemblyTest(unittest.TestCase):
             links[("console", "serial.v1")]["provider"], "serial"
         )
 
+    def test_embed_all_users_false_uses_per_app_embed_flags(self) -> None:
+        from osa.families import firmware_image
+
+        embedded = {"console", "init", "vfs"}
+        self.assertEqual(
+            firmware_image._embedded_app_symbol("console", False, embedded),
+            "oa_user_console_elf",
+        )
+        self.assertEqual(
+            firmware_image._embedded_app_symbol("init", False, embedded),
+            "oa_init_elf",
+        )
+        self.assertIsNone(
+            firmware_image._embedded_app_symbol("hello", False, embedded)
+        )
+        self.assertEqual(
+            firmware_image._embedded_app_symbol("hello", True, set()),
+            "oa_user_hello_elf",
+        )
+
     def test_shorthand_instances_and_apps_sugar(self) -> None:
         system = {
             "assembly": {
