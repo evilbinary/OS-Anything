@@ -2,7 +2,7 @@
 
 状态：draft  
 日期：2026-12-14  
-相关：`docs/system/SERVICE.md`、`docs/system/COMPOSITION.md`、`docs/ARCHITECTURE.md`、`docs/FLOW.md`
+相关：`docs/system/ASSEMBLY.md`、`docs/system/SERVICE.md`、`docs/system/COMPOSITION.md`、`docs/ARCHITECTURE.md`、`docs/FLOW.md`
 
 本文是一篇开发指南，回答两个问题：
 
@@ -34,7 +34,11 @@ system.yml
 ```
 
 `component.yml` 的 `provides` / `requires` 是**接口 id**，不是组件 id。
-组件的具体实现由 profile 的 `components:` 选择。
+组件的具体实现由 profile 选择。
+
+> 目标装配模型使用 `assembly.domains` + `assembly.instances` 描述所有 component 的
+> 运行位置与依赖，binding 由 domain 关系自动推导；当前 `components:` / `build.user_apps`
+> 是迁移期语法，详见 [`ASSEMBLY.md`](ASSEMBLY.md)。
 
 ---
 

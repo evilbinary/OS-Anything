@@ -443,6 +443,10 @@ components/<id>/
 
 ## 7. Profile：一次系统选择
 
+目标装配模型（`assembly.domains` / `assembly.instances`、component 实例放置、domain 推导 binding、内核与运行形态）见
+[`docs/system/ASSEMBLY.md`](system/ASSEMBLY.md)。下面的 `components` / `apps` 字段是当前迁移期语法，
+会归一化到统一的 AssemblyPlan。
+
 ```yaml
 apiVersion: osa/v0
 kind: System

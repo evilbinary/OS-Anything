@@ -1,6 +1,7 @@
 # docs/system/
 
-`microkernel` family 的深设计。这里的文档不描述整个 OS-Anything，只描述一个 family。
+`microkernel` family 的深设计（`ASSEMBLY.md` 为跨 family 的通用组件装配模型）。
+这里的文档不描述整个 OS-Anything，只描述一个 family 或通用装配规则。
 
 | 文件 | 内容 |
 |---|---|
@@ -9,6 +10,7 @@
 | `PROTOCOL.md` | in-OS Agent 协议（`oa/0`）：能力、租约、证据、审计 |
 | `DEVELOP.md` | 如何开发 service 组件和 system 组件：manifest、自动依赖、profile、磁盘与验证 |
 | `SERVICE.md` | service 核心设计：注册表、cap/bind、wire、server dispatch |
+| `ASSEMBLY.md` | 通用组件装配：domain / instance / link、binding 推导、内核与运行形态配置 |
 | `COMPOSITION.md` | 组件装配、cap 获取、direct/ipc/syscall 调用时序 |
 
 规则：

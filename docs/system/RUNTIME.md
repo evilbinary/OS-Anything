@@ -2,7 +2,7 @@
 
 状态：draft
 日期：2026-12-13
-相关：`docs/adr/0001-function-call-bindings.md`、`docs/system/VFS.md`
+相关：`docs/adr/0001-function-call-bindings.md`、`docs/system/ASSEMBLY.md`、`docs/system/COMPOSITION.md`、`docs/system/VFS.md`
 
 ## 1. 目标
 
@@ -61,6 +61,7 @@ oa_iface_t  本地 bound callable interface
 service 返回控制平面 handle；libuser 用 `service_cap_bind` 在本地构造 `oa_iface_t`。
 runtime 的本地接口可以直接返回 `oa_iface_t`，因为它们不跨进程。
 
+> 组件放置、domain/instance 配置与 binding 推导见 `docs/system/ASSEMBLY.md`；
 > 组件启动、cap 获取和调用时序见 `docs/system/COMPOSITION.md`。
 
 ## 3. 总体架构

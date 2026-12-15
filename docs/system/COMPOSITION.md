@@ -2,7 +2,10 @@
 
 状态：draft  
 日期：2026-12-13  
-相关：`docs/system/RUNTIME.md`、`docs/system/VFS.md`、`docs/adr/0001-function-call-bindings.md`
+相关：`docs/system/ASSEMBLY.md`、`docs/system/RUNTIME.md`、`docs/system/VFS.md`、`docs/adr/0001-function-call-bindings.md`
+
+> 组件放在哪个 domain、instance 如何配置、binding 如何由 domain 关系推导，见
+> [ASSEMBLY.md](ASSEMBLY.md)；本文聚焦调用时序、cap 获取和运行期绑定路径。
 
 本文描述组件如何被启动、如何获得 cap、以及调用如何从 consumer 到达 provider。
 
