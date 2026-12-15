@@ -524,6 +524,7 @@ image-domain.instances:
 - `baremetal` / `monolithic`：默认单 `kernel` domain；默认 direct；没有用户地址空间。
 - `unikernel`：单 image/kernel domain；用户 app 直接链接。
 - `sim`：默认 `host` domain；无 boot/内核镜像。
+- `distributed`：本地 domain + `remote` domain；跨节点 link 默认/显式使用 `rpc` binding；同一接口与本地 ipc/direct 共用。
 - `RTOS` / `exokernel` / `hypervisor`（后续）：不同 domain kind、调度/资源约束，但沿用同一 AssemblyPlan。
 
 ### 5.2 切换运行形态 =
@@ -534,7 +535,9 @@ image-domain.instances:
 - 单进程多设备：同 domain 多 instance，自动编号；
 - 跨进程设备：不同 domain + 自动 endpoint/device_id；
 - 内核态设备：instance 放 kernel domain，自动 kernel binding；
-- 资源受限用户驱动：instance 在 process domain，kernel 按 resources 授权。
+- 资源受限用户驱动：instance 在 process domain，kernel 按 resources 授权；
+- 跨节点服务：instance 放 remote domain，自动/显式 `binding: rpc`；
+- 本地服务远程化：provider 仍在本机，增加 RPC 暴露配置；consumer 侧仍调用同一 interface。
 
 不需要在 profile 顶层再增加 `device_processes:`、`services:`、`providers:` 等平行段。
 
@@ -560,7 +563,8 @@ Platform inventory（DT/ACPI/PCI 匹配或 platform devices）提供实际硬件
 2. 确定资源 owner domain（通常是 provider instance 所在 domain）；
 3. 生成逻辑设备/资源编号；
 4. 在 kernel domain 中生成资源表/device cap 授权；对 user domain 只授予其需要的 MMIO/IRQ/DMA；
-5. direct/IPC/kernel binding 生成的 glue 只引用已授权的逻辑句柄。
+5. direct/IPC/kernel/sim/rpc binding 生成的 glue 只引用已授权的逻辑句柄或序列化接口；
+6. `remote` domain 不参与本地资源匹配，只生成 peer/transport/security 描述，硬件资源始终留在本地 owner domain。
 
 资源 selector 语法在实现阶段固定，例如 `resources: [{ match: "dt:..." }]`；profile 不在不需要时重复写硬件地址。
 
@@ -577,7 +581,8 @@ Platform inventory（DT/ACPI/PCI 匹配或 platform devices）提供实际硬件
 - instance 退出/重启：provider domain 内的服务重建 endpoint/注册，consumer 通过 service registry 重新获取 endpoint cap/重建 SHM；
 - consumer 退出：释放 session/SHM/handle，provider 清理 client；
 - kernel domain 组件属于内核生命周期，不参与用户态重启；
-- IPC binding 的 `open/close` 必须与 direct 语义一致：open 完成资源获取/attach，close 释放资源；具体阻塞语义写入接口契约。
+- IPC/RPC binding 的 `open/close` 必须与 direct 语义一致：open 完成资源获取/attach/连接，close 释放资源/session；具体阻塞语义写入接口契约；
+- RPC link 断开/超时/远端重启时 consumer 收到统一错误并可重新连接；session/lease 过期或撤销后旧远端句柄不可继续使用。
 
 ---
 
@@ -596,9 +601,9 @@ Platform inventory（DT/ACPI/PCI 匹配或 platform devices）提供实际硬件
 4. Plan
    domain 分组、binding 推导、endpoint/id 分配、启动顺序、源码/link 集合
 5. Codegen
-   每个 domain 的 C 配置表、IPC stub/server dispatch、静态 ops adapter、资源表
+   每个 domain 的 C 配置表、IPC/RPC client/server stub 与 codec、静态 ops adapter、资源表
 6. Build / Verify
-   生成 kernel image / user ELF / host bundle，并运行契约测试
+   生成 kernel image / user ELF / host bundle / remote service 产物，并运行契约测试
 ```
 
 ### 7.2 AssemblyPlan IR
@@ -649,7 +654,9 @@ assembly:
 
 - **一个通用 assembly 配置数据模块**：domain/instance/interface/binding 表，按需包含资源/启动描述；
 - **按 domain 生成**：kernel 源码/linker 输入、process entry ELF 与嵌入镜像、host 构建输入；
-- **IPC 协议由 binding generator 生成**：接口已有 `*.ipc.yml` 时生成 client/server/dispatch；没有协议定义的接口只能 direct/kernel/sim；
+- **IPC/RPC 协议由 binding generator 生成**：接口已有 `*.ipc.yml` 或 `*.rpc.yml` 时生成 client/server/dispatch/codec；没有协议定义的接口只能 direct/kernel/sim；
+- **RPC transport 是 binding backend 插件**：`tcp`/`unix`/`loopback`/共享内存等由 profile/plan 选择，生成物只依赖 `rpc_transport_ops_t`，不把 socket/网络细节写进 component；
+- **remote domain 不生成本地镜像**：只生成对端描述、client stub 和 transport 配置；provider 侧按同一 plan/interface 生成 server 产物；
 - **组件专属 adapter 与通用 resolver 分离**：例如 block 的 driver ops glue 由 block adapter/plugin 生成，核心 resolver 只认识 interface/binding/domain；
 - **不生成 device 专用顶层概念**：旧的 `oa_device_config.generated.h` / `oa_kernel_device_config.generated.h` / `block_mounts.generated.h` 应逐步收敛成通用的 assembly/domain/interface 表 + 接口 adapter。
 
@@ -678,16 +685,17 @@ harness/osa/assembly/
 - 只保留三个核心配置对象：`domain`、`instance`、`link`（link 多数自动推导）；
 - 同一接口只有一个公共 id；不在 profile 新增按设备类命名的顶层段；
 - endpoint、device_id、service name、driver instance、glue、启动顺序全部自动派生；
-- `needs` 只表达真正存在的依赖；未实现的 `sim/kernel-assisted/rpc/vm` 语义不提前放入必填 schema；
+- `needs` 只表达真正存在的依赖；未实现的 `vm/热插拔/动态加载` 语义不提前放入必填 schema；
+- rpc 是显式 link/domain 配置才启用的 transport，不增加本地 IPC/direct 的日常复杂度；
 - 旧字段先归一化到同一内部 plan，再逐步迁移，不在两套模型间分叉行为。
 
 ### SOLID
 
 - **SRP**：component 只实现能力；domain 只定义执行容器；resolver 只做关系解析；planner 只做部署规划；codegen 只写产物；adapter 只做接口适配。
 - **OCP**：新增 component/interface 通过 manifest 与 adapter 加入；新增设备类不修改核心 domain/instance schema；新增 binding transport 作为 binding backend 注册。
-- **LSP**：direct/IPC/kernel/sim 对同一接口保持一致的 handle/name、错误码、阻塞和关闭语义；契约里明确差异。
+- **LSP**：direct/IPC/kernel/sim/rpc 对同一接口保持一致的 handle/name、错误码、阻塞和关闭语义；契约里明确差异。
 - **ISP**：接口按能力拆分（如未来 `wifi.v1` + `net.v1`）；instance 只配置自己使用的字段。
-- **DIP**：consumer 依赖 interface/instance 名；provider 实现和部署形态由 profile 注入；不把 concrete driver/IPC 细节写进消费者。
+- **DIP**：consumer 依赖 interface/instance 名；provider 实现和部署形态由 profile 注入；不把 concrete driver/IPC/RPC 细节写进消费者。
 
 ---
 
@@ -750,12 +758,14 @@ libuser block.c    # handle 客户端 + direct/IPC dispatch
 - family 定义默认 domain 模板与约束（microkernel/baremetal/unikernel/sim）；
 - 实现 kernel binding（early UART/timer/GIC/PCIe/pmm 等已有组件的资源表）；
 - 实现 user domain 的 resource cap 授权（MMIO/IRQ/DMA、kernel-assisted）；
+- 实现 rpc binding backend：`bindings.py` 将 `rpc` 从 reserved 提升为 supported，支持 `*.rpc.yml` codec/client/dispatch、transport 接口和 loopback transport；
 - 多 provider 显式绑定/端口语法落地。
 
 **阶段 4：移除 legacy 与扩展异步/动态**
 
 - 删除或冻结旧 `devices:`、`block.mounts` 语法；
 - 接入 net/usb/wifi/display/input 的异步 SHM ring + event；
+- 接入 distributed family / `cluster-bundle` 构建器：按 AssemblyPlan 生成各节点产物、RPC transport 配置和远端服务启动；
 - `needs` 拓扑、manager/stacked、热插拔/动态 endpoint 按需扩展。
 
 ### 9.3 兼容性约束
@@ -764,7 +774,8 @@ libuser block.c    # handle 客户端 + direct/IPC dispatch
 - `block.v1` 等 public interface 在迁移中保证 handle/name 语义不变；
 - 旧 endpoint/device_id/SHM/服务重启语义不得回归；
 - 生成绑定文件必须可 `--check` 防漂移；
-- 每引入一个新 interface/binding 组合，至少有一个 host/qemu/ metal 可验证 profile。
+- RPC wire protocol 必须与 interface ABI 分离（`*.rpc.yml`），不得把本地地址/指针/MMIO/cap token 放进 wire；
+- 每引入一个新 interface/binding 组合，至少有一个 host/qemu/metal 可验证 profile。
 
 ---
 
@@ -785,7 +796,7 @@ libuser block.c    # handle 客户端 + direct/IPC dispatch
 | kernel-assisted | user domain instance + kernel resource grant |
 | 纯软件/环回 | 无硬件 resources 的 instance，放 process/host/kernel domain |
 | co-located | 多组件放同一 domain，自动 direct |
-| remote/rpc | 未来 domain kind/transport，不改变 instance/interface 模型 |
+| remote/rpc | provider instance 放 `remote` domain，link 使用 `binding: rpc` + transport；不改变 instance/interface 模型 |
 
 ---
 
@@ -797,7 +808,8 @@ libuser block.c    # handle 客户端 + direct/IPC dispatch
 - 旧字段 normalize 到 AssemblyPlan 的映射测试；
 - domain 配对默认 binding 推导测试；
 - 多 provider 消歧、cycle/needs DAG、资源匹配测试；
-- 生成文件与 schema/接口契约一致性测试（`--check`）。
+- RPC link 校验：缺少 transport/address 拒绝、remote domain 无本地资源授权；
+- 生成文件与 schema/接口契约一致性测试（`--check`），含 `*.rpc.yml` client/dispatch/codec。
 
 ### Profile 场景
 
@@ -811,7 +823,8 @@ direct + ipc 混合：同域 root + 跨域 data0
 kernel binding：uart/timer/gic/pcie 在 kernel domain，产生资源表/syscall
 kernel-assisted：user driver + MMIO/IRQ/DMA cap
 stacked/manager：needs DAG + 拓扑启动
-重启/撤销：provider 重启后 consumer 重连、旧 cap/SHM 清理
+rpc loopback：local/remote domain + rpc client/server + 序列化/错误/超时/重连
+重启/撤销：provider 重启后 consumer 重连、旧 cap/SHM/session 清理
 ```
 
 回归命令：
@@ -834,4 +847,7 @@ osa run --all                    # 全仓库回归
 4. 资源 selector 语法如何与现有 platform `devices` / DT/ACPI/PCI 匹配统一？
 5. kernel binding 的暴露形式：syscall 表、内核 service 注册表，还是生成受控 `oa_iface` 表？
 6. 异步接口（net/usb/wifi/display）的通用 ring/event 描述是否进入 interface schema，还是由各 binding 扩展字段表达？
-7. dynamic/hotplug 阶段是否允许 profile 运行时提交增量 AssemblyPlan？现阶段保持静态 profile。
+7. RPC 的首选 wire/protocol：统一自描述 IDL，还是按接口生成固定布局？何时引入 stream/event 订阅？
+8. RPC 的认证/租约模型：provider 侧 session token、中心 lease 服务，还是节点间相互认证；撤销如何传播？
+9. RPC 数据面大块传输：分块序列化、共享内存/外部文件句柄，还是专有流式 transport？
+10. dynamic/hotplug 阶段是否允许 profile 运行时提交增量 AssemblyPlan？现阶段保持静态 profile。
