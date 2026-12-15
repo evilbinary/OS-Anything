@@ -6,13 +6,11 @@
 
 | 文件 | 作用 |
 |---|---|
+| `block.v1.yml` | 块设备：512 字节扇区读写 |
 | `serial.v1.yml` | 串口/字符设备：按字符收发 |
 | `irq-controller.v1.yml` | 中断控制器：ACK/EOI/使能 |
 | `timer.v1.yml` | 周期 tick 源 |
 | `pcie.v1.yml` | PCIe 根复合体：链路、配置空间、窗口、下游总线 |
-
-块设备文件系统/客户端 ABI 在 `system/shared/abi/block.v1.yml`；后续拆分硬件
-驱动接口时使用独立的 `block-driver.v1.yml`，不要重复定义 `block.v1.yml`。
 
 规则：
 

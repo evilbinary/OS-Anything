@@ -7,7 +7,6 @@
 kernel.v1.yml
 sched.v1.yml
 vm.paging.v1.yml
-block.v1.yml
 block-service.v1.yml
 fs.v1.yml
 cap.v1.yml
@@ -41,6 +40,7 @@ irq.v1.yml
 驱动协议：
 
 ```text
+system/shared/drivers/block.v1.yml
 system/shared/drivers/serial.v1.yml
 system/shared/drivers/irq-controller.v1.yml
 system/shared/drivers/timer.v1.yml

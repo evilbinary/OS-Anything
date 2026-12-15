@@ -106,7 +106,7 @@
 | libc standard | `osa validate system/shared/libs/libc/libc.v1.yml` | valid Library：`mem*`/`str*` ABI、约束和 `runtime-c` provider |
 | family matrix | `osa validate system/families/*/family.yml` | 11 个 family 全部 valid |
 | component catalog | `osa validate components/*/*/component.yml` | 119 个组件全部 valid |
-| 契约元数据 | `osa validate ...` | 119 component + 34 interface + 1 library + 11 family + 9 platform + 6 toolchain + 11 profile 均有 description/summary + author + license=Apache-2.0 |
+| 契约元数据 | `osa validate ...` | 119 component + 38 interface + 1 library + 11 family + 9 platform + 6 toolchain + 11 profile 均有 description/summary + author + license=Apache-2.0 |
 | component categories | `osa components --json` | kernel 19 / boot 8 / runtime 12 / core 4 / services 30 / drivers 22 / user 18 / system 6 |
 | category path | `osa compose profiles/learning-os-qemu/system.yml` | plan source=`components/core/sched`，构建/QEMU 通过 |
 | platform catalog | `osa validate system/platforms/*/platform.yml` | 7 个平台全部 valid |

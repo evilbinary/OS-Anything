@@ -1,13 +1,14 @@
 # OS-Anything
 # Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-15
 
 apiVersion: osa/v0
 kind: Interface
 id: block.v1
 version: 1.0.0
 status: draft
-summary: 块设备库 ABI。按 512 字节扇区读写，文件系统直接调用 block_read/block_write；驱动/客户端由 profile 选择。
+summary: 块设备驱动接口。按 512 字节扇区读写；文件系统调用 block_read/block_write，驱动由板级 profile 选择。
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
@@ -18,7 +19,7 @@ types:
 
 methods:
   - name: block_init
-    summary: 初始化 profile 选择的块驱动；返回 0 成功。
+    summary: 探测并初始化 profile 选择的块设备驱动；返回 0 成功。
     inputs: []
     output: i32
     side_effects: none
