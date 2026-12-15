@@ -9,7 +9,7 @@ id: virtio-blk
 role: driver
 version: 0.1.0
 status: experimental
-description: "QEMU virtio-mmio modern 块设备驱动，轮询 virtqueue，提供 block.v1。"
+description: "QEMU virtio-mmio modern 块设备驱动，轮询 virtqueue，提供 block.v1；可被 VFS 直接链接，也可由 EL0 block 服务独占。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
