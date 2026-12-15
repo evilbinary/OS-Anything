@@ -74,6 +74,16 @@ components:
   ext2: ext2@0.1.0
   block: virtio-blk@0.1.0
 
+devices:
+  root:
+    interfaces: [block.v1]
+    driver: virtio-blk@0.1.0
+    target: vfs
+
+block:
+  mounts:
+    - { path: /ext2, device: root, fs: ext2 }
+
 policy:
   network: deny
   display: deny

@@ -239,7 +239,18 @@ components:
   oafs: oafs@0.1.0
   fat32: fat32@0.1.0
   ext2: ext2@0.1.0
-  blocksvc: services/block@0.1.0
+
+devices:
+  root:
+    interfaces: [block.v1]
+    driver: virtio-blk@0.1.0
+    process: block
+
+block:
+  mounts:
+    - { path: /mnt, device: root, fs: oafs2 }
+    - { path: /fat, device: root, fs: fat32 }
+    - { path: /ext2, device: root, fs: ext2 }
 
 policy:
   network: deny
@@ -247,7 +258,7 @@ policy:
 build:
   reproducible: true
   embed_all_users: true
-  kernel_exclude: [libuser, vfs-core, oafs, fat32, ext2, blocksvc]
+  kernel_exclude: [libuser, vfs-core, oafs, fat32, ext2]
   user_apps: [console, clock, init, { id: vfs, component: system/vfs }, { id: block, component: system/block }, worker, service, hello, leak, rofs, shm, shm-peer, captest, shell]
   user_files:
     - { path: bin/console, app: console }

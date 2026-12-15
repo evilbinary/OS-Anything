@@ -422,11 +422,11 @@ static long sys_task_info(long ptr, long len, long a2, long a3, long a4,
     (void)a3;
     (void)a4;
     (void)a5;
-    if (len <= 0 || len > 512 ||
+    char out[1024];
+    if (len <= 0 || len > (long)sizeof(out) ||
         !user_range_ok((const void *)ptr, (unsigned long)len)) {
         return -22;
     }
-    char out[256];
     int pos = 0;
     for (oa_pid_t pid = process_first(); pid > 0; pid = process_next(pid)) {
         oa_process_info_t info;

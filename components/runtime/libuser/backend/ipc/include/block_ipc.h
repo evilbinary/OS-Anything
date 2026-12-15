@@ -6,17 +6,17 @@
  *
  * block.v1 over microkernel IPC.
  *
- * The client and the EL0 block service share one 4 KiB page.  The client
- * creates the page with mk_shm_create(), maps it locally and transfers its
- * SHM cap in the attach request.  Each request moves at most eight 512-byte
- * sectors through the page; arguments travel in the IPC message words.
+ * A block device process may host multiple block devices identified by
+ * device_id.  The client and service process share one 4 KiB page.  Each
+ * request moves at most eight 512-byte sectors through that page.
  */
 
 #ifndef OA_BLOCK_IPC_H
 #define OA_BLOCK_IPC_H
 
-#define BLOCK_IPC_MAGIC 0x424C4B01UL
-#define BLOCK_IPC_VERSION 1UL
+#define BLOCK_IPC_MAGIC 0x424C4B02UL
+#define BLOCK_IPC_VERSION 2UL
+#define BLOCK_IPC_MAX_DEVICES 8
 
 #define BLOCK_IPC_MAX_SECTORS 8UL
 #define BLOCK_IPC_SHM_SIZE 4096UL

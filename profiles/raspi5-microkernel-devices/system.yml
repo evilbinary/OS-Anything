@@ -1,0 +1,190 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-12
+
+apiVersion: osa/v0
+kind: System
+metadata:
+  name: raspi5-microkernel-devices
+  version: 0.1.0
+  channel: edge
+  description: Raspberry Pi 5 风格 QEMU virt 上的 ARM64 微内核多块设备场景：root 由 VFS 直接内嵌 virtio-blk，data0/raw0 属于 block 进程，extra0 属于 block2 进程；验证 direct + ipc、单进程多设备、多进程与 VFS 多设备挂载。
+  author: "evilbinary <rootntsd@gmail.com>"
+  license: Apache-2.0
+
+family: microkernel@0.1
+target: qemu
+platform: raspi5-qemu
+toolchain: aarch64-none-elf
+
+verify:
+  kind: image
+  timeout: 60
+  input_delay: 3
+  input: |
+    ps
+    services
+    ls /ext2
+    cat /ext2/hello.txt
+    ls /fat
+    cat /fat/hello.txt
+    cat /etc/fstab
+    ls /mnt
+    spawn blk-test
+    sleep 300
+    cat /mnt/hello.txt
+    write /multi.txt multi-ok
+    cat /multi.txt
+  expect:
+    - "[oa] microkernel: boot"
+    - "[oa] mk smp user cpu1"
+    - "[console] microkernel console online"
+    - "[clock] microkernel clock online"
+    - "[init] services ready"
+    - "[init] starting shell"
+    - "[block] microkernel block service online"
+    - "[block] capacity "
+    - "[vfs] microkernel vfs online"
+    - "[shell] microkernel shell"
+    - "name=block"
+    - "name=block2"
+    - "block v1"
+    - "block2 v1"
+    - "[shell] ls /ext2:"
+    - "hello from ext2"
+    - "hello from fat32"
+    - "/bin /ext2/bin"
+    - "[shell] spawn /bin/blk-test pid="
+    - "[blk-test] raw0 capacity=4096"
+    - "[blk-test] extra0 capacity=6144"
+    - "[blk-test] raw0 ok"
+    - "[blk-test] extra0 ok"
+    - "[blk-test] all ok"
+    - "hello from oafs2"
+    - "[shell] wrote 8 bytes"
+    - "multi-ok"
+
+components:
+  kernel: microkernel@0.1.0
+  syscallmk: syscall-mk@0.1.0
+  ipc: ipc@0.1.0
+  usercopy: usercopy@0.1.0
+  cpu: cpu@0.1.0
+  serial: uart-pl011@0.1.0
+  pmm: pmm@0.1.0
+  mmu: mmu-arm64@0.1.0
+  aspace: aspace-arm64@0.1.0
+  loader: loader-elf@0.1.0
+  process: process@0.1.0
+  sched: sched@0.1.0
+  cap: cap@0.1.0
+  iface: iface@0.1.0
+  notify: notify@0.1.0
+  runtimecore: runtime-core@0.1.0
+  libuser: libuser@0.1.0
+  runtimekernel: runtime-kernel@0.1.0
+  syscall: syscall@0.1.0
+  exception: exception-arm64@0.1.0
+  irq: irq@0.1.0
+  intc: gic-v2@0.1.0
+  timer: timer@0.1.0
+  smp: smp-arm64@0.1.0
+  paging: paging@0.1.0
+  timerh: timer-arm-generic@0.1.0
+  vfs-core: services/vfs@0.1.0
+  oafs: oafs@0.1.0
+  fat32: fat32@0.1.0
+  ext2: ext2@0.1.0
+
+devices:
+  root:
+    interfaces: [block.v1]
+    driver: virtio-blk@0.1.0
+    target: vfs
+  data0:
+    interfaces: [block.v1]
+    driver: virtio-blk@0.1.0
+    process: block
+  raw0:
+    interfaces: [block.v1]
+    driver: virtio-blk@0.1.0
+    process: block
+  extra0:
+    interfaces: [block.v1]
+    driver: virtio-blk@0.1.0
+    process: block2
+
+block:
+  mounts:
+    - { path: /ext2, device: root, fs: ext2 }
+    - { path: /fat, device: root, fs: fat32 }
+    - { path: /mnt, device: data0, fs: oafs2 }
+
+policy:
+  network: deny
+
+build:
+  reproducible: true
+  embed_all_users: true
+  kernel_exclude: [libuser, vfs-core, oafs, fat32, ext2]
+  user_apps: [console, clock, init, { id: vfs, component: system/vfs }, { id: block, component: system/block }, { id: block2, component: system/block }, worker, service, hello, leak, rofs, shm, shm-peer, captest, blk-test, shell]
+  user_files:
+    - { path: bin/console, app: console }
+    - { path: bin/clock, app: clock }
+    - { path: bin/init, app: init }
+    - { path: bin/vfs, app: vfs }
+    - { path: bin/block, app: block }
+    - { path: bin/blk-test, app: blk-test }
+    - { path: bin/worker, app: worker }
+    - { path: bin/service, app: service }
+    - { path: bin/hello, app: hello }
+    - { path: bin/leak, app: leak }
+    - { path: bin/rofs, app: rofs }
+    - { path: bin/shm, app: shm }
+    - { path: bin/shm-peer, app: shm-peer }
+    - { path: bin/shell, app: shell }
+
+bindings:
+  vfs: ipc
+
+run:
+  machine: "virt,gic-version=2"
+  cpu: cortex-a53
+  memory: 1G
+  kernel: firmware.elf
+  serial: stdio
+  display: none
+  mounts:
+    - { path: /bin, source: /ext2/bin }
+  disks:
+    - id: root
+      file: disk.img
+      size: 96M
+      interface: virtio
+      cache: writethrough
+      formats:
+        - { type: fat32, lba: 16384 }
+        - { type: ext2, lba: 114688 }
+    - id: data
+      file: data.img
+      size: 32M
+      interface: virtio
+      cache: writethrough
+      formats:
+        - { type: oafs2, lba: 2048 }
+    - id: raw0
+      file: raw0.img
+      size: 2M
+      interface: virtio
+      cache: writethrough
+    - id: extra0
+      file: extra0.img
+      size: 3M
+      interface: virtio
+      cache: writethrough
+  extra_args:
+    - "-global"
+    - "virtio-mmio.force-legacy=false"
+    - "-smp"
+    - "2"

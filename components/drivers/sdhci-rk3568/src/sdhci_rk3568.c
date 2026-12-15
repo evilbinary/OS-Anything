@@ -10,6 +10,7 @@
  */
 
 #include "block.h"
+#include "block_driver.h"
 #include "cpu.h"
 
 #define EMMC_BASE 0xFE310000UL
@@ -344,7 +345,10 @@ static int emmc_start(void) {
     return read_ext_csd();
 }
 
-int block_init(void) {
+static int sdhci_init_instance(int instance) {
+    if (instance != 0) {
+        return -22;
+    }
     if (g_ready) {
         return 0;
     }
@@ -356,12 +360,13 @@ int block_init(void) {
     return 0;
 }
 
-unsigned long long block_capacity(void) {
-    return g_capacity;
+static unsigned long long sdhci_capacity_instance(int instance) {
+    return instance == 0 ? g_capacity : 0;
 }
 
-int block_read(unsigned long long lba, unsigned int count, unsigned char *buf) {
-    if (!g_ready || !buf || lba > 0xFFFFFFFFULL) {
+static int sdhci_read_instance(int instance, unsigned long long lba,
+                               unsigned int count, unsigned char *buf) {
+    if (instance != 0 || !g_ready || !buf || lba > 0xFFFFFFFFULL) {
         return -1;
     }
     for (unsigned int i = 0; i < count; i++) {
@@ -372,8 +377,9 @@ int block_read(unsigned long long lba, unsigned int count, unsigned char *buf) {
     return 0;
 }
 
-int block_write(unsigned long long lba, unsigned int count, const unsigned char *buf) {
-    if (!g_ready || !buf || lba > 0xFFFFFFFFULL) {
+static int sdhci_write_instance(int instance, unsigned long long lba,
+                                unsigned int count, const unsigned char *buf) {
+    if (instance != 0 || !g_ready || !buf || lba > 0xFFFFFFFFULL) {
         return -1;
     }
     for (unsigned int i = 0; i < count; i++) {
@@ -384,6 +390,53 @@ int block_write(unsigned long long lba, unsigned int count, const unsigned char 
     return 0;
 }
 
-int block_flush(void) {
-    return g_ready ? 0 : -1;
+static int sdhci_flush_instance(int instance) {
+    return instance == 0 && g_ready ? 0 : -1;
 }
+
+const block_driver_ops_t sdhci_rk3568_driver_ops = {
+    .init = sdhci_init_instance,
+    .capacity = sdhci_capacity_instance,
+    .read = sdhci_read_instance,
+    .write = sdhci_write_instance,
+    .flush = sdhci_flush_instance,
+};
+
+#ifdef OA_BLOCK_LEGACY_API
+struct block_dev {
+    int instance;
+};
+
+static struct block_dev g_legacy_dev = {0};
+
+block_dev_t *block_open(const char *name) {
+    (void)name;
+    if (sdhci_init_instance(0) != 0) {
+        return 0;
+    }
+    return &g_legacy_dev;
+}
+
+int block_close(block_dev_t *dev) {
+    (void)dev;
+    return 0;
+}
+
+unsigned long long block_capacity(block_dev_t *dev) {
+    return dev ? sdhci_capacity_instance(dev->instance) : 0;
+}
+
+int block_read(block_dev_t *dev, unsigned long long lba, unsigned int count,
+               unsigned char *buf) {
+    return dev ? sdhci_read_instance(dev->instance, lba, count, buf) : -22;
+}
+
+int block_write(block_dev_t *dev, unsigned long long lba, unsigned int count,
+                const unsigned char *buf) {
+    return dev ? sdhci_write_instance(dev->instance, lba, count, buf) : -22;
+}
+
+int block_flush(block_dev_t *dev) {
+    return dev ? sdhci_flush_instance(dev->instance) : -22;
+}
+#endif

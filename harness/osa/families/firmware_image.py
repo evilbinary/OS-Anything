@@ -11,7 +11,7 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
-from .. import builder, spec, util
+from .. import builder, devices as devices_mod, spec, util
 from ..ext2_image import (
     BLOCK_SIZE as EXT2_BLOCK_SIZE,
     BLOCKS as EXT2_BLOCKS,
@@ -297,6 +297,32 @@ def _provider_deps(
                            seen)
 
 
+def _append_driver_sources(root: Path, driver_id: str, arch: str | None,
+                            sources: list[Path], includes: list[Path]) -> None:
+    """Append a device driver's user implementation sources/includes."""
+    component = spec.load_component(root, driver_id)
+    impl = (component.get("implementations") or {}).get("default")
+    if not impl:
+        return
+    component_dir = spec.component_dir(root, driver_id)
+    user_impl = impl.get("user") or {}
+    source = user_impl.get("source") or impl.get("source")
+    if source:
+        sources.append(component_dir / source)
+    sources.extend(
+        component_dir / src
+        for src in (user_impl.get("sources") or impl.get("sources") or [])
+    )
+    for inc in user_impl.get("include") or []:
+        includes.append(component_dir / inc)
+    for inc in impl.get("include") or []:
+        includes.append(component_dir / inc)
+    arch_impl = impl.get(arch) or {}
+    for inc in arch_impl.get("include") or []:
+        includes.append(component_dir / inc)
+    includes.extend(_default_include(component_dir))
+
+
 def _resolve_user_app(root: Path, entry, providers: dict[str, str] | None = None,
                       arch: str | None = None) -> dict:
     """Resolve a user app from a component id or a legacy source path.
@@ -552,6 +578,9 @@ def build(
 
     sources: list[Path] = [template_path] if template_path else []
     includes: list[Path] = []
+    block_include = root / "components" / "services" / "block" / "include"
+    if block_include.is_dir():
+        includes.append(block_include)
 
     boot_source = boot_arch.get("source") or boot_impl.get("source")
     if not boot_source:
@@ -643,6 +672,14 @@ def build(
         info_header, system, plan.get("platform") or {}
     )
     info_flags = ["-include", str(info_header)]
+    device_plan = plan.get("devices") or {}
+    block_plan = plan.get("block") or {"mounts": []}
+    devices_mod.write_header(
+        build_dir / "oa_device_config.generated.h", device_plan, block_plan
+    )
+    devices_mod.write_kernel_header(
+        root, plan, build_dir / "oa_kernel_device_config.generated.h"
+    )
     image_dir = out_dir / "image"
     image_dir.mkdir(parents=True, exist_ok=True)
     elf = image_dir / "firmware.elf"
@@ -655,9 +692,12 @@ def build(
     build_cfg = dict(family.get("build") or {})
     build_cfg.update(system.get("build") or {})
     user_images: dict[str, bytes] = {}
-    user_includes: list[Path] = [
+    user_includes: list[Path] = [build_dir]
+    if block_include.is_dir():
+        user_includes.append(block_include)
+    user_includes.extend(
         root / inc for inc in build_cfg.get("user_include") or []
-    ]
+    )
     runtime_id = (family.get("build") or {}).get("runtime") or "runtime-c"
     try:
         runtime = spec.load_component(root, runtime_id)
@@ -712,7 +752,7 @@ def build(
         for lib_source_index, lib_src in enumerate(lib_sources):
             suffix = "" if len(lib_sources) == 1 else f"-{lib_source_index}"
             lib_obj = build_dir / f"libuser-{lib_id}{suffix}.o"
-            command = [clang, *CFLAGS, *info_flags]
+            command = [clang, *CFLAGS, *info_flags, "-DOA_DEVICE_CONFIG_GENERATED"]
             for include in _unique(user_includes):
                 command += ["-I", str(include)]
             command += ["-c", str(lib_src), "-o", str(lib_obj)]
@@ -731,9 +771,21 @@ def build(
     user_includes = _unique(user_includes)
     user_specs: list[dict] = []
     raw_apps = build_cfg.get("user_apps")
+    has_devices = "devices" in system
     if raw_apps:
         try:
             providers = _resolve_providers(root, system)
+            if has_devices:
+                device_ifaces = {
+                    iface
+                    for info in device_plan.values()
+                    for iface in info.get("interfaces") or []
+                }
+                providers = {
+                    key: value
+                    for key, value in providers.items()
+                    if key not in device_ifaces
+                }
             user_specs = [_resolve_user_app(root, entry, providers, arch)
                           for entry in raw_apps]
         except Exception as exc:
@@ -747,6 +799,39 @@ def build(
             user_specs.append(
                 {"id": "init", "source": build_cfg["user_init"], "embed": True}
             )
+
+    if has_devices:
+        for app in user_specs:
+            driver_sources: list[Path] = []
+            driver_includes: list[Path] = []
+            for driver_id in devices_mod.app_driver_components(
+                device_plan, app["id"]
+            ):
+                _append_driver_sources(
+                    root, driver_id, arch, driver_sources, driver_includes
+                )
+            app["sources"] = [str(path) for path in app.get("sources") or [app["source"]]]
+            app["sources"].extend(
+                str(path) for path in _unique(driver_sources)
+            )
+            app_inc = [Path(inc) for inc in app.get("include") or []]
+            app_inc.extend(_unique(driver_includes))
+            app["include"] = [str(path) for path in _unique(app_inc)]
+            glue = build_dir / f"user-glue-{devices_mod.symbol_name(app['id'])}.c"
+            glue.write_text(
+                devices_mod.app_glue(root, plan, app["id"]), encoding="utf-8"
+            )
+            app["sources"].append(str(glue))
+            # De-duplicate after adding driver/glue sources.
+            seen = set()
+            unique_sources = []
+            for item in app["sources"]:
+                key = str(Path(item).resolve())
+                if key in seen:
+                    continue
+                seen.add(key)
+                unique_sources.append(item)
+            app["sources"] = unique_sources
 
     embed_all = bool(build_cfg.get("embed_all_users"))
     embed_name = None
@@ -791,7 +876,18 @@ def build(
 
             suffix = "" if len(app_sources) == 1 else f"-{source_index}"
             user_obj = build_dir / f"user-{name}{suffix}.o"
-            command = [clang, *CFLAGS_USER, *info_flags]
+            endpoint = 0
+            if has_devices:
+                proc_info = (plan.get("device_processes") or {}).get(name) or {}
+                endpoint = int(proc_info.get("endpoint") or 0)
+            command = [
+                clang,
+                *CFLAGS_USER,
+                *info_flags,
+                "-DOA_DEVICE_CONFIG_GENERATED",
+                f'-DOA_APP_ID="{name}"',
+                f"-DOA_APP_ENDPOINT={endpoint}",
+            ]
             for include in app_includes:
                 command += ["-I", str(include)]
             command += ["-c", str(user_src), "-o", str(user_obj)]
@@ -838,13 +934,22 @@ def build(
             _write_user_elf_c(user_c, symbol, data)
             sources.append(user_c)
 
+    if build_dir not in includes:
+        includes.append(build_dir)
+    includes = _unique([inc for inc in includes if inc.is_dir()])
     _report(progress, 10, "编译内核组件")
     total_sources = max(1, len(sources))
     for index, source in enumerate(sources):
         _report(progress, 10 + int(80 * index / total_sources),
                 f"编译 {source.name}")
         obj = build_dir / f"{index:02d}-{source.stem}.o"
-        command = [clang, *CFLAGS, *info_flags]
+        command = [
+            clang,
+            *CFLAGS,
+            *info_flags,
+            "-DOA_BLOCK_LEGACY_API",
+            "-DOA_DEVICE_CONFIG_GENERATED",
+        ]
         for include in includes:
             command += ["-I", str(include)]
         command += ["-c", str(source), "-o", str(obj)]

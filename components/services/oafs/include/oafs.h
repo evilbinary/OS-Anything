@@ -8,7 +8,9 @@
 #ifndef OA_OAFS_H
 #define OA_OAFS_H
 
-int oafs_init(void);
+#include "block.h"
+
+int oafs_init(block_dev_t *dev);
 long oafs_load(void *buf, unsigned long len);
 int oafs_save(const void *buf, unsigned long len);
 unsigned long oafs_capacity(void);

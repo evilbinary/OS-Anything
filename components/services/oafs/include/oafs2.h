@@ -8,6 +8,8 @@
 #ifndef OA_OAFS2_H
 #define OA_OAFS2_H
 
+#include "block.h"
+
 #define OA_OAFS2_TYPE_FILE 1
 #define OA_OAFS2_TYPE_DIR 2
 #define OA_OAFS2_NAME_MAX 47
@@ -22,7 +24,7 @@ typedef struct {
     char name[OA_OAFS2_NAME_MAX + 1];
 } oa_oafs2_dirent_t;
 
-int oafs2_mount(void);
+int oafs2_mount(block_dev_t *dev);
 int oafs2_lookup(const char *path);
 int oafs2_lookup_parent(const char *path, int *parent, char *name,
                         unsigned long len);

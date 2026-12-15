@@ -9,7 +9,7 @@
 #define OA_IPC_H
 
 #define OA_IPC_MSG_WORDS 6
-#define OA_IPC_MAX_ENDPOINTS 8
+#define OA_IPC_MAX_ENDPOINTS 16
 
 #define OA_IPC_EPIPE (-32)
 #define OA_IPC_EAGAIN (-11)

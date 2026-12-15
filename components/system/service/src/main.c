@@ -75,7 +75,7 @@ static int name_eq(const char *a, const char *b) {
 }
 
 static int task_name(int pid, char *out, unsigned long max) {
-    char buf[192];
+    char buf[1024];
     long n = mk_task_info(buf, sizeof(buf));
     if (n <= 0) {
         return -1;
@@ -128,7 +128,8 @@ static int mk_authorize_hook(void *ctx, int consumer,
     if (task_name(consumer, name, sizeof(name)) != 0) {
         return -1;
     }
-    if (name_eq(name, "vfs") && name_eq(interface_id, "block")) {
+    if ((name_eq(name, "vfs") || name_eq(name, "blk-test")) &&
+        starts_with(interface_id, "block")) {
         return 0;
     }
     return (name_eq(name, "shell") || name_eq(name, "init") ||

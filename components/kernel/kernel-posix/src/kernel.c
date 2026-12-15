@@ -44,15 +44,16 @@ static volatile int g_smp_sched;
 static volatile unsigned long g_smp_user_sched;
 
 static void block_selftest(void) {
-    if (block_init() != 0) {
+    block_dev_t *dev = block_open(0);
+    if (!dev) {
         serial_puts("[oa] block init failed\n");
         return;
     }
     serial_puts("[oa] block capacity=");
-    serial_putu(block_capacity());
+    serial_putu(block_capacity(dev));
     serial_putc('\n');
 
-    if (block_read(1000, 1, g_block_sector) != 0) {
+    if (block_read(dev, 1000, 1, g_block_sector) != 0) {
         serial_puts("[oa] block read failed\n");
         return;
     }
@@ -64,11 +65,11 @@ static void block_selftest(void) {
         words[0] = tag;
         words[1] = 1;
     }
-    if (block_write(1000, 1, g_block_sector) != 0) {
+    if (block_write(dev, 1000, 1, g_block_sector) != 0) {
         serial_puts("[oa] block write failed\n");
         return;
     }
-    if (block_read(1000, 1, g_block_sector) != 0) {
+    if (block_read(dev, 1000, 1, g_block_sector) != 0) {
         serial_puts("[oa] block reread failed\n");
         return;
     }

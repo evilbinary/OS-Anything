@@ -29,14 +29,20 @@ matches:
 
 resources:
   mmio: true
+  mmio_size: 0x4000
+  mmio_va: 0x48600000
   irq: 0
   dma: true
 
 implementations:
   default:
     source: src/virtio-blk.c
+    include:
+      - include
+      - ../../services/block/include
     description: QEMU virtio-mmio modern block，轮询请求队列
     user:
       source: src/virtio-blk.c
       include:
         - include
+        - ../../services/block/include

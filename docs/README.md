@@ -9,6 +9,7 @@
 | `CONTEXT.md` | `context.v1`：执行上下文/切换接口设计 |
 | `system/KERNEL.md` | microkernel family 的内核设计 |
 | `system/HARDWARE.md` | microkernel family 的硬件适配 |
+| `system/DEVICES.md` | 设备、驱动与设备服务设计：接口、binding、profile 拓扑、内核模式 |
 | `system/PROTOCOL.md` | in-OS Agent 协议（oa/0） |
 | `system/VFS.md` | 微内核 `fs.v1` 与 IPC binding 的当前实现 |
 | `system/RUNTIME.md` | runtime.v1、runtime iface、binding 和不同内核形态的适配设计 |

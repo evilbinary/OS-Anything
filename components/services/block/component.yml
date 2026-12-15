@@ -9,14 +9,14 @@ id: block
 role: service
 version: 0.1.0
 status: experimental
-description: "EL0 block 服务核心：初始化 virtio-blk、attach SHM cap、处理 read/write/flush；提供 block-service.v1，不含 main，进程入口在 system/block。"
+description: "可链接 block 服务核心库：按生成的设备表初始化多个块设备、attach SHM cap、处理带 device_id 的 read/write/flush；不含 main，进程入口在 system/block。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
 targets: [qemu, metal]
 toolchains: [aarch64-none-elf]
 
-provides: [block-service.v1]
+provides: []
 requires: [runtime.v1]
 
 architectures: [arm64]
@@ -24,18 +24,14 @@ architectures: [arm64]
 implementations:
   default:
     source: src/block_service.c
-    sources:
-      - ../../drivers/virtio-blk/src/virtio-blk.c
     include:
       - include
       - ../../runtime/libuser/backend/ipc/include
-      - ../../drivers/virtio-blk/include
+      - ../../services/syscall-mk/include
     description: block 服务协议与 virtio-blk 适配；microkernel profile 用 build.kernel_exclude 跳过 EL1 构建
     user:
       source: src/block_service.c
-      sources:
-        - ../../drivers/virtio-blk/src/virtio-blk.c
       include:
         - include
         - ../../runtime/libuser/backend/ipc/include
-        - ../../drivers/virtio-blk/include
+        - ../../services/syscall-mk/include

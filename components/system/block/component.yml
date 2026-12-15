@@ -9,7 +9,7 @@ id: block
 role: app
 version: 0.1.0
 status: experimental
-description: "EL0 block 服务进程入口：持有 MK_EP_BLOCK，启动 services/block-service 核心并循环 recv/reply；进程名为 block。"
+description: "EL0 block 设备进程入口：持有生成的 endpoint，链接 services/block 核心与 devices 指定的 driver，循环 recv/reply。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -17,7 +17,7 @@ targets: [qemu, metal]
 toolchains: [aarch64-none-elf]
 
 provides: []
-requires: [block-service.v1, runtime.v1]
+requires: [runtime.v1]
 
 architectures: [arm64]
 
@@ -28,3 +28,8 @@ implementations:
     description: 微内核 EL0 block 服务进程
     user:
       source: src/main.c
+      sources:
+        - ../../services/block/src/block_service.c
+      include:
+        - ../../services/block/include
+        - ../../runtime/libuser/backend/ipc/include

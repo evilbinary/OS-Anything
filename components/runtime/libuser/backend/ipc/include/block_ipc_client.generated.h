@@ -11,9 +11,9 @@
 
 #include "block_ipc_wire.generated.h"
 
-long block_ipc_attach(unsigned long magic, unsigned long version, unsigned int cap) {
+long block_ipc_attach(unsigned long magic, unsigned long version, unsigned int device_id, unsigned int cap) {
     mk_msg_t msg;
-    block_ipc_encode_attach(&msg, magic, version, cap);
+    block_ipc_encode_attach(&msg, magic, version, device_id, cap);
     long rc = block_call(&msg);
     if (rc < 0) {
         return rc;
@@ -24,9 +24,9 @@ long block_ipc_attach(unsigned long magic, unsigned long version, unsigned int c
     return (long)msg.words[4];
 }
 
-long block_ipc_capacity(void) {
+long block_ipc_capacity(unsigned int device_id) {
     mk_msg_t msg;
-    block_ipc_encode_capacity(&msg);
+    block_ipc_encode_capacity(&msg, device_id);
     long rc = block_call(&msg);
     if (rc < 0) {
         return rc;
@@ -37,9 +37,9 @@ long block_ipc_capacity(void) {
     return (long)msg.words[1];
 }
 
-long block_ipc_read(unsigned long lba, unsigned int count) {
+long block_ipc_read(unsigned int device_id, unsigned long lba, unsigned int count) {
     mk_msg_t msg;
-    block_ipc_encode_read(&msg, lba, count);
+    block_ipc_encode_read(&msg, device_id, lba, count);
     long rc = block_call(&msg);
     if (rc < 0) {
         return rc;
@@ -47,9 +47,9 @@ long block_ipc_read(unsigned long lba, unsigned int count) {
     return (long)msg.code;
 }
 
-long block_ipc_write(unsigned long lba, unsigned int count) {
+long block_ipc_write(unsigned int device_id, unsigned long lba, unsigned int count) {
     mk_msg_t msg;
-    block_ipc_encode_write(&msg, lba, count);
+    block_ipc_encode_write(&msg, device_id, lba, count);
     long rc = block_call(&msg);
     if (rc < 0) {
         return rc;
@@ -57,9 +57,9 @@ long block_ipc_write(unsigned long lba, unsigned int count) {
     return (long)msg.code;
 }
 
-long block_ipc_flush(void) {
+long block_ipc_flush(unsigned int device_id) {
     mk_msg_t msg;
-    block_ipc_encode_flush(&msg);
+    block_ipc_encode_flush(&msg, device_id);
     long rc = block_call(&msg);
     if (rc < 0) {
         return rc;

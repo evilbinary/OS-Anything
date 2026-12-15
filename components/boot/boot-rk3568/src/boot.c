@@ -197,15 +197,16 @@ int oa_board_init(void) {
         serial_putc('\n');
     }
 
-    if (block_init() != 0) {
+    block_dev_t *dev = block_open(0);
+    if (!dev) {
         return -1;
     }
     serial_puts("[oa] emmc capacity=");
-    serial_putu(block_capacity());
+    serial_putu(block_capacity(dev));
     serial_putc('\n');
 
     unsigned char sector[512] __attribute__((aligned(16)));
-    if (block_read(0, 1, sector) != 0) {
+    if (block_read(dev, 0, 1, sector) != 0) {
         return -1;
     }
     serial_puts("[oa] emmc read ok\n");

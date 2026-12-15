@@ -8,6 +8,8 @@
 #ifndef OA_FAT32_H
 #define OA_FAT32_H
 
+#include "block.h"
+
 #define OA_FAT32_TYPE_FILE 1
 #define OA_FAT32_TYPE_DIR 2
 #define OA_FAT32_NAME_MAX 31
@@ -22,7 +24,7 @@ typedef struct {
     char name[OA_FAT32_NAME_MAX + 1];
 } oa_fat32_dirent_t;
 
-int fat32_mount(void);
+int fat32_mount(block_dev_t *dev);
 int fat32_lookup(const char *path);
 int fat32_lookup_parent(const char *path, int *parent, char *name,
                         unsigned long len);

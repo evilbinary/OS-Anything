@@ -5,15 +5,17 @@
  * Date: 2026-12-15
  *
  * EL0 block service core interface.  The process main under system/block
- * owns MK_EP_BLOCK and the request loop; this library handles device
- * initialization and request/attach parsing.
+ * owns the endpoint and request loop; this library owns the multi-device
+ * table, attach state and request dispatch.
  */
 
 #ifndef OA_BLOCK_SERVICE_H
 #define OA_BLOCK_SERVICE_H
 
 int block_service_init(void);
-unsigned long long block_service_capacity(void);
+int block_service_device_count(void);
+unsigned long long block_service_capacity(int device_id);
+const char *block_service_device_name(int device_id);
 int block_service_handle(void *msg);
 
 #endif

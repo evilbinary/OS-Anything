@@ -13,10 +13,12 @@
 
 #include "vfs.h"
 #include "vfs_internal.h"
+#include "block.h"
 #include "string.h"
 
 typedef struct {
     const vfs_fs_ops_t *fs;
+    block_dev_t *dev;
     int fs_id;
     int root;
     int used;
@@ -259,11 +261,15 @@ extern const vfs_fs_ops_t g_vfs_fat32_ops;
 extern const vfs_fs_ops_t g_vfs_ext2_ops;
 
 static int backend_mount_one(const char *path, const vfs_fs_ops_t *fs,
-                             int fs_id, vfs_mount_ctx_t *ctx) {
+                             int fs_id, vfs_mount_ctx_t *ctx,
+                             block_dev_t *dev) {
     if (!path || !fs || !ctx || ctx->used) {
         return 0;
     }
-    if (!fs->mount || fs->mount() != 0) {
+    if (!dev) {
+        return 0;
+    }
+    if (!fs->mount || fs->mount(dev) != 0) {
         return 0;
     }
     int root = fs->root ? fs->root() : -1;
@@ -271,6 +277,7 @@ static int backend_mount_one(const char *path, const vfs_fs_ops_t *fs,
         return 0;
     }
     ctx->fs = fs;
+    ctx->dev = dev;
     ctx->fs_id = fs_id;
     ctx->root = root;
     ctx->used = 1;
@@ -351,14 +358,67 @@ static int backend_apply_fstab(void) {
     return changed;
 }
 
+#ifdef OA_DEVICE_CONFIG_GENERATED
+#include "oa_device_config.generated.h"
+#endif
+
+static const vfs_fs_ops_t *backend_ops_for(int fs_id) {
+    if (fs_id == OA_VFS_FS_OAFS2) {
+        return &g_vfs_oafs2_ops;
+    }
+    if (fs_id == OA_VFS_FS_FAT32) {
+        return &g_vfs_fat32_ops;
+    }
+    if (fs_id == OA_VFS_FS_EXT2) {
+        return &g_vfs_ext2_ops;
+    }
+    return 0;
+}
+
+static vfs_mount_ctx_t *backend_ctx_for(int fs_id) {
+    if (fs_id == OA_VFS_FS_OAFS2) {
+        return &g_oafs2_mount;
+    }
+    if (fs_id == OA_VFS_FS_FAT32) {
+        return &g_fat32_mount;
+    }
+    if (fs_id == OA_VFS_FS_EXT2) {
+        return &g_ext2_mount;
+    }
+    return 0;
+}
+
 int vfs_backend_mount_all(void) {
     int changed = 0;
+#ifdef OA_DEVICE_CONFIG_GENERATED
+    if (OA_CFG_BLOCK_MOUNT_COUNT > 0) {
+        for (int i = 0; i < OA_CFG_BLOCK_MOUNT_COUNT; i++) {
+            const oa_block_mount_cfg_t *mount = &g_oa_block_mounts[i];
+            const vfs_fs_ops_t *ops = backend_ops_for(mount->fs_id);
+            vfs_mount_ctx_t *ctx = backend_ctx_for(mount->fs_id);
+            if (!ops || !ctx) {
+                continue;
+            }
+            block_dev_t *dev = block_open(mount->device);
+            if (!dev) {
+                continue;
+            }
+            changed |= backend_mount_one(mount->path, ops, mount->fs_id,
+                                         ctx, dev);
+        }
+        changed |= backend_apply_fstab();
+        return changed ? 1 : 0;
+    }
+#endif
+    /* Legacy profiles without `block.mounts`: probe all filesystems on the
+     * first/default block device. */
+    block_dev_t *dev = block_open(0);
     changed |= backend_mount_one("/mnt", &g_vfs_oafs2_ops,
-                                 OA_VFS_FS_OAFS2, &g_oafs2_mount);
+                                 OA_VFS_FS_OAFS2, &g_oafs2_mount, dev);
     changed |= backend_mount_one("/fat", &g_vfs_fat32_ops, OA_VFS_FS_FAT32,
-                                 &g_fat32_mount);
+                                 &g_fat32_mount, dev);
     changed |= backend_mount_one("/ext2", &g_vfs_ext2_ops, OA_VFS_FS_EXT2,
-                                 &g_ext2_mount);
+                                 &g_ext2_mount, dev);
     changed |= backend_apply_fstab();
     return changed ? 1 : 0;
 }

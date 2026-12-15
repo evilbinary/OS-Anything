@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from . import spec, system_builder, util
+from . import devices as devices_mod, spec, system_builder, util
 
 
 def _split_ref(ref: str):
@@ -240,6 +240,11 @@ def compose(
             }
         )
 
+    try:
+        device_plan, device_processes, block_plan = devices_mod.resolve(root, system)
+    except Exception as exc:
+        return util.fail("compose", "OA_INVALID", str(exc))
+
     providers: dict[str, str] = {}
     resolved = {}
     plan_components = {}
@@ -321,10 +326,13 @@ def compose(
         }
         checks.append({"check": f"{key}.provides", "ok": True})
 
+    device_interfaces = set()
+    for info in device_plan.values():
+        device_interfaces.update(info.get("interfaces") or [])
     missing = []
     for key, comp in plan_components.items():
         for req in comp["requires"]:
-            if req not in providers:
+            if req not in providers and req not in device_interfaces:
                 missing.append(f"{key} requires {req}")
     if missing:
         return util.fail(
@@ -364,6 +372,8 @@ def compose(
         "drivers": drivers,
         "interfaces": {iface["id"]: iface["version"] for iface in interface_docs.values()},
         "resolved": resolved,
+        "devices": device_plan,
+        "block": block_plan,
     }
     family_build = dict(family.get("build") or {})
     if platform and platform.get("boot") and not family_build.get("boot"):
@@ -389,6 +399,9 @@ def compose(
         "run": system.get("run"),
         "drivers": drivers,
         "components": plan_components,
+        "devices": device_plan,
+        "device_processes": device_processes,
+        "block": block_plan,
         "interfaces": plan_interfaces,
         "checks": checks,
         "build": family_build.get("kind") or "unknown",

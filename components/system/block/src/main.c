@@ -4,13 +4,20 @@
  * SPDX-License-Identifier: Apache-2.0
  * Date: 2026-12-15
  *
- * EL0 block service process.  The protocol and device logic live in
- * services/block-service; this file only owns MK_EP_BLOCK, logging and the
- * request loop.
+ * EL0 block device process.  The protocol and multi-device dispatch live in
+ * services/block; this file owns the generated endpoint, service name,
+ * logging and recv/reply loop.
  */
 
 #include "block_service.h"
 #include "mk.h"
+
+#ifndef OA_APP_ID
+#define OA_APP_ID "block"
+#endif
+#ifndef OA_APP_ENDPOINT
+#define OA_APP_ENDPOINT MK_EP_BLOCK
+#endif
 
 static unsigned long line_text(char *buf, unsigned long pos,
                                const char *text) {
@@ -23,7 +30,7 @@ static unsigned long line_text(char *buf, unsigned long pos,
 
 static unsigned long line_num(char *buf, unsigned long pos,
                               unsigned long value) {
-    char tmp[20];
+    char tmp[24];
     int n = 0;
     if (value == 0) {
         tmp[n++] = '0';
@@ -42,26 +49,38 @@ static unsigned long line_num(char *buf, unsigned long pos,
 int main(void) {
     mk_console_puts("[block] microkernel block service online\n");
     if (block_service_init() != 0) {
-        mk_console_puts("[block] virtio-blk init failed\n");
+        mk_console_puts("[block] block device init failed\n");
         mk_exit(1);
     }
-    unsigned long long capacity = block_service_capacity();
-    char line[64];
+    int count = block_service_device_count();
+    unsigned long long capacity = block_service_capacity(0);
+    char line[96];
     unsigned long n = line_text(line, 0, "[block] capacity ");
     n = line_num(line, n, (unsigned long)capacity);
     line_text(line, n, " sectors\n");
     mk_console_puts(line);
-    if (capacity == 0) {
+    for (int i = 1; i < count; i++) {
+        const char *name = block_service_device_name(i);
+        n = line_text(line, 0, "[block] device ");
+        if (name) {
+            n = line_text(line, n, name);
+        }
+        n = line_text(line, n, " capacity ");
+        n = line_num(line, n, (unsigned long)block_service_capacity(i));
+        line_text(line, n, " sectors\n");
+        mk_console_puts(line);
+    }
+    if (count <= 0 || capacity == 0) {
         mk_console_puts("[block] no block device\n");
         mk_exit(1);
     }
-    if (mk_service_register("block", 1, MK_EP_BLOCK) != 0) {
+    if (mk_service_register(OA_APP_ID, 1, OA_APP_ENDPOINT) != 0) {
         mk_console_puts("[block] service register failed\n");
     }
 
     for (;;) {
         mk_msg_t msg;
-        if (mk_ipc_recv(MK_EP_BLOCK, &msg) < 0) {
+        if (mk_ipc_recv(OA_APP_ENDPOINT, &msg) < 0) {
             break;
         }
         msg.code = block_service_handle(&msg);

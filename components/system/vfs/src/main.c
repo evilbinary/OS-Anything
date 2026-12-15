@@ -33,7 +33,7 @@ static int text_eq(const char *a, const char *b, int n) {
 }
 
 static int task_alive(int pid) {
-    char buf[256];
+    char buf[1024];
     long n = mk_task_info(buf, sizeof(buf));
     if (n <= 0) {
         return 0;

@@ -52,6 +52,7 @@ typedef struct {
 } oafs2_dirent_t;
 
 static int g_ready;
+static block_dev_t *g_dev;
 static oafs2_super_t g_super;
 static oafs2_inode_t g_inodes[OAFS2_INODE_MAX];
 static unsigned char g_bitmap[OAFS2_BITMAP_BYTES];
@@ -85,7 +86,7 @@ static void copy_name(char *dst, const char *src) {
 
 static int write_bitmap(void) {
     for (int i = 0; i < OAFS2_BITMAP_BLOCKS; i++) {
-        if (block_write(g_super.bitmap_lba + i, 1,
+        if (block_write(g_dev, g_super.bitmap_lba + i, 1,
                         g_bitmap + i * OAFS2_SECTOR_SIZE) != 0) {
             return -5;
         }
@@ -110,7 +111,7 @@ static int alloc_blocks(unsigned int count, unsigned int *out_lba) {
         *out_lba = 0;
         return 0;
     }
-    unsigned long long sectors = block_capacity();
+    unsigned long long sectors = block_capacity(g_dev);
     if (sectors <= g_super.data_start_lba) {
         return -28;
     }
@@ -175,11 +176,11 @@ static int write_inode(int ino) {
     unsigned long offset = (unsigned long)ino * OAFS2_INODE_SIZE;
     unsigned long lba = g_super.inode_table_lba + offset / OAFS2_SECTOR_SIZE;
     unsigned long within = offset % OAFS2_SECTOR_SIZE;
-    if (block_read(lba, 1, g_sector) != 0) {
+    if (block_read(g_dev, lba, 1, g_sector) != 0) {
         return -5;
     }
     memcpy(g_sector + within, &g_inodes[ino], OAFS2_INODE_SIZE);
-    return block_write(lba, 1, g_sector);
+    return block_write(g_dev, lba, 1, g_sector);
 }
 
 static int alloc_inode(void) {
@@ -201,7 +202,7 @@ static int dir_find(int ino, const char *name, int *child, int *child_type) {
         return -20;
     }
     for (unsigned int b = 0; b < dir.blocks; b++) {
-        if (block_read(dir.first_block + b, 1, g_sector) != 0) {
+        if (block_read(g_dev, dir.first_block + b, 1, g_sector) != 0) {
             return -5;
         }
         oafs2_dirent_t *entries = (oafs2_dirent_t *)g_sector;
@@ -231,7 +232,7 @@ static int dir_add(int parent, const char *name, int ino, int type) {
         return -20;
     }
     for (unsigned int b = 0; b < dir.blocks; b++) {
-        if (block_read(dir.first_block + b, 1, g_sector) != 0) {
+        if (block_read(g_dev, dir.first_block + b, 1, g_sector) != 0) {
             return -5;
         }
         oafs2_dirent_t *entries = (oafs2_dirent_t *)g_sector;
@@ -241,7 +242,7 @@ static int dir_add(int parent, const char *name, int ino, int type) {
                 copy_name(entries[e].name, name);
                 entries[e].inode = (unsigned int)ino;
                 entries[e].type = (unsigned int)type;
-                return block_write(dir.first_block + b, 1, g_sector);
+                return block_write(g_dev, dir.first_block + b, 1, g_sector);
             }
         }
     }
@@ -258,7 +259,7 @@ static int dir_remove(int parent, const char *name) {
         return -20;
     }
     for (unsigned int b = 0; b < dir.blocks; b++) {
-        if (block_read(dir.first_block + b, 1, g_sector) != 0) {
+        if (block_read(g_dev, dir.first_block + b, 1, g_sector) != 0) {
             return -5;
         }
         oafs2_dirent_t *entries = (oafs2_dirent_t *)g_sector;
@@ -270,7 +271,7 @@ static int dir_remove(int parent, const char *name) {
             copy_name(entry_name, entries[e].name);
             if (oa_streq(entry_name, name)) {
                 memset(&entries[e], 0, OAFS2_DIRENT_SIZE);
-                return block_write(dir.first_block + b, 1, g_sector);
+                return block_write(g_dev, dir.first_block + b, 1, g_sector);
             }
         }
     }
@@ -304,7 +305,7 @@ static int create_node(int parent, const char *name, int type, int *ino_out) {
             return rc;
         }
         memset(g_sector, 0, OAFS2_SECTOR_SIZE);
-        if (block_write(first_block, 1, g_sector) != 0) {
+        if (block_write(g_dev, first_block, 1, g_sector) != 0) {
             free_blocks(first_block, 1);
             return -5;
         }
@@ -333,18 +334,19 @@ static int create_node(int parent, const char *name, int type, int *ino_out) {
     return 0;
 }
 
-int oafs2_mount(void) {
+int oafs2_mount(block_dev_t *dev) {
+    if (!dev) {
+        return -2;
+    }
+    g_dev = dev;
     if (g_ready) {
         return 0;
     }
-    if (block_init() != 0) {
-        return -2;
-    }
-    unsigned long long sectors = block_capacity();
+    unsigned long long sectors = block_capacity(g_dev);
     if (sectors <= OAFS2_BASE_LBA) {
         return -22;
     }
-    if (block_read(OAFS2_BASE_LBA, 1, g_sector) != 0) {
+    if (block_read(g_dev, OAFS2_BASE_LBA, 1, g_sector) != 0) {
         return -5;
     }
     oafs2_super_t *super = (oafs2_super_t *)g_sector;
@@ -366,14 +368,14 @@ int oafs2_mount(void) {
     memcpy(&g_super, super, sizeof(g_super));
 
     for (int i = 0; i < (int)g_super.inode_table_blocks; i++) {
-        if (block_read(g_super.inode_table_lba + i, 1, g_sector) != 0) {
+        if (block_read(g_dev, g_super.inode_table_lba + i, 1, g_sector) != 0) {
             return -5;
         }
         memcpy((unsigned char *)g_inodes + i * OAFS2_SECTOR_SIZE, g_sector,
                OAFS2_SECTOR_SIZE);
     }
     for (int i = 0; i < OAFS2_BITMAP_BLOCKS; i++) {
-        if (block_read(g_super.bitmap_lba + i, 1, g_sector) != 0) {
+        if (block_read(g_dev, g_super.bitmap_lba + i, 1, g_sector) != 0) {
             return -5;
         }
         memcpy(g_bitmap + i * OAFS2_SECTOR_SIZE, g_sector, OAFS2_SECTOR_SIZE);
@@ -488,7 +490,7 @@ long oafs2_read(int ino, unsigned long offset, void *buf, unsigned long len) {
         if (chunk > len - done) {
             chunk = len - done;
         }
-        if (block_read(lba, 1, g_sector) != 0) {
+        if (block_read(g_dev, lba, 1, g_sector) != 0) {
             return -5;
         }
         memcpy((unsigned char *)buf + done, g_sector + within, chunk);
@@ -527,18 +529,18 @@ long oafs2_write(int ino, unsigned long offset, const void *buf,
             return rc;
         }
         for (unsigned int b = 0; b < node.blocks; b++) {
-            if (block_read(node.first_block + b, 1, g_sector) != 0) {
+            if (block_read(g_dev, node.first_block + b, 1, g_sector) != 0) {
                 free_blocks(new_first, needed);
                 return -5;
             }
-            if (block_write(new_first + b, 1, g_sector) != 0) {
+            if (block_write(g_dev, new_first + b, 1, g_sector) != 0) {
                 free_blocks(new_first, needed);
                 return -5;
             }
         }
         for (unsigned int b = node.blocks; b < needed; b++) {
             memset(g_sector, 0, OAFS2_SECTOR_SIZE);
-            if (block_write(new_first + b, 1, g_sector) != 0) {
+            if (block_write(g_dev, new_first + b, 1, g_sector) != 0) {
                 free_blocks(new_first, needed);
                 return -5;
             }
@@ -561,12 +563,12 @@ long oafs2_write(int ino, unsigned long offset, const void *buf,
                 chunk = offset - pos;
             }
             if (within || chunk < OAFS2_SECTOR_SIZE) {
-                if (block_read(lba, 1, g_sector) != 0) {
+                if (block_read(g_dev, lba, 1, g_sector) != 0) {
                     return -5;
                 }
             }
             memset(g_sector + within, 0, chunk);
-            if (block_write(lba, 1, g_sector) != 0) {
+            if (block_write(g_dev, lba, 1, g_sector) != 0) {
                 return -5;
             }
             pos += chunk;
@@ -583,12 +585,12 @@ long oafs2_write(int ino, unsigned long offset, const void *buf,
             chunk = len - done;
         }
         if (within || chunk < OAFS2_SECTOR_SIZE) {
-            if (block_read(lba, 1, g_sector) != 0) {
+            if (block_read(g_dev, lba, 1, g_sector) != 0) {
                 return -5;
             }
         }
         memcpy(g_sector + within, (const unsigned char *)buf + done, chunk);
-        if (block_write(lba, 1, g_sector) != 0) {
+        if (block_write(g_dev, lba, 1, g_sector) != 0) {
             return -5;
         }
         done += chunk;
@@ -688,7 +690,7 @@ int oafs2_rmdir(int parent, const char *name) {
         return rc;
     }
     for (unsigned int b = 0; b < node.blocks; b++) {
-        if (block_read(node.first_block + b, 1, g_sector) != 0) {
+        if (block_read(g_dev, node.first_block + b, 1, g_sector) != 0) {
             return -5;
         }
         oafs2_dirent_t *entries = (oafs2_dirent_t *)g_sector;
@@ -727,7 +729,7 @@ long oafs2_readdir(int ino, unsigned long index, oa_oafs2_dirent_t *out) {
 
     unsigned long seen = 0;
     for (unsigned int b = 0; b < dir.blocks; b++) {
-        if (block_read(dir.first_block + b, 1, g_sector) != 0) {
+        if (block_read(g_dev, dir.first_block + b, 1, g_sector) != 0) {
             return -5;
         }
         oafs2_dirent_t *entries = (oafs2_dirent_t *)g_sector;

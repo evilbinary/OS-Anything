@@ -8,6 +8,8 @@
 #ifndef OA_VFS_H
 #define OA_VFS_H
 
+typedef struct block_dev block_dev_t;
+
 #define OA_VFS_TYPE_FILE 1
 #define OA_VFS_TYPE_DIR 2
 
@@ -79,7 +81,7 @@ struct vfs_node {
  * are wrapped behind this table by vfs_backends.c.
  */
 typedef struct vfs_fs_ops {
-    int (*mount)(void);
+    int (*mount)(block_dev_t *dev);
     int (*root)(void);
     int (*lookup)(const char *path);
     int (*lookup_parent)(const char *path, int *parent, char *name,

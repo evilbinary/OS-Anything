@@ -24,7 +24,11 @@ static void fs_copy_name(char *dst, const char *src) {
 
 /* OA-FS persistence area. */
 int vfs_backend_store_init(void) {
-    return oafs_init();
+    block_dev_t *dev = block_open(0);
+    if (!dev) {
+        return -2;
+    }
+    return oafs_init(dev);
 }
 
 long vfs_backend_store_load(void *buf, unsigned long len) {

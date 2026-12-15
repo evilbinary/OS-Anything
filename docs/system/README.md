@@ -6,6 +6,7 @@
 |---|---|
 | `KERNEL.md` | 能力制微内核：对象、能力、IPC、调度、内存、HAL、驱动模型 |
 | `HARDWARE.md` | 硬件适配：引导路径、支持分级、驱动路线、移植清单 |
+| `DEVICES.md` | 设备、驱动与设备服务：统一设备接口、direct/ipc/kernel/sim binding、profile 设备拓扑与迁移路线 |
 | `PROTOCOL.md` | in-OS Agent 协议（`oa/0`）：能力、租约、证据、审计 |
 | `DEVELOP.md` | 如何开发 service 组件和 system 组件：manifest、自动依赖、profile、磁盘与验证 |
 | `SERVICE.md` | service 核心设计：注册表、cap/bind、wire、server dispatch |

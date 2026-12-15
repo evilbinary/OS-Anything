@@ -8,6 +8,8 @@
 #ifndef OA_EXT2_H
 #define OA_EXT2_H
 
+#include "block.h"
+
 #define OA_EXT2_TYPE_FILE 1
 #define OA_EXT2_TYPE_DIR 2
 #define OA_EXT2_NAME_MAX 31
@@ -22,7 +24,7 @@ typedef struct {
     char name[OA_EXT2_NAME_MAX + 1];
 } oa_ext2_dirent_t;
 
-int ext2_mount(void);
+int ext2_mount(block_dev_t *dev);
 int ext2_lookup(const char *path);
 int ext2_lookup_parent(const char *path, int *parent, char *name,
                        unsigned long len);

@@ -73,7 +73,7 @@ class BindingTests(unittest.TestCase):
         doc = bindings.load_binding(spec)
         text = bindings.generate_client(doc)
         self.assertEqual(target.read_text(encoding="utf-8"), text)
-        self.assertIn("block_ipc_encode_attach(&msg, magic, version, cap)", text)
+        self.assertIn("block_ipc_encode_attach(&msg, magic, version, device_id, cap)", text)
 
     def test_all_bindings_load(self) -> None:
         for path in sorted((ROOT / "system/shared/bindings").glob("*.yml")):

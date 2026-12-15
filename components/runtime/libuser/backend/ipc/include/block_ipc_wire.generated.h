@@ -93,36 +93,41 @@ static inline unsigned long block_ipc_get_bytes(const mk_msg_t *msg,
     return len;
 }
 
-static inline void block_ipc_encode_attach(mk_msg_t *msg, unsigned long magic, unsigned long version, unsigned int cap) {
+static inline void block_ipc_encode_attach(mk_msg_t *msg, unsigned long magic, unsigned long version, unsigned int device_id, unsigned int cap) {
     memset(msg, 0, sizeof(*msg));
     msg->label = BLOCK_IPC_OP_ATTACH;
     msg->words[0] = (unsigned long)(magic);
     msg->words[1] = (unsigned long)(version);
+    msg->words[2] = (unsigned long)(device_id);
     msg->cap = (unsigned int)(cap);
 }
 
-static inline void block_ipc_encode_capacity(mk_msg_t *msg) {
+static inline void block_ipc_encode_capacity(mk_msg_t *msg, unsigned int device_id) {
     memset(msg, 0, sizeof(*msg));
     msg->label = BLOCK_IPC_OP_CAPACITY;
+    msg->words[0] = (unsigned long)(device_id);
 }
 
-static inline void block_ipc_encode_read(mk_msg_t *msg, unsigned long lba, unsigned int count) {
+static inline void block_ipc_encode_read(mk_msg_t *msg, unsigned int device_id, unsigned long lba, unsigned int count) {
     memset(msg, 0, sizeof(*msg));
     msg->label = BLOCK_IPC_OP_READ;
-    msg->words[0] = (unsigned long)(lba);
-    msg->words[1] = (unsigned long)(count);
+    msg->words[0] = (unsigned long)(device_id);
+    msg->words[1] = (unsigned long)(lba);
+    msg->words[2] = (unsigned long)(count);
 }
 
-static inline void block_ipc_encode_write(mk_msg_t *msg, unsigned long lba, unsigned int count) {
+static inline void block_ipc_encode_write(mk_msg_t *msg, unsigned int device_id, unsigned long lba, unsigned int count) {
     memset(msg, 0, sizeof(*msg));
     msg->label = BLOCK_IPC_OP_WRITE;
-    msg->words[0] = (unsigned long)(lba);
-    msg->words[1] = (unsigned long)(count);
+    msg->words[0] = (unsigned long)(device_id);
+    msg->words[1] = (unsigned long)(lba);
+    msg->words[2] = (unsigned long)(count);
 }
 
-static inline void block_ipc_encode_flush(mk_msg_t *msg) {
+static inline void block_ipc_encode_flush(mk_msg_t *msg, unsigned int device_id) {
     memset(msg, 0, sizeof(*msg));
     msg->label = BLOCK_IPC_OP_FLUSH;
+    msg->words[0] = (unsigned long)(device_id);
 }
 
 #endif /* OA_BLOCK_IPC_WIRE_GENERATED_H */
