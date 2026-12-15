@@ -32,8 +32,39 @@ static int text_eq(const char *a, const char *b, int n) {
     return 1;
 }
 
+static int task_line_field(const char *line, long len, int index,
+                           char *out, long max) {
+    long p = 0;
+    for (int i = 0; i < index; i++) {
+        while (p < len && line[p] == ' ') {
+            p++;
+        }
+        while (p < len && line[p] != ' ') {
+            p++;
+        }
+    }
+    while (p < len && line[p] == ' ') {
+        p++;
+    }
+    long start = p;
+    while (p < len && line[p] != ' ') {
+        p++;
+    }
+    long n = p - start;
+    if (n <= 0 || max <= 0) {
+        return -1;
+    }
+    long w = 0;
+    while (w < n && w + 1 < max) {
+        out[w] = line[start + w];
+        w++;
+    }
+    out[w] = 0;
+    return 0;
+}
+
 static int task_alive(int pid) {
-    char buf[256];
+    char buf[1024];
     long n = mk_task_info(buf, sizeof(buf));
     if (n <= 0) {
         return 0;
@@ -48,10 +79,10 @@ static int task_alive(int pid) {
         if (i < n) {
             i++;
         }
-        if (end - start < 4 || !text_eq(buf + start, "pid=", 4)) {
+        if (end <= start || buf[start] < '0' || buf[start] > '9') {
             continue;
         }
-        long p = start + 4;
+        long p = start;
         long value = 0;
         while (p < end && buf[p] >= '0' && buf[p] <= '9') {
             value = value * 10 + (buf[p] - '0');
@@ -60,12 +91,12 @@ static int task_alive(int pid) {
         if (value != pid) {
             continue;
         }
-        for (long k = p; k + 11 <= end; k++) {
-            if (text_eq(buf + k, " state=", 7)) {
-                return !text_eq(buf + k + 7, "dead", 4);
-            }
+        char state[12];
+        if (task_line_field(buf + start, end - start, 3,
+                            state, sizeof(state)) != 0) {
+            return 0;
         }
-        return 1;
+        return !(text_eq(state, "dead", 4) && state[4] == 0);
     }
     return 0;
 }

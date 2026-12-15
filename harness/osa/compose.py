@@ -386,6 +386,8 @@ def compose(
                 f"; built {build_result['built']} component(s) [{implementation}], "
                 f"skipped {build_result['skipped']} -> {artifact_dir}"
             )
+            if build_result.get("cached"):
+                summary += " (cached: sources unchanged)"
         else:
             summary += "; build adapter failed"
 

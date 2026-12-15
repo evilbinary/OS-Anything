@@ -20,6 +20,7 @@
 
 typedef struct oa_process {
     oa_pid_t pid;
+    int level;
     int state; /* 1 runnable, 2 blocked, 3 dead, 4 stopped */
     int exit_code;
     oa_pid_t parent;
@@ -165,6 +166,7 @@ oa_pid_t process_create(void (*entry)(void *),
         return -12;
     }
     p->pid = alloc_pid();
+    p->level = OA_PROCESS_LEVEL_KERNEL;
     p->state = 1;
     p->parent = process_current();
     p->affinity = -1;
@@ -196,6 +198,7 @@ oa_pid_t process_create_user(void (*entry)(void *),
         return -12;
     }
     p->pid = alloc_pid();
+    p->level = OA_PROCESS_LEVEL_USER;
     p->state = 1;
     p->parent = process_current();
     p->affinity = -1;
@@ -251,6 +254,7 @@ oa_pid_t process_fork(oa_pid_t parent, void *aspace) {
     frame[0] = 0;
 
     p->pid = alloc_pid();
+    p->level = parent_process->level;
     p->state = 1;
     p->parent = parent;
     p->affinity = parent_process->affinity;
@@ -371,6 +375,7 @@ int process_info(oa_pid_t pid, oa_process_info_t *info) {
     }
     info->pid = p->pid;
     info->parent = p->parent;
+    info->level = p->level;
     info->state = p->state;
     info->cpu = p->cpu >= 0 ? p->cpu : p->last_cpu;
     info->exit_code = p->exit_code;

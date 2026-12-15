@@ -131,7 +131,9 @@ def run_profile(
     build_info = (compose_result.get("data") or {}).get("build") or {}
     if do_build and isinstance(build_info, dict):
         built = build_info.get("built")
-        if isinstance(built, int):
+        if build_info.get("cached"):
+            _notify(progress, "[osa] 源码未变化，跳过构建（缓存命中）")
+        elif isinstance(built, int):
             _notify(progress, f"[osa] 构建完成：{built} 个组件")
         artifact_dir = build_info.get("image_dir") or build_info.get("sim_dir")
         if artifact_dir:

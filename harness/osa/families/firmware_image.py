@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -657,6 +659,53 @@ def _write_run_scripts(image_dir: Path, qemu: str, run_cfg: dict) -> str:
     return "run-qemu.cmd" if os.name == "nt" else "run-qemu.sh"
 
 
+FINGERPRINT_SUFFIXES = {
+    ".c", ".h", ".S", ".s", ".ld", ".rs", ".toml", ".yml", ".yaml", ".py",
+}
+
+
+def _build_fingerprint(
+    root: Path,
+    family: dict,
+    system: dict,
+    plan: dict,
+    toolchain: dict,
+    implementation_name: str,
+) -> str:
+    digest = hashlib.sha256()
+
+    def add(tag: str, data: bytes) -> None:
+        digest.update(tag.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(str(len(data)).encode("ascii"))
+        digest.update(b"\0")
+        digest.update(data)
+
+    meta = {
+        "family": family,
+        "system": system,
+        "plan": plan,
+        "toolchain": toolchain,
+        "implementation": implementation_name,
+    }
+    add(
+        "meta",
+        json.dumps(meta, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8"),
+    )
+    for base_name in ("components", "system", "toolchains", "harness/osa"):
+        base = root / base_name
+        if not base.is_dir():
+            continue
+        for path in sorted(base.rglob("*")):
+            if not path.is_file() or path.suffix not in FINGERPRINT_SUFFIXES:
+                continue
+            rel_parts = path.relative_to(base).parts
+            if any(part.startswith(".") or part == "__pycache__" for part in rel_parts):
+                continue
+            add(path.relative_to(root).as_posix(), path.read_bytes())
+    return digest.hexdigest()
+
+
 def build(
     root: Path,
     family: dict,
@@ -678,6 +727,50 @@ def build(
             "firmware-image currently builds arm64 QEMU images only; "
             f"platform {platform.get('id')} is {arch}"
         )
+
+    fingerprint = _build_fingerprint(
+        root, family, system, plan, toolchain, implementation_name
+    )
+    image_dir = out_dir / "image"
+    manifest_path = image_dir / "manifest.yml"
+    fingerprint_path = out_dir / "build" / "fingerprint.txt"
+    if fingerprint_path.is_file() and manifest_path.is_file():
+        try:
+            cached = fingerprint_path.read_text(encoding="utf-8").strip() == fingerprint
+        except OSError:
+            cached = False
+        if cached:
+            try:
+                manifest = util.load_yaml(manifest_path)
+            except Exception:
+                manifest = None
+            if isinstance(manifest, dict):
+                image_name = manifest.get("image")
+                binary_name = manifest.get("binary")
+                load_name = (manifest.get("load") or {}).get("binary")
+                required = [
+                    image_dir / str(name)
+                    for name in (image_name, binary_name, load_name)
+                    if name
+                ]
+                if manifest.get("run"):
+                    required.append(image_dir / str(manifest["run"]))
+                for disk in (manifest.get("run_config") or {}).get("disks") or []:
+                    if disk.get("file"):
+                        required.append(image_dir / str(disk["file"]))
+                if required and all(path.is_file() for path in required):
+                    _report(progress, 100, "缓存命中")
+                    return {
+                        "ok": True,
+                        "built": int(manifest.get("built") or 0),
+                        "skipped": 0,
+                        "cached": True,
+                        "errors": [],
+                        "manifest": manifest,
+                        "manifest_path": str(manifest_path),
+                        "image_dir": str(image_dir),
+                        "launcher": None,
+                    }
 
     boot_ref = (
         (family.get("build") or {}).get("boot")
@@ -1246,12 +1339,15 @@ def build(
         (image_dir / "LOAD.txt").write_text("\n".join(load_lines) + "\n", encoding="utf-8")
     manifest_path = image_dir / "manifest.yml"
     util.save_yaml(manifest_path, manifest)
+    fingerprint_path.parent.mkdir(parents=True, exist_ok=True)
+    fingerprint_path.write_text(fingerprint + "\n", encoding="utf-8")
 
     return {
         "ok": True,
         "built": built,
         "skipped": 0,
         "errors": [],
+        "cached": False,
         "manifest": manifest,
         "manifest_path": str(manifest_path),
         "image_dir": str(image_dir),

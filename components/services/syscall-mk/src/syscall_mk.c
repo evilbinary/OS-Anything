@@ -403,6 +403,51 @@ static int append_num(char *buf, int pos, int max, unsigned long value) {
     return pos;
 }
 
+static int append_pad(char *buf, int pos, int max, const char *text, int width) {
+    int written = 0;
+    while (*text && written < width && pos < max) {
+        buf[pos++] = *text++;
+        written++;
+    }
+    while (written < width && pos < max) {
+        buf[pos++] = ' ';
+        written++;
+    }
+    return pos;
+}
+
+static int append_int_pad(char *buf, int pos, int max, long value, int width) {
+    char tmp[24];
+    char digits[20];
+    int n = 0;
+    int d = 0;
+    if (value < 0) {
+        tmp[n++] = '-';
+        value = -value;
+    }
+    unsigned long mag = (unsigned long)value;
+    if (mag == 0) {
+        digits[d++] = '0';
+    }
+    while (mag > 0) {
+        digits[d++] = (char)('0' + (mag % 10));
+        mag /= 10;
+    }
+    while (d > 0 && n < (int)sizeof(tmp)) {
+        tmp[n++] = digits[--d];
+    }
+    int written = 0;
+    for (int i = 0; i < n && written < width && pos < max; i++) {
+        buf[pos++] = tmp[i];
+        written++;
+    }
+    while (written < width && pos < max) {
+        buf[pos++] = ' ';
+        written++;
+    }
+    return pos;
+}
+
 static const char *process_state_name(int state) {
     if (state == 1) {
         return "runnable";
@@ -413,6 +458,9 @@ static const char *process_state_name(int state) {
     if (state == 3) {
         return "dead";
     }
+    if (state == 4) {
+        return "stopped";
+    }
     return "unknown";
 }
 
@@ -422,32 +470,40 @@ static long sys_task_info(long ptr, long len, long a2, long a3, long a4,
     (void)a3;
     (void)a4;
     (void)a5;
-    if (len <= 0 || len > 512 ||
+    if (len <= 0 || len > 2048 ||
         !user_range_ok((const void *)ptr, (unsigned long)len)) {
         return -22;
     }
-    char out[256];
+    char out[2048];
+    int max = (int)sizeof(out);
     int pos = 0;
+    pos = append_pad(out, pos, max, "PID", 5);
+    pos = append_pad(out, pos, max, "PPID", 5);
+    pos = append_pad(out, pos, max, "NAME", 10);
+    pos = append_pad(out, pos, max, "STATE", 10);
+    pos = append_pad(out, pos, max, "CPU", 4);
+    pos = append_pad(out, pos, max, "LEVEL", 6);
+    pos = append_str(out, pos, max, "EXIT\n");
     for (oa_pid_t pid = process_first(); pid > 0; pid = process_next(pid)) {
         oa_process_info_t info;
         if (process_info(pid, &info) != 0) {
             continue;
         }
-        pos = append_str(out, pos, (int)sizeof(out), "pid=");
-        pos = append_num(out, pos, (int)sizeof(out), (unsigned long)pid);
-        pos = append_str(out, pos, (int)sizeof(out), " name=");
-        pos = append_str(out, pos, (int)sizeof(out),
-                         info.name[0] ? info.name : "?");
-        pos = append_str(out, pos, (int)sizeof(out), " state=");
-        pos = append_str(out, pos, (int)sizeof(out),
-                         process_state_name(info.state));
-        pos = append_str(out, pos, (int)sizeof(out), " cpu=");
         int cpu = info.cpu >= 0 ? info.cpu : process_affinity(pid);
         if (cpu < 0) {
             cpu = 0;
         }
-        pos = append_num(out, pos, (int)sizeof(out), (unsigned long)cpu);
-        pos = append_str(out, pos, (int)sizeof(out), "\n");
+        pos = append_int_pad(out, pos, max, (long)pid, 5);
+        pos = append_int_pad(out, pos, max, (long)info.parent, 5);
+        pos = append_pad(out, pos, max,
+                         info.name[0] ? info.name : "?", 10);
+        pos = append_pad(out, pos, max, process_state_name(info.state), 10);
+        pos = append_int_pad(out, pos, max, (long)cpu, 4);
+        pos = append_pad(out, pos, max,
+                         info.level == OA_PROCESS_LEVEL_USER ? "user" : "kernel",
+                         6);
+        pos = append_int_pad(out, pos, max, (long)info.exit_code, 0);
+        pos = append_str(out, pos, max, "\n");
     }
     if (pos > len) {
         pos = (int)len;

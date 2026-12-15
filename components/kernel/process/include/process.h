@@ -12,9 +12,13 @@ typedef int oa_pid_t;
 
 #define OA_PROCESS_NAME_MAX 16
 
+#define OA_PROCESS_LEVEL_KERNEL 0
+#define OA_PROCESS_LEVEL_USER 1
+
 typedef struct {
     oa_pid_t pid;
     oa_pid_t parent;
+    int level;
     int state;
     int cpu;
     int exit_code;

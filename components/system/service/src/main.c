@@ -74,8 +74,39 @@ static int name_eq(const char *a, const char *b) {
     return *a == 0 && *b == 0;
 }
 
+static int task_line_field(const char *line, long len, int index,
+                           char *out, unsigned long max) {
+    long p = 0;
+    for (int i = 0; i < index; i++) {
+        while (p < len && line[p] == ' ') {
+            p++;
+        }
+        while (p < len && line[p] != ' ') {
+            p++;
+        }
+    }
+    while (p < len && line[p] == ' ') {
+        p++;
+    }
+    long start = p;
+    while (p < len && line[p] != ' ') {
+        p++;
+    }
+    long n = p - start;
+    if (n <= 0 || max == 0) {
+        return -1;
+    }
+    unsigned long w = 0;
+    while (w < (unsigned long)n && w + 1 < max) {
+        out[w] = line[start + w];
+        w++;
+    }
+    out[w] = 0;
+    return 0;
+}
+
 static int task_name(int pid, char *out, unsigned long max) {
-    char buf[192];
+    char buf[1024];
     long n = mk_task_info(buf, sizeof(buf));
     if (n <= 0) {
         return -1;
@@ -92,10 +123,10 @@ static int task_name(int pid, char *out, unsigned long max) {
         if (i < n && buf[i] == '\n') {
             i++;
         }
-        if (end - start < 5 || !starts_with(buf + start, "pid=")) {
+        if (end <= start || buf[start] < '0' || buf[start] > '9') {
             continue;
         }
-        long p = start + 4;
+        long p = start;
         long value = 0;
         while (p < end && buf[p] >= '0' && buf[p] <= '9') {
             value = value * 10 + (buf[p] - '0');
@@ -104,17 +135,7 @@ static int task_name(int pid, char *out, unsigned long max) {
         if (value != pid) {
             continue;
         }
-        for (long k = p; k + 5 < end; k++) {
-            if (buf[k] == ' ' && starts_with(buf + k + 1, "name=")) {
-                long q = k + 6;
-                long w = 0;
-                while (q < end && buf[q] != ' ' && w + 1 < (long)max) {
-                    out[w++] = buf[q++];
-                }
-                out[w] = 0;
-                return w > 0 ? 0 : -1;
-            }
-        }
+        return task_line_field(buf + start, end - start, 2, out, max);
     }
     return -1;
 }
