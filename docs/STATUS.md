@@ -13,8 +13,8 @@
 |---|---|---|
 | 环境 | `python -m osa doctor --json` | `ready` |
 | 契约 | `osa validate components/core/sched/component.yml` | `valid Component` |
-| 组件 | `osa list` / `osa components` / `osa component <id>` | 117 个组件（带描述）；`osa seeds` 5 个可教学（sched / paging + Rust + hello-service 示例） |
-| 接口 | `osa interfaces` | 38 个：`aspace.v1` / `block.v1` / `cap.v1` / `console.v1` / `context.v1` / `cpu.v1` / `exception.v1` / `ext2.v1` / `fat32.v1` / `fs.v1` / `hello.v1` / `iface.v1` / `ipc.v1` / `notify.v1` / `irq.v1` / `kernel.v1` / `loader.v1` / `mk.syscall.v1` / `mmu.v1` / `oafs.v1` / `oafs2.v1` / `pmm.v1` / `posix.v1` / `process.v1` / `runtime.v1` / `sched.v1` / `service.v1` / `smp.v1` / `syscall.v1` / `task-factory.v1` / `usercopy.v1` / `vfs.v1` / `vm.paging.v1` / `block.v1` / `irq-controller.v1` / `pcie.v1` / `serial.v1` / `timer.v1` |
+| 组件 | `osa list` / `osa components` / `osa component <id>` | 119 个组件（带描述）；`osa seeds` 5 个可教学（sched / paging + Rust + hello-service 示例） |
+| 接口 | `osa interfaces` | 38 个：`aspace.v1` / `block.v1` / `block-service.v1` / `cap.v1` / `console.v1` / `context.v1` / `cpu.v1` / `exception.v1` / `ext2.v1` / `fat32.v1` / `fs.v1` / `hello.v1` / `iface.v1` / `ipc.v1` / `notify.v1` / `irq.v1` / `kernel.v1` / `loader.v1` / `mk.syscall.v1` / `mmu.v1` / `oafs.v1` / `oafs2.v1` / `pmm.v1` / `posix.v1` / `process.v1` / `runtime.v1` / `sched.v1` / `service.v1` / `smp.v1` / `syscall.v1` / `task-factory.v1` / `usercopy.v1` / `vfs.v1` / `vm.paging.v1` / `irq-controller.v1` / `pcie.v1` / `serial.v1` / `timer.v1` |
 | 接口校验 | `osa interfaces` | 全部接口 `valid`（含 `abi/` 与 `drivers/`） |
 | context 接口 | `osa validate system/shared/abi/context.v1.yml` | valid；arm64 provider 已在 QEMU virt 跑通 |
 | timer 接口 | `osa validate system/shared/drivers/timer.v1.yml` | valid；init/start/stop/freq/ticks/handler/tick |
@@ -78,7 +78,7 @@
 | 进程调度组件 | kernel-posix / microkernel | `sched.v1` 新增 `sched_pick_pid`：内核提供当前 CPU 可运行 PID 列表，组件按 CPU 独立轮转；timer/IPI/exit/yield 统一走该策略；`sched-pid-unit` 覆盖 per-CPU 轮转、稀疏 PID 和空列表 |
 | B′ binding 生成 | `python -m osa.bindings ... --check` | 同一份 wire 注解生成 server dispatch、string/bytes 编解码器和完整 client；`fs.ipc` 生成 `fs_ipc_dispatch/wire/client.generated.h`，`block.ipc` 生成 `block_ipc_dispatch/wire/client.generated.h`（新增 `cap` 参数映射到 `msg->cap`，数据仍走 SHM 页）；`policy:` 驱动路径归一化与分块传输，`fs.c` 保留 cwd/transport，`block.c` 保留 SHM/attach/重连；`rpc`/`wasm`、Rust 语言/toolchain 预留；host test 防漂移 |
 | fs.v1 direct | `osa run --system learning-os-qemu` | libuser direct 的 `fs.c` 把 `fs_*` 映射到 `services/vfs`（owner=1）；`vfs-demo` 的 `oa_*` 和 `fs-api-demo` 的 `fs_*` 共用同一 ramfs，不再维护 toy vfs |
-| 全仓库回归 | `osa run --all` | 196/196 契约，8/8 host/qemu 系统；metal 目标跳过 |
+| 全仓库回归 | `osa run --all` | 195/195 契约，8/8 host/qemu 系统；metal 目标跳过 |
 | 宿主单元测试 | `osa test` | 9/9：paging 帧回收、sched PID 轮转、cap token/CNode 表、notify 对象、libuser core、libuser IPC fs、service-core、hello-service、harness unit |
 | 组件 ABI 验证 | `osa verify-component pmm` | `pmm.v1/abi` 5/5 + 镜像 84/84 |
 | 组件教学验证 | `osa verify-component sched` | `sched.v1/abi` + teaching 4/4 suites |

@@ -41,7 +41,6 @@ irq.v1.yml
 驱动协议：
 
 ```text
-system/shared/drivers/block.v1.yml
 system/shared/drivers/serial.v1.yml
 system/shared/drivers/irq-controller.v1.yml
 system/shared/drivers/timer.v1.yml
