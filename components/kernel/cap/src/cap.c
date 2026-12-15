@@ -104,6 +104,40 @@ int cap_derive(int pid, unsigned int parent, unsigned int rights) {
     return cap_alloc(pid, node->kind, node->object, rights, parent, 0);
 }
 
+int cap_transfer(int from_pid, int to_pid, unsigned int token,
+                 unsigned int rights) {
+    if (from_pid <= 0 || to_pid <= 0 || token == 0) {
+        return -22;
+    }
+    oa_cap_t *node = cap_find(from_pid, token);
+    if (!node || node->revoked) {
+        return -22;
+    }
+    unsigned int value = rights ? rights : node->rights;
+    if (value == 0 || (value & ~node->rights) != 0) {
+        return -1;
+    }
+    return cap_alloc(to_pid, node->kind, node->object, value, token, 0);
+}
+
+int cap_inspect(int pid, unsigned int token, unsigned int *kind,
+                unsigned int *object, unsigned int *rights) {
+    oa_cap_t *node = cap_find(pid, token);
+    if (!node || node->revoked) {
+        return -22;
+    }
+    if (kind) {
+        *kind = node->kind;
+    }
+    if (object) {
+        *object = node->object;
+    }
+    if (rights) {
+        *rights = node->rights;
+    }
+    return 0;
+}
+
 int cap_revoke_token(int pid, unsigned int token) {
     oa_cap_t *node = cap_find(pid, token);
     if (!node) {

@@ -134,6 +134,22 @@ long mk_platform_irq(unsigned int role) {
     return mk_syscall6(MK_SYS_PLATFORM_IRQ, (long)role, 0, 0, 0, 0, 0);
 }
 
+long mk_cap_transfer(int target_pid, unsigned int token, unsigned int rights) {
+    return mk_syscall6(MK_SYS_CAP_TRANSFER, (long)target_pid, (long)token,
+                       (long)rights, 0, 0, 0);
+}
+
+long mk_cap_inspect(unsigned int token, unsigned int *kind,
+                    unsigned int *object, unsigned int *rights) {
+    return mk_syscall6(MK_SYS_CAP_INSPECT, (long)token, (long)kind,
+                       (long)object, (long)rights, 0, 0);
+}
+
+long mk_cap_token(unsigned int kind, unsigned int object) {
+    return mk_syscall6(MK_SYS_CAP_TOKEN, (long)kind, (long)object,
+                       0, 0, 0, 0);
+}
+
 long mk_notify_create(unsigned int rights) {
     return mk_syscall6(MK_SYS_NOTIFY_CREATE, (long)rights, 0, 0, 0, 0, 0);
 }

@@ -75,6 +75,23 @@ int main(void) {
     CHECK(cap_revoke_object(OA_CAP_OBJ_IRQ, 33) == 0);
     CHECK(cap_lookup_root(20, OA_CAP_OBJ_IRQ, 33, &rights) != 0);
 
+    int ntok = cap_grant_base(40, OA_CAP_OBJ_NOTIFY, 1, 3U);
+    CHECK(ntok > 0);
+    int nchild = cap_transfer(40, 41, (unsigned int)ntok, 1U);
+    CHECK(nchild > 0);
+    unsigned int kind = 0;
+    unsigned int object = 0;
+    unsigned int nrights = 0;
+    CHECK(cap_inspect(41, (unsigned int)nchild, &kind, &object,
+                      &nrights) == 0);
+    CHECK(kind == OA_CAP_OBJ_NOTIFY);
+    CHECK(object == 1U);
+    CHECK(nrights == 1U);
+    CHECK(cap_inspect(41, (unsigned int)nchild, 0, 0, 0) == 0);
+    CHECK(cap_revoke_token(40, (unsigned int)ntok) == 0);
+    CHECK(cap_inspect(41, (unsigned int)nchild, &kind, &object,
+                      &nrights) != 0);
+
     CHECK(cap_release(10) == 0);
     CHECK(cap_lookup_root(10, OA_CAP_OBJ_ENDPOINT, 4, &rights) != 0);
     CHECK(cap_release(20) == 0);

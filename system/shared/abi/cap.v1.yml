@@ -72,6 +72,29 @@ methods:
     side_effects: none
     errors: [OA_EPERM]
 
+  - name: cap_transfer
+    summary: 把一个 cap token 以更窄或相同 rights 委托给目标进程，返回目标进程的新 token；原 token 作为 parent。
+    inputs:
+      - { name: from_pid, type: i32 }
+      - { name: to_pid, type: i32 }
+      - { name: token, type: u32 }
+      - { name: rights, type: u32 }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_EPERM]
+
+  - name: cap_inspect
+    summary: 查询 token 的 kind/object/rights；用于接收方检查通过 IPC 传入的 cap。
+    inputs:
+      - { name: pid, type: i32 }
+      - { name: token, type: u32 }
+      - { name: kind, type: "u32 *" }
+      - { name: object, type: "u32 *" }
+      - { name: rights, type: "u32 *" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
   - name: cap_revoke_token
     summary: 撤销单个 token，并递归撤销所有子 token。
     inputs:

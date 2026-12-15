@@ -25,6 +25,7 @@ typedef struct {
     long code;
     unsigned int rights;
     unsigned int reserved;
+    unsigned int cap;
 } oa_ipc_msg_t;
 
 int ipc_init(void);

@@ -36,6 +36,8 @@ int cap_grant(int pid, unsigned int kind, unsigned int object,
 int cap_grant_base(int pid, unsigned int kind, unsigned int object,
                     unsigned int rights);
 int cap_derive(int pid, unsigned int parent, unsigned int rights);
+int cap_transfer(int from_pid, int to_pid, unsigned int token, unsigned int rights);
+int cap_inspect(int pid, unsigned int token, unsigned int *kind, unsigned int *object, unsigned int *rights);
 int cap_revoke_token(int pid, unsigned int token);
 int cap_revoke(int pid, unsigned int kind, unsigned int object);
 int cap_revoke_object(unsigned int kind, unsigned int object);

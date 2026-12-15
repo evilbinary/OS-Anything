@@ -81,4 +81,4 @@ policy:
 build:
   reproducible: true
   embed_all_users: true
-  user_apps: [console, clock, init, { id: vfs, component: system/vfs }, worker, service, hello, leak, rofs, shm, shm-peer, shell]
+  user_apps: [console, clock, init, { id: vfs, component: system/vfs }, worker, service, hello, leak, rofs, shm, shm-peer, captest, shell]

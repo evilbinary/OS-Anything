@@ -26,6 +26,7 @@ typedef struct {
     long code;
     unsigned int rights;
     unsigned int reserved;
+    unsigned int cap;
 } mk_msg_t;
 
 long mk_syscall6(long nr, long a0, long a1, long a2, long a3, long a4,
@@ -41,6 +42,10 @@ long mk_irq_detach_irq(unsigned int irq);
 long mk_irq_revoke(unsigned int role);
 long mk_irq_revoke_irq(unsigned int irq);
 long mk_platform_irq(unsigned int role);
+long mk_cap_transfer(int target_pid, unsigned int token, unsigned int rights);
+long mk_cap_inspect(unsigned int token, unsigned int *kind,
+                    unsigned int *object, unsigned int *rights);
+long mk_cap_token(unsigned int kind, unsigned int object);
 long mk_notify_create(unsigned int rights);
 long mk_notify_grant(int target_pid, long id, unsigned int rights);
 long mk_notify_signal(long id, unsigned long bits);

@@ -307,6 +307,13 @@ static long ipc_send_common(long ep, long msg_ptr, int oneway) {
     if (endpoint->count >= OA_IPC_QUEUE) {
         return OA_IPC_EAGAIN;
     }
+    if (msg.cap != 0) {
+        int newcap = cap_transfer(pid, owner, msg.cap, 0);
+        if (newcap < 0) {
+            return newcap;
+        }
+        msg.cap = (unsigned int)newcap;
+    }
     msg.from = pid;
     msg.code = 0;
     msg.rights = rights;
@@ -397,6 +404,7 @@ long ipc_reply(long msg_ptr) {
         if (copy_from_user(&reply, (const void *)msg_ptr, sizeof(reply)) != 0) {
             return OA_IPC_EINVAL;
         }
+        reply.cap = 0;
         int sender = endpoint->reply_to;
         unsigned long sender_va = endpoint->reply_va;
         oa_aspace_t current = aspace_current();

@@ -877,6 +877,58 @@ static long sys_cap_revoke_token(long token, long a1, long a2, long a3,
     return ipc_revoke_token(process_current(), (unsigned int)token);
 }
 
+static long sys_cap_transfer(long target, long token, long rights, long a3,
+                             long a4, long a5) {
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    if (target <= 0 || token <= 0) {
+        return -22;
+    }
+    return cap_transfer(process_current(), (int)target, (unsigned int)token,
+                        (unsigned int)rights);
+}
+
+static long sys_cap_inspect(long token, long kind_ptr, long object_ptr,
+                            long rights_ptr, long a4, long a5) {
+    (void)a4;
+    (void)a5;
+    if (token <= 0 || !kind_ptr || !object_ptr || !rights_ptr ||
+        !user_range_ok((const void *)kind_ptr, sizeof(unsigned int)) ||
+        !user_range_ok((const void *)object_ptr, sizeof(unsigned int)) ||
+        !user_range_ok((const void *)rights_ptr, sizeof(unsigned int))) {
+        return -22;
+    }
+    unsigned int kind = 0;
+    unsigned int object = 0;
+    unsigned int rights = 0;
+    int rc = cap_inspect(process_current(), (unsigned int)token, &kind,
+                         &object, &rights);
+    if (rc != 0) {
+        return rc;
+    }
+    if (copy_to_user((void *)kind_ptr, &kind, sizeof(kind)) != 0 ||
+        copy_to_user((void *)object_ptr, &object, sizeof(object)) != 0 ||
+        copy_to_user((void *)rights_ptr, &rights, sizeof(rights)) != 0) {
+        return -22;
+    }
+    return 0;
+}
+
+static long sys_cap_token(long kind, long object, long a2, long a3, long a4,
+                          long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    if (kind <= 0 || kind > OA_CAP_OBJ_NOTIFY || object <= 0) {
+        return -22;
+    }
+    unsigned int token = cap_root_token(process_current(), (unsigned int)kind,
+                                        (unsigned int)object);
+    return token ? (long)token : -2;
+}
+
 static long sys_ep_owner(long ep, long a1, long a2, long a3, long a4,
                          long a5) {
     (void)a1;
@@ -943,6 +995,9 @@ int mk_syscall_init(int console_pid, int clock_pid) {
         syscall_register(MK_SYS_CAP_REVOKE_EP, sys_cap_revoke_ep) != 0 ||
         syscall_register(MK_SYS_CAP_DERIVE, sys_cap_derive) != 0 ||
         syscall_register(MK_SYS_CAP_REVOKE_TOKEN, sys_cap_revoke_token) != 0 ||
+        syscall_register(MK_SYS_CAP_TRANSFER, sys_cap_transfer) != 0 ||
+        syscall_register(MK_SYS_CAP_INSPECT, sys_cap_inspect) != 0 ||
+        syscall_register(MK_SYS_CAP_TOKEN, sys_cap_token) != 0 ||
         syscall_register(MK_SYS_IRQ_ATTACH, sys_irq_attach) != 0 ||
         syscall_register(MK_SYS_IRQ_DETACH, sys_irq_detach) != 0 ||
         syscall_register(MK_SYS_IRQ_REVOKE, sys_irq_revoke) != 0 ||

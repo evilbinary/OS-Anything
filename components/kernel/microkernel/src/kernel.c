@@ -72,6 +72,8 @@ extern const unsigned char oa_user_shm_elf[];
 extern const unsigned long oa_user_shm_elf_size;
 extern const unsigned char oa_user_shm_peer_elf[];
 extern const unsigned long oa_user_shm_peer_elf_size;
+extern const unsigned char oa_user_captest_elf[];
+extern const unsigned long oa_user_captest_elf_size;
 
 typedef struct {
     const char *name;
@@ -90,6 +92,7 @@ static const mk_image_t g_images[] = {
     {"hello", oa_user_hello_elf, &oa_user_hello_elf_size},
     {"shm", oa_user_shm_elf, &oa_user_shm_elf_size},
     {"shm-peer", oa_user_shm_peer_elf, &oa_user_shm_peer_elf_size},
+    {"captest", oa_user_captest_elf, &oa_user_captest_elf_size},
 };
 
 static unsigned int g_uart_irq = OA_MK_UART_IRQ_DEFAULT;
@@ -573,6 +576,9 @@ void kernel_main(const oa_boot_info_t *boot) {
     int shell_pid = start_image(oa_user_shell_elf,
                                 oa_user_shell_elf_size,
                                 "shell", 0, 0, 0);
+    int captest_pid = start_image(oa_user_captest_elf,
+                                   oa_user_captest_elf_size,
+                                   "captest", 0, 0, 0);
     if (g_start_cpus > 1) {
         (void)process_set_affinity(worker_pid, 1);
         (void)process_set_affinity(shell_pid, 1);
@@ -583,6 +589,7 @@ void kernel_main(const oa_boot_info_t *boot) {
     ipc_create(MK_EP_SHELL, shell_pid);
     ipc_create(MK_EP_VFS, vfs_pid);
     ipc_create(MK_EP_SERVICE, service_pid);
+    ipc_create(MK_EP_TEST, captest_pid);
     ipc_grant(console_pid, MK_EP_CONSOLE);
     ipc_grant(clock_pid, MK_EP_CLOCK);
     ipc_grant(clock_pid, MK_EP_CONSOLE);
@@ -601,6 +608,8 @@ void kernel_main(const oa_boot_info_t *boot) {
     ipc_grant(service_pid, MK_EP_CONSOLE);
     ipc_grant(shell_pid, MK_EP_SERVICE);
     ipc_grant(shell_pid, MK_EP_SHELL);
+    ipc_grant(captest_pid, MK_EP_TEST);
+    ipc_grant(captest_pid, MK_EP_CONSOLE);
     if (irq_cap_grant(console_pid, g_uart_irq) != 0) {
         serial_puts("[oa] microkernel: uart irq cap failed\n");
     }

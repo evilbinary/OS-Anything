@@ -16,6 +16,7 @@
 #define MK_EP_SHELL 3
 #define MK_EP_VFS 4
 #define MK_EP_SERVICE 5
+#define MK_EP_TEST 6
 
 #define MK_SYS_IPC_RECV 2
 #define MK_SYS_IPC_REPLY 3
@@ -57,6 +58,15 @@
 #define MK_SYS_NOTIFY_WAIT 39
 #define MK_SYS_NOTIFY_REVOKE 40
 #define MK_SYS_NOTIFY_DESTROY 41
+#define MK_SYS_CAP_TRANSFER 42
+#define MK_SYS_CAP_INSPECT 43
+#define MK_SYS_CAP_TOKEN 44
+
+#define MK_CAP_OBJ_ENDPOINT 1
+#define MK_CAP_OBJ_IRQ 2
+#define MK_CAP_OBJ_SHM 3
+#define MK_CAP_OBJ_DEVICE 4
+#define MK_CAP_OBJ_NOTIFY 5
 
 #define MK_IRQ_ROLE_UART 1
 #define MK_IRQ_ROLE_TIMER 2

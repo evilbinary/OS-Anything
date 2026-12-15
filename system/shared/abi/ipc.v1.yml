@@ -22,6 +22,7 @@ types:
       - { name: code, type: "long" }
       - { name: rights, type: u32 }
       - { name: reserved, type: u32 }
+      - { name: cap, type: u32 }
   oa_ipc_cap_t:
     kind: alias
     of: "unsigned int"
