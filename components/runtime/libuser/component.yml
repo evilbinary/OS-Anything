@@ -81,7 +81,6 @@ implementations:
         - ../../services/syscall-mk/include
         - ../../runtime/iface/include
         - ../../runtime/service-core/include
-        - ../../services/block/include
 
   direct:
     source: src/libuser.c

@@ -17,11 +17,7 @@
 #include "block_ipc.h"
 #include "mk.h"
 
-#ifdef OA_DEVICE_CONFIG_GENERATED
 #include "oa_device_config.generated.h"
-#else
-typedef struct { int unused; } oa_device_cfg_t;
-#endif
 
 #define BLOCK_CLIENT_MAX 8
 
@@ -145,25 +141,26 @@ static int block_wait_service(struct block_dev *dev) {
     return rc;
 }
 
+static int cfg_has_interface(const oa_device_cfg_t *dev,
+                             const char *interface_id) {
+    for (int i = 0; dev && i < dev->interface_count; i++) {
+        if (oa_block_streq(dev->interfaces[i], interface_id)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static const oa_device_cfg_t *find_block_cfg(const char *name) {
-#ifdef OA_DEVICE_CONFIG_GENERATED
-    if (!name) {
-        for (int i = 0; i < OA_CFG_DEVICE_COUNT; i++) {
-            if (oa_cfg_has_interface(&g_oa_device_cfg[i], "block.v1")) {
-                return &g_oa_device_cfg[i];
-            }
-        }
-        return 0;
-    }
     for (int i = 0; i < OA_CFG_DEVICE_COUNT; i++) {
-        if (oa_cfg_streq(g_oa_device_cfg[i].name, name) &&
-            oa_cfg_has_interface(&g_oa_device_cfg[i], "block.v1")) {
-            return &g_oa_device_cfg[i];
+        const oa_device_cfg_t *dev = &g_oa_device_cfg[i];
+        if (!cfg_has_interface(dev, "block.v1")) {
+            continue;
+        }
+        if (!name || oa_block_streq(dev->name, name)) {
+            return dev;
         }
     }
-#else
-    (void)name;
-#endif
     return 0;
 }
 
@@ -185,7 +182,6 @@ block_dev_t *block_open(const char *name) {
     *dev = (struct block_dev){0};
     dev->name = cfg->name;
 
-#ifdef OA_DEVICE_CONFIG_GENERATED
     if (cfg->binding == OA_DEV_BINDING_DIRECT) {
         const block_driver_ops_t *ops = 0;
         int instance = 0;
@@ -208,7 +204,6 @@ block_dev_t *block_open(const char *name) {
         dev->used = 1;
         return dev;
     }
-#endif
     return 0;
 }
 
@@ -225,7 +220,6 @@ unsigned long long block_capacity(block_dev_t *dev) {
     if (!dev || !dev->used) {
         return 0;
     }
-#ifdef OA_DEVICE_CONFIG_GENERATED
     if (dev->binding == OA_DEV_BINDING_DIRECT) {
         return dev->ops && dev->ops->capacity
                    ? dev->ops->capacity(dev->instance)
@@ -237,7 +231,6 @@ unsigned long long block_capacity(block_dev_t *dev) {
         }
         return dev->capacity;
     }
-#endif
     return 0;
 }
 
@@ -246,7 +239,6 @@ int block_read(block_dev_t *dev, unsigned long long lba, unsigned int count,
     if (!dev || !dev->used || !buf || count == 0) {
         return -22;
     }
-#ifdef OA_DEVICE_CONFIG_GENERATED
     if (dev->binding == OA_DEV_BINDING_DIRECT) {
         return dev->ops && dev->ops->read
                    ? dev->ops->read(dev->instance, lba, count, buf)
@@ -287,7 +279,6 @@ int block_read(block_dev_t *dev, unsigned long long lba, unsigned int count,
         }
         return 0;
     }
-#endif
     return -95;
 }
 
@@ -296,7 +287,6 @@ int block_write(block_dev_t *dev, unsigned long long lba, unsigned int count,
     if (!dev || !dev->used || !buf || count == 0) {
         return -22;
     }
-#ifdef OA_DEVICE_CONFIG_GENERATED
     if (dev->binding == OA_DEV_BINDING_DIRECT) {
         return dev->ops && dev->ops->write
                    ? dev->ops->write(dev->instance, lba, count, buf)
@@ -337,7 +327,6 @@ int block_write(block_dev_t *dev, unsigned long long lba, unsigned int count,
         }
         return 0;
     }
-#endif
     return -95;
 }
 
@@ -345,7 +334,6 @@ int block_flush(block_dev_t *dev) {
     if (!dev || !dev->used) {
         return -22;
     }
-#ifdef OA_DEVICE_CONFIG_GENERATED
     if (dev->binding == OA_DEV_BINDING_DIRECT) {
         return dev->ops && dev->ops->flush
                    ? dev->ops->flush(dev->instance)
@@ -369,6 +357,5 @@ int block_flush(block_dev_t *dev) {
         }
         return 0;
     }
-#endif
     return -95;
 }

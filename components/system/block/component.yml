@@ -32,4 +32,3 @@ implementations:
         - ../../services/block/src/block_service.c
       include:
         - ../../services/block/include
-        - ../../runtime/libuser/backend/ipc/include

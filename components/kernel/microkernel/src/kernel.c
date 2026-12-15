@@ -262,7 +262,7 @@ static const oa_kernel_device_app_t *find_device_app(const char *name) {
     if (!name) {
         return 0;
     }
-    for (int i = 0; i < OA_KERNEL_DEVICE_APP_COUNT; i++) {
+    for (unsigned long i = 0; i < g_oa_kernel_device_app_count && i < 8; i++) {
         const oa_kernel_device_app_t *app = &g_oa_kernel_device_apps[i];
         if (!app->name || strcmp(app->name, name) != 0 ||
             !app->elf || !app->size || *app->size == 0) {
@@ -649,9 +649,8 @@ void kernel_main(const oa_boot_info_t *boot) {
     int init_pid = start_image(oa_user_init_elf,
                                oa_user_init_elf_size,
                                "init", 0, 0, 0);
-    int device_pids[OA_KERNEL_DEVICE_APP_COUNT > 0
-                        ? OA_KERNEL_DEVICE_APP_COUNT : 1];
-    for (int i = 0; i < OA_KERNEL_DEVICE_APP_COUNT; i++) {
+    int device_pids[8];
+    for (unsigned long i = 0; i < g_oa_kernel_device_app_count && i < 8; i++) {
         const oa_kernel_device_app_t *app = &g_oa_kernel_device_apps[i];
         device_pids[i] = 0;
         if (!app->elf || !app->size || *app->size == 0) {
@@ -691,7 +690,7 @@ void kernel_main(const oa_boot_info_t *boot) {
     ipc_create(MK_EP_VFS, vfs_pid);
     ipc_create(MK_EP_SERVICE, service_pid);
     ipc_create(MK_EP_TEST, captest_pid);
-    for (int i = 0; i < OA_KERNEL_DEVICE_APP_COUNT; i++) {
+    for (unsigned long i = 0; i < g_oa_kernel_device_app_count && i < 8; i++) {
         if (device_pids[i] <= 0) {
             continue;
         }

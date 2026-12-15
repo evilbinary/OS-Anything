@@ -6,10 +6,9 @@
  *
  * block.v1 public device-handle ABI.
  *
- * Consumers open a logical device by name (the profile `devices:` key) and
- * use the returned handle for all I/O.  The binding behind the handle is
- * direct (in-process driver), ipc (block device process), kernel or sim; the
- * consumer does not branch on it.
+ * Consumers open a logical device by its profile name and use the handle for
+ * all I/O.  The binding behind the handle (direct driver, block device
+ * process, kernel or sim) is invisible to the consumer.
  */
 
 #ifndef OA_BLOCK_H

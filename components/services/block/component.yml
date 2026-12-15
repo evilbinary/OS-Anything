@@ -26,12 +26,8 @@ implementations:
     source: src/block_service.c
     include:
       - include
-      - ../../runtime/libuser/backend/ipc/include
-      - ../../services/syscall-mk/include
     description: block 服务协议与 virtio-blk 适配；microkernel profile 用 build.kernel_exclude 跳过 EL1 构建
     user:
       source: src/block_service.c
       include:
         - include
-        - ../../runtime/libuser/backend/ipc/include
-        - ../../services/syscall-mk/include

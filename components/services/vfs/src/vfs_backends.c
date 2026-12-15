@@ -14,6 +14,7 @@
 #include "vfs.h"
 #include "vfs_internal.h"
 #include "block.h"
+#include "oa_block_mounts.generated.h"
 #include "string.h"
 
 typedef struct {
@@ -358,10 +359,6 @@ static int backend_apply_fstab(void) {
     return changed;
 }
 
-#ifdef OA_DEVICE_CONFIG_GENERATED
-#include "oa_device_config.generated.h"
-#endif
-
 static const vfs_fs_ops_t *backend_ops_for(int fs_id) {
     if (fs_id == OA_VFS_FS_OAFS2) {
         return &g_vfs_oafs2_ops;
@@ -390,7 +387,6 @@ static vfs_mount_ctx_t *backend_ctx_for(int fs_id) {
 
 int vfs_backend_mount_all(void) {
     int changed = 0;
-#ifdef OA_DEVICE_CONFIG_GENERATED
     if (OA_CFG_BLOCK_MOUNT_COUNT > 0) {
         for (int i = 0; i < OA_CFG_BLOCK_MOUNT_COUNT; i++) {
             const oa_block_mount_cfg_t *mount = &g_oa_block_mounts[i];
@@ -409,7 +405,6 @@ int vfs_backend_mount_all(void) {
         changed |= backend_apply_fstab();
         return changed ? 1 : 0;
     }
-#endif
     /* Legacy profiles without `block.mounts`: probe all filesystems on the
      * first/default block device. */
     block_dev_t *dev = block_open(0);

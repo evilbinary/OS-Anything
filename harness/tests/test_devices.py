@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from osa import devices, spec, util
+from osa import devicegen, devices, spec, util
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -48,27 +48,37 @@ class DeviceProfileTests(unittest.TestCase):
         resolved, processes, block = devices.resolve(ROOT, system)
         with tempfile.TemporaryDirectory() as tmp:
             header = Path(tmp) / "oa_device_config.generated.h"
-            devices.write_header(header, resolved, block)
+            devicegen.write_device_header(header, resolved)
             text = header.read_text(encoding="utf-8")
             self.assertIn('"raw0"', text)
-            self.assertIn('"/mnt", "data0", 1, "oafs2"', text)
-            kernel = Path(tmp) / "oa_kernel_device_config.generated.h"
+            self.assertNotIn("oa_block_mount_cfg_t", text)
+            mounts = Path(tmp) / "oa_block_mounts.generated.h"
+            devicegen.write_block_mounts_header(mounts, block)
+            mtext = mounts.read_text(encoding="utf-8")
+            self.assertIn('"/mnt", "data0", 1', mtext)
+            kernel_h = Path(tmp) / "oa_kernel_device_config.generated.h"
+            kernel_c = Path(tmp) / "oa_kernel_device_config.generated.c"
             plan = {
                 "devices": resolved,
                 "device_processes": processes,
                 "platform": spec.load_platform(ROOT, "raspi5-qemu"),
             }
-            devices.write_kernel_header(ROOT, plan, kernel)
-            ktext = kernel.read_text(encoding="utf-8")
-            self.assertIn('"block2", oa_user_block2_elf', ktext)
-            self.assertIn("int endpoint", ktext)
-        vfs_glue = devices.app_glue(ROOT, {"devices": resolved}, "vfs")
-        self.assertIn('oa_cfg_streq(name, "root")', vfs_glue)
-        block_glue = devices.app_glue(ROOT, {"devices": resolved}, "block")
+            devicegen.write_kernel_config(ROOT, plan, kernel_h, kernel_c)
+            htext = kernel_h.read_text(encoding="utf-8")
+            ctext = kernel_c.read_text(encoding="utf-8")
+            self.assertIn("g_oa_kernel_device_apps[]", htext)
+            self.assertIn("oa_kernel_app_mmio(", htext)
+            self.assertIn('{"block2", oa_user_block2_elf', ctext)
+            self.assertIn("g_oa_kernel_device_app_count = 2", ctext)
+        plan = {"devices": resolved}
+        vfs_glue = devicegen.app_glue(plan, "vfs")
+        self.assertIn('oa_block_streq(name, "root")', vfs_glue)
+        block_glue = devicegen.app_glue(plan, "block")
         self.assertIn('{0, "data0", &virtio_blk_driver_ops, 1}', block_glue)
         self.assertIn('{1, "raw0", &virtio_blk_driver_ops, 2}', block_glue)
-        block2_glue = devices.app_glue(ROOT, {"devices": resolved}, "block2")
+        block2_glue = devicegen.app_glue(plan, "block2")
         self.assertIn('{0, "extra0", &virtio_blk_driver_ops, 3}', block2_glue)
+        self.assertIsNone(devicegen.app_glue(plan, "shell"))
 
     def test_rejects_both_target_and_process(self) -> None:
         system = self._profile()

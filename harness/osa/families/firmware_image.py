@@ -11,7 +11,7 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
-from .. import builder, devices as devices_mod, spec, util
+from .. import builder, devicegen, devices as devices_mod, spec, util
 from ..ext2_image import (
     BLOCK_SIZE as EXT2_BLOCK_SIZE,
     BLOCKS as EXT2_BLOCKS,
@@ -578,9 +578,9 @@ def build(
 
     sources: list[Path] = [template_path] if template_path else []
     includes: list[Path] = []
-    block_include = root / "components" / "services" / "block" / "include"
-    if block_include.is_dir():
-        includes.append(block_include)
+    shared_include = root / "system" / "shared" / "include"
+    if shared_include.is_dir():
+        includes.append(shared_include)
 
     boot_source = boot_arch.get("source") or boot_impl.get("source")
     if not boot_source:
@@ -674,12 +674,20 @@ def build(
     info_flags = ["-include", str(info_header)]
     device_plan = plan.get("devices") or {}
     block_plan = plan.get("block") or {"mounts": []}
-    devices_mod.write_header(
-        build_dir / "oa_device_config.generated.h", device_plan, block_plan
+    devicegen.write_device_header(
+        build_dir / "oa_device_config.generated.h", device_plan
     )
-    devices_mod.write_kernel_header(
-        root, plan, build_dir / "oa_kernel_device_config.generated.h"
+    devicegen.write_block_mounts_header(
+        build_dir / "oa_block_mounts.generated.h", block_plan
     )
+    kernel_config_c = build_dir / "oa_kernel_device_config.generated.c"
+    devicegen.write_kernel_config(
+        root,
+        plan,
+        build_dir / "oa_kernel_device_config.generated.h",
+        kernel_config_c,
+    )
+    sources.append(kernel_config_c)
     image_dir = out_dir / "image"
     image_dir.mkdir(parents=True, exist_ok=True)
     elf = image_dir / "firmware.elf"
@@ -693,8 +701,8 @@ def build(
     build_cfg.update(system.get("build") or {})
     user_images: dict[str, bytes] = {}
     user_includes: list[Path] = [build_dir]
-    if block_include.is_dir():
-        user_includes.append(block_include)
+    if shared_include.is_dir():
+        user_includes.append(shared_include)
     user_includes.extend(
         root / inc for inc in build_cfg.get("user_include") or []
     )
@@ -752,7 +760,7 @@ def build(
         for lib_source_index, lib_src in enumerate(lib_sources):
             suffix = "" if len(lib_sources) == 1 else f"-{lib_source_index}"
             lib_obj = build_dir / f"libuser-{lib_id}{suffix}.o"
-            command = [clang, *CFLAGS, *info_flags, "-DOA_DEVICE_CONFIG_GENERATED"]
+            command = [clang, *CFLAGS, *info_flags]
             for include in _unique(user_includes):
                 command += ["-I", str(include)]
             command += ["-c", str(lib_src), "-o", str(lib_obj)]
@@ -810,19 +818,21 @@ def build(
                 _append_driver_sources(
                     root, driver_id, arch, driver_sources, driver_includes
                 )
-            app["sources"] = [str(path) for path in app.get("sources") or [app["source"]]]
-            app["sources"].extend(
-                str(path) for path in _unique(driver_sources)
-            )
+            app["sources"] = [
+                str(path) for path in app.get("sources") or [app["source"]]
+            ]
+            app["sources"].extend(str(path) for path in _unique(driver_sources))
             app_inc = [Path(inc) for inc in app.get("include") or []]
             app_inc.extend(_unique(driver_includes))
             app["include"] = [str(path) for path in _unique(app_inc)]
-            glue = build_dir / f"user-glue-{devices_mod.symbol_name(app['id'])}.c"
-            glue.write_text(
-                devices_mod.app_glue(root, plan, app["id"]), encoding="utf-8"
-            )
-            app["sources"].append(str(glue))
-            # De-duplicate after adding driver/glue sources.
+            glue_text = devicegen.app_glue(plan, app["id"])
+            if glue_text is not None:
+                glue = (
+                    build_dir
+                    / f"user-glue-{devices_mod.symbol_name(app['id'])}.c"
+                )
+                glue.write_text(glue_text, encoding="utf-8")
+                app["sources"].append(str(glue))
             seen = set()
             unique_sources = []
             for item in app["sources"]:
@@ -884,7 +894,6 @@ def build(
                 clang,
                 *CFLAGS_USER,
                 *info_flags,
-                "-DOA_DEVICE_CONFIG_GENERATED",
                 f'-DOA_APP_ID="{name}"',
                 f"-DOA_APP_ENDPOINT={endpoint}",
             ]
@@ -948,7 +957,6 @@ def build(
             *CFLAGS,
             *info_flags,
             "-DOA_BLOCK_LEGACY_API",
-            "-DOA_DEVICE_CONFIG_GENERATED",
         ]
         for include in includes:
             command += ["-I", str(include)]

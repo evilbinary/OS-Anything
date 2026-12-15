@@ -865,14 +865,16 @@ kernel platform drivers
 - `system/shared/drivers/block.v1.yml`：统一设备句柄 ABI（`block_open/close/capacity/read/write/flush`），没有第二个 `block-service.v1` 公共接口。
 - `system/shared/bindings/block.ipc.yml`：生成带 `device_id` 的 wire/client/dispatch；`attach(magic, version, device_id, cap)`，读写/flush 都携带 `device_id`。
 - `components/runtime/libuser/backend/ipc/src/block.c`：统一 block client/core；按生成的设备描述表选择 direct driver ops 或 IPC device process，单进程多设备共享 SHM 页，服务重启后通过 service registry 重连；不再有 weak `block_*` 覆盖 hack。
+- `system/shared/include/`：共享 C 契约头（`block.h` 公共 ABI、`block_driver.h` 驱动 ops/binding glue 声明、`block_ipc.h` 协议常量）；runtime/service/driver 不再互相 include 内部头。
 - `components/services/block/`：内部可链接核心（无公共 YAML interface、无 main）；按生成的设备表初始化多个设备并处理 `device_id` 请求。
+- `harness/osa/devices.py` 只负责校验/解析，`harness/osa/devicegen.py` 只负责生成设备表、VFS 挂载表、kernel 配置数据模块和按需的 per-app glue；无设备依赖的 app 不生成 glue。
 - `components/system/block/`：EL0 进程入口；链接核心 + profile `devices` 注入的 driver，持有 harness 分配的 endpoint，并以 app id 注册 service。
 - `components/drivers/virtio-blk`：多实例 driver（按 QEMU virtio-mmio 高位到低位映射为 profile/disk 顺序），导出 `block_driver_ops_t`；内核 legacy 构建仍导出 `block.v1` 包装函数。
 - `components/services/{oafs,ext2,fat32}` + `components/services/vfs`：文件系统 mount 接受 `block_dev_t *`；VFS mount 表按 `block.mounts` 打开并保存设备 handle；无 `block.mounts` 的旧 profile 回退默认设备探测。
 - `profiles/raspi5-microkernel`：`devices.root` direct 链接进 VFS（direct 单设备）。
 - `profiles/raspi5-microkernel-userdrivers`：VFS + 单 block 设备进程（IPC 单设备，`services restart block` 重连）。
 - `profiles/raspi5-microkernel-devices`：root direct（VFS，ext2/fat32）+ `block` 进程（data0 oafs2 + raw0）+ `block2` 进程（extra0），验证 direct + IPC 混合、单进程多设备、多进程、VFS 多设备挂载和 `blk-test` 多 handle 读写。
-- 内核 `kernel.c` 不再硬编码 block 任务/`MK_EP_BLOCK`：由 `oa_kernel_device_config.generated.h` 启动 device app、创建 endpoint（8+）、授予 caps，并按 profile 生成 app MMIO 映射；endpoint 上限 16，service registry 16 项。
+- 内核 `kernel.c` 不再硬编码 block 任务/`MK_EP_BLOCK`：由生成的 `oa_kernel_device_config.generated.c` 数据模块提供 device app 表与 app MMIO 映射（头文件只做声明），启动 device app、创建 endpoint（8+）、授予 caps；endpoint 上限 16，service registry 16 项。
 
 ### 11.2 与目标模型的差距
 

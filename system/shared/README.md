@@ -6,6 +6,7 @@
 |---|---|
 | `abi/` | 内核/系统级 YAML 接口契约：`kernel.v1.yml`、`sched.v1.yml`、`vm.paging.v1.yml`、`process.v1.yml` 等 |
 | `drivers/` | 硬件驱动协议：`block.v1.yml`、`serial.v1.yml`、`irq-controller.v1.yml`、`timer.v1.yml`；后续放用户态驱动实现 |
+| `include/` | 与 YAML 契约对应的共享 C 头文件（如 `block.h`、`block_driver.h`、`block_ipc.h`）；组件只依赖这里的契约头，不互相 include 内部头 |
 | `libs/` | 公共库标准：`libc/libc.v1.yml` 定义 freestanding `mem*`/`str*` ABI 与约束；实现放 `components/` |
 | `tools/` | 构建、镜像、mkfs、qemu 脚本 |
 
