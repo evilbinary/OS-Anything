@@ -12,6 +12,9 @@ typedef void *oa_aspace_t;
 typedef unsigned long (*oa_aspace_fill_t)(oa_aspace_t space, unsigned long va);
 
 void aspace_set_fill(oa_aspace_fill_t fn);
+typedef void (*oa_aspace_tlb_hook_t)(unsigned int asid,
+                                     unsigned int cpu_mask);
+void aspace_set_tlb_hook(oa_aspace_tlb_hook_t fn);
 
 #define OA_SIGNAL_TRAMPOLINE_VA 0x481FF000UL
 #define OA_SIGNAL_SIGRETURN 50

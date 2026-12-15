@@ -8,7 +8,7 @@ kind: Interface
 id: aspace.v1
 version: 1.0.0
 status: draft
-summary: 进程地址空间。创建/切换页表、映射用户页、销毁地址空间；当前只有 identity mapping，per-process TTBR0 待实现。
+summary: 进程地址空间。创建/切换页表、映射用户页、销毁地址空间；per-process TTBR0 + 8-bit ASID、按需分页、COW、共享/设备映射和按目标 CPU IPI 的定向 TLB shootdown。
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
@@ -16,6 +16,9 @@ types:
   aspace:
     kind: alias
     of: "void *"
+  aspace_tlb_hook:
+    kind: alias
+    of: "void (*)(unsigned int asid, unsigned int cpu_mask)"
 
 methods:
   - name: aspace_create
@@ -25,7 +28,9 @@ methods:
     side_effects: none
     invariants:
       - 返回非 NULL 表示成功
-      - 内核映射在所有地址空间中保持一致
+      - 为地址空间分配唯一 8-bit ASID（1..255）
+      - 内核 identity/block 映射保持 global，用户页映射设置 non-global（nG）
+      - ASID 用尽时返回 NULL
 
   - name: aspace_clone
     summary: 以 COW 方式克隆地址空间，用于 fork；代码页共享只读可执行，已映射的栈/数据/mmap 页按 4 KiB 写时复制。
@@ -37,6 +42,7 @@ methods:
       - 代码页共享且只读、可执行
       - 已映射的栈/数据/mmap 页写时复制，粒度为 4 KiB
       - 未映射的栈/数据页保持未映射，由缺页处理按需分配
+      - 子地址空间分配新的 ASID
       - 返回 NULL 表示失败
 
   - name: aspace_set_fill
@@ -49,8 +55,19 @@ methods:
       - 仅对 mmap 区未映射页调用
       - 返回页必须是 4 KiB 对齐的 PMM 页
 
+  - name: aspace_set_tlb_hook
+    summary: 注册 ASID 级 TLB shootdown hook；hook 接收 asid 和需要发送 IPI 的远端 CPU mask。
+    inputs:
+      - { name: fn, type: aspace_tlb_hook }
+    output: void
+    side_effects: none
+    invariants:
+      - 页表变更先向 mask 中远端 CPU 发 IPI，再在当前 CPU 执行本地 tlbi aside1
+      - 未注册 hook 时退回 tlbi aside1is
+      - CPU mask 来自该 ASID 曾运行过的 CPU 集合
+
   - name: aspace_protect_code
-    summary: 将代码页标记为 EL0 只读可执行，完成加载后的 W^X 加固。
+    summary: 将代码页标记为 EL0 只读可执行，完成加载后的 W^X 加固，并按 ASID 定向刷新 TLB。
     inputs:
       - { name: space, type: aspace }
     output: i32
@@ -62,7 +79,7 @@ methods:
     errors: [OA_EINVAL]
 
   - name: aspace_handle_fault
-    summary: 处理 EL0/EL1 数据访问异常；按需分配代码/栈/数据页，并对已映射的写保护页执行 4 KiB COW。
+    summary: 处理 EL0/EL1 数据访问异常；按需分配代码/栈/数据页，对已映射的写保护页执行 4 KiB COW，并按 ASID 定向刷新 TLB。
     inputs:
       - { name: space, type: aspace }
       - { name: va, type: "unsigned long" }
@@ -118,7 +135,7 @@ methods:
     errors: [OA_EINVAL, OA_EACCES]
 
   - name: aspace_map
-    summary: 在地址空间中映射一段虚拟内存。
+    summary: 在地址空间中映射一段虚拟内存；用户页 non-global，并按 ASID 定向刷新 TLB。
     inputs:
       - { name: space, type: aspace }
       - { name: va, type: "unsigned long" }
@@ -134,7 +151,7 @@ methods:
     errors: [OA_EINVAL]
 
   - name: aspace_map_shared
-    summary: 把已存在的共享物理页映射到用户 mmap 区；unmap/destroy 不释放该页。
+    summary: 把已存在的共享物理页映射到用户 mmap 区；unmap/destroy 不释放该页，并按 ASID 定向刷新 TLB。
     inputs:
       - { name: space, type: aspace }
       - { name: va, type: "unsigned long" }
@@ -151,7 +168,7 @@ methods:
     errors: [OA_EINVAL, OA_EBUSY]
 
   - name: aspace_map_device
-    summary: 把一段 MMIO 物理页映射到用户地址空间，使用 Device-nGnRnE 属性。
+    summary: 把一段 MMIO 物理页映射到用户地址空间，使用 Device-nGnRnE 属性，并按 ASID 定向刷新 TLB。
     inputs:
       - { name: space, type: aspace }
       - { name: va, type: "unsigned long" }
@@ -165,7 +182,7 @@ methods:
     errors: [OA_EINVAL, OA_EBUSY]
 
   - name: aspace_unmap
-    summary: 解除一段映射；私有页释放物理页，共享页只清 PTE，并清除 mmap 保留位。
+    summary: 解除一段映射；私有页释放物理页，共享页只清 PTE，清除 mmap 保留位，并按 ASID 定向刷新 TLB。
     inputs:
       - { name: space, type: aspace }
       - { name: va, type: "unsigned long" }
@@ -175,24 +192,27 @@ methods:
     errors: [OA_EINVAL]
 
   - name: aspace_switch
-    summary: 切换到指定地址空间（TTBR0）。
+    summary: 切换到指定地址空间（TTBR0 带 ASID）。
     inputs:
       - { name: space, type: aspace }
     output: i32
     side_effects: none
     invariants:
-      - 切换后当前 CPU 使用 space 的页表
-      - 必须执行 TLB/屏障操作
+      - 切换后当前 CPU 使用 space 的页表和 ASID
+      - 只执行 isb，不做全局 TLB flush
+      - 记录当前 CPU 曾运行该 ASID，供后续 shootdown 选择目标 CPU
     errors: [OA_EINVAL]
 
   - name: aspace_destroy
-    summary: 销毁地址空间并释放页表页。
+    summary: 销毁地址空间，按 ASID 失效所有记录过的 CPU，再释放页表和 ASID。
     inputs:
       - { name: space, type: aspace }
     output: i32
     side_effects: none
     invariants:
       - 不能销毁当前地址空间
+      - 释放 ASID 前先向记录过的远端 CPU 发送定向 shootdown 并清本地 TLB
+      - 回收 ASID 供后续地址空间复用
     errors: [OA_EINVAL, OA_EBUSY]
 
   - name: aspace_current

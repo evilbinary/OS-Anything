@@ -53,7 +53,9 @@ static oa_aspace_impl_t *g_spaces;
 static oa_aspace_impl_t *g_free_spaces;
 static oa_aspace_impl_t *g_current[OA_ASPACE_CPUS];
 static oa_aspace_fill_t g_fill;
+static oa_aspace_tlb_hook_t g_tlb_hook;
 static unsigned char g_asid_used[256];
+static unsigned char g_asid_cpus[256];
 
 extern char _start[];
 
@@ -99,6 +101,7 @@ static unsigned int aspace_alloc_asid(void) {
 static void aspace_free_asid(unsigned int asid) {
     if (asid > 0 && asid < 256) {
         g_asid_used[asid] = 0;
+        g_asid_cpus[asid] = 0;
     }
 }
 
@@ -111,8 +114,22 @@ static void aspace_tlb_flush_asid(unsigned int asid) {
         cpu_barrier();
         return;
     }
+    unsigned int self = aspace_cpu_slot();
+    unsigned int remote = 0;
+    for (unsigned int cpu = 0; cpu < OA_ASPACE_CPUS; cpu++) {
+        if (cpu != self && (g_asid_cpus[asid] & (1u << cpu)) != 0) {
+            remote |= 1u << cpu;
+        }
+    }
+    if (g_tlb_hook && remote != 0) {
+        g_tlb_hook(asid, remote);
+    }
     unsigned long value = (unsigned long)asid << 48;
-    __asm__ volatile("tlbi aside1is, %0" :: "r"(value) : "memory");
+    if (g_tlb_hook) {
+        __asm__ volatile("tlbi aside1, %0" :: "r"(value) : "memory");
+    } else {
+        __asm__ volatile("tlbi aside1is, %0" :: "r"(value) : "memory");
+    }
     cpu_barrier();
 }
 
@@ -731,10 +748,18 @@ int aspace_switch(oa_aspace_t space) {
     if (!next || !next->used) {
         return -22;
     }
+    unsigned int slot = aspace_cpu_slot();
+    oa_aspace_impl_t *prev = g_current[slot];
+    if (prev && prev->asid) {
+        g_asid_cpus[prev->asid] |= (unsigned char)(1u << slot);
+    }
+    if (next->asid) {
+        g_asid_cpus[next->asid] |= (unsigned char)(1u << slot);
+    }
     unsigned long ttbr = ((unsigned long)next->asid << 48) | next->l1_pa;
     __asm__ volatile("msr ttbr0_el1, %0" :: "r"(ttbr) : "memory");
     __asm__ volatile("isb" ::: "memory");
-    g_current[aspace_cpu_slot()] = next;
+    g_current[slot] = next;
     return 0;
 }
 
@@ -795,4 +820,8 @@ oa_aspace_t aspace_current(void) {
 
 void aspace_set_fill(oa_aspace_fill_t fn) {
     g_fill = fn;
+}
+
+void aspace_set_tlb_hook(oa_aspace_tlb_hook_t fn) {
+    g_tlb_hook = fn;
 }

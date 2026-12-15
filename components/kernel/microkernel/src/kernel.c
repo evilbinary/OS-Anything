@@ -44,6 +44,7 @@
 #define OA_MK_CPUS 4
 #define OA_MK_START_CPUS 2
 #define OA_MK_IPI 1
+#define OA_MK_IPI_TLB 2
 #define OA_MK_UART_IRQ_DEFAULT 33
 #define OA_SCHED_PIDS 64
 #define OA_MK_PAGING_FRAMES 1024
@@ -99,6 +100,51 @@ static unsigned int g_uart_irq = OA_MK_UART_IRQ_DEFAULT;
 static unsigned int g_start_cpus = OA_MK_START_CPUS;
 static oa_runtime_t g_kernel_runtime;
 static oa_runtime_table_t g_kernel_caps;
+
+static volatile unsigned long g_tlb_pending[OA_MK_CPUS][4];
+
+static void tlb_pending_set(unsigned int cpu, unsigned int asid) {
+    if (cpu >= OA_MK_CPUS || asid == 0 || asid >= 256) {
+        return;
+    }
+    unsigned int word = asid >> 6;
+    unsigned long bit = 1UL << (asid & 63);
+    __sync_fetch_and_or(&g_tlb_pending[cpu][word], bit);
+}
+
+static void tlb_flush_pending(unsigned int cpu) {
+    if (cpu >= OA_MK_CPUS) {
+        return;
+    }
+    for (unsigned int word = 0; word < 4; word++) {
+        unsigned long bits = g_tlb_pending[cpu][word];
+        g_tlb_pending[cpu][word] = 0;
+        for (unsigned int b = 0; b < 64; b++) {
+            if ((bits & (1UL << b)) == 0) {
+                continue;
+            }
+            unsigned int asid = word * 64 + b;
+            if (asid == 0) {
+                continue;
+            }
+            unsigned long value = (unsigned long)asid << 48;
+            __asm__ volatile("tlbi aside1, %0" :: "r"(value) : "memory");
+        }
+    }
+    cpu_barrier();
+}
+
+static void oa_kernel_tlb_shootdown(unsigned int asid, unsigned int cpu_mask) {
+    unsigned int self = cpu_id();
+    for (unsigned int cpu = 0; cpu < g_start_cpus && cpu < OA_MK_CPUS; cpu++) {
+        if (cpu == self || (cpu_mask & (1u << cpu)) == 0) {
+            continue;
+        }
+        tlb_pending_set(cpu, asid);
+        __asm__ volatile("dsb sy" ::: "memory");
+        intc_send_ipi(cpu, OA_MK_IPI_TLB);
+    }
+}
 
 static oa_aspace_t g_idle_space;
 static volatile int g_smp_sched;
@@ -293,10 +339,7 @@ static void *mk_schedule_cpu1(void *frame) {
     if (next > 0) {
         process_set_current(next);
         aspace_switch(process_aspace(next));
-        if (!g_smp_user_sched) {
-            g_smp_user_sched = 1;
-            serial_puts("[oa] mk smp user cpu1\n");
-        }
+        g_smp_user_sched = 1;
         return process_frame(next);
     }
     if (cur > 0 && process_is_available(cur)) {
@@ -315,7 +358,11 @@ void *irq_entry(void *frame) {
     unsigned int irq = intc_ack();
     if ((mpidr & 0xFFUL) != 0) {
         if (irq < 1020) {
-            smp_handle_irq(irq);
+            if (irq == OA_MK_IPI_TLB) {
+                tlb_flush_pending(cpu_id());
+            } else {
+                smp_handle_irq(irq);
+            }
             intc_eoi(irq);
         }
         if (current_pending_kill()) {
@@ -334,6 +381,8 @@ void *irq_entry(void *frame) {
     if (irq < 1020) {
         if (irq == OA_MK_IPI) {
             smp_handle_irq(irq);
+        } else if (irq == OA_MK_IPI_TLB) {
+            tlb_flush_pending(cpu_id());
         } else {
             irq_dispatch(irq);
         }
@@ -528,6 +577,7 @@ void kernel_main(const oa_boot_info_t *boot) {
         serial_puts("[oa] microkernel: process_init failed\n");
         cpu_halt();
     }
+    aspace_set_tlb_hook(oa_kernel_tlb_shootdown);
     g_idle_space = aspace_create();
     if (!g_idle_space || aspace_switch(g_idle_space) != 0) {
         serial_puts("[oa] microkernel: idle aspace failed\n");
@@ -642,6 +692,9 @@ void kernel_main(const oa_boot_info_t *boot) {
         g_smp_sched = 0;
         (void)process_set_affinity(worker_pid, 0);
         (void)process_set_affinity(shell_pid, 0);
+    }
+    if (g_smp_sched) {
+        serial_puts("[oa] mk smp user cpu1\n");
     }
     exception_irq_enable();
     serial_puts("[oa] microkernel: ipc ready, entering user mode\n");
