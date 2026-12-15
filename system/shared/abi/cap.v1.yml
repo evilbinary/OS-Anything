@@ -8,7 +8,7 @@ kind: Interface
 id: cap.v1
 version: 1.0.0
 status: draft
-summary: 内核安全能力表：按 pid/type/object 维护 rights、parent token、派生和递归撤销；IPC/IRQ/SHM 共用同一棵 token 树。
+summary: 内核安全能力表：每进程 CNode/slot 表 + 全局节点表，按 kind/object 维护 rights、GRANT/REVOKE 权限、parent 派生和递归撤销；IPC/IRQ/SHM/notify 共用。
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
@@ -16,15 +16,20 @@ types:
   cap_kind:
     kind: enum
     values: [endpoint, irq, shm, device, notify]
+  cap_perm:
+    kind: enum
+    values: [grant, revoke]
   cap_entry:
     kind: struct
     fields:
       - { name: used, type: i32 }
       - { name: token, type: u32 }
+      - { name: slot, type: u32 }
       - { name: pid, type: i32 }
       - { name: kind, type: u32 }
       - { name: object, type: u32 }
       - { name: rights, type: u32 }
+      - { name: perms, type: u32 }
       - { name: parent, type: u32 }
       - { name: revoked, type: i32 }
       - { name: base, type: i32 }
@@ -37,7 +42,7 @@ methods:
     side_effects: none
 
   - name: cap_grant_base
-    summary: 发放基础 cap（启动期 bootstrap 或对象所有者根 cap）。
+    summary: 发放基础 cap（启动期 bootstrap 或对象所有者根 cap）；返回目标进程 CNode 中的 slot；节点带 GRANT/REVOKE 权限。
     inputs:
       - { name: pid, type: i32 }
       - { name: kind, type: u32 }
@@ -48,22 +53,24 @@ methods:
     errors: [OA_EINVAL, OA_ENOMEM]
 
   - name: cap_grant
-    summary: 给进程发放一个对象 cap；parent=0 为非基础 token，非 0 为派生/委托子 cap。
+    summary: 给进程发放一个对象 cap 并安装到 CNode 空 slot；parent=0 为非基础根 cap，非 0 为内部父节点 id 派生的子 cap。
     inputs:
       - { name: pid, type: i32 }
       - { name: kind, type: u32 }
       - { name: object, type: u32 }
       - { name: rights, type: u32 }
+      - { name: perms, type: u32 }
       - { name: parent, type: u32 }
     output: i32
     side_effects: none
     invariants:
-      - 返回 > 0 的全局 token；失败返回负错误码
+      - 返回目标进程 CNode 的 slot（1..31）；失败返回负错误码
+      - 每进程最多 31 个 slot，进程退出回收
       - rights 不能为 0
     errors: [OA_EINVAL, OA_ENOMEM]
 
   - name: cap_derive
-    summary: 从同 pid 的父 token 派生更窄 rights 的子 token。
+    summary: 从同 pid 的父 slot 派生更窄 rights 的子 slot；子 cap 继承 REVOKE 但不继承 GRANT。
     inputs:
       - { name: pid, type: i32 }
       - { name: parent, type: u32 }
@@ -73,7 +80,7 @@ methods:
     errors: [OA_EPERM]
 
   - name: cap_transfer
-    summary: 把一个 cap token 以更窄或相同 rights 委托给目标进程，返回目标进程的新 token；原 token 作为 parent。
+    summary: 把发送方 slot 的 cap 以更窄或相同 rights 委托给目标进程，安装到目标进程 CNode 空 slot 并返回该 slot；原节点作为 parent。
     inputs:
       - { name: from_pid, type: i32 }
       - { name: to_pid, type: i32 }
@@ -81,10 +88,13 @@ methods:
       - { name: rights, type: u32 }
     output: i32
     side_effects: none
+    invariants:
+      - 源 cap 必须带 GRANT 权限
+      - 子 cap 只继承 REVOKE，不能继续传递
     errors: [OA_EINVAL, OA_EPERM]
 
   - name: cap_inspect
-    summary: 查询 token 的 kind/object/rights；用于接收方检查通过 IPC 传入的 cap。
+    summary: 查询本进程 slot 的 kind/object/rights；用于接收方检查通过 IPC 传入的 cap。
     inputs:
       - { name: pid, type: i32 }
       - { name: token, type: u32 }
@@ -96,7 +106,7 @@ methods:
     errors: [OA_EINVAL]
 
   - name: cap_revoke_token
-    summary: 撤销单个 token，并递归撤销所有子 token。
+    summary: 撤销本进程单个 slot 的 cap，递归撤销所有子 cap 并释放各进程对应 slot；需要 REVOKE 权限。
     inputs:
       - { name: pid, type: i32 }
       - { name: token, type: u32 }
@@ -129,7 +139,7 @@ methods:
     side_effects: none
 
   - name: cap_lookup
-    summary: 校验 pid/kind/object/token 并返回 rights；token=0 时只查找基础 cap。
+    summary: 校验 pid/kind/object/slot 并返回 rights；slot=0 时只查找基础 cap。
     inputs:
       - { name: pid, type: i32 }
       - { name: kind, type: u32 }
@@ -169,7 +179,7 @@ methods:
     side_effects: none
 
   - name: cap_root_token
-    summary: 返回进程对某对象的基础 cap token；不存在返回 0。
+    summary: 返回进程对某对象的基础 cap slot；不存在返回 0。
     inputs:
       - { name: pid, type: i32 }
       - { name: kind, type: u32 }

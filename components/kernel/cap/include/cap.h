@@ -6,6 +6,7 @@
  *
  * Unified kernel capability table.  Object-specific components keep only
  * object state; rights, derivation and recursive revocation live here.
+ * Each process has a small CNode slot table; public handles are slot numbers.
  */
 
 #ifndef OA_CAP_H
@@ -17,15 +18,21 @@
 #define OA_CAP_OBJ_DEVICE 4U
 #define OA_CAP_OBJ_NOTIFY 5U
 #define OA_CAP_MAX 128
+#define OA_CAP_SLOTS 32
+
+#define OA_CAP_PERM_GRANT (1U << 0)
+#define OA_CAP_PERM_REVOKE (1U << 1)
 
 typedef struct oa_cap {
     int used;
-    unsigned int token;
+    unsigned int token;   /* internal unique node id */
+    unsigned int slot;    /* public slot in owner's CNode */
     int pid;
     unsigned int kind;
     unsigned int object;
     unsigned int rights;
-    unsigned int parent;
+    unsigned int perms;
+    unsigned int parent;  /* parent node internal token */
     int revoked;
     int base;
 } oa_cap_t;

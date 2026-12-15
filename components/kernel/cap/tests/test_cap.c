@@ -59,8 +59,7 @@ int main(void) {
     CHECK(cap_lookup_root(20, OA_CAP_OBJ_IRQ, 33, &rights) == 0);
     int shm = cap_grant_base(20, OA_CAP_OBJ_SHM, 1, 3U);
     CHECK(shm > 0);
-    int shm_child = cap_grant(30, OA_CAP_OBJ_SHM, 1, 1U,
-                               (unsigned int)shm);
+    int shm_child = cap_transfer(20, 30, (unsigned int)shm, 1U);
     CHECK(shm_child > 0);
     CHECK(cap_rights_any(30, OA_CAP_OBJ_SHM, 1) == 1U);
     CHECK(cap_lookup(30, OA_CAP_OBJ_SHM, 1, (unsigned int)shm_child,
@@ -88,6 +87,7 @@ int main(void) {
     CHECK(object == 1U);
     CHECK(nrights == 1U);
     CHECK(cap_inspect(41, (unsigned int)nchild, 0, 0, 0) == 0);
+    CHECK(cap_transfer(41, 42, (unsigned int)nchild, 1U) == -1);
     CHECK(cap_revoke_token(40, (unsigned int)ntok) == 0);
     CHECK(cap_inspect(41, (unsigned int)nchild, &kind, &object,
                       &nrights) != 0);

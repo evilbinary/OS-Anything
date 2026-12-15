@@ -113,10 +113,12 @@ int notify_grant(int pid, int target, long id, unsigned int rights) {
         value == 0) {
         return -1;
     }
-    unsigned int parent = cap_token_any(pid, OA_CAP_OBJ_NOTIFY,
-                                        (unsigned int)id);
-    int token = cap_grant(target, OA_CAP_OBJ_NOTIFY, (unsigned int)id,
-                          value, parent);
+    unsigned int slot = cap_token_any(pid, OA_CAP_OBJ_NOTIFY,
+                                      (unsigned int)id);
+    if (slot == 0) {
+        return -1;
+    }
+    int token = cap_transfer(pid, target, slot, value);
     return token < 0 ? token : 0;
 }
 

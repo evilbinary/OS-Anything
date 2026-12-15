@@ -214,10 +214,12 @@ static long sys_shm_grant(long target, long id, long rights, long a3,
         value == 0) {
         return -1;
     }
-    unsigned int parent = cap_token_any(pid, OA_CAP_OBJ_SHM,
-                                         (unsigned int)id);
-    int token = cap_grant((int)target, OA_CAP_OBJ_SHM, (unsigned int)id,
-                           value, parent);
+    unsigned int slot = cap_token_any(pid, OA_CAP_OBJ_SHM,
+                                      (unsigned int)id);
+    if (slot == 0) {
+        return -1;
+    }
+    int token = cap_transfer(pid, (int)target, slot, value);
     return token < 0 ? token : 0;
 }
 
