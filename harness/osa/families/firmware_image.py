@@ -482,6 +482,60 @@ def _write_assembly_header(path: Path, plan: dict) -> None:
     path.write_text("\n".join(lines), encoding="utf-8")
 
 
+def _write_kernel_apps_header(
+    path: Path, apps: list[dict], embed_all: bool, embed_name: str | None
+) -> None:
+    lines = [
+        "/* Generated from AssemblyPlan process apps; do not edit. */",
+        "#ifndef OA_KERNEL_APPS_GENERATED_H",
+        "#define OA_KERNEL_APPS_GENERATED_H",
+        "",
+        "typedef struct {",
+        "    const char *name;",
+        "    const unsigned char *elf;",
+        "    const unsigned long *size;",
+        "} oa_kernel_app_t;",
+        "",
+    ]
+    if apps:
+        if embed_all:
+            for app in apps:
+                symbol = f"oa_user_{_symbol_name(app['id'])}_elf"
+                lines.append(f"extern const unsigned char {symbol}[];")
+                lines.append(f"extern const unsigned long {symbol}_size;")
+        elif embed_name is not None and any(
+            app["id"] == embed_name for app in apps
+        ):
+            lines.append("extern const unsigned char oa_init_elf[];")
+            lines.append("extern const unsigned long oa_init_elf_size;")
+        lines.append("")
+        lines.append("static const oa_kernel_app_t g_oa_kernel_apps[] = {")
+        for app in apps:
+            name = app["id"]
+            if embed_all:
+                symbol = f"oa_user_{_symbol_name(name)}_elf"
+                elf_expr = symbol
+                size_expr = f"&{symbol}_size"
+            elif embed_name is not None and name == embed_name:
+                elf_expr = "oa_init_elf"
+                size_expr = "&oa_init_elf_size"
+            else:
+                elf_expr = "0"
+                size_expr = "0"
+            lines.append(
+                f"    {{{_c_string(name)}, {elf_expr}, {size_expr}}},"
+            )
+        lines.append("};")
+        lines.append(f"#define OA_KERNEL_APP_COUNT {len(apps)}")
+    else:
+        lines.append(
+            "static const oa_kernel_app_t g_oa_kernel_apps[] = {{0, 0, 0}};"
+        )
+        lines.append("#define OA_KERNEL_APP_COUNT 0")
+    lines += ["", "#endif /* OA_KERNEL_APPS_GENERATED_H */", ""]
+    path.write_text("\n".join(lines), encoding="utf-8")
+
+
 def _write_build_info_header(path: Path, system: dict, platform: dict) -> None:
     meta = system.get("metadata") or {}
     board = platform.get("board") or {}
@@ -979,6 +1033,15 @@ def build(
             )
             _write_user_elf_c(user_c, symbol, data)
             sources.append(user_c)
+
+    _write_kernel_apps_header(
+        build_dir / "oa_kernel_apps.generated.h",
+        user_specs,
+        embed_all,
+        embed_name,
+    )
+    if build_dir not in includes:
+        includes.append(build_dir)
 
     _report(progress, 10, "编译内核组件")
     total_sources = max(1, len(sources))

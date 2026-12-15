@@ -38,6 +38,7 @@
 #include "sched.h"
 #include "sched.h"
 #include "vm.h"
+#include "oa_kernel_apps.generated.h"
 
 #define OA_USER_STACK_TOP 0x48400000UL
 #define OA_MK_TIMER_HZ 100
@@ -53,52 +54,7 @@ extern char __kernel_end[];
 extern int oa_board_init(void) __attribute__((weak));
 extern void shm_release(int pid);
 
-extern const unsigned char oa_user_console_elf[];
-extern const unsigned long oa_user_console_elf_size;
-extern const unsigned char oa_user_clock_elf[];
-extern const unsigned long oa_user_clock_elf_size;
-extern const unsigned char oa_user_init_elf[];
-extern const unsigned long oa_user_init_elf_size;
-extern const unsigned char oa_user_worker_elf[];
-extern const unsigned long oa_user_worker_elf_size;
-extern const unsigned char oa_user_shell_elf[];
-extern const unsigned long oa_user_shell_elf_size;
-extern const unsigned char oa_user_hello_elf[];
-extern const unsigned long oa_user_hello_elf_size;
-extern const unsigned char oa_user_vfs_elf[];
-extern const unsigned long oa_user_vfs_elf_size;
-extern const unsigned char oa_user_service_elf[];
-extern const unsigned long oa_user_service_elf_size;
-extern const unsigned char oa_user_shm_elf[];
-extern const unsigned long oa_user_shm_elf_size;
-extern const unsigned char oa_user_shm_peer_elf[];
-extern const unsigned long oa_user_shm_peer_elf_size;
-extern const unsigned char oa_user_captest_elf[];
-extern const unsigned long oa_user_captest_elf_size;
-/* Only profiles that build the standalone EL0 block service define this. */
-extern const unsigned char oa_user_block_elf[] __attribute__((weak));
-extern const unsigned long oa_user_block_elf_size __attribute__((weak));
-
-typedef struct {
-    const char *name;
-    const unsigned char *elf;
-    const unsigned long *size;
-} mk_image_t;
-
-static const mk_image_t g_images[] = {
-    {"console", oa_user_console_elf, &oa_user_console_elf_size},
-    {"clock", oa_user_clock_elf, &oa_user_clock_elf_size},
-    {"init", oa_user_init_elf, &oa_user_init_elf_size},
-    {"vfs", oa_user_vfs_elf, &oa_user_vfs_elf_size},
-    {"block", oa_user_block_elf, &oa_user_block_elf_size},
-    {"worker", oa_user_worker_elf, &oa_user_worker_elf_size},
-    {"service", oa_user_service_elf, &oa_user_service_elf_size},
-    {"shell", oa_user_shell_elf, &oa_user_shell_elf_size},
-    {"hello", oa_user_hello_elf, &oa_user_hello_elf_size},
-    {"shm", oa_user_shm_elf, &oa_user_shm_elf_size},
-    {"shm-peer", oa_user_shm_peer_elf, &oa_user_shm_peer_elf_size},
-    {"captest", oa_user_captest_elf, &oa_user_captest_elf_size},
-};
+typedef oa_kernel_app_t mk_image_t;
 
 static unsigned int g_uart_irq = OA_MK_UART_IRQ_DEFAULT;
 static unsigned int g_start_cpus = OA_MK_START_CPUS;
@@ -247,23 +203,21 @@ void oa_kernel_wake(int pid) {
     intc_send_ipi(cpu, OA_MK_IPI);
 }
 
-static int block_service_present(void) {
-    const void *elf = oa_user_block_elf;
-    const void *size = &oa_user_block_elf_size;
-    return elf != 0 && size != 0;
-}
-
 static const mk_image_t *find_image(const char *name) {
-    for (unsigned long i = 0; i < sizeof(g_images) / sizeof(g_images[0]); i++) {
-        if (strcmp(g_images[i].name, name) == 0) {
-            if (!g_images[i].elf || !g_images[i].size ||
-                *g_images[i].size == 0) {
+    for (unsigned long i = 0; i < OA_KERNEL_APP_COUNT; i++) {
+        if (strcmp(g_oa_kernel_apps[i].name, name) == 0) {
+            if (!g_oa_kernel_apps[i].elf || !g_oa_kernel_apps[i].size ||
+                *g_oa_kernel_apps[i].size == 0) {
                 return 0;
             }
-            return &g_images[i];
+            return &g_oa_kernel_apps[i];
         }
     }
     return 0;
+}
+
+static int block_service_present(void) {
+    return find_image("block") != 0;
 }
 
 extern char vector_table[];
@@ -469,6 +423,19 @@ static int start_image(const unsigned char *elf, unsigned long size,
     return pid;
 }
 
+static int start_named_image(const char *name, unsigned long device_pa,
+                             unsigned long device_va, unsigned long device_size) {
+    const mk_image_t *image = find_image(name);
+    if (!image) {
+        serial_puts("[oa] microkernel: missing image ");
+        serial_puts(name);
+        serial_putc('\n');
+        cpu_halt();
+    }
+    return start_image(image->elf, *image->size, image->name,
+                       device_pa, device_va, device_size);
+}
+
 int task_spawn_elf(const unsigned char *elf, unsigned long size,
                    const char *name) {
     if (!elf || size == 0 || !name || !name[0]) {
@@ -629,41 +596,25 @@ void kernel_main(const oa_boot_info_t *boot) {
     irq_set_event_hook(process_raise_event);
 
 
-    int console_pid = start_image(oa_user_console_elf,
-                                  oa_user_console_elf_size,
-                                  "console", boot->uart_base, 0x48600000UL,
-                                  4096);
-    int clock_pid = start_image(oa_user_clock_elf,
-                                oa_user_clock_elf_size,
-                                "clock", 0, 0, 0);
-    int init_pid = start_image(oa_user_init_elf,
-                               oa_user_init_elf_size,
-                               "init", 0, 0, 0);
+    int console_pid = start_named_image(
+        "console", boot->uart_base, 0x48600000UL, 4096);
+    int clock_pid = start_named_image("clock", 0, 0, 0);
+    int init_pid = start_named_image("init", 0, 0, 0);
     int has_block_service = block_service_present();
     int block_pid = 0;
     if (has_block_service) {
-        block_pid = start_image(oa_user_block_elf, oa_user_block_elf_size,
-                                "block", 0x0a000000UL, 0x48600000UL,
-                                0x4000UL);
+        block_pid = start_named_image("block",
+                                      0x0a000000UL, 0x48600000UL, 0x4000UL);
     }
-    int vfs_pid = start_image(oa_user_vfs_elf,
-                              oa_user_vfs_elf_size,
-                              "vfs",
-                              has_block_service ? 0 : 0x0a000000UL,
-                              has_block_service ? 0 : 0x48600000UL,
-                              has_block_service ? 0 : 0x4000UL);
-    int worker_pid = start_image(oa_user_worker_elf,
-                                 oa_user_worker_elf_size,
-                                 "worker", 0, 0, 0);
-    int service_pid = start_image(oa_user_service_elf,
-                                  oa_user_service_elf_size,
-                                  "service", 0, 0, 0);
-    int shell_pid = start_image(oa_user_shell_elf,
-                                oa_user_shell_elf_size,
-                                "shell", 0, 0, 0);
-    int captest_pid = start_image(oa_user_captest_elf,
-                                   oa_user_captest_elf_size,
-                                   "captest", 0, 0, 0);
+    int vfs_pid = start_named_image(
+        "vfs",
+        has_block_service ? 0 : 0x0a000000UL,
+        has_block_service ? 0 : 0x48600000UL,
+        has_block_service ? 0 : 0x4000UL);
+    int worker_pid = start_named_image("worker", 0, 0, 0);
+    int service_pid = start_named_image("service", 0, 0, 0);
+    int shell_pid = start_named_image("shell", 0, 0, 0);
+    int captest_pid = start_named_image("captest", 0, 0, 0);
     if (g_start_cpus > 1) {
         (void)process_set_affinity(worker_pid, 1);
         (void)process_set_affinity(shell_pid, 1);
