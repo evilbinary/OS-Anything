@@ -46,11 +46,19 @@
 #define MK_SYS_SHM_UNMAP 28
 #define MK_SYS_SHM_REVOKE 29
 #define MK_SYS_SHM_DESTROY 30
+#define MK_SYS_PLATFORM_IRQ 31
+#define MK_SYS_IRQ_REVOKE 32
+#define MK_SYS_IRQ_ATTACH_ROLE 33
+#define MK_SYS_IRQ_DETACH_ROLE 34
+#define MK_SYS_IRQ_REVOKE_ROLE 35
+
+#define MK_IRQ_ROLE_UART 1
+#define MK_IRQ_ROLE_TIMER 2
+#define MK_IRQ_ROLE_BLOCK 3
+#define MK_IRQ_ROLE_MAX 8
 
 #define MK_SHM_READ (1U << 0)
 #define MK_SHM_WRITE (1U << 1)
-
-#define MK_IRQ_UART 33
 
 #define MK_EVENT_IPC (1UL << 0)
 #define MK_EVENT_UART (1UL << 1)

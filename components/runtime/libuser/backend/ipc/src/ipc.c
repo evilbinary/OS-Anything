@@ -104,13 +104,34 @@ long mk_ipc_send(int ep, mk_msg_t *msg) {
     return mk_syscall6(MK_SYS_IPC_SEND, ep, (long)msg, 0, 0, 0, 0);
 }
 
-long mk_irq_attach(unsigned int irq, unsigned long event_bit) {
+long mk_irq_attach(unsigned int role, unsigned long event_bit) {
+    return mk_syscall6(MK_SYS_IRQ_ATTACH_ROLE, (long)role, (long)event_bit,
+                       0, 0, 0, 0);
+}
+
+long mk_irq_attach_irq(unsigned int irq, unsigned long event_bit) {
     return mk_syscall6(MK_SYS_IRQ_ATTACH, (long)irq, (long)event_bit,
                        0, 0, 0, 0);
 }
 
-long mk_irq_detach(unsigned int irq) {
+long mk_irq_detach(unsigned int role) {
+    return mk_syscall6(MK_SYS_IRQ_DETACH_ROLE, (long)role, 0, 0, 0, 0, 0);
+}
+
+long mk_irq_detach_irq(unsigned int irq) {
     return mk_syscall6(MK_SYS_IRQ_DETACH, (long)irq, 0, 0, 0, 0, 0);
+}
+
+long mk_irq_revoke(unsigned int role) {
+    return mk_syscall6(MK_SYS_IRQ_REVOKE_ROLE, (long)role, 0, 0, 0, 0, 0);
+}
+
+long mk_irq_revoke_irq(unsigned int irq) {
+    return mk_syscall6(MK_SYS_IRQ_REVOKE, (long)irq, 0, 0, 0, 0, 0);
+}
+
+long mk_platform_irq(unsigned int role) {
+    return mk_syscall6(MK_SYS_PLATFORM_IRQ, (long)role, 0, 0, 0, 0, 0);
 }
 
 long mk_shm_create(unsigned long size, unsigned int rights) {

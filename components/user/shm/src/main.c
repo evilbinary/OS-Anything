@@ -8,12 +8,15 @@
 #include "mk.h"
 
 #define SHM_VA 0x48700000UL
+#define SHM_VA2 0x48720000UL
+#define SHM_PAGES 2
 #define SHM_MAGIC 0x53484D31UL
 #define SHM_PEER 0x50454552UL
+#define SHM_PAGE2 0x50414732UL
 
 static int wait_peer(volatile unsigned long *page) {
     for (int i = 0; i < 200000; i++) {
-        if (page[1] == SHM_PEER) {
+        if (page[1] == SHM_PEER && page[512] == SHM_PAGE2) {
             return 0;
         }
         mk_yield();
@@ -22,7 +25,7 @@ static int wait_peer(volatile unsigned long *page) {
 }
 
 int main(void) {
-    long id = mk_shm_create(4096, MK_SHM_READ | MK_SHM_WRITE);
+    long id = mk_shm_create(SHM_PAGES * 4096, MK_SHM_READ | MK_SHM_WRITE);
     if (id <= 0) {
         mk_console_puts("[shm] create failed\n");
         mk_exit(1);
@@ -38,6 +41,7 @@ int main(void) {
     page[0] = SHM_MAGIC;
     page[1] = 0;
     page[2] = 0;
+    page[512] = 0;
 
     long pid = mk_spawn("shm-peer");
     if (pid <= 0) {
@@ -61,9 +65,15 @@ int main(void) {
         mk_console_puts("[shm] peer ok cpu=");
         mk_print_u(page[2]);
         mk_console_puts("\n");
+        mk_console_puts("[shm] page2 ok\n");
     }
 
-    (void)mk_shm_unmap(id, SHM_VA);
+    long rc = mk_shm_revoke(id);
+    mk_console_puts(rc == 0 ? "[shm] revoke ok\n"
+                            : "[shm] revoke failed\n");
+    rc = mk_shm_map(id, SHM_VA2, MK_SHM_READ | MK_SHM_WRITE);
+    mk_console_puts(rc < 0 ? "[shm] remap denied\n"
+                           : "[shm] remap allowed\n");
     (void)mk_shm_destroy(id);
     mk_exit(0);
     return 0;

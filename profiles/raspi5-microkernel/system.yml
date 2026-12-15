@@ -171,6 +171,9 @@ verify:
     - "oa> spawn shm"
     - "[shell] spawn /bin/shm pid="
     - "[shm] peer ok cpu="
+    - "[shm] page2 ok"
+    - "[shm] revoke ok"
+    - "[shm] remap denied"
     - "[shm-peer] async notify"
 
 components:

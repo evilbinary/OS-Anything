@@ -11,6 +11,7 @@
 #define SHM_VA 0x48710000UL
 #define SHM_MAGIC 0x53484D31UL
 #define SHM_PEER 0x50454552UL
+#define SHM_PAGE2 0x50414732UL
 
 static const char g_notify[] = "[shm-peer] async notify\n";
 
@@ -32,13 +33,13 @@ int main(void) {
     volatile unsigned long *page = (volatile unsigned long *)SHM_VA;
     if (page[0] != SHM_MAGIC) {
         mk_console_puts("[shm-peer] bad magic\n");
-        (void)mk_shm_unmap(SHM_ID, SHM_VA);
         mk_exit(1);
         return 1;
     }
 
     page[1] = SHM_PEER;
     page[2] = (unsigned long)mk_getcpu();
+    page[512] = SHM_PAGE2;
 
     mk_msg_t msg;
     memset(&msg, 0, sizeof(msg));
@@ -56,7 +57,6 @@ int main(void) {
         mk_console_puts("[shm-peer] async failed\n");
     }
 
-    (void)mk_shm_unmap(SHM_ID, SHM_VA);
     mk_exit(0);
     return 0;
 }

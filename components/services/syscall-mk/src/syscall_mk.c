@@ -34,20 +34,39 @@ extern int oa_kernel_pick_next(int current);
 
 static int g_clock_pid;
 static int g_service_pid;
+static unsigned int g_platform_irqs[MK_IRQ_ROLE_MAX];
+
+void mk_syscall_set_irq(unsigned int role, unsigned int irq) {
+    if (role > 0 && role < MK_IRQ_ROLE_MAX) {
+        g_platform_irqs[role] = irq;
+    }
+}
 
 #define MK_SHM_MAX 8
+#define MK_SHM_MAX_PAGES 4
 #define MK_SHM_PAGE 4096
+#define MK_SHM_MAPS 32
 #define MK_SHM_RIGHTS (MK_SHM_READ | MK_SHM_WRITE)
 
 typedef struct {
     int used;
     int owner;
-    void *page;
+    void *pages[MK_SHM_MAX_PAGES];
+    unsigned int pages_count;
     unsigned int maps;
     int destroy;
 } mk_shm_t;
 
+typedef struct {
+    int used;
+    int pid;
+    int id;
+    unsigned long va;
+    unsigned int pages;
+} mk_shm_map_t;
+
 static mk_shm_t g_shms[MK_SHM_MAX];
+static mk_shm_map_t g_shm_maps[MK_SHM_MAPS];
 
 static mk_shm_t *shm_lookup(long id) {
     if (id <= 0 || id > MK_SHM_MAX) {
@@ -58,18 +77,62 @@ static mk_shm_t *shm_lookup(long id) {
 }
 
 static void shm_release_slot(mk_shm_t *shm) {
-    if (!shm || !shm->used) {
+    if (!shm) {
         return;
     }
-    if (shm->page) {
-        pmm_free(shm->page);
+    for (unsigned int i = 0; i < shm->pages_count; i++) {
+        if (shm->pages[i]) {
+            pmm_free(shm->pages[i]);
+        }
     }
     memset(shm, 0, sizeof(*shm));
+}
+
+static void shm_maybe_free(mk_shm_t *shm) {
+    if (shm && shm->used && shm->destroy && shm->maps == 0) {
+        shm_release_slot(shm);
+    }
+}
+
+static void shm_unmap_record(mk_shm_map_t *rec) {
+    if (!rec || !rec->used) {
+        return;
+    }
+    oa_aspace_t space = process_aspace(rec->pid);
+    if (space) {
+        for (unsigned int i = 0; i < rec->pages; i++) {
+            (void)aspace_unmap(space, rec->va + (unsigned long)i * MK_SHM_PAGE,
+                               MK_SHM_PAGE);
+        }
+    }
+    mk_shm_t *shm = shm_lookup(rec->id);
+    rec->used = 0;
+    if (shm) {
+        if (shm->maps > 0) {
+            shm->maps--;
+        }
+        shm_maybe_free(shm);
+    }
+}
+
+static void shm_unmap_all(long id) {
+    for (int i = 0; i < MK_SHM_MAPS; i++) {
+        mk_shm_map_t *rec = &g_shm_maps[i];
+        if (rec->used && rec->id == (int)id) {
+            shm_unmap_record(rec);
+        }
+    }
 }
 
 void shm_release(int pid) {
     if (pid <= 0) {
         return;
+    }
+    for (int i = 0; i < MK_SHM_MAPS; i++) {
+        mk_shm_map_t *rec = &g_shm_maps[i];
+        if (rec->used && rec->pid == pid) {
+            shm_unmap_record(rec);
+        }
     }
     for (int i = 0; i < MK_SHM_MAX; i++) {
         mk_shm_t *shm = &g_shms[i];
@@ -79,9 +142,7 @@ void shm_release(int pid) {
         if (shm->owner == pid) {
             shm->destroy = 1;
         }
-        if (shm->destroy && shm->maps == 0) {
-            shm_release_slot(shm);
-        }
+        shm_maybe_free(shm);
     }
 }
 
@@ -92,33 +153,44 @@ static long sys_shm_create(long size, long rights, long a2, long a3, long a4,
     (void)a4;
     (void)a5;
     int pid = process_current();
-    if (pid <= 0 || size <= 0 || size > MK_SHM_PAGE) {
+    if (pid <= 0 || size <= 0 || size > MK_SHM_MAX_PAGES * MK_SHM_PAGE) {
         return -22;
     }
     unsigned int value = rights ? (unsigned int)rights : MK_SHM_RIGHTS;
     if ((value & ~MK_SHM_RIGHTS) != 0 || value == 0) {
         return -22;
     }
+    unsigned int pages = (unsigned int)((size + MK_SHM_PAGE - 1) / MK_SHM_PAGE);
     for (int i = 0; i < MK_SHM_MAX; i++) {
         mk_shm_t *shm = &g_shms[i];
         if (shm->used) {
             continue;
         }
-        void *page = pmm_alloc();
-        if (!page) {
+        memset(shm, 0, sizeof(*shm));
+        int allocated = 0;
+        for (; allocated < (int)pages; allocated++) {
+            void *page = pmm_alloc();
+            if (!page) {
+                break;
+            }
+            memset(page, 0, MK_SHM_PAGE);
+            shm->pages[allocated] = page;
+        }
+        if (allocated != (int)pages) {
+            shm->pages_count = (unsigned int)allocated;
+            shm_release_slot(shm);
             return -12;
         }
-        memset(page, 0, MK_SHM_PAGE);
-        memset(shm, 0, sizeof(*shm));
         int token = cap_grant_base(pid, OA_CAP_OBJ_SHM,
                                     (unsigned int)(i + 1), value);
         if (token < 0) {
-            pmm_free(page);
+            shm->pages_count = pages;
+            shm_release_slot(shm);
             return token;
         }
         shm->used = 1;
         shm->owner = pid;
-        shm->page = page;
+        shm->pages_count = pages;
         return i + 1;
     }
     return -12;
@@ -155,7 +227,7 @@ static long sys_shm_map(long id, long va, long prot, long a3, long a4,
     (void)a5;
     int pid = process_current();
     mk_shm_t *shm = shm_lookup(id);
-    if (pid <= 0 || !shm || va <= 0) {
+    if (pid <= 0 || !shm || va <= 0 || (va & (MK_SHM_PAGE - 1)) != 0) {
         return -22;
     }
     unsigned int have = cap_rights_any(pid, OA_CAP_OBJ_SHM,
@@ -169,13 +241,40 @@ static long sys_shm_map(long id, long va, long prot, long a3, long a4,
     if (!space) {
         return -22;
     }
-    int rc = aspace_map_shared(space, (unsigned long)va,
-                               (unsigned long)shm->page, MK_SHM_PAGE,
-                               value);
-    if (rc == 0) {
-        shm->maps++;
+    mk_shm_map_t *rec = 0;
+    for (int i = 0; i < MK_SHM_MAPS; i++) {
+        if (!g_shm_maps[i].used) {
+            rec = &g_shm_maps[i];
+            break;
+        }
     }
-    return rc;
+    if (!rec) {
+        return -12;
+    }
+    unsigned int mapped = 0;
+    for (; mapped < shm->pages_count; mapped++) {
+        int rc = aspace_map_shared(space,
+                                   (unsigned long)va +
+                                       (unsigned long)mapped * MK_SHM_PAGE,
+                                   (unsigned long)shm->pages[mapped],
+                                   MK_SHM_PAGE, value);
+        if (rc != 0) {
+            for (unsigned int j = 0; j < mapped; j++) {
+                (void)aspace_unmap(space,
+                                   (unsigned long)va +
+                                       (unsigned long)j * MK_SHM_PAGE,
+                                   MK_SHM_PAGE);
+            }
+            return rc;
+        }
+    }
+    rec->used = 1;
+    rec->pid = pid;
+    rec->id = (int)id;
+    rec->va = (unsigned long)va;
+    rec->pages = shm->pages_count;
+    shm->maps++;
+    return 0;
 }
 
 static long sys_shm_unmap(long id, long va, long a2, long a3, long a4,
@@ -189,22 +288,15 @@ static long sys_shm_unmap(long id, long va, long a2, long a3, long a4,
     if (pid <= 0 || !shm || va <= 0) {
         return -22;
     }
-    oa_aspace_t space = process_aspace(pid);
-    if (!space) {
-        return -22;
+    for (int i = 0; i < MK_SHM_MAPS; i++) {
+        mk_shm_map_t *rec = &g_shm_maps[i];
+        if (rec->used && rec->pid == pid && rec->id == (int)id &&
+            rec->va == (unsigned long)va) {
+            shm_unmap_record(rec);
+            return 0;
+        }
     }
-    unsigned long pa = aspace_translate(space, (unsigned long)va);
-    if (pa != (unsigned long)shm->page) {
-        return -22;
-    }
-    int rc = aspace_unmap(space, (unsigned long)va, MK_SHM_PAGE);
-    if (rc == 0 && shm->maps > 0) {
-        shm->maps--;
-    }
-    if (shm->destroy && shm->maps == 0) {
-        shm_release_slot(shm);
-    }
-    return rc;
+    return -22;
 }
 
 static long sys_shm_revoke(long id, long a1, long a2, long a3, long a4,
@@ -222,7 +314,9 @@ static long sys_shm_revoke(long id, long a1, long a2, long a3, long a4,
     if (shm->owner != pid) {
         return -1;
     }
-    return cap_revoke_object(OA_CAP_OBJ_SHM, (unsigned int)id);
+    int rc = cap_revoke_object(OA_CAP_OBJ_SHM, (unsigned int)id);
+    shm_unmap_all(id);
+    return rc;
 }
 
 static long sys_shm_destroy(long id, long a1, long a2, long a3, long a4,
@@ -241,10 +335,9 @@ static long sys_shm_destroy(long id, long a1, long a2, long a3, long a4,
         return -1;
     }
     (void)cap_revoke_object(OA_CAP_OBJ_SHM, (unsigned int)id);
+    shm_unmap_all(id);
     shm->destroy = 1;
-    if (shm->maps == 0) {
-        shm_release_slot(shm);
-    }
+    shm_maybe_free(shm);
     return 0;
 }
 
@@ -447,6 +540,64 @@ static long sys_irq_attach(long irq, long event, long a2, long a3, long a4,
                       (unsigned long)event);
 }
 
+static int irq_role_resolve(long role, unsigned int *out) {
+    if (!out || role <= 0 || role >= MK_IRQ_ROLE_MAX) {
+        return -22;
+    }
+    unsigned int irq = g_platform_irqs[role];
+    if (irq == 0) {
+        return -22;
+    }
+    *out = irq;
+    return 0;
+}
+
+static long sys_irq_attach_role(long role, long event, long a2, long a3,
+                                  long a4, long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    unsigned int irq = 0;
+    int rc = irq_role_resolve(role, &irq);
+    if (rc != 0) {
+        return rc;
+    }
+    return irq_attach(process_current(), irq, (unsigned long)event);
+}
+
+static long sys_irq_detach_role(long role, long a1, long a2, long a3, long a4,
+                                long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    unsigned int irq = 0;
+    int rc = irq_role_resolve(role, &irq);
+    if (rc != 0) {
+        return rc;
+    }
+    return irq_detach(process_current(), irq);
+}
+
+static long sys_irq_revoke_role(long role, long a1, long a2, long a3, long a4,
+                                long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    unsigned int irq = 0;
+    int rc = irq_role_resolve(role, &irq);
+    if (rc != 0) {
+        return rc;
+    }
+    int pid = process_current();
+    (void)irq_detach(pid, irq);
+    return irq_cap_revoke(pid, irq);
+}
+
 static long sys_irq_detach(long irq, long a1, long a2, long a3, long a4,
                            long a5) {
     (void)a1;
@@ -458,6 +609,33 @@ static long sys_irq_detach(long irq, long a1, long a2, long a3, long a4,
         return -22;
     }
     return irq_detach(process_current(), (unsigned int)irq);
+}
+
+static long sys_irq_revoke(long irq, long a1, long a2, long a3, long a4,
+                           long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    if (irq < 0 || irq >= 1020) {
+        return -22;
+    }
+    int pid = process_current();
+    (void)irq_detach(pid, (unsigned int)irq);
+    return irq_cap_revoke(pid, (unsigned int)irq);
+}
+
+static long sys_platform_irq(long role, long a1, long a2, long a3, long a4,
+                             long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    unsigned int irq = 0;
+    int rc = irq_role_resolve(role, &irq);
+    return rc == 0 ? (long)irq : rc;
 }
 
 static long sys_getcpu(long a0, long a1, long a2, long a3, long a4, long a5) {
@@ -691,6 +869,11 @@ int mk_syscall_init(int console_pid, int clock_pid) {
         syscall_register(MK_SYS_CAP_REVOKE_TOKEN, sys_cap_revoke_token) != 0 ||
         syscall_register(MK_SYS_IRQ_ATTACH, sys_irq_attach) != 0 ||
         syscall_register(MK_SYS_IRQ_DETACH, sys_irq_detach) != 0 ||
+        syscall_register(MK_SYS_IRQ_REVOKE, sys_irq_revoke) != 0 ||
+        syscall_register(MK_SYS_PLATFORM_IRQ, sys_platform_irq) != 0 ||
+        syscall_register(MK_SYS_IRQ_ATTACH_ROLE, sys_irq_attach_role) != 0 ||
+        syscall_register(MK_SYS_IRQ_DETACH_ROLE, sys_irq_detach_role) != 0 ||
+        syscall_register(MK_SYS_IRQ_REVOKE_ROLE, sys_irq_revoke_role) != 0 ||
         syscall_register(MK_SYS_SHM_CREATE, sys_shm_create) != 0 ||
         syscall_register(MK_SYS_SHM_GRANT, sys_shm_grant) != 0 ||
         syscall_register(MK_SYS_SHM_MAP, sys_shm_map) != 0 ||

@@ -29,6 +29,7 @@
 #include "string.h"
 #include "syscall.h"
 #include "syscall_mk.h"
+#include "mk_syscall.h"
 #include "runtime_kernel.h"
 #include "timer.h"
 #include "usercopy.h"
@@ -599,6 +600,8 @@ void kernel_main(const oa_boot_info_t *boot) {
         serial_puts("[oa] microkernel: uart irq cap failed\n");
     }
     mk_syscall_set_service(service_pid);
+    mk_syscall_set_irq(MK_IRQ_ROLE_UART, g_uart_irq);
+    mk_syscall_set_irq(MK_IRQ_ROLE_TIMER, boot->timer_irq);
     if (mk_syscall_init(console_pid, clock_pid) != 0) {
         serial_puts("[oa] microkernel: syscall-mk init failed\n");
         cpu_halt();

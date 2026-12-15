@@ -10,6 +10,7 @@
 
 int mk_syscall_init(int console_pid, int clock_pid);
 void mk_syscall_set_service(int service_pid);
+void mk_syscall_set_irq(unsigned int role, unsigned int irq);
 void *mk_exit_current(int code);
 
 #endif
