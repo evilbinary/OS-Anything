@@ -1,14 +1,14 @@
 # OS-Anything
 # Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
-# Date: 2026-12-15
+# Date: 2026-12-16
 
 apiVersion: osa/v0
 kind: Interface
 id: block.v1
-version: 1.0.0
+version: 2.0.0
 status: draft
-summary: 块设备驱动接口。按 512 字节扇区读写；文件系统调用 block_read/block_write，驱动由板级 profile 选择。
+summary: 块设备统一接口。按 profile 实例名打开本进程 block handle id，再按 512 字节扇区读写；direct driver 与独立 block 服务实现同一 ABI。
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
@@ -18,50 +18,71 @@ types:
     of: i32
 
 methods:
-  - name: block_init
-    summary: 探测并初始化 profile 选择的块设备驱动；返回 0 成功。
-    inputs: []
-    output: i32
+  - name: block_open
+    summary: 按 profile 实例名打开块设备 handle id；name 为空时打开第一个 block.v1 设备。成功返回非负本地 id，失败返回负错误码。
+    inputs:
+      - { name: name, type: "const char*" }
+    output: block_id
     side_effects: none
-    errors: [OA_NOT_FOUND, OA_ENOTSUP]
+    errors: [OA_NOT_FOUND, OA_ENODEV, OA_ENOMEM]
+    invariants:
+      - handle id 仅在当前进程/domain 本地有效，不能跨进程传输
+      - 同一进程可同时打开多个设备 handle
+      - 底层 direct/IPC binding 对调用者不可见
+
+  - name: block_close
+    summary: 关闭本进程 block handle id；重复关闭或无效 id 返回错误。
+    inputs:
+      - { name: dev, type: block_id }
+    output: i32
+    side_effects: reversible
+    errors: [OA_EINVAL]
 
   - name: block_capacity
-    summary: 返回设备容量，单位是 512 字节扇区。
-    inputs: []
+    summary: 返回设备容量，单位是 512 字节扇区；无效 handle id 返回 0。
+    inputs:
+      - { name: dev, type: block_id }
     output: u64
     side_effects: none
+    errors: [OA_EINVAL]
 
   - name: block_read
     summary: 从逻辑块地址读取 count 个扇区。
     inputs:
+      - { name: dev, type: block_id }
       - { name: lba, type: u64 }
       - { name: count, type: u32 }
       - { name: buf, type: "u8*" }
     output: i32
     side_effects: none
+    errors: [OA_EINVAL, OA_ENODEV, OA_EPIPE]
     invariants:
       - buf 至少有 count * 512 字节
 
   - name: block_write
     summary: 向逻辑块地址写入 count 个扇区。
     inputs:
+      - { name: dev, type: block_id }
       - { name: lba, type: u64 }
       - { name: count, type: u32 }
       - { name: buf, type: "u8*" }
     output: i32
     side_effects: irreversible
+    errors: [OA_EINVAL, OA_ENODEV, OA_EPIPE]
     invariants:
       - buf 至少有 count * 512 字节
 
   - name: block_flush
-    summary: 刷出写缓存。
-    inputs: []
+    summary: 刷出指定设备的写缓存。
+    inputs:
+      - { name: dev, type: block_id }
     output: i32
     side_effects: irreversible
+    errors: [OA_EINVAL, OA_ENODEV, OA_EPIPE]
 
 conformance:
   - block/basic
 
 compatibility:
   abi: function-call
-  languages: [c, rust]
+  languages: [c]

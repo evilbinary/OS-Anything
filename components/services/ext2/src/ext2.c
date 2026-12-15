@@ -36,6 +36,7 @@ typedef struct {
 } ext2_inode_t;
 
 static int g_ready;
+static int g_dev;
 static unsigned int g_inode_table_lba;
 static unsigned int g_inode_size = EXT2_INODE_MIN;
 static unsigned int g_inodes_count;
@@ -89,7 +90,7 @@ static int read_block(unsigned int block, unsigned char *out) {
     unsigned int sectors = g_block_size / EXT2_SECTOR_SIZE;
     unsigned long lba = EXT2_BASE_LBA + (unsigned long)block * sectors;
     for (unsigned int i = 0; i < sectors; i++) {
-        if (block_read(lba + i, 1, out + i * EXT2_SECTOR_SIZE) != 0) {
+        if (block_read(g_dev, lba + i, 1, out + i * EXT2_SECTOR_SIZE) != 0) {
             return -5;
         }
     }
@@ -103,7 +104,7 @@ static int read_inode(int ino, ext2_inode_t *out) {
     unsigned long offset = (unsigned long)(ino - 1) * g_inode_size;
     unsigned long lba = g_inode_table_lba + offset / EXT2_SECTOR_SIZE;
     unsigned long within = offset % EXT2_SECTOR_SIZE;
-    if (block_read(lba, 1, g_sector) != 0) {
+    if (block_read(g_dev, lba, 1, g_sector) != 0) {
         return -5;
     }
     memcpy(out, g_sector + within, sizeof(ext2_inode_t));
@@ -117,11 +118,11 @@ static int write_inode(int ino, const ext2_inode_t *inode) {
     unsigned long offset = (unsigned long)(ino - 1) * g_inode_size;
     unsigned long lba = g_inode_table_lba + offset / EXT2_SECTOR_SIZE;
     unsigned long within = offset % EXT2_SECTOR_SIZE;
-    if (block_read(lba, 1, g_sector) != 0) {
+    if (block_read(g_dev, lba, 1, g_sector) != 0) {
         return -5;
     }
     memcpy(g_sector + within, inode, sizeof(ext2_inode_t));
-    return block_write(lba, 1, g_sector);
+    return block_write(g_dev, lba, 1, g_sector);
 }
 
 static int write_block(unsigned int block, const unsigned char *data) {
@@ -131,7 +132,7 @@ static int write_block(unsigned int block, const unsigned char *data) {
     unsigned int sectors = g_block_size / EXT2_SECTOR_SIZE;
     unsigned long lba = EXT2_BASE_LBA + (unsigned long)block * sectors;
     for (unsigned int i = 0; i < sectors; i++) {
-        if (block_write(lba + i, 1, data + i * EXT2_SECTOR_SIZE) != 0) {
+        if (block_write(g_dev, lba + i, 1, data + i * EXT2_SECTOR_SIZE) != 0) {
             return -5;
         }
     }
@@ -388,17 +389,18 @@ static int dir_remove(int parent, const char *name) {
     return -2;
 }
 
-int ext2_mount(void) {
+int ext2_mount(int dev) {
+    if (dev < 0) {
+        return -2;
+    }
+    g_dev = dev;
     if (g_ready) {
         return 0;
     }
-    if (block_init() != 0) {
-        return -2;
-    }
     unsigned long super_lba = (unsigned long)EXT2_BASE_LBA +
                              1024 / EXT2_SECTOR_SIZE;
-    if (block_read(super_lba, 1, g_super) != 0 ||
-        block_read(super_lba + 1, 1, g_super + EXT2_SECTOR_SIZE) != 0) {
+    if (block_read(g_dev, super_lba, 1, g_super) != 0 ||
+        block_read(g_dev, super_lba + 1, 1, g_super + EXT2_SECTOR_SIZE) != 0) {
         return -5;
     }
     if (rd16(g_super + 56) != 0xEF53) {
@@ -431,7 +433,7 @@ int ext2_mount(void) {
     unsigned long gd_lba = EXT2_BASE_LBA +
                            (unsigned long)gd_block *
                                (g_block_size / EXT2_SECTOR_SIZE);
-    if (block_read(gd_lba, 1, g_sector) != 0) {
+    if (block_read(g_dev, gd_lba, 1, g_sector) != 0) {
         return -5;
     }
     g_block_bitmap_block = rd32(g_sector + 0);

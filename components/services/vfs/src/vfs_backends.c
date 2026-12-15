@@ -13,6 +13,7 @@
 
 #include "vfs.h"
 #include "vfs_internal.h"
+#include "block.h"
 #include "string.h"
 
 typedef struct {
@@ -259,11 +260,12 @@ extern const vfs_fs_ops_t g_vfs_fat32_ops;
 extern const vfs_fs_ops_t g_vfs_ext2_ops;
 
 static int backend_mount_one(const char *path, const vfs_fs_ops_t *fs,
-                             int fs_id, vfs_mount_ctx_t *ctx) {
+                             int fs_id, vfs_mount_ctx_t *ctx,
+                             int dev) {
     if (!path || !fs || !ctx || ctx->used) {
         return 0;
     }
-    if (!fs->mount || fs->mount() != 0) {
+    if (dev < 0 || !fs->mount || fs->mount(dev) != 0) {
         return 0;
     }
     int root = fs->root ? fs->root() : -1;
@@ -353,12 +355,13 @@ static int backend_apply_fstab(void) {
 
 int vfs_backend_mount_all(void) {
     int changed = 0;
+    int dev = block_open(0);
     changed |= backend_mount_one("/mnt", &g_vfs_oafs2_ops,
-                                 OA_VFS_FS_OAFS2, &g_oafs2_mount);
+                                 OA_VFS_FS_OAFS2, &g_oafs2_mount, dev);
     changed |= backend_mount_one("/fat", &g_vfs_fat32_ops, OA_VFS_FS_FAT32,
-                                 &g_fat32_mount);
+                                 &g_fat32_mount, dev);
     changed |= backend_mount_one("/ext2", &g_vfs_ext2_ops, OA_VFS_FS_EXT2,
-                                 &g_ext2_mount);
+                                 &g_ext2_mount, dev);
     changed |= backend_apply_fstab();
     return changed ? 1 : 0;
 }

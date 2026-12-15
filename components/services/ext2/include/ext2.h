@@ -22,7 +22,7 @@ typedef struct {
     char name[OA_EXT2_NAME_MAX + 1];
 } oa_ext2_dirent_t;
 
-int ext2_mount(void);
+int ext2_mount(int dev);
 int ext2_lookup(const char *path);
 int ext2_lookup_parent(const char *path, int *parent, char *name,
                        unsigned long len);

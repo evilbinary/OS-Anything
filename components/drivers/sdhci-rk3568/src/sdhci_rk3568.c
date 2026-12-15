@@ -9,7 +9,7 @@
  * CMD17/CMD24 because multi-block PIO is unreliable below HS200 on this IP.
  */
 
-#include "block.h"
+#include "block_ops.h"
 #include "cpu.h"
 
 #define EMMC_BASE 0xFE310000UL
@@ -344,7 +344,10 @@ static int emmc_start(void) {
     return read_ext_csd();
 }
 
-int block_init(void) {
+static int sdhci_init_instance(int instance) {
+    if (instance != 0) {
+        return -22;
+    }
     if (g_ready) {
         return 0;
     }
@@ -356,12 +359,13 @@ int block_init(void) {
     return 0;
 }
 
-unsigned long long block_capacity(void) {
-    return g_capacity;
+static unsigned long long sdhci_capacity_instance(int instance) {
+    return instance == 0 ? g_capacity : 0;
 }
 
-int block_read(unsigned long long lba, unsigned int count, unsigned char *buf) {
-    if (!g_ready || !buf || lba > 0xFFFFFFFFULL) {
+static int sdhci_read_instance(int instance, unsigned long long lba,
+                               unsigned int count, unsigned char *buf) {
+    if (instance != 0 || !g_ready || !buf || lba > 0xFFFFFFFFULL) {
         return -1;
     }
     for (unsigned int i = 0; i < count; i++) {
@@ -372,8 +376,9 @@ int block_read(unsigned long long lba, unsigned int count, unsigned char *buf) {
     return 0;
 }
 
-int block_write(unsigned long long lba, unsigned int count, const unsigned char *buf) {
-    if (!g_ready || !buf || lba > 0xFFFFFFFFULL) {
+static int sdhci_write_instance(int instance, unsigned long long lba,
+                                unsigned int count, const unsigned char *buf) {
+    if (instance != 0 || !g_ready || !buf || lba > 0xFFFFFFFFULL) {
         return -1;
     }
     for (unsigned int i = 0; i < count; i++) {
@@ -384,6 +389,71 @@ int block_write(unsigned long long lba, unsigned int count, const unsigned char 
     return 0;
 }
 
-int block_flush(void) {
-    return g_ready ? 0 : -1;
+static int sdhci_flush_instance(int instance) {
+    return instance == 0 && g_ready ? 0 : -1;
+}
+
+const oa_block_ops_t sdhci_rk3568_ops = {
+    .init = sdhci_init_instance,
+    .capacity = sdhci_capacity_instance,
+    .read = sdhci_read_instance,
+    .write = sdhci_write_instance,
+    .flush = sdhci_flush_instance,
+};
+
+#define SDHCI_HANDLES 2
+
+static int g_handle_used[SDHCI_HANDLES];
+
+static int handle_valid(int dev) {
+    return dev >= 0 && dev < SDHCI_HANDLES && g_handle_used[dev];
+}
+
+int block_open(const char *name) {
+    (void)name;
+    if (sdhci_rk3568_ops.init(0) != 0) {
+        return -2;
+    }
+    for (int i = 0; i < SDHCI_HANDLES; i++) {
+        if (!g_handle_used[i]) {
+            g_handle_used[i] = 1;
+            return i;
+        }
+    }
+    return -12;
+}
+
+int block_close(int dev) {
+    if (!handle_valid(dev)) {
+        return -22;
+    }
+    g_handle_used[dev] = 0;
+    return 0;
+}
+
+unsigned long long block_capacity(int dev) {
+    return handle_valid(dev) ? sdhci_rk3568_ops.capacity(0) : 0;
+}
+
+int block_read(int dev, unsigned long long lba,
+               unsigned int count, unsigned char *buf) {
+    if (!handle_valid(dev)) {
+        return -22;
+    }
+    return sdhci_rk3568_ops.read(0, lba, count, buf);
+}
+
+int block_write(int dev, unsigned long long lba,
+                unsigned int count, const unsigned char *buf) {
+    if (!handle_valid(dev)) {
+        return -22;
+    }
+    return sdhci_rk3568_ops.write(0, lba, count, buf);
+}
+
+int block_flush(int dev) {
+    if (!handle_valid(dev)) {
+        return -22;
+    }
+    return sdhci_rk3568_ops.flush(0);
 }

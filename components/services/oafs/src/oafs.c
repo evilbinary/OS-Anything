@@ -23,6 +23,7 @@ typedef struct {
 } oafs_super_t;
 
 static int g_ready;
+static int g_dev;
 static unsigned long g_capacity;
 static unsigned char g_sector[OAFS_SECTOR_SIZE] __attribute__((aligned(16)));
 
@@ -49,20 +50,21 @@ static int super_valid(const oafs_super_t *super) {
     return super->payload_len <= g_capacity;
 }
 
-int oafs_init(void) {
+int oafs_init(int dev) {
+    if (dev < 0) {
+        return -2;
+    }
+    g_dev = dev;
     if (g_ready) {
         return 0;
     }
-    if (block_init() != 0) {
-        return -2;
-    }
-    unsigned long long sectors = block_capacity();
+    unsigned long long sectors = block_capacity(g_dev);
     if (sectors < 2) {
         return -22;
     }
     g_capacity = (unsigned long)(sectors - 1) * OAFS_SECTOR_SIZE;
 
-    if (block_read(OAFS_SUPER_LBA, 1, g_sector) != 0) {
+    if (block_read(g_dev, OAFS_SUPER_LBA, 1, g_sector) != 0) {
         return -5;
     }
     oafs_super_t *super = (oafs_super_t *)g_sector;
@@ -73,7 +75,7 @@ int oafs_init(void) {
         super->block_size = OAFS_SECTOR_SIZE;
         super->payload_len = 0;
         super->reserved = 0;
-        if (block_write(OAFS_SUPER_LBA, 1, g_sector) != 0) {
+        if (block_write(g_dev, OAFS_SUPER_LBA, 1, g_sector) != 0) {
             return -5;
         }
     }
@@ -85,7 +87,7 @@ long oafs_load(void *buf, unsigned long len) {
     if (!g_ready || !buf) {
         return -22;
     }
-    if (block_read(OAFS_SUPER_LBA, 1, g_sector) != 0) {
+    if (block_read(g_dev, OAFS_SUPER_LBA, 1, g_sector) != 0) {
         return -5;
     }
     oafs_super_t *super = (oafs_super_t *)g_sector;
@@ -107,7 +109,7 @@ long oafs_load(void *buf, unsigned long len) {
             chunk = OAFS_SECTOR_SIZE;
         }
         unsigned long lba = OAFS_DATA_LBA + offset / OAFS_SECTOR_SIZE;
-        if (block_read(lba, 1, g_sector) != 0) {
+        if (block_read(g_dev, lba, 1, g_sector) != 0) {
             return -5;
         }
         memcpy((unsigned char *)buf + offset, g_sector, chunk);
@@ -133,7 +135,7 @@ int oafs_save(const void *buf, unsigned long len) {
         memset(g_sector, 0, OAFS_SECTOR_SIZE);
         memcpy(g_sector, (const unsigned char *)buf + offset, chunk);
         unsigned long lba = OAFS_DATA_LBA + offset / OAFS_SECTOR_SIZE;
-        if (block_write(lba, 1, g_sector) != 0) {
+        if (block_write(g_dev, lba, 1, g_sector) != 0) {
             return -5;
         }
         offset += chunk;
@@ -146,7 +148,7 @@ int oafs_save(const void *buf, unsigned long len) {
     super->block_size = OAFS_SECTOR_SIZE;
     super->payload_len = (unsigned int)len;
     super->reserved = 0;
-    if (block_write(OAFS_SUPER_LBA, 1, g_sector) != 0) {
+    if (block_write(g_dev, OAFS_SUPER_LBA, 1, g_sector) != 0) {
         return -5;
     }
     return 0;

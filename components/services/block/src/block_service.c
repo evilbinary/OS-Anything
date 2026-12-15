@@ -17,7 +17,8 @@
 static unsigned char *g_page;
 static long g_shm_id;
 static unsigned int g_shm_token;
-static unsigned long g_capacity;
+static unsigned long long g_capacity;
+static int g_dev;
 
 static void op_attach(mk_msg_t *msg) {
     if (msg->words[0] != BLOCK_IPC_MAGIC ||
@@ -81,7 +82,7 @@ static void op_read(mk_msg_t *msg) {
         msg->code = BLOCK_IPC_INVALID;
         return;
     }
-    msg->code = block_read(lba, (unsigned int)count, g_page);
+    msg->code = block_read(g_dev, lba, (unsigned int)count, g_page);
 }
 
 static void op_write(mk_msg_t *msg) {
@@ -96,11 +97,11 @@ static void op_write(mk_msg_t *msg) {
         msg->code = BLOCK_IPC_INVALID;
         return;
     }
-    msg->code = block_write(lba, (unsigned int)count, g_page);
+    msg->code = block_write(g_dev, lba, (unsigned int)count, g_page);
 }
 
 static void op_flush(mk_msg_t *msg) {
-    msg->code = block_flush();
+    msg->code = block_flush(g_dev);
 }
 
 typedef struct {
@@ -111,15 +112,16 @@ typedef struct {
 #include "block_ipc_dispatch.generated.h"
 
 int block_service_init(void) {
-    if (block_init() != 0) {
+    g_dev = block_open(0);
+    if (g_dev < 0) {
         return -2;
     }
-    g_capacity = (unsigned long)block_capacity();
+    g_capacity = block_capacity(g_dev);
     return 0;
 }
 
 unsigned long long block_service_capacity(void) {
-    return (unsigned long long)g_capacity;
+    return g_capacity;
 }
 
 int block_service_handle(void *raw) {

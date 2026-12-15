@@ -24,6 +24,10 @@ architectures: [arm64]
 implementations:
   default:
     source: src/fat32.c
+    include:
+      - ../../common/include
     description: FAT32 读写（BPB/FAT 链/8.3/LFN 创建/目录跨簇）
     user:
       source: src/fat32.c
+      include:
+        - ../../common/include

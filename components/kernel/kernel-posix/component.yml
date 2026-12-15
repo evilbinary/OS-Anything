@@ -44,4 +44,4 @@ implementations:
     source: src/kernel.c
     description: arm64 QEMU POSIX/shell 内核
     arm64:
-      include: [../kernel/include]
+      include: [../kernel/include, ../../common/include]

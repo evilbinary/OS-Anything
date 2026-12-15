@@ -5,7 +5,7 @@
  * Date: 2026-12-10
  */
 
-#include "block.h"
+#include "block_ops.h"
 
 #ifndef VIRTIO_MMIO_BASE
 #define VIRTIO_MMIO_BASE 0x0a000000UL
@@ -171,7 +171,10 @@ static int queue_setup(void) {
     return 0;
 }
 
-int block_init(void) {
+static int virtio_blk_init_instance(int instance) {
+    if (instance != 0) {
+        return -22;
+    }
     if (g_initialized) {
         return 0;
     }
@@ -226,8 +229,8 @@ int block_init(void) {
     return 0;
 }
 
-unsigned long long block_capacity(void) {
-    return g_capacity;
+static unsigned long long virtio_blk_capacity(int instance) {
+    return instance == 0 ? g_capacity : 0;
 }
 
 static int block_request(unsigned int type, unsigned long long lba,
@@ -285,7 +288,11 @@ static int block_request(unsigned int type, unsigned long long lba,
     return 0;
 }
 
-int block_read(unsigned long long lba, unsigned int count, unsigned char *buf) {
+static int virtio_blk_read(int instance, unsigned long long lba,
+                           unsigned int count, unsigned char *buf) {
+    if (instance != 0) {
+        return -22;
+    }
     if (!buf || count == 0) {
         return -22;
     }
@@ -302,7 +309,11 @@ int block_read(unsigned long long lba, unsigned int count, unsigned char *buf) {
     return 0;
 }
 
-int block_write(unsigned long long lba, unsigned int count, const unsigned char *buf) {
+static int virtio_blk_write(int instance, unsigned long long lba,
+                            unsigned int count, const unsigned char *buf) {
+    if (instance != 0) {
+        return -22;
+    }
     if (!buf || count == 0) {
         return -22;
     }
@@ -319,6 +330,71 @@ int block_write(unsigned long long lba, unsigned int count, const unsigned char 
     return 0;
 }
 
-int block_flush(void) {
+static int virtio_blk_flush(int instance) {
+    return instance == 0 && g_initialized ? 0 : -6;
+}
+
+const oa_block_ops_t virtio_blk_ops = {
+    .init = virtio_blk_init_instance,
+    .capacity = virtio_blk_capacity,
+    .read = virtio_blk_read,
+    .write = virtio_blk_write,
+    .flush = virtio_blk_flush,
+};
+
+#define VIRTIO_BLK_HANDLES 4
+
+static int g_handle_used[VIRTIO_BLK_HANDLES];
+
+static int handle_valid(int dev) {
+    return dev >= 0 && dev < VIRTIO_BLK_HANDLES && g_handle_used[dev];
+}
+
+int block_open(const char *name) {
+    (void)name;
+    if (virtio_blk_ops.init(0) != 0) {
+        return -2;
+    }
+    for (int i = 0; i < VIRTIO_BLK_HANDLES; i++) {
+        if (!g_handle_used[i]) {
+            g_handle_used[i] = 1;
+            return i;
+        }
+    }
+    return -12;
+}
+
+int block_close(int dev) {
+    if (!handle_valid(dev)) {
+        return -22;
+    }
+    g_handle_used[dev] = 0;
     return 0;
+}
+
+unsigned long long block_capacity(int dev) {
+    return handle_valid(dev) ? virtio_blk_ops.capacity(0) : 0;
+}
+
+int block_read(int dev, unsigned long long lba,
+               unsigned int count, unsigned char *buf) {
+    if (!handle_valid(dev)) {
+        return -22;
+    }
+    return virtio_blk_ops.read(0, lba, count, buf);
+}
+
+int block_write(int dev, unsigned long long lba,
+                unsigned int count, const unsigned char *buf) {
+    if (!handle_valid(dev)) {
+        return -22;
+    }
+    return virtio_blk_ops.write(0, lba, count, buf);
+}
+
+int block_flush(int dev) {
+    if (!handle_valid(dev)) {
+        return -22;
+    }
+    return virtio_blk_ops.flush(0);
 }

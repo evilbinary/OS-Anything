@@ -39,64 +39,6 @@ typedef struct {
     char name[OA_VFS_NAME_MAX + 1];
 } oa_vfs_dirent_t;
 
-typedef struct vfs_node vfs_node_t;
-typedef struct vfs_node_ops vfs_node_ops_t;
-
-/*
- * Generic node operations.  A VFS node is a handle: ops describes the
- * filesystem implementation, ctx points at its mount instance, id is the
- * filesystem-private node number and path is the path relative to that
- * filesystem's root (used by path-oriented disk filesystems).
- */
-struct vfs_node_ops {
-    int (*lookup)(vfs_node_t *dir, const char *name, vfs_node_t *out);
-    int (*create)(vfs_node_t *dir, const char *name, int type,
-                  vfs_node_t *out);
-    int (*unlink)(vfs_node_t *dir, const char *name);
-    int (*rmdir)(vfs_node_t *dir, const char *name);
-    long (*read)(vfs_node_t *node, unsigned long offset, void *buf,
-                 unsigned long len);
-    long (*write)(vfs_node_t *node, unsigned long offset, const void *buf,
-                  unsigned long len);
-    int (*truncate)(vfs_node_t *node, unsigned long size);
-    int (*stat)(vfs_node_t *node, oa_vfs_stat_t *out);
-    long (*readdir)(vfs_node_t *node, unsigned long index,
-                    oa_vfs_dirent_t *out);
-};
-
-struct vfs_node {
-    const vfs_node_ops_t *ops;
-    void *ctx;
-    int fs;
-    int id;
-    int type;
-    char path[OA_VFS_PATH_MAX];
-};
-
-/*
- * Disk filesystem adapter used by vfs.c.  Mounted filesystems expose their
- * root through vfs_node_ops_t; their external ext2, fat32 and oafs2 APIs
- * are wrapped behind this table by vfs_backends.c.
- */
-typedef struct vfs_fs_ops {
-    int (*mount)(void);
-    int (*root)(void);
-    int (*lookup)(const char *path);
-    int (*lookup_parent)(const char *path, int *parent, char *name,
-                         unsigned long len);
-    long (*read)(int node, unsigned long offset, void *buf,
-                 unsigned long len);
-    long (*write)(int node, unsigned long offset, const void *buf,
-                  unsigned long len);
-    int (*truncate)(int node, unsigned long size);
-    int (*create_file)(int parent, const char *name);
-    int (*mkdir)(int parent, const char *name);
-    int (*unlink)(int parent, const char *name);
-    int (*rmdir)(int parent, const char *name);
-    long (*readdir)(int node, unsigned long index, oa_vfs_dirent_t *out);
-    int (*stat)(int node, oa_vfs_stat_t *out);
-} vfs_fs_ops_t;
-
 int vfs_init(void);
 int vfs_open(int pid, const char *path, int flags);
 long vfs_read(int pid, int fd, void *buf, unsigned long len);

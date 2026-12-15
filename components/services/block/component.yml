@@ -28,8 +28,8 @@ implementations:
       - ../../drivers/virtio-blk/src/virtio-blk.c
     include:
       - include
+      - ../../common/include
       - ../../runtime/libuser/backend/ipc/include
-      - ../../drivers/virtio-blk/include
     description: block 服务协议与 virtio-blk 适配；microkernel profile 用 build.kernel_exclude 跳过 EL1 构建
     user:
       source: src/block_service.c
@@ -37,5 +37,5 @@ implementations:
         - ../../drivers/virtio-blk/src/virtio-blk.c
       include:
         - include
+        - ../../common/include
         - ../../runtime/libuser/backend/ipc/include
-        - ../../drivers/virtio-blk/include

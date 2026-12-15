@@ -9,6 +9,7 @@
 
 #include "vfs.h"
 #include "vfs_internal.h"
+#include "block.h"
 #include "oafs.h"
 #include "oafs2.h"
 #include "string.h"
@@ -24,7 +25,11 @@ static void fs_copy_name(char *dst, const char *src) {
 
 /* OA-FS persistence area. */
 int vfs_backend_store_init(void) {
-    return oafs_init();
+    int dev = block_open(0);
+    if (dev < 0) {
+        return -2;
+    }
+    return oafs_init(dev);
 }
 
 long vfs_backend_store_load(void *buf, unsigned long len) {

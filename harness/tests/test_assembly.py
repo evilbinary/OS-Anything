@@ -47,11 +47,11 @@ class AssemblyTest(unittest.TestCase):
 
     def test_legacy_profiles_have_assembly_plan(self) -> None:
         cases = {
-            "raspi5-microkernel-userdrivers": "legacy",
+            "raspi5-microkernel-userdrivers-qemu": "legacy",
             "xiaoai-lx04": "legacy",
-            "learning-os": "declared",
+            "learning-os-host": "declared",
             "basic-os-qemu": "declared",
-            "raspi5-microkernel": "declared",
+            "raspi5-microkernel-qemu": "declared",
             "rpi5": "declared",
         }
         for name, source in cases.items():
@@ -61,7 +61,10 @@ class AssemblyTest(unittest.TestCase):
                 )
                 self.assertTrue(result["ok"], result.get("error"))
                 plan = result["data"]["plan"]
-                self.assertEqual(plan["system"], name)
+                profile = yaml.safe_load(
+                    (ROOT / "profiles" / name / "system.yml").read_text()
+                )
+                self.assertEqual(plan["system"], profile["metadata"]["name"])
                 self.assertEqual(plan["assembly"]["kind"], "AssemblyPlan")
                 self.assertEqual(plan["assembly"]["source"], source)
                 self.assertIn("assembly", result["data"]["lock"])
@@ -92,7 +95,7 @@ class AssemblyTest(unittest.TestCase):
     def test_kernel_exclude_components_are_colocated_with_apps(self) -> None:
         result = compose.compose(
             ROOT,
-            ROOT / "profiles" / "raspi5-microkernel-userdrivers" / "system.yml",
+            ROOT / "profiles" / "raspi5-microkernel-userdrivers-qemu" / "system.yml",
             persist=False,
         )
         self.assertTrue(result["ok"], result.get("error"))

@@ -28,6 +28,14 @@ static int g_ep;
 static int g_ready;
 static int g_attached;
 
+#define BLOCK_CLIENT_HANDLES 4
+
+static int g_handle_used[BLOCK_CLIENT_HANDLES];
+
+static int handle_valid(int dev) {
+    return dev >= 0 && dev < BLOCK_CLIENT_HANDLES && g_handle_used[dev];
+}
+
 static int block_bind_endpoint(void) {
     long token = mk_cap_token(MK_CAP_OBJ_ENDPOINT, MK_EP_BLOCK);
     if (token > 0) {
@@ -147,7 +155,7 @@ static int block_io_retry_write(unsigned long lba, unsigned int count) {
     return 0;
 }
 
-OA_BLOCK_WEAK int block_init(void) {
+static int block_client_init(void) {
     if (g_ready) {
         return 0;
     }
@@ -159,19 +167,41 @@ OA_BLOCK_WEAK int block_init(void) {
     return 0;
 }
 
-OA_BLOCK_WEAK unsigned long long block_capacity(void) {
-    if (!g_ready && block_init() != 0) {
+OA_BLOCK_WEAK int block_open(const char *name) {
+    (void)name;
+    for (int i = 0; i < BLOCK_CLIENT_HANDLES; i++) {
+        if (!g_handle_used[i]) {
+            g_handle_used[i] = 1;
+            return i;
+        }
+    }
+    return -12;
+}
+
+OA_BLOCK_WEAK int block_close(int dev) {
+    if (!handle_valid(dev)) {
+        return -22;
+    }
+    g_handle_used[dev] = 0;
+    return 0;
+}
+
+OA_BLOCK_WEAK unsigned long long block_capacity(int dev) {
+    if (!handle_valid(dev)) {
+        return 0;
+    }
+    if (!g_ready && block_client_init() != 0) {
         return 0;
     }
     return g_capacity;
 }
 
-OA_BLOCK_WEAK int block_read(unsigned long long lba, unsigned int count,
-                             unsigned char *buf) {
-    if (!buf || count == 0) {
+OA_BLOCK_WEAK int block_read(int dev, unsigned long long lba,
+                             unsigned int count, unsigned char *buf) {
+    if (!handle_valid(dev) || !buf || count == 0) {
         return BLOCK_IPC_INVALID;
     }
-    if (!g_ready && block_init() != 0) {
+    if (!g_ready && block_client_init() != 0) {
         return BLOCK_IPC_NO_DEVICE;
     }
     if (g_capacity != 0 && lba + count > g_capacity) {
@@ -194,12 +224,12 @@ OA_BLOCK_WEAK int block_read(unsigned long long lba, unsigned int count,
     return 0;
 }
 
-OA_BLOCK_WEAK int block_write(unsigned long long lba, unsigned int count,
-                              const unsigned char *buf) {
-    if (!buf || count == 0) {
+OA_BLOCK_WEAK int block_write(int dev, unsigned long long lba,
+                              unsigned int count, const unsigned char *buf) {
+    if (!handle_valid(dev) || !buf || count == 0) {
         return BLOCK_IPC_INVALID;
     }
-    if (!g_ready && block_init() != 0) {
+    if (!g_ready && block_client_init() != 0) {
         return BLOCK_IPC_NO_DEVICE;
     }
     if (g_capacity != 0 && lba + count > g_capacity) {
@@ -222,8 +252,11 @@ OA_BLOCK_WEAK int block_write(unsigned long long lba, unsigned int count,
     return 0;
 }
 
-OA_BLOCK_WEAK int block_flush(void) {
-    if (!g_ready && block_init() != 0) {
+OA_BLOCK_WEAK int block_flush(int dev) {
+    if (!handle_valid(dev)) {
+        return BLOCK_IPC_INVALID;
+    }
+    if (!g_ready && block_client_init() != 0) {
         return BLOCK_IPC_NO_DEVICE;
     }
     long rc = block_ipc_flush();

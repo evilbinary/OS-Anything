@@ -34,5 +34,11 @@ resources:
 implementations:
   default:
     source: src/sdhci_rk3568.c
+    include:
+      - ../../common/include
+    user:
+      source: src/sdhci_rk3568.c
+      include:
+        - ../../common/include
     description: RK3568 DWCMSHC eMMC PIO 块设备
 

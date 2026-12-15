@@ -81,7 +81,7 @@ implementations:
         - ../../services/syscall-mk/include
         - ../../runtime/iface/include
         - ../../runtime/service-core/include
-        - ../../drivers/virtio-blk/include
+        - ../../common/include
 
   direct:
     source: src/libuser.c

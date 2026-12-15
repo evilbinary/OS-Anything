@@ -24,6 +24,10 @@ architectures: [arm64]
 implementations:
   default:
     source: src/ext2.c
+    include:
+      - ../../common/include
     description: ext2 读写（superblock/group descriptor/direct/单级/双间接块/目录增长）
     user:
       source: src/ext2.c
+      include:
+        - ../../common/include

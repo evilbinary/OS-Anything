@@ -22,7 +22,7 @@ typedef struct {
     char name[OA_FAT32_NAME_MAX + 1];
 } oa_fat32_dirent_t;
 
-int fat32_mount(void);
+int fat32_mount(int dev);
 int fat32_lookup(const char *path);
 int fat32_lookup_parent(const char *path, int *parent, char *name,
                         unsigned long len);
