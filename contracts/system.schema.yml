@@ -86,6 +86,82 @@ properties:
     type: object
     additionalProperties:
       type: string
+  assembly:
+    type: object
+    description: 通用装配模型：domain/instance/link。旧 components/build.user_apps 会归一化到同一模型。
+    additionalProperties: false
+    required: [domains, instances]
+    properties:
+      domains:
+        type: object
+        minProperties: 1
+        additionalProperties:
+          type: object
+          additionalProperties: false
+          required: [kind]
+          properties:
+            kind:
+              enum: [kernel, process, host, remote]
+            entry:
+              type: string
+            transport:
+              type: string
+            address:
+              type: string
+            config:
+              type: object
+              additionalProperties: true
+            resources:
+              type: array
+              items: {}
+      instances:
+        type: object
+        minProperties: 1
+        additionalProperties:
+          type: object
+          additionalProperties: false
+          required: [component, domain]
+          properties:
+            component:
+              type: string
+            domain:
+              type: string
+            interfaces:
+              type: array
+              items:
+                type: string
+            config:
+              type: object
+              additionalProperties: true
+            needs:
+              type: array
+              items:
+                type: string
+            resources:
+              type: array
+              items: {}
+      links:
+        type: array
+        items:
+          type: object
+          additionalProperties: false
+          required: [from, requires, to]
+          properties:
+            from:
+              type: string
+            requires:
+              type: string
+            to:
+              type: string
+            binding:
+              enum: [direct, ipc, kernel, sim, host, rpc]
+            transport:
+              type: string
+            address:
+              type: string
+            timeout_ms:
+              type: integer
+              minimum: 0
   bindings:
     type: object
     description: 按组件覆盖 family 的默认 binding/delivery。

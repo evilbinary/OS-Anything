@@ -1,0 +1,395 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-15
+
+from __future__ import annotations
+
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+import yaml
+
+from osa import assembly, compose, spec
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _explicit_system(domains: dict, instances: dict, links=None) -> dict:
+    doc = {
+        "family": "microkernel@0.1",
+        "target": "qemu",
+        "toolchain": "aarch64-none-elf",
+        "metadata": {"name": "assembly-test"},
+        "assembly": {
+            "domains": domains,
+            "instances": instances,
+            "links": links or [],
+        },
+    }
+    return doc
+
+
+class AssemblyTest(unittest.TestCase):
+    def _resolve_microkernel(self, system: dict) -> dict:
+        family = spec.load_family(ROOT, "microkernel")
+        toolchain = spec.load_toolchain(ROOT, "aarch64-none-elf")
+        return assembly.resolve(
+            ROOT,
+            system,
+            family,
+            toolchain=toolchain,
+            toolchain_id="aarch64-none-elf",
+            target="qemu",
+        )
+
+    def test_legacy_profiles_have_assembly_plan(self) -> None:
+        cases = {
+            "rpi5": "legacy",
+            "raspi5-microkernel-userdrivers": "legacy",
+            "learning-os": "declared",
+        }
+        for name, source in cases.items():
+            with self.subTest(profile=name):
+                result = compose.compose(
+                    ROOT, ROOT / "profiles" / name / "system.yml", persist=False
+                )
+                self.assertTrue(result["ok"], result.get("error"))
+                plan = result["data"]["plan"]
+                self.assertEqual(plan["system"], name)
+                self.assertEqual(plan["assembly"]["kind"], "AssemblyPlan")
+                self.assertEqual(plan["assembly"]["source"], source)
+                self.assertIn("assembly", result["data"]["lock"])
+
+    def test_legacy_process_and_kernel_links(self) -> None:
+        result = compose.compose(
+            ROOT, ROOT / "profiles" / "rpi5" / "system.yml", persist=False
+        )
+        self.assertTrue(result["ok"], result.get("error"))
+        plan = result["data"]["plan"]["assembly"]
+        self.assertEqual(plan["domains"]["kernel"]["kind"], "kernel")
+        self.assertEqual(plan["domains"]["vfs"]["kind"], "process")
+        self.assertEqual(plan["domains"]["vfs"]["entry"], "vfs")
+        links = {
+            (link["consumer"], link["interface"]): link
+            for link in plan["links"]
+        }
+        self.assertEqual(
+            links[("vfs", "block.v1")]["provider"], "block"
+        )
+        self.assertEqual(links[("vfs", "block.v1")]["binding"], "kernel")
+        self.assertEqual(
+            links[("console", "serial.v1")]["binding"], "kernel"
+        )
+        self.assertIn("vfs", [app["id"] for app in assembly.user_apps(plan)])
+
+    def test_kernel_exclude_components_are_colocated_with_apps(self) -> None:
+        result = compose.compose(
+            ROOT,
+            ROOT / "profiles" / "raspi5-microkernel-userdrivers" / "system.yml",
+            persist=False,
+        )
+        self.assertTrue(result["ok"], result.get("error"))
+        plan = result["data"]["plan"]["assembly"]
+        self.assertEqual(plan["instances"]["vfs-core"]["domain"], "vfs")
+        self.assertEqual(plan["instances"]["blocksvc"]["domain"], "block")
+        links = {
+            (link["consumer"], link["interface"]): link
+            for link in plan["links"]
+        }
+        self.assertEqual(
+            links[("block", "block-service.v1")]["provider"], "blocksvc"
+        )
+        self.assertEqual(
+            links[("block", "block-service.v1")]["binding"], "direct"
+        )
+
+    def test_explicit_direct_and_kernel_and_ipc_binding(self) -> None:
+        kernel_system = _explicit_system(
+            {
+                "kernel": {"kind": "kernel", "entry": "uart-pl011"},
+                "console": {"kind": "process", "entry": "console"},
+            },
+            {
+                "uart": {
+                    "component": "uart-pl011@0.1.0",
+                    "domain": "kernel",
+                },
+                "console": {
+                    "component": "console@0.1.0",
+                    "domain": "console",
+                },
+            },
+        )
+        plan = self._resolve_microkernel(kernel_system)
+        link = next(item for item in plan["links"] if item["consumer"] == "console")
+        self.assertEqual(link["binding"], "kernel")
+
+        direct_system = _explicit_system(
+            {
+                "console": {"kind": "process", "entry": "console"},
+            },
+            {
+                "uart": {
+                    "component": "uart-pl011@0.1.0",
+                    "domain": "console",
+                },
+                "console": {
+                    "component": "console@0.1.0",
+                    "domain": "console",
+                },
+            },
+        )
+        plan = self._resolve_microkernel(direct_system)
+        link = next(item for item in plan["links"] if item["consumer"] == "console")
+        self.assertEqual(link["binding"], "direct")
+
+        ipc_system = _explicit_system(
+            {
+                "console": {"kind": "process", "entry": "console"},
+                "uart": {"kind": "process", "entry": "uart"},
+            },
+            {
+                "uart": {
+                    "component": "uart-pl011@0.1.0",
+                    "domain": "uart",
+                    "interfaces": ["serial.v1"],
+                },
+                "console": {
+                    "component": "console@0.1.0",
+                    "domain": "console",
+                },
+            },
+        )
+        plan = self._resolve_microkernel(ipc_system)
+        link = next(item for item in plan["links"] if item["consumer"] == "console")
+        self.assertEqual(link["binding"], "ipc")
+        self.assertEqual(plan["instances"]["uart"]["endpoint"], 8)
+        self.assertEqual(plan["instances"]["uart"]["device_id"], 0)
+
+    def test_unresolved_and_ambiguous_providers(self) -> None:
+        missing = _explicit_system(
+            {"console": {"kind": "process", "entry": "console"}},
+            {
+                "console": {
+                    "component": "console@0.1.0",
+                    "domain": "console",
+                }
+            },
+        )
+        with self.assertRaises(assembly.AssemblyError):
+            self._resolve_microkernel(missing)
+
+        ambiguous = _explicit_system(
+            {
+                "kernel": {"kind": "kernel"},
+                "kernel2": {"kind": "kernel"},
+                "console": {"kind": "process", "entry": "console"},
+            },
+            {
+                "uart1": {
+                    "component": "uart-pl011@0.1.0",
+                    "domain": "kernel",
+                },
+                "uart2": {
+                    "component": "uart-pl011@0.1.0",
+                    "domain": "kernel2",
+                },
+                "console": {
+                    "component": "console@0.1.0",
+                    "domain": "console",
+                },
+            },
+        )
+        with self.assertRaises(assembly.AssemblyError):
+            self._resolve_microkernel(ambiguous)
+
+        disambiguated = _explicit_system(
+            {
+                "kernel": {"kind": "kernel"},
+                "kernel2": {"kind": "kernel"},
+                "console": {"kind": "process", "entry": "console"},
+            },
+            {
+                "uart1": {
+                    "component": "uart-pl011@0.1.0",
+                    "domain": "kernel",
+                },
+                "uart2": {
+                    "component": "uart-pl011@0.1.0",
+                    "domain": "kernel2",
+                },
+                "console": {
+                    "component": "console@0.1.0",
+                    "domain": "console",
+                },
+            },
+            links=[
+                {
+                    "from": "console",
+                    "requires": "serial.v1",
+                    "to": "uart2",
+                }
+            ],
+        )
+        plan = self._resolve_microkernel(disambiguated)
+        link = next(item for item in plan["links"] if item["consumer"] == "console")
+        self.assertEqual(link["provider"], "uart2")
+        self.assertEqual(link["binding"], "kernel")
+
+    def test_needs_cycle_is_rejected(self) -> None:
+        system = _explicit_system(
+            {"host": {"kind": "host"}},
+            {
+                "a": {
+                    "component": "sched@0.1.0",
+                    "domain": "host",
+                    "needs": ["b"],
+                },
+                "b": {
+                    "component": "paging@0.1.0",
+                    "domain": "host",
+                    "needs": ["a"],
+                },
+            },
+        )
+        family = {
+            "id": "sim",
+            "interfaces": {"sched": "sched.v1", "paging": "vm.paging.v1"},
+        }
+        with self.assertRaises(assembly.AssemblyError):
+            assembly.resolve(ROOT, system, family)
+
+    def _temp_rpc_project(self) -> tuple[Path, dict]:
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: shutil.rmtree(tmp, ignore_errors=True))
+        (tmp / "contracts").symlink_to(ROOT / "contracts", target_is_directory=True)
+        shared = tmp / "system" / "shared"
+        (shared / "abi").mkdir(parents=True)
+        (shared / "bindings").mkdir(parents=True)
+        (shared / "abi" / "sched.v1.yml").write_text(
+            (ROOT / "system" / "shared" / "abi" / "sched.v1.yml").read_text(),
+            encoding="utf-8",
+        )
+        (shared / "bindings" / "sched.rpc.yml").write_text(
+            "apiVersion: osa/v0\n"
+            "kind: Binding\n"
+            "id: sched.rpc\n"
+            "interface: sched.v1\n"
+            "binding: rpc\n"
+            "operations:\n"
+            "  - { name: ping, op: 1, handler: op_ping }\n",
+            encoding="utf-8",
+        )
+        for name, role, provides, requires in [
+            ("provider", "service", ["sched.v1"], []),
+            ("client", "app", [], ["sched.v1"]),
+        ]:
+            comp_dir = tmp / "components" / name
+            (comp_dir / "src").mkdir(parents=True)
+            (comp_dir / "src" / f"{name}.c").write_text("", encoding="utf-8")
+            (comp_dir / "component.yml").write_text(
+                "apiVersion: osa/v0\n"
+                "kind: Component\n"
+                f"id: {name}\n"
+                f"role: {role}\n"
+                "version: 0.1.0\n"
+                "description: test component\n"
+                "author: test\n"
+                "license: Apache-2.0\n"
+                "language: c\n"
+                "targets: [host]\n"
+                "toolchains: [native]\n"
+                f"provides: {provides}\n"
+                f"requires: {requires}\n"
+                "implementations:\n"
+                "  default:\n"
+                f"    source: src/{name}.c\n",
+                encoding="utf-8",
+            )
+        return tmp, {
+            "id": "test",
+            "interfaces": {"sched": "sched.v1"},
+        }
+
+    def test_rpc_link_requires_transport_address_and_protocol(self) -> None:
+        tmp, family = self._temp_rpc_project()
+        base_system = {
+            "assembly": {
+                "domains": {
+                    "local": {"kind": "process", "entry": "client"},
+                    "node1": {
+                        "kind": "remote",
+                        "transport": "tcp",
+                        "address": "node1.local:7000",
+                    },
+                },
+                "instances": {
+                    "app": {"component": "client@0.1.0", "domain": "local"},
+                    "store": {
+                        "component": "provider@0.1.0",
+                        "domain": "node1",
+                        "interfaces": ["sched.v1"],
+                    },
+                },
+            }
+        }
+        plan = assembly.resolve(tmp, base_system, family)
+        link = plan["links"][0]
+        self.assertEqual(link["binding"], "rpc")
+        self.assertEqual(link["transport"], "tcp")
+        self.assertEqual(link["address"], "node1.local:7000")
+
+        yaml_doc = yaml.safe_load(yaml.safe_dump(base_system))
+        del yaml_doc["assembly"]["domains"]["node1"]["transport"]
+        del yaml_doc["assembly"]["domains"]["node1"]["address"]
+        with self.assertRaises(assembly.AssemblyError):
+            assembly.resolve(tmp, yaml_doc, family)
+
+        with_transport = yaml.safe_load(yaml.safe_dump(base_system))
+        with_transport["assembly"]["links"] = [
+            {
+                "from": "app",
+                "requires": "sched.v1",
+                "to": "store",
+                "binding": "rpc",
+                "transport": "tcp",
+                "address": "node1.local:7000",
+            }
+        ]
+        (tmp / "system" / "shared" / "bindings" / "sched.rpc.yml").unlink()
+        with self.assertRaises(assembly.AssemblyError):
+            assembly.resolve(tmp, with_transport, family)
+
+    def test_remote_domain_rejects_local_resources(self) -> None:
+        tmp, family = self._temp_rpc_project()
+        manifest = tmp / "components" / "provider" / "component.yml"
+        manifest.write_text(
+            manifest.read_text(encoding="utf-8") + "resources:\n  mmio: true\n",
+            encoding="utf-8",
+        )
+        system = {
+            "assembly": {
+                "domains": {
+                    "node1": {
+                        "kind": "remote",
+                        "transport": "tcp",
+                        "address": "node1:7000",
+                    }
+                },
+                "instances": {
+                    "store": {
+                        "component": "provider@0.1.0",
+                        "domain": "node1",
+                    }
+                },
+            }
+        }
+        with self.assertRaises(assembly.AssemblyError):
+            assembly.resolve(tmp, system, family)
+
+
+if __name__ == "__main__":
+    unittest.main()

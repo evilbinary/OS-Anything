@@ -1,7 +1,7 @@
 # 组件装配、内核与运行形态设计
 
 版本：v0.3（设计稿）  
-状态：目标设计；当前代码中的 `devices:` / `block.mounts` / `devicegen` 是过渡实现，迁移路线见第 9 节  
+状态：阶段 1/2 最小实现已落地（`harness/osa/assembly.py`、schema、compose、firmware/boot image 消费 `AssemblyPlan`）；RPC binding backend 与 loopback transport 已实现；旧 profile 继续归一化。迁移路线见第 9 节
 适用范围：所有 family、component 与 profile  
 相关：[COMPOSITION.md](COMPOSITION.md) · [KERNEL.md](KERNEL.md) · [SERVICE.md](SERVICE.md) · [RUNTIME.md](RUNTIME.md) · [VFS.md](VFS.md) · [HARDWARE.md](HARDWARE.md)
 

@@ -30,18 +30,23 @@ verify:
     - "[oa] timer irq 4 Hz"
     - "[oa] tick 4"
 
-components:
-  kernel: kernel@0.1.0
-  cpu: cpu@0.1.0
-  serial: uart-pl011@0.1.0
-  pmm: pmm@0.1.0
-  mmu: mmu-arm64@0.1.0
-  exception: exception-arm64@0.1.0
-  cap: cap@0.1.0
-  irq: irq@0.1.0
-  intc: gic-v2@0.1.0
-  timer: timer@0.1.0
-  timerh: timer-arm-generic@0.1.0
+assembly:
+  domains:
+    kernel:
+      kind: kernel
+      entry: kernel
+  instances:
+    kernel: { component: kernel@0.1.0, domain: kernel }
+    cpu: { component: cpu@0.1.0, domain: kernel }
+    serial: { component: uart-pl011@0.1.0, domain: kernel }
+    pmm: { component: pmm@0.1.0, domain: kernel }
+    mmu: { component: mmu-arm64@0.1.0, domain: kernel }
+    exception: { component: exception-arm64@0.1.0, domain: kernel }
+    cap: { component: cap@0.1.0, domain: kernel }
+    irq: { component: irq@0.1.0, domain: kernel }
+    intc: { component: gic-v2@0.1.0, domain: kernel }
+    timer: { component: timer@0.1.0, domain: kernel }
+    timerh: { component: timer-arm-generic@0.1.0, domain: kernel }
 
 policy:
   network: deny

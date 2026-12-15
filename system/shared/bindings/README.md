@@ -5,7 +5,7 @@ this directory describes how a binding reaches an implementation.
 
 Current scope:
 
-- Binding modes: `direct`, `ipc`, `syscall`.  Reserved: `rpc`, `wasm`,
+- Binding modes: `direct`, `ipc`, `syscall`, `rpc`.  Reserved: `wasm`,
   `message-passing`, `vm`, `wasm-import`.
 - Languages/toolchains: C implemented; Rust, C++, Python and Zig reserved.
 - Argument annotations: scalar words, `string` (NUL-terminated, bounded by
@@ -14,8 +14,8 @@ Current scope:
   - `--kind client` — full client functions.  With a `policy:` block, the
     generator emits the public `fs_*` calls including path normalization,
     chunked transfers and reconnect-aware transport.
-  - `--kind dispatch` — IPC opcode → handler table.
-  - `--kind codec` — IPC wire helpers plus request encoders/decoders.
+  - `--kind dispatch` — IPC opcode → handler table, or RPC opcode decoder/handler/encoder dispatcher.
+  - `--kind codec` — IPC/RPC wire helpers plus request encoders/decoders.
 - `fs.ipc.yml` is the wire source of truth for `fs.v1`:
   - `components/system/vfs/src/fs_ipc_dispatch.generated.h`
   - `components/runtime/libuser/backend/ipc/include/fs_ipc_wire.generated.h`
@@ -32,8 +32,15 @@ Current scope:
   - result kinds — `word`, `status`, `fields`, `read`, `write`, `dirent`.
   - `extra_params` — client-only parameters such as output buffers.
 - `ping.direct.yml` / `ping.ipc.yml` / `ping.echo.ipc.yml` /
-  `ping.syscall.yml` — generator conformance fixtures, including string
-  request/response.
+  `ping.syscall.yml` / `ping.rpc.yml` — generator conformance fixtures,
+  including string request/response.
+- `rpc.h` defines `oa_rpc_transport_ops_t` and the in-process loopback
+  transport.  RPC `*.rpc.yml` operations serialize scalars as little-endian
+  `u64` and string/bytes as `u32` length + bytes; pointers and local caps are
+  rejected.  The generated client exposes `<prefix>_bind(ops, conn, timeout)`
+  and the generated dispatcher is `int <prefix>_dispatch(op, req, req_len,
+  resp, resp_cap, resp_len)`.  Transport/address are selected by
+  `assembly.links[].binding: rpc` or a `remote` domain.
 
 Regenerate/check:
 
@@ -63,6 +70,15 @@ PYTHONPATH=harness python -m osa.bindings \
 
 PYTHONPATH=harness python -m osa.bindings \
   system/shared/bindings/ping.echo.ipc.yml
+
+PYTHONPATH=harness python -m osa.bindings \
+  system/shared/bindings/ping.rpc.yml --kind client
+
+PYTHONPATH=harness python -m osa.bindings \
+  system/shared/bindings/ping.rpc.yml --kind dispatch
+
+PYTHONPATH=harness python -m osa.bindings \
+  system/shared/bindings/ping.rpc.yml --kind codec
 ```
 
 `fs.c` includes the generated client and wire headers; the dispatch table is

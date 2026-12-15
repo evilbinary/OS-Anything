@@ -188,6 +188,118 @@ operations:
             self.assertIn("void notify(int value)", code)
             self.assertIn("(void)mk_ipc_call(MK_EP_TEST, &msg);", code)
 
+
+    def test_rpc_binding_generates_and_roundtrips_loopback(self) -> None:
+        import shutil
+        import subprocess
+
+        doc = self._load("ping.rpc.yml")
+        codec = bindings.generate_codec(doc)
+        client = bindings.generate_client(doc)
+        dispatch = bindings.generate_dispatch(doc)
+        self.assertIn("ping_rpc_put_u64", codec)
+        self.assertIn("ping_rpc_encode_ping", codec)
+        self.assertIn("ping_rpc_bind", client)
+        self.assertIn("g_ping_rpc_transport->call", client)
+        self.assertIn("ping_rpc_dispatch", dispatch)
+        self.assertIn("OA_RPC_ENODEV", dispatch)
+
+        compiler = (
+            shutil.which("clang")
+            or shutil.which("gcc")
+            or shutil.which("cc")
+        )
+        if not compiler:
+            return
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            (work / "ping_rpc_wire.generated.h").write_text(
+                codec, encoding="utf-8"
+            )
+            (work / "ping_rpc_client.generated.h").write_text(
+                client, encoding="utf-8"
+            )
+            (work / "ping_rpc_dispatch.generated.h").write_text(
+                dispatch, encoding="utf-8"
+            )
+            (work / "test.c").write_text(
+                r"""
+#include "rpc.h"
+#include "ping_rpc_wire.generated.h"
+static long ping_impl(int value) { return (long)value + 1; }
+static long echo_impl(const char *text, char *out, unsigned long out_max) {
+    unsigned long n = 0;
+    while (text[n] && n + 1 < out_max) {
+        out[n] = text[n];
+        n++;
+    }
+    out[n] = 0;
+    return (long)n;
+}
+#include "ping_rpc_dispatch.generated.h"
+#include "ping_rpc_client.generated.h"
+static int loop_dispatch(void *ctx, unsigned int endpoint, unsigned int op,
+                         const void *req, unsigned long req_len,
+                         void *resp, unsigned long resp_max,
+                         unsigned long *resp_len) {
+    (void)endpoint;
+    (void)ctx;
+    return ping_rpc_dispatch(op, (const unsigned char *)req, req_len,
+                             (unsigned char *)resp, resp_max, resp_len);
+}
+int main(void) {
+    oa_rpc_loopback_t lb;
+    oa_rpc_loopback_init(&lb, loop_dispatch, 0, 500);
+    ping_rpc_bind(&lb.ops, &lb, 100);
+    if (ping(41) != 42) return 1;
+    char out[40];
+    if (echo("hello rpc", out, sizeof(out)) != 9) return 2;
+    if (out[0] != 'h' || out[8] != 'c' || out[9] != 0) return 3;
+    lb.fail_code = OA_RPC_ETIMEDOUT;
+    if (ping(1) != OA_RPC_ETIMEDOUT) return 4;
+    if (ping(1) != 2) return 5;
+    ping_rpc_bind(&lb.ops, &lb, 600);
+    if (ping(1) != OA_RPC_ETIMEDOUT) return 6;
+    ping_rpc_bind(&lb.ops, &lb, 100);
+    if (ping(2) != 3) return 7;
+    if (lb.call_count < 4) return 8;
+    return 0;
+}
+""",
+                encoding="utf-8",
+            )
+            binary = work / "test"
+            compile_result = subprocess.run(
+                [
+                    compiler,
+                    "-std=c11",
+                    "-Wall",
+                    "-Wextra",
+                    "-I",
+                    str(work),
+                    "-I",
+                    str(ROOT / "system" / "shared" / "bindings"),
+                    str(work / "test.c"),
+                    "-o",
+                    str(binary),
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(
+                compile_result.returncode,
+                0,
+                compile_result.stdout + compile_result.stderr,
+            )
+            run_result = subprocess.run(
+                [str(binary)], capture_output=True, text=True
+            )
+            self.assertEqual(
+                run_result.returncode,
+                0,
+                run_result.stdout + run_result.stderr,
+            )
+
     def test_reserved_binding_and_language(self) -> None:
         base = """
 apiVersion: osa/v0
@@ -203,7 +315,6 @@ operations:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "test.yml"
             for binding, language, toolchain in [
-                ("rpc", "c", "c"),
                 ("wasm", "c", "c"),
                 ("ipc", "rust", "c"),
                 ("ipc", "c", "rust"),

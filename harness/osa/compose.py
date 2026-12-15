@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from . import spec, system_builder, util
+from . import assembly, spec, system_builder, util
 
 
 def _split_ref(ref: str):
@@ -240,99 +240,53 @@ def compose(
             }
         )
 
-    providers: dict[str, str] = {}
-    resolved = {}
-    plan_components = {}
-
-    for key, ref in (system.get("components") or {}).items():
-        component_id, component_version = _split_ref(ref)
-        try:
-            component = spec.load_component(root, component_id)
-        except Exception as exc:
-            return util.fail("compose", "OA_NOT_FOUND", str(exc))
-
-        if component_version and component["version"] != component_version:
-            return util.fail(
-                "compose",
-                "OA_CONFLICT",
-                f"component version mismatch: {component_id}@{component_version}, "
-                f"available {component['version']}",
-            )
-
-        if toolchain["language"] != component["language"]:
-            return util.fail(
-                "compose",
-                "OA_CONFLICT",
-                f"language mismatch: toolchain {toolchain_id}={toolchain['language']}, "
-                f"component {component_id}={component['language']}",
-            )
-
-        if component.get("toolchains") and toolchain_id not in component["toolchains"]:
-            return util.fail(
-                "compose",
-                "OA_CONFLICT",
-                f"component {component_id} does not support toolchain {toolchain_id}",
-                f"supported: {', '.join(component['toolchains'])}",
-            )
-
-        if target not in (component.get("targets") or []):
-            return util.fail(
-                "compose",
-                "OA_CONFLICT",
-                f"component {component_id} does not support target {target}",
-                f"supported: {', '.join(component.get('targets') or [])}",
-            )
-
-        for provided in component.get("provides") or []:
-            if provided not in interface_slots:
-                return util.fail(
-                    "compose",
-                    "OA_CONFLICT",
-                    f"component {component_id} provides {provided}, "
-                    f"which family {family_id} does not define",
-                )
-            if provided in providers:
-                return util.fail(
-                    "compose",
-                    "OA_CONFLICT",
-                    f"interface {provided} has two providers: "
-                    f"{providers[provided]} and {component_id}",
-                    "v0.1 allows exactly one provider per interface",
-                )
-            providers[provided] = component_id
-
-        implementations = component.get("implementations") or {}
-        impl_name = "default" if "default" in implementations else next(iter(implementations), None)
-        impl = implementations.get(impl_name) if impl_name else {}
-
-        resolved[key] = {
-            "component": component_id,
-            "version": component["version"],
-            "implementation": impl_name,
-        }
-        component_path = spec.component_dir(root, component_id).relative_to(root).as_posix()
-        plan_components[key] = {
-            "source": component_path,
-            "version": component["version"],
-            "provides": component.get("provides") or [],
-            "requires": component.get("requires") or [],
-            "implementation": impl_name,
-            "path": (impl or {}).get("source"),
-        }
-        checks.append({"check": f"{key}.provides", "ok": True})
-
-    missing = []
-    for key, comp in plan_components.items():
-        for req in comp["requires"]:
-            if req not in providers:
-                missing.append(f"{key} requires {req}")
-    if missing:
+    try:
+        assembly_plan = assembly.resolve(
+            root,
+            system,
+            family,
+            toolchain=toolchain,
+            toolchain_id=toolchain_id,
+            target=target,
+            interface_slots=interface_slots,
+        )
+    except assembly.AssemblyError as exc:
         return util.fail(
             "compose",
             "OA_CONFLICT",
-            "unresolved interface requirements: " + "; ".join(missing),
-            "add a component that provides the missing interface",
+            str(exc),
+            "check assembly domains/instances/links and component/interface contracts",
         )
+
+    providers: dict[str, str] = {}
+    resolved = {}
+    plan_components = {}
+    for instance_name, instance in assembly_plan["instances"].items():
+        for provided in instance["interfaces"]:
+            providers.setdefault(provided, instance["component_id"])
+        domain_kind = assembly_plan["domains"][instance["domain"]]["kind"]
+        resolved[instance_name] = {
+            "component": instance["component_id"],
+            "version": instance["version"],
+            "implementation": instance["implementation"],
+        }
+        if domain_kind in ("kernel", "host"):
+            plan_components[instance_name] = {
+                "source": instance["source"],
+                "version": instance["version"],
+                "provides": instance["interfaces"],
+                "requires": instance["requires"],
+                "implementation": instance["implementation"],
+                "path": instance["path"],
+            }
+        checks.append({"check": f"{instance_name}.provides", "ok": True})
+    checks.append(
+        {
+            "check": "assembly.links",
+            "ok": True,
+            "count": len(assembly_plan["links"]),
+        }
+    )
 
     test_error = _check_test_policy(root, system, plan_components)
     if test_error is not None:
@@ -364,6 +318,7 @@ def compose(
         "drivers": drivers,
         "interfaces": {iface["id"]: iface["version"] for iface in interface_docs.values()},
         "resolved": resolved,
+        "assembly": assembly_plan,
     }
     family_build = dict(family.get("build") or {})
     if platform and platform.get("boot") and not family_build.get("boot"):
@@ -390,6 +345,7 @@ def compose(
         "drivers": drivers,
         "components": plan_components,
         "interfaces": plan_interfaces,
+        "assembly": assembly_plan,
         "checks": checks,
         "build": family_build.get("kind") or "unknown",
     }

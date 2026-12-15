@@ -20,9 +20,18 @@ toolchain: native
 verify:
   kind: sim
 
-components:
-  sched: sched@0.1.0
-  paging: paging@0.1.0
+assembly:
+  domains:
+    host:
+      kind: host
+      entry: sim-main
+  instances:
+    sched:
+      component: sched@0.1.0
+      domain: host
+    paging:
+      component: paging@0.1.0
+      domain: host
 
 services: []
 apps: []

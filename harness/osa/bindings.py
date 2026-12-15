@@ -5,14 +5,14 @@
 #
 # Generic B' binding generator.
 #
-# Implemented bindings: direct, ipc, syscall.
-# Reserved bindings: rpc, wasm, message-passing, vm, wasm-import.
+# Implemented bindings: direct, ipc, syscall, rpc.
+# Reserved bindings: wasm, message-passing, vm, wasm-import.
 # Implemented languages/toolchains: C.  Rust and other languages are reserved.
 #
 # Artifacts:
 #   --kind client    full client functions for a binding
-#   --kind dispatch  server opcode -> handler table (ipc)
-#   --kind codec     wire helpers + request encoders/decoders (ipc)
+#   --kind dispatch  server opcode -> handler table (ipc) or dispatcher (rpc)
+#   --kind codec     wire helpers + request encoders/decoders (ipc/rpc)
 
 from __future__ import annotations
 
@@ -23,8 +23,8 @@ from pathlib import Path
 
 from . import util
 
-SUPPORTED_BINDINGS = ("direct", "ipc", "syscall")
-RESERVED_BINDINGS = ("rpc", "wasm", "message-passing", "vm", "wasm-import")
+SUPPORTED_BINDINGS = ("direct", "ipc", "syscall", "rpc")
+RESERVED_BINDINGS = ("wasm", "message-passing", "vm", "wasm-import")
 SUPPORTED_LANGUAGES = ("c",)
 RESERVED_LANGUAGES = ("rust", "c++", "cpp", "python", "zig")
 SUPPORTED_TOOLCHAINS = ("c", "default")
@@ -154,7 +154,6 @@ def _validate_operation(doc: dict, op: dict) -> None:
 
     seen_words: set[int] = set()
     arg_names: set[str] = set()
-    arg_words: dict[str, int] = {}
     for arg in args:
         if not isinstance(arg, dict):
             raise BindingError(f"operation {op_name} has malformed arg")
@@ -175,13 +174,33 @@ def _validate_operation(doc: dict, op: dict) -> None:
                     f"operation {op_name} arg {name}: cap does not use a word"
                 )
             continue
+        if binding == "rpc":
+            if kind in ("ptr", "pointer", "void *"):
+                raise BindingError(
+                    f"rpc operation {op_name} arg {name}: pointers are not serializable"
+                )
+            if kind in STRING_TYPES or kind in BUFFER_TYPES:
+                if "max" not in arg:
+                    raise BindingError(
+                        f"operation {op_name} arg {name} needs max"
+                    )
+                if int(arg["max"]) <= 0:
+                    raise BindingError(
+                        f"operation {op_name} arg {name} max must be positive"
+                    )
+            if kind in BUFFER_TYPES and not arg.get("len_arg"):
+                raise BindingError(
+                    f"operation {op_name} arg {name}: bytes needs len_arg"
+                )
+            continue
+        if binding == "ipc" and "word" not in arg:
+            raise BindingError(f"operation {op_name} arg {name} missing word")
         word = _word(arg.get("word"), f"operation {op_name} arg {name}")
         if word in seen_words:
             raise BindingError(
                 f"operation {op_name} has two args in word {word}"
             )
         seen_words.add(word)
-        arg_words[name] = word
         if kind in STRING_TYPES or kind in BUFFER_TYPES:
             if "max" not in arg:
                 raise BindingError(
@@ -213,9 +232,34 @@ def _validate_operation(doc: dict, op: dict) -> None:
                 )
 
     result = op.get("result")
+    if result is not None and not isinstance(result, dict):
+        raise BindingError(f"operation {op_name} result must be a mapping")
+    if binding == "rpc":
+        if result is not None:
+            kind = result.get("type", "i32")
+            if kind in CAP_TYPES or kind in ("ptr", "pointer", "void *"):
+                raise BindingError(
+                    f"operation {op_name} result has type {kind}"
+                )
+            if kind != "void" and kind not in ALL_TYPES:
+                raise BindingError(
+                    f"operation {op_name} result has type {kind}"
+                )
+            if kind in STRING_TYPES or kind in BUFFER_TYPES:
+                if "max" not in result:
+                    raise BindingError(
+                        f"operation {op_name} result needs max"
+                    )
+                if int(result["max"]) <= 0:
+                    raise BindingError(
+                        f"operation {op_name} result max must be positive"
+                    )
+        if "client" in op:
+            raise BindingError(
+                f"rpc operation {op_name}: client policy block is not supported"
+            )
+        return
     if result is not None:
-        if not isinstance(result, dict):
-            raise BindingError(f"operation {op_name} result must be a mapping")
         kind = result.get("type", "i32")
         if kind in CAP_TYPES:
             raise BindingError(
@@ -747,9 +791,567 @@ def _decode_arg_name(doc: dict, op: dict, arg: dict) -> str:
     return f"{_prefix(doc)}_decode_{op['name']}_{arg['name']}"
 
 
+def _rpc_wire_header(doc: dict) -> str:
+    policy = doc.get("policy") or {}
+    return str(policy.get("wire_header") or f"{_prefix(doc)}_wire.generated.h")
+
+
+def _rpc_preamble(doc: dict) -> list[str]:
+    doc_copy = dict(doc)
+    includes = list(doc.get("include") or [])
+    if "rpc.h" not in includes and "<rpc.h>" not in includes:
+        includes.insert(0, "rpc.h")
+    doc_copy["include"] = includes
+    return _preamble(doc_copy)
+
+
+def _rpc_endpoint(doc: dict) -> str:
+    endpoint = doc.get("endpoint", 0)
+    if isinstance(endpoint, int):
+        return str(endpoint)
+    text = str(endpoint).strip()
+    try:
+        return str(int(text, 0))
+    except ValueError:
+        return text
+
+
+def _rpc_result(op: dict) -> dict:
+    result = op.get("result")
+    if result is None:
+        return {"type": "i32"}
+    return result
+
+
+def _rpc_codec_helpers(prefix: str) -> list[str]:
+    return [
+        f"static inline unsigned long {prefix}_str_len(const char *text) {{",
+        "    unsigned long n = 0;",
+        "    if (text) {",
+        "        while (text[n]) {",
+        "            n++;",
+        "        }",
+        "    }",
+        "    return n;",
+        "}",
+        "",
+        f"static inline int {prefix}_put_u32(unsigned char *buf, unsigned long cap,",
+        "                                  unsigned long *off, unsigned long value) {",
+        "    if (!buf || !off || *off + 4UL > cap) {",
+        "        return OA_RPC_EMSGSIZE;",
+        "    }",
+        "    unsigned long o = *off;",
+        "    buf[o] = (unsigned char)(value & 0xffUL);",
+        "    buf[o + 1] = (unsigned char)((value >> 8) & 0xffUL);",
+        "    buf[o + 2] = (unsigned char)((value >> 16) & 0xffUL);",
+        "    buf[o + 3] = (unsigned char)((value >> 24) & 0xffUL);",
+        "    *off = o + 4UL;",
+        "    return OA_RPC_OK;",
+        "}",
+        "",
+        f"static inline int {prefix}_get_u32(const unsigned char *buf, unsigned long len,",
+        "                                  unsigned long *off, unsigned long *out) {",
+        "    if (!buf || !off || !out || *off + 4UL > len) {",
+        "        return OA_RPC_EINVAL;",
+        "    }",
+        "    unsigned long o = *off;",
+        "    *out = (unsigned long)buf[o]",
+        "           | ((unsigned long)buf[o + 1] << 8)",
+        "           | ((unsigned long)buf[o + 2] << 16)",
+        "           | ((unsigned long)buf[o + 3] << 24);",
+        "    *off = o + 4UL;",
+        "    return OA_RPC_OK;",
+        "}",
+        "",
+        f"static inline int {prefix}_put_u64(unsigned char *buf, unsigned long cap,",
+        "                                  unsigned long *off, unsigned long value) {",
+        "    if (!buf || !off || *off + 8UL > cap) {",
+        "        return OA_RPC_EMSGSIZE;",
+        "    }",
+        "    unsigned long long v = (unsigned long long)value;",
+        "    unsigned long o = *off;",
+        "    for (unsigned int i = 0; i < 8; i++) {",
+        "        buf[o + i] = (unsigned char)((v >> (8U * i)) & 0xffULL);",
+        "    }",
+        "    *off = o + 8UL;",
+        "    return OA_RPC_OK;",
+        "}",
+        "",
+        f"static inline int {prefix}_get_u64(const unsigned char *buf, unsigned long len,",
+        "                                  unsigned long *off, unsigned long *out) {",
+        "    if (!buf || !off || !out || *off + 8UL > len) {",
+        "        return OA_RPC_EINVAL;",
+        "    }",
+        "    unsigned long o = *off;",
+        "    unsigned long long v = 0;",
+        "    for (unsigned int i = 0; i < 8; i++) {",
+        "        v |= (unsigned long long)buf[o + i] << (8U * i);",
+        "    }",
+        "    *out = (unsigned long)v;",
+        "    *off = o + 8UL;",
+        "    return OA_RPC_OK;",
+        "}",
+        "",
+        f"static inline int {prefix}_put_bytes(unsigned char *buf, unsigned long cap,",
+        "                                    unsigned long *off, const void *data,",
+        "                                    unsigned long n, unsigned long max) {",
+        "    if (!buf || !off || n > max || n > 0x7fffffffUL) {",
+        "        return OA_RPC_EMSGSIZE;",
+        "    }",
+        "    if (*off + 4UL + n > cap) {",
+        "        return OA_RPC_EMSGSIZE;",
+        "    }",
+        "    if (n != 0 && !data) {",
+        "        return OA_RPC_EINVAL;",
+        "    }",
+        f"    if ({prefix}_put_u32(buf, cap, off, n) != OA_RPC_OK) {{",
+        "        return OA_RPC_EMSGSIZE;",
+        "    }",
+        "    const unsigned char *src = (const unsigned char *)data;",
+        "    for (unsigned long i = 0; i < n; i++) {",
+        "        buf[*off + i] = src[i];",
+        "    }",
+        "    *off += n;",
+        "    return OA_RPC_OK;",
+        "}",
+        "",
+        f"static inline int {prefix}_put_string(unsigned char *buf, unsigned long cap,",
+        "                                     unsigned long *off, const char *text,",
+        "                                     unsigned long max) {",
+        f"    unsigned long n = {prefix}_str_len(text);",
+        f"    return {prefix}_put_bytes(buf, cap, off, text, n, max);",
+        "}",
+        "",
+        f"static inline int {prefix}_get_bytes(const unsigned char *buf, unsigned long len,",
+        "                                    unsigned long *off, void *out,",
+        "                                    unsigned long out_cap,",
+        "                                    unsigned long *out_len) {",
+        "    unsigned long n = 0;",
+        f"    if ({prefix}_get_u32(buf, len, off, &n) != OA_RPC_OK) {{",
+        "        return OA_RPC_EINVAL;",
+        "    }",
+        "    if (n > len - *off || n > out_cap) {",
+        "        return OA_RPC_EMSGSIZE;",
+        "    }",
+        "    if (n != 0 && !out) {",
+        "        return OA_RPC_EINVAL;",
+        "    }",
+        "    const unsigned char *src = buf + *off;",
+        "    unsigned char *dst = (unsigned char *)out;",
+        "    for (unsigned long i = 0; i < n; i++) {",
+        "        dst[i] = src[i];",
+        "    }",
+        "    *off += n;",
+        "    if (out_len) {",
+        "        *out_len = n;",
+        "    }",
+        "    return OA_RPC_OK;",
+        "}",
+        "",
+        f"static inline int {prefix}_get_string(const unsigned char *buf, unsigned long len,",
+        "                                    unsigned long *off, char *out,",
+        "                                    unsigned long out_cap,",
+        "                                    unsigned long *out_len) {",
+        "    if (!out || out_cap < 1UL) {",
+        "        return OA_RPC_EMSGSIZE;",
+        "    }",
+        "    unsigned long n = 0;",
+        f"    if ({prefix}_get_bytes(buf, len, off, out, out_cap - 1UL, &n) != OA_RPC_OK) {{",
+        "        return OA_RPC_EMSGSIZE;",
+        "    }",
+        "    out[n] = 0;",
+        "    if (out_len) {",
+        "        *out_len = n;",
+        "    }",
+        "    return OA_RPC_OK;",
+        "}",
+        "",
+    ]
+
+
+def _rpc_encode_signature(op: dict) -> str:
+    params = ["unsigned char *buf", "unsigned long cap", "unsigned long *out_len"]
+    params += _arg_params(op)
+    return ", ".join(params)
+
+
+def _rpc_encode_arg_lines(prefix: str, op: dict) -> list[str]:
+    lines: list[str] = []
+    for arg in op.get("args") or []:
+        kind = arg["type"]
+        name = arg["name"]
+        if kind in STRING_TYPES:
+            lines += [
+                f"    if ({prefix}_put_string(buf, cap, &{prefix}_off, {name}, "
+                f"{int(arg['max'])}UL) != OA_RPC_OK) {{",
+                "        return OA_RPC_EMSGSIZE;",
+                "    }",
+            ]
+        elif kind in BUFFER_TYPES:
+            length_name = arg["len_arg"]
+            lines += [
+                f"    if ({prefix}_put_bytes(buf, cap, &{prefix}_off, {name}, "
+                f"(unsigned long)({length_name}), {int(arg['max'])}UL) "
+                "!= OA_RPC_OK) {",
+                "        return OA_RPC_EMSGSIZE;",
+                "    }",
+            ]
+        else:
+            lines += [
+                f"    if ({prefix}_put_u64(buf, cap, &{prefix}_off, "
+                f"{_scalar(name, kind)}) != OA_RPC_OK) {{",
+                "        return OA_RPC_EMSGSIZE;",
+                "    }",
+            ]
+    return lines
+
+
+def generate_rpc_codec(doc: dict) -> str:
+    prefix = _prefix(doc)
+    guard = f"OA_{prefix.upper()}_WIRE_GENERATED_H"
+    lines = _rpc_preamble(doc)
+    lines += [f"#ifndef {guard}", f"#define {guard}", ""]
+    lines += _rpc_codec_helpers(prefix)
+    for op in doc["operations"]:
+        lines += [
+            f"static inline int {prefix}_encode_{op['name']}({_rpc_encode_signature(op)}) {{",
+            "    if (!buf || !out_len) {",
+            "        return OA_RPC_EINVAL;",
+            "    }",
+            f"    unsigned long {prefix}_off = 0;",
+        ]
+        lines += _rpc_encode_arg_lines(prefix, op)
+        lines += [
+            f"    *out_len = {prefix}_off;",
+            "    return OA_RPC_OK;",
+            "}",
+            "",
+        ]
+    lines += [f"#endif /* {guard} */", ""]
+    return "\n".join(lines)
+
+
+def _rpc_arg_wire_max(arg: dict) -> int:
+    kind = arg["type"]
+    if kind in STRING_TYPES or kind in BUFFER_TYPES:
+        return 4 + int(arg["max"])
+    return 8
+
+
+def _rpc_result_wire_max(result: dict) -> int:
+    kind = result.get("type", "i32")
+    if kind == "void":
+        return 0
+    if kind in STRING_TYPES or kind in BUFFER_TYPES:
+        return 4 + int(result["max"])
+    return 8
+
+
+def generate_rpc_client(doc: dict) -> str:
+    prefix = _prefix(doc)
+    wire = _rpc_wire_header(doc)
+    endpoint = _rpc_endpoint(doc)
+    lines = _rpc_preamble(doc)
+    lines += [
+        f'#include "{wire}"',
+        "",
+        f"static const oa_rpc_transport_ops_t *g_{prefix}_transport;",
+        f"static void *g_{prefix}_conn;",
+        f"static unsigned int g_{prefix}_timeout_ms = 1000U;",
+        "",
+        f"static void {prefix}_bind(const oa_rpc_transport_ops_t *ops, void *conn,",
+        "                         unsigned int timeout_ms) {",
+        f"    g_{prefix}_transport = ops;",
+        f"    g_{prefix}_conn = conn;",
+        f"    g_{prefix}_timeout_ms = timeout_ms;",
+        "}",
+        "",
+        f"static long {prefix}_client_call(unsigned int op,",
+        "                                const unsigned char *req, unsigned long req_len,",
+        "                                unsigned char *resp, unsigned long resp_cap) {",
+        f"    if (!g_{prefix}_transport || !g_{prefix}_transport->call) {{",
+        "        return OA_RPC_ENODEV;",
+        "    }",
+        f"    int rc = g_{prefix}_transport->call(g_{prefix}_conn, {endpoint}, op,",
+        "                                        req, req_len, resp, resp_cap,",
+        f"                                        g_{prefix}_timeout_ms);",
+        "    if (rc < 0) {",
+        "        return (long)rc;",
+        "    }",
+        "    if ((unsigned long)rc > resp_cap) {",
+        "        return OA_RPC_EMSGSIZE;",
+        "    }",
+        "    return (long)rc;",
+        "}",
+        "",
+    ]
+    for op in doc["operations"]:
+        result = _rpc_result(op)
+        kind = result.get("type", "i32")
+        req_cap = max(16, sum(_rpc_arg_wire_max(a) for a in op.get("args") or []))
+        resp_cap = max(16, 4 + _rpc_result_wire_max(result))
+        params = _arg_params(op)
+        if kind == "void":
+            ret = "void"
+        else:
+            ret = "long"
+            params += _result_out_params(result)
+        lines.append(
+            f"{ret} {op['name']}({', '.join(params) if params else 'void'}) {{"
+        )
+        args_csv = "".join(
+            f", {a['name']}" for a in op.get("args") or []
+        )
+        if kind == "void":
+            lines += [
+                f"    unsigned char {prefix}_req[{req_cap}];",
+                f"    unsigned long {prefix}_req_len = 0;",
+                f"    if ({prefix}_encode_{op['name']}({prefix}_req, sizeof({prefix}_req), "
+                f"&{prefix}_req_len{args_csv}) != OA_RPC_OK) {{",
+                "        return;",
+                "    }",
+                f"    unsigned char {prefix}_resp[{resp_cap}];",
+                f"    (void){prefix}_client_call({op['op']}, {prefix}_req, {prefix}_req_len, "
+                f"{prefix}_resp, sizeof({prefix}_resp));",
+                "}",
+                "",
+            ]
+            continue
+        lines += [
+            f"    unsigned char {prefix}_req[{req_cap}];",
+            f"    unsigned long {prefix}_req_len = 0;",
+            f"    if ({prefix}_encode_{op['name']}({prefix}_req, sizeof({prefix}_req), "
+            f"&{prefix}_req_len{args_csv}) != OA_RPC_OK) {{",
+            "        return OA_RPC_EMSGSIZE;",
+            "    }",
+            f"    unsigned char {prefix}_resp[{resp_cap}];",
+            f"    long {prefix}_rc = {prefix}_client_call({op['op']}, {prefix}_req, "
+            f"{prefix}_req_len, {prefix}_resp, sizeof({prefix}_resp));",
+            f"    if ({prefix}_rc < 0) {{",
+            f"        return {prefix}_rc;",
+            "    }",
+            f"    if ({prefix}_rc < 4) {{",
+            "        return OA_RPC_EPIPE;",
+            "    }",
+            f"    unsigned long {prefix}_off = 0;",
+            f"    unsigned long {prefix}_status_bits = 0;",
+            f"    if ({prefix}_get_u32({prefix}_resp, (unsigned long){prefix}_rc, "
+            f"&{prefix}_off, &{prefix}_status_bits) != OA_RPC_OK) {{",
+            "        return OA_RPC_EPIPE;",
+            "    }",
+            f"    long {prefix}_status = (long)(int){prefix}_status_bits;",
+            f"    if ({prefix}_status < 0) {{",
+            f"        return {prefix}_status;",
+            "    }",
+        ]
+        if kind in STRING_TYPES:
+            lines += [
+                "    if (!out || out_max == 0) {",
+                "        return OA_RPC_EINVAL;",
+                "    }",
+                f"    unsigned long {prefix}_n = 0;",
+                f"    if ({prefix}_get_string({prefix}_resp, (unsigned long){prefix}_rc, "
+                f"&{prefix}_off, out, out_max, &{prefix}_n) != OA_RPC_OK) {{",
+                "        return OA_RPC_EMSGSIZE;",
+                "    }",
+                f"    return (long){prefix}_n;",
+            ]
+        elif kind in BUFFER_TYPES:
+            lines += [
+                "    if (!out) {",
+                "        return OA_RPC_EINVAL;",
+                "    }",
+                f"    unsigned long {prefix}_n = 0;",
+                f"    if ({prefix}_get_bytes({prefix}_resp, (unsigned long){prefix}_rc, "
+                f"&{prefix}_off, out, out_max, &{prefix}_n) != OA_RPC_OK) {{",
+                "        return OA_RPC_EMSGSIZE;",
+                "    }",
+                f"    return (long){prefix}_n;",
+            ]
+        else:
+            lines += [
+                f"    unsigned long {prefix}_value = 0;",
+                f"    if ({prefix}_get_u64({prefix}_resp, (unsigned long){prefix}_rc, "
+                f"&{prefix}_off, &{prefix}_value) != OA_RPC_OK) {{",
+                "        return OA_RPC_EPIPE;",
+                "    }",
+                f"    return (long){prefix}_value;",
+            ]
+        lines += ["}", ""]
+    return "\n".join(lines)
+
+
+def generate_rpc_dispatch(doc: dict, source: str = "") -> str:
+    prefix = _prefix(doc)
+    wire = _rpc_wire_header(doc)
+    origin = source or doc.get("id") or "binding"
+    guard = f"OA_{prefix.upper()}_DISPATCH_GENERATED_H"
+    lines = _rpc_preamble(doc)
+    lines += [
+        f'#include "{wire}"',
+        "",
+        f"#ifndef {guard}",
+        f"#define {guard}",
+        "",
+        f"static int {prefix}_dispatch_status(unsigned char *resp,",
+        "                                    unsigned long resp_cap,",
+        "                                    unsigned long *resp_len, long code) {",
+        "    unsigned long off = 0;",
+        f"    if ({prefix}_put_u32(resp, resp_cap, &off, (unsigned long)(long)code)",
+        "        != OA_RPC_OK) {",
+        "        return OA_RPC_EMSGSIZE;",
+        "    }",
+        "    *resp_len = off;",
+        "    return OA_RPC_OK;",
+        "}",
+        "",
+        f"/* Dispatcher generated from {origin}; handler functions must be declared",
+        " * before including this header. */",
+        "",
+    ]
+    for op in doc["operations"]:
+        handler = op.get("handler")
+        if not handler:
+            raise BindingError(f"operation {op['name']} missing handler")
+        result = _rpc_result(op)
+        kind = result.get("type", "i32")
+        lines += [
+            f"static int {prefix}_dispatch_{op['name']}(",
+            "    const unsigned char *req, unsigned long req_len,",
+            "    unsigned char *resp, unsigned long resp_cap,",
+            "    unsigned long *resp_len) {",
+            f"    unsigned long {prefix}_off = 0;",
+        ]
+        for arg in op.get("args") or []:
+            name = arg["name"]
+            arg_kind = arg["type"]
+            if arg_kind in STRING_TYPES:
+                maximum = int(arg["max"])
+                lines += [
+                    f"    char {name}[{maximum + 1}];",
+                    f"    unsigned long {prefix}_len_{name} = 0;",
+                    f"    if ({prefix}_get_string(req, req_len, &{prefix}_off, {name}, "
+                    f"sizeof({name}), &{prefix}_len_{name}) != OA_RPC_OK) {{",
+                    f"        return {prefix}_dispatch_status(resp, resp_cap, resp_len, OA_RPC_EINVAL);",
+                    "    }",
+                    f"    (void){prefix}_len_{name};",
+                ]
+            elif arg_kind in BUFFER_TYPES:
+                maximum = int(arg["max"])
+                lines += [
+                    f"    unsigned char {name}[{maximum}];",
+                    f"    unsigned long {prefix}_len_{name} = 0;",
+                    f"    if ({prefix}_get_bytes(req, req_len, &{prefix}_off, {name}, "
+                    f"sizeof({name}), &{prefix}_len_{name}) != OA_RPC_OK) {{",
+                    f"        return {prefix}_dispatch_status(resp, resp_cap, resp_len, OA_RPC_EINVAL);",
+                    "    }",
+                    f"    (void){prefix}_len_{name};",
+                ]
+            else:
+                ctype = _c_type(arg)
+                lines += [
+                    f"    unsigned long {prefix}_raw_{name} = 0;",
+                    f"    if ({prefix}_get_u64(req, req_len, &{prefix}_off, "
+                    f"&{prefix}_raw_{name}) != OA_RPC_OK) {{",
+                    f"        return {prefix}_dispatch_status(resp, resp_cap, resp_len, OA_RPC_EINVAL);",
+                    "    }",
+                    f"    {_decl(ctype, name)} = ({ctype})(long){prefix}_raw_{name};",
+                ]
+        arg_names = ", ".join(a["name"] for a in op.get("args") or [])
+        if kind == "void":
+            lines += [
+                f"    {handler}({arg_names});",
+                f"    unsigned long {prefix}_roff = 0;",
+                f"    if ({prefix}_put_u32(resp, resp_cap, &{prefix}_roff, 0) != OA_RPC_OK) {{",
+                "        return OA_RPC_EMSGSIZE;",
+                "    }",
+                f"    *resp_len = {prefix}_roff;",
+                "    return OA_RPC_OK;",
+            ]
+        elif kind in STRING_TYPES:
+            maximum = int(result["max"])
+            call = arg_names + ", " if arg_names else ""
+            lines += [
+                f"    char {prefix}_out[{maximum + 1}];",
+                f"    long {prefix}_rc = {handler}({call}{prefix}_out, {maximum}UL);",
+                f"    if ({prefix}_rc < 0) {{",
+                f"        return {prefix}_dispatch_status(resp, resp_cap, resp_len, {prefix}_rc);",
+                "    }",
+                f"    if ((unsigned long){prefix}_rc > {maximum}UL) {{",
+                f"        return {prefix}_dispatch_status(resp, resp_cap, resp_len, OA_RPC_EMSGSIZE);",
+                "    }",
+                f"    unsigned long {prefix}_roff = 0;",
+                f"    if ({prefix}_put_u32(resp, resp_cap, &{prefix}_roff, 0) != OA_RPC_OK ||",
+                f"        {prefix}_put_bytes(resp, resp_cap, &{prefix}_roff, {prefix}_out, "
+                f"(unsigned long){prefix}_rc, {maximum}UL) != OA_RPC_OK) {{",
+                "        return OA_RPC_EMSGSIZE;",
+                "    }",
+                f"    *resp_len = {prefix}_roff;",
+                "    return OA_RPC_OK;",
+            ]
+        elif kind in BUFFER_TYPES:
+            maximum = int(result["max"])
+            call = arg_names + ", " if arg_names else ""
+            lines += [
+                f"    unsigned char {prefix}_out[{maximum}];",
+                f"    long {prefix}_rc = {handler}({call}{prefix}_out, {maximum}UL);",
+                f"    if ({prefix}_rc < 0) {{",
+                f"        return {prefix}_dispatch_status(resp, resp_cap, resp_len, {prefix}_rc);",
+                "    }",
+                f"    if ((unsigned long){prefix}_rc > {maximum}UL) {{",
+                f"        return {prefix}_dispatch_status(resp, resp_cap, resp_len, OA_RPC_EMSGSIZE);",
+                "    }",
+                f"    unsigned long {prefix}_roff = 0;",
+                f"    if ({prefix}_put_u32(resp, resp_cap, &{prefix}_roff, 0) != OA_RPC_OK ||",
+                f"        {prefix}_put_bytes(resp, resp_cap, &{prefix}_roff, {prefix}_out, "
+                f"(unsigned long){prefix}_rc, {maximum}UL) != OA_RPC_OK) {{",
+                "        return OA_RPC_EMSGSIZE;",
+                "    }",
+                f"    *resp_len = {prefix}_roff;",
+                "    return OA_RPC_OK;",
+            ]
+        else:
+            lines += [
+                f"    long {prefix}_rc = {handler}({arg_names});",
+                f"    unsigned long {prefix}_roff = 0;",
+                f"    if ({prefix}_put_u32(resp, resp_cap, &{prefix}_roff, 0) != OA_RPC_OK ||",
+                f"        {prefix}_put_u64(resp, resp_cap, &{prefix}_roff, "
+                f"(unsigned long){prefix}_rc) != OA_RPC_OK) {{",
+                "        return OA_RPC_EMSGSIZE;",
+                "    }",
+                f"    *resp_len = {prefix}_roff;",
+                "    return OA_RPC_OK;",
+            ]
+        lines += ["}", ""]
+    lines += [
+        f"static int {prefix}_dispatch(unsigned int op,",
+        "                             const unsigned char *req, unsigned long req_len,",
+        "                             unsigned char *resp, unsigned long resp_cap,",
+        "                             unsigned long *resp_len) {",
+        "    switch (op) {",
+    ]
+    for op in doc["operations"]:
+        lines.append(
+            f"    case {op['op']}: return {prefix}_dispatch_{op['name']}("
+            "req, req_len, resp, resp_cap, resp_len);"
+        )
+    lines += [
+        "    default:",
+        f"        return {prefix}_dispatch_status(resp, resp_cap, resp_len, OA_RPC_ENODEV);",
+        "    }",
+        "}",
+        "",
+        f"#endif /* {guard} */",
+        "",
+    ]
+    return "\n".join(lines)
+
+
 def generate_codec(doc: dict) -> str:
+    if doc.get("binding") == "rpc":
+        return generate_rpc_codec(doc)
     if doc.get("binding") != "ipc":
-        raise BindingError("codec generation requires binding: ipc")
+        raise BindingError("codec generation requires binding: ipc or rpc")
     prefix = _prefix(doc)
     guard = f"OA_{prefix.upper()}_WIRE_GENERATED_H"
     lines = _preamble(doc)
@@ -812,6 +1414,8 @@ def generate_codec(doc: dict) -> str:
 
 def generate_client(doc: dict) -> str:
     binding = doc["binding"]
+    if binding == "rpc":
+        return generate_rpc_client(doc)
     if any("client" in op for op in doc["operations"]):
         return generate_policy_client(doc)
     prefix = _prefix(doc)
@@ -909,8 +1513,10 @@ def generate_client(doc: dict) -> str:
 
 
 def generate_dispatch(doc: dict, source: str = "") -> str:
+    if doc.get("binding") == "rpc":
+        return generate_rpc_dispatch(doc, source)
     if doc.get("binding") != "ipc":
-        raise BindingError("dispatch generation requires binding: ipc")
+        raise BindingError("dispatch generation requires binding: ipc or rpc")
     prefix = _prefix(doc)
     binding_id = doc.get("id") or "binding"
     origin = source or binding_id

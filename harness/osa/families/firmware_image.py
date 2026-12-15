@@ -11,7 +11,7 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
-from .. import builder, spec, util
+from .. import assembly, builder, spec, util
 from ..ext2_image import (
     BLOCK_SIZE as EXT2_BLOCK_SIZE,
     BLOCKS as EXT2_BLOCKS,
@@ -374,6 +374,114 @@ def _c_string(value: object) -> str:
     return f'"{text}"'
 
 
+def _write_assembly_header(path: Path, plan: dict) -> None:
+    domains = list((plan.get("domains") or {}).items())
+    instances = list((plan.get("instances") or {}).values())
+    links = list(plan.get("links") or [])
+    lines = [
+        "/* Generated from AssemblyPlan; do not edit. */",
+        "#ifndef OA_ASSEMBLY_GENERATED_H",
+        "#define OA_ASSEMBLY_GENERATED_H",
+        "",
+        "typedef struct {",
+        "    const char *name;",
+        "    const char *kind;",
+        "    const char *entry;",
+        "} oa_assembly_domain_t;",
+        "",
+        "typedef struct {",
+        "    const char *name;",
+        "    const char *component;",
+        "    const char *domain;",
+        "    const char *implementation;",
+        "    int endpoint;",
+        "    int device_id;",
+        "} oa_assembly_instance_t;",
+        "",
+        "typedef struct {",
+        "    const char *consumer;",
+        "    const char *interface_id;",
+        "    const char *provider;",
+        "    const char *binding;",
+        "    const char *transport;",
+        "    const char *address;",
+        "} oa_assembly_link_t;",
+        "",
+    ]
+    if domains:
+        lines.append("static const oa_assembly_domain_t g_oa_domains[] = {")
+        for name, info in domains:
+            lines.append(
+                "    {"
+                + ", ".join(
+                    [
+                        _c_string(name),
+                        _c_string(info.get("kind")),
+                        _c_string(info.get("entry") or ""),
+                    ]
+                )
+                + "},"
+            )
+        lines.append("};")
+    else:
+        lines.append(
+            "static const oa_assembly_domain_t g_oa_domains[] = {{\"\", \"\", \"\"}};"
+        )
+    lines.append(f"#define OA_ASSEMBLY_DOMAIN_COUNT {len(domains)}")
+    lines.append("")
+    if instances:
+        lines.append("static const oa_assembly_instance_t g_oa_instances[] = {")
+        for info in instances:
+            lines.append(
+                "    {"
+                + ", ".join(
+                    [
+                        _c_string(info.get("name")),
+                        _c_string(info.get("component")),
+                        _c_string(info.get("domain")),
+                        _c_string(info.get("implementation") or ""),
+                        str(int(info.get("endpoint") or 0)),
+                        str(int(info.get("device_id") or 0)),
+                    ]
+                )
+                + "},"
+            )
+        lines.append("};")
+    else:
+        lines.append(
+            "static const oa_assembly_instance_t g_oa_instances[] = "
+            "{{\"\", \"\", \"\", \"\", 0, 0}};"
+        )
+    lines.append(f"#define OA_ASSEMBLY_INSTANCE_COUNT {len(instances)}")
+    lines.append("")
+    if links:
+        lines.append("static const oa_assembly_link_t g_oa_links[] = {")
+        for link in links:
+            lines.append(
+                "    {"
+                + ", ".join(
+                    [
+                        _c_string(link.get("consumer")),
+                        _c_string(link.get("interface")),
+                        _c_string(link.get("provider")),
+                        _c_string(link.get("binding")),
+                        _c_string(link.get("transport") or ""),
+                        _c_string(link.get("address") or ""),
+                    ]
+                )
+                + "},"
+            )
+        lines.append("};")
+    else:
+        lines.append(
+            "static const oa_assembly_link_t g_oa_links[] = "
+            "{{\"\", \"\", \"\", \"\", \"\", \"\"}};"
+        )
+    lines.append(f"#define OA_ASSEMBLY_LINK_COUNT {len(links)}")
+    lines += ["", "#endif /* OA_ASSEMBLY_GENERATED_H */", ""]
+    path.write_text("\n".join(lines), encoding="utf-8")
+
+
 def _write_build_info_header(path: Path, system: dict, platform: dict) -> None:
     meta = system.get("metadata") or {}
     board = platform.get("board") or {}
@@ -570,7 +678,22 @@ def build(
         str(item)
         for item in ((system.get("build") or {}).get("kernel_exclude") or [])
     }
-    for key, info in (plan.get("components") or {}).items():
+    assembly_plan = plan.get("assembly")
+    kernel_components = plan.get("components") or {}
+    if assembly_plan:
+        assembly_domains = assembly_plan.get("domains") or {}
+        assembly_instances = assembly_plan.get("instances") or {}
+        kernel_names = [
+            name
+            for name, instance in assembly_instances.items()
+            if assembly_domains.get(instance.get("domain"), {}).get("kind") == "kernel"
+        ]
+        kernel_components = {
+            name: kernel_components[name]
+            for name in kernel_names
+            if name in kernel_components
+        }
+    for key, info in kernel_components.items():
         component_id = spec.component_id_from_source(info["source"])
         if key in kernel_exclude or component_id in kernel_exclude:
             continue
@@ -642,6 +765,8 @@ def build(
     _write_build_info_header(
         info_header, system, plan.get("platform") or {}
     )
+    if assembly_plan:
+        _write_assembly_header(build_dir / "oa_assembly.generated.h", assembly_plan)
     info_flags = ["-include", str(info_header)]
     image_dir = out_dir / "image"
     image_dir.mkdir(parents=True, exist_ok=True)
@@ -730,15 +855,24 @@ def build(
             lib_objects.append(lib_obj)
     user_includes = _unique(user_includes)
     user_specs: list[dict] = []
+    if assembly_plan:
+        try:
+            providers = assembly.providers(assembly_plan)
+            user_specs = [
+                _resolve_user_app(root, entry, providers, arch)
+                for entry in assembly.user_apps(assembly_plan)
+            ]
+        except Exception as exc:
+            return _error(str(exc))
     raw_apps = build_cfg.get("user_apps")
-    if raw_apps:
+    if not assembly_plan and raw_apps:
         try:
             providers = _resolve_providers(root, system)
             user_specs = [_resolve_user_app(root, entry, providers, arch)
                           for entry in raw_apps]
         except Exception as exc:
             return _error(str(exc))
-    else:
+    elif not user_specs and not (assembly_plan and assembly_plan.get("source") == "declared"):
         if build_cfg.get("user_app"):
             user_specs.append(
                 {"id": "hello", "source": build_cfg["user_app"], "embed": False}

@@ -1,0 +1,32 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-15
+#
+# RPC binding fixture: scalar and string request/response over the loopback
+# transport.  See harness/tests/test_bindings.py for the round-trip test.
+apiVersion: osa/v0
+kind: Binding
+id: ping.rpc
+interface: ping.v1
+binding: rpc
+language: c
+toolchain: c
+endpoint: 1
+prefix: ping_rpc
+include: [rpc.h]
+policy:
+  wire_header: ping_rpc_wire.generated.h
+operations:
+  - name: ping
+    op: 1
+    handler: ping_impl
+    args:
+      - { name: value, type: i32, c_type: int }
+    result: { type: i32 }
+  - name: echo
+    op: 2
+    handler: echo_impl
+    args:
+      - { name: text, type: string, max: 32 }
+    result: { type: string, max: 32 }

@@ -13,7 +13,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from .. import builder, spec, util
+from .. import assembly, builder, spec, util
 from .firmware_image import _write_build_info_header
 from .stub import not_implemented
 
@@ -308,7 +308,23 @@ def build(
 
     build_cfg = dict(family.get("build") or {})
     build_cfg.update(system.get("build") or {})
-    user_apps = build_cfg.get("user_apps") or []
+    assembly_plan = plan.get("assembly")
+    user_apps = []
+    if assembly_plan:
+        try:
+            user_apps = assembly.user_apps(assembly_plan)
+        except Exception as exc:
+            return {
+                "ok": False,
+                "built": 0,
+                "skipped": 0,
+                "errors": [str(exc)],
+                "manifest": {},
+                "manifest_path": None,
+                "image_dir": None,
+            }
+    if not user_apps:
+        user_apps = build_cfg.get("user_apps") or []
     user_backend = spec.resolve_user_backend(family)
     cflags = list(CFLAGS)
     info_dir = out_dir / "build"
