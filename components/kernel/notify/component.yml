@@ -1,0 +1,27 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-15
+
+apiVersion: osa/v0
+kind: Component
+id: notify
+role: kernel
+version: 0.1.0
+status: experimental
+description: "异步 notification 对象：bitset 信号、阻塞等待、多等待者和 cap 授权；通过 notify.v1 提供。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: [notify.v1]
+requires: [process.v1, cap.v1]
+
+architectures: [arm64]
+
+implementations:
+  default:
+    source: src/notify.c
+    description: notification 对象与等待队列

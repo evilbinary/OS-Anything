@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: Apache-2.0
  * Date: 2026-12-12
  *
- * Synchronous endpoint IPC.  This component owns the endpoint table, message
- * copies, endpoint capabilities and blocking/wakeup decisions.  It is
+ * Microkernel endpoint IPC.  This component owns the endpoint table, message
+ * queues, endpoint capabilities and blocking/wakeup decisions.  It is
  * replaceable through ipc.v1; the privileged kernel only dispatches syscalls.
  */
 
@@ -17,19 +17,27 @@
 #include "syscall.h"
 #include "usercopy.h"
 
+#define OA_IPC_QUEUE 4
+
+typedef struct {
+    oa_ipc_msg_t msg;
+    int sender;
+    unsigned long sender_va;
+    int oneway;
+} ipc_msg_t;
+
 typedef struct {
     int used;
     int owner;
-    int has_msg;
-    int sender;
-    unsigned long sender_va;
-    oa_ipc_msg_t msg;
+    ipc_msg_t queue[OA_IPC_QUEUE];
+    int head;
+    int tail;
+    int count;
     int recv_wait;
     unsigned long recv_va;
     int reply_pending;
     int reply_to;
     unsigned long reply_va;
-    int oneway;
 } ipc_endpoint_t;
 
 static ipc_endpoint_t g_endpoints[OA_IPC_MAX_ENDPOINTS];
@@ -56,14 +64,38 @@ static void wake_task(int pid) {
     }
 }
 
+static void endpoint_clear(ipc_endpoint_t *endpoint) {
+    memset(endpoint, 0, sizeof(*endpoint));
+}
+
+static int endpoint_push(ipc_endpoint_t *endpoint, const oa_ipc_msg_t *msg,
+                         int sender, unsigned long sender_va, int oneway) {
+    if (endpoint->count >= OA_IPC_QUEUE) {
+        return OA_IPC_EAGAIN;
+    }
+    ipc_msg_t *entry = &endpoint->queue[endpoint->tail];
+    entry->msg = *msg;
+    entry->sender = oneway ? 0 : sender;
+    entry->sender_va = oneway ? 0 : sender_va;
+    entry->oneway = oneway;
+    endpoint->tail = (endpoint->tail + 1) % OA_IPC_QUEUE;
+    endpoint->count++;
+    return 0;
+}
+
+static int endpoint_pop(ipc_endpoint_t *endpoint, ipc_msg_t *out) {
+    if (endpoint->count <= 0) {
+        return OA_IPC_EAGAIN;
+    }
+    *out = endpoint->queue[endpoint->head];
+    endpoint->head = (endpoint->head + 1) % OA_IPC_QUEUE;
+    endpoint->count--;
+    return 0;
+}
+
 int ipc_init(void) {
     for (int i = 0; i < OA_IPC_MAX_ENDPOINTS; i++) {
-        g_endpoints[i].used = 0;
-        g_endpoints[i].owner = 0;
-        g_endpoints[i].has_msg = 0;
-        g_endpoints[i].recv_wait = 0;
-        g_endpoints[i].reply_pending = 0;
-        g_endpoints[i].oneway = 0;
+        endpoint_clear(&g_endpoints[i]);
     }
     return 0;
 }
@@ -72,10 +104,10 @@ int ipc_create(unsigned int ep, int owner) {
     if (ep == 0 || ep >= OA_IPC_MAX_ENDPOINTS || owner <= 0) {
         return OA_IPC_EINVAL;
     }
-    g_endpoints[ep].used = 1;
-    g_endpoints[ep].owner = owner;
-    g_endpoints[ep].has_msg = 0;
-    g_endpoints[ep].oneway = 0;
+    ipc_endpoint_t *endpoint = &g_endpoints[ep];
+    endpoint_clear(endpoint);
+    endpoint->used = 1;
+    endpoint->owner = owner;
     return 0;
 }
 
@@ -150,10 +182,26 @@ static void fail_waiter(int pid, int code) {
 int ipc_release(int pid) {
     for (int ep = 1; ep < OA_IPC_MAX_ENDPOINTS; ep++) {
         ipc_endpoint_t *endpoint = &g_endpoints[ep];
-        if (endpoint->sender == pid) {
-            endpoint->has_msg = 0;
-            endpoint->sender = 0;
-            endpoint->sender_va = 0;
+        if (!endpoint->used) {
+            continue;
+        }
+        if (endpoint->count > 0) {
+            ipc_msg_t kept[OA_IPC_QUEUE];
+            int kept_count = 0;
+            for (int i = 0; i < endpoint->count; i++) {
+                ipc_msg_t entry =
+                    endpoint->queue[(endpoint->head + i) % OA_IPC_QUEUE];
+                if (!entry.oneway && entry.sender == pid) {
+                    continue;
+                }
+                kept[kept_count++] = entry;
+            }
+            endpoint->head = 0;
+            endpoint->tail = kept_count % OA_IPC_QUEUE;
+            endpoint->count = kept_count;
+            for (int i = 0; i < kept_count; i++) {
+                endpoint->queue[i] = kept[i];
+            }
         }
         if (endpoint->reply_to == pid) {
             endpoint->reply_pending = 0;
@@ -164,27 +212,21 @@ int ipc_release(int pid) {
             endpoint->recv_wait = 0;
             endpoint->recv_va = 0;
         }
-        if (!endpoint->used || endpoint->owner != pid) {
+        if (endpoint->owner != pid) {
             continue;
         }
-        if (endpoint->has_msg && endpoint->sender > 0) {
-            fail_waiter(endpoint->sender, OA_IPC_EPIPE);
+        for (int i = 0; i < endpoint->count; i++) {
+            ipc_msg_t *entry =
+                &endpoint->queue[(endpoint->head + i) % OA_IPC_QUEUE];
+            if (!entry->oneway && entry->sender > 0) {
+                fail_waiter(entry->sender, OA_IPC_EPIPE);
+            }
         }
         if (endpoint->reply_pending && endpoint->reply_to > 0) {
             fail_waiter(endpoint->reply_to, OA_IPC_EPIPE);
         }
-        endpoint->used = 0;
-        endpoint->owner = 0;
-        endpoint->has_msg = 0;
-        endpoint->sender = 0;
-        endpoint->sender_va = 0;
-        endpoint->recv_wait = 0;
-        endpoint->recv_va = 0;
-        endpoint->reply_pending = 0;
-        endpoint->reply_to = 0;
-        endpoint->reply_va = 0;
+        endpoint_clear(endpoint);
     }
-
     return cap_release(pid);
 }
 
@@ -212,7 +254,32 @@ static long block_current(void) {
     return 0;
 }
 
-long ipc_call(long ep, long msg_ptr) {
+/* Copy the queue head to a blocked receiver and wake it. */
+static void deliver_waiter(ipc_endpoint_t *endpoint) {
+    int receiver = endpoint->recv_wait;
+    unsigned long recv_va = endpoint->recv_va;
+    ipc_msg_t entry;
+    if (receiver <= 0 || endpoint_pop(endpoint, &entry) != 0) {
+        return;
+    }
+    oa_aspace_t current = aspace_current();
+    if (aspace_switch(process_aspace(receiver)) == 0) {
+        copy_to_user((void *)recv_va, &entry.msg, sizeof(entry.msg));
+        aspace_switch(current);
+    }
+    endpoint->recv_wait = 0;
+    endpoint->recv_va = 0;
+    if (entry.oneway) {
+        endpoint->reply_pending = 0;
+    } else {
+        endpoint->reply_pending = 1;
+        endpoint->reply_to = entry.sender;
+        endpoint->reply_va = entry.sender_va;
+    }
+    wake_task(receiver);
+}
+
+static long ipc_send_common(long ep, long msg_ptr, int oneway) {
     int pid = process_current();
     unsigned int ep_index = (unsigned int)ep;
     if (ep_index == 0 || ep_index >= OA_IPC_MAX_ENDPOINTS) {
@@ -237,104 +304,41 @@ long ipc_call(long ep, long msg_ptr) {
         (!process_is_runnable(owner) && !process_is_blocked(owner))) {
         return OA_IPC_EPIPE;
     }
-    if (endpoint->has_msg) {
+    if (endpoint->count >= OA_IPC_QUEUE) {
         return OA_IPC_EAGAIN;
     }
-
     msg.from = pid;
     msg.code = 0;
     msg.rights = rights;
     msg.reserved = token;
-    endpoint->msg = msg;
-    endpoint->has_msg = 1;
-    endpoint->sender = pid;
-    endpoint->sender_va = (unsigned long)msg_ptr;
-    endpoint->oneway = 0;
-
+    int rc = endpoint_push(endpoint, &msg, pid, (unsigned long)msg_ptr,
+                           oneway);
+    if (rc != 0) {
+        return rc;
+    }
     if (endpoint->recv_wait > 0) {
-        int receiver = endpoint->recv_wait;
-        unsigned long recv_va = endpoint->recv_va;
-        oa_aspace_t current = aspace_current();
-        if (aspace_switch(process_aspace(receiver)) == 0) {
-            copy_to_user((void *)recv_va, &endpoint->msg,
-                         sizeof(endpoint->msg));
-            aspace_switch(current);
-        }
-        endpoint->recv_wait = 0;
-        endpoint->has_msg = 0;
-        endpoint->reply_pending = 1;
-        endpoint->reply_to = pid;
-        endpoint->reply_va = (unsigned long)msg_ptr;
-        wake_task(receiver);
+        deliver_waiter(endpoint);
     } else {
         process_raise_event(owner, OA_IPC_EVENT);
     }
+    return 0;
+}
 
+long ipc_call(long ep, long msg_ptr) {
+    long rc = ipc_send_common(ep, msg_ptr, 0);
+    if (rc != 0) {
+        return rc;
+    }
     return block_current();
 }
 
 /* One-way asynchronous send: queue the message and wake the endpoint owner
  * via OA_IPC_EVENT instead of blocking the sender for a reply. */
 long ipc_send(long ep, long msg_ptr) {
-    int pid = process_current();
-    unsigned int ep_index = (unsigned int)ep;
-    if (ep_index == 0 || ep_index >= OA_IPC_MAX_ENDPOINTS) {
-        return OA_IPC_EINVAL;
-    }
-    oa_ipc_msg_t msg;
-    if (copy_from_user(&msg, (const void *)msg_ptr, sizeof(msg)) != 0) {
-        return OA_IPC_EINVAL;
-    }
-    unsigned int token = msg.reserved;
-    unsigned int rights = 0;
-    if (cap_lookup(pid, OA_CAP_OBJ_ENDPOINT, ep_index, token,
-                    &rights) != 0) {
-        return OA_IPC_EINVAL;
-    }
-    ipc_endpoint_t *endpoint = &g_endpoints[ep_index];
-    if (!endpoint->used) {
-        return OA_IPC_EPIPE;
-    }
-    int owner = endpoint->owner;
-    if (owner <= 0 ||
-        (!process_is_runnable(owner) && !process_is_blocked(owner))) {
-        return OA_IPC_EPIPE;
-    }
-    if (endpoint->has_msg) {
-        return OA_IPC_EAGAIN;
-    }
-
-    msg.from = pid;
-    msg.code = 0;
-    msg.rights = rights;
-    msg.reserved = token;
-    endpoint->msg = msg;
-    endpoint->has_msg = 1;
-    endpoint->sender = 0;
-    endpoint->sender_va = 0;
-
-    if (endpoint->recv_wait > 0) {
-        int receiver = endpoint->recv_wait;
-        unsigned long recv_va = endpoint->recv_va;
-        oa_aspace_t current = aspace_current();
-        if (aspace_switch(process_aspace(receiver)) == 0) {
-            copy_to_user((void *)recv_va, &endpoint->msg,
-                         sizeof(endpoint->msg));
-            aspace_switch(current);
-        }
-        endpoint->recv_wait = 0;
-        endpoint->has_msg = 0;
-        endpoint->reply_pending = 0;
-        endpoint->oneway = 0;
-        wake_task(receiver);
-    } else {
-        endpoint->oneway = 1;
-        process_raise_event(owner, OA_IPC_EVENT);
-    }
-    return 0;
+    return ipc_send_common(ep, msg_ptr, 1);
 }
 
-long ipc_recv(long ep, long msg_ptr) {
+static long ipc_recv_common(long ep, long msg_ptr, int block) {
     int pid = process_current();
     if (!cap_has(pid, OA_CAP_OBJ_ENDPOINT, (unsigned int)ep)) {
         return OA_IPC_EINVAL;
@@ -346,60 +350,39 @@ long ipc_recv(long ep, long msg_ptr) {
     if (!user_range_ok((const void *)msg_ptr, sizeof(oa_ipc_msg_t))) {
         return OA_IPC_EINVAL;
     }
-
-    if (endpoint->has_msg) {
-        if (copy_to_user((void *)msg_ptr, &endpoint->msg,
+    if (endpoint->count > 0) {
+        ipc_msg_t entry;
+        if (endpoint_pop(endpoint, &entry) != 0) {
+            return OA_IPC_EAGAIN;
+        }
+        if (copy_to_user((void *)msg_ptr, &entry.msg,
                          sizeof(oa_ipc_msg_t)) != 0) {
             return OA_IPC_EINVAL;
         }
-        endpoint->has_msg = 0;
-        if (endpoint->oneway) {
-            endpoint->oneway = 0;
+        if (entry.oneway) {
             endpoint->reply_pending = 0;
         } else {
             endpoint->reply_pending = 1;
-            endpoint->reply_to = endpoint->sender;
-            endpoint->reply_va = endpoint->sender_va;
+            endpoint->reply_to = entry.sender;
+            endpoint->reply_va = entry.sender_va;
         }
         process_take_events(pid, OA_IPC_EVENT);
         return 0;
     }
-
+    if (!block) {
+        return OA_IPC_EAGAIN;
+    }
     endpoint->recv_wait = pid;
     endpoint->recv_va = (unsigned long)msg_ptr;
     return block_current();
 }
 
+long ipc_recv(long ep, long msg_ptr) {
+    return ipc_recv_common(ep, msg_ptr, 1);
+}
+
 long ipc_try_recv(long ep, long msg_ptr) {
-    int pid = process_current();
-    if (!cap_has(pid, OA_CAP_OBJ_ENDPOINT, (unsigned int)ep)) {
-        return OA_IPC_EINVAL;
-    }
-    ipc_endpoint_t *endpoint = &g_endpoints[(unsigned int)ep];
-    if (!endpoint->used || endpoint->owner != pid) {
-        return OA_IPC_EINVAL;
-    }
-    if (!user_range_ok((const void *)msg_ptr, sizeof(oa_ipc_msg_t))) {
-        return OA_IPC_EINVAL;
-    }
-    if (!endpoint->has_msg) {
-        return OA_IPC_EAGAIN;
-    }
-    if (copy_to_user((void *)msg_ptr, &endpoint->msg,
-                     sizeof(oa_ipc_msg_t)) != 0) {
-        return OA_IPC_EINVAL;
-    }
-    endpoint->has_msg = 0;
-    if (endpoint->oneway) {
-        endpoint->oneway = 0;
-        endpoint->reply_pending = 0;
-    } else {
-        endpoint->reply_pending = 1;
-        endpoint->reply_to = endpoint->sender;
-        endpoint->reply_va = endpoint->sender_va;
-    }
-    process_take_events(pid, OA_IPC_EVENT);
-    return 0;
+    return ipc_recv_common(ep, msg_ptr, 0);
 }
 
 long ipc_reply(long msg_ptr) {

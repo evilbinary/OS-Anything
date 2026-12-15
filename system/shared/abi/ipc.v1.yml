@@ -55,7 +55,7 @@ methods:
     side_effects: external
     invariants:
       - 调用方必须持有该端点的 send 能力或有效 cap token
-      - 端点已有未取走消息时返回 OA_EAGAIN
+      - 端点消息队列满（当前 4 槽）时返回 OA_EAGAIN
       - 不设置 reply_pending；接收方的 reply 是 no-op
   - name: oa_ipc_reply
     summary: 回复最近一次 recv 的调用方；内核把回复拷贝回调用方缓冲区。

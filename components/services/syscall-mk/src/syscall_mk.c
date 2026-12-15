@@ -14,6 +14,7 @@
 #include "exception.h"
 #include "ipc.h"
 #include "irq.h"
+#include "notify.h"
 #include "cap.h"
 #include "pmm.h"
 #include "process.h"
@@ -352,6 +353,7 @@ void *mk_exit_current(int code) {
     if (pid > 0) {
         ipc_release(pid);
         irq_release(pid);
+        notify_release(pid);
         shm_release(pid);
         process_exit(pid, code);
     }
@@ -638,6 +640,80 @@ static long sys_platform_irq(long role, long a1, long a2, long a3, long a4,
     return rc == 0 ? (long)irq : rc;
 }
 
+static long sys_notify_create(long rights, long a1, long a2, long a3,
+                              long a4, long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    return notify_create(process_current(), (unsigned int)rights);
+}
+
+static long sys_notify_grant(long target, long id, long rights, long a3,
+                             long a4, long a5) {
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    return notify_grant(process_current(), (int)target, id,
+                        (unsigned int)rights);
+}
+
+static long sys_notify_signal(long id, long bits, long a2, long a3,
+                              long a4, long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    return notify_signal(process_current(), id, (unsigned long)bits);
+}
+
+static long sys_notify_wait(long id, long mask, long a2, long a3, long a4,
+                            long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = process_current();
+    long ret = notify_wait_try(pid, id, (unsigned long)mask);
+    if (ret != -11) {
+        return ret;
+    }
+    int rc = notify_wait_register(pid, id, (unsigned long)mask);
+    if (rc != 0) {
+        return rc;
+    }
+    process_block(pid, 0);
+    int next = oa_kernel_pick_next(pid);
+    if (next > 0) {
+        process_set_current(next);
+        aspace_switch(process_aspace(next));
+        syscall_set_switch_frame(process_frame(next));
+        return 0;
+    }
+    oa_kernel_idle();
+}
+
+static long sys_notify_revoke(long id, long a1, long a2, long a3, long a4,
+                              long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    return notify_revoke(process_current(), id);
+}
+
+static long sys_notify_destroy(long id, long a1, long a2, long a3, long a4,
+                               long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    return notify_destroy(process_current(), id);
+}
+
 static long sys_getcpu(long a0, long a1, long a2, long a3, long a4, long a5) {
     (void)a0;
     (void)a1;
@@ -874,6 +950,12 @@ int mk_syscall_init(int console_pid, int clock_pid) {
         syscall_register(MK_SYS_IRQ_ATTACH_ROLE, sys_irq_attach_role) != 0 ||
         syscall_register(MK_SYS_IRQ_DETACH_ROLE, sys_irq_detach_role) != 0 ||
         syscall_register(MK_SYS_IRQ_REVOKE_ROLE, sys_irq_revoke_role) != 0 ||
+        syscall_register(MK_SYS_NOTIFY_CREATE, sys_notify_create) != 0 ||
+        syscall_register(MK_SYS_NOTIFY_GRANT, sys_notify_grant) != 0 ||
+        syscall_register(MK_SYS_NOTIFY_SIGNAL, sys_notify_signal) != 0 ||
+        syscall_register(MK_SYS_NOTIFY_WAIT, sys_notify_wait) != 0 ||
+        syscall_register(MK_SYS_NOTIFY_REVOKE, sys_notify_revoke) != 0 ||
+        syscall_register(MK_SYS_NOTIFY_DESTROY, sys_notify_destroy) != 0 ||
         syscall_register(MK_SYS_SHM_CREATE, sys_shm_create) != 0 ||
         syscall_register(MK_SYS_SHM_GRANT, sys_shm_grant) != 0 ||
         syscall_register(MK_SYS_SHM_MAP, sys_shm_map) != 0 ||

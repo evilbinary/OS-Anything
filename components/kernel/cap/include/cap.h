@@ -15,6 +15,7 @@
 #define OA_CAP_OBJ_IRQ 2U
 #define OA_CAP_OBJ_SHM 3U
 #define OA_CAP_OBJ_DEVICE 4U
+#define OA_CAP_OBJ_NOTIFY 5U
 #define OA_CAP_MAX 128
 
 typedef struct oa_cap {

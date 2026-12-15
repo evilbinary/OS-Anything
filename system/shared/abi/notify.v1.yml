@@ -1,0 +1,111 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-15
+
+apiVersion: osa/v0
+kind: Interface
+id: notify.v1
+version: 1.0.0
+status: draft
+summary: 异步 notification 对象：bitset 信号、阻塞等待、多等待者和 cap 授权；等待者通过事件位集合唤醒。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+types:
+  notify_rights:
+    kind: enum
+    values: [signal, wait]
+
+methods:
+  - name: notify_init
+    summary: 清空 notification 对象和等待者表。
+    inputs: []
+    output: void
+    side_effects: none
+
+  - name: notify_set_wake_hook
+    summary: 设置唤醒等待者时的调度/IPI hook。
+    inputs:
+      - { name: fn, type: "void (*)(int)" }
+    output: void
+    side_effects: none
+
+  - name: notify_create
+    summary: 创建 notification 对象并给创建者发放基础 cap；返回对象 id。
+    inputs:
+      - { name: pid, type: i32 }
+      - { name: rights, type: u32 }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_ENOMEM]
+
+  - name: notify_grant
+    summary: 把 notification cap 委托给目标进程；rights 不能超过调用者已有 rights。
+    inputs:
+      - { name: pid, type: i32 }
+      - { name: target, type: i32 }
+      - { name: id, type: i64 }
+      - { name: rights, type: u32 }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_EPERM]
+
+  - name: notify_signal
+    summary: 设置 notification bits；按等待者 mask 分配 ready bits 并唤醒等待者。
+    inputs:
+      - { name: pid, type: i32 }
+      - { name: id, type: i64 }
+      - { name: bits, type: "unsigned long" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_EPERM]
+
+  - name: notify_wait_try
+    summary: 非阻塞尝试取等待位；没有位返回 OA_EAGAIN，否则返回取到的 bits。
+    inputs:
+      - { name: pid, type: i32 }
+      - { name: id, type: i64 }
+      - { name: mask, type: "unsigned long" }
+    output: i64
+    side_effects: none
+    errors: [OA_EINVAL, OA_EPERM, OA_EAGAIN]
+
+  - name: notify_wait_register
+    summary: 注册等待者 mask；调用方随后阻塞，signal 时把 ready bits 写入其返回帧。
+    inputs:
+      - { name: pid, type: i32 }
+      - { name: id, type: i64 }
+      - { name: mask, type: "unsigned long" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_EPERM, OA_ENOMEM]
+
+  - name: notify_revoke
+    summary: 撤销对象所有 cap 并唤醒等待者返回 EPIPE；仅 owner 可调用。
+    inputs:
+      - { name: pid, type: i32 }
+      - { name: id, type: i64 }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_EPERM]
+
+  - name: notify_destroy
+    summary: 撤销 cap、唤醒等待者并销毁 notification 对象；仅 owner 可调用。
+    inputs:
+      - { name: pid, type: i32 }
+      - { name: id, type: i64 }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_EPERM]
+
+  - name: notify_release
+    summary: 进程退出时清理其等待者和拥有的 notification 对象。
+    inputs:
+      - { name: pid, type: i32 }
+    output: void
+    side_effects: none
+
+compatibility:
+  abi: function-call
+  languages: [c]

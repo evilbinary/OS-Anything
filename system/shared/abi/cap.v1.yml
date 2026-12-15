@@ -15,7 +15,7 @@ license: Apache-2.0
 types:
   cap_kind:
     kind: enum
-    values: [endpoint, irq, shm, device]
+    values: [endpoint, irq, shm, device, notify]
   cap_entry:
     kind: struct
     fields:

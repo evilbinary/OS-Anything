@@ -27,6 +27,7 @@ requires:
   - mmu.v1
   - aspace.v1
   - cap.v1
+  - notify.v1
   - loader.v1
   - process.v1
   - sched.v1

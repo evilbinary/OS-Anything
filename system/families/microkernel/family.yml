@@ -28,6 +28,7 @@ interfaces:
   process: process.v1
   sched: sched.v1
   cap: cap.v1
+  notify: notify.v1
   runtime: runtime.v1
   syscall: syscall.v1
   mk-syscall: mk.syscall.v1

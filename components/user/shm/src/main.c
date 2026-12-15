@@ -14,17 +14,13 @@
 #define SHM_PEER 0x50454552UL
 #define SHM_PAGE2 0x50414732UL
 
-static int wait_peer(volatile unsigned long *page) {
-    for (int i = 0; i < 200000; i++) {
-        if (page[1] == SHM_PEER && page[512] == SHM_PAGE2) {
-            return 0;
-        }
-        mk_yield();
-    }
-    return -1;
-}
-
 int main(void) {
+    long nid = mk_notify_create(MK_NOTIFY_RIGHT_SIGNAL | MK_NOTIFY_RIGHT_WAIT);
+    if (nid <= 0) {
+        mk_console_puts("[shm] notify create failed\n");
+        mk_exit(1);
+        return 1;
+    }
     long id = mk_shm_create(SHM_PAGES * 4096, MK_SHM_READ | MK_SHM_WRITE);
     if (id <= 0) {
         mk_console_puts("[shm] create failed\n");
@@ -48,6 +44,7 @@ int main(void) {
         mk_console_puts("[shm] spawn failed\n");
         (void)mk_shm_unmap(id, SHM_VA);
         (void)mk_shm_destroy(id);
+        (void)mk_notify_destroy(nid);
         mk_exit(1);
         return 1;
     }
@@ -55,17 +52,32 @@ int main(void) {
         mk_console_puts("[shm] grant failed\n");
         (void)mk_shm_unmap(id, SHM_VA);
         (void)mk_shm_destroy(id);
+        (void)mk_notify_destroy(nid);
+        mk_exit(1);
+        return 1;
+    }
+    if (mk_notify_grant((int)pid, nid, MK_NOTIFY_RIGHT_SIGNAL) < 0) {
+        mk_console_puts("[shm] notify grant failed\n");
+        (void)mk_shm_unmap(id, SHM_VA);
+        (void)mk_shm_destroy(id);
+        (void)mk_notify_destroy(nid);
         mk_exit(1);
         return 1;
     }
 
-    if (wait_peer(page) != 0) {
-        mk_console_puts("[shm] peer timeout\n");
+    long bits = mk_notify_wait(nid, 1UL);
+    if (bits != 1L) {
+        mk_console_puts("[shm] notify failed\n");
     } else {
+        mk_console_puts("[shm] notify ok\n");
+    }
+    if (page[1] == SHM_PEER && page[512] == SHM_PAGE2) {
         mk_console_puts("[shm] peer ok cpu=");
         mk_print_u(page[2]);
         mk_console_puts("\n");
         mk_console_puts("[shm] page2 ok\n");
+    } else {
+        mk_console_puts("[shm] peer bad\n");
     }
 
     long rc = mk_shm_revoke(id);
@@ -75,6 +87,7 @@ int main(void) {
     mk_console_puts(rc < 0 ? "[shm] remap denied\n"
                            : "[shm] remap allowed\n");
     (void)mk_shm_destroy(id);
+    (void)mk_notify_destroy(nid);
     mk_exit(0);
     return 0;
 }

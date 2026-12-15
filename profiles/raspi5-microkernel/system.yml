@@ -170,11 +170,13 @@ verify:
     - "ok"
     - "oa> spawn shm"
     - "[shell] spawn /bin/shm pid="
+    - "[shm] notify ok"
     - "[shm] peer ok cpu="
     - "[shm] page2 ok"
     - "[shm] revoke ok"
     - "[shm] remap denied"
     - "[shm-peer] async notify"
+    - "[shm-peer] async queued"
 
 components:
   kernel: microkernel@0.1.0
@@ -191,6 +193,7 @@ components:
   sched: sched@0.1.0
   cap: cap@0.1.0
   iface: iface@0.1.0
+  notify: notify@0.1.0
   runtimecore: runtime-core@0.1.0
   runtimekernel: runtime-kernel@0.1.0
   syscall: syscall@0.1.0

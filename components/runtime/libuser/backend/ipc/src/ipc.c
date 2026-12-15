@@ -134,6 +134,31 @@ long mk_platform_irq(unsigned int role) {
     return mk_syscall6(MK_SYS_PLATFORM_IRQ, (long)role, 0, 0, 0, 0, 0);
 }
 
+long mk_notify_create(unsigned int rights) {
+    return mk_syscall6(MK_SYS_NOTIFY_CREATE, (long)rights, 0, 0, 0, 0, 0);
+}
+
+long mk_notify_grant(int target_pid, long id, unsigned int rights) {
+    return mk_syscall6(MK_SYS_NOTIFY_GRANT, (long)target_pid, id,
+                       (long)rights, 0, 0, 0);
+}
+
+long mk_notify_signal(long id, unsigned long bits) {
+    return mk_syscall6(MK_SYS_NOTIFY_SIGNAL, id, (long)bits, 0, 0, 0, 0);
+}
+
+long mk_notify_wait(long id, unsigned long mask) {
+    return mk_syscall6(MK_SYS_NOTIFY_WAIT, id, (long)mask, 0, 0, 0, 0);
+}
+
+long mk_notify_revoke(long id) {
+    return mk_syscall6(MK_SYS_NOTIFY_REVOKE, id, 0, 0, 0, 0, 0);
+}
+
+long mk_notify_destroy(long id) {
+    return mk_syscall6(MK_SYS_NOTIFY_DESTROY, id, 0, 0, 0, 0, 0);
+}
+
 long mk_shm_create(unsigned long size, unsigned int rights) {
     return mk_syscall6(MK_SYS_SHM_CREATE, (long)size, (long)rights,
                        0, 0, 0, 0);

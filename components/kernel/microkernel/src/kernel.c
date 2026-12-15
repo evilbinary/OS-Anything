@@ -16,6 +16,7 @@
 #include "ipc.h"
 #include "irq.h"
 #include "cap.h"
+#include "notify.h"
 #include "serial.h"
 #include "exception.h"
 #include "irq.h"
@@ -462,6 +463,7 @@ int task_kill(int pid) {
         }
         ipc_release(pid);
         irq_release(pid);
+        notify_release(pid);
         shm_release(pid);
         if (process_mark_kill(pid) != 0) {
             return -22;
@@ -472,6 +474,7 @@ int task_kill(int pid) {
     oa_aspace_t space = process_aspace(pid);
     ipc_release(pid);
     irq_release(pid);
+    notify_release(pid);
     shm_release(pid);
     process_exit(pid, -9);
     if (space) {
@@ -539,6 +542,8 @@ void kernel_main(const oa_boot_info_t *boot) {
         cpu_halt();
     }
     cap_table_init();
+    notify_init();
+    notify_set_wake_hook(oa_kernel_wake);
     ipc_init();
     ipc_set_idle_hook(oa_kernel_idle);
     ipc_set_wake_hook(oa_kernel_wake);
