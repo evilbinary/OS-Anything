@@ -42,6 +42,7 @@ verify:
     - "[oa] mmc capacity="
     - "[oa] mmc read ok"
     - "[oa] net rp1-gem mac "
+    - "[oa] rtc bcm2836 "
     - "[oa] microkernel: ipc ready, entering user mode"
     - "[console] microkernel console online"
 
@@ -88,6 +89,7 @@ assembly:
     ext2: ext2@0.1.0
     block: sdhci-bcm2712@0.1.0
     net: rp1-gem@0.1.0
+    rtc: rtc-bcm2836@0.1.0
     service-core:
       component: service-core@0.1.0
       domain: service

@@ -50,3 +50,6 @@ devices:
   - match: dt:raspberrypi,rp1-gem
     driver: rp1-gem
     note: "RP1 Cadence GEM 以太网（DTB raspberrypi,rp1-gem；GEM 0x1f00100000，RP1 clocks 0x1f00018000，BCM54213 MDIO PHY，64 位 DMA 轮询）"
+  - match: dt:raspberrypi,rpi-rtc
+    driver: rtc-bcm2836
+    note: "BCM2836 风格软件 RTC（DTB raspberrypi,rpi-rtc 为固件 mailbox 节点；驱动由单调 tick 换算日历时间，参照 YiYiYa rtc/bcm2836.c）"

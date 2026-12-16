@@ -1,0 +1,57 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-17
+
+apiVersion: osa/v0
+kind: Interface
+id: rtc.v1
+version: 1.0.0
+status: draft
+summary: 实时时钟设备统一接口。读取年月日时分秒，提供单调系统 tick 换算日历时间的软件 RTC 实现。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+types:
+  rtc_time_t:
+    kind: struct
+    fields:
+      - { name: second, type: u32 }
+      - { name: minute, type: u32 }
+      - { name: hour, type: u32 }
+      - { name: day, type: u32 }
+      - { name: month, type: u32 }
+      - { name: year, type: u32 }
+
+methods:
+  - name: rtc_init
+    summary: 初始化 RTC 驱动；重复调用是幂等的。
+    inputs: []
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL]
+
+  - name: rtc_get_time
+    summary: 读取当前 RTC 时间到 out。软件 RTC 由单调系统 tick 换算自 Unix 纪元（1970-01-01），month 为 1..12。
+    inputs:
+      - { name: out, type: "rtc_time_t*" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_ENODEV]
+    invariants:
+      - out 非空
+      - 返回 0 时字段为合法公历日期时间
+
+  - name: rtc_set_time
+    summary: 设置 RTC 时间；tick 派生的软件 RTC 不支持调整基准，当前实现接受参数但不修改硬件。
+    inputs:
+      - { name: time, type: "const rtc_time_t*" }
+    output: i32
+    side_effects: reversible
+    errors: [OA_EINVAL]
+    invariants:
+      - time 非空
+
+compatibility:
+  abi: function-call
+  languages: [c]

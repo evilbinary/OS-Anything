@@ -16,6 +16,7 @@
 #include "pcie.h"
 #include "block.h"
 #include "net.h"
+#include "rtc.h"
 #include "cpu.h"
 
 #define BCM2712_RP1_BASE 0x1F00000000UL
@@ -28,6 +29,21 @@ static void board_put_hex_byte(unsigned int value) {
     static const char hex[] = "0123456789abcdef";
     serial_putc(hex[(value >> 4) & 0x0fU]);
     serial_putc(hex[value & 0x0fU]);
+}
+
+static void board_put_dec_pad(unsigned int value, int width) {
+    char buf[12];
+    int n = 0;
+    do {
+        buf[n++] = (char)('0' + value % 10U);
+        value /= 10U;
+    } while (value != 0);
+    while (n < width) {
+        buf[n++] = '0';
+    }
+    while (n > 0) {
+        serial_putc(buf[--n]);
+    }
 }
 
 /* Pi5 secondary cores start with MMU/cache off and do not snoop the primary's
@@ -147,5 +163,31 @@ int oa_board_init(void) {
     serial_putu(duplex);
     serial_putc('\n');
     net_close(net);
+
+    /* BCM2836-style tick-derived software RTC.  The timer component is
+     * initialized after board bring-up, so this early probe reports the
+     * epoch date; later rtc_get_time() calls advance with system ticks. */
+    if (rtc_init() != 0) {
+        serial_puts("[oa] rtc bcm2836 not ready\n");
+        return 0;
+    }
+    rtc_time_t rtc_time;
+    if (rtc_get_time(&rtc_time) != 0) {
+        serial_puts("[oa] rtc bcm2836 time failed\n");
+        return 0;
+    }
+    serial_puts("[oa] rtc bcm2836 ");
+    board_put_dec_pad(rtc_time.year, 4);
+    serial_putc('-');
+    board_put_dec_pad(rtc_time.month, 2);
+    serial_putc('-');
+    board_put_dec_pad(rtc_time.day, 2);
+    serial_putc(' ');
+    board_put_dec_pad(rtc_time.hour, 2);
+    serial_putc(':');
+    board_put_dec_pad(rtc_time.minute, 2);
+    serial_putc(':');
+    board_put_dec_pad(rtc_time.second, 2);
+    serial_putc('\n');
     return 0;
 }
