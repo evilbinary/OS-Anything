@@ -39,6 +39,7 @@ from .stub import not_implemented
 USER_CFLAGS = [
     "-DVIRTIO_MMIO_BASE=0x48600000UL",
     "-DOA_BLOCK_OPS_ONLY",
+    "-DOA_USER_MODE",
 ]
 
 CFLAGS = [

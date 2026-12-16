@@ -30,7 +30,24 @@ static unsigned long g_uart_base = UART0_BASE_DEFAULT;
 static unsigned long g_uart_clock;
 static volatile unsigned int g_uart_lock;
 
+static int uart_lock_usable(void) {
+#if defined(OA_USER_MODE)
+    /* EL0 user apps always run with MMU and D-cache enabled. */
+    return 1;
+#else
+    /* AArch64 exclusive monitors do not work while stage 1 is off/caches are
+     * off (Device-nGnRnE).  Pi5 firmware hands control to the kernel with
+     * MMU disabled, and the first serial_puts() happens before mmu_enable(). */
+    unsigned long sctlr;
+    __asm__ volatile("mrs %0, sctlr_el1" : "=r"(sctlr));
+    return (sctlr & 1UL) != 0 && (sctlr & 4UL) != 0;
+#endif
+}
+
 static void uart_lock(void) {
+    if (!uart_lock_usable()) {
+        return;
+    }
     unsigned int tmp;
     unsigned int one = 1;
     __asm__ volatile(
@@ -45,6 +62,9 @@ static void uart_lock(void) {
 }
 
 static void uart_unlock(void) {
+    if (!uart_lock_usable()) {
+        return;
+    }
     __asm__ volatile("stlr %w0, [%1]" :: "r"(0u), "r"(&g_uart_lock)
                      : "memory");
 }

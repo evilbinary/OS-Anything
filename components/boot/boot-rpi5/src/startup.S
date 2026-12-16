@@ -24,8 +24,18 @@ _start:
     b el1_entry
 
 drop_from_el3:
+    mov x0, #0
+    msr cptr_el3, x0
+    /* CPTR_EL2 does not exist if EL2 is not implemented. */
+    mrs x0, id_aa64pfr0_el1
+    ubfx x0, x0, #8, #4
+    cbz x0, 1f
+    mov x0, #0
+    msr cptr_el2, x0
+1:
     mov x0, #(1 << 10)
     msr scr_el3, x0
+    isb
     mov x0, #0x3C5
     msr spsr_el3, x0
     adr x0, el1_entry
@@ -34,9 +44,41 @@ drop_from_el3:
     eret
 
 drop_from_el2:
+    mov x0, #0
+    msr cptr_el2, x0
+    msr hcr_el2, xzr
     mov x0, #(1 << 31)
     msr hcr_el2, x0
-    msr cptr_el2, xzr
+    isb
+
+    /* Firmware may leave EL1 MMU/caches configured; run EL1 with them off
+     * until mmu_init() builds the kernel page tables. */
+    mov x0, #0x0800
+    movk x0, #0x30d0, lsl #16
+    msr sctlr_el1, x0
+    isb
+
+    /* If the firmware entered EL2 with translation/caches on, clean the
+     * loaded kernel image to PoC and clear EL2 M+C before dropping.  Keeping
+     * EL2 caches on would hide the image behind a non-listening mapping. */
+    mrs x0, sctlr_el2
+    tbnz x0, #0, 2f
+    tbz x0, #2, 3f
+2:
+    ldr x2, =_start
+    ldr x3, =__kernel_end
+2:
+    dc civac, x2
+    add x2, x2, #64
+    cmp x2, x3
+    b.lo 2b
+    dsb sy
+    mrs x0, sctlr_el2
+    bic x0, x0, #1
+    bic x0, x0, #(1 << 2)
+    msr sctlr_el2, x0
+    isb
+3:
     mov x0, #0x3C5
     msr spsr_el2, x0
     adr x0, el1_entry
@@ -56,18 +98,6 @@ el1_entry:
     mov x0, #0x0800
     movk x0, #0x30d0, lsl #16
     msr sctlr_el1, x0
-    isb
-
-    ldr x0, =_start
-    ldr x1, =__kernel_end
-1:
-    cmp x0, x1
-    b.hs 2f
-    dc civac, x0
-    add x0, x0, #64
-    b 1b
-2:
-    dsb sy
     isb
 
     ldr x0, =__bss_start

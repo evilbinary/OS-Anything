@@ -60,6 +60,9 @@ unsigned long long cpu_counter_freq(void) {
 
 unsigned long long cpu_counter_read(void) {
     unsigned long long count;
-    __asm__ volatile("mrs %0, cntpct_el0" : "=r"(count));
+    /* Use the virtual counter: EL1 physical-counter access can trap to EL2
+     * depending on firmware CNTHCTL_EL2, while CNTVCT_EL0 is the portable
+     * EL1 counter source (and shares CNTFRQ on bare metal). */
+    __asm__ volatile("mrs %0, cntvct_el0" : "=r"(count));
     return count;
 }
