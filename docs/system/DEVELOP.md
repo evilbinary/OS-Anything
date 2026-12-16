@@ -168,7 +168,7 @@ operations: [...]
   `binding` 类型段（`direct` / `ipc` / `syscall` / `rpc`）。
 - 通用 `bindings.py`/语言后端读取 `(Interface YAML, Binding YAML, AssemblyPlan)`
   生成 consumer 调用实现、provider 适配、dispatch 和路由配置。
-- **不要为单个设备写独立生成器**（如 `blockgen.py`、`wlangen.py`）或把设备名
+- **不要为单个设备写独立生成器**或把设备名
   特判写进 harness 核心；新增 `wlan.v1` 只需补 `wlan.v1.yml`、`wlan.ipc.yml`
   和实现组件。
 - `osa validate` / `osa run --all` 的检查器会验证 binding schema、命名、

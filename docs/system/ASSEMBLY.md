@@ -431,7 +431,7 @@ links:
 3. 同一个公开接口在 direct/IPC/kernel/sim/rpc 下必须保持相同的 handle/name/错误语义；语义差异（阻塞、生命周期、资源释放）必须写进接口契约。
 4. 硬件资源只授予资源 owner 所在 domain；其他 domain 只拿 endpoint/SHM/IRQ/device cap 等受限能力；`remote` domain 永远不拿本地硬件资源。
 5. 具体实现（如 `virtio-blk`）只遵守 Interface 标准并在 component manifest 声明 `provides` / `requires`；binding/代码生成专属元数据不得写进 component manifest。
-6. 每种 Interface + binding 类型由 `system/shared/bindings/<interface-base>.<binding>[.<variant>].yml` 规范描述，生成器读取 Interface 标准 + Binding 规范 + AssemblyPlan，由语言后端统一生成 binding 调用实现；禁止为单个设备类维护独立 Python 生成器（如 `blockgen.py` / `wlangen.py`）。详见 [`BINDING.md`](BINDING.md)。
+6. 每种 Interface + binding 类型由 `system/shared/bindings/<interface-base>.<binding>[.<variant>].yml` 规范描述，生成器读取 Interface 标准 + Binding 规范 + AssemblyPlan，由语言后端统一生成 binding 调用实现；禁止为单个设备类维护独立 Python 生成器。详见 [`BINDING.md`](BINDING.md)。
 
 ### 4.4 通用拓扑：不需要为每种设备写一个模式
 

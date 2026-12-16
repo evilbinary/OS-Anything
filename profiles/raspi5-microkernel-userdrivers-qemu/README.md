@@ -1,4 +1,4 @@
-# raspi5-microkernel-userdrivers
+# raspi5-microkernel-userdrivers-qemu
 
 在 `raspi5-qemu` 平台上运行的用户态驱动变体：内核和 `raspi5-microkernel`
 相同，但 `virtio-blk` 从 VFS 进程里拆出来，变成独立的 EL0 `block` 服务。
@@ -17,7 +17,7 @@ raspi5-microkernel-userdrivers
     ├─ system/vfs
     ├─ services/vfs / oafs / fat32 / ext2
     └─ runtime/libuser/backend/ipc/src/block.c   # block.v1 IPC 客户端（weak）
-          │ blockgen 生成 endpoint 8 / device_id 0
+          │ binding_plan/codegen_c 生成 endpoint 8 / device_id 0
           ▼
   block ELF
     ├─ system/block          # EL0 进程入口：按生成 endpoint recv/reply
@@ -53,8 +53,8 @@ assembly:
 ```
 
 `vfs` 到 `blk` 是跨进程 link，自动派生为 IPC binding；`block` 到
-`blocksvc` 同域，为 direct binding。`blockgen` 从 AssemblyPlan 生成
-每进程设备表、服务设备表，并为 VFS 授予 endpoint 8 的 cap。只属于
+`blocksvc` 同域，为 direct binding。通用 C binding 后端从 AssemblyPlan
+生成每进程设备表、服务设备表，并为 VFS 授予 endpoint 8 的 cap。只属于
 EL0 的组件放在 process domain，不再需要 `build.kernel_exclude`；
 内核通过嵌入的 ELF 镜像启动 `vfs` 和 `block` 进程。
 

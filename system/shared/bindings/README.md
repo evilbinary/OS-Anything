@@ -17,10 +17,10 @@ this directory describes how a binding reaches an implementation.
   standard. Binding specs + language backends generate the binding call
   implementation (C/Rust/...) from `(Interface YAML, Binding YAML,
   AssemblyPlan)`.
-- Do not add per-device Python generators (`blockgen.py`, `wlangen.py`, ...)
-  or binding/codegen metadata fields to component manifests. The checker
-  validates binding schema, naming, interface references, and binding
-  operation definitions via `osa validate` and `osa run --all`.
+- Do not add per-device Python generators or binding/codegen metadata fields
+  to component manifests. The checker validates binding schema, naming,
+  interface references, and binding operation definitions via `osa validate`
+  and `osa run --all`.
 
 Current scope:
 

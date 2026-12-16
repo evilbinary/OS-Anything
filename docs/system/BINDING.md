@@ -51,7 +51,7 @@ Binding 规范 YAML
   2. Interface 标准校验（方法/类型/错误的一致性）；
   3. 按 `language` / `toolchain` 选择的语言后端，从同一组 `(Interface YAML, Binding YAML)` 生成该语言 binding 调用实现、provider 适配、server dispatch 和路由配置。
 - C 是当前已实现的语言后端；Rust 等语言以后增加自己的通用语言后端，而不是为每个设备复制一份 C/Python 生成器。
-- **禁止**为单个接口/设备增加独立生成器（例如 `blockgen.py`、`wlangen.py`）或在 harness 核心写死某个接口的 symbol/类型/路由特例。现有过渡实现必须按本规范迁移删除。
+- **禁止**为单个接口/设备增加独立生成器，或在 harness 核心写死某个接口的 symbol/类型/路由特例；历史过渡生成器已移除，新接口统一复用通用 binding 规划与语言后端。
 - 接口专属的运行时语义（如 handle 表、session 生命周期、错误映射）放在对应接口/binding 的可复用运行时库或 Binding 规范 policy 中，不放进通用装配核心。
 
 ## 2. 当前仓库对应关系
