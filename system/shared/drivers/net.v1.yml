@@ -83,6 +83,18 @@ methods:
     invariants:
       - buf 至少有 len 字节
 
+  - name: net_info
+    summary: 读取设备诊断信息到 info（最多 count 个 u32）：mid、dcfg1、dcfg6、clk_eth_ctrl、phy_addr、phy_id、have_phy、last_bmsr、last_stat19、link_up、speed、duplex。返回写入个数。
+    inputs:
+      - { name: dev, type: net_id }
+      - { name: info, type: "u32*" }
+      - { name: count, type: u32 }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_ENODEV]
+    invariants:
+      - info 至少有 count 个 32 位元素
+
   - name: net_stats
     summary: 读取 32 位统计计数到 stats，最多 count 个；顺序为 rx_frames、rx_errors、tx_frames、tx_errors、tx_busy。返回写入个数。
     inputs:

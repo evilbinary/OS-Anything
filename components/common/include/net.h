@@ -20,6 +20,7 @@ int net_open(const char *name);
 int net_close(int dev);
 int net_mac(int dev, unsigned char *buf);
 int net_link(int dev, unsigned int *speed_mbps, unsigned int *duplex);
+int net_info(int dev, unsigned int *info, unsigned int count);
 int net_read(int dev, unsigned char *buf, unsigned int len);
 int net_write(int dev, const unsigned char *buf, unsigned int len);
 int net_stats(int dev, unsigned int *stats, unsigned int count);

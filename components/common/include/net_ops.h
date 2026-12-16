@@ -20,6 +20,7 @@ typedef struct oa_net_ops {
                 unsigned int *duplex);
     int (*read)(int instance, unsigned char *buf, unsigned int len);
     int (*write)(int instance, const unsigned char *buf, unsigned int len);
+    int (*info)(int instance, unsigned int *info, unsigned int count);
     int (*stats)(int instance, unsigned int *stats, unsigned int count);
 } oa_net_ops_t;
 

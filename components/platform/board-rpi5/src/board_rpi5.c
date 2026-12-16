@@ -162,6 +162,27 @@ int oa_board_init(void) {
     serial_puts(" duplex ");
     serial_putu(duplex);
     serial_putc('\n');
+    unsigned int netinfo[12];
+    int netinfo_count = net_info(net, netinfo, 12);
+    if (netinfo_count >= 9) {
+        serial_puts("[oa] net rp1-gem mid 0x");
+        serial_puthex(netinfo[0]);
+        serial_puts(" phy ");
+        serial_putu(netinfo[6]);
+        serial_puts(" addr ");
+        if (netinfo[6]) {
+            serial_putu(netinfo[4]);
+        } else {
+            serial_putc('-');
+        }
+        serial_puts(" id 0x");
+        serial_puthex(netinfo[5]);
+        serial_puts(" bmsr 0x");
+        serial_puthex(netinfo[7]);
+        serial_puts(" stat19 0x");
+        serial_puthex(netinfo[8]);
+        serial_putc('\n');
+    }
     net_close(net);
 
     /* BCM2836-style tick-derived software RTC.  The timer component is

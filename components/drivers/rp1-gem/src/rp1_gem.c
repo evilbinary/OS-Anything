@@ -138,6 +138,12 @@ typedef struct {
     u32 tx_frames;
     u32 tx_errors;
     u32 tx_busy;
+    u32 mid;
+    u32 dcfg1;
+    u32 dcfg6;
+    u32 clk_eth;
+    u32 last_bmsr;
+    u32 last_stat19;
 } gem_state_t;
 
 static gem_state_t g_gem;
@@ -266,6 +272,7 @@ static int gem_phy_find(void) {
         if (gem_mdio_read(i, MII_BMSR, &bmsr) != 0) {
             continue;
         }
+        g_gem.last_bmsr = bmsr;
         if (bmsr == 0 || bmsr == 0xffffU || bmsr == 0xdeadU) {
             continue;
         }
@@ -296,7 +303,9 @@ static void gem_phy_poll(void) {
         return;
     }
     /* Read twice to clear latched link status bits. */
-    gem_mdio_read(g_gem.phy, MII_BMSR, &bmsr);
+    if (gem_mdio_read(g_gem.phy, MII_BMSR, &bmsr) == 0) {
+        g_gem.last_bmsr = bmsr;
+    }
     if (bmsr == 0xffffU || bmsr == 0xdeadU ||
         (bmsr & BMSR_LSTATUS) == 0) {
         g_gem.link_up = 0;
@@ -305,7 +314,9 @@ static void gem_phy_poll(void) {
     } else {
         /* BCM54213 negotiation result is in auxiliary status 0x19 bits
          * [10:8], not in BMCR; with autonegotiation BMCR speed bits stay 0. */
-        gem_mdio_read(g_gem.phy, 0x19, &stat);
+        if (gem_mdio_read(g_gem.phy, 0x19, &stat) == 0) {
+            g_gem.last_stat19 = stat;
+        }
         g_gem.link_up = 1;
         switch ((stat >> 8) & 7U) {
         case 7:
@@ -462,6 +473,10 @@ static int gem_hw_init(void) {
 
     id = gem_read(GEM_MID);
     u32 dcfg6 = gem_read(GEM_DCFG6);
+    g_gem.mid = id;
+    g_gem.dcfg1 = gem_read(GEM_DCFG1);
+    g_gem.dcfg6 = dcfg6;
+    g_gem.clk_eth = clk_read(CLK_ETH_CTRL);
     if (id == 0 || id == 0xffffffffU || id == 0xdeaddeadU) {
         return -2;
     }
@@ -502,7 +517,7 @@ static int gem_hw_init(void) {
         gem_mdio_write(g_gem.phy, MII_CTRL1000,
                        ADVERTISE_1000FULL | ADVERTISE_1000HALF);
         gem_mdio_write(g_gem.phy, MII_BMCR, BMCR_ANENABLE | BMCR_ANRESTART);
-        for (u32 i = 0; i < 40; i++) {
+        for (u32 i = 0; i < 150; i++) {
             gem_phy_poll();
             if (g_gem.link_up) {
                 break;
@@ -680,6 +695,31 @@ static int gem_link_instance(int instance, unsigned int *speed_mbps,
     return g_gem.link_up ? 1 : 0;
 }
 
+static int gem_info_instance(int instance, unsigned int *info,
+                             unsigned int count) {
+    if (instance != 0 || !g_gem.ready || (!info && count != 0)) {
+        return -22;
+    }
+    unsigned int values[12];
+    values[0] = g_gem.mid;
+    values[1] = g_gem.dcfg1;
+    values[2] = g_gem.dcfg6;
+    values[3] = g_gem.clk_eth;
+    values[4] = g_gem.have_phy ? g_gem.phy : 0xffffffffU;
+    values[5] = g_gem.phy_id;
+    values[6] = g_gem.have_phy;
+    values[7] = g_gem.last_bmsr;
+    values[8] = g_gem.last_stat19;
+    values[9] = g_gem.link_up;
+    values[10] = g_gem.speed;
+    values[11] = g_gem.duplex;
+    u32 n = count < 12U ? count : 12U;
+    for (u32 i = 0; i < n; i++) {
+        info[i] = values[i];
+    }
+    return (int)n;
+}
+
 static int gem_stats_instance(int instance, unsigned int *stats,
                               unsigned int count) {
     if (instance != 0 || !g_gem.ready || (!stats && count != 0)) {
@@ -704,6 +744,7 @@ const oa_net_ops_t rp1_gem_ops = {
     .link = gem_link_instance,
     .read = gem_read_instance,
     .write = gem_write_instance,
+    .info = gem_info_instance,
     .stats = gem_stats_instance,
 };
 
@@ -753,6 +794,10 @@ int net_read(int dev, unsigned char *buf, unsigned int len) {
 
 int net_write(int dev, const unsigned char *buf, unsigned int len) {
     return net_handle_valid(dev) ? rp1_gem_ops.write(0, buf, len) : -22;
+}
+
+int net_info(int dev, unsigned int *info, unsigned int count) {
+    return net_handle_valid(dev) ? rp1_gem_ops.info(0, info, count) : -22;
 }
 
 int net_stats(int dev, unsigned int *stats, unsigned int count) {
