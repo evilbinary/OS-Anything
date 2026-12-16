@@ -9,6 +9,7 @@
  */
 
 #include "process.h"
+#include "aspace.h"
 #include "cpu.h"
 #include "exception.h"
 #include "pmm.h"
@@ -379,6 +380,9 @@ int process_info(oa_pid_t pid, oa_process_info_t *info) {
     info->state = p->state;
     info->cpu = p->cpu >= 0 ? p->cpu : p->last_cpu;
     info->exit_code = p->exit_code;
+    info->mem_bytes = p->aspace
+                          ? aspace_memory_bytes((oa_aspace_t)p->aspace)
+                          : 0;
     strncpy(info->name, p->name, OA_PROCESS_NAME_MAX - 1);
     info->name[OA_PROCESS_NAME_MAX - 1] = 0;
     return 0;

@@ -215,6 +215,17 @@ methods:
       - 回收 ASID 供后续地址空间复用
     errors: [OA_EINVAL, OA_EBUSY]
 
+  - name: aspace_memory_bytes
+    summary: 统计地址空间当前常驻的用户内存字节数（代码/栈/数据/mmap 映射页，不含设备 MMIO 和页表）。
+    inputs:
+      - { name: space, type: aspace }
+    output: "unsigned long"
+    side_effects: none
+    invariants:
+      - 仅统计 present 且使用普通内存属性的页
+      - 共享页和 COW 页按本地址空间已驻留计数
+      - 无效地址空间返回 0
+
   - name: aspace_current
     summary: 返回当前地址空间。
     inputs: []

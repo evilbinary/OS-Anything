@@ -43,6 +43,7 @@ typedef struct oa_aspace_impl {
     unsigned char mmap_bitmap[OA_MMAP_PAGES / 8];
     unsigned char mmap_prot[OA_MMAP_PAGES];
     unsigned char mmap_shared[OA_MMAP_PAGES];
+    unsigned long resident_pages;
     unsigned int code_ro;
     unsigned int cow;
     unsigned int mmap_cow;
@@ -151,6 +152,31 @@ static unsigned long page_flags(unsigned char prot) {
         flags |= OA_UXN | OA_PXN;
     }
     return flags;
+}
+
+static int memory_page_entry(unsigned long entry) {
+    return (entry & 1UL) != 0 && (entry & (7UL << 2)) != 0;
+}
+
+static unsigned long aspace_count_resident(const oa_aspace_impl_t *target) {
+    unsigned long pages = 0;
+    unsigned long *tables[4] = {
+        (unsigned long *)target->code_l3_pa,
+        (unsigned long *)target->stack_l3_pa,
+        (unsigned long *)target->data_l3_pa,
+        (unsigned long *)target->mmap_l3_pa,
+    };
+    for (int t = 0; t < 4; t++) {
+        if (!tables[t]) {
+            continue;
+        }
+        for (int i = 0; i < 512; i++) {
+            if (memory_page_entry(tables[t][i])) {
+                pages++;
+            }
+        }
+    }
+    return pages;
 }
 
 static void share_region(unsigned long *src, unsigned long *dst,
@@ -282,6 +308,7 @@ oa_aspace_t aspace_create(void) {
     memset(space->mmap_bitmap, 0, sizeof(space->mmap_bitmap));
     memset(space->mmap_prot, 0, sizeof(space->mmap_prot));
     memset(space->mmap_shared, 0, sizeof(space->mmap_shared));
+    space->resident_pages = 1;
     space->code_ro = 0;
     space->cow = 0;
     space->mmap_cow = 0;
@@ -335,6 +362,7 @@ oa_aspace_t aspace_clone(oa_aspace_t space) {
     memcpy(dst->mmap_prot, src->mmap_prot, sizeof(src->mmap_prot));
     memcpy(dst->mmap_shared, src->mmap_shared, sizeof(src->mmap_shared));
 
+    dst->resident_pages = aspace_count_resident(dst);
     src->code_ro = 1;
     dst->code_ro = 1;
     src->cow |= OA_COW_STACK | OA_COW_DATA;
@@ -386,6 +414,7 @@ int aspace_handle_fault(oa_aspace_t space, unsigned long va) {
         memset(fresh, 0, 4096);
         l3[page_index] = (unsigned long)fresh
                        | OA_PAGE_KERNEL_RW | OA_UXN | OA_PXN;
+        target->resident_pages++;
         aspace_tlb_flush_asid(target->asid);
         return 0;
     }
@@ -423,6 +452,7 @@ int aspace_handle_fault(oa_aspace_t space, unsigned long va) {
             unsigned long filled = g_fill(target, va);
             if (filled) {
                 l3[page_index] = filled | map_flags;
+                target->resident_pages++;
                 aspace_tlb_flush_asid(target->asid);
                 return 0;
             }
@@ -433,6 +463,7 @@ int aspace_handle_fault(oa_aspace_t space, unsigned long va) {
         }
         memset(fresh, 0, 4096);
         l3[page_index] = (unsigned long)fresh | map_flags;
+        target->resident_pages++;
         aspace_tlb_flush_asid(target->asid);
         return 0;
     }
@@ -451,12 +482,16 @@ int aspace_handle_fault(oa_aspace_t space, unsigned long va) {
     }
 
     unsigned long old = entry & 0x0000FFFFFFFFF000UL;
+    int old_counted = memory_page_entry(entry);
     void *fresh = aspace_alloc_page((unsigned long)target, va, 1);
     if (!fresh) {
         return -12;
     }
     memcpy(fresh, (void *)old, 4096);
     l3[page_index] = (unsigned long)fresh | map_flags;
+    if (!old_counted) {
+        target->resident_pages++;
+    }
     aspace_tlb_flush_asid(target->asid);
     aspace_release_page(old);
     return 0;
@@ -578,6 +613,7 @@ int aspace_map(oa_aspace_t space, unsigned long va, unsigned long pa,
     for (unsigned long offset = 0; offset < size; offset += 4096) {
         unsigned long index = (va + offset - OA_MMAP_BASE) / 4096;
         unsigned long entry = l3[index];
+        int old_counted = memory_page_entry(entry);
         if ((entry & 1UL) != 0) {
             unsigned long old = entry & 0x0000FFFFFFFFF000UL;
             if (!target->mmap_shared[index]) {
@@ -588,6 +624,9 @@ int aspace_map(oa_aspace_t space, unsigned long va, unsigned long pa,
         target->mmap_prot[index] = OA_PROT_READ | OA_PROT_WRITE;
         target->mmap_shared[index] = 0;
         l3[index] = (pa + offset) | OA_PAGE_USER | OA_UXN | OA_PXN;
+        if (!old_counted) {
+            target->resident_pages++;
+        }
     }
     aspace_tlb_flush_asid(target->asid);
     return 0;
@@ -619,6 +658,7 @@ int aspace_map_shared(oa_aspace_t space, unsigned long va, unsigned long pa,
         target->mmap_prot[index] = (unsigned char)prot;
         target->mmap_shared[index] = 1;
         l3[index] = (pa + offset) | page_flags((unsigned char)prot);
+        target->resident_pages++;
     }
     aspace_tlb_flush_asid(target->asid);
     return 0;
@@ -671,6 +711,9 @@ int aspace_unmap(oa_aspace_t space, unsigned long va, unsigned long size) {
             if (!target->mmap_shared[index]) {
                 aspace_release_page(old);
             }
+            if (memory_page_entry(entry) && target->resident_pages > 0) {
+                target->resident_pages--;
+            }
         }
         mmap_clear(target, index);
         target->mmap_prot[index] = 0;
@@ -708,6 +751,9 @@ int aspace_unmap_page(oa_aspace_t space, unsigned long va) {
         if (base == OA_MMAP_BASE && target->mmap_shared[index]) {
             return 0;
         }
+        if (memory_page_entry(l3[index]) && target->resident_pages > 0) {
+            target->resident_pages--;
+        }
         l3[index] = 0;
         aspace_tlb_flush_asid(target->asid);
     }
@@ -741,6 +787,14 @@ unsigned long aspace_translate(oa_aspace_t space, unsigned long va) {
         return 0;
     }
     return (entry & 0x0000FFFFFFFFF000UL) | (va & 0xFFFUL);
+}
+
+unsigned long aspace_memory_bytes(oa_aspace_t space) {
+    oa_aspace_impl_t *target = (oa_aspace_impl_t *)space;
+    if (!target || !target->used) {
+        return 0;
+    }
+    return target->resident_pages * 4096UL;
 }
 
 int aspace_switch(oa_aspace_t space) {
@@ -808,6 +862,7 @@ int aspace_destroy(oa_aspace_t space) {
     if (*link == target) {
         *link = target->next;
     }
+    target->resident_pages = 0;
     target->used = 0;
     target->next = g_free_spaces;
     g_free_spaces = target;

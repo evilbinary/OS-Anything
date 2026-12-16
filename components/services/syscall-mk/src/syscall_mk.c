@@ -434,7 +434,7 @@ static int append_int_pad(char *buf, int pos, int max, long value, int width) {
         tmp[n++] = digits[--d];
     }
     int written = 0;
-    for (int i = 0; i < n && written < width && pos < max; i++) {
+    for (int i = 0; i < n && pos < max; i++) {
         buf[pos++] = tmp[i];
         written++;
     }
@@ -443,6 +443,53 @@ static int append_int_pad(char *buf, int pos, int max, long value, int width) {
         written++;
     }
     return pos;
+}
+
+static int append_mem_pad(char *buf, int pos, int max, unsigned long bytes,
+                          int width) {
+    char tmp[24];
+    int n = 0;
+    if (bytes >= 1024UL * 1024UL) {
+        unsigned long long mb10 =
+            ((unsigned long long)bytes * 10ULL + 512ULL * 1024ULL) /
+            (1024ULL * 1024ULL);
+        unsigned long whole = (unsigned long)(mb10 / 10ULL);
+        unsigned int frac = (unsigned int)(mb10 % 10ULL);
+        char digits[20];
+        int d = 0;
+        if (whole == 0) {
+            digits[d++] = '0';
+        }
+        while (whole > 0) {
+            digits[d++] = (char)('0' + (whole % 10UL));
+            whole /= 10UL;
+        }
+        while (d > 0 && n < (int)sizeof(tmp) - 4) {
+            tmp[n++] = digits[--d];
+        }
+        if (frac != 0) {
+            tmp[n++] = '.';
+            tmp[n++] = (char)('0' + frac);
+        }
+        tmp[n++] = 'M';
+    } else {
+        unsigned long kb = (bytes + 1023UL) / 1024UL;
+        char digits[20];
+        int d = 0;
+        if (kb == 0) {
+            digits[d++] = '0';
+        }
+        while (kb > 0) {
+            digits[d++] = (char)('0' + (kb % 10UL));
+            kb /= 10UL;
+        }
+        while (d > 0 && n < (int)sizeof(tmp) - 2) {
+            tmp[n++] = digits[--d];
+        }
+        tmp[n++] = 'K';
+    }
+    tmp[n] = 0;
+    return append_pad(buf, pos, max, tmp, width);
 }
 
 static const char *process_state_name(int state) {
@@ -480,6 +527,7 @@ static long sys_task_info(long ptr, long len, long a2, long a3, long a4,
     pos = append_pad(out, pos, max, "STATE", 10);
     pos = append_pad(out, pos, max, "CPU", 4);
     pos = append_pad(out, pos, max, "LEVEL", 6);
+    pos = append_pad(out, pos, max, "MEM", 8);
     pos = append_str(out, pos, max, "EXIT\n");
     for (oa_pid_t pid = process_first(); pid > 0; pid = process_next(pid)) {
         oa_process_info_t info;
@@ -499,6 +547,7 @@ static long sys_task_info(long ptr, long len, long a2, long a3, long a4,
         pos = append_pad(out, pos, max,
                          info.level == OA_PROCESS_LEVEL_USER ? "user" : "kernel",
                          6);
+        pos = append_mem_pad(out, pos, max, info.mem_bytes, 8);
         pos = append_int_pad(out, pos, max, (long)info.exit_code, 0);
         pos = append_str(out, pos, max, "\n");
     }

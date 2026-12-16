@@ -96,12 +96,12 @@ out/raspi5-microkernel/0.1.0/qemu/image/run-qemu.sh
 [shell] echo: microkernel shell
 [shell] ticks: 16
 [shell] ps:
-PID  PPID NAME      STATE     CPU LEVEL EXIT
-1    0    console   blocked   0   user  0
-2    0    clock     blocked   0   user  0
-4    0    vfs       blocked   0   user  0
-6    0    service   blocked   0   user  0
-7    0    shell     runnable  0   user  0
+PID  PPID NAME      STATE     CPU LEVEL MEM     EXIT
+7    0    shell     runnable  1   user  308K    0
+5    0    vfs       blocked   0   user  280K    0
+4    0    clock     blocked   0   user  44K     0
+3    0    console   blocked   0   user  48K     0
+2    0    service   blocked   0   user  48K     0
 [shell] ready
 oa> services
 [shell] services:

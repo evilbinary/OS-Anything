@@ -69,7 +69,7 @@ verify:
     - "[shell] services online"
     - "[shell] microkernel shell"
     - "[shell] ps:"
-    - "PID  PPID NAME      STATE     CPU LEVEL EXIT"
+    - "PID  PPID NAME      STATE     CPU LEVEL MEM     EXIT"
     - "block     "
     - "block2    "
     - "[shell] ready"

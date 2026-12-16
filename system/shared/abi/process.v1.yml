@@ -21,8 +21,11 @@ types:
     fields:
       - { name: pid, type: pid }
       - { name: parent, type: pid }
+      - { name: level, type: i32 }
       - { name: state, type: i32 }
+      - { name: cpu, type: i32 }
       - { name: exit_code, type: i32 }
+      - { name: mem_bytes, type: "unsigned long" }
       - { name: name, type: "char[16]" }
 
 methods:

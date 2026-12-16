@@ -22,6 +22,7 @@ typedef struct {
     int state;
     int cpu;
     int exit_code;
+    unsigned long mem_bytes;
     char name[OA_PROCESS_NAME_MAX];
 } oa_process_info_t;
 
