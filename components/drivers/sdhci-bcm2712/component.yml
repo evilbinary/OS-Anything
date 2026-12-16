@@ -30,6 +30,7 @@ matches:
   - "mmio:0x1000fff000"
 resources:
   mmio: true
+  mmio_size: 0x1000
   irq: 0
   dma: false
 

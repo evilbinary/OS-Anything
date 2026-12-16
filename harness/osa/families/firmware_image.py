@@ -597,10 +597,18 @@ def _write_kernel_apps_header(
             endpoint = int(info.get("endpoint") or 0)
             boot_uart = 1 if info.get("boot_uart") else 0
             if info.get("needs_mmio"):
+                mmio_pa = int(info.get("mmio_pa") or 0)
+                mmio_size = int(info.get("mmio_size") or 0)
+                if mmio_pa <= 0:
+                    mmio_pa = 0x0A000000
+                    if mmio_size <= 0:
+                        mmio_size = 0x4000
+                elif mmio_size <= 0:
+                    mmio_size = 0x1000
                 mmio = (
-                    "0x0A000000UL",
+                    f"0x{mmio_pa:08X}UL",
                     "0x48600000UL",
-                    "0x4000UL",
+                    f"0x{mmio_size:X}UL",
                 )
             else:
                 mmio = ("0", "0", "0")

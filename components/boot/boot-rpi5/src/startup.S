@@ -95,6 +95,12 @@ el1_entry:
     msr cpacr_el1, x0
     isb
 
+    /* Allow EL0 drivers (VFS/SDHCI polling) to read CNTFRQ_EL0 and
+     * CNTVCT_EL0: CNTKCTL_EL1.EL0PCTEN | EL0VCTEN. */
+    mov x0, #3
+    msr cntkctl_el1, x0
+    isb
+
     mov x0, #0x0800
     movk x0, #0x30d0, lsl #16
     msr sctlr_el1, x0

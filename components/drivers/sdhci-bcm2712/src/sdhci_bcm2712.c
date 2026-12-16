@@ -16,20 +16,21 @@
  * Ported from YiYiYa's duck/modules/mmc/bcm2836.c BCM2712 path.  The
  * controller is driven in polling PIO mode with one 512-byte sector per
  * CMD17/CMD24 transfer.  Kernel builds export sdhci_bcm2712_ops and the
- * strong block.v1 integer-handle wrappers; EL0 builds only carry the ops
- * table (the generic direct-binding mapping currently covers QEMU's virtio
- * window, not Pi5 MMIO), so the EL0 init returns no device instead of
- * faulting on 0x1000fff000.
+ * strong block.v1 integer-handle wrappers.  EL0 builds use the same ops with
+ * the controller page mapped at 0x48600000 (aspace_map_device); the strong
+ * wrappers are omitted so libuser's generated direct-binding table owns the
+ * block.v1 handles.
  */
 
 #include "block_ops.h"
 
-#ifndef OA_BLOCK_OPS_ONLY
-
-#include "cpu.h"
-
+#if defined(OA_USER_MODE)
+/* Kernel maps the SDHCI host+cfg page into the EL0 VFS address space. */
+#define MMC_BASE 0x48600000UL
+#else
 #define MMC_BASE 0x1000FFF000UL
-#define MMC_CFG_BASE ((MMC_BASE & ~0xfffUL) + 0x400UL)
+#endif
+#define MMC_CFG_BASE (MMC_BASE + 0x400UL)
 
 /* SDHCI register offsets (BCM2835_EMMC_TypeDef layout). */
 #define MMC_REG_ARG2 0x00
@@ -117,6 +118,20 @@ volatile unsigned int g_sdhci_bcm2712_dbg_ctrl1;
 volatile unsigned int g_sdhci_bcm2712_dbg_ver;
 volatile unsigned int g_sdhci_bcm2712_dbg_scr0;
 
+static unsigned long long mmc_counter_freq(void) {
+    unsigned long long freq;
+    __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(freq));
+    return freq;
+}
+
+static unsigned long long mmc_counter_read(void) {
+    unsigned long long count;
+    /* Virtual counter: EL1/EL0 access is enabled by CNTKCTL_EL1.EL0VCTEN in
+     * boot-rpi5 startup.S; physical counter access can trap at EL2. */
+    __asm__ volatile("mrs %0, cntvct_el0" : "=r"(count));
+    return count;
+}
+
 static unsigned int mmc_read(unsigned int offset) {
     return *(volatile unsigned int *)(MMC_BASE + offset);
 }
@@ -138,23 +153,23 @@ static void mmc_barrier(void) {
 }
 
 static void mmc_delay_us(unsigned int us) {
-    unsigned long long start = cpu_counter_read();
+    unsigned long long start = mmc_counter_read();
     unsigned long long ticks = g_ticks_per_us * (unsigned long long)us;
     if (ticks == 0) {
         ticks = 1;
     }
-    while (cpu_counter_read() - start < ticks) {
+    while (mmc_counter_read() - start < ticks) {
     }
 }
 
 static int mmc_expired(unsigned long long start, unsigned int timeout_us) {
-    return (cpu_counter_read() - start) >=
+    return (mmc_counter_read() - start) >=
            g_ticks_per_us * (unsigned long long)timeout_us;
 }
 
 static int mmc_wait_status_clear(unsigned int offset, unsigned int mask,
                                  unsigned int timeout_us) {
-    unsigned long long start = cpu_counter_read();
+    unsigned long long start = mmc_counter_read();
     for (;;) {
         if ((mmc_read(offset) & mask) == 0) {
             return 0;
@@ -167,7 +182,7 @@ static int mmc_wait_status_clear(unsigned int offset, unsigned int mask,
 
 static int mmc_wait_status_set(unsigned int offset, unsigned int mask,
                                unsigned int timeout_us) {
-    unsigned long long start = cpu_counter_read();
+    unsigned long long start = mmc_counter_read();
     for (;;) {
         if ((mmc_read(offset) & mask) == mask) {
             return 0;
@@ -180,7 +195,7 @@ static int mmc_wait_status_set(unsigned int offset, unsigned int mask,
 
 static int mmc_wait_interrupt(unsigned int mask, unsigned int timeout_us,
                               unsigned int *status) {
-    unsigned long long start = cpu_counter_read();
+    unsigned long long start = mmc_counter_read();
     for (;;) {
         unsigned int value = mmc_read(MMC_REG_INTERRUPT);
         if (value & mask) {
@@ -596,7 +611,7 @@ static int mmc_card_init(void) {
         return -101;
     }
 
-    unsigned long long freq = cpu_counter_freq();
+    unsigned long long freq = mmc_counter_freq();
     g_ticks_per_us = freq / 1000000ULL;
     if (g_ticks_per_us == 0) {
         g_ticks_per_us = 1;
@@ -791,48 +806,6 @@ static int mmc_flush_instance(int instance) {
     return instance == 0 && g_ready ? 0 : -1;
 }
 
-#else /* OA_BLOCK_OPS_ONLY */
-
-static int mmc_disabled_init(int instance) {
-    (void)instance;
-    return -2;
-}
-
-static unsigned long long mmc_disabled_capacity(int instance) {
-    (void)instance;
-    return 0;
-}
-
-static int mmc_disabled_read(int instance, unsigned long long lba,
-                             unsigned int count, unsigned char *buf) {
-    (void)instance;
-    (void)lba;
-    (void)count;
-    (void)buf;
-    return -1;
-}
-
-static int mmc_disabled_write(int instance, unsigned long long lba,
-                              unsigned int count, const unsigned char *buf) {
-    (void)instance;
-    (void)lba;
-    (void)count;
-    (void)buf;
-    return -1;
-}
-
-static int mmc_disabled_flush(int instance) {
-    (void)instance;
-    return -1;
-}
-
-#define mmc_init_instance mmc_disabled_init
-#define mmc_capacity_instance mmc_disabled_capacity
-#define mmc_read_instance mmc_disabled_read
-#define mmc_write_instance mmc_disabled_write
-#define mmc_flush_instance mmc_disabled_flush
-
-#endif /* OA_BLOCK_OPS_ONLY */
 
 const oa_block_ops_t sdhci_bcm2712_ops = {
     .init = mmc_init_instance,

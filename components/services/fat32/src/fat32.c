@@ -1194,15 +1194,8 @@ static int dir_iter(int handle, unsigned long index, char *name, int *type,
     return 0;
 }
 
-int fat32_mount(int dev) {
-    if (dev < 0) {
-        return -2;
-    }
-    g_dev = dev;
-    if (g_ready) {
-        return 0;
-    }
-    if (block_read(g_dev, FAT32_BASE_LBA, 1, g_sector) != 0) {
+static int fat32_try_bpb(unsigned long lba, unsigned long *out) {
+    if (block_read(g_dev, lba, 1, g_sector) != 0) {
         return -5;
     }
     if (g_sector[510] != 0x55 || g_sector[511] != 0xAA) {
@@ -1211,6 +1204,54 @@ int fat32_mount(int dev) {
     if (rd16(g_sector + 11) != FAT32_SECTOR_SIZE ||
         g_sector[82] != 'F' || g_sector[83] != 'A' || g_sector[84] != 'T' ||
         g_sector[85] != '3' || g_sector[86] != '2') {
+        return -22;
+    }
+    *out = lba;
+    return 0;
+}
+
+/* Locate the FAT32 boot sector.  Real SD cards put it in an MBR partition
+ * (Raspberry Pi OS boot starts at LBA 8192) or occasionally at LBA 0 as a
+ * superfloppy; QEMU test images keep the raw BPB at FAT32_BASE_LBA. */
+static int fat32_find_bpb(unsigned long *out) {
+    unsigned char mbr[FAT32_SECTOR_SIZE];
+    unsigned long base = 0;
+    if (block_read(g_dev, 0, 1, mbr) == 0 &&
+        mbr[510] == 0x55 && mbr[511] == 0xAA) {
+        if (fat32_try_bpb(0, &base) == 0) {
+            *out = base;
+            return 0;
+        }
+        for (int i = 0; i < 4; i++) {
+            const unsigned char *entry = mbr + 446 + i * 16;
+            unsigned int type = entry[4];
+            unsigned long start = rd32(entry + 8);
+            if (type == 0 || start == 0) {
+                continue;
+            }
+            if (fat32_try_bpb(start, &base) == 0) {
+                *out = base;
+                return 0;
+            }
+        }
+    }
+    if (fat32_try_bpb(FAT32_BASE_LBA, &base) == 0) {
+        *out = base;
+        return 0;
+    }
+    return -22;
+}
+
+int fat32_mount(int dev) {
+    if (dev < 0) {
+        return -2;
+    }
+    g_dev = dev;
+    if (g_ready) {
+        return 0;
+    }
+    unsigned long base_lba = 0;
+    if (fat32_find_bpb(&base_lba) != 0) {
         return -22;
     }
     unsigned int reserved = rd16(g_sector + 14);
@@ -1222,7 +1263,7 @@ int fat32_mount(int dev) {
         total <= reserved + num_fats * fat_size) {
         return -22;
     }
-    g_fat_start = FAT32_BASE_LBA + reserved;
+    g_fat_start = base_lba + reserved;
     g_fat_size = fat_size;
     g_num_fats = num_fats;
     g_data_start = g_fat_start + num_fats * fat_size;

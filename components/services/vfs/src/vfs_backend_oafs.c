@@ -23,11 +23,37 @@ static void fs_copy_name(char *dst, const char *src) {
     dst[i] = 0;
 }
 
-/* OA-FS persistence area. */
+/* OA-FS persistence area.  Only reuse a blank disk or an existing OAFS
+ * snapshot: an MBR/FAT/ext2 disk belongs to another filesystem, and
+ * formatting its sector 0 would destroy the partition table. */
 int vfs_backend_store_init(void) {
     int dev = block_open(0);
     if (dev < 0) {
         return -2;
+    }
+    static unsigned char sector[512];
+    if (block_read(dev, 0, 1, sector) != 0) {
+        return -2;
+    }
+    static const char magic[8] = {'O', 'A', 'F', 'S', '0', '0', '0', '1'};
+    int existing = 1;
+    for (int i = 0; i < 8; i++) {
+        if (sector[i] != (unsigned char)magic[i]) {
+            existing = 0;
+            break;
+        }
+    }
+    if (!existing) {
+        int blank = 1;
+        for (int i = 0; i < 512; i++) {
+            if (sector[i] != 0) {
+                blank = 0;
+                break;
+            }
+        }
+        if (!blank) {
+            return -2;
+        }
     }
     return oafs_init(dev);
 }

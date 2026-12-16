@@ -29,6 +29,7 @@ matches:
 
 resources:
   mmio: true
+  mmio_size: 0x4000
   irq: 0
   dma: true
 

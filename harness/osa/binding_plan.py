@@ -126,6 +126,33 @@ def _entry_instance_name(
     return None, None
 
 
+def _component_mmio(doc: dict) -> tuple[int, int] | None:
+    """Return (pa, size) for a component's first mmio match, if declared."""
+    pa = None
+    for match in doc.get("matches") or []:
+        text = str(match)
+        if not text.startswith("mmio:"):
+            continue
+        try:
+            pa = int(text.split(":", 1)[1], 0)
+        except ValueError:
+            continue
+        break
+    if pa is None:
+        return None
+    resources = doc.get("resources") or {}
+    if not isinstance(resources, dict):
+        resources = {}
+    size = resources.get("mmio_size", 0x1000)
+    try:
+        size = int(size, 0) if isinstance(size, str) else int(size)
+    except (TypeError, ValueError):
+        size = 0x1000
+    if size <= 0:
+        size = 0x1000
+    return pa, size
+
+
 def collect_layout(root: Path, plan: dict) -> dict:
     """Derive language-neutral per-app binding data from an AssemblyPlan."""
     root = Path(root)
@@ -161,6 +188,7 @@ def collect_layout(root: Path, plan: dict) -> dict:
             if doc.get("role") not in ("driver", "service"):
                 continue
             device_id = instance.get("device_id")
+            mmio = _component_mmio(doc)
             providers[interface_id][str(name)] = {
                 "name": str(name),
                 "domain": str(instance.get("domain") or ""),
@@ -169,6 +197,8 @@ def collect_layout(root: Path, plan: dict) -> dict:
                 "disk_index": disk_index,
                 "endpoint": int(instance.get("endpoint") or 0),
                 "device_id": int(device_id) if device_id is not None else None,
+                "mmio_pa": mmio[0] if mmio else 0,
+                "mmio_size": mmio[1] if mmio else 0,
             }
             disk_index += 1
 
@@ -192,6 +222,8 @@ def collect_layout(root: Path, plan: dict) -> dict:
             "interfaces": {},
             "grants": [],
             "needs_mmio": False,
+            "mmio_pa": 0,
+            "mmio_size": 0,
         }
         entry_name, entry_instance = _entry_instance_name(
             instances, app_id, domain
@@ -272,6 +304,8 @@ def collect_layout(root: Path, plan: dict) -> dict:
                         "endpoint": 0,
                         "device_id": 0,
                         "service": None,
+                        "mmio_pa": provider.get("mmio_pa", 0),
+                        "mmio_size": provider.get("mmio_size", 0),
                     }
                 )
 
@@ -293,6 +327,8 @@ def collect_layout(root: Path, plan: dict) -> dict:
                             "endpoint": 0,
                             "device_id": 0,
                             "service": None,
+                            "mmio_pa": provider.get("mmio_pa", 0),
+                            "mmio_size": provider.get("mmio_size", 0),
                         }
                     )
                 elif link.get("binding") == "ipc":
@@ -343,6 +379,13 @@ def collect_layout(root: Path, plan: dict) -> dict:
                     grants.append(device["endpoint"])
             if device["binding"] == "direct":
                 needs_mmio = True
+            if (
+                device["binding"] == "direct"
+                and info["mmio_pa"] == 0
+                and int(device.get("mmio_pa") or 0) > 0
+            ):
+                info["mmio_pa"] = int(device["mmio_pa"])
+                info["mmio_size"] = int(device.get("mmio_size") or 0x1000)
         info["grants"] = grants
         info["needs_mmio"] = needs_mmio
         if app_service_endpoint <= 0:

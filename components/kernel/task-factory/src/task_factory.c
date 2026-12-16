@@ -146,23 +146,35 @@ static int start_image(const unsigned char *elf, unsigned long size,
     oa_aspace_t space = aspace_create();
     if (!space) {
         serial_puts("[oa] microkernel: aspace_create failed\n");
-        cpu_halt();
+        return -12;
     }
     if (aspace_switch(space) != 0) {
         serial_puts("[oa] microkernel: aspace_switch failed\n");
-        cpu_halt();
+        if (previous) {
+            aspace_switch(previous);
+        }
+        aspace_destroy(space);
+        return -5;
     }
     if (device_pa &&
         aspace_map_device(space, device_va, device_pa, device_size) != 0) {
         serial_puts("[oa] microkernel: device map failed\n");
-        cpu_halt();
+        if (previous) {
+            aspace_switch(previous);
+        }
+        aspace_destroy(space);
+        return -22;
     }
     oa_loaded_image_t image;
     if (loader_load(elf, size, &image) != 0) {
         serial_puts("[oa] microkernel: loader failed for ");
         serial_puts(name);
         serial_putc('\n');
-        cpu_halt();
+        if (previous) {
+            aspace_switch(previous);
+        }
+        aspace_destroy(space);
+        return -22;
     }
     aspace_protect_code(space);
     __asm__ volatile("dsb sy; ic iallu; isb" ::: "memory");
@@ -175,7 +187,8 @@ static int start_image(const unsigned char *elf, unsigned long size,
                                   space);
     if (pid <= 0) {
         serial_puts("[oa] microkernel: process_create failed\n");
-        cpu_halt();
+        aspace_destroy(space);
+        return -12;
     }
     process_set_name(pid, name);
     serial_puts("[oa] microkernel: task ");
