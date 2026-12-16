@@ -591,6 +591,8 @@ def build_cmd(
 @main.command("package", help="Package a system profile or component source for hub distribution.")
 @click.option("--system", "system_target", default=None, help="profile name/path to package")
 @click.option("--component", "component_target", default=None, help="component id (or category/id) to package")
+@click.option("--all", "all_targets", is_flag=True, help="package all profiles/components into hub/")
+@click.option("--kind", "all_kind", type=click.Choice(["all", "system", "component"]), default="all", show_default=True, help="selection for --all")
 @click.option("--output", "-o", type=click.Path(path_type=Path), default=None,
               help="output directory or .tar.gz/.tgz/.tar/.zip archive (default: hub/<name>-<version>-src.tar.gz)")
 @click.option("--json", "as_json", is_flag=True)
@@ -598,11 +600,32 @@ def build_cmd(
 def package_cmd(
     system_target: str | None,
     component_target: str | None,
+    all_targets: bool,
+    all_kind: str,
     output: Path | None,
     as_json: bool,
     target: str | None,
 ) -> None:
     try:
+        if all_targets:
+            if system_target or component_target or target or output is not None:
+                raise RuntimeError("--all cannot be combined with a target or --output")
+            root = util.repo_root()
+            result = packager.package_all(root, all_kind)
+            if not result["ok"]:
+                _finish(
+                    util.envelope(
+                        False, "package", data=result,
+                        error={
+                            "code": "OA_BUILD_FAILED",
+                            "message": result["summary"],
+                            "fix": "inspect data.errors",
+                        },
+                    ),
+                    as_json,
+                )
+            _finish(util.envelope(True, "package", data=result), as_json)
+            return
         if system_target and component_target:
             raise RuntimeError("--system and --component are mutually exclusive")
         if target and (system_target or component_target):
@@ -616,7 +639,7 @@ def package_cmd(
         else:
             profile_target = system_target or target
             if not profile_target:
-                raise RuntimeError("package requires --system <profile>, --component <id>, or a target argument")
+                raise RuntimeError("package requires --system <profile>, --component <id>, --all, or a target argument")
             try:
                 root, profile = _system_root_profile(profile_target)
             except Exception:
@@ -631,35 +654,119 @@ def package_cmd(
                     output = packager.default_output_path(root, profile)
                 result = packager.package_system(root, profile, output)
         _finish(util.envelope(True, "package", data=result), as_json)
+    except SystemExit:
+        raise
     except Exception as exc:
         _finish(util.fail("package", "OA_INVALID", str(exc)), as_json)
 
 
-@main.command("install", help="Install a component package from the local hub/ directory.")
-@click.argument("component")
+@main.command("install", help="Install a component package from the local hub/ directory or --from a package.")
+@click.argument("component", required=False)
+@click.option("--from", "source_package", type=click.Path(path_type=Path), default=None,
+              help="install directly from an archive or directory package")
 @click.option("--version", default=None, help="package version to install")
 @click.option("--force", is_flag=True, help="replace an already installed component")
+@click.option("--no-verify", is_flag=True, help="skip archive sha256 sidecar verification")
 @click.option("--json", "as_json", is_flag=True)
 def install_cmd(
-    component: str,
+    component: str | None,
+    source_package: Path | None,
     version: str | None,
     force: bool,
+    no_verify: bool,
     as_json: bool,
 ) -> None:
     try:
+        if not component and source_package is None:
+            raise RuntimeError("install requires <component> or --from <package>")
         result = hub_mod.install_component(
-            util.repo_root(), component, version=version, force=force
+            util.repo_root(),
+            component,
+            version=version,
+            force=force,
+            source_package=source_package,
+            verify=not no_verify,
         )
         _finish(util.envelope(True, "install", data=result), as_json)
     except Exception as exc:
         _finish(util.fail("install", "OA_INVALID", str(exc)), as_json)
 
 
-@main.command("hub", help="List source packages hosted in the local hub/ directory.")
+@main.command("uninstall", help="Remove a locally installed component from components/.")
+@click.argument("component")
 @click.option("--json", "as_json", is_flag=True)
-def hub_cmd(as_json: bool) -> None:
+def uninstall_cmd(component: str, as_json: bool) -> None:
     try:
-        _finish(util.envelope(True, "hub", data=hub_mod.list_hub(util.repo_root())), as_json)
+        result = hub_mod.uninstall_component(util.repo_root(), component)
+        _finish(util.envelope(True, "uninstall", data=result), as_json)
+    except Exception as exc:
+        _finish(util.fail("uninstall", "OA_INVALID", str(exc)), as_json)
+
+
+@main.group("hub", invoke_without_command=True,
+            help="List, search, inspect or verify packages hosted in hub/.")
+@click.option("--kind", "kind", type=click.Choice(["system", "component"]), default=None)
+@click.option("--json", "as_json", is_flag=True)
+@click.pass_context
+def hub_group(ctx: click.Context, kind: str | None, as_json: bool) -> None:
+    if ctx.invoked_subcommand is not None:
+        return
+    try:
+        _finish(
+            util.envelope(
+                True, "hub", data=hub_mod.list_hub(util.repo_root(), kind=kind)
+            ),
+            as_json,
+        )
+    except Exception as exc:
+        _finish(util.fail("hub", "OA_INVALID", str(exc)), as_json)
+
+
+@hub_group.command("search", help="Search packages by name, description, interface or target.")
+@click.argument("query")
+@click.option("--kind", "kind", type=click.Choice(["system", "component"]), default=None)
+@click.option("--json", "as_json", is_flag=True)
+def hub_search_cmd(query: str, kind: str | None, as_json: bool) -> None:
+    try:
+        data = hub_mod.list_hub(util.repo_root(), query=query, kind=kind)
+        _finish(util.envelope(True, "hub", data=data), as_json)
+    except Exception as exc:
+        _finish(util.fail("hub", "OA_INVALID", str(exc)), as_json)
+
+
+@hub_group.command("info", help="Show metadata and checksum status for one package.")
+@click.argument("package")
+@click.option("--json", "as_json", is_flag=True)
+def hub_info_cmd(package: str, as_json: bool) -> None:
+    try:
+        data = hub_mod.package_info(util.repo_root(), package)
+        _finish(util.envelope(True, "hub", data=data), as_json)
+    except Exception as exc:
+        _finish(util.fail("hub", "OA_INVALID", str(exc)), as_json)
+
+
+@hub_group.command("verify", help="Verify sha256 sidecar checksums for hub packages.")
+@click.argument("query", required=False)
+@click.option("--kind", "kind", type=click.Choice(["system", "component"]), default=None)
+@click.option("--json", "as_json", is_flag=True)
+def hub_verify_cmd(query: str | None, kind: str | None, as_json: bool) -> None:
+    try:
+        data = hub_mod.verify_hub(util.repo_root(), query=query, kind=kind)
+        if not data["ok"]:
+            _finish(
+                util.envelope(
+                    False, "hub", data=data,
+                    error={
+                        "code": "OA_VERIFY_FAILED",
+                        "message": data["summary"],
+                        "fix": "repack changed packages or remove invalid hub entries",
+                    },
+                ),
+                as_json,
+            )
+        _finish(util.envelope(True, "hub", data=data), as_json)
+    except SystemExit:
+        raise
     except Exception as exc:
         _finish(util.fail("hub", "OA_INVALID", str(exc)), as_json)
 

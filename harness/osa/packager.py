@@ -15,6 +15,8 @@
 from __future__ import annotations
 
 import fnmatch
+import gzip
+import hashlib
 import shutil
 import tarfile
 import tempfile
@@ -258,6 +260,22 @@ def _archive_kind(output: Path) -> str | None:
     return None
 
 
+def _tar_add_files(archive: tarfile.TarFile, staging: Path,
+                   files: list[Path], arcroot: str) -> None:
+    for path in files:
+        arcname = f"{arcroot}/{path.relative_to(staging).as_posix()}"
+        info = archive.gettarinfo(str(path), arcname=arcname)
+        info.mtime = 0
+        info.mode = 0o644
+        info.uid = 0
+        info.gid = 0
+        info.uname = ""
+        info.gname = ""
+        info.pax_headers = {}
+        with path.open("rb") as handle:
+            archive.addfile(info, handle)
+
+
 def _write_archive(staging: Path, output: Path, arcroot: str, kind: str) -> None:
     output.parent.mkdir(parents=True, exist_ok=True)
     if output.exists():
@@ -265,18 +283,50 @@ def _write_archive(staging: Path, output: Path, arcroot: str, kind: str) -> None
     files = sorted(
         p for p in staging.rglob("*") if p.is_file()
     )
-    if kind in ("tar.gz", "tar"):
-        mode = "w:gz" if kind == "tar.gz" else "w"
-        with tarfile.open(output, mode) as archive:
-            for path in files:
-                archive.add(path, arcname=f"{arcroot}/{path.relative_to(staging).as_posix()}")
+    if kind == "tar.gz":
+        with output.open("wb") as raw:
+            with gzip.GzipFile(
+                filename="", mode="wb", fileobj=raw, mtime=0, compresslevel=9
+            ) as gz:
+                with tarfile.open(
+                    fileobj=gz, mode="w", format=tarfile.GNU_FORMAT
+                ) as archive:
+                    _tar_add_files(archive, staging, files, arcroot)
+        return
+    if kind == "tar":
+        with tarfile.open(output, "w", format=tarfile.GNU_FORMAT) as archive:
+            _tar_add_files(archive, staging, files, arcroot)
         return
     if kind == "zip":
-        with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
+        with zipfile.ZipFile(
+            output, "w", zipfile.ZIP_DEFLATED, compresslevel=9
+        ) as archive:
             for path in files:
-                archive.write(path, f"{arcroot}/{path.relative_to(staging).as_posix()}")
+                arcname = f"{arcroot}/{path.relative_to(staging).as_posix()}"
+                info = zipfile.ZipInfo(arcname, date_time=(1980, 1, 1, 0, 0, 0))
+                info.compress_type = zipfile.ZIP_DEFLATED
+                info.create_system = 3
+                info.external_attr = 0o100644 << 16
+                archive.writestr(info, path.read_bytes())
         return
     raise RuntimeError(f"unsupported package archive format: {kind}")
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _write_checksum(path: Path) -> tuple[str, Path]:
+    digest = _sha256_file(path)
+    checksum_path = Path(str(path) + ".sha256")
+    checksum_path.write_text(
+        f"{digest}  {Path(path).name}\n", encoding="utf-8", newline="\n"
+    )
+    return digest, checksum_path
 
 
 def default_output_path(root: Path, system_path: Path) -> Path:
@@ -306,7 +356,12 @@ def default_component_output_path(root: Path, component_ref: str) -> Path:
             f"component version mismatch: {doc.get('id')}@{requested_version}, "
             f"available {version}"
         )
-    return root / "hub" / f"{doc.get('id') or component_id}-{version}-src.tar.gz"
+    name = (
+        component_id.replace("/", "-")
+        if "/" in component_id
+        else str(doc.get("id") or component_id)
+    )
+    return root / "hub" / f"{name}-{version}-src.tar.gz"
 
 
 def package_component(
@@ -358,11 +413,14 @@ def package_component(
             output.mkdir(parents=True, exist_ok=True)
         bundle_root = output
 
+    digest = ""
+    checksum_path = None
     try:
         _copy_path(component_dir, bundle_root / component_rel)
         file_count = sum(1 for p in bundle_root.rglob("*") if p.is_file())
         if kind:
             _write_archive(bundle_root, output, arcroot, kind)
+            digest, checksum_path = _write_checksum(output)
         package_path = output.resolve()
     except Exception:
         if kind and output.exists():
@@ -398,11 +456,14 @@ def package_component(
         "description": doc.get("description") or "",
         "language": doc.get("language") or "",
         "role": doc.get("role") or "",
+        "component_ref": component_id,
         "targets": targets,
         "provides": [str(item) for item in doc.get("provides") or []],
         "requires": [str(item) for item in doc.get("requires") or []],
         "component_path": component_posix,
         "file_count": file_count,
+        "sha256": digest or None,
+        "checksum_file": str(checksum_path) if checksum_path else None,
         "rebuild": rebuild,
     }
 
@@ -465,6 +526,8 @@ def package_system(
             output.mkdir(parents=True, exist_ok=True)
         bundle_root = output
 
+    digest = ""
+    checksum_path = None
     try:
         # Profile: copy the profile directory so relative files (README, etc.)
         # travel with system.yml.
@@ -499,6 +562,7 @@ def package_system(
         file_count = sum(1 for p in bundle_root.rglob("*") if p.is_file())
         if kind:
             _write_archive(bundle_root, output, arcroot, kind)
+            digest, checksum_path = _write_checksum(output)
         package_path = output.resolve()
     except Exception:
         if kind and output.exists():
@@ -541,5 +605,56 @@ def package_system(
         "components": sorted(component_ids),
         "component_count": len(component_ids),
         "file_count": file_count,
+        "sha256": digest or None,
+        "checksum_file": str(checksum_path) if checksum_path else None,
         "rebuild": rebuild,
+    }
+
+
+def package_all(
+    root: Path, kind: str = "all", output_dir: Path | None = None
+) -> dict:
+    root = Path(root).resolve()
+    hub_dir = Path(output_dir).resolve() if output_dir else root / "hub"
+    if kind not in ("all", "system", "component"):
+        raise RuntimeError("package --kind must be system, component, or all")
+    results: list[dict] = []
+    errors: list[dict] = []
+    if kind in ("all", "system"):
+        for system_path in sorted((root / "profiles").glob("*/system.yml")):
+            try:
+                output = hub_dir / default_output_path(root, system_path).name
+                item = package_system(root, system_path, output)
+                item["kind"] = "System"
+                results.append(item)
+            except Exception as exc:
+                errors.append({
+                    "kind": "System",
+                    "path": str(system_path),
+                    "error": str(exc),
+                })
+    if kind in ("all", "component"):
+        base = root / "components"
+        for component_dir in spec.component_dirs(root):
+            try:
+                rel = component_dir.relative_to(base).as_posix()
+                output = hub_dir / default_component_output_path(root, rel).name
+                item = package_component(root, rel, output)
+                results.append(item)
+            except Exception as exc:
+                errors.append({
+                    "kind": "Component",
+                    "path": str(component_dir),
+                    "error": str(exc),
+                })
+    summary = f"packaged {len(results)} package(s) into {hub_dir}"
+    if errors:
+        summary += f", {len(errors)} failed"
+    return {
+        "summary": summary,
+        "kind": kind,
+        "packages": results,
+        "count": len(results),
+        "errors": errors,
+        "ok": not errors,
     }

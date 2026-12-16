@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
@@ -67,6 +68,13 @@ class PackagerTest(unittest.TestCase):
             self.assertTrue(build["ok"])
             self.assertTrue((Path(build["sim_dir"]) / "manifest.yml").is_file())
 
+            batch_hub = tmp / "batch-hub"
+            batch = packager.package_all(bundle, "all", output_dir=batch_hub)
+            self.assertTrue(batch["ok"], batch.get("errors"))
+            self.assertEqual(batch["count"], 4)
+            self.assertEqual(len(list(batch_hub.glob("*.tar.gz"))), 4)
+            self.assertEqual(len(list(batch_hub.glob("*.sha256"))), 4)
+
     def test_archive_and_hub_listing(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
             tmp = Path(raw)
@@ -100,6 +108,18 @@ class PackagerTest(unittest.TestCase):
             self.assertIn("profiles/learning-os-host/system.yml", item["profile"])
             self.assertGreater(item["size"], 0)
             self.assertIn("learning-os@0.1.0", listing["summary"])
+            self.assertEqual(
+                hub.list_hub(tmp, query="只读", kind="component")["count"], 0
+            )
+            self.assertEqual(
+                hub.list_hub(tmp, query="learning", kind="system")["count"], 1
+            )
+            info = hub.package_info(tmp, "learning-os-0.1.0-src.tar.gz")
+            self.assertEqual(info["package"]["kind"], "System")
+            self.assertTrue(info["checksum"]["ok"])
+            verified = hub.verify_hub(tmp)
+            self.assertTrue(verified["ok"])
+            self.assertEqual(verified["count"], 1)
 
             default = packager.default_output_path(
                 ROOT, ROOT / "profiles" / "learning-os-host" / "system.yml"
@@ -224,10 +244,79 @@ class PackagerTest(unittest.TestCase):
             )
             test_data = json.loads(local_test.stdout)
             self.assertTrue(test_data["ok"])
+            info = hub.package_info(fake_root, "hello-service")
+            self.assertEqual(info["package"]["kind"], "Component")
+            self.assertTrue(info["checksum"]["ok"])
+            self.assertEqual(
+                hub.list_hub(fake_root, query="最小示例", kind="component")["count"],
+                1,
+            )
+            self.assertEqual(
+                hub.list_hub(fake_root, kind="system")["count"], 0
+            )
+
+            removed = hub.uninstall_component(fake_root, "hello-service")
+            self.assertTrue(removed["removed"])
+            self.assertFalse(
+                (fake_root / "components" / "services" / "hello-service").exists()
+            )
+
+            external = tmp / "external-hello-service.tar.gz"
+            shutil.copy2(archive, external)
+            shutil.copy2(
+                Path(str(archive) + ".sha256"),
+                Path(str(external) + ".sha256"),
+            )
+            direct = hub.install_component(
+                fake_root, None, source_package=external
+            )
+            self.assertEqual(
+                direct["path"], "components/services/hello-service"
+            )
+            self.assertEqual(direct["sha256"], packaged["data"]["sha256"])
+            self.assertTrue(
+                (fake_root / "components" / "services" / "hello-service" / "component.yml").is_file()
+            )
+
+            with archive.open("ab") as handle:
+                handle.write(b"tamper")
+            bad_verify = hub.verify_hub(fake_root)
+            self.assertFalse(bad_verify["ok"])
+            self.assertEqual(bad_verify["failed"], 1)
+
             self.assertEqual(
                 packager.default_component_output_path(ROOT, "hello-service"),
                 ROOT / "hub" / "hello-service-0.1.0-src.tar.gz",
             )
+            self.assertEqual(
+                packager.default_component_output_path(ROOT, "services/hello-service"),
+                ROOT / "hub" / "services-hello-service-0.1.0-src.tar.gz",
+            )
+
+    def test_reproducible_archives_and_checksum(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            first = tmp / "a" / "hello-service-0.1.0-src.tar.gz"
+            second = tmp / "b" / "hello-service-0.1.0-src.tar.gz"
+            first_result = packager.package_component(ROOT, "hello-service", first)
+            second_result = packager.package_component(ROOT, "hello-service", second)
+            self.assertEqual(first.read_bytes(), second.read_bytes())
+            self.assertEqual(first_result["sha256"], second_result["sha256"])
+            self.assertEqual(
+                hashlib.sha256(first.read_bytes()).hexdigest(),
+                first_result["sha256"],
+            )
+            sidecar = Path(str(first) + ".sha256")
+            self.assertEqual(
+                sidecar.read_text(encoding="utf-8").split()[0],
+                first_result["sha256"],
+            )
+
+            zip_first = tmp / "c" / "hello-service-0.1.0-src.zip"
+            zip_second = tmp / "d" / "hello-service-0.1.0-src.zip"
+            packager.package_component(ROOT, "hello-service", zip_first)
+            packager.package_component(ROOT, "hello-service", zip_second)
+            self.assertEqual(zip_first.read_bytes(), zip_second.read_bytes())
 
     def test_component_dependency_closure(self) -> None:
         with tempfile.TemporaryDirectory() as raw:

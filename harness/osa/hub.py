@@ -3,13 +3,13 @@
 # SPDX-License-Identifier: Apache-2.0
 # Date: 2026-12-16
 #
-# Local OSHub package listing and component installation.  Hub packages are
-# source bundles; system packages are identified by profiles/*/system.yml,
-# component packages by components/*/*/component.yml.  No package.yml is
-# required: the bundled profile or component manifest is the source of truth.
+# Local OSHub package listing, verification and component installation.
+# System packages are identified by profiles/*/system.yml; component packages
+# by components/*/*/component.yml.  No package.yml is required.
 
 from __future__ import annotations
 
+import hashlib
 import re
 import shutil
 import tarfile
@@ -233,6 +233,11 @@ def describe_package(path: Path, hub_dir: Path | None = None) -> dict | None:
 
     name = str(doc.get("id") or path.stem)
     targets = [str(item) for item in doc.get("targets") or []]
+    component_yml_parts = Path(meta["rel"]).parts
+    if component_yml_parts and component_yml_parts[0] == "components":
+        component_ref = "/".join(component_yml_parts[1:-1])
+    else:
+        component_ref = name
     return {
         "package": _package_name(path, hub_dir),
         "path": str(path),
@@ -240,6 +245,7 @@ def describe_package(path: Path, hub_dir: Path | None = None) -> dict | None:
         "kind": "Component",
         "id": name,
         "component": name,
+        "component_ref": component_ref,
         "name": name,
         "version": str(doc.get("version") or "0.0.0"),
         "description": doc.get("description") or "",
@@ -256,6 +262,44 @@ def describe_package(path: Path, hub_dir: Path | None = None) -> dict | None:
         "size": size,
         "ok": True,
     }
+
+
+def _match_query(item: dict, query: str) -> bool:
+    needle = query.lower()
+    fields = [
+        item.get("name"),
+        item.get("id"),
+        item.get("component"),
+        item.get("component_ref"),
+        item.get("description"),
+        item.get("language"),
+        item.get("family"),
+        item.get("target"),
+        item.get("profile"),
+    ]
+    fields.extend(item.get("targets") or [])
+    fields.extend(item.get("provides") or [])
+    fields.extend(item.get("requires") or [])
+    return any(needle in str(value).lower() for value in fields if value)
+
+
+def _filter_items(
+    items: list[dict], query: str | None = None, kind: str | None = None
+) -> list[dict]:
+    out = list(items)
+    if kind:
+        wanted = {
+            "system": "System",
+            "systems": "System",
+            "component": "Component",
+            "components": "Component",
+        }.get(kind.lower())
+        if not wanted:
+            raise RuntimeError(f"unknown hub kind: {kind} (use system or component)")
+        out = [item for item in out if item.get("kind") == wanted]
+    if query:
+        out = [item for item in out if _match_query(item, query)]
+    return out
 
 
 def list_packages(root: Path) -> list[dict]:
@@ -292,9 +336,11 @@ def summary_text(items: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def list_hub(root: Path) -> dict:
+def list_hub(
+    root: Path, query: str | None = None, kind: str | None = None
+) -> dict:
     root = Path(root).resolve()
-    items = list_packages(root)
+    items = _filter_items(list_packages(root), query=query, kind=kind)
     return {
         "summary": summary_text(items),
         "hub": str(root / "hub"),
@@ -310,22 +356,186 @@ def _version_key(version: str) -> tuple:
     )
 
 
+def _info_text(item: dict) -> str:
+    label = item.get("kind", "Package")
+    name = item.get("name") or item.get("id") or ""
+    lines = [
+        f"{label}: {name}@{item.get('version', '')}",
+        f"package: {item.get('package', '')}",
+        f"format: {item.get('format', '')}",
+        f"size: {item.get('size', 0)} bytes",
+        f"description: {item.get('description', '')}",
+    ]
+    if label == "System":
+        lines.extend([
+            f"target: {item.get('target', '')}",
+            f"family: {item.get('family', '')}",
+            f"platform: {item.get('platform', '')}",
+            f"toolchain: {item.get('toolchain', '')}",
+            f"profile: {item.get('profile', '')}",
+        ])
+    else:
+        lines.extend([
+            f"component_ref: {item.get('component_ref', '')}",
+            f"role: {item.get('role', '')}",
+            f"language: {item.get('language', '')}",
+            f"targets: {', '.join(item.get('targets') or [])}",
+            f"provides: {', '.join(item.get('provides') or [])}",
+            f"requires: {', '.join(item.get('requires') or [])}",
+            f"component_path: {item.get('component_path', '')}",
+        ])
+    checksum_file = Path(str(item.get("path")) + ".sha256")
+    lines.append(f"checksum: {'present' if checksum_file.is_file() else 'missing'}")
+    return "\n".join(lines)
+
+
+def find_package(root: Path, package: str) -> dict:
+    items = list_packages(root)
+    exact = [
+        item
+        for item in items
+        if item.get("package") == package
+        or Path(str(item.get("package") or "")).name == package
+        or item.get("path") == package
+    ]
+    candidates = exact or [
+        item
+        for item in items
+        if item.get("id") == package or item.get("name") == package
+    ]
+    if not candidates:
+        raise RuntimeError(f"package not found in hub/: {package}")
+    candidates.sort(key=lambda item: _version_key(str(item.get("version") or "")))
+    if len(candidates) > 1 and not exact:
+        ids = {item.get("id") for item in candidates}
+        if len(ids) > 1:
+            raise RuntimeError(
+                f"ambiguous package name in hub/: {package} "
+                "(use the full package filename)"
+            )
+    return candidates[-1]
+
+
+def package_info(root: Path, package: str) -> dict:
+    item = find_package(root, package)
+    return {
+        "summary": _info_text(item),
+        "package": item,
+        "checksum": verify_package_checksum(Path(item["path"])),
+    }
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def verify_package_checksum(path: Path) -> dict:
+    path = Path(path)
+    if path.is_dir():
+        return {
+            "ok": True,
+            "skipped": "directory package has no archive checksum",
+            "path": str(path),
+        }
+    checksum_path = Path(str(path) + ".sha256")
+    if not checksum_path.is_file():
+        return {
+            "ok": False,
+            "path": str(path),
+            "checksum_file": str(checksum_path),
+            "error": "missing checksum file",
+        }
+    try:
+        line = checksum_path.read_text(encoding="utf-8").strip().splitlines()[0]
+        expected = line.split()[0].lower()
+    except Exception as exc:
+        return {
+            "ok": False,
+            "path": str(path),
+            "checksum_file": str(checksum_path),
+            "error": f"invalid checksum file: {exc}",
+        }
+    actual = sha256_file(path)
+    return {
+        "ok": actual == expected,
+        "path": str(path),
+        "checksum_file": str(checksum_path),
+        "expected": expected,
+        "actual": actual,
+        "error": None if actual == expected else "sha256 mismatch",
+    }
+
+
+def verify_hub(
+    root: Path, query: str | None = None, kind: str | None = None
+) -> dict:
+    root = Path(root).resolve()
+    items = _filter_items(list_packages(root), query=query, kind=kind)
+    results = []
+    for item in items:
+        check = verify_package_checksum(Path(item["path"]))
+        results.append({
+            "package": item.get("package"),
+            "kind": item.get("kind"),
+            "name": item.get("name"),
+            "version": item.get("version"),
+            "ok": bool(check.get("ok")),
+            "sha256": check.get("actual") or check.get("expected"),
+            "expected": check.get("expected"),
+            "checksum_file": check.get("checksum_file"),
+            "error": check.get("error"),
+        })
+    failed = [item for item in results if not item["ok"]]
+    lines = []
+    if not results:
+        lines.append("hub: no packages to verify")
+    for item in results:
+        state = "ok" if item["ok"] else f"FAILED ({item.get('error')})"
+        lines.append(
+            f"{'OK' if item['ok'] else 'FAIL':4} {str(item.get('package')):40} "
+            f"{item.get('kind', ''):9} {item.get('name')}@{item.get('version')} {state}"
+        )
+    return {
+        "summary": "\n".join(lines),
+        "packages": results,
+        "count": len(results),
+        "failed": len(failed),
+        "ok": not failed,
+    }
+
+
+def _component_package_matches(
+    item: dict, requested: str | None, version: str | None
+) -> bool:
+    if not item.get("ok") or item.get("kind") != "Component":
+        return False
+    if version is not None and str(item.get("version")) != version:
+        return False
+    if requested is None:
+        return True
+    return (
+        requested == item.get("component")
+        or requested == item.get("component_ref")
+        or requested == item.get("component_path")
+    )
+
+
 def _find_component_package(
-    root: Path, component: str, version: str | None
+    root: Path, component: str | None, version: str | None
 ) -> dict:
     packages = [
         item
         for item in list_packages(root)
-        if item.get("ok")
-        and item.get("kind") == "Component"
-        and item.get("component") == component
-        and (version is None or item.get("version") == version)
+        if _component_package_matches(item, component, version)
     ]
     if not packages:
         suffix = f"@{version}" if version else ""
-        raise RuntimeError(
-            f"component package not found in hub/: {component}{suffix}"
-        )
+        label = component or "component"
+        raise RuntimeError(f"component package not found in hub/: {label}{suffix}")
     packages.sort(key=lambda item: _version_key(str(item.get("version") or "")))
     return packages[-1]
 
@@ -373,9 +583,10 @@ def _extract_component_tree(
                 rel = normalized[len(wanted):]
                 if not rel:
                     continue
-                target = dest.joinpath(*_parts(rel))
-                if any(part == ".." for part in _parts(rel)):
+                rel_parts = _parts(rel)
+                if any(part == ".." for part in rel_parts):
                     raise RuntimeError(f"unsafe package member: {name}")
+                target = dest.joinpath(*rel_parts)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(archive.read(name))
         return
@@ -384,21 +595,51 @@ def _extract_component_tree(
 
 def install_component(
     root: Path,
-    component_ref: str,
+    component_ref: str | None,
     version: str | None = None,
     force: bool = False,
+    source_package: Path | None = None,
+    verify: bool = True,
 ) -> dict:
     root = Path(root).resolve()
-    requested = str(component_ref).strip()
+    requested = str(component_ref).strip() if component_ref else ""
     if "@" in requested:
         requested, ref_version = requested.split("@", 1)
         if version is None:
             version = ref_version
-    if not requested:
-        raise RuntimeError("install requires a component id")
 
-    package = _find_component_package(root, requested, version)
-    package_path = Path(package["path"])
+    package_path: Path
+    package_item: dict
+    if source_package is not None:
+        package_path = Path(source_package).resolve()
+        item = describe_package(package_path)
+        if not item or item.get("kind") != "Component" or not item.get("ok"):
+            raise RuntimeError(f"not a valid component source package: {package_path}")
+        if not requested:
+            requested = str(item.get("component") or "")
+        if not _component_package_matches(item, requested, version):
+            raise RuntimeError(
+                f"package does not contain requested component: "
+                f"{requested}{('@' + version) if version else ''}"
+            )
+        package_item = item
+    else:
+        if not requested:
+            raise RuntimeError("install requires a component id or --from <package>")
+        package_item = _find_component_package(root, requested or None, version)
+        package_path = Path(package_item["path"])
+        requested = str(package_item.get("component") or requested)
+
+    digest = None
+    if verify:
+        check = verify_package_checksum(package_path)
+        if not check.get("ok"):
+            raise RuntimeError(
+                f"package checksum verification failed for {package_path}: "
+                f"{check.get('error')}"
+            )
+        digest = check.get("actual")
+
     meta = inspect_package(package_path)
     if not meta or meta.get("kind") != "Component":
         raise RuntimeError(f"not a component source package: {package_path}")
@@ -444,12 +685,39 @@ def install_component(
     return {
         "summary": (
             f"installed component {requested}@{installed_version} -> {target_path} "
-            f"(from {package['package']})"
+            f"(from {package_item.get('package')})"
         ),
         "component": requested,
         "version": installed_version,
         "path": target_path,
-        "package": package["package"],
+        "package": package_item.get("package"),
         "source": str(package_path),
+        "sha256": digest,
         "installed": True,
+    }
+
+
+def uninstall_component(root: Path, component_ref: str) -> dict:
+    root = Path(root).resolve()
+    requested = str(component_ref).strip()
+    if "@" in requested:
+        requested = requested.split("@", 1)[0]
+    if not requested:
+        raise RuntimeError("uninstall requires a component id")
+    component_dir = spec.component_dir(root, requested).resolve()
+    components_root = (root / "components").resolve()
+    try:
+        rel = component_dir.relative_to(components_root)
+    except ValueError as exc:
+        raise RuntimeError(f"component is outside components/: {component_dir}") from exc
+    if len(rel.parts) < 2 or rel.parts[0] in ("_base",):
+        raise RuntimeError(f"refusing to uninstall component: {rel.as_posix()}")
+    if not (component_dir / "component.yml").is_file():
+        raise RuntimeError(f"component not installed: {requested}")
+    shutil.rmtree(component_dir)
+    return {
+        "summary": f"uninstalled component {requested} from components/{rel.as_posix()}",
+        "component": requested,
+        "path": f"components/{rel.as_posix()}",
+        "removed": True,
     }
