@@ -288,6 +288,27 @@ def _normalize_declared(system: dict) -> dict:
             item["domain"] = default_domain
         instances[str(name)] = item
 
+    defaults_in = assembly.get("defaults") or {}
+    if not isinstance(defaults_in, dict):
+        raise AssemblyError("assembly.defaults must be a mapping")
+    defaults: dict = {}
+    for key in defaults_in:
+        if key != "app_grants":
+            raise AssemblyError(f"assembly.defaults has unknown field {key!r}")
+    if "app_grants" in defaults_in:
+        raw_grants = defaults_in.get("app_grants")
+        if not isinstance(raw_grants, list):
+            raise AssemblyError("assembly.defaults.app_grants must be a list")
+        grants: list[int] = []
+        for value in raw_grants:
+            if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+                raise AssemblyError(
+                    "assembly.defaults.app_grants entries must be positive integers"
+                )
+            if value not in grants:
+                grants.append(value)
+        defaults["app_grants"] = grants
+
     raw_apps = assembly.get("apps")
     app_entries: list[tuple[str, str, dict]] = []
     if raw_apps is not None:
@@ -354,6 +375,7 @@ def _normalize_declared(system: dict) -> dict:
         "domains": domains,
         "instances": instances,
         "links": assembly.get("links") or [],
+        "defaults": defaults,
         "_source": "declared",
         "_legacy_bindings": copy.deepcopy(system.get("bindings") or {}),
     }
@@ -825,6 +847,7 @@ def resolve(
         "domains": domains,
         "instances": instances,
         "links": links,
+        "defaults": copy.deepcopy(raw.get("defaults") or {}),
         "startup_order": startup_order,
     }
 

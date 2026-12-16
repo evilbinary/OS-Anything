@@ -70,21 +70,17 @@ extern const oa_{slug}_app_config_t g_oa_{slug}_app_config;
 
 def _write_app_header(app_dir: Path, app_id: str, info: dict) -> None:
     app_id = str(info.get("id") or app_id)
-    mounts = info.get("mounts") or []
-    root_device = ""
-    root_fs = ""
-    root_path = ""
-    if mounts and isinstance(mounts[0], dict):
-        root_device = str(mounts[0].get("device") or "")
-        root_fs = str(mounts[0].get("fs") or "")
-        root_path = str(mounts[0].get("path") or "")
+    root = info.get("root_mount") if isinstance(info.get("root_mount"), dict) else {}
+    root_device = str(root.get("device") or "")
+    root_fs = str(root.get("fs") or "")
+    root_path = str(root.get("path") or "")
     header = [
         "/* Generated from AssemblyPlan; do not edit. */",
         "#ifndef OA_APP_CONFIG_GENERATED_H",
         "#define OA_APP_CONFIG_GENERATED_H",
         "",
         f"#define OA_APP_NAME {_c_string(app_id)}",
-        f"#define OA_APP_ENDPOINT {int(info.get('service_endpoint') or 0)}",
+        f"#define OA_APP_ENDPOINT {int(info.get('endpoint') or 0)}",
         f"#define OA_APP_ROOT_DEVICE {_c_string(root_device)}",
         f"#define OA_APP_ROOT_FS {_c_string(root_fs)}",
         f"#define OA_APP_ROOT_PATH {_c_string(root_path)}",
@@ -201,6 +197,18 @@ def write_startup_header(
     """Generate init's startup app table from profile config or app defaults."""
     build_dir = Path(build_dir)
     apps = layout.get("apps") or {}
+    order = [str(app_id) for app_id in app_order]
+    startup_apps = [
+        app_id
+        for app_id, info in apps.items()
+        if isinstance(info.get("config"), dict)
+        and "startup" in info["config"]
+    ]
+    missing = sorted(app_id for app_id in startup_apps if app_id not in order)
+    if missing:
+        raise ValueError(
+            "config.startup references unknown app: " + ", ".join(missing)
+        )
     configured = any(
         isinstance((apps.get(str(app_id)) or {}).get("config"), dict)
         and "startup" in (apps.get(str(app_id)) or {}).get("config", {})
@@ -210,8 +218,10 @@ def write_startup_header(
     seen: set[str] = set()
 
     def add(app_id: str, cpu: int) -> None:
-        if app_id in seen or app_id not in apps:
+        if app_id in seen:
             return
+        if app_id not in apps:
+            raise ValueError(f"startup references unknown app {app_id}")
         seen.add(app_id)
         entries.append((app_id, cpu))
 
@@ -225,7 +235,16 @@ def write_startup_header(
             if value is True:
                 add(str(app_id), -1)
             elif isinstance(value, dict):
-                add(str(app_id), int(value.get("cpu", -1)))
+                cpu = value.get("cpu", -1)
+                if isinstance(cpu, bool) or not isinstance(cpu, int) or cpu < -1:
+                    raise ValueError(
+                        f"app {app_id}: config.startup.cpu must be an integer >= -1"
+                    )
+                add(str(app_id), cpu)
+            else:
+                raise ValueError(
+                    f"app {app_id}: config.startup must be true or a mapping"
+                )
     else:
         # Default app code table: bootstrap control-plane services, registered
         # device services, and core userland services.

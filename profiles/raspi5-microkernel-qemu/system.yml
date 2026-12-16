@@ -191,6 +191,8 @@ verify:
     - "[captest] revoke cascade ok"
 
 assembly:
+  defaults:
+    app_grants: [1, 4, 5]
   domains:
     kernel:
       kind: kernel

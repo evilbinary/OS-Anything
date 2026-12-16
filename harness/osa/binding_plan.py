@@ -18,6 +18,45 @@ from pathlib import Path
 from . import spec, util
 
 _DIRECT_BINDINGS = ("direct", "kernel")
+_MAX_VFS_PATH = 160
+
+
+class BindingPlanError(ValueError):
+    """Raised when an app descriptor or mount configuration is invalid."""
+
+
+def _positive_int(value: object, context: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise BindingPlanError(f"{context} must be a positive integer")
+    return value
+
+
+def _int_list(value: object, context: str) -> list[int]:
+    if not isinstance(value, list):
+        raise BindingPlanError(f"{context} must be a list")
+    out: list[int] = []
+    for item in value:
+        number = _positive_int(item, f"{context} entry")
+        if number not in out:
+            out.append(number)
+    return out
+
+
+def _mount_entry(value: object, context: str) -> dict:
+    if not isinstance(value, dict):
+        raise BindingPlanError(f"{context} must be a mapping")
+    path = str(value.get("path") or "")
+    device = str(value.get("device") or "")
+    fs = str(value.get("fs") or "")
+    if not path.startswith("/") or len(path) >= _MAX_VFS_PATH:
+        raise BindingPlanError(
+            f"{context}.path must be an absolute path shorter than {_MAX_VFS_PATH}"
+        )
+    if not device:
+        raise BindingPlanError(f"{context}.device is required")
+    if not fs:
+        raise BindingPlanError(f"{context}.fs is required")
+    return {"path": path, "device": device, "fs": fs}
 
 
 def _slug(text: object) -> str:
@@ -143,9 +182,12 @@ def collect_layout(root: Path, plan: dict) -> dict:
             "entry": app_id,
             "component_id": "",
             "mounts": [],
+            "root_mount": {},
             "config": {},
+            "endpoint": 0,
             "service_endpoint": 0,
             "is_service": False,
+            "boot_uart": False,
             "devices_by_interface": {},
             "interfaces": {},
             "grants": [],
@@ -160,10 +202,38 @@ def collect_layout(root: Path, plan: dict) -> dict:
         info["entry"] = entry_name
         info["component_id"] = str(entry_instance.get("component_id") or "")
         config = copy.deepcopy(entry_instance.get("config") or {})
-        info["config"] = config if isinstance(config, dict) else {}
-        info["mounts"] = list(
-            (entry_instance.get("config") or {}).get("mounts") or []
-        )
+        if not isinstance(config, dict):
+            raise BindingPlanError(f"app {app_id}: config must be a mapping")
+        info["config"] = config
+        raw_mounts = config.get("mounts") or []
+        if not isinstance(raw_mounts, list):
+            raise BindingPlanError(f"app {app_id}: config.mounts must be a list")
+        mounts = [
+            _mount_entry(item, f"app {app_id}: mounts[{index}]")
+            for index, item in enumerate(raw_mounts)
+        ]
+        if mounts and "root" not in config:
+            raise BindingPlanError(
+                f"app {app_id}: config.mounts requires an explicit config.root"
+            )
+        root_mount: dict = {}
+        if "root" in config:
+            root_mount = _mount_entry(config.get("root"), f"app {app_id}: root")
+        mount_paths = []
+        if root_mount:
+            mount_paths.append(root_mount["path"])
+        for mount in mounts:
+            if mount["path"] in mount_paths:
+                raise BindingPlanError(
+                    f"app {app_id}: duplicate mountpoint {mount['path']}"
+                )
+            mount_paths.append(mount["path"])
+        info["mounts"] = mounts
+        info["root_mount"] = root_mount
+        boot_uart = config.get("boot_uart", False)
+        if not isinstance(boot_uart, bool):
+            raise BindingPlanError(f"app {app_id}: boot_uart must be a boolean")
+        info["boot_uart"] = boot_uart
 
         domain_members = [
             (name, instance)
@@ -283,12 +353,86 @@ def collect_layout(root: Path, plan: dict) -> dict:
                     break
         info["service_endpoint"] = app_service_endpoint
         info["is_service"] = bool(app_service_endpoint > 0)
+        if "endpoint" in config:
+            endpoint = _positive_int(
+                config.get("endpoint"), f"app {app_id}: config.endpoint"
+            )
+        else:
+            endpoint = app_service_endpoint
+        info["endpoint"] = endpoint
+        if "grants" in config and config.get("grants") is not None:
+            configured_grants = _int_list(
+                config.get("grants"), f"app {app_id}: config.grants"
+            )
+        else:
+            configured_grants = _int_list(
+                (plan.get("defaults") or {}).get("app_grants") or [],
+                "assembly.defaults.app_grants",
+            )
+        merged_grants: list[int] = []
+        for item in list(configured_grants) + list(grants):
+            if item not in merged_grants:
+                merged_grants.append(item)
+        info["grants"] = merged_grants
         apps[app_id] = info
 
+    _validate_layout(plan, apps)
     return {
         "interfaces": interfaces,
         "apps": apps,
     }
+
+
+def _validate_layout(plan: dict, apps: dict[str, dict]) -> None:
+    endpoints: dict[int, str] = {}
+    boot_uart_owners: list[str] = []
+    for app_id, info in apps.items():
+        endpoint = int(info.get("endpoint") or 0)
+        if endpoint > 0:
+            if endpoint in endpoints:
+                raise BindingPlanError(
+                    f"duplicate app endpoint {endpoint}: "
+                    f"{endpoints[endpoint]}, {app_id}"
+                )
+            endpoints[endpoint] = app_id
+        if info.get("boot_uart"):
+            boot_uart_owners.append(app_id)
+        config = info.get("config") or {}
+        if "startup" not in config:
+            continue
+        value = config.get("startup")
+        if value is True:
+            continue
+        if not isinstance(value, dict):
+            raise BindingPlanError(
+                f"app {app_id}: config.startup must be true or a mapping"
+            )
+        for key in value:
+            if key != "cpu":
+                raise BindingPlanError(
+                    f"app {app_id}: config.startup has unknown field {key!r}"
+                )
+        cpu = value.get("cpu", -1)
+        if isinstance(cpu, bool) or not isinstance(cpu, int) or cpu < -1:
+            raise BindingPlanError(
+                f"app {app_id}: config.startup.cpu must be an integer >= -1"
+            )
+    if len(boot_uart_owners) > 1:
+        raise BindingPlanError(
+            "boot_uart can only be assigned to one app: "
+            + ", ".join(boot_uart_owners)
+        )
+    known_endpoints = set(endpoints)
+    for instance in (plan.get("instances") or {}).values():
+        endpoint = int(instance.get("endpoint") or 0)
+        if endpoint > 0:
+            known_endpoints.add(endpoint)
+    for app_id, info in apps.items():
+        for endpoint in info.get("grants") or []:
+            if endpoint not in known_endpoints:
+                raise BindingPlanError(
+                    f"app {app_id}: grant endpoint {endpoint} is not defined"
+                )
 
 
 def collect_apps(root: Path, plan: dict) -> dict[str, dict]:

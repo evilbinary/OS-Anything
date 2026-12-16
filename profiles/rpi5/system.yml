@@ -42,6 +42,8 @@ verify:
     - "[console] microkernel console online"
 
 assembly:
+  defaults:
+    app_grants: [1, 4, 5]
   domains:
     kernel:
       kind: kernel

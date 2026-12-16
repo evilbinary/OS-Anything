@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from . import assembly, spec, system_builder, util
+from . import assembly, binding_plan, spec, system_builder, util
 
 
 def _split_ref(ref: str):
@@ -256,6 +256,16 @@ def compose(
             "OA_CONFLICT",
             str(exc),
             "check assembly domains/instances/links and component/interface contracts",
+        )
+
+    try:
+        binding_plan.collect_layout(root, assembly_plan)
+    except binding_plan.BindingPlanError as exc:
+        return util.fail(
+            "compose",
+            "OA_INVALID",
+            str(exc),
+            "check assembly app endpoints/grants/startup and mount configs",
         )
 
     providers: dict[str, str] = {}

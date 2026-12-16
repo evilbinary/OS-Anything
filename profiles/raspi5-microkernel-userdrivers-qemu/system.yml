@@ -71,6 +71,16 @@ verify:
     cat /after-block.txt
     spawn shm
     sleep 200
+    spawn svctest
+    echo lifecycle-wait-1
+    echo lifecycle-wait-2
+    echo lifecycle-wait-3
+    echo lifecycle-wait-4
+    echo lifecycle-wait-5
+    echo lifecycle-wait-6
+    echo lifecycle-wait-7
+    echo lifecycle-wait-8
+    ps
   expect:
     - "[oa] microkernel: boot"
     - "[oa] mk smp mmu ok"
@@ -208,8 +218,16 @@ verify:
     - "[captest] try wait ok"
     - "[captest] cap transfer ok"
     - "[captest] revoke cascade ok"
+    - "oa> spawn svctest"
+    - "[shell] spawn /bin/svctest pid="
+    - "[svctest] start"
+    - "[svctest] clock ok"
+    - "[svctest] vfs ok"
+    - "[svctest] console ok"
 
 assembly:
+  defaults:
+    app_grants: [1, 4, 5]
   domains:
     kernel:
       kind: kernel
@@ -313,6 +331,9 @@ assembly:
       embed: true
       endpoint: 3
       grants: [1, 4, 5]
+    svctest:
+      component: svctest
+      embed: true
   links:
     - { from: vfs, requires: block.v1, to: blk }
     - { from: oafs, requires: block.v1, to: blk }
@@ -341,6 +362,7 @@ build:
     - { path: bin/shm, app: shm }
     - { path: bin/shm-peer, app: shm-peer }
     - { path: bin/shell, app: shell }
+    - { path: bin/svctest, app: svctest }
 
 run:
   machine: "virt,gic-version=2"

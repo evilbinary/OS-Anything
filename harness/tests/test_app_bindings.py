@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import copy
 import shutil
 import tempfile
 import unittest
@@ -15,6 +16,20 @@ from osa import binding_plan, codegen_c, compose
 ROOT = Path(__file__).resolve().parents[2]
 
 _LAYOUT_CACHE: dict[str, dict] = {}
+_PLAN_CACHE: dict[str, dict] = {}
+
+
+def _plan(profile: str) -> dict:
+    if profile not in _PLAN_CACHE:
+        result = compose.compose(
+            ROOT, ROOT / "profiles" / profile / "system.yml", persist=False
+        )
+        if not result["ok"]:
+            raise AssertionError(result.get("error"))
+        _PLAN_CACHE[profile] = copy.deepcopy(
+            result["data"]["plan"]["assembly"]
+        )
+    return copy.deepcopy(_PLAN_CACHE[profile])
 
 
 def _layout(profile: str) -> dict:
@@ -50,13 +65,17 @@ class AppBindingsTest(unittest.TestCase):
                 ("extra0", "ipc", 0, 9, 0, "block2"),
             ],
         )
+        self.assertEqual(vfs["root_mount"]["device"], "root")
+        self.assertEqual(vfs["root_mount"]["path"], "/ext2")
+        self.assertEqual(vfs["root_mount"]["fs"], "ext2")
         self.assertEqual(
             [m["device"] for m in vfs["mounts"]],
-            ["root", "data0", "extra0"],
+            ["data0", "extra0"],
         )
         self.assertTrue(vfs["needs_mmio"])
-        self.assertEqual(vfs["grants"], [8, 9])
+        self.assertEqual(vfs["grants"], [1, 2, 5, 8, 9])
         self.assertEqual(vfs["service_endpoint"], 0)
+        self.assertEqual(vfs["endpoint"], 4)
 
         block = apps["block"]
         self.assertEqual(
@@ -70,7 +89,8 @@ class AppBindingsTest(unittest.TestCase):
         self.assertEqual(service["devices"], ["data0", "raw0"])
         self.assertEqual(block["service_endpoint"], 8)
         self.assertTrue(block["is_service"])
-        self.assertEqual(block["grants"], [])
+        self.assertEqual(block["grants"], [1, 5])
+        self.assertEqual(block["endpoint"], 8)
 
         block2 = apps["block2"]
         self.assertEqual(
@@ -92,7 +112,7 @@ class AppBindingsTest(unittest.TestCase):
             [("data0", 8, 0), ("raw0", 8, 1), ("extra0", 9, 0)],
         )
         self.assertFalse(probe["needs_mmio"])
-        self.assertEqual(probe["grants"], [8, 9])
+        self.assertEqual(probe["grants"], [1, 4, 5, 8, 9])
 
     def test_single_device_layouts(self) -> None:
         iface_id = "block.v1"
@@ -111,7 +131,7 @@ class AppBindingsTest(unittest.TestCase):
              for d in ipc["vfs"]["interfaces"][iface_id]["devices"]],
             [("blk", "ipc", 8, 0, "block")],
         )
-        self.assertEqual(ipc["vfs"]["grants"], [8])
+        self.assertEqual(ipc["vfs"]["grants"], [1, 2, 5, 8])
         self.assertFalse(ipc["vfs"]["needs_mmio"])
         self.assertEqual(
             [(d["name"], d["binding"], d["instance"])
@@ -126,7 +146,7 @@ class AppBindingsTest(unittest.TestCase):
         self.assertEqual(
             ipc["block"]["interfaces"][iface_id]["service"]["endpoint"], 8
         )
-        self.assertEqual(ipc["block"]["grants"], [])
+        self.assertEqual(ipc["block"]["grants"], [1, 5])
 
     def test_generated_app_tables(self) -> None:
         layout = _layout("raspi5-microkernel-devices-qemu")
@@ -178,9 +198,71 @@ class AppBindingsTest(unittest.TestCase):
         )
         self.assertIsNotNone(text)
         self.assertIn("# target source\n/bin /ext2/bin", text)
-        self.assertIn("# device mountpoint fs\nroot /ext2 ext2", text)
-        self.assertIn("data0 /mnt oafs2", text)
+        self.assertIn("# device mountpoint fs\ndata0 /mnt oafs2", text)
         self.assertIn("extra0 /fat fat32", text)
+        self.assertNotIn("root /ext2 ext2", text)
+
+    def test_app_descriptor_validation(self) -> None:
+        from osa import binding_plan
+
+        plan = _plan("raspi5-microkernel-devices-qemu")
+
+        plan_dup = copy.deepcopy(plan)
+        plan_dup["instances"]["clock"]["config"]["endpoint"] = 1
+        with self.assertRaisesRegex(binding_plan.BindingPlanError,
+                                    "duplicate app endpoint 1"):
+            binding_plan.collect_layout(ROOT, plan_dup)
+
+        plan_grant = copy.deepcopy(plan)
+        plan_grant["instances"]["worker"].setdefault("config", {})[
+            "grants"
+        ] = [99]
+        with self.assertRaisesRegex(binding_plan.BindingPlanError,
+                                    "grant endpoint 99 is not defined"):
+            binding_plan.collect_layout(ROOT, plan_grant)
+
+        plan_uart = copy.deepcopy(plan)
+        plan_uart["instances"]["clock"]["config"]["boot_uart"] = True
+        with self.assertRaisesRegex(binding_plan.BindingPlanError,
+                                    "boot_uart can only be assigned to one app"):
+            binding_plan.collect_layout(ROOT, plan_uart)
+
+        plan_startup = copy.deepcopy(plan)
+        plan_startup["instances"]["vfs"]["config"]["startup"] = {"cpu": -2}
+        with self.assertRaisesRegex(binding_plan.BindingPlanError,
+                                    "startup.cpu"):
+            binding_plan.collect_layout(ROOT, plan_startup)
+
+        plan_root = copy.deepcopy(plan)
+        del plan_root["instances"]["vfs"]["config"]["root"]
+        with self.assertRaisesRegex(binding_plan.BindingPlanError,
+                                    "requires an explicit config.root"):
+            binding_plan.collect_layout(ROOT, plan_root)
+
+        plan_mount = copy.deepcopy(plan)
+        plan_mount["instances"]["vfs"]["config"]["mounts"][0]["path"] = "/mnt"
+        plan_mount["instances"]["vfs"]["config"]["mounts"][1]["path"] = "/mnt"
+        with self.assertRaisesRegex(binding_plan.BindingPlanError,
+                                    "duplicate mountpoint /mnt"):
+            binding_plan.collect_layout(ROOT, plan_mount)
+
+    def test_default_grants_come_from_assembly_plan(self) -> None:
+        plan = _plan("raspi5-microkernel-userdrivers-qemu")
+        layout = binding_plan.collect_layout(ROOT, plan)
+        self.assertEqual(layout["apps"]["worker"]["grants"], [1, 4, 5])
+        plan = copy.deepcopy(plan)
+        plan["defaults"]["app_grants"] = [4, 5]
+        layout = binding_plan.collect_layout(ROOT, plan)
+        self.assertEqual(layout["apps"]["worker"]["grants"], [4, 5])
+
+    def test_startup_table_rejects_unknown_app(self) -> None:
+        layout = _layout("raspi5-microkernel-devices-qemu")
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: shutil.rmtree(tmp, ignore_errors=True))
+        layout["apps"]["vfs"]["config"]["startup"] = True
+        order = [name for name in layout["apps"] if name != "vfs"]
+        with self.assertRaisesRegex(ValueError, "unknown app: vfs"):
+            codegen_c.write_startup_header(tmp, layout, order)
 
     def test_startup_table_default_and_config(self) -> None:
         layout = _layout("raspi5-microkernel-devices-qemu")

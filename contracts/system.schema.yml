@@ -92,6 +92,16 @@ properties:
     additionalProperties: false
     required: [domains, instances]
     properties:
+      defaults:
+        type: object
+        description: 通用 app descriptor 默认值。
+        additionalProperties: false
+        properties:
+          app_grants:
+            type: array
+            items:
+              type: integer
+              minimum: 1
       domains:
         type: object
         minProperties: 1

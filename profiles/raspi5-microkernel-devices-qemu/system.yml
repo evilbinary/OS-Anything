@@ -130,6 +130,8 @@ verify:
     - "[blk-test] done"
 
 assembly:
+  defaults:
+    app_grants: [1, 4, 5]
   domains:
     kernel:
       kind: kernel
@@ -217,8 +219,8 @@ assembly:
     vfs:
       component: system/vfs
       embed: true
+      root: { path: /ext2, device: root, fs: ext2 }
       mounts:
-        - { path: /ext2, device: root, fs: ext2 }
         - { path: /mnt, device: data0, fs: oafs2 }
         - { path: /fat, device: extra0, fs: fat32 }
       endpoint: 4
