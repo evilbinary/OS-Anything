@@ -20,9 +20,7 @@ static unsigned int g_rx_head;
 static unsigned int g_rx_tail;
 
 static void uart_write(const char *text, unsigned long len) {
-    for (unsigned long i = 0; i < len; i++) {
-        serial_putc(text[i]);
-    }
+    serial_write(text, len);
 }
 
 static void uart_drain(void) {

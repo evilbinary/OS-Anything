@@ -28,6 +28,26 @@ static volatile unsigned int *uart =
     (volatile unsigned int *)UART0_BASE_DEFAULT;
 static unsigned long g_uart_base = UART0_BASE_DEFAULT;
 static unsigned long g_uart_clock;
+static volatile unsigned int g_uart_lock;
+
+static void uart_lock(void) {
+    unsigned int tmp;
+    unsigned int one = 1;
+    __asm__ volatile(
+        "1:\n"
+        "ldaxr %w0, [%1]\n"
+        "cbnz %w0, 1b\n"
+        "stxr %w0, %w2, [%1]\n"
+        "cbnz %w0, 1b\n"
+        : "=&r"(tmp)
+        : "r"(&g_uart_lock), "r"(one)
+        : "memory");
+}
+
+static void uart_unlock(void) {
+    __asm__ volatile("stlr %w0, [%1]" :: "r"(0u), "r"(&g_uart_lock)
+                     : "memory");
+}
 
 int serial_init_with_base(unsigned long base, unsigned long clock) {
     if (base) {
@@ -61,7 +81,7 @@ int serial_init(void) {
     return 0;
 }
 
-void serial_putc(char c) {
+static void uart_putc_raw(char c) {
     if (c == '\n') {
         while (uart[UART_FR / 4] & UART_FR_TXFF) {
         }
@@ -72,43 +92,71 @@ void serial_putc(char c) {
     uart[UART_DR / 4] = (unsigned int)(unsigned char)c;
 }
 
-void serial_puts(const char *s) {
-    while (*s) {
-        serial_putc(*s++);
+void serial_putc(char c) {
+    uart_lock();
+    uart_putc_raw(c);
+    uart_unlock();
+}
+
+void serial_write(const char *s, unsigned long len) {
+    if (!s) {
+        return;
     }
+    uart_lock();
+    for (unsigned long i = 0; i < len; i++) {
+        uart_putc_raw(s[i]);
+    }
+    uart_unlock();
+}
+
+void serial_puts(const char *s) {
+    if (!s) {
+        return;
+    }
+    unsigned long len = 0;
+    while (s[len]) {
+        len++;
+    }
+    serial_write(s, len);
 }
 
 void serial_puthex(unsigned long long v) {
     char buf[16];
-    int i = 0;
+    int n = 0;
     if (v == 0) {
         serial_putc('0');
         return;
     }
-    while (v && i < (int)sizeof(buf)) {
+    while (v && n < (int)sizeof(buf)) {
         unsigned int d = (unsigned int)(v & 0xFU);
-        buf[i++] = (char)(d < 10U ? ('0' + d) : ('a' + d - 10U));
+        buf[n++] = (char)(d < 10U ? ('0' + d) : ('a' + d - 10U));
         v >>= 4;
     }
-    while (i > 0) {
-        serial_putc(buf[--i]);
+    char out[16];
+    int i = 0;
+    while (n > 0) {
+        out[i++] = buf[--n];
     }
+    serial_write(out, (unsigned long)i);
 }
 
 void serial_putu(unsigned long long v) {
     char buf[32];
-    int i = 0;
+    int n = 0;
     if (v == 0) {
         serial_putc('0');
         return;
     }
-    while (v > 0 && i < (int)sizeof(buf)) {
-        buf[i++] = (char)('0' + (int)(v % 10));
+    while (v > 0 && n < (int)sizeof(buf)) {
+        buf[n++] = (char)('0' + (int)(v % 10));
         v /= 10;
     }
-    while (i > 0) {
-        serial_putc(buf[--i]);
+    char out[32];
+    int i = 0;
+    while (n > 0) {
+        out[i++] = buf[--n];
     }
+    serial_write(out, (unsigned long)i);
 }
 
 int serial_rx_irq_enable(void) {

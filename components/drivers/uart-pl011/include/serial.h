@@ -11,6 +11,7 @@
 int serial_init_with_base(unsigned long base, unsigned long clock);
 int serial_init(void);
 void serial_putc(char c);
+void serial_write(const char *s, unsigned long len);
 void serial_puts(const char *s);
 void serial_putu(unsigned long long v);
 void serial_puthex(unsigned long long v);

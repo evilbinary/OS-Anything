@@ -143,17 +143,13 @@ static void kernel_log(void *ctx, oa_u32_t level, const oa_u8_t *data,
     if (!data) {
         return;
     }
-    for (oa_u64_t i = 0; i < len; i++) {
-        serial_putc((char)data[i]);
-    }
+    serial_write((const char *)data, (unsigned long)len);
 }
 
 static void kernel_terminate(void *ctx, const oa_u8_t *msg, oa_u64_t len) {
     (void)ctx;
     if (msg) {
-        for (oa_u64_t i = 0; i < len; i++) {
-            serial_putc((char)msg[i]);
-        }
+        serial_write((const char *)msg, (unsigned long)len);
     }
     cpu_halt();
 }
