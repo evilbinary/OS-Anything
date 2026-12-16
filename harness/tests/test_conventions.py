@@ -138,6 +138,17 @@ class ConventionTest(unittest.TestCase):
         self.assertIn("system/shared/bindings/block.ipc.yml", paths)
         self.assertIn("system/shared/abi/ping.v1.yml", paths)
 
+    def test_validate_all_runs_interface_conformance(self) -> None:
+        items = {item["path"]: item for item in pipeline.validate_all(ROOT)}
+        block = items.get("verify-interface:block.v1")
+        self.assertIsNotNone(block)
+        self.assertTrue(block["ok"], block)
+        self.assertIn("6/6 methods", block.get("summary", ""))
+        ping = items.get("verify-interface:ping.v1")
+        self.assertIsNotNone(ping)
+        self.assertTrue(ping["ok"])
+        self.assertIn("skipped", ping)
+
 
 if __name__ == "__main__":
     unittest.main()

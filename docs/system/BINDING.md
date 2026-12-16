@@ -92,7 +92,9 @@ components/drivers/<wlan-driver>/         # 实现 wlan.v1 标准
 - Interface YAML 的 `id` 必须以 `.vN` 结尾且与文件名一致；
 - `bindings.py` 的 `load_binding` 检查 `apiVersion`/`kind`/`id`/`interface` 与操作定义（opcode、参数 word、长度等）；
 - `contracts/component.schema.yml` 使用严格模式（`additionalProperties: false`），组件清单不能加入 `adapters.*.ops` 等代码生成/绑定专属字段；
-- 所有 binding 规范及其对应 interface 都会进入 `osa run --all` 的契约校验计数。
+- 所有 binding 规范及其对应 interface 都会进入 `osa run --all` 的契约校验计数；
+  对声明了 binding 规范的 interface，`osa run --all` 还会自动执行
+  `verify-interface` 源码函数签名校验（无活跃 provider 的规范记为 skipped）。
 
 实现代码校验：
 

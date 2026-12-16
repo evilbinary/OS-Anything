@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from . import compose as compose_mod, image_verifier, spec, system_verifier, util
+from . import compose as compose_mod, image_verifier, interface_verifier, spec, system_verifier, util
 
 RUNNABLE_TARGETS = {"host", "qemu"}
 
@@ -52,7 +52,24 @@ def _collect_contracts(root: Path) -> list[Path]:
     return paths
 
 
+def _binding_interfaces(root: Path) -> list[str]:
+    interfaces: set[str] = set()
+    for path in sorted((root / "system" / "shared" / "bindings").glob("*.yml")):
+        try:
+            doc = util.load_yaml(path)
+        except Exception:
+            continue
+        if (
+            isinstance(doc, dict)
+            and doc.get("kind") == "Binding"
+            and doc.get("interface")
+        ):
+            interfaces.add(str(doc["interface"]))
+    return sorted(interfaces)
+
+
 def validate_all(root: Path) -> list[dict]:
+    root = Path(root)
     results = []
     for path in _collect_contracts(root):
         item = {"path": str(path.relative_to(root))}
@@ -61,6 +78,39 @@ def validate_all(root: Path) -> list[dict]:
             item.update({"ok": True, "kind": doc.get("kind")})
         except Exception as exc:
             item.update({"ok": False, "error": str(exc)})
+        results.append(item)
+
+    # Source-level interface conformance for interfaces that declare a binding
+    # spec.  A standard with no active provider is recorded as skipped.
+    for interface_id in _binding_interfaces(root):
+        item = {
+            "path": f"verify-interface:{interface_id}",
+            "kind": "InterfaceConformance",
+            "interface": interface_id,
+        }
+        result = interface_verifier.verify_interface(root, interface_id)
+        if result.get("ok"):
+            item.update(
+                {
+                    "ok": True,
+                    "summary": result.get("data", {}).get("summary", ""),
+                }
+            )
+        else:
+            error = result.get("error") or {}
+            message = str(error.get("message") or "")
+            if (
+                error.get("code") == "OA_NOT_FOUND"
+                and "no active component provides" in message
+            ):
+                item.update(
+                    {
+                        "ok": True,
+                        "skipped": "no active component provides",
+                    }
+                )
+            else:
+                item.update({"ok": False, "error": message})
         results.append(item)
     return results
 
