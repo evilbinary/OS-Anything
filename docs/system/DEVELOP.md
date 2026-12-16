@@ -143,6 +143,40 @@ requires: [mk.syscall.v1] # 我依赖哪些接口
 - 纯库组件可以 `provides: []`，只被其他组件源码链接。
 - 驱动组件通常 `provides: [block.v1]`。
 
+### 3.4 Binding 规范
+
+Interface 标准（例如 `system/shared/drivers/block.v1.yml`）只定义方法/类型/语义，
+与语言和传输无关。实现某接口的组件（如 `virtio-blk`）只遵守该标准，在
+`component.yml` 中声明 `provides` / `requires`，不写 ops 符号名、binding
+配置等代码生成专属元数据。
+
+每种 binding 类型需要一份对应 Interface 的规范，放在 `system/shared/bindings/`：
+
+```yaml
+# system/shared/bindings/block.ipc.yml
+apiVersion: osa/v0
+kind: Binding
+id: block.ipc          # 必须等于文件名 stem
+interface: block.v1    # 必须引用已存在的 Interface 标准
+binding: ipc
+language: c
+toolchain: c
+operations: [...]
+```
+
+- 文件/id 命名遵守 `<interface-base>.<binding>[.<variant>]`，且包含实际
+  `binding` 类型段（`direct` / `ipc` / `syscall` / `rpc`）。
+- 通用 `bindings.py`/语言后端读取 `(Interface YAML, Binding YAML, AssemblyPlan)`
+  生成 consumer 调用实现、provider 适配、dispatch 和路由配置。
+- **不要为单个设备写独立生成器**（如 `blockgen.py`、`wlangen.py`）或把设备名
+  特判写进 harness 核心；新增 `wlan.v1` 只需补 `wlan.v1.yml`、`wlan.ipc.yml`
+  和实现组件。
+- `osa validate` / `osa run --all` 的检查器会验证 binding schema、命名、
+  interface 引用和操作定义；`osa verify-interface <interface-id>` 还会检查
+  所有实现组件的源码函数定义与 Interface YAML 的返回类型/参数签名是否一致
+  （按 `compatibility.languages` 支持 C/C++、Rust）。完整约定见
+  [`BINDING.md`](BINDING.md)。
+
 ---
 
 ## 4. 开发 service 组件

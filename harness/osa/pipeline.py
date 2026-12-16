@@ -43,6 +43,7 @@ def _collect_contracts(root: Path) -> list[Path]:
         "system/shared/abi/*.yml",
         "system/shared/drivers/*.yml",
         "system/shared/drivers/*/*.yml",
+        "system/shared/bindings/*.yml",
         "system/shared/libs/*/*.yml",
         "toolchains/*/toolchain.yml",
         "profiles/*/system.yml",

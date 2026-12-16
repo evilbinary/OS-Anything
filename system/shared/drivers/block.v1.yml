@@ -65,7 +65,7 @@ methods:
       - { name: dev, type: block_id }
       - { name: lba, type: u64 }
       - { name: count, type: u32 }
-      - { name: buf, type: "u8*" }
+      - { name: buf, type: "const u8*" }
     output: i32
     side_effects: irreversible
     errors: [OA_EINVAL, OA_ENODEV, OA_EPIPE]

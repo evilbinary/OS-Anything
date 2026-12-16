@@ -58,10 +58,13 @@ system/shared/drivers/timer.v1.yml
 
 规则：
 
-- component 的 `provides` / `requires` 必须引用 `abi/` 或 `drivers/` 里已定义的接口。
+- Interface 标准与语言、binding、传输无关；一个接口类别只有一个公共 id。
+- Interface 文件名的 stem 必须等于 YAML 的 `id`，且 id 以 `.vN` 结尾。
+- component 的 `provides` / `requires` 引用 `abi/` 或 `drivers/` 里已定义的接口；具体实现只面对标准，不写 binding/代码生成专属元数据。
 - family 的 `interfaces` 是“插槽 → 接口 id”的映射。
+- Binding 规范（如 `block.ipc.yml`、`fs.ipc.yml`）放在 `system/shared/bindings/`，必须引用对应 Interface id；生成器读取 Interface 标准 + Binding 规范 + AssemblyPlan，按语言后端生成 binding 调用实现，不为单个设备维护独立生成器。详见 [`docs/system/BINDING.md`](../../../docs/system/BINDING.md)。
 - 破坏性变更必须升接口 major（`sched.v1` → `sched.v2`）。
-- 后续可以从 YAML 生成 C 头文件 / Rust trait；v0.1 先以 YAML 为事实源。
+- `osa validate` / `osa run --all` 校验 Interface/Binding 命名、引用与生成器输入。
 
 ```bash
 osa interfaces

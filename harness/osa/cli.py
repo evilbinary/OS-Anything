@@ -14,7 +14,7 @@ import click
 import jsonschema
 import yaml
 
-from . import __version__, abi_verifier, builder, compare as compare_mod, compose as compose_mod, dts, hints, host_tests, image_verifier, pipeline, runner, spec, system_runner, system_verifier, tutor as tutor_mod, util, verifier
+from . import __version__, abi_verifier, builder, compare as compare_mod, compose as compose_mod, dts, hints, host_tests, image_verifier, interface_verifier, pipeline, runner, spec, system_runner, system_verifier, tutor as tutor_mod, util, verifier
 
 CODE_MAP = {
     "OA_INVALID": 2,
@@ -744,6 +744,29 @@ def verify_component_cmd(component_id: str, as_json: bool) -> None:
         _finish(abi_verifier.verify_component(util.repo_root(), component_id), as_json)
     except Exception as exc:
         _finish(util.fail("verify-component", "OA_VERIFY_FAILED", str(exc)), as_json)
+
+
+@main.command("verify-interface")
+@click.argument("interface_id")
+@click.option("--component", "component_id", default=None, help="only check one provider component")
+@click.option("--json", "as_json", is_flag=True)
+def verify_interface_cmd(
+    interface_id: str,
+    component_id: str | None,
+    as_json: bool,
+) -> None:
+    """Verify implementation code functions/signatures against an Interface YAML."""
+    try:
+        _finish(
+            interface_verifier.verify_interface(
+                util.repo_root(),
+                interface_id,
+                component_id=component_id,
+            ),
+            as_json,
+        )
+    except Exception as exc:
+        _finish(util.fail("verify-interface", "OA_VERIFY_FAILED", str(exc)), as_json)
 
 
 @main.command("verify-image")

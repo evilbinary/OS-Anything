@@ -430,6 +430,8 @@ links:
 2. driver 的内部 ops/ctx 适配结构（如 `block_driver_ops_t`）是 C 级实现细节，不占用新的公共 YAML interface id。
 3. 同一个公开接口在 direct/IPC/kernel/sim/rpc 下必须保持相同的 handle/name/错误语义；语义差异（阻塞、生命周期、资源释放）必须写进接口契约。
 4. 硬件资源只授予资源 owner 所在 domain；其他 domain 只拿 endpoint/SHM/IRQ/device cap 等受限能力；`remote` domain 永远不拿本地硬件资源。
+5. 具体实现（如 `virtio-blk`）只遵守 Interface 标准并在 component manifest 声明 `provides` / `requires`；binding/代码生成专属元数据不得写进 component manifest。
+6. 每种 Interface + binding 类型由 `system/shared/bindings/<interface-base>.<binding>[.<variant>].yml` 规范描述，生成器读取 Interface 标准 + Binding 规范 + AssemblyPlan，由语言后端统一生成 binding 调用实现；禁止为单个设备类维护独立 Python 生成器（如 `blockgen.py` / `wlangen.py`）。详见 [`BINDING.md`](BINDING.md)。
 
 ### 4.4 通用拓扑：不需要为每种设备写一个模式
 
@@ -683,24 +685,20 @@ assembly:
 - **IPC/RPC 协议由 binding generator 生成**：接口已有 `*.ipc.yml` 或 `*.rpc.yml` 时生成 client/server/dispatch/codec；没有协议定义的接口只能 direct/kernel/sim；
 - **RPC transport 是 binding backend 插件**：`tcp`/`unix`/`loopback`/共享内存等由 profile/plan 选择，生成物只依赖 `rpc_transport_ops_t`，不把 socket/网络细节写进 component；
 - **remote domain 不生成本地镜像**：只生成对端描述、client stub 和 transport 配置；provider 侧按同一 plan/interface 生成 server 产物；
-- **组件专属 adapter 与通用 resolver 分离**：例如 block 的 driver ops glue 由 block adapter/plugin 生成，核心 resolver 只认识 interface/binding/domain；
-- **不生成 device 专用顶层概念**：旧的 `oa_device_config.generated.h` / `oa_kernel_device_config.generated.h` / `block_mounts.generated.h` 应逐步收敛成通用的 assembly/domain/interface 表 + 接口 adapter。
+- **Binding 规范由 Interface 派生**：每个 Interface 标准（`block.v1.yml`）对应若干 binding 规范（`block.ipc.yml`、`block.direct.yml` 等）；通用生成器按语言后端生成 binding 客户端/provider 适配/dispatch/路由，不按设备类写独立生成器；
+- **不生成 device 专用顶层概念**：旧的 `oa_device_config.generated.h` / `oa_kernel_device_config.generated.h` / `block_mounts.generated.h` 应逐步收敛成通用的 assembly/domain/interface 表 + 规范驱动的 binding 生成实现。
 
 ### 7.4 代码组织建议
 
-当前过渡实现把解析/生成拆成 `harness/osa/devices.py` 与 `harness/osa/devicegen.py`；目标应进一步按职责拆：
+解析/生成应保持语言无关规划与语言后端分离：
 
 ```text
-harness/osa/assembly/
-  schema.py        # assembly 输入校验
-  normalize.py     # 旧 components/devices/user_apps → assembly
-  resolver.py      # 实例图、接口连接、多 provider、needs DAG
-  planner.py       # domain 分组、binding 推导、endpoint/id/order
-  codegen.py       # 通用配置表/资源表/启动表
-  adapters/        # block/net/display/... 接口专属 glue（可选插件）
+harness/osa/assembly/       # domain/instance/link 解析与规划（语言无关）
+harness/osa/bindings.py     # 读取 Interface 标准 + Binding 规范，按语言后端生成调用实现
+harness/osa/families/       # 各 family 的通用构建适配器
 ```
 
-`device` 相关代码应成为 adapter/迁移层，而不是核心装配模型的特例。
+Interface 标准与 Binding 规范约定见 [`BINDING.md`](BINDING.md)。
 
 ---
 

@@ -303,6 +303,14 @@ def load_binding(path: Path) -> dict:
     doc = util.load_yaml(path)
     if not isinstance(doc, dict):
         raise BindingError("binding must be a mapping")
+    if doc.get("apiVersion") != "osa/v0":
+        raise BindingError("binding apiVersion must be osa/v0")
+    if doc.get("kind") != "Binding":
+        raise BindingError("binding kind must be Binding")
+    if not doc.get("id"):
+        raise BindingError("binding missing id")
+    if not isinstance(doc.get("interface"), str) or not doc.get("interface"):
+        raise BindingError("binding missing interface")
     operations = doc.get("operations") or []
     if not operations:
         raise BindingError("binding has no operations")

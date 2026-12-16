@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import yaml
@@ -17,6 +18,7 @@ SCHEMAS = {
     "Platform": "platform.schema.yml",
     "Toolchain": "toolchain.schema.yml",
     "Interface": "interface.schema.yml",
+    "Binding": "binding.schema.yml",
     "Library": "library.schema.yml",
     "HubEntry": "hub.schema.yml",
 }
@@ -254,8 +256,76 @@ def load_system(path: Path) -> dict:
     return doc
 
 
+INTERFACE_ID_RE = re.compile(r"^[a-z][a-z0-9.-]*\.v[0-9]+$")
+
+
+def _validate_interface_convention(path: Path, doc: dict) -> None:
+    interface_id = str(doc.get("id") or "")
+    if not INTERFACE_ID_RE.match(interface_id):
+        raise RuntimeError(
+            f"interface id must end with .vN: {interface_id!r}"
+        )
+    if path.stem != interface_id:
+        raise RuntimeError(
+            f"interface file {path.name} must be named {interface_id}.yml "
+            f"(id={interface_id})"
+        )
+
+
+def _validate_binding_convention(root: Path, path: Path, doc: dict) -> None:
+    from . import bindings as bindings_mod
+
+    try:
+        bindings_mod.load_binding(path)
+    except Exception as exc:
+        raise RuntimeError(f"binding spec invalid: {exc}") from exc
+
+    binding_id = str(doc.get("id") or "")
+    if path.stem != binding_id:
+        raise RuntimeError(
+            f"binding file {path.name} must match id {binding_id!r}"
+        )
+
+    interface_id = str(doc.get("interface") or "")
+    if not INTERFACE_ID_RE.match(interface_id):
+        raise RuntimeError(
+            f"binding {binding_id}: interface must be an Interface id ending "
+            f"with .vN, got {interface_id!r}"
+        )
+
+    match = re.match(r"^(.*)\.v[0-9]+$", interface_id)
+    base = match.group(1) if match else interface_id
+    if not binding_id.startswith(f"{base}."):
+        raise RuntimeError(
+            f"binding id {binding_id!r} must start with interface base "
+            f"{base!r} plus '.'"
+        )
+    tokens = binding_id[len(base) + 1 :].split(".")
+    binding_type = str(doc.get("binding") or "")
+    if binding_type not in tokens:
+        raise RuntimeError(
+            f"binding id {binding_id!r} must contain binding type "
+            f"{binding_type!r} as a dot segment"
+        )
+
+    try:
+        load_interface(root, interface_id)
+    except Exception as exc:
+        raise RuntimeError(
+            f"binding {path.name} references unknown interface "
+            f"{interface_id}: {exc}"
+        ) from exc
+
+
 def validate_file(root: Path, path: Path) -> dict:
-    with Path(path).open("r", encoding="utf-8") as f:
+    root = Path(root)
+    path = Path(path)
+    with path.open("r", encoding="utf-8") as f:
         doc = yaml.safe_load(f)
     validate_doc(root, doc)
+    kind = doc.get("kind")
+    if kind == "Interface":
+        _validate_interface_convention(path, doc)
+    elif kind == "Binding":
+        _validate_binding_convention(root, path, doc)
     return doc

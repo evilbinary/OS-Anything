@@ -3,6 +3,25 @@
 B′ binding declarations.  An interface YAML describes the function-call ABI;
 this directory describes how a binding reaches an implementation.
 
+## Interface / Binding convention
+
+- See [`docs/system/BINDING.md`](../../../docs/system/BINDING.md).
+- Each `*.yml` here is a `kind: Binding` spec for exactly one existing
+  `kind: Interface` standard (`interface: block.v1` etc.).
+- `id` must equal the filename stem; filename/id must be
+  `<interface-base>.<binding>[.<variant>]` (e.g. `block.ipc.yml`,
+  `fs.ipc.yml`, `ping.echo.ipc.yml`), and must contain the declared
+  `binding` type segment (`direct` / `ipc` / `syscall` / `rpc`).
+- The Interface YAML is the language/binding-neutral standard; concrete
+  implementations only declare `provides` / `requires` and obey that
+  standard. Binding specs + language backends generate the binding call
+  implementation (C/Rust/...) from `(Interface YAML, Binding YAML,
+  AssemblyPlan)`.
+- Do not add per-device Python generators (`blockgen.py`, `wlangen.py`, ...)
+  or binding/codegen metadata fields to component manifests. The checker
+  validates binding schema, naming, interface references, and binding
+  operation definitions via `osa validate` and `osa run --all`.
+
 Current scope:
 
 - Binding modes: `direct`, `ipc`, `syscall`, `rpc`.  Reserved: `wasm`,

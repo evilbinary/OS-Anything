@@ -10,6 +10,7 @@
 | `PROTOCOL.md` | in-OS Agent 协议（`oa/0`）：能力、租约、证据、审计 |
 | `DEVELOP.md` | 如何开发 service 组件和 system 组件：manifest、自动依赖、profile、磁盘与验证 |
 | `SERVICE.md` | service 核心设计：注册表、cap/bind、wire、server dispatch |
+| `BINDING.md` | Interface 标准、Binding 规范、具体实现与语言后端生成器的边界约定 |
 | `ASSEMBLY.md` | 通用组件装配：domain / instance / link、binding 推导、内核与运行形态配置 |
 | `COMPOSITION.md` | 组件装配、cap 获取、direct/ipc/syscall 调用时序 |
 

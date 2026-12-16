@@ -1,0 +1,35 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-16
+#
+# Binding generator conformance fixture interface.  It exists so ping.*.yml
+# binding specs follow the same interface-standard rule as production bindings;
+# it is not selected by a runtime profile.
+
+apiVersion: osa/v0
+kind: Interface
+id: ping.v1
+version: 1.0.0
+status: draft
+summary: "Binding generator conformance fixture interface：ping/echo 示例。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+methods:
+  - name: ping
+    summary: 回显输入值，验证标量/状态参数。
+    inputs:
+      - { name: value, type: i32 }
+    output: i32
+    side_effects: none
+  - name: echo
+    summary: 回显字符串，验证长度受限的 string 参数。
+    inputs:
+      - { name: text, type: "const char*" }
+    output: i32
+    side_effects: none
+
+compatibility:
+  abi: function-call
+  languages: [c, rust]
