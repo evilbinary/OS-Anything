@@ -22,13 +22,6 @@
 #define BCM2712_RP1_PADS (BCM2712_RP1_BASE + 0xF0000UL)
 #define BCM2712_PCIE2_BASE 0x1000120000UL
 
-extern volatile unsigned int g_sdhci_bcm2712_dbg_cmd;
-extern volatile unsigned int g_sdhci_bcm2712_dbg_irq;
-extern volatile unsigned int g_sdhci_bcm2712_dbg_status;
-extern volatile unsigned int g_sdhci_bcm2712_dbg_ctrl1;
-extern volatile unsigned int g_sdhci_bcm2712_dbg_ver;
-extern volatile unsigned int g_sdhci_bcm2712_dbg_scr0;
-
 int oa_board_init(void) {
     serial_puts("[oa] rpi5 bcm2712 bring-up\n");
     serial_puts("[oa] uart 0x107d001000 firmware baud 8n1\n");
@@ -95,21 +88,7 @@ int oa_board_init(void) {
      * window, so this probe works even when the RP1 bus is unavailable. */
     int dev = block_open(0);
     if (dev < 0) {
-        serial_puts("[oa] mmc not ready err=");
-        serial_putu((unsigned long long)(0u - (unsigned int)dev));
-        serial_puts(" cmd=");
-        serial_putu((unsigned long long)g_sdhci_bcm2712_dbg_cmd);
-        serial_puts(" irq=0x");
-        serial_puthex(g_sdhci_bcm2712_dbg_irq);
-        serial_puts(" status=0x");
-        serial_puthex(g_sdhci_bcm2712_dbg_status);
-        serial_puts(" ctrl1=0x");
-        serial_puthex(g_sdhci_bcm2712_dbg_ctrl1);
-        serial_puts(" ver=0x");
-        serial_puthex(g_sdhci_bcm2712_dbg_ver);
-        serial_puts(" scr0=0x");
-        serial_puthex(g_sdhci_bcm2712_dbg_scr0);
-        serial_putc('\n');
+        serial_puts("[oa] mmc not ready\n");
         return -1;
     }
     serial_puts("[oa] mmc capacity=");

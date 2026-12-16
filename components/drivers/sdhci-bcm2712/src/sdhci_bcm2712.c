@@ -110,14 +110,6 @@ static unsigned int g_rca;
 static unsigned long long g_capacity;
 static unsigned long long g_ticks_per_us = 1;
 
-/* Bring-up diagnostics: board prints these if init fails. */
-volatile unsigned int g_sdhci_bcm2712_dbg_cmd;
-volatile unsigned int g_sdhci_bcm2712_dbg_irq;
-volatile unsigned int g_sdhci_bcm2712_dbg_status;
-volatile unsigned int g_sdhci_bcm2712_dbg_ctrl1;
-volatile unsigned int g_sdhci_bcm2712_dbg_ver;
-volatile unsigned int g_sdhci_bcm2712_dbg_scr0;
-
 static unsigned long long mmc_counter_freq(void) {
     unsigned long long freq;
     __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(freq));
@@ -398,16 +390,10 @@ static int mmc_cmd(unsigned int index, unsigned int argument,
     unsigned int irq = 0;
     if (mmc_wait_interrupt(MMC_INT_ERROR | MMC_INT_COMMAND_COMPLETE,
                            timeout_us, &irq) != 0) {
-        g_sdhci_bcm2712_dbg_cmd = index;
-        g_sdhci_bcm2712_dbg_irq = mmc_read(MMC_REG_INTERRUPT);
-        g_sdhci_bcm2712_dbg_status = mmc_read(MMC_REG_STATUS);
         return -1;
     }
     mmc_write(MMC_REG_INTERRUPT, 0xffff0001u);
     if ((irq & 0xffff0001u) != 1u) {
-        g_sdhci_bcm2712_dbg_cmd = index;
-        g_sdhci_bcm2712_dbg_irq = irq;
-        g_sdhci_bcm2712_dbg_status = mmc_read(MMC_REG_STATUS);
         return -1;
     }
 
@@ -555,18 +541,17 @@ static int mmc_switch_to_4bit(void) {
 
     if (mmc_cmd(55, g_rca << 16, MMC_RESP_R1, 0,
                 MMC_CMD_TIMEOUT_US, resp) != 0) {
-        return -118;
+        return -1;
     }
     if (mmc_cmd(51, 0, MMC_RESP_R1 | MMC_DATA_READ, 8,
                 MMC_CMD_TIMEOUT_US, 0) != 0) {
-        return -119;
+        return -1;
     }
     if (mmc_pio_read((unsigned char *)scr, 8) != 0) {
-        return -120;
+        return -1;
     }
 
     unsigned int scr0 = mmc_bswap32(scr[0]);
-    g_sdhci_bcm2712_dbg_scr0 = scr[0];
     unsigned int bus_widths = (scr0 >> (48 - 32)) & 0xfu;
     if ((bus_widths & 0x4u) == 0) {
         return 0;
@@ -574,10 +559,10 @@ static int mmc_switch_to_4bit(void) {
 
     if (mmc_cmd(55, g_rca << 16, MMC_RESP_R1, 0,
                 MMC_CMD_TIMEOUT_US, resp) != 0) {
-        return -121;
+        return -1;
     }
     if (mmc_cmd(6, 2, MMC_RESP_R1, 0, MMC_CMD_TIMEOUT_US, resp) != 0) {
-        return -122;
+        return -1;
     }
 
     unsigned int control0 = mmc_read(MMC_REG_CONTROL0);
@@ -587,28 +572,15 @@ static int mmc_switch_to_4bit(void) {
     return 0;
 }
 
-/*
- * Negative init step codes are surfaced by board bring-up so hardware logs
- * identify the exact SDHCI/SD command that failed:
- *   101 version, 102 reset/clock, 103 CMD0, 104 CMD8 echo, 105 reset cmd,
- *   106 ACMD41 CMD55, 107 ACMD41, 108 ACMD41 busy timeout, 109 high-speed clock,
- *   110 CMD2, 111 CMD3, 112 CMD3 status, 113 CMD7, 114 CMD7 state,
- *   115 CMD16, 116 CMD9, 117 CSD decode, 118-122 ACMD51/ACMD6/PIO.
- */
 static int mmc_card_init(void) {
     g_ready = 0;
     g_high_capacity = 0;
     g_capacity = 0;
     g_rca = 0;
 
-    g_sdhci_bcm2712_dbg_cmd = 0;
-    g_sdhci_bcm2712_dbg_irq = 0;
-    g_sdhci_bcm2712_dbg_status = mmc_read(MMC_REG_STATUS);
-    g_sdhci_bcm2712_dbg_ctrl1 = mmc_read(MMC_REG_CONTROL1);
     unsigned int version = mmc_read(MMC_REG_SLOTISR_VER);
-    g_sdhci_bcm2712_dbg_ver = version;
     if (((version >> 16) & 0xffu) < 2u) {
-        return -101;
+        return -1;
     }
 
     unsigned long long freq = mmc_counter_freq();
@@ -618,15 +590,13 @@ static int mmc_card_init(void) {
     }
 
     if (mmc_reset_controller() != 0) {
-        g_sdhci_bcm2712_dbg_status = mmc_read(MMC_REG_STATUS);
-        g_sdhci_bcm2712_dbg_ctrl1 = mmc_read(MMC_REG_CONTROL1);
-        return -102;
+        return -1;
     }
 
     /* CMD0: reset card to idle state. */
     if (mmc_cmd(0, 0, MMC_CMD_RSPNS_NONE, 0,
                 MMC_CMD_TIMEOUT_US, 0) != 0) {
-        return -103;
+        return -1;
     }
 
     /* CMD8: SD v2.0+ interface condition.  Old cards time out; reset the
@@ -636,12 +606,12 @@ static int mmc_card_init(void) {
     if (mmc_cmd(8, 0x1aau, MMC_RESP_R7, 0,
                 MMC_PROBE_TIMEOUT_US, resp) == 0) {
         if ((resp[0] & 0xfffu) != 0x1aau) {
-            return -104;
+            return -1;
         }
         v2 = 1;
     } else {
         if (mmc_reset_cmd() != 0) {
-            return -105;
+            return -1;
         }
     }
 
@@ -651,7 +621,7 @@ static int mmc_card_init(void) {
     for (unsigned int retry = 0; retry < MMC_ACMD41_RETRIES; retry++) {
         if (mmc_cmd(55, 0, MMC_RESP_R1, 0,
                     MMC_CMD_TIMEOUT_US, resp) != 0) {
-            return -106;
+            return -1;
         }
         unsigned int arg = 0x00ff8000u;
         if (v2) {
@@ -660,7 +630,7 @@ static int mmc_card_init(void) {
         }
         if (mmc_cmd(41, arg, MMC_RESP_R3, 0,
                     MMC_CMD_TIMEOUT_US, resp) != 0) {
-            return -107;
+            return -1;
         }
         ocr = resp[0];
         if (ocr & 0x80000000u) {
@@ -670,32 +640,32 @@ static int mmc_card_init(void) {
         mmc_delay_us(1000);
     }
     if (!ready) {
-        return -108;
+        return -1;
     }
     g_high_capacity = (ocr & 0x40000000u) != 0;
 
     if (mmc_set_clock(MMC_TRANSFER_CLOCK_HZ) != 0) {
-        return -109;
+        return -1;
     }
     mmc_delay_us(1000);
 
     /* CMD2: all cards send CID (R2 long response). */
     if (mmc_cmd(2, 0, MMC_RESP_R2, 0, MMC_CMD_TIMEOUT_US, resp) != 0) {
-        return -110;
+        return -1;
     }
 
     /* CMD3: card publishes its RCA in R6 bits [31:16]. */
     if (mmc_cmd(3, 0, MMC_RESP_R6, 0, MMC_CMD_TIMEOUT_US, resp) != 0) {
-        return -111;
+        return -1;
     }
     unsigned int r6 = resp[0];
     if ((r6 & (1u << 15)) || (r6 & (1u << 14)) || (r6 & (1u << 13)) ||
         !(r6 & (1u << 8))) {
-        return -112;
+        return -1;
     }
     g_rca = (r6 >> 16) & 0xffffu;
     if (g_rca == 0) {
-        return -112;
+        return -1;
     }
 
     /* CMD9: read CSD while the card is still in stand-by state with its RCA
@@ -703,26 +673,26 @@ static int mmc_card_init(void) {
      * SEND_CSD).  Linux also fetches CSD between CMD3 and CMD7. */
     if (mmc_cmd(9, g_rca << 16, MMC_RESP_R2, 0,
                 MMC_CMD_TIMEOUT_US, resp) != 0) {
-        return -116;
+        return -1;
     }
     if (mmc_decode_capacity(resp) != 0) {
-        return -117;
+        return -1;
     }
 
     /* CMD7: select card and enter transfer state. */
     if (mmc_cmd(7, g_rca << 16, MMC_RESP_R1B, 0,
                 MMC_DATA_TIMEOUT_US, resp) != 0) {
-        return -113;
+        return -1;
     }
     unsigned int card_state = (resp[0] >> 9) & 0xfu;
     if (card_state != 2u && card_state != 3u && card_state != 4u) {
-        return -114;
+        return -1;
     }
 
     if (!g_high_capacity) {
         if (mmc_cmd(16, 512, MMC_RESP_R1, 0,
                     MMC_CMD_TIMEOUT_US, resp) != 0) {
-            return -115;
+            return -1;
         }
     }
 
@@ -826,9 +796,8 @@ static int mmc_handle_valid(int dev) {
 
 int block_open(const char *name) {
     (void)name;
-    int init_rc = sdhci_bcm2712_ops.init(0);
-    if (init_rc != 0) {
-        return init_rc;
+    if (sdhci_bcm2712_ops.init(0) != 0) {
+        return -2;
     }
     for (int i = 0; i < MMC_HANDLES; i++) {
         if (!g_handle_used[i]) {
