@@ -241,6 +241,38 @@ def _install_user_files(
             return
 
 
+def _fstab_text(run_cfg: dict, app_layout: dict) -> str | None:
+    """Render image /etc/fstab from run mounts and app mount configs."""
+    lines: list[str] = []
+    bind_lines: list[str] = []
+    for mount in run_cfg.get("mounts") or []:
+        path = str(mount.get("path") or "")
+        source = str(mount.get("source") or "")
+        if path.startswith("/") and source.startswith("/"):
+            bind_lines.append(f"{path} {source}")
+    if bind_lines:
+        lines.append("# target source")
+        lines.extend(bind_lines)
+
+    device_lines: list[str] = []
+    for app in (app_layout.get("apps") or {}).values():
+        for mount in app.get("mounts") or []:
+            if not isinstance(mount, dict):
+                continue
+            device = str(mount.get("device") or "")
+            path = str(mount.get("path") or "")
+            fs = str(mount.get("fs") or "")
+            if device and path.startswith("/") and fs:
+                device_lines.append(f"{device} {path} {fs}")
+    if device_lines:
+        lines.append("# device mountpoint fs")
+        lines.extend(device_lines)
+
+    if not lines:
+        return None
+    return "\n".join(lines) + "\n"
+
+
 def _resolve_providers(root: Path, system: dict) -> dict[str, str]:
     """Map interface ids to the components selected by the system profile."""
     providers: dict[str, str] = {}
@@ -1298,17 +1330,11 @@ def build(
             else:
                 data = bytes(size)
             ext2_files.append({"path": file_spec["path"], "data": data})
-        mounts = run_cfg.get("mounts") or []
-        if mounts:
-            mount_lines = ["# target source"]
-            for mount in mounts:
-                path = str(mount.get("path") or "")
-                source = str(mount.get("source") or "")
-                if path.startswith("/") and source.startswith("/"):
-                    mount_lines.append(f"{path} {source}")
+        fstab = _fstab_text(run_cfg, app_layout)
+        if fstab is not None:
             ext2_files.append({
                 "path": "etc/fstab",
-                "data": ("\n".join(mount_lines) + "\n").encode("utf-8"),
+                "data": fstab.encode("utf-8"),
             })
         _install_user_files(
             image_dir,

@@ -165,12 +165,12 @@ compatibility:
 | family | 组合方式 | build.kind | binding | delivery | 状态 |
 |---|---|---|---|---|---|
 | `sim` | 进程级 | `sim-bundle` | n/a | `process` | stable |
-| `unikernel` | 链接级 | `boot-image` | `direct` | `library` | experimental |
-| `microkernel` | 服务级 | `firmware-image` | `ipc` | `service` | experimental |
+| `unikernel` | 链接级 | `boot-image` | `direct` | `library` | stable |
+| `microkernel` | 服务级 | `firmware-image` | `ipc` | `service` | stable |
 | `monolithic` | 内核内 | `boot-image` | `direct` | `library` | planned |
 | `exokernel` | 库级 | `boot-image` | `direct` | `library` | planned |
 | `rtos` | 静态任务 | `boot-image` | `direct` | `library` | planned |
-| `baremetal` | 单地址空间 | `firmware-image` | `direct` | `library` | experimental |
+| `baremetal` | 单地址空间 | `firmware-image` | `direct` | `library` | stable |
 | `multikernel` | 多核消息 | `boot-image` | `message-passing` | `service` | planned |
 | `hypervisor` | VM | `vm-image` | `vm` | `module` | planned |
 | `wasm` | WASM 模块 | `wasm-bundle` | `wasm-import` | `module` | planned |

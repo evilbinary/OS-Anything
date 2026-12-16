@@ -298,9 +298,53 @@ static int backend_mount_one(const char *path, const vfs_fs_ops_t *fs,
     return rc > 0 ? 1 : 0;
 }
 
-static int backend_apply_fstab(void) {
+static int backend_fs_ops(const char *name, const vfs_fs_ops_t **ops,
+                          int *fs_id, vfs_mount_ctx_t **ctx);
+
+static char *fstab_token(char **cursor) {
+    char *s = *cursor;
+    while (*s == ' ' || *s == '\t' || *s == '\r') {
+        s++;
+    }
+    if (!*s) {
+        *cursor = s;
+        return 0;
+    }
+    char *start = s;
+    while (*s && *s != ' ' && *s != '\t' && *s != '\r') {
+        s++;
+    }
+    if (*s) {
+        *s++ = 0;
+    }
+    *cursor = s;
+    return start;
+}
+
+static int backend_apply_fstab(const char *root_path) {
+    if (!root_path || root_path[0] != '/') {
+        root_path = "/ext2";
+    }
+    char source_path[OA_VFS_PATH_MAX];
+    unsigned long root_len = (unsigned long)fs_text_len(root_path);
+    const char suffix[] = "/etc/fstab";
+    if (root_len + sizeof(suffix) > sizeof(source_path)) {
+        return 0;
+    }
+    unsigned long pos = 0;
+    while (pos < root_len) {
+        source_path[pos] = root_path[pos];
+        pos++;
+    }
+    if (pos > 1 && source_path[pos - 1] == '/') {
+        pos--;
+    }
+    for (unsigned long i = 0; i < sizeof(suffix); i++) {
+        source_path[pos++] = suffix[i];
+    }
+
     vfs_node_t file;
-    if (vfs_resolve_node("/ext2/etc/fstab", &file) < 0 ||
+    if (vfs_resolve_node(source_path, &file) < 0 ||
         file.type != OA_VFS_TYPE_FILE) {
         return 0;
     }
@@ -322,38 +366,50 @@ static int backend_apply_fstab(void) {
         if (*p) {
             *p++ = 0;
         }
-        char *s = line;
-        while (*s == ' ' || *s == '\t' || *s == '\r') {
-            s++;
+        char *cursor = line;
+        while (*cursor == ' ' || *cursor == '\t' || *cursor == '\r') {
+            cursor++;
         }
-        if (*s == 0 || *s == '#') {
+        if (!*cursor || *cursor == '#') {
             continue;
         }
-        char *target = s;
-        while (*s && *s != ' ' && *s != '\t' && *s != '\r') {
-            s++;
-        }
-        if (*s == 0) {
+        char *first = fstab_token(&cursor);
+        char *second = fstab_token(&cursor);
+        if (!first || !second) {
             continue;
         }
-        *s++ = 0;
-        while (*s == ' ' || *s == '\t' || *s == '\r') {
-            s++;
+        char *third = fstab_token(&cursor);
+        if (third) {
+            /* device mountpoint fs */
+            if (second[0] != '/') {
+                continue;
+            }
+            if (strcmp(second, root_path) == 0) {
+                continue;
+            }
+            const vfs_fs_ops_t *ops = 0;
+            int fs_id = 0;
+            vfs_mount_ctx_t *ctx = 0;
+            if (backend_fs_ops(third, &ops, &fs_id, &ctx) != 0) {
+                continue;
+            }
+            int dev = block_open(first);
+            if (dev < 0) {
+                continue;
+            }
+            changed |= backend_mount_one(second, ops, fs_id, ctx, dev);
+            continue;
         }
-        char *source = s;
-        while (*s && *s != ' ' && *s != '\t' && *s != '\r') {
-            s++;
-        }
-        *s = 0;
-        if (target[0] != '/' || source[0] != '/') {
+        /* target source directory bind mount */
+        if (first[0] != '/' || second[0] != '/') {
             continue;
         }
         vfs_node_t node;
-        if (vfs_resolve_node(source, &node) < 0 ||
+        if (vfs_resolve_node(second, &node) < 0 ||
             node.type != OA_VFS_TYPE_DIR) {
             continue;
         }
-        if (vfs_mount_node(target, &node) > 0) {
+        if (vfs_mount_node(first, &node) > 0) {
             changed = 1;
         }
     }
@@ -389,22 +445,20 @@ static int backend_fs_ops(const char *name, const vfs_fs_ops_t **ops,
 int vfs_backend_mount_all(void) {
     int changed = 0;
 #ifdef OA_VFS_HAS_MOUNT_CONFIG
-    if (OA_APP_MOUNT_COUNT > 0) {
-        for (unsigned long i = 0; i < OA_APP_MOUNT_COUNT; i++) {
-            const oa_app_mount_t *mount = &g_oa_app_mounts[i];
-            const vfs_fs_ops_t *ops = 0;
-            int fs_id = 0;
-            vfs_mount_ctx_t *ctx = 0;
-            if (backend_fs_ops(mount->fs, &ops, &fs_id, &ctx) != 0) {
-                continue;
+    if (OA_APP_ROOT_FS[0] != 0 && OA_APP_ROOT_PATH[0] != 0) {
+        const vfs_fs_ops_t *ops = 0;
+        int fs_id = 0;
+        vfs_mount_ctx_t *ctx = 0;
+        if (backend_fs_ops(OA_APP_ROOT_FS, &ops, &fs_id, &ctx) == 0) {
+            int dev = OA_APP_ROOT_DEVICE[0] != 0
+                          ? block_open(OA_APP_ROOT_DEVICE)
+                          : block_open(0);
+            if (dev >= 0) {
+                changed |= backend_mount_one(OA_APP_ROOT_PATH, ops, fs_id,
+                                             ctx, dev);
             }
-            int dev = block_open(mount->device);
-            if (dev < 0) {
-                continue;
-            }
-            changed |= backend_mount_one(mount->path, ops, fs_id, ctx, dev);
         }
-        changed |= backend_apply_fstab();
+        changed |= backend_apply_fstab(OA_APP_ROOT_PATH);
         return changed ? 1 : 0;
     }
 #endif
@@ -413,8 +467,8 @@ int vfs_backend_mount_all(void) {
                                  OA_VFS_FS_OAFS2, &g_oafs2_mount, dev);
     changed |= backend_mount_one("/fat", &g_vfs_fat32_ops, OA_VFS_FS_FAT32,
                                  &g_fat32_mount, dev);
-    changed |= backend_mount_one("/ext2", &g_vfs_ext2_ops, OA_VFS_FS_EXT2,
-                                 &g_ext2_mount, dev);
-    changed |= backend_apply_fstab();
+    changed |= backend_mount_one("/ext2", &g_vfs_ext2_ops,
+                                 OA_VFS_FS_EXT2, &g_ext2_mount, dev);
+    changed |= backend_apply_fstab("/ext2");
     return changed ? 1 : 0;
 }

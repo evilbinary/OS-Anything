@@ -71,6 +71,13 @@ extern const oa_{slug}_app_config_t g_oa_{slug}_app_config;
 def _write_app_header(app_dir: Path, app_id: str, info: dict) -> None:
     app_id = str(info.get("id") or app_id)
     mounts = info.get("mounts") or []
+    root_device = ""
+    root_fs = ""
+    root_path = ""
+    if mounts and isinstance(mounts[0], dict):
+        root_device = str(mounts[0].get("device") or "")
+        root_fs = str(mounts[0].get("fs") or "")
+        root_path = str(mounts[0].get("path") or "")
     header = [
         "/* Generated from AssemblyPlan; do not edit. */",
         "#ifndef OA_APP_CONFIG_GENERATED_H",
@@ -78,35 +85,13 @@ def _write_app_header(app_dir: Path, app_id: str, info: dict) -> None:
         "",
         f"#define OA_APP_NAME {_c_string(app_id)}",
         f"#define OA_APP_ENDPOINT {int(info.get('service_endpoint') or 0)}",
-        f"#define OA_APP_MOUNT_COUNT {len(mounts)}",
+        f"#define OA_APP_ROOT_DEVICE {_c_string(root_device)}",
+        f"#define OA_APP_ROOT_FS {_c_string(root_fs)}",
+        f"#define OA_APP_ROOT_PATH {_c_string(root_path)}",
         "",
-        "typedef struct {",
-        "    const char *path;",
-        "    const char *device;",
-        "    const char *fs;",
-        "} oa_app_mount_t;",
+        "#endif /* OA_APP_CONFIG_GENERATED_H */",
         "",
     ]
-    if mounts:
-        header.append("static const oa_app_mount_t g_oa_app_mounts[] = {")
-        for mount in mounts:
-            header.append(
-                "    {"
-                + ", ".join(
-                    [
-                        _c_string(mount.get("path")),
-                        _c_string(mount.get("device")),
-                        _c_string(mount.get("fs")),
-                    ]
-                )
-                + "},"
-            )
-        header.append("};")
-    else:
-        header.append(
-            "static const oa_app_mount_t g_oa_app_mounts[] = {{0, 0, 0}};"
-        )
-    header += ["", "#endif /* OA_APP_CONFIG_GENERATED_H */", ""]
     (app_dir / "oa_app_config.generated.h").write_text(
         "\n".join(header), encoding="utf-8"
     )
