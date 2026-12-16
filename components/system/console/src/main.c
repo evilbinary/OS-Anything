@@ -14,10 +14,17 @@
 
 #define UART_BASE 0x48600000UL
 #define UART_RX_SIZE 2048
+#define CONSOLE_LINE_MAX ((MK_MSG_WORDS - 1) * sizeof(unsigned long))
 
 static unsigned char g_rx[UART_RX_SIZE];
 static unsigned int g_rx_head;
 static unsigned int g_rx_tail;
+
+static int g_read_pending;
+static mk_msg_t g_read_msg;
+static char g_read_line[CONSOLE_LINE_MAX];
+static unsigned long g_read_len;
+static unsigned long g_read_max;
 
 static void uart_write(const char *text, unsigned long len) {
     serial_write(text, len);
@@ -62,38 +69,65 @@ static void console_write(mk_msg_t *msg) {
     msg->words[0] = len;
 }
 
-static void console_read(mk_msg_t *msg) {
-    unsigned long max = msg->words[0];
-    if (max > (MK_MSG_WORDS - 1) * sizeof(unsigned long)) {
-        max = (MK_MSG_WORDS - 1) * sizeof(unsigned long);
+static void console_finish_read(void) {
+    if (!g_read_pending) {
+        return;
     }
-    char line[40];
-    unsigned long n = 0;
-    uart_drain();
-    while (n < max) {
+    g_read_msg.label = MK_OP_REPLY;
+    g_read_msg.words[0] = g_read_len;
+    if (g_read_len > 0) {
+        memcpy(&g_read_msg.words[1], g_read_line, g_read_len);
+    }
+    g_read_pending = 0;
+    mk_ipc_reply(&g_read_msg);
+}
+
+static void console_process_input(void) {
+    if (!g_read_pending) {
+        return;
+    }
+    while (g_read_len < g_read_max) {
         int c = rx_getc();
         if (c < 0) {
-            mk_wait(MK_EVENT_UART);
-            uart_drain();
-            continue;
+            break;
         }
         if (c == '\r' || c == '\n') {
             serial_putc('\n');
-            break;
+            console_finish_read();
+            return;
         }
         if (c == 8 || c == 127) {
-            if (n > 0) {
-                n--;
+            if (g_read_len > 0) {
+                g_read_len--;
                 uart_write("\b \b", 3);
             }
             continue;
         }
-        line[n++] = (char)c;
+        g_read_line[g_read_len++] = (char)c;
         serial_putc((char)c);
     }
-    msg->label = MK_OP_REPLY;
-    msg->words[0] = n;
-    memcpy(&msg->words[1], line, n);
+    if (g_read_pending && g_read_len >= g_read_max) {
+        console_finish_read();
+    }
+}
+
+static int console_read_begin(mk_msg_t *msg) {
+    if (g_read_pending) {
+        msg->label = MK_OP_REPLY;
+        msg->words[0] = 0;
+        return 1;
+    }
+    unsigned long max = msg->words[0];
+    if (max > CONSOLE_LINE_MAX) {
+        max = CONSOLE_LINE_MAX;
+    }
+    g_read_msg = *msg;
+    g_read_len = 0;
+    g_read_max = max;
+    g_read_pending = 1;
+    uart_drain();
+    console_process_input();
+    return 0;
 }
 
 int main(void) {
@@ -113,6 +147,7 @@ int main(void) {
         unsigned long events = mk_wait(MK_EVENT_IPC | MK_EVENT_UART);
         if (events & MK_EVENT_UART) {
             uart_drain();
+            console_process_input();
         }
         if ((events & MK_EVENT_IPC) == 0) {
             continue;
@@ -120,13 +155,16 @@ int main(void) {
         while (mk_ipc_try_recv(MK_EP_CONSOLE, &msg) == 0) {
             if (msg.label == MK_OP_CONSOLE_WRITE) {
                 console_write(&msg);
+                mk_ipc_reply(&msg);
             } else if (msg.label == MK_OP_CONSOLE_READ) {
-                console_read(&msg);
+                if (console_read_begin(&msg)) {
+                    mk_ipc_reply(&msg);
+                }
             } else {
                 msg.label = MK_OP_REPLY;
                 msg.words[0] = (unsigned long)-1;
+                mk_ipc_reply(&msg);
             }
-            mk_ipc_reply(&msg);
         }
     }
     mk_exit(0);

@@ -48,6 +48,93 @@ static block_session_t *session_find(long pid) {
     return 0;
 }
 
+static int task_line_field(const char *line, long len, int index,
+                           char *out, unsigned long max) {
+    long p = 0;
+    for (int i = 0; i < index; i++) {
+        while (p < len && line[p] == ' ') {
+            p++;
+        }
+        while (p < len && line[p] != ' ') {
+            p++;
+        }
+    }
+    while (p < len && line[p] == ' ') {
+        p++;
+    }
+    long start = p;
+    while (p < len && line[p] != ' ') {
+        p++;
+    }
+    long n = p - start;
+    if (n <= 0 || max == 0) {
+        return -1;
+    }
+    unsigned long w = 0;
+    while (w < (unsigned long)n && w + 1 < max) {
+        out[w] = line[start + w];
+        w++;
+    }
+    out[w] = 0;
+    return 0;
+}
+
+static int task_alive(long pid) {
+    char buf[1024];
+    long n = mk_task_info(buf, sizeof(buf));
+    if (n <= 0) {
+        return 0;
+    }
+    if (n > (long)sizeof(buf)) {
+        n = (long)sizeof(buf);
+    }
+    for (long i = 0; i < n;) {
+        long start = i;
+        while (i < n && buf[i] != '\n') {
+            i++;
+        }
+        long end = i;
+        if (i < n) {
+            i++;
+        }
+        if (end <= start || buf[start] < '0' || buf[start] > '9') {
+            continue;
+        }
+        long p = start;
+        long value = 0;
+        while (p < end && buf[p] >= '0' && buf[p] <= '9') {
+            value = value * 10 + (buf[p] - '0');
+            p++;
+        }
+        if (value != pid) {
+            continue;
+        }
+        char state[12];
+        if (task_line_field(buf + start, end - start, 3, state,
+                            sizeof(state)) != 0) {
+            return 0;
+        }
+        return !(state[0] == 'd' && state[1] == 'e' && state[2] == 'a' &&
+                 state[3] == 'd' && state[4] == 0);
+    }
+    return 0;
+}
+
+static void reap_dead_sessions(void) {
+    for (int i = 0; i < BLOCK_SERVICE_MAX_CLIENTS; i++) {
+        block_session_t *session = &g_sessions[i];
+        if (!session->used || task_alive(session->pid)) {
+            continue;
+        }
+        if (session->shm_id > 0 && session->va != 0) {
+            (void)mk_shm_unmap(session->shm_id, session->va);
+        }
+        /* The client's transferred cap was already cascaded away by
+         * cap_release(client); its old slot may now back a new cap. */
+        memset(session, 0, sizeof(*session));
+    }
+}
+
 static block_session_t *session_alloc(long pid) {
     block_session_t *existing = session_find(pid);
     if (existing) {
@@ -66,6 +153,7 @@ static int session_slot(block_session_t *session) {
 }
 
 static void op_attach(mk_msg_t *msg) {
+    reap_dead_sessions();
     int device_id = (int)msg->words[2];
     if (msg->words[0] != BLOCK_IPC_MAGIC ||
         msg->words[1] != BLOCK_IPC_VERSION || msg->cap == 0 ||

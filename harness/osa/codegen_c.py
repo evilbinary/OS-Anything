@@ -217,11 +217,13 @@ def write_startup_header(
     entries: list[tuple[str, int]] = []
     seen: set[str] = set()
 
-    def add(app_id: str, cpu: int) -> None:
+    def add(app_id: str, cpu: int, strict: bool = False) -> None:
         if app_id in seen:
             return
         if app_id not in apps:
-            raise ValueError(f"startup references unknown app {app_id}")
+            if strict:
+                raise ValueError(f"startup references unknown app {app_id}")
+            return
         seen.add(app_id)
         entries.append((app_id, cpu))
 
@@ -233,14 +235,14 @@ def write_startup_header(
                 continue
             value = config.get("startup")
             if value is True:
-                add(str(app_id), -1)
+                add(str(app_id), -1, strict=True)
             elif isinstance(value, dict):
                 cpu = value.get("cpu", -1)
                 if isinstance(cpu, bool) or not isinstance(cpu, int) or cpu < -1:
                     raise ValueError(
                         f"app {app_id}: config.startup.cpu must be an integer >= -1"
                     )
-                add(str(app_id), cpu)
+                add(str(app_id), cpu, strict=True)
             else:
                 raise ValueError(
                     f"app {app_id}: config.startup must be true or a mapping"

@@ -292,7 +292,32 @@ void mk_msg_set(mk_msg_t *msg, const char *text, unsigned long len) {
     memcpy(&msg->words[1], text, len);
 }
 
+static int reopen_service(const char *name) {
+    for (int i = 0; i < 1000; i++) {
+        oa_iface_t iface;
+        memset(&iface, 0, sizeof(iface));
+        int rc = oa_service_open(name, 1, 0, &iface);
+        if (rc == 0) {
+            return 0;
+        }
+        if (rc != -2 && rc != MK_EINVAL && rc != MK_EPIPE) {
+            return rc;
+        }
+        mk_yield();
+    }
+    return -2;
+}
+
+static int reopen_console(void) {
+    return reopen_service("console.v1");
+}
+
+static int reopen_clock(void) {
+    return reopen_service("clock.v1");
+}
+
 static long console_write_ep(int ep, const char *text, unsigned long len) {
+    int retried = 0;
     while (len > 0) {
         unsigned long chunk = len > MK_CHUNK ? MK_CHUNK : len;
         mk_msg_t msg;
@@ -300,6 +325,13 @@ static long console_write_ep(int ep, const char *text, unsigned long len) {
         msg.label = MK_OP_CONSOLE_WRITE;
         mk_msg_set(&msg, text, chunk);
         long rc = mk_ipc_call(ep, &msg);
+        if ((rc == MK_EINVAL || rc == MK_EPIPE) && !retried) {
+            retried = 1;
+            if (reopen_console() == 0 && g_console_ep > 0) {
+                ep = g_console_ep;
+                continue;
+            }
+        }
         if (rc < 0) {
             return rc;
         }
@@ -322,23 +354,32 @@ long mk_console_puts(const char *text) {
 }
 
 static long console_readline_ep(int ep, char *buf, unsigned long max) {
-    mk_msg_t msg;
-    memset(&msg, 0, sizeof(msg));
-    msg.label = MK_OP_CONSOLE_READ;
-    msg.words[0] = max;
-    long rc = mk_ipc_call(ep, &msg);
-    if (rc < 0) {
-        return rc;
+    for (int attempt = 0; attempt < 2; attempt++) {
+        mk_msg_t msg;
+        memset(&msg, 0, sizeof(msg));
+        msg.label = MK_OP_CONSOLE_READ;
+        msg.words[0] = max;
+        long rc = mk_ipc_call(ep, &msg);
+        if ((rc == MK_EINVAL || rc == MK_EPIPE) && attempt == 0) {
+            if (reopen_console() == 0 && g_console_ep > 0) {
+                ep = g_console_ep;
+                continue;
+            }
+        }
+        if (rc < 0) {
+            return rc;
+        }
+        unsigned long len = msg.words[0];
+        if (len > max) {
+            len = max;
+        }
+        if (len > MK_CHUNK) {
+            len = MK_CHUNK;
+        }
+        memcpy(buf, &msg.words[1], len);
+        return (long)len;
     }
-    unsigned long len = msg.words[0];
-    if (len > max) {
-        len = max;
-    }
-    if (len > MK_CHUNK) {
-        len = MK_CHUNK;
-    }
-    memcpy(buf, &msg.words[1], len);
-    return (long)len;
+    return MK_EPIPE;
 }
 
 long mk_console_readline(char *buf, unsigned long max) {
@@ -364,15 +405,24 @@ void mk_print_u(unsigned long value) {
 }
 
 static long clock_rpc_ep(int ep, unsigned long op, unsigned long arg) {
-    mk_msg_t msg;
-    memset(&msg, 0, sizeof(msg));
-    msg.label = op;
-    msg.words[0] = arg;
-    long rc = mk_ipc_call(ep, &msg);
-    if (rc < 0) {
-        return rc;
+    for (int attempt = 0; attempt < 2; attempt++) {
+        mk_msg_t msg;
+        memset(&msg, 0, sizeof(msg));
+        msg.label = op;
+        msg.words[0] = arg;
+        long rc = mk_ipc_call(ep, &msg);
+        if ((rc == MK_EINVAL || rc == MK_EPIPE) && attempt == 0) {
+            if (reopen_clock() == 0 && g_clock_ep > 0) {
+                ep = g_clock_ep;
+                continue;
+            }
+        }
+        if (rc < 0) {
+            return rc;
+        }
+        return (long)msg.words[0];
     }
-    return (long)msg.words[0];
+    return MK_EPIPE;
 }
 
 long mk_clock_rpc(unsigned long op, unsigned long arg) {

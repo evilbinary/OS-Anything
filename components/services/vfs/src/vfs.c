@@ -33,7 +33,6 @@ static int vfs_streq(const char *a, const char *b) {
 }
 
 #define OA_VFS_MAX_NODES 24
-#define OA_VFS_FILE_MAX 1024
 #define OA_VFS_PID_BUCKETS 64
 #define OA_VFS_CACHE_PAGES 32
 

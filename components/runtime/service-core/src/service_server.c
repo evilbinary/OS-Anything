@@ -33,6 +33,8 @@ static void msg_put_id(service_msg_t *msg, int first, const char *id) {
     dst[i] = 0;
 }
 
+static void revoke_grants_ex(service_server_t *srv, int endpoint,
+                             int revoke_object);
 static void revoke_grants(service_server_t *srv, int endpoint);
 
 static int word_to_int(unsigned long w, int *out) {
@@ -64,7 +66,9 @@ static void reap_dead(service_server_t *srv) {
         }
         int owner = srv->hooks.endpoint_owner(srv->hooks.ctx, entry->endpoint);
         if (owner != entry->owner) {
-            revoke_grants(srv, entry->endpoint);
+            /* If the endpoint was already reused by a live provider, keep its
+             * new endpoint cap; only the old service grants are stale. */
+            revoke_grants_ex(srv, entry->endpoint, owner <= 0);
             service_registry_unregister(reg, entry->interface_id,
                                         entry->owner);
         }
@@ -91,7 +95,8 @@ static int entry_endpoint(service_server_t *srv, const char *interface_id) {
     return 0;
 }
 
-static void revoke_grants(service_server_t *srv, int endpoint) {
+static void revoke_grants_ex(service_server_t *srv, int endpoint,
+                             int revoke_object) {
     for (int i = 0; i < SERVICE_GRANTS_MAX; i++) {
         service_grant_t *grant = &srv->grants[i];
         if (grant->consumer <= 0 || grant->endpoint != endpoint) {
@@ -105,9 +110,13 @@ static void revoke_grants(service_server_t *srv, int endpoint) {
         grant->endpoint = 0;
         grant->rights = 0;
     }
-    if (srv->hooks.revoke_endpoint) {
+    if (revoke_object && srv->hooks.revoke_endpoint) {
         (void)srv->hooks.revoke_endpoint(srv->hooks.ctx, endpoint);
     }
+}
+
+static void revoke_grants(service_server_t *srv, int endpoint) {
+    revoke_grants_ex(srv, endpoint, 1);
 }
 
 static int record_grant(service_server_t *srv, int consumer, int endpoint,
@@ -148,7 +157,9 @@ static void handle_register(service_server_t *srv, service_msg_t *msg) {
 
     int old_endpoint = entry_endpoint(srv, interface_id);
     if (old_endpoint > 0) {
-        revoke_grants(srv, old_endpoint);
+        int old_owner = srv->hooks.endpoint_owner(srv->hooks.ctx,
+                                                   old_endpoint);
+        revoke_grants_ex(srv, old_endpoint, old_owner != owner);
     }
 
     service_provider_t provider = {

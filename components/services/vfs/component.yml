@@ -21,6 +21,18 @@ requires: [runtime.v1, oafs.v1, oafs2.v1, fat32.v1, ext2.v1]
 
 architectures: [arm64]
 
+tests:
+  - id: vfs-fstab-unit
+    source: tests/test_fstab.c
+    sources:
+      - src/vfs_backends.c
+    include:
+      - include
+      - ../../common/include
+      - ../../runtime/runtime-core/include
+      - ../../runtime/iface/include
+    timeout: 30
+
 implementations:
   default:
     source: src/vfs.c

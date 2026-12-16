@@ -14,6 +14,7 @@
 #include "vfs.h"
 #include "vfs_internal.h"
 #include "block.h"
+#include "runtime.h"
 #include "string.h"
 
 #if defined(__has_include)
@@ -266,18 +267,44 @@ extern const vfs_fs_ops_t g_vfs_oafs2_ops;
 extern const vfs_fs_ops_t g_vfs_fat32_ops;
 extern const vfs_fs_ops_t g_vfs_ext2_ops;
 
+static void vfs_warn_msg(const char *text) {
+    if (!text) {
+        return;
+    }
+    oa_runtime_t *rt = runtime_default();
+    if (!rt || !rt->ops || !rt->ops->get_iface) {
+        return;
+    }
+    oa_iface_t iface;
+    if (rt->ops->get_iface(rt, OA_IFACE_LOG, 0, &iface) != OA_OK) {
+        return;
+    }
+    const oa_log_ops_t *ops = (const oa_log_ops_t *)iface.ops;
+    if (ops && ops->write) {
+        ops->write(iface.ctx, OA_LOG_WARN, (const oa_u8_t *)text,
+                   (oa_u64_t)fs_text_len(text));
+    }
+}
+
 static int backend_mount_one(const char *path, const vfs_fs_ops_t *fs,
                              int fs_id, vfs_mount_ctx_t *ctx,
                              int dev) {
-    if (!path || !fs || !ctx || ctx->used) {
-        return 0;
+    if (!path || !fs || !ctx) {
+        return -22;
     }
-    if (dev < 0 || !fs->mount || fs->mount(dev) != 0) {
-        return 0;
+    if (ctx->used) {
+        return -16;
+    }
+    if (dev < 0 || !fs->mount) {
+        return -19;
+    }
+    int mount_rc = fs->mount(dev);
+    if (mount_rc != 0) {
+        return mount_rc < 0 ? mount_rc : -5;
     }
     int root = fs->root ? fs->root() : -1;
     if (root < 0) {
-        return 0;
+        return -5;
     }
     ctx->fs = fs;
     ctx->fs_id = fs_id;
@@ -288,12 +315,12 @@ static int backend_mount_one(const char *path, const vfs_fs_ops_t *fs,
     int rc = backend_fill(&node, ctx, root, "/");
     if (rc < 0) {
         ctx->used = 0;
-        return 0;
+        return rc;
     }
     rc = vfs_mount_node(path, &node);
     if (rc < 0) {
         ctx->used = 0;
-        return 0;
+        return rc;
     }
     return rc > 0 ? 1 : 0;
 }
@@ -301,17 +328,122 @@ static int backend_mount_one(const char *path, const vfs_fs_ops_t *fs,
 static int backend_fs_ops(const char *name, const vfs_fs_ops_t **ops,
                           int *fs_id, vfs_mount_ctx_t **ctx);
 
+#define FSTAB_MAX_LINE (OA_VFS_PATH_MAX * 3)
+#define FSTAB_MAX_MOUNTS 16
+#define FSTAB_CHUNK 64
+
+typedef struct {
+    vfs_node_t *node;
+    unsigned long offset;
+    char buf[FSTAB_CHUNK];
+    unsigned long pos;
+    unsigned long len;
+    int eof;
+} fstab_reader_t;
+
+static char g_fstab_line[FSTAB_MAX_LINE];
+static char g_fstab_copy[OA_VFS_FILE_MAX];
+static char g_fstab_seen[FSTAB_MAX_MOUNTS][OA_VFS_PATH_MAX];
+static int g_fstab_seen_count;
+
+static unsigned long warn_append(char *buf, unsigned long pos,
+                                 unsigned long cap, const char *text) {
+    while (text && *text && pos + 1 < cap) {
+        buf[pos++] = *text++;
+    }
+    buf[pos] = 0;
+    return pos;
+}
+
+static unsigned long warn_append_u(char *buf, unsigned long pos,
+                                   unsigned long cap, unsigned long value) {
+    char digits[24];
+    int n = 0;
+    if (value == 0) {
+        digits[n++] = '0';
+    }
+    while (value > 0 && n < (int)sizeof(digits)) {
+        digits[n++] = (char)('0' + (int)(value % 10));
+        value /= 10;
+    }
+    while (n > 0 && pos + 1 < cap) {
+        buf[pos++] = digits[--n];
+    }
+    buf[pos] = 0;
+    return pos;
+}
+
+static void fstab_warn(unsigned long line_no, const char *detail) {
+    char buf[192];
+    unsigned long pos = 0;
+    pos = warn_append(buf, pos, sizeof(buf), "[vfs] fstab line ");
+    pos = warn_append_u(buf, pos, sizeof(buf), line_no);
+    pos = warn_append(buf, pos, sizeof(buf), ": ");
+    pos = warn_append(buf, pos, sizeof(buf), detail);
+    pos = warn_append(buf, pos, sizeof(buf), "\n");
+    vfs_warn_msg(buf);
+}
+
+static int fstab_reader_fill(fstab_reader_t *r) {
+    if (r->eof) {
+        return 0;
+    }
+    long n = vfs_node_read(r->node, r->offset, r->buf, sizeof(r->buf));
+    if (n <= 0) {
+        r->eof = 1;
+        r->pos = 0;
+        r->len = 0;
+        return 0;
+    }
+    r->offset += (unsigned long)n;
+    r->pos = 0;
+    r->len = (unsigned long)n;
+    return 1;
+}
+
+static int fstab_reader_line(fstab_reader_t *r, char *line,
+                             unsigned long cap, int *truncated) {
+    unsigned long n = 0;
+    int any = 0;
+    *truncated = 0;
+    for (;;) {
+        if (r->pos >= r->len && !fstab_reader_fill(r)) {
+            if (!any) {
+                return 0;
+            }
+            line[n] = 0;
+            return 1;
+        }
+        while (r->pos < r->len) {
+            char c = r->buf[r->pos++];
+            any = 1;
+            if (c == '\n') {
+                line[n] = 0;
+                return 1;
+            }
+            if (c == '\r') {
+                continue;
+            }
+            if (n + 1 < cap) {
+                line[n++] = c;
+            } else {
+                *truncated = 1;
+            }
+        }
+    }
+}
+
 static char *fstab_token(char **cursor) {
     char *s = *cursor;
-    while (*s == ' ' || *s == '\t' || *s == '\r') {
+    while (*s == ' ' || *s == '\t') {
         s++;
     }
-    if (!*s) {
+    if (!*s || *s == '#') {
         *cursor = s;
         return 0;
     }
     char *start = s;
-    while (*s && *s != ' ' && *s != '\t' && *s != '\r') {
+    while (*s && *s != ' ' && *s != '\t') {
         s++;
     }
     if (*s) {
@@ -319,6 +451,48 @@ static char *fstab_token(char **cursor) {
     }
     *cursor = s;
     return start;
+}
+
+static int fstab_path_ok(const char *path) {
+    unsigned long n = (unsigned long)fs_text_len(path);
+    return path && path[0] == '/' && n > 1 && n < OA_VFS_PATH_MAX;
+}
+
+static int fstab_seen_has(const char *path) {
+    for (int i = 0; i < g_fstab_seen_count; i++) {
+        if (strcmp(g_fstab_seen[i], path) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int fstab_seen_add(const char *path) {
+    if (g_fstab_seen_count >= FSTAB_MAX_MOUNTS) {
+        return -28;
+    }
+    unsigned long n = (unsigned long)fs_text_len(path);
+    if (n + 1 > OA_VFS_PATH_MAX) {
+        return -36;
+    }
+    memcpy(g_fstab_seen[g_fstab_seen_count], path, n + 1);
+    g_fstab_seen_count++;
+    return 0;
+}
+
+static void fstab_copy_to_ramfs(vfs_node_t *file) {
+    unsigned long used = 0;
+    while (used < OA_VFS_FILE_MAX - 1) {
+        long n = vfs_node_read(file, used, g_fstab_copy + used,
+                               OA_VFS_FILE_MAX - 1 - used);
+        if (n <= 0) {
+            break;
+        }
+        used += (unsigned long)n;
+    }
+    if (used > 0) {
+        (void)vfs_write_file("/etc/fstab", g_fstab_copy, used);
+    }
 }
 
 static int backend_apply_fstab(const char *root_path) {
@@ -348,26 +522,28 @@ static int backend_apply_fstab(const char *root_path) {
         file.type != OA_VFS_TYPE_FILE) {
         return 0;
     }
-    char data[512];
-    long n = vfs_node_read(&file, 0, data, sizeof(data) - 1);
-    if (n <= 0) {
-        return 0;
-    }
-    data[n] = 0;
-    (void)vfs_write_file("/etc/fstab", data, (unsigned long)n);
+    fstab_copy_to_ramfs(&file);
 
+    fstab_reader_t reader;
+    memset(&reader, 0, sizeof(reader));
+    reader.node = &file;
+
+    g_fstab_seen_count = 0;
+    if (fstab_path_ok(root_path)) {
+        (void)fstab_seen_add(root_path);
+    }
     int changed = 0;
-    char *p = data;
-    while (*p) {
-        char *line = p;
-        while (*p && *p != '\n') {
-            p++;
+    unsigned long line_no = 0;
+    int truncated = 0;
+    while (fstab_reader_line(&reader, g_fstab_line, sizeof(g_fstab_line),
+                             &truncated)) {
+        line_no++;
+        if (truncated) {
+            fstab_warn(line_no, "line too long");
+            continue;
         }
-        if (*p) {
-            *p++ = 0;
-        }
-        char *cursor = line;
-        while (*cursor == ' ' || *cursor == '\t' || *cursor == '\r') {
+        char *cursor = g_fstab_line;
+        while (*cursor == ' ' || *cursor == '\t') {
             cursor++;
         }
         if (!*cursor || *cursor == '#') {
@@ -376,40 +552,80 @@ static int backend_apply_fstab(const char *root_path) {
         char *first = fstab_token(&cursor);
         char *second = fstab_token(&cursor);
         if (!first || !second) {
+            fstab_warn(line_no, "expected 2 or 3 fields");
             continue;
         }
         char *third = fstab_token(&cursor);
+        char *extra = fstab_token(&cursor);
+        if (extra) {
+            fstab_warn(line_no, "too many fields");
+            continue;
+        }
         if (third) {
             /* device mountpoint fs */
-            if (second[0] != '/') {
+            if (!fstab_path_ok(second)) {
+                fstab_warn(line_no, "invalid mountpoint");
                 continue;
             }
-            if (strcmp(second, root_path) == 0) {
+            if (fstab_seen_has(second)) {
+                fstab_warn(line_no, "duplicate mountpoint");
+                continue;
+            }
+            if (fstab_seen_add(second) != 0) {
+                fstab_warn(line_no, "too many mountpoints");
                 continue;
             }
             const vfs_fs_ops_t *ops = 0;
             int fs_id = 0;
             vfs_mount_ctx_t *ctx = 0;
             if (backend_fs_ops(third, &ops, &fs_id, &ctx) != 0) {
+                fstab_warn(line_no, "unsupported filesystem");
                 continue;
             }
             int dev = block_open(first);
             if (dev < 0) {
+                fstab_warn(line_no, "device not found");
                 continue;
             }
-            changed |= backend_mount_one(second, ops, fs_id, ctx, dev);
+            int rc = backend_mount_one(second, ops, fs_id, ctx, dev);
+            if (rc < 0) {
+                fstab_warn(line_no, "device mount failed");
+                continue;
+            }
+            if (rc > 0) {
+                changed = 1;
+            }
             continue;
         }
         /* target source directory bind mount */
-        if (first[0] != '/' || second[0] != '/') {
+        if (!fstab_path_ok(first)) {
+            fstab_warn(line_no, "invalid mountpoint");
+            continue;
+        }
+        if (!fstab_path_ok(second)) {
+            fstab_warn(line_no, "invalid source path");
+            continue;
+        }
+        if (fstab_seen_has(first)) {
+            fstab_warn(line_no, "duplicate mountpoint");
+            continue;
+        }
+        if (fstab_seen_add(first) != 0) {
+            fstab_warn(line_no, "too many mountpoints");
             continue;
         }
         vfs_node_t node;
         if (vfs_resolve_node(second, &node) < 0 ||
             node.type != OA_VFS_TYPE_DIR) {
+            fstab_warn(line_no, "bind source not found");
             continue;
         }
-        if (vfs_mount_node(first, &node) > 0) {
+        int rc = vfs_mount_node(first, &node);
+        if (rc < 0) {
+            fstab_warn(line_no, "bind mount failed");
+            continue;
+        }
+        if (rc > 0) {
             changed = 1;
         }
     }
@@ -449,26 +665,48 @@ int vfs_backend_mount_all(void) {
         const vfs_fs_ops_t *ops = 0;
         int fs_id = 0;
         vfs_mount_ctx_t *ctx = 0;
-        if (backend_fs_ops(OA_APP_ROOT_FS, &ops, &fs_id, &ctx) == 0) {
+        if (backend_fs_ops(OA_APP_ROOT_FS, &ops, &fs_id, &ctx) != 0) {
+            vfs_warn_msg("[vfs] root: unsupported filesystem\n");
+        } else {
             int dev = OA_APP_ROOT_DEVICE[0] != 0
                           ? block_open(OA_APP_ROOT_DEVICE)
                           : block_open(0);
-            if (dev >= 0) {
-                changed |= backend_mount_one(OA_APP_ROOT_PATH, ops, fs_id,
-                                             ctx, dev);
+            if (dev < 0) {
+                vfs_warn_msg("[vfs] root: device not found\n");
+            } else {
+                int rc = backend_mount_one(OA_APP_ROOT_PATH, ops, fs_id,
+                                           ctx, dev);
+                if (rc < 0) {
+                    vfs_warn_msg("[vfs] root: mount failed\n");
+                } else if (rc > 0) {
+                    changed = 1;
+                }
             }
         }
-        changed |= backend_apply_fstab(OA_APP_ROOT_PATH);
+        if (backend_apply_fstab(OA_APP_ROOT_PATH) > 0) {
+            changed = 1;
+        }
         return changed ? 1 : 0;
     }
 #endif
     int dev = block_open(0);
-    changed |= backend_mount_one("/mnt", &g_vfs_oafs2_ops,
-                                 OA_VFS_FS_OAFS2, &g_oafs2_mount, dev);
-    changed |= backend_mount_one("/fat", &g_vfs_fat32_ops, OA_VFS_FS_FAT32,
-                                 &g_fat32_mount, dev);
-    changed |= backend_mount_one("/ext2", &g_vfs_ext2_ops,
-                                 OA_VFS_FS_EXT2, &g_ext2_mount, dev);
-    changed |= backend_apply_fstab("/ext2");
+    int rc = backend_mount_one("/mnt", &g_vfs_oafs2_ops,
+                               OA_VFS_FS_OAFS2, &g_oafs2_mount, dev);
+    if (rc > 0) {
+        changed = 1;
+    }
+    rc = backend_mount_one("/fat", &g_vfs_fat32_ops, OA_VFS_FS_FAT32,
+                           &g_fat32_mount, dev);
+    if (rc > 0) {
+        changed = 1;
+    }
+    rc = backend_mount_one("/ext2", &g_vfs_ext2_ops, OA_VFS_FS_EXT2,
+                           &g_ext2_mount, dev);
+    if (rc > 0) {
+        changed = 1;
+    }
+    if (backend_apply_fstab("/ext2") > 0) {
+        changed = 1;
+    }
     return changed ? 1 : 0;
 }

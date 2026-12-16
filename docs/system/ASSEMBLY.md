@@ -206,8 +206,8 @@ assembly:
       component: system/vfs@0.1.0
       domain: vfs
       config:
+        root: { path: /ext2, device: root, fs: ext2 }
         mounts:
-          - { path: /ext2, device: root, fs: ext2 }
           - { path: /mnt, device: data0, fs: oafs2 }
     root:
       component: virtio-blk@0.1.0
@@ -682,7 +682,7 @@ assembly:
 
 - **一个通用 assembly 配置数据模块**：domain/instance/interface/binding 表，按需包含资源/启动描述；
 - **启动编排归 `system/init`**：kernel 只启动 `init`；`firmware_image` 生成通用的 `oa_startup.generated.h` 给 init 读取（profile 可用 app 的 `config.startup` 覆盖），未配置时使用默认应用代码表（bootstrap 服务 + device services + 核心用户态服务），不再由 kernel 硬编码 app 启动列表；
-- **app descriptor 通用化**：endpoint、IPC grants、boot UART 等由 profile 的 app 配置生成到 `oa_kernel_apps.generated.h`，`task-factory` 只按 descriptor 创建 endpoint/授权，不按 app 名称特判；
+- **app descriptor 通用化**：endpoint、IPC grants、boot UART 等由 profile 的 app 配置生成到 `oa_kernel_apps.generated.h`（默认 grants 由 `assembly.defaults.app_grants` 提供），`task-factory` 只按 descriptor 创建 endpoint/授权，不按 app 名称特判；compose 阶段校验 endpoint 唯一性、grants 引用、`config.startup` 与唯一 `boot_uart` owner；
 - **挂载配置进镜像**：`vfs.config.mounts` 与 bind mounts 生成 `/etc/fstab`，VFS 仅按 root 配置做最小 bootstrap，再从 `/etc/fstab` 解析 device/mountpoint/fs（3 字段）和 target/source bind mount（2 字段）；
 - **按 domain 生成**：kernel 源码/linker 输入、process entry ELF 与嵌入镜像、host 构建输入；
 - **IPC/RPC 协议由 binding generator 生成**：接口已有 `*.ipc.yml` 或 `*.rpc.yml` 时生成 client/server/dispatch/codec；没有协议定义的接口只能 direct/kernel/sim；

@@ -154,7 +154,8 @@ static int mk_authorize_hook(void *ctx, int consumer,
         return 0;
     }
     return (name_eq(name, "shell") || name_eq(name, "init") ||
-            name_eq(name, "leak") || name_eq(name, "rofs")) ? 0 : -1;
+            name_eq(name, "leak") || name_eq(name, "rofs") ||
+            name_eq(name, "svctest")) ? 0 : -1;
 }
 
 int main(void) {

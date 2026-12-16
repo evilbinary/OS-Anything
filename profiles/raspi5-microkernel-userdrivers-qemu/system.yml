@@ -72,15 +72,6 @@ verify:
     spawn shm
     sleep 200
     spawn svctest
-    echo lifecycle-wait-1
-    echo lifecycle-wait-2
-    echo lifecycle-wait-3
-    echo lifecycle-wait-4
-    echo lifecycle-wait-5
-    echo lifecycle-wait-6
-    echo lifecycle-wait-7
-    echo lifecycle-wait-8
-    ps
   expect:
     - "[oa] microkernel: boot"
     - "[oa] mk smp mmu ok"

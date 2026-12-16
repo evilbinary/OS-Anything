@@ -71,6 +71,8 @@ typedef struct vfs_fs_ops {
     int (*stat)(int node, oa_vfs_stat_t *out);
 } vfs_fs_ops_t;
 
+#define OA_VFS_FILE_MAX 1024
+
 #define OA_VFS_FS_RAMFS 0
 #define OA_VFS_FS_OAFS2 1
 #define OA_VFS_FS_FAT32 2

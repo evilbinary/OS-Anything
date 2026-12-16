@@ -372,6 +372,51 @@ static void test_server(void) {
     CHECK(service_server_dispatch(&srv, &msg) == 0);
     CHECK(g_revoke_count == 2);
     CHECK(g_revoke_ep_count == 2);
+
+    /* Endpoint reuse by a new provider must revoke old consumer grants but
+     * keep the new provider's endpoint capability intact. */
+    g_ep_owner[3] = 10;
+    memset(&msg, 0, sizeof(msg));
+    msg.label = SERVICE_OP_REGISTER;
+    msg.from = 10;
+    msg.words[0] = 3;
+    msg.words[1] = 1;
+    put_id(&msg, 2, "reused");
+    CHECK(service_server_dispatch(&srv, &msg) == 0);
+    memset(&msg, 0, sizeof(msg));
+    msg.label = SERVICE_OP_CAP_REQUEST;
+    msg.from = 22;
+    msg.words[0] = 1;
+    msg.words[1] = 0;
+    put_id(&msg, 2, "reused");
+    CHECK(service_server_dispatch(&srv, &msg) == 0);
+    CHECK(g_grant_count == 3);
+
+    g_ep_owner[3] = 11;
+    memset(&msg, 0, sizeof(msg));
+    msg.label = SERVICE_OP_LIST;
+    msg.from = 22;
+    msg.words[0] = 0;
+    CHECK(service_server_dispatch(&srv, &msg) == -2);
+    CHECK(g_revoke_count == 3);
+    CHECK(g_revoke_ep_count == 2);
+
+    memset(&msg, 0, sizeof(msg));
+    msg.label = SERVICE_OP_REGISTER;
+    msg.from = 11;
+    msg.words[0] = 3;
+    msg.words[1] = 1;
+    put_id(&msg, 2, "reused");
+    CHECK(service_server_dispatch(&srv, &msg) == 0);
+    CHECK(g_revoke_ep_count == 2);
+    /* Same-owner re-register must not revoke its live endpoint cap. */
+    msg.from = 11;
+    msg.words[1] = 2;
+    CHECK(service_server_dispatch(&srv, &msg) == 0);
+    CHECK(g_revoke_ep_count == 2);
+    CHECK(service_registry_lookup(&svc.registry, "reused", 2, &info) == 0);
+    CHECK(info.owner == 11);
+    CHECK(info.version == 2);
 }
 
 int main(void) {

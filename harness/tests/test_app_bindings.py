@@ -187,6 +187,29 @@ class AppBindingsTest(unittest.TestCase):
         self.assertIn('{"raw0", OA_BLOCK_BINDING_IPC, 0, 0, 8, 1, "block"}',
                       probe_source)
 
+    def test_kernel_app_descriptor_fields(self) -> None:
+        from osa.families import firmware_image
+
+        layout = _layout("raspi5-microkernel-devices-qemu")
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: shutil.rmtree(tmp, ignore_errors=True))
+        path = tmp / "oa_kernel_apps.generated.h"
+        apps = [{"id": app_id} for app_id in layout["apps"]]
+        firmware_image._write_kernel_apps_header(
+            path, apps, False, set(), layout["apps"]
+        )
+        text = path.read_text(encoding="utf-8")
+        self.assertNotIn("device_service", text)
+        self.assertIn(
+            '{"console", 0, 0, 1, 1, 0, 0, 0, g_oa_app_console_grants, 1}',
+            text,
+        )
+        self.assertIn(
+            '{"vfs", 0, 0, 4, 0, 0x0A000000UL, 0x48600000UL, 0x4000UL, '
+            'g_oa_app_vfs_grants, 5}',
+            text,
+        )
+
     def test_fstab_contains_bind_and_device_mounts(self) -> None:
         from osa.families import firmware_image
 

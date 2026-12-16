@@ -18,6 +18,9 @@
 #include "usercopy.h"
 
 #define OA_IPC_QUEUE 4
+#define OA_IPC_REPLY_STACK 8
+
+static void fail_waiter(int pid, int code);
 
 typedef struct {
     oa_ipc_msg_t msg;
@@ -35,9 +38,9 @@ typedef struct {
     int count;
     int recv_wait;
     unsigned long recv_va;
-    int reply_pending;
-    int reply_to;
-    unsigned long reply_va;
+    int reply_count;
+    int reply_to[OA_IPC_REPLY_STACK];
+    unsigned long reply_va[OA_IPC_REPLY_STACK];
 } ipc_endpoint_t;
 
 static ipc_endpoint_t g_endpoints[OA_IPC_MAX_ENDPOINTS];
@@ -66,6 +69,33 @@ static void wake_task(int pid) {
 
 static void endpoint_clear(ipc_endpoint_t *endpoint) {
     memset(endpoint, 0, sizeof(*endpoint));
+}
+
+static void reply_push(ipc_endpoint_t *endpoint, int sender,
+                       unsigned long va) {
+    if (sender <= 0) {
+        return;
+    }
+    if (endpoint->reply_count >= OA_IPC_REPLY_STACK) {
+        fail_waiter(sender, OA_IPC_EPIPE);
+        return;
+    }
+    int index = endpoint->reply_count++;
+    endpoint->reply_to[index] = sender;
+    endpoint->reply_va[index] = va;
+}
+
+static void reply_drop_sender(ipc_endpoint_t *endpoint, int pid) {
+    int out = 0;
+    for (int i = 0; i < endpoint->reply_count; i++) {
+        if (endpoint->reply_to[i] == pid) {
+            continue;
+        }
+        endpoint->reply_to[out] = endpoint->reply_to[i];
+        endpoint->reply_va[out] = endpoint->reply_va[i];
+        out++;
+    }
+    endpoint->reply_count = out;
 }
 
 static int endpoint_push(ipc_endpoint_t *endpoint, const oa_ipc_msg_t *msg,
@@ -105,6 +135,7 @@ int ipc_create(unsigned int ep, int owner) {
         return OA_IPC_EINVAL;
     }
     ipc_endpoint_t *endpoint = &g_endpoints[ep];
+    (void)cap_revoke_object(OA_CAP_OBJ_ENDPOINT, ep);
     endpoint_clear(endpoint);
     endpoint->used = 1;
     endpoint->owner = owner;
@@ -203,11 +234,7 @@ int ipc_release(int pid) {
                 endpoint->queue[i] = kept[i];
             }
         }
-        if (endpoint->reply_to == pid) {
-            endpoint->reply_pending = 0;
-            endpoint->reply_to = 0;
-            endpoint->reply_va = 0;
-        }
+        reply_drop_sender(endpoint, pid);
         if (endpoint->recv_wait == pid) {
             endpoint->recv_wait = 0;
             endpoint->recv_va = 0;
@@ -222,9 +249,12 @@ int ipc_release(int pid) {
                 fail_waiter(entry->sender, OA_IPC_EPIPE);
             }
         }
-        if (endpoint->reply_pending && endpoint->reply_to > 0) {
-            fail_waiter(endpoint->reply_to, OA_IPC_EPIPE);
+        for (int i = 0; i < endpoint->reply_count; i++) {
+            if (endpoint->reply_to[i] > 0) {
+                fail_waiter(endpoint->reply_to[i], OA_IPC_EPIPE);
+            }
         }
+        (void)cap_revoke_object(OA_CAP_OBJ_ENDPOINT, (unsigned int)ep);
         endpoint_clear(endpoint);
     }
     return cap_release(pid);
@@ -269,12 +299,8 @@ static void deliver_waiter(ipc_endpoint_t *endpoint) {
     }
     endpoint->recv_wait = 0;
     endpoint->recv_va = 0;
-    if (entry.oneway) {
-        endpoint->reply_pending = 0;
-    } else {
-        endpoint->reply_pending = 1;
-        endpoint->reply_to = entry.sender;
-        endpoint->reply_va = entry.sender_va;
+    if (!entry.oneway) {
+        reply_push(endpoint, entry.sender, entry.sender_va);
     }
     wake_task(receiver);
 }
@@ -366,12 +392,8 @@ static long ipc_recv_common(long ep, long msg_ptr, int block) {
                          sizeof(oa_ipc_msg_t)) != 0) {
             return OA_IPC_EINVAL;
         }
-        if (entry.oneway) {
-            endpoint->reply_pending = 0;
-        } else {
-            endpoint->reply_pending = 1;
-            endpoint->reply_to = entry.sender;
-            endpoint->reply_va = entry.sender_va;
+        if (!entry.oneway) {
+            reply_push(endpoint, entry.sender, entry.sender_va);
         }
         process_take_events(pid, OA_IPC_EVENT);
         return 0;
@@ -397,7 +419,7 @@ long ipc_reply(long msg_ptr) {
     for (int ep = 1; ep < OA_IPC_MAX_ENDPOINTS; ep++) {
         ipc_endpoint_t *endpoint = &g_endpoints[ep];
         if (!endpoint->used || endpoint->owner != pid ||
-            !endpoint->reply_pending) {
+            endpoint->reply_count <= 0) {
             continue;
         }
         oa_ipc_msg_t reply;
@@ -405,15 +427,16 @@ long ipc_reply(long msg_ptr) {
             return OA_IPC_EINVAL;
         }
         reply.cap = 0;
-        int sender = endpoint->reply_to;
-        unsigned long sender_va = endpoint->reply_va;
+        int index = endpoint->reply_count - 1;
+        int sender = endpoint->reply_to[index];
+        unsigned long sender_va = endpoint->reply_va[index];
+        endpoint->reply_count = index;
         oa_aspace_t current = aspace_current();
         if (sender > 0 && process_aspace(sender) &&
             aspace_switch(process_aspace(sender)) == 0) {
             copy_to_user((void *)sender_va, &reply, sizeof(reply));
             aspace_switch(current);
         }
-        endpoint->reply_pending = 0;
         wake_task(sender);
         return 0;
     }

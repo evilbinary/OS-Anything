@@ -18,11 +18,16 @@ from . import builder, spec
 def collect(root: Path, component_id: str | None = None) -> list[dict]:
     root = Path(root)
     items: list[dict] = []
+    base = root / "components"
     for component_path in spec.component_dirs(root):
         try:
-            doc = spec.load_component(root, component_path.name)
+            rel = component_path.relative_to(base).as_posix()
+            doc = spec.load_component(root, rel)
         except Exception:
-            continue
+            try:
+                doc = spec.load_component(root, component_path.name)
+            except Exception:
+                continue
         if component_id and doc.get("id") != component_id:
             continue
         for index, test in enumerate(doc.get("tests") or []):
