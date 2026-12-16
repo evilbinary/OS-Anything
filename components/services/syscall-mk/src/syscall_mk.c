@@ -1060,7 +1060,6 @@ static long sys_kill(long pid, long a1, long a2, long a3, long a4, long a5) {
 
 void mk_syscall_set_init(int init_pid) {
     g_init_pid = init_pid;
-    task_factory_set_init(init_pid);
 }
 
 int mk_syscall_init(void) {

@@ -231,21 +231,31 @@ assembly:
     console:
       component: console
       embed: true
+      endpoint: 1
+      grants: [5]
+      boot_uart: true
     clock:
       component: clock
       embed: true
+      endpoint: 2
+      grants: [1, 5]
     init:
       component: init
       embed: true
+      grants: [1, 2, 3, 5]
     vfs:
       component: system/vfs
       embed: true
+      endpoint: 4
+      grants: [1, 2, 5]
     worker:
       component: worker
       embed: true
     service:
       component: service
       embed: true
+      endpoint: 5
+      grants: [1]
     hello: hello
     leak: leak
     rofs: rofs
@@ -256,9 +266,13 @@ assembly:
     captest:
       component: captest
       embed: true
+      endpoint: 6
+      grants: [1]
     shell:
       component: shell
       embed: true
+      endpoint: 3
+      grants: [1, 4, 5]
 
 policy:
   network: deny

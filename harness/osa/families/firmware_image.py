@@ -547,6 +547,7 @@ def _write_kernel_apps_header(
         "    const unsigned long *size;",
         "    int endpoint;",
         "    int device_service;",
+        "    int boot_uart;",
         "    unsigned long mmio_pa;",
         "    unsigned long mmio_va;",
         "    unsigned long mmio_size;",
@@ -555,6 +556,20 @@ def _write_kernel_apps_header(
         "} oa_kernel_app_t;",
         "",
     ]
+    def _app_grants(info: dict) -> list[int]:
+        config = info.get("config") if isinstance(info.get("config"), dict) else {}
+        configured = config.get("grants")
+        if configured is None:
+            base = [1, 4, 5]
+        else:
+            base = [int(item) for item in configured]
+        merged: list[int] = []
+        for item in list(base) + list(info.get("grants") or []):
+            value = int(item)
+            if value not in merged:
+                merged.append(value)
+        return merged
+
     if apps:
         symbols: list[str] = []
         for app in apps:
@@ -569,7 +584,7 @@ def _write_kernel_apps_header(
         grant_symbols: dict[str, str] = {}
         for app in apps:
             info = (app_configs or {}).get(app["id"]) or {}
-            grants = [int(item) for item in info.get("grants") or []]
+            grants = _app_grants(info)
             if not grants:
                 continue
             symbol = f"g_oa_app_{_symbol_name(app['id'])}_grants"
@@ -592,8 +607,12 @@ def _write_kernel_apps_header(
             else:
                 elf_expr = "0"
                 size_expr = "0"
-            endpoint = int(info.get("service_endpoint") or 0)
+            config = info.get("config") if isinstance(info.get("config"), dict) else {}
+            endpoint = int(
+                config.get("endpoint", info.get("service_endpoint") or 0) or 0
+            )
             device_service = 1 if info.get("is_service") else 0
+            boot_uart = 1 if config.get("boot_uart") else 0
             if info.get("needs_mmio"):
                 mmio = (
                     "0x0A000000UL",
@@ -602,7 +621,7 @@ def _write_kernel_apps_header(
                 )
             else:
                 mmio = ("0", "0", "0")
-            grants = [int(item) for item in info.get("grants") or []]
+            grants = _app_grants(info)
             grant_expr = grant_symbols.get(name, "0")
             lines.append(
                 "    {"
@@ -613,6 +632,7 @@ def _write_kernel_apps_header(
                         size_expr,
                         str(endpoint),
                         str(device_service),
+                        str(boot_uart),
                         *mmio,
                         grant_expr,
                         str(len(grants)),
@@ -625,7 +645,7 @@ def _write_kernel_apps_header(
     else:
         lines.append(
             "static const oa_kernel_app_t g_oa_kernel_apps[] = "
-            "{{0, 0, 0, 0, 0, 0, 0, 0, 0, 0}};"
+            "{{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}};"
         )
         lines.append("#define OA_KERNEL_APP_COUNT 0")
     lines += ["", "#endif /* OA_KERNEL_APPS_GENERATED_H */", ""]

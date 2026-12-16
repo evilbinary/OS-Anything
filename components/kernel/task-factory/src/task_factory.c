@@ -6,7 +6,8 @@
  *
  * Privileged task-factory.v1 implementation.  This component owns embedded
  * image spawn and task teardown; syscall-mk only adapts the syscall table to
- * it.
+ * it.  Per-app endpoint, capability grants and boot MMIO come from the
+ * generated app descriptor, not from app names in this component.
  */
 
 #include "task_factory.h"
@@ -27,31 +28,98 @@
 
 #define OA_USER_STACK_TOP 0x48400000UL
 #define OA_MK_IPI 1
+#define TASK_MAX_PENDING_GRANTS 64
 
 typedef oa_kernel_app_t mk_image_t;
+
+typedef struct {
+    int used;
+    int pid;
+    int ep;
+} pending_grant_t;
 
 extern void oa_kernel_wake(int pid);
 extern void shm_release(int pid) __attribute__((weak));
 
-static int g_init_pid;
-static int g_service_pid;
-static int g_console_pid;
-static int g_clock_pid;
-static unsigned long g_console_pa;
-static unsigned long g_console_va;
-static unsigned long g_console_size;
-static unsigned int g_console_irq;
+static pending_grant_t g_pending[TASK_MAX_PENDING_GRANTS];
+static unsigned long g_boot_uart_pa;
+static unsigned long g_boot_uart_va;
+static unsigned long g_boot_uart_size;
+static unsigned int g_boot_uart_irq;
 
-void task_factory_set_init(int pid) {
-    g_init_pid = pid;
+void task_factory_set_boot_uart(unsigned long pa, unsigned long va,
+                                unsigned long size, unsigned int irq) {
+    g_boot_uart_pa = pa;
+    g_boot_uart_va = va;
+    g_boot_uart_size = size;
+    g_boot_uart_irq = irq;
 }
 
-void task_factory_set_console(unsigned long pa, unsigned long va,
-                              unsigned long size, unsigned int irq) {
-    g_console_pa = pa;
-    g_console_va = va;
-    g_console_size = size;
-    g_console_irq = irq;
+static void flush_pending_grants(int ep) {
+    if (ep <= 0) {
+        return;
+    }
+    for (int i = 0; i < TASK_MAX_PENDING_GRANTS; i++) {
+        pending_grant_t *entry = &g_pending[i];
+        if (!entry->used || entry->ep != ep) {
+            continue;
+        }
+        (void)ipc_grant(entry->pid, (unsigned int)ep);
+        entry->used = 0;
+        entry->pid = 0;
+        entry->ep = 0;
+    }
+}
+
+static void queue_grant(int pid, int ep) {
+    if (pid <= 0 || ep <= 0) {
+        return;
+    }
+    if (ipc_endpoint_owner((unsigned int)ep) > 0) {
+        (void)ipc_grant(pid, (unsigned int)ep);
+        return;
+    }
+    for (int i = 0; i < TASK_MAX_PENDING_GRANTS; i++) {
+        pending_grant_t *entry = &g_pending[i];
+        if (entry->used && entry->pid == pid && entry->ep == ep) {
+            return;
+        }
+    }
+    for (int i = 0; i < TASK_MAX_PENDING_GRANTS; i++) {
+        pending_grant_t *entry = &g_pending[i];
+        if (!entry->used) {
+            entry->used = 1;
+            entry->pid = pid;
+            entry->ep = ep;
+            return;
+        }
+    }
+}
+
+static void drop_pending_grants(int pid) {
+    if (pid <= 0) {
+        return;
+    }
+    for (int i = 0; i < TASK_MAX_PENDING_GRANTS; i++) {
+        pending_grant_t *entry = &g_pending[i];
+        if (entry->used && entry->pid == pid) {
+            entry->used = 0;
+            entry->pid = 0;
+            entry->ep = 0;
+        }
+    }
+}
+
+static void queue_app_grants(int pid, const mk_image_t *image) {
+    if (!image) {
+        queue_grant(pid, MK_EP_CONSOLE);
+        queue_grant(pid, MK_EP_VFS);
+        queue_grant(pid, MK_EP_SERVICE);
+        return;
+    }
+    for (unsigned int i = 0; i < image->grant_count; i++) {
+        queue_grant(pid, image->grants[i]);
+    }
 }
 
 static const mk_image_t *find_app_entry(const char *name) {
@@ -69,18 +137,6 @@ static const mk_image_t *find_image(const char *name) {
         return 0;
     }
     return image;
-}
-
-static void grant_app_grants(int pid, const mk_image_t *app) {
-    if (pid <= 0 || !app || !app->grants) {
-        return;
-    }
-    for (unsigned int i = 0; i < app->grant_count; i++) {
-        int ep = app->grants[i];
-        if (ep > 0) {
-            (void)ipc_grant(pid, (unsigned int)ep);
-        }
-    }
 }
 
 static int start_image(const unsigned char *elf, unsigned long size,
@@ -151,17 +207,10 @@ int task_spawn_elf(const unsigned char *elf, unsigned long size,
                           entry ? entry->mmio_size : 0);
     if (pid > 0) {
         process_set_parent(pid, 0);
-        ipc_grant(pid, MK_EP_CONSOLE);
-        ipc_grant(pid, MK_EP_VFS);
-        ipc_grant(pid, MK_EP_SERVICE);
-        grant_app_grants(pid, entry);
+        queue_app_grants(pid, entry);
         oa_kernel_wake(pid);
     }
     return pid;
-}
-
-static int console_endpoint_ready(void) {
-    return g_console_pid > 0;
 }
 
 int task_spawn_image(const char *name) {
@@ -169,115 +218,24 @@ int task_spawn_image(const char *name) {
     if (!image) {
         return -22;
     }
-    int is_console = strcmp(name, "console") == 0;
-    int pid;
-    if (is_console && g_console_pa) {
-        pid = start_image(image->elf, *image->size, image->name,
-                          g_console_pa, g_console_va, g_console_size);
-    } else {
-        pid = start_entry_image(image);
-    }
+    int use_boot_uart = image->boot_uart && g_boot_uart_pa != 0;
+    int pid = use_boot_uart
+                  ? start_image(image->elf, *image->size, image->name,
+                                g_boot_uart_pa, g_boot_uart_va,
+                                g_boot_uart_size)
+                  : start_entry_image(image);
     if (pid > 0) {
         process_set_parent(pid, 0);
-        if (strcmp(name, "init") == 0) {
-            g_init_pid = pid;
-        } else if (strcmp(name, "service") == 0) {
-            g_service_pid = pid;
-            (void)ipc_create(MK_EP_SERVICE, pid);
-            ipc_grant(pid, MK_EP_SERVICE);
-            if (console_endpoint_ready()) {
-                ipc_grant(pid, MK_EP_CONSOLE);
-            }
-            if (g_init_pid > 0 && g_init_pid != pid) {
-                ipc_grant(g_init_pid, MK_EP_SERVICE);
-            }
-        } else if (strcmp(name, "console") == 0) {
-            g_console_pid = pid;
-            (void)ipc_create(MK_EP_CONSOLE, pid);
-            ipc_grant(pid, MK_EP_CONSOLE);
-            if (g_service_pid > 0) {
-                ipc_grant(pid, MK_EP_SERVICE);
-                ipc_grant(g_service_pid, MK_EP_CONSOLE);
-            }
-            if (g_clock_pid > 0) {
-                ipc_grant(g_clock_pid, MK_EP_CONSOLE);
-            }
-            if (g_init_pid > 0 && g_init_pid != pid) {
-                ipc_grant(g_init_pid, MK_EP_CONSOLE);
-            }
-            if (g_console_irq &&
-                irq_cap_grant(pid, g_console_irq) != 0) {
-                serial_puts("[oa] microkernel: uart irq cap failed\n");
-            }
-        } else if (strcmp(name, "clock") == 0) {
-            g_clock_pid = pid;
-            (void)ipc_create(MK_EP_CLOCK, pid);
-            ipc_grant(pid, MK_EP_CLOCK);
-            if (console_endpoint_ready()) {
-                ipc_grant(pid, MK_EP_CONSOLE);
-            }
-            if (g_service_pid > 0) {
-                ipc_grant(pid, MK_EP_SERVICE);
-            }
-            if (g_init_pid > 0 && g_init_pid != pid) {
-                ipc_grant(g_init_pid, MK_EP_CLOCK);
-            }
-        } else if (image->device_service) {
-            int ep = image->endpoint;
-            if (ep <= 0 && strcmp(name, "block") == 0) {
-                ep = MK_EP_BLOCK;
-            }
-            if (ep > 0) {
-                (void)ipc_create((unsigned int)ep, pid);
-                ipc_grant(pid, (unsigned int)ep);
-            }
-            if (console_endpoint_ready()) {
-                ipc_grant(pid, MK_EP_CONSOLE);
-            }
-            if (g_service_pid > 0) {
-                ipc_grant(pid, MK_EP_SERVICE);
-            }
-        } else if (strcmp(name, "vfs") == 0) {
-            (void)ipc_create(MK_EP_VFS, pid);
-            ipc_grant(pid, MK_EP_VFS);
-            if (console_endpoint_ready()) {
-                ipc_grant(pid, MK_EP_CONSOLE);
-            }
-            if (g_clock_pid > 0) {
-                ipc_grant(pid, MK_EP_CLOCK);
-            }
-            if (g_service_pid > 0) {
-                ipc_grant(pid, MK_EP_SERVICE);
-            }
-        } else if (strcmp(name, "shell") == 0) {
-            (void)ipc_create(MK_EP_SHELL, pid);
-            ipc_grant(pid, MK_EP_SHELL);
-            if (console_endpoint_ready()) {
-                ipc_grant(pid, MK_EP_CONSOLE);
-            }
-            ipc_grant(pid, MK_EP_VFS);
-            if (g_service_pid > 0) {
-                ipc_grant(pid, MK_EP_SERVICE);
-            }
-            if (g_init_pid > 0 && g_init_pid != pid) {
-                ipc_grant(g_init_pid, MK_EP_SHELL);
-            }
-        } else if (strcmp(name, "captest") == 0) {
-            (void)ipc_create(MK_EP_TEST, pid);
-            ipc_grant(pid, MK_EP_TEST);
-            if (console_endpoint_ready()) {
-                ipc_grant(pid, MK_EP_CONSOLE);
-            }
-        } else {
-            if (console_endpoint_ready()) {
-                ipc_grant(pid, MK_EP_CONSOLE);
-            }
-            ipc_grant(pid, MK_EP_VFS);
-            if (g_service_pid > 0) {
-                ipc_grant(pid, MK_EP_SERVICE);
-            }
+        if (image->endpoint > 0) {
+            (void)ipc_create((unsigned int)image->endpoint, pid);
+            ipc_grant(pid, (unsigned int)image->endpoint);
+            flush_pending_grants(image->endpoint);
         }
-        grant_app_grants(pid, image);
+        if (image->boot_uart && g_boot_uart_irq &&
+            irq_cap_grant(pid, g_boot_uart_irq) != 0) {
+            serial_puts("[oa] microkernel: uart irq cap failed\n");
+        }
+        queue_app_grants(pid, image);
         oa_kernel_wake(pid);
     }
     return pid;
@@ -297,6 +255,7 @@ int task_kill(int pid) {
     if (process_info(pid, &info) != 0) {
         return -22;
     }
+    drop_pending_grants(pid);
     int running_cpu = process_running_cpu(pid);
     if (info.state == 1 && running_cpu >= 0) {
         if (running_cpu == (int)cpu_id()) {

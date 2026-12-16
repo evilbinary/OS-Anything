@@ -140,8 +140,11 @@ class AppBindingsTest(unittest.TestCase):
         vfs_header = (
             files["vfs"]["include_dir"] / "oa_app_config.generated.h"
         ).read_text(encoding="utf-8")
-        self.assertIn("#define OA_APP_MOUNT_COUNT 3", vfs_header)
-        self.assertIn('{"/mnt", "data0", "oafs2"}', vfs_header)
+        self.assertIn('#define OA_APP_ROOT_DEVICE "root"', vfs_header)
+        self.assertIn('#define OA_APP_ROOT_FS "ext2"', vfs_header)
+        self.assertIn('#define OA_APP_ROOT_PATH "/ext2"', vfs_header)
+        self.assertNotIn("oa_app_mount_t", vfs_header)
+        self.assertNotIn("OA_APP_MOUNT_COUNT", vfs_header)
 
         def block_source(app_id: str) -> str:
             for path in files[app_id]["sources"]:
@@ -163,6 +166,21 @@ class AppBindingsTest(unittest.TestCase):
         probe_source = block_source("blk-test")
         self.assertIn('{"raw0", OA_BLOCK_BINDING_IPC, 0, 0, 8, 1, "block"}',
                       probe_source)
+
+    def test_fstab_contains_bind_and_device_mounts(self) -> None:
+        from osa.families import firmware_image
+
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: shutil.rmtree(tmp, ignore_errors=True))
+        layout = _layout("raspi5-microkernel-devices-qemu")
+        text = firmware_image._fstab_text(
+            {"mounts": [{"path": "/bin", "source": "/ext2/bin"}]}, layout
+        )
+        self.assertIsNotNone(text)
+        self.assertIn("# target source\n/bin /ext2/bin", text)
+        self.assertIn("# device mountpoint fs\nroot /ext2 ext2", text)
+        self.assertIn("data0 /mnt oafs2", text)
+        self.assertIn("extra0 /fat fat32", text)
 
     def test_startup_table_default_and_config(self) -> None:
         layout = _layout("raspi5-microkernel-devices-qemu")

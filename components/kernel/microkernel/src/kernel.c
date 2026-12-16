@@ -426,13 +426,12 @@ void kernel_main(const oa_boot_info_t *boot) {
         serial_puts("[oa] microkernel: syscall-mk init failed\n");
         cpu_halt();
     }
-    task_factory_set_console(boot->uart_base, 0x48600000UL, 4096, g_uart_irq);
+    task_factory_set_boot_uart(boot->uart_base, 0x48600000UL, 4096, g_uart_irq);
     int init_pid = task_spawn_image("init");
     if (init_pid <= 0) {
         serial_puts("[oa] microkernel: init spawn failed\n");
         cpu_halt();
     }
-    task_factory_set_init(init_pid);
     mk_syscall_set_init(init_pid);
 
     timer_init(OA_MK_TIMER_HZ);

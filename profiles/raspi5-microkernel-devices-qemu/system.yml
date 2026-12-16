@@ -202,12 +202,18 @@ assembly:
     console:
       component: console
       embed: true
+      endpoint: 1
+      grants: [5]
+      boot_uart: true
     clock:
       component: clock
       embed: true
+      endpoint: 2
+      grants: [1, 5]
     init:
       component: init
       embed: true
+      grants: [1, 2, 3, 5]
     vfs:
       component: system/vfs
       embed: true
@@ -215,18 +221,24 @@ assembly:
         - { path: /ext2, device: root, fs: ext2 }
         - { path: /mnt, device: data0, fs: oafs2 }
         - { path: /fat, device: extra0, fs: fat32 }
+      endpoint: 4
+      grants: [1, 2, 5]
     block:
       component: system/block
       embed: true
+      grants: [1, 5]
     block2:
       component: system/block
       embed: true
+      grants: [1, 5]
     worker:
       component: worker
       embed: true
     service:
       component: service
       embed: true
+      endpoint: 5
+      grants: [1]
     hello: hello
     leak: leak
     rofs: rofs
@@ -237,9 +249,13 @@ assembly:
     captest:
       component: captest
       embed: true
+      endpoint: 6
+      grants: [1]
     shell:
       component: shell
       embed: true
+      endpoint: 3
+      grants: [1, 4, 5]
     blk-test:
       component: blk-test
   links:

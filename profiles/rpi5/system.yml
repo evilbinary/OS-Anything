@@ -83,19 +83,40 @@ assembly:
       component: service-core@0.1.0
       domain: service
   apps:
-    console: console
-    clock: clock
-    init: init
-    vfs: system/vfs
+    console:
+      component: console
+      endpoint: 1
+      grants: [5]
+      boot_uart: true
+    clock:
+      component: clock
+      endpoint: 2
+      grants: [1, 5]
+    init:
+      component: init
+      grants: [1, 2, 3, 5]
+    vfs:
+      component: system/vfs
+      endpoint: 4
+      grants: [1, 2, 5]
     worker: worker
-    service: service
+    service:
+      component: service
+      endpoint: 5
+      grants: [1]
     hello: hello
     leak: leak
     rofs: rofs
     shm: shm
     shm-peer: shm-peer
-    captest: captest
-    shell: shell
+    captest:
+      component: captest
+      endpoint: 6
+      grants: [1]
+    shell:
+      component: shell
+      endpoint: 3
+      grants: [1, 4, 5]
 
 policy:
   network: deny
