@@ -25,7 +25,6 @@ BLOCK_OPS_SYMBOLS = {
     "virtio-blk": "virtio_blk_ops",
     "sdhci-rk3568": "sdhci_rk3568_ops",
 }
-LEGACY_BLOCK_ENDPOINT = 7
 
 
 def _c_string(value: object) -> str:
@@ -204,35 +203,17 @@ def collect_layout(root: Path, plan: dict) -> dict[str, dict]:
 
         service_info = None
         if is_service:
-            if local:
-                ordered = sorted(
-                    local,
-                    key=lambda item: (
-                        item["device_id"]
-                        if item["device_id"] is not None
-                        else 1 << 30
-                    ),
-                )
-                service_names = [item["name"] for item in ordered]
-                endpoints = [item["endpoint"] for item in local if item["endpoint"]]
-                service_endpoint = endpoints[0] if endpoints else 0
-            else:
-                # Legacy profiles keep the driver source inside services/block
-                # and have no explicit driver instance; expose one local handle.
-                legacy_name = app_id if app_id else "block"
-                add_device(
-                    {
-                        "name": legacy_name,
-                        "binding": "direct",
-                        "ops": "virtio_blk_ops",
-                        "instance": 0,
-                        "endpoint": 0,
-                        "device_id": 0,
-                        "service": None,
-                    }
-                )
-                service_names = [legacy_name]
-                service_endpoint = 0
+            ordered = sorted(
+                local,
+                key=lambda item: (
+                    item["device_id"]
+                    if item["device_id"] is not None
+                    else 1 << 30
+                ),
+            )
+            service_names = [item["name"] for item in ordered]
+            endpoints = [item["endpoint"] for item in local if item["endpoint"]]
+            service_endpoint = endpoints[0] if endpoints else 0
             service_info = {
                 "name": app_id,
                 "endpoint": service_endpoint,
@@ -245,21 +226,6 @@ def collect_layout(root: Path, plan: dict) -> dict[str, dict]:
                 if device["endpoint"] not in grants:
                     grants.append(device["endpoint"])
 
-        app_entry_requires = list(entry_instance.get("requires") or [])
-        if (
-            not devices
-            and not is_service
-            and BLOCK_INTERFACE in app_entry_requires
-        ):
-            # Legacy userdrivers vfs has no explicit provider link; its block
-            # client falls back to the service registry and boot endpoint.
-            if any(
-                other.get("service")
-                and other["service"].get("endpoint") == 0
-                for other in app_infos.values()
-            ):
-                grants.append(LEGACY_BLOCK_ENDPOINT)
-
         info["devices"] = devices
         info["service"] = service_info
         info["grants"] = grants
@@ -268,23 +234,6 @@ def collect_layout(root: Path, plan: dict) -> dict[str, dict]:
         )
         app_infos[app_id] = info
 
-    # A legacy block service app may be processed after vfs; patch fallback
-    # grants for any app that uses the implicit legacy service endpoint.
-    has_legacy_service = any(
-        info.get("service") and info["service"].get("endpoint") == 0
-        for info in app_infos.values()
-    )
-    for info in app_infos.values():
-        if (
-            has_legacy_service
-            and not info["devices"]
-            and not info.get("service")
-            and BLOCK_INTERFACE in (plan.get("instances") or {})
-            .get(info.get("entry"), {})
-            .get("requires", [])
-        ):
-            if LEGACY_BLOCK_ENDPOINT not in info["grants"]:
-                info["grants"].append(LEGACY_BLOCK_ENDPOINT)
     return app_infos
 
 

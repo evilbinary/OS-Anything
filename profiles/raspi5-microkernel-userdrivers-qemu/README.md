@@ -17,10 +17,10 @@ raspi5-microkernel-userdrivers
     ├─ system/vfs
     ├─ services/vfs / oafs / fat32 / ext2
     └─ runtime/libuser/backend/ipc/src/block.c   # block.v1 IPC 客户端（weak）
-          │ MK_EP_BLOCK
+          │ blockgen 生成 endpoint 8 / device_id 0
           ▼
   block ELF
-    ├─ system/block          # EL0 进程入口：MK_EP_BLOCK recv/reply
+    ├─ system/block          # EL0 进程入口：按生成 endpoint recv/reply
     ├─ services/block        # attach/read/write/flush 服务核心（block-service.v1）
     └─ drivers/virtio-blk    # 独占 virtio MMIO 0x48600000
 ```
@@ -33,29 +33,30 @@ components/services/block/               # block 服务核心（block-service.v1
 components/system/block/                 # EL0 进程入口 main.c
 ```
 
-`libuser` 的 IPC 后端会被链接进所有 EL0 程序，而旧 profile 的 VFS 和
-block 进程本身还要链接 `virtio-blk.c`（同样定义 `block_init/read/write/...`）。
-因此 `block.c` 的 5 个 `block_*` 函数是 **weak**：
+`libuser` 的 IPC 后端会被链接进所有 EL0 程序，因此 `block.c` 的 5 个
+`block_*` 函数是 **weak**，供直接链接 driver 的 profile 覆盖；本 profile
+的 VFS 没有 direct block 设备，使用 libuser 的 IPC 客户端。
 
-- 旧 profile 的 VFS / block 进程链接了强符号 `virtio-blk.c`，driver 覆盖客户端；
-- 新 profile 的 VFS 没有 driver，使用 libuser 的 IPC 客户端；
-- block 进程服务核心调用 driver 的强符号。
-
-VFS 仍然只有一份源码；`block.v1` 的函数 ABI 不变，替换的是 provider：
+VFS 仍然只有一份源码；`block.v1` 的函数 ABI 不变，替换的是 provider。
+profile 用显式 `assembly:` 描述进程域和 link：
 
 ```yaml
-components:
-  libuser: libuser@0.1.0          # IPC backend 提供 block.v1
-  blocksvc: services/block@0.1.0  # 服务核心提供 block-service.v1
-
-build:
-  kernel_exclude: [libuser, vfs-core, oafs, fat32, ext2, blocksvc]
-  user_apps: [..., { id: block, component: system/block }, ...]
+assembly:
+  instances:
+    blk:       # virtio-blk@0.1.0，domain: block，提供 block.v1
+    blocksvc:  # services/block@0.1.0，domain: block，提供 block-service.v1
+  apps:
+    block: { component: system/block, embed: true }
+  links:
+    - { from: vfs, requires: block.v1, to: blk }
+    - { from: block, requires: block-service.v1, to: blocksvc }
 ```
 
-`kernel_exclude` 让这些只参与 EL0 用户态构建的组件不编进 `firmware.elf`，
-因此不需要额外的 kernel stub 文件；内核仍然通过嵌入的 ELF 镜像启动
-`vfs` 和 `block` 进程。
+`vfs` 到 `blk` 是跨进程 link，自动派生为 IPC binding；`block` 到
+`blocksvc` 同域，为 direct binding。`blockgen` 从 AssemblyPlan 生成
+每进程设备表、服务设备表，并为 VFS 授予 endpoint 8 的 cap。只属于
+EL0 的组件放在 process domain，不再需要 `build.kernel_exclude`；
+内核通过嵌入的 ELF 镜像启动 `vfs` 和 `block` 进程。
 
 ## 跑起来
 
@@ -90,7 +91,7 @@ microkernel (EL1)
   ├─ console   端点 1，UART MMIO + IRQ
   ├─ clock     端点 2
   ├─ init      服务编排
-  ├─ block     端点 7，virtio-blk MMIO 0x48600000
+  ├─ block     端点 8，virtio-blk MMIO 0x48600000
   ├─ vfs       端点 4，fs.v1 + block.v1 IPC client
   ├─ worker    客户端
   ├─ service   端点 5，服务注册表
@@ -110,8 +111,8 @@ microkernel (EL1)
   传给 `block` 服务；服务用 `mk_cap_inspect()` 取得对象 id 后
   `mk_shm_map()` 到自己的地址空间。
 - 每次最多传 8 个 512 字节扇区，参数走 IPC words，数据走共享页。
-- 启动时内核直接把 `MK_EP_BLOCK` 授权给 VFS；`block` 服务重启后旧
-  cap 被撤销，客户端回退到 `service` 注册表申请新的 endpoint cap。
+- 内核按生成的 app grants 把 endpoint 8 的 cap 授权给 VFS；`block`
+  服务重启后旧 cap 被撤销，客户端回退到 `service` 注册表申请新的 endpoint cap。
 - VFS 重启时，旧 VFS 的 SHM cap 会随进程退出被回收；新 VFS 的 cap
   可能复用同一个 CNode slot。`services/block` attach 时只 revoke
   “旧 token 且不等于本次 `msg.cap`” 的 cap，避免误撤销刚安装的新 cap。
@@ -129,7 +130,7 @@ out/raspi5-microkernel-userdrivers/0.1.0/qemu/image/run-qemu.sh
 
 ```text
 [oa] microkernel: task block pid=
-[block] microkernel block service online
+[block] block service online
 [block] capacity 196608 sectors
 [oa] microkernel: task vfs pid=
 [vfs] microkernel vfs online

@@ -47,7 +47,7 @@ class AssemblyTest(unittest.TestCase):
 
     def test_legacy_profiles_have_assembly_plan(self) -> None:
         cases = {
-            "raspi5-microkernel-userdrivers-qemu": "legacy",
+            "raspi5-microkernel-userdrivers-qemu": "declared",
             "xiaoai-lx04": "legacy",
             "learning-os-host": "declared",
             "basic-os-qemu": "declared",
@@ -92,7 +92,7 @@ class AssemblyTest(unittest.TestCase):
         )
         self.assertIn("vfs", [app["id"] for app in assembly.user_apps(plan)])
 
-    def test_kernel_exclude_components_are_colocated_with_apps(self) -> None:
+    def test_userdrivers_profile_colocates_components_and_uses_ipc(self) -> None:
         result = compose.compose(
             ROOT,
             ROOT / "profiles" / "raspi5-microkernel-userdrivers-qemu" / "system.yml",
@@ -100,8 +100,10 @@ class AssemblyTest(unittest.TestCase):
         )
         self.assertTrue(result["ok"], result.get("error"))
         plan = result["data"]["plan"]["assembly"]
+        self.assertEqual(plan["source"], "declared")
         self.assertEqual(plan["instances"]["vfs-core"]["domain"], "vfs")
         self.assertEqual(plan["instances"]["blocksvc"]["domain"], "block")
+        self.assertEqual(plan["instances"]["blk"]["domain"], "block")
         links = {
             (link["consumer"], link["interface"]): link
             for link in plan["links"]
@@ -111,6 +113,12 @@ class AssemblyTest(unittest.TestCase):
         )
         self.assertEqual(
             links[("block", "block-service.v1")]["binding"], "direct"
+        )
+        self.assertEqual(
+            links[("vfs", "block.v1")]["provider"], "blk"
+        )
+        self.assertEqual(
+            links[("vfs", "block.v1")]["binding"], "ipc"
         )
         self.assertEqual(
             links[("vfs", "runtime.v1")]["binding"], "kernel"
@@ -383,7 +391,7 @@ class AssemblyTest(unittest.TestCase):
     def _temp_rpc_project(self) -> tuple[Path, dict]:
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(lambda: shutil.rmtree(tmp, ignore_errors=True))
-        (tmp / "contracts").symlink_to(ROOT / "contracts", target_is_directory=True)
+        shutil.copytree(ROOT / "contracts", tmp / "contracts")
         shared = tmp / "system" / "shared"
         (shared / "abi").mkdir(parents=True)
         (shared / "bindings").mkdir(parents=True)

@@ -82,7 +82,7 @@ class BlockGenTest(unittest.TestCase):
         self.assertFalse(probe["needs_mmio"])
         self.assertEqual(probe["grants"], [8, 9])
 
-    def test_legacy_single_device_layouts(self) -> None:
+    def test_single_device_layouts(self) -> None:
         direct = _layout("raspi5-microkernel-qemu")
         self.assertEqual(
             [(d["name"], d["binding"], d["instance"])
@@ -92,14 +92,25 @@ class BlockGenTest(unittest.TestCase):
         self.assertTrue(direct["vfs"]["needs_mmio"])
 
         ipc = _layout("raspi5-microkernel-userdrivers-qemu")
-        self.assertEqual(ipc["vfs"]["devices"], [])
-        self.assertEqual(ipc["vfs"]["grants"], [7])
+        self.assertEqual(
+            [(d["name"], d["binding"], d["endpoint"], d["device_id"],
+              d["service"])
+             for d in ipc["vfs"]["devices"]],
+            [("blk", "ipc", 8, 0, "block")],
+        )
+        self.assertEqual(ipc["vfs"]["grants"], [8])
         self.assertFalse(ipc["vfs"]["needs_mmio"])
         self.assertEqual(
-            ipc["block"]["service"]["devices"],
-            ["block"],
+            [(d["name"], d["binding"], d["instance"])
+             for d in ipc["block"]["devices"]],
+            [("blk", "direct", 0)],
         )
-        self.assertEqual(ipc["block"]["service"]["endpoint"], 0)
+        self.assertTrue(ipc["block"]["needs_mmio"])
+        self.assertEqual(
+            ipc["block"]["service"]["devices"],
+            ["blk"],
+        )
+        self.assertEqual(ipc["block"]["service"]["endpoint"], 8)
         self.assertEqual(ipc["block"]["grants"], [])
 
     def test_generated_app_tables(self) -> None:
