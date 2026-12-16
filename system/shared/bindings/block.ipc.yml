@@ -10,9 +10,11 @@
 #   --kind client    block_ipc_client.generated.h    (IPC client stubs)
 #   --kind dispatch  block_ipc_dispatch.generated.h  (server opcode table)
 #
-# Data transfer uses a 4 KiB SHM page (BLOCK_IPC_SHM_VA), so the generated
-# client only marshals request words/cap; block.c keeps the SHM/attach/retry
-# transport in hand-written wrappers.
+# Data transfer uses per-service 4 KiB SHM pages, so the generated client
+# only marshals request words/cap/device_id; block.c keeps the SHM/attach/
+# retry transport and handle table in hand-written wrappers.  Endpoints and
+# device ids are selected per process from the AssemblyPlan at build time;
+# the wire contract only carries the service-local device_id.
 
 apiVersion: osa/v0
 kind: Binding
@@ -38,19 +40,23 @@ operations:
     args:
       - { name: magic, type: u32, word: 0, c_type: unsigned long }
       - { name: version, type: u32, word: 1, c_type: unsigned long }
+      - { name: device_id, type: u32, word: 2, c_type: unsigned int }
       - { name: cap, type: cap, c_type: unsigned int }
     result: { type: u64, word: 4 }
     client:
       name: block_ipc_attach
-      params: [magic, version, cap]
+      params: [magic, version, device_id, cap]
       result: { kind: word, word: 4 }
 
   - name: capacity
     op: BLOCK_IPC_OP_CAPACITY
     handler: op_capacity
+    args:
+      - { name: device_id, type: u32, word: 0, c_type: unsigned int }
     result: { type: u64, word: 1 }
     client:
       name: block_ipc_capacity
+      params: [device_id]
       result: { kind: word, word: 1 }
 
   - name: read
@@ -59,10 +65,11 @@ operations:
     args:
       - { name: lba, type: u64, word: 0, c_type: unsigned long }
       - { name: count, type: u32, word: 1, c_type: unsigned int }
+      - { name: device_id, type: u32, word: 2, c_type: unsigned int }
     result: { type: i32, word: 0 }
     client:
       name: block_ipc_read
-      params: [lba, count]
+      params: [device_id, lba, count]
       result: { kind: status }
 
   - name: write
@@ -71,16 +78,20 @@ operations:
     args:
       - { name: lba, type: u64, word: 0, c_type: unsigned long }
       - { name: count, type: u32, word: 1, c_type: unsigned int }
+      - { name: device_id, type: u32, word: 2, c_type: unsigned int }
     result: { type: i32, word: 0 }
     client:
       name: block_ipc_write
-      params: [lba, count]
+      params: [device_id, lba, count]
       result: { kind: status }
 
   - name: flush
     op: BLOCK_IPC_OP_FLUSH
     handler: op_flush
+    args:
+      - { name: device_id, type: u32, word: 0, c_type: unsigned int }
     result: { type: i32, word: 0 }
     client:
       name: block_ipc_flush
+      params: [device_id]
       result: { kind: status }

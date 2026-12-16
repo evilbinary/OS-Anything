@@ -8,26 +8,39 @@ kind: Interface
 id: block-service.v1
 version: 1.0.0
 status: draft
-summary: EL0 block 服务核心接口：初始化块设备、查询容量、处理 MK_EP_BLOCK 请求消息（attach/read/write/flush）。
+summary: EL0 block 服务核心接口：按生成的 service device_id 初始化多设备、维护每客户端 SHM 会话并处理请求消息（attach/capacity/read/write/flush）。
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
 methods:
   - name: block_service_init
-    summary: 初始化 profile 选择的块设备并缓存容量；返回 0 成功。
+    summary: 按生成的服务设备表初始化本地块设备并缓存容量；返回 0 成功。
     inputs: []
     output: i32
     side_effects: none
     errors: [OA_NOT_FOUND, OA_ENOTSUP]
 
+  - name: block_service_device_count
+    summary: 返回本进程托管的服务设备数量。
+    inputs: []
+    output: i32
+    side_effects: none
+
+  - name: block_service_capacity_at
+    summary: 按 service device_id 返回缓存的块设备容量，单位是 512 字节扇区。
+    inputs:
+      - { name: device_id, type: i32 }
+    output: u64
+    side_effects: none
+
   - name: block_service_capacity
-    summary: 返回缓存的块设备容量，单位是 512 字节扇区。
+    summary: 返回 device_id 0 的块设备容量，单位是 512 字节扇区。
     inputs: []
     output: u64
     side_effects: none
 
   - name: block_service_handle
-    summary: 处理一条 MK_EP_BLOCK 请求消息；msg 指向 mk_msg_t，返回结果码。
+    summary: 处理一条块服务请求消息；msg 指向 mk_msg_t，返回结果码。
     inputs:
       - { name: msg, type: "void *" }
     output: i32

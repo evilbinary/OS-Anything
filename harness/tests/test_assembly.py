@@ -233,6 +233,60 @@ class AssemblyTest(unittest.TestCase):
         self.assertEqual(plan["instances"]["uart"]["endpoint"], 8)
         self.assertEqual(plan["instances"]["uart"]["device_id"], 0)
 
+    def test_multiple_explicit_links_for_same_interface(self) -> None:
+        result = compose.compose(
+            ROOT,
+            ROOT / "profiles" / "raspi5-microkernel-devices-qemu" / "system.yml",
+            persist=False,
+        )
+        self.assertTrue(result["ok"], result.get("error"))
+        plan = result["data"]["plan"]["assembly"]
+        links = [
+            (link["provider"], link["binding"])
+            for link in plan["links"]
+            if link["consumer"] == "vfs"
+            and link["interface"] == "block.v1"
+        ]
+        self.assertEqual(
+            links,
+            [
+                ("root", "direct"),
+                ("data0", "ipc"),
+                ("raw0", "ipc"),
+                ("extra0", "ipc"),
+            ],
+        )
+        self.assertEqual(plan["instances"]["root"]["domain"], "vfs")
+        self.assertEqual(plan["instances"]["data0"]["endpoint"], 8)
+        self.assertEqual(plan["instances"]["data0"]["device_id"], 0)
+        self.assertEqual(plan["instances"]["raw0"]["endpoint"], 8)
+        self.assertEqual(plan["instances"]["raw0"]["device_id"], 1)
+        self.assertEqual(plan["instances"]["extra0"]["endpoint"], 9)
+        self.assertEqual(plan["instances"]["extra0"]["device_id"], 0)
+
+    def test_duplicate_explicit_link_to_same_provider_rejected(self) -> None:
+        system = _explicit_system(
+            {
+                "console": {"kind": "process", "entry": "console"},
+            },
+            {
+                "uart": {
+                    "component": "uart-pl011@0.1.0",
+                    "domain": "console",
+                },
+                "console": {
+                    "component": "console@0.1.0",
+                    "domain": "console",
+                },
+            },
+            links=[
+                {"from": "console", "requires": "serial.v1", "to": "uart"},
+                {"from": "console", "requires": "serial.v1", "to": "uart"},
+            ],
+        )
+        with self.assertRaises(assembly.AssemblyError):
+            self._resolve_microkernel(system)
+
     def test_unresolved_and_ambiguous_providers(self) -> None:
         missing = _explicit_system(
             {"console": {"kind": "process", "entry": "console"}},

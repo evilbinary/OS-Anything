@@ -401,6 +401,7 @@ const oa_block_ops_t sdhci_rk3568_ops = {
     .flush = sdhci_flush_instance,
 };
 
+#ifndef OA_BLOCK_OPS_ONLY
 #define SDHCI_HANDLES 2
 
 static int g_handle_used[SDHCI_HANDLES];
@@ -457,3 +458,4 @@ int block_flush(int dev) {
     }
     return sdhci_rk3568_ops.flush(0);
 }
+#endif

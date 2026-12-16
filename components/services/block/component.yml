@@ -9,7 +9,7 @@ id: block
 role: service
 version: 0.1.0
 status: experimental
-description: "EL0 block 服务核心：初始化 virtio-blk、attach SHM cap、处理 read/write/flush；提供 block-service.v1，不含 main，进程入口在 system/block。"
+description: "EL0 block 服务核心：按生成的服务设备表初始化多实例 virtio-blk、按客户端维护 SHM 会话并按 device_id 处理请求；提供 block-service.v1，不含 main，进程入口在 system/block。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c

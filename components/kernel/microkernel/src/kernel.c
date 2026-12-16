@@ -203,21 +203,33 @@ void oa_kernel_wake(int pid) {
     intc_send_ipi(cpu, OA_MK_IPI);
 }
 
-static const mk_image_t *find_image(const char *name) {
+static const mk_image_t *find_app_entry(const char *name) {
     for (unsigned long i = 0; i < OA_KERNEL_APP_COUNT; i++) {
         if (strcmp(g_oa_kernel_apps[i].name, name) == 0) {
-            if (!g_oa_kernel_apps[i].elf || !g_oa_kernel_apps[i].size ||
-                *g_oa_kernel_apps[i].size == 0) {
-                return 0;
-            }
             return &g_oa_kernel_apps[i];
         }
     }
     return 0;
 }
 
-static int block_service_present(void) {
-    return find_image("block") != 0;
+static const mk_image_t *find_image(const char *name) {
+    const mk_image_t *image = find_app_entry(name);
+    if (!image || !image->elf || !image->size || *image->size == 0) {
+        return 0;
+    }
+    return image;
+}
+
+static void grant_app_grants(int pid, const mk_image_t *app) {
+    if (pid <= 0 || !app || !app->grants) {
+        return;
+    }
+    for (unsigned int i = 0; i < app->grant_count; i++) {
+        int ep = app->grants[i];
+        if (ep > 0) {
+            (void)ipc_grant(pid, (unsigned int)ep);
+        }
+    }
 }
 
 extern char vector_table[];
@@ -423,6 +435,15 @@ static int start_image(const unsigned char *elf, unsigned long size,
     return pid;
 }
 
+static int start_entry_image(const mk_image_t *image) {
+    if (!image) {
+        serial_puts("[oa] microkernel: missing image\n");
+        cpu_halt();
+    }
+    return start_image(image->elf, *image->size, image->name,
+                       image->mmio_pa, image->mmio_va, image->mmio_size);
+}
+
 static int start_named_image(const char *name, unsigned long device_pa,
                              unsigned long device_va, unsigned long device_size) {
     const mk_image_t *image = find_image(name);
@@ -441,12 +462,17 @@ int task_spawn_elf(const unsigned char *elf, unsigned long size,
     if (!elf || size == 0 || !name || !name[0]) {
         return -22;
     }
-    int pid = start_image(elf, size, name, 0, 0, 0);
+    const mk_image_t *entry = find_app_entry(name);
+    int pid = start_image(elf, size, name,
+                          entry ? entry->mmio_pa : 0,
+                          entry ? entry->mmio_va : 0,
+                          entry ? entry->mmio_size : 0);
     if (pid > 0) {
         process_set_parent(pid, 0);
         ipc_grant(pid, MK_EP_CONSOLE);
         ipc_grant(pid, MK_EP_VFS);
         ipc_grant(pid, MK_EP_SERVICE);
+        grant_app_grants(pid, entry);
         oa_kernel_wake(pid);
     }
     return pid;
@@ -457,36 +483,32 @@ int task_spawn_image(const char *name) {
     if (!image) {
         return -22;
     }
-    int block_svc = block_service_present();
-    int is_block = strcmp(name, "block") == 0;
-    int is_vfs = strcmp(name, "vfs") == 0;
-    int needs_device = is_block || (is_vfs && !block_svc);
-    unsigned long device_pa = needs_device ? 0x0A000000UL : 0;
-    unsigned long device_va = needs_device ? 0x48600000UL : 0;
-    unsigned long device_size = needs_device ? 0x4000UL : 0;
-    int pid = start_image(image->elf, *image->size, image->name, device_pa,
-                          device_va, device_size);
+    int pid = start_entry_image(image);
     if (pid > 0) {
         process_set_parent(pid, 0);
-        if (is_block) {
-            ipc_create(MK_EP_BLOCK, pid);
-            ipc_grant(pid, MK_EP_BLOCK);
+        if (image->device_service) {
+            int ep = image->endpoint;
+            if (ep <= 0 && strcmp(name, "block") == 0) {
+                ep = MK_EP_BLOCK;
+            }
+            if (ep > 0) {
+                (void)ipc_create((unsigned int)ep, pid);
+                ipc_grant(pid, (unsigned int)ep);
+            }
             ipc_grant(pid, MK_EP_CONSOLE);
             ipc_grant(pid, MK_EP_SERVICE);
-        } else if (is_vfs) {
-            ipc_create(MK_EP_VFS, pid);
+        } else if (strcmp(name, "vfs") == 0) {
+            (void)ipc_create(MK_EP_VFS, pid);
             ipc_grant(pid, MK_EP_VFS);
             ipc_grant(pid, MK_EP_CONSOLE);
             ipc_grant(pid, MK_EP_CLOCK);
             ipc_grant(pid, MK_EP_SERVICE);
-            if (block_svc) {
-                ipc_grant(pid, MK_EP_BLOCK);
-            }
         } else {
             ipc_grant(pid, MK_EP_CONSOLE);
             ipc_grant(pid, MK_EP_VFS);
             ipc_grant(pid, MK_EP_SERVICE);
         }
+        grant_app_grants(pid, image);
         oa_kernel_wake(pid);
     }
     return pid;
@@ -600,17 +622,22 @@ void kernel_main(const oa_boot_info_t *boot) {
         "console", boot->uart_base, 0x48600000UL, 4096);
     int clock_pid = start_named_image("clock", 0, 0, 0);
     int init_pid = start_named_image("init", 0, 0, 0);
-    int has_block_service = block_service_present();
-    int block_pid = 0;
-    if (has_block_service) {
-        block_pid = start_named_image("block",
-                                      0x0a000000UL, 0x48600000UL, 0x4000UL);
+    const mk_image_t *device_apps[16];
+    int device_pids[16];
+    int device_count = 0;
+    for (unsigned long i = 0;
+         i < OA_KERNEL_APP_COUNT && device_count < 16; i++) {
+        const mk_image_t *app = &g_oa_kernel_apps[i];
+        if (!app->device_service || !app->elf || !app->size ||
+            *app->size == 0) {
+            continue;
+        }
+        device_apps[device_count] = app;
+        device_pids[device_count] = start_entry_image(app);
+        device_count++;
     }
-    int vfs_pid = start_named_image(
-        "vfs",
-        has_block_service ? 0 : 0x0a000000UL,
-        has_block_service ? 0 : 0x48600000UL,
-        has_block_service ? 0 : 0x4000UL);
+    const mk_image_t *vfs_image = find_image("vfs");
+    int vfs_pid = start_entry_image(vfs_image);
     int worker_pid = start_named_image("worker", 0, 0, 0);
     int service_pid = start_named_image("service", 0, 0, 0);
     int shell_pid = start_named_image("shell", 0, 0, 0);
@@ -626,8 +653,15 @@ void kernel_main(const oa_boot_info_t *boot) {
     ipc_create(MK_EP_VFS, vfs_pid);
     ipc_create(MK_EP_SERVICE, service_pid);
     ipc_create(MK_EP_TEST, captest_pid);
-    if (block_pid > 0) {
-        ipc_create(MK_EP_BLOCK, block_pid);
+    for (int i = 0; i < device_count; i++) {
+        const mk_image_t *app = device_apps[i];
+        int ep = app->endpoint;
+        if (ep <= 0 && strcmp(app->name, "block") == 0) {
+            ep = MK_EP_BLOCK;
+        }
+        if (ep > 0) {
+            (void)ipc_create((unsigned int)ep, device_pids[i]);
+        }
     }
     ipc_grant(console_pid, MK_EP_CONSOLE);
     ipc_grant(clock_pid, MK_EP_CLOCK);
@@ -649,12 +683,27 @@ void kernel_main(const oa_boot_info_t *boot) {
     ipc_grant(shell_pid, MK_EP_SHELL);
     ipc_grant(captest_pid, MK_EP_TEST);
     ipc_grant(captest_pid, MK_EP_CONSOLE);
-    if (block_pid > 0) {
-        ipc_grant(block_pid, MK_EP_BLOCK);
-        ipc_grant(block_pid, MK_EP_CONSOLE);
-        ipc_grant(block_pid, MK_EP_SERVICE);
-        ipc_grant(vfs_pid, MK_EP_BLOCK);
+    for (int i = 0; i < device_count; i++) {
+        const mk_image_t *app = device_apps[i];
+        int ep = app->endpoint;
+        if (ep <= 0 && strcmp(app->name, "block") == 0) {
+            ep = MK_EP_BLOCK;
+        }
+        if (ep > 0) {
+            ipc_grant(device_pids[i], (unsigned int)ep);
+        }
+        ipc_grant(device_pids[i], MK_EP_CONSOLE);
+        ipc_grant(device_pids[i], MK_EP_SERVICE);
+        grant_app_grants(device_pids[i], app);
     }
+    grant_app_grants(console_pid, find_app_entry("console"));
+    grant_app_grants(clock_pid, find_app_entry("clock"));
+    grant_app_grants(init_pid, find_app_entry("init"));
+    grant_app_grants(vfs_pid, find_app_entry("vfs"));
+    grant_app_grants(worker_pid, find_app_entry("worker"));
+    grant_app_grants(service_pid, find_app_entry("service"));
+    grant_app_grants(shell_pid, find_app_entry("shell"));
+    grant_app_grants(captest_pid, find_app_entry("captest"));
     if (irq_cap_grant(console_pid, g_uart_irq) != 0) {
         serial_puts("[oa] microkernel: uart irq cap failed\n");
     }

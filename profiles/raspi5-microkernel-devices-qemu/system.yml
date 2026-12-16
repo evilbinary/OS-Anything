@@ -1,0 +1,322 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-16
+
+apiVersion: osa/v0
+kind: System
+metadata:
+  name: raspi5-microkernel-devices
+  version: 0.1.0
+  channel: edge
+  description: ARM64 微内核多 block 设备部署：root 直接内嵌在 VFS；block 进程托管 data0/raw0；block2 进程托管 extra0；应用通过 block.v1 handle 访问全部设备。
+  author: "evilbinary <rootntsd@gmail.com>"
+  license: Apache-2.0
+
+family: microkernel@0.1
+target: qemu
+platform: raspi5-qemu
+toolchain: aarch64-none-elf
+
+verify:
+  kind: image
+  timeout: 60
+  input_delay: 3
+  input: |
+    ps
+    services
+    services check block
+    services check block2
+    ls /
+    cat /hello.txt
+    ls /ext2
+    cat /ext2/hello.txt
+    ls /fat
+    cat /fat/hello.txt
+    ls /mnt
+    cat /mnt/hello.txt
+    cat /etc/fstab
+    services restart block
+    sleep 200
+    services check block
+    write /mnt/r.txt restart-ok
+    cat /mnt/r.txt
+    services restart block2
+    sleep 200
+    services check block2
+    write /fat/b.txt block2-ok
+    cat /fat/b.txt
+    spawn blk-test
+    sleep 200
+  expect:
+    - "[oa] microkernel: boot"
+    - "[oa] mk smp mmu ok"
+    - "[oa] mk smp gic ok"
+    - "[oa] mk smp cpu1 ready"
+    - "[oa] mk smp cpu1 id 1"
+    - "[oa] mk smp ipi ok"
+    - "[oa] mk smp user cpu1"
+    - "[console] microkernel console online"
+    - "[init] microkernel service manager"
+    - "[init] services ready"
+    - "[init] starting shell"
+    - "[block] block service online"
+    - "[block] capacity 32768 sectors"
+    - "[block] capacity 16384 sectors"
+    - "[block2] block service online"
+    - "[block2] capacity 131072 sectors"
+    - "[vfs] microkernel vfs online"
+    - "[shell] services online"
+    - "[shell] microkernel shell"
+    - "[shell] ps:"
+    - "PID  PPID NAME      STATE     CPU LEVEL EXIT"
+    - "block     "
+    - "block2    "
+    - "[shell] ready"
+    - "oa> services"
+    - "[shell] services:"
+    - "console v1"
+    - "clock v1"
+    - "block v1"
+    - "block2 v1"
+    - "vfs v1"
+    - "oa> services check block"
+    - "[shell] block running v1"
+    - "oa> services check block2"
+    - "[shell] block2 running v1"
+    - "oa> ls /"
+    - "[shell] ls /:"
+    - "hello.txt"
+    - "oa> cat /hello.txt"
+    - "hello from microkernel vfs"
+    - "oa> ls /ext2"
+    - "[shell] ls /ext2:"
+    - "hello.txt"
+    - "oa> cat /ext2/hello.txt"
+    - "hello from ext2"
+    - "oa> ls /fat"
+    - "[shell] ls /fat:"
+    - "hello.txt"
+    - "oa> cat /fat/hello.txt"
+    - "hello from fat32"
+    - "oa> ls /mnt"
+    - "[shell] ls /mnt:"
+    - "hello.txt"
+    - "oa> cat /mnt/hello.txt"
+    - "hello from oafs2"
+    - "oa> cat /etc/fstab"
+    - "# target source"
+    - "/bin /ext2/bin"
+    - "oa> services restart block"
+    - "[shell] restart block pid="
+    - "[shell] block running v1"
+    - "[shell] wrote 10 bytes"
+    - "restart-ok"
+    - "oa> services restart block2"
+    - "[shell] restart block2 pid="
+    - "[shell] block2 running v1"
+    - "[shell] wrote 9 bytes"
+    - "block2-ok"
+    - "oa> spawn blk-test"
+    - "[shell] spawn /bin/blk-test pid="
+    - "[blk-test] missing rejected"
+    - "[blk-test] data0 capacity=32768"
+    - "[blk-test] raw0 capacity=16384"
+    - "[blk-test] extra0 capacity=131072"
+    - "[blk-test] data0 super ok"
+    - "[blk-test] extra0 boot ok"
+    - "[blk-test] raw0 rw ok"
+    - "[blk-test] handles ok"
+    - "[blk-test] done"
+
+assembly:
+  domains:
+    kernel:
+      kind: kernel
+      entry: microkernel
+  instances:
+    kernel: microkernel@0.1.0
+    syscallmk: syscall-mk@0.1.0
+    ipc: ipc@0.1.0
+    usercopy: usercopy@0.1.0
+    cpu: cpu@0.1.0
+    serial: uart-pl011@0.1.0
+    pmm: pmm@0.1.0
+    mmu: mmu-arm64@0.1.0
+    aspace: aspace-arm64@0.1.0
+    loader: loader-elf@0.1.0
+    process: process@0.1.0
+    sched: sched@0.1.0
+    cap: cap@0.1.0
+    iface: iface@0.1.0
+    notify: notify@0.1.0
+    runtimecore: runtime-core@0.1.0
+    runtimekernel: runtime-kernel@0.1.0
+    syscall: syscall@0.1.0
+    exception: exception-arm64@0.1.0
+    irq: irq@0.1.0
+    intc: gic-v2@0.1.0
+    timer: timer@0.1.0
+    smp: smp-arm64@0.1.0
+    paging: paging@0.1.0
+    timerh: timer-arm-generic@0.1.0
+    vfs-core:
+      component: services/vfs@0.1.0
+      domain: vfs
+    oafs:
+      component: oafs@0.1.0
+      domain: vfs
+    fat32:
+      component: fat32@0.1.0
+      domain: vfs
+    ext2:
+      component: ext2@0.1.0
+      domain: vfs
+    root:
+      component: virtio-blk@0.1.0
+      domain: vfs
+      interfaces: [block.v1]
+    blocksvc:
+      component: services/block@0.1.0
+      domain: block
+    data0:
+      component: virtio-blk@0.1.0
+      domain: block
+      interfaces: [block.v1]
+    raw0:
+      component: virtio-blk@0.1.0
+      domain: block
+      interfaces: [block.v1]
+    blocksvc2:
+      component: services/block@0.1.0
+      domain: block2
+    extra0:
+      component: virtio-blk@0.1.0
+      domain: block2
+      interfaces: [block.v1]
+    service-core:
+      component: service-core@0.1.0
+      domain: service
+  apps:
+    console:
+      component: console
+      embed: true
+    clock:
+      component: clock
+      embed: true
+    init:
+      component: init
+      embed: true
+    vfs:
+      component: system/vfs
+      embed: true
+      mounts:
+        - { path: /ext2, device: root, fs: ext2 }
+        - { path: /mnt, device: data0, fs: oafs2 }
+        - { path: /fat, device: extra0, fs: fat32 }
+    block:
+      component: system/block
+      embed: true
+    block2:
+      component: system/block
+      embed: true
+    worker:
+      component: worker
+      embed: true
+    service:
+      component: service
+      embed: true
+    hello: hello
+    leak: leak
+    rofs: rofs
+    shm: shm
+    shm-peer:
+      component: shm-peer
+      embed: true
+    captest:
+      component: captest
+      embed: true
+    shell:
+      component: shell
+      embed: true
+    blk-test:
+      component: blk-test
+  links:
+    - { from: vfs, requires: block.v1, to: root }
+    - { from: vfs, requires: block.v1, to: data0 }
+    - { from: vfs, requires: block.v1, to: raw0 }
+    - { from: vfs, requires: block.v1, to: extra0 }
+    - { from: oafs, requires: block.v1, to: root }
+    - { from: fat32, requires: block.v1, to: root }
+    - { from: ext2, requires: block.v1, to: root }
+    - { from: syscallmk, requires: block.v1, to: root, binding: direct }
+    - { from: block, requires: block-service.v1, to: blocksvc }
+    - { from: block2, requires: block-service.v1, to: blocksvc2 }
+    - { from: blk-test, requires: block.v1, to: data0 }
+    - { from: blk-test, requires: block.v1, to: raw0 }
+    - { from: blk-test, requires: block.v1, to: extra0 }
+
+policy:
+  network: deny
+
+build:
+  reproducible: true
+  embed_all_users: false
+  user_files:
+    - { path: bin/console, app: console }
+    - { path: bin/clock, app: clock }
+    - { path: bin/init, app: init }
+    - { path: bin/vfs, app: vfs }
+    - { path: bin/block, app: block }
+    - { path: bin/block2, app: block2 }
+    - { path: bin/worker, app: worker }
+    - { path: bin/service, app: service }
+    - { path: bin/hello, app: hello }
+    - { path: bin/leak, app: leak }
+    - { path: bin/rofs, app: rofs }
+    - { path: bin/shm, app: shm }
+    - { path: bin/shm-peer, app: shm-peer }
+    - { path: bin/shell, app: shell }
+    - { path: bin/blk-test, app: blk-test }
+
+run:
+  machine: "virt,gic-version=2"
+  cpu: cortex-a53
+  memory: 1G
+  kernel: firmware.elf
+  serial: stdio
+  display: none
+  mounts:
+    - { path: /bin, source: /ext2/bin }
+  disks:
+    - id: root
+      file: root.img
+      size: 96M
+      interface: virtio
+      cache: writethrough
+      formats:
+        - { type: ext2, lba: 114688 }
+    - id: data0
+      file: data0.img
+      size: 96M
+      interface: virtio
+      cache: writethrough
+      formats:
+        - { type: oafs2, lba: 2048 }
+    - id: raw0
+      file: raw0.img
+      size: 8M
+      interface: virtio
+      cache: writethrough
+    - id: extra0
+      file: extra0.img
+      size: 96M
+      interface: virtio
+      cache: writethrough
+      formats:
+        - { type: fat32, lba: 16384 }
+  extra_args:
+    - "-global"
+    - "virtio-mmio.force-legacy=false"
+    - "-smp"
+    - "2"

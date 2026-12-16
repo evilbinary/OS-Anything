@@ -16,6 +16,13 @@
 #include "block.h"
 #include "string.h"
 
+#if defined(__has_include)
+#if __has_include("oa_app_config.generated.h")
+#include "oa_app_config.generated.h"
+#define OA_VFS_HAS_MOUNT_CONFIG 1
+#endif
+#endif
+
 typedef struct {
     const vfs_fs_ops_t *fs;
     int fs_id;
@@ -353,8 +360,54 @@ static int backend_apply_fstab(void) {
     return changed;
 }
 
+static int backend_fs_ops(const char *name, const vfs_fs_ops_t **ops,
+                          int *fs_id, vfs_mount_ctx_t **ctx) {
+    if (!name || !ops || !fs_id || !ctx) {
+        return -22;
+    }
+    if (strcmp(name, "oafs2") == 0 || strcmp(name, "oafs") == 0) {
+        *ops = &g_vfs_oafs2_ops;
+        *fs_id = OA_VFS_FS_OAFS2;
+        *ctx = &g_oafs2_mount;
+        return 0;
+    }
+    if (strcmp(name, "fat32") == 0) {
+        *ops = &g_vfs_fat32_ops;
+        *fs_id = OA_VFS_FS_FAT32;
+        *ctx = &g_fat32_mount;
+        return 0;
+    }
+    if (strcmp(name, "ext2") == 0) {
+        *ops = &g_vfs_ext2_ops;
+        *fs_id = OA_VFS_FS_EXT2;
+        *ctx = &g_ext2_mount;
+        return 0;
+    }
+    return -22;
+}
+
 int vfs_backend_mount_all(void) {
     int changed = 0;
+#ifdef OA_VFS_HAS_MOUNT_CONFIG
+    if (OA_BLOCK_MOUNT_COUNT > 0) {
+        for (unsigned long i = 0; i < OA_BLOCK_MOUNT_COUNT; i++) {
+            const oa_block_mount_t *mount = &g_oa_block_mounts[i];
+            const vfs_fs_ops_t *ops = 0;
+            int fs_id = 0;
+            vfs_mount_ctx_t *ctx = 0;
+            if (backend_fs_ops(mount->fs, &ops, &fs_id, &ctx) != 0) {
+                continue;
+            }
+            int dev = block_open(mount->device);
+            if (dev < 0) {
+                continue;
+            }
+            changed |= backend_mount_one(mount->path, ops, fs_id, ctx, dev);
+        }
+        changed |= backend_apply_fstab();
+        return changed ? 1 : 0;
+    }
+#endif
     int dev = block_open(0);
     changed |= backend_mount_one("/mnt", &g_vfs_oafs2_ops,
                                  OA_VFS_FS_OAFS2, &g_oafs2_mount, dev);

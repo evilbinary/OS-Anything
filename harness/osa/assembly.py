@@ -658,7 +658,7 @@ def resolve(
                 f"remote domain instance {name} cannot claim local hardware resources"
             )
 
-    explicit_links: dict[tuple[str, str], dict] = {}
+    explicit_links: dict[tuple[str, str], list[dict]] = {}
     raw_links = raw.get("links") or []
     if not isinstance(raw_links, list):
         raise AssemblyError("assembly.links must be a list")
@@ -692,11 +692,13 @@ def resolve(
                 f"link {consumer_name}->{provider_name}: unknown binding {binding}"
             )
         key = (str(consumer_name), str(interface_id))
-        if key in explicit_links:
+        entries = explicit_links.setdefault(key, [])
+        if any(str(item.get("to")) == str(provider_name) for item in entries):
             raise AssemblyError(
-                f"duplicate link for {consumer_name} requires {interface_id}"
+                f"duplicate link for {consumer_name} requires {interface_id} "
+                f"to {provider_name}"
             )
-        explicit_links[key] = raw_link
+        entries.append(raw_link)
 
     legacy_bindings: dict = {}
     for key, value in (raw.get("_legacy_bindings") or {}).items():
@@ -710,86 +712,102 @@ def resolve(
             legacy_bindings[str(key)] = binding
 
     links: list[dict] = []
+
+    def append_link(
+        consumer_name: str,
+        interface_id: str,
+        provider_name: str,
+        explicit: dict | None,
+    ) -> None:
+        consumer = instances[consumer_name]
+        consumer_domain = domains[consumer["domain"]]
+        provider = instances[provider_name]
+        provider_domain = domains[provider["domain"]]
+        binding = None
+        if explicit is not None and explicit.get("binding"):
+            binding = str(explicit["binding"])
+        if binding is None:
+            binding = derive_binding(
+                consumer["domain"],
+                consumer_domain["kind"],
+                provider["domain"],
+                provider_domain["kind"],
+            )
+        override = _legacy_override(legacy_bindings, provider)
+        if override and not (explicit is not None and explicit.get("binding")):
+            binding = override
+        if binding is None:
+            raise AssemblyError(
+                f"cannot derive binding for link {consumer_name} -> "
+                f"{provider_name} ({interface_id})"
+            )
+
+        link: dict = {
+            "consumer": consumer_name,
+            "interface": interface_id,
+            "provider": provider_name,
+            "binding": binding,
+        }
+        for field in ("transport", "address", "timeout_ms"):
+            if explicit is not None and field in explicit:
+                link[field] = explicit[field]
+        if binding == "rpc":
+            transport = link.get("transport") or provider_domain.get("transport")
+            address = link.get("address") or provider_domain.get("address")
+            if not transport:
+                transport = consumer_domain.get("transport")
+            if not address:
+                address = consumer_domain.get("address")
+            if not transport or not address:
+                raise AssemblyError(
+                    f"rpc link {consumer_name}->{provider_name} "
+                    f"({interface_id}) requires transport and address"
+                )
+            link["transport"] = str(transport)
+            link["address"] = str(address)
+            _check_rpc_protocol(root, interface_id)
+        links.append(link)
+
     for consumer_name, consumer in instances.items():
         consumer_domain = domains[consumer["domain"]]
         for interface_id in consumer["requires"]:
-            explicit = explicit_links.get((consumer_name, interface_id))
-            if explicit is not None:
-                provider_name = str(explicit["to"])
-            else:
-                candidates = [
-                    instance["name"]
-                    for instance in instances.values()
-                    if interface_id in instance["interfaces"]
-                    and instance["name"] != consumer_name
+            explicit_list = explicit_links.get((consumer_name, interface_id)) or []
+            if explicit_list:
+                for explicit in explicit_list:
+                    append_link(
+                        consumer_name,
+                        interface_id,
+                        str(explicit["to"]),
+                        explicit,
+                    )
+                continue
+
+            candidates = [
+                instance["name"]
+                for instance in instances.values()
+                if interface_id in instance["interfaces"]
+                and instance["name"] != consumer_name
+            ]
+            if not candidates:
+                if legacy and consumer_domain["kind"] == "process":
+                    continue
+                raise AssemblyError(
+                    f"instance {consumer_name} requires {interface_id} "
+                    "but no provider is selected"
+                )
+            if len(candidates) > 1:
+                narrowed = [
+                    name for name in candidates if name in consumer["needs"]
                 ]
-                if not candidates:
-                    if legacy and consumer_domain["kind"] == "process":
-                        continue
+                if len(narrowed) == 1:
+                    candidates = narrowed
+                else:
                     raise AssemblyError(
                         f"instance {consumer_name} requires {interface_id} "
-                        "but no provider is selected"
+                        f"but has multiple providers: {', '.join(candidates)}; "
+                        "add an explicit link"
                     )
-                if len(candidates) > 1:
-                    narrowed = [
-                        name for name in candidates if name in consumer["needs"]
-                    ]
-                    if len(narrowed) == 1:
-                        candidates = narrowed
-                    else:
-                        raise AssemblyError(
-                            f"instance {consumer_name} requires {interface_id} "
-                            f"but has multiple providers: {', '.join(candidates)}; "
-                            "add an explicit link"
-                        )
-                provider_name = candidates[0]
-
-            provider = instances[provider_name]
-            provider_domain = domains[provider["domain"]]
-            binding = None
-            if explicit is not None and explicit.get("binding"):
-                binding = str(explicit["binding"])
-            if binding is None:
-                binding = derive_binding(
-                    consumer["domain"],
-                    consumer_domain["kind"],
-                    provider["domain"],
-                    provider_domain["kind"],
-                )
-            override = _legacy_override(legacy_bindings, provider)
-            if override and not (explicit is not None and explicit.get("binding")):
-                binding = override
-            if binding is None:
-                raise AssemblyError(
-                    f"cannot derive binding for link {consumer_name} -> "
-                    f"{provider_name} ({interface_id})"
-                )
-
-            link: dict = {
-                "consumer": consumer_name,
-                "interface": interface_id,
-                "provider": provider_name,
-                "binding": binding,
-            }
-            for field in ("transport", "address", "timeout_ms"):
-                if explicit is not None and field in explicit:
-                    link[field] = explicit[field]
-            if binding == "rpc":
-                transport = link.get("transport") or provider_domain.get("transport")
-                address = link.get("address") or provider_domain.get("address")
-                if not transport:
-                    transport = consumer_domain.get("transport")
-                if not address:
-                    address = consumer_domain.get("address")
-                if not transport or not address:
-                    raise AssemblyError(
-                        f"rpc link {consumer_name}->{provider_name} "
-                        f"({interface_id}) requires transport and address"
-                    )
-                link["transport"] = str(transport)
-                link["address"] = str(address)
-                _check_rpc_protocol(root, interface_id)
-            links.append(link)
+            append_link(consumer_name, interface_id, candidates[0], None)
 
     startup_order = _startup_order(instances, links)
 

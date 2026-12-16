@@ -9,7 +9,7 @@ id: libuser
 role: runtime
 version: 0.1.0
 status: experimental
-description: "用户态 C 库：core + syscall/IPC/direct backend；family 的 build.user_backend 选择实现，应用只 include libuser.h。IPC backend 提供 fs.v1 和 block.v1 客户端 stub（block.v1 为 weak，可被直接链接的 virtio-blk 强符号覆盖）。"
+description: "用户态 C 库：core + syscall/IPC/direct backend；family 的 build.user_backend 选择实现，应用只 include libuser.h。IPC backend 提供 fs.v1 和 block.v1 客户端，block.v1 按 AssemblyPlan 生成的 per-app device table 分发 direct ops 或 IPC endpoint/device_id。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c

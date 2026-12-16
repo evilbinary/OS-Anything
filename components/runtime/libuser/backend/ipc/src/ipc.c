@@ -11,10 +11,11 @@
 
 static int g_console_ep = MK_EP_CONSOLE;
 static int g_clock_ep = MK_EP_CLOCK;
-static unsigned int g_ep_caps[16];
+#define OA_IPC_EP_CAP_SLOTS 32
+static unsigned int g_ep_caps[OA_IPC_EP_CAP_SLOTS];
 
 void mk_ipc_bind_cap(int ep, unsigned int cap) {
-    if (ep > 0 && ep < 16) {
+    if (ep > 0 && ep < OA_IPC_EP_CAP_SLOTS) {
         g_ep_caps[ep] = cap;
     }
 }
@@ -91,14 +92,14 @@ long mk_syscall6(long nr, long a0, long a1, long a2, long a3, long a4,
 }
 
 long mk_ipc_call(int ep, mk_msg_t *msg) {
-    if (msg && ep > 0 && ep < 16 && g_ep_caps[ep] != 0) {
+    if (msg && ep > 0 && ep < OA_IPC_EP_CAP_SLOTS && g_ep_caps[ep] != 0) {
         msg->reserved = g_ep_caps[ep];
     }
     return ipc_call_sys(ep, msg);
 }
 
 long mk_ipc_send(int ep, mk_msg_t *msg) {
-    if (msg && ep > 0 && ep < 16 && g_ep_caps[ep] != 0) {
+    if (msg && ep > 0 && ep < OA_IPC_EP_CAP_SLOTS && g_ep_caps[ep] != 0) {
         msg->reserved = g_ep_caps[ep];
     }
     return mk_syscall6(MK_SYS_IPC_SEND, ep, (long)msg, 0, 0, 0, 0);

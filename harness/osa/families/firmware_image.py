@@ -13,7 +13,7 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
-from .. import assembly, builder, spec, util
+from .. import assembly, blockgen, builder, spec, util
 from ..ext2_image import (
     BLOCK_SIZE as EXT2_BLOCK_SIZE,
     BLOCKS as EXT2_BLOCKS,
@@ -38,6 +38,7 @@ from .stub import not_implemented
 
 USER_CFLAGS = [
     "-DVIRTIO_MMIO_BASE=0x48600000UL",
+    "-DOA_BLOCK_OPS_ONLY",
 ]
 
 CFLAGS = [
@@ -497,7 +498,11 @@ def _embedded_app_symbol(
 
 
 def _write_kernel_apps_header(
-    path: Path, apps: list[dict], embed_all: bool, embedded: set[str]
+    path: Path,
+    apps: list[dict],
+    embed_all: bool,
+    embedded: set[str],
+    block_apps: dict[str, dict] | None = None,
 ) -> None:
     lines = [
         "/* Generated from AssemblyPlan process apps; do not edit. */",
@@ -508,6 +513,13 @@ def _write_kernel_apps_header(
         "    const char *name;",
         "    const unsigned char *elf;",
         "    const unsigned long *size;",
+        "    int endpoint;",
+        "    int device_service;",
+        "    unsigned long mmio_pa;",
+        "    unsigned long mmio_va;",
+        "    unsigned long mmio_size;",
+        "    const int *grants;",
+        "    unsigned int grant_count;",
         "} oa_kernel_app_t;",
         "",
     ]
@@ -522,9 +534,25 @@ def _write_kernel_apps_header(
             lines.append(f"extern const unsigned long {symbol}_size;")
         if symbols:
             lines.append("")
+        grant_symbols: dict[str, str] = {}
+        for app in apps:
+            info = (block_apps or {}).get(app["id"]) or {}
+            grants = [int(item) for item in info.get("grants") or []]
+            if not grants:
+                continue
+            symbol = f"g_oa_app_{_symbol_name(app['id'])}_grants"
+            grant_symbols[app["id"]] = symbol
+            lines.append(
+                "static const int " + symbol + "[] = {"
+                + ", ".join(str(item) for item in grants)
+                + "};"
+            )
+        if grant_symbols:
+            lines.append("")
         lines.append("static const oa_kernel_app_t g_oa_kernel_apps[] = {")
         for app in apps:
             name = app["id"]
+            info = (block_apps or {}).get(name) or {}
             symbol = _embedded_app_symbol(name, embed_all, embedded)
             if symbol:
                 elf_expr = symbol
@@ -532,14 +560,41 @@ def _write_kernel_apps_header(
             else:
                 elf_expr = "0"
                 size_expr = "0"
+            service = info.get("service") or {}
+            endpoint = int(service.get("endpoint") or 0)
+            device_service = 1 if info.get("service") else 0
+            if info.get("needs_mmio"):
+                mmio = (
+                    "0x0A000000UL",
+                    "0x48600000UL",
+                    "0x4000UL",
+                )
+            else:
+                mmio = ("0", "0", "0")
+            grants = [int(item) for item in info.get("grants") or []]
+            grant_expr = grant_symbols.get(name, "0")
             lines.append(
-                f"    {{{_c_string(name)}, {elf_expr}, {size_expr}}},"
+                "    {"
+                + ", ".join(
+                    [
+                        _c_string(name),
+                        elf_expr,
+                        size_expr,
+                        str(endpoint),
+                        str(device_service),
+                        *mmio,
+                        grant_expr,
+                        str(len(grants)),
+                    ]
+                )
+                + "},"
             )
         lines.append("};")
         lines.append(f"#define OA_KERNEL_APP_COUNT {len(apps)}")
     else:
         lines.append(
-            "static const oa_kernel_app_t g_oa_kernel_apps[] = {{0, 0, 0}};"
+            "static const oa_kernel_app_t g_oa_kernel_apps[] = "
+            "{{0, 0, 0, 0, 0, 0, 0, 0, 0, 0}};"
         )
         lines.append("#define OA_KERNEL_APP_COUNT 0")
     lines += ["", "#endif /* OA_KERNEL_APPS_GENERATED_H */", ""]
@@ -840,6 +895,12 @@ def build(
             app_entries = assembly.user_apps(assembly_plan)
         except Exception as exc:
             return _error(str(exc))
+    block_layout: dict[str, dict] = {}
+    if assembly_plan:
+        try:
+            block_layout = blockgen.collect_layout(root, assembly_plan)
+        except Exception as exc:
+            return _error(str(exc))
     kernel_components = plan.get("components") or {}
     if assembly_plan:
         assembly_domains = assembly_plan.get("domains") or {}
@@ -928,6 +989,7 @@ def build(
     )
     if assembly_plan:
         _write_assembly_header(build_dir / "oa_assembly.generated.h", assembly_plan)
+    blockgen.write_common_header(build_dir)
     info_flags = ["-include", str(info_header)]
     image_dir = out_dir / "image"
     image_dir.mkdir(parents=True, exist_ok=True)
@@ -944,6 +1006,7 @@ def build(
     user_includes: list[Path] = [
         root / inc for inc in build_cfg.get("user_include") or []
     ]
+    user_includes.insert(0, build_dir)
     runtime_id = (family.get("build") or {}).get("runtime") or "runtime-c"
     try:
         runtime = spec.load_component(root, runtime_id)
@@ -1077,8 +1140,12 @@ def build(
         _report(progress, 5 + int(5 * app_index / max(1, len(user_specs))),
                 f"编译用户态 {app['id']}")
         name = app["id"]
+        app_generated = blockgen.write_app(
+            build_dir, name, block_layout.get(name)
+        )
         app_sources = app.get("sources") or [app["source"]]
-        app_includes = list(user_includes)
+        app_includes = [app_generated["include_dir"]]
+        app_includes.extend(user_includes)
         app_includes.extend(Path(inc) for inc in app.get("include") or [])
         user_objs: list[Path] = []
         for source_index, user_app in enumerate(app_sources):
@@ -1103,6 +1170,24 @@ def build(
                 log_path.write_text("\n".join(log), encoding="utf-8")
                 return _error(f"user app compile failed: {name}", log_path=str(log_path))
             user_objs.append(user_obj)
+
+        block_obj = build_dir / f"user-{name}-block.o"
+        command = [clang, *CFLAGS_USER, *info_flags]
+        for include in app_includes:
+            command += ["-I", str(include)]
+        command += ["-c", str(app_generated["source"]), "-o", str(block_obj)]
+        proc = subprocess.run(
+            command, cwd=out_dir, capture_output=True, text=True, env=env
+        )
+        log.append("$ " + " ".join(command))
+        log.append((proc.stdout or "") + (proc.stderr or ""))
+        if proc.returncode != 0:
+            log_path.write_text("\n".join(log), encoding="utf-8")
+            return _error(
+                f"user app block adapter compile failed: {name}",
+                log_path=str(log_path),
+            )
+        user_objs.append(block_obj)
 
         user_elf = build_dir / f"user-{name}.elf"
         if rust_lld:
@@ -1138,6 +1223,7 @@ def build(
         user_specs,
         embed_all,
         embedded,
+        block_layout,
     )
     if build_dir not in includes:
         includes.append(build_dir)

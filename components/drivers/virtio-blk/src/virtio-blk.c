@@ -3,6 +3,12 @@
  * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
  * SPDX-License-Identifier: Apache-2.0
  * Date: 2026-12-10
+ *
+ * QEMU virtio-mmio modern block driver.  The hardware exposes several
+ * virtio-mmio transports; scanning them high-to-low matches QEMU's
+ * -device virtio-blk-device order (the first drive is slot 31).  Each
+ * oa_block_ops_t instance keeps its own queue/io pages and capacity so one
+ * process can own multiple block devices.
  */
 
 #include "block_ops.h"
@@ -12,6 +18,7 @@
 #endif
 #define VIRTIO_MMIO_STRIDE 0x200UL
 #define VIRTIO_MMIO_SLOTS 32
+#define VIRTIO_BLK_MAX_DEVICES 4
 
 #define VIRTIO_MMIO_MAGIC_VALUE 0x000
 #define VIRTIO_MMIO_VERSION 0x004
@@ -84,22 +91,23 @@ typedef struct {
     unsigned long long sector;
 } virtio_blk_req_t;
 
-static volatile unsigned char *g_base;
-static virtq_desc_t *g_desc;
-static volatile virtq_avail_t *g_avail;
-static volatile virtq_used_t *g_used;
-static unsigned short g_used_seen;
-static unsigned long long g_capacity;
-static int g_initialized;
+typedef struct {
+    volatile unsigned char *base;
+    virtq_desc_t *desc;
+    volatile virtq_avail_t *avail;
+    volatile virtq_used_t *used;
+    unsigned short used_seen;
+    unsigned long long capacity;
+    unsigned long long queue_pa;
+    unsigned long long io_pa;
+    int initialized;
+} virtio_blk_dev_t;
 
-static unsigned char g_queue_page[4096] __attribute__((aligned(4096)));
-static unsigned char g_io_page[4096] __attribute__((aligned(4096)));
-static unsigned long long g_queue_pa;
-static unsigned long long g_io_pa;
-
-#define G_REQ ((virtio_blk_req_t *)g_io_page)
-#define G_DATA (g_io_page + 64)
-#define G_STATUS (g_io_page + 576)
+static virtio_blk_dev_t g_devs[VIRTIO_BLK_MAX_DEVICES];
+static unsigned char g_queue_pages[VIRTIO_BLK_MAX_DEVICES][4096]
+    __attribute__((aligned(4096)));
+static unsigned char g_io_pages[VIRTIO_BLK_MAX_DEVICES][4096]
+    __attribute__((aligned(4096)));
 
 unsigned long long mk_phys(void *ptr);
 
@@ -110,18 +118,20 @@ static void virtio_barrier(void) {
 void *memcpy(void *dst, const void *src, unsigned long n);
 void *memset(void *dst, int c, unsigned long n);
 
-static unsigned int mmio_read32(unsigned long offset) {
-    return *(volatile unsigned int *)(g_base + offset);
+static unsigned int mmio_read32(int instance, unsigned long offset) {
+    return *(volatile unsigned int *)(g_devs[instance].base + offset);
 }
 
-static void mmio_write32(unsigned long offset, unsigned int value) {
-    *(volatile unsigned int *)(g_base + offset) = value;
+static void mmio_write32(int instance, unsigned long offset,
+                         unsigned int value) {
+    *(volatile unsigned int *)(g_devs[instance].base + offset) = value;
 }
 
-static int find_device(void) {
-    for (int i = 0; i < VIRTIO_MMIO_SLOTS; i++) {
+static volatile unsigned char *find_device(int instance) {
+    int seen = 0;
+    for (int slot = VIRTIO_MMIO_SLOTS - 1; slot >= 0; slot--) {
         unsigned long base = VIRTIO_MMIO_BASE +
-                             (unsigned long)i * VIRTIO_MMIO_STRIDE;
+                             (unsigned long)slot * VIRTIO_MMIO_STRIDE;
         volatile unsigned int *regs = (volatile unsigned int *)base;
         if (regs[VIRTIO_MMIO_MAGIC_VALUE / 4] != VIRTIO_MAGIC) {
             continue;
@@ -132,157 +142,177 @@ static int find_device(void) {
         if (regs[VIRTIO_MMIO_DEVICE_ID / 4] != VIRTIO_DEVICE_BLOCK) {
             continue;
         }
-        g_base = (volatile unsigned char *)base;
-        return 0;
+        if (seen == instance) {
+            return (volatile unsigned char *)base;
+        }
+        seen++;
     }
-    return -2;
+    return 0;
 }
 
-static int queue_setup(void) {
-    mmio_write32(VIRTIO_MMIO_QUEUE_SEL, 0);
-    if (mmio_read32(VIRTIO_MMIO_QUEUE_NUM_MAX) < VIRTQ_SIZE) {
+static int queue_setup(int instance) {
+    virtio_blk_dev_t *dev = &g_devs[instance];
+    unsigned char *queue_page = g_queue_pages[instance];
+    unsigned char *io_page = g_io_pages[instance];
+
+    mmio_write32(instance, VIRTIO_MMIO_QUEUE_SEL, 0);
+    if (mmio_read32(instance, VIRTIO_MMIO_QUEUE_NUM_MAX) < VIRTQ_SIZE) {
         return -5;
     }
-    mmio_write32(VIRTIO_MMIO_QUEUE_NUM, VIRTQ_SIZE);
+    mmio_write32(instance, VIRTIO_MMIO_QUEUE_NUM, VIRTQ_SIZE);
 
-    memset(g_queue_page, 0, sizeof(g_queue_page));
-    memset(g_io_page, 0, sizeof(g_io_page));
-    g_queue_pa = mk_phys(g_queue_page);
-    g_io_pa = mk_phys(g_io_page);
-    if (!g_queue_pa || !g_io_pa) {
+    memset(queue_page, 0, 4096);
+    memset(io_page, 0, 4096);
+    dev->queue_pa = mk_phys(queue_page);
+    dev->io_pa = mk_phys(io_page);
+    if (!dev->queue_pa || !dev->io_pa) {
         return -12;
     }
-    g_desc = (virtq_desc_t *)(g_queue_page + VIRTQ_DESC_OFF);
-    g_avail = (volatile virtq_avail_t *)(g_queue_page + VIRTQ_AVAIL_OFF);
-    g_used = (volatile virtq_used_t *)(g_queue_page + VIRTQ_USED_OFF);
+    dev->desc = (virtq_desc_t *)(queue_page + VIRTQ_DESC_OFF);
+    dev->avail = (volatile virtq_avail_t *)(queue_page + VIRTQ_AVAIL_OFF);
+    dev->used = (volatile virtq_used_t *)(queue_page + VIRTQ_USED_OFF);
 
-    mmio_write32(VIRTIO_MMIO_QUEUE_DESC_LOW, (unsigned int)g_queue_pa);
-    mmio_write32(VIRTIO_MMIO_QUEUE_DESC_HIGH,
-                 (unsigned int)(g_queue_pa >> 32));
-    mmio_write32(VIRTIO_MMIO_QUEUE_DRIVER_LOW,
-                 (unsigned int)(g_queue_pa + VIRTQ_AVAIL_OFF));
-    mmio_write32(VIRTIO_MMIO_QUEUE_DRIVER_HIGH,
-                 (unsigned int)((g_queue_pa + VIRTQ_AVAIL_OFF) >> 32));
-    mmio_write32(VIRTIO_MMIO_QUEUE_DEVICE_LOW,
-                 (unsigned int)(g_queue_pa + VIRTQ_USED_OFF));
-    mmio_write32(VIRTIO_MMIO_QUEUE_DEVICE_HIGH,
-                 (unsigned int)((g_queue_pa + VIRTQ_USED_OFF) >> 32));
-    mmio_write32(VIRTIO_MMIO_QUEUE_READY, 1);
+    mmio_write32(instance, VIRTIO_MMIO_QUEUE_DESC_LOW,
+                 (unsigned int)dev->queue_pa);
+    mmio_write32(instance, VIRTIO_MMIO_QUEUE_DESC_HIGH,
+                 (unsigned int)(dev->queue_pa >> 32));
+    mmio_write32(instance, VIRTIO_MMIO_QUEUE_DRIVER_LOW,
+                 (unsigned int)(dev->queue_pa + VIRTQ_AVAIL_OFF));
+    mmio_write32(instance, VIRTIO_MMIO_QUEUE_DRIVER_HIGH,
+                 (unsigned int)((dev->queue_pa + VIRTQ_AVAIL_OFF) >> 32));
+    mmio_write32(instance, VIRTIO_MMIO_QUEUE_DEVICE_LOW,
+                 (unsigned int)(dev->queue_pa + VIRTQ_USED_OFF));
+    mmio_write32(instance, VIRTIO_MMIO_QUEUE_DEVICE_HIGH,
+                 (unsigned int)((dev->queue_pa + VIRTQ_USED_OFF) >> 32));
+    mmio_write32(instance, VIRTIO_MMIO_QUEUE_READY, 1);
     return 0;
 }
 
 static int virtio_blk_init_instance(int instance) {
-    if (instance != 0) {
+    if (instance < 0 || instance >= VIRTIO_BLK_MAX_DEVICES) {
         return -22;
     }
-    if (g_initialized) {
+    virtio_blk_dev_t *dev = &g_devs[instance];
+    if (dev->initialized) {
         return 0;
     }
-    if (find_device() != 0) {
+    dev->base = find_device(instance);
+    if (!dev->base) {
         return -2;
     }
 
-    mmio_write32(VIRTIO_MMIO_STATUS, 0);
+    mmio_write32(instance, VIRTIO_MMIO_STATUS, 0);
     virtio_barrier();
 
     unsigned int status = VIRTIO_STATUS_ACKNOWLEDGE;
-    mmio_write32(VIRTIO_MMIO_STATUS, status);
+    mmio_write32(instance, VIRTIO_MMIO_STATUS, status);
     virtio_barrier();
     status |= VIRTIO_STATUS_DRIVER;
-    mmio_write32(VIRTIO_MMIO_STATUS, status);
+    mmio_write32(instance, VIRTIO_MMIO_STATUS, status);
     virtio_barrier();
 
-    mmio_write32(VIRTIO_MMIO_DEVICE_FEATURES_SEL, 1);
-    unsigned int features_hi = mmio_read32(VIRTIO_MMIO_DEVICE_FEATURES);
+    mmio_write32(instance, VIRTIO_MMIO_DEVICE_FEATURES_SEL, 1);
+    unsigned int features_hi =
+        mmio_read32(instance, VIRTIO_MMIO_DEVICE_FEATURES);
     if (!(features_hi & (1U << (VIRTIO_F_VERSION_1 - 32)))) {
-        mmio_write32(VIRTIO_MMIO_STATUS, status | VIRTIO_STATUS_FAILED);
+        mmio_write32(instance, VIRTIO_MMIO_STATUS,
+                     status | VIRTIO_STATUS_FAILED);
         return -38;
     }
-    mmio_write32(VIRTIO_MMIO_DRIVER_FEATURES_SEL, 0);
-    mmio_write32(VIRTIO_MMIO_DRIVER_FEATURES, 0);
-    mmio_write32(VIRTIO_MMIO_DRIVER_FEATURES_SEL, 1);
-    mmio_write32(VIRTIO_MMIO_DRIVER_FEATURES,
+    mmio_write32(instance, VIRTIO_MMIO_DRIVER_FEATURES_SEL, 0);
+    mmio_write32(instance, VIRTIO_MMIO_DRIVER_FEATURES, 0);
+    mmio_write32(instance, VIRTIO_MMIO_DRIVER_FEATURES_SEL, 1);
+    mmio_write32(instance, VIRTIO_MMIO_DRIVER_FEATURES,
                  1U << (VIRTIO_F_VERSION_1 - 32));
     virtio_barrier();
 
     status |= VIRTIO_STATUS_FEATURES_OK;
-    mmio_write32(VIRTIO_MMIO_STATUS, status);
+    mmio_write32(instance, VIRTIO_MMIO_STATUS, status);
     virtio_barrier();
-    if (!(mmio_read32(VIRTIO_MMIO_STATUS) & VIRTIO_STATUS_FEATURES_OK)) {
-        mmio_write32(VIRTIO_MMIO_STATUS, status | VIRTIO_STATUS_FAILED);
+    if (!(mmio_read32(instance, VIRTIO_MMIO_STATUS) &
+          VIRTIO_STATUS_FEATURES_OK)) {
+        mmio_write32(instance, VIRTIO_MMIO_STATUS,
+                     status | VIRTIO_STATUS_FAILED);
         return -5;
     }
 
-    if (queue_setup() != 0) {
-        mmio_write32(VIRTIO_MMIO_STATUS, status | VIRTIO_STATUS_FAILED);
+    if (queue_setup(instance) != 0) {
+        mmio_write32(instance, VIRTIO_MMIO_STATUS,
+                     status | VIRTIO_STATUS_FAILED);
         return -5;
     }
     virtio_barrier();
     status |= VIRTIO_STATUS_DRIVER_OK;
-    mmio_write32(VIRTIO_MMIO_STATUS, status);
+    mmio_write32(instance, VIRTIO_MMIO_STATUS, status);
     virtio_barrier();
 
-    g_capacity = (unsigned long long)mmio_read32(VIRTIO_MMIO_CONFIG) |
-                 ((unsigned long long)mmio_read32(VIRTIO_MMIO_CONFIG + 4) << 32);
-    g_used_seen = 0;
-    g_initialized = 1;
+    dev->capacity =
+        (unsigned long long)mmio_read32(instance, VIRTIO_MMIO_CONFIG) |
+        ((unsigned long long)mmio_read32(instance,
+                                         VIRTIO_MMIO_CONFIG + 4) << 32);
+    dev->used_seen = 0;
+    dev->initialized = 1;
     return 0;
 }
 
-static unsigned long long virtio_blk_capacity(int instance) {
-    return instance == 0 ? g_capacity : 0;
+static unsigned long long virtio_blk_capacity_instance(int instance) {
+    if (instance < 0 || instance >= VIRTIO_BLK_MAX_DEVICES ||
+        !g_devs[instance].initialized) {
+        return 0;
+    }
+    return g_devs[instance].capacity;
 }
 
-static int block_request(unsigned int type, unsigned long long lba,
-                         int with_data) {
-    if (!g_initialized) {
+static int block_request(int instance, unsigned int type,
+                         unsigned long long lba) {
+    virtio_blk_dev_t *dev = &g_devs[instance];
+    if (!dev->initialized) {
         return -6;
     }
-    G_REQ->type = type;
-    G_REQ->reserved = 0;
-    G_REQ->sector = lba;
-    *G_STATUS = 0xff;
+    unsigned char *io_page = g_io_pages[instance];
+    virtio_blk_req_t *req = (virtio_blk_req_t *)io_page;
+    unsigned char *data = io_page + 64;
+    unsigned char *status = io_page + 576;
 
-    g_desc[0].addr = g_io_pa;
-    g_desc[0].len = sizeof(virtio_blk_req_t);
-    g_desc[0].flags = VIRTQ_DESC_F_NEXT;
-    g_desc[0].next = 1;
+    req->type = type;
+    req->reserved = 0;
+    req->sector = lba;
+    *status = 0xff;
 
-    if (with_data) {
-        g_desc[1].addr = g_io_pa + 64;
-        g_desc[1].len = 512;
-        g_desc[1].flags = VIRTQ_DESC_F_NEXT |
-                          (type == VIRTIO_BLK_T_IN ? VIRTQ_DESC_F_WRITE : 0);
-        g_desc[1].next = 2;
-        g_desc[2].addr = g_io_pa + 576;
-        g_desc[2].len = 1;
-        g_desc[2].flags = VIRTQ_DESC_F_WRITE;
-        g_desc[2].next = 0;
-    } else {
-        g_desc[1].addr = g_io_pa + 576;
-        g_desc[1].len = 1;
-        g_desc[1].flags = VIRTQ_DESC_F_WRITE;
-        g_desc[1].next = 0;
-    }
+    dev->desc[0].addr = dev->io_pa;
+    dev->desc[0].len = sizeof(virtio_blk_req_t);
+    dev->desc[0].flags = VIRTQ_DESC_F_NEXT;
+    dev->desc[0].next = 1;
 
-    unsigned short ring = g_avail->idx % VIRTQ_SIZE;
-    g_avail->ring[ring] = 0;
+    dev->desc[1].addr = dev->io_pa + 64;
+    dev->desc[1].len = 512;
+    dev->desc[1].flags = VIRTQ_DESC_F_NEXT |
+                         (type == VIRTIO_BLK_T_IN ? VIRTQ_DESC_F_WRITE : 0);
+    dev->desc[1].next = 2;
+    dev->desc[2].addr = dev->io_pa + 576;
+    dev->desc[2].len = 1;
+    dev->desc[2].flags = VIRTQ_DESC_F_WRITE;
+    dev->desc[2].next = 0;
+    (void)data;
+
+    unsigned short ring = dev->avail->idx % VIRTQ_SIZE;
+    dev->avail->ring[ring] = 0;
     virtio_barrier();
-    g_avail->idx++;
+    dev->avail->idx++;
     virtio_barrier();
-    mmio_write32(VIRTIO_MMIO_QUEUE_NOTIFY, 0);
+    mmio_write32(instance, VIRTIO_MMIO_QUEUE_NOTIFY, 0);
     virtio_barrier();
 
-    while (g_used->idx == g_used_seen) {
+    while (dev->used->idx == dev->used_seen) {
         virtio_barrier();
     }
-    unsigned short used_index = g_used_seen % VIRTQ_SIZE;
-    if (g_used->ring[used_index].id != 0) {
+    unsigned short used_index = dev->used_seen % VIRTQ_SIZE;
+    if (dev->used->ring[used_index].id != 0) {
         return -5;
     }
-    g_used_seen++;
+    dev->used_seen++;
     virtio_barrier();
-    if (*G_STATUS != 0) {
+    if (*status != 0) {
         return -5;
     }
     return 0;
@@ -290,39 +320,37 @@ static int block_request(unsigned int type, unsigned long long lba,
 
 static int virtio_blk_read(int instance, unsigned long long lba,
                            unsigned int count, unsigned char *buf) {
-    if (instance != 0) {
+    if (instance < 0 || instance >= VIRTIO_BLK_MAX_DEVICES ||
+        !g_devs[instance].initialized || !buf || count == 0) {
         return -22;
     }
-    if (!buf || count == 0) {
-        return -22;
-    }
+    unsigned char *io_page = g_io_pages[instance];
     for (unsigned int i = 0; i < count; i++) {
-        if (lba + i >= g_capacity) {
+        if (lba + i >= g_devs[instance].capacity) {
             return -22;
         }
-        int rc = block_request(VIRTIO_BLK_T_IN, lba + i, 1);
+        int rc = block_request(instance, VIRTIO_BLK_T_IN, lba + i);
         if (rc != 0) {
             return rc;
         }
-        memcpy(buf + (unsigned long)i * 512UL, G_DATA, 512);
+        memcpy(buf + (unsigned long)i * 512UL, io_page + 64, 512);
     }
     return 0;
 }
 
 static int virtio_blk_write(int instance, unsigned long long lba,
                             unsigned int count, const unsigned char *buf) {
-    if (instance != 0) {
+    if (instance < 0 || instance >= VIRTIO_BLK_MAX_DEVICES ||
+        !g_devs[instance].initialized || !buf || count == 0) {
         return -22;
     }
-    if (!buf || count == 0) {
-        return -22;
-    }
+    unsigned char *io_page = g_io_pages[instance];
     for (unsigned int i = 0; i < count; i++) {
-        if (lba + i >= g_capacity) {
+        if (lba + i >= g_devs[instance].capacity) {
             return -22;
         }
-        memcpy(G_DATA, buf + (unsigned long)i * 512UL, 512);
-        int rc = block_request(VIRTIO_BLK_T_OUT, lba + i, 1);
+        memcpy(io_page + 64, buf + (unsigned long)i * 512UL, 512);
+        int rc = block_request(instance, VIRTIO_BLK_T_OUT, lba + i);
         if (rc != 0) {
             return rc;
         }
@@ -331,17 +359,24 @@ static int virtio_blk_write(int instance, unsigned long long lba,
 }
 
 static int virtio_blk_flush(int instance) {
-    return instance == 0 && g_initialized ? 0 : -6;
+    if (instance < 0 || instance >= VIRTIO_BLK_MAX_DEVICES ||
+        !g_devs[instance].initialized) {
+        return -6;
+    }
+    return 0;
 }
 
 const oa_block_ops_t virtio_blk_ops = {
     .init = virtio_blk_init_instance,
-    .capacity = virtio_blk_capacity,
+    .capacity = virtio_blk_capacity_instance,
     .read = virtio_blk_read,
     .write = virtio_blk_write,
     .flush = virtio_blk_flush,
 };
 
+#ifndef OA_BLOCK_OPS_ONLY
+/* Single-device legacy adapter for baremetal/kernel builds that link the
+ * driver directly without the assembly-driven user-space client. */
 #define VIRTIO_BLK_HANDLES 4
 
 static int g_handle_used[VIRTIO_BLK_HANDLES];
@@ -398,3 +433,4 @@ int block_flush(int dev) {
     }
     return virtio_blk_ops.flush(0);
 }
+#endif

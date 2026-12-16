@@ -1,0 +1,27 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-16
+
+apiVersion: osa/v0
+kind: Component
+id: blk-test
+role: app
+version: 0.1.0
+status: experimental
+description: "多 block 设备测试：通过 block.v1 IPC 同时打开 block 进程的 data0/raw0 与 block2 进程的 extra0，验证 device_id/endpoint 路由和整数 handle。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: [block.v1]
+
+architectures: [arm64]
+
+implementations:
+  default:
+    source: src/main.c
+    description: AArch64 EL0 multi-device block.v1 probe

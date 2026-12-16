@@ -16,7 +16,7 @@
 #include "service_core.h"
 
 #define SERVICE_MSG_WORDS 6
-#define SERVICE_GRANTS_MAX 16
+#define SERVICE_GRANTS_MAX 32
 
 typedef struct {
     unsigned long label;

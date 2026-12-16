@@ -9,7 +9,7 @@ id: block
 role: app
 version: 0.1.0
 status: experimental
-description: "EL0 block 服务进程入口：持有 MK_EP_BLOCK，启动 services/block-service 核心并循环 recv/reply；进程名为 block。"
+description: "EL0 block 服务进程入口：使用 AssemblyPlan 生成的 app 名称/endpoint，启动 services/block 核心并循环 recv/reply；支持 block、block2 等多进程部署。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c

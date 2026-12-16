@@ -149,7 +149,8 @@ static int mk_authorize_hook(void *ctx, int consumer,
     if (task_name(consumer, name, sizeof(name)) != 0) {
         return -1;
     }
-    if (name_eq(name, "vfs") && name_eq(interface_id, "block")) {
+    if ((name_eq(name, "vfs") || name_eq(name, "blk-test")) &&
+        starts_with(interface_id, "block")) {
         return 0;
     }
     return (name_eq(name, "shell") || name_eq(name, "init") ||

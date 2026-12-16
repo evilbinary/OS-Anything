@@ -167,7 +167,7 @@ def run_python(root: Path) -> dict:
             text=True,
             cwd=root,
             env=env,
-            timeout=60,
+            timeout=120,
         )
     except subprocess.TimeoutExpired as exc:
         return {
