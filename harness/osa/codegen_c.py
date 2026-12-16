@@ -210,6 +210,90 @@ def _write_interface_app_source(
     return path
 
 
+def write_startup_header(
+    build_dir: Path, layout: dict, app_order: list[str]
+) -> Path:
+    """Generate init's startup app table from profile config or app defaults."""
+    build_dir = Path(build_dir)
+    apps = layout.get("apps") or {}
+    configured = any(
+        isinstance((apps.get(str(app_id)) or {}).get("config"), dict)
+        and "startup" in (apps.get(str(app_id)) or {}).get("config", {})
+        for app_id in app_order
+    )
+    entries: list[tuple[str, int]] = []
+    seen: set[str] = set()
+
+    def add(app_id: str, cpu: int) -> None:
+        if app_id in seen or app_id not in apps:
+            return
+        seen.add(app_id)
+        entries.append((app_id, cpu))
+
+    if configured:
+        for app_id in app_order:
+            info = apps.get(str(app_id)) or {}
+            config = info.get("config") or {}
+            if "startup" not in config:
+                continue
+            value = config.get("startup")
+            if value is True:
+                add(str(app_id), -1)
+            elif isinstance(value, dict):
+                add(str(app_id), int(value.get("cpu", -1)))
+    else:
+        # Default app code table: bootstrap control-plane services, registered
+        # device services, and core userland services.
+        for app_id, cpu in (
+            ("service", -1),
+            ("console", -1),
+            ("clock", -1),
+        ):
+            add(app_id, cpu)
+        for app_id in app_order:
+            info = apps.get(str(app_id)) or {}
+            if info.get("is_service"):
+                add(str(app_id), -1)
+        for app_id, cpu in (
+            ("vfs", -1),
+            ("worker", 1),
+            ("shell", 1),
+            ("captest", -1),
+        ):
+            add(app_id, cpu)
+
+    lines = [
+        "/* Generated from AssemblyPlan startup config; do not edit. */",
+        "#ifndef OA_STARTUP_GENERATED_H",
+        "#define OA_STARTUP_GENERATED_H",
+        "",
+        "typedef struct {",
+        "    const char *name;",
+        "    int cpu;",
+        "} oa_startup_app_t;",
+        "",
+    ]
+    if entries:
+        lines.append(
+            "static const oa_startup_app_t g_oa_startup_apps[] = {"
+        )
+        for app_id, cpu in entries:
+            lines.append(
+                f"    {{{_c_string(app_id)}, {cpu}}},"
+            )
+        lines.append("};")
+    else:
+        lines.append(
+            "static const oa_startup_app_t g_oa_startup_apps[] = "
+            '{{0, -1}};'
+        )
+    lines.append(f"#define OA_STARTUP_APP_COUNT {len(entries)}")
+    lines += ["", "#endif /* OA_STARTUP_GENERATED_H */", ""]
+    path = build_dir / "oa_startup.generated.h"
+    path.write_text("\n".join(lines), encoding="utf-8")
+    return path
+
+
 def write_app(build_dir: Path, app_id: str, layout: dict) -> dict:
     """Write generic app config header and all binding tables for one app."""
     build_dir = Path(build_dir)

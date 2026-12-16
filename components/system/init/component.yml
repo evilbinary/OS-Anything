@@ -9,7 +9,7 @@ id: init
 role: app
 version: 0.1.0
 status: experimental
-description: "IPC init/服务编排 demo：通过 IPC 调用 console 与 clock 服务，不直接访问硬件。"
+description: "EL0 init/服务编排：读取生成的启动配置（或默认应用代码表），拉起设备服务、vfs、worker、shell、captest 并等待核心服务就绪；不直接访问硬件。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c

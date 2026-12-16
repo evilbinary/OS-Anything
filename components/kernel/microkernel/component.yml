@@ -16,7 +16,7 @@ language: c
 targets: [qemu, metal]
 toolchains: [aarch64-none-elf]
 
-provides: [kernel.v1, task-factory.v1]
+provides: [kernel.v1]
 requires:
   - cpu.v1
   - serial.v1
@@ -38,6 +38,7 @@ requires:
   - vm.paging.v1
   - ipc.v1
   - usercopy.v1
+  - task-factory.v1
 
 architectures: [arm64]
 
@@ -46,4 +47,4 @@ implementations:
     source: src/kernel.c
     description: 微内核主体 + 用户态服务加载
     arm64:
-      include: [../kernel/include, ../../services/syscall-mk/include]
+      include: [../kernel/include, ../task-factory/include, ../../services/syscall-mk/include]

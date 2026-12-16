@@ -25,22 +25,19 @@
 #include "pmm.h"
 #include "mmu.h"
 #include "aspace.h"
-#include "loader.h"
 #include "process.h"
 #include "string.h"
 #include "syscall.h"
 #include "syscall_mk.h"
 #include "mk_syscall.h"
 #include "runtime_kernel.h"
+#include "task_factory.h"
 #include "timer.h"
 #include "usercopy.h"
 #include "smp.h"
 #include "sched.h"
 #include "sched.h"
 #include "vm.h"
-#include "oa_kernel_apps.generated.h"
-
-#define OA_USER_STACK_TOP 0x48400000UL
 #define OA_MK_TIMER_HZ 100
 #define OA_MK_CPUS 4
 #define OA_MK_START_CPUS 2
@@ -52,9 +49,6 @@
 
 extern char __kernel_end[];
 extern int oa_board_init(void) __attribute__((weak));
-extern void shm_release(int pid);
-
-typedef oa_kernel_app_t mk_image_t;
 
 static unsigned int g_uart_irq = OA_MK_UART_IRQ_DEFAULT;
 static unsigned int g_start_cpus = OA_MK_START_CPUS;
@@ -201,35 +195,6 @@ void oa_kernel_wake(int pid) {
         return;
     }
     intc_send_ipi(cpu, OA_MK_IPI);
-}
-
-static const mk_image_t *find_app_entry(const char *name) {
-    for (unsigned long i = 0; i < OA_KERNEL_APP_COUNT; i++) {
-        if (strcmp(g_oa_kernel_apps[i].name, name) == 0) {
-            return &g_oa_kernel_apps[i];
-        }
-    }
-    return 0;
-}
-
-static const mk_image_t *find_image(const char *name) {
-    const mk_image_t *image = find_app_entry(name);
-    if (!image || !image->elf || !image->size || *image->size == 0) {
-        return 0;
-    }
-    return image;
-}
-
-static void grant_app_grants(int pid, const mk_image_t *app) {
-    if (pid <= 0 || !app || !app->grants) {
-        return;
-    }
-    for (unsigned int i = 0; i < app->grant_count; i++) {
-        int ep = app->grants[i];
-        if (ep > 0) {
-            (void)ipc_grant(pid, (unsigned int)ep);
-        }
-    }
 }
 
 extern char vector_table[];
@@ -388,168 +353,6 @@ void *irq_entry(void *frame) {
     return frame;
 }
 
-static int start_image(const unsigned char *elf, unsigned long size,
-                       const char *name, unsigned long device_pa,
-                       unsigned long device_va, unsigned long device_size) {
-    oa_aspace_t previous = aspace_current();
-    oa_aspace_t space = aspace_create();
-    if (!space) {
-        serial_puts("[oa] microkernel: aspace_create failed\n");
-        cpu_halt();
-    }
-    if (aspace_switch(space) != 0) {
-        serial_puts("[oa] microkernel: aspace_switch failed\n");
-        cpu_halt();
-    }
-    if (device_pa &&
-        aspace_map_device(space, device_va, device_pa, device_size) != 0) {
-        serial_puts("[oa] microkernel: device map failed\n");
-        cpu_halt();
-    }
-    oa_loaded_image_t image;
-    if (loader_load(elf, size, &image) != 0) {
-        serial_puts("[oa] microkernel: loader failed for ");
-        serial_puts(name);
-        serial_putc('\n');
-        cpu_halt();
-    }
-    aspace_protect_code(space);
-    __asm__ volatile("dsb sy; ic iallu; isb" ::: "memory");
-    if (previous) {
-        aspace_switch(previous);
-    }
-    int pid = process_create_user((void (*)(void *))image.entry,
-                                  0,
-                                  (void *)OA_USER_STACK_TOP,
-                                  space);
-    if (pid <= 0) {
-        serial_puts("[oa] microkernel: process_create failed\n");
-        cpu_halt();
-    }
-    process_set_name(pid, name);
-    serial_puts("[oa] microkernel: task ");
-    serial_puts(name);
-    serial_puts(" pid=");
-    serial_putu((unsigned long long)pid);
-    serial_putc('\n');
-    return pid;
-}
-
-static int start_entry_image(const mk_image_t *image) {
-    if (!image) {
-        serial_puts("[oa] microkernel: missing image\n");
-        cpu_halt();
-    }
-    return start_image(image->elf, *image->size, image->name,
-                       image->mmio_pa, image->mmio_va, image->mmio_size);
-}
-
-static int start_named_image(const char *name, unsigned long device_pa,
-                             unsigned long device_va, unsigned long device_size) {
-    const mk_image_t *image = find_image(name);
-    if (!image) {
-        serial_puts("[oa] microkernel: missing image ");
-        serial_puts(name);
-        serial_putc('\n');
-        cpu_halt();
-    }
-    return start_image(image->elf, *image->size, image->name,
-                       device_pa, device_va, device_size);
-}
-
-int task_spawn_elf(const unsigned char *elf, unsigned long size,
-                   const char *name) {
-    if (!elf || size == 0 || !name || !name[0]) {
-        return -22;
-    }
-    const mk_image_t *entry = find_app_entry(name);
-    int pid = start_image(elf, size, name,
-                          entry ? entry->mmio_pa : 0,
-                          entry ? entry->mmio_va : 0,
-                          entry ? entry->mmio_size : 0);
-    if (pid > 0) {
-        process_set_parent(pid, 0);
-        ipc_grant(pid, MK_EP_CONSOLE);
-        ipc_grant(pid, MK_EP_VFS);
-        ipc_grant(pid, MK_EP_SERVICE);
-        grant_app_grants(pid, entry);
-        oa_kernel_wake(pid);
-    }
-    return pid;
-}
-
-int task_spawn_image(const char *name) {
-    const mk_image_t *image = find_image(name);
-    if (!image) {
-        return -22;
-    }
-    int pid = start_entry_image(image);
-    if (pid > 0) {
-        process_set_parent(pid, 0);
-        if (image->device_service) {
-            int ep = image->endpoint;
-            if (ep <= 0 && strcmp(name, "block") == 0) {
-                ep = MK_EP_BLOCK;
-            }
-            if (ep > 0) {
-                (void)ipc_create((unsigned int)ep, pid);
-                ipc_grant(pid, (unsigned int)ep);
-            }
-            ipc_grant(pid, MK_EP_CONSOLE);
-            ipc_grant(pid, MK_EP_SERVICE);
-        } else if (strcmp(name, "vfs") == 0) {
-            (void)ipc_create(MK_EP_VFS, pid);
-            ipc_grant(pid, MK_EP_VFS);
-            ipc_grant(pid, MK_EP_CONSOLE);
-            ipc_grant(pid, MK_EP_CLOCK);
-            ipc_grant(pid, MK_EP_SERVICE);
-        } else {
-            ipc_grant(pid, MK_EP_CONSOLE);
-            ipc_grant(pid, MK_EP_VFS);
-            ipc_grant(pid, MK_EP_SERVICE);
-        }
-        grant_app_grants(pid, image);
-        oa_kernel_wake(pid);
-    }
-    return pid;
-}
-
-int task_kill(int pid) {
-    if (pid <= 0 || pid == process_current()) {
-        return -22;
-    }
-    oa_process_info_t info;
-    if (process_info(pid, &info) != 0) {
-        return -22;
-    }
-    int running_cpu = process_running_cpu(pid);
-    if (info.state == 1 && running_cpu >= 0) {
-        if (running_cpu == (int)cpu_id()) {
-            return -16;
-        }
-        ipc_release(pid);
-        irq_release(pid);
-        notify_release(pid);
-        shm_release(pid);
-        if (process_mark_kill(pid) != 0) {
-            return -22;
-        }
-        intc_send_ipi((unsigned int)running_cpu, OA_MK_IPI);
-        return 0;
-    }
-    oa_aspace_t space = process_aspace(pid);
-    ipc_release(pid);
-    irq_release(pid);
-    notify_release(pid);
-    shm_release(pid);
-    process_exit(pid, -9);
-    if (space) {
-        aspace_destroy(space);
-    }
-    process_reap_orphans();
-    return 0;
-}
-
 void kernel_main(const oa_boot_info_t *boot) {
     serial_init_with_base(boot ? boot->uart_base : 0,
                           boot ? boot->uart_clock : 0);
@@ -617,103 +420,20 @@ void kernel_main(const oa_boot_info_t *boot) {
     ipc_set_pick_hook(oa_kernel_pick_next);
     irq_set_event_hook(process_raise_event);
 
-
-    int console_pid = start_named_image(
-        "console", boot->uart_base, 0x48600000UL, 4096);
-    int clock_pid = start_named_image("clock", 0, 0, 0);
-    int init_pid = start_named_image("init", 0, 0, 0);
-    const mk_image_t *device_apps[16];
-    int device_pids[16];
-    int device_count = 0;
-    for (unsigned long i = 0;
-         i < OA_KERNEL_APP_COUNT && device_count < 16; i++) {
-        const mk_image_t *app = &g_oa_kernel_apps[i];
-        if (!app->device_service || !app->elf || !app->size ||
-            *app->size == 0) {
-            continue;
-        }
-        device_apps[device_count] = app;
-        device_pids[device_count] = start_entry_image(app);
-        device_count++;
-    }
-    const mk_image_t *vfs_image = find_image("vfs");
-    int vfs_pid = start_entry_image(vfs_image);
-    int worker_pid = start_named_image("worker", 0, 0, 0);
-    int service_pid = start_named_image("service", 0, 0, 0);
-    int shell_pid = start_named_image("shell", 0, 0, 0);
-    int captest_pid = start_named_image("captest", 0, 0, 0);
-    if (g_start_cpus > 1) {
-        (void)process_set_affinity(worker_pid, 1);
-        (void)process_set_affinity(shell_pid, 1);
-    }
-
-    ipc_create(MK_EP_CONSOLE, console_pid);
-    ipc_create(MK_EP_CLOCK, clock_pid);
-    ipc_create(MK_EP_SHELL, shell_pid);
-    ipc_create(MK_EP_VFS, vfs_pid);
-    ipc_create(MK_EP_SERVICE, service_pid);
-    ipc_create(MK_EP_TEST, captest_pid);
-    for (int i = 0; i < device_count; i++) {
-        const mk_image_t *app = device_apps[i];
-        int ep = app->endpoint;
-        if (ep <= 0 && strcmp(app->name, "block") == 0) {
-            ep = MK_EP_BLOCK;
-        }
-        if (ep > 0) {
-            (void)ipc_create((unsigned int)ep, device_pids[i]);
-        }
-    }
-    ipc_grant(console_pid, MK_EP_CONSOLE);
-    ipc_grant(clock_pid, MK_EP_CLOCK);
-    ipc_grant(clock_pid, MK_EP_CONSOLE);
-    ipc_grant(init_pid, MK_EP_CONSOLE);
-    ipc_grant(init_pid, MK_EP_CLOCK);
-    ipc_grant(init_pid, MK_EP_SHELL);
-    ipc_grant(init_pid, MK_EP_SERVICE);
-    ipc_grant(vfs_pid, MK_EP_VFS);
-    ipc_grant(vfs_pid, MK_EP_CONSOLE);
-    ipc_grant(vfs_pid, MK_EP_CLOCK);
-    ipc_grant(console_pid, MK_EP_SERVICE);
-    ipc_grant(clock_pid, MK_EP_SERVICE);
-    ipc_grant(vfs_pid, MK_EP_SERVICE);
-    ipc_grant(worker_pid, MK_EP_CONSOLE);
-    ipc_grant(service_pid, MK_EP_SERVICE);
-    ipc_grant(service_pid, MK_EP_CONSOLE);
-    ipc_grant(shell_pid, MK_EP_SERVICE);
-    ipc_grant(shell_pid, MK_EP_SHELL);
-    ipc_grant(captest_pid, MK_EP_TEST);
-    ipc_grant(captest_pid, MK_EP_CONSOLE);
-    for (int i = 0; i < device_count; i++) {
-        const mk_image_t *app = device_apps[i];
-        int ep = app->endpoint;
-        if (ep <= 0 && strcmp(app->name, "block") == 0) {
-            ep = MK_EP_BLOCK;
-        }
-        if (ep > 0) {
-            ipc_grant(device_pids[i], (unsigned int)ep);
-        }
-        ipc_grant(device_pids[i], MK_EP_CONSOLE);
-        ipc_grant(device_pids[i], MK_EP_SERVICE);
-        grant_app_grants(device_pids[i], app);
-    }
-    grant_app_grants(console_pid, find_app_entry("console"));
-    grant_app_grants(clock_pid, find_app_entry("clock"));
-    grant_app_grants(init_pid, find_app_entry("init"));
-    grant_app_grants(vfs_pid, find_app_entry("vfs"));
-    grant_app_grants(worker_pid, find_app_entry("worker"));
-    grant_app_grants(service_pid, find_app_entry("service"));
-    grant_app_grants(shell_pid, find_app_entry("shell"));
-    grant_app_grants(captest_pid, find_app_entry("captest"));
-    if (irq_cap_grant(console_pid, g_uart_irq) != 0) {
-        serial_puts("[oa] microkernel: uart irq cap failed\n");
-    }
-    mk_syscall_set_service(service_pid);
     mk_syscall_set_irq(MK_IRQ_ROLE_UART, g_uart_irq);
     mk_syscall_set_irq(MK_IRQ_ROLE_TIMER, boot->timer_irq);
-    if (mk_syscall_init(console_pid, clock_pid) != 0) {
+    if (mk_syscall_init() != 0) {
         serial_puts("[oa] microkernel: syscall-mk init failed\n");
         cpu_halt();
     }
+    task_factory_set_console(boot->uart_base, 0x48600000UL, 4096, g_uart_irq);
+    int init_pid = task_spawn_image("init");
+    if (init_pid <= 0) {
+        serial_puts("[oa] microkernel: init spawn failed\n");
+        cpu_halt();
+    }
+    task_factory_set_init(init_pid);
+    mk_syscall_set_init(init_pid);
 
     timer_init(OA_MK_TIMER_HZ);
     timer_start();
@@ -734,8 +454,6 @@ void kernel_main(const oa_boot_info_t *boot) {
         g_smp_sched = 1;
     } else {
         g_smp_sched = 0;
-        (void)process_set_affinity(worker_pid, 0);
-        (void)process_set_affinity(shell_pid, 0);
     }
     if (g_smp_sched) {
         serial_puts("[oa] mk smp user cpu1\n");

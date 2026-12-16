@@ -19,22 +19,19 @@
 #include "pmm.h"
 #include "process.h"
 #include "serial.h"
+#include "smp.h"
 #include "string.h"
 #include "syscall.h"
+#include "task_factory.h"
 #include "timer.h"
 #include "usercopy.h"
 
-extern int task_spawn_image(const char *name);
-extern int task_spawn_elf(const unsigned char *elf, unsigned long size,
-                          const char *name);
-extern int task_kill(int pid);
 extern void oa_kernel_idle(void) __attribute__((noreturn));
 extern void oa_kernel_idle_release(oa_aspace_t old_space)
     __attribute__((noreturn));
 extern int oa_kernel_pick_next(int current);
 
-static int g_clock_pid;
-static int g_service_pid;
+static int g_init_pid;
 static unsigned int g_platform_irqs[MK_IRQ_ROLE_MAX];
 
 void mk_syscall_set_irq(unsigned int role, unsigned int irq) {
@@ -791,6 +788,30 @@ static long sys_getcpu(long a0, long a1, long a2, long a3, long a4, long a5) {
     return (long)cpu_id();
 }
 
+static long sys_affinity(long pid, long cpu, long a2, long a3, long a4,
+                         long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int current = process_current();
+    if (current != g_init_pid && current != (int)pid) {
+        return -1;
+    }
+    return process_set_affinity((int)pid, (int)cpu);
+}
+
+static long sys_cpu_count(long a0, long a1, long a2, long a3, long a4,
+                          long a5) {
+    (void)a0;
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    return (long)smp_online_count();
+}
+
 static long sys_phys(long va, long a1, long a2, long a3, long a4,
                      long a5) {
     (void)a1;
@@ -838,7 +859,7 @@ static long sys_clock_get(long a0, long a1, long a2, long a3, long a4,
     (void)a3;
     (void)a4;
     (void)a5;
-    if (process_current() != g_clock_pid) {
+    if (process_current() != ipc_endpoint_owner(MK_EP_CLOCK)) {
         return -1;
     }
     return (long)timer_ticks();
@@ -877,7 +898,7 @@ static long sys_cap_grant(long target, long ep, long rights, long a3,
     (void)a3;
     (void)a4;
     (void)a5;
-    if (process_current() != g_service_pid) {
+    if (process_current() != ipc_endpoint_owner(MK_EP_SERVICE)) {
         return -1;
     }
     if (target <= 0 || ep <= 0 || ep >= OA_IPC_MAX_ENDPOINTS) {
@@ -893,7 +914,7 @@ static long sys_cap_revoke(long target, long ep, long a2, long a3, long a4,
     (void)a3;
     (void)a4;
     (void)a5;
-    if (process_current() != g_service_pid) {
+    if (process_current() != ipc_endpoint_owner(MK_EP_SERVICE)) {
         return -1;
     }
     if (target <= 0 || ep <= 0 || ep >= OA_IPC_MAX_ENDPOINTS) {
@@ -909,7 +930,7 @@ static long sys_cap_revoke_ep(long ep, long a1, long a2, long a3, long a4,
     (void)a3;
     (void)a4;
     (void)a5;
-    if (process_current() != g_service_pid) {
+    if (process_current() != ipc_endpoint_owner(MK_EP_SERVICE)) {
         return -1;
     }
     if (ep <= 0 || ep >= OA_IPC_MAX_ENDPOINTS) {
@@ -1003,7 +1024,7 @@ static long sys_ep_owner(long ep, long a1, long a2, long a3, long a4,
     (void)a3;
     (void)a4;
     (void)a5;
-    if (process_current() != g_service_pid) {
+    if (process_current() != ipc_endpoint_owner(MK_EP_SERVICE)) {
         return -1;
     }
     if (ep <= 0 || ep >= OA_IPC_MAX_ENDPOINTS) {
@@ -1037,13 +1058,12 @@ static long sys_kill(long pid, long a1, long a2, long a3, long a4, long a5) {
     return task_kill((int)pid);
 }
 
-void mk_syscall_set_service(int service_pid) {
-    g_service_pid = service_pid;
+void mk_syscall_set_init(int init_pid) {
+    g_init_pid = init_pid;
+    task_factory_set_init(init_pid);
 }
 
-int mk_syscall_init(int console_pid, int clock_pid) {
-    (void)console_pid;
-    g_clock_pid = clock_pid;
+int mk_syscall_init(void) {
     if (syscall_register(MK_SYS_IPC_RECV, sys_ipc_recv) != 0 ||
         syscall_register(MK_SYS_IPC_TRY_RECV, sys_ipc_try_recv) != 0 ||
         syscall_register(MK_SYS_IPC_REPLY, sys_ipc_reply) != 0 ||
@@ -1054,6 +1074,8 @@ int mk_syscall_init(int console_pid, int clock_pid) {
         syscall_register(MK_SYS_SPAWN, sys_spawn) != 0 ||
         syscall_register(MK_SYS_WAIT, sys_wait) != 0 ||
         syscall_register(MK_SYS_GETCPU, sys_getcpu) != 0 ||
+        syscall_register(MK_SYS_AFFINITY, sys_affinity) != 0 ||
+        syscall_register(MK_SYS_CPU_COUNT, sys_cpu_count) != 0 ||
         syscall_register(MK_SYS_PHYS, sys_phys) != 0 ||
         syscall_register(MK_SYS_EXEC_IMAGE, sys_exec_image) != 0 ||
         syscall_register(MK_SYS_KILL, sys_kill) != 0 ||

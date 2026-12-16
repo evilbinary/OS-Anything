@@ -1107,6 +1107,11 @@ def build(
                 {"id": "init", "source": build_cfg["user_init"], "embed": True}
             )
 
+    codegen_c.write_startup_header(
+        build_dir,
+        app_layout,
+        [str(spec["id"]) for spec in user_specs],
+    )
     embed_all = bool(build_cfg.get("embed_all_users"))
     embedded: set[str] = set()
     if not embed_all:

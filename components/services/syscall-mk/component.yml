@@ -39,4 +39,6 @@ architectures: [arm64]
 implementations:
   default:
     source: src/syscall_mk.c
+    include:
+      - ../../kernel/task-factory/include
     description: 微内核 syscall 表与 handler

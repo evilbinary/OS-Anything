@@ -249,6 +249,14 @@ long mk_getcpu(void) {
     return mk_syscall6(MK_SYS_GETCPU, 0, 0, 0, 0, 0, 0);
 }
 
+long mk_cpu_count(void) {
+    return mk_syscall6(MK_SYS_CPU_COUNT, 0, 0, 0, 0, 0, 0);
+}
+
+long mk_set_affinity(int pid, int cpu) {
+    return mk_syscall6(MK_SYS_AFFINITY, pid, cpu, 0, 0, 0, 0);
+}
+
 long mk_phys(const void *va) {
     return mk_syscall6(MK_SYS_PHYS, (long)va, 0, 0, 0, 0, 0);
 }

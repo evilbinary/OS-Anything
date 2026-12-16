@@ -681,6 +681,7 @@ assembly:
 ### 7.3 生成物原则
 
 - **一个通用 assembly 配置数据模块**：domain/instance/interface/binding 表，按需包含资源/启动描述；
+- **启动编排归 `system/init`**：kernel 只启动最小 bootstrap；`firmware_image` 生成通用的 `oa_startup.generated.h` 给 init 读取（profile 可用 app 的 `config.startup` 覆盖），未配置时使用默认应用代码表（device services + 核心用户态服务），不再由 kernel 硬编码 app 启动列表；
 - **按 domain 生成**：kernel 源码/linker 输入、process entry ELF 与嵌入镜像、host 构建输入；
 - **IPC/RPC 协议由 binding generator 生成**：接口已有 `*.ipc.yml` 或 `*.rpc.yml` 时生成 client/server/dispatch/codec；没有协议定义的接口只能 direct/kernel/sim；
 - **RPC transport 是 binding backend 插件**：`tcp`/`unix`/`loopback`/共享内存等由 profile/plan 选择，生成物只依赖 `rpc_transport_ops_t`，不把 socket/网络细节写进 component；

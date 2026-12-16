@@ -164,6 +164,25 @@ class AppBindingsTest(unittest.TestCase):
         self.assertIn('{"raw0", OA_BLOCK_BINDING_IPC, 0, 0, 8, 1, "block"}',
                       probe_source)
 
+    def test_startup_table_default_and_config(self) -> None:
+        layout = _layout("raspi5-microkernel-devices-qemu")
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: shutil.rmtree(tmp, ignore_errors=True))
+        order = list(layout["apps"].keys())
+        header = codegen_c.write_startup_header(tmp, layout, order)
+        text = header.read_text(encoding="utf-8")
+        for name in ("block", "block2", "vfs", "worker", "shell", "captest"):
+            self.assertIn(f'"{name}"', text)
+        self.assertNotIn('"hello"', text)
+
+        layout["apps"]["vfs"]["config"]["startup"] = True
+        layout["apps"]["shell"]["config"]["startup"] = {"cpu": 1}
+        header = codegen_c.write_startup_header(tmp, layout, order)
+        text = header.read_text(encoding="utf-8")
+        self.assertIn('{"vfs", -1}', text)
+        self.assertIn('{"shell", 1}', text)
+        self.assertIn("#define OA_STARTUP_APP_COUNT 2", text)
+
 
 if __name__ == "__main__":
     unittest.main()

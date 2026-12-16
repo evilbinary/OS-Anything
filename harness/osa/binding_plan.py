@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import copy
 from pathlib import Path
 
 from . import spec, util
@@ -142,6 +143,7 @@ def collect_layout(root: Path, plan: dict) -> dict:
             "entry": app_id,
             "component_id": "",
             "mounts": [],
+            "config": {},
             "service_endpoint": 0,
             "is_service": False,
             "devices_by_interface": {},
@@ -157,6 +159,8 @@ def collect_layout(root: Path, plan: dict) -> dict:
             continue
         info["entry"] = entry_name
         info["component_id"] = str(entry_instance.get("component_id") or "")
+        config = copy.deepcopy(entry_instance.get("config") or {})
+        info["config"] = config if isinstance(config, dict) else {}
         info["mounts"] = list(
             (entry_instance.get("config") or {}).get("mounts") or []
         )

@@ -16,6 +16,9 @@ types:
   pid:
     kind: alias
     of: i32
+  status:
+    kind: alias
+    of: i32
 
 methods:
   - name: task_spawn_image
