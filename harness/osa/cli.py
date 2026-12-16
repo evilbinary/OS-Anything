@@ -14,7 +14,7 @@ import click
 import jsonschema
 import yaml
 
-from . import __version__, abi_verifier, builder, compare as compare_mod, compose as compose_mod, dts, hints, host_tests, image_verifier, interface_verifier, pipeline, runner, spec, system_runner, system_verifier, tutor as tutor_mod, util, verifier
+from . import __version__, abi_verifier, builder, compare as compare_mod, compose as compose_mod, dts, hints, host_tests, hub as hub_mod, image_verifier, interface_verifier, packager, pipeline, runner, spec, system_runner, system_verifier, tutor as tutor_mod, util, verifier
 
 CODE_MAP = {
     "OA_INVALID": 2,
@@ -33,6 +33,15 @@ def _finish(env: dict, as_json: bool) -> None:
     if not env["ok"]:
         code = CODE_MAP.get((env.get("error") or {}).get("code"), 1)
         raise SystemExit(code)
+
+
+def _system_root_profile(target: str) -> tuple[Path, Path]:
+    base_root = util.repo_root()
+    profile = pipeline.resolve_profile(base_root, target)
+    # A profile path may live in a packaged source tree with its own
+    # components/, toolchains/ and system/ root.
+    root = util.repo_root(profile.parent)
+    return root, profile
 
 
 def _project(dir: str | None) -> Path:
@@ -562,8 +571,7 @@ def build_cmd(
         if system_target:
             if project_dir:
                 raise RuntimeError("--dir cannot be combined with --system")
-            root = util.repo_root()
-            profile = pipeline.resolve_profile(root, system_target)
+            root, profile = _system_root_profile(system_target)
             if not as_json and not quiet:
                 print(f"[osa] 构建系统：{system_target} ...", file=sys.stderr, flush=True)
             result = compose_mod.compose(
@@ -578,6 +586,82 @@ def build_cmd(
         _finish(builder.build(project, progress=progress), as_json)
     except Exception as exc:
         _finish(util.fail("build", "OA_BUILD_FAILED", str(exc)), as_json)
+
+
+@main.command("package", help="Package a system profile or component source for hub distribution.")
+@click.option("--system", "system_target", default=None, help="profile name/path to package")
+@click.option("--component", "component_target", default=None, help="component id (or category/id) to package")
+@click.option("--output", "-o", type=click.Path(path_type=Path), default=None,
+              help="output directory or .tar.gz/.tgz/.tar/.zip archive (default: hub/<name>-<version>-src.tar.gz)")
+@click.option("--json", "as_json", is_flag=True)
+@click.argument("target", required=False)
+def package_cmd(
+    system_target: str | None,
+    component_target: str | None,
+    output: Path | None,
+    as_json: bool,
+    target: str | None,
+) -> None:
+    try:
+        if system_target and component_target:
+            raise RuntimeError("--system and --component are mutually exclusive")
+        if target and (system_target or component_target):
+            if target != (system_target or component_target):
+                raise RuntimeError("specify the target once (option or positional)")
+        if component_target:
+            root = util.repo_root()
+            if output is None:
+                output = packager.default_component_output_path(root, component_target)
+            result = packager.package_component(root, component_target, output)
+        else:
+            profile_target = system_target or target
+            if not profile_target:
+                raise RuntimeError("package requires --system <profile>, --component <id>, or a target argument")
+            try:
+                root, profile = _system_root_profile(profile_target)
+            except Exception:
+                if system_target:
+                    raise
+                root = util.repo_root()
+                if output is None:
+                    output = packager.default_component_output_path(root, profile_target)
+                result = packager.package_component(root, profile_target, output)
+            else:
+                if output is None:
+                    output = packager.default_output_path(root, profile)
+                result = packager.package_system(root, profile, output)
+        _finish(util.envelope(True, "package", data=result), as_json)
+    except Exception as exc:
+        _finish(util.fail("package", "OA_INVALID", str(exc)), as_json)
+
+
+@main.command("install", help="Install a component package from the local hub/ directory.")
+@click.argument("component")
+@click.option("--version", default=None, help="package version to install")
+@click.option("--force", is_flag=True, help="replace an already installed component")
+@click.option("--json", "as_json", is_flag=True)
+def install_cmd(
+    component: str,
+    version: str | None,
+    force: bool,
+    as_json: bool,
+) -> None:
+    try:
+        result = hub_mod.install_component(
+            util.repo_root(), component, version=version, force=force
+        )
+        _finish(util.envelope(True, "install", data=result), as_json)
+    except Exception as exc:
+        _finish(util.fail("install", "OA_INVALID", str(exc)), as_json)
+
+
+@main.command("hub", help="List source packages hosted in the local hub/ directory.")
+@click.option("--json", "as_json", is_flag=True)
+def hub_cmd(as_json: bool) -> None:
+    try:
+        _finish(util.envelope(True, "hub", data=hub_mod.list_hub(util.repo_root())), as_json)
+    except Exception as exc:
+        _finish(util.fail("hub", "OA_INVALID", str(exc)), as_json)
 
 
 @main.command("run", help="Run a teaching project, or use --system/--all for composed systems.")
@@ -626,8 +710,8 @@ def run_cmd(
                 raise RuntimeError("--interactive requires --system <profile>")
             if args:
                 raise RuntimeError("program arguments are only valid for teaching project runs")
-            root = util.repo_root()
             if all_systems:
+                root = util.repo_root()
                 result = pipeline.run_all(
                     root,
                     do_build=do_build,
@@ -636,7 +720,7 @@ def run_cmd(
                     build_progress=build_progress,
                 )
             else:
-                profile = pipeline.resolve_profile(root, system_target)
+                root, profile = _system_root_profile(system_target)
                 result = pipeline.run_profile(
                     root,
                     profile,

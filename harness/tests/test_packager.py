@@ -1,0 +1,267 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-16
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tarfile
+import tempfile
+import unittest
+from pathlib import Path
+
+from osa import hub, packager
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class PackagerTest(unittest.TestCase):
+    def _env(self) -> dict:
+        env = os.environ.copy()
+        harness = str(ROOT / "harness")
+        env["PYTHONPATH"] = harness + os.pathsep + env.get("PYTHONPATH", "")
+        env.pop("OA_ROOT", None)
+        return env
+
+    def test_directory_package_and_rebuild(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            bundle = tmp / "learning-os-src"
+            result = packager.package_system(
+                ROOT,
+                ROOT / "profiles" / "learning-os-host" / "system.yml",
+                bundle,
+            )
+            self.assertEqual(result["format"], "directory")
+            self.assertEqual(result["profile"], "profiles/learning-os-host/system.yml")
+            self.assertIn("core/sched", result["components"])
+            self.assertIn("core/paging", result["components"])
+            self.assertFalse((bundle / "package.yml").exists())
+            self.assertTrue((bundle / "profiles" / "learning-os-host" / "system.yml").is_file())
+            self.assertFalse((bundle / "components" / "user" / "args").exists())
+
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "osa",
+                    "build",
+                    "--system",
+                    str(bundle / "profiles" / "learning-os-host" / "system.yml"),
+                    "--json",
+                ],
+                cwd=tmp,
+                env=self._env(),
+                capture_output=True,
+                text=True,
+                timeout=180,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            payload = json.loads(proc.stdout)
+            self.assertTrue(payload["ok"])
+            build = payload["data"]["build"]
+            self.assertTrue(build["ok"])
+            self.assertTrue((Path(build["sim_dir"]) / "manifest.yml").is_file())
+
+    def test_archive_and_hub_listing(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            hub_dir = tmp / "hub"
+            hub_dir.mkdir()
+            archive = hub_dir / "learning-os-0.1.0-src.tar.gz"
+            result = packager.package_system(
+                ROOT,
+                ROOT / "profiles" / "learning-os-host" / "system.yml",
+                archive,
+            )
+            self.assertEqual(result["format"], "tar.gz")
+            self.assertTrue(archive.is_file())
+            with tarfile.open(archive, "r:gz") as tar:
+                names = tar.getnames()
+            self.assertIn(
+                "learning-os-0.1.0-src/profiles/learning-os-host/system.yml",
+                names,
+            )
+            self.assertFalse(any(name.endswith("/package.yml") for name in names))
+            self.assertTrue(any("/components/core/sched/component.yml" in name for name in names))
+
+            listing = hub.list_hub(tmp)
+            self.assertEqual(listing["count"], 1)
+            item = listing["packages"][0]
+            self.assertEqual(item["kind"], "System")
+            self.assertEqual(item["system"], "learning-os")
+            self.assertEqual(item["version"], "0.1.0")
+            self.assertEqual(item["target"], "host")
+            self.assertIn("只读论文", item["description"])
+            self.assertIn("profiles/learning-os-host/system.yml", item["profile"])
+            self.assertGreater(item["size"], 0)
+            self.assertIn("learning-os@0.1.0", listing["summary"])
+
+            default = packager.default_output_path(
+                ROOT, ROOT / "profiles" / "learning-os-host" / "system.yml"
+            )
+            self.assertEqual(default, ROOT / "hub" / "learning-os-0.1.0-src.tar.gz")
+
+    def test_component_package_hub_list_and_install(self) -> None:
+        import shutil
+
+        with tempfile.TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            fake_root = tmp / "repo"
+            (fake_root / "components").mkdir(parents=True)
+            (fake_root / "toolchains").mkdir()
+            shutil.copytree(ROOT / "contracts", fake_root / "contracts")
+            hub_dir = fake_root / "hub"
+            hub_dir.mkdir()
+            archive = hub_dir / "hello-service-0.1.0-src.tar.gz"
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "osa",
+                    "package",
+                    "--component",
+                    "hello-service",
+                    "--output",
+                    str(archive),
+                    "--json",
+                ],
+                cwd=ROOT,
+                env=self._env(),
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            packaged = json.loads(proc.stdout)
+            self.assertTrue(packaged["ok"])
+            self.assertEqual(packaged["data"]["component"], "hello-service")
+            self.assertEqual(packaged["data"]["format"], "tar.gz")
+            with tarfile.open(archive, "r:gz") as tar:
+                names = tar.getnames()
+            self.assertIn(
+                "hello-service-0.1.0-src/components/services/hello-service/component.yml",
+                names,
+            )
+            self.assertIn(
+                "hello-service-0.1.0-src/components/services/hello-service/src/hello_service.c",
+                names,
+            )
+            self.assertFalse(any(name.endswith("/package.yml") for name in names))
+
+            listing = hub.list_hub(fake_root)
+            self.assertEqual(listing["count"], 1)
+            item = listing["packages"][0]
+            self.assertEqual(item["kind"], "Component")
+            self.assertEqual(item["component"], "hello-service")
+            self.assertEqual(item["version"], "0.1.0")
+            self.assertIn("最小示例组件", item["description"])
+            self.assertIn("host", item["targets"])
+            self.assertIn("hello-service@0.1.0", listing["summary"])
+
+            env = self._env()
+            install = subprocess.run(
+                [sys.executable, "-m", "osa", "install", "hello-service", "--json"],
+                cwd=fake_root,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            self.assertEqual(install.returncode, 0, install.stdout + install.stderr)
+            installed = json.loads(install.stdout)
+            self.assertTrue(installed["ok"])
+            self.assertEqual(
+                installed["data"]["path"], "components/services/hello-service"
+            )
+            self.assertTrue(
+                (fake_root / "components" / "services" / "hello-service" / "component.yml").is_file()
+            )
+            self.assertTrue(
+                (
+                    fake_root
+                    / "components"
+                    / "services"
+                    / "hello-service"
+                    / "src"
+                    / "hello_service.c"
+                ).is_file()
+            )
+
+            again = subprocess.run(
+                [sys.executable, "-m", "osa", "install", "hello-service", "--json"],
+                cwd=fake_root,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            self.assertNotEqual(again.returncode, 0)
+            self.assertIn("already installed", again.stdout + again.stderr)
+
+            local_test = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "osa",
+                    "test",
+                    "--component",
+                    "hello-service",
+                    "--json",
+                ],
+                cwd=fake_root,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            self.assertEqual(
+                local_test.returncode, 0, local_test.stdout + local_test.stderr
+            )
+            test_data = json.loads(local_test.stdout)
+            self.assertTrue(test_data["ok"])
+            self.assertEqual(
+                packager.default_component_output_path(ROOT, "hello-service"),
+                ROOT / "hub" / "hello-service-0.1.0-src.tar.gz",
+            )
+
+    def test_component_dependency_closure(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            bundle = Path(raw) / "mk-src"
+            result = packager.package_system(
+                ROOT,
+                ROOT
+                / "profiles"
+                / "raspi5-microkernel-userdrivers-qemu"
+                / "system.yml",
+                bundle,
+            )
+            components = set(result["components"])
+            for expected in (
+                "kernel/microkernel",
+                "kernel/kernel",
+                "kernel/task-factory",
+                "services/syscall-mk",
+                "runtime/libuser",
+                "runtime/runtime-c",
+                "boot/boot-arm64-virt",
+                "system/block",
+                "services/block",
+                "system/vfs",
+                "services/vfs",
+            ):
+                self.assertIn(expected, components)
+            self.assertNotIn("user/args", components)
+            self.assertTrue((bundle / "components" / "common" / "include").is_dir())
+            self.assertTrue((bundle / "components" / "boot" / "common" / "include").is_dir())
+            self.assertTrue((bundle / "system" / "platforms" / "raspi5-qemu" / "platform.yml").is_file())
+            self.assertTrue((bundle / "toolchains" / "aarch64-none-elf" / "toolchain.yml").is_file())
+            self.assertFalse((bundle / "package.yml").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

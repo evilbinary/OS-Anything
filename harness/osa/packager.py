@@ -1,0 +1,545 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-16
+#
+# Source package builder.
+#
+# Produces a minimal OS-Anything source tree containing the profile's
+# system.yml, the selected components and their relative-path/interface
+# dependencies, plus the family, platform, toolchain, contracts and shared
+# interface metadata needed by `osa build --system` / `osa run --system`.
+# The package intentionally has no package.yml; profiles/<...>/system.yml is
+# the manifest used for rebuilding.
+
+from __future__ import annotations
+
+import fnmatch
+import shutil
+import tarfile
+import tempfile
+import zipfile
+from pathlib import Path
+
+from . import compose, spec, util
+
+IGNORE_DIRS = {
+    ".git",
+    ".osa",
+    ".cache",
+    "__pycache__",
+    "build",
+    "runs",
+    "target",
+}
+IGNORE_FILES = ("*.o", "*.obj", "*.exe", "*.pyc", "*.pyo")
+
+
+def _ignore(_directory: str, names: list[str]) -> set[str]:
+    skipped: set[str] = set()
+    for name in names:
+        if name in IGNORE_DIRS:
+            skipped.add(name)
+            continue
+        if any(fnmatch.fnmatchcase(name, pattern) for pattern in IGNORE_FILES):
+            skipped.add(name)
+    return skipped
+
+
+def _copy_path(src: Path, dst: Path) -> None:
+    if src.is_dir():
+        shutil.copytree(src, dst, dirs_exist_ok=True, ignore=_ignore)
+    elif src.is_file():
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
+
+
+def _iter_strings(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _iter_strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _iter_strings(item)
+
+
+def _collect_components(
+    root: Path,
+    system: dict,
+    plan: dict,
+    family: dict,
+    platform: dict | None,
+) -> tuple[dict[str, Path], set[str]]:
+    root = Path(root).resolve()
+    assembly_plan = plan.get("assembly") or {}
+    selected: dict[str, Path] = {}
+    extras: set[str] = set()
+    queue: list[Path] = []
+
+    def add_component_dir(component_dir: Path) -> None:
+        try:
+            rel = component_dir.resolve().relative_to(root).as_posix()
+        except ValueError:
+            return
+        if rel in selected:
+            return
+        if not (component_dir / "component.yml").is_file():
+            return
+        selected[rel] = component_dir.resolve()
+        queue.append(component_dir.resolve())
+
+    def add_component_ref(ref: object, required: bool = True) -> None:
+        if not ref:
+            if required:
+                raise RuntimeError("empty component reference in profile plan")
+            return
+        component_id = str(ref).split("@", 1)[0]
+        try:
+            component_dir = spec.component_dir(root, component_id)
+        except Exception:
+            if required:
+                raise
+            return
+        add_component_dir(component_dir)
+
+    def add_source(source: object) -> None:
+        if not source:
+            return
+        path = (root / str(source)).resolve()
+        if (path / "component.yml").is_file():
+            add_component_dir(path)
+
+    # 1. Every component instance selected by the resolved assembly plan.
+    for instance in (assembly_plan.get("instances") or {}).values():
+        if instance.get("source"):
+            add_source(instance.get("source"))
+        elif instance.get("component_id"):
+            add_component_ref(instance.get("component_id"))
+    for info in (plan.get("components") or {}).values():
+        add_source(info.get("source"))
+
+    # 2. Family runtime, user libraries and boot component.
+    build = family.get("build") or {}
+    add_component_ref(build.get("runtime") or "runtime-c", required=False)
+    for lib in build.get("user_libs") or []:
+        add_component_ref(lib, required=False)
+
+    system_build = system.get("build") or {}
+    app_entries = (
+        system_build.get("user_apps")
+        or system.get("apps")
+        or []
+    )
+    for entry in app_entries:
+        if isinstance(entry, str):
+            add_component_ref(entry, required=False)
+        elif isinstance(entry, dict):
+            add_component_ref(
+                entry.get("component") or entry.get("id"), required=False
+            )
+
+    has_process_domain = any(
+        isinstance(domain, dict) and domain.get("kind") == "process"
+        for domain in (assembly_plan.get("domains") or {}).values()
+    )
+    if has_process_domain or app_entries:
+        add_component_ref("libuser", required=False)
+
+    for boot_ref in (
+        build.get("boot"),
+        family.get("boot"),
+        (platform or {}).get("boot"),
+    ):
+        if boot_ref:
+            add_component_ref(boot_ref, required=False)
+
+    # 3. Relative paths referenced from component.yml (shared includes/sources
+    #    may point into sibling components or support directories).
+    scanned: set[str] = set()
+    while queue:
+        component_dir = queue.pop(0)
+        key = component_dir.as_posix()
+        if key in scanned:
+            continue
+        scanned.add(key)
+        try:
+            doc = util.load_yaml(component_dir / "component.yml")
+        except Exception:
+            continue
+        for value in _iter_strings(doc):
+            normalized = value.replace("\\", "/")
+            if ".." not in normalized.split("/"):
+                continue
+            try:
+                target = (component_dir / value).resolve()
+            except OSError:
+                continue
+            try:
+                rel = target.relative_to(root)
+            except ValueError:
+                continue
+            parts = rel.parts
+            if len(parts) >= 3 and parts[0] == "components":
+                candidate = root / parts[0] / parts[1] / parts[2]
+                if (candidate / "component.yml").is_file():
+                    add_component_dir(candidate)
+                    continue
+            if target.exists():
+                extras.add(rel.as_posix())
+
+    # 4. Support directories (shared includes/templates outside component.yml
+    #    entries, e.g. boot/common and components/common).
+    common = root / "components" / "common"
+    if common.is_dir():
+        extras.add(common.relative_to(root).as_posix())
+    for component_dir in list(selected.values()):
+        category = component_dir.parent
+        if category.parent == root / "components":
+            category_common = category / "common"
+            if category_common.is_dir():
+                extras.add(category_common.relative_to(root).as_posix())
+
+    # 5. Optional profile build paths outside components/.
+    for key in ("user_crt0", "user_ld", "template", "user_app", "user_init"):
+        value = system_build.get(key)
+        if value:
+            target = (root / str(value)).resolve()
+            if target.exists():
+                try:
+                    extras.add(target.relative_to(root).as_posix())
+                except ValueError:
+                    pass
+    for value in system_build.get("user_include") or []:
+        target = (root / str(value)).resolve()
+        if target.exists():
+            try:
+                extras.add(target.relative_to(root).as_posix())
+            except ValueError:
+                pass
+
+    def under_selected(rel: str) -> bool:
+        target = (root / rel).resolve()
+        for component_dir in selected.values():
+            try:
+                target.relative_to(component_dir)
+                return True
+            except ValueError:
+                continue
+        return False
+
+    extras = {rel for rel in extras if not under_selected(rel)}
+    return selected, extras
+
+
+def _profile_layout(
+    root: Path, system_path: Path, system: dict
+) -> tuple[Path, Path]:
+    meta = system.get("metadata") or {}
+    name = str(meta.get("name") or system_path.parent.name)
+    try:
+        rel_dir = system_path.parent.resolve().relative_to(root)
+    except ValueError:
+        rel_dir = Path("profiles") / name
+    if not rel_dir.parts or rel_dir.parts[0] != "profiles":
+        rel_dir = Path("profiles") / name
+    return rel_dir, rel_dir / system_path.name
+
+
+def _archive_kind(output: Path) -> str | None:
+    name = output.name.lower()
+    if name.endswith(".tar.gz") or name.endswith(".tgz"):
+        return "tar.gz"
+    if name.endswith(".tar"):
+        return "tar"
+    if name.endswith(".zip"):
+        return "zip"
+    return None
+
+
+def _write_archive(staging: Path, output: Path, arcroot: str, kind: str) -> None:
+    output.parent.mkdir(parents=True, exist_ok=True)
+    if output.exists():
+        output.unlink()
+    files = sorted(
+        p for p in staging.rglob("*") if p.is_file()
+    )
+    if kind in ("tar.gz", "tar"):
+        mode = "w:gz" if kind == "tar.gz" else "w"
+        with tarfile.open(output, mode) as archive:
+            for path in files:
+                archive.add(path, arcname=f"{arcroot}/{path.relative_to(staging).as_posix()}")
+        return
+    if kind == "zip":
+        with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
+            for path in files:
+                archive.write(path, f"{arcroot}/{path.relative_to(staging).as_posix()}")
+        return
+    raise RuntimeError(f"unsupported package archive format: {kind}")
+
+
+def default_output_path(root: Path, system_path: Path) -> Path:
+    root = Path(root).resolve()
+    system = util.load_yaml(Path(system_path))
+    meta = system.get("metadata") or {}
+    name = str(meta.get("name") or Path(system_path).parent.name)
+    version = str(meta.get("version") or "0.0.0")
+    return root / "hub" / f"{name}-{version}-src.tar.gz"
+
+
+def _split_component_ref(component_ref: str) -> tuple[str, str | None]:
+    text = str(component_ref).strip()
+    if "@" in text:
+        component_id, version = text.split("@", 1)
+        return component_id, version or None
+    return text, None
+
+
+def default_component_output_path(root: Path, component_ref: str) -> Path:
+    root = Path(root).resolve()
+    component_id, requested_version = _split_component_ref(component_ref)
+    doc = spec.load_component(root, component_id)
+    version = str(doc.get("version") or "0.0.0")
+    if requested_version and version != requested_version:
+        raise RuntimeError(
+            f"component version mismatch: {doc.get('id')}@{requested_version}, "
+            f"available {version}"
+        )
+    return root / "hub" / f"{doc.get('id') or component_id}-{version}-src.tar.gz"
+
+
+def package_component(
+    root: Path,
+    component_ref: str,
+    output: Path,
+) -> dict:
+    root = Path(root).resolve()
+    component_id, requested_version = _split_component_ref(component_ref)
+    doc = spec.load_component(root, component_id)
+    version = str(doc.get("version") or "0.0.0")
+    if requested_version and version != requested_version:
+        raise RuntimeError(
+            f"component version mismatch: {doc.get('id')}@{requested_version}, "
+            f"available {version}"
+        )
+    component_dir = spec.component_dir(root, component_id).resolve()
+    try:
+        component_rel = component_dir.relative_to(root)
+    except ValueError as exc:
+        raise RuntimeError(f"component is outside repository root: {component_dir}") from exc
+    if (
+        len(component_rel.parts) < 3
+        or component_rel.parts[0] != "components"
+        or not (component_dir / "component.yml").is_file()
+    ):
+        raise RuntimeError(f"invalid component directory: {component_dir}")
+
+    output = Path(output)
+    kind = _archive_kind(output)
+    staging_parent: tempfile.TemporaryDirectory | None = None
+    if kind:
+        staging_parent = tempfile.TemporaryDirectory(prefix="osa-package-")
+        arcroot = output.name
+        for suffix in (".tar.gz", ".tgz", ".tar", ".zip"):
+            if arcroot.lower().endswith(suffix):
+                arcroot = arcroot[: -len(suffix)]
+                break
+        bundle_root = Path(staging_parent.name) / arcroot
+        bundle_root.mkdir(parents=True, exist_ok=True)
+    else:
+        output = output.resolve()
+        if output.exists():
+            if not output.is_dir():
+                raise RuntimeError(f"package output exists and is not a directory: {output}")
+            if any(output.iterdir()):
+                raise RuntimeError(f"package output directory is not empty: {output}")
+        else:
+            output.mkdir(parents=True, exist_ok=True)
+        bundle_root = output
+
+    try:
+        _copy_path(component_dir, bundle_root / component_rel)
+        file_count = sum(1 for p in bundle_root.rglob("*") if p.is_file())
+        if kind:
+            _write_archive(bundle_root, output, arcroot, kind)
+        package_path = output.resolve()
+    except Exception:
+        if kind and output.exists():
+            try:
+                output.unlink()
+            except OSError:
+                pass
+        raise
+    finally:
+        if staging_parent is not None:
+            staging_parent.cleanup()
+
+    cid = str(doc.get("id") or component_dir.name)
+    targets = [str(item) for item in doc.get("targets") or []]
+    fmt = kind or "directory"
+    component_posix = component_rel.as_posix()
+    rebuild = (
+        f"osa install {cid}@{version} (with {output.name} in hub/)"
+        if kind
+        else f"install by copying {component_posix} or packaging it into hub/"
+    )
+    return {
+        "summary": (
+            f"packaged component {cid}@{version} -> {package_path} "
+            f"({file_count} files)\nrebuild: {rebuild}"
+        ),
+        "package": str(package_path),
+        "format": fmt,
+        "kind": "Component",
+        "component": cid,
+        "id": cid,
+        "version": version,
+        "description": doc.get("description") or "",
+        "language": doc.get("language") or "",
+        "role": doc.get("role") or "",
+        "targets": targets,
+        "provides": [str(item) for item in doc.get("provides") or []],
+        "requires": [str(item) for item in doc.get("requires") or []],
+        "component_path": component_posix,
+        "file_count": file_count,
+        "rebuild": rebuild,
+    }
+
+
+def package_system(
+    root: Path,
+    system_path: Path,
+    output: Path,
+) -> dict:
+    root = Path(root).resolve()
+    system_path = Path(system_path).resolve()
+    output = Path(output)
+    if not system_path.is_file():
+        raise RuntimeError(f"system profile not found: {system_path}")
+
+    system = util.load_yaml(system_path)
+    meta = system.get("metadata") or {}
+    name = str(meta.get("name") or system_path.parent.name)
+    version = str(meta.get("version") or "0.0.0")
+
+    result = compose.compose(root, system_path, do_build=False, persist=False)
+    if not result.get("ok"):
+        error = result.get("error") or {}
+        raise RuntimeError(
+            "cannot package unresolved system: "
+            + str(error.get("message") or "compose failed")
+        )
+    plan = (result.get("data") or {}).get("plan") or {}
+    family_id = str(plan.get("family") or system.get("family") or "").split("@", 1)[0]
+    toolchain_id = str(plan.get("toolchain") or system.get("toolchain") or "").split("@", 1)[0]
+    family = spec.load_family(root, family_id)
+    toolchain = spec.load_toolchain(root, toolchain_id)
+    platform_id = system.get("platform") or (plan.get("platform") or {}).get("id")
+    platform = spec.load_platform(root, str(platform_id)) if platform_id else None
+
+    selected, extras = _collect_components(
+        root, system, plan, family, platform
+    )
+    profile_dir_rel, profile_rel = _profile_layout(root, system_path, system)
+
+    kind = _archive_kind(output)
+    staging_parent: tempfile.TemporaryDirectory | None = None
+    if kind:
+        staging_parent = tempfile.TemporaryDirectory(prefix="osa-package-")
+        arcroot = output.name
+        for suffix in (".tar.gz", ".tgz", ".tar", ".zip"):
+            if arcroot.lower().endswith(suffix):
+                arcroot = arcroot[: -len(suffix)]
+                break
+        bundle_root = Path(staging_parent.name) / arcroot
+        bundle_root.mkdir(parents=True, exist_ok=True)
+    else:
+        output = output.resolve()
+        if output.exists():
+            if not output.is_dir():
+                raise RuntimeError(f"package output exists and is not a directory: {output}")
+            if any(output.iterdir()):
+                raise RuntimeError(f"package output directory is not empty: {output}")
+        else:
+            output.mkdir(parents=True, exist_ok=True)
+        bundle_root = output
+
+    try:
+        # Profile: copy the profile directory so relative files (README, etc.)
+        # travel with system.yml.
+        source_profile_dir = system_path.parent
+        dest_profile_dir = bundle_root / profile_dir_rel
+        dest_profile_dir.mkdir(parents=True, exist_ok=True)
+        _copy_path(source_profile_dir, dest_profile_dir)
+        if not (bundle_root / profile_rel).is_file():
+            _copy_path(system_path, bundle_root / profile_rel)
+
+        for rel in sorted(selected):
+            _copy_path(root / rel, bundle_root / rel)
+        for rel in sorted(extras):
+            _copy_path(root / rel, bundle_root / rel)
+
+        # Contracts and metadata required by compose/planners/builders.
+        for rel in ("contracts", "system/shared"):
+            src = root / rel
+            if src.is_dir():
+                _copy_path(src, bundle_root / rel)
+        family_rel = Path("system/families") / family_id
+        if (root / family_rel).is_dir():
+            _copy_path(root / family_rel, bundle_root / family_rel)
+        if platform_id:
+            platform_rel = Path("system/platforms") / str(platform_id)
+            if (root / platform_rel).is_dir():
+                _copy_path(root / platform_rel, bundle_root / platform_rel)
+        toolchain_rel = Path("toolchains") / toolchain_id
+        if (root / toolchain_rel).is_dir():
+            _copy_path(root / toolchain_rel, bundle_root / toolchain_rel)
+
+        file_count = sum(1 for p in bundle_root.rglob("*") if p.is_file())
+        if kind:
+            _write_archive(bundle_root, output, arcroot, kind)
+        package_path = output.resolve()
+    except Exception:
+        if kind and output.exists():
+            try:
+                output.unlink()
+            except OSError:
+                pass
+        raise
+    finally:
+        if staging_parent is not None:
+            staging_parent.cleanup()
+
+    component_ids = []
+    for rel in sorted(selected):
+        parts = Path(rel).parts
+        component_ids.append("/".join(parts[1:]) if parts and parts[0] == "components"
+                              else rel)
+
+    fmt = kind or "directory"
+    profile_posix = profile_rel.as_posix()
+    if kind:
+        rebuild = f"extract {package_path} then: osa build --system {profile_posix}"
+    else:
+        rebuild = f"osa build --system {profile_posix} (run inside {package_path})"
+    return {
+        "summary": (
+            f"packaged {name}@{version} -> {package_path} "
+            f"({len(component_ids)} components, {file_count} files)\n"
+            f"rebuild: {rebuild}"
+        ),
+        "package": str(package_path),
+        "format": fmt,
+        "system": name,
+        "version": version,
+        "target": system.get("target"),
+        "family": family_id,
+        "toolchain": toolchain_id,
+        "platform": platform_id,
+        "profile": profile_posix,
+        "components": sorted(component_ids),
+        "component_count": len(component_ids),
+        "file_count": file_count,
+        "rebuild": rebuild,
+    }
