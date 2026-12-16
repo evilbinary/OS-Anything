@@ -35,6 +35,7 @@ verify:
     - "board    Raspberry Pi 5 Model B"
     - "cpu      Cortex-A76 x4"
     - "[oa] microkernel: boot"
+    - "[INFO] microkernel: ram="
     - "[oa] rpi5 bcm2712 bring-up"
     - "[oa] pcie rp1 id 0x"
     - "[oa] rp1 uart periphid 0x11"
@@ -52,6 +53,7 @@ assembly:
       entry: microkernel
   instances:
     kernel: microkernel@0.1.0
+    klog: klog@0.1.0
     taskfactory: task-factory@0.1.0
     syscallmk: syscall-mk@0.1.0
     ipc: ipc@0.1.0

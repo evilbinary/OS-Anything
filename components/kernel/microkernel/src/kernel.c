@@ -18,6 +18,7 @@
 #include "cap.h"
 #include "notify.h"
 #include "serial.h"
+#include "klog.h"
 #include "exception.h"
 #include "irq.h"
 #include "intc.h"
@@ -368,6 +369,8 @@ void kernel_main(const oa_boot_info_t *boot) {
     if (g_start_cpus > OA_MK_CPUS) {
         g_start_cpus = OA_MK_CPUS;
     }
+    klog_info("microkernel: ram=%u MiB cpus=%u",
+              (unsigned int)(boot->ram_size >> 20), g_start_cpus);
 
     if (intc_init_with_base(boot->gicd_base, boot->gicc_base) != 0) {
         serial_puts("[oa] microkernel: intc init failed\n");

@@ -68,6 +68,7 @@ verify:
     echo bad elf alive
   expect:
     - "[oa] microkernel: boot"
+    - "[INFO] microkernel: ram="
     - "[oa] mk smp mmu ok"
     - "[oa] mk smp gic ok"
     - "[oa] mk smp cpu1 ready"
@@ -205,6 +206,7 @@ assembly:
       entry: microkernel
   instances:
     kernel: microkernel@0.1.0
+    klog: klog@0.1.0
     taskfactory: task-factory@0.1.0
     syscallmk: syscall-mk@0.1.0
     ipc: ipc@0.1.0

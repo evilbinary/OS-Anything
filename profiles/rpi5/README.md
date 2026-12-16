@@ -69,6 +69,7 @@ uart     PL011 UART10 115200 8n1
 boot     kernel8.img @ 0x80000
 
 [oa] microkernel: boot
+[    0.000000] [INFO] microkernel: ram=... MiB cpus=4
 [oa] rpi5 bcm2712 bring-up
 [oa] uart 0x107d001000 firmware baud 8n1
 [oa] gic 0x107fff9000 cntv irq 27
@@ -122,6 +123,7 @@ board-rpi5（platform 组件，kernel domain oa_board_init：PCIe2/RP1 探测 + 
 RP1 窗口探测（UART PeriphID、GPIO14/15、PADS14）
 sdhci-bcm2712（BCM2712 SDIO1 microSD SDHCI PIO，CSD 容量解析 + 扇区读/写）
 EL0 VFS FAT32 挂载 /fat（MBR/superfloppy 探测，扇区与读簇位置缓存）
+klog（内核日志组件：klog_info/warn/error/debug，带单调时间戳和级别）
 ```
 
 Pi5 已通过 PSCI 启动 4 核（CPU0~3）；GPIO 驱动、mailbox 还没接入。

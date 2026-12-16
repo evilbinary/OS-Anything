@@ -1,0 +1,27 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-17
+
+apiVersion: osa/v0
+kind: Component
+id: klog
+role: kernel
+version: 0.1.0
+status: experimental
+description: "内核日志组件：按 debug/info/warn/error 级别输出带单调时间戳的日志行，底层使用 serial.v1 与 cpu.v1 计数器。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: [serial.v1, cpu.v1]
+
+architectures: [arm64]
+
+implementations:
+  default:
+    source: src/klog.c
+    description: 内核日志（时间戳 + 级别 + 精简格式化）
