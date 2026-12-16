@@ -7,7 +7,7 @@ apiVersion: osa/v0
 kind: Platform
 id: rpi5
 version: 0.1.0
-description: "真实 Raspberry Pi 5 / BCM2712 平台：Pi firmware 直载 kernel8.img，PL011 UART10、GIC-400、ARM generic timer。"
+description: "真实 Raspberry Pi 5 / BCM2712 平台：Pi firmware 直载 kernel8.img，PL011 UART10、GIC-400、ARM generic timer、PCIe2/RP1、SDIO1 microSD MMC。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 arch: arm64
@@ -44,3 +44,6 @@ devices:
   - match: dt:brcm,bcm2712-pcie
     driver: pcie-brcm
     note: BCM2712 PCIe2 根复合体，RP1 南桥入口
+  - match: mmio:0x1000fff000
+    driver: sdhci-bcm2712
+    note: "BCM2712 SDIO1 microSD SDHCI（DTB brcm,bcm2712-sdhci / brcm,sdhci-brcmstb）；host 0x1000fff000，cfg 0x1000fff400，clk-emmc2 200MHz"

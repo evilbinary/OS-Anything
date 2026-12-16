@@ -17,7 +17,7 @@ targets: [metal]
 toolchains: [aarch64-none-elf]
 
 provides: [boot.rk3568]
-requires: [kernel.v1, block.v1]
+requires: [kernel.v1]
 
 architectures: [arm64]
 entry: elf
@@ -32,6 +32,6 @@ implementations:
     kind: rk3568-uboot
     arm64:
       sources: [src/boot.c]
-      include: [../common/include, ../../common/include]
+      include: [../common/include]
       linker: linker.ld
       no_template: true

@@ -75,6 +75,8 @@ boot     kernel8.img @ 0x80000
 [oa] pcie status 0x... link 1 init 0
 [oa] pcie rp1 id 0x11de4
 [oa] rp1 uart periphid 0x11 gpio14 0x... gpio15 0x... pad14 0x...
+[oa] mmc capacity=...
+[oa] mmc read ok
 [oa] microkernel: task console pid=...
 ...
 [oa] microkernel: ipc ready, entering user mode
@@ -100,7 +102,9 @@ PL011 UART10
 GIC-400
 ARM generic timer CNTV / GIC PPI 11（INTID 27）
 pcie-brcm（BCM2712 PCIe2 根复合体、outbound 窗口、RP1 配置空间）
+board-rpi5（platform 组件，kernel domain oa_board_init：PCIe2/RP1 探测 + microSD 容量/首扇区）
 RP1 窗口探测（UART PeriphID、GPIO14/15、PADS14）
+sdhci-bcm2712（BCM2712 SDIO1 microSD SDHCI PIO，CSD 容量解析 + 扇区读）
 ```
 
-Pi5 当前先单核启动（`smp_start_cpus=1`）；SD 卡、GPIO 驱动、mailbox 还没接入。
+Pi5 当前先单核启动（`smp_start_cpus=1`）；GPIO 驱动、mailbox 还没接入。

@@ -9,7 +9,7 @@ metadata:
   name: rpi5
   version: 0.1.0
   channel: edge
-  description: "Raspberry Pi 5 / BCM2712 微内核 bring-up：Pi firmware 直载 kernel8.img，UART/GIC/MMU/CNTV timer/PCIe2/RP1。"
+  description: "Raspberry Pi 5 / BCM2712 微内核 bring-up：Pi firmware 直载 kernel8.img，UART/GIC/MMU/CNTV timer/PCIe2/RP1/microSD MMC。"
   author: "evilbinary <rootntsd@gmail.com>"
   license: Apache-2.0
   homepage: https://github.com/evilbinary/OS-Anything
@@ -38,6 +38,8 @@ verify:
     - "[oa] rpi5 bcm2712 bring-up"
     - "[oa] pcie rp1 id 0x"
     - "[oa] rp1 uart periphid 0x11"
+    - "[oa] mmc capacity="
+    - "[oa] mmc read ok"
     - "[oa] microkernel: ipc ready, entering user mode"
     - "[console] microkernel console online"
 
@@ -76,11 +78,12 @@ assembly:
     paging: paging@0.1.0
     timerh: timer-arm-generic@0.1.0
     pcie: pcie-brcm@0.1.0
+    board: board-rpi5@0.1.0
     vfs-core: services/vfs@0.1.0
     oafs: oafs@0.1.0
     fat32: fat32@0.1.0
     ext2: ext2@0.1.0
-    block: virtio-blk@0.1.0
+    block: sdhci-bcm2712@0.1.0
     service-core:
       component: service-core@0.1.0
       domain: service

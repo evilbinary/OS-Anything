@@ -1,0 +1,31 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-16
+
+apiVersion: osa/v0
+kind: Component
+id: board-rk3568
+role: platform
+version: 0.1.0
+status: experimental
+description: "RK3568 Z96A 板级平台初始化（oa_board_init）：UART2 bring-up 打印与 eMMC 容量/首扇区读取；由 rk3568-z96a profile 的 kernel domain 链接，boot 不依赖驱动接口。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+language: c
+targets: [metal]
+toolchains: [aarch64-none-elf]
+
+provides: [platform.v1]
+requires: [serial.v1, block.v1]
+
+architectures: [arm64]
+
+implementations:
+  default:
+    source: src/board_rk3568.c
+    include:
+      - ../../common/include
+      - ../../drivers/uart-dw-apb/include
+    description: RK3568 内核侧 oa_board_init hook

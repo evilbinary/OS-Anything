@@ -1,0 +1,29 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-16
+
+apiVersion: osa/v0
+kind: Interface
+id: platform.v1
+version: 1.0.0
+status: draft
+summary: 板级平台初始化接口。由 profile 选中的 platform provider 在内核基础设施就绪后执行一次特权板级初始化；boot 只负责构造 boot_info 并进入 kernel。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+methods:
+  - name: oa_board_init
+    summary: 执行板级平台初始化（控制器/总线/存储探测与早期配置）。
+    inputs: []
+    output: i32
+    side_effects: external
+    invariants:
+      - 由 kernel domain 中选中的 platform provider 实现，并在用户态任务启动前调用一次
+      - 返回 0 表示初始化成功；非 0 表示启动失败
+      - 可依赖已初始化的 serial/pcie/block 等内核域接口，不依赖用户态服务
+      - 不修改 boot 构造的 boot_info；板级地址和寄存器只能由 platform/driver 组件持有
+
+compatibility:
+  abi: function-call
+  languages: [c]

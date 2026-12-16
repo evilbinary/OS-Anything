@@ -50,7 +50,6 @@ osa dts /Users/evil/Downloads/rk3568-z96a.dts \
 ```text
 [oa] rk3568 z96a bring-up
 [oa] uart2 0xfe660000 1500000 8n1
-[oa] dtb ram base=1073741824 size=...
 [oa] gicv3 ready
 [oa] pmm ok, free pages=...
 [oa] pmm alloc ok
@@ -122,5 +121,6 @@ go 0x40000000
 - `components/drivers/gic-v3/`
 - `components/drivers/timer-arm-generic-rk3568/`
 - `components/drivers/sdhci-rk3568/`
+- `components/platform/board-rk3568/`（板级 `oa_board_init`：bring-up 与 eMMC 读取）
 - `components/kernel/kernel/`（通用 `kernel.v1` 实现）
-- `components/boot/boot-rk3568/src/boot.c`（板级 boot_info / eMMC hook）
+- `components/boot/boot-rk3568/src/boot.c`（板级 boot_info 入口）

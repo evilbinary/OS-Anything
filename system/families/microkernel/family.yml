@@ -17,6 +17,7 @@ targets: [qemu, metal]
 
 interfaces:
   kernel: kernel.v1
+  platform: platform.v1
   ipc: ipc.v1
   iface: iface.v1
   serial: serial.v1

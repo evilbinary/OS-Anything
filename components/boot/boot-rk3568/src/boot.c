@@ -4,14 +4,13 @@
  * SPDX-License-Identifier: Apache-2.0
  * Date: 2026-12-12
  *
- * RK3568 board glue: build oa_boot_info_t, hand off to the generic kernel, and
- * provide the optional board hook.  All MMIO addresses stay in drivers.
+ * RK3568 board glue: build oa_boot_info_t and hand off to the generic kernel.
+ * Board bring-up lives in the platform/board-rk3568 component.
  */
 
 #include "kernel.h"
 #include "boot_banner.h"
 #include "serial.h"
-#include "block.h"
 
 typedef unsigned int u32;
 typedef unsigned long long u64;
@@ -28,8 +27,6 @@ typedef unsigned char u8;
 
 extern unsigned long long oa_boot_dtb;
 
-static unsigned long g_dtb_ram_base;
-static unsigned long g_dtb_ram_size;
 static unsigned long g_dtb_size;
 
 static u32 fdt_be32(const u8 *p) {
@@ -184,35 +181,6 @@ static int fdt_memory(const void *blob, unsigned long *base_out,
     return 0;
 }
 
-int oa_board_init(void) {
-    serial_puts("[oa] rk3568 z96a bring-up\n");
-    serial_puts("[oa] uart2 0xfe660000 1500000 8n1\n");
-    if (g_dtb_ram_size) {
-        serial_puts("[oa] dtb ram base=");
-        serial_putu(g_dtb_ram_base);
-        serial_puts(" size=");
-        serial_putu(g_dtb_ram_size);
-        serial_puts(" dtb size=");
-        serial_putu(g_dtb_size);
-        serial_putc('\n');
-    }
-
-    int dev = block_open(0);
-    if (dev < 0) {
-        return -1;
-    }
-    serial_puts("[oa] emmc capacity=");
-    serial_putu(block_capacity(dev));
-    serial_putc('\n');
-
-    unsigned char sector[512] __attribute__((aligned(16)));
-    if (block_read(dev, 0, 1, sector) != 0) {
-        return -1;
-    }
-    serial_puts("[oa] emmc read ok\n");
-    return 0;
-}
-
 extern char __kernel_end[];
 
 #define BOOT_MEM_REGIONS 4
@@ -234,8 +202,6 @@ void boot_main(void) {
             if (fdt_memory(fdt, &fdt_base, &fdt_size) == 0) {
                 ram_base = fdt_base;
                 ram_size = fdt_size;
-                g_dtb_ram_base = fdt_base;
-                g_dtb_ram_size = fdt_size;
             }
         }
     }
