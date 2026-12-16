@@ -201,59 +201,7 @@ osa init sched --toolchain mainstream
 osa compose profiles/learning-os/system.yml --toolchain native
 ```
 
----
 
-## 目录
-
-```
-OS-Anything/
-├─ README.md
-├─ SKILL.md                 # Agent 发现入口
-├─ HARNESS.md               # 方法论与命令契约
-├─ contracts/               # YAML schema
-├─ toolchains/              # native / mainstream / rust(预留)
-├─ system/
-│  ├─ shared/               # abi / libs / drivers / tools
-│  ├─ platforms/            # qemu / thinkpad / rpi5 / visionfive2 / stm32f407 / raspi5-qemu / xiaoai-lx04-qemu / rk3568-z96a
-│  └─ families/
-│     ├─ sim/               # 确定性教学 OS
-│     └─ microkernel/       # 真能力制微内核
-├─ components/
-│  ├─ kernel/               # kernel / kernel-posix / unikernel / microkernel / ipc / timer / cpu / cpu-arm64 / exception-arm64 / irq / pmm / mmu-arm64 / process / syscall / aspace-arm64 / usercopy
-│  ├─ boot/                 # boot-uefi / multiboot / uboot / opensbi / stm32 / arm64-virt
-│  ├─ runtime/              # runtime-c / loader-elf / cap / runtime-core / runtime-user / runtime-kernel / service-core / libuser / context-x86 / context-arm64 / ...
-│  ├─ core/                 # sched / paging（C + Rust，可教学）
-│  ├─ services/             # init-contract / console-contract / vfs / net / ai / syscall-posix / syscall-mk / block / ... 共 30 个
-│  ├─ drivers/              # virtio-* / nvme / ahci / e1000 / gic-v2 / uart-pl011 / ... 共 22 个
-│  ├─ user/                 # sh / args / echo / cat / forktest / sleep / xiaoai / vfs-demo / worker / hello / shell / ... 共 18 个
-│  ├─ system/               # console / clock / init / service / vfs / block 共 6 个
-│  └─ _base/                # boot/serial/timer/test harness
-├─ profiles/
-│  ├─ learning-os/          # sim + C
-│  ├─ learning-os-rust/     # sim + Rust
-│  ├─ learning-os-qemu/     # unikernel x86_64 + qemu
-│  ├─ stm32f407/            # baremetal + stm32
-│  ├─ raspi5-qemu/          # baremetal arm64 + POSIX shell + timer + context
-│  ├─ raspi5-microkernel/   # 微内核 arm64：EL0 console/clock/init IPC
-│  ├─ raspi5-microkernel-userdrivers/ # 微内核 arm64：独立 EL0 block 服务 + libuser block.v1 客户端
-│  ├─ xiaoai-lx04/          # 小爱触屏音箱 LX04 风格：QEMU virt + 语音助手 demo
-│  └─ rk3568-z96a/          # RK3568 Z96A 真机最小 bring-up：UART + GICv3 + timer
-├─ harness/
-│  ├─ osa/                  # Python 包：cli / repl / backend / teach
-│  └─ tests/
-├─ hub/                     # OSHub（v0.5）
-├─ guides/                  # 渐进式披露
-├─ examples/                # 分步教程/实验
-└─ docs/
-   ├─ ARCHITECTURE.md
-   ├─ FLOW.md
-   ├─ RELATED.md
-   ├─ adr/
-   ├─ system/               # microkernel family 的深设计
-   └─ archive/              # 旧版设计（保留）
-```
-
----
 
 ## 三个角色
 
