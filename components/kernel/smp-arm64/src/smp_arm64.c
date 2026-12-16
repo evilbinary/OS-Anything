@@ -53,6 +53,54 @@ static void smp_barrier(void) {
     cpu_barrier();
 }
 
+static char *smp_put(char *p, const char *text) {
+    while (*text) {
+        *p++ = *text++;
+    }
+    return p;
+}
+
+static char *smp_num(char *p, unsigned long value) {
+    char tmp[20];
+    int n = 0;
+    if (value == 0) {
+        *p++ = '0';
+        return p;
+    }
+    while (value > 0) {
+        tmp[n++] = (char)('0' + value % 10);
+        value /= 10;
+    }
+    while (n > 0) {
+        *p++ = tmp[--n];
+    }
+    return p;
+}
+
+static void smp_log(const char *text) {
+    char line[96];
+    char *p = smp_put(line, g_tag);
+    p = smp_put(p, text);
+    *p = 0;
+    serial_puts(line);
+}
+
+static void smp_log_cpu(unsigned int cpu, const char *suffix,
+                        unsigned long value) {
+    char line[96];
+    char *p = smp_put(line, g_tag);
+    p = smp_put(p, " cpu");
+    p = smp_num(p, cpu);
+    p = smp_put(p, suffix);
+    if (value != 0) {
+        p = smp_put(p, " ");
+        p = smp_num(p, value);
+    }
+    p = smp_put(p, "\n");
+    *p = 0;
+    serial_puts(line);
+}
+
 static void smp_cpu_halt(void) {
     for (;;) {
         __asm__ volatile("wfi");
@@ -142,15 +190,13 @@ static void smp_secondary_main(unsigned long cpu) {
     if (g_secondary) {
         g_secondary((unsigned int)cpu);
     }
-    serial_puts(g_tag);
-    serial_puts(" mmu ok\n");
+    smp_log(" mmu ok\n");
 
     intc_cpu_init();
     intc_enable(g_timer_irq);
     intc_enable(g_ipi_irq);
     smp_timer_rearm();
-    serial_puts(g_tag);
-    serial_puts(" gic ok\n");
+    smp_log(" gic ok\n");
 
     g_cpu_ids[cpu] = (unsigned long)cpu_id();
     g_online[cpu] = 1;
@@ -245,29 +291,26 @@ int smp_start(void) {
         unsigned long rc =
             psci_cpu_on(target, (unsigned long)&smp_secondary_entry, cpu);
         if (rc != 0) {
-            serial_puts("[oa] smp cpu_on failed ");
-            serial_putu(rc);
-            serial_puts("\n");
+            char line[80];
+            char *p = smp_put(line, g_tag);
+            p = smp_put(p, " cpu_on failed ");
+            p = smp_num(p, rc);
+            p = smp_put(p, "\n");
+            *p = 0;
+            serial_puts(line);
+            g_online_count = 1;
             return -1;
         }
     }
 
     if (wait_until(&g_online_count, g_start_cpus, 0) != 0) {
-        serial_puts(g_tag);
-        serial_puts(" cpu1 timeout\n");
+        smp_log(" cpu1 timeout\n");
+        g_online_count = 1;
         return -1;
     }
     for (unsigned int cpu = 1; cpu < g_start_cpus; cpu++) {
-        serial_puts(g_tag);
-        serial_puts(" cpu");
-        serial_putu(cpu);
-        serial_puts(" ready\n");
-        serial_puts(g_tag);
-        serial_puts(" cpu");
-        serial_putu(cpu);
-        serial_puts(" id ");
-        serial_putu(g_cpu_ids[cpu]);
-        serial_puts("\n");
+        smp_log_cpu(cpu, " ready", 0);
+        smp_log_cpu(cpu, " id", (unsigned long)g_cpu_ids[cpu]);
     }
     return 0;
 }

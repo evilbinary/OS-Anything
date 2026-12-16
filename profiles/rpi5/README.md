@@ -124,4 +124,4 @@ sdhci-bcm2712（BCM2712 SDIO1 microSD SDHCI PIO，CSD 容量解析 + 扇区读/�
 EL0 VFS FAT32 挂载 /fat（MBR/superfloppy 探测，扇区与读簇位置缓存）
 ```
 
-Pi5 当前先单核启动（`smp_start_cpus=1`）；GPIO 驱动、mailbox 还没接入。
+Pi5 已通过 PSCI 启动 4 核（CPU0~3）；GPIO 驱动、mailbox 还没接入。
