@@ -6,7 +6,7 @@
 apiVersion: osa/v0
 kind: System
 metadata:
-  name: raspi5-microkernel-userdrivers
+  name: raspi5-microkernel-userdrivers-qemu
   version: 0.1.0
   channel: edge
   description: Raspberry Pi 5 风格 QEMU virt 上的 ARM64 微内核：用户态驱动变体，VFS 通过 block.v1 IPC 访问独立 EL0 block 服务，后者独占 virtio-blk。

@@ -1,0 +1,292 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-16
+#
+# Language-neutral binding layout planner.
+#
+# Reads interface binding declarations from system/shared/bindings/*.yml and
+# turns an AssemblyPlan into per-app binding data for every binding-backed
+# interface.  The result contains no C strings or language-specific output; a
+# language backend (for example codegen_c.py) emits concrete tables.
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from . import spec, util
+
+_DIRECT_BINDINGS = ("direct", "kernel")
+
+
+def _slug(text: object) -> str:
+    out = "".join(ch if ch.isalnum() else "_" for ch in str(text))
+    return out or "app"
+
+
+def _interface_slug(interface_id: str) -> str:
+    return _slug(interface_id.split(".", 1)[0])
+
+
+def binding_interfaces(root: Path) -> dict[str, dict]:
+    """Return binding-backed interfaces keyed by interface id."""
+    root = Path(root)
+    found: dict[str, dict] = {}
+    for path in sorted((root / "system" / "shared" / "bindings").glob("*.yml")):
+        try:
+            doc = util.load_yaml(path)
+        except Exception:
+            continue
+        if not isinstance(doc, dict) or doc.get("kind") != "Binding":
+            continue
+        interface_id = str(doc.get("interface") or "")
+        if not interface_id:
+            continue
+        language = str(doc.get("language") or "c")
+        try:
+            spec.load_interface(root, interface_id)
+        except Exception:
+            continue
+        meta = found.setdefault(
+            interface_id,
+            {
+                "id": interface_id,
+                "slug": _interface_slug(interface_id),
+                "macro": _interface_slug(interface_id).upper(),
+                "bindings": [],
+                "languages": [],
+            },
+        )
+        binding_name = str(doc.get("binding") or "")
+        if binding_name and binding_name not in meta["bindings"]:
+            meta["bindings"].append(binding_name)
+        if language not in meta["languages"]:
+            meta["languages"].append(language)
+    return found
+
+
+def _entry_instance_name(
+    instances: dict, domain_name: str, domain: dict
+) -> tuple[str | None, dict | None]:
+    entry_ref = domain.get("entry")
+    if not entry_ref:
+        return None, None
+    members = [
+        (name, instance)
+        for name, instance in instances.items()
+        if instance.get("domain") == domain_name
+    ]
+    for name, instance in members:
+        if (
+            name == entry_ref
+            or instance.get("component_id") == entry_ref
+            or instance.get("component") == entry_ref
+        ):
+            return name, instance
+    return None, None
+
+
+def collect_layout(root: Path, plan: dict) -> dict:
+    """Derive language-neutral per-app binding data from an AssemblyPlan."""
+    root = Path(root)
+    domains = plan.get("domains") or {}
+    instances = plan.get("instances") or {}
+    links = list(plan.get("links") or [])
+
+    interfaces = binding_interfaces(root)
+    component_cache: dict[str, dict] = {}
+
+    def component(component_id: str) -> dict:
+        if component_id not in component_cache:
+            try:
+                component_cache[component_id] = spec.load_component(
+                    root, component_id
+                )
+            except Exception:
+                component_cache[component_id] = {}
+        return component_cache[component_id]
+
+    # Per-interface provider map.  The provider ops symbol convention is
+    # <component_id>_ops with non-alphanumeric chars mapped to underscore.
+    providers: dict[str, dict[str, dict]] = {
+        interface_id: {} for interface_id in interfaces
+    }
+    for interface_id in interfaces:
+        disk_index = 0
+        for name, instance in instances.items():
+            if interface_id not in (instance.get("interfaces") or []):
+                continue
+            component_id = str(instance.get("component_id") or "")
+            doc = component(component_id)
+            if doc.get("role") not in ("driver", "service"):
+                continue
+            device_id = instance.get("device_id")
+            providers[interface_id][str(name)] = {
+                "name": str(name),
+                "domain": str(instance.get("domain") or ""),
+                "component_id": component_id,
+                "ops": f"{_slug(component_id)}_ops",
+                "disk_index": disk_index,
+                "endpoint": int(instance.get("endpoint") or 0),
+                "device_id": int(device_id) if device_id is not None else None,
+            }
+            disk_index += 1
+
+    apps: dict[str, dict] = {}
+    for domain_name, domain in domains.items():
+        if domain.get("kind") != "process":
+            continue
+        app_id = str(domain_name)
+        info = {
+            "id": app_id,
+            "entry": app_id,
+            "component_id": "",
+            "mounts": [],
+            "service_endpoint": 0,
+            "is_service": False,
+            "devices_by_interface": {},
+            "interfaces": {},
+            "grants": [],
+            "needs_mmio": False,
+        }
+        entry_name, entry_instance = _entry_instance_name(
+            instances, app_id, domain
+        )
+        if not entry_instance or not entry_name:
+            apps[app_id] = info
+            continue
+        info["entry"] = entry_name
+        info["component_id"] = str(entry_instance.get("component_id") or "")
+        info["mounts"] = list(
+            (entry_instance.get("config") or {}).get("mounts") or []
+        )
+
+        domain_members = [
+            (name, instance)
+            for name, instance in instances.items()
+            if instance.get("domain") == app_id
+        ]
+
+        all_devices: list[dict] = []
+        grants: list[int] = []
+        needs_mmio = False
+        app_service_endpoint = 0
+
+        for interface_id, meta in interfaces.items():
+            iface_providers = providers[interface_id]
+            local = [
+                iface_providers[name]
+                for name, _instance in domain_members
+                if name in iface_providers
+            ]
+            devices: list[dict] = []
+            seen_names: set[str] = set()
+
+            def add_device(item: dict) -> None:
+                if item["name"] in seen_names:
+                    return
+                seen_names.add(item["name"])
+                devices.append(item)
+
+            for provider in local:
+                add_device(
+                    {
+                        "name": provider["name"],
+                        "binding": "direct",
+                        "ops": provider["ops"],
+                        "instance": provider["disk_index"],
+                        "endpoint": 0,
+                        "device_id": 0,
+                        "service": None,
+                    }
+                )
+
+            for link in links:
+                if link.get("consumer") != entry_name:
+                    continue
+                if link.get("interface") != interface_id:
+                    continue
+                provider = iface_providers.get(str(link.get("provider")))
+                if not provider:
+                    continue
+                if link.get("binding") in _DIRECT_BINDINGS:
+                    add_device(
+                        {
+                            "name": provider["name"],
+                            "binding": "direct",
+                            "ops": provider["ops"],
+                            "instance": provider["disk_index"],
+                            "endpoint": 0,
+                            "device_id": 0,
+                            "service": None,
+                        }
+                    )
+                elif link.get("binding") == "ipc":
+                    add_device(
+                        {
+                            "name": provider["name"],
+                            "binding": "ipc",
+                            "ops": None,
+                            "instance": 0,
+                            "endpoint": provider["endpoint"],
+                            "device_id": int(provider["device_id"] or 0),
+                            "service": provider["domain"],
+                        }
+                    )
+
+            service_info = None
+            local_endpoints = [
+                item["endpoint"] for item in local if item["endpoint"] > 0
+            ]
+            if local_endpoints:
+                service_endpoint = local_endpoints[0]
+                ordered = sorted(
+                    local,
+                    key=lambda item: (
+                        item["device_id"]
+                        if item["device_id"] is not None
+                        else 1 << 30
+                    ),
+                )
+                service_info = {
+                    "name": app_id,
+                    "endpoint": service_endpoint,
+                    "devices": [item["name"] for item in ordered],
+                }
+                if app_service_endpoint <= 0:
+                    app_service_endpoint = service_endpoint
+
+            info["interfaces"][interface_id] = {
+                "devices": devices,
+                "service": service_info,
+            }
+            info["devices_by_interface"][interface_id] = devices
+            all_devices.extend(devices)
+
+        for device in all_devices:
+            if device["binding"] == "ipc" and device["endpoint"] > 0:
+                if device["endpoint"] not in grants:
+                    grants.append(device["endpoint"])
+            if device["binding"] == "direct":
+                needs_mmio = True
+        info["grants"] = grants
+        info["needs_mmio"] = needs_mmio
+        if app_service_endpoint <= 0:
+            for _name, instance in domain_members:
+                endpoint = int(instance.get("endpoint") or 0)
+                if endpoint > 0:
+                    app_service_endpoint = endpoint
+                    break
+        info["service_endpoint"] = app_service_endpoint
+        info["is_service"] = bool(app_service_endpoint > 0)
+        apps[app_id] = info
+
+    return {
+        "interfaces": interfaces,
+        "apps": apps,
+    }
+
+
+def collect_apps(root: Path, plan: dict) -> dict[str, dict]:
+    """Compatibility helper returning the per-app portion of the layout."""
+    return collect_layout(root, plan)["apps"]

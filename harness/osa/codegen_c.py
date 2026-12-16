@@ -1,0 +1,243 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-16
+#
+# Generic C firmware code emitter for binding layouts.
+#
+# Consumes the language-neutral layout from binding_plan.py and emits per-app
+# C config headers/tables for every binding-backed interface.  It does not
+# know interface-specific names; all identifiers derive from interface
+# metadata and binding entries.
+
+from __future__ import annotations
+
+from pathlib import Path
+
+
+def _c_string(value: object) -> str:
+    text = str(value if value is not None else "")
+    text = text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ")
+    return f'"{text}"'
+
+
+def _slug(text: object) -> str:
+    out = "".join(ch if ch.isalnum() else "_" for ch in str(text))
+    return out or "app"
+
+
+def write_common_headers(build_dir: Path, layout: dict) -> None:
+    build_dir = Path(build_dir)
+    for meta in layout.get("interfaces", {}).values():
+        slug = meta["slug"]
+        macro = meta["macro"]
+        text = f'''/* Generated from AssemblyPlan bindings; do not edit. */
+#ifndef OA_{macro}_APP_GENERATED_H
+#define OA_{macro}_APP_GENERATED_H
+
+#define OA_{macro}_BINDING_DIRECT 1
+#define OA_{macro}_BINDING_IPC 2
+
+struct oa_{slug}_ops;
+
+typedef struct {{
+    const char *name;
+    int binding;
+    const struct oa_{slug}_ops *ops;
+    int instance;
+    int endpoint;
+    int device_id;
+    const char *service;
+}} oa_{slug}_device_t;
+
+typedef struct {{
+    const char *service_name;
+    int service_endpoint;
+    const char *const *service_devices;
+    unsigned long service_device_count;
+    const oa_{slug}_device_t *devices;
+    unsigned long device_count;
+}} oa_{slug}_app_config_t;
+
+extern const oa_{slug}_app_config_t g_oa_{slug}_app_config;
+
+#endif /* OA_{macro}_APP_GENERATED_H */
+'''
+        (build_dir / f"oa_{slug}_app.generated.h").write_text(
+            text, encoding="utf-8"
+        )
+
+
+def _write_app_header(app_dir: Path, app_id: str, info: dict) -> None:
+    app_id = str(info.get("id") or app_id)
+    mounts = info.get("mounts") or []
+    header = [
+        "/* Generated from AssemblyPlan; do not edit. */",
+        "#ifndef OA_APP_CONFIG_GENERATED_H",
+        "#define OA_APP_CONFIG_GENERATED_H",
+        "",
+        f"#define OA_APP_NAME {_c_string(app_id)}",
+        f"#define OA_APP_ENDPOINT {int(info.get('service_endpoint') or 0)}",
+        f"#define OA_APP_MOUNT_COUNT {len(mounts)}",
+        "",
+        "typedef struct {",
+        "    const char *path;",
+        "    const char *device;",
+        "    const char *fs;",
+        "} oa_app_mount_t;",
+        "",
+    ]
+    if mounts:
+        header.append("static const oa_app_mount_t g_oa_app_mounts[] = {")
+        for mount in mounts:
+            header.append(
+                "    {"
+                + ", ".join(
+                    [
+                        _c_string(mount.get("path")),
+                        _c_string(mount.get("device")),
+                        _c_string(mount.get("fs")),
+                    ]
+                )
+                + "},"
+            )
+        header.append("};")
+    else:
+        header.append(
+            "static const oa_app_mount_t g_oa_app_mounts[] = {{0, 0, 0}};"
+        )
+    header += ["", "#endif /* OA_APP_CONFIG_GENERATED_H */", ""]
+    (app_dir / "oa_app_config.generated.h").write_text(
+        "\n".join(header), encoding="utf-8"
+    )
+
+
+def _write_interface_app_source(
+    app_dir: Path,
+    app_id: str,
+    meta: dict,
+    interface_info: dict,
+) -> Path:
+    slug = meta["slug"]
+    macro = meta["macro"]
+    devices = list(interface_info.get("devices") or [])
+    service = interface_info.get("service") or {}
+    service_devices = list(service.get("devices") or [])
+    used_ops: list[str] = []
+    for device in devices:
+        if device.get("binding") == "direct":
+            ops = str(device.get("ops") or "")
+            if ops and ops not in used_ops:
+                used_ops.append(ops)
+
+    source = [
+        "/* Generated from AssemblyPlan bindings; do not edit. */",
+        f'#include "oa_{slug}_app.generated.h"',
+        "",
+    ]
+    for ops in used_ops:
+        source.append(f"extern const struct oa_{slug}_ops {ops};")
+    if used_ops:
+        source.append("")
+    if devices:
+        source.append(
+            f"static const oa_{slug}_device_t g_oa_app_bindings[] = {{"
+        )
+        for device in devices:
+            direct = device.get("binding") == "direct"
+            ops_expr = f"&{device.get('ops')}" if direct else "0"
+            binding_expr = (
+                f"OA_{macro}_BINDING_DIRECT"
+                if direct
+                else f"OA_{macro}_BINDING_IPC"
+            )
+            service_expr = (
+                _c_string(device.get("service"))
+                if device.get("service")
+                else "0"
+            )
+            source.append(
+                "    {"
+                + ", ".join(
+                    [
+                        _c_string(device.get("name")),
+                        binding_expr,
+                        ops_expr,
+                        str(int(device.get("instance") or 0)),
+                        str(int(device.get("endpoint") or 0)),
+                        str(int(device.get("device_id") or 0)),
+                        service_expr,
+                    ]
+                )
+                + "},"
+            )
+        source.append("};")
+    else:
+        source.append(
+            f"static const oa_{slug}_device_t g_oa_app_bindings[] = "
+            "{{0, 0, 0, 0, 0, 0, 0}};"
+        )
+    source.append(f"#define OA_APP_DEVICE_COUNT {len(devices)}")
+    source.append("")
+    if service_devices:
+        source.append(
+            "static const char *const g_oa_app_service_devices[] = {"
+        )
+        for name in service_devices:
+            source.append(f"    {_c_string(name)},")
+        source.append("};")
+    else:
+        source.append(
+            "static const char *const g_oa_app_service_devices[] = {0};"
+        )
+    source.append(
+        f"#define OA_APP_SERVICE_DEVICE_COUNT {len(service_devices)}"
+    )
+    source.append("")
+    source.append(
+        f"const oa_{slug}_app_config_t g_oa_{slug}_app_config = {{"
+    )
+    source.append(f"    {_c_string(service.get('name') or app_id)},")
+    source.append(f"    {int(service.get('endpoint') or 0)},")
+    source.append("    g_oa_app_service_devices,")
+    source.append("    OA_APP_SERVICE_DEVICE_COUNT,")
+    source.append("    g_oa_app_bindings,")
+    source.append("    OA_APP_DEVICE_COUNT,")
+    source.append("};")
+    source.append("")
+    path = app_dir / f"oa_{slug}_app.c"
+    path.write_text("\n".join(source), encoding="utf-8")
+    return path
+
+
+def write_app(build_dir: Path, app_id: str, layout: dict) -> dict:
+    """Write generic app config header and all binding tables for one app."""
+    build_dir = Path(build_dir)
+    app_id = str(app_id)
+    info = (layout.get("apps") or {}).get(app_id) or {}
+    app_dir = build_dir / "apps" / _slug(app_id)
+    app_dir.mkdir(parents=True, exist_ok=True)
+    _write_app_header(app_dir, app_id, info)
+
+    sources: list[Path] = []
+    for interface_id, meta in (layout.get("interfaces") or {}).items():
+        c_bindings = meta.get("languages") or []
+        if c_bindings and "c" not in c_bindings:
+            continue
+        iface_info = (info.get("interfaces") or {}).get(interface_id) or {}
+        sources.append(
+            _write_interface_app_source(app_dir, app_id, meta, iface_info)
+        )
+    return {
+        "include_dir": app_dir,
+        "sources": sources,
+        "config": info,
+    }
+
+
+def write_apps(build_dir: Path, layout: dict) -> dict[str, dict]:
+    write_common_headers(build_dir, layout)
+    out: dict[str, dict] = {}
+    for app_id in (layout.get("apps") or {}):
+        out[app_id] = write_app(build_dir, app_id, layout)
+    return out

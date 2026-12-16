@@ -389,9 +389,9 @@ static int backend_fs_ops(const char *name, const vfs_fs_ops_t **ops,
 int vfs_backend_mount_all(void) {
     int changed = 0;
 #ifdef OA_VFS_HAS_MOUNT_CONFIG
-    if (OA_BLOCK_MOUNT_COUNT > 0) {
-        for (unsigned long i = 0; i < OA_BLOCK_MOUNT_COUNT; i++) {
-            const oa_block_mount_t *mount = &g_oa_block_mounts[i];
+    if (OA_APP_MOUNT_COUNT > 0) {
+        for (unsigned long i = 0; i < OA_APP_MOUNT_COUNT; i++) {
+            const oa_app_mount_t *mount = &g_oa_app_mounts[i];
             const vfs_fs_ops_t *ops = 0;
             int fs_id = 0;
             vfs_mount_ctx_t *ctx = 0;

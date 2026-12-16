@@ -13,7 +13,7 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
-from .. import assembly, blockgen, builder, spec, util
+from .. import assembly, binding_plan, builder, codegen_c, spec, util
 from ..ext2_image import (
     BLOCK_SIZE as EXT2_BLOCK_SIZE,
     BLOCKS as EXT2_BLOCKS,
@@ -502,7 +502,7 @@ def _write_kernel_apps_header(
     apps: list[dict],
     embed_all: bool,
     embedded: set[str],
-    block_apps: dict[str, dict] | None = None,
+    app_configs: dict[str, dict] | None = None,
 ) -> None:
     lines = [
         "/* Generated from AssemblyPlan process apps; do not edit. */",
@@ -536,7 +536,7 @@ def _write_kernel_apps_header(
             lines.append("")
         grant_symbols: dict[str, str] = {}
         for app in apps:
-            info = (block_apps or {}).get(app["id"]) or {}
+            info = (app_configs or {}).get(app["id"]) or {}
             grants = [int(item) for item in info.get("grants") or []]
             if not grants:
                 continue
@@ -552,7 +552,7 @@ def _write_kernel_apps_header(
         lines.append("static const oa_kernel_app_t g_oa_kernel_apps[] = {")
         for app in apps:
             name = app["id"]
-            info = (block_apps or {}).get(name) or {}
+            info = (app_configs or {}).get(name) or {}
             symbol = _embedded_app_symbol(name, embed_all, embedded)
             if symbol:
                 elf_expr = symbol
@@ -560,9 +560,8 @@ def _write_kernel_apps_header(
             else:
                 elf_expr = "0"
                 size_expr = "0"
-            service = info.get("service") or {}
-            endpoint = int(service.get("endpoint") or 0)
-            device_service = 1 if info.get("service") else 0
+            endpoint = int(info.get("service_endpoint") or 0)
+            device_service = 1 if info.get("is_service") else 0
             if info.get("needs_mmio"):
                 mmio = (
                     "0x0A000000UL",
@@ -895,10 +894,10 @@ def build(
             app_entries = assembly.user_apps(assembly_plan)
         except Exception as exc:
             return _error(str(exc))
-    block_layout: dict[str, dict] = {}
+    app_layout: dict = {"interfaces": {}, "apps": {}}
     if assembly_plan:
         try:
-            block_layout = blockgen.collect_layout(root, assembly_plan)
+            app_layout = binding_plan.collect_layout(root, assembly_plan)
         except Exception as exc:
             return _error(str(exc))
     kernel_components = plan.get("components") or {}
@@ -989,7 +988,7 @@ def build(
     )
     if assembly_plan:
         _write_assembly_header(build_dir / "oa_assembly.generated.h", assembly_plan)
-    blockgen.write_common_header(build_dir)
+    codegen_c.write_common_headers(build_dir, app_layout)
     info_flags = ["-include", str(info_header)]
     image_dir = out_dir / "image"
     image_dir.mkdir(parents=True, exist_ok=True)
@@ -1140,9 +1139,7 @@ def build(
         _report(progress, 5 + int(5 * app_index / max(1, len(user_specs))),
                 f"编译用户态 {app['id']}")
         name = app["id"]
-        app_generated = blockgen.write_app(
-            build_dir, name, block_layout.get(name)
-        )
+        app_generated = codegen_c.write_app(build_dir, name, app_layout)
         app_sources = app.get("sources") or [app["source"]]
         app_includes = [app_generated["include_dir"]]
         app_includes.extend(user_includes)
@@ -1171,23 +1168,24 @@ def build(
                 return _error(f"user app compile failed: {name}", log_path=str(log_path))
             user_objs.append(user_obj)
 
-        block_obj = build_dir / f"user-{name}-block.o"
-        command = [clang, *CFLAGS_USER, *info_flags]
-        for include in app_includes:
-            command += ["-I", str(include)]
-        command += ["-c", str(app_generated["source"]), "-o", str(block_obj)]
-        proc = subprocess.run(
-            command, cwd=out_dir, capture_output=True, text=True, env=env
-        )
-        log.append("$ " + " ".join(command))
-        log.append((proc.stdout or "") + (proc.stderr or ""))
-        if proc.returncode != 0:
-            log_path.write_text("\n".join(log), encoding="utf-8")
-            return _error(
-                f"user app block adapter compile failed: {name}",
-                log_path=str(log_path),
+        for cfg_index, cfg_source in enumerate(app_generated.get("sources") or []):
+            cfg_obj = build_dir / f"user-{name}-config-{cfg_index}.o"
+            command = [clang, *CFLAGS_USER, *info_flags]
+            for include in app_includes:
+                command += ["-I", str(include)]
+            command += ["-c", str(cfg_source), "-o", str(cfg_obj)]
+            proc = subprocess.run(
+                command, cwd=out_dir, capture_output=True, text=True, env=env
             )
-        user_objs.append(block_obj)
+            log.append("$ " + " ".join(command))
+            log.append((proc.stdout or "") + (proc.stderr or ""))
+            if proc.returncode != 0:
+                log_path.write_text("\n".join(log), encoding="utf-8")
+                return _error(
+                    f"user app binding config compile failed: {name}",
+                    log_path=str(log_path),
+                )
+            user_objs.append(cfg_obj)
 
         user_elf = build_dir / f"user-{name}.elf"
         if rust_lld:
@@ -1223,7 +1221,7 @@ def build(
         user_specs,
         embed_all,
         embedded,
-        block_layout,
+        app_layout.get("apps") or {},
     )
     if build_dir not in includes:
         includes.append(build_dir)
