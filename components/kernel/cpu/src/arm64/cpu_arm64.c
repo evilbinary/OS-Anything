@@ -64,6 +64,13 @@ void cpu_cache_clean_range(unsigned long start, unsigned long end) {
     cpu_barrier();
 }
 
+void cpu_cache_invalidate_range(unsigned long start, unsigned long end) {
+    for (unsigned long addr = start & ~63UL; addr < end; addr += 64) {
+        __asm__ volatile("dc ivac, %0" :: "r"(addr) : "memory");
+    }
+    cpu_barrier();
+}
+
 void cpu_counter_user_enable(void) {
     unsigned long value = 3UL; /* CNTKCTL_EL1.EL0PCTEN | EL0VCTEN */
     __asm__ volatile("msr cntkctl_el1, %0" :: "r"(value) : "memory");

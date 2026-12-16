@@ -41,6 +41,7 @@ verify:
     - "[oa] rp1 uart periphid 0x11"
     - "[oa] mmc capacity="
     - "[oa] mmc read ok"
+    - "[oa] net rp1-gem mac "
     - "[oa] microkernel: ipc ready, entering user mode"
     - "[console] microkernel console online"
 
@@ -86,6 +87,7 @@ assembly:
     fat32: fat32@0.1.0
     ext2: ext2@0.1.0
     block: sdhci-bcm2712@0.1.0
+    net: rp1-gem@0.1.0
     service-core:
       component: service-core@0.1.0
       domain: service

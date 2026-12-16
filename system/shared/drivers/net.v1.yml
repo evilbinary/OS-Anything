@@ -1,0 +1,100 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-17
+
+apiVersion: osa/v0
+kind: Interface
+id: net.v1
+version: 1.0.0
+status: draft
+summary: 以太网设备统一接口。按 profile 实例名打开本进程 net handle id，轮询收发原始以太帧，并查询 MAC、链路和统计。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+types:
+  net_id:
+    kind: alias
+    of: i32
+
+methods:
+  - name: net_open
+    summary: 按 profile 实例名打开以太网设备 handle id；name 为空时打开第一个 net.v1 设备。成功返回非负本地 id，失败返回负错误码。
+    inputs:
+      - { name: name, type: "const char*" }
+    output: net_id
+    side_effects: external
+    errors: [OA_NOT_FOUND, OA_ENODEV, OA_ENOMEM]
+    invariants:
+      - handle id 仅在当前进程/domain 本地有效，不能跨进程传输
+      - 底层 direct/IPC binding 对调用者不可见
+
+  - name: net_close
+    summary: 关闭本进程 net handle id；重复关闭或无效 id 返回错误。
+    inputs:
+      - { name: dev, type: net_id }
+    output: i32
+    side_effects: reversible
+    errors: [OA_EINVAL]
+
+  - name: net_mac
+    summary: 读取 6 字节 MAC 地址到 buf。
+    inputs:
+      - { name: dev, type: net_id }
+      - { name: buf, type: "u8*" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_ENODEV]
+    invariants:
+      - buf 至少有 6 字节
+
+  - name: net_link
+    summary: 轮询链路状态，返回 1 表示 link up、0 表示 link down；通过非空出参写回协商速率（Mbps）和双工（1=full）。
+    inputs:
+      - { name: dev, type: net_id }
+      - { name: speed_mbps, type: "u32*" }
+      - { name: duplex, type: "u32*" }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_ENODEV]
+
+  - name: net_read
+    summary: 非阻塞读取一帧原始以太帧；返回帧长度，0 表示暂无帧，负值表示错误。
+    inputs:
+      - { name: dev, type: net_id }
+      - { name: buf, type: "u8*" }
+      - { name: len, type: u32 }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_ENODEV, OA_EPIPE]
+    invariants:
+      - buf 至少有 len 字节
+      - 返回长度不超过 len
+
+  - name: net_write
+    summary: 发送一帧原始以太帧；返回接受的字节数，0 表示链路未就绪或发送队列忙，负值表示错误。
+    inputs:
+      - { name: dev, type: net_id }
+      - { name: buf, type: "const u8*" }
+      - { name: len, type: u32 }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_ENODEV, OA_EPIPE]
+    invariants:
+      - buf 至少有 len 字节
+
+  - name: net_stats
+    summary: 读取 32 位统计计数到 stats，最多 count 个；顺序为 rx_frames、rx_errors、tx_frames、tx_errors、tx_busy。返回写入个数。
+    inputs:
+      - { name: dev, type: net_id }
+      - { name: stats, type: "u32*" }
+      - { name: count, type: u32 }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_ENODEV]
+    invariants:
+      - stats 至少有 count 个 32 位元素
+
+compatibility:
+  abi: function-call
+  languages: [c]

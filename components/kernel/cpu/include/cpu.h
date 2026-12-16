@@ -18,6 +18,7 @@ void cpu_halt(void) __attribute__((noreturn));
 void cpu_barrier(void);
 void cpu_icache_invalidate(void);
 void cpu_cache_clean_range(unsigned long start, unsigned long end);
+void cpu_cache_invalidate_range(unsigned long start, unsigned long end);
 void cpu_counter_user_enable(void);
 unsigned long long cpu_counter_freq(void);
 unsigned long long cpu_counter_read(void);
