@@ -19,8 +19,12 @@ static unsigned long g_l2[512] __attribute__((aligned(4096)));
 #define MMU_BLOCK_USER 0x745UL
 
 static oa_mem_map_t g_platform_map;
+static int g_mmu_initialized;
 
 int mmu_init(const oa_mem_map_t *map) {
+    if (!map && g_mmu_initialized) {
+        goto program_regs;
+    }
     for (int i = 0; i < 512; i++) {
         g_l1[i] = 0;
         g_l2[i] = 0;
@@ -69,7 +73,9 @@ int mmu_init(const oa_mem_map_t *map) {
             }
         }
     }
+    g_mmu_initialized = 1;
 
+program_regs:;
     unsigned long mair = 0xFF00UL; /* attr0 device-nGnRnE, attr1 normal WB */
     unsigned long tcr = 25UL | (1UL << 8) | (1UL << 10) | (3UL << 12)
                         | (25UL << 16) | (1UL << 23) | (2UL << 32);
@@ -78,9 +84,12 @@ int mmu_init(const oa_mem_map_t *map) {
     __asm__ volatile("msr tcr_el1, %0" :: "r"(tcr));
     __asm__ volatile("msr ttbr0_el1, %0" :: "r"((unsigned long)g_l1));
     __asm__ volatile("msr ttbr1_el1, %0" :: "r"(0UL));
-    __asm__ volatile("tlbi vmalle1is\n"
-                     "dsb sy\n"
-                     "isb" ::: "memory");
+    if (map) {
+        __asm__ volatile("tlbi vmalle1is" ::: "memory");
+    } else {
+        __asm__ volatile("tlbi vmalle1" ::: "memory");
+    }
+    cpu_barrier();
     return 0;
 }
 

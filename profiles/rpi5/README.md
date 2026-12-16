@@ -92,6 +92,22 @@ EL0 `console` 不再直接操作 PL011 寄存器：它声明 `requires: [serial.
 构建时链接 `uart-pl011` 的 user 实现，通过 `serial_*` 收发。输入中断由
 内核注册 UART10 IRQ 152，PL011 侧使能 `RXIM|RTIM` 并设置 FIFO 阈值。
 
+## SD 卡与用户程序
+
+SD 卡的 FAT32 分区会挂载到 `/fat`（支持 MBR 分区表、superfloppy 和旧的 QEMU
+固定 LBA 布局）。启动后可直接查看和读写：
+
+```text
+oa> ls /fat
+oa> cat /fat/config.txt
+```
+
+`/fat/bin` 里若放的是 Linux/树莓派用户态程序（例如 YiYiYa 的 `logo`、
+`ls`、`wl-teapot`），OS-Anything 的 `loader-elf` 会拒绝加载，shell 打印
+`[oa] microkernel: loader failed for ...` 和 `[shell] exec error` 后回到
+提示符，不会停机。OS-Anything 用户程序需使用 `libuser` + `user.ld` 编译
+（静态 ELF，代码 `0x48000000`、数据 `0x48500000`，单次 exec 上限 256KB）。
+
 ## 当前范围
 
 ```text
@@ -104,7 +120,8 @@ ARM generic timer CNTV / GIC PPI 11（INTID 27）
 pcie-brcm（BCM2712 PCIe2 根复合体、outbound 窗口、RP1 配置空间）
 board-rpi5（platform 组件，kernel domain oa_board_init：PCIe2/RP1 探测 + microSD 容量/首扇区）
 RP1 窗口探测（UART PeriphID、GPIO14/15、PADS14）
-sdhci-bcm2712（BCM2712 SDIO1 microSD SDHCI PIO，CSD 容量解析 + 扇区读）
+sdhci-bcm2712（BCM2712 SDIO1 microSD SDHCI PIO，CSD 容量解析 + 扇区读/写）
+EL0 VFS FAT32 挂载 /fat（MBR/superfloppy 探测，扇区与读簇位置缓存）
 ```
 
 Pi5 当前先单核启动（`smp_start_cpus=1`）；GPIO 驱动、mailbox 还没接入。

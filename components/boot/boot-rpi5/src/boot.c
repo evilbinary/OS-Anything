@@ -288,8 +288,9 @@ void boot_main(void) {
     /* Pi5 DTB: psci.method = "smc"; Cortex-A76 DynamIQ uses MPIDR Aff1. */
     info.psci_smc = 1;
     info.mpidr_shift = 8;
-    /* Bring up single-core first; PSCI SMP needs cache maintenance on Pi5. */
-    info.smp_start_cpus = 1;
+    /* Pi5 DTB: 4x Cortex-A76.  Secondary cores come up through PSCI CPU_ON;
+     * smp-arm64 publishes the low-RAM cache lines before waking them. */
+    info.smp_start_cpus = 4;
     info.mmu_map.regions = g_rpi5_mmu_regions;
     info.mmu_map.count =
         sizeof(g_rpi5_mmu_regions) / sizeof(g_rpi5_mmu_regions[0]);

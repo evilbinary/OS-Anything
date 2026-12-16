@@ -20,7 +20,7 @@ toolchain: aarch64-none-elf
 
 verify:
   kind: image
-  timeout: 30
+  timeout: 40
   input_delay: 3
   input: |
     help
@@ -64,6 +64,8 @@ verify:
     cat /after.txt
     spawn shm
     sleep 200
+    exec /ext2/notelf
+    echo bad elf alive
   expect:
     - "[oa] microkernel: boot"
     - "[oa] mk smp mmu ok"
@@ -189,6 +191,10 @@ verify:
     - "[captest] try wait ok"
     - "[captest] cap transfer ok"
     - "[captest] revoke cascade ok"
+    - "[shell] exec /ext2/notelf"
+    - "[oa] microkernel: loader failed for notelf"
+    - "[shell] exec error"
+    - "[shell] echo: bad elf alive"
 
 assembly:
   defaults:
@@ -298,6 +304,7 @@ build:
     - { path: bin/shm, app: shm }
     - { path: bin/shm-peer, app: shm-peer }
     - { path: bin/shell, app: shell }
+    - { path: notelf, text: "not an OS-Anything ELF\n" }
 
 
 run:

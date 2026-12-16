@@ -15,12 +15,21 @@
 #include "serial.h"
 #include "pcie.h"
 #include "block.h"
+#include "cpu.h"
 
 #define BCM2712_RP1_BASE 0x1F00000000UL
 #define BCM2712_RP1_UART0 (BCM2712_RP1_BASE + 0x30000UL)
 #define BCM2712_RP1_GPIO (BCM2712_RP1_BASE + 0xD0000UL)
 #define BCM2712_RP1_PADS (BCM2712_RP1_BASE + 0xF0000UL)
 #define BCM2712_PCIE2_BASE 0x1000120000UL
+
+/* Pi5 secondary cores start with MMU/cache off and do not snoop the primary's
+ * dirty D-cache; clean the low kernel/RAM window to PoC before CPU_ON. */
+void oa_smp_platform_prepare(void) {
+    extern char _start[];
+    cpu_cache_clean_range((unsigned long)_start,
+                          (unsigned long)_start + 128UL * 1024 * 1024);
+}
 
 int oa_board_init(void) {
     serial_puts("[oa] rpi5 bcm2712 bring-up\n");

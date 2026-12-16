@@ -50,7 +50,7 @@ static volatile unsigned int g_bkl_owner = OA_SMP_BKL_NONE;
 static volatile unsigned int g_bkl_depth;
 
 static void smp_barrier(void) {
-    __asm__ volatile("dsb sy" ::: "memory");
+    cpu_barrier();
 }
 
 static void smp_cpu_halt(void) {
@@ -96,6 +96,27 @@ static void smp_secondary_main(unsigned long cpu) __attribute__((used));
 
 __attribute__((naked)) static void smp_secondary_entry(unsigned long cpu) {
     __asm__ volatile(
+        /* Generic ARM64 PSCI CPU_ON entry: non-secure firmware may enter at
+         * EL2 or EL1; drop to EL1h before touching *_el1 registers.  x0
+         * (cpu context) is preserved. */
+        "mrs x9, CurrentEL\n"
+        "cmp x9, #(2 << 2)\n"
+        "b.ne 1f\n"
+        "mov x9, #0\n"
+        "msr cptr_el2, x9\n"
+        "mov x9, #(1 << 31)\n"
+        "msr hcr_el2, x9\n"
+        "mov x9, #0x0800\n"
+        "movk x9, #0x30d0, lsl #16\n"
+        "msr sctlr_el1, x9\n"
+        "isb\n"
+        "mov x9, #0x3C5\n"
+        "msr spsr_el2, x9\n"
+        "adr x9, 1f\n"
+        "msr elr_el2, x9\n"
+        "isb\n"
+        "eret\n"
+        "1:\n"
         "msr spsel, #1\n"
         "adrp x1, g_stacks\n"
         "add x1, x1, :lo12:g_stacks\n"
@@ -112,6 +133,8 @@ static void smp_secondary_main(unsigned long cpu) {
     }
     __asm__ volatile("msr daifset, #0xf");
     __asm__ volatile("msr vbar_el1, %0" :: "r"((unsigned long)g_vector));
+    /* Allow EL0 counters on this core too (CNTKCTL_EL1 is per-CPU). */
+    cpu_counter_user_enable();
     smp_barrier();
     if (mmu_init(0) != 0 || mmu_enable() != 0) {
         smp_cpu_halt();
@@ -131,7 +154,7 @@ static void smp_secondary_main(unsigned long cpu) {
 
     g_cpu_ids[cpu] = (unsigned long)cpu_id();
     g_online[cpu] = 1;
-    g_online_count++;
+    __sync_fetch_and_add(&g_online_count, 1);
     smp_barrier();
     __asm__ volatile("msr daifclr, #2" ::: "memory");
     for (;;) {
@@ -198,6 +221,8 @@ int smp_init(unsigned int cpus, unsigned int start_cpus, void *vector,
     return 0;
 }
 
+extern void oa_smp_platform_prepare(void) __attribute__((weak));
+
 int smp_start(void) {
     if (g_cpus == 0) {
         return -22;
@@ -208,7 +233,11 @@ int smp_start(void) {
 
     unsigned long mpidr;
     __asm__ volatile("mrs %0, mpidr_el1" : "=r"(mpidr));
-    __asm__ volatile("dsb sy; ic iallu; isb" ::: "memory");
+    /* Optional platform hook: publish cache/power state before CPU_ON. */
+    if (oa_smp_platform_prepare) {
+        oa_smp_platform_prepare();
+    }
+    cpu_icache_invalidate();
     for (unsigned long cpu = 1; cpu < g_start_cpus; cpu++) {
         unsigned long field_mask = 0xFFUL << g_mpidr_shift;
         unsigned long target = (mpidr & 0x00FFFFFFUL & ~field_mask) |

@@ -52,6 +52,24 @@ void cpu_barrier(void) {
     __asm__ volatile("dsb sy; isb" ::: "memory");
 }
 
+void cpu_icache_invalidate(void) {
+    __asm__ volatile("ic iallu" ::: "memory");
+    cpu_barrier();
+}
+
+void cpu_cache_clean_range(unsigned long start, unsigned long end) {
+    for (unsigned long addr = start; addr < end; addr += 64) {
+        __asm__ volatile("dc civac, %0" :: "r"(addr) : "memory");
+    }
+    cpu_barrier();
+}
+
+void cpu_counter_user_enable(void) {
+    unsigned long value = 3UL; /* CNTKCTL_EL1.EL0PCTEN | EL0VCTEN */
+    __asm__ volatile("msr cntkctl_el1, %0" :: "r"(value) : "memory");
+    __asm__ volatile("isb" ::: "memory");
+}
+
 unsigned long long cpu_counter_freq(void) {
     unsigned long long freq;
     __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(freq));
