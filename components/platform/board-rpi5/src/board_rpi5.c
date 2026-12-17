@@ -16,7 +16,6 @@
 #include "pcie.h"
 #include "rp1.h"
 #include "block.h"
-#include "net.h"
 #include "rtc.h"
 #include "cpu.h"
 
@@ -131,57 +130,6 @@ int oa_board_init(void) {
         return -1;
     }
     serial_puts("[oa] mmc read ok\n");
-
-    /* RP1 Cadence GEM Ethernet.  PCIe2/RP1 BAR setup and the 0x1f00000000
-     * Device window are already live above; net_open() brings up the RP1
-     * clocks, PHY/MDIO and polling DMA rings.  Network is optional for
-     * booting, so failure is reported but does not stop the boot. */
-    int net = net_open(0);
-    if (net < 0) {
-        serial_puts("[oa] net rp1-gem not ready\n");
-        return 0;
-    }
-    unsigned char mac[6] = {0, 0, 0, 0, 0, 0};
-    unsigned int speed = 0;
-    unsigned int duplex = 0;
-    int link = net_link(net, &speed, &duplex);
-    (void)net_mac(net, mac);
-    serial_puts("[oa] net rp1-gem mac ");
-    for (int i = 0; i < 6; i++) {
-        if (i) {
-            serial_putc(':');
-        }
-        board_put_hex_byte(mac[i]);
-    }
-    serial_puts(" link ");
-    serial_putu((unsigned long long)(link > 0 ? 1 : 0));
-    serial_puts(" speed ");
-    serial_putu(speed);
-    serial_puts(" duplex ");
-    serial_putu(duplex);
-    serial_putc('\n');
-    unsigned int netinfo[12];
-    int netinfo_count = net_info(net, netinfo, 12);
-    if (netinfo_count >= 9) {
-        serial_puts("[oa] net rp1-gem mid 0x");
-        serial_puthex(netinfo[0]);
-        serial_puts(" phy ");
-        serial_putu(netinfo[6]);
-        serial_puts(" addr ");
-        if (netinfo[6]) {
-            serial_putu(netinfo[4]);
-        } else {
-            serial_putc('-');
-        }
-        serial_puts(" id 0x");
-        serial_puthex(netinfo[5]);
-        serial_puts(" bmsr 0x");
-        serial_puthex(netinfo[7]);
-        serial_puts(" stat19 0x");
-        serial_puthex(netinfo[8]);
-        serial_putc('\n');
-    }
-    net_close(net);
 
     /* BCM2836-style tick-derived software RTC.  The timer component is
      * initialized after board bring-up, so this early probe reports the

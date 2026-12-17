@@ -46,8 +46,11 @@ verify:
     - "[display] bcm2712 fill ok"
     - "[display-test] move test start"
     - "[display-test] fps "
-    - "[oa] net rp1-gem mac "
-    - "[oa] net rp1-gem mid 0x"
+    - "[net] rp1-gem mac "
+    - "[net] rp1-gem mid 0x"
+    - "[net-test] link up"
+    - "[net-test] tx "
+    - "[net-test] done"
     - "[oa] rtc bcm2836 "
     - "[oa] microkernel: ipc ready, entering user mode"
     - "[console] microkernel console online"
@@ -96,11 +99,13 @@ assembly:
     fat32: fat32@0.1.0
     ext2: ext2@0.1.0
     block: sdhci-bcm2712@0.1.0
-    net: rp1-gem@0.1.0
     rtc: rtc-bcm2836@0.1.0
     display0:
       component: display-bcm2712@0.1.0
       domain: display
+    net0:
+      component: rp1-gem@0.1.0
+      domain: net
     service-core:
       component: service-core@0.1.0
       domain: service
@@ -154,6 +159,15 @@ assembly:
       startup: true
     display-test:
       component: display-test
+      grants: [1, 2]
+      startup: true
+    net:
+      component: system/net
+      endpoint: 9
+      grants: [1, 5]
+      startup: true
+    net-test:
+      component: net-test
       grants: [1, 2]
       startup: true
 

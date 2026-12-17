@@ -9,7 +9,7 @@ id: rp1-gem
 role: driver
 version: 0.1.0
 status: experimental
-description: "Raspberry Pi 5 / RP1 Cadence GEM 以太网驱动：RP1 时钟、BCM54213 MDIO/PHY 自动协商、64 位 DMA 描述符环与原始以太帧轮询，提供 net.v1（参照 YiYiYa 的 rp1_gem.c）。"
+description: "Raspberry Pi 5 / RP1 Cadence GEM 以太网驱动（EL0 用户态）：RP1 时钟、BCM54213 MDIO/PHY 自动协商、64 位 DMA 描述符环与原始以太帧轮询，提供 net.v1（参照 YiYiYa 的 rp1_gem.c）。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
@@ -25,10 +25,10 @@ architectures: [arm64]
 protocol: net
 matches:
   - "dt:raspberrypi,rp1-gem"
-  - "mmio:0x1f00100000"
+  - "mmio:0x1f00000000"
 resources:
   mmio: true
-  mmio_size: 0x4000
+  mmio_size: 0x110000
   irq: 0
   dma: true
 
@@ -38,3 +38,7 @@ implementations:
     include:
       - ../../common/include
     description: RP1 Cadence GEM 原始以太帧轮询驱动（无中断）
+    user:
+      source: src/rp1_gem.c
+      include:
+        - ../../common/include

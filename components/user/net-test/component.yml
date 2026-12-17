@@ -1,0 +1,27 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-17
+
+apiVersion: osa/v0
+kind: Component
+id: net-test
+role: app
+version: 0.1.0
+status: experimental
+description: "网络测试应用：通过 net.v1 IPC 客户端查询 MAC/链路/信息/统计，发送广播以太测试帧并轮询接收帧。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: [net.v1]
+
+architectures: [arm64]
+
+implementations:
+  default:
+    source: src/main.c
+    description: AArch64 EL0 net IPC probe

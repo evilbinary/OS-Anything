@@ -20,13 +20,22 @@
  */
 
 #include "net_ops.h"
+#if defined(OA_USER_MODE)
+#include "mk.h"
+#else
 #include "cpu.h"
+#endif
 
 typedef unsigned char u8;
 typedef unsigned int u32;
 typedef unsigned long long u64;
 
+#if defined(OA_USER_MODE)
+/* The app MMIO window maps RP1 0x1f00000000..0x1f00110000 at 0x48600000. */
+#define RP1_CPU_BASE 0x48600000ULL
+#else
 #define RP1_CPU_BASE 0x1F00000000ULL
+#endif
 #define GEM_BASE (RP1_CPU_BASE + 0x100000ULL)
 #define GEM_SIZE 0x4000U
 #define CLK_BASE (RP1_CPU_BASE + 0x18000ULL)
@@ -147,10 +156,12 @@ typedef struct {
 } gem_state_t;
 
 static gem_state_t g_gem;
-static gem_desc_t g_rx_desc[RX_NUM] __attribute__((aligned(64)));
-static gem_desc_t g_tx_desc[TX_NUM] __attribute__((aligned(64)));
-static u8 g_rx_buf[RX_NUM][GEM_MTU] __attribute__((aligned(64)));
-static u8 g_tx_buf[TX_NUM][GEM_MTU] __attribute__((aligned(64)));
+/* Keep each DMA object inside one 4 KiB page: user-mode mk_phys() returns a
+ * page-contiguous physical range for each descriptor array/buffer row. */
+static gem_desc_t g_rx_desc[RX_NUM] __attribute__((aligned(4096)));
+static gem_desc_t g_tx_desc[TX_NUM] __attribute__((aligned(4096)));
+static u8 g_rx_buf[RX_NUM][GEM_MTU] __attribute__((aligned(4096)));
+static u8 g_tx_buf[TX_NUM][GEM_MTU] __attribute__((aligned(4096)));
 
 static void gem_memcpy(void *dst, const void *src, u32 len) {
     u8 *d = (u8 *)dst;
@@ -167,13 +178,41 @@ static void gem_memset(void *dst, u8 value, u32 len) {
     }
 }
 
+static inline void gem_barrier(void) {
+#if defined(OA_USER_MODE)
+    __asm__ volatile("dsb sy; isb" ::: "memory");
+#else
+    cpu_barrier();
+#endif
+}
+
+static u64 gem_counter_freq(void) {
+#if defined(OA_USER_MODE)
+    u64 value;
+    __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(value));
+    return value;
+#else
+    return cpu_counter_freq();
+#endif
+}
+
+static u64 gem_counter_read(void) {
+#if defined(OA_USER_MODE)
+    u64 value;
+    __asm__ volatile("mrs %0, cntvct_el0" : "=r"(value));
+    return value;
+#else
+    return cpu_counter_read();
+#endif
+}
+
 static inline u32 gem_read(u32 off) {
     return *(volatile u32 *)(unsigned long)(GEM_BASE + off);
 }
 
 static inline void gem_write(u32 off, u32 val) {
     *(volatile u32 *)(unsigned long)(GEM_BASE + off) = val;
-    cpu_barrier();
+    gem_barrier();
 }
 
 static inline u32 clk_read(u32 off) {
@@ -182,7 +221,7 @@ static inline u32 clk_read(u32 off) {
 
 static inline void clk_write(u32 off, u32 val) {
     *(volatile u32 *)(unsigned long)(CLK_BASE + off) = val;
-    cpu_barrier();
+    gem_barrier();
 }
 
 static u32 gem_mmio_read(u64 addr) {
@@ -191,11 +230,11 @@ static u32 gem_mmio_read(u64 addr) {
 
 static void gem_mmio_write(u64 addr, u32 val) {
     *(volatile u32 *)(unsigned long)addr = val;
-    cpu_barrier();
+    gem_barrier();
 }
 
 static void gem_udelay(u32 us) {
-    u64 freq = cpu_counter_freq();
+    u64 freq = gem_counter_freq();
     if (freq < 1000000ULL || freq > 1000000000ULL) {
         volatile u32 i;
         for (i = 0; i < us * 1000U; i++) {
@@ -206,17 +245,25 @@ static void gem_udelay(u32 us) {
     if (ticks == 0) {
         ticks = 1;
     }
-    u64 start = cpu_counter_read();
-    while ((cpu_counter_read() - start) < ticks) {
+    u64 start = gem_counter_read();
+    while ((gem_counter_read() - start) < ticks) {
     }
 }
 
 static void gem_dcache_clean(void *ptr, u32 len) {
+#if defined(OA_USER_MODE)
+    (void)mk_cache_flush((unsigned long)ptr, (unsigned long)len);
+#else
     cpu_cache_clean_range((unsigned long)ptr, (unsigned long)ptr + len);
+#endif
 }
 
 static void gem_dcache_invalidate(void *ptr, u32 len) {
+#if defined(OA_USER_MODE)
+    (void)mk_cache_flush((unsigned long)ptr, (unsigned long)len);
+#else
     cpu_cache_invalidate_range((unsigned long)ptr, (unsigned long)ptr + len);
+#endif
 }
 
 static void gem_clock_on(u32 ctrl, u32 div, u32 sel) {
@@ -408,14 +455,24 @@ static void gem_apply_link(void) {
     }
 }
 
+static u64 gem_dma_addr(const void *ptr) {
+#if defined(OA_USER_MODE)
+    long pa = mk_phys(ptr);
+    if (pa <= 0) {
+        return 0;
+    }
+    return (u64)(unsigned long)pa + GEM_DMA_ADD;
+#else
+    return (u64)(unsigned long)ptr + GEM_DMA_ADD;
+#endif
+}
+
 static u32 gem_dma_lo(const void *ptr) {
-    u64 addr = (u64)(unsigned long)ptr + GEM_DMA_ADD;
-    return (u32)addr;
+    return (u32)gem_dma_addr(ptr);
 }
 
 static u32 gem_dma_hi(const void *ptr) {
-    u64 addr = (u64)(unsigned long)ptr + GEM_DMA_ADD;
-    return (u32)(addr >> 32);
+    return (u32)(gem_dma_addr(ptr) >> 32);
 }
 
 /* PHY reset is GPIO32, active low.  Without toggling it MDIO reads all
@@ -748,6 +805,7 @@ const oa_net_ops_t rp1_gem_ops = {
     .stats = gem_stats_instance,
 };
 
+#if !defined(OA_USER_MODE)
 #define NET_HANDLES 2
 
 static int g_net_handle_used[NET_HANDLES];
@@ -803,3 +861,4 @@ int net_info(int dev, unsigned int *info, unsigned int count) {
 int net_stats(int dev, unsigned int *stats, unsigned int count) {
     return net_handle_valid(dev) ? rp1_gem_ops.stats(0, stats, count) : -22;
 }
+#endif /* !OA_USER_MODE */

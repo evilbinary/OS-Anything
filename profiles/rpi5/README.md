@@ -79,8 +79,6 @@ boot     kernel8.img @ 0x80000
 [oa] rp1 uart periphid 0x11 gpio14 0x... gpio15 0x... pad14 0x...
 [oa] mmc capacity=...
 [oa] mmc read ok
-[oa] net rp1-gem mac 02:00:00:00:00:01 link ... speed ... duplex ...
-[oa] net rp1-gem mid 0x... phy 1 addr ... id 0x... bmsr 0x... stat19 0x...
 [oa] rtc bcm2836 1970-01-01 00:00:00
 [oa] microkernel: task console pid=...
 ...
@@ -93,6 +91,15 @@ boot     kernel8.img @ 0x80000
 [display-test] ...x... bpp ... pitch ...
 [display-test] move test start
 [display-test] fps ... frames ... ticks ...
+[net] rp1-gem mac 02:00:00:00:00:01 link 1 speed ... duplex ...
+[net] rp1-gem mid 0x... phy 1 addr ... id 0x... bmsr 0x... stat19 0x...
+[net] rp1-gem online
+[net-test] mac 02:00:00:00:00:01
+[net-test] link up speed ... duplex 1
+[net-test] tx 4 0 0
+[net-test] rx frames ...
+[net-test] stats ...
+[net-test] done
 ...
 [init] microkernel service manager
 ```
@@ -138,10 +145,12 @@ GIC-400
 ARM generic timer CNTV / GIC PPI 11（INTID 27）
 pcie-brcm（BCM2712 PCIe2 根复合体：链路、配置空间 8/16/32 位访问、能力链表、BAR 分配、outbound/inbound 窗口、RP1 配置空间）
 rp1（RP1 南桥核心：BAR0 MSI-X/BAR1 外设/BAR2 SRAM、DMA/MIP0 inbound 窗口、MIP0 host 掩码、MSI-X 向量表项启用/屏蔽/ACK）
-board-rpi5（platform 组件，kernel domain oa_board_init：PCIe2/RP1 探测与 MSI-X 初始化 + microSD 容量/首扇区）
+board-rpi5（platform 组件，kernel domain oa_board_init：PCIe2/RP1 探测与 MSI-X 初始化 + RTC 探测 + microSD 容量/首扇区）
 RP1 窗口探测（UART PeriphID、GPIO14/15、PADS14）
 sdhci-bcm2712（BCM2712 SDIO1 microSD SDHCI PIO，CSD 容量解析 + 扇区读/写）
-rp1-gem（RP1 Cadence GEM 以太网：RP1 时钟、PHY/MDIO、64 位 DMA 环、原始帧轮询，net.v1）
+rp1-gem（EL0 用户态 RP1 Cadence GEM 以太网驱动：RP1 时钟、PHY/MDIO、64 位 DMA 环、原始帧轮询，net.v1）
+system/net（EL0 net 服务：直接链接 rp1-gem 驱动，通过 net.v1 IPC 提供 MAC/link/info/stats 与原始帧收发）
+net-test（网络测试应用：通过 net.v1 IPC 客户端查询信息、发送广播以太测试帧并轮询接收帧）
 rtc-bcm2836（BCM2836 风格 tick→日历软件 RTC，rtc.v1）
 display-bcm2712（BCM2712 EL0 用户态显示驱动：mailbox 查询 EDID 原生模式、HDMI0/HDMI1 帧缓冲申请/映射、填充/刷新，display.v1）
 system/display（EL0 display 服务：直接链接 display-bcm2712 驱动，启动填充并刷新屏幕，通过 IPC 提供 info/fill/flush/set_mode）
@@ -152,4 +161,4 @@ klog（内核日志组件：klog_info/warn/error/debug，带单调时间戳和�
 
 Pi5 已通过 PSCI 启动 4 核（CPU0~3）；RP1 BAR inbound 窗口、MIP0 与
 MSI-X 向量表已初始化（`rp1.v1`），GEM/SDHCI 仍使用轮询模式；mailbox 由
-EL0 `system/display` 使用，GPIO 驱动还没接入。
+EL0 `system/display` 使用，GEM 由 EL0 `system/net` 使用，GPIO 驱动还没接入。

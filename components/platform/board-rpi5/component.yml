@@ -9,7 +9,7 @@ id: board-rpi5
 role: platform
 version: 0.1.0
 status: experimental
-description: "Raspberry Pi 5 / BCM2712 板级平台初始化（oa_board_init）：PCIe2/RP1 探测与 RP1 MSI-X 初始化、RP1 GEM 以太网与 RTC 探测、SDIO1 microSD 容量/首扇区读取；由 rpi5 profile 的 kernel domain 链接，boot 不依赖驱动接口。"
+description: "Raspberry Pi 5 / BCM2712 板级平台初始化（oa_board_init）：PCIe2/RP1 探测与 RP1 MSI-X 初始化、RTC 探测、SDIO1 microSD 容量/首扇区读取；由 rpi5 profile 的 kernel domain 链接，boot 不依赖驱动接口。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
@@ -18,7 +18,7 @@ targets: [metal]
 toolchains: [aarch64-none-elf]
 
 provides: [platform.v1]
-requires: [serial.v1, pcie.v1, rp1.v1, block.v1, net.v1, rtc.v1]
+requires: [serial.v1, pcie.v1, rp1.v1, block.v1, rtc.v1]
 
 architectures: [arm64]
 

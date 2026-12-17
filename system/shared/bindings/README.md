@@ -52,6 +52,12 @@ Current scope:
   - `display.c` keeps the per-process handle table and decodes the packed
     `display_info_t` reply fields; `display.direct.yml` covers the internal
     service-to-driver direct binding.
+- `net.ipc.yml` is the wire source of truth for `net.v1` IPC:
+  - `components/system/net/src/net_ipc_dispatch.generated.h`
+  - `components/runtime/libuser/backend/ipc/include/net_ipc_wire.generated.h`
+  - `components/runtime/libuser/backend/ipc/include/net_ipc_client.generated.h`
+  - `net.c` keeps the per-process handle table and attaches one 4 KiB SHM
+    page for raw Ethernet frames and info/stats arrays.
 - Client policy annotations:
   - `transport` — function that performs one IPC call (`fs_call`).
   - `normalize` / `path_size` / `fits` — path normalization and capacity check.

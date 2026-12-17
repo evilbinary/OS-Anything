@@ -1,0 +1,137 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-17
+#
+# net.v1 IPC binding declaration.
+#
+# Wire source of truth for:
+#   --kind codec     net_ipc_wire.generated.h      (request encoders/decoders)
+#   --kind client    net_ipc_client.generated.h    (IPC client stubs)
+#   --kind dispatch  net_ipc_dispatch.generated.h  (server opcode table)
+#
+# Each client attaches one 4 KiB SHM page for raw frame read/write and the
+# info/stats u32 arrays.  open/close/mac/link use the IPC message words.
+
+apiVersion: osa/v0
+kind: Binding
+id: net.ipc
+interface: net.v1
+binding: ipc
+language: c
+toolchain: c
+endpoint: MK_EP_NET
+prefix: net_ipc
+dispatch_type: net_ipc_op_t
+dispatch_symbol: g_net_ipc_dispatch
+dispatch_count: NET_IPC_DISPATCH_COUNT
+include: [mk.h, net_ipc.h]
+policy:
+  wire_header: net_ipc_wire.generated.h
+  transport: net_call
+  invalid: NET_IPC_INVALID
+operations:
+  - name: open
+    op: NET_IPC_OP_OPEN
+    handler: op_open
+    args:
+      - { name: name, type: string, word: 0, max: 16 }
+    result: { type: i32, word: 0 }
+    client:
+      name: net_ipc_open
+      params: [name]
+      result: { kind: word, word: 0 }
+
+  - name: close
+    op: NET_IPC_OP_CLOSE
+    handler: op_close
+    args:
+      - { name: dev, type: i32, word: 0, c_type: int }
+    result: { type: i32, word: 0 }
+    client:
+      name: net_ipc_close
+      params: [dev]
+      result: { kind: status }
+
+  - name: attach
+    op: NET_IPC_OP_ATTACH
+    handler: op_attach
+    args:
+      - { name: magic, type: u32, word: 0, c_type: unsigned long }
+      - { name: version, type: u32, word: 1, c_type: unsigned long }
+      - { name: cap, type: cap, c_type: unsigned int }
+    result: { type: i32, word: 0 }
+    client:
+      name: net_ipc_attach
+      params: [magic, version, cap]
+      result: { kind: status }
+
+  - name: mac
+    op: NET_IPC_OP_MAC
+    handler: op_mac
+    args:
+      - { name: dev, type: i32, word: 0, c_type: int }
+    result: { type: u64, word: 0 }
+    client:
+      name: net_ipc_mac
+      params: [dev]
+      result: { kind: word, word: 0 }
+
+  - name: link
+    op: NET_IPC_OP_LINK
+    handler: op_link
+    args:
+      - { name: dev, type: i32, word: 0, c_type: int }
+    result: { type: i32, word: 0 }
+    client:
+      name: net_ipc_link_status
+      params: [dev]
+      result: { kind: status }
+
+  - name: info
+    op: NET_IPC_OP_INFO
+    handler: op_info
+    args:
+      - { name: dev, type: i32, word: 0, c_type: int }
+      - { name: count, type: u32, word: 1, c_type: unsigned long }
+    result: { type: i32, word: 0 }
+    client:
+      name: net_ipc_info_status
+      params: [dev, count]
+      result: { kind: status }
+
+  - name: stats
+    op: NET_IPC_OP_STATS
+    handler: op_stats
+    args:
+      - { name: dev, type: i32, word: 0, c_type: int }
+      - { name: count, type: u32, word: 1, c_type: unsigned long }
+    result: { type: i32, word: 0 }
+    client:
+      name: net_ipc_stats_status
+      params: [dev, count]
+      result: { kind: status }
+
+  - name: read
+    op: NET_IPC_OP_READ
+    handler: op_read
+    args:
+      - { name: dev, type: i32, word: 0, c_type: int }
+      - { name: len, type: u32, word: 1, c_type: unsigned long }
+    result: { type: i32, word: 0 }
+    client:
+      name: net_ipc_read_status
+      params: [dev, len]
+      result: { kind: status }
+
+  - name: write
+    op: NET_IPC_OP_WRITE
+    handler: op_write
+    args:
+      - { name: dev, type: i32, word: 0, c_type: int }
+      - { name: len, type: u32, word: 1, c_type: unsigned long }
+    result: { type: i32, word: 0 }
+    client:
+      name: net_ipc_write_status
+      params: [dev, len]
+      result: { kind: status }
