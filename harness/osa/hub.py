@@ -375,7 +375,11 @@ def list_packages(root: Path, hub_dir: Path | None = None) -> list[dict]:
         return []
     items: list[dict] = []
     for entry in sorted(hub_dir.iterdir()):
-        if entry.name.startswith(".") or entry.name.lower() in ("readme.md", "previews"):
+        if entry.name.startswith(".") or entry.name.lower() in (
+            "readme.md",
+            "previews",
+            "binaries",
+        ):
             continue
         if entry.is_file() and _archive_kind(entry) is None:
             continue
@@ -442,6 +446,7 @@ def _index_entry(item: dict, check: dict) -> dict:
         "checksum_ok": bool(check.get("ok")),
         "preview": None,
         "result": item.get("result"),
+        "binaries": [],
         "ok": bool(item.get("ok")),
     }
     if item.get("kind") == "System":

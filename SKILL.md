@@ -112,6 +112,10 @@ osa run --all --screenshot
 metal 镜像只构建、没有本机运行日志，会标记为跳过。截图位置是 profile 目录内，
 会随 `osa package` 打包并被 `osa hub index` 提取。
 
+页面截图预览支持点击放大，放大弹窗可复制分享链接和图片地址。
+`index.json` 已为每个包预留 `binaries: []` 字段（未来 system/component 二进制
+产物下载），但当前打包和页面都不显示二进制下载。
+
 打包（默认写入 `hub/<name>-<version>-src.tar.gz` 和 `.sha256`，不生成
 `package.yml`）：
 

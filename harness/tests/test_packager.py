@@ -190,6 +190,7 @@ class PackagerTest(unittest.TestCase):
             self.assertEqual(len(system["sha256"]), 64)
             self.assertEqual(system["profile"], "profiles/learning-os-host/system.yml")
             self.assertEqual(system["source_path"], "profiles/learning-os-host")
+            self.assertEqual(system["binaries"], [])
 
             component = by_package["hello-service-0.1.0-src.tar.gz"]
             self.assertEqual(component["component"], "hello-service")
