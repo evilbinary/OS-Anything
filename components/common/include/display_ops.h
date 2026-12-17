@@ -19,7 +19,12 @@ typedef struct oa_display_ops {
     int (*set_mode)(int instance, unsigned int width, unsigned int height,
                     unsigned int bpp);
     int (*fill)(int instance, unsigned int rgb888);
+    int (*fill_rect)(int instance, unsigned int x, unsigned int y,
+                     unsigned int width, unsigned int height,
+                     unsigned int rgb888);
     int (*flush)(int instance);
+    int (*flush_rect)(int instance, unsigned int x, unsigned int y,
+                      unsigned int width, unsigned int height);
 } oa_display_ops_t;
 
 #endif /* OA_DISPLAY_OPS_H */

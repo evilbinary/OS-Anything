@@ -98,6 +98,13 @@ static void op_open(mk_msg_t *msg) {
         msg->code = dev;
         return;
     }
+    /* Allow the client to map the framebuffer through the generic
+     * mk_map_phys() capability; it is scoped to this process lifetime. */
+    long token = mk_cap_token(MK_CAP_OBJ_DEVICE, 0);
+    if (token > 0) {
+        (void)mk_cap_transfer((int)msg->from, (unsigned int)token,
+                              0xFFFFFFFFu);
+    }
     msg->words[0] = (unsigned long)dev;
     msg->code = 0;
 }
@@ -140,6 +147,25 @@ static void op_fill(mk_msg_t *msg) {
 
 static void op_flush(mk_msg_t *msg) {
     int rc = display_flush((int)msg->words[0]);
+    msg->code = rc < 0 ? rc : 0;
+}
+
+static void op_fill_rect(mk_msg_t *msg) {
+    int rc = display_fill_rect((int)msg->words[0],
+                               (unsigned int)msg->words[1],
+                               (unsigned int)msg->words[2],
+                               (unsigned int)msg->words[3],
+                               (unsigned int)msg->words[4],
+                               (unsigned int)msg->words[5]);
+    msg->code = rc < 0 ? rc : 0;
+}
+
+static void op_flush_rect(mk_msg_t *msg) {
+    int rc = display_flush_rect((int)msg->words[0],
+                                (unsigned int)msg->words[1],
+                                (unsigned int)msg->words[2],
+                                (unsigned int)msg->words[3],
+                                (unsigned int)msg->words[4]);
     msg->code = rc < 0 ? rc : 0;
 }
 

@@ -59,6 +59,26 @@ methods:
       - out 非空
       - 返回 0 时 fb_phys/fb_size 为当前帧缓冲范围
 
+  - name: display_map
+    summary: 将当前帧缓冲映射到调用进程地址空间并返回可写虚拟地址；调用方直接写像素，再调用 display_flush/flush_rect 刷新 cache。
+    inputs:
+      - { name: dev, type: display_id }
+      - { name: size, type: "unsigned long*" }
+    output: "void*"
+    side_effects: none
+    errors: [OA_EINVAL, OA_ENODEV, OA_ENOMEM]
+    invariants:
+      - 返回非空地址时，size 写回可写帧缓冲字节数
+      - 映射在 close/unmap 前保持有效；set_mode 后旧映射失效
+
+  - name: display_unmap
+    summary: 取消 display_map 建立的当前进程帧缓冲映射。
+    inputs:
+      - { name: dev, type: display_id }
+    output: i32
+    side_effects: reversible
+    errors: [OA_EINVAL]
+
   - name: display_set_mode
     summary: 设置显示模式并重新申请帧缓冲（Pi5 通过固件 mailbox ALLOCATE_BUFFER），切换到新的帧缓冲。
     inputs:
@@ -81,6 +101,22 @@ methods:
     side_effects: external
     errors: [OA_EINVAL, OA_ENODEV]
 
+  - name: display_fill_rect
+    summary: 用 0x00RRGGBB 逻辑颜色填充帧缓冲内的矩形区域；超出屏幕的部分自动裁剪。
+    inputs:
+      - { name: dev, type: display_id }
+      - { name: x, type: u32 }
+      - { name: y, type: u32 }
+      - { name: width, type: u32 }
+      - { name: height, type: u32 }
+      - { name: rgb888, type: u32 }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_ENODEV]
+    invariants:
+      - width/height 非零
+      - 矩形按当前屏幕宽高裁剪
+
   - name: display_flush
     summary: 将帧缓冲脏缓存行刷到 PoC，使显示控制器/VideoCore 看到最新像素。
     inputs:
@@ -88,6 +124,21 @@ methods:
     output: i32
     side_effects: external
     errors: [OA_EINVAL, OA_ENODEV]
+
+  - name: display_flush_rect
+    summary: 只将帧缓冲指定矩形区域的脏缓存行刷到 PoC，用于局部更新/动画性能。
+    inputs:
+      - { name: dev, type: display_id }
+      - { name: x, type: u32 }
+      - { name: y, type: u32 }
+      - { name: width, type: u32 }
+      - { name: height, type: u32 }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_ENODEV]
+    invariants:
+      - width/height 非零
+      - 矩形按当前屏幕宽高裁剪
 
 compatibility:
   abi: function-call

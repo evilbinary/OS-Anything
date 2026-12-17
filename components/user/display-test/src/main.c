@@ -4,13 +4,19 @@
  * SPDX-License-Identifier: Apache-2.0
  * Date: 2026-12-17
  *
- * Small screen test app.  It talks to the EL0 display service through the
- * display.v1 IPC client binding (display_open/info/fill/flush), cycles solid
- * colors and logs each step on the serial console.
+ * Small screen test app.  display_info() provides the framebuffer geometry
+ * and physical address; display_map() maps it into this process so the app
+ * writes pixels directly, then flushes only the dirty rectangle.  A square
+ * bounces across the screen and the measured FPS is printed every timer
+ * second on the serial console.
  */
 
 #include "display.h"
 #include "mk.h"
+
+typedef unsigned char u8;
+typedef unsigned int u32;
+typedef unsigned short u16;
 
 typedef struct {
     char *buf;
@@ -45,15 +51,8 @@ static void line_put_u(test_line_t *line, unsigned long value) {
     }
 }
 
-static void line_put_hex6(test_line_t *line, unsigned int value) {
-    static const char hex[] = "0123456789abcdef";
-    for (int shift = 20; shift >= 0; shift -= 4) {
-        line_putc(line, hex[(value >> shift) & 0xfU]);
-    }
-}
-
-static void log_info(const display_info_t *info) {
-    char buf[80];
+static void log_info(const display_info_t *info, unsigned long fb_size) {
+    char buf[96];
     test_line_t line = {buf, 0, sizeof(buf)};
     line_puts(&line, "[display-test] ");
     line_put_u(&line, info->width);
@@ -63,34 +62,104 @@ static void log_info(const display_info_t *info) {
     line_put_u(&line, info->bpp);
     line_puts(&line, " pitch ");
     line_put_u(&line, info->pitch);
+    line_puts(&line, " fb ");
+    line_put_u(&line, fb_size);
     line_putc(&line, '\n');
     mk_console_write(buf, line.len);
 }
 
-static void log_color(unsigned int color, unsigned int step) {
-    char buf[48];
+static void log_fps(unsigned long fps, unsigned long frames,
+                    unsigned long ticks) {
+    char buf[64];
     test_line_t line = {buf, 0, sizeof(buf)};
-    line_puts(&line, "[display-test] ");
-    line_put_u(&line, step);
-    line_puts(&line, " 0x");
-    line_put_hex6(&line, color);
+    line_puts(&line, "[display-test] fps ");
+    line_put_u(&line, fps);
+    line_puts(&line, " frames ");
+    line_put_u(&line, frames);
+    line_puts(&line, " ticks ");
+    line_put_u(&line, ticks);
     line_putc(&line, '\n');
     mk_console_write(buf, line.len);
+}
+
+static u16 color16(u32 rgb888, u32 format) {
+    u32 r = (rgb888 >> 16) & 0xffU;
+    u32 g = (rgb888 >> 8) & 0xffU;
+    u32 b = rgb888 & 0xffU;
+    if (format == OA_DISPLAY_FMT_RGB555) {
+        return (u16)(((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3));
+    }
+    if (format == OA_DISPLAY_FMT_BGR565) {
+        return (u16)(((b << 8) & 0xf800U) | ((g << 3) & 0x07e0U) |
+                     (r >> 3));
+    }
+    return (u16)(((r << 8) & 0xf800U) | ((g << 3) & 0x07e0U) | (b >> 3));
+}
+
+static void draw_rect(u8 *fb, const display_info_t *info, u32 x, u32 y,
+                      u32 width, u32 height, u32 rgb888) {
+    if (!fb || width == 0 || height == 0 || x >= info->width ||
+        y >= info->height) {
+        return;
+    }
+    if (width > info->width - x) {
+        width = info->width - x;
+    }
+    if (height > info->height - y) {
+        height = info->height - y;
+    }
+    if (info->bpp == 16U) {
+        u16 pixel = color16(rgb888, info->format);
+        for (u32 row_index = 0; row_index < height; row_index++) {
+            u16 *row = (u16 *)(fb + (unsigned long)(y + row_index) *
+                                        info->pitch);
+            for (u32 col = 0; col < width; col++) {
+                row[x + col] = pixel;
+            }
+        }
+    } else if (info->bpp == 24U) {
+        u8 r = (u8)((rgb888 >> 16) & 0xffU);
+        u8 g = (u8)((rgb888 >> 8) & 0xffU);
+        u8 b = (u8)(rgb888 & 0xffU);
+        for (u32 row_index = 0; row_index < height; row_index++) {
+            u8 *row = fb + (unsigned long)(y + row_index) * info->pitch;
+            for (u32 col = 0; col < width; col++) {
+                u32 px = x + col;
+                row[px * 3U] = b;
+                row[px * 3U + 1U] = g;
+                row[px * 3U + 2U] = r;
+            }
+        }
+    } else {
+        u32 pixel = 0xff000000U | (rgb888 & 0x00ffffffU);
+        for (u32 row_index = 0; row_index < height; row_index++) {
+            u32 *row = (u32 *)(fb + (unsigned long)(y + row_index) *
+                                        info->pitch);
+            for (u32 col = 0; col < width; col++) {
+                row[x + col] = pixel;
+            }
+        }
+    }
+}
+
+static int move_axis(int pos, int limit, int *delta) {
+    int next = pos + *delta;
+    if (next < 0) {
+        next = -next;
+        *delta = -*delta;
+    } else if (next > limit) {
+        next = limit - (next - limit);
+        *delta = -*delta;
+    }
+    if (next < 0) {
+        next = 0;
+    } else if (next > limit) {
+        next = limit;
+    }
+    return next;
 }
 
 int main(void) {
-    static const unsigned int colors[] = {
-        0xff0000U, /* red */
-        0x00ff00U, /* green */
-        0x0000ffU, /* blue */
-        0xffffffU, /* white */
-        0x000000U, /* black */
-        0xffff00U, /* yellow */
-        0x00ffffU, /* cyan */
-        0xff00ffU, /* magenta */
-        0x002060a0U,
-    };
-
     int dev = display_open(0);
     if (dev < 0) {
         mk_console_puts("[display-test] open failed\n");
@@ -99,31 +168,90 @@ int main(void) {
     }
     display_info_t info;
     memset(&info, 0, sizeof(info));
-    if (display_info(dev, &info) != 0) {
+    if (display_info(dev, &info) != 0 || info.width == 0 || info.height == 0) {
         mk_console_puts("[display-test] info failed\n");
         display_close(dev);
         mk_exit(1);
         return 1;
     }
-    log_info(&info);
-    mk_console_puts("[display-test] color cycle start\n");
+    unsigned long fb_size = 0;
+    u8 *fb = (u8 *)display_map(dev, &fb_size);
+    if (!fb) {
+        mk_console_puts("[display-test] map failed\n");
+        display_close(dev);
+        mk_exit(1);
+        return 1;
+    }
+    log_info(&info, fb_size);
 
-    unsigned int step = 0;
+    unsigned int square =
+        (info.width < info.height ? info.width : info.height) / 8U;
+    if (square < 16U) {
+        square = 16U;
+    }
+    if (square > 128U) {
+        square = 128U;
+    }
+    if (square > info.width) {
+        square = info.width;
+    }
+    if (square > info.height) {
+        square = info.height;
+    }
+
+    draw_rect(fb, &info, 0, 0, info.width, info.height, 0x000000U);
+    if (display_flush(dev) != 0) {
+        mk_console_puts("[display-test] clear flush failed\n");
+        display_unmap(dev);
+        display_close(dev);
+        mk_exit(1);
+        return 1;
+    }
+    mk_console_puts("[display-test] move test start\n");
+
+    int limit_x = (int)info.width - (int)square;
+    int limit_y = (int)info.height - (int)square;
+    int sx = 0;
+    int sy = limit_y / 2;
+    int dx = 8;
+    int dy = 5;
+    unsigned long frames = 0;
+    long window_start = mk_clock_get();
+
     for (;;) {
-        for (unsigned long i = 0;
-             i < sizeof(colors) / sizeof(colors[0]); i++) {
-            step++;
-            if (display_fill(dev, colors[i]) != 0 ||
-                display_flush(dev) != 0) {
-                mk_console_puts("[display-test] fill/flush failed\n");
-                display_close(dev);
-                mk_exit(1);
-                return 1;
-            }
-            log_color(colors[i], step);
-            mk_sleep(700);
+        int nx = move_axis(sx, limit_x, &dx);
+        int ny = move_axis(sy, limit_y, &dy);
+        draw_rect(fb, &info, (u32)sx, (u32)sy, square, square, 0x000000U);
+        draw_rect(fb, &info, (u32)nx, (u32)ny, square, square, 0x00ff00U);
+        int min_x = sx < nx ? sx : nx;
+        int min_y = sy < ny ? sy : ny;
+        int max_x = (sx > nx ? sx : nx) + (int)square;
+        int max_y = (sy > ny ? sy : ny) + (int)square;
+        if (display_flush_rect(dev, (unsigned int)min_x,
+                               (unsigned int)min_y,
+                               (unsigned int)(max_x - min_x),
+                               (unsigned int)(max_y - min_y)) != 0) {
+            mk_console_puts("[display-test] flush_rect failed\n");
+            display_unmap(dev);
+            display_close(dev);
+            mk_exit(1);
+            return 1;
+        }
+        sx = nx;
+        sy = ny;
+        frames++;
+
+        long now = mk_clock_get();
+        long elapsed = now - window_start;
+        if (elapsed >= MK_TIMER_HZ) {
+            unsigned long fps =
+                frames * (unsigned long)MK_TIMER_HZ / (unsigned long)elapsed;
+            log_fps(fps, frames, (unsigned long)elapsed);
+            frames = 0;
+            window_start = now;
         }
     }
+    display_unmap(dev);
     display_close(dev);
     mk_exit(0);
     return 0;

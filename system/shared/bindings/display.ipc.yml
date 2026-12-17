@@ -102,3 +102,34 @@ operations:
       name: display_ipc_flush
       params: [dev]
       result: { kind: status }
+
+  - name: fill_rect
+    op: DISPLAY_IPC_OP_FILL_RECT
+    handler: op_fill_rect
+    args:
+      - { name: dev, type: i32, word: 0, c_type: int }
+      - { name: x, type: u32, word: 1, c_type: "unsigned int" }
+      - { name: y, type: u32, word: 2, c_type: "unsigned int" }
+      - { name: width, type: u32, word: 3, c_type: "unsigned int" }
+      - { name: height, type: u32, word: 4, c_type: "unsigned int" }
+      - { name: rgb888, type: u32, word: 5, c_type: "unsigned int" }
+    result: { type: i32, word: 0 }
+    client:
+      name: display_ipc_fill_rect
+      params: [dev, x, y, width, height, rgb888]
+      result: { kind: status }
+
+  - name: flush_rect
+    op: DISPLAY_IPC_OP_FLUSH_RECT
+    handler: op_flush_rect
+    args:
+      - { name: dev, type: i32, word: 0, c_type: int }
+      - { name: x, type: u32, word: 1, c_type: "unsigned int" }
+      - { name: y, type: u32, word: 2, c_type: "unsigned int" }
+      - { name: width, type: u32, word: 3, c_type: "unsigned int" }
+      - { name: height, type: u32, word: 4, c_type: "unsigned int" }
+    result: { type: i32, word: 0 }
+    client:
+      name: display_ipc_flush_rect
+      params: [dev, x, y, width, height]
+      result: { kind: status }

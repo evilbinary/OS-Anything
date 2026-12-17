@@ -39,6 +39,19 @@ operations:
       - { name: out, type: ptr, word: 1, c_type: "display_info_t *" }
     result: { type: i32, word: 0 }
 
+  - name: display_map
+    op: 9
+    args:
+      - { name: dev, type: i32, word: 0, c_type: int }
+      - { name: size, type: ptr, word: 1, c_type: "unsigned long *" }
+    result: { type: ptr, word: 0 }
+
+  - name: display_unmap
+    op: 10
+    args:
+      - { name: dev, type: i32, word: 0, c_type: int }
+    result: { type: i32, word: 0 }
+
   - name: display_set_mode
     op: 4
     args:
@@ -59,4 +72,25 @@ operations:
     op: 6
     args:
       - { name: dev, type: i32, word: 0, c_type: int }
+    result: { type: i32, word: 0 }
+
+  - name: display_fill_rect
+    op: 7
+    args:
+      - { name: dev, type: i32, word: 0, c_type: int }
+      - { name: x, type: u32, word: 1, c_type: "unsigned int" }
+      - { name: y, type: u32, word: 2, c_type: "unsigned int" }
+      - { name: width, type: u32, word: 3, c_type: "unsigned int" }
+      - { name: height, type: u32, word: 4, c_type: "unsigned int" }
+      - { name: rgb888, type: u32, word: 5, c_type: "unsigned int" }
+    result: { type: i32, word: 0 }
+
+  - name: display_flush_rect
+    op: 8
+    args:
+      - { name: dev, type: i32, word: 0, c_type: int }
+      - { name: x, type: u32, word: 1, c_type: "unsigned int" }
+      - { name: y, type: u32, word: 2, c_type: "unsigned int" }
+      - { name: width, type: u32, word: 3, c_type: "unsigned int" }
+      - { name: height, type: u32, word: 4, c_type: "unsigned int" }
     result: { type: i32, word: 0 }

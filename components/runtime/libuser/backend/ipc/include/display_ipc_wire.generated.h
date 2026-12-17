@@ -138,4 +138,25 @@ static inline void display_ipc_encode_flush(mk_msg_t *msg, int dev) {
     msg->words[0] = (unsigned long)(long)(dev);
 }
 
+static inline void display_ipc_encode_fill_rect(mk_msg_t *msg, int dev, unsigned int x, unsigned int y, unsigned int width, unsigned int height, unsigned int rgb888) {
+    memset(msg, 0, sizeof(*msg));
+    msg->label = DISPLAY_IPC_OP_FILL_RECT;
+    msg->words[0] = (unsigned long)(long)(dev);
+    msg->words[1] = (unsigned long)(x);
+    msg->words[2] = (unsigned long)(y);
+    msg->words[3] = (unsigned long)(width);
+    msg->words[4] = (unsigned long)(height);
+    msg->words[5] = (unsigned long)(rgb888);
+}
+
+static inline void display_ipc_encode_flush_rect(mk_msg_t *msg, int dev, unsigned int x, unsigned int y, unsigned int width, unsigned int height) {
+    memset(msg, 0, sizeof(*msg));
+    msg->label = DISPLAY_IPC_OP_FLUSH_RECT;
+    msg->words[0] = (unsigned long)(long)(dev);
+    msg->words[1] = (unsigned long)(x);
+    msg->words[2] = (unsigned long)(y);
+    msg->words[3] = (unsigned long)(width);
+    msg->words[4] = (unsigned long)(height);
+}
+
 #endif /* OA_DISPLAY_IPC_WIRE_GENERATED_H */

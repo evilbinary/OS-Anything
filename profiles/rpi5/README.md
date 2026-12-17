@@ -91,8 +91,8 @@ boot     kernel8.img @ 0x80000
 [display] bcm2712 fill ok
 [display] microkernel display online
 [display-test] ...x... bpp ... pitch ...
-[display-test] color cycle start
-[display-test] 1 0xff0000
+[display-test] move test start
+[display-test] fps ... frames ... ticks ...
 ...
 [init] microkernel service manager
 ```
@@ -145,7 +145,7 @@ rp1-gem（RP1 Cadence GEM 以太网：RP1 时钟、PHY/MDIO、64 位 DMA 环、�
 rtc-bcm2836（BCM2836 风格 tick→日历软件 RTC，rtc.v1）
 display-bcm2712（BCM2712 EL0 用户态显示驱动：mailbox 查询 EDID 原生模式、HDMI0/HDMI1 帧缓冲申请/映射、填充/刷新，display.v1）
 system/display（EL0 display 服务：直接链接 display-bcm2712 驱动，启动填充并刷新屏幕，通过 IPC 提供 info/fill/flush/set_mode）
-display-test（屏幕测试应用：通过 display.v1 IPC 客户端读取显示信息，循环刷新红/绿/蓝/白/黑等纯色画面）
+display-test（屏幕测试应用：通过 display.v1 IPC 客户端读取显示信息，黑底绿方块移动并统计 FPS）
 EL0 VFS FAT32 挂载 /fat（MBR/superfloppy 探测，扇区与读簇位置缓存）
 klog（内核日志组件：klog_info/warn/error/debug，带单调时间戳和级别）
 ```

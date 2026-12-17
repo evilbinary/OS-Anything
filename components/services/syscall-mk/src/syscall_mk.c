@@ -884,7 +884,7 @@ static long sys_map_phys(long pa, long size, long a2, long a3, long a4,
         bytes > OA_USER_PHYS_SIZE) {
         return -22;
     }
-    if (!cap_has(pid, OA_CAP_OBJ_DEVICE, 0)) {
+    if (cap_rights_any(pid, OA_CAP_OBJ_DEVICE, 0) == 0) {
         return -1;
     }
     oa_aspace_t space = process_aspace(pid);
@@ -904,7 +904,7 @@ static long sys_unmap_phys(long va, long size, long a2, long a3, long a4,
     (void)a5;
     int pid = process_current();
     if (pid <= 0 || va <= 0 || size <= 0 ||
-        !cap_has(pid, OA_CAP_OBJ_DEVICE, 0)) {
+        cap_rights_any(pid, OA_CAP_OBJ_DEVICE, 0) == 0) {
         return -22;
     }
     oa_aspace_t space = process_aspace(pid);
@@ -1131,7 +1131,8 @@ static long sys_cap_token(long kind, long object, long a2, long a3, long a4,
     (void)a3;
     (void)a4;
     (void)a5;
-    if (kind <= 0 || kind > OA_CAP_OBJ_NOTIFY || object <= 0) {
+    if (kind <= 0 || kind > OA_CAP_OBJ_NOTIFY || object < 0 ||
+        (object == 0 && kind != OA_CAP_OBJ_DEVICE)) {
         return -22;
     }
     unsigned int token = cap_root_token(process_current(), (unsigned int)kind,

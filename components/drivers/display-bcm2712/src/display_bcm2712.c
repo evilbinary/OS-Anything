@@ -400,46 +400,67 @@ static u16 display_color16(u32 rgb888, u32 format) {
     return (u16)(((r << 8) & 0xf800U) | ((g << 3) & 0x07e0U) | (b >> 3));
 }
 
-static int display_fill_instance(int instance, u32 rgb888) {
+static int display_fill_rect_instance(int instance, u32 x, u32 y,
+                                      u32 width, u32 height, u32 rgb888) {
     if (instance < 0 || instance >= BCM2712_HDMI_COUNT ||
-        !g_displays[instance].ready) {
+        !g_displays[instance].ready || width == 0 || height == 0) {
         return -22;
     }
     const display_state_t *st = &g_displays[instance];
+    if (x >= st->width || y >= st->height) {
+        return 0;
+    }
+    if (width > st->width - x) {
+        width = st->width - x;
+    }
+    if (height > st->height - y) {
+        height = st->height - y;
+    }
     u8 *base = (u8 *)st->fb_va;
     if (!base) {
         return -22;
     }
     if (st->bpp == 16U) {
         u16 pixel = display_color16(rgb888, st->format);
-        for (u32 y = 0; y < st->height; y++) {
-            u16 *row = (u16 *)(base + (u64)y * st->pitch);
-            for (u32 x = 0; x < st->width; x++) {
-                row[x] = pixel;
+        for (u32 row_index = 0; row_index < height; row_index++) {
+            u16 *row = (u16 *)(base + (u64)(y + row_index) * st->pitch);
+            for (u32 col = 0; col < width; col++) {
+                row[x + col] = pixel;
             }
         }
     } else if (st->bpp == 24U) {
         u8 r = (u8)((rgb888 >> 16) & 0xffU);
         u8 g = (u8)((rgb888 >> 8) & 0xffU);
         u8 b = (u8)(rgb888 & 0xffU);
-        for (u32 y = 0; y < st->height; y++) {
-            u8 *row = base + (u64)y * st->pitch;
-            for (u32 x = 0; x < st->width; x++) {
-                row[x * 3U] = b;
-                row[x * 3U + 1U] = g;
-                row[x * 3U + 2U] = r;
+        for (u32 row_index = 0; row_index < height; row_index++) {
+            u8 *row = base + (u64)(y + row_index) * st->pitch;
+            for (u32 col = 0; col < width; col++) {
+                u32 px = x + col;
+                row[px * 3U] = b;
+                row[px * 3U + 1U] = g;
+                row[px * 3U + 2U] = r;
             }
         }
     } else {
         u32 pixel = 0xff000000U | (rgb888 & 0x00ffffffU);
-        for (u32 y = 0; y < st->height; y++) {
-            u32 *row = (u32 *)(base + (u64)y * st->pitch);
-            for (u32 x = 0; x < st->width; x++) {
-                row[x] = pixel;
+        for (u32 row_index = 0; row_index < height; row_index++) {
+            u32 *row = (u32 *)(base + (u64)(y + row_index) * st->pitch);
+            for (u32 col = 0; col < width; col++) {
+                row[x + col] = pixel;
             }
         }
     }
     return 0;
+}
+
+static int display_fill_instance(int instance, u32 rgb888) {
+    if (instance < 0 || instance >= BCM2712_HDMI_COUNT ||
+        !g_displays[instance].ready) {
+        return -22;
+    }
+    return display_fill_rect_instance(instance, 0, 0,
+                                      g_displays[instance].width,
+                                      g_displays[instance].height, rgb888);
 }
 
 static int display_flush_instance(int instance) {
@@ -467,12 +488,48 @@ static int display_flush_instance(int instance) {
     return 0;
 }
 
+static int display_flush_rect_instance(int instance, u32 x, u32 y,
+                                       u32 width, u32 height) {
+    if (instance < 0 || instance >= BCM2712_HDMI_COUNT ||
+        !g_displays[instance].ready || width == 0 || height == 0) {
+        return -22;
+    }
+    const display_state_t *st = &g_displays[instance];
+    if (!st->fb_va) {
+        return -22;
+    }
+    if (x >= st->width || y >= st->height) {
+        return 0;
+    }
+    if (width > st->width - x) {
+        width = st->width - x;
+    }
+    if (height > st->height - y) {
+        height = st->height - y;
+    }
+    u64 bytes_pp = st->bpp == 16U ? 2U : (st->bpp == 24U ? 3U : 4U);
+    u64 start_off = (u64)y * st->pitch + (u64)x * bytes_pp;
+    u64 end_off = (u64)(y + height - 1U) * st->pitch +
+                  (u64)(x + width) * bytes_pp;
+    if (st->fb_size != 0 && end_off > st->fb_size) {
+        end_off = st->fb_size;
+    }
+    if (end_off <= start_off) {
+        return 0;
+    }
+    long rc = mk_cache_flush(st->fb_va + (unsigned long)start_off,
+                             (unsigned long)(end_off - start_off));
+    return rc < 0 ? (int)rc : 0;
+}
+
 const oa_display_ops_t display_bcm2712_ops = {
     .init = display_init_instance,
     .info = display_info_instance,
     .set_mode = display_set_mode_instance,
     .fill = display_fill_instance,
+    .fill_rect = display_fill_rect_instance,
     .flush = display_flush_instance,
+    .flush_rect = display_flush_rect_instance,
 };
 
 #ifndef OA_DISPLAY_OPS_ONLY
@@ -538,6 +595,21 @@ int display_info(int dev, display_info_t *out) {
     return instance >= 0 ? display_bcm2712_ops.info(instance, out) : -22;
 }
 
+void *display_map(int dev, unsigned long *size) {
+    int instance = handle_instance(dev);
+    if (instance < 0 || !g_displays[instance].ready) {
+        return 0;
+    }
+    if (size) {
+        *size = g_displays[instance].fb_size;
+    }
+    return (void *)g_displays[instance].fb_va;
+}
+
+int display_unmap(int dev) {
+    return handle_instance(dev) >= 0 ? 0 : -22;
+}
+
 int display_set_mode(int dev, unsigned int width, unsigned int height,
                      unsigned int bpp) {
     int instance = handle_instance(dev);
@@ -551,8 +623,26 @@ int display_fill(int dev, unsigned int rgb888) {
     return instance >= 0 ? display_bcm2712_ops.fill(instance, rgb888) : -22;
 }
 
+int display_fill_rect(int dev, unsigned int x, unsigned int y,
+                      unsigned int width, unsigned int height,
+                      unsigned int rgb888) {
+    int instance = handle_instance(dev);
+    return instance >= 0
+               ? display_bcm2712_ops.fill_rect(instance, x, y, width, height,
+                                               rgb888)
+               : -22;
+}
+
 int display_flush(int dev) {
     int instance = handle_instance(dev);
     return instance >= 0 ? display_bcm2712_ops.flush(instance) : -22;
+}
+
+int display_flush_rect(int dev, unsigned int x, unsigned int y,
+                       unsigned int width, unsigned int height) {
+    int instance = handle_instance(dev);
+    return instance >= 0
+               ? display_bcm2712_ops.flush_rect(instance, x, y, width, height)
+               : -22;
 }
 #endif /* OA_DISPLAY_OPS_ONLY */

@@ -26,6 +26,10 @@ typedef struct {
     int instance;
     int endpoint;
     int remote_dev;
+    unsigned char *fb;
+    unsigned long map_base;
+    unsigned long map_size;
+    display_info_t info;
 } display_handle_t;
 
 static display_handle_t g_handles[DISPLAY_CLIENT_HANDLES];
@@ -100,6 +104,16 @@ static int handle_alloc(void) {
     return -12;
 }
 
+static void handle_unmap(display_handle_t *h) {
+    if (!h || !h->map_base) {
+        return;
+    }
+    (void)mk_unmap_phys(h->map_base, h->map_size);
+    h->map_base = 0;
+    h->map_size = 0;
+    h->fb = 0;
+}
+
 OA_DISPLAY_WEAK int display_open(const char *name) {
     const oa_display_device_t *device = display_device_by_name(name);
     if (!device) {
@@ -153,6 +167,7 @@ OA_DISPLAY_WEAK int display_close(int dev) {
             return (int)rc;
         }
     }
+    handle_unmap(h);
     memset(h, 0, sizeof(*h));
     return 0;
 }
@@ -187,6 +202,52 @@ OA_DISPLAY_WEAK int display_info(int dev, display_info_t *out) {
     return 0;
 }
 
+OA_DISPLAY_WEAK void *display_map(int dev, unsigned long *size) {
+    display_handle_t *h = handle_get(dev);
+    if (!h) {
+        return 0;
+    }
+    if (h->fb) {
+        if (size) {
+            *size = h->info.fb_size;
+        }
+        return (void *)h->fb;
+    }
+    display_info_t info;
+    if (display_info(dev, &info) != 0 || info.fb_phys == 0 ||
+        info.fb_size == 0) {
+        return 0;
+    }
+    unsigned long map_pa = (unsigned long)info.fb_phys & ~0xFFFUL;
+    unsigned long map_off = (unsigned long)info.fb_phys & 0xFFFUL;
+    unsigned long map_size =
+        ((unsigned long)info.fb_size + map_off + 0xFFFUL) & ~0xFFFUL;
+    if (map_pa == 0 || map_size == 0) {
+        return 0;
+    }
+    long mapped = mk_map_phys(map_pa, map_size);
+    if (mapped <= 0) {
+        return 0;
+    }
+    h->map_base = (unsigned long)mapped;
+    h->map_size = map_size;
+    h->fb = (unsigned char *)((unsigned long)mapped + map_off);
+    h->info = info;
+    if (size) {
+        *size = info.fb_size;
+    }
+    return (void *)h->fb;
+}
+
+OA_DISPLAY_WEAK int display_unmap(int dev) {
+    display_handle_t *h = handle_get(dev);
+    if (!h) {
+        return -22;
+    }
+    handle_unmap(h);
+    return 0;
+}
+
 OA_DISPLAY_WEAK int display_set_mode(int dev, unsigned int width,
                                      unsigned int height,
                                      unsigned int bpp) {
@@ -194,13 +255,19 @@ OA_DISPLAY_WEAK int display_set_mode(int dev, unsigned int width,
     if (!h) {
         return -22;
     }
+    int rc;
     if (h->binding == OA_DISPLAY_BINDING_DIRECT) {
-        return h->ops && h->ops->set_mode
-                   ? h->ops->set_mode(h->instance, width, height, bpp)
-                   : -22;
+        rc = h->ops && h->ops->set_mode
+                 ? h->ops->set_mode(h->instance, width, height, bpp)
+                 : -22;
+    } else {
+        g_call_ep = h->endpoint;
+        rc = (int)display_ipc_set_mode(h->remote_dev, width, height, bpp);
     }
-    g_call_ep = h->endpoint;
-    return (int)display_ipc_set_mode(h->remote_dev, width, height, bpp);
+    if (rc == 0) {
+        handle_unmap(h);
+    }
+    return rc;
 }
 
 OA_DISPLAY_WEAK int display_fill(int dev, unsigned int rgb888) {
@@ -217,10 +284,45 @@ OA_DISPLAY_WEAK int display_fill(int dev, unsigned int rgb888) {
     return (int)display_ipc_fill(h->remote_dev, rgb888);
 }
 
+OA_DISPLAY_WEAK int display_fill_rect(int dev, unsigned int x,
+                                      unsigned int y, unsigned int width,
+                                      unsigned int height,
+                                      unsigned int rgb888) {
+    display_handle_t *h = handle_get(dev);
+    if (!h) {
+        return -22;
+    }
+    if (h->binding == OA_DISPLAY_BINDING_DIRECT) {
+        return h->ops && h->ops->fill_rect
+                   ? h->ops->fill_rect(h->instance, x, y, width, height,
+                                       rgb888)
+                   : -22;
+    }
+    g_call_ep = h->endpoint;
+    return (int)display_ipc_fill_rect(h->remote_dev, x, y, width, height,
+                                      rgb888);
+}
+
 OA_DISPLAY_WEAK int display_flush(int dev) {
     display_handle_t *h = handle_get(dev);
     if (!h) {
         return -22;
+    }
+    if (h->fb) {
+        unsigned long long bytes =
+            (unsigned long long)h->info.pitch * h->info.height;
+        if (h->info.fb_size != 0 && bytes > h->info.fb_size) {
+            bytes = h->info.fb_size;
+        }
+        if (bytes == 0) {
+            bytes = h->info.fb_size;
+        }
+        if (bytes == 0) {
+            return 0;
+        }
+        long rc = mk_cache_flush((unsigned long)h->fb,
+                                 (unsigned long)bytes);
+        return rc < 0 ? (int)rc : 0;
     }
     if (h->binding == OA_DISPLAY_BINDING_DIRECT) {
         return h->ops && h->ops->flush
@@ -229,4 +331,52 @@ OA_DISPLAY_WEAK int display_flush(int dev) {
     }
     g_call_ep = h->endpoint;
     return (int)display_ipc_flush(h->remote_dev);
+}
+
+OA_DISPLAY_WEAK int display_flush_rect(int dev, unsigned int x,
+                                       unsigned int y, unsigned int width,
+                                       unsigned int height) {
+    display_handle_t *h = handle_get(dev);
+    if (!h) {
+        return -22;
+    }
+    if (h->fb) {
+        if (width == 0 || height == 0) {
+            return -22;
+        }
+        if (x >= h->info.width || y >= h->info.height) {
+            return 0;
+        }
+        if (width > h->info.width - x) {
+            width = h->info.width - x;
+        }
+        if (height > h->info.height - y) {
+            height = h->info.height - y;
+        }
+        unsigned long long bytes_pp =
+            h->info.bpp == 16U ? 2ULL : (h->info.bpp == 24U ? 3ULL : 4ULL);
+        unsigned long long start_off =
+            (unsigned long long)y * h->info.pitch +
+            (unsigned long long)x * bytes_pp;
+        unsigned long long end_off =
+            (unsigned long long)(y + height - 1U) * h->info.pitch +
+            (unsigned long long)(x + width) * bytes_pp;
+        if (h->info.fb_size != 0 && end_off > h->info.fb_size) {
+            end_off = h->info.fb_size;
+        }
+        if (end_off <= start_off) {
+            return 0;
+        }
+        long rc = mk_cache_flush((unsigned long)h->fb +
+                                     (unsigned long)start_off,
+                                 (unsigned long)(end_off - start_off));
+        return rc < 0 ? (int)rc : 0;
+    }
+    if (h->binding == OA_DISPLAY_BINDING_DIRECT) {
+        return h->ops && h->ops->flush_rect
+                   ? h->ops->flush_rect(h->instance, x, y, width, height)
+                   : -22;
+    }
+    g_call_ep = h->endpoint;
+    return (int)display_ipc_flush_rect(h->remote_dev, x, y, width, height);
 }

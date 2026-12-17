@@ -35,9 +35,16 @@ typedef struct display_info {
 int display_open(const char *name);
 int display_close(int dev);
 int display_info(int dev, display_info_t *out);
+void *display_map(int dev, unsigned long *size);
+int display_unmap(int dev);
 int display_set_mode(int dev, unsigned int width, unsigned int height,
                      unsigned int bpp);
 int display_fill(int dev, unsigned int rgb888);
+int display_fill_rect(int dev, unsigned int x, unsigned int y,
+                      unsigned int width, unsigned int height,
+                      unsigned int rgb888);
 int display_flush(int dev);
+int display_flush_rect(int dev, unsigned int x, unsigned int y,
+                       unsigned int width, unsigned int height);
 
 #endif /* OA_DISPLAY_H */

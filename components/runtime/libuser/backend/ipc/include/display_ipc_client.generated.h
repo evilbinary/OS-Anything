@@ -74,3 +74,23 @@ long display_ipc_flush(int dev) {
     }
     return (long)msg.code;
 }
+
+long display_ipc_fill_rect(int dev, unsigned int x, unsigned int y, unsigned int width, unsigned int height, unsigned int rgb888) {
+    mk_msg_t msg;
+    display_ipc_encode_fill_rect(&msg, dev, x, y, width, height, rgb888);
+    long rc = display_call(&msg);
+    if (rc < 0) {
+        return rc;
+    }
+    return (long)msg.code;
+}
+
+long display_ipc_flush_rect(int dev, unsigned int x, unsigned int y, unsigned int width, unsigned int height) {
+    mk_msg_t msg;
+    display_ipc_encode_flush_rect(&msg, dev, x, y, width, height);
+    long rc = display_call(&msg);
+    if (rc < 0) {
+        return rc;
+    }
+    return (long)msg.code;
+}
