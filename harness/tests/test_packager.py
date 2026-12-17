@@ -126,6 +126,56 @@ class PackagerTest(unittest.TestCase):
             )
             self.assertEqual(default, ROOT / "hub" / "learning-os-0.1.0-src.tar.gz")
 
+    def test_hub_index_for_static_site(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            hub_dir = tmp / "hub"
+            hub_dir.mkdir()
+            system_archive = hub_dir / "learning-os-0.1.0-src.tar.gz"
+            component_archive = hub_dir / "hello-service-0.1.0-src.tar.gz"
+            packager.package_system(
+                ROOT,
+                ROOT / "profiles" / "learning-os-host" / "system.yml",
+                system_archive,
+            )
+            packager.package_component(ROOT, "hello-service", component_archive)
+
+            index = hub.build_index(tmp)
+            self.assertEqual(index["schema"], 1)
+            self.assertEqual(
+                index["counts"], {"total": 2, "system": 1, "component": 1}
+            )
+            by_package = {item["package"]: item for item in index["packages"]}
+            system = by_package["learning-os-0.1.0-src.tar.gz"]
+            self.assertEqual(system["name"], "learning-os")
+            self.assertEqual(system["version"], "0.1.0")
+            self.assertEqual(system["target"], "host")
+            self.assertEqual(system["download"], "learning-os-0.1.0-src.tar.gz")
+            self.assertEqual(
+                system["checksum"], "learning-os-0.1.0-src.tar.gz.sha256"
+            )
+            self.assertTrue(system["checksum_ok"])
+            self.assertEqual(len(system["sha256"]), 64)
+            self.assertEqual(system["profile"], "profiles/learning-os-host/system.yml")
+
+            component = by_package["hello-service-0.1.0-src.tar.gz"]
+            self.assertEqual(component["component"], "hello-service")
+            self.assertEqual(component["provides"], ["hello.v1"])
+            self.assertEqual(
+                component["install_command"], "osa install hello-service@0.1.0"
+            )
+            self.assertIn("host", component["targets"])
+            self.assertTrue(component["checksum_ok"])
+
+            written = hub.write_index(tmp)
+            index_path = hub_dir / "index.json"
+            self.assertEqual(Path(written["output"]), index_path)
+            self.assertTrue(index_path.is_file())
+            on_disk = json.loads(index_path.read_text(encoding="utf-8"))
+            self.assertEqual(on_disk["counts"]["total"], 2)
+            # The index itself must not be treated as a package.
+            self.assertEqual(hub.list_hub(tmp)["count"], 2)
+
     def test_component_package_hub_list_and_install(self) -> None:
         import shutil
 

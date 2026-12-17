@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import shutil
 import tarfile
@@ -302,9 +303,9 @@ def _filter_items(
     return out
 
 
-def list_packages(root: Path) -> list[dict]:
+def list_packages(root: Path, hub_dir: Path | None = None) -> list[dict]:
     root = Path(root).resolve()
-    hub_dir = root / "hub"
+    hub_dir = Path(hub_dir).resolve() if hub_dir is not None else root / "hub"
     if not hub_dir.is_dir():
         return []
     items: list[dict] = []
@@ -337,15 +338,128 @@ def summary_text(items: list[dict]) -> str:
 
 
 def list_hub(
-    root: Path, query: str | None = None, kind: str | None = None
+    root: Path,
+    query: str | None = None,
+    kind: str | None = None,
+    hub_dir: Path | None = None,
 ) -> dict:
     root = Path(root).resolve()
-    items = _filter_items(list_packages(root), query=query, kind=kind)
+    hub_dir = Path(hub_dir).resolve() if hub_dir is not None else root / "hub"
+    items = _filter_items(
+        list_packages(root, hub_dir=hub_dir), query=query, kind=kind
+    )
     return {
         "summary": summary_text(items),
-        "hub": str(root / "hub"),
+        "hub": str(hub_dir),
         "packages": items,
         "count": len(items),
+    }
+
+
+def _index_entry(item: dict, check: dict) -> dict:
+    package = str(item.get("package") or "")
+    is_file = bool(item.get("format") != "directory" and package)
+    entry = {
+        "package": package,
+        "download": package if is_file else None,
+        "checksum": f"{package}.sha256" if is_file else None,
+        "format": item.get("format") or "",
+        "kind": item.get("kind") or "",
+        "id": item.get("id") or "",
+        "name": item.get("name") or item.get("id") or "",
+        "version": item.get("version") or "",
+        "description": item.get("description") or "",
+        "author": item.get("author") or "",
+        "license": item.get("license") or "",
+        "size": int(item.get("size") or 0),
+        "sha256": check.get("actual") or check.get("expected"),
+        "checksum_ok": bool(check.get("ok")),
+        "ok": bool(item.get("ok")),
+    }
+    if item.get("kind") == "System":
+        entry.update(
+            {
+                "system": item.get("system") or entry["name"],
+                "target": item.get("target") or "",
+                "family": item.get("family") or "",
+                "platform": item.get("platform") or "",
+                "toolchain": item.get("toolchain") or "",
+                "profile": item.get("profile") or "",
+            }
+        )
+    else:
+        component = str(item.get("component") or entry["name"])
+        ref = str(item.get("component_ref") or component)
+        version = entry["version"]
+        entry.update(
+            {
+                "component": component,
+                "component_ref": ref,
+                "component_path": item.get("component_path") or "",
+                "role": item.get("role") or "",
+                "language": item.get("language") or "",
+                "targets": item.get("targets") or [],
+                "target": item.get("target") or "",
+                "provides": item.get("provides") or [],
+                "requires": item.get("requires") or [],
+                "install_command": f"osa install {component}@{version}"
+                if version
+                else f"osa install {component}",
+            }
+        )
+    return entry
+
+
+def build_index(root: Path, hub_dir: Path | None = None) -> dict:
+    root = Path(root).resolve()
+    hub_dir = Path(hub_dir).resolve() if hub_dir is not None else root / "hub"
+    packages = []
+    for item in list_packages(root, hub_dir=hub_dir):
+        path = Path(str(item.get("path") or ""))
+        check = verify_package_checksum(path)
+        packages.append(_index_entry(item, check))
+    packages.sort(key=lambda item: (item["package"], item["kind"], item["name"]))
+    systems = [item for item in packages if item["kind"] == "System"]
+    components = [item for item in packages if item["kind"] == "Component"]
+    return {
+        "schema": 1,
+        "generator": "osa-hub-index",
+        "counts": {
+            "total": len(packages),
+            "system": len(systems),
+            "component": len(components),
+        },
+        "packages": packages,
+    }
+
+
+def write_index(
+    root: Path,
+    output: Path | None = None,
+    hub_dir: Path | None = None,
+) -> dict:
+    root = Path(root).resolve()
+    hub_dir = Path(hub_dir).resolve() if hub_dir is not None else root / "hub"
+    index = build_index(root, hub_dir=hub_dir)
+    target = Path(output) if output is not None else hub_dir / "index.json"
+    if not target.is_absolute():
+        target = (Path.cwd() / target).resolve()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(
+        json.dumps(index, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    counts = index["counts"]
+    return {
+        "summary": (
+            f"wrote hub index with {counts['total']} package(s) "
+            f"({counts['system']} system, {counts['component']} component) "
+            f"-> {target}"
+        ),
+        "output": str(target),
+        "hub": str(hub_dir),
+        "counts": counts,
+        "packages": index["packages"],
     }
 
 

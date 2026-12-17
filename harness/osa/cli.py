@@ -704,7 +704,7 @@ def uninstall_cmd(component: str, as_json: bool) -> None:
 
 
 @main.group("hub", invoke_without_command=True,
-            help="List, search, inspect or verify packages hosted in hub/.")
+            help="List, search, inspect, index or verify packages hosted in hub/.")
 @click.option("--kind", "kind", type=click.Choice(["system", "component"]), default=None)
 @click.option("--json", "as_json", is_flag=True)
 @click.pass_context
@@ -767,6 +767,24 @@ def hub_verify_cmd(query: str | None, kind: str | None, as_json: bool) -> None:
         _finish(util.envelope(True, "hub", data=data), as_json)
     except SystemExit:
         raise
+    except Exception as exc:
+        _finish(util.fail("hub", "OA_INVALID", str(exc)), as_json)
+
+
+@hub_group.command("index", help="Build the static catalog index.json for the hub website.")
+@click.option("--hub-dir", type=click.Path(file_okay=False, path_type=Path), default=None,
+              help="hub directory to scan (default: hub/)")
+@click.option("--output", "-o", type=click.Path(path_type=Path), default=None,
+              help="index output path (default: <hub-dir>/index.json)")
+@click.option("--json", "as_json", is_flag=True)
+def hub_index_cmd(
+    hub_dir: Path | None, output: Path | None, as_json: bool
+) -> None:
+    try:
+        data = hub_mod.write_index(
+            util.repo_root(), output=output, hub_dir=hub_dir
+        )
+        _finish(util.envelope(True, "hub", data=data), as_json)
     except Exception as exc:
         _finish(util.fail("hub", "OA_INVALID", str(exc)), as_json)
 
