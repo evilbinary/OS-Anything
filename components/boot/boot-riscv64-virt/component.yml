@@ -1,0 +1,37 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-17
+
+apiVersion: osa/v0
+kind: Component
+id: boot-riscv64-virt
+role: boot
+version: 0.1.0
+status: experimental
+description: "QEMU RISC-V 64 virt（OpenSBI next-stage，S-mode @ 0x80200000）启动入口：设置栈、清零 BSS、初始化 NS16550 UART0 与虚机内存信息并跳转通用 baremetal kernel。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu]
+toolchains: [riscv64-none-elf]
+
+provides: [boot.riscv64-virt]
+requires: [kernel.v1]
+
+architectures: [riscv64]
+entry: elf
+topologies: [combined]
+firmware: opensbi
+artifacts: [firmware.elf, firmware.bin]
+
+implementations:
+  default:
+    source: src/startup.S
+    description: QEMU riscv64 virt OpenSBI 下一阶段启动、BSS 清零和 oa_boot_info
+    kind: riscv64-virt
+    riscv64:
+      sources: [src/boot.c]
+      include: [../common/include]
+      linker: linker.ld
+      no_template: true

@@ -1,0 +1,29 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-17
+
+apiVersion: osa/v0
+kind: Component
+id: exception-riscv64
+role: kernel
+version: 0.1.0
+status: experimental
+description: "RISC-V 64 S-mode 异常/中断入口：stvec 向量、trap frame 保存/恢复和异常分发，提供 exception.v1。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [riscv64-none-elf]
+
+provides: [exception.v1]
+requires: [cpu.v1]
+
+architectures: [riscv64]
+
+implementations:
+  default:
+    source: src/exception_riscv64.c
+    description: RV64 S-mode stvec trap vector 和异常分发
+    riscv64:
+      sources: [src/vectors.S]

@@ -1,0 +1,36 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-17
+
+apiVersion: osa/v0
+kind: Component
+id: intc-riscv-virt
+role: driver
+version: 0.1.0
+status: experimental
+description: "QEMU RISC-V virt 中断控制器：S-mode timer 软中断（SBI STIP）、PLIC @ 0x0c000000 外部中断，提供 irq-controller.v1。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [riscv64-none-elf]
+
+provides: [irq-controller.v1]
+requires: [cpu.v1]
+
+protocol: platform
+matches:
+  - "mmio:0x0c000000"
+  - "mmio:0x02000000"
+resources:
+  mmio: true
+  irq: 0
+  dma: false
+
+architectures: [riscv64]
+
+implementations:
+  default:
+    source: src/intc_riscv_virt.c
+    description: RISC-V S-mode timer + PLIC 控制器

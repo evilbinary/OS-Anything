@@ -14,12 +14,12 @@ author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
 targets: [qemu, metal]
-toolchains: [aarch64-none-elf, arm-none-eabi]
+toolchains: [aarch64-none-elf, arm-none-eabi, riscv64-none-elf]
 
 provides: [pmm.v1]
 requires: []
 
-architectures: [arm64, arm]
+architectures: [arm64, arm, riscv64]
 
 implementations:
   default:
@@ -28,5 +28,8 @@ implementations:
     arm64:
       include: [../kernel/include]
     arm:
+      source: src/pmm.c
+      include: [../kernel/include]
+    riscv64:
       source: src/pmm.c
       include: [../kernel/include]

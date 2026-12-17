@@ -1,0 +1,27 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-17
+
+apiVersion: osa/v0
+kind: Component
+id: mmu-riscv64
+role: kernel
+version: 0.1.0
+status: experimental
+description: "RISC-V 64 Sv39 stage-1 MMU：QEMU virt 低端 MMIO 与 0x80000000 RAM 1 GiB 身份映射，提供 mmu.v1。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [riscv64-none-elf]
+
+provides: [mmu.v1]
+requires: [cpu.v1]
+
+architectures: [riscv64]
+
+implementations:
+  default:
+    source: src/mmu_riscv64.c
+    description: RV64 Sv39 identity mapping（1 GiB gigapage）

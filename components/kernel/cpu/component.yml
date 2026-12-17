@@ -28,3 +28,5 @@ implementations:
       source: src/arm64/cpu_arm64.c
     arm:
       source: src/arm/cpu_arm.c
+    riscv64:
+      source: src/riscv64/cpu_riscv64.c

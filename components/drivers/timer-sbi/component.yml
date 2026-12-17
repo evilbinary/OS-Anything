@@ -1,0 +1,35 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-17
+
+apiVersion: osa/v0
+kind: Component
+id: timer-sbi
+role: driver
+version: 0.1.0
+status: experimental
+description: "RISC-V SBI TIME 扩展定时器（OpenSBI on QEMU virt），设置下一次 STIP 并产生 IRQ 0。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [riscv64-none-elf]
+
+provides: []
+requires: [timer.v1, irq.v1, cpu.v1]
+
+protocol: platform
+matches:
+  - "sbi:time"
+resources:
+  mmio: false
+  irq: 0
+  dma: false
+
+architectures: [riscv64]
+
+implementations:
+  default:
+    source: src/timer_sbi.c
+    description: OpenSBI TIME set_timer 周期定时器，IRQ 0
