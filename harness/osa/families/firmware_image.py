@@ -54,6 +54,20 @@ CFLAGS = [
     "-O2",
 ]
 
+CFLAGS_ARM = [
+    "--target=arm-none-eabi",
+    "-march=armv5te",
+    "-marm",
+    "-mfloat-abi=soft",
+    "-ffreestanding",
+    "-fno-stack-protector",
+    "-fno-builtin",
+    "-fno-pic",
+    "-fno-asynchronous-unwind-tables",
+    "-mno-unaligned-access",
+    "-O2",
+]
+
 CFLAGS_USER = CFLAGS + USER_CFLAGS
 
 EXTRA_BIN = [
@@ -653,6 +667,11 @@ def _write_build_info_header(path: Path, system: dict, platform: dict) -> None:
         "cortex-a55": "Cortex-A55",
         "cortex-a53": "Cortex-A53",
         "cortex-a35": "Cortex-A35",
+        "cortex-a9": "Cortex-A9",
+        "cortex-a8": "Cortex-A8",
+        "arm926": "ARM926EJ-S",
+        "arm926ej-s": "ARM926EJ-S",
+        "arm1176": "ARM1176EJ-S",
     }
     cpu_text = display_names.get(model.lower(), model)
     if cpu.get("cores"):
@@ -818,11 +837,13 @@ def build(
     _report(progress, 0, "准备镜像")
     platform = plan.get("platform") or {}
     arch = platform.get("arch")
-    if arch != "arm64":
+    if arch not in ("arm64", "arm"):
         return _error(
-            "firmware-image currently builds arm64 QEMU images only; "
+            "firmware-image currently builds arm64/arm QEMU images only; "
             f"platform {platform.get('id')} is {arch}"
         )
+    cflags = CFLAGS_ARM if arch == "arm" else CFLAGS
+    user_cflags = cflags + USER_CFLAGS
 
     fingerprint = _build_fingerprint(
         root, family, system, plan, toolchain, implementation_name
@@ -1015,6 +1036,7 @@ def build(
     objcopy = (
         _which(env, "llvm-objcopy")
         or _which(env, "aarch64-none-elf-objcopy")
+        or _which(env, "arm-none-eabi-objcopy")
         or _which(env, "objcopy")
     )
     if not clang or (not rust_lld and not lld):
@@ -1104,7 +1126,7 @@ def build(
         for lib_source_index, lib_src in enumerate(lib_sources):
             suffix = "" if len(lib_sources) == 1 else f"-{lib_source_index}"
             lib_obj = build_dir / f"libuser-{lib_id}{suffix}.o"
-            command = [clang, *CFLAGS, *info_flags]
+            command = [clang, *cflags, *info_flags]
             for include in _unique(user_includes):
                 command += ["-I", str(include)]
             command += ["-c", str(lib_src), "-o", str(lib_obj)]
@@ -1173,7 +1195,7 @@ def build(
         if not crt0_src.is_file():
             return _error(f"user crt0 not found: {crt0_src}")
         crt0_obj = build_dir / "user-crt0.o"
-        command = [clang, *CFLAGS, *info_flags, "-c", str(crt0_src),
+        command = [clang, *cflags, *info_flags, "-c", str(crt0_src),
                    "-o", str(crt0_obj)]
         proc = subprocess.run(command, cwd=out_dir, capture_output=True, text=True, env=env)
         log.append("$ " + " ".join(command))
@@ -1201,7 +1223,7 @@ def build(
 
             suffix = "" if len(app_sources) == 1 else f"-{source_index}"
             user_obj = build_dir / f"user-{name}{suffix}.o"
-            command = [clang, *CFLAGS_USER, *info_flags]
+            command = [clang, *user_cflags, *info_flags]
             for include in app_includes:
                 command += ["-I", str(include)]
             command += ["-c", str(user_src), "-o", str(user_obj)]
@@ -1217,7 +1239,7 @@ def build(
 
         for cfg_index, cfg_source in enumerate(app_generated.get("sources") or []):
             cfg_obj = build_dir / f"user-{name}-config-{cfg_index}.o"
-            command = [clang, *CFLAGS_USER, *info_flags]
+            command = [clang, *user_cflags, *info_flags]
             for include in app_includes:
                 command += ["-I", str(include)]
             command += ["-c", str(cfg_source), "-o", str(cfg_obj)]
@@ -1279,7 +1301,7 @@ def build(
         _report(progress, 10 + int(80 * index / total_sources),
                 f"编译 {source.name}")
         obj = build_dir / f"{index:02d}-{source.stem}.o"
-        command = [clang, *CFLAGS, *info_flags]
+        command = [clang, *cflags, *info_flags]
         for include in includes:
             command += ["-I", str(include)]
         command += ["-c", str(source), "-o", str(obj)]
@@ -1288,7 +1310,7 @@ def build(
         log.append((proc.stdout or "") + (proc.stderr or ""))
         if proc.returncode != 0:
             log_path.write_text("\n".join(log), encoding="utf-8")
-            return _error(f"AArch64 compile failed: {source.name}", log_path=str(log_path))
+            return _error(f"{arch} compile failed: {source.name}", log_path=str(log_path))
         objects.append(obj)
 
     _report(progress, 92, "链接内核")
@@ -1310,7 +1332,7 @@ def build(
     log.append((proc.stdout or "") + (proc.stderr or ""))
     if proc.returncode != 0:
         log_path.write_text("\n".join(log), encoding="utf-8")
-        return _error("AArch64 link failed", log_path=str(log_path))
+        return _error(f"{arch} link failed", log_path=str(log_path))
 
     _report(progress, 96, "生成镜像文件")
     if objcopy:
@@ -1325,7 +1347,8 @@ def build(
         log.append((proc.stdout or "") + (proc.stderr or ""))
     log_path.write_text("\n".join(log), encoding="utf-8")
 
-    qemu = _which(env, "qemu-system-aarch64") or "qemu-system-aarch64"
+    qemu_name = "qemu-system-arm" if arch == "arm" else "qemu-system-aarch64"
+    qemu = _which(env, qemu_name) or qemu_name
     run_cfg = system.get("run") or {}
     _create_disks(image_dir, run_cfg)
     try:

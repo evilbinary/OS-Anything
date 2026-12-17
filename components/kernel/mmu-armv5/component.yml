@@ -1,0 +1,27 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-17
+
+apiVersion: osa/v0
+kind: Component
+id: mmu-armv5
+role: kernel
+version: 0.1.0
+status: experimental
+description: "ARMv5 VMSAv5 短描述符 MMU：1 MiB section identity mapping、普通内存/设备属性，提供 mmu.v1。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [arm-none-eabi]
+
+provides: [mmu.v1]
+requires: [cpu.v1]
+
+architectures: [arm]
+
+implementations:
+  default:
+    source: src/mmu_armv5.c
+    description: ARMv5 VMSAv5 1 MiB section identity mapping

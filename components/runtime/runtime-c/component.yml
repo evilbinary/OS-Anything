@@ -26,5 +26,6 @@ implementations:
     runtime:
       sources:
         - src/string.c
+        - src/arm_rt.c
       include:
         - include

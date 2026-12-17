@@ -1,0 +1,37 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-17
+
+apiVersion: osa/v0
+kind: Component
+id: boot-armv5-versatile
+role: boot
+version: 0.1.0
+status: experimental
+description: "QEMU Versatile/PB ARMv5TE（ARM926EJ-S）启动入口：低地址向量表、SVC/IRQ 栈、BSS 清零，提供 PL011 UART0 和 SP804 定时器信息并跳转通用 baremetal kernel。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu]
+toolchains: [arm-none-eabi]
+
+provides: [boot.armv5-versatile]
+requires: [kernel.v1]
+
+architectures: [arm]
+entry: elf
+topologies: [combined]
+firmware: qemu
+artifacts: [firmware.elf, firmware.bin]
+
+implementations:
+  default:
+    source: src/startup.S
+    description: QEMU Versatile/PB ARMv5TE 启动、栈/BSS 初始化和 oa_boot_info
+    kind: armv5-versatile
+    arm:
+      sources: [src/boot.c]
+      include: [../common/include]
+      linker: linker.ld
+      no_template: true

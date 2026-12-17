@@ -13,6 +13,7 @@
 #include "kernel.h"
 
 #define PMM_PAGE 4096UL
+#define PMM_WORD_BITS (sizeof(unsigned long) * 8UL)
 
 static unsigned long g_base;
 static unsigned long g_end;
@@ -29,15 +30,16 @@ static unsigned long align_down(unsigned long value) {
 }
 
 static void set_used(unsigned long index) {
-    g_bitmap[index / 64] |= 1UL << (index % 64);
+    g_bitmap[index / PMM_WORD_BITS] |= 1UL << (index % PMM_WORD_BITS);
 }
 
 static void set_free(unsigned long index) {
-    g_bitmap[index / 64] &= ~(1UL << (index % 64));
+    g_bitmap[index / PMM_WORD_BITS] &= ~(1UL << (index % PMM_WORD_BITS));
 }
 
 static int is_free(unsigned long index) {
-    return (g_bitmap[index / 64] & (1UL << (index % 64))) == 0;
+    return (g_bitmap[index / PMM_WORD_BITS] &
+            (1UL << (index % PMM_WORD_BITS))) == 0;
 }
 
 static void mark_range(unsigned long base, unsigned long size, int used) {
@@ -147,7 +149,7 @@ int pmm_init_map(const oa_mem_map_t *map) {
     g_end = end;
     g_pages = (g_end - g_base) / PMM_PAGE;
 
-    unsigned long words = (g_pages + 63UL) / 64UL;
+    unsigned long words = (g_pages + PMM_WORD_BITS - 1UL) / PMM_WORD_BITS;
     unsigned long bitmap_bytes = words * sizeof(unsigned long);
     unsigned long refs_bytes = g_pages * sizeof(unsigned short);
     unsigned long meta_size = bitmap_bytes + refs_bytes;

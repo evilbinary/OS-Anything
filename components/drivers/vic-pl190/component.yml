@@ -1,0 +1,35 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-17
+
+apiVersion: osa/v0
+kind: Component
+id: vic-pl190
+role: driver
+version: 0.1.0
+status: experimental
+description: "ARM PrimeCell PL190 VIC 中断控制器驱动（QEMU Versatile/PB），提供 irq-controller.v1。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [arm-none-eabi]
+
+provides: [irq-controller.v1]
+requires: [cpu.v1]
+
+protocol: platform
+matches:
+  - "mmio:0x10140000"
+resources:
+  mmio: true
+  irq: 0
+  dma: false
+
+architectures: [arm]
+
+implementations:
+  default:
+    source: src/vic_pl190.c
+    description: Versatile/PB PL190 VIC

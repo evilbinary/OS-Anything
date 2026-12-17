@@ -44,6 +44,7 @@ void *irq_entry(void *frame) {
 }
 
 void *sync_entry(void *frame) {
+#if defined(__aarch64__)
     (void)frame;
     unsigned long esr;
     unsigned long elr;
@@ -59,6 +60,12 @@ void *sync_entry(void *frame) {
     serial_puthex(far);
     serial_putc('\n');
     cpu_halt();
+#else
+    (void)frame;
+    serial_puts("[oa] sync exception\n");
+    cpu_halt();
+    return frame;
+#endif
 }
 
 static void halt(const char *message) {
@@ -98,8 +105,9 @@ void kernel_main(const oa_boot_info_t *boot) {
     if (!probe) {
         halt("pmm alloc failed");
     }
-    *(volatile unsigned long *)probe = 0x4f41524b33353638UL;
-    if (*(volatile unsigned long *)probe != 0x4f41524b33353638UL) {
+    unsigned long probe_value = (unsigned long)0x4f41524bUL;
+    *(volatile unsigned long *)probe = probe_value;
+    if (*(volatile unsigned long *)probe != probe_value) {
         halt("pmm readback failed");
     }
     pmm_free(probe);

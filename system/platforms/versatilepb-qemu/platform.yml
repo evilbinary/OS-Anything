@@ -1,0 +1,40 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-17
+
+apiVersion: osa/v0
+kind: Platform
+id: versatilepb-qemu
+version: 0.1.0
+description: "QEMU Versatile/PB ARMv5TE（ARM926EJ-S，-M versatilepb -cpu arm926）：PL011 UART0 @ 0x101f1000、PL190 VIC @ 0x10140000、SP804 timer0 @ 0x101e2000。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+arch: arm
+firmware: qemu
+boot: boot-armv5-versatile
+acpi: false
+dtb: false
+homepage: https://github.com/evilbinary/OS-Anything
+board:
+  vendor: QEMU
+  model: ARM Versatile/PB
+  soc: versatilepb
+  firmware: QEMU
+cpu:
+  model: arm926
+  cores: 1
+  clock: virtual
+  smp: false
+memory:
+  default: 128MiB
+devices:
+  - match: mmio:0x101f1000
+    driver: uart-pl011
+    note: PL011 UART0，stdio 串口
+  - match: mmio:0x10140000
+    driver: vic-pl190
+    note: ARM PL190 VIC 中断控制器
+  - match: mmio:0x101e2000
+    driver: timer-sp804
+    note: ARM SP804 timer0，IRQ 4
