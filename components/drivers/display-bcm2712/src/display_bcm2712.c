@@ -91,7 +91,6 @@ static volatile u32 g_mbox[MBOX_WORDS] __attribute__((aligned(256)));
 static display_state_t g_displays[BCM2712_HDMI_COUNT];
 static int g_mailbox_ready;
 static u32 g_fw_rev;
-static int g_handles[DISPLAY_HANDLES] = {-1, -1, -1, -1};
 
 static inline u32 mbox_read(u32 off) {
     return *(volatile u32 *)(unsigned long)(BCM2712_MAILBOX_BASE + off);
@@ -476,6 +475,9 @@ const oa_display_ops_t display_bcm2712_ops = {
     .flush = display_flush_instance,
 };
 
+#ifndef OA_DISPLAY_OPS_ONLY
+static int g_handles[DISPLAY_HANDLES] = {-1, -1, -1, -1};
+
 static int text_same(const char *a, const char *b) {
     while (*a && *a == *b) {
         a++;
@@ -553,3 +555,4 @@ int display_flush(int dev) {
     int instance = handle_instance(dev);
     return instance >= 0 ? display_bcm2712_ops.flush(instance) : -22;
 }
+#endif /* OA_DISPLAY_OPS_ONLY */

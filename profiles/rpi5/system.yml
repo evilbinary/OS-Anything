@@ -44,6 +44,8 @@ verify:
     - "[oa] mmc read ok"
     - "[display] bcm2712 hdmi0 "
     - "[display] bcm2712 fill ok"
+    - "[display-test] color cycle start"
+    - "[display-test] 1 0xff0000"
     - "[oa] net rp1-gem mac "
     - "[oa] net rp1-gem mid 0x"
     - "[oa] rtc bcm2836 "
@@ -103,15 +105,22 @@ assembly:
       component: service-core@0.1.0
       domain: service
   apps:
+    service:
+      component: service
+      endpoint: 5
+      grants: [1]
+      startup: true
     console:
       component: console
       endpoint: 1
       grants: [5]
       boot_uart: true
+      startup: true
     clock:
       component: clock
       endpoint: 2
       grants: [1, 5]
+      startup: true
     init:
       component: init
       grants: [1, 2, 3, 5]
@@ -119,11 +128,10 @@ assembly:
       component: system/vfs
       endpoint: 4
       grants: [1, 2, 5]
-    worker: worker
-    service:
-      component: service
-      endpoint: 5
-      grants: [1]
+      startup: true
+    worker:
+      component: worker
+      startup: {cpu: 1}
     hello: hello
     leak: leak
     rofs: rofs
@@ -133,14 +141,20 @@ assembly:
       component: captest
       endpoint: 6
       grants: [1]
+      startup: true
     shell:
       component: shell
       endpoint: 3
       grants: [1, 4, 5]
+      startup: {cpu: 1}
     display:
       component: system/display
       endpoint: 8
       grants: [1, 5]
+      startup: true
+    display-test:
+      component: display-test
+      startup: true
 
 policy:
   network: deny
