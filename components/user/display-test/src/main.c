@@ -159,6 +159,13 @@ static int move_axis(int pos, int limit, int *delta) {
     return next;
 }
 
+/* MK_SYS_CLOCK_GET is owned by the clock service; user processes sample
+ * the clock through its IPC interface. */
+static long display_test_ticks(void) {
+    long ticks = mk_clock_rpc(MK_OP_CLOCK_GET, 0);
+    return ticks > 0 ? ticks : 0;
+}
+
 int main(void) {
     int dev = display_open(0);
     if (dev < 0) {
@@ -216,7 +223,7 @@ int main(void) {
     int dx = 8;
     int dy = 5;
     unsigned long frames = 0;
-    long window_start = mk_clock_get();
+    long window_start = display_test_ticks();
 
     for (;;) {
         int nx = move_axis(sx, limit_x, &dx);
@@ -241,14 +248,19 @@ int main(void) {
         sy = ny;
         frames++;
 
-        long now = mk_clock_get();
-        long elapsed = now - window_start;
-        if (elapsed >= MK_TIMER_HZ) {
-            unsigned long fps =
-                frames * (unsigned long)MK_TIMER_HZ / (unsigned long)elapsed;
-            log_fps(fps, frames, (unsigned long)elapsed);
-            frames = 0;
-            window_start = now;
+        /* Amortize the clock IPC: sample every 8 frames, still count every
+         * frame so the printed FPS covers a full timer second. */
+        if ((frames & 7UL) == 0) {
+            long now = display_test_ticks();
+            long elapsed = now - window_start;
+            if (now > 0 && elapsed >= MK_TIMER_HZ) {
+                unsigned long fps =
+                    frames * (unsigned long)MK_TIMER_HZ /
+                    (unsigned long)elapsed;
+                log_fps(fps, frames, (unsigned long)elapsed);
+                frames = 0;
+                window_start = now;
+            }
         }
     }
     display_unmap(dev);

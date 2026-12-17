@@ -154,6 +154,7 @@ assembly:
       startup: true
     display-test:
       component: display-test
+      grants: [1, 2]
       startup: true
 
 policy:
