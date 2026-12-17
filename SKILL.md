@@ -11,6 +11,7 @@
 - 组装系统：把多个 seed + family 拼成一个 OS
 - 从产品生成系统：用户只给产品名/型号时，按 `examples/07-product-to-os/README.md` 调研硬件、映射平台、生成 profile 并验证
 - 从 DTS/DTB 生成系统：用 `osa dts <file>` 提取硬件清单，再按 `examples/08-dts-to-os/README.md` 映射 platform 和后续 profile
+- 打包与分发：把 system/profile 或 component 打成可复现源码包，写入 `hub/`（osa-hub 子仓库），生成静态搜索页索引并支持本地安装
 - 解释：通过后解释为什么，失败时指出概念缺口
 
 ## 何时使用
@@ -33,6 +34,10 @@
 | “跑 bundle 里的某个组件” | `<sim-dir>/sim.exe <component> ...` |
 | “比较一下微内核和 unikernel” | `osa compare <family-a> <family-b>` |
 | “把这个 seed 发布出去” | `osa publish <seed>`（v0.5） |
+| “把这个系统/组件打包分发” | `osa package --system <profile>` / `osa package --component <id>` / `osa package --all`，默认输出到 `hub/` |
+| “看看 hub 里有哪些包 / 搜索包” | `osa hub` / `osa hub --kind system\|component` / `osa hub search <query>` / `osa hub info <package>` |
+| “校验 hub 包 / 更新搜索页索引” | `osa hub verify`；`osa hub index` 生成 `hub/index.json` 供 GitHub Pages 页面搜索 |
+| “安装/卸载 hub 里的组件” | `osa install <component>[@version]` 或 `osa install --from <archive>`；`osa uninstall <component>`，安装后 `osa test --component <id>` |
 
 ## 命令契约
 
@@ -66,6 +71,80 @@ status → hint → edit → build → run → verify → diff → explain
 5. 通过后必须 `explain`，否则不算掌握。
 6. 不要为了让测试通过而改测试；测试是契约。
 
+## OSHub 打包、检索与安装
+
+`hub/` 是 `osa-hub` git 子仓库，默认仓库地址为
+`https://github.com/evilbinary/osa-hub.git`，静态搜索页为
+`https://evilbinary.github.io/osa-hub/`。GitHub Pages 会展示 `index.json`
+中的包目录；`index.json`、`index.html`、`assets/` 等站点文件不会被当成包。
+
+打包（默认写入 `hub/<name>-<version>-src.tar.gz` 和 `.sha256`，不生成
+`package.yml`）：
+
+```bash
+osa package --system raspi5-microkernel-userdrivers-qemu
+osa package --component hello-service
+osa package --component services/vfs --output hub/vfs-custom.tar.gz
+osa package --all
+osa package --all --kind system
+osa package --all --kind component
+```
+
+查看、搜索与校验：
+
+```bash
+osa hub
+osa hub --kind system
+osa hub --kind component
+osa hub --json
+osa hub search paging
+osa hub search hello --kind component
+osa hub info hello-service
+osa hub info learning-os-0.1.0-src.tar.gz
+osa hub verify
+osa hub verify --kind component
+```
+
+生成/更新 GitHub Pages 搜索索引：
+
+```bash
+osa hub index
+osa hub index --hub-dir hub --output hub/index.json
+osa hub index --repo https://git.example.com/team/osa-hub.git
+OSA_HUB_REPO=https://git.example.com/team/osa-hub.git osa hub index
+```
+
+发布流程：
+
+```bash
+osa package --all
+osa hub index
+cd hub
+git add -A && git commit -m "publish packages" && git push
+cd ..
+git add hub && git commit -m "hub: update packages"
+```
+
+`osa-hub` 推送后由 `.github/workflows/pages.yml` 自动部署；首次需在
+GitHub 仓库 Settings → Pages 将 Source 设为 GitHub Actions。本地预览可执行
+`cd hub && python -m http.server 8080`。
+
+安装/卸载组件包：
+
+```bash
+osa install hello-service
+osa install hello-service@0.1.0
+osa install --from hub/hello-service-0.1.0-src.tar.gz
+osa install --from /tmp/out/hello-service-src.zip
+osa install hello-service --force
+osa install hello-service --no-verify
+osa uninstall hello-service
+osa test --component hello-service
+```
+
+`osa install` 默认校验 `.sha256` 侧车哈希，校验 `component.yml` 后安装到
+`components/<category>/<id>/`；`--no-verify` 可跳过哈希校验。
+
 ## 安全边界
 
 - 不要执行 `component.yml` 之外的脚本。
@@ -97,4 +176,12 @@ osa run --system xiaoai-lx04 --interactive
 osa dts /path/to/board.dts --json
 osa dts /path/to/board.dtb --json
 osa run --system rk3568-z96a --json
+osa package --system xiaoai-lx04 --json
+osa package --component hello-service --json
+osa hub --kind component --json
+osa hub search paging --json
+osa hub verify --json
+osa hub index --json
+osa install hello-service --json
+osa uninstall hello-service --json
 ```
