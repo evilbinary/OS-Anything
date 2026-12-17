@@ -26,6 +26,18 @@ from . import spec
 DEFAULT_HUB_REPO = "https://github.com/evilbinary/osa-hub.git"
 HUB_REPO_ENV = "OSA_HUB_REPO"
 
+PREVIEW_FILENAMES = (
+    "preview.png",
+    "preview.jpg",
+    "preview.jpeg",
+    "preview.webp",
+    "cover.png",
+    "cover.jpg",
+    "cover.jpeg",
+    "cover.webp",
+)
+PREVIEW_EXTS = (".png", ".jpg", ".jpeg", ".webp")
+
 
 def resolve_hub_repo(repo: str | None = None) -> str:
     value = repo or os.environ.get(HUB_REPO_ENV) or DEFAULT_HUB_REPO
@@ -189,6 +201,37 @@ def _package_name(path: Path, hub_dir: Path | None) -> str:
     return path.name
 
 
+def _result_meta(path: Path, hub_dir: Path | None = None) -> dict | None:
+    result_path = Path(str(path) + ".result.json")
+    if not result_path.is_file():
+        return None
+    try:
+        doc = json.loads(result_path.read_text(encoding="utf-8"))
+        if not isinstance(doc, dict):
+            raise ValueError("result sidecar is not a mapping")
+    except Exception as exc:
+        return {
+            "ok": False,
+            "status": "invalid",
+            "summary": f"invalid result sidecar: {exc}",
+            "generated_at": "",
+            "checks": [],
+            "log": None,
+        }
+    log_path = Path(str(path) + ".result.log")
+    log_rel = _package_name(log_path, hub_dir) if log_path.is_file() else None
+    return {
+        "ok": bool(doc.get("ok")),
+        "status": str(
+            doc.get("status") or ("passed" if doc.get("ok") else "failed")
+        ),
+        "summary": str(doc.get("summary") or ""),
+        "generated_at": str(doc.get("generated_at") or ""),
+        "checks": doc.get("checks") or [],
+        "log": log_rel,
+    }
+
+
 def describe_package(path: Path, hub_dir: Path | None = None) -> dict | None:
     path = Path(path)
     meta = inspect_package(path)
@@ -209,6 +252,8 @@ def describe_package(path: Path, hub_dir: Path | None = None) -> dict | None:
             "id": path.stem,
             "version": "",
             "description": f"invalid package: {exc}",
+            "preview": "",
+            "result": None,
             "target": "",
             "size": size,
             "ok": False,
@@ -230,6 +275,8 @@ def describe_package(path: Path, hub_dir: Path | None = None) -> dict | None:
             "name": name,
             "version": str(system_meta.get("version") or "0.0.0"),
             "description": system_meta.get("description") or "",
+            "preview": str(system_meta.get("preview") or ""),
+            "result": _result_meta(path, hub_dir),
             "author": system_meta.get("author") or "",
             "license": system_meta.get("license") or "",
             "target": doc.get("target") or "",
@@ -259,6 +306,8 @@ def describe_package(path: Path, hub_dir: Path | None = None) -> dict | None:
         "name": name,
         "version": str(doc.get("version") or "0.0.0"),
         "description": doc.get("description") or "",
+        "preview": str(doc.get("preview") or ""),
+        "result": _result_meta(path, hub_dir),
         "author": doc.get("author") or "",
         "license": doc.get("license") or "",
         "language": doc.get("language") or "",
@@ -319,7 +368,7 @@ def list_packages(root: Path, hub_dir: Path | None = None) -> list[dict]:
         return []
     items: list[dict] = []
     for entry in sorted(hub_dir.iterdir()):
-        if entry.name.startswith(".") or entry.name.lower() == "readme.md":
+        if entry.name.startswith(".") or entry.name.lower() in ("readme.md", "previews"):
             continue
         if entry.is_file() and _archive_kind(entry) is None:
             continue
@@ -384,6 +433,8 @@ def _index_entry(item: dict, check: dict) -> dict:
         "size": int(item.get("size") or 0),
         "sha256": check.get("actual") or check.get("expected"),
         "checksum_ok": bool(check.get("ok")),
+        "preview": None,
+        "result": item.get("result"),
         "ok": bool(item.get("ok")),
     }
     if item.get("kind") == "System":
@@ -420,16 +471,146 @@ def _index_entry(item: dict, check: dict) -> dict:
     return entry
 
 
+def _member_key(name: str) -> str:
+    return "/".join(_parts(name))
+
+
+def _preview_candidates(item: dict) -> tuple[str, list[str]]:
+    explicit = str(item.get("preview") or "").strip()
+    if explicit.lower().startswith(("http://", "https://")):
+        return explicit, []
+    names: list[str] = []
+    if explicit:
+        rel = Path(explicit.replace("\\", "/"))
+        if not rel.is_absolute() and ".." not in rel.parts:
+            candidate = rel.as_posix()
+            if candidate not in names:
+                names.append(candidate)
+    for name in PREVIEW_FILENAMES:
+        if name not in names:
+            names.append(name)
+    return "", names
+
+
+def _safe_preview_name(value: str) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", value).strip("._")
+    return cleaned or "preview"
+
+
+def _read_preview_bytes(
+    path: Path, meta: dict, candidates: list[str]
+) -> tuple[bytes, str] | None:
+    base_dir = Path(str(meta.get("rel") or "")).parent
+    prefix = str(meta.get("prefix") or "")
+    if path.is_dir():
+        root = path.resolve()
+        for name in candidates:
+            candidate = (root / base_dir / name).resolve()
+            try:
+                candidate.relative_to(root)
+            except ValueError:
+                continue
+            if not candidate.is_file():
+                continue
+            ext = candidate.suffix.lower()
+            if ext not in PREVIEW_EXTS:
+                continue
+            try:
+                return candidate.read_bytes(), ext
+            except OSError:
+                continue
+        return None
+    kind = meta.get("format")
+    wanted = []
+    for name in candidates:
+        ext = Path(name).suffix.lower()
+        if ext in PREVIEW_EXTS:
+            wanted.append((f"{prefix}{base_dir.as_posix()}/{name}", ext))
+    if kind in ("tar.gz", "tgz", "tar"):
+        mode = "r:gz" if kind in ("tar.gz", "tgz") else "r"
+        try:
+            with tarfile.open(path, mode) as archive:
+                members = {
+                    _member_key(member.name): member
+                    for member in archive.getmembers()
+                    if member.isfile()
+                }
+                for candidate, ext in wanted:
+                    member = members.get(_member_key(candidate))
+                    if member is None:
+                        continue
+                    stream = archive.extractfile(member)
+                    if stream is not None:
+                        return stream.read(), ext
+        except Exception:
+            return None
+        return None
+    if kind == "zip":
+        try:
+            with zipfile.ZipFile(path, "r") as archive:
+                names = {_member_key(name): name for name in archive.namelist()}
+                for candidate, ext in wanted:
+                    key = _member_key(candidate)
+                    if key not in names:
+                        continue
+                    try:
+                        return archive.read(names[key]), ext
+                    except Exception:
+                        continue
+        except Exception:
+            return None
+    return None
+
+
+def _store_preview(
+    hub_dir: Path, item: dict, check: dict, data: bytes, ext: str
+) -> str:
+    package = str(item.get("package") or item.get("name") or "package")
+    base = re.sub(r"\.(tar\.gz|tgz|tar|zip)$", "", package, flags=re.I)
+    base = _safe_preview_name(base.replace("/", "-"))
+    sha = str(check.get("actual") or check.get("expected") or "")
+    suffix = f"-{sha[:8]}" if sha else ""
+    filename = f"{base}{suffix}{ext}"
+    previews_dir = hub_dir / "previews"
+    previews_dir.mkdir(parents=True, exist_ok=True)
+    target = previews_dir / filename
+    if not target.is_file() or target.read_bytes() != data:
+        target.write_bytes(data)
+    return f"previews/{filename}"
+
+
 def build_index(
     root: Path, hub_dir: Path | None = None, repo: str | None = None
 ) -> dict:
     root = Path(root).resolve()
     hub_dir = Path(hub_dir).resolve() if hub_dir is not None else root / "hub"
     packages = []
+    referenced_previews: set[str] = set()
     for item in list_packages(root, hub_dir=hub_dir):
         path = Path(str(item.get("path") or ""))
         check = verify_package_checksum(path)
-        packages.append(_index_entry(item, check))
+        entry = _index_entry(item, check)
+        if item.get("ok"):
+            external, candidates = _preview_candidates(item)
+            if external:
+                entry["preview"] = external
+            elif candidates:
+                meta = inspect_package(path)
+                found = _read_preview_bytes(path, meta or {}, candidates)
+                if found is not None:
+                    data, ext = found
+                    rel = _store_preview(hub_dir, item, check, data, ext)
+                    entry["preview"] = rel
+                    referenced_previews.add(Path(rel).name)
+        packages.append(entry)
+    previews_dir = hub_dir / "previews"
+    if previews_dir.is_dir():
+        for child in previews_dir.iterdir():
+            if child.is_file() and child.name not in referenced_previews:
+                try:
+                    child.unlink()
+                except OSError:
+                    pass
     packages.sort(key=lambda item: (item["package"], item["kind"], item["name"]))
     systems = [item for item in packages if item["kind"] == "System"]
     components = [item for item in packages if item["kind"] == "Component"]
@@ -515,6 +696,13 @@ def _info_text(item: dict) -> str:
         ])
     checksum_file = Path(str(item.get("path")) + ".sha256")
     lines.append(f"checksum: {'present' if checksum_file.is_file() else 'missing'}")
+    result = item.get("result")
+    if isinstance(result, dict):
+        lines.append(
+            f"result: {result.get('status', '')} ({result.get('summary', '')})"
+        )
+    else:
+        lines.append("result: missing")
     return "\n".join(lines)
 
 

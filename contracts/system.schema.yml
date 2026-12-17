@@ -36,6 +36,9 @@ properties:
         enum: [stable, beta, edge]
       description:
         type: string
+      preview:
+        type: string
+        description: 预览图路径（相对 profile 目录，如 preview.png / images/cover.png）或 http(s) URL。
       author:
         type: string
         minLength: 1

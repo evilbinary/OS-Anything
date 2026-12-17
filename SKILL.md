@@ -76,7 +76,21 @@ status → hint → edit → build → run → verify → diff → explain
 `hub/` 是 `osa-hub` git 子仓库，默认仓库地址为
 `https://github.com/evilbinary/osa-hub.git`，静态搜索页为
 `https://evilbinary.github.io/osa-hub/`。GitHub Pages 会展示 `index.json`
-中的包目录；`index.json`、`index.html`、`assets/` 等站点文件不会被当成包。
+中的包目录；`index.json`、`index.html`、`assets/`、`previews/` 等站点文件
+不会被当成包。
+
+包预览图：在 system profile 目录放置 `preview.png` / `preview.jpg` /
+`preview.webp`（或 `cover.*`），或在 component 目录放置同名文件；也可以在
+`system.yml` 的 `metadata.preview` / `component.yml` 的 `preview` 指定
+相对路径或 `https://` URL。打包会自动包含图片，`osa hub index` 会提取到
+`hub/previews/` 并写入 `index.json` 的 `preview` 字段，页面卡片和详情会显示。
+
+发布时自动运行并记录文字结果：`osa package ... --verify`（别名 `--run`）。
+system 会运行现有验证流程（截取验证日志/期望结果），component 会运行 host
+tests（没有测试记为 `skipped`），并在归档旁生成 `<package>.result.json` 和
+`<package>.result.log`。`osa hub index` 会把结果写入 `index.json` 的
+`result` 字段，页面显示验证状态、摘要、checks 和日志。`osa package --all --verify`
+可批量采集；目前只采集文字结果，截图图片通过 `preview` 提供。
 
 打包（默认写入 `hub/<name>-<version>-src.tar.gz` 和 `.sha256`，不生成
 `package.yml`）：

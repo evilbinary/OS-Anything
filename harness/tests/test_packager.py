@@ -191,6 +191,115 @@ class PackagerTest(unittest.TestCase):
             # The index itself must not be treated as a package.
             self.assertEqual(hub.list_hub(tmp)["count"], 2)
 
+    def test_hub_index_extracts_preview_images(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            hub_dir = tmp / "hub"
+            package = hub_dir / "demo-0.1.0-src"
+            profile = package / "profiles" / "demo"
+            (profile / "images").mkdir(parents=True)
+            (profile / "system.yml").write_text(
+                "apiVersion: osa/v0\n"
+                "kind: System\n"
+                "metadata:\n"
+                "  name: demo\n"
+                "  version: 0.1.0\n"
+                "  description: demo\n"
+                "  preview: images/cover.png\n"
+                "  author: test\n"
+                "  license: Apache-2.0\n"
+                "family: microkernel@0.1\n"
+                "target: host\n"
+                "verify:\n"
+                "  kind: sim\n",
+                encoding="utf-8",
+            )
+            image = b"\x89PNG\r\n\x1a\npreview"
+            (profile / "images" / "cover.png").write_bytes(image)
+
+            component = hub_dir / "comp-demo"
+            component_dir = component / "components" / "demo" / "widget"
+            (component_dir / "src").mkdir(parents=True)
+            (component_dir / "component.yml").write_text(
+                "apiVersion: osa/v0\n"
+                "kind: Component\n"
+                "id: widget\n"
+                "role: driver\n"
+                "version: 0.1.0\n"
+                "description: demo\n"
+                "preview: preview.png\n"
+                "author: test\n"
+                "license: Apache-2.0\n"
+                "language: c\n"
+                "targets: [host]\n"
+                "provides: []\n"
+                "requires: []\n"
+                "implementations:\n"
+                "  default:\n"
+                "    source: src/widget.c\n",
+                encoding="utf-8",
+            )
+            (component_dir / "src" / "widget.c").write_text(
+                "int widget(void) { return 0; }\n", encoding="utf-8"
+            )
+            (component_dir / "preview.png").write_bytes(image)
+
+            previews = hub_dir / "previews"
+            previews.mkdir()
+            (previews / "stale.png").write_bytes(b"old")
+
+            index = hub.build_index(tmp)
+            by_package = {item["package"]: item for item in index["packages"]}
+            system = by_package["demo-0.1.0-src"]
+            self.assertEqual(system["preview"], "previews/demo-0.1.0-src.png")
+            self.assertEqual((hub_dir / system["preview"]).read_bytes(), image)
+            component_entry = by_package["comp-demo"]
+            self.assertEqual(
+                component_entry["preview"], "previews/comp-demo.png"
+            )
+            self.assertEqual(
+                (hub_dir / component_entry["preview"]).read_bytes(), image
+            )
+            self.assertFalse((previews / "stale.png").exists())
+            # previews/ must not be listed as a package.
+            self.assertEqual(hub.list_hub(tmp)["count"], 2)
+
+    def test_component_package_verify_sidecar_and_index(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            hub_dir = tmp / "hub"
+            hub_dir.mkdir()
+            archive = hub_dir / "hello-service-0.1.0-src.tar.gz"
+            packaged = packager.package_component(
+                ROOT, "hello-service", archive, verify_run=True
+            )
+            verify = packaged["verify"]
+            self.assertTrue(verify["ok"], verify)
+            self.assertEqual(verify["status"], "passed")
+            self.assertIn("host tests", verify["summary"])
+            result_json = Path(str(archive) + ".result.json")
+            result_log = Path(str(archive) + ".result.log")
+            self.assertTrue(result_json.is_file())
+            self.assertTrue(result_log.is_file())
+            doc = json.loads(result_json.read_text(encoding="utf-8"))
+            self.assertEqual(doc["status"], "passed")
+            self.assertTrue(doc["ok"])
+            self.assertIn("hello-unit", result_log.read_text(encoding="utf-8"))
+
+            index = hub.build_index(tmp)
+            entry = index["packages"][0]
+            self.assertIsNotNone(entry["result"])
+            self.assertTrue(entry["result"]["ok"])
+            self.assertEqual(entry["result"]["status"], "passed")
+            self.assertIn("host tests", entry["result"]["summary"])
+            self.assertEqual(
+                entry["result"]["log"],
+                "hello-service-0.1.0-src.tar.gz.result.log",
+            )
+            self.assertTrue((hub_dir / entry["result"]["log"]).is_file())
+            # sidecars must not be treated as packages
+            self.assertEqual(hub.list_hub(tmp)["count"], 1)
+
     def test_component_package_hub_list_and_install(self) -> None:
         import shutil
 

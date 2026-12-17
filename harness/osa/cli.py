@@ -593,6 +593,7 @@ def build_cmd(
 @click.option("--component", "component_target", default=None, help="component id (or category/id) to package")
 @click.option("--all", "all_targets", is_flag=True, help="package all profiles/components into hub/")
 @click.option("--kind", "all_kind", type=click.Choice(["all", "system", "component"]), default="all", show_default=True, help="selection for --all")
+@click.option("--verify", "--run", "verify_run", is_flag=True, help="run verification after packaging and write .result.json/.result.log sidecars")
 @click.option("--output", "-o", type=click.Path(path_type=Path), default=None,
               help="output directory or .tar.gz/.tgz/.tar/.zip archive (default: hub/<name>-<version>-src.tar.gz)")
 @click.option("--json", "as_json", is_flag=True)
@@ -602,6 +603,7 @@ def package_cmd(
     component_target: str | None,
     all_targets: bool,
     all_kind: str,
+    verify_run: bool,
     output: Path | None,
     as_json: bool,
     target: str | None,
@@ -611,7 +613,9 @@ def package_cmd(
             if system_target or component_target or target or output is not None:
                 raise RuntimeError("--all cannot be combined with a target or --output")
             root = util.repo_root()
-            result = packager.package_all(root, all_kind)
+            result = packager.package_all(
+                root, all_kind, verify_run=verify_run
+            )
             if not result["ok"]:
                 _finish(
                     util.envelope(
@@ -619,7 +623,7 @@ def package_cmd(
                         error={
                             "code": "OA_BUILD_FAILED",
                             "message": result["summary"],
-                            "fix": "inspect data.errors",
+                            "fix": "inspect data.errors and data.verify_failed",
                         },
                     ),
                     as_json,
@@ -635,7 +639,9 @@ def package_cmd(
             root = util.repo_root()
             if output is None:
                 output = packager.default_component_output_path(root, component_target)
-            result = packager.package_component(root, component_target, output)
+            result = packager.package_component(
+                root, component_target, output, verify_run=verify_run
+            )
         else:
             profile_target = system_target or target
             if not profile_target:
@@ -648,11 +654,36 @@ def package_cmd(
                 root = util.repo_root()
                 if output is None:
                     output = packager.default_component_output_path(root, profile_target)
-                result = packager.package_component(root, profile_target, output)
+                result = packager.package_component(
+                    root, profile_target, output, verify_run=verify_run
+                )
             else:
                 if output is None:
                     output = packager.default_output_path(root, profile)
-                result = packager.package_system(root, profile, output)
+                result = packager.package_system(
+                    root, profile, output, verify_run=verify_run
+                )
+        verify = result.get("verify") if isinstance(result, dict) else None
+        if (
+            verify_run
+            and verify
+            and not verify.get("ok")
+            and verify.get("status") != "skipped"
+        ):
+            _finish(
+                util.envelope(
+                    False,
+                    "package",
+                    data=result,
+                    error={
+                        "code": "OA_VERIFY_FAILED",
+                        "message": "package verification failed: "
+                        + str(verify.get("summary") or ""),
+                        "fix": "inspect the .result.log sidecar next to the package",
+                    },
+                ),
+                as_json,
+            )
         _finish(util.envelope(True, "package", data=result), as_json)
     except SystemExit:
         raise

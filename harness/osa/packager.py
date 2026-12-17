@@ -17,6 +17,7 @@ from __future__ import annotations
 import fnmatch
 import gzip
 import hashlib
+import json
 import shutil
 import tarfile
 import tempfile
@@ -329,6 +330,189 @@ def _write_checksum(path: Path) -> tuple[str, Path]:
     return digest, checksum_path
 
 
+def _write_result_sidecar(output: Path, record: dict) -> dict:
+    json_path = Path(str(output) + ".result.json")
+    log_path = Path(str(output) + ".result.log")
+    log_text = str(record.get("log") or "")
+    doc = {key: value for key, value in record.items() if key != "log"}
+    json_path.write_text(
+        json.dumps(doc, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    log_path.write_text(log_text, encoding="utf-8", newline="\n")
+    return {
+        "json": str(json_path),
+        "log": str(log_path),
+        "ok": bool(record.get("ok")),
+        "status": str(record.get("status") or ""),
+        "summary": str(record.get("summary") or ""),
+        "generated_at": str(record.get("generated_at") or ""),
+        "checks": record.get("checks") or [],
+    }
+
+
+def _verify_system_package(
+    root: Path, system_path: Path, system: dict
+) -> dict:
+    from . import pipeline
+
+    meta = system.get("metadata") or {}
+    name = str(meta.get("name") or system_path.parent.name)
+    version = str(meta.get("version") or "0.0.0")
+    progress_lines: list[str] = []
+
+    def progress(message: str) -> None:
+        progress_lines.append(str(message))
+
+    try:
+        result = pipeline.run_profile(
+            root,
+            system_path,
+            do_build=True,
+            do_verify=True,
+            progress=progress,
+        )
+    except Exception as exc:
+        return {
+            "schema": 1,
+            "kind": "System",
+            "name": name,
+            "version": version,
+            "ok": False,
+            "status": "failed",
+            "summary": str(exc),
+            "generated_at": util.now_iso(),
+            "checks": [],
+            "log": "\n".join(progress_lines + [f"verify error: {exc}"]) + "\n",
+        }
+
+    data = result.get("data") or {}
+    stages = data.get("stages") or {}
+    verify_env = stages.get("verify") or {}
+    verify_data = verify_env.get("data") or {}
+    error = result.get("error") or {}
+    ok = bool(result.get("ok"))
+    summary = (
+        str(verify_data.get("summary") or "")
+        or str(data.get("summary") or "")
+        or str(error.get("message") or "")
+    )
+    checks = [
+        {
+            "id": str(check.get("id") or ""),
+            "ok": bool(check.get("ok")),
+            "message": str(check.get("message") or ""),
+        }
+        for check in (data.get("checks") or [])
+        if isinstance(check, dict)
+    ]
+    log_lines = list(progress_lines)
+    if summary:
+        log_lines.append(summary)
+    log_file = verify_data.get("log")
+    if log_file and Path(str(log_file)).is_file():
+        try:
+            log_lines.append(Path(str(log_file)).read_text(encoding="utf-8"))
+        except OSError:
+            pass
+    elif verify_data:
+        for key in ("missing", "suites", "components"):
+            if verify_data.get(key):
+                log_lines.append(
+                    f"{key}: "
+                    + json.dumps(verify_data[key], ensure_ascii=False, indent=2)
+                )
+    if error.get("message"):
+        log_lines.append("error: " + str(error["message"]))
+    if not log_lines:
+        log_lines.append("verify status: " + ("passed" if ok else "failed"))
+    return {
+        "schema": 1,
+        "kind": "System",
+        "name": name,
+        "version": version,
+        "ok": ok,
+        "status": "passed" if ok else "failed",
+        "summary": summary,
+        "generated_at": util.now_iso(),
+        "checks": checks,
+        "log": "\n".join(log_lines).rstrip() + "\n",
+    }
+
+
+def _verify_component_package(
+    root: Path, component_id: str, doc: dict
+) -> dict:
+    from . import host_tests
+
+    name = str(doc.get("id") or component_id)
+    version = str(doc.get("version") or "0.0.0")
+    try:
+        results = host_tests.run(root, name)
+    except Exception as exc:
+        return {
+            "schema": 1,
+            "kind": "Component",
+            "name": name,
+            "version": version,
+            "ok": False,
+            "status": "failed",
+            "summary": str(exc),
+            "generated_at": util.now_iso(),
+            "checks": [],
+            "log": f"test error: {exc}\n",
+        }
+    if not results:
+        return {
+            "schema": 1,
+            "kind": "Component",
+            "name": name,
+            "version": version,
+            "ok": True,
+            "status": "skipped",
+            "summary": "no host tests",
+            "generated_at": util.now_iso(),
+            "checks": [],
+            "log": "no host tests declared in component.yml\n",
+        }
+    ok = all(bool(item.get("ok")) for item in results)
+    passed = sum(1 for item in results if item.get("ok"))
+    summary = f"host tests: {passed}/{len(results)}"
+    checks = []
+    log_lines = []
+    for item in results:
+        state = "ok" if item.get("ok") else "FAIL"
+        test_id = str(item.get("id") or "")
+        seconds = item.get("seconds", 0)
+        checks.append(
+            {
+                "id": test_id,
+                "ok": bool(item.get("ok")),
+                "message": f"{state} {seconds}s",
+            }
+        )
+        log_lines.append(
+            f"{item.get('component')}/{test_id} {state} {seconds}s"
+        )
+        for key in ("error", "stdout", "stderr"):
+            value = item.get(key)
+            if value:
+                log_lines.append(str(value).rstrip())
+    return {
+        "schema": 1,
+        "kind": "Component",
+        "name": name,
+        "version": version,
+        "ok": ok,
+        "status": "passed" if ok else "failed",
+        "summary": summary,
+        "generated_at": util.now_iso(),
+        "checks": checks,
+        "log": "\n".join(log_lines).rstrip() + "\n",
+    }
+
+
 def default_output_path(root: Path, system_path: Path) -> Path:
     root = Path(root).resolve()
     system = util.load_yaml(Path(system_path))
@@ -368,6 +552,7 @@ def package_component(
     root: Path,
     component_ref: str,
     output: Path,
+    verify_run: bool = False,
 ) -> dict:
     root = Path(root).resolve()
     component_id, requested_version = _split_component_ref(component_ref)
@@ -442,6 +627,10 @@ def package_component(
         if kind
         else f"install by copying {component_posix} or packaging it into hub/"
     )
+    verify_meta = None
+    if verify_run:
+        verify_record = _verify_component_package(root, component_id, doc)
+        verify_meta = _write_result_sidecar(package_path, verify_record)
     return {
         "summary": (
             f"packaged component {cid}@{version} -> {package_path} "
@@ -465,6 +654,7 @@ def package_component(
         "sha256": digest or None,
         "checksum_file": str(checksum_path) if checksum_path else None,
         "rebuild": rebuild,
+        "verify": verify_meta,
     }
 
 
@@ -472,6 +662,7 @@ def package_system(
     root: Path,
     system_path: Path,
     output: Path,
+    verify_run: bool = False,
 ) -> dict:
     root = Path(root).resolve()
     system_path = Path(system_path).resolve()
@@ -587,6 +778,10 @@ def package_system(
         rebuild = f"extract {package_path} then: osa build --system {profile_posix}"
     else:
         rebuild = f"osa build --system {profile_posix} (run inside {package_path})"
+    verify_meta = None
+    if verify_run:
+        verify_record = _verify_system_package(root, system_path, system)
+        verify_meta = _write_result_sidecar(package_path, verify_record)
     return {
         "summary": (
             f"packaged {name}@{version} -> {package_path} "
@@ -608,11 +803,15 @@ def package_system(
         "sha256": digest or None,
         "checksum_file": str(checksum_path) if checksum_path else None,
         "rebuild": rebuild,
+        "verify": verify_meta,
     }
 
 
 def package_all(
-    root: Path, kind: str = "all", output_dir: Path | None = None
+    root: Path,
+    kind: str = "all",
+    output_dir: Path | None = None,
+    verify_run: bool = False,
 ) -> dict:
     root = Path(root).resolve()
     hub_dir = Path(output_dir).resolve() if output_dir else root / "hub"
@@ -620,13 +819,25 @@ def package_all(
         raise RuntimeError("package --kind must be system, component, or all")
     results: list[dict] = []
     errors: list[dict] = []
+    verify_failed: list[dict] = []
     if kind in ("all", "system"):
         for system_path in sorted((root / "profiles").glob("*/system.yml")):
             try:
                 output = hub_dir / default_output_path(root, system_path).name
-                item = package_system(root, system_path, output)
+                item = package_system(root, system_path, output, verify_run=verify_run)
                 item["kind"] = "System"
                 results.append(item)
+                verify = item.get("verify")
+                if (
+                    verify
+                    and not verify.get("ok")
+                    and verify.get("status") != "skipped"
+                ):
+                    verify_failed.append({
+                        "kind": "System",
+                        "path": str(system_path),
+                        "summary": verify.get("summary") or "",
+                    })
             except Exception as exc:
                 errors.append({
                     "kind": "System",
@@ -639,8 +850,19 @@ def package_all(
             try:
                 rel = component_dir.relative_to(base).as_posix()
                 output = hub_dir / default_component_output_path(root, rel).name
-                item = package_component(root, rel, output)
+                item = package_component(root, rel, output, verify_run=verify_run)
                 results.append(item)
+                verify = item.get("verify")
+                if (
+                    verify
+                    and not verify.get("ok")
+                    and verify.get("status") != "skipped"
+                ):
+                    verify_failed.append({
+                        "kind": "Component",
+                        "path": str(component_dir),
+                        "summary": verify.get("summary") or "",
+                    })
             except Exception as exc:
                 errors.append({
                     "kind": "Component",
@@ -650,11 +872,18 @@ def package_all(
     summary = f"packaged {len(results)} package(s) into {hub_dir}"
     if errors:
         summary += f", {len(errors)} failed"
+    if verify_run:
+        summary += (
+            f", verify failed {len(verify_failed)}"
+            if verify_failed
+            else ", verify ok"
+        )
     return {
         "summary": summary,
         "kind": kind,
         "packages": results,
         "count": len(results),
         "errors": errors,
-        "ok": not errors,
+        "verify_failed": verify_failed,
+        "ok": not errors and not verify_failed,
     }
