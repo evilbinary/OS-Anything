@@ -79,6 +79,7 @@ boot     kernel8.img @ 0x80000
 [oa] rp1 uart periphid 0x11 gpio14 0x... gpio15 0x... pad14 0x...
 [oa] mmc capacity=...
 [oa] mmc read ok
+[oa] display bcm2712 hdmi0 ...x... bpp ... pitch ... fmt ... fb 0x... size 0x...
 [oa] net rp1-gem mac 02:00:00:00:00:01 link ... speed ... duplex ...
 [oa] net rp1-gem mid 0x... phy 1 addr ... id 0x... bmsr 0x... stat19 0x...
 [oa] rtc bcm2836 1970-01-01 00:00:00
@@ -87,6 +88,7 @@ boot     kernel8.img @ 0x80000
 [oa] microkernel: ipc ready, entering user mode
 [console] microkernel console online
 [clock] microkernel clock online
+[display] microkernel display online
 [init] microkernel service manager
 ```
 
@@ -129,6 +131,8 @@ RP1 窗口探测（UART PeriphID、GPIO14/15、PADS14）
 sdhci-bcm2712（BCM2712 SDIO1 microSD SDHCI PIO，CSD 容量解析 + 扇区读/写）
 rp1-gem（RP1 Cadence GEM 以太网：RP1 时钟、PHY/MDIO、64 位 DMA 环、原始帧轮询，net.v1）
 rtc-bcm2836（BCM2836 风格 tick→日历软件 RTC，rtc.v1）
+display-bcm2712（BCM2712 固件 mailbox framebuffer 显示驱动：EDID 原生模式、HDMI0/HDMI1 帧缓冲、填充/刷新，display.v1）
+system/display（EL0 display IPC 服务：启动填充并刷新屏幕，提供 info/fill/flush/set_mode）
 EL0 VFS FAT32 挂载 /fat（MBR/superfloppy 探测，扇区与读簇位置缓存）
 klog（内核日志组件：klog_info/warn/error/debug，带单调时间戳和级别）
 ```

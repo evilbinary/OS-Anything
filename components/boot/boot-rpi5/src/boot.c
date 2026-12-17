@@ -200,6 +200,10 @@ static int fdt_memory(const void *blob, unsigned long *base_out,
 
 static const oa_mem_region_t g_rpi5_mmu_regions[] = {
     { 0x00000000UL, 0x40000000UL, OA_MEM_USABLE },
+    /* The firmware mailbox framebuffer can be placed anywhere in the 32-bit
+     * VideoCore bus window.  Map 1-4 GiB identity Normal for framebuffer
+     * access; this is MMU-only and deliberately absent from g_memmap/PMM. */
+    { 0x40000000UL, 0xC0000000UL, OA_MEM_USABLE },
     { BCM2712_PERIPH_BASE, 0x100000000UL, OA_MEM_MMIO },
     /* RP1 registers via the PCIe2 non-prefetchable inbound window.  The MMU
      * currently maps 1 GiB L1 blocks, so cover the whole block. */

@@ -1,0 +1,27 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-17
+
+apiVersion: osa/v0
+kind: Component
+id: display
+role: app
+version: 0.1.0
+status: experimental
+description: "EL0 display 服务：通过 display syscall 获取帧缓冲信息、填充颜色、设置模式和刷新，并通过 IPC 提供 display 服务。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+implementations:
+  default:
+    source: src/main.c
+    description: AArch64 EL0 microkernel display IPC service

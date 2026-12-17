@@ -53,6 +53,17 @@ methods:
       - 内核镜像、metadata、DTB 和 reserved 区域不可分配
     errors: [OA_EINVAL]
 
+  - name: pmm_reserve_range
+    summary: 将一段物理地址范围标记为已占用，用于固件显存/共享缓冲等非分配器管理区域。
+    inputs:
+      - { name: base, type: "unsigned long" }
+      - { name: size, type: "unsigned long" }
+    output: void
+    side_effects: none
+    invariants:
+      - 范围按 4 KiB 页边界扩展后标记为已用
+      - 范围超出分配器管理区间的部分被裁剪
+
   - name: pmm_alloc
     summary: 分配一个 4 KiB 物理页。
     inputs: []

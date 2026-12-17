@@ -52,6 +52,7 @@ interfaces:
   rp1: rp1.v1
   net: net.v1
   rtc: rtc.v1
+  display: display.v1
 
 toolchains: [aarch64-none-elf]
 

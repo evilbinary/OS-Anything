@@ -192,6 +192,13 @@ int pmm_init(unsigned long start, unsigned long end) {
     return pmm_init_map(&map);
 }
 
+void pmm_reserve_range(unsigned long base, unsigned long size) {
+    if (size == 0 || g_bitmap == 0) {
+        return;
+    }
+    mark_range(base, size, 1);
+}
+
 void *pmm_alloc(void) {
     for (unsigned long index = 0; index < g_pages; index++) {
         if (is_free(index)) {

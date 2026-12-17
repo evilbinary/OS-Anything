@@ -1,0 +1,42 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-17
+
+apiVersion: osa/v0
+kind: Component
+id: display-bcm2712
+role: driver
+version: 0.1.0
+status: experimental
+description: "Raspberry Pi 5 / BCM2712 显示驱动：通过 Pi 固件 mailbox 属性通道查询 EDID/原生模式并为 HDMI0/HDMI1 申请帧缓冲，提供 display.v1；参照 YiYiYa 的 gpu/bcm2712.c。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+language: c
+targets: [metal]
+toolchains: [aarch64-none-elf]
+
+provides: [display.v1]
+requires: [cpu.v1, pmm.v1]
+
+architectures: [arm64]
+
+protocol: display
+matches:
+  - "dt:brcm,bcm2712-hdmi0"
+  - "dt:brcm,bcm2712-hdmi1"
+  - "dt:brcm,bcm2835-mbox"
+resources:
+  mmio: true
+  mmio_size: 0x40
+  irq: 0
+  dma: true
+
+implementations:
+  default:
+    source: src/display_bcm2712.c
+    include:
+      - ../../common/include
+      - ../../kernel/pmm/include
+    description: BCM2712 firmware mailbox framebuffer 显示驱动

@@ -42,11 +42,13 @@ verify:
     - "[oa] rp1 uart periphid 0x11"
     - "[oa] mmc capacity="
     - "[oa] mmc read ok"
+    - "[oa] display bcm2712 hdmi0 "
     - "[oa] net rp1-gem mac "
     - "[oa] net rp1-gem mid 0x"
     - "[oa] rtc bcm2836 "
     - "[oa] microkernel: ipc ready, entering user mode"
     - "[console] microkernel console online"
+    - "[display] microkernel display online"
 
 assembly:
   defaults:
@@ -93,6 +95,7 @@ assembly:
     block: sdhci-bcm2712@0.1.0
     net: rp1-gem@0.1.0
     rtc: rtc-bcm2836@0.1.0
+    display0: display-bcm2712@0.1.0
     service-core:
       component: service-core@0.1.0
       domain: service
@@ -131,6 +134,10 @@ assembly:
       component: shell
       endpoint: 3
       grants: [1, 4, 5]
+    display:
+      component: system/display
+      endpoint: 8
+      grants: [1, 5]
 
 policy:
   network: deny

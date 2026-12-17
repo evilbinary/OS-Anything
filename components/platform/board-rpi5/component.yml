@@ -18,7 +18,7 @@ targets: [metal]
 toolchains: [aarch64-none-elf]
 
 provides: [platform.v1]
-requires: [serial.v1, pcie.v1, rp1.v1, block.v1, net.v1, rtc.v1]
+requires: [serial.v1, pcie.v1, rp1.v1, block.v1, net.v1, rtc.v1, display.v1]
 
 architectures: [arm64]
 

@@ -18,6 +18,7 @@
 #include "block.h"
 #include "net.h"
 #include "rtc.h"
+#include "display.h"
 #include "cpu.h"
 
 #define BCM2712_PCIE2_BASE 0x1000120000UL
@@ -131,6 +132,36 @@ int oa_board_init(void) {
         return -1;
     }
     serial_puts("[oa] mmc read ok\n");
+
+    /* BCM2712 firmware mailbox framebuffer for HDMI0.  VideoCore programs
+     * HDMI timing from EDID and allocates the scanout buffer; the EL0
+     * system/display service paints and flushes it after init. */
+    int disp = display_open(0);
+    if (disp < 0) {
+        serial_puts("[oa] display bcm2712 not ready\n");
+    } else {
+        display_info_t dinfo;
+        if (display_info(disp, &dinfo) != 0) {
+            serial_puts("[oa] display bcm2712 info failed\n");
+        } else {
+            serial_puts("[oa] display bcm2712 hdmi0 ");
+            serial_putu(dinfo.width);
+            serial_putc('x');
+            serial_putu(dinfo.height);
+            serial_puts(" bpp ");
+            serial_putu(dinfo.bpp);
+            serial_puts(" pitch ");
+            serial_putu(dinfo.pitch);
+            serial_puts(" fmt ");
+            serial_putu(dinfo.format);
+            serial_puts(" fb 0x");
+            serial_puthex(dinfo.fb_phys);
+            serial_puts(" size 0x");
+            serial_puthex(dinfo.fb_size);
+            serial_putc('\n');
+        }
+        display_close(disp);
+    }
 
     /* RP1 Cadence GEM Ethernet.  PCIe2/RP1 BAR setup and the 0x1f00000000
      * Device window are already live above; net_open() brings up the RP1

@@ -254,6 +254,7 @@ def write_startup_header(
             ("service", -1),
             ("console", -1),
             ("clock", -1),
+            ("display", -1),
         ):
             add(app_id, cpu)
         for app_id in app_order:
