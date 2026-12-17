@@ -56,6 +56,14 @@
 
 失败时 `ok=false`，`error.code` 是稳定字符串，`error.fix` 是下一步建议。
 
+## 架构与组件命名约定
+
+- 契约 `arch` / 组件 `architectures:` 使用粗粒度大类：`arm`、`arm64`、`x86_64`、`riscv64`。
+- 组件 id 以 `arm` / `arm64` 开头：跨具体 ISA 版本/平台复用的**通用大类**组件，例如 `exception-arm64`、`aspace-arm64`。
+- 组件 id 以 `armv5` / `armv7a` / `armv8a` 开头：具体架构版本 / profile 基线实现，例如 `mmu-armv5`、`mmu-armv7a`、`mmu-armv8a`、`boot-armv7a-raspi2`、`boot-armv8a-raspi3`。
+- 平台/板级专用驱动直接使用设备或平台名，例如 `uart-pl011`、`bcm2836-intc`、`timer-bcm2836`。
+- 不要用 `armv7` 泛指 ARMv7-A：应用处理器写 `armv7a`，微控制器（Cortex-M）写 `armv7m`。
+
 ## 工作循环
 
 ```

@@ -12,7 +12,7 @@ author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 arch: arm64
 firmware: qemu
-boot: boot-arm64-raspi3
+boot: boot-armv8a-raspi3
 acpi: false
 dtb: false
 homepage: https://github.com/evilbinary/OS-Anything

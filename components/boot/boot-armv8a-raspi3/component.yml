@@ -5,7 +5,7 @@
 
 apiVersion: osa/v0
 kind: Component
-id: boot-arm64-raspi3
+id: boot-armv8a-raspi3
 role: boot
 version: 0.1.0
 status: experimental
@@ -16,7 +16,7 @@ language: c
 targets: [qemu]
 toolchains: [aarch64-none-elf]
 
-provides: [boot.arm64-raspi3]
+provides: [boot.armv8a-raspi3]
 requires: [kernel.v1]
 
 architectures: [arm64]
@@ -29,7 +29,7 @@ implementations:
   default:
     source: src/startup.S
     description: QEMU Raspberry Pi 3B ARMv8-A 启动、EL 降级、栈/BSS 初始化和 oa_boot_info
-    kind: arm64-raspi3
+    kind: armv8a-raspi3
     arm64:
       sources: [src/boot.c]
       include: [../common/include]

@@ -83,6 +83,26 @@ system/shared/abi/<interface>.yml       # 系统/软件接口
 system/shared/drivers/<interface>.yml   # 硬件驱动接口
 ```
 
+### 2.1 架构与组件命名约定
+
+为避免把 ARM 架构族、架构 profile 和具体平台实现混在一起，统一约定：
+
+- 契约 `platform.arch` 和组件 `architectures:` 只使用粗粒度大类：
+  `arm` / `arm64` / `x86_64` / `riscv64`（以 schema 枚举为准）；
+  工具链用实际名称，例如 `arm-none-eabi` / `aarch64-none-elf`。
+- 组件 id 中 `arm` / `arm64` 开头的表示跨具体 ISA 版本/平台复用的**通用大类**组件，
+  例如 `exception-arm64`、`aspace-arm64`、`smp-arm64`；`cpu` 组件的 `arm`
+  实现通过编译期宏同时支持 ARMv5TE 与 ARMv7-A。
+- `armv5` / `armv7a` / `armv8a` 等开头的表示**具体架构版本 / profile 基线实现**，
+  例如 `mmu-armv5`、`mmu-armv7a`、`mmu-armv8a`、`exception-armv5`、
+  `exception-armv7a`、`boot-armv7a-raspi2`、`boot-armv8a-raspi3`。
+  `mmu-armv8a` 实现 VMSAv8-64（ARMv8-A 基线），按 boot `mmu_map` 适配多个 ARM64 平台。
+- 平台/板级专有驱动直接使用设备或平台名，如 `uart-pl011`、`vic-pl190`、
+  `timer-sp804`、`bcm2836-intc`、`timer-bcm2836`，不强行加架构前缀。
+- 不要用泛称 `armv7` 指代 ARMv7-A：ARMv7-A（Cortex-A7/A9 等应用处理器）写 `armv7a`，
+  ARMv7-M（Cortex-M）写 `armv7m`，ARMv5 写 `armv5`。新增 64 位应用处理器组件时，
+  跨平台通用组件用 `arm64`，以 ARMv8-A profile 为明确基线的实现用 `armv8a`。
+
 ---
 
 ## 3. 接口先行
