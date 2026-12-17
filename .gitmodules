@@ -1,0 +1,4 @@
+[submodule "hub"]
+	path = hub
+	url = https://github.com/evilbinary/osa-hub.git
+	branch = main
