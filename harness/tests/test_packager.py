@@ -145,20 +145,37 @@ class PackagerTest(unittest.TestCase):
             self.assertEqual(index["schema"], 1)
             self.assertEqual(index["repository"], hub.DEFAULT_HUB_REPO)
             self.assertEqual(
+                index["source_repository"], hub.DEFAULT_SOURCE_REPO
+            )
+            self.assertEqual(
                 index["counts"], {"total": 2, "system": 1, "component": 1}
             )
             with mock.patch.dict(
-                os.environ, {"OSA_HUB_REPO": "https://example.test/hub.git"}
+                os.environ,
+                {
+                    "OSA_HUB_REPO": "https://example.test/hub.git",
+                    "OSA_SOURCE_REPO": "https://example.test/source.git",
+                },
             ):
                 from_env = hub.build_index(tmp)
                 self.assertEqual(
                     from_env["repository"], "https://example.test/hub.git"
                 )
+                self.assertEqual(
+                    from_env["source_repository"],
+                    "https://example.test/source.git",
+                )
                 explicit = hub.build_index(
-                    tmp, repo="https://example.test/explicit.git"
+                    tmp,
+                    repo="https://example.test/explicit.git",
+                    source_repo="https://example.test/explicit-src.git",
                 )
                 self.assertEqual(
                     explicit["repository"], "https://example.test/explicit.git"
+                )
+                self.assertEqual(
+                    explicit["source_repository"],
+                    "https://example.test/explicit-src.git",
                 )
             by_package = {item["package"]: item for item in index["packages"]}
             system = by_package["learning-os-0.1.0-src.tar.gz"]
@@ -172,10 +189,14 @@ class PackagerTest(unittest.TestCase):
             self.assertTrue(system["checksum_ok"])
             self.assertEqual(len(system["sha256"]), 64)
             self.assertEqual(system["profile"], "profiles/learning-os-host/system.yml")
+            self.assertEqual(system["source_path"], "profiles/learning-os-host")
 
             component = by_package["hello-service-0.1.0-src.tar.gz"]
             self.assertEqual(component["component"], "hello-service")
             self.assertEqual(component["provides"], ["hello.v1"])
+            self.assertEqual(
+                component["source_path"], "components/services/hello-service"
+            )
             self.assertEqual(
                 component["install_command"], "osa install hello-service@0.1.0"
             )

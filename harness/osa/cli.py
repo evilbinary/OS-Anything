@@ -809,16 +809,23 @@ def hub_verify_cmd(query: str | None, kind: str | None, as_json: bool) -> None:
               help="index output path (default: <hub-dir>/index.json)")
 @click.option("--repo", "hub_repo", default=None,
               help="hub repository URL (default: $OSA_HUB_REPO or built-in default)")
+@click.option("--source-repo", "source_repo", default=None,
+              help="source repository URL (default: $OSA_SOURCE_REPO or built-in default)")
 @click.option("--json", "as_json", is_flag=True)
 def hub_index_cmd(
     hub_dir: Path | None,
     output: Path | None,
     hub_repo: str | None,
+    source_repo: str | None,
     as_json: bool,
 ) -> None:
     try:
         data = hub_mod.write_index(
-            util.repo_root(), output=output, hub_dir=hub_dir, repo=hub_repo
+            util.repo_root(),
+            output=output,
+            hub_dir=hub_dir,
+            repo=hub_repo,
+            source_repo=source_repo,
         )
         _finish(util.envelope(True, "hub", data=data), as_json)
     except Exception as exc:

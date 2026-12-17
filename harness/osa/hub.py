@@ -25,6 +25,8 @@ from . import spec
 
 DEFAULT_HUB_REPO = "https://github.com/evilbinary/osa-hub.git"
 HUB_REPO_ENV = "OSA_HUB_REPO"
+DEFAULT_SOURCE_REPO = "https://github.com/evilbinary/OS-Anything.git"
+SOURCE_REPO_ENV = "OSA_SOURCE_REPO"
 
 PREVIEW_FILENAMES = (
     "preview.png",
@@ -41,6 +43,11 @@ PREVIEW_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 
 def resolve_hub_repo(repo: str | None = None) -> str:
     value = repo or os.environ.get(HUB_REPO_ENV) or DEFAULT_HUB_REPO
+    return str(value).strip().rstrip("/")
+
+
+def resolve_source_repo(repo: str | None = None) -> str:
+    value = repo or os.environ.get(SOURCE_REPO_ENV) or DEFAULT_SOURCE_REPO
     return str(value).strip().rstrip("/")
 
 
@@ -438,6 +445,7 @@ def _index_entry(item: dict, check: dict) -> dict:
         "ok": bool(item.get("ok")),
     }
     if item.get("kind") == "System":
+        profile = str(item.get("profile") or "")
         entry.update(
             {
                 "system": item.get("system") or entry["name"],
@@ -445,7 +453,10 @@ def _index_entry(item: dict, check: dict) -> dict:
                 "family": item.get("family") or "",
                 "platform": item.get("platform") or "",
                 "toolchain": item.get("toolchain") or "",
-                "profile": item.get("profile") or "",
+                "profile": profile,
+                "source_path": Path(profile).parent.as_posix()
+                if profile
+                else "",
             }
         )
     else:
@@ -457,6 +468,7 @@ def _index_entry(item: dict, check: dict) -> dict:
                 "component": component,
                 "component_ref": ref,
                 "component_path": item.get("component_path") or "",
+                "source_path": item.get("component_path") or "",
                 "role": item.get("role") or "",
                 "language": item.get("language") or "",
                 "targets": item.get("targets") or [],
@@ -580,7 +592,10 @@ def _store_preview(
 
 
 def build_index(
-    root: Path, hub_dir: Path | None = None, repo: str | None = None
+    root: Path,
+    hub_dir: Path | None = None,
+    repo: str | None = None,
+    source_repo: str | None = None,
 ) -> dict:
     root = Path(root).resolve()
     hub_dir = Path(hub_dir).resolve() if hub_dir is not None else root / "hub"
@@ -618,6 +633,7 @@ def build_index(
         "schema": 1,
         "generator": "osa-hub-index",
         "repository": resolve_hub_repo(repo),
+        "source_repository": resolve_source_repo(source_repo),
         "counts": {
             "total": len(packages),
             "system": len(systems),
@@ -632,10 +648,13 @@ def write_index(
     output: Path | None = None,
     hub_dir: Path | None = None,
     repo: str | None = None,
+    source_repo: str | None = None,
 ) -> dict:
     root = Path(root).resolve()
     hub_dir = Path(hub_dir).resolve() if hub_dir is not None else root / "hub"
-    index = build_index(root, hub_dir=hub_dir, repo=repo)
+    index = build_index(
+        root, hub_dir=hub_dir, repo=repo, source_repo=source_repo
+    )
     target = Path(output) if output is not None else hub_dir / "index.json"
     if not target.is_absolute():
         target = (Path.cwd() / target).resolve()
@@ -654,6 +673,7 @@ def write_index(
         "output": str(target),
         "hub": str(hub_dir),
         "repository": index["repository"],
+        "source_repository": index["source_repository"],
         "counts": counts,
         "packages": index["packages"],
     }

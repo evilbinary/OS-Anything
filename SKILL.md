@@ -125,8 +125,14 @@ osa hub verify --kind component
 osa hub index
 osa hub index --hub-dir hub --output hub/index.json
 osa hub index --repo https://git.example.com/team/osa-hub.git
+osa hub index --source-repo https://git.example.com/team/OS-Anything.git
 OSA_HUB_REPO=https://git.example.com/team/osa-hub.git osa hub index
+OSA_SOURCE_REPO=https://git.example.com/team/OS-Anything.git osa hub index
 ```
+
+`index.json` 会记录 `repository`（hub 仓库）与 `source_repository`（源码仓库，
+默认 `https://github.com/evilbinary/OS-Anything.git`）；页面“查看源码”根据
+每个包的 `source_path` 跳转 GitHub，详情支持复制 `?pkg=<包名>` 分享链接。
 
 发布流程：
 
