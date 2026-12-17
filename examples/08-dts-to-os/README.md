@@ -198,7 +198,7 @@ out/rk3568-z96a/0.1.0/metal/image/firmware.bin
 - `uart-dw-apb`：UART2 `0xfe660000`，1500000 8N1
 - `gic-v3`：GICD `0xfd400000` + GICR `0xfd460000`
 - `timer-arm-generic-rk3568`：CNTV + PPI 27
-- `pmm` + `mmu-arm64`：按 boot memmap 动态管理的页池和 identity mapping
+- `pmm` + `mmu-armv8a`：按 boot memmap 动态管理的页池和 identity mapping
 
 串口预期：
 

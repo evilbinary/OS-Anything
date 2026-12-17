@@ -40,7 +40,7 @@ assembly:
     cpu: { component: cpu@0.1.0, domain: kernel }
     serial: { component: uart-pl011@0.1.0, domain: kernel }
     pmm: { component: pmm@0.1.0, domain: kernel }
-    mmu: { component: mmu-arm64@0.1.0, domain: kernel }
+    mmu: { component: mmu-armv8a@0.1.0, domain: kernel }
     exception: { component: exception-arm64@0.1.0, domain: kernel }
     cap: { component: cap@0.1.0, domain: kernel }
     irq: { component: irq@0.1.0, domain: kernel }

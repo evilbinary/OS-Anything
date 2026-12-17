@@ -470,7 +470,7 @@ components:
   usercopy: usercopy@0.1.0
   cpu: cpu@0.1.0
   pmm: pmm@0.1.0
-  mmu: mmu-arm64@0.1.0
+  mmu: mmu-armv8a@0.1.0
   aspace: aspace-arm64@0.1.0
   loader: loader-elf@0.1.0
   process: process@0.1.0

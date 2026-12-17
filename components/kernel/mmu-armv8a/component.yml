@@ -5,11 +5,11 @@
 
 apiVersion: osa/v0
 kind: Component
-id: mmu-arm64
+id: mmu-armv8a
 role: kernel
 version: 0.1.0
 status: experimental
-description: "AArch64 stage-1 MMU：identity mapping、设备/普通内存属性，提供 mmu.v1。"
+description: "通用 ARMv8-A / AArch64 stage-1 MMU（VMSAv8-64）：按 boot mmu_map 通用 identity mapping（1 GiB / 2 MiB 块）、设备/普通内存属性，兼容 QEMU virt、Raspberry Pi 3/4/5 等地址布局，提供 mmu.v1。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -23,5 +23,5 @@ architectures: [arm64]
 
 implementations:
   default:
-    source: src/mmu_arm64.c
-    description: AArch64 stage-1 identity mapping（4 KiB 页，L1 block）
+    source: src/mmu_armv8a.c
+    description: 通用 AArch64 stage-1 identity mapping（4 KiB 页表，1 GiB / 2 MiB 块）

@@ -1,0 +1,65 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-17
+
+apiVersion: osa/v0
+kind: System
+metadata:
+  name: raspi3-qemu
+  version: 0.1.0
+  channel: edge
+  description: "ARMv8-A（Cortex-A53）QEMU Raspberry Pi 3B 最小 baremetal OS：PL011 UART0 + BCM2837 CNTV 定时器 + BCM2835 中断控制器 + PMM + MMU + baremetal kernel。"
+  author: "evilbinary <rootntsd@gmail.com>"
+  license: Apache-2.0
+
+family: baremetal@0.1
+target: qemu
+platform: raspi3-qemu
+toolchain: aarch64-none-elf
+
+verify:
+  kind: image
+  timeout: 15
+  expect:
+    - "[oa] kernel"
+    - "[oa] irq ready"
+    - "[oa] pmm ok"
+    - "[oa] pmm alloc ok"
+    - "[oa] mmu ok"
+    - "[oa] timer irq 4 Hz"
+    - "[oa] tick 4"
+
+assembly:
+  domains:
+    kernel:
+      kind: kernel
+      entry: kernel
+  instances:
+    kernel: { component: kernel@0.1.0, domain: kernel }
+    cpu: { component: cpu@0.1.0, domain: kernel }
+    serial: { component: uart-pl011@0.1.0, domain: kernel }
+    pmm: { component: pmm@0.1.0, domain: kernel }
+    mmu: { component: mmu-armv8a@0.1.0, domain: kernel }
+    exception: { component: exception-arm64@0.1.0, domain: kernel }
+    cap: { component: cap@0.1.0, domain: kernel }
+    irq: { component: irq@0.1.0, domain: kernel }
+    intc: { component: bcm2836-intc@0.1.0, domain: kernel }
+    timer: { component: timer@0.1.0, domain: kernel }
+    timerh: { component: timer-bcm2836@0.1.0, domain: kernel }
+
+policy:
+  network: deny
+
+build:
+  reproducible: true
+
+run:
+  machine: raspi3b
+  cpu: cortex-a53
+  memory: 1G
+  kernel: firmware.elf
+  serial: stdio
+  display: none
+  extra_args:
+    - "-audio none"

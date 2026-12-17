@@ -117,7 +117,7 @@ devices:
 LX04 直接沿用了 `raspi5-qemu` 的 ARM64 baremetal 组件集：
 
 ```text
-kernel-posix, cpu-arm64, uart-pl011, pmm, mmu-arm64, aspace-arm64, loader-elf,
+kernel-posix, cpu-arm64, uart-pl011, pmm, mmu-armv8a, aspace-arm64, loader-elf,
 process, syscall, usercopy, syscall-posix, vfs, oafs, virtio-blk,
 fat32, ext2, sched, timer, exception-arm64, context-arm64,
 irq, gic-v2, timer-arm-generic

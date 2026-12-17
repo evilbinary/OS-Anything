@@ -39,7 +39,7 @@ components:
   cpu: cpu-arm64@0.1.0
   serial: uart-dw-apb@0.1.0
   pmm: pmm@0.1.0
-  mmu: mmu-arm64@0.1.0
+  mmu: mmu-armv8a@0.1.0
   block: sdhci-rk3568@0.1.0
   board: board-rk3568@0.1.0
   exception: exception-arm64@0.1.0

@@ -1,0 +1,44 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-17
+
+apiVersion: osa/v0
+kind: Platform
+id: raspi3-qemu
+version: 0.1.0
+description: "QEMU Raspberry Pi 3B（BCM2837，Cortex-A53 ARMv8-A）平台：PL011 UART0 @ 0x3f201000、BCM2836/2837 本地定时器/路由 @ 0x40000000、BCM2835 传统中断控制器 @ 0x3f00b200。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+arch: arm64
+firmware: qemu
+boot: boot-arm64-raspi3
+acpi: false
+dtb: false
+homepage: https://github.com/evilbinary/OS-Anything
+board:
+  vendor: QEMU
+  model: Raspberry Pi 3B
+  soc: BCM2837
+  firmware: QEMU
+cpu:
+  model: cortex-a53
+  cores: 4
+  clock: virtual
+  isa: armv8-a
+  smp: true
+memory:
+  default: 1GiB
+devices:
+  - match: mmio:0x3f201000
+    driver: uart-pl011
+    note: PL011 UART0，stdio 串口
+  - match: mmio:0x3f00b200
+    driver: bcm2836-intc
+    note: BCM2835/2837 传统外设位图中断控制器
+  - match: mmio:0x40000000
+    driver: bcm2836-intc
+    note: BCM2836/2837 每核本地控制（CNTV 路由/mailbox）
+  - match: mmio:0x40000040
+    driver: timer-bcm2836
+    note: ARMv8-A 通用虚拟定时器 CNTV，IRQ 0

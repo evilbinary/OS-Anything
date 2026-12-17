@@ -16,7 +16,7 @@
 
 | 目录 | 数量 | 内容 |
 |---|---|---|
-| `components/kernel/` | 16 | `kernel` / `kernel-posix` / `unikernel` / `microkernel` / `ipc` / `timer` / `cpu` / `cpu-arm64` / `exception-arm64` / `irq` / `pmm` / `mmu-arm64` / `process` / `syscall` / `aspace-arm64` / `usercopy` |
+| `components/kernel/` | 16 | `kernel` / `kernel-posix` / `unikernel` / `microkernel` / `ipc` / `timer` / `cpu` / `cpu-arm64` / `exception-arm64` / `irq` / `pmm` / `mmu-armv8a` / `process` / `syscall` / `aspace-arm64` / `usercopy` |
 | `components/boot/` | 7 | `boot-uefi` / `boot-multiboot` / `boot-uboot` / `boot-opensbi` / `boot-stm32` / `boot-arm64-virt` / `boot-rk3568` |
 | `components/runtime/` | 12 | `runtime-c` / `loader-elf` / `cap` / `runtime-core` / `runtime-user` / `runtime-kernel` / `service-core` / `context-x86` / `context-arm64` / `context-riscv64` / `context-armv7m` / `libuser` |
 | `components/core/` | 4 | `sched` / `sched-rust` / `paging` / `paging-rust` |
@@ -29,7 +29,7 @@
 
 | 目录 | 放什么 | 不是 what |
 |---|---|---|
-| `components/kernel/` | 特权内核机制：`kernel`（最小 kernel.v1）、`kernel-posix`（POSIX kernel.v1）、`unikernel`（unikernel kernel.v1）、`microkernel`（kernel.v1）、`ipc`（ipc.v1，可替换的同步端点 IPC）、`timer`（timer.v1）、`cpu`（多架构 cpu.v1）、`cpu-arm64`（兼容 cpu.v1）、`exception-arm64`（exception.v1）、`irq`（irq.v1）、`pmm`（pmm.v1）、`mmu-arm64`（mmu.v1）、`process`（process.v1）、`syscall`（syscall.v1）、`aspace-arm64`（aspace.v1）、`usercopy`（usercopy.v1） | 不是可替换的教学策略 |
+| `components/kernel/` | 特权内核机制：`kernel`（最小 kernel.v1）、`kernel-posix`（POSIX kernel.v1）、`unikernel`（unikernel kernel.v1）、`microkernel`（kernel.v1）、`ipc`（ipc.v1，可替换的同步端点 IPC）、`timer`（timer.v1）、`cpu`（多架构 cpu.v1）、`cpu-arm64`（兼容 cpu.v1）、`exception-arm64`（exception.v1）、`irq`（irq.v1）、`pmm`（pmm.v1）、`mmu-armv8a`（mmu.v1）、`process`（process.v1）、`syscall`（syscall.v1）、`aspace-arm64`（aspace.v1）、`usercopy`（usercopy.v1） | 不是可替换的教学策略 |
 | `components/core/` | 可替换、可教学的 OS 策略：`sched`、`paging`（及 Rust 版） | 不是内核本体，不实现 kernel.v1 |
 
 - `timer` 只产生 tick，`sched` 只决定下一个任务，职责不重复；
@@ -66,7 +66,7 @@
 | `exception-arm64` | `kernel/` | kernel | AArch64 向量表 / exception frame / IRQ 开关 |
 | `irq` | `kernel/` | kernel | IRQ 注册、分发、使能和 EOI |
 | `pmm` | `kernel/` | kernel | 按 `oa_mem_map_t` 动态初始化位图物理页分配；内核/DTB 作为 reserved |
-| `mmu-arm64` | `kernel/` | kernel | AArch64 stage-1 identity mapping |
+| `mmu-armv8a` | `kernel/` | kernel | AArch64 stage-1 identity mapping |
 | `process` | `kernel/` | kernel | 动态 PID 表、名称、内核栈、用户栈、trap frame、exit；数量只受内存限制 |
 | `syscall` | `kernel/` | kernel | 64 项 SVC 分发表 |
 | `aspace-arm64` | `kernel/` | kernel | per-process TTBR0 + 4K mmap（experimental） |

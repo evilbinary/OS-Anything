@@ -99,7 +99,7 @@ Agent 会把它拆成“内核 + 存储 + 推理服务 + app”：
 | 层 | 目标组件 | 当前状态 |
 |---|---|---|
 | CPU / 中断 | `cpu`（arm64）、`exception-arm64`、`irq`、`gic-v2` | 已跑通 |
-| 内存 | `pmm`、`mmu-arm64` | 已跑通（identity mapping） |
+| 内存 | `pmm`、`mmu-armv8a` | 已跑通（identity mapping） |
 | 任务/时间 | `sched`、`timer`、`timer-arm-generic` | 已跑通 |
 | 控制台 | `console` | planned |
 | 存储 | `virtio-blk`、`oafs`、`oafs2`、`fat32`、`ext2`、`vfs`、`device`、`init`、`kernel` | virtio-blk + ramfs + 可写 OA-FS v2/FAT32/ext2 + 快照持久化；FAT32 LFN/目录跨簇、ext2 双间接/目录跨块已跑通；shell 可从 ext2 加载程序 |
@@ -121,7 +121,7 @@ components:
   # 已跑通的内核/硬件层
   cpu: cpu@0.1.0
   pmm: pmm@0.1.0
-  mmu: mmu-arm64@0.1.0
+  mmu: mmu-armv8a@0.1.0
   exception: exception-arm64@0.1.0
   irq: irq@0.1.0
   intc: gic-v2@0.1.0

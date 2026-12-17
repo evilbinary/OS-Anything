@@ -9,12 +9,12 @@ id: timer-bcm2836
 role: driver
 version: 0.1.0
 status: experimental
-description: "ARMv7-A 通用虚拟定时器（CNTV）+ BCM2836 每核定时器路由 @ 0x40000040，提供 timer 硬件后端和周期性 IRQ 0。"
+description: "ARMv7-A/ARMv8-A 通用虚拟定时器（CNTV）+ BCM2836/BCM2837 每核定时器路由 @ 0x40000040，提供 timer 硬件后端和周期性 IRQ 0。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
 targets: [qemu, metal]
-toolchains: [arm-none-eabi]
+toolchains: [arm-none-eabi, aarch64-none-elf]
 
 provides: []
 requires: [timer.v1, irq.v1, cpu.v1]
@@ -27,9 +27,9 @@ resources:
   irq: 0
   dma: false
 
-architectures: [arm]
+architectures: [arm, arm64]
 
 implementations:
   default:
     source: src/timer_bcm2836.c
-    description: ARMv7-A CNTV periodic timer routed to IRQ 0
+    description: ARMv7-A/ARMv8-A CNTV periodic timer routed to IRQ 0

@@ -525,7 +525,7 @@ kernel-domain.instances:
   microkernel: component=microkernel
   cpu: component=cpu
   pmm: component=pmm
-  mmu: component=mmu-arm64
+  mmu: component=mmu-armv8a
   sched: component=sched
   ipc: component=ipc
 
@@ -534,7 +534,7 @@ kernel-domain.instances:
   kernel: component=kernel
   cpu: component=cpu-arm64
   pmm: component=pmm
-  mmu: component=mmu-arm64
+  mmu: component=mmu-armv8a
   vfs: component=services/vfs
   uart: component=uart-pl011
 

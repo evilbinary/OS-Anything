@@ -31,7 +31,7 @@ profile 在 `profiles/basic-os-qemu/system.yml`。它使用 `raspi5-qemu` 平台
 
 ## 5. 对应 ABI / 组件 / binding
 
-- 组件：`kernel`、`cpu-arm64`、`uart-pl011`、`pmm`、`mmu-arm64`、`exception-arm64`、`irq`、`gic-v2`、`timer`、`timer-arm-generic`
+- 组件：`kernel`、`cpu-arm64`、`uart-pl011`、`pmm`、`mmu-armv8a`、`exception-arm64`、`irq`、`gic-v2`、`timer`、`timer-arm-generic`
 - ABI：`kernel.v1`、`cpu.v1`、`serial.v1`、`pmm.v1`、`mmu.v1`、`irq.v1`、`timer.v1`
 - binding：`direct` + `library`
 - family：`baremetal`

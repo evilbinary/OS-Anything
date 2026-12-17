@@ -187,7 +187,7 @@ python -m osa explain --json
 - SMP 阶段 3c-3：CPU1 启用 MMU 后参与用户进程调度；新增 per-CPU aspace current、进程运行 CPU 标记、`process_set_affinity`/`posix_setaffinity`。默认进程只在 CPU0，shell 后台作业（`cmd &`）pin 到 CPU1，CPU1 timer 从 `process_next_runnable` 选 pinned 进程并完成用户态执行、退出和 idle 回收；`sleep 4 &` 在 CPU1 上输出 `sleep cpu 1`。
 - microkernel SMP：CPU0 运行 console/clock/init，CPU1 运行 worker/shell；`ipc` 增加 idle/wake hook，阻塞任务所在 CPU 没有可运行任务时进入 WFI，IPC 唤醒通过 SGI 1 reschedule IPI 立即投递；跨核 IPC 由递归 BKL 串行化；TLB shootdown/远端 halt IPI 还没实现。
 - `cpu.v1` 目前由 `cpu`（arm64）和兼容入口 `cpu-arm64` 提供；riscv64/x86_64/arm 实现还是 planned。
-- `mmu-arm64` 负责内核 identity mapping 和 MMU 使能；用户地址空间由 `aspace-arm64` 的 per-process TTBR0 管理。
+- `mmu-armv8a` 负责内核 identity mapping 和 MMU 使能；用户地址空间由 `aspace-arm64` 的 per-process TTBR0 管理。
 - `pmm` 现在接收 boot/kernel 归一化的 `oa_mem_map_t`：DTB/UEFI/默认配置由 boot 负责，PMM 不解析 DTB/ACPI；内核镜像和 DTB 作为 `OA_MEM_RESERVED` 区域加入 map，PMM 自动选择空闲页放 bitmap/refcount。
 - EL0 启动 PID 1 shell；`spawn` 可动态创建子进程，每个进程有独立 TTBR0、代码块、用户栈、数据块和 4K mmap 区，共用最小 POSIX syscall 表；用户 `.data/.bss` 链接到 0x48500000 的数据块。
 - `process` 改为动态进程表：描述符和内核栈从 PMM 页分配并回收，没有固定进程数上限；`process_exit` / `process_wait` 已实现，父进程阻塞等待时子进程退出即回收 PID。VFS/posix 的 per-PID 状态也改为按 PID 哈希分配，不再使用固定的 8 进程表。

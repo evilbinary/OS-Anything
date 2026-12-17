@@ -37,17 +37,33 @@ static unsigned int div_u32(unsigned int num, unsigned int den) {
 }
 
 static unsigned int cntfrq_read(void) {
+#if defined(__aarch64__)
+    unsigned long long value;
+    __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(value));
+    return (unsigned int)value;
+#else
     unsigned int value;
     __asm__ volatile("mrc p15, 0, %0, c14, c0, 0" : "=r"(value));
     return value;
+#endif
 }
 
 static void cntv_tval_write(unsigned int value) {
+#if defined(__aarch64__)
+    unsigned long long v = (unsigned long long)value;
+    __asm__ volatile("msr cntv_tval_el0, %0" :: "r"(v));
+#else
     __asm__ volatile("mcr p15, 0, %0, c14, c3, 0" :: "r"(value));
+#endif
 }
 
 static void cntv_ctl_write(unsigned int value) {
+#if defined(__aarch64__)
+    unsigned long long v = (unsigned long long)value;
+    __asm__ volatile("msr cntv_ctl_el0, %0" :: "r"(v));
+#else
     __asm__ volatile("mcr p15, 0, %0, c14, c3, 1" :: "r"(value));
+#endif
 }
 
 static void timer_bcm2836_irq(unsigned int irq, void *arg) {

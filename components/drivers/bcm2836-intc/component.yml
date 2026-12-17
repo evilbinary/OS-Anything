@@ -9,12 +9,12 @@ id: bcm2836-intc
 role: driver
 version: 0.1.0
 status: experimental
-description: "BCM2836/BCM2835 中断控制器驱动（QEMU raspi2b）：每核本地定时器路由（0x40000000）+ 传统外设位图中断控制器（0x3f00b200），提供 irq-controller.v1。"
+description: "BCM2836/BCM2837（Raspberry Pi 2/3）中断控制器驱动：每核本地定时器路由（0x40000000）+ 传统外设位图中断控制器（0x3f00b200），支持 ARMv7-A 与 ARMv8-A，提供 irq-controller.v1。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
 targets: [qemu, metal]
-toolchains: [arm-none-eabi]
+toolchains: [arm-none-eabi, aarch64-none-elf]
 
 provides: [irq-controller.v1]
 requires: [cpu.v1]
@@ -28,7 +28,7 @@ resources:
   irq: 0
   dma: false
 
-architectures: [arm]
+architectures: [arm, arm64]
 
 implementations:
   default:

@@ -101,7 +101,7 @@ teaching:
 | `irq` | `irq.v1` | 否 | `role: kernel`，IRQ 注册 / 分发 / EOI |
 | `notify` | `notify.v1` | 否 | `role: kernel`，notification 对象：bitset、等待者、cap 授权 |
 | `pmm` | `pmm.v1` | 否 | `role: kernel`，位图物理页分配 |
-| `mmu-arm64` | `mmu.v1` | 否 | `role: kernel`，AArch64 identity mapping |
+| `mmu-armv8a` | `mmu.v1` | 否 | `role: kernel`，AArch64 identity mapping |
 | `process` | `process.v1` | 否 | `role: kernel`，PID / 栈 / trap frame / exit / 孤儿回收 |
 | `syscall` | `syscall.v1` | 否 | `role: kernel`，SVC 分发表 |
 | `aspace-arm64` | `aspace.v1` | 否 | `role: kernel`，per-process TTBR0 + 4 KiB 代码页 + W^X + 按需分页 + mmap VA 复用/mprotect/文件映射（RO/私有 COW/SHARED 写回）+ 页级 COW（experimental） |
@@ -141,7 +141,7 @@ teaching:
 `role` 区分：
 
 - `runtime`：sched / paging / runtime-c / loader-elf / iface / runtime-core / runtime-user / runtime-kernel / service-core / libuser / context-*；
-- `kernel`：kernel / cap / notify / timer / cpu-arm64 / exception-arm64 / irq / pmm / mmu-arm64 / process / syscall / aspace-arm64 / usercopy；
+- `kernel`：kernel / cap / notify / timer / cpu-arm64 / exception-arm64 / irq / pmm / mmu-armv8a / process / syscall / aspace-arm64 / usercopy；
 - `service`：vfs / oafs / fat32 / ext2 / net / ai / syscall-posix / ...；
 - `driver`：gic-v2 / uart-pl011 / timer-arm-generic / virtio-* / ...；
 - `boot`：boot-uefi / multiboot / uboot / opensbi / stm32 / arm64-virt；
