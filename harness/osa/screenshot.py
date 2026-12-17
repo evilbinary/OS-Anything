@@ -15,6 +15,163 @@ from pathlib import Path
 ANSI_RE = re.compile(r"\x1b\[[0-9;?=]*[ -/]*[@-~]")
 CONTROL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 
+PREVIEW_FILENAMES = (
+    "preview.png",
+    "preview.jpg",
+    "preview.jpeg",
+    "preview.webp",
+    "cover.png",
+    "cover.jpg",
+    "cover.jpeg",
+    "cover.webp",
+)
+
+
+def existing_profile_preview(profile_dir: Path, system: dict) -> bool:
+    meta = system.get("metadata") or {}
+    explicit = str(meta.get("preview") or "").strip()
+    if explicit:
+        if explicit.lower().startswith(("http://", "https://")):
+            return True
+        rel = Path(explicit.replace("\\", "/"))
+        if not rel.is_absolute() and ".." not in rel.parts:
+            if (Path(profile_dir) / rel).is_file():
+                return True
+    return any(
+        (Path(profile_dir) / name).is_file() for name in PREVIEW_FILENAMES
+    )
+
+
+def preview_target_path(profile_dir: Path, system: dict) -> Path:
+    meta = system.get("metadata") or {}
+    explicit = str(meta.get("preview") or "").strip()
+    if explicit and not explicit.lower().startswith(("http://", "https://")):
+        rel = Path(explicit.replace("\\", "/"))
+        if not rel.is_absolute() and ".." not in rel.parts:
+            return Path(profile_dir) / rel
+    return Path(profile_dir) / "preview.png"
+
+
+def build_sim_preview_log(
+    name: str, version: str, verify_data: dict, summary: str
+) -> str:
+    components = verify_data.get("components") or {}
+    lines = [
+        "   ____  _____     _    ",
+        "  / __ \\/ ____|   / \\   ",
+        " | |  | | (___   / _ \\  ",
+        " | |__| |\\___ \\ / ___ \\ ",
+        "  \\____/|_____//_/   \\_\\",
+        "",
+        f"OS-Anything {version}",
+        f"system   {name}",
+        "board    Host simulation",
+        "cpu      native",
+        "platform host",
+        "",
+        "$ sim.exe list",
+    ]
+    for key in sorted(components):
+        component = components.get(key) or {}
+        lines.append(f"{key:<8} {component.get('component', '')}")
+    lines.append("")
+    lines.append("$ osa verify-system")
+    for key in sorted(components):
+        component = components.get(key) or {}
+        for suite in component.get("suites") or []:
+            metrics = suite.get("metrics") or {}
+            if "tasks" in metrics:
+                detail = (
+                    f"tasks={metrics.get('tasks')} "
+                    f"completed={metrics.get('completed')} "
+                    f"makespan={metrics.get('makespan')} "
+                    f"throughput={metrics.get('throughput')} "
+                    f"fairness={metrics.get('fairness')}"
+                )
+            elif "pages" in metrics:
+                detail = (
+                    f"pages={metrics.get('pages')} "
+                    f"frames={metrics.get('frames')} "
+                    f"accesses={metrics.get('accesses')} "
+                    f"hits={metrics.get('hits')} "
+                    f"faults={metrics.get('faults')} "
+                    f"fault_rate={metrics.get('fault_rate')}"
+                )
+            else:
+                detail = " ".join(
+                    f"{metric}={value}" for metric, value in metrics.items()
+                )
+            state = "ok" if suite.get("ok") else "FAIL"
+            lines.append(f"[{key}] {suite.get('id', '')} {state} {detail}")
+    lines.append("")
+    if summary:
+        lines.append(summary)
+    return "\n".join(lines) + "\n"
+
+
+def previewable_system(system: dict) -> bool:
+    target = str(system.get("target") or "")
+    verify_cfg = system.get("verify") or {}
+    return (
+        target == "qemu"
+        and verify_cfg.get("kind") == "image"
+        or target == "host"
+        and verify_cfg.get("kind") == "sim"
+    )
+
+
+def capture_system_preview(
+    system_path: Path,
+    system: dict,
+    verify_data: dict,
+    *,
+    verify_ok: bool,
+    force: bool = False,
+) -> Path | None:
+    if not previewable_system(system) or not verify_data:
+        return None
+    profile_dir = Path(system_path).parent
+    if not force and existing_profile_preview(profile_dir, system):
+        return None
+    meta = system.get("metadata") or {}
+    name = str(meta.get("name") or profile_dir.name)
+    version = str(meta.get("version") or "0.0.0")
+    target = str(system.get("target") or "")
+    verify_cfg = system.get("verify") or {}
+    footer_left = None
+    expect = 0
+    missing = 0
+    if target == "qemu" and verify_cfg.get("kind") == "image":
+        log_file = verify_data.get("log")
+        log_text = ""
+        if log_file and Path(str(log_file)).is_file():
+            try:
+                log_text = Path(str(log_file)).read_text(encoding="utf-8")
+            except OSError:
+                log_text = ""
+        expect = len(verify_cfg.get("expect") or [])
+        missing_raw = verify_data.get("missing") or []
+        missing = (
+            len(missing_raw)
+            if isinstance(missing_raw, list)
+            else int(missing_raw or 0)
+        )
+    else:
+        summary = str(verify_data.get("summary") or "")
+        log_text = build_sim_preview_log(name, version, verify_data, summary)
+        footer_left = ("✓ " if verify_ok else "! ") + summary
+    output = preview_target_path(profile_dir, system)
+    ok = render_terminal_screenshot(
+        name,
+        log_text,
+        output,
+        expect=expect,
+        missing=missing,
+        ok=verify_ok,
+        footer_left=footer_left,
+    )
+    return output if ok else None
+
 
 def _clean_lines(text: str) -> list[str]:
     text = ANSI_RE.sub("", text)

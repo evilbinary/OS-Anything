@@ -98,6 +98,20 @@ sim 系统没有 preview 时会自动用验证日志渲染终端风格 PNG 并�
 同时自动触发 `--verify`。截图渲染使用 Pillow（缺失时仅记录文字结果，不中断打包）。
 `--screenshot` 仅支持 system 包。
 
+也可以直接运行并刷新 profile 截图（不打包）：
+
+```bash
+osa run --system <profile> --screenshot
+osa run --all --screenshot
+```
+
+`osa run --system ... --screenshot` 要求 verify 开启（不能和 `--no-verify` 或
+`--interactive` 同用），成功后写入 `profiles/<profile>/preview.png`；如果
+`system.yml` 的 `metadata.preview` 指定了本地相对路径，则写入该路径。QEMU image
+系统使用真实运行日志，host sim 系统使用 `verify.json` 的组件/suite 指标摘要；
+metal 镜像只构建、没有本机运行日志，会标记为跳过。截图位置是 profile 目录内，
+会随 `osa package` 打包并被 `osa hub index` 提取。
+
 打包（默认写入 `hub/<name>-<version>-src.tar.gz` 和 `.sha256`，不生成
 `package.yml`）：
 

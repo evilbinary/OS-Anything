@@ -357,41 +357,6 @@ def _write_result_sidecar(output: Path, record: dict) -> dict:
     }
 
 
-PREVIEW_FILENAMES = (
-    "preview.png",
-    "preview.jpg",
-    "preview.jpeg",
-    "preview.webp",
-    "cover.png",
-    "cover.jpg",
-    "cover.jpeg",
-    "cover.webp",
-)
-
-
-def _existing_profile_preview(profile_dir: Path, system: dict) -> bool:
-    meta = system.get("metadata") or {}
-    explicit = str(meta.get("preview") or "").strip()
-    if explicit:
-        if explicit.lower().startswith(("http://", "https://")):
-            return True
-        rel = Path(explicit.replace("\\", "/"))
-        if not rel.is_absolute() and ".." not in rel.parts:
-            if (profile_dir / rel).is_file():
-                return True
-    return any((profile_dir / name).is_file() for name in PREVIEW_FILENAMES)
-
-
-def _preview_target_path(profile_dir: Path, system: dict) -> Path:
-    meta = system.get("metadata") or {}
-    explicit = str(meta.get("preview") or "").strip()
-    if explicit and not explicit.lower().startswith(("http://", "https://")):
-        rel = Path(explicit.replace("\\", "/"))
-        if not rel.is_absolute() and ".." not in rel.parts:
-            return profile_dir / rel
-    return profile_dir / "preview.png"
-
-
 def _maybe_generate_system_preview(
     system_path: Path,
     system: dict,
@@ -399,105 +364,29 @@ def _maybe_generate_system_preview(
     *,
     force: bool = False,
 ) -> bool:
-    if not verify_record or not (
-        verify_record.get("_image") or verify_record.get("_sim")
-    ):
+    if not verify_record or not screenshot_mod.previewable_system(system):
+        return False
+    verify_data = verify_record.get("_verify_data")
+    if not isinstance(verify_data, dict) or not verify_data:
         return False
     profile_dir = Path(system_path).parent
-    if not force and _existing_profile_preview(profile_dir, system):
+    if not force and screenshot_mod.existing_profile_preview(profile_dir, system):
         return False
-    log_text = str(verify_record.get("_preview_log") or "")
-    log_file = verify_record.get("_log_file")
-    if not log_text and log_file and Path(str(log_file)).is_file():
-        try:
-            log_text = Path(str(log_file)).read_text(encoding="utf-8")
-        except OSError:
-            log_text = ""
-    if not log_text:
-        log_text = str(verify_record.get("log") or "")
-    target = _preview_target_path(profile_dir, system)
-    meta = system.get("metadata") or {}
-    ok = screenshot_mod.render_terminal_screenshot(
-        str(meta.get("name") or profile_dir.name),
-        log_text,
-        target,
-        expect=int(verify_record.get("_expect") or 0),
-        missing=int(verify_record.get("_missing") or 0),
-        ok=bool(verify_record.get("ok")),
-        footer_left=str(verify_record.get("_preview_footer") or "") or None,
+    target = screenshot_mod.capture_system_preview(
+        Path(system_path),
+        system,
+        verify_data,
+        verify_ok=bool(verify_record.get("ok")),
+        force=force,
     )
     current_log = str(verify_record.get("log") or "").rstrip()
-    if ok:
-        verify_record["log"] = (
-            current_log + f"\nscreenshot: {target.name}\n"
-        )
-    else:
-        verify_record["log"] = (
-            current_log + "\nscreenshot: skipped (Pillow not available)\n"
-        )
-    return ok
-
-
-def _build_sim_preview_log(
-    name: str,
-    version: str,
-    verify_data: dict,
-    summary: str,
-) -> str:
-    components = verify_data.get("components") or {}
-    lines = [
-        "   ____  _____     _    ",
-        "  / __ \\/ ____|   / \\   ",
-        " | |  | | (___   / _ \\  ",
-        " | |__| |\\___ \\ / ___ \\ ",
-        "  \\____/|_____//_/   \\_\\",
-        "",
-        f"OS-Anything {version}",
-        f"system   {name}",
-        "board    Host simulation",
-        "cpu      native",
-        "platform host",
-        "",
-        "$ sim.exe list",
-    ]
-    for key in sorted(components):
-        component = components.get(key) or {}
-        lines.append(f"{key:<8} {component.get('component', '')}")
-    lines.append("")
-    lines.append("$ osa verify-system")
-    for key in sorted(components):
-        component = components.get(key) or {}
-        for suite in component.get("suites") or []:
-            metrics = suite.get("metrics") or {}
-            if "tasks" in metrics:
-                detail = (
-                    f"tasks={metrics.get('tasks')} "
-                    f"completed={metrics.get('completed')} "
-                    f"makespan={metrics.get('makespan')} "
-                    f"throughput={metrics.get('throughput')} "
-                    f"fairness={metrics.get('fairness')}"
-                )
-            elif "pages" in metrics:
-                detail = (
-                    f"pages={metrics.get('pages')} "
-                    f"frames={metrics.get('frames')} "
-                    f"accesses={metrics.get('accesses')} "
-                    f"hits={metrics.get('hits')} "
-                    f"faults={metrics.get('faults')} "
-                    f"fault_rate={metrics.get('fault_rate')}"
-                )
-            else:
-                detail = " ".join(
-                    f"{metric}={value}" for metric, value in metrics.items()
-                )
-            state = "ok" if suite.get("ok") else "FAIL"
-            lines.append(
-                f"[{key}] {suite.get('id', '')} {state} {detail}"
-            )
-    lines.append("")
-    if summary:
-        lines.append(summary)
-    return "\n".join(lines) + "\n"
+    if target is not None:
+        verify_record["log"] = current_log + f"\nscreenshot: {target.name}\n"
+        return True
+    verify_record["log"] = (
+        current_log + "\nscreenshot: skipped (Pillow not available)\n"
+    )
+    return False
 
 
 def _verify_system_package(
@@ -508,11 +397,6 @@ def _verify_system_package(
     meta = system.get("metadata") or {}
     name = str(meta.get("name") or system_path.parent.name)
     version = str(meta.get("version") or "0.0.0")
-    verify_cfg = system.get("verify") or {}
-    target = str(system.get("target") or "")
-    is_image = target == "qemu" and verify_cfg.get("kind") == "image"
-    is_sim = target == "host" and verify_cfg.get("kind") == "sim"
-    expected = len(verify_cfg.get("expect") or [])
     progress_lines: list[str] = []
 
     def progress(message: str) -> None:
@@ -538,13 +422,7 @@ def _verify_system_package(
             "generated_at": util.now_iso(),
             "checks": [],
             "log": "\n".join(progress_lines + [f"verify error: {exc}"]) + "\n",
-            "_image": is_image,
-            "_sim": is_sim,
-            "_expect": expected,
-            "_missing": expected,
-            "_log_file": None,
-            "_preview_log": None,
-            "_preview_footer": None,
+            "_verify_data": {},
         }
 
     data = result.get("data") or {}
@@ -587,13 +465,6 @@ def _verify_system_package(
         log_lines.append("error: " + str(error["message"]))
     if not log_lines:
         log_lines.append("verify status: " + ("passed" if ok else "failed"))
-    missing = verify_data.get("missing") or []
-    missing_count = len(missing) if isinstance(missing, list) else int(missing or 0)
-    preview_log = None
-    preview_footer = None
-    if is_sim:
-        preview_log = _build_sim_preview_log(name, version, verify_data, summary)
-        preview_footer = ("✓ " if ok else "! ") + summary
     return {
         "schema": 1,
         "kind": "System",
@@ -605,13 +476,7 @@ def _verify_system_package(
         "generated_at": util.now_iso(),
         "checks": checks,
         "log": "\n".join(log_lines).rstrip() + "\n",
-        "_image": is_image,
-        "_sim": is_sim,
-        "_expect": expected,
-        "_missing": missing_count,
-        "_log_file": str(log_file) if log_file else None,
-        "_preview_log": preview_log,
-        "_preview_footer": preview_footer,
+        "_verify_data": verify_data,
     }
 
 

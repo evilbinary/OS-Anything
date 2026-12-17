@@ -863,6 +863,11 @@ def hub_index_cmd(
     is_flag=True,
     help="with --system: build an image then attach QEMU to the terminal (skips verify)",
 )
+@click.option(
+    "--screenshot",
+    is_flag=True,
+    help="with --system/--all: save terminal-style preview.png into each profile directory (requires verify)",
+)
 @click.option("--quiet", "-q", is_flag=True, help="suppress progress messages")
 @click.option("--json", "as_json", is_flag=True)
 @click.argument("args", nargs=-1, type=click.UNPROCESSED)
@@ -873,6 +878,7 @@ def run_cmd(
     do_build: bool,
     do_verify: bool,
     interactive: bool,
+    screenshot: bool,
     quiet: bool,
     as_json: bool,
     args: tuple[str, ...],
@@ -895,6 +901,10 @@ def run_cmd(
                 raise RuntimeError("--interactive cannot be combined with --all")
             if interactive and not system_target:
                 raise RuntimeError("--interactive requires --system <profile>")
+            if screenshot and interactive:
+                raise RuntimeError("--screenshot cannot be combined with --interactive")
+            if screenshot and not do_verify:
+                raise RuntimeError("--screenshot requires --verify")
             if args:
                 raise RuntimeError("program arguments are only valid for teaching project runs")
             if all_systems:
@@ -905,6 +915,7 @@ def run_cmd(
                     do_verify=do_verify,
                     progress=progress,
                     build_progress=build_progress,
+                    screenshot=screenshot,
                 )
             else:
                 root, profile = _system_root_profile(system_target)
@@ -916,6 +927,7 @@ def run_cmd(
                     interactive=interactive,
                     progress=progress,
                     build_progress=build_progress,
+                    screenshot=screenshot,
                 )
             _finish(result, as_json)
             return

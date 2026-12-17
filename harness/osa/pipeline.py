@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from . import compose as compose_mod, image_verifier, interface_verifier, spec, system_verifier, util
+from . import compose as compose_mod, image_verifier, interface_verifier, screenshot as screenshot_mod, spec, system_verifier, util
 
 RUNNABLE_TARGETS = {"host", "qemu"}
 
@@ -139,6 +139,7 @@ def run_profile(
     interactive: bool = False,
     progress: Callable[[str], None] | None = None,
     build_progress: Callable[[int, str], None] | None = None,
+    screenshot: bool = False,
 ) -> dict:
     system_path = Path(system_path)
     system = util.load_yaml(system_path)
@@ -233,6 +234,14 @@ def run_profile(
                 "expect": (system.get("verify") or {}).get("expect") or [],
             }
         )
+        if screenshot:
+            checks.append(
+                {
+                    "id": "screenshot",
+                    "ok": True,
+                    "message": "skipped: metal image has no host runtime log",
+                }
+            )
         _notify(progress, "[osa] metal 镜像已生成；请按 LOAD.txt 在真机上验证")
         return _result(name, system_path, target, checks, stages, None)
 
@@ -347,6 +356,30 @@ def run_profile(
                 "suites": verify_data.get("suites") or [],
             }
         )
+        if screenshot:
+            captured = screenshot_mod.capture_system_preview(
+                system_path,
+                system,
+                verify_data,
+                verify_ok=bool(verify_result.get("ok")),
+                force=True,
+            )
+            if captured is not None:
+                stages["screenshot"] = {"ok": True, "path": str(captured)}
+                checks.append(
+                    {
+                        "id": "screenshot",
+                        "ok": True,
+                        "message": f"preview -> {captured}",
+                    }
+                )
+                _notify(progress, f"[osa] 截图已保存：{captured}")
+            else:
+                message = "screenshot skipped (unsupported system or Pillow not available)"
+                stages["screenshot"] = {"ok": False, "message": message}
+                checks.append(
+                    {"id": "screenshot", "ok": False, "message": message}
+                )
         if not verify_result.get("ok"):
             return _result(
                 name,
@@ -400,6 +433,7 @@ def run_all(
     do_verify: bool = True,
     progress: Callable[[str], None] | None = None,
     build_progress: Callable[[int, str], None] | None = None,
+    screenshot: bool = False,
 ) -> dict:
     _notify(progress, "[osa] 全仓库回归：校验契约并运行所有 host/qemu profile ...")
     validation = validate_all(root)
@@ -435,6 +469,7 @@ def run_all(
             do_verify=do_verify,
             progress=progress,
             build_progress=build_progress,
+            screenshot=screenshot,
         )
         results.append(
             {

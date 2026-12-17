@@ -361,10 +361,7 @@ class PackagerTest(unittest.TestCase):
                 "status": "passed",
                 "summary": "verify-image: 1/1 expectations",
                 "log": "[oa] kernel\n",
-                "_image": True,
-                "_expect": 1,
-                "_missing": 0,
-                "_log_file": str(log_file),
+                "_verify_data": {"log": str(log_file), "missing": []},
             }
             self.assertTrue(
                 packager._maybe_generate_system_preview(
@@ -392,8 +389,65 @@ class PackagerTest(unittest.TestCase):
             sidecar = json.loads(
                 (tmp / "demo.tar.gz.result.json").read_text(encoding="utf-8")
             )
-            self.assertNotIn("_image", sidecar)
+            self.assertNotIn("_verify_data", sidecar)
             self.assertTrue(sidecar["preview_generated"])
+
+    def test_capture_sim_preview(self) -> None:
+        try:
+            import PIL  # noqa: F401
+        except Exception:
+            self.skipTest("Pillow not installed")
+        with tempfile.TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            profile_dir = tmp / "profiles" / "demo-host"
+            profile_dir.mkdir(parents=True)
+            system_path = profile_dir / "system.yml"
+            system_path.write_text("apiVersion: osa/v0\n", encoding="utf-8")
+            system = {
+                "metadata": {"name": "demo", "version": "0.1.0"},
+                "target": "host",
+                "verify": {"kind": "sim"},
+            }
+            verify_data = {
+                "summary": "verify-system: 1/1 components, 1/1 suites",
+                "components": {
+                    "sched": {
+                        "component": "core/sched",
+                        "ok": True,
+                        "suites": [
+                            {
+                                "id": "correctness",
+                                "ok": True,
+                                "metrics": {
+                                    "tasks": 2,
+                                    "completed": 2,
+                                    "makespan": 25,
+                                    "throughput": 80.0,
+                                    "fairness": 0.99,
+                                },
+                            }
+                        ],
+                    }
+                },
+            }
+            preview = screenshot.capture_system_preview(
+                system_path,
+                system,
+                verify_data,
+                verify_ok=True,
+                force=True,
+            )
+            self.assertEqual(preview, profile_dir / "preview.png")
+            self.assertTrue(preview.is_file())
+            self.assertFalse(
+                screenshot.capture_system_preview(
+                    system_path,
+                    system,
+                    verify_data,
+                    verify_ok=True,
+                    force=False,
+                )
+            )
 
     def test_component_package_verify_sidecar_and_index(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
