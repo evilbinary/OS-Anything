@@ -1,0 +1,95 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-17
+
+apiVersion: osa/v0
+kind: Interface
+id: rp1.v1
+version: 1.0.0
+status: draft
+summary: Raspberry Pi RP1 南桥核心接口。通过 PCIe 配置 RP1 BAR/inbound 窗口、MIP0 与 MSI-X 向量，并暴露外设窗口基址。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+methods:
+  - name: rp1_init
+    summary: 在 PCIe 总线上探测 RP1，配置 BAR1 外设窗口、BAR2 SRAM、BAR0 MSI-X 表、DMA/MIP0 inbound 窗口并初始化 MIP0。
+    inputs: []
+    output: i32
+    side_effects: external
+    invariants:
+      - PCIe 根复合体必须已通过 pcie_init_with_base 或 pcie_init 初始化
+      - 仅当总线 1 设备 0 的 Vendor/Device 为 0x1de4/0x0001 时成功
+      - 成功后 rp1_periph_base 返回 0x1f00000000，MSI-X 表和 SRAM 基址可用
+      - 重复调用是幂等的
+    errors: [OA_EINVAL, OA_ENODEV]
+
+  - name: rp1_periph_base
+    summary: 返回 RP1 外设寄存器窗口（BAR1）的 CPU 地址。
+    inputs: []
+    output: u64
+    side_effects: none
+    invariants:
+      - 未初始化时返回 0
+      - 初始化成功后返回 0x1f00000000
+
+  - name: rp1_sram_base
+    summary: 返回 RP1 共享 SRAM 窗口（BAR2）的 CPU 地址。
+    inputs: []
+    output: u64
+    side_effects: none
+    invariants:
+      - 未初始化时返回 0
+      - 初始化成功后返回 0x1f00400000
+
+  - name: rp1_msix_vectors
+    summary: 返回 RP1 MSI-X 能力支持的中断向量数量。
+    inputs: []
+    output: u32
+    side_effects: none
+    invariants:
+      - 未初始化时返回 0
+      - 已初始化时返回 MSI-X Message Control Table Size 字段 + 1
+
+  - name: rp1_msix_enable
+    summary: 写入指定 MSI-X 表项的地址/数据并解除屏蔽，同时使能 RP1 PCIe 端点的该向量和 IACK_EN。
+    inputs:
+      - { name: vector, type: u32 }
+      - { name: msg_addr, type: u64 }
+      - { name: data, type: u32 }
+    output: i32
+    side_effects: external
+    invariants:
+      - vector 必须小于 rp1_msix_vectors
+      - msg_addr 必须是 8 字节对齐的可到达地址
+      - MSI-X 表项 Vector Control 清零为未屏蔽
+  - name: rp1_msix_disable
+    summary: 屏蔽 MSI-X 表项并清除 RP1 端点该向量的 ENABLE/IACK_EN。
+    inputs:
+      - { name: vector, type: u32 }
+    output: i32
+    side_effects: external
+    invariants:
+      - vector 必须小于 rp1_msix_vectors
+  - name: rp1_msix_ack
+    summary: 向 RP1 端点写入 IACK 位，允许电平触发源再次发送 MSI-X。
+    inputs:
+      - { name: vector, type: u32 }
+    output: i32
+    side_effects: external
+    invariants:
+      - vector 必须小于 rp1_msix_vectors
+  - name: rp1_irq_number
+    summary: 把 RP1 MSI-X 向量号映射为 BCM2712 MIP0 对应的 GIC INTID。
+    inputs:
+      - { name: vector, type: u32 }
+    output: u32
+    side_effects: none
+    invariants:
+      - vector < 64 时返回 160 + vector（MIP0 SPI 128 + GIC SPI 偏移 32）
+      - 越界或未初始化时返回 0
+
+compatibility:
+  abi: function-call
+  languages: [c]

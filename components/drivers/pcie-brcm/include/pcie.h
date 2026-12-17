@@ -20,6 +20,17 @@ unsigned int pcie_config_read16(unsigned int bus, unsigned int devfn,
                                 unsigned int where);
 int pcie_config_write16(unsigned int bus, unsigned int devfn,
                         unsigned int where, unsigned short value);
+unsigned int pcie_config_read8(unsigned int bus, unsigned int devfn,
+                               unsigned int where);
+int pcie_config_write8(unsigned int bus, unsigned int devfn,
+                       unsigned int where, unsigned char value);
+int pcie_find_capability(unsigned int bus, unsigned int devfn,
+                         unsigned int cap_id);
+int pcie_bar_assign(unsigned int bus, unsigned int devfn,
+                    unsigned int bar, unsigned long long addr);
+int pcie_set_inbound_window(unsigned int win, unsigned long long pci_base,
+                            unsigned long long cpu_base,
+                            unsigned long long size);
 int pcie_enable_bus(unsigned int secondary_bus);
 int pcie_set_outbound_window(unsigned int win, unsigned long cpu_base,
                              unsigned long pci_base, unsigned long size);

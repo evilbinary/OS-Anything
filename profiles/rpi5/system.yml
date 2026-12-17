@@ -38,6 +38,7 @@ verify:
     - "[INFO] microkernel: ram="
     - "[oa] rpi5 bcm2712 bring-up"
     - "[oa] pcie rp1 id 0x"
+    - "[oa] rp1 msix vectors "
     - "[oa] rp1 uart periphid 0x11"
     - "[oa] mmc capacity="
     - "[oa] mmc read ok"
@@ -83,6 +84,7 @@ assembly:
     paging: paging@0.1.0
     timerh: timer-arm-generic@0.1.0
     pcie: pcie-brcm@0.1.0
+    rp1: rp1@0.1.0
     board: board-rpi5@0.1.0
     vfs-core: services/vfs@0.1.0
     oafs: oafs@0.1.0

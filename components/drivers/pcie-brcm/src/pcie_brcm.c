@@ -43,6 +43,7 @@
 #define RC_MISC_RC_BAR2_CONFIG_LO 0x4034
 #define RC_MISC_RC_BAR2_CONFIG_HI 0x4038
 #define RC_MISC_RC_BAR3_CONFIG_LO 0x403c
+#define RC_MISC_RC_BAR4_CONFIG_LO 0x40d4
 #define RC_MISC_RC_CONFIG_RETRY_TIMEOUT 0x405c
 #define RC_MISC_PCIE_CTRL 0x4064
 #define RC_MISC_PCIE_STATUS 0x4068
@@ -54,6 +55,8 @@
 #define RC_MISC_UBUS_BAR1_REMAP 0x40ac
 #define RC_MISC_UBUS_BAR1_REMAP_HI 0x40b0
 #define RC_MISC_UBUS_BAR2_REMAP 0x40b4
+#define RC_MISC_UBUS_BAR3_REMAP 0x40bc
+#define RC_MISC_UBUS_BAR4_REMAP 0x410c
 #define RC_MISC_AXI_READ_ERROR_DATA 0x4170
 #define RC_MISC_HARD_DEBUG 0x4304
 #define RC_EXT_CFG_DATA 0x8000
@@ -124,7 +127,7 @@ static unsigned int encode_ibar_size(unsigned long long size) {
     if (log2 >= 12 && log2 <= 15) {
         return (unsigned int)(log2 - 12 + 0x1c);
     }
-    if (log2 >= 16 && log2 <= 37) {
+    if (log2 >= 16 && log2 <= 36) {
         return (unsigned int)(log2 - 15);
     }
     return 0;
@@ -170,13 +173,12 @@ static void pcie_dma_window(void) {
     wr32(g_base + RC_MISC_AXI_READ_ERROR_DATA, 0xffffffffu);
     wr32(g_base + RC_MISC_UBUS_TIMEOUT, 0x0b2d0000u);
     wr32(g_base + RC_MISC_RC_CONFIG_RETRY_TIMEOUT, 0x0aba0000u);
-    wr32(g_base + RC_MISC_RC_BAR3_CONFIG_LO, 0);
 
-    /* 64 GiB inbound DMA window at PCIe address 0x10_00000000. */
-    wr32(g_base + RC_MISC_RC_BAR2_CONFIG_LO,
-         encode_ibar_size(0x1000000000ULL));
-    wr32(g_base + RC_MISC_RC_BAR2_CONFIG_HI, 0x10);
-    rc_update(RC_MISC_UBUS_BAR2_REMAP, 0, 1);
+    /* 64 GiB inbound DMA window at PCIe address 0x10_00000000 -> RAM 0. */
+    (void)pcie_set_inbound_window(2, 0x1000000000ULL, 0,
+                                  0x1000000000ULL);
+    /* Window 3 is left for the board/MSI controller (MIP0). */
+    (void)pcie_set_inbound_window(3, 0, 0, 0);
     rc_update(RC_MISC_MISC_CTRL, 0xf8000000u, 21u << 27);
     dsb();
 }
@@ -405,6 +407,153 @@ int pcie_config_write16(unsigned int bus, unsigned int devfn,
     }
     cfg_select(bus, devfn);
     wr16(g_base + RC_EXT_CFG_DATA + where, value);
+    dsb();
+    return 0;
+}
+
+unsigned int pcie_config_read8(unsigned int bus, unsigned int devfn,
+                               unsigned int where) {
+    if (!g_base || where >= 0x1000u) {
+        return 0xffu;
+    }
+    unsigned int word = pcie_config_read32(bus, devfn, where & ~3u);
+    return (word >> ((where & 3u) * 8u)) & 0xffu;
+}
+
+int pcie_config_write8(unsigned int bus, unsigned int devfn,
+                       unsigned int where, unsigned char value) {
+    if (!g_base || where >= 0x1000u) {
+        return -22;
+    }
+    if (bus == 0) {
+        if (devfn != 0) {
+            return -22;
+        }
+        wr8(g_base + where, value);
+        dsb();
+        return 0;
+    }
+    if (!g_initialized || !pcie_link_up()) {
+        return -1;
+    }
+    cfg_select(bus, devfn);
+    wr8(g_base + RC_EXT_CFG_DATA + where, value);
+    dsb();
+    return 0;
+}
+
+int pcie_find_capability(unsigned int bus, unsigned int devfn,
+                         unsigned int cap_id) {
+    if (!g_base || cap_id == 0 || cap_id > 0xffu) {
+        return -22;
+    }
+    if ((pcie_config_read16(bus, devfn, 0x06) & 0x0010u) == 0) {
+        return -1;
+    }
+    unsigned int ptr = pcie_config_read8(bus, devfn, 0x34) & 0xfcu;
+    if (ptr < 0x40u) {
+        return -1;
+    }
+    for (int i = 0; i < 64; i++) {
+        if (ptr < 0x40u || ptr > 0xfcu || (ptr & 3u) != 0) {
+            return -1;
+        }
+        unsigned int header = pcie_config_read32(bus, devfn, ptr);
+        if (header == 0xffffffffu) {
+            return -1;
+        }
+        if ((header & 0xffu) == cap_id) {
+            return (int)ptr;
+        }
+        unsigned int next = (header >> 8) & 0xfcu;
+        if (next == 0) {
+            break;
+        }
+        ptr = next;
+    }
+    return -1;
+}
+
+int pcie_bar_assign(unsigned int bus, unsigned int devfn,
+                    unsigned int bar, unsigned long long addr) {
+    if (!g_base || bar > 5u || (addr & 0xfull) != 0) {
+        return -22;
+    }
+    unsigned int where = 0x10u + bar * 4u;
+    unsigned int low = pcie_config_read32(bus, devfn, where);
+    if (low == 0xffffffffu) {
+        return -1;
+    }
+    if ((low & 1u) != 0) {
+        return -22;
+    }
+    unsigned int type = low & 0x6u;
+    unsigned int flags = low & 0xfu;
+    if (type == 0) {
+        if (addr > 0xfffffff0ULL) {
+            return -22;
+        }
+        return pcie_config_write32(
+            bus, devfn, where,
+            ((unsigned int)addr & 0xfffffff0u) | flags);
+    }
+    if (type == 0x4u) {
+        if (bar >= 5u) {
+            return -22;
+        }
+        int rc = pcie_config_write32(
+            bus, devfn, where,
+            (unsigned int)(addr & 0xfffffff0ULL) | flags);
+        if (rc != 0) {
+            return rc;
+        }
+        return pcie_config_write32(
+            bus, devfn, where + 4u, (unsigned int)(addr >> 32));
+    }
+    return -22;
+}
+
+int pcie_set_inbound_window(unsigned int win, unsigned long long pci_base,
+                            unsigned long long cpu_base,
+                            unsigned long long size) {
+    if (!g_base || win < 1u || win > 4u) {
+        return -22;
+    }
+    unsigned int cfg_off = win <= 3u
+                               ? RC_MISC_RC_BAR1_CONFIG_LO + (win - 1u) * 8u
+                               : RC_MISC_RC_BAR4_CONFIG_LO;
+    unsigned int remap_off = win <= 3u
+                                 ? RC_MISC_UBUS_BAR1_REMAP + (win - 1u) * 8u
+                                 : RC_MISC_UBUS_BAR4_REMAP;
+    if (size == 0) {
+        wr32(g_base + cfg_off, 0);
+        wr32(g_base + cfg_off + 4u, 0);
+        wr32(g_base + remap_off, 0);
+        wr32(g_base + remap_off + 4u, 0);
+        dsb();
+        return 0;
+    }
+    if (size < 0x1000ULL || size > 0x1000000000ULL ||
+        (size & (size - 1ULL)) != 0) {
+        return -22;
+    }
+    if ((pci_base & (size - 1ULL)) != 0 || (cpu_base & 0xfffULL) != 0) {
+        return -22;
+    }
+    if (pci_base > ~0ULL - size || cpu_base > ~0ULL - size) {
+        return -22;
+    }
+    unsigned int encoded = encode_ibar_size(size);
+    if (encoded == 0) {
+        return -22;
+    }
+    unsigned int low = (unsigned int)pci_base;
+    low = (low & ~0x1fu) | encoded;
+    wr32(g_base + cfg_off, low);
+    wr32(g_base + cfg_off + 4u, (unsigned int)(pci_base >> 32));
+    wr32(g_base + remap_off,
+         ((unsigned int)cpu_base & ~0xfffu) | 1u);
+    wr32(g_base + remap_off + 4u, (unsigned int)(cpu_base >> 32));
     dsb();
     return 0;
 }

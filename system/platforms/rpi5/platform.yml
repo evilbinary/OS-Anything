@@ -43,7 +43,10 @@ devices:
     note: ARM generic timer，CNTV PPI 11 / GIC INTID 27
   - match: dt:brcm,bcm2712-pcie
     driver: pcie-brcm
-    note: BCM2712 PCIe2 根复合体，RP1 南桥入口
+    note: "BCM2712 PCIe2 根复合体，RP1 南桥入口；配置空间 8/16/32 位访问、能力链表、BAR 分配与 inbound 窗口"
+  - match: pci:1de4:0001
+    driver: rp1
+    note: "RP1 南桥核心：BAR0 MSI-X 表、BAR1 外设窗口、BAR2 SRAM、DMA/MIP0 inbound 窗口与 MSI-X 向量控制"
   - match: mmio:0x1000fff000
     driver: sdhci-bcm2712
     note: "BCM2712 SDIO1 microSD SDHCI（DTB brcm,bcm2712-sdhci / brcm,sdhci-brcmstb）；host 0x1000fff000，cfg 0x1000fff400，clk-emmc2 200MHz"

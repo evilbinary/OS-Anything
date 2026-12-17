@@ -14,15 +14,12 @@
 
 #include "serial.h"
 #include "pcie.h"
+#include "rp1.h"
 #include "block.h"
 #include "net.h"
 #include "rtc.h"
 #include "cpu.h"
 
-#define BCM2712_RP1_BASE 0x1F00000000UL
-#define BCM2712_RP1_UART0 (BCM2712_RP1_BASE + 0x30000UL)
-#define BCM2712_RP1_GPIO (BCM2712_RP1_BASE + 0xD0000UL)
-#define BCM2712_RP1_PADS (BCM2712_RP1_BASE + 0xF0000UL)
 #define BCM2712_PCIE2_BASE 0x1000120000UL
 
 static void board_put_hex_byte(unsigned int value) {
@@ -72,6 +69,7 @@ int oa_board_init(void) {
     serial_putc('\n');
 
     unsigned int rp1_id = 0;
+    int rp1_ready = 0;
     if (pcie_rc == 0) {
         pcie_enable_bus(1);
         rp1_id = pcie_config_read32(1, 0, 0);
@@ -79,28 +77,28 @@ int oa_board_init(void) {
         serial_puthex(rp1_id);
         serial_putc('\n');
         if (rp1_id != 0xffffffffu && rp1_id != 0xdeaddeadu && rp1_id != 0) {
-            unsigned int cache_line = pcie_config_read32(1, 0, 0x0c);
-            pcie_config_write32(1, 0, 0x0c,
-                                (cache_line & ~0xffu) | 16u);
-            /* BAR0 (64-bit) at PCI address 0, BAR2 (64-bit) at 0x400000. */
-            pcie_config_write32(1, 0, 0x10, 0x00000004u);
-            pcie_config_write32(1, 0, 0x14, 0);
-            pcie_config_write32(1, 0, 0x18, 0x00400004u);
-            pcie_config_write32(1, 0, 0x1c, 0);
-            pcie_config_write16(1, 0, 0x04, 0x0006u);
+            int rp1_rc = rp1_init();
+            if (rp1_rc == 0) {
+                rp1_ready = 1;
+                serial_puts("[oa] rp1 msix vectors ");
+                serial_putu((unsigned long long)rp1_msix_vectors());
+                serial_putc('\n');
+            } else {
+                serial_puts("[oa] rp1 init failed\n");
+            }
         }
     }
 
     /* RP1 probe: PL011 PeriphID0 must read 0x11.  GPIO14/15 CTRL and PADS
      * values show whether the RP1 register window is live. */
-    if (pcie_rc == 0 && rp1_id != 0xffffffffu && rp1_id != 0xdeaddeadu &&
-        rp1_id != 0) {
+    if (rp1_ready) {
+        unsigned long long rp1_base = rp1_periph_base();
         volatile unsigned int *rp1_uart =
-            (volatile unsigned int *)BCM2712_RP1_UART0;
+            (volatile unsigned int *)(unsigned long)(rp1_base + 0x30000UL);
         volatile unsigned int *rp1_gpio =
-            (volatile unsigned int *)BCM2712_RP1_GPIO;
+            (volatile unsigned int *)(unsigned long)(rp1_base + 0xD0000UL);
         volatile unsigned int *rp1_pads =
-            (volatile unsigned int *)BCM2712_RP1_PADS;
+            (volatile unsigned int *)(unsigned long)(rp1_base + 0xF0000UL);
         serial_puts("[oa] rp1 uart periphid 0x");
         unsigned int periphid = rp1_uart[0xFE0 / 4];
         serial_puthex(periphid);

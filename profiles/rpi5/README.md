@@ -75,6 +75,7 @@ boot     kernel8.img @ 0x80000
 [oa] gic 0x107fff9000 cntv irq 27
 [oa] pcie status 0x... link 1 init 0
 [oa] pcie rp1 id 0x11de4
+[oa] rp1 msix vectors 61
 [oa] rp1 uart periphid 0x11 gpio14 0x... gpio15 0x... pad14 0x...
 [oa] mmc capacity=...
 [oa] mmc read ok
@@ -121,8 +122,9 @@ MMU 高低地址映射（含 Pi5 低地址内核可缓存映射、RP1 窗口）
 PL011 UART10
 GIC-400
 ARM generic timer CNTV / GIC PPI 11（INTID 27）
-pcie-brcm（BCM2712 PCIe2 根复合体、outbound 窗口、RP1 配置空间）
-board-rpi5（platform 组件，kernel domain oa_board_init：PCIe2/RP1 探测 + microSD 容量/首扇区）
+pcie-brcm（BCM2712 PCIe2 根复合体：链路、配置空间 8/16/32 位访问、能力链表、BAR 分配、outbound/inbound 窗口、RP1 配置空间）
+rp1（RP1 南桥核心：BAR0 MSI-X/BAR1 外设/BAR2 SRAM、DMA/MIP0 inbound 窗口、MIP0 host 掩码、MSI-X 向量表项启用/屏蔽/ACK）
+board-rpi5（platform 组件，kernel domain oa_board_init：PCIe2/RP1 探测与 MSI-X 初始化 + microSD 容量/首扇区）
 RP1 窗口探测（UART PeriphID、GPIO14/15、PADS14）
 sdhci-bcm2712（BCM2712 SDIO1 microSD SDHCI PIO，CSD 容量解析 + 扇区读/写）
 rp1-gem（RP1 Cadence GEM 以太网：RP1 时钟、PHY/MDIO、64 位 DMA 环、原始帧轮询，net.v1）
@@ -131,4 +133,6 @@ EL0 VFS FAT32 挂载 /fat（MBR/superfloppy 探测，扇区与读簇位置缓存
 klog（内核日志组件：klog_info/warn/error/debug，带单调时间戳和级别）
 ```
 
-Pi5 已通过 PSCI 启动 4 核（CPU0~3）；GPIO 驱动、mailbox 还没接入。
+Pi5 已通过 PSCI 启动 4 核（CPU0~3）；RP1 BAR inbound 窗口、MIP0 与
+MSI-X 向量表已初始化（`rp1.v1`），GEM/SDHCI 仍使用轮询模式；GPIO 驱动、
+mailbox 还没接入。

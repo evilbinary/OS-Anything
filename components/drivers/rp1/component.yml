@@ -1,0 +1,41 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-17
+
+apiVersion: osa/v0
+kind: Component
+id: rp1
+role: driver
+version: 0.1.0
+status: experimental
+description: "Raspberry Pi 5 / RP1 南桥核心驱动：通过 pcie.v1 配置 RP1 BAR0 MSI-X 表、BAR1 外设窗口、BAR2 SRAM、DMA/MIP0 inbound 窗口和 MIP0 host 中断掩码，提供 rp1.v1。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+language: c
+targets: [metal]
+toolchains: [aarch64-none-elf]
+
+provides: [rp1.v1]
+requires: [cpu.v1, pcie.v1]
+
+architectures: [arm64]
+
+protocol: platform
+matches:
+  - "dt:raspberrypi,rp1"
+  - "pci:1de4:0001"
+resources:
+  mmio: true
+  mmio_size: 0x1000
+  irq: 0
+  dma: true
+
+implementations:
+  default:
+    source: src/rp1.c
+    include:
+      - ../../common/include
+      - ../../drivers/pcie-brcm/include
+    description: RP1 PCIe BAR/inbound 窗口与 MIP0/MSI-X 初始化

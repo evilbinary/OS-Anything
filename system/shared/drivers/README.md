@@ -10,7 +10,8 @@
 | `serial.v1.yml` | 串口/字符设备：按字符收发 |
 | `irq-controller.v1.yml` | 中断控制器：ACK/EOI/使能 |
 | `timer.v1.yml` | 周期 tick 源 |
-| `pcie.v1.yml` | PCIe 根复合体：链路、配置空间、窗口、下游总线 |
+| `pcie.v1.yml` | PCIe 根复合体：链路、配置空间、BAR、窗口、下游总线 |
+| `rp1.v1.yml` | RP1 南桥：BAR/inbound 窗口、MIP0 MSI-X 向量配置与基址 |
 | `net.v1.yml` | 以太网设备：原始帧收发、MAC/链路/统计查询 |
 | `rtc.v1.yml` | 实时时钟：初始化、读取/设置年月日时分秒 |
 

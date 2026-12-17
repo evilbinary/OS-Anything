@@ -9,7 +9,7 @@ id: pcie-brcm
 role: driver
 version: 0.1.0
 status: experimental
-description: "Broadcom BCM2712 PCIe2 根复合体驱动：链路训练、outbound/inbound 窗口、配置空间访问，提供 pcie.v1。"
+description: "Broadcom BCM2712 PCIe2 根复合体驱动：链路训练、outbound/inbound 窗口、8/16/32 位配置空间访问、能力链表与 BAR 分配，提供 pcie.v1。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c

@@ -6,9 +6,9 @@
 apiVersion: osa/v0
 kind: Interface
 id: pcie.v1
-version: 1.0.0
+version: 1.1.0
 status: draft
-summary: PCIe 根复合体驱动接口。初始化控制器与链路、访问配置空间、配置 outbound 窗口和下游总线。
+summary: PCIe 根复合体驱动接口。初始化控制器与链路、访问配置空间、配置 outbound/inbound 窗口、BAR 资源与下游总线。
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
@@ -103,6 +103,74 @@ methods:
     invariants:
       - secondary_bus 必须在 1..255
       - 成功后可访问该总线上的设备配置空间
+
+  - name: pcie_config_read8
+    summary: 读取 PCIe 配置空间 8 位寄存器。
+    inputs:
+      - { name: bus, type: u32 }
+      - { name: devfn, type: u32 }
+      - { name: where, type: u32 }
+    output: u32
+    side_effects: none
+    invariants:
+      - where 位于 0..0xfff
+      - 设备不存在、链路未建立或控制器未初始化时返回 0xff
+
+  - name: pcie_config_write8
+    summary: 写入 PCIe 配置空间 8 位寄存器。
+    inputs:
+      - { name: bus, type: u32 }
+      - { name: devfn, type: u32 }
+      - { name: where, type: u32 }
+      - { name: value, type: u8 }
+    output: i32
+    side_effects: external
+    invariants:
+      - where 位于 0..0xfff
+
+  - name: pcie_find_capability
+    summary: 遍历设备 PCI 能力链表，返回指定 Capability ID 的配置空间偏移。
+    inputs:
+      - { name: bus, type: u32 }
+      - { name: devfn, type: u32 }
+      - { name: cap_id, type: u32 }
+    output: i32
+    side_effects: none
+    invariants:
+      - 找到时返回 4 字节对齐的偏移（0x40..0xfc）
+      - 未找到、能力链表无效或链路不可用时返回负值
+      - 遍历遇到循环或越界指针时终止
+
+  - name: pcie_bar_assign
+    summary: 为设备的 PCI 内存 BAR 写入地址，保留 BAR 的类型/预取标志并处理 64 位 BAR 高 32 位。
+    inputs:
+      - { name: bus, type: u32 }
+      - { name: devfn, type: u32 }
+      - { name: bar, type: u32 }
+      - { name: addr, type: u64 }
+    output: i32
+    side_effects: external
+    invariants:
+      - bar 位于 0..5
+      - addr 按 16 字节对齐
+      - I/O BAR 或保留类型返回 -22，64 位 BAR 不得位于最后一个 BAR
+      - 必须由调用者在使能 memory decode 之前调用
+
+  - name: pcie_set_inbound_window
+    summary: 配置 PCIe 地址到 CPU/AXI 地址的 inbound 翻译窗口（窗口 1..4）。
+    inputs:
+      - { name: win, type: u32 }
+      - { name: pci_base, type: u64 }
+      - { name: cpu_base, type: u64 }
+      - { name: size, type: u64 }
+    output: i32
+    side_effects: external
+    invariants:
+      - win 位于 1..4
+      - size == 0 时关闭窗口
+      - 非零 size 必须为 4KiB..64GiB 的 2 的幂
+      - pci_base 按 size 对齐，cpu_base 按 4KiB 对齐
+      - pci_base + size 与 cpu_base + size 不得溢出
 
   - name: pcie_set_outbound_window
     summary: 配置 CPU 地址到 PCIe 地址的 outbound 窗口。
