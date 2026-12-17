@@ -5,7 +5,7 @@
 
 apiVersion: osa/v0
 kind: Component
-id: exception-armv7
+id: exception-armv7a
 role: kernel
 version: 0.1.0
 status: experimental
@@ -23,7 +23,7 @@ architectures: [arm]
 
 implementations:
   default:
-    source: src/exception_armv7.c
+    source: src/exception_armv7a.c
     description: ARMv7-A 低地址向量表、IRQ frame 和异常分发
     arm:
       sources: [src/vectors.S]

@@ -5,7 +5,7 @@
 
 apiVersion: osa/v0
 kind: Component
-id: boot-armv7-raspi2
+id: boot-armv7a-raspi2
 role: boot
 version: 0.1.0
 status: experimental
@@ -16,7 +16,7 @@ language: c
 targets: [qemu]
 toolchains: [arm-none-eabi]
 
-provides: [boot.armv7-raspi2]
+provides: [boot.armv7a-raspi2]
 requires: [kernel.v1]
 
 architectures: [arm]
@@ -29,7 +29,7 @@ implementations:
   default:
     source: src/startup.S
     description: QEMU Raspberry Pi 2B ARMv7-A 启动、栈/BSS 初始化和 oa_boot_info
-    kind: armv7-raspi2
+    kind: armv7a-raspi2
     arm:
       sources: [src/boot.c]
       include: [../common/include]

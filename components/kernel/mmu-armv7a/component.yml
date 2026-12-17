@@ -5,7 +5,7 @@
 
 apiVersion: osa/v0
 kind: Component
-id: mmu-armv7
+id: mmu-armv7a
 role: kernel
 version: 0.1.0
 status: experimental
@@ -23,5 +23,5 @@ architectures: [arm]
 
 implementations:
   default:
-    source: src/mmu_armv7.c
+    source: src/mmu_armv7a.c
     description: ARMv7-A 短描述符 1 MiB section identity mapping
