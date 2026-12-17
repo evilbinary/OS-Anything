@@ -7,8 +7,8 @@
  * Small screen test app.  display_info() provides the framebuffer geometry
  * and physical address; display_map() maps it into this process so the app
  * writes pixels directly, then flushes only the dirty rectangle.  A square
- * bounces across the screen and the measured FPS is printed every timer
- * second on the serial console.
+ * bounces across the screen and the measured FPS is printed for the first
+ * three timer seconds on the serial console.
  */
 
 #include "display.h"
@@ -178,6 +178,7 @@ int main(void) {
     int dx = 8;
     int dy = 5;
     unsigned long frames = 0;
+    unsigned int fps_prints = 0;
     long window_start = display_test_ticks();
 
     for (;;) {
@@ -209,10 +210,13 @@ int main(void) {
             long now = display_test_ticks();
             long elapsed = now - window_start;
             if (now > 0 && elapsed >= MK_TIMER_HZ) {
-                unsigned long fps =
-                    frames * (unsigned long)MK_TIMER_HZ /
-                    (unsigned long)elapsed;
-                log_fps(fps, frames, (unsigned long)elapsed);
+                if (fps_prints < 3) {
+                    unsigned long fps =
+                        frames * (unsigned long)MK_TIMER_HZ /
+                        (unsigned long)elapsed;
+                    log_fps(fps, frames, (unsigned long)elapsed);
+                    fps_prints++;
+                }
                 frames = 0;
                 window_start = now;
             }
