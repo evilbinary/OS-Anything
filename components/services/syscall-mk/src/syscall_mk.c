@@ -540,8 +540,15 @@ static long sys_task_info(long ptr, long len, long a2, long a3, long a4,
         }
         pos = append_int_pad(out, pos, max, (long)pid, 5);
         pos = append_int_pad(out, pos, max, (long)info.parent, 5);
-        pos = append_pad(out, pos, max,
-                         info.name[0] ? info.name : "?", 10);
+        char name[10];
+        const char *src = info.name[0] ? info.name : "?";
+        int name_len = 0;
+        while (src[name_len] && name_len < (int)sizeof(name) - 1) {
+            name[name_len] = src[name_len];
+            name_len++;
+        }
+        name[name_len] = 0;
+        pos = append_pad(out, pos, max, name, 10);
         pos = append_pad(out, pos, max, process_state_name(info.state), 10);
         pos = append_int_pad(out, pos, max, (long)cpu, 4);
         pos = append_pad(out, pos, max,
