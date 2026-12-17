@@ -90,7 +90,13 @@ system 会运行现有验证流程（截取验证日志/期望结果），compon
 tests（没有测试记为 `skipped`），并在归档旁生成 `<package>.result.json` 和
 `<package>.result.log`。`osa hub index` 会把结果写入 `index.json` 的
 `result` 字段，页面显示验证状态、摘要、checks 和日志。`osa package --all --verify`
-可批量采集；目前只采集文字结果，截图图片通过 `preview` 提供。
+可批量采集。
+
+自动运行截图：`osa package --system <profile> --verify` 在 QEMU image 或 host
+sim 系统没有 preview 时会自动用验证日志渲染终端风格 PNG 并写入 profile 的
+`preview.png`（随包打包）；加 `--screenshot` 会强制重新生成并覆盖已有 preview，
+同时自动触发 `--verify`。截图渲染使用 Pillow（缺失时仅记录文字结果，不中断打包）。
+`--screenshot` 仅支持 system 包。
 
 打包（默认写入 `hub/<name>-<version>-src.tar.gz` 和 `.sha256`，不生成
 `package.yml`）：

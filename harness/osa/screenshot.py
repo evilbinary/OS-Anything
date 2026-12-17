@@ -1,0 +1,253 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-17
+#
+# Render a terminal-style preview PNG from captured verify/serial logs.
+# Pillow is optional: when unavailable callers skip screenshot generation and
+# keep the text result sidecars.
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+ANSI_RE = re.compile(r"\x1b\[[0-9;?=]*[ -/]*[@-~]")
+CONTROL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+
+def _clean_lines(text: str) -> list[str]:
+    text = ANSI_RE.sub("", text)
+    text = CONTROL_RE.sub("", text)
+    return [line.rstrip("\r\n") for line in text.splitlines()]
+
+
+def _header_and_body(lines: list[str]) -> tuple[list[str], list[str]]:
+    header: list[str] = []
+    banner_start = None
+    for index, line in enumerate(lines):
+        if "____" in line and "_____" in line:
+            banner_start = index
+            break
+    if banner_start is not None:
+        header.extend(
+            line.rstrip() for line in lines[banner_start:banner_start + 5]
+        )
+    metadata_prefixes = (
+        "OS-Anything ",
+        "system   ",
+        "board    ",
+        "firmware ",
+        "cpu      ",
+        "memory   ",
+        "timer    ",
+        "platform ",
+    )
+    added = set()
+    body_start = 0
+    for index, line in enumerate(lines):
+        matched = False
+        for prefix in metadata_prefixes:
+            if line.startswith(prefix):
+                matched = True
+                if prefix not in added:
+                    header.append(line.rstrip())
+                    added.add(prefix)
+                break
+        if matched:
+            body_start = index + 1
+    return header, lines[body_start:]
+
+
+def _wrap_line(line: str, width: int = 140) -> list[str]:
+    if len(line) <= width:
+        return [line]
+    wrapped: list[str] = []
+    remaining = line
+    while len(remaining) > width:
+        cut = width
+        split = max(remaining.rfind(" ", 0, cut), remaining.rfind(",", 0, cut))
+        if split > width // 2:
+            cut = split + 1
+        wrapped.append(remaining[:cut])
+        remaining = "  " + remaining[cut:].lstrip()
+    wrapped.append(remaining)
+    return wrapped
+
+
+def _select_lines(lines: list[str], max_lines: int = 33) -> list[str]:
+    header, body = _header_and_body(lines)
+    body = [line.rstrip() for line in body if line.strip()]
+    budget = max(1, max_lines - len(header))
+    if len(body) <= budget:
+        selected = body
+    else:
+        first = max(1, budget // 3)
+        last = budget - first - 1
+        selected = body[:first] + ["…"] + body[-last:]
+    wrapped: list[str] = []
+    for line in (header + selected):
+        wrapped.extend(_wrap_line(line))
+    return wrapped[:max_lines]
+
+
+def _line_color(line: str) -> str:
+    if line == "…":
+        return "#64748b"
+    if line.startswith("oa>"):
+        return "#67e8f9"
+    if line.startswith(("[sh]", "[console]", "[init]", "[clock]")):
+        return "#86efac"
+    if line.startswith("[xiaoai]"):
+        return "#f9a8d4"
+    if line.startswith("[worker]"):
+        return "#c4b5fd"
+    if line.startswith("[oa]"):
+        return "#93c5fd"
+    if line.startswith("{"):
+        return "#fde68a"
+    if line.startswith(
+        (
+            "system",
+            "board",
+            "cpu",
+            "platform",
+            "memory",
+            "timer",
+            "project",
+            "author",
+            "firmware",
+        )
+    ):
+        return "#b8c6e6"
+    return "#d7e2f7"
+
+
+def _title_suffix(lines: list[str]) -> str:
+    platform = ""
+    board = ""
+    for line in lines:
+        if line.startswith("platform "):
+            platform = line.strip()
+        elif line.startswith("board    "):
+            board = line.strip()
+    if "x86_64" in board or "q35" in platform:
+        return "QEMU q35 x86_64"
+    if "QEMU" in board or "qemu" in platform:
+        return "QEMU virt aarch64"
+    if "Host" in board or platform.lower().endswith("host"):
+        return "Host simulation"
+    return "OS-Anything"
+
+
+def _find_font(ImageFont, candidates: list[str], size: int):
+    for candidate in candidates:
+        try:
+            return ImageFont.truetype(candidate, size)
+        except Exception:
+            continue
+    return ImageFont.load_default()
+
+
+def render_terminal_screenshot(
+    system: str,
+    log_text: str,
+    output: Path,
+    *,
+    expect: int = 0,
+    missing: int = 0,
+    ok: bool = True,
+    footer_left: str | None = None,
+    max_lines: int = 33,
+) -> bool:
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+    except Exception:
+        return False
+
+    output = Path(output)
+    lines = _clean_lines(log_text)
+    selected = _select_lines(lines, max_lines=max_lines)
+    if not selected:
+        return False
+
+    width, height = 1600, 800
+    canvas = Image.new("RGB", (width, height), "#0b1120")
+    draw = ImageDraw.Draw(canvas)
+    draw.rectangle([0, 0, width, 48], fill="#131c2f")
+    draw.line([(0, 48), (width, 48)], fill="#25314a", width=1)
+    for x, color in ((28, "#ff5f57"), (52, "#febc2e"), (76, "#28c840")):
+        draw.ellipse([x - 7, 17, x + 7, 31], fill=color)
+
+    ui_bold = _find_font(
+        ImageFont,
+        [
+            "C:/Windows/Fonts/segoeuib.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+            "/System/Library/Fonts/Helvetica.ttc",
+        ],
+        16,
+    )
+    ui = _find_font(
+        ImageFont,
+        [
+            "C:/Windows/Fonts/segoeui.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/System/Library/Fonts/Helvetica.ttc",
+        ],
+        16,
+    )
+    mono_candidates = [
+        "C:/Windows/Fonts/CascadiaMono.ttf",
+        "C:/Windows/Fonts/consola.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+        "/System/Library/Fonts/Menlo.ttc",
+    ]
+    title = f"{system} — OS-Anything · {_title_suffix(lines)}"
+    title_width = draw.textlength(title, font=ui_bold)
+    draw.text(
+        ((width - title_width) / 2, 14),
+        title,
+        font=ui_bold,
+        fill="#c7d5f2",
+    )
+
+    max_len = max((len(line) for line in selected), default=1)
+    font_size = max(11, min(14, int(1500 / (0.61 * max_len + 1))))
+    mono = _find_font(ImageFont, mono_candidates, font_size)
+    x0, y0, line_h = 34, 62, 20
+    for index, line in enumerate(selected):
+        color = "#7dd3fc" if index < 5 else _line_color(line)
+        y = y0 + index * line_h
+        draw.text((x0, y), line, font=mono, fill=color)
+        if line.startswith("oa>"):
+            tx = x0 + draw.textlength(line, font=mono)
+            draw.rectangle([tx + 2, y + 3, tx + 10, y + 15], fill="#67e8f9")
+
+    draw.rectangle([0, 770, width, height], fill="#0f1a2e")
+    draw.line([(0, 770), (width, 770)], fill="#25314a", width=1)
+    if ok:
+        left = (
+            footer_left
+            if footer_left is not None
+            else f"✓ verify-image: {expect}/{expect} expectations passed"
+        )
+        left_color = "#6ee7b7"
+    else:
+        left = (
+            footer_left
+            if footer_left is not None
+            else (
+                f"! verify-image: {expect - missing}/{expect} "
+                f"expectations ({missing} missing)"
+            )
+        )
+        left_color = "#fbbf24"
+    draw.text((34, 780), left, font=ui, fill=left_color)
+    right = f"OS-Anything Hub · {system}"
+    right_width = draw.textlength(right, font=ui)
+    draw.text((width - 34 - right_width, 780), right, font=ui, fill="#8fa3c7")
+
+    output.parent.mkdir(parents=True, exist_ok=True)
+    canvas.save(output, format="PNG", optimize=True)
+    return True

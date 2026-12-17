@@ -16,7 +16,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from osa import hub, packager
+from osa import hub, packager, screenshot
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -284,6 +284,116 @@ class PackagerTest(unittest.TestCase):
             self.assertFalse((previews / "stale.png").exists())
             # previews/ must not be listed as a package.
             self.assertEqual(hub.list_hub(tmp)["count"], 2)
+
+    def test_terminal_screenshot_render(self) -> None:
+        try:
+            from PIL import Image
+        except Exception:
+            self.skipTest("Pillow not installed")
+        sample = (
+            "\n   ____  _____     _    \n"
+            "  / __ \\/ ____|   / \\   \n"
+            " | |  | | (___   / _ \\  \n"
+            " | |__| |\\___ \\ / ___ \\ \n"
+            "  \\____/|_____//_/   \\_\\\n"
+            "\nOS-Anything 0.1.0\n"
+            "system   demo-qemu\n"
+            "platform demo-qemu\n"
+            "\n[oa] kernel\n"
+            "[sh] ready\n"
+            "oa> echo ok\n"
+            "ok\n"
+        )
+        with tempfile.TemporaryDirectory() as raw:
+            output = Path(raw) / "preview.png"
+            ok = screenshot.render_terminal_screenshot(
+                "demo-qemu", sample, output, expect=3, missing=0, ok=True
+            )
+            self.assertTrue(ok)
+            self.assertTrue(output.is_file())
+            with Image.open(output) as image:
+                self.assertEqual(image.size, (1600, 800))
+            failed = Path(raw) / "failed.png"
+            self.assertTrue(
+                screenshot.render_terminal_screenshot(
+                    "demo-qemu",
+                    sample,
+                    failed,
+                    expect=3,
+                    missing=1,
+                    ok=False,
+                )
+            )
+            self.assertTrue(failed.is_file())
+
+    def test_package_verify_auto_generates_preview(self) -> None:
+        try:
+            import PIL  # noqa: F401
+        except Exception:
+            self.skipTest("Pillow not installed")
+        with tempfile.TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            profile_dir = tmp / "profiles" / "demo-qemu"
+            profile_dir.mkdir(parents=True)
+            system_path = profile_dir / "system.yml"
+            system_path.write_text("apiVersion: osa/v0\n", encoding="utf-8")
+            log_file = tmp / "verify-image.log"
+            log_file.write_text(
+                "\n   ____  _____     _    \n"
+                "  / __ \\/ ____|   / \\   \n"
+                " | |  | | (___   / _ \\  \n"
+                " | |__| |\\___ \\ / ___ \\ \n"
+                "  \\____/|_____//_/   \\_\\\n"
+                "\nOS-Anything 0.1.0\n"
+                "system   demo-qemu\n"
+                "platform demo-qemu\n"
+                "\n[oa] kernel\n"
+                "oa> \n",
+                encoding="utf-8",
+            )
+            system = {
+                "metadata": {"name": "demo-qemu", "version": "0.1.0"},
+                "target": "qemu",
+                "verify": {"kind": "image", "expect": ["[oa] kernel"]},
+            }
+            record = {
+                "ok": True,
+                "status": "passed",
+                "summary": "verify-image: 1/1 expectations",
+                "log": "[oa] kernel\n",
+                "_image": True,
+                "_expect": 1,
+                "_missing": 0,
+                "_log_file": str(log_file),
+            }
+            self.assertTrue(
+                packager._maybe_generate_system_preview(
+                    system_path, system, record, force=False
+                )
+            )
+            preview = profile_dir / "preview.png"
+            self.assertTrue(preview.is_file())
+            self.assertIn("screenshot: preview.png", record["log"])
+            # Existing preview is kept unless --screenshot forces replacement.
+            record2 = dict(record, log="")
+            self.assertFalse(
+                packager._maybe_generate_system_preview(
+                    system_path, system, record2, force=False
+                )
+            )
+            self.assertTrue(
+                packager._maybe_generate_system_preview(
+                    system_path, system, record2, force=True
+                )
+            )
+            record2["preview_generated"] = True
+            meta = packager._write_result_sidecar(tmp / "demo.tar.gz", record2)
+            self.assertTrue(meta["preview_generated"])
+            sidecar = json.loads(
+                (tmp / "demo.tar.gz.result.json").read_text(encoding="utf-8")
+            )
+            self.assertNotIn("_image", sidecar)
+            self.assertTrue(sidecar["preview_generated"])
 
     def test_component_package_verify_sidecar_and_index(self) -> None:
         with tempfile.TemporaryDirectory() as raw:

@@ -594,6 +594,7 @@ def build_cmd(
 @click.option("--all", "all_targets", is_flag=True, help="package all profiles/components into hub/")
 @click.option("--kind", "all_kind", type=click.Choice(["all", "system", "component"]), default="all", show_default=True, help="selection for --all")
 @click.option("--verify", "--run", "verify_run", is_flag=True, help="run verification after packaging and write .result.json/.result.log sidecars")
+@click.option("--screenshot", is_flag=True, help="generate a QEMU runtime terminal preview from verify output (implies --verify; forces replacing existing preview)")
 @click.option("--output", "-o", type=click.Path(path_type=Path), default=None,
               help="output directory or .tar.gz/.tgz/.tar/.zip archive (default: hub/<name>-<version>-src.tar.gz)")
 @click.option("--json", "as_json", is_flag=True)
@@ -604,17 +605,23 @@ def package_cmd(
     all_targets: bool,
     all_kind: str,
     verify_run: bool,
+    screenshot: bool,
     output: Path | None,
     as_json: bool,
     target: str | None,
 ) -> None:
     try:
+        if screenshot:
+            verify_run = True
         if all_targets:
             if system_target or component_target or target or output is not None:
                 raise RuntimeError("--all cannot be combined with a target or --output")
             root = util.repo_root()
             result = packager.package_all(
-                root, all_kind, verify_run=verify_run
+                root,
+                all_kind,
+                verify_run=verify_run,
+                screenshot=screenshot,
             )
             if not result["ok"]:
                 _finish(
@@ -636,6 +643,10 @@ def package_cmd(
             if target != (system_target or component_target):
                 raise RuntimeError("specify the target once (option or positional)")
         if component_target:
+            if screenshot:
+                raise RuntimeError(
+                    "--screenshot is only supported for system packages"
+                )
             root = util.repo_root()
             if output is None:
                 output = packager.default_component_output_path(root, component_target)
@@ -651,6 +662,10 @@ def package_cmd(
             except Exception:
                 if system_target:
                     raise
+                if screenshot:
+                    raise RuntimeError(
+                        "--screenshot is only supported for system packages"
+                    )
                 root = util.repo_root()
                 if output is None:
                     output = packager.default_component_output_path(root, profile_target)
@@ -661,7 +676,11 @@ def package_cmd(
                 if output is None:
                     output = packager.default_output_path(root, profile)
                 result = packager.package_system(
-                    root, profile, output, verify_run=verify_run
+                    root,
+                    profile,
+                    output,
+                    verify_run=verify_run,
+                    screenshot=screenshot,
                 )
         verify = result.get("verify") if isinstance(result, dict) else None
         if (
