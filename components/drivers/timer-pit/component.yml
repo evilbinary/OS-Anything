@@ -1,0 +1,37 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-17
+
+apiVersion: osa/v0
+kind: Component
+id: timer-pit
+role: driver
+version: 0.1.0
+status: experimental
+description: "Intel 8253/8254 PIT channel 0 周期定时器（x86-64 QEMU q35），按 timer_freq() 分频产生 IRQ 0。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [x86-64-none-elf]
+
+provides: []
+requires: [timer.v1, irq.v1, cpu.v1]
+
+protocol: platform
+matches:
+  - "io:0x40"
+  - "io:0x43"
+resources:
+  mmio: false
+  io: true
+  irq: 0
+  dma: false
+
+architectures: [x86_64]
+
+implementations:
+  default:
+    source: src/timer_pit.c
+    description: PIT channel 0 rate generator，IRQ 0

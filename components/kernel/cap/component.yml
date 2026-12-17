@@ -14,7 +14,7 @@ author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
 targets: [host, qemu, metal]
-toolchains: [native, mainstream, aarch64-none-elf, riscv64-none-elf, arm-none-eabi]
+toolchains: [native, mainstream, aarch64-none-elf, riscv64-none-elf, arm-none-eabi, x86-64-none-elf]
 
 provides: [cap.v1]
 requires: []

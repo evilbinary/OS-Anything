@@ -9,12 +9,12 @@ id: uart-ns16550
 role: driver
 version: 0.1.0
 status: experimental
-description: "NS16550A UART 驱动（QEMU RISC-V virt UART0 @ 0x10000000），支持 PL011 同一 serial.v1 接口。"
+description: "NS16550A UART 驱动：QEMU RISC-V virt UART0（MMIO @ 0x10000000）与 x86-64 COM1（port I/O @ 0x3f8），支持 PL011 同一 serial.v1 接口。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
 targets: [qemu, metal]
-toolchains: [riscv64-none-elf]
+toolchains: [riscv64-none-elf, x86-64-none-elf]
 
 provides: [serial.v1]
 requires: []
@@ -22,14 +22,18 @@ requires: []
 protocol: platform
 matches:
   - "mmio:0x10000000"
+  - "io:0x3f8"
 resources:
   mmio: true
+  io: true
   irq: 10
   dma: false
 
-architectures: [riscv64]
+architectures: [riscv64, x86_64]
 
 implementations:
   default:
     source: src/uart_ns16550.c
-    description: NS16550A 轮询串口，QEMU riscv virt UART0
+    description: NS16550A 轮询串口，QEMU riscv virt UART0（MMIO）
+    x86_64:
+      source: src/uart_ns16550_x86.c

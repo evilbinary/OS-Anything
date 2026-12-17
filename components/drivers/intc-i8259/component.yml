@@ -1,0 +1,37 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-17
+
+apiVersion: osa/v0
+kind: Component
+id: intc-i8259
+role: driver
+version: 0.1.0
+status: experimental
+description: "Intel 8259A 双片 PIC 中断控制器（x86-64 QEMU q35）：重定向到向量 32-47，支持屏蔽、ISR 确认和 EOI，提供 irq-controller.v1。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [x86-64-none-elf]
+
+provides: [irq-controller.v1]
+requires: [cpu.v1]
+
+protocol: platform
+matches:
+  - "io:0x20"
+  - "io:0xa0"
+resources:
+  mmio: false
+  io: true
+  irq: 0
+  dma: false
+
+architectures: [x86_64]
+
+implementations:
+  default:
+    source: src/intc_i8259.c
+    description: 8259A 双片 PIC（IRQ 0-15 -> vector 32-47）

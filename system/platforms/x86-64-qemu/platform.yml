@@ -1,0 +1,40 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-17
+
+apiVersion: osa/v0
+kind: Platform
+id: x86-64-qemu
+version: 0.1.0
+description: "QEMU q35 x86-64 裸机平台（PVH 直接启动）：COM1 NS16550A @ port 0x3f8、i8259 PIC @ 0x20/0xa0、i8254 PIT channel0 @ 0x40。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+arch: x86_64
+firmware: qemu
+boot: boot-x86-64-qemu
+acpi: false
+dtb: false
+homepage: https://github.com/evilbinary/OS-Anything
+board:
+  vendor: QEMU
+  model: QEMU q35
+  soc: x86_64
+  firmware: QEMU PVH
+cpu:
+  model: x86_64
+  cores: 1
+  clock: virtual
+  smp: false
+memory:
+  default: 128MiB
+devices:
+  - match: io:0x3f8
+    driver: uart-ns16550
+    note: NS16550A COM1 串口（port I/O），IRQ 4
+  - match: io:0x20
+    driver: intc-i8259
+    note: 8259A 双片 PIC，IRQ 0-15 映射到向量 32-47
+  - match: io:0x40
+    driver: timer-pit
+    note: 8254 PIT channel 0 周期定时器，IRQ 0

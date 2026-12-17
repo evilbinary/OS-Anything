@@ -14,7 +14,7 @@ author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
 targets: [qemu, metal]
-toolchains: [aarch64-none-elf, riscv64-none-elf, arm-none-eabi]
+toolchains: [aarch64-none-elf, riscv64-none-elf, arm-none-eabi, x86-64-none-elf]
 
 provides: [cpu.v1]
 requires: []
@@ -30,3 +30,5 @@ implementations:
       source: src/arm/cpu_arm.c
     riscv64:
       source: src/riscv64/cpu_riscv64.c
+    x86_64:
+      source: src/x86_64/cpu_x86_64.c

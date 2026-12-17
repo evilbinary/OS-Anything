@@ -14,12 +14,12 @@ author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
 targets: [qemu, metal]
-toolchains: [aarch64-none-elf, arm-none-eabi, riscv64-none-elf]
+toolchains: [aarch64-none-elf, arm-none-eabi, riscv64-none-elf, x86-64-none-elf]
 
 provides: [irq.v1]
 requires: [irq-controller.v1, cap.v1]
 
-architectures: [arm64, arm, riscv64]
+architectures: [arm64, arm, riscv64, x86_64]
 
 implementations:
   default:

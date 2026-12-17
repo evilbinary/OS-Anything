@@ -1,0 +1,27 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-17
+
+apiVersion: osa/v0
+kind: Component
+id: mmu-x86-64
+role: kernel
+version: 0.1.0
+status: experimental
+description: "x86-64 四级分页 MMU：按 boot mmu_map 建立 2 MiB 页身份映射，提供 mmu.v1。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [x86-64-none-elf]
+
+provides: [mmu.v1]
+requires: [cpu.v1]
+
+architectures: [x86_64]
+
+implementations:
+  default:
+    source: src/mmu_x86_64.c
+    description: x86-64 4-level identity paging

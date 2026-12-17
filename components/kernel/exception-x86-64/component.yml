@@ -1,0 +1,29 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-17
+
+apiVersion: osa/v0
+kind: Component
+id: exception-x86-64
+role: kernel
+version: 0.1.0
+status: experimental
+description: "x86-64 异常/中断入口：IDT 门描述符表、trap frame 保存/恢复、iretq 返回，提供 exception.v1。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [x86-64-none-elf]
+
+provides: [exception.v1]
+requires: [cpu.v1]
+
+architectures: [x86_64]
+
+implementations:
+  default:
+    source: src/exception_x86_64.c
+    description: x86-64 IDT、trap frame 和异常/中断分发
+    x86_64:
+      sources: [src/vectors.S]

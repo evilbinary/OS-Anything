@@ -1,0 +1,37 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-17
+
+apiVersion: osa/v0
+kind: Component
+id: boot-x86-64-qemu
+role: boot
+version: 0.1.0
+status: experimental
+description: "QEMU q35 x86-64 PVH 启动入口：32 位入口建立临时 2 MiB 分页进入长模式，清零 BSS、初始化 COM1 与 q35 平台信息并跳转通用 baremetal kernel。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu]
+toolchains: [x86-64-none-elf]
+
+provides: [boot.x86-64-qemu]
+requires: [kernel.v1]
+
+architectures: [x86_64]
+entry: elf
+topologies: [combined]
+firmware: qemu
+artifacts: [firmware.elf, firmware.bin]
+
+implementations:
+  default:
+    source: src/startup.S
+    description: QEMU q35 x86-64 PVH 启动、长模式切换、栈/BSS 初始化和 oa_boot_info
+    kind: x86-64-qemu
+    x86_64:
+      sources: [src/boot.c]
+      include: [../common/include]
+      linker: linker.ld
+      no_template: true
