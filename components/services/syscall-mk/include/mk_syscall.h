@@ -18,6 +18,7 @@
 #define MK_EP_SERVICE 5
 #define MK_EP_TEST 6
 #define MK_EP_BLOCK 7
+#define MK_EP_DISPLAY 8
 
 #define MK_SYS_IPC_RECV 2
 #define MK_SYS_IPC_REPLY 3
@@ -65,6 +66,9 @@
 #define MK_SYS_NOTIFY_TRY_WAIT 45
 #define MK_SYS_AFFINITY 46
 #define MK_SYS_CPU_COUNT 47
+#define MK_SYS_MAP_PHYS 48
+#define MK_SYS_UNMAP_PHYS 49
+#define MK_SYS_CACHE_FLUSH 50
 
 #define MK_CAP_OBJ_ENDPOINT 1
 #define MK_CAP_OBJ_IRQ 2
@@ -96,5 +100,9 @@
 #define MK_OP_CLOCK_SLEEP 2
 #define MK_OP_SHELL_START 1
 #define MK_OP_REPLY 0
+#define MK_OP_DISPLAY_INFO 1
+#define MK_OP_DISPLAY_FILL 2
+#define MK_OP_DISPLAY_FLUSH 3
+#define MK_OP_DISPLAY_SET_MODE 4
 
 #endif

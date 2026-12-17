@@ -11,7 +11,7 @@
 #include "string.h"
 
 #define OA_ASPACE_CPUS 4
-#define OA_REGION_SIZE 0x200000UL
+#define OA_REGION_SIZE OA_USER_REGION_SIZE
 
 #define OA_BLOCK_KERNEL 0x705UL
 #define OA_NG (1UL << 11)
@@ -22,12 +22,17 @@
 #define OA_UXN (1UL << 54)
 #define OA_PXN (1UL << 53)
 
-#define OA_CODE_VA 0x48000000UL
-#define OA_STACK_VA 0x48200000UL
-#define OA_DATA_VA 0x48400000UL
-#define OA_MMAP_BASE 0x48600000UL
-#define OA_MMAP_SIZE 0x200000UL
+#define OA_CODE_VA OA_USER_CODE_BASE
+#define OA_STACK_VA OA_USER_STACK_BASE
+#define OA_DATA_VA OA_USER_DATA_BASE
+#define OA_MMAP_BASE OA_USER_MMAP_BASE
+#define OA_MMAP_SIZE OA_USER_MMAP_SIZE
 #define OA_MMAP_PAGES (OA_MMAP_SIZE / 4096UL)
+#define OA_PHYS_MAP_BASE OA_USER_PHYS_BASE
+#define OA_PHYS_MAP_SIZE OA_USER_PHYS_SIZE
+#define OA_PHYS_MAP_PAGES (OA_PHYS_MAP_SIZE / 4096UL)
+#define OA_PHYS_MAP_L2_ENTRIES (OA_PHYS_MAP_SIZE / OA_REGION_SIZE)
+#define OA_PHYS_MAP_L1_INDEX ((OA_PHYS_MAP_BASE >> 30) & 511UL)
 #define OA_COW_STACK 0x1U
 #define OA_COW_DATA 0x2U
 
@@ -40,6 +45,7 @@ typedef struct oa_aspace_impl {
     unsigned long stack_l3_pa;
     unsigned long data_l3_pa;
     unsigned long mmap_l3_pa;
+    unsigned long phys_l2_pa;
     unsigned char mmap_bitmap[OA_MMAP_PAGES / 8];
     unsigned char mmap_prot[OA_MMAP_PAGES];
     unsigned char mmap_shared[OA_MMAP_PAGES];
@@ -146,6 +152,46 @@ static void mmap_clear(oa_aspace_impl_t *space, unsigned long index) {
     space->mmap_bitmap[index / 8] &= (unsigned char)~(1U << (index % 8));
 }
 
+static unsigned long *phys_l2_table(oa_aspace_impl_t *space) {
+    if (!space || !space->phys_l2_pa) {
+        return 0;
+    }
+    return (unsigned long *)space->phys_l2_pa;
+}
+
+static unsigned long *phys_pte(oa_aspace_impl_t *space, unsigned long va,
+                               int create) {
+    if (!space || !space->used || va < OA_PHYS_MAP_BASE ||
+        va >= OA_PHYS_MAP_BASE + OA_PHYS_MAP_SIZE) {
+        return 0;
+    }
+    unsigned long offset = va - OA_PHYS_MAP_BASE;
+    unsigned long l2_index = offset / OA_REGION_SIZE;
+    unsigned long *l2 = phys_l2_table(space);
+    if (!l2 || l2_index >= OA_PHYS_MAP_L2_ENTRIES) {
+        return 0;
+    }
+    if ((l2[l2_index] & 3UL) != 3UL) {
+        if (!create) {
+            return 0;
+        }
+        unsigned long *l3 = pmm_alloc();
+        if (!l3) {
+            return 0;
+        }
+        memset(l3, 0, 4096);
+        l2[l2_index] = (unsigned long)l3 | 3UL;
+    }
+    unsigned long *l3 = (unsigned long *)(l2[l2_index] & ~0xFFFUL);
+    unsigned long l3_index = (offset % OA_REGION_SIZE) / 4096UL;
+    return &l3[l3_index];
+}
+
+static int phys_pte_mapped(oa_aspace_impl_t *space, unsigned long va) {
+    unsigned long *pte = phys_pte(space, va, 0);
+    return pte && (*pte & 1UL) != 0;
+}
+
 static unsigned long page_flags(unsigned char prot) {
     unsigned long flags = (prot & OA_PROT_WRITE) ? OA_PAGE_USER : OA_PAGE_USER_RO;
     if (!(prot & OA_PROT_EXEC)) {
@@ -194,6 +240,32 @@ static void share_region(unsigned long *src, unsigned long *dst,
     }
 }
 
+static void copy_phys_map(oa_aspace_impl_t *src, oa_aspace_impl_t *dst) {
+    unsigned long *src_l2 = phys_l2_table(src);
+    unsigned long *dst_l2 = phys_l2_table(dst);
+    if (!src_l2 || !dst_l2) {
+        return;
+    }
+    for (unsigned long i = 0; i < OA_PHYS_MAP_L2_ENTRIES; i++) {
+        if ((src_l2[i] & 3UL) != 3UL) {
+            continue;
+        }
+        void *page = pmm_alloc();
+        if (!page) {
+            continue;
+        }
+        memset(page, 0, 4096);
+        unsigned long *src_l3 = (unsigned long *)(src_l2[i] & ~0xFFFUL);
+        unsigned long *dst_l3 = (unsigned long *)page;
+        for (int j = 0; j < 512; j++) {
+            if ((src_l3[j] & 1UL) != 0) {
+                dst_l3[j] = src_l3[j];
+            }
+        }
+        dst_l2[i] = (unsigned long)dst_l3 | 3UL;
+    }
+}
+
 oa_aspace_t aspace_create(void) {
     oa_aspace_impl_t *space = g_free_spaces;
     if (space) {
@@ -220,8 +292,10 @@ oa_aspace_t aspace_create(void) {
     void *stack = pmm_alloc();
     void *data = pmm_alloc();
     void *mmap = pmm_alloc();
+    void *phys_l2 = pmm_alloc();
     void *tramp = pmm_alloc();
-    if (!l1 || !l2 || !code || !stack || !data || !mmap || !tramp) {
+    if (!l1 || !l2 || !code || !stack || !data || !mmap || !phys_l2 ||
+        !tramp) {
         if (l1) {
             pmm_free(l1);
         }
@@ -240,6 +314,9 @@ oa_aspace_t aspace_create(void) {
         if (mmap) {
             pmm_free(mmap);
         }
+        if (phys_l2) {
+            pmm_free(phys_l2);
+        }
         if (tramp) {
             pmm_free(tramp);
         }
@@ -257,6 +334,7 @@ oa_aspace_t aspace_create(void) {
     memset(stack, 0, 4096);
     memset(data, 0, 4096);
     memset(mmap, 0, 4096);
+    memset(phys_l2, 0, 4096);
 
     for (int i = 0; i < 64; i++) {
         l2p[i] = (0x40000000UL + (unsigned long)i * OA_REGION_SIZE)
@@ -290,6 +368,7 @@ oa_aspace_t aspace_create(void) {
     }
     l1p[1] = (unsigned long)l2 | 0x3UL;
     l1p[2] = 0x80000000UL | OA_BLOCK_KERNEL;
+    l1p[OA_PHYS_MAP_L1_INDEX] = (unsigned long)phys_l2 | 0x3UL;
     /* BCM2712 64 GiB peripheral window and the RP1 0x1f00000000 window. */
     for (int i = 0; i < 4; i++) {
         l1p[64 + i] = (0x1000000000UL + (unsigned long)i * 0x40000000UL)
@@ -305,6 +384,7 @@ oa_aspace_t aspace_create(void) {
     space->stack_l3_pa = (unsigned long)stack;
     space->data_l3_pa = (unsigned long)data;
     space->mmap_l3_pa = (unsigned long)mmap;
+    space->phys_l2_pa = (unsigned long)phys_l2;
     memset(space->mmap_bitmap, 0, sizeof(space->mmap_bitmap));
     memset(space->mmap_prot, 0, sizeof(space->mmap_prot));
     memset(space->mmap_shared, 0, sizeof(space->mmap_shared));
@@ -361,6 +441,7 @@ oa_aspace_t aspace_clone(oa_aspace_t space) {
     memcpy(dst->mmap_bitmap, src->mmap_bitmap, sizeof(src->mmap_bitmap));
     memcpy(dst->mmap_prot, src->mmap_prot, sizeof(src->mmap_prot));
     memcpy(dst->mmap_shared, src->mmap_shared, sizeof(src->mmap_shared));
+    copy_phys_map(src, dst);
 
     dst->resident_pages = aspace_count_resident(dst);
     src->code_ro = 1;
@@ -691,6 +772,73 @@ int aspace_map_device(oa_aspace_t space, unsigned long va, unsigned long pa,
     return 0;
 }
 
+unsigned long aspace_map_phys(oa_aspace_t space, unsigned long pa,
+                              unsigned long size) {
+    oa_aspace_impl_t *target = (oa_aspace_impl_t *)space;
+    if (!target || !target->used || pa == 0 || size == 0 ||
+        (pa & 0xFFFUL) || (size & 0xFFFUL) || size > OA_PHYS_MAP_SIZE) {
+        return 0;
+    }
+    unsigned long pages = size / 4096UL;
+    unsigned long run = 0;
+    unsigned long start = 0;
+    for (unsigned long i = 0; i < OA_PHYS_MAP_PAGES; i++) {
+        unsigned long va = OA_PHYS_MAP_BASE + i * 4096UL;
+        if (!phys_pte_mapped(target, va)) {
+            if (run == 0) {
+                start = i;
+            }
+            run++;
+            if (run == pages) {
+                break;
+            }
+        } else {
+            run = 0;
+        }
+    }
+    if (run != pages) {
+        return 0;
+    }
+    unsigned long base = OA_PHYS_MAP_BASE + start * 4096UL;
+    unsigned long mapped = 0;
+    for (; mapped < pages; mapped++) {
+        unsigned long *pte = phys_pte(target, base + mapped * 4096UL, 1);
+        if (!pte) {
+            break;
+        }
+        *pte = (pa + mapped * 4096UL) | OA_PAGE_USER | OA_UXN | OA_PXN;
+    }
+    if (mapped != pages) {
+        for (unsigned long j = 0; j < mapped; j++) {
+            unsigned long *pte = phys_pte(target, base + j * 4096UL, 0);
+            if (pte) {
+                *pte = 0;
+            }
+        }
+        aspace_tlb_flush_asid(target->asid);
+        return 0;
+    }
+    aspace_tlb_flush_asid(target->asid);
+    return base;
+}
+
+int aspace_unmap_phys(oa_aspace_t space, unsigned long va, unsigned long size) {
+    oa_aspace_impl_t *target = (oa_aspace_impl_t *)space;
+    if (!target || !target->used || size == 0 || (va & 0xFFFUL) ||
+        (size & 0xFFFUL) || va < OA_PHYS_MAP_BASE ||
+        va + size < va || va + size > OA_PHYS_MAP_BASE + OA_PHYS_MAP_SIZE) {
+        return -22;
+    }
+    for (unsigned long offset = 0; offset < size; offset += 4096UL) {
+        unsigned long *pte = phys_pte(target, va + offset, 0);
+        if (pte) {
+            *pte = 0;
+        }
+    }
+    aspace_tlb_flush_asid(target->asid);
+    return 0;
+}
+
 int aspace_unmap(oa_aspace_t space, unsigned long va, unsigned long size) {
     oa_aspace_impl_t *target = (oa_aspace_impl_t *)space;
     if (!target || !target->used || !size) {
@@ -779,6 +927,17 @@ unsigned long aspace_translate(oa_aspace_t space, unsigned long va) {
     } else if (va >= OA_MMAP_BASE && va < OA_MMAP_BASE + OA_MMAP_SIZE) {
         l3 = (unsigned long *)target->mmap_l3_pa;
         base = OA_MMAP_BASE;
+    } else if (va >= OA_PHYS_MAP_BASE &&
+               va < OA_PHYS_MAP_BASE + OA_PHYS_MAP_SIZE) {
+        unsigned long offset = va - OA_PHYS_MAP_BASE;
+        unsigned long l2_index = offset / OA_REGION_SIZE;
+        unsigned long *l2 = phys_l2_table(target);
+        if (!l2 || l2_index >= OA_PHYS_MAP_L2_ENTRIES ||
+            (l2[l2_index] & 3UL) != 3UL) {
+            return 0;
+        }
+        l3 = (unsigned long *)(l2[l2_index] & ~0xFFFUL);
+        base = OA_PHYS_MAP_BASE + l2_index * OA_REGION_SIZE;
     } else {
         return 0;
     }
@@ -849,12 +1008,23 @@ int aspace_destroy(oa_aspace_t space) {
     release_region((unsigned long *)target->data_l3_pa, 0);
     release_region((unsigned long *)target->mmap_l3_pa,
                    target->mmap_shared);
+    unsigned long *phys_l2 = phys_l2_table(target);
+    if (phys_l2) {
+        for (unsigned long i = 0; i < OA_PHYS_MAP_L2_ENTRIES; i++) {
+            if ((phys_l2[i] & 3UL) == 3UL) {
+                pmm_free((void *)(phys_l2[i] & ~0xFFFUL));
+            }
+        }
+    }
     pmm_free((void *)target->l1_pa);
     pmm_free((void *)target->l2_pa);
     pmm_free((void *)target->code_l3_pa);
     pmm_free((void *)target->stack_l3_pa);
     pmm_free((void *)target->data_l3_pa);
     pmm_free((void *)target->mmap_l3_pa);
+    if (target->phys_l2_pa) {
+        pmm_free((void *)target->phys_l2_pa);
+    }
     oa_aspace_impl_t **link = &g_spaces;
     while (*link && *link != target) {
         link = &(*link)->next;

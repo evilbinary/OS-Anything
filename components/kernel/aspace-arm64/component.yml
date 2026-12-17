@@ -24,4 +24,6 @@ architectures: [arm64]
 implementations:
   default:
     source: src/aspace_arm64.c
+    include:
+      - ../../common/include
     description: per-process TTBR0+8-bit ASID、4 KiB 代码页、W^X、按需分页、页级 COW 和按目标 CPU IPI 的定向 TLB shootdown

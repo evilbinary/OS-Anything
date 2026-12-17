@@ -9,15 +9,15 @@ id: display
 role: app
 version: 0.1.0
 status: experimental
-description: "EL0 display 服务：通过 display syscall 获取帧缓冲信息、填充颜色、设置模式和刷新，并通过 IPC 提供 display 服务。"
+description: "EL0 display 服务：链接 display-bcm2712 用户态驱动直接操作 mailbox/framebuffer，并通过 IPC 向客户端提供 info/fill/flush/set_mode。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [qemu, metal]
+targets: [metal]
 toolchains: [aarch64-none-elf]
 
 provides: []
-requires: []
+requires: [display.v1]
 
 architectures: [arm64]
 

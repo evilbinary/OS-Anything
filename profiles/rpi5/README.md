@@ -79,7 +79,6 @@ boot     kernel8.img @ 0x80000
 [oa] rp1 uart periphid 0x11 gpio14 0x... gpio15 0x... pad14 0x...
 [oa] mmc capacity=...
 [oa] mmc read ok
-[oa] display bcm2712 hdmi0 ...x... bpp ... pitch ... fmt ... fb 0x... size 0x...
 [oa] net rp1-gem mac 02:00:00:00:00:01 link ... speed ... duplex ...
 [oa] net rp1-gem mid 0x... phy 1 addr ... id 0x... bmsr 0x... stat19 0x...
 [oa] rtc bcm2836 1970-01-01 00:00:00
@@ -88,6 +87,8 @@ boot     kernel8.img @ 0x80000
 [oa] microkernel: ipc ready, entering user mode
 [console] microkernel console online
 [clock] microkernel clock online
+[display] bcm2712 hdmi0 ...x... bpp ... pitch ... fmt ... fb 0x... size 0x...
+[display] bcm2712 fill ok
 [display] microkernel display online
 [init] microkernel service manager
 ```
@@ -98,6 +99,13 @@ RP1 探测行里 PeriphID 应为 `0x11`，说明 RP1 寄存器窗口
 EL0 `console` 不再直接操作 PL011 寄存器：它声明 `requires: [serial.v1]`，
 构建时链接 `uart-pl011` 的 user 实现，通过 `serial_*` 收发。输入中断由
 内核注册 UART10 IRQ 152，PL011 侧使能 `RXIM|RTIM` 并设置 FIFO 阈值。
+
+EL0 `system/display` 通过 `requires: [display.v1]` 直接链接 `display-bcm2712`
+的用户态驱动，不再经过 display 专用 syscall：内核只提供通用机制，profile
+生成的 app MMIO 资源把 mailbox 页 `0x107c013000` 映射到 `0x48600000`，
+驱动用 `mk_map_phys()` 映射固件返回的 framebuffer，用 `mk_cache_flush()`
+负责 mailbox/framebuffer 的 DMA cache 一致性，并通过 `MK_EP_DISPLAY` IPC
+向客户端提供 info/fill/flush/set_mode。
 
 ## SD 卡与用户程序
 
@@ -131,12 +139,12 @@ RP1 窗口探测（UART PeriphID、GPIO14/15、PADS14）
 sdhci-bcm2712（BCM2712 SDIO1 microSD SDHCI PIO，CSD 容量解析 + 扇区读/写）
 rp1-gem（RP1 Cadence GEM 以太网：RP1 时钟、PHY/MDIO、64 位 DMA 环、原始帧轮询，net.v1）
 rtc-bcm2836（BCM2836 风格 tick→日历软件 RTC，rtc.v1）
-display-bcm2712（BCM2712 固件 mailbox framebuffer 显示驱动：EDID 原生模式、HDMI0/HDMI1 帧缓冲、填充/刷新，display.v1）
-system/display（EL0 display IPC 服务：启动填充并刷新屏幕，提供 info/fill/flush/set_mode）
+display-bcm2712（BCM2712 EL0 用户态显示驱动：mailbox 查询 EDID 原生模式、HDMI0/HDMI1 帧缓冲申请/映射、填充/刷新，display.v1）
+system/display（EL0 display 服务：直接链接 display-bcm2712 驱动，启动填充并刷新屏幕，通过 IPC 提供 info/fill/flush/set_mode）
 EL0 VFS FAT32 挂载 /fat（MBR/superfloppy 探测，扇区与读簇位置缓存）
 klog（内核日志组件：klog_info/warn/error/debug，带单调时间戳和级别）
 ```
 
 Pi5 已通过 PSCI 启动 4 核（CPU0~3）；RP1 BAR inbound 窗口、MIP0 与
-MSI-X 向量表已初始化（`rp1.v1`），GEM/SDHCI 仍使用轮询模式；GPIO 驱动、
-mailbox 还没接入。
+MSI-X 向量表已初始化（`rp1.v1`），GEM/SDHCI 仍使用轮询模式；mailbox 由
+EL0 `system/display` 使用，GPIO 驱动还没接入。

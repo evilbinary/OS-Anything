@@ -6,25 +6,30 @@
  */
 
 #include "usercopy.h"
+#include "user_layout.h"
 
-#define OA_USER_MIN 0x48000000UL
-#define OA_USER_MAX 0x48800000UL
 #define OA_EFAULT (-14)
 
 void *memcpy(void *dst, const void *src, unsigned long n);
 
-int user_range_ok(const void *ptr, unsigned long len) {
-    unsigned long start = (unsigned long)ptr;
-    if (start < OA_USER_MIN) {
+static int range_ok(unsigned long start, unsigned long len,
+                    unsigned long min, unsigned long max) {
+    if (start < min) {
         return 0;
     }
     if (len == 0) {
-        return start <= OA_USER_MAX;
+        return start <= max;
     }
     if (start + len < start) {
         return 0;
     }
-    return start + len <= OA_USER_MAX;
+    return start + len <= max;
+}
+
+int user_range_ok(const void *ptr, unsigned long len) {
+    unsigned long start = (unsigned long)ptr;
+    return range_ok(start, len, OA_USER_MIN, OA_USER_MAX) ||
+           range_ok(start, len, OA_USER_PHYS_BASE, OA_USER_PHYS_MAX);
 }
 
 int copy_from_user(void *dst, const void *src, unsigned long len) {

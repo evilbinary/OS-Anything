@@ -58,4 +58,4 @@ devices:
     note: "BCM2836 风格软件 RTC（DTB raspberrypi,rpi-rtc 为固件 mailbox 节点；驱动由单调 tick 换算日历时间，参照 YiYiYa rtc/bcm2836.c）"
   - match: dt:brcm,bcm2712-hdmi0
     driver: display-bcm2712
-    note: "BCM2712 双 HDMI 显示（DTB brcm,bcm2712-hdmi0/hdmi1；通过 0x107c013880 固件 mailbox 申请 framebuffer，VideoCore 管理 HDMI 时序与 EDID 原生模式）"
+    note: "BCM2712 双 HDMI 显示（DTB brcm,bcm2712-hdmi0/hdmi1；EL0 system/display 用户态驱动通过 0x107c013880 固件 mailbox 申请 framebuffer，VideoCore 管理 HDMI 时序与 EDID 原生模式）"

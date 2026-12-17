@@ -1,0 +1,62 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-17
+#
+# display.v1 direct binding declaration.
+#
+# The display service process links the display.v1 user implementation
+# directly (display-bcm2712) instead of calling kernel display syscalls.  This
+# binding spec lets AssemblyPlan/binding_plan derive the per-app direct device
+# table and the mailbox MMIO resource for system/display.
+
+apiVersion: osa/v0
+kind: Binding
+id: display.direct
+interface: display.v1
+binding: direct
+language: c
+toolchain: c
+ops_type: oa_display_ops_t
+include: [display.h]
+operations:
+  - name: display_open
+    op: 1
+    args:
+      - { name: name, type: ptr, word: 0, c_type: "const char *" }
+    result: { type: i32, word: 0 }
+
+  - name: display_close
+    op: 2
+    args:
+      - { name: dev, type: i32, word: 0, c_type: int }
+    result: { type: i32, word: 0 }
+
+  - name: display_info
+    op: 3
+    args:
+      - { name: dev, type: i32, word: 0, c_type: int }
+      - { name: out, type: ptr, word: 1, c_type: "display_info_t *" }
+    result: { type: i32, word: 0 }
+
+  - name: display_set_mode
+    op: 4
+    args:
+      - { name: dev, type: i32, word: 0, c_type: int }
+      - { name: width, type: u32, word: 1, c_type: "unsigned int" }
+      - { name: height, type: u32, word: 2, c_type: "unsigned int" }
+      - { name: bpp, type: u32, word: 3, c_type: "unsigned int" }
+    result: { type: i32, word: 0 }
+
+  - name: display_fill
+    op: 5
+    args:
+      - { name: dev, type: i32, word: 0, c_type: int }
+      - { name: rgb888, type: u32, word: 1, c_type: "unsigned int" }
+    result: { type: i32, word: 0 }
+
+  - name: display_flush
+    op: 6
+    args:
+      - { name: dev, type: i32, word: 0, c_type: int }
+    result: { type: i32, word: 0 }

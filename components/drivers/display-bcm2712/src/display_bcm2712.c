@@ -6,14 +6,23 @@
  *
  * Raspberry Pi 5 / BCM2712 display driver (firmware mailbox framebuffer).
  *
+ * This is an EL0 user-space driver linked into system/display through the
+ * display.v1 direct user implementation.  The kernel only provides generic
+ * mechanisms:
+ *   - the app MMIO window maps mailbox page 0x107c013000 at 0x48600000;
+ *   - mk_phys() converts the low mailbox property buffer to its bus address;
+ *   - mk_map_phys() maps the firmware-allocated framebuffer into the process;
+ *   - mk_cache_flush() cleans/invalidates CPU cache lines for DMA coherence.
+ * There are no display-specific syscalls.
+ *
  * BCM2712 has two HDMI outputs in the SoC (HDMI0/HDMI1) with PixelValve/MOP
  * display pipelines, but this bring-up driver lets the VideoCore firmware
  * own HDMI timing, EDID and pixel clocks.  It talks to the BCM2835-compatible
- * property mailbox at CPU 0x107c013880 (already mapped Device by boot-rpi5)
- * to query the native mode, allocate a framebuffer and pan it to offset 0.
- * The returned framebuffer lives in the low 32-bit RAM window; boot-rpi5
- * maps that identity Normal cacheable and this driver reserves its pages in
- * the PMM so later allocations cannot overwrite the scanout buffer.
+ * property mailbox at CPU 0x107c013880 to query the native mode, allocate a
+ * framebuffer and pan it to offset 0.  The returned framebuffer lives in the
+ * low 32-bit RAM window; boot-rpi5 maps that identity Normal cacheable and
+ * mk_map_phys() reserves its pages in the PMM so later allocations cannot
+ * overwrite the scanout buffer.
  *
  * The mailbox property sequence, BCM54213-independent HDMI quirks (Pi5
  * firmware can report a 16bpp pitch even when 32bpp was requested), and
@@ -21,8 +30,7 @@
  */
 
 #include "display_ops.h"
-#include "cpu.h"
-#include "pmm.h"
+#include "mk.h"
 
 typedef unsigned char u8;
 typedef unsigned int u32;
@@ -30,7 +38,11 @@ typedef unsigned short u16;
 typedef unsigned long long u64;
 
 #define BCM2712_HDMI_COUNT 2
-#define BCM2712_MAILBOX_BASE 0x107c013880ULL
+/* The app MMIO window maps physical mailbox page 0x107c013000 here. */
+#define BCM2712_MAILBOX_MMIO_BASE 0x48600000UL
+#define BCM2712_MAILBOX_REG_OFFSET 0x880U
+#define BCM2712_MAILBOX_BASE \
+    (BCM2712_MAILBOX_MMIO_BASE + BCM2712_MAILBOX_REG_OFFSET)
 
 #define MBOX_READ 0x00U
 #define MBOX_STATUS 0x18U
@@ -66,11 +78,16 @@ typedef struct {
     u32 format;
     u32 fb_phys;
     u32 fb_size;
+    unsigned long map_va;
+    unsigned long map_size;
+    unsigned long fb_va;
 } display_state_t;
 
-/* Mailbox DMA buffer must live below 4 GiB and be 16-byte aligned; the
- * kernel is linked at 0x80000 and .bss is identity-mapped low RAM. */
-static u32 g_mbox[MBOX_WORDS] __attribute__((aligned(64)));
+/* The mailbox property buffer must live below 4 GiB and be 16-byte aligned.
+ * 256-byte alignment keeps the 160-byte buffer inside one 4 KiB data page so
+ * its physical pages are contiguous; the data page is mapped from low PMM
+ * memory, so mk_phys() yields a usable 32-bit bus address. */
+static volatile u32 g_mbox[MBOX_WORDS] __attribute__((aligned(256)));
 static display_state_t g_displays[BCM2712_HDMI_COUNT];
 static int g_mailbox_ready;
 static u32 g_fw_rev;
@@ -105,9 +122,7 @@ static int mailbox_post(u32 addr, u32 *reply_addr) {
     if (t >= 1000000U) {
         return -1;
     }
-    cpu_barrier();
     mbox_write(MBOX_WRITE, (addr & ~0x0fU) | MBOX_PROP_CHANNEL);
-    cpu_barrier();
     for (t = 0; t < 1000000U; t++) {
         u32 status = mbox_read(MBOX_STATUS);
         if ((status & MBOX_STATUS_RE) == 0) {
@@ -128,18 +143,22 @@ static u32 mailbox_call(void) {
     if (len < 16U || len > MBOX_WORDS * 4U) {
         return 0;
     }
-    unsigned long addr = (unsigned long)&g_mbox[0];
-    if ((addr & 0x0fUL) != 0 || addr > 0xffffffffUL) {
+    unsigned long va = (unsigned long)&g_mbox[0];
+    long phys = mk_phys((const void *)va);
+    if (phys <= 0 || (unsigned long)phys > 0xffffffffUL ||
+        ((unsigned long)phys & 0x0fUL) != 0) {
         return 0;
     }
-    cpu_cache_clean_range(addr, addr + len);
-    cpu_barrier();
+    if (mk_cache_flush(va, len) != 0) {
+        return 0;
+    }
     u32 reply = 0;
-    if (mailbox_post((u32)addr, &reply) != 0) {
+    if (mailbox_post((u32)phys, &reply) != 0) {
         return 0;
     }
-    cpu_cache_invalidate_range(addr, addr + len);
-    cpu_barrier();
+    if (mk_cache_flush(va, len) != 0) {
+        return 0;
+    }
     return g_mbox[1];
 }
 
@@ -268,6 +287,19 @@ static int display_alloc(int instance, u32 width, u32 height, u32 req_bpp) {
         format = OA_DISPLAY_FMT_RGB888;
     }
 
+    u32 fb_phys = raw_phys & ~0x3fU;
+    unsigned long map_pa = (unsigned long)fb_phys & ~0xFFFUL;
+    unsigned long map_off = (unsigned long)fb_phys & 0xFFFUL;
+    unsigned long map_size =
+        ((unsigned long)fb_size + map_off + 0xFFFUL) & ~0xFFFUL;
+    if (map_pa == 0 || map_size == 0) {
+        return -1;
+    }
+    long mapped = mk_map_phys(map_pa, map_size);
+    if (mapped <= 0) {
+        return -12;
+    }
+
     /* Show offset 0 of this framebuffer on the selected HDMI output. */
     i = 0;
     g_mbox[i++] = 0;
@@ -281,8 +313,9 @@ static int display_alloc(int instance, u32 width, u32 height, u32 req_bpp) {
     g_mbox[0] = i * 4U;
     (void)mailbox_call();
 
-    u32 fb_phys = raw_phys & ~0x3fU;
-    display_state_t next;
+    unsigned long old_map_va = g_displays[instance].map_va;
+    unsigned long old_map_size = g_displays[instance].map_size;
+    display_state_t next = {0};
     next.ready = 1;
     next.width = width;
     next.height = height;
@@ -291,9 +324,13 @@ static int display_alloc(int instance, u32 width, u32 height, u32 req_bpp) {
     next.format = format;
     next.fb_phys = fb_phys;
     next.fb_size = fb_size;
+    next.map_va = (unsigned long)mapped;
+    next.map_size = map_size;
+    next.fb_va = (unsigned long)mapped + map_off;
     g_displays[instance] = next;
-    /* Keep the scanout buffer out of the PMM page pool. */
-    pmm_reserve_range((unsigned long)fb_phys, (unsigned long)fb_size);
+    if (old_map_va != 0 && old_map_va != next.map_va) {
+        (void)mk_unmap_phys(old_map_va, old_map_size);
+    }
     return 0;
 }
 
@@ -370,7 +407,10 @@ static int display_fill_instance(int instance, u32 rgb888) {
         return -22;
     }
     const display_state_t *st = &g_displays[instance];
-    u8 *base = (u8 *)(unsigned long)st->fb_phys;
+    u8 *base = (u8 *)st->fb_va;
+    if (!base) {
+        return -22;
+    }
     if (st->bpp == 16U) {
         u16 pixel = display_color16(rgb888, st->format);
         for (u32 y = 0; y < st->height; y++) {
@@ -409,6 +449,9 @@ static int display_flush_instance(int instance) {
         return -22;
     }
     const display_state_t *st = &g_displays[instance];
+    if (!st->fb_va) {
+        return -22;
+    }
     u64 bytes = (u64)st->pitch * st->height;
     if (st->fb_size != 0 && bytes > st->fb_size) {
         bytes = st->fb_size;
@@ -417,8 +460,10 @@ static int display_flush_instance(int instance) {
         bytes = st->fb_size;
     }
     if (bytes != 0) {
-        unsigned long start = (unsigned long)st->fb_phys;
-        cpu_cache_clean_range(start, start + (unsigned long)bytes);
+        long rc = mk_cache_flush(st->fb_va, (unsigned long)bytes);
+        if (rc < 0) {
+            return (int)rc;
+        }
     }
     return 0;
 }

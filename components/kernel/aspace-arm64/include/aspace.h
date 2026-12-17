@@ -8,6 +8,8 @@
 #ifndef OA_ASPACE_H
 #define OA_ASPACE_H
 
+#include "user_layout.h"
+
 typedef void *oa_aspace_t;
 typedef unsigned long (*oa_aspace_fill_t)(oa_aspace_t space, unsigned long va);
 
@@ -38,6 +40,9 @@ int aspace_map_shared(oa_aspace_t space, unsigned long va, unsigned long pa,
                       unsigned long size, unsigned long prot);
 int aspace_map_device(oa_aspace_t space, unsigned long va, unsigned long pa,
                       unsigned long size);
+unsigned long aspace_map_phys(oa_aspace_t space, unsigned long pa,
+                              unsigned long size);
+int aspace_unmap_phys(oa_aspace_t space, unsigned long va, unsigned long size);
 int aspace_unmap(oa_aspace_t space, unsigned long va, unsigned long size);
 int aspace_unmap_page(oa_aspace_t space, unsigned long va);
 unsigned long aspace_translate(oa_aspace_t space, unsigned long va);

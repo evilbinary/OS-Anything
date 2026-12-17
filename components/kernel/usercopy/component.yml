@@ -24,4 +24,6 @@ architectures: [arm64]
 implementations:
   default:
     source: src/usercopy.c
+    include:
+      - ../../common/include
     description: 用户地址范围校验 + copy_from_user / copy_to_user

@@ -261,6 +261,18 @@ long mk_phys(const void *va) {
     return mk_syscall6(MK_SYS_PHYS, (long)va, 0, 0, 0, 0, 0);
 }
 
+long mk_map_phys(unsigned long pa, unsigned long size) {
+    return mk_syscall6(MK_SYS_MAP_PHYS, (long)pa, (long)size, 0, 0, 0, 0);
+}
+
+long mk_unmap_phys(unsigned long va, unsigned long size) {
+    return mk_syscall6(MK_SYS_UNMAP_PHYS, (long)va, (long)size, 0, 0, 0, 0);
+}
+
+long mk_cache_flush(unsigned long va, unsigned long size) {
+    return mk_syscall6(MK_SYS_CACHE_FLUSH, (long)va, (long)size, 0, 0, 0, 0);
+}
+
 long mk_exec_image(const void *elf, unsigned long size, const char *name) {
     return mk_syscall6(MK_SYS_EXEC_IMAGE, (long)elf, (long)size,
                        (long)name, 0, 0, 0);

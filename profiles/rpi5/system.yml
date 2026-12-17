@@ -42,7 +42,8 @@ verify:
     - "[oa] rp1 uart periphid 0x11"
     - "[oa] mmc capacity="
     - "[oa] mmc read ok"
-    - "[oa] display bcm2712 hdmi0 "
+    - "[display] bcm2712 hdmi0 "
+    - "[display] bcm2712 fill ok"
     - "[oa] net rp1-gem mac "
     - "[oa] net rp1-gem mid 0x"
     - "[oa] rtc bcm2836 "
@@ -95,7 +96,9 @@ assembly:
     block: sdhci-bcm2712@0.1.0
     net: rp1-gem@0.1.0
     rtc: rtc-bcm2836@0.1.0
-    display0: display-bcm2712@0.1.0
+    display0:
+      component: display-bcm2712@0.1.0
+      domain: display
     service-core:
       component: service-core@0.1.0
       domain: service

@@ -861,6 +861,72 @@ static long sys_cpu_count(long a0, long a1, long a2, long a3, long a4,
     return (long)smp_online_count();
 }
 
+static long sys_map_phys(long pa, long size, long a2, long a3, long a4,
+                         long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = process_current();
+    if (pid <= 0 || pa <= 0 || size <= 0) {
+        return -22;
+    }
+    unsigned long base = (unsigned long)pa;
+    unsigned long bytes = (unsigned long)size;
+    if ((base & 0xFFFUL) || (bytes & 0xFFFUL) ||
+        bytes > OA_USER_PHYS_SIZE) {
+        return -22;
+    }
+    if (!cap_has(pid, OA_CAP_OBJ_DEVICE, 0)) {
+        return -1;
+    }
+    oa_aspace_t space = process_aspace(pid);
+    if (!space) {
+        return -22;
+    }
+    pmm_reserve_range(base, bytes);
+    unsigned long va = aspace_map_phys(space, base, bytes);
+    return va ? (long)va : -12;
+}
+
+static long sys_unmap_phys(long va, long size, long a2, long a3, long a4,
+                           long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = process_current();
+    if (pid <= 0 || va <= 0 || size <= 0 ||
+        !cap_has(pid, OA_CAP_OBJ_DEVICE, 0)) {
+        return -22;
+    }
+    oa_aspace_t space = process_aspace(pid);
+    if (!space) {
+        return -22;
+    }
+    return aspace_unmap_phys(space, (unsigned long)va, (unsigned long)size);
+}
+
+static long sys_cache_flush(long va, long size, long a2, long a3, long a4,
+                            long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    if (va <= 0 || size <= 0 ||
+        !user_range_ok((const void *)va, (unsigned long)size)) {
+        return -22;
+    }
+    unsigned long start = (unsigned long)va & ~63UL;
+    unsigned long end =
+        ((unsigned long)va + (unsigned long)size + 63UL) & ~63UL;
+    if (end < start) {
+        return -22;
+    }
+    cpu_cache_clean_range(start, end);
+    return 0;
+}
+
 static long sys_phys(long va, long a1, long a2, long a3, long a4,
                      long a5) {
     (void)a1;
@@ -1124,6 +1190,9 @@ int mk_syscall_init(void) {
         syscall_register(MK_SYS_GETCPU, sys_getcpu) != 0 ||
         syscall_register(MK_SYS_AFFINITY, sys_affinity) != 0 ||
         syscall_register(MK_SYS_CPU_COUNT, sys_cpu_count) != 0 ||
+        syscall_register(MK_SYS_MAP_PHYS, sys_map_phys) != 0 ||
+        syscall_register(MK_SYS_UNMAP_PHYS, sys_unmap_phys) != 0 ||
+        syscall_register(MK_SYS_CACHE_FLUSH, sys_cache_flush) != 0 ||
         syscall_register(MK_SYS_PHYS, sys_phys) != 0 ||
         syscall_register(MK_SYS_EXEC_IMAGE, sys_exec_image) != 0 ||
         syscall_register(MK_SYS_KILL, sys_kill) != 0 ||

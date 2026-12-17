@@ -191,6 +191,10 @@ static int start_image(const unsigned char *elf, unsigned long size,
         return -12;
     }
     process_set_name(pid, name);
+    if (device_pa &&
+        cap_grant_base(pid, OA_CAP_OBJ_DEVICE, 0, 0xFFFFFFFFu) < 0) {
+        serial_puts("[oa] microkernel: device cap failed\n");
+    }
     serial_puts("[oa] microkernel: task ");
     serial_puts(name);
     serial_puts(" pid=");
