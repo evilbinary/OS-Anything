@@ -9,7 +9,7 @@ id: libuser
 role: runtime
 version: 0.1.0
 status: experimental
-description: "用户态 C 库：core + syscall/IPC/direct backend；family 的 build.user_backend 选择实现，应用只 include libuser.h。IPC backend 提供 fs.v1 和 block.v1 客户端，block.v1 按 AssemblyPlan 生成的 per-app device table 分发 direct ops 或 IPC endpoint/device_id。"
+description: "用户态 C 库：core + syscall/IPC/direct backend；family 的 build.user_backend 选择实现，应用只 include libuser.h。IPC backend 提供 fs.v1、block.v1 和 display.v1 客户端，按 AssemblyPlan 生成的 per-app device table 分发 direct ops 或 IPC endpoint/device_id。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -69,6 +69,7 @@ implementations:
       - backend/ipc/src/ipc.c
       - backend/ipc/src/fs.c
       - backend/ipc/src/block.c
+      - backend/ipc/src/display.c
       - backend/ipc/src/service.c
       - backend/ipc/src/generic.c
     description: EL0 IPC backend（microkernel）

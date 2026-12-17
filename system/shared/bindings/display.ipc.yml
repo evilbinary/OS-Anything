@@ -1,0 +1,104 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-17
+#
+# display.v1 IPC binding declaration.
+#
+# Wire source of truth for:
+#   --kind codec     display_ipc_wire.generated.h      (request encoders/decoders)
+#   --kind client    display_ipc_client.generated.h    (IPC client stubs)
+#   --kind dispatch  display_ipc_dispatch.generated.h  (server opcode table)
+#
+# display_info_t is larger than the six IPC words available for scalar result
+# fields, so the info reply packs fb_phys/fb_size into words[5]; display.c
+# decodes that layout with DISPLAY_IPC_INFO_* helpers.  All other operations
+# use the generated scalar client stubs.
+
+apiVersion: osa/v0
+kind: Binding
+id: display.ipc
+interface: display.v1
+binding: ipc
+language: c
+toolchain: c
+endpoint: MK_EP_DISPLAY
+prefix: display_ipc
+dispatch_type: display_ipc_op_t
+dispatch_symbol: g_display_ipc_dispatch
+dispatch_count: DISPLAY_IPC_DISPATCH_COUNT
+include: [mk.h, display_ipc.h]
+policy:
+  wire_header: display_ipc_wire.generated.h
+  transport: display_call
+  invalid: DISPLAY_IPC_INVALID
+operations:
+  - name: open
+    op: DISPLAY_IPC_OP_OPEN
+    handler: op_open
+    args:
+      - { name: name, type: string, word: 0, max: 16 }
+    result: { type: i32, word: 0 }
+    client:
+      name: display_ipc_open
+      params: [name]
+      result: { kind: word, word: 0 }
+
+  - name: close
+    op: DISPLAY_IPC_OP_CLOSE
+    handler: op_close
+    args:
+      - { name: dev, type: i32, word: 0, c_type: int }
+    result: { type: i32, word: 0 }
+    client:
+      name: display_ipc_close
+      params: [dev]
+      result: { kind: status }
+
+  - name: info
+    op: DISPLAY_IPC_OP_INFO
+    handler: op_info
+    args:
+      - { name: dev, type: i32, word: 0, c_type: int }
+    result: { type: i32, word: 0 }
+    client:
+      name: display_ipc_info_status
+      params: [dev]
+      result: { kind: status }
+
+  - name: set_mode
+    op: DISPLAY_IPC_OP_SET_MODE
+    handler: op_set_mode
+    args:
+      - { name: dev, type: i32, word: 0, c_type: int }
+      - { name: width, type: u32, word: 1, c_type: "unsigned int" }
+      - { name: height, type: u32, word: 2, c_type: "unsigned int" }
+      - { name: bpp, type: u32, word: 3, c_type: "unsigned int" }
+    result: { type: i32, word: 0 }
+    client:
+      name: display_ipc_set_mode
+      params: [dev, width, height, bpp]
+      result: { kind: status }
+
+  - name: fill
+    op: DISPLAY_IPC_OP_FILL
+    handler: op_fill
+    args:
+      - { name: dev, type: i32, word: 0, c_type: int }
+      - { name: rgb888, type: u32, word: 1, c_type: "unsigned int" }
+    result: { type: i32, word: 0 }
+    client:
+      name: display_ipc_fill
+      params: [dev, rgb888]
+      result: { kind: status }
+
+  - name: flush
+    op: DISPLAY_IPC_OP_FLUSH
+    handler: op_flush
+    args:
+      - { name: dev, type: i32, word: 0, c_type: int }
+    result: { type: i32, word: 0 }
+    client:
+      name: display_ipc_flush
+      params: [dev]
+      result: { kind: status }

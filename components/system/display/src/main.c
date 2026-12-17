@@ -12,7 +12,9 @@
  */
 
 #include "display.h"
+#include "display_ipc.h"
 #include "mk.h"
+#include "display_ipc_wire.generated.h"
 
 typedef struct {
     char *buf;
@@ -85,14 +87,85 @@ static void display_print_info(const display_info_t *info) {
     mk_console_write(buf, line.len);
 }
 
+static void op_open(mk_msg_t *msg) {
+    char name[DISPLAY_IPC_NAME_MAX];
+    if (display_ipc_decode_open_name(msg, name, sizeof(name)) < 0) {
+        msg->code = DISPLAY_IPC_INVALID;
+        return;
+    }
+    int dev = display_open(name);
+    if (dev < 0) {
+        msg->code = dev;
+        return;
+    }
+    msg->words[0] = (unsigned long)dev;
+    msg->code = 0;
+}
+
+static void op_close(mk_msg_t *msg) {
+    int rc = display_close((int)msg->words[0]);
+    msg->code = rc < 0 ? rc : 0;
+}
+
+static void op_info(mk_msg_t *msg) {
+    display_info_t cur;
+    int dev = (int)msg->words[0];
+    int rc = display_info(dev, &cur);
+    if (rc != 0) {
+        msg->code = rc;
+        return;
+    }
+    msg->words[0] = cur.width;
+    msg->words[1] = cur.height;
+    msg->words[2] = cur.bpp;
+    msg->words[3] = cur.pitch;
+    msg->words[4] = cur.format;
+    msg->words[5] = DISPLAY_IPC_INFO_PACK(cur.fb_phys, cur.fb_size);
+    msg->code = 0;
+}
+
+static void op_set_mode(mk_msg_t *msg) {
+    int rc = display_set_mode((int)msg->words[0],
+                              (unsigned int)msg->words[1],
+                              (unsigned int)msg->words[2],
+                              (unsigned int)msg->words[3]);
+    msg->code = rc < 0 ? rc : 0;
+}
+
+static void op_fill(mk_msg_t *msg) {
+    int rc = display_fill((int)msg->words[0],
+                          (unsigned int)msg->words[1]);
+    msg->code = rc < 0 ? rc : 0;
+}
+
+static void op_flush(mk_msg_t *msg) {
+    int rc = display_flush((int)msg->words[0]);
+    msg->code = rc < 0 ? rc : 0;
+}
+
+typedef struct {
+    unsigned int op;
+    void (*fn)(mk_msg_t *msg);
+} display_ipc_op_t;
+
+#include "display_ipc_dispatch.generated.h"
+
+static void handle_request(mk_msg_t *msg) {
+    msg->code = 0;
+    for (unsigned int i = 0; i < DISPLAY_IPC_DISPATCH_COUNT; i++) {
+        if (g_display_ipc_dispatch[i].op == (unsigned int)msg->label) {
+            g_display_ipc_dispatch[i].fn(msg);
+            return;
+        }
+    }
+    msg->code = DISPLAY_IPC_INVALID;
+}
+
 int main(void) {
-    mk_msg_t msg;
     display_info_t info;
     memset(&info, 0, sizeof(info));
     int dev = display_open(0);
-    int ready = 0;
     if (dev >= 0 && display_info(dev, &info) == 0) {
-        ready = 1;
         display_print_info(&info);
         if (display_fill(dev, 0x002060a0U) == 0 && display_flush(dev) == 0) {
             mk_console_puts("[display] bcm2712 fill ok\n");
@@ -107,40 +180,11 @@ int main(void) {
         mk_console_puts("[display] service register failed\n");
     }
     for (;;) {
+        mk_msg_t msg;
         if (mk_ipc_recv(MK_EP_DISPLAY, &msg) < 0) {
             break;
         }
-        long result = 0;
-        if (msg.label == MK_OP_DISPLAY_INFO) {
-            display_info_t cur;
-            if (ready && dev >= 0 && display_info(dev, &cur) == 0) {
-                msg.words[0] = cur.width;
-                msg.words[1] = cur.height;
-                msg.words[2] = cur.bpp;
-                msg.words[3] = cur.pitch;
-                msg.words[4] = cur.format;
-                msg.words[5] = cur.fb_phys;
-            } else {
-                result = -2;
-            }
-        } else if (msg.label == MK_OP_DISPLAY_FILL) {
-            result = ready ? display_fill(dev, (unsigned int)msg.words[0])
-                           : -2;
-        } else if (msg.label == MK_OP_DISPLAY_FLUSH) {
-            result = ready ? display_flush(dev) : -2;
-        } else if (msg.label == MK_OP_DISPLAY_SET_MODE) {
-            result = ready
-                         ? display_set_mode(dev, (unsigned int)msg.words[0],
-                                            (unsigned int)msg.words[1],
-                                            (unsigned int)msg.words[2])
-                         : -2;
-            if (result == 0) {
-                (void)display_info(dev, &info);
-            }
-        } else {
-            result = -95;
-        }
-        msg.code = result;
+        handle_request(&msg);
         msg.label = MK_OP_REPLY;
         mk_ipc_reply(&msg);
     }

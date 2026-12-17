@@ -45,6 +45,13 @@ Current scope:
   - `components/runtime/libuser/backend/ipc/include/block_ipc_client.generated.h`
   - `cap` argument type maps to `msg->cap`; block.c keeps the stateful
     SHM/attach/retry transport and the generated client covers request words/cap.
+- `display.ipc.yml` is the wire source of truth for `display.v1` IPC:
+  - `components/system/display/src/display_ipc_dispatch.generated.h`
+  - `components/runtime/libuser/backend/ipc/include/display_ipc_wire.generated.h`
+  - `components/runtime/libuser/backend/ipc/include/display_ipc_client.generated.h`
+  - `display.c` keeps the per-process handle table and decodes the packed
+    `display_info_t` reply fields; `display.direct.yml` covers the internal
+    service-to-driver direct binding.
 - Client policy annotations:
   - `transport` — function that performs one IPC call (`fs_call`).
   - `normalize` / `path_size` / `fits` — path normalization and capacity check.

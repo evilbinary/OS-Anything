@@ -100,9 +100,5 @@
 #define MK_OP_CLOCK_SLEEP 2
 #define MK_OP_SHELL_START 1
 #define MK_OP_REPLY 0
-#define MK_OP_DISPLAY_INFO 1
-#define MK_OP_DISPLAY_FILL 2
-#define MK_OP_DISPLAY_FLUSH 3
-#define MK_OP_DISPLAY_SET_MODE 4
 
 #endif
