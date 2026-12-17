@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import shutil
 import tarfile
@@ -21,6 +22,14 @@ from pathlib import Path
 import yaml
 
 from . import spec
+
+DEFAULT_HUB_REPO = "https://github.com/evilbinary/osa-hub.git"
+HUB_REPO_ENV = "OSA_HUB_REPO"
+
+
+def resolve_hub_repo(repo: str | None = None) -> str:
+    value = repo or os.environ.get(HUB_REPO_ENV) or DEFAULT_HUB_REPO
+    return str(value).strip().rstrip("/")
 
 
 def _normalize(name: str) -> str:
@@ -351,6 +360,7 @@ def list_hub(
     return {
         "summary": summary_text(items),
         "hub": str(hub_dir),
+        "repository": resolve_hub_repo(),
         "packages": items,
         "count": len(items),
     }
@@ -410,7 +420,9 @@ def _index_entry(item: dict, check: dict) -> dict:
     return entry
 
 
-def build_index(root: Path, hub_dir: Path | None = None) -> dict:
+def build_index(
+    root: Path, hub_dir: Path | None = None, repo: str | None = None
+) -> dict:
     root = Path(root).resolve()
     hub_dir = Path(hub_dir).resolve() if hub_dir is not None else root / "hub"
     packages = []
@@ -424,6 +436,7 @@ def build_index(root: Path, hub_dir: Path | None = None) -> dict:
     return {
         "schema": 1,
         "generator": "osa-hub-index",
+        "repository": resolve_hub_repo(repo),
         "counts": {
             "total": len(packages),
             "system": len(systems),
@@ -437,10 +450,11 @@ def write_index(
     root: Path,
     output: Path | None = None,
     hub_dir: Path | None = None,
+    repo: str | None = None,
 ) -> dict:
     root = Path(root).resolve()
     hub_dir = Path(hub_dir).resolve() if hub_dir is not None else root / "hub"
-    index = build_index(root, hub_dir=hub_dir)
+    index = build_index(root, hub_dir=hub_dir, repo=repo)
     target = Path(output) if output is not None else hub_dir / "index.json"
     if not target.is_absolute():
         target = (Path.cwd() / target).resolve()
@@ -458,6 +472,7 @@ def write_index(
         ),
         "output": str(target),
         "hub": str(hub_dir),
+        "repository": index["repository"],
         "counts": counts,
         "packages": index["packages"],
     }

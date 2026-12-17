@@ -14,6 +14,7 @@ import tarfile
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from osa import hub, packager
 
@@ -142,9 +143,23 @@ class PackagerTest(unittest.TestCase):
 
             index = hub.build_index(tmp)
             self.assertEqual(index["schema"], 1)
+            self.assertEqual(index["repository"], hub.DEFAULT_HUB_REPO)
             self.assertEqual(
                 index["counts"], {"total": 2, "system": 1, "component": 1}
             )
+            with mock.patch.dict(
+                os.environ, {"OSA_HUB_REPO": "https://example.test/hub.git"}
+            ):
+                from_env = hub.build_index(tmp)
+                self.assertEqual(
+                    from_env["repository"], "https://example.test/hub.git"
+                )
+                explicit = hub.build_index(
+                    tmp, repo="https://example.test/explicit.git"
+                )
+                self.assertEqual(
+                    explicit["repository"], "https://example.test/explicit.git"
+                )
             by_package = {item["package"]: item for item in index["packages"]}
             system = by_package["learning-os-0.1.0-src.tar.gz"]
             self.assertEqual(system["name"], "learning-os")
