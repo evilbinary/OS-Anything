@@ -24,7 +24,7 @@
 #define UART_RTIM (1u << 6)
 #define UART_ICR_ALL 0x7FFu
 
-#if defined(__aarch64__)
+#if defined(__aarch64__) || defined(__ARM_ARCH_7A__)
 #define UART_DSB() __asm__ volatile("dsb sy" ::: "memory")
 #else
 /* ARMv5 has no DSB instruction; CP15 c7,c10,4 drains the write buffer. */
@@ -50,7 +50,7 @@ static int uart_lock_usable(void) {
     __asm__ volatile("mrs %0, sctlr_el1" : "=r"(sctlr));
     return (sctlr & 1UL) != 0 && (sctlr & 4UL) != 0;
 #else
-    /* ARMv7-A bring-up runs single-core polled serial before enabling MMU. */
+    /* ARM32 bring-up runs single-core polled serial before enabling MMU. */
     return 0;
 #endif
 }

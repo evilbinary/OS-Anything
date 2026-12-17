@@ -68,6 +68,20 @@ CFLAGS_ARM = [
     "-O2",
 ]
 
+CFLAGS_ARM_V7A = [
+    "--target=arm-none-eabi",
+    "-march=armv7-a",
+    "-marm",
+    "-mfloat-abi=soft",
+    "-ffreestanding",
+    "-fno-stack-protector",
+    "-fno-builtin",
+    "-fno-pic",
+    "-fno-asynchronous-unwind-tables",
+    "-mno-unaligned-access",
+    "-O2",
+]
+
 CFLAGS_USER = CFLAGS + USER_CFLAGS
 
 EXTRA_BIN = [
@@ -669,6 +683,8 @@ def _write_build_info_header(path: Path, system: dict, platform: dict) -> None:
         "cortex-a35": "Cortex-A35",
         "cortex-a9": "Cortex-A9",
         "cortex-a8": "Cortex-A8",
+        "cortex-a7": "Cortex-A7",
+        "cortex-a15": "Cortex-A15",
         "arm926": "ARM926EJ-S",
         "arm926ej-s": "ARM926EJ-S",
         "arm1176": "ARM1176EJ-S",
@@ -842,7 +858,11 @@ def build(
             "firmware-image currently builds arm64/arm QEMU images only; "
             f"platform {platform.get('id')} is {arch}"
         )
-    cflags = CFLAGS_ARM if arch == "arm" else CFLAGS
+    if arch == "arm":
+        arm_model = str((platform.get("cpu") or {}).get("model") or "").lower()
+        cflags = CFLAGS_ARM_V7A if arm_model.startswith("cortex-a") else CFLAGS_ARM
+    else:
+        cflags = CFLAGS
     user_cflags = cflags + USER_CFLAGS
 
     fingerprint = _build_fingerprint(

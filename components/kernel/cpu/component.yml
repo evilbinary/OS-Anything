@@ -9,7 +9,7 @@ id: cpu
 role: kernel
 version: 0.1.0
 status: experimental
-description: "多架构 CPU 原语：按 platform.arch 选择 arm64 / riscv64 / x86_64 / arm 实现，提供 cpu.v1；arm 使用 ARMv5TE（ARM926）兼容指令。"
+description: "多架构 CPU 原语：按 platform.arch 选择 arm64 / riscv64 / x86_64 / arm 实现，提供 cpu.v1；arm 同时支持 ARMv5TE（ARM926）与 ARMv7-A（Cortex-A7/A9）。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -27,4 +27,4 @@ implementations:
     arm64:
       source: src/arm64/cpu_arm64.c
     arm:
-      source: src/armv5/cpu_armv5.c
+      source: src/arm/cpu_arm.c

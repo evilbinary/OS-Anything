@@ -1,0 +1,35 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-17
+
+apiVersion: osa/v0
+kind: Component
+id: timer-bcm2836
+role: driver
+version: 0.1.0
+status: experimental
+description: "ARMv7-A 通用虚拟定时器（CNTV）+ BCM2836 每核定时器路由 @ 0x40000040，提供 timer 硬件后端和周期性 IRQ 0。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [arm-none-eabi]
+
+provides: []
+requires: [timer.v1, irq.v1, cpu.v1]
+
+protocol: platform
+matches:
+  - "mmio:0x40000040"
+resources:
+  mmio: true
+  irq: 0
+  dma: false
+
+architectures: [arm]
+
+implementations:
+  default:
+    source: src/timer_bcm2836.c
+    description: ARMv7-A CNTV periodic timer routed to IRQ 0

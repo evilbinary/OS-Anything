@@ -4,9 +4,9 @@
  * SPDX-License-Identifier: Apache-2.0
  * Date: 2026-12-17
  *
- * ARMv5TE (ARM926EJ-S) CPU primitives.  ARMv5 has no CPSIE/CPSID, WFI, DMB
- * or DSB instructions, so barriers and wait-for-interrupt use CP15 ops from
- * the ARM926 TRM (the same sequences YiYiYa's duck/arch/armv5 uses).
+ * 32-bit ARM CPU primitives for ARMv5TE (ARM926EJ-S) and ARMv7-A
+ * (Cortex-A7/A9).  ARMv5 has no CPSIE/CPSID, WFI, DMB or DSB instructions,
+ * so those use CP15 ops from the ARM926 TRM; ARMv7-A uses native instructions.
  */
 
 #include "cpu.h"
@@ -28,7 +28,13 @@ void cpu_irq_disable(void) {
 }
 
 unsigned int cpu_id(void) {
+#if defined(__ARM_ARCH_7A__)
+    unsigned int mpidr;
+    __asm__ volatile("mrc p15, 0, %0, c0, c0, 5" : "=r"(mpidr));
+    return mpidr & 0x3u;
+#else
     return 0;
+#endif
 }
 
 unsigned long cpu_flags_save(void) {
@@ -42,9 +48,13 @@ void cpu_flags_restore(unsigned long flags) {
 }
 
 void cpu_wfi(void) {
+#if defined(__ARM_ARCH_7A__)
+    __asm__ volatile("wfi");
+#else
     unsigned long zero = 0;
     /* ARM926EJ-S wait-for-interrupt (CP15 c7, c0, 4). */
     __asm__ volatile("mcr p15, 0, %0, c7, c0, 4" :: "r"(zero) : "memory");
+#endif
 }
 
 void cpu_halt(void) {
@@ -54,15 +64,20 @@ void cpu_halt(void) {
 }
 
 void cpu_barrier(void) {
+#if defined(__ARM_ARCH_7A__)
+    __asm__ volatile("dsb" ::: "memory");
+    __asm__ volatile("isb" ::: "memory");
+#else
     unsigned long zero = 0;
     /* Drain write buffer (DSB) then synchronise instruction stream (ISB). */
     __asm__ volatile("mcr p15, 0, %0, c7, c10, 4" :: "r"(zero) : "memory");
     __asm__ volatile("mcr p15, 0, %0, c7, c5, 4" :: "r"(zero) : "memory");
+#endif
 }
 
 void cpu_icache_invalidate(void) {
     unsigned long zero = 0;
-    /* ARM926 c7,c5,0 invalidates the I-cache without dropping dirty D lines. */
+    /* c7,c5,0 invalidates the I-cache without dropping dirty D lines. */
     __asm__ volatile("mcr p15, 0, %0, c7, c5, 0" :: "r"(zero) : "memory");
     cpu_barrier();
 }
@@ -70,7 +85,12 @@ void cpu_icache_invalidate(void) {
 static unsigned long cpu_cache_line_size(void) {
     unsigned long ctr;
     __asm__ volatile("mrc p15, 0, %0, c0, c0, 1" : "=r"(ctr));
+#if defined(__ARM_ARCH_7A__)
+    /* ARMv7 CTR: DminLine is bits [19:16], log2 of number of words. */
+    return 4UL << ((ctr >> 16) & 0xFUL);
+#else
     return 1UL << ((ctr & 0x3UL) + 3UL);
+#endif
 }
 
 void cpu_cache_clean_range(unsigned long start, unsigned long end) {
@@ -101,9 +121,23 @@ void cpu_counter_user_enable(void) {
 }
 
 unsigned long long cpu_counter_freq(void) {
+#if defined(__ARM_ARCH_7A__)
+    unsigned long freq;
+    __asm__ volatile("mrc p15, 0, %0, c14, c0, 0" : "=r"(freq));
+    return freq;
+#else
     return 1000000ULL;
+#endif
 }
 
 unsigned long long cpu_counter_read(void) {
+#if defined(__ARM_ARCH_7A__)
+    unsigned long lo;
+    unsigned long hi;
+    __asm__ volatile("mrrc p15, 1, %0, %1, c14"
+                     : "=r"(lo), "=r"(hi));
+    return ((unsigned long long)hi << 32) | (unsigned long long)lo;
+#else
     return 0;
+#endif
 }

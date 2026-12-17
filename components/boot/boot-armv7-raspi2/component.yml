@@ -1,0 +1,37 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-17
+
+apiVersion: osa/v0
+kind: Component
+id: boot-armv7-raspi2
+role: boot
+version: 0.1.0
+status: experimental
+description: "QEMU Raspberry Pi 2B（BCM2836，Cortex-A7 ARMv7-A）启动入口：低地址向量表、SVC/IRQ 栈、BSS 清零，提供 PL011 UART0 和 BCM2836 本地定时器信息并跳转通用 baremetal kernel。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu]
+toolchains: [arm-none-eabi]
+
+provides: [boot.armv7-raspi2]
+requires: [kernel.v1]
+
+architectures: [arm]
+entry: elf
+topologies: [combined]
+firmware: qemu
+artifacts: [firmware.elf, firmware.bin]
+
+implementations:
+  default:
+    source: src/startup.S
+    description: QEMU Raspberry Pi 2B ARMv7-A 启动、栈/BSS 初始化和 oa_boot_info
+    kind: armv7-raspi2
+    arm:
+      sources: [src/boot.c]
+      include: [../common/include]
+      linker: linker.ld
+      no_template: true
