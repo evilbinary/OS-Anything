@@ -107,6 +107,20 @@ CFLAGS_X86_64 = [
     "-O2",
 ]
 
+CFLAGS_X86 = [
+    "--target=i386-none-elf",
+    "-march=i686",
+    "-ffreestanding",
+    "-fno-stack-protector",
+    "-fno-builtin",
+    "-fno-pic",
+    "-fno-asynchronous-unwind-tables",
+    "-mno-sse",
+    "-mno-mmx",
+    "-mno-80387",
+    "-O2",
+]
+
 CFLAGS_USER = CFLAGS + USER_CFLAGS
 
 EXTRA_BIN = [
@@ -717,6 +731,8 @@ def _write_build_info_header(path: Path, system: dict, platform: dict) -> None:
         "riscv64": "RV64",
         "x86_64": "x86-64",
         "qemu64": "QEMU64",
+        "x86": "x86",
+        "qemu32": "QEMU32",
     }
     cpu_text = display_names.get(model.lower(), model)
     if cpu.get("cores"):
@@ -882,9 +898,9 @@ def build(
     _report(progress, 0, "准备镜像")
     platform = plan.get("platform") or {}
     arch = platform.get("arch")
-    if arch not in ("arm64", "arm", "riscv64", "x86_64"):
+    if arch not in ("arm64", "arm", "riscv64", "x86", "x86_64"):
         return _error(
-            "firmware-image currently builds arm64/arm/riscv64/x86_64 QEMU images only; "
+            "firmware-image currently builds arm64/arm/riscv64/x86/x86_64 QEMU images only; "
             f"platform {platform.get('id')} is {arch}"
         )
     if arch == "arm":
@@ -894,6 +910,8 @@ def build(
         cflags = CFLAGS_RISCV64
     elif arch == "x86_64":
         cflags = CFLAGS_X86_64
+    elif arch == "x86":
+        cflags = CFLAGS_X86
     else:
         cflags = CFLAGS
     user_cflags = cflags + USER_CFLAGS
@@ -1403,6 +1421,7 @@ def build(
     qemu_name = {
         "arm": "qemu-system-arm",
         "riscv64": "qemu-system-riscv64",
+        "x86": "qemu-system-i386",
         "x86_64": "qemu-system-x86_64",
     }.get(arch, "qemu-system-aarch64")
     qemu = _which(env, qemu_name) or qemu_name

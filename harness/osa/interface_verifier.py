@@ -288,6 +288,7 @@ def _sources_for_component(component_dir: Path, doc: dict) -> list[Path]:
                         "arm64",
                         "riscv64",
                         "x86_64",
+                        "x86",
                         "arm",
                         "user",
                         "runtime",

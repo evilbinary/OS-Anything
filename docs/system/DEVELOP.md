@@ -88,8 +88,9 @@ system/shared/drivers/<interface>.yml   # 硬件驱动接口
 为避免把 ARM 架构族、架构 profile 和具体平台实现混在一起，统一约定：
 
 - 契约 `platform.arch` 和组件 `architectures:` 只使用粗粒度大类：
-  `arm` / `arm64` / `x86_64` / `riscv64`（以 schema 枚举为准）；
-  工具链用实际名称，例如 `arm-none-eabi` / `aarch64-none-elf`。
+  `arm` / `arm64` / `x86` / `x86_64` / `riscv64`（以 schema 枚举为准）；
+  `x86` 表示 32 位 x86（i686），`x86_64` 表示 64 位 x86。
+  工具链用实际名称，例如 `arm-none-eabi` / `aarch64-none-elf` / `x86-64-none-elf`。
 - 组件 id 中 `arm` / `arm64` 开头的表示跨具体 ISA 版本/平台复用的**通用大类**组件，
   例如 `exception-arm64`、`aspace-arm64`、`smp-arm64`；`cpu` 组件的 `arm`
   实现通过编译期宏同时支持 ARMv5TE 与 ARMv7-A。
@@ -102,6 +103,9 @@ system/shared/drivers/<interface>.yml   # 硬件驱动接口
 - 不要用泛称 `armv7` 指代 ARMv7-A：ARMv7-A（Cortex-A7/A9 等应用处理器）写 `armv7a`，
   ARMv7-M（Cortex-M）写 `armv7m`，ARMv5 写 `armv5`。新增 64 位应用处理器组件时，
   跨平台通用组件用 `arm64`，以 ARMv8-A profile 为明确基线的实现用 `armv8a`。
+- x86 组件按位宽区分：32 位使用 `exception-x86` / `mmu-x86` / `boot-x86-qemu`，
+  64 位使用 `exception-x86-64` / `mmu-x86-64` / `boot-x86-64-qemu`；
+  组件 id 仅允许小写字母、数字和 `-`，不要写 `x86_64` 下划线形式。
 
 ---
 

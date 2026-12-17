@@ -14,12 +14,12 @@ author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
 targets: [host, qemu, metal]
-toolchains: [native, arm-none-eabi, aarch64-none-elf, riscv64-none-elf, x86-64-none-elf]
+toolchains: [native, arm-none-eabi, aarch64-none-elf, riscv64-none-elf, x86-64-none-elf, x86-none-elf]
 
 provides: [timer.v1]
 requires: []
 
-architectures: [x86_64, arm, arm64, riscv64]
+architectures: [x86, x86_64, arm, arm64, riscv64]
 
 implementations:
   default:

@@ -14,7 +14,7 @@ author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
 targets: [qemu, metal]
-toolchains: [x86-64-none-elf]
+toolchains: [x86-64-none-elf, x86-none-elf]
 
 provides: []
 requires: [timer.v1, irq.v1, cpu.v1]
@@ -29,7 +29,7 @@ resources:
   irq: 0
   dma: false
 
-architectures: [x86_64]
+architectures: [x86_64, x86]
 
 implementations:
   default:

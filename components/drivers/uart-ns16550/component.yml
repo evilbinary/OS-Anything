@@ -14,7 +14,7 @@ author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
 targets: [qemu, metal]
-toolchains: [riscv64-none-elf, x86-64-none-elf]
+toolchains: [riscv64-none-elf, x86-64-none-elf, x86-none-elf]
 
 provides: [serial.v1]
 requires: []
@@ -29,11 +29,13 @@ resources:
   irq: 10
   dma: false
 
-architectures: [riscv64, x86_64]
+architectures: [riscv64, x86_64, x86]
 
 implementations:
   default:
     source: src/uart_ns16550.c
     description: NS16550A 轮询串口，QEMU riscv virt UART0（MMIO）
     x86_64:
+      source: src/uart_ns16550_x86.c
+    x86:
       source: src/uart_ns16550_x86.c

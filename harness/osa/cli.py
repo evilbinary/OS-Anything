@@ -116,6 +116,7 @@ def doctor_cmd(as_json: bool) -> None:
         check("ya (yymake)", False, _tool("ya", env.get("PATH"))),
         check("cargo", False, _tool("cargo", env.get("PATH"))),
         check("qemu-system-x86_64", False, _tool("qemu-system-x86_64", env.get("PATH"))),
+        check("qemu-system-i386", False, _tool("qemu-system-i386", env.get("PATH"))),
         check("arm-none-eabi-gcc", False, _tool("arm-none-eabi-gcc", env.get("PATH"))),
         check("aarch64-none-elf-gcc", False, _tool("aarch64-none-elf-gcc", env.get("PATH"))),
         check("riscv64-none-elf-gcc", False, _tool("riscv64-none-elf-gcc", env.get("PATH"))),
@@ -280,7 +281,7 @@ def _component_detail(root: Path, component_id: str) -> dict:
         sources = []
         if impl.get("source"):
             sources.append(str(impl["source"]))
-        for arch in ("arm64", "riscv64", "x86_64", "arm"):
+        for arch in ("arm64", "riscv64", "x86_64", "x86", "arm"):
             arch_build = impl.get(arch) or {}
             if arch_build.get("source"):
                 sources.append(f"{arch}:{arch_build['source']}")
@@ -417,7 +418,7 @@ def interfaces_cmd(as_json: bool) -> None:
 )
 @click.option(
     "--arch",
-    type=click.Choice(["x86_64", "arm", "arm64", "riscv64"]),
+    type=click.Choice(["x86", "x86_64", "arm", "arm64", "riscv64"]),
     default=None,
 )
 @click.option("--force", is_flag=True, help="overwrite an existing --emit-platform file")

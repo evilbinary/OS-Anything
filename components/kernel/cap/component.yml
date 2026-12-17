@@ -14,7 +14,7 @@ author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
 targets: [host, qemu, metal]
-toolchains: [native, mainstream, aarch64-none-elf, riscv64-none-elf, arm-none-eabi, x86-64-none-elf]
+toolchains: [native, mainstream, aarch64-none-elf, riscv64-none-elf, arm-none-eabi, x86-64-none-elf, x86-none-elf]
 
 provides: [cap.v1]
 requires: []
@@ -28,7 +28,7 @@ tests:
       - include
     timeout: 30
 
-architectures: [x86_64, arm64, riscv64, arm]
+architectures: [x86_64, x86, arm64, riscv64, arm]
 
 implementations:
   default:

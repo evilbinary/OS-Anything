@@ -99,7 +99,7 @@ properties:
   architectures:
     type: array
     items:
-      enum: [x86_64, arm, arm64, riscv64]
+      enum: [x86, x86_64, arm, arm64, riscv64]
   entry:
     enum: [pe-coff, elf, fit, sbi, mbr]
   topologies:
@@ -141,6 +141,10 @@ properties:
           properties:
             x86_64:
               required: [source]
+        - required: [x86]
+          properties:
+            x86:
+              required: [source]
         - required: [arm]
           properties:
             arm:
@@ -173,6 +177,8 @@ properties:
         riscv64:
           $ref: "#/$defs/implementationBuild"
         x86_64:
+          $ref: "#/$defs/implementationBuild"
+        x86:
           $ref: "#/$defs/implementationBuild"
         arm:
           $ref: "#/$defs/implementationBuild"

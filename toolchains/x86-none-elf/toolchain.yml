@@ -1,0 +1,23 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-17
+
+apiVersion: osa/v0
+kind: Toolchain
+id: x86-none-elf
+version: 0.1.0
+description: "x86（i686）裸机工具链：clang/rust-lld 链接 firmware.elf。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+language: c
+
+build:
+  system: make
+  command: make
+  test: make test
+
+ui:
+  framework: console
+  entry: src/startup.c

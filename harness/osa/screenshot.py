@@ -290,6 +290,8 @@ def _title_suffix(lines: list[str]) -> str:
             board = line.strip()
     if "x86_64" in board or "q35" in platform:
         return "QEMU q35 x86_64"
+    if "x86" in board.lower() or "i440fx" in board or "x86-qemu" in platform:
+        return "QEMU pc x86"
     if "QEMU" in board or "qemu" in platform:
         return "QEMU virt aarch64"
     if "Host" in board or platform.lower().endswith("host"):

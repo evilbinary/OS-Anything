@@ -1,0 +1,37 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-17
+
+apiVersion: osa/v0
+kind: Component
+id: boot-x86-qemu
+role: boot
+version: 0.1.0
+status: experimental
+description: "QEMU pc x86（i686）PVH 启动入口：32 位保护模式入口，安装平坦 GDT、清零 BSS、初始化 COM1 与平台信息并跳转通用 baremetal kernel。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu]
+toolchains: [x86-none-elf]
+
+provides: [boot.x86-qemu]
+requires: [kernel.v1]
+
+architectures: [x86]
+entry: elf
+topologies: [combined]
+firmware: qemu
+artifacts: [firmware.elf, firmware.bin]
+
+implementations:
+  default:
+    source: src/startup.S
+    description: QEMU pc x86 PVH 启动、栈/BSS 初始化和 oa_boot_info
+    kind: x86-qemu
+    x86:
+      sources: [src/boot.c]
+      include: [../common/include]
+      linker: linker.ld
+      no_template: true

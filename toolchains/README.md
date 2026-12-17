@@ -11,8 +11,9 @@
 | `aarch64-none-elf` | C11 | clang + rust-lld | console | ARM64 裸机；`raspi3-qemu` / `raspi5-qemu` 已在 QEMU 验证 |
 | `riscv64-none-elf` | C11 | clang + rust-lld | console | RISC-V 64 裸机；`riscv-virt-qemu` 已在 QEMU virt 验证 |
 | `x86-64-none-elf` | C11 | clang + rust-lld | console | x86-64 裸机；`x86-64-qemu` 已在 QEMU q35 验证 |
+| `x86-none-elf` | C11 | clang + rust-lld | console | x86（i686）裸机；`x86-qemu` 已在 QEMU pc 验证 |
 
-前三个都是正式 preset；后面几个是 ARM/RISC-V/x86-64 方向的实验 preset。区别是组件是否已经提供对应模板：
+前三个都是正式 preset；后面几个是 ARM/RISC-V/x86 方向的实验 preset。区别是组件是否已经提供对应模板：
 
 - `sched` / `paging` 提供 `native` + `mainstream` 的 C 模板；
 - `sched-rust` / `paging-rust` 提供 `rust` 模板；

@@ -45,6 +45,7 @@ profile.platform = qemu-q35
 | `raspi5-qemu` | arm64 | baremetal | `boot-arm64-virt` | PL011 / GICv2 / ARM generic timer / MMC / USB HID（QEMU 无 raspi5 机器模型，用 `-M virt,gic-version=2`） |
 | `rk3568-z96a` | arm64 | U-Boot | `boot-rk3568` | Sunniwell Z96A：UART2 / GICv3 / timer PPI 27 / eMMC SDHCI 可构建；SDIO WiFi / eDP / RK817 驱动待接入 |
 | `x86-64-qemu` | x86_64 | QEMU PVH | `boot-x86-64-qemu` | COM1 NS16550A / 8259A PIC / 8254 PIT（QEMU `-M q35 -kernel` 直接启动最小 baremetal 内核） |
+| `x86-qemu` | x86 | QEMU PVH | `boot-x86-qemu` | COM1 NS16550A / 8259A PIC / 8254 PIT（QEMU `-M pc -cpu qemu32 -kernel` 直接启动 32 位 baremetal 内核） |
 
 ## 驱动匹配
 
