@@ -10,6 +10,7 @@
  */
 
 #include "block_service.h"
+#include "libuser.h"
 #include "mk.h"
 #include "oa_app_config.generated.h"
 
@@ -22,38 +23,11 @@
 
 #define BLOCK_APP_PREFIX "[" OA_APP_NAME "] "
 
-static unsigned long line_text(char *buf, unsigned long pos,
-                               const char *text) {
-    while (*text && pos + 1 < 64) {
-        buf[pos++] = *text++;
-    }
-    buf[pos] = 0;
-    return pos;
-}
-
-static unsigned long line_num(char *buf, unsigned long pos,
-                              unsigned long value) {
-    char tmp[20];
-    int n = 0;
-    if (value == 0) {
-        tmp[n++] = '0';
-    }
-    while (value > 0) {
-        tmp[n++] = (char)('0' + (value % 10));
-        value /= 10;
-    }
-    while (n > 0 && pos + 1 < 64) {
-        buf[pos++] = tmp[--n];
-    }
-    buf[pos] = 0;
-    return pos;
-}
-
 static void log_capacity(unsigned long long capacity) {
     char line[64];
-    unsigned long n = line_text(line, 0, BLOCK_APP_PREFIX "capacity ");
-    n = line_num(line, n, (unsigned long)capacity);
-    line_text(line, n, " sectors\n");
+    oa_snprintf(line, sizeof(line),
+                BLOCK_APP_PREFIX "capacity %lu sectors\n",
+                (unsigned long)capacity);
     mk_console_puts(line);
 }
 

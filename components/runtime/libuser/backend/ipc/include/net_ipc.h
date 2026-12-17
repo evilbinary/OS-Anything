@@ -16,7 +16,8 @@
 #define NET_IPC_VERSION 1UL
 #define NET_IPC_NAME_MAX 16UL
 #define NET_IPC_SHM_SIZE 4096UL
-#define NET_IPC_SHM_VA 0x48700000UL
+/* Keep clear of system/net's RP1 MMIO window at 0x48600000..0x48710000. */
+#define NET_IPC_SHM_VA 0x48720000UL
 #define NET_IPC_INFO_MAX 12U
 #define NET_IPC_STATS_MAX 5U
 

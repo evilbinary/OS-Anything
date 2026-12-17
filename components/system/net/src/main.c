@@ -12,105 +12,41 @@
 
 #include "net.h"
 #include "net_ipc.h"
+#include "libuser.h"
 #include "mk.h"
 #include "net_ipc_wire.generated.h"
-
-typedef struct {
-    char *buf;
-    unsigned long len;
-    unsigned long max;
-} net_line_t;
-
-static void line_putc(net_line_t *line, char c) {
-    if (line->len + 1 < line->max) {
-        line->buf[line->len++] = c;
-    }
-}
-
-static void line_puts(net_line_t *line, const char *text) {
-    while (*text) {
-        line_putc(line, *text++);
-    }
-}
-
-static void line_put_u(net_line_t *line, unsigned long value) {
-    char tmp[20];
-    int n = 0;
-    if (value == 0) {
-        tmp[n++] = '0';
-    }
-    while (value > 0) {
-        tmp[n++] = (char)('0' + (value % 10));
-        value /= 10;
-    }
-    while (n > 0) {
-        line_putc(line, tmp[--n]);
-    }
-}
-
-static void line_put_hex(net_line_t *line, unsigned long value) {
-    static const char hex[] = "0123456789abcdef";
-    char tmp[16];
-    int n = 0;
-    if (value == 0) {
-        line_putc(line, '0');
-        return;
-    }
-    while (value > 0 && n < (int)sizeof(tmp)) {
-        tmp[n++] = hex[value & 0xfU];
-        value >>= 4;
-    }
-    while (n > 0) {
-        line_putc(line, tmp[--n]);
-    }
-}
 
 static void log_hw(int dev) {
     unsigned char mac[6] = {0, 0, 0, 0, 0, 0};
     unsigned int speed = 0;
     unsigned int duplex = 0;
     char buf[192];
-    net_line_t line = {buf, 0, sizeof(buf)};
     (void)net_mac(dev, mac);
     int link = net_link(dev, &speed, &duplex);
-    line_puts(&line, "[net] rp1-gem mac ");
-    for (int i = 0; i < 6; i++) {
-        if (i) {
-            line_putc(&line, ':');
-        }
-        line_put_hex(&line, mac[i]);
-    }
-    line_puts(&line, " link ");
-    line_put_u(&line, link > 0 ? 1U : 0U);
-    line_puts(&line, " speed ");
-    line_put_u(&line, speed);
-    line_puts(&line, " duplex ");
-    line_put_u(&line, duplex);
-    line_putc(&line, '\n');
-    mk_console_write(buf, line.len);
+    oa_snprintf(buf, sizeof(buf),
+                "[net] rp1-gem mac %02x:%02x:%02x:%02x:%02x:%02x "
+                "link %u speed %u duplex %u\n",
+                (unsigned int)mac[0], (unsigned int)mac[1],
+                (unsigned int)mac[2], (unsigned int)mac[3],
+                (unsigned int)mac[4], (unsigned int)mac[5],
+                link > 0 ? 1U : 0U, speed, duplex);
+    mk_console_puts(buf);
 
     unsigned int info[12];
     int count = net_info(dev, info, 12);
     if (count >= 9) {
-        line.len = 0;
-        line_puts(&line, "[net] rp1-gem mid 0x");
-        line_put_hex(&line, info[0]);
-        line_puts(&line, " phy ");
-        line_put_u(&line, info[6]);
-        line_puts(&line, " addr ");
+        char addr[16];
         if (info[6]) {
-            line_put_u(&line, info[4]);
+            oa_snprintf(addr, sizeof(addr), "%u", info[4]);
         } else {
-            line_putc(&line, '-');
+            addr[0] = '-';
+            addr[1] = 0;
         }
-        line_puts(&line, " id 0x");
-        line_put_hex(&line, info[5]);
-        line_puts(&line, " bmsr 0x");
-        line_put_hex(&line, info[7]);
-        line_puts(&line, " stat19 0x");
-        line_put_hex(&line, info[8]);
-        line_putc(&line, '\n');
-        mk_console_write(buf, line.len);
+        oa_snprintf(buf, sizeof(buf),
+                    "[net] rp1-gem mid 0x%x phy %u addr %s id 0x%x "
+                    "bmsr 0x%x stat19 0x%x\n",
+                    info[0], info[6], addr, info[5], info[7], info[8]);
+        mk_console_puts(buf);
     }
     mk_console_puts("[net] rp1-gem online\n");
 }
@@ -204,7 +140,7 @@ static void op_attach(mk_msg_t *msg) {
     session->pid = msg->from;
     session->shm_id = (long)object;
     session->shm_token = msg->cap;
-    session->page = (unsigned char *)va;
+    session->page = (unsigned char *)(unsigned long)va;
     session->va = va;
     msg->code = 0;
 }

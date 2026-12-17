@@ -111,6 +111,8 @@ long oa_ps(char *buf, unsigned long len);
 long oa_poweroff(void);
 void oa_puts(const char *s);
 void oa_put_num(long value);
+int oa_snprintf(char *buf, unsigned long size, const char *fmt, ...)
+    __attribute__((format(printf, 3, 4)));
 long oa_read_line(char *buf, int max);
 int oa_split_line(char *line, char **argv, int max);
 void oa_make_path(char *out, unsigned long size, const char *name);

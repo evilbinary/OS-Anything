@@ -64,6 +64,38 @@ static void test_puts(void) {
     CHECK(strcmp(g_out, "0 123 -45") == 0);
 }
 
+static void test_format(void) {
+    char buf[64];
+    int n = oa_snprintf(buf, sizeof(buf), "%s %u %d %c %%", "ok", 42u, -7, 'z');
+    CHECK(n == 12);
+    CHECK(strcmp(buf, "ok 42 -7 z %") == 0);
+
+    n = oa_snprintf(buf, sizeof(buf), "%02x %X %lu %llu",
+                    (unsigned int)0x0a, (unsigned int)0xbeef,
+                    123456789UL, 0x123456789abcULL);
+    CHECK(strcmp(buf, "0a BEEF 123456789 20015998343868") == 0);
+    CHECK(n == (int)strlen(buf));
+
+    n = oa_snprintf(buf, sizeof(buf), "%5u|%05d|%ld", 7u, -12, -345L);
+    CHECK(strcmp(buf, "    7|-0012|-345") == 0);
+    CHECK(n == (int)strlen(buf));
+
+    n = oa_snprintf(buf, sizeof(buf), "%s %p", (const char *)0, (void *)0);
+    CHECK(strcmp(buf, "(null) 0x0") == 0);
+
+    char small[5];
+    memset(small, 'x', sizeof(small));
+    n = oa_snprintf(small, sizeof(small), "abcdefgh");
+    CHECK(n == 4);
+    CHECK(strcmp(small, "abcd") == 0);
+    CHECK(small[4] == 0);
+
+    small[0] = 'z';
+    n = oa_snprintf(small, 0, "abc");
+    CHECK(n == 0);
+    CHECK(small[0] == 'z');
+}
+
 static void test_split(void) {
     char line[] = "  ls   /tmp  ";
     char *argv[8];
@@ -94,6 +126,7 @@ static void test_path(void) {
 int main(void) {
     test_string();
     test_puts();
+    test_format();
     test_split();
     test_path();
     if (failures) {

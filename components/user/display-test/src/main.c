@@ -12,74 +12,29 @@
  */
 
 #include "display.h"
+#include "libuser.h"
 #include "mk.h"
 
 typedef unsigned char u8;
 typedef unsigned int u32;
 typedef unsigned short u16;
 
-typedef struct {
-    char *buf;
-    unsigned long len;
-    unsigned long max;
-} test_line_t;
-
-static void line_putc(test_line_t *line, char c) {
-    if (line->len + 1 < line->max) {
-        line->buf[line->len++] = c;
-    }
-}
-
-static void line_puts(test_line_t *line, const char *text) {
-    while (*text) {
-        line_putc(line, *text++);
-    }
-}
-
-static void line_put_u(test_line_t *line, unsigned long value) {
-    char tmp[20];
-    int n = 0;
-    if (value == 0) {
-        tmp[n++] = '0';
-    }
-    while (value > 0) {
-        tmp[n++] = (char)('0' + (value % 10));
-        value /= 10;
-    }
-    while (n > 0) {
-        line_putc(line, tmp[--n]);
-    }
-}
-
 static void log_info(const display_info_t *info, unsigned long fb_size) {
     char buf[96];
-    test_line_t line = {buf, 0, sizeof(buf)};
-    line_puts(&line, "[display-test] ");
-    line_put_u(&line, info->width);
-    line_putc(&line, 'x');
-    line_put_u(&line, info->height);
-    line_puts(&line, " bpp ");
-    line_put_u(&line, info->bpp);
-    line_puts(&line, " pitch ");
-    line_put_u(&line, info->pitch);
-    line_puts(&line, " fb ");
-    line_put_u(&line, fb_size);
-    line_putc(&line, '\n');
-    mk_console_write(buf, line.len);
+    oa_snprintf(buf, sizeof(buf),
+                "[display-test] %ux%u bpp %u pitch %u fb %lu\n",
+                info->width, info->height, info->bpp, info->pitch,
+                fb_size);
+    mk_console_puts(buf);
 }
 
 static void log_fps(unsigned long fps, unsigned long frames,
                     unsigned long ticks) {
     char buf[64];
-    test_line_t line = {buf, 0, sizeof(buf)};
-    line_puts(&line, "[display-test] fps ");
-    line_put_u(&line, fps);
-    line_puts(&line, " frames ");
-    line_put_u(&line, frames);
-    line_puts(&line, " ticks ");
-    line_put_u(&line, ticks);
-    line_putc(&line, '\n');
-    mk_console_write(buf, line.len);
+    oa_snprintf(buf, sizeof(buf),
+                "[display-test] fps %lu frames %lu ticks %lu\n", fps, frames,
+                ticks);
+    mk_console_puts(buf);
 }
 
 static u16 color16(u32 rgb888, u32 format) {

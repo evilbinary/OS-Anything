@@ -13,78 +13,18 @@
 
 #include "display.h"
 #include "display_ipc.h"
+#include "libuser.h"
 #include "mk.h"
 #include "display_ipc_wire.generated.h"
 
-typedef struct {
-    char *buf;
-    unsigned long len;
-    unsigned long max;
-} display_line_t;
-
-static void line_putc(display_line_t *line, char c) {
-    if (line->len + 1 < line->max) {
-        line->buf[line->len++] = c;
-    }
-}
-
-static void line_puts(display_line_t *line, const char *text) {
-    while (*text) {
-        line_putc(line, *text++);
-    }
-}
-
-static void line_put_u(display_line_t *line, unsigned long value) {
-    char tmp[20];
-    int n = 0;
-    if (value == 0) {
-        tmp[n++] = '0';
-    }
-    while (value > 0) {
-        tmp[n++] = (char)('0' + (value % 10));
-        value /= 10;
-    }
-    while (n > 0) {
-        line_putc(line, tmp[--n]);
-    }
-}
-
-static void line_put_hex(display_line_t *line, unsigned long value) {
-    static const char hex[] = "0123456789abcdef";
-    char tmp[16];
-    int n = 0;
-    if (value == 0) {
-        line_putc(line, '0');
-        return;
-    }
-    while (value > 0 && n < (int)sizeof(tmp)) {
-        tmp[n++] = hex[value & 0xfU];
-        value >>= 4;
-    }
-    while (n > 0) {
-        line_putc(line, tmp[--n]);
-    }
-}
-
 static void display_print_info(const display_info_t *info) {
     char buf[160];
-    display_line_t line = {buf, 0, sizeof(buf)};
-    line_puts(&line, "[display] bcm2712 hdmi0 ");
-    line_put_u(&line, info->width);
-    line_putc(&line, 'x');
-    line_put_u(&line, info->height);
-    line_puts(&line, " bpp ");
-    line_put_u(&line, info->bpp);
-    line_puts(&line, " pitch ");
-    line_put_u(&line, info->pitch);
-    line_puts(&line, " fmt ");
-    line_put_u(&line, info->format);
-    line_puts(&line, " fb 0x");
-    line_put_hex(&line, info->fb_phys);
-    line_puts(&line, " size 0x");
-    line_put_hex(&line, info->fb_size);
-    line_putc(&line, '\n');
-    mk_console_write(buf, line.len);
+    oa_snprintf(buf, sizeof(buf),
+                "[display] bcm2712 hdmi0 %ux%u bpp %u pitch %u fmt %u "
+                "fb 0x%x size 0x%x\n",
+                info->width, info->height, info->bpp, info->pitch,
+                info->format, info->fb_phys, info->fb_size);
+    mk_console_puts(buf);
 }
 
 static void op_open(mk_msg_t *msg) {

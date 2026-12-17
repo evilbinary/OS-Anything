@@ -9,6 +9,7 @@
  */
 
 #include "libuser.h"
+#include <stdarg.h>
 
 unsigned long oa_strlen(const char *s) {
     unsigned long n = 0;
@@ -35,24 +36,8 @@ void oa_puts(const char *s) {
 
 void oa_put_num(long value) {
     char buf[24];
-    int i = 0;
-    if (value < 0) {
-        buf[i++] = '-';
-        value = -value;
-    }
-    char tmp[20];
-    int n = 0;
-    if (value == 0) {
-        tmp[n++] = '0';
-    }
-    while (value > 0) {
-        tmp[n++] = (char)('0' + (value % 10));
-        value /= 10;
-    }
-    while (n > 0) {
-        buf[i++] = tmp[--n];
-    }
-    oa_write(1, buf, (unsigned long)i);
+    int n = oa_snprintf(buf, sizeof(buf), "%ld", value);
+    oa_write(1, buf, (unsigned long)n);
 }
 
 int oa_split_line(char *line, char **argv, int max) {
@@ -80,6 +65,167 @@ int oa_split_line(char *line, char **argv, int max) {
         argv[argc] = 0;
     }
     return argc;
+}
+
+typedef struct {
+    char *buf;
+    unsigned long cap;
+    unsigned long len;
+} oa_fmt_buf_t;
+
+static void oa_fmt_putc(oa_fmt_buf_t *out, char c) {
+    if (out->len < out->cap) {
+        out->buf[out->len] = c;
+    }
+    out->len++;
+}
+
+static void oa_fmt_puts(oa_fmt_buf_t *out, const char *text) {
+    if (!text) {
+        text = "(null)";
+    }
+    while (*text) {
+        oa_fmt_putc(out, *text++);
+    }
+}
+
+static void oa_fmt_number(oa_fmt_buf_t *out, unsigned long long value,
+                          unsigned int base, int upper, int negative,
+                          int width, char pad) {
+    char tmp[32];
+    int n = 0;
+    unsigned long long v = value;
+    if (upper) {
+        static const char hex[] = "0123456789ABCDEF";
+        if (v == 0) {
+            tmp[n++] = '0';
+        }
+        while (v > 0 && n < (int)sizeof(tmp)) {
+            tmp[n++] = hex[v % base];
+            v /= base;
+        }
+    } else {
+        static const char hex[] = "0123456789abcdef";
+        if (v == 0) {
+            tmp[n++] = '0';
+        }
+        while (v > 0 && n < (int)sizeof(tmp)) {
+            tmp[n++] = hex[v % base];
+            v /= base;
+        }
+    }
+    int total = n + (negative ? 1 : 0);
+    int padding = width > total ? width - total : 0;
+    if (pad == '0' && negative) {
+        oa_fmt_putc(out, '-');
+    }
+    if (pad == ' ') {
+        for (int i = 0; i < padding; i++) {
+            oa_fmt_putc(out, ' ');
+        }
+    }
+    if (pad == '0') {
+        for (int i = 0; i < padding; i++) {
+            oa_fmt_putc(out, '0');
+        }
+    } else if (negative) {
+        oa_fmt_putc(out, '-');
+    }
+    while (n > 0) {
+        oa_fmt_putc(out, tmp[--n]);
+    }
+}
+
+int oa_snprintf(char *buf, unsigned long size, const char *fmt, ...) {
+    oa_fmt_buf_t out = {buf, size > 0 ? size - 1 : 0, 0};
+    va_list args;
+    va_start(args, fmt);
+    if (!fmt) {
+        fmt = "";
+    }
+    while (*fmt) {
+        if (*fmt != '%') {
+            oa_fmt_putc(&out, *fmt++);
+            continue;
+        }
+        fmt++;
+        char pad = ' ';
+        if (*fmt == '0') {
+            pad = '0';
+            fmt++;
+        }
+        int width = 0;
+        while (*fmt >= '0' && *fmt <= '9') {
+            width = width * 10 + (*fmt - '0');
+            fmt++;
+        }
+        int long_count = 0;
+        while (*fmt == 'l') {
+            long_count++;
+            fmt++;
+        }
+        char spec = *fmt ? *fmt++ : 0;
+        if (spec == '%') {
+            oa_fmt_putc(&out, '%');
+        } else if (spec == 'c') {
+            oa_fmt_putc(&out, (char)va_arg(args, int));
+        } else if (spec == 's') {
+            const char *text = va_arg(args, const char *);
+            if (!text) {
+                text = "(null)";
+            }
+            unsigned long len = oa_strlen(text);
+            unsigned long padn =
+                width > 0 && (unsigned long)width > len
+                    ? (unsigned long)width - len
+                    : 0;
+            for (unsigned long i = 0; i < padn; i++) {
+                oa_fmt_putc(&out, ' ');
+            }
+            oa_fmt_puts(&out, text);
+        } else if (spec == 'd' || spec == 'i') {
+            long long value;
+            if (long_count >= 2) {
+                value = va_arg(args, long long);
+            } else if (long_count == 1) {
+                value = va_arg(args, long);
+            } else {
+                value = va_arg(args, int);
+            }
+            int negative = value < 0;
+            unsigned long long mag =
+                negative ? (unsigned long long)(-(value + 1)) + 1ULL
+                         : (unsigned long long)value;
+            oa_fmt_number(&out, mag, 10, 0, negative, width, pad);
+        } else if (spec == 'u' || spec == 'x' || spec == 'X') {
+            unsigned long long value;
+            if (long_count >= 2) {
+                value = va_arg(args, unsigned long long);
+            } else if (long_count == 1) {
+                value = va_arg(args, unsigned long);
+            } else {
+                value = va_arg(args, unsigned int);
+            }
+            unsigned int base = spec == 'u' ? 10U : 16U;
+            oa_fmt_number(&out, value, base, spec == 'X', 0, width, pad);
+        } else if (spec == 'p') {
+            unsigned long value = (unsigned long)va_arg(args, void *);
+            oa_fmt_puts(&out, "0x");
+            oa_fmt_number(&out, value, 16, 0, 0, 0, ' ');
+        } else {
+            oa_fmt_putc(&out, '%');
+            if (spec) {
+                oa_fmt_putc(&out, spec);
+            }
+        }
+    }
+    va_end(args);
+    if (size > 0) {
+        unsigned long end = out.len < out.cap ? out.len : out.cap;
+        buf[end] = 0;
+        return (int)end;
+    }
+    return 0;
 }
 
 void oa_make_path(char *out, unsigned long size, const char *name) {

@@ -9,102 +9,36 @@
  * over rp1-gem and polls for received Ethernet frames.
  */
 
+#include "libuser.h"
 #include "mk.h"
 #include "net.h"
 
-typedef struct {
-    char *buf;
-    unsigned long len;
-    unsigned long max;
-} test_line_t;
-
-static void line_putc(test_line_t *line, char c) {
-    if (line->len + 1 < line->max) {
-        line->buf[line->len++] = c;
-    }
-}
-
-static void line_puts(test_line_t *line, const char *text) {
-    while (*text) {
-        line_putc(line, *text++);
-    }
-}
-
-static void line_put_u(test_line_t *line, unsigned long value) {
-    char tmp[20];
-    int n = 0;
-    if (value == 0) {
-        tmp[n++] = '0';
-    }
-    while (value > 0) {
-        tmp[n++] = (char)('0' + (value % 10));
-        value /= 10;
-    }
-    while (n > 0) {
-        line_putc(line, tmp[--n]);
-    }
-}
-
-static void line_put_hex(net_line_t *line, unsigned long value) {
-    static const char hex[] = "0123456789abcdef";
-    char tmp[16];
-    int n = 0;
-    if (value == 0) {
-        line_putc(line, '0');
-        return;
-    }
-    while (value > 0 && n < (int)sizeof(tmp)) {
-        tmp[n++] = hex[value & 0xfU];
-        value >>= 4;
-    }
-    while (n > 0) {
-        line_putc(line, tmp[--n]);
-    }
-}
-
 static void log_mac(const unsigned char mac[6]) {
     char buf[64];
-    test_line_t line = {buf, 0, sizeof(buf)};
-    line_puts(&line, "[net-test] mac ");
-    for (int i = 0; i < 6; i++) {
-        if (i) {
-            line_putc(&line, ':');
-        }
-        line_put_hex(&line, mac[i]);
-    }
-    line_putc(&line, '\n');
-    mk_console_write(buf, line.len);
+    oa_snprintf(buf, sizeof(buf),
+                "[net-test] mac %02x:%02x:%02x:%02x:%02x:%02x\n",
+                (unsigned int)mac[0], (unsigned int)mac[1],
+                (unsigned int)mac[2], (unsigned int)mac[3],
+                (unsigned int)mac[4], (unsigned int)mac[5]);
+    mk_console_puts(buf);
 }
 
 static void log_link(int link, unsigned int speed, unsigned int duplex) {
     char buf[64];
-    test_line_t line = {buf, 0, sizeof(buf)};
-    line_puts(&line, "[net-test] link ");
-    line_puts(&line, link > 0 ? "up" : "down");
     if (link > 0) {
-        line_puts(&line, " speed ");
-        line_put_u(&line, speed);
-        line_puts(&line, " duplex ");
-        line_put_u(&line, duplex);
+        oa_snprintf(buf, sizeof(buf),
+                    "[net-test] link up speed %u duplex %u\n", speed, duplex);
+    } else {
+        oa_snprintf(buf, sizeof(buf), "[net-test] link down\n");
     }
-    line_putc(&line, '\n');
-    mk_console_write(buf, line.len);
+    mk_console_puts(buf);
 }
 
 static void log_counts(const char *prefix, unsigned int a, unsigned int b,
                        unsigned int c) {
     char buf[80];
-    test_line_t line = {buf, 0, sizeof(buf)};
-    line_puts(&line, "[net-test] ");
-    line_puts(&line, prefix);
-    line_putc(&line, ' ');
-    line_put_u(&line, a);
-    line_putc(&line, ' ');
-    line_put_u(&line, b);
-    line_putc(&line, ' ');
-    line_put_u(&line, c);
-    line_putc(&line, '\n');
-    mk_console_write(buf, line.len);
+    oa_snprintf(buf, sizeof(buf), "[net-test] %s %u %u %u\n", prefix, a, b, c);
+    mk_console_puts(buf);
 }
 
 static void build_test_frame(unsigned char *frame, unsigned int len,
@@ -214,9 +148,10 @@ int main(void) {
         }
         mk_clock_rpc(MK_OP_CLOCK_SLEEP, 10);
     }
-    mk_console_puts("[net-test] rx frames ");
-    mk_print_u(rx_count);
-    mk_console_puts("\n");
+    char rx_line[48];
+    oa_snprintf(rx_line, sizeof(rx_line), "[net-test] rx frames %u\n",
+                rx_count);
+    mk_console_puts(rx_line);
 
     if (net_stats(dev, stats, 5) >= 5) {
         log_counts("stats", stats[0], stats[2], stats[4]);
