@@ -11,6 +11,7 @@
 - 组装系统：把多个 seed + family 拼成一个 OS
 - 从产品生成系统：用户只给产品名/型号时，按 `examples/07-product-to-os/README.md` 调研硬件、映射平台、生成 profile 并验证
 - 从 DTS/DTB 生成系统：用 `osa dts <file>` 提取硬件清单，再按 `examples/08-dts-to-os/README.md` 映射 platform 和后续 profile
+- 开发驱动：按接口 → binding → EL0 驱动 → libuser 客户端 → EL0 服务 → profile → 验证的顺序新增硬件驱动，见 `docs/system/DRIVER.md`
 - 打包与分发：把 system/profile 或 component 打成可复现源码包，写入 `hub/`（osa-hub 子仓库），生成静态搜索页索引并支持本地安装
 - 解释：通过后解释为什么，失败时指出概念缺口
 
@@ -23,6 +24,7 @@
 | “把调度和分页拼成一个 OS” | `osa compose <profile> --build` |
 | “给我生成 XX 电子产品的 OS” | 先读 `examples/07-product-to-os/README.md`，再按产品→platform→profile→verify 的流程生成 |
 | “根据这个 dts/dtb 生成 OS” | `osa dts <file> --json`，再按 `examples/08-dts-to-os/README.md` 映射 platform、标出驱动缺口 |
+| “加一个驱动 / 让这个硬件跑起来” | 读 `docs/system/DRIVER.md`，按接口、binding、EL0 驱动、libuser 客户端、服务、profile 的顺序落地并验证 |
 | “一条命令构建并跑通这个系统” | `osa run --system <profile>` |
 | “构建后交互式跑 image 系统” | `osa run --system <profile> --interactive` |
 | “构建真机 metal 镜像” | `osa run --system rk3568-z96a`，产物在 `out/.../metal/image/firmware.bin`；按 profile README 用 U-Boot `loady`/`go` 验证 |
@@ -65,6 +67,18 @@
 - 平台/板级专用驱动直接使用设备或平台名，例如 `uart-pl011`、`bcm2836-intc`、`timer-bcm2836`。
 - 不要用 `armv7` 泛指 ARMv7-A：应用处理器写 `armv7a`，微控制器（Cortex-M）写 `armv7m`。
 - x86 组件按位宽区分：32 位用 `exception-x86` / `mmu-x86` / `boot-x86-qemu`，64 位用 `exception-x86-64` / `mmu-x86-64` / `boot-x86-64-qemu`。
+
+## 驱动开发
+
+新增硬件驱动先读 [docs/system/DRIVER.md](docs/system/DRIVER.md)。最小闭环：
+
+1. 定义接口 `system/shared/drivers/<iface>.v1.yml`，并在 `family.yml` 的 `interfaces` 声明插槽。
+2. 写 `system/shared/bindings/<iface>.ipc.yml`，用 `osa.bindings` 生成 wire/client/dispatch 与已提交的生成头。
+3. 写 EL0 驱动（`components/drivers/<id>`，`role: driver`，`user.source`，`OA_*_OPS_ONLY` 保护）、libuser 客户端（`components/runtime/libuser/backend/ipc/src/<iface>.c`）、EL0 服务（`components/system/<svc>`，`mk_service_register` + endpoint）。
+4. profile 增加驱动实例（同 domain → direct）和服务 app（endpoint/startup），`platform.yml` 加 dt 匹配。
+5. 用 `osa validate`、`osa verify-interface`、`harness/tests/test_bindings.py`、`osa build --system ...` 验证；真机上传内核前校验 md5。
+
+关键约束：能用 EL0 就不改内核；驱动只暴露接口，不暴露 binding；额外设备页用 `mk_map_device`，mailbox/DMA 用 `mk_phys` + 收发前后 `mk_cache_flush`；周期任务用 `mk_sleep_ticks`，不要忙等。
 
 ## 工作循环
 

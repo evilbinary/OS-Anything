@@ -315,6 +315,7 @@ osa compare out/learning-os/0.1.0/host/sim out/learning-os-rust/0.1.0/host/sim \
 - [同类项目对照](docs/RELATED.md)
 - [内核设计（microkernel family）](docs/system/KERNEL.md)
 - [硬件适配（microkernel family）](docs/system/HARDWARE.md)
+- [驱动开发 skill（microkernel）](docs/system/DRIVER.md)
 - [Agent 协议（in-OS）](docs/system/PROTOCOL.md)
 - [旧版设计归档](docs/archive/)
 
