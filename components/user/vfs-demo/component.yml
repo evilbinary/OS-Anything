@@ -24,6 +24,7 @@ architectures: [arm64, x86_64]
 compatibility:
   families: unikernel
   domain: process
+  isa: x86_64
 
 implementations:
   default:

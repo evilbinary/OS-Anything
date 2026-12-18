@@ -34,6 +34,7 @@ architectures: [x86_64, x86]
 compatibility:
   families: baremetal
   domain: kernel
+  isa: [i686, x86_64]
 
 implementations:
   default:

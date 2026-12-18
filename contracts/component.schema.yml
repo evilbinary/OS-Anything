@@ -125,6 +125,16 @@ properties:
             items:
               type: string
               pattern: '^(kernel|process|host|remote|\*|re:.+)$'
+      isa:
+        description: 适用的 ISA 基线（如 armv5 / armv7a / armv8a / rv64gc / i686 / x86_64），单个或列表；"*" 表示通用，"re:<pattern>" 表示正则。
+        oneOf:
+          - type: string
+            pattern: '^(\*|[a-z0-9][a-z0-9._-]*|re:.+)$'
+          - type: array
+            minItems: 1
+            items:
+              type: string
+              pattern: '^(\*|[a-z0-9][a-z0-9._-]*|re:.+)$'
   entry:
     enum: [pe-coff, elf, fit, sbi, mbr]
   topologies:

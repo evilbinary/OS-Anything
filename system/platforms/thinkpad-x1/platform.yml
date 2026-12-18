@@ -16,6 +16,7 @@ boot: boot-uefi
 acpi: true
 dtb: false
 cpu:
+  isa: x86_64
   smp: true
 memory:
   default: 16GiB

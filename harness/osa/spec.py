@@ -116,10 +116,11 @@ def normalize_compatibility(doc: dict) -> dict:
     """
     compat = doc.get("compatibility") if isinstance(doc, dict) else None
     if not isinstance(compat, dict):
-        return {"families": [], "domain": []}
+        return {"families": [], "domain": [], "isa": []}
     return {
         "families": _string_list(compat.get("families")),
         "domain": _string_list(compat.get("domain")),
+        "isa": _string_list(compat.get("isa")),
     }
 
 

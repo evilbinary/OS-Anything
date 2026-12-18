@@ -35,6 +35,7 @@ resources:
 compatibility:
   families: microkernel
   domain: process
+  isa: armv8a
 
 implementations:
   default:

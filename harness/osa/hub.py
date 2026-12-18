@@ -351,6 +351,7 @@ def _match_query(item: dict, query: str) -> bool:
     if isinstance(compatibility, dict):
         fields.extend(compatibility.get("families") or [])
         fields.extend(compatibility.get("domain") or [])
+        fields.extend(compatibility.get("isa") or [])
     return any(needle in str(value).lower() for value in fields if value)
 
 
@@ -486,7 +487,7 @@ def _index_entry(item: dict, check: dict) -> dict:
                 "provides": item.get("provides") or [],
                 "requires": item.get("requires") or [],
                 "compatibility": item.get("compatibility")
-                or {"families": [], "domain": []},
+                or {"families": [], "domain": [], "isa": []},
                 "install_command": f"osa install {component}@{version}"
                 if version
                 else f"osa install {component}",
@@ -728,6 +729,8 @@ def _info_text(item: dict) -> str:
             f"{', '.join((item.get('compatibility') or {}).get('families') or [])}",
             f"compatibility.domain: "
             f"{', '.join((item.get('compatibility') or {}).get('domain') or [])}",
+            f"compatibility.isa: "
+            f"{', '.join((item.get('compatibility') or {}).get('isa') or [])}",
             f"component_path: {item.get('component_path', '')}",
         ])
     checksum_file = Path(str(item.get("path")) + ".sha256")

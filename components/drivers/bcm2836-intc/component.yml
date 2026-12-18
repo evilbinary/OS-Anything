@@ -33,6 +33,7 @@ architectures: [arm, arm64]
 compatibility:
   families: baremetal
   domain: kernel
+  isa: [armv7a, armv8a]
 
 implementations:
   default:

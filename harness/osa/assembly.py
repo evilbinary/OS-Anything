@@ -571,6 +571,8 @@ def resolve(
     )
     family_id = str(family.get("id") or "")
     platform_arch = str((platform or {}).get("arch") or "")
+    platform_cpu = (platform or {}).get("cpu") or {}
+    platform_isa = str(platform_cpu.get("isa") or "")
     toolchain_language = (toolchain or {}).get("language")
 
     instances: dict[str, dict] = {}
@@ -651,6 +653,18 @@ def resolve(
             raise AssemblyError(
                 f"component {component_id} does not support domain {domain_kind} "
                 f"(supports: {', '.join(compat_domains)})"
+            )
+        compat_isa = compatibility["isa"]
+        try:
+            isa_match = spec.compatibility_matches(compat_isa, platform_isa)
+        except ValueError as exc:
+            raise AssemblyError(
+                f"component {component_id} compatibility.isa: {exc}"
+            ) from exc
+        if compat_isa and platform_isa and not isa_match:
+            raise AssemblyError(
+                f"component {component_id} does not support isa {platform_isa} "
+                f"(supports: {', '.join(compat_isa)})"
             )
 
         provides = [str(item) for item in component.get("provides") or []]

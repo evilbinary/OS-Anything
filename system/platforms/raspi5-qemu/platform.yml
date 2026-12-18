@@ -23,6 +23,7 @@ board:
   firmware: QEMU
 cpu:
   model: cortex-a76
+  isa: armv8a
   cores: 2
   clock: virtual
   smp: true

@@ -23,6 +23,7 @@ board:
   firmware: QEMU
 cpu:
   model: cortex-a35
+  isa: armv8a
   cores: 4
   clock: 1.5GHz
 memory:

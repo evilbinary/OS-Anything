@@ -32,6 +32,7 @@ architectures: [arm64]
 compatibility:
   families: [baremetal, microkernel]
   domain: kernel
+  isa: armv8a
 
 implementations:
   default:

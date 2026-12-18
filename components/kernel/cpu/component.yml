@@ -24,6 +24,7 @@ architectures: [arm64, riscv64, x86_64, x86, arm]
 compatibility:
   families: [baremetal, microkernel]
   domain: kernel
+  isa: [armv5, armv7a, armv8a, rv64gc, i686, x86_64]
 
 implementations:
   default:

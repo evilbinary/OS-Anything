@@ -59,7 +59,7 @@
 ## 架构与组件命名约定
 
 - 契约 `arch` / 组件 `architectures:` 使用粗粒度大类：`arm`、`arm64`、`x86`、`x86_64`、`riscv64`；`x86` 为 32 位 x86（i686），`x86_64` 为 64 位 x86。
-- 组件用 `compatibility.families`（适用 OS family，如 `microkernel`）和 `compatibility.domain`（`kernel` / `process` / `host` / `remote`）声明适用范围；两个字段都支持单值或列表，通用写 `"*"`，正则写 `"re:<pattern>"`（YAML 中含 `*` 等正则字符时需加引号）。
+- 组件用 `compatibility.families`（适用 OS family，如 `microkernel`）、`compatibility.domain`（`kernel` / `process` / `host` / `remote`）和 `compatibility.isa`（规范 ISA 基线，如 `armv5` / `armv7a` / `armv8a` / `rv64gc` / `i686` / `x86_64`）声明适用范围；字段都支持单值或列表，通用写 `"*"`，正则写 `"re:<pattern>"`（YAML 中含 `*` 等正则字符时需加引号）。
 - 组件 id 以 `arm` / `arm64` 开头：跨具体 ISA 版本/平台复用的**通用大类**组件，例如 `exception-arm64`、`aspace-arm64`。
 - 组件 id 以 `armv5` / `armv7a` / `armv8a` 开头：具体架构版本 / profile 基线实现，例如 `mmu-armv5`、`mmu-armv7a`、`mmu-armv8a`、`boot-armv7a-raspi2`、`boot-armv8a-raspi3`。
 - 平台/板级专用驱动直接使用设备或平台名，例如 `uart-pl011`、`bcm2836-intc`、`timer-bcm2836`。

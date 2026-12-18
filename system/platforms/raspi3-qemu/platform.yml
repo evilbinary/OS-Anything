@@ -25,7 +25,7 @@ cpu:
   model: cortex-a53
   cores: 4
   clock: virtual
-  isa: armv8-a
+  isa: armv8a
   smp: true
 memory:
   default: 1GiB

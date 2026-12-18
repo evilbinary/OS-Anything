@@ -23,6 +23,7 @@ board:
   firmware: QEMU
 cpu:
   model: arm926
+  isa: armv5
   cores: 1
   clock: virtual
   smp: false

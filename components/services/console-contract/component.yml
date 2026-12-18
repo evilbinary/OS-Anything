@@ -23,6 +23,7 @@ requires: []
 compatibility:
   families: baremetal
   domain: kernel
+  isa: armv7m
 
 implementations:
   default:

@@ -24,6 +24,7 @@ architectures: [arm]
 compatibility:
   families: baremetal
   domain: kernel
+  isa: armv5
 
 implementations:
   default:

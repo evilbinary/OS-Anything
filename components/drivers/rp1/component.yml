@@ -35,6 +35,7 @@ resources:
 compatibility:
   families: microkernel
   domain: kernel
+  isa: armv8a
 
 implementations:
   default:

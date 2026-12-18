@@ -54,6 +54,9 @@ class CompatibilityTest(unittest.TestCase):
                 "families": ["re:^bare.*$", "microkernel"],
                 "domain": ["re:^host$", "kernel"],
             },
+            {"isa": "armv7a"},
+            {"isa": ["armv5", "armv7a"]},
+            {"isa": ["re:^armv", "*"]},
         ]
         for compatibility in cases:
             with self.subTest(compatibility=compatibility):
@@ -68,6 +71,8 @@ class CompatibilityTest(unittest.TestCase):
             {"families": ""},
             {"families": ["Bad Family"]},
             {"families": "re:"},
+            {"isa": "Bad ISA"},
+            {"isa": ["armv7a", ""]},
         ):
             with self.subTest(compatibility=compatibility):
                 with self.assertRaises(RuntimeError):
@@ -78,9 +83,19 @@ class CompatibilityTest(unittest.TestCase):
     def test_normalize_compatibility(self) -> None:
         self.assertEqual(
             spec.normalize_compatibility(
-                {"compatibility": {"families": "microkernel", "domain": "process"}}
+                {
+                    "compatibility": {
+                        "families": "microkernel",
+                        "domain": "process",
+                        "isa": "armv7a",
+                    }
+                }
             ),
-            {"families": ["microkernel"], "domain": ["process"]},
+            {
+                "families": ["microkernel"],
+                "domain": ["process"],
+                "isa": ["armv7a"],
+            },
         )
         self.assertEqual(
             spec.normalize_compatibility(
@@ -88,17 +103,19 @@ class CompatibilityTest(unittest.TestCase):
                     "compatibility": {
                         "families": ["baremetal", "microkernel"],
                         "domain": ["kernel", "process"],
+                        "isa": ["armv5", "armv7a"],
                     }
                 }
             ),
             {
                 "families": ["baremetal", "microkernel"],
                 "domain": ["kernel", "process"],
+                "isa": ["armv5", "armv7a"],
             },
         )
         self.assertEqual(
             spec.normalize_compatibility({}),
-            {"families": [], "domain": []},
+            {"families": [], "domain": [], "isa": []},
         )
         self.assertTrue(spec.compatibility_matches([], "kernel"))
         self.assertTrue(spec.compatibility_matches(["*"], "process"))
@@ -165,6 +182,16 @@ class CompatibilityTest(unittest.TestCase):
                 else "[" + ", ".join(scalar(item) for item in domain) + "]"
             )
         )
+        if "isa" in compatibility:
+            isa = compatibility.get("isa")
+            lines.append(
+                "  isa: "
+                + (
+                    scalar(isa)
+                    if isinstance(isa, str)
+                    else "[" + ", ".join(scalar(item) for item in isa) + "]"
+                )
+            )
         lines += [
             "implementations:",
             "  default:",
@@ -256,6 +283,55 @@ class CompatibilityTest(unittest.TestCase):
         ):
             assembly.resolve(tmp, self._system(), {"id": "microkernel"})
 
+    def test_resolve_enforces_isa(self) -> None:
+        tmp = self._project(
+            {
+                "families": "microkernel",
+                "domain": "process",
+                "isa": "armv7a",
+            },
+            architectures=["arm"],
+        )
+        family = {"id": "microkernel"}
+        with self.assertRaisesRegex(
+            assembly.AssemblyError, "does not support isa armv5"
+        ):
+            assembly.resolve(
+                tmp,
+                self._system(),
+                family,
+                platform={"arch": "arm", "cpu": {"isa": "armv5"}},
+            )
+        plan = assembly.resolve(
+            tmp,
+            self._system(),
+            family,
+            platform={"arch": "arm", "cpu": {"isa": "armv7a"}},
+        )
+        self.assertEqual(plan["instances"]["demo"]["component_id"], "demo")
+        # Missing platform cpu.isa skips ISA matching during migration.
+        plan = assembly.resolve(
+            tmp, self._system(), family, platform={"arch": "arm"}
+        )
+        self.assertEqual(plan["instances"]["demo"]["component_id"], "demo")
+
+    def test_resolve_supports_isa_patterns(self) -> None:
+        tmp = self._project(
+            {
+                "families": "microkernel",
+                "domain": "process",
+                "isa": ["re:^armv7"],
+            },
+            architectures=["arm"],
+        )
+        plan = assembly.resolve(
+            tmp,
+            self._system(),
+            {"id": "microkernel"},
+            platform={"arch": "arm", "cpu": {"isa": "armv7a"}},
+        )
+        self.assertEqual(plan["instances"]["demo"]["component_id"], "demo")
+
     def test_resolve_enforces_architecture(self) -> None:
         tmp = self._project(
             {"families": "microkernel", "domain": "process"},
@@ -290,7 +366,11 @@ class CompatibilityTest(unittest.TestCase):
             )
             self.assertEqual(
                 entry["compatibility"],
-                {"families": ["microkernel"], "domain": ["process"]},
+                {
+                    "families": ["microkernel"],
+                    "domain": ["process"],
+                    "isa": ["armv8a"],
+                },
             )
 
 

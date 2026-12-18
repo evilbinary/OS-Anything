@@ -33,6 +33,7 @@ architectures: [riscv64]
 compatibility:
   families: baremetal
   domain: kernel
+  isa: rv64gc
 
 implementations:
   default:

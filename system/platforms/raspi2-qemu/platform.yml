@@ -23,6 +23,7 @@ board:
   firmware: QEMU
 cpu:
   model: cortex-a7
+  isa: armv7a
   cores: 4
   clock: virtual
   smp: true

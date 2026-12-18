@@ -32,6 +32,7 @@ tests:
 compatibility:
   families: [baremetal, microkernel, sim, unikernel]
   domain: [kernel, host]
+  isa: [armv8a, x86_64]
 
 implementations:
   baseline:

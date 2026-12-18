@@ -169,7 +169,7 @@ requires: [mk.syscall.v1] # 我依赖哪些接口
 
 ### 3.4 适用范围（compatibility）
 
-组件可以用 `compatibility` 声明适用的 OS family 和运行域；
+组件可以用 `compatibility` 声明适用的 OS family、运行域和 ISA 基线；
 每个字段都支持单个值或列表，通用写法为 `"*"`（YAML 中星号需加引号），
 `re:<pattern>` 表示按正则匹配，省略字段也表示不限制：
 
@@ -177,23 +177,29 @@ requires: [mk.syscall.v1] # 我依赖哪些接口
 compatibility:
   families: microkernel                 # 或 [baremetal, microkernel]
   domain: process                       # 或 [kernel, process]
+  isa: armv7a                           # 或 [armv5, armv7a]
 
-# 通用（不限 family / domain）
+# 通用（不限 family / domain / isa）
 compatibility:
   families: "*"
   domain: "*"
+  isa: "*"
 
 # 正则（re.search 语义）
 compatibility:
   families: "re:^micro.*$"
   domain: "re:^(kernel|process)$"
+  isa: "re:^armv"
 ```
 
 - `families`：`system/families/<id>/family.yml` 的 id。
 - `domain`：`assembly.domains.<name>.kind`，取值
   `kernel` / `process` / `host` / `remote`。
-- compose 会校验 `platform.arch ∈ architectures`、family 与
-  instance 所在 domain；不匹配时报 `OA_CONFLICT`。
+- `isa`：规范 ISA 基线，如 `armv5`、`armv7a`、`armv7m`、`armv8a`、
+  `rv64gc`、`i686`、`x86_64`；平台在 `platform.yml` 的 `cpu.isa` 声明。
+- compose 会校验 `platform.arch ∈ architectures`、family、
+  instance 所在 domain，以及 `compatibility.isa` 与 `platform.cpu.isa`
+  的匹配（任一侧未声明时跳过）；不匹配时报 `OA_CONFLICT`。
 
 ### 3.5 Binding 规范
 
@@ -303,6 +309,7 @@ architectures: [arm64]
 compatibility:
   families: microkernel
   domain: process
+  isa: armv8a
 
 implementations:
   default:

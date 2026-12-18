@@ -16,6 +16,7 @@ boot: boot-opensbi
 acpi: false
 dtb: true
 cpu:
+  isa: rv64gc
   smp: true
 memory:
   default: 8GiB

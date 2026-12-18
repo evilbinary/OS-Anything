@@ -17,6 +17,7 @@ acpi: false
 dtb: false
 cpu:
   model: cortex-m4
+  isa: armv7m
   clock: 168MHz
 memory:
   flash: 1MiB

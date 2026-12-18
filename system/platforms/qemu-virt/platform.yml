@@ -16,6 +16,7 @@ boot: boot-uefi
 acpi: false
 dtb: true
 cpu:
+  isa: armv8a
   smp: true
 memory:
   default: 4GiB
