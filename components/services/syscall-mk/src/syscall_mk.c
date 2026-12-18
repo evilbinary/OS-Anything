@@ -20,6 +20,7 @@
 #include "process.h"
 #include "serial.h"
 #include "smp.h"
+#include "stdio.h"
 #include "string.h"
 #include "syscall.h"
 #include "task_factory.h"
@@ -376,119 +377,22 @@ void *mk_exit_current(int code) {
     return next_frame;
 }
 
-static int append_str(char *buf, int pos, int max, const char *text) {
-    while (*text && pos < max) {
-        buf[pos++] = *text++;
-    }
-    return pos;
-}
-
-static int append_num(char *buf, int pos, int max, unsigned long value) {
-    char tmp[20];
-    int n = 0;
-    if (value == 0) {
-        tmp[n++] = '0';
-    }
-    while (value > 0) {
-        tmp[n++] = (char)('0' + (value % 10));
-        value /= 10;
-    }
-    while (n > 0 && pos < max) {
-        buf[pos++] = tmp[--n];
-    }
-    return pos;
-}
-
-static int append_pad(char *buf, int pos, int max, const char *text, int width) {
-    int written = 0;
-    while (*text && written < width && pos < max) {
-        buf[pos++] = *text++;
-        written++;
-    }
-    while (written < width && pos < max) {
-        buf[pos++] = ' ';
-        written++;
-    }
-    return pos;
-}
-
-static int append_int_pad(char *buf, int pos, int max, long value, int width) {
-    char tmp[24];
-    char digits[20];
-    int n = 0;
-    int d = 0;
-    if (value < 0) {
-        tmp[n++] = '-';
-        value = -value;
-    }
-    unsigned long mag = (unsigned long)value;
-    if (mag == 0) {
-        digits[d++] = '0';
-    }
-    while (mag > 0) {
-        digits[d++] = (char)('0' + (mag % 10));
-        mag /= 10;
-    }
-    while (d > 0 && n < (int)sizeof(tmp)) {
-        tmp[n++] = digits[--d];
-    }
-    int written = 0;
-    for (int i = 0; i < n && pos < max; i++) {
-        buf[pos++] = tmp[i];
-        written++;
-    }
-    while (written < width && pos < max) {
-        buf[pos++] = ' ';
-        written++;
-    }
-    return pos;
-}
-
-static int append_mem_pad(char *buf, int pos, int max, unsigned long bytes,
-                          int width) {
-    char tmp[24];
-    int n = 0;
+static void format_mem(char *buf, unsigned long size, unsigned long bytes) {
     if (bytes >= 1024UL * 1024UL) {
         unsigned long long mb10 =
             ((unsigned long long)bytes * 10ULL + 512ULL * 1024ULL) /
             (1024ULL * 1024ULL);
         unsigned long whole = (unsigned long)(mb10 / 10ULL);
         unsigned int frac = (unsigned int)(mb10 % 10ULL);
-        char digits[20];
-        int d = 0;
-        if (whole == 0) {
-            digits[d++] = '0';
-        }
-        while (whole > 0) {
-            digits[d++] = (char)('0' + (whole % 10UL));
-            whole /= 10UL;
-        }
-        while (d > 0 && n < (int)sizeof(tmp) - 4) {
-            tmp[n++] = digits[--d];
-        }
         if (frac != 0) {
-            tmp[n++] = '.';
-            tmp[n++] = (char)('0' + frac);
+            snprintf(buf, (size_t)size, "%lu.%uM", whole, frac);
+        } else {
+            snprintf(buf, (size_t)size, "%luM", whole);
         }
-        tmp[n++] = 'M';
     } else {
         unsigned long kb = (bytes + 1023UL) / 1024UL;
-        char digits[20];
-        int d = 0;
-        if (kb == 0) {
-            digits[d++] = '0';
-        }
-        while (kb > 0) {
-            digits[d++] = (char)('0' + (kb % 10UL));
-            kb /= 10UL;
-        }
-        while (d > 0 && n < (int)sizeof(tmp) - 2) {
-            tmp[n++] = digits[--d];
-        }
-        tmp[n++] = 'K';
+        snprintf(buf, (size_t)size, "%luK", kb);
     }
-    tmp[n] = 0;
-    return append_pad(buf, pos, max, tmp, width);
 }
 
 static const char *process_state_name(int state) {
@@ -519,15 +423,15 @@ static long sys_task_info(long ptr, long len, long a2, long a3, long a4,
     }
     char out[2048];
     int max = (int)sizeof(out);
-    int pos = 0;
-    pos = append_pad(out, pos, max, "PID", 5);
-    pos = append_pad(out, pos, max, "PPID", 5);
-    pos = append_pad(out, pos, max, "NAME", 10);
-    pos = append_pad(out, pos, max, "STATE", 10);
-    pos = append_pad(out, pos, max, "CPU", 4);
-    pos = append_pad(out, pos, max, "LEVEL", 6);
-    pos = append_pad(out, pos, max, "MEM", 8);
-    pos = append_str(out, pos, max, "EXIT  CPU%\n");
+    int pos = snprintf(out, (size_t)max,
+                       "PID  PPID NAME      STATE     CPU LEVEL MEM     "
+                       "EXIT  CPU%%\n");
+    if (pos < 0) {
+        pos = 0;
+    }
+    if (pos >= max) {
+        pos = max - 1;
+    }
     unsigned long long now_ticks = timer_ticks();
     for (oa_pid_t pid = process_first(); pid > 0; pid = process_next(pid)) {
         oa_process_info_t info;
@@ -538,8 +442,6 @@ static long sys_task_info(long ptr, long len, long a2, long a3, long a4,
         if (cpu < 0) {
             cpu = 0;
         }
-        pos = append_int_pad(out, pos, max, (long)pid, 5);
-        pos = append_int_pad(out, pos, max, (long)info.parent, 5);
         char name[10];
         const char *src = info.name[0] ? info.name : "?";
         int name_len = 0;
@@ -548,14 +450,6 @@ static long sys_task_info(long ptr, long len, long a2, long a3, long a4,
             name_len++;
         }
         name[name_len] = 0;
-        pos = append_pad(out, pos, max, name, 10);
-        pos = append_pad(out, pos, max, process_state_name(info.state), 10);
-        pos = append_int_pad(out, pos, max, (long)cpu, 4);
-        pos = append_pad(out, pos, max,
-                         info.level == OA_PROCESS_LEVEL_USER ? "user" : "kernel",
-                         6);
-        pos = append_mem_pad(out, pos, max, info.mem_bytes, 8);
-        pos = append_int_pad(out, pos, max, (long)info.exit_code, 0);
         unsigned long long pct = 0;
         unsigned long long elapsed =
             now_ticks > info.start_ticks ? now_ticks - info.start_ticks : 0;
@@ -565,9 +459,31 @@ static long sys_task_info(long ptr, long len, long a2, long a3, long a4,
                 pct = 100ULL;
             }
         }
-        pos = append_str(out, pos, max, "  ");
-        pos = append_int_pad(out, pos, max, (long)pct, 3);
-        pos = append_str(out, pos, max, "%\n");
+        char mem[24];
+        format_mem(mem, sizeof(mem), info.mem_bytes);
+        char line[160];
+        int n = sprintf(line,
+                        "%-5ld%-5ld%-10s%-10s%-4d%-6s%-8s%-4ld  %3llu%%\n",
+                        (long)pid, (long)info.parent, name,
+                        process_state_name(info.state), cpu,
+                        info.level == OA_PROCESS_LEVEL_USER ? "user"
+                                                            : "kernel",
+                        mem, (long)info.exit_code, pct);
+        if (n <= 0) {
+            continue;
+        }
+        if (n > (int)sizeof(line) - 1) {
+            n = (int)sizeof(line) - 1;
+        }
+        int room = max - 1 - pos;
+        if (room <= 0) {
+            break;
+        }
+        if (n > room) {
+            n = room;
+        }
+        memcpy(out + pos, line, (unsigned long)n);
+        pos += n;
     }
     if (pos > len) {
         pos = (int)len;
