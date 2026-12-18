@@ -14,17 +14,17 @@ author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
 targets: [qemu, metal]
-toolchains: [aarch64-none-elf, riscv64-none-elf, arm-none-eabi, x86-64-none-elf, x86-none-elf]
+toolchains: [aarch64-none-elf, riscv64-none-elf, riscv32-esp-elf, xtensa-esp32-elf, arm-none-eabi, x86-64-none-elf, x86-none-elf]
 
 provides: [cpu.v1]
 requires: []
 
-architectures: [arm64, riscv64, x86_64, x86, arm]
+architectures: [arm64, riscv64, riscv32, xtensa, x86_64, x86, arm]
 
 compatibility:
   families: [baremetal, microkernel]
   domain: kernel
-  isa: [armv5, armv7a, armv8a, rv64gc, i686, x86_64]
+  isa: [armv5, armv7a, armv8a, rv64gc, rv32imc, esp32, i686, x86_64]
 
 implementations:
   default:
@@ -35,6 +35,10 @@ implementations:
       source: src/arm/cpu_arm.c
     riscv64:
       source: src/riscv64/cpu_riscv64.c
+    riscv32:
+      source: src/riscv32/cpu_riscv32.c
+    xtensa:
+      source: src/xtensa/cpu_xtensa.c
     x86_64:
       source: src/x86_64/cpu_x86_64.c
     x86:

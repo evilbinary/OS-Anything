@@ -14,7 +14,7 @@ author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
 targets: [qemu, metal]
-toolchains: [native, arm-none-eabi, aarch64-none-elf, riscv64-none-elf]
+toolchains: [native, arm-none-eabi, aarch64-none-elf, riscv64-none-elf, riscv32-esp-elf, xtensa-esp32-elf]
 
 provides: [runtime.c.v1]
 requires: []

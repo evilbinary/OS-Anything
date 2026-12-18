@@ -281,7 +281,7 @@ def _component_detail(root: Path, component_id: str) -> dict:
         sources = []
         if impl.get("source"):
             sources.append(str(impl["source"]))
-        for arch in ("arm64", "riscv64", "x86_64", "x86", "arm"):
+        for arch in ("arm64", "riscv64", "riscv32", "xtensa", "x86_64", "x86", "arm"):
             arch_build = impl.get(arch) or {}
             if arch_build.get("source"):
                 sources.append(f"{arch}:{arch_build['source']}")
@@ -418,7 +418,7 @@ def interfaces_cmd(as_json: bool) -> None:
 )
 @click.option(
     "--arch",
-    type=click.Choice(["x86", "x86_64", "arm", "arm64", "riscv64"]),
+    type=click.Choice(["x86", "x86_64", "arm", "arm64", "riscv32", "riscv64", "xtensa"]),
     default=None,
 )
 @click.option("--force", is_flag=True, help="overwrite an existing --emit-platform file")

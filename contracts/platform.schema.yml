@@ -42,7 +42,7 @@ properties:
     type: string
     pattern: ^\d+\.\d+\.\d+$
   arch:
-    enum: [x86, x86_64, arm, arm64, riscv64]
+    enum: [x86, x86_64, arm, arm64, riscv32, riscv64, xtensa]
   firmware:
     enum: [uefi, bios, uboot, opensbi, qemu, baremetal]
   boot:

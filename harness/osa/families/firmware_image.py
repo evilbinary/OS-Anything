@@ -122,6 +122,32 @@ CFLAGS_X86 = [
     "-O2",
 ]
 
+# Espressif GCC cross toolchains (ESP32 Xtensa / ESP32-C3 RV32IMC).
+CFLAGS_XTENSA = [
+    "-mabi=call0",
+    "-mlongcalls",
+    "-mtext-section-literals",
+    "-ffreestanding",
+    "-fno-stack-protector",
+    "-fno-builtin",
+    "-fno-pic",
+    "-fno-asynchronous-unwind-tables",
+    "-O2",
+]
+
+CFLAGS_RISCV32 = [
+    "-march=rv32imc_zicsr_zifencei",
+    "-mabi=ilp32",
+    "-mcmodel=medany",
+    "-msmall-data-limit=0",
+    "-ffreestanding",
+    "-fno-stack-protector",
+    "-fno-builtin",
+    "-fno-pic",
+    "-fno-asynchronous-unwind-tables",
+    "-O2",
+]
+
 CFLAGS_USER = CFLAGS + USER_CFLAGS
 
 EXTRA_BIN = [
@@ -130,6 +156,55 @@ EXTRA_BIN = [
     Path(r"E:\soft\msys2\mingw64\bin"),
     Path(r"C:\msys64\mingw64\bin"),
 ]
+
+_ESPRESSIF_BIN_CACHE: list[Path] | None = None
+
+
+def _espressif_bin_dirs() -> list[Path]:
+    """Discover Espressif IDF toolchain/QEMU bin directories."""
+    global _ESPRESSIF_BIN_CACHE
+    if _ESPRESSIF_BIN_CACHE is not None:
+        return _ESPRESSIF_BIN_CACHE
+    roots: list[Path] = []
+    env_root = os.environ.get("IDF_TOOLS_PATH")
+    if env_root:
+        roots.append(Path(env_root) / "tools")
+        roots.append(Path(env_root))
+    base = Path(r"D:\soft\.espressif")
+    roots.append(base / "tools")
+    roots.append(base)
+    if base.is_dir():
+        for nested in sorted(base.glob("*/tools")) + sorted(base.glob("*/*/tools")):
+            roots.append(nested)
+    roots.append(Path.home() / ".espressif" / "tools")
+    seen: set[Path] = set()
+    dirs: list[Path] = []
+    for root in roots:
+        if not root.is_dir():
+            continue
+        try:
+            candidates = (
+                list(root.glob("*/*/*/bin"))
+                + list(root.glob("*/*/bin"))
+                + list(root.glob("tools/*/*/*/bin"))
+                + list(root.glob("tools/*/*/bin"))
+            )
+        except OSError:
+            candidates = []
+        for candidate in sorted(candidates):
+            resolved = candidate.resolve()
+            if resolved in seen or not candidate.is_dir():
+                continue
+            seen.add(resolved)
+            dirs.append(candidate)
+    _ESPRESSIF_BIN_CACHE = dirs
+    return dirs
+
+
+def _tool_search_dirs() -> list[Path]:
+    dirs = list(EXTRA_BIN)
+    dirs.extend(_espressif_bin_dirs())
+    return dirs
 
 
 def _split_ref(ref: str) -> str:
@@ -140,15 +215,46 @@ def _symbol_name(text: str) -> str:
     return "".join(ch if ch.isalnum() else "_" for ch in text)
 
 
-def _which(env: dict, name: str) -> str | None:
+def _which(env: dict, name: str, dirs: list[Path] | None = None) -> str | None:
+    if dirs is not None:
+        for directory in dirs:
+            for candidate in (directory / name, directory / f"{name}.exe"):
+                if candidate.is_file():
+                    return str(candidate)
+        return shutil.which(name, path=env.get("PATH", ""))
     found = shutil.which(name, path=env.get("PATH", ""))
     if found:
         return found
-    for directory in EXTRA_BIN:
+    for directory in _tool_search_dirs():
         for candidate in (directory / name, directory / f"{name}.exe"):
             if candidate.is_file():
                 return str(candidate)
     return None
+
+
+def _find_cross_gcc(env: dict, arch: str) -> str | None:
+    names = {
+        "xtensa": ("xtensa-esp32-elf-gcc", "xtensa-esp-elf-gcc"),
+        "riscv32": ("riscv32-esp-elf-gcc", "riscv32-esp32c3-elf-gcc"),
+    }.get(arch, ())
+    for name in names:
+        found = _which(env, name, _espressif_bin_dirs())
+        if found:
+            return found
+    for name in names:
+        found = _which(env, name)
+        if found:
+            return found
+    return None
+
+
+def _gcc_prefix(compiler: str) -> str:
+    name = Path(compiler).name
+    if name.lower().endswith(".exe"):
+        name = name[:-4]
+    if name.endswith("gcc"):
+        return name[:-3]
+    return name + "-"
 
 
 def _find_rust_lld(env: dict) -> str | None:
@@ -169,6 +275,7 @@ def _find_rust_lld(env: dict) -> str | None:
 def _add_bin_paths(env: dict) -> dict:
     env = dict(env)
     parts = [str(p) for p in EXTRA_BIN if p.is_dir()]
+    parts.extend(str(p) for p in _espressif_bin_dirs())
     parts.append(env.get("PATH", ""))
     env["PATH"] = os.pathsep.join(parts)
     return env
@@ -807,21 +914,56 @@ def _disk_args(run_cfg: dict, prefix: str) -> str:
     return " ".join(args)
 
 
-def _write_run_scripts(image_dir: Path, qemu: str, run_cfg: dict) -> str:
+def _write_run_scripts(image_dir: Path, qemu: str, run_cfg: dict,
+                       arch: str | None = None) -> str:
     machine = run_cfg.get("machine", "virt")
-    cpu = run_cfg.get("cpu", "cortex-a53")
-    memory = run_cfg.get("memory", "1G")
+    cpu = run_cfg.get("cpu")
+    memory = run_cfg.get("memory")
     kernel = run_cfg.get("kernel", "firmware.elf")
     serial = run_cfg.get("serial", "stdio")
     # mon:stdio keeps QEMU's Ctrl-A escape (Ctrl-A x to quit) available for
     # interactive sessions; automated verification does not send Ctrl-A.
     serial_arg = "mon:stdio" if serial == "stdio" else serial
     display = run_cfg.get("display", "none")
-    extra = " ".join(run_cfg.get("extra_args") or [])
+    extra_list = [str(item) for item in (run_cfg.get("extra_args") or [])]
+    extra = " ".join(extra_list)
     sh_disks = _disk_args(run_cfg, "$DIR/")
     cmd_disks = _disk_args(run_cfg, "%~dp0")
-
     qemu_s = qemu.replace("\\", "/")
+
+    def common(prefix_kernel: str, disks: str) -> str:
+        args = [f"-M {machine}"]
+        use_cpu = cpu
+        if use_cpu is None and arch not in ("xtensa", "riscv32"):
+            use_cpu = "cortex-a53"
+        if use_cpu:
+            args.append(f"-cpu {use_cpu}")
+        use_memory = memory
+        if use_memory is None and arch not in ("xtensa", "riscv32"):
+            use_memory = "1G"
+        if use_memory:
+            args.append(f"-m {use_memory}")
+        args.append(f"-kernel {prefix_kernel}")
+        if disks:
+            args.append(disks)
+        if arch in ("xtensa", "riscv32"):
+            if arch == "riscv32" and not any(
+                str(item).startswith("-icount") for item in extra_list
+            ):
+                args.append("-icount 3")
+            if extra:
+                args.append(extra)
+            args.append("-nographic")
+        else:
+            args.append(f"-serial {serial_arg}")
+            args.append(f"-display {display}")
+            args.append("-no-reboot")
+            if extra:
+                args.append(extra)
+        return " ".join(item for item in args if item)
+
+    sh_args = common(f'"$DIR/{kernel}"', sh_disks)
+    cmd_args = common(f'"%~dp0{kernel}"', cmd_disks)
     sh = image_dir / "run-qemu.sh"
     sh.write_text(
         "#!/usr/bin/env sh\n"
@@ -829,25 +971,16 @@ def _write_run_scripts(image_dir: Path, qemu: str, run_cfg: dict) -> str:
         'if command -v cygpath >/dev/null 2>&1; then\n'
         '  DIR="$(cygpath -w "$DIR")"\n'
         "fi\n"
-        f'exec "{qemu_s}" -M {machine} -cpu {cpu} -m {memory} \\\n'
-        f'  -kernel "$DIR/{kernel}" \\\n'
-        f"  {sh_disks} -serial {serial_arg} -display {display} -no-reboot"
-        + (f" {extra}" if extra else "")
-        + "\n",
+        f'exec "{qemu_s}" {sh_args}\n',
         encoding="utf-8",
     )
     cmd = image_dir / "run-qemu.cmd"
     cmd.write_text(
         "@echo off\r\n"
-        f'"{qemu}" -M {machine} -cpu {cpu} -m {memory} '
-        f'-kernel "%~dp0{kernel}" '
-        f"{cmd_disks} -serial {serial_arg} -display {display} -no-reboot"
-        + (f" {extra}" if extra else "")
-        + "\r\n",
+        f'"{qemu}" {cmd_args}\r\n',
         encoding="utf-8",
     )
     return "run-qemu.cmd" if os.name == "nt" else "run-qemu.sh"
-
 
 FINGERPRINT_SUFFIXES = {
     ".c", ".h", ".S", ".s", ".ld", ".rs", ".toml", ".yml", ".yaml", ".py",
@@ -912,16 +1045,24 @@ def build(
     _report(progress, 0, "准备镜像")
     platform = plan.get("platform") or {}
     arch = platform.get("arch")
-    if arch not in ("arm64", "arm", "riscv64", "x86", "x86_64"):
+    if arch not in (
+        "arm64", "arm", "riscv64", "riscv32", "xtensa", "x86", "x86_64"
+    ):
         return _error(
-            "firmware-image currently builds arm64/arm/riscv64/x86/x86_64 QEMU images only; "
+            "firmware-image currently builds arm64/arm/riscv32/riscv64/"
+            "xtensa/x86/x86_64 QEMU images only; "
             f"platform {platform.get('id')} is {arch}"
         )
+    gcc_mode = arch in ("xtensa", "riscv32")
     if arch == "arm":
         arm_model = str((platform.get("cpu") or {}).get("model") or "").lower()
         cflags = CFLAGS_ARM_V7A if arm_model.startswith("cortex-a") else CFLAGS_ARM
     elif arch == "riscv64":
         cflags = CFLAGS_RISCV64
+    elif arch == "riscv32":
+        cflags = CFLAGS_RISCV32
+    elif arch == "xtensa":
+        cflags = CFLAGS_XTENSA
     elif arch == "x86_64":
         cflags = CFLAGS_X86_64
     elif arch == "x86":
@@ -1146,13 +1287,33 @@ def build(
     clang = _which(env, "clang")
     lld = _which(env, "ld.lld")
     rust_lld = _find_rust_lld(env)
-    objcopy = (
-        _which(env, "llvm-objcopy")
-        or _which(env, "aarch64-none-elf-objcopy")
-        or _which(env, "arm-none-eabi-objcopy")
-        or _which(env, "objcopy")
-    )
-    if not clang or (not rust_lld and not lld):
+    gcc = None
+    if gcc_mode:
+        gcc = _find_cross_gcc(env, arch)
+        if not gcc:
+            return _error(
+                f"Espressif GCC toolchain not found for arch={arch}; "
+                "install xtensa-esp-elf / riscv32-esp-elf under "
+                r"D:\soft\.espressif or add it to PATH"
+            )
+    compiler = gcc if gcc_mode else clang
+    objcopy = None
+    if gcc_mode:
+        prefix = _gcc_prefix(gcc)
+        objcopy = _which(env, f"{prefix}objcopy")
+    if not objcopy:
+        objcopy = (
+            _which(env, "llvm-objcopy")
+            or _which(env, "aarch64-none-elf-objcopy")
+            or _which(env, "arm-none-eabi-objcopy")
+            or _which(env, "objcopy")
+        )
+    if gcc_mode:
+        if not compiler or not objcopy:
+            return _error(
+                f"Espressif GCC/binutils not found for arch={arch}"
+            )
+    elif not clang or (not rust_lld and not lld):
         return _error(
             "clang + an ELF-capable lld not found; install LLVM and rust-lld"
         )
@@ -1259,7 +1420,7 @@ def build(
         for lib_source_index, lib_src in enumerate(lib_sources):
             suffix = "" if len(lib_sources) == 1 else f"-{lib_source_index}"
             lib_obj = build_dir / f"libuser-{lib_id}{suffix}.o"
-            command = [clang, *user_gc_cflags, *info_flags]
+            command = [compiler, *user_gc_cflags, *info_flags]
             for include in _unique(lib_includes + user_includes):
                 command += ["-I", str(include)]
             command += ["-c", str(lib_src), "-o", str(lib_obj)]
@@ -1328,7 +1489,7 @@ def build(
         if not crt0_src.is_file():
             return _error(f"user crt0 not found: {crt0_src}")
         crt0_obj = build_dir / "user-crt0.o"
-        command = [clang, *user_gc_cflags, *info_flags, "-c", str(crt0_src),
+        command = [compiler, *user_gc_cflags, *info_flags, "-c", str(crt0_src),
                    "-o", str(crt0_obj)]
         proc = subprocess.run(command, cwd=out_dir, capture_output=True, text=True, env=env)
         log.append("$ " + " ".join(command))
@@ -1356,7 +1517,7 @@ def build(
 
             suffix = "" if len(app_sources) == 1 else f"-{source_index}"
             user_obj = build_dir / f"user-{name}{suffix}.o"
-            command = [clang, *user_gc_cflags, *USER_CFLAGS, *info_flags]
+            command = [compiler, *user_gc_cflags, *USER_CFLAGS, *info_flags]
             for include in app_includes:
                 command += ["-I", str(include)]
             command += ["-c", str(user_src), "-o", str(user_obj)]
@@ -1372,7 +1533,7 @@ def build(
 
         for cfg_index, cfg_source in enumerate(app_generated.get("sources") or []):
             cfg_obj = build_dir / f"user-{name}-config-{cfg_index}.o"
-            command = [clang, *user_gc_cflags, *USER_CFLAGS, *info_flags]
+            command = [compiler, *user_gc_cflags, *USER_CFLAGS, *info_flags]
             for include in app_includes:
                 command += ["-I", str(include)]
             command += ["-c", str(cfg_source), "-o", str(cfg_obj)]
@@ -1390,11 +1551,14 @@ def build(
             user_objs.append(cfg_obj)
 
         user_elf = build_dir / f"user-{name}.elf"
-        if rust_lld:
+        if gcc_mode:
+            user_link = [compiler, *cflags, "-nostdlib", "-Wl,--gc-sections"]
+        elif rust_lld:
             user_link = [rust_lld, "-flavor", "gnu"]
         else:
             user_link = [lld]
-        user_link += ["--gc-sections", "--strip-all"]
+        if not gcc_mode:
+            user_link += ["--gc-sections", "--strip-all"]
         if user_ld_path is not None:
             user_link += ["-T", str(user_ld_path)]
         else:
@@ -1440,7 +1604,7 @@ def build(
             source_cflags = [
                 flag for flag in cflags if flag != "-mgeneral-regs-only"
             ]
-        command = [clang, *source_cflags, *info_flags]
+        command = [compiler, *source_cflags, *info_flags]
         for include in includes:
             command += ["-I", str(include)]
         command += ["-c", str(source), "-o", str(obj)]
@@ -1453,7 +1617,20 @@ def build(
         objects.append(obj)
 
     _report(progress, 92, "链接内核")
-    if rust_lld:
+    if gcc_mode:
+        link_command = [
+            compiler,
+            *cflags,
+            "-nostdlib",
+            "-Wl,--gc-sections",
+            "-T",
+            str(linker),
+            "-o",
+            str(elf),
+            *[str(o) for o in objects],
+            "-lgcc",
+        ]
+    elif rust_lld:
         link_command = [
             rust_lld,
             "-flavor",
@@ -1489,10 +1666,19 @@ def build(
     qemu_name = {
         "arm": "qemu-system-arm",
         "riscv64": "qemu-system-riscv64",
+        "riscv32": "qemu-system-riscv32",
+        "xtensa": "qemu-system-xtensa",
         "x86": "qemu-system-i386",
         "x86_64": "qemu-system-x86_64",
     }.get(arch, "qemu-system-aarch64")
-    qemu = _which(env, qemu_name) or qemu_name
+    if arch in ("xtensa", "riscv32"):
+        qemu = (
+            _which(env, qemu_name, _espressif_bin_dirs())
+            or _which(env, qemu_name)
+            or qemu_name
+        )
+    else:
+        qemu = _which(env, qemu_name) or qemu_name
     run_cfg = system.get("run") or {}
     _create_disks(image_dir, run_cfg)
     try:
@@ -1526,7 +1712,7 @@ def build(
         shutil.copyfile(elf, image_dir / kernel_name)
     run_script = None
     if system.get("target") != "metal":
-        run_script = _write_run_scripts(image_dir, qemu, run_cfg)
+        run_script = _write_run_scripts(image_dir, qemu, run_cfg, arch=arch)
 
     manifest = {
         "apiVersion": "osa/v0",

@@ -48,7 +48,7 @@ interfaces:
   net: net.v1
   tcpip: tcpip.v1
 
-toolchains: [arm-none-eabi, aarch64-none-elf, riscv64-none-elf, x86-64-none-elf, x86-none-elf]
+toolchains: [arm-none-eabi, aarch64-none-elf, riscv64-none-elf, riscv32-esp-elf, xtensa-esp32-elf, x86-64-none-elf, x86-none-elf]
 
 build:
   kind: firmware-image

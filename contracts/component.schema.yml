@@ -102,7 +102,7 @@ properties:
   architectures:
     type: array
     items:
-      enum: [x86, x86_64, arm, arm64, riscv64]
+      enum: [x86, x86_64, arm, arm64, riscv32, riscv64, xtensa]
   compatibility:
     type: object
     additionalProperties: false
@@ -210,6 +210,14 @@ properties:
           properties:
             riscv64:
               required: [source]
+        - required: [riscv32]
+          properties:
+            riscv32:
+              required: [source]
+        - required: [xtensa]
+          properties:
+            xtensa:
+              required: [source]
         - required: [x86_64]
           properties:
             x86_64:
@@ -248,6 +256,10 @@ properties:
         arm64:
           $ref: "#/$defs/implementationBuild"
         riscv64:
+          $ref: "#/$defs/implementationBuild"
+        riscv32:
+          $ref: "#/$defs/implementationBuild"
+        xtensa:
           $ref: "#/$defs/implementationBuild"
         x86_64:
           $ref: "#/$defs/implementationBuild"

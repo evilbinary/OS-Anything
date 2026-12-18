@@ -12,6 +12,7 @@
 | `riscv64-none-elf` | C11 | clang + rust-lld | console | RISC-V 64 裸机；`riscv-virt-qemu` 已在 QEMU virt 验证 |
 | `x86-64-none-elf` | C11 | clang + rust-lld | console | x86-64 裸机；`x86-64-qemu` 已在 QEMU q35 验证 |
 | `x86-none-elf` | C11 | clang + rust-lld | console | x86（i686）裸机；`x86-qemu` 已在 QEMU pc 验证 |
+| `xtensa-esp32-elf` | C11 | xtensa-esp32-elf-gcc | console | ESP32 Xtensa LX6 裸机；`esp32-qemu` 已在 Espressif QEMU esp32 验证 |
 
 前三个都是正式 preset；后面几个是 ARM/RISC-V/x86 方向的实验 preset。区别是组件是否已经提供对应模板：
 

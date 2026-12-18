@@ -1,0 +1,32 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-18
+
+apiVersion: osa/v0
+kind: Component
+id: exception-xtensa
+role: kernel
+version: 0.1.0
+status: experimental
+description: "ESP32 Xtensa LX6 异常入口适配：exception.v1 最小分发、帧构造和异常开关，用于早期 bring-up。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [xtensa-esp32-elf]
+
+provides: [exception.v1]
+requires: [cpu.v1]
+
+architectures: [xtensa]
+
+compatibility:
+  families: baremetal
+  domain: kernel
+  isa: esp32
+
+implementations:
+  default:
+    source: src/exception_xtensa.c
+    description: Xtensa 异常/中断分发适配（最小 bring-up）

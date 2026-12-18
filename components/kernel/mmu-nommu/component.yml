@@ -1,0 +1,32 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-18
+
+apiVersion: osa/v0
+kind: Component
+id: mmu-nommu
+role: kernel
+version: 0.1.0
+status: experimental
+description: "无 MMU/无分页架构的最小 mmu.v1 后端：identity translate、enable/disable 为 no-op，用于 ESP32/ESP32-C3 bring-up。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [riscv32-esp-elf, xtensa-esp32-elf]
+
+provides: [mmu.v1]
+requires: []
+
+architectures: [riscv32, xtensa]
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: kernel
+  isa: [rv32imc, esp32]
+
+implementations:
+  default:
+    source: src/mmu_nommu.c
+    description: identity 无分页 mmu.v1 后端

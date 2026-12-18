@@ -1,0 +1,41 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-18
+
+apiVersion: osa/v0
+kind: Component
+id: intc-esp32
+role: driver
+version: 0.1.0
+status: experimental
+description: "ESP32 / ESP32-C3 最小中断控制器后端：为通用 kernel 提供 irq-controller.v1 接口（bring-up 阶段无外部中断路由）。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [riscv32-esp-elf, xtensa-esp32-elf]
+
+provides: [irq-controller.v1]
+requires: [cpu.v1]
+
+protocol: platform
+matches:
+  - "mmio:0x3ff00000"
+  - "mmio:0x600c2000"
+resources:
+  mmio: false
+  irq: 0
+  dma: false
+
+architectures: [riscv32, xtensa]
+
+compatibility:
+  families: baremetal
+  domain: kernel
+  isa: [rv32imc, esp32]
+
+implementations:
+  default:
+    source: src/intc_esp32.c
+    description: ESP32 / ESP32-C3 最小中断控制器

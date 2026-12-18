@@ -14,17 +14,17 @@ author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
 targets: [qemu, metal]
-toolchains: [aarch64-none-elf, arm-none-eabi, riscv64-none-elf, x86-64-none-elf, x86-none-elf]
+toolchains: [aarch64-none-elf, arm-none-eabi, riscv64-none-elf, riscv32-esp-elf, xtensa-esp32-elf, x86-64-none-elf, x86-none-elf]
 
 provides: [pmm.v1]
 requires: []
 
-architectures: [arm64, arm, riscv64, x86_64, x86]
+architectures: [arm64, arm, riscv64, riscv32, xtensa, x86_64, x86]
 
 compatibility:
   families: [baremetal, microkernel]
   domain: kernel
-  isa: [armv5, armv7a, armv8a, rv64gc, i686, x86_64]
+  isa: [armv5, armv7a, armv8a, rv64gc, rv32imc, esp32, i686, x86_64]
 
 implementations:
   default:
@@ -36,6 +36,12 @@ implementations:
       source: src/pmm.c
       include: [../kernel/include]
     riscv64:
+      source: src/pmm.c
+      include: [../kernel/include]
+    riscv32:
+      source: src/pmm.c
+      include: [../kernel/include]
+    xtensa:
       source: src/pmm.c
       include: [../kernel/include]
     x86_64:

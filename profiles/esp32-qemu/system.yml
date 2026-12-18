@@ -1,0 +1,64 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-18
+
+apiVersion: osa/v0
+kind: System
+metadata:
+  name: esp32-qemu
+  version: 0.1.0
+  channel: edge
+  description: "ESP32（Xtensa LX6）QEMU 最小 baremetal 内核：Espressif QEMU esp32 + UART0 + PMM + nommu + timer bring-up 后端。"
+  author: "evilbinary <rootntsd@gmail.com>"
+  license: Apache-2.0
+
+family: baremetal@0.1
+target: qemu
+platform: esp32-qemu
+toolchain: xtensa-esp32-elf
+
+verify:
+  kind: image
+  timeout: 12
+  expect:
+    - "[oa] esp32 qemu boot"
+    - "[oa] kernel"
+    - "[oa] irq ready"
+    - "[oa] pmm ok"
+    - "[oa] pmm alloc ok"
+    - "[oa] mmu ok"
+    - "[oa] timer irq 4 Hz"
+
+assembly:
+  domains:
+    kernel:
+      kind: kernel
+      entry: kernel
+  instances:
+    kernel: { component: kernel@0.1.0, domain: kernel }
+    cpu: { component: cpu@0.1.0, domain: kernel }
+    serial: { component: uart-esp32@0.1.0, domain: kernel }
+    pmm: { component: pmm@0.1.0, domain: kernel }
+    mmu: { component: mmu-nommu@0.1.0, domain: kernel }
+    exception: { component: exception-xtensa@0.1.0, domain: kernel }
+    cap: { component: cap@0.1.0, domain: kernel }
+    irq: { component: irq@0.1.0, domain: kernel }
+    intc: { component: intc-esp32@0.1.0, domain: kernel }
+    timer: { component: timer@0.1.0, domain: kernel }
+    timerh: { component: timer-esp32@0.1.0, domain: kernel }
+
+policy:
+  network: deny
+
+build:
+  reproducible: true
+
+run:
+  machine: esp32
+  kernel: firmware.elf
+  serial: stdio
+  display: none
+  extra_args:
+    - "-global"
+    - "driver=timer.esp32.timg,property=wdt_disable,value=true"
