@@ -123,7 +123,8 @@ EL0 `system/display` 通过 `requires: [display.v1]` 直接链接 `display-bcm27
 `system/dev` 是开机自启动的 EL0 开发用 HTTP 服务：它链接第三方 lwIP 2.2.1
 （`components/thirdparty/lwip`，构建时从官方/镜像 URL 下载源码，NO_SYS=1
 单线程 raw API 移植），通过 `net.v1` 驱动 rp1-gem，使用固定地址
-`192.168.1.250/24`、网关 `192.168.1.1`、端口 `9004`。常用操作：
+`192.168.1.250/24`、网关 `192.168.1.1`、端口 `9004`（网线直连 Mac 时给对端网卡配
+`192.168.1.2/24` 即可，见 YiYiYa devd 的直连用法）。常用操作：
 
 ```text
 curl http://192.168.1.250:9004/

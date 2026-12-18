@@ -131,6 +131,9 @@ static int contains_ci(const char *hay, const char *needle) {
 
 static unsigned int parse_u(const char *s) {
     unsigned long value = 0;
+    while (*s == ' ' || *s == '\t') {
+        s++;
+    }
     while (*s >= '0' && *s <= '9') {
         value = value * 10 + (unsigned long)(*s - '0');
         if (value > 0x7fffffffUL) {
