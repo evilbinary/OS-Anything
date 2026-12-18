@@ -88,7 +88,7 @@ system/shared/drivers/<interface>.yml   # 硬件驱动接口
 为避免把 ARM 架构族、架构 profile 和具体平台实现混在一起，统一约定：
 
 - 契约 `platform.arch` 和组件 `architectures:` 只使用粗粒度大类：
-  `arm` / `arm64` / `x86` / `x86_64` / `riscv64` / `xtensa`（以 schema 枚举为准）；
+  `arm` / `arm64` / `x86` / `x86_64` / `riscv32` / `riscv64` / `xtensa`（以 schema 枚举为准）；
   `x86` 表示 32 位 x86（i686），`x86_64` 表示 64 位 x86。
   工具链用实际名称，例如 `arm-none-eabi` / `aarch64-none-elf` / `x86-64-none-elf`。
 - 组件 id 中 `arm` / `arm64` 开头的表示跨具体 ISA 版本/平台复用的**通用大类**组件，
@@ -196,7 +196,7 @@ compatibility:
 - `domain`：`assembly.domains.<name>.kind`，取值
   `kernel` / `process` / `host` / `remote`。
 - `isa`：规范 ISA 基线，如 `armv5`、`armv7a`、`armv7m`、`armv8a`、
-  `rv64gc`、`esp32`、`i686`、`x86_64`；平台在 `platform.yml` 的 `cpu.isa` 声明。
+  `rv32imc`、`rv64gc`、`esp32`、`i686`、`x86_64`；平台在 `platform.yml` 的 `cpu.isa` 声明。
 - compose 会校验 `platform.arch ∈ architectures`、family、
   instance 所在 domain，以及 `compatibility.isa` 与 `platform.cpu.isa`
   的匹配（任一侧未声明时跳过）；不匹配时报 `OA_CONFLICT`。

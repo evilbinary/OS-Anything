@@ -1,0 +1,39 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-18
+
+apiVersion: osa/v0
+kind: Platform
+id: esp32-c3-qemu
+version: 0.1.0
+description: "Espressif QEMU esp32c3 平台：RISC-V 32 (RV32IMC) 单核、UART0 @ 0x60000000、IRAM 0x4037c000-0x403dffff；-kernel 直接加载 ELF。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+arch: riscv32
+firmware: qemu
+boot: boot-esp32-c3-qemu
+acpi: false
+dtb: false
+homepage: https://github.com/evilbinary/OS-Anything
+board:
+  vendor: Espressif
+  model: ESP32-C3 DevKitM (QEMU)
+  soc: ESP32-C3
+  firmware: Espressif QEMU
+cpu:
+  model: esp32c3
+  isa: rv32imc
+  cores: 1
+  clock: 160MHz
+  smp: false
+memory:
+  default: 400KiB
+  iram: 400KiB
+devices:
+  - match: mmio:0x60000000
+    driver: uart-esp32
+    note: UART0 APB FIFO 串口，QEMU esp32c3 -nographic
+  - match: mmio:0x6001f000
+    driver: timer-esp32
+    note: TIMG0 定时器组（bring-up 阶段使用最小后端）

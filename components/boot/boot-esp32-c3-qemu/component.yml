@@ -1,0 +1,37 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-18
+
+apiVersion: osa/v0
+kind: Component
+id: boot-esp32-c3-qemu
+role: boot
+version: 0.1.0
+status: experimental
+description: "QEMU esp32c3 启动入口（-kernel ELF）：RISC-V 32 IRAM 链接、栈/BSS 初始化、UART0 和 ESP32-C3 平台信息，跳转通用 baremetal kernel。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu]
+toolchains: [riscv32-esp-elf]
+
+provides: [boot.esp32-c3-qemu]
+requires: [kernel.v1]
+
+architectures: [riscv32]
+entry: elf
+topologies: [combined]
+firmware: qemu
+artifacts: [firmware.elf, firmware.bin]
+
+implementations:
+  default:
+    source: src/startup.S
+    description: QEMU esp32c3 -kernel ELF 入口、栈/BSS 初始化和 oa_boot_info
+    kind: esp32-c3-qemu
+    riscv32:
+      sources: [src/boot.c]
+      include: [../common/include]
+      linker: linker.ld
+      no_template: true

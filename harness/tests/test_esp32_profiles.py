@@ -38,6 +38,11 @@ class Esp32ProfilesTest(unittest.TestCase):
             "esp32-qemu", "xtensa", "xtensa-esp32-elf", "esp32-qemu"
         )
 
+    def test_esp32_c3_profile_resolves(self) -> None:
+        self._assert_profile(
+            "esp32-c3-qemu", "riscv32", "riscv32-esp-elf", "esp32-c3-qemu"
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

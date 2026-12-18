@@ -1,0 +1,23 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-18
+
+apiVersion: osa/v0
+kind: Toolchain
+id: riscv32-esp-elf
+version: 0.1.0
+description: "ESP32-C3 RISC-V 32 GCC 裸机工具链：riscv32-esp-elf-gcc 构建 ESP32-C3 QEMU 镜像。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+language: c
+
+build:
+  system: make
+  command: make
+  test: make test
+
+ui:
+  framework: console
+  entry: src/startup.S
