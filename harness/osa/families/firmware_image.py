@@ -1223,12 +1223,23 @@ def build(
             user_crt0_path = lib_dir / lib_user["crt0"]
         if user_ld_path is None and lib_user.get("linker"):
             user_ld_path = lib_dir / lib_user["linker"]
-        lib_includes = [
+        public_includes = [
             spec.resolve_component_path(root, lib_dir, lib, inc)
             for inc in lib_user.get("include") or []
         ]
-        lib_includes.extend(_default_include(lib_dir))
-        user_includes.extend(lib_includes)
+        public_includes.extend(_default_include(lib_dir))
+        private_includes = [
+            spec.resolve_component_path(root, lib_dir, lib, inc)
+            for inc in impl.get("include") or []
+        ]
+        lib_includes = private_includes + public_includes
+        if lib_user.get("include_first"):
+            insert_at = 1 if user_includes else 0
+            for inc in reversed(public_includes):
+                if inc not in user_includes:
+                    user_includes.insert(insert_at, inc)
+        else:
+            user_includes.extend(public_includes)
         lib_sources = [
             spec.resolve_component_path(
                 root, lib_dir, lib, impl["source"]
@@ -1242,7 +1253,7 @@ def build(
             suffix = "" if len(lib_sources) == 1 else f"-{lib_source_index}"
             lib_obj = build_dir / f"libuser-{lib_id}{suffix}.o"
             command = [clang, *cflags, *info_flags]
-            for include in _unique(user_includes):
+            for include in _unique(lib_includes + user_includes):
                 command += ["-I", str(include)]
             command += ["-c", str(lib_src), "-o", str(lib_obj)]
             proc = subprocess.run(

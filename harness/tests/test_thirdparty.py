@@ -83,6 +83,7 @@ class ThirdPartyTest(unittest.TestCase):
                 ],
                 "sha256": "b" * 64,
                 "strip": 1,
+                "patches": ["port/fix.patch"],
             },
             "implementations": {
                 "default": {"source": "src/demo.c"},
@@ -125,6 +126,29 @@ class ThirdPartyTest(unittest.TestCase):
             "$third_party/hello.txt",
         )
         self.assertEqual(resolved, extracted / "hello.txt")
+
+    def test_fetch_applies_unified_patch(self) -> None:
+        archive = self.tmp / "demo-patch.zip"
+        _make_zip(archive, "demo-1.0", {"hello.txt": b"old line\n"})
+        patch_dir = self.component_dir
+        patch_dir.mkdir(parents=True, exist_ok=True)
+        (patch_dir / "fix.patch").write_text(
+            "--- a/hello.txt\n"
+            "+++ b/hello.txt\n"
+            "@@ -1 +1 @@\n"
+            "-old line\n"
+            "+patched line\n",
+            encoding="utf-8",
+        )
+        comp = _component([archive.as_uri()], sha256=_sha256(archive))
+        comp["third_party"]["patches"] = ["fix.patch"]
+        extracted = thirdparty.ensure_component_source(
+            self.tmp, comp, self.component_dir
+        )
+        self.assertEqual(
+            (extracted / "hello.txt").read_text(encoding="utf-8"),
+            "patched line\n",
+        )
 
     def test_fetch_tar_gz_and_strip(self) -> None:
         archive = self.tmp / "demo.tar.gz"

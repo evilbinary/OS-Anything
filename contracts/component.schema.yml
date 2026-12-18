@@ -34,6 +34,9 @@ $defs:
         type: string
       no_template:
         type: boolean
+      include_first:
+        type: boolean
+        description: 该用户态库的头文件路径在编译用户库和用户程序时优先于 runtime include。
       bindings:
         type: array
         items:
@@ -185,6 +188,12 @@ properties:
       strip:
         type: integer
         minimum: 0
+      patches:
+        type: array
+        description: 解压后按顺序应用的 unified diff 补丁（相对组件目录）。
+        items:
+          type: string
+          minLength: 1
   implementations:
     type: object
     minProperties: 1

@@ -1,0 +1,173 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-18
+
+apiVersion: osa/v0
+kind: Component
+id: musl
+role: runtime
+version: 1.2.5
+status: experimental
+description: "第三方 musl 1.2.5 C 库 EL0 移植（通过 libuser oa_* 适配 microkernel/kernel-posix/direct 后端）：string/ctype/stdlib/malloc/stdio（整数与字符串格式化）子集，支持 printf/snprintf/qsort/strtol/malloc 等。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: process
+  isa: armv8a
+
+third_party:
+  urls:
+    - url: https://musl.libc.org/releases/musl-1.2.5.tar.gz
+      sha256: a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4
+    - url: https://github.com/kraj/musl/archive/refs/tags/v1.2.5.tar.gz
+      sha256: 83ff394502d1c334b040ea9bc66ec48bba453585e25b05f4bde3741d8245d883
+  strip: 1
+  patches:
+    - port/patches/0001-disable-float-printf.patch
+
+implementations:
+  default:
+    source: port/musl_port.c
+    sources: &musl_sources
+      - port/stdio_port.c
+      - port/musl_compat.c
+      - $third_party/src/string/bcmp.c
+      - $third_party/src/string/bcopy.c
+      - $third_party/src/string/bzero.c
+      - $third_party/src/string/explicit_bzero.c
+      - $third_party/src/string/index.c
+      - $third_party/src/string/memccpy.c
+      - $third_party/src/string/memchr.c
+      - $third_party/src/string/memcmp.c
+      - $third_party/src/string/memmem.c
+      - $third_party/src/string/memmove.c
+      - $third_party/src/string/mempcpy.c
+      - $third_party/src/string/memrchr.c
+      - $third_party/src/string/rindex.c
+      - $third_party/src/string/stpcpy.c
+      - $third_party/src/string/stpncpy.c
+      - $third_party/src/string/strcasecmp.c
+      - $third_party/src/string/strcasestr.c
+      - $third_party/src/string/strcat.c
+      - $third_party/src/string/strchr.c
+      - $third_party/src/string/strchrnul.c
+      - $third_party/src/string/strcpy.c
+      - $third_party/src/string/strcspn.c
+      - $third_party/src/string/strdup.c
+      - $third_party/src/string/strlen.c
+      - $third_party/src/string/strncasecmp.c
+      - $third_party/src/string/strncat.c
+      - $third_party/src/string/strncmp.c
+      - $third_party/src/string/strncpy.c
+      - $third_party/src/string/strndup.c
+      - $third_party/src/string/strnlen.c
+      - $third_party/src/string/strpbrk.c
+      - $third_party/src/string/strrchr.c
+      - $third_party/src/string/strsep.c
+      - $third_party/src/string/strspn.c
+      - $third_party/src/string/strstr.c
+      - $third_party/src/string/strtok.c
+      - $third_party/src/string/strtok_r.c
+      - $third_party/src/string/strverscmp.c
+      - $third_party/src/string/swab.c
+      - $third_party/src/ctype/isalnum.c
+      - $third_party/src/ctype/isalpha.c
+      - $third_party/src/ctype/isascii.c
+      - $third_party/src/ctype/isblank.c
+      - $third_party/src/ctype/iscntrl.c
+      - $third_party/src/ctype/isdigit.c
+      - $third_party/src/ctype/isgraph.c
+      - $third_party/src/ctype/islower.c
+      - $third_party/src/ctype/isprint.c
+      - $third_party/src/ctype/ispunct.c
+      - $third_party/src/ctype/isspace.c
+      - $third_party/src/ctype/isupper.c
+      - $third_party/src/ctype/isxdigit.c
+      - $third_party/src/ctype/toascii.c
+      - $third_party/src/ctype/tolower.c
+      - $third_party/src/ctype/toupper.c
+      - $third_party/src/stdlib/abs.c
+      - $third_party/src/stdlib/atoi.c
+      - $third_party/src/stdlib/atol.c
+      - $third_party/src/stdlib/atoll.c
+      - $third_party/src/stdlib/strtol.c
+      - $third_party/src/stdlib/bsearch.c
+      - $third_party/src/stdlib/qsort.c
+      - $third_party/src/stdlib/qsort_nr.c
+      - $third_party/src/stdlib/div.c
+      - $third_party/src/stdlib/labs.c
+      - $third_party/src/stdlib/ldiv.c
+      - $third_party/src/stdlib/llabs.c
+      - $third_party/src/stdlib/lldiv.c
+      - $third_party/src/stdlib/imaxabs.c
+      - $third_party/src/stdlib/imaxdiv.c
+      - $third_party/src/internal/intscan.c
+      - $third_party/src/internal/shgetc.c
+      - $third_party/src/stdio/printf.c
+      - $third_party/src/stdio/fprintf.c
+      - $third_party/src/stdio/sprintf.c
+      - $third_party/src/stdio/snprintf.c
+      - $third_party/src/stdio/vsprintf.c
+      - $third_party/src/stdio/vsnprintf.c
+      - $third_party/src/stdio/vprintf.c
+      - $third_party/src/stdio/vfprintf.c
+      - $third_party/src/stdio/fwrite.c
+      - $third_party/src/stdio/fputs.c
+      - $third_party/src/stdio/fputc.c
+      - $third_party/src/stdio/putc.c
+      - $third_party/src/stdio/putchar.c
+      - $third_party/src/stdio/puts.c
+      - $third_party/src/stdio/__overflow.c
+      - $third_party/src/stdio/__towrite.c
+      - $third_party/src/stdio/__toread.c
+      - $third_party/src/stdio/__uflow.c
+      - $third_party/src/stdio/__stdio_exit.c
+      - $third_party/src/stdio/ofl.c
+      - $third_party/src/stdio/ofl_add.c
+      - $third_party/src/stdio/stdout.c
+      - $third_party/src/stdio/stderr.c
+      - $third_party/src/stdio/stdin.c
+      - $third_party/src/stdio/fflush.c
+      - $third_party/src/stdio/feof.c
+      - $third_party/src/stdio/ferror.c
+      - $third_party/src/stdio/clearerr.c
+      - $third_party/src/stdio/fileno.c
+      - $third_party/src/stdio/perror.c
+      - $third_party/src/malloc/oldmalloc/malloc.c
+      - $third_party/src/malloc/lite_malloc.c
+      - $third_party/src/malloc/calloc.c
+      - $third_party/src/malloc/free.c
+      - $third_party/src/malloc/realloc.c
+      - $third_party/src/malloc/replaced.c
+    include: &musl_private_include
+      - ../../runtime/libuser/include
+      - port/arch
+      - port/override
+      - port/include
+      - $third_party/src/include
+      - $third_party/src/internal
+      - $third_party/arch/aarch64
+      - $third_party/arch/generic
+      - $third_party/src/errno
+      - $third_party/include
+    description: OS-Anything EL0 musl 1.2.5 libuser port
+    user:
+      source: port/musl_port.c
+      sources: *musl_sources
+      include: &musl_public_include
+        - port/include
+        - $third_party/arch/aarch64
+        - $third_party/arch/generic
+        - $third_party/include
+      include_first: true

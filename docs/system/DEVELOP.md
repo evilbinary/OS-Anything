@@ -254,15 +254,26 @@ third_party:
 - `urls` 支持字符串或 `{url, sha256}` 对象；全局 `sha256` 是未单独指定时的默认值。
 - 下载失败或 sha256 不匹配会继续尝试下一个 URL；全部失败才报错。
 - 支持 `.zip` / `.tar` / `.tar.gz` / `.tgz`，`strip` 表示解压时去掉的顶层目录数。
+- 可选 `patches` 列出 unified diff 文件路径（相对组件目录），解压后按顺序
+  用纯 Python 应用补丁；补丁内容参与缓存键。
 - 组件实现的 `source` / `sources` / `include` 可以用 `$third_party/<relpath>`
   引用解压后的文件，例如 `$third_party/src/core/init.c` 和
   `$third_party/src/include`。
-- 缓存由 manifest 中的 URL/哈希/strip 决定；`osa fetch <component>` 可预先下载
-  并查看缓存路径，`OSA_HTTP_TIMEOUT` 可覆盖单次下载超时（默认 180 秒）。
+- 用户态库可以用 `user.include_first: true` 让公开头文件优先于 runtime-c
+  的 freestanding 头文件；`impl.include` 是库私有 include，
+  `impl.user.include` 是暴露给用户程序的公开 include。
+- 缓存由 manifest 中的 URL/哈希/strip/patch 决定；`osa fetch <component>`
+  可预先下载并查看缓存路径，`OSA_HTTP_TIMEOUT` 可覆盖单次下载超时（默认 180 秒）。
 
 仓库中的 `components/thirdparty/lwip/component.yml` 是完整示例：它把 lwIP
 2.2.1 官方归档当作第三方源码下载，本地 `port/` 提供 `lwipopts.h`、`arch/cc.h`、
 net.v1 netif 与 NO_SYS 适配。
+
+`components/thirdparty/musl/component.yml` 是 C 库移植示例：下载 musl 1.2.5
+源码，使用 `port/patches/0001-disable-float-printf.patch` 关闭未启用的浮点
+printf；`port/arch/syscall_arch.h` 把 `__syscallN` 转到
+`port/musl_port.c` 的 libuser `oa_*` 适配层，因此同一套 musl 对象可用于
+microkernel、kernel-posix（syscall backend）与 direct backend。
 
 ---
 
@@ -337,6 +348,9 @@ implementations:
 - 如果同一个组件既要有内核实现又要有用户态实现，用 `user` 子段区分，
   不要复制成 `*-user.c`。
 - `bindings: [ipc]` 表示这个服务通过 IPC 暴露。
+- 用户态库的 `user.include` 对应用公开，`impl.include` 仅编译该库自身时使用；
+  需要覆盖 runtime-c 头文件（如 musl libc）时在 `user` 中设置
+  `include_first: true`。
 
 ### 4.3 service core 的发现循环
 

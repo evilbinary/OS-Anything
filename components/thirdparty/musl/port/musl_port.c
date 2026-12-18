@@ -1,0 +1,315 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: Apache-2.0
+ * Date: 2026-12-18
+ *
+ * musl 1.2.5 libuser adaptation layer.
+ *
+ * All OS-Anything specific behaviour lives here and in syscall_arch.h:
+ *  - Linux syscall numbers are translated to libuser oa_* calls, so the
+ *    same musl objects link against the IPC, syscall and direct backends.
+ *  - errno is process-local (single-threaded port).
+ *  - A small static heap backs brk/mmap for the oldmalloc allocator until
+ *    libuser grows a full memory-management API.
+ */
+
+#include <errno.h>
+#include <limits.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <stddef.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
+#include <sys/uio.h>
+#include <unistd.h>
+#include <wchar.h>
+
+#include "libc.h"
+#include "libuser.h"
+
+/* musl internal global used by oldmalloc and a few other objects. */
+struct __libc __libc = {
+    .page_size = 4096,
+    .need_locks = 0,
+};
+
+static int g_errno;
+
+int *__errno_location(void) {
+    return &g_errno;
+}
+
+int *___errno_location(void) {
+    return __errno_location();
+}
+
+void __lock(volatile int *lock) {
+    (void)lock;
+}
+
+void __unlock(volatile int *lock) {
+    (void)lock;
+}
+
+int wctomb(char *s, wchar_t wc) {
+    if (!s) {
+        return 0;
+    }
+    unsigned long c = (unsigned long)wc;
+    if (c < 0x80UL) {
+        s[0] = (char)c;
+        return 1;
+    }
+    if (c < 0x800UL) {
+        s[0] = (char)(0xC0UL | (c >> 6));
+        s[1] = (char)(0x80UL | (c & 0x3FUL));
+        return 2;
+    }
+    if (c < 0x10000UL) {
+        s[0] = (char)(0xE0UL | (c >> 12));
+        s[1] = (char)(0x80UL | ((c >> 6) & 0x3FUL));
+        s[2] = (char)(0x80UL | (c & 0x3FUL));
+        return 3;
+    }
+    if (c < 0x110000UL) {
+        s[0] = (char)(0xF0UL | (c >> 18));
+        s[1] = (char)(0x80UL | ((c >> 12) & 0x3FUL));
+        s[2] = (char)(0x80UL | ((c >> 6) & 0x3FUL));
+        s[3] = (char)(0x80UL | (c & 0x3FUL));
+        return 4;
+    }
+    errno = EILSEQ;
+    return -1;
+}
+
+char *strerror(int e) {
+    switch (e) {
+#define E(n, s) case n: return (char *)s;
+#include "__strerror.h"
+#undef E
+    default:
+        return (char *)"No error information";
+    }
+}
+
+int strerror_r(int e, char *buf, size_t len) {
+    const char *msg = strerror(e);
+    size_t need = strlen(msg) + 1;
+    if (!buf || len == 0) {
+        return ERANGE;
+    }
+    if (need > len) {
+        size_t n = len - 1;
+        memcpy(buf, msg, n);
+        buf[n] = 0;
+        return ERANGE;
+    }
+    memcpy(buf, msg, need);
+    return 0;
+}
+
+/* musl internal __strerror.h table lives in src/errno. */
+/* Keep a small static heap for the freestanding allocator backend. */
+#define OA_MUSL_HEAP_SIZE (64U * 1024U)
+static unsigned char g_musl_heap[OA_MUSL_HEAP_SIZE] __attribute__((aligned(4096)));
+static unsigned long g_musl_brk;
+static unsigned long g_musl_mmap_next;
+
+static unsigned long heap_start(void) {
+    return (unsigned long)g_musl_heap;
+}
+
+static unsigned long heap_end(void) {
+    return heap_start() + OA_MUSL_HEAP_SIZE;
+}
+
+static long musl_brk(long addr) {
+    if (!g_musl_brk) {
+        g_musl_brk = heap_start();
+    }
+    if (addr == 0) {
+        return (long)g_musl_brk;
+    }
+    if (addr < (long)heap_start() || addr > (long)heap_end()) {
+        return -ENOMEM;
+    }
+    g_musl_brk = (unsigned long)addr;
+    return addr;
+}
+
+static long stat_from_oa(struct stat *st, const oa_stat_t *oa) {
+    if (!st || !oa) {
+        return -EINVAL;
+    }
+    memset(st, 0, sizeof(*st));
+    st->st_mode = oa->type == 2 ? (S_IFDIR | 0755) : (S_IFREG | 0644);
+    st->st_nlink = 1;
+    st->st_size = (off_t)oa->size;
+    st->st_blksize = 4096;
+    return 0;
+}
+
+long __oa_musl_syscall(long nr, long a0, long a1, long a2, long a3,
+                       long a4, long a5) {
+    switch (nr) {
+    case SYS_read:
+        return oa_read((int)a0, (void *)a1, (unsigned long)a2);
+    case SYS_write:
+        return oa_write((int)a0, (const void *)a1, (unsigned long)a2);
+#ifdef SYS_open
+    case SYS_open:
+        return oa_open((const char *)a0, (int)a1, (int)a2);
+#endif
+    case SYS_openat:
+        return oa_open((const char *)a1, (int)a2, (int)a3);
+    case SYS_close:
+        return oa_close((int)a0);
+    case SYS_lseek:
+        return oa_lseek((int)a0, (long)a1, (int)a2);
+    case SYS_fstat: {
+        oa_stat_t st;
+        long rc = oa_fstat((int)a0, &st);
+        if (rc < 0) {
+            return rc;
+        }
+        return stat_from_oa((struct stat *)a1, &st);
+    }
+#ifdef SYS_newfstatat
+    case SYS_newfstatat: {
+        oa_stat_t st;
+        long rc = oa_stat((const char *)a1, &st);
+        if (rc < 0) {
+            return rc;
+        }
+        return stat_from_oa((struct stat *)a2, &st);
+    }
+#endif
+#ifdef SYS_stat
+    case SYS_stat: {
+        oa_stat_t st;
+        long rc = oa_stat((const char *)a0, &st);
+        if (rc < 0) {
+            return rc;
+        }
+        return stat_from_oa((struct stat *)a1, &st);
+    }
+#endif
+    case SYS_getcwd:
+        return oa_getcwd((char *)a0, (unsigned long)a1);
+    case SYS_chdir:
+        return oa_chdir((const char *)a0);
+    case SYS_mkdirat:
+        return oa_mkdir((const char *)a1);
+    case SYS_unlinkat:
+        return oa_unlink((const char *)a1);
+    case SYS_ioctl:
+        return -ENOSYS;
+    case SYS_getpid:
+    case SYS_gettid:
+        return 1;
+    case SYS_getuid:
+    case SYS_geteuid:
+    case SYS_getgid:
+    case SYS_getegid:
+        return 0;
+    case SYS_brk:
+        return musl_brk(a0);
+    default:
+        return -ENOSYS;
+    }
+}
+
+long __syscall_cp(long n, long a0, long a1, long a2, long a3,
+                  long a4, long a5) {
+    return __oa_musl_syscall(n, a0, a1, a2, a3, a4, a5);
+}
+
+long __syscall_ret(unsigned long r) {
+    if (r > -4096UL) {
+        errno = (int)-r;
+        return -1;
+    }
+    return (long)r;
+}
+
+long syscall(long n, ...) {
+    va_list ap;
+    va_start(ap, n);
+    long a0 = va_arg(ap, long);
+    long a1 = va_arg(ap, long);
+    long a2 = va_arg(ap, long);
+    long a3 = va_arg(ap, long);
+    long a4 = va_arg(ap, long);
+    long a5 = va_arg(ap, long);
+    va_end(ap);
+    return __syscall_ret((unsigned long)__oa_musl_syscall(
+        n, a0, a1, a2, a3, a4, a5));
+}
+
+/* oldmalloc mmap fallbacks: backed by the same static arena, no VM syscalls. */
+void *__mmap(void *start, size_t len, int prot, int flags, int fd,
+             off_t off) {
+    (void)prot;
+    (void)flags;
+    (void)fd;
+    (void)off;
+    if (start) {
+        return start;
+    }
+    if (len == 0 || len > OA_MUSL_HEAP_SIZE) {
+        errno = ENOMEM;
+        return MAP_FAILED;
+    }
+    if (!g_musl_mmap_next) {
+        g_musl_mmap_next = heap_start();
+    }
+    unsigned long aligned = (g_musl_mmap_next + 4095UL) & ~4095UL;
+    if (aligned > heap_end() || len > heap_end() - aligned) {
+        errno = ENOMEM;
+        return MAP_FAILED;
+    }
+    g_musl_mmap_next = aligned + len;
+    return (void *)aligned;
+}
+
+int __munmap(void *start, size_t len) {
+    (void)start;
+    (void)len;
+    return 0;
+}
+
+void *__mremap(void *old_address, size_t old_size, size_t new_size,
+               int flags, ...) {
+    (void)old_address;
+    (void)old_size;
+    (void)new_size;
+    (void)flags;
+    return MAP_FAILED;
+}
+
+int __mprotect(void *addr, size_t len, int prot) {
+    (void)addr;
+    (void)len;
+    (void)prot;
+    return 0;
+}
+
+int __madvise(void *addr, size_t len, int advice) {
+    (void)addr;
+    (void)len;
+    (void)advice;
+    return 0;
+}
+
+void __vm_wait(void) {
+}
+
+void __vm_lock(void) {
+}
+
+void __vm_unlock(void) {
+}

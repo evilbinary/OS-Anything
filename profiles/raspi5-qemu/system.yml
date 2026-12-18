@@ -105,6 +105,14 @@ verify:
     - "fork wait 0"
     - "fork stress 8 ok"
     - "[sh] ready"
+    - "[musl-test] snprintf"
+    - "[musl-test] string len=11 cmp=-1 find=musl"
+    - "[musl-test] memmove=ababcd memcmp=0"
+    - "[musl-test] qsort=1,2,3,4,5"
+    - "[musl-test] strtol=-42 end=! atoi=123"
+    - "[musl-test] malloc=malloc z=0"
+    - "[musl-test] ctype M u 1 1"
+    - "[musl-test] done"
     - "oa>"
 
 components:
@@ -142,6 +150,7 @@ policy:
 
 build:
   reproducible: true
+  user_libs: [musl]
   user_apps:
     - fs-demo
     - { id: init, component: sh, embed: true }
@@ -150,6 +159,7 @@ build:
     - cat
     - forktest
     - sleep
+    - musl-test
   ext2_files:
     - { path: HUGE.BIN, size: 5243003, pattern: "0123456789abcdef" }
   user_files:
@@ -160,6 +170,7 @@ build:
     - { path: cat, app: cat }
     - { path: forktest, app: forktest }
     - { path: sleep, app: sleep }
+    - { path: musl-test, app: musl-test }
     - path: BAD.ELF
       text: "this is not an elf\n"
     - path: boot.sh
@@ -183,6 +194,7 @@ build:
         cat /ext2/shell.txt
         stat /ext2/shell.txt
         ls /ext2
+        musl-test
         sleep 4 &
         jobs
         stop 1

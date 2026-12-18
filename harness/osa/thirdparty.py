@@ -25,6 +25,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import tarfile
 import tempfile
@@ -73,6 +74,17 @@ def _url_entries(component: dict) -> list[tuple[str, str | None]]:
     return entries
 
 
+def _patch_paths(component_dir: Path, component: dict) -> list[Path]:
+    doc = component.get("third_party") or {}
+    paths: list[Path] = []
+    for rel in doc.get("patches") or []:
+        path = (Path(component_dir) / str(rel)).resolve()
+        if not path.is_file():
+            raise RuntimeError(f"third_party patch not found: {rel}")
+        paths.append(path)
+    return paths
+
+
 def _cache_dir(root: Path, component_dir: Path, component: dict) -> Path:
     doc = component.get("third_party") or {}
     normalized = {
@@ -80,6 +92,13 @@ def _cache_dir(root: Path, component_dir: Path, component: dict) -> Path:
             {"url": url, "sha256": sha} for url, sha in _url_entries(component)
         ],
         "strip": int(doc.get("strip") or 0),
+        "patches": [
+            {
+                "path": path.relative_to(Path(component_dir).resolve()).as_posix(),
+                "sha256": _sha256_file(path),
+            }
+            for path in _patch_paths(component_dir, component)
+        ],
     }
     digest = hashlib.sha256(
         json.dumps(normalized, sort_keys=True).encode("utf-8")
@@ -195,6 +214,86 @@ def _extract_archive(archive_path: Path, dest: Path, strip: int) -> None:
                 os.chmod(target, 0o755)
 
 
+def _apply_unified_patch(patch_path: Path, base_dir: Path) -> None:
+    lines = patch_path.read_text(encoding="utf-8").splitlines()
+    index = 0
+    target_file: Path | None = None
+    target_lines: list[str] | None = None
+    delta = 0
+    while index < len(lines):
+        line = lines[index]
+        if line.startswith("--- "):
+            if index + 1 >= len(lines) or not lines[index + 1].startswith("+++ "):
+                raise RuntimeError(f"invalid patch header in {patch_path.name}")
+            header = lines[index + 1][4:].split("\t", 1)[0].strip()
+            for prefix in ("b/", "a/"):
+                if header.startswith(prefix):
+                    header = header[len(prefix):]
+                    break
+            target_file = (base_dir / header).resolve()
+            try:
+                target_file.relative_to(base_dir.resolve())
+            except ValueError as exc:
+                raise RuntimeError(
+                    f"patch escapes third_party tree: {header}"
+                ) from exc
+            if not target_file.is_file():
+                raise RuntimeError(f"patch target not found: {header}")
+            original = target_file.read_text(encoding="utf-8")
+            target_lines = original.splitlines()
+            delta = 0
+            index += 2
+            continue
+        match = re.match(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", line)
+        if match:
+            if target_file is None or target_lines is None:
+                raise RuntimeError(f"patch hunk without file: {patch_path.name}")
+            old_start = int(match.group(1)) - 1
+            old_count = int(match.group(2) or "1")
+            new_count = int(match.group(4) or "1")
+            pos = old_start + delta
+            old_seen = 0
+            new_seen = 0
+            index += 1
+            while index < len(lines) and (old_seen < old_count or new_seen < new_count):
+                raw = lines[index]
+                if raw.startswith("\\ No newline"):
+                    index += 1
+                    continue
+                if not raw:
+                    prefix, content = " ", ""
+                else:
+                    prefix, content = raw[0], raw[1:]
+                if prefix == " ":
+                    if pos >= len(target_lines) or target_lines[pos] != content:
+                        raise RuntimeError(
+                            f"patch context mismatch in {target_file.name}:{old_start + old_seen + 1}"
+                        )
+                    pos += 1
+                    old_seen += 1
+                    new_seen += 1
+                elif prefix == "-":
+                    if pos >= len(target_lines) or target_lines[pos] != content:
+                        raise RuntimeError(
+                            f"patch delete mismatch in {target_file.name}:{old_start + old_seen + 1}"
+                        )
+                    del target_lines[pos]
+                    delta -= 1
+                    old_seen += 1
+                elif prefix == "+":
+                    target_lines.insert(pos, content)
+                    pos += 1
+                    delta += 1
+                    new_seen += 1
+                else:
+                    raise RuntimeError(f"invalid patch line in {patch_path.name}")
+                index += 1
+            continue
+        index += 1
+    if target_file is not None and target_lines is not None:
+        target_file.write_text("\n".join(target_lines) + "\n", encoding="utf-8")
+
+
 def ensure_component_source(
     root: Path, component: dict, component_dir: Path
 ) -> Path:
@@ -231,6 +330,8 @@ def ensure_component_source(
                         f"got {actual_sha})"
                     )
                 _extract_archive(archive, extract_dir, strip)
+                for patch_path in _patch_paths(component_dir, component):
+                    _apply_unified_patch(patch_path, extract_dir)
                 record = {
                     "url": url,
                     "sha256": actual_sha,

@@ -64,6 +64,8 @@ verify:
     cat /after.txt
     spawn shm
     sleep 200
+    spawn musl-test
+    sleep 200
     exec /ext2/notelf
     echo bad elf alive
   expect:
@@ -192,6 +194,16 @@ verify:
     - "[captest] try wait ok"
     - "[captest] cap transfer ok"
     - "[captest] revoke cascade ok"
+    - "oa> spawn musl-test"
+    - "[shell] spawn /bin/musl-test pid="
+    - "[musl-test] snprintf"
+    - "[musl-test] string len=11 cmp=-1 find=musl"
+    - "[musl-test] memmove=ababcd memcmp=0"
+    - "[musl-test] qsort=1,2,3,4,5"
+    - "[musl-test] strtol=-42 end=! atoi=123"
+    - "[musl-test] malloc=malloc z=0"
+    - "[musl-test] ctype M u 1 1"
+    - "[musl-test] done"
     - "[shell] exec /ext2/notelf"
     - "[oa] microkernel: loader failed for notelf"
     - "[shell] exec error"
@@ -286,6 +298,7 @@ assembly:
       embed: true
       endpoint: 3
       grants: [1, 4, 5]
+    musl-test: musl-test
 
 policy:
   network: deny
@@ -293,6 +306,7 @@ policy:
 build:
   reproducible: true
   embed_all_users: false
+  user_libs: [iface, runtime-core, runtime-user, service-core, musl]
   user_files:
     - { path: bin/console, app: console }
     - { path: bin/clock, app: clock }
@@ -306,6 +320,7 @@ build:
     - { path: bin/shm, app: shm }
     - { path: bin/shm-peer, app: shm-peer }
     - { path: bin/shell, app: shell }
+    - { path: bin/musl-test, app: musl-test }
     - { path: notelf, text: "not an OS-Anything ELF\n" }
 
 
