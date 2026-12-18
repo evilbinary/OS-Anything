@@ -9,6 +9,7 @@ import json
 import os
 import signal
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -57,26 +58,55 @@ def _run_script(
         stdin=subprocess.PIPE if stdin_text else subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
-        text=True,
         start_new_session=os.name != "nt",
     )
+    chunks: list[bytes] = []
+
+    def drain_output() -> None:
+        stream = proc.stdout
+        if stream is None:
+            return
+        fd = stream.fileno()
+        while True:
+            try:
+                data = os.read(fd, 4096)
+            except OSError:
+                break
+            if not data:
+                break
+            chunks.append(data)
+
+    reader = threading.Thread(target=drain_output, daemon=True)
+    reader.start()
     if stdin_text:
         time.sleep(input_delay)
+        closed = False
         for line in stdin_text.splitlines():
             # Trickle characters below the PL011 16-byte RX FIFO depth.  A
             # whole-line write can overflow the UART FIFO when the guest
             # console task is busy with other IPC and drop input bytes.
             for ch in line + "\n":
-                proc.stdin.write(ch)
-                proc.stdin.flush()
+                try:
+                    proc.stdin.write(ch.encode("utf-8"))
+                    proc.stdin.flush()
+                except (BrokenPipeError, OSError):
+                    closed = True
+                    break
                 time.sleep(0.01)
+            if closed:
+                break
             time.sleep(0.05)
     try:
-        output, _ = proc.communicate(timeout=timeout)
+        proc.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
         _kill_tree(proc)
-        output, _ = proc.communicate(timeout=10)
-    return output or ""
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            pass
+    reader.join(timeout=5)
+    output = b"".join(chunks).decode("utf-8", errors="replace")
+    return output.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def _run_command(script: Path) -> list[str]:
