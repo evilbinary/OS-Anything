@@ -17,7 +17,7 @@ targets: [qemu, metal]
 toolchains: [aarch64-none-elf]
 
 provides: [posix.v1]
-requires: [syscall.v1, process.v1, aspace.v1, pmm.v1, serial.v1, cpu.v1, timer.v1, vfs.v1, sched.v1, loader.v1, smp.v1, usercopy.v1]
+requires: [syscall.v1, process.v1, context.v1, aspace.v1, pmm.v1, serial.v1, cpu.v1, timer.v1, vfs.v1, sched.v1, loader.v1, smp.v1, usercopy.v1]
 
 architectures: [arm64]
 

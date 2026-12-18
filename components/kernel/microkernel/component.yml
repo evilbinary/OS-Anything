@@ -31,6 +31,7 @@ requires:
   - loader.v1
   - process.v1
   - sched.v1
+  - context.v1
   - syscall.v1
   - mk.syscall.v1
   - timer.v1

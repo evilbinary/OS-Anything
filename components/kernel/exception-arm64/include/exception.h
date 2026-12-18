@@ -8,7 +8,9 @@
 #ifndef OA_EXCEPTION_H
 #define OA_EXCEPTION_H
 
-#define OA_EXCEPTION_FRAME_SIZE 800
+#include "context.h"
+
+#define OA_EXCEPTION_FRAME_SIZE OA_CONTEXT_FRAME_SIZE
 
 typedef void *(*exception_dispatch_t)(void *frame);
 
@@ -31,5 +33,7 @@ void *exception_frame_create_user(void (*entry)(void *),
                                   unsigned long user_stack_size);
 
 void exception_resume(void *frame) __attribute__((noreturn));
+
+void *exception_entry(void *frame);
 
 #endif

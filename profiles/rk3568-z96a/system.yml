@@ -33,6 +33,7 @@ verify:
     - "[oa] emmc read ok"
     - "[oa] timer irq 4 Hz"
     - "[oa] tick 4"
+    - "[oa] context ok"
 
 components:
   kernel: kernel@0.1.0
@@ -43,6 +44,7 @@ components:
   block: sdhci-rk3568@0.1.0
   board: board-rk3568@0.1.0
   exception: exception-arm64@0.1.0
+  context: context-arm64@0.1.0
   cap: cap@0.1.0
   irq: irq@0.1.0
   intc: gic-v3@0.1.0

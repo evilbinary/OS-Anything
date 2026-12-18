@@ -29,6 +29,7 @@ verify:
       output: yui-preview.ppm
 
   expect:
+    - "[oa] context ok capacity="
     - "[sh] OS-Anything shell"
     - "[sh] boot script"
     - "[oa] smp cpu1 ready"

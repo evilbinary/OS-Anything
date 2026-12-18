@@ -17,11 +17,12 @@ static int failures;
 static unsigned long g_frames[8];
 static int g_blocked[8];
 
-void *process_frame(oa_pid_t pid) {
+int process_set_result(oa_pid_t pid, unsigned long value) {
     if (pid <= 0 || pid >= 8) {
-        return 0;
+        return -22;
     }
-    return &g_frames[pid];
+    g_frames[pid] = value;
+    return 0;
 }
 
 int process_is_blocked(oa_pid_t pid) {

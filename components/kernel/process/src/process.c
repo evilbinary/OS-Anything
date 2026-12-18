@@ -10,8 +10,8 @@
 
 #include "process.h"
 #include "aspace.h"
+#include "context.h"
 #include "cpu.h"
-#include "exception.h"
 #include "pmm.h"
 #include "string.h"
 
@@ -19,6 +19,7 @@
 #define OA_KERNEL_STACK_PAGES 2UL
 #define OA_KERNEL_STACK_SIZE (OA_PAGE_SIZE * OA_KERNEL_STACK_PAGES)
 #define OA_PROCESS_CPUS 4
+#define OA_PROCESS_PENDING_CONTEXTS 128
 
 typedef struct oa_process {
     oa_pid_t pid;
@@ -33,7 +34,7 @@ typedef struct oa_process {
     int kill_pending;
     unsigned long events;
     unsigned long wait_mask;
-    void *frame;
+    oa_context_t context;
     void *aspace;
     void *kernel_stack;
     char name[OA_PROCESS_NAME_MAX];
@@ -44,11 +45,33 @@ static oa_process_t *g_head;
 static oa_process_t *g_free_procs;
 static void *g_free_stacks;
 static oa_process_t *g_current[OA_PROCESS_CPUS];
+static oa_context_t g_pending_contexts[OA_PROCESS_PENDING_CONTEXTS];
+static int g_pending_context_count;
 static int g_count;
 
 static unsigned int current_slot(void) {
     unsigned int id = cpu_id();
     return id < OA_PROCESS_CPUS ? id : 0;
+}
+
+static void defer_context_destroy(oa_context_t ctx) {
+    if (!ctx) {
+        return;
+    }
+    if (context_destroy(ctx) == OA_CONTEXT_EBUSY &&
+        g_pending_context_count < OA_PROCESS_PENDING_CONTEXTS) {
+        g_pending_contexts[g_pending_context_count++] = ctx;
+    }
+}
+
+static void flush_pending_contexts(void) {
+    int out = 0;
+    for (int i = 0; i < g_pending_context_count; i++) {
+        if (context_destroy(g_pending_contexts[i]) == OA_CONTEXT_EBUSY) {
+            g_pending_contexts[out++] = g_pending_contexts[i];
+        }
+    }
+    g_pending_context_count = out;
 }
 
 static oa_process_t *find_process(oa_pid_t pid) {
@@ -139,6 +162,10 @@ static void reap_process(oa_process_t *p) {
             g_current[cpu] = 0;
         }
     }
+    if (p->context) {
+        defer_context_destroy(p->context);
+        p->context = 0;
+    }
     p->affinity = -1;
     p->cpu = -1;
     p->last_cpu = -1;
@@ -147,12 +174,18 @@ static void reap_process(oa_process_t *p) {
 }
 
 int process_init(void) {
+    int rc = context_init();
+    if (rc != OA_CONTEXT_OK && rc != OA_CONTEXT_EBUSY) {
+        return rc;
+    }
+    context_set_aspace_switch((oa_context_aspace_switch_t)aspace_switch);
     g_head = 0;
     g_free_procs = 0;
     g_free_stacks = 0;
     for (unsigned int i = 0; i < OA_PROCESS_CPUS; i++) {
         g_current[i] = 0;
     }
+    g_pending_context_count = 0;
     g_count = 0;
     return 0;
 }
@@ -169,6 +202,15 @@ oa_pid_t process_create(void (*entry)(void *),
     if (!p) {
         return -12;
     }
+    oa_context_t context = 0;
+    int rc = context_create_user(entry, arg, user_stack_top, kernel_stack,
+                                 kernel_stack_size, 0,
+                                 OA_CONTEXT_FLAG_USER | OA_CONTEXT_FLAG_FPU,
+                                 &context);
+    if (rc != OA_CONTEXT_OK) {
+        free_process(p);
+        return rc;
+    }
     p->pid = alloc_pid();
     p->level = OA_PROCESS_LEVEL_KERNEL;
     p->state = 1;
@@ -176,12 +218,7 @@ oa_pid_t process_create(void (*entry)(void *),
     p->affinity = -1;
     p->cpu = -1;
     p->last_cpu = -1;
-    p->frame = exception_frame_create_user(entry,
-                                           arg,
-                                           kernel_stack,
-                                           kernel_stack_size,
-                                           user_stack_top,
-                                           0);
+    p->context = context;
     p->kernel_stack = 0;
     link_process(p);
     return p->pid;
@@ -198,8 +235,21 @@ oa_pid_t process_create_user(void (*entry)(void *),
     oa_process_t *p = alloc_process();
     if (!stack || !p) {
         free_stack(stack);
-        free_process(p);
+        if (p) {
+            free_process(p);
+        }
         return -12;
+    }
+    oa_context_t context = 0;
+    int rc = context_create_user(entry, arg, user_stack_top, stack,
+                                 OA_KERNEL_STACK_SIZE, aspace,
+                                 OA_CONTEXT_FLAG_USER | OA_CONTEXT_FLAG_FPU |
+                                     OA_CONTEXT_FLAG_ASPACE,
+                                 &context);
+    if (rc != OA_CONTEXT_OK) {
+        free_stack(stack);
+        free_process(p);
+        return rc;
     }
     p->pid = alloc_pid();
     p->level = OA_PROCESS_LEVEL_USER;
@@ -210,52 +260,73 @@ oa_pid_t process_create_user(void (*entry)(void *),
     p->last_cpu = -1;
     p->aspace = aspace;
     p->kernel_stack = stack;
-    p->frame = exception_frame_create_user(entry,
-                                           arg,
-                                           stack,
-                                           OA_KERNEL_STACK_SIZE,
-                                           user_stack_top,
-                                           0);
+    p->context = context;
     link_process(p);
     return p->pid;
 }
 
 void *process_frame(oa_pid_t pid) {
     oa_process_t *p = find_process(pid);
-    return p ? p->frame : 0;
+    return p && p->context ? context_frame(p->context) : 0;
+}
+
+struct oa_context *process_context(oa_pid_t pid) {
+    oa_process_t *p = find_process(pid);
+    return p ? p->context : 0;
+}
+
+int process_set_result(oa_pid_t pid, unsigned long value) {
+    oa_process_t *p = find_process(pid);
+    if (!p || !p->context) {
+        return -22;
+    }
+    return context_set_reg(p->context, OA_CONTEXT_REG_RETURN, value) ==
+                   OA_CONTEXT_OK
+               ? 0
+               : -22;
 }
 
 int process_set_user_args(oa_pid_t pid,
                           unsigned long argc,
                           unsigned long argv,
                           unsigned long envp) {
-    void *frame = process_frame(pid);
-    if (!frame) {
+    oa_process_t *p = find_process(pid);
+    if (!p || !p->context) {
         return -22;
     }
-    unsigned long *f = (unsigned long *)frame;
-    f[0] = argc;
-    f[1] = argv;
-    f[2] = envp;
+    if (context_set_reg(p->context, OA_CONTEXT_REG_ARG0, argc) !=
+            OA_CONTEXT_OK ||
+        context_set_reg(p->context, OA_CONTEXT_REG_ARG1, argv) !=
+            OA_CONTEXT_OK ||
+        context_set_reg(p->context, OA_CONTEXT_REG_ARG2, envp) !=
+            OA_CONTEXT_OK) {
+        return -22;
+    }
     return 0;
 }
 
 oa_pid_t process_fork(oa_pid_t parent, void *aspace) {
     oa_process_t *parent_process = find_process(parent);
-    if (!parent_process || !parent_process->frame || !aspace) {
+    if (!parent_process || !parent_process->context || !aspace) {
         return -22;
     }
     void *stack = alloc_stack();
     oa_process_t *p = alloc_process();
     if (!stack || !p) {
         free_stack(stack);
-        free_process(p);
+        if (p) {
+            free_process(p);
+        }
         return -12;
     }
-    unsigned long top = (unsigned long)stack + OA_KERNEL_STACK_SIZE;
-    unsigned long *frame = (unsigned long *)(top - OA_EXCEPTION_FRAME_SIZE);
-    memcpy(frame, parent_process->frame, OA_EXCEPTION_FRAME_SIZE);
-    frame[0] = 0;
+    oa_context_t context = 0;
+    int rc = context_clone(parent_process->context, stack,
+                           OA_KERNEL_STACK_SIZE, aspace, &context);
+    if (rc != OA_CONTEXT_OK) {
+        free_stack(stack);
+        free_process(p);
+        return rc;
+    }
 
     p->pid = alloc_pid();
     p->level = parent_process->level;
@@ -266,7 +337,7 @@ oa_pid_t process_fork(oa_pid_t parent, void *aspace) {
     p->last_cpu = -1;
     p->aspace = aspace;
     p->kernel_stack = stack;
-    p->frame = frame;
+    p->context = context;
     memcpy(p->name, parent_process->name, sizeof(p->name));
     link_process(p);
     return p->pid;
@@ -274,11 +345,10 @@ oa_pid_t process_fork(oa_pid_t parent, void *aspace) {
 
 int process_set_frame(oa_pid_t pid, void *frame) {
     oa_process_t *p = find_process(pid);
-    if (!p || !frame) {
+    if (!p || !p->context || !frame) {
         return -22;
     }
-    p->frame = frame;
-    return 0;
+    return context_bind_frame(p->context, frame) == OA_CONTEXT_OK ? 0 : -22;
 }
 
 int process_set_aspace(oa_pid_t pid, void *space) {
@@ -287,6 +357,9 @@ int process_set_aspace(oa_pid_t pid, void *space) {
         return -22;
     }
     p->aspace = space;
+    if (p->context) {
+        context_bind_aspace(p->context, space);
+    }
     return 0;
 }
 
@@ -336,8 +409,8 @@ int process_raise_event(oa_pid_t pid, unsigned long bits) {
         p->wait_mask = 0;
         p->state = 1;
         p->waiting_for = 0;
-        if (p->frame) {
-            ((unsigned long *)p->frame)[0] = ready;
+        if (p->context) {
+            context_set_reg(p->context, OA_CONTEXT_REG_RETURN, ready);
         }
     }
     return 0;
@@ -356,16 +429,33 @@ int process_set_current(oa_pid_t pid) {
     }
     if (pid == 0) {
         g_current[slot] = 0;
+        context_deactivate();
+        flush_pending_contexts();
         return 0;
     }
     oa_process_t *p = find_process(pid);
     if (!p) {
         return -22;
     }
+    if (old != p && p->context && !context_activate(p->context)) {
+        g_current[slot] = old;
+        if (old) {
+            old->cpu = (int)slot;
+        }
+        return -22;
+    }
     g_current[slot] = p;
     p->cpu = (int)slot;
     p->last_cpu = (int)slot;
+    flush_pending_contexts();
     return 0;
+}
+
+void *process_switch_to(oa_pid_t pid) {
+    if (process_set_current(pid) != 0) {
+        return 0;
+    }
+    return process_frame(pid);
 }
 
 int process_count(void) {
@@ -420,8 +510,9 @@ static int wake_parent(oa_pid_t child, int code) {
     }
     parent->state = 1;
     parent->waiting_for = 0;
-    if (parent->frame) {
-        ((unsigned long *)parent->frame)[0] = (unsigned long)code;
+    if (parent->context) {
+        context_set_reg(parent->context, OA_CONTEXT_REG_RETURN,
+                        (unsigned long)code);
     }
     return 1;
 }

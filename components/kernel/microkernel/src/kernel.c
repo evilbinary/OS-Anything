@@ -27,6 +27,7 @@
 #include "mmu.h"
 #include "aspace.h"
 #include "process.h"
+#include "context.h"
 #include "string.h"
 #include "syscall.h"
 #include "syscall_mk.h"
@@ -231,15 +232,23 @@ static void *svc_entry(void *frame) {
     if (pid > 0) {
         process_set_frame(pid, frame);
     }
-    unsigned long *f = (unsigned long *)frame;
-    long ret = syscall_dispatch((unsigned int)f[0],
-                                (long)f[1],
-                                (long)f[2],
-                                (long)f[3],
-                                (long)f[4],
-                                (long)f[5],
-                                (long)f[6]);
-    f[0] = (unsigned long)ret;
+    unsigned long nr = 0;
+    unsigned long a0 = 0, a1 = 0, a2 = 0, a3 = 0, a4 = 0, a5 = 0;
+    context_frame_get(frame, OA_CONTEXT_REG_SYSCALL_NR, &nr);
+    context_frame_get(frame, OA_CONTEXT_REG_SYSCALL_ARG0, &a0);
+    context_frame_get(frame, OA_CONTEXT_REG_SYSCALL_ARG1, &a1);
+    context_frame_get(frame, OA_CONTEXT_REG_SYSCALL_ARG2, &a2);
+    context_frame_get(frame, OA_CONTEXT_REG_SYSCALL_ARG3, &a3);
+    context_frame_get(frame, OA_CONTEXT_REG_SYSCALL_ARG4, &a4);
+    context_frame_get(frame, OA_CONTEXT_REG_SYSCALL_ARG5, &a5);
+    long ret = syscall_dispatch((unsigned int)nr,
+                                (long)a0,
+                                (long)a1,
+                                (long)a2,
+                                (long)a3,
+                                (long)a4,
+                                (long)a5);
+    context_frame_set(frame, OA_CONTEXT_REG_RETURN, (unsigned long)ret);
     void *next = syscall_take_switch_frame();
     smp_unlock();
     return next ? next : frame;
@@ -283,10 +292,11 @@ static void *mk_schedule_cpu1(void *frame) {
     }
     int next = oa_kernel_pick_next(cur);
     if (next > 0) {
-        process_set_current(next);
-        aspace_switch(process_aspace(next));
-        g_smp_user_sched = 1;
-        return process_frame(next);
+        void *next_frame = process_switch_to(next);
+        if (next_frame) {
+            g_smp_user_sched = 1;
+            return next_frame;
+        }
     }
     if (cur > 0 && process_is_available(cur)) {
         return frame;
@@ -345,10 +355,11 @@ void *irq_entry(void *frame) {
     }
     int next = oa_kernel_pick_next(current);
     if (next > 0 && next != current) {
-        process_set_current(next);
-        aspace_switch(process_aspace(next));
-        smp_unlock();
-        return process_frame(next);
+        void *next_frame = process_switch_to(next);
+        if (next_frame) {
+            smp_unlock();
+            return next_frame;
+        }
     }
     smp_unlock();
     return frame;
@@ -397,6 +408,11 @@ void kernel_main(const oa_boot_info_t *boot) {
         serial_puts("[oa] microkernel: process_init failed\n");
         cpu_halt();
     }
+    serial_puts("[oa] context ok capacity=");
+    serial_putu(context_capacity());
+    serial_puts(" caps=0x");
+    serial_puthex(context_caps());
+    serial_putc('\n');
     aspace_set_tlb_hook(oa_kernel_tlb_shootdown);
     g_idle_space = aspace_create();
     if (!g_idle_space || aspace_switch(g_idle_space) != 0) {

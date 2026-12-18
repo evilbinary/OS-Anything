@@ -50,6 +50,7 @@ verify:
     sleep 200
   expect:
     - "[oa] microkernel: boot"
+    - "[oa] context ok capacity="
     - "[oa] mk smp mmu ok"
     - "[oa] mk smp gic ok"
     - "[oa] mk smp cpu1 ready"
@@ -158,6 +159,7 @@ assembly:
     runtimekernel: runtime-kernel@0.1.0
     syscall: syscall@0.1.0
     exception: exception-arm64@0.1.0
+    context: context-arm64@0.1.0
     irq: irq@0.1.0
     intc: gic-v2@0.1.0
     timer: timer@0.1.0

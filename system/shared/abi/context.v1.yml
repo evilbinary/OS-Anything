@@ -1,14 +1,14 @@
 # OS-Anything
 # Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
-# Date: 2026-12-10
+# Date: 2026-12-18
 
 apiVersion: osa/v0
 kind: Interface
 id: context.v1
-version: 1.0.0
-status: draft
-summary: 执行上下文。保存/恢复一个执行流的 CPU 状态；不负责调度策略、地址空间和 IPC。可移植到 x86_64 / arm64 / riscv64 / armv7-m。
+version: 1.1.0
+status: experimental
+summary: 完整任务上下文。保存/恢复协作式内核流与 EL0/EL1 抢占任务帧（通用寄存器、FP/SIMD、PC/SP/PSR），支持 per-CPU 当前上下文与地址空间绑定；不负责调度策略和 IPC。
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
@@ -19,12 +19,45 @@ types:
   context_entry:
     kind: alias
     of: "void (*)(void *)"
+  context_aspace_switch:
+    kind: alias
+    of: "int (*)(void *)"
   context_flags:
     kind: enum
-    values: [OA_CONTEXT_FLAG_NONE, OA_CONTEXT_FLAG_FPU]
+    values:
+      - OA_CONTEXT_FLAG_NONE
+      - OA_CONTEXT_FLAG_FPU
+      - OA_CONTEXT_FLAG_USER
+      - OA_CONTEXT_FLAG_ASPACE
   context_cap:
     kind: enum
-    values: [OA_CONTEXT_CAP_FPU, OA_CONTEXT_CAP_IRQ, OA_CONTEXT_CAP_ASPACE]
+    values:
+      - OA_CONTEXT_CAP_FPU
+      - OA_CONTEXT_CAP_IRQ
+      - OA_CONTEXT_CAP_ASPACE
+      - OA_CONTEXT_CAP_SMP
+  context_reg:
+    kind: enum
+    values:
+      - OA_CONTEXT_REG_ARG0
+      - OA_CONTEXT_REG_ARG1
+      - OA_CONTEXT_REG_ARG2
+      - OA_CONTEXT_REG_ARG3
+      - OA_CONTEXT_REG_ARG4
+      - OA_CONTEXT_REG_ARG5
+      - OA_CONTEXT_REG_RETURN
+      - OA_CONTEXT_REG_FP
+      - OA_CONTEXT_REG_LR
+      - OA_CONTEXT_REG_SP
+      - OA_CONTEXT_REG_PC
+      - OA_CONTEXT_REG_PSR
+      - OA_CONTEXT_REG_SYSCALL_NR
+      - OA_CONTEXT_REG_SYSCALL_ARG0
+      - OA_CONTEXT_REG_SYSCALL_ARG1
+      - OA_CONTEXT_REG_SYSCALL_ARG2
+      - OA_CONTEXT_REG_SYSCALL_ARG3
+      - OA_CONTEXT_REG_SYSCALL_ARG4
+      - OA_CONTEXT_REG_SYSCALL_ARG5
 
 methods:
   - name: context_init
@@ -33,9 +66,9 @@ methods:
     output: i32
     side_effects: none
     invariants:
-      - 必须在 context_create / context_switch 之前调用
+      - 必须在 context_create / context_create_user / context_activate 之前调用
       - 重复调用返回 OA_EBUSY，不破坏已有上下文
-      - 成功后 context_current() 返回 root context
+      - 成功后 context_current() 在 boot CPU 返回 root context
     errors: [OA_EBUSY]
 
   - name: context_capacity
@@ -48,7 +81,7 @@ methods:
       - 容量在 context_init 后保持不变
 
   - name: context_create
-    summary: 用调用者提供的栈创建新上下文；首次调度时执行 entry(arg)。
+    summary: 用调用者提供的栈创建协作式内核上下文；首次调度时执行 entry(arg)。
     inputs:
       - { name: entry, type: context_entry }
       - { name: arg, type: "void *" }
@@ -59,34 +92,90 @@ methods:
     output: i32
     side_effects: none
     invariants:
-      - stack 必须按架构 ABI 对齐：x86_64 / arm64 / riscv64 为 16 字节，armv7-m 为 8 字节
+      - stack 按 ABI 对齐（x86_64 / arm64 / riscv64 16 字节，armv7-m 8 字节）
       - stack_size >= 4096，且栈内存在上下文生命周期内有效
-      - flags 不支持时返回 OA_ENOTSUP
+      - 支持 OA_CONTEXT_FLAG_FPU；未知 flags 返回 OA_ENOTSUP
       - 成功时 *out 非空；失败时不修改 *out
       - 新上下文处于 ready 状态，尚未运行
-      - entry 不允许返回；需要结束时由上层调度器切走
+      - entry 不返回；需要结束时由上层调度器切走
+    errors: [OA_EINVAL, OA_ENOSPC, OA_ENOTSUP]
+
+  - name: context_create_user
+    summary: 创建完整 EL0/用户任务上下文，绑定内核栈和可选地址空间。
+    inputs:
+      - { name: entry, type: context_entry }
+      - { name: arg, type: "void *" }
+      - { name: user_stack_top, type: "void *" }
+      - { name: kernel_stack, type: "void *" }
+      - { name: kernel_stack_size, type: "unsigned long" }
+      - { name: aspace, type: "void *" }
+      - { name: flags, type: context_flags }
+      - { name: out, type: "context *" }
+    output: i32
+    side_effects: none
+    invariants:
+      - user_stack_top 与 kernel_stack 按架构 ABI 对齐
+      - kernel_stack_size >= 4096 且容纳完整 trap frame
+      - 初始 trap frame 返回到 entry，返回寄存器携带 arg，用户 SP 为 user_stack_top
+      - aspace 非空时绑定到上下文，并在切换时通过 aspace hook 激活
+      - 成功时 *out 非空；失败时不修改 *out
+    errors: [OA_EINVAL, OA_ENOSPC, OA_ENOTSUP]
+
+  - name: context_clone
+    summary: 复制父任务 trap frame 到新内核栈；子上下文返回值为 0。
+    inputs:
+      - { name: parent, type: context }
+      - { name: kernel_stack, type: "void *" }
+      - { name: kernel_stack_size, type: "unsigned long" }
+      - { name: aspace, type: "void *" }
+      - { name: out, type: "context *" }
+    output: i32
+    side_effects: none
+    invariants:
+      - parent 必须是未销毁的 TRAP 上下文
+      - 子上下文保存完整寄存器与 FP/SIMD 状态，返回寄存器置 0
+      - 子上下文绑定新地址空间，不拥有父上下文内核栈
     errors: [OA_EINVAL, OA_ENOSPC, OA_ENOTSUP]
 
   - name: context_switch
-    summary: 保存当前上下文并切换到 next；next 首次运行时进入 entry。
+    summary: 协作式保存当前上下文并切换到 next；next 首次运行时进入 entry。
     inputs:
       - { name: next, type: context }
     output: void
     side_effects: none
     invariants:
-      - next 必须由 context_create 创建且未销毁
-      - 只能在普通执行流调用；v1 不支持在中断处理程序中调用
+      - 仅用于 ROOT/COOP 内核执行流；抢占任务用 context_activate
       - 当前上下文被恢复时，从本次调用之后继续
-      - 实现必须保存 ABI 要求的 callee-saved 寄存器和栈指针
-      - 是否保存调用者寄存器和 FPU 状态由 context_caps() 报告
+      - 保存 ABI 要求的 callee-saved 寄存器和栈指针
+      - context_caps 含 OA_CONTEXT_CAP_FPU 时同时保存 FP/SIMD callee-saved 状态
+
+  - name: context_activate
+    summary: 在异常/系统调用返回路径激活下一个 TRAP 任务上下文。
+    inputs:
+      - { name: next, type: context }
+    output: "void *"
+    side_effects: none
+    invariants:
+      - next 为 NULL 等价于 context_deactivate
+      - 更新当前 CPU 的 current context，把旧 TRAP 上下文标为 ready
+      - next 绑定 aspace 且注册了 aspace hook 时先切换地址空间
+      - 返回 next 的完整 trap frame 指针，失败返回 NULL
+      - 调度策略仍由 sched.v1 决定
+
+  - name: context_deactivate
+    summary: 将当前 CPU 的 TRAP 上下文脱机（空闲循环前调用）。
+    inputs: []
+    output: void
+    side_effects: none
+    invariants:
+      - 当前为 TRAP 上下文时标为 ready 并把 current 置空
+      - 不影响 ROOT 上下文
 
   - name: context_current
-    summary: 返回当前上下文；context_init 之前返回 NULL。
+    summary: 返回当前 CPU 的上下文；context_init 之前或空闲时返回 NULL。
     inputs: []
     output: context
     side_effects: none
-    invariants:
-      - 返回值要么是 root context，要么是已创建且未销毁的上下文
 
   - name: context_destroy
     summary: 回收一个已停止的上下文槽位；调用者保留栈内存的所有权。
@@ -95,8 +184,7 @@ methods:
     output: i32
     side_effects: none
     invariants:
-      - ctx 不能是当前上下文或 root context
-      - ctx 必须已停止，且不再被调度
+      - ctx 不能是任意 CPU 的当前上下文或 root context（返回 OA_EBUSY）
       - 销毁后 ctx 句柄失效
     errors: [OA_EINVAL, OA_EBUSY]
 
@@ -107,8 +195,9 @@ methods:
     side_effects: none
     invariants:
       - OA_CONTEXT_CAP_FPU 表示切换时保存架构要求的 FPU/SIMD 状态
-      - OA_CONTEXT_CAP_IRQ 表示支持中断上下文切换（v2）
-      - OA_CONTEXT_CAP_ASPACE 表示上下文可绑定独立地址空间（v2）
+      - OA_CONTEXT_CAP_IRQ 表示支持异常/中断返回时的任务帧切换
+      - OA_CONTEXT_CAP_ASPACE 表示上下文可绑定并切换独立地址空间
+      - OA_CONTEXT_CAP_SMP 表示 per-CPU current 跟踪
 
   - name: context_stack_peak
     summary: 返回上下文栈的高水位（字节），用于教学和调试。
@@ -120,6 +209,94 @@ methods:
       - 返回值 <= 创建时传入的 stack_size
       - 实现可以不跟踪栈使用，此时返回 0
 
+  - name: context_bind_aspace
+    summary: 更新任务上下文绑定的地址空间。
+    inputs:
+      - { name: ctx, type: context }
+      - { name: aspace, type: "void *" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: context_aspace
+    summary: 返回任务上下文绑定的地址空间。
+    inputs:
+      - { name: ctx, type: context }
+    output: "void *"
+    side_effects: none
+
+  - name: context_set_aspace_switch
+    summary: 注册切换 TRAP 上下文时调用的地址空间切换 hook。
+    inputs:
+      - { name: fn, type: context_aspace_switch }
+    output: void
+    side_effects: none
+    invariants:
+      - hook 返回非 0 时 context_activate 不切换 current
+
+  - name: context_bind_frame
+    summary: 同步 TRAP 上下文当前的 trap frame 指针（异常入口调用）。
+    inputs:
+      - { name: ctx, type: context }
+      - { name: frame, type: "void *" }
+    output: i32
+    side_effects: none
+    invariants:
+      - 仅对 TRAP 上下文有效
+
+  - name: context_frame
+    summary: 返回上下文当前 trap frame 指针（协作式上下文返回 NULL）。
+    inputs:
+      - { name: ctx, type: context }
+    output: "void *"
+    side_effects: none
+
+  - name: context_frame_size
+    summary: 返回架构 trap frame 字节数，供信号帧/调试代码使用。
+    inputs: []
+    output: "unsigned long"
+    side_effects: none
+
+  - name: context_frame_get
+    summary: 从原始 trap frame 读取架构无关角色寄存器。
+    inputs:
+      - { name: frame, type: "const void *" }
+      - { name: reg, type: "unsigned int" }
+      - { name: value, type: "unsigned long *" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: context_frame_set
+    summary: 向原始 trap frame 写入架构无关角色寄存器。
+    inputs:
+      - { name: frame, type: "void *" }
+      - { name: reg, type: "unsigned int" }
+      - { name: value, type: "unsigned long" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: context_get_reg
+    summary: 读取上下文 trap frame 中的角色寄存器。
+    inputs:
+      - { name: ctx, type: context }
+      - { name: reg, type: "unsigned int" }
+      - { name: value, type: "unsigned long *" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: context_set_reg
+    summary: 写入上下文 trap frame 中的角色寄存器。
+    inputs:
+      - { name: ctx, type: context }
+      - { name: reg, type: "unsigned int" }
+      - { name: value, type: "unsigned long" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
 conformance:
   - context/init
   - context/create-invalid-stack
@@ -128,6 +305,9 @@ conformance:
   - context/switch-ab-riscv64
   - context/switch-ab-armv7m
   - context/destroy-current-rejected
+  - context/create-user-frame
+  - context/clone-resume-zero
+  - context/activate-per-cpu
 
 compatibility:
   abi: function-call

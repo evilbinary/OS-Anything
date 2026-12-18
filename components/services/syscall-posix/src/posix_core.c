@@ -8,6 +8,7 @@
 #include "posix.h"
 #include "syscall.h"
 #include "process.h"
+#include "context.h"
 #include "aspace.h"
 #include "pmm.h"
 #include "serial.h"
@@ -67,7 +68,8 @@ void *memcpy(void *dst, const void *src, unsigned long n);
 #define OA_USER_STACK_LO 0x48200000UL
 #define OA_USER_STACK_HI 0x48400000UL
 #define OA_USER_STACK_TOP OA_USER_STACK_HI
-#define OA_SIGNAL_FRAME_WORDS 100UL /* matches arm64 OA_EXCEPTION_FRAME_SIZE (800) */
+#define OA_SIGNAL_FRAME_MAX_WORDS 128UL
+#define OA_SIGNAL_FRAME_BYTES context_frame_size()
 
 #define OA_EXEC_BUF_SIZE (512UL * 1024UL)
 #define OA_ARG_MAX 8
@@ -269,9 +271,7 @@ static long pipe_block_current(void) {
     }
     int next = posix_pick_next(current);
     if (next > 0) {
-        process_set_current(next);
-        aspace_switch(process_aspace(next));
-        void *next_frame = process_frame(next);
+        void *next_frame = process_switch_to(next);
         posix_deliver_signal((unsigned long *)next_frame);
         syscall_set_switch_frame(next_frame);
         return 0;
@@ -314,10 +314,7 @@ static void pipe_service_readers(int pipe_index) {
                 aspace_switch(prev);
             }
         }
-        unsigned long *frame = (unsigned long *)process_frame(pid);
-        if (frame) {
-            frame[0] = (unsigned long)result;
-        }
+        process_set_result(pid, (unsigned long)result);
         wait->used = 0;
         process_wake(pid);
     }
@@ -345,10 +342,7 @@ static void pipe_service_writers(int pipe_index) {
             }
             result = (long)wait->len;
         }
-        unsigned long *frame = (unsigned long *)process_frame(pid);
-        if (frame) {
-            frame[0] = (unsigned long)result;
-        }
+        process_set_result(pid, (unsigned long)result);
         wait->used = 0;
         process_wake(pid);
     }
@@ -1349,9 +1343,7 @@ static long posix_wait(long pid, long a1, long a2, long a3, long a4, long a5) {
         process_block(current, (int)pid);
         int next = posix_pick_next(current);
         if (next > 0) {
-            process_set_current(next);
-            aspace_switch(process_aspace(next));
-            void *next_frame = process_frame(next);
+            void *next_frame = process_switch_to(next);
             posix_deliver_signal((unsigned long *)next_frame);
             syscall_set_switch_frame(next_frame);
             return 0;
@@ -1421,29 +1413,35 @@ static long posix_sigreturn(long a0, long a1, long a2, long a3, long a4, long a5
     if (!frame) {
         return -22;
     }
-    unsigned long saved = frame[33];
-    if ((saved & 0xFUL) || saved < OA_USER_STACK_LO + OA_SIGNAL_FRAME_WORDS * 8 ||
+    unsigned long frame_bytes = OA_SIGNAL_FRAME_BYTES;
+    if (frame_bytes == 0 ||
+        frame_bytes / sizeof(unsigned long) > OA_SIGNAL_FRAME_MAX_WORDS) {
+        return -22;
+    }
+    unsigned long saved = 0;
+    context_frame_get(frame, OA_CONTEXT_REG_SP, &saved);
+    if ((saved & 0xFUL) || saved < OA_USER_STACK_LO + frame_bytes ||
         saved > OA_USER_STACK_HI) {
         terminate_current(-1, "bad sigreturn");
         return 0;
     }
-    unsigned long buf[OA_SIGNAL_FRAME_WORDS];
-    if (copy_from_user(buf, (const void *)saved, sizeof(buf)) != 0) {
+    unsigned long buf[OA_SIGNAL_FRAME_MAX_WORDS];
+    if (copy_from_user(buf, (const void *)saved, frame_bytes) != 0) {
         terminate_current(-1, "bad sigreturn");
         return 0;
     }
-    unsigned long spsr = buf[32];
-    unsigned long elr = buf[31];
-    unsigned long sp = buf[33];
+    unsigned long spsr = 0, elr = 0, sp = 0, retval = 0;
+    context_frame_get(buf, OA_CONTEXT_REG_PSR, &spsr);
+    context_frame_get(buf, OA_CONTEXT_REG_PC, &elr);
+    context_frame_get(buf, OA_CONTEXT_REG_SP, &sp);
+    context_frame_get(buf, OA_CONTEXT_REG_RETURN, &retval);
     if ((spsr & 0xFUL) != 0 || elr < OA_USER_CODE_LO || elr >= OA_USER_CODE_HI ||
         sp < OA_USER_STACK_LO || sp >= OA_USER_STACK_HI) {
         terminate_current(-1, "bad sigreturn");
         return 0;
     }
-    for (unsigned long i = 0; i < OA_SIGNAL_FRAME_WORDS; i++) {
-        frame[i] = buf[i];
-    }
-    return (long)buf[0];
+    memcpy(frame, buf, frame_bytes);
+    return (long)retval;
 }
 
 static long posix_sigprocmask(long how, long mask, long a2, long a3, long a4, long a5) {
@@ -1473,7 +1471,14 @@ void posix_deliver_signal(unsigned long *frame) {
     if (!valid_pipe_pid(pid) || !frame) {
         return;
     }
-    if ((frame[32] & 0xFUL) != 0) {
+    unsigned long frame_bytes = OA_SIGNAL_FRAME_BYTES;
+    if (frame_bytes == 0 ||
+        frame_bytes / sizeof(unsigned long) > OA_SIGNAL_FRAME_MAX_WORDS) {
+        return;
+    }
+    unsigned long psr = 0;
+    if (context_frame_get(frame, OA_CONTEXT_REG_PSR, &psr) != OA_CONTEXT_OK ||
+        (psr & 0xFUL) != 0) {
         return;
     }
     for (int sig = 1; sig < 32; sig++) {
@@ -1486,23 +1491,24 @@ void posix_deliver_signal(unsigned long *frame) {
         if (handler <= 1 || handler < OA_USER_CODE_LO || handler >= OA_USER_CODE_HI) {
             continue;
         }
-        unsigned long sp = frame[33];
-        if (sp < OA_USER_STACK_LO + OA_SIGNAL_FRAME_WORDS * 8 ||
+        unsigned long sp = 0;
+        context_frame_get(frame, OA_CONTEXT_REG_SP, &sp);
+        if (sp < OA_USER_STACK_LO + frame_bytes ||
             sp > OA_USER_STACK_HI) {
             continue;
         }
-        unsigned long saved = (sp - OA_SIGNAL_FRAME_WORDS * 8) & ~0xFUL;
+        unsigned long saved = (sp - frame_bytes) & ~0xFUL;
         if (saved < OA_USER_STACK_LO ||
-            saved + OA_SIGNAL_FRAME_WORDS * 8 > OA_USER_STACK_HI) {
+            saved + frame_bytes > OA_USER_STACK_HI) {
             continue;
         }
-        if (copy_to_user((void *)saved, frame, OA_SIGNAL_FRAME_WORDS * 8) != 0) {
+        if (copy_to_user((void *)saved, frame, frame_bytes) != 0) {
             continue;
         }
-        frame[0] = (unsigned long)sig;
-        frame[30] = OA_SIGNAL_TRAMPOLINE_VA;
-        frame[31] = handler;
-        frame[33] = saved;
+        context_frame_set(frame, OA_CONTEXT_REG_RETURN, (unsigned long)sig);
+        context_frame_set(frame, OA_CONTEXT_REG_LR, OA_SIGNAL_TRAMPOLINE_VA);
+        context_frame_set(frame, OA_CONTEXT_REG_PC, handler);
+        context_frame_set(frame, OA_CONTEXT_REG_SP, saved);
         return;
     }
 }
@@ -1551,10 +1557,7 @@ static long posix_kill(long pid, long sig, long a2, long a3, long a4, long a5) {
         }
         if (blocked && !(P_SIG_BLOCKED((int)pid) & bit)) {
             pipe_cancel_wait((int)pid);
-            unsigned long *frame = (unsigned long *)process_frame((oa_pid_t)pid);
-            if (frame) {
-                frame[0] = (unsigned long)-4;
-            }
+            process_set_result((oa_pid_t)pid, (unsigned long)-4);
             process_wake((oa_pid_t)pid);
         }
         return 0;
@@ -1830,7 +1833,7 @@ static int posix_exec_elf(const char *path, const char *const argv[],
         aspace_destroy(space);
         return -22;
     }
-    unsigned long *uf = (unsigned long *)process_frame(pid);
+    void *uf = process_frame(pid);
     if (!uf) {
         process_set_aspace(pid, old);
         if (old) {
@@ -1842,14 +1845,14 @@ static int posix_exec_elf(const char *path, const char *const argv[],
     if (old) {
         aspace_destroy(old);
     }
-    uf[0] = (unsigned long)argc;
-    uf[1] = argv_va;
-    uf[2] = envp_va;
-    uf[29] = 0;
-    uf[30] = 0;
-    uf[31] = image.entry;
-    uf[32] = 0;
-    uf[33] = sp;
+    context_frame_set(uf, OA_CONTEXT_REG_ARG0, (unsigned long)argc);
+    context_frame_set(uf, OA_CONTEXT_REG_ARG1, argv_va);
+    context_frame_set(uf, OA_CONTEXT_REG_ARG2, envp_va);
+    context_frame_set(uf, OA_CONTEXT_REG_FP, 0);
+    context_frame_set(uf, OA_CONTEXT_REG_LR, 0);
+    context_frame_set(uf, OA_CONTEXT_REG_PC, image.entry);
+    context_frame_set(uf, OA_CONTEXT_REG_PSR, 0);
+    context_frame_set(uf, OA_CONTEXT_REG_SP, sp);
     g_exec_pending = 1;
     return 0;
 }
@@ -2056,13 +2059,11 @@ static void terminate_current(int status, const char *reason) {
     int next = posix_pick_next(pid);
 
     if (next > 0) {
-        process_set_current(next);
-        aspace_switch(process_aspace(next));
+        void *next_frame = process_switch_to(next);
         if (old_space) {
             aspace_destroy(old_space);
         }
         process_reap_orphans();
-        void *next_frame = process_frame(next);
         posix_deliver_signal((unsigned long *)next_frame);
         syscall_set_switch_frame(next_frame);
         return;

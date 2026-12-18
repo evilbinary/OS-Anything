@@ -25,6 +25,7 @@ verify:
   timeout: 30
   expect:
     - "[oa] kernel-posix"
+    - "[oa] context ok capacity="
     - "[moss] 550W 量子计算机已唤醒"
     - "550W 您的 MOSS 系统正在生成中"
     - "[moss] 加载量子核心 ... OK"

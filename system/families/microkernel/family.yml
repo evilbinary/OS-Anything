@@ -28,6 +28,7 @@ interfaces:
   loader: loader.v1
   process: process.v1
   sched: sched.v1
+  context: context.v1
   cap: cap.v1
   notify: notify.v1
   runtime: runtime.v1

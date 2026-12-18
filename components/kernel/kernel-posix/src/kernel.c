@@ -17,6 +17,7 @@
 #include "aspace.h"
 #include "loader.h"
 #include "process.h"
+#include "context.h"
 #include "syscall.h"
 #include "posix.h"
 #include "vfs.h"
@@ -88,17 +89,25 @@ void *svc_entry(void *frame) {
     if (pid > 0) {
         process_set_frame(pid, frame);
     }
-    unsigned long *f = (unsigned long *)frame;
+    unsigned long nr = 0;
+    unsigned long a0 = 0, a1 = 0, a2 = 0, a3 = 0, a4 = 0, a5 = 0;
+    context_frame_get(frame, OA_CONTEXT_REG_SYSCALL_NR, &nr);
+    context_frame_get(frame, OA_CONTEXT_REG_SYSCALL_ARG0, &a0);
+    context_frame_get(frame, OA_CONTEXT_REG_SYSCALL_ARG1, &a1);
+    context_frame_get(frame, OA_CONTEXT_REG_SYSCALL_ARG2, &a2);
+    context_frame_get(frame, OA_CONTEXT_REG_SYSCALL_ARG3, &a3);
+    context_frame_get(frame, OA_CONTEXT_REG_SYSCALL_ARG4, &a4);
+    context_frame_get(frame, OA_CONTEXT_REG_SYSCALL_ARG5, &a5);
     syscall_take_switch_frame();
-    long ret = syscall_dispatch((unsigned int)f[0],
-                                (long)f[1],
-                                (long)f[2],
-                                (long)f[3],
-                                (long)f[4],
-                                (long)f[5],
-                                (long)f[6]);
+    long ret = syscall_dispatch((unsigned int)nr,
+                                (long)a0,
+                                (long)a1,
+                                (long)a2,
+                                (long)a3,
+                                (long)a4,
+                                (long)a5);
     if (!posix_take_exec_pending()) {
-        f[0] = (unsigned long)ret;
+        context_frame_set(frame, OA_CONTEXT_REG_RETURN, (unsigned long)ret);
     }
     void *next = syscall_take_switch_frame();
     if (!next) {
@@ -134,16 +143,16 @@ void *sync_entry(void *frame) {
 
     int next = posix_pick_next(pid);
     if (next > 0) {
-        process_set_current(next);
-        aspace_switch(process_aspace(next));
-        if (old_space) {
-            aspace_destroy(old_space);
+        void *next_frame = process_switch_to(next);
+        if (next_frame) {
+            if (old_space) {
+                aspace_destroy(old_space);
+            }
+            process_reap_orphans();
+            posix_deliver_signal((unsigned long *)next_frame);
+            smp_unlock();
+            return next_frame;
         }
-        process_reap_orphans();
-        void *next_frame = process_frame(next);
-        posix_deliver_signal((unsigned long *)next_frame);
-        smp_unlock();
-        return next_frame;
     }
     int others = process_count();
     oa_process_info_t info;
@@ -163,15 +172,15 @@ static void *smp_schedule_cpu1(void *frame) {
     }
     int next = posix_pick_next(cur);
     if (next > 0) {
-        process_set_current(next);
-        aspace_switch(process_aspace(next));
-        void *next_frame = process_frame(next);
-        posix_deliver_signal((unsigned long *)next_frame);
-        if (!g_smp_user_sched) {
-            g_smp_user_sched = 1;
-            serial_puts("[oa] smp user cpu1\n");
+        void *next_frame = process_switch_to(next);
+        if (next_frame) {
+            posix_deliver_signal((unsigned long *)next_frame);
+            if (!g_smp_user_sched) {
+                g_smp_user_sched = 1;
+                serial_puts("[oa] smp user cpu1\n");
+            }
+            return next_frame;
         }
-        return next_frame;
     }
     if (cur > 0) {
         posix_idle_release(0);
@@ -214,15 +223,15 @@ void *irq_entry(void *frame) {
 
     int next = posix_pick_next(cur);
     if (next > 0) {
-        process_set_current(next);
-        if (!g_smp_sched) {
-            g_smp_sched = 1;
+        void *next_frame = process_switch_to(next);
+        if (next_frame) {
+            if (!g_smp_sched) {
+                g_smp_sched = 1;
+            }
+            posix_deliver_signal((unsigned long *)next_frame);
+            smp_unlock();
+            return next_frame;
         }
-        aspace_switch(process_aspace(next));
-        void *next_frame = process_frame(next);
-        posix_deliver_signal((unsigned long *)next_frame);
-        smp_unlock();
-        return next_frame;
     }
     posix_deliver_signal((unsigned long *)frame);
     if (cur > 0 && !process_is_available(cur)) {
@@ -285,6 +294,11 @@ void kernel_main(const oa_boot_info_t *boot) {
         serial_puts("[oa] process_init failed\n");
         cpu_halt();
     }
+    serial_puts("[oa] context ok capacity=");
+    serial_putu(context_capacity());
+    serial_puts(" caps=0x");
+    serial_puthex(context_caps());
+    serial_putc('\n');
     g_idle_space = aspace_create();
     if (!g_idle_space) {
         serial_puts("[oa] idle aspace failed\n");

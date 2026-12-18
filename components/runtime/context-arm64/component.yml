@@ -9,7 +9,7 @@ id: context-arm64
 role: runtime
 version: 0.1.0
 status: experimental
-description: "AArch64 协作式上下文切换，提供 context.v1。"
+description: "AArch64 完整任务上下文：EL0/EL1 trap frame、FP/SIMD、per-CPU current、aspace 绑定，提供 context.v1 扩展。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -17,18 +17,18 @@ targets: [qemu, metal]
 toolchains: [aarch64-none-elf]
 
 provides: [context.v1]
-requires: []
+requires: [cpu.v1]
 
 architectures: [arm64]
 
 compatibility:
-  families: baremetal
+  families: [baremetal, microkernel]
   domain: kernel
   isa: armv8a
 
 implementations:
   default:
     source: src/context_arm64.c
-    description: AArch64 协作式上下文切换
+    description: AArch64 完整任务上下文（trap frame + FP/SIMD + aspace + SMP current）
     arm64:
       sources: [src/switch.S]

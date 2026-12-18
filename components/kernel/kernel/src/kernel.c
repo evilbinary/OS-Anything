@@ -19,6 +19,10 @@
 #include "mmu.h"
 #include "timer.h"
 
+#if defined(__aarch64__)
+#include "context.h"
+#endif
+
 
 __attribute__((weak)) int oa_board_init(void) {
     return 0;
@@ -75,6 +79,57 @@ static void halt(const char *message) {
     cpu_halt();
 }
 
+#if defined(__aarch64__)
+static unsigned char g_ctx_stack_a[4096] __attribute__((aligned(16)));
+static unsigned char g_ctx_stack_b[4096] __attribute__((aligned(16)));
+static oa_context_t g_ctx_root;
+static oa_context_t g_ctx_a;
+static oa_context_t g_ctx_b;
+
+static void context_task_a(void *arg) {
+    (void)arg;
+    serial_puts("[oa] context A\n");
+    context_switch(g_ctx_b);
+}
+
+static void context_task_b(void *arg) {
+    (void)arg;
+    serial_puts("[oa] context B\n");
+    context_switch(g_ctx_root);
+}
+
+static void context_selftest(void) {
+    if (context_init() != OA_CONTEXT_OK) {
+        halt("context_init failed");
+    }
+    g_ctx_root = context_current();
+    if (!g_ctx_root || context_capacity() < 1) {
+        halt("context root failed");
+    }
+    if (context_create(context_task_a, 0, g_ctx_stack_a,
+                       sizeof(g_ctx_stack_a), OA_CONTEXT_FLAG_FPU,
+                       &g_ctx_a) != OA_CONTEXT_OK ||
+        context_create(context_task_b, 0, g_ctx_stack_b,
+                       sizeof(g_ctx_stack_b), OA_CONTEXT_FLAG_FPU,
+                       &g_ctx_b) != OA_CONTEXT_OK) {
+        halt("context_create failed");
+    }
+    context_switch(g_ctx_a);
+    if (context_destroy(g_ctx_a) != OA_CONTEXT_OK ||
+        context_destroy(g_ctx_b) != OA_CONTEXT_OK) {
+        halt("context_destroy failed");
+    }
+    if (context_destroy(context_current()) != OA_CONTEXT_EBUSY) {
+        halt("context current destroy not rejected");
+    }
+    serial_puts("[oa] context ok, capacity=");
+    serial_putu(context_capacity());
+    serial_puts(" caps=0x");
+    serial_puthex(context_caps());
+    serial_putc('\n');
+}
+#endif
+
 void kernel_main(const oa_boot_info_t *boot) {
     if (!boot || boot->ram_size == 0) {
         cpu_halt();
@@ -121,6 +176,10 @@ void kernel_main(const oa_boot_info_t *boot) {
     if (oa_board_init() != 0) {
         halt("board init failed");
     }
+
+#if defined(__aarch64__)
+    context_selftest();
+#endif
 
     timer_init(4);
     timer_set_handler(on_tick, 0);

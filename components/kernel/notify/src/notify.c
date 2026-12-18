@@ -53,10 +53,7 @@ static unsigned int notify_rights(int pid, long id) {
 }
 
 static void notify_wake_pid(int pid, unsigned long value) {
-    unsigned long *frame = (unsigned long *)process_frame(pid);
-    if (frame) {
-        frame[0] = value;
-    }
+    process_set_result(pid, value);
     if (process_is_blocked(pid)) {
         process_wake(pid);
         if (g_wake_hook) {

@@ -9,6 +9,7 @@
 #define OA_PROCESS_H
 
 typedef int oa_pid_t;
+struct oa_context;
 
 #define OA_PROCESS_NAME_MAX 16
 
@@ -51,6 +52,9 @@ int process_set_user_args(oa_pid_t pid,
 oa_pid_t process_fork(oa_pid_t parent, void *aspace);
 void *process_frame(oa_pid_t pid);
 int process_set_frame(oa_pid_t pid, void *frame);
+struct oa_context *process_context(oa_pid_t pid);
+void *process_switch_to(oa_pid_t pid);
+int process_set_result(oa_pid_t pid, unsigned long value);
 int process_set_aspace(oa_pid_t pid, void *space);
 void *process_aspace(oa_pid_t pid);
 oa_pid_t process_current(void);

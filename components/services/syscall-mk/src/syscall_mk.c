@@ -368,13 +368,12 @@ void *mk_exit_current(int code) {
         }
         oa_kernel_idle_release(space);
     }
-    process_set_current(next);
-    aspace_switch(process_aspace(next));
+    void *next_frame = process_switch_to(next);
     if (space) {
         aspace_destroy(space);
     }
     process_reap_orphans();
-    return process_frame(next);
+    return next_frame;
 }
 
 static int append_str(char *buf, int pos, int max, const char *text) {
@@ -632,9 +631,7 @@ static long sys_wait(long mask, long a1, long a2, long a3, long a4, long a5) {
     process_block(pid, 0);
     int next = oa_kernel_pick_next(pid);
     if (next > 0) {
-        process_set_current(next);
-        aspace_switch(process_aspace(next));
-        syscall_set_switch_frame(process_frame(next));
+        syscall_set_switch_frame(process_switch_to(next));
         return 0;
     }
     oa_kernel_idle();
@@ -806,9 +803,7 @@ static long sys_notify_wait(long id, long mask, long a2, long a3, long a4,
     process_block(pid, 0);
     int next = oa_kernel_pick_next(pid);
     if (next > 0) {
-        process_set_current(next);
-        aspace_switch(process_aspace(next));
-        syscall_set_switch_frame(process_frame(next));
+        syscall_set_switch_frame(process_switch_to(next));
         return 0;
     }
     oa_kernel_idle();
@@ -1008,9 +1003,7 @@ static long sys_yield(long a0, long a1, long a2, long a3, long a4, long a5) {
     int pid = process_current();
     int next = oa_kernel_pick_next(pid);
     if (next > 0) {
-        process_set_current(next);
-        aspace_switch(process_aspace(next));
-        syscall_set_switch_frame(process_frame(next));
+        syscall_set_switch_frame(process_switch_to(next));
     }
     return 0;
 }

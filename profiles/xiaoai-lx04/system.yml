@@ -35,6 +35,7 @@ verify:
   timeout: 45
   expect:
     - "[oa] kernel-posix"
+    - "[oa] context ok capacity="
     - "[oa] block capacity=196608"
     - "[sh] OS-Anything shell"
     - "[xiaoai] Xiao Ai LX04 system 0.1.0"

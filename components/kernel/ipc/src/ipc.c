@@ -198,10 +198,7 @@ static void fail_waiter(int pid, int code) {
     if (pid <= 0) {
         return;
     }
-    unsigned long *frame = (unsigned long *)process_frame(pid);
-    if (frame) {
-        frame[0] = (unsigned long)code;
-    }
+    process_set_result(pid, (unsigned long)code);
     if (process_is_blocked(pid)) {
         process_wake(pid);
         if (g_wake_hook) {
@@ -265,10 +262,7 @@ static long block_current(void) {
     if (pid <= 0) {
         return OA_IPC_EINVAL;
     }
-    unsigned long *frame = (unsigned long *)process_frame(pid);
-    if (frame) {
-        frame[0] = 0;
-    }
+    process_set_result(pid, 0);
     process_block(pid, 0);
     int next = g_pick_hook ? g_pick_hook(pid) : process_next_runnable(pid);
     if (next <= 0) {
@@ -278,9 +272,7 @@ static long block_current(void) {
         process_wake(pid);
         return OA_IPC_EPIPE;
     }
-    process_set_current(next);
-    aspace_switch(process_aspace(next));
-    syscall_set_switch_frame(process_frame(next));
+    syscall_set_switch_frame(process_switch_to(next));
     return 0;
 }
 
