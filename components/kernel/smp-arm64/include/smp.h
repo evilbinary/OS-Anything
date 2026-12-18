@@ -25,6 +25,7 @@ int smp_init(unsigned int cpus, unsigned int start_cpus, void *vector,
              smp_secondary_fn secondary);
 int smp_start(void);
 int smp_selftest(unsigned int mask);
+int smp_system_reset(void);
 int smp_handle_irq(unsigned int irq);
 int smp_cpu_online(unsigned int cpu);
 unsigned int smp_online_count(void);

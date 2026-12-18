@@ -273,6 +273,10 @@ long mk_cache_flush(unsigned long va, unsigned long size) {
     return mk_syscall6(MK_SYS_CACHE_FLUSH, (long)va, (long)size, 0, 0, 0, 0);
 }
 
+long mk_reboot(void) {
+    return mk_syscall6(MK_SYS_REBOOT, 0, 0, 0, 0, 0, 0);
+}
+
 long mk_exec_image(const void *elf, unsigned long size, const char *name) {
     return mk_syscall6(MK_SYS_EXEC_IMAGE, (long)elf, (long)size,
                        (long)name, 0, 0, 0);

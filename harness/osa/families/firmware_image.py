@@ -384,14 +384,22 @@ def _provider_deps(
     if role in ("service", "driver"):
         source = user_impl.get("source")
         if source:
-            sources.append(provider_dir / source)
-        sources.extend(provider_dir / src
-                       for src in user_impl.get("sources") or [])
+            sources.append(
+                spec.resolve_component_path(root, provider_dir, provider, source)
+            )
+        sources.extend(
+            spec.resolve_component_path(root, provider_dir, provider, src)
+            for src in user_impl.get("sources") or []
+        )
 
     for inc in (user_impl.get("include") or []):
-        includes.append(provider_dir / inc)
+        includes.append(
+            spec.resolve_component_path(root, provider_dir, provider, inc)
+        )
     for inc in (arch_impl.get("include") or []):
-        includes.append(provider_dir / inc)
+        includes.append(
+            spec.resolve_component_path(root, provider_dir, provider, inc)
+        )
     includes.extend(_default_include(provider_dir))
 
     for interface_id in provider.get("requires") or []:
@@ -441,10 +449,15 @@ def _resolve_user_app(root: Path, entry, providers: dict[str, str] | None = None
         if not app_source:
             raise RuntimeError(f"user app {component_id} has no source")
         component_dir = spec.component_dir(root, str(component_id))
-        sources = [component_dir / app_source]
-        sources.extend(component_dir / src for src in user_impl.get("sources") or [])
+        sources = [
+            spec.resolve_component_path(root, component_dir, component, app_source)
+        ]
+        sources.extend(
+            spec.resolve_component_path(root, component_dir, component, src)
+            for src in user_impl.get("sources") or []
+        )
         includes = [
-            component_dir / inc
+            spec.resolve_component_path(root, component_dir, component, inc)
             for inc in (user_impl.get("include") or impl.get("include") or [])
         ]
         seen: set[str] = set()
@@ -1008,12 +1021,16 @@ def build(
     boot_source = boot_arch.get("source") or boot_impl.get("source")
     if not boot_source:
         return _error(f"component {boot_id} has no source for arch={arch}")
-    sources.append(boot_dir / boot_source)
+    sources.append(
+        spec.resolve_component_path(root, boot_dir, boot, boot_source)
+    )
     sources.extend(
-        boot_dir / src for src in (boot_arch.get("sources") or boot_impl.get("sources") or [])
+        spec.resolve_component_path(root, boot_dir, boot, src)
+        for src in (boot_arch.get("sources") or boot_impl.get("sources") or [])
     )
     includes.extend(
-        boot_dir / inc for inc in (boot_arch.get("include") or boot_impl.get("include") or [])
+        spec.resolve_component_path(root, boot_dir, boot, inc)
+        for inc in (boot_arch.get("include") or boot_impl.get("include") or [])
     )
     includes.extend(_default_include(boot_dir))
 
@@ -1074,13 +1091,17 @@ def build(
             return _error(
                 f"component {component_id} has no source for arch={arch}"
             )
-        sources.append(component_path / main_source)
+        sources.append(
+            spec.resolve_component_path(
+                root, component_path, component, main_source
+            )
+        )
         sources.extend(
-            component_path / src
+            spec.resolve_component_path(root, component_path, component, src)
             for src in (arch_build.get("sources") or impl.get("sources") or [])
         )
         includes.extend(
-            component_path / inc
+            spec.resolve_component_path(root, component_path, component, inc)
             for inc in (arch_build.get("include") or impl.get("include") or [])
         )
         includes.extend(_default_include(component_path))
@@ -1093,9 +1114,22 @@ def build(
         return _error(f"component {runtime_id} has no implementation={implementation_name}")
     runtime_dir = spec.component_dir(root, runtime_id)
     runtime_build = runtime_impl.get("runtime") or {}
-    sources.append(runtime_dir / runtime_build.get("source", runtime_impl["source"]))
-    sources.extend(runtime_dir / src for src in runtime_build.get("sources") or [])
-    includes.extend(runtime_dir / inc for inc in runtime_build.get("include") or [])
+    sources.append(
+        spec.resolve_component_path(
+            root,
+            runtime_dir,
+            runtime,
+            runtime_build.get("source", runtime_impl["source"]),
+        )
+    )
+    sources.extend(
+        spec.resolve_component_path(root, runtime_dir, runtime, src)
+        for src in runtime_build.get("sources") or []
+    )
+    includes.extend(
+        spec.resolve_component_path(root, runtime_dir, runtime, inc)
+        for inc in runtime_build.get("include") or []
+    )
     includes.extend(_default_include(runtime_dir))
 
     sources = _unique([s for s in sources if s.is_file()])
@@ -1151,7 +1185,9 @@ def build(
         runtime_user = (runtime_impl or {}).get("runtime") or {}
         for inc in (runtime_user.get("include")
                     or (runtime_impl or {}).get("include") or []):
-            user_includes.append(runtime_dir / inc)
+            user_includes.append(
+                spec.resolve_component_path(root, runtime_dir, runtime, inc)
+            )
         user_includes.extend(_default_include(runtime_dir))
     except Exception:
         pass
@@ -1187,12 +1223,19 @@ def build(
             user_crt0_path = lib_dir / lib_user["crt0"]
         if user_ld_path is None and lib_user.get("linker"):
             user_ld_path = lib_dir / lib_user["linker"]
-        lib_includes = [lib_dir / inc for inc in lib_user.get("include") or []]
+        lib_includes = [
+            spec.resolve_component_path(root, lib_dir, lib, inc)
+            for inc in lib_user.get("include") or []
+        ]
         lib_includes.extend(_default_include(lib_dir))
         user_includes.extend(lib_includes)
-        lib_sources = [lib_dir / impl["source"]]
+        lib_sources = [
+            spec.resolve_component_path(
+                root, lib_dir, lib, impl["source"]
+            )
+        ]
         lib_sources.extend(
-            lib_dir / src
+            spec.resolve_component_path(root, lib_dir, lib, src)
             for src in (impl.get("sources") or lib_user.get("sources") or [])
         )
         for lib_source_index, lib_src in enumerate(lib_sources):

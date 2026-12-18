@@ -75,6 +75,7 @@ long mk_phys(const void *va);
 long mk_map_phys(unsigned long pa, unsigned long size);
 long mk_unmap_phys(unsigned long va, unsigned long size);
 long mk_cache_flush(unsigned long va, unsigned long size);
+long mk_reboot(void);
 long mk_exec_image(const void *elf, unsigned long size, const char *name);
 void mk_yield(void);
 void mk_exit(int code) __attribute__((noreturn));

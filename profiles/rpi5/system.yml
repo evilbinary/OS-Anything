@@ -51,6 +51,7 @@ verify:
     - "[net-test] link up"
     - "[net-test] tx "
     - "[net-test] done"
+    - "[dev] lwip 192.168.1.250/24 gw 192.168.1.1 port 9004 ready"
     - "[oa] rtc bcm2836 "
     - "[oa] microkernel: ipc ready, entering user mode"
     - "[console] microkernel console online"
@@ -106,6 +107,9 @@ assembly:
     net0:
       component: rp1-gem@0.1.0
       domain: net
+    lwip:
+      component: lwip@2.2.1
+      domain: dev
     service-core:
       component: service-core@0.1.0
       domain: service
@@ -169,6 +173,10 @@ assembly:
     net-test:
       component: net-test
       grants: [1, 2]
+      startup: true
+    dev:
+      component: system/dev
+      grants: [1, 2, 4, 5]
       startup: true
 
 policy:

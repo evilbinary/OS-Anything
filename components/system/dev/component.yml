@@ -1,0 +1,46 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-18
+
+apiVersion: osa/v0
+kind: Component
+id: dev
+role: app
+version: 0.1.0
+status: experimental
+description: "开发用 HTTP 服务应用（类似 YiYiYa devd）：链接 lwIP 2.2.1 + net.v1，提供 GET/PUT 文件、GET /md5/<path>、POST /run（ps/spawn/kill/reboot）与 POST /reboot，开机自启动。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: [tcpip.v1, net.v1]
+
+architectures: [arm64]
+
+tests:
+  - id: dev-md5-unit
+    source: tests/test_md5.c
+    sources:
+      - src/md5.c
+    include:
+      - include
+    timeout: 30
+
+implementations:
+  default:
+    source: src/main.c
+    sources:
+      - src/md5.c
+    include:
+      - include
+    description: AArch64 EL0 lwIP dev HTTP server
+    user:
+      source: src/main.c
+      sources:
+        - src/md5.c
+      include:
+        - include

@@ -70,6 +70,7 @@
 #define MK_SYS_MAP_PHYS 48
 #define MK_SYS_UNMAP_PHYS 49
 #define MK_SYS_CACHE_FLUSH 50
+#define MK_SYS_REBOOT 51
 
 #define MK_CAP_OBJ_ENDPOINT 1
 #define MK_CAP_OBJ_IRQ 2

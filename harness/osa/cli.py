@@ -14,7 +14,7 @@ import click
 import jsonschema
 import yaml
 
-from . import __version__, abi_verifier, builder, compare as compare_mod, compose as compose_mod, dts, hints, host_tests, hub as hub_mod, image_verifier, interface_verifier, packager, pipeline, runner, spec, system_runner, system_verifier, tutor as tutor_mod, util, verifier
+from . import __version__, abi_verifier, builder, compare as compare_mod, compose as compose_mod, dts, hints, host_tests, hub as hub_mod, image_verifier, interface_verifier, packager, pipeline, runner, spec, system_runner, system_verifier, thirdparty, tutor as tutor_mod, util, verifier
 
 CODE_MAP = {
     "OA_INVALID": 2,
@@ -741,6 +741,33 @@ def install_cmd(
         _finish(util.envelope(True, "install", data=result), as_json)
     except Exception as exc:
         _finish(util.fail("install", "OA_INVALID", str(exc)), as_json)
+
+
+@main.command("fetch", help="Download and cache a component's third_party source URLs.")
+@click.argument("component")
+@click.option("--json", "as_json", is_flag=True)
+def fetch_cmd(component: str, as_json: bool) -> None:
+    try:
+        root = util.repo_root()
+        doc = spec.load_component(root, component)
+        if not thirdparty.has_third_party(doc):
+            raise RuntimeError(f"component {component} has no third_party.urls")
+        component_dir = spec.component_dir(root, component)
+        path = thirdparty.ensure_component_source(root, doc, component_dir)
+        _finish(
+            util.envelope(
+                True,
+                "fetch",
+                data={
+                    "summary": f"fetched {doc.get('id')} -> {path}",
+                    "component": doc.get("id"),
+                    "path": str(path),
+                },
+            ),
+            as_json,
+        )
+    except Exception as exc:
+        _finish(util.fail("fetch", "OA_INVALID", str(exc)), as_json)
 
 
 @main.command("uninstall", help="Remove a locally installed component from components/.")

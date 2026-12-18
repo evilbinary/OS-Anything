@@ -1,0 +1,195 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: Apache-2.0
+ * Date: 2026-12-18
+ *
+ * lwIP NO_SYS=1 port for the OS-Anything microkernel.
+ *
+ * The netif is backed by net.v1 (raw Ethernet frames through system/net IPC),
+ * which keeps the lwIP core free of OS-specific syscalls.  Single-threaded
+ * callers drive RX/TX and timers from their main loop with tcpip_poll().
+ */
+
+#include "lwip_port.h"
+
+#include "lwip/opt.h"
+#include "lwip/init.h"
+#include "lwip/netif.h"
+#include "lwip/etharp.h"
+#include "lwip/ip4_addr.h"
+#include "lwip/pbuf.h"
+#include "lwip/sys.h"
+#include "lwip/timeouts.h"
+#include "netif/ethernet.h"
+
+#include "mk.h"
+#include "net.h"
+
+#define ETH_FRAME_MAX 1600
+#define ETH_RX_BURST 8
+#define LINK_POLL_MS 500
+
+static struct netif g_netif;
+static int g_dev = -1;
+static int g_ready;
+static unsigned int g_now_ms;
+static unsigned int g_link_poll_ms;
+static int g_link_up;
+static unsigned int g_rand = 0x12345678U;
+static unsigned char g_mac[6];
+static unsigned char g_rx_frame[ETH_FRAME_MAX];
+static unsigned char g_tx_frame[ETH_FRAME_MAX];
+
+static void port_update_now(void) {
+    long ticks = mk_clock_rpc(MK_OP_CLOCK_GET, 0);
+    if (ticks >= 0) {
+        g_now_ms = (unsigned int)((unsigned long)ticks * (1000UL / MK_TIMER_HZ));
+    }
+}
+
+u32_t sys_now(void) {
+    return g_now_ms;
+}
+
+void sys_init(void) {
+}
+
+unsigned int tcpip_now_ms(void) {
+    port_update_now();
+    return g_now_ms;
+}
+
+unsigned int tcpip_rand(void) {
+    g_rand = g_rand * 1103515245U + 12345U + g_now_ms;
+    return g_rand;
+}
+
+static err_t low_level_output(struct netif *netif, struct pbuf *p) {
+    (void)netif;
+    if (!p || p->tot_len == 0 || p->tot_len > ETH_FRAME_MAX || g_dev < 0) {
+        return ERR_BUF;
+    }
+    u16_t n = pbuf_copy_partial(p, g_tx_frame, p->tot_len, 0);
+    if (n != p->tot_len) {
+        return ERR_BUF;
+    }
+    int written = net_write(g_dev, g_tx_frame, (unsigned int)n);
+    if (written <= 0) {
+        return ERR_IF;
+    }
+    return ERR_OK;
+}
+
+static err_t ethernetif_init(struct netif *netif) {
+    if (!netif) {
+        return ERR_ARG;
+    }
+    netif->name[0] = 'e';
+    netif->name[1] = 't';
+    netif->hwaddr_len = ETH_HWADDR_LEN;
+    for (int i = 0; i < ETH_HWADDR_LEN; i++) {
+        netif->hwaddr[i] = g_mac[i];
+    }
+    netif->mtu = 1500;
+    netif->flags = NETIF_FLAG_BROADCAST | NETIF_FLAG_ETHARP |
+                   NETIF_FLAG_ETHERNET;
+    netif->output = etharp_output;
+    netif->linkoutput = low_level_output;
+    return ERR_OK;
+}
+
+static void port_poll_link(void) {
+    if (g_dev < 0) {
+        return;
+    }
+    if (g_link_poll_ms != 0 && (g_now_ms - g_link_poll_ms) < LINK_POLL_MS) {
+        return;
+    }
+    g_link_poll_ms = g_now_ms;
+    unsigned int speed = 0;
+    unsigned int duplex = 0;
+    int link = net_link(g_dev, &speed, &duplex);
+    if (link > 0 && !g_link_up) {
+        g_link_up = 1;
+        netif_set_link_up(&g_netif);
+    } else if (link <= 0 && g_link_up) {
+        g_link_up = 0;
+        netif_set_link_down(&g_netif);
+    }
+}
+
+static void port_drain(void) {
+    if (g_dev < 0) {
+        return;
+    }
+    for (int i = 0; i < ETH_RX_BURST; i++) {
+        int n = net_read(g_dev, g_rx_frame, sizeof(g_rx_frame));
+        if (n <= 0) {
+            break;
+        }
+        if (n < 14) {
+            continue;
+        }
+        struct pbuf *p = pbuf_alloc(PBUF_RAW, (u16_t)n, PBUF_POOL);
+        if (!p) {
+            break;
+        }
+        if (pbuf_take(p, g_rx_frame, (u16_t)n) != ERR_OK) {
+            pbuf_free(p);
+            break;
+        }
+        if (g_netif.input(p, &g_netif) != ERR_OK) {
+            pbuf_free(p);
+        }
+    }
+}
+
+int tcpip_init(const char *net_name) {
+    if (g_ready) {
+        return 0;
+    }
+    port_update_now();
+    g_dev = net_open(net_name && net_name[0] ? net_name : 0);
+    if (g_dev < 0) {
+        return g_dev;
+    }
+    if (net_mac(g_dev, g_mac) != 0) {
+        net_close(g_dev);
+        g_dev = -1;
+        return -1;
+    }
+    lwip_init();
+    ip4_addr_t ip;
+    ip4_addr_t mask;
+    ip4_addr_t gw;
+    IP4_ADDR(&ip, LWIP_PORT_IP_A, LWIP_PORT_IP_B, LWIP_PORT_IP_C,
+             LWIP_PORT_IP_D);
+    IP4_ADDR(&mask, 255, 255, 255, 0);
+    IP4_ADDR(&gw, LWIP_PORT_IP_A, LWIP_PORT_IP_B, LWIP_PORT_IP_C,
+             LWIP_PORT_GW_D);
+    if (!netif_add(&g_netif, &ip, &mask, &gw, 0, ethernetif_init,
+                   ethernet_input)) {
+        net_close(g_dev);
+        g_dev = -1;
+        return -1;
+    }
+    netif_set_default(&g_netif);
+    netif_set_up(&g_netif);
+    g_link_poll_ms = 0;
+    g_link_up = 0;
+    port_poll_link();
+    g_ready = 1;
+    return 0;
+}
+
+int tcpip_poll(void) {
+    if (!g_ready) {
+        return -1;
+    }
+    port_update_now();
+    port_poll_link();
+    port_drain();
+    sys_check_timeouts();
+    return 0;
+}

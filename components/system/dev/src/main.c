@@ -1,0 +1,848 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: Apache-2.0
+ * Date: 2026-12-18
+ *
+ * EL0 dev HTTP service (similar to YiYiYa's app/cmd/devd.c) built on the
+ * lwIP 2.2.1 NO_SYS port and net.v1 raw Ethernet service:
+ *
+ *   curl -T file http://<ip>:9004/fat/<name>   PUT file (reply md5/size)
+ *   curl       http://<ip>:9004/fat/<name>     GET file
+ *   curl       http://<ip>:9004/md5//fat/<name> GET md5/size
+ *   curl -X POST -d ps  http://<ip>:9004/run   task list
+ *   curl -X POST -d 'spawn net-test' http://<ip>:9004/run
+ *   curl -X POST -d 'kill <pid>'    http://<ip>:9004/run
+ *   curl -X POST http://<ip>:9004/reboot       reboot via PSCI
+ *
+ * The VFS service exposes the SD card under /fat and /ext2; HTTP request
+ * paths are VFS paths.  Everything runs single-threaded: main() drives
+ * tcpip_poll() and pumps pending TCP responses.
+ */
+
+#include "dev_md5.h"
+#include "fs.h"
+#include "libuser.h"
+#include "lwip/ip_addr.h"
+#include "lwip/pbuf.h"
+#include "lwip/tcp.h"
+#include "lwip_port.h"
+#include "mk.h"
+
+#define DEV_PORT_BASE 9004
+#define DEV_PORT_TRIES 16
+#define DEV_MAX_CONNS 4
+#define DEV_HDR_MAX 1024
+#define DEV_PATH_MAX 48
+#define DEV_BODY_MAX 768
+#define DEV_FILE_CHUNK 256
+
+typedef enum {
+    CONN_FREE = 0,
+    CONN_HEADER,
+    CONN_PUT,
+    CONN_RUN,
+    CONN_TX,
+} conn_state_t;
+
+typedef struct {
+    struct tcp_pcb *pcb;
+    conn_state_t state;
+    char hdr[DEV_HDR_MAX + 1];
+    unsigned int hdr_len;
+    unsigned int hdr_off;
+    char path[DEV_PATH_MAX];
+    char body[DEV_BODY_MAX];
+    unsigned int body_len;
+    unsigned int body_off;
+    unsigned int in_len;
+    unsigned int in_got;
+    int fd;
+    unsigned int file_size;
+    unsigned int file_sent;
+    int send_file;
+    dev_md5_t md5;
+} dev_conn_t;
+
+static dev_conn_t g_conns[DEV_MAX_CONNS];
+static int g_port;
+static int g_reboot_ticks;
+static unsigned char g_tx_buf[DEV_FILE_CHUNK];
+
+static int text_eq(const char *a, const char *b) {
+    while (*a && *a == *b) {
+        a++;
+        b++;
+    }
+    return *a == 0 && *b == 0;
+}
+
+static int starts_with(const char *s, const char *prefix) {
+    while (*prefix) {
+        if (*s++ != *prefix++) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int ci_starts(const char *s, const char *prefix) {
+    while (*prefix) {
+        char a = *s++;
+        char b = *prefix++;
+        if (a >= 'A' && a <= 'Z') {
+            a = (char)(a - 'A' + 'a');
+        }
+        if (b >= 'A' && b <= 'Z') {
+            b = (char)(b - 'A' + 'a');
+        }
+        if (a != b) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int contains_ci(const char *hay, const char *needle) {
+    for (; *hay; hay++) {
+        const char *a = hay;
+        const char *b = needle;
+        while (*a && *b) {
+            char ca = *a;
+            char cb = *b;
+            if (ca >= 'A' && ca <= 'Z') {
+                ca = (char)(ca - 'A' + 'a');
+            }
+            if (cb >= 'A' && cb <= 'Z') {
+                cb = (char)(cb - 'A' + 'a');
+            }
+            if (ca != cb) {
+                break;
+            }
+            a++;
+            b++;
+        }
+        if (*b == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static unsigned int parse_u(const char *s) {
+    unsigned long value = 0;
+    while (*s >= '0' && *s <= '9') {
+        value = value * 10 + (unsigned long)(*s - '0');
+        if (value > 0x7fffffffUL) {
+            return 0x7fffffffU;
+        }
+        s++;
+    }
+    return (unsigned int)value;
+}
+
+static void http_begin(dev_conn_t *c, const char *status,
+                       unsigned int content_len) {
+    int n = oa_snprintf(c->hdr, sizeof(c->hdr),
+                        "HTTP/1.1 %s\r\nContent-Length: %u\r\n"
+                        "Connection: close\r\n\r\n",
+                        status, content_len);
+    if (n < 0) {
+        n = 0;
+    }
+    c->hdr_len = (unsigned int)n;
+    c->hdr_off = 0;
+    c->body_off = 0;
+    c->send_file = 0;
+    c->file_sent = 0;
+    c->state = CONN_TX;
+}
+
+static void http_text(dev_conn_t *c, const char *status, const char *text) {
+    unsigned int len = (unsigned int)oa_strlen(text);
+    if (len > sizeof(c->body)) {
+        len = (unsigned int)sizeof(c->body);
+    }
+    for (unsigned int i = 0; i < len; i++) {
+        c->body[i] = text[i];
+    }
+    c->body_len = len;
+    http_begin(c, status, len);
+}
+
+static void send_continue(dev_conn_t *c) {
+    static const char cont[] = "HTTP/1.1 100 Continue\r\n\r\n";
+    if (!c->pcb) {
+        return;
+    }
+    if (tcp_write(c->pcb, cont, (u16_t)(sizeof(cont) - 1),
+                  TCP_WRITE_FLAG_COPY) == ERR_OK) {
+        (void)tcp_output(c->pcb);
+    }
+}
+
+static void conn_finish_tcp(dev_conn_t *c) {
+    struct tcp_pcb *pcb = c->pcb;
+    if (c->fd >= 0) {
+        fs_close(c->fd);
+        c->fd = -1;
+    }
+    if (pcb) {
+        tcp_arg(pcb, 0);
+        tcp_recv(pcb, 0);
+        tcp_sent(pcb, 0);
+        tcp_err(pcb, 0);
+        tcp_poll(pcb, 0, 0);
+        (void)tcp_output(pcb);
+        if (tcp_close(pcb) != ERR_OK) {
+            tcp_abort(pcb);
+        }
+    }
+    c->pcb = 0;
+    c->state = CONN_FREE;
+    c->send_file = 0;
+    c->hdr_len = 0;
+    c->hdr_off = 0;
+    c->hdr[0] = 0;
+    c->path[0] = 0;
+    c->body_len = 0;
+    c->body_off = 0;
+    c->in_len = 0;
+    c->in_got = 0;
+    c->file_size = 0;
+    c->file_sent = 0;
+}
+
+static void pump_conn(dev_conn_t *c) {
+    if (!c || !c->pcb || c->state != CONN_TX) {
+        return;
+    }
+    struct tcp_pcb *pcb = c->pcb;
+    int done = 0;
+    for (;;) {
+        if (c->hdr_off >= c->hdr_len && c->body_off >= c->body_len &&
+            (!c->send_file || c->file_sent >= c->file_size)) {
+            done = 1;
+            break;
+        }
+        u16_t space = tcp_sndbuf(pcb);
+        if (space < 64) {
+            break;
+        }
+        if (c->hdr_off < c->hdr_len) {
+            unsigned int remain = c->hdr_len - c->hdr_off;
+            unsigned int n = remain < space ? remain : space;
+            if (n > 512) {
+                n = 512;
+            }
+            err_t err = tcp_write(pcb, c->hdr + c->hdr_off, (u16_t)n,
+                                  TCP_WRITE_FLAG_COPY);
+            if (err != ERR_OK) {
+                break;
+            }
+            c->hdr_off += n;
+            continue;
+        }
+        if (c->send_file) {
+            unsigned int remain = c->file_size - c->file_sent;
+            unsigned int n = remain < space ? remain : space;
+            if (n > sizeof(g_tx_buf)) {
+                n = (unsigned int)sizeof(g_tx_buf);
+            }
+            long r = fs_read(c->fd, g_tx_buf, n);
+            if (r < 0) {
+                done = 1;
+                break;
+            }
+            if (r == 0) {
+                c->file_size = c->file_sent;
+                continue;
+            }
+            err_t err = tcp_write(pcb, g_tx_buf, (u16_t)r,
+                                  TCP_WRITE_FLAG_COPY);
+            if (err != ERR_OK) {
+                (void)fs_lseek(c->fd, -(long)r, FS_SEEK_CUR);
+                break;
+            }
+            c->file_sent += (unsigned int)r;
+            if ((unsigned int)r < n) {
+                c->file_size = c->file_sent;
+            }
+            continue;
+        }
+        if (c->body_off < c->body_len) {
+            unsigned int remain = c->body_len - c->body_off;
+            unsigned int n = remain < space ? remain : space;
+            if (n > 512) {
+                n = 512;
+            }
+            err_t err = tcp_write(pcb, c->body + c->body_off, (u16_t)n,
+                                  TCP_WRITE_FLAG_COPY);
+            if (err != ERR_OK) {
+                break;
+            }
+            c->body_off += n;
+            continue;
+        }
+    }
+    (void)tcp_output(pcb);
+    if (done) {
+        conn_finish_tcp(c);
+    }
+}
+
+static void start_get(dev_conn_t *c, const char *path) {
+    fs_stat_t st;
+    if (fs_stat(path, &st) < 0 || st.type != FS_TYPE_FILE) {
+        http_text(c, "404 Not Found", "no such file\n");
+        return;
+    }
+    long fd = fs_open(path, FS_O_RDONLY);
+    if (fd < 0) {
+        http_text(c, "404 Not Found", "no such file\n");
+        return;
+    }
+    c->fd = (int)fd;
+    c->file_size = (unsigned int)st.size;
+    c->file_sent = 0;
+    http_begin(c, "200 OK", c->file_size);
+    c->send_file = 1;
+}
+
+static void start_md5(dev_conn_t *c, const char *path) {
+    fs_stat_t st;
+    if (fs_stat(path, &st) < 0 || st.type != FS_TYPE_FILE) {
+        http_text(c, "404 Not Found", "no such file\n");
+        return;
+    }
+    long fd = fs_open(path, FS_O_RDONLY);
+    if (fd < 0) {
+        http_text(c, "404 Not Found", "no such file\n");
+        return;
+    }
+    dev_md5_t md5;
+    dev_md5_init(&md5);
+    unsigned int total = 0;
+    long n;
+    while ((n = fs_read(fd, g_tx_buf, sizeof(g_tx_buf))) > 0) {
+        dev_md5_update(&md5, g_tx_buf, (unsigned long)n);
+        total += (unsigned int)n;
+    }
+    fs_close(fd);
+    if (n < 0) {
+        http_text(c, "500 Read Failed", "read failed\n");
+        return;
+    }
+    unsigned char digest[16];
+    char hex[33];
+    dev_md5_final(&md5, digest);
+    dev_md5_hex(digest, hex);
+    int len = oa_snprintf(c->body, sizeof(c->body), "md5=%s\nsize=%u\n", hex,
+                          total);
+    if (len < 0) {
+        len = 0;
+    }
+    if ((unsigned int)len > sizeof(c->body)) {
+        len = (int)sizeof(c->body);
+    }
+    c->body_len = (unsigned int)len;
+    http_begin(c, "200 OK", c->body_len);
+}
+
+static void finish_put(dev_conn_t *c) {
+    if (c->fd >= 0) {
+        fs_close(c->fd);
+        c->fd = -1;
+    }
+    unsigned char digest[16];
+    char hex[33];
+    dev_md5_final(&c->md5, digest);
+    dev_md5_hex(digest, hex);
+    int len = oa_snprintf(c->body, sizeof(c->body), "OK\nmd5=%s\nsize=%u\n",
+                          hex, c->in_got);
+    if (len < 0) {
+        len = 0;
+    }
+    if ((unsigned int)len > sizeof(c->body)) {
+        len = (int)sizeof(c->body);
+    }
+    c->body_len = (unsigned int)len;
+    http_begin(c, "200 OK", c->body_len);
+}
+
+static void begin_reboot(dev_conn_t *c) {
+    http_text(c, "200 OK", "rebooting\n");
+    g_reboot_ticks = 20;
+}
+
+static void execute_run(dev_conn_t *c) {
+    c->body[c->in_len] = 0;
+    char *cmd = c->body;
+    while (*cmd == ' ' || *cmd == '\t' || *cmd == '\r' || *cmd == '\n') {
+        cmd++;
+    }
+    long len = (long)oa_strlen(cmd);
+    while (len > 0) {
+        char tail = cmd[len - 1];
+        if (tail != '\r' && tail != '\n' && tail != ' ' && tail != '\t') {
+            break;
+        }
+        cmd[--len] = 0;
+    }
+    if (len == 0) {
+        http_text(c, "400 Bad Request", "empty command\n");
+        return;
+    }
+    if (text_eq(cmd, "ps")) {
+        long n = mk_task_info(c->body, sizeof(c->body));
+        if (n < 0) {
+            http_text(c, "500 Run Failed", "ps failed\n");
+            return;
+        }
+        if (n > (long)sizeof(c->body)) {
+            n = (long)sizeof(c->body);
+        }
+        c->body_len = (unsigned int)n;
+        http_begin(c, "200 OK", c->body_len);
+        return;
+    }
+    if (starts_with(cmd, "spawn ")) {
+        char app[16];
+        const char *name = cmd + 6;
+        while (*name == ' ' || *name == '\t') {
+            name++;
+        }
+        unsigned int n = 0;
+        while (name[n] && name[n] != ' ' && name[n] != '\t' &&
+               name[n] != '\r' && name[n] != '\n' && n + 1 < sizeof(app)) {
+            app[n] = name[n];
+            n++;
+        }
+        app[n] = 0;
+        if (n == 0) {
+            http_text(c, "400 Bad Request", "spawn needs app name\n");
+            return;
+        }
+        long pid = mk_spawn(app);
+        char out[64];
+        if (pid > 0) {
+            oa_snprintf(out, sizeof(out), "pid=%ld\n", pid);
+            http_text(c, "200 OK", out);
+        } else {
+            oa_snprintf(out, sizeof(out), "spawn failed: %ld\n", pid);
+            http_text(c, "500 Spawn Failed", out);
+        }
+        return;
+    }
+    if (starts_with(cmd, "kill ")) {
+        const char *arg = cmd + 5;
+        while (*arg == ' ' || *arg == '\t') {
+            arg++;
+        }
+        unsigned int pid = parse_u(arg);
+        if (pid == 0) {
+            http_text(c, "400 Bad Request", "kill needs pid\n");
+            return;
+        }
+        long rc = mk_kill((int)pid);
+        char out[64];
+        if (rc >= 0) {
+            oa_snprintf(out, sizeof(out), "killed %u\n", pid);
+            http_text(c, "200 OK", out);
+        } else {
+            oa_snprintf(out, sizeof(out), "kill failed: %ld\n", rc);
+            http_text(c, "500 Kill Failed", out);
+        }
+        return;
+    }
+    if (text_eq(cmd, "reboot")) {
+        begin_reboot(c);
+        return;
+    }
+    http_text(c, "400 Bad Request",
+              "commands: ps, spawn <app>, kill <pid>, reboot\n");
+}
+
+static void handle_get(dev_conn_t *c) {
+    if (text_eq(c->path, "/")) {
+        http_text(c, "200 OK", "[dev] OS-Anything dev server\n");
+        return;
+    }
+    if (starts_with(c->path, "/md5/")) {
+        const char *rest = c->path + 5;
+        char file[DEV_PATH_MAX];
+        int n;
+        if (rest[0] == '/') {
+            n = oa_snprintf(file, sizeof(file), "%s", rest);
+        } else {
+            n = oa_snprintf(file, sizeof(file), "/%s", rest);
+        }
+        if (n < 0 || (unsigned int)n >= sizeof(file)) {
+            http_text(c, "400 Bad Request", "path too long\n");
+            return;
+        }
+        start_md5(c, file);
+        return;
+    }
+    start_get(c, c->path);
+}
+
+static int header_complete(const dev_conn_t *c) {
+    if (c->hdr_len >= 4) {
+        const char *p = c->hdr + c->hdr_len - 4;
+        if (p[0] == '\r' && p[1] == '\n' && p[2] == '\r' && p[3] == '\n') {
+            return 1;
+        }
+    }
+    if (c->hdr_len >= 2) {
+        const char *p = c->hdr + c->hdr_len - 2;
+        if (p[0] == '\n' && p[1] == '\n') {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void finish_header(dev_conn_t *c) {
+    char method[8];
+    char *line = c->hdr;
+    char *end = line;
+    while (*end && *end != '\r' && *end != '\n') {
+        end++;
+    }
+    char *p = line;
+    while (*p == ' ' || *p == '\t') {
+        p++;
+    }
+    char *mstart = p;
+    while (*p && *p != ' ' && *p != '\t') {
+        p++;
+    }
+    unsigned int mlen = (unsigned int)(p - mstart);
+    if (mlen == 0 || mlen >= sizeof(method)) {
+        http_text(c, "400 Bad Request", "bad request line\n");
+        return;
+    }
+    for (unsigned int i = 0; i < mlen; i++) {
+        method[i] = mstart[i];
+    }
+    method[mlen] = 0;
+    while (*p == ' ' || *p == '\t') {
+        p++;
+    }
+    char *tstart = p;
+    while (*p && *p != ' ' && *p != '\t' && *p != '\r' && *p != '\n') {
+        p++;
+    }
+    unsigned int tlen = (unsigned int)(p - tstart);
+    if (tlen == 0) {
+        http_text(c, "400 Bad Request", "missing target\n");
+        return;
+    }
+    unsigned int plen = 0;
+    for (unsigned int i = 0; i < tlen && tstart[i] != '?'; i++) {
+        if (plen + 1 < sizeof(c->path)) {
+            c->path[plen++] = tstart[i];
+        }
+    }
+    c->path[plen] = 0;
+    if (c->path[0] != '/') {
+        http_text(c, "400 Bad Request", "bad target\n");
+        return;
+    }
+
+    unsigned int content_length = 0;
+    int has_length = 0;
+    int expect_continue = 0;
+    char *h = end;
+    if (h[0] == '\r' && h[1] == '\n') {
+        h += 2;
+    } else if (h[0] == '\n') {
+        h += 1;
+    }
+    while (*h) {
+        char *e = h;
+        while (*e && *e != '\r' && *e != '\n') {
+            e++;
+        }
+        if (e == h) {
+            break;
+        }
+        char saved = *e;
+        *e = 0;
+        if (ci_starts(h, "content-length:")) {
+            content_length = parse_u(h + 15);
+            has_length = 1;
+        } else if (ci_starts(h, "expect:") &&
+                   contains_ci(h + 7, "100-continue")) {
+            expect_continue = 1;
+        }
+        *e = saved;
+        if (*e == '\r' && e[1] == '\n') {
+            h = e + 2;
+        } else if (*e == '\n') {
+            h = e + 1;
+        } else {
+            break;
+        }
+    }
+
+    if (text_eq(method, "GET")) {
+        handle_get(c);
+        return;
+    }
+    if (text_eq(method, "PUT")) {
+        if (!has_length || content_length == 0) {
+            http_text(c, "400 Bad Request", "missing body\n");
+            return;
+        }
+        long fd = fs_open(c->path,
+                          FS_O_WRONLY | FS_O_CREAT | FS_O_TRUNC);
+        if (fd < 0) {
+            http_text(c, "500 Open Failed", "open failed\n");
+            return;
+        }
+        c->fd = (int)fd;
+        c->in_len = content_length;
+        c->in_got = 0;
+        dev_md5_init(&c->md5);
+        c->state = CONN_PUT;
+        if (expect_continue) {
+            send_continue(c);
+        }
+        return;
+    }
+    if (text_eq(method, "POST")) {
+        if (text_eq(c->path, "/reboot")) {
+            begin_reboot(c);
+            return;
+        }
+        if (text_eq(c->path, "/run")) {
+            if (!has_length || content_length == 0 ||
+                content_length >= sizeof(c->body)) {
+                http_text(c, "400 Bad Request", "bad command length\n");
+                return;
+            }
+            c->in_len = content_length;
+            c->in_got = 0;
+            c->state = CONN_RUN;
+            if (expect_continue) {
+                send_continue(c);
+            }
+            return;
+        }
+        http_text(c, "404 Not Found", "not found\n");
+        return;
+    }
+    http_text(c, "405 Method Not Allowed", "method not allowed\n");
+}
+
+static void conn_feed(dev_conn_t *c, const unsigned char *data,
+                      unsigned int len) {
+    unsigned int i = 0;
+    while (i < len) {
+        if (c->state == CONN_HEADER) {
+            if (c->hdr_len >= DEV_HDR_MAX) {
+                http_text(c, "400 Bad Request", "header too large\n");
+                return;
+            }
+            char ch = (char)data[i++];
+            c->hdr[c->hdr_len++] = ch;
+            c->hdr[c->hdr_len] = 0;
+            if (header_complete(c)) {
+                finish_header(c);
+                if (c->state == CONN_TX) {
+                    return;
+                }
+            }
+        } else if (c->state == CONN_PUT) {
+            unsigned int remain = c->in_len - c->in_got;
+            unsigned int n = len - i;
+            if (n > remain) {
+                n = remain;
+            }
+            if (n > 0) {
+                long w = fs_write(c->fd, data + i, n);
+                if (w != (long)n) {
+                    fs_close(c->fd);
+                    c->fd = -1;
+                    fs_unlink(c->path);
+                    http_text(c, "500 Write Failed", "write failed\n");
+                    return;
+                }
+                dev_md5_update(&c->md5, data + i, n);
+                c->in_got += n;
+                i += n;
+            }
+            if (c->in_got >= c->in_len) {
+                finish_put(c);
+                return;
+            }
+        } else if (c->state == CONN_RUN) {
+            unsigned int remain = c->in_len - c->in_got;
+            unsigned int n = len - i;
+            if (n > remain) {
+                n = remain;
+            }
+            if (n > 0) {
+                memcpy(c->body + c->in_got, data + i, n);
+                c->in_got += n;
+                i += n;
+            }
+            if (c->in_got >= c->in_len) {
+                execute_run(c);
+                return;
+            }
+        } else {
+            break;
+        }
+    }
+}
+
+static err_t dev_recv(void *arg, struct tcp_pcb *pcb, struct pbuf *p,
+                      err_t err) {
+    (void)err;
+    dev_conn_t *c = (dev_conn_t *)arg;
+    if (!c || c->pcb != pcb) {
+        if (p) {
+            pbuf_free(p);
+        }
+        return ERR_OK;
+    }
+    if (!p) {
+        if (c->fd >= 0) {
+            fs_close(c->fd);
+            c->fd = -1;
+        }
+        if (c->state == CONN_PUT && c->in_got < c->in_len) {
+            fs_unlink(c->path);
+        }
+        conn_finish_tcp(c);
+        return ERR_OK;
+    }
+    for (struct pbuf *q = p; q != 0; q = q->next) {
+        if (q->len > 0) {
+            conn_feed(c, (const unsigned char *)q->payload,
+                      (unsigned int)q->len);
+        }
+        if (c->state == CONN_FREE) {
+            break;
+        }
+    }
+    tcp_recved(pcb, p->tot_len);
+    pbuf_free(p);
+    if (c->state == CONN_TX) {
+        pump_conn(c);
+    }
+    return ERR_OK;
+}
+
+static void dev_err(void *arg, err_t err) {
+    (void)err;
+    dev_conn_t *c = (dev_conn_t *)arg;
+    if (!c) {
+        return;
+    }
+    if (c->fd >= 0) {
+        fs_close(c->fd);
+        c->fd = -1;
+    }
+    if (c->state == CONN_PUT && c->in_got < c->in_len) {
+        fs_unlink(c->path);
+    }
+    memset(c, 0, sizeof(*c));
+    c->fd = -1;
+    c->state = CONN_FREE;
+}
+
+static err_t dev_accept(void *arg, struct tcp_pcb *newpcb, err_t err) {
+    (void)arg;
+    if (err != ERR_OK || !newpcb) {
+        return ERR_VAL;
+    }
+    dev_conn_t *c = 0;
+    for (int i = 0; i < DEV_MAX_CONNS; i++) {
+        if (g_conns[i].state == CONN_FREE && !g_conns[i].pcb) {
+            c = &g_conns[i];
+            memset(c, 0, sizeof(*c));
+            break;
+        }
+    }
+    if (!c) {
+        tcp_abort(newpcb);
+        return ERR_ABRT;
+    }
+    c->pcb = newpcb;
+    c->state = CONN_HEADER;
+    c->fd = -1;
+    tcp_arg(newpcb, c);
+    tcp_recv(newpcb, dev_recv);
+    tcp_err(newpcb, dev_err);
+    return ERR_OK;
+}
+
+static int http_listen(void) {
+    for (int port = DEV_PORT_BASE; port < DEV_PORT_BASE + DEV_PORT_TRIES;
+         port++) {
+        struct tcp_pcb *pcb = tcp_new();
+        if (!pcb) {
+            return -1;
+        }
+        if (tcp_bind(pcb, IP_ADDR_ANY, (u16_t)port) != ERR_OK) {
+            (void)tcp_close(pcb);
+            continue;
+        }
+        struct tcp_pcb *listen_pcb = tcp_listen(pcb);
+        if (!listen_pcb) {
+            (void)tcp_close(pcb);
+            return -1;
+        }
+        tcp_accept(listen_pcb, dev_accept);
+        g_port = port;
+        return 0;
+    }
+    return -1;
+}
+
+int main(void) {
+    mk_console_puts("[dev] starting\n");
+    if (tcpip_init("net0") != 0) {
+        mk_console_puts("[dev] lwip init failed\n");
+        mk_exit(1);
+        return 1;
+    }
+    if (http_listen() != 0) {
+        mk_console_puts("[dev] listen failed\n");
+        mk_exit(1);
+        return 1;
+    }
+    char line[144];
+    oa_snprintf(line, sizeof(line),
+                "[dev] lwip %u.%u.%u.%u/24 gw %u.%u.%u.%u port %d ready\n",
+                LWIP_PORT_IP_A, LWIP_PORT_IP_B, LWIP_PORT_IP_C,
+                LWIP_PORT_IP_D, LWIP_PORT_IP_A, LWIP_PORT_IP_B,
+                LWIP_PORT_IP_C, LWIP_PORT_GW_D, g_port);
+    mk_console_puts(line);
+    for (;;) {
+        if (tcpip_poll() != 0) {
+            mk_console_puts("[dev] poll failed\n");
+            mk_clock_rpc(MK_OP_CLOCK_SLEEP, 100);
+            continue;
+        }
+        for (int i = 0; i < DEV_MAX_CONNS; i++) {
+            dev_conn_t *c = &g_conns[i];
+            if (c->pcb && c->state == CONN_TX) {
+                pump_conn(c);
+            }
+        }
+        if (g_reboot_ticks > 0) {
+            g_reboot_ticks--;
+            if (g_reboot_ticks == 0) {
+                mk_console_puts("[dev] rebooting\n");
+                mk_reboot();
+            }
+        }
+        mk_clock_rpc(MK_OP_CLOCK_SLEEP, 1);
+    }
+    return 0;
+}

@@ -121,6 +121,35 @@ properties:
   resources:
     type: object
     additionalProperties: true
+  third_party:
+    type: object
+    description: 第三方源码下载声明；支持多个镜像 URL，构建时按顺序下载、校验并解压到 .cache/third_party。
+    additionalProperties: false
+    required: [urls]
+    properties:
+      urls:
+        type: array
+        minItems: 1
+        items:
+          oneOf:
+            - type: string
+              minLength: 1
+            - type: object
+              additionalProperties: false
+              required: [url]
+              properties:
+                url:
+                  type: string
+                  minLength: 1
+                sha256:
+                  type: string
+                  pattern: "^[0-9a-fA-F]{64}$"
+      sha256:
+        type: string
+        pattern: "^[0-9a-fA-F]{64}$"
+      strip:
+        type: integer
+        minimum: 0
   implementations:
     type: object
     minProperties: 1

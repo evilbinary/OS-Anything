@@ -100,6 +100,8 @@ boot     kernel8.img @ 0x80000
 [net-test] rx frames ...
 [net-test] stats ...
 [net-test] done
+[dev] starting
+[dev] lwip 192.168.1.250/24 gw 192.168.1.1 port 9004 ready
 ...
 [init] microkernel service manager
 ```
@@ -117,6 +119,25 @@ EL0 `system/display` 通过 `requires: [display.v1]` 直接链接 `display-bcm27
 驱动用 `mk_map_phys()` 映射固件返回的 framebuffer，用 `mk_cache_flush()`
 负责 mailbox/framebuffer 的 DMA cache 一致性，并通过 `MK_EP_DISPLAY` IPC
 向客户端提供 info/fill/flush/set_mode。
+
+`system/dev` 是开机自启动的 EL0 开发用 HTTP 服务：它链接第三方 lwIP 2.2.1
+（`components/thirdparty/lwip`，构建时从官方/镜像 URL 下载源码，NO_SYS=1
+单线程 raw API 移植），通过 `net.v1` 驱动 rp1-gem，使用固定地址
+`192.168.1.250/24`、网关 `192.168.1.1`、端口 `9004`。常用操作：
+
+```text
+curl http://192.168.1.250:9004/
+curl -T kernel8.img http://192.168.1.250:9004/fat/kernel8.img
+curl http://192.168.1.250:9004/fat/kernel8.img -o kernel8.img
+curl http://192.168.1.250:9004/md5//fat/kernel8.img
+curl -X POST -d ps http://192.168.1.250:9004/run
+curl -X POST -d 'spawn net-test' http://192.168.1.250:9004/run
+curl -X POST -d 'kill 12' http://192.168.1.250:9004/run
+curl -X POST http://192.168.1.250:9004/reboot
+```
+
+HTTP 路径直接映射 VFS 路径（SD 卡 FAT32 为 `/fat`，ext2 为 `/ext2`）；PUT
+直接覆盖目标文件并返回 MD5/大小，POST `/reboot` 通过 PSCI SYSTEM_RESET 复位。
 
 ## SD 卡与用户程序
 
@@ -151,6 +172,8 @@ sdhci-bcm2712（BCM2712 SDIO1 microSD SDHCI PIO，CSD 容量解析 + 扇区读/�
 rp1-gem（EL0 用户态 RP1 Cadence GEM 以太网驱动：RP1 时钟、PHY/MDIO、64 位 DMA 环、原始帧轮询，net.v1）
 system/net（EL0 net 服务：直接链接 rp1-gem 驱动，通过 net.v1 IPC 提供 MAC/link/info/stats 与原始帧收发）
 net-test（网络测试应用：通过 net.v1 IPC 客户端查询信息、发送广播以太测试帧并轮询接收帧）
+lwip（第三方 lwIP 2.2.1 EL0 端口：third_party.urls 自动下载源码，NO_SYS=1 raw API + net.v1 netif，提供 tcpip.v1）
+system/dev（EL0 开发 HTTP 服务：GET/PUT 文件、/md5、/run 与 /reboot，link lwIP，开机自启动）
 rtc-bcm2836（BCM2836 风格 tick→日历软件 RTC，rtc.v1）
 display-bcm2712（BCM2712 EL0 用户态显示驱动：mailbox 查询 EDID 原生模式、HDMI0/HDMI1 帧缓冲申请/映射、填充/刷新，display.v1）
 system/display（EL0 display 服务：直接链接 display-bcm2712 驱动，启动填充并刷新屏幕，通过 IPC 提供 info/fill/flush/set_mode）
@@ -161,4 +184,5 @@ klog（内核日志组件：klog_info/warn/error/debug，带单调时间戳和�
 
 Pi5 已通过 PSCI 启动 4 核（CPU0~3）；RP1 BAR inbound 窗口、MIP0 与
 MSI-X 向量表已初始化（`rp1.v1`），GEM/SDHCI 仍使用轮询模式；mailbox 由
-EL0 `system/display` 使用，GEM 由 EL0 `system/net` 使用，GPIO 驱动还没接入。
+EL0 `system/display` 使用，GEM 由 EL0 `system/net` 使用，lwIP 由 EL0
+`system/dev` 使用，GPIO 驱动还没接入。

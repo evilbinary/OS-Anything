@@ -256,6 +256,24 @@ def load_system(path: Path) -> dict:
     return doc
 
 
+THIRD_PARTY_PREFIX = "$third_party/"
+
+
+def resolve_component_path(
+    root: Path, component_dir: Path, component: dict, value: object
+) -> Path:
+    """Resolve an implementation path, fetching third_party sources lazily."""
+    text = str(value)
+    if text.startswith(THIRD_PARTY_PREFIX):
+        from . import thirdparty
+
+        base = thirdparty.ensure_component_source(
+            Path(root), component, Path(component_dir)
+        )
+        return base / text[len(THIRD_PARTY_PREFIX):]
+    return Path(component_dir) / text
+
+
 INTERFACE_ID_RE = re.compile(r"^[a-z][a-z0-9.-]*\.v[0-9]+$")
 
 

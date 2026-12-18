@@ -201,6 +201,35 @@ operations: [...]
   （按 `compatibility.languages` 支持 C/C++、Rust）。完整约定见
   [`BINDING.md`](BINDING.md)。
 
+### 3.5 第三方组件与多 URL 下载
+
+组件源码不是本仓库维护的第三方库（如 lwIP）可以在 `component.yml` 中声明
+`third_party`，构建时按顺序尝试多个下载 URL，校验 sha256 后解压到
+`.cache/third_party/` 缓存目录：
+
+```yaml
+third_party:
+  urls:
+    - url: https://github.com/lwip-tcpip/lwip/archive/refs/tags/STABLE-2_2_1_RELEASE.tar.gz
+      sha256: ce0b7461c0ad9602c376f0bf07c5eb7253b48c7bf66f011c6bf3e2a96731c539
+    - url: https://download-mirror.savannah.gnu.org/releases/lwip/lwip-2.2.1.zip
+      sha256: 7b622662dba2383d71f874f2e494b54ae948531559c17acbe75797966d646878
+  strip: 1
+```
+
+- `urls` 支持字符串或 `{url, sha256}` 对象；全局 `sha256` 是未单独指定时的默认值。
+- 下载失败或 sha256 不匹配会继续尝试下一个 URL；全部失败才报错。
+- 支持 `.zip` / `.tar` / `.tar.gz` / `.tgz`，`strip` 表示解压时去掉的顶层目录数。
+- 组件实现的 `source` / `sources` / `include` 可以用 `$third_party/<relpath>`
+  引用解压后的文件，例如 `$third_party/src/core/init.c` 和
+  `$third_party/src/include`。
+- 缓存由 manifest 中的 URL/哈希/strip 决定；`osa fetch <component>` 可预先下载
+  并查看缓存路径，`OSA_HTTP_TIMEOUT` 可覆盖单次下载超时（默认 180 秒）。
+
+仓库中的 `components/thirdparty/lwip/component.yml` 是完整示例：它把 lwIP
+2.2.1 官方归档当作第三方源码下载，本地 `port/` 提供 `lwipopts.h`、`arch/cc.h`、
+net.v1 netif 与 NO_SYS 适配。
+
 ---
 
 ## 4. 开发 service 组件

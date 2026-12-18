@@ -1,0 +1,52 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-18
+
+apiVersion: osa/v0
+kind: Interface
+id: tcpip.v1
+version: 1.0.0
+status: draft
+summary: TCP/IP 协议栈生命周期接口：在 net.v1 原始以太帧设备上初始化协议栈、轮询收发与定时器，并提供毫秒时基和随机数。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+methods:
+  - name: tcpip_init
+    summary: 打开 net.v1 设备（net_name 为空时选第一个）并初始化 lwIP netif、ARP 与固定 IPv4 地址，返回 0 表示成功。
+    inputs:
+      - { name: net_name, type: "const char*" }
+    output: i32
+    side_effects: external
+    errors: [OA_INVALID, OA_ENODEV, OA_ENOMEM]
+    invariants:
+      - 重复调用时返回 0 且不重复初始化
+      - 协议栈运行在单线程 NO_SYS raw API 模式
+
+  - name: tcpip_poll
+    summary: 驱动一次协议栈轮询：刷新毫秒时基、查询链路、排空 net.v1 接收帧并执行 lwIP 超时定时器。返回 0 表示成功。
+    inputs: []
+    output: i32
+    side_effects: external
+    errors: [OA_INVALID]
+    invariants:
+      - 未初始化时返回负错误码
+
+  - name: tcpip_now_ms
+    summary: 读取当前单调毫秒时基（由 clock.v1 tick 换算）。
+    inputs: []
+    output: u32
+    side_effects: none
+    invariants:
+      - 单位毫秒
+
+  - name: tcpip_rand
+    summary: 返回协议栈使用的伪随机数（用于临时端口/初始序列号扰动）。
+    inputs: []
+    output: u32
+    side_effects: none
+
+compatibility:
+  abi: function-call
+  languages: [c]

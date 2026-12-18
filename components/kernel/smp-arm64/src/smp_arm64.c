@@ -127,6 +127,16 @@ static unsigned long psci_cpu_on(unsigned long target, unsigned long entry,
     return x0;
 }
 
+int smp_system_reset(void) {
+    register unsigned long x0 asm("x0") = 0x84000009UL; /* PSCI SYSTEM_RESET */
+    if (g_psci_smc) {
+        asm volatile("smc #0" : "+r"(x0) : : "memory");
+    } else {
+        asm volatile("hvc #0" : "+r"(x0) : : "memory");
+    }
+    return 0;
+}
+
 static void smp_timer_rearm(void) {
     unsigned long freq;
     __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(freq));
