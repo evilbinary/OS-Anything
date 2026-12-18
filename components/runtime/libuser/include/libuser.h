@@ -12,6 +12,7 @@
 #define OA_SYS_OPEN 3
 #define OA_SYS_READ 4
 #define OA_SYS_CLOSE 5
+#define OA_SYS_TICKS 6
 #define OA_SYS_WAIT 7
 #define OA_SYS_LSEEK 8
 #define OA_SYS_MMAP 9
@@ -89,6 +90,7 @@ long oa_unlink(const char *path);
 long oa_chdir(const char *path);
 long oa_getcwd(char *buf, unsigned long len);
 long oa_write(int fd, const void *buf, unsigned long len);
+long oa_clock_ms(void);
 long oa_read(int fd, void *buf, unsigned long len);
 long oa_pipe(int fds[2]);
 long oa_fork(void);

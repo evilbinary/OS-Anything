@@ -12,7 +12,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
-#include "mk.h"
+#include "libuser.h"
 
 #define LWIP_NO_LIMITS_H 1
 #define LWIP_NO_UNISTD_H 1
@@ -39,9 +39,9 @@ typedef int ssize_t;
 
 #define LWIP_PLATFORM_DIAG(x) do { (void)0; } while (0)
 #define LWIP_PLATFORM_ASSERT(x) do { \
-        mk_console_puts("lwip assert: "); \
-        mk_console_puts(x); \
-        mk_console_puts("\n"); \
+        oa_puts("lwip assert: "); \
+        oa_puts(x); \
+        oa_puts("\n"); \
     } while (0)
 
 unsigned int tcpip_rand(void);

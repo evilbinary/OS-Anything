@@ -165,6 +165,14 @@ long oa_fstat(int fd, oa_stat_t *st) {
     return OA_IPC_ENOSYS;
 }
 
+long oa_clock_ms(void) {
+    long ticks = mk_clock_rpc(MK_OP_CLOCK_GET, 0);
+    if (ticks < 0) {
+        return ticks;
+    }
+    return ticks * (long)(1000 / MK_TIMER_HZ);
+}
+
 long oa_getcpu(void) {
     return mk_getcpu();
 }

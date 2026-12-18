@@ -142,6 +142,15 @@ long oa_fstat(int fd, oa_stat_t *st) {
     return oa_syscall3(OA_SYS_FSTAT, fd, (long)st, 0);
 }
 
+long oa_clock_ms(void) {
+    long ticks = oa_syscall(OA_SYS_TICKS, 0);
+    if (ticks < 0) {
+        return ticks;
+    }
+    /* kernel-posix timer runs at 4 Hz (250 ms per tick). */
+    return ticks * 250L;
+}
+
 long oa_getcpu(void) {
     return oa_syscall(OA_SYS_GETCPU, 0);
 }

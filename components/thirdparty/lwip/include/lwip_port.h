@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  * Date: 2026-12-18
  *
- * lwIP port lifecycle API for OS-Anything EL0 microkernel apps.
+ * lwIP port lifecycle API for OS-Anything user apps through libuser.
  *
  * The lwIP raw API (lwip/tcp.h, lwip/pbuf.h, ...) is available directly to
  * consumers; this module owns the net.v1-backed netif, periodic polling and

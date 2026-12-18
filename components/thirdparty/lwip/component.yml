@@ -13,7 +13,7 @@ description: "第三方 lwIP 2.2.1 协议栈（NO_SYS=1 单线程 raw API 移植
 author: "evilbinary <rootntsd@gmail.com>"
 license: BSD-3-Clause
 language: c
-targets: [metal]
+targets: [qemu, metal]
 toolchains: [aarch64-none-elf]
 
 provides: [tcpip.v1]
@@ -32,7 +32,7 @@ third_party:
   strip: 1
 
 compatibility:
-  families: microkernel
+  families: [baremetal, microkernel]
   domain: process
   isa: armv8a
 
@@ -67,10 +67,12 @@ implementations:
       - $third_party/src/core/ipv4/ip4_frag.c
       - $third_party/src/netif/ethernet.c
     include: &lwip_include
+      - ../../runtime/libuser/include
+      - ../../common/include
       - include
       - port
       - $third_party/src/include
-    description: OS-Anything EL0 microkernel lwIP 2.2.1 NO_SYS port
+    description: OS-Anything libuser-backed lwIP 2.2.1 NO_SYS port
     user:
       source: port/lwip_port.c
       sources: *lwip_sources

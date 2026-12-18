@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  * Date: 2026-12-18
  *
- * lwIP NO_SYS=1 port for the OS-Anything microkernel.
+ * lwIP NO_SYS=1 port for OS-Anything (libuser-backed, backend agnostic).
  *
  * The netif is backed by net.v1 (raw Ethernet frames through system/net IPC),
  * which keeps the lwIP core free of OS-specific syscalls.  Single-threaded
@@ -23,7 +23,7 @@
 #include "lwip/timeouts.h"
 #include "netif/ethernet.h"
 
-#include "mk.h"
+#include "libuser.h"
 #include "net.h"
 
 #define ETH_FRAME_MAX 1600
@@ -42,9 +42,9 @@ static unsigned char g_rx_frame[ETH_FRAME_MAX];
 static unsigned char g_tx_frame[ETH_FRAME_MAX];
 
 static void port_update_now(void) {
-    long ticks = mk_clock_rpc(MK_OP_CLOCK_GET, 0);
-    if (ticks >= 0) {
-        g_now_ms = (unsigned int)((unsigned long)ticks * (1000UL / MK_TIMER_HZ));
+    long ms = oa_clock_ms();
+    if (ms >= 0) {
+        g_now_ms = (unsigned int)ms;
     }
 }
 

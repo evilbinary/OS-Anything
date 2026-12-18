@@ -208,6 +208,10 @@ long oa_fstat(int fd, oa_stat_t *st) {
     return vfs_fstat(VFS_DIRECT_OWNER, fd, st);
 }
 
+long oa_clock_ms(void) {
+    return 0;
+}
+
 long oa_getcpu(void) {
     return 0;
 }

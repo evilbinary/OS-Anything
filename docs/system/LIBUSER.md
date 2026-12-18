@@ -236,6 +236,10 @@ long oa_getpid(void);
 long oa_getcpu(void);
 long oa_yield(void);
 long oa_clock_get(int id, unsigned long *out);
+long oa_clock_ms(void);                 /* 启动后的毫秒时间，失败返回负 errno */
+
+/* 网络（net.v1 handle ABI，backend 提供实现，无网络服务时返回 -ENOSYS） */
+#include "net.h"
 
 /* 内存 */
 void *oa_mmap(unsigned long len);
@@ -257,6 +261,13 @@ void oa_make_path(char *out, unsigned long size, const char *name);
 - `oa_open` 使用 `OA_O_*`，不直接暴露 backend 标志。
 - `oa_mmap` 返回地址；失败返回 `-ENOMEM`（不是 `NULL`）。
 - 错误码定义在 `libuser.h` 或 `libuser_errno.h`。
+- 第三方用户态库（lwIP、musl）只依赖 `libuser.h` / `net.h` 等公共抽象，
+  不直接包含 `mk.h`；因此同一组件可按 backend 复用到 microkernel、
+  kernel-posix（syscall）和 direct。
+  - `oa_clock_ms()`：libuser 毫秒时钟（IPC backend 由 clock IPC 换算，
+    kernel-posix 由 `SYS_TICKS` 换算）。
+  - `net.v1`：IPC backend 走 net 服务/direct ops；syscall/direct backend
+    当前提供 `-ENOSYS` 占位，便于组件统一链接。
 
 ### 4.2 服务 API：`libuser_service.h`
 
