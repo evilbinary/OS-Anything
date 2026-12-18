@@ -299,13 +299,17 @@ def _title_suffix(lines: list[str]) -> str:
     return "OS-Anything"
 
 
-def _find_font(ImageFont, candidates: list[str], size: int):
+def _find_font_optional(ImageFont, candidates: list[str], size: int):
     for candidate in candidates:
         try:
             return ImageFont.truetype(candidate, size)
         except Exception:
             continue
-    return ImageFont.load_default()
+    return None
+
+
+def _find_font(ImageFont, candidates: list[str], size: int):
+    return _find_font_optional(ImageFont, candidates, size) or ImageFont.load_default()
 
 
 def render_terminal_screenshot(
@@ -356,6 +360,7 @@ def render_terminal_screenshot(
         ],
         16,
     )
+    has_cjk = any(ord(ch) >= 0x2E80 for line in selected for ch in line)
     mono_candidates = [
         "C:/Windows/Fonts/CascadiaMono.ttf",
         "C:/Windows/Fonts/consola.ttf",
@@ -374,11 +379,43 @@ def render_terminal_screenshot(
     max_len = max((len(line) for line in selected), default=1)
     font_size = max(11, min(14, int(1500 / (0.61 * max_len + 1))))
     mono = _find_font(ImageFont, mono_candidates, font_size)
+    cjk = None
+    if has_cjk:
+        cjk = _find_font_optional(
+            ImageFont,
+            [
+                "C:/Windows/Fonts/msyh.ttc",
+                "C:/Windows/Fonts/simhei.ttf",
+                "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+                "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+                "/System/Library/Fonts/PingFang.ttc",
+            ],
+            font_size,
+        )
     x0, y0, line_h = 34, 62, 20
     for index, line in enumerate(selected):
         color = "#7dd3fc" if index < 5 else _line_color(line)
         y = y0 + index * line_h
-        draw.text((x0, y), line, font=mono, fill=color)
+        if cjk is None:
+            draw.text((x0, y), line, font=mono, fill=color)
+        else:
+            # Keep ASCII runs in the monospace font so box drawing and
+            # column alignment stay intact, rendering CJK runs via fallback.
+            x = x0
+            run = ""
+            run_cjk = False
+            for ch in line:
+                is_cjk = ord(ch) >= 0x2E80
+                if run and is_cjk != run_cjk:
+                    font = cjk if run_cjk else mono
+                    draw.text((x, y), run, font=font, fill=color)
+                    x += draw.textlength(run, font=font)
+                    run = ""
+                run_cjk = is_cjk
+                run += ch
+            if run:
+                font = cjk if run_cjk else mono
+                draw.text((x, y), run, font=font, fill=color)
         if line.startswith("oa>"):
             tx = x0 + draw.textlength(line, font=mono)
             draw.rectangle([tx + 2, y + 3, tx + 10, y + 15], fill="#67e8f9")

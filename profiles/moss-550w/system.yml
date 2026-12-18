@@ -1,0 +1,94 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-18
+
+apiVersion: osa/v0
+kind: System
+metadata:
+  name: moss-550w
+  version: 0.1.0
+  channel: edge
+  description: "550W / MOSS 主题案例 OS：ARM64 QEMU 上启动 kernel-posix，生成 MOSS 系统并输出“550W 您的 MOSS 系统正在生成中”。"
+  author: "evilbinary <rootntsd@gmail.com>"
+  license: Apache-2.0
+  homepage: https://github.com/evilbinary/OS-Anything
+  repository: https://github.com/evilbinary/OS-Anything.git
+
+family: baremetal@0.1
+target: qemu
+platform: raspi5-qemu
+toolchain: aarch64-none-elf
+
+verify:
+  kind: image
+  timeout: 30
+  expect:
+    - "[oa] kernel-posix"
+    - "[moss] 550W 量子计算机已唤醒"
+    - "550W 您的 MOSS 系统正在生成中"
+    - "[moss] 加载量子核心 ... OK"
+    - "[moss] 生成进度 [####################] 100%"
+    - "[moss] 550W 您的 MOSS 系统已生成"
+    - "[moss] MOSS: 您好，我是 MOSS。愿人类文明延续。"
+
+components:
+  kernel: kernel-posix@0.1.0
+  cpu: cpu@0.1.0
+  serial: uart-pl011@0.1.0
+  pmm: pmm@0.1.0
+  mmu: mmu-armv8a@0.1.0
+  aspace: aspace-arm64@0.1.0
+  loader: loader-elf@0.1.0
+  process: process@0.1.0
+  syscall: syscall@0.1.0
+  usercopy: usercopy@0.1.0
+  posix: syscall-posix@0.1.0
+  vfs: services/vfs@0.1.0
+  cap: cap@0.1.0
+  iface: iface@0.1.0
+  runtimecore: runtime-core@0.1.0
+  runtimekernel: runtime-kernel@0.1.0
+  oafs: oafs@0.1.0
+  block: virtio-blk@0.1.0
+  fat32: fat32@0.1.0
+  ext2: ext2@0.1.0
+  sched: sched@0.1.0
+  timer: timer@0.1.0
+  smp: smp-arm64@0.1.0
+  exception: exception-arm64@0.1.0
+  context: context-arm64@0.1.0
+  irq: irq@0.1.0
+  intc: gic-v2@0.1.0
+  timerh: timer-arm-generic@0.1.0
+
+policy:
+  network: deny
+
+build:
+  reproducible: true
+  user_apps:
+    - { id: init, component: moss-splash, embed: true }
+
+run:
+  machine: "virt,gic-version=2"
+  cpu: cortex-a53
+  memory: 1G
+  kernel: firmware.elf
+  serial: stdio
+  display: none
+  disks:
+    - id: blk
+      file: disk.img
+      size: 16M
+      interface: virtio
+      cache: writethrough
+      formats:
+        - { type: oafs2, lba: 2048 }
+        - { type: fat32, lba: 16384 }
+        - { type: ext2, lba: 114688 }
+  extra_args:
+    - "-global"
+    - "virtio-mmio.force-legacy=false"
+    - "-smp"
+    - "2"
