@@ -1,18 +1,17 @@
 # OS-Anything
 # Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
-# Date: 2026-12-10
+# Date: 2026-12-18
 
 apiVersion: osa/v0
 kind: Component
 id: context-armv7m
 role: runtime
 version: 0.1.0
-status: planned
-description: "Cortex-M 协作式上下文切换；目前只有契约。"
+status: experimental
+description: "Cortex-M 完整任务上下文：硬件/软件异常帧模型、协作式切换与 per-task 上下文；当前无 Cortex-M 内核/boot 集成。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
-
 language: c
 targets: [qemu, metal]
 toolchains: [arm-none-eabi]
@@ -22,8 +21,14 @@ requires: []
 
 architectures: [arm]
 
+compatibility:
+  families: [baremetal]
+  domain: kernel
+  isa: [armv7m, armv7e-m]
+
 implementations:
   default:
     source: src/context_armv7m.c
-    description: Cortex-M 协作式上下文切换（待实现）
-    sources: [src/context_armv7m.c]
+    description: Cortex-M 完整任务上下文（异常帧 + 协作式切换）
+    arm:
+      sources: [src/switch.S]

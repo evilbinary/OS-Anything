@@ -1,10 +1,16 @@
-# Context 接口设计（context.v1）
+# Context 接口设计（context.v1，已扩展）
 
-定位：**机制**，不是策略。`context.v1` 只负责保存/恢复一个执行流的 CPU 状态；
-调度策略属于 `sched.v1`，地址空间属于 `vm.paging.v1`，IPC 属于未来的 `ipc.v1`。
+定位：**机制**，不是策略。`context.v1` 负责保存/恢复执行流的完整 CPU 状态；
+调度策略属于 `sched.v1`，地址空间属于 `aspace.v1` / `vm.paging.v1`，IPC 属于 `ipc.v1`。
 
-目标：x86_64、ARM64、RISC-V 64 三条主线，Cortex-M 作为 MCU 分支。
-接口保持架构中立，寄存器差异放在 provider 的汇编实现里。
+当前接口仍是 **v1**，但已从最初的“单核协作式 callee-saved 切换”扩展为
+**完整任务上下文**，覆盖：
+
+- 内核协作式执行流（ROOT / COOP）；
+- EL0/内核抢占任务的完整 trap frame（通用寄存器、PC/PSR/SP、FP/SIMD）；
+- 异常返回路径的 per-CPU 任务切换（`context_activate` / `context_deactivate`）；
+- `aspace` 绑定与切换 hook；
+- 架构无关的 trap frame 寄存器角色访问器，供 syscall / 信号 / exec 使用。
 
 ---
 
@@ -13,56 +19,106 @@
 ```c
 typedef struct oa_context *oa_context_t;
 typedef void (*oa_context_entry_t)(void *);
+typedef int (*oa_context_aspace_switch_t)(void *space);
 
 int          context_init(void);
 unsigned int context_capacity(void);
 
+/* 协作式内核上下文 */
 int  context_create(oa_context_entry_t entry,
                     void *arg,
                     void *stack,
                     unsigned long stack_size,
                     unsigned int flags,
                     oa_context_t *out);
+void context_switch(oa_context_t next);
 
-void         context_switch(oa_context_t next);
+/* 完整任务上下文（异常/系统调用路径） */
+int  context_create_user(oa_context_entry_t entry,
+                         void *arg,
+                         void *user_stack_top,
+                         void *kernel_stack,
+                         unsigned long kernel_stack_size,
+                         void *aspace,
+                         unsigned int flags,
+                         oa_context_t *out);
+int  context_clone(oa_context_t parent,
+                   void *kernel_stack,
+                   unsigned long kernel_stack_size,
+                   void *aspace,
+                   oa_context_t *out);
+void *context_activate(oa_context_t next);   /* NULL = deactivate */
+void context_deactivate(void);
+
 oa_context_t context_current(void);
 int          context_destroy(oa_context_t ctx);
-
 unsigned long context_caps(void);
 unsigned long context_stack_peak(oa_context_t ctx);
+
+/* 地址空间绑定 */
+int   context_bind_aspace(oa_context_t ctx, void *aspace);
+void *context_aspace(oa_context_t ctx);
+void  context_set_aspace_switch(oa_context_aspace_switch_t fn);
+
+/* 完整 trap frame 与角色寄存器 */
+int           context_bind_frame(oa_context_t ctx, void *frame);
+void         *context_frame(oa_context_t ctx);
+unsigned long context_frame_size(void);
+int context_frame_get(const void *frame, unsigned int reg,
+                      unsigned long *value);
+int context_frame_set(void *frame, unsigned int reg, unsigned long value);
+int context_get_reg(oa_context_t ctx, unsigned int reg,
+                    unsigned long *value);
+int context_set_reg(oa_context_t ctx, unsigned int reg, unsigned long value);
 ```
 
 常量：
 
 ```c
-#define OA_CONTEXT_FLAG_NONE   0u
-#define OA_CONTEXT_FLAG_FPU    (1u << 0)
+#define OA_CONTEXT_FLAG_NONE    0u
+#define OA_CONTEXT_FLAG_FPU     (1u << 0)
+#define OA_CONTEXT_FLAG_USER    (1u << 1)
+#define OA_CONTEXT_FLAG_ASPACE  (1u << 2)
 
-#define OA_CONTEXT_CAP_FPU     (1ul << 0)
-#define OA_CONTEXT_CAP_IRQ     (1ul << 1)   /* reserved: v2 */
-#define OA_CONTEXT_CAP_ASPACE  (1ul << 2)   /* reserved: v2 */
+#define OA_CONTEXT_CAP_FPU      (1ul << 0)
+#define OA_CONTEXT_CAP_IRQ      (1ul << 1)
+#define OA_CONTEXT_CAP_ASPACE   (1ul << 2)
+#define OA_CONTEXT_CAP_SMP      (1ul << 3)
 
-#define OA_CONTEXT_OK          0
-#define OA_CONTEXT_EINVAL     (-22)
-#define OA_CONTEXT_EBUSY      (-16)
-#define OA_CONTEXT_ENOSPC     (-28)
-#define OA_CONTEXT_ENOTSUP    (-95)
+#define OA_CONTEXT_OK           0
+#define OA_CONTEXT_EINVAL      (-22)
+#define OA_CONTEXT_EBUSY       (-16)
+#define OA_CONTEXT_ENOSPC      (-28)
+#define OA_CONTEXT_ENOTSUP     (-95)
 ```
+
+寄存器角色（架构无关）：
+
+```c
+OA_CONTEXT_REG_ARG0 .. ARG5          /* C 调用参数 */
+OA_CONTEXT_REG_RETURN                /* 返回值 */
+OA_CONTEXT_REG_FP / LR / SP / PC / PSR
+OA_CONTEXT_REG_SYSCALL_NR
+OA_CONTEXT_REG_SYSCALL_ARG0 .. ARG5
+```
+
+AArch64 映射示例：`ARG0..ARG5 = x0..x5`，`RETURN = x0`，`LR = x30`，
+`SP = SP_EL0`，`PC = ELR_EL1`，`PSR = SPSR_EL1`；
+`SYSCALL_NR = x0`，`SYSCALL_ARG0..5 = x1..x6`。
 
 ## 2. 架构矩阵
 
-| 架构 | 典型目标 | 必须保存 | 栈对齐 | 可选状态 | 地址空间 |
+| 架构 | trap frame | 必须保存 | 栈对齐 | FPU/SIMD | 地址空间 |
 |---|---|---|---|---|---|
-| x86_64 | qemu-q35 / PC | `rbx`、`rbp`、`r12`–`r15`、`rsp`、返回地址 | 16 | `rflags`、FPU/SIMD | `cr3`（v2） |
-| arm64 | qemu-virt / rpi5 | `x19`–`x28`、`x29`、`x30`、`sp` | 16 | `fpcr`/`fpsr`、`q8`–`q15` | `ttbr0`（v2） |
-| riscv64 | qemu-virt / visionfive2 | `ra`、`sp`、`s0`–`s11` | 16 | `fcsr`、`fs0`–`fs11` | `satp`（v2） |
-| armv7-m | stm32f407 | `r4`–`r11`、`psp`、`EXC_RETURN` | 8 | `s16`–`s31`、`fpscr` | 无（v1） |
+| x86_64 | 176 B | `r15..rax`、vector/error、`rip/cs/rflags/rsp/ss` | 16 | 暂未启用（无 `CAP_FPU`） | hook（`ASPACE`） |
+| arm64 | 800 B | `x0-x30`、ELR/SPSR、SP_EL0、`q0-q31`、FPCR/FPSR | 16 | 完整保存/恢复 | hook（`ASPACE`） |
+| riscv64 | 560 B | `x1,x3-x31`、原 SP、sepc/sstatus/scause/stval、`f0-f31`、fcsr | 16 | 完整保存/恢复 | hook（`ASPACE`） |
+| armv7-m | 64 B | `r4-r11` + 硬件帧 `r0-r3,r12,lr,pc,xpsr` | 8 | 暂未启用 | 无（无 MMU） |
 
-说明：
-
-- `gp` / `tp` 这类全局/每 hart 寄存器不在 v1 上下文里切换；
-- 用户态/内核态切换、异常帧属于 v2；
-- 地址空间切换只在 `OA_CONTEXT_CAP_ASPACE` 实现里做。
+- `entry` 不允许返回；需要结束时由上层调度器切换到下一个上下文并 `context_destroy()`。
+- `context_activate()` 只负责把目标 trap frame 设为当前并调用 aspace hook；
+  “下一个是谁”仍由 `sched.v1` / 内核调度代码决定。
+- `context_destroy()` 拒绝任意 CPU 的当前上下文和 root（返回 `OA_EBUSY`）。
 
 ## 3. 状态模型
 
@@ -71,239 +127,141 @@ uninitialized
     │ context_init
     ▼
   root (running) ── context_switch ──► ready ── context_switch ──► running
-                                          ▲                         │
-                                          └─────────────────────────┘
 
-context_create ──► ready ── 首次 switch ──► trampoline ──► entry(arg)
-                                                    │
-                                                    └── 不返回；由调度器切走
+context_create / context_create_user / context_clone
+    └──► ready ── context_activate ──► running ── trap/activate ──► ready
+                                      │
+                                      └── context_deactivate ──► idle(current=NULL)
 ```
 
-- `root` 代表调用 `context_init()` 的那个执行流，不执行 `entry`。
-- `context_current()` 在 `context_init()` 前返回 `NULL`。
-- `context_destroy()` 只能回收已停止、非当前、非 root 的上下文。
-- 上下文对象由 provider 从静态池分配；栈由调用者提供，provider 不拥有栈。
+- `root` 代表调用 `context_init()` 的 boot CPU 执行流。
+- `context_current()` 是 **per-CPU** 的：`context_activate()` / `context_deactivate()`
+  更新当前 CPU 的 current，适合 SMP 调度。
+- 每个 CPU 的 TRAP 上下文状态在异常返回切换时由 `context_activate()` 维护；
+  调度器仍单独维护 PID/进程状态。
 
 ## 4. 切换语义
 
+### 4.1 协作式内核切换
+
 ```c
-/* A 执行流 */
-context_switch(B);
-/* 当 A 再次被调度时，从这里继续 */
+context_switch(g_ctx_a);
+/* 当 root 再次被调度时，从这里继续 */
 ```
 
-一次切换做三件事：
+`context_switch()` 保存 ROOT/COOP 上下文的 callee-saved GPR、栈指针和返回地址；
+`CAP_FPU` 打开时保存 callee-saved FP/SIMD 状态（arm64: `q8-q15`、FPCR/FPSR；
+riscv64: `fs0-fs11`、fcsr）。trampoline 进入 `entry(arg)`。
 
-1. 保存当前上下文的 callee-saved 寄存器、栈指针和返回地址；
-2. 恢复目标上下文的寄存器与栈指针；
-3. 如果是首次进入，跳到 trampoline，调用 `entry(arg)`。
+### 4.2 抢占任务切换（异常返回路径）
 
-关键约束：
+```text
+exception SAVE_FRAME                 (context 提供的帧保存宏)
+  └─ irq_entry / svc_entry(frame)
+       ├─ process_set_frame(pid, frame)   -> context_bind_frame()
+       ├─ 调度策略选择 next PID
+       ├─ process_switch_to(next)
+       │    ├─ process_set_current(next)
+       │    └─ context_activate(next ctx)
+       │         ├─ aspace hook -> aspace_switch(next aspace)
+       │         └─ 标记旧 TRAP ready / 新 TRAP running，更新 per-CPU current
+       └─ 返回 next trap frame
+exception RESTORE_FRAME              (context 提供的帧恢复宏)
+  └─ eret / sret / iretq
+```
 
-- `context_switch()` 只能在普通执行流调用；v1 不支持中断上下文。
-- 实现必须保存目标架构 ABI 要求的 callee-saved 寄存器；调用者寄存器可以按 ABI 丢弃。
-- `context_caps()` 没有 `OA_CONTEXT_CAP_FPU` 时，不保证 FPU/SIMD 状态跨切换保留；
-  协作式切换发生在函数调用边界，普通 C 代码通常不依赖调用者保存的向量寄存器。
-- v1 单核、非线程安全；调用者负责串行化。
-- `entry` 不允许返回；需要结束时由上层调度器切换到下一个上下文并 `context_destroy()`。
+- **AArch64**：`context-arm64/include/context_frame_arm64.inc` 拥有 800 字节
+  trap frame 的保存/恢复宏；`exception-arm64/src/vectors.S` 只保留向量表和分发。
+- **RISC-V 64**：`context-riscv64/include/context_frame_riscv64.inc` 拥有 560 字节
+  trap frame（含 F/D 寄存器）的保存/恢复宏；`exception-riscv64/src/vectors.S`
+  使用它完成 trap 入口/返回。
+- **x86_64**：trap frame 为 176 字节，`exception-x86-64` 与 `context-x86` 共享布局；
+  FPU/SIMD 尚未纳入，`context_caps()` 不报告 `CAP_FPU`。
+- `context_activate()` 先执行注册的 aspace hook；hook 失败时不切换 current。
+
+### 4.3 系统调用 / 信号 / exec
+
+内核不再直接写 `frame[0]`、`frame[31]` 等偏移，而是：
+
+- `context_frame_get(frame, OA_CONTEXT_REG_SYSCALL_NR/ARG*, &v)` 读取系统调用参数；
+- `context_frame_set(frame, OA_CONTEXT_REG_RETURN, ret)` 写返回值；
+- 信号投递用 `context_frame_get/set` 读写 `RETURN/LR/PC/SP/PSR`，并按
+  `context_frame_size()` 导出/恢复完整 trap frame；
+- `execve` 通过寄存器角色重置入口、栈、参数和 PSR；
+- `process_set_result()` 成为唤醒/事件/管道返回值的统一入口。
 
 ## 5. 栈契约
 
 - `stack_size >= 4096`。
-- 栈顶对齐按架构 ABI：
+- 栈顶对齐：x86_64 / arm64 / riscv64 为 16，armv7-m 为 8。
+- 栈内存由调用者提供，provider 不 malloc；上下文生命周期内必须有效。
+- `context_stack_peak()` 跟踪已观察到的最高栈使用；不跟踪时返回 0。
 
-| 架构 | 对齐 |
-|---|---|
-| x86_64 | 16 |
-| arm64 | 16 |
-| riscv64 | 16 |
-| armv7-m | 8 |
+## 6. 与 sched / aspace / exception 的关系
 
-- 栈内存必须在上下文生命周期内有效；provider 不做 malloc。
-- provider 可在栈底放保护区，但 ABI 不暴露布局。
-- `context_stack_peak()` 返回高水位；不跟踪时返回 0。
+- `sched.v1` 只回答“下一个 PID 是谁”；
+- `process.v1` 把 PID 映射到 `oa_context_t`，管理生命周期和延迟销毁；
+- `context.v1` 回答“怎么保存/恢复 CPU 状态、如何切换 trap frame”；
+- `aspace.v1` 仍是地址空间实现；`process_init()` 把 `aspace_switch` 注册为
+  context 的 aspace hook，因此 `context_activate()` 自动完成 TTBR0/页表切换；
+- `exception.v1` 负责 VBAR/IDT/stvec 与异常分发，trap frame 布局与保存/恢复
+  序列由 context provider 提供。
 
-## 6. x86_64 实现提示
+## 7. 各架构实现
 
-- SysV AMD64 callee-saved：`rbx`、`rbp`、`r12`–`r15`、`rsp`；返回地址在栈上。
-- 首次进入：在栈上构造 trampoline 返回地址和 `entry`/`arg`；
-  trampoline 调用 `entry(arg)`，不返回。
-- `rflags` 建议保存/恢复；`fxsave64`/`fxrstor64` 可选，由 `OA_CONTEXT_CAP_FPU` 报告。
-- v1 不切 `cr3`；独立地址空间留给 `OA_CONTEXT_CAP_ASPACE`。
-- `context_switch()` 不关中断；v1 由调用者保证时钟中断不会触发调度。
+### 7.1 AArch64（`context-arm64`，experimental）
 
-## 7. ARM64 实现提示
+- 完整 800 字节 trap frame：`x0-x30`、ELR/SPSR、SP_EL0、`q0-q31`、FPCR/FPSR。
+- 协作式切换保存 `x19-x30`、`q8-q15`、FPCR/FPSR。
+- `context_caps()` 返回 `FPU | IRQ | ASPACE | SMP`。
+- 池容量 128，per-CPU current 支持 8 CPUs；静态池通过 spinlock 保护。
+- `exception-arm64` 直接引用 context 提供的帧宏，不再重复定义布局。
 
-- AAPCS64 callee-saved：`x19`–`x28`、`x29`（FP）、`x30`（LR）、`sp`；栈 16 字节对齐。
-- 保存/恢复 `x19`–`x30` 和 `sp`；首次进入用 trampoline 设置 `x30` 和 `entry`/`arg`。
-- FP/SIMD：`q8`–`q15` 是 callee-saved 的低 64 位，`fpcr`/`fpsr` 按需保存；
-  由 `OA_CONTEXT_CAP_FPU` 报告。
-- EL1 协作式切换先做；用户态（EL0）通过异常帧返回，属于 v2。
-- `tpidr_el0`（TLS）和 `ttbr0_el1`（地址空间）不在 v1 切换。
+### 7.2 RISC-V 64（`context-riscv64`，experimental）
 
-## 8. Cortex-M 实现提示
+- 完整 560 字节 trap frame：整数寄存器、sepc/sstatus/scause/stval、`f0-f31`、fcsr。
+- 异常初始化与 `context_init()` 打开 `sstatus.FS`，trap 保存/恢复 F/D 状态。
+- 协作式切换保存 `ra/s0-s11`、`fs0-fs11`、fcsr。
+- `context_caps()` 返回 `FPU | IRQ | ASPACE | SMP`。
 
-- 任务使用 PSP，异常使用 MSP。
-- 协作式切换保存 `r4`–`r11`、`EXC_RETURN`、PSP；首次进入用 trampoline 设置 `LR`。
-- FPU 使用时保存 `s16`–`s31` 和 `FPSCR`，或依赖硬件 lazy stacking。
-- 抢占式切换走 PendSV，属于 v2。
+### 7.3 x86_64（`context-x86`，experimental）
 
-## 9. RISC-V 实现提示
+- 完整 GPR trap frame 176 字节，与 `exception-x86-64` 的压栈布局一致。
+- 协作式切换保存 System V callee-saved：`rbx/rbp/r12-r15/rsp/返回地址`。
+- 支持 `IRQ | ASPACE | SMP`；FPU/SIMD 状态尚未接入（不报告 `CAP_FPU`）。
+- `exception_frame_create` 共享 context 帧初始化逻辑，修正了原 `rdi` 偏移。
 
-- RV64（RV32 同理）callee-saved：`ra`、`sp`、`s0`–`s11`；栈 16 字节对齐。
-- 保存/恢复 `ra`、`sp`、`s0`–`s11`；首次进入用 trampoline 设置 `ra`。
-- `gp` 是全局指针，不切换；`tp` 是每 hart 的线程指针，v1 不按上下文切换。
-- FP：`f8`–`f9`、`f18`–`f27`（`fs0`–`fs11`）和 `fcsr` 按需保存；
-  由 `OA_CONTEXT_CAP_FPU` 报告。
-- S-mode 地址空间用 `satp`，v2 再切；中断抢占用 trap frame + `sstatus`，也属于 v2。
+### 7.4 Cortex-M（`context-armv7m`，experimental）
 
-## 10. 与 sched / timer 的关系
+- 定义 64 字节组合异常帧：软件保存 `r4-r11` + 硬件帧
+  `r0-r3/r12/lr/pc/xpsr`。
+- 协作式切换 `push {r4-r11,r12,lr}` / `pop {r4-r11,r12,pc}`。
+- 提供完整 API 与寄存器角色访问器；当前仓库没有可运行的 Cortex-M
+  `exception-armv7m` / `boot-stm32` 内核，尚未做 QEMU 集成验证。
 
-```
-timer_tick()                      /* 硬件 ISR 或 sim 循环 */
-  └─ timer handler
-       └─ sched_on_tick(now, current)
-            └─ sched_pick_next(now, current) -> task_id
-                 └─ context_switch(tcb[task_id].context)
-```
+## 8. 当前系统接入情况
 
-- `timer.v1` 只产生 tick；
-- `sched.v1` 只回答“下一个是谁”；
-- `context.v1` 只回答“怎么换过去”；
-- 未来的 `thread.v1` 把任务元数据、上下文和地址空间绑在一起。
+| 系统/组件 | 接入方式 | 验证 |
+|---|---|---|
+| `basic-os-qemu` / `raspi3-qemu` / `rk3568-z96a` | 通用 kernel 启动时创建 A/B 协作式上下文，交替打印后销毁并检查 current 不可销毁 | arm64 QEMU basic-os 8/8、raspi3 8/8；rk3568 构建通过 |
+| `riscv-virt-qemu` | 通用 kernel A/B 协作式上下文自测（含 FP 切换） | QEMU RISC-V 通过 |
+| `x86-64-qemu` | 通用 kernel A/B 协作式上下文自测 | QEMU x86-64 通过 |
+| `kernel-posix`（`raspi5-qemu` / `moss-550w` / `xiaoai-lx04`） | `process` 使用 `context_create_user/clone`；调度切换走 `process_switch_to -> context_activate`；SVC/信号/exec 使用角色寄存器访问器 | raspi5-qemu 107/107、moss-550w 8/8、xiaoai-lx04 20/20 |
+| `microkernel`（三个 raspi5 微内核 profile） | 同上；任务创建/退出/阻塞切换全部经过 context；aspace hook 完成地址空间切换 | raspi5-microkernel-qemu 158/158、userdrivers 144/144、devices 80/80 |
+| `context-armv7m` | 组件源码可编译；无 Cortex-M 内核/boot 集成 | 仅编译检查 |
 
-## 11. 验证计划
+## 9. 验证用例
 
 | 用例 | 期望 |
 |---|---|
 | `context/init` | `context_current() != NULL`，容量 >= 1 |
 | `context/create-invalid-stack` | 未对齐或 < 4 KiB 返回 `OA_CONTEXT_EINVAL` |
-| `context/switch-ab-x86_64` | A/B 交替打印，串口输出 `A B A B ...` |
-| `context/switch-ab-arm64` | 同上，QEMU `virt` |
-| `context/switch-ab-riscv64` | 同上，QEMU `virt` |
-| `context/switch-ab-armv7m` | 同上，QEMU `netduinoplus2` |
+| `context/switch-ab-x86_64` | A/B 交替打印 `[oa] context A/B` 并恢复 root |
+| `context/switch-ab-arm64` | 同上，arm64 QEMU `virt` |
+| `context/switch-ab-riscv64` | 同上，含 FP 切换，QEMU `virt` |
+| `context/switch-ab-armv7m` | 布局/协作切换编译验证；尚无 QEMU profile |
 | `context/destroy-current-rejected` | 返回 `OA_CONTEXT_EBUSY` |
-| `context/stack-peak` | 返回值 <= `stack_size` |
-| unikernel 集成 | UEFI 启动后从 boot 栈切到任务 A/B，再切回 boot |
-
-## 12. 版本边界
-
-v1 只做：
-
-- 单地址空间；
-- 协作式切换；
-- 单核；
-- 调用者提供栈。
-
-v2 再讨论：
-
-- `context_switch_from_irq()` / PendSV / trap frame 抢占；
-- `aspace` 绑定与 `cr3` / `ttbr0` / `satp` 切换；
-- SMP 与 per-CPU current；
-- TLS（`fsbase`/`gsbase`、`tpidr_el0`、`tp`）。
-
-## 13. Provider 计划
-
-接口是同一个 `context.v1`，实现按架构拆成独立 component，避免汇编和
-架构头文件互相污染：
-
-| provider | 架构 | 状态 |
-|---|---|---|
-| `context-x86` | x86_64 | planned |
-| `context-arm64` | arm64 | experimental（QEMU virt 已验证） |
-| `context-riscv64` | riscv64 | planned |
-| `context-armv7m` | arm | planned |
-
-每个 provider 声明 `provides: [context.v1]`、`architectures` 和对应的
-`toolchains`；family 的 `interfaces.context` 指向同一个 `context.v1`。
-
-## 14. CPU 操作与抢占
-
-`context.v1` 只做协作式保存/恢复；CPU 级操作拆到 `cpu.v1`：
-
-- `cpu`（arm64）：DAIF 开关、WFI、屏障、generic counter；`cpu-arm64` 是旧 profile 的兼容入口；
-- `exception-arm64`：VBAR、向量表、trap frame，使用 `cpu.v1` 的 IRQ 开关/屏障；
-- `timer-arm-generic`：CNTP 定时器和 PPI 30，频率来自 `cpu_counter_freq()`；
-- `raspi5-qemu` 的抢占式切换走 `exception.v1`，不走 `context_switch`。
-
-`cpu.v1` 的其他 provider（x86 / RISC-V / ARMv7-M）还是 planned。
-
-内存侧由 `pmm.v1` + `mmu.v1` 提供：
-
-- `pmm`：按 `oa_mem_map_t` 动态初始化位图物理页分配，内核/DTB 是 reserved 区域，metadata 自动放入空闲页；
-- `mmu-armv8a`：AArch64 stage-1 identity mapping，已和 IRQ 抢占一起验证；
-- `aspace-arm64`：per-process TTBR0，用户代码/栈/数据/mmap 均为 4 KiB 页级映射与 COW；四类区域都按需分页，mmap 先保留 VA 再在首次访问时分配。
-
-`loader.v1` + `loader-elf` 已把用户 ELF 放到 0x48000000，`exception_frame_create_user`
-从 EL0 进入，`svc #0` 通过 `svc_entry` 回到内核打印；这是最小用户态闭环。
-
-`process.v1` + `process` 已创建 PID、独立用户栈和内核栈；定时器 IRQ 从 EL0
-进入 `irq_common`，保存/恢复 `SP_EL0`，在两个进程间抢占切换。`process_exit`
-标记 dead、唤醒阻塞等待的 parent，并切到下一个 runnable 进程。
-
-`exception-arm64` 的 `RESTORE_FRAME` 在写入 `SP_EL0/ELR/SPSR` 后重新加载用户
-`x1`，避免返回 EL0 时把 `x1` 覆盖成 SPSR 的 NZCV 标志；syscall 返回保留
-`x1-x30`，只改 `x0`。
-
-`aspace-arm64` 已实现 per-process `TTBR0`：用户代码共享，栈/数据页独立；
-`0x48600000` 区域支持 4K `mmap`，`svc` 分配的页通过 `aspace_map` 映射。
-两个进程分别读到 magic 20481/20482、mmap 40961/40962。
-
-`syscall-posix` 已把 POSIX 号接到 syscall 表：
-
-- `write=1`：fd 1/2 走串口，其余 fd 写入 VFS；
-- `open=3` / `read=4` / `close=5`：可写 ramfs；
-- `lseek=8`：SEEK_SET/CUR/END；
-- `unlink=10` / `mkdir=11` / `stat=12` / `getdents=13` / `rmdir=14` / `chdir=15` / `getcwd=16`；
-- `wait=7`：阻塞等待子进程，返回 exit code；
-- `mmap=9`：PMM + `aspace_map`；
-- `getpid=39`；
-- `exit=60`：关闭当前进程 fd、重置 cwd、标记 dead、唤醒等待的 parent、切到下一个进程，全部退出后打印 exit code。
-
-`vfs` 是可写内存 ramfs 树：根目录下预置 `/hello.txt`、`/motd`，并创建
-`/tmp`；支持目录、路径解析（`.` / `..`）、`O_CREAT/O_EXCL/O_TRUNC/O_APPEND`、
-`lseek`、`stat`、`getdents`、`unlink`、`rmdir`。fd 表和 cwd 都按 PID 隔离，
-fd 0/1/2 保留给控制台，文件 fd 从 3 开始；进程退出或 fault 时关闭全部 fd
-并把 cwd 重置到根目录。仍作为某个进程 cwd 的目录不能被 `rmdir`（返回 EBUSY）。
-`usercopy` 校验 0x48000000–0x48800000 的用户指针；EL0 data abort 进入
-`sync_entry`，只杀当前进程，不影响其他进程。
-
-用户程序按 PID 分工：PID 1 走 init 路径，阻塞在 `wait`；PID 2 走 worker 路径，
-完成后 `exit(42)`。`process_exit` 唤醒 parent，并把 exit code 写进 parent 保存的
-SVC frame，parent 从 `wait` 返回后打印 42。
-
-`virtio-blk` 探测 QEMU virt 的 virtio-mmio 槽位（0x0a000000 起，modern
-version 2），用一条 8 项 virtqueue 轮询读写扇区；`disk.img` 由 build 生成，
-当前 96 MiB（196608 个 512 字节扇区）。内核启动时对扇区 1000 做读-改-写并打印
-`block counter`，多次运行计数持续递增，验证了跨 QEMU 运行的持久化。
-
-`oafs` 是 OA-FS v1 快照存储：块 0 是超级块，块 1 起存放 VFS 序列化 payload。
-`vfs_init` 启动时加载快照，之后在文件创建/写入/删除等变更后把整棵 VFS 树
-重新保存；用户程序对 `/persist.bin` 的计数因此能跨启动递增。
-
-`oafs2` 是 OA-FS v2 磁盘文件系统：LBA 2048 起是超级块，随后是 64 项
-inode 表和块位图，目录项/文件数据从 LBA 2080 起连续分配。build 在磁盘
-未格式化时写入 `hello.txt`、`motd`、`data.bin`；VFS 把它挂到 `/mnt`，
-支持 open/read/write/lseek/stat/getdents/mkdir/unlink/rmdir。文件增长时
-分配新的连续块并迁移旧数据；cwd 现在是 per-process 路径字符串，因此
-可以 `chdir("/mnt")` 并用相对路径访问磁盘文件。
-
-`fat32` 从 LBA 16384 读取 BPB，沿 FAT 簇链读取 8.3 短名和 LFN 长文件名，
-挂到 `/fat`；它支持创建/写入/截断/unlink/mkdir/rmdir，簇分配和双 FAT 副本
-会同步更新，目录可跨簇增长。`ext2` 从 LBA 114688 读取 superblock、group
-descriptor 和 inode，支持 direct/单级/双间接块，也支持创建/写入/截断/unlink/
-mkdir/rmdir，并用块位图/inode 位图分配资源，目录可跨块增长，挂到 `/ext2`。
-
-`fork`/`execve`/COW fork、`kill` 和孤儿进程自动回收均已实现；OA-FS v2、FAT32、ext2 均已可写。
-
-后续契约已落：
-
-- `aspace.v1` / `aspace-arm64`：per-process TTBR0 地址空间（experimental，4 KiB 页级代码/栈/数据/mmap + COW + 按需分页）；
-- `vfs.v1` / `vfs`：可写 ramfs 树 + per-process cwd/fd（experimental）；
-- `oafs.v1` / `oafs`：VFS 快照持久化（experimental）；
-- `oafs2.v1` / `oafs`：可写 OA-FS v2 磁盘文件系统，挂载到 `/mnt`（experimental）；
-- `fat32.v1` / `fat32`：可写 FAT32（8.3 + LFN），挂载到 `/fat`（experimental）；
-- `ext2.v1` / `ext2`：可写 ext2（direct + 单级间接块），挂载到 `/ext2`（experimental）；
-- `posix.v1` / `syscall-posix`：最小 POSIX personality（experimental）；
-- `syscall.v1` / `syscall`：SVC 分发表（已实现）；
-- `serial.v1` / `uart-pl011`：PL011 串口组件（已实现）。
+| `context/create-user-frame` | trap frame 入口/参数/SP/PSR 正确 |
+| `context/clone-resume-zero` | fork 子上下文返回寄存器为 0 |
+| `context/activate-per-cpu` | `context_activate` 更新当前 CPU 并触发 aspace hook |
+| 系统集成 | kernel-posix/microkernel 的 fork/preempt/signal/exec 回归通过 |

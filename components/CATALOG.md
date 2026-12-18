@@ -79,10 +79,10 @@
 | `runtime-kernel` | `runtime/` | runtime | 内核态 runtime：pmm、spinlock、timer、serial、process/cpu、halt |
 | `libuser` | `runtime/` | runtime | 用户态 C 库：core + `backend/ipc` / `backend/syscall` / `backend/direct` |
 | `service-core` | `runtime/` | runtime | 服务注册表运行时库：registry/cap/server，runtime 决定 ipc/direct binding；不含进程入口 |
-| `context-x86` | `runtime/` | runtime | x86_64 协作式上下文（planned） |
-| `context-arm64` | `runtime/` | runtime | AArch64 协作式上下文（experimental） |
-| `context-riscv64` | `runtime/` | runtime | RISC-V 64 协作式上下文（planned） |
-| `context-armv7m` | `runtime/` | runtime | Cortex-M 协作式上下文（planned） |
+| `context-x86` | `runtime/` | runtime | x86_64 完整任务上下文（trap frame + 协作切换 + SMP current；experimental） |
+| `context-arm64` | `runtime/` | runtime | AArch64 完整任务上下文（800B trap frame + FP/SIMD + aspace + SMP；experimental） |
+| `context-riscv64` | `runtime/` | runtime | RISC-V 64 完整任务上下文（560B trap frame + F/D + aspace + SMP；experimental） |
+| `context-armv7m` | `runtime/` | runtime | Cortex-M 任务上下文（组合异常帧 + 协作切换；experimental，未接入内核） |
 
 ## 任务切换组合
 
@@ -91,23 +91,24 @@
 ```
 timer-arm-generic (IRQ 30)
   └─ irq_dispatch → timer.timer_tick()
-       └─ exception-arm64 保存 trap frame
+       └─ exception-arm64 使用 context 帧宏保存 trap frame
             └─ irq_entry: intc_ack → irq_dispatch → sched_pick_pid
-                 └─ 返回下一个 PID → aspace_switch → eret
+                 └─ process_switch_to(next)
+                      └─ context_activate(next) → aspace hook → 返回下一 trap frame → eret
 ```
 
-协作式（unikernel / sim）：
+协作式（通用 baremetal kernel / unikernel / 启动自测）：
 
 ```
 timer.timer_tick()
   └─ sched_on_tick → sched_pick_next
-       └─ context.context_switch(next)
+       └─ context_switch(next)
 ```
 
 - `timer.v1` 只产生 tick，不决定切换给谁；
 - `sched.v1` 只决定下一个任务或 PID；微内核和 kernel-posix 使用 PID 轮转，sim/unikernel 还保留 task 模拟接口；
-- `context.v1` 负责协作式保存/恢复；
-- `exception.v1` 负责中断入口和 trap frame；
+- `context.v1` 负责完整任务帧保存/恢复、协作式切换、per-CPU current 与 aspace hook；
+- `exception.v1` 负责中断入口/分发；trap frame 布局和保存/恢复序列由 context provider 提供；
 - `irq.v1` / `gic-v2` 负责中断控制器和分发。
 
 ## 系统服务（`components/services/`，role: service）

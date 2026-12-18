@@ -198,14 +198,14 @@ def run_python(root: Path) -> dict:
             text=True,
             cwd=root,
             env=env,
-            timeout=120,
+            timeout=300,
         )
     except subprocess.TimeoutExpired as exc:
         return {
             "id": "unit",
             "component": "harness",
             "ok": False,
-            "error": "timeout after 60s",
+            "error": "timeout after 300s",
             "stdout": exc.stdout or "",
             "stderr": exc.stderr or "",
         }

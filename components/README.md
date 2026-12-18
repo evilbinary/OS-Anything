@@ -117,10 +117,10 @@ teaching:
 | `oafs` | `oafs.v1` / `oafs2.v1` | 否 | `role: service`，OA-FS v1 快照持久化 + OA-FS v2 可写磁盘文件系统（experimental） |
 | `fat32` | `fat32.v1` | 否 | `role: service`，FAT32 读写（BPB/FAT 链/8.3 + LFN 创建/读取/目录跨簇）（experimental） |
 | `ext2` | `ext2.v1` | 否 | `role: service`，ext2 读写（superblock/group descriptor/direct + 单级/双间接块/目录跨块增长）（experimental） |
-| `context-x86` | `context.v1` | 否 | `role: runtime`，x86_64 上下文（planned） |
-| `context-arm64` | `context.v1` | 否 | `role: runtime`，AArch64 上下文（experimental） |
-| `context-riscv64` | `context.v1` | 否 | `role: runtime`，RISC-V 64 上下文（planned） |
-| `context-armv7m` | `context.v1` | 否 | `role: runtime`，Cortex-M 上下文（planned） |
+| `context-x86` | `context.v1` | 否 | `role: runtime`，x86_64 完整任务上下文（trap frame + 协作切换 + SMP；experimental） |
+| `context-arm64` | `context.v1` | 否 | `role: runtime`，AArch64 完整任务上下文（trap frame + FP/SIMD + aspace + SMP；experimental） |
+| `context-riscv64` | `context.v1` | 否 | `role: runtime`，RISC-V 64 完整任务上下文（trap frame + F/D + aspace + SMP；experimental） |
+| `context-armv7m` | `context.v1` | 否 | `role: runtime`，Cortex-M 任务上下文（组合异常帧 + 协作切换；experimental） |
 | `libuser` | - | 否 | `role: runtime`，用户态 C 库 core + `backend/ipc` / `backend/syscall` / `backend/direct` |
 | `sh` | - | 否 | `role: app`，用户态 shell / boot script / spawn/exec / jobs/fg/stop/bg / `ps` / `poweroff` / `2>` |
 | `args` | - | 否 | `role: app`，argc/argv/envp smoke test |
