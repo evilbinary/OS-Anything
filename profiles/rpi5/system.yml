@@ -56,6 +56,7 @@ verify:
     - "[oa] microkernel: ipc ready, entering user mode"
     - "[console] microkernel console online"
     - "[display] microkernel display online"
+    - "[gpio] rp1 online"
 
 assembly:
   defaults:
