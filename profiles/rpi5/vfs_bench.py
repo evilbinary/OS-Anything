@@ -83,6 +83,7 @@ def main() -> int:
 
     print(f"target http://{args.host}:{args.port}{args.file}")
     failures = 0
+    failed_sizes = 0
     for size in sizes:
         data = os.urandom(size)
         digest = hashlib.md5(data).hexdigest()
@@ -96,8 +97,10 @@ def main() -> int:
         put_ok = status == 200 and digest.encode() in body
         print(f"PUT {size:>9d} B  status={status}  {elapsed:8.3f}s  "
               f"{format_rate(size, elapsed)}  md5={digest}")
+        size_failed = False
         if not put_ok:
             failures += 1
+            size_failed = True
             print(f"  error: response={body[:120]!r}")
 
         status, body, elapsed = http_request(
@@ -108,6 +111,7 @@ def main() -> int:
               f"{format_rate(len(body), elapsed)}  md5={recv_digest}")
         if not get_ok:
             failures += 1
+            size_failed = True
             print(f"  error: got {len(body)} bytes")
 
         md5_path = "/md5/" + (path if path.startswith("/") else "/" + path)
@@ -119,6 +123,9 @@ def main() -> int:
               f"{text.strip().replace(chr(10), ' ')}")
         if not endpoint_ok:
             failures += 1
+            size_failed = True
+        if size_failed:
+            failed_sizes += 1
 
     if not args.keep and not args.new_file:
         try:
@@ -127,8 +134,8 @@ def main() -> int:
                          args.timeout)
         except Exception:
             pass
-    print(f"done: {len(sizes) - failures if failures <= len(sizes) else 0}"
-          f"/{len(sizes)} sizes, failures={failures}")
+    print(f"done: {len(sizes) - failed_sizes}/{len(sizes)} sizes passed, "
+          f"failed_checks={failures}")
     return 1 if failures else 0
 
 
