@@ -230,3 +230,13 @@ long fs_ipc_bulk_read(int fd, unsigned long len) {
     }
     return (long)msg.words[0];
 }
+
+long fs_ipc_bulk_info(void) {
+    mk_msg_t msg;
+    fs_ipc_encode_bulk_info(&msg);
+    long rc = fs_call(&msg);
+    if (rc < 0) {
+        return rc;
+    }
+    return (long)msg.code;
+}

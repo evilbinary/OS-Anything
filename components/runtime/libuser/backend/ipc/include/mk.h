@@ -12,7 +12,7 @@
 #include "service.h"
 
 #define MK_MSG_WORDS 6
-#define MK_TIMER_HZ 100
+#define MK_TIMER_HZ 1000
 
 #define MK_EAGAIN (-11)
 #define MK_EBUSY (-16)

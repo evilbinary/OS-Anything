@@ -207,6 +207,21 @@ long fs_bulk_write(int fd, const void *buf, unsigned long len) {
     return (long)total;
 }
 
+long fs_bulk_fat_info(unsigned int out[8]) {
+    if (!out) {
+        return -22;
+    }
+    if (fs_bulk_ensure() != 0) {
+        return -1;
+    }
+    long rc = fs_ipc_bulk_info();
+    if (rc < 0) {
+        return rc;
+    }
+    memcpy(out, g_fs_bulk_page, 8 * sizeof(unsigned int));
+    return 0;
+}
+
 long fs_bulk_read(int fd, void *buf, unsigned long len) {
     if (len == 0) {
         return 0;

@@ -627,7 +627,6 @@ static int gem_read_instance(int instance, unsigned char *buf,
     if (instance != 0 || !g_gem.ready || !buf || len == 0) {
         return -22;
     }
-    gem_phy_poll();
     if (!g_gem.link_up) {
         return 0;
     }
@@ -671,7 +670,6 @@ static int gem_write_instance(int instance, const unsigned char *buf,
     if (instance != 0 || !g_gem.ready || !buf || len == 0) {
         return -22;
     }
-    gem_phy_poll();
     if (!g_gem.link_up) {
         return 0;
     }

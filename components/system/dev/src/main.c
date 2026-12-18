@@ -472,6 +472,27 @@ static void handle_get(dev_conn_t *c) {
         http_text(c, "200 OK", "[dev] OS-Anything dev server\n");
         return;
     }
+    if (text_eq(c->path, "/fatstat")) {
+        unsigned int info[8] = {0};
+        if (fs_bulk_fat_info(info) != 0) {
+            http_text(c, "500 FatStat Failed", "fatstat failed\n");
+            return;
+        }
+        int n = oa_snprintf(c->body, sizeof(c->body),
+                            "cs=%u clusters=%u free=%u max_run=%u runs8=%u "
+                            "hint=%u fat=%u copies=%u\n",
+                            info[0], info[1], info[5], info[6], info[7],
+                            info[2], info[3], info[4]);
+        if (n < 0) {
+            n = 0;
+        }
+        if ((unsigned int)n > sizeof(c->body)) {
+            n = (int)sizeof(c->body);
+        }
+        c->body_len = (unsigned int)n;
+        http_begin(c, "200 OK", c->body_len);
+        return;
+    }
     if (starts_with(c->path, "/md5/")) {
         const char *rest = c->path + 5;
         char file[DEV_PATH_MAX];

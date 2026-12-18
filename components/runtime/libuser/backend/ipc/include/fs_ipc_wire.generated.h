@@ -200,4 +200,9 @@ static inline void fs_ipc_encode_bulk_read(mk_msg_t *msg, int fd, unsigned long 
     msg->words[1] = (unsigned long)(len);
 }
 
+static inline void fs_ipc_encode_bulk_info(mk_msg_t *msg) {
+    memset(msg, 0, sizeof(*msg));
+    msg->label = FS_IPC_OP_BULK_INFO;
+}
+
 #endif /* OA_FS_IPC_WIRE_GENERATED_H */

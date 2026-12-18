@@ -11,6 +11,7 @@
 #include "fs.h"
 #include "fs_ipc.h"
 #include "fs_ipc_wire.generated.h"
+#include "fat32.h"
 #include "mk.h"
 #include "runtime_user.h"
 #include "vfs.h"
@@ -427,6 +428,21 @@ static void op_bulk_read(mk_msg_t *msg) {
         return;
     }
     msg->words[0] = (unsigned long)n;
+}
+
+static void op_bulk_info(mk_msg_t *msg) {
+    fs_bulk_session_t *s = bulk_session_find(msg->from);
+    if (!s || !s->page) {
+        msg->code = -2;
+        return;
+    }
+    unsigned int info[8];
+    if (fat32_info(info) != 0) {
+        msg->code = -5;
+        return;
+    }
+    memcpy(s->page, info, sizeof(info));
+    msg->code = 0;
 }
 
 typedef struct {

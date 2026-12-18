@@ -23,6 +23,7 @@ static const fs_ipc_op_t g_fs_ipc_dispatch[] = {
     {FS_IPC_OP_BULK_ATTACH, op_bulk_attach},
     {FS_IPC_OP_BULK_WRITE, op_bulk_write},
     {FS_IPC_OP_BULK_READ, op_bulk_read},
+    {FS_IPC_OP_BULK_INFO, op_bulk_info},
 };
 
 #define FS_IPC_DISPATCH_COUNT \

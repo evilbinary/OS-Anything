@@ -13,5 +13,6 @@
 
 long fs_bulk_read(int fd, void *buf, unsigned long len);
 long fs_bulk_write(int fd, const void *buf, unsigned long len);
+long fs_bulk_fat_info(unsigned int out[8]);
 
 #endif /* OA_FS_BULK_H */

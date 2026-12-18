@@ -1560,7 +1560,7 @@ def build(
         if not gcc_mode:
             user_link += ["--gc-sections", "--strip-all"]
         if user_ld_path is not None:
-            user_link += ["-T", str(user_ld_path)]
+            user_link += ["-z", "max-page-size=4096", "-T", str(user_ld_path)]
         else:
             user_link += ["-Ttext=0x48000000", "-e", "_start"]
         if crt0_obj:

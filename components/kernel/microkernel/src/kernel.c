@@ -40,7 +40,7 @@
 #include "sched.h"
 #include "sched.h"
 #include "vm.h"
-#define OA_MK_TIMER_HZ 100
+#define OA_MK_TIMER_HZ 1000
 #define OA_MK_CPUS 4
 #define OA_MK_START_CPUS 2
 #define OA_MK_IPI 1
