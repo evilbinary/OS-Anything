@@ -48,9 +48,9 @@ void boot_main(void) {
     info.mmu_map.count = 1;
     info.uart_base = ESP32C3_UART0_BASE;
     info.uart_clock = 0;
-    info.gicd_base = 0;
+    info.gicd_base = 0x600c2000UL;
     info.gicc_base = 0;
-    info.timer_irq = 0;
+    info.timer_irq = 1;
     info.uart_irq = 0;
     info.psci_smc = 0;
     info.mpidr_shift = 0;

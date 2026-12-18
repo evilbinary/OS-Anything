@@ -248,7 +248,8 @@ exception RESTORE_FRAME              (context 提供的帧恢复宏)
 - 协作式切换在 64 字节栈帧保存 `ra/s0-s11`，trampoline 以 `s0=entry`、
   `s1=arg` 进入任务。
 - `context_caps()` 返回 `IRQ | ASPACE`；单核，不报告 `SMP`/`FPU`。
-- `esp32-c3-qemu` 通用 kernel A/B 上下文自测通过。
+- `esp32-c3-qemu` 通用 kernel A/B 上下文自测通过，并由 TIMG0 4 Hz 中断抢占切换
+  A/B/C 三个任务（`[oa] sched A/B/C`、`[oa] tick 4`）。
 
 ### 7.6 Xtensa LX6（`context-xtensa`，experimental）
 
@@ -266,7 +267,7 @@ exception RESTORE_FRAME              (context 提供的帧恢复宏)
 | `basic-os-qemu` / `raspi3-qemu` / `rk3568-z96a` | 通用 kernel 启动时创建 A/B 协作式上下文，交替打印后销毁并检查 current 不可销毁 | arm64 QEMU basic-os 8/8、raspi3 8/8；rk3568 构建通过 |
 | `riscv-virt-qemu` | 通用 kernel A/B 协作式上下文自测（含 FP 切换） | QEMU RISC-V 通过 |
 | `x86-64-qemu` | 通用 kernel A/B 协作式上下文自测 | QEMU x86-64 通过 |
-| `esp32-qemu` | 通用 kernel A/B 协作式上下文自测 + TIMG0 4 Hz 中断抢占 A/B/C 轮转调度 | QEMU esp32 通过 |
+| `esp32-qemu` / `esp32-c3-qemu` | 通用 kernel A/B 协作式上下文自测 + TIMG0 4 Hz 中断抢占 A/B/C 轮转调度 | QEMU esp32 / esp32c3 通过 |
 | `kernel-posix`（`raspi5-qemu` / `moss-550w` / `xiaoai-lx04`） | `process` 使用 `context_create_user/clone`；调度切换走 `process_switch_to -> context_activate`；SVC/信号/exec 使用角色寄存器访问器 | raspi5-qemu 107/107、moss-550w 8/8、xiaoai-lx04 20/20 |
 | `microkernel`（三个 raspi5 微内核 profile） | 同上；任务创建/退出/阻塞切换全部经过 context；aspace hook 完成地址空间切换 | raspi5-microkernel-qemu 158/158、userdrivers 144/144、devices 80/80 |
 | `context-armv7m` | 组件源码可编译；无 Cortex-M 内核/boot 集成 | 仅编译检查 |
@@ -280,7 +281,7 @@ exception RESTORE_FRAME              (context 提供的帧恢复宏)
 | `context/switch-ab-x86_64` | A/B 交替打印 `[oa] context A/B` 并恢复 root |
 | `context/switch-ab-arm64` | 同上，arm64 QEMU `virt` |
 | `context/switch-ab-riscv64` | 同上，含 FP 切换，QEMU `virt` |
-| `context/switch-ab-riscv32` | RV32IMC，A/B 协作切换，QEMU `esp32c3` |
+| `context/switch-ab-riscv32` | RV32IMC，A/B 协作切换 + TIMG0 抢占调度 A/B/C，QEMU `esp32c3` |
 | `context/switch-ab-xtensa` | Xtensa call0 ABI，A/B 协作切换 + TIMG0 抢占调度 A/B/C，QEMU `esp32` |
 | `context/switch-ab-armv7m` | 布局/协作切换编译验证；尚无 QEMU profile |
 | `context/destroy-current-rejected` | 返回 `OA_CONTEXT_EBUSY` |

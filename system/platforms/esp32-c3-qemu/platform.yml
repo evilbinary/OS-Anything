@@ -34,6 +34,9 @@ devices:
   - match: mmio:0x60000000
     driver: uart-esp32
     note: UART0 APB FIFO 串口，QEMU esp32c3 -nographic
+  - match: mmio:0x600c2000
+    driver: intc-esp32
+    note: 中断矩阵（TIMG0 T0 → CPU 中断线 1）
   - match: mmio:0x6001f000
     driver: timer-esp32
-    note: TIMG0 定时器组（bring-up 阶段使用最小后端）
+    note: TIMG0 定时器组（T0 周期中断驱动 4 Hz tick 与抢占调度）

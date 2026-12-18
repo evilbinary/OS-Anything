@@ -12,7 +12,12 @@
 
 static exception_dispatch_t g_dispatch;
 
+extern char oa_trap_vector[];
+
 int exception_init(void) {
+    __asm__ volatile("csrw mtvec, %0" ::
+                     "r"((unsigned long)oa_trap_vector) : "memory");
+    cpu_barrier();
     return 0;
 }
 

@@ -9,7 +9,7 @@ metadata:
   name: esp32-c3-qemu
   version: 0.1.0
   channel: edge
-  description: "ESP32-C3（RISC-V 32, RV32IMC）QEMU 最小 baremetal 内核：Espressif QEMU esp32c3 + UART0 + PMM + nommu + context.v1 协作式多任务自测 + timer bring-up 后端。"
+  description: "ESP32-C3（RISC-V 32, RV32IMC）QEMU 最小 baremetal 内核：Espressif QEMU esp32c3 + UART0 + PMM + nommu + TIMG0 定时器中断 + context.v1 抢占式轮转调度（任务 A/B/C）。"
   author: "evilbinary <rootntsd@gmail.com>"
   license: Apache-2.0
 
@@ -30,6 +30,10 @@ verify:
     - "[oa] mmu ok"
     - "[oa] context ok"
     - "[oa] timer irq 4 Hz"
+    - "[oa] sched A"
+    - "[oa] sched B"
+    - "[oa] sched C"
+    - "[oa] tick 4"
 
 assembly:
   domains:

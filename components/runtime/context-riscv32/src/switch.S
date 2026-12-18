@@ -53,6 +53,8 @@ oa_context_switch_asm:
     .global oa_context_trampoline
     .type oa_context_trampoline, @function
 oa_context_trampoline:
+    li t0, 8
+    csrs mstatus, t0
     mv a0, s1
     jalr ra, s0, 0
 1:
