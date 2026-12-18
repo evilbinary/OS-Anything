@@ -247,6 +247,17 @@ static long backend_readdir(vfs_node_t *node, unsigned long index,
     return ctx->fs->readdir(node->id, index, out);
 }
 
+static int backend_sync(vfs_node_t *node) {
+    if (!node) {
+        return -22;
+    }
+    vfs_mount_ctx_t *ctx = (vfs_mount_ctx_t *)node->ctx;
+    if (!ctx || !ctx->fs || !ctx->fs->sync) {
+        return 0;
+    }
+    return ctx->fs->sync(node->id);
+}
+
 static const vfs_node_ops_t g_disk_node_ops = {
     .lookup = backend_lookup,
     .create = backend_create,
@@ -257,6 +268,7 @@ static const vfs_node_ops_t g_disk_node_ops = {
     .truncate = backend_truncate,
     .stat = backend_stat,
     .readdir = backend_readdir,
+    .sync = backend_sync,
 };
 
 static vfs_mount_ctx_t g_oafs2_mount;

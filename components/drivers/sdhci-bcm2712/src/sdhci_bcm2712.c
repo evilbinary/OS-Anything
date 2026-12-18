@@ -14,8 +14,9 @@
  *   clk-emmc2 is a fixed 200 MHz clock (no VideoCore mailbox query).
  *
  * Ported from YiYiYa's duck/modules/mmc/bcm2836.c BCM2712 path.  The
- * controller is driven in polling PIO mode with one 512-byte sector per
- * CMD17/CMD24 transfer.  Kernel builds export sdhci_bcm2712_ops and the
+ * controller is driven in polling PIO mode: single-sector CMD17/CMD24 and
+ * multi-block CMD18/CMD25 transfers with BLKCNT_EN.  Kernel builds export
+ * sdhci_bcm2712_ops and the
  * strong block.v1 integer-handle wrappers.  EL0 builds use the same ops with
  * the controller page mapped at 0x48600000 (aspace_map_device); the strong
  * wrappers are omitted so libuser's generated direct-binding table owns the
@@ -81,9 +82,13 @@
 #define MMC_CMD_RSPNS_48 0x00020000u
 #define MMC_CMD_RSPNS_48B 0x00030000u
 #define MMC_CMD_RSPNS_MASK 0x00030000u
+#define MMC_CMD_TYPE_MASK 0x00c00000u
+#define MMC_CMD_TYPE_ABORT 0x00c00000u
 #define MMC_CMD_CRC 0x00080000u
 #define MMC_CMD_ISDATA 0x00200000u
 #define MMC_CMD_DAT_DIR_CH 0x00000010u
+#define MMC_CMD_MULTI_BLOCK 0x00000020u
+#define MMC_CMD_BLKCNT_EN 0x00000002u
 
 #define MMC_RESP_R1 (MMC_CMD_RSPNS_48 | MMC_CMD_CRC)
 #define MMC_RESP_R1B (MMC_CMD_RSPNS_48B | MMC_CMD_CRC)
@@ -363,12 +368,15 @@ static int mmc_wait_transfer_complete(void) {
     return 0;
 }
 
-static int mmc_cmd(unsigned int index, unsigned int argument,
-                   unsigned int flags, unsigned int data_block_size,
-                   unsigned int timeout_us, unsigned int resp[4]) {
+static int mmc_cmd_blocks(unsigned int index, unsigned int argument,
+                          unsigned int flags, unsigned int data_block_size,
+                          unsigned int data_block_count,
+                          unsigned int timeout_us, unsigned int resp[4]) {
     unsigned int inhibit = MMC_STATUS_CMD_INHIBIT;
     unsigned int rsp_type = flags & MMC_CMD_RSPNS_MASK;
-    if (rsp_type == MMC_CMD_RSPNS_48B || (flags & MMC_CMD_ISDATA)) {
+    int is_abort = (flags & MMC_CMD_TYPE_MASK) == MMC_CMD_TYPE_ABORT;
+    if (!is_abort &&
+        (rsp_type == MMC_CMD_RSPNS_48B || (flags & MMC_CMD_ISDATA))) {
         inhibit |= MMC_STATUS_DATA_INHIBIT;
     }
     if (mmc_wait_status_clear(MMC_REG_STATUS, inhibit,
@@ -378,7 +386,11 @@ static int mmc_cmd(unsigned int index, unsigned int argument,
 
     unsigned int blksizecnt = 0;
     if (data_block_size) {
-        blksizecnt = (1u << 16) | (data_block_size & 0x3ffu);
+        unsigned int blocks = data_block_count ? data_block_count : 1u;
+        if (blocks > 0xffffu) {
+            blocks = 0xffffu;
+        }
+        blksizecnt = (blocks << 16) | (data_block_size & 0x3ffu);
     }
     mmc_write(MMC_REG_BLKSIZECNT, blksizecnt);
     mmc_write(MMC_REG_ARGUMENT, argument);
@@ -386,6 +398,7 @@ static int mmc_cmd(unsigned int index, unsigned int argument,
     mmc_barrier();
     mmc_write(MMC_REG_COMMAND,
               ((index & 0x3fu) << 24) | (flags & 0x00ff00ffu));
+    mmc_delay_us(MMC_WRITE_DELAY_US);
 
     unsigned int irq = 0;
     if (mmc_wait_interrupt(MMC_INT_ERROR | MMC_INT_COMMAND_COMPLETE,
@@ -425,6 +438,13 @@ static int mmc_cmd(unsigned int index, unsigned int argument,
     return 0;
 }
 
+static int mmc_cmd(unsigned int index, unsigned int argument,
+                   unsigned int flags, unsigned int data_block_size,
+                   unsigned int timeout_us, unsigned int resp[4]) {
+    return mmc_cmd_blocks(index, argument, flags, data_block_size, 1u,
+                          timeout_us, resp);
+}
+
 static int mmc_pio_wait(unsigned int ready_bit, unsigned int timeout_us) {
     unsigned int irq = 0;
     if (mmc_wait_interrupt(MMC_INT_ERROR | ready_bit, timeout_us, &irq) != 0) {
@@ -455,21 +475,39 @@ static int mmc_pio_read(unsigned char *buf, unsigned int bytes) {
     return mmc_wait_transfer_complete();
 }
 
-static int mmc_pio_write(const unsigned char *buf, unsigned int bytes) {
-    if ((bytes & 3u) != 0) {
-        return -1;
+static int mmc_pio_read_blocks(unsigned char *buf, unsigned int blocks) {
+    for (unsigned int block = 0; block < blocks; block++) {
+        if (mmc_pio_wait(MMC_INT_DATA_AVAIL, MMC_DATA_TIMEOUT_US) != 0) {
+            return -1;
+        }
+        unsigned char *dst = buf + (unsigned long)block * 512UL;
+        for (unsigned int off = 0; off < 512; off += 4) {
+            unsigned int word = mmc_read(MMC_REG_DATA);
+            dst[off] = (unsigned char)word;
+            dst[off + 1] = (unsigned char)(word >> 8);
+            dst[off + 2] = (unsigned char)(word >> 16);
+            dst[off + 3] = (unsigned char)(word >> 24);
+        }
+        mmc_barrier();
     }
-    if (mmc_pio_wait(MMC_INT_SPACE_AVAIL, MMC_DATA_TIMEOUT_US) != 0) {
-        return -1;
+    return mmc_wait_transfer_complete();
+}
+
+static int mmc_pio_write_blocks(const unsigned char *buf, unsigned int blocks) {
+    for (unsigned int block = 0; block < blocks; block++) {
+        if (mmc_pio_wait(MMC_INT_SPACE_AVAIL, MMC_DATA_TIMEOUT_US) != 0) {
+            return -1;
+        }
+        const unsigned char *src = buf + (unsigned long)block * 512UL;
+        for (unsigned int off = 0; off < 512; off += 4) {
+            unsigned int word = (unsigned int)src[off] |
+                                ((unsigned int)src[off + 1] << 8) |
+                                ((unsigned int)src[off + 2] << 16) |
+                                ((unsigned int)src[off + 3] << 24);
+            mmc_write(MMC_REG_DATA, word);
+        }
+        mmc_barrier();
     }
-    for (unsigned int off = 0; off < bytes; off += 4) {
-        unsigned int word = (unsigned int)buf[off] |
-                            ((unsigned int)buf[off + 1] << 8) |
-                            ((unsigned int)buf[off + 2] << 16) |
-                            ((unsigned int)buf[off + 3] << 24);
-        mmc_write(MMC_REG_DATA, word);
-    }
-    mmc_barrier();
     return mmc_wait_transfer_complete();
 }
 
@@ -519,20 +557,58 @@ static unsigned int mmc_sector_arg(unsigned int lba) {
     return lba * 512u;
 }
 
-static int mmc_read_sector(unsigned int lba, unsigned char *buf) {
-    if (mmc_cmd(17, mmc_sector_arg(lba), MMC_RESP_R1 | MMC_DATA_READ,
-                512, MMC_CMD_TIMEOUT_US, 0) != 0) {
+static int mmc_stop_transmission(void) {
+    unsigned int flags = MMC_RESP_R1B | MMC_CMD_TYPE_ABORT;
+    if (mmc_cmd_blocks(12, 0, flags, 0, 1, MMC_CMD_TIMEOUT_US, 0) != 0) {
         return -1;
     }
-    return mmc_pio_read(buf, 512);
+    return 0;
 }
 
-static int mmc_write_sector(unsigned int lba, const unsigned char *buf) {
-    if (mmc_cmd(24, mmc_sector_arg(lba), MMC_RESP_R1 | MMC_DATA_WRITE,
-                512, MMC_CMD_TIMEOUT_US, 0) != 0) {
+static int mmc_read_sectors(unsigned int lba, unsigned char *buf,
+                            unsigned int count) {
+    if (count == 1) {
+        if (mmc_cmd(17, mmc_sector_arg(lba), MMC_RESP_R1 | MMC_DATA_READ,
+                    512, MMC_CMD_TIMEOUT_US, 0) != 0) {
+            return -1;
+        }
+        return mmc_pio_read_blocks(buf, count);
+    }
+    unsigned int flags = MMC_RESP_R1 | MMC_DATA_READ |
+                         MMC_CMD_MULTI_BLOCK | MMC_CMD_BLKCNT_EN;
+    if (mmc_cmd_blocks(18, mmc_sector_arg(lba), flags, 512, count,
+                       MMC_CMD_TIMEOUT_US, 0) != 0) {
         return -1;
     }
-    return mmc_pio_write(buf, 512);
+    int rc = mmc_pio_read_blocks(buf, count);
+    int stop_rc = mmc_stop_transmission();
+    if (rc != 0) {
+        return -1;
+    }
+    return stop_rc;
+}
+
+static int mmc_write_sectors(unsigned int lba, const unsigned char *buf,
+                             unsigned int count) {
+    if (count == 1) {
+        if (mmc_cmd(24, mmc_sector_arg(lba), MMC_RESP_R1 | MMC_DATA_WRITE,
+                    512, MMC_CMD_TIMEOUT_US, 0) != 0) {
+            return -1;
+        }
+        return mmc_pio_write_blocks(buf, count);
+    }
+    unsigned int flags = MMC_RESP_R1 | MMC_DATA_WRITE |
+                         MMC_CMD_MULTI_BLOCK | MMC_CMD_BLKCNT_EN;
+    if (mmc_cmd_blocks(25, mmc_sector_arg(lba), flags, 512, count,
+                       MMC_CMD_TIMEOUT_US, 0) != 0) {
+        return -1;
+    }
+    int rc = mmc_pio_write_blocks(buf, count);
+    int stop_rc = mmc_stop_transmission();
+    if (rc != 0) {
+        return -1;
+    }
+    return stop_rc;
 }
 
 static int mmc_switch_to_4bit(void) {
@@ -740,11 +816,14 @@ static int mmc_read_instance(int instance, unsigned long long lba,
     if (!g_high_capacity && (lba + count) > (0x100000000ULL / 512ULL)) {
         return -1;
     }
-    for (unsigned int i = 0; i < count; i++) {
-        if (mmc_read_sector((unsigned int)(lba + i),
-                            buf + (unsigned long)i * 512UL) != 0) {
+    while (count > 0) {
+        unsigned int chunk = count > 0xffffu ? 0xffffu : count;
+        if (mmc_read_sectors((unsigned int)lba, buf, chunk) != 0) {
             return -1;
         }
+        lba += chunk;
+        count -= chunk;
+        buf += (unsigned long)chunk * 512UL;
     }
     return 0;
 }
@@ -763,11 +842,14 @@ static int mmc_write_instance(int instance, unsigned long long lba,
     if (!g_high_capacity && (lba + count) > (0x100000000ULL / 512ULL)) {
         return -1;
     }
-    for (unsigned int i = 0; i < count; i++) {
-        if (mmc_write_sector((unsigned int)(lba + i),
-                             buf + (unsigned long)i * 512UL) != 0) {
+    while (count > 0) {
+        unsigned int chunk = count > 0xffffu ? 0xffffu : count;
+        if (mmc_write_sectors((unsigned int)lba, buf, chunk) != 0) {
             return -1;
         }
+        lba += chunk;
+        count -= chunk;
+        buf += (unsigned long)chunk * 512UL;
     }
     return 0;
 }

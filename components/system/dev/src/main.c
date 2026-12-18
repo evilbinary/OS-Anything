@@ -22,6 +22,7 @@
 
 #include "dev_md5.h"
 #include "fs.h"
+#include "fs_bulk.h"
 #include "libuser.h"
 #include "lwip/ip_addr.h"
 #include "lwip/pbuf.h"
@@ -35,7 +36,7 @@
 #define DEV_HDR_MAX 1024
 #define DEV_PATH_MAX 48
 #define DEV_BODY_MAX 768
-#define DEV_FILE_CHUNK 256
+#define DEV_FILE_CHUNK 4096
 
 typedef enum {
     CONN_FREE = 0,
@@ -252,7 +253,7 @@ static void pump_conn(dev_conn_t *c) {
             if (n > sizeof(g_tx_buf)) {
                 n = (unsigned int)sizeof(g_tx_buf);
             }
-            long r = fs_read(c->fd, g_tx_buf, n);
+            long r = fs_bulk_read(c->fd, g_tx_buf, n);
             if (r < 0) {
                 done = 1;
                 break;
@@ -327,7 +328,7 @@ static void start_md5(dev_conn_t *c, const char *path) {
     dev_md5_init(&md5);
     unsigned int total = 0;
     long n;
-    while ((n = fs_read(fd, g_tx_buf, sizeof(g_tx_buf))) > 0) {
+    while ((n = fs_bulk_read(fd, g_tx_buf, sizeof(g_tx_buf))) > 0) {
         dev_md5_update(&md5, g_tx_buf, (unsigned long)n);
         total += (unsigned int)n;
     }
@@ -665,7 +666,7 @@ static void conn_feed(dev_conn_t *c, const unsigned char *data,
                 n = remain;
             }
             if (n > 0) {
-                long w = fs_write(c->fd, data + i, n);
+                long w = fs_bulk_write(c->fd, data + i, n);
                 if (w != (long)n) {
                     fs_close(c->fd);
                     c->fd = -1;

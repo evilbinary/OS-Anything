@@ -23,6 +23,8 @@ static oa_runtime_table_t g_vfs_caps;
 static int g_clients[VFS_CLIENT_MAX];
 static int g_client_count;
 
+static void bulk_session_release(long pid);
+
 static int text_eq(const char *a, const char *b, int n) {
     for (int i = 0; i < n; i++) {
         if (a[i] != b[i]) {
@@ -121,6 +123,7 @@ static void client_reap(void) {
         int pid = g_clients[i];
         if (pid > 0 && !task_alive(pid)) {
             vfs_process_cleanup(pid);
+            bulk_session_release(pid);
             mk_console_puts("[vfs] client gone pid=");
             mk_print_u((unsigned long)pid);
             mk_console_puts("\n");
@@ -306,6 +309,124 @@ static void op_unlink(mk_msg_t *msg) {
     if (rc < 0) {
         msg->code = rc;
     }
+}
+
+typedef struct {
+    int used;
+    long pid;
+    long shm_id;
+    unsigned int shm_token;
+    unsigned char *page;
+    unsigned int va;
+} fs_bulk_session_t;
+
+static fs_bulk_session_t g_bulk_sessions[VFS_CLIENT_MAX];
+
+static fs_bulk_session_t *bulk_session_find(long pid) {
+    for (int i = 0; i < VFS_CLIENT_MAX; i++) {
+        if (g_bulk_sessions[i].used && g_bulk_sessions[i].pid == pid) {
+            return &g_bulk_sessions[i];
+        }
+    }
+    return 0;
+}
+
+static void bulk_session_release(long pid) {
+    fs_bulk_session_t *s = bulk_session_find(pid);
+    if (!s) {
+        return;
+    }
+    if (s->shm_id > 0 && s->va != 0) {
+        (void)mk_shm_unmap(s->shm_id, s->va);
+    }
+    memset(s, 0, sizeof(*s));
+}
+
+static void op_bulk_attach(mk_msg_t *msg) {
+    if (msg->words[0] != FS_IPC_BULK_MAGIC ||
+        msg->words[1] != FS_IPC_BULK_VERSION || msg->cap == 0) {
+        msg->code = -FS_EINVAL;
+        return;
+    }
+    unsigned int kind = 0;
+    unsigned int object = 0;
+    unsigned int rights = 0;
+    if (mk_cap_inspect(msg->cap, &kind, &object, &rights) != 0 ||
+        kind != MK_CAP_OBJ_SHM) {
+        msg->code = -FS_EINVAL;
+        return;
+    }
+    fs_bulk_session_t *s = bulk_session_find(msg->from);
+    if (!s) {
+        for (int i = 0; i < VFS_CLIENT_MAX; i++) {
+            if (!g_bulk_sessions[i].used) {
+                s = &g_bulk_sessions[i];
+                break;
+            }
+        }
+    }
+    if (!s) {
+        msg->code = -12;
+        return;
+    }
+    int slot = (int)(s - g_bulk_sessions);
+    if (s->used && s->shm_id > 0 && s->va != 0) {
+        (void)mk_shm_unmap(s->shm_id, s->va);
+    }
+    memset(s, 0, sizeof(*s));
+    unsigned int va = FS_IPC_BULK_SHM_VA +
+                      (unsigned int)slot * FS_IPC_BULK_SHM_SIZE;
+    if (mk_shm_map(object, va, MK_SHM_READ | MK_SHM_WRITE) != 0) {
+        msg->code = -12;
+        return;
+    }
+    s->used = 1;
+    s->pid = msg->from;
+    s->shm_id = (long)object;
+    s->shm_token = msg->cap;
+    s->page = (unsigned char *)(unsigned long)va;
+    s->va = va;
+    msg->code = 0;
+}
+
+static void op_bulk_write(mk_msg_t *msg) {
+    fs_bulk_session_t *s = bulk_session_find(msg->from);
+    if (!s || !s->page) {
+        msg->code = -2;
+        return;
+    }
+    int fd = (int)msg->words[0];
+    unsigned long len = msg->words[1];
+    if (len == 0 || len > FS_IPC_BULK_SHM_SIZE) {
+        msg->code = -FS_EINVAL;
+        return;
+    }
+    long n = vfs_write((int)msg->from, fd, s->page, len);
+    if (n < 0) {
+        msg->code = n;
+        return;
+    }
+    msg->words[0] = (unsigned long)n;
+}
+
+static void op_bulk_read(mk_msg_t *msg) {
+    fs_bulk_session_t *s = bulk_session_find(msg->from);
+    if (!s || !s->page) {
+        msg->code = -2;
+        return;
+    }
+    int fd = (int)msg->words[0];
+    unsigned long len = msg->words[1];
+    if (len == 0 || len > FS_IPC_BULK_SHM_SIZE) {
+        msg->code = -FS_EINVAL;
+        return;
+    }
+    long n = vfs_read((int)msg->from, fd, s->page, len);
+    if (n < 0) {
+        msg->code = n;
+        return;
+    }
+    msg->words[0] = (unsigned long)n;
 }
 
 typedef struct {

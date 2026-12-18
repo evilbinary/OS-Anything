@@ -194,3 +194,39 @@ long fs_unlink(const char *path) {
     }
     return (long)msg.code;
 }
+
+long fs_ipc_bulk_attach(unsigned long magic, unsigned long version, unsigned int cap) {
+    mk_msg_t msg;
+    fs_ipc_encode_bulk_attach(&msg, magic, version, cap);
+    long rc = fs_call(&msg);
+    if (rc < 0) {
+        return rc;
+    }
+    return (long)msg.code;
+}
+
+long fs_ipc_bulk_write(int fd, unsigned long len) {
+    mk_msg_t msg;
+    fs_ipc_encode_bulk_write(&msg, fd, len);
+    long rc = fs_call(&msg);
+    if (rc < 0) {
+        return rc;
+    }
+    if (msg.code < 0) {
+        return (long)msg.code;
+    }
+    return (long)msg.words[0];
+}
+
+long fs_ipc_bulk_read(int fd, unsigned long len) {
+    mk_msg_t msg;
+    fs_ipc_encode_bulk_read(&msg, fd, len);
+    long rc = fs_call(&msg);
+    if (rc < 0) {
+        return rc;
+    }
+    if (msg.code < 0) {
+        return (long)msg.code;
+    }
+    return (long)msg.words[0];
+}

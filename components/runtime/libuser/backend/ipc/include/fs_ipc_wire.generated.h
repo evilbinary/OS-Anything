@@ -178,4 +178,26 @@ static inline int fs_ipc_decode_unlink_path(const mk_msg_t *msg, char *out, unsi
     return fs_ipc_get_string(msg, 0, out, max);
 }
 
+static inline void fs_ipc_encode_bulk_attach(mk_msg_t *msg, unsigned long magic, unsigned long version, unsigned int cap) {
+    memset(msg, 0, sizeof(*msg));
+    msg->label = FS_IPC_OP_BULK_ATTACH;
+    msg->words[0] = (unsigned long)(magic);
+    msg->words[1] = (unsigned long)(version);
+    msg->cap = (unsigned int)(cap);
+}
+
+static inline void fs_ipc_encode_bulk_write(mk_msg_t *msg, int fd, unsigned long len) {
+    memset(msg, 0, sizeof(*msg));
+    msg->label = FS_IPC_OP_BULK_WRITE;
+    msg->words[0] = (unsigned long)(long)(fd);
+    msg->words[1] = (unsigned long)(len);
+}
+
+static inline void fs_ipc_encode_bulk_read(mk_msg_t *msg, int fd, unsigned long len) {
+    memset(msg, 0, sizeof(*msg));
+    msg->label = FS_IPC_OP_BULK_READ;
+    msg->words[0] = (unsigned long)(long)(fd);
+    msg->words[1] = (unsigned long)(len);
+}
+
 #endif /* OA_FS_IPC_WIRE_GENERATED_H */

@@ -49,6 +49,10 @@ static int fat32_fs_stat(int node, oa_vfs_stat_t *out) {
     return 0;
 }
 
+static int fat32_fs_sync(int node) {
+    return fat32_sync(node);
+}
+
 const vfs_fs_ops_t g_vfs_fat32_ops = {
     .mount = fat32_mount,
     .root = fat32_fs_root,
@@ -63,4 +67,5 @@ const vfs_fs_ops_t g_vfs_fat32_ops = {
     .rmdir = fat32_rmdir,
     .readdir = fat32_fs_readdir,
     .stat = fat32_fs_stat,
+    .sync = fat32_fs_sync,
 };

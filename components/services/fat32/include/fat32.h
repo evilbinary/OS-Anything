@@ -30,6 +30,7 @@ long fat32_read(int handle, unsigned long offset, void *buf, unsigned long len);
 long fat32_write(int handle, unsigned long offset, const void *buf,
                  unsigned long len);
 int fat32_truncate(int handle, unsigned long size);
+int fat32_sync(int handle);
 int fat32_create_file(int parent, const char *name);
 int fat32_mkdir(int parent, const char *name);
 int fat32_unlink(int parent, const char *name);

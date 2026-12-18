@@ -36,6 +36,7 @@ struct vfs_node_ops {
     int (*stat)(vfs_node_t *node, oa_vfs_stat_t *out);
     long (*readdir)(vfs_node_t *node, unsigned long index,
                     oa_vfs_dirent_t *out);
+    int (*sync)(vfs_node_t *node);
 };
 
 struct vfs_node {
@@ -69,6 +70,7 @@ typedef struct vfs_fs_ops {
     int (*rmdir)(int parent, const char *name);
     long (*readdir)(int node, unsigned long index, oa_vfs_dirent_t *out);
     int (*stat)(int node, oa_vfs_stat_t *out);
+    int (*sync)(int node);
 } vfs_fs_ops_t;
 
 #define OA_VFS_FILE_MAX 1024

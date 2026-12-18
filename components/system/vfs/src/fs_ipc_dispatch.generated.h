@@ -20,6 +20,9 @@ static const fs_ipc_op_t g_fs_ipc_dispatch[] = {
     {FS_IPC_OP_READDIR, op_readdir},
     {FS_IPC_OP_MKDIR, op_mkdir},
     {FS_IPC_OP_UNLINK, op_unlink},
+    {FS_IPC_OP_BULK_ATTACH, op_bulk_attach},
+    {FS_IPC_OP_BULK_WRITE, op_bulk_write},
+    {FS_IPC_OP_BULK_READ, op_bulk_read},
 };
 
 #define FS_IPC_DISPATCH_COUNT \

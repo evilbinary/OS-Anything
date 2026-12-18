@@ -167,3 +167,40 @@ operations:
       name: fs_unlink
       path: { arg: path, fits: true }
       result: { kind: status }
+
+  - name: bulk_attach
+    op: FS_IPC_OP_BULK_ATTACH
+    handler: op_bulk_attach
+    args:
+      - { name: magic, type: u32, word: 0, c_type: unsigned long }
+      - { name: version, type: u32, word: 1, c_type: unsigned long }
+      - { name: cap, type: cap, c_type: unsigned int }
+    result: { type: i32, word: 0 }
+    client:
+      name: fs_ipc_bulk_attach
+      params: [magic, version, cap]
+      result: { kind: status }
+
+  - name: bulk_write
+    op: FS_IPC_OP_BULK_WRITE
+    handler: op_bulk_write
+    args:
+      - { name: fd, type: i32, word: 0, c_type: int }
+      - { name: len, type: u32, word: 1, c_type: unsigned long }
+    result: { type: u32, word: 0 }
+    client:
+      name: fs_ipc_bulk_write
+      params: [fd, len]
+      result: { kind: word, word: 0 }
+
+  - name: bulk_read
+    op: FS_IPC_OP_BULK_READ
+    handler: op_bulk_read
+    args:
+      - { name: fd, type: i32, word: 0, c_type: int }
+      - { name: len, type: u32, word: 1, c_type: unsigned long }
+    result: { type: u32, word: 0 }
+    client:
+      name: fs_ipc_bulk_read
+      params: [fd, len]
+      result: { kind: word, word: 0 }

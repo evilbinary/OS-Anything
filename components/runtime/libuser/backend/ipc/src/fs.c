@@ -1,6 +1,7 @@
 #include "mk.h"
 #include "fs.h"
 #include "fs_ipc.h"
+#include "fs_bulk.h"
 #include "fs_ipc_wire.generated.h"
 
 /* fs.v1 IPC binding: the public API stays local function-call; these stubs
@@ -135,6 +136,106 @@ static int fs_msg_path_fits(const char *path, int first) {
 }
 
 #include "fs_ipc_client.generated.h"
+
+static long g_fs_bulk_id = -1;
+static unsigned char *g_fs_bulk_page;
+static int g_fs_bulk_state;
+
+static long fs_bulk_ensure(void) {
+    if (g_fs_bulk_state > 0 && g_fs_bulk_page) {
+        return 0;
+    }
+    if (g_fs_bulk_state < 0) {
+        return g_fs_bulk_state;
+    }
+    if (fs_endpoint() < 0) {
+        return -1;
+    }
+    long id = mk_shm_create(FS_IPC_BULK_SHM_SIZE,
+                            MK_SHM_READ | MK_SHM_WRITE);
+    if (id <= 0) {
+        g_fs_bulk_state = -1;
+        return -1;
+    }
+    if (mk_shm_map(id, FS_IPC_BULK_SHM_VA,
+                   MK_SHM_READ | MK_SHM_WRITE) != 0) {
+        g_fs_bulk_state = -1;
+        return -1;
+    }
+    long token = mk_cap_token(MK_CAP_OBJ_SHM, (unsigned int)id);
+    if (token <= 0) {
+        g_fs_bulk_state = -1;
+        return -1;
+    }
+    g_fs_bulk_id = id;
+    g_fs_bulk_page = (unsigned char *)FS_IPC_BULK_SHM_VA;
+    long rc = fs_ipc_bulk_attach(FS_IPC_BULK_MAGIC, FS_IPC_BULK_VERSION,
+                                 (unsigned int)token);
+    if (rc < 0) {
+        g_fs_bulk_page = 0;
+        g_fs_bulk_state = -1;
+        return -1;
+    }
+    g_fs_bulk_state = 1;
+    return 0;
+}
+
+long fs_bulk_write(int fd, const void *buf, unsigned long len) {
+    if (len == 0) {
+        return 0;
+    }
+    if (len <= FS_IPC_WRITE_CHUNK || fs_bulk_ensure() != 0) {
+        return fs_write(fd, buf, len);
+    }
+    const unsigned char *src = (const unsigned char *)buf;
+    unsigned long total = 0;
+    while (total < len) {
+        unsigned long chunk = len - total;
+        if (chunk > FS_IPC_BULK_SHM_SIZE) {
+            chunk = FS_IPC_BULK_SHM_SIZE;
+        }
+        memcpy(g_fs_bulk_page, src + total, chunk);
+        long n = fs_ipc_bulk_write(fd, chunk);
+        if (n <= 0) {
+            return total > 0 ? (long)total : n;
+        }
+        total += (unsigned long)n;
+        if ((unsigned long)n < chunk) {
+            break;
+        }
+    }
+    return (long)total;
+}
+
+long fs_bulk_read(int fd, void *buf, unsigned long len) {
+    if (len == 0) {
+        return 0;
+    }
+    if (len <= FS_IPC_READ_CHUNK || fs_bulk_ensure() != 0) {
+        return fs_read(fd, buf, len);
+    }
+    unsigned char *dst = (unsigned char *)buf;
+    unsigned long total = 0;
+    while (total < len) {
+        unsigned long chunk = len - total;
+        if (chunk > FS_IPC_BULK_SHM_SIZE) {
+            chunk = FS_IPC_BULK_SHM_SIZE;
+        }
+        long n = fs_ipc_bulk_read(fd, chunk);
+        if (n <= 0) {
+            return total > 0 ? (long)total : n;
+        }
+        if ((unsigned long)n > chunk) {
+            n = (long)chunk;
+        }
+        memcpy(dst + total, g_fs_bulk_page, (unsigned long)n);
+        total += (unsigned long)n;
+        if ((unsigned long)n < chunk) {
+            break;
+        }
+    }
+    return (long)total;
+}
 
 long fs_write_raw(int fd, const void *buf, unsigned long len) {
     return fs_write(fd, buf, len);
