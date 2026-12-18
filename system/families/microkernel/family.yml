@@ -55,6 +55,7 @@ interfaces:
   tcpip: tcpip.v1
   rtc: rtc.v1
   display: display.v1
+  gpio: gpio.v1
 
 toolchains: [aarch64-none-elf]
 

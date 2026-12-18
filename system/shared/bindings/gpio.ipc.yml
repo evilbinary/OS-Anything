@@ -1,0 +1,83 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-19
+#
+# gpio.v1 IPC binding declaration.
+#
+# Wire source of truth for:
+#   --kind codec     gpio_ipc_wire.generated.h      (request encoders/decoders)
+#   --kind client    gpio_ipc_client.generated.h    (IPC client stubs)
+#   --kind dispatch  gpio_ipc_dispatch.generated.h  (server opcode table)
+#
+# GPIO calls have scalar arguments and results only, so no shared-memory page
+# is needed; each operation fits in the six IPC message words.
+
+apiVersion: osa/v0
+kind: Binding
+id: gpio.ipc
+interface: gpio.v1
+binding: ipc
+language: c
+toolchain: c
+endpoint: MK_EP_GPIO
+prefix: gpio_ipc
+dispatch_type: gpio_ipc_op_t
+dispatch_symbol: g_gpio_ipc_dispatch
+dispatch_count: GPIO_IPC_DISPATCH_COUNT
+include: [mk.h, gpio_ipc.h]
+policy:
+  wire_header: gpio_ipc_wire.generated.h
+  transport: gpio_call
+  invalid: GPIO_IPC_INVALID
+operations:
+  - name: config
+    op: GPIO_IPC_OP_CONFIG
+    handler: op_config
+    args:
+      - { name: gpio, type: u32, word: 0, c_type: "unsigned int" }
+      - { name: pin, type: u32, word: 1, c_type: "unsigned int" }
+      - { name: val, type: u32, word: 2, c_type: "unsigned int" }
+    result: { type: void, word: 0 }
+    client:
+      name: gpio_ipc_config
+      params: [gpio, pin, val]
+      result: { kind: status }
+
+  - name: pull
+    op: GPIO_IPC_OP_PULL
+    handler: op_pull
+    args:
+      - { name: gpio, type: u32, word: 0, c_type: "unsigned int" }
+      - { name: pin, type: u32, word: 1, c_type: "unsigned int" }
+      - { name: val, type: u32, word: 2, c_type: "unsigned int" }
+    result: { type: void, word: 0 }
+    client:
+      name: gpio_ipc_pull
+      params: [gpio, pin, val]
+      result: { kind: status }
+
+  - name: output
+    op: GPIO_IPC_OP_OUTPUT
+    handler: op_output
+    args:
+      - { name: gpio, type: u32, word: 0, c_type: "unsigned int" }
+      - { name: pin, type: u32, word: 1, c_type: "unsigned int" }
+      - { name: val, type: u32, word: 2, c_type: "unsigned int" }
+    result: { type: void, word: 0 }
+    client:
+      name: gpio_ipc_output
+      params: [gpio, pin, val]
+      result: { kind: status }
+
+  - name: input
+    op: GPIO_IPC_OP_INPUT
+    handler: op_input
+    args:
+      - { name: gpio, type: u32, word: 0, c_type: "unsigned int" }
+      - { name: pin, type: u32, word: 1, c_type: "unsigned int" }
+    result: { type: u32, word: 0 }
+    client:
+      name: gpio_ipc_input
+      params: [gpio, pin]
+      result: { kind: word, word: 0 }

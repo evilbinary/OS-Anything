@@ -108,6 +108,9 @@ assembly:
     net0:
       component: rp1-gem@0.1.0
       domain: net
+    gpio0:
+      component: gpio-rp1@0.1.0
+      domain: gpio
     lwip:
       component: lwip@2.2.1
       domain: dev
@@ -174,6 +177,11 @@ assembly:
     net-test:
       component: net-test
       grants: [1, 2]
+      startup: true
+    gpio:
+      component: system/gpio
+      endpoint: 10
+      grants: [1, 5]
       startup: true
     dev:
       component: system/dev

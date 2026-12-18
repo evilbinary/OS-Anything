@@ -1,0 +1,49 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-19
+
+apiVersion: osa/v0
+kind: Component
+id: gpio-rp1
+role: driver
+version: 0.1.0
+status: experimental
+description: "Raspberry Pi 5 / RP1 GPIO 用户态驱动：IO_BANK/SYS_RIO/PADS_BANK 三区域寄存器访问，全局引脚 0-53 的复用/方向/上下拉/输入输出，提供 gpio.v1；参照 YiYiYa duck/modules/gpio/rp1.c。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+language: c
+targets: [metal]
+toolchains: [aarch64-none-elf]
+
+provides: [gpio.v1]
+requires: []
+
+architectures: [arm64]
+
+protocol: platform
+matches:
+  - "dt:raspberrypi,rp1-gpio"
+  - "mmio:0x1f00000000"
+resources:
+  mmio: true
+  mmio_size: 0x110000
+  irq: 0
+  dma: false
+
+compatibility:
+  families: microkernel
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/gpio_rp1.c
+    include:
+      - ../../common/include
+    description: RP1 GPIO EL0 user driver
+    user:
+      source: src/gpio_rp1.c
+      include:
+        - ../../common/include

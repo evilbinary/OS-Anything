@@ -59,3 +59,6 @@ devices:
   - match: dt:brcm,bcm2712-hdmi0
     driver: display-bcm2712
     note: "BCM2712 双 HDMI 显示（DTB brcm,bcm2712-hdmi0/hdmi1；EL0 system/display 用户态驱动通过 0x107c013880 固件 mailbox 申请 framebuffer，VideoCore 管理 HDMI 时序与 EDID 原生模式）"
+  - match: dt:raspberrypi,rp1-gpio
+    driver: gpio-rp1
+    note: "RP1 GPIO 控制器（IO_BANK 0xD0000 / SYS_RIO 0xE0000 / PADS_BANK 0xF0000，全局引脚 0-53；EL0 system/gpio 用户态驱动）"

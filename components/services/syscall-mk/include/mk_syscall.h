@@ -20,6 +20,7 @@
 #define MK_EP_BLOCK 7
 #define MK_EP_DISPLAY 8
 #define MK_EP_NET 9
+#define MK_EP_GPIO 10
 
 #define MK_SYS_IPC_RECV 2
 #define MK_SYS_IPC_REPLY 3

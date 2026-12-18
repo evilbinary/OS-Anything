@@ -1,0 +1,60 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-19
+
+apiVersion: osa/v0
+kind: Interface
+id: gpio.v1
+version: 1.0.0
+status: draft
+summary: GPIO 控制器统一接口。按全局引脚号配置复用/方向、上下拉、输出电平并读取输入；单控制器平台忽略 gpio 控制器编号。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+methods:
+  - name: gpio_config
+    summary: 配置引脚复用与方向。val 为 GPIO_FUNC_INPUT/OUTPUT、GPIO_FUNC_ALTF0..7 或 GPIO_FUNC_NONE。
+    inputs:
+      - { name: gpio, type: u32 }
+      - { name: pin, type: u32 }
+      - { name: val, type: u32 }
+    output: void
+    side_effects: external
+    errors: [OA_EINVAL]
+    invariants:
+      - pin 超出控制器范围时忽略
+      - RP1 的 pin 使用全局 GPIO 编号 0-53，gpio 参数忽略
+
+  - name: gpio_pull
+    summary: 配置引脚上下拉。val 为 GPIO_PULL_NONE/DOWN/UP。
+    inputs:
+      - { name: gpio, type: u32 }
+      - { name: pin, type: u32 }
+      - { name: val, type: u32 }
+    output: void
+    side_effects: external
+    errors: [OA_EINVAL]
+
+  - name: gpio_output
+    summary: 设置已配置为输出的引脚电平（0 低，非 0 高）。
+    inputs:
+      - { name: gpio, type: u32 }
+      - { name: pin, type: u32 }
+      - { name: val, type: u32 }
+    output: void
+    side_effects: external
+    errors: [OA_EINVAL]
+
+  - name: gpio_input
+    summary: 读取引脚输入电平，返回 0 或 1；非法引脚返回 0。
+    inputs:
+      - { name: gpio, type: u32 }
+      - { name: pin, type: u32 }
+    output: u32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+compatibility:
+  abi: function-call
+  languages: [c]
