@@ -497,6 +497,26 @@ static void test_process_cleanup_flush(void) {
     CHECK(file != NULL && memcmp(file->data, "gone", 4) == 0);
 }
 
+int vfs_backend_store_init(void) {
+    return -1;
+}
+
+long vfs_backend_store_load(void *buf, unsigned long len) {
+    (void)buf;
+    (void)len;
+    return -1;
+}
+
+int vfs_backend_store_save(const void *buf, unsigned long len) {
+    (void)buf;
+    (void)len;
+    return -1;
+}
+
+int vfs_backend_mount_all(void) {
+    return 0;
+}
+
 int main(void) {
     CHECK(vfs_init() == 0);
 

@@ -70,6 +70,25 @@ long mk_ipc_call(int ep, mk_msg_t *msg) {
     return 0;
 }
 
+long mk_cap_token(unsigned int kind, unsigned int object) {
+    (void)kind;
+    (void)object;
+    return -1;
+}
+
+long mk_shm_create(unsigned long size, unsigned int rights) {
+    (void)size;
+    (void)rights;
+    return -1;
+}
+
+long mk_shm_map(long id, unsigned long va, unsigned int prot) {
+    (void)id;
+    (void)va;
+    (void)prot;
+    return -1;
+}
+
 static void test_open_path(void) {
     g_calls = 0;
     g_service_opens = 0;
