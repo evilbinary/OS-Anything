@@ -1,29 +1,34 @@
 # OS-Anything
 # Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
-# Date: 2026-12-10
+# Date: 2026-12-18
 
 apiVersion: osa/v0
 kind: Component
 id: context-riscv64
 role: runtime
 version: 0.1.0
-status: planned
-description: "RISC-V 64 协作式上下文切换；目前只有契约。"
+status: experimental
+description: "RISC-V 64 完整任务上下文：S/U trap frame、FP 状态、per-CPU current 与地址空间绑定，提供 context.v1 扩展。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
-
 language: c
 targets: [qemu, metal]
 toolchains: [riscv64-none-elf]
 
 provides: [context.v1]
-requires: []
+requires: [cpu.v1]
 
 architectures: [riscv64]
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: kernel
+  isa: rv64gc
 
 implementations:
   default:
     source: src/context_riscv64.c
-    description: RISC-V 64 协作式上下文切换（待实现）
-    sources: [src/context_riscv64.c]
+    description: RISC-V 64 完整任务上下文（trap frame + FP + aspace + SMP current）
+    riscv64:
+      sources: [src/switch.S]

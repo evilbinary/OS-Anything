@@ -29,6 +29,7 @@ verify:
     - "[oa] mmu ok"
     - "[oa] timer irq 4 Hz"
     - "[oa] tick 4"
+    - "[oa] context ok"
 
 assembly:
   domains:
@@ -42,6 +43,7 @@ assembly:
     pmm: { component: pmm@0.1.0, domain: kernel }
     mmu: { component: mmu-riscv64@0.1.0, domain: kernel }
     exception: { component: exception-riscv64@0.1.0, domain: kernel }
+    context: { component: context-riscv64@0.1.0, domain: kernel }
     cap: { component: cap@0.1.0, domain: kernel }
     irq: { component: irq@0.1.0, domain: kernel }
     intc: { component: intc-riscv-virt@0.1.0, domain: kernel }

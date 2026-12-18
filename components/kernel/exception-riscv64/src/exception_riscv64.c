@@ -6,7 +6,10 @@
  */
 
 #include "exception.h"
+#include "context.h"
 #include "cpu.h"
+
+#define OA_SSTATUS_FS_INITIAL (1UL << 13)
 
 static exception_dispatch_t g_dispatch;
 
@@ -14,6 +17,8 @@ extern char trap_vector[];
 
 int exception_init(void) {
     __asm__ volatile("csrw stvec, %0" :: "r"((unsigned long)trap_vector));
+    __asm__ volatile("csrs sstatus, %0" :: "r"(OA_SSTATUS_FS_INITIAL)
+                     : "memory");
     cpu_barrier();
     return 0;
 }
@@ -53,16 +58,13 @@ void *exception_frame_create(void (*entry)(void *),
     if (!entry || !stack || stack_size < OA_EXCEPTION_FRAME_SIZE) {
         return 0;
     }
-    unsigned long top = ((unsigned long)stack + stack_size) & ~15UL;
-    unsigned long *frame =
-        (unsigned long *)(top - OA_EXCEPTION_FRAME_SIZE);
-    for (int i = 0; i < (int)(OA_EXCEPTION_FRAME_SIZE / sizeof(unsigned long));
-         i++) {
-        frame[i] = 0;
+    void *frame = context_frame_alloc(stack, stack_size);
+    if (!frame) {
+        return 0;
     }
-    /* Slot 8 is a0, slot 31 is sepc in the trap save layout. */
-    frame[8] = (unsigned long)arg;
-    frame[31] = (unsigned long)entry;
+    context_frame_init_kernel(frame, entry, arg);
+    unsigned long top = ((unsigned long)stack + stack_size) & ~15UL;
+    ((unsigned long *)frame)[30] = top;
     return frame;
 }
 
