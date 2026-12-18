@@ -20,7 +20,8 @@
 #include "timer.h"
 
 #if defined(__aarch64__) || (defined(__riscv) && __riscv_xlen == 64) || \
-    defined(__x86_64__) || defined(__XTENSA__)
+    defined(__x86_64__) || (defined(__riscv) && __riscv_xlen == 32) || \
+    defined(__XTENSA__)
 #include "context.h"
 #endif
 
@@ -81,8 +82,10 @@ static void halt(const char *message) {
 }
 
 #if defined(__aarch64__) || (defined(__riscv) && __riscv_xlen == 64) || \
-    defined(__x86_64__) || defined(__XTENSA__)
-#if defined(__x86_64__) || defined(__XTENSA__)
+    defined(__x86_64__) || (defined(__riscv) && __riscv_xlen == 32) || \
+    defined(__XTENSA__)
+#if defined(__x86_64__) || (defined(__riscv) && __riscv_xlen == 32) || \
+    defined(__XTENSA__)
 #define OA_CONTEXT_SELFTEST_FLAGS OA_CONTEXT_FLAG_NONE
 #else
 #define OA_CONTEXT_SELFTEST_FLAGS OA_CONTEXT_FLAG_FPU
@@ -185,7 +188,8 @@ void kernel_main(const oa_boot_info_t *boot) {
     }
 
 #if defined(__aarch64__) || (defined(__riscv) && __riscv_xlen == 64) || \
-    defined(__x86_64__) || defined(__XTENSA__)
+    defined(__x86_64__) || (defined(__riscv) && __riscv_xlen == 32) || \
+    defined(__XTENSA__)
     context_selftest();
 #endif
 

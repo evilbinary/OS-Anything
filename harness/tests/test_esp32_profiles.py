@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class Esp32ProfilesTest(unittest.TestCase):
     def _assert_profile(self, name: str, arch: str, toolchain: str,
-                        platform: str, context: str | None = None) -> None:
+                        platform: str, context: str) -> None:
         path = ROOT / "profiles" / name / "system.yml"
         result = compose.compose(ROOT, path, persist=False)
         self.assertTrue(result["ok"], result.get("error"))
@@ -29,14 +29,13 @@ class Esp32ProfilesTest(unittest.TestCase):
         self.assertIn("exception", instances)
         self.assertIn("timerh", instances)
         self.assertIn("intc", instances)
-        if context is not None:
-            self.assertEqual(instances["context"]["component"].split("@", 1)[0],
-                             context)
-            ctx = spec.load_component(ROOT, context)
-            self.assertIn("context.v1", ctx.get("provides") or [])
+        self.assertEqual(instances["context"]["component"].split("@", 1)[0],
+                         context)
         doc = spec.load_component(ROOT, "uart-esp32")
         self.assertIn(arch, doc.get("architectures") or [])
         self.assertIn(toolchain, doc.get("toolchains") or [])
+        ctx = spec.load_component(ROOT, context)
+        self.assertIn("context.v1", ctx.get("provides") or [])
 
     def test_esp32_profile_resolves(self) -> None:
         self._assert_profile(
@@ -46,7 +45,8 @@ class Esp32ProfilesTest(unittest.TestCase):
 
     def test_esp32_c3_profile_resolves(self) -> None:
         self._assert_profile(
-            "esp32-c3-qemu", "riscv32", "riscv32-esp-elf", "esp32-c3-qemu"
+            "esp32-c3-qemu", "riscv32", "riscv32-esp-elf", "esp32-c3-qemu",
+            "context-riscv32"
         )
 
 

@@ -40,6 +40,7 @@ class ContextContractTest(unittest.TestCase):
         for cid in (
             "context-arm64",
             "context-riscv64",
+            "context-riscv32",
             "context-x86",
             "context-armv7m",
             "context-xtensa",
@@ -81,6 +82,7 @@ class ContextContractTest(unittest.TestCase):
             "riscv-virt-qemu",
             "x86-64-qemu",
             "esp32-qemu",
+            "esp32-c3-qemu",
         ):
             raw = (ROOT / "profiles" / name / "system.yml").read_text(encoding="utf-8")
             self.assertIn("context-", raw, name)

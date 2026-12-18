@@ -113,6 +113,7 @@ AArch64 映射示例：`ARG0..ARG5 = x0..x5`，`RETURN = x0`，`LR = x30`，
 | x86_64 | 176 B | `r15..rax`、vector/error、`rip/cs/rflags/rsp/ss` | 16 | 暂未启用（无 `CAP_FPU`） | hook（`ASPACE`） |
 | arm64 | 800 B | `x0-x30`、ELR/SPSR、SP_EL0、`q0-q31`、FPCR/FPSR | 16 | 完整保存/恢复 | hook（`ASPACE`） |
 | riscv64 | 560 B | `x1,x3-x31`、原 SP、sepc/sstatus/scause/stval、`f0-f31`、fcsr | 16 | 完整保存/恢复 | hook（`ASPACE`） |
+| riscv32 | 160 B | `x0..x31`（x2=SP）、mepc/mstatus/mcause/mtval | 16 | 暂未启用（无 `CAP_FPU`） | hook（`ASPACE`） |
 | xtensa | 160 B | `a0..a15`、pc/ps/sar | 16 | 暂未启用（无 `CAP_FPU`） | hook（`ASPACE`） |
 | armv7-m | 64 B | `r4-r11` + 硬件帧 `r0-r3,r12,lr,pc,xpsr` | 8 | 暂未启用 | 无（无 MMU） |
 
@@ -194,7 +195,7 @@ exception RESTORE_FRAME              (context 提供的帧恢复宏)
 ## 5. 栈契约
 
 - `stack_size >= 4096`。
-- 栈顶对齐：x86_64 / arm64 / riscv64 / xtensa 为 16，armv7-m 为 8。
+- 栈顶对齐：x86_64 / arm64 / riscv64 / riscv32 / xtensa 为 16，armv7-m 为 8。
 - 栈内存由调用者提供，provider 不 malloc；上下文生命周期内必须有效。
 - `context_stack_peak()` 跟踪已观察到的最高栈使用；不跟踪时返回 0。
 
@@ -240,7 +241,16 @@ exception RESTORE_FRAME              (context 提供的帧恢复宏)
 - 提供完整 API 与寄存器角色访问器；当前仓库没有可运行的 Cortex-M
   `exception-armv7m` / `boot-stm32` 内核，尚未做 QEMU 集成验证。
 
-### 7.5 Xtensa LX6（`context-xtensa`，experimental）
+### 7.5 RISC-V 32（`context-riscv32`，experimental）
+
+- 完整 160 字节帧模型：`x0..x31`（x2=SP）、mepc/mstatus/mcause/mtval；
+  FPU 暂未启用。
+- 协作式切换在 64 字节栈帧保存 `ra/s0-s11`，trampoline 以 `s0=entry`、
+  `s1=arg` 进入任务。
+- `context_caps()` 返回 `IRQ | ASPACE`；单核，不报告 `SMP`/`FPU`。
+- `esp32-c3-qemu` 通用 kernel A/B 上下文自测通过。
+
+### 7.6 Xtensa LX6（`context-xtensa`，experimental）
 
 - 完整 160 字节帧模型：`a0..a15`、pc/ps/sar；FPU 暂未启用。
 - call0 ABI 协作式切换在 32 字节栈帧保存 `a0/a12-a15`，trampoline 以
@@ -255,7 +265,7 @@ exception RESTORE_FRAME              (context 提供的帧恢复宏)
 | `basic-os-qemu` / `raspi3-qemu` / `rk3568-z96a` | 通用 kernel 启动时创建 A/B 协作式上下文，交替打印后销毁并检查 current 不可销毁 | arm64 QEMU basic-os 8/8、raspi3 8/8；rk3568 构建通过 |
 | `riscv-virt-qemu` | 通用 kernel A/B 协作式上下文自测（含 FP 切换） | QEMU RISC-V 通过 |
 | `x86-64-qemu` | 通用 kernel A/B 协作式上下文自测 | QEMU x86-64 通过 |
-| `esp32-qemu` | 通用 kernel A/B 协作式上下文自测（Xtensa call0，无 FPU） | QEMU esp32 通过 |
+| `esp32-qemu` / `esp32-c3-qemu` | 通用 kernel A/B 协作式上下文自测（Xtensa call0 / RV32IMC，无 FPU） | QEMU esp32 / esp32c3 通过 |
 | `kernel-posix`（`raspi5-qemu` / `moss-550w` / `xiaoai-lx04`） | `process` 使用 `context_create_user/clone`；调度切换走 `process_switch_to -> context_activate`；SVC/信号/exec 使用角色寄存器访问器 | raspi5-qemu 107/107、moss-550w 8/8、xiaoai-lx04 20/20 |
 | `microkernel`（三个 raspi5 微内核 profile） | 同上；任务创建/退出/阻塞切换全部经过 context；aspace hook 完成地址空间切换 | raspi5-microkernel-qemu 158/158、userdrivers 144/144、devices 80/80 |
 | `context-armv7m` | 组件源码可编译；无 Cortex-M 内核/boot 集成 | 仅编译检查 |
@@ -269,6 +279,7 @@ exception RESTORE_FRAME              (context 提供的帧恢复宏)
 | `context/switch-ab-x86_64` | A/B 交替打印 `[oa] context A/B` 并恢复 root |
 | `context/switch-ab-arm64` | 同上，arm64 QEMU `virt` |
 | `context/switch-ab-riscv64` | 同上，含 FP 切换，QEMU `virt` |
+| `context/switch-ab-riscv32` | RV32IMC，A/B 协作切换，QEMU `esp32c3` |
 | `context/switch-ab-xtensa` | Xtensa call0 ABI，A/B 协作切换，QEMU `esp32` |
 | `context/switch-ab-armv7m` | 布局/协作切换编译验证；尚无 QEMU profile |
 | `context/destroy-current-rejected` | 返回 `OA_CONTEXT_EBUSY` |
