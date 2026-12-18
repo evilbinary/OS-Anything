@@ -265,6 +265,10 @@ long mk_map_phys(unsigned long pa, unsigned long size) {
     return mk_syscall6(MK_SYS_MAP_PHYS, (long)pa, (long)size, 0, 0, 0, 0);
 }
 
+long mk_map_device(unsigned long pa, unsigned long size) {
+    return mk_syscall6(MK_SYS_MAP_PHYS, (long)pa, (long)size, 1, 0, 0, 0);
+}
+
 long mk_unmap_phys(unsigned long va, unsigned long size) {
     return mk_syscall6(MK_SYS_UNMAP_PHYS, (long)va, (long)size, 0, 0, 0, 0);
 }
@@ -443,6 +447,10 @@ static long clock_rpc_ep(int ep, unsigned long op, unsigned long arg) {
 
 long mk_clock_rpc(unsigned long op, unsigned long arg) {
     return clock_rpc_ep(g_clock_ep, op, arg);
+}
+
+long mk_sleep_ticks(unsigned long ticks) {
+    return mk_syscall6(MK_SYS_SLEEP_TICKS, (long)ticks, 0, 0, 0, 0, 0);
 }
 
 static long console_iface_write(void *ctx, const char *text,

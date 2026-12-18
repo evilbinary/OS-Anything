@@ -35,6 +35,7 @@ typedef struct oa_process {
     int kill_pending;
     unsigned long long cpu_ticks;
     unsigned long long start_ticks;
+    unsigned long long wake_tick;
     unsigned long events;
     unsigned long wait_mask;
     oa_context_t context;
@@ -740,6 +741,7 @@ int process_block(oa_pid_t pid, oa_pid_t waiting_for) {
     }
     p->state = 2;
     p->waiting_for = waiting_for;
+    p->wake_tick = 0;
     return 0;
 }
 
@@ -751,7 +753,37 @@ int process_wake(oa_pid_t pid) {
     p->state = 1;
     p->waiting_for = 0;
     p->wait_mask = 0;
+    p->wake_tick = 0;
     return 0;
+}
+
+int process_sleep_ticks(oa_pid_t pid, unsigned long long ticks) {
+    oa_process_t *p = find_process(pid);
+    if (!p || p->state != 1 || ticks == 0) {
+        return -22;
+    }
+    unsigned long long now = timer_ticks();
+    p->state = 2;
+    p->waiting_for = 0;
+    p->wait_mask = 0;
+    p->wake_tick = now + ticks;
+    if (p->wake_tick == 0) {
+        p->wake_tick = 1;
+    }
+    return 0;
+}
+
+int process_wake_expired(unsigned long long now_ticks) {
+    int woke = 0;
+    for (oa_process_t *p = g_head; p; p = p->next) {
+        if (p->state == 2 && p->wake_tick != 0 &&
+            now_ticks >= p->wake_tick) {
+            if (process_wake(p->pid) == 0) {
+                woke++;
+            }
+        }
+    }
+    return woke;
 }
 
 int process_reap_orphans(void) {

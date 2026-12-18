@@ -1,0 +1,88 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-19
+#
+# fan.v1 IPC binding declaration.
+#
+# Wire source of truth for:
+#   --kind codec     fan_ipc_wire.generated.h      (request encoders/decoders)
+#   --kind client    fan_ipc_client.generated.h    (IPC client stubs)
+#   --kind dispatch  fan_ipc_dispatch.generated.h  (server opcode table)
+#
+# All fan operations are scalar; no shared-memory page is needed.  get_level
+# and get_temp return their scalar value in words[0] on success.
+
+apiVersion: osa/v0
+kind: Binding
+id: fan.ipc
+interface: fan.v1
+binding: ipc
+language: c
+toolchain: c
+endpoint: MK_EP_FAN
+prefix: fan_ipc
+dispatch_type: fan_ipc_op_t
+dispatch_symbol: g_fan_ipc_dispatch
+dispatch_count: FAN_IPC_DISPATCH_COUNT
+include: [mk.h, fan_ipc.h]
+policy:
+  wire_header: fan_ipc_wire.generated.h
+  transport: fan_call
+  invalid: FAN_IPC_INVALID
+operations:
+  - name: open
+    op: FAN_IPC_OP_OPEN
+    handler: op_open
+    args:
+      - { name: name, type: string, word: 0, max: 16 }
+    result: { type: i32, word: 0 }
+    client:
+      name: fan_ipc_open
+      params: [name]
+      result: { kind: word, word: 0 }
+
+  - name: close
+    op: FAN_IPC_OP_CLOSE
+    handler: op_close
+    args:
+      - { name: dev, type: i32, word: 0, c_type: int }
+    result: { type: i32, word: 0 }
+    client:
+      name: fan_ipc_close
+      params: [dev]
+      result: { kind: status }
+
+  - name: set_level
+    op: FAN_IPC_OP_SET_LEVEL
+    handler: op_set_level
+    args:
+      - { name: dev, type: i32, word: 0, c_type: int }
+      - { name: level, type: u32, word: 1, c_type: "unsigned int" }
+    result: { type: i32, word: 0 }
+    client:
+      name: fan_ipc_set_level
+      params: [dev, level]
+      result: { kind: status }
+
+  - name: get_level
+    op: FAN_IPC_OP_GET_LEVEL
+    handler: op_get_level
+    args:
+      - { name: dev, type: i32, word: 0, c_type: int }
+    result: { type: i32, word: 0 }
+    client:
+      name: fan_ipc_get_level
+      params: [dev]
+      result: { kind: word, word: 0 }
+
+  - name: get_temp
+    op: FAN_IPC_OP_GET_TEMP
+    handler: op_get_temp
+    args:
+      - { name: dev, type: i32, word: 0, c_type: int }
+    result: { type: i32, word: 0 }
+    client:
+      name: fan_ipc_get_temp
+      params: [dev]
+      result: { kind: word, word: 0 }

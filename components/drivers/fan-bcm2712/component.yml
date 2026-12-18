@@ -1,0 +1,49 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-19
+
+apiVersion: osa/v0
+kind: Component
+id: fan-bcm2712
+role: driver
+version: 0.1.0
+status: experimental
+description: "Raspberry Pi 5 / BCM2712 风扇驱动（EL0 用户态）：RP1 PWM1 通道 3 / GPIO45 ~24kHz 反相 0-10 档 PWM，并通过固件 mailbox GET_TEMPERATURE 读取 CPU 毫摄氏度，提供 fan.v1；参照 YiYiYa duck/modules/fan。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+language: c
+targets: [metal]
+toolchains: [aarch64-none-elf]
+
+provides: [fan.v1]
+requires: [gpio.v1]
+
+architectures: [arm64]
+
+protocol: platform
+matches:
+  - "dt:raspberrypi,rp1-pwm"
+  - "mmio:0x1f00000000"
+resources:
+  mmio: true
+  mmio_size: 0x110000
+  irq: 0
+  dma: false
+
+compatibility:
+  families: microkernel
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/fan_bcm2712.c
+    include:
+      - ../../common/include
+    description: BCM2712 RP1 PWM1 fan + firmware mailbox temperature EL0 driver
+    user:
+      source: src/fan_bcm2712.c
+      include:
+        - ../../common/include

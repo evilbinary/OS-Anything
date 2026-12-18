@@ -322,6 +322,7 @@ void *irq_entry(void *frame) {
             }
             if (irq == g_timer_irq) {
                 process_account_tick();
+                process_wake_expired(timer_ticks());
             }
             intc_eoi(irq);
         }
@@ -348,6 +349,7 @@ void *irq_entry(void *frame) {
         }
         if (irq == g_timer_irq) {
             process_account_tick();
+            process_wake_expired(timer_ticks());
         }
         intc_eoi(irq);
     }

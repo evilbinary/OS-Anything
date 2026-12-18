@@ -1,0 +1,32 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-19
+
+apiVersion: osa/v0
+kind: Component
+id: fan
+role: app
+version: 0.1.0
+status: experimental
+description: "EL0 fan 服务与温控策略：链接 fan-bcm2712 用户态驱动，按 CPU 温度（滞后 3°C）每 2 秒调整 0-10 档 PWM，并通过 fan.v1 IPC 提供 open/close/set_level/get_level/get_temp。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: [fan.v1, gpio.v1]
+
+architectures: [arm64]
+
+compatibility:
+  families: microkernel
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/main.c
+    description: AArch64 EL0 microkernel fan IPC service and thermal policy

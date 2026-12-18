@@ -565,6 +565,28 @@ static long sys_wait(long mask, long a1, long a2, long a3, long a4, long a5) {
     oa_kernel_idle();
 }
 
+static long sys_sleep_ticks(long ticks, long a1, long a2, long a3, long a4,
+                            long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = process_current();
+    if (pid <= 0 || ticks <= 0) {
+        return -22;
+    }
+    if (process_sleep_ticks(pid, (unsigned long long)ticks) != 0) {
+        return -22;
+    }
+    int next = oa_kernel_pick_next(pid);
+    if (next > 0) {
+        syscall_set_switch_frame(process_switch_to(next));
+        return 0;
+    }
+    oa_kernel_idle();
+}
+
 static long sys_irq_attach(long irq, long event, long a2, long a3, long a4,
                            long a5) {
     (void)a2;
@@ -791,9 +813,8 @@ static long sys_cpu_count(long a0, long a1, long a2, long a3, long a4,
     return (long)smp_online_count();
 }
 
-static long sys_map_phys(long pa, long size, long a2, long a3, long a4,
+static long sys_map_phys(long pa, long size, long flags, long a3, long a4,
                          long a5) {
-    (void)a2;
     (void)a3;
     (void)a4;
     (void)a5;
@@ -807,6 +828,9 @@ static long sys_map_phys(long pa, long size, long a2, long a3, long a4,
         bytes > OA_USER_PHYS_SIZE) {
         return -22;
     }
+    if (flags != 0 && flags != 1) {
+        return -22;
+    }
     if (cap_rights_any(pid, OA_CAP_OBJ_DEVICE, 0) == 0) {
         return -1;
     }
@@ -814,8 +838,13 @@ static long sys_map_phys(long pa, long size, long a2, long a3, long a4,
     if (!space) {
         return -22;
     }
-    pmm_reserve_range(base, bytes);
-    unsigned long va = aspace_map_phys(space, base, bytes);
+    unsigned long va = 0;
+    if (flags == 1) {
+        va = aspace_map_phys_device(space, base, bytes);
+    } else {
+        pmm_reserve_range(base, bytes);
+        va = aspace_map_phys(space, base, bytes);
+    }
     return va ? (long)va : -12;
 }
 
@@ -1146,6 +1175,7 @@ int mk_syscall_init(void) {
         syscall_register(MK_SYS_CAP_INSPECT, sys_cap_inspect) != 0 ||
         syscall_register(MK_SYS_CAP_TOKEN, sys_cap_token) != 0 ||
         syscall_register(MK_SYS_IRQ_ATTACH, sys_irq_attach) != 0 ||
+        syscall_register(MK_SYS_SLEEP_TICKS, sys_sleep_ticks) != 0 ||
         syscall_register(MK_SYS_IRQ_DETACH, sys_irq_detach) != 0 ||
         syscall_register(MK_SYS_IRQ_REVOKE, sys_irq_revoke) != 0 ||
         syscall_register(MK_SYS_PLATFORM_IRQ, sys_platform_irq) != 0 ||

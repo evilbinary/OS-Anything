@@ -42,6 +42,8 @@ int aspace_map_device(oa_aspace_t space, unsigned long va, unsigned long pa,
                       unsigned long size);
 unsigned long aspace_map_phys(oa_aspace_t space, unsigned long pa,
                               unsigned long size);
+unsigned long aspace_map_phys_device(oa_aspace_t space, unsigned long pa,
+                                     unsigned long size);
 int aspace_unmap_phys(oa_aspace_t space, unsigned long va, unsigned long size);
 int aspace_unmap(oa_aspace_t space, unsigned long va, unsigned long size);
 int aspace_unmap_page(oa_aspace_t space, unsigned long va);

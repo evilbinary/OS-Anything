@@ -73,6 +73,7 @@ long mk_cpu_count(void);
 long mk_set_affinity(int pid, int cpu);
 long mk_phys(const void *va);
 long mk_map_phys(unsigned long pa, unsigned long size);
+long mk_map_device(unsigned long pa, unsigned long size);
 long mk_unmap_phys(unsigned long va, unsigned long size);
 long mk_cache_flush(unsigned long va, unsigned long size);
 long mk_reboot(void);
@@ -90,6 +91,7 @@ long mk_console_puts(const char *text);
 long mk_console_readline(char *buf, unsigned long max);
 void mk_print_u(unsigned long value);
 long mk_clock_rpc(unsigned long op, unsigned long arg);
+long mk_sleep_ticks(unsigned long ticks);
 void mk_sleep(unsigned long ms);
 
 #endif

@@ -772,8 +772,10 @@ int aspace_map_device(oa_aspace_t space, unsigned long va, unsigned long pa,
     return 0;
 }
 
-unsigned long aspace_map_phys(oa_aspace_t space, unsigned long pa,
-                              unsigned long size) {
+static unsigned long aspace_map_phys_flags(oa_aspace_t space,
+                                           unsigned long pa,
+                                           unsigned long size,
+                                           unsigned long attr) {
     oa_aspace_impl_t *target = (oa_aspace_impl_t *)space;
     if (!target || !target->used || pa == 0 || size == 0 ||
         (pa & 0xFFFUL) || (size & 0xFFFUL) || size > OA_PHYS_MAP_SIZE) {
@@ -806,7 +808,7 @@ unsigned long aspace_map_phys(oa_aspace_t space, unsigned long pa,
         if (!pte) {
             break;
         }
-        *pte = (pa + mapped * 4096UL) | OA_PAGE_USER | OA_UXN | OA_PXN;
+        *pte = (pa + mapped * 4096UL) | attr | OA_UXN | OA_PXN;
     }
     if (mapped != pages) {
         for (unsigned long j = 0; j < mapped; j++) {
@@ -820,6 +822,16 @@ unsigned long aspace_map_phys(oa_aspace_t space, unsigned long pa,
     }
     aspace_tlb_flush_asid(target->asid);
     return base;
+}
+
+unsigned long aspace_map_phys(oa_aspace_t space, unsigned long pa,
+                              unsigned long size) {
+    return aspace_map_phys_flags(space, pa, size, OA_PAGE_USER);
+}
+
+unsigned long aspace_map_phys_device(oa_aspace_t space, unsigned long pa,
+                                     unsigned long size) {
+    return aspace_map_phys_flags(space, pa, size, OA_PAGE_DEVICE_USER);
 }
 
 int aspace_unmap_phys(oa_aspace_t space, unsigned long va, unsigned long size) {

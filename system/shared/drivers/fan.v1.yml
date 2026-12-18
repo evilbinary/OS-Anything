@@ -1,0 +1,76 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-19
+
+apiVersion: osa/v0
+kind: Interface
+id: fan.v1
+version: 1.0.0
+status: draft
+summary: 风扇/温控统一接口。打开风扇 handle，设置/读取 0-10 档 PWM 并读取 CPU 毫摄氏度温度。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+types:
+  fan_id:
+    kind: alias
+    of: i32
+
+methods:
+  - name: fan_open
+    summary: 按 profile 实例名打开风扇 handle；name 为空或匹配 fan0/fan 时打开第一个风扇。成功返回非负本地 id。
+    inputs:
+      - { name: name, type: "const char*" }
+    output: fan_id
+    side_effects: external
+    errors: [OA_NOT_FOUND, OA_ENODEV, OA_ENOMEM]
+    invariants:
+      - handle id 仅在当前进程本地有效
+      - 底层 direct/IPC binding 对调用者不可见
+
+  - name: fan_close
+    summary: 关闭本进程风扇 handle；重复关闭或无效 id 返回错误。
+    inputs:
+      - { name: dev, type: fan_id }
+    output: i32
+    side_effects: reversible
+    errors: [OA_EINVAL]
+
+  - name: fan_set_level
+    summary: 设置风扇 PWM 档位 0-10：0 关闭通道，10 满占空比，中间按比例线性换算。
+    inputs:
+      - { name: dev, type: fan_id }
+      - { name: level, type: u32 }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_ENODEV]
+    invariants:
+      - level > 10 返回 OA_EINVAL
+
+  - name: fan_get_level
+    summary: 读取当前风扇档位 0-10，写入 level。
+    inputs:
+      - { name: dev, type: fan_id }
+      - { name: level, type: "u32*" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_ENODEV]
+    invariants:
+      - level 非空
+
+  - name: fan_get_temp
+    summary: 通过 BCM2712 固件 mailbox GET_TEMPERATURE 读取 CPU 温度，写入毫摄氏度。
+    inputs:
+      - { name: dev, type: fan_id }
+      - { name: milli_celsius, type: "i32*" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_ENODEV]
+    invariants:
+      - milli_celsius 非空
+      - 固件响应码与 data_size 均有效才写回温度
+
+compatibility:
+  abi: function-call
+  languages: [c]

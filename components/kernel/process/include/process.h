@@ -82,6 +82,8 @@ int process_set_parent(oa_pid_t pid, oa_pid_t parent);
 int process_try_wait(oa_pid_t pid, int *code);
 int process_block(oa_pid_t pid, oa_pid_t waiting_for);
 int process_wake(oa_pid_t pid);
+int process_sleep_ticks(oa_pid_t pid, unsigned long long ticks);
+int process_wake_expired(unsigned long long now_ticks);
 
 int process_reap_orphans(void);
 
