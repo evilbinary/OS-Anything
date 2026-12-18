@@ -9,7 +9,7 @@ metadata:
   name: esp32-qemu
   version: 0.1.0
   channel: edge
-  description: "ESP32（Xtensa LX6）QEMU 最小 baremetal 内核：Espressif QEMU esp32 + UART0 + PMM + nommu + timer bring-up 后端。"
+  description: "ESP32（Xtensa LX6）QEMU 最小 baremetal 内核：Espressif QEMU esp32 + UART0 + PMM + nommu + context.v1 协作式多任务自测 + timer bring-up 后端。"
   author: "evilbinary <rootntsd@gmail.com>"
   license: Apache-2.0
 
@@ -28,6 +28,7 @@ verify:
     - "[oa] pmm ok"
     - "[oa] pmm alloc ok"
     - "[oa] mmu ok"
+    - "[oa] context ok"
     - "[oa] timer irq 4 Hz"
 
 assembly:
@@ -42,6 +43,7 @@ assembly:
     pmm: { component: pmm@0.1.0, domain: kernel }
     mmu: { component: mmu-nommu@0.1.0, domain: kernel }
     exception: { component: exception-xtensa@0.1.0, domain: kernel }
+    context: { component: context-xtensa@0.1.0, domain: kernel }
     cap: { component: cap@0.1.0, domain: kernel }
     irq: { component: irq@0.1.0, domain: kernel }
     intc: { component: intc-esp32@0.1.0, domain: kernel }

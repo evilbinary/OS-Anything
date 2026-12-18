@@ -42,6 +42,7 @@ class ContextContractTest(unittest.TestCase):
             "context-riscv64",
             "context-x86",
             "context-armv7m",
+            "context-xtensa",
         ):
             doc = spec.load_component(ROOT, cid)
             self.assertIn("context.v1", doc.get("provides") or [])
@@ -73,7 +74,14 @@ class ContextContractTest(unittest.TestCase):
         self.assertIn("context_set_reg", process)
         self.assertNotIn("exception_frame_create_user", process)
         self.assertNotIn("OA_EXCEPTION_FRAME_SIZE", process)
-        for name in ("raspi5-qemu", "raspi5-microkernel-qemu", "basic-os-qemu", "riscv-virt-qemu", "x86-64-qemu"):
+        for name in (
+            "raspi5-qemu",
+            "raspi5-microkernel-qemu",
+            "basic-os-qemu",
+            "riscv-virt-qemu",
+            "x86-64-qemu",
+            "esp32-qemu",
+        ):
             raw = (ROOT / "profiles" / name / "system.yml").read_text(encoding="utf-8")
             self.assertIn("context-", raw, name)
 

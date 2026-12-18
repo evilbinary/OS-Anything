@@ -1,0 +1,34 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-18
+
+apiVersion: osa/v0
+kind: Component
+id: context-xtensa
+role: runtime
+version: 0.1.0
+status: experimental
+description: "Xtensa LX6（ESP32 call0 ABI）任务上下文：协作式切换、trap frame 模型与 context.v1 扩展；用于 esp32-qemu 多任务。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [xtensa-esp32-elf]
+
+provides: [context.v1]
+requires: [cpu.v1]
+
+architectures: [xtensa]
+
+compatibility:
+  families: [baremetal]
+  domain: kernel
+  isa: esp32
+
+implementations:
+  default:
+    source: src/context_xtensa.c
+    description: Xtensa LX6 call0 任务上下文（协作式切换 + trap frame 模型）
+    xtensa:
+      sources: [src/switch.S]
