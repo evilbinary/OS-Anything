@@ -57,6 +57,7 @@ verify:
     - "[console] microkernel console online"
     - "[display] microkernel display online"
     - "[gpio] rp1 online"
+    - "[fan] level "
 
 assembly:
   defaults:
@@ -112,6 +113,9 @@ assembly:
     gpio0:
       component: gpio-rp1@0.1.0
       domain: gpio
+    fan0:
+      component: fan-bcm2712@0.1.0
+      domain: fan
     lwip:
       component: lwip@2.2.1
       domain: dev
@@ -182,6 +186,11 @@ assembly:
     gpio:
       component: system/gpio
       endpoint: 10
+      grants: [1, 5]
+      startup: true
+    fan:
+      component: system/fan
+      endpoint: 11
       grants: [1, 5]
       startup: true
     dev:

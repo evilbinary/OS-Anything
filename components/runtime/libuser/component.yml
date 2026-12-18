@@ -74,6 +74,7 @@ implementations:
       - backend/ipc/src/display.c
       - backend/ipc/src/net.c
       - backend/ipc/src/gpio.c
+      - backend/ipc/src/fan.c
       - backend/ipc/src/service.c
       - backend/ipc/src/generic.c
     description: EL0 IPC backend（microkernel）

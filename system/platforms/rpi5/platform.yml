@@ -62,3 +62,6 @@ devices:
   - match: dt:raspberrypi,rp1-gpio
     driver: gpio-rp1
     note: "RP1 GPIO 控制器（IO_BANK 0xD0000 / SYS_RIO 0xE0000 / PADS_BANK 0xF0000，全局引脚 0-53；EL0 system/gpio 用户态驱动）"
+  - match: dt:raspberrypi,rp1-pwm
+    driver: fan-bcm2712
+    note: "RP1 PWM1 通道 3 / GPIO45 风扇与 BCM2712 固件 mailbox 温度（EL0 fan-bcm2712 驱动 + system/fan 滞回调温服务）"

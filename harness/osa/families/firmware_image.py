@@ -41,6 +41,7 @@ USER_CFLAGS = [
     "-DOA_BLOCK_OPS_ONLY",
     "-DOA_DISPLAY_OPS_ONLY",
     "-DOA_GPIO_OPS_ONLY",
+    "-DOA_FAN_OPS_ONLY",
     "-DOA_USER_MODE",
 ]
 
