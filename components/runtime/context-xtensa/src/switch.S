@@ -37,6 +37,11 @@ oa_context_switch_asm:
     .global oa_context_trampoline
     .type oa_context_trampoline, @function
 oa_context_trampoline:
+    rsr a4, ps
+    movi a5, -17
+    and a4, a4, a5
+    wsr a4, ps
+    rsync
     mov a2, a13
     callx0 a12
 1:

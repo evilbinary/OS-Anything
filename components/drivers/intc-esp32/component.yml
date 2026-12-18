@@ -9,7 +9,7 @@ id: intc-esp32
 role: driver
 version: 0.1.0
 status: experimental
-description: "ESP32 / ESP32-C3 最小中断控制器后端：为通用 kernel 提供 irq-controller.v1 接口（bring-up 阶段无外部中断路由）。"
+description: "ESP32 / ESP32-C3 中断控制器后端：通过中断矩阵将 TIMG0 T0 路由到 CPU 中断线，提供 irq-controller.v1 接口。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c

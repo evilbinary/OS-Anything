@@ -12,9 +12,19 @@
 #include "cpu.h"
 
 void cpu_irq_enable(void) {
+    unsigned int value;
+    __asm__ volatile("rsr %0, intenable" : "=r"(value));
+    value |= 1U;
+    __asm__ volatile("wsr %0, intenable" :: "r"(value));
+    __asm__ volatile("rsync" ::: "memory");
 }
 
 void cpu_irq_disable(void) {
+    unsigned int value;
+    __asm__ volatile("rsr %0, intenable" : "=r"(value));
+    value &= ~1U;
+    __asm__ volatile("wsr %0, intenable" :: "r"(value));
+    __asm__ volatile("rsync" ::: "memory");
 }
 
 unsigned int cpu_id(void) {

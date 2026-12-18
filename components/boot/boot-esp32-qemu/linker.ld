@@ -7,6 +7,11 @@ MEMORY
 
 SECTIONS
 {
+    .vectors 0x40080000 :
+    {
+        KEEP(*(.vectors))
+    } > IRAM
+
     .text :
     {
         *(.literal .literal.*)

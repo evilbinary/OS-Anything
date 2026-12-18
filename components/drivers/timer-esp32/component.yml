@@ -9,7 +9,7 @@ id: timer-esp32
 role: driver
 version: 0.1.0
 status: experimental
-description: "ESP32 / ESP32-C3 QEMU bring-up 最小 timer 后端：提供 timer.v1 的 timer_init_with_irq/timer_backend_init 契约，占位等待硬件 TIMG 中断接入。"
+description: "ESP32 / ESP32-C3 TIMG0 T0 周期定时器驱动：通过中断矩阵产生 4 Hz tick，提供 timer.v1 硬件后端。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c

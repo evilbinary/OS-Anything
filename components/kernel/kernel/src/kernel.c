@@ -25,6 +25,7 @@
 #include "context.h"
 #endif
 
+static void kernel_sched_tick(void) __attribute__((unused));
 
 __attribute__((weak)) int oa_board_init(void) {
     return 0;
@@ -38,6 +39,7 @@ static void on_tick(void *arg) {
         serial_putu(ticks);
         serial_putc('\n');
     }
+    kernel_sched_tick();
 }
 
 void *irq_entry(void *frame) {
@@ -140,6 +142,64 @@ static void context_selftest(void) {
 }
 #endif
 
+#if defined(__XTENSA__) || (defined(__riscv) && __riscv_xlen == 32)
+#define OA_SCHED_TASKS 3
+static unsigned char g_sched_stack[OA_SCHED_TASKS][4096]
+    __attribute__((aligned(16)));
+static oa_context_t g_sched_ctx[OA_SCHED_TASKS];
+static unsigned int g_sched_current;
+static int g_sched_started;
+
+static void sched_task(void *arg) {
+    volatile unsigned long spin = (unsigned long)arg;
+    for (;;) {
+        spin++;
+    }
+}
+
+static void sched_print(unsigned int id) {
+    serial_puts("[oa] sched ");
+    serial_putc((char)('A' + id));
+    serial_putc('\n');
+}
+
+static void kernel_sched_start(void) {
+    if (!context_current()) {
+        if (context_init() != OA_CONTEXT_OK) {
+            halt("sched context_init failed");
+        }
+    }
+    for (unsigned int i = 0; i < OA_SCHED_TASKS; i++) {
+        if (context_create(sched_task, (void *)(unsigned long)i,
+                           g_sched_stack[i], sizeof(g_sched_stack[i]),
+                           OA_CONTEXT_FLAG_NONE,
+                           &g_sched_ctx[i]) != OA_CONTEXT_OK) {
+            halt("sched context_create failed");
+        }
+    }
+    g_sched_current = 0;
+    g_sched_started = 1;
+    sched_print(0);
+    context_switch(g_sched_ctx[0]);
+}
+
+static void kernel_sched_tick(void) {
+    if (!g_sched_started) {
+        return;
+    }
+    unsigned int next = (g_sched_current + 1U) % OA_SCHED_TASKS;
+    g_sched_current = next;
+    sched_print(next);
+    context_switch(g_sched_ctx[next]);
+}
+#else
+static void kernel_sched_start(void) {
+}
+
+static void kernel_sched_tick(void) {
+}
+#endif
+
 void kernel_main(const oa_boot_info_t *boot) {
     if (!boot || boot->ram_size == 0) {
         cpu_halt();
@@ -203,6 +263,8 @@ void kernel_main(const oa_boot_info_t *boot) {
     exception_set_dispatch(irq_entry);
     exception_irq_enable();
     serial_puts("[oa] timer irq 4 Hz\n");
+
+    kernel_sched_start();
 
     for (;;) {
         cpu_wfi();

@@ -15,6 +15,8 @@
     .word __bss_start
 .Lbss_end:
     .word __bss_end
+.Lvecbase:
+    .word 0x40080000
 
     .section .text.boot, "ax"
     .align 4
@@ -23,6 +25,10 @@
 _start:
     l32r a0, .Lstack_top
     mov sp, a0
+
+    l32r a0, .Lvecbase
+    wsr a0, vecbase
+    rsync
 
     movi a2, 0
     wsr a2, ps
