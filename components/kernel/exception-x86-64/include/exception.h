@@ -8,7 +8,9 @@
 #ifndef OA_EXCEPTION_H
 #define OA_EXCEPTION_H
 
-#define OA_EXCEPTION_FRAME_SIZE 176
+#include "context.h"
+
+#define OA_EXCEPTION_FRAME_SIZE OA_CONTEXT_FRAME_SIZE
 
 typedef void *(*exception_dispatch_t)(void *frame);
 

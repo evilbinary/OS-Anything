@@ -6,6 +6,7 @@
  */
 
 #include "exception.h"
+#include "context.h"
 #include "cpu.h"
 
 #define IDT_ENTRIES 256
@@ -94,22 +95,13 @@ void *exception_frame_create(void (*entry)(void *),
     if (!entry || !stack || stack_size < OA_EXCEPTION_FRAME_SIZE) {
         return 0;
     }
-    unsigned long top = ((unsigned long)stack + stack_size) & ~15UL;
-    unsigned long *frame =
-        (unsigned long *)(top - OA_EXCEPTION_FRAME_SIZE);
-    for (int i = 0; i < (int)(OA_EXCEPTION_FRAME_SIZE / sizeof(unsigned long));
-         i++) {
-        frame[i] = 0;
+    void *frame = context_frame_alloc(stack, stack_size);
+    if (!frame) {
+        return 0;
     }
-    /* Layout saved by vectors.S: 15 GPRs, vector, error, rip/cs/rflags/rsp/ss. */
-    frame[5] = (unsigned long)arg;    /* rdi */
-    frame[15] = 0;                    /* vector */
-    frame[16] = 0;                    /* error code */
-    frame[17] = (unsigned long)entry; /* rip */
-    frame[18] = KERNEL_CS;            /* cs */
-    frame[19] = 0x202UL;              /* rflags: IF set */
-    frame[20] = top;                  /* rsp */
-    frame[21] = KERNEL_DS;            /* ss */
+    context_frame_init_kernel(frame, entry, arg);
+    unsigned long top = ((unsigned long)stack + stack_size) & ~15UL;
+    ((unsigned long *)frame)[20] = top;
     return frame;
 }
 

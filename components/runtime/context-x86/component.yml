@@ -1,29 +1,34 @@
 # OS-Anything
 # Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
-# Date: 2026-12-10
+# Date: 2026-12-18
 
 apiVersion: osa/v0
 kind: Component
 id: context-x86
 role: runtime
 version: 0.1.0
-status: planned
-description: "x86_64 协作式上下文切换；目前只有契约。"
+status: experimental
+description: "x86_64 完整任务上下文：trap frame、per-CPU current 与地址空间绑定，提供 context.v1 扩展；FPU/SIMD 状态暂未启用。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
-
 language: c
 targets: [qemu, metal]
-toolchains: [native]
+toolchains: [x86-64-none-elf]
 
 provides: [context.v1]
-requires: []
+requires: [cpu.v1]
 
 architectures: [x86_64]
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: kernel
+  isa: x86_64
 
 implementations:
   default:
     source: src/context_x86_64.c
-    description: x86_64 协作式上下文切换（待实现）
-    sources: [src/context_x86_64.c]
+    description: x86_64 任务上下文（SysV GPR trap frame + 协作式切换 + SMP current）
+    x86_64:
+      sources: [src/switch.S]

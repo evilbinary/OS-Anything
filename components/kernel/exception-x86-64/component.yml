@@ -17,7 +17,7 @@ targets: [qemu, metal]
 toolchains: [x86-64-none-elf]
 
 provides: [exception.v1]
-requires: [cpu.v1]
+requires: [cpu.v1, context.v1]
 
 architectures: [x86_64]
 

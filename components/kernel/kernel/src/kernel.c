@@ -19,7 +19,8 @@
 #include "mmu.h"
 #include "timer.h"
 
-#if defined(__aarch64__) || (defined(__riscv) && __riscv_xlen == 64)
+#if defined(__aarch64__) || (defined(__riscv) && __riscv_xlen == 64) || \
+    defined(__x86_64__)
 #include "context.h"
 #endif
 
@@ -48,7 +49,7 @@ void *irq_entry(void *frame) {
 }
 
 void *sync_entry(void *frame) {
-#if defined(__aarch64__) || (defined(__riscv) && __riscv_xlen == 64)
+#if defined(__aarch64__)
     (void)frame;
     unsigned long esr;
     unsigned long elr;
@@ -79,8 +80,13 @@ static void halt(const char *message) {
     cpu_halt();
 }
 
-#if defined(__aarch64__) || (defined(__riscv) && __riscv_xlen == 64)
+#if defined(__aarch64__) || (defined(__riscv) && __riscv_xlen == 64) || \
+    defined(__x86_64__)
+#if defined(__x86_64__)
+#define OA_CONTEXT_SELFTEST_FLAGS OA_CONTEXT_FLAG_NONE
+#else
 #define OA_CONTEXT_SELFTEST_FLAGS OA_CONTEXT_FLAG_FPU
+#endif
 static unsigned char g_ctx_stack_a[4096] __attribute__((aligned(16)));
 static unsigned char g_ctx_stack_b[4096] __attribute__((aligned(16)));
 static oa_context_t g_ctx_root;
@@ -178,7 +184,8 @@ void kernel_main(const oa_boot_info_t *boot) {
         halt("board init failed");
     }
 
-#if defined(__aarch64__) || (defined(__riscv) && __riscv_xlen == 64)
+#if defined(__aarch64__) || (defined(__riscv) && __riscv_xlen == 64) || \
+    defined(__x86_64__)
     context_selftest();
 #endif
 
