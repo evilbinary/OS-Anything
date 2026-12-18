@@ -9,7 +9,7 @@ id: svctest
 role: app
 version: 0.1.0
 status: experimental
-description: "服务生命周期测试：依次重启 clock、vfs、console，验证客户端重新获取 cap 后旧端点仍可恢复使用。"
+description: "服务生命周期与授权测试：重启 clock/vfs/console，验证普通应用可访问通用服务且 block 服务请求被拒绝。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c

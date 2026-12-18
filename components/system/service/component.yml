@@ -21,6 +21,13 @@ requires: [service.v1, mk.syscall.v1, iface.v1]
 
 architectures: [arm64]
 
+tests:
+  - id: service-auth-unit
+    source: tests/test_auth.c
+    include:
+      - include
+    timeout: 30
+
 compatibility:
   families: microkernel
   domain: process
@@ -29,4 +36,6 @@ compatibility:
 implementations:
   default:
     source: src/main.c
+    include:
+      - include
     description: 用户态 service registry 进程（recv/reply + adapter hooks）

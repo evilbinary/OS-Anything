@@ -215,6 +215,7 @@ verify:
     - "[svctest] clock ok"
     - "[svctest] vfs ok"
     - "[svctest] console ok"
+    - "[svctest] block denied"
 
 assembly:
   defaults:

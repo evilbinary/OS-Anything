@@ -12,6 +12,7 @@
  */
 
 #include "mk.h"
+#include "service_auth.h"
 #include "service_core.h"
 #include "service_server.h"
 #include "service_wire.h"
@@ -55,23 +56,6 @@ static int mk_spawn_hook(void *ctx, const char *image) {
     (void)ctx;
     long pid = mk_spawn(image);
     return (int)pid;
-}
-
-static int starts_with(const char *s, const char *prefix) {
-    while (*prefix) {
-        if (*s++ != *prefix++) {
-            return 0;
-        }
-    }
-    return 1;
-}
-
-static int name_eq(const char *a, const char *b) {
-    while (*a && *a == *b) {
-        a++;
-        b++;
-    }
-    return *a == 0 && *b == 0;
 }
 
 static int task_line_field(const char *line, long len, int index,
@@ -149,11 +133,7 @@ static int mk_authorize_hook(void *ctx, int consumer,
     if (task_name(consumer, name, sizeof(name)) != 0) {
         return -1;
     }
-    if (starts_with(interface_id, "block")) {
-        return (name_eq(name, "vfs") || name_eq(name, "blk-test") ||
-                name_eq(name, "shell") || name_eq(name, "init")) ? 0 : -1;
-    }
-    return 0;
+    return oa_service_authorize(name, interface_id);
 }
 
 int main(void) {

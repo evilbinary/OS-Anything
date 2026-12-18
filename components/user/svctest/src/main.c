@@ -51,6 +51,11 @@ int main(void) {
         }
     }
 
+    service_cap_handle_t block_cap;
+    int block_rc = oa_service_cap_request("block", 1, 0, &block_cap);
+    mk_console_puts(block_rc < 0 ? "[svctest] block denied\n"
+                                : "[svctest] block allowed\n");
+
     int console_ok = restart_service("console");
     mk_console_puts(clock_ok ? "[svctest] clock ok\n"
                              : "[svctest] clock failed\n");

@@ -32,6 +32,16 @@ tests:
       - ../../runtime/runtime-core/include
       - ../../runtime/iface/include
     timeout: 30
+  - id: vfs-write-buffer-unit
+    source: tests/test_write_buffer.c
+    sources:
+      - src/vfs.c
+    include:
+      - include
+      - ../../common/include
+      - ../../runtime/runtime-core/include
+      - ../../runtime/iface/include
+    timeout: 30
 
 compatibility:
   families: [baremetal, microkernel]
