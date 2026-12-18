@@ -14,6 +14,7 @@
 #include "cpu.h"
 #include "pmm.h"
 #include "string.h"
+#include "timer.h"
 
 #define OA_PAGE_SIZE 4096
 #define OA_KERNEL_STACK_PAGES 2UL
@@ -32,6 +33,8 @@ typedef struct oa_process {
     int cpu;
     int last_cpu;
     int kill_pending;
+    unsigned long long cpu_ticks;
+    unsigned long long start_ticks;
     unsigned long events;
     unsigned long wait_mask;
     oa_context_t context;
@@ -218,6 +221,8 @@ oa_pid_t process_create(void (*entry)(void *),
     p->affinity = -1;
     p->cpu = -1;
     p->last_cpu = -1;
+    p->cpu_ticks = 0;
+    p->start_ticks = timer_ticks();
     p->context = context;
     p->kernel_stack = 0;
     link_process(p);
@@ -258,6 +263,8 @@ oa_pid_t process_create_user(void (*entry)(void *),
     p->affinity = -1;
     p->cpu = -1;
     p->last_cpu = -1;
+    p->cpu_ticks = 0;
+    p->start_ticks = timer_ticks();
     p->aspace = aspace;
     p->kernel_stack = stack;
     p->context = context;
@@ -335,6 +342,8 @@ oa_pid_t process_fork(oa_pid_t parent, void *aspace) {
     p->affinity = parent_process->affinity;
     p->cpu = -1;
     p->last_cpu = -1;
+    p->cpu_ticks = 0;
+    p->start_ticks = timer_ticks();
     p->aspace = aspace;
     p->kernel_stack = stack;
     p->context = context;
@@ -421,6 +430,13 @@ oa_pid_t process_current(void) {
     return p ? p->pid : 0;
 }
 
+void process_account_tick(void) {
+    oa_process_t *p = g_current[current_slot()];
+    if (p && p->state == 1) {
+        p->cpu_ticks++;
+    }
+}
+
 int process_set_current(oa_pid_t pid) {
     unsigned int slot = current_slot();
     oa_process_t *old = g_current[slot];
@@ -476,6 +492,8 @@ int process_info(oa_pid_t pid, oa_process_info_t *info) {
     info->mem_bytes = p->aspace
                           ? aspace_memory_bytes((oa_aspace_t)p->aspace)
                           : 0;
+    info->cpu_ticks = p->cpu_ticks;
+    info->start_ticks = p->start_ticks;
     strncpy(info->name, p->name, OA_PROCESS_NAME_MAX - 1);
     info->name[OA_PROCESS_NAME_MAX - 1] = 0;
     return 0;

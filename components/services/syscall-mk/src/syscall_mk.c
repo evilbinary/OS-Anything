@@ -527,7 +527,8 @@ static long sys_task_info(long ptr, long len, long a2, long a3, long a4,
     pos = append_pad(out, pos, max, "CPU", 4);
     pos = append_pad(out, pos, max, "LEVEL", 6);
     pos = append_pad(out, pos, max, "MEM", 8);
-    pos = append_str(out, pos, max, "EXIT\n");
+    pos = append_str(out, pos, max, "EXIT  CPU%\n");
+    unsigned long long now_ticks = timer_ticks();
     for (oa_pid_t pid = process_first(); pid > 0; pid = process_next(pid)) {
         oa_process_info_t info;
         if (process_info(pid, &info) != 0) {
@@ -555,7 +556,18 @@ static long sys_task_info(long ptr, long len, long a2, long a3, long a4,
                          6);
         pos = append_mem_pad(out, pos, max, info.mem_bytes, 8);
         pos = append_int_pad(out, pos, max, (long)info.exit_code, 0);
-        pos = append_str(out, pos, max, "\n");
+        unsigned long long pct = 0;
+        unsigned long long elapsed =
+            now_ticks > info.start_ticks ? now_ticks - info.start_ticks : 0;
+        if (elapsed > 0 && info.cpu_ticks > 0) {
+            pct = (info.cpu_ticks * 100ULL + elapsed / 2ULL) / elapsed;
+            if (pct > 100ULL) {
+                pct = 100ULL;
+            }
+        }
+        pos = append_str(out, pos, max, "  ");
+        pos = append_int_pad(out, pos, max, (long)pct, 3);
+        pos = append_str(out, pos, max, "%\n");
     }
     if (pos > len) {
         pos = (int)len;

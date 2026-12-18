@@ -24,6 +24,8 @@ typedef struct {
     int cpu;
     int exit_code;
     unsigned long mem_bytes;
+    unsigned long long cpu_ticks;
+    unsigned long long start_ticks;
     char name[OA_PROCESS_NAME_MAX];
 } oa_process_info_t;
 
@@ -58,6 +60,7 @@ int process_set_result(oa_pid_t pid, unsigned long value);
 int process_set_aspace(oa_pid_t pid, void *space);
 void *process_aspace(oa_pid_t pid);
 oa_pid_t process_current(void);
+void process_account_tick(void);
 int process_set_current(oa_pid_t pid);
 int process_count(void);
 int process_exit(oa_pid_t pid, int code);

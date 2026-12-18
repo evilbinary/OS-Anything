@@ -17,7 +17,7 @@ targets: [qemu, metal]
 toolchains: [aarch64-none-elf]
 
 provides: [process.v1]
-requires: [cpu.v1, context.v1, aspace.v1, pmm.v1]
+requires: [cpu.v1, context.v1, aspace.v1, pmm.v1, timer.v1]
 
 architectures: [arm64]
 

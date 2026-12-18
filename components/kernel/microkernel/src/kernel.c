@@ -53,6 +53,7 @@ extern char __kernel_end[];
 extern int oa_board_init(void) __attribute__((weak));
 
 static unsigned int g_uart_irq = OA_MK_UART_IRQ_DEFAULT;
+static unsigned int g_timer_irq = 27;
 static unsigned int g_start_cpus = OA_MK_START_CPUS;
 static oa_runtime_t g_kernel_runtime;
 static oa_runtime_table_t g_kernel_caps;
@@ -319,6 +320,9 @@ void *irq_entry(void *frame) {
             } else {
                 smp_handle_irq(irq);
             }
+            if (irq == g_timer_irq) {
+                process_account_tick();
+            }
             intc_eoi(irq);
         }
         if (current_pending_kill()) {
@@ -341,6 +345,9 @@ void *irq_entry(void *frame) {
             tlb_flush_pending(cpu_id());
         } else {
             irq_dispatch(irq);
+        }
+        if (irq == g_timer_irq) {
+            process_account_tick();
         }
         intc_eoi(irq);
     }
@@ -375,6 +382,9 @@ void kernel_main(const oa_boot_info_t *boot) {
         cpu_halt();
     }
     g_uart_irq = boot->uart_irq ? boot->uart_irq : OA_MK_UART_IRQ_DEFAULT;
+    if (boot->timer_irq) {
+        g_timer_irq = boot->timer_irq;
+    }
     g_start_cpus = boot->smp_start_cpus ? boot->smp_start_cpus
                                         : OA_MK_START_CPUS;
     if (g_start_cpus > OA_MK_CPUS) {
