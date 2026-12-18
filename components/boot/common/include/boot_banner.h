@@ -68,8 +68,13 @@ static inline void oa_boot_banner(unsigned long ram_size,
     OA_BANNER_PUTS("cpu      " OA_CPU_SUMMARY "\n");
     if (ram_size != 0) {
         OA_BANNER_PUTS("memory   ");
-        OA_BANNER_PUTU((unsigned long long)(ram_size / (1024UL * 1024UL)));
-        OA_BANNER_PUTS(" MiB usable\n");
+        if (ram_size >= 1024UL * 1024UL) {
+            OA_BANNER_PUTU((unsigned long long)(ram_size / (1024UL * 1024UL)));
+            OA_BANNER_PUTS(" MiB usable\n");
+        } else {
+            OA_BANNER_PUTU((unsigned long long)(ram_size / 1024UL));
+            OA_BANNER_PUTS(" KiB usable\n");
+        }
     }
     if (timer_hz != 0) {
         OA_BANNER_PUTS("timer    ");

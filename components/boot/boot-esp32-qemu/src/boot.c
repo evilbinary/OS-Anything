@@ -57,6 +57,7 @@ void boot_main(void) {
     info.smp_start_cpus = 1;
 
     serial_init_with_base(info.uart_base, info.uart_clock);
+    oa_boot_banner(info.ram_size, 80000000UL);
     serial_puts("[oa] esp32 qemu boot\n");
     kernel_main(&info);
 }

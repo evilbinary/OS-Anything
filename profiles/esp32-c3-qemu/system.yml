@@ -22,6 +22,7 @@ verify:
   kind: image
   timeout: 12
   expect:
+    - "platform esp32-c3-qemu"
     - "[oa] esp32-c3 qemu boot"
     - "[oa] kernel"
     - "[oa] irq ready"
