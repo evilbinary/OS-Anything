@@ -261,3 +261,29 @@ unsigned long pmm_page_size(void) {
 unsigned long long mk_phys(void *ptr) {
     return (unsigned long long)(unsigned long)ptr;
 }
+
+void *pmm_alloc_contiguous(unsigned long pages) {
+    if (pages == 0) {
+        return 0;
+    }
+    unsigned long run = 0;
+    unsigned long start = 0;
+    for (unsigned long index = 0; index < g_pages; index++) {
+        if (is_free(index)) {
+            if (run == 0) {
+                start = index;
+            }
+            run++;
+            if (run == pages) {
+                for (unsigned long i = 0; i < pages; i++) {
+                    set_used(start + i);
+                    g_refs[start + i] = 1;
+                }
+                return (void *)(g_base + start * PMM_PAGE);
+            }
+        } else {
+            run = 0;
+        }
+    }
+    return 0;
+}

@@ -12,7 +12,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from . import util
+from . import ext2_image, util
 
 
 def _kill_tree(proc: subprocess.Popen) -> None:
@@ -63,9 +63,14 @@ def _run_script(
     if stdin_text:
         time.sleep(input_delay)
         for line in stdin_text.splitlines():
-            proc.stdin.write(line + "\n")
-            proc.stdin.flush()
-            time.sleep(0.35)
+            # Trickle characters below the PL011 16-byte RX FIFO depth.  A
+            # whole-line write can overflow the UART FIFO when the guest
+            # console task is busy with other IPC and drop input bytes.
+            for ch in line + "\n":
+                proc.stdin.write(ch)
+                proc.stdin.flush()
+                time.sleep(0.01)
+            time.sleep(0.05)
     try:
         output, _ = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -125,6 +130,67 @@ def run_interactive(image_dir: Path) -> dict:
     )
 
 
+def _export_artifacts(image_dir: Path, manifest: dict, verify: dict) -> list[dict]:
+    specs = verify.get("artifacts") or []
+    exported: list[dict] = []
+    if not specs:
+        return exported
+    run_cfg = manifest.get("run_config") or {}
+    disks = run_cfg.get("disks") or []
+    root = image_dir.resolve()
+    for spec in specs:
+        if not isinstance(spec, dict):
+            continue
+        guest_path = str(spec.get("path") or "")
+        output = str(spec.get("output") or "")
+        if not guest_path or not output:
+            continue
+        disk_id = spec.get("disk")
+        chosen = None
+        base_lba = ext2_image.BASE_LBA
+        for disk in disks:
+            if not isinstance(disk, dict):
+                continue
+            if disk_id and str(disk.get("id")) != str(disk_id):
+                continue
+            for fmt in disk.get("formats") or []:
+                if isinstance(fmt, dict) and str(fmt.get("type")) == "ext2":
+                    chosen = disk
+                    base_lba = int(fmt.get("lba") or base_lba)
+                    break
+            if chosen is not None:
+                break
+        if chosen is None:
+            raise RuntimeError(
+                f"artifact {guest_path}: system has no ext2 disk format"
+            )
+        disk_path = (image_dir / str(chosen.get("file") or "disk.img")).resolve()
+        try:
+            disk_path.relative_to(root)
+        except ValueError as exc:
+            raise RuntimeError(f"artifact disk escapes image dir: {disk_path}") from exc
+        rel = Path(output.replace("\\", "/"))
+        if rel.is_absolute() or ".." in rel.parts:
+            raise RuntimeError(f"artifact output path is unsafe: {output}")
+        out_path = (image_dir / rel).resolve()
+        try:
+            out_path.relative_to(root)
+        except ValueError as exc:
+            raise RuntimeError(f"artifact output escapes image dir: {output}") from exc
+        data = ext2_image.read_file(disk_path, guest_path, base_lba)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_bytes(data)
+        exported.append(
+            {
+                "path": guest_path,
+                "output": rel.as_posix(),
+                "file": str(out_path),
+                "bytes": len(data),
+            }
+        )
+    return exported
+
+
 def verify_image(image_dir: Path) -> dict:
     image_dir = Path(image_dir).resolve()
     manifest_path = image_dir / "manifest.yml"
@@ -168,15 +234,32 @@ def verify_image(image_dir: Path) -> dict:
     log_path.write_text(output, encoding="utf-8")
 
     missing = [pattern for pattern in expect if pattern not in output]
-    ok = not missing
+    artifacts: list[dict] = []
+    artifact_error = ""
+    if not missing:
+        try:
+            artifacts = _export_artifacts(image_dir, manifest, verify)
+        except Exception as exc:
+            artifact_error = str(exc)
+    ok = not missing and not artifact_error
     suites = [
         {
             "id": "system/image",
             "kind": "boot",
             "ok": ok,
-            "metrics": {"expect": len(expect), "missing": len(missing)},
+            "metrics": {
+                "expect": len(expect),
+                "missing": len(missing),
+                "artifacts": len(artifacts),
+            },
             "evidence": [log_path.name],
-            "message": "passed" if ok else "missing: " + ", ".join(missing),
+            "message": "passed"
+            if ok
+            else (
+                "artifact export failed: " + artifact_error
+                if artifact_error
+                else "missing: " + ", ".join(missing)
+            ),
         }
     ]
     doc = {
@@ -185,6 +268,7 @@ def verify_image(image_dir: Path) -> dict:
         "seed": manifest.get("system"),
         "ok": ok,
         "suites": suites,
+        "artifacts": artifacts,
         "verify": str(image_dir / "verify-image.json"),
     }
     (image_dir / "verify-image.json").write_text(
@@ -195,6 +279,7 @@ def verify_image(image_dir: Path) -> dict:
         "summary": f"verify-image: {len(expect) - len(missing)}/{len(expect)} expectations",
         "ok": ok,
         "missing": missing,
+        "artifacts": artifacts,
         "log": str(log_path),
         "verify": doc["verify"],
         "suites": suites,
@@ -208,7 +293,11 @@ def verify_image(image_dir: Path) -> dict:
         data=data,
         error={
             "code": "OA_VERIFY_FAILED",
-            "message": "missing output: " + ", ".join(missing),
+            "message": (
+                "artifact export failed: " + artifact_error
+                if artifact_error
+                else "missing output: " + ", ".join(missing)
+            ),
             "fix": "inspect verify-image.log",
         },
     )

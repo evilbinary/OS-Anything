@@ -45,7 +45,7 @@ tests:
 implementations:
   default:
     source: src/libuser.c
-    sources: [backend/syscall/src/syscall.c, backend/syscall/src/net.c]
+    sources: [backend/syscall/src/syscall.c, backend/syscall/src/net.c, backend/syscall/src/display.c]
     description: libuser core + SVC syscall backend
     user:
       crt0: crt0.S
@@ -56,7 +56,7 @@ implementations:
 
   syscall:
     source: src/libuser.c
-    sources: [backend/syscall/src/syscall.c, backend/syscall/src/net.c]
+    sources: [backend/syscall/src/syscall.c, backend/syscall/src/net.c, backend/syscall/src/display.c]
     description: EL0 SVC syscall backend（kernel-posix / baremetal）
     user:
       crt0: crt0.S
@@ -93,6 +93,7 @@ implementations:
       - backend/direct/src/direct.c
       - backend/direct/src/fs.c
       - backend/direct/src/net.c
+      - backend/direct/src/display.c
       - backend/direct/src/vfs_boot.c
       - ../../services/vfs/src/vfs.c
     description: unikernel direct backend（x86_64 UEFI 起步）

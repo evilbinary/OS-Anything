@@ -12,7 +12,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import builder, spec
+from . import builder, spec, thirdparty
 
 
 def collect(root: Path, component_id: str | None = None) -> list[dict]:
@@ -37,6 +37,7 @@ def collect(root: Path, component_id: str | None = None) -> list[dict]:
                 {
                     "component": doc.get("id"),
                     "component_dir": component_path,
+                    "component_doc": doc,
                     "id": test.get("id") or f"test-{index}",
                     "spec": test,
                 }
@@ -76,11 +77,26 @@ def run_one(root: Path, item: dict) -> dict:
             "error": "no C compiler found (gcc/clang/cc)",
         }
 
+    third_party_root: Path | None = None
+    component_doc = item.get("component_doc") or {}
+
+    def resolve_rel(rel) -> Path:
+        text = str(rel)
+        if text.startswith(thirdparty.THIRD_PARTY_PREFIX):
+            nonlocal third_party_root
+            if third_party_root is None:
+                third_party_root = thirdparty.ensure_component_source(
+                    root, component_doc, component_dir
+                )
+            suffix = text[len(thirdparty.THIRD_PARTY_PREFIX) :]
+            return (third_party_root / suffix).resolve()
+        return (component_dir / text).resolve()
+
     sources = []
     for rel in [test.get("source"), *(test.get("sources") or [])]:
         if not rel:
             continue
-        path = (component_dir / rel).resolve()
+        path = resolve_rel(rel)
         if not path.is_file():
             return {
                 "id": item["id"],
@@ -99,7 +115,17 @@ def run_one(root: Path, item: dict) -> dict:
 
     command = [compiler, "-std=c11", "-Wall", "-Wextra"]
     for inc in test.get("include") or []:
-        command += ["-I", str((component_dir / inc).resolve())]
+        text = str(inc)
+        if text.startswith(thirdparty.THIRD_PARTY_PREFIX):
+            if third_party_root is None:
+                third_party_root = thirdparty.ensure_component_source(
+                    root, component_doc, component_dir
+                )
+            suffix = text[len(thirdparty.THIRD_PARTY_PREFIX) :]
+            include_path = (third_party_root / suffix).resolve()
+        else:
+            include_path = (component_dir / text).resolve()
+        command += ["-I", str(include_path)]
     for define in test.get("defines") or []:
         command += [f"-D{define}"]
     command += [str(path) for path in sources]

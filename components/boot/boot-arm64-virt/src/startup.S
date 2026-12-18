@@ -16,6 +16,11 @@ _start:
     ldr x0, =__stack_top
     mov sp, x0
 
+    /* Enable FP/SIMD for EL0 and EL1 (CPACR_EL1.FPEN = 0b11). */
+    mov x0, #(3 << 20)
+    msr cpacr_el1, x0
+    isb
+
     /* Allow unaligned normal-memory accesses (SCTLR_EL1.A = 0). */
     mrs x0, sctlr_el1
     bic x0, x0, #(1 << 1)

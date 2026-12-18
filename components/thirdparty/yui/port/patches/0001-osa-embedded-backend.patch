@@ -1,0 +1,11 @@
+--- a/src/ytype.h
++++ b/src/ytype.h
+@@ -11,7 +11,7 @@
+ 
+ /* 嵌入式后端共用无 SDL 的类型系统（YuiTexture/YuiFont）：
+    esp32/stm32 定义 YUI_BACKEND_EMBEDDED；android/ios 的 YUI_BACKEND_MOBILE 统一到这里 */
+-#if defined(YUI_BACKEND_MOBILE)
++#if defined(YUI_BACKEND_MOBILE) || 1 /* OS-Anything embedded backend */
+ #define YUI_BACKEND_EMBEDDED 1
+ #endif
+ 

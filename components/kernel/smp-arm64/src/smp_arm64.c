@@ -190,6 +190,8 @@ static void smp_secondary_main(unsigned long cpu) {
         smp_cpu_halt();
     }
     __asm__ volatile("msr daifset, #0xf");
+    __asm__ volatile("mov x9, #(3 << 20); msr cpacr_el1, x9; isb"
+                     ::: "x9", "memory");
     __asm__ volatile("msr vbar_el1, %0" :: "r"((unsigned long)g_vector));
     /* Allow EL0 counters on this core too (CNTKCTL_EL1 is per-CPU). */
     cpu_counter_user_enable();

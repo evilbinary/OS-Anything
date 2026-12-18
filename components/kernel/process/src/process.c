@@ -15,8 +15,9 @@
 #include "pmm.h"
 #include "string.h"
 
-#define OA_KERNEL_STACK_SIZE 4096
 #define OA_PAGE_SIZE 4096
+#define OA_KERNEL_STACK_PAGES 2UL
+#define OA_KERNEL_STACK_SIZE (OA_PAGE_SIZE * OA_KERNEL_STACK_PAGES)
 #define OA_PROCESS_CPUS 4
 
 typedef struct oa_process {
@@ -71,9 +72,11 @@ static void *alloc_stack(void) {
     void *stack = g_free_stacks;
     if (stack) {
         g_free_stacks = *(void **)stack;
-        memset(stack, 0, OA_PAGE_SIZE);
     } else {
-        stack = alloc_page();
+        stack = pmm_alloc_contiguous(OA_KERNEL_STACK_PAGES);
+    }
+    if (stack) {
+        memset(stack, 0, OA_KERNEL_STACK_SIZE);
     }
     return stack;
 }

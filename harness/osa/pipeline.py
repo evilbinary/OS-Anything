@@ -345,6 +345,12 @@ def run_profile(
         verify_data = verify_result.get("data") or {}
         summary = verify_data.get("summary") or "验证完成"
         _notify(progress, f"[osa] {summary}")
+        for artifact in verify_data.get("artifacts") or []:
+            _notify(
+                progress,
+                f"[osa] 无头产物已导出：{artifact.get('output')} "
+                f"({artifact.get('bytes', 0)} bytes, guest {artifact.get('path')})",
+            )
         checks.append(
             {
                 "id": "verify",

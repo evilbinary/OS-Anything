@@ -72,6 +72,9 @@ ipc_grant(shell_pid, MK_EP_VFS);
 - `fs_mkdir` / `fs_unlink`
 - 客户端 cwd：`fs_chdir` / `fs_getcwd`
 - 相对路径、`.`、`..`
+- 写合并：VFS 为写 fd 懒分配 4 KiB 写缓冲（4 个静态槽位），顺序写先合并，
+  在缓冲满、`read`/`seek`/`stat`/`close`/进程退出或 `dup`/`dup2` 前 flush 到
+  节点后端，避免 IPC 32 字节小块写反复触发 ext2 块 I/O
 
 ## 4. IPC wire protocol
 

@@ -20,7 +20,14 @@ toolchain: aarch64-none-elf
 
 verify:
   kind: image
-  timeout: 45
+  timeout: 90
+
+  artifacts:
+    - path: /ext2/lvgl-ui.png
+      output: lvgl-preview.png
+    - path: /ext2/yui-ui.ppm
+      output: yui-preview.ppm
+
   expect:
     - "[sh] OS-Anything shell"
     - "[sh] boot script"
@@ -113,6 +120,20 @@ verify:
     - "[musl-test] malloc=malloc z=0"
     - "[musl-test] ctype M u 1 1"
     - "[musl-test] done"
+    - "[lvgl-test] backend memory"
+    - "[lvgl-test] display 320x180 flushes="
+    - "[lvgl-test] checksum="
+    - "[lvgl-test] pixels ok"
+    - "[lvgl-test] screenshot /ext2/lvgl-ui.png bytes="
+    - "[lvgl-test] done"
+    - "[yui-test] backend memory"
+    - "[yui-test] render 320x180"
+    - "[yui-test] go rect=30,122 112x24"
+    - "[yui-test] pixels ok"
+    - "[yui-test] tap ok id=go"
+    - "[yui-test] checksum="
+    - "[yui-test] screenshot /ext2/yui-ui.ppm bytes="
+    - "[yui-test] done"
     - "oa>"
 
 components:
@@ -150,7 +171,7 @@ policy:
 
 build:
   reproducible: true
-  user_libs: [musl]
+  user_libs: [musl, lvgl, yui]
   user_apps:
     - fs-demo
     - { id: init, component: sh, embed: true }
@@ -160,6 +181,8 @@ build:
     - forktest
     - sleep
     - musl-test
+    - lvgl-test
+    - yui-test
   ext2_files:
     - { path: HUGE.BIN, size: 5243003, pattern: "0123456789abcdef" }
   user_files:
@@ -171,6 +194,8 @@ build:
     - { path: forktest, app: forktest }
     - { path: sleep, app: sleep }
     - { path: musl-test, app: musl-test }
+    - { path: lvgl-test, app: lvgl-test }
+    - { path: yui-test, app: yui-test }
     - path: BAD.ELF
       text: "this is not an elf\n"
     - path: boot.sh
@@ -195,6 +220,8 @@ build:
         stat /ext2/shell.txt
         ls /ext2
         musl-test
+        lvgl-test
+        yui-test
         sleep 4 &
         jobs
         stop 1

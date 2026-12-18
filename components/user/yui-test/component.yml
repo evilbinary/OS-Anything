@@ -1,0 +1,32 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-18
+
+apiVersion: osa/v0
+kind: Component
+id: yui-test
+role: app
+version: 0.1.0
+status: experimental
+description: "YUI 声明式 JSON UI 验证程序：解析 demo JSON、渲染 320x180 XRGB8888 表面、校验像素与点击事件，并把 PPM 截图写入 /ext2/yui-ui.ppm。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/main.c
+    description: AArch64 EL0 YUI JSON render + click hit-test app

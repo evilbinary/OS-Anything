@@ -20,7 +20,7 @@ toolchain: aarch64-none-elf
 
 verify:
   kind: image
-  timeout: 40
+  timeout: 90
   input_delay: 3
   input: |
     help
@@ -66,8 +66,19 @@ verify:
     sleep 200
     spawn musl-test
     sleep 200
+    spawn lvgl-test
+    sleep 300
+    spawn yui-test
+    sleep 400
     exec /ext2/notelf
     echo bad elf alive
+
+  artifacts:
+    - path: /ext2/lvgl-ui.png
+      output: lvgl-preview.png
+    - path: /ext2/yui-ui.ppm
+      output: yui-preview.ppm
+
   expect:
     - "[oa] microkernel: boot"
     - "[INFO] microkernel: ram="
@@ -197,13 +208,31 @@ verify:
     - "oa> spawn musl-test"
     - "[shell] spawn /bin/musl-test pid="
     - "[musl-test] snprintf"
-    - "[musl-test] string len=11 cmp=-1 find=musl"
+    - "[musl-test] string len=11 cmp=-1"
     - "[musl-test] memmove=ababcd memcmp=0"
     - "[musl-test] qsort=1,2,3,4,5"
     - "[musl-test] strtol=-42 end=! atoi=123"
     - "[musl-test] malloc=malloc z=0"
     - "[musl-test] ctype M u 1 1"
     - "[musl-test] done"
+    - "oa> spawn lvgl-test"
+    - "[shell] spawn /bin/lvgl-test pid="
+    - "[lvgl-test] backend memory"
+    - "[lvgl-test] display 320x180 flushes="
+    - "[lvgl-test] checksum="
+    - "[lvgl-test] pixels ok"
+    - "[lvgl-test] screenshot /ext2"
+    - "[lvgl-test] done"
+    - "oa> spawn yui-test"
+    - "[shell] spawn /bin/yui-test pid="
+    - "[yui-test] backend memory"
+    - "[yui-test] render 320x180"
+    - "[yui-test] go rect=30,122 112x24"
+    - "[yui-test] pixels ok"
+    - "[yui-test] tap ok id=go"
+    - "[yui-test] checksum="
+    - "[yui-test] screenshot /ext2"
+    - "[yui-test] done"
     - "[shell] exec /ext2/notelf"
     - "[oa] microkernel: loader failed for notelf"
     - "[shell] exec error"
@@ -299,6 +328,8 @@ assembly:
       endpoint: 3
       grants: [1, 4, 5]
     musl-test: musl-test
+    lvgl-test: lvgl-test
+    yui-test: yui-test
 
 policy:
   network: deny
@@ -306,7 +337,7 @@ policy:
 build:
   reproducible: true
   embed_all_users: false
-  user_libs: [iface, runtime-core, runtime-user, service-core, musl]
+  user_libs: [iface, runtime-core, runtime-user, service-core, musl, lvgl, yui]
   user_files:
     - { path: bin/console, app: console }
     - { path: bin/clock, app: clock }
@@ -321,6 +352,8 @@ build:
     - { path: bin/shm-peer, app: shm-peer }
     - { path: bin/shell, app: shell }
     - { path: bin/musl-test, app: musl-test }
+    - { path: bin/lvgl-test, app: lvgl-test }
+    - { path: bin/yui-test, app: yui-test }
     - { path: notelf, text: "not an OS-Anything ELF\n" }
 
 

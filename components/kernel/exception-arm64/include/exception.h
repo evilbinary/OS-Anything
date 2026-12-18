@@ -8,7 +8,7 @@
 #ifndef OA_EXCEPTION_H
 #define OA_EXCEPTION_H
 
-#define OA_EXCEPTION_FRAME_SIZE 272
+#define OA_EXCEPTION_FRAME_SIZE 800
 
 typedef void *(*exception_dispatch_t)(void *frame);
 

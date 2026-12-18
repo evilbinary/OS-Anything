@@ -76,6 +76,23 @@ properties:
         type: number
         minimum: 0
         description: 写入 input 前等待的秒数。
+      artifacts:
+        type: array
+        description: 无头 QEMU 验证后从 ext2 磁盘镜像自动导出的 guest 文件（如 PNG/PPM 截图）。
+        items:
+          type: object
+          additionalProperties: false
+          required: [path, output]
+          properties:
+            path:
+              type: string
+              description: guest 路径，例如 /ext2/lvgl-ui.png。
+            output:
+              type: string
+              description: 相对 image 产物目录的输出路径。
+            disk:
+              type: string
+              description: 可选 run.disks id；省略时选择第一个 ext2 磁盘。
   platform:
     type: string
     description: system/platforms/<id>/platform.yml 的 id。

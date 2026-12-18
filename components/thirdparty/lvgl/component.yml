@@ -1,0 +1,295 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-18
+
+apiVersion: osa/v0
+kind: Component
+id: lvgl
+role: runtime
+version: 9.6.1
+status: experimental
+description: "第三方 LVGL 9.6.1 嵌入式 UI 库 EL0 移植（通过 libuser oa_clock_ms 与 display.v1/内存帧缓冲适配 microkernel/baremetal）：内置分配器与字符串函数，启用 label/button/bar/slider/switch/arc/image/canvas，提供 PNG 截图编码。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+preview: preview.png
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+third_party:
+  urls:
+    - url: https://github.com/lvgl/lvgl/archive/refs/tags/v9.6.1.tar.gz
+      sha256: 5ceff62b9d773b9c7b6e4f5ff062433c38283a5cc902ebff31dcc8ff19d9d7b8
+  strip: 1
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: port/lvgl_port.c
+    sources: &lvgl_sources
+      - port/lvgl_demo.c
+      - $third_party/src/core/lv_group.c
+      - $third_party/src/core/lv_obj.c
+      - $third_party/src/core/lv_obj_class.c
+      - $third_party/src/core/lv_obj_draw.c
+      - $third_party/src/core/lv_obj_event.c
+      - $third_party/src/core/lv_obj_id_builtin.c
+      - $third_party/src/core/lv_obj_pos.c
+      - $third_party/src/core/lv_obj_property.c
+      - $third_party/src/core/lv_obj_scroll.c
+      - $third_party/src/core/lv_obj_style.c
+      - $third_party/src/core/lv_obj_style_gen.c
+      - $third_party/src/core/lv_obj_tree.c
+      - $third_party/src/core/lv_observer.c
+      - $third_party/src/core/lv_refr.c
+      - $third_party/src/display/lv_display.c
+      - $third_party/src/draw/convert/lv_draw_buf_convert.c
+      - $third_party/src/draw/lv_draw.c
+      - $third_party/src/draw/lv_draw_3d.c
+      - $third_party/src/draw/lv_draw_arc.c
+      - $third_party/src/draw/lv_draw_blur.c
+      - $third_party/src/draw/lv_draw_buf.c
+      - $third_party/src/draw/lv_draw_image.c
+      - $third_party/src/draw/lv_draw_label.c
+      - $third_party/src/draw/lv_draw_line.c
+      - $third_party/src/draw/lv_draw_mask.c
+      - $third_party/src/draw/lv_draw_rect.c
+      - $third_party/src/draw/lv_draw_triangle.c
+      - $third_party/src/draw/lv_draw_utils.c
+      - $third_party/src/draw/lv_draw_vector.c
+      - $third_party/src/draw/sw/blend/lv_draw_sw_blend.c
+      - $third_party/src/draw/sw/blend/lv_draw_sw_blend_to_a8.c
+      - $third_party/src/draw/sw/blend/lv_draw_sw_blend_to_al88.c
+      - $third_party/src/draw/sw/blend/lv_draw_sw_blend_to_argb8888.c
+      - $third_party/src/draw/sw/blend/lv_draw_sw_blend_to_argb8888_premultiplied.c
+      - $third_party/src/draw/sw/blend/lv_draw_sw_blend_to_i1.c
+      - $third_party/src/draw/sw/blend/lv_draw_sw_blend_to_l8.c
+      - $third_party/src/draw/sw/blend/lv_draw_sw_blend_to_rgb565.c
+      - $third_party/src/draw/sw/blend/lv_draw_sw_blend_to_rgb565_swapped.c
+      - $third_party/src/draw/sw/blend/lv_draw_sw_blend_to_rgb888.c
+      - $third_party/src/draw/sw/lv_draw_sw.c
+      - $third_party/src/draw/sw/lv_draw_sw_arc.c
+      - $third_party/src/draw/sw/lv_draw_sw_blur.c
+      - $third_party/src/draw/sw/lv_draw_sw_border.c
+      - $third_party/src/draw/sw/lv_draw_sw_box_shadow.c
+      - $third_party/src/draw/sw/lv_draw_sw_fill.c
+      - $third_party/src/draw/sw/lv_draw_sw_grad.c
+      - $third_party/src/draw/sw/lv_draw_sw_img.c
+      - $third_party/src/draw/sw/lv_draw_sw_letter.c
+      - $third_party/src/draw/sw/lv_draw_sw_line.c
+      - $third_party/src/draw/sw/lv_draw_sw_mask.c
+      - $third_party/src/draw/sw/lv_draw_sw_mask_rect.c
+      - $third_party/src/draw/sw/lv_draw_sw_transform.c
+      - $third_party/src/draw/sw/lv_draw_sw_triangle.c
+      - $third_party/src/draw/sw/lv_draw_sw_vector.c
+      - $third_party/src/font/fmt_txt/lv_font_fmt_txt.c
+      - $third_party/src/font/lv_font.c
+      - $third_party/src/font/lv_font_montserrat_14.c
+      - $third_party/src/fs/lv_fs.c
+      - $third_party/src/image/lv_bin_decoder.c
+      - $third_party/src/image/lv_image_decoder.c
+      - $third_party/src/indev/lv_indev.c
+      - $third_party/src/indev/lv_indev_scroll.c
+      - $third_party/src/layouts/flex/lv_flex.c
+      - $third_party/src/layouts/grid/lv_grid.c
+      - $third_party/src/layouts/lv_layout.c
+      - $third_party/src/lv_init.c
+      - $third_party/src/misc/cache/class/lv_cache_lru_ll.c
+      - $third_party/src/misc/cache/class/lv_cache_lru_rb.c
+      - $third_party/src/misc/cache/class/lv_cache_sc_da.c
+      - $third_party/src/misc/cache/instance/lv_image_cache.c
+      - $third_party/src/misc/cache/instance/lv_image_header_cache.c
+      - $third_party/src/misc/cache/lv_cache.c
+      - $third_party/src/misc/cache/lv_cache_entry.c
+      - $third_party/src/misc/lv_anim.c
+      - $third_party/src/misc/lv_anim_timeline.c
+      - $third_party/src/misc/lv_area.c
+      - $third_party/src/misc/lv_array.c
+      - $third_party/src/misc/lv_async.c
+      - $third_party/src/misc/lv_bidi.c
+      - $third_party/src/misc/lv_bidi_common.c
+      - $third_party/src/misc/lv_circle_buf.c
+      - $third_party/src/misc/lv_color.c
+      - $third_party/src/misc/lv_color_op.c
+      - $third_party/src/misc/lv_event.c
+      - $third_party/src/misc/lv_grad.c
+      - $third_party/src/misc/lv_iter.c
+      - $third_party/src/misc/lv_ll.c
+      - $third_party/src/misc/lv_lru.c
+      - $third_party/src/misc/lv_math.c
+      - $third_party/src/misc/lv_matrix.c
+      - $third_party/src/misc/lv_palette.c
+      - $third_party/src/misc/lv_pending.c
+      - $third_party/src/misc/lv_rb.c
+      - $third_party/src/misc/lv_style.c
+      - $third_party/src/misc/lv_style_gen.c
+      - $third_party/src/misc/lv_templ.c
+      - $third_party/src/misc/lv_text.c
+      - $third_party/src/misc/lv_text_ap.c
+      - $third_party/src/misc/lv_timer.c
+      - $third_party/src/misc/lv_tree.c
+      - $third_party/src/misc/lv_utils.c
+      - $third_party/src/osal/lv_os.c
+      - $third_party/src/osal/lv_os_none.c
+      - $third_party/src/stdlib/builtin/lv_mem_core_builtin.c
+      - $third_party/src/stdlib/builtin/lv_sprintf_builtin.c
+      - $third_party/src/stdlib/builtin/lv_string_builtin.c
+      - $third_party/src/stdlib/builtin/lv_tlsf.c
+      - $third_party/src/stdlib/lv_mem.c
+      - $third_party/src/themes/lv_theme.c
+      - $third_party/src/tick/lv_tick.c
+      - $third_party/src/widgets/arc/lv_arc.c
+      - $third_party/src/widgets/bar/lv_bar.c
+      - $third_party/src/widgets/button/lv_button.c
+      - $third_party/src/widgets/canvas/lv_canvas.c
+      - $third_party/src/widgets/image/lv_image.c
+      - $third_party/src/widgets/label/lv_label.c
+      - $third_party/src/widgets/slider/lv_slider.c
+      - $third_party/src/widgets/switch/lv_switch.c
+    include: &lvgl_include
+      - port
+      - ../../runtime/libuser/include
+      - ../../common/include
+      - $third_party/include
+    description: OS-Anything libuser-backed LVGL 9.6.1 software renderer port
+    user:
+      source: port/lvgl_port.c
+      sources: *lvgl_sources
+      include: *lvgl_include
+
+tests:
+  - id: lvgl-render-unit
+    source: tests/test_lvgl.c
+    sources:
+      - port/lvgl_port.c
+      - port/lvgl_demo.c
+      - $third_party/src/core/lv_group.c
+      - $third_party/src/core/lv_obj.c
+      - $third_party/src/core/lv_obj_class.c
+      - $third_party/src/core/lv_obj_draw.c
+      - $third_party/src/core/lv_obj_event.c
+      - $third_party/src/core/lv_obj_id_builtin.c
+      - $third_party/src/core/lv_obj_pos.c
+      - $third_party/src/core/lv_obj_property.c
+      - $third_party/src/core/lv_obj_scroll.c
+      - $third_party/src/core/lv_obj_style.c
+      - $third_party/src/core/lv_obj_style_gen.c
+      - $third_party/src/core/lv_obj_tree.c
+      - $third_party/src/core/lv_observer.c
+      - $third_party/src/core/lv_refr.c
+      - $third_party/src/display/lv_display.c
+      - $third_party/src/draw/convert/lv_draw_buf_convert.c
+      - $third_party/src/draw/lv_draw.c
+      - $third_party/src/draw/lv_draw_3d.c
+      - $third_party/src/draw/lv_draw_arc.c
+      - $third_party/src/draw/lv_draw_blur.c
+      - $third_party/src/draw/lv_draw_buf.c
+      - $third_party/src/draw/lv_draw_image.c
+      - $third_party/src/draw/lv_draw_label.c
+      - $third_party/src/draw/lv_draw_line.c
+      - $third_party/src/draw/lv_draw_mask.c
+      - $third_party/src/draw/lv_draw_rect.c
+      - $third_party/src/draw/lv_draw_triangle.c
+      - $third_party/src/draw/lv_draw_utils.c
+      - $third_party/src/draw/lv_draw_vector.c
+      - $third_party/src/draw/sw/blend/lv_draw_sw_blend.c
+      - $third_party/src/draw/sw/blend/lv_draw_sw_blend_to_a8.c
+      - $third_party/src/draw/sw/blend/lv_draw_sw_blend_to_al88.c
+      - $third_party/src/draw/sw/blend/lv_draw_sw_blend_to_argb8888.c
+      - $third_party/src/draw/sw/blend/lv_draw_sw_blend_to_argb8888_premultiplied.c
+      - $third_party/src/draw/sw/blend/lv_draw_sw_blend_to_i1.c
+      - $third_party/src/draw/sw/blend/lv_draw_sw_blend_to_l8.c
+      - $third_party/src/draw/sw/blend/lv_draw_sw_blend_to_rgb565.c
+      - $third_party/src/draw/sw/blend/lv_draw_sw_blend_to_rgb565_swapped.c
+      - $third_party/src/draw/sw/blend/lv_draw_sw_blend_to_rgb888.c
+      - $third_party/src/draw/sw/lv_draw_sw.c
+      - $third_party/src/draw/sw/lv_draw_sw_arc.c
+      - $third_party/src/draw/sw/lv_draw_sw_blur.c
+      - $third_party/src/draw/sw/lv_draw_sw_border.c
+      - $third_party/src/draw/sw/lv_draw_sw_box_shadow.c
+      - $third_party/src/draw/sw/lv_draw_sw_fill.c
+      - $third_party/src/draw/sw/lv_draw_sw_grad.c
+      - $third_party/src/draw/sw/lv_draw_sw_img.c
+      - $third_party/src/draw/sw/lv_draw_sw_letter.c
+      - $third_party/src/draw/sw/lv_draw_sw_line.c
+      - $third_party/src/draw/sw/lv_draw_sw_mask.c
+      - $third_party/src/draw/sw/lv_draw_sw_mask_rect.c
+      - $third_party/src/draw/sw/lv_draw_sw_transform.c
+      - $third_party/src/draw/sw/lv_draw_sw_triangle.c
+      - $third_party/src/draw/sw/lv_draw_sw_vector.c
+      - $third_party/src/font/fmt_txt/lv_font_fmt_txt.c
+      - $third_party/src/font/lv_font.c
+      - $third_party/src/font/lv_font_montserrat_14.c
+      - $third_party/src/fs/lv_fs.c
+      - $third_party/src/image/lv_bin_decoder.c
+      - $third_party/src/image/lv_image_decoder.c
+      - $third_party/src/indev/lv_indev.c
+      - $third_party/src/indev/lv_indev_scroll.c
+      - $third_party/src/layouts/flex/lv_flex.c
+      - $third_party/src/layouts/grid/lv_grid.c
+      - $third_party/src/layouts/lv_layout.c
+      - $third_party/src/lv_init.c
+      - $third_party/src/misc/cache/class/lv_cache_lru_ll.c
+      - $third_party/src/misc/cache/class/lv_cache_lru_rb.c
+      - $third_party/src/misc/cache/class/lv_cache_sc_da.c
+      - $third_party/src/misc/cache/instance/lv_image_cache.c
+      - $third_party/src/misc/cache/instance/lv_image_header_cache.c
+      - $third_party/src/misc/cache/lv_cache.c
+      - $third_party/src/misc/cache/lv_cache_entry.c
+      - $third_party/src/misc/lv_anim.c
+      - $third_party/src/misc/lv_anim_timeline.c
+      - $third_party/src/misc/lv_area.c
+      - $third_party/src/misc/lv_array.c
+      - $third_party/src/misc/lv_async.c
+      - $third_party/src/misc/lv_bidi.c
+      - $third_party/src/misc/lv_bidi_common.c
+      - $third_party/src/misc/lv_circle_buf.c
+      - $third_party/src/misc/lv_color.c
+      - $third_party/src/misc/lv_color_op.c
+      - $third_party/src/misc/lv_event.c
+      - $third_party/src/misc/lv_grad.c
+      - $third_party/src/misc/lv_iter.c
+      - $third_party/src/misc/lv_ll.c
+      - $third_party/src/misc/lv_lru.c
+      - $third_party/src/misc/lv_math.c
+      - $third_party/src/misc/lv_matrix.c
+      - $third_party/src/misc/lv_palette.c
+      - $third_party/src/misc/lv_pending.c
+      - $third_party/src/misc/lv_rb.c
+      - $third_party/src/misc/lv_style.c
+      - $third_party/src/misc/lv_style_gen.c
+      - $third_party/src/misc/lv_templ.c
+      - $third_party/src/misc/lv_text.c
+      - $third_party/src/misc/lv_text_ap.c
+      - $third_party/src/misc/lv_timer.c
+      - $third_party/src/misc/lv_tree.c
+      - $third_party/src/misc/lv_utils.c
+      - $third_party/src/osal/lv_os.c
+      - $third_party/src/osal/lv_os_none.c
+      - $third_party/src/stdlib/builtin/lv_mem_core_builtin.c
+      - $third_party/src/stdlib/builtin/lv_sprintf_builtin.c
+      - $third_party/src/stdlib/builtin/lv_string_builtin.c
+      - $third_party/src/stdlib/builtin/lv_tlsf.c
+      - $third_party/src/stdlib/lv_mem.c
+      - $third_party/src/themes/lv_theme.c
+      - $third_party/src/tick/lv_tick.c
+      - $third_party/src/widgets/arc/lv_arc.c
+      - $third_party/src/widgets/bar/lv_bar.c
+      - $third_party/src/widgets/button/lv_button.c
+      - $third_party/src/widgets/canvas/lv_canvas.c
+      - $third_party/src/widgets/image/lv_image.c
+      - $third_party/src/widgets/label/lv_label.c
+      - $third_party/src/widgets/slider/lv_slider.c
+      - $third_party/src/widgets/switch/lv_switch.c
+    include: *lvgl_include
+    timeout: 180

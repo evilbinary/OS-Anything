@@ -1,0 +1,13 @@
+--- a/src/animate.c
++++ b/src/animate.c
+@@ -4,6 +4,10 @@
+ #include "layer_update.h"
+ 
+ #include <math.h>
++
++#ifndef M_PI
++#define M_PI 3.14159265358979323846
++#endif
+ 
+ // 线性插值函数
+ float lerp(float start, float end, float t) {

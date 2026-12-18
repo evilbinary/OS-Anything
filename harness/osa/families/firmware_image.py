@@ -928,7 +928,14 @@ def build(
         cflags = CFLAGS_X86
     else:
         cflags = CFLAGS
-    user_cflags = cflags + USER_CFLAGS
+    user_base_cflags = [
+        flag for flag in cflags if flag != "-mgeneral-regs-only"
+    ]
+    user_cflags = user_base_cflags + USER_CFLAGS
+    user_gc_cflags = user_base_cflags + [
+        "-ffunction-sections",
+        "-fdata-sections",
+    ]
 
     fingerprint = _build_fingerprint(
         root, family, system, plan, toolchain, implementation_name
@@ -1252,7 +1259,7 @@ def build(
         for lib_source_index, lib_src in enumerate(lib_sources):
             suffix = "" if len(lib_sources) == 1 else f"-{lib_source_index}"
             lib_obj = build_dir / f"libuser-{lib_id}{suffix}.o"
-            command = [clang, *cflags, *info_flags]
+            command = [clang, *user_gc_cflags, *info_flags]
             for include in _unique(lib_includes + user_includes):
                 command += ["-I", str(include)]
             command += ["-c", str(lib_src), "-o", str(lib_obj)]
@@ -1321,7 +1328,7 @@ def build(
         if not crt0_src.is_file():
             return _error(f"user crt0 not found: {crt0_src}")
         crt0_obj = build_dir / "user-crt0.o"
-        command = [clang, *cflags, *info_flags, "-c", str(crt0_src),
+        command = [clang, *user_gc_cflags, *info_flags, "-c", str(crt0_src),
                    "-o", str(crt0_obj)]
         proc = subprocess.run(command, cwd=out_dir, capture_output=True, text=True, env=env)
         log.append("$ " + " ".join(command))
@@ -1349,7 +1356,7 @@ def build(
 
             suffix = "" if len(app_sources) == 1 else f"-{source_index}"
             user_obj = build_dir / f"user-{name}{suffix}.o"
-            command = [clang, *user_cflags, *info_flags]
+            command = [clang, *user_gc_cflags, *USER_CFLAGS, *info_flags]
             for include in app_includes:
                 command += ["-I", str(include)]
             command += ["-c", str(user_src), "-o", str(user_obj)]
@@ -1365,7 +1372,7 @@ def build(
 
         for cfg_index, cfg_source in enumerate(app_generated.get("sources") or []):
             cfg_obj = build_dir / f"user-{name}-config-{cfg_index}.o"
-            command = [clang, *user_cflags, *info_flags]
+            command = [clang, *user_gc_cflags, *USER_CFLAGS, *info_flags]
             for include in app_includes:
                 command += ["-I", str(include)]
             command += ["-c", str(cfg_source), "-o", str(cfg_obj)]
@@ -1387,6 +1394,7 @@ def build(
             user_link = [rust_lld, "-flavor", "gnu"]
         else:
             user_link = [lld]
+        user_link += ["--gc-sections", "--strip-all"]
         if user_ld_path is not None:
             user_link += ["-T", str(user_ld_path)]
         else:
@@ -1427,7 +1435,12 @@ def build(
         _report(progress, 10 + int(80 * index / total_sources),
                 f"编译 {source.name}")
         obj = build_dir / f"{index:02d}-{source.stem}.o"
-        command = [clang, *cflags, *info_flags]
+        source_cflags = cflags
+        if source.suffix.lower() == ".s":
+            source_cflags = [
+                flag for flag in cflags if flag != "-mgeneral-regs-only"
+            ]
+        command = [clang, *source_cflags, *info_flags]
         for include in includes:
             command += ["-I", str(include)]
         command += ["-c", str(source), "-o", str(obj)]

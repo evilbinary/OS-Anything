@@ -62,7 +62,10 @@ typedef struct {
     int used;
     vfs_node_t node;
     int flags;
+    int wbuf_slot; /* 1..OA_VFS_WRITEBUFS, 0 = none */
     long offset;
+    unsigned long wbuf_off;
+    unsigned long wbuf_len;
 } oa_vfs_fd_t;
 
 typedef struct oa_vfs_proc {
@@ -71,6 +74,11 @@ typedef struct oa_vfs_proc {
     char cwd[OA_VFS_PATH_MAX];
     struct oa_vfs_proc *next;
 } oa_vfs_proc_t;
+
+typedef char oa_vfs_proc_size_check[(sizeof(oa_vfs_proc_t) <= 4096) ? 1 : -1];
+
+#define OA_VFS_WRITEBUFS 4
+#define OA_VFS_WRITEBUF_SIZE 4096
 
 typedef struct {
     int used;
@@ -106,6 +114,11 @@ static int g_persist;
 
 static const vfs_node_ops_t g_ramfs_ops;
 static int vfs_persist(void);
+
+static unsigned char g_writebuf[OA_VFS_WRITEBUFS][OA_VFS_WRITEBUF_SIZE]
+    __attribute__((aligned(16)));
+static unsigned char g_writebuf_used[OA_VFS_WRITEBUFS];
+static int g_writebuf_active;
 
 static void *vfs_alloc(unsigned long size, unsigned long align) {
     void *mem = 0;
@@ -822,6 +835,72 @@ static long node_readdir(vfs_node_t *node, unsigned long index,
     return node->ops->readdir(node, index, out);
 }
 
+static int vfs_writebuf_acquire(void) {
+    for (int i = 0; i < OA_VFS_WRITEBUFS; i++) {
+        if (!g_writebuf_used[i]) {
+            g_writebuf_used[i] = 1;
+            g_writebuf_active++;
+            return i + 1;
+        }
+    }
+    return 0;
+}
+
+static void vfs_writebuf_release(oa_vfs_fd_t *file) {
+    if (!file) {
+        return;
+    }
+    int slot = file->wbuf_slot;
+    if (slot > 0 && slot <= OA_VFS_WRITEBUFS &&
+        g_writebuf_used[slot - 1]) {
+        g_writebuf_used[slot - 1] = 0;
+        if (g_writebuf_active > 0) {
+            g_writebuf_active--;
+        }
+    }
+    file->wbuf_slot = 0;
+    file->wbuf_off = 0;
+    file->wbuf_len = 0;
+}
+
+static int vfs_fd_flush(oa_vfs_fd_t *file) {
+    if (!file || file->wbuf_slot <= 0 || file->wbuf_len == 0) {
+        return 0;
+    }
+    int slot = file->wbuf_slot - 1;
+    long n = node_write(&file->node, file->wbuf_off, g_writebuf[slot],
+                        file->wbuf_len);
+    if (n != (long)file->wbuf_len) {
+        return n < 0 ? (int)n : -5;
+    }
+    file->wbuf_len = 0;
+    vfs_cache_invalidate(file->node.fs, file->node.id);
+    return 0;
+}
+
+static int vfs_flush_node(int fs, int id) {
+    if (g_writebuf_active <= 0) {
+        return 0;
+    }
+    int result = 0;
+    for (int b = 0; b < OA_VFS_PID_BUCKETS; b++) {
+        for (oa_vfs_proc_t *p = g_procs[b]; p; p = p->next) {
+            for (int fd = OA_VFS_FD_FIRST; fd < OA_VFS_MAX_FDS; fd++) {
+                oa_vfs_fd_t *file = &p->fds[fd];
+                if (!file->used || file->wbuf_len == 0 ||
+                    file->node.fs != fs || file->node.id != id) {
+                    continue;
+                }
+                int rc = vfs_fd_flush(file);
+                if (rc < 0 && result == 0) {
+                    result = rc;
+                }
+            }
+        }
+    }
+    return result;
+}
+
 static void vfs_root_handle(vfs_node_t *out) {
     memset(out, 0, sizeof(*out));
     if (g_nodes[0]) {
@@ -1123,10 +1202,16 @@ int vfs_open(int pid, const char *path, int flags) {
         if (access != OA_VFS_O_RDONLY) {
             return -21;
         }
-    } else if ((flags & OA_VFS_O_TRUNC) && access != OA_VFS_O_RDONLY) {
-        rc = node_truncate(&node, 0);
-        if (rc < 0) {
-            return rc;
+    } else {
+        int frc = vfs_flush_node(node.fs, node.id);
+        if (frc < 0) {
+            return frc;
+        }
+        if ((flags & OA_VFS_O_TRUNC) && access != OA_VFS_O_RDONLY) {
+            rc = node_truncate(&node, 0);
+            if (rc < 0) {
+                return rc;
+            }
         }
     }
 
@@ -1139,6 +1224,9 @@ int vfs_open(int pid, const char *path, int flags) {
             VFS_FDS(pid)[fd].used = 1;
             VFS_FDS(pid)[fd].node = node;
             VFS_FDS(pid)[fd].flags = flags;
+            VFS_FDS(pid)[fd].wbuf_slot = 0;
+            VFS_FDS(pid)[fd].wbuf_off = 0;
+            VFS_FDS(pid)[fd].wbuf_len = 0;
             VFS_FDS(pid)[fd].offset =
                 (flags & OA_VFS_O_APPEND) ? (long)st.size : 0;
             return fd;
@@ -1167,6 +1255,10 @@ long vfs_read(int pid, int fd, void *buf, unsigned long len) {
     }
     if (file->offset < 0) {
         return -22;
+    }
+    int frc = vfs_flush_node(file->node.fs, file->node.id);
+    if (frc < 0) {
+        return frc;
     }
     long n = node_read(&file->node, (unsigned long)file->offset, buf, len);
     if (n > 0) {
@@ -1201,14 +1293,75 @@ static long vfs_write_impl(int pid, int fd, const void *buf,
     if (node_stat(&file->node, &st) < 0) {
         return -5;
     }
-    unsigned long offset = (file->flags & OA_VFS_O_APPEND)
-                               ? st.size
-                               : (unsigned long)file->offset;
-    long n = node_write(&file->node, offset, buf, len);
-    if (n > 0) {
-        file->offset = (long)(offset + (unsigned long)n);
+    unsigned long size = st.size;
+    if (file->wbuf_slot > 0 && file->wbuf_len > 0 &&
+        file->wbuf_off + file->wbuf_len > size) {
+        size = file->wbuf_off + file->wbuf_len;
     }
-    return n;
+    unsigned long offset = (file->flags & OA_VFS_O_APPEND)
+                               ? size
+                               : (unsigned long)file->offset;
+    if (file->wbuf_slot <= 0) {
+        file->wbuf_slot = vfs_writebuf_acquire();
+    }
+    if (file->wbuf_slot <= 0) {
+        long n = node_write(&file->node, offset, buf, len);
+        if (n > 0) {
+            file->offset = (long)(offset + (unsigned long)n);
+        }
+        return n;
+    }
+    unsigned char *wb = g_writebuf[file->wbuf_slot - 1];
+    const unsigned char *src = (const unsigned char *)buf;
+    unsigned long remaining = len;
+    unsigned long total = 0;
+    while (remaining > 0) {
+        if (file->wbuf_len > 0 &&
+            (offset < file->wbuf_off ||
+             offset > file->wbuf_off + file->wbuf_len)) {
+            int rc = vfs_fd_flush(file);
+            if (rc < 0) {
+                return total > 0 ? (long)total : rc;
+            }
+        }
+        if (file->wbuf_len == 0) {
+            file->wbuf_off = offset;
+        }
+        if (offset < file->wbuf_off) {
+            int rc = vfs_fd_flush(file);
+            if (rc < 0) {
+                return total > 0 ? (long)total : rc;
+            }
+            file->wbuf_off = offset;
+        }
+        unsigned long rel = offset - file->wbuf_off;
+        if (rel >= OA_VFS_WRITEBUF_SIZE || rel > file->wbuf_len) {
+            int rc = vfs_fd_flush(file);
+            if (rc < 0) {
+                return total > 0 ? (long)total : rc;
+            }
+            file->wbuf_off = offset;
+            rel = 0;
+        }
+        unsigned long space = OA_VFS_WRITEBUF_SIZE - rel;
+        unsigned long take = remaining < space ? remaining : space;
+        memcpy(wb + rel, src, take);
+        if (rel + take > file->wbuf_len) {
+            file->wbuf_len = rel + take;
+        }
+        offset += take;
+        src += take;
+        remaining -= take;
+        total += take;
+        if (file->wbuf_len >= OA_VFS_WRITEBUF_SIZE) {
+            int rc = vfs_fd_flush(file);
+            if (rc < 0) {
+                return total > 0 ? (long)total : rc;
+            }
+        }
+    }
+    file->offset = (long)offset;
+    return (long)total;
 }
 
 long vfs_write(int pid, int fd, const void *buf, unsigned long len) {
@@ -1238,6 +1391,9 @@ unsigned long vfs_cache_get(int pid, int fd, unsigned long offset) {
         return 0;
     }
     oa_vfs_fd_t *file = &VFS_FDS(pid)[fd];
+    if (vfs_flush_node(file->node.fs, file->node.id) < 0) {
+        return 0;
+    }
     unsigned long page_index = offset / 4096UL;
     for (int i = 0; i < OA_VFS_CACHE_PAGES; i++) {
         if (g_cache[i].used && g_cache[i].fs == file->node.fs &&
@@ -1309,6 +1465,10 @@ long vfs_seek(int pid, int fd, long offset, int whence) {
         return -9;
     }
     oa_vfs_fd_t *file = &VFS_FDS(pid)[fd];
+    int frc = vfs_flush_node(file->node.fs, file->node.id);
+    if (frc < 0) {
+        return frc;
+    }
     oa_vfs_stat_t st;
     if (node_stat(&file->node, &st) < 0) {
         return -5;
@@ -1355,11 +1515,14 @@ int vfs_close(int pid, int fd) {
         !VFS_FDS(pid)[fd].used) {
         return -9;
     }
+    int frc = vfs_fd_flush(&VFS_FDS(pid)[fd]);
+    vfs_writebuf_release(&VFS_FDS(pid)[fd]);
     VFS_FDS(pid)[fd].used = 0;
     memset(&VFS_FDS(pid)[fd].node, 0, sizeof(VFS_FDS(pid)[fd].node));
     VFS_FDS(pid)[fd].node.id = -1;
+    VFS_FDS(pid)[fd].flags = 0;
     VFS_FDS(pid)[fd].offset = 0;
-    return 0;
+    return frc < 0 ? frc : 0;
 }
 
 int vfs_dup(int src_pid, int dst_pid, int fd) {
@@ -1368,9 +1531,21 @@ int vfs_dup(int src_pid, int dst_pid, int fd) {
         !VFS_FDS(src_pid)[fd].used) {
         return -9;
     }
+    int frc = vfs_fd_flush(&VFS_FDS(src_pid)[fd]);
+    if (frc < 0) {
+        return frc;
+    }
     for (int dst = OA_VFS_FD_FIRST; dst < OA_VFS_MAX_FDS; dst++) {
         if (!VFS_FDS(dst_pid)[dst].used) {
-            VFS_FDS(dst_pid)[dst] = VFS_FDS(src_pid)[fd];
+            oa_vfs_fd_t *out = &VFS_FDS(dst_pid)[dst];
+            oa_vfs_fd_t *in = &VFS_FDS(src_pid)[fd];
+            out->used = 1;
+            out->node = in->node;
+            out->flags = in->flags;
+            out->wbuf_slot = 0;
+            out->wbuf_off = 0;
+            out->wbuf_len = 0;
+            out->offset = in->offset;
             return dst;
         }
     }
@@ -1389,7 +1564,19 @@ int vfs_dup2(int pid, int src, int dst) {
     if (VFS_FDS(pid)[dst].used) {
         vfs_close(pid, dst);
     }
-    VFS_FDS(pid)[dst] = VFS_FDS(pid)[src];
+    int frc = vfs_fd_flush(&VFS_FDS(pid)[src]);
+    if (frc < 0) {
+        return frc;
+    }
+    oa_vfs_fd_t *out = &VFS_FDS(pid)[dst];
+    oa_vfs_fd_t *in = &VFS_FDS(pid)[src];
+    out->used = 1;
+    out->node = in->node;
+    out->flags = in->flags;
+    out->wbuf_slot = 0;
+    out->wbuf_off = 0;
+    out->wbuf_len = 0;
+    out->offset = in->offset;
     return dst;
 }
 
@@ -1413,9 +1600,14 @@ int vfs_process_cleanup(int pid) {
         return -22;
     }
     for (int fd = OA_VFS_FD_FIRST; fd < OA_VFS_MAX_FDS; fd++) {
+        if (VFS_FDS(pid)[fd].used) {
+            (void)vfs_fd_flush(&VFS_FDS(pid)[fd]);
+            vfs_writebuf_release(&VFS_FDS(pid)[fd]);
+        }
         VFS_FDS(pid)[fd].used = 0;
         memset(&VFS_FDS(pid)[fd].node, 0, sizeof(VFS_FDS(pid)[fd].node));
         VFS_FDS(pid)[fd].node.id = -1;
+        VFS_FDS(pid)[fd].flags = 0;
         VFS_FDS(pid)[fd].offset = 0;
     }
     VFS_CWD(pid)[0] = '/';
@@ -1562,6 +1754,10 @@ int vfs_stat(int pid, const char *path, oa_vfs_stat_t *out) {
     if (rc < 0) {
         return rc;
     }
+    int frc = vfs_flush_node(node.fs, node.id);
+    if (frc < 0) {
+        return frc;
+    }
     return node_stat(&node, out);
 }
 
@@ -1570,7 +1766,12 @@ int vfs_fstat(int pid, int fd, oa_vfs_stat_t *out) {
         !VFS_FDS(pid)[fd].used || !out) {
         return -9;
     }
-    return node_stat(&VFS_FDS(pid)[fd].node, out);
+    oa_vfs_fd_t *file = &VFS_FDS(pid)[fd];
+    int frc = vfs_flush_node(file->node.fs, file->node.id);
+    if (frc < 0) {
+        return frc;
+    }
+    return node_stat(&file->node, out);
 }
 
 int vfs_chdir(int pid, const char *path) {

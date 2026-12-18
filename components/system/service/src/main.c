@@ -149,13 +149,11 @@ static int mk_authorize_hook(void *ctx, int consumer,
     if (task_name(consumer, name, sizeof(name)) != 0) {
         return -1;
     }
-    if ((name_eq(name, "vfs") || name_eq(name, "blk-test")) &&
-        starts_with(interface_id, "block")) {
-        return 0;
+    if (starts_with(interface_id, "block")) {
+        return (name_eq(name, "vfs") || name_eq(name, "blk-test") ||
+                name_eq(name, "shell") || name_eq(name, "init")) ? 0 : -1;
     }
-    return (name_eq(name, "shell") || name_eq(name, "init") ||
-            name_eq(name, "leak") || name_eq(name, "rofs") ||
-            name_eq(name, "dev") || name_eq(name, "svctest")) ? 0 : -1;
+    return 0;
 }
 
 int main(void) {

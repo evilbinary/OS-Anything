@@ -268,6 +268,9 @@ void oa_make_path(char *out, unsigned long size, const char *name);
     kernel-posix 由 `SYS_TICKS` 换算）。
   - `net.v1`：IPC backend 走 net 服务/direct ops；syscall/direct backend
     当前提供 `-ENOSYS` 占位，便于组件统一链接。
+  - `display.v1`：IPC backend 走 display 服务；syscall/direct backend
+    提供返回 `-ENOSYS` 的 `display_*` 占位，第三方 UI 库（LVGL/YUI）
+    可据此回退到应用提供的内存帧缓冲，在无显示设备的 QEMU 中也能运行和截图。
 
 ### 4.2 服务 API：`libuser_service.h`
 

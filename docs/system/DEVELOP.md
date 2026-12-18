@@ -275,6 +275,14 @@ printf；`port/arch/syscall_arch.h` 把 `__syscallN` 转到
 `port/musl_port.c` 的 libuser `oa_*` 适配层，因此同一套 musl 对象可用于
 microkernel、kernel-posix（syscall backend）与 direct backend。
 
+`components/thirdparty/lvgl/` 与 `components/thirdparty/yui/` 是第三方 UI
+组件移植示例：前者下载 LVGL 9.6.1 并基于 `oa_clock_ms()` 刷新 tick、通过
+`display.v1` 或内存帧缓冲显示；后者从 `evilbinary/yui` 的 `main` 分支归档
+拉取源码并打两个小补丁，通过自有 backend 适配 `display.v1`/内存帧缓冲。
+两者都提供截图接口（LVGL 为无 zlib 依赖的 PNG，YUI 为 PPM），并在
+`components/user/lvgl-test`、`components/user/yui-test` 中通过 libuser 在
+QEMU 验证；无显示 backend 的 `display_*` 接口返回 `-ENOSYS`，便于统一链接。
+
 ---
 
 ## 4. 开发 service 组件
@@ -689,6 +697,9 @@ verify:
     cat /hello.txt
     ls /ext2
     cat /ext2/hello.txt
+  artifacts:
+    - path: /ext2/lvgl-ui.png
+      output: lvgl-preview.png
   expect:
     - "[shell] ls /"
     - "hello.txt"
@@ -697,6 +708,10 @@ verify:
 
 - `input` 会按行发送给 QEMU 串口。
 - `expect` 是输出中必须出现的片段；顺序也参与匹配。
+- `artifacts` 在无头 QEMU（`display: none`）验证结束后，从 `run_config.disks`
+  的 ext2 分区读取 guest 文件并导出到 image 产物目录（可用可选的 `disk`
+  指定磁盘 id）；适合自动导出 guest 自己写入的截图/报告，不依赖 QEMU
+  窗口或 monitor `screendump`。导出失败会使 verify 失败。
 - 验证脚本会把串口输出写入 `verify-image.log`，失败时先看这个文件。
 
 ### 5.6 构建和验证

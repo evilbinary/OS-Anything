@@ -1,0 +1,32 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-18
+
+apiVersion: osa/v0
+kind: Component
+id: lvgl-test
+role: app
+version: 0.1.0
+status: experimental
+description: "LVGL 9.6.1 端口验证程序：通过 libuser 创建 LVGL 显示与控件，渲染 demo 界面，校验像素并把 PNG 截图写入 /ext2/lvgl-ui.png。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/main.c
+    description: AArch64 EL0 LVGL demo render + PNG screenshot app

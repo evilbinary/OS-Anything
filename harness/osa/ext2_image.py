@@ -521,3 +521,129 @@ def format_disk(path: Path, base_lba: int = BASE_LBA) -> None:
             handle.write(chunk.ljust(BLOCK_SIZE, b"\0"))
         handle.seek((base_lba + BIG_INDIRECT * (BLOCK_SIZE // SECTOR)) * SECTOR)
         handle.write(indirect)
+
+
+def read_file(path: Path, name: str, base_lba: int = BASE_LBA) -> bytes:
+    """Read a file from an ext2 filesystem image at base_lba.
+
+    Accepts guest mount paths such as "/ext2/lvgl-ui.png" (the ext2 partition
+    root corresponds to the guest "/ext2" mount) or plain relative names.
+    """
+    path = Path(path)
+    parts = [p for p in str(name).replace("\\", "/").split("/") if p and p != "."]
+    if parts and parts[0] == "ext2":
+        parts = parts[1:]
+    if not parts or ".." in parts:
+        raise RuntimeError(f"invalid ext2 path: {name!r}")
+    base_off = int(base_lba) * SECTOR
+    with path.open("rb") as handle:
+        superblock = _read_at(handle, base_off + 1024, 1024)
+        if struct.unpack_from("<H", superblock, 56)[0] != 0xEF53:
+            raise RuntimeError("ext2 superblock missing")
+        inodes_count = struct.unpack_from("<I", superblock, 0)[0]
+        first_data_block = struct.unpack_from("<I", superblock, 20)[0]
+        block_size = 1024 << struct.unpack_from("<I", superblock, 24)[0]
+        inodes_per_group = struct.unpack_from("<I", superblock, 40)[0] or inodes_count
+        inode_size = struct.unpack_from("<H", superblock, 88)[0] or INODE_SIZE
+        if block_size <= 0 or inode_size < INODE_SIZE:
+            raise RuntimeError("ext2 invalid geometry")
+
+        def block_offset(block: int) -> int:
+            return base_off + block * block_size
+
+        def read_block(block: int) -> bytes:
+            if block <= 0:
+                return b""
+            return _read_at(handle, block_offset(block), block_size)
+
+        def read_inode(ino: int) -> bytes:
+            if ino <= 0 or ino > inodes_count:
+                raise RuntimeError(f"ext2 invalid inode: {ino}")
+            group = (ino - 1) // inodes_per_group
+            index = (ino - 1) % inodes_per_group
+            gd_block = first_data_block + 1 + group
+            gd = _read_at(handle, block_offset(gd_block), block_size)
+            inode_table = struct.unpack_from("<I", gd, 8)[0]
+            offset = block_offset(inode_table) + index * inode_size
+            return _read_at(handle, offset, inode_size)
+
+        def inode_size_bytes(inode: bytes) -> int:
+            return struct.unpack_from("<I", inode, 4)[0]
+
+        def inode_block_pointers(inode: bytes) -> list[int]:
+            return [struct.unpack_from("<I", inode, 40 + i * 4)[0] for i in range(15)]
+
+        def read_inode_data(inode: bytes) -> bytes:
+            size = inode_size_bytes(inode)
+            if size == 0:
+                return b""
+            ptrs = inode_block_pointers(inode)
+            ppb = block_size // 4
+            blocks: list[int] = []
+            for i in range(12):
+                blocks.append(ptrs[i] if i < 12 else 0)
+            if ptrs[12]:
+                data = read_block(ptrs[12])
+                for i in range(ppb):
+                    blocks.append(struct.unpack_from("<I", data, i * 4)[0])
+            if ptrs[13]:
+                outer = read_block(ptrs[13])
+                for i in range(ppb):
+                    inner_ptr = struct.unpack_from("<I", outer, i * 4)[0]
+                    if not inner_ptr:
+                        continue
+                    inner = read_block(inner_ptr)
+                    for j in range(ppb):
+                        blocks.append(struct.unpack_from("<I", inner, j * 4)[0])
+            if ptrs[14]:
+                outer = read_block(ptrs[14])
+                for i in range(ppb):
+                    mid_ptr = struct.unpack_from("<I", outer, i * 4)[0]
+                    if not mid_ptr:
+                        continue
+                    mid = read_block(mid_ptr)
+                    for j in range(ppb):
+                        inner_ptr = struct.unpack_from("<I", mid, j * 4)[0]
+                        if not inner_ptr:
+                            continue
+                        inner = read_block(inner_ptr)
+                        for k in range(ppb):
+                            blocks.append(struct.unpack_from("<I", inner, k * 4)[0])
+            out = bytearray()
+            remaining = size
+            for block in blocks:
+                if remaining <= 0:
+                    break
+                if block <= 0:
+                    chunk = bytes(block_size)
+                else:
+                    chunk = read_block(block)
+                take = min(remaining, len(chunk))
+                out.extend(chunk[:take])
+                remaining -= take
+            if remaining > 0:
+                raise RuntimeError("ext2 file data truncated")
+            return bytes(out)
+
+        def dir_lookup(dir_inode: bytes, target: str) -> int:
+            data = read_inode_data(dir_inode)
+            offset = 0
+            target_bytes = target.encode("utf-8")
+            while offset + 8 <= len(data):
+                ino = struct.unpack_from("<I", data, offset)[0]
+                rec_len = struct.unpack_from("<H", data, offset + 4)[0]
+                name_len = data[offset + 6]
+                if rec_len < 8:
+                    break
+                if ino != 0 and data[offset + 8:offset + 8 + name_len] == target_bytes:
+                    return ino
+                offset += rec_len
+            return 0
+
+        inode = read_inode(ROOT_INODE)
+        for component in parts:
+            child = dir_lookup(inode, component)
+            if child == 0:
+                raise FileNotFoundError(f"ext2 file not found: /{'/'.join(parts)}")
+            inode = read_inode(child)
+        return read_inode_data(inode)

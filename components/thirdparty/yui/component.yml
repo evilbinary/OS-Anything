@@ -1,0 +1,116 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-18
+
+apiVersion: osa/v0
+kind: Component
+id: yui
+role: runtime
+version: 0.1.0
+status: experimental
+description: "第三方 evilbinary/yui（main 分支最新源码 4d1a33ed）声明式 JSON UI 引擎 EL0 移植（通过 libuser/display.v1 适配 microkernel/baremetal）：解析 JSON Layer 树，提供 View/Label/Button/Progress 组件、布局、文本与点击事件，内置 3x5 点阵字体渲染和 PPM 截图。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: LGPL-2.1
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+preview: preview.png
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+third_party:
+  urls:
+    - url: https://github.com/evilbinary/yui/archive/refs/heads/main.tar.gz
+      sha256: 6422cccc0a9aa6c2fca0a5669ae40e14b6482d99c9034ebb85769213be1def1b
+  strip: 1
+  patches:
+    - port/patches/0001-osa-embedded-backend.patch
+    - port/patches/0002-osa-define-m-pi.patch
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: port/yui_port.c
+    sources: &yui_sources
+
+      - port/backend_os.c
+      - port/yui_builtin.c
+      - port/yui_font3x5.c
+      - port/yui_compat.c
+      - $third_party/lib/cjson/cJSON.c
+      - $third_party/src/animate.c
+      - $third_party/src/component_registry.c
+      - $third_party/src/event.c
+      - $third_party/src/focus.c
+      - $third_party/src/layer.c
+      - $third_party/src/layer_lifecycle.c
+      - $third_party/src/layer_properties.c
+      - $third_party/src/layer_update.c
+      - $third_party/src/layout.c
+      - $third_party/src/log.c
+      - $third_party/src/popup_manager.c
+      - $third_party/src/render.c
+      - $third_party/src/theme.c
+      - $third_party/src/theme_manager.c
+      - $third_party/src/util.c
+      - $third_party/src/input/state.c
+      - $third_party/src/perf/perf.c
+      - $third_party/src/components/label_component.c
+      - $third_party/src/components/button_component.c
+      - $third_party/src/components/progress_component.c
+    include: &yui_include
+
+      - port
+      - ../../runtime/libuser/include
+      - ../../common/include
+      - $third_party/src
+      - $third_party/src/components
+      - $third_party/src/input
+      - $third_party/src/perf
+      - $third_party/lib/cjson
+    description: evilbinary/yui main@4d1a33ed JSON UI runtime + OS-Anything libuser backend
+    user:
+      source: port/yui_port.c
+      sources: *yui_sources
+      include: *yui_include
+
+tests:
+  - id: yui-render-unit
+    source: tests/test_yui.c
+    sources:
+
+      - port/yui_port.c
+      - port/backend_os.c
+      - port/yui_builtin.c
+      - port/yui_font3x5.c
+      - $third_party/lib/cjson/cJSON.c
+      - $third_party/src/animate.c
+      - $third_party/src/component_registry.c
+      - $third_party/src/event.c
+      - $third_party/src/focus.c
+      - $third_party/src/layer.c
+      - $third_party/src/layer_lifecycle.c
+      - $third_party/src/layer_properties.c
+      - $third_party/src/layer_update.c
+      - $third_party/src/layout.c
+      - $third_party/src/log.c
+      - $third_party/src/popup_manager.c
+      - $third_party/src/render.c
+      - $third_party/src/theme.c
+      - $third_party/src/theme_manager.c
+      - $third_party/src/util.c
+      - $third_party/src/input/state.c
+      - $third_party/src/perf/perf.c
+      - $third_party/src/components/label_component.c
+      - $third_party/src/components/button_component.c
+      - $third_party/src/components/progress_component.c
+    include: *yui_include
+    timeout: 60

@@ -10,7 +10,7 @@
 #include "libuser.h"
 
 #define SHELL_BIN_DEFAULT "/bin"
-#define SHELL_EXEC_MAX (256UL * 1024UL)
+#define SHELL_EXEC_MAX (512UL * 1024UL)
 #define SHELL_LINE_MAX 96
 
 static unsigned char g_exec_buf[SHELL_EXEC_MAX] __attribute__((aligned(16)));

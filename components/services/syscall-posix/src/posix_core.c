@@ -67,9 +67,9 @@ void *memcpy(void *dst, const void *src, unsigned long n);
 #define OA_USER_STACK_LO 0x48200000UL
 #define OA_USER_STACK_HI 0x48400000UL
 #define OA_USER_STACK_TOP OA_USER_STACK_HI
-#define OA_SIGNAL_FRAME_WORDS 34UL
+#define OA_SIGNAL_FRAME_WORDS 100UL /* matches arm64 OA_EXCEPTION_FRAME_SIZE (800) */
 
-#define OA_EXEC_BUF_SIZE (256UL * 1024UL)
+#define OA_EXEC_BUF_SIZE (512UL * 1024UL)
 #define OA_ARG_MAX 8
 #define OA_ARG_LEN 96
 #define OA_SCHED_PIDS 64
