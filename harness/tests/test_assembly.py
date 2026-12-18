@@ -179,67 +179,123 @@ class AssemblyTest(unittest.TestCase):
         self.assertTrue(raw["instances"]["vfs"]["config"]["embed"])
 
     def test_explicit_direct_and_kernel_and_ipc_binding(self) -> None:
+        # A temporary provider/consumer pair exercises all three binding
+        # derivations without relying on any one real component's domain policy.
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: shutil.rmtree(tmp, ignore_errors=True))
+        shutil.copytree(ROOT / "contracts", tmp / "contracts")
+        drivers = tmp / "system" / "shared" / "drivers"
+        drivers.mkdir(parents=True)
+        shutil.copyfile(
+            ROOT / "system" / "shared" / "drivers" / "serial.v1.yml",
+            drivers / "serial.v1.yml",
+        )
+        for name, role, provides, requires in (
+            ("fake-serial", "driver", ["serial.v1"], []),
+            ("fake-console", "app", [], ["serial.v1"]),
+        ):
+            comp = tmp / "components" / name
+            (comp / "src").mkdir(parents=True)
+            (comp / "src" / f"{name}.c").write_text("", encoding="utf-8")
+            (comp / "component.yml").write_text(
+                "apiVersion: osa/v0\n"
+                "kind: Component\n"
+                f"id: {name}\n"
+                f"role: {role}\n"
+                "version: 0.1.0\n"
+                "description: test component\n"
+                "author: test\n"
+                "license: Apache-2.0\n"
+                "language: c\n"
+                "targets: [qemu]\n"
+                "toolchains: [aarch64-none-elf]\n"
+                "architectures: [arm64]\n"
+                f"provides: {provides}\n"
+                f"requires: {requires}\n"
+                "compatibility:\n"
+                "  families: microkernel\n"
+                "  domain: [kernel, process]\n"
+                "implementations:\n"
+                "  default:\n"
+                f"    source: src/{name}.c\n",
+                encoding="utf-8",
+            )
+        family = spec.load_family(ROOT, "microkernel")
+        toolchain = spec.load_toolchain(ROOT, "aarch64-none-elf")
+
+        def resolve(system: dict) -> dict:
+            return assembly.resolve(
+                tmp,
+                system,
+                family,
+                toolchain=toolchain,
+                toolchain_id="aarch64-none-elf",
+                target="qemu",
+            )
+
         kernel_system = _explicit_system(
             {
-                "kernel": {"kind": "kernel", "entry": "uart-pl011"},
-                "console": {"kind": "process", "entry": "console"},
+                "kernel": {"kind": "kernel", "entry": "fake-serial"},
+                "console": {"kind": "process", "entry": "fake-console"},
             },
             {
-                "uart": {
-                    "component": "uart-pl011@0.1.0",
+                "serial": {
+                    "component": "fake-serial@0.1.0",
                     "domain": "kernel",
+                    "interfaces": ["serial.v1"],
                 },
                 "console": {
-                    "component": "console@0.1.0",
+                    "component": "fake-console@0.1.0",
                     "domain": "console",
                 },
             },
         )
-        plan = self._resolve_microkernel(kernel_system)
+        plan = resolve(kernel_system)
         link = next(item for item in plan["links"] if item["consumer"] == "console")
         self.assertEqual(link["binding"], "kernel")
 
         direct_system = _explicit_system(
             {
-                "console": {"kind": "process", "entry": "console"},
+                "console": {"kind": "process", "entry": "fake-console"},
             },
             {
-                "uart": {
-                    "component": "uart-pl011@0.1.0",
+                "serial": {
+                    "component": "fake-serial@0.1.0",
                     "domain": "console",
+                    "interfaces": ["serial.v1"],
                 },
                 "console": {
-                    "component": "console@0.1.0",
+                    "component": "fake-console@0.1.0",
                     "domain": "console",
                 },
             },
         )
-        plan = self._resolve_microkernel(direct_system)
+        plan = resolve(direct_system)
         link = next(item for item in plan["links"] if item["consumer"] == "console")
         self.assertEqual(link["binding"], "direct")
 
         ipc_system = _explicit_system(
             {
-                "console": {"kind": "process", "entry": "console"},
-                "uart": {"kind": "process", "entry": "uart"},
+                "console": {"kind": "process", "entry": "fake-console"},
+                "serial": {"kind": "process", "entry": "fake-serial"},
             },
             {
-                "uart": {
-                    "component": "uart-pl011@0.1.0",
-                    "domain": "uart",
+                "serial": {
+                    "component": "fake-serial@0.1.0",
+                    "domain": "serial",
                     "interfaces": ["serial.v1"],
                 },
                 "console": {
-                    "component": "console@0.1.0",
+                    "component": "fake-console@0.1.0",
                     "domain": "console",
                 },
             },
         )
-        plan = self._resolve_microkernel(ipc_system)
+        plan = resolve(ipc_system)
         link = next(item for item in plan["links"] if item["consumer"] == "console")
         self.assertEqual(link["binding"], "ipc")
-        self.assertEqual(plan["instances"]["uart"]["endpoint"], 8)
-        self.assertEqual(plan["instances"]["uart"]["device_id"], 0)
+        self.assertEqual(plan["instances"]["serial"]["endpoint"], 8)
+        self.assertEqual(plan["instances"]["serial"]["device_id"], 0)
 
     def test_multiple_explicit_links_for_same_interface(self) -> None:
         result = compose.compose(

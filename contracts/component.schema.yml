@@ -100,6 +100,31 @@ properties:
     type: array
     items:
       enum: [x86, x86_64, arm, arm64, riscv64]
+  compatibility:
+    type: object
+    additionalProperties: false
+    description: 组件适用范围；families 与 domain 均支持单个值或值列表。
+    properties:
+      families:
+        description: 适用的 OS family id，单个或列表；"*" 表示通用，"re:<pattern>" 表示正则。
+        oneOf:
+          - type: string
+            pattern: '^(\*|[a-z][a-z0-9-]*|re:.+)$'
+          - type: array
+            minItems: 1
+            items:
+              type: string
+              pattern: '^(\*|[a-z][a-z0-9-]*|re:.+)$'
+      domain:
+        description: 适用的 assembly domain 类型，单个或列表；"*" 表示通用，"re:<pattern>" 表示正则。
+        oneOf:
+          - type: string
+            pattern: '^(kernel|process|host|remote|\*|re:.+)$'
+          - type: array
+            minItems: 1
+            items:
+              type: string
+              pattern: '^(kernel|process|host|remote|\*|re:.+)$'
   entry:
     enum: [pe-coff, elf, fit, sbi, mbr]
   topologies:

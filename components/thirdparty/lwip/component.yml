@@ -31,6 +31,10 @@ third_party:
       sha256: 7b622662dba2383d71f874f2e494b54ae948531559c17acbe75797966d646878
   strip: 1
 
+compatibility:
+  families: microkernel
+  domain: process
+
 implementations:
   default:
     source: port/lwip_port.c

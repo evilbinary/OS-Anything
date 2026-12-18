@@ -42,6 +42,10 @@ requires:
 
 architectures: [arm64]
 
+compatibility:
+  families: microkernel
+  domain: kernel
+
 implementations:
   default:
     source: src/kernel.c

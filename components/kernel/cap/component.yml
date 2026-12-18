@@ -30,6 +30,10 @@ tests:
 
 architectures: [x86_64, x86, arm64, riscv64, arm]
 
+compatibility:
+  families: [baremetal, microkernel]
+  domain: kernel
+
 implementations:
   default:
     source: src/cap.c

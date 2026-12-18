@@ -31,6 +31,10 @@ resources:
   irq: 0
   dma: false
 
+compatibility:
+  families: baremetal
+  domain: kernel
+
 implementations:
   default:
     source: src/sdhci_rk3568.c

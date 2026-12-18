@@ -22,6 +22,10 @@ requires: [serial.v1, block.v1]
 
 architectures: [arm64]
 
+compatibility:
+  families: baremetal
+  domain: kernel
+
 implementations:
   default:
     source: src/board_rk3568.c

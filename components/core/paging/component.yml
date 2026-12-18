@@ -29,6 +29,10 @@ tests:
       - include
     timeout: 30
 
+compatibility:
+  families: [microkernel, sim, unikernel]
+  domain: [kernel, host]
+
 implementations:
   baseline:
     source: src/vm.c

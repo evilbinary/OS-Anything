@@ -21,6 +21,10 @@ requires: [syscall.v1, process.v1, aspace.v1, pmm.v1, serial.v1, cpu.v1, timer.v
 
 architectures: [arm64]
 
+compatibility:
+  families: baremetal
+  domain: kernel
+
 implementations:
   default:
     source: src/posix_core.c

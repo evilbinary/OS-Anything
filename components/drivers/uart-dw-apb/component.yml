@@ -31,6 +31,10 @@ resources:
 
 architectures: [arm64]
 
+compatibility:
+  families: baremetal
+  domain: kernel
+
 implementations:
   default:
     source: src/uart_dw_apb.c

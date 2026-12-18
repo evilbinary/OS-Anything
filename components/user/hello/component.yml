@@ -21,6 +21,10 @@ requires: []
 
 architectures: [arm64]
 
+compatibility:
+  families: microkernel
+  domain: process
+
 implementations:
   default:
     source: src/main.c

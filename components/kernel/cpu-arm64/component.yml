@@ -21,6 +21,10 @@ requires: []
 
 architectures: [arm64]
 
+compatibility:
+  families: baremetal
+  domain: kernel
+
 implementations:
   default:
     source: ../cpu/src/arm64/cpu_arm64.c

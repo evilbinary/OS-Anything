@@ -94,6 +94,59 @@ def component_dir(root: Path, component_id: str) -> Path:
     raise RuntimeError(f"component not found: {component_id} (under {base})")
 
 
+def _string_list(value) -> list[str]:
+    if value is None:
+        return []
+    if isinstance(value, str):
+        return [value] if value else []
+    if isinstance(value, (list, tuple)):
+        out: list[str] = []
+        for item in value:
+            text = str(item or "")
+            if text and text not in out:
+                out.append(text)
+        return out
+    return []
+
+
+def normalize_compatibility(doc: dict) -> dict:
+    """Normalize compatibility.families / domain to lists.
+
+    Both fields accept a scalar string or a list in component.yml.
+    """
+    compat = doc.get("compatibility") if isinstance(doc, dict) else None
+    if not isinstance(compat, dict):
+        return {"families": [], "domain": []}
+    return {
+        "families": _string_list(compat.get("families")),
+        "domain": _string_list(compat.get("domain")),
+    }
+
+
+def compatibility_matches(patterns: list[str], value: str) -> bool:
+    """Match a family/domain value against exact, wildcard or re: patterns."""
+    prepared: list[tuple[str, re.Pattern | None]] = []
+    for pattern in patterns or []:
+        text = str(pattern or "")
+        if text == "*" or not text.startswith("re:"):
+            prepared.append((text, None))
+            continue
+        try:
+            prepared.append((text, re.compile(text[3:])))
+        except re.error as exc:
+            raise ValueError(
+                f"invalid compatibility regex {text!r}: {exc}"
+            ) from exc
+    if not prepared:
+        return True
+    for pattern, regex in prepared:
+        if pattern == "*" or pattern == value:
+            return True
+        if regex is not None and regex.search(value):
+            return True
+    return False
+
+
 def load_component(root: Path, component_id: str) -> dict:
     path = component_dir(root, component_id) / "component.yml"
     with path.open("r", encoding="utf-8") as f:

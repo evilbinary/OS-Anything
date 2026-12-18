@@ -21,6 +21,10 @@ requires: [sched.v1, vm.paging.v1, runtime.v1]
 
 architectures: [x86_64]
 
+compatibility:
+  families: unikernel
+  domain: kernel
+
 implementations:
   default:
     source: src/kernel.c

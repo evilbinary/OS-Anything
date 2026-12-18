@@ -33,6 +33,10 @@ tests:
 
 architectures: [arm64]
 
+compatibility:
+  families: microkernel
+  domain: kernel
+
 implementations:
   default:
     source: src/notify.c

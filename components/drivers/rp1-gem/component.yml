@@ -32,6 +32,10 @@ resources:
   irq: 0
   dma: true
 
+compatibility:
+  families: microkernel
+  domain: process
+
 implementations:
   default:
     source: src/rp1_gem.c

@@ -21,6 +21,10 @@ requires: [block-service.v1, runtime.v1]
 
 architectures: [arm64]
 
+compatibility:
+  families: microkernel
+  domain: process
+
 implementations:
   default:
     source: src/main.c

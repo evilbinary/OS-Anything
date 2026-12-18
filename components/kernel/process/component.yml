@@ -21,6 +21,10 @@ requires: [cpu.v1, exception.v1, aspace.v1, pmm.v1]
 
 architectures: [arm64]
 
+compatibility:
+  families: [baremetal, microkernel]
+  domain: kernel
+
 implementations:
   default:
     source: src/process.c

@@ -32,6 +32,10 @@ resources:
   irq: 0
   dma: true
 
+compatibility:
+  families: microkernel
+  domain: kernel
+
 implementations:
   default:
     source: src/rp1.c

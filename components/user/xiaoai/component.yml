@@ -21,6 +21,10 @@ requires: []
 
 architectures: [arm64]
 
+compatibility:
+  families: baremetal
+  domain: process
+
 implementations:
   default:
     source: src/xiaoai.c

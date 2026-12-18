@@ -167,7 +167,35 @@ requires: [mk.syscall.v1] # 我依赖哪些接口
 - 纯库组件可以 `provides: []`，只被其他组件源码链接。
 - 驱动组件通常 `provides: [block.v1]`。
 
-### 3.4 Binding 规范
+### 3.4 适用范围（compatibility）
+
+组件可以用 `compatibility` 声明适用的 OS family 和运行域；
+每个字段都支持单个值或列表，通用写法为 `"*"`（YAML 中星号需加引号），
+`re:<pattern>` 表示按正则匹配，省略字段也表示不限制：
+
+```yaml
+compatibility:
+  families: microkernel                 # 或 [baremetal, microkernel]
+  domain: process                       # 或 [kernel, process]
+
+# 通用（不限 family / domain）
+compatibility:
+  families: "*"
+  domain: "*"
+
+# 正则（re.search 语义）
+compatibility:
+  families: "re:^micro.*$"
+  domain: "re:^(kernel|process)$"
+```
+
+- `families`：`system/families/<id>/family.yml` 的 id。
+- `domain`：`assembly.domains.<name>.kind`，取值
+  `kernel` / `process` / `host` / `remote`。
+- compose 会校验 `platform.arch ∈ architectures`、family 与
+  instance 所在 domain；不匹配时报 `OA_CONFLICT`。
+
+### 3.5 Binding 规范
 
 Interface 标准（例如 `system/shared/drivers/block.v1.yml`）只定义方法/类型/语义，
 与语言和传输无关。实现某接口的组件（如 `virtio-blk`）只遵守该标准，在
@@ -201,7 +229,7 @@ operations: [...]
   （按 `compatibility.languages` 支持 C/C++、Rust）。完整约定见
   [`BINDING.md`](BINDING.md)。
 
-### 3.5 第三方组件与多 URL 下载
+### 3.6 第三方组件与多 URL 下载
 
 组件源码不是本仓库维护的第三方库（如 lwIP）可以在 `component.yml` 中声明
 `third_party`，构建时按顺序尝试多个下载 URL，校验 sha256 后解压到
@@ -271,6 +299,10 @@ provides: [demo.v1]
 requires: [mk.syscall.v1, runtime.v1]
 
 architectures: [arm64]
+
+compatibility:
+  families: microkernel
+  domain: process
 
 implementations:
   default:

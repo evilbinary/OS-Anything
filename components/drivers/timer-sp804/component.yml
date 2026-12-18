@@ -29,6 +29,10 @@ resources:
 
 architectures: [arm]
 
+compatibility:
+  families: baremetal
+  domain: kernel
+
 implementations:
   default:
     source: src/timer_sp804.c

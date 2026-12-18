@@ -20,6 +20,10 @@ toolchains: [native, arm-none-eabi]
 provides: [console.v1]
 requires: []
 
+compatibility:
+  families: baremetal
+  domain: kernel
+
 implementations:
   default:
     source: src/console.c

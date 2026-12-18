@@ -21,6 +21,10 @@ requires: [cpu.v1, serial.v1, mmu.v1, irq-controller.v1]
 
 architectures: [arm64]
 
+compatibility:
+  families: [baremetal, microkernel]
+  domain: kernel
+
 implementations:
   default:
     source: src/smp_arm64.c

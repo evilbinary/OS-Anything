@@ -323,6 +323,7 @@ def describe_package(path: Path, hub_dir: Path | None = None) -> dict | None:
         "target": ",".join(targets),
         "provides": [str(item) for item in doc.get("provides") or []],
         "requires": [str(item) for item in doc.get("requires") or []],
+        "compatibility": spec.normalize_compatibility(doc),
         "component_path": Path(meta["rel"]).parent.as_posix(),
         "component_yml": member_name,
         "size": size,
@@ -346,6 +347,10 @@ def _match_query(item: dict, query: str) -> bool:
     fields.extend(item.get("targets") or [])
     fields.extend(item.get("provides") or [])
     fields.extend(item.get("requires") or [])
+    compatibility = item.get("compatibility") or {}
+    if isinstance(compatibility, dict):
+        fields.extend(compatibility.get("families") or [])
+        fields.extend(compatibility.get("domain") or [])
     return any(needle in str(value).lower() for value in fields if value)
 
 
@@ -480,6 +485,8 @@ def _index_entry(item: dict, check: dict) -> dict:
                 "target": item.get("target") or "",
                 "provides": item.get("provides") or [],
                 "requires": item.get("requires") or [],
+                "compatibility": item.get("compatibility")
+                or {"families": [], "domain": []},
                 "install_command": f"osa install {component}@{version}"
                 if version
                 else f"osa install {component}",
@@ -717,6 +724,10 @@ def _info_text(item: dict) -> str:
             f"targets: {', '.join(item.get('targets') or [])}",
             f"provides: {', '.join(item.get('provides') or [])}",
             f"requires: {', '.join(item.get('requires') or [])}",
+            f"compatibility.families: "
+            f"{', '.join((item.get('compatibility') or {}).get('families') or [])}",
+            f"compatibility.domain: "
+            f"{', '.join((item.get('compatibility') or {}).get('domain') or [])}",
             f"component_path: {item.get('component_path', '')}",
         ])
     checksum_file = Path(str(item.get("path")) + ".sha256")

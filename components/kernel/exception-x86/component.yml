@@ -21,6 +21,10 @@ requires: [cpu.v1]
 
 architectures: [x86]
 
+compatibility:
+  families: baremetal
+  domain: kernel
+
 implementations:
   default:
     source: src/exception_x86.c

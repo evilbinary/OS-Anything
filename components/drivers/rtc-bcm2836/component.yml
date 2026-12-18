@@ -31,6 +31,10 @@ resources:
   irq: 0
   dma: false
 
+compatibility:
+  families: microkernel
+  domain: kernel
+
 implementations:
   default:
     source: src/rtc_bcm2836.c

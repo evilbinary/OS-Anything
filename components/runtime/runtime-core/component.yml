@@ -21,6 +21,10 @@ requires: [iface.v1]
 
 architectures: [x86_64, arm64, riscv64, arm]
 
+compatibility:
+  families: [baremetal, microkernel, unikernel]
+  domain: kernel
+
 implementations:
   default:
     source: src/runtime.c

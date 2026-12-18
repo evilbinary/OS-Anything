@@ -19,7 +19,11 @@ toolchains: [aarch64-none-elf]
 provides: []
 requires: []
 
-architectures: [arm64]
+architectures: [arm64, x86_64]
+
+compatibility:
+  families: [baremetal, unikernel]
+  domain: process
 
 implementations:
   default:

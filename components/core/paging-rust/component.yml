@@ -19,6 +19,10 @@ toolchains: [rust]
 provides: [vm.paging.v1]
 requires: []
 
+compatibility:
+  families: sim
+  domain: host
+
 implementations:
   baseline:
     source: src/vm.rs

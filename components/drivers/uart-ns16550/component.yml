@@ -31,6 +31,10 @@ resources:
 
 architectures: [riscv64, x86_64, x86]
 
+compatibility:
+  families: baremetal
+  domain: kernel
+
 implementations:
   default:
     source: src/uart_ns16550.c

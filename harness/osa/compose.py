@@ -249,6 +249,7 @@ def compose(
             toolchain_id=toolchain_id,
             target=target,
             interface_slots=interface_slots,
+            platform=platform,
         )
     except assembly.AssemblyError as exc:
         return util.fail(

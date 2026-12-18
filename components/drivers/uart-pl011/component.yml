@@ -32,6 +32,10 @@ resources:
 
 architectures: [arm64, arm]
 
+compatibility:
+  families: [baremetal, microkernel]
+  domain: kernel
+
 implementations:
   default:
     source: src/uart_pl011.c

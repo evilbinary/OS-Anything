@@ -34,6 +34,10 @@ resources:
   irq: 0
   dma: false
 
+compatibility:
+  families: microkernel
+  domain: kernel
+
 implementations:
   default:
     source: src/sdhci_bcm2712.c

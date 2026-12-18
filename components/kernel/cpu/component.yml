@@ -21,6 +21,10 @@ requires: []
 
 architectures: [arm64, riscv64, x86_64, x86, arm]
 
+compatibility:
+  families: [baremetal, microkernel]
+  domain: kernel
+
 implementations:
   default:
     description: 按目标架构选择 CPU 原语实现

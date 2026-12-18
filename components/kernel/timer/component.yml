@@ -21,6 +21,10 @@ requires: []
 
 architectures: [x86, x86_64, arm, arm64, riscv64]
 
+compatibility:
+  families: [baremetal, microkernel]
+  domain: kernel
+
 implementations:
   default:
     source: src/timer.c

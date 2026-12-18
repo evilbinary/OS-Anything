@@ -39,6 +39,10 @@ requires:
 
 architectures: [arm64]
 
+compatibility:
+  families: baremetal
+  domain: kernel
+
 implementations:
   default:
     source: src/kernel.c

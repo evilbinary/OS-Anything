@@ -30,6 +30,10 @@ resources:
 
 architectures: [arm64]
 
+compatibility:
+  families: baremetal
+  domain: kernel
+
 implementations:
   default:
     source: src/timer_arm_generic_rk3568.c

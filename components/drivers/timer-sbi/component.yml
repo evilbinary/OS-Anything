@@ -29,6 +29,10 @@ resources:
 
 architectures: [riscv64]
 
+compatibility:
+  families: baremetal
+  domain: kernel
+
 implementations:
   default:
     source: src/timer_sbi.c

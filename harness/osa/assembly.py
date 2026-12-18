@@ -528,6 +528,7 @@ def resolve(
     toolchain_id: str | None = None,
     target: str | None = None,
     interface_slots: set[str] | None = None,
+    platform: dict | None = None,
 ) -> dict:
     root = Path(root)
     component_cache: dict = {}
@@ -568,6 +569,8 @@ def resolve(
         if interface_slots is not None
         else (family.get("interfaces") or {}).values()
     )
+    family_id = str(family.get("id") or "")
+    platform_arch = str((platform or {}).get("arch") or "")
     toolchain_language = (toolchain or {}).get("language")
 
     instances: dict[str, dict] = {}
@@ -615,6 +618,40 @@ def resolve(
                 raise AssemblyError(
                     f"component {component_id} does not support target {target}"
                 )
+
+        architectures = [str(item) for item in component.get("architectures") or []]
+        if platform_arch and architectures and platform_arch not in architectures:
+            raise AssemblyError(
+                f"component {component_id} does not support arch {platform_arch} "
+                f"(supports: {', '.join(architectures)})"
+            )
+
+        compatibility = spec.normalize_compatibility(component)
+        compat_families = compatibility["families"]
+        try:
+            family_match = spec.compatibility_matches(compat_families, family_id)
+        except ValueError as exc:
+            raise AssemblyError(
+                f"component {component_id} compatibility.families: {exc}"
+            ) from exc
+        if compat_families and family_id and not family_match:
+            raise AssemblyError(
+                f"component {component_id} does not support family {family_id} "
+                f"(supports: {', '.join(compat_families)})"
+            )
+        domain_kind = domains[domain_name]["kind"]
+        compat_domains = compatibility["domain"]
+        try:
+            domain_match = spec.compatibility_matches(compat_domains, domain_kind)
+        except ValueError as exc:
+            raise AssemblyError(
+                f"component {component_id} compatibility.domain: {exc}"
+            ) from exc
+        if compat_domains and not domain_match:
+            raise AssemblyError(
+                f"component {component_id} does not support domain {domain_kind} "
+                f"(supports: {', '.join(compat_domains)})"
+            )
 
         provides = [str(item) for item in component.get("provides") or []]
         if instance_raw.get("interfaces") is not None:

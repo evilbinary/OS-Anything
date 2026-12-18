@@ -21,6 +21,10 @@ requires: [cpu.v1]
 
 architectures: [riscv64]
 
+compatibility:
+  families: baremetal
+  domain: kernel
+
 implementations:
   default:
     source: src/exception_riscv64.c

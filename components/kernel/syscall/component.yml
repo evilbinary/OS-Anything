@@ -21,6 +21,10 @@ requires: []
 
 architectures: [arm64]
 
+compatibility:
+  families: [baremetal, microkernel]
+  domain: kernel
+
 implementations:
   default:
     source: src/syscall.c

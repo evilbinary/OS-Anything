@@ -21,6 +21,10 @@ requires: [cpu.v1, serial.v1, exception.v1, irq.v1, irq-controller.v1, pmm.v1, m
 
 architectures: [arm64, arm, riscv64, x86_64, x86]
 
+compatibility:
+  families: baremetal
+  domain: kernel
+
 implementations:
   default:
     source: src/kernel.c

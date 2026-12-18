@@ -30,6 +30,10 @@ resources:
 
 architectures: [arm, arm64]
 
+compatibility:
+  families: baremetal
+  domain: kernel
+
 implementations:
   default:
     source: src/bcm2836_intc.c

@@ -21,6 +21,10 @@ requires: []
 
 architectures: [arm64, x86_64]
 
+compatibility:
+  families: unikernel
+  domain: process
+
 implementations:
   default:
     source: src/main.c

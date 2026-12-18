@@ -33,6 +33,10 @@ resources:
   irq: 0
   dma: true
 
+compatibility:
+  families: [baremetal, microkernel]
+  domain: [kernel, process]
+
 implementations:
   default:
     source: src/virtio-blk.c

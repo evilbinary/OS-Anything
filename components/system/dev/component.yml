@@ -30,6 +30,10 @@ tests:
       - include
     timeout: 30
 
+compatibility:
+  families: microkernel
+  domain: process
+
 implementations:
   default:
     source: src/main.c

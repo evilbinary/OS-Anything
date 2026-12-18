@@ -31,6 +31,10 @@ resources:
 
 architectures: [x86_64, x86]
 
+compatibility:
+  families: baremetal
+  domain: kernel
+
 implementations:
   default:
     source: src/intc_i8259.c
