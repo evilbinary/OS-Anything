@@ -9,7 +9,7 @@ id: board-esp32-c3-watch
 role: platform
 version: 0.1.0
 status: experimental
-description: "ESP32-C3 小手表板级平台（oa_board_init）：ST7789 LCD/CST816S 触摸引脚校验与初始化、LVGL watch 应用启动、网络组件初始化与主循环；引脚可通过 board_config.h 覆盖。"
+description: "ESP32-C3 小手表板级平台（oa_board_init/oa_board_start）：ST7789 LCD/CST816S 触摸引脚校验与初始化、LVGL watch 应用启动、网络初始化与 ui/net/monitor 进程入口；引脚可通过 board_config.h 覆盖。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c

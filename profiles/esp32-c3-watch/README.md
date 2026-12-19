@@ -93,7 +93,19 @@ esptool.py --chip esp32c3 -p /dev/cu.usbmodem141201 -b 460800 \
 [watch] touch cst816s
 [watch] lvgl ready
 [watch] wifi init mode=scan
+[watch] proc spawn ui pid=1
+[watch] proc spawn net pid=2
+[watch] proc spawn monitor pid=3
+[watch] proc ui online
+[watch] proc net online
+[watch] proc monitor online
 ```
+
+## 多进程
+
+- 通用内核（`components/kernel/kernel/src/kernel.c`）负责进程运行时初始化：`process_init`、`sched_reset_pid`、100Hz 定时器、trap 分发（`ecall`/中断/故障）和进程启动。
+- `components/platform/board-esp32-c3-watch/src/board_watch.c` 只做 LCD/触摸/LVGL/网络初始化，并通过 `oa_board_start()` 创建 `ui`、`net`、`monitor` 三个进程。
+- 调度策略复用 `components/core/sched` 的 `sched_pick_pid()` 轮转；ESP32-C3 的 `mtvec` 使用 256 字节对齐的 32 项向量表（异常入口 0、中断入口 `mcause*4`）。
 
 ## 功能与操作
 
@@ -110,6 +122,7 @@ esptool.py --chip esp32c3 -p /dev/cu.usbmodem141201 -b 460800 \
 - `components/drivers/touch-cst816s/`（触摸驱动）
 - `components/drivers/usb-serial-jtag/`（USB 日志驱动）
 - `components/drivers/net-esp32c3/`（网络组件，WiFi 驱动待接入）
-- `components/platform/board-esp32-c3-watch/`（板级初始化和主循环）
+- `components/platform/board-esp32-c3-watch/`（板级初始化和 watch 进程入口）
+- `components/kernel/kernel/`（通用内核与 riscv32 进程运行时）
 - `components/user/watch/`（LVGL watch 应用）
 - `components/thirdparty/lvgl/`（仓内 LVGL 9.6.1）

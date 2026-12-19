@@ -15,8 +15,9 @@ static exception_dispatch_t g_dispatch;
 extern char oa_trap_vector[];
 
 int exception_init(void) {
+    /* ESP32-C3 uses the vectored mtvec layout (MODE=1). */
     __asm__ volatile("csrw mtvec, %0" ::
-                     "r"((unsigned long)oa_trap_vector) : "memory");
+                     "r"(((unsigned long)oa_trap_vector) | 1UL) : "memory");
     cpu_barrier();
     return 0;
 }

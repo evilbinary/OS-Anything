@@ -32,6 +32,7 @@ implementations:
     sources:
       - src/watch_ui.c
       - src/watch_time.c
+      - src/watch_proc.c
     include:
       - include
       - src

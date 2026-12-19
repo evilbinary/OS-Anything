@@ -7,15 +7,28 @@
  * RISC-V 32 (RV32IMC) machine-mode trap entry for ESP32-C3.
  * Frame (160 bytes): x0..x31 (x2 holds original sp), mepc, mstatus,
  * mcause, mtval, then reserved words.
+ *
+ * ESP32-C3 mtvec is vectored: synchronous exceptions enter at the table base
+ * (entry 0) and interrupts enter at base + (mcause & 0x1f) * 4.  The table is
+ * 256-byte aligned because the CPU only keeps the upper 24 bits of mtvec.
  */
 
     .section .text.trap, "ax"
-    .option norvc
-    /* ESP32-C3 mtvec only keeps the upper 24 bits (256-byte alignment). */
     .balign 0x100
     .global oa_trap_vector
     .type oa_trap_vector, @function
 oa_trap_vector:
+    .option push
+    .option norvc
+    .rept 32
+    j oa_trap_common
+    .endr
+    .option pop
+    .size oa_trap_vector, .-oa_trap_vector
+
+    .option norvc
+    .type oa_trap_common, @function
+oa_trap_common:
     addi sp, sp, -160
     sw x1, 4(sp)
     sw x3, 12(sp)
@@ -100,4 +113,4 @@ oa_trap_vector:
     lw x31, 124(sp)
     addi sp, sp, 160
     mret
-    .size oa_trap_vector, .-oa_trap_vector
+    .size oa_trap_common, .-oa_trap_common

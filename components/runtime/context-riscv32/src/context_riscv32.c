@@ -183,7 +183,8 @@ int context_create(oa_context_entry_t entry,
     if (!g_initialized || !entry || !stack || !out) {
         return OA_CONTEXT_EINVAL;
     }
-    if ((flags & ~(OA_CONTEXT_FLAG_NONE)) != 0) {
+    /* RV32IMC has no FPU; accept the FPU flag and ignore it. */
+    if ((flags & ~(OA_CONTEXT_FLAG_FPU)) != 0) {
         return OA_CONTEXT_ENOTSUP;
     }
     if (!stack_valid(stack, stack_size)) {
@@ -224,7 +225,10 @@ int context_create_user(oa_context_entry_t entry,
     if (!g_initialized || !entry || !user_stack_top || !kernel_stack || !out) {
         return OA_CONTEXT_EINVAL;
     }
-    if ((flags & ~(OA_CONTEXT_FLAG_USER | OA_CONTEXT_FLAG_ASPACE)) != 0) {
+    /* RV32IMC has no FPU; accept the FPU flag and ignore it. */
+    if ((flags &
+         ~(OA_CONTEXT_FLAG_FPU | OA_CONTEXT_FLAG_USER | OA_CONTEXT_FLAG_ASPACE)) !=
+        0) {
         return OA_CONTEXT_ENOTSUP;
     }
     if (((unsigned long)user_stack_top & 15UL) != 0 ||
@@ -237,7 +241,8 @@ int context_create_user(oa_context_entry_t entry,
         return OA_CONTEXT_EINVAL;
     }
     pool_lock();
-    unsigned int ctx_flags = flags | OA_CONTEXT_FLAG_USER;
+    unsigned int ctx_flags =
+        (flags & ~OA_CONTEXT_FLAG_FPU) | OA_CONTEXT_FLAG_USER;
     if (aspace) {
         ctx_flags |= OA_CONTEXT_FLAG_ASPACE;
     }

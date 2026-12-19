@@ -12,6 +12,7 @@
 #include "cst816s.h"
 #include "lvgl/lvgl.h"
 #include "net_esp32c3.h"
+#include "serial.h"
 #include "st7789.h"
 #include "watch_time.h"
 #include "watch_ui.h"
@@ -22,6 +23,12 @@
 static uint16_t s_draw_buf[WATCH_DRAW_BUF_PIXELS];
 static uint32_t s_ui_accum_ms;
 static int s_inited;
+
+void watch_lv_assert_hook(void) {
+    serial_puts("[watch] lvgl assert\n");
+    for (;;) {
+    }
+}
 
 static void display_flush_cb(lv_display_t *disp, const lv_area_t *area,
                              uint8_t *px_map) {
