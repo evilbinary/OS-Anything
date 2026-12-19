@@ -15,7 +15,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class Esp32ProfilesTest(unittest.TestCase):
     def _assert_profile(self, name: str, arch: str, toolchain: str,
-                        platform: str, context: str) -> None:
+                        platform: str, context: str,
+                        kernel: str = "kernel-mini") -> None:
         path = ROOT / "profiles" / name / "system.yml"
         result = compose.compose(ROOT, path, persist=False)
         self.assertTrue(result["ok"], result.get("error"))
@@ -24,7 +25,7 @@ class Esp32ProfilesTest(unittest.TestCase):
         self.assertEqual(plan["platform"]["id"], platform)
         self.assertEqual(plan["platform"]["arch"], arch)
         instances = plan["assembly"]["instances"]
-        self.assertEqual(instances["kernel"]["component"], "kernel@0.1.0")
+        self.assertEqual(instances["kernel"]["component"], f"{kernel}@0.1.0")
         self.assertIn("serial", instances)
         self.assertIn("exception", instances)
         self.assertIn("timerh", instances)
@@ -52,7 +53,7 @@ class Esp32ProfilesTest(unittest.TestCase):
     def test_esp32_c3_watch_profile_resolves(self) -> None:
         self._assert_profile(
             "esp32-c3-watch", "riscv32", "riscv32-esp-elf",
-            "esp32-c3-watch", "context-riscv32"
+            "esp32-c3-watch", "context-riscv32", kernel="kernel"
         )
         path = ROOT / "profiles" / "esp32-c3-watch" / "system.yml"
         result = compose.compose(ROOT, path, persist=False)

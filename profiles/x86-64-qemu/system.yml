@@ -37,7 +37,7 @@ assembly:
       kind: kernel
       entry: kernel
   instances:
-    kernel: { component: kernel@0.1.0, domain: kernel }
+    kernel: { component: kernel-mini@0.1.0, domain: kernel }
     cpu: { component: cpu@0.1.0, domain: kernel }
     serial: { component: uart-ns16550@0.1.0, domain: kernel }
     pmm: { component: pmm@0.1.0, domain: kernel }

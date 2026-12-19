@@ -103,9 +103,10 @@ esptool.py --chip esp32c3 -p /dev/cu.usbmodem141201 -b 460800 \
 
 ## 多进程
 
-- 通用内核（`components/kernel/kernel/src/kernel.c`）负责进程运行时初始化：`process_init`、`sched_reset_pid`、100Hz 定时器、trap 分发（`ecall`/中断/故障）和进程启动。
-- `components/platform/board-esp32-c3-watch/src/board_watch.c` 只做 LCD/触摸/LVGL/网络初始化，并通过 `oa_board_start()` 创建 `ui`、`net`、`monitor` 三个进程。
-- 调度策略复用 `components/core/sched` 的 `sched_pick_pid()` 轮转；ESP32-C3 的 `mtvec` 使用 256 字节对齐的 32 项向量表（异常入口 0、中断入口 `mcause*4`）。
+- 通用内核（`components/kernel/kernel/src/kernel.c`）负责进程运行时初始化：`process_init`、`sched_reset_pid`、100Hz 定时器、trap 分发（`ecall`/中断/故障）、进程启动和调度。
+- `components/platform/board-esp32-c3-watch/src/board_watch.c` 只做 LCD/触摸/LVGL/网络初始化。
+- `components/user/watch/src/watch_proc.c` 导出应用入口 `oa_app_start()` 以及 `ui`、`net`、`monitor` 三个进程入口符号（符号入口，不使用 embedded image）；内核侧用 `sched_pick_pid()` 轮转调度。
+- ESP32-C3 的 `mtvec` 使用 256 字节对齐的 32 项向量表（异常入口 0、中断入口 `mcause*4`）。
 
 ## 功能与操作
 

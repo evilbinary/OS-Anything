@@ -1,0 +1,32 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-19
+
+apiVersion: osa/v0
+kind: Component
+id: kernel-pro
+role: kernel
+version: 0.1.0
+status: planned
+description: "预留的增强型内核组件（待实现）。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf, riscv32-esp-elf]
+
+provides: [kernel.v1]
+requires: []
+
+architectures: [arm64, riscv32]
+
+compatibility:
+  families: baremetal
+  domain: kernel
+  isa: [armv8a, rv32imc]
+
+implementations:
+  default:
+    source: src/kernel.c
+    description: 待实现

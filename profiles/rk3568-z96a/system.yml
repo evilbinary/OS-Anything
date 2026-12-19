@@ -36,7 +36,7 @@ verify:
     - "[oa] context ok"
 
 components:
-  kernel: kernel@0.1.0
+  kernel: kernel-mini@0.1.0
   cpu: cpu-arm64@0.1.0
   serial: uart-dw-apb@0.1.0
   pmm: pmm@0.1.0
