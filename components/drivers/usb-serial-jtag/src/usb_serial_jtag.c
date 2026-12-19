@@ -9,6 +9,8 @@
 
 #include "serial.h"
 
+#include "cpu.h"
+
 #define USB_SERIAL_JTAG_BASE 0x60043000UL
 #define USB_EP1_REG 0x00U
 #define USB_EP1_CONF_REG 0x04U
@@ -84,6 +86,8 @@ void serial_write(const char *s, unsigned long len) {
     if (!s) {
         return;
     }
+    unsigned long irq_flags = cpu_flags_save();
+    cpu_irq_disable();
     unsigned int chunk = 0;
     for (unsigned long i = 0; i < len; i++) {
         char c = s[i];
@@ -103,6 +107,7 @@ void serial_write(const char *s, unsigned long len) {
     if (chunk > 0) {
         usb_flush();
     }
+    cpu_flags_restore(irq_flags);
 }
 
 void serial_puts(const char *s) {

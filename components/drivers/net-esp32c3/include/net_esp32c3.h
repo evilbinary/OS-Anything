@@ -29,6 +29,7 @@ typedef struct net_esp32c3_status {
 
 int net_esp32c3_init(void);
 void net_esp32c3_request_scan(void);
+void net_esp32c3_poll(void);
 void net_esp32c3_snapshot(net_esp32c3_status_t *out);
 
 #endif /* OA_NET_ESP32C3_H */

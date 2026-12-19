@@ -27,6 +27,12 @@ verify:
     - "[watch] touch cst816s"
     - "[watch] lvgl ready"
     - "[watch] wifi "
+    - "[watch] proc spawn ui pid="
+    - "[watch] proc spawn net pid="
+    - "[watch] proc spawn monitor pid="
+    - "[watch] proc ui online"
+    - "[watch] proc net online"
+    - "[watch] proc monitor online"
 
 assembly:
   domains:
@@ -39,8 +45,11 @@ assembly:
     serial: { component: usb-serial-jtag@0.1.0, domain: kernel }
     pmm: { component: pmm@0.1.0, domain: kernel }
     mmu: { component: mmu-nommu@0.1.0, domain: kernel }
+    aspace: { component: aspace-nommu@0.1.0, domain: kernel }
     exception: { component: exception-riscv32@0.1.0, domain: kernel }
     context: { component: context-riscv32@0.1.0, domain: kernel }
+    process: { component: process@0.1.0, domain: kernel }
+    sched: { component: sched@0.1.0, domain: kernel }
     cap: { component: cap@0.1.0, domain: kernel }
     irq: { component: irq@0.1.0, domain: kernel }
     intc: { component: intc-esp32@0.1.0, domain: kernel }

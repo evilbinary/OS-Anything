@@ -149,7 +149,9 @@ void context_frame_init_user(void *frame, oa_context_entry_t entry,
     words[2] = align_down((unsigned long)user_stack_top, 16UL); /* sp */
     words[10] = (unsigned long)arg;   /* a0 */
     words[32] = (unsigned long)entry; /* mepc */
-    words[33] = 0;                    /* mstatus: MPP=U, MIE=0 */
+    /* ESP32-C3 has no MMU/PMP isolation in this port: run processes in
+     * M-mode with interrupts enabled after mret (MPP=M, MPIE=1). */
+    words[33] = OA_MSTATUS_MPP_M | (1UL << 7);
 }
 
 int context_init(void) {

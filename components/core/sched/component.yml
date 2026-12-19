@@ -14,8 +14,10 @@ license: Apache-2.0
 
 language: c
 targets: [host, qemu, metal]
-toolchains: [native, mainstream, aarch64-none-elf, riscv64-none-elf]
+toolchains: [native, mainstream, aarch64-none-elf, riscv64-none-elf, riscv32-esp-elf]
 # rust: 模板待添加
+
+architectures: [arm64, x86_64, riscv32]
 
 provides: [sched.v1]
 requires: []
@@ -32,7 +34,7 @@ tests:
 compatibility:
   families: [baremetal, microkernel, sim, unikernel]
   domain: [kernel, host]
-  isa: [armv8a, x86_64]
+  isa: [armv8a, x86_64, rv32imc]
 
 implementations:
   baseline:

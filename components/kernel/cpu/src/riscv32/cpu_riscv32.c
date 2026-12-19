@@ -10,10 +10,10 @@
 #include "cpu.h"
 
 #define MSTATUS_MIE (1UL << 3)
-#define MIE_MEIE (1UL << 11)
 
 void cpu_irq_enable(void) {
-    __asm__ volatile("csrs mie, %0" :: "r"(MIE_MEIE) : "memory");
+    /* ESP32-C3 gates its CPU interrupt lines with mstatus.MIE; the standard
+     * machine `mie` CSR is not implemented on this core. */
     __asm__ volatile("csrs mstatus, %0" :: "r"(MSTATUS_MIE) : "memory");
 }
 

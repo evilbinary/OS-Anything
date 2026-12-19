@@ -63,7 +63,8 @@ static void timg_program(unsigned int period) {
     timg_wr(TIMG_T0ALARMHI, 0);
     timg_wr(TIMG_T0LOADLO, 0);
     timg_wr(TIMG_T0LOADHI, 0);
-    timg_wr(TIMG_T0LOAD, 0);
+    /* Any write reloads the counter; TIMG_T0_LOAD is write-triggered. */
+    timg_wr(TIMG_T0LOAD, 1U);
     timg_wr(TIMG_T0CONFIG, config);
     (void)timg_rd(TIMG_T0CONFIG);
 }

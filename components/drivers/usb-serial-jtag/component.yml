@@ -17,7 +17,7 @@ targets: [metal]
 toolchains: [riscv32-esp-elf]
 
 provides: [serial.v1]
-requires: []
+requires: [cpu.v1]
 
 protocol: platform
 matches:

@@ -1,0 +1,34 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-19
+
+apiVersion: osa/v0
+kind: Component
+id: aspace-nommu
+role: kernel
+version: 0.1.0
+status: experimental
+description: "无 MMU 单地址空间 aspace.v1 实现（ESP32-C3）：所有进程共享同一物理地址空间，提供 aspace_switch/memory_bytes 等最小接口供 process.v1 使用。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [riscv32-esp-elf]
+
+provides: [aspace.v1]
+requires: [cpu.v1]
+
+architectures: [riscv32]
+
+compatibility:
+  families: [baremetal]
+  domain: kernel
+  isa: rv32imc
+
+implementations:
+  default:
+    source: src/aspace_nommu.c
+    include:
+      - include
+    description: 单地址空间 aspace.v1 后端

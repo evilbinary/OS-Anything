@@ -11,7 +11,8 @@
 
     .section .text.trap, "ax"
     .option norvc
-    .align 4
+    /* ESP32-C3 mtvec only keeps the upper 24 bits (256-byte alignment). */
+    .balign 0x100
     .global oa_trap_vector
     .type oa_trap_vector, @function
 oa_trap_vector:

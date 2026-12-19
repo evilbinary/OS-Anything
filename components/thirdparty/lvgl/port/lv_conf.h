@@ -15,12 +15,17 @@
 #ifndef LV_CONF_H
 #define LV_CONF_H
 
+#if defined(__riscv) && __riscv_xlen == 32
+void watch_lv_assert_hook(void);
+#define LV_ASSERT_HANDLER do { watch_lv_assert_hook(); } while (0)
+#endif
+
 /* ---- Memory / standard library / OS ------------------------------------ */
 #define LV_USE_STDLIB_MALLOC LV_STDLIB_BUILTIN
 #define LV_USE_STDLIB_STRING LV_STDLIB_BUILTIN
 #define LV_USE_STDLIB_SPRINTF LV_STDLIB_BUILTIN
 #if defined(__riscv) && __riscv_xlen == 32
-#define LV_MEM_SIZE (64U * 1024U)
+#define LV_MEM_SIZE (128U * 1024U)
 #else
 #define LV_MEM_SIZE (256U * 1024U)
 #endif
