@@ -1,0 +1,74 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-19
+
+apiVersion: osa/v0
+kind: Interface
+id: i2c.v1
+version: 1.0.0
+status: draft
+summary: 通用 I2C 主控制器接口。按总线号初始化引脚，支持 7-bit 地址的原始读写以及寄存器读写。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+methods:
+  - name: i2c_init
+    summary: 初始化指定 I2C 总线的 SDA/SCL 引脚。
+    inputs:
+      - { name: bus, type: u32 }
+      - { name: sda, type: u32 }
+      - { name: scl, type: u32 }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_ENODEV]
+
+  - name: i2c_write
+    summary: 向 7-bit 地址设备写入原始字节序列。
+    inputs:
+      - { name: bus, type: u32 }
+      - { name: addr, type: u32 }
+      - { name: data, type: "const u8*" }
+      - { name: len, type: u32 }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_EBUSY, OA_EIO]
+
+  - name: i2c_read
+    summary: 从 7-bit 地址设备读取原始字节序列。
+    inputs:
+      - { name: bus, type: u32 }
+      - { name: addr, type: u32 }
+      - { name: data, type: "u8*" }
+      - { name: len, type: u32 }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_EBUSY, OA_EIO]
+
+  - name: i2c_write_reg
+    summary: 向设备寄存器写入一个或多个字节。
+    inputs:
+      - { name: bus, type: u32 }
+      - { name: addr, type: u32 }
+      - { name: reg, type: u8 }
+      - { name: data, type: "const u8*" }
+      - { name: len, type: u32 }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_EBUSY, OA_EIO]
+
+  - name: i2c_read_reg
+    summary: 从设备寄存器读取一个或多个字节。
+    inputs:
+      - { name: bus, type: u32 }
+      - { name: addr, type: u32 }
+      - { name: reg, type: u8 }
+      - { name: data, type: "u8*" }
+      - { name: len, type: u32 }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_EBUSY, OA_EIO]
+
+compatibility:
+  abi: function-call
+  languages: [c]

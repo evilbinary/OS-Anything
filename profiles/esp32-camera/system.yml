@@ -1,0 +1,66 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-19
+
+apiVersion: osa/v0
+kind: System
+metadata:
+  name: esp32-camera
+  version: 0.1.0
+  channel: edge
+  description: "ESP32-CAM 裸机相机系统：经典 ESP32-D0WDQ6 + OV2640，寄存器级 GPIO/I2C/OV2640 驱动，I2S0 DMA 抓拍 QVGA JPEG，通过 USB 串口 shell snap 命令传输到主机保存。"
+  author: "evilbinary <rootntsd@gmail.com>"
+  license: Apache-2.0
+
+family: baremetal@0.1
+target: metal
+platform: esp32-camera
+toolchain: xtensa-esp32-elf
+
+verify:
+  kind: image
+  timeout: 20
+  expect:
+    - "[oa] esp32 boot"
+    - "[camera] boot OS-Anything esp32-camera"
+    - "[camera] ov2640 pid=0x26"
+    - "[camera] camera ready"
+    - "[camera] app online"
+    - "cam> "
+
+assembly:
+  domains:
+    kernel:
+      kind: kernel
+      entry: kernel
+  instances:
+    kernel: { component: kernel@0.1.0, domain: kernel }
+    cpu: { component: cpu@0.1.0, domain: kernel }
+    serial: { component: uart-esp32@0.1.0, domain: kernel }
+    pmm: { component: pmm@0.1.0, domain: kernel }
+    mmu: { component: mmu-nommu@0.1.0, domain: kernel }
+    aspace: { component: aspace-nommu@0.1.0, domain: kernel }
+    exception: { component: exception-xtensa@0.1.0, domain: kernel }
+    context: { component: context-xtensa@0.1.0, domain: kernel }
+    process: { component: process@0.1.0, domain: kernel }
+    sched: { component: sched@0.1.0, domain: kernel }
+    cap: { component: cap@0.1.0, domain: kernel }
+    irq: { component: irq@0.1.0, domain: kernel }
+    intc: { component: intc-esp32@0.1.0, domain: kernel }
+    timer: { component: timer@0.1.0, domain: kernel }
+    timerh: { component: timer-esp32@0.1.0, domain: kernel }
+    gpio: { component: gpio-esp32@0.1.0, domain: kernel }
+    i2c: { component: i2c-esp32@0.1.0, domain: kernel }
+    camera: { component: camera-ov2640@0.1.0, domain: kernel }
+    board: { component: board-esp32-camera@0.1.0, domain: kernel }
+    app: { component: camera-app@0.1.0, domain: kernel }
+
+policy:
+  network: deny
+
+build:
+  boot_linker: linker-flash.ld
+  flash_image: esp32
+
+run: {}

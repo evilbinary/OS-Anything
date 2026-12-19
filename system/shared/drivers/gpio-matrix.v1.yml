@@ -1,0 +1,44 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-19
+
+apiVersion: osa/v0
+kind: Interface
+id: gpio-matrix.v1
+version: 1.0.0
+status: draft
+summary: SoC GPIO 信号矩阵可选接口。将内部外设输入/输出信号按 SoC 信号编号路由到引脚并支持反相；只有 ESP32 等带 GPIO 矩阵的控制器提供。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+methods:
+  - name: gpio_matrix_in
+    summary: 将 SoC 内部外设输入信号（如 I2S0I_DATA_IN0..7、I2S0I_V_SYNC）路由到引脚输入。
+    inputs:
+      - { name: pin, type: u32 }
+      - { name: signal, type: u32 }
+      - { name: invert, type: u32 }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL]
+    invariants:
+      - signal 使用 SoC 的 GPIO 输入信号编号
+      - invert 非 0 时反相输入信号
+
+  - name: gpio_matrix_out
+    summary: 将 SoC 内部外设输出信号（如 LEDC_HS_SIG_OUT0）路由到引脚输出。
+    inputs:
+      - { name: pin, type: u32 }
+      - { name: signal, type: u32 }
+      - { name: invert, type: u32 }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL]
+    invariants:
+      - signal 使用 SoC 的 GPIO 输出信号编号
+      - invert 非 0 时反相输出信号
+
+compatibility:
+  abi: function-call
+  languages: [c]

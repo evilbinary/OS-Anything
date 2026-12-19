@@ -12,7 +12,7 @@ author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 arch: xtensa
 firmware: qemu
-boot: boot-esp32-qemu
+boot: boot-esp32
 acpi: false
 dtb: false
 homepage: https://github.com/evilbinary/OS-Anything

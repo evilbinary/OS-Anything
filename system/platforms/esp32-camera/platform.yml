@@ -1,0 +1,45 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-19
+
+apiVersion: osa/v0
+kind: Platform
+id: esp32-camera
+version: 0.1.0
+description: "AI-Thinker ESP32-CAM 平台：经典 ESP32-D0WDQ6 v1（Xtensa LX6 双核，单核使用）、4MB Flash、OV2640 相机（DVP 8-bit + SCCB）、USB-TTL 串口。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+arch: xtensa
+firmware: baremetal
+boot: boot-esp32
+acpi: false
+dtb: false
+homepage: https://github.com/evilbinary/OS-Anything
+board:
+  vendor: Espressif
+  model: AI-Thinker ESP32-CAM
+  soc: ESP32-D0WDQ6 v1
+  firmware: ESP-IDF bootloader (app partition image)
+cpu:
+  model: esp32
+  isa: esp32
+  cores: 1
+  clock: 240MHz
+  smp: false
+memory:
+  default: 320KiB
+  flash: 4MB
+devices:
+  - match: mmio:0x3ff40000
+    driver: uart-esp32
+    note: "UART0 调试串口（CH340 USB-TTL，115200）"
+  - match: gpio:esp32
+    driver: gpio-esp32
+    note: "GPIO 控制器与 GPIO 矩阵"
+  - match: i2c:esp32
+    driver: i2c-esp32
+    note: "位模拟 SCCB/I2C（SDA=GPIO26, SCL=GPIO27）"
+  - match: gpio:camera
+    driver: camera-ov2640
+    note: "OV2640 DVP 相机（AI-Thinker 引脚，XCLK=GPIO0 20MHz，I2S0 DMA JPEG QVGA）"
