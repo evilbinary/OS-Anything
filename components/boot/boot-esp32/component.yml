@@ -1,37 +1,37 @@
 # OS-Anything
 # Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
-# Date: 2026-12-18
+# Date: 2026-12-19
 
 apiVersion: osa/v0
 kind: Component
-id: boot-esp32-qemu
+id: boot-esp32
 role: boot
 version: 0.1.0
 status: experimental
-description: "QEMU esp32 启动入口（-kernel ELF）：Xtensa LX6 IRAM 全段链接、栈/BSS 初始化、UART0 和 ESP32 平台信息，跳转通用 baremetal kernel。"
+description: "经典 ESP32（Xtensa LX6）通用启动入口：QEMU -kernel（IRAM）与真机 Flash（ESP-IDF bootloader + app 分区）共用启动代码和 oa_boot_info，跳转通用 baremetal kernel。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [qemu]
+targets: [qemu, metal]
 toolchains: [xtensa-esp32-elf]
 
-provides: [boot.esp32-qemu]
+provides: [boot.esp32]
 requires: [kernel.v1]
 
 architectures: [xtensa]
 entry: elf
 topologies: [combined]
-firmware: qemu
+firmware: baremetal
 artifacts: [firmware.elf, firmware.bin]
 
 implementations:
   default:
     source: src/startup.S
-    description: QEMU esp32 -kernel ELF 入口、栈/BSS 初始化和 oa_boot_info
-    kind: esp32-qemu
+    description: ESP32 Xtensa LX6 启动入口、栈/BSS 初始化、UART0 和 oa_boot_info；支持 QEMU 与真机 Flash 链接布局
+    kind: esp32
     xtensa:
       sources: [src/boot.c]
       include: [../common/include]
-      linker: linker.ld
+      linker: linker-qemu.ld
       no_template: true
