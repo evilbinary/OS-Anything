@@ -30,9 +30,11 @@ verify:
     - "[watch] proc spawn ui pid="
     - "[watch] proc spawn net pid="
     - "[watch] proc spawn monitor pid="
+    - "[watch] proc spawn shell pid="
     - "[watch] proc ui online"
     - "[watch] proc net online"
     - "[watch] proc monitor online"
+    - "[watch] proc shell online"
 
 assembly:
   domains:

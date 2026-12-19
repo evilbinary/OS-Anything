@@ -9,7 +9,7 @@ id: watch
 role: app
 version: 0.1.0
 status: experimental
-description: "ESP32-C3 小手表应用（LVGL 9.6.1）：240x240 表盘、日期、WiFi 状态与 AP 面板/BACK/SCAN 交互，并导出 ui/net/monitor 进程入口符号。"
+description: "ESP32-C3 小手表应用（LVGL 9.6.1）：启动 OSA Logo、240x240 表盘/应用页面、WiFi 设置与串口 shell，并导出 ui/net/monitor/shell 进程入口符号。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -17,7 +17,7 @@ targets: [metal]
 toolchains: [riscv32-esp-elf]
 
 provides: []
-requires: [wlan.v1]
+requires: [serial.v1, timer.v1, wlan.v1]
 
 architectures: [riscv32]
 
@@ -33,6 +33,7 @@ implementations:
       - src/watch_ui.c
       - src/watch_time.c
       - src/watch_proc.c
+      - src/watch_shell.c
     include:
       - include
       - src

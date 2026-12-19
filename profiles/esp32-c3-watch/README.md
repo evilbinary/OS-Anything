@@ -96,22 +96,45 @@ esptool.py --chip esp32c3 -p /dev/cu.usbmodem141201 -b 460800 \
 [watch] proc spawn ui pid=1
 [watch] proc spawn net pid=2
 [watch] proc spawn monitor pid=3
+[watch] proc spawn shell pid=4
 [watch] proc ui online
 [watch] proc net online
 [watch] proc monitor online
+[watch] proc shell online
+osa> 
 ```
+
+启动后屏幕先显示 3 秒 OSA 启动 Logo（旋转圆环 + 进度条），随后进入 Clock 表盘。页面自动轮播默认关闭。
+
+### 串口 Shell 命令
+
+通过 USB 串口输入命令，提示符为 `osa>`：
+
+```text
+help
+page <clock|stopwatch|calendar|calc|wifi|system|next|prev>
+auto <on|off|status>
+wifi <on|off|scan|list|status|auto on|off|connect <ssid> [password]|disconnect>
+sys
+```
+
+- `page` 打开指定页面或切到下一页/上一页（`next` / `prev`）
+- `auto on` 开启页面自动轮播（每 3 秒一页），`auto off` 关闭，默认关闭
+- `wifi` 子命令控制 WiFi 开关、扫描、AP 列表、自动扫描、连接与断开
+- `sys` 显示运行时间、当前页面、自动轮播和 WiFi 状态
 
 ## 多进程
 
 - 通用内核（`components/kernel/kernel/src/kernel.c`）负责进程运行时初始化：`process_init`、`sched_reset_pid`、100Hz 定时器、trap 分发（`ecall`/中断/故障）、进程启动和调度。
 - `components/platform/board-esp32-c3-watch/src/board_watch.c` 只做 LCD/触摸/LVGL/网络初始化。
-- `components/user/watch/src/watch_proc.c` 导出应用入口 `oa_app_start()` 以及 `ui`、`net`、`monitor` 三个进程入口符号（符号入口，不使用 embedded image）；内核侧用 `sched_pick_pid()` 轮转调度。
+- `components/user/watch/src/watch_proc.c` 导出应用入口 `oa_app_start()` 以及 `ui`、`net`、`monitor`、`shell` 四个进程入口符号（符号入口，不使用 embedded image）；内核侧用 `sched_pick_pid()` 轮转调度。
 - ESP32-C3 的 `mtvec` 使用 256 字节对齐的 32 项向量表（异常入口 0、中断入口 `mcause*4`）。
 
 ## 功能与操作
 
+- 启动 OSA Logo（3 秒，旋转圆环 + 进度条）后进入表盘
 - 表盘：大号时间、日期/星期、秒进度环和 WiFi 状态
-- 无触摸时自动轮播 6 个页面（每 5 秒）：Clock / Stopwatch / Calendar / Calculator / WiFi / System
+- 6 个页面：Clock / Stopwatch / Calendar / Calculator / WiFi / System；通过串口 shell `page` 切换，`auto on` 开启每 3 秒自动轮播（默认关闭）
 - Stopwatch 自动计时并可点击 `RESET`；Calculator 支持 `0-9`、`+ - * /`、`=`、`C`
 - WiFi 页面支持 `SCAN`、`CLEAR`、WiFi 开关、自动扫描开关和 AP 选择；网络进程启动后会自动周期扫描（默认 10 秒）
 - WiFi 驱动骨架（`components/drivers/wlan-esp32c3`）实现通用 `wlan.v1` ABI（`system/shared/drivers/wlan.v1.yml`、`components/common/include/wlan.h`），后续 ESP32/其他平台可复用同一接口接入真实 WiFi
@@ -128,5 +151,5 @@ esptool.py --chip esp32c3 -p /dev/cu.usbmodem141201 -b 460800 \
 - `system/shared/drivers/wlan.v1.yml`、`components/common/include/wlan.h`（通用 WLAN ABI）
 - `components/platform/board-esp32-c3-watch/`（板级初始化和 watch 进程入口）
 - `components/kernel/kernel/`（通用内核与 riscv32 进程运行时）
-- `components/user/watch/`（LVGL watch 应用）
+- `components/user/watch/`（LVGL watch 应用与串口 shell）
 - `components/thirdparty/lvgl/`（仓内 LVGL 9.6.1）

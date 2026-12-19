@@ -4,10 +4,11 @@
  * SPDX-License-Identifier: Apache-2.0
  * Date: 2026-12-19
  *
- * LVGL 9.6.1 watch UI: animated clock face, auto-rotating app pages
+ * LVGL 9.6.1 watch UI: boot splash, animated clock face, app pages
  * (clock / stopwatch / calendar / calculator / WiFi settings / system) and
  * WiFi auto-scan status.  Touch interaction is kept for devices with CST816S;
- * without touch the pages rotate automatically every 5 seconds.
+ * pages rotate every 3 seconds only when auto-play is enabled (off by
+ * default; controlled from the serial shell).
  */
 
 #include "watch_ui.h"
@@ -19,7 +20,8 @@
 #include "watch_time.h"
 #include "wlan.h"
 
-#define WATCH_PAGE_MS 5000U
+#define WATCH_PAGE_MS 3000U
+#define WATCH_SPLASH_MS 3000U
 #define WATCH_WIFI_ROWS 3
 
 #define COL_BG_TOP 0x0b1220
@@ -56,6 +58,17 @@ static lv_obj_t *s_footer_label;
 static char s_footer_text[32];
 static int s_page;
 static uint32_t s_rotate_accum;
+static volatile int s_auto_rotate;
+static volatile int s_req_page = -1;
+static volatile int s_req_step;
+
+/* ---- Boot splash ---- */
+static lv_obj_t *s_splash;
+static lv_obj_t *s_splash_arc_outer;
+static lv_obj_t *s_splash_arc_inner;
+static lv_obj_t *s_splash_bar;
+static uint32_t s_splash_elapsed;
+static int s_splash_active;
 
 /* ---- Clock page ---- */
 static lv_obj_t *s_arc;
@@ -122,6 +135,8 @@ static int s_last_wifi_selected = -2;
 /* ---- System page ---- */
 static lv_obj_t *s_sys_label;
 static char s_sys_text[192];
+static lv_obj_t *s_auto_hint_label;
+static char s_auto_hint_text[32];
 
 static void update_label(lv_obj_t *label, char *cache, unsigned long cap,
                          const char *text) {
@@ -613,10 +628,113 @@ static void build_system_page(lv_obj_t *scr) {
                              LV_TEXT_ALIGN_LEFT);
     lv_label_set_text(s_sys_label, "OS-Anything 0.1.0");
 
-    lv_obj_t *hint = make_label(page, 0, 186, 240, 18,
-                                &lv_font_montserrat_14, COL_DIM,
+    s_auto_hint_label = make_label(page, 0, 186, 240, 18,
+                                   &lv_font_montserrat_14, COL_DIM,
+                                   LV_TEXT_ALIGN_CENTER);
+    lv_label_set_text(s_auto_hint_label, "Auto rotate OFF");
+}
+
+static lv_obj_t *make_ring(lv_obj_t *parent, int size, uint32_t track,
+                           uint32_t accent, int width, int value) {
+    lv_obj_t *arc = lv_arc_create(parent);
+    lv_obj_set_pos(arc, (240 - size) / 2, (240 - size) / 2);
+    lv_obj_set_size(arc, size, size);
+    lv_obj_remove_flag(arc, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(arc, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_bg_opa(arc, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(arc, 0, 0);
+    lv_obj_set_style_pad_all(arc, 0, 0);
+    lv_obj_set_style_arc_color(arc, lv_color_hex(track), LV_PART_MAIN);
+    lv_obj_set_style_arc_width(arc, width, LV_PART_MAIN);
+    lv_obj_set_style_arc_rounded(arc, true, LV_PART_MAIN);
+    lv_obj_set_style_arc_opa(arc, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_arc_color(arc, lv_color_hex(accent), LV_PART_INDICATOR);
+    lv_obj_set_style_arc_width(arc, width, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_rounded(arc, true, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_opa(arc, LV_OPA_COVER, LV_PART_INDICATOR);
+    lv_obj_set_style_bg_opa(arc, LV_OPA_TRANSP, LV_PART_KNOB);
+    lv_obj_set_style_pad_all(arc, 0, LV_PART_KNOB);
+    lv_arc_set_bg_angles(arc, 0, 360);
+    lv_arc_set_range(arc, 0, 360);
+    lv_arc_set_value(arc, value);
+    return arc;
+}
+
+static void build_splash(lv_obj_t *scr) {
+    s_splash = lv_obj_create(scr);
+    lv_obj_remove_flag(s_splash, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(s_splash, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_pos(s_splash, 0, 0);
+    lv_obj_set_size(s_splash, 240, 240);
+    lv_obj_set_style_bg_color(s_splash, lv_color_hex(0x08162e), 0);
+    lv_obj_set_style_bg_grad_color(s_splash, lv_color_hex(0x010207), 0);
+    lv_obj_set_style_bg_grad_dir(s_splash, LV_GRAD_DIR_VER, 0);
+    lv_obj_set_style_bg_opa(s_splash, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(s_splash, 0, 0);
+    lv_obj_set_style_radius(s_splash, 0, 0);
+    lv_obj_set_style_pad_all(s_splash, 0, 0);
+    lv_obj_set_style_outline_width(s_splash, 0, 0);
+
+    s_splash_arc_outer =
+        make_ring(s_splash, 204, 0x13213a, COL_ACCENT, 5, 112);
+    s_splash_arc_inner =
+        make_ring(s_splash, 176, 0x0d172a, COL_BLUE, 2, 236);
+    lv_arc_set_rotation(s_splash_arc_inner, 180);
+
+    lv_obj_t *tag = make_label(s_splash, 0, 40, 240, 18,
+                               &lv_font_montserrat_14, COL_ACCENT_SOFT,
+                               LV_TEXT_ALIGN_CENTER);
+    lv_obj_set_style_text_letter_space(tag, 4, 0);
+    lv_label_set_text(tag, "SYSTEM BOOT");
+
+    lv_obj_t *glow2 = make_label(s_splash, 0, 92, 240, 52,
+                                 &lv_font_montserrat_40, 0x1d4ed8,
+                                 LV_TEXT_ALIGN_CENTER);
+    lv_obj_set_style_text_letter_space(glow2, 6, 0);
+    lv_label_set_text(glow2, "OSA");
+    lv_obj_t *glow1 = make_label(s_splash, 0, 90, 240, 52,
+                                 &lv_font_montserrat_40, 0x0ea5e9,
+                                 LV_TEXT_ALIGN_CENTER);
+    lv_obj_set_style_text_letter_space(glow1, 6, 0);
+    lv_label_set_text(glow1, "OSA");
+    lv_obj_t *logo = make_label(s_splash, 0, 88, 240, 52,
+                                &lv_font_montserrat_40, COL_TEXT,
                                 LV_TEXT_ALIGN_CENTER);
-    lv_label_set_text(hint, "Auto rotate 5s");
+    lv_obj_set_style_text_letter_space(logo, 6, 0);
+    lv_label_set_text(logo, "OSA");
+
+    lv_obj_t *line = make_card(s_splash, 92, 141, 56, 3, COL_ACCENT, 2, 0);
+    lv_obj_set_style_bg_grad_color(line, lv_color_hex(COL_BLUE), 0);
+    lv_obj_set_style_bg_grad_dir(line, LV_GRAD_DIR_HOR, 0);
+
+    lv_obj_t *sub = make_label(s_splash, 0, 150, 240, 26,
+                               &lv_font_montserrat_20, 0xe2e8f0,
+                               LV_TEXT_ALIGN_CENTER);
+    lv_obj_set_style_text_letter_space(sub, 2, 0);
+    lv_label_set_text(sub, "OS-Anything");
+
+    lv_obj_t *footer = make_label(s_splash, 0, 198, 240, 16,
+                                  &lv_font_montserrat_14, COL_DIM,
+                                  LV_TEXT_ALIGN_CENTER);
+    lv_label_set_text(footer, "esp32-c3-watch  ·  v0.1.0");
+
+    s_splash_bar = lv_bar_create(s_splash);
+    lv_obj_set_pos(s_splash_bar, 60, 218);
+    lv_obj_set_size(s_splash_bar, 120, 4);
+    lv_obj_remove_flag(s_splash_bar, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_bg_color(s_splash_bar, lv_color_hex(0x13213a), 0);
+    lv_obj_set_style_bg_opa(s_splash_bar, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(s_splash_bar, 0, 0);
+    lv_obj_set_style_radius(s_splash_bar, 2, 0);
+    lv_obj_set_style_radius(s_splash_bar, 2, LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(s_splash_bar, lv_color_hex(COL_ACCENT),
+                              LV_PART_INDICATOR);
+    lv_obj_set_style_bg_opa(s_splash_bar, LV_OPA_COVER, LV_PART_INDICATOR);
+    lv_bar_set_range(s_splash_bar, 0, 100);
+    lv_bar_set_value(s_splash_bar, 0, LV_ANIM_OFF);
+
+    s_splash_elapsed = 0;
+    s_splash_active = 1;
 }
 
 void watch_ui_build(lv_display_t *disp) {
@@ -645,7 +763,11 @@ void watch_ui_build(lv_display_t *disp) {
     s_sw_base_ticks = 0;
     s_page = 0;
     s_rotate_accum = 0;
+    s_auto_rotate = 0;
+    s_req_page = -1;
+    s_req_step = 0;
     show_page(PAGE_CLOCK);
+    build_splash(scr);
 }
 
 void watch_ui_update(void) {
@@ -807,9 +929,170 @@ void watch_ui_update(void) {
              "Touch  polling",
              (int)up_h, (int)up_m, (int)up_s, wifi_line);
     update_label(s_sys_label, s_sys_text, sizeof(s_sys_text), buf);
+    update_label(s_auto_hint_label, s_auto_hint_text,
+                 sizeof(s_auto_hint_text),
+                 s_auto_rotate ? "Auto rotate ON (3s)" : "Auto rotate OFF");
+}
+
+int watch_ui_page_count(void) {
+    return PAGE_COUNT;
+}
+
+int watch_ui_current_page(void) {
+    return s_page;
+}
+
+const char *watch_ui_page_name(int page) {
+    if (page < 0 || page >= PAGE_COUNT) {
+        return "?";
+    }
+    return s_page_names[page];
+}
+
+int watch_ui_open_page(int page) {
+    if (page < 0 || page >= PAGE_COUNT) {
+        return -22;
+    }
+    s_req_step = 0;
+    s_req_page = page;
+    return 0;
+}
+
+int watch_ui_step_page(int delta) {
+    if (delta == 0) {
+        return -22;
+    }
+    s_req_page = -1;
+    s_req_step = delta > 0 ? 1 : -1;
+    return 0;
+}
+
+static int name_eq_ci(const char *a, const char *b) {
+    while (*a && *b) {
+        char ca = *a++;
+        char cb = *b++;
+        if (ca >= 'A' && ca <= 'Z') {
+            ca = (char)(ca + ('a' - 'A'));
+        }
+        if (cb >= 'A' && cb <= 'Z') {
+            cb = (char)(cb + ('a' - 'A'));
+        }
+        if (ca != cb) {
+            return 0;
+        }
+    }
+    return *a == '\0' && *b == '\0';
+}
+
+int watch_ui_open_page_name(const char *name) {
+    if (!name) {
+        return -22;
+    }
+    if (name[0] >= '1' && name[0] <= '6' && name[1] == '\0') {
+        return watch_ui_open_page(name[0] - '1');
+    }
+    if (name_eq_ci(name, "next")) {
+        return watch_ui_step_page(1);
+    }
+    if (name_eq_ci(name, "prev") || name_eq_ci(name, "previous")) {
+        return watch_ui_step_page(-1);
+    }
+    if (name_eq_ci(name, "clock") || name_eq_ci(name, "watch")) {
+        return watch_ui_open_page(PAGE_CLOCK);
+    }
+    if (name_eq_ci(name, "stopwatch") || name_eq_ci(name, "stop")) {
+        return watch_ui_open_page(PAGE_STOPWATCH);
+    }
+    if (name_eq_ci(name, "calendar") || name_eq_ci(name, "cal")) {
+        return watch_ui_open_page(PAGE_CALENDAR);
+    }
+    if (name_eq_ci(name, "calc") || name_eq_ci(name, "calculator")) {
+        return watch_ui_open_page(PAGE_CALC);
+    }
+    if (name_eq_ci(name, "wifi") || name_eq_ci(name, "wlan")) {
+        return watch_ui_open_page(PAGE_WIFI);
+    }
+    if (name_eq_ci(name, "system") || name_eq_ci(name, "sys")) {
+        return watch_ui_open_page(PAGE_SYSTEM);
+    }
+    return -22;
+}
+
+int watch_ui_auto_enabled(void) {
+    return s_auto_rotate ? 1 : 0;
+}
+
+void watch_ui_set_auto(int enabled) {
+    s_auto_rotate = enabled ? 1 : 0;
+}
+
+static void consume_ui_requests(void) {
+    int page = s_req_page;
+    if (page >= 0) {
+        s_req_page = -1;
+        s_req_step = 0;
+        if (page < PAGE_COUNT) {
+            show_page(page);
+            watch_ui_update();
+            s_rotate_accum = 0;
+        }
+        return;
+    }
+    int step = s_req_step;
+    if (step != 0) {
+        s_req_step = 0;
+        int next = (s_page + (step > 0 ? 1 : PAGE_COUNT - 1)) % PAGE_COUNT;
+        show_page(next);
+        watch_ui_update();
+        s_rotate_accum = 0;
+    }
 }
 
 void watch_ui_rotate(uint32_t elapsed_ms) {
+    if (s_splash_active) {
+        s_splash_elapsed += elapsed_ms;
+        if (s_splash_elapsed >= WATCH_SPLASH_MS) {
+            s_splash_active = 0;
+            if (s_splash) {
+                lv_obj_delete(s_splash);
+                s_splash = 0;
+                s_splash_arc_outer = 0;
+                s_splash_arc_inner = 0;
+                s_splash_bar = 0;
+            }
+            s_rotate_accum = 0;
+            if (s_req_page >= 0 || s_req_step != 0) {
+                consume_ui_requests();
+            } else {
+                show_page(PAGE_CLOCK);
+                watch_ui_update();
+            }
+            return;
+        }
+        if (s_splash_arc_outer) {
+            lv_arc_set_rotation(
+                s_splash_arc_outer,
+                (int32_t)((s_splash_elapsed * 360U) / WATCH_SPLASH_MS));
+        }
+        if (s_splash_arc_inner) {
+            lv_arc_set_rotation(
+                s_splash_arc_inner,
+                180 - (int32_t)((s_splash_elapsed * 300U) / WATCH_SPLASH_MS));
+        }
+        if (s_splash_bar) {
+            lv_bar_set_value(
+                s_splash_bar,
+                (int32_t)((s_splash_elapsed * 100U) / WATCH_SPLASH_MS),
+                LV_ANIM_OFF);
+        }
+        s_rotate_accum = 0;
+        return;
+    }
+    consume_ui_requests();
+    if (!s_auto_rotate) {
+        s_rotate_accum = 0;
+        return;
+    }
     s_rotate_accum += elapsed_ms;
     if (s_rotate_accum < WATCH_PAGE_MS) {
         return;

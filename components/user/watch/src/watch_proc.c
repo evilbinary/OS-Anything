@@ -15,10 +15,12 @@
 #include "wlan.h"
 #include "timer.h"
 #include "watch_app.h"
+#include "watch_shell.h"
 
 static unsigned char s_ui_stack[16384] __attribute__((aligned(16)));
 static unsigned char s_net_stack[8192] __attribute__((aligned(16)));
 static unsigned char s_monitor_stack[8192] __attribute__((aligned(16)));
+static unsigned char s_shell_stack[8192] __attribute__((aligned(16)));
 
 static void log_spawn(const char *name, int pid) {
     serial_puts("[watch] proc spawn ");
@@ -84,6 +86,12 @@ int oa_app_start(void) {
                            s_monitor_stack, sizeof(s_monitor_stack));
     if (pid > 0) {
         log_spawn("monitor", pid);
+        created++;
+    }
+    pid = oa_process_spawn("shell", watch_shell_entry, 0, s_shell_stack,
+                           sizeof(s_shell_stack));
+    if (pid > 0) {
+        log_spawn("shell", pid);
         created++;
     }
     if (created == 0) {
