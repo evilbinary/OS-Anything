@@ -9,24 +9,24 @@ id: loader-elf
 role: runtime
 version: 0.1.0
 status: experimental
-description: "AArch64 ELF64 加载器：从内存镜像解析 PT_LOAD、加载用户镜像并返回入口，提供 loader.v1。"
+description: "ELF 用户镜像加载器：支持 AArch64 ELF64 与 ARM ELF32，解析 PT_LOAD、加载用户镜像并返回入口，提供 loader.v1。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
 targets: [qemu, metal]
-toolchains: [aarch64-none-elf]
+toolchains: [aarch64-none-elf, arm-none-eabi]
 
 provides: [loader.v1]
 requires: []
 
-architectures: [arm64]
+architectures: [arm64, arm]
 
 compatibility:
   families: [baremetal, microkernel]
   domain: kernel
-  isa: armv8a
+  isa: [armv7a, armv8a]
 
 implementations:
   default:
     source: src/loader_elf.c
-    description: AArch64 ELF64 PT_LOAD 加载器
+    description: AArch64 ELF64 / ARM ELF32 PT_LOAD 加载器

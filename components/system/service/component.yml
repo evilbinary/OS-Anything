@@ -14,12 +14,12 @@ author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
 targets: [qemu, metal]
-toolchains: [aarch64-none-elf]
+toolchains: [aarch64-none-elf, arm-none-eabi]
 
 provides: []
 requires: [service.v1, mk.syscall.v1, iface.v1]
 
-architectures: [arm64]
+architectures: [arm64, arm]
 
 tests:
   - id: service-auth-unit
@@ -31,7 +31,7 @@ tests:
 compatibility:
   families: microkernel
   domain: process
-  isa: armv8a
+  isa: [armv8a, armv7a]
 
 implementations:
   default:

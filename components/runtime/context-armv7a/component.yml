@@ -1,0 +1,35 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-19
+
+apiVersion: osa/v0
+kind: Component
+id: context-armv7a
+role: runtime
+version: 0.1.0
+status: experimental
+description: "ARMv7-A 完整任务上下文：USR/SVC trap frame、协作式任务切换、per-CPU current 与 aspace 绑定，提供 context.v1 扩展。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [arm-none-eabi]
+
+provides: [context.v1]
+requires: [cpu.v1]
+
+architectures: [arm]
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: kernel
+  isa: armv7a
+
+implementations:
+  default:
+    source: src/context_armv7a.c
+    description: ARMv7-A 完整任务上下文（USR/SVC trap frame + 协作式切换 + aspace 绑定）
+    arm:
+      sources: [src/switch.S]
+      include: [include, ../cpu/include]

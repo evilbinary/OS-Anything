@@ -1,0 +1,33 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-19
+
+apiVersion: osa/v0
+kind: Component
+id: smp-armv7a
+role: kernel
+version: 0.1.0
+status: experimental
+description: "ARMv7-A 单核 SMP 兼容层：提供 smp.v1 全部接口，smp_online_count 恒为 1，BKL/锁为空操作；用于 Cortex-A7 单核 RV1103 与 QEMU arm virt 验证。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [arm-none-eabi]
+
+provides: [smp.v1]
+requires: [cpu.v1]
+
+architectures: [arm]
+
+compatibility:
+  families: [microkernel]
+  domain: kernel
+  isa: armv7a
+
+implementations:
+  default:
+    source: src/smp_armv7a.c
+    include: [include, ../cpu/include]
+    description: ARMv7-A 单核 smp.v1 stub

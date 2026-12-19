@@ -9,12 +9,12 @@ id: gic-v2
 role: driver
 version: 0.1.0
 status: experimental
-description: "ARM GICv2 中断控制器驱动：distributor/CPU interface，提供 irq-controller.v1。"
+description: "ARM GICv2/GIC-400 中断控制器驱动：distributor/CPU interface，支持 AArch64 与 ARMv7-A Cortex-A7，提供 irq-controller.v1。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
 targets: [qemu, metal]
-toolchains: [aarch64-none-elf]
+toolchains: [aarch64-none-elf, arm-none-eabi]
 
 provides: [irq-controller.v1]
 requires: [cpu.v1]
@@ -28,14 +28,15 @@ resources:
   irq: 0
   dma: false
 
-architectures: [arm64]
+architectures: [arm64, arm]
 
 compatibility:
   families: [baremetal, microkernel]
   domain: kernel
-  isa: armv8a
+  isa: [armv8a, armv7a]
 
 implementations:
   default:
     source: src/gic_v2.c
-    description: QEMU virt / GICv2 distributor + CPU interface
+    include: [include, ../cpu/include]
+    description: GICv2/GIC-400 distributor + CPU interface（QEMU virt / RV1103）

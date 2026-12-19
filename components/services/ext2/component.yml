@@ -14,17 +14,17 @@ author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
 targets: [qemu, metal]
-toolchains: [aarch64-none-elf]
+toolchains: [aarch64-none-elf, arm-none-eabi]
 
 provides: [ext2.v1]
 requires: [block.v1]
 
-architectures: [arm64]
+architectures: [arm64, arm]
 
 compatibility:
   families: [baremetal, microkernel]
   domain: [kernel, process]
-  isa: armv8a
+  isa: [armv8a, armv7a]
 
 implementations:
   default:

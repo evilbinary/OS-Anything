@@ -14,12 +14,12 @@ author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
 targets: [qemu, metal]
-toolchains: [aarch64-none-elf]
+toolchains: [aarch64-none-elf, arm-none-eabi]
 
 provides: [vfs.v1]
 requires: [runtime.v1, oafs.v1, oafs2.v1, fat32.v1, ext2.v1]
 
-architectures: [arm64]
+architectures: [arm64, arm]
 
 tests:
   - id: vfs-fstab-unit
@@ -46,7 +46,7 @@ tests:
 compatibility:
   families: [baremetal, microkernel]
   domain: [kernel, process]
-  isa: armv8a
+  isa: [armv8a, armv7a]
 
 implementations:
   default:

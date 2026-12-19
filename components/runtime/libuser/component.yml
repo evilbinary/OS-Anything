@@ -14,12 +14,12 @@ author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
 targets: [qemu, metal]
-toolchains: [aarch64-none-elf, native]
+toolchains: [aarch64-none-elf, native, arm-none-eabi]
 
 provides: [block.v1]
 requires: []
 
-architectures: [arm64, x86_64]
+architectures: [arm64, x86_64, arm]
 
 tests:
   - id: libuser-core-unit

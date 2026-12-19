@@ -1,0 +1,38 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-19
+
+apiVersion: osa/v0
+kind: Component
+id: aspace-armv7a
+role: kernel
+version: 0.1.0
+status: experimental
+description: "ARMv7-A 每进程地址空间：短描述符 L1/L2 页表、身份映射内核/设备 section、用户 code/stack/data/mmap 4 KiB 页按需缺页、共享/设备/物理窗口映射与 aspace.v1。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [arm-none-eabi]
+
+provides: [aspace.v1]
+requires: [pmm.v1, mmu.v1, cpu.v1]
+
+architectures: [arm]
+
+compatibility:
+  families: [microkernel]
+  domain: kernel
+  isa: armv7a
+
+implementations:
+  default:
+    source: src/aspace_armv7a.c
+    include:
+      - include
+      - ../mmu-armv7a/include
+      - ../pmm/include
+      - ../cpu/include
+      - ../../common/include
+    description: ARMv7-A 短描述符每进程地址空间与按需分页

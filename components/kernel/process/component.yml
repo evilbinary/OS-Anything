@@ -14,17 +14,17 @@ author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
 targets: [qemu, metal]
-toolchains: [aarch64-none-elf, riscv32-esp-elf, xtensa-esp32-elf]
+toolchains: [aarch64-none-elf, riscv32-esp-elf, xtensa-esp32-elf, arm-none-eabi]
 
 provides: [process.v1]
 requires: [cpu.v1, context.v1, aspace.v1, pmm.v1, timer.v1]
 
-architectures: [arm64, riscv32, xtensa]
+architectures: [arm64, riscv32, xtensa, arm]
 
 compatibility:
   families: [baremetal, microkernel]
   domain: kernel
-  isa: [armv8a, rv32imc, esp32]
+  isa: [armv8a, rv32imc, esp32, armv7a]
 
 implementations:
   default:

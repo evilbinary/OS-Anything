@@ -1,7 +1,7 @@
 # OS-Anything
 # Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
-# Date: 2026-12-17
+# Date: 2026-12-19
 
 apiVersion: osa/v0
 kind: Component
@@ -9,7 +9,7 @@ id: exception-armv7a
 role: kernel
 version: 0.1.0
 status: experimental
-description: "ARMv7-A 低地址异常向量表、IRQ 现场保存/恢复与异常分发，提供 exception.v1。"
+description: "ARMv7-A 完整异常向量（VBAR/U/SVC/IRQ/ABT/UND）、USR/SVC trap frame 保存/恢复与 microkernel sync/irq 分发，提供 exception.v1。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -22,13 +22,14 @@ requires: [cpu.v1]
 architectures: [arm]
 
 compatibility:
-  families: baremetal
+  families: [baremetal, microkernel]
   domain: kernel
   isa: armv7a
 
 implementations:
   default:
     source: src/exception_armv7a.c
-    description: ARMv7-A 低地址向量表、IRQ frame 和异常分发
+    description: ARMv7-A VBAR 向量表、USR/SVC trap frame 和 IRQ/fault 入口
     arm:
       sources: [src/vectors.S]
+      include: [include, ../cpu/include]

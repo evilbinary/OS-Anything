@@ -1,0 +1,37 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-19
+
+apiVersion: osa/v0
+kind: Component
+id: boot-armv7a-virt
+role: boot
+version: 0.1.0
+status: experimental
+description: "QEMU virt ARMv7-A（Cortex-A7）启动入口：关闭 U-Boot/固件残留 cache、清 BSS、建立 SVC 栈并传入 PL011/GICv2/ARM generic timer/64MB 内存信息，跳转 microkernel。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu]
+toolchains: [arm-none-eabi]
+
+provides: [boot.armv7a-virt]
+requires: [kernel.v1]
+
+architectures: [arm]
+entry: elf
+topologies: [combined]
+firmware: qemu
+artifacts: [firmware.elf, firmware.bin]
+
+implementations:
+  default:
+    source: src/startup.S
+    description: QEMU virt ARMv7-A 启动、栈/BSS 初始化和 oa_boot_info
+    kind: armv7a-virt
+    arm:
+      sources: [src/boot.c]
+      include: [../common/include]
+      linker: linker.ld
+      no_template: true

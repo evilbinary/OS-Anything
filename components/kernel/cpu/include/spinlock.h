@@ -14,6 +14,47 @@ typedef struct {
 
 #define SPINLOCK_INIT {0}
 
+#if defined(__arm__) && !defined(__aarch64__)
+
+static inline void spin_lock(spinlock_t *lock) {
+    unsigned int tmp;
+    unsigned int one = 1;
+    __asm__ volatile(
+        "1:\n"
+        "ldrex %0, [%1]\n"
+        "cmp %0, #0\n"
+        "bne 1b\n"
+        "strex %0, %2, [%1]\n"
+        "cmp %0, #0\n"
+        "bne 1b\n"
+        : "=&r"(tmp)
+        : "r"(&lock->locked), "r"(one)
+        : "cc", "memory");
+}
+
+static inline void spin_unlock(spinlock_t *lock) {
+    __asm__ volatile("dmb\n"
+                     "str %0, [%1]"
+                     :: "r"(0u), "r"(&lock->locked)
+                     : "memory");
+}
+
+static inline unsigned long spin_lock_irqsave(spinlock_t *lock) {
+    unsigned long flags;
+    __asm__ volatile("mrs %0, cpsr" : "=r"(flags) :: "memory");
+    __asm__ volatile("cpsid i" ::: "memory");
+    spin_lock(lock);
+    return flags;
+}
+
+static inline void spin_unlock_irqrestore(spinlock_t *lock,
+                                          unsigned long flags) {
+    spin_unlock(lock);
+    __asm__ volatile("msr cpsr_c, %0" :: "r"(flags) : "memory", "cc");
+}
+
+#else
+
 static inline void spin_lock(spinlock_t *lock) {
     unsigned int tmp;
     unsigned int one = 1;
@@ -47,5 +88,7 @@ static inline void spin_unlock_irqrestore(spinlock_t *lock,
     spin_unlock(lock);
     __asm__ volatile("msr daif, %0" :: "r"(flags) : "memory");
 }
+
+#endif
 
 #endif

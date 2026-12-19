@@ -38,7 +38,23 @@ void __aeabi_memmove(void *dest, const void *src, unsigned long n) {
     memmove(dest, src, n);
 }
 
+void __aeabi_memmove4(void *dest, const void *src, unsigned long n) {
+    memmove(dest, src, n);
+}
+
+void __aeabi_memmove8(void *dest, const void *src, unsigned long n) {
+    memmove(dest, src, n);
+}
+
 void __aeabi_memset(void *dest, unsigned long n, int c) {
+    memset(dest, c, n);
+}
+
+void __aeabi_memset4(void *dest, unsigned long n, int c) {
+    memset(dest, c, n);
+}
+
+void __aeabi_memset8(void *dest, unsigned long n, int c) {
     memset(dest, c, n);
 }
 

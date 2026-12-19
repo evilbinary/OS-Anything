@@ -49,6 +49,10 @@
 #define OA_SCHED_PIDS 64
 #define OA_MK_PAGING_FRAMES 1024
 
+#if defined(__arm__) && !defined(__aarch64__)
+#define OA_MK_ARM32 1
+#endif
+
 extern char __kernel_end[];
 extern int oa_board_init(void) __attribute__((weak));
 
@@ -76,6 +80,7 @@ static void tlb_flush_pending(unsigned int cpu) {
     for (unsigned int word = 0; word < 4; word++) {
         unsigned long bits = g_tlb_pending[cpu][word];
         g_tlb_pending[cpu][word] = 0;
+#ifndef OA_MK_ARM32
         for (unsigned int b = 0; b < 64; b++) {
             if ((bits & (1UL << b)) == 0) {
                 continue;
@@ -87,11 +92,18 @@ static void tlb_flush_pending(unsigned int cpu) {
             unsigned long value = (unsigned long)asid << 48;
             __asm__ volatile("tlbi aside1, %0" :: "r"(value) : "memory");
         }
+#else
+        (void)bits;
+#endif
     }
     cpu_barrier();
 }
 
 static void oa_kernel_tlb_shootdown(unsigned int asid, unsigned int cpu_mask) {
+#ifdef OA_MK_ARM32
+    (void)asid;
+    (void)cpu_mask;
+#else
     unsigned int self = cpu_id();
     for (unsigned int cpu = 0; cpu < g_start_cpus && cpu < OA_MK_CPUS; cpu++) {
         if (cpu == self || (cpu_mask & (1u << cpu)) == 0) {
@@ -101,6 +113,7 @@ static void oa_kernel_tlb_shootdown(unsigned int asid, unsigned int cpu_mask) {
         __asm__ volatile("dsb sy" ::: "memory");
         intc_send_ipi(cpu, OA_MK_IPI_TLB);
     }
+#endif
 }
 
 static oa_aspace_t g_idle_space;
@@ -267,6 +280,26 @@ void *sync_entry(void *frame) {
         smp_unlock_all();
         return next;
     }
+#ifdef OA_MK_ARM32
+    if (ec == 0x24 || ec == 0x20) {
+        unsigned long far = exception_fault_addr();
+        if (aspace_handle_fault(aspace_current(), far) == 0) {
+            smp_unlock();
+            return frame;
+        }
+        int pid = process_current();
+        serial_puts("[oa] fault pid=");
+        serial_putu((unsigned long long)pid);
+        serial_puts(" esr=");
+        serial_putu((unsigned long long)esr);
+        serial_puts(" far=");
+        serial_puthex((unsigned long long)far);
+        serial_putc('\n');
+        void *next = mk_exit_current(-1);
+        smp_unlock_all();
+        return next;
+    }
+#else
     if (ec == 0x24 || ec == 0x25) {
         unsigned long far;
         __asm__ volatile("mrs %0, far_el1" : "=r"(far));
@@ -275,6 +308,7 @@ void *sync_entry(void *frame) {
             return frame;
         }
     }
+#endif
     int pid = process_current();
     serial_puts("[oa] fault pid=");
     serial_putu((unsigned long long)pid);
@@ -310,8 +344,12 @@ static void *mk_schedule_cpu1(void *frame) {
 
 void *irq_entry(void *frame) {
     smp_lock();
+#ifdef OA_MK_ARM32
+    unsigned long mpidr = 0;
+#else
     unsigned long mpidr;
     __asm__ volatile("mrs %0, mpidr_el1" : "=r"(mpidr));
+#endif
     unsigned int irq = intc_ack();
     if ((mpidr & 0xFFUL) != 0) {
         if (irq < 1020) {
@@ -488,7 +526,7 @@ void kernel_main(const oa_boot_info_t *boot) {
     if (g_smp_sched) {
         serial_puts("[oa] mk smp user cpu1\n");
     }
-    exception_irq_enable();
     serial_puts("[oa] microkernel: ipc ready, entering user mode\n");
+    exception_irq_enable();
     cpu_halt();
 }

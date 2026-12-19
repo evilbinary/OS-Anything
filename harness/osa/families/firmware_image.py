@@ -260,6 +260,27 @@ def _gcc_prefix(compiler: str) -> str:
     return name + "-"
 
 
+def _find_arm_libgcc(env: dict) -> str | None:
+    """Locate ARM EABI compiler helpers (__aeabi_uldivmod, ...)."""
+    gcc = _which(env, "arm-none-eabi-gcc")
+    if not gcc:
+        return None
+    try:
+        proc = subprocess.run(
+            [gcc, "-print-libgcc-file-name"],
+            cwd=Path.cwd(),
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+    except OSError:
+        return None
+    candidate = proc.stdout.strip()
+    if proc.returncode == 0 and candidate and Path(candidate).is_file():
+        return candidate
+    return None
+
+
 def _find_rust_lld(env: dict) -> str | None:
     found = shutil.which("rust-lld", path=env.get("PATH", ""))
     if found:
@@ -1477,6 +1498,7 @@ def build(
     clang = _which(env, "clang")
     lld = _which(env, "ld.lld")
     rust_lld = _find_rust_lld(env)
+    arm_libgcc = _find_arm_libgcc(env) if arch == "arm" else None
     gcc = None
     if gcc_mode:
         gcc = _find_cross_gcc(env, arch)
@@ -1757,6 +1779,8 @@ def build(
             user_link.append(str(crt0_obj))
         user_link += [str(obj) for obj in lib_objects]
         user_link += [str(obj) for obj in user_objs]
+        if arm_libgcc:
+            user_link.append(arm_libgcc)
         user_link += ["-o", str(user_elf)]
         proc = subprocess.run(user_link, cwd=out_dir, capture_output=True, text=True, env=env)
         log.append("$ " + " ".join(user_link))
@@ -1831,8 +1855,12 @@ def build(
             str(elf),
             *[str(o) for o in objects],
         ]
+        if arm_libgcc:
+            link_command.append(arm_libgcc)
     else:
         link_command = [lld, "-T", str(linker), "-o", str(elf), *[str(o) for o in objects]]
+        if arm_libgcc:
+            link_command.append(arm_libgcc)
     proc = subprocess.run(link_command, cwd=out_dir, capture_output=True, text=True, env=env)
     log.append("$ " + " ".join(link_command))
     log.append((proc.stdout or "") + (proc.stderr or ""))

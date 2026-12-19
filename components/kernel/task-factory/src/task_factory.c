@@ -177,7 +177,12 @@ static int start_image(const unsigned char *elf, unsigned long size,
         return -22;
     }
     aspace_protect_code(space);
+#if defined(__aarch64__)
     __asm__ volatile("dsb sy; ic iallu; isb" ::: "memory");
+#else
+    cpu_barrier();
+    cpu_icache_invalidate();
+#endif
     if (previous) {
         aspace_switch(previous);
     }

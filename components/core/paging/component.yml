@@ -14,7 +14,7 @@ license: Apache-2.0
 
 language: c
 targets: [host, qemu, metal]
-toolchains: [native, mainstream, aarch64-none-elf, riscv64-none-elf]
+toolchains: [native, mainstream, aarch64-none-elf, riscv64-none-elf, arm-none-eabi]
 # rust: 模板待添加
 
 provides: [vm.paging.v1]
@@ -32,7 +32,7 @@ tests:
 compatibility:
   families: [microkernel, sim, unikernel]
   domain: [kernel, host]
-  isa: [armv8a, x86_64]
+  isa: [armv8a, x86_64, armv7a]
 
 implementations:
   baseline:

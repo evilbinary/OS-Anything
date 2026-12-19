@@ -14,17 +14,17 @@ author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
 targets: [qemu, metal]
-toolchains: [aarch64-none-elf]
+toolchains: [aarch64-none-elf, arm-none-eabi]
 
 provides: [oafs.v1, oafs2.v1]
 requires: [block.v1]
 
-architectures: [arm64]
+architectures: [arm64, arm]
 
 compatibility:
   families: [baremetal, microkernel]
   domain: [kernel, process]
-  isa: armv8a
+  isa: [armv8a, armv7a]
 
 implementations:
   default:
@@ -33,6 +33,8 @@ implementations:
       - ../../common/include
     description: OA-FS v1 快照区；oafs2.c 提供可写 OA-FS v2 磁盘文件系统
     arm64:
+      sources: [src/oafs2.c]
+    arm:
       sources: [src/oafs2.c]
     user:
       source: src/oafs.c

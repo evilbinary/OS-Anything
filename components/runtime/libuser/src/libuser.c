@@ -11,6 +11,51 @@
 #include "libuser.h"
 #include <stdarg.h>
 
+#if defined(__arm__) && !defined(__aarch64__)
+/* ARM EABI compiler helper entry points used for word-aligned copies/clears
+ * in user images that do not link runtime-c. */
+void *memcpy(void *dst, const void *src, unsigned long n);
+void *memmove(void *dst, const void *src, unsigned long n);
+void *memset(void *dst, int c, unsigned long n);
+
+void __aeabi_memcpy(void *dest, const void *src, unsigned long n) {
+    memcpy(dest, src, n);
+}
+void __aeabi_memcpy4(void *dest, const void *src, unsigned long n) {
+    memcpy(dest, src, n);
+}
+void __aeabi_memcpy8(void *dest, const void *src, unsigned long n) {
+    memcpy(dest, src, n);
+}
+void __aeabi_memmove(void *dest, const void *src, unsigned long n) {
+    memmove(dest, src, n);
+}
+void __aeabi_memmove4(void *dest, const void *src, unsigned long n) {
+    memmove(dest, src, n);
+}
+void __aeabi_memmove8(void *dest, const void *src, unsigned long n) {
+    memmove(dest, src, n);
+}
+void __aeabi_memset(void *dest, unsigned long n, int c) {
+    memset(dest, c, n);
+}
+void __aeabi_memset4(void *dest, unsigned long n, int c) {
+    memset(dest, c, n);
+}
+void __aeabi_memset8(void *dest, unsigned long n, int c) {
+    memset(dest, c, n);
+}
+void __aeabi_memclr(void *dest, unsigned long n) {
+    memset(dest, 0, n);
+}
+void __aeabi_memclr4(void *dest, unsigned long n) {
+    memset(dest, 0, n);
+}
+void __aeabi_memclr8(void *dest, unsigned long n) {
+    memset(dest, 0, n);
+}
+#endif
+
 unsigned long oa_strlen(const char *s) {
     unsigned long n = 0;
     while (s[n]) {

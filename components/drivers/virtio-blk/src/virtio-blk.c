@@ -98,8 +98,8 @@ typedef struct {
     volatile virtq_used_t *used;
     unsigned short used_seen;
     unsigned long long capacity;
-    unsigned long long queue_pa;
-    unsigned long long io_pa;
+    unsigned long queue_pa;
+    unsigned long io_pa;
     int initialized;
 } virtio_blk_dev_t;
 
@@ -109,10 +109,14 @@ static unsigned char g_queue_pages[VIRTIO_BLK_MAX_DEVICES][4096]
 static unsigned char g_io_pages[VIRTIO_BLK_MAX_DEVICES][4096]
     __attribute__((aligned(4096)));
 
-unsigned long long mk_phys(void *ptr);
+unsigned long mk_phys(const void *ptr);
 
 static void virtio_barrier(void) {
+#if defined(__arm__) && !defined(__aarch64__)
+    __asm__ volatile("dsb" ::: "memory");
+#else
     __asm__ volatile("dsb sy" ::: "memory");
+#endif
 }
 
 void *memcpy(void *dst, const void *src, unsigned long n);

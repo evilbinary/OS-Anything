@@ -9,12 +9,12 @@ id: microkernel
 role: kernel
 version: 0.1.0
 status: experimental
-description: "ARM64 QEMU 微内核：只做 EL0 任务、地址空间、定时抢占和同步 IPC；串口/时钟/init 是用户态服务。"
+description: "AArch64 / ARMv7-A 微内核：只做用户态任务、地址空间、定时抢占和同步 IPC；串口/时钟/init 是用户态服务。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
 targets: [qemu, metal]
-toolchains: [aarch64-none-elf]
+toolchains: [aarch64-none-elf, arm-none-eabi]
 
 provides: [kernel.v1]
 requires:
@@ -41,16 +41,18 @@ requires:
   - usercopy.v1
   - task-factory.v1
 
-architectures: [arm64]
+architectures: [arm64, arm]
 
 compatibility:
   families: microkernel
   domain: kernel
-  isa: armv8a
+  isa: [armv8a, armv7a]
 
 implementations:
   default:
     source: src/kernel.c
     description: 微内核主体 + 用户态服务加载
     arm64:
+      include: [../kernel/include, ../task-factory/include, ../../services/syscall-mk/include]
+    arm:
       include: [../kernel/include, ../task-factory/include, ../../services/syscall-mk/include]

@@ -9,12 +9,12 @@ id: timer-arm-generic
 role: driver
 version: 0.1.0
 status: experimental
-description: "ARM generic timer（CNTP）驱动，产生 PPI 30 定时中断，提供 timer 硬件后端。"
+description: "ARM generic timer 驱动（AArch64 CNTP/CNTV_EL0 与 ARMv7-A CP15 CNTP/CNTV），提供 timer 硬件后端。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
 targets: [qemu, metal]
-toolchains: [aarch64-none-elf]
+toolchains: [aarch64-none-elf, arm-none-eabi]
 
 provides: []
 requires: [timer.v1, irq.v1, cpu.v1]
@@ -22,19 +22,21 @@ requires: [timer.v1, irq.v1, cpu.v1]
 protocol: platform
 matches:
   - "dt:arm,armv8-timer"
+  - "dt:arm,armv7-timer"
 resources:
   mmio: false
   irq: 30
   dma: false
 
-architectures: [arm64]
+architectures: [arm64, arm]
 
 compatibility:
   families: [baremetal, microkernel]
   domain: kernel
-  isa: armv8a
+  isa: [armv8a, armv7a]
 
 implementations:
   default:
     source: src/timer_arm_generic.c
-    description: ARM generic physical timer (CNTP) + PPI 30
+    include: [include, ../cpu/include, ../irq/include]
+    description: ARM generic timer（AArch64 EL0 与 ARMv7 CP15）

@@ -2,22 +2,58 @@
  * OS-Anything
  * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
  * SPDX-License-Identifier: Apache-2.0
- * Date: 2026-12-17
+ * Date: 2026-12-19
  *
- * ARMv7-A short-descriptor MMU: 1 MiB identity sections.
+ * ARMv7-A short-descriptor MMU: 1 MiB identity sections for kernel/MMIO.
+ * Per-process 4 KiB user mappings live in aspace-armv7a; every address space
+ * starts from the same kernel identity map filled by mmu_fill_kernel_map().
  */
 
 #include "mmu.h"
 #include "cpu.h"
 
 #define MMU_SECTION 0x2UL
-#define MMU_AP_FULL 0xC00UL
-#define MMU_NORMAL (MMU_SECTION | MMU_AP_FULL | (1UL << 3) | (1UL << 2))
-#define MMU_DEVICE (MMU_SECTION | MMU_AP_FULL)
+#define MMU_AP_FULL (3UL << 10)
+#define MMU_S (1UL << 16)
+#define MMU_XN (1UL << 4)
+#define MMU_B (1UL << 2)
+#define MMU_C (1UL << 3)
+/* Normal WB cacheable, executable, full access. */
+#define MMU_NORMAL (MMU_SECTION | MMU_AP_FULL | MMU_C | MMU_B | MMU_S)
+/* Shareable Device, executable-never, full access. */
+#define MMU_DEVICE (MMU_SECTION | MMU_AP_FULL | MMU_B | MMU_XN | MMU_S)
 
 static unsigned long g_l1[4096] __attribute__((aligned(16384)));
 static oa_mem_map_t g_platform_map;
 static int g_initialized;
+
+void mmu_fill_kernel_map(unsigned long *l1) {
+    if (!l1) {
+        return;
+    }
+    for (int i = 0; i < 4096; i++) {
+        l1[i] = 0;
+    }
+    const oa_mem_region_t *regions = g_platform_map.regions;
+    unsigned long count = g_platform_map.count;
+    if (!regions || !count) {
+        return;
+    }
+    for (unsigned long r = 0; r < count; r++) {
+        if (!regions[r].size) {
+            continue;
+        }
+        unsigned long start = regions[r].base >> 20;
+        unsigned long end =
+            (regions[r].base + regions[r].size + 0xFFFFFUL) >> 20;
+        unsigned long attr = regions[r].type == OA_MEM_MMIO ? MMU_DEVICE
+                                                            : MMU_NORMAL;
+        for (unsigned long index = start; index < end && index < 4096;
+             index++) {
+            l1[index] = (index << 20) | attr;
+        }
+    }
+}
 
 int mmu_init(const oa_mem_map_t *map) {
     if (map) {
@@ -25,32 +61,12 @@ int mmu_init(const oa_mem_map_t *map) {
     } else if (!g_initialized) {
         return -22;
     }
-    for (int i = 0; i < 4096; i++) {
-        g_l1[i] = 0;
-    }
-    const oa_mem_region_t *regions = g_platform_map.regions;
-    unsigned long count = g_platform_map.count;
-    if (regions && count) {
-        for (unsigned long r = 0; r < count; r++) {
-            if (!regions[r].size) {
-                continue;
-            }
-            unsigned long first = regions[r].base >> 20;
-            unsigned long last =
-                (regions[r].base + regions[r].size + 0xFFFFFUL) >> 20;
-            unsigned long attr = regions[r].type == OA_MEM_MMIO
-                                     ? MMU_DEVICE
-                                     : MMU_NORMAL;
-            for (unsigned long index = first; index < last && index < 4096;
-                 index++) {
-                g_l1[index] = (index << 20) | attr;
-            }
-        }
-    }
+    mmu_fill_kernel_map(g_l1);
     unsigned long l1_phys = (unsigned long)g_l1;
     unsigned long zero = 0;
     unsigned long dacr = 1; /* domain 0 client */
-    __asm__ volatile("mcr p15, 0, %0, c2, c0, 2" :: "r"(zero) : "memory");
+    unsigned long ttbcr = 0; /* short descriptor, TTBR0 covers 4 GiB */
+    __asm__ volatile("mcr p15, 0, %0, c2, c0, 2" :: "r"(ttbcr) : "memory");
     __asm__ volatile("mcr p15, 0, %0, c2, c0, 0" :: "r"(l1_phys) : "memory");
     __asm__ volatile("mcr p15, 0, %0, c3, c0, 0" :: "r"(dacr) : "memory");
     __asm__ volatile("mcr p15, 0, %0, c8, c7, 0" :: "r"(zero) : "memory");
@@ -62,7 +78,10 @@ int mmu_init(const oa_mem_map_t *map) {
 int mmu_enable(void) {
     unsigned long sctlr;
     __asm__ volatile("mrc p15, 0, %0, c1, c0, 0" : "=r"(sctlr));
-    sctlr |= 1UL; /* M */
+    sctlr &= ~(1UL << 1);  /* A=0: allow unaligned accesses */
+    sctlr &= ~(1UL << 2);  /* C=0: data cache off during bring-up */
+    sctlr &= ~(1UL << 12); /* I=0: instruction cache off during bring-up */
+    sctlr |= 1UL;          /* M=1 */
     __asm__ volatile("mcr p15, 0, %0, c1, c0, 0" :: "r"(sctlr) : "memory");
     cpu_barrier();
     return 0;
@@ -86,7 +105,7 @@ unsigned long mmu_translate(unsigned long va) {
     if ((entry & 0x3UL) != MMU_SECTION) {
         return 0;
     }
-    return va;
+    return (entry & 0xFFF00000UL) | (va & 0xFFFFFUL);
 }
 
 unsigned long mmu_page_size(void) {

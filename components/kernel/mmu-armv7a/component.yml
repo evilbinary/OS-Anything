@@ -9,7 +9,7 @@ id: mmu-armv7a
 role: kernel
 version: 0.1.0
 status: experimental
-description: "ARMv7-A 短描述符 MMU：1 MiB section identity mapping、普通内存/设备属性，提供 mmu.v1。"
+description: "ARMv7-A 短描述符 MMU：1 MiB section identity mapping、普通内存/设备属性，提供 mmu.v1 与 aspace 使用的内核映射模板。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -22,11 +22,12 @@ requires: [cpu.v1]
 architectures: [arm]
 
 compatibility:
-  families: baremetal
+  families: [baremetal, microkernel]
   domain: kernel
   isa: armv7a
 
 implementations:
   default:
     source: src/mmu_armv7a.c
-    description: ARMv7-A 短描述符 1 MiB section identity mapping
+    include: [include, ../cpu/include]
+    description: ARMv7-A 短描述符 1 MiB section identity mapping + 内核映射模板

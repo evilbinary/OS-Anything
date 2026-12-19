@@ -1,0 +1,44 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-19
+
+apiVersion: osa/v0
+kind: Platform
+id: armv7a-virt-qemu
+version: 0.1.0
+description: "QEMU virt ARMv7-A（Cortex-A7）平台：64 MiB RAM @ 0x40000000、PL011 UART0 @ 0x09000000、GICv2 @ 0x08000000、ARM generic timer PPI 13 和 virtio-mmio，用于验证 Luckfox RV1103 microkernel 底座。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+arch: arm
+firmware: qemu
+boot: boot-armv7a-virt
+acpi: false
+dtb: false
+homepage: https://github.com/evilbinary/OS-Anything
+board:
+  vendor: QEMU
+  model: virt ARMv7
+  soc: QEMU virt
+  firmware: QEMU
+cpu:
+  model: cortex-a7
+  isa: armv7a
+  cores: 1
+  clock: virtual
+  smp: false
+memory:
+  default: 64MiB
+devices:
+  - match: mmio:0x09000000
+    driver: uart-pl011
+    note: PL011 UART0，stdio 串口，GIC SPI 1（INTID 33）
+  - match: mmio:0x08000000
+    driver: gic-v2
+    note: GICv2 distributor 0x08000000，CPU interface 0x08010000
+  - match: dt:arm,armv7-timer
+    driver: timer-arm-generic
+    note: ARM generic timer，non-secure physical timer PPI 14（INTID 30），24MHz
+  - match: mmio:0x0a000000
+    driver: virtio-blk
+    note: QEMU virtio-mmio block（modern，32 slots）

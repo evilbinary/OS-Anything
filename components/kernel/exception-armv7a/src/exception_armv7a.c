@@ -2,19 +2,29 @@
  * OS-Anything
  * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
  * SPDX-License-Identifier: Apache-2.0
- * Date: 2026-12-17
+ * Date: 2026-12-19
+ *
+ * ARMv7-A exception support: VBAR installation, synthetic ESR for the
+ * microkernel sync path and fault address helpers.
  */
 
 #include "exception.h"
 #include "cpu.h"
 
+extern char vector_table[];
+extern void *sync_entry(void *frame);
+extern void *irq_entry(void *frame);
+
 static exception_dispatch_t g_dispatch;
+static volatile unsigned long g_esr;
 
 int exception_init(void) {
     unsigned long sctlr;
     __asm__ volatile("mrc p15, 0, %0, c1, c0, 0" : "=r"(sctlr));
-    sctlr &= ~(1UL << 13); /* low vectors at 0x00000000 */
+    sctlr &= ~(1UL << 13); /* SCTLR.V=0 so VBAR selects the vector base */
     __asm__ volatile("mcr p15, 0, %0, c1, c0, 0" :: "r"(sctlr) : "memory");
+    __asm__ volatile("mcr p15, 0, %0, c12, c0, 0"
+                     :: "r"((unsigned long)vector_table) : "memory");
     cpu_barrier();
     return 0;
 }
@@ -25,9 +35,18 @@ int exception_set_dispatch(exception_dispatch_t fn) {
 }
 
 unsigned long exception_esr(void) {
-    unsigned long dfsr;
-    __asm__ volatile("mrc p15, 0, %0, c5, c0, 0" : "=r"(dfsr));
-    return dfsr;
+    return g_esr;
+}
+
+unsigned long exception_fault_addr(void) {
+    unsigned int ec = (unsigned int)((g_esr >> 26) & 0x3fUL);
+    unsigned long addr = 0;
+    if (ec == 0x24) {
+        __asm__ volatile("mrc p15, 0, %0, c6, c0, 0" : "=r"(addr));
+    } else if (ec == 0x20) {
+        __asm__ volatile("mrc p15, 0, %0, c6, c0, 2" : "=r"(addr));
+    }
+    return addr;
 }
 
 int exception_irq_enable(void) {
@@ -47,6 +66,26 @@ void *exception_entry(void *frame) {
     return frame;
 }
 
+void *exception_sync_svc(void *frame) {
+    g_esr = 0x15UL << 26; /* SVC */
+    return sync_entry(frame);
+}
+
+void *exception_sync_dabt(void *frame) {
+    g_esr = 0x24UL << 26; /* Data abort */
+    return sync_entry(frame);
+}
+
+void *exception_sync_pabt(void *frame) {
+    g_esr = 0x20UL << 26; /* Prefetch abort */
+    return sync_entry(frame);
+}
+
+void *exception_sync_und(void *frame) {
+    g_esr = 0x00UL << 26; /* Unknown/undefined */
+    return sync_entry(frame);
+}
+
 void *exception_frame_create(void (*entry)(void *),
                              void *arg,
                              void *stack,
@@ -54,7 +93,7 @@ void *exception_frame_create(void (*entry)(void *),
     if (!entry || !stack || stack_size < OA_EXCEPTION_FRAME_SIZE) {
         return 0;
     }
-    unsigned long top = ((unsigned long)stack + stack_size) & ~7UL;
+    unsigned long top = ((unsigned long)stack + stack_size) & ~15UL;
     unsigned long *frame =
         (unsigned long *)(top - OA_EXCEPTION_FRAME_SIZE);
     for (int i = 0; i < (int)(OA_EXCEPTION_FRAME_SIZE / sizeof(unsigned long));
@@ -62,13 +101,7 @@ void *exception_frame_create(void (*entry)(void *),
         frame[i] = 0;
     }
     frame[0] = (unsigned long)arg;
-    frame[13] = (unsigned long)entry;
+    frame[15] = (unsigned long)entry;
+    frame[16] = 0x13UL | 0xc0UL;
     return frame;
-}
-
-void exception_resume(void *frame) {
-    (void)frame;
-    for (;;) {
-        cpu_wfi();
-    }
 }

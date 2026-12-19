@@ -2,20 +2,24 @@
  * OS-Anything
  * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
  * SPDX-License-Identifier: Apache-2.0
- * Date: 2026-12-12
+ * Date: 2026-12-19
  *
- * RK3568 UART2, DesignWare APB 16550-compatible.
- * U-Boot already configures the pinmux and 1500000 8N1 divisor, so do not
- * touch DLL/DLH here.
+ * DesignWare APB 16550-compatible UART (RK3568 UART2 @ 0xfe660000,
+ * RV1106/RV1103 UART2 @ 0xff4c0000).  Used both as the privileged kernel
+ * console (physical base) and as the EL0 console driver (MMIO mapped at
+ * 0x48600000).  When a non-zero clock is provided the baud divisor is
+ * programmed for 115200 8N1; clock==0 keeps the firmware-programmed divisor.
  */
 
 #include "serial.h"
 
-#define UART_BASE 0xFE660000UL
+#define UART_BASE_DEFAULT 0xFE660000UL
 
 #define UART_RBR 0x00
 #define UART_THR 0x00
+#define UART_DLL 0x00
 #define UART_IER 0x04
+#define UART_DLH 0x04
 #define UART_FCR 0x08
 #define UART_LCR 0x0C
 #define UART_LSR 0x14
@@ -24,10 +28,12 @@
 #define UART_LSR_THRE 0x20
 
 #define UART_LCR_8N1  0x03
+#define UART_LCR_DLAB 0x83
 #define UART_FCR_INIT 0x07
 
-static volatile unsigned int *const uart =
-    (volatile unsigned int *)UART_BASE;
+static unsigned long g_uart_base = UART_BASE_DEFAULT;
+static volatile unsigned int *uart =
+    (volatile unsigned int *)UART_BASE_DEFAULT;
 
 static unsigned int rd(unsigned int off) {
     return uart[off / 4];
@@ -38,16 +44,31 @@ static void wr(unsigned int off, unsigned int value) {
 }
 
 int serial_init_with_base(unsigned long base, unsigned long clock) {
-    (void)base;
-    (void)clock;
-    return serial_init();
+    if (base) {
+        g_uart_base = base;
+    }
+    uart = (volatile unsigned int *)g_uart_base;
+    wr(UART_IER, 0x00); /* polled console */
+    if (clock) {
+        /* 115200 8N1: divisor = uart_clk / (16 * baud). */
+        unsigned long div = clock / (16UL * 115200UL);
+        if (div == 0) {
+            div = 1;
+        }
+        wr(UART_LCR, UART_LCR_DLAB);
+        wr(UART_DLL, (unsigned int)(div & 0xFFUL));
+        wr(UART_DLH, (unsigned int)((div >> 8) & 0xFFUL));
+        wr(UART_LCR, UART_LCR_8N1);
+    } else {
+        /* clock == 0: keep the firmware-programmed divisor and baud rate. */
+        wr(UART_LCR, UART_LCR_8N1);
+    }
+    wr(UART_FCR, UART_FCR_INIT);
+    return 0;
 }
 
 int serial_init(void) {
-    wr(UART_IER, 0x00);       /* polled console */
-    wr(UART_LCR, UART_LCR_8N1); /* DLAB=0; keep U-Boot divisor */
-    wr(UART_FCR, UART_FCR_INIT);
-    return 0;
+    return serial_init_with_base(0, 0);
 }
 
 void serial_putc(char c) {
@@ -62,8 +83,17 @@ void serial_putc(char c) {
     wr(UART_THR, (unsigned int)(unsigned char)c);
 }
 
+void serial_write(const char *s, unsigned long len) {
+    if (!s) {
+        return;
+    }
+    for (unsigned long i = 0; i < len; i++) {
+        serial_putc(s[i]);
+    }
+}
+
 void serial_puts(const char *s) {
-    while (*s) {
+    while (s && *s) {
         serial_putc(*s++);
     }
 }
