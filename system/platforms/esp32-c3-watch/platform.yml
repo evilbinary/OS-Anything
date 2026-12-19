@@ -1,0 +1,45 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-19
+
+apiVersion: osa/v0
+kind: Platform
+id: esp32-c3-watch
+version: 0.1.0
+description: "ESP32-C3 小手表：RISC-V 32 (RV32IMC) 单核、4MB Flash、ST7789 240x240 SPI LCD、CST816S I2C 触摸、WiFi。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+arch: riscv32
+firmware: baremetal
+boot: boot-esp32-c3
+acpi: false
+dtb: false
+homepage: https://github.com/evilbinary/OS-Anything
+board:
+  vendor: Espressif
+  model: ESP32-C3 Watch
+  soc: ESP32-C3
+  firmware: ESP-IDF bootloader (app partition image)
+cpu:
+  model: esp32c3
+  isa: rv32imc
+  cores: 1
+  clock: 160MHz
+  smp: false
+memory:
+  default: 400KiB
+  flash: 4MB
+devices:
+  - match: mmio:0x60043000
+    driver: usb-serial-jtag
+    note: "USB Serial/JTAG 日志控制台（/dev/cu.usbmodem*）"
+  - match: spi:spi2
+    driver: display-st7789
+    note: "ST7789 240x240 LCD (SPI2, mode 3, MOSI=GPIO6 SCLK=GPIO4 DC=GPIO8 RST=GPIO9 BL=GPIO10 CS=-1)"
+  - match: i2c:0x15
+    driver: touch-cst816s
+    note: "CST816S 触摸 (bit-bang I2C, SDA=GPIO5 SCL=GPIO7)"
+  - match: wifi:esp32c3
+    driver: net-esp32c3
+    note: "ESP32-C3 WiFi 待接入（参考 ESP-IDF）"

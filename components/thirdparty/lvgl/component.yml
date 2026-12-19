@@ -14,13 +14,13 @@ author: "evilbinary <rootntsd@gmail.com>"
 license: MIT
 language: c
 targets: [qemu, metal]
-toolchains: [aarch64-none-elf]
+toolchains: [aarch64-none-elf, riscv32-esp-elf]
 preview: preview.png
 
 provides: []
 requires: []
 
-architectures: [arm64]
+architectures: [arm64, riscv32]
 
 third_party:
   urls:
@@ -35,8 +35,8 @@ third_party:
 
 compatibility:
   families: [baremetal, microkernel]
-  domain: process
-  isa: armv8a
+  domain: [process, kernel]
+  isa: [armv8a, rv32imc]
 
 implementations:
   default:
@@ -100,6 +100,10 @@ implementations:
       - $third_party/src/font/fmt_txt/lv_font_fmt_txt.c
       - $third_party/src/font/lv_font.c
       - $third_party/src/font/lv_font_montserrat_14.c
+      - $third_party/src/font/lv_font_montserrat_16.c
+      - $third_party/src/font/lv_font_montserrat_20.c
+      - $third_party/src/font/lv_font_montserrat_28.c
+      - $third_party/src/font/lv_font_montserrat_40.c
       - $third_party/src/fs/lv_fs.c
       - $third_party/src/image/lv_bin_decoder.c
       - $third_party/src/image/lv_image_decoder.c
@@ -235,6 +239,10 @@ tests:
       - $third_party/src/font/fmt_txt/lv_font_fmt_txt.c
       - $third_party/src/font/lv_font.c
       - $third_party/src/font/lv_font_montserrat_14.c
+      - $third_party/src/font/lv_font_montserrat_16.c
+      - $third_party/src/font/lv_font_montserrat_20.c
+      - $third_party/src/font/lv_font_montserrat_28.c
+      - $third_party/src/font/lv_font_montserrat_40.c
       - $third_party/src/fs/lv_fs.c
       - $third_party/src/image/lv_bin_decoder.c
       - $third_party/src/image/lv_image_decoder.c

@@ -1,37 +1,37 @@
 # OS-Anything
 # Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
-# Date: 2026-12-18
+# Date: 2026-12-19
 
 apiVersion: osa/v0
 kind: Component
-id: boot-esp32-c3-qemu
+id: boot-esp32-c3
 role: boot
 version: 0.1.0
 status: experimental
-description: "QEMU esp32c3 启动入口（-kernel ELF）：RISC-V 32 IRAM 链接、栈/BSS 初始化、UART0 和 ESP32-C3 平台信息，跳转通用 baremetal kernel。"
+description: "ESP32-C3 通用启动入口：QEMU -kernel（IRAM）与真机 Flash（IROM/DROM/RAM）共用启动代码和 oa_boot_info，跳转通用 baremetal kernel。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [qemu]
+targets: [qemu, metal]
 toolchains: [riscv32-esp-elf]
 
-provides: [boot.esp32-c3-qemu]
+provides: [boot.esp32-c3]
 requires: [kernel.v1]
 
 architectures: [riscv32]
 entry: elf
 topologies: [combined]
-firmware: qemu
+firmware: baremetal
 artifacts: [firmware.elf, firmware.bin]
 
 implementations:
   default:
     source: src/startup.S
-    description: QEMU esp32c3 -kernel ELF 入口、栈/BSS 初始化和 oa_boot_info
-    kind: esp32-c3-qemu
+    description: ESP32-C3 M-mode 启动入口、栈/BSS 初始化和 oa_boot_info
+    kind: esp32-c3
     riscv32:
       sources: [src/boot.c]
       include: [../common/include]
-      linker: linker.ld
+      linker: linker-qemu.ld
       no_template: true

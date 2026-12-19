@@ -1,0 +1,42 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-19
+
+apiVersion: osa/v0
+kind: Component
+id: net-esp32c3
+role: driver
+version: 0.1.0
+status: experimental
+description: "ESP32-C3 WiFi/网络组件骨架：提供 watch 所需的扫描/STA/SNTP 状态快照接口；WiFi 驱动后续参考 ESP-IDF 接入，目前先输出稳定日志与空扫描结果。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [metal]
+toolchains: [riscv32-esp-elf]
+
+provides: []
+requires: [serial.v1]
+
+protocol: net
+matches:
+  - "wifi:esp32c3"
+resources:
+  mmio: true
+  irq: 0
+  dma: false
+
+architectures: [riscv32]
+
+compatibility:
+  families: [baremetal]
+  domain: kernel
+  isa: [rv32imc]
+
+implementations:
+  default:
+    source: src/net_esp32c3.c
+    include:
+      - include
+    description: ESP32-C3 watch net status driver skeleton

@@ -1,0 +1,115 @@
+# esp32-c3-watch
+
+ESP32-C3 小手表真机 profile：baremetal kernel + LVGL 9.6.1，通过 `riscv32-esp-elf-gcc` 构建，`esptool` 烧录。
+
+## 硬件接线（默认引脚）
+
+### ST7789 240×240 SPI LCD
+
+| ST7789 | ESP32-C3 GPIO | 说明 |
+| --- | --- | --- |
+| SCL / SCLK | GPIO4 | SPI2 SCLK |
+| SDA / MOSI | GPIO6 | SPI2 MOSI |
+| DC | GPIO8 | 命令/数据 |
+| RST | GPIO9 | 复位（低有效） |
+| BL | GPIO10 | 背光，高电平点亮 |
+| CS | 不接 / 接地 | 默认 `-1`（可选 GPIO） |
+| VCC / GND | 3.3V / GND | |
+
+SPI2（`SPI_HOST=1`）、SPI mode 3、请求 60MHz（实际由 APB 80MHz 分频）、RGB565 输入。
+
+### CST816S 电容触摸
+
+| CST816S | ESP32-C3 GPIO | 说明 |
+| --- | --- | --- |
+| SDA | GPIO5 | I2C 数据（内部上拉 + 开漏） |
+| SCL | GPIO7 | I2C 时钟 |
+| INT | 不接 | 驱动轮询读取 |
+| VCC / GND | 3.3V / GND | 7-bit 地址 `0x15` |
+
+触摸引脚不能与任意 LCD 引脚重复；ESP32-C3 GPIO11–21 保留给 Flash / USB / UART0，不可占用。
+
+### 引脚修改
+
+当前无 IDF Kconfig，引脚和 SPI 频率集中在：
+
+- `components/platform/board-esp32-c3-watch/include/board_config.h`
+
+通过 `#ifndef` 宏定义默认值，可按板子修改，或在编译时用 `-D` 覆盖。
+
+### USB
+
+- 日志控制台使用 ESP32-C3 内置 **USB Serial/JTAG**（GPIO18/19，`components/drivers/usb-serial-jtag`）
+- 默认烧录口：`/dev/cu.usbmodem141201`（macOS，设备名可能变化，按实际 `ls /dev/cu.usb*` 调整）
+- 若无法识别串口：按住 BOOT 再点按 RESET 进入下载模式
+
+## 构建
+
+在仓库根目录执行（使用仓内 `riscv32-esp-elf-gcc`，不走 ESP-IDF CMake）：
+
+```bash
+PYTHONPATH=harness python3 -m osa compose profiles/esp32-c3-watch/system.yml --build
+```
+
+产物：
+
+```text
+out/esp32-c3-watch/0.1.0/metal/image/
+├── firmware.bin        # 合并后的 flash 镜像（bootloader + 分区表 + app）
+├── firmware.elf        # 应用 ELF
+├── app.bin             # app 分区镜像（偏移 0x10000）
+├── bootloader.bin      # 偏移 0x0
+├── partition-table.bin # 偏移 0x8000
+├── manifest.yml
+└── LOAD.txt
+```
+
+Flash 分区表（`components/boot/boot-esp32-c3/partitions.csv`）：
+
+| 分区 | 偏移 | 大小 |
+| --- | --- | --- |
+| bootloader | 0x0 | — |
+| partition-table | 0x8000 | — |
+| nvs | 0x9000 | 0x6000 |
+| phy_init | 0xf000 | 0x1000 |
+| factory (app) | 0x10000 | 0x300000（3MB） |
+
+## 烧录
+
+```bash
+esptool.py --chip esp32c3 -p /dev/cu.usbmodem141201 -b 460800 \
+  write_flash 0x0 out/esp32-c3-watch/0.1.0/metal/image/firmware.bin
+```
+
+只更新 app 时可单独烧 `app.bin` 到 `0x10000`。
+
+## 串口日志
+
+打开 `/dev/cu.usbmodem141201`（115200）后可看到启动日志，正常应包含：
+
+```text
+[watch] boot OS-Anything esp32-c3-watch
+[watch] lcd st7789 240x240
+[watch] touch cst816s
+[watch] lvgl ready
+[watch] wifi init mode=scan
+```
+
+## 功能与操作
+
+- 表盘显示时间、日期和 WiFi 状态按钮
+- 点击 `WiFi` 按钮打开 WiFi 面板，`BACK` 返回表盘，`SCAN` 触发扫描请求
+- 当前 WiFi 驱动为骨架（`components/drivers/net-esp32c3`）：输出初始化日志并返回空扫描列表；后续参考 ESP-IDF 接入真实 WiFi 扫描/STA/SNTP
+
+## 相关文件
+
+- `profiles/esp32-c3-watch/system.yml`
+- `system/platforms/esp32-c3-watch/platform.yml`
+- `components/boot/boot-esp32-c3/`（启动入口、QEMU/Flash 链接脚本、分区表）
+- `components/drivers/display-st7789/`（LCD 驱动）
+- `components/drivers/touch-cst816s/`（触摸驱动）
+- `components/drivers/usb-serial-jtag/`（USB 日志驱动）
+- `components/drivers/net-esp32c3/`（网络组件，WiFi 驱动待接入）
+- `components/platform/board-esp32-c3-watch/`（板级初始化和主循环）
+- `components/user/watch/`（LVGL watch 应用）
+- `components/thirdparty/lvgl/`（仓内 LVGL 9.6.1）

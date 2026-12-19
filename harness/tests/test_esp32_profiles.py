@@ -49,6 +49,28 @@ class Esp32ProfilesTest(unittest.TestCase):
             "context-riscv32"
         )
 
+    def test_esp32_c3_watch_profile_resolves(self) -> None:
+        self._assert_profile(
+            "esp32-c3-watch", "riscv32", "riscv32-esp-elf",
+            "esp32-c3-watch", "context-riscv32"
+        )
+        path = ROOT / "profiles" / "esp32-c3-watch" / "system.yml"
+        result = compose.compose(ROOT, path, persist=False)
+        self.assertTrue(result["ok"], result.get("error"))
+        plan = result["data"]["plan"]
+        self.assertEqual(plan["platform"]["boot"], "boot-esp32-c3")
+        components = {
+            name: info["component"].split("@", 1)[0]
+            for name, info in plan["assembly"]["instances"].items()
+        }
+        self.assertEqual(components["serial"], "usb-serial-jtag")
+        self.assertEqual(components["lcd"], "display-st7789")
+        self.assertEqual(components["touch"], "touch-cst816s")
+        self.assertEqual(components["net"], "net-esp32c3")
+        self.assertEqual(components["watch"], "watch")
+        self.assertEqual(components["board"], "board-esp32-c3-watch")
+        self.assertIn("lvgl", components)
+
 
 if __name__ == "__main__":
     unittest.main()

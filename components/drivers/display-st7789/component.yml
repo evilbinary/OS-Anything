@@ -1,0 +1,42 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-19
+
+apiVersion: osa/v0
+kind: Component
+id: display-st7789
+role: driver
+version: 0.1.0
+status: experimental
+description: "ESP32-C3 ST7789 240x240 SPI2 LCD 内核态驱动：裸寄存器 SPI master（mode 3），支持 MISO/CS 可选，提供窗口写入与 16 行分块刷新。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [metal]
+toolchains: [riscv32-esp-elf]
+
+provides: []
+requires: []
+
+protocol: display
+matches:
+  - "spi:spi2"
+resources:
+  mmio: true
+  irq: 0
+  dma: false
+
+architectures: [riscv32]
+
+compatibility:
+  families: [baremetal]
+  domain: kernel
+  isa: [rv32imc]
+
+implementations:
+  default:
+    source: src/st7789.c
+    include:
+      - include
+    description: ESP32-C3 ST7789 SPI2 register-level driver

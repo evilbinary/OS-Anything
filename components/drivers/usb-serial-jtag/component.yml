@@ -1,0 +1,42 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-19
+
+apiVersion: osa/v0
+kind: Component
+id: usb-serial-jtag
+role: driver
+version: 0.1.0
+status: experimental
+description: "ESP32-C3 内置 USB Serial/JTAG 串口驱动（0x60043000）：阻塞写 TX FIFO，提供 serial.v1，用于真机 USB 日志输出。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [metal]
+toolchains: [riscv32-esp-elf]
+
+provides: [serial.v1]
+requires: []
+
+protocol: platform
+matches:
+  - "mmio:0x60043000"
+resources:
+  mmio: true
+  irq: 0
+  dma: false
+
+architectures: [riscv32]
+
+compatibility:
+  families: [baremetal]
+  domain: kernel
+  isa: [rv32imc]
+
+implementations:
+  default:
+    source: src/usb_serial_jtag.c
+    include:
+      - include
+    description: ESP32-C3 USB Serial/JTAG polled console driver

@@ -1,0 +1,63 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-19
+
+apiVersion: osa/v0
+kind: System
+metadata:
+  name: esp32-c3-watch
+  version: 0.1.0
+  channel: edge
+  description: "ESP32-C3 小手表（RISC-V 32, RV32IMC）：baremetal kernel + LVGL 9.6.1 表盘/WiFi UI，ST7789 240x240 LCD、CST816S 触摸，使用 riscv32-esp-elf-gcc 构建。"
+  author: "evilbinary <rootntsd@gmail.com>"
+  license: Apache-2.0
+
+family: baremetal@0.1
+target: metal
+platform: esp32-c3-watch
+toolchain: riscv32-esp-elf
+
+verify:
+  kind: image
+  timeout: 20
+  expect:
+    - "[watch] boot OS-Anything esp32-c3-watch"
+    - "[watch] lcd st7789 240x240"
+    - "[watch] touch cst816s"
+    - "[watch] lvgl ready"
+    - "[watch] wifi "
+
+assembly:
+  domains:
+    kernel:
+      kind: kernel
+      entry: kernel
+  instances:
+    kernel: { component: kernel@0.1.0, domain: kernel }
+    cpu: { component: cpu@0.1.0, domain: kernel }
+    serial: { component: usb-serial-jtag@0.1.0, domain: kernel }
+    pmm: { component: pmm@0.1.0, domain: kernel }
+    mmu: { component: mmu-nommu@0.1.0, domain: kernel }
+    exception: { component: exception-riscv32@0.1.0, domain: kernel }
+    context: { component: context-riscv32@0.1.0, domain: kernel }
+    cap: { component: cap@0.1.0, domain: kernel }
+    irq: { component: irq@0.1.0, domain: kernel }
+    intc: { component: intc-esp32@0.1.0, domain: kernel }
+    timer: { component: timer@0.1.0, domain: kernel }
+    timerh: { component: timer-esp32@0.1.0, domain: kernel }
+    lvgl: { component: lvgl@9.6.1, domain: kernel }
+    lcd: { component: display-st7789@0.1.0, domain: kernel }
+    touch: { component: touch-cst816s@0.1.0, domain: kernel }
+    net: { component: net-esp32c3@0.1.0, domain: kernel }
+    watch: { component: watch@0.1.0, domain: kernel }
+    board: { component: board-esp32-c3-watch@0.1.0, domain: kernel }
+
+policy:
+  network: allow
+
+build:
+  boot_linker: linker-flash.ld
+  flash_image: esp32-c3
+
+run: {}

@@ -1,0 +1,34 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-19
+
+apiVersion: osa/v0
+kind: Component
+id: board-esp32-c3-watch
+role: platform
+version: 0.1.0
+status: experimental
+description: "ESP32-C3 小手表板级平台（oa_board_init）：ST7789 LCD/CST816S 触摸引脚校验与初始化、LVGL watch 应用启动、网络组件初始化与主循环；引脚可通过 board_config.h 覆盖。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [metal]
+toolchains: [riscv32-esp-elf]
+
+provides: [platform.v1]
+requires: [serial.v1]
+
+architectures: [riscv32]
+
+compatibility:
+  families: [baremetal]
+  domain: kernel
+  isa: [rv32imc]
+
+implementations:
+  default:
+    source: src/board_watch.c
+    include:
+      - include
+    description: ESP32-C3 watch board init and main loop

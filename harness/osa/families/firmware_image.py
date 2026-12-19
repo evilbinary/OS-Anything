@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 import shutil
+import struct
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -986,7 +987,132 @@ def _write_run_scripts(image_dir: Path, qemu: str, run_cfg: dict,
 
 FINGERPRINT_SUFFIXES = {
     ".c", ".h", ".S", ".s", ".ld", ".rs", ".toml", ".yml", ".yaml", ".py",
+    ".csv", ".bin",
 }
+
+
+def _find_esptool() -> str | None:
+    found = shutil.which("esptool.py")
+    if found:
+        return found
+    root = Path.home() / ".espressif" / "python_env"
+    if root.is_dir():
+        for candidate in sorted(root.glob("*/bin/esptool.py")):
+            if candidate.is_file():
+                return str(candidate)
+    return None
+
+
+def _parse_int(value: str) -> int:
+    return int(value.strip(), 0)
+
+
+def _write_partition_table(csv_path: Path, out_path: Path) -> None:
+    type_map = {"app": 0x00, "data": 0x01}
+    subtype_map = {
+        "factory": 0x00,
+        "test": 0x20,
+        "ota_0": 0x10,
+        "ota_1": 0x11,
+        "nvs": 0x02,
+        "phy": 0x01,
+        "coredump": 0x03,
+        "nvs_keys": 0x04,
+        "fat": 0x81,
+        "spiffs": 0x82,
+        "littlefs": 0x83,
+    }
+    entries = b""
+    for raw in csv_path.read_text(encoding="utf-8").splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        fields = [field.strip() for field in line.split(",")]
+        if len(fields) < 5:
+            raise RuntimeError(f"invalid partition line: {raw}")
+        name, ptype, subtype, offset, size = fields[:5]
+        type_value = type_map.get(ptype, None)
+        if type_value is None:
+            type_value = _parse_int(ptype)
+        subtype_value = subtype_map.get(subtype, None)
+        if subtype_value is None:
+            subtype_value = _parse_int(subtype)
+        name_bytes = name.encode("ascii")[:16]
+        entries += struct.pack(
+            "<2sBBII16sI",
+            b"\xaa\x50",
+            type_value,
+            subtype_value,
+            _parse_int(offset),
+            _parse_int(size),
+            name_bytes.ljust(16, b"\x00"),
+            0,
+        )
+    if not entries:
+        raise RuntimeError(f"partition table is empty: {csv_path}")
+    digest = hashlib.md5(entries).digest()
+    table = entries + (b"\xeb\xeb" + b"\xff" * 14) + digest
+    table = table.ljust(0xC00, b"\xff")
+    out_path.write_bytes(table)
+
+
+def _build_esp32c3_image(
+    boot_dir: Path,
+    elf: Path,
+    image_dir: Path,
+    log: list[str],
+    env: dict,
+    out_dir: Path,
+    port: str = "/dev/cu.usbmodem141201",
+    baud: int = 460800,
+) -> tuple[str | None, dict | None]:
+    esptool = _find_esptool()
+    if not esptool:
+        return "esptool.py not found; install esptool in PATH or ESP-IDF python env", None
+    bootloader_src = boot_dir / "assets" / "bootloader.bin"
+    partitions_src = boot_dir / "partitions.csv"
+    if not bootloader_src.is_file():
+        return f"ESP32-C3 bootloader asset not found: {bootloader_src}", None
+    if not partitions_src.is_file():
+        return f"ESP32-C3 partition table CSV not found: {partitions_src}", None
+
+    bootloader_dst = image_dir / "bootloader.bin"
+    partition_bin = image_dir / "partition-table.bin"
+    app_bin = image_dir / "app.bin"
+    merged_bin = image_dir / "firmware.bin"
+    try:
+        shutil.copyfile(bootloader_src, bootloader_dst)
+        _write_partition_table(partitions_src, partition_bin)
+    except Exception as exc:
+        return f"ESP32-C3 flash assets failed: {exc}", None
+
+    commands = [
+        [
+            esptool, "--chip", "esp32c3", "elf2image",
+            "--version", "3", "--min-rev", "1",
+            "--flash_freq", "80m", "--flash_mode", "dio",
+            "--flash_size", "4MB", "--output", str(app_bin), str(elf),
+        ],
+        [
+            esptool, "--chip", "esp32c3", "merge_bin",
+            "--output", str(merged_bin),
+            "--flash_mode", "dio", "--flash_freq", "80m", "--flash_size", "4MB",
+            "0x0", str(bootloader_dst),
+            "0x8000", str(partition_bin),
+            "0x10000", str(app_bin),
+        ],
+    ]
+    for command in commands:
+        proc = subprocess.run(
+            command, cwd=out_dir, capture_output=True, text=True, env=env
+        )
+        log.append("$ " + " ".join(command))
+        log.append((proc.stdout or "") + (proc.stderr or ""))
+        if proc.returncode != 0:
+            return "ESP32-C3 image generation failed", None
+    if not merged_bin.is_file() or not app_bin.is_file():
+        return "ESP32-C3 image artifacts missing", None
+    return None, {"port": port, "baud": baud, "chip": "esp32c3"}
 
 
 def _build_fingerprint(
@@ -1149,7 +1275,11 @@ def build(
         return not_implemented("firmware-image", family)
 
     boot_dir = spec.component_dir(root, boot_id)
-    linker = boot_dir / boot_arch.get("linker", "linker.ld")
+    linker_name = boot_arch.get("linker", "linker.ld")
+    linker_override = (system.get("build") or {}).get("boot_linker")
+    if linker_override:
+        linker_name = str(linker_override)
+    linker = boot_dir / linker_name
     if not linker.is_file():
         return _error(f"boot linker script not found: {linker}")
 
@@ -1653,7 +1783,15 @@ def build(
         return _error(f"{arch} link failed", log_path=str(log_path))
 
     _report(progress, 96, "生成镜像文件")
-    if objcopy:
+    esp32c3_flash = None
+    if str(build_cfg.get("flash_image") or "") == "esp32-c3":
+        flash_error, esp32c3_flash = _build_esp32c3_image(
+            boot_dir, elf, image_dir, log, env, out_dir
+        )
+        log_path.write_text("\n".join(log), encoding="utf-8")
+        if flash_error:
+            return _error(flash_error, log_path=str(log_path))
+    elif objcopy:
         proc = subprocess.run(
             [objcopy, "-O", "binary", str(elf), str(bin_path)],
             cwd=out_dir,
@@ -1739,7 +1877,36 @@ def build(
     if system.get("target") == "metal":
         expect = (system.get("verify") or {}).get("expect") or []
         load_cfg = system.get("load") or {}
-        if load_cfg.get("kind") == "rpi-firmware":
+        if esp32c3_flash is not None:
+            port = str(esp32c3_flash["port"])
+            baud = int(esp32c3_flash["baud"])
+            chip = str(esp32c3_flash["chip"])
+            manifest["load"] = {
+                "interface": "esptool",
+                "chip": chip,
+                "port": port,
+                "baud": baud,
+                "offset": "0x0",
+                "binary": "firmware.bin",
+                "note": (
+                    f"esptool.py --chip {chip} -p {port} -b {baud} "
+                    "write_flash 0x0 firmware.bin"
+                ),
+            }
+            load_lines = [
+                f"OS-Anything ESP32-C3 image: {system['metadata']['name']}@{system['metadata']['version']}",
+                "",
+                "Flash over ESP32-C3 USB Serial/JTAG:",
+                f"  esptool.py --chip {chip} -p {port} -b {baud} write_flash 0x0 firmware.bin",
+                "  layout: bootloader 0x0, partition-table 0x8000, app 0x10000",
+                "  (hold BOOT and tap RESET if the port is not detected)",
+                "",
+                "Serial monitor:",
+                f"  screen {port} 115200",
+                "",
+                "Expected serial output:",
+            ]
+        elif load_cfg.get("kind") == "rpi-firmware":
             load_file = str(load_cfg.get("file") or "kernel8.img")
             load_path = image_dir / load_file
             if objcopy:

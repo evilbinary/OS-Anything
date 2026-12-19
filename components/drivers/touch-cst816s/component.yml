@@ -1,0 +1,42 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-19
+
+apiVersion: osa/v0
+kind: Component
+id: touch-cst816s
+role: driver
+version: 0.1.0
+status: experimental
+description: "ESP32-C3 CST816S 电容触摸内核态驱动：GPIO 开漏 bit-bang I2C（默认 SDA=GPIO5 SCL=GPIO7 addr=0x15），轮询读取 0x02 起 5 字节触摸数据。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [metal]
+toolchains: [riscv32-esp-elf]
+
+provides: []
+requires: []
+
+protocol: input
+matches:
+  - "i2c:0x15"
+resources:
+  mmio: true
+  irq: 0
+  dma: false
+
+architectures: [riscv32]
+
+compatibility:
+  families: [baremetal]
+  domain: kernel
+  isa: [rv32imc]
+
+implementations:
+  default:
+    source: src/cst816s.c
+    include:
+      - include
+    description: ESP32-C3 CST816S bit-bang I2C touch driver

@@ -7,6 +7,9 @@ MEMORY
 
 SECTIONS
 {
+    __ram_base = 0x4037c000;
+    __ram_size = 0x64000;
+
     .text :
     {
         KEEP(*(.text.boot))

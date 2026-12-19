@@ -47,7 +47,8 @@ profile.platform = qemu-q35
 | `x86-64-qemu` | x86_64 | QEMU PVH | `boot-x86-64-qemu` | COM1 NS16550A / 8259A PIC / 8254 PIT（QEMU `-M q35 -kernel` 直接启动最小 baremetal 内核） |
 | `x86-qemu` | x86 | QEMU PVH | `boot-x86-qemu` | COM1 NS16550A / 8259A PIC / 8254 PIT（QEMU `-M pc -cpu qemu32 -kernel` 直接启动 32 位 baremetal 内核） |
 | `esp32-qemu` | xtensa | QEMU `-kernel` | `boot-esp32-qemu` | UART0 `0x3ff40000` / TIMG0 `0x3ff5f000`（Espressif QEMU `-M esp32`，IRAM `0x40080000-0x400bffff`） |
-| `esp32-c3-qemu` | riscv32 | QEMU `-kernel` | `boot-esp32-c3-qemu` | UART0 `0x60000000` / TIMG0 `0x6001f000`（Espressif QEMU `-M esp32c3`，IRAM `0x4037c000-0x403dffff`） |
+| `esp32-c3-qemu` | riscv32 | QEMU `-kernel` | `boot-esp32-c3` | UART0 `0x60000000` / TIMG0 `0x6001f000`（Espressif QEMU `-M esp32c3`，IRAM `0x4037c000-0x403dffff`） |
+| `esp32-c3-watch` | riscv32 | ESP32-C3 flash | `boot-esp32-c3` | USB Serial/JTAG 日志 / ST7789 SPI2 LCD / CST816S I2C 触摸（riscv32-esp-elf-gcc 构建，esptool 烧录） |
 
 ## 驱动匹配
 

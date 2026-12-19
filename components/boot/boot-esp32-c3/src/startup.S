@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  * Date: 2026-12-18
  *
- * QEMU esp32c3 -kernel ELF entry (M-mode, RV32IMC, IRAM).
+ * ESP32-C3 M-mode RV32IMC entry (QEMU -kernel IRAM or flash app image).
  */
 
     .section .text.boot, "ax"

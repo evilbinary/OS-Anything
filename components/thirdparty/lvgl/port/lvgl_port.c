@@ -12,6 +12,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#if defined(__riscv) && __riscv_xlen == 32
+/*
+ * ESP32-C3 baremetal kernel builds link LVGL directly and provide their own
+ * display/tick glue; the libuser EL0 port below is not used.
+ */
+#else
+
 #include "libuser.h"
 
 #ifndef OA_LVGL_ENOSYS
@@ -486,3 +493,5 @@ int oa_lvgl_screenshot_png(const oa_lvgl_port_display_t *d,
 
     return png_write_chunk(write, ctx, "IEND", NULL, 0);
 }
+
+#endif /* !(__riscv && __riscv_xlen == 32) */
