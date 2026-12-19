@@ -43,3 +43,6 @@ devices:
   - match: gpio:camera
     driver: camera-ov2640
     note: "OV2640 DVP 相机（AI-Thinker 引脚，XCLK=GPIO0 20MHz，I2S0 DMA JPEG QVGA）"
+  - match: sd:esp32
+    driver: sd-esp32
+    note: "microSD 卡槽（SPI 模式：CLK=GPIO14, CMD/MOSI=GPIO15, D0/MISO=GPIO2, D3/CS=GPIO13），FAT32 文件系统"

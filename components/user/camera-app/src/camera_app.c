@@ -396,7 +396,11 @@ static int split_parent(const char *path, int *parent, char *name,
 }
 
 static void cmd_mount(void) {
-    (void)sd_ensure_mounted(0);
+    if (sd_ensure_mounted(0) == 0) {
+        print_sd_info();
+    } else {
+        (void)sd_ensure_mounted(1);
+    }
 }
 
 static void cmd_pwd(void) {

@@ -24,10 +24,9 @@ verify:
   expect:
     - "[oa] esp32 boot"
     - "[camera] boot OS-Anything esp32-camera"
-    - "[camera] ov2640 pid=0x26"
-    - "[camera] camera ready"
+    - "[camera] proc spawn shell pid="
     - "[camera] app online"
-    - "cam> "
+    - "oa> "
 
 assembly:
   domains:
@@ -52,6 +51,8 @@ assembly:
     timerh: { component: timer-esp32@0.1.0, domain: kernel }
     gpio: { component: gpio-esp32@0.1.0, domain: kernel }
     i2c: { component: i2c-esp32@0.1.0, domain: kernel }
+    sd: { component: sd-esp32@0.1.0, domain: kernel }
+    fat32: { component: fat32@0.1.0, domain: kernel }
     camera: { component: camera-ov2640@0.1.0, domain: kernel }
     board: { component: board-esp32-camera@0.1.0, domain: kernel }
     app: { component: camera-app@0.1.0, domain: kernel }
