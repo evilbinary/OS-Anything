@@ -11,7 +11,12 @@
 #include "mk_syscall.h"
 #include "service.h"
 
+#if defined(__arm__) && !defined(__aarch64__)
+/* Match oa_ipc_msg_t on 32-bit ARM (36-byte console/fs chunks). */
+#define MK_MSG_WORDS 10
+#else
 #define MK_MSG_WORDS 6
+#endif
 #define MK_TIMER_HZ 1000
 
 #define MK_EAGAIN (-11)
