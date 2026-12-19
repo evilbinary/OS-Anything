@@ -1,0 +1,42 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-19
+
+apiVersion: osa/v0
+kind: Component
+id: gpio-esp32
+role: driver
+version: 0.1.0
+status: experimental
+description: "经典 ESP32 GPIO 控制器驱动：实现 gpio.v1（复用/方向、上下拉、输出、输入）以及 gpio-matrix.v1（GPIO 矩阵信号路由）。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [metal]
+toolchains: [xtensa-esp32-elf]
+
+provides: [gpio.v1, gpio-matrix.v1]
+requires: []
+
+protocol: platform
+matches:
+  - "gpio:esp32"
+resources:
+  mmio: true
+  irq: 0
+  dma: false
+
+architectures: [xtensa]
+
+compatibility:
+  families: [baremetal]
+  domain: kernel
+  isa: [esp32]
+
+implementations:
+  default:
+    source: src/gpio_esp32.c
+    include:
+      - ../../common/include
+    description: Classic ESP32 GPIO driver

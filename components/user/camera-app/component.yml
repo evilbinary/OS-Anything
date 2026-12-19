@@ -1,0 +1,36 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-19
+
+apiVersion: osa/v0
+kind: Component
+id: camera-app
+role: app
+version: 0.1.0
+status: experimental
+description: "ESP32-CAM 串口相机应用：启动后提供串口交互 shell，snap 命令抓拍 QVGA JPEG 并以 base64 通过 USB 串口传输到主机保存。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [metal]
+toolchains: [xtensa-esp32-elf]
+
+provides: []
+requires: [serial.v1]
+
+architectures: [xtensa]
+
+compatibility:
+  families: [baremetal]
+  domain: kernel
+  isa: [esp32]
+
+implementations:
+  default:
+    source: src/camera_app.c
+    include:
+      - include
+      - ../../common/include
+      - ../../drivers/camera-ov2640/include
+    description: ESP32-CAM serial shell application

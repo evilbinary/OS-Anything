@@ -1,0 +1,36 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-19
+
+apiVersion: osa/v0
+kind: Component
+id: board-esp32-camera
+role: platform
+version: 0.1.0
+status: experimental
+description: "AI-Thinker ESP32-CAM 板级平台：板级硬件初始化（OV2640 相机、UART0 调试串口），应用进程由 camera-app 提供。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [metal]
+toolchains: [xtensa-esp32-elf]
+
+provides: [platform.v1]
+requires: [serial.v1]
+
+architectures: [xtensa]
+
+compatibility:
+  families: [baremetal]
+  domain: kernel
+  isa: [esp32]
+
+implementations:
+  default:
+    source: src/board_camera.c
+    include:
+      - include
+      - ../../common/include
+      - ../../drivers/camera-ov2640/include
+    description: ESP32-CAM board init

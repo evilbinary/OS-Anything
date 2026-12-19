@@ -221,7 +221,8 @@ int context_create_user(oa_context_entry_t entry,
     if (!g_initialized || !entry || !user_stack_top || !kernel_stack || !out) {
         return OA_CONTEXT_EINVAL;
     }
-    if ((flags & ~(OA_CONTEXT_FLAG_USER | OA_CONTEXT_FLAG_ASPACE)) != 0) {
+    if ((flags & ~(OA_CONTEXT_FLAG_USER | OA_CONTEXT_FLAG_FPU |
+                   OA_CONTEXT_FLAG_ASPACE)) != 0) {
         return OA_CONTEXT_ENOTSUP;
     }
     if (((unsigned long)user_stack_top & 15UL) != 0 ||

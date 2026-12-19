@@ -1,0 +1,47 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-19
+
+apiVersion: osa/v0
+kind: Component
+id: camera-ov2640
+role: driver
+version: 0.1.0
+status: experimental
+description: "ESP32-CAM AI-Thinker OV2640 相机驱动：LEDC XCLK 20MHz、GPIO 位模拟 SCCB、I2S0 并行相机模式 DMA 轮询采集 QVGA JPEG（寄存器级实现，不依赖 ESP-IDF WiFi/相机静态库；OV2640 初始化表来自 OpenMV/ESP-IDF 开源代码）。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [metal]
+toolchains: [xtensa-esp32-elf]
+
+provides: []
+requires: [serial.v1, gpio.v1, gpio-matrix.v1, i2c.v1]
+
+protocol: platform
+matches:
+  - "gpio:camera"
+resources:
+  mmio: true
+  irq: 0
+  dma: true
+
+architectures: [xtensa]
+
+compatibility:
+  families: [baremetal]
+  domain: kernel
+  isa: [esp32]
+
+implementations:
+  default:
+    source: src/camera_ov2640.c
+    sources:
+      - src/ov2640.c
+      - src/sccb.c
+    include:
+      - include
+      - src
+      - ../../common/include
+    description: AI-Thinker ESP32-CAM OV2640 driver

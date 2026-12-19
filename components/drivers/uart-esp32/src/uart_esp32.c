@@ -49,8 +49,9 @@ int serial_init(void) {
                                ((div & 0xFUL) << 16)));
         (void)uart_rd(UART_STATUS);
     }
-    uart_wr(UART_CONF0, UART_CONF0_RST_FIFO);
-    uart_wr(UART_CONF0, 0);
+    unsigned int conf = uart_rd(UART_CONF0);
+    uart_wr(UART_CONF0, conf | UART_CONF0_RST_FIFO);
+    uart_wr(UART_CONF0, conf & ~UART_CONF0_RST_FIFO);
     return 0;
 }
 
