@@ -1115,6 +1115,64 @@ def _build_esp32c3_image(
     return None, {"port": port, "baud": baud, "chip": "esp32c3"}
 
 
+def _build_esp32_image(
+    boot_dir: Path,
+    elf: Path,
+    image_dir: Path,
+    log: list[str],
+    env: dict,
+    out_dir: Path,
+    port: str = "/dev/cu.wchusbserial141200",
+    baud: int = 115200,
+) -> tuple[str | None, dict | None]:
+    esptool = _find_esptool()
+    if not esptool:
+        return "esptool.py not found; install esptool in PATH or ESP-IDF python env", None
+    bootloader_src = boot_dir / "assets" / "bootloader.bin"
+    partition_src = boot_dir / "assets" / "partition-table.bin"
+    if not bootloader_src.is_file():
+        return f"ESP32 bootloader asset not found: {bootloader_src}", None
+    if not partition_src.is_file():
+        return f"ESP32 partition table asset not found: {partition_src}", None
+
+    bootloader_dst = image_dir / "bootloader.bin"
+    partition_bin = image_dir / "partition-table.bin"
+    app_bin = image_dir / "app.bin"
+    merged_bin = image_dir / "firmware.bin"
+    try:
+        shutil.copyfile(bootloader_src, bootloader_dst)
+        shutil.copyfile(partition_src, partition_bin)
+    except Exception as exc:
+        return f"ESP32 flash assets failed: {exc}", None
+
+    commands = [
+        [
+            esptool, "--chip", "esp32", "elf2image",
+            "--flash_freq", "80m", "--flash_mode", "dio",
+            "--flash_size", "4MB", "--output", str(app_bin), str(elf),
+        ],
+        [
+            esptool, "--chip", "esp32", "merge_bin",
+            "--output", str(merged_bin),
+            "--flash_mode", "dio", "--flash_freq", "80m", "--flash_size", "4MB",
+            "0x1000", str(bootloader_dst),
+            "0x10000", str(partition_bin),
+            "0x20000", str(app_bin),
+        ],
+    ]
+    for command in commands:
+        proc = subprocess.run(
+            command, cwd=out_dir, capture_output=True, text=True, env=env
+        )
+        log.append("$ " + " ".join(command))
+        log.append((proc.stdout or "") + (proc.stderr or ""))
+        if proc.returncode != 0:
+            return "ESP32 image generation failed", None
+    if not merged_bin.is_file() or not app_bin.is_file():
+        return "ESP32 image artifacts missing", None
+    return None, {"port": port, "baud": baud, "chip": "esp32"}
+
+
 def _build_fingerprint(
     root: Path,
     family: dict,
@@ -1784,8 +1842,17 @@ def build(
 
     _report(progress, 96, "生成镜像文件")
     esp32c3_flash = None
-    if str(build_cfg.get("flash_image") or "") == "esp32-c3":
+    esp32_flash = None
+    flash_image_kind = str(build_cfg.get("flash_image") or "")
+    if flash_image_kind == "esp32-c3":
         flash_error, esp32c3_flash = _build_esp32c3_image(
+            boot_dir, elf, image_dir, log, env, out_dir
+        )
+        log_path.write_text("\n".join(log), encoding="utf-8")
+        if flash_error:
+            return _error(flash_error, log_path=str(log_path))
+    elif flash_image_kind == "esp32":
+        flash_error, esp32_flash = _build_esp32_image(
             boot_dir, elf, image_dir, log, env, out_dir
         )
         log_path.write_text("\n".join(log), encoding="utf-8")
@@ -1900,6 +1967,37 @@ def build(
                 f"  esptool.py --chip {chip} -p {port} -b {baud} write_flash 0x0 firmware.bin",
                 "  layout: bootloader 0x0, partition-table 0x8000, app 0x10000",
                 "  (hold BOOT and tap RESET if the port is not detected)",
+                "",
+                "Serial monitor:",
+                f"  screen {port} 115200",
+                "",
+                "Expected serial output:",
+            ]
+        elif esp32_flash is not None:
+            port = str(esp32_flash["port"])
+            baud = int(esp32_flash["baud"])
+            chip = str(esp32_flash["chip"])
+            manifest["load"] = {
+                "interface": "esptool",
+                "chip": chip,
+                "port": port,
+                "baud": baud,
+                "offset": "0x0",
+                "binary": "firmware.bin",
+                "note": (
+                    f"esptool.py --chip {chip} -p {port} -b {baud} "
+                    "write_flash 0x1000 bootloader.bin 0x10000 partition-table.bin 0x20000 app.bin"
+                ),
+            }
+            load_lines = [
+                f"OS-Anything ESP32 image: {system['metadata']['name']}@{system['metadata']['version']}",
+                "",
+                "Flash over classic ESP32 CH340 USB-TTL:",
+                "  enter download mode (DTR=GPIO0 low + RTS reset, or hold BOOT and tap RESET)",
+                f"  esptool.py --chip esp32 -p {port} -b {baud} --before no_reset "
+                "write_flash 0x1000 bootloader.bin 0x10000 partition-table.bin 0x20000 app.bin",
+                "  layout: bootloader 0x1000, partition-table 0x10000, app 0x20000",
+                "  merged firmware.bin can be written at 0x0",
                 "",
                 "Serial monitor:",
                 f"  screen {port} 115200",
