@@ -14,9 +14,9 @@
 int oa_board_init(void) {
     serial_puts("[camera] boot OS-Anything esp32-camera\n");
     if (camera_ov2640_init() != 0) {
-        serial_puts("[camera] camera init failed\n");
-        return -1;
+        serial_puts("[camera] camera not ready, continuing without camera\n");
+    } else {
+        serial_puts("[camera] camera ready\n");
     }
-    serial_puts("[camera] camera ready\n");
     return 0;
 }

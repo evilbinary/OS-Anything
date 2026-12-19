@@ -257,13 +257,7 @@ int camera_ov2640_init(void) {
     gpio_output(0, CAM_PIN_PWDN, 1);
     delay(20);
     gpio_output(0, CAM_PIN_PWDN, 0);
-    delay(500);
-
-    SCCB_Write(0x21, 0xfe, 0x00);
-    uint8_t gc_pid = SCCB_Read(0x21, 0x00);
-    serial_puts("[camera] gc0308 pid=0x");
-    serial_puthex(gc_pid);
-    serial_putc('\n');
+    delay(50);
 
     memset(&s_sensor, 0, sizeof(s_sensor));
     s_sensor.slv_addr = 0x30;

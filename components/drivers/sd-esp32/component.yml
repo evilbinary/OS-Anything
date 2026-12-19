@@ -1,0 +1,43 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-19
+
+apiVersion: osa/v0
+kind: Component
+id: sd-esp32
+role: driver
+version: 0.1.0
+status: experimental
+description: "经典 ESP32-CAM microSD 卡槽驱动（SPI 模式位模拟）：CLK=GPIO14、CMD/MOSI=GPIO15、D0/MISO=GPIO2、D3/CS=GPIO13，支持 SDSC/SDHC/SDXC 512 字节扇区读写，提供 block.v1。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [metal]
+toolchains: [xtensa-esp32-elf]
+
+provides: [block.v1]
+requires: [gpio.v1]
+
+protocol: platform
+matches:
+  - "sd:esp32"
+resources:
+  mmio: false
+  irq: 0
+  dma: false
+
+architectures: [xtensa]
+
+compatibility:
+  families: [baremetal]
+  domain: kernel
+  isa: esp32
+
+implementations:
+  default:
+    source: src/sd_esp32.c
+    include:
+      - include
+      - ../../common/include
+    description: ESP32-CAM microSD SPI block driver

@@ -9,7 +9,7 @@ id: camera-app
 role: app
 version: 0.1.0
 status: experimental
-description: "ESP32-CAM 串口相机应用：启动后提供串口交互 shell，snap 命令抓拍 QVGA JPEG 并以 base64 通过 USB 串口传输到主机保存。"
+description: "ESP32-CAM 串口应用：以 shell 进程启动并接入内核进程表；提供 ps/info/snap/colorbar 以及微 SD 卡 FAT32 文件系统命令（mount/ls/cd/pwd/cat/write/mkdir/rm/save）。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -17,7 +17,7 @@ targets: [metal]
 toolchains: [xtensa-esp32-elf]
 
 provides: []
-requires: [serial.v1]
+requires: [block.v1, fat32.v1, process.v1, serial.v1, timer.v1]
 
 architectures: [xtensa]
 
