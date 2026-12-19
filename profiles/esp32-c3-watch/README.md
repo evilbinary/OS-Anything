@@ -110,9 +110,11 @@ esptool.py --chip esp32c3 -p /dev/cu.usbmodem141201 -b 460800 \
 
 ## 功能与操作
 
-- 表盘显示时间、日期和 WiFi 状态按钮
-- 点击 `WiFi` 按钮打开 WiFi 面板，`BACK` 返回表盘，`SCAN` 触发扫描请求
-- 当前 WiFi 驱动为骨架（`components/drivers/net-esp32c3`）：输出初始化日志并返回空扫描列表；后续参考 ESP-IDF 接入真实 WiFi 扫描/STA/SNTP
+- 表盘：大号时间、日期/星期、秒进度环和 WiFi 状态
+- 无触摸时自动轮播 6 个页面（每 5 秒）：Clock / Stopwatch / Calendar / Calculator / WiFi / System
+- Stopwatch 自动计时并可点击 `RESET`；Calculator 支持 `0-9`、`+ - * /`、`=`、`C`
+- WiFi 页面支持 `SCAN`、`CLEAR`、WiFi 开关、自动扫描开关和 AP 选择；网络进程启动后会自动周期扫描（默认 10 秒）
+- WiFi 驱动骨架（`components/drivers/wlan-esp32c3`）实现通用 `wlan.v1` ABI（`system/shared/drivers/wlan.v1.yml`、`components/common/include/wlan.h`），后续 ESP32/其他平台可复用同一接口接入真实 WiFi
 
 ## 相关文件
 
@@ -122,7 +124,8 @@ esptool.py --chip esp32c3 -p /dev/cu.usbmodem141201 -b 460800 \
 - `components/drivers/display-st7789/`（LCD 驱动）
 - `components/drivers/touch-cst816s/`（触摸驱动）
 - `components/drivers/usb-serial-jtag/`（USB 日志驱动）
-- `components/drivers/net-esp32c3/`（网络组件，WiFi 驱动待接入）
+- `components/drivers/wlan-esp32c3/`（ESP32-C3 `wlan.v1` 驱动骨架）
+- `system/shared/drivers/wlan.v1.yml`、`components/common/include/wlan.h`（通用 WLAN ABI）
 - `components/platform/board-esp32-c3-watch/`（板级初始化和 watch 进程入口）
 - `components/kernel/kernel/`（通用内核与 riscv32 进程运行时）
 - `components/user/watch/`（LVGL watch 应用）

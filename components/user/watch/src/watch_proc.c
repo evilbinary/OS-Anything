@@ -11,8 +11,8 @@
 #include "kernel.h"
 
 #include "cpu.h"
-#include "net_esp32c3.h"
 #include "serial.h"
+#include "wlan.h"
 #include "timer.h"
 #include "watch_app.h"
 
@@ -53,7 +53,7 @@ static void watch_net_proc(void *arg) {
     (void)arg;
     serial_puts("[watch] proc net online\n");
     for (;;) {
-        net_esp32c3_poll();
+        wlan_poll();
         cpu_wfi();
     }
 }

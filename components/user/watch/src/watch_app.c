@@ -11,7 +11,6 @@
 
 #include "cst816s.h"
 #include "lvgl/lvgl.h"
-#include "net_esp32c3.h"
 #include "serial.h"
 #include "st7789.h"
 #include "watch_time.h"
@@ -99,8 +98,9 @@ void watch_app_tick(uint32_t elapsed_ms) {
     }
     lv_tick_inc(elapsed_ms);
     watch_time_advance(elapsed_ms);
+    watch_ui_rotate(elapsed_ms);
     s_ui_accum_ms += elapsed_ms;
-    if (s_ui_accum_ms >= 500U) {
+    if (s_ui_accum_ms >= 200U) {
         s_ui_accum_ms = 0;
         watch_ui_update();
     }

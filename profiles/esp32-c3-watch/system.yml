@@ -58,7 +58,7 @@ assembly:
     lvgl: { component: lvgl@9.6.1, domain: kernel }
     lcd: { component: display-st7789@0.1.0, domain: kernel }
     touch: { component: touch-cst816s@0.1.0, domain: kernel }
-    net: { component: net-esp32c3@0.1.0, domain: kernel }
+    wlan: { component: wlan-esp32c3@0.1.0, domain: kernel }
     watch: { component: watch@0.1.0, domain: kernel }
     board: { component: board-esp32-c3-watch@0.1.0, domain: kernel }
 

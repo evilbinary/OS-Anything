@@ -46,6 +46,7 @@ interfaces:
   irq: irq.v1
   irq-controller: irq-controller.v1
   net: net.v1
+  wlan: wlan.v1
   tcpip: tcpip.v1
 
 toolchains: [arm-none-eabi, aarch64-none-elf, riscv64-none-elf, riscv32-esp-elf, xtensa-esp32-elf, x86-64-none-elf, x86-none-elf]

@@ -12,10 +12,20 @@
 
 #include "cst816s.h"
 #include "kernel.h"
-#include "net_esp32c3.h"
 #include "serial.h"
 #include "st7789.h"
 #include "watch_app.h"
+#include "wlan.h"
+
+/* The ESP-IDF bootloader leaves RTC WDT running (~9s); disable it before
+ * entering the application so the watch is not reset periodically. */
+static void watch_disable_rwdt(void) {
+    volatile unsigned int *wprotect = (volatile unsigned int *)0x600080a8UL;
+    volatile unsigned int *config0 = (volatile unsigned int *)0x60008090UL;
+    *wprotect = 0x50d83aa1UL;
+    *config0 &= ~((1UL << 31) | (1UL << 12));
+    *wprotect = 0UL;
+}
 
 static int pin_valid(int pin) {
     return pin >= 0 && pin <= 10;
@@ -40,6 +50,7 @@ static int touch_pins_valid(void) {
 }
 
 int oa_board_init(void) {
+    watch_disable_rwdt();
     serial_puts("[watch] boot OS-Anything esp32-c3-watch\n");
 
     st7789_config_t lcd = {
@@ -79,6 +90,10 @@ int oa_board_init(void) {
         serial_puts("[watch] lvgl disabled\n");
     }
 
-    net_esp32c3_init();
+    if (wlan_init() == 0) {
+        serial_puts("[watch] wifi init mode=scan\n");
+    } else {
+        serial_puts("[watch] wifi disabled: init\n");
+    }
     return 0;
 }

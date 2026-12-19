@@ -1,0 +1,122 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-19
+
+apiVersion: osa/v0
+kind: Interface
+id: wlan.v1
+version: 1.0.0
+status: draft
+summary: 通用无线局域网（WiFi）设备接口。提供初始化、轮询、扫描、AP 列表、开关/自动扫描设置、连接与断开；各平台 WiFi 驱动实现同一组 ABI。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+types:
+  wlan_ap_t:
+    kind: struct
+    fields:
+      - { name: ssid, type: "char[33]" }
+      - { name: rssi, type: i8 }
+  wlan_status_t:
+    kind: struct
+    fields:
+      - { name: scanning, type: i32 }
+      - { name: connected, type: i32 }
+      - { name: have_ip, type: i32 }
+      - { name: time_synced, type: i32 }
+      - { name: scan_count, type: i32 }
+      - { name: enabled, type: i32 }
+      - { name: auto_scan, type: i32 }
+      - { name: scan_seq, type: i32 }
+      - { name: selected_ap, type: i32 }
+      - { name: selected_ssid, type: "char[33]" }
+      - { name: ip, type: "char[16]" }
+      - { name: aps, type: "wlan_ap_t[8]" }
+
+methods:
+  - name: wlan_init
+    summary: 初始化 WLAN 驱动，进入可扫描/可配置状态；重复调用幂等。
+    inputs: []
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_ENODEV]
+    invariants:
+      - 成功后 wlan_poll 可以推进扫描和状态机
+
+  - name: wlan_poll
+    summary: 驱动一次轮询：推进自动扫描定时器、扫描状态机和连接状态机。
+    inputs: []
+    output: void
+    side_effects: external
+    invariants:
+      - 不阻塞等待硬件事件
+
+  - name: wlan_scan_request
+    summary: 请求一次扫描；扫描结果在后续 wlan_poll 完成后通过状态快照/扫描结果接口读取。
+    inputs: []
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_ENODEV]
+    invariants:
+      - WLAN 关闭时返回错误或不产生扫描
+      - 重复请求可合并为一次进行中的扫描
+
+  - name: wlan_get_status
+    summary: 读取当前 WLAN 状态快照（开关、自动扫描、扫描结果、选中 AP、连接/IP 信息）。
+    inputs:
+      - { name: out, type: "wlan_status_t*" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_ENODEV]
+    invariants:
+      - out 非空
+
+  - name: wlan_get_scan_result
+    summary: 读取最近一次扫描结果中的指定 AP；index 从 0 开始。
+    inputs:
+      - { name: index, type: i32 }
+      - { name: out, type: "wlan_ap_t*" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_ENODEV]
+    invariants:
+      - out 非空且 index 在有效扫描结果范围内
+
+  - name: wlan_set_enabled
+    summary: 打开或关闭 WLAN 功能。
+    inputs:
+      - { name: enabled, type: i32 }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_ENODEV]
+
+  - name: wlan_set_auto_scan
+    summary: 打开或关闭周期性自动扫描。
+    inputs:
+      - { name: enabled, type: i32 }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_ENODEV]
+
+  - name: wlan_connect
+    summary: 按 SSID（和密码）发起连接/配置更改；密码可为空（开放网络）。
+    inputs:
+      - { name: ssid, type: "const char*" }
+      - { name: password, type: "const char*" }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_ENODEV]
+    invariants:
+      - ssid 非空且长度不超过 32 字节
+
+  - name: wlan_disconnect
+    summary: 断开当前连接并清除选中 AP 配置。
+    inputs: []
+    output: i32
+    side_effects: reversible
+    errors: [OA_EINVAL, OA_ENODEV]
+
+compatibility:
+  abi: function-call
+  languages: [c]

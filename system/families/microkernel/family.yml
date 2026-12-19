@@ -52,6 +52,7 @@ interfaces:
   pcie: pcie.v1
   rp1: rp1.v1
   net: net.v1
+  wlan: wlan.v1
   tcpip: tcpip.v1
   rtc: rtc.v1
   display: display.v1

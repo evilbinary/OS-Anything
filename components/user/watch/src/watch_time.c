@@ -118,6 +118,81 @@ static void put_digits(char *out, unsigned long size, unsigned long *pos,
     out[*pos < size ? *pos : size - 1UL] = '\0';
 }
 
+void watch_time_parts(int *year, unsigned *month, unsigned *day,
+                      unsigned *hour, unsigned *minute, unsigned *second,
+                      unsigned *wday) {
+    long seconds = s_epoch_seconds;
+    long days = seconds / 86400L;
+    long rem = seconds % 86400L;
+    if (rem < 0) {
+        rem += 86400L;
+        days--;
+    }
+    int y = 0;
+    unsigned m = 1;
+    unsigned d = 1;
+    civil_from_days(days, &y, &m, &d);
+    if (year) {
+        *year = y;
+    }
+    if (month) {
+        *month = m;
+    }
+    if (day) {
+        *day = d;
+    }
+    if (hour) {
+        *hour = (unsigned)(rem / 3600L);
+    }
+    if (minute) {
+        *minute = (unsigned)((rem % 3600L) / 60L);
+    }
+    if (second) {
+        *second = (unsigned)(rem % 60L);
+    }
+    if (wday) {
+        long wd = (days + 4L) % 7L;
+        if (wd < 0) {
+            wd += 7L;
+        }
+        *wday = (unsigned)wd;
+    }
+}
+
+const char *watch_time_month_name(unsigned month) {
+    static const char *names[12] = {
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December",
+    };
+    return month >= 1U && month <= 12U ? names[month - 1U] : "---";
+}
+
+const char *watch_time_weekday_name(unsigned wday) {
+    static const char *names[7] = {
+        "Sunday", "Monday", "Tuesday", "Wednesday",
+        "Thursday", "Friday", "Saturday",
+    };
+    return wday < 7U ? names[wday] : "---";
+}
+
+unsigned watch_time_day_of_year(unsigned year, unsigned month, unsigned day) {
+    static const unsigned char days_in_month[12] = {
+        31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31,
+    };
+    if (month < 1U || month > 12U || day < 1U) {
+        return 1U;
+    }
+    int leap = (year % 4U == 0U && (year % 100U != 0U || year % 400U == 0U));
+    unsigned total = day;
+    for (unsigned i = 0; i + 1U < month; i++) {
+        total += days_in_month[i];
+        if (i == 1U && leap) {
+            total++;
+        }
+    }
+    return total;
+}
+
 void watch_time_format(char *date, unsigned long date_size,
                        char *clock, unsigned long clock_size) {
     long seconds = s_epoch_seconds;

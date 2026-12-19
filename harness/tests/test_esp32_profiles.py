@@ -67,7 +67,7 @@ class Esp32ProfilesTest(unittest.TestCase):
         self.assertEqual(components["serial"], "usb-serial-jtag")
         self.assertEqual(components["lcd"], "display-st7789")
         self.assertEqual(components["touch"], "touch-cst816s")
-        self.assertEqual(components["net"], "net-esp32c3")
+        self.assertEqual(components["wlan"], "wlan-esp32c3")
         self.assertEqual(components["watch"], "watch")
         self.assertEqual(components["board"], "board-esp32-c3-watch")
         self.assertIn("lvgl", components)

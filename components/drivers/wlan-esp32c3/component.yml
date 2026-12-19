@@ -5,19 +5,19 @@
 
 apiVersion: osa/v0
 kind: Component
-id: net-esp32c3
+id: wlan-esp32c3
 role: driver
 version: 0.1.0
 status: experimental
-description: "ESP32-C3 WiFi/网络组件骨架：提供 watch 所需的扫描/STA/SNTP 状态快照接口；WiFi 驱动后续参考 ESP-IDF 接入，目前先输出稳定日志与空扫描结果。"
+description: "ESP32-C3 WiFi/WLAN 驱动骨架：实现通用 wlan.v1 ABI（自动扫描状态机、AP 列表、开关/自动扫描设置、连接状态），后续参考 ESP-IDF 接入真实 WiFi 硬件。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
 targets: [metal]
 toolchains: [riscv32-esp-elf]
 
-provides: []
-requires: [serial.v1]
+provides: [wlan.v1]
+requires: [serial.v1, timer.v1]
 
 protocol: net
 matches:
@@ -36,7 +36,7 @@ compatibility:
 
 implementations:
   default:
-    source: src/net_esp32c3.c
+    source: src/wlan_esp32c3.c
     include:
-      - include
-    description: ESP32-C3 watch net status driver skeleton
+      - ../../common/include
+    description: ESP32-C3 wlan.v1 driver skeleton

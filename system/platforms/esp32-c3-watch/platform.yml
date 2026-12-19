@@ -41,5 +41,5 @@ devices:
     driver: touch-cst816s
     note: "CST816S 触摸 (bit-bang I2C, SDA=GPIO5 SCL=GPIO7)"
   - match: wifi:esp32c3
-    driver: net-esp32c3
+    driver: wlan-esp32c3
     note: "ESP32-C3 WiFi 待接入（参考 ESP-IDF）"
