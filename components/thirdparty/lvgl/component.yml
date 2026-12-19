@@ -26,6 +26,11 @@ third_party:
   urls:
     - url: https://github.com/lvgl/lvgl/archive/refs/tags/v9.6.1.tar.gz
       sha256: 5ceff62b9d773b9c7b6e4f5ff062433c38283a5cc902ebff31dcc8ff19d9d7b8
+      strip: 1
+    # Espressif component registry mirror (fast/reliable; zip has no top-level dir).
+    - url: https://components-file.espressif.com/components/lvgl/lvgl/9.6.1/lvgl__lvgl-v9.6.1.zip
+      sha256: 1340df19afcf3f8e939730b249026cf96aa59b8342af5c4d8cc17ac8a1748a8f
+      strip: 0
   strip: 1
 
 compatibility:

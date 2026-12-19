@@ -29,13 +29,14 @@ def _sha256(path: Path) -> str:
 def _make_zip(path: Path, top: str, files: dict[str, bytes]) -> None:
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
         for rel, data in files.items():
-            archive.writestr(f"{top}/{rel}", data)
+            archive.writestr(f"{top}/{rel}" if top else rel, data)
 
 
 def _make_tar_gz(path: Path, top: str, files: dict[str, bytes]) -> None:
     with tarfile.open(path, "w:gz") as archive:
         for rel, data in files.items():
-            info = tarfile.TarInfo(f"{top}/{rel}")
+            name = f"{top}/{rel}" if top else rel
+            info = tarfile.TarInfo(name)
             info.size = len(data)
             info.mode = 0o644
             archive.addfile(info, io.BytesIO(data))
@@ -79,6 +80,7 @@ class ThirdPartyTest(unittest.TestCase):
                     {
                         "url": "https://mirror.invalid/demo.tar.gz",
                         "sha256": "a" * 64,
+                        "strip": 0,
                     },
                 ],
                 "sha256": "b" * 64,
@@ -126,6 +128,46 @@ class ThirdPartyTest(unittest.TestCase):
             "$third_party/hello.txt",
         )
         self.assertEqual(resolved, extracted / "hello.txt")
+
+    def test_fetch_falls_back_with_per_url_strip(self) -> None:
+        # First mirror is missing, second zip has no top-level directory and
+        # overrides the top-level strip=1 with strip=0.
+        archive = self.tmp / "demo-flat.zip"
+        _make_zip(archive, "", {"hello.txt": b"flat zip\n"})
+        comp = _component(
+            [
+                (self.tmp / "missing.tar.gz").as_uri(),
+                {
+                    "url": archive.as_uri(),
+                    "sha256": _sha256(archive),
+                    "strip": 0,
+                },
+            ],
+            strip=1,
+        )
+        extracted = thirdparty.ensure_component_source(
+            self.tmp, comp, self.component_dir
+        )
+        self.assertEqual((extracted / "hello.txt").read_bytes(), b"flat zip\n")
+        marker = extracted / ".osa_third_party.json"
+        self.assertIn('"strip": 0', marker.read_text(encoding="utf-8"))
+
+        # The cache key must depend on the per-URL strip as well.
+        comp_strip = _component(
+            [
+                (self.tmp / "missing.tar.gz").as_uri(),
+                {
+                    "url": archive.as_uri(),
+                    "sha256": _sha256(archive),
+                    "strip": 1,
+                },
+            ],
+            strip=1,
+        )
+        self.assertNotEqual(
+            thirdparty._cache_dir(self.tmp, self.component_dir, comp),
+            thirdparty._cache_dir(self.tmp, self.component_dir, comp_strip),
+        )
 
     def test_fetch_applies_unified_patch(self) -> None:
         archive = self.tmp / "demo-patch.zip"

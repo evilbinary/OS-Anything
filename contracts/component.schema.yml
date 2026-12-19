@@ -182,6 +182,10 @@ properties:
                 sha256:
                   type: string
                   pattern: "^[0-9a-fA-F]{64}$"
+                strip:
+                  type: integer
+                  minimum: 0
+                  description: 覆盖该 URL 压缩包的顶层目录剥离层数；省略时使用顶层 strip。
       sha256:
         type: string
         pattern: "^[0-9a-fA-F]{64}$"

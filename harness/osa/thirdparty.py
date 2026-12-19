@@ -12,8 +12,9 @@
 #       - https://primary.example/lwip-2.2.1.zip
 #       - url: https://mirror.example/lwip-2.2.1.tar.gz
 #         sha256: <archive sha256>
+#         strip: 1   # optional per-URL override of the top-level strip
 #     sha256: <optional default archive sha256>
-#     strip: 1
+#     strip: 1       # default strip for URLs without their own strip
 #
 # Sources are downloaded (trying each URL in order), verified when a sha256
 # is supplied, safely extracted under <repo>/.cache/third_party/, and cached
@@ -45,18 +46,23 @@ def has_third_party(component: dict | None) -> bool:
     return isinstance(component.get("third_party"), dict)
 
 
-def _url_entries(component: dict) -> list[tuple[str, str | None]]:
+def _url_entries(component: dict) -> list[dict]:
     doc = component.get("third_party") or {}
     default_sha = doc.get("sha256")
     if isinstance(default_sha, str):
         default_sha = default_sha.strip().lower() or None
     else:
         default_sha = None
-    entries: list[tuple[str, str | None]] = []
+    default_strip = doc.get("strip", 0)
+    if isinstance(default_strip, bool):
+        default_strip = 0
+    default_strip = int(default_strip or 0)
+    entries: list[dict] = []
     for item in doc.get("urls") or []:
         if isinstance(item, str):
             url = item.strip()
             sha = None
+            strip = default_strip
         elif isinstance(item, dict):
             url = str(item.get("url") or "").strip()
             sha = item.get("sha256")
@@ -64,11 +70,20 @@ def _url_entries(component: dict) -> list[tuple[str, str | None]]:
                 sha = sha.strip().lower() or None
             else:
                 sha = None
+            item_strip = item.get("strip")
+            if isinstance(item_strip, bool) or item_strip is None:
+                strip = default_strip
+            else:
+                strip = int(item_strip)
         else:
             continue
         if not url:
             continue
-        entries.append((url, sha or default_sha))
+        entries.append({
+            "url": url,
+            "sha256": sha or default_sha,
+            "strip": strip,
+        })
     if not entries:
         raise RuntimeError("third_party.urls has no usable download URL")
     return entries
@@ -88,9 +103,7 @@ def _patch_paths(component_dir: Path, component: dict) -> list[Path]:
 def _cache_dir(root: Path, component_dir: Path, component: dict) -> Path:
     doc = component.get("third_party") or {}
     normalized = {
-        "urls": [
-            {"url": url, "sha256": sha} for url, sha in _url_entries(component)
-        ],
+        "urls": _url_entries(component),
         "strip": int(doc.get("strip") or 0),
         "patches": [
             {
@@ -309,7 +322,6 @@ def ensure_component_source(
         return final_dir
 
     doc = component.get("third_party") or {}
-    strip = int(doc.get("strip") or 0)
     timeout = float(os.environ.get("OSA_HTTP_TIMEOUT") or DEFAULT_TIMEOUT)
     cache_base = final_dir.parent
     cache_base.mkdir(parents=True, exist_ok=True)
@@ -318,7 +330,10 @@ def ensure_component_source(
     errors: list[str] = []
     try:
         entries = _url_entries(component)
-        for index, (url, expected_sha) in enumerate(entries):
+        for index, entry in enumerate(entries):
+            url = entry["url"]
+            expected_sha = entry["sha256"]
+            strip = entry["strip"]
             archive = tmp_root / f"archive-{index}"
             extract_dir = tmp_root / f"extract-{index}"
             try:
