@@ -45,8 +45,12 @@ typedef struct oa_boot_info {
 
 void kernel_main(const oa_boot_info_t *boot) __attribute__((noreturn));
 
-/* Optional board hook implemented by the selected boot/board component.
- * The kernel provides a weak no-op default. */
+/* Optional board/application hooks implemented by selected components.
+ * The kernel provides weak no-op defaults. */
 int oa_board_init(void);
+int oa_app_start(void);
+
+int oa_process_spawn(const char *name, void (*entry)(void *), void *arg,
+                     void *stack, unsigned long stack_size);
 
 #endif

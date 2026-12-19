@@ -10,6 +10,7 @@
 
 #include "kernel.h"
 
+#include "cpu.h"
 #include "net_esp32c3.h"
 #include "serial.h"
 #include "timer.h"
@@ -44,6 +45,7 @@ static void watch_ui_proc(void *arg) {
             watch_app_tick(ms);
         }
         watch_app_poll();
+        cpu_wfi();
     }
 }
 
@@ -52,7 +54,7 @@ static void watch_net_proc(void *arg) {
     serial_puts("[watch] proc net online\n");
     for (;;) {
         net_esp32c3_poll();
-        oa_process_yield();
+        cpu_wfi();
     }
 }
 
@@ -60,7 +62,7 @@ static void watch_monitor_proc(void *arg) {
     (void)arg;
     serial_puts("[watch] proc monitor online\n");
     for (;;) {
-        oa_process_yield();
+        cpu_wfi();
     }
 }
 

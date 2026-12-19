@@ -17,7 +17,7 @@ targets: [qemu, metal]
 toolchains: [aarch64-none-elf, arm-none-eabi, riscv64-none-elf, riscv32-esp-elf, xtensa-esp32-elf, x86-64-none-elf, x86-none-elf]
 
 provides: [kernel.v1]
-requires: [cpu.v1, serial.v1, exception.v1, irq.v1, irq-controller.v1, pmm.v1, mmu.v1, timer.v1]
+requires: [cpu.v1, serial.v1, exception.v1, irq.v1, irq-controller.v1, pmm.v1, mmu.v1, timer.v1, context.v1, process.v1, sched.v1]
 
 architectures: [arm64, arm, riscv64, riscv32, xtensa, x86_64, x86]
 
@@ -29,4 +29,8 @@ compatibility:
 implementations:
   default:
     source: src/kernel.c
+    include:
+      - include
+      - ../process/include
+      - ../../core/sched/include
     description: boot_info + serial/irq/pmm/mmu/timer 的通用内核闭环
