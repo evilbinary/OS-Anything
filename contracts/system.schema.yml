@@ -39,6 +39,11 @@ properties:
       preview:
         type: string
         description: 预览图路径（相对 profile 目录，如 preview.png / images/cover.png）或 http(s) URL。
+      previews:
+        type: array
+        items:
+          type: string
+        description: 多张预览图路径列表（相对 profile 目录）或 http(s) URL；顺序即展示顺序。
       author:
         type: string
         minLength: 1

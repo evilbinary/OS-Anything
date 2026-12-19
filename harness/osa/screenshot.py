@@ -27,25 +27,55 @@ PREVIEW_FILENAMES = (
 )
 
 
+def _explicit_preview_values(meta: dict) -> list[str]:
+    values: list[str] = []
+    for key in ("preview", "previews"):
+        raw = meta.get(key)
+        if isinstance(raw, str):
+            text = raw.strip()
+            if text:
+                values.append(text)
+        elif isinstance(raw, (list, tuple)):
+            for item in raw:
+                if isinstance(item, str) and item.strip():
+                    values.append(item.strip())
+    return values
+
+
 def existing_profile_preview(profile_dir: Path, system: dict) -> bool:
     meta = system.get("metadata") or {}
-    explicit = str(meta.get("preview") or "").strip()
-    if explicit:
+    for explicit in _explicit_preview_values(meta):
         if explicit.lower().startswith(("http://", "https://")):
             return True
         rel = Path(explicit.replace("\\", "/"))
         if not rel.is_absolute() and ".." not in rel.parts:
             if (Path(profile_dir) / rel).is_file():
                 return True
-    return any(
-        (Path(profile_dir) / name).is_file() for name in PREVIEW_FILENAMES
-    )
+    base = Path(profile_dir)
+    if any((base / name).is_file() for name in PREVIEW_FILENAMES):
+        return True
+    if base.is_dir():
+        for child in base.iterdir():
+            if child.is_file() and child.name.lower().startswith(
+                ("preview", "cover", "screenshot")
+            ) and child.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"):
+                return True
+        previews_dir = base / "previews"
+        if previews_dir.is_dir():
+            if any(
+                child.is_file()
+                and child.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")
+                for child in previews_dir.iterdir()
+            ):
+                return True
+    return False
 
 
 def preview_target_path(profile_dir: Path, system: dict) -> Path:
     meta = system.get("metadata") or {}
-    explicit = str(meta.get("preview") or "").strip()
-    if explicit and not explicit.lower().startswith(("http://", "https://")):
+    for explicit in _explicit_preview_values(meta):
+        if explicit.lower().startswith(("http://", "https://")):
+            continue
         rel = Path(explicit.replace("\\", "/"))
         if not rel.is_absolute() and ".." not in rel.parts:
             return Path(profile_dir) / rel

@@ -11,6 +11,7 @@
 #include "watch_shell.h"
 
 #include "cpu.h"
+#include "process.h"
 #include "serial.h"
 #include "string.h"
 #include "timer.h"
@@ -68,6 +69,7 @@ static void cmd_help(void) {
                 "  page <clock|stopwatch|calendar|calc|wifi|system|next|prev>\n"
                 "  auto <on|off|status>\n"
                 "  wifi <on|off|scan|list|status|auto on|off|connect <ssid> [password]|disconnect>\n"
+                "  ps\n"
                 "  sys\n");
 }
 
@@ -244,6 +246,45 @@ static void cmd_wifi(int argc, char **argv) {
     shell_error("unknown wifi command (type help)");
 }
 
+static const char *process_state_name(int state) {
+    if (state == 1) {
+        return "RUN";
+    }
+    if (state == 2) {
+        return "BLOCK";
+    }
+    if (state == 3) {
+        return "DEAD";
+    }
+    if (state == 4) {
+        return "STOP";
+    }
+    return "?";
+}
+
+static void cmd_ps(void) {
+    serial_puts("PID STATE CPU TICKS MEM NAME\n");
+    oa_pid_t pid = process_first();
+    while (pid > 0) {
+        oa_process_info_t info;
+        if (process_info(pid, &info) == 0) {
+            serial_putu((unsigned long long)info.pid);
+            serial_putc(' ');
+            serial_puts(process_state_name(info.state));
+            serial_putc(' ');
+            serial_putu((unsigned long long)info.cpu);
+            serial_putc(' ');
+            serial_putu(info.cpu_ticks);
+            serial_putc(' ');
+            serial_putu((unsigned long long)info.mem_bytes);
+            serial_putc(' ');
+            serial_puts(info.name);
+            serial_putc('\n');
+        }
+        pid = process_next(pid);
+    }
+}
+
 static void cmd_sys(void) {
     unsigned int hz = timer_freq();
     unsigned long long secs = hz ? timer_ticks() / hz : 0;
@@ -318,6 +359,8 @@ static void shell_execute(void) {
         } else if (str_eq_ci(argv[0], "wifi") ||
                    str_eq_ci(argv[0], "wlan")) {
             cmd_wifi(argc, argv);
+        } else if (str_eq_ci(argv[0], "ps")) {
+            cmd_ps();
         } else if (str_eq_ci(argv[0], "sys") ||
                    str_eq_ci(argv[0], "status")) {
             cmd_sys();
@@ -365,6 +408,20 @@ void watch_shell_entry(void *arg) {
     serial_puts("[watch] proc shell online\n");
     s_line_len = 0;
     s_ignore_lf = 0;
+    /* Let the other boot processes finish their log lines before drawing the
+     * first prompt, otherwise it gets buried in the middle of boot output. */
+    unsigned int hz = timer_freq();
+    if (hz == 0) {
+        hz = 100U;
+    }
+    unsigned long long start = timer_ticks();
+    unsigned long long wait = ((unsigned long long)hz * 150ULL) / 1000ULL;
+    if (wait == 0) {
+        wait = 1;
+    }
+    while (timer_ticks() - start < wait) {
+        cpu_wfi();
+    }
     shell_prompt();
     for (;;) {
         int got = 0;

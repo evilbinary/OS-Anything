@@ -115,12 +115,14 @@ help
 page <clock|stopwatch|calendar|calc|wifi|system|next|prev>
 auto <on|off|status>
 wifi <on|off|scan|list|status|auto on|off|connect <ssid> [password]|disconnect>
+ps
 sys
 ```
 
 - `page` 打开指定页面或切到下一页/上一页（`next` / `prev`）
 - `auto on` 开启页面自动轮播（每 3 秒一页），`auto off` 关闭，默认关闭
 - `wifi` 子命令控制 WiFi 开关、扫描、AP 列表、自动扫描、连接与断开
+- `ps` 显示进程表（PID、状态、CPU、调度 ticks、内存、名称）
 - `sys` 显示运行时间、当前页面、自动轮播和 WiFi 状态
 
 ## 多进程

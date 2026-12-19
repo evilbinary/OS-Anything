@@ -17,7 +17,7 @@ targets: [metal]
 toolchains: [riscv32-esp-elf]
 
 provides: []
-requires: [serial.v1, timer.v1, wlan.v1]
+requires: [process.v1, serial.v1, timer.v1, wlan.v1]
 
 architectures: [riscv32]
 

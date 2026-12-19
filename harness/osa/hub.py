@@ -260,6 +260,7 @@ def describe_package(path: Path, hub_dir: Path | None = None) -> dict | None:
             "version": "",
             "description": f"invalid package: {exc}",
             "preview": "",
+            "previews": [],
             "result": None,
             "target": "",
             "size": size,
@@ -272,6 +273,7 @@ def describe_package(path: Path, hub_dir: Path | None = None) -> dict | None:
         if not isinstance(system_meta, dict):
             system_meta = {}
         name = str(system_meta.get("name") or path.stem)
+        previews = _metadata_previews(system_meta)
         return {
             "package": _package_name(path, hub_dir),
             "path": str(path),
@@ -282,7 +284,8 @@ def describe_package(path: Path, hub_dir: Path | None = None) -> dict | None:
             "name": name,
             "version": str(system_meta.get("version") or "0.0.0"),
             "description": system_meta.get("description") or "",
-            "preview": str(system_meta.get("preview") or ""),
+            "preview": previews[0] if previews else "",
+            "previews": previews,
             "result": _result_meta(path, hub_dir),
             "author": system_meta.get("author") or "",
             "license": system_meta.get("license") or "",
@@ -302,6 +305,7 @@ def describe_package(path: Path, hub_dir: Path | None = None) -> dict | None:
         component_ref = "/".join(component_yml_parts[1:-1])
     else:
         component_ref = name
+    previews = _metadata_previews(doc)
     return {
         "package": _package_name(path, hub_dir),
         "path": str(path),
@@ -313,7 +317,8 @@ def describe_package(path: Path, hub_dir: Path | None = None) -> dict | None:
         "name": name,
         "version": str(doc.get("version") or "0.0.0"),
         "description": doc.get("description") or "",
-        "preview": str(doc.get("preview") or ""),
+        "preview": previews[0] if previews else "",
+        "previews": previews,
         "result": _result_meta(path, hub_dir),
         "author": doc.get("author") or "",
         "license": doc.get("license") or "",
@@ -451,6 +456,7 @@ def _index_entry(item: dict, check: dict) -> dict:
         "sha256": check.get("actual") or check.get("expected"),
         "checksum_ok": bool(check.get("ok")),
         "preview": None,
+        "previews": [],
         "result": item.get("result"),
         "binaries": [],
         "ok": bool(item.get("ok")),
@@ -500,57 +506,208 @@ def _member_key(name: str) -> str:
     return "/".join(_parts(name))
 
 
-def _preview_candidates(item: dict) -> tuple[str, list[str]]:
-    explicit = str(item.get("preview") or "").strip()
-    if explicit.lower().startswith(("http://", "https://")):
-        return explicit, []
-    names: list[str] = []
-    if explicit:
-        rel = Path(explicit.replace("\\", "/"))
-        if not rel.is_absolute() and ".." not in rel.parts:
-            candidate = rel.as_posix()
-            if candidate not in names:
-                names.append(candidate)
-    for name in PREVIEW_FILENAMES:
-        if name not in names:
-            names.append(name)
-    return "", names
+def _preview_values(value) -> list[str]:
+    if isinstance(value, str):
+        text = value.strip()
+        return [text] if text else []
+    if isinstance(value, (list, tuple)):
+        out: list[str] = []
+        for entry in value:
+            if not isinstance(entry, str):
+                continue
+            text = entry.strip()
+            if text:
+                out.append(text)
+        return out
+    return []
 
 
-def _safe_preview_name(value: str) -> str:
-    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", value).strip("._")
-    return cleaned or "preview"
+def _dedupe(values: list[str]) -> list[str]:
+    seen: set[str] = set()
+    out: list[str] = []
+    for value in values:
+        if value not in seen:
+            seen.add(value)
+            out.append(value)
+    return out
 
 
-def _read_preview_bytes(
-    path: Path, meta: dict, candidates: list[str]
-) -> tuple[bytes, str] | None:
+def _metadata_previews(meta: dict) -> list[str]:
+    return _dedupe(
+        _preview_values(meta.get("preview"))
+        + _preview_values(meta.get("previews"))
+    )
+
+
+def _is_external_preview(value: str) -> bool:
+    return value.lower().startswith(("http://", "https://"))
+
+
+def _local_preview_name(value: str) -> str | None:
+    rel = Path(value.replace("\\", "/"))
+    if rel.is_absolute() or ".." in rel.parts:
+        return None
+    name = rel.as_posix()
+    if name in ("", ".") or Path(name).suffix.lower() not in PREVIEW_EXTS:
+        return None
+    return name
+
+
+def _natural_key(value: str) -> tuple:
+    parts = re.split(r"(\d+)", value.lower())
+    return tuple(
+        (1, int(part)) if part.isdigit() else (0, part)
+        for part in parts
+        if part
+    )
+
+
+def _auto_preview_sort_key(rel: str):
+    norm = _normalize(rel)
+    parts = norm.split("/")
+    in_subdir = 0 if len(parts) == 1 else 1
+    name = parts[-1].lower()
+    if name.startswith("preview"):
+        prefix_rank = 0
+    elif name.startswith("cover"):
+        prefix_rank = 1
+    elif name.startswith("screenshot"):
+        prefix_rank = 2
+    else:
+        prefix_rank = 3
+    exact = 0 if name in PREVIEW_FILENAMES else 1
+    return (in_subdir, prefix_rank, exact, _natural_key(norm))
+
+
+def _is_auto_preview_name(name: str) -> bool:
+    lower = name.lower()
+    if Path(lower).suffix.lower() not in PREVIEW_EXTS:
+        return False
+    stem = Path(lower).stem
+    return stem.startswith(("preview", "cover", "screenshot"))
+
+
+def _archive_base_prefix(meta: dict) -> str:
+    base_dir = Path(str(meta.get("rel") or "")).parent.as_posix()
+    prefix = _normalize(str(meta.get("prefix") or ""))
+    if prefix and not prefix.endswith("/"):
+        prefix += "/"
+    if base_dir in ("", "."):
+        return prefix
+    return f"{prefix}{base_dir}/"
+
+
+def _dir_package_base(path: Path, meta: dict) -> Path | None:
+    root = path.resolve()
     base_dir = Path(str(meta.get("rel") or "")).parent
-    prefix = str(meta.get("prefix") or "")
+    base = (root / base_dir).resolve()
+    try:
+        base.relative_to(root)
+    except ValueError:
+        return None
+    return base
+
+
+def _archive_member_names(path: Path, kind: str | None) -> list[str]:
+    if kind in ("tar.gz", "tgz", "tar"):
+        mode = "r:gz" if kind in ("tar.gz", "tgz") else "r"
+        try:
+            with tarfile.open(path, mode) as archive:
+                return [m.name for m in archive.getmembers() if m.isfile()]
+        except Exception:
+            return []
+    if kind == "zip":
+        try:
+            with zipfile.ZipFile(path, "r") as archive:
+                return list(archive.namelist())
+        except Exception:
+            return []
+    return []
+
+
+def _auto_preview_names_in_relative(rel_names: list[str]) -> list[str]:
+    found: list[str] = []
+    for rel in rel_names:
+        parts = rel.split("/")
+        if len(parts) == 1 and _is_auto_preview_name(parts[0]):
+            found.append(parts[0])
+        elif (
+            len(parts) == 2
+            and parts[0].lower() == "previews"
+            and Path(parts[1]).suffix.lower() in PREVIEW_EXTS
+        ):
+            found.append(f"{parts[0]}/{parts[1]}")
+    return sorted(_dedupe(found), key=_auto_preview_sort_key)
+
+
+def _discover_preview_names(path: Path, meta: dict) -> list[str]:
+    if path.is_dir():
+        base = _dir_package_base(path, meta)
+        if base is None or not base.is_dir():
+            return []
+        rel_names: list[str] = []
+        for child in base.iterdir():
+            if child.is_file() and _is_auto_preview_name(child.name):
+                rel_names.append(child.name)
+        previews_dir = base / "previews"
+        if previews_dir.is_dir():
+            for child in previews_dir.iterdir():
+                if (
+                    child.is_file()
+                    and child.suffix.lower() in PREVIEW_EXTS
+                ):
+                    rel_names.append(f"previews/{child.name}")
+        return _auto_preview_names_in_relative(rel_names)
+    kind = meta.get("format")
+    prefix = _member_key(_archive_base_prefix(meta))
+    prefix_with_slash = f"{prefix}/" if prefix else ""
+    rel_names = []
+    for name in _archive_member_names(path, kind):
+        key = _member_key(name)
+        if prefix_with_slash:
+            if not key.startswith(prefix_with_slash):
+                continue
+            rel = key[len(prefix_with_slash):]
+        else:
+            rel = key
+        if rel:
+            rel_names.append(rel)
+    return _auto_preview_names_in_relative(rel_names)
+
+
+def _read_preview_files(
+    path: Path, meta: dict, names: list[str]
+) -> list[tuple[str, bytes, str]]:
+    if not names:
+        return []
     if path.is_dir():
         root = path.resolve()
-        for name in candidates:
-            candidate = (root / base_dir / name).resolve()
+        base = _dir_package_base(path, meta)
+        if base is None:
+            return []
+        out: list[tuple[str, bytes, str]] = []
+        for name in names:
+            candidate = (base / name).resolve()
             try:
                 candidate.relative_to(root)
             except ValueError:
                 continue
-            if not candidate.is_file():
-                continue
             ext = candidate.suffix.lower()
-            if ext not in PREVIEW_EXTS:
+            if not candidate.is_file() or ext not in PREVIEW_EXTS:
                 continue
             try:
-                return candidate.read_bytes(), ext
+                out.append((name, candidate.read_bytes(), ext))
             except OSError:
                 continue
-        return None
+        return out
+
     kind = meta.get("format")
-    wanted = []
-    for name in candidates:
-        ext = Path(name).suffix.lower()
-        if ext in PREVIEW_EXTS:
-            wanted.append((f"{prefix}{base_dir.as_posix()}/{name}", ext))
+    base_prefix = _archive_base_prefix(meta)
+    wanted: dict[str, tuple[str, str]] = {}
+    for name in names:
+        key = _member_key(f"{base_prefix}{name}")
+        wanted[key] = (name, Path(name).suffix.lower())
+    found: dict[str, tuple[str, bytes, str]] = {}
     if kind in ("tar.gz", "tgz", "tar"):
         mode = "r:gz" if kind in ("tar.gz", "tgz") else "r"
         try:
@@ -560,48 +717,109 @@ def _read_preview_bytes(
                     for member in archive.getmembers()
                     if member.isfile()
                 }
-                for candidate, ext in wanted:
-                    member = members.get(_member_key(candidate))
+                for key, (name, ext) in wanted.items():
+                    member = members.get(key)
                     if member is None:
                         continue
                     stream = archive.extractfile(member)
                     if stream is not None:
-                        return stream.read(), ext
+                        found[name] = (name, stream.read(), ext)
         except Exception:
-            return None
-        return None
-    if kind == "zip":
+            return []
+    elif kind == "zip":
         try:
             with zipfile.ZipFile(path, "r") as archive:
-                names = {_member_key(name): name for name in archive.namelist()}
-                for candidate, ext in wanted:
-                    key = _member_key(candidate)
-                    if key not in names:
+                actual = {
+                    _member_key(name): name for name in archive.namelist()
+                }
+                for key, (name, ext) in wanted.items():
+                    real = actual.get(key)
+                    if real is None:
                         continue
                     try:
-                        return archive.read(names[key]), ext
+                        found[name] = (name, archive.read(real), ext)
                     except Exception:
                         continue
         except Exception:
-            return None
-    return None
+            return []
+    return [found[name] for name in names if name in found]
+
+
+def _safe_preview_name(value: str) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", value).strip("._")
+    return cleaned or "preview"
 
 
 def _store_preview(
-    hub_dir: Path, item: dict, check: dict, data: bytes, ext: str
+    hub_dir: Path,
+    item: dict,
+    check: dict,
+    data: bytes,
+    ext: str,
+    index: int = 0,
 ) -> str:
     package = str(item.get("package") or item.get("name") or "package")
     base = re.sub(r"\.(tar\.gz|tgz|tar|zip)$", "", package, flags=re.I)
     base = _safe_preview_name(base.replace("/", "-"))
     sha = str(check.get("actual") or check.get("expected") or "")
     suffix = f"-{sha[:8]}" if sha else ""
-    filename = f"{base}{suffix}{ext}"
+    order = f"-{index + 1}" if index > 0 else ""
+    filename = f"{base}{suffix}{order}{ext}"
     previews_dir = hub_dir / "previews"
     previews_dir.mkdir(parents=True, exist_ok=True)
     target = previews_dir / filename
     if not target.is_file() or target.read_bytes() != data:
         target.write_bytes(data)
     return f"previews/{filename}"
+
+
+def _resolve_previews(
+    item: dict,
+    path: Path,
+    meta: dict,
+    check: dict,
+    hub_dir: Path,
+    referenced_previews: set[str],
+) -> list[str]:
+    explicit = list(item.get("previews") or [])
+    if explicit:
+        local_names: list[str] = []
+        for value in explicit:
+            if _is_external_preview(value):
+                continue
+            name = _local_preview_name(value)
+            if name and name not in local_names:
+                local_names.append(name)
+        files = _read_preview_files(path, meta, local_names)
+        by_name = {
+            name: (data, ext) for name, data, ext in files
+        }
+        resolved: list[str] = []
+        stored = 0
+        for value in explicit:
+            if _is_external_preview(value):
+                resolved.append(value)
+                continue
+            name = _local_preview_name(value)
+            if not name or name not in by_name:
+                continue
+            data, ext = by_name[name]
+            rel = _store_preview(
+                hub_dir, item, check, data, ext, stored
+            )
+            stored += 1
+            resolved.append(rel)
+            referenced_previews.add(Path(rel).name)
+        return resolved
+
+    auto_names = _discover_preview_names(path, meta)
+    files = _read_preview_files(path, meta, auto_names)
+    resolved = []
+    for index, (_name, data, ext) in enumerate(files):
+        rel = _store_preview(hub_dir, item, check, data, ext, index)
+        resolved.append(rel)
+        referenced_previews.add(Path(rel).name)
+    return resolved
 
 
 def build_index(
@@ -619,17 +837,17 @@ def build_index(
         check = verify_package_checksum(path)
         entry = _index_entry(item, check)
         if item.get("ok"):
-            external, candidates = _preview_candidates(item)
-            if external:
-                entry["preview"] = external
-            elif candidates:
-                meta = inspect_package(path)
-                found = _read_preview_bytes(path, meta or {}, candidates)
-                if found is not None:
-                    data, ext = found
-                    rel = _store_preview(hub_dir, item, check, data, ext)
-                    entry["preview"] = rel
-                    referenced_previews.add(Path(rel).name)
+            meta = inspect_package(path)
+            previews = _resolve_previews(
+                item,
+                path,
+                meta or {},
+                check,
+                hub_dir,
+                referenced_previews,
+            )
+            entry["previews"] = previews
+            entry["preview"] = previews[0] if previews else None
         packages.append(entry)
     previews_dir = hub_dir / "previews"
     if previews_dir.is_dir():

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import subprocess
@@ -285,6 +286,136 @@ class PackagerTest(unittest.TestCase):
             self.assertFalse((previews / "stale.png").exists())
             # previews/ must not be listed as a package.
             self.assertEqual(hub.list_hub(tmp)["count"], 2)
+
+    def test_hub_index_extracts_multiple_previews(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            hub_dir = tmp / "hub"
+
+            # Explicit ordered list (local files + external URL) on a system.
+            system_pkg = hub_dir / "multi-0.1.0-src"
+            profile = system_pkg / "profiles" / "multi"
+            (profile / "images").mkdir(parents=True)
+            (profile / "system.yml").write_text(
+                "apiVersion: osa/v0\n"
+                "kind: System\n"
+                "metadata:\n"
+                "  name: multi\n"
+                "  version: 0.1.0\n"
+                "  description: multi preview\n"
+                "  previews:\n"
+                "    - images/first.png\n"
+                "    - images/second.jpg\n"
+                "    - https://example.com/third.webp\n"
+                "  author: test\n"
+                "  license: Apache-2.0\n"
+                "family: baremetal@0.1\n"
+                "target: metal\n",
+                encoding="utf-8",
+            )
+            first = b"\x89PNG\r\n\x1a\nfirst"
+            second = b"\xff\xd8\xff\xe0second"
+            (profile / "images" / "first.png").write_bytes(first)
+            (profile / "images" / "second.jpg").write_bytes(second)
+
+            # Auto-discovery from preview*/cover*/screenshot* and previews/.
+            component_pkg = hub_dir / "auto-comp"
+            component_dir = (
+                component_pkg / "components" / "demo" / "widget"
+            )
+            (component_dir / "previews").mkdir(parents=True)
+            (component_dir / "component.yml").write_text(
+                "apiVersion: osa/v0\n"
+                "kind: Component\n"
+                "id: widget\n"
+                "role: driver\n"
+                "version: 0.1.0\n"
+                "description: auto preview\n"
+                "author: test\n"
+                "license: Apache-2.0\n"
+                "language: c\n"
+                "targets: [metal]\n"
+                "provides: []\n"
+                "requires: []\n"
+                "implementations:\n"
+                "  default:\n"
+                "    source: src/widget.c\n",
+                encoding="utf-8",
+            )
+            (component_dir / "preview.png").write_bytes(b"p1")
+            (component_dir / "preview-2.png").write_bytes(b"p2")
+            (component_dir / "cover.jpg").write_bytes(b"cover")
+            (component_dir / "screenshot.png").write_bytes(b"shot")
+            (component_dir / "previews" / "extra.png").write_bytes(b"extra")
+            (component_dir / "notes.txt").write_text("ignored", encoding="utf-8")
+
+            # Archive package with auto-discovered previews.
+            archive = hub_dir / "arch-0.1.0-src.tar.gz"
+            system_yml = (
+                "apiVersion: osa/v0\n"
+                "kind: System\n"
+                "metadata:\n"
+                "  name: arch\n"
+                "  version: 0.1.0\n"
+                "  description: archive previews\n"
+                "  author: test\n"
+                "  license: Apache-2.0\n"
+                "family: baremetal@0.1\n"
+                "target: qemu\n"
+            ).encode("utf-8")
+            with tarfile.open(archive, "w:gz") as tar:
+                for name, data in (
+                    ("profiles/arch/system.yml", system_yml),
+                    ("profiles/arch/preview-1.png", b"a1"),
+                    ("profiles/arch/preview-2.jpg", b"a2"),
+                    ("profiles/arch/previews/extra.webp", b"a3"),
+                    ("profiles/arch/cover.png", b"ac"),
+                ):
+                    info = tarfile.TarInfo(name)
+                    info.size = len(data)
+                    tar.addfile(info, io.BytesIO(data))
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            (hub_dir / f"{archive.name}.sha256").write_text(
+                f"{digest}  {archive.name}\n", encoding="utf-8"
+            )
+
+            previews = hub_dir / "previews"
+            previews.mkdir()
+            (previews / "stale.png").write_bytes(b"old")
+
+            index = hub.build_index(tmp)
+            by_package = {item["package"]: item for item in index["packages"]}
+
+            system = by_package["multi-0.1.0-src"]
+            self.assertEqual(
+                system["previews"],
+                [
+                    "previews/multi-0.1.0-src.png",
+                    "previews/multi-0.1.0-src-2.jpg",
+                    "https://example.com/third.webp",
+                ],
+            )
+            self.assertEqual(system["preview"], system["previews"][0])
+            self.assertEqual((hub_dir / system["previews"][0]).read_bytes(), first)
+            self.assertEqual((hub_dir / system["previews"][1]).read_bytes(), second)
+
+            component = by_package["auto-comp"]
+            self.assertEqual(len(component["previews"]), 5)
+            self.assertEqual(component["preview"], component["previews"][0])
+            self.assertEqual(
+                [ (hub_dir / rel).read_bytes() for rel in component["previews"] ],
+                [b"p1", b"p2", b"cover", b"shot", b"extra"],
+            )
+            self.assertTrue(component["previews"][0].endswith(".png"))
+            self.assertTrue(component["previews"][4].endswith(".png"))
+
+            archived = by_package["arch-0.1.0-src.tar.gz"]
+            self.assertEqual(len(archived["previews"]), 4)
+            self.assertEqual(
+                [ (hub_dir / rel).read_bytes() for rel in archived["previews"] ],
+                [b"a1", b"a2", b"ac", b"a3"],
+            )
+            self.assertFalse((previews / "stale.png").exists())
 
     def test_terminal_screenshot_render(self) -> None:
         try:
