@@ -255,6 +255,22 @@ osa run --system raspi5-qemu
 # 交互式跑 image 系统：构建后把 QEMU 接到当前终端（跳过自动 verify）
 osa run --system xiaoai-lx04 --interactive
 
+# 选择 profile 的具名运行配置（run.configs），或用 CLI 覆盖 QEMU 启动参数
+# 优先级：CLI 覆盖 > 具名配置 > 默认 run；退出 QEMU 按 Ctrl-A x
+osa run --system armv7a-microkernel-qemu --interactive -c gui
+osa run --system armv7a-microkernel-qemu --interactive --config gui --display cocoa
+osa run --system armv7a-microkernel-qemu --interactive --display cocoa
+osa run --system armv7a-microkernel-qemu --interactive --qemu-arg=-s --qemu-arg=-S
+
+# 具名配置写在 profile 的 run.configs 中，字段覆盖默认 run，
+# extra_args 追加到默认参数之后：
+# run:
+#   display: none
+#   configs:
+#     serial: { display: none }
+#     gui: { display: cocoa }
+#     debug: { display: cocoa, extra_args: ["-s", "-S"] }
+
 # 全仓库：校验所有契约，再构建并验证所有 host/qemu profile（metal 目标跳过）
 osa run --all
 osa run --all --no-build   # 只做契约校验 + plan

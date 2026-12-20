@@ -15,7 +15,7 @@ import zlib
 from collections.abc import Callable
 from pathlib import Path
 
-from .. import assembly, binding_plan, builder, codegen_c, spec, util
+from .. import assembly, binding_plan, builder, codegen_c, run_config as run_config_mod, spec, util
 from ..uboot_script import make_script_image
 from ..ext2_image import (
     BLOCK_SIZE as EXT2_BLOCK_SIZE,
@@ -1201,73 +1201,89 @@ def _disk_args(run_cfg: dict, prefix: str) -> str:
     return " ".join(args)
 
 
-def _write_run_scripts(image_dir: Path, qemu: str, run_cfg: dict,
-                       arch: str | None = None) -> str:
-    machine = run_cfg.get("machine", "virt")
-    cpu = run_cfg.get("cpu")
-    memory = run_cfg.get("memory")
-    kernel = run_cfg.get("kernel", "firmware.elf")
-    serial = run_cfg.get("serial", "stdio")
-    # mon:stdio keeps QEMU's Ctrl-A escape (Ctrl-A x to quit) available for
-    # interactive sessions; automated verification does not send Ctrl-A.
-    serial_arg = "mon:stdio" if serial == "stdio" else serial
-    display = run_cfg.get("display", "none")
-    extra_list = [str(item) for item in (run_cfg.get("extra_args") or [])]
-    extra = " ".join(extra_list)
-    sh_disks = _disk_args(run_cfg, "$DIR/")
-    cmd_disks = _disk_args(run_cfg, "%~dp0")
+def _write_run_scripts(
+    image_dir: Path,
+    qemu: str,
+    run_cfg: dict,
+    arch: str | None = None,
+) -> tuple[str, dict[str, str], dict[str, dict]]:
+    configs = run_config_mod.resolve_run_configs(run_cfg)
+    script_names: dict[str, str] = {}
+    default_script = ""
     qemu_s = qemu.replace("\\", "/")
 
-    def common(prefix_kernel: str, disks: str) -> str:
-        args = [f"-M {machine}"]
-        use_cpu = cpu
-        if use_cpu is None and arch not in ("xtensa", "riscv32"):
-            use_cpu = "cortex-a53"
-        if use_cpu:
-            args.append(f"-cpu {use_cpu}")
-        use_memory = memory
-        if use_memory is None and arch not in ("xtensa", "riscv32"):
-            use_memory = "1G"
-        if use_memory:
-            args.append(f"-m {use_memory}")
-        args.append(f"-kernel {prefix_kernel}")
-        if disks:
-            args.append(disks)
-        if arch in ("xtensa", "riscv32"):
-            if arch == "riscv32" and not any(
-                str(item).startswith("-icount") for item in extra_list
-            ):
-                args.append("-icount 3")
-            if extra:
-                args.append(extra)
-            args.append("-nographic")
-        else:
-            args.append(f"-serial {serial_arg}")
-            args.append(f"-display {display}")
-            args.append("-no-reboot")
-            if extra:
-                args.append(extra)
-        return " ".join(item for item in args if item)
+    for name, cfg in configs.items():
+        machine = cfg.get("machine", "virt")
+        cpu = cfg.get("cpu")
+        memory = cfg.get("memory")
+        kernel = cfg.get("kernel", "firmware.elf")
+        serial = cfg.get("serial", "stdio")
+        # mon:stdio keeps QEMU's Ctrl-A escape (Ctrl-A x to quit) available
+        # for interactive sessions; automated verification does not send it.
+        serial_arg = "mon:stdio" if serial == "stdio" else serial
+        display = cfg.get("display", "none")
+        extra_list = [str(item) for item in (cfg.get("extra_args") or [])]
+        extra = " ".join(extra_list)
+        sh_disks = _disk_args(cfg, "$DIR/")
+        cmd_disks = _disk_args(cfg, "%~dp0")
 
-    sh_args = common(f'"$DIR/{kernel}"', sh_disks)
-    cmd_args = common(f'"%~dp0{kernel}"', cmd_disks)
-    sh = image_dir / "run-qemu.sh"
-    sh.write_text(
-        "#!/usr/bin/env sh\n"
-        'DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"\n'
-        'if command -v cygpath >/dev/null 2>&1; then\n'
-        '  DIR="$(cygpath -w "$DIR")"\n'
-        "fi\n"
-        f'exec "{qemu_s}" {sh_args}\n',
-        encoding="utf-8",
-    )
-    cmd = image_dir / "run-qemu.cmd"
-    cmd.write_text(
-        "@echo off\r\n"
-        f'"{qemu}" {cmd_args}\r\n',
-        encoding="utf-8",
-    )
-    return "run-qemu.cmd" if os.name == "nt" else "run-qemu.sh"
+        def common(prefix_kernel: str, disks: str) -> str:
+            args = [f"-M {machine}"]
+            use_cpu = cpu
+            if use_cpu is None and arch not in ("xtensa", "riscv32"):
+                use_cpu = "cortex-a53"
+            if use_cpu:
+                args.append(f"-cpu {use_cpu}")
+            use_memory = memory
+            if use_memory is None and arch not in ("xtensa", "riscv32"):
+                use_memory = "1G"
+            if use_memory:
+                args.append(f"-m {use_memory}")
+            args.append(f"-kernel {prefix_kernel}")
+            if disks:
+                args.append(disks)
+            if arch in ("xtensa", "riscv32"):
+                if arch == "riscv32" and not any(
+                    str(item).startswith("-icount") for item in extra_list
+                ):
+                    args.append("-icount 3")
+                if extra:
+                    args.append(extra)
+                args.append("-nographic")
+            else:
+                args.append(f"-serial {serial_arg}")
+                args.append(f"-display {display}")
+                args.append("-no-reboot")
+                if extra:
+                    args.append(extra)
+            return " ".join(item for item in args if item)
+
+        sh_args = common(f'"$DIR/{kernel}"', sh_disks)
+        cmd_args = common(f'"%~dp0{kernel}"', cmd_disks)
+        suffix = "" if name == "default" else f"-{name}"
+        sh_name = f"run-qemu{suffix}.sh"
+        cmd_name = f"run-qemu{suffix}.cmd"
+        sh = image_dir / sh_name
+        sh.write_text(
+            "#!/usr/bin/env sh\n"
+            'DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"\n'
+            'if command -v cygpath >/dev/null 2>&1; then\n'
+            '  DIR="$(cygpath -w "$DIR")"\n'
+            "fi\n"
+            f'exec "{qemu_s}" {sh_args}\n',
+            encoding="utf-8",
+        )
+        cmd = image_dir / cmd_name
+        cmd.write_text(
+            "@echo off\r\n"
+            f'"{qemu}" {cmd_args}\r\n',
+            encoding="utf-8",
+        )
+        selected = cmd_name if os.name == "nt" else sh_name
+        script_names[name] = selected
+        if name == "default":
+            default_script = selected
+    return default_script, script_names, configs
 
 FINGERPRINT_SUFFIXES = {
     ".c", ".h", ".S", ".s", ".ld", ".rs", ".toml", ".yml", ".yaml", ".py",
@@ -2177,7 +2193,11 @@ def build(
         )
     else:
         qemu = _which(env, qemu_name) or qemu_name
-    run_cfg = system.get("run") or {}
+    try:
+        run_configs = run_config_mod.resolve_run_configs(system.get("run") or {})
+    except ValueError as exc:
+        return _error(str(exc))
+    run_cfg = run_configs.get("default") or {}
     _create_disks(image_dir, run_cfg)
     try:
         ext2_files = []
@@ -2223,8 +2243,12 @@ def build(
             except Exception as exc:
                 return _error(f"T113 SD image failed: {exc}")
     run_script = None
+    run_scripts: dict[str, str] = {}
     if system.get("target") != "metal":
-        run_script = _write_run_scripts(image_dir, qemu, run_cfg, arch=arch)
+        run_script, run_scripts, run_configs = _write_run_scripts(
+            image_dir, qemu, system.get("run") or {}, arch=arch
+        )
+        run_cfg = run_configs.get("default") or run_cfg
 
     manifest = {
         "apiVersion": "osa/v0",
@@ -2242,6 +2266,9 @@ def build(
         "binary": "firmware.bin",
         "run": run_script,
         "run_config": run_cfg,
+        "run_configs": run_configs,
+        "run_scripts": run_scripts,
+        "qemu": qemu,
         "verify": system.get("verify") or {},
         "built": built,
     }

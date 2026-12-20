@@ -13,7 +13,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import ext2_image, util
+from . import ext2_image, run_config as run_config_mod, util
 
 
 def _kill_tree(proc: subprocess.Popen) -> None:
@@ -115,12 +115,20 @@ def _run_command(script: Path) -> list[str]:
     return ["sh", str(script)]
 
 
-def run_interactive(image_dir: Path) -> dict:
+def run_interactive(
+    image_dir: Path,
+    *,
+    run_config: str | None = None,
+    display: str | None = None,
+    serial: str | None = None,
+    qemu_args: tuple[str, ...] | list[str] = (),
+) -> dict:
     """Build image session that keeps the caller's terminal attached.
 
     Unlike verify_image(), this does not capture QEMU output and does not
-    impose a verification timeout. The generated run script uses
-    ``-serial mon:stdio`` so the QEMU escape sequence (Ctrl-A x) can quit.
+    impose a verification timeout.  The selected run config (default or a
+    named profile run.configs entry), CLI overrides and direct QEMU argv are
+    resolved from the image manifest.
     """
     image_dir = Path(image_dir).resolve()
     manifest_path = image_dir / "manifest.yml"
@@ -130,13 +138,58 @@ def run_interactive(image_dir: Path) -> dict:
         )
 
     manifest = util.load_yaml(manifest_path)
-    script_name = manifest.get("run") or "run-qemu.sh"
-    script = image_dir / str(script_name).replace("\\", "/")
-    if not script.is_file():
-        return util.fail("run", "OA_NOT_FOUND", f"run script not found: {script}")
+    raw_configs = manifest.get("run_configs")
+    if isinstance(raw_configs, dict) and raw_configs:
+        configs = {
+            str(key): value
+            for key, value in raw_configs.items()
+            if isinstance(value, dict)
+        }
+    else:
+        base = manifest.get("run_config") or {}
+        configs = {"default": base if isinstance(base, dict) else {}}
+    try:
+        selected_name, cfg = run_config_mod.select_run_config(configs, run_config)
+        cfg = run_config_mod.apply_run_overrides(
+            cfg,
+            display=display,
+            serial=serial,
+            qemu_args=list(qemu_args or []),
+        )
+    except ValueError as exc:
+        return util.fail(
+            "run",
+            "OA_INVALID",
+            str(exc),
+            "check -c/--config/--display/--serial values, or rebuild the image "
+            "after editing the profile run.configs",
+        )
+
+    qemu = manifest.get("qemu") or run_config_mod.qemu_binary_name(
+        manifest.get("arch")
+    )
+    argv = run_config_mod.qemu_argv(
+        image_dir, str(qemu), cfg, arch=manifest.get("arch")
+    )
+    scripts = manifest.get("run_scripts") or {}
+    script_name = None
+    if isinstance(scripts, dict):
+        script_name = scripts.get(selected_name)
+    if not script_name and selected_name == "default":
+        script_name = manifest.get("run") or "run-qemu.sh"
+    script = (
+        image_dir / str(script_name).replace("\\", "/") if script_name else None
+    )
 
     try:
-        code = subprocess.run(_run_command(script), cwd=image_dir).returncode
+        code = subprocess.run(argv, cwd=image_dir).returncode
+    except OSError as exc:
+        return util.fail(
+            "run",
+            "OA_RUN_FAILED",
+            f"failed to start QEMU: {exc}",
+            f"check QEMU executable '{qemu}' and display backend",
+        )
     except KeyboardInterrupt:
         code = 130
 
@@ -144,7 +197,9 @@ def run_interactive(image_dir: Path) -> dict:
         "summary": f"interactive image session ended (exit {code})",
         "code": code,
         "image_dir": str(image_dir),
-        "run": str(script),
+        "run": str(script) if script else None,
+        "run_config": selected_name,
+        "command": argv,
     }
     if code == 0:
         return util.envelope(True, "run", data=data)

@@ -63,6 +63,11 @@ run:
   kernel: firmware.elf
   serial: stdio
   display: none
+  configs:
+    serial:
+      display: none
+    gui:
+      display: cocoa
   extra_args:
     - "-bios"
     - "default"

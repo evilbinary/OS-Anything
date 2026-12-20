@@ -462,6 +462,10 @@ def render_plan(plan: dict, system_path: Path) -> str:
             for key in ("machine", "cpu", "memory", "kernel", "serial", "display")
             if run_cfg.get(key)
         )
+        if isinstance(run_cfg.get("configs"), dict) and run_cfg["configs"]:
+            run_bits += " configs=" + ",".join(
+                str(name) for name in sorted(run_cfg["configs"])
+            )
         lines.append(f"run        {run_bits}")
 
     lines.append("")

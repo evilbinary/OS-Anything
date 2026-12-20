@@ -137,6 +137,10 @@ def run_profile(
     do_build: bool = True,
     do_verify: bool = True,
     interactive: bool = False,
+    run_config: str | None = None,
+    display_override: str | None = None,
+    serial_override: str | None = None,
+    qemu_args: tuple[str, ...] | list[str] = (),
     progress: Callable[[str], None] | None = None,
     build_progress: Callable[[int, str], None] | None = None,
     screenshot: bool = False,
@@ -287,7 +291,13 @@ def run_profile(
                 },
             )
         _notify(progress, "[osa] 把 QEMU 交给当前终端；退出用 Ctrl-A x")
-        run_result = image_verifier.run_interactive(path)
+        run_result = image_verifier.run_interactive(
+            path,
+            run_config=run_config,
+            display=display_override,
+            serial=serial_override,
+            qemu_args=tuple(qemu_args or ()),
+        )
         stages["interactive"] = run_result
         run_data = run_result.get("data") or {}
         checks.append(

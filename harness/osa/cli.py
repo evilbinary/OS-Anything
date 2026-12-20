@@ -14,7 +14,7 @@ import click
 import jsonschema
 import yaml
 
-from . import __version__, abi_verifier, builder, compare as compare_mod, compose as compose_mod, dts, flash as flash_mod, hints, host_tests, hub as hub_mod, image_verifier, interface_verifier, packager, pipeline, runner, spec, system_runner, system_verifier, thirdparty, tutor as tutor_mod, util, verifier
+from . import __version__, abi_verifier, builder, compare as compare_mod, compose as compose_mod, dts, flash as flash_mod, hints, host_tests, hub as hub_mod, image_verifier, interface_verifier, packager, pipeline, run_config as run_config_mod, runner, spec, system_runner, system_verifier, thirdparty, tutor as tutor_mod, util, verifier
 
 CODE_MAP = {
     "OA_INVALID": 2,
@@ -990,6 +990,32 @@ def hub_index_cmd(
     is_flag=True,
     help="with --system/--all: save terminal-style preview.png into each profile directory (requires verify)",
 )
+@click.option(
+    "-c",
+    "--config",
+    "run_config_name",
+    default=None,
+    help="with --system --interactive: select a named QEMU run config from profile run.configs",
+)
+@click.option(
+    "--display",
+    "display_override",
+    default=None,
+    help="with --system --interactive: override QEMU display backend (none/cocoa/curses/dbus/gtk/sdl)",
+)
+@click.option(
+    "--serial",
+    "serial_override",
+    type=click.Choice(list(run_config_mod.RUN_SERIAL_VALUES)),
+    default=None,
+    help="with --system --interactive: override QEMU serial mode",
+)
+@click.option(
+    "--qemu-arg",
+    "qemu_args",
+    multiple=True,
+    help="with --system --interactive: append one extra QEMU argument (repeatable)",
+)
 @click.option("--quiet", "-q", is_flag=True, help="suppress progress messages")
 @click.option("--json", "as_json", is_flag=True)
 @click.argument("args", nargs=-1, type=click.UNPROCESSED)
@@ -1001,6 +1027,10 @@ def run_cmd(
     do_verify: bool,
     interactive: bool,
     screenshot: bool,
+    run_config_name: str | None,
+    display_override: str | None,
+    serial_override: str | None,
+    qemu_args: tuple[str, ...],
     quiet: bool,
     as_json: bool,
     args: tuple[str, ...],
@@ -1023,6 +1053,19 @@ def run_cmd(
                 raise RuntimeError("--interactive cannot be combined with --all")
             if interactive and not system_target:
                 raise RuntimeError("--interactive requires --system <profile>")
+            run_override_used = bool(
+                run_config_name is not None
+                or display_override is not None
+                or serial_override is not None
+                or qemu_args
+            )
+            if run_override_used and not (interactive and system_target and not all_systems):
+                raise RuntimeError(
+                    "-c/--config/--display/--serial/--qemu-arg require "
+                    "--system <profile> --interactive"
+                )
+            if display_override is not None:
+                run_config_mod.validate_display(display_override)
             if screenshot and interactive:
                 raise RuntimeError("--screenshot cannot be combined with --interactive")
             if screenshot and not do_verify:
@@ -1047,6 +1090,10 @@ def run_cmd(
                     do_build=do_build,
                     do_verify=do_verify,
                     interactive=interactive,
+                    run_config=run_config_name,
+                    display_override=display_override,
+                    serial_override=serial_override,
+                    qemu_args=qemu_args,
                     progress=progress,
                     build_progress=build_progress,
                     screenshot=screenshot,

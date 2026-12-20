@@ -26,7 +26,8 @@
 | “根据这个 dts/dtb 生成 OS” | `osa dts <file> --json`，再按 `examples/08-dts-to-os/README.md` 映射 platform、标出驱动缺口 |
 | “加一个驱动 / 让这个硬件跑起来” | 读 `docs/system/DRIVER.md`，按接口、binding、EL0 驱动、libuser 客户端、服务、profile 的顺序落地并验证 |
 | “一条命令构建并跑通这个系统” | `osa run --system <profile>` |
-| “构建后交互式跑 image 系统” | `osa run --system <profile> --interactive` |
+| “构建后交互式跑 image 系统” | `osa run --system <profile> --interactive`（QEMU 串口接当前终端，Ctrl-A x 退出） |
+| “选择具名运行配置 / 切 QEMU GUI” | `osa run --system <profile> --interactive -c gui`（或 `--config gui`）；临时覆盖用 `--display cocoa`、`--serial none`、`--qemu-arg=-s`（优先级 CLI > run.configs > 默认 run） |
 | “构建真机 metal 镜像” | `osa run --system rk3568-z96a`，产物在 `out/.../metal/image/firmware.bin`；按 profile README 用 U-Boot `loady`/`go` 验证 |
 | “全仓库回归” | `osa run --all` |
 | “跑一下构建好的系统” | `osa run-system <sim-dir>` |
@@ -241,6 +242,7 @@ osa run-system out/learning-os/0.1.0/host/sim --json
 osa verify-system out/learning-os/0.1.0/host/sim --json
 osa run --system xiaoai-lx04 --json
 osa run --system xiaoai-lx04 --interactive
+osa run --system armv7a-microkernel-qemu --interactive -c gui --display cocoa
 osa dts /path/to/board.dts --json
 osa dts /path/to/board.dtb --json
 osa run --system rk3568-z96a --json
