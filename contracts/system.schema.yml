@@ -101,6 +101,14 @@ properties:
   platform:
     type: string
     description: system/platforms/<id>/platform.yml 的 id。
+  flash:
+    type: object
+    additionalProperties: true
+    description: "覆盖平台 flash 配置或追加参数（method/image/loader/verify_lba 等，由 osa flash 后端解释）。"
+    properties:
+      method:
+        type: string
+        minLength: 1
   toolchain:
     type: string
     description: 选哪个工具链预设；省略时用 family 的默认预设。

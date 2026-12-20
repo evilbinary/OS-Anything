@@ -14,6 +14,12 @@ homepage: https://github.com/evilbinary/OS-Anything
 arch: arm
 firmware: uboot
 boot: boot-luckfox-pico-mini
+flash:
+  method: rockchip-maskrom
+  image: sdcard.img
+  loader: components/boot/boot-luckfox-pico-mini/assets/rkloader.img
+  verify_lba: 1088
+  verify_sectors: 16
 acpi: false
 dtb: false
 board:

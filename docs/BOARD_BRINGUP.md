@@ -676,7 +676,23 @@ mmc dev 1; fatload mmc 1:5 0x02000000 firmware.bin && go 0x02000000
 osa build --system luckfox-pico-mini-microkernel
 # 输出：out/luckfox-pico-mini-microkernel/0.1.0/metal/image/sdcard.img
 #       out/luckfox-pico-mini-microkernel/0.1.0/metal/image/LOAD.txt
+
+# USB Maskrom 直刷（无需拔插 microSD）
+osa flash --system luckfox-pico-mini-microkernel
 ```
+
+`osa flash` 根据 platform/profile 的 `flash.method` 选择后端（Luckfox 为
+`rockchip-maskrom`）：检测 `2207:110c` Maskrom，按 platform 配置下载
+`components/boot/boot-luckfox-pico-mini/assets/rkloader.img`，写入整张镜像，
+回读校验 U-Boot 切片并默认复位；走 USB 而不需要读卡器或拔插 SD 卡。默认等待
+Maskrom 10 秒，可用 `--method`、`--timeout`、`--image`、`--loader`、
+`--option KEY=VALUE`、`--no-verify`、`--no-reset` 调整。
+
+烧录后端是可扩展的：在 `harness/osa/flash/backends/` 新增一个继承
+`FlashBackend` 的模块并调用 `register_backend()`，在对应 `platform.yml` 写
+`flash.method` 即可接入新方式（例如 Allwinner FEL、ESP32 esptool 等）；也支持
+`OSA_FLASH_PLUGINS=module1,module2` 加载仓库外后端。loader 的来源与补丁细节见
+`components/boot/boot-luckfox-pico-mini/assets/README.md`。
 
 烧录：`dd if=sdcard.img of=/dev/rdiskN bs=1m conv=fsync`（macOS，注意先卸载），
 Linux 为 `/dev/sdX`。镜像布局、校验方式和预期串口输出见
@@ -707,5 +723,30 @@ Linux 为 `/dev/sdX`。镜像布局、校验方式和预期串口输出见
   不写 env 或 env CRC 错误会导致 `fatload mmc 1:5` 找不到分区。
 - 真机日志排查顺序：先看 U-Boot 是否打印 `mmc dev 1`/`fatload` 成功，再看内核
   启动横幅与 GIC/timer 初始化，最后看 `/fat`、`/ext2` 读写与 shell 输入。
+- DesignWare APB UART（`uart-dw-apb`）在 TX busy 时写 `LCR` 会触发 busy-detect
+  （`IIR[3:0]=0x7`）并可能忽略写入；驱动需先等 `LSR.TEMT`、写后回读校验 LCR 并读
+  `USR`（`0x7c`）清除 busy-detect，否则 UART IRQ 会持续重复触发、用户态被中断风暴卡死。
+
+### 10.5 真机问题记录（现象 → 根因 → 解决）
+
+| 现象 | 根因 | 解决 / 验证 | 记录位置 |
+|---|---|---|---|
+| SPL 不加载 U-Boot / FIT 校验失败 | 手工 gzip 打包缺少 FIT `digest` 节点，或压缩方式不符合 SDK SPL 预期 | 使用 SDK 官方 `u-boot.its`（LZMA、`digest`、`rollback-index`/`signature`）经 `tools/mkimage -f u-boot.its -E -p 0x1000` 生成；`uboot.img` 186368 B | `components/boot/boot-luckfox-pico-mini/assets/README.md` |
+| SPL 阶段串口无输出 | SDK 预编译 SPL 未按 UART2 M1 选择 UART mux | 自编译 SPL，`.config` 设置 `CONFIG_ROCKCHIP_UART_MUX_SEL_M=1`，重新生成新 IDB（DDR + 自编译 SPL） | 同上 |
+| 内核打印 `ram=64 MiB cpus=1` 后卡死，UART/GIC 无输出 | `mmu_fill_kernel_map()` 计算 MMIO 区末端 `0xff000000 + 0x01000000` 在 32 位溢出为 0，导致 `0xff000000..0xffffffff` 未映射 | 末端与对齐计算改用 64 位 `unsigned long long`，限制到 `0x100000000ULL` | `components/kernel/mmu-armv7a/src/mmu_armv7a.c` |
+| 计时/时间戳异常或提前/延迟触发 | `cpu_counter_read()` 读的是虚拟计数器（`mrrc p15, 1, ... c14`），与 secure physical timer PPI 13（INTID 29）不一致 | 改为 `mrrc p15, 0, ... c14` 读物理计数器；确认 CNTFRQ=24MHz，1000Hz 对应 TVAL=24000 | `components/kernel/cpu/src/arm/cpu_arm.c`、`components/boot/boot-luckfox-pico-mini/src/boot.c` |
+| 只能拔卡用读卡器烧录，USB Maskrom 写不了 SD | SDK 默认 usbplug 未初始化 RV1106 SDMMC0 引脚/CRU 时钟 | 基于 `rv1106_usbplug_v1.06.bin` 打 4 处补丁（`0x614` 返回 0、`0x88d8` 跳 hook、`0x2d40` 92B SDMMC0 初始化 hook、`0xc6f8` 描述符字节），重新打包 legacy RKBOOT `rkloader.img`；补丁与来源已逐字节记录，`harness/tools/make_rkloader.py` 可复现 sha256 `59c9bc60...` | `components/boot/boot-luckfox-pico-mini/assets/README.md`、`harness/tools/make_rkloader.py` |
+| 进不了 Maskrom / 无法检测 `2207:110c` | USB-TTL 的 VCC/3.3V 反供电，只拔 USB-C 并未真正断电；BOOT 未被采样 | 断开 USB-TTL/Hub 供电（或只保留 TX/RX/GND），按住 BOOT 再给 USB-C 上电约 2 秒后松开；确认 `2207:110c` | `profiles/luckfox-pico-mini-microkernel/README.md` |
+| 串口抓日志 0 字节 / `Resource busy` | 主机 `minicom` 占用 `/dev/tty.wchusbserial141400` | 关闭占用串口的进程后再打开 `/dev/cu.wchusbserial141400` | 排查记录 |
+| `osa flash` 下载 loader 成功、`READ_STORAGE` 正常，但首条写入卡死、loader 无响应 | Rockchip BOT 协议 `CBWCB.dwAddress`/`usLength` 需大端字节序（rkdeveloptool 的 `EndianU32_LtoB/EndianU16_LtoB` 在主机上也会交换）；按小端打包导致扇区数被放大，loader 等待剩余数据 | 改为 `struct.pack_into(">I", ...)` / `(">H", ...)` 大端打包；回读校验 U-Boot 切片并复位 | `harness/osa/flash/backends/rockchip_maskrom.py` |
+| Loader 已运行但 USB 描述符 `bcdUSB bit0` 仍为 0，按位判断一直显示 Maskrom | RV1106 usbplug 保持同一 VID:PID 且未翻转描述符 bit0 | loader 下载后按 VID/PID 重新打开并探测 `READ_STORAGE`，不依赖 `bcdUSB bit0` | `harness/osa/flash/backends/rockchip_maskrom.py` |
+| 系统启动到 `[init] ipc call/reply ok` 后卡住；dump 显示某任务 PC 冻结、timer tick 仍增长 | console 初始化在 UART TX busy 时写 `LCR`，触发 DesignWare busy-detect（`IIR=0xC7`，low nibble `0x07`）；驱动未读 `USR` 清中断，IRQ59 持续拉高导致中断风暴，所有用户任务都被饿死 | `uart-dw-apb` 写 LCR 前等 `LSR.TEMT`、写后回读校验、读 `USR(0x7c)` 清 busy-detect；`serial_rx_irq_enable`/`serial_getc` 同样处理 `IIR=0x07` | `components/drivers/uart-dw-apb/src/uart_dw_apb.c` |
+| 加了大量内核 IPC/syscall trace 后，sleep 看似等了 ~10000 tick、shell 输出半截 | 调试打印本身改变了时序/中断占用（且早期镜像叠加过多 trace），并非定时器频率错误；定时器实测 1000Hz | 移除临时 trace，只保留正常日志；干净镜像真机启动到 `oa>`，`ticks/help/ps/services/sleep/ls/cat` 均正常 | 本轮排查记录 |
+
+最终干净镜像（真机 `osa flash` 烧录 + 回读校验 + 串口验证通过）：
+
+- `out/luckfox-pico-mini-microkernel/0.1.0/metal/image/sdcard.img`
+- sha256 `f511da21c19b475870329cfda506a4a05c5f95ebafb24dbc62b55d460d589316`
+- QEMU 验证 125/125；`hub verify` 全通过（229 个包）。
 - 烧录注意：USB-TTL 的 VCC 会给板子反供电，仅拔 USB-C 无法真正断电；进 Maskrom
   需断开 USB-TTL/Hub 供电（或仅用 USB-C 供电），按住 BOOT 上电约 2 秒后再松开。

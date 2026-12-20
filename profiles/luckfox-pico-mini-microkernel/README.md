@@ -44,7 +44,17 @@ mmc dev 1; fatload mmc 1:5 0x02000000 firmware.bin && go 0x02000000
 osa build --system luckfox-pico-mini-microkernel
 # 产物：out/luckfox-pico-mini-microkernel/0.1.0/metal/image/sdcard.img
 # 校验：out/luckfox-pico-mini-microkernel/0.1.0/metal/image/LOAD.txt
+
+# 不拔插 SD 卡：板子进 USB Maskrom (2207:110c) 后直接通过 USB 烧录
+osa flash --system luckfox-pico-mini-microkernel
 ```
+
+`osa flash` 使用 platform 配置的 `flash.method: rockchip-maskrom` 后端：下载
+`components/boot/boot-luckfox-pico-mini/assets/rkloader.img`，写入 LBA 0 起整张
+`sdcard.img`，回读校验 U-Boot 分区切片，最后复位板子。默认等待 10 秒，可用
+`--method`、`--timeout`、`--image`、`--loader`、`--option KEY=VALUE`、
+`--no-verify`、`--no-reset` 调整。`rkloader.img` 的 SDK 来源与 usbplug 补丁见
+`components/boot/boot-luckfox-pico-mini/assets/README.md`。
 
 macOS 烧录：
 
@@ -79,7 +89,10 @@ UART2 接 USB-TTL（TX/RX 交叉，115200 8N1），复位后应依次看到：
 - SDMMC 驱动按轮询 + IDMAC 单扇区 CMD17/CMD24 实现，包含 RV1106 的
   `STATUS bit2`、每请求 controller reset、写 `BYTCNT=0`、写描述符尾部 quirk、
   写后 CMD13 等待程序完成等兼容处理；已可在真机读取 microSD 上的 FAT32/ext2/OAFS2。
+- DesignWare APB UART 在 TX busy 时写 `LCR` 会触发 busy-detect 中断并可能忽略写入；
+  `uart-dw-apb` 已等待 `TEMT`、校验 LCR 并读取 `USR` 清 busy-detect，避免 UART IRQ 风暴。
 - 进入 Maskrom 时注意 USB-TTL 的 VCC 会反供电；需断开 USB-TTL/Hub 电源，或仅用
   USB-C 给板子上电并按住 BOOT 约 2 秒再松开。
 - 不使用 SPI NAND；摄像头/WiFi 不在本 profile 范围内。
 - 预编译启动资产见 `components/boot/boot-luckfox-pico-mini/assets/README.md`。
+- 完整问题排查记录（症状/根因/修复）见 `docs/BOARD_BRINGUP.md` 第 10.5 节。

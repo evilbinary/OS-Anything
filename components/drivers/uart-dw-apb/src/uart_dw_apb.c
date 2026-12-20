@@ -21,11 +21,15 @@
 #define UART_IER 0x04
 #define UART_DLH 0x04
 #define UART_FCR 0x08
+#define UART_IIR 0x08
 #define UART_LCR 0x0C
 #define UART_LSR 0x14
+#define UART_USR 0x7C /* DesignWare UART Status Register (offset 0x1f << 2) */
 
 #define UART_LSR_DR   0x01
 #define UART_LSR_THRE 0x20
+#define UART_LSR_TEMT 0x40
+#define UART_IIR_BUSY 0x07
 
 #define UART_LCR_8N1  0x03
 #define UART_LCR_DLAB 0x83
@@ -43,6 +47,30 @@ static void wr(unsigned int off, unsigned int value) {
     uart[off / 4] = value;
 }
 
+/* DesignWare APB UART raises a busy-detect interrupt if LCR is written while
+ * the transmitter is busy; the LCR write may also be ignored.  Wait for the
+ * transmitter to drain, rewrite on mismatch, and always read USR to clear a
+ * latched busy-detect condition (otherwise IRQ stays asserted forever). */
+static void wait_tx_empty(void) {
+    for (int i = 0; i < 200000; i++) {
+        if (rd(UART_LSR) & UART_LSR_TEMT) {
+            return;
+        }
+    }
+}
+
+static void write_lcr(unsigned int value) {
+    for (int attempt = 0; attempt < 4; attempt++) {
+        wait_tx_empty();
+        wr(UART_LCR, value);
+        (void)rd(UART_USR);
+        if ((rd(UART_LCR) & 0xFFu) == (value & 0xFFu)) {
+            return;
+        }
+    }
+    (void)rd(UART_USR);
+}
+
 int serial_init_with_base(unsigned long base, unsigned long clock) {
     if (base) {
         g_uart_base = base;
@@ -55,15 +83,16 @@ int serial_init_with_base(unsigned long base, unsigned long clock) {
         if (div == 0) {
             div = 1;
         }
-        wr(UART_LCR, UART_LCR_DLAB);
+        write_lcr(UART_LCR_DLAB);
         wr(UART_DLL, (unsigned int)(div & 0xFFUL));
         wr(UART_DLH, (unsigned int)((div >> 8) & 0xFFUL));
-        wr(UART_LCR, UART_LCR_8N1);
+        write_lcr(UART_LCR_8N1);
     } else {
         /* clock == 0: keep the firmware-programmed divisor and baud rate. */
-        wr(UART_LCR, UART_LCR_8N1);
+        write_lcr(UART_LCR_8N1);
     }
     wr(UART_FCR, UART_FCR_INIT);
+    (void)rd(UART_USR);
     return 0;
 }
 
@@ -132,7 +161,9 @@ void serial_putu(unsigned long long value) {
 }
 
 int serial_rx_irq_enable(void) {
+    (void)rd(UART_USR);
     wr(UART_IER, 0x01); /* received-data-available interrupt */
+    (void)rd(UART_USR);
     return 0;
 }
 
@@ -146,6 +177,9 @@ int serial_has_input(void) {
 }
 
 int serial_getc(void) {
+    if ((rd(UART_IIR) & 0x0Fu) == UART_IIR_BUSY) {
+        (void)rd(UART_USR);
+    }
     if (!serial_has_input()) {
         return -1;
     }

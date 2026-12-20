@@ -65,6 +65,15 @@ properties:
   memory:
     type: object
     additionalProperties: true
+  flash:
+    type: object
+    additionalProperties: true
+    required: [method]
+    description: "osa flash 使用的烧录后端与参数（method 由 harness/osa/flash/backends 注册，例如 rockchip-maskrom / allwinner-fel / esptool）。"
+    properties:
+      method:
+        type: string
+        minLength: 1
   devices:
     type: array
     items:

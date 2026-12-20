@@ -14,7 +14,7 @@ import click
 import jsonschema
 import yaml
 
-from . import __version__, abi_verifier, builder, compare as compare_mod, compose as compose_mod, dts, hints, host_tests, hub as hub_mod, image_verifier, interface_verifier, packager, pipeline, runner, spec, system_runner, system_verifier, thirdparty, tutor as tutor_mod, util, verifier
+from . import __version__, abi_verifier, builder, compare as compare_mod, compose as compose_mod, dts, flash as flash_mod, hints, host_tests, hub as hub_mod, image_verifier, interface_verifier, packager, pipeline, runner, spec, system_runner, system_verifier, thirdparty, tutor as tutor_mod, util, verifier
 
 CODE_MAP = {
     "OA_INVALID": 2,
@@ -123,6 +123,8 @@ def doctor_cmd(as_json: bool) -> None:
         check("qemu-system-arm", False, _tool("qemu-system-arm", env.get("PATH"))),
         check("qemu-system-aarch64", False, _tool("qemu-system-aarch64", env.get("PATH"))),
     ]
+    for name, required, path in flash_mod.doctor_tools():
+        tools.append(check(name, required, path))
 
     missing = [t["name"] for t in tools if t["required"] and not t["ok"]]
     optional = [t["name"] for t in tools if not t["required"] and not t["ok"]]
@@ -587,6 +589,98 @@ def build_cmd(
         _finish(builder.build(project, progress=progress), as_json)
     except Exception as exc:
         _finish(util.fail("build", "OA_BUILD_FAILED", str(exc)), as_json)
+
+
+@main.command("flash", help="Flash a composed metal system image using the profile's flash backend.")
+@click.option("--system", "system_target", default=None, help="profile name/path to flash")
+@click.option(
+    "--method",
+    "flash_method",
+    default=None,
+    help="override flash backend method (e.g. rockchip-maskrom, allwinner-fel)",
+)
+@click.option(
+    "--image",
+    "image_path",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    default=None,
+    help="image file (default: from flash.image or out/<profile>/<version>/<target>/image/)",
+)
+@click.option(
+    "--loader",
+    "loader_path",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    default=None,
+    help="optional backend loader image (Rockchip: rkloader.img)",
+)
+@click.option(
+    "--option",
+    "extra_options",
+    multiple=True,
+    metavar="KEY=VALUE",
+    help="backend-specific option (repeatable)",
+)
+@click.option("--no-verify", "do_verify", flag_value=False, default=True, help="skip readback verification")
+@click.option("--no-reset", "do_reset", flag_value=False, default=True, help="do not reset the device after flashing")
+@click.option("--timeout", type=float, default=10.0, show_default=True, help="seconds to wait for the device")
+@click.option("--json", "as_json", is_flag=True)
+@click.argument("target", required=False)
+def flash_cmd(
+    system_target: str | None,
+    flash_method: str | None,
+    image_path: Path | None,
+    loader_path: Path | None,
+    extra_options: tuple[str, ...],
+    do_verify: bool,
+    do_reset: bool,
+    timeout: float,
+    as_json: bool,
+    target: str | None,
+) -> None:
+    def progress(message: str) -> None:
+        if not as_json:
+            print(message, file=sys.stderr, flush=True)
+
+    def parse_option(item: str) -> tuple[str, object]:
+        if "=" not in item:
+            raise RuntimeError(f"invalid --option '{item}' (expected KEY=VALUE)")
+        key, value = item.split("=", 1)
+        key = key.strip()
+        if not key:
+            raise RuntimeError(f"invalid --option '{item}' (empty key)")
+        lowered = value.strip().lower()
+        if lowered in ("true", "yes", "on"):
+            return key, True
+        if lowered in ("false", "no", "off"):
+            return key, False
+        try:
+            return key, int(value, 0)
+        except ValueError:
+            return key, value
+
+    try:
+        if target and system_target and target != system_target:
+            raise RuntimeError("specify the profile once (option or positional)")
+        profile_target = system_target or target
+        if not profile_target:
+            raise RuntimeError("flash requires --system <profile> or a profile argument")
+        options = dict(parse_option(item) for item in extra_options)
+        root, profile = _system_root_profile(profile_target)
+        result = flash_mod.flash_system(
+            root,
+            profile,
+            image=image_path,
+            loader=loader_path,
+            verify=do_verify,
+            reset=do_reset,
+            timeout=timeout,
+            method=flash_method,
+            options=options,
+            progress=progress,
+        )
+        _finish(result, as_json)
+    except Exception as exc:
+        _finish(util.fail("flash", "OA_RUN_FAILED", str(exc)), as_json)
 
 
 @main.command("package", help="Package a system profile or component source for hub distribution.")
