@@ -31,7 +31,7 @@ resources:
 architectures: [arm, arm64]
 
 compatibility:
-  families: baremetal
+  families: [baremetal, microkernel]
   domain: kernel
   isa: [armv7a, armv8a]
 

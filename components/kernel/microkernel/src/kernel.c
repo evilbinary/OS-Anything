@@ -418,7 +418,11 @@ void kernel_main(const oa_boot_info_t *boot) {
         cpu_halt();
     }
     g_uart_irq = boot->uart_irq ? boot->uart_irq : OA_MK_UART_IRQ_DEFAULT;
-    if (boot->timer_irq) {
+    /* BCM2836/2837 (raspi2/3) routes CNTV through local IRQ 0, so 0 is a
+     * valid hardware timer IRQ there; other platforms keep the legacy
+     * default when the boot info leaves timer_irq unset. */
+    if (boot->timer_irq ||
+        boot->platform_id == 0x2836 || boot->platform_id == 0x2837) {
         g_timer_irq = boot->timer_irq;
     }
     g_start_cpus = boot->smp_start_cpus ? boot->smp_start_cpus

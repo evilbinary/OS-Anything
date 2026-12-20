@@ -1,0 +1,48 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-20
+
+apiVersion: osa/v0
+kind: Component
+id: ram-blk
+role: driver
+version: 0.1.0
+status: experimental
+description: "内存块设备驱动（EL0 direct block.v1）：提供固定容量零初始化 RAM 盘，供没有磁盘控制器的 QEMU/教学 profile 挂载 ramfs VFS。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf, arm-none-eabi]
+
+provides: [block.v1]
+requires: []
+
+architectures: [arm64, arm]
+
+protocol: block
+matches:
+  - "ram:block"
+
+resources:
+  mmio: false
+  irq: 0
+  dma: false
+
+compatibility:
+  families: [microkernel]
+  domain: [kernel, process]
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/ram_blk.c
+    include:
+      - ../../common/include
+    description: 256 KiB 内存块设备，验证 VFS/block 绑定链路
+    user:
+      source: src/ram_blk.c
+      include:
+        - ../../common/include

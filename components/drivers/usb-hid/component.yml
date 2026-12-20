@@ -1,34 +1,49 @@
 # OS-Anything
 # Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
-# Date: 2026-12-10
+# Date: 2026-12-20
 
 apiVersion: osa/v0
 kind: Component
 id: usb-hid
 role: driver
 version: 0.1.0
-status: planned
-description: "USB HID 键盘/鼠标驱动，提供 input.v1；目前只有契约。"
+status: experimental
+description: "USB HID 键盘/鼠标驱动（EL0 用户态）：DWC2 主机控制器 + USB Hub + Boot HID 键盘/鼠标，提供 input.v1 事件队列；参照 YiYiYa duck/modules/usb。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
 language: c
 targets: [qemu, metal]
-toolchains: [native]
+toolchains: [aarch64-none-elf]
 
 provides: [input.v1]
 requires: []
 
+architectures: [arm64]
+
 protocol: input
 matches:
   - "usb:hid"
+  - "mmio:0x3f980000"
 resources:
   mmio: true
-  irq: 1
+  mmio_size: 0x1000
+  irq: 0
   dma: true
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
 
 implementations:
   default:
-    source: src/usb-hid.c
-    description: 待实现
+    source: src/usb_hid.c
+    include:
+      - include
+    description: DWC2 Host + Hub + Boot HID keyboard/mouse EL0 driver
+    user:
+      source: src/usb_hid.c
+      include:
+        - include
