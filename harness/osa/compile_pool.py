@@ -17,7 +17,7 @@ def default_jobs() -> int:
     """Return the default compile worker count (available CPU cores)."""
     try:
         count = len(os.sched_getaffinity(0))
-    except (AttributeError, OSError):
+    except (AttributeError, OSError, NotImplementedError):
         count = os.cpu_count() or 1
     return max(1, int(count))
 
