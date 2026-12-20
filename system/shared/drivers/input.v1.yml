@@ -1,0 +1,51 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-20
+
+apiVersion: osa/v0
+kind: Interface
+id: input.v1
+version: 1.0.0
+status: draft
+summary: 输入设备统一接口。驱动组件上报键盘按键、鼠标相对位移/按键/滚轮事件，供窗口服务/应用消费。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+types:
+  input_event_t:
+    kind: struct
+    fields:
+      - { name: type, type: u32 }
+      - { name: code, type: u32 }
+      - { name: value, type: i32 }
+      - { name: x, type: i32 }
+      - { name: y, type: i32 }
+      - { name: wheel, type: i32 }
+
+methods:
+  - name: input_init
+    summary: 初始化输入驱动；成功后驱动开始枚举/轮询设备。
+    inputs: []
+    output: i32
+    side_effects: external
+    errors: [OA_ENODEV, OA_EPIPE]
+
+  - name: input_poll
+    summary: 轮询输入硬件并将新事件放入驱动队列。
+    inputs: []
+    output: i32
+    side_effects: external
+    errors: [OA_ENODEV]
+
+  - name: input_read
+    summary: 从驱动队列取出一个事件；无事件时返回 0，成功返回 1。
+    inputs:
+      - { name: out, type: "input_event_t*" }
+    output: i32
+    side_effects: reversible
+    errors: [OA_EINVAL, OA_ENODEV]
+
+compatibility:
+  abi: function-call
+  languages: [c]

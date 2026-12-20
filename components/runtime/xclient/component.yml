@@ -1,0 +1,39 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-20
+
+apiVersion: osa/v0
+kind: Component
+id: xclient
+role: runtime
+version: 0.1.0
+status: experimental
+description: "XWin 用户态客户端库：通过 IPC 向 EL0 xserver 创建窗口、映射共享窗口帧缓冲、提交刷新并读取鼠标/键盘事件。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/xclient.c
+    include:
+      - include
+    description: EL0 xserver IPC 客户端库
+    user:
+      source: src/xclient.c
+      include:
+        - include

@@ -290,6 +290,10 @@ void *sync_entry(void *frame) {
         serial_putu((unsigned long long)esr);
         serial_puts(" far=");
         serial_puthex((unsigned long long)far);
+        unsigned long elr;
+        __asm__ volatile("mrs %0, elr_el1" : "=r"(elr));
+        serial_puts(" elr=");
+        serial_puthex((unsigned long long)elr);
         serial_putc('\n');
         void *next = mk_exit_current(-1);
         smp_unlock_all();
@@ -303,6 +307,21 @@ void *sync_entry(void *frame) {
             smp_unlock();
             return frame;
         }
+        int pid = process_current();
+        serial_puts("[oa] fault pid=");
+        serial_putu((unsigned long long)pid);
+        serial_puts(" esr=");
+        serial_putu((unsigned long long)esr);
+        serial_puts(" far=");
+        serial_puthex((unsigned long long)far);
+        unsigned long elr;
+        __asm__ volatile("mrs %0, elr_el1" : "=r"(elr));
+        serial_puts(" elr=");
+        serial_puthex((unsigned long long)elr);
+        serial_putc('\n');
+        void *next = mk_exit_current(-1);
+        smp_unlock_all();
+        return next;
     }
 #endif
     int pid = process_current();

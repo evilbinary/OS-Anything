@@ -26,6 +26,32 @@
 #include "render.h"
 #include "yui_font3x5.h"
 
+/* xclient is a runtime component linked through the profile's user_libs.
+ * Weak declarations let profiles that keep the original memory/display
+ * backends build and run unchanged; the new xserver profiles provide the
+ * strong symbols from components/runtime/xclient. */
+typedef unsigned int oa_yui_xwin_t;
+typedef oa_yui_input_event_t oa_yui_xevent_t;
+
+#if defined(__APPLE__)
+/* Mach-O needs weak_import for undefined symbols that may resolve to NULL. */
+#define OA_YUI_WEAK __attribute__((weak_import))
+#elif defined(__GNUC__)
+#define OA_YUI_WEAK __attribute__((weak))
+#else
+#define OA_YUI_WEAK
+#endif
+extern int xclient_connect(void) OA_YUI_WEAK;
+extern void xclient_disconnect(void) OA_YUI_WEAK;
+extern oa_yui_xwin_t xclient_window_create(int x, int y, unsigned int width,
+                                           unsigned int height,
+                                           const char *title) OA_YUI_WEAK;
+extern int xclient_window_destroy(oa_yui_xwin_t win) OA_YUI_WEAK;
+extern void *xclient_window_framebuffer(oa_yui_xwin_t win) OA_YUI_WEAK;
+extern int xclient_window_present(oa_yui_xwin_t win) OA_YUI_WEAK;
+extern int xclient_poll_event(oa_yui_xwin_t win, oa_yui_xevent_t *event)
+    OA_YUI_WEAK;
+
 #define OA_YUI_MAX_UPDATE_CALLBACKS 16
 #define OA_YUI_EINVAL (-22)
 #define OA_YUI_ENOSYS (-95)
@@ -40,6 +66,8 @@ static int g_stride; /* pixels per row */
 static int g_use_display;
 static int g_dev = -1;
 static unsigned long g_map_size;
+static int g_backend_mode; /* 0 none, 1 memory, 2 display.v1, 3 xclient */
+static oa_yui_xwin_t g_xwin;
 static Rect g_clip;
 static int g_clip_enabled;
 static YuiRenderMode g_render_mode = YUI_RENDER_MODE_DIRTY;
@@ -62,7 +90,7 @@ int oa_yui_backend_set_memory(void *pixels, int width, int height,
     if (!pixels || width <= 0 || height <= 0 || stride_pixels < width) {
         return OA_YUI_EINVAL;
     }
-    if (g_use_display) {
+    if (g_backend_mode != 0) {
         oa_yui_backend_close();
     }
     g_fb = (uint32_t *)pixels;
@@ -71,6 +99,7 @@ int oa_yui_backend_set_memory(void *pixels, int width, int height,
     g_stride = stride_pixels;
     g_use_display = 0;
     g_dev = -1;
+    g_backend_mode = 1;
     g_clip_enabled = 0;
     return 0;
 }
@@ -105,6 +134,47 @@ int oa_yui_backend_open_display(const char *name) {
     g_use_display = 1;
     g_dev = dev;
     g_map_size = map_size;
+    g_backend_mode = 2;
+    g_clip_enabled = 0;
+    return 0;
+}
+
+int oa_yui_backend_open_xclient(int width, int height, const char *title) {
+    if (width <= 0 || height <= 0) {
+        return OA_YUI_EINVAL;
+    }
+    if (!xclient_connect || !xclient_window_create ||
+        !xclient_window_framebuffer || !xclient_window_present ||
+        !xclient_window_destroy || !xclient_poll_event) {
+        return OA_YUI_ENOSYS;
+    }
+    if (g_backend_mode != 0) {
+        oa_yui_backend_close();
+    }
+    int rc = xclient_connect();
+    if (rc != 0) {
+        return rc < 0 ? rc : OA_YUI_ENOSYS;
+    }
+    oa_yui_xwin_t win = xclient_window_create(40, 40, (unsigned int)width,
+                                              (unsigned int)height,
+                                              title ? title : "YUI");
+    if (win == 0) {
+        return OA_YUI_EIO;
+    }
+    void *fb = xclient_window_framebuffer(win);
+    if (!fb) {
+        (void)xclient_window_destroy(win);
+        return OA_YUI_EIO;
+    }
+    g_fb = (uint32_t *)fb;
+    g_fb_w = width;
+    g_fb_h = height;
+    g_stride = width;
+    g_use_display = 0;
+    g_dev = -1;
+    g_map_size = 0;
+    g_xwin = win;
+    g_backend_mode = 3;
     g_clip_enabled = 0;
     return 0;
 }
@@ -114,6 +184,12 @@ void oa_yui_backend_close(void) {
         display_unmap(g_dev);
         display_close(g_dev);
     }
+    if (g_backend_mode == 3 && g_xwin != 0) {
+        if (xclient_window_destroy) {
+            (void)xclient_window_destroy(g_xwin);
+        }
+        g_xwin = 0;
+    }
     g_fb = NULL;
     g_fb_w = 0;
     g_fb_h = 0;
@@ -121,7 +197,29 @@ void oa_yui_backend_close(void) {
     g_use_display = 0;
     g_dev = -1;
     g_map_size = 0;
+    g_backend_mode = 0;
     g_clip_enabled = 0;
+}
+
+int oa_yui_backend_mode(void) {
+    return g_backend_mode;
+}
+
+int oa_yui_backend_poll_event(oa_yui_input_event_t *out) {
+    if (!out || g_backend_mode != 3 || g_xwin == 0) {
+        return 0;
+    }
+    if (!xclient_poll_event) {
+        return OA_YUI_ENOSYS;
+    }
+    oa_yui_xevent_t ev;
+    memset(&ev, 0, sizeof(ev));
+    int rc = xclient_poll_event(g_xwin, &ev);
+    if (rc <= 0) {
+        return rc;
+    }
+    *out = ev;
+    return 1;
 }
 
 uint32_t oa_yui_backend_checksum(void) {
@@ -522,6 +620,11 @@ void backend_get_pointer_state(int *x, int *y) {
 void backend_render_present(void) {
     if (g_use_display && g_dev >= 0) {
         (void)display_flush(g_dev);
+    } else if (g_backend_mode == 3 && g_xwin != 0) {
+        __asm__ volatile("dsb sy" ::: "memory");
+        if (xclient_window_present) {
+            (void)xclient_window_present(g_xwin);
+        }
     }
 }
 

@@ -1,0 +1,49 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-20
+
+apiVersion: osa/v0
+kind: Component
+id: xserver
+role: service
+version: 0.1.0
+status: experimental
+description: "EL0 XWin 服务核心：移植 duck/modules/xwin 的窗口树、z-order、标题栏/边框装饰、合成、光标、字体与事件分发，处理 xclient IPC 请求；不含进程 main，EL0 进程入口在 system/xserver。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: [xserver-service.v1]
+requires: [display.v1, input.v1]
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/xserver_service.c
+    sources:
+      - src/xfont.c
+    include:
+      - include
+      - ../../common/include
+      - ../../runtime/libuser/backend/ipc/include
+      - ../../runtime/xclient/include
+    description: EL0 xserver 服务核心（窗口管理/渲染/IPC 处理）
+    user:
+      source: src/xserver_service.c
+      sources:
+        - src/xfont.c
+      include:
+        - include
+        - ../../common/include
+        - ../../runtime/libuser/backend/ipc/include
+        - ../../runtime/xclient/include

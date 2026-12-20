@@ -57,6 +57,7 @@ interfaces:
   tcpip: tcpip.v1
   rtc: rtc.v1
   display: display.v1
+  xserver-service: xserver-service.v1
   gpio: gpio.v1
   gpio-matrix: gpio-matrix.v1
   fan: fan.v1

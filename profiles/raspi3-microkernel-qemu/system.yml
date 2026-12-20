@@ -1,0 +1,189 @@
+apiVersion: osa/v0
+kind: System
+metadata:
+  name: raspi3-microkernel
+  version: 0.1.0
+  channel: edge
+  description: QEMU Raspberry Pi 3B（BCM2837）上的 ARM64 微内核：BCM2836 本地中断/定时器、PL011、ramfs
+    VFS、USB HID、EL0 xserver/xclient 与 YUI。
+  author: evilbinary <rootntsd@gmail.com>
+  license: Apache-2.0
+family: microkernel@0.1
+target: qemu
+platform: raspi3-qemu
+toolchain: aarch64-none-elf
+verify:
+  kind: image
+  timeout: 60
+  expect:
+  - '[oa] microkernel: boot'
+  - '[INFO] microkernel: ram='
+  - '[oa] microkernel: ipc ready, entering user mode'
+  - '[console] microkernel console online'
+  - '[vfs] microkernel vfs online'
+  - '[init] services ready'
+  - '[shell] microkernel shell'
+  - '[shell] ready'
+assembly:
+  defaults:
+    app_grants:
+    - 1
+    - 4
+    - 5
+  domains:
+    kernel:
+      kind: kernel
+      entry: microkernel
+  instances:
+    kernel: microkernel@0.1.0
+    klog: klog@0.1.0
+    taskfactory: task-factory@0.1.0
+    syscallmk: syscall-mk@0.1.0
+    ipc: ipc@0.1.0
+    usercopy: usercopy@0.1.0
+    cpu: cpu@0.1.0
+    serial: uart-pl011@0.1.0
+    pmm: pmm@0.1.0
+    mmu: mmu-armv8a@0.1.0
+    aspace: aspace-arm64@0.1.0
+    loader: loader-elf@0.1.0
+    process: process@0.1.0
+    sched: sched@0.1.0
+    cap: cap@0.1.0
+    iface: iface@0.1.0
+    notify: notify@0.1.0
+    runtimecore: runtime-core@0.1.0
+    runtimekernel: runtime-kernel@0.1.0
+    syscall: syscall@0.1.0
+    exception: exception-arm64@0.1.0
+    context: context-arm64@0.1.0
+    irq: irq@0.1.0
+    intc: bcm2836-intc@0.1.0
+    timer: timer@0.1.0
+    smp: smp-arm64@0.1.0
+    paging: paging@0.1.0
+    timerh: timer-bcm2836@0.1.0
+    vfs-core: services/vfs@0.1.0
+    oafs: oafs@0.1.0
+    fat32: fat32@0.1.0
+    ext2: ext2@0.1.0
+    block: ram-blk@0.1.0
+    display0:
+      component: display-bcm2837@0.1.0
+      domain: xserver
+    usb0:
+      component: usb-hid@0.1.0
+      domain: xserver
+    xservercore:
+      component: services/xserver@0.1.0
+      domain: xserver
+    service-core:
+      component: service-core@0.1.0
+      domain: service
+  apps:
+    service:
+      component: service
+      embed: true
+      endpoint: 5
+      grants:
+      - 1
+      startup: true
+    console:
+      component: console
+      embed: true
+      endpoint: 1
+      grants:
+      - 5
+      boot_uart: true
+      startup: true
+    clock:
+      component: clock
+      embed: true
+      endpoint: 2
+      grants:
+      - 1
+      - 5
+      startup: true
+    init:
+      component: init
+      embed: true
+      grants:
+      - 1
+      - 2
+      - 3
+      - 5
+    vfs:
+      component: system/vfs
+      embed: true
+      endpoint: 4
+      grants:
+      - 1
+      - 2
+      - 5
+      startup: true
+    worker:
+      component: worker
+      embed: true
+      startup: true
+    xserver:
+      component: system/xserver
+      embed: true
+      endpoint: 12
+      grants:
+      - 1
+      - 5
+      startup: true
+    shell:
+      component: shell
+      embed: true
+      endpoint: 3
+      grants:
+      - 1
+      - 4
+      - 5
+      startup: true
+    yui-xwin:
+      component: yui-xserver-test
+      embed: true
+      grants:
+      - 1
+      - 2
+      - 5
+      - 12
+      startup: true
+  links:
+  - { from: xserver, requires: xserver-service.v1, to: xservercore }
+  - { from: xservercore, requires: display.v1, to: display0 }
+  - { from: xservercore, requires: input.v1, to: usb0 }
+policy:
+  network: deny
+build:
+  reproducible: true
+  embed_all_users: false
+  user_libs:
+  - iface
+  - runtime-core
+  - runtime-user
+  - service-core
+  - musl
+  - xclient
+  - yui
+run:
+  machine: raspi3b
+  cpu: cortex-a53
+  memory: 1G
+  kernel: firmware.elf
+  serial: stdio
+  display: none
+  configs:
+    serial:
+      display: none
+    gui:
+      display: cocoa
+  extra_args:
+  - "-device"
+  - "usb-hub"
+  - "-device"
+  - "usb-kbd"
+  - "-device"
+  - "usb-mouse"

@@ -20,6 +20,29 @@ extern "C" {
 typedef int (*oa_yui_write_fn)(const void *data, unsigned long len, void *ctx);
 typedef void (*oa_yui_click_fn)(const char *id, void *user);
 
+/* Backend kinds.  Values match the internal backend_os mode so callers can
+ * compare oa_yui_current_backend()/oa_yui_backend_mode() directly. */
+typedef enum {
+    OA_YUI_BACKEND_NONE = 0,
+    OA_YUI_BACKEND_MEMORY = 1,
+    OA_YUI_BACKEND_DISPLAY = 2,
+    OA_YUI_BACKEND_XCLIENT = 3
+} oa_yui_backend_t;
+
+/* Normalized input event delivered by the active backend (xclient). */
+typedef struct oa_yui_input_event {
+    unsigned int type;
+    unsigned int window_id;
+    int x;
+    int y;
+    unsigned int button;
+    int wheel;
+    unsigned int keycode;
+    unsigned int pressed;
+    unsigned int mods;
+    unsigned int ch;
+} oa_yui_input_event_t;
+
 /* Initialize YUI, parse JSON UI description, lay out against the memory
  * framebuffer (XRGB8888, stride = width pixels) and prepare rendering. */
 int oa_yui_init(const char *json, int width, int height, void *framebuffer,
@@ -29,7 +52,43 @@ int oa_yui_init(const char *json, int width, int height, void *framebuffer,
  * Returns a negative error (e.g. -ENOSYS) when no usable display exists. */
 int oa_yui_init_display(const char *json, const char *display_name);
 
-/* Render one full frame to the framebuffer / display and flush if needed. */
+/* Initialize YUI on an explicitly selected runtime backend.
+ *
+ * OA_YUI_BACKEND_MEMORY uses framebuffer/width/height.
+ * OA_YUI_BACKEND_DISPLAY opens display_name (NULL selects display 0).
+ * OA_YUI_BACKEND_XCLIENT creates an xserver window titled `title` using
+ * width/height; it requires the xclient library to be linked.
+ *
+ * Optional configuration for the other backends (for example a memory
+ * framebuffer alongside an xclient init) is remembered so that a later
+ * oa_yui_switch_backend() can switch to it without re-parsing the UI JSON. */
+int oa_yui_init_backend(const char *json, oa_yui_backend_t backend,
+                        int width, int height, void *framebuffer,
+                        unsigned long framebuffer_bytes,
+                        const char *display_name, const char *title);
+
+/* Convenience wrapper for OA_YUI_BACKEND_XCLIENT. */
+int oa_yui_init_xclient(const char *json, int width, int height,
+                        const char *title);
+
+/* Switch to another backend at runtime while keeping the parsed UI Layer
+ * tree and click handlers intact.  On failure the previous backend is
+ * restored when possible and a negative error is returned. */
+int oa_yui_switch_backend(oa_yui_backend_t backend);
+int oa_yui_set_backend(oa_yui_backend_t backend);
+
+/* Current backend kind / human-readable name. */
+int oa_yui_current_backend(void);
+const char *oa_yui_backend_name(oa_yui_backend_t backend);
+
+/* Poll backend input events (mouse/keyboard delivered by xserver when the
+ * xclient backend is active).  Returns the number of events stored at
+ * `events` (0 when none), or a negative error. */
+int oa_yui_poll_events(oa_yui_input_event_t *events, int max_events);
+int oa_yui_poll_event(oa_yui_input_event_t *event);
+
+/* Render one full frame to the framebuffer / display / xclient window and
+ * present or flush it to the active backend. */
 void oa_yui_render(void);
 
 /* Dispatch pointer down/up at surface coordinates; returns non-zero when the

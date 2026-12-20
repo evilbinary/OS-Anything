@@ -1,0 +1,34 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-20
+
+apiVersion: osa/v0
+kind: Component
+id: yui-xserver-test
+role: app
+version: 0.1.0
+status: experimental
+description: "YUI 运行时后端切换验证程序：在 memory framebuffer 与 EL0 xserver/xclient 窗口后端之间动态切换，保留 UI Layer 树、点击回调与像素校验和，并验证 PPM 截图。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/main.c
+    description: AArch64 EL0 YUI memory <-> xclient 动态切换测试
+    user:
+      source: src/main.c

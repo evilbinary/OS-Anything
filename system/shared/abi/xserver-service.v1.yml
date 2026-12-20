@@ -1,0 +1,39 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-20
+
+apiVersion: osa/v0
+kind: Interface
+id: xserver-service.v1
+version: 1.0.0
+status: draft
+summary: EL0 xserver 服务核心接口：初始化 display.v1/USB HID、处理 xclient 窗口 IPC 请求、轮询输入并合成/刷新脏帧；进程入口在 system/xserver。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+methods:
+  - name: xserver_service_init
+    summary: 初始化窗口管理服务并打开 display.v1 帧缓冲与 USB HID 输入。
+    inputs: []
+    output: i32
+    side_effects: external
+    errors: [OA_ENODEV]
+
+  - name: xserver_service_handle
+    summary: 处理一条 mk_msg_t xserver IPC 请求（创建/销毁/提交/移动/显示/标题/取事件），填充回复并返回结果码。
+    inputs:
+      - { name: msg, type: "void*" }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_ENOMEM]
+
+  - name: xserver_service_poll
+    summary: 轮询 USB HID 输入事件并在窗口树脏时重新合成/刷新显示器。
+    inputs: []
+    output: void
+    side_effects: external
+
+compatibility:
+  abi: function-call
+  languages: [c]

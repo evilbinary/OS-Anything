@@ -42,7 +42,9 @@ void mk_syscall_set_irq(unsigned int role, unsigned int irq) {
 }
 
 #define MK_SHM_MAX 8
-#define MK_SHM_MAX_PAGES 4
+/* Window surfaces are shared through one shm object; 128 pages = 512 KiB is
+ * enough for a max-size xserver client surface while keeping the table tiny. */
+#define MK_SHM_MAX_PAGES 128
 #define MK_SHM_PAGE 4096
 #define MK_SHM_MAPS 32
 #define MK_SHM_RIGHTS (MK_SHM_READ | MK_SHM_WRITE)

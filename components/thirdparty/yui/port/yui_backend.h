@@ -14,12 +14,15 @@
 #include <stddef.h>
 #include <stdint.h>
 
-typedef int (*oa_yui_write_fn)(const void *data, unsigned long len, void *ctx);
+#include "yui_port.h"
 
 int oa_yui_backend_set_memory(void *pixels, int width, int height,
                               int stride_pixels);
 int oa_yui_backend_open_display(const char *name);
+int oa_yui_backend_open_xclient(int width, int height, const char *title);
 void oa_yui_backend_close(void);
+int oa_yui_backend_mode(void);
+int oa_yui_backend_poll_event(oa_yui_input_event_t *out);
 uint32_t oa_yui_backend_checksum(void);
 int oa_yui_backend_screenshot_ppm(oa_yui_write_fn write, void *ctx);
 
