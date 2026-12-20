@@ -14,9 +14,12 @@
  *   - on-demand L2 tables for the 32 MiB borrowed-physical window;
  *   - bitmap/protection metadata for demand-paged mmap pages.
  *
- * TLB maintenance is a full local invalidate on address-space switch and an
- * MVA invalidate on page-table updates (single-core bring-up; caches are off
- * while the short-descriptor tables are edited).
+ * Each address space owns an 8-bit ASID carried in CP15 CONTEXTIDR, matching
+ * the non-global (nG) user page descriptors.  Page-table updates invalidate
+ * the ASID locally and, for CPUs that have run the ASID, through the common
+ * TLB shootdown hook (an IPI-invalidated pending bitmap in the microkernel).
+ * Address space switches only update TTBR0/CONTEXTIDR and do not flush
+ * global TLB state.
  */
 
 #include "aspace.h"
@@ -42,7 +45,7 @@
 #define OA_ATTR_AP_USER_RW (0x3UL << 4)   /* AP[2:0]=011: PL1/PL0 RW */
 #define OA_ATTR_AP_RO ((0x3UL << 4) | (1UL << 9)) /* AP[2:0]=111: RO */
 
-#define OA_PAGE_KERNEL_RW (OA_L2_TYPE_PAGE | OA_ATTR_CB | OA_ATTR_AP_KERNEL_RW | OA_ATTR_S)
+#define OA_PAGE_KERNEL_RW (OA_L2_TYPE_PAGE | OA_ATTR_CB | OA_ATTR_AP_KERNEL_RW | OA_ATTR_S | OA_ATTR_NG)
 #define OA_PAGE_USER_RW (OA_L2_TYPE_PAGE | OA_PAGE_XN | OA_ATTR_CB | OA_ATTR_AP_USER_RW | OA_ATTR_S | OA_ATTR_NG)
 #define OA_PAGE_USER_RWX (OA_L2_TYPE_PAGE | OA_ATTR_CB | OA_ATTR_AP_USER_RW | OA_ATTR_S | OA_ATTR_NG)
 #define OA_PAGE_DEVICE_USER (OA_L2_TYPE_PAGE | OA_PAGE_XN | OA_ATTR_B | OA_ATTR_AP_USER_RW | OA_ATTR_S | OA_ATTR_NG)
@@ -61,6 +64,7 @@
 
 typedef struct oa_aspace_impl {
     int used;
+    unsigned int asid;
     int l1_slot;
     unsigned long l1_pa;
     unsigned long l2_pages[2];
@@ -81,6 +85,8 @@ static oa_aspace_tlb_hook_t g_tlb_hook;
 static unsigned long g_l1_pool[OA_ASPACE_MAX_L1][4096]
     __attribute__((aligned(16384)));
 static unsigned char g_l1_used[OA_ASPACE_MAX_L1];
+static unsigned char g_asid_used[256];
+static unsigned char g_asid_cpus[256];
 
 extern void *oa_paging_alloc(unsigned long owner, unsigned long va, int write)
     __attribute__((weak));
@@ -110,16 +116,58 @@ static unsigned int aspace_cpu_slot(void) {
     return id < OA_ASPACE_CPUS ? id : 0;
 }
 
-static void tlb_flush_all(void) {
+static unsigned int aspace_alloc_asid(void) {
+    for (unsigned int asid = 1; asid < 256; asid++) {
+        if (!g_asid_used[asid]) {
+            g_asid_used[asid] = 1;
+            g_asid_cpus[asid] = 0;
+            return asid;
+        }
+    }
+    return 0;
+}
+
+static void aspace_free_asid(unsigned int asid) {
+    if (asid > 0 && asid < 256) {
+        g_asid_used[asid] = 0;
+        g_asid_cpus[asid] = 0;
+    }
+}
+
+static void tlb_flush_all_local(void) {
     unsigned long zero = 0;
     __asm__ volatile("mcr p15, 0, %0, c8, c7, 0" :: "r"(zero) : "memory");
-    __asm__ volatile("mcr p15, 0, %0, c8, c6, 0" :: "r"(zero) : "memory");
-    __asm__ volatile("mcr p15, 0, %0, c8, c5, 0" :: "r"(zero) : "memory");
     cpu_barrier();
 }
 
-static void tlb_flush_page(unsigned long va) {
-    __asm__ volatile("mcr p15, 0, %0, c8, c7, 1" :: "r"(va) : "memory");
+/* Targeted TLB shootdown: invalidate one address space by ASID, locally and
+ * through the TLB hook on every remote CPU recorded in g_asid_cpus[]. */
+static void aspace_tlb_flush_asid(unsigned int asid) {
+    if (asid == 0 || asid >= 256) {
+        cpu_barrier();
+        tlb_flush_all_local();
+        return;
+    }
+    unsigned int self = aspace_cpu_slot();
+    unsigned int remote = 0;
+    for (unsigned int cpu = 0; cpu < OA_ASPACE_CPUS; cpu++) {
+        if (cpu != self && (g_asid_cpus[asid] & (1u << cpu)) != 0) {
+            remote |= 1u << cpu;
+        }
+    }
+    /* Make prior PTE stores visible before issuing TLB maintenance. */
+    cpu_barrier();
+    if (g_tlb_hook) {
+        if (remote != 0) {
+            g_tlb_hook(asid, remote);
+        }
+        __asm__ volatile("mcr p15, 0, %0, c8, c7, 2"
+                         :: "r"(asid) : "memory");
+    } else {
+        /* No IPI hook: fall back to inner-shareable broadcast invalidate. */
+        __asm__ volatile("mcr p15, 0, %0, c8, c3, 2"
+                         :: "r"(asid) : "memory");
+    }
     cpu_barrier();
 }
 
@@ -205,7 +253,6 @@ static unsigned long *phys_pte(oa_aspace_impl_t *space, unsigned long va,
         unsigned long *l1 = l1_table(space);
         l1[(OA_PHYS_MAP_BASE >> 20) + table] =
             (l2_pa & 0xFFFFFC00UL) | OA_L1_TYPE_TABLE;
-        tlb_flush_page(va);
     }
     unsigned long *l2 = (unsigned long *)l2_pa;
     return &l2[(offset >> 12) & 0xFFUL];
@@ -286,6 +333,15 @@ oa_aspace_t aspace_create(void) {
     memset(l2a, 0, 4096);
     memset(l2b, 0, 4096);
 
+    unsigned int asid = aspace_alloc_asid();
+    if (!asid) {
+        pmm_free(l2a);
+        pmm_free(l2b);
+        space->next = g_free_spaces;
+        g_free_spaces = space;
+        return 0;
+    }
+
     g_l1_used[slot] = 1;
     unsigned long *l1 = &g_l1_pool[slot][0];
     mmu_fill_kernel_map(l1);
@@ -304,6 +360,7 @@ oa_aspace_t aspace_create(void) {
     }
 
     space->used = 1;
+    space->asid = asid;
     space->l1_slot = slot;
     space->l1_pa = (unsigned long)l1;
     space->l2_pages[0] = (unsigned long)l2a;
@@ -377,7 +434,7 @@ oa_aspace_t aspace_clone(oa_aspace_t space) {
         }
         (void)dl2;
     }
-    tlb_flush_all();
+    cpu_barrier();
     return handle;
 }
 
@@ -402,7 +459,7 @@ int aspace_protect_code(oa_aspace_t space) {
         }
     }
     target->code_ro = 1;
-    tlb_flush_all();
+    aspace_tlb_flush_asid(target->asid);
     cpu_icache_invalidate();
     return 0;
 }
@@ -432,7 +489,7 @@ int aspace_handle_fault(oa_aspace_t space, unsigned long va) {
         memset(fresh, 0, 4096);
         *pte = (unsigned long)fresh | OA_PAGE_KERNEL_RW;
         target->resident_pages++;
-        tlb_flush_page(va);
+        aspace_tlb_flush_asid(target->asid);
         return 0;
     }
     if (entry & 0x2UL) {
@@ -453,7 +510,7 @@ int aspace_handle_fault(oa_aspace_t space, unsigned long va) {
             if (filled) {
                 *pte = (filled & 0xFFFFF000UL) | flags;
                 target->resident_pages++;
-                tlb_flush_page(va);
+                aspace_tlb_flush_asid(target->asid);
                 return 0;
             }
         }
@@ -467,7 +524,7 @@ int aspace_handle_fault(oa_aspace_t space, unsigned long va) {
     memset(fresh, 0, 4096);
     *pte = (unsigned long)fresh | flags;
     target->resident_pages++;
-    tlb_flush_page(va);
+    aspace_tlb_flush_asid(target->asid);
     return 0;
 }
 
@@ -500,7 +557,15 @@ int aspace_protect(oa_aspace_t space, unsigned long va, unsigned long size,
             *pte = pa | page_flags((unsigned char)prot);
         }
     }
-    tlb_flush_all();
+    if ((prot & OA_PROT_EXEC) &&
+        target == g_current[aspace_cpu_slot()]) {
+        for (unsigned long offset = 0; offset < size; offset += 4096) {
+            if (aspace_translate(target, va + offset) != 0) {
+                cpu_cache_clean_range(va + offset, va + offset + 4096);
+            }
+        }
+    }
+    aspace_tlb_flush_asid(target->asid);
     if (prot & OA_PROT_EXEC) {
         cpu_icache_invalidate();
     }
@@ -572,6 +637,8 @@ int aspace_map(oa_aspace_t space, unsigned long va, unsigned long pa,
         }
         unsigned long entry = *pte;
         if ((entry & 0x2UL) && !target->mmap_shared[index]) {
+            *pte = 0;
+            aspace_tlb_flush_asid(target->asid);
             aspace_release_page(entry & 0xFFFFF000UL);
         }
         int counted = memory_page_entry(entry);
@@ -583,7 +650,7 @@ int aspace_map(oa_aspace_t space, unsigned long va, unsigned long pa,
             target->resident_pages++;
         }
     }
-    tlb_flush_all();
+    aspace_tlb_flush_asid(target->asid);
     return 0;
 }
 
@@ -619,7 +686,7 @@ int aspace_map_shared(oa_aspace_t space, unsigned long va, unsigned long pa,
         *pte = (pa + offset) | flags;
         target->resident_pages++;
     }
-    tlb_flush_all();
+    aspace_tlb_flush_asid(target->asid);
     return 0;
 }
 
@@ -646,7 +713,7 @@ int aspace_map_device(oa_aspace_t space, unsigned long va, unsigned long pa,
         target->mmap_shared[index] = 0;
         *pte = (pa + offset) | OA_PAGE_DEVICE_USER;
     }
-    tlb_flush_all();
+    aspace_tlb_flush_asid(target->asid);
     return 0;
 }
 
@@ -696,10 +763,10 @@ static unsigned long aspace_map_phys_flags(oa_aspace_t space,
                 *pte = 0;
             }
         }
-        tlb_flush_all();
+        aspace_tlb_flush_asid(target->asid);
         return 0;
     }
-    tlb_flush_all();
+    aspace_tlb_flush_asid(target->asid);
     return base;
 }
 
@@ -726,7 +793,7 @@ int aspace_unmap_phys(oa_aspace_t space, unsigned long va, unsigned long size) {
             *pte = 0;
         }
     }
-    tlb_flush_all();
+    aspace_tlb_flush_asid(target->asid);
     return 0;
 }
 
@@ -746,19 +813,20 @@ int aspace_unmap(oa_aspace_t space, unsigned long va, unsigned long size) {
         unsigned long *pte = user_pte(target, va + offset);
         if (pte && (*pte & 0x2UL)) {
             unsigned long old = *pte & 0xFFFFF000UL;
-            if (!target->mmap_shared[index]) {
-                aspace_release_page(old);
-            }
+            int shared = target->mmap_shared[index];
             if (target->resident_pages > 0) {
                 target->resident_pages--;
             }
             *pte = 0;
+            aspace_tlb_flush_asid(target->asid);
+            if (!shared) {
+                aspace_release_page(old);
+            }
         }
         mmap_clear(target, index);
         target->mmap_prot[index] = 0;
         target->mmap_shared[index] = 0;
     }
-    tlb_flush_all();
     return 0;
 }
 
@@ -783,7 +851,7 @@ int aspace_unmap_page(oa_aspace_t space, unsigned long va) {
             target->resident_pages--;
         }
         *pte = 0;
-        tlb_flush_page(va);
+        aspace_tlb_flush_asid(target->asid);
     }
     return 0;
 }
@@ -828,14 +896,24 @@ int aspace_switch(oa_aspace_t space) {
         return -22;
     }
     unsigned int slot = aspace_cpu_slot();
+    oa_aspace_impl_t *prev = g_current[slot];
+    if (prev && prev->asid) {
+        g_asid_cpus[prev->asid] |= (unsigned char)(1u << slot);
+    }
+    if (next->asid) {
+        g_asid_cpus[next->asid] |= (unsigned char)(1u << slot);
+    }
     unsigned long zero = 0;
-    __asm__ volatile("mcr p15, 0, %0, c8, c7, 0" :: "r"(zero) : "memory");
+    /* Switch TTBR0 + per-process ASID without flushing global TLB entries.
+     * Old user entries remain tagged with their old ASID and are reclaimed
+     * by ASID shootdown on destroy/unmap. */
     __asm__ volatile("mcr p15, 0, %0, c2, c0, 2" :: "r"(zero) : "memory");
     __asm__ volatile("mcr p15, 0, %0, c2, c0, 0"
-                     :: "r"(next->l1_pa) : "memory");
+                     :: "r"(next->l1_pa | OA_MMU_TTB_FLAGS_SMP) : "memory");
+    __asm__ volatile("mcr p15, 0, %0, c13, c0, 1"
+                     :: "r"(next->asid) : "memory");
     __asm__ volatile("mcr p15, 0, %0, c3, c0, 0" :: "r"(1UL) : "memory");
     cpu_barrier();
-    cpu_icache_invalidate();
     g_current[slot] = next;
     return 0;
 }
@@ -850,6 +928,9 @@ int aspace_destroy(oa_aspace_t space) {
             return -22;
         }
     }
+    aspace_tlb_flush_asid(target->asid);
+    aspace_free_asid(target->asid);
+    target->asid = 0;
     for (unsigned int t = 0; t < OA_USER_L2_TABLES; t++) {
         unsigned long *l2 = l2_table(target, t);
         if (!l2) {

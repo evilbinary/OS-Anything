@@ -9,7 +9,7 @@ id: mmu-armv7a
 role: kernel
 version: 0.1.0
 status: experimental
-description: "ARMv7-A 短描述符 MMU：1 MiB section identity mapping、普通内存/设备属性，提供 mmu.v1 与 aspace 使用的内核映射模板。"
+description: "ARMv7-A 短描述符 MMU：1 MiB section identity mapping、普通内存/设备属性、SMP 页表遍历属性（TTBR0 WBWA/Inner Shareable）以及开启 D/I cache 的整核 clean+invalidate 与跨核 I-cache 同步，提供 mmu.v1 与 aspace 使用的内核映射模板。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -30,4 +30,6 @@ implementations:
   default:
     source: src/mmu_armv7a.c
     include: [include, ../cpu/include]
-    description: ARMv7-A 短描述符 1 MiB section identity mapping + 内核映射模板
+    arm:
+      sources: [src/cache_v7.S]
+    description: ARMv7-A 短描述符 1 MiB section identity mapping、cache 开启与维护 + 内核映射模板

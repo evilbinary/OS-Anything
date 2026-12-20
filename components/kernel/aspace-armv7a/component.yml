@@ -9,7 +9,7 @@ id: aspace-armv7a
 role: kernel
 version: 0.1.0
 status: experimental
-description: "ARMv7-A 每进程地址空间：短描述符 L1/L2 页表、身份映射内核/设备 section、用户 code/stack/data/mmap 4 KiB 页按需缺页、共享/设备/物理窗口映射与 aspace.v1。"
+description: "ARMv7-A 每进程地址空间：短描述符 L1/L2 页表、8-bit ASID（CONTEXTIDR）、按 CPU mask 的定向 TLB shootdown 与切换不刷新全局 TLB、身份映射内核/设备 section、用户 code/stack/data/mmap 4 KiB 页按需缺页、共享/设备/物理窗口映射与 aspace.v1。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c

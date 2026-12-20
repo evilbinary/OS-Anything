@@ -766,6 +766,18 @@ Linux 为 `/dev/sdX`。镜像布局、校验方式和预期串口输出见
   `TPIDRPRW(c13,c0,4)` 保存 per-CPU 异常临时现场；microkernel ARM32 IRQ 入口按
   `cpu_id()` 区分 CPU1 调度路径。`init`/`console`/`clock`/`vfs` 在 CPU0，
   `worker`/`shell` 固定到 CPU1，shell `spawn` 的普通任务在 CPU0 运行。
+- Cache/MMU：`mmu-armv7a` 统一开启 `SCTLR.C/I`（`ACTLR.SMP=1`），开启前整核
+  D-cache clean+invalidate、`ICIALLUIS`/`BPIALLUIS`；`TTBR0[6:0]` 设置页表遍历
+  属性 `0x6a`（Inner/Outer WBWA、Inner Shareable，等价 Linux `TTB_FLAGS_SMP`），
+  使 SMP 下硬件页表遍历与 D-cache 一致。`mmu_cache_clean_invalidate_all()` 使用
+  CLIDR/CCSIDR 遍历各级 cache；释放 CPU1 前 CPU0 先 clean+invalidate 发布全局状态。
+- TLB shootdown：`aspace-armv7a` 使用 8-bit ASID（`CONTEXTIDR`）和 `g_asid_cpus`
+  记录曾运行各 ASID 的 CPU；页表修改调用 `g_tlb_hook(asid, remote_mask)`，微内核
+  使用与 ARM64 相同的通用 `g_tlb_pending` bitmap + `OA_MK_IPI_TLB`（SGI2）；
+  `irq_entry` 在 CPU0/CPU1 统一走 `tlb_flush_pending()`，ARMv7 执行本地
+  `TLBIASID`；地址空间切换只写 `TTBR0`/`CONTEXTIDR`（不再全量刷新 TLB），销毁
+  时先失效 ASID 再回收。ELF 加载后的代码 D-cache clean 只遍历页表中实际映射的页，
+  避免在代码/数据区空洞上执行按 MVA 的 cache 维护而触发缺页。
 - 调试串口：UART0 @ `0x02500000`（PE2 TX / PE3 RX，115200 8N1），GIC SPI 2
   （INTID 34）；复用 `uart-dw-apb`（已含 busy-detect 修复）。
 - 中断控制器：GIC-400，GICD `0x03021000` / GICC `0x03022000`（复用 `gic-v2`）。
@@ -807,17 +819,24 @@ Linux 为 `/dev/sdX`。镜像布局、校验方式和预期串口输出见
   `sdcard.img`（196,608 扇区，约 7.8 MiB/s）并全盘回读校验通过；断电重启后
   U-Boot 从 SD 卡加载 `boot.scr` → `firmware.bin` → `go 0x41000000`，串口出现
   `OS-Anything 0.1.0` 横幅、`platform t113-s3`、EL0 各服务日志并进入 `oa>` shell。
-  双核 SMP 镜像进一步确认：横幅为 `cpu Cortex-A7 x2 @ 1.008GHz`、
+  双核 SMP + cache 开启镜像进一步确认：横幅为 `cpu Cortex-A7 x2 @ 1.008GHz`、
   `microkernel: ram=128 MiB cpus=2`，CPU1 依次输出
   `[oa] mk smp cpu1 enter`/`mmu ok`/`gic ok`/`cpu1 ready`/`cpu1 id 1`/`ipi ok`/
   `user cpu1`；`oa>` 下 `cpu` 返回 `[shell] cpu: 1`、`ps` 显示 shell 在 CPU1，
-  `spawn hello`、`spawn leak`、`spawn rofs` 由 CPU1 shell 创建并在 CPU0 执行退出，
-  跨核 IPC 与 VFS 正常。
+  内存统计为 shell 544K / vfs 272K / clock 24K / console 16K；`spawn hello`、
+  `spawn leak`、`spawn rofs`、`spawn shm` 由 CPU1 shell 创建并在 CPU0 执行退出，
+  跨核 IPC、共享内存与 VFS 正常，验证了 ASID TLB shootdown 与 cache 开启后的
+  跨核运行路径。
 - T113 FEL/UMS 调试要点：USB-TTL 的 TX/RX 必须与板子 PE3/PE2 交叉并共地；预编译
   U-Boot 的 MUSB 调试 `printf` 与宿主 mass-storage 驱动抢占接口是两个独立阻塞点，
   已分别通过上述内存补丁解决；`uEnv` 方式比依赖默认 `bootcmd_fel`/脚本路径更可靠。
-- T113 SMP 调试要点：CPU1 启动前必须先把 CPUX/R_CPUCFG 纳入内核 MMIO identity
-  map；`TPIDRPRW` 是 CP15 `c13,c0,4`；CPU1 调用 `mmu_init(0)` 时不得重填共享 L1
-  表；ARM32 IRQ 入口须按 `cpu_id()` 判断 CPU1，否则会误走 CPU0 调度路径。正常 SMP
-  启动串口顺序为 `cpu1 enter → mmu ok → gic ok → cpu1 ready → cpu1 id 1 → ipi ok →
-  user cpu1`。
+- T113 SMP/cache 调试要点：CPU1 启动前必须先把 CPUX/R_CPUCFG 纳入内核 MMIO
+  identity map；`TPIDRPRW` 是 CP15 `c13,c0,4`；CPU1 调用 `mmu_init(0)` 时不得重填
+  共享 L1 表；ARM32 IRQ 入口须按 `cpu_id()` 判断 CPU1，否则会误走 CPU0 调度路径。
+  开启 cache 时还有三个关键点：① short-descriptor `TTBR0[6:0]` 为页表遍历属性，
+  必须设置成 cacheable/shareable（`0x6a`），否则页表遍历看不到 D-cache 中刚写入的
+  PTE，任务加载会在首次写用户页时反复缺页；② 释放以 cache-off 启动的 CPU1 前，
+  CPU0 需 clean+invalidate D-cache 发布全局变量和页表；③ 按 MVA 的 D-cache
+  维护不能跨未映射空洞，ELF 加载后应先通过页表筛选已映射页再 clean，否则会在空洞
+  上触发缺页并误映射额外页面。正常 SMP 启动串口顺序为 `cpu1 enter → mmu ok →
+  gic ok → cpu1 ready → cpu1 id 1 → ipi ok → user cpu1`。

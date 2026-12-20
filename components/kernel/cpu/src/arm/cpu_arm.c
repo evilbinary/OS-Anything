@@ -77,8 +77,15 @@ void cpu_barrier(void) {
 
 void cpu_icache_invalidate(void) {
     unsigned long zero = 0;
-    /* c7,c5,0 invalidates the I-cache without dropping dirty D lines. */
+#if defined(__ARM_ARCH_7A__)
+    /* Inner-shareable I-cache + branch-predictor invalidate so another core
+     * that ran an older task at the same VA cannot execute stale code. */
+    __asm__ volatile("mcr p15, 0, %0, c7, c1, 0" :: "r"(zero) : "memory");
+    __asm__ volatile("mcr p15, 0, %0, c7, c1, 6" :: "r"(zero) : "memory");
+#else
+    /* c7,c5,0 invalidates the local I-cache without dropping dirty D lines. */
     __asm__ volatile("mcr p15, 0, %0, c7, c5, 0" :: "r"(zero) : "memory");
+#endif
     cpu_barrier();
 }
 

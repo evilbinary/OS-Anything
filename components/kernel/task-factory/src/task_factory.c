@@ -176,7 +176,21 @@ static int start_image(const unsigned char *elf, unsigned long size,
         aspace_destroy(space);
         return -22;
     }
-    aspace_protect_code(space);
+    /* Clean the freshly written code/data to PoC before I-cache invalidation
+     * so it is visible to instruction fetch on every CPU with caches on.
+     * Walk only mapped pages: the ELF span between code and data regions
+     * contains unmapped holes, and cache maintenance by MVA to an unmapped
+     * user VA faults on real ARMv7 hardware. */
+    if (image.base && image.size) {
+        unsigned long end = image.base + image.size;
+        for (unsigned long va = image.base; va < end; va += 4096UL) {
+            if (aspace_translate(space, va) != 0) {
+                cpu_cache_clean_range(va, va + 4096UL);
+            }
+        }
+        cpu_barrier();
+    }
+    (void)aspace_protect_code(space);
 #if defined(__aarch64__)
     __asm__ volatile("dsb sy; ic iallu; isb" ::: "memory");
 #else

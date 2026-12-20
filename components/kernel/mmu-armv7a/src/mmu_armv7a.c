@@ -27,6 +27,9 @@ static unsigned long g_l1[4096] __attribute__((aligned(16384)));
 static oa_mem_map_t g_platform_map;
 static int g_initialized;
 
+extern void mmu_cache_clean_invalidate_all(void);
+extern void mmu_icache_invalidate_all(void);
+
 void mmu_fill_kernel_map(unsigned long *l1) {
     if (!l1) {
         return;
@@ -76,7 +79,8 @@ int mmu_init(const oa_mem_map_t *map) {
     unsigned long dacr = 1; /* domain 0 client */
     unsigned long ttbcr = 0; /* short descriptor, TTBR0 covers 4 GiB */
     __asm__ volatile("mcr p15, 0, %0, c2, c0, 2" :: "r"(ttbcr) : "memory");
-    __asm__ volatile("mcr p15, 0, %0, c2, c0, 0" :: "r"(l1_phys) : "memory");
+    __asm__ volatile("mcr p15, 0, %0, c2, c0, 0"
+                     :: "r"(l1_phys | OA_MMU_TTB_FLAGS_SMP) : "memory");
     __asm__ volatile("mcr p15, 0, %0, c3, c0, 0" :: "r"(dacr) : "memory");
     __asm__ volatile("mcr p15, 0, %0, c8, c7, 0" :: "r"(zero) : "memory");
     cpu_barrier();
@@ -85,11 +89,23 @@ int mmu_init(const oa_mem_map_t *map) {
 }
 
 int mmu_enable(void) {
+    /* Make LDREX/STREX, cache maintenance and TLB broadcast operations
+     * coherent across the Cortex-A7 cluster. */
+    unsigned long actlr;
+    __asm__ volatile("mrc p15, 0, %0, c1, c0, 1" : "=r"(actlr));
+    actlr |= (1UL << 6); /* ACTLR.SMP */
+    __asm__ volatile("mcr p15, 0, %0, c1, c0, 1" :: "r"(actlr) : "memory");
+    cpu_barrier();
+
+    /* Drop any firmware/reset leftovers before turning C/I on. */
+    mmu_cache_clean_invalidate_all();
+    mmu_icache_invalidate_all();
+
     unsigned long sctlr;
     __asm__ volatile("mrc p15, 0, %0, c1, c0, 0" : "=r"(sctlr));
     sctlr &= ~(1UL << 1);  /* A=0: allow unaligned accesses */
-    sctlr &= ~(1UL << 2);  /* C=0: data cache off during bring-up */
-    sctlr &= ~(1UL << 12); /* I=0: instruction cache off during bring-up */
+    sctlr |= (1UL << 2);   /* C=1: data cache on */
+    sctlr |= (1UL << 12);  /* I=1: instruction cache on */
     sctlr |= 1UL;          /* M=1 */
     __asm__ volatile("mcr p15, 0, %0, c1, c0, 0" :: "r"(sctlr) : "memory");
     cpu_barrier();

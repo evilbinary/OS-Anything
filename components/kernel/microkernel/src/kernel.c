@@ -80,7 +80,6 @@ static void tlb_flush_pending(unsigned int cpu) {
     for (unsigned int word = 0; word < 4; word++) {
         unsigned long bits = g_tlb_pending[cpu][word];
         g_tlb_pending[cpu][word] = 0;
-#ifndef OA_MK_ARM32
         for (unsigned int b = 0; b < 64; b++) {
             if ((bits & (1UL << b)) == 0) {
                 continue;
@@ -89,31 +88,28 @@ static void tlb_flush_pending(unsigned int cpu) {
             if (asid == 0) {
                 continue;
             }
+#ifdef OA_MK_ARM32
+            __asm__ volatile("mcr p15, 0, %0, c8, c7, 2"
+                             :: "r"(asid) : "memory");
+#else
             unsigned long value = (unsigned long)asid << 48;
             __asm__ volatile("tlbi aside1, %0" :: "r"(value) : "memory");
-        }
-#else
-        (void)bits;
 #endif
+        }
     }
     cpu_barrier();
 }
 
 static void oa_kernel_tlb_shootdown(unsigned int asid, unsigned int cpu_mask) {
-#ifdef OA_MK_ARM32
-    (void)asid;
-    (void)cpu_mask;
-#else
     unsigned int self = cpu_id();
     for (unsigned int cpu = 0; cpu < g_start_cpus && cpu < OA_MK_CPUS; cpu++) {
         if (cpu == self || (cpu_mask & (1u << cpu)) == 0) {
             continue;
         }
         tlb_pending_set(cpu, asid);
-        __asm__ volatile("dsb sy" ::: "memory");
+        cpu_barrier();
         intc_send_ipi(cpu, OA_MK_IPI_TLB);
     }
-#endif
 }
 
 static oa_aspace_t g_idle_space;

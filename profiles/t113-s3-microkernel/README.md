@@ -117,19 +117,33 @@ UART0 接 USB-TTL（板子 PE2 TX 接 USB-TTL RX，板子 PE3 RX 接 USB-TTL TX�
 
 ## 已知边界与移植参考
 
-- microkernel 已启用 T113 双核 SMP（Cortex-A7 CPU0/CPU1），当前仍关闭 cache
-  （`SCTLR.C/I=0`）。平台钩子 `oa_smp_platform_start_cpu()` 按 R528 寄存器序列
-  启动 CPU1：写 soft entry `0x070005c8`（`R_CPUCFG+0x1c8`），先清 reset
-  `0x09010000` bit1 与 `CTRL_REG0 0x09010010` bit1，再拉高 reset 释放 CPU1；
-  `0x07000000` 与 `0x09000000` 各 1 MiB 已加入内核 MMIO identity map。
+- microkernel 已启用 T113 双核 SMP（Cortex-A7 CPU0/CPU1），并开启 D-cache/I-cache
+  （`mmu-armv7a` 统一设置 `ACTLR.SMP`、`SCTLR.C/I=1`）。`mmu_enable()` 在打开
+  cache 前按 CLIDR/CCSIDR 对全部 D-cache 做 clean+invalidate、用 `ICIALLUIS`/
+  `BPIALLUIS` 失效 I-cache/分支预测；`TTBR0` 的页表遍历属性设为 Inner/Outer
+  WBWA、Inner Shareable（`0x6a`，等价 Linux `TTB_FLAGS_SMP`），与 D-cache 和
+  SMP 页表遍历保持一致。
+- 平台钩子 `oa_smp_platform_start_cpu()` 按 R528 寄存器序列启动 CPU1：写 soft
+  entry `0x070005c8`（`R_CPUCFG+0x1c8`），先清 reset `0x09010000` bit1 与
+  `CTRL_REG0 0x09010010` bit1，再拉高 reset 释放 CPU1；`0x07000000` 与
+  `0x09000000` 各 1 MiB 已加入内核 MMIO identity map。释放 CPU1 前 CPU0 会先做
+  D-cache clean+invalidate，确保从核以 cache-off 启动时能读到已初始化的全局变量
+  和页表。
 - `smp-armv7a` 为 CPU1 设置 `ACTLR.SMP`、独立 16 KiB 栈、VBAR 与每核
   `TPIDRPRW` 异常 scratch、MMU、GIC CPU 接口、CNTV 虚拟定时器与 SGI 1 IPI，
   并提供递归 BKL；`exception-armv7a` 使用 `TPIDRPRW(c13,c0,4)` 保存 per-CPU
   异常临时现场，microkernel ARM32 IRQ 入口用 `cpu_id()` 区分 CPU1 调度路径。
+- `aspace-armv7a` 已接入 8-bit ASID（`CONTEXTIDR`）和按 CPU mask 的定向 TLB
+  shootdown：页表修改通过通用 `tlb_hook` 向曾运行该 ASID 的远端 CPU 发 SGI2
+  （`OA_MK_IPI_TLB`），微内核复用与 ARM64 相同的 pending bitmap + `irq_entry`
+  刷新流程，ARMv7 本地执行 `TLBIASID`；地址空间切换只更新 `TTBR0`/`CONTEXTIDR`
+  并做屏障，不再全量刷新 TLB，销毁地址空间前先失效其 ASID 再回收 ASID。
+- 负载代码加载时 `task-factory` 只对页表中实际已映射的页执行 D-cache clean，
+  随后 `cpu_icache_invalidate()` 通过 inner-shareable `ICIALLUIS`/`BPIALLUIS`
+  同步所有核，再由 `aspace_protect_code()` 标记只读可执行。
 - 启动任务分配：`init`/`console`/`clock`/`vfs` 留在 CPU0，默认 `worker`/`shell`
   固定到 CPU1；从 shell `spawn` 的普通任务默认在 CPU0 运行，用于覆盖跨核调度、
-  IPC 与任务退出。ARMv7-A aspace 目前为每进程独立地址空间、切换时本地全量 TLB
-  失效，跨核共享页表 TLB shootdown 尚未接入。
+  IPC 与任务退出。
 - SMHC0 驱动为 PIO FIFO 模式、单扇区 CMD17/CMD24，通过
   `mk_map_device()` 在 EL0 映射 CCU 页进行 400 kHz 初始化与 24 MHz 传输时钟切换；
   含 T113/D1 必需的 `SAMP_DL.SW_EN` 与 HWRST 卡复位。
@@ -143,8 +157,10 @@ UART0 接 USB-TTL（板子 PE2 TX 接 USB-TTL RX，板子 PE3 RX 接 USB-TTL TX�
     （196,608 扇区，约 7.8 MiB/s）并全盘回读校验通过；
   - 断电重启后 U-Boot 从 SD 卡识别 `boot.scr`，加载 `firmware.bin` 并
     `go 0x41000000`，成功进入 `OS-Anything 0.1.0` 横幅、EL0 各服务与 `oa>` shell；
-  - 双核 SMP 镜像真机串口确认：横幅 `cpu Cortex-A7 x2 @ 1.008GHz`、
+  - 双核 SMP + cache 开启镜像真机串口确认：横幅 `cpu Cortex-A7 x2 @ 1.008GHz`、
     `ram=128 MiB cpus=2`，CPU1 依次输出 `cpu1 enter/mmu ok/gic ok`、`cpu1 ready`、
     `cpu1 id 1`、`ipi ok`、`user cpu1`；`oa>` 下 `cpu` 返回 `[shell] cpu: 1`，
-    `ps` 显示 shell 运行在 CPU1；`spawn hello`、`spawn leak`、`spawn rofs`
-    在 CPU0 创建/执行/退出，跨核 IPC 与 VFS 均正常，`exec /ext2/notelf` 错误路径正常。
+    `ps` 显示 shell 运行在 CPU1 且内存统计正确（shell 544K、vfs 272K、clock 24K、
+    console 16K）；`spawn hello`、`spawn leak`、`spawn rofs`、`spawn shm`
+    在 CPU0 创建/执行/退出，跨核 IPC、共享内存、VFS 与 `exec /ext2/notelf` 错误
+    路径均正常，证明 ASID TLB shootdown 与开启 cache 后的跨核路径稳定。

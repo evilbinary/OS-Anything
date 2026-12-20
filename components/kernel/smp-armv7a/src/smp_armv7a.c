@@ -290,6 +290,9 @@ int smp_start(void) {
     if (oa_smp_platform_prepare) {
         oa_smp_platform_prepare();
     }
+    /* Secondary cores start with MMU and caches off; publish CPU0's dirty
+     * globals/page-table lines to DRAM before releasing them. */
+    mmu_cache_clean_invalidate_all();
     cpu_icache_invalidate();
     for (unsigned long cpu = 1; cpu < g_start_cpus; cpu++) {
         long rc = 0;
