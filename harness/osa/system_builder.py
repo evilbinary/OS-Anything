@@ -20,6 +20,7 @@ def build_system(
     out_dir: Path,
     implementation_name: str = "default",
     progress: Callable[[int, str], None] | None = None,
+    jobs: int | None = None,
 ) -> dict:
     kind = (family.get("build") or {}).get("kind")
     if not kind:
@@ -57,4 +58,5 @@ def build_system(
         Path(out_dir),
         implementation_name=implementation_name,
         progress=progress,
+        jobs=jobs,
     )

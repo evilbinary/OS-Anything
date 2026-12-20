@@ -262,6 +262,10 @@ osa run --system armv7a-microkernel-qemu --interactive --config gui --display co
 osa run --system armv7a-microkernel-qemu --interactive --display cocoa
 osa run --system armv7a-microkernel-qemu --interactive --qemu-arg=-s --qemu-arg=-S
 
+# 系统构建默认按 CPU 核数并行编译；-j/--jobs 指定并发数（-j 1 为串行）
+osa build --system raspi5-microkernel-qemu --jobs 8
+osa run --system raspi5-microkernel-qemu -j 8 --no-verify
+
 # 具名配置写在 profile 的 run.configs 中，字段覆盖默认 run，
 # extra_args 追加到默认参数之后：
 # run:

@@ -558,11 +558,20 @@ def init_cmd(seed_id: str, target_dir: Path | None, toolchain_id: str, force: bo
 @main.command("build", help="Build a teaching component or a composed system profile.")
 @click.option("--dir", "project_dir", type=click.Path(file_okay=False, path_type=Path), default=None)
 @click.option("--system", "system_target", default=None, help="profile name/path to compose and build")
+@click.option(
+    "-j",
+    "--jobs",
+    type=click.IntRange(min=1),
+    default=None,
+    metavar="N",
+    help="with --system: parallel compile jobs (default: CPU count)",
+)
 @click.option("--quiet", "-q", is_flag=True, help="suppress the progress bar")
 @click.option("--json", "as_json", is_flag=True)
 def build_cmd(
     project_dir: Path | None,
     system_target: str | None,
+    jobs: int | None,
     quiet: bool,
     as_json: bool,
 ) -> None:
@@ -571,6 +580,8 @@ def build_cmd(
             _render_progress_bar(percent, label)
 
     try:
+        if jobs is not None and not system_target:
+            raise RuntimeError("-j/--jobs requires --system <profile>")
         if system_target:
             if project_dir:
                 raise RuntimeError("--dir cannot be combined with --system")
@@ -582,6 +593,7 @@ def build_cmd(
                 profile,
                 do_build=True,
                 progress=progress,
+                jobs=jobs,
             )
             _finish(result, as_json)
             return
@@ -980,6 +992,14 @@ def hub_index_cmd(
 @click.option("--build/--no-build", "do_build", default=True, show_default=True)
 @click.option("--verify/--no-verify", "do_verify", default=True, show_default=True, help="verify built systems")
 @click.option(
+    "-j",
+    "--jobs",
+    type=click.IntRange(min=1),
+    default=None,
+    metavar="N",
+    help="parallel compile jobs for system builds (default: CPU count)",
+)
+@click.option(
     "--interactive",
     "-i",
     is_flag=True,
@@ -1025,6 +1045,7 @@ def run_cmd(
     all_systems: bool,
     do_build: bool,
     do_verify: bool,
+    jobs: int | None,
     interactive: bool,
     screenshot: bool,
     run_config_name: str | None,
@@ -1044,6 +1065,8 @@ def run_cmd(
             _render_progress_bar(percent, label)
 
     try:
+        if jobs is not None and not (all_systems or system_target):
+            raise RuntimeError("-j/--jobs requires --system <profile> or --all")
         if all_systems or system_target:
             if project_dir:
                 raise RuntimeError("--dir cannot be combined with --system/--all")
@@ -1081,6 +1104,7 @@ def run_cmd(
                     progress=progress,
                     build_progress=build_progress,
                     screenshot=screenshot,
+                    jobs=jobs,
                 )
             else:
                 root, profile = _system_root_profile(system_target)
@@ -1097,6 +1121,7 @@ def run_cmd(
                     progress=progress,
                     build_progress=build_progress,
                     screenshot=screenshot,
+                    jobs=jobs,
                 )
             _finish(result, as_json)
             return
@@ -1389,6 +1414,14 @@ def validate_cmd(path: Path, as_json: bool) -> None:
     show_default=True,
     help="implementation to build: default | baseline",
 )
+@click.option(
+    "-j",
+    "--jobs",
+    type=click.IntRange(min=1),
+    default=None,
+    metavar="N",
+    help="parallel compile jobs (default: CPU count)",
+)
 @click.option("--quiet", "-q", is_flag=True, help="suppress the progress bar")
 @click.option("--json", "as_json", is_flag=True)
 def compose_cmd(
@@ -1396,6 +1429,7 @@ def compose_cmd(
     toolchain_id: str | None,
     do_build: bool,
     implementation: str,
+    jobs: int | None,
     quiet: bool,
     as_json: bool,
 ) -> None:
@@ -1413,6 +1447,7 @@ def compose_cmd(
                 do_build=do_build,
                 implementation=implementation,
                 progress=progress,
+                jobs=jobs,
             ),
             as_json,
         )

@@ -19,5 +19,6 @@ def build(
     out_dir: Path,
     implementation_name: str = "default",
     progress=None,
+    jobs: int | None = None,
 ) -> dict:
     return not_implemented("cluster-bundle", family)

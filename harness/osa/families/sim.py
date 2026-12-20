@@ -79,6 +79,7 @@ def build(
     out_dir: Path,
     implementation_name: str = "default",
     progress: Callable[[int, str], None] | None = None,
+    jobs: int | None = None,
 ) -> dict:
     root = Path(root)
     out_dir = Path(out_dir)

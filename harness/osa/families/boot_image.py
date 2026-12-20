@@ -13,7 +13,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from .. import assembly, builder, spec, util
+from .. import assembly, builder, compile_pool, spec, util
 from .firmware_image import _write_build_info_header
 from .stub import not_implemented
 
@@ -96,9 +96,22 @@ def build(
     out_dir: Path,
     implementation_name: str = "default",
     progress: Callable[[int, str], None] | None = None,
+    jobs: int | None = None,
 ) -> dict:
     root = Path(root)
     out_dir = Path(out_dir)
+    try:
+        workers = compile_pool.resolve_jobs(jobs)
+    except ValueError as exc:
+        return {
+            "ok": False,
+            "built": 0,
+            "skipped": 0,
+            "errors": [str(exc)],
+            "manifest": {},
+            "manifest_path": None,
+            "image_dir": None,
+        }
 
     def report(percent: int, label: str) -> None:
         if progress:
@@ -500,6 +513,7 @@ def build(
         obj_dir = out_dir / "build" / "uefi"
         obj_dir.mkdir(parents=True, exist_ok=True)
         objects: list[str] = []
+        compile_jobs: list[compile_pool.CompileJob] = []
         for index, source in enumerate(sources):
             obj = obj_dir / f"{index:02d}-{source.stem}.obj"
             command = [gcc, "--target=x86_64-pc-win32", *cflags,
@@ -507,21 +521,41 @@ def build(
             for inc in includes:
                 command += ["-I", str(inc)]
             command += ["-c", str(source), "-o", str(obj)]
-            code = run_logged(command)
-            if code != 0:
-                log_path.write_text("\n".join(log_lines), encoding="utf-8")
-                report(100, "编译失败")
-                return {
-                    "ok": False,
-                    "built": 0,
-                    "skipped": 0,
-                    "errors": [f"UEFI COFF compile failed ({code}): {source.name}"],
-                    "manifest": {},
-                    "manifest_path": None,
-                    "image_dir": str(image_dir),
-                    "log": str(log_path),
-                }
+            compile_jobs.append(
+                compile_pool.CompileJob(
+                    command=command,
+                    label=f"编译 {source.name}",
+                    error="UEFI COFF compile failed",
+                )
+            )
             objects.append(str(obj))
+        results = compile_pool.run_compiles(
+            compile_jobs, workers=workers, cwd=out_dir, env=env
+        )
+        for result in results:
+            log_lines.append("$ " + " ".join(result.job.command))
+            log_lines.append(result.output)
+        failure_index = next(
+            (i for i, result in enumerate(results) if result.returncode != 0),
+            None,
+        )
+        if failure_index is not None:
+            failure = results[failure_index]
+            source = sources[failure_index]
+            log_path.write_text("\n".join(log_lines), encoding="utf-8")
+            report(100, "编译失败")
+            return {
+                "ok": False,
+                "built": 0,
+                "skipped": 0,
+                "errors": [
+                    f"UEFI COFF compile failed ({failure.returncode}): {source.name}"
+                ],
+                "manifest": {},
+                "manifest_path": None,
+                "image_dir": str(image_dir),
+                "log": str(log_path),
+            }
         command = [
             rust_lld,
             "-flavor",
@@ -537,27 +571,48 @@ def build(
         obj_dir = out_dir / "build" / "uefi-obj"
         obj_dir.mkdir(parents=True, exist_ok=True)
         objects: list[str] = []
+        compile_jobs: list[compile_pool.CompileJob] = []
         for index, source in enumerate(sources):
             obj = obj_dir / f"{index:02d}-{source.stem}.o"
             command = [gcc, *cflags, *source_flags.get(source, [])]
             for inc in includes:
                 command += ["-I", str(inc)]
             command += ["-c", str(source), "-o", str(obj)]
-            code = run_logged(command)
-            if code != 0:
-                log_path.write_text("\n".join(log_lines), encoding="utf-8")
-                report(100, "编译失败")
-                return {
-                    "ok": False,
-                    "built": 0,
-                    "skipped": 0,
-                    "errors": [f"UEFI compile failed ({code}): {source.name}"],
-                    "manifest": {},
-                    "manifest_path": None,
-                    "image_dir": str(image_dir),
-                    "log": str(log_path),
-                }
+            compile_jobs.append(
+                compile_pool.CompileJob(
+                    command=command,
+                    label=f"编译 {source.name}",
+                    error="UEFI compile failed",
+                )
+            )
             objects.append(str(obj))
+        results = compile_pool.run_compiles(
+            compile_jobs, workers=workers, cwd=out_dir, env=env
+        )
+        for result in results:
+            log_lines.append("$ " + " ".join(result.job.command))
+            log_lines.append(result.output)
+        failure_index = next(
+            (i for i, result in enumerate(results) if result.returncode != 0),
+            None,
+        )
+        if failure_index is not None:
+            failure = results[failure_index]
+            source = sources[failure_index]
+            log_path.write_text("\n".join(log_lines), encoding="utf-8")
+            report(100, "编译失败")
+            return {
+                "ok": False,
+                "built": 0,
+                "skipped": 0,
+                "errors": [
+                    f"UEFI compile failed ({failure.returncode}): {source.name}"
+                ],
+                "manifest": {},
+                "manifest_path": None,
+                "image_dir": str(image_dir),
+                "log": str(log_path),
+            }
         command = [gcc, *objects]
         command += [
             "-nostdlib",

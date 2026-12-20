@@ -72,6 +72,7 @@ def compose(
     implementation: str = "default",
     persist: bool = True,
     progress: Callable[[int, str], None] | None = None,
+    jobs: int | None = None,
 ) -> dict:
     root = Path(root)
     system_path = Path(system_path)
@@ -378,6 +379,7 @@ def compose(
             out_dir,
             implementation_name=implementation,
             progress=progress,
+            jobs=jobs,
         )
 
     if persist:

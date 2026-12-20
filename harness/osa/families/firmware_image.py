@@ -15,7 +15,7 @@ import zlib
 from collections.abc import Callable
 from pathlib import Path
 
-from .. import assembly, binding_plan, builder, codegen_c, run_config as run_config_mod, spec, util
+from .. import assembly, binding_plan, builder, codegen_c, compile_pool, run_config as run_config_mod, spec, util
 from ..uboot_script import make_script_image
 from ..ext2_image import (
     BLOCK_SIZE as EXT2_BLOCK_SIZE,
@@ -331,6 +331,23 @@ def _report(
 ) -> None:
     if progress:
         progress(max(0, min(100, percent)), label)
+
+
+def _append_compile_log(
+    log: list[str], results: list[compile_pool.CompileResult]
+) -> None:
+    for result in results:
+        log.append("$ " + " ".join(result.job.command))
+        log.append(result.output)
+
+
+def _first_compile_failure(
+    results: list[compile_pool.CompileResult],
+) -> compile_pool.CompileResult | None:
+    for result in results:
+        if result.returncode != 0:
+            return result
+    return None
 
 
 def _parse_size(text: str) -> int:
@@ -1524,9 +1541,14 @@ def build(
     out_dir: Path,
     implementation_name: str = "default",
     progress: Callable[[int, str], None] | None = None,
+    jobs: int | None = None,
 ) -> dict:
     root = Path(root)
     out_dir = Path(out_dir)
+    try:
+        workers = compile_pool.resolve_jobs(jobs)
+    except ValueError as exc:
+        return _error(str(exc))
 
     _report(progress, 0, "准备镜像")
     platform = plan.get("platform") or {}
@@ -1857,14 +1879,13 @@ def build(
     if build_cfg.get("user_ld"):
         user_ld_path = root / build_cfg["user_ld"]
     lib_objects: list[Path] = []
+    lib_jobs: list[compile_pool.CompileJob] = []
     _report(progress, 2, "编译用户态库")
     user_libs = spec.resolve_user_libs(build_cfg)
     if app_entries and "libuser" not in user_libs:
         user_libs.insert(0, "libuser")
     user_backend = spec.resolve_user_backend(family)
-    for lib_index, lib_id in enumerate(user_libs):
-        _report(progress, 2 + int(3 * lib_index / max(1, len(user_libs))),
-                f"编译 {lib_id}")
+    for lib_id in user_libs:
         lib = spec.load_component(root, str(lib_id))
         lib_dir = spec.component_dir(root, str(lib_id))
         implementations = lib.get("implementations") or {}
@@ -1915,18 +1936,34 @@ def build(
             for include in _unique(lib_includes + user_includes):
                 command += ["-I", str(include)]
             command += ["-c", str(lib_src), "-o", str(lib_obj)]
-            proc = subprocess.run(
-                command, cwd=out_dir, capture_output=True, text=True, env=env
-            )
-            log.append("$ " + " ".join(command))
-            log.append((proc.stdout or "") + (proc.stderr or ""))
-            if proc.returncode != 0:
-                log_path.write_text("\n".join(log), encoding="utf-8")
-                return _error(
-                    f"user lib compile failed: {lib_id}",
-                    log_path=str(log_path),
+            lib_jobs.append(
+                compile_pool.CompileJob(
+                    command=command,
+                    label=f"编译 {lib_id}",
+                    error=f"user lib compile failed: {lib_id}",
                 )
+            )
             lib_objects.append(lib_obj)
+
+    def _lib_progress(result: compile_pool.CompileResult, completed: int) -> None:
+        _report(
+            progress,
+            2 + int(3 * completed / max(1, len(lib_jobs))),
+            result.job.label,
+        )
+
+    lib_results = compile_pool.run_compiles(
+        lib_jobs,
+        workers=workers,
+        cwd=out_dir,
+        env=env,
+        on_complete=_lib_progress,
+    )
+    _append_compile_log(log, lib_results)
+    lib_failure = _first_compile_failure(lib_results)
+    if lib_failure is not None:
+        log_path.write_text("\n".join(log), encoding="utf-8")
+        return _error(lib_failure.job.error, log_path=str(log_path))
     user_includes = _unique(user_includes)
     user_specs: list[dict] = []
     if assembly_plan:
@@ -1975,6 +2012,8 @@ def build(
             )
 
     crt0_obj = None
+    app_jobs: list[compile_pool.CompileJob] = []
+    app_builds: list[dict] = []
     if user_crt0_path is not None:
         crt0_src = user_crt0_path
         if not crt0_src.is_file():
@@ -1982,16 +2021,15 @@ def build(
         crt0_obj = build_dir / "user-crt0.o"
         command = [compiler, *user_gc_cflags, *info_flags, "-c", str(crt0_src),
                    "-o", str(crt0_obj)]
-        proc = subprocess.run(command, cwd=out_dir, capture_output=True, text=True, env=env)
-        log.append("$ " + " ".join(command))
-        log.append((proc.stdout or "") + (proc.stderr or ""))
-        if proc.returncode != 0:
-            log_path.write_text("\n".join(log), encoding="utf-8")
-            return _error("user crt0 compile failed", log_path=str(log_path))
+        app_jobs.append(
+            compile_pool.CompileJob(
+                command=command,
+                label="编译用户态 crt0",
+                error="user crt0 compile failed",
+            )
+        )
 
-    for app_index, app in enumerate(user_specs):
-        _report(progress, 5 + int(5 * app_index / max(1, len(user_specs))),
-                f"编译用户态 {app['id']}")
+    for app in user_specs:
         name = app["id"]
         app_generated = codegen_c.write_app(build_dir, name, app_layout)
         app_sources = app.get("sources") or [app["source"]]
@@ -2012,14 +2050,13 @@ def build(
             for include in app_includes:
                 command += ["-I", str(include)]
             command += ["-c", str(user_src), "-o", str(user_obj)]
-            proc = subprocess.run(
-                command, cwd=out_dir, capture_output=True, text=True, env=env
+            app_jobs.append(
+                compile_pool.CompileJob(
+                    command=command,
+                    label=f"编译用户态 {name}",
+                    error=f"user app compile failed: {name}",
+                )
             )
-            log.append("$ " + " ".join(command))
-            log.append((proc.stdout or "") + (proc.stderr or ""))
-            if proc.returncode != 0:
-                log_path.write_text("\n".join(log), encoding="utf-8")
-                return _error(f"user app compile failed: {name}", log_path=str(log_path))
             user_objs.append(user_obj)
 
         for cfg_index, cfg_source in enumerate(app_generated.get("sources") or []):
@@ -2028,19 +2065,39 @@ def build(
             for include in app_includes:
                 command += ["-I", str(include)]
             command += ["-c", str(cfg_source), "-o", str(cfg_obj)]
-            proc = subprocess.run(
-                command, cwd=out_dir, capture_output=True, text=True, env=env
-            )
-            log.append("$ " + " ".join(command))
-            log.append((proc.stdout or "") + (proc.stderr or ""))
-            if proc.returncode != 0:
-                log_path.write_text("\n".join(log), encoding="utf-8")
-                return _error(
-                    f"user app binding config compile failed: {name}",
-                    log_path=str(log_path),
+            app_jobs.append(
+                compile_pool.CompileJob(
+                    command=command,
+                    label=f"编译用户态 {name}",
+                    error=f"user app binding config compile failed: {name}",
                 )
+            )
             user_objs.append(cfg_obj)
+        app_builds.append({"id": name, "objects": user_objs})
 
+    def _app_progress(result: compile_pool.CompileResult, completed: int) -> None:
+        _report(
+            progress,
+            5 + int(5 * completed / max(1, len(app_jobs))),
+            result.job.label,
+        )
+
+    app_results = compile_pool.run_compiles(
+        app_jobs,
+        workers=workers,
+        cwd=out_dir,
+        env=env,
+        on_complete=_app_progress,
+    )
+    _append_compile_log(log, app_results)
+    app_failure = _first_compile_failure(app_results)
+    if app_failure is not None:
+        log_path.write_text("\n".join(log), encoding="utf-8")
+        return _error(app_failure.job.error, log_path=str(log_path))
+
+    for app_build in app_builds:
+        name = app_build["id"]
+        user_objs = app_build["objects"]
         user_elf = build_dir / f"user-{name}.elf"
         if gcc_mode:
             user_link = [compiler, *cflags, "-nostdlib", "-Wl,--gc-sections"]
@@ -2087,10 +2144,8 @@ def build(
         includes.append(build_dir)
 
     _report(progress, 10, "编译内核组件")
-    total_sources = max(1, len(sources))
+    kernel_jobs: list[compile_pool.CompileJob] = []
     for index, source in enumerate(sources):
-        _report(progress, 10 + int(80 * index / total_sources),
-                f"编译 {source.name}")
         obj = build_dir / f"{index:02d}-{source.stem}.o"
         source_cflags = cflags
         if source.suffix.lower() == ".s":
@@ -2101,13 +2156,34 @@ def build(
         for include in includes:
             command += ["-I", str(include)]
         command += ["-c", str(source), "-o", str(obj)]
-        proc = subprocess.run(command, cwd=out_dir, capture_output=True, text=True, env=env)
-        log.append("$ " + " ".join(command))
-        log.append((proc.stdout or "") + (proc.stderr or ""))
-        if proc.returncode != 0:
-            log_path.write_text("\n".join(log), encoding="utf-8")
-            return _error(f"{arch} compile failed: {source.name}", log_path=str(log_path))
+        kernel_jobs.append(
+            compile_pool.CompileJob(
+                command=command,
+                label=f"编译 {source.name}",
+                error=f"{arch} compile failed: {source.name}",
+            )
+        )
         objects.append(obj)
+
+    def _kernel_progress(result: compile_pool.CompileResult, completed: int) -> None:
+        _report(
+            progress,
+            10 + int(80 * completed / max(1, len(kernel_jobs))),
+            result.job.label,
+        )
+
+    kernel_results = compile_pool.run_compiles(
+        kernel_jobs,
+        workers=workers,
+        cwd=out_dir,
+        env=env,
+        on_complete=_kernel_progress,
+    )
+    _append_compile_log(log, kernel_results)
+    kernel_failure = _first_compile_failure(kernel_results)
+    if kernel_failure is not None:
+        log_path.write_text("\n".join(log), encoding="utf-8")
+        return _error(kernel_failure.job.error, log_path=str(log_path))
 
     _report(progress, 92, "链接内核")
     if gcc_mode:
