@@ -11,6 +11,7 @@ import os
 import shutil
 import struct
 import subprocess
+import zlib
 from collections.abc import Callable
 from pathlib import Path
 
@@ -26,6 +27,7 @@ from ..fat32_image import (
     SECTOR as FAT32_SECTOR,
     TOTAL_SECTORS as FAT32_TOTAL_SECTORS,
     format_disk as format_fat32,
+    install_file as install_fat32_file,
     is_formatted as fat32_is_formatted,
 )
 from ..oafs2_image import (
@@ -371,6 +373,94 @@ def _disk_size(disk: dict) -> int:
     required += 1024 * 1024
     granularity = 16 * 1024 * 1024
     return (required + granularity - 1) // granularity * granularity
+
+
+LUCKFOX_ENV_SIZE = 32 * 1024
+LUCKFOX_IDBLOCK_OFFSET = 32 * 1024
+LUCKFOX_IDBLOCK_SIZE = 512 * 1024
+LUCKFOX_UBOOT_OFFSET = 544 * 1024
+LUCKFOX_UBOOT_SIZE = 480 * 1024
+LUCKFOX_ENV_PARTS = (
+    "blkdevparts=mmcblk1:32K(env),512K@32K(idblock),480K(uboot),"
+    "7M(oafs),48M(fat),32M(ext2)"
+)
+
+
+def _luckfox_env_image(parts: str = LUCKFOX_ENV_PARTS) -> bytes:
+    """Build the Rockchip U-Boot env partition (CRC32 + NUL-separated env)."""
+    body = (parts + "\0").encode("utf-8")
+    payload_size = LUCKFOX_ENV_SIZE - 4
+    if len(body) > payload_size:
+        raise ValueError("Luckfox env image is too small for blkdevparts")
+    body = body.ljust(payload_size, b"\0")
+    crc = zlib.crc32(body) & 0xFFFFFFFF
+    return struct.pack("<I", crc) + body
+
+
+def _build_luckfox_sd_image(
+    boot_dir: Path,
+    image_dir: Path,
+    run_cfg: dict,
+    load_cfg: dict,
+) -> str:
+    """Write firmware.bin into the FAT32 root and assemble sdcard.img.
+
+    Partition layout (also recorded in the U-Boot env blkdevparts):
+      env 32K @ 0, idblock 512K @ 32K, uboot 480K @ 544K,
+      oafs 7M @ 1M, fat32 48M @ 8M, ext2 32M @ 56M.
+    """
+    disk_name = None
+    fat_lba = 16384
+    for disk in run_cfg.get("disks") or []:
+        if not disk.get("file"):
+            continue
+        for fmt in disk.get("formats") or []:
+            if fmt.get("type") == "fat32":
+                disk_name = str(disk["file"])
+                fat_lba = int(fmt.get("lba", fat_lba))
+                break
+        if disk_name:
+            break
+    if not disk_name:
+        raise ValueError("luckfox-sd load requires a FAT32 disk in run.disks")
+    disk_path = image_dir / disk_name
+    firmware_name = str(load_cfg.get("file") or "firmware.bin")
+    firmware_path = image_dir / firmware_name
+    if not disk_path.is_file():
+        raise ValueError(f"disk image not found: {disk_name}")
+    if not firmware_path.is_file():
+        raise ValueError(f"firmware binary not found: {firmware_name}")
+
+    assets = boot_dir / "assets"
+    idblock_path = assets / "idblock.img"
+    uboot_path = assets / "uboot.img"
+    if not idblock_path.is_file():
+        raise ValueError(f"Luckfox idblock asset not found: {idblock_path}")
+    if not uboot_path.is_file():
+        raise ValueError(f"Luckfox U-Boot FIT asset not found: {uboot_path}")
+    idblock = idblock_path.read_bytes()
+    uboot = uboot_path.read_bytes()
+    if len(idblock) > LUCKFOX_IDBLOCK_SIZE:
+        raise ValueError("idblock.img exceeds the 512 KiB idblock partition")
+    if len(uboot) > LUCKFOX_UBOOT_SIZE:
+        raise ValueError("uboot.img exceeds the 480 KiB uboot partition")
+
+    install_fat32_file(disk_path, firmware_name,
+                       firmware_path.read_bytes(), fat_lba)
+    sd_name = "sdcard.img"
+    sd_path = image_dir / sd_name
+    shutil.copyfile(disk_path, sd_path)
+    env = _luckfox_env_image()
+    with sd_path.open("r+b") as handle:
+        handle.seek(0)
+        handle.write(b"\0" * LUCKFOX_UBOOT_OFFSET)
+        handle.seek(0)
+        handle.write(env)
+        handle.seek(LUCKFOX_IDBLOCK_OFFSET)
+        handle.write(idblock)
+        handle.seek(LUCKFOX_UBOOT_OFFSET)
+        handle.write(uboot)
+    return sd_name
 
 
 def _create_disks(image_dir: Path, run_cfg: dict) -> None:
@@ -1008,7 +1098,7 @@ def _write_run_scripts(image_dir: Path, qemu: str, run_cfg: dict,
 
 FINGERPRINT_SUFFIXES = {
     ".c", ".h", ".S", ".s", ".ld", ".rs", ".toml", ".yml", ".yaml", ".py",
-    ".csv", ".bin",
+    ".csv", ".bin", ".img",
 }
 
 
@@ -1945,6 +2035,13 @@ def build(
     kernel_name = run_cfg.get("kernel", "firmware.elf")
     if kernel_name != "firmware.elf":
         shutil.copyfile(elf, image_dir / kernel_name)
+    if (system.get("target") == "metal" and
+            (system.get("load") or {}).get("kind") == "luckfox-sd"):
+        try:
+            _build_luckfox_sd_image(
+                boot_dir, image_dir, run_cfg, system.get("load") or {})
+        except Exception as exc:
+            return _error(f"Luckfox SD image failed: {exc}")
     run_script = None
     if system.get("target") != "metal":
         run_script = _write_run_scripts(image_dir, qemu, run_cfg, arch=arch)
@@ -2029,6 +2126,35 @@ def build(
                 "",
                 "Serial monitor:",
                 f"  screen {port} 115200",
+                "",
+                "Expected serial output:",
+            ]
+        elif load_cfg.get("kind") == "luckfox-sd":
+            address = str(load_cfg.get("address") or "0x02000000")
+            manifest["load"] = {
+                "interface": "rockchip-sd",
+                "binary": "sdcard.img",
+                "firmware": "firmware.bin",
+                "address": address,
+                "partitions": LUCKFOX_ENV_PARTS,
+                "asset_idblock": "assets/idblock.img",
+                "asset_uboot": "assets/uboot.img",
+                "note": "write sdcard.img to a microSD card, boot on Luckfox Pico Mini",
+            }
+            load_lines = [
+                f"OS-Anything Luckfox image: {system['metadata']['name']}@{system['metadata']['version']}",
+                "",
+                "microSD card (Rockchip SPL + U-Boot + OS-Anything):",
+                "  macOS:  diskutil list; diskutil unmountDisk /dev/diskN",
+                "          sudo dd if=sdcard.img of=/dev/rdiskN bs=1m conv=fsync",
+                "  Linux:  sudo dd if=sdcard.img of=/dev/sdX bs=1m conv=fsync",
+                "  Windows: write sdcard.img with balenaEtcher or Rufus",
+                "  partition layout: env 32K@0, idblock 512K@32K, uboot 480K@544K,",
+                "                    oafs 7M@1M, fat 48M@8M, ext2 32M@56M",
+                "  /fat root carries firmware.bin; U-Boot bootcmd:",
+                "    mmc dev 1; fatload mmc 1:5 0x02000000 firmware.bin && go 0x02000000",
+                "",
+                "Console: UART2 (115200 8N1, USB-TTL RX/TX crossed)",
                 "",
                 "Expected serial output:",
             ]

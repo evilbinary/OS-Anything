@@ -1,0 +1,37 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-20
+
+apiVersion: osa/v0
+kind: Component
+id: boot-luckfox-pico-mini
+role: boot
+version: 0.1.0
+status: experimental
+description: "Luckfox Pico Mini（RV1103）U-Boot payload 启动入口：Thumb go 入口切换 ARMv7-A SVC，清理/关闭固件残留 cache 与 MMU，清 BSS、初始化 SDMMC/引脚时钟，传入 UART2/GIC-400/generic timer/64MB RAM 信息并跳转 microkernel。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [metal]
+toolchains: [arm-none-eabi]
+
+provides: [boot.luckfox-pico-mini]
+requires: [kernel.v1]
+
+architectures: [arm]
+entry: elf
+topologies: [combined]
+firmware: uboot
+artifacts: [firmware.elf, firmware.bin]
+
+implementations:
+  default:
+    source: src/startup.S
+    description: Luckfox Pico Mini RV1103 U-Boot go 启动、栈/BSS 初始化与板级时钟
+    kind: luckfox-pico-mini-uboot
+    arm:
+      sources: [src/boot.c]
+      include: [../common/include]
+      linker: linker.ld
+      no_template: true

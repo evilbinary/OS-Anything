@@ -1,0 +1,46 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-20
+
+apiVersion: osa/v0
+kind: Platform
+id: luckfox-pico-mini
+version: 0.1.0
+description: "Luckfox Pico Mini（Mini A，RV1103）平台：单核 Cortex-A7、64 MiB DDR、64 MiB microSD、UART2 @ 0xff4c0000、GIC-400、ARM generic timer secure physical PPI 13、RV1106 DW MSHC SDMMC（0xffaa0000，IDMAC DMA）。Rockchip SPL + U-Boot（microSD）引导 OS-Anything microkernel。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+homepage: https://github.com/evilbinary/OS-Anything
+arch: arm
+firmware: uboot
+boot: boot-luckfox-pico-mini
+acpi: false
+dtb: false
+board:
+  vendor: Luckfox
+  model: Luckfox Pico Mini A
+  soc: RV1103
+  firmware: Rockchip SPL + U-Boot
+cpu:
+  model: cortex-a7
+  isa: armv7a
+  cores: 1
+  clock: 1.2GHz
+  smp: false
+memory:
+  default: 64MiB
+  type: DDR2
+  storage: microSD
+devices:
+  - match: mmio:0xff4c0000
+    driver: uart-dw-apb
+    note: UART2 调试控制台（M1 引脚），115200 8N1，GIC SPI 27（INTID 59）
+  - match: mmio:0xff1f1000
+    driver: gic-v2
+    note: GIC-400 distributor 0xff1f1000，CPU interface 0xff1f2000
+  - match: dt:arm,armv7-timer
+    driver: timer-arm-generic
+    note: ARM generic timer，secure physical timer PPI 13（INTID 29），24MHz
+  - match: mmio:0xffaa0000
+    driver: sdmmc-rv1106
+    note: RV1106 DesignWare MSHC SDMMC（4-bit microSD，fifo 0x100，IDMAC DMA），GIC SPI 52（INTID 84）

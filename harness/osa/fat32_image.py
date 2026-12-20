@@ -35,7 +35,8 @@ def _dirent(name: bytes, ext: bytes, cluster: int, size: int) -> bytes:
     entry[0:8] = name
     entry[8:11] = ext
     entry[11] = 0x20
-    entry[26:28] = struct.pack("<H", cluster)
+    entry[20:22] = struct.pack("<H", (cluster >> 16) & 0xFFFF)
+    entry[26:28] = struct.pack("<H", cluster & 0xFFFF)
     entry[28:32] = struct.pack("<I", size)
     return bytes(entry)
 
@@ -172,3 +173,128 @@ def format_disk(path: Path, base_lba: int = BASE_LBA) -> None:
         handle.write(_fsinfo_sector())
         handle.seek((base_lba + 6) * SECTOR)
         handle.write(_boot_sector())
+
+
+def _cluster_lba(cluster: int, base_lba: int = BASE_LBA) -> int:
+    return base_lba + DATA_START + (cluster - 2) * SECTORS_PER_CLUSTER
+
+
+def _fat_get(fat: bytearray, cluster: int) -> int:
+    return struct.unpack_from("<I", fat, cluster * 4)[0] & 0x0FFFFFFF
+
+
+def _fat_set(fat: bytearray, cluster: int, value: int) -> None:
+    old = struct.unpack_from("<I", fat, cluster * 4)[0]
+    struct.pack_into("<I", fat, cluster * 4,
+                     (old & 0xF0000000) | (value & 0x0FFFFFFF))
+
+
+def _cluster_from_dirent(entry: bytes) -> int:
+    low = struct.unpack_from("<H", entry, 26)[0]
+    high = struct.unpack_from("<H", entry, 20)[0]
+    return low | (high << 16)
+
+
+def _free_chain(fat: bytearray, cluster: int) -> None:
+    limit = len(fat) // 4
+    seen: set[int] = set()
+    while 2 <= cluster < min(limit, 0x0FFFFFF8) and cluster not in seen:
+        seen.add(cluster)
+        nxt = _fat_get(fat, cluster)
+        _fat_set(fat, cluster, 0)
+        if nxt < 2 or nxt >= 0x0FFFFFF8:
+            break
+        cluster = nxt
+
+
+def _split_short_name(filename: str) -> tuple[str, bytes, bytes]:
+    leaf = filename.replace("\\", "/").rsplit("/", 1)[-1]
+    stem, _dot, ext = leaf.partition(".")
+    raw_name, raw_ext = _short_name(stem.upper(), ext.upper())
+    return leaf, raw_name, raw_ext
+
+
+def install_file(path: Path, filename: str, data: bytes,
+                 base_lba: int = BASE_LBA) -> None:
+    """Create or replace a root-directory file in the OA FAT32 image.
+
+    Existing short-name entries (and their LFN slots) are dropped and their
+    clusters returned to the FAT before the new cluster chain is allocated.
+    The OA layout uses one 512-byte root cluster with room for extra files.
+    """
+    path = Path(path)
+    data = bytes(data)
+    leaf, raw_name, raw_ext = _split_short_name(filename)
+    short_key = raw_name + raw_ext
+    with path.open("r+b") as handle:
+        handle.seek((base_lba + RESERVED_SECTORS) * SECTOR)
+        fat = bytearray(handle.read(FAT_SECTORS * SECTOR))
+        if len(fat) != FAT_SECTORS * SECTOR:
+            raise ValueError("FAT32 image is truncated")
+        root_lba = _cluster_lba(ROOT_CLUSTER, base_lba)
+        handle.seek(root_lba * SECTOR)
+        root = bytearray(handle.read(SECTOR))
+        if len(root) != SECTOR:
+            raise ValueError("FAT32 root directory is truncated")
+
+        max_entries = SECTOR // 32
+        entries: list[bytes] = []
+        pending_lfn: list[bytes] = []
+        for index in range(max_entries):
+            entry = bytes(root[index * 32:(index + 1) * 32])
+            if entry[0] == 0x00:
+                break
+            if entry[0] == 0xE5:
+                pending_lfn = []
+                continue
+            if entry[11] == 0x0F:
+                pending_lfn.append(entry)
+                continue
+            if entry[0:11] == short_key:
+                _free_chain(fat, _cluster_from_dirent(entry))
+            else:
+                if pending_lfn:
+                    entries.extend(pending_lfn)
+                entries.append(entry)
+            pending_lfn = []
+
+        cluster_count = (len(data) + SECTOR - 1) // SECTOR
+        clusters: list[int] = []
+        cluster_limit = min(len(fat) // 4, 0x0FFFFFF8)
+        if cluster_count:
+            for candidate in range(3, cluster_limit):
+                if _fat_get(fat, candidate) == 0:
+                    clusters.append(candidate)
+                    if len(clusters) == cluster_count:
+                        break
+        if len(clusters) != cluster_count:
+            raise ValueError("FAT32 image has no free clusters for " + leaf)
+        for position, cluster in enumerate(clusters):
+            nxt = clusters[position + 1] if position + 1 < len(clusters) \
+                else 0x0FFFFFFF
+            _fat_set(fat, cluster, nxt)
+
+        short_display = raw_name.decode("ascii").rstrip()
+        short_ext = raw_ext.decode("ascii").rstrip()
+        if short_ext:
+            short_display += "." + short_ext
+        if leaf != short_display:
+            entries.extend(_lfn_entries(leaf, raw_name, raw_ext))
+        first_cluster = clusters[0] if clusters else 0
+        entries.append(_dirent(raw_name, raw_ext, first_cluster, len(data)))
+        if len(entries) > max_entries:
+            raise ValueError("FAT32 root directory is full")
+
+        new_root = bytearray(SECTOR)
+        for position, entry in enumerate(entries):
+            new_root[position * 32:(position + 1) * 32] = entry
+        for position, cluster in enumerate(clusters):
+            chunk = data[position * SECTOR:(position + 1) * SECTOR]
+            handle.seek(_cluster_lba(cluster, base_lba) * SECTOR)
+            handle.write(chunk.ljust(SECTOR, b"\0"))
+        handle.seek(root_lba * SECTOR)
+        handle.write(new_root)
+        for copy in range(NUM_FATS):
+            handle.seek((base_lba + RESERVED_SECTORS +
+                         copy * FAT_SECTORS) * SECTOR)
+            handle.write(fat)

@@ -44,8 +44,15 @@ void mmu_fill_kernel_map(unsigned long *l1) {
             continue;
         }
         unsigned long start = regions[r].base >> 20;
+        /* Use 64-bit arithmetic: an MMIO region may end exactly at 4 GiB
+         * (e.g. 0xff000000 + 0x01000000), which overflows 32-bit ulong. */
+        unsigned long long limit =
+            (unsigned long long)regions[r].base + regions[r].size;
+        if (limit > 0x100000000ULL) {
+            limit = 0x100000000ULL;
+        }
         unsigned long end =
-            (regions[r].base + regions[r].size + 0xFFFFFUL) >> 20;
+            (unsigned long)((limit + 0xFFFFFULL) >> 20);
         unsigned long attr = regions[r].type == OA_MEM_MMIO ? MMU_DEVICE
                                                             : MMU_NORMAL;
         for (unsigned long index = start; index < end && index < 4096;

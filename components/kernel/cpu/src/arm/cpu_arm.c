@@ -134,7 +134,7 @@ unsigned long long cpu_counter_read(void) {
 #if defined(__ARM_ARCH_7A__)
     unsigned long lo;
     unsigned long hi;
-    __asm__ volatile("mrrc p15, 1, %0, %1, c14"
+    __asm__ volatile("mrrc p15, 0, %0, %1, c14"
                      : "=r"(lo), "=r"(hi));
     return ((unsigned long long)hi << 32) | (unsigned long long)lo;
 #else

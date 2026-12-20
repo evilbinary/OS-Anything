@@ -23,6 +23,7 @@ protocol: platform
 matches:
   - "mmio:0x08000000"
   - "mmio:0x107fff9000"
+  - "mmio:0xff1f1000"
 resources:
   mmio: true
   irq: 0

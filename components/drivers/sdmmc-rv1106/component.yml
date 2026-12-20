@@ -1,0 +1,50 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-20
+
+apiVersion: osa/v0
+kind: Component
+id: sdmmc-rv1106
+role: driver
+version: 0.1.0
+status: experimental
+description: "RV1106/RV1103 DesignWare MSHC microSD 块设备驱动 @ 0xffaa0000（IDMAC DMA 单扇区 CMD17/CMD24，SD 物理层初始化，24MHz 4-bit），提供 block.v1；包含 RV1106 SD 控制器 reset/bit2/BYTCNT/写描述符 quirk。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [metal]
+toolchains: [arm-none-eabi]
+
+provides: [block.v1]
+requires: [cpu.v1]
+
+architectures: [arm]
+
+protocol: block
+matches:
+  - "mmio:0xffaa0000"
+  - "dt:rockchip,rv1106-dw-mshc"
+  - "dt:rockchip,rk3288-dw-mshc"
+
+resources:
+  mmio: true
+  mmio_size: 0x4000
+  irq: 84
+  dma: true
+
+compatibility:
+  families: [microkernel, baremetal]
+  domain: [kernel, process]
+  isa: [armv7a]
+
+implementations:
+  default:
+    source: src/sdmmc_rv1106.c
+    include:
+      - ../../common/include
+    description: RV1106 DW MSHC microSD 轮询/IDMAC 块设备
+    user:
+      source: src/sdmmc_rv1106.c
+      include:
+        - ../../common/include

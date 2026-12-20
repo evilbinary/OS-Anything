@@ -6,7 +6,7 @@
 apiVersion: osa/v0
 kind: System
 metadata:
-  name: armv7a-microkernel
+  name: armv7a-microkernel-qemu
   version: 0.1.0
   channel: edge
   description: QEMU virt ARMv7-A（Cortex-A7）微内核：特权内核只做任务/地址空间/IPC/定时抢占，console/clock/init/vfs 是 USR 服务；用于验证 Luckfox RV1103 底座。

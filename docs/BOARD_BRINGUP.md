@@ -624,3 +624,88 @@ PYTHONPATH=harness python3 -m osa hub verify
 | Family | 一类运行形态，如 baremetal、microkernel |
 | Bring-up | 新硬件从通电、通信到基本功能跑通的调试过程 |
 | Degraded mode | 可选外设失败时保持核心/控制台可用的降级运行方式 |
+
+---
+
+## 10. 板级案例：Luckfox Pico Mini（RV1103，ARMv7-A 微内核）
+
+该案例用于说明如何把 ARMv7-A 微内核底座从 QEMU virt 推进到真实 microSD 启动板：
+先从官方 SDK 确认 SoC/时钟/引脚事实，再把启动资产（SPL、U-Boot、分区 env）与
+OS-Anything 固件组合为一条可烧录的 `sdcard.img`。
+
+### 10.1 硬件与启动链
+
+- SoC：Rockchip RV1103（rv1106 系列），单核 Cortex-A7（ARMv7-A），64 MiB DDR，无 SPI NAND。
+- 启动介质：microSD，SDMMC0（DW MSHC @ `0xffaa0000`，4-bit，IDMAC DMA）。
+- 调试串口：UART2 @ `0xff4c0000`，115200 8N1，M1 引脚复用（GPIO1_B2/B3）。
+- 中断/定时：GIC-400（GICD `0xff1f1000`、GICC `0xff1f2000`）；ARM generic timer
+  使用 secure physical timer PPI 13（INTID 29）。
+- 启动链：BootROM → 新 IDB（DDR init + SPL）→ SPL 从 env 读取 `blkdevparts` 找到
+  `uboot` 分区 → 加载 U-Boot FIT → U-Boot `fatload mmc 1:5 0x02000000 firmware.bin`
+  → `go 0x02000000` 进入 OS-Anything。
+- U-Boot 开启 `CONFIG_SYS_THUMB_BUILD`，`go` 会把入口地址 bit0 置 1，因此
+  `components/boot/boot-luckfox-pico-mini/src/startup.S` 的 `_start` 是 Thumb stub，
+  再 `bx` 切到 ARM 态 `_arm_start`。
+
+### 10.2 分区与 U-Boot env
+
+| 偏移 | 大小 | 名称 | 内容 |
+|---|---|---|---|
+| 0 | 32 KiB | env | U-Boot env（CRC32 + `blkdevparts`） |
+| 32 KiB | 512 KiB | idblock | 新 IDB：DDR 19760 B + 自编译 SPL 157850 B（2048 对齐） |
+| 544 KiB | 480 KiB | uboot | U-Boot FIT（LZMA 外部数据 + digest，186368 B < 256 KiB） |
+| 1 MiB | 7 MiB | oafs | OAFS2 快照区 |
+| 8 MiB | 48 MiB | fat | FAT32，根目录放 `firmware.bin`（约 394 KiB） |
+| 56 MiB | 32 MiB | ext2 | ext2，放 `/bin` 与启动测试文件 |
+
+env 行：
+
+```text
+blkdevparts=mmcblk1:32K(env),512K@32K(idblock),480K(uboot),7M(oafs),48M(fat),32M(ext2)
+```
+
+U-Boot 默认 `bootcmd`：
+
+```text
+mmc dev 1; fatload mmc 1:5 0x02000000 firmware.bin && go 0x02000000
+```
+
+### 10.3 构建与烧录
+
+```bash
+osa build --system luckfox-pico-mini-microkernel
+# 输出：out/luckfox-pico-mini-microkernel/0.1.0/metal/image/sdcard.img
+#       out/luckfox-pico-mini-microkernel/0.1.0/metal/image/LOAD.txt
+```
+
+烧录：`dd if=sdcard.img of=/dev/rdiskN bs=1m conv=fsync`（macOS，注意先卸载），
+Linux 为 `/dev/sdX`。镜像布局、校验方式和预期串口输出见
+`profiles/luckfox-pico-mini-microkernel/README.md` 与构建产物 `LOAD.txt`。
+
+### 10.4 关键驱动与踩坑记录
+
+- ARMv7-A 底座：短描述符页表（1 MiB 内核/MMIO 身份映射 + 用户 2 MiB 区域 4 KiB
+  按需页）、GICv2、ARM generic timer、UART2 用 `uart-dw-apb` 动态 base/24 MHz。
+- RV1106 SDMMC（`sdmmc-rv1106`）按 Rockchip Linux 驱动复刻 quirk：
+  - 每个请求前等待 `STATUS bit2`；
+  - 每请求复位 CTRL/FIFO/DMA 并重新初始化 IDMAC；
+  - 写命令前 `BYTCNT=0`；
+  - 写 IDMAC 在真实数据描述符后追加一个 count=8、同缓冲区的尾部描述符；
+  - 写完成可由 `IDSTS.TI/RI` 或 `RINTSTS.DATA_OVER` 触发；
+  - 写完成后用 CMD13 轮询卡片回到 TRAN 状态。
+- SD 驱动通过 `block.v1` 由 `vfs` 内嵌链接，EL0 把 SDMMC 映射到 `0x48600000`，
+  DMA 缓冲/描述符各占 4 KiB 对齐单页并用 `mk_phys` 取物理地址。
+- 新 IDB 内的 SPL 需使用自编译产物并开启 `CONFIG_ROCKCHIP_UART_MUX_SEL_M=1`，
+  才能从 UART2 M1 输出 SPL 日志；U-Boot FIT 用 SDK 官方 ITS（LZMA、`digest` 节点、
+  `rollback-index`/`signature`）经 `tools/mkimage -f u-boot.its -E -p 0x1000` 生成，
+  手工 gzip 缺 `digest` 会导致 SPL 无法加载 U-Boot。
+- ARMv7-A 关键修复：MMU 身份映射计算 MMIO 区末端时用 64 位（`0xff000000 + 0x01000000`
+  在 32 位下溢出为 0，会漏映射 UART/GIC）；ARMv7 generic counter 用
+  `mrrc p15, 0, ... c14` 读物理计数器；Luckfox 用 secure physical timer PPI 13
+  （INTID 29，24 MHz，TVAL=24000 对应 1000 Hz）与 UART2 SPI 27（INTID 59）。
+- BUG 规避经验：SPL/U-Boot 需要 env 分区中的 `blkdevparts` 才认识第 5 分区（FAT32）；
+  不写 env 或 env CRC 错误会导致 `fatload mmc 1:5` 找不到分区。
+- 真机日志排查顺序：先看 U-Boot 是否打印 `mmc dev 1`/`fatload` 成功，再看内核
+  启动横幅与 GIC/timer 初始化，最后看 `/fat`、`/ext2` 读写与 shell 输入。
+- 烧录注意：USB-TTL 的 VCC 会给板子反供电，仅拔 USB-C 无法真正断电；进 Maskrom
+  需断开 USB-TTL/Hub 供电（或仅用 USB-C 供电），按住 BOOT 上电约 2 秒后再松开。
