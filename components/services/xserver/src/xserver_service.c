@@ -25,8 +25,6 @@
 #include "xserver_service.h"
 
 #define XSERVER_MAX_WINDOWS 4
-#define XSERVER_SCREEN_W 480
-#define XSERVER_SCREEN_H 320
 #define XSERVER_TITLE_H 18
 #define XSERVER_BORDER 1
 #define XSERVER_WINDOW_SLOT_VA 0x48700000UL
@@ -166,9 +164,6 @@ static void display_setup(void) {
         return;
     }
     g_display_dev = dev;
-    if (display_set_mode(dev, XSERVER_SCREEN_W, XSERVER_SCREEN_H, 32) != 0) {
-        log_line("[xserver] display set_mode failed\n");
-    }
     display_info_t info;
     memset(&info, 0, sizeof(info));
     if (display_info(dev, &info) != 0) {
@@ -753,9 +748,11 @@ static void poll_usb(void) {
 
 int xserver_service_init(void) {
     memset(g_windows, 0, sizeof(g_windows));
-    g_mouse_x = XSERVER_SCREEN_W / 2;
-    g_mouse_y = XSERVER_SCREEN_H / 2;
     display_setup();
+    if (g_display_ready) {
+        g_mouse_x = (int)g_display_w / 2;
+        g_mouse_y = (int)g_display_h / 2;
+    }
     (void)usb_hid_init();
     return 0;
 }

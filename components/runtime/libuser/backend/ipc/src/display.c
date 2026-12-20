@@ -14,6 +14,7 @@
 #include "display_ops.h"
 #include "display_ipc.h"
 #include "mk.h"
+#include "oa_config.h"
 #include "oa_display_app.generated.h"
 
 #define OA_DISPLAY_WEAK __attribute__((weak))
@@ -126,12 +127,27 @@ OA_DISPLAY_WEAK int display_open(const char *name) {
     display_handle_t *h = &g_handles[slot];
     memset(h, 0, sizeof(*h));
     h->endpoint = -1;
+    int config_width = oa_instance_config_get_int(device->name, "width", 0);
+    int config_height = oa_instance_config_get_int(device->name, "height", 0);
+    int config_bpp = oa_instance_config_get_int(device->name, "bpp", 32);
     if (device->binding == OA_DISPLAY_BINDING_DIRECT) {
         if (!device->ops || !device->ops->init) {
             return -22;
         }
         if (device->ops->init(device->instance) != 0) {
             return -2;
+        }
+        if (config_width > 0 && config_height > 0) {
+            if (!device->ops->set_mode) {
+                return -22;
+            }
+            int rc = device->ops->set_mode(device->instance,
+                                          (unsigned int)config_width,
+                                          (unsigned int)config_height,
+                                          (unsigned int)config_bpp);
+            if (rc != 0) {
+                return rc < 0 ? rc : -22;
+            }
         }
         h->used = 1;
         h->binding = OA_DISPLAY_BINDING_DIRECT;
@@ -147,6 +163,16 @@ OA_DISPLAY_WEAK int display_open(const char *name) {
     long remote = display_ipc_open(name ? name : "");
     if (remote < 0) {
         return (int)remote;
+    }
+    if (config_width > 0 && config_height > 0) {
+        long rc = display_ipc_set_mode((int)remote,
+                                       (unsigned int)config_width,
+                                       (unsigned int)config_height,
+                                       (unsigned int)config_bpp);
+        if (rc < 0) {
+            (void)display_ipc_close((int)remote);
+            return (int)rc;
+        }
     }
     h->used = 1;
     h->binding = OA_DISPLAY_BINDING_IPC;

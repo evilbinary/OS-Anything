@@ -300,6 +300,96 @@ def write_startup_header(
     return path
 
 
+def _write_instance_config_source(app_dir: Path, info: dict) -> Path:
+    entries = list(info.get("instance_config") or [])
+    lines = [
+        "/* Generated from AssemblyPlan instance config; do not edit. */",
+        '#include "oa_config.h"',
+        "",
+        "typedef struct {",
+        "    const char *instance;",
+        "    const char *key;",
+        "    const char *value;",
+        "} oa_instance_config_entry_t;",
+        "",
+        "static const oa_instance_config_entry_t g_oa_instance_config[] = {",
+    ]
+    if entries:
+        for entry in entries:
+            lines.append(
+                "    {"
+                + ", ".join(
+                    [
+                        _c_string(entry.get("instance")),
+                        _c_string(entry.get("key")),
+                        _c_string(entry.get("value")),
+                    ]
+                )
+                + "},"
+            )
+    else:
+        lines.append("    {0, 0, 0},")
+    lines += [
+        "};",
+        f"#define OA_INSTANCE_CONFIG_COUNT {len(entries)}",
+        "",
+        "static int oa_config_text_eq(const char *a, const char *b) {",
+        "    if (!a || !b) {",
+        "        return 0;",
+        "    }",
+        "    while (*a && *a == *b) {",
+        "        a++;",
+        "        b++;",
+        "    }",
+        "    return *a == 0 && *b == 0;",
+        "}",
+        "",
+        "const char *oa_instance_config_get(const char *instance, const char *key) {",
+        "    if (!instance || !key) {",
+        "        return 0;",
+        "    }",
+        "    for (unsigned long i = 0; i < OA_INSTANCE_CONFIG_COUNT; i++) {",
+        "        if (oa_config_text_eq(g_oa_instance_config[i].instance, instance) &&",
+        "            oa_config_text_eq(g_oa_instance_config[i].key, key)) {",
+        "            return g_oa_instance_config[i].value;",
+        "        }",
+        "    }",
+        "    return 0;",
+        "}",
+        "",
+        "int oa_instance_config_get_int(const char *instance, const char *key,",
+        "                               int default_value) {",
+        "    const char *text = oa_instance_config_get(instance, key);",
+        "    if (!text) {",
+        "        return default_value;",
+        "    }",
+        "    while (*text == ' ' || *text == '\\t') {",
+        "        text++;",
+        "    }",
+        "    int sign = 1;",
+        "    if (*text == '-') {",
+        "        sign = -1;",
+        "        text++;",
+        "    } else if (*text == '+') {",
+        "        text++;",
+        "    }",
+        "    if (*text < '0' || *text > '9') {",
+        "        return default_value;",
+        "    }",
+        "    int value = 0;",
+        "    while (*text >= '0' && *text <= '9') {",
+        "        value = value * 10 + (*text - '0');",
+        "        text++;",
+        "    }",
+        "    return value * sign;",
+        "}",
+        "",
+    ]
+    path = app_dir / "oa_instance_config.c"
+    path.write_text("\n".join(lines), encoding="utf-8")
+    return path
+
+
 def write_app(build_dir: Path, app_id: str, layout: dict) -> dict:
     """Write generic app config header and all binding tables for one app."""
     build_dir = Path(build_dir)
@@ -309,7 +399,9 @@ def write_app(build_dir: Path, app_id: str, layout: dict) -> dict:
     app_dir.mkdir(parents=True, exist_ok=True)
     _write_app_header(app_dir, app_id, info)
 
-    sources: list[Path] = []
+    sources: list[Path] = [
+        _write_instance_config_source(app_dir, info),
+    ]
     for interface_id, meta in (layout.get("interfaces") or {}).items():
         c_bindings = meta.get("languages") or []
         if c_bindings and "c" not in c_bindings:

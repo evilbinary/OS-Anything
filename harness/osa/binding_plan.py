@@ -68,6 +68,33 @@ def _interface_slug(interface_id: str) -> str:
     return _slug(interface_id.split(".", 1)[0])
 
 
+def _config_scalar_text(value: object) -> str | None:
+    if isinstance(value, bool):
+        return "1" if value else "0"
+    if isinstance(value, (int, float)):
+        return str(value)
+    if isinstance(value, str):
+        return value
+    return None
+
+
+def _flatten_config(config: object, prefix: str = "") -> list[tuple[str, str]]:
+    entries: list[tuple[str, str]] = []
+    if not isinstance(config, dict):
+        return entries
+    for raw_key, value in config.items():
+        key = f"{prefix}.{raw_key}" if prefix else str(raw_key)
+        if isinstance(value, dict):
+            entries.extend(_flatten_config(value, key))
+            continue
+        if isinstance(value, list):
+            continue
+        text = _config_scalar_text(value)
+        if text is not None:
+            entries.append((key, text))
+    return entries
+
+
 def binding_interfaces(root: Path) -> dict[str, dict]:
     """Return binding-backed interfaces keyed by interface id."""
     root = Path(root)
@@ -417,6 +444,28 @@ def collect_layout(root: Path, plan: dict) -> dict:
             if item not in merged_grants:
                 merged_grants.append(item)
         info["grants"] = merged_grants
+        config_entries: list[dict] = []
+        seen_config_instances: set[str] = set()
+        config_sources = [name for name, _inst in domain_members]
+        for link in links:
+            if link.get("consumer") == entry_name:
+                provider_name = str(link.get("provider") or "")
+                if provider_name and provider_name not in config_sources:
+                    config_sources.append(provider_name)
+        for member_name in config_sources:
+            if member_name in seen_config_instances:
+                continue
+            seen_config_instances.add(member_name)
+            member = instances.get(member_name) or {}
+            for key, value in _flatten_config(member.get("config") or {}):
+                config_entries.append(
+                    {
+                        "instance": member_name,
+                        "key": key,
+                        "value": value,
+                    }
+                )
+        info["instance_config"] = config_entries
         apps[app_id] = info
 
     _validate_layout(plan, apps)
