@@ -18,8 +18,11 @@
 #
 # Sources are downloaded (trying each URL in order), verified when a sha256
 # is supplied, safely extracted under <repo>/.cache/third_party/, and cached
-# by manifest identity.  Component implementation paths refer to the
-# extracted tree with the "$third_party/" prefix.
+# by manifest identity.  An entry may also be a local directory path or
+# file:// directory URI; local directories are copied directly instead of
+# downloaded, and are used as already-stripped source roots.  Component
+# implementation paths refer to the extracted tree with the "$third_party/"
+# prefix.
 
 from __future__ import annotations
 
@@ -128,13 +131,50 @@ def _sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _download(url: str, dest: Path, timeout: float) -> None:
+def _local_path(url: str) -> Path | None:
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme == "file":
-        src = Path(urllib.request.url2pathname(parsed.path))
-        if not src.is_file():
-            raise RuntimeError(f"local archive not found: {src}")
-        shutil.copyfile(src, dest)
+        if parsed.netloc not in ("", "localhost"):
+            return None
+        return Path(urllib.request.url2pathname(parsed.path))
+    if not parsed.scheme or (len(parsed.scheme) == 1 and url[1:2] == ":"):
+        return Path(url).expanduser()
+    return None
+
+
+def _local_directory(url: str) -> Path | None:
+    path = _local_path(url)
+    if path is not None and path.is_dir():
+        return path
+    return None
+
+
+_LOCAL_DIRECTORY_IGNORE = frozenset(
+    {
+        ".git",
+        ".hg",
+        ".svn",
+        ".cache",
+        ".DS_Store",
+        "__pycache__",
+        "build",
+    }
+)
+
+
+def _copy_local_directory(source: Path, dest: Path) -> None:
+    def ignore(_directory: str, names: list[str]) -> list[str]:
+        return [name for name in names if name in _LOCAL_DIRECTORY_IGNORE]
+
+    shutil.copytree(source, dest, symlinks=True, ignore=ignore)
+
+
+def _download(url: str, dest: Path, timeout: float) -> None:
+    local = _local_path(url)
+    if local is not None:
+        if not local.is_file():
+            raise RuntimeError(f"local archive not found: {local}")
+        shutil.copyfile(local, dest)
         return
     request = urllib.request.Request(
         url,
@@ -336,15 +376,25 @@ def ensure_component_source(
             strip = entry["strip"]
             archive = tmp_root / f"archive-{index}"
             extract_dir = tmp_root / f"extract-{index}"
+            local_dir = _local_directory(url)
             try:
-                _download(url, archive, timeout)
-                actual_sha = _sha256_file(archive)
-                if expected_sha and actual_sha.lower() != expected_sha:
-                    raise RuntimeError(
-                        f"sha256 mismatch (expected {expected_sha}, "
-                        f"got {actual_sha})"
-                    )
-                _extract_archive(archive, extract_dir, strip)
+                actual_sha: str | None = None
+                if local_dir is not None:
+                    if expected_sha:
+                        raise RuntimeError(
+                            "sha256 verification is not supported for local "
+                            "directory sources; omit sha256 or use an archive"
+                        )
+                    _copy_local_directory(local_dir, extract_dir)
+                else:
+                    _download(url, archive, timeout)
+                    actual_sha = _sha256_file(archive)
+                    if expected_sha and actual_sha.lower() != expected_sha:
+                        raise RuntimeError(
+                            f"sha256 mismatch (expected {expected_sha}, "
+                            f"got {actual_sha})"
+                        )
+                    _extract_archive(archive, extract_dir, strip)
                 for patch_path in _patch_paths(component_dir, component):
                     _apply_unified_patch(patch_path, extract_dir)
                 record = {
@@ -352,6 +402,8 @@ def ensure_component_source(
                     "sha256": actual_sha,
                     "strip": strip,
                 }
+                if local_dir is not None:
+                    record["local_dir"] = str(local_dir.resolve())
                 (extract_dir / ".osa_third_party.json").write_text(
                     json.dumps(record, ensure_ascii=False, indent=2) + "\n",
                     encoding="utf-8",

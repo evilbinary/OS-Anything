@@ -236,6 +236,70 @@ class ThirdPartyTest(unittest.TestCase):
             )
         self.assertIn("sha256 mismatch", str(ctx.exception))
 
+    def test_fetch_local_directory_applies_patch_and_caches(self) -> None:
+        source = self.tmp / "local-demo"
+        (source / "src").mkdir(parents=True)
+        (source / "src" / "hello.c").write_text(
+            "int old(void) { return 0; }\n", encoding="utf-8"
+        )
+        (source / ".git").mkdir()
+        (source / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
+        (source / "build").mkdir()
+        (source / "build" / "artifact.o").write_bytes(b"obj")
+        self.component_dir.mkdir(parents=True, exist_ok=True)
+        (self.component_dir / "fix.patch").write_text(
+            "--- a/src/hello.c\n"
+            "+++ b/src/hello.c\n"
+            "@@ -1 +1 @@\n"
+            "-int old(void) { return 0; }\n"
+            "+int patched(void) { return 1; }\n",
+            encoding="utf-8",
+        )
+        comp = _component([str(source)], strip=1)
+        comp["third_party"]["patches"] = ["fix.patch"]
+        extracted = thirdparty.ensure_component_source(
+            self.tmp, comp, self.component_dir
+        )
+        self.assertIn(
+            "int patched(void)",
+            (extracted / "src" / "hello.c").read_text(encoding="utf-8"),
+        )
+        self.assertFalse((extracted / ".git").exists())
+        self.assertFalse((extracted / "build").exists())
+        marker = (extracted / ".osa_third_party.json").read_text(encoding="utf-8")
+        self.assertIn('"local_dir"', marker)
+
+        shutil.rmtree(source)
+        again = thirdparty.ensure_component_source(
+            self.tmp, comp, self.component_dir
+        )
+        self.assertEqual(again, extracted)
+
+    def test_local_directory_missing_falls_back_to_archive(self) -> None:
+        archive = self.tmp / "fallback.zip"
+        _make_zip(archive, "fallback-1.0", {"data.txt": b"archive\n"})
+        comp = _component(
+            [
+                str(self.tmp / "missing-local-dir"),
+                {"url": archive.as_uri(), "sha256": _sha256(archive)},
+            ]
+        )
+        extracted = thirdparty.ensure_component_source(
+            self.tmp, comp, self.component_dir
+        )
+        self.assertEqual((extracted / "data.txt").read_bytes(), b"archive\n")
+
+    def test_local_directory_rejects_sha256(self) -> None:
+        source = self.tmp / "local-sha"
+        source.mkdir()
+        (source / "data.txt").write_bytes(b"x")
+        comp = _component([source.as_uri()], sha256="a" * 64)
+        with self.assertRaises(RuntimeError) as ctx:
+            thirdparty.ensure_component_source(
+                self.tmp, comp, self.component_dir
+            )
+        self.assertIn("local directory", str(ctx.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

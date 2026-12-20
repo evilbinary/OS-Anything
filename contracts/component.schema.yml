@@ -166,7 +166,7 @@ properties:
     additionalProperties: true
   third_party:
     type: object
-    description: 第三方源码下载声明；支持多个镜像 URL，构建时按顺序下载、校验并解压到 .cache/third_party。
+    description: 第三方源码获取声明；支持多个镜像 URL 或本地目录路径，构建时按顺序获取、校验并解压到 .cache/third_party。
     additionalProperties: false
     required: [urls]
     properties:

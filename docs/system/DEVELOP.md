@@ -269,6 +269,10 @@ third_party:
 2.2.1 官方归档当作第三方源码下载，本地 `port/` 提供 `lwipopts.h`、`arch/cc.h`、
 net.v1 netif 与 NO_SYS 适配。
 
+`third_party.urls` 的条目可以是镜像 URL，也可以是本地目录路径（或
+`file://` 目录 URI）；本地目录会直接复制到 `.cache/third_party` 并跳过
+`sha256`（配置了 `sha256` 时需改用压缩包），适合离线开发或本地已有源码树。
+
 `components/thirdparty/musl/component.yml` 是 C 库移植示例：下载 musl 1.2.5
 源码，使用 `port/patches/0001-disable-float-printf.patch` 关闭未启用的浮点
 printf；`port/arch/syscall_arch.h` 把 `__syscallN` 转到

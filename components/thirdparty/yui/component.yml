@@ -24,6 +24,8 @@ architectures: [arm64]
 
 third_party:
   urls:
+    # Prefer the local checkout when present; other machines fall back to GitHub.
+    - /Users/evil/dev/c/yui
     - url: https://github.com/evilbinary/yui/archive/refs/heads/main.tar.gz
       sha256: 6422cccc0a9aa6c2fca0a5669ae40e14b6482d99c9034ebb85769213be1def1b
   strip: 1

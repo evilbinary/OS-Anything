@@ -5,8 +5,9 @@
 
 ## 特性
 
-- 通过 `third_party.urls` 从上游 `main` 分支归档拉取源码并校验 sha256，
-  再应用 `port/patches/` 中的两个最小补丁：
+- 通过 `third_party.urls` 优先使用本地目录 `/Users/evil/dev/c/yui`，不存在时
+  回退到上游 `main` 分支归档下载并校验 sha256，再应用 `port/patches/` 中的
+  两个最小补丁：
   - `0001-osa-embedded-backend.patch`：启用上游 `YUI_BACKEND_EMBEDDED`
     类型系统
   - `0002-osa-define-m-pi.patch`：为 `src/animate.c` 补充 `M_PI`
