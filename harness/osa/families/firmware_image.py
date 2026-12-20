@@ -1204,11 +1204,17 @@ def _write_user_elf_c(path: Path, symbol: str, data: bytes) -> None:
 def _disk_args(run_cfg: dict, prefix: str) -> str:
     args = []
     for disk in run_cfg.get("disks") or []:
-        if (disk.get("interface") or "virtio") != "virtio":
-            continue
+        interface = str(disk.get("interface") or "virtio")
         disk_id = disk.get("id") or "blk"
         name = disk.get("file")
         if not name:
+            continue
+        if interface == "sd":
+            args.append(
+                f'-drive "if=sd,id={disk_id},file={prefix}{name},format=raw"'
+            )
+            continue
+        if interface != "virtio":
             continue
         cache = disk.get("cache") or "writethrough"
         args.append(

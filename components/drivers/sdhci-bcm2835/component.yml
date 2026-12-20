@@ -1,0 +1,48 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+
+apiVersion: osa/v0
+kind: Component
+id: sdhci-bcm2835
+role: driver
+version: 0.1.0
+status: experimental
+description: "Raspberry Pi 3 / BCM2837 EMMC (SDHCI) 块设备驱动 @ 0x3F300000，PIO 扇区读写，提供 block.v1；QEMU raspi3b 通过 -drive if=sd 挂载 ext2 资源盘。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: [block.v1]
+requires: [cpu.v1]
+
+architectures: [arm64]
+
+protocol: block
+matches:
+  - "dt:brcm,bcm2835-emmc"
+  - "mmio:0x3f300000"
+resources:
+  mmio: true
+  mmio_size: 0x1000
+  irq: 0
+  dma: false
+
+compatibility:
+  families: [microkernel]
+  domain: [kernel]
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/sdhci_bcm2835.c
+    include:
+      - ../../common/include
+    description: BCM2835/2837 EMMC SDHCI PIO 块设备
+    user:
+      source: src/sdhci_bcm2835.c
+      include:
+        - ../../common/include

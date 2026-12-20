@@ -74,7 +74,7 @@ assembly:
     oafs: oafs@0.1.0
     fat32: fat32@0.1.0
     ext2: ext2@0.1.0
-    block: ram-blk@0.1.0
+    block: sdhci-bcm2835@0.1.0
     display0:
       component: display-bcm2837@0.1.0
       domain: xserver
@@ -207,6 +207,14 @@ run:
       display: none
     gui:
       display: cocoa
+  disks:
+  - id: root
+    file: root.img
+    size: 96M
+    interface: sd
+    cache: writethrough
+    formats:
+    - { type: ext2, lba: 114688 }
   extra_args:
   - "-device"
   - "usb-hub"
