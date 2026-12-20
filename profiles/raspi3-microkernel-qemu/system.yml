@@ -72,8 +72,8 @@ assembly:
       component: display-bcm2837@0.1.0
       domain: xserver
       config:
-        width: 480
-        height: 320
+        width: 1024
+        height: 768
         bpp: 32
     usb0:
       component: usb-hid@0.1.0
