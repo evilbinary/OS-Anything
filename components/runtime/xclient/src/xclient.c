@@ -315,6 +315,19 @@ int xclient_window_restore(xclient_window_t win) {
     return xclient_window_op(win, XCLIENT_OP_RESTORE);
 }
 
+int xclient_window_set_fullscreen(xclient_window_t win, int fullscreen) {
+    if (!find_window(win)) {
+        return -22;
+    }
+    mk_msg_t msg;
+    memset(&msg, 0, sizeof(msg));
+    msg.label = XCLIENT_OP_FULLSCREEN;
+    msg.words[0] = win;
+    msg.words[1] = fullscreen ? 1UL : 0UL;
+    long rc = xclient_call(&msg);
+    return rc < 0 ? (int)rc : (int)msg.code;
+}
+
 int xclient_poll_event(xclient_window_t win, xclient_event_t *event) {
     xclient_local_window_t *lw = find_window(win);
     if (!event || !lw) {

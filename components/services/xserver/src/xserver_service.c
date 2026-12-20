@@ -51,6 +51,7 @@ typedef struct {
     unsigned int surf_h;
     unsigned int maximized;
     unsigned int minimized;
+    unsigned int borderless;
     int restore_x;
     int restore_y;
     unsigned int restore_w;
@@ -158,8 +159,31 @@ static xserver_window_t *window_alloc(void) {
     return 0;
 }
 
+static void window_content_coord(const xserver_window_t *w, int mx, int my,
+                                 int *cx, int *cy) {
+    int bx = w->borderless ? 0 : XSERVER_BORDER;
+    int by = w->borderless ? 0 : XSERVER_TITLE_H + XSERVER_BORDER;
+    int x = mx - w->x - bx;
+    int y = my - w->y - by;
+    if (x < 0) x = 0;
+    if (y < 0) y = 0;
+    if (w->width > 0 && x >= (int)w->width) x = (int)w->width - 1;
+    if (w->height > 0 && y >= (int)w->height) y = (int)w->height - 1;
+    if (x < 0) x = 0;
+    if (y < 0) y = 0;
+    *cx = x;
+    *cy = y;
+}
+
 static void window_bounds(const xserver_window_t *w, int x, int y,
                           int *x0, int *y0, int *x1, int *y1) {
+    if (w->borderless) {
+        *x0 = x;
+        *y0 = y;
+        *x1 = x + (int)w->width;
+        *y1 = y + (int)w->height;
+        return;
+    }
     int fw = (int)w->width + 2 * XSERVER_BORDER;
     int fh = (int)w->height + XSERVER_TITLE_H + 2 * XSERVER_BORDER;
     *x0 = x;
@@ -191,6 +215,9 @@ static void window_button_layout(const xserver_window_t *w, int *min_x,
 }
 
 static int window_button_at(const xserver_window_t *w, int mx, int my) {
+    if (w->borderless) {
+        return XSERVER_BTN_NONE;
+    }
     int min_x, max_x, close_x, by;
     window_button_layout(w, &min_x, &max_x, &close_x, &by);
     if (my < by || my >= by + XSERVER_BUTTON_SIZE) {
@@ -217,8 +244,11 @@ static xserver_window_t *window_at(int x, int y) {
         }
         int fx = w->x;
         int fy = w->y;
-        int fw = (int)w->width + 2 * XSERVER_BORDER;
-        int fh = (int)w->height + XSERVER_TITLE_H + 2 * XSERVER_BORDER;
+        int fw = w->borderless ? (int)w->width
+                               : (int)w->width + 2 * XSERVER_BORDER;
+        int fh = w->borderless
+                     ? (int)w->height
+                     : (int)w->height + XSERVER_TITLE_H + 2 * XSERVER_BORDER;
         if (x < fx || y < fy || x >= fx + fw || y >= fy + fh) {
             continue;
         }
@@ -793,6 +823,10 @@ static void update_cursor_only(void) {
 }
 
 static void draw_window(xserver_window_t *w, int focused) {
+    if (w->borderless) {
+        blit_window(w, w->x, w->y);
+        return;
+    }
     int fx = w->x;
     int fy = w->y;
     int fw = (int)w->width + 2 * XSERVER_BORDER;
@@ -1267,6 +1301,43 @@ static void handle_message(mk_msg_t *msg) {
             window_restore(w);
             break;
         }
+        case XCLIENT_OP_FULLSCREEN: {
+            xserver_window_t *w = window_by_id((unsigned int)msg->words[0]);
+            if (!w) {
+                msg->code = -22;
+                break;
+            }
+            int full = msg->words[1] ? 1 : 0;
+            if (full) {
+                if (!g_display_ready ||
+                    (unsigned long)g_display_w * (unsigned long)g_display_h *
+                            4UL >
+                        XCLIENT_MAX_WINDOW_BYTES) {
+                    msg->code = -22;
+                    break;
+                }
+                w->borderless = 1;
+                w->maximized = 0;
+                w->minimized = 0;
+                w->visible = 1;
+                w->x = 0;
+                w->y = 0;
+                unsigned int old_w = w->width;
+                unsigned int old_h = w->height;
+                w->width = g_display_w;
+                w->height = g_display_h;
+                if (w->width != old_w || w->height != old_h) {
+                    window_push_resize_event(w, old_w, old_h);
+                }
+                window_raise(w);
+                window_focus(w);
+                g_dirty = 1;
+            } else {
+                w->borderless = 0;
+                g_dirty = 1;
+            }
+            break;
+        }
         case XCLIENT_OP_TITLE: {
             xserver_window_t *w = window_by_id((unsigned int)msg->words[0]);
             if (!w) {
@@ -1380,9 +1451,9 @@ static void handle_input(const oa_input_event_t *ev) {
     if (ev->wheel != 0) {
         xserver_window_t *w = window_at(g_mouse_x, g_mouse_y);
         if (w) {
-            push_mouse_event(w, XCLIENT_EVENT_MOUSE_WHEEL,
-                             g_mouse_x - w->x - XSERVER_BORDER,
-                             g_mouse_y - w->y - XSERVER_TITLE_H - XSERVER_BORDER,
+            int cx, cy;
+            window_content_coord(w, g_mouse_x, g_mouse_y, &cx, &cy);
+            push_mouse_event(w, XCLIENT_EVENT_MOUSE_WHEEL, cx, cy,
                              g_mouse_buttons, ev->wheel);
         }
     }
@@ -1394,11 +1465,13 @@ static void handle_input(const oa_input_event_t *ev) {
             window_focus(w);
             int button = window_button_at(w, g_mouse_x, g_mouse_y);
             int in_title =
+                !w->borderless &&
                 g_mouse_y < w->y + XSERVER_BORDER + XSERVER_TITLE_H;
             int fw = (int)w->width + 2 * XSERVER_BORDER;
             int fh = (int)w->height + XSERVER_TITLE_H +
                      2 * XSERVER_BORDER;
             int in_corner =
+                !w->borderless &&
                 g_mouse_x >= w->x + fw - XSERVER_RESIZE_CORNER &&
                 g_mouse_y >= w->y + fh - XSERVER_RESIZE_CORNER;
             if (button == XSERVER_BTN_CLOSE) {
@@ -1431,12 +1504,8 @@ static void handle_input(const oa_input_event_t *ev) {
                 g_press_id = 0;
             } else {
                 g_press_id = w->id;
-                int cx = g_mouse_x - w->x - XSERVER_BORDER;
-                int cy = g_mouse_y - w->y - XSERVER_TITLE_H - XSERVER_BORDER;
-                if (cx < 0) cx = 0;
-                if (cy < 0) cy = 0;
-                if (cx >= (int)w->width) cx = (int)w->width - 1;
-                if (cy >= (int)w->height) cy = (int)w->height - 1;
+                int cx, cy;
+                window_content_coord(w, g_mouse_x, g_mouse_y, &cx, &cy);
                 push_mouse_event(w, XCLIENT_EVENT_MOUSE_DOWN, cx, cy,
                                  XCLIENT_BUTTON_LEFT, 0);
             }
@@ -1505,12 +1574,8 @@ static void handle_input(const oa_input_event_t *ev) {
         } else if (g_press_id) {
             xserver_window_t *w = window_by_id(g_press_id);
             if (w) {
-                int cx = g_mouse_x - w->x - XSERVER_BORDER;
-                int cy = g_mouse_y - w->y - XSERVER_TITLE_H - XSERVER_BORDER;
-                if (cx < 0) cx = 0;
-                if (cy < 0) cy = 0;
-                if (cx >= (int)w->width) cx = (int)w->width - 1;
-                if (cy >= (int)w->height) cy = (int)w->height - 1;
+                int cx, cy;
+                window_content_coord(w, g_mouse_x, g_mouse_y, &cx, &cy);
                 push_mouse_event(w, XCLIENT_EVENT_MOUSE_UP, cx, cy,
                                  XCLIENT_BUTTON_LEFT, 0);
             }
@@ -1522,12 +1587,8 @@ static void handle_input(const oa_input_event_t *ev) {
     if (other_old != other_new) {
         xserver_window_t *w = window_at(g_mouse_x, g_mouse_y);
         if (w) {
-            int cx = g_mouse_x - w->x - XSERVER_BORDER;
-            int cy = g_mouse_y - w->y - XSERVER_TITLE_H - XSERVER_BORDER;
-            if (cx < 0) cx = 0;
-            if (cy < 0) cy = 0;
-            if (cx >= (int)w->width) cx = (int)w->width - 1;
-            if (cy >= (int)w->height) cy = (int)w->height - 1;
+            int cx, cy;
+            window_content_coord(w, g_mouse_x, g_mouse_y, &cx, &cy);
             unsigned int changed = other_old ^ other_new;
             push_mouse_event(
                 w, (other_new & changed) ? XCLIENT_EVENT_MOUSE_DOWN
@@ -1537,6 +1598,21 @@ static void handle_input(const oa_input_event_t *ev) {
     }
     if (ev->x != 0 || ev->y != 0) {
         g_cursor_dirty = 1;
+        if (!g_drag_id && !g_resize_id) {
+            xserver_window_t *mw = 0;
+            if ((g_mouse_buttons & 1U) && g_press_id) {
+                mw = window_by_id(g_press_id);
+            }
+            if (!mw) {
+                mw = window_at(g_mouse_x, g_mouse_y);
+            }
+            if (mw && mw->visible) {
+                int cx, cy;
+                window_content_coord(mw, g_mouse_x, g_mouse_y, &cx, &cy);
+                push_mouse_event(mw, XCLIENT_EVENT_MOUSE_MOVE, cx, cy,
+                                 g_mouse_buttons, 0);
+            }
+        }
     }
 }
 

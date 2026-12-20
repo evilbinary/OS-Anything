@@ -33,6 +33,7 @@
 #define XCLIENT_OP_MINIMIZE 9
 #define XCLIENT_OP_MAXIMIZE 10
 #define XCLIENT_OP_RESTORE 11
+#define XCLIENT_OP_FULLSCREEN 12
 
 /* Event types. */
 #define XCLIENT_EVENT_NONE 0U
@@ -96,6 +97,8 @@ int xclient_window_resize(xclient_window_t win, unsigned int width,
 int xclient_window_minimize(xclient_window_t win);
 int xclient_window_maximize(xclient_window_t win);
 int xclient_window_restore(xclient_window_t win);
+/* Desktop-shell mode: borderless window covering the whole screen. */
+int xclient_window_set_fullscreen(xclient_window_t win, int fullscreen);
 
 /* Returns 1 when an event was returned, 0 when the queue is empty, <0 on
  * invalid window/IPC error. */
