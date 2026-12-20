@@ -290,10 +290,6 @@ void *sync_entry(void *frame) {
         serial_putu((unsigned long long)esr);
         serial_puts(" far=");
         serial_puthex((unsigned long long)far);
-        unsigned long elr;
-        __asm__ volatile("mrs %0, elr_el1" : "=r"(elr));
-        serial_puts(" elr=");
-        serial_puthex((unsigned long long)elr);
         serial_putc('\n');
         void *next = mk_exit_current(-1);
         smp_unlock_all();

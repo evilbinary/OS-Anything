@@ -24,7 +24,9 @@ extern char __kernel_end[];
 #define RASPI3_UART_CLOCK 48000000UL
 #define RASPI3_LEGACY_IC_BASE 0x3F00B200UL
 #define RASPI3_TIMER_IRQ 0U
-#define RASPI3_UART_IRQ 57U
+/* BCM2835 legacy GPU IRQ 57 lives in pending2 bit 25.  bcm2836-intc
+ * numbers pending1 as 32..63 and pending2 as 64..95, so UART0 is 89. */
+#define RASPI3_UART_IRQ 89U
 
 static oa_mem_region_t g_memmap[2];
 static oa_mem_region_t g_mmu_regions[3];
