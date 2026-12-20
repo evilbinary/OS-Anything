@@ -299,7 +299,7 @@ static void cmd_ticks(void) {
 }
 
 static void cmd_ps(void) {
-    char buf[1024];
+    char buf[2048];
     long n = mk_task_info(buf, sizeof(buf));
     if (n <= 0) {
         mk_console_puts("[shell] ps error\n");

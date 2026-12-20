@@ -426,7 +426,7 @@ static long sys_task_info(long ptr, long len, long a2, long a3, long a4,
     char out[2048];
     int max = (int)sizeof(out);
     int pos = snprintf(out, (size_t)max,
-                       "PID  PPID NAME      STATE     CPU LEVEL MEM     "
+                       "PID  PPID NAME            STATE     CPU LEVEL MEM     "
                        "EXIT  CPU%%\n");
     if (pos < 0) {
         pos = 0;
@@ -444,7 +444,7 @@ static long sys_task_info(long ptr, long len, long a2, long a3, long a4,
         if (cpu < 0) {
             cpu = 0;
         }
-        char name[10];
+        char name[OA_PROCESS_NAME_MAX];
         const char *src = info.name[0] ? info.name : "?";
         int name_len = 0;
         while (src[name_len] && name_len < (int)sizeof(name) - 1) {
@@ -465,7 +465,7 @@ static long sys_task_info(long ptr, long len, long a2, long a3, long a4,
         format_mem(mem, sizeof(mem), info.mem_bytes);
         char line[160];
         int n = sprintf(line,
-                        "%-5ld%-5ld%-10s%-10s%-4d%-6s%-8s%-4ld  %3llu%%\n",
+                        "%-5ld%-5ld%-16s%-10s%-4d%-6s%-8s%-4ld  %3llu%%\n",
                         (long)pid, (long)info.parent, name,
                         process_state_name(info.state), cpu,
                         info.level == OA_PROCESS_LEVEL_USER ? "user"
