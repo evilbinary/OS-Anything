@@ -379,25 +379,26 @@ static void cursor_restore(void) {
 }
 
 static void draw_cursor(void) {
-    /* 16x16 arrow cursor ported from duck/modules/xwin/xrender.c:
-     * 0 = transparent, black outline, white interior. */
-    static const unsigned int cursor_arrow[16][16] = {
-        {0xFF000000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-        {0xFF000000, 0xFF000000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-        {0xFF000000, 0xFFFFFFFF, 0xFF000000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-        {0xFF000000, 0xFFFFFFFF, 0xFFFFFFFF, 0xFF000000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-        {0xFF000000, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFF000000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-        {0xFF000000, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFF000000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-        {0xFF000000, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFF000000, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-        {0xFF000000, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFF000000, 0, 0, 0, 0, 0, 0, 0, 0},
-        {0xFF000000, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFF000000, 0, 0, 0, 0, 0, 0, 0},
-        {0xFF000000, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFF000000, 0xFF000000, 0xFF000000, 0, 0, 0, 0, 0, 0, 0},
-        {0xFF000000, 0xFFFFFFFF, 0xFFFFFFFF, 0xFF000000, 0xFFFFFFFF, 0xFF000000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-        {0xFF000000, 0xFFFFFFFF, 0xFF000000, 0, 0xFF000000, 0xFF000000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-        {0xFF000000, 0xFF000000, 0, 0, 0, 0xFF000000, 0xFF000000, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-        {0xFF000000, 0, 0, 0, 0, 0, 0xFF000000, 0xFF000000, 0, 0, 0, 0, 0, 0, 0, 0},
-        {0, 0, 0, 0, 0, 0, 0, 0xFF000000, 0xFF000000, 0, 0, 0, 0, 0, 0, 0},
-        {0, 0, 0, 0, 0, 0, 0, 0, 0xFF000000, 0xFF000000, 0, 0, 0, 0, 0, 0},
+    /* 16x16 left-pointer cursor matching YiYiYa Wayland's
+     * eggs/weston/compat/backend-fbdev.c fbdev_cursor_arrow:
+     * '#' = white outline, '.' = black interior, ' ' = transparent. */
+    static const char cursor_arrow[16][17] = {
+        "#               ",
+        "##              ",
+        "#.#             ",
+        "#..#            ",
+        "#...#           ",
+        "#....#          ",
+        "#.....#         ",
+        "#......#        ",
+        "#.......#       ",
+        "#........#      ",
+        "#.....#####     ",
+        "#..#..#         ",
+        "#.# #..#        ",
+        "##   #..#       ",
+        "#     #..#      ",
+        "       ##       ",
     };
     if (!g_display_ready || !g_display_fb) {
         return;
@@ -425,10 +426,12 @@ static void draw_cursor(void) {
     g_cursor_backing_valid = 1;
     for (int y = 0; y < 16; y++) {
         for (int x = 0; x < 16; x++) {
-            unsigned int color = cursor_arrow[y][x];
-            if (color != 0) {
-                fill_rect(g_mouse_x + x, g_mouse_y + y, 1, 1, color);
+            char c = cursor_arrow[y][x];
+            if (c == ' ') {
+                continue;
             }
+            unsigned int color = (c == '#') ? 0xFFFFFFFFU : 0xFF000000U;
+            fill_rect(g_mouse_x + x, g_mouse_y + y, 1, 1, color);
         }
     }
 }
