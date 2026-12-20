@@ -1,0 +1,37 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+
+apiVersion: osa/v0
+kind: Component
+id: ewokos-desktop-test
+role: app
+version: 0.1.0
+status: experimental
+description: "ewokos-desktop 常驻桌面示例：通过 xclient 创建并最大化窗口渲染 Desk Protocol + libdui 桌面 Shell，支持 RESIZE/RESTORE/CLOSE 重绘；无 xserver 时回退内存渲染校验并写出 PPM 截图。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/main.c
+    include:
+      - ../../runtime/xclient/include
+    description: AArch64 EL0 ewokos-desktop xclient desktop shell app + memory fallback demo
+    user:
+      source: src/main.c
+      include:
+        - ../../runtime/xclient/include

@@ -1,0 +1,32 @@
+--- a/libs/libdui/src/dui_draw.c
++++ b/libs/libdui/src/dui_draw.c
+@@ -11,6 +11,20 @@
+ static inline float f_max(float a, float b) { return a > b ? a : b; }
+ static inline float f_clamp(float v, float lo, float hi) {
+     return v < lo ? lo : (v > hi ? hi : v);
++}
++
++/* Freestanding sqrt fallback: fast inverse-sqrt seed + Newton refinement,
++ * avoiding a libm dependency on OS-Anything EL0 images. */
++static inline float f_sqrt(float x) {
++    if (x <= 0.0f) return 0.0f;
++    union { float f; uint32_t u; } v;
++    v.f = x;
++    v.u = 0x5f3759dfu - (v.u >> 1);
++    float y = v.f;
++    y = y * (1.5f - 0.5f * x * y * y);
++    y = y * (1.5f - 0.5f * x * y * y);
++    y = y * (1.5f - 0.5f * x * y * y);
++    return x * y;
+ }
+ 
+ /* Signed distance to a rounded rect (x..x+w, y..y+h) with radius r.
+@@ -23,7 +37,7 @@
+     float qy = f_abs(py - cy) - (hh - rr);
+     float ox = f_max(qx, 0.0f), oy = f_max(qy, 0.0f);
+     float outside = (ox * ox + oy * oy);
+-    outside = __builtin_sqrtf(outside);
++    outside = f_sqrt(outside);
+     float inside = f_min(f_max(qx, qy), 0.0f);
+     return outside + inside - rr;
+ }

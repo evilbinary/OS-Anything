@@ -26,6 +26,11 @@ verify:
   - '[shell] ready'
   - '[xclient-demo] window created'
   - '[xclient-demo] ready'
+  - '[ewokos-desktop-test] backend xclient'
+  - '[ewokos-desktop-test] window created 480x270'
+  - '[ewokos-desktop-test] render 480x270'
+  - '[ewokos-desktop-test] pixels ok'
+  - '[ewokos-desktop-test] ready'
 assembly:
   defaults:
     app_grants:
@@ -164,6 +169,14 @@ assembly:
       - console
       - xserver
       startup: true
+    ewokos-desktop:
+      component: ewokos-desktop-test
+      embed: true
+      grants:
+      - console
+      - vfs
+      - xserver
+      startup: true
   links:
   - { from: xserver, requires: xserver-service.v1, to: xservercore }
   - { from: xservercore, requires: display.v1, to: display0 }
@@ -181,6 +194,7 @@ build:
   - musl
   - xclient
   - yui
+  - ewokos-desktop
 run:
   machine: raspi3b
   cpu: cortex-a53

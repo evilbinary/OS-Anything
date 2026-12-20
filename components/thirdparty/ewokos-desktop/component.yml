@@ -1,0 +1,89 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+
+apiVersion: osa/v0
+kind: Component
+id: ewokos-desktop
+role: runtime
+version: 0.1.0
+status: experimental
+description: "第三方 purefactory/ewokos-desktop 移植（Desk Protocol v1.0/v1.1 协议与几何参考实现 + libdui SDF 绘制/主题 token 加载 + 8x16 字体回退 + OS-Anything display.v1/内存渲染 backend 与桌面 Shell 演示）。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+preview: preview.png
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+third_party:
+  urls:
+    - url: https://github.com/purefactory/ewokos-desktop/archive/ab195c0ed8b282b6ca66a36d0205295ee63fc65c.tar.gz
+      sha256: "54738a4649db1478b6a07dbcbfea8843596f2360e82fd8f59c9e699d1cf27e54"
+  strip: 1
+  patches:
+    - port/patches/0001-osa-theme-io.patch
+    - port/patches/0002-osa-portable-sqrt.patch
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: port/desk_port.c
+    sources: &edesk_sources
+      - port/desk_compat.c
+      - port/desk_demo.c
+      - port/dui_font_osa.c
+      - $third_party/libs/protocol/src/desk_geometry.c
+      - $third_party/libs/protocol/src/desk_protocol.c
+      - $third_party/libs/libdui/src/dui_draw.c
+      - $third_party/libs/libdui/src/dui_theme.c
+    include: &edesk_include
+      - port
+      - ../../runtime/libuser/include
+      - ../../common/include
+      - $third_party/libs/protocol/include
+      - $third_party/libs/libdui/include
+    description: ewokos-desktop Desk Protocol + libdui OS-Anything port
+    user:
+      source: port/desk_port.c
+      sources: *edesk_sources
+      include: *edesk_include
+
+tests:
+  - id: ewokos-desktop-port-unit
+    source: tests/test_ewokos_desktop.c
+    sources:
+      - port/desk_compat.c
+      - port/desk_port.c
+      - port/desk_demo.c
+      - port/dui_font_osa.c
+      - $third_party/libs/protocol/src/desk_geometry.c
+      - $third_party/libs/protocol/src/desk_protocol.c
+      - $third_party/libs/libdui/src/dui_draw.c
+      - $third_party/libs/libdui/src/dui_theme.c
+    include: *edesk_include
+    timeout: 60
+  - id: desk-geometry-unit
+    source: $third_party/tests/test_geometry.c
+    sources:
+      - $third_party/libs/protocol/src/desk_geometry.c
+    include:
+      - $third_party/libs/protocol/include
+    timeout: 30
+  - id: desk-protocol-unit
+    source: $third_party/tests/test_protocol.c
+    sources:
+      - $third_party/libs/protocol/src/desk_geometry.c
+      - $third_party/libs/protocol/src/desk_protocol.c
+    include:
+      - $third_party/libs/protocol/include
+    timeout: 30

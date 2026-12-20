@@ -287,6 +287,14 @@ microkernel、kernel-posix（syscall backend）与 direct backend。
 `components/user/lvgl-test`、`components/user/yui-test` 中通过 libuser 在
 QEMU 验证；无显示 backend 的 `display_*` 接口返回 `-ENOSYS`，便于统一链接。
 
+`components/thirdparty/ewokos-desktop/` 是协议 + UI 组件移植示例：从
+`purefactory/ewokos-desktop` 固定 commit 归档下载 Desk Protocol v1.0/v1.1
+头文件与 C 参考实现、libdui SDF 绘制和主题 token 加载器，通过两个最小补丁
+适配 host/EL0 文件 IO 与无 libm 的 `sqrt`，并提供内置 8x16 字体回退、
+`display.v1`/内存渲染 backend、桌面 Shell 演示和 PPM 截图；EL0 验证程序在
+`components/user/ewokos-desktop-test`，同时保留上游 `test_geometry`/
+`test_protocol` 作为 host 单测。
+
 ---
 
 ## 4. 开发 service 组件

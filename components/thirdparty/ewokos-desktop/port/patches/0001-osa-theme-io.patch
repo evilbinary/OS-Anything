@@ -1,0 +1,62 @@
+--- a/libs/libdui/src/dui_theme.c
++++ b/libs/libdui/src/dui_theme.c
+@@ -18,9 +18,7 @@
+ #include "dui/theme.h"
+ #include "dui/font.h"
+ 
+-#ifdef __ewokos__
+-#include <ewoksys/vfs.h>
+-#endif
++#include "desk_compat.h"
+ 
+ #define THEME_MAX_TOKENS 320
+ #define THEME_NAME_LEN   48
+@@ -212,7 +210,7 @@
+ }
+ 
+ static const char* theme_dir(void) {
+-    const char* env = getenv("DUI_THEME_DIR");
++    const char* env = desk_getenv("DUI_THEME_DIR");
+     if (env != NULL && env[0] != 0)
+         snprintf(g_dir, sizeof(g_dir), "%s", env);
+     else
+@@ -223,38 +221,7 @@
+ /* ---- file IO ------------------------------------------------------------- */
+ 
+ static char* read_text_file(const char* path, int* len) {
+-    *len = 0;
+-#ifdef __ewokos__
+-    int sz = 0;
+-    uint8_t* data = vfs_readfile(path, &sz);
+-    if (data == NULL || sz <= 0)
+-        return NULL;
+-    char* txt = (char*)malloc((size_t)sz + 1);
+-    if (txt == NULL) {
+-        free(data);
+-        return NULL;
+-    }
+-    memcpy(txt, data, (size_t)sz);
+-    txt[sz] = 0;
+-    free(data);
+-    *len = sz;
+-    return txt;
+-#else
+-    FILE* f = fopen(path, "rb");
+-    if (f == NULL)
+-        return NULL;
+-    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return NULL; }
+-    long sz = ftell(f);
+-    if (sz < 0 || sz > 1024 * 1024) { fclose(f); return NULL; }
+-    rewind(f);
+-    char* txt = (char*)malloc((size_t)sz + 1);
+-    if (txt == NULL) { fclose(f); return NULL; }
+-    size_t rd = fread(txt, 1, (size_t)sz, f);
+-    fclose(f);
+-    txt[rd] = 0;
+-    *len = (int)rd;
+-    return txt;
+-#endif
++    return desk_read_text_file(path, len);
+ }
+ 
+ /* ---- value parsing ------------------------------------------------------- */
