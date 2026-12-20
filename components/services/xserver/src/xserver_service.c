@@ -69,10 +69,51 @@ static unsigned int g_display_h;
 static unsigned int g_display_pitch;
 static unsigned int g_display_bpp;
 static int g_dirty;
+static int g_cursor_dirty;
+static int g_cursor_drawn_x;
+static int g_cursor_drawn_y;
+static int g_cursor_backing_valid;
+static unsigned int g_cursor_backing[16][16];
+static int g_clip_x0;
+static int g_clip_y0;
+static int g_clip_x1;
+static int g_clip_y1;
+static int g_drag_dirty;
+static unsigned int g_drag_window_id;
+static int g_drag_old_x0;
+static int g_drag_old_y0;
+static int g_drag_old_x1;
+static int g_drag_old_y1;
+static int g_drag_new_x0;
+static int g_drag_new_y0;
+static int g_drag_new_x1;
+static int g_drag_new_y1;
 static unsigned int g_present_count __attribute__((unused));
 
 static void log_line(const char *text) {
     oa_puts(text);
+}
+
+static void clip_full(void) {
+    g_clip_x0 = 0;
+    g_clip_y0 = 0;
+    g_clip_x1 = (int)g_display_w;
+    g_clip_y1 = (int)g_display_h;
+}
+
+static int clip_set_rect(int x0, int y0, int x1, int y1) {
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > (int)g_display_w) x1 = (int)g_display_w;
+    if (y1 > (int)g_display_h) y1 = (int)g_display_h;
+    if (x0 >= x1 || y0 >= y1) {
+        return 0;
+    }
+    g_clip_x0 = x0;
+    g_clip_y0 = y0;
+    g_clip_x1 = x1;
+    g_clip_y1 = y1;
+    return 1;
 }
 
 static xserver_window_t *window_by_id(unsigned int id) {
@@ -94,6 +135,17 @@ static xserver_window_t *window_alloc(void) {
         }
     }
     return 0;
+}
+
+static void window_bounds(const xserver_window_t *w, int x, int y,
+                          int *x0, int *y0, int *x1, int *y1) {
+    int fw = (int)w->width + 2 * XSERVER_BORDER;
+    int fh = (int)w->height + XSERVER_TITLE_H + 2 * XSERVER_BORDER;
+    *x0 = x;
+    *y0 = y;
+    /* Include the +3/+4 offset shadow drawn to the right/bottom. */
+    *x1 = x + fw + 3;
+    *y1 = y + fh + 4;
 }
 
 static xserver_window_t *window_at(int x, int y) {
@@ -138,6 +190,13 @@ static void window_push_event(xserver_window_t *w, const xclient_event_t *ev) {
 }
 
 static void window_focus(xserver_window_t *w) {
+    unsigned int new_id = w ? w->id : 0;
+    if (g_focus_id == new_id) {
+        if (w) {
+            window_raise(w);
+        }
+        return;
+    }
     xserver_window_t *old = window_by_id(g_focus_id);
     if (old && old != w) {
         xclient_event_t ev;
@@ -182,6 +241,7 @@ static void display_setup(void) {
     g_display_h = info.height;
     g_display_pitch = info.pitch;
     g_display_bpp = info.bpp;
+    clip_full();
     g_display_ready = 1;
     char line[96];
     oa_snprintf(line, sizeof(line), "[xserver] display %dx%d bpp=%d\n",
@@ -195,10 +255,10 @@ static void fill_rect(int x, int y, int w, int h, unsigned int color) {
     }
     int x1 = x + w;
     int y1 = y + h;
-    if (x < 0) x = 0;
-    if (y < 0) y = 0;
-    if (x1 > (int)g_display_w) x1 = (int)g_display_w;
-    if (y1 > (int)g_display_h) y1 = (int)g_display_h;
+    if (x < g_clip_x0) x = g_clip_x0;
+    if (y < g_clip_y0) y = g_clip_y0;
+    if (x1 > g_clip_x1) x1 = g_clip_x1;
+    if (y1 > g_clip_y1) y1 = g_clip_y1;
     if (x >= x1 || y >= y1) {
         return;
     }
@@ -240,16 +300,24 @@ static void blit_window(xserver_window_t *w, int dx, int dy) {
     if (w->width == 0 || w->height == 0) {
         return;
     }
-    int x0 = dx < 0 ? -dx : 0;
-    int y0 = dy < 0 ? -dy : 0;
+    int x0 = 0;
+    int y0 = 0;
     int x1 = (int)w->width;
     int y1 = (int)w->height;
-    if (dx + x1 > (int)g_display_w) {
-        x1 = (int)g_display_w - dx;
+    if (dx < g_clip_x0) {
+        x0 = g_clip_x0 - dx;
     }
-    if (dy + y1 > (int)g_display_h) {
-        y1 = (int)g_display_h - dy;
+    if (dy < g_clip_y0) {
+        y0 = g_clip_y0 - dy;
     }
+    if (dx + x1 > g_clip_x1) {
+        x1 = g_clip_x1 - dx;
+    }
+    if (dy + y1 > g_clip_y1) {
+        y1 = g_clip_y1 - dy;
+    }
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
     if (x0 >= x1 || y0 >= y1) {
         return;
     }
@@ -263,6 +331,51 @@ static void blit_window(xserver_window_t *w, int dx, int dy) {
             dst[x] = src[x];
         }
     }
+}
+
+static void cursor_flush_rect(int x, int y, int w, int h) {
+    if (!g_display_ready || g_display_dev < 0) {
+        return;
+    }
+    int x0 = x;
+    int y0 = y;
+    int x1 = x + w;
+    int y1 = y + h;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > (int)g_display_w) x1 = (int)g_display_w;
+    if (y1 > (int)g_display_h) y1 = (int)g_display_h;
+    if (x0 >= x1 || y0 >= y1) {
+        return;
+    }
+    if (display_flush_rect(g_display_dev, (unsigned int)x0, (unsigned int)y0,
+                           (unsigned int)(x1 - x0),
+                           (unsigned int)(y1 - y0)) != 0) {
+        (void)display_flush(g_display_dev);
+    }
+}
+
+static void cursor_restore(void) {
+    if (!g_display_ready || !g_cursor_backing_valid || !g_display_fb) {
+        g_cursor_backing_valid = 0;
+        return;
+    }
+    for (int y = 0; y < 16; y++) {
+        int py = g_cursor_drawn_y + y;
+        if (py < 0 || py >= (int)g_display_h) {
+            continue;
+        }
+        unsigned int *row =
+            g_display_fb + (unsigned long)py * (g_display_pitch / 4UL);
+        for (int x = 0; x < 16; x++) {
+            int px = g_cursor_drawn_x + x;
+            if (px < 0 || px >= (int)g_display_w) {
+                continue;
+            }
+            row[px] = g_cursor_backing[y][x];
+        }
+    }
+    g_cursor_backing_valid = 0;
 }
 
 static void draw_cursor(void) {
@@ -286,9 +399,30 @@ static void draw_cursor(void) {
         {0, 0, 0, 0, 0, 0, 0, 0xFF000000, 0xFF000000, 0, 0, 0, 0, 0, 0, 0},
         {0, 0, 0, 0, 0, 0, 0, 0, 0xFF000000, 0xFF000000, 0, 0, 0, 0, 0, 0},
     };
-    if (!g_display_ready) {
+    if (!g_display_ready || !g_display_fb) {
         return;
     }
+    /* Snapshot the pixels underneath the cursor so a cursor-only update can
+     * restore the old position without recompositing the whole desktop. */
+    for (int y = 0; y < 16; y++) {
+        int py = g_mouse_y + y;
+        unsigned int *row = 0;
+        if (py >= 0 && py < (int)g_display_h) {
+            row = g_display_fb +
+                  (unsigned long)py * (g_display_pitch / 4UL);
+        }
+        for (int x = 0; x < 16; x++) {
+            int px = g_mouse_x + x;
+            if (row && px >= 0 && px < (int)g_display_w) {
+                g_cursor_backing[y][x] = row[px];
+            } else {
+                g_cursor_backing[y][x] = 0;
+            }
+        }
+    }
+    g_cursor_drawn_x = g_mouse_x;
+    g_cursor_drawn_y = g_mouse_y;
+    g_cursor_backing_valid = 1;
     for (int y = 0; y < 16; y++) {
         for (int x = 0; x < 16; x++) {
             unsigned int color = cursor_arrow[y][x];
@@ -297,6 +431,21 @@ static void draw_cursor(void) {
             }
         }
     }
+}
+
+static void update_cursor_only(void) {
+    if (!g_display_ready || !g_display_fb) {
+        return;
+    }
+    int old_x = g_cursor_drawn_x;
+    int old_y = g_cursor_drawn_y;
+    int had_old = g_cursor_backing_valid;
+    cursor_restore();
+    draw_cursor();
+    if (had_old) {
+        cursor_flush_rect(old_x, old_y, 16, 16);
+    }
+    cursor_flush_rect(g_cursor_drawn_x, g_cursor_drawn_y, 16, 16);
 }
 
 static void draw_window(xserver_window_t *w, int focused) {
@@ -347,19 +496,21 @@ static unsigned int screen_checksum(void) {
     return hash;
 }
 
-static void render_frame(int present, unsigned int present_id) {
-    if (!g_display_ready) {
-        return;
-    }
-    /* desktop vertical gradient, inspired by xwin dark theme */
-    for (unsigned int y = 0; y < g_display_h; y++) {
-        unsigned int t = y * 255U / (g_display_h ? g_display_h : 1U);
+static void draw_desktop(void) {
+    int y0 = g_clip_y0 < 0 ? 0 : g_clip_y0;
+    int y1 = g_clip_y1 > (int)g_display_h ? (int)g_display_h : g_clip_y1;
+    for (int y = y0; y < y1; y++) {
+        unsigned int t = (unsigned int)y * 255U /
+                         (g_display_h ? g_display_h : 1U);
         unsigned int r = 18U + (6U * (255U - t)) / 255U;
         unsigned int g = 28U + (10U * (255U - t)) / 255U;
         unsigned int b = 48U + (18U * (255U - t)) / 255U;
-        fill_rect(0, (int)y, (int)g_display_w, 1,
+        fill_rect(0, y, (int)g_display_w, 1,
                   0xff000000U | (r << 16) | (g << 8) | b);
     }
+}
+
+static void draw_windows(void) {
     /* composite visible windows in ascending z order */
     for (int order = 0; order < XSERVER_MAX_WINDOWS; order++) {
         xserver_window_t *next = 0;
@@ -381,6 +532,88 @@ static void render_frame(int present, unsigned int present_id) {
     for (int i = 0; i < XSERVER_MAX_WINDOWS; i++) {
         g_windows[i].z &= ~0x80000000U;
     }
+}
+
+static void composite_region(int x0, int y0, int x1, int y1) {
+    if (!g_display_ready || !clip_set_rect(x0, y0, x1, y1)) {
+        return;
+    }
+    draw_desktop();
+    draw_windows();
+    clip_full();
+}
+
+static void composite_region_hole(int ox0, int oy0, int ox1, int oy1,
+                                  int hx0, int hy0, int hx1, int hy1) {
+    if (ox0 < 0) ox0 = 0;
+    if (oy0 < 0) oy0 = 0;
+    if (ox1 > (int)g_display_w) ox1 = (int)g_display_w;
+    if (oy1 > (int)g_display_h) oy1 = (int)g_display_h;
+    if (ox0 >= ox1 || oy0 >= oy1) {
+        return;
+    }
+    int ix0 = hx0 > ox0 ? hx0 : ox0;
+    int iy0 = hy0 > oy0 ? hy0 : oy0;
+    int ix1 = hx1 < ox1 ? hx1 : ox1;
+    int iy1 = hy1 < oy1 ? hy1 : oy1;
+    if (ix0 >= ix1 || iy0 >= iy1) {
+        composite_region(ox0, oy0, ox1, oy1);
+        return;
+    }
+    composite_region(ox0, oy0, ox1, iy0);
+    composite_region(ox0, iy1, ox1, oy1);
+    composite_region(ox0, iy0, ix0, iy1);
+    composite_region(ix1, iy0, ox1, iy1);
+}
+
+static void draw_window_overlay(xserver_window_t *w) {
+    if (!w) {
+        return;
+    }
+    int x0, y0, x1, y1;
+    window_bounds(w, w->x, w->y, &x0, &y0, &x1, &y1);
+    if (!clip_set_rect(x0, y0, x1, y1)) {
+        clip_full();
+        return;
+    }
+    draw_window(w, w->id == g_focus_id);
+    clip_full();
+}
+
+static void drag_reset(void) {
+    g_drag_dirty = 0;
+    g_drag_window_id = 0;
+    g_drag_old_x0 = 0;
+    g_drag_old_y0 = 0;
+    g_drag_old_x1 = 0;
+    g_drag_old_y1 = 0;
+    g_drag_new_x0 = 0;
+    g_drag_new_y0 = 0;
+    g_drag_new_x1 = 0;
+    g_drag_new_y1 = 0;
+}
+
+static void drag_begin_window(const xserver_window_t *w, int x, int y) {
+    g_drag_window_id = w->id;
+    window_bounds(w, x, y, &g_drag_old_x0, &g_drag_old_y0,
+                  &g_drag_old_x1, &g_drag_old_y1);
+    window_bounds(w, x, y, &g_drag_new_x0, &g_drag_new_y0,
+                  &g_drag_new_x1, &g_drag_new_y1);
+}
+
+static void drag_update_window(const xserver_window_t *w, int x, int y) {
+    window_bounds(w, x, y, &g_drag_new_x0, &g_drag_new_y0,
+                  &g_drag_new_x1, &g_drag_new_y1);
+}
+
+static void render_frame(int present, unsigned int present_id) {
+    if (!g_display_ready) {
+        return;
+    }
+    clip_full();
+    draw_desktop();
+    draw_windows();
+    g_cursor_backing_valid = 0;
     draw_cursor();
     if (g_display_dev >= 0) {
         (void)mk_cache_flush((unsigned long)g_display_fb,
@@ -690,17 +923,28 @@ static void handle_input(const oa_input_event_t *ev) {
     } else if (new_left && old_left && g_drag_id) {
         xserver_window_t *w = window_by_id(g_drag_id);
         if (w) {
-            w->x = g_mouse_x - g_drag_dx;
-            w->y = g_mouse_y - g_drag_dy;
+            int prev_x = w->x;
+            int prev_y = w->y;
+            int next_x = g_mouse_x - g_drag_dx;
+            int next_y = g_mouse_y - g_drag_dy;
             if (g_display_ready) {
-                if (w->x < 0) w->x = 0;
-                if (w->y < 0) w->y = 0;
-                if (w->x > (int)g_display_w - 40) {
-                    w->x = (int)g_display_w - 40;
+                if (next_x < 0) next_x = 0;
+                if (next_y < 0) next_y = 0;
+                if (next_x > (int)g_display_w - 40) {
+                    next_x = (int)g_display_w - 40;
                 }
-                if (w->y > (int)g_display_h - XSERVER_TITLE_H) {
-                    w->y = (int)g_display_h - XSERVER_TITLE_H;
+                if (next_y > (int)g_display_h - XSERVER_TITLE_H) {
+                    next_y = (int)g_display_h - XSERVER_TITLE_H;
                 }
+            }
+            if (next_x != prev_x || next_y != prev_y) {
+                if (!g_drag_dirty) {
+                    drag_begin_window(w, prev_x, prev_y);
+                    g_drag_dirty = 1;
+                }
+                w->x = next_x;
+                w->y = next_y;
+                drag_update_window(w, next_x, next_y);
             }
         }
     } else if (!new_left && old_left) {
@@ -739,8 +983,8 @@ static void handle_input(const oa_input_event_t *ev) {
                 cx, cy, changed, 0);
         }
     }
-    if (ev->x != 0 || ev->y != 0 || other_old != other_new) {
-        g_dirty = 1;
+    if (ev->x != 0 || ev->y != 0) {
+        g_cursor_dirty = 1;
     }
 }
 
@@ -774,8 +1018,52 @@ int xserver_service_handle(void *msg_ptr) {
 
 void xserver_service_poll(void) {
     poll_usb();
-    if (g_dirty && g_display_ready) {
+    if (!g_display_ready) {
+        return;
+    }
+    if (g_dirty) {
         render_frame(0, 0);
         g_dirty = 0;
+        g_cursor_dirty = 0;
+        drag_reset();
+    } else if (g_drag_dirty) {
+        int old_x = g_cursor_drawn_x;
+        int old_y = g_cursor_drawn_y;
+        int had_old = g_cursor_backing_valid;
+        int ox0 = g_drag_old_x0;
+        int oy0 = g_drag_old_y0;
+        int ox1 = g_drag_old_x1;
+        int oy1 = g_drag_old_y1;
+        int nx0 = g_drag_new_x0;
+        int ny0 = g_drag_new_y0;
+        int nx1 = g_drag_new_x1;
+        int ny1 = g_drag_new_y1;
+        xserver_window_t *dw = window_by_id(g_drag_window_id);
+        cursor_restore();
+        if (dw) {
+            draw_window_overlay(dw);
+            int fw = (int)dw->width + 2 * XSERVER_BORDER;
+            int fh = (int)dw->height + XSERVER_TITLE_H +
+                     2 * XSERVER_BORDER;
+            composite_region_hole(ox0, oy0, ox1, oy1, dw->x, dw->y,
+                                  dw->x + fw, dw->y + fh);
+        } else {
+            composite_region(ox0, oy0, ox1, oy1);
+        }
+        g_cursor_backing_valid = 0;
+        draw_cursor();
+        if (dw) {
+            cursor_flush_rect(nx0, ny0, nx1 - nx0, ny1 - ny0);
+        }
+        cursor_flush_rect(ox0, oy0, ox1 - ox0, oy1 - oy0);
+        if (had_old) {
+            cursor_flush_rect(old_x, old_y, 16, 16);
+        }
+        cursor_flush_rect(g_cursor_drawn_x, g_cursor_drawn_y, 16, 16);
+        g_cursor_dirty = 0;
+        drag_reset();
+    } else if (g_cursor_dirty) {
+        update_cursor_only();
+        g_cursor_dirty = 0;
     }
 }
