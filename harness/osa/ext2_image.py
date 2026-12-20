@@ -108,12 +108,39 @@ def _write_at(handle, offset: int, data: bytes) -> None:
     handle.write(data)
 
 
+def _build_dir_data(entries: list[tuple[int, str, int]]) -> bytes:
+    data = bytearray(BLOCK_SIZE)
+    offset = 0
+    for index, (inode, name, file_type) in enumerate(entries):
+        length = 8 + len(name)
+        rec_len = (length + 3) & ~3
+        if index == len(entries) - 1:
+            rec_len = BLOCK_SIZE - offset
+        data[offset:offset + rec_len] = _dir_entry(inode, name, file_type, rec_len)
+        offset += rec_len
+    return bytes(data)
+
+
 def _install_file(handle, base_lba: int, name: str, data: bytes,
                   parent: str = "") -> None:
-    if not name or "/" in name or len(name) > 255:
-        raise RuntimeError(f"invalid ext2 file name: {name!r}")
-    if parent not in ("", "bin", "etc"):
-        raise RuntimeError(f"invalid ext2 parent directory: {parent!r}")
+    """Install a file at an arbitrary nested path inside the ext2 image.
+
+    Intermediate directories are created on demand; existing files are
+    replaced.  ``parent`` is kept for source compatibility and may be "" or a
+    slash-separated directory path.
+    """
+    parts = [part for part in parent.replace("\\", "/").split("/") if part]
+    parts.extend(part for part in name.replace("\\", "/").split("/") if part)
+    if not parts or any(part in (".", "..") for part in parts):
+        raise RuntimeError(f"invalid ext2 path: {parent}/{name!r}")
+    leaf = parts[-1]
+    parent_parts = parts[:-1]
+    if len(leaf.encode("ascii", "strict")) > 255:
+        raise RuntimeError(f"invalid ext2 file name: {leaf!r}")
+    for part in parent_parts:
+        if len(part.encode("ascii", "strict")) > 255:
+            raise RuntimeError(f"invalid ext2 directory name: {part!r}")
+
     super_off = base_lba * SECTOR + 1024
     superblock = bytearray(_read_at(handle, super_off, 1024))
     if struct.unpack_from("<H", superblock, 56)[0] != 0xEF53:
@@ -149,38 +176,115 @@ def _install_file(handle, base_lba: int, name: str, data: bytes,
     def write_inode(ino: int, inode: bytes) -> None:
         _write_at(handle, inode_offset(ino), inode)
 
-    if parent == "bin":
-        parent_inode = BIN_INODE
-    elif parent == "etc":
-        parent_inode = ETC_INODE
-    else:
-        parent_inode = ROOT_INODE
-    parent_data_inode = read_inode(parent_inode)
-    parent_block = struct.unpack_from("<I", parent_data_inode, 40)[0]
-    parent_data = bytearray(_read_at(handle, disk_block(parent_block), block_size))
-
-    needed = _align4(8 + len(name))
-    existing_ino = 0
-    slot_offset = -1
-    slot_rec_len = 0
-    slot_actual = 0
-    offset = 0
-    while offset + 8 <= block_size:
-        entry_ino = struct.unpack_from("<I", parent_data, offset)[0]
-        rec_len = struct.unpack_from("<H", parent_data, offset + 4)[0]
-        name_len = parent_data[offset + 6]
-        if rec_len == 0:
-            break
-        if entry_ino != 0 and parent_data[offset + 8:offset + 8 + name_len] == name.encode("ascii"):
-            existing_ino = entry_ino
-        actual = _align4(8 + name_len) if name_len else 8
-        if slot_offset < 0 and actual <= rec_len and rec_len >= actual + needed:
-            slot_offset = offset
-            slot_rec_len = rec_len
-            slot_actual = actual
-        offset += rec_len
-
+    allocated_blocks = 0
     freed_blocks = 0
+    allocated_inodes = 0
+
+    def alloc_block() -> int:
+        nonlocal allocated_blocks
+        for bit in range(blocks_count):
+            if not (block_bitmap[bit // 8] & (1 << (bit % 8))):
+                block_bitmap[bit // 8] |= 1 << (bit % 8)
+                allocated_blocks += 1
+                return bit
+        raise RuntimeError("ext2: no free block")
+
+    def alloc_inode() -> int:
+        nonlocal allocated_inodes
+        for bit in range(first_ino - 1, inodes_count):
+            if not (inode_bitmap[bit // 8] & (1 << (bit % 8))):
+                inode_bitmap[bit // 8] |= 1 << (bit % 8)
+                allocated_inodes += 1
+                return bit + 1
+        raise RuntimeError("ext2: no free inode")
+
+    def inode_data_block(ino: int) -> int:
+        inode = read_inode(ino)
+        return struct.unpack_from("<I", inode, 40)[0]
+
+    def dir_lookup(dir_ino: int, target: str) -> int:
+        block = inode_data_block(dir_ino)
+        if not block:
+            return 0
+        block_data = _read_at(handle, disk_block(block), block_size)
+        target_bytes = target.encode("ascii")
+        offset = 0
+        while offset + 8 <= block_size:
+            ino = struct.unpack_from("<I", block_data, offset)[0]
+            rec_len = struct.unpack_from("<H", block_data, offset + 4)[0]
+            name_len = block_data[offset + 6]
+            if rec_len < 8:
+                break
+            if ino != 0 and block_data[offset + 8:offset + 8 + name_len] == target_bytes:
+                return ino
+            offset += rec_len
+        return 0
+
+    def dir_add(dir_ino: int, child_ino: int, target: str, file_type: int) -> None:
+        block = inode_data_block(dir_ino)
+        if not block:
+            raise RuntimeError("ext2: directory has no data block")
+        parent_data = bytearray(_read_at(handle, disk_block(block), block_size))
+        needed = _align4(8 + len(target))
+        slot_offset = -1
+        slot_rec_len = 0
+        slot_actual = 0
+        offset = 0
+        while offset + 8 <= block_size:
+            entry_ino = struct.unpack_from("<I", parent_data, offset)[0]
+            rec_len = struct.unpack_from("<H", parent_data, offset + 4)[0]
+            name_len = parent_data[offset + 6]
+            if rec_len == 0:
+                break
+            if (entry_ino != 0 and
+                    parent_data[offset + 8:offset + 8 + name_len] == target.encode("ascii")):
+                return
+            actual = _align4(8 + name_len) if name_len else 8
+            if slot_offset < 0 and actual <= rec_len and rec_len >= actual + needed:
+                slot_offset = offset
+                slot_rec_len = rec_len
+                slot_actual = actual
+            offset += rec_len
+        if slot_offset < 0:
+            raise RuntimeError("ext2: directory has no space")
+        struct.pack_into("<H", parent_data, slot_offset + 4, slot_actual)
+        new_offset = slot_offset + slot_actual
+        remaining = slot_rec_len - slot_actual
+        parent_data[new_offset:new_offset + remaining] = _dir_entry(
+            child_ino, target, file_type, remaining
+        )
+        _write_at(handle, disk_block(block), bytes(parent_data))
+
+    def ensure_dir(dir_parts: list[str]) -> int:
+        parent_ino = ROOT_INODE
+        for part in dir_parts:
+            existing = dir_lookup(parent_ino, part)
+            if existing:
+                parent_ino = existing
+                continue
+            dir_ino = alloc_inode()
+            dir_block = alloc_block()
+            _write_at(
+                handle,
+                disk_block(dir_block),
+                _build_dir_data([
+                    (dir_ino, ".", 2),
+                    (parent_ino, "..", 2),
+                ]),
+            )
+            inode = bytearray(inode_size)
+            struct.pack_into("<H", inode, 0, 0x41ED)
+            struct.pack_into("<I", inode, 4, block_size)
+            struct.pack_into("<H", inode, 26, 2)
+            struct.pack_into("<I", inode, 28, block_size // SECTOR)
+            struct.pack_into("<I", inode, 40, dir_block)
+            write_inode(dir_ino, bytes(inode))
+            dir_add(parent_ino, dir_ino, part, 2)
+            parent_ino = dir_ino
+        return parent_ino
+
+    parent_inode = ensure_dir(parent_parts)
+    existing_ino = dir_lookup(parent_inode, leaf)
     if existing_ino:
         ino = existing_ino
         inode = read_inode(ino)
@@ -217,40 +321,16 @@ def _install_file(handle, base_lba: int, name: str, data: bytes,
             block_bitmap[double // 8] &= ~(1 << (double % 8))
             freed_blocks += 1
     else:
-        ino = 0
-        for bit in range(first_ino - 1, inodes_count):
-            if not (inode_bitmap[bit // 8] & (1 << (bit % 8))):
-                ino = bit + 1
-                inode_bitmap[bit // 8] |= 1 << (bit % 8)
-                break
-        if ino == 0:
-            raise RuntimeError("ext2: no free inode")
+        ino = alloc_inode()
         inode = bytearray(inode_size)
         struct.pack_into("<H", inode, 0, 0x81A4)
         struct.pack_into("<H", inode, 26, 1)
 
-        if slot_offset < 0:
-            raise RuntimeError("ext2: directory has no space")
-        struct.pack_into("<H", parent_data, slot_offset + 4, slot_actual)
-        new_offset = slot_offset + slot_actual
-        remaining = slot_rec_len - slot_actual
-        parent_data[new_offset:new_offset + remaining] = _dir_entry(
-            ino, name, 1, remaining
-        )
-        _write_at(handle, disk_block(parent_block), bytes(parent_data))
-
     blocks = [data[i:i + block_size] for i in range(0, len(data), block_size)]
     per_block = block_size // 4
-    allocated = []
+    allocated: list[int] = []
     for chunk in blocks:
-        block = 0
-        for bit in range(blocks_count):
-            if not (block_bitmap[bit // 8] & (1 << (bit % 8))):
-                block = bit
-                block_bitmap[bit // 8] |= 1 << (bit % 8)
-                break
-        if block == 0:
-            raise RuntimeError("ext2: no free block")
+        block = alloc_block()
         allocated.append(block)
         _write_at(handle, disk_block(block), chunk.ljust(block_size, b"\0"))
 
@@ -266,14 +346,7 @@ def _install_file(handle, base_lba: int, name: str, data: bytes,
     metadata_blocks = 0
 
     if single_count:
-        indirect_block = 0
-        for bit in range(blocks_count):
-            if not (block_bitmap[bit // 8] & (1 << (bit % 8))):
-                indirect_block = bit
-                block_bitmap[bit // 8] |= 1 << (bit % 8)
-                break
-        if indirect_block == 0:
-            raise RuntimeError("ext2: no free indirect block")
+        indirect_block = alloc_block()
         indirect = bytearray(block_size)
         for index, block in enumerate(allocated[12:12 + single_count]):
             struct.pack_into("<I", indirect, index * 4, block)
@@ -282,26 +355,12 @@ def _install_file(handle, base_lba: int, name: str, data: bytes,
         metadata_blocks += 1
 
     if double_count:
-        double_block = 0
-        for bit in range(blocks_count):
-            if not (block_bitmap[bit // 8] & (1 << (bit % 8))):
-                double_block = bit
-                block_bitmap[bit // 8] |= 1 << (bit % 8)
-                break
-        if double_block == 0:
-            raise RuntimeError("ext2: no free double indirect block")
+        double_block = alloc_block()
         double_data = bytearray(block_size)
         data_index = 12 + single_count
         outer_count = (double_count + per_block - 1) // per_block
         for outer_index in range(outer_count):
-            outer_block = 0
-            for bit in range(blocks_count):
-                if not (block_bitmap[bit // 8] & (1 << (bit % 8))):
-                    outer_block = bit
-                    block_bitmap[bit // 8] |= 1 << (bit % 8)
-                    break
-            if outer_block == 0:
-                raise RuntimeError("ext2: no free outer indirect block")
+            outer_block = alloc_block()
             outer_data = bytearray(block_size)
             remaining = min(per_block, double_count - outer_index * per_block)
             for index in range(remaining):
@@ -321,18 +380,19 @@ def _install_file(handle, base_lba: int, name: str, data: bytes,
         28,
         (len(allocated) + metadata_blocks) * (block_size // SECTOR),
     )
+    write_inode(ino, bytes(inode))
+    if not existing_ino:
+        dir_add(parent_inode, ino, leaf, 1)
 
     free_blocks = struct.unpack_from("<I", superblock, 12)[0]
     free_inodes = struct.unpack_from("<I", superblock, 16)[0]
-    free_blocks += freed_blocks - len(allocated) - metadata_blocks
-    if not existing_ino:
-        free_inodes -= 1
+    free_blocks = free_blocks + freed_blocks - allocated_blocks
+    free_inodes -= allocated_inodes
     struct.pack_into("<I", superblock, 12, free_blocks)
     struct.pack_into("<I", superblock, 16, free_inodes)
     struct.pack_into("<H", group, 12, free_blocks)
     struct.pack_into("<H", group, 14, free_inodes)
 
-    write_inode(ino, bytes(inode))
     _write_at(handle, disk_block(block_bitmap_block), bytes(block_bitmap))
     _write_at(handle, disk_block(inode_bitmap_block), bytes(inode_bitmap))
     _write_at(handle, gd_off, bytes(group))
@@ -341,11 +401,8 @@ def _install_file(handle, base_lba: int, name: str, data: bytes,
 
 def install_file(path: Path, name: str, data: bytes, base_lba: int = BASE_LBA) -> None:
     path = Path(path)
-    parent, _, leaf = name.rpartition("/")
-    if "/" in parent or parent not in ("", "bin", "etc"):
-        raise RuntimeError(f"invalid ext2 path: {name!r}")
     with path.open("r+b") as handle:
-        _install_file(handle, base_lba, leaf, data, parent)
+        _install_file(handle, base_lba, name, data, "")
 
 
 def _root_dir() -> bytes:

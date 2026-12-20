@@ -195,7 +195,16 @@ build:
   - xclient
   - yui
   - ewokos-desktop
+  user_files:
+  - { path: etc/desk, source_dir: components/thirdparty/ewokos-desktop/resources/etc/desk }
+  - { path: etc/desk.json, source: components/thirdparty/ewokos-desktop/resources/etc/desk.json }
+  - { path: etc/display.json, source: components/thirdparty/ewokos-desktop/resources/etc/display.json }
+  - { path: usr/system/wallpapers/starwars.jpg, source: components/thirdparty/ewokos-desktop/resources/usr/system/wallpapers/starwars.jpg }
 run:
+  mounts:
+  - { path: /bin, source: /ext2/bin }
+  - { path: /etc/desk, source: /ext2/etc/desk }
+  - { path: /usr/system, source: /ext2/usr/system }
   machine: raspi3b
   cpu: cortex-a53
   memory: 1G
@@ -210,7 +219,7 @@ run:
   disks:
   - id: root
     file: root.img
-    size: 96M
+    size: 128M
     interface: sd
     cache: writethrough
     formats:

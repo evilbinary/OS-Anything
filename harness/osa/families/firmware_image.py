@@ -390,7 +390,11 @@ def _disk_size(disk: dict) -> int:
         return _parse_size(disk.get("size", "0"))
     required += 1024 * 1024
     granularity = 16 * 1024 * 1024
-    return (required + granularity - 1) // granularity * granularity
+    size = (required + granularity - 1) // granularity * granularity
+    if str(disk.get("interface") or "virtio") == "sd" and size & (size - 1):
+        # QEMU's SD card model requires a power-of-two capacity.
+        size = 1 << (size - 1).bit_length()
+    return size
 
 
 LUCKFOX_ENV_SIZE = 32 * 1024
@@ -685,14 +689,66 @@ def _create_disks(image_dir: Path, run_cfg: dict) -> None:
             format_oafs2(path)
 
 
+def _expand_user_files(
+    root: Path,
+    user_images: dict[str, bytes],
+    files: list[dict],
+) -> list[tuple[str, bytes]]:
+    out: list[tuple[str, bytes]] = []
+    for entry in files:
+        if not isinstance(entry, dict):
+            continue
+        raw_path = str(entry.get("path") or "").replace("\\", "/").strip("/")
+        if entry.get("source") is not None:
+            if not raw_path:
+                raise RuntimeError("user_files source entry requires path")
+            source_path = Path(str(entry["source"]))
+            if not source_path.is_absolute():
+                source_path = root / source_path
+            if not source_path.is_file():
+                raise RuntimeError(f"user_files source not found: {source_path}")
+            out.append((raw_path, source_path.read_bytes()))
+            continue
+        if entry.get("source_dir") is not None:
+            source_root = Path(str(entry["source_dir"]))
+            if not source_root.is_absolute():
+                source_root = root / source_root
+            if not source_root.is_dir():
+                raise RuntimeError(
+                    f"user_files source_dir not found: {source_root}"
+                )
+            for path in sorted(source_root.rglob("*")):
+                if not path.is_file():
+                    continue
+                rel = path.relative_to(source_root).as_posix()
+                dst = f"{raw_path}/{rel}" if raw_path else rel
+                out.append((dst, path.read_bytes()))
+            continue
+        if not raw_path:
+            continue
+        data = entry.get("text")
+        if data is None and entry.get("app"):
+            data = user_images.get(str(entry["app"]))
+        if data is None:
+            data = entry.get("data")
+        if data is None:
+            continue
+        if isinstance(data, str):
+            data = data.encode("utf-8")
+        out.append((raw_path, bytes(data)))
+    return out
+
+
 def _install_user_files(
     image_dir: Path,
     run_cfg: dict,
     user_images: dict[str, bytes],
     files: list[dict],
+    root: Path | None = None,
 ) -> None:
     if not files:
         return
+    expanded = _expand_user_files(Path(root or Path.cwd()), user_images, files)
     for disk in run_cfg.get("disks") or []:
         name = disk.get("file")
         if not name:
@@ -704,19 +760,7 @@ def _install_user_files(
             if fmt.get("type") != "ext2":
                 continue
             base_lba = int(fmt.get("lba", 114688))
-            for entry in files:
-                path = str(entry.get("path") or "")
-                if not path:
-                    continue
-                data = entry.get("text")
-                if data is None and entry.get("app"):
-                    data = user_images.get(str(entry["app"]))
-                if data is None:
-                    data = entry.get("data")
-                if data is None:
-                    continue
-                if isinstance(data, str):
-                    data = data.encode("utf-8")
+            for path, data in expanded:
                 install_ext2_file(disk_path, path, data, base_lba)
             return
 
@@ -1535,6 +1579,30 @@ def _build_fingerprint(
             if any(part.startswith(".") or part == "__pycache__" for part in rel_parts):
                 continue
             add(path.relative_to(root).as_posix(), path.read_bytes())
+    build_cfg = system.get("build") or {}
+    for entry in build_cfg.get("user_files") or []:
+        if not isinstance(entry, dict):
+            continue
+        source = entry.get("source")
+        if source:
+            source_path = Path(str(source))
+            if not source_path.is_absolute():
+                source_path = root / source_path
+            if source_path.is_file():
+                add(f"user_file:{source_path.relative_to(root).as_posix()}",
+                    source_path.read_bytes())
+        source_dir = entry.get("source_dir")
+        if source_dir:
+            source_root = Path(str(source_dir))
+            if not source_root.is_absolute():
+                source_root = root / source_root
+            if source_root.is_dir():
+                for path in sorted(source_root.rglob("*")):
+                    if not path.is_file():
+                        continue
+                    rel = path.relative_to(source_root).as_posix()
+                    add(f"user_dir:{str(entry.get('path') or '')}/{rel}",
+                        path.read_bytes())
     return digest.hexdigest()
 
 
@@ -2304,6 +2372,7 @@ def build(
             run_cfg,
             user_images,
             (build_cfg.get("user_files") or []) + ext2_files,
+            root=root,
         )
     except Exception as exc:
         return _error(f"user file install failed: {exc}")
