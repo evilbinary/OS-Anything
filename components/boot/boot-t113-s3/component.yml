@@ -9,7 +9,7 @@ id: boot-t113-s3
 role: boot
 version: 0.1.0
 status: experimental
-description: "Allwinner T113-S3（MangoPi MQ-Dual）U-Boot payload 启动入口：Thumb go 入口切换 ARMv7-A SVC，清理/关闭固件残留 cache 与 MMU，清 BSS，初始化 UART0/SDMMC0 引脚与 CCU 门控，传入 UART0/GIC-400/generic timer/128MB RAM 信息并跳转 microkernel。"
+description: "Allwinner T113-S3（MangoPi MQ-Dual）U-Boot payload 启动入口：Thumb go 入口切换 ARMv7-A SVC，清理/关闭固件残留 cache 与 MMU，清 BSS，初始化 UART0/SDMMC0 引脚与 CCU 门控，传入 UART0/GIC-400/generic timer/128MB RAM/双核 SMP 信息并按 R528 CPUX+R_CPUCFG 序列提供 CPU1 启动钩子，跳转 microkernel。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c

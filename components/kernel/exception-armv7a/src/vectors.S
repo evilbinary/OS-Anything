@@ -70,20 +70,21 @@ svc_vector:
     .ltorg
 
 /*
- * Common exception-mode stub for IRQ/ABT/UND.  Saves r0, corrected LR and
- * SPSR on that exception mode's scratch area, switches to SVC mode and jumps
- * to <name>_usr_entry or <name>_svc_entry with r0 pointing at the scratch.
- * r1-r12 are left untouched.
+ * Common exception-mode stub for IRQ/ABT/UND.  Each CPU stores its own
+ * scratch-top pointer in TPIDRPRW (exception_cpu_init), so SMP CPUs never
+ * share exception scratch state.  Saves r0, corrected LR and SPSR, switches
+ * to SVC mode and jumps to <name>_usr_entry or <name>_svc_entry with r0
+ * pointing at the scratch.  r1-r12 are left untouched.
  */
 .macro OA_VECTOR_STUB name, correction
 \name\()_vector:
-    ldr sp, =armv7_\name\()_scratch_top
+    mrc p15, 0, sp, c13, c0, 4  @ per-CPU scratch top (TPIDRPRW)
     .if \correction
     sub lr, lr, #\correction
     .endif
-    stmdb sp!, {r0, lr}         @ [sp]=r0, [sp+4]=pc
+    stmdb sp, {r0, lr}          @ [sp-8]=r0, [sp-4]=pc, sp unchanged
     mrs r0, spsr                @ saved previous CPSR
-    str r0, [sp, #-4]!          @ [sp]=cpsr, [sp+4]=r0, [sp+8]=pc
+    str r0, [sp, #-12]          @ [sp-12]=cpsr, [sp-8]=r0, [sp-4]=pc
     mrs lr, cpsr
     bic lr, lr, #0x1f
     orr lr, lr, #0x13
@@ -96,7 +97,7 @@ svc_vector:
 9:
     ldr lr, =\name\()_svc_entry
 8:
-    mov r0, sp                  @ scratch pointer
+    sub r0, sp, #12             @ scratch pointer
     movs pc, lr                 @ switch to SVC mode
     .ltorg
 .endm
@@ -213,17 +214,26 @@ exception_resume:
     b armv7_restore_frame
     .size exception_resume, .-exception_resume
 
+/*
+ * Set the current CPU's TPIDRPRW to its 16-byte exception scratch top.
+ * Called from exception_init() on every CPU before exceptions are enabled.
+ */
+    .global exception_cpu_init
+    .type exception_cpu_init, %function
+exception_cpu_init:
+    mrc p15, 0, r1, c0, c0, 5   @ MPIDR
+    and r1, r1, #3
+    lsl r1, r1, #4              @ cpu * 16 bytes
+    ldr r2, =armv7_exc_scratch
+    add r2, r2, r1
+    add r2, r2, #16             @ scratch top
+    mcr p15, 0, r2, c13, c0, 4  @ TPIDRPRW = per-CPU scratch top
+    isb
+    bx lr
+    .size exception_cpu_init, .-exception_cpu_init
+    .ltorg
+
     .section .bss
-    .align 3
-armv7_irq_scratch:
-    .space 32
-armv7_irq_scratch_top:
-armv7_dabt_scratch:
-    .space 32
-armv7_dabt_scratch_top:
-armv7_pabt_scratch:
-    .space 32
-armv7_pabt_scratch_top:
-armv7_und_scratch:
-    .space 32
-armv7_und_scratch_top:
+    .align 4
+armv7_exc_scratch:
+    .space 64                   @ 4 CPUs x 16-byte scratch slots

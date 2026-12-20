@@ -7,7 +7,7 @@ apiVersion: osa/v0
 kind: Platform
 id: t113-s3
 version: 0.1.0
-description: "Allwinner T113-S3（MangoPi MQ-Dual）平台：单核 Cortex-A7、128 MiB DDR3、microSD（SMHC0 @ 0x04020000）、UART0 @ 0x02500000（PE2/PE3）、GIC-400（0x03021000/0x03022000）、ARM generic timer 虚拟定时器 PPI 11（INTID 27）。Allwinner SPL + U-Boot 从 microSD/FEL 引导 OS-Anything microkernel，并支持 osa flash 经 FEL 启动 U-Boot UMS 直接烧录 sdcard.img。"
+description: "Allwinner T113-S3（MangoPi MQ-Dual）平台：双核 Cortex-A7（支持 SMP）、128 MiB DDR3、microSD（SMHC0 @ 0x04020000）、UART0 @ 0x02500000（PE2/PE3）、GIC-400（0x03021000/0x03022000）、ARM generic timer 虚拟定时器 PPI 11（INTID 27）。Allwinner SPL + U-Boot 从 microSD/FEL 引导 OS-Anything microkernel，并支持 osa flash 经 FEL 启动 U-Boot UMS 直接烧录 sdcard.img。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 homepage: https://github.com/evilbinary/OS-Anything
@@ -33,9 +33,9 @@ board:
 cpu:
   model: cortex-a7
   isa: armv7a
-  cores: 1
+  cores: 2
   clock: 1.008GHz
-  smp: false
+  smp: true
 memory:
   default: 128MiB
   type: DDR3

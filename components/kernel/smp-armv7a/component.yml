@@ -1,7 +1,7 @@
 # OS-Anything
 # Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
-# Date: 2026-12-19
+# Date: 2026-12-20
 
 apiVersion: osa/v0
 kind: Component
@@ -9,7 +9,7 @@ id: smp-armv7a
 role: kernel
 version: 0.1.0
 status: experimental
-description: "ARMv7-A 单核 SMP 兼容层：提供 smp.v1 全部接口，smp_online_count 恒为 1，BKL/锁为空操作；用于 Cortex-A7 单核 RV1103 与 QEMU arm virt 验证。"
+description: "ARMv7-A SMP：平台从核启动钩子/PSCI CPU_ON、从核栈/MMU/GIC/timer 初始化、IPI/timer 自检和递归 BKL；单核平台在 start_cpus=1 时保持兼容。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -17,7 +17,7 @@ targets: [qemu, metal]
 toolchains: [arm-none-eabi]
 
 provides: [smp.v1]
-requires: [cpu.v1]
+requires: [cpu.v1, serial.v1, mmu.v1, irq-controller.v1, exception.v1]
 
 architectures: [arm]
 
@@ -29,5 +29,12 @@ compatibility:
 implementations:
   default:
     source: src/smp_armv7a.c
-    include: [include, ../cpu/include]
-    description: ARMv7-A 单核 smp.v1 stub
+    description: ARMv7-A SMP 从核启动与核间同步
+    arm:
+      sources: [src/smp_armv7a_entry.S]
+      include:
+        - include
+        - ../cpu/include
+        - ../mmu-armv7a/include
+        - ../irq/include
+        - ../exception-armv7a/include

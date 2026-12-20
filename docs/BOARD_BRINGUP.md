@@ -755,8 +755,17 @@ Linux 为 `/dev/sdX`。镜像布局、校验方式和预期串口输出见
 
 ### 11.1 硬件与启动链
 
-- SoC：Allwinner T113-S3（sun8iw20p1 / R528），单核 Cortex-A7（ARMv7-A），
-  128 MiB DDR3 @ `0x40000000`。
+- SoC：Allwinner T113-S3（sun8iw20p1 / R528），双核 Cortex-A7（ARMv7-A，支持
+  SMP），128 MiB DDR3 @ `0x40000000`。
+- CPU/SMP：CPU0 + CPU1。`boot-t113-s3` 提供 `oa_smp_platform_start_cpu()`，按上游
+  R528 PSCI 序列写 `R_CPUCFG+0x1c8` soft entry（`0x070005c8`）、CPUX reset ctrl
+  `0x09010000` bit1 与 `CTRL_REG0 0x09010010` bit1 释放 CPU1；内核 MMIO identity
+  map 额外映射 `0x07000000` 与 `0x09000000` 各 1 MiB。`smp-armv7a` 为 CPU1 设置
+  `ACTLR.SMP`、独立 16 KiB 栈、MMU、VBAR/每核 `TPIDRPRW` 异常 scratch、GIC CPU
+  接口、CNTV 虚拟定时器和 SGI 1 IPI，并提供递归 BKL；`exception-armv7a` 使用
+  `TPIDRPRW(c13,c0,4)` 保存 per-CPU 异常临时现场；microkernel ARM32 IRQ 入口按
+  `cpu_id()` 区分 CPU1 调度路径。`init`/`console`/`clock`/`vfs` 在 CPU0，
+  `worker`/`shell` 固定到 CPU1，shell `spawn` 的普通任务在 CPU0 运行。
 - 调试串口：UART0 @ `0x02500000`（PE2 TX / PE3 RX，115200 8N1），GIC SPI 2
   （INTID 34）；复用 `uart-dw-apb`（已含 busy-detect 修复）。
 - 中断控制器：GIC-400，GICD `0x03021000` / GICC `0x03022000`（复用 `gic-v2`）。
@@ -798,6 +807,17 @@ Linux 为 `/dev/sdX`。镜像布局、校验方式和预期串口输出见
   `sdcard.img`（196,608 扇区，约 7.8 MiB/s）并全盘回读校验通过；断电重启后
   U-Boot 从 SD 卡加载 `boot.scr` → `firmware.bin` → `go 0x41000000`，串口出现
   `OS-Anything 0.1.0` 横幅、`platform t113-s3`、EL0 各服务日志并进入 `oa>` shell。
+  双核 SMP 镜像进一步确认：横幅为 `cpu Cortex-A7 x2 @ 1.008GHz`、
+  `microkernel: ram=128 MiB cpus=2`，CPU1 依次输出
+  `[oa] mk smp cpu1 enter`/`mmu ok`/`gic ok`/`cpu1 ready`/`cpu1 id 1`/`ipi ok`/
+  `user cpu1`；`oa>` 下 `cpu` 返回 `[shell] cpu: 1`、`ps` 显示 shell 在 CPU1，
+  `spawn hello`、`spawn leak`、`spawn rofs` 由 CPU1 shell 创建并在 CPU0 执行退出，
+  跨核 IPC 与 VFS 正常。
 - T113 FEL/UMS 调试要点：USB-TTL 的 TX/RX 必须与板子 PE3/PE2 交叉并共地；预编译
   U-Boot 的 MUSB 调试 `printf` 与宿主 mass-storage 驱动抢占接口是两个独立阻塞点，
   已分别通过上述内存补丁解决；`uEnv` 方式比依赖默认 `bootcmd_fel`/脚本路径更可靠。
+- T113 SMP 调试要点：CPU1 启动前必须先把 CPUX/R_CPUCFG 纳入内核 MMIO identity
+  map；`TPIDRPRW` 是 CP15 `c13,c0,4`；CPU1 调用 `mmu_init(0)` 时不得重填共享 L1
+  表；ARM32 IRQ 入口须按 `cpu_id()` 判断 CPU1，否则会误走 CPU0 调度路径。正常 SMP
+  启动串口顺序为 `cpu1 enter → mmu ok → gic ok → cpu1 ready → cpu1 id 1 → ipi ok →
+  user cpu1`。

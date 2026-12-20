@@ -9,7 +9,7 @@ metadata:
   name: t113-s3-microkernel
   version: 0.1.0
   channel: edge
-  description: MangoPi MQ-Dual（Allwinner T113-S3）ARMv7-A 微内核：Allwinner SPL + U-Boot 从 microSD 或 FEL 引导，特权内核只做任务/地址空间/IPC/定时抢占，console/clock/init/vfs 是 USR 服务，SMHC0 microSD 块设备供 OAFS2/FAT32/ext2 使用。
+  description: MangoPi MQ-Dual（Allwinner T113-S3）ARMv7-A 双核 SMP 微内核：Allwinner SPL + U-Boot 从 microSD 或 FEL 引导，CPU0/CPU1 参与调度与 IPC，特权内核只做任务/地址空间/IPC/定时抢占，console/clock/init/vfs 是 USR 服务，SMHC0 microSD 块设备供 OAFS2/FAT32/ext2 使用。
   author: "evilbinary <rootntsd@gmail.com>"
   license: Apache-2.0
 
@@ -77,11 +77,18 @@ verify:
     - "system   t113-s3-microkernel"
     - "board    MangoPi MQ-Dual (T113-S3)"
     - "firmware Allwinner SPL + U-Boot"
-    - "cpu      Cortex-A7 x1 @ 1.008GHz"
+    - "cpu      Cortex-A7 x2 @ 1.008GHz"
     - "platform t113-s3"
     - "[oa] microkernel: boot"
-    - "[INFO] microkernel: ram=128 MiB cpus=1"
+    - "[INFO] microkernel: ram=128 MiB cpus=2"
     - "[oa] context ok capacity="
+    - "[oa] mk smp cpu1 enter"
+    - "[oa] mk smp cpu1 mmu ok"
+    - "[oa] mk smp cpu1 gic ok"
+    - "[oa] mk smp cpu1 ready"
+    - "[oa] mk smp cpu1 id 1"
+    - "[oa] mk smp ipi ok"
+    - "[oa] mk smp user cpu1"
     - "[oa] microkernel: ipc ready, entering user mode"
     - "[console] microkernel console online"
     - "[clock] microkernel clock online"
@@ -110,7 +117,7 @@ verify:
     - "[shell] echo: shell input ok"
     - "oa> ticks"
     - "oa> cpu"
-    - "[shell] cpu: 0"
+    - "[shell] cpu: 1"
     - "oa> ps"
     - "oa> services"
     - "[shell] services:"

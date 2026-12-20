@@ -14,9 +14,14 @@
 extern char vector_table[];
 extern void *sync_entry(void *frame);
 extern void *irq_entry(void *frame);
+extern void exception_cpu_init(void);
 
 static exception_dispatch_t g_dispatch;
-static volatile unsigned long g_esr;
+static volatile unsigned long g_esr[4];
+
+static unsigned int esr_slot(void) {
+    return cpu_id() & 3U;
+}
 
 int exception_init(void) {
     unsigned long sctlr;
@@ -25,6 +30,7 @@ int exception_init(void) {
     __asm__ volatile("mcr p15, 0, %0, c1, c0, 0" :: "r"(sctlr) : "memory");
     __asm__ volatile("mcr p15, 0, %0, c12, c0, 0"
                      :: "r"((unsigned long)vector_table) : "memory");
+    exception_cpu_init();
     cpu_barrier();
     return 0;
 }
@@ -35,11 +41,11 @@ int exception_set_dispatch(exception_dispatch_t fn) {
 }
 
 unsigned long exception_esr(void) {
-    return g_esr;
+    return g_esr[esr_slot()];
 }
 
 unsigned long exception_fault_addr(void) {
-    unsigned int ec = (unsigned int)((g_esr >> 26) & 0x3fUL);
+    unsigned int ec = (unsigned int)((g_esr[esr_slot()] >> 26) & 0x3fUL);
     unsigned long addr = 0;
     if (ec == 0x24) {
         __asm__ volatile("mrc p15, 0, %0, c6, c0, 0" : "=r"(addr));
@@ -67,22 +73,22 @@ void *exception_entry(void *frame) {
 }
 
 void *exception_sync_svc(void *frame) {
-    g_esr = 0x15UL << 26; /* SVC */
+    g_esr[esr_slot()] = 0x15UL << 26; /* SVC */
     return sync_entry(frame);
 }
 
 void *exception_sync_dabt(void *frame) {
-    g_esr = 0x24UL << 26; /* Data abort */
+    g_esr[esr_slot()] = 0x24UL << 26; /* Data abort */
     return sync_entry(frame);
 }
 
 void *exception_sync_pabt(void *frame) {
-    g_esr = 0x20UL << 26; /* Prefetch abort */
+    g_esr[esr_slot()] = 0x20UL << 26; /* Prefetch abort */
     return sync_entry(frame);
 }
 
 void *exception_sync_und(void *frame) {
-    g_esr = 0x00UL << 26; /* Unknown/undefined */
+    g_esr[esr_slot()] = 0x00UL << 26; /* Unknown/undefined */
     return sync_entry(frame);
 }
 

@@ -345,7 +345,7 @@ static void *mk_schedule_cpu1(void *frame) {
 void *irq_entry(void *frame) {
     smp_lock();
 #ifdef OA_MK_ARM32
-    unsigned long mpidr = 0;
+    unsigned long mpidr = (unsigned long)cpu_id();
 #else
     unsigned long mpidr;
     __asm__ volatile("mrs %0, mpidr_el1" : "=r"(mpidr));

@@ -15,6 +15,10 @@
 #define T113_RAM_SIZE 0x08000000UL /* 128 MiB DDR3 */
 #define T113_MMIO_BASE 0x02000000UL
 #define T113_MMIO_SIZE 0x03000000UL /* PIO/CCU/timer/GIC/SDMMC/USB */
+#define T113_R_CPUCFG_MMIO_BASE 0x07000000UL
+#define T113_R_CPUCFG_MMIO_SIZE 0x00100000UL
+#define T113_CPUX_MMIO_BASE 0x09000000UL
+#define T113_CPUX_MMIO_SIZE 0x00100000UL
 
 #define T113_PIO_BASE 0x02000000UL
 #define T113_CCU_BASE 0x02001000UL
@@ -25,6 +29,14 @@
 #define T113_TIMER_IRQ 27U /* GIC PPI 11: virtual timer (CNTV) */
 #define T113_UART_IRQ 34U
 #define T113_CNTFRQ_DEFAULT 24000000UL
+#define T113_CPUS 2U
+
+/* R528/T113 CPUX / R_CPUCFG secondary-core bring-up (see Linux/U-Boot PSCI). */
+#define T113_CPUCFG_BASE 0x09010000UL
+#define T113_R_CPUCFG_BASE 0x07000400UL
+#define T113_CPU_SOFT_ENTRY (T113_R_CPUCFG_BASE + 0x1C8UL)
+#define T113_CPU_RST_CTRL (T113_CPUCFG_BASE + 0x0000UL)
+#define T113_CPU_CTRL_REG0 (T113_CPUCFG_BASE + 0x0010UL)
 
 /* PIO bank stride is 0x30; CFG0/PUL0 live at the start of each bank. */
 #define T113_PIO_BANK(bank) (T113_PIO_BASE + (unsigned long)(bank) * 0x30UL)
@@ -39,7 +51,7 @@
 extern char __kernel_end[];
 
 static oa_mem_region_t g_memmap[2];
-static oa_mem_region_t g_mmu_regions[2];
+static oa_mem_region_t g_mmu_regions[4];
 
 static inline unsigned int t113_rd(unsigned long addr) {
     return *(volatile unsigned int *)addr;
@@ -99,6 +111,28 @@ int oa_board_init(void) {
     return 0;
 }
 
+/*
+ * Platform hook for smp-armv7a: release CPU1 from reset at `entry`.
+ * T113 keeps both cores powered after reset and uses the CPUX reset bit
+ * plus the R_CPUCFG soft-entry register to start CPU1, mirroring the
+ * upstream sunxi R528 PSCI CPU_ON sequence.
+ */
+int oa_smp_platform_start_cpu(unsigned int cpu, void *entry) {
+    if (!entry || cpu == 0 || cpu >= T113_CPUS) {
+        return -22;
+    }
+    unsigned int bit = 1u << cpu;
+    t113_wr(T113_CPU_SOFT_ENTRY, (unsigned int)(unsigned long)entry);
+    t113_wr(T113_CPU_RST_CTRL, t113_rd(T113_CPU_RST_CTRL) & ~bit);
+    t113_wr(T113_CPU_CTRL_REG0, t113_rd(T113_CPU_CTRL_REG0) & ~bit);
+    __asm__ volatile("dsb" ::: "memory");
+    __asm__ volatile("isb" ::: "memory");
+    t113_wr(T113_CPU_RST_CTRL, t113_rd(T113_CPU_RST_CTRL) | bit);
+    __asm__ volatile("dsb" ::: "memory");
+    __asm__ volatile("isb" ::: "memory");
+    return 0;
+}
+
 void boot_main(void) {
     /* Configure pinmux before the first console write: the firmware console
      * must work even if U-Boot's debug UART pinmux was not enabled. */
@@ -125,6 +159,12 @@ void boot_main(void) {
     g_mmu_regions[1].base = T113_MMIO_BASE;
     g_mmu_regions[1].size = T113_MMIO_SIZE;
     g_mmu_regions[1].type = OA_MEM_MMIO;
+    g_mmu_regions[2].base = T113_R_CPUCFG_MMIO_BASE;
+    g_mmu_regions[2].size = T113_R_CPUCFG_MMIO_SIZE;
+    g_mmu_regions[2].type = OA_MEM_MMIO;
+    g_mmu_regions[3].base = T113_CPUX_MMIO_BASE;
+    g_mmu_regions[3].size = T113_CPUX_MMIO_SIZE;
+    g_mmu_regions[3].type = OA_MEM_MMIO;
 
     info.ram_base = T113_RAM_BASE;
     info.ram_size = T113_RAM_SIZE;
@@ -132,7 +172,7 @@ void boot_main(void) {
     info.memmap.regions = g_memmap;
     info.memmap.count = 2;
     info.mmu_map.regions = g_mmu_regions;
-    info.mmu_map.count = 2;
+    info.mmu_map.count = 4;
     info.uart_base = T113_UART_BASE;
     info.uart_clock = T113_UART_CLOCK;
     info.gicd_base = T113_GICD_BASE;
@@ -141,7 +181,7 @@ void boot_main(void) {
     info.uart_irq = T113_UART_IRQ;
     info.psci_smc = 0;
     info.mpidr_shift = 0;
-    info.smp_start_cpus = 1;
+    info.smp_start_cpus = T113_CPUS;
 
     serial_init_with_base(info.uart_base, info.uart_clock);
     unsigned long freq = 0;

@@ -65,10 +65,12 @@ void mmu_fill_kernel_map(unsigned long *l1) {
 int mmu_init(const oa_mem_map_t *map) {
     if (map) {
         g_platform_map = *map;
+        mmu_fill_kernel_map(g_l1);
     } else if (!g_initialized) {
         return -22;
     }
-    mmu_fill_kernel_map(g_l1);
+    /* Secondary CPUs reuse the boot CPU's already-built L1 table; do not
+     * refill shared page tables while CPU0 may be walking them. */
     unsigned long l1_phys = (unsigned long)g_l1;
     unsigned long zero = 0;
     unsigned long dacr = 1; /* domain 0 client */

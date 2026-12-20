@@ -31,6 +31,12 @@ _arm_start:
     orr r1, r1, #0xc0
     msr cpsr_c, r1
 
+    @ Enable the Cortex-A7 SMP bit (ACTLR.SMP) for coherent LDREX/STREX.
+    mrc p15, 0, r2, c1, c0, 1
+    orr r2, r2, #(1 << 6)
+    mcr p15, 0, r2, c1, c0, 1
+    isb
+
     @ Clean+invalidate D-cache lines covering the loaded image by MVA so
     @ any dirty U-Boot cache lines are written to DRAM before C=0.
     mrc p15, 0, r4, c0, c0, 1       @ CTR

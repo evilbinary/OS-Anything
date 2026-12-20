@@ -1,14 +1,15 @@
 # Allwinner T113-S3（MangoPi MQ-Dual）microSD 烧录与启动说明
 
-本 profile 面向 **MangoPi MQ-Dual（Allwinner T113-S3，Cortex-A7）**，使用
-Allwinner SPL + U-Boot 从 microSD 卡启动，再加载 OS-Anything ARMv7-A 微内核；
-同时支持通过 USB **FEL** 直接烧录整张 `sdcard.img`，无需拔插 SD 卡。
+本 profile 面向 **MangoPi MQ-Dual（Allwinner T113-S3，双核 Cortex-A7）**，使用
+Allwinner SPL + U-Boot 从 microSD 卡启动，再加载支持双核 SMP 的 OS-Anything
+ARMv7-A 微内核；同时支持通过 USB **FEL** 直接烧录整张 `sdcard.img`，无需拔插 SD 卡。
 
 ## 硬件事实
 
 | 项目 | 值 |
 |---|---|
-| SoC | Allwinner T113-S3（sun8iw20p1 / R528），单核 Cortex-A7（ARMv7-A） |
+| SoC | Allwinner T113-S3（sun8iw20p1 / R528），双核 Cortex-A7（ARMv7-A） |
+| CPU | 2 × Cortex-A7 @ 1.008GHz，支持 SMP（CPU0 + CPU1 online） |
 | 内存 | 128 MiB DDR3 |
 | 存储 | microSD（SMHC0 @ `0x04020000`，4-bit，PF0..PF5，PIO FIFO） |
 | 调试串口 | UART0 @ `0x02500000`，115200 8N1（PE2 TX / PE3 RX） |
@@ -105,16 +106,30 @@ UART0 接 USB-TTL（板子 PE2 TX 接 USB-TTL RX，板子 PE3 RX 接 USB-TTL TX�
 
 1. Allwinner BROM / SPL / U-Boot 日志；
 2. `fatload` 读取 `firmware.bin` 并 `go 0x41000000`；
-3. `OS-Anything 0.1.0` / `platform t113-s3` 启动横幅；
-4. 微内核与 EL0 console/clock/init/vfs 服务；
-5. `oa>` shell。
+3. `OS-Anything 0.1.0` / `platform t113-s3` 启动横幅（`cpu Cortex-A7 x2 @ 1.008GHz`）；
+4. 微内核打印 `ram=128 MiB cpus=2`，CPU1 依次输出
+   `[oa] mk smp cpu1 enter`、`mmu ok`、`gic ok`、`cpu1 ready`、`cpu1 id 1`、
+   `ipi ok`、`user cpu1`；
+5. EL0 console/clock/init/vfs 服务在 CPU0，worker/shell 被固定到 CPU1；
+6. `oa>` shell（`cpu` 应返回 `[shell] cpu: 1`）。
 
 完整预期串口输出见构建产物中的 `LOAD.txt`（`verify.expect` 清单）。
 
 ## 已知边界与移植参考
 
-- 第一阶段 microkernel 单核（Cortex-A7 CPU0），关闭 cache（`SCTLR.C/I=0`）；T113
-  双核 SMP 后续再接入。
+- microkernel 已启用 T113 双核 SMP（Cortex-A7 CPU0/CPU1），当前仍关闭 cache
+  （`SCTLR.C/I=0`）。平台钩子 `oa_smp_platform_start_cpu()` 按 R528 寄存器序列
+  启动 CPU1：写 soft entry `0x070005c8`（`R_CPUCFG+0x1c8`），先清 reset
+  `0x09010000` bit1 与 `CTRL_REG0 0x09010010` bit1，再拉高 reset 释放 CPU1；
+  `0x07000000` 与 `0x09000000` 各 1 MiB 已加入内核 MMIO identity map。
+- `smp-armv7a` 为 CPU1 设置 `ACTLR.SMP`、独立 16 KiB 栈、VBAR 与每核
+  `TPIDRPRW` 异常 scratch、MMU、GIC CPU 接口、CNTV 虚拟定时器与 SGI 1 IPI，
+  并提供递归 BKL；`exception-armv7a` 使用 `TPIDRPRW(c13,c0,4)` 保存 per-CPU
+  异常临时现场，microkernel ARM32 IRQ 入口用 `cpu_id()` 区分 CPU1 调度路径。
+- 启动任务分配：`init`/`console`/`clock`/`vfs` 留在 CPU0，默认 `worker`/`shell`
+  固定到 CPU1；从 shell `spawn` 的普通任务默认在 CPU0 运行，用于覆盖跨核调度、
+  IPC 与任务退出。ARMv7-A aspace 目前为每进程独立地址空间、切换时本地全量 TLB
+  失效，跨核共享页表 TLB shootdown 尚未接入。
 - SMHC0 驱动为 PIO FIFO 模式、单扇区 CMD17/CMD24，通过
   `mk_map_device()` 在 EL0 映射 CCU 页进行 400 kHz 初始化与 24 MHz 传输时钟切换；
   含 T113/D1 必需的 `SAMP_DL.SW_EN` 与 HWRST 卡复位。
@@ -127,4 +142,9 @@ UART0 接 USB-TTL（板子 PE2 TX 接 USB-TTL RX，板子 PE3 RX 接 USB-TTL TX�
   - FEL 上传 SPL/U-Boot、uEnv 启动 `ums 0 mmc 0`，写入完整 96 MiB `sdcard.img`
     （196,608 扇区，约 7.8 MiB/s）并全盘回读校验通过；
   - 断电重启后 U-Boot 从 SD 卡识别 `boot.scr`，加载 `firmware.bin` 并
-    `go 0x41000000`，成功进入 `OS-Anything 0.1.0` 横幅、EL0 各服务与 `oa>` shell。
+    `go 0x41000000`，成功进入 `OS-Anything 0.1.0` 横幅、EL0 各服务与 `oa>` shell；
+  - 双核 SMP 镜像真机串口确认：横幅 `cpu Cortex-A7 x2 @ 1.008GHz`、
+    `ram=128 MiB cpus=2`，CPU1 依次输出 `cpu1 enter/mmu ok/gic ok`、`cpu1 ready`、
+    `cpu1 id 1`、`ipi ok`、`user cpu1`；`oa>` 下 `cpu` 返回 `[shell] cpu: 1`，
+    `ps` 显示 shell 运行在 CPU1；`spawn hello`、`spawn leak`、`spawn rofs`
+    在 CPU0 创建/执行/退出，跨核 IPC 与 VFS 均正常，`exec /ext2/notelf` 错误路径正常。
