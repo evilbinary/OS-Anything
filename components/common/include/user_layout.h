@@ -21,7 +21,13 @@
 #define OA_USER_DATA_BASE 0x48400000UL
 #define OA_USER_MMAP_BASE 0x48600000UL
 #define OA_USER_REGION_SIZE 0x200000UL
+/* AArch64 reserves 14 MiB for mmap/shm: the original 2 MiB service window
+ * plus four 3 MiB xclient window framebuffer slots (full 1024x768x4). */
+#if defined(__aarch64__)
+#define OA_USER_MMAP_SIZE 0xE00000UL
+#else
 #define OA_USER_MMAP_SIZE 0x200000UL
+#endif
 
 #define OA_USER_MIN OA_USER_CODE_BASE
 #define OA_USER_MAX (OA_USER_MMAP_BASE + OA_USER_MMAP_SIZE)

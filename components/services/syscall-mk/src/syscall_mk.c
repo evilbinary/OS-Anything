@@ -42,9 +42,9 @@ void mk_syscall_set_irq(unsigned int role, unsigned int irq) {
 }
 
 #define MK_SHM_MAX 8
-/* Window surfaces are shared through one shm object; 128 pages = 512 KiB is
- * enough for a max-size xserver client surface while keeping the table tiny. */
-#define MK_SHM_MAX_PAGES 128
+/* Window surfaces are shared through one shm object; 768 pages = 3 MiB is
+ * enough for a full-screen 1024x768x4 xclient surface (maximized window). */
+#define MK_SHM_MAX_PAGES 768
 #define MK_SHM_PAGE 4096
 #define MK_SHM_MAPS 32
 #define MK_SHM_RIGHTS (MK_SHM_READ | MK_SHM_WRITE)
@@ -100,11 +100,9 @@ static void shm_unmap_record(mk_shm_map_t *rec) {
         return;
     }
     oa_aspace_t space = process_aspace(rec->pid);
-    if (space) {
-        for (unsigned int i = 0; i < rec->pages; i++) {
-            (void)aspace_unmap(space, rec->va + (unsigned long)i * MK_SHM_PAGE,
-                               MK_SHM_PAGE);
-        }
+    if (space && rec->pages > 0) {
+        (void)aspace_unmap(space, rec->va,
+                           (unsigned long)rec->pages * MK_SHM_PAGE);
     }
     mk_shm_t *shm = shm_lookup(rec->id);
     rec->used = 0;
@@ -255,21 +253,32 @@ static long sys_shm_map(long id, long va, long prot, long a3, long a4,
         return -12;
     }
     unsigned int mapped = 0;
-    for (; mapped < shm->pages_count; mapped++) {
+    while (mapped < shm->pages_count) {
+        /* pmm_alloc() usually hands out consecutive pages; map contiguous
+         * runs in one call so a 3 MiB window surface triggers one TLB flush
+         * instead of one per 4 KiB page. */
+        unsigned int run = 1;
+        while (mapped + run < shm->pages_count) {
+            unsigned long prev = (unsigned long)shm->pages[mapped + run - 1];
+            unsigned long cur = (unsigned long)shm->pages[mapped + run];
+            if (cur != prev + MK_SHM_PAGE) {
+                break;
+            }
+            run++;
+        }
         int rc = aspace_map_shared(space,
                                    (unsigned long)va +
                                        (unsigned long)mapped * MK_SHM_PAGE,
                                    (unsigned long)shm->pages[mapped],
-                                   MK_SHM_PAGE, value);
+                                   (unsigned long)run * MK_SHM_PAGE, value);
         if (rc != 0) {
-            for (unsigned int j = 0; j < mapped; j++) {
-                (void)aspace_unmap(space,
-                                   (unsigned long)va +
-                                       (unsigned long)j * MK_SHM_PAGE,
-                                   MK_SHM_PAGE);
+            if (mapped > 0) {
+                (void)aspace_unmap(space, (unsigned long)va,
+                                   (unsigned long)mapped * MK_SHM_PAGE);
             }
             return rc;
         }
+        mapped += run;
     }
     rec->used = 1;
     rec->pid = pid;

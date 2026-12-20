@@ -112,6 +112,9 @@ xclient_window_t xclient_window_create(int x, int y, unsigned int width,
     if (bytes == 0 || bytes > XCLIENT_MAX_WINDOW_BYTES) {
         return 0;
     }
+    /* The window surface always reserves the maximum screen-sized surface;
+     * resize/maximize only changes the logical width/height and stride. */
+    unsigned long map_size = XCLIENT_MAX_WINDOW_BYTES;
     if (ensure_endpoint() != 0) {
         return 0;
     }
@@ -125,7 +128,6 @@ xclient_window_t xclient_window_create(int x, int y, unsigned int width,
     if (slot < 0) {
         return 0;
     }
-    unsigned long map_size = (bytes + 4095UL) & ~4095UL;
     long shm_id = mk_shm_create(map_size, MK_SHM_READ | MK_SHM_WRITE);
     if (shm_id <= 0) {
         return 0;
@@ -137,9 +139,6 @@ xclient_window_t xclient_window_create(int x, int y, unsigned int width,
         return 0;
     }
     unsigned char *fb = (unsigned char *)va;
-    for (unsigned long i = 0; i < bytes; i++) {
-        fb[i] = 0;
-    }
     long token = mk_cap_token(MK_CAP_OBJ_SHM, (unsigned int)shm_id);
     if (token <= 0) {
         (void)mk_shm_unmap(shm_id, va);
@@ -216,13 +215,18 @@ unsigned int xclient_window_height(xclient_window_t win) {
 }
 
 int xclient_window_present(xclient_window_t win) {
-    if (!find_window(win)) {
+    xclient_local_window_t *w = find_window(win);
+    if (!w) {
         return -22;
     }
     mk_msg_t msg;
     memset(&msg, 0, sizeof(msg));
     msg.label = XCLIENT_OP_PRESENT;
     msg.words[0] = win;
+    /* Tell xserver the dimensions/stride currently rendered in the shared
+     * surface; it scales the previous surface until we redraw after RESIZE. */
+    msg.words[1] = w->width;
+    msg.words[2] = w->height;
     long rc = xclient_call(&msg);
     return rc < 0 ? (int)rc : (int)msg.code;
 }
@@ -270,8 +274,50 @@ int xclient_window_set_title(xclient_window_t win, const char *title) {
     return rc < 0 ? (int)rc : (int)msg.code;
 }
 
+static int xclient_window_op(xclient_window_t win, unsigned long op) {
+    if (!find_window(win)) {
+        return -22;
+    }
+    mk_msg_t msg;
+    memset(&msg, 0, sizeof(msg));
+    msg.label = op;
+    msg.words[0] = win;
+    long rc = xclient_call(&msg);
+    return rc < 0 ? (int)rc : (int)msg.code;
+}
+
+int xclient_window_resize(xclient_window_t win, unsigned int width,
+                          unsigned int height) {
+    if (!find_window(win) || width == 0 || height == 0 ||
+        (unsigned long)width * (unsigned long)height * 4UL >
+            XCLIENT_MAX_WINDOW_BYTES) {
+        return -22;
+    }
+    mk_msg_t msg;
+    memset(&msg, 0, sizeof(msg));
+    msg.label = XCLIENT_OP_RESIZE;
+    msg.words[0] = win;
+    msg.words[1] = width;
+    msg.words[2] = height;
+    long rc = xclient_call(&msg);
+    return rc < 0 ? (int)rc : (int)msg.code;
+}
+
+int xclient_window_minimize(xclient_window_t win) {
+    return xclient_window_op(win, XCLIENT_OP_MINIMIZE);
+}
+
+int xclient_window_maximize(xclient_window_t win) {
+    return xclient_window_op(win, XCLIENT_OP_MAXIMIZE);
+}
+
+int xclient_window_restore(xclient_window_t win) {
+    return xclient_window_op(win, XCLIENT_OP_RESTORE);
+}
+
 int xclient_poll_event(xclient_window_t win, xclient_event_t *event) {
-    if (!event || !find_window(win)) {
+    xclient_local_window_t *lw = find_window(win);
+    if (!event || !lw) {
         return -22;
     }
     mk_msg_t msg;
@@ -299,6 +345,23 @@ int xclient_poll_event(xclient_window_t win, xclient_event_t *event) {
         event->y = (int)(long)msg.words[2];
         event->button = (unsigned int)msg.words[3];
         event->wheel = (int)(long)msg.words[4];
+    } else if (event->type == XCLIENT_EVENT_RESIZE ||
+               event->type == XCLIENT_EVENT_MAXIMIZE ||
+               event->type == XCLIENT_EVENT_RESTORE ||
+               event->type == XCLIENT_EVENT_MINIMIZE) {
+        event->width = (unsigned int)msg.words[1];
+        event->height = (unsigned int)msg.words[2];
+        event->old_width = (unsigned int)msg.words[3];
+        event->old_height = (unsigned int)msg.words[4];
+        if ((event->type == XCLIENT_EVENT_RESIZE ||
+             event->type == XCLIENT_EVENT_MAXIMIZE ||
+             event->type == XCLIENT_EVENT_RESTORE) &&
+            event->width > 0 && event->height > 0 &&
+            (unsigned long)event->width * (unsigned long)event->height * 4UL <=
+                XCLIENT_MAX_WINDOW_BYTES) {
+            lw->width = event->width;
+            lw->height = event->height;
+        }
     } else {
         event->keycode = (unsigned int)msg.words[1];
         event->pressed = (unsigned int)msg.words[2];

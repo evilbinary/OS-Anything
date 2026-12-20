@@ -15,9 +15,11 @@
 #define OA_XCLIENT_H
 
 #define XCLIENT_MAX_CLIENT_WINDOWS 2
-#define XCLIENT_MAX_WINDOW_BYTES (256UL * 1024UL)
-#define XCLIENT_WINDOW_SHM_VA 0x48780000UL
-#define XCLIENT_WINDOW_SHM_STRIDE 0x40000UL
+/* Each window surface reserves a full 1024x768x4 maximum-size buffer so the
+ * window manager can resize/maximize it without reallocating shared memory. */
+#define XCLIENT_MAX_WINDOW_BYTES (3UL * 1024UL * 1024UL)
+#define XCLIENT_WINDOW_SHM_VA 0x48800000UL
+#define XCLIENT_WINDOW_SHM_STRIDE 0x300000UL
 
 /* IPC opcodes (kept in a shared header so xserver and xclient agree). */
 #define XCLIENT_OP_CREATE 1
@@ -27,6 +29,10 @@
 #define XCLIENT_OP_SHOW 5
 #define XCLIENT_OP_TITLE 6
 #define XCLIENT_OP_GET_EVENT 7
+#define XCLIENT_OP_RESIZE 8
+#define XCLIENT_OP_MINIMIZE 9
+#define XCLIENT_OP_MAXIMIZE 10
+#define XCLIENT_OP_RESTORE 11
 
 /* Event types. */
 #define XCLIENT_EVENT_NONE 0U
@@ -39,6 +45,10 @@
 #define XCLIENT_EVENT_FOCUS_IN 7U
 #define XCLIENT_EVENT_FOCUS_OUT 8U
 #define XCLIENT_EVENT_CLOSE 9U
+#define XCLIENT_EVENT_RESIZE 10U
+#define XCLIENT_EVENT_MAXIMIZE 11U
+#define XCLIENT_EVENT_RESTORE 12U
+#define XCLIENT_EVENT_MINIMIZE 13U
 
 #define XCLIENT_BUTTON_LEFT 1U
 #define XCLIENT_BUTTON_RIGHT 2U
@@ -57,6 +67,11 @@ typedef struct xclient_event {
     unsigned int pressed;
     unsigned int mods;
     unsigned int ch;
+    /* Geometry payload for RESIZE / MAXIMIZE / RESTORE / MINIMIZE events. */
+    unsigned int width;
+    unsigned int height;
+    unsigned int old_width;
+    unsigned int old_height;
 } xclient_event_t;
 
 int xclient_connect(void);
@@ -73,6 +88,14 @@ int xclient_window_present(xclient_window_t win);
 int xclient_window_move(xclient_window_t win, int x, int y);
 int xclient_window_show(xclient_window_t win, int show);
 int xclient_window_set_title(xclient_window_t win, const char *title);
+/* Request a window-manager resize (clamped to screen limits); the final
+ * dimensions arrive through XCLIENT_EVENT_RESIZE and update the local
+ * xclient_window_width()/height() accessors. */
+int xclient_window_resize(xclient_window_t win, unsigned int width,
+                          unsigned int height);
+int xclient_window_minimize(xclient_window_t win);
+int xclient_window_maximize(xclient_window_t win);
+int xclient_window_restore(xclient_window_t win);
 
 /* Returns 1 when an event was returned, 0 when the queue is empty, <0 on
  * invalid window/IPC error. */

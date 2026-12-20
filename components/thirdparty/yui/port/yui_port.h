@@ -41,6 +41,11 @@ typedef struct oa_yui_input_event {
     unsigned int pressed;
     unsigned int mods;
     unsigned int ch;
+    /* Keep this tail layout identical to xclient_event_t (xclient ABI). */
+    unsigned int width;
+    unsigned int height;
+    unsigned int old_width;
+    unsigned int old_height;
 } oa_yui_input_event_t;
 
 /* Initialize YUI, parse JSON UI description, lay out against the memory

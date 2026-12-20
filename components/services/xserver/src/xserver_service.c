@@ -27,9 +27,15 @@
 #define XSERVER_MAX_WINDOWS 4
 #define XSERVER_TITLE_H 18
 #define XSERVER_BORDER 1
-#define XSERVER_WINDOW_SLOT_VA 0x48700000UL
-#define XSERVER_WINDOW_SLOT_SIZE 0x40000UL
-#define XSERVER_EVENT_QUEUE 16
+#define XSERVER_BUTTON_SIZE 10
+#define XSERVER_BUTTON_GAP 2
+#define XSERVER_BUTTON_MARGIN 4
+#define XSERVER_MIN_WINDOW_W 64
+#define XSERVER_MIN_WINDOW_H 64
+#define XSERVER_RESIZE_CORNER 16
+#define XSERVER_WINDOW_SLOT_VA 0x48800000UL
+#define XSERVER_WINDOW_SLOT_SIZE 0x300000UL
+#define XSERVER_EVENT_QUEUE 32
 
 typedef struct {
     unsigned int used;
@@ -39,6 +45,16 @@ typedef struct {
     int y;
     unsigned int width;
     unsigned int height;
+    /* Client surface dimensions currently valid in the shared framebuffer;
+     * differs from width/height while a resize is being acknowledged. */
+    unsigned int surf_w;
+    unsigned int surf_h;
+    unsigned int maximized;
+    unsigned int minimized;
+    int restore_x;
+    int restore_y;
+    unsigned int restore_w;
+    unsigned int restore_h;
     unsigned int z;
     unsigned int shm_id;
     unsigned long shm_va;
@@ -57,6 +73,11 @@ static unsigned int g_focus_id;
 static unsigned int g_drag_id;
 static int g_drag_dx;
 static int g_drag_dy;
+static unsigned int g_resize_id;
+static int g_resize_start_mouse_x;
+static int g_resize_start_mouse_y;
+static unsigned int g_resize_start_w;
+static unsigned int g_resize_start_h;
 static unsigned int g_press_id;
 static int g_mouse_x;
 static int g_mouse_y;
@@ -148,6 +169,45 @@ static void window_bounds(const xserver_window_t *w, int x, int y,
     *y1 = y + fh + 4;
 }
 
+enum {
+    XSERVER_BTN_NONE = 0,
+    XSERVER_BTN_MIN = 1,
+    XSERVER_BTN_MAX = 2,
+    XSERVER_BTN_CLOSE = 3,
+};
+
+static void window_button_layout(const xserver_window_t *w, int *min_x,
+                                 int *max_x, int *close_x, int *by) {
+    int title_x = w->x + XSERVER_BORDER;
+    int title_w = (int)w->width;
+    int right = title_x + title_w;
+    int cx = right - XSERVER_BUTTON_MARGIN - XSERVER_BUTTON_SIZE;
+    int y = w->y + XSERVER_BORDER +
+            (XSERVER_TITLE_H - XSERVER_BUTTON_SIZE) / 2;
+    *close_x = cx;
+    *max_x = cx - (XSERVER_BUTTON_SIZE + XSERVER_BUTTON_GAP);
+    *min_x = *max_x - (XSERVER_BUTTON_SIZE + XSERVER_BUTTON_GAP);
+    *by = y;
+}
+
+static int window_button_at(const xserver_window_t *w, int mx, int my) {
+    int min_x, max_x, close_x, by;
+    window_button_layout(w, &min_x, &max_x, &close_x, &by);
+    if (my < by || my >= by + XSERVER_BUTTON_SIZE) {
+        return XSERVER_BTN_NONE;
+    }
+    if (mx >= close_x && mx < close_x + XSERVER_BUTTON_SIZE) {
+        return XSERVER_BTN_CLOSE;
+    }
+    if (mx >= max_x && mx < max_x + XSERVER_BUTTON_SIZE) {
+        return XSERVER_BTN_MAX;
+    }
+    if (mx >= min_x && mx < min_x + XSERVER_BUTTON_SIZE) {
+        return XSERVER_BTN_MIN;
+    }
+    return XSERVER_BTN_NONE;
+}
+
 static xserver_window_t *window_at(int x, int y) {
     xserver_window_t *best = 0;
     for (int i = 0; i < XSERVER_MAX_WINDOWS; i++) {
@@ -189,6 +249,51 @@ static void window_push_event(xserver_window_t *w, const xclient_event_t *ev) {
     w->ev_head = next;
 }
 
+static int event_is_geometry(unsigned int type) {
+    return type == XCLIENT_EVENT_RESIZE ||
+           type == XCLIENT_EVENT_MAXIMIZE ||
+           type == XCLIENT_EVENT_RESTORE ||
+           type == XCLIENT_EVENT_MINIMIZE;
+}
+
+static void window_push_resize_event(xserver_window_t *w, unsigned int old_w,
+                                     unsigned int old_h) {
+    /* Coalesce back-to-back RESIZE events while the user drags the corner:
+     * the client only needs the latest dimensions, otherwise a fast drag
+     * floods the queue and delayed presents spill into the next window drag. */
+    if (w->ev_head != w->ev_tail) {
+        unsigned int prev =
+            (w->ev_head + XSERVER_EVENT_QUEUE - 1) % XSERVER_EVENT_QUEUE;
+        xclient_event_t *last = &w->events[prev];
+        if (last->type == XCLIENT_EVENT_RESIZE) {
+            last->width = w->width;
+            last->height = w->height;
+            last->window_id = w->id;
+            return;
+        }
+    }
+    xclient_event_t ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = XCLIENT_EVENT_RESIZE;
+    ev.width = w->width;
+    ev.height = w->height;
+    ev.old_width = old_w;
+    ev.old_height = old_h;
+    window_push_event(w, &ev);
+}
+
+static void window_push_state_event(xserver_window_t *w, unsigned int type,
+                                    unsigned int old_w, unsigned int old_h) {
+    xclient_event_t ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = type;
+    ev.width = w->width;
+    ev.height = w->height;
+    ev.old_width = old_w;
+    ev.old_height = old_h;
+    window_push_event(w, &ev);
+}
+
 static void window_focus(xserver_window_t *w) {
     unsigned int new_id = w ? w->id : 0;
     if (g_focus_id == new_id) {
@@ -213,6 +318,211 @@ static void window_focus(xserver_window_t *w) {
         window_raise(w);
     }
     g_dirty = 1;
+}
+
+static void window_clamp_size(const xserver_window_t *w, int nw, int nh,
+                              int min_w, int min_h, int *out_w, int *out_h) {
+    if (nw < 1) {
+        nw = 1;
+    }
+    if (nh < 1) {
+        nh = 1;
+    }
+    if (min_w < 1) {
+        min_w = 1;
+    }
+    if (min_h < 1) {
+        min_h = 1;
+    }
+    if (g_display_ready) {
+        int max_w = (int)g_display_w - 2 * XSERVER_BORDER - w->x;
+        int max_h = (int)g_display_h - XSERVER_TITLE_H -
+                    2 * XSERVER_BORDER - w->y;
+        if (max_w < 1) {
+            max_w = 1;
+        }
+        if (max_h < 1) {
+            max_h = 1;
+        }
+        if (min_w > max_w) {
+            min_w = max_w;
+        }
+        if (min_h > max_h) {
+            min_h = max_h;
+        }
+        if (nw < min_w) {
+            nw = min_w;
+        }
+        if (nh < min_h) {
+            nh = min_h;
+        }
+        if (nw > max_w) {
+            nw = max_w;
+        }
+        if (nh > max_h) {
+            nh = max_h;
+        }
+    } else {
+        if (nw < min_w) {
+            nw = min_w;
+        }
+        if (nh < min_h) {
+            nh = min_h;
+        }
+    }
+    unsigned long long max_pixels =
+        (unsigned long long)(XCLIENT_MAX_WINDOW_BYTES / 4UL);
+    if ((unsigned long long)nw * (unsigned long long)nh > max_pixels) {
+        nh = (int)(max_pixels / (unsigned long long)nw);
+        if (nh < 1) {
+            nh = 1;
+            nw = (int)max_pixels;
+        }
+    }
+    *out_w = nw;
+    *out_h = nh;
+}
+
+static int window_resize_now(xserver_window_t *w, int nw, int nh,
+                             int min_w, int min_h) {
+    int cw = 1;
+    int ch = 1;
+    window_clamp_size(w, nw, nh, min_w, min_h, &cw, &ch);
+    if ((unsigned int)cw == w->width && (unsigned int)ch == w->height) {
+        return 0;
+    }
+    unsigned int old_w = w->width;
+    unsigned int old_h = w->height;
+    w->width = (unsigned int)cw;
+    w->height = (unsigned int)ch;
+    w->maximized = 0;
+    window_push_resize_event(w, old_w, old_h);
+    return 1;
+}
+
+static void window_minimize(xserver_window_t *w) {
+    if (!w) {
+        return;
+    }
+    w->minimized = 1;
+    w->visible = 0;
+    if (g_drag_id == w->id) {
+        g_drag_id = 0;
+    }
+    if (g_resize_id == w->id) {
+        g_resize_id = 0;
+    }
+    if (g_press_id == w->id) {
+        g_press_id = 0;
+    }
+    if (g_focus_id == w->id) {
+        window_focus(0);
+    }
+    window_push_state_event(w, XCLIENT_EVENT_MINIMIZE, w->width, w->height);
+    g_dirty = 1;
+}
+
+static void window_toggle_maximize(xserver_window_t *w) {
+    if (!w || !g_display_ready) {
+        return;
+    }
+    unsigned int old_w = w->width;
+    unsigned int old_h = w->height;
+    if (w->maximized) {
+        w->maximized = 0;
+        w->x = w->restore_x;
+        w->y = w->restore_y;
+        w->width = w->restore_w;
+        w->height = w->restore_h;
+        if (w->x < 0) {
+            w->x = 0;
+        }
+        if (w->y < 0) {
+            w->y = 0;
+        }
+        if (w->width < 1) {
+            w->width = 1;
+        }
+        if (w->height < 1) {
+            w->height = 1;
+        }
+        if (w->width != old_w || w->height != old_h) {
+            window_push_resize_event(w, old_w, old_h);
+        }
+        window_push_state_event(w, XCLIENT_EVENT_RESTORE, old_w, old_h);
+    } else {
+        w->restore_x = w->x;
+        w->restore_y = w->y;
+        w->restore_w = w->width;
+        w->restore_h = w->height;
+        w->maximized = 1;
+        w->minimized = 0;
+        w->visible = 1;
+        w->x = 0;
+        w->y = 0;
+        int nw = (int)g_display_w - 2 * XSERVER_BORDER;
+        int nh = (int)g_display_h - XSERVER_TITLE_H - 2 * XSERVER_BORDER;
+        if (nw < 1) {
+            nw = 1;
+        }
+        if (nh < 1) {
+            nh = 1;
+        }
+        w->width = (unsigned int)nw;
+        w->height = (unsigned int)nh;
+        if (w->width != old_w || w->height != old_h) {
+            window_push_resize_event(w, old_w, old_h);
+        }
+        window_push_state_event(w, XCLIENT_EVENT_MAXIMIZE, old_w, old_h);
+    }
+    if (!w->visible) {
+        w->visible = 1;
+        w->minimized = 0;
+    }
+    window_raise(w);
+    g_dirty = 1;
+}
+
+static void window_restore(xserver_window_t *w) {
+    if (!w) {
+        return;
+    }
+    if (w->minimized) {
+        w->minimized = 0;
+        w->visible = 1;
+        window_raise(w);
+        window_focus(w);
+        window_push_state_event(w, XCLIENT_EVENT_RESTORE, w->width, w->height);
+        g_dirty = 1;
+        return;
+    }
+    if (w->maximized) {
+        unsigned int old_w = w->width;
+        unsigned int old_h = w->height;
+        w->maximized = 0;
+        w->x = w->restore_x;
+        w->y = w->restore_y;
+        w->width = w->restore_w;
+        w->height = w->restore_h;
+        if (w->x < 0) {
+            w->x = 0;
+        }
+        if (w->y < 0) {
+            w->y = 0;
+        }
+        if (w->width < 1) {
+            w->width = 1;
+        }
+        if (w->height < 1) {
+            w->height = 1;
+        }
+        if (w->width != old_w || w->height != old_h) {
+            window_push_resize_event(w, old_w, old_h);
+        }
+        window_push_state_event(w, XCLIENT_EVENT_RESTORE, old_w, old_h);
+        window_raise(w);
+        g_dirty = 1;
+    }
 }
 
 static void display_setup(void) {
@@ -297,13 +607,22 @@ static void blit_window(xserver_window_t *w, int dx, int dy) {
     if (!g_display_ready || !w->fb) {
         return;
     }
-    if (w->width == 0 || w->height == 0) {
+    int dw = (int)w->width;
+    int dh = (int)w->height;
+    int sw = (int)(w->surf_w ? w->surf_w : w->width);
+    int sh = (int)(w->surf_h ? w->surf_h : w->height);
+    if (dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0) {
         return;
+    }
+    if ((unsigned long)sw * (unsigned long)sh * 4UL >
+        XCLIENT_MAX_WINDOW_BYTES) {
+        sw = dw;
+        sh = dh;
     }
     int x0 = 0;
     int y0 = 0;
-    int x1 = (int)w->width;
-    int y1 = (int)w->height;
+    int x1 = dw;
+    int y1 = dh;
     if (dx < g_clip_x0) {
         x0 = g_clip_x0 - dx;
     }
@@ -322,17 +641,39 @@ static void blit_window(xserver_window_t *w, int dx, int dy) {
         return;
     }
     for (int y = y0; y < y1; y++) {
+        int sy = (int)(((unsigned long long)y * (unsigned long long)sh) /
+                       (unsigned long long)dh);
+        if (sy < 0) sy = 0;
+        if (sy >= sh) sy = sh - 1;
         const unsigned int *src =
-            (const unsigned int *)(w->fb + (unsigned long)y * w->width * 4UL);
+            (const unsigned int *)(w->fb +
+                (unsigned long)sy * (unsigned long)sw * 4UL);
         unsigned int *dst =
-            g_display_fb + (unsigned long)(dy + y) * (g_display_pitch / 4UL) +
+            g_display_fb +
+            (unsigned long)(dy + y) * (g_display_pitch / 4UL) +
             (unsigned long)dx;
-        for (int x = x0; x < x1; x++) {
-            dst[x] = src[x];
+        if (sw == dw && sh == dh) {
+            for (int x = x0; x < x1; x++) {
+                dst[x] = src[x];
+            }
+        } else {
+            unsigned long long num =
+                (unsigned long long)x0 * (unsigned long long)sw;
+            int sx = (int)(num / (unsigned long long)dw);
+            unsigned long long acc = num % (unsigned long long)dw;
+            for (int x = x0; x < x1; x++) {
+                if (sx < 0) sx = 0;
+                if (sx >= sw) sx = sw - 1;
+                dst[x] = src[sx];
+                acc += (unsigned long long)sw;
+                while (acc >= (unsigned long long)dw) {
+                    acc -= (unsigned long long)dw;
+                    sx++;
+                }
+            }
         }
     }
 }
-
 static void cursor_flush_rect(int x, int y, int w, int h) {
     if (!g_display_ready || g_display_dev < 0) {
         return;
@@ -469,12 +810,37 @@ static void draw_window(xserver_window_t *w, int focused) {
                   (int)w->width, 1, c);
     }
     draw_text(fx + 6, fy + 5, w->title, text_color);
-    /* close button glyph */
-    int bx = fx + fw - 16;
-    int by = fy + 5;
-    fill_rect(bx, by, 8, 8, focused ? 0xffb84a4aU : 0xff4a5568U);
-    fill_rect(bx + 2, by + 3, 4, 1, 0xffffffffU);
-    fill_rect(bx + 3, by + 2, 1, 4, 0xffffffffU);
+
+    int min_x, max_x, close_x, by;
+    window_button_layout(w, &min_x, &max_x, &close_x, &by);
+    int bs = XSERVER_BUTTON_SIZE;
+    unsigned int glyph = 0xffffffffU;
+    /* minimize */
+    fill_rect(min_x, by, bs, bs, focused ? 0xffb08a2eU : 0xff4a5568U);
+    fill_rect(min_x + 2, by + 5, 6, 2, glyph);
+    /* maximize / restore */
+    fill_rect(max_x, by, bs, bs, focused ? 0xff2f855aU : 0xff4a5568U);
+    if (!w->maximized) {
+        fill_rect(max_x + 2, by + 2, 6, 1, glyph);
+        fill_rect(max_x + 2, by + 7, 6, 1, glyph);
+        fill_rect(max_x + 2, by + 2, 1, 6, glyph);
+        fill_rect(max_x + 7, by + 2, 1, 6, glyph);
+    } else {
+        fill_rect(max_x + 1, by + 2, 5, 1, glyph);
+        fill_rect(max_x + 1, by + 2, 1, 5, glyph);
+        fill_rect(max_x + 5, by + 2, 1, 4, glyph);
+        fill_rect(max_x + 1, by + 6, 5, 1, glyph);
+        fill_rect(max_x + 4, by + 4, 5, 1, glyph);
+        fill_rect(max_x + 4, by + 4, 1, 5, glyph);
+        fill_rect(max_x + 8, by + 4, 1, 5, glyph);
+        fill_rect(max_x + 4, by + 8, 5, 1, glyph);
+    }
+    /* close */
+    fill_rect(close_x, by, bs, bs, focused ? 0xffb84a4aU : 0xff4a5568U);
+    for (int i = 0; i < 6; i++) {
+        fill_rect(close_x + 2 + i, by + 2 + i, 1, 1, glyph);
+        fill_rect(close_x + 7 - i, by + 2 + i, 1, 1, glyph);
+    }
     blit_window(w, fx + XSERVER_BORDER,
                 fy + XSERVER_TITLE_H + XSERVER_BORDER);
 }
@@ -609,6 +975,16 @@ static void drag_update_window(const xserver_window_t *w, int x, int y) {
                   &g_drag_new_x1, &g_drag_new_y1);
 }
 
+static void log_present_checksum(unsigned int present_id) {
+    unsigned int sum = screen_checksum();
+    char line[128];
+    oa_snprintf(line, sizeof(line),
+                "[xserver] present id=%d checksum=%x\n",
+                (int)present_id, (unsigned int)sum);
+    oa_puts(line);
+    g_present_count++;
+}
+
 static void render_frame(int present, unsigned int present_id) {
     if (!g_display_ready) {
         return;
@@ -625,14 +1001,55 @@ static void render_frame(int present, unsigned int present_id) {
         (void)display_flush(g_display_dev);
     }
     if (present) {
-        unsigned int sum = screen_checksum();
-        char line[128];
-        oa_snprintf(line, sizeof(line),
-                    "[xserver] present id=%d checksum=%x\n",
-                    (int)present_id, (unsigned int)sum);
-        oa_puts(line);
-        g_present_count++;
+        log_present_checksum(present_id);
     }
+}
+
+/* Client surface update (PRESENT): if the scene is otherwise clean, refresh
+ * only this window's region instead of clearing/recompositing the whole
+ * screen.  This keeps delayed client presents from flashing during a move
+ * or resize drag. */
+static void render_window_present(xserver_window_t *w) {
+    if (!g_display_ready || !w) {
+        return;
+    }
+    if (!w->visible) {
+        log_present_checksum(w->id);
+        return;
+    }
+    int old_cx = g_cursor_drawn_x;
+    int old_cy = g_cursor_drawn_y;
+    int had_old = g_cursor_backing_valid;
+    cursor_restore();
+    int x0, y0, x1, y1;
+    window_bounds(w, w->x, w->y, &x0, &y0, &x1, &y1);
+    int topmost = 1;
+    for (int i = 0; i < XSERVER_MAX_WINDOWS; i++) {
+        xserver_window_t *o = &g_windows[i];
+        if (!o->used || !o->visible || o == w) {
+            continue;
+        }
+        if (o->z > w->z) {
+            topmost = 0;
+            break;
+        }
+    }
+    if (topmost) {
+        /* Direct overlay never clears the window interior: no flicker on the
+         * single-buffered framebuffer. */
+        draw_window_overlay(w);
+    } else {
+        composite_region(x0, y0, x1, y1);
+    }
+    clip_full();
+    g_cursor_backing_valid = 0;
+    draw_cursor();
+    cursor_flush_rect(x0, y0, x1 - x0, y1 - y0);
+    if (had_old) {
+        cursor_flush_rect(old_cx, old_cy, 16, 16);
+    }
+    cursor_flush_rect(g_cursor_drawn_x, g_cursor_drawn_y, 16, 16);
+    log_present_checksum(w->id);
 }
 
 static void handle_create(mk_msg_t *msg) {
@@ -682,6 +1099,8 @@ static void handle_create(mk_msg_t *msg) {
     }
     w->width = width;
     w->height = height;
+    w->surf_w = width;
+    w->surf_h = height;
     w->z = ++g_z_counter;
     w->shm_id = object;
     w->shm_va = va;
@@ -733,6 +1152,9 @@ static void handle_destroy(mk_msg_t *msg) {
     if (g_drag_id == id) {
         g_drag_id = 0;
     }
+    if (g_resize_id == id) {
+        g_resize_id = 0;
+    }
     if (g_press_id == id) {
         g_press_id = 0;
     }
@@ -756,8 +1178,21 @@ static void handle_message(mk_msg_t *msg) {
                 msg->code = -22;
                 break;
             }
-            render_frame(1, w->id);
-            g_dirty = 0;
+            unsigned int sw = (unsigned int)msg->words[1];
+            unsigned int sh = (unsigned int)msg->words[2];
+            if (sw > 0 && sh > 0 &&
+                (unsigned long)sw * (unsigned long)sh * 4UL <=
+                    XCLIENT_MAX_WINDOW_BYTES) {
+                w->surf_w = sw;
+                w->surf_h = sh;
+            }
+            if (g_dirty) {
+                render_frame(1, w->id);
+                g_dirty = 0;
+                drag_reset();
+            } else {
+                render_window_present(w);
+            }
             msg->code = 0;
             break;
         }
@@ -780,9 +1215,56 @@ static void handle_message(mk_msg_t *msg) {
             }
             w->visible = msg->words[1] ? 1U : 0U;
             if (w->visible) {
+                w->minimized = 0;
                 window_raise(w);
             }
             g_dirty = 1;
+            break;
+        }
+        case XCLIENT_OP_RESIZE: {
+            xserver_window_t *w = window_by_id((unsigned int)msg->words[0]);
+            if (!w) {
+                msg->code = -22;
+                break;
+            }
+            int nw = (int)(long)msg->words[1];
+            int nh = (int)(long)msg->words[2];
+            if (nw <= 0 || nh <= 0) {
+                msg->code = -22;
+                break;
+            }
+            window_focus(w);
+            if (window_resize_now(w, nw, nh, 1, 1)) {
+                g_dirty = 1;
+            }
+            break;
+        }
+        case XCLIENT_OP_MINIMIZE: {
+            xserver_window_t *w = window_by_id((unsigned int)msg->words[0]);
+            if (!w) {
+                msg->code = -22;
+                break;
+            }
+            window_minimize(w);
+            break;
+        }
+        case XCLIENT_OP_MAXIMIZE: {
+            xserver_window_t *w = window_by_id((unsigned int)msg->words[0]);
+            if (!w) {
+                msg->code = -22;
+                break;
+            }
+            window_focus(w);
+            window_toggle_maximize(w);
+            break;
+        }
+        case XCLIENT_OP_RESTORE: {
+            xserver_window_t *w = window_by_id((unsigned int)msg->words[0]);
+            if (!w) {
+                msg->code = -22;
+                break;
+            }
+            window_restore(w);
             break;
         }
         case XCLIENT_OP_TITLE: {
@@ -829,6 +1311,11 @@ static void handle_message(mk_msg_t *msg) {
                 msg->words[2] = (unsigned long)(long)ev.y;
                 msg->words[3] = ev.button;
                 msg->words[4] = (unsigned long)(long)ev.wheel;
+            } else if (event_is_geometry(ev.type)) {
+                msg->words[1] = ev.width;
+                msg->words[2] = ev.height;
+                msg->words[3] = ev.old_width;
+                msg->words[4] = ev.old_height;
             } else {
                 msg->words[1] = ev.keycode;
                 msg->words[2] = ev.pressed;
@@ -905,10 +1392,43 @@ static void handle_input(const oa_input_event_t *ev) {
         xserver_window_t *w = window_at(g_mouse_x, g_mouse_y);
         if (w) {
             window_focus(w);
-            if (g_mouse_y < w->y + XSERVER_BORDER + XSERVER_TITLE_H) {
+            int button = window_button_at(w, g_mouse_x, g_mouse_y);
+            int in_title =
+                g_mouse_y < w->y + XSERVER_BORDER + XSERVER_TITLE_H;
+            int fw = (int)w->width + 2 * XSERVER_BORDER;
+            int fh = (int)w->height + XSERVER_TITLE_H +
+                     2 * XSERVER_BORDER;
+            int in_corner =
+                g_mouse_x >= w->x + fw - XSERVER_RESIZE_CORNER &&
+                g_mouse_y >= w->y + fh - XSERVER_RESIZE_CORNER;
+            if (button == XSERVER_BTN_CLOSE) {
+                xclient_event_t cev;
+                memset(&cev, 0, sizeof(cev));
+                cev.type = XCLIENT_EVENT_CLOSE;
+                window_push_event(w, &cev);
+            } else if (button == XSERVER_BTN_MAX) {
+                window_toggle_maximize(w);
+            } else if (button == XSERVER_BTN_MIN) {
+                window_minimize(w);
+            }
+            if (button != XSERVER_BTN_NONE) {
+                g_drag_id = 0;
+                g_resize_id = 0;
+                g_press_id = 0;
+            } else if (!in_title && in_corner) {
+                g_resize_id = w->id;
+                g_resize_start_mouse_x = g_mouse_x;
+                g_resize_start_mouse_y = g_mouse_y;
+                g_resize_start_w = w->width;
+                g_resize_start_h = w->height;
+                g_drag_id = 0;
+                g_press_id = 0;
+            } else if (in_title) {
                 g_drag_id = w->id;
                 g_drag_dx = g_mouse_x - w->x;
                 g_drag_dy = g_mouse_y - w->y;
+                g_resize_id = 0;
+                g_press_id = 0;
             } else {
                 g_press_id = w->id;
                 int cx = g_mouse_x - w->x - XSERVER_BORDER;
@@ -922,6 +1442,33 @@ static void handle_input(const oa_input_event_t *ev) {
             }
         } else {
             window_focus(0);
+        }
+    } else if (new_left && old_left && g_resize_id) {
+        xserver_window_t *w = window_by_id(g_resize_id);
+        if (!w) {
+            g_resize_id = 0;
+        } else {
+            int dx = g_mouse_x - g_resize_start_mouse_x;
+            int dy = g_mouse_y - g_resize_start_mouse_y;
+            int nw = (int)g_resize_start_w + dx;
+            int nh = (int)g_resize_start_h + dy;
+            int cw = 1;
+            int ch = 1;
+            window_clamp_size(w, nw, nh, XSERVER_MIN_WINDOW_W,
+                              XSERVER_MIN_WINDOW_H, &cw, &ch);
+            if (cw != (int)w->width || ch != (int)w->height) {
+                if (!g_drag_dirty) {
+                    drag_begin_window(w, w->x, w->y);
+                    g_drag_dirty = 1;
+                }
+                unsigned int old_w = w->width;
+                unsigned int old_h = w->height;
+                w->width = (unsigned int)cw;
+                w->height = (unsigned int)ch;
+                w->maximized = 0;
+                drag_update_window(w, w->x, w->y);
+                window_push_resize_event(w, old_w, old_h);
+            }
         }
     } else if (new_left && old_left && g_drag_id) {
         xserver_window_t *w = window_by_id(g_drag_id);
@@ -951,7 +1498,9 @@ static void handle_input(const oa_input_event_t *ev) {
             }
         }
     } else if (!new_left && old_left) {
-        if (g_drag_id) {
+        if (g_resize_id) {
+            g_resize_id = 0;
+        } else if (g_drag_id) {
             g_drag_id = 0;
         } else if (g_press_id) {
             xserver_window_t *w = window_by_id(g_press_id);
@@ -1044,6 +1593,11 @@ void xserver_service_poll(void) {
         xserver_window_t *dw = window_by_id(g_drag_window_id);
         cursor_restore();
         if (dw) {
+            /* Draw the new window position first so the window body is
+             * continuously present, then restore only the old strips not
+             * covered by it.  Doing the hole composite first briefly leaves
+             * the window missing its edge/content on the single-buffered
+             * framebuffer. */
             draw_window_overlay(dw);
             int fw = (int)dw->width + 2 * XSERVER_BORDER;
             int fh = (int)dw->height + XSERVER_TITLE_H +

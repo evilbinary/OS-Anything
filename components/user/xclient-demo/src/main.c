@@ -143,7 +143,9 @@ static void demo_render(void) {
     unsigned int accent = g_focused ? 0xff4a7bd0U : 0xff4a5568U;
     demo_fill(0, 0, (int)g_fb_w, 4, accent);
     demo_text(12, 12, "XCLIENT DEMO", 0xfff3f7ffU, 2);
-    demo_text(12, 34, "240X150 SHARED FB", 0xff9fb0cdU, 1);
+    char dimline[32];
+    oa_snprintf(dimline, sizeof(dimline), "%uX%u SHARED FB", g_fb_w, g_fb_h);
+    demo_text(12, 34, dimline, 0xff9fb0cdU, 1);
 
     demo_fill(12, 48, (int)g_fb_w - 24, 66, 0xff142238U);
     demo_fill(12, 48, (int)g_fb_w - 24, 1, accent);
@@ -225,6 +227,7 @@ int main(void) {
     for (;;) {
         xclient_event_t ev;
         int dirty = 0;
+        int close_requested = 0;
         int rc;
         while ((rc = xclient_poll_event(win, &ev)) > 0) {
             if (ev.type == XCLIENT_EVENT_MOUSE_DOWN) {
@@ -250,7 +253,33 @@ int main(void) {
                     g_focused = 0;
                     dirty = 1;
                 }
+            } else if (ev.type == XCLIENT_EVENT_RESIZE) {
+                g_fb_w = xclient_window_width(win);
+                g_fb_h = xclient_window_height(win);
+                char msg[64];
+                oa_snprintf(msg, sizeof(msg),
+                            "[xclient-demo] resize %ux%u\n",
+                            g_fb_w, g_fb_h);
+                demo_log(msg);
+                dirty = 1;
+            } else if (ev.type == XCLIENT_EVENT_MAXIMIZE) {
+                demo_log("[xclient-demo] maximize\n");
+                dirty = 1;
+            } else if (ev.type == XCLIENT_EVENT_RESTORE) {
+                demo_log("[xclient-demo] restore\n");
+                dirty = 1;
+            } else if (ev.type == XCLIENT_EVENT_MINIMIZE) {
+                demo_log("[xclient-demo] minimize\n");
+            } else if (ev.type == XCLIENT_EVENT_CLOSE) {
+                demo_log("[xclient-demo] close\n");
+                close_requested = 1;
+                break;
             }
+        }
+        if (close_requested) {
+            (void)xclient_window_destroy(win);
+            demo_log("[xclient-demo] closed\n");
+            break;
         }
         if (rc < 0) {
             demo_log("[xclient-demo] event error\n");
