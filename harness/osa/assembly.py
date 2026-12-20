@@ -299,11 +299,30 @@ def _normalize_declared(system: dict) -> dict:
         raw_grants = defaults_in.get("app_grants")
         if not isinstance(raw_grants, list):
             raise AssemblyError("assembly.defaults.app_grants must be a list")
-        grants: list[int] = []
+        grants: list[object] = []
         for value in raw_grants:
-            if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            if isinstance(value, bool):
                 raise AssemblyError(
-                    "assembly.defaults.app_grants entries must be positive integers"
+                    "assembly.defaults.app_grants entries must be positive "
+                    "integers or endpoint names"
+                )
+            if isinstance(value, int):
+                if value <= 0:
+                    raise AssemblyError(
+                        "assembly.defaults.app_grants entries must be "
+                        "positive integers or endpoint names"
+                    )
+            elif isinstance(value, str):
+                if not value.strip():
+                    raise AssemblyError(
+                        "assembly.defaults.app_grants entries must be "
+                        "positive integers or endpoint names"
+                    )
+                value = value.strip()
+            else:
+                raise AssemblyError(
+                    "assembly.defaults.app_grants entries must be positive "
+                    "integers or endpoint names"
                 )
             if value not in grants:
                 grants.append(value)

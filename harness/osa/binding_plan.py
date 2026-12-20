@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import copy
+import re
 from pathlib import Path
 
 from . import spec, util
@@ -37,6 +38,62 @@ def _int_list(value: object, context: str) -> list[int]:
     out: list[int] = []
     for item in value:
         number = _positive_int(item, f"{context} entry")
+        if number not in out:
+            out.append(number)
+    return out
+
+
+def _endpoint_names(root: Path) -> dict[str, int]:
+    """Read MK_EP_* endpoint names from the syscall-mk ABI header."""
+    path = root / "components/services/syscall-mk/include/mk_syscall.h"
+    names: dict[str, int] = {}
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return names
+    for line in text.splitlines():
+        match = re.match(r"^\s*#define\s+MK_EP_([A-Z0-9_]+)\s+(\d+)\s*$", line)
+        if not match:
+            continue
+        names[match.group(1).lower()] = int(match.group(2))
+    return names
+
+
+def _endpoint_id(
+    value: object, names: dict[str, int], context: str
+) -> int:
+    if isinstance(value, bool):
+        raise BindingPlanError(
+            f"{context} must be a positive integer or endpoint name"
+        )
+    if isinstance(value, int):
+        if value <= 0:
+            raise BindingPlanError(f"{context} must be a positive integer")
+        return value
+    if isinstance(value, str):
+        key = value.strip().lower()
+        if key.startswith("mk_ep_"):
+            key = key[6:]
+        if key in names:
+            return names[key]
+        known = ", ".join(sorted(names))
+        raise BindingPlanError(
+            f"{context}: unknown endpoint name {value!r} "
+            f"(known: {known})"
+        )
+    raise BindingPlanError(
+        f"{context} must be a positive integer or endpoint name"
+    )
+
+
+def _grant_list(
+    value: object, names: dict[str, int], context: str
+) -> list[int]:
+    if not isinstance(value, list):
+        raise BindingPlanError(f"{context} must be a list")
+    out: list[int] = []
+    for item in value:
+        number = _endpoint_id(item, names, f"{context} entry")
         if number not in out:
             out.append(number)
     return out
@@ -188,6 +245,7 @@ def collect_layout(root: Path, plan: dict) -> dict:
     links = list(plan.get("links") or [])
 
     interfaces = binding_interfaces(root)
+    endpoint_names = _endpoint_names(root)
     component_cache: dict[str, dict] = {}
 
     def component(component_id: str) -> dict:
@@ -424,19 +482,22 @@ def collect_layout(root: Path, plan: dict) -> dict:
         info["service_endpoint"] = app_service_endpoint
         info["is_service"] = bool(app_service_endpoint > 0)
         if "endpoint" in config:
-            endpoint = _positive_int(
-                config.get("endpoint"), f"app {app_id}: config.endpoint"
+            endpoint = _endpoint_id(
+                config.get("endpoint"), endpoint_names,
+                f"app {app_id}: config.endpoint"
             )
         else:
             endpoint = app_service_endpoint
         info["endpoint"] = endpoint
         if "grants" in config and config.get("grants") is not None:
-            configured_grants = _int_list(
-                config.get("grants"), f"app {app_id}: config.grants"
+            configured_grants = _grant_list(
+                config.get("grants"), endpoint_names,
+                f"app {app_id}: config.grants"
             )
         else:
-            configured_grants = _int_list(
+            configured_grants = _grant_list(
                 (plan.get("defaults") or {}).get("app_grants") or [],
+                endpoint_names,
                 "assembly.defaults.app_grants",
             )
         merged_grants: list[int] = []

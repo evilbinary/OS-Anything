@@ -133,8 +133,11 @@ properties:
           app_grants:
             type: array
             items:
-              type: integer
-              minimum: 1
+              oneOf:
+                - type: integer
+                  minimum: 1
+                - type: string
+                  minLength: 1
       domains:
         type: object
         minProperties: 1

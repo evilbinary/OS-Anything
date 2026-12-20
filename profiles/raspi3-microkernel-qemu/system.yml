@@ -24,12 +24,14 @@ verify:
   - '[init] services ready'
   - '[shell] microkernel shell'
   - '[shell] ready'
+  - '[xclient-demo] window created'
+  - '[xclient-demo] ready'
 assembly:
   defaults:
     app_grants:
-    - 1
-    - 4
-    - 5
+    - console
+    - vfs
+    - service
   domains:
     kernel:
       kind: kernel
@@ -88,42 +90,42 @@ assembly:
     service:
       component: service
       embed: true
-      endpoint: 5
+      endpoint: service
       grants:
-      - 1
+      - console
       startup: true
     console:
       component: console
       embed: true
-      endpoint: 1
+      endpoint: console
       grants:
-      - 5
+      - service
       boot_uart: true
       startup: true
     clock:
       component: clock
       embed: true
-      endpoint: 2
+      endpoint: clock
       grants:
-      - 1
-      - 5
+      - console
+      - service
       startup: true
     init:
       component: init
       embed: true
       grants:
-      - 1
-      - 2
-      - 3
-      - 5
+      - console
+      - clock
+      - shell
+      - service
     vfs:
       component: system/vfs
       embed: true
-      endpoint: 4
+      endpoint: vfs
       grants:
-      - 1
-      - 2
-      - 5
+      - console
+      - clock
+      - service
       startup: true
     worker:
       component: worker
@@ -132,28 +134,35 @@ assembly:
     xserver:
       component: system/xserver
       embed: true
-      endpoint: 12
+      endpoint: xserver
       grants:
-      - 1
-      - 5
+      - console
+      - service
       startup: true
     shell:
       component: shell
       embed: true
-      endpoint: 3
+      endpoint: shell
       grants:
-      - 1
-      - 4
-      - 5
+      - console
+      - vfs
+      - service
       startup: true
     yui-xwin:
       component: yui-xserver-test
       embed: true
       grants:
-      - 1
-      - 2
-      - 5
-      - 12
+      - console
+      - clock
+      - service
+      - xserver
+      startup: true
+    xclient-demo:
+      component: xclient-demo
+      embed: true
+      grants:
+      - console
+      - xserver
       startup: true
   links:
   - { from: xserver, requires: xserver-service.v1, to: xservercore }
