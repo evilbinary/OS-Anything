@@ -49,6 +49,7 @@ profile.platform = qemu-q35
 | `esp32-qemu` | xtensa | QEMU `-kernel` | `boot-esp32` | UART0 `0x3ff40000` / TIMG0 `0x3ff5f000`（Espressif QEMU `-M esp32`，IRAM `0x40080000-0x400bffff`） |
 | `esp32-c3-qemu` | riscv32 | QEMU `-kernel` | `boot-esp32-c3` | UART0 `0x60000000` / TIMG0 `0x6001f000`（Espressif QEMU `-M esp32c3`，IRAM `0x4037c000-0x403dffff`） |
 | `esp32-c3-watch` | riscv32 | ESP32-C3 flash | `boot-esp32-c3` | USB Serial/JTAG 日志 / ST7789 SPI2 LCD / CST816S I2C 触摸（riscv32-esp-elf-gcc 构建，esptool 烧录） |
+| `t113-s3` | arm | U-Boot | `boot-t113-s3` | MangoPi MQ-Dual（Allwinner T113-S3）：UART0 / GIC-400 / ARM generic timer virtual PPI 11 / SMHC0 microSD；支持 `osa flash` 经 Allwinner FEL + U-Boot UMS 直刷 |
 
 ## 驱动匹配
 

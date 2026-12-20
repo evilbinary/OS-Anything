@@ -1,0 +1,331 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-20
+
+apiVersion: osa/v0
+kind: System
+metadata:
+  name: t113-s3-microkernel
+  version: 0.1.0
+  channel: edge
+  description: MangoPi MQ-Dual（Allwinner T113-S3）ARMv7-A 微内核：Allwinner SPL + U-Boot 从 microSD 或 FEL 引导，特权内核只做任务/地址空间/IPC/定时抢占，console/clock/init/vfs 是 USR 服务，SMHC0 microSD 块设备供 OAFS2/FAT32/ext2 使用。
+  author: "evilbinary <rootntsd@gmail.com>"
+  license: Apache-2.0
+
+family: microkernel@0.1
+target: metal
+platform: t113-s3
+toolchain: arm-none-eabi
+
+load:
+  kind: t113-sd
+  file: firmware.bin
+  address: "0x41000000"
+
+verify:
+  kind: image
+  timeout: 90
+  input_delay: 4
+  input: |
+    help
+    echo shell input ok
+    ticks
+    cpu
+    ps
+    services
+    ls /
+    cat /hello.txt
+    mkdir /tmp
+    mkdir /tmp/oa-test
+    write /tmp/oa-test/note.txt hi-vfs
+    cat /tmp/oa-test/note.txt
+    cd /etc
+    pwd
+    cat version
+    cd /
+    ls /ext2
+    cat /ext2/hello.txt
+    ls /fat
+    cat /fat/hello.txt
+    bin
+    cat /etc/fstab
+    ls /bin
+    hello
+    spawn hello
+    spawn leak
+    sleep 20
+    ls /
+    spawn rofs
+    sleep 100
+    write /persist-mk.txt before-stop
+    services stop vfs
+    services check vfs
+    services start vfs
+    sleep 200
+    services check vfs
+    cat /persist-mk.txt
+    write /after.txt ok
+    cat /after.txt
+    spawn shm
+    sleep 200
+    exec /ext2/notelf
+    echo bad elf alive
+
+  expect:
+    - "OS-Anything 0.1.0"
+    - "system   t113-s3-microkernel"
+    - "board    MangoPi MQ-Dual (T113-S3)"
+    - "firmware Allwinner SPL + U-Boot"
+    - "cpu      Cortex-A7 x1 @ 1.008GHz"
+    - "platform t113-s3"
+    - "[oa] microkernel: boot"
+    - "[INFO] microkernel: ram=128 MiB cpus=1"
+    - "[oa] context ok capacity="
+    - "[oa] microkernel: ipc ready, entering user mode"
+    - "[console] microkernel console online"
+    - "[clock] microkernel clock online"
+    - "[init] microkernel service manager"
+    - "[init] clock ticks"
+    - "[init] clock sleep ok"
+    - "[init] ipc call/reply ok"
+    - "[init] services ready"
+    - "[init] starting shell"
+    - "[worker] microkernel client online"
+    - "[vfs] microkernel vfs online"
+    - "[shell] services online"
+    - "[shell] microkernel shell"
+    - "[shell] commands: help, echo, ticks, cpu, sleep, ps, services, ls, cat, mkdir, write, rm, pwd, cd, bin, exec, spawn, exit"
+    - "[shell] echo: microkernel shell"
+    - "[shell] ticks:"
+    - "[shell] ps:"
+    - "PID  PPID NAME      STATE     CPU LEVEL MEM     EXIT"
+    - "console   "
+    - "shell     "
+    - "vfs       "
+    - "service   "
+    - "[shell] ready"
+    - "oa> "
+    - "oa> help"
+    - "[shell] echo: shell input ok"
+    - "oa> ticks"
+    - "oa> cpu"
+    - "[shell] cpu: 0"
+    - "oa> ps"
+    - "oa> services"
+    - "[shell] services:"
+    - "console v1"
+    - "vfs v1"
+    - "oa> ls /"
+    - "[shell] ls /:"
+    - "hello.txt"
+    - "oa> cat /hello.txt"
+    - "hello from microkernel vfs"
+    - "oa> mkdir /tmp"
+    - "[shell] mkdir /tmp"
+    - "oa> mkdir /tmp/oa-test"
+    - "[shell] mkdir /tmp/oa-test"
+    - "oa> write /tmp/oa-test/note.txt hi-vfs"
+    - "[shell] wrote 6 bytes"
+    - "oa> cat /tmp/oa-test/note.txt"
+    - "hi-vfs"
+    - "oa> cd /etc"
+    - "[shell] cwd: /etc"
+    - "oa> pwd"
+    - "oa> cat version"
+    - "OS-Anything microkernel vfs 0.1"
+    - "oa> cd /"
+    - "oa> ls /ext2"
+    - "[shell] ls /ext2:"
+    - "hello.txt"
+    - "oa> cat /ext2/hello.txt"
+    - "hello from ext2"
+    - "oa> ls /fat"
+    - "[shell] ls /fat:"
+    - "hello.txt"
+    - "oa> cat /fat/hello.txt"
+    - "hello from fat32"
+    - "oa> bin"
+    - "[shell] bin: /bin"
+    - "oa> cat /etc/fstab"
+    - "# target source"
+    - "/bin /ext2/bin"
+    - "oa> ls /bin"
+    - "[shell] ls /bin:"
+    - "hello"
+    - "oa> hello"
+    - "[shell] exec /bin/hello"
+    - "[hello] spawned task running"
+    - "[oa] microkernel: task hello pid="
+    - "[hello] spawned task running"
+    - "[shell] spawn /bin/hello pid="
+    - "oa> spawn leak"
+    - "[shell] spawn /bin/leak pid="
+    - "[leak] exit with fd open"
+    - "oa> ls /"
+    - "[vfs] client gone pid="
+    - "oa> spawn rofs"
+    - "[shell] spawn /bin/rofs pid="
+    - "[rofs] mkdir denied"
+    - "[rofs] derive denied"
+    - "[rofs] child mkdir denied"
+    - "[rofs] parent mkdir allowed"
+    - "[rofs] child revoked"
+    - "[rofs] revoked call denied"
+    - "[rofs] parent still allowed"
+    - "oa> write /persist-mk.txt before-stop"
+    - "[shell] wrote 11 bytes"
+    - "oa> services stop vfs"
+    - "[shell] stop vfs ok"
+    - "oa> services check vfs"
+    - "[shell] vfs missing"
+    - "oa> services start vfs"
+    - "[shell] start vfs pid="
+    - "oa> services check vfs"
+    - "[shell] vfs running v1"
+    - "before-stopoa>"
+    - "oa> write /after.txt ok"
+    - "[shell] wrote 2 bytes"
+    - "oa> cat /after.txt"
+    - "ok"
+    - "oa> spawn shm"
+    - "[shell] spawn /bin/shm pid="
+    - "[shm] notify ok"
+    - "[shm] peer ok cpu="
+    - "[shm] page2 ok"
+    - "[shm] revoke ok"
+    - "[shm] remap denied"
+    - "[shm-peer] async notify"
+    - "[shm-peer] async queued"
+    - "[captest] try wait ok"
+    - "[captest] cap transfer ok"
+    - "[captest] revoke cascade ok"
+    - "[shell] exec /ext2/notelf"
+    - "[oa] microkernel: loader failed for notelf"
+    - "[shell] exec error"
+    - "[shell] echo: bad elf alive"
+
+assembly:
+  defaults:
+    app_grants: [1, 4, 5]
+  domains:
+    kernel:
+      kind: kernel
+      entry: microkernel
+  instances:
+    kernel: microkernel@0.1.0
+    klog: klog@0.1.0
+    taskfactory: task-factory@0.1.0
+    syscallmk: syscall-mk@0.1.0
+    ipc: ipc@0.1.0
+    usercopy: usercopy@0.1.0
+    cpu: cpu@0.1.0
+    serial: uart-dw-apb@0.1.0
+    pmm: pmm@0.1.0
+    mmu: mmu-armv7a@0.1.0
+    aspace: aspace-armv7a@0.1.0
+    loader: loader-elf@0.1.0
+    process: process@0.1.0
+    sched: sched@0.1.0
+    cap: cap@0.1.0
+    iface: iface@0.1.0
+    notify: notify@0.1.0
+    runtimecore: runtime-core@0.1.0
+    runtimekernel: runtime-kernel@0.1.0
+    syscall: syscall@0.1.0
+    exception: exception-armv7a@0.1.0
+    context: context-armv7a@0.1.0
+    irq: irq@0.1.0
+    intc: gic-v2@0.1.0
+    timer: timer@0.1.0
+    smp: smp-armv7a@0.1.0
+    paging: paging@0.1.0
+    timerh: timer-arm-generic@0.1.0
+    vfs-core: services/vfs@0.1.0
+    oafs: oafs@0.1.0
+    fat32: fat32@0.1.0
+    ext2: ext2@0.1.0
+    block: sdmmc-t113@0.1.0
+    service-core:
+      component: service-core@0.1.0
+      domain: service
+  apps:
+    console:
+      component: console
+      embed: true
+      endpoint: 1
+      grants: [5]
+      boot_uart: true
+    clock:
+      component: clock
+      embed: true
+      endpoint: 2
+      grants: [1, 5]
+    init:
+      component: init
+      embed: true
+      grants: [1, 2, 3, 5]
+    vfs:
+      component: system/vfs
+      embed: true
+      endpoint: 4
+      grants: [1, 2, 5]
+    worker:
+      component: worker
+      embed: true
+    service:
+      component: service
+      embed: true
+      endpoint: 5
+      grants: [1]
+    hello: hello
+    leak: leak
+    rofs: rofs
+    shm: shm
+    shm-peer:
+      component: shm-peer
+      embed: true
+    captest:
+      component: captest
+      embed: true
+      endpoint: 6
+      grants: [1]
+    shell:
+      component: shell
+      embed: true
+      endpoint: 3
+      grants: [1, 4, 5]
+
+policy:
+  network: deny
+
+build:
+  reproducible: true
+  embed_all_users: false
+  user_libs: [iface, runtime-core, runtime-user, service-core]
+  user_files:
+    - { path: bin/console, app: console }
+    - { path: bin/clock, app: clock }
+    - { path: bin/init, app: init }
+    - { path: bin/vfs, app: vfs }
+    - { path: bin/worker, app: worker }
+    - { path: bin/service, app: service }
+    - { path: bin/hello, app: hello }
+    - { path: bin/leak, app: leak }
+    - { path: bin/rofs, app: rofs }
+    - { path: bin/shm, app: shm }
+    - { path: bin/shm-peer, app: shm-peer }
+    - { path: bin/shell, app: shell }
+    - { path: notelf, text: "not an OS-Anything ELF\n" }
+
+run:
+  mounts:
+    - { path: /bin, source: /ext2/bin }
+  disks:
+    - id: blk
+      file: disk.img
+      size: 96M
+      formats:
+        - { type: oafs2, lba: 2048 }
+        - { type: fat32, lba: 16384 }
+        - { type: ext2, lba: 114688 }

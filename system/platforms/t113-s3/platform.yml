@@ -1,0 +1,57 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-20
+
+apiVersion: osa/v0
+kind: Platform
+id: t113-s3
+version: 0.1.0
+description: "Allwinner T113-S3（MangoPi MQ-Dual）平台：单核 Cortex-A7、128 MiB DDR3、microSD（SMHC0 @ 0x04020000）、UART0 @ 0x02500000（PE2/PE3）、GIC-400（0x03021000/0x03022000）、ARM generic timer 虚拟定时器 PPI 11（INTID 27）。Allwinner SPL + U-Boot 从 microSD/FEL 引导 OS-Anything microkernel，并支持 osa flash 经 FEL 启动 U-Boot UMS 直接烧录 sdcard.img。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+homepage: https://github.com/evilbinary/OS-Anything
+arch: arm
+firmware: uboot
+boot: boot-t113-s3
+flash:
+  method: allwinner-fel
+  image: sdcard.img
+  loader: components/boot/boot-t113-s3/assets/u-boot-sunxi-with-spl.bin
+  script_addr: 0x41900000
+  verify_ranges:
+    - { lba: 0, sectors: 2048 }
+    - { lba: 16384, sectors: 2048 }
+    - { lba: 114688, sectors: 8 }
+acpi: false
+dtb: false
+board:
+  vendor: MangoPi
+  model: MangoPi MQ-Dual
+  soc: T113-S3
+  firmware: Allwinner SPL + U-Boot
+cpu:
+  model: cortex-a7
+  isa: armv7a
+  cores: 1
+  clock: 1.008GHz
+  smp: false
+memory:
+  default: 128MiB
+  type: DDR3
+  storage: microSD
+devices:
+  - match: "mmio:0x02500000"
+    driver: uart-dw-apb
+    note: UART0 调试控制台（PE2/PE3，115200 8N1），GIC SPI 2（INTID 34）
+  - match: "mmio:0x03021000"
+    driver: gic-v2
+    note: GIC-400 distributor 0x03021000，CPU interface 0x03022000
+  - match: "dt:arm,armv7-timer"
+    driver: timer-arm-generic
+    note: ARM generic timer，virtual timer PPI 11（INTID 27），24MHz CNTFRQ
+  - match: "mmio:0x04020000"
+    driver: sdmmc-t113
+    note: Allwinner T113 SMHC0 microSD（4-bit，PIO FIFO，GIC SPI 40/INTID 72）
+  - match: "mmio:0x04100000"
+    note: USB OTG（U-Boot FEL/UMS 烧录使用）

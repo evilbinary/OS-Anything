@@ -1,0 +1,49 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-20
+
+apiVersion: osa/v0
+kind: Component
+id: sdmmc-t113
+role: driver
+version: 0.1.0
+status: experimental
+description: "Allwinner T113-S3 SMHC0 microSD 块设备驱动 @ 0x04020000（PIO FIFO 模式、4-bit、CCU 模时钟 400kHz/24MHz、采样延迟 SAMP_DL），提供 block.v1。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [metal]
+toolchains: [arm-none-eabi]
+
+provides: [block.v1]
+requires: [cpu.v1]
+
+architectures: [arm]
+
+protocol: block
+matches:
+  - "mmio:0x04020000"
+  - "dt:allwinner,sun8i-t113-mmc"
+
+resources:
+  mmio: true
+  mmio_size: 0x1000
+  irq: 72
+  dma: false
+
+compatibility:
+  families: [microkernel, baremetal]
+  domain: [kernel, process]
+  isa: [armv7a]
+
+implementations:
+  default:
+    source: src/sdmmc_t113.c
+    include:
+      - ../../common/include
+    description: T113 SMHC0 microSD PIO FIFO 块设备
+    user:
+      source: src/sdmmc_t113.c
+      include:
+        - ../../common/include

@@ -16,6 +16,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from .. import assembly, binding_plan, builder, codegen_c, spec, util
+from ..uboot_script import make_script_image
 from ..ext2_image import (
     BLOCK_SIZE as EXT2_BLOCK_SIZE,
     BLOCKS as EXT2_BLOCKS,
@@ -459,6 +460,178 @@ def _build_luckfox_sd_image(
         handle.seek(LUCKFOX_IDBLOCK_OFFSET)
         handle.write(idblock)
         handle.seek(LUCKFOX_UBOOT_OFFSET)
+        handle.write(uboot)
+    return sd_name
+
+
+T113_UBOOT_OFFSET = 8 * 1024
+T113_DEFAULT_FAT_LBA = 16384
+T113_DEFAULT_OAFS_LBA = 2048
+T113_DEFAULT_EXT2_LBA = 114688
+
+
+def _mbr_chs(lba: int) -> tuple[int, int, int]:
+    """Encode an LBA as legacy MBR (head, sector|cyl_hi, cyl_lo)."""
+    if lba >= 1024 * 255 * 63:
+        return 0xFE, 0xFF, 0xFF
+    cylinder = lba // (255 * 63)
+    head = (lba // 63) % 255
+    sector = lba % 63 + 1
+    return head, sector | ((cylinder >> 2) & 0xC0), cylinder & 0xFF
+
+
+def _mbr_entry(
+    *,
+    bootable: bool,
+    part_type: int,
+    start_lba: int,
+    sectors: int,
+) -> bytes:
+    entry = bytearray(16)
+    entry[0] = 0x80 if bootable else 0x00
+    sh, ss, sc = _mbr_chs(start_lba)
+    eh, es, ec = _mbr_chs(start_lba + sectors - 1)
+    entry[1:4] = bytes((sh, ss, sc))
+    entry[4] = part_type & 0xFF
+    entry[5:8] = bytes((eh, es, ec))
+    struct.pack_into("<II", entry, 8, start_lba, sectors)
+    return bytes(entry)
+
+
+def _t113_mbr_image(
+    *,
+    fat_lba: int,
+    fat_sectors: int,
+    ext2_lba: int,
+    ext2_sectors: int,
+    oafs_lba: int,
+    oafs_sectors: int,
+) -> bytes:
+    """Build a DOS MBR for the T113 SD layout.
+
+    p1 is the bootable FAT32 partition (U-Boot distro boot scans it for
+    boot.scr); p2 is ext2; p3 is the OAFS2 area.  OS-Anything VFS services
+    still address the filesystems by their fixed LBAs.
+    """
+    mbr = bytearray(512)
+    struct.pack_into("<I", mbr, 440, 0x4F415431)  # "OAT1" disk signature
+    entries = [
+        _mbr_entry(
+            bootable=True,
+            part_type=0x0C,  # FAT32 LBA
+            start_lba=fat_lba,
+            sectors=fat_sectors,
+        ),
+        _mbr_entry(
+            bootable=False,
+            part_type=0x83,  # Linux ext2
+            start_lba=ext2_lba,
+            sectors=ext2_sectors,
+        ),
+        _mbr_entry(
+            bootable=False,
+            part_type=0xDA,  # non-FS data (OAFS2)
+            start_lba=oafs_lba,
+            sectors=oafs_sectors,
+        ),
+    ]
+    for index, entry in enumerate(entries):
+        mbr[446 + index * 16 : 462 + index * 16] = entry
+    mbr[510:512] = b"\x55\xAA"
+    return bytes(mbr)
+
+
+def _build_t113_sd_image(
+    boot_dir: Path,
+    image_dir: Path,
+    run_cfg: dict,
+    load_cfg: dict,
+) -> str:
+    """Install firmware.bin + boot.scr in FAT32 and build sdcard.img.
+
+    Layout (same fixed LBAs consumed by the VFS disk services):
+      MBR @ LBA 0, U-Boot SPL+image @ 8 KiB (LBA 16),
+      OAFS2 7 MiB @ LBA 2048, FAT32 48 MiB @ LBA 16384,
+      ext2 32 MiB @ LBA 114688.
+    """
+    disk_name = None
+    fat_lba = T113_DEFAULT_FAT_LBA
+    oafs_lba = T113_DEFAULT_OAFS_LBA
+    ext2_lba = T113_DEFAULT_EXT2_LBA
+    for disk in run_cfg.get("disks") or []:
+        if not disk.get("file"):
+            continue
+        formats = disk.get("formats") or []
+        found_fat = False
+        for fmt in formats:
+            kind = fmt.get("type")
+            if kind == "fat32":
+                disk_name = str(disk["file"])
+                fat_lba = int(fmt.get("lba", fat_lba))
+                found_fat = True
+            elif kind == "oafs2":
+                oafs_lba = int(fmt.get("lba", oafs_lba))
+            elif kind == "ext2":
+                ext2_lba = int(fmt.get("lba", ext2_lba))
+        if found_fat:
+            break
+    if not disk_name:
+        raise ValueError("t113-sd load requires a FAT32 disk in run.disks")
+    disk_path = image_dir / disk_name
+    firmware_name = str(load_cfg.get("file") or "firmware.bin")
+    firmware_path = image_dir / firmware_name
+    if not disk_path.is_file():
+        raise ValueError(f"disk image not found: {disk_name}")
+    if not firmware_path.is_file():
+        raise ValueError(f"firmware binary not found: {firmware_name}")
+
+    assets = boot_dir / "assets"
+    uboot_path = assets / "u-boot-sunxi-with-spl.bin"
+    if not uboot_path.is_file():
+        raise ValueError(f"T113 U-Boot asset not found: {uboot_path}")
+    uboot = uboot_path.read_bytes()
+    if not uboot.startswith(b"\x16\x00\x00\xea"):
+        # eGON SPL branch instruction, still check the magic below for clarity.
+        pass
+    if len(uboot) < 32 or uboot[4:12] != b"eGON.BT0":
+        raise ValueError("T113 U-Boot asset is missing the eGON.BT0 header")
+    max_uboot = oafs_lba * 512 - T113_UBOOT_OFFSET
+    if max_uboot <= 0 or len(uboot) > max_uboot:
+        raise ValueError("T113 U-Boot asset overlaps the OAFS2 partition")
+
+    address = str(load_cfg.get("address") or "0x41000000")
+    script_text = (
+        "echo Loading OS-Anything firmware...\n"
+        f"fatload mmc 0:1 {address} {firmware_name}\n"
+        f"go {address}\n"
+    )
+    boot_scr = make_script_image(script_text, name="OS-Anything boot")
+    install_fat32_file(
+        disk_path, firmware_name, firmware_path.read_bytes(), fat_lba
+    )
+    install_fat32_file(disk_path, "boot.scr", boot_scr, fat_lba)
+
+    fat_sectors = FAT32_TOTAL_SECTORS
+    ext2_sectors = (EXT2_BLOCKS * EXT2_BLOCK_SIZE) // 512
+    oafs_sectors = fat_lba - oafs_lba
+    if oafs_sectors <= 0 or fat_lba <= oafs_lba or ext2_lba <= fat_lba:
+        raise ValueError("T113 SD filesystem LBAs are not in ascending order")
+    mbr = _t113_mbr_image(
+        fat_lba=fat_lba,
+        fat_sectors=fat_sectors,
+        ext2_lba=ext2_lba,
+        ext2_sectors=ext2_sectors,
+        oafs_lba=oafs_lba,
+        oafs_sectors=oafs_sectors,
+    )
+
+    sd_name = "sdcard.img"
+    sd_path = image_dir / sd_name
+    shutil.copyfile(disk_path, sd_path)
+    with sd_path.open("r+b") as handle:
+        handle.seek(0)
+        handle.write(mbr)
+        handle.seek(T113_UBOOT_OFFSET)
         handle.write(uboot)
     return sd_name
 
@@ -2035,13 +2208,20 @@ def build(
     kernel_name = run_cfg.get("kernel", "firmware.elf")
     if kernel_name != "firmware.elf":
         shutil.copyfile(elf, image_dir / kernel_name)
-    if (system.get("target") == "metal" and
-            (system.get("load") or {}).get("kind") == "luckfox-sd"):
-        try:
-            _build_luckfox_sd_image(
-                boot_dir, image_dir, run_cfg, system.get("load") or {})
-        except Exception as exc:
-            return _error(f"Luckfox SD image failed: {exc}")
+    if system.get("target") == "metal":
+        load_kind = (system.get("load") or {}).get("kind")
+        if load_kind == "luckfox-sd":
+            try:
+                _build_luckfox_sd_image(
+                    boot_dir, image_dir, run_cfg, system.get("load") or {})
+            except Exception as exc:
+                return _error(f"Luckfox SD image failed: {exc}")
+        elif load_kind == "t113-sd":
+            try:
+                _build_t113_sd_image(
+                    boot_dir, image_dir, run_cfg, system.get("load") or {})
+            except Exception as exc:
+                return _error(f"T113 SD image failed: {exc}")
     run_script = None
     if system.get("target") != "metal":
         run_script = _write_run_scripts(image_dir, qemu, run_cfg, arch=arch)
@@ -2126,6 +2306,45 @@ def build(
                 "",
                 "Serial monitor:",
                 f"  screen {port} 115200",
+                "",
+                "Expected serial output:",
+            ]
+        elif load_cfg.get("kind") == "t113-sd":
+            address = str(load_cfg.get("address") or "0x41000000")
+            manifest["load"] = {
+                "interface": "allwinner-sd",
+                "binary": "sdcard.img",
+                "firmware": "firmware.bin",
+                "address": address,
+                "partitions": {
+                    "mbr": 0,
+                    "uboot": 16,
+                    "oafs2": 2048,
+                    "fat32": 16384,
+                    "ext2": 114688,
+                },
+                "asset_uboot": "assets/u-boot-sunxi-with-spl.bin",
+                "flash_method": "allwinner-fel",
+                "note": "write sdcard.img to microSD or use osa flash over Allwinner FEL",
+            }
+            load_lines = [
+                f"OS-Anything T113 image: {system['metadata']['name']}@{system['metadata']['version']}",
+                "",
+                "microSD card (Allwinner SPL + U-Boot + OS-Anything):",
+                "  macOS:  diskutil list; diskutil unmountDisk /dev/diskN",
+                "          sudo dd if=sdcard.img of=/dev/rdiskN bs=1m conv=fsync",
+                "  Linux:  sudo dd if=sdcard.img of=/dev/sdX bs=1m conv=fsync",
+                "  Windows: write sdcard.img with balenaEtcher or Rufus",
+                "  partition layout: MBR@0, U-Boot 8K, oafs 7M@1M,",
+                "                    fat 48M@8M, ext2 32M@56M",
+                "  /fat root carries firmware.bin and boot.scr; U-Boot bootcmd:",
+                f"    fatload mmc 0:1 {address} firmware.bin && go {address}",
+                "",
+                "Direct flash over USB Allwinner FEL (no SD card swap):",
+                f"  osa flash --system {system['metadata']['name']}",
+                "  (enter FEL: hold BOOT/FEL while powering on, or boot with no SD)",
+                "",
+                "Console: UART0 (PE2/PE3, 115200 8N1, USB-TTL RX/TX crossed)",
                 "",
                 "Expected serial output:",
             ]

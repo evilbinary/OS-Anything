@@ -9,7 +9,7 @@ id: gic-v2
 role: driver
 version: 0.1.0
 status: experimental
-description: "ARM GICv2/GIC-400 中断控制器驱动：distributor/CPU interface，支持 AArch64 与 ARMv7-A Cortex-A7，提供 irq-controller.v1。"
+description: "ARM GICv2/GIC-400 中断控制器驱动：distributor/CPU interface，支持 AArch64 与 ARMv7-A Cortex-A7（RV1103 / Allwinner T113），提供 irq-controller.v1。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -24,6 +24,7 @@ matches:
   - "mmio:0x08000000"
   - "mmio:0x107fff9000"
   - "mmio:0xff1f1000"
+  - "mmio:0x03021000"
 resources:
   mmio: true
   irq: 0

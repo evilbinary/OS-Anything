@@ -750,3 +750,54 @@ Linux 为 `/dev/sdX`。镜像布局、校验方式和预期串口输出见
 - QEMU 验证 125/125；`hub verify` 全通过（229 个包）。
 - 烧录注意：USB-TTL 的 VCC 会给板子反供电，仅拔 USB-C 无法真正断电；进 Maskrom
   需断开 USB-TTL/Hub 供电（或仅用 USB-C 供电），按住 BOOT 上电约 2 秒后再松开。
+
+## 11. 板级案例：MangoPi MQ-Dual（Allwinner T113-S3，ARMv7-A 微内核）
+
+### 11.1 硬件与启动链
+
+- SoC：Allwinner T113-S3（sun8iw20p1 / R528），单核 Cortex-A7（ARMv7-A），
+  128 MiB DDR3 @ `0x40000000`。
+- 调试串口：UART0 @ `0x02500000`（PE2 TX / PE3 RX，115200 8N1），GIC SPI 2
+  （INTID 34）；复用 `uart-dw-apb`（已含 busy-detect 修复）。
+- 中断控制器：GIC-400，GICD `0x03021000` / GICC `0x03022000`（复用 `gic-v2`）。
+- 定时器：ARM generic timer 虚拟定时器 PPI 11（INTID 27，CNTFRQ=24MHz），复用
+  `timer-arm-generic`。
+- 存储：SMHC0 @ `0x04020000`（4-bit，PF0..PF5，PIO FIFO），`sdmmc-t113` 在 EL0
+  通过 `mk_map_device()` 映射 CCU 页（`0x02001000`）完成 400kHz 初始化与 24MHz
+  切换，设置 `SAMP_DL.SW_EN` 并执行 HWRST 卡复位。
+- 启动固件：预编译 `components/boot/boot-t113-s3/assets/u-boot-sunxi-with-spl.bin`
+  （全志 2023.01-rc4 U-Boot，`sun8i-t113-mangopi-dual`，SPL 0x6000 B + legacy
+  uImage U-Boot load/entry `0x42e00000`），写入 SD 卡 8 KiB（LBA 16）。
+
+### 11.2 SD 镜像与 FEL 直刷
+
+- `load.kind: t113-sd` 生成 `sdcard.img`：LBA 0 DOS MBR（p1 FAT32 bootable @
+  LBA 16384，p2 ext2 @ 114688，p3 OAFS2 @ 2048）、LBA 16 写入 SPL+U-Boot、
+  FAT32 根目录写入 `firmware.bin` 与 legacy script `boot.scr`。
+- U-Boot distro boot 扫描 mmc0 的 bootable FAT32 分区，加载 `boot.scr`：
+  `fatload mmc 0:1 0x41000000 firmware.bin && go 0x41000000`。U-Boot `go` 会
+  OR 入口 bit0 进入 Thumb，`boot-t113-s3` 入口先以 Thumb stub 切回 ARM SVC。
+- `osa flash --system t113-s3-microkernel` 使用 `allwinner-fel` 后端：
+  1. BROM FEL (`1f3a:efe8`) 读版本确认 SoC ID `0x1859`；
+  2. 按 T113 SRAM swap-buffer（`0x21000 <-> 0x38000`，0x1000）上传并执行 SPL，
+     通过 `fel-to-spl-thunk` 校验 eGON 头并改签名 `eGON.FEL`；
+  3. 上传主 U-Boot（`0x42e00000`）并在内存镜像中打运行时补丁：静默 `printf`
+     入口（避免预编译 U-Boot 的 USB 枚举调试打印阻塞 115200 串口导致 EP0
+     超时），并把 `fsg_intf_desc` 的 `bInterfaceClass` 由 `0x08` 改为 `0xFF`
+     防止宿主 OS 大容量存储驱动抢占接口；
+  4. 向 `0x41900000` 写入 uEnv（`#=uEnv` + `bootcmd=ums 0 mmc 0`、`preboot=`、
+     `bootdelay=0`），修补 SPL 头 `fel_script_address`/`fel_uEnv_length` 后执行
+     U-Boot；U-Boot 导入 uEnv 并枚举 USB Mass Storage BOT 设备 (`1f3a:1010`)；
+  5. 主机经 BOT/SCSI `WRITE(10)` 写入整张 `sdcard.img`，按 platform 配置的
+     `verify_ranges` 用 `READ(10)` 回读校验，发送 `START STOP UNIT` 结束 UMS；
+     预编译 U-Boot 不支持 `reset` 且 eject 后可能仍停在 UMS 循环，随后需手动
+     断电重启/硬件复位从 microSD 启动。
+- 寄存器/时钟/SD 序列参考本地 YiYiYa `duck`（`platform/t113-s3/`、
+  `modules/mmc/sunxi-sdhci.c`）与 xboot `mach-t113s3`。
+- 真机验证结果（MangoPi MQ-Dual + 2 GiB microSD）：FEL 写入完整 96 MiB
+  `sdcard.img`（196,608 扇区，约 7.8 MiB/s）并全盘回读校验通过；断电重启后
+  U-Boot 从 SD 卡加载 `boot.scr` → `firmware.bin` → `go 0x41000000`，串口出现
+  `OS-Anything 0.1.0` 横幅、`platform t113-s3`、EL0 各服务日志并进入 `oa>` shell。
+- T113 FEL/UMS 调试要点：USB-TTL 的 TX/RX 必须与板子 PE3/PE2 交叉并共地；预编译
+  U-Boot 的 MUSB 调试 `printf` 与宿主 mass-storage 驱动抢占接口是两个独立阻塞点，
+  已分别通过上述内存补丁解决；`uEnv` 方式比依赖默认 `bootcmd_fel`/脚本路径更可靠。

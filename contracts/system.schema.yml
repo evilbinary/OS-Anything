@@ -255,7 +255,7 @@ properties:
     additionalProperties: false
     properties:
       kind:
-        enum: [uboot, rpi-firmware, luckfox-sd]
+        enum: [uboot, rpi-firmware, luckfox-sd, t113-sd]
       file:
         type: string
       address:

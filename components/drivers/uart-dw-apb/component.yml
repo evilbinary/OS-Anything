@@ -9,7 +9,7 @@ id: uart-dw-apb
 role: driver
 version: 0.1.0
 status: experimental
-description: "DesignWare APB 16550 兼容串口驱动（RK3568 UART2 @ 0xfe660000、RV1106/RV1103 UART2 @ 0xff4c0000），提供 serial.v1；可作为内核 console 或 EL0 console 驱动链接。"
+description: "DesignWare APB 16550 兼容串口驱动（RK3568 UART2 @ 0xfe660000、RV1106/RV1103 UART2 @ 0xff4c0000、Allwinner T113 UART0 @ 0x02500000），提供 serial.v1；可作为内核 console 或 EL0 console 驱动链接。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -24,6 +24,7 @@ matches:
   - "dt:snps,dw-apb-uart"
   - "mmio:0xfe660000"
   - "mmio:0xff4c0000"
+  - "mmio:0x02500000"
 
 resources:
   mmio: true
