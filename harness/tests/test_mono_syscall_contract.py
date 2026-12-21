@@ -440,8 +440,9 @@ class MonoSyscallContractTest(unittest.TestCase):
             self.assertIn(symbol, scanf_src)
         libc_src = (spec.component_dir(ROOT, "musl") /
                     "port" / "libc_port.c").read_text(encoding="utf-8")
-        self.assertIn("__stdio_exit", libc_src)
-        self.assertIn("atexit", libc_src)
+        for symbol in ("__stdio_exit", "atexit", "getenv", "setenv",
+                       "unsetenv", "putenv", "clearenv"):
+            self.assertIn(symbol, libc_src)
 
         libuser_dir = spec.component_dir(ROOT, "libuser")
         header = (libuser_dir / "include" / "libuser.h").read_text(
@@ -465,7 +466,7 @@ class MonoSyscallContractTest(unittest.TestCase):
         for symbol in ("fopen", "fread", "fgets", "sscanf", "opendir",
                        "readdir", "fstat", "dup2", "mmap", "nanosleep",
                        "atexit", "ftruncate", "truncate", "rename",
-                       "pread", "pwrite", "access"):
+                       "pread", "pwrite", "access", "setenv", "clearenv"):
             self.assertIn(symbol, test_src)
 
 

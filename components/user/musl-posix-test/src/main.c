@@ -241,6 +241,33 @@ static int test_more_posix(void) {
     return ok;
 }
 
+static int test_env(void) {
+    clearenv();
+    if (getenv("OA_TEST") != NULL) {
+        return 0;
+    }
+    if (setenv("OA_TEST", "42", 1) != 0 ||
+        strcmp(getenv("OA_TEST"), "42") != 0) {
+        return 0;
+    }
+    if (setenv("OA_TEST", "43", 0) != 0 ||
+        strcmp(getenv("OA_TEST"), "42") != 0) {
+        return 0;
+    }
+    if (setenv("OA_TEST", "43", 1) != 0 ||
+        strcmp(getenv("OA_TEST"), "43") != 0) {
+        return 0;
+    }
+    char put[] = "OA_TEST=put";
+    if (putenv(put) != 0 || strcmp(getenv("OA_TEST"), "put") != 0) {
+        return 0;
+    }
+    if (unsetenv("OA_TEST") != 0 || getenv("OA_TEST") != NULL) {
+        return 0;
+    }
+    return 1;
+}
+
 static int test_memory(void) {
     char *p = malloc(128);
     if (!p) {
@@ -331,6 +358,9 @@ int main(void) {
 
     int process_ok = getpid() > 0 && gettid() > 0;
     printf("[musl-posix-test] process %s\n", process_ok ? "ok" : "fail");
+
+    int env_ok = test_env();
+    printf("[musl-posix-test] env %s\n", env_ok ? "ok" : "fail");
 
     (void)atexit(atexit_report);
     printf("[musl-posix-test] done\n");

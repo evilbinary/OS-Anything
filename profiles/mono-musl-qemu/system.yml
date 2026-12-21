@@ -40,6 +40,7 @@ verify:
     - "[musl-posix-test] memory ok"
     - "[musl-posix-test] time ok"
     - "[musl-posix-test] process ok"
+    - "[musl-posix-test] env ok"
     - "[musl-posix-test] done"
     - "[musl-posix-test] atexit ok"
     - "[oa] thread sched done"

@@ -32,11 +32,6 @@ static int compat_digit(int c) {
 }
 
 
-char *getenv(const char *name) {
-    (void)name;
-    return NULL;
-}
-
 int system(const char *command) {
     (void)command;
     return -1;
