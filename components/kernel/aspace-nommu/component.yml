@@ -22,7 +22,7 @@ requires: [cpu.v1]
 architectures: [riscv32, xtensa]
 
 compatibility:
-  families: [baremetal]
+  families: [baremetal, monolithic]
   domain: kernel
   isa: [rv32imc, esp32]
 

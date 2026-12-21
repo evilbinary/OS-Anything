@@ -1,0 +1,86 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-21
+
+apiVersion: osa/v0
+kind: System
+metadata:
+  name: process-mt-qemu
+  version: 0.1.0
+  channel: edge
+  description: "ESP32-C3（RISC-V 32, RV32IMC）QEMU 多线程进程系统：kernel-pro + process-mt.v1 + thread.v1 + sched-thread.v1，父子进程与同 TGID 工作线程轮转调度。"
+  author: "evilbinary <rootntsd@gmail.com>"
+  license: Apache-2.0
+
+family: monolithic@0.1
+target: qemu
+platform: esp32-c3-qemu
+toolchain: riscv32-esp-elf
+
+verify:
+  kind: image
+  timeout: 15
+  expect:
+    - "platform esp32-c3-qemu"
+    - "[oa] esp32-c3 qemu boot"
+    - "[oa] kernel"
+    - "[oa] irq ready"
+    - "[oa] pmm ok"
+    - "[oa] pmm alloc ok"
+    - "[oa] mmu ok"
+    - "[oa] thread init ok"
+    - "[process-mt] spawn pid=1"
+    - "[oa] thread sched start"
+    - "[process-mt] supervisor pid=1 tid=1"
+    - "[process-mt] child pid=2 tid=2"
+    - "[process-mt] child spawn worker tid=3"
+    - "[process-mt] worker pid=2 tid=3"
+    - "[process-mt] worker exit pid=2 code=7"
+    - "[process-mt] wait pid=2 code=7"
+    - "[process-mt] supervisor exit"
+    - "[oa] thread sched done"
+
+assembly:
+  domains:
+    kernel:
+      kind: kernel
+      entry: kernel
+  instances:
+    kernel: { component: kernel-pro@0.1.0, domain: kernel }
+    cpu: { component: cpu@0.1.0, domain: kernel }
+    serial: { component: uart-esp32@0.1.0, domain: kernel }
+    pmm: { component: pmm@0.1.0, domain: kernel }
+    mmu: { component: mmu-nommu@0.1.0, domain: kernel }
+    aspace: { component: aspace-nommu@0.1.0, domain: kernel }
+    exception: { component: exception-riscv32@0.1.0, domain: kernel }
+    context: { component: context-riscv32@0.1.0, domain: kernel }
+    thread: { component: thread@0.1.0, domain: kernel }
+    process-mt: { component: process-mt@0.1.0, domain: kernel }
+    sched-thread: { component: sched-thread@0.1.0, domain: kernel }
+    cap: { component: cap@0.1.0, domain: kernel }
+    irq: { component: irq@0.1.0, domain: kernel }
+    intc: { component: intc-esp32@0.1.0, domain: kernel }
+    timer: { component: timer@0.1.0, domain: kernel }
+    timerh: { component: timer-esp32@0.1.0, domain: kernel }
+    demo: { component: process-mt-demo@0.1.0, domain: kernel }
+
+policy:
+  network: deny
+
+build:
+  reproducible: true
+
+run:
+  machine: esp32c3
+  kernel: firmware.elf
+  serial: stdio
+  display: none
+  configs:
+    serial:
+      display: none
+    gui:
+      display: cocoa
+  extra_args:
+    - "-global"
+    - "driver=timer.esp32c3.timg,property=wdt_disable,value=true"

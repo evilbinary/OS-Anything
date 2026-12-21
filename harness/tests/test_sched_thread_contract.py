@@ -66,6 +66,31 @@ class SchedThreadContractTest(unittest.TestCase):
         )
         self.assertEqual(instances["demo"]["component"], "thread-demo@0.1.0")
         self.assertNotIn("process", instances)
+        self.assertNotIn("process-mt", instances)
+        self.assertNotIn("aspace", instances)
+
+    def test_process_mt_profile_resolves(self) -> None:
+        result = compose.compose(
+            ROOT, ROOT / "profiles" / "process-mt-qemu" / "system.yml",
+            persist=False,
+        )
+        self.assertTrue(result["ok"], result.get("error"))
+        plan = result["data"]["plan"]
+        self.assertEqual(plan["family"].split("@", 1)[0], "monolithic")
+        instances = plan["assembly"]["instances"]
+        self.assertEqual(instances["kernel"]["component"], "kernel-pro@0.1.0")
+        self.assertEqual(
+            instances["process-mt"]["component"], "process-mt@0.1.0"
+        )
+        self.assertEqual(instances["aspace"]["component"],
+                         "aspace-nommu@0.1.0")
+        self.assertEqual(instances["thread"]["component"], "thread@0.1.0")
+        self.assertEqual(
+            instances["sched-thread"]["component"], "sched-thread@0.1.0"
+        )
+        self.assertEqual(instances["demo"]["component"],
+                         "process-mt-demo@0.1.0")
+        self.assertNotIn("process", instances)
         self.assertNotIn("sched", instances)
 
     def test_threads_belong_to_monolithic_family(self) -> None:

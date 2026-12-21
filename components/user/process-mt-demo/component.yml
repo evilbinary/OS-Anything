@@ -1,0 +1,43 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-21
+
+apiVersion: osa/v0
+kind: Component
+id: process-mt-demo
+role: app
+version: 0.1.0
+status: experimental
+description: "process-mt 演示应用：通过 process-mt.v1 创建父子进程与同 TGID 工作线程，等待子进程退出并打印退出码。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [riscv32-esp-elf, xtensa-esp32-elf]
+
+provides: []
+requires:
+  - process-mt.v1
+  - thread.v1
+  - aspace.v1
+  - serial.v1
+  - timer.v1
+  - cpu.v1
+
+architectures: [riscv32, xtensa]
+
+compatibility:
+  families: [monolithic]
+  domain: kernel
+  isa: [rv32imc, esp32]
+
+implementations:
+  default:
+    source: src/process_mt_demo.c
+    include:
+      - ../../kernel/kernel/include
+      - ../../kernel/process-mt/include
+      - ../../kernel/thread/include
+      - ../../kernel/aspace-nommu/include
+    description: process-mt 进程组与线程组演示

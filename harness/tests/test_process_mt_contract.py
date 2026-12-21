@@ -69,6 +69,22 @@ class ProcessMtContractTest(unittest.TestCase):
         self.assertIn("39/39 methods", data["summary"])
         self.assertIn("1/1 providers", data["summary"])
 
+    def test_process_mt_demo_uses_process_layer(self) -> None:
+        doc = spec.load_component(ROOT, "process-mt-demo")
+        self.assertIn("process-mt.v1", doc.get("requires") or [])
+        self.assertNotEqual(doc.get("status"), "planned")
+        impl = (doc.get("implementations") or {}).get("default") or {}
+        source = spec.component_dir(ROOT, "process-mt-demo") / impl["source"]
+        self.assertTrue(source.is_file())
+        text = source.read_text(encoding="utf-8")
+        for symbol in (
+            "process_mt_init",
+            "process_mt_create_user",
+            "process_mt_exit",
+            "process_mt_wait",
+        ):
+            self.assertIn(symbol, text)
+
 
 if __name__ == "__main__":
     unittest.main()
