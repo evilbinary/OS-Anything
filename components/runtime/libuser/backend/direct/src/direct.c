@@ -251,6 +251,14 @@ long oa_futex_wait(void *uaddr, unsigned int value) {
     return OA_DIRECT_ENOSYS;
 }
 
+long oa_futex_wait_timeout(void *uaddr, unsigned int value,
+                           unsigned long timeout_ms) {
+    (void)uaddr;
+    (void)value;
+    (void)timeout_ms;
+    return OA_DIRECT_ENOSYS;
+}
+
 long oa_futex_wake(void *uaddr, int count) {
     (void)uaddr;
     (void)count;

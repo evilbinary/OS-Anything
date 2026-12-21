@@ -7,11 +7,28 @@
  * Minimal musl pthread smoke test for the monolithic EL0 port.
  */
 
+#define _GNU_SOURCE
 #include <errno.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/mman.h>
+#include <time.h>
+#include <unistd.h>
+
+static void timespec_add_ms(struct timespec *ts, long ms) {
+    ts->tv_nsec += (ms % 1000) * 1000000L;
+    ts->tv_sec += ms / 1000;
+    if (ts->tv_nsec >= 1000000000L) {
+        ts->tv_sec++;
+        ts->tv_nsec -= 1000000000L;
+    }
+}
+
+static long long timespec_to_ms(const struct timespec *ts) {
+    return (long long)ts->tv_sec * 1000LL + ts->tv_nsec / 1000000L;
+}
 
 static void *worker_result(void *arg) {
     uintptr_t value = (uintptr_t)arg;
@@ -52,14 +69,65 @@ static void *cond_worker(void *arg) {
     return (void *)(uintptr_t)0x55;
 }
 
+static void *timed_cond_worker(void *arg) {
+    (void)arg;
+    pthread_mutex_lock(&g_cond_mutex);
+    g_cond_ready = 2;
+    pthread_cond_signal(&g_cond);
+    pthread_mutex_unlock(&g_cond_mutex);
+    return (void *)(uintptr_t)0x66;
+}
+
+static pthread_once_t g_once = PTHREAD_ONCE_INIT;
+static int g_once_count;
+
+static void once_init(void) {
+    g_once_count++;
+}
+
+static void *once_worker(void *arg) {
+    (void)arg;
+    pthread_once(&g_once, once_init);
+    return 0;
+}
+
+static pthread_rwlock_t g_rwlock = PTHREAD_RWLOCK_INITIALIZER;
+static pthread_barrier_t g_barrier;
+static pthread_spinlock_t g_spin;
+
+static void *barrier_worker(void *arg) {
+    (void)arg;
+    int rc = pthread_barrier_wait(&g_barrier);
+    return (void *)(uintptr_t)(rc == PTHREAD_BARRIER_SERIAL_THREAD ? 2 : 1);
+}
+
 static pthread_key_t g_key;
 static int g_tls_worker_errno;
+static int g_tls_worker_tid;
+
+static void *quick_worker(void *arg) {
+    return arg;
+}
+
+static pthread_mutex_t g_detach_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_detach_cond = PTHREAD_COND_INITIALIZER;
+static int g_detach_done;
+
+static void *detached_worker(void *arg) {
+    (void)arg;
+    pthread_mutex_lock(&g_detach_mutex);
+    g_detach_done = 1;
+    pthread_cond_signal(&g_detach_cond);
+    pthread_mutex_unlock(&g_detach_mutex);
+    return (void *)(uintptr_t)0x77;
+}
 
 static void *tls_worker(void *arg) {
     (void)arg;
     pthread_setspecific(g_key, (void *)(uintptr_t)0x2222);
     errno = 77;
     g_tls_worker_errno = errno;
+    g_tls_worker_tid = (int)gettid();
     if ((uintptr_t)pthread_getspecific(g_key) != 0x2222) {
         return (void *)(uintptr_t)1;
     }
@@ -79,6 +147,37 @@ int main(void) {
     int create_ok = (rc == 0 && jrc == 0 && (uintptr_t)res == 31);
     printf("[musl-pthread-test] create/join %s\n",
            create_ok ? "ok" : "fail");
+
+    int reclaim_ok = 1;
+    for (int i = 0; i < 230; i++) {
+        pthread_t rt;
+        void *rr = 0;
+        if (pthread_create(&rt, NULL, quick_worker,
+                           (void *)(uintptr_t)(i + 1)) != 0 ||
+            pthread_join(rt, &rr) != 0 ||
+            rr != (void *)(uintptr_t)(i + 1)) {
+            reclaim_ok = 0;
+            break;
+        }
+    }
+    printf("[musl-pthread-test] reclaim %s\n", reclaim_ok ? "ok" : "fail");
+
+    pthread_attr_t detached_attr;
+    pthread_attr_init(&detached_attr);
+    pthread_attr_setdetachstate(&detached_attr, PTHREAD_CREATE_DETACHED);
+    pthread_t detached_thread;
+    int drc = pthread_create(&detached_thread, &detached_attr,
+                             detached_worker, 0);
+    int detach_ok = 0;
+    if (drc == 0) {
+        pthread_mutex_lock(&g_detach_mutex);
+        while (!g_detach_done) {
+            pthread_cond_wait(&g_detach_cond, &g_detach_mutex);
+        }
+        pthread_mutex_unlock(&g_detach_mutex);
+        detach_ok = 1;
+    }
+    printf("[musl-pthread-test] detach %s\n", detach_ok ? "ok" : "fail");
 
     pthread_t t1;
     pthread_t t2;
@@ -107,6 +206,112 @@ int main(void) {
     }
     printf("[musl-pthread-test] cond %s\n", cond_ok ? "ok" : "fail");
 
+    struct timespec ts1;
+    struct timespec ts2;
+    int time_ok = 0;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts1) == 0) {
+        struct timespec req;
+        req.tv_sec = 0;
+        req.tv_nsec = 250000000L;
+        if (nanosleep(&req, 0) == 0 &&
+            clock_gettime(CLOCK_MONOTONIC, &ts2) == 0 &&
+            timespec_to_ms(&ts2) >= timespec_to_ms(&ts1) + 200) {
+            time_ok = 1;
+        }
+    }
+    printf("[musl-pthread-test] time %s\n", time_ok ? "ok" : "fail");
+
+    int timedwait_ok = 0;
+    pthread_mutex_lock(&g_cond_mutex);
+    struct timespec timeout_ts;
+    clock_gettime(CLOCK_REALTIME, &timeout_ts);
+    timespec_add_ms(&timeout_ts, 50);
+    int tw_rc = pthread_cond_timedwait(&g_cond, &g_cond_mutex, &timeout_ts);
+    pthread_mutex_unlock(&g_cond_mutex);
+    timedwait_ok = (tw_rc == ETIMEDOUT);
+    printf("[musl-pthread-test] timedwait %s\n",
+           timedwait_ok ? "ok" : "fail");
+
+    int timedwait_signal_ok = 0;
+    g_cond_ready = 0;
+    int tws_create = pthread_create(&th, NULL, timed_cond_worker, 0);
+    if (tws_create == 0) {
+        pthread_mutex_lock(&g_cond_mutex);
+        clock_gettime(CLOCK_REALTIME, &timeout_ts);
+        timespec_add_ms(&timeout_ts, 2000);
+        while (!g_cond_ready) {
+            int r = pthread_cond_timedwait(&g_cond, &g_cond_mutex,
+                                           &timeout_ts);
+            if (r == ETIMEDOUT || r != 0) {
+                break;
+            }
+        }
+        pthread_mutex_unlock(&g_cond_mutex);
+        void *tws_res = 0;
+        int tws_join = pthread_join(th, &tws_res);
+        timedwait_signal_ok = (tws_join == 0 && g_cond_ready == 2 &&
+                               (uintptr_t)tws_res == 0x66);
+    }
+    printf("[musl-pthread-test] timedwait-signal %s\n",
+           timedwait_signal_ok ? "ok" : "fail");
+
+    int timedlock_ok = 0;
+    pthread_mutex_t timed_mutex = PTHREAD_MUTEX_INITIALIZER;
+    pthread_mutex_lock(&timed_mutex);
+    clock_gettime(CLOCK_REALTIME, &timeout_ts);
+    timespec_add_ms(&timeout_ts, 50);
+    int tl_rc = pthread_mutex_timedlock(&timed_mutex, &timeout_ts);
+    pthread_mutex_unlock(&timed_mutex);
+    timedlock_ok = (tl_rc == ETIMEDOUT);
+    printf("[musl-pthread-test] timedlock %s\n",
+           timedlock_ok ? "ok" : "fail");
+
+    int rw_ok = (pthread_rwlock_rdlock(&g_rwlock) == 0 &&
+                 pthread_rwlock_rdlock(&g_rwlock) == 0 &&
+                 pthread_rwlock_unlock(&g_rwlock) == 0 &&
+                 pthread_rwlock_unlock(&g_rwlock) == 0 &&
+                 pthread_rwlock_wrlock(&g_rwlock) == 0 &&
+                 pthread_rwlock_tryrdlock(&g_rwlock) == EBUSY &&
+                 pthread_rwlock_unlock(&g_rwlock) == 0);
+    printf("[musl-pthread-test] rwlock %s\n", rw_ok ? "ok" : "fail");
+
+    int barrier_ok = 0;
+    if (pthread_barrier_init(&g_barrier, NULL, 2) == 0) {
+        int bc = pthread_create(&th, NULL, barrier_worker, 0);
+        if (bc == 0) {
+            int brc = pthread_barrier_wait(&g_barrier);
+            void *bres = 0;
+            int bj = pthread_join(th, &bres);
+            int serial = (brc == PTHREAD_BARRIER_SERIAL_THREAD ? 1 : 0) +
+                         ((uintptr_t)bres == 2 ? 1 : 0);
+            barrier_ok = (bj == 0 &&
+                          (brc == 0 ||
+                           brc == PTHREAD_BARRIER_SERIAL_THREAD) &&
+                          serial == 1);
+        }
+        pthread_barrier_destroy(&g_barrier);
+    }
+    printf("[musl-pthread-test] barrier %s\n", barrier_ok ? "ok" : "fail");
+
+    int spin_ok = (pthread_spin_init(&g_spin, 0) == 0 &&
+                   pthread_spin_lock(&g_spin) == 0 &&
+                   pthread_spin_trylock(&g_spin) == EBUSY &&
+                   pthread_spin_unlock(&g_spin) == 0 &&
+                   pthread_spin_trylock(&g_spin) == 0 &&
+                   pthread_spin_unlock(&g_spin) == 0);
+    printf("[musl-pthread-test] spin %s\n", spin_ok ? "ok" : "fail");
+
+    int once_ok = 0;
+    pthread_once(&g_once, once_init);
+    int once_c = pthread_create(&th, NULL, once_worker, 0);
+    if (once_c == 0) {
+        pthread_once(&g_once, once_init);
+        void *once_res = 0;
+        int once_j = pthread_join(th, &once_res);
+        once_ok = (once_j == 0 && g_once_count == 1);
+    }
+    printf("[musl-pthread-test] once %s\n", once_ok ? "ok" : "fail");
+
     int krc = pthread_key_create(&g_key, 0);
     pthread_setspecific(g_key, (void *)(uintptr_t)0x1111);
     errno = 11;
@@ -116,8 +321,23 @@ int main(void) {
     int tj = c4 == 0 ? pthread_join(tls_thread, &tls_res) : -1;
     int tls_ok = (krc == 0 && c4 == 0 && tj == 0 && tls_res == 0 &&
                   (uintptr_t)pthread_getspecific(g_key) == 0x1111 &&
-                  errno == 11);
+                  errno == 11 && g_tls_worker_tid > 0 &&
+                  g_tls_worker_tid != (int)gettid());
     printf("[musl-pthread-test] tls %s\n", tls_ok ? "ok" : "fail");
+
+    int posix_ok = 0;
+    void *map = mmap(NULL, 8192, PROT_READ | PROT_WRITE,
+                     MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (map != MAP_FAILED) {
+        volatile unsigned char *mem = (volatile unsigned char *)map;
+        mem[0] = 0x11;
+        mem[8191] = 0x22;
+        int prc = mprotect(map, 4096, PROT_READ);
+        int mrc = munmap(map, 8192);
+        posix_ok = (mem != 0 && prc == 0 && mrc == 0);
+    }
+    posix_ok = posix_ok && getpid() > 0 && gettid() > 0;
+    printf("[musl-pthread-test] posix %s\n", posix_ok ? "ok" : "fail");
 
     printf("[musl-pthread-test] done\n");
     return 0;

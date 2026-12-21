@@ -177,6 +177,12 @@ long oa_futex_wait(void *uaddr, unsigned int value) {
                        (long)value, 0, 0, 0);
 }
 
+long oa_futex_wait_timeout(void *uaddr, unsigned int value,
+                           unsigned long timeout_ms) {
+    return oa_syscall6(OA_SYS_FUTEX, OA_FUTEX_WAIT_TIMEOUT, (long)uaddr,
+                       (long)value, (long)timeout_ms, 0, 0);
+}
+
 long oa_futex_wake(void *uaddr, int count) {
     return oa_syscall6(OA_SYS_FUTEX, OA_FUTEX_WAKE, (long)uaddr,
                        (long)count, 0, 0, 0);

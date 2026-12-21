@@ -18,6 +18,7 @@ typedef struct {
     void *uaddr;
     oa_tid_t tid;
     int pid;
+    unsigned long long deadline;
 } futex_waiter_t;
 
 static futex_waiter_t g_waiters[OA_FUTEX_WAITERS];
@@ -32,11 +33,13 @@ int futex_init(void) {
         g_waiters[i].uaddr = 0;
         g_waiters[i].tid = 0;
         g_waiters[i].pid = 0;
+        g_waiters[i].deadline = 0;
     }
     return OA_FUTEX_OK;
 }
 
-int futex_wait(void *uaddr, unsigned int expected) {
+static int futex_wait_impl(void *uaddr, unsigned int expected,
+                           unsigned long long deadline) {
     if (!futex_uaddr_valid(uaddr)) {
         return OA_FUTEX_EINVAL;
     }
@@ -65,11 +68,28 @@ int futex_wait(void *uaddr, unsigned int expected) {
     g_waiters[slot].uaddr = uaddr;
     g_waiters[slot].tid = tid;
     g_waiters[slot].pid = info.tgid;
+    g_waiters[slot].deadline = deadline;
     if (thread_block(tid) != OA_THREAD_OK) {
         g_waiters[slot].used = 0;
+        g_waiters[slot].deadline = 0;
         return OA_FUTEX_EINVAL;
     }
     return OA_FUTEX_OK;
+}
+
+int futex_wait(void *uaddr, unsigned int expected) {
+    return futex_wait_impl(uaddr, expected, 0);
+}
+
+int futex_wait_until(void *uaddr, unsigned int expected,
+                     unsigned long long deadline_ticks) {
+    if (!futex_uaddr_valid(uaddr)) {
+        return OA_FUTEX_EINVAL;
+    }
+    if (*(volatile unsigned int *)uaddr != expected) {
+        return OA_FUTEX_EAGAIN;
+    }
+    return futex_wait_impl(uaddr, expected, deadline_ticks);
 }
 
 int futex_wake(void *uaddr, int count) {
@@ -86,6 +106,24 @@ int futex_wake(void *uaddr, int count) {
         }
         oa_tid_t tid = g_waiters[i].tid;
         g_waiters[i].used = 0;
+        g_waiters[i].deadline = 0;
+        if (thread_wake(tid) == OA_THREAD_OK) {
+            woken++;
+        }
+    }
+    return woken;
+}
+
+int futex_wake_expired(unsigned long long now_ticks) {
+    int woken = 0;
+    for (int i = 0; i < OA_FUTEX_WAITERS; i++) {
+        if (!g_waiters[i].used || g_waiters[i].deadline == 0 ||
+            now_ticks < g_waiters[i].deadline) {
+            continue;
+        }
+        oa_tid_t tid = g_waiters[i].tid;
+        g_waiters[i].used = 0;
+        g_waiters[i].deadline = 0;
         if (thread_wake(tid) == OA_THREAD_OK) {
             woken++;
         }
@@ -98,6 +136,7 @@ int futex_remove_tid(int tid) {
     for (int i = 0; i < OA_FUTEX_WAITERS; i++) {
         if (g_waiters[i].used && g_waiters[i].tid == tid) {
             g_waiters[i].used = 0;
+            g_waiters[i].deadline = 0;
             removed++;
         }
     }
@@ -109,6 +148,7 @@ int futex_remove_pid(int pid) {
     for (int i = 0; i < OA_FUTEX_WAITERS; i++) {
         if (g_waiters[i].used && g_waiters[i].pid == pid) {
             g_waiters[i].used = 0;
+            g_waiters[i].deadline = 0;
             removed++;
         }
     }

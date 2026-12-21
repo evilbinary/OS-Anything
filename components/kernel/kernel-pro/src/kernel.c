@@ -53,6 +53,16 @@ static void halt(const char *message) {
 
 static volatile int g_bootstrap_tick;
 
+static volatile int g_idle_stack[2048] __attribute__((aligned(16)));
+static oa_context_t g_idle_context;
+
+static void thread_idle_entry(void *arg) {
+    (void)arg;
+    for (;;) {
+        cpu_wfi();
+    }
+}
+
 static oa_tid_t thread_pick_next(oa_tid_t current) {
     int tids[OA_THREAD_SCHED_MAX];
     int count = 0;
@@ -84,6 +94,34 @@ static void thread_finish(void) {
     }
 }
 
+static int thread_any_blocked(void) {
+    for (oa_tid_t tid = thread_first(); tid > 0; tid = thread_next(tid)) {
+        if (thread_is_blocked(tid)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void *thread_enter_idle(void) {
+    if (!g_idle_context) {
+        if (context_create_user(
+                thread_idle_entry, 0,
+                (void *)((unsigned long)g_idle_stack + sizeof(g_idle_stack)),
+                (void *)g_idle_stack, sizeof(g_idle_stack), 0,
+                OA_CONTEXT_FLAG_KERNEL | OA_CONTEXT_FLAG_FPU,
+                &g_idle_context) != OA_CONTEXT_OK) {
+            thread_finish();
+        }
+    }
+    (void)thread_set_current(0);
+    void *frame = context_activate(g_idle_context);
+    if (!frame) {
+        thread_finish();
+    }
+    return frame;
+}
+
 static void *thread_reschedule(void *frame) {
     oa_tid_t current = thread_current();
     process_mt_pid_t current_pid = process_mt_current();
@@ -104,6 +142,9 @@ static void *thread_reschedule(void *frame) {
     }
     if (current > 0 && thread_is_runnable(current)) {
         return frame;
+    }
+    if (thread_any_blocked()) {
+        return thread_enter_idle();
     }
     thread_finish();
     return frame;
@@ -150,6 +191,7 @@ static void *thread_trap(void *frame) {
     if (irq < 1020) {
         irq_dispatch(irq);
         intc_eoi(irq);
+        (void)futex_wake_expired(timer_ticks());
         if (g_bootstrap_tick) {
             g_bootstrap_tick = 0;
             process_mt_pid_t pid = process_mt_current();

@@ -6,9 +6,9 @@
 apiVersion: osa/v0
 kind: Interface
 id: futex.v1
-version: 1.0.0
+version: 1.1.0
 status: experimental
-summary: 内核 futex 等待队列。按 4 字节对齐的 uaddr 维护等待线程，支持比较后阻塞、定向唤醒以及线程/进程退出清理；不直接实现用户态 futex 路径或调度策略。
+summary: 内核 futex 等待队列。按 4 字节对齐的 uaddr 维护等待线程，支持比较后阻塞、定向唤醒、定时等待超时唤醒以及线程/进程退出清理；不直接实现用户态 futex 路径或调度策略。
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
@@ -34,6 +34,19 @@ methods:
       - 等待队列满返回 -12
       - 成功时当前线程进入 blocked 状态，由 futex_wake/remove 唤醒或清理
 
+  - name: futex_wait_until
+    summary: 与 futex_wait 相同，但等待项带绝对 deadline_ticks；到期后由 futex_wake_expired 唤醒。
+    inputs:
+      - { name: uaddr, type: "void *" }
+      - { name: expected, type: "unsigned int" }
+      - { name: deadline_ticks, type: u64 }
+    output: i32
+    side_effects: none
+    invariants:
+      - uaddr 必须非空且 4 字节对齐
+      - deadline_ticks 为 0 时表示不超时
+      - 值不匹配时返回 -11 且不阻塞
+
   - name: futex_wake
     summary: 唤醒等待在 uaddr 上的最多 count 个线程。
     inputs:
@@ -46,6 +59,16 @@ methods:
       - count <= 0 时返回 0
       - 返回实际唤醒的线程数
       - 等待者按入队顺序唤醒
+
+  - name: futex_wake_expired
+    summary: 唤醒所有 deadline_ticks <= now_ticks 的定时等待线程并释放等待槽位。
+    inputs:
+      - { name: now_ticks, type: u64 }
+    output: i32
+    side_effects: none
+    invariants:
+      - 无超时等待项不受影响
+      - 返回实际唤醒的线程数
 
   - name: futex_remove_tid
     summary: 移除指定线程在所有 futex 队列中的等待项。

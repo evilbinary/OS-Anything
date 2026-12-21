@@ -9,7 +9,7 @@ id: musl-pthread-test
 role: app
 version: 0.1.0
 status: experimental
-description: "musl pthread 最小验证程序：pthread_create/join、互斥锁、条件变量和线程局部存储/errno 隔离。"
+description: "musl pthread 常用功能验证程序：pthread_create/join/detach/reclaim、mutex/timedlock、cond/timedwait、rwlock、barrier、spin、once 和 TLS/errno 隔离，以及 clock_gettime/nanosleep 计时。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c

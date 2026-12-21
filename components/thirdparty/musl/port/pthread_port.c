@@ -14,6 +14,7 @@
 #include <pthread.h>
 #include <stdint.h>
 #include <string.h>
+#include <time.h>
 
 #include "libc.h"
 #include "libuser.h"
@@ -42,6 +43,29 @@ static volatile int g_main_ready;
 static volatile int g_threads_ready;
 static unsigned char g_key_used[OA_PTHREAD_KEYS];
 static void (*g_key_dtor[OA_PTHREAD_KEYS])(void *);
+
+/* Static stack used by exiting threads so joiners may unmap the original
+ * user stack as soon as the exit state is published. */
+unsigned char oa_musl_pthread_exit_stack[1024] __attribute__((aligned(16)));
+
+__attribute__((noreturn, noinline, visibility("hidden")))
+void oa_musl_pthread_exit_finish(struct __pthread *self, void *result);
+
+__asm__(
+    ".text\n"
+    ".global oa_musl_pthread_exit_on_stack\n"
+    ".type oa_musl_pthread_exit_on_stack, %function\n"
+    "oa_musl_pthread_exit_on_stack:\n"
+    "    adrp x2, oa_musl_pthread_exit_stack\n"
+    "    add x2, x2, :lo12:oa_musl_pthread_exit_stack\n"
+    "    add x2, x2, #1024\n"
+    "    and x2, x2, #-16\n"
+    "    mov sp, x2\n"
+    "    b oa_musl_pthread_exit_finish\n"
+);
+
+extern void oa_musl_pthread_exit_on_stack(struct __pthread *self, void *result)
+    __attribute__((noreturn));
 
 static struct __pthread *oa_musl_tp(void) {
     unsigned long tp = 0;
@@ -101,15 +125,26 @@ static void oa_pthread_run_dtors(struct __pthread *self) {
     }
 }
 
-_Noreturn void pthread_exit(void *result) {
-    struct __pthread *self = oa_pthread_current();
+__attribute__((noreturn, noinline, visibility("hidden")))
+void oa_musl_pthread_exit_finish(struct __pthread *self, void *result) {
     self->result = result;
     oa_pthread_run_dtors(self);
+    int detached = __atomic_load_n(&self->detached, __ATOMIC_ACQUIRE);
+    void *stack_base = self->stack_base;
+    unsigned long stack_size = self->stack_size;
     __atomic_store_n(&self->state, 1, __ATOMIC_RELEASE);
     (void)oa_futex_wake((void *)&self->state, INT_MAX);
+    if (detached && stack_base && stack_size) {
+        (void)oa_munmap(stack_base, stack_size);
+    }
     for (;;) {
         (void)oa_exit(0);
     }
+}
+
+_Noreturn void pthread_exit(void *result) {
+    struct __pthread *self = oa_pthread_current();
+    oa_musl_pthread_exit_on_stack(self, result);
 }
 
 static void oa_pthread_entry(void *arg) {
@@ -188,6 +223,9 @@ int pthread_join(pthread_t t, void **res) {
     if (res) {
         *res = t->result;
     }
+    void *stack_base = t->stack_base;
+    unsigned long stack_size = t->stack_size;
+    (void)oa_munmap(stack_base, stack_size);
     return 0;
 }
 
@@ -247,6 +285,51 @@ int pthread_attr_getstacksize(const pthread_attr_t *a, size_t *size) {
     return 0;
 }
 
+int pthread_attr_getguardsize(const pthread_attr_t *a, size_t *size) {
+    if (!a || !size) {
+        return EINVAL;
+    }
+    *size = a->__u.__s[2];
+    return 0;
+}
+
+int pthread_attr_setguardsize(pthread_attr_t *a, size_t size) {
+    if (!a) {
+        return EINVAL;
+    }
+    a->__u.__s[2] = size;
+    return 0;
+}
+
+int pthread_attr_setstack(pthread_attr_t *a, void *addr, size_t size) {
+    (void)a;
+    (void)addr;
+    (void)size;
+    return ENOTSUP;
+}
+
+int pthread_attr_getstack(const pthread_attr_t *a, void **addr, size_t *size) {
+    (void)a;
+    (void)addr;
+    (void)size;
+    return ENOTSUP;
+}
+
+int pthread_attr_setscope(pthread_attr_t *a, int scope) {
+    if (!a || scope != PTHREAD_SCOPE_SYSTEM) {
+        return EINVAL;
+    }
+    return 0;
+}
+
+int pthread_attr_getscope(const pthread_attr_t *a, int *scope) {
+    if (!a || !scope) {
+        return EINVAL;
+    }
+    *scope = PTHREAD_SCOPE_SYSTEM;
+    return 0;
+}
+
 /* ---- mutex -------------------------------------------------------------- */
 typedef struct {
     volatile int lock;
@@ -286,6 +369,86 @@ int pthread_mutexattr_gettype(const pthread_mutexattr_t *a, int *type) {
         return EINVAL;
     }
     *type = (int)(a->__attr & 3U);
+    return 0;
+}
+
+int pthread_mutexattr_setpshared(pthread_mutexattr_t *a, int pshared) {
+    if (!a || (pshared != PTHREAD_PROCESS_PRIVATE &&
+               pshared != PTHREAD_PROCESS_SHARED)) {
+        return EINVAL;
+    }
+    if (pshared) {
+        a->__attr |= 0x80000000U;
+    } else {
+        a->__attr &= ~0x80000000U;
+    }
+    return 0;
+}
+
+int pthread_mutexattr_getpshared(const pthread_mutexattr_t *a, int *pshared) {
+    if (!a || !pshared) {
+        return EINVAL;
+    }
+    *pshared = (a->__attr & 0x80000000U) ? PTHREAD_PROCESS_SHARED
+                                         : PTHREAD_PROCESS_PRIVATE;
+    return 0;
+}
+
+int pthread_mutexattr_setrobust(pthread_mutexattr_t *a, int robust) {
+    if (!a || (robust != PTHREAD_MUTEX_STALLED &&
+               robust != PTHREAD_MUTEX_ROBUST)) {
+        return EINVAL;
+    }
+    if (robust == PTHREAD_MUTEX_ROBUST) {
+        a->__attr |= 0x40000000U;
+    } else {
+        a->__attr &= ~0x40000000U;
+    }
+    return 0;
+}
+
+int pthread_mutexattr_getrobust(const pthread_mutexattr_t *a, int *robust) {
+    if (!a || !robust) {
+        return EINVAL;
+    }
+    *robust = (a->__attr & 0x40000000U) ? PTHREAD_MUTEX_ROBUST
+                                        : PTHREAD_MUTEX_STALLED;
+    return 0;
+}
+
+int pthread_mutexattr_setprotocol(pthread_mutexattr_t *a, int protocol) {
+    if (!a || protocol != PTHREAD_PRIO_NONE) {
+        return EINVAL;
+    }
+    a->__attr &= ~(3U << 28);
+    return 0;
+}
+
+int pthread_mutexattr_getprotocol(const pthread_mutexattr_t *a,
+                                  int *protocol) {
+    if (!a || !protocol) {
+        return EINVAL;
+    }
+    *protocol = PTHREAD_PRIO_NONE;
+    return 0;
+}
+
+int pthread_mutex_getprioceiling(const pthread_mutex_t *m, int *ceiling) {
+    (void)m;
+    if (!ceiling) {
+        return EINVAL;
+    }
+    *ceiling = 0;
+    return 0;
+}
+
+int pthread_mutex_setprioceiling(pthread_mutex_t *m, int ceiling,
+                                 int *old) {
+    (void)m;
+    if (old) {
+        *old = 0;
+    }
+    (void)ceiling;
     return 0;
 }
 
@@ -363,8 +526,45 @@ int pthread_mutex_lock(pthread_mutex_t *mp) {
 
 int pthread_mutex_timedlock(pthread_mutex_t *mp,
                             const struct timespec *ts) {
-    (void)ts;
-    return pthread_mutex_lock(mp);
+    if (!mp) {
+        return EINVAL;
+    }
+    if (!ts) {
+        return pthread_mutex_lock(mp);
+    }
+    if (ts->tv_nsec < 0 || ts->tv_nsec >= 1000000000L) {
+        return EINVAL;
+    }
+    oa_mutex_t *m = (oa_mutex_t *)mp;
+    struct timespec now;
+    if (clock_gettime(CLOCK_REALTIME, &now) != 0) {
+        return errno;
+    }
+    unsigned long long deadline =
+        (unsigned long long)ts->tv_sec * 1000ULL +
+        ((unsigned long long)ts->tv_nsec + 999999ULL) / 1000000ULL;
+    for (;;) {
+        int rc = pthread_mutex_trylock(mp);
+        if (rc != EBUSY) {
+            return rc;
+        }
+        if (clock_gettime(CLOCK_REALTIME, &now) != 0) {
+            return errno;
+        }
+        unsigned long long current =
+            (unsigned long long)now.tv_sec * 1000ULL +
+            ((unsigned long long)now.tv_nsec + 999999ULL) / 1000000ULL;
+        if (current >= deadline) {
+            return ETIMEDOUT;
+        }
+        unsigned long long remain = deadline - current;
+        int lock_val = __atomic_load_n(&m->lock, __ATOMIC_RELAXED);
+        __atomic_fetch_add(&m->waiters, 1, __ATOMIC_SEQ_CST);
+        (void)oa_futex_wait_timeout((void *)&m->lock,
+                                    (unsigned int)lock_val,
+                                    (unsigned long)remain);
+        __atomic_fetch_sub(&m->waiters, 1, __ATOMIC_SEQ_CST);
+    }
 }
 
 int pthread_mutex_unlock(pthread_mutex_t *mp) {
@@ -400,17 +600,20 @@ int pthread_mutex_consistent(pthread_mutex_t *mp) {
 typedef struct {
     volatile int seq;
     volatile int waiters;
+    int clock;
 } oa_cond_t;
 
 _Static_assert(sizeof(oa_cond_t) <= sizeof(pthread_cond_t),
                "pthread_cond_t too small");
 
 int pthread_cond_init(pthread_cond_t *cp, const pthread_condattr_t *attr) {
-    (void)attr;
     if (!cp) {
         return EINVAL;
     }
     memset(cp, 0, sizeof(*cp));
+    if (attr) {
+        ((oa_cond_t *)cp)->clock = (int)(attr->__attr & 0x7fffffffU);
+    }
     return 0;
 }
 
@@ -440,12 +643,68 @@ int pthread_cond_wait(pthread_cond_t *cp, pthread_mutex_t *mp) {
 
 int pthread_cond_timedwait(pthread_cond_t *cp, pthread_mutex_t *mp,
                            const struct timespec *ts) {
+    if (!cp || !mp) {
+        return EINVAL;
+    }
     if (!ts) {
         return pthread_cond_wait(cp, mp);
     }
-    (void)cp;
-    (void)mp;
-    return ENOTSUP;
+    if (ts->tv_sec < 0 || ts->tv_nsec < 0 ||
+        ts->tv_nsec >= 1000000000L) {
+        return EINVAL;
+    }
+    oa_cond_t *c = (oa_cond_t *)cp;
+    clockid_t clk = (clockid_t)c->clock;
+    struct timespec now;
+    if (clock_gettime(clk, &now) != 0) {
+        return errno;
+    }
+    unsigned long long deadline =
+        (unsigned long long)ts->tv_sec * 1000ULL +
+        ((unsigned long long)ts->tv_nsec + 999999ULL) / 1000000ULL;
+    unsigned long long current =
+        (unsigned long long)now.tv_sec * 1000ULL +
+        ((unsigned long long)now.tv_nsec + 999999ULL) / 1000000ULL;
+    if (current >= deadline) {
+        return ETIMEDOUT;
+    }
+    int seq = __atomic_load_n(&c->seq, __ATOMIC_ACQUIRE);
+    __atomic_fetch_add(&c->waiters, 1, __ATOMIC_SEQ_CST);
+    int rc = pthread_mutex_unlock(mp);
+    if (rc != 0) {
+        __atomic_fetch_sub(&c->waiters, 1, __ATOMIC_SEQ_CST);
+        return rc;
+    }
+    int timed_out = 0;
+    for (;;) {
+        if (__atomic_load_n(&c->seq, __ATOMIC_ACQUIRE) != seq) {
+            break;
+        }
+        if (clock_gettime(clk, &now) != 0) {
+            timed_out = 1;
+            break;
+        }
+        current = (unsigned long long)now.tv_sec * 1000ULL +
+                  ((unsigned long long)now.tv_nsec + 999999ULL) /
+                      1000000ULL;
+        if (current >= deadline) {
+            timed_out = 1;
+            break;
+        }
+        unsigned long long remain = deadline - current;
+        (void)oa_futex_wait_timeout((void *)&c->seq,
+                                    (unsigned int)seq,
+                                    (unsigned long)remain);
+    }
+    __atomic_fetch_sub(&c->waiters, 1, __ATOMIC_SEQ_CST);
+    int lock_rc = pthread_mutex_lock(mp);
+    if (lock_rc != 0) {
+        return lock_rc;
+    }
+    if (__atomic_load_n(&c->seq, __ATOMIC_ACQUIRE) != seq) {
+        return 0;
+    }
+    return timed_out ? ETIMEDOUT : 0;
 }
 
 int pthread_cond_signal(pthread_cond_t *cp) {
@@ -480,6 +739,387 @@ int pthread_condattr_init(pthread_condattr_t *a) {
 
 int pthread_condattr_destroy(pthread_condattr_t *a) {
     (void)a;
+    return 0;
+}
+
+int pthread_condattr_setclock(pthread_condattr_t *a, clockid_t clk) {
+    if (!a || (clk != CLOCK_REALTIME && clk != CLOCK_MONOTONIC)) {
+        return EINVAL;
+    }
+    a->__attr = (a->__attr & 0x80000000U) | (unsigned)clk;
+    return 0;
+}
+
+int pthread_condattr_getclock(const pthread_condattr_t *a, clockid_t *clk) {
+    if (!a || !clk) {
+        return EINVAL;
+    }
+    *clk = (clockid_t)(a->__attr & 0x7fffffffU);
+    return 0;
+}
+
+int pthread_condattr_setpshared(pthread_condattr_t *a, int pshared) {
+    if (!a || (pshared != PTHREAD_PROCESS_PRIVATE &&
+               pshared != PTHREAD_PROCESS_SHARED)) {
+        return EINVAL;
+    }
+    if (pshared) {
+        a->__attr |= 0x80000000U;
+    } else {
+        a->__attr &= 0x7fffffffU;
+    }
+    return 0;
+}
+
+int pthread_condattr_getpshared(const pthread_condattr_t *a, int *pshared) {
+    if (!a || !pshared) {
+        return EINVAL;
+    }
+    *pshared = (a->__attr & 0x80000000U) ? PTHREAD_PROCESS_SHARED
+                                         : PTHREAD_PROCESS_PRIVATE;
+    return 0;
+}
+
+/* ---- read/write locks --------------------------------------------------- */
+typedef struct {
+    volatile int state; /* 0 unlocked, >0 reader count, -1 writer */
+    volatile int waiters;
+} oa_rwlock_t;
+
+_Static_assert(sizeof(oa_rwlock_t) <= sizeof(pthread_rwlock_t),
+               "pthread_rwlock_t too small");
+
+static int oa_deadline_ms(const struct timespec *ts,
+                          unsigned long long *deadline) {
+    if (!ts || ts->tv_sec < 0 || ts->tv_nsec < 0 ||
+        ts->tv_nsec >= 1000000000L) {
+        return EINVAL;
+    }
+    *deadline = (unsigned long long)ts->tv_sec * 1000ULL +
+                ((unsigned long long)ts->tv_nsec + 999999ULL) /
+                    1000000ULL;
+    return 0;
+}
+
+static int oa_now_ms(clockid_t clk, unsigned long long *now) {
+    struct timespec ts;
+    if (clock_gettime(clk, &ts) != 0) {
+        return errno;
+    }
+    *now = (unsigned long long)ts.tv_sec * 1000ULL +
+           ((unsigned long long)ts.tv_nsec + 999999ULL) / 1000000ULL;
+    return 0;
+}
+
+int pthread_rwlockattr_init(pthread_rwlockattr_t *a) {
+    if (!a) {
+        return EINVAL;
+    }
+    a->__attr[0] = 0;
+    a->__attr[1] = 0;
+    return 0;
+}
+
+int pthread_rwlockattr_destroy(pthread_rwlockattr_t *a) {
+    (void)a;
+    return 0;
+}
+
+int pthread_rwlockattr_setpshared(pthread_rwlockattr_t *a, int pshared) {
+    if (!a || (pshared != PTHREAD_PROCESS_PRIVATE &&
+               pshared != PTHREAD_PROCESS_SHARED)) {
+        return EINVAL;
+    }
+    a->__attr[0] = (unsigned)pshared;
+    return 0;
+}
+
+int pthread_rwlockattr_getpshared(const pthread_rwlockattr_t *a,
+                                  int *pshared) {
+    if (!a || !pshared) {
+        return EINVAL;
+    }
+    *pshared = (int)a->__attr[0];
+    return 0;
+}
+
+int pthread_rwlock_init(pthread_rwlock_t *rp,
+                        const pthread_rwlockattr_t *attr) {
+    (void)attr;
+    if (!rp) {
+        return EINVAL;
+    }
+    memset(rp, 0, sizeof(*rp));
+    return 0;
+}
+
+int pthread_rwlock_destroy(pthread_rwlock_t *rp) {
+    (void)rp;
+    return 0;
+}
+
+int pthread_rwlock_tryrdlock(pthread_rwlock_t *rp) {
+    if (!rp) {
+        return EINVAL;
+    }
+    oa_rwlock_t *r = (oa_rwlock_t *)rp;
+    for (;;) {
+        int s = __atomic_load_n(&r->state, __ATOMIC_RELAXED);
+        if (s < 0) {
+            return EBUSY;
+        }
+        if (__atomic_compare_exchange_n(&r->state, &s, s + 1, 0,
+                                        __ATOMIC_ACQUIRE,
+                                        __ATOMIC_RELAXED)) {
+            return 0;
+        }
+    }
+}
+
+int pthread_rwlock_trywrlock(pthread_rwlock_t *rp) {
+    if (!rp) {
+        return EINVAL;
+    }
+    oa_rwlock_t *r = (oa_rwlock_t *)rp;
+    int expected = 0;
+    return __atomic_compare_exchange_n(&r->state, &expected, -1, 0,
+                                       __ATOMIC_ACQUIRE,
+                                       __ATOMIC_RELAXED)
+               ? 0
+               : EBUSY;
+}
+
+int pthread_rwlock_rdlock(pthread_rwlock_t *rp) {
+    if (!rp) {
+        return EINVAL;
+    }
+    oa_rwlock_t *r = (oa_rwlock_t *)rp;
+    for (;;) {
+        int s = __atomic_load_n(&r->state, __ATOMIC_RELAXED);
+        if (s >= 0) {
+            if (__atomic_compare_exchange_n(&r->state, &s, s + 1, 0,
+                                            __ATOMIC_ACQUIRE,
+                                            __ATOMIC_RELAXED)) {
+                return 0;
+            }
+            continue;
+        }
+        __atomic_fetch_add(&r->waiters, 1, __ATOMIC_SEQ_CST);
+        (void)oa_futex_wait((void *)&r->state, (unsigned int)s);
+        __atomic_fetch_sub(&r->waiters, 1, __ATOMIC_SEQ_CST);
+    }
+}
+
+int pthread_rwlock_wrlock(pthread_rwlock_t *rp) {
+    if (!rp) {
+        return EINVAL;
+    }
+    oa_rwlock_t *r = (oa_rwlock_t *)rp;
+    for (;;) {
+        int expected = 0;
+        if (__atomic_compare_exchange_n(&r->state, &expected, -1, 0,
+                                        __ATOMIC_ACQUIRE,
+                                        __ATOMIC_RELAXED)) {
+            return 0;
+        }
+        __atomic_fetch_add(&r->waiters, 1, __ATOMIC_SEQ_CST);
+        (void)oa_futex_wait((void *)&r->state, (unsigned int)expected);
+        __atomic_fetch_sub(&r->waiters, 1, __ATOMIC_SEQ_CST);
+    }
+}
+
+int pthread_rwlock_unlock(pthread_rwlock_t *rp) {
+    if (!rp) {
+        return EINVAL;
+    }
+    oa_rwlock_t *r = (oa_rwlock_t *)rp;
+    int s = __atomic_load_n(&r->state, __ATOMIC_RELAXED);
+    if (s == -1) {
+        __atomic_store_n(&r->state, 0, __ATOMIC_RELEASE);
+        if (__atomic_load_n(&r->waiters, __ATOMIC_SEQ_CST) > 0) {
+            (void)oa_futex_wake((void *)&r->state, INT_MAX);
+        }
+        return 0;
+    }
+    if (s > 0) {
+        int prev = __atomic_fetch_sub(&r->state, 1, __ATOMIC_RELEASE);
+        if (prev == 1 &&
+            __atomic_load_n(&r->waiters, __ATOMIC_SEQ_CST) > 0) {
+            (void)oa_futex_wake((void *)&r->state, INT_MAX);
+        }
+        return 0;
+    }
+    return EPERM;
+}
+
+static int oa_rwlock_timedlock(pthread_rwlock_t *rp,
+                               const struct timespec *ts, int write) {
+    if (!rp) {
+        return EINVAL;
+    }
+    if (!ts) {
+        return write ? pthread_rwlock_wrlock(rp)
+                     : pthread_rwlock_rdlock(rp);
+    }
+    unsigned long long deadline = 0;
+    int rc = oa_deadline_ms(ts, &deadline);
+    if (rc != 0) {
+        return rc;
+    }
+    oa_rwlock_t *r = (oa_rwlock_t *)rp;
+    for (;;) {
+        rc = write ? pthread_rwlock_trywrlock(rp)
+                   : pthread_rwlock_tryrdlock(rp);
+        if (rc != EBUSY) {
+            return rc;
+        }
+        unsigned long long now = 0;
+        rc = oa_now_ms(CLOCK_REALTIME, &now);
+        if (rc != 0) {
+            return rc;
+        }
+        if (now >= deadline) {
+            return ETIMEDOUT;
+        }
+        int s = __atomic_load_n(&r->state, __ATOMIC_RELAXED);
+        __atomic_fetch_add(&r->waiters, 1, __ATOMIC_SEQ_CST);
+        (void)oa_futex_wait_timeout((void *)&r->state,
+                                    (unsigned int)s,
+                                    (unsigned long)(deadline - now));
+        __atomic_fetch_sub(&r->waiters, 1, __ATOMIC_SEQ_CST);
+    }
+}
+
+int pthread_rwlock_timedrdlock(pthread_rwlock_t *rp,
+                               const struct timespec *ts) {
+    return oa_rwlock_timedlock(rp, ts, 0);
+}
+
+int pthread_rwlock_timedwrlock(pthread_rwlock_t *rp,
+                               const struct timespec *ts) {
+    return oa_rwlock_timedlock(rp, ts, 1);
+}
+
+/* ---- barriers and spinlocks -------------------------------------------- */
+typedef struct {
+    unsigned int count;
+    volatile int arrived;
+    volatile int generation;
+} oa_barrier_t;
+
+_Static_assert(sizeof(oa_barrier_t) <= sizeof(pthread_barrier_t),
+               "pthread_barrier_t too small");
+
+int pthread_barrierattr_init(pthread_barrierattr_t *a) {
+    if (!a) {
+        return EINVAL;
+    }
+    a->__attr = 0;
+    return 0;
+}
+
+int pthread_barrierattr_destroy(pthread_barrierattr_t *a) {
+    (void)a;
+    return 0;
+}
+
+int pthread_barrierattr_setpshared(pthread_barrierattr_t *a, int pshared) {
+    if (!a || (pshared != PTHREAD_PROCESS_PRIVATE &&
+               pshared != PTHREAD_PROCESS_SHARED)) {
+        return EINVAL;
+    }
+    a->__attr = (unsigned)pshared;
+    return 0;
+}
+
+int pthread_barrierattr_getpshared(const pthread_barrierattr_t *a,
+                                   int *pshared) {
+    if (!a || !pshared) {
+        return EINVAL;
+    }
+    *pshared = (int)a->__attr;
+    return 0;
+}
+
+int pthread_barrier_init(pthread_barrier_t *bp,
+                         const pthread_barrierattr_t *attr,
+                         unsigned count) {
+    (void)attr;
+    if (!bp || count < 1) {
+        return EINVAL;
+    }
+    memset(bp, 0, sizeof(*bp));
+    ((oa_barrier_t *)bp)->count = count;
+    return 0;
+}
+
+int pthread_barrier_destroy(pthread_barrier_t *bp) {
+    (void)bp;
+    return 0;
+}
+
+int pthread_barrier_wait(pthread_barrier_t *bp) {
+    if (!bp) {
+        return EINVAL;
+    }
+    oa_barrier_t *b = (oa_barrier_t *)bp;
+    int gen = __atomic_load_n(&b->generation, __ATOMIC_ACQUIRE);
+    int arrived = __atomic_add_fetch(&b->arrived, 1, __ATOMIC_ACQ_REL);
+    if ((unsigned int)arrived == b->count) {
+        __atomic_store_n(&b->arrived, 0, __ATOMIC_RELAXED);
+        __atomic_add_fetch(&b->generation, 1, __ATOMIC_RELEASE);
+        (void)oa_futex_wake((void *)&b->generation, INT_MAX);
+        return PTHREAD_BARRIER_SERIAL_THREAD;
+    }
+    while (__atomic_load_n(&b->generation, __ATOMIC_ACQUIRE) == gen) {
+        (void)oa_futex_wait((void *)&b->generation, (unsigned int)gen);
+    }
+    return 0;
+}
+
+int pthread_spin_init(pthread_spinlock_t *s, int pshared) {
+    (void)pshared;
+    if (!s) {
+        return EINVAL;
+    }
+    *s = 0;
+    return 0;
+}
+
+int pthread_spin_destroy(pthread_spinlock_t *s) {
+    (void)s;
+    return 0;
+}
+
+int pthread_spin_lock(pthread_spinlock_t *s) {
+    if (!s) {
+        return EINVAL;
+    }
+    while (__atomic_exchange_n(s, 1, __ATOMIC_ACQUIRE) != 0) {
+        while (__atomic_load_n(s, __ATOMIC_RELAXED) != 0) {
+            __asm__ volatile("yield" ::: "memory");
+        }
+    }
+    return 0;
+}
+
+int pthread_spin_trylock(pthread_spinlock_t *s) {
+    if (!s) {
+        return EINVAL;
+    }
+    int expected = 0;
+    return __atomic_compare_exchange_n(s, &expected, 1, 0,
+                                       __ATOMIC_ACQUIRE,
+                                       __ATOMIC_RELAXED)
+               ? 0
+               : EBUSY;
+}
+
+int pthread_spin_unlock(pthread_spinlock_t *s) {
+    if (!s) {
+        return EINVAL;
+    }
+    __atomic_store_n(s, 0, __ATOMIC_RELEASE);
     return 0;
 }
 

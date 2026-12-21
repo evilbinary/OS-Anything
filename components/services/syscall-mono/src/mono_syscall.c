@@ -213,9 +213,8 @@ static long mono_sys_clone(long flags, long entry, long arg,
     return (long)tid;
 }
 
-static long mono_sys_futex(long op, long uaddr, long value,
-                           long a3, long a4, long a5) {
-    (void)a3;
+static long mono_sys_futex(long op, long uaddr, long value, long timeout_ms,
+                           long a4, long a5) {
     (void)a4;
     (void)a5;
     void *ptr = mono_syscall_uptr(uaddr);
@@ -248,6 +247,45 @@ static long mono_sys_futex(long op, long uaddr, long value,
             }
         }
         return (long)futex_wake(ptr, (int)value);
+    }
+    if (op == OA_MONO_FUTEX_WAIT_TIMEOUT) {
+        if (timeout_ms <= 0) {
+            return OA_MONO_EINVAL;
+        }
+        if (from_user) {
+            if (!ptr || (((unsigned long)ptr) & 3UL) != 0) {
+                return OA_MONO_EINVAL;
+            }
+            if (!user_range_ok(ptr, sizeof(unsigned int))) {
+                return OA_MONO_EFAULT;
+            }
+            unsigned int word = 0;
+            if (copy_from_user(&word, ptr, sizeof(word)) != 0) {
+                return OA_MONO_EFAULT;
+            }
+            if (word != (unsigned int)value) {
+                return OA_MONO_EAGAIN;
+            }
+        }
+        unsigned long hz = (unsigned long)timer_freq();
+        if (hz == 0) {
+            hz = 1;
+        }
+        unsigned long long ms = (unsigned long long)timeout_ms;
+        unsigned long long ticks = 0;
+        if (ms > (~0ULL - 999ULL) / hz) {
+            ticks = ~0ULL / 2;
+        } else {
+            ticks = (ms * hz + 999ULL) / 1000ULL;
+        }
+        if (ticks == 0) {
+            ticks = 1;
+        }
+        unsigned long long now = timer_ticks();
+        if (ticks > ~0ULL - now) {
+            ticks = ~0ULL - now;
+        }
+        return (long)futex_wait_until(ptr, (unsigned int)value, now + ticks);
     }
     return OA_MONO_EINVAL;
 }

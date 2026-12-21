@@ -9,7 +9,7 @@ id: musl
 role: runtime
 version: 1.2.5
 status: experimental
-description: "第三方 musl 1.2.5 C 库 EL0 移植（通过 libuser oa_* 适配 monolithic/baremetal/microkernel/direct 后端）：string/ctype/stdlib/malloc/stdio（整数与字符串格式化）与最小 pthread 子集，支持 printf/snprintf/qsort/strtol/malloc/pthread_create/join/mutex/cond 等；monolithic 下大块分配走 oa_mmap/oa_munmap，pthread 使用 oa_clone/oa_futex/TLS。"
+description: "第三方 musl 1.2.5 C 库 EL0 移植（通过 libuser oa_* 适配 monolithic/baremetal/microkernel/direct 后端）：string/ctype/stdlib/malloc/stdio（整数与字符串格式化）、时间/进程/POSIX 内存封装与常用 pthread 子集，支持 printf/snprintf/qsort/strtol/malloc/pthread_create/join/mutex/cond/rwlock/barrier/spin/once/clock_gettime/nanosleep/getpid/mmap 等；monolithic 下大块分配走 oa_mmap/oa_munmap，pthread 使用 oa_clone/oa_futex/TLS 与定时等待。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: MIT
 language: c
@@ -43,6 +43,8 @@ implementations:
       - port/stdio_port.c
       - port/musl_compat.c
       - port/pthread_port.c
+      - port/time_port.c
+      - port/libc_port.c
       - $third_party/src/string/bcmp.c
       - $third_party/src/string/bcopy.c
       - $third_party/src/string/bzero.c

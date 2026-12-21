@@ -128,6 +128,22 @@ int main(void) {
     CHECK(futex_wake(&word, 100) == 1);
     CHECK(futex_wake(&word, 100) == 0);
 
+    /* Timed wait: only wake once deadline ticks are reached. */
+    futex_init();
+    g_current = 2;
+    g_state[2] = 1;
+    word = 0;
+    CHECK(futex_wait_until(&word, 0, 10) == OA_FUTEX_OK);
+    CHECK(g_state[2] == 2);
+    CHECK(futex_wake_expired(9) == 0);
+    CHECK(g_state[2] == 2);
+    CHECK(futex_wake_expired(10) == 1);
+    CHECK(g_state[2] == 1);
+    CHECK(futex_wake_expired(10) == 0);
+    CHECK(futex_wait_until(&word, 1, 10) == OA_FUTEX_EAGAIN);
+    CHECK(futex_wait_until((void *)(unaligned + 1), 0, 10) ==
+          OA_FUTEX_EINVAL);
+
     if (failures) {
         printf("futex: %d test(s) failed\n", failures);
         return 1;

@@ -6,7 +6,7 @@
 apiVersion: osa/v0
 kind: Interface
 id: mono.syscall.v1
-version: 1.1.0
+version: 1.2.0
 status: experimental
 summary: monolithic 核心 syscall 分发接口。管理 128 个槽位的 syscall handler，提供与 libuser SVC ABI 兼容的调用约定（x0 为调用号，x1..x6 为参数）；核心 handler 基于 process-mt.v1/thread.v1，syscall-mono-posix 可在其上注册 POSIX memory syscall（mmap/munmap/mprotect）。
 author: "evilbinary <rootntsd@gmail.com>"
@@ -71,6 +71,7 @@ methods:
       - mmap/munmap/mprotect 使用 9/44/52 号段，由 syscall-mono-posix 注册，参数与 libuser oa_mmap/oa_munmap/oa_mprotect 兼容
       - 新增 gettid/exit_group/set_tls/get_tls 使用 61..64 号段
       - clone/futex 使用 65..66 号段；clone 参数为 (flags, entry, arg, user_stack_top, tls)
+      - futex op 为 WAIT=0 / WAKE=1 / WAIT_TIMEOUT=2；WAIT_TIMEOUT 的 a3 为超时毫秒数，由 timer ticks 转换为绝对截止时间
 
 compatibility:
   abi: function-call

@@ -40,7 +40,7 @@ class MonoSyscallContractTest(unittest.TestCase):
             "OA_MONO_SYS_FUTEX",
         ):
             self.assertIn(required, numbers)
-        self.assertEqual(iface.get("version"), "1.1.0")
+        self.assertEqual(iface.get("version"), "1.2.0")
 
     def test_syscall_mono_component_matches_abi(self) -> None:
         doc = spec.load_component(ROOT, "syscall-mono")
@@ -68,6 +68,7 @@ class MonoSyscallContractTest(unittest.TestCase):
             "process_mt_thread_create_user",
             "futex_wait",
             "futex_wake",
+            "futex_wait_until",
             "futex_remove_tid",
             "futex_remove_pid",
             "user_range_ok",
@@ -91,6 +92,12 @@ class MonoSyscallContractTest(unittest.TestCase):
         self.assertIn("mono_syscall_dispatch", text)
         self.assertIn("mono_posix_init", text)
         self.assertIn("sync_entry", text)
+        self.assertIn("futex_wake_expired", text)
+        futex_iface = spec.load_interface(ROOT, "futex.v1")
+        self.assertEqual(futex_iface.get("version"), "1.1.0")
+        futex_methods = {m["name"] for m in futex_iface.get("methods") or []}
+        self.assertIn("futex_wait_until", futex_methods)
+        self.assertIn("futex_wake_expired", futex_methods)
 
     def test_process_mt_profile_includes_syscall_mono(self) -> None:
         result = compose.compose(
@@ -278,18 +285,49 @@ class MonoSyscallContractTest(unittest.TestCase):
         for symbol in (
             "pthread_create",
             "pthread_join",
+            "pthread_detach",
             "pthread_mutex_lock",
             "pthread_cond_wait",
+            "pthread_cond_timedwait",
+            "pthread_mutex_timedlock",
+            "pthread_rwlock_rdlock",
+            "pthread_barrier_wait",
+            "pthread_spin_lock",
+            "pthread_once",
             "pthread_setspecific",
             "oa_clone",
             "oa_futex_wait",
+            "oa_futex_wait_timeout",
             "oa_futex_wake",
             "oa_set_tls",
+            "oa_musl_pthread_exit_finish",
+            "oa_munmap",
         ):
             self.assertIn(symbol, pthread_src)
+        self.assertIn("port/time_port.c", impl.get("sources") or [])
+        time_src = (spec.component_dir(ROOT, "musl") /
+                    "port" / "time_port.c").read_text(encoding="utf-8")
+        for symbol in ("clock_gettime", "nanosleep", "oa_futex_wait_timeout"):
+            self.assertIn(symbol, time_src)
+        self.assertIn("port/libc_port.c", impl.get("sources") or [])
+        libc_src = (spec.component_dir(ROOT, "musl") /
+                    "port" / "libc_port.c").read_text(encoding="utf-8")
+        for symbol in ("mmap", "munmap", "mprotect", "getpid",
+                       "gettid", "exit", "atexit"):
+            self.assertIn(symbol, libc_src)
+        header = (libuser_dir / "include" / "libuser.h").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("oa_futex_wait_timeout", header)
         pthread_test = spec.load_component(ROOT, "musl-pthread-test")
         families = spec.normalize_compatibility(pthread_test)["families"]
         self.assertIn("monolithic", families)
+        test_impl = (pthread_test.get("implementations") or {}).get("default") or {}
+        test_src = (spec.component_dir(ROOT, "musl-pthread-test") /
+                    test_impl["source"]).read_text(encoding="utf-8")
+        for symbol in ("reclaim", "detach", "pthread_mutex_lock",
+                       "pthread_cond_wait", "pthread_setspecific"):
+            self.assertIn(symbol, test_src)
 
 
 if __name__ == "__main__":

@@ -62,6 +62,7 @@
 #define OA_CLONE_DETACHED 1
 #define OA_FUTEX_WAIT 0
 #define OA_FUTEX_WAKE 1
+#define OA_FUTEX_WAIT_TIMEOUT 2
 
 #define OA_SIG_DFL 0
 #define OA_SIG_IGN 1
@@ -128,6 +129,8 @@ unsigned long oa_get_tls(void);
 long oa_clone(int flags, void (*entry)(void *), void *arg,
               void *stack_top, unsigned long tls);
 long oa_futex_wait(void *uaddr, unsigned int value);
+long oa_futex_wait_timeout(void *uaddr, unsigned int value,
+                           unsigned long timeout_ms);
 long oa_futex_wake(void *uaddr, int count);
 long oa_getcpu(void);
 long oa_setaffinity(int pid, int cpu);

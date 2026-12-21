@@ -249,13 +249,24 @@ long __oa_musl_syscall(long nr, long a0, long a1, long a2, long a3,
         return oa_unlink((const char *)a1);
     case SYS_ioctl:
         return -ENOSYS;
-    case SYS_getpid:
-    case SYS_gettid:
-        return 1;
+    case SYS_getpid: {
+        long value = oa_getpid();
+        return value >= 0 ? value : 1;
+    }
+    case SYS_gettid: {
+        long value = oa_gettid();
+        return value >= 0 ? value : 1;
+    }
     case SYS_getuid:
     case SYS_geteuid:
     case SYS_getgid:
     case SYS_getegid:
+        return 0;
+    case SYS_exit:
+        (void)oa_exit((int)a0);
+        return 0;
+    case SYS_exit_group:
+        (void)oa_exit_group((int)a0);
         return 0;
     case SYS_brk:
         return musl_brk(a0);

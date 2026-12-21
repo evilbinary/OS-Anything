@@ -9,7 +9,7 @@ id: futex
 role: kernel
 version: 0.1.0
 status: experimental
-description: "内核 futex 等待队列：按 uaddr 维护等待线程，提供比较后阻塞、定向唤醒以及按 TID/PID 清理，复用 thread.v1 的 block/wake。"
+description: "内核 futex 等待队列：按 uaddr 维护等待线程，提供比较后阻塞、定向唤醒、定时等待超时唤醒以及按 TID/PID 清理，复用 thread.v1 的 block/wake。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c

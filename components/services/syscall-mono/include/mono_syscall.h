@@ -33,6 +33,7 @@ typedef long (*mono_syscall_fn)(long, long, long, long, long, long);
 
 #define OA_MONO_FUTEX_WAIT 0
 #define OA_MONO_FUTEX_WAKE 1
+#define OA_MONO_FUTEX_WAIT_TIMEOUT 2
 
 int mono_syscall_init(void);
 int mono_syscall_register(unsigned int nr, mono_syscall_fn fn);

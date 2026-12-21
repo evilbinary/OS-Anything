@@ -48,6 +48,7 @@ static unsigned int g_futex_value;
 static int g_futex_count;
 static int g_futex_wait_result;
 static int g_futex_wake_result = 1;
+static unsigned long long g_futex_deadline;
 
 static unsigned long g_written_len;
 static unsigned int g_thread_flags = OA_THREAD_FLAG_KERNEL;
@@ -148,6 +149,14 @@ int futex_wait(void *uaddr, unsigned int expected) {
     return g_futex_wait_result;
 }
 
+int futex_wait_until(void *uaddr, unsigned int expected,
+                     unsigned long long deadline_ticks) {
+    g_futex_uaddr = uaddr;
+    g_futex_value = expected;
+    g_futex_deadline = deadline_ticks;
+    return g_futex_wait_result;
+}
+
 int futex_wake(void *uaddr, int count) {
     g_futex_uaddr = uaddr;
     g_futex_count = count;
@@ -171,6 +180,10 @@ unsigned long process_mt_thread_tls(process_mt_tid_t tid) {
 
 unsigned long long timer_ticks(void) {
     return g_ticks;
+}
+
+unsigned int timer_freq(void) {
+    return 4;
 }
 
 void serial_write(const char *s, unsigned long len) {
@@ -274,6 +287,22 @@ int main(void) {
     CHECK(g_futex_count == 2);
     CHECK(mono_syscall_dispatch(OA_MONO_SYS_FUTEX, 99,
                                 0x2000, 2, 0, 0, 0) == -22);
+
+    /* Timed futex wait converts ms to timer ticks and sets a deadline. */
+    g_futex_deadline = 0;
+    g_futex_wait_result = 0;
+    CHECK(mono_syscall_dispatch(OA_MONO_SYS_FUTEX,
+                                OA_MONO_FUTEX_WAIT_TIMEOUT,
+                                0x2000, 5, 500, 0, 0) == 0);
+    CHECK((unsigned long)g_futex_uaddr == 0x2000UL);
+    CHECK(g_futex_value == 5u);
+    CHECK(g_futex_deadline == 1236ULL);
+    CHECK(mono_syscall_dispatch(OA_MONO_SYS_FUTEX,
+                                OA_MONO_FUTEX_WAIT_TIMEOUT,
+                                0x2000, 5, 0, 0, 0) == -22);
+    CHECK(mono_syscall_dispatch(OA_MONO_SYS_FUTEX,
+                                OA_MONO_FUTEX_WAIT_TIMEOUT,
+                                0x2000, 5, -1, 0, 0) == -22);
 
     /* User-mode futex validates range/alignment and compares via usercopy. */
     g_thread_flags = OA_THREAD_FLAG_USER;
