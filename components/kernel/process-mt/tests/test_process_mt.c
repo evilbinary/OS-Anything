@@ -67,6 +67,7 @@ typedef struct fake_context {
     thread_entry_t entry;
     void *arg;
     unsigned int flags;
+    unsigned long tls;
     unsigned long regs[OA_CONTEXT_REG_COUNT];
 } fake_context_t;
 
@@ -213,6 +214,20 @@ int context_bind_aspace(oa_context_t ctx, void *aspace) {
     }
     c->aspace = aspace;
     return OA_CONTEXT_OK;
+}
+
+int context_set_tls(oa_context_t ctx, unsigned long tls) {
+    fake_context_t *c = (fake_context_t *)ctx;
+    if (!c || !c->used) {
+        return OA_CONTEXT_EINVAL;
+    }
+    c->tls = tls;
+    return OA_CONTEXT_OK;
+}
+
+unsigned long context_get_tls(oa_context_t ctx) {
+    fake_context_t *c = (fake_context_t *)ctx;
+    return c && c->used ? c->tls : 0UL;
 }
 
 void context_set_aspace_switch(oa_context_aspace_switch_t fn) {
@@ -549,6 +564,9 @@ static void test_thread_api_and_blocking(void) {
 
     CHECK(process_mt_thread_set_tls(1, 0x7000UL) == 0);
     CHECK(process_mt_thread_tls(1) == 0x7000UL);
+    fake_context_t *main_ctx =
+        (fake_context_t *)thread_context((oa_tid_t)1);
+    CHECK(main_ctx && main_ctx->tls == 0x7000UL);
     CHECK(process_mt_thread_tls(99) == 0UL);
     CHECK(process_mt_thread_set_tls(99, 1) == -22);
 

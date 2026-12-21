@@ -33,6 +33,17 @@ static void put_signed(long long value) {
     serial_putu((unsigned long long)value);
 }
 
+static int tls_register_ok(unsigned long expected) {
+#if defined(__riscv) && (__riscv_xlen == 32)
+    unsigned long value;
+    __asm__ volatile("mv %0, tp" : "=r"(value));
+    return value == expected;
+#else
+    (void)expected;
+    return 1;
+#endif
+}
+
 static void supervisor_entry(void *arg);
 
 static void worker_entry(void *arg) {
@@ -45,10 +56,16 @@ static void worker_entry(void *arg) {
     put_signed(tid);
     serial_puts("\n");
 
-    (void)process_mt_thread_set_tls(tid, 0x7000UL);
+    (void)process_mt_thread_set_tls(tid, 0x3000UL);
     unsigned long long start = timer_ticks();
     while (timer_ticks() == start) {
         cpu_wfi();
+    }
+    if (tls_register_ok(0x3000UL) &&
+        process_mt_thread_tls(tid) == 0x3000UL) {
+        serial_puts("[process-mt] worker tls ok\n");
+    } else {
+        serial_puts("[process-mt] worker tls fail\n");
     }
 
     serial_puts("[process-mt] worker exit pid=");
@@ -69,6 +86,13 @@ static void child_entry(void *arg) {
     serial_puts(" tid=");
     put_signed(tid);
     serial_puts("\n");
+    (void)process_mt_thread_set_tls(tid, 0x2000UL);
+    if (tls_register_ok(0x2000UL) &&
+        process_mt_thread_tls(tid) == 0x2000UL) {
+        serial_puts("[process-mt] child tls ok\n");
+    } else {
+        serial_puts("[process-mt] child tls fail\n");
+    }
 
     process_mt_tid_t worker_tid = process_mt_thread_create_user(
         pid, worker_entry, (void *)0,
@@ -99,6 +123,7 @@ static void supervisor_entry(void *arg) {
     serial_puts(" tid=");
     put_signed(self_tid);
     serial_puts("\n");
+    (void)process_mt_thread_set_tls(self_tid, 0x1000UL);
 
     void *space = aspace_create();
     process_mt_pid_t child = process_mt_create_user(
@@ -115,6 +140,12 @@ static void supervisor_entry(void *arg) {
 
     int code = 0;
     process_mt_pid_t reaped = process_mt_wait_block(child, &code);
+    if (tls_register_ok(0x1000UL) &&
+        process_mt_thread_tls(self_tid) == 0x1000UL) {
+        serial_puts("[process-mt] supervisor tls ok\n");
+    } else {
+        serial_puts("[process-mt] supervisor tls fail\n");
+    }
     if (reaped <= 0) {
         serial_puts("[process-mt] wait failed\n");
     } else {

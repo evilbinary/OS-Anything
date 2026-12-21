@@ -53,6 +53,7 @@ enum {
     OA_CONTEXT_REG_SYSCALL_ARG3,
     OA_CONTEXT_REG_SYSCALL_ARG4,
     OA_CONTEXT_REG_SYSCALL_ARG5,
+    OA_CONTEXT_REG_TLS,
     OA_CONTEXT_REG_COUNT
 };
 
@@ -113,6 +114,8 @@ int context_frame_set(void *frame, unsigned int reg, unsigned long value);
 int context_get_reg(oa_context_t ctx, unsigned int reg,
                     unsigned long *value);
 int context_set_reg(oa_context_t ctx, unsigned int reg, unsigned long value);
+int context_set_tls(oa_context_t ctx, unsigned long tls);
+unsigned long context_get_tls(oa_context_t ctx);
 
 /* Shared frame helpers used by exception.v1 provider and context provider. */
 void *context_frame_alloc(void *stack, unsigned long stack_size);

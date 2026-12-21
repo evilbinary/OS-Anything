@@ -256,7 +256,7 @@ methods:
     side_effects: none
 
   - name: thread_set_tls
-    summary: 设置线程的 TLS 指针（TPIDR/线程指针后续由架构入口写入）。
+    summary: 通过 context_set_tls 设置线程 TLS 指针，并同步当前活动上下文的架构线程指针寄存器。
     inputs:
       - { name: tid, type: oa_tid_t }
       - { name: tls, type: "unsigned long" }

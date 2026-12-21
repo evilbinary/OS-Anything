@@ -6,7 +6,7 @@
 apiVersion: osa/v0
 kind: Interface
 id: context.v1
-version: 1.1.0
+version: 1.2.0
 status: experimental
 summary: 完整任务上下文。保存/恢复协作式内核流与 EL0/EL1 抢占任务帧（通用寄存器、FP/SIMD、PC/SP/PSR），支持 per-CPU 当前上下文与地址空间绑定；不负责调度策略和 IPC。
 author: "evilbinary <rootntsd@gmail.com>"
@@ -58,6 +58,7 @@ types:
       - OA_CONTEXT_REG_SYSCALL_ARG3
       - OA_CONTEXT_REG_SYSCALL_ARG4
       - OA_CONTEXT_REG_SYSCALL_ARG5
+      - OA_CONTEXT_REG_TLS
 
 methods:
   - name: context_init
@@ -296,6 +297,22 @@ methods:
     output: i32
     side_effects: none
     errors: [OA_EINVAL]
+
+  - name: context_set_tls
+    summary: 设置上下文 TLS/线程指针；支持硬件线程指针寄存器的架构同步写入当前活动上下文。
+    inputs:
+      - { name: ctx, type: context }
+      - { name: tls, type: "unsigned long" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: context_get_tls
+    summary: 返回上下文 TLS/线程指针；无效上下文返回 0。
+    inputs:
+      - { name: ctx, type: context }
+    output: "unsigned long"
+    side_effects: none
 
 conformance:
   - context/init

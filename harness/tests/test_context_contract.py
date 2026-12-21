@@ -31,9 +31,11 @@ class ContextContractTest(unittest.TestCase):
             "context_frame_set",
             "context_get_reg",
             "context_set_reg",
+            "context_set_tls",
+            "context_get_tls",
         ):
             self.assertIn(required, methods)
-        self.assertEqual(iface.get("version"), "1.1.0")
+        self.assertEqual(iface.get("version"), "1.2.0")
         self.assertNotIn("v2", iface.get("id", ""))
 
     def test_context_providers_are_active(self) -> None:

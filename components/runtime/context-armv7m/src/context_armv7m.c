@@ -32,6 +32,7 @@ struct oa_context {
     void *stack;
     unsigned long stack_size;
     unsigned long stack_peak;
+    unsigned long tls;
     unsigned int flags;
     unsigned char kind;
     unsigned char state;
@@ -272,6 +273,7 @@ int context_clone(oa_context_t parent,
     memcpy(frame, parent->frame, OA_CONTEXT_FRAME_SIZE);
     ((unsigned long *)frame)[8] = 0; /* child r0 = 0 */
     ctx->frame = frame;
+    ctx->tls = parent->tls;
     ctx->stack_peak = OA_CONTEXT_FRAME_SIZE;
     *out = ctx;
     pool_unlock(lock);
@@ -470,4 +472,19 @@ int context_set_reg(oa_context_t ctx, unsigned int reg, unsigned long value) {
         return OA_CONTEXT_EINVAL;
     }
     return context_frame_set(ctx->frame, reg, value);
+}
+
+int context_set_tls(oa_context_t ctx, unsigned long tls) {
+    if (!ctx || !valid_slot(ctx) || ctx->state == CTX_FREE) {
+        return OA_CONTEXT_EINVAL;
+    }
+    ctx->tls = tls;
+    return OA_CONTEXT_OK;
+}
+
+unsigned long context_get_tls(oa_context_t ctx) {
+    if (!ctx || !valid_slot(ctx) || ctx->state == CTX_FREE) {
+        return 0UL;
+    }
+    return ctx->tls;
 }

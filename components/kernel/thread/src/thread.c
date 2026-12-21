@@ -566,6 +566,9 @@ int thread_set_tls(oa_tid_t tid, unsigned long tls) {
     if (!t) {
         return OA_THREAD_EINVAL;
     }
+    if (t->context && context_set_tls(t->context, tls) != OA_CONTEXT_OK) {
+        return OA_THREAD_EINVAL;
+    }
     t->tls = tls;
     return OA_THREAD_OK;
 }

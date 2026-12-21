@@ -64,6 +64,7 @@ typedef struct fake_context {
     void *arg;
     unsigned int flags;
     unsigned long return_value;
+    unsigned long tls;
     unsigned long regs[4];
 } fake_context_t;
 
@@ -115,6 +116,7 @@ int context_create_user(oa_context_entry_t entry,
     ctx->arg = arg;
     ctx->flags = flags;
     ctx->return_value = 0;
+    ctx->tls = 0;
     *out = (oa_context_t)ctx;
     return OA_CONTEXT_OK;
 }
@@ -202,6 +204,20 @@ int context_set_reg(oa_context_t ctx, unsigned int reg, unsigned long value) {
     return OA_CONTEXT_EINVAL;
 }
 
+int context_set_tls(oa_context_t ctx, unsigned long tls) {
+    fake_context_t *c = (fake_context_t *)ctx;
+    if (!c || !c->used) {
+        return OA_CONTEXT_EINVAL;
+    }
+    c->tls = tls;
+    return OA_CONTEXT_OK;
+}
+
+unsigned long context_get_tls(oa_context_t ctx) {
+    fake_context_t *c = (fake_context_t *)ctx;
+    return c && c->used ? c->tls : 0UL;
+}
+
 /* ---- fake cpu ----------------------------------------------------------- */
 unsigned int cpu_id(void) {
     return 0;
@@ -261,6 +277,8 @@ static void test_create_and_info(void) {
     CHECK(thread_set_name(tid, "worker") == OA_THREAD_OK);
     CHECK(thread_set_tls(tid, 0x7000UL) == OA_THREAD_OK);
     CHECK(thread_tls(tid) == 0x7000UL);
+    CHECK(ctx->tls == 0x7000UL);
+    CHECK(context_get_tls((oa_context_t)ctx) == 0x7000UL);
     CHECK(thread_set_name(1, "abcdefghijklmnopqrstuvwxyz") == OA_THREAD_OK);
     CHECK(thread_name(tid)[OA_THREAD_NAME_MAX - 1] == 0);
 
@@ -441,6 +459,7 @@ static void test_clone(void) {
     CHECK(cctx && cctx->aspace == (void *)0x66);
     CHECK(cctx && cctx->kernel_stack == g_kernel_stack);
     CHECK(cctx && cctx->return_value == 0);
+    CHECK(cctx && cctx->tls == 0x7000UL);
     oa_thread_info_t info;
     CHECK(thread_info(child, &info) == OA_THREAD_OK);
     CHECK(info.tgid == 51);
