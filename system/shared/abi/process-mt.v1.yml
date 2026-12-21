@@ -16,6 +16,9 @@ types:
   process_mt_pid_t:
     kind: alias
     of: i32
+  process_mt_tid_t:
+    kind: alias
+    of: i32
   process_mt_entry_t:
     kind: alias
     of: "void (*)(void *)"
@@ -360,6 +363,103 @@ methods:
       - { name: bits, type: "unsigned long" }
     output: i32
     side_effects: none
+
+  - name: process_mt_thread_create
+    summary: 在指定进程线程组中创建线程，使用调用者提供的内核栈，返回 TID。
+    inputs:
+      - { name: pid, type: process_mt_pid_t }
+      - { name: entry, type: process_mt_entry_t }
+      - { name: arg, type: "void *" }
+      - { name: user_stack_top, type: "void *" }
+      - { name: kernel_stack, type: "void *" }
+      - { name: kernel_stack_size, type: "unsigned long" }
+      - { name: flags, type: "unsigned int" }
+    output: process_mt_tid_t
+    side_effects: none
+    invariants:
+      - pid 必须存在；线程 tgid 为 pid 并共享进程 aspace
+      - flags 只接受 OA_PROCESS_MT_THREAD_FLAG_DETACHED
+      - 新线程继承进程主线程的 USER/FPU/ASPACE 上下文特征
+      - 调用者提供的 kernel_stack 在线程销毁时不释放
+      - 失败返回负错误码
+
+  - name: process_mt_thread_create_user
+    summary: 在指定进程线程组中创建线程，由 thread.v1 分配 8 KiB 内核栈，返回 TID。
+    inputs:
+      - { name: pid, type: process_mt_pid_t }
+      - { name: entry, type: process_mt_entry_t }
+      - { name: arg, type: "void *" }
+      - { name: user_stack_top, type: "void *" }
+      - { name: flags, type: "unsigned int" }
+    output: process_mt_tid_t
+    side_effects: none
+    invariants:
+      - 线程共享进程 aspace
+      - flags 只接受 OA_PROCESS_MT_THREAD_FLAG_DETACHED
+      - 失败返回负错误码
+
+  - name: process_mt_thread_exit
+    summary: 退出指定线程；唤醒等待该线程 join 的线程，最后一个线程退出时唤醒进程等待者。
+    inputs:
+      - { name: tid, type: process_mt_tid_t }
+      - { name: code, type: i32 }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: process_mt_thread_join
+    summary: 回收已退出线程；当前线程调用且目标未退出时阻塞等待，非当前上下文调用返回 -EAGAIN。
+    inputs:
+      - { name: tid, type: process_mt_tid_t }
+      - { name: code, type: "int *" }
+    output: i32
+    side_effects: none
+    invariants:
+      - 目标未退出且存在当前线程时阻塞当前线程，线程退出后被唤醒并重试回收
+      - 目标已退出时回收线程槽位，code 非空则写入退出码，返回 0
+      - detached、当前线程自身、未知 TID 返回负错误码
+
+  - name: process_mt_thread_detach
+    summary: 把线程标记为 detached，退出后不要求 join。
+    inputs:
+      - { name: tid, type: process_mt_tid_t }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: process_mt_thread_set_tls
+    summary: 设置线程 TLS 指针。
+    inputs:
+      - { name: tid, type: process_mt_tid_t }
+      - { name: tls, type: "unsigned long" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: process_mt_thread_tls
+    summary: 返回线程 TLS 指针；未知 TID 返回 0。
+    inputs:
+      - { name: tid, type: process_mt_tid_t }
+    output: "unsigned long"
+    side_effects: none
+
+  - name: process_mt_thread_current
+    summary: 返回当前正在运行的 TID；没有线程返回 0。
+    inputs: []
+    output: process_mt_tid_t
+    side_effects: none
+
+  - name: process_mt_wait_block
+    summary: 阻塞等待并回收子进程；当前线程调用时阻塞直到目标进程退出，非当前上下文退化为非阻塞 wait。
+    inputs:
+      - { name: pid, type: process_mt_pid_t }
+      - { name: code, type: "int *" }
+    output: process_mt_pid_t
+    side_effects: none
+    invariants:
+      - pid > 0 等待指定进程；pid == 0 等待任意子进程
+      - 目标退出时唤醒等待线程并回收进程，返回 PID
+      - 没有当前线程时行为同 process_mt_wait
 
 compatibility:
   abi: function-call

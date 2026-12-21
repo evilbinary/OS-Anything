@@ -9,6 +9,7 @@
 #define OA_PROCESS_MT_H
 
 typedef int process_mt_pid_t;
+typedef int process_mt_tid_t;
 typedef void (*process_mt_entry_t)(void *);
 struct oa_context;
 
@@ -16,6 +17,16 @@ struct oa_context;
 
 #define OA_PROCESS_MT_LEVEL_KERNEL 0
 #define OA_PROCESS_MT_LEVEL_USER 1
+
+#define OA_PROCESS_MT_OK 0
+#define OA_PROCESS_MT_EINVAL (-22)
+#define OA_PROCESS_MT_ENOMEM (-12)
+#define OA_PROCESS_MT_EAGAIN (-11)
+#define OA_PROCESS_MT_ECHILD (-10)
+#define OA_PROCESS_MT_EBUSY (-16)
+
+#define OA_PROCESS_MT_THREAD_FLAG_NONE 0u
+#define OA_PROCESS_MT_THREAD_FLAG_DETACHED (1u << 0)
 
 typedef struct {
     process_mt_pid_t pid;
@@ -86,6 +97,25 @@ int process_mt_wake(process_mt_pid_t pid);
 int process_mt_sleep_ticks(process_mt_pid_t pid, unsigned long long ticks);
 int process_mt_wake_expired(unsigned long long now_ticks);
 
+process_mt_tid_t process_mt_thread_create(process_mt_pid_t pid,
+                                          process_mt_entry_t entry,
+                                          void *arg,
+                                          void *user_stack_top,
+                                          void *kernel_stack,
+                                          unsigned long kernel_stack_size,
+                                          unsigned int flags);
+process_mt_tid_t process_mt_thread_create_user(process_mt_pid_t pid,
+                                               process_mt_entry_t entry,
+                                               void *arg,
+                                               void *user_stack_top,
+                                               unsigned int flags);
+int process_mt_thread_exit(process_mt_tid_t tid, int code);
+int process_mt_thread_join(process_mt_tid_t tid, int *code);
+int process_mt_thread_detach(process_mt_tid_t tid);
+int process_mt_thread_set_tls(process_mt_tid_t tid, unsigned long tls);
+unsigned long process_mt_thread_tls(process_mt_tid_t tid);
+process_mt_tid_t process_mt_thread_current(void);
+process_mt_pid_t process_mt_wait_block(process_mt_pid_t pid, int *code);
 int process_mt_reap_orphans(void);
 
 #endif

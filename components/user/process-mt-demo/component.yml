@@ -19,7 +19,6 @@ toolchains: [riscv32-esp-elf, xtensa-esp32-elf]
 provides: []
 requires:
   - process-mt.v1
-  - thread.v1
   - aspace.v1
   - serial.v1
   - timer.v1
@@ -38,6 +37,5 @@ implementations:
     include:
       - ../../kernel/kernel/include
       - ../../kernel/process-mt/include
-      - ../../kernel/thread/include
       - ../../kernel/aspace-nommu/include
     description: process-mt 进程组与线程组演示

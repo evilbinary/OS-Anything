@@ -233,6 +233,22 @@ unsigned int cpu_id(void) {
     return 0;
 }
 
+void cpu_irq_disable(void) {
+}
+
+void cpu_irq_enable(void) {
+}
+
+static void (*g_wfi_hook)(void);
+
+void cpu_wfi(void) {
+    if (g_wfi_hook) {
+        void (*fn)(void) = g_wfi_hook;
+        g_wfi_hook = 0;
+        fn();
+    }
+}
+
 static unsigned long long g_ticks;
 
 unsigned long long timer_ticks(void) {
@@ -258,6 +274,7 @@ static void mock_reset(void) {
     g_ctx_cloned = 0;
     g_aspace_switch = 0;
     g_switched_aspace = 0;
+    g_wfi_hook = 0;
     g_page_next = 0;
     g_ticks = 100;
 }
@@ -508,10 +525,142 @@ static void test_wait_events_sleep_exit(void) {
     CHECK(g_switched_aspace == 0);
 }
 
+static oa_tid_t g_hook_target_tid;
+static process_mt_pid_t g_hook_target_pid;
+
+static void exit_target_hook(void) {
+    CHECK(process_mt_thread_exit(g_hook_target_tid, 33) == 0);
+}
+
+static void exit_child_hook(void) {
+    CHECK(process_mt_exit(g_hook_target_pid, 44) == 0);
+}
+
+static void test_thread_api_and_blocking(void) {
+    mock_reset();
+    CHECK(process_mt_init() == 0);
+    process_mt_pid_t p1 = process_mt_create(
+        task_main, 0, g_user_stack_a, g_kernel_stack,
+        sizeof(g_kernel_stack));
+    CHECK(p1 == 1);
+    CHECK(process_mt_set_current(p1) == 0);
+    CHECK(process_mt_thread_current() == 1);
+    CHECK(thread_current() == 1);
+
+    CHECK(process_mt_thread_set_tls(1, 0x7000UL) == 0);
+    CHECK(process_mt_thread_tls(1) == 0x7000UL);
+    CHECK(process_mt_thread_tls(99) == 0UL);
+    CHECK(process_mt_thread_set_tls(99, 1) == -22);
+
+    process_mt_tid_t w1 = process_mt_thread_create_user(
+        p1, task_main, (void *)0x11, g_user_stack_b,
+        OA_PROCESS_MT_THREAD_FLAG_NONE);
+    CHECK(w1 > 1);
+    oa_thread_info_t ti;
+    CHECK(thread_info((oa_tid_t)w1, &ti) == OA_THREAD_OK);
+    CHECK(ti.tgid == p1);
+    CHECK(ti.detached == 0);
+    CHECK((ti.flags & OA_THREAD_FLAG_USER) != 0);
+    CHECK(process_mt_thread_tls(w1) == 0UL);
+
+    process_mt_tid_t w2 = process_mt_thread_create(
+        p1, task_main, 0, g_user_stack_b, g_kernel_stack,
+        sizeof(g_kernel_stack), OA_PROCESS_MT_THREAD_FLAG_DETACHED);
+    CHECK(w2 > 1 && w2 != w1);
+    CHECK(thread_info((oa_tid_t)w2, &ti) == OA_THREAD_OK);
+    CHECK(ti.tgid == p1);
+    CHECK(ti.detached == 1);
+    fake_context_t *w2ctx =
+        (fake_context_t *)thread_context((oa_tid_t)w2);
+    CHECK(w2ctx && w2ctx->kernel_stack == g_kernel_stack);
+    CHECK(process_mt_thread_detach(w2) == 0);
+    CHECK(process_mt_thread_detach(99) == -22);
+
+    CHECK(process_mt_thread_create_user(
+              p1, task_main, 0, g_user_stack_b, (1u << 10)) ==
+          OA_PROCESS_MT_EINVAL);
+    CHECK(process_mt_thread_create_user(
+              99, task_main, 0, g_user_stack_b, 0) ==
+          OA_PROCESS_MT_EINVAL);
+    CHECK(process_mt_thread_create(
+              p1, task_main, 0, g_user_stack_b, g_kernel_stack, 1024, 0) ==
+          OA_PROCESS_MT_EINVAL);
+
+    CHECK(process_mt_thread_exit(w2, 5) == 0);
+    CHECK(thread_info((oa_tid_t)w2, &ti) != OA_THREAD_OK);
+    CHECK(process_mt_thread_exit(99, 0) == -22);
+
+    /* Blocking join: hook simulates the target exiting while we wait. */
+    process_mt_tid_t target = process_mt_thread_create_user(
+        p1, task_main, 0, g_user_stack_b, 0);
+    CHECK(target > 1);
+    g_hook_target_tid = (oa_tid_t)target;
+    g_wfi_hook = exit_target_hook;
+    int code = -1;
+    CHECK(process_mt_thread_join(target, &code) == 0);
+    CHECK(code == 33);
+    CHECK(g_wfi_hook == 0);
+    CHECK(process_mt_thread_current() == 1);
+    CHECK(thread_current() == 1);
+    CHECK(thread_is_runnable(1) == 1);
+    CHECK(process_mt_thread_join(target, &code) == OA_PROCESS_MT_EINVAL);
+    CHECK(process_mt_thread_join(1, &code) == OA_PROCESS_MT_EINVAL);
+
+    /* Non-current context join returns EAGAIN when target is still alive. */
+    CHECK(process_mt_set_current(0) == 0);
+    process_mt_tid_t pending = process_mt_thread_create_user(
+        p1, task_main, 0, g_user_stack_b, 0);
+    CHECK(pending > 1);
+    CHECK(process_mt_thread_join(pending, &code) == OA_PROCESS_MT_EAGAIN);
+    CHECK(process_mt_thread_exit(pending, 6) == 0);
+    CHECK(process_mt_thread_join(pending, &code) == 0);
+    CHECK(code == 6);
+
+    /* User process worker inherits process aspace and ASPACE flag. */
+    process_mt_pid_t p2 = process_mt_create_user(
+        task_main, 0, g_user_stack_a, (void *)0x5000);
+    CHECK(p2 == 2);
+    process_mt_tid_t uworker = process_mt_thread_create_user(
+        p2, task_main, 0, g_user_stack_b, OA_PROCESS_MT_THREAD_FLAG_DETACHED);
+    CHECK(uworker > 1);
+    CHECK(thread_info((oa_tid_t)uworker, &ti) == OA_THREAD_OK);
+    CHECK(ti.tgid == p2);
+    CHECK(ti.detached == 1);
+    CHECK((ti.flags & OA_THREAD_FLAG_ASPACE) != 0);
+    fake_context_t *uctx =
+        (fake_context_t *)thread_context((oa_tid_t)uworker);
+    CHECK(uctx && uctx->aspace == (void *)0x5000);
+}
+
+static void test_blocking_wait(void) {
+    mock_reset();
+    CHECK(process_mt_init() == 0);
+    process_mt_pid_t p1 = process_mt_create(
+        task_main, 0, g_user_stack_a, g_kernel_stack,
+        sizeof(g_kernel_stack));
+    CHECK(p1 == 1);
+    CHECK(process_mt_set_current(p1) == 0);
+    process_mt_pid_t child = process_mt_create_user(
+        task_main, 0, g_user_stack_b, (void *)0x6000);
+    CHECK(child == 2);
+    g_hook_target_pid = child;
+    g_wfi_hook = exit_child_hook;
+    int code = -1;
+    CHECK(process_mt_wait_block(child, &code) == child);
+    CHECK(code == 44);
+    CHECK(g_wfi_hook == 0);
+    CHECK(process_mt_thread_current() == 1);
+    CHECK(thread_is_runnable(1) == 1);
+    CHECK(process_mt_wait_block(99, &code) == OA_PROCESS_MT_EINVAL);
+    CHECK(process_mt_wait_block(0, &code) == 0);
+}
+
 int main(void) {
     test_create_and_threads();
     test_block_stop_affinity_kill();
     test_wait_events_sleep_exit();
+    test_thread_api_and_blocking();
+    test_blocking_wait();
     if (failures) {
         printf("process-mt: %d test(s) failed\n", failures);
         return 1;

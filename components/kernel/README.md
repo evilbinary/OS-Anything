@@ -25,7 +25,7 @@
 | 组件 | 接口 | 定位 |
 |---|---|---|
 | `process` | `process.v1` | 旧单线程进程表；baremetal/microkernel 既有路径，保持不变 |
-| `process-mt` | `process-mt.v1` | 基于 `thread.v1` 的多线程进程层；PID 同时作为 TGID，管理进程资源、线程组生命周期、wait/事件/休眠 |
+| `process-mt` | `process-mt.v1` | 基于 `thread.v1` 的多线程进程层；PID 同时作为 TGID，管理进程资源、线程组创建/join/TLS、阻塞 wait、事件/休眠 |
 | `thread` | `thread.v1` | 线程表：TID/TGID、context、内核栈、TLS、detach/join/reap、clone |
 | `sched` (`components/core/sched`) | `sched.v1` | 旧 PID 级调度策略（教学 FIFO/RR + per-CPU PID 轮转），供 baremetal/microkernel 使用 |
 | `sched-thread` (`components/core/sched-thread`) | `sched-thread.v1` | TID 级 per-CPU 轮转策略，供 `kernel-pro` 使用 |

@@ -5,14 +5,14 @@
  * Date: 2026-12-21
  *
  * process-mt demo: creates a supervisor process and a child process through
- * process-mt.v1 (backed by thread.v1), runs a worker thread in the child
- * thread group, and waits for the group exit.  kernel-pro initializes the
- * process/thread layer and rotates the underlying threads on timer ticks.
+ * process-mt.v1, runs a worker thread in the child thread group, blocks in
+ * process_mt_wait_block for the child exit, and prints the exit code.
+ * kernel-pro initializes the process/thread layer and rotates threads on
+ * timer ticks.
  */
 
 #include "kernel.h"
 #include "process_mt.h"
-#include "thread.h"
 #include "aspace.h"
 #include "serial.h"
 #include "timer.h"
@@ -38,12 +38,14 @@ static void supervisor_entry(void *arg);
 static void worker_entry(void *arg) {
     (void)arg;
     process_mt_pid_t pid = process_mt_current();
+    process_mt_tid_t tid = process_mt_thread_current();
     serial_puts("[process-mt] worker pid=");
     put_signed(pid);
     serial_puts(" tid=");
-    put_signed(thread_current());
+    put_signed(tid);
     serial_puts("\n");
 
+    (void)process_mt_thread_set_tls(tid, 0x7000UL);
     unsigned long long start = timer_ticks();
     while (timer_ticks() == start) {
         cpu_wfi();
@@ -61,18 +63,17 @@ static void worker_entry(void *arg) {
 static void child_entry(void *arg) {
     (void)arg;
     process_mt_pid_t pid = process_mt_current();
+    process_mt_tid_t tid = process_mt_thread_current();
     serial_puts("[process-mt] child pid=");
     put_signed(pid);
     serial_puts(" tid=");
-    put_signed(thread_current());
+    put_signed(tid);
     serial_puts("\n");
 
-    oa_tid_t worker_tid = thread_create_user(
+    process_mt_tid_t worker_tid = process_mt_thread_create_user(
         pid, worker_entry, (void *)0,
         g_worker_stack + sizeof(g_worker_stack),
-        process_mt_aspace(pid),
-        OA_THREAD_FLAG_USER | OA_THREAD_FLAG_FPU |
-            OA_THREAD_FLAG_ASPACE | OA_THREAD_FLAG_DETACHED);
+        OA_PROCESS_MT_THREAD_FLAG_DETACHED);
     if (worker_tid <= 0) {
         serial_puts("[process-mt] worker spawn failed\n");
         (void)process_mt_exit(pid, -1);
@@ -80,11 +81,10 @@ static void child_entry(void *arg) {
             cpu_wfi();
         }
     }
-    (void)thread_set_name(worker_tid, "worker");
     serial_puts("[process-mt] child spawn worker tid=");
     put_signed(worker_tid);
     serial_puts("\n");
-    (void)thread_exit(thread_current(), 0);
+    (void)process_mt_thread_exit(tid, 0);
     for (;;) {
         cpu_wfi();
     }
@@ -93,10 +93,11 @@ static void child_entry(void *arg) {
 static void supervisor_entry(void *arg) {
     (void)arg;
     process_mt_pid_t self = process_mt_current();
+    process_mt_tid_t self_tid = process_mt_thread_current();
     serial_puts("[process-mt] supervisor pid=");
     put_signed(self);
     serial_puts(" tid=");
-    put_signed(thread_current());
+    put_signed(self_tid);
     serial_puts("\n");
 
     void *space = aspace_create();
@@ -111,21 +112,18 @@ static void supervisor_entry(void *arg) {
         }
     }
     (void)process_mt_set_name(child, "child");
-    (void)thread_set_name(thread_current(), "supervisor");
 
     int code = 0;
-    process_mt_pid_t reaped = 0;
-    while (reaped == 0) {
-        reaped = process_mt_wait(child, &code);
-        if (reaped == 0) {
-            cpu_wfi();
-        }
+    process_mt_pid_t reaped = process_mt_wait_block(child, &code);
+    if (reaped <= 0) {
+        serial_puts("[process-mt] wait failed\n");
+    } else {
+        serial_puts("[process-mt] wait pid=");
+        put_signed(reaped);
+        serial_puts(" code=");
+        put_signed(code);
+        serial_puts("\n");
     }
-    serial_puts("[process-mt] wait pid=");
-    put_signed(reaped);
-    serial_puts(" code=");
-    put_signed(code);
-    serial_puts("\n");
 
     serial_puts("[process-mt] supervisor exit\n");
     (void)process_mt_exit(self, 0);

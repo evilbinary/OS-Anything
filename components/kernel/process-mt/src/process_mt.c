@@ -27,11 +27,22 @@
 #define OA_PROCESS_MT_STATE_DEAD 3
 #define OA_PROCESS_MT_STATE_STOPPED 4
 
-#define OA_PROCESS_MT_EINVAL (-22)
-#define OA_PROCESS_MT_ENOMEM (-12)
-#define OA_PROCESS_MT_EAGAIN (-11)
-#define OA_PROCESS_MT_ECHILD (-10)
-#define OA_PROCESS_MT_EBUSY (-16)
+#define OA_PROCESS_MT_WAITERS 32
+
+enum {
+    OA_PROCESS_MT_WAITER_NONE = 0,
+    OA_PROCESS_MT_WAITER_THREAD = 1,
+    OA_PROCESS_MT_WAITER_PROCESS = 2,
+};
+
+typedef struct oa_process_mt_waiter {
+    int used;
+    int kind;
+    oa_tid_t waiter_tid;
+    oa_tid_t target_tid;
+    process_mt_pid_t target_pid;
+    process_mt_pid_t waiter_pid;
+} oa_process_mt_waiter_t;
 
 typedef struct oa_process {
     process_mt_pid_t pid;
@@ -56,6 +67,7 @@ typedef struct oa_process {
 static process_mt_t *g_head;
 static process_mt_t *g_free_processes;
 static int g_count;
+static oa_process_mt_waiter_t g_waiters[OA_PROCESS_MT_WAITERS];
 
 static process_mt_t *find_process(process_mt_pid_t pid) {
     for (process_mt_t *p = g_head; p; p = p->next) {
@@ -326,6 +338,89 @@ static int wake_parent(process_mt_pid_t child, int code) {
     return 1;
 }
 
+static void clear_waiter(oa_tid_t waiter_tid) {
+    for (int i = 0; i < OA_PROCESS_MT_WAITERS; i++) {
+        if (g_waiters[i].used && g_waiters[i].waiter_tid == waiter_tid) {
+            memset(&g_waiters[i], 0, sizeof(g_waiters[i]));
+        }
+    }
+}
+
+static int register_waiter(int kind, oa_tid_t waiter_tid,
+                           oa_tid_t target_tid,
+                           process_mt_pid_t target_pid,
+                           process_mt_pid_t waiter_pid) {
+    for (int i = 0; i < OA_PROCESS_MT_WAITERS; i++) {
+        if (g_waiters[i].used) {
+            continue;
+        }
+        g_waiters[i].used = 1;
+        g_waiters[i].kind = kind;
+        g_waiters[i].waiter_tid = waiter_tid;
+        g_waiters[i].target_tid = target_tid;
+        g_waiters[i].target_pid = target_pid;
+        g_waiters[i].waiter_pid = waiter_pid;
+        return 0;
+    }
+    return -1;
+}
+
+static void wake_waiter_slot(oa_process_mt_waiter_t *slot) {
+    oa_tid_t tid = slot->waiter_tid;
+    memset(slot, 0, sizeof(*slot));
+    if (tid > 0) {
+        (void)thread_wake(tid);
+    }
+}
+
+static void wake_thread_waiters(oa_tid_t target_tid) {
+    for (int i = 0; i < OA_PROCESS_MT_WAITERS; i++) {
+        if (g_waiters[i].used &&
+            g_waiters[i].kind == OA_PROCESS_MT_WAITER_THREAD &&
+            g_waiters[i].target_tid == target_tid) {
+            wake_waiter_slot(&g_waiters[i]);
+        }
+    }
+}
+
+static void wake_process_thread_waiters(process_mt_pid_t target_pid) {
+    for (int i = 0; i < OA_PROCESS_MT_WAITERS; i++) {
+        if (!g_waiters[i].used ||
+            g_waiters[i].kind != OA_PROCESS_MT_WAITER_THREAD) {
+            continue;
+        }
+        oa_thread_info_t info;
+        if (thread_info(g_waiters[i].target_tid, &info) == OA_THREAD_OK &&
+            info.tgid == target_pid) {
+            wake_waiter_slot(&g_waiters[i]);
+        }
+    }
+}
+
+static void wake_process_waiters(process_mt_pid_t target_pid,
+                                 process_mt_pid_t parent_pid) {
+    for (int i = 0; i < OA_PROCESS_MT_WAITERS; i++) {
+        if (!g_waiters[i].used ||
+            g_waiters[i].kind != OA_PROCESS_MT_WAITER_PROCESS) {
+            continue;
+        }
+        if (g_waiters[i].target_pid == target_pid ||
+            (g_waiters[i].target_pid == 0 &&
+             g_waiters[i].waiter_pid == parent_pid)) {
+            wake_waiter_slot(&g_waiters[i]);
+        }
+    }
+}
+
+static int has_child_process(process_mt_pid_t parent_pid) {
+    for (process_mt_t *p = g_head; p; p = p->next) {
+        if (p->parent == parent_pid) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int process_mt_init(void) {
     int rc = thread_init();
     if (rc != OA_THREAD_OK) {
@@ -335,6 +430,7 @@ int process_mt_init(void) {
     g_head = 0;
     g_free_processes = 0;
     g_count = 0;
+    memset(g_waiters, 0, sizeof(g_waiters));
     return 0;
 }
 
@@ -589,6 +685,7 @@ int process_mt_exit(process_mt_pid_t pid, int code) {
     if (!p) {
         return OA_PROCESS_MT_EINVAL;
     }
+    process_mt_pid_t parent = p->parent;
     for (process_mt_t *q = g_head; q; q = q->next) {
         if (q != p && q->parent == pid) {
             q->parent = 0;
@@ -597,6 +694,8 @@ int process_mt_exit(process_mt_pid_t pid, int code) {
     p->state = OA_PROCESS_MT_STATE_DEAD;
     p->exit_code = code;
     (void)thread_exit_group(pid, code);
+    wake_process_thread_waiters(pid);
+    wake_process_waiters(pid, parent);
     if (wake_parent(pid, code)) {
         (void)try_reap_process(p);
     }
@@ -889,6 +988,199 @@ int process_mt_reap_orphans(void) {
         p = next;
     }
     return count;
+}
+
+process_mt_tid_t process_mt_thread_current(void) {
+    return (process_mt_tid_t)thread_current();
+}
+
+static unsigned int thread_flags_for_process(process_mt_t *p,
+                                              unsigned int flags) {
+    if (flags & ~OA_PROCESS_MT_THREAD_FLAG_DETACHED) {
+        return 0;
+    }
+    oa_thread_info_t main_info;
+    unsigned int base = OA_THREAD_FLAG_USER | OA_THREAD_FLAG_FPU;
+    if (p->main_tid > 0 &&
+        thread_info(p->main_tid, &main_info) == OA_THREAD_OK) {
+        base = main_info.flags &
+               (OA_THREAD_FLAG_USER | OA_THREAD_FLAG_FPU |
+                OA_THREAD_FLAG_ASPACE);
+    }
+    if (p->aspace) {
+        base |= OA_THREAD_FLAG_ASPACE;
+    }
+    if (flags & OA_PROCESS_MT_THREAD_FLAG_DETACHED) {
+        base |= OA_THREAD_FLAG_DETACHED;
+    }
+    return base;
+}
+
+process_mt_tid_t process_mt_thread_create(process_mt_pid_t pid,
+                                          process_mt_entry_t entry,
+                                          void *arg,
+                                          void *user_stack_top,
+                                          void *kernel_stack,
+                                          unsigned long kernel_stack_size,
+                                          unsigned int flags) {
+    process_mt_t *p = find_process(pid);
+    if (!p || !entry || !user_stack_top || !kernel_stack ||
+        kernel_stack_size < 4096UL) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    if (flags & ~OA_PROCESS_MT_THREAD_FLAG_DETACHED) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    unsigned int tflags = thread_flags_for_process(p, flags);
+    oa_tid_t tid = thread_create(p->pid, entry, arg, user_stack_top,
+                                 kernel_stack, kernel_stack_size, p->aspace,
+                                 tflags);
+    return (process_mt_tid_t)tid;
+}
+
+process_mt_tid_t process_mt_thread_create_user(process_mt_pid_t pid,
+                                               process_mt_entry_t entry,
+                                               void *arg,
+                                               void *user_stack_top,
+                                               unsigned int flags) {
+    process_mt_t *p = find_process(pid);
+    if (!p || !entry || !user_stack_top) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    if (flags & ~OA_PROCESS_MT_THREAD_FLAG_DETACHED) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    unsigned int tflags = thread_flags_for_process(p, flags);
+    oa_tid_t tid = thread_create_user(p->pid, entry, arg, user_stack_top,
+                                      p->aspace, tflags);
+    return (process_mt_tid_t)tid;
+}
+
+int process_mt_thread_exit(process_mt_tid_t tid_arg, int code) {
+    oa_tid_t tid = (oa_tid_t)tid_arg;
+    oa_thread_info_t info;
+    if (thread_info(tid, &info) != OA_THREAD_OK) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    process_mt_pid_t pid = info.tgid;
+    int rc = thread_exit(tid, code);
+    if (rc != OA_THREAD_OK) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    wake_thread_waiters(tid);
+    process_mt_t *p = find_process(pid);
+    if (p) {
+        int live = 0;
+        scan_threads(pid, &live, 0, 0);
+        if (live == 0) {
+            wake_process_waiters(pid, p->parent);
+        }
+    }
+    return 0;
+}
+
+int process_mt_thread_join(process_mt_tid_t tid_arg, int *code) {
+    oa_tid_t tid = (oa_tid_t)tid_arg;
+    oa_tid_t cur = thread_current();
+    for (;;) {
+        cpu_irq_disable();
+        int rc = thread_join(tid, code);
+        if (rc == OA_THREAD_OK) {
+            cpu_irq_enable();
+            return 0;
+        }
+        if (rc != OA_THREAD_EAGAIN) {
+            cpu_irq_enable();
+            return rc == OA_THREAD_EINVAL ? OA_PROCESS_MT_EINVAL : rc;
+        }
+        if (cur <= 0) {
+            cpu_irq_enable();
+            return OA_PROCESS_MT_EAGAIN;
+        }
+        if (cur == tid) {
+            cpu_irq_enable();
+            return OA_PROCESS_MT_EINVAL;
+        }
+        oa_thread_info_t info;
+        if (thread_info(tid, &info) != OA_THREAD_OK) {
+            cpu_irq_enable();
+            return OA_PROCESS_MT_EINVAL;
+        }
+        clear_waiter(cur);
+        if (register_waiter(OA_PROCESS_MT_WAITER_THREAD, cur, tid, 0, 0) !=
+            0) {
+            cpu_irq_enable();
+            return OA_PROCESS_MT_EAGAIN;
+        }
+        if (thread_block(cur) != OA_THREAD_OK) {
+            clear_waiter(cur);
+            cpu_irq_enable();
+            return OA_PROCESS_MT_EINVAL;
+        }
+        cpu_irq_enable();
+        cpu_wfi();
+        clear_waiter(cur);
+    }
+}
+
+int process_mt_thread_detach(process_mt_tid_t tid_arg) {
+    oa_tid_t tid = (oa_tid_t)tid_arg;
+    oa_thread_info_t info;
+    if (thread_info(tid, &info) != OA_THREAD_OK) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    return thread_detach(tid) == OA_THREAD_OK ? 0 : OA_PROCESS_MT_EINVAL;
+}
+
+int process_mt_thread_set_tls(process_mt_tid_t tid_arg, unsigned long tls) {
+    oa_tid_t tid = (oa_tid_t)tid_arg;
+    return thread_set_tls(tid, tls) == OA_THREAD_OK
+               ? 0
+               : OA_PROCESS_MT_EINVAL;
+}
+
+unsigned long process_mt_thread_tls(process_mt_tid_t tid_arg) {
+    oa_tid_t tid = (oa_tid_t)tid_arg;
+    return thread_tls(tid);
+}
+
+process_mt_pid_t process_mt_wait_block(process_mt_pid_t pid, int *code) {
+    oa_tid_t cur = thread_current();
+    process_mt_pid_t waiter_pid = process_mt_current();
+    for (;;) {
+        cpu_irq_disable();
+        process_mt_pid_t found = process_mt_wait(pid, code);
+        if (found != 0) {
+            cpu_irq_enable();
+            return found;
+        }
+        if (cur <= 0) {
+            cpu_irq_enable();
+            return 0;
+        }
+        if (pid > 0 && !find_process(pid)) {
+            cpu_irq_enable();
+            return OA_PROCESS_MT_EINVAL;
+        }
+        if (pid == 0 && !has_child_process(waiter_pid)) {
+            cpu_irq_enable();
+            return 0;
+        }
+        clear_waiter(cur);
+        if (register_waiter(OA_PROCESS_MT_WAITER_PROCESS, cur, 0, pid,
+                            waiter_pid) != 0) {
+            cpu_irq_enable();
+            return 0;
+        }
+        if (thread_block(cur) != OA_THREAD_OK) {
+            clear_waiter(cur);
+            cpu_irq_enable();
+            return 0;
+        }
+        cpu_irq_enable();
+        cpu_wfi();
+        clear_waiter(cur);
+    }
 }
 
 int process_mt_info(process_mt_pid_t pid, process_mt_info_t *info) {
