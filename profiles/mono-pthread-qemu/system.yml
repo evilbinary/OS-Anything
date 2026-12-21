@@ -34,6 +34,7 @@ verify:
     - "[musl-pthread-test] start"
     - "[musl-pthread-test] create/join ok"
     - "[musl-pthread-test] reclaim ok"
+    - "[musl-pthread-test] heap ok"
     - "[musl-pthread-test] detach ok"
     - "[musl-pthread-test] mutex ok"
     - "[musl-pthread-test] cond ok"

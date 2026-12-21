@@ -31,6 +31,7 @@ class MonoSyscallContractTest(unittest.TestCase):
             "OA_MONO_SYS_GETPID",
             "OA_MONO_SYS_MUNMAP",
             "OA_MONO_SYS_MPROTECT",
+            "OA_MONO_SYS_BRK",
             "OA_MONO_SYS_EXIT",
             "OA_MONO_SYS_GETTID",
             "OA_MONO_SYS_EXIT_GROUP",
@@ -40,7 +41,7 @@ class MonoSyscallContractTest(unittest.TestCase):
             "OA_MONO_SYS_FUTEX",
         ):
             self.assertIn(required, numbers)
-        self.assertEqual(iface.get("version"), "1.2.0")
+        self.assertEqual(iface.get("version"), "1.3.0")
 
     def test_syscall_mono_component_matches_abi(self) -> None:
         doc = spec.load_component(ROOT, "syscall-mono")
@@ -169,7 +170,7 @@ class MonoSyscallContractTest(unittest.TestCase):
     def test_mono_posix_memory_personality(self) -> None:
         iface = spec.load_interface(ROOT, "mono.posix.v1")
         self.assertEqual(iface.get("status"), "experimental")
-        self.assertEqual(iface.get("version"), "0.2.0")
+        self.assertEqual(iface.get("version"), "0.3.0")
         methods = {m["name"] for m in iface.get("methods") or []}
         self.assertEqual(methods, {"mono_posix_init"})
         doc = spec.load_component(ROOT, "syscall-mono-posix")
@@ -193,6 +194,8 @@ class MonoSyscallContractTest(unittest.TestCase):
             "OA_MONO_SYS_MMAP",
             "OA_MONO_SYS_MUNMAP",
             "OA_MONO_SYS_MPROTECT",
+            "OA_MONO_SYS_BRK",
+            "mono_posix_brk",
         ):
             self.assertIn(symbol, text)
         result = interface_verifier.verify_interface(ROOT, "mono.posix.v1")
@@ -236,6 +239,7 @@ class MonoSyscallContractTest(unittest.TestCase):
         self.assertIn("oa_mmap", musl_port)
         self.assertIn("oa_munmap", musl_port)
         self.assertIn("oa_mprotect", musl_port)
+        self.assertIn("oa_brk", musl_port)
 
     def test_mono_pthread_profile_runs_musl_threads(self) -> None:
         result = compose.compose(
@@ -319,13 +323,14 @@ class MonoSyscallContractTest(unittest.TestCase):
             encoding="utf-8"
         )
         self.assertIn("oa_futex_wait_timeout", header)
+        self.assertIn("oa_brk", header)
         pthread_test = spec.load_component(ROOT, "musl-pthread-test")
         families = spec.normalize_compatibility(pthread_test)["families"]
         self.assertIn("monolithic", families)
         test_impl = (pthread_test.get("implementations") or {}).get("default") or {}
         test_src = (spec.component_dir(ROOT, "musl-pthread-test") /
                     test_impl["source"]).read_text(encoding="utf-8")
-        for symbol in ("reclaim", "detach", "pthread_mutex_lock",
+        for symbol in ("reclaim", "heap", "detach", "pthread_mutex_lock",
                        "pthread_cond_wait", "pthread_setspecific"):
             self.assertIn(symbol, test_src)
 

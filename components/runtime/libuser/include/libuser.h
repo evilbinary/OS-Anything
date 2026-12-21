@@ -52,6 +52,7 @@
 #define OA_SYS_GET_TLS 64
 #define OA_SYS_CLONE 65
 #define OA_SYS_FUTEX 66
+#define OA_SYS_BRK 67
 
 #define OA_MAP_SHARED 1
 
@@ -132,6 +133,7 @@ long oa_futex_wait(void *uaddr, unsigned int value);
 long oa_futex_wait_timeout(void *uaddr, unsigned int value,
                            unsigned long timeout_ms);
 long oa_futex_wake(void *uaddr, int count);
+long oa_brk(unsigned long addr);
 long oa_getcpu(void);
 long oa_setaffinity(int pid, int cpu);
 long oa_ps(char *buf, unsigned long len);

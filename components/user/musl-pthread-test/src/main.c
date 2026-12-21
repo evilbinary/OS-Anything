@@ -162,6 +162,34 @@ int main(void) {
     }
     printf("[musl-pthread-test] reclaim %s\n", reclaim_ok ? "ok" : "fail");
 
+    int heap_ok = 1;
+    void *chunks[64];
+    for (int i = 0; i < 64; i++) {
+        chunks[i] = malloc(2048);
+        if (!chunks[i]) {
+            heap_ok = 0;
+            break;
+        }
+        ((unsigned char *)chunks[i])[0] = (unsigned char)i;
+        ((unsigned char *)chunks[i])[2047] = (unsigned char)(i ^ 0x5a);
+    }
+    if (heap_ok) {
+        for (int i = 0; i < 64; i++) {
+            unsigned char *p = (unsigned char *)chunks[i];
+            if (p[0] != (unsigned char)i ||
+                p[2047] != (unsigned char)(i ^ 0x5a)) {
+                heap_ok = 0;
+                break;
+            }
+        }
+    }
+    for (int i = 0; i < 64; i++) {
+        if (chunks[i]) {
+            free(chunks[i]);
+        }
+    }
+    printf("[musl-pthread-test] heap %s\n", heap_ok ? "ok" : "fail");
+
     pthread_attr_t detached_attr;
     pthread_attr_init(&detached_attr);
     pthread_attr_setdetachstate(&detached_attr, PTHREAD_CREATE_DETACHED);

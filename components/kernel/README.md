@@ -31,7 +31,7 @@
 | `sched-thread` (`components/core/sched-thread`) | `sched-thread.v1` | TID 级 per-CPU 轮转策略，供 `kernel-pro` 使用 |
 | `futex` | `futex.v1` | futex 等待队列：比较后阻塞、定向唤醒、TID/PID 清理 |
 | `syscall-mono` (`components/services/syscall-mono`) | `mono.syscall.v1` | monolithic 核心 syscall 分发表：write/ticks/getpid/gettid/exit/exit_group/TLS/clone/futex（含超时等待）；EL0 用户指针经 `usercopy.v1` 校验/拷贝 |
-| `syscall-mono-posix` (`components/services/syscall-mono-posix`) | `mono.posix.v1` | monolithic POSIX personality：在 syscall-mono 上注册匿名 `mmap/munmap/mprotect`（基于 aspace 按需分页）；后续扩展 POSIX 文件/进程与 pthread syscall |
+| `syscall-mono-posix` (`components/services/syscall-mono-posix`) | `mono.posix.v1` | monolithic POSIX personality：在 syscall-mono 上注册匿名 `mmap/munmap/mprotect/brk`（基于 aspace 按需分页与 mmap 区域堆扩展）；后续扩展 POSIX 文件/进程与 pthread syscall |
 
 边界约定：
 

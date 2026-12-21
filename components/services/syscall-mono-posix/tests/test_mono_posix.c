@@ -195,6 +195,30 @@ int main(void) {
                    OA_PROT_READ | OA_PROT_WRITE | OA_PROT_EXEC,
                    0, 0, 0) == -13);
     CHECK(g_protect_calls == 0);
+    CHECK(g_handlers[OA_MONO_SYS_BRK] != 0);
+
+    /* brk reserves one mmap-backed heap region per aspace. */
+    reset_stubs();
+    long heap_base = dispatch(OA_MONO_SYS_BRK, 0, 0, 0, 0, 0, 0);
+    CHECK(heap_base == (long)g_mmap_va);
+    CHECK(g_alloc_calls == 1);
+    CHECK(g_alloc_pages == 256);
+    CHECK(g_private_calls == 1);
+    CHECK(g_private_size == 1024UL * 1024UL);
+    CHECK(dispatch(OA_MONO_SYS_BRK, heap_base + 4096, 0, 0, 0, 0, 0) ==
+          heap_base + 4096);
+    CHECK(dispatch(OA_MONO_SYS_BRK, heap_base, 0, 0, 0, 0, 0) ==
+          heap_base);
+    CHECK(dispatch(OA_MONO_SYS_BRK, heap_base + 4096, 0, 0, 0, 0, 0) ==
+          heap_base + 4096);
+    CHECK(dispatch(OA_MONO_SYS_BRK, heap_base + 1024L * 1024L + 4096,
+                   0, 0, 0, 0, 0) == heap_base + 4096);
+    CHECK(dispatch(OA_MONO_SYS_BRK, heap_base - 4096,
+                   0, 0, 0, 0, 0) == heap_base + 4096);
+    g_space_valid = 0;
+    CHECK(dispatch(OA_MONO_SYS_BRK, 0, 0, 0, 0, 0, 0) == -22);
+    g_space_valid = 1;
+
     CHECK(dispatch(OA_MONO_SYS_MPROTECT, 0x48600000, 4097, OA_PROT_READ,
                    0, 0, 0) == 0);
     CHECK(g_protect_calls == 1);

@@ -6,15 +6,15 @@
 apiVersion: osa/v0
 kind: Interface
 id: mono.posix.v1
-version: 0.2.0
+version: 0.3.0
 status: experimental
-summary: monolithic POSIX personality 接口。在 mono.syscall.v1 上注册 POSIX 子集；当前已实现匿名 mmap/munmap/mprotect（基于 aspace.v1 按需分页），后续扩展 open/read/write/close/lseek/stat/wait/fork/pipe/execve 与 pthread 所需 syscall。
+summary: monolithic POSIX personality 接口。在 mono.syscall.v1 上注册 POSIX 子集；当前已实现匿名 mmap/munmap/mprotect 与 brk 堆扩展（基于 aspace.v1 按需分页），后续扩展 open/read/write/close/lseek/stat/wait/fork/pipe/execve 与 pthread 所需 syscall。
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
 methods:
   - name: mono_posix_init
-    summary: 初始化 POSIX personality 并把 mmap/munmap/mprotect handler 注册到 mono.syscall.v1。
+    summary: 初始化 POSIX personality 并把 mmap/munmap/mprotect/brk handler 注册到 mono.syscall.v1。
     inputs: []
     output: i32
     side_effects: none

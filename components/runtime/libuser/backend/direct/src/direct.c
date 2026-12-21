@@ -265,6 +265,11 @@ long oa_futex_wake(void *uaddr, int count) {
     return OA_DIRECT_ENOSYS;
 }
 
+long oa_brk(unsigned long addr) {
+    (void)addr;
+    return OA_DIRECT_ENOSYS;
+}
+
 long oa_clock_ms(void) {
     return 0;
 }

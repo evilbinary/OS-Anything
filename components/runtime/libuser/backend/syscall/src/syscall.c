@@ -188,6 +188,10 @@ long oa_futex_wake(void *uaddr, int count) {
                        (long)count, 0, 0, 0);
 }
 
+long oa_brk(unsigned long addr) {
+    return oa_syscall(OA_SYS_BRK, (long)addr);
+}
+
 long oa_clock_ms(void) {
     long ticks = oa_syscall(OA_SYS_TICKS, 0);
     if (ticks < 0) {

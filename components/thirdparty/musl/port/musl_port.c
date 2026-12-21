@@ -168,6 +168,10 @@ static unsigned long heap_end(void) {
 }
 
 static long musl_brk(long addr) {
+    long rc = oa_brk((unsigned long)addr);
+    if (rc >= 0) {
+        return rc;
+    }
     if (!g_musl_brk) {
         g_musl_brk = heap_start();
     }
