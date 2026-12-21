@@ -915,7 +915,29 @@ static int test_memory(void) {
     if (big[0] != 11 || big[128 * 1024 - 1] != 22) {
         ok = 0;
     }
-    free(big);
+    char *big2 = realloc(big, 256 * 1024);
+    if (!big2) {
+        free(big);
+        return 0;
+    }
+    if (big2[0] != 11 || big2[128 * 1024 - 1] != 22) {
+        ok = 0;
+    }
+    big2[64 * 1024 - 1] = 44;
+    big2[256 * 1024 - 1] = 33;
+    if (big2[64 * 1024 - 1] != 44 ||
+        big2[256 * 1024 - 1] != 33) {
+        ok = 0;
+    }
+    char *big3 = realloc(big2, 64 * 1024);
+    if (!big3) {
+        free(big2);
+        return 0;
+    }
+    if (big3[0] != 11 || big3[64 * 1024 - 1] != 44) {
+        ok = 0;
+    }
+    free(big3);
 
     void *map = mmap(NULL, 8192, PROT_READ | PROT_WRITE,
                      MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);

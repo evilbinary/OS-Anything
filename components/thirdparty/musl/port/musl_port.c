@@ -279,6 +279,12 @@ static void *musl_arena_mmap(void *start, size_t len);
 void __oa_musl_syscall_stub(const char *name, long nr, long a0, long a1,
                            long a2, long a3, long a4, long a5);
 void __oa_musl_clear_child_tid(void);
+static long musl_do_mremap(void *old_address, unsigned long old_size,
+                           unsigned long new_size, int flags);
+
+#ifndef MREMAP_MAYMOVE
+#define MREMAP_MAYMOVE 1
+#endif
 
 long __oa_musl_syscall(long nr, long a0, long a1, long a2, long a3,
                        long a4, long a5) {
@@ -1210,6 +1216,19 @@ long __oa_musl_syscall(long nr, long a0, long a1, long a2, long a3,
     case SYS_msync:
         return oa_msync_ex((void *)(unsigned long)a0,
                            (unsigned long)a1, (int)a2);
+#ifdef SYS_mremap
+    case SYS_mremap:
+        return musl_do_mremap((void *)(unsigned long)a0,
+                              (unsigned long)a1, (unsigned long)a2,
+                              (int)a3);
+#endif
+#ifdef SYS_madvise
+    case SYS_madvise:
+        if (!a0 || a1 == 0) {
+            return -EINVAL;
+        }
+        return 0;
+#endif
     case SYS_faccessat: {
         const char *path = (const char *)(unsigned long)a1;
         if (!path) {
@@ -1457,19 +1476,60 @@ static void *musl_arena_mmap(void *start, size_t len) {
     return (void *)top;
 }
 
+static long musl_do_mremap(void *old_address, unsigned long old_size,
+                           unsigned long new_size, int flags) {
+    if (!old_address || old_size == 0 || new_size == 0) {
+        return -EINVAL;
+    }
+    if (flags & ~MREMAP_MAYMOVE) {
+        return -EINVAL;
+    }
+    unsigned long old_aligned = (old_size + 4095UL) & ~4095UL;
+    if (old_aligned < old_size) {
+        return -ENOMEM;
+    }
+    if (new_size <= old_size) {
+        unsigned long keep = (new_size + 4095UL) & ~4095UL;
+        if (keep < old_aligned) {
+            (void)oa_munmap_ex((char *)old_address + keep,
+                               old_aligned - keep);
+        }
+        return (long)old_address;
+    }
+    if (!(flags & MREMAP_MAYMOVE)) {
+        return -ENOMEM;
+    }
+    unsigned long alloc = (new_size + 4095UL) & ~4095UL;
+    if (alloc < new_size) {
+        return -ENOMEM;
+    }
+    long rc = oa_mmap_ex(0, alloc, OA_PROT_READ | OA_PROT_WRITE,
+                         0, -1, 0);
+    if (rc <= 0) {
+        return rc < 0 ? rc : -ENOMEM;
+    }
+    memcpy((void *)rc, old_address, old_size);
+    (void)oa_munmap_ex(old_address, old_aligned);
+    return rc;
+}
+
 void *__mremap(void *old_address, size_t old_size, size_t new_size,
                int flags, ...) {
-    (void)old_address;
-    (void)old_size;
-    (void)new_size;
-    (void)flags;
-    return MAP_FAILED;
+    long rc = musl_do_mremap(old_address, (unsigned long)old_size,
+                             (unsigned long)new_size, flags);
+    if (rc < 0) {
+        errno = (int)-rc;
+        return MAP_FAILED;
+    }
+    return (void *)rc;
 }
 
 int __madvise(void *addr, size_t len, int advice) {
-    (void)addr;
-    (void)len;
     (void)advice;
+    if (!addr || len == 0) {
+        errno = EINVAL;
+        return -1;
+    }
     return 0;
 }
 
