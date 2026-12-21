@@ -1,0 +1,14 @@
+[package]
+name = "nsh-osa-helper"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "nsh_osa_helper"
+crate-type = ["staticlib"]
+
+[dependencies]
+skrifa = { version = "=0.44.0", default-features = false, features = ["std"] }
+image = { version = "=0.25.10", default-features = false, features = ["jpeg"] }
+tiny-skia = "=0.12.0"

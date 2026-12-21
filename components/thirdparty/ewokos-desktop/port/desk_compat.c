@@ -11,10 +11,14 @@
 #include "desk_compat.h"
 
 #include <stdlib.h>
+#include <string.h>
 
 #if defined(__APPLE__) || defined(__linux__)
+#include <dirent.h>
 #include <stdio.h>
+#include <sys/stat.h>
 #else
+#include "fs.h"
 #include "libuser.h"
 #endif
 
@@ -94,5 +98,148 @@ const char *desk_getenv(const char *name) {
 #else
     (void)name;
     return NULL;
+#endif
+}
+
+int desk_write_text_file(const char *path, const char *text, unsigned long len) {
+    if (!path || !path[0] || (!text && len != 0)) {
+        return -22;
+    }
+#if defined(__APPLE__) || defined(__linux__)
+    FILE *f = fopen(path, "wb");
+    if (!f) {
+        return -5;
+    }
+    size_t wr = len ? fwrite(text, 1, (size_t)len, f) : 0;
+    fclose(f);
+    return wr == (size_t)len ? 0 : -5;
+#else
+    int fd = (int)oa_open(path, OA_O_WRONLY | OA_O_CREAT | OA_O_TRUNC, 0644);
+    if (fd < 0) {
+        return -5;
+    }
+    unsigned long done = 0;
+    while (done < len) {
+        long n = oa_write(fd, text + done, len - done);
+        if (n <= 0) {
+            (void)oa_close(fd);
+            return -5;
+        }
+        done += (unsigned long)n;
+    }
+    (void)oa_close(fd);
+    return 0;
+#endif
+}
+
+int desk_list_dir(const char *path, desk_dirent_t *out, int max) {
+    if (!path || !out || max <= 0) {
+        return -22;
+    }
+    int count = 0;
+#if defined(__APPLE__) || defined(__linux__)
+    DIR *dir = opendir(path);
+    if (!dir) {
+        return -2;
+    }
+    struct dirent *de;
+    while ((de = readdir(dir)) != NULL && count < max) {
+        if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0) {
+            continue;
+        }
+        desk_dirent_t *slot = &out[count];
+        memset(slot, 0, sizeof(*slot));
+        size_t n = strlen(de->d_name);
+        if (n >= sizeof(slot->name)) {
+            n = sizeof(slot->name) - 1;
+        }
+        memcpy(slot->name, de->d_name, n);
+        slot->name[n] = 0;
+        char full[256];
+        if (snprintf(full, sizeof(full), "%s/%s", path, de->d_name) > 0) {
+            struct stat st;
+            if (stat(full, &st) == 0) {
+                slot->type = S_ISDIR(st.st_mode) ? 2 : 1;
+                slot->size = (unsigned long)st.st_size;
+            }
+        }
+        if (slot->type == 0) {
+            slot->type = de->d_type == DT_DIR ? 2 : 1;
+        }
+        count++;
+    }
+    closedir(dir);
+    return count;
+#else
+    unsigned long cursor = 0;
+    for (;;) {
+        fs_dirent_t de;
+        memset(&de, 0, sizeof(de));
+        long rc = fs_readdir(path, cursor, &de);
+        if (rc <= 0) {
+            break;
+        }
+        cursor++;
+        if (strcmp(de.name, ".") == 0 || strcmp(de.name, "..") == 0) {
+            continue;
+        }
+        if (count >= max) {
+            break;
+        }
+        desk_dirent_t *slot = &out[count];
+        memset(slot, 0, sizeof(*slot));
+        slot->type = de.type;
+        size_t n = strlen(de.name);
+        if (n >= sizeof(slot->name)) {
+            n = sizeof(slot->name) - 1;
+        }
+        memcpy(slot->name, de.name, n);
+        slot->name[n] = 0;
+        count++;
+    }
+    return count;
+#endif
+}
+
+long desk_ps(char *buf, unsigned long len) {
+#if defined(__APPLE__) || defined(__linux__)
+    if (!buf || len == 0) {
+        return -22;
+    }
+    const char *fake =
+        "PID PPID NAME STATE CPU LEVEL MEM EXIT CPU%\n"
+        "1 0 init runnable 0 kernel 64K 0 0%\n"
+        "2 0 shell runnable 0 user 512K 0 1%\n"
+        "3 0 vfs blocked 0 user 256K 0 2%\n"
+        "4 0 xserver blocked 0 user 4M 0 8%\n"
+        "5 0 ewokos-desktop runnable 0 user 8M 0 12%\n";
+    unsigned long n = (unsigned long)strlen(fake);
+    if (n >= len) {
+        n = len - 1;
+    }
+    memcpy(buf, fake, n);
+    buf[n] = 0;
+    return (long)n;
+#else
+    return oa_ps(buf, len);
+#endif
+}
+
+long desk_clock_ms(void) {
+#if defined(__APPLE__) || defined(__linux__)
+    static long fake;
+    fake += 16;
+    return fake;
+#else
+    return oa_clock_ms();
+#endif
+}
+
+long desk_kill(long pid) {
+#if defined(__APPLE__) || defined(__linux__)
+    (void)pid;
+    return -95;
+#else
+    return oa_kill(pid, 15);
 #endif
 }
