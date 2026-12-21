@@ -168,9 +168,17 @@ def run_interactive(
     qemu = manifest.get("qemu") or run_config_mod.qemu_binary_name(
         manifest.get("arch")
     )
-    argv = run_config_mod.qemu_argv(
-        image_dir, str(qemu), cfg, arch=manifest.get("arch")
-    )
+    try:
+        argv = run_config_mod.qemu_argv(
+            image_dir,
+            str(qemu),
+            cfg,
+            arch=manifest.get("arch"),
+            load_cfg=manifest.get("load") or {},
+            bios=manifest.get("bios"),
+        )
+    except ValueError as exc:
+        return util.fail("run", "OA_NOT_FOUND", str(exc))
     scripts = manifest.get("run_scripts") or {}
     script_name = None
     if isinstance(scripts, dict):

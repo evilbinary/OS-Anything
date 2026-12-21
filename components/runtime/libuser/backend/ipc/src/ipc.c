@@ -75,6 +75,18 @@ int strcmp(const char *a, const char *b) {
     return (unsigned char)*a - (unsigned char)*b;
 }
 
+int strncmp(const char *a, const char *b, unsigned long n) {
+    while (n > 0 && *a && *a == *b) {
+        a++;
+        b++;
+        n--;
+    }
+    if (n == 0) {
+        return 0;
+    }
+    return (unsigned char)*a - (unsigned char)*b;
+}
+
 long mk_syscall6(long nr, long a0, long a1, long a2, long a3, long a4,
                  long a5) {
 #if defined(__arm__) && !defined(__aarch64__)

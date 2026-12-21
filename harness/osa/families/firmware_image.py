@@ -1324,16 +1324,162 @@ def _disk_args(run_cfg: dict, prefix: str) -> str:
     return " ".join(args)
 
 
+UEFI_ARM64_CFLAGS = [
+    "--target=aarch64-unknown-windows",
+    "-std=gnu11",
+    "-ffreestanding",
+    "-fno-stack-protector",
+    "-fno-builtin",
+    "-fno-pic",
+    "-fno-asynchronous-unwind-tables",
+    "-O2",
+]
+
+
+def _find_edk2_aarch64(qemu: str) -> str | None:
+    override = os.environ.get("OSA_EDK2_AARCH64")
+    if override and Path(override).is_file():
+        return override
+    candidates = []
+    try:
+        candidates.append(
+            Path(qemu).resolve().parent.parent / "share" / "qemu" / "edk2-aarch64-code.fd"
+        )
+    except OSError:
+        pass
+    candidates.extend(
+        [
+            Path("/usr/local/share/qemu/edk2-aarch64-code.fd"),
+            Path("/opt/homebrew/share/qemu/edk2-aarch64-code.fd"),
+            Path("/usr/share/AAVMF/AAVMF_CODE.fd"),
+            Path("/usr/share/edk2/aarch64/QEMU_EFI.fd"),
+        ]
+    )
+    for candidate in candidates:
+        if candidate.is_file():
+            return str(candidate)
+    return None
+
+
+def _check_arm64_pe(path: Path) -> bool:
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return False
+    if len(data) < 64 or data[:2] != b"MZ":
+        return False
+    pe = struct.unpack_from("<I", data, 0x3C)[0]
+    if pe + 24 > len(data) or data[pe : pe + 4] != b"PE\0\0":
+        return False
+    machine = struct.unpack_from("<H", data, pe + 4)[0]
+    opt = pe + 24
+    magic = struct.unpack_from("<H", data, opt)[0]
+    subsystem = struct.unpack_from("<H", data, opt + 68)[0]
+    return machine == 0xAA64 and magic == 0x20B and subsystem == 10
+
+
+def _build_arm64_uefi_loader(
+    root: Path,
+    boot_dir: Path,
+    boot: dict,
+    loader_cfg: dict,
+    env: dict,
+    out_dir: Path,
+    image_dir: Path,
+    log: list[str],
+    workers: int,
+    report_download: Callable[[str], None],
+) -> tuple[Path | None, str | None]:
+    clang = _which(env, "clang")
+    rust_lld = _find_rust_lld(env)
+    if not clang:
+        return None, "clang not found for ARM64 UEFI loader build"
+    if not rust_lld:
+        return None, "rust-lld (COFF link flavor) not found for ARM64 UEFI loader build"
+
+    raw_sources = [loader_cfg.get("source")] + list(loader_cfg.get("sources") or [])
+    sources = [
+        spec.resolve_component_path(root, boot_dir, boot, src, progress=report_download)
+        for src in raw_sources
+        if src
+    ]
+    sources = _unique([src for src in sources if src.is_file()])
+    if not sources:
+        return None, "boot uefi_loader has no readable source files"
+    includes = [
+        spec.resolve_component_path(root, boot_dir, boot, inc, progress=report_download)
+        for inc in (loader_cfg.get("include") or [])
+    ]
+    includes.extend(_default_include(boot_dir))
+    includes.extend(Path(src).parent for src in sources)
+    includes = _unique([inc for inc in includes if inc.is_dir()])
+
+    obj_dir = out_dir / "build" / "uefi-loader"
+    obj_dir.mkdir(parents=True, exist_ok=True)
+    efi_dir = image_dir / "EFI" / "BOOT"
+    efi_dir.mkdir(parents=True, exist_ok=True)
+    loader_path = efi_dir / "BOOTAA64.EFI"
+
+    jobs: list[compile_pool.CompileJob] = []
+    objects: list[Path] = []
+    for index, source in enumerate(sources):
+        obj = obj_dir / f"{index:02d}-{source.stem}.obj"
+        command = [clang, *UEFI_ARM64_CFLAGS]
+        for inc in includes:
+            command += ["-I", str(inc)]
+        command += ["-c", str(source), "-o", str(obj)]
+        jobs.append(
+            compile_pool.CompileJob(
+                command=command,
+                label=f"编译 UEFI loader {source.name}",
+                error=f"ARM64 UEFI loader compile failed: {source.name}",
+            )
+        )
+        objects.append(obj)
+
+    results = compile_pool.run_compiles(
+        jobs, workers=workers, cwd=out_dir, env=env
+    )
+    for result in results:
+        log.append("$ " + " ".join(result.job.command))
+        log.append(result.output)
+    failure = _first_compile_failure(results)
+    if failure is not None:
+        return None, failure.job.error
+
+    link = [
+        rust_lld,
+        "-flavor",
+        "link",
+        "/subsystem:efi_application",
+        "/entry:efi_main",
+        "/nodefaultlib",
+        f"/out:{loader_path}",
+        *[str(obj) for obj in objects],
+    ]
+    log.append("$ " + " ".join(link))
+    proc = subprocess.run(link, cwd=out_dir, capture_output=True, text=True, env=env)
+    log.append((proc.stdout or "") + (proc.stderr or ""))
+    if proc.returncode != 0:
+        return None, f"ARM64 UEFI loader link failed ({proc.returncode})"
+    if not _check_arm64_pe(loader_path):
+        return None, "ARM64 UEFI loader is not a PE32+ AArch64 EFI application"
+    return loader_path, None
+
+
 def _write_run_scripts(
     image_dir: Path,
     qemu: str,
     run_cfg: dict,
     arch: str | None = None,
+    load_cfg: dict | None = None,
+    edk2_aarch64: str | None = None,
 ) -> tuple[str, dict[str, str], dict[str, dict]]:
     configs = run_config_mod.resolve_run_configs(run_cfg)
     script_names: dict[str, str] = {}
     default_script = ""
     qemu_s = qemu.replace("\\", "/")
+    uefi_esp = str((load_cfg or {}).get("kind") or "") == "uefi-esp"
 
     for name, cfg in configs.items():
         machine = cfg.get("machine", "virt")
@@ -1349,8 +1495,9 @@ def _write_run_scripts(
         extra = " ".join(extra_list)
         sh_disks = _disk_args(cfg, "$DIR/")
         cmd_disks = _disk_args(cfg, "%~dp0")
+        edk2_s = (edk2_aarch64 or "").replace("\\", "/")
 
-        def common(prefix_kernel: str, disks: str) -> str:
+        def common(prefix_kernel: str, prefix_dir: str, disks: str) -> str:
             args = [f"-M {machine}"]
             use_cpu = cpu
             if use_cpu is None and arch not in ("xtensa", "riscv32"):
@@ -1362,7 +1509,11 @@ def _write_run_scripts(
                 use_memory = "1G"
             if use_memory:
                 args.append(f"-m {use_memory}")
-            args.append(f"-kernel {prefix_kernel}")
+            if uefi_esp:
+                args.append(f'-bios "{edk2_s}"')
+                args.append(f'-drive "file=fat:rw:{prefix_dir},format=raw,if=virtio"')
+            else:
+                args.append(f"-kernel {prefix_kernel}")
             if disks:
                 args.append(disks)
             if arch in ("xtensa", "riscv32"):
@@ -1381,8 +1532,8 @@ def _write_run_scripts(
                     args.append(extra)
             return " ".join(item for item in args if item)
 
-        sh_args = common(f'"$DIR/{kernel}"', sh_disks)
-        cmd_args = common(f'"%~dp0{kernel}"', cmd_disks)
+        sh_args = common(f'"$DIR/{kernel}"', '$DIR', sh_disks)
+        cmd_args = common(f'"%~dp0{kernel}"', '%~dp0', cmd_disks)
         suffix = "" if name == "default" else f"-{name}"
         sh_name = f"run-qemu{suffix}.sh"
         cmd_name = f"run-qemu{suffix}.cmd"
@@ -1750,7 +1901,13 @@ def build(
                 load_name = (manifest.get("load") or {}).get("binary")
                 required = [
                     image_dir / str(name)
-                    for name in (image_name, binary_name, load_name)
+                    for name in (
+                        image_name,
+                        binary_name,
+                        load_name,
+                        manifest.get("loader"),
+                        manifest.get("kernel"),
+                    )
                     if name
                 ]
                 if manifest.get("run"):
@@ -2383,6 +2540,37 @@ def build(
         log_path.write_text("\n".join(log), encoding="utf-8")
         return _error(f"{arch} link failed", log_path=str(log_path))
 
+    loader_cfg = boot_arch.get("uefi_loader") if isinstance(boot_arch, dict) else None
+    load_kind = str((system.get("load") or {}).get("kind") or "")
+    loader_path = None
+    if loader_cfg or load_kind == "uefi-esp":
+        if not loader_cfg:
+            log_path.write_text("\n".join(log), encoding="utf-8")
+            return _error(
+                "load.kind=uefi-esp requires boot arm64 uefi_loader metadata",
+                log_path=str(log_path),
+            )
+        report(94, "构建 ARM64 UEFI loader")
+        loader_path, loader_error = _build_arm64_uefi_loader(
+            root,
+            boot_dir,
+            boot,
+            loader_cfg,
+            env,
+            out_dir,
+            image_dir,
+            log,
+            workers,
+            report_download,
+        )
+        if loader_error or loader_path is None:
+            log_path.write_text("\n".join(log), encoding="utf-8")
+            return _error(
+                loader_error or "ARM64 UEFI loader build failed",
+                log_path=str(log_path),
+            )
+        log.append(f"UEFI loader: {loader_path}")
+
     report(96, "生成镜像文件")
     esp32c3_flash = None
     esp32_flash = None
@@ -2429,6 +2617,16 @@ def build(
         )
     else:
         qemu = _which(env, qemu_name) or qemu_name
+    edk2_aarch64 = None
+    if arch == "arm64" and load_kind == "uefi-esp" and system.get("target") != "metal":
+        edk2_aarch64 = _find_edk2_aarch64(qemu)
+        if not edk2_aarch64:
+            log_path.write_text("\n".join(log), encoding="utf-8")
+            return _error(
+                "edk2-aarch64-code.fd not found for UEFI QEMU boot; "
+                "install QEMU EDK2 AArch64 firmware or set OSA_EDK2_AARCH64",
+                log_path=str(log_path),
+            )
     try:
         run_configs = run_config_mod.resolve_run_configs(system.get("run") or {})
     except ValueError as exc:
@@ -2462,9 +2660,15 @@ def build(
         )
     except Exception as exc:
         return _error(f"user file install failed: {exc}")
-    kernel_name = run_cfg.get("kernel", "firmware.elf")
+    if load_kind == "uefi-esp":
+        kernel_name = str((system.get("load") or {}).get("file") or "kernel.elf")
+    else:
+        kernel_name = run_cfg.get("kernel", "firmware.elf")
     if kernel_name != "firmware.elf":
         shutil.copyfile(elf, image_dir / kernel_name)
+    if load_kind == "uefi-esp" and loader_path is None:
+        log_path.write_text("\n".join(log), encoding="utf-8")
+        return _error("UEFI ESP image requires a built BOOTAA64.EFI", log_path=str(log_path))
     if system.get("target") == "metal":
         load_kind = (system.get("load") or {}).get("kind")
         if load_kind == "luckfox-sd":
@@ -2483,7 +2687,12 @@ def build(
     run_scripts: dict[str, str] = {}
     if system.get("target") != "metal":
         run_script, run_scripts, run_configs = _write_run_scripts(
-            image_dir, qemu, system.get("run") or {}, arch=arch
+            image_dir,
+            qemu,
+            system.get("run") or {},
+            arch=arch,
+            load_cfg=system.get("load") or {},
+            edk2_aarch64=edk2_aarch64,
         )
         run_cfg = run_configs.get("default") or run_cfg
 
@@ -2501,6 +2710,9 @@ def build(
         "topology": (family.get("build") or {}).get("topology"),
         "image": kernel_name,
         "binary": "firmware.bin",
+        "loader": "EFI/BOOT/BOOTAA64.EFI" if load_kind == "uefi-esp" else None,
+        "kernel": kernel_name if load_kind == "uefi-esp" else None,
+        "bios": edk2_aarch64,
         "run": run_script,
         "run_config": run_cfg,
         "run_configs": run_configs,
@@ -2510,9 +2722,18 @@ def build(
         "built": built,
     }
     report(100, "完成")
+    load_cfg = system.get("load") or {}
+    if load_cfg.get("kind") == "uefi-esp":
+        manifest["load"] = {
+            "interface": "uefi-esp",
+            "binary": "EFI/BOOT/BOOTAA64.EFI",
+            "loader": "EFI/BOOT/BOOTAA64.EFI",
+            "kernel": kernel_name,
+            "address": str(load_cfg.get("address") or "0xF1000000"),
+            "note": "copy EFI/BOOT/BOOTAA64.EFI and kernel.elf to the FAT32 ESP, disable Secure Boot and boot BOOTAA64.EFI",
+        }
     if system.get("target") == "metal":
         expect = (system.get("verify") or {}).get("expect") or []
-        load_cfg = system.get("load") or {}
         if esp32c3_flash is not None:
             port = str(esp32c3_flash["port"])
             baud = int(esp32c3_flash["baud"])
@@ -2638,6 +2859,27 @@ def build(
                 "    mmc dev 1; fatload mmc 1:5 0x02000000 firmware.bin && go 0x02000000",
                 "",
                 "Console: UART2 (115200 8N1, USB-TTL RX/TX crossed)",
+                "",
+                "Expected serial output:",
+            ]
+        elif load_cfg.get("kind") == "uefi-esp":
+            kernel_file = str(load_cfg.get("file") or "kernel.elf")
+            address = str(load_cfg.get("address") or "0xF1000000")
+            load_lines = [
+                f"OS-Anything SC8280XP UEFI image: {system['metadata']['name']}@{system['metadata']['version']}",
+                "",
+                "FAT32 ESP layout:",
+                "  /EFI/BOOT/BOOTAA64.EFI  (UEFI loader)",
+                f"  /{kernel_file}  (microkernel ELF, loaded at {address})",
+                "",
+                "1. Disable Secure Boot in firmware setup.",
+                "2. Copy EFI/BOOT/BOOTAA64.EFI and the kernel ELF to a FAT32 USB ESP.",
+                "3. Boot BOOTAA64.EFI from the firmware boot menu / USB device.",
+                "4. The loader reserves the kernel window, reads /kernel.elf, exits boot",
+                "   services and jumps to EL1 with MMU/caches off.",
+                "",
+                "Console: UART17 GENI TX @ 0x00884000 115200 8N1 (firmware-initialized, TX-only)",
+                "Display: fallback linear FB 0xC6200000, 1600x2560 stride 6400 ARGB8888 (portrait; GOP reports 2560x1600)",
                 "",
                 "Expected serial output:",
             ]

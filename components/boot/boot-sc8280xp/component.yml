@@ -1,0 +1,42 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-22
+
+apiVersion: osa/v0
+kind: Component
+id: boot-sc8280xp
+role: boot
+version: 0.1.0
+status: experimental
+description: "SC8280XP / MateBook E Go (gaokun3) UEFI 启动：BOOTAA64.EFI 读取 ESP /kernel.elf、查询 GOP、退出 Boot Services 后跳转；内核胶水在 0xF1000000 构造 oa_boot_info_t（GICv3/timer PPI27/PSCI/SMP/UART17/GOP）。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [metal, qemu]
+toolchains: [aarch64-none-elf]
+
+provides: [boot.sc8280xp]
+requires: [kernel.v1]
+
+architectures: [arm64]
+entry: elf
+topologies: [combined]
+firmware: uefi
+artifacts: [BOOTAA64.EFI, kernel.elf]
+
+implementations:
+  default:
+    source: src/startup.S
+    description: SC8280XP UEFI 引导胶水与 Atomics/GICv3/SMP 启动参数
+    kind: sc8280xp-uefi
+    include:
+      - include
+    arm64:
+      sources: [src/boot.c]
+      include: [../common/include, include]
+      linker: linker.ld
+      no_template: true
+      uefi_loader:
+        source: uefi/loader.c
+        include: [uefi, include]

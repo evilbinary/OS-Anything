@@ -44,6 +44,8 @@ profile.platform = qemu-q35
 | `stm32f407` | arm | baremetal | `boot-stm32` | USART2 / GPIOA |
 | `raspi5-qemu` | arm64 | baremetal | `boot-arm64-virt` | PL011 / GICv2 / ARM generic timer / MMC / USB HID（QEMU 无 raspi5 机器模型，用 `-M virt,gic-version=2`） |
 | `rk3568-z96a` | arm64 | U-Boot | `boot-rk3568` | Sunniwell Z96A：UART2 / GICv3 / timer PPI 27 / eMMC SDHCI 可构建；SDIO WiFi / eDP / RK817 驱动待接入 |
+| `sc8280xp` | arm64 | UEFI | `boot-sc8280xp` | Huawei MateBook E Go (gaokun3)：UEFI BOOTAA64.EFI + `/kernel.elf`、GOP 2560×1600、GICv3、timer PPI 27、PSCI SMC、GENI UART17 TX、`display-gop` |
+| `sc8280xp-qemu` | arm64 | UEFI | `boot-sc8280xp` | QEMU virt + EDK2 验证平台：PL011、GICv3 `0x08000000/0x080a0000`、3 GiB RAM、`display-gop` 保留帧缓冲窗口 |
 | `x86-64-qemu` | x86_64 | QEMU PVH | `boot-x86-64-qemu` | COM1 NS16550A / 8259A PIC / 8254 PIT（QEMU `-M q35 -kernel` 直接启动最小 baremetal 内核） |
 | `x86-qemu` | x86 | QEMU PVH | `boot-x86-qemu` | COM1 NS16550A / 8259A PIC / 8254 PIT（QEMU `-M pc -cpu qemu32 -kernel` 直接启动 32 位 baremetal 内核） |
 | `esp32-qemu` | xtensa | QEMU `-kernel` | `boot-esp32` | UART0 `0x3ff40000` / TIMG0 `0x3ff5f000`（Espressif QEMU `-M esp32`，IRAM `0x40080000-0x400bffff`） |

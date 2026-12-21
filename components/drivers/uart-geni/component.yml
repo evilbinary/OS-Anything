@@ -1,0 +1,42 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-22
+
+apiVersion: osa/v0
+kind: Component
+id: uart-geni
+role: driver
+version: 0.1.0
+status: experimental
+description: "Qualcomm GENI/QUP UART17（SC8280XP / MateBook E Go @ 0x00884000）最小 TX 串口驱动，提供 serial.v1 输出；固件已初始化 115200，驱动只做 raw TX 序列，无 RX。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [metal, qemu]
+toolchains: [aarch64-none-elf]
+
+provides: [serial.v1]
+requires: []
+
+protocol: platform
+matches:
+  - "mmio:0x00884000"
+resources:
+  mmio: true
+  irq: 0
+  dma: false
+
+architectures: [arm64]
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: kernel
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/uart_geni.c
+    description: GENI UART17 raw TX（kernel 与 EL0 console 共用；TX-only）
+    user:
+      source: src/uart_geni.c

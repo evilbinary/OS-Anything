@@ -46,6 +46,22 @@ $defs:
         type: array
         items:
           enum: [direct, syscall, ipc, message-passing, rpc, vm, wasm-import]
+      uefi_loader:
+        type: object
+        additionalProperties: false
+        required: [source]
+        description: "ARM64 UEFI PE/COFF loader built alongside the kernel ELF (BOOTAA64.EFI)."
+        properties:
+          source:
+            type: string
+          sources:
+            type: array
+            items:
+              type: string
+          include:
+            type: array
+            items:
+              type: string
 required:
   - apiVersion
   - kind

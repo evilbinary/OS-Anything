@@ -13,7 +13,7 @@ description: "EL0 display 服务：链接 display-bcm2712 用户态驱动直接�
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [metal]
+targets: [qemu, metal]
 toolchains: [aarch64-none-elf]
 
 provides: []

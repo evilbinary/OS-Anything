@@ -1,0 +1,47 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-22
+
+apiVersion: osa/v0
+kind: Component
+id: display-gop
+role: driver
+version: 0.1.0
+status: experimental
+description: "SC8280XP / MateBook E Go UEFI GOP 线性帧缓冲显示驱动（EL0 用户态，display.v1）：按 gaokun3 chosen/framebuffer0 回退地址 0xC6200000 映射 2560x1600 ARGB8888 帧缓冲，提供 info/fill/flush；参照 YiYiYa duck/modules/gpu/sc8280xp.c。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [metal, qemu]
+toolchains: [aarch64-none-elf]
+
+provides: [display.v1]
+requires: []
+
+protocol: display
+matches:
+  - "mmio:0xc6200000"
+resources:
+  mmio: true
+  mmio_size: 0x1000
+  irq: 0
+  dma: false
+
+architectures: [arm64]
+
+compatibility:
+  families: microkernel
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/display_gop.c
+    include:
+      - ../../common/include
+    description: SC8280XP UEFI GOP 线性 framebuffer EL0 显示驱动
+    user:
+      source: src/display_gop.c
+      include:
+        - ../../common/include

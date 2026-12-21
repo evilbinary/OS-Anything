@@ -251,7 +251,14 @@ OA_DISPLAY_WEAK void *display_map(int dev, unsigned long *size) {
     if (map_pa == 0 || map_size == 0) {
         return 0;
     }
-    long mapped = mk_map_phys(map_pa, map_size);
+    /* Framebuffers are Device memory: writes must reach DRAM without
+     * lingering in the CPU D-cache (SC8280XP/most display engines do not
+     * snoop it).  Fall back to a cached mapping only if the device flag is
+     * unavailable. */
+    long mapped = mk_map_device(map_pa, map_size);
+    if (mapped <= 0) {
+        mapped = mk_map_phys(map_pa, map_size);
+    }
     if (mapped <= 0) {
         return 0;
     }

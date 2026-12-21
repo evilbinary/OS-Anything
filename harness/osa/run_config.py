@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import copy
+import os
 import re
 from collections.abc import Iterable
 from pathlib import Path
@@ -168,11 +169,40 @@ def apply_run_overrides(
     return out
 
 
+def _find_aarch64_edk2(qemu: str, bios: str | None = None) -> str | None:
+    candidates: list[Path] = []
+    if bios:
+        candidates.append(Path(bios))
+    override = os.environ.get("OSA_EDK2_AARCH64")
+    if override:
+        candidates.append(Path(override))
+    try:
+        candidates.append(
+            Path(qemu).resolve().parent.parent / "share" / "qemu" / "edk2-aarch64-code.fd"
+        )
+    except OSError:
+        pass
+    candidates.extend(
+        [
+            Path("/usr/local/share/qemu/edk2-aarch64-code.fd"),
+            Path("/opt/homebrew/share/qemu/edk2-aarch64-code.fd"),
+            Path("/usr/share/AAVMF/AAVMF_CODE.fd"),
+            Path("/usr/share/edk2/aarch64/QEMU_EFI.fd"),
+        ]
+    )
+    for candidate in candidates:
+        if candidate.is_file():
+            return str(candidate)
+    return None
+
+
 def qemu_argv(
     image_dir: Path,
     qemu: str,
     run_cfg: dict,
     arch: str | None = None,
+    load_cfg: dict | None = None,
+    bios: str | None = None,
 ) -> list[str]:
     """Build the QEMU argv for direct interactive execution."""
     image_dir = Path(image_dir)
@@ -188,8 +218,25 @@ def qemu_argv(
         memory = "1G"
     if memory:
         args.extend(["-m", str(memory)])
-    kernel = str(run_cfg.get("kernel") or "firmware.elf")
-    args.extend(["-kernel", str(image_dir / kernel)])
+    uefi_esp = str((load_cfg or {}).get("interface") or "") == "uefi-esp"
+    if uefi_esp:
+        edk2 = _find_aarch64_edk2(str(qemu), bios)
+        if not edk2:
+            raise ValueError(
+                "edk2-aarch64-code.fd not found for UEFI QEMU run "
+                "(install QEMU EDK2 AArch64 firmware or set OSA_EDK2_AARCH64)"
+            )
+        args.extend(
+            [
+                "-bios",
+                edk2,
+                "-drive",
+                f"file=fat:rw:{image_dir},format=raw,if=virtio",
+            ]
+        )
+    else:
+        kernel = str(run_cfg.get("kernel") or "firmware.elf")
+        args.extend(["-kernel", str(image_dir / kernel)])
     extra_list = [str(item) for item in (run_cfg.get("extra_args") or [])]
     for disk in run_cfg.get("disks") or []:
         interface = str(disk.get("interface") or "virtio")

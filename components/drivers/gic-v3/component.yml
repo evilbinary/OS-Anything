@@ -9,7 +9,7 @@ id: gic-v3
 role: driver
 version: 0.1.0
 status: experimental
-description: "RK3568 GICv3 中断控制器：GICD 0xfd400000、GICR 0xfd460000，系统寄存器 CPU interface，提供 irq-controller.v1。"
+description: "GICv3 中断控制器（RK3568 默认 0xfd400000/0xfd460000，基址由 boot_info/intc_init_with_base 配置；支持 SC8280XP 0x17a00000/0x17a60000 与 QEMU GICv3），系统寄存器 CPU interface，提供 irq-controller.v1。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -23,6 +23,10 @@ protocol: platform
 matches:
   - "dt:arm,gic-v3"
   - "mmio:0xfd400000"
+  - "mmio:0x17a00000"
+  - "mmio:0x17a60000"
+  - "mmio:0x08000000"
+  - "mmio:0x080a0000"
 
 resources:
   mmio: true
@@ -32,7 +36,7 @@ resources:
 architectures: [arm64]
 
 compatibility:
-  families: baremetal
+  families: [baremetal, microkernel]
   domain: kernel
   isa: armv8a
 

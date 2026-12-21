@@ -190,9 +190,7 @@ static void *smp_schedule_cpu1(void *frame) {
 
 void *irq_entry(void *frame) {
     smp_lock();
-    unsigned long mpidr;
-    __asm__ volatile("mrs %0, mpidr_el1" : "=r"(mpidr));
-    if ((mpidr & 0xFFUL) != 0) {
+    if (cpu_id() != 0) {
         unsigned int irq = intc_ack();
         if (irq < 1020) {
             smp_handle_irq(irq);

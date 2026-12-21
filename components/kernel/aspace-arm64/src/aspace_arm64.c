@@ -514,6 +514,13 @@ oa_aspace_t aspace_create(void) {
     }
     l1p[1] = (unsigned long)l2 | 0x3UL;
     l1p[2] = 0x80000000UL | OA_BLOCK_KERNEL;
+    /* SC8280XP links the kernel at 0xF1000000 (0xC0000000-0xFFFFFFFF L1
+     * slot).  Map that 1 GiB block Normal in every process page table so the
+     * kernel image and low-RAM PMM pages stay executable/accessible after
+     * switching TTBR0 to an EL0 address space. */
+    if ((unsigned long)_start >= 0xC0000000UL) {
+        l1p[3] = 0xC0000000UL | OA_BLOCK_KERNEL;
+    }
     l1p[OA_PHYS_MAP_L1_INDEX] = (unsigned long)phys_l2 | 0x3UL;
     /* BCM2712 64 GiB peripheral window and the RP1 0x1f00000000 window. */
     for (int i = 0; i < 4; i++) {

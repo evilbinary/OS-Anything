@@ -1,0 +1,156 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-22
+
+apiVersion: osa/v0
+kind: System
+metadata:
+  name: sc8280xp-microkernel-qemu
+  version: 0.1.0
+  channel: edge
+  description: "SC8280XP UEFI 引导链的 QEMU virt 验证 profile：EDK2 AArch64 启动 BOOTAA64.EFI 并加载 /kernel.elf，验证 GICv3 + generic timer PPI27 + PSCI/SMP + PL011 console + EL0 display/vfs/shell。"
+  author: "evilbinary <rootntsd@gmail.com>"
+  license: Apache-2.0
+  homepage: https://github.com/evilbinary/OS-Anything
+
+family: microkernel@0.1
+target: qemu
+platform: sc8280xp-qemu
+toolchain: aarch64-none-elf
+
+load:
+  kind: uefi-esp
+  file: kernel.elf
+  address: "0xF1000000"
+
+verify:
+  kind: image
+  timeout: 40
+  expect:
+    - "OS-Anything 0.1.0"
+    - "system   sc8280xp-microkernel-qemu"
+    - "board    QEMU virt SC8280XP test (QEMU virt)"
+    - "firmware QEMU EDK2 AArch64"
+    - "[oa] sc8280xp uefi -> el1"
+    - "[oa] sc8280xp gicd 0x8000000 gicr 0x80a0000 timer irq 27"
+    - "[oa] microkernel: boot"
+    - "[INFO] microkernel: ram="
+    - "[oa] mk smp cpu1 ready"
+    - "[oa] mk smp ipi ok"
+    - "[oa] mk smp user cpu1"
+    - "[oa] microkernel: ipc ready, entering user mode"
+    - "[console] microkernel console online"
+    - "[clock] microkernel clock online"
+    - "[vfs] microkernel vfs online"
+    - "[init] microkernel service manager"
+    - "[init] services ready"
+    - "[init] starting shell"
+    - "[shell] microkernel shell"
+    - "[shell] ready"
+    - "[display] bcm2712 fill ok"
+    - "[display] microkernel display online"
+    - "[display-test] move test start"
+
+run:
+  machine: "virt,gic-version=3"
+  cpu: cortex-a53
+  memory: "3G"
+  serial: stdio
+  display: none
+  extra_args: ["-smp", "2"]
+
+assembly:
+  defaults:
+    app_grants: [1, 4, 5]
+  domains:
+    kernel:
+      kind: kernel
+      entry: microkernel
+  instances:
+    kernel: microkernel@0.1.0
+    klog: klog@0.1.0
+    taskfactory: task-factory@0.1.0
+    syscallmk: syscall-mk@0.1.0
+    ipc: ipc@0.1.0
+    usercopy: usercopy@0.1.0
+    cpu: cpu@0.1.0
+    serial: uart-pl011@0.1.0
+    pmm: pmm@0.1.0
+    mmu: mmu-armv8a@0.1.0
+    aspace: aspace-arm64@0.1.0
+    loader: loader-elf@0.1.0
+    process: process@0.1.0
+    sched: sched@0.1.0
+    cap: cap@0.1.0
+    iface: iface@0.1.0
+    notify: notify@0.1.0
+    runtimecore: runtime-core@0.1.0
+    runtimekernel: runtime-kernel@0.1.0
+    syscall: syscall@0.1.0
+    exception: exception-arm64@0.1.0
+    context: context-arm64@0.1.0
+    irq: irq@0.1.0
+    intc: gic-v3@0.1.0
+    timer: timer@0.1.0
+    smp: smp-arm64@0.1.0
+    paging: paging@0.1.0
+    timerh: timer-arm-generic@0.1.0
+    vfs-core: services/vfs@0.1.0
+    oafs: oafs@0.1.0
+    fat32: fat32@0.1.0
+    ext2: ext2@0.1.0
+    block: ram-blk@0.1.0
+    display0:
+      component: display-gop@0.1.0
+      domain: display
+    service-core:
+      component: service-core@0.1.0
+      domain: service
+  apps:
+    service:
+      component: service
+      endpoint: 5
+      grants: [1]
+      startup: true
+    console:
+      component: console
+      endpoint: 1
+      grants: [5]
+      boot_uart: true
+      startup: true
+    clock:
+      component: clock
+      endpoint: 2
+      grants: [1, 5]
+      startup: true
+    init:
+      component: init
+      grants: [1, 2, 3, 5]
+    vfs:
+      component: system/vfs
+      endpoint: 4
+      grants: [1, 2, 5]
+      startup: true
+    shell:
+      component: shell
+      endpoint: 3
+      grants: [1, 4, 5]
+      startup: {cpu: 1}
+    display:
+      component: system/display
+      endpoint: 8
+      grants: [1, 5]
+      startup: true
+    display-test:
+      component: display-test
+      grants: [1, 2]
+      startup: true
+
+policy:
+  network: deny
+  display: deny
+
+build:
+  reproducible: true
+  embed_all_users: true

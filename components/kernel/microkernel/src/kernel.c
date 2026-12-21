@@ -362,14 +362,11 @@ static void *mk_schedule_cpu1(void *frame) {
 
 void *irq_entry(void *frame) {
     smp_lock();
-#ifdef OA_MK_ARM32
-    unsigned long mpidr = (unsigned long)cpu_id();
-#else
-    unsigned long mpidr;
-    __asm__ volatile("mrs %0, mpidr_el1" : "=r"(mpidr));
-#endif
+    /* Logical CPU 0 vs AP must use cpu_id(): SC8280XP/DynamIQ encodes the
+     * core number in MPIDR Aff1 while Aff0 stays 0 on every core. */
+    int is_ap = cpu_id() != 0;
     unsigned int irq = intc_ack();
-    if ((mpidr & 0xFFUL) != 0) {
+    if (is_ap) {
         if (irq < 1020) {
             if (irq == OA_MK_IPI_TLB) {
                 tlb_flush_pending(cpu_id());

@@ -1,0 +1,49 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-22
+
+apiVersion: osa/v0
+kind: Platform
+id: sc8280xp
+version: 0.1.0
+description: "Huawei MateBook E Go（gaokun3 / SC8280XP）UEFI 平台：8 核 Kryo、16 GiB LPDDR4x、2560×1600 GOP 帧缓冲、GICv3、ARM generic timer PPI 27、GENI UART17 调试 TX；当前最小闭环为 UEFI loader + microkernel + EL0 console/display/vfs。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+arch: arm64
+firmware: uefi
+boot: boot-sc8280xp
+acpi: true
+dtb: false
+homepage: https://github.com/evilbinary/OS-Anything
+board:
+  vendor: Huawei
+  model: Huawei MateBook E Go
+  soc: SC8280XP
+  firmware: UEFI
+cpu:
+  model: Kryo 8cx Gen 3
+  cores: 8
+  clock: 3.0GHz
+  isa: armv8a
+  smp: true
+memory:
+  default: 16GiB
+  type: LPDDR4x
+  note: "当前 PMM 使用 UEFI 报告中 4 GiB 以下的 conventional/loader RAM 子集"
+devices:
+  - match: mmio:0x00884000
+    driver: uart-geni
+    note: "UART17（GENI QUP2）调试输出 @ 0x00884000，固件已配置 115200，TX-only"
+  - match: mmio:0x17a00000
+    driver: gic-v3
+    note: "GICv3 distributor @ 0x17a00000"
+  - match: mmio:0x17a60000
+    driver: gic-v3
+    note: "GICv3 redistributors @ 0x17a60000，每核 0x20000，8 核 MPIDR Aff1 编号"
+  - match: dt:arm,armv8-timer
+    driver: timer-arm-generic
+    note: "ARM generic virtual timer CNTV PPI 27"
+  - match: mmio:0xc6200000
+    driver: display-gop
+    note: "UEFI GOP 报 2560×1600 但线性 framebuffer 回退窗口 0xc6200000 实际按 mainline chosen/framebuffer0 为 1600×2560 stride 6400 ARGB8888"

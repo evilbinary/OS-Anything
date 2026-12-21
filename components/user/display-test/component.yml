@@ -13,7 +13,7 @@ description: "屏幕显示测试应用：通过 display.v1 IPC 客户端读取�
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [metal]
+targets: [qemu, metal]
 toolchains: [aarch64-none-elf]
 
 provides: []

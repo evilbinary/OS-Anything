@@ -1,0 +1,47 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-22
+
+apiVersion: osa/v0
+kind: Platform
+id: sc8280xp-qemu
+version: 0.1.0
+description: "SC8280XP UEFI 引导链的 QEMU virt 验证平台：EDK2 AArch64 固件 + BOOTAA64.EFI + /kernel.elf，GICv3 @ 0x08000000/0x080a0000、PL011 @ 0x09000000、3 GiB RAM、内核链接 0xF1000000。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+arch: arm64
+firmware: uefi
+boot: boot-sc8280xp
+acpi: true
+dtb: true
+homepage: https://github.com/evilbinary/OS-Anything
+board:
+  vendor: QEMU
+  model: QEMU virt SC8280XP test
+  soc: QEMU virt
+  firmware: QEMU EDK2 AArch64
+cpu:
+  model: cortex-a53
+  cores: 2
+  clock: virtual
+  isa: armv8a
+  smp: true
+memory:
+  default: 3GiB
+devices:
+  - match: mmio:0x09000000
+    driver: uart-pl011
+    note: "QEMU virt PL011 UART0（模拟 UART17 控制台输出）"
+  - match: mmio:0x08000000
+    driver: gic-v3
+    note: "QEMU virt GICv3 distributor"
+  - match: mmio:0x080a0000
+    driver: gic-v3
+    note: "QEMU virt GICv3 redistributors"
+  - match: dt:arm,armv8-timer
+    driver: timer-arm-generic
+    note: "ARM generic virtual timer CNTV PPI 27"
+  - match: mmio:0xc6200000
+    driver: display-gop
+    note: "测试用保留 framebuffer 窗口 0xc6200000（与 SC8280XP 驱动常量一致，不写入真实显示）"
