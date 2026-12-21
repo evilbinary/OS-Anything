@@ -83,6 +83,7 @@ assembly:
       config:
         width: 1024
         height: 768
+        scale: 1
         bpp: 32
     usb0:
       component: usb-hid@0.1.0
@@ -201,6 +202,7 @@ build:
   - ewokos-desktop
   user_files:
   - { path: etc/desk, source_dir: components/thirdparty/ewokos-desktop/resources/etc/desk }
+  - { path: etc/desk/display.json, source: components/thirdparty/ewokos-desktop/resources/etc/display.json }
   - { path: etc/desk.json, source: components/thirdparty/ewokos-desktop/resources/etc/desk.json }
   - { path: etc/display.json, source: components/thirdparty/ewokos-desktop/resources/etc/display.json }
   - { path: apps, source_dir: .cache/third_party/ewokos-nsh/resources/apps }
