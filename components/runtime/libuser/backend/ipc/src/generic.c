@@ -174,8 +174,26 @@ long oa_write(int fd, const void *buf, unsigned long len) {
 
 long oa_read(int fd, void *buf, unsigned long len) {
     if (fd == 0) {
-        /* console is line-oriented in the microkernel profile */
-        return OA_IPC_ENOSYS;
+        if (!buf || len == 0) {
+            return 0;
+        }
+        char line[MK_MSG_WORDS * sizeof(unsigned long)];
+        unsigned long max = len;
+        if (max >= sizeof(line)) {
+            max = sizeof(line) - 1;
+        }
+        long n = mk_console_readline(line, max);
+        if (n < 0) {
+            return n;
+        }
+        if ((unsigned long)n > len) {
+            n = (long)len;
+        }
+        memcpy(buf, line, (unsigned long)n);
+        if ((unsigned long)n < len) {
+            ((char *)buf)[n++] = '\n';
+        }
+        return n;
     }
     if (fd >= FS_FD_FIRST) {
         return fs_read(fd, buf, len);

@@ -35,9 +35,11 @@ verify:
     - "[musl-posix-test] posix-extra ok"
     - "[musl-posix-test] dir ok"
     - "[musl-posix-test] memory ok"
+    - "[musl-posix-test] file-mmap ok"
     - "[musl-posix-test] time ok"
     - "[musl-posix-test] process ok"
     - "[musl-posix-test] env ok"
+    - "[musl-posix-test] misc ok"
     - "[musl-posix-test] done"
     - "[musl-posix-test] atexit ok"
 

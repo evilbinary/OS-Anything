@@ -17,6 +17,7 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <sys/utsname.h>
 #include <unistd.h>
 
 #include "libuser.h"
@@ -93,10 +94,64 @@ gid_t getegid(void) {
 
 void *mmap(void *start, size_t len, int prot, int flags, int fd,
            off_t off) {
-    (void)flags;
     if (len == 0 || start) {
         errno = start ? ENOTSUP : EINVAL;
         return MAP_FAILED;
+    }
+    if (fd >= 0) {
+        if (off < 0 || ((unsigned long)off & 4095UL) != 0) {
+            errno = EINVAL;
+            return MAP_FAILED;
+        }
+        if ((flags & MAP_SHARED) && (prot & PROT_WRITE)) {
+            errno = ENOTSUP;
+            return MAP_FAILED;
+        }
+        long va = oa_mmap_file(-1, (unsigned long)len, 0,
+                               PROT_READ | PROT_WRITE);
+        if (va <= 0) {
+            errno = va < 0 ? (int)-va : ENOMEM;
+            return MAP_FAILED;
+        }
+        long saved = oa_lseek(fd, 0, SEEK_CUR);
+        if (saved < 0) {
+            (void)oa_munmap((void *)va, (unsigned long)len);
+            errno = (int)-saved;
+            return MAP_FAILED;
+        }
+        long pos = oa_lseek(fd, (long)off, SEEK_SET);
+        if (pos < 0) {
+            (void)oa_lseek(fd, saved, SEEK_SET);
+            (void)oa_munmap((void *)va, (unsigned long)len);
+            errno = (int)-pos;
+            return MAP_FAILED;
+        }
+        unsigned char *dst = (unsigned char *)va;
+        size_t done = 0;
+        while (done < len) {
+            long n = oa_read(fd, dst + done,
+                             (unsigned long)(len - done));
+            if (n < 0) {
+                (void)oa_lseek(fd, saved, SEEK_SET);
+                (void)oa_munmap((void *)va, (unsigned long)len);
+                errno = (int)-n;
+                return MAP_FAILED;
+            }
+            if (n == 0) {
+                break;
+            }
+            done += (size_t)n;
+        }
+        (void)oa_lseek(fd, saved, SEEK_SET);
+        if (prot != (PROT_READ | PROT_WRITE)) {
+            long prc = oa_mprotect((void *)va, (unsigned long)len, prot);
+            if (prc < 0 && prc != -ENOSYS && prc != -ENOTSUP) {
+                (void)oa_munmap((void *)va, (unsigned long)len);
+                errno = (int)-prc;
+                return MAP_FAILED;
+            }
+        }
+        return (void *)va;
     }
     long va = oa_mmap_file(fd, (unsigned long)len, (unsigned long)off, prot);
     if (va <= 0) {
@@ -171,6 +226,126 @@ int isatty(int fd) {
         return 0;
     }
     return fd <= 2 ? 1 : 0;
+}
+
+static void copy_text(char *dst, size_t cap, const char *src) {
+    if (!dst || cap == 0) {
+        return;
+    }
+    size_t i = 0;
+    while (src && src[i] && i + 1 < cap) {
+        dst[i] = src[i];
+        i++;
+    }
+    dst[i] = 0;
+}
+
+int uname(struct utsname *buf) {
+    if (!buf) {
+        errno = EFAULT;
+        return -1;
+    }
+    memset(buf, 0, sizeof(*buf));
+    copy_text(buf->sysname, sizeof(buf->sysname), "OS-Anything");
+    copy_text(buf->nodename, sizeof(buf->nodename), "oa");
+    copy_text(buf->release, sizeof(buf->release), "0.1");
+    copy_text(buf->version, sizeof(buf->version), "0.1");
+#if defined(__aarch64__)
+    copy_text(buf->machine, sizeof(buf->machine), "aarch64");
+#elif defined(__arm__)
+    copy_text(buf->machine, sizeof(buf->machine), "arm");
+#else
+    copy_text(buf->machine, sizeof(buf->machine), "unknown");
+#endif
+    return 0;
+}
+
+static mode_t g_umask = 022;
+mode_t umask(mode_t mask) {
+    mode_t old = g_umask;
+    g_umask = mask & 0777;
+    return old;
+}
+
+int chmod(const char *path, mode_t mode) {
+    (void)path;
+    (void)mode;
+    return 0;
+}
+
+int fchmod(int fd, mode_t mode) {
+    (void)fd;
+    (void)mode;
+    return 0;
+}
+
+int fchmodat(int fd, const char *path, mode_t mode, int flags) {
+    (void)fd;
+    (void)path;
+    (void)mode;
+    (void)flags;
+    return 0;
+}
+
+int chown(const char *path, uid_t owner, gid_t group) {
+    (void)path;
+    (void)owner;
+    (void)group;
+    return 0;
+}
+
+int fchown(int fd, uid_t owner, gid_t group) {
+    (void)fd;
+    (void)owner;
+    (void)group;
+    return 0;
+}
+
+int lchown(const char *path, uid_t owner, gid_t group) {
+    (void)path;
+    (void)owner;
+    (void)group;
+    return 0;
+}
+
+int fchownat(int fd, const char *path, uid_t owner, gid_t group, int flags) {
+    (void)fd;
+    (void)path;
+    (void)owner;
+    (void)group;
+    (void)flags;
+    return 0;
+}
+
+long sysconf(int name) {
+    switch (name) {
+#ifdef _SC_PAGESIZE
+    case _SC_PAGESIZE:
+        return 4096;
+#endif
+#ifdef _SC_CLK_TCK
+    case _SC_CLK_TCK:
+        return 1000;
+#endif
+#ifdef _SC_NPROCESSORS_ONLN
+    case _SC_NPROCESSORS_ONLN:
+#endif
+#ifdef _SC_NPROCESSORS_CONF
+    case _SC_NPROCESSORS_CONF:
+#endif
+        return 1;
+#ifdef _SC_OPEN_MAX
+    case _SC_OPEN_MAX:
+        return 16;
+#endif
+    default:
+        errno = EINVAL;
+        return -1;
+    }
+}
+
+int getpagesize(void) {
+    return 4096;
 }
 
 #define OA_ENV_MAX 16

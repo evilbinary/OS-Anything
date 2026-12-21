@@ -29,6 +29,16 @@ extern int vfs_unlink(int pid, const char *path) __attribute__((weak));
 extern int vfs_chdir(int pid, const char *path) __attribute__((weak));
 extern int vfs_getcwd(int pid, char *buf, unsigned long len)
     __attribute__((weak));
+extern int vfs_rmdir(int pid, const char *path) __attribute__((weak));
+extern int vfs_dup(int src_pid, int dst_pid, int fd)
+    __attribute__((weak));
+extern int vfs_dup2(int pid, int src, int dst) __attribute__((weak));
+extern int vfs_ftruncate(int pid, int fd, unsigned long size)
+    __attribute__((weak));
+extern int vfs_rename(int pid, const char *oldpath, const char *newpath)
+    __attribute__((weak));
+extern long vfs_readdir(int pid, int fd, void *out)
+    __attribute__((weak));
 
 #define OA_DIRECT_ENOSYS (-95)
 #define OA_DIRECT_EBADF (-9)
@@ -74,6 +84,35 @@ long oa_unlink(const char *path) {
         return OA_DIRECT_ENOSYS;
     }
     return vfs_unlink(VFS_DIRECT_OWNER, path);
+}
+
+long oa_rmdir(const char *path) {
+    if (direct_vfs_ensure() != 0 || !vfs_rmdir) {
+        return OA_DIRECT_ENOSYS;
+    }
+    return vfs_rmdir(VFS_DIRECT_OWNER, path);
+}
+
+long oa_getdents(int fd, oa_dirent_t *out) {
+    if (!out || direct_vfs_ensure() != 0 || !vfs_readdir) {
+        return OA_DIRECT_ENOSYS;
+    }
+    struct {
+        int type;
+        char name[32];
+    } entry;
+    long rc = vfs_readdir(VFS_DIRECT_OWNER, fd, (void *)&entry);
+    if (rc <= 0) {
+        return rc;
+    }
+    out->type = entry.type;
+    unsigned long i = 0;
+    while (entry.name[i] && i + 1 < sizeof(out->name)) {
+        out->name[i] = entry.name[i];
+        i++;
+    }
+    out->name[i] = 0;
+    return 1;
 }
 
 long oa_chdir(const char *path) {
@@ -161,14 +200,17 @@ long oa_kill(long pid, long sig) {
 }
 
 long oa_dup(int fd) {
-    (void)fd;
-    return OA_DIRECT_ENOSYS;
+    if (direct_vfs_ensure() != 0 || !vfs_dup) {
+        return OA_DIRECT_ENOSYS;
+    }
+    return vfs_dup(VFS_DIRECT_OWNER, VFS_DIRECT_OWNER, fd);
 }
 
 long oa_dup2(int oldfd, int newfd) {
-    (void)oldfd;
-    (void)newfd;
-    return OA_DIRECT_ENOSYS;
+    if (direct_vfs_ensure() != 0 || !vfs_dup2) {
+        return OA_DIRECT_ENOSYS;
+    }
+    return vfs_dup2(VFS_DIRECT_OWNER, oldfd, newfd);
 }
 
 long oa_wait_nohang(long pid) {
@@ -209,15 +251,17 @@ long oa_fstat(int fd, oa_stat_t *st) {
 }
 
 long oa_ftruncate(int fd, unsigned long len) {
-    (void)fd;
-    (void)len;
-    return OA_DIRECT_ENOSYS;
+    if (direct_vfs_ensure() != 0 || !vfs_ftruncate) {
+        return OA_DIRECT_ENOSYS;
+    }
+    return vfs_ftruncate(VFS_DIRECT_OWNER, fd, len);
 }
 
 long oa_rename(const char *oldpath, const char *newpath) {
-    (void)oldpath;
-    (void)newpath;
-    return OA_DIRECT_ENOSYS;
+    if (direct_vfs_ensure() != 0 || !vfs_rename) {
+        return OA_DIRECT_ENOSYS;
+    }
+    return vfs_rename(VFS_DIRECT_OWNER, oldpath, newpath);
 }
 
 long oa_getpid(void) {

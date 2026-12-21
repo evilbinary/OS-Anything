@@ -18,6 +18,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
+#include <sys/utsname.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -241,6 +242,86 @@ static int test_more_posix(void) {
     return ok;
 }
 
+static int test_file_mmap(void) {
+    int fd = open("/mmap.txt", O_CREAT | O_TRUNC | O_RDWR, 0644);
+    if (fd < 0) {
+        return 0;
+    }
+    int ok = write(fd, "mapped-data\n", 12) == 12 && close(fd) == 0;
+    fd = open("/mmap.txt", O_RDONLY);
+    if (fd < 0) {
+        return 0;
+    }
+    char *p = (char *)mmap(NULL, 4096, PROT_READ, MAP_PRIVATE, fd, 0);
+    if (p == MAP_FAILED) {
+        close(fd);
+        return 0;
+    }
+    if (memcmp(p, "mapped-data\n", 12) != 0) {
+        ok = 0;
+    }
+    if (munmap(p, 4096) != 0) {
+        ok = 0;
+    }
+    close(fd);
+
+    fd = open("/mmap.txt", O_RDONLY);
+    if (fd < 0) {
+        return 0;
+    }
+    p = (char *)mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0);
+    if (p == MAP_FAILED) {
+        close(fd);
+        return 0;
+    }
+    if (memcmp(p, "mapped-data\n", 12) != 0) {
+        ok = 0;
+    }
+    p[0] = 'X';
+    if (p[0] != 'X' || munmap(p, 4096) != 0) {
+        ok = 0;
+    }
+    close(fd);
+    fd = open("/mmap.txt", O_RDONLY);
+    if (fd >= 0) {
+        char c = 0;
+        if (read(fd, &c, 1) != 1 || c != 'm') {
+            ok = 0;
+        }
+        close(fd);
+    } else {
+        ok = 0;
+    }
+    unlink("/mmap.txt");
+    return ok;
+}
+
+static int test_misc(void) {
+    struct utsname uts;
+    memset(&uts, 0, sizeof(uts));
+    if (uname(&uts) != 0 || strcmp(uts.sysname, "OS-Anything") != 0 ||
+        strcmp(uts.machine, "aarch64") != 0) {
+        return 0;
+    }
+    mode_t old = umask(027);
+    if (old != 022 || umask(old) != 027) {
+        return 0;
+    }
+    if (sysconf(_SC_PAGESIZE) != 4096 || getpagesize() != 4096 ||
+        isatty(1) == 0 || isatty(9) != 0) {
+        return 0;
+    }
+    int fd = open("/misc.txt", O_CREAT | O_TRUNC | O_WRONLY, 0644);
+    if (fd < 0) {
+        return 0;
+    }
+    int ok = fchmod(fd, 0600) == 0 && fchown(fd, 0, 0) == 0 &&
+             close(fd) == 0 && chmod("/misc.txt", 0644) == 0 &&
+             chown("/misc.txt", 0, 0) == 0;
+    unlink("/misc.txt");
+    return ok;
+}
+
 static int test_env(void) {
     clearenv();
     if (getenv("OA_TEST") != NULL) {
@@ -353,6 +434,9 @@ int main(void) {
     int mem_ok = test_memory();
     printf("[musl-posix-test] memory %s\n", mem_ok ? "ok" : "fail");
 
+    int fmap_ok = test_file_mmap();
+    printf("[musl-posix-test] file-mmap %s\n", fmap_ok ? "ok" : "fail");
+
     int time_ok = test_time();
     printf("[musl-posix-test] time %s\n", time_ok ? "ok" : "fail");
 
@@ -361,6 +445,9 @@ int main(void) {
 
     int env_ok = test_env();
     printf("[musl-posix-test] env %s\n", env_ok ? "ok" : "fail");
+
+    int misc_ok = test_misc();
+    printf("[musl-posix-test] misc %s\n", misc_ok ? "ok" : "fail");
 
     (void)atexit(atexit_report);
     printf("[musl-posix-test] done\n");
