@@ -35,7 +35,10 @@ class ContextContractTest(unittest.TestCase):
             "context_get_tls",
         ):
             self.assertIn(required, methods)
-        self.assertEqual(iface.get("version"), "1.2.0")
+        self.assertEqual(iface.get("version"), "1.3.0")
+        self.assertIn("OA_CONTEXT_FLAG_KERNEL",
+                      ((iface.get("types") or {}).get("context_flags") or {})
+                      .get("values") or [])
         self.assertNotIn("v2", iface.get("id", ""))
 
     def test_context_providers_are_active(self) -> None:

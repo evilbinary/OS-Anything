@@ -14,7 +14,7 @@ author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
 targets: [qemu, metal]
-toolchains: [riscv32-esp-elf, xtensa-esp32-elf]
+toolchains: [aarch64-none-elf, riscv32-esp-elf, xtensa-esp32-elf]
 
 provides: [kernel.v1]
 requires:
@@ -31,12 +31,12 @@ requires:
   - sched-thread.v1
   - process-mt.v1
 
-architectures: [riscv32, xtensa]
+architectures: [arm64, riscv32, xtensa]
 
 compatibility:
   families: [monolithic]
   domain: kernel
-  isa: [rv32imc, esp32]
+  isa: [armv8a, rv32imc, esp32]
 
 implementations:
   default:

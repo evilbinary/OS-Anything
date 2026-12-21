@@ -6,7 +6,7 @@
 apiVersion: osa/v0
 kind: Interface
 id: context.v1
-version: 1.2.0
+version: 1.3.0
 status: experimental
 summary: 完整任务上下文。保存/恢复协作式内核流与 EL0/EL1 抢占任务帧（通用寄存器、FP/SIMD、PC/SP/PSR），支持 per-CPU 当前上下文与地址空间绑定；不负责调度策略和 IPC。
 author: "evilbinary <rootntsd@gmail.com>"
@@ -29,6 +29,7 @@ types:
       - OA_CONTEXT_FLAG_FPU
       - OA_CONTEXT_FLAG_USER
       - OA_CONTEXT_FLAG_ASPACE
+      - OA_CONTEXT_FLAG_KERNEL
   context_cap:
     kind: enum
     values:
@@ -102,7 +103,7 @@ methods:
     errors: [OA_EINVAL, OA_ENOSPC, OA_ENOTSUP]
 
   - name: context_create_user
-    summary: 创建完整 EL0/用户任务上下文，绑定内核栈和可选地址空间。
+    summary: 创建完整任务上下文（EL0 用户或 OA_CONTEXT_FLAG_KERNEL 内核任务），绑定内核栈和可选地址空间。
     inputs:
       - { name: entry, type: context_entry }
       - { name: arg, type: "void *" }
@@ -118,6 +119,7 @@ methods:
       - user_stack_top 与 kernel_stack 按架构 ABI 对齐
       - kernel_stack_size >= 4096 且容纳完整 trap frame
       - 初始 trap frame 返回到 entry，返回寄存器携带 arg，用户 SP 为 user_stack_top
+      - OA_CONTEXT_FLAG_KERNEL 在支持特权级的架构上创建内核态 trap context（AArch64 为 EL1h）
       - aspace 非空时绑定到上下文，并在切换时通过 aspace hook 激活
       - 成功时 *out 非空；失败时不修改 *out
     errors: [OA_EINVAL, OA_ENOSPC, OA_ENOTSUP]

@@ -22,7 +22,7 @@ requires: [cpu.v1, context.v1]
 architectures: [arm64]
 
 compatibility:
-  families: [baremetal, microkernel]
+  families: [baremetal, monolithic, microkernel]
   domain: kernel
   isa: armv8a
 

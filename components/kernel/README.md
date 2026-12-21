@@ -70,12 +70,12 @@ baremetal bring-up / selftest:
 monolithic 纯线程调度验证:
   kernel-pro + process-mt + thread + sched-thread + aspace-nommu
   + cpu + serial + pmm + mmu + context + exception + irq + cap + timer
-  (profile: thread-qemu; kernel-pro 初始化 process-mt，demo 直接使用 thread.v1)
+  (profile: thread-qemu, ESP32-C3/RISC-V32; kernel-pro 初始化 process-mt，demo 直接使用 thread.v1)
 
 monolithic 多线程进程:
-  kernel-pro + process-mt + thread + sched-thread + aspace-nommu/arm64
+  kernel-pro + process-mt + thread + sched-thread + aspace-arm64
   + cpu + serial + pmm + mmu + context + exception + irq + cap + timer
-  (profile: process-mt-qemu)
+  (profile: process-mt-qemu, Raspberry Pi 3B/ARMv8-A EL1 内核线程)
 
 monolithic POSIX/用户态（规划）:
   kernel-pro + process-mt + thread + sched-thread

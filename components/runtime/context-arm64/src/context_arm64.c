@@ -249,8 +249,12 @@ int context_create_user(oa_context_entry_t entry,
         return OA_CONTEXT_EINVAL;
     }
     if ((flags & ~(OA_CONTEXT_FLAG_FPU | OA_CONTEXT_FLAG_USER |
-                   OA_CONTEXT_FLAG_ASPACE)) != 0) {
+                   OA_CONTEXT_FLAG_ASPACE | OA_CONTEXT_FLAG_KERNEL)) != 0) {
         return OA_CONTEXT_ENOTSUP;
+    }
+    if ((flags & OA_CONTEXT_FLAG_USER) &&
+        (flags & OA_CONTEXT_FLAG_KERNEL)) {
+        return OA_CONTEXT_EINVAL;
     }
     if (((unsigned long)user_stack_top & 15UL) != 0 ||
         !stack_valid(kernel_stack, kernel_stack_size) ||
@@ -264,7 +268,10 @@ int context_create_user(oa_context_entry_t entry,
     }
 
     unsigned long lock = pool_lock();
-    unsigned int ctx_flags = flags | OA_CONTEXT_FLAG_USER | OA_CONTEXT_FLAG_FPU;
+    unsigned int ctx_flags = flags | OA_CONTEXT_FLAG_FPU;
+    if (!(ctx_flags & (OA_CONTEXT_FLAG_USER | OA_CONTEXT_FLAG_KERNEL))) {
+        ctx_flags |= OA_CONTEXT_FLAG_USER;
+    }
     if (aspace) {
         ctx_flags |= OA_CONTEXT_FLAG_ASPACE;
     }
@@ -274,7 +281,11 @@ int context_create_user(oa_context_entry_t entry,
         pool_unlock(lock);
         return OA_CONTEXT_ENOSPC;
     }
-    context_frame_init_user(frame, entry, arg, user_stack_top);
+    if (flags & OA_CONTEXT_FLAG_KERNEL) {
+        context_frame_init_kernel(frame, entry, arg);
+    } else {
+        context_frame_init_user(frame, entry, arg, user_stack_top);
+    }
     ctx->frame = frame;
     ctx->stack_peak = OA_CONTEXT_FRAME_SIZE;
     *out = ctx;

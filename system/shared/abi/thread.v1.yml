@@ -6,7 +6,7 @@
 apiVersion: osa/v0
 kind: Interface
 id: thread.v1
-version: 1.1.0
+version: 1.2.0
 status: experimental
 summary: 内核线程表。管理 TID、线程组 TGID、状态、内核栈、context.v1 上下文、TLS 指针、调度元数据和 join/detach；线程共享所属进程地址空间，不负责调度策略和 IPC。
 author: "evilbinary <rootntsd@gmail.com>"
@@ -33,6 +33,7 @@ types:
       - OA_THREAD_FLAG_USER
       - OA_THREAD_FLAG_FPU
       - OA_THREAD_FLAG_ASPACE
+      - OA_THREAD_FLAG_KERNEL
   oa_thread_info_t:
     kind: struct
     fields:
@@ -81,7 +82,7 @@ methods:
     invariants:
       - entry、user_stack_top、kernel_stack 非空
       - kernel_stack_size >= 4096
-      - flags 只接受 OA_THREAD_FLAG_* 的组合
+      - flags 只接受 OA_THREAD_FLAG_* 的组合；KERNEL 表示内核态线程
       - 新线程状态为 OA_THREAD_STATE_RUNNABLE，tgid 为传入的进程号
       - 同 tgid 的线程共享 aspace，不创建新地址空间
       - 调用者提供的 kernel_stack 在线程生命周期内保持有效，销毁线程时不释放

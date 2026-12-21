@@ -14,7 +14,7 @@ author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
 targets: [qemu, metal]
-toolchains: [riscv32-esp-elf, xtensa-esp32-elf]
+toolchains: [riscv32-esp-elf, aarch64-none-elf, xtensa-esp32-elf]
 
 provides: []
 requires:
@@ -24,12 +24,12 @@ requires:
   - timer.v1
   - cpu.v1
 
-architectures: [riscv32, xtensa]
+architectures: [riscv32, arm64, xtensa]
 
 compatibility:
   families: [monolithic]
   domain: kernel
-  isa: [rv32imc, esp32]
+  isa: [rv32imc, armv8a, esp32]
 
 implementations:
   default:
@@ -37,5 +37,4 @@ implementations:
     include:
       - ../../kernel/kernel/include
       - ../../kernel/process-mt/include
-      - ../../kernel/aspace-nommu/include
     description: process-mt 进程组与线程组演示

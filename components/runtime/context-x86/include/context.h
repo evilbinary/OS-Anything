@@ -24,6 +24,7 @@ typedef int (*oa_context_aspace_switch_t)(void *space);
 #define OA_CONTEXT_FLAG_FPU (1u << 0)
 #define OA_CONTEXT_FLAG_USER (1u << 1)
 #define OA_CONTEXT_FLAG_ASPACE (1u << 2)
+#define OA_CONTEXT_FLAG_KERNEL (1u << 3)
 
 #define OA_CONTEXT_CAP_FPU (1ul << 0)
 #define OA_CONTEXT_CAP_IRQ (1ul << 1)

@@ -21,6 +21,7 @@ struct oa_context;
 #define OA_THREAD_FLAG_USER (1u << 1)
 #define OA_THREAD_FLAG_FPU (1u << 2)
 #define OA_THREAD_FLAG_ASPACE (1u << 3)
+#define OA_THREAD_FLAG_KERNEL (1u << 4)
 
 #define OA_THREAD_STATE_RUNNABLE 1
 #define OA_THREAD_STATE_BLOCKED 2

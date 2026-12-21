@@ -83,13 +83,28 @@ class SchedThreadContractTest(unittest.TestCase):
         self.assertTrue(result["ok"], result.get("error"))
         plan = result["data"]["plan"]
         self.assertEqual(plan["family"].split("@", 1)[0], "monolithic")
+        self.assertEqual(plan["platform"]["id"], "raspi3-qemu")
+        self.assertEqual(plan["toolchain"].split("@", 1)[0],
+                         "aarch64-none-elf")
         instances = plan["assembly"]["instances"]
         self.assertEqual(instances["kernel"]["component"], "kernel-pro@0.1.0")
         self.assertEqual(
             instances["process-mt"]["component"], "process-mt@0.1.0"
         )
         self.assertEqual(instances["aspace"]["component"],
-                         "aspace-nommu@0.1.0")
+                         "aspace-arm64@0.1.0")
+        self.assertEqual(instances["serial"]["component"],
+                         "uart-pl011@0.1.0")
+        self.assertEqual(instances["exception"]["component"],
+                         "exception-arm64@0.1.0")
+        self.assertEqual(instances["context"]["component"],
+                         "context-arm64@0.1.0")
+        self.assertEqual(instances["intc"]["component"],
+                         "bcm2836-intc@0.1.0")
+        self.assertEqual(instances["timerh"]["component"],
+                         "timer-bcm2836@0.1.0")
+        self.assertEqual(instances["mmu"]["component"],
+                         "mmu-armv8a@0.1.0")
         self.assertEqual(instances["thread"]["component"], "thread@0.1.0")
         self.assertEqual(
             instances["sched-thread"]["component"], "sched-thread@0.1.0"

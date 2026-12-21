@@ -313,8 +313,8 @@ static void test_create_and_threads(void) {
     CHECK(thread_info(1, &ti) == OA_THREAD_OK);
     CHECK(ti.tgid == 1);
     CHECK(ti.state == OA_THREAD_STATE_RUNNABLE);
-    CHECK((ti.flags & (OA_THREAD_FLAG_USER | OA_THREAD_FLAG_FPU)) ==
-          (OA_THREAD_FLAG_USER | OA_THREAD_FLAG_FPU));
+    CHECK((ti.flags & (OA_THREAD_FLAG_KERNEL | OA_THREAD_FLAG_FPU)) ==
+          (OA_THREAD_FLAG_KERNEL | OA_THREAD_FLAG_FPU));
 
     process_mt_info_t info;
     CHECK(process_mt_info(p1, &info) == 0);
@@ -578,7 +578,7 @@ static void test_thread_api_and_blocking(void) {
     CHECK(thread_info((oa_tid_t)w1, &ti) == OA_THREAD_OK);
     CHECK(ti.tgid == p1);
     CHECK(ti.detached == 0);
-    CHECK((ti.flags & OA_THREAD_FLAG_USER) != 0);
+    CHECK((ti.flags & OA_THREAD_FLAG_KERNEL) != 0);
     CHECK(process_mt_thread_tls(w1) == 0UL);
 
     process_mt_tid_t w2 = process_mt_thread_create(

@@ -9,21 +9,20 @@ metadata:
   name: process-mt-qemu
   version: 0.1.0
   channel: edge
-  description: "ESP32-C3（RISC-V 32, RV32IMC）QEMU 多线程进程系统：kernel-pro + process-mt.v1 + thread.v1 + sched-thread.v1，父子进程与同 TGID 工作线程轮转调度。"
+  description: "ARMv8-A（Cortex-A53）QEMU Raspberry Pi 3B 多线程进程系统：kernel-pro + process-mt.v1 + thread.v1 + sched-thread.v1，父子进程与同 TGID 工作线程轮转调度。"
   author: "evilbinary <rootntsd@gmail.com>"
   license: Apache-2.0
 
 family: monolithic@0.1
 target: qemu
-platform: esp32-c3-qemu
-toolchain: riscv32-esp-elf
+platform: raspi3-qemu
+toolchain: aarch64-none-elf
 
 verify:
   kind: image
-  timeout: 15
+  timeout: 20
   expect:
-    - "platform esp32-c3-qemu"
-    - "[oa] esp32-c3 qemu boot"
+    - "platform raspi3-qemu"
     - "[oa] kernel"
     - "[oa] irq ready"
     - "[oa] pmm ok"
@@ -53,20 +52,20 @@ assembly:
   instances:
     kernel: { component: kernel-pro@0.1.0, domain: kernel }
     cpu: { component: cpu@0.1.0, domain: kernel }
-    serial: { component: uart-esp32@0.1.0, domain: kernel }
+    serial: { component: uart-pl011@0.1.0, domain: kernel }
     pmm: { component: pmm@0.1.0, domain: kernel }
-    mmu: { component: mmu-nommu@0.1.0, domain: kernel }
-    aspace: { component: aspace-nommu@0.1.0, domain: kernel }
-    exception: { component: exception-riscv32@0.1.0, domain: kernel }
-    context: { component: context-riscv32@0.1.0, domain: kernel }
+    mmu: { component: mmu-armv8a@0.1.0, domain: kernel }
+    aspace: { component: aspace-arm64@0.1.0, domain: kernel }
+    exception: { component: exception-arm64@0.1.0, domain: kernel }
+    context: { component: context-arm64@0.1.0, domain: kernel }
     thread: { component: thread@0.1.0, domain: kernel }
     process-mt: { component: process-mt@0.1.0, domain: kernel }
     sched-thread: { component: sched-thread@0.1.0, domain: kernel }
     cap: { component: cap@0.1.0, domain: kernel }
     irq: { component: irq@0.1.0, domain: kernel }
-    intc: { component: intc-esp32@0.1.0, domain: kernel }
+    intc: { component: bcm2836-intc@0.1.0, domain: kernel }
     timer: { component: timer@0.1.0, domain: kernel }
-    timerh: { component: timer-esp32@0.1.0, domain: kernel }
+    timerh: { component: timer-bcm2836@0.1.0, domain: kernel }
     demo: { component: process-mt-demo@0.1.0, domain: kernel }
 
 policy:
@@ -76,7 +75,9 @@ build:
   reproducible: true
 
 run:
-  machine: esp32c3
+  machine: raspi3b
+  cpu: cortex-a53
+  memory: 1G
   kernel: firmware.elf
   serial: stdio
   display: none
@@ -86,5 +87,4 @@ run:
     gui:
       display: cocoa
   extra_args:
-    - "-global"
-    - "driver=timer.esp32c3.timg,property=wdt_disable,value=true"
+    - "-audio none"

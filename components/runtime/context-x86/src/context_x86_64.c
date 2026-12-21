@@ -247,7 +247,8 @@ int context_create_user(oa_context_entry_t entry,
     if (!g_initialized || !entry || !user_stack_top || !kernel_stack || !out) {
         return OA_CONTEXT_EINVAL;
     }
-    if ((flags & ~(OA_CONTEXT_FLAG_USER | OA_CONTEXT_FLAG_ASPACE)) != 0) {
+    if ((flags & ~(OA_CONTEXT_FLAG_USER | OA_CONTEXT_FLAG_ASPACE |
+                   OA_CONTEXT_FLAG_KERNEL)) != 0) {
         return OA_CONTEXT_ENOTSUP;
     }
     if (((unsigned long)user_stack_top & 15UL) != 0 ||
@@ -261,7 +262,10 @@ int context_create_user(oa_context_entry_t entry,
     }
 
     unsigned long lock = pool_lock();
-    unsigned int ctx_flags = flags | OA_CONTEXT_FLAG_USER;
+    unsigned int ctx_flags = flags;
+    if (!(ctx_flags & (OA_CONTEXT_FLAG_USER | OA_CONTEXT_FLAG_KERNEL))) {
+        ctx_flags |= OA_CONTEXT_FLAG_USER;
+    }
     if (aspace) {
         ctx_flags |= OA_CONTEXT_FLAG_ASPACE;
     }

@@ -454,7 +454,7 @@ process_mt_pid_t process_mt_create(process_mt_entry_t entry,
     }
     oa_tid_t tid = thread_create(
         pid, entry, arg, user_stack_top, kernel_stack, kernel_stack_size,
-        (void *)0, OA_THREAD_FLAG_USER | OA_THREAD_FLAG_FPU);
+        (void *)0, OA_THREAD_FLAG_KERNEL | OA_THREAD_FLAG_FPU);
     if (tid <= 0) {
         free_process(p);
         return (process_mt_pid_t)tid;
@@ -546,7 +546,8 @@ process_mt_pid_t process_mt_fork(process_mt_pid_t parent, void *aspace) {
     }
     unsigned int flags =
         (parent_info.flags &
-         (OA_THREAD_FLAG_USER | OA_THREAD_FLAG_FPU | OA_THREAD_FLAG_ASPACE)) |
+         (OA_THREAD_FLAG_USER | OA_THREAD_FLAG_FPU | OA_THREAD_FLAG_ASPACE |
+          OA_THREAD_FLAG_KERNEL)) |
         OA_THREAD_FLAG_ASPACE;
     oa_tid_t tid = thread_clone_user(parent_process->main_tid, pid, aspace,
                                      flags);
@@ -1005,7 +1006,7 @@ static unsigned int thread_flags_for_process(process_mt_t *p,
         thread_info(p->main_tid, &main_info) == OA_THREAD_OK) {
         base = main_info.flags &
                (OA_THREAD_FLAG_USER | OA_THREAD_FLAG_FPU |
-                OA_THREAD_FLAG_ASPACE);
+                OA_THREAD_FLAG_ASPACE | OA_THREAD_FLAG_KERNEL);
     }
     if (p->aspace) {
         base |= OA_THREAD_FLAG_ASPACE;

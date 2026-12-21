@@ -22,7 +22,7 @@
 #define OA_THREAD_PENDING_CONTEXTS 64
 #define OA_THREAD_FLAG_MASK \
     (OA_THREAD_FLAG_DETACHED | OA_THREAD_FLAG_USER | \
-     OA_THREAD_FLAG_FPU | OA_THREAD_FLAG_ASPACE)
+     OA_THREAD_FLAG_FPU | OA_THREAD_FLAG_ASPACE | OA_THREAD_FLAG_KERNEL)
 
 typedef struct oa_thread {
     oa_tid_t tid;
@@ -195,6 +195,9 @@ static unsigned int context_flags_for_thread(unsigned int flags,
     if ((flags & OA_THREAD_FLAG_ASPACE) && aspace) {
         ctx_flags |= OA_CONTEXT_FLAG_ASPACE;
     }
+    if (flags & OA_THREAD_FLAG_KERNEL) {
+        ctx_flags |= OA_CONTEXT_FLAG_KERNEL;
+    }
     return ctx_flags;
 }
 
@@ -347,7 +350,8 @@ static oa_tid_t thread_clone_impl(oa_tid_t parent_tid,
     void *effective_aspace = aspace ? aspace : parent->aspace;
     unsigned int effective_flags =
         parent->flags &
-        (OA_THREAD_FLAG_USER | OA_THREAD_FLAG_FPU | OA_THREAD_FLAG_ASPACE);
+        (OA_THREAD_FLAG_USER | OA_THREAD_FLAG_FPU | OA_THREAD_FLAG_ASPACE |
+         OA_THREAD_FLAG_KERNEL);
     effective_flags |= flags & OA_THREAD_FLAG_DETACHED;
     if (effective_aspace) {
         effective_flags |= OA_THREAD_FLAG_ASPACE;

@@ -101,22 +101,7 @@ static void *thread_reschedule(void *frame) {
     return frame;
 }
 
-static void *thread_trap(void *frame) {
-    unsigned int irq = intc_ack();
-    if (irq < 1020) {
-        irq_dispatch(irq);
-        intc_eoi(irq);
-        if (g_bootstrap_tick) {
-            g_bootstrap_tick = 0;
-            process_mt_pid_t pid = process_mt_current();
-            if (pid > 0) {
-                return process_mt_frame(pid);
-            }
-            return thread_frame(thread_current());
-        }
-        return thread_reschedule(frame);
-    }
-
+static void *thread_fault(void *frame) {
     oa_tid_t tid = thread_current();
     process_mt_pid_t pid = process_mt_current();
     unsigned long fault_pc = 0;
@@ -137,6 +122,30 @@ static void *thread_trap(void *frame) {
     }
     return thread_reschedule(frame);
 }
+
+static void *thread_trap(void *frame) {
+    unsigned int irq = intc_ack();
+    if (irq < 1020) {
+        irq_dispatch(irq);
+        intc_eoi(irq);
+        if (g_bootstrap_tick) {
+            g_bootstrap_tick = 0;
+            process_mt_pid_t pid = process_mt_current();
+            if (pid > 0) {
+                return process_mt_frame(pid);
+            }
+            return thread_frame(thread_current());
+        }
+        return thread_reschedule(frame);
+    }
+    return thread_fault(frame);
+}
+
+#if defined(__aarch64__)
+void *sync_entry(void *frame) {
+    return thread_fault(frame);
+}
+#endif
 
 static int thread_runtime_init(unsigned int timer_irq) {
     int rc = process_mt_init();

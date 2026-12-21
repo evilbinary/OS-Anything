@@ -18,7 +18,7 @@
 #include "timer.h"
 #include "cpu.h"
 
-#define DEMO_STACK_SIZE 4096
+#define DEMO_STACK_SIZE 8192
 
 static unsigned char g_supervisor_stack[DEMO_STACK_SIZE]
     __attribute__((aligned(16)));
@@ -38,11 +38,30 @@ static int tls_register_ok(unsigned long expected) {
     unsigned long value;
     __asm__ volatile("mv %0, tp" : "=r"(value));
     return value == expected;
+#elif defined(__aarch64__)
+    unsigned long value;
+    __asm__ volatile("mrs %0, tpidr_el0" : "=r"(value));
+    return value == expected;
 #else
     (void)expected;
     return 1;
 #endif
 }
+
+#if defined(__aarch64__)
+static process_mt_pid_t demo_create_process(process_mt_entry_t entry,
+                                             void *arg, void *stack,
+                                             unsigned long stack_size) {
+    return process_mt_create(entry, arg, stack, stack, stack_size);
+}
+#else
+static process_mt_pid_t demo_create_process(process_mt_entry_t entry,
+                                             void *arg, void *stack,
+                                             unsigned long stack_size) {
+    (void)stack_size;
+    return process_mt_create_user(entry, arg, stack, aspace_create());
+}
+#endif
 
 static void supervisor_entry(void *arg);
 
@@ -125,10 +144,9 @@ static void supervisor_entry(void *arg) {
     serial_puts("\n");
     (void)process_mt_thread_set_tls(self_tid, 0x1000UL);
 
-    void *space = aspace_create();
-    process_mt_pid_t child = process_mt_create_user(
+    process_mt_pid_t child = demo_create_process(
         child_entry, (void *)0, g_child_stack + sizeof(g_child_stack),
-        space);
+        sizeof(g_child_stack));
     if (child <= 0) {
         serial_puts("[process-mt] child spawn failed\n");
         (void)process_mt_exit(self, -1);
@@ -164,10 +182,10 @@ static void supervisor_entry(void *arg) {
 }
 
 int oa_app_start(void) {
-    void *space = aspace_create();
-    process_mt_pid_t supervisor = process_mt_create_user(
+    process_mt_pid_t supervisor = demo_create_process(
         supervisor_entry, (void *)0,
-        g_supervisor_stack + sizeof(g_supervisor_stack), space);
+        g_supervisor_stack + sizeof(g_supervisor_stack),
+        sizeof(g_supervisor_stack));
     if (supervisor <= 0) {
         serial_puts("[process-mt] supervisor spawn failed\n");
         return -1;
