@@ -134,6 +134,9 @@ long fs_stat(const char *path, fs_stat_t *out) {
     }
     out->type = (int)msg.words[0];
     out->size = (unsigned long)msg.words[1];
+    out->mode = (unsigned int)msg.words[2];
+    out->uid = (unsigned int)msg.words[3];
+    out->gid = (unsigned int)msg.words[4];
     return 0;
 }
 
@@ -373,7 +376,72 @@ long fs_ipc_lstat(const char *path, fs_stat_t *out) {
     }
     out->type = (int)msg.words[0];
     out->size = (unsigned long)msg.words[1];
+    out->mode = (unsigned int)msg.words[2];
+    out->uid = (unsigned int)msg.words[3];
+    out->gid = (unsigned int)msg.words[4];
     return 0;
+}
+
+long fs_chmod(const char *path, unsigned int mode) {
+    char abs[FS_IPC_MAX_PATH];
+    if (fs_normalize(path, abs, sizeof(abs)) != 0 || !fs_msg_path_fits(abs, 1)) {
+        return FS_EINVAL;
+    }
+    mk_msg_t msg;
+    fs_ipc_encode_chmod(&msg, mode, abs);
+    long rc = fs_call(&msg);
+    if (rc < 0) {
+        return rc;
+    }
+    return (long)msg.code;
+}
+
+long fs_fchmod(int fd, unsigned int mode) {
+    mk_msg_t msg;
+    fs_ipc_encode_fchmod(&msg, fd, mode);
+    long rc = fs_call(&msg);
+    if (rc < 0) {
+        return rc;
+    }
+    return (long)msg.code;
+}
+
+long fs_chown(const char *path, int uid, int gid) {
+    char abs[FS_IPC_MAX_PATH];
+    if (fs_normalize(path, abs, sizeof(abs)) != 0 || !fs_msg_path_fits(abs, 2)) {
+        return FS_EINVAL;
+    }
+    mk_msg_t msg;
+    fs_ipc_encode_chown(&msg, uid, gid, abs);
+    long rc = fs_call(&msg);
+    if (rc < 0) {
+        return rc;
+    }
+    return (long)msg.code;
+}
+
+long fs_lchown(const char *path, int uid, int gid) {
+    char abs[FS_IPC_MAX_PATH];
+    if (fs_normalize(path, abs, sizeof(abs)) != 0 || !fs_msg_path_fits(abs, 2)) {
+        return FS_EINVAL;
+    }
+    mk_msg_t msg;
+    fs_ipc_encode_lchown(&msg, uid, gid, abs);
+    long rc = fs_call(&msg);
+    if (rc < 0) {
+        return rc;
+    }
+    return (long)msg.code;
+}
+
+long fs_fchown(int fd, int uid, int gid) {
+    mk_msg_t msg;
+    fs_ipc_encode_fchown(&msg, fd, uid, gid);
+    long rc = fs_call(&msg);
+    if (rc < 0) {
+        return rc;
+    }
+    return (long)msg.code;
 }
 
 long fs_ipc_bulk_attach(unsigned long magic, unsigned long version, unsigned int cap) {

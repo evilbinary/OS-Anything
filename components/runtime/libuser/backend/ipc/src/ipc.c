@@ -473,6 +473,10 @@ long mk_getpid(void) {
     return mk_syscall6(MK_SYS_GETPID, 0, 0, 0, 0, 0, 0);
 }
 
+long mk_getppid(void) {
+    return mk_syscall6(MK_SYS_GETPPID, 0, 0, 0, 0, 0, 0);
+}
+
 long mk_gettid(void) {
     return mk_syscall6(MK_SYS_GETTID, 0, 0, 0, 0, 0, 0);
 }

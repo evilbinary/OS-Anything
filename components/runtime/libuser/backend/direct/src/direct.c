@@ -47,6 +47,16 @@ extern int vfs_readlink(int pid, const char *path, char *buf,
                         unsigned long len) __attribute__((weak));
 extern int vfs_lstat(int pid, const char *path, void *out)
     __attribute__((weak));
+extern int vfs_chmod(int pid, const char *path, unsigned int mode)
+    __attribute__((weak));
+extern int vfs_fchmod(int pid, int fd, unsigned int mode)
+    __attribute__((weak));
+extern int vfs_chown(int pid, const char *path, int uid, int gid)
+    __attribute__((weak));
+extern int vfs_lchown(int pid, const char *path, int uid, int gid)
+    __attribute__((weak));
+extern int vfs_fchown(int pid, int fd, int uid, int gid)
+    __attribute__((weak));
 
 #define OA_DIRECT_ENOSYS (-95)
 #define OA_DIRECT_EBADF (-9)
@@ -82,6 +92,8 @@ long oa_stat(const char *path, oa_stat_t *st) {
     }
     return vfs_stat(VFS_DIRECT_OWNER, path, st);
 }
+
+
 
 long oa_mkdir(const char *path) {
     if (direct_vfs_ensure() != 0 || !vfs_mkdir) {
@@ -307,8 +319,47 @@ long oa_lstat(const char *path, oa_stat_t *st) {
     return vfs_lstat(VFS_DIRECT_OWNER, path, st);
 }
 
+long oa_chmod(const char *path, unsigned int mode) {
+    if (direct_vfs_ensure() != 0 || !vfs_chmod) {
+        return OA_DIRECT_ENOSYS;
+    }
+    return vfs_chmod(VFS_DIRECT_OWNER, path, mode);
+}
+
+long oa_fchmod(int fd, unsigned int mode) {
+    if (direct_vfs_ensure() != 0 || !vfs_fchmod) {
+        return OA_DIRECT_ENOSYS;
+    }
+    return vfs_fchmod(VFS_DIRECT_OWNER, fd, mode);
+}
+
+long oa_chown(const char *path, int uid, int gid) {
+    if (direct_vfs_ensure() != 0 || !vfs_chown) {
+        return OA_DIRECT_ENOSYS;
+    }
+    return vfs_chown(VFS_DIRECT_OWNER, path, uid, gid);
+}
+
+long oa_lchown(const char *path, int uid, int gid) {
+    if (direct_vfs_ensure() != 0 || !vfs_lchown) {
+        return OA_DIRECT_ENOSYS;
+    }
+    return vfs_lchown(VFS_DIRECT_OWNER, path, uid, gid);
+}
+
+long oa_fchown(int fd, int uid, int gid) {
+    if (direct_vfs_ensure() != 0 || !vfs_fchown) {
+        return OA_DIRECT_ENOSYS;
+    }
+    return vfs_fchown(VFS_DIRECT_OWNER, fd, uid, gid);
+}
+
 long oa_getpid(void) {
     return OA_DIRECT_ENOSYS;
+}
+
+long oa_getppid(void) {
+    return 0;
 }
 
 long oa_gettid(void) {

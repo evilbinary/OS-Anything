@@ -124,6 +124,9 @@ operations:
         fields:
           - { name: type, word: 0, c_type: int }
           - { name: size, word: 1, c_type: unsigned long }
+          - { name: mode, word: 2, c_type: unsigned int }
+          - { name: uid, word: 3, c_type: unsigned int }
+          - { name: gid, word: 4, c_type: unsigned int }
 
   - name: readdir
     op: FS_IPC_OP_READDIR
@@ -324,6 +327,75 @@ operations:
         fields:
           - { name: type, word: 0, c_type: int }
           - { name: size, word: 1, c_type: unsigned long }
+          - { name: mode, word: 2, c_type: unsigned int }
+          - { name: uid, word: 3, c_type: unsigned int }
+          - { name: gid, word: 4, c_type: unsigned int }
+
+  - name: chmod
+    op: FS_IPC_OP_CHMOD
+    handler: op_chmod
+    args:
+      - { name: mode, type: u32, word: 0, c_type: unsigned int }
+      - { name: path, type: string, word: 1, max: 72 }
+    result: { type: i32, word: 0 }
+    client:
+      name: fs_chmod
+      params: [path, mode]
+      path: { arg: path, fits: true }
+      result: { kind: status }
+
+  - name: fchmod
+    op: FS_IPC_OP_FCHMOD
+    handler: op_fchmod
+    args:
+      - { name: fd, type: i32, word: 0, c_type: int }
+      - { name: mode, type: u32, word: 1, c_type: unsigned int }
+    result: { type: i32, word: 0 }
+    client:
+      name: fs_fchmod
+      params: [fd, mode]
+      result: { kind: status }
+
+  - name: chown
+    op: FS_IPC_OP_CHOWN
+    handler: op_chown
+    args:
+      - { name: uid, type: i32, word: 0, c_type: int }
+      - { name: gid, type: i32, word: 1, c_type: int }
+      - { name: path, type: string, word: 2, max: 64 }
+    result: { type: i32, word: 0 }
+    client:
+      name: fs_chown
+      params: [path, uid, gid]
+      path: { arg: path, fits: true }
+      result: { kind: status }
+
+  - name: lchown
+    op: FS_IPC_OP_LCHOWN
+    handler: op_lchown
+    args:
+      - { name: uid, type: i32, word: 0, c_type: int }
+      - { name: gid, type: i32, word: 1, c_type: int }
+      - { name: path, type: string, word: 2, max: 64 }
+    result: { type: i32, word: 0 }
+    client:
+      name: fs_lchown
+      params: [path, uid, gid]
+      path: { arg: path, fits: true }
+      result: { kind: status }
+
+  - name: fchown
+    op: FS_IPC_OP_FCHOWN
+    handler: op_fchown
+    args:
+      - { name: fd, type: i32, word: 0, c_type: int }
+      - { name: uid, type: i32, word: 1, c_type: int }
+      - { name: gid, type: i32, word: 2, c_type: int }
+    result: { type: i32, word: 0 }
+    client:
+      name: fs_fchown
+      params: [fd, uid, gid]
+      result: { kind: status }
 
   - name: bulk_attach
     op: FS_IPC_OP_BULK_ATTACH

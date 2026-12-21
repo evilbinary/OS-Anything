@@ -62,6 +62,15 @@ process_mt_pid_t process_mt_current(void) {
     return g_pid;
 }
 
+int process_mt_info(process_mt_pid_t pid, process_mt_info_t *info) {
+    if (!info || pid != g_pid) {
+        return -22;
+    }
+    info->pid = pid;
+    info->parent = 3;
+    return 0;
+}
+
 process_mt_tid_t process_mt_thread_current(void) {
     return g_tid;
 }
@@ -235,6 +244,8 @@ int main(void) {
           1234);
     CHECK(mono_syscall_dispatch(OA_MONO_SYS_GETPID, 0, 0, 0, 0, 0, 0) ==
           7);
+    CHECK(mono_syscall_dispatch(OA_MONO_SYS_GETPPID, 0, 0, 0, 0, 0, 0) ==
+          3);
     CHECK(mono_syscall_dispatch(OA_MONO_SYS_GETTID, 0, 0, 0, 0, 0, 0) ==
           11);
 

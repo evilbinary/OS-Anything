@@ -43,6 +43,9 @@
 typedef struct {
     int type;
     unsigned long size;
+    unsigned int mode;
+    unsigned int uid;
+    unsigned int gid;
 } fs_stat_t;
 
 typedef struct {
@@ -88,6 +91,11 @@ long fs_symlink(const char *target, const char *linkpath);
 long fs_link(const char *oldpath, const char *newpath);
 long fs_readlink(const char *path, char *buf, unsigned long len);
 long fs_lstat(const char *path, fs_stat_t *out);
+long fs_chmod(const char *path, unsigned int mode);
+long fs_fchmod(int fd, unsigned int mode);
+long fs_chown(const char *path, int uid, int gid);
+long fs_lchown(const char *path, int uid, int gid);
+long fs_fchown(int fd, int uid, int gid);
 long fs_abs_path(const char *path, char *out, unsigned long max);
 
 #endif

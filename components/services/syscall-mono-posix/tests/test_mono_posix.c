@@ -22,6 +22,9 @@
 typedef struct {
     int type;
     unsigned long size;
+    unsigned int mode;
+    unsigned int uid;
+    unsigned int gid;
 } test_stat_t;
 
 typedef struct {
@@ -459,10 +462,12 @@ int main(void) {
                    0, 0, 0) == -13);
     CHECK(g_protect_calls == 0);
     CHECK(g_handlers[OA_MONO_SYS_BRK] != 0);
-    CHECK(g_handlers[OA_MONO_SYS_FORK] != 0);
-    CHECK(g_handlers[OA_MONO_SYS_KILL] != 0);
-    CHECK(g_handlers[OA_MONO_SYS_WAIT_PID] != 0);
     CHECK(dispatch(OA_MONO_SYS_FORK, 0, 0, 0, 0, 0, 0) == 2);
+    CHECK(g_handlers[OA_MONO_SYS_CHMOD] != 0);
+    CHECK(g_handlers[OA_MONO_SYS_FCHMOD] != 0);
+    CHECK(g_handlers[OA_MONO_SYS_CHOWN] != 0);
+    CHECK(g_handlers[OA_MONO_SYS_LCHOWN] != 0);
+    CHECK(g_handlers[OA_MONO_SYS_FCHOWN] != 0);
     int wait_code = -1;
     long p_wait_code = test_ptr_arg(&wait_code, sizeof(wait_code));
     CHECK(dispatch(OA_MONO_SYS_WAIT_PID, 2, p_wait_code, 0,

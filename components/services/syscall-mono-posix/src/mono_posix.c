@@ -965,6 +965,89 @@ static long mono_posix_lstat(long path, long out, long a2, long a3,
     return rc != 0 ? rc : 0;
 }
 
+static long mono_posix_chmod(long path, long mode, long a2, long a3,
+                             long a4, long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    char kpath[OA_POSIX_PATH_MAX];
+    int rc = mono_posix_copy_path(kpath, sizeof(kpath), path);
+    if (rc != 0) {
+        return rc;
+    }
+    int pid = mono_posix_pid();
+    if (pid <= 0) {
+        return OA_POSIX_EINVAL;
+    }
+    return vfs_chmod(pid, kpath, (unsigned int)mode);
+}
+
+static long mono_posix_fchmod(long fd, long mode, long a2, long a3,
+                              long a4, long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    if (fd < 3) {
+        return OA_POSIX_EBADF;
+    }
+    int pid = mono_posix_pid();
+    if (pid <= 0) {
+        return OA_POSIX_EINVAL;
+    }
+    return vfs_fchmod(pid, (int)fd, (unsigned int)mode);
+}
+
+static long mono_posix_chown(long path, long uid, long gid,
+                             long a3, long a4, long a5) {
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    char kpath[OA_POSIX_PATH_MAX];
+    int rc = mono_posix_copy_path(kpath, sizeof(kpath), path);
+    if (rc != 0) {
+        return rc;
+    }
+    int pid = mono_posix_pid();
+    if (pid <= 0) {
+        return OA_POSIX_EINVAL;
+    }
+    return vfs_chown(pid, kpath, (int)uid, (int)gid);
+}
+
+static long mono_posix_lchown(long path, long uid, long gid,
+                              long a3, long a4, long a5) {
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    char kpath[OA_POSIX_PATH_MAX];
+    int rc = mono_posix_copy_path(kpath, sizeof(kpath), path);
+    if (rc != 0) {
+        return rc;
+    }
+    int pid = mono_posix_pid();
+    if (pid <= 0) {
+        return OA_POSIX_EINVAL;
+    }
+    return vfs_lchown(pid, kpath, (int)uid, (int)gid);
+}
+
+static long mono_posix_fchown(long fd, long uid, long gid,
+                              long a3, long a4, long a5) {
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    if (fd < 3) {
+        return OA_POSIX_EBADF;
+    }
+    int pid = mono_posix_pid();
+    if (pid <= 0) {
+        return OA_POSIX_EINVAL;
+    }
+    return vfs_fchown(pid, (int)fd, (int)uid, (int)gid);
+}
+
 static long mono_posix_dup(long fd, long a1, long a2,
                            long a3, long a4, long a5) {
     (void)a1;
@@ -1030,6 +1113,11 @@ int mono_posix_init(void) {
         mono_syscall_register(OA_MONO_SYS_LINK, mono_posix_link) != 0 ||
         mono_syscall_register(OA_MONO_SYS_READLINK, mono_posix_readlink) != 0 ||
         mono_syscall_register(OA_MONO_SYS_LSTAT, mono_posix_lstat) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_CHMOD, mono_posix_chmod) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_FCHMOD, mono_posix_fchmod) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_CHOWN, mono_posix_chown) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_LCHOWN, mono_posix_lchown) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_FCHOWN, mono_posix_fchown) != 0 ||
         mono_syscall_register(OA_MONO_SYS_FORK, mono_posix_fork) != 0 ||
         mono_syscall_register(OA_MONO_SYS_KILL, mono_posix_kill) != 0 ||
         mono_syscall_register(OA_MONO_SYS_WAIT_PID, mono_posix_wait_pid) != 0) {

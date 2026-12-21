@@ -182,8 +182,32 @@ long oa_lstat(const char *path, oa_stat_t *st) {
     return oa_syscall3(OA_SYS_LSTAT, (long)path, (long)st, 0);
 }
 
+long oa_chmod(const char *path, unsigned int mode) {
+    return oa_syscall3(OA_SYS_CHMOD, (long)path, (long)mode, 0);
+}
+
+long oa_fchmod(int fd, unsigned int mode) {
+    return oa_syscall3(OA_SYS_FCHMOD, fd, (long)mode, 0);
+}
+
+long oa_chown(const char *path, int uid, int gid) {
+    return oa_syscall3(OA_SYS_CHOWN, (long)path, (long)uid, (long)gid);
+}
+
+long oa_lchown(const char *path, int uid, int gid) {
+    return oa_syscall3(OA_SYS_LCHOWN, (long)path, (long)uid, (long)gid);
+}
+
+long oa_fchown(int fd, int uid, int gid) {
+    return oa_syscall3(OA_SYS_FCHOWN, fd, (long)uid, (long)gid);
+}
+
 long oa_getpid(void) {
     return oa_syscall(OA_SYS_GETPID, 0);
+}
+
+long oa_getppid(void) {
+    return oa_syscall(OA_SYS_GETPPID, 0);
 }
 
 long oa_gettid(void) {

@@ -95,6 +95,7 @@ long mk_clock_rpc(unsigned long op, unsigned long arg);
 long mk_sleep_ticks(unsigned long ticks);
 void mk_sleep(unsigned long ms);
 long mk_getpid(void);
+long mk_getppid(void);
 long mk_gettid(void);
 void mk_exit_group(int code) __attribute__((noreturn));
 long mk_mmap(long addr, long len, long prot, long flags, long fd, long off);

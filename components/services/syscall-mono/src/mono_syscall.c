@@ -127,6 +127,25 @@ static long mono_sys_getpid(long a0, long a1, long a2,
     return (long)process_mt_current();
 }
 
+static long mono_sys_getppid(long a0, long a1, long a2,
+                             long a3, long a4, long a5) {
+    (void)a0;
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    process_mt_pid_t pid = process_mt_current();
+    if (pid <= 0) {
+        return 0;
+    }
+    process_mt_info_t info;
+    if (process_mt_info(pid, &info) != 0) {
+        return 0;
+    }
+    return (long)info.parent;
+}
+
 static long mono_sys_gettid(long a0, long a1, long a2,
                             long a3, long a4, long a5) {
     (void)a0;
@@ -304,7 +323,8 @@ int mono_syscall_init(void) {
         mono_syscall_register(OA_MONO_SYS_SET_TLS, mono_sys_set_tls) != 0 ||
         mono_syscall_register(OA_MONO_SYS_GET_TLS, mono_sys_get_tls) != 0 ||
         mono_syscall_register(OA_MONO_SYS_CLONE, mono_sys_clone) != 0 ||
-        mono_syscall_register(OA_MONO_SYS_FUTEX, mono_sys_futex) != 0) {
+        mono_syscall_register(OA_MONO_SYS_FUTEX, mono_sys_futex) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_GETPPID, mono_sys_getppid) != 0) {
         return OA_MONO_EINVAL;
     }
     return 0;

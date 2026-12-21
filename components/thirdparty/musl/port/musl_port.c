@@ -141,11 +141,16 @@ static long stat_from_oa(struct stat *st, const oa_stat_t *oa) {
         return -EINVAL;
     }
     memset(st, 0, sizeof(*st));
-    st->st_mode = oa->type == 2
-                      ? (S_IFDIR | 0755)
-                      : (oa->type == 3 ? (S_IFLNK | 0777)
-                                       : (S_IFREG | 0644));
+    unsigned int default_mode =
+        oa->type == 2 ? 0755U : (oa->type == 3 ? 0777U : 0644U);
+    unsigned int mode = oa->mode ? oa->mode : default_mode;
+    st->st_mode = (oa->type == 2
+                       ? S_IFDIR
+                       : (oa->type == 3 ? S_IFLNK : S_IFREG)) |
+                  (mode & 07777U);
     st->st_nlink = 1;
+    st->st_uid = oa->uid;
+    st->st_gid = oa->gid;
     st->st_size = (off_t)oa->size;
     st->st_blksize = 4096;
     return 0;
@@ -255,11 +260,15 @@ long __oa_musl_syscall(long nr, long a0, long a1, long a2, long a3,
         stx.ino = 1ULL;
         stx.size = st.size;
         stx.blocks = (st.size + 511UL) / 512UL;
-        stx.mode = (unsigned short)(st.type == 2
-                                        ? (S_IFDIR | 0755)
-                                        : (st.type == 3
-                                               ? (S_IFLNK | 0777)
-                                               : (S_IFREG | 0644)));
+        unsigned int default_mode =
+            st.type == 2 ? 0755U : (st.type == 3 ? 0777U : 0644U);
+        unsigned int mode = st.mode ? st.mode : default_mode;
+        stx.mode = (unsigned short)((st.type == 2
+                                         ? S_IFDIR
+                                         : (st.type == 3 ? S_IFLNK : S_IFREG)) |
+                                    (mode & 07777U));
+        stx.uid = st.uid;
+        stx.gid = st.gid;
         memcpy(out, &stx, sizeof(stx));
         return 0;
     }
@@ -710,9 +719,12 @@ long __oa_musl_syscall(long nr, long a0, long a1, long a2, long a3,
         return oa_kill((long)a0, (long)a1);
 #endif
 #ifdef SYS_sigaltstack
-    case SYS_sigaltstack:
-        __oa_musl_syscall_stub("sigaltstack", nr, a0, a1, a2, a3, a4, a5);
-        return 0;
+    case SYS_sigaltstack: {
+        const oa_stack_t *ss =
+            (const oa_stack_t *)(unsigned long)a0;
+        oa_stack_t *old = (oa_stack_t *)(unsigned long)a1;
+        return oa_sigaltstack(ss, old);
+    }
 #endif
 #ifdef SYS_ppoll
     case SYS_ppoll: {
@@ -1020,33 +1032,72 @@ long __oa_musl_syscall(long nr, long a0, long a1, long a2, long a3,
     }
 #ifdef SYS_fchmod
     case SYS_fchmod:
-        __oa_musl_syscall_stub("fchmod", nr, a0, a1, a2, a3, a4, a5);
-        return 0;
+        return oa_fchmod((int)a0, (unsigned int)a1);
 #endif
 #ifdef SYS_fchmodat
-    case SYS_fchmodat:
-        __oa_musl_syscall_stub("fchmodat", nr, a0, a1, a2, a3, a4, a5);
-        return 0;
+    case SYS_fchmodat: {
+        const char *path = (const char *)a1;
+        if (!path) {
+            return -EFAULT;
+        }
+        if ((int)a0 != AT_FDCWD && path[0] != '/') {
+            return -ENOTSUP;
+        }
+        if ((a3 & AT_SYMLINK_NOFOLLOW) != 0) {
+            return -ENOTSUP;
+        }
+        return oa_chmod(path, (unsigned int)a2);
+    }
+#endif
+#ifdef SYS_fchmodat2
+    case SYS_fchmodat2: {
+        const char *path = (const char *)a1;
+        if (!path) {
+            return -EFAULT;
+        }
+        if ((int)a0 != AT_FDCWD && path[0] != '/') {
+            return -ENOTSUP;
+        }
+        if ((a3 & ~(unsigned long)AT_SYMLINK_NOFOLLOW) != 0) {
+            return -EINVAL;
+        }
+        if ((a3 & AT_SYMLINK_NOFOLLOW) != 0) {
+            return -ENOTSUP;
+        }
+        return oa_chmod(path, (unsigned int)a2);
+    }
 #endif
 #ifdef SYS_fchown
     case SYS_fchown:
-        __oa_musl_syscall_stub("fchown", nr, a0, a1, a2, a3, a4, a5);
-        return 0;
+        return oa_fchown((int)a0, (int)(unsigned int)a1,
+                         (int)(unsigned int)a2);
 #endif
 #ifdef SYS_fchownat
-    case SYS_fchownat:
-        __oa_musl_syscall_stub("fchownat", nr, a0, a1, a2, a3, a4, a5);
-        return 0;
+    case SYS_fchownat: {
+        const char *path = (const char *)a1;
+        if (!path) {
+            return -EFAULT;
+        }
+        if ((int)a0 != AT_FDCWD && path[0] != '/') {
+            return -ENOTSUP;
+        }
+        if ((a4 & AT_SYMLINK_NOFOLLOW) != 0) {
+            return oa_lchown(path, (int)(unsigned int)a2,
+                             (int)(unsigned int)a3);
+        }
+        return oa_chown(path, (int)(unsigned int)a2,
+                        (int)(unsigned int)a3);
+    }
 #endif
 #ifdef SYS_chown
     case SYS_chown:
-        __oa_musl_syscall_stub("chown", nr, a0, a1, a2, a3, a4, a5);
-        return 0;
+        return oa_chown((const char *)a0, (int)(unsigned int)a1,
+                        (int)(unsigned int)a2);
 #endif
 #ifdef SYS_lchown
     case SYS_lchown:
-        __oa_musl_syscall_stub("lchown", nr, a0, a1, a2, a3, a4, a5);
-        return 0;
+        return oa_lchown((const char *)a0, (int)(unsigned int)a1,
+                         (int)(unsigned int)a2);
 #endif
 #ifdef SYS_pipe2
     case SYS_pipe2: {
@@ -1076,9 +1127,10 @@ long __oa_musl_syscall(long nr, long a0, long a1, long a2, long a3,
         }
         return -ENOTTY;
     }
-    case SYS_getppid:
-        __oa_musl_syscall_stub("getppid", nr, a0, a1, a2, a3, a4, a5);
-        return 0;
+    case SYS_getppid: {
+        long value = oa_getppid();
+        return value >= 0 ? value : 0;
+    }
 #ifdef SYS_clone
     case SYS_clone:
         if (a1 == 0) {
@@ -1104,12 +1156,13 @@ long __oa_musl_syscall(long nr, long a0, long a1, long a2, long a3,
         return value >= 0 ? value : 1;
     }
     case SYS_getuid:
+        return oa_getuid();
     case SYS_geteuid:
+        return oa_geteuid();
     case SYS_getgid:
+        return oa_getgid();
     case SYS_getegid:
-        __oa_musl_syscall_stub("getuid/geteuid/getgid/getegid", nr,
-                               a0, a1, a2, a3, a4, a5);
-        return 0;
+        return oa_getegid();
     case SYS_exit:
         __oa_musl_clear_child_tid();
         (void)oa_exit((int)a0);

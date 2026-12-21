@@ -19,6 +19,7 @@ typedef struct {
 static oa_sig_entry_t g_sig_actions[OA_SIGMAX];
 static unsigned long g_sig_pending;
 static unsigned long g_sig_blocked;
+static oa_stack_t g_sig_altstack;
 
 static int oa_sig_valid(int sig) {
     return sig > 0 && sig < OA_SIGMAX;
@@ -143,6 +144,40 @@ long oa_signal(int sig, oa_sighandler_t handler) {
     act.flags = OA_SA_RESTART;
     long rc = oa_sigaction(sig, &act, 0);
     return rc < 0 ? rc : 0;
+}
+
+long oa_sigaltstack(const oa_stack_t *ss, oa_stack_t *old) {
+    if (old) {
+        if (g_sig_altstack.ss_sp && g_sig_altstack.ss_size) {
+            *old = g_sig_altstack;
+            old->ss_flags = 0;
+        } else {
+            old->ss_sp = 0;
+            old->ss_flags = OA_SS_DISABLE;
+            old->ss_size = 0;
+        }
+    }
+    if (ss) {
+        if (ss->ss_flags & OA_SS_ONSTACK) {
+            return -22;
+        }
+        if (ss->ss_flags & ~OA_SS_DISABLE) {
+            return -22;
+        }
+        if (ss->ss_flags & OA_SS_DISABLE) {
+            g_sig_altstack.ss_sp = 0;
+            g_sig_altstack.ss_flags = OA_SS_DISABLE;
+            g_sig_altstack.ss_size = 0;
+            return 0;
+        }
+        if (!ss->ss_sp || ss->ss_size == 0) {
+            return -22;
+        }
+        g_sig_altstack.ss_sp = ss->ss_sp;
+        g_sig_altstack.ss_flags = 0;
+        g_sig_altstack.ss_size = ss->ss_size;
+    }
+    return 0;
 }
 
 long oa_sigprocmask_mask(int how, unsigned long mask, unsigned long *old) {

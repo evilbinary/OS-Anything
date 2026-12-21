@@ -1036,6 +1036,25 @@ static long sys_getpid(long a0, long a1, long a2, long a3, long a4, long a5) {
     return (long)process_current();
 }
 
+static long sys_getppid(long a0, long a1, long a2, long a3, long a4,
+                        long a5) {
+    (void)a0;
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = process_current();
+    if (pid <= 0) {
+        return 0;
+    }
+    oa_process_info_t info;
+    if (process_info(pid, &info) != 0) {
+        return 0;
+    }
+    return (long)info.parent;
+}
+
 static long sys_gettid(long a0, long a1, long a2, long a3, long a4, long a5) {
     (void)a0;
     (void)a1;
@@ -1436,6 +1455,7 @@ int mk_syscall_init(void) {
         syscall_register(MK_SYS_YIELD, sys_yield) != 0 ||
         syscall_register(MK_SYS_EXIT, sys_exit) != 0 ||
         syscall_register(MK_SYS_GETPID, sys_getpid) != 0 ||
+        syscall_register(MK_SYS_GETPPID, sys_getppid) != 0 ||
         syscall_register(MK_SYS_GETTID, sys_gettid) != 0 ||
         syscall_register(MK_SYS_EXIT_GROUP, sys_exit_group) != 0 ||
         syscall_register(MK_SYS_MMAP, sys_mmap) != 0 ||

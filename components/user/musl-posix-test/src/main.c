@@ -324,9 +324,25 @@ static int test_misc(void) {
     if (fd < 0) {
         return 0;
     }
-    int ok = fchmod(fd, 0600) == 0 && fchown(fd, 0, 0) == 0 &&
-             close(fd) == 0 && chmod("/misc.txt", 0644) == 0 &&
-             chown("/misc.txt", 0, 0) == 0;
+    int ok = fchmod(fd, 0600) == 0 && fchown(fd, 1000, 2000) == 0;
+    struct stat st;
+    memset(&st, 0, sizeof(st));
+    if (fstat(fd, &st) != 0 || (st.st_mode & 07777) != 0600 ||
+        st.st_uid != 1000 || st.st_gid != 2000) {
+        ok = 0;
+    }
+    if (close(fd) != 0 || chmod("/misc.txt", 0640) != 0 ||
+        chown("/misc.txt", 0, 0) != 0 || lchown("/misc.txt", 0, 0) != 0) {
+        ok = 0;
+    }
+    memset(&st, 0, sizeof(st));
+    if (stat("/misc.txt", &st) != 0 || (st.st_mode & 07777) != 0640 ||
+        st.st_uid != 0 || st.st_gid != 0) {
+        ok = 0;
+    }
+    if (getuid() != 0 || geteuid() != 0 || getgid() != 0 || getegid() != 0) {
+        ok = 0;
+    }
     unlink("/misc.txt");
     return ok;
 }
@@ -467,6 +483,23 @@ static int test_signals(void) {
         return 0;
     }
     if (signal(SIGUSR2, SIG_DFL) == SIG_ERR) {
+        return 0;
+    }
+    static char altstack_mem[16384];
+    stack_t ss;
+    memset(&ss, 0, sizeof(ss));
+    ss.ss_sp = altstack_mem;
+    ss.ss_size = sizeof(altstack_mem);
+    stack_t cur;
+    memset(&cur, 0, sizeof(cur));
+    if (sigaltstack(&ss, NULL) != 0 || sigaltstack(NULL, &cur) != 0 ||
+        cur.ss_sp != altstack_mem || cur.ss_flags != 0 ||
+        cur.ss_size != sizeof(altstack_mem)) {
+        return 0;
+    }
+    ss.ss_flags = SS_DISABLE;
+    if (sigaltstack(&ss, NULL) != 0 || sigaltstack(NULL, &cur) != 0 ||
+        !(cur.ss_flags & SS_DISABLE)) {
         return 0;
     }
     return 1;
@@ -913,7 +946,8 @@ int main(void) {
     int time_ok = test_time();
     printf("[musl-posix-test] time %s\n", time_ok ? "ok" : "fail");
 
-    int process_ok = getpid() > 0 && gettid() > 0;
+    int process_ok = getpid() > 0 && gettid() > 0 && getppid() >= 0 &&
+                     getppid() != getpid();
     printf("[musl-posix-test] process %s\n", process_ok ? "ok" : "fail");
 
     int env_ok = test_env();

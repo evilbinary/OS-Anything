@@ -33,6 +33,9 @@
 typedef struct {
     int type;
     unsigned long size;
+    unsigned int mode;
+    unsigned int uid;
+    unsigned int gid;
 } oa_vfs_stat_t;
 
 typedef struct {
@@ -65,6 +68,11 @@ int vfs_symlink(int pid, const char *target, const char *linkpath);
 int vfs_link(int pid, const char *oldpath, const char *newpath);
 int vfs_readlink(int pid, const char *path, char *buf, unsigned long len);
 int vfs_lstat(int pid, const char *path, oa_vfs_stat_t *out);
+int vfs_chmod(int pid, const char *path, unsigned int mode);
+int vfs_fchmod(int pid, int fd, unsigned int mode);
+int vfs_chown(int pid, const char *path, int uid, int gid);
+int vfs_lchown(int pid, const char *path, int uid, int gid);
+int vfs_fchown(int pid, int fd, int uid, int gid);
 int vfs_chdir(int pid, const char *path);
 int vfs_getcwd(int pid, char *buf, unsigned long len);
 

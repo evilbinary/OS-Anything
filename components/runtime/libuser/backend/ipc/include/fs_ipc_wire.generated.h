@@ -288,6 +288,56 @@ static inline int fs_ipc_decode_lstat_path(const mk_msg_t *msg, char *out, unsig
     return fs_ipc_get_string(msg, 0, out, max);
 }
 
+static inline void fs_ipc_encode_chmod(mk_msg_t *msg, unsigned int mode, const char *path) {
+    memset(msg, 0, sizeof(*msg));
+    msg->label = FS_IPC_OP_CHMOD;
+    msg->words[0] = (unsigned long)(mode);
+    fs_ipc_put_string(msg, 1, path, 72UL);
+}
+
+static inline int fs_ipc_decode_chmod_path(const mk_msg_t *msg, char *out, unsigned long max) {
+    return fs_ipc_get_string(msg, 1, out, max);
+}
+
+static inline void fs_ipc_encode_fchmod(mk_msg_t *msg, int fd, unsigned int mode) {
+    memset(msg, 0, sizeof(*msg));
+    msg->label = FS_IPC_OP_FCHMOD;
+    msg->words[0] = (unsigned long)(long)(fd);
+    msg->words[1] = (unsigned long)(mode);
+}
+
+static inline void fs_ipc_encode_chown(mk_msg_t *msg, int uid, int gid, const char *path) {
+    memset(msg, 0, sizeof(*msg));
+    msg->label = FS_IPC_OP_CHOWN;
+    msg->words[0] = (unsigned long)(long)(uid);
+    msg->words[1] = (unsigned long)(long)(gid);
+    fs_ipc_put_string(msg, 2, path, 64UL);
+}
+
+static inline int fs_ipc_decode_chown_path(const mk_msg_t *msg, char *out, unsigned long max) {
+    return fs_ipc_get_string(msg, 2, out, max);
+}
+
+static inline void fs_ipc_encode_lchown(mk_msg_t *msg, int uid, int gid, const char *path) {
+    memset(msg, 0, sizeof(*msg));
+    msg->label = FS_IPC_OP_LCHOWN;
+    msg->words[0] = (unsigned long)(long)(uid);
+    msg->words[1] = (unsigned long)(long)(gid);
+    fs_ipc_put_string(msg, 2, path, 64UL);
+}
+
+static inline int fs_ipc_decode_lchown_path(const mk_msg_t *msg, char *out, unsigned long max) {
+    return fs_ipc_get_string(msg, 2, out, max);
+}
+
+static inline void fs_ipc_encode_fchown(mk_msg_t *msg, int fd, int uid, int gid) {
+    memset(msg, 0, sizeof(*msg));
+    msg->label = FS_IPC_OP_FCHOWN;
+    msg->words[0] = (unsigned long)(long)(fd);
+    msg->words[1] = (unsigned long)(long)(uid);
+    msg->words[2] = (unsigned long)(long)(gid);
+}
+
 static inline void fs_ipc_encode_bulk_attach(mk_msg_t *msg, unsigned long magic, unsigned long version, unsigned int cap) {
     memset(msg, 0, sizeof(*msg));
     msg->label = FS_IPC_OP_BULK_ATTACH;

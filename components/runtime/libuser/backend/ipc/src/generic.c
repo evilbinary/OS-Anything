@@ -116,6 +116,9 @@ long oa_stat(const char *path, oa_stat_t *st) {
     if (rc >= 0 && st) {
         st->type = info.type;
         st->size = info.size;
+        st->mode = info.mode;
+        st->uid = info.uid;
+        st->gid = info.gid;
     }
     return rc;
 }
@@ -308,6 +311,9 @@ long oa_fstat(int fd, oa_stat_t *st) {
     }
     st->type = info.type;
     st->size = info.size;
+    st->mode = info.mode;
+    st->uid = info.uid;
+    st->gid = info.gid;
     return 0;
 }
 
@@ -337,12 +343,39 @@ long oa_lstat(const char *path, oa_stat_t *st) {
     if (rc >= 0 && st) {
         st->type = info.type;
         st->size = info.size;
+        st->mode = info.mode;
+        st->uid = info.uid;
+        st->gid = info.gid;
     }
     return rc;
 }
 
+long oa_chmod(const char *path, unsigned int mode) {
+    return fs_chmod(path, mode);
+}
+
+long oa_fchmod(int fd, unsigned int mode) {
+    return fs_fchmod(fd, mode);
+}
+
+long oa_chown(const char *path, int uid, int gid) {
+    return fs_chown(path, uid, gid);
+}
+
+long oa_lchown(const char *path, int uid, int gid) {
+    return fs_lchown(path, uid, gid);
+}
+
+long oa_fchown(int fd, int uid, int gid) {
+    return fs_fchown(fd, uid, gid);
+}
+
 long oa_getpid(void) {
     return mk_getpid();
+}
+
+long oa_getppid(void) {
+    return mk_getppid();
 }
 
 long oa_gettid(void) {

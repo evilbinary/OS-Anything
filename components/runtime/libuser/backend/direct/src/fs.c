@@ -55,6 +55,8 @@ long fs_close(int fd) {
     return vfs_close((int)VFS_DIRECT_OWNER, fd);
 }
 
+extern int vfs_lstat(int pid, const char *path, oa_vfs_stat_t *out)
+    __attribute__((weak));
 long fs_stat(const char *path, fs_stat_t *out) {
     if (!out || fs_ensure() != 0) {
         return FS_EINVAL;
@@ -66,6 +68,26 @@ long fs_stat(const char *path, fs_stat_t *out) {
     }
     out->type = st.type;
     out->size = st.size;
+    out->mode = st.mode;
+    out->uid = st.uid;
+    out->gid = st.gid;
+    return 0;
+}
+
+long fs_lstat(const char *path, fs_stat_t *out) {
+    if (!out || fs_ensure() != 0) {
+        return FS_EINVAL;
+    }
+    oa_vfs_stat_t st;
+    long rc = vfs_lstat((int)VFS_DIRECT_OWNER, path, &st);
+    if (rc < 0) {
+        return rc;
+    }
+    out->type = st.type;
+    out->size = st.size;
+    out->mode = st.mode;
+    out->uid = st.uid;
+    out->gid = st.gid;
     return 0;
 }
 
@@ -125,4 +147,39 @@ long fs_getcwd(char *buf, unsigned long len) {
         return FS_EINVAL;
     }
     return vfs_getcwd((int)VFS_DIRECT_OWNER, buf, len);
+}
+
+long fs_chmod(const char *path, unsigned int mode) {
+    if (fs_ensure() != 0) {
+        return FS_EINVAL;
+    }
+    return vfs_chmod((int)VFS_DIRECT_OWNER, path, mode);
+}
+
+long fs_fchmod(int fd, unsigned int mode) {
+    if (fs_ensure() != 0) {
+        return FS_EINVAL;
+    }
+    return vfs_fchmod((int)VFS_DIRECT_OWNER, fd, mode);
+}
+
+long fs_chown(const char *path, int uid, int gid) {
+    if (fs_ensure() != 0) {
+        return FS_EINVAL;
+    }
+    return vfs_chown((int)VFS_DIRECT_OWNER, path, uid, gid);
+}
+
+long fs_lchown(const char *path, int uid, int gid) {
+    if (fs_ensure() != 0) {
+        return FS_EINVAL;
+    }
+    return vfs_lchown((int)VFS_DIRECT_OWNER, path, uid, gid);
+}
+
+long fs_fchown(int fd, int uid, int gid) {
+    if (fs_ensure() != 0) {
+        return FS_EINVAL;
+    }
+    return vfs_fchown((int)VFS_DIRECT_OWNER, fd, uid, gid);
 }

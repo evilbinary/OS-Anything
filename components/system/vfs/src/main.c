@@ -260,6 +260,9 @@ static void op_stat(mk_msg_t *msg) {
     }
     msg->words[0] = (unsigned long)st.type;
     msg->words[1] = (unsigned long)st.size;
+    msg->words[2] = (unsigned long)st.mode;
+    msg->words[3] = (unsigned long)st.uid;
+    msg->words[4] = (unsigned long)st.gid;
 }
 
 static void op_readdir(mk_msg_t *msg) {
@@ -525,6 +528,75 @@ static void op_lstat(mk_msg_t *msg) {
     }
     msg->words[0] = (unsigned long)st.type;
     msg->words[1] = (unsigned long)st.size;
+    msg->words[2] = (unsigned long)st.mode;
+    msg->words[3] = (unsigned long)st.uid;
+    msg->words[4] = (unsigned long)st.gid;
+}
+
+static void op_chmod(mk_msg_t *msg) {
+    if (!rights_have(msg, FS_RIGHT_META)) {
+        msg->code = -13;
+        return;
+    }
+    char path[FS_IPC_MAX_PATH];
+    fs_ipc_decode_chmod_path(msg, path, sizeof(path));
+    long rc = vfs_chmod((int)msg->from, path,
+                        (unsigned int)msg->words[0]);
+    if (rc < 0) {
+        msg->code = rc;
+    }
+}
+
+static void op_fchmod(mk_msg_t *msg) {
+    if (!rights_have(msg, FS_RIGHT_META)) {
+        msg->code = -13;
+        return;
+    }
+    long rc = vfs_fchmod((int)msg->from, (int)msg->words[0],
+                         (unsigned int)msg->words[1]);
+    if (rc < 0) {
+        msg->code = rc;
+    }
+}
+
+static void op_chown(mk_msg_t *msg) {
+    if (!rights_have(msg, FS_RIGHT_META)) {
+        msg->code = -13;
+        return;
+    }
+    char path[FS_IPC_MAX_PATH];
+    fs_ipc_decode_chown_path(msg, path, sizeof(path));
+    long rc = vfs_chown((int)msg->from, path, (int)msg->words[0],
+                        (int)msg->words[1]);
+    if (rc < 0) {
+        msg->code = rc;
+    }
+}
+
+static void op_lchown(mk_msg_t *msg) {
+    if (!rights_have(msg, FS_RIGHT_META)) {
+        msg->code = -13;
+        return;
+    }
+    char path[FS_IPC_MAX_PATH];
+    fs_ipc_decode_lchown_path(msg, path, sizeof(path));
+    long rc = vfs_lchown((int)msg->from, path, (int)msg->words[0],
+                         (int)msg->words[1]);
+    if (rc < 0) {
+        msg->code = rc;
+    }
+}
+
+static void op_fchown(mk_msg_t *msg) {
+    if (!rights_have(msg, FS_RIGHT_META)) {
+        msg->code = -13;
+        return;
+    }
+    long rc = vfs_fchown((int)msg->from, (int)msg->words[0],
+                         (int)msg->words[1], (int)msg->words[2]);
+    if (rc < 0) {
+        msg->code = rc;
+    }
 }
 
 typedef struct {

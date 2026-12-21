@@ -6,9 +6,9 @@
 apiVersion: osa/v0
 kind: Interface
 id: fs.v1
-version: 1.3.0
+version: 1.4.0
 status: draft
-summary: 文件系统接口。路径打开、读写、seek、pread/pwrite、stat、目录遍历、目录/文件删除、fd dup/dup2、ftruncate/truncate、rename 和目录操作；ABI 固定为本地函数调用。
+summary: 文件系统接口。路径打开、读写、seek、pread/pwrite、stat、目录遍历、目录/文件删除、fd dup/dup2、ftruncate/truncate、rename、chmod/chown 元数据和目录操作；ABI 固定为本地函数调用。
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
@@ -24,6 +24,9 @@ types:
     fields:
       - { name: type, type: i32 }
       - { name: size, type: u64 }
+      - { name: mode, type: u32 }
+      - { name: uid, type: u32 }
+      - { name: gid, type: u32 }
   fs_dirent:
     kind: struct
     fields:
@@ -172,6 +175,54 @@ methods:
     output: i32
     side_effects: none
     errors: [OA_EINVAL, OA_ERANGE]
+
+  - name: fs_chmod
+    summary: 修改路径对应节点的 mode 位。
+    inputs:
+      - { name: path, type: "const char*" }
+      - { name: mode, type: u32 }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_NOT_FOUND]
+
+  - name: fs_fchmod
+    summary: 修改打开 fd 对应节点的 mode 位。
+    inputs:
+      - { name: fd, type: fd }
+      - { name: mode, type: u32 }
+    output: i32
+    side_effects: external
+    errors: [OA_EBADF]
+
+  - name: fs_chown
+    summary: 修改路径对应节点的 uid/gid，-1 表示保持该字段不变。
+    inputs:
+      - { name: path, type: "const char*" }
+      - { name: uid, type: i32 }
+      - { name: gid, type: i32 }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_NOT_FOUND]
+
+  - name: fs_lchown
+    summary: 修改路径自身（不跟随符号链接）的 uid/gid。
+    inputs:
+      - { name: path, type: "const char*" }
+      - { name: uid, type: i32 }
+      - { name: gid, type: i32 }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_NOT_FOUND]
+
+  - name: fs_fchown
+    summary: 修改打开 fd 对应节点的 uid/gid。
+    inputs:
+      - { name: fd, type: fd }
+      - { name: uid, type: i32 }
+      - { name: gid, type: i32 }
+    output: i32
+    side_effects: external
+    errors: [OA_EBADF]
 
 conformance:
   - fs/basic

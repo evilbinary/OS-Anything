@@ -60,6 +60,12 @@
 #define OA_SYS_LINK 71
 #define OA_SYS_READLINK 72
 #define OA_SYS_LSTAT 73
+#define OA_SYS_CHMOD 75
+#define OA_SYS_FCHMOD 76
+#define OA_SYS_CHOWN 77
+#define OA_SYS_LCHOWN 78
+#define OA_SYS_FCHOWN 79
+#define OA_SYS_GETPPID 80
 
 #define OA_MAP_SHARED 1
 
@@ -111,6 +117,9 @@
 typedef struct {
     int type;
     unsigned long size;
+    unsigned int mode;
+    unsigned int uid;
+    unsigned int gid;
 } oa_stat_t;
 
 typedef struct {
@@ -152,6 +161,15 @@ typedef struct {
     unsigned long mask;
     int flags;
 } oa_sigaction_t;
+
+#define OA_SS_ONSTACK 1
+#define OA_SS_DISABLE 2
+
+typedef struct {
+    void *ss_sp;
+    int ss_flags;
+    unsigned long ss_size;
+} oa_stack_t;
 
 long oa_syscall(long nr, long arg);
 long oa_syscall3(long nr, long a0, long a1, long a2);
@@ -202,6 +220,7 @@ long oa_waitpid(long pid, int *status, int nohang);
 long oa_wait_raw(long pid, int *raw, int nohang);
 long oa_signal(int sig, oa_sighandler_t handler);
 long oa_sigaction(int sig, const oa_sigaction_t *act, oa_sigaction_t *old);
+long oa_sigaltstack(const oa_stack_t *ss, oa_stack_t *old);
 long oa_sigprocmask(int how, unsigned int mask);
 long oa_sigprocmask_mask(int how, unsigned long mask, unsigned long *old);
 long oa_sigpending_mask(unsigned long *pending);
@@ -217,8 +236,18 @@ long oa_symlink(const char *target, const char *linkpath);
 long oa_link(const char *oldpath, const char *newpath);
 long oa_readlink(const char *path, char *buf, unsigned long len);
 long oa_lstat(const char *path, oa_stat_t *st);
+long oa_chmod(const char *path, unsigned int mode);
+long oa_fchmod(int fd, unsigned int mode);
+long oa_chown(const char *path, int uid, int gid);
+long oa_lchown(const char *path, int uid, int gid);
+long oa_fchown(int fd, int uid, int gid);
 long oa_getpid(void);
+long oa_getppid(void);
 long oa_gettid(void);
+long oa_getuid(void);
+long oa_geteuid(void);
+long oa_getgid(void);
+long oa_getegid(void);
 long oa_exit(int code);
 long oa_exit_group(int code);
 long oa_set_tls(unsigned long tls);

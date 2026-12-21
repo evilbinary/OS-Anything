@@ -111,14 +111,19 @@ class MicrokernelMuslContractTest(unittest.TestCase):
         )
         for symbol in ("FS_IPC_OP_RMDIR", "FS_IPC_OP_DUP", "FS_IPC_OP_DUP2",
                        "FS_IPC_OP_FTRUNCATE", "FS_IPC_OP_RENAME",
+                       "FS_IPC_OP_CHMOD", "FS_IPC_OP_FCHMOD",
+                       "FS_IPC_OP_CHOWN", "FS_IPC_OP_LCHOWN",
+                       "FS_IPC_OP_FCHOWN",
                        "fs_rmdir", "fs_dup", "fs_dup2", "fs_ftruncate",
-                       "fs_ipc_rename"):
+                       "fs_ipc_rename", "fs_chmod", "fs_fchmod",
+                       "fs_chown", "fs_lchown", "fs_fchown"):
             self.assertIn(symbol, binding)
         fs_iface = spec.load_interface(ROOT, "fs.v1")
-        self.assertEqual(fs_iface.get("version"), "1.3.0")
+        self.assertEqual(fs_iface.get("version"), "1.4.0")
         methods = {m["name"] for m in fs_iface.get("methods") or []}
         for symbol in ("fs_rmdir", "fs_dup", "fs_dup2", "fs_ftruncate",
-                       "fs_rename"):
+                       "fs_rename", "fs_chmod", "fs_fchmod",
+                       "fs_chown", "fs_lchown", "fs_fchown"):
             self.assertIn(symbol, methods)
         vfs_main = (ROOT / "components/system/vfs/src/main.c").read_text(
             encoding="utf-8"
