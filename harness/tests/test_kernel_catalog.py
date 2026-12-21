@@ -46,6 +46,7 @@ class KernelCatalogTest(unittest.TestCase):
 
         kernel_pro = spec.load_component(ROOT, "kernel-pro")
         self.assertIn("monolithic", kernel_pro.get("description", ""))
+        self.assertIn("process-mt.v1", kernel_pro.get("requires") or [])
         self.assertIn(
             "monolithic",
             spec.normalize_compatibility(kernel_pro)["families"],

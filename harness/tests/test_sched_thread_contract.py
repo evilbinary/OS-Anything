@@ -40,12 +40,15 @@ class SchedThreadContractTest(unittest.TestCase):
         requires = set(doc.get("requires") or [])
         self.assertIn("thread.v1", requires)
         self.assertIn("sched-thread.v1", requires)
+        self.assertIn("process-mt.v1", requires)
         self.assertNotIn("process.v1", requires)
         self.assertNotIn("sched.v1", requires)
         impl = (doc.get("implementations") or {}).get("default") or {}
         source = spec.component_dir(ROOT, "kernel-pro") / impl["source"]
         self.assertTrue(source.is_file())
         text = source.read_text(encoding="utf-8")
+        self.assertIn("process_mt_init", text)
+        self.assertIn("process_mt_current", text)
         self.assertIn("thread_switch_to", text)
         self.assertIn("sched_thread_pick", text)
         self.assertNotIn("process_switch_to", text)
@@ -65,9 +68,12 @@ class SchedThreadContractTest(unittest.TestCase):
             instances["sched-thread"]["component"], "sched-thread@0.1.0"
         )
         self.assertEqual(instances["demo"]["component"], "thread-demo@0.1.0")
+        self.assertEqual(instances["process-mt"]["component"],
+                         "process-mt@0.1.0")
+        self.assertEqual(instances["aspace"]["component"],
+                         "aspace-nommu@0.1.0")
         self.assertNotIn("process", instances)
-        self.assertNotIn("process-mt", instances)
-        self.assertNotIn("aspace", instances)
+        self.assertNotIn("sched", instances)
 
     def test_process_mt_profile_resolves(self) -> None:
         result = compose.compose(

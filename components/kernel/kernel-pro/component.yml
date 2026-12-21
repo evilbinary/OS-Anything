@@ -9,7 +9,7 @@ id: kernel-pro
 role: kernel
 version: 0.1.0
 status: experimental
-description: "线程调度 monolithic 内核：初始化 serial/irq/pmm/mmu/timer，用 thread.v1 管理线程并以 sched-thread.v1 做 per-CPU 抢占轮转；不依赖旧 process.v1/sched.v1。"
+description: "线程调度 monolithic 内核：初始化 serial/irq/pmm/mmu/timer 后调用 process_mt_init 初始化进程/线程层，用 thread.v1 管理线程并以 sched-thread.v1 做 per-CPU 抢占轮转；不依赖旧 process.v1/sched.v1。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -29,6 +29,7 @@ requires:
   - context.v1
   - thread.v1
   - sched-thread.v1
+  - process-mt.v1
 
 architectures: [riscv32, xtensa]
 
@@ -43,5 +44,6 @@ implementations:
     include:
       - ../kernel/include
       - ../thread/include
+      - ../process-mt/include
       - ../../core/sched-thread/include
-    description: thread.v1 + sched-thread.v1 的抢占式线程调度内核
+    description: process-mt.v1 + thread.v1 + sched-thread.v1 的抢占式线程调度内核

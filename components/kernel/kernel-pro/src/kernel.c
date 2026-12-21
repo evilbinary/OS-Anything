@@ -4,12 +4,14 @@
  * SPDX-License-Identifier: Apache-2.0
  * Date: 2026-12-21
  *
- * Thread-aware baremetal kernel (kernel-pro): boots the same hardware closure
- * as kernel.v1, but schedules threads through thread.v1 + sched-thread.v1.
- * process.v1 and sched.v1 are intentionally not used here.
+ * Thread-aware monolithic kernel (kernel-pro): boots the same hardware closure
+ * as kernel.v1.  process-mt.v1 owns process/thread-group metadata on top of
+ * thread.v1, and sched-thread.v1 selects the next TID on each timer tick.
+ * The legacy process.v1 and sched.v1 paths are intentionally not used here.
  */
 
 #include "kernel.h"
+#include "process_mt.h"
 #include "thread.h"
 #include "sched_thread.h"
 #include "serial.h"
@@ -58,7 +60,16 @@ static oa_tid_t thread_pick_next(oa_tid_t current) {
 }
 
 static void thread_finish(void) {
+    (void)thread_set_current(0);
+    (void)thread_reap();
+    int reaped = process_mt_reap_orphans();
+    (void)thread_reap();
     serial_puts("[oa] thread sched done\n");
+    if (reaped > 0) {
+        serial_puts("[oa] process-mt reaped=");
+        serial_putu((unsigned long long)reaped);
+        serial_putc('\n');
+    }
     cpu_irq_disable();
     cpu_halt();
     for (;;) {
@@ -67,10 +78,14 @@ static void thread_finish(void) {
 
 static void *thread_reschedule(void *frame) {
     oa_tid_t current = thread_current();
-    if (current > 0) {
+    process_mt_pid_t current_pid = process_mt_current();
+    if (current_pid > 0) {
+        (void)process_mt_set_frame(current_pid, frame);
+    } else if (current > 0) {
         (void)thread_set_frame(current, frame);
     }
     (void)thread_reap();
+    (void)process_mt_reap_orphans();
 
     oa_tid_t next = thread_pick_next(current);
     if (next > 0 && next != current) {
@@ -93,30 +108,39 @@ static void *thread_trap(void *frame) {
         intc_eoi(irq);
         if (g_bootstrap_tick) {
             g_bootstrap_tick = 0;
+            process_mt_pid_t pid = process_mt_current();
+            if (pid > 0) {
+                return process_mt_frame(pid);
+            }
             return thread_frame(thread_current());
         }
         return thread_reschedule(frame);
     }
 
     oa_tid_t tid = thread_current();
+    process_mt_pid_t pid = process_mt_current();
     unsigned long fault_pc = 0;
     context_frame_get(frame, OA_CONTEXT_REG_PC, &fault_pc);
     serial_puts("[oa] thread fault tid=");
     serial_putu((unsigned long long)(long long)tid);
+    serial_puts(" pid=");
+    serial_putu((unsigned long long)(long long)pid);
     serial_puts(" cause=");
     serial_puthex(exception_esr());
     serial_puts(" pc=");
     serial_puthex(fault_pc);
     serial_puts("\n");
-    if (tid > 0) {
+    if (pid > 0) {
+        (void)process_mt_exit(pid, -1);
+    } else if (tid > 0) {
         (void)thread_exit(tid, -1);
     }
     return thread_reschedule(frame);
 }
 
 static int thread_runtime_init(unsigned int timer_irq) {
-    int rc = thread_init();
-    if (rc != OA_THREAD_OK) {
+    int rc = process_mt_init();
+    if (rc != 0) {
         return rc;
     }
     sched_thread_reset();

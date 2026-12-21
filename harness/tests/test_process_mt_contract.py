@@ -78,12 +78,18 @@ class ProcessMtContractTest(unittest.TestCase):
         self.assertTrue(source.is_file())
         text = source.read_text(encoding="utf-8")
         for symbol in (
-            "process_mt_init",
             "process_mt_create_user",
             "process_mt_exit",
             "process_mt_wait",
         ):
             self.assertIn(symbol, text)
+        self.assertNotIn("process_mt_init", text)
+        kernel_pro = spec.load_component(ROOT, "kernel-pro")
+        impl = (kernel_pro.get("implementations") or {}).get("default") or {}
+        source = spec.component_dir(ROOT, "kernel-pro") / impl["source"]
+        self.assertIn(
+            "process_mt_init", source.read_text(encoding="utf-8")
+        )
 
 
 if __name__ == "__main__":

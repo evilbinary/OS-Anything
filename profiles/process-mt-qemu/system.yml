@@ -40,6 +40,7 @@ verify:
     - "[process-mt] wait pid=2 code=7"
     - "[process-mt] supervisor exit"
     - "[oa] thread sched done"
+    - "[oa] process-mt reaped=1"
 
 assembly:
   domains:

@@ -68,9 +68,9 @@ baremetal bring-up / selftest:
   + cpu + serial + pmm + mmu + exception + irq + intc + timer
 
 monolithic 纯线程调度验证:
-  kernel-pro + thread + sched-thread
+  kernel-pro + process-mt + thread + sched-thread + aspace-nommu
   + cpu + serial + pmm + mmu + context + exception + irq + cap + timer
-  (profile: thread-qemu)
+  (profile: thread-qemu; kernel-pro 初始化 process-mt，demo 直接使用 thread.v1)
 
 monolithic 多线程进程:
   kernel-pro + process-mt + thread + sched-thread + aspace-nommu/arm64
@@ -87,9 +87,9 @@ microkernel:
 
 ## 迁移路线
 
-- **第一阶段（当前）**：固定上面的分类、入口表和 profile 组合矩阵；只修正元数据与
+- **第一阶段（已完成）**：固定上面的分类、入口表和 profile 组合矩阵；只修正元数据与
   文档，不移动目录、不改已有 ABI。
-- **第二阶段**：把 `process_mt_init` 从 demo app 移入 `kernel-pro` 启动流程，让
+- **第二阶段（已完成）**：`process_mt_init` 从 demo app 移入 `kernel-pro` 启动流程，
   `process-mt` 成为 monolithic 正式子系统；之后 POSIX/syscall/libuser 只基于
   `kernel-pro + process-mt + thread + sched-thread` 扩展。
 - **第三阶段（可选）**：主线稳定后再考虑把 `process/process-mt/thread/sched/

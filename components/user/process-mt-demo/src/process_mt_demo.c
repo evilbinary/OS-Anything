@@ -6,8 +6,8 @@
  *
  * process-mt demo: creates a supervisor process and a child process through
  * process-mt.v1 (backed by thread.v1), runs a worker thread in the child
- * thread group, and waits for the group exit.  kernel-pro + sched-thread.v1
- * rotate the underlying threads on timer ticks.
+ * thread group, and waits for the group exit.  kernel-pro initializes the
+ * process/thread layer and rotates the underlying threads on timer ticks.
  */
 
 #include "kernel.h"
@@ -135,10 +135,6 @@ static void supervisor_entry(void *arg) {
 }
 
 int oa_app_start(void) {
-    if (process_mt_init() != 0) {
-        serial_puts("[process-mt] init failed\n");
-        return -1;
-    }
     void *space = aspace_create();
     process_mt_pid_t supervisor = process_mt_create_user(
         supervisor_entry, (void *)0,
