@@ -1,0 +1,37 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-21
+
+apiVersion: osa/v0
+kind: Component
+id: mono-user-loader
+role: service
+version: 0.1.0
+status: experimental
+description: "monolithic EL0 用户镜像启动器：创建独立 aspace，加载嵌入式 oa_init_elf，保护代码页，并通过 process-mt.v1 创建 EL0 主线程。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: [loader.v1, aspace.v1, process-mt.v1, serial.v1]
+
+architectures: [arm64]
+
+compatibility:
+  families: [monolithic]
+  domain: kernel
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/mono_user_loader.c
+    include:
+      - ../../runtime/loader-elf/include
+      - ../../kernel/aspace-arm64/include
+      - ../../kernel/process-mt/include
+      - ../../drivers/uart-pl011/include
+    description: 加载 oa_init_elf 并创建 EL0 用户进程

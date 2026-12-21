@@ -22,7 +22,7 @@ requires: []
 architectures: [arm64, arm]
 
 compatibility:
-  families: [baremetal, microkernel]
+  families: [baremetal, monolithic, microkernel]
   domain: kernel
   isa: [armv7a, armv8a]
 

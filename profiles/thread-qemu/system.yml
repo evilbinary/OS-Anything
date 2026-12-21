@@ -60,6 +60,7 @@ assembly:
     process-mt: { component: process-mt@0.1.0, domain: kernel }
     syscall-mono: { component: syscall-mono@0.1.0, domain: kernel }
     futex: { component: futex@0.1.0, domain: kernel }
+    usercopy: { component: usercopy@0.1.0, domain: kernel }
     sched-thread: { component: sched-thread@0.1.0, domain: kernel }
     cap: { component: cap@0.1.0, domain: kernel }
     irq: { component: irq@0.1.0, domain: kernel }

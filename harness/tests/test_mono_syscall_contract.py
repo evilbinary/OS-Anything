@@ -47,6 +47,7 @@ class MonoSyscallContractTest(unittest.TestCase):
         self.assertIn("process-mt.v1", requires)
         self.assertIn("thread.v1", requires)
         self.assertIn("futex.v1", requires)
+        self.assertIn("usercopy.v1", requires)
         families = spec.normalize_compatibility(doc)["families"]
         self.assertIn("monolithic", families)
         self.assertNotIn("baremetal", families)
@@ -66,6 +67,9 @@ class MonoSyscallContractTest(unittest.TestCase):
             "futex_wake",
             "futex_remove_tid",
             "futex_remove_pid",
+            "user_range_ok",
+            "copy_from_user",
+            "thread_info",
         ):
             self.assertIn(symbol, text)
         result = interface_verifier.verify_interface(ROOT, "mono.syscall.v1")
@@ -95,7 +99,61 @@ class MonoSyscallContractTest(unittest.TestCase):
         self.assertEqual(instances["syscall-mono"]["component"],
                          "syscall-mono@0.1.0")
         self.assertEqual(instances["futex"]["component"], "futex@0.1.0")
+        self.assertEqual(instances["usercopy"]["component"],
+                         "usercopy@0.1.0")
         self.assertNotIn("syscall-posix", instances)
+
+    def test_mono_user_profile_runs_el0_image(self) -> None:
+        result = compose.compose(
+            ROOT, ROOT / "profiles" / "mono-user-qemu" / "system.yml",
+            persist=False,
+        )
+        self.assertTrue(result["ok"], result.get("error"))
+        plan = result["data"]["plan"]
+        self.assertEqual(plan["family"].split("@", 1)[0], "monolithic")
+        self.assertEqual(plan["platform"]["id"], "raspi3-qemu")
+        self.assertEqual(plan["toolchain"].split("@", 1)[0],
+                         "aarch64-none-elf")
+        instances = plan["assembly"]["instances"]
+        self.assertEqual(instances["kernel"]["component"], "kernel-pro@0.1.0")
+        self.assertEqual(instances["aspace"]["component"],
+                         "aspace-arm64@0.1.0")
+        self.assertEqual(instances["loader"]["component"],
+                         "loader-elf@0.1.0")
+        self.assertEqual(instances["user-loader"]["component"],
+                         "mono-user-loader@0.1.0")
+        self.assertEqual(instances["init"]["component"],
+                         "mono-user-demo@0.1.0")
+        self.assertEqual(instances["init"]["domain"], "init")
+        self.assertEqual(instances["init"]["config"].get("embed"), True)
+        self.assertEqual(instances["usercopy"]["component"],
+                         "usercopy@0.1.0")
+        self.assertNotIn("syscall-posix", instances)
+
+        loader = spec.load_component(ROOT, "mono-user-loader")
+        loader_impl = (loader.get("implementations") or {}).get("default") or {}
+        loader_src = (spec.component_dir(ROOT, "mono-user-loader") /
+                      loader_impl["source"]).read_text(encoding="utf-8")
+        for symbol in (
+            "aspace_create",
+            "loader_load",
+            "aspace_protect_code",
+            "process_mt_create_user",
+        ):
+            self.assertIn(symbol, loader_src)
+
+        demo = spec.load_component(ROOT, "mono-user-demo")
+        demo_impl = (demo.get("implementations") or {}).get("default") or {}
+        demo_src = (spec.component_dir(ROOT, "mono-user-demo") /
+                    demo_impl["source"]).read_text(encoding="utf-8")
+        self.assertIn("libuser.h", demo_src)
+        self.assertIn("OA_MONO_SYS_CLONE", demo_src)
+        self.assertIn("OA_MONO_SYS_FUTEX", demo_src)
+
+        usercopy = spec.load_component(ROOT, "usercopy")
+        families = spec.normalize_compatibility(usercopy)["families"]
+        self.assertIn("monolithic", families)
+        self.assertIn("arm64", usercopy.get("architectures") or [])
 
     def test_mono_posix_placeholder_reserved(self) -> None:
         iface = spec.load_interface(ROOT, "mono.posix.v1")

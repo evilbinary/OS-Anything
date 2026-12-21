@@ -43,15 +43,15 @@
 #define OA_USER_MAX (OA_USER_MMAP_BASE + OA_USER_MMAP_SIZE)
 
 /* Borrowed physical-memory window used by mk_map_phys()/mk_map_device().
- * 32-bit ARM has no address space above 4 GiB, so it uses a 32 MiB window
- * above the four user regions; AArch64 keeps the high window. */
-#if defined(__arm__) && !defined(__aarch64__)
-#define OA_USER_PHYS_BASE 0x60000000UL
-#define OA_USER_PHYS_SIZE 0x02000000UL
-#else
+ * 32-bit targets have no address space above 4 GiB, so they use a 32 MiB
+ * window above the user regions; AArch64 keeps the high window. */
+#if defined(__aarch64__)
 /* 4 GiB .. 4 GiB + 128 MiB. */
 #define OA_USER_PHYS_BASE 0x100000000UL
 #define OA_USER_PHYS_SIZE 0x8000000UL
+#else
+#define OA_USER_PHYS_BASE 0x60000000UL
+#define OA_USER_PHYS_SIZE 0x02000000UL
 #endif
 #define OA_USER_PHYS_MAX (OA_USER_PHYS_BASE + OA_USER_PHYS_SIZE)
 

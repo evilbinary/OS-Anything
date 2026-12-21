@@ -9,22 +9,22 @@ id: usercopy
 role: kernel
 version: 0.1.0
 status: experimental
-description: "用户指针安全层：地址范围校验与 copy_from_user/copy_to_user，避免内核直接解引用用户指针。"
+description: "用户指针安全层：地址范围校验与 copy_from_user/copy_to_user，避免内核直接解引用用户指针；覆盖 baremetal、monolithic EL0 与 microkernel。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
 targets: [qemu, metal]
-toolchains: [aarch64-none-elf, arm-none-eabi]
+toolchains: [aarch64-none-elf, arm-none-eabi, riscv32-esp-elf, xtensa-esp32-elf]
 
 provides: [usercopy.v1]
 requires: []
 
-architectures: [arm64, arm]
+architectures: [arm64, arm, riscv32, xtensa]
 
 compatibility:
-  families: [baremetal, microkernel]
+  families: [baremetal, monolithic, microkernel]
   domain: kernel
-  isa: [armv8a, armv7a]
+  isa: [armv8a, armv7a, rv32imc, esp32]
 
 implementations:
   default:

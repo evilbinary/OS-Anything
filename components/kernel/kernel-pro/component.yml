@@ -32,6 +32,7 @@ requires:
   - process-mt.v1
   - mono.syscall.v1
   - futex.v1
+  - aspace.v1
 
 architectures: [arm64, riscv32, xtensa]
 
@@ -48,6 +49,8 @@ implementations:
       - ../thread/include
       - ../process-mt/include
       - ../futex/include
+      - ../aspace-arm64/include
+      - ../../common/include
       - ../../core/sched-thread/include
       - ../../services/syscall-mono/include
-    description: process-mt.v1 + thread.v1 + sched-thread.v1 + mono.syscall.v1 的抢占式线程调度内核
+    description: process-mt.v1 + thread.v1 + sched-thread.v1 + mono.syscall.v1 的抢占式线程调度内核，含 EL0 用户缺页处理

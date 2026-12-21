@@ -14,6 +14,7 @@
 #include "process_mt.h"
 #include "thread.h"
 #include "futex.h"
+#include "aspace.h"
 #include "sched_thread.h"
 #include "mono_syscall.h"
 #include "serial.h"
@@ -106,6 +107,18 @@ static void *thread_reschedule(void *frame) {
 static void *thread_fault(void *frame) {
     oa_tid_t tid = thread_current();
     process_mt_pid_t pid = process_mt_current();
+    unsigned long esr = exception_esr();
+    unsigned int ec = (unsigned int)((esr >> 26) & 0x3F);
+#if defined(__aarch64__)
+    if (ec == 0x20 || ec == 0x21 || ec == 0x24 || ec == 0x25) {
+        unsigned long far = 0;
+        __asm__ volatile("mrs %0, far_el1" : "=r"(far));
+        oa_aspace_t space = aspace_current();
+        if (space && aspace_handle_fault(space, far) == 0) {
+            return frame;
+        }
+    }
+#endif
     unsigned long fault_pc = 0;
     context_frame_get(frame, OA_CONTEXT_REG_PC, &fault_pc);
     serial_puts("[oa] thread fault tid=");

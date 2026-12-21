@@ -11,7 +11,9 @@
 
 #include "mono_syscall.h"
 #include "process_mt.h"
+#include "thread.h"
 #include "futex.h"
+#include "usercopy.h"
 
 static int failures;
 
@@ -48,6 +50,12 @@ static int g_futex_wait_result;
 static int g_futex_wake_result = 1;
 
 static unsigned long g_written_len;
+static unsigned int g_thread_flags = OA_THREAD_FLAG_KERNEL;
+static int g_user_range_ok = 1;
+static int g_copy_from_result;
+static unsigned int g_user_word;
+static unsigned long g_copy_calls;
+static unsigned long g_copy_len;
 
 process_mt_pid_t process_mt_current(void) {
     return g_pid;
@@ -55,6 +63,52 @@ process_mt_pid_t process_mt_current(void) {
 
 process_mt_tid_t process_mt_thread_current(void) {
     return g_tid;
+}
+
+oa_tid_t thread_current(void) {
+    return (oa_tid_t)g_tid;
+}
+
+int thread_info(oa_tid_t tid, oa_thread_info_t *info) {
+    if (!info || tid != (oa_tid_t)g_tid) {
+        return OA_THREAD_EINVAL;
+    }
+    info->tid = tid;
+    info->tgid = (int)g_pid;
+    info->state = OA_THREAD_STATE_RUNNABLE;
+    info->cpu = 0;
+    info->exit_code = 0;
+    info->flags = g_thread_flags;
+    info->detached = 0;
+    info->tls = 0;
+    info->name[0] = 0;
+    return OA_THREAD_OK;
+}
+
+int user_range_ok(const void *ptr, unsigned long len) {
+    (void)ptr;
+    (void)len;
+    return g_user_range_ok;
+}
+
+int copy_from_user(void *dst, const void *src, unsigned long len) {
+    (void)src;
+    g_copy_calls++;
+    g_copy_len = len;
+    if (g_copy_from_result != 0) {
+        return g_copy_from_result;
+    }
+    unsigned char *out = (unsigned char *)dst;
+    if (len == sizeof(unsigned int)) {
+        for (unsigned long i = 0; i < len; i++) {
+            out[i] = (unsigned char)(g_user_word >> (i * 8));
+        }
+        return 0;
+    }
+    for (unsigned long i = 0; i < len; i++) {
+        out[i] = (unsigned char)('a' + (i % 26));
+    }
+    return 0;
 }
 
 int process_mt_thread_exit(process_mt_tid_t tid, int code) {
@@ -143,6 +197,27 @@ int main(void) {
     CHECK(mono_syscall_dispatch(OA_MONO_SYS_WRITE, 1,
                                 0, 1, 0, 0, 0) == -22);
 
+    /* User-mode write copies through usercopy instead of dereferencing. */
+    g_thread_flags = OA_THREAD_FLAG_USER;
+    g_user_range_ok = 1;
+    g_copy_from_result = 0;
+    g_copy_calls = 0;
+    g_written_len = 0;
+    CHECK(mono_syscall_dispatch(OA_MONO_SYS_WRITE, 1,
+                                0x48500000, 5, 0, 0, 0) == 5);
+    CHECK(g_written_len == 5);
+    CHECK(g_copy_calls == 1);
+    CHECK(g_copy_len == 5);
+    g_user_range_ok = 0;
+    CHECK(mono_syscall_dispatch(OA_MONO_SYS_WRITE, 1,
+                                0x48500000, 5, 0, 0, 0) == -14);
+    g_user_range_ok = 1;
+    g_copy_from_result = -14;
+    CHECK(mono_syscall_dispatch(OA_MONO_SYS_WRITE, 1,
+                                0x48500000, 5, 0, 0, 0) == -14);
+    g_copy_from_result = 0;
+    g_thread_flags = OA_THREAD_FLAG_KERNEL;
+
     CHECK(mono_syscall_dispatch(OA_MONO_SYS_TICKS, 0, 0, 0, 0, 0, 0) ==
           1234);
     CHECK(mono_syscall_dispatch(OA_MONO_SYS_GETPID, 0, 0, 0, 0, 0, 0) ==
@@ -199,6 +274,44 @@ int main(void) {
     CHECK(g_futex_count == 2);
     CHECK(mono_syscall_dispatch(OA_MONO_SYS_FUTEX, 99,
                                 0x2000, 2, 0, 0, 0) == -22);
+
+    /* User-mode futex validates range/alignment and compares via usercopy. */
+    g_thread_flags = OA_THREAD_FLAG_USER;
+    g_user_range_ok = 1;
+    g_user_word = 5;
+    g_futex_uaddr = 0;
+    g_futex_wait_result = 0;
+    CHECK(mono_syscall_dispatch(OA_MONO_SYS_FUTEX, OA_MONO_FUTEX_WAIT,
+                                0x48500000, 5, 0, 0, 0) == 0);
+    CHECK((unsigned long)g_futex_uaddr == 0x48500000UL);
+    CHECK(g_futex_value == 5u);
+    g_futex_uaddr = 0;
+    CHECK(mono_syscall_dispatch(OA_MONO_SYS_FUTEX, OA_MONO_FUTEX_WAIT,
+                                0x48500000, 6, 0, 0, 0) == -11);
+    CHECK(g_futex_uaddr == 0);
+    CHECK(mono_syscall_dispatch(OA_MONO_SYS_FUTEX, OA_MONO_FUTEX_WAIT,
+                                0x48500002, 5, 0, 0, 0) == -22);
+    g_user_range_ok = 0;
+    CHECK(mono_syscall_dispatch(OA_MONO_SYS_FUTEX, OA_MONO_FUTEX_WAIT,
+                                0x48500000, 5, 0, 0, 0) == -14);
+    CHECK(mono_syscall_dispatch(OA_MONO_SYS_FUTEX, OA_MONO_FUTEX_WAKE,
+                                0x48500000, 1, 0, 0, 0) == -14);
+    g_user_range_ok = 1;
+    g_futex_wake_result = 1;
+    CHECK(mono_syscall_dispatch(OA_MONO_SYS_FUTEX, OA_MONO_FUTEX_WAKE,
+                                0x48500000, 1, 0, 0, 0) == 1);
+
+    /* User-mode clone requires entry in code range and stack in user range. */
+    g_new_tid = 20;
+    CHECK(mono_syscall_dispatch(OA_MONO_SYS_CLONE, 0, 0x48000000, 0,
+                                0x48400000, 0, 0) == 20);
+    CHECK(mono_syscall_dispatch(OA_MONO_SYS_CLONE, 0, 0x40000000, 0,
+                                0x48400000, 0, 0) == -22);
+    g_user_range_ok = 0;
+    CHECK(mono_syscall_dispatch(OA_MONO_SYS_CLONE, 0, 0x48000000, 0,
+                                0x48400000, 0, 0) == -22);
+    g_user_range_ok = 1;
+    g_thread_flags = OA_THREAD_FLAG_KERNEL;
 
     CHECK(mono_syscall_dispatch(125, 1, 2, 3, 4, 5, 6) == -38);
     CHECK(mono_syscall_dispatch(OA_MONO_SYSCALL_MAX, 0, 0, 0, 0, 0, 0) ==

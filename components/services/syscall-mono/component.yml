@@ -17,7 +17,7 @@ targets: [qemu, metal]
 toolchains: [native, mainstream, aarch64-none-elf, riscv32-esp-elf, xtensa-esp32-elf]
 
 provides: [mono.syscall.v1]
-requires: [process-mt.v1, thread.v1, futex.v1, timer.v1, serial.v1, cpu.v1]
+requires: [process-mt.v1, thread.v1, futex.v1, usercopy.v1, timer.v1, serial.v1, cpu.v1]
 
 tests:
   - id: syscall-mono-unit
@@ -29,6 +29,8 @@ tests:
       - ../../kernel/process-mt/include
       - ../../kernel/thread/include
       - ../../kernel/futex/include
+      - ../../kernel/usercopy/include
+      - ../../common/include
       - ../../kernel/timer/include
       - ../../drivers/uart-pl011/include
     timeout: 30
@@ -48,4 +50,6 @@ implementations:
       - ../../kernel/process-mt/include
       - ../../kernel/thread/include
       - ../../kernel/futex/include
-    description: monolithic core syscall 表与内置 handler
+      - ../../kernel/usercopy/include
+      - ../../common/include
+    description: monolithic core syscall 表与内置 handler（EL0 用户指针经 usercopy 校验/拷贝）

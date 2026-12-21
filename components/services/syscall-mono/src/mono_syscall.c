@@ -12,10 +12,14 @@
 #include "process_mt.h"
 #include "thread.h"
 #include "futex.h"
+#include "usercopy.h"
+#include "user_layout.h"
 #include "timer.h"
 #include "serial.h"
 
 #define OA_MONO_ENOSYS (-38)
+#define OA_MONO_EAGAIN (-11)
+#define OA_MONO_EFAULT (-14)
 #define OA_MONO_EINVAL (-22)
 
 static mono_syscall_fn g_table[OA_MONO_SYSCALL_MAX];
@@ -47,6 +51,28 @@ static process_mt_entry_t mono_syscall_entry(long value) {
     return u.ptr;
 }
 
+static int mono_syscall_from_user(void) {
+    oa_thread_info_t info;
+    oa_tid_t tid = thread_current();
+    if (tid <= 0 || thread_info(tid, &info) != OA_THREAD_OK) {
+        return 0;
+    }
+    return (info.flags & OA_THREAD_FLAG_USER) != 0;
+}
+
+static int mono_syscall_user_code_ok(unsigned long va) {
+    return (va >= OA_USER_CODE_BASE &&
+            va < OA_USER_CODE_BASE + OA_USER_REGION_SIZE) ||
+           (va >= OA_USER_EXT_CODE_BASE && va < OA_USER_EXT_CODE_MAX);
+}
+
+static int mono_syscall_user_stack_ok(unsigned long top) {
+    if (top < 16UL) {
+        return 0;
+    }
+    return user_range_ok((const void *)(top - 16UL), 16UL);
+}
+
 static long mono_sys_write(long fd, long buf, long len,
                            long a3, long a4, long a5) {
     (void)a3;
@@ -55,7 +81,27 @@ static long mono_sys_write(long fd, long buf, long len,
     if ((fd != 1 && fd != 2) || !buf || len < 0 || len > 4096) {
         return OA_MONO_EINVAL;
     }
-    serial_write(mono_syscall_ptr(buf), (unsigned long)len);
+    if (!mono_syscall_from_user()) {
+        serial_write(mono_syscall_ptr(buf), (unsigned long)len);
+        return len;
+    }
+    const unsigned char *src = (const unsigned char *)(unsigned long)buf;
+    if (!user_range_ok(src, (unsigned long)len)) {
+        return OA_MONO_EFAULT;
+    }
+    unsigned char kbuf[128];
+    long done = 0;
+    while (done < len) {
+        unsigned long chunk = (unsigned long)(len - done);
+        if (chunk > sizeof(kbuf)) {
+            chunk = sizeof(kbuf);
+        }
+        if (copy_from_user(kbuf, src + done, chunk) != 0) {
+            return OA_MONO_EFAULT;
+        }
+        serial_write((const char *)kbuf, chunk);
+        done += (long)chunk;
+    }
     return len;
 }
 
@@ -148,6 +194,11 @@ static long mono_sys_clone(long flags, long entry, long arg,
     if (pid <= 0 || !entry || !stack_top) {
         return OA_MONO_EINVAL;
     }
+    if (mono_syscall_from_user() &&
+        (!mono_syscall_user_code_ok((unsigned long)entry) ||
+         !mono_syscall_user_stack_ok((unsigned long)stack_top))) {
+        return OA_MONO_EINVAL;
+    }
     process_mt_tid_t tid = process_mt_thread_create_user(
         pid, mono_syscall_entry(entry), mono_syscall_uptr(arg),
         mono_syscall_uptr(stack_top), (unsigned int)flags);
@@ -156,6 +207,7 @@ static long mono_sys_clone(long flags, long entry, long arg,
     }
     if (tls != 0 &&
         process_mt_thread_set_tls(tid, (unsigned long)tls) != 0) {
+        (void)process_mt_thread_exit(tid, OA_MONO_EINVAL);
         return OA_MONO_EINVAL;
     }
     return (long)tid;
@@ -166,12 +218,36 @@ static long mono_sys_futex(long op, long uaddr, long value,
     (void)a3;
     (void)a4;
     (void)a5;
+    void *ptr = mono_syscall_uptr(uaddr);
+    int from_user = mono_syscall_from_user();
     if (op == OA_MONO_FUTEX_WAIT) {
-        return (long)futex_wait(mono_syscall_uptr(uaddr),
-                                (unsigned int)value);
+        if (from_user) {
+            if (!ptr || (((unsigned long)ptr) & 3UL) != 0) {
+                return OA_MONO_EINVAL;
+            }
+            if (!user_range_ok(ptr, sizeof(unsigned int))) {
+                return OA_MONO_EFAULT;
+            }
+            unsigned int word = 0;
+            if (copy_from_user(&word, ptr, sizeof(word)) != 0) {
+                return OA_MONO_EFAULT;
+            }
+            if (word != (unsigned int)value) {
+                return OA_MONO_EAGAIN;
+            }
+        }
+        return (long)futex_wait(ptr, (unsigned int)value);
     }
     if (op == OA_MONO_FUTEX_WAKE) {
-        return (long)futex_wake(mono_syscall_uptr(uaddr), (int)value);
+        if (from_user) {
+            if (!ptr || (((unsigned long)ptr) & 3UL) != 0) {
+                return OA_MONO_EINVAL;
+            }
+            if (!user_range_ok(ptr, sizeof(unsigned int))) {
+                return OA_MONO_EFAULT;
+            }
+        }
+        return (long)futex_wake(ptr, (int)value);
     }
     return OA_MONO_EINVAL;
 }

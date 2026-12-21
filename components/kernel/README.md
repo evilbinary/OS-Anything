@@ -30,7 +30,7 @@
 | `sched` (`components/core/sched`) | `sched.v1` | 旧 PID 级调度策略（教学 FIFO/RR + per-CPU PID 轮转），供 baremetal/microkernel 使用 |
 | `sched-thread` (`components/core/sched-thread`) | `sched-thread.v1` | TID 级 per-CPU 轮转策略，供 `kernel-pro` 使用 |
 | `futex` | `futex.v1` | futex 等待队列：比较后阻塞、定向唤醒、TID/PID 清理 |
-| `syscall-mono` (`components/services/syscall-mono`) | `mono.syscall.v1` | monolithic 核心 syscall 分发表：write/ticks/getpid/gettid/exit/exit_group/TLS/clone/futex |
+| `syscall-mono` (`components/services/syscall-mono`) | `mono.syscall.v1` | monolithic 核心 syscall 分发表：write/ticks/getpid/gettid/exit/exit_group/TLS/clone/futex；EL0 用户指针经 `usercopy.v1` 校验/拷贝 |
 | `syscall-mono-posix` (`components/services/syscall-mono-posix`) | `mono.posix.v1` | **planned 占位**：后续在 syscall-mono 上实现 POSIX personality |
 
 边界约定：
@@ -76,12 +76,18 @@ monolithic 纯线程调度验证:
   (profile: thread-qemu, ESP32-C3/RISC-V32; kernel-pro 初始化 process-mt/futex/syscall-mono，demo 直接使用 thread.v1)
 
 monolithic 多线程进程:
-  kernel-pro + process-mt + syscall-mono + futex + thread + sched-thread + aspace-arm64
+  kernel-pro + process-mt + syscall-mono + futex + usercopy + thread + sched-thread + aspace-arm64
   + cpu + serial + pmm + mmu + context + exception + irq + cap + timer
   (profile: process-mt-qemu, Raspberry Pi 3B/ARMv8-A EL1 内核线程 + SVC syscall + clone/futex)
 
+monolithic EL0 用户程序:
+  kernel-pro + process-mt + syscall-mono + futex + usercopy + thread + sched-thread
+  + aspace-arm64 + loader-elf + mono-user-loader（内核域启动粘合）+ mono-user-demo（嵌入式 EL0 ELF）
+  + cpu + serial + pmm + mmu + context + exception + irq + cap + timer
+  (profile: mono-user-qemu, Raspberry Pi 3B/ARMv8-A；独立 TTBR0 页表、按需分页、W^X 代码页，EL0 经 SVC 调用 write/getpid/gettid/TLS/clone/futex/exit)
+
 monolithic POSIX/用户态（规划）:
-  kernel-pro + process-mt + syscall-mono + futex + thread + sched-thread
+  kernel-pro + process-mt + syscall-mono + futex + usercopy + thread + sched-thread
   + syscall-mono-posix（占位） + loader + fs/vfs ...
 
 microkernel:
