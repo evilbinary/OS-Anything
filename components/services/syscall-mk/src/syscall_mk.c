@@ -41,10 +41,10 @@ void mk_syscall_set_irq(unsigned int role, unsigned int irq) {
     }
 }
 
-#define MK_SHM_MAX 8
-/* Window surfaces are shared through one shm object; 768 pages = 3 MiB is
- * enough for a full-screen 1024x768x4 xclient surface (maximized window). */
-#define MK_SHM_MAX_PAGES 768
+#define MK_SHM_MAX 16
+/* Window surfaces are shared through one shm object; 4096 pages = 16 MiB
+ * covers a full-screen 2048x1536x4 HiDPI xclient surface (12 MiB). */
+#define MK_SHM_MAX_PAGES 4096
 #define MK_SHM_PAGE 4096
 #define MK_SHM_MAPS 32
 #define MK_SHM_RIGHTS (MK_SHM_READ | MK_SHM_WRITE)

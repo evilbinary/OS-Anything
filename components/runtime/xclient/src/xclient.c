@@ -20,10 +20,41 @@ typedef struct {
     unsigned char *fb;
     unsigned int width;
     unsigned int height;
+    unsigned int buf_w;
+    unsigned int buf_h;
+    unsigned int stride;
+    unsigned int buffer_scale_x1000;
 } xclient_local_window_t;
 
 static xclient_local_window_t g_windows[XCLIENT_MAX_CLIENT_WINDOWS];
 static int g_endpoint_ready;
+
+static unsigned int scale_dim(unsigned int logical, unsigned int scale_x1000) {
+    return (unsigned int)(((unsigned long long)logical *
+                           (unsigned long long)scale_x1000 + 999ULL) /
+                          1000ULL);
+}
+
+static int buffer_fits(unsigned int width, unsigned int height,
+                       unsigned int scale_x1000) {
+    if (width == 0 || height == 0 || scale_x1000 < 500U ||
+        scale_x1000 > XCLIENT_MAX_BUFFER_SCALE) {
+        return 0;
+    }
+    unsigned long long bw = scale_dim(width, scale_x1000);
+    unsigned long long bh = scale_dim(height, scale_x1000);
+    unsigned long long bytes = bw * bh * 4ULL;
+    return bytes > 0 && bytes <= (unsigned long long)XCLIENT_MAX_WINDOW_BYTES;
+}
+
+static void window_set_logical_size(xclient_local_window_t *w,
+                                    unsigned int width, unsigned int height) {
+    w->width = width;
+    w->height = height;
+    w->buf_w = scale_dim(width, w->buffer_scale_x1000);
+    w->buf_h = scale_dim(height, w->buffer_scale_x1000);
+    w->stride = w->buf_w * 4U;
+}
 
 static const char *pack_title(const char *title, unsigned long *w0,
                               unsigned long *w1) {
@@ -103,17 +134,44 @@ static long xclient_call(mk_msg_t *msg) {
     return rc;
 }
 
-xclient_window_t xclient_window_create(int x, int y, unsigned int width,
-                                       unsigned int height, const char *title) {
-    if (width == 0 || height == 0) {
+int xclient_display_info(xclient_display_info_t *out) {
+    if (!out) {
+        return -22;
+    }
+    mk_msg_t msg;
+    memset(&msg, 0, sizeof(msg));
+    msg.label = XCLIENT_OP_DISPLAY_INFO;
+    long rc = xclient_call(&msg);
+    if (rc < 0) {
+        return (int)rc;
+    }
+    if (msg.code < 0) {
+        return (int)msg.code;
+    }
+    memset(out, 0, sizeof(*out));
+    out->logical_w = (unsigned int)msg.words[0];
+    out->logical_h = (unsigned int)msg.words[1];
+    out->phys_w = (unsigned int)msg.words[2];
+    out->phys_h = (unsigned int)msg.words[3];
+    out->scale_x1000 = (unsigned int)msg.words[4];
+    if (out->scale_x1000 == 0) {
+        out->scale_x1000 = XCLIENT_SCALE_ONE;
+    }
+    return 0;
+}
+
+xclient_window_t xclient_window_create_hidpi(int x, int y, unsigned int width,
+                                             unsigned int height,
+                                             unsigned int buffer_scale_x1000,
+                                             const char *title) {
+    if (buffer_scale_x1000 == 0) {
+        buffer_scale_x1000 = XCLIENT_SCALE_ONE;
+    }
+    if (!buffer_fits(width, height, buffer_scale_x1000)) {
         return 0;
     }
-    unsigned long bytes = (unsigned long)width * (unsigned long)height * 4UL;
-    if (bytes == 0 || bytes > XCLIENT_MAX_WINDOW_BYTES) {
-        return 0;
-    }
-    /* The window surface always reserves the maximum screen-sized surface;
-     * resize/maximize only changes the logical width/height and stride. */
+    /* The window surface always reserves the maximum surface; resize/maximize
+     * only changes the logical width/height and derived buffer stride. */
     unsigned long map_size = XCLIENT_MAX_WINDOW_BYTES;
     if (ensure_endpoint() != 0) {
         return 0;
@@ -156,6 +214,7 @@ xclient_window_t xclient_window_create(int x, int y, unsigned int width,
     pack_title(title, &tw0, &tw1);
     msg.words[4] = tw0;
     msg.words[5] = tw1;
+    msg.words[6] = buffer_scale_x1000;
     msg.cap = (unsigned int)token;
     long rc = xclient_call(&msg);
     if (rc < 0 || msg.code < 0 || msg.words[0] == 0) {
@@ -171,9 +230,15 @@ xclient_window_t xclient_window_create(int x, int y, unsigned int width,
     w->shm_va = va;
     w->shm_size = map_size;
     w->fb = fb;
-    w->width = width;
-    w->height = height;
+    w->buffer_scale_x1000 = buffer_scale_x1000;
+    window_set_logical_size(w, width, height);
     return w->id;
+}
+
+xclient_window_t xclient_window_create(int x, int y, unsigned int width,
+                                       unsigned int height, const char *title) {
+    return xclient_window_create_hidpi(x, y, width, height, XCLIENT_SCALE_ONE,
+                                       title);
 }
 
 int xclient_window_destroy(xclient_window_t win) {
@@ -214,6 +279,26 @@ unsigned int xclient_window_height(xclient_window_t win) {
     return w ? w->height : 0;
 }
 
+unsigned int xclient_window_buffer_width(xclient_window_t win) {
+    xclient_local_window_t *w = find_window(win);
+    return w ? w->buf_w : 0;
+}
+
+unsigned int xclient_window_buffer_height(xclient_window_t win) {
+    xclient_local_window_t *w = find_window(win);
+    return w ? w->buf_h : 0;
+}
+
+unsigned int xclient_window_stride(xclient_window_t win) {
+    xclient_local_window_t *w = find_window(win);
+    return w ? w->stride : 0;
+}
+
+unsigned int xclient_window_buffer_scale(xclient_window_t win) {
+    xclient_local_window_t *w = find_window(win);
+    return w ? w->buffer_scale_x1000 : 0;
+}
+
 int xclient_window_present(xclient_window_t win) {
     xclient_local_window_t *w = find_window(win);
     if (!w) {
@@ -223,10 +308,14 @@ int xclient_window_present(xclient_window_t win) {
     memset(&msg, 0, sizeof(msg));
     msg.label = XCLIENT_OP_PRESENT;
     msg.words[0] = win;
-    /* Tell xserver the dimensions/stride currently rendered in the shared
-     * surface; it scales the previous surface until we redraw after RESIZE. */
+    /* Logical geometry plus the physical buffer shape currently rendered in
+     * the shared surface; xserver scales the previous buffer until redraw. */
     msg.words[1] = w->width;
     msg.words[2] = w->height;
+    msg.words[3] = w->buf_w;
+    msg.words[4] = w->buf_h;
+    msg.words[5] = w->stride;
+    msg.words[6] = w->buffer_scale_x1000;
     long rc = xclient_call(&msg);
     return rc < 0 ? (int)rc : (int)msg.code;
 }
@@ -288,9 +377,8 @@ static int xclient_window_op(xclient_window_t win, unsigned long op) {
 
 int xclient_window_resize(xclient_window_t win, unsigned int width,
                           unsigned int height) {
-    if (!find_window(win) || width == 0 || height == 0 ||
-        (unsigned long)width * (unsigned long)height * 4UL >
-            XCLIENT_MAX_WINDOW_BYTES) {
+    xclient_local_window_t *w = find_window(win);
+    if (!w || !buffer_fits(width, height, w->buffer_scale_x1000)) {
         return -22;
     }
     mk_msg_t msg;
@@ -369,11 +457,9 @@ int xclient_poll_event(xclient_window_t win, xclient_event_t *event) {
         if ((event->type == XCLIENT_EVENT_RESIZE ||
              event->type == XCLIENT_EVENT_MAXIMIZE ||
              event->type == XCLIENT_EVENT_RESTORE) &&
-            event->width > 0 && event->height > 0 &&
-            (unsigned long)event->width * (unsigned long)event->height * 4UL <=
-                XCLIENT_MAX_WINDOW_BYTES) {
-            lw->width = event->width;
-            lw->height = event->height;
+            buffer_fits(event->width, event->height,
+                        lw->buffer_scale_x1000)) {
+            window_set_logical_size(lw, event->width, event->height);
         }
     } else {
         event->keycode = (unsigned int)msg.words[1];
@@ -381,5 +467,6 @@ int xclient_poll_event(xclient_window_t win, xclient_event_t *event) {
         event->mods = (unsigned int)msg.words[3];
         event->ch = (unsigned int)msg.words[4];
     }
+    event->scale = lw->buffer_scale_x1000;
     return 1;
 }

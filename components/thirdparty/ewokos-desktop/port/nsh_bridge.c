@@ -54,6 +54,29 @@ static inline int32_t nsh_clamp(int32_t v, int32_t lo, int32_t hi) {
     return v < lo ? lo : (v > hi ? hi : v);
 }
 
+/* Output/UI scale in thousandths (1000 = 1x, 2000 = 2x). */
+static uint32_t g_output_scale_x1000 = 1000;
+
+static int32_t nsh_scale_coord(int32_t value) {
+    long long n = (long long)value * (long long)g_output_scale_x1000;
+    if (n >= 0) return (int32_t)((n + 999) / 1000);
+    return (int32_t)(-(((-n) + 999) / 1000));
+}
+
+static int32_t nsh_scale_span(int32_t start, int32_t len) {
+    if (len <= 0) return len;
+    int32_t a = nsh_scale_coord(start);
+    int32_t b = nsh_scale_coord(start + len);
+    return b > a ? b - a : 1;
+}
+
+static uint32_t nsh_buf_dim(uint32_t logical, uint32_t scale_x1000) {
+    if (scale_x1000 < 500u) scale_x1000 = 1000u;
+    return (uint32_t)(((unsigned long long)logical *
+                       (unsigned long long)scale_x1000 + 999ULL) /
+                      1000ULL);
+}
+
 static void nsh_copy_str(char *dst, size_t cap, const char *src) {
     if (!dst || cap == 0) return;
     size_t n = 0;
@@ -83,6 +106,8 @@ typedef struct {
     uint32_t height;
     uint32_t stride;
     uint32_t *pixels;
+    uint32_t buffer_width;
+    uint32_t buffer_height;
 } nsh_surface_info_t;
 
 typedef struct {
@@ -175,7 +200,7 @@ typedef struct {
 } nsh_vfs_entry_t;
 
 _Static_assert(sizeof(nsh_desk_event_t) == 108, "event ABI");
-_Static_assert(sizeof(nsh_surface_info_t) == 32, "surface ABI");
+_Static_assert(sizeof(nsh_surface_info_t) == 40, "surface ABI");
 _Static_assert(sizeof(nsh_win_conf_t) == 36, "win conf ABI");
 _Static_assert(sizeof(nsh_win_info_t) == 40, "win info ABI");
 
@@ -309,6 +334,7 @@ struct nsh_surface {
     nsh_conn_t *conn;
     int32_t id;
     uint32_t w, h, stride, flags;
+    uint32_t buf_w, buf_h;
     uint32_t *pixels;
     int32_t bound_win_id;
     bool pending_frame;
@@ -347,6 +373,8 @@ struct nsh_conn {
     xclient_window_t xwin;
     int xwin_ready;
     uint32_t width, height;
+    uint32_t buf_w, buf_h, stride;
+    uint32_t scale_x1000;
     uint32_t *fb;
     nsh_surface_t surfaces[NSH_MAX_SURFACES];
     nsh_win_t wins[NSH_MAX_WINDOWS];
@@ -653,7 +681,11 @@ static void set_clip(int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
     g_clip_y0 = y0;
     g_clip_x1 = x1;
     g_clip_y1 = y1;
-    dui_draw_set_clip(x0, y0, x1 - x0, y1 - y0);
+    int32_t px0 = nsh_scale_coord(x0);
+    int32_t py0 = nsh_scale_coord(y0);
+    int32_t px1 = nsh_scale_coord(x1);
+    int32_t py1 = nsh_scale_coord(y1);
+    dui_draw_set_clip(px0, py0, px1 - px0, py1 - py0);
 }
 
 static bool clip_touches(int32_t x, int32_t y, int32_t w, int32_t h) {
@@ -667,19 +699,42 @@ static void fill_clipped(int32_t x, int32_t y, int32_t w, int32_t h,
     int32_t x0 = nsh_max(x, g_clip_x0), y0 = nsh_max(y, g_clip_y0);
     int32_t x1 = nsh_min(x + w, g_clip_x1), y1 = nsh_min(y + h, g_clip_y1);
     if (x0 >= x1 || y0 >= y1) return;
+    int32_t px0 = nsh_scale_coord(x0), py0 = nsh_scale_coord(y0);
+    int32_t px1 = nsh_scale_coord(x1), py1 = nsh_scale_coord(y1);
+    if (px0 < 0) px0 = 0;
+    if (py0 < 0) py0 = 0;
+    if (px1 > (int32_t)g_comp_gfx.w) px1 = (int32_t)g_comp_gfx.w;
+    if (py1 > (int32_t)g_comp_gfx.h) py1 = (int32_t)g_comp_gfx.h;
+    if (px0 >= px1 || py0 >= py1) return;
     if ((color >> 24) == 255u) {
-        for (int32_t py = y0; py < y1; py++) {
+        for (int32_t py = py0; py < py1; py++) {
             uint32_t *row =
-                g_comp_gfx.px + (uint32_t)py * g_comp_gfx.stride_px + x0;
-            for (int32_t px = 0; px < x1 - x0; px++) row[px] = color;
+                g_comp_gfx.px + (uint32_t)py * g_comp_gfx.stride_px + px0;
+            for (int32_t px = 0; px < px1 - px0; px++) row[px] = color;
         }
     } else {
-        for (int32_t py = y0; py < y1; py++) {
+        for (int32_t py = py0; py < py1; py++) {
             uint32_t *row =
                 g_comp_gfx.px + (uint32_t)py * g_comp_gfx.stride_px;
-            for (int32_t px = x0; px < x1; px++)
+            for (int32_t px = px0; px < px1; px++)
                 row[px] = d_blend(row[px], color);
         }
+    }
+}
+
+static void comp_fill_cell(int32_t x, int32_t y, uint32_t color) {
+    if (!g_comp_gfx.px || x < g_clip_x0 || y < g_clip_y0 || x >= g_clip_x1 ||
+        y >= g_clip_y1)
+        return;
+    int32_t px0 = nsh_scale_coord(x), px1 = nsh_scale_coord(x + 1);
+    int32_t py0 = nsh_scale_coord(y), py1 = nsh_scale_coord(y + 1);
+    if (px0 < 0) px0 = 0;
+    if (py0 < 0) py0 = 0;
+    if (px1 > (int32_t)g_comp_gfx.w) px1 = (int32_t)g_comp_gfx.w;
+    if (py1 > (int32_t)g_comp_gfx.h) py1 = (int32_t)g_comp_gfx.h;
+    for (int32_t py = py0; py < py1; py++) {
+        uint32_t *row = g_comp_gfx.px + (uint32_t)py * g_comp_gfx.stride_px;
+        for (int32_t px = px0; px < px1; px++) row[px] = color;
     }
 }
 
@@ -690,13 +745,65 @@ static void blend_px(int32_t x, int32_t y, uint32_t color, uint32_t cov256) {
     uint32_t a = color >> 24;
     a = (a * cov256) >> 8;
     if (a > 255u) a = 255u;
-    uint32_t *p = &g_comp_gfx.px[(uint32_t)y * (uint32_t)g_comp_gfx.stride_px +
-                                  (uint32_t)x];
-    *p = d_blend(*p, (color & 0x00FFFFFFu) | (a << 24));
+    uint32_t src = (color & 0x00FFFFFFu) | (a << 24);
+    int32_t px0 = nsh_scale_coord(x), px1 = nsh_scale_coord(x + 1);
+    int32_t py0 = nsh_scale_coord(y), py1 = nsh_scale_coord(y + 1);
+    if (px0 < 0) px0 = 0;
+    if (py0 < 0) py0 = 0;
+    if (px1 > (int32_t)g_comp_gfx.w) px1 = (int32_t)g_comp_gfx.w;
+    if (py1 > (int32_t)g_comp_gfx.h) py1 = (int32_t)g_comp_gfx.h;
+    if (px0 >= px1 || py0 >= py1) return;
+    for (int32_t py = py0; py < py1; py++) {
+        uint32_t *row = g_comp_gfx.px + (uint32_t)py * g_comp_gfx.stride_px;
+        for (int32_t px = px0; px < px1; px++)
+            row[px] = d_blend(row[px], src);
+    }
 }
 
 static void blend_hline(int32_t x0, int32_t x1, int32_t y, uint32_t color) {
     for (int32_t x = x0; x <= x1; x++) blend_px(x, y, color, 256u);
+}
+
+static void comp_draw_shadow_outer(int32_t x, int32_t y, int32_t w,
+                                   int32_t h, int32_t r, int32_t blur,
+                                   int32_t dy, uint32_t color, int32_t sx,
+                                   int32_t sy, int32_t sw, int32_t sh) {
+    int32_t px = nsh_scale_coord(x), py = nsh_scale_coord(y);
+    int32_t pw = nsh_scale_span(x, w), ph = nsh_scale_span(y, h);
+    int32_t pr = nsh_scale_coord(r);
+    int32_t pblur = nsh_scale_coord(blur);
+    int32_t pdy = nsh_scale_coord(y + dy) - py;
+    int32_t psx = nsh_scale_coord(sx), psy = nsh_scale_coord(sy);
+    int32_t psw = nsh_scale_span(sx, sw), psh = nsh_scale_span(sy, sh);
+    dui_draw_shadow_outer(&g_comp_gfx, px, py, pw, ph, pr, pblur, pdy, color,
+                          psx, psy, psw, psh);
+}
+
+static void comp_draw_rrect_fill(int32_t x, int32_t y, int32_t w, int32_t h,
+                                 int32_t r, uint32_t color) {
+    int32_t px = nsh_scale_coord(x), py = nsh_scale_coord(y);
+    int32_t pw = nsh_scale_span(x, w), ph = nsh_scale_span(y, h);
+    int32_t pr = nsh_scale_coord(r);
+    dui_draw_rrect_fill(&g_comp_gfx, px, py, pw, ph, pr, color);
+}
+
+static void comp_draw_rrect_outline(int32_t x, int32_t y, int32_t w,
+                                    int32_t h, int32_t r, int32_t t,
+                                    uint32_t color) {
+    int32_t px = nsh_scale_coord(x), py = nsh_scale_coord(y);
+    int32_t pw = nsh_scale_span(x, w), ph = nsh_scale_span(y, h);
+    int32_t pr = nsh_scale_coord(r);
+    int32_t pt = nsh_scale_coord(t);
+    if (pt < 1) pt = 1;
+    dui_draw_rrect_outline(&g_comp_gfx, px, py, pw, ph, pr, pt, color);
+}
+
+static void comp_draw_circle_fill(int32_t cx, int32_t cy, int32_t radius,
+                                  uint32_t color) {
+    int32_t pr = nsh_scale_coord(radius);
+    if (pr < 1) pr = 1;
+    dui_draw_circle_fill(&g_comp_gfx, nsh_scale_coord(cx),
+                         nsh_scale_coord(cy), pr, color);
 }
 
 static bool pointer_in_rect(const nsh_rect_t *r) {
@@ -830,11 +937,11 @@ static void draw_traffic_lights(const nsh_win_t *w) {
             }
             if (hover) fill = brighten(fill, g_th.tl_hover_pct);
         }
-        dui_draw_circle_fill(&g_comp_gfx, cx, cy, g_th.tl_d / 2,
-                             0xFF000000u | (ring & 0xFFFFFFu));
-        dui_draw_circle_fill(&g_comp_gfx, cx, cy, g_th.tl_d / 2 - 1,
-                             0xFF000000u | (fill & 0xFFFFFFu));
-        dui_draw_circle_fill(&g_comp_gfx, cx, cy - 2, 3, g_th.tl_highlight);
+        comp_draw_circle_fill(cx, cy, g_th.tl_d / 2,
+                              0xFF000000u | (ring & 0xFFFFFFu));
+        comp_draw_circle_fill(cx, cy, g_th.tl_d / 2 - 1,
+                              0xFF000000u | (fill & 0xFFFFFFu));
+        comp_draw_circle_fill(cx, cy - 2, 3, g_th.tl_highlight);
         if (group_hover) {
             uint32_t glyph = enabled
                 ? g_th.tl_glyph
@@ -853,13 +960,20 @@ static void title_text_box(dui_font_t *f, int32_t px, int32_t x0, int32_t oy,
             cy1 = nsh_min(oy + TITLE_H - 1, g_clip_y1);
     if (cx0 >= cx1 || cy0 >= cy1) return;
     if (px < DUI_FONT_MIN_PX) px = DUI_FONT_MIN_PX;
-    dui_text_draw_box_clipped(&g_comp_gfx, f, px, x0, oy + 1, avail,
-                              TITLE_H - 2, text,
+    int32_t spx = nsh_scale_coord(px);
+    if (spx < DUI_FONT_MIN_PX) spx = DUI_FONT_MIN_PX;
+    int32_t sx0 = nsh_scale_coord(x0), sy0 = nsh_scale_coord(oy + 1);
+    int32_t sw = nsh_scale_span(x0, avail);
+    int32_t sh = nsh_scale_span(oy + 1, TITLE_H - 2);
+    int32_t scx0 = nsh_scale_coord(cx0), scy0 = nsh_scale_coord(cy0);
+    int32_t scw = nsh_scale_span(cx0, cx1 - cx0);
+    int32_t sch = nsh_scale_span(cy0, cy1 - cy0);
+    dui_text_draw_box_clipped(&g_comp_gfx, f, spx, sx0, sy0, sw, sh, text,
                               0xFF000000u |
                                   (focused ? g_th.title_fg_active
                                            : g_th.title_fg_inactive),
-                              DUI_ALIGN_CENTER, true, true, cx0, cy0,
-                              cx1 - cx0, cy1 - cy0);
+                              DUI_ALIGN_CENTER, true, true, scx0, scy0, scw,
+                              sch);
 }
 
 static void draw_title_text(const nsh_win_t *w, int32_t ox, int32_t oy,
@@ -929,8 +1043,8 @@ static void draw_window_frame(const nsh_win_t *w) {
     sh_a = sh_a * 2u;
     if (sh_a > 96u) sh_a = 96u;
     int32_t r = WIN_RADIUS;
-    dui_draw_shadow_outer(
-        &g_comp_gfx, ox, oy, ow, oh, r, g_th.shadow_blur, g_th.shadow_dy,
+    comp_draw_shadow_outer(
+        ox, oy, ow, oh, r, g_th.shadow_blur, g_th.shadow_dy,
         ((sh_a & 0xFFu) << 24) | (g_th.shadow_color & 0xFFFFFFu), ox + r,
         oy + r, ow - 2 * r, oh - 2 * r);
 
@@ -940,8 +1054,7 @@ static void draw_window_frame(const nsh_win_t *w) {
                            (int32_t)s->w >= w->w && (int32_t)s->h >= w->h);
     uint32_t body_col = g_th.title_active_bottom | 0xFF000000u;
     if (!opaque_content) {
-        dui_draw_rrect_fill(&g_comp_gfx, ox, oy, ow, oh, WIN_RADIUS,
-                            body_col);
+        comp_draw_rrect_fill(ox, oy, ow, oh, WIN_RADIUS, body_col);
     } else {
         if (WIN_BORDER > 0) {
             int32_t side_h = w->h > r ? w->h - r : 0;
@@ -961,8 +1074,7 @@ static void draw_window_frame(const nsh_win_t *w) {
             dui_rrect_inner_span(y, ox, oy, ow, oh, r, 1, &s0, &s1);
             for (int32_t x = bx0; x < bx1; x++) {
                 if (x >= s0 && x < s1) {
-                    g_comp_gfx.px[(uint32_t)y * g_comp_gfx.stride_px +
-                                  (uint32_t)x] = body_col;
+                    comp_fill_cell(x, y, body_col);
                     continue;
                 }
                 float d = d_sdf((float)x + 0.5f, (float)y + 0.5f, bfx, bfy,
@@ -1005,8 +1117,7 @@ static void draw_window_frame(const nsh_win_t *w) {
         dui_rrect_inner_span(y, ox, oy, ow, oh, WIN_RADIUS, 1, &s0, &s1);
         for (int32_t x = gx0; x < gx1; x++) {
             if (x >= s0 && x < s1) {
-                g_comp_gfx.px[(uint32_t)y * g_comp_gfx.stride_px +
-                              (uint32_t)x] = col;
+                comp_fill_cell(x, y, col);
                 continue;
             }
             float d = d_sdf((float)x + 0.5f, (float)y + 0.5f, fx, fy, fw, fh,
@@ -1033,11 +1144,11 @@ static void draw_window_border(const nsh_win_t *w) {
     int32_t ow = w->w + 2 * WIN_BORDER;
     int32_t oh = w->h + TITLE_H + WIN_BORDER;
     if (!clip_touches(ox, oy, ow, oh)) return;
-    dui_draw_rrect_outline(&g_comp_gfx, ox, oy, ow, oh, WIN_RADIUS, 1,
-                           g_th.win_border_outer);
+    comp_draw_rrect_outline(ox, oy, ow, oh, WIN_RADIUS, 1,
+                            g_th.win_border_outer);
     if (ow > 2 && oh > 2 && WIN_RADIUS > 1)
-        dui_draw_rrect_outline(&g_comp_gfx, ox + 1, oy + 1, ow - 2, oh - 2,
-                               WIN_RADIUS - 1, 1, g_th.win_border_inner);
+        comp_draw_rrect_outline(ox + 1, oy + 1, ow - 2, oh - 2,
+                                WIN_RADIUS - 1, 1, g_th.win_border_inner);
 }
 
 /* ---- blitting and compositor --------------------------------------------- */
@@ -1058,51 +1169,127 @@ static void nsh_blit_surface(const nsh_surface_t *s, int32_t dx, int32_t dy,
     }
     if (x0 >= x1 || y0 >= y1) return;
 
+    int32_t pdx = nsh_scale_coord(dx);
+    int32_t pdy = nsh_scale_coord(dy);
+    int32_t pdw = nsh_scale_span(dx, (int32_t)s->w);
+    int32_t pdh = nsh_scale_span(dy, (int32_t)s->h);
+    if (pdw <= 0 || pdh <= 0) return;
+    int32_t px0 = nsh_scale_coord(x0), px1 = nsh_scale_coord(x1);
+    int32_t py0 = nsh_scale_coord(y0), py1 = nsh_scale_coord(y1);
+    if (px0 < pdx) px0 = pdx;
+    if (py0 < pdy) py0 = pdy;
+    if (px1 > pdx + pdw) px1 = pdx + pdw;
+    if (py1 > pdy + pdh) py1 = pdy + pdh;
+    if (px0 < 0) px0 = 0;
+    if (py0 < 0) py0 = 0;
+    if (px1 > (int32_t)g_comp_gfx.w) px1 = (int32_t)g_comp_gfx.w;
+    if (py1 > (int32_t)g_comp_gfx.h) py1 = (int32_t)g_comp_gfx.h;
+    if (px0 >= px1 || py0 >= py1) return;
+
     int32_t spx = (int32_t)(s->stride / 4u);
-    for (int32_t yy = y0; yy < y1; yy++) {
-        const uint32_t *src =
-            s->pixels + (uint32_t)(yy - dy) * (uint32_t)spx +
-            (uint32_t)(x0 - dx);
-        uint32_t *dst = g_comp_gfx.px +
-                        (uint32_t)yy * (uint32_t)g_comp_gfx.stride_px + x0;
-        int32_t n = x1 - x0;
-        int32_t in0 = 0, in1 = n;
-        if (clip_rr) {
-            int32_t s0, s1;
-            dui_rrect_inner_span(yy, clip_rr->x, clip_rr->y, clip_rr->w,
-                                 clip_rr->h, rr_radius, 1, &s0, &s1);
-            in0 = nsh_max(0, s0 - x0);
-            in1 = nsh_min(n, s1 - x0);
-            if (in1 < in0) in1 = in0;
-        }
-        if (!alpha && in0 == 0 && in1 == n) {
-            for (int32_t i = 0; i < n; i++) dst[i] = src[i] | 0xFF000000u;
-            continue;
-        }
-        for (int32_t i = 0; i < n; i++) {
-            uint32_t sp = src[i];
-            uint32_t cov = 256u;
-            if (clip_rr && (i < in0 || i >= in1)) {
-                float d = d_sdf((float)(x0 + i) + 0.5f, (float)yy + 0.5f,
-                                (float)clip_rr->x, (float)clip_rr->y,
-                                (float)clip_rr->w, (float)clip_rr->h,
-                                (float)rr_radius);
-                cov = (uint32_t)(d_clamp(0.5f - d, 0.0f, 1.0f) * 256.0f +
-                                 0.5f);
-                if (cov == 0u) continue;
+    int32_t sbw = s->buf_w ? (int32_t)s->buf_w : (int32_t)s->w;
+    int32_t sbh = s->buf_h ? (int32_t)s->buf_h : (int32_t)s->h;
+    if (spx <= 0 || sbw <= 0 || sbh <= 0) return;
+
+    bool use_rr = clip_rr != NULL;
+    int32_t prx = 0, pry = 0, prw = 0, prh = 0, prr = 0;
+    if (use_rr) {
+        prx = nsh_scale_coord(clip_rr->x);
+        pry = nsh_scale_coord(clip_rr->y);
+        prw = nsh_scale_span(clip_rr->x, clip_rr->w);
+        prh = nsh_scale_span(clip_rr->y, clip_rr->h);
+        prr = nsh_scale_coord(rr_radius);
+    }
+
+    /* Fast path: same physical scale (e.g. NSH inner surfaces into the HiDPI
+     * root buffer) and no rounded-corner clipping. */
+    if (!use_rr && sbw == pdw && sbh == pdh) {
+        if (!alpha) {
+            for (int32_t py = py0; py < py1; py++) {
+                const uint32_t *src = s->pixels + (uint32_t)(py - pdy) * spx +
+                                      (uint32_t)(px0 - pdx);
+                uint32_t *dst = g_comp_gfx.px +
+                                (uint32_t)py * g_comp_gfx.stride_px + px0;
+                for (int32_t i = 0; i < px1 - px0; i++)
+                    dst[i] = src[i] | 0xFF000000u;
             }
-            if (!alpha && cov == 256u) {
-                dst[i] = sp | 0xFF000000u;
-                continue;
+        } else {
+            for (int32_t py = py0; py < py1; py++) {
+                const uint32_t *src = s->pixels + (uint32_t)(py - pdy) * spx +
+                                      (uint32_t)(px0 - pdx);
+                uint32_t *dst = g_comp_gfx.px +
+                                (uint32_t)py * g_comp_gfx.stride_px;
+                for (int32_t px = px0; px < px1; px++) {
+                    uint32_t sp = src[px - px0];
+                    uint32_t sa = sp >> 24;
+                    if (sa == 0u) continue;
+                    if (sa == 255u) {
+                        dst[px] = sp | 0xFF000000u;
+                        continue;
+                    }
+                    dst[px] =
+                        d_blend(dst[px], (sp & 0x00FFFFFFu) | (sa << 24));
+                }
+            }
+        }
+        return;
+    }
+
+    for (int32_t py = py0; py < py1; py++) {
+        int32_t sy = (int32_t)(((long long)(py - pdy) * sbh) / pdh);
+        if (sy < 0) sy = 0;
+        if (sy >= sbh) sy = sbh - 1;
+        const uint32_t *src_row = s->pixels + (uint32_t)sy * (uint32_t)spx;
+        uint32_t *dst = g_comp_gfx.px +
+                        (uint32_t)py * g_comp_gfx.stride_px;
+        long long num = (long long)(px0 - pdx) * sbw;
+        int32_t sx = (int32_t)(num / pdw);
+        long long acc = num % pdw;
+        int32_t s0 = 0, s1 = 0;
+        if (use_rr) {
+            dui_rrect_inner_span(py, prx, pry, prw, prh, prr, 1, &s0, &s1);
+        }
+        for (int32_t px = px0; px < px1; px++) {
+            if (sx < 0) sx = 0;
+            if (sx >= sbw) sx = sbw - 1;
+            uint32_t sp = src_row[sx];
+            if (use_rr && (px < s0 || px >= s1)) {
+                float d = d_sdf((float)px + 0.5f, (float)py + 0.5f,
+                                (float)prx, (float)pry, (float)prw,
+                                (float)prh, (float)prr);
+                uint32_t cov =
+                    (uint32_t)(d_clamp(0.5f - d, 0.0f, 1.0f) * 256.0f + 0.5f);
+                if (cov == 0u) goto next_px;
+                if (cov != 256u) {
+                    uint32_t sa = sp >> 24;
+                    if (sa == 0u) goto next_px;
+                    sa = (sa * cov) >> 8;
+                    if (sa == 255u) {
+                        dst[px] = sp | 0xFF000000u;
+                        goto next_px;
+                    }
+                    dst[px] = d_blend(dst[px],
+                                      (sp & 0x00FFFFFFu) | (sa << 24));
+                    goto next_px;
+                }
+            }
+            if (!alpha) {
+                dst[px] = sp | 0xFF000000u;
+                goto next_px;
             }
             uint32_t sa = sp >> 24;
-            if (sa == 0u) continue;
-            if (cov != 256u) sa = (sa * cov) >> 8;
+            if (sa == 0u) goto next_px;
             if (sa == 255u) {
-                dst[i] = sp | 0xFF000000u;
-                continue;
+                dst[px] = sp | 0xFF000000u;
+                goto next_px;
             }
-            dst[i] = d_blend(dst[i], (sp & 0x00FFFFFFu) | (sa << 24));
+            dst[px] = d_blend(dst[px], (sp & 0x00FFFFFFu) | (sa << 24));
+        next_px:
+            acc += sbw;
+            while (acc >= pdw) {
+                acc -= pdw;
+                sx++;
+            }
         }
     }
 }
@@ -1116,7 +1303,7 @@ static void nsh_compose_region(nsh_conn_t *c, int32_t x0, int32_t y0,
     y1 = nsh_clamp(y1, 0, (int32_t)c->height);
     if (x0 >= x1 || y0 >= y1) return;
 
-    gfx_init(&g_comp_gfx, c->fb, c->width, c->height, c->width * 4u);
+    gfx_init(&g_comp_gfx, c->fb, c->buf_w, c->buf_h, c->stride);
     set_clip(x0, y0, x1, y1);
     fill_clipped(x0, y0, x1 - x0, y1 - y0, 0xFF12151A);
 
@@ -2252,6 +2439,9 @@ static void nsh_handle_xclient_event(nsh_conn_t *c, const xclient_event_t *ev) {
                 (ev->width != c->width || ev->height != c->height)) {
                 c->width = ev->width;
                 c->height = ev->height;
+                c->buf_w = nsh_buf_dim(c->width, c->scale_x1000);
+                c->buf_h = nsh_buf_dim(c->height, c->scale_x1000);
+                c->stride = c->buf_w * 4u;
                 nsh_damage_all(c);
                 nsh_desk_event_t out;
                 memset(&out, 0, sizeof(out));
@@ -2342,9 +2532,24 @@ void *ewok_desk_connect(const char *dev_path) {
         free(c);
         return NULL;
     }
+    xclient_display_info_t dinfo;
+    memset(&dinfo, 0, sizeof(dinfo));
+    if (xclient_display_info(&dinfo) != 0 || dinfo.logical_w == 0 ||
+        dinfo.logical_h == 0) {
+        dinfo.logical_w = 1024;
+        dinfo.logical_h = 768;
+        dinfo.scale_x1000 = XCLIENT_SCALE_ONE;
+    }
+    if (dinfo.scale_x1000 < 500u ||
+        dinfo.scale_x1000 > XCLIENT_MAX_BUFFER_SCALE) {
+        dinfo.scale_x1000 = XCLIENT_SCALE_ONE;
+    }
+    g_output_scale_x1000 = dinfo.scale_x1000;
     xclient_window_t win = 0;
     for (int attempt = 0; attempt < 20 && win == 0; attempt++) {
-        win = xclient_window_create(0, 0, 1024, 768, "EwokOS NSH");
+        win = xclient_window_create_hidpi(
+            0, 0, dinfo.logical_w, dinfo.logical_h, dinfo.scale_x1000,
+            "EwokOS NSH");
         if (win == 0) mk_sleep(50);
     }
     if (win == 0) {
@@ -2352,8 +2557,9 @@ void *ewok_desk_connect(const char *dev_path) {
         return NULL;
     }
     c->xwin = win;
-    c->width = 1024;
-    c->height = 768;
+    c->width = dinfo.logical_w;
+    c->height = dinfo.logical_h;
+    c->scale_x1000 = dinfo.scale_x1000;
     (void)xclient_window_set_fullscreen(win, 1);
     uint32_t dw = 0, dh = 0;
     for (int i = 0; i < 32; i++) {
@@ -2373,11 +2579,21 @@ void *ewok_desk_connect(const char *dev_path) {
         dh = xclient_window_height(win);
     }
     if (dw == 0 || dh == 0) {
-        dw = 1024;
-        dh = 768;
+        dw = dinfo.logical_w;
+        dh = dinfo.logical_h;
     }
     c->width = dw;
     c->height = dh;
+    c->scale_x1000 = xclient_window_buffer_scale(win);
+    if (c->scale_x1000 < 500u) c->scale_x1000 = dinfo.scale_x1000;
+    c->buf_w = xclient_window_buffer_width(win);
+    c->buf_h = xclient_window_buffer_height(win);
+    c->stride = xclient_window_stride(win);
+    if (c->buf_w == 0 || c->buf_h == 0) {
+        c->buf_w = nsh_buf_dim(c->width, c->scale_x1000);
+        c->buf_h = nsh_buf_dim(c->height, c->scale_x1000);
+        c->stride = c->buf_w * 4u;
+    }
     c->fb = (uint32_t *)xclient_window_framebuffer(win);
     c->xwin_ready = c->fb != NULL;
     c->next_surface_id = 0;
@@ -2421,7 +2637,7 @@ int32_t ewok_desk_get_display(void *conn, uint32_t index,
     out->index = 0;
     out->width = c->width;
     out->height = c->height;
-    out->scale = 1;
+    out->scale = c->scale_x1000 ? c->scale_x1000 : g_output_scale_x1000;
     out->refresh_hz = 60;
     out->rotation = 0;
     out->shape_type = 0;
@@ -2447,7 +2663,10 @@ int32_t ewok_desk_surface_create(void *conn, uint32_t w, uint32_t h,
                                  uint32_t flags, nsh_surface_info_t *out) {
     nsh_conn_t *c = (nsh_conn_t *)conn;
     if (!c || !out || w == 0 || h == 0 || w > 8192 || h > 8192) return -22;
-    uint64_t bytes64 = (uint64_t)w * (uint64_t)h * 4u;
+    uint32_t scale = c->scale_x1000 ? c->scale_x1000 : g_output_scale_x1000;
+    uint32_t buf_w = nsh_buf_dim(w, scale);
+    uint32_t buf_h = nsh_buf_dim(h, scale);
+    uint64_t bytes64 = (uint64_t)buf_w * (uint64_t)buf_h * 4u;
     if (bytes64 == 0 || bytes64 > (uint64_t)64 * 1024 * 1024) return -12;
     int slot = -1;
     for (int i = 0; i < NSH_MAX_SURFACES; i++) {
@@ -2466,7 +2685,9 @@ int32_t ewok_desk_surface_create(void *conn, uint32_t w, uint32_t h,
     s->id = ++c->next_surface_id;
     s->w = w;
     s->h = h;
-    s->stride = w * 4u;
+    s->buf_w = buf_w;
+    s->buf_h = buf_h;
+    s->stride = buf_w * 4u;
     s->flags = flags;
     s->bound_win_id = 0;
     s->pending_frame = false;
@@ -2476,6 +2697,8 @@ int32_t ewok_desk_surface_create(void *conn, uint32_t w, uint32_t h,
     out->height = s->h;
     out->stride = s->stride;
     out->pixels = s->pixels;
+    out->buffer_width = s->buf_w;
+    out->buffer_height = s->buf_h;
     return 0;
 }
 
@@ -3107,7 +3330,11 @@ void ewok_dui_clear(uint32_t *pixels, int32_t w, int32_t h,
 }
 
 void ewok_dui_set_clip(int32_t x, int32_t y, int32_t w, int32_t h) {
-    dui_draw_set_clip(x, y, w, h);
+    int32_t sx = nsh_scale_coord(x);
+    int32_t sy = nsh_scale_coord(y);
+    int32_t sw = nsh_scale_span(x, w);
+    int32_t sh = nsh_scale_span(y, h);
+    dui_draw_set_clip(sx, sy, sw, sh);
 }
 
 void ewok_dui_clear_clip(void) { dui_draw_clear_clip(); }
@@ -3119,7 +3346,10 @@ void ewok_dui_fill_rrect(uint32_t *pixels, int32_t w, int32_t h,
     if (!pixels || w <= 0 || h <= 0 || rw <= 0 || rh <= 0) return;
     gfx_t g;
     gfx_init(&g, pixels, (uint32_t)w, (uint32_t)h, stride_bytes);
-    dui_draw_rrect_fill(&g, x, y, rw, rh, radius > 0 ? radius : 0, argb);
+    int32_t sx = nsh_scale_coord(x), sy = nsh_scale_coord(y);
+    int32_t sw = nsh_scale_span(x, rw), sh = nsh_scale_span(y, rh);
+    int32_t sr = nsh_scale_coord(radius > 0 ? radius : 0);
+    dui_draw_rrect_fill(&g, sx, sy, sw, sh, sr, argb);
 }
 
 void ewok_dui_gradient(uint32_t *pixels, int32_t w, int32_t h,
@@ -3129,8 +3359,10 @@ void ewok_dui_gradient(uint32_t *pixels, int32_t w, int32_t h,
     if (!pixels || w <= 0 || h <= 0 || rw <= 0 || rh <= 0) return;
     gfx_t g;
     gfx_init(&g, pixels, (uint32_t)w, (uint32_t)h, stride_bytes);
-    dui_draw_gradient(&g, x, y, rw, rh, radius > 0 ? radius : 0, c0, c1,
-                      horizontal ? 1 : 0);
+    int32_t sx = nsh_scale_coord(x), sy = nsh_scale_coord(y);
+    int32_t sw = nsh_scale_span(x, rw), sh = nsh_scale_span(y, rh);
+    int32_t sr = nsh_scale_coord(radius > 0 ? radius : 0);
+    dui_draw_gradient(&g, sx, sy, sw, sh, sr, c0, c1, horizontal ? 1 : 0);
 }
 
 void ewok_dui_stroke_rrect(uint32_t *pixels, int32_t w, int32_t h,
@@ -3141,8 +3373,12 @@ void ewok_dui_stroke_rrect(uint32_t *pixels, int32_t w, int32_t h,
         return;
     gfx_t g;
     gfx_init(&g, pixels, (uint32_t)w, (uint32_t)h, stride_bytes);
-    dui_draw_rrect_outline(&g, x, y, rw, rh, radius > 0 ? radius : 0,
-                           thickness, argb);
+    int32_t sx = nsh_scale_coord(x), sy = nsh_scale_coord(y);
+    int32_t sw = nsh_scale_span(x, rw), sh = nsh_scale_span(y, rh);
+    int32_t sr = nsh_scale_coord(radius > 0 ? radius : 0);
+    int32_t st = nsh_scale_coord(thickness);
+    if (st < 1) st = 1;
+    dui_draw_rrect_outline(&g, sx, sy, sw, sh, sr, st, argb);
 }
 
 void ewok_dui_shadow(uint32_t *pixels, int32_t w, int32_t h,
@@ -3153,8 +3389,13 @@ void ewok_dui_shadow(uint32_t *pixels, int32_t w, int32_t h,
         return;
     gfx_t g;
     gfx_init(&g, pixels, (uint32_t)w, (uint32_t)h, stride_bytes);
-    dui_draw_shadow(&g, x + dx, y, rw, rh, radius > 0 ? radius : 0, blur, dy,
-                    argb);
+    int32_t sx = nsh_scale_coord(x + dx), sy = nsh_scale_coord(y);
+    int32_t sw = nsh_scale_span(x + dx, rw), sh = nsh_scale_span(y, rh);
+    int32_t sr = nsh_scale_coord(radius > 0 ? radius : 0);
+    int32_t sb = nsh_scale_coord(blur);
+    if (sb < 1) sb = 1;
+    int32_t sdy = nsh_scale_coord(y + dy) - sy;
+    dui_draw_shadow(&g, sx, sy, sw, sh, sr, sb, sdy, argb);
 }
 
 void ewok_dui_draw_text(uint32_t *pixels, int32_t w, int32_t h,
@@ -3168,18 +3409,24 @@ void ewok_dui_draw_text(uint32_t *pixels, int32_t w, int32_t h,
     gfx_t g;
     gfx_init(&g, pixels, (uint32_t)w, (uint32_t)h, stride_bytes);
     dui_font_t *f = ensure_dui_font(role);
-    int32_t px = size < 8 ? 8 : size;
+    int32_t px = nsh_scale_coord(size < 8 ? 8 : size);
+    if (px < 8) px = 8;
+    int32_t sx = nsh_scale_coord(x), sy = nsh_scale_coord(y);
+    int32_t sw = nsh_scale_span(x, box_w);
+    int32_t sh = nsh_scale_span(y, box_h);
+    int32_t scx = nsh_scale_coord(cx), scy = nsh_scale_coord(cy);
+    int32_t scw = nsh_scale_span(cx, cw), sch = nsh_scale_span(cy, ch);
     dui_align_t al = align == 1   ? DUI_ALIGN_CENTER
                      : align == 2 ? DUI_ALIGN_RIGHT
                                   : DUI_ALIGN_LEFT;
     if (has_box_w) {
-        int32_t bh = has_box_h ? box_h : dui_font_height(f, px);
-        dui_text_draw_box_styled(&g, f, px, x, y, box_w, bh, text, argb,
+        int32_t bh = has_box_h ? sh : dui_font_height(f, px);
+        dui_text_draw_box_styled(&g, f, px, sx, sy, sw, bh, text, argb,
                                  bold != 0, al, vcenter != 0, has_clip != 0,
-                                 cx, cy, cw, ch);
+                                 scx, scy, scw, sch);
     } else {
-        dui_text_draw_styled(&g, f, px, x, y, text, argb, bold != 0,
-                             has_clip != 0, cx, cy, cw, ch);
+        dui_text_draw_styled(&g, f, px, sx, sy, text, argb, bold != 0,
+                             has_clip != 0, scx, scy, scw, sch);
     }
 }
 
@@ -3190,34 +3437,53 @@ void ewok_dui_blit_argb(uint32_t *pixels, int32_t w, int32_t h,
                         int32_t ch) {
     if (!pixels || !src_argb || w <= 0 || h <= 0 || sw <= 0 || sh <= 0) return;
     int32_t stride_px = (int32_t)(stride_bytes / 4u);
-    int32_t cx0 = has_clip ? (cx < 0 ? 0 : cx) : 0;
-    int32_t cy0 = has_clip ? (cy < 0 ? 0 : cy) : 0;
-    int32_t cx1 = has_clip ? (cx + cw > w ? w : cx + cw) : w;
-    int32_t cy1 = has_clip ? (cy + ch > h ? h : cy + ch) : h;
-    int32_t x0 = dx < cx0 ? (cx0 - dx) : 0;
-    int32_t y0 = dy < cy0 ? (cy0 - dy) : 0;
-    int32_t x1 = (dx + sw > cx1) ? (cx1 - dx) : sw;
-    int32_t y1 = (dy + sh > cy1) ? (cy1 - dy) : sh;
-    if (x0 >= x1 || y0 >= y1) return;
-    for (int32_t j = y0; j < y1; j++) {
-        uint32_t *drow = pixels + (uint32_t)(dy + j) * (uint32_t)stride_px;
-        const uint8_t *srow = src_argb + (size_t)j * (size_t)sw * 4u;
-        for (int32_t i = x0; i < x1; i++) {
-            const uint8_t *s = srow + (size_t)i * 4u;
+    int32_t pdx = nsh_scale_coord(dx), pdy = nsh_scale_coord(dy);
+    int32_t pdw = nsh_scale_span(dx, sw), pdh = nsh_scale_span(dy, sh);
+    if (pdw <= 0 || pdh <= 0) return;
+    int32_t pcx0 = has_clip ? nsh_scale_coord(cx) : 0;
+    int32_t pcy0 = has_clip ? nsh_scale_coord(cy) : 0;
+    int32_t pcx1 = has_clip ? nsh_scale_coord(cx + cw) : w;
+    int32_t pcy1 = has_clip ? nsh_scale_coord(cy + ch) : h;
+    if (pcx0 < 0) pcx0 = 0;
+    if (pcy0 < 0) pcy0 = 0;
+    if (pcx1 > w) pcx1 = w;
+    if (pcy1 > h) pcy1 = h;
+    int32_t px0 = nsh_max(pdx, pcx0);
+    int32_t py0 = nsh_max(pdy, pcy0);
+    int32_t px1 = nsh_min(pdx + pdw, pcx1);
+    int32_t py1 = nsh_min(pdy + pdh, pcy1);
+    if (px0 < 0) px0 = 0;
+    if (py0 < 0) py0 = 0;
+    if (px1 > w) px1 = w;
+    if (py1 > h) py1 = h;
+    if (px0 >= px1 || py0 >= py1) return;
+    for (int32_t py = py0; py < py1; py++) {
+        int32_t sy = (int32_t)(((long long)(py - pdy) * sh) / pdh);
+        if (sy < 0) sy = 0;
+        if (sy >= sh) sy = sh - 1;
+        uint32_t *drow = pixels + (uint32_t)py * (uint32_t)stride_px;
+        const uint8_t *srow = src_argb + (size_t)sy * (size_t)sw * 4u;
+        long long num = (long long)(px0 - pdx) * sw;
+        int32_t sx = (int32_t)(num / pdw);
+        long long acc = num % pdw;
+        for (int32_t px = px0; px < px1; px++) {
+            if (sx < 0) sx = 0;
+            if (sx >= sw) sx = sw - 1;
+            const uint8_t *s = srow + (size_t)sx * 4u;
             uint32_t sa = s[0];
-            if (sa == 0u) continue;
+            if (sa == 0u) goto next_blit_px;
             uint32_t sr = s[1], sg = s[2], sb = s[3];
             if (sa == 255u) {
-                drow[dx + i] = 0xFF000000u | (sr << 16) | (sg << 8) | sb;
-                continue;
+                drow[px] = 0xFF000000u | (sr << 16) | (sg << 8) | sb;
+                goto next_blit_px;
             }
-            uint32_t dst = drow[dx + i];
+            uint32_t dst = drow[px];
             uint32_t da = dst >> 24;
             uint32_t inv = 255u - sa;
             uint32_t out_a = sa + da * inv / 255u;
             if (out_a == 0u) {
-                drow[dx + i] = 0u;
-                continue;
+                drow[px] = 0u;
+                goto next_blit_px;
             }
             uint32_t dw = da * inv / 255u;
             uint32_t r = (sr * sa + ((dst >> 16) & 0xFFu) * dw) / out_a;
@@ -3227,7 +3493,13 @@ void ewok_dui_blit_argb(uint32_t *pixels, int32_t w, int32_t h,
             if (gg > 255u) gg = 255u;
             if (b > 255u) b = 255u;
             if (out_a > 255u) out_a = 255u;
-            drow[dx + i] = (out_a << 24) | (r << 16) | (gg << 8) | b;
+            drow[px] = (out_a << 24) | (r << 16) | (gg << 8) | b;
+        next_blit_px:
+            acc += sw;
+            while (acc >= pdw) {
+                acc -= pdw;
+                sx++;
+            }
         }
     }
 }

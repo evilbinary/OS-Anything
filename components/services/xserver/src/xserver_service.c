@@ -19,6 +19,7 @@
 #include "mk.h"
 #include "display.h"
 #include "libuser.h"
+#include "oa_config.h"
 #include "usb_hid.h"
 #include "xclient.h"
 #include "xfont.h"
@@ -34,8 +35,10 @@
 #define XSERVER_MIN_WINDOW_H 64
 #define XSERVER_RESIZE_CORNER 16
 #define XSERVER_WINDOW_SLOT_VA 0x48800000UL
-#define XSERVER_WINDOW_SLOT_SIZE 0x300000UL
+#define XSERVER_WINDOW_SLOT_SIZE 0x1000000UL
 #define XSERVER_EVENT_QUEUE 32
+#define XSERVER_CURSOR_SIZE 16
+#define XSERVER_CURSOR_MAX_PX 64
 
 typedef struct {
     unsigned int used;
@@ -49,6 +52,7 @@ typedef struct {
      * differs from width/height while a resize is being acknowledged. */
     unsigned int surf_w;
     unsigned int surf_h;
+    unsigned int buf_scale_x1000;
     unsigned int maximized;
     unsigned int minimized;
     unsigned int borderless;
@@ -82,20 +86,30 @@ static unsigned int g_resize_start_h;
 static unsigned int g_press_id;
 static int g_mouse_x;
 static int g_mouse_y;
+static long long g_mouse_rem_x;
+static long long g_mouse_rem_y;
 static unsigned int g_mouse_buttons;
 static int g_display_ready;
 static int g_display_dev = -1;
 static unsigned int *g_display_fb;
+/* Logical output geometry used by window management/hit testing/input. */
 static unsigned int g_display_w;
 static unsigned int g_display_h;
+/* Physical framebuffer geometry and output scale used for drawing. */
+static unsigned int g_display_fb_w;
+static unsigned int g_display_fb_h;
+/* Output scale in thousandths (1000 = 1x, 2000 = 2x). */
+static unsigned int g_display_scale = 1000;
 static unsigned int g_display_pitch;
 static unsigned int g_display_bpp;
 static int g_dirty;
 static int g_cursor_dirty;
 static int g_cursor_drawn_x;
 static int g_cursor_drawn_y;
+static int g_cursor_drawn_w;
+static int g_cursor_drawn_h;
 static int g_cursor_backing_valid;
-static unsigned int g_cursor_backing[16][16];
+static unsigned int g_cursor_backing[XSERVER_CURSOR_MAX_PX][XSERVER_CURSOR_MAX_PX];
 static int g_clip_x0;
 static int g_clip_y0;
 static int g_clip_x1;
@@ -114,6 +128,34 @@ static unsigned int g_present_count __attribute__((unused));
 
 static void log_line(const char *text) {
     oa_puts(text);
+}
+
+static unsigned int scale_dim(unsigned int logical, unsigned int scale_x1000) {
+    return (unsigned int)(((unsigned long long)logical *
+                           (unsigned long long)scale_x1000 + 999ULL) /
+                          1000ULL);
+}
+
+/* Maps a logical coordinate/size boundary to physical pixels.  Identity at
+ * scale 1000 and exact doubling at scale 2000. */
+static int scale_coord(int value) {
+    long long n = (long long)value * (long long)g_display_scale;
+    if (n >= 0) {
+        return (int)((n + 999) / 1000);
+    }
+    return (int)(-(((-n) + 999) / 1000));
+}
+
+static int window_buf_fits(unsigned int scale_x1000, unsigned int width,
+                           unsigned int height) {
+    if (width == 0 || height == 0 || scale_x1000 < 500U ||
+        scale_x1000 > XCLIENT_MAX_BUFFER_SCALE) {
+        return 0;
+    }
+    unsigned long long bw = scale_dim(width, scale_x1000);
+    unsigned long long bh = scale_dim(height, scale_x1000);
+    unsigned long long bytes = bw * bh * 4ULL;
+    return bytes > 0 && bytes <= (unsigned long long)XCLIENT_MAX_WINDOW_BYTES;
 }
 
 static void clip_full(void) {
@@ -400,13 +442,36 @@ static void window_clamp_size(const xserver_window_t *w, int nw, int nh,
             nh = min_h;
         }
     }
-    unsigned long long max_pixels =
-        (unsigned long long)(XCLIENT_MAX_WINDOW_BYTES / 4UL);
-    if ((unsigned long long)nw * (unsigned long long)nh > max_pixels) {
-        nh = (int)(max_pixels / (unsigned long long)nw);
-        if (nh < 1) {
-            nh = 1;
-            nw = (int)max_pixels;
+    if (!window_buf_fits(w->buf_scale_x1000, (unsigned int)nw,
+                         (unsigned int)nh)) {
+        unsigned int scale = w->buf_scale_x1000
+                                 ? w->buf_scale_x1000
+                                 : XCLIENT_SCALE_ONE;
+        unsigned long long max_buf_pixels =
+            (unsigned long long)(XCLIENT_MAX_WINDOW_BYTES / 4UL);
+        unsigned long long max_logical =
+            (max_buf_pixels * 1000000ULL) /
+            ((unsigned long long)scale * (unsigned long long)scale);
+        if (max_logical == 0) {
+            max_logical = 1;
+        }
+        if ((unsigned long long)nw * (unsigned long long)nh > max_logical) {
+            nh = (int)(max_logical / (unsigned long long)nw);
+            if (nh < 1) {
+                nh = 1;
+                nw = (int)max_logical;
+                if (nw < 1) {
+                    nw = 1;
+                }
+            }
+        }
+        while (nh > 1 &&
+               !window_buf_fits(scale, (unsigned int)nw, (unsigned int)nh)) {
+            nh--;
+        }
+        while (nw > 1 &&
+               !window_buf_fits(scale, (unsigned int)nw, (unsigned int)nh)) {
+            nw--;
         }
     }
     *out_w = nw;
@@ -555,8 +620,39 @@ static void window_restore(xserver_window_t *w) {
     }
 }
 
+/* Reads the logical display geometry and HiDPI scale from the profile's
+ * display0 config (compiled into oa_instance_config.c).  scale is a plain
+ * multiplier (1 = 1000, 2 = 2000); scale_x1000 overrides it when present. */
+static void load_display_profile_config(unsigned int *width,
+                                        unsigned int *height,
+                                        unsigned int *scale_x1000) {
+    int w = oa_instance_config_get_int("display0", "width", 0);
+    int h = oa_instance_config_get_int("display0", "height", 0);
+    *width = w >= 16 && w <= 4096 ? (unsigned int)w : 0U;
+    *height = h >= 16 && h <= 4096 ? (unsigned int)h : 0U;
+    int sx = oa_instance_config_get_int("display0", "scale_x1000", 0);
+    if (sx >= 500 && sx <= XCLIENT_MAX_BUFFER_SCALE) {
+        *scale_x1000 = (unsigned int)sx;
+        return;
+    }
+    int scale = oa_instance_config_get_int("display0", "scale", 0);
+    if (scale > 0 && scale * 1000 <= XCLIENT_MAX_BUFFER_SCALE) {
+        *scale_x1000 = (unsigned int)(scale * 1000);
+    } else {
+        *scale_x1000 = XCLIENT_SCALE_ONE;
+    }
+}
+
 static void display_setup(void) {
     g_display_ready = 0;
+    g_display_scale = XCLIENT_SCALE_ONE;
+    unsigned int cfg_w = 0;
+    unsigned int cfg_h = 0;
+    unsigned int cfg_scale = XCLIENT_SCALE_ONE;
+    load_display_profile_config(&cfg_w, &cfg_h, &cfg_scale);
+    if (cfg_scale == 0) {
+        cfg_scale = XCLIENT_SCALE_ONE;
+    }
     int dev = display_open(0);
     if (dev < 0) {
         log_line("[xserver] display open failed\n");
@@ -565,11 +661,74 @@ static void display_setup(void) {
     g_display_dev = dev;
     display_info_t info;
     memset(&info, 0, sizeof(info));
-    if (display_info(dev, &info) != 0) {
+    if (display_info(dev, &info) != 0 || info.width == 0 ||
+        info.height == 0) {
         log_line("[xserver] display info failed\n");
         return;
     }
-    unsigned long map_size = 720000UL;
+    unsigned int logical_w = cfg_w ? cfg_w : info.width;
+    unsigned int logical_h = cfg_h ? cfg_h : info.height;
+    if (logical_w < 16U || logical_h < 16U) {
+        logical_w = info.width;
+        logical_h = info.height;
+    }
+    unsigned int scale = cfg_scale;
+    unsigned int phys_w = scale_dim(logical_w, scale);
+    unsigned int phys_h = scale_dim(logical_h, scale);
+    if (scale < 500U || scale > XCLIENT_MAX_BUFFER_SCALE || phys_w < 16U ||
+        phys_h < 16U || phys_w > 4096U || phys_h > 4096U) {
+        scale = XCLIENT_SCALE_ONE;
+        phys_w = logical_w;
+        phys_h = logical_h;
+    }
+    int mode_ok = 1;
+    if (info.width != phys_w || info.height != phys_h || info.bpp != 32U) {
+        if (display_set_mode(dev, phys_w, phys_h, 32U) != 0) {
+            mode_ok = 0;
+        } else {
+            memset(&info, 0, sizeof(info));
+            if (display_info(dev, &info) != 0 || info.width != phys_w ||
+                info.height != phys_h || info.bpp != 32U) {
+                mode_ok = 0;
+            }
+        }
+    }
+    if (!mode_ok) {
+        char warn[160];
+        oa_snprintf(warn, sizeof(warn),
+                    "[xserver] display mode %ux%u scale=%u failed, fallback 1x\n",
+                    phys_w, phys_h, scale);
+        oa_puts(warn);
+        scale = XCLIENT_SCALE_ONE;
+        phys_w = logical_w;
+        phys_h = logical_h;
+        if (info.width != phys_w || info.height != phys_h) {
+            if (display_set_mode(dev, phys_w, phys_h, 32U) == 0) {
+                memset(&info, 0, sizeof(info));
+                (void)display_info(dev, &info);
+            }
+        }
+        memset(&info, 0, sizeof(info));
+        if (display_info(dev, &info) != 0) {
+            log_line("[xserver] display info failed\n");
+            return;
+        }
+        if (info.width != phys_w || info.height != phys_h || info.bpp != 32U) {
+            logical_w = info.width;
+            logical_h = info.height;
+            phys_w = info.width;
+            phys_h = info.height;
+            scale = XCLIENT_SCALE_ONE;
+        }
+    }
+    if (info.width != phys_w || info.height != phys_h) {
+        logical_w = info.width;
+        logical_h = info.height;
+        phys_w = info.width;
+        phys_h = info.height;
+        scale = XCLIENT_SCALE_ONE;
+    }
+    unsigned long map_size = 0;
     void *fb = display_map(dev, &map_size);
     if (!fb || info.width == 0 || info.height == 0 || info.pitch == 0 ||
         info.bpp != 32U) {
@@ -577,34 +736,57 @@ static void display_setup(void) {
         return;
     }
     g_display_fb = (unsigned int *)fb;
-    g_display_w = info.width;
-    g_display_h = info.height;
+    g_display_fb_w = info.width;
+    g_display_fb_h = info.height;
+    g_display_w = logical_w;
+    g_display_h = logical_h;
+    g_display_scale = scale;
     g_display_pitch = info.pitch;
     g_display_bpp = info.bpp;
     clip_full();
     g_display_ready = 1;
-    char line[96];
-    oa_snprintf(line, sizeof(line), "[xserver] display %dx%d bpp=%d\n",
-                (int)info.width, (int)info.height, (int)info.bpp);
+    char line[128];
+    oa_snprintf(line, sizeof(line),
+                "[xserver] display phys=%ux%u logical=%ux%u scale=%u bpp=%u\n",
+                (int)info.width, (int)info.height, (int)logical_w,
+                (int)logical_h, (int)scale, (int)info.bpp);
     oa_puts(line);
 }
 
 static void fill_rect(int x, int y, int w, int h, unsigned int color) {
-    if (!g_display_ready || !w || !h) {
+    if (!g_display_ready || w <= 0 || h <= 0) {
         return;
     }
+    int x0 = x;
+    int y0 = y;
     int x1 = x + w;
     int y1 = y + h;
-    if (x < g_clip_x0) x = g_clip_x0;
-    if (y < g_clip_y0) y = g_clip_y0;
+    if (x0 < g_clip_x0) x0 = g_clip_x0;
+    if (y0 < g_clip_y0) y0 = g_clip_y0;
     if (x1 > g_clip_x1) x1 = g_clip_x1;
     if (y1 > g_clip_y1) y1 = g_clip_y1;
-    if (x >= x1 || y >= y1) {
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > (int)g_display_w) x1 = (int)g_display_w;
+    if (y1 > (int)g_display_h) y1 = (int)g_display_h;
+    if (x0 >= x1 || y0 >= y1) {
         return;
     }
-    for (int py = y; py < y1; py++) {
-        unsigned int *row = g_display_fb + (unsigned long)py * (g_display_pitch / 4UL);
-        for (int px = x; px < x1; px++) {
+    int px0 = scale_coord(x0);
+    int py0 = scale_coord(y0);
+    int px1 = scale_coord(x1);
+    int py1 = scale_coord(y1);
+    if (px0 < 0) px0 = 0;
+    if (py0 < 0) py0 = 0;
+    if (px1 > (int)g_display_fb_w) px1 = (int)g_display_fb_w;
+    if (py1 > (int)g_display_fb_h) py1 = (int)g_display_fb_h;
+    if (px0 >= px1 || py0 >= py1) {
+        return;
+    }
+    for (int py = py0; py < py1; py++) {
+        unsigned int *row =
+            g_display_fb + (unsigned long)py * (g_display_pitch / 4UL);
+        for (int px = px0; px < px1; px++) {
             row[px] = color;
         }
     }
@@ -649,62 +831,93 @@ static void blit_window(xserver_window_t *w, int dx, int dy) {
         sw = dw;
         sh = dh;
     }
-    int x0 = 0;
-    int y0 = 0;
-    int x1 = dw;
-    int y1 = dh;
-    if (dx < g_clip_x0) {
-        x0 = g_clip_x0 - dx;
-    }
-    if (dy < g_clip_y0) {
-        y0 = g_clip_y0 - dy;
-    }
-    if (dx + x1 > g_clip_x1) {
-        x1 = g_clip_x1 - dx;
-    }
-    if (dy + y1 > g_clip_y1) {
-        y1 = g_clip_y1 - dy;
-    }
-    if (x0 < 0) x0 = 0;
-    if (y0 < 0) y0 = 0;
-    if (x0 >= x1 || y0 >= y1) {
+    int lx0 = dx;
+    int ly0 = dy;
+    int lx1 = dx + dw;
+    int ly1 = dy + dh;
+    if (lx0 < g_clip_x0) lx0 = g_clip_x0;
+    if (ly0 < g_clip_y0) ly0 = g_clip_y0;
+    if (lx1 > g_clip_x1) lx1 = g_clip_x1;
+    if (ly1 > g_clip_y1) ly1 = g_clip_y1;
+    if (lx0 >= lx1 || ly0 >= ly1) {
         return;
     }
-    for (int y = y0; y < y1; y++) {
-        int sy = (int)(((unsigned long long)y * (unsigned long long)sh) /
-                       (unsigned long long)dh);
+    int pdx0 = scale_coord(dx);
+    int pdy0 = scale_coord(dy);
+    int pdx1 = scale_coord(dx + dw);
+    int pdy1 = scale_coord(dy + dh);
+    int pdw = pdx1 - pdx0;
+    int pdh = pdy1 - pdy0;
+    if (pdw <= 0 || pdh <= 0) {
+        return;
+    }
+    int px0 = scale_coord(lx0);
+    int py0 = scale_coord(ly0);
+    int px1 = scale_coord(lx1);
+    int py1 = scale_coord(ly1);
+    if (px0 < pdx0) px0 = pdx0;
+    if (py0 < pdy0) py0 = pdy0;
+    if (px1 > pdx1) px1 = pdx1;
+    if (py1 > pdy1) py1 = pdy1;
+    if (px0 < 0) px0 = 0;
+    if (py0 < 0) py0 = 0;
+    if (px1 > (int)g_display_fb_w) px1 = (int)g_display_fb_w;
+    if (py1 > (int)g_display_fb_h) py1 = (int)g_display_fb_h;
+    if (px0 >= px1 || py0 >= py1) {
+        return;
+    }
+    const int dst_stride_px = (int)(g_display_pitch / 4UL);
+    const unsigned int *src_base = (const unsigned int *)w->fb;
+    if (sw == pdw && sh == pdh) {
+        for (int py = py0; py < py1; py++) {
+            int sy = (int)(((unsigned long long)(py - pdy0) *
+                            (unsigned long long)sh) /
+                           (unsigned long long)pdh);
+            if (sy < 0) sy = 0;
+            if (sy >= sh) sy = sh - 1;
+            const unsigned int *src =
+                src_base + (unsigned long)sy * (unsigned long)sw;
+            unsigned int *dst =
+                g_display_fb + (unsigned long)py * (unsigned long)dst_stride_px;
+            if (px0 == pdx0 && px1 == pdx1) {
+                for (int i = 0; i < pdw; i++) {
+                    dst[pdx0 + i] = src[i];
+                }
+            } else {
+                for (int px = px0; px < px1; px++) {
+                    dst[px] = src[px - pdx0];
+                }
+            }
+        }
+        return;
+    }
+    for (int py = py0; py < py1; py++) {
+        int sy = (int)(((unsigned long long)(py - pdy0) *
+                        (unsigned long long)sh) /
+                       (unsigned long long)pdh);
         if (sy < 0) sy = 0;
         if (sy >= sh) sy = sh - 1;
         const unsigned int *src =
-            (const unsigned int *)(w->fb +
-                (unsigned long)sy * (unsigned long)sw * 4UL);
+            src_base + (unsigned long)sy * (unsigned long)sw;
         unsigned int *dst =
-            g_display_fb +
-            (unsigned long)(dy + y) * (g_display_pitch / 4UL) +
-            (unsigned long)dx;
-        if (sw == dw && sh == dh) {
-            for (int x = x0; x < x1; x++) {
-                dst[x] = src[x];
-            }
-        } else {
-            unsigned long long num =
-                (unsigned long long)x0 * (unsigned long long)sw;
-            int sx = (int)(num / (unsigned long long)dw);
-            unsigned long long acc = num % (unsigned long long)dw;
-            for (int x = x0; x < x1; x++) {
-                if (sx < 0) sx = 0;
-                if (sx >= sw) sx = sw - 1;
-                dst[x] = src[sx];
-                acc += (unsigned long long)sw;
-                while (acc >= (unsigned long long)dw) {
-                    acc -= (unsigned long long)dw;
-                    sx++;
-                }
+            g_display_fb + (unsigned long)py * (unsigned long)dst_stride_px;
+        unsigned long long num =
+            (unsigned long long)(px0 - pdx0) * (unsigned long long)sw;
+        int sx = (int)(num / (unsigned long long)pdw);
+        unsigned long long acc = num % (unsigned long long)pdw;
+        for (int px = px0; px < px1; px++) {
+            if (sx < 0) sx = 0;
+            if (sx >= sw) sx = sw - 1;
+            dst[px] = src[sx];
+            acc += (unsigned long long)sw;
+            while (acc >= (unsigned long long)pdw) {
+                acc -= (unsigned long long)pdw;
+                sx++;
             }
         }
     }
 }
-static void cursor_flush_rect(int x, int y, int w, int h) {
+static void cursor_flush_phys_rect(int x, int y, int w, int h) {
     if (!g_display_ready || g_display_dev < 0) {
         return;
     }
@@ -714,8 +927,8 @@ static void cursor_flush_rect(int x, int y, int w, int h) {
     int y1 = y + h;
     if (x0 < 0) x0 = 0;
     if (y0 < 0) y0 = 0;
-    if (x1 > (int)g_display_w) x1 = (int)g_display_w;
-    if (y1 > (int)g_display_h) y1 = (int)g_display_h;
+    if (x1 > (int)g_display_fb_w) x1 = (int)g_display_fb_w;
+    if (y1 > (int)g_display_fb_h) y1 = (int)g_display_fb_h;
     if (x0 >= x1 || y0 >= y1) {
         return;
     }
@@ -726,21 +939,53 @@ static void cursor_flush_rect(int x, int y, int w, int h) {
     }
 }
 
+static void flush_logical_rect(int lx0, int ly0, int lx1, int ly1) {
+    int px0 = scale_coord(lx0);
+    int py0 = scale_coord(ly0);
+    int px1 = scale_coord(lx1);
+    int py1 = scale_coord(ly1);
+    cursor_flush_phys_rect(px0, py0, px1 - px0, py1 - py0);
+}
+
+static void cursor_box_phys(int lx, int ly, int *px, int *py, int *pw,
+                            int *ph) {
+    int x0 = scale_coord(lx);
+    int y0 = scale_coord(ly);
+    int x1 = scale_coord(lx + XSERVER_CURSOR_SIZE);
+    int y1 = scale_coord(ly + XSERVER_CURSOR_SIZE);
+    int w = x1 - x0;
+    int h = y1 - y0;
+    if (w < 1) w = 1;
+    if (h < 1) h = 1;
+    if (w > XSERVER_CURSOR_MAX_PX) w = XSERVER_CURSOR_MAX_PX;
+    if (h > XSERVER_CURSOR_MAX_PX) h = XSERVER_CURSOR_MAX_PX;
+    *px = x0;
+    *py = y0;
+    *pw = w;
+    *ph = h;
+}
+
+static void cursor_flush_logical(int lx, int ly) {
+    int px, py, pw, ph;
+    cursor_box_phys(lx, ly, &px, &py, &pw, &ph);
+    cursor_flush_phys_rect(px, py, pw, ph);
+}
+
 static void cursor_restore(void) {
     if (!g_display_ready || !g_cursor_backing_valid || !g_display_fb) {
         g_cursor_backing_valid = 0;
         return;
     }
-    for (int y = 0; y < 16; y++) {
-        int py = g_cursor_drawn_y + y;
-        if (py < 0 || py >= (int)g_display_h) {
+    for (int y = 0; y < g_cursor_drawn_h; y++) {
+        int py = scale_coord(g_cursor_drawn_y) + y;
+        if (py < 0 || py >= (int)g_display_fb_h) {
             continue;
         }
         unsigned int *row =
             g_display_fb + (unsigned long)py * (g_display_pitch / 4UL);
-        for (int x = 0; x < 16; x++) {
-            int px = g_cursor_drawn_x + x;
-            if (px < 0 || px >= (int)g_display_w) {
+        for (int x = 0; x < g_cursor_drawn_w; x++) {
+            int px = scale_coord(g_cursor_drawn_x) + x;
+            if (px < 0 || px >= (int)g_display_fb_w) {
                 continue;
             }
             row[px] = g_cursor_backing[y][x];
@@ -774,19 +1019,21 @@ static void draw_cursor(void) {
     if (!g_display_ready || !g_display_fb) {
         return;
     }
-    /* Snapshot the pixels underneath the cursor so a cursor-only update can
-     * restore the old position without recompositing the whole desktop. */
-    for (int y = 0; y < 16; y++) {
-        int py = g_mouse_y + y;
+    int px, py, pw, ph;
+    cursor_box_phys(g_mouse_x, g_mouse_y, &px, &py, &pw, &ph);
+    /* Snapshot the physical pixels underneath the cursor so a cursor-only
+     * update can restore the old position without recompositing. */
+    for (int y = 0; y < ph; y++) {
+        int sy = py + y;
         unsigned int *row = 0;
-        if (py >= 0 && py < (int)g_display_h) {
+        if (sy >= 0 && sy < (int)g_display_fb_h) {
             row = g_display_fb +
-                  (unsigned long)py * (g_display_pitch / 4UL);
+                  (unsigned long)sy * (g_display_pitch / 4UL);
         }
-        for (int x = 0; x < 16; x++) {
-            int px = g_mouse_x + x;
-            if (row && px >= 0 && px < (int)g_display_w) {
-                g_cursor_backing[y][x] = row[px];
+        for (int x = 0; x < pw; x++) {
+            int sx = px + x;
+            if (row && sx >= 0 && sx < (int)g_display_fb_w) {
+                g_cursor_backing[y][x] = row[sx];
             } else {
                 g_cursor_backing[y][x] = 0;
             }
@@ -794,9 +1041,11 @@ static void draw_cursor(void) {
     }
     g_cursor_drawn_x = g_mouse_x;
     g_cursor_drawn_y = g_mouse_y;
+    g_cursor_drawn_w = pw;
+    g_cursor_drawn_h = ph;
     g_cursor_backing_valid = 1;
-    for (int y = 0; y < 16; y++) {
-        for (int x = 0; x < 16; x++) {
+    for (int y = 0; y < XSERVER_CURSOR_SIZE; y++) {
+        for (int x = 0; x < XSERVER_CURSOR_SIZE; x++) {
             char c = cursor_arrow[y][x];
             if (c == ' ') {
                 continue;
@@ -817,9 +1066,9 @@ static void update_cursor_only(void) {
     cursor_restore();
     draw_cursor();
     if (had_old) {
-        cursor_flush_rect(old_x, old_y, 16, 16);
+        cursor_flush_logical(old_x, old_y);
     }
-    cursor_flush_rect(g_cursor_drawn_x, g_cursor_drawn_y, 16, 16);
+    cursor_flush_logical(g_cursor_drawn_x, g_cursor_drawn_y);
 }
 
 static void draw_window(xserver_window_t *w, int focused) {
@@ -884,17 +1133,19 @@ static unsigned int screen_checksum(void) {
         return 0;
     }
     unsigned int hash = 2166136261U;
-    unsigned long pixels = (unsigned long)g_display_w * g_display_h;
-    for (unsigned long i = 0; i < pixels; i++) {
-        unsigned int v = g_display_fb[
-            (unsigned long)(i / g_display_w) * (g_display_pitch / 4UL) +
-            (i % g_display_w)];
-        hash ^= v & 0xFFU;
-        hash *= 16777619U;
-        hash ^= (v >> 8) & 0xFFU;
-        hash *= 16777619U;
-        hash ^= (v >> 16) & 0xFFU;
-        hash *= 16777619U;
+    unsigned long stride_px = g_display_pitch / 4UL;
+    for (unsigned int y = 0; y < g_display_fb_h; y++) {
+        const unsigned int *row =
+            g_display_fb + (unsigned long)y * stride_px;
+        for (unsigned int x = 0; x < g_display_fb_w; x++) {
+            unsigned int v = row[x];
+            hash ^= v & 0xFFU;
+            hash *= 16777619U;
+            hash ^= (v >> 8) & 0xFFU;
+            hash *= 16777619U;
+            hash ^= (v >> 16) & 0xFFU;
+            hash *= 16777619U;
+        }
     }
     return hash;
 }
@@ -1031,7 +1282,7 @@ static void render_frame(int present, unsigned int present_id) {
     if (g_display_dev >= 0) {
         (void)mk_cache_flush((unsigned long)g_display_fb,
                              (unsigned long)g_display_pitch *
-                                 (unsigned long)g_display_h);
+                                 (unsigned long)g_display_fb_h);
         (void)display_flush(g_display_dev);
     }
     if (present) {
@@ -1078,11 +1329,11 @@ static void render_window_present(xserver_window_t *w) {
     clip_full();
     g_cursor_backing_valid = 0;
     draw_cursor();
-    cursor_flush_rect(x0, y0, x1 - x0, y1 - y0);
+    flush_logical_rect(x0, y0, x1, y1);
     if (had_old) {
-        cursor_flush_rect(old_cx, old_cy, 16, 16);
+        cursor_flush_logical(old_cx, old_cy);
     }
-    cursor_flush_rect(g_cursor_drawn_x, g_cursor_drawn_y, 16, 16);
+    cursor_flush_logical(g_cursor_drawn_x, g_cursor_drawn_y);
     log_present_checksum(w->id);
 }
 
@@ -1094,9 +1345,12 @@ static void handle_create(mk_msg_t *msg) {
     }
     unsigned int width = (unsigned int)msg->words[2];
     unsigned int height = (unsigned int)msg->words[3];
+    unsigned int scale_x1000 = (unsigned int)msg->words[6];
+    if (scale_x1000 == 0) {
+        scale_x1000 = XCLIENT_SCALE_ONE;
+    }
     if (width == 0 || height == 0 ||
-        (unsigned long)width * (unsigned long)height * 4UL >
-            XCLIENT_MAX_WINDOW_BYTES) {
+        !window_buf_fits(scale_x1000, width, height)) {
         msg->code = -22;
         return;
     }
@@ -1133,8 +1387,9 @@ static void handle_create(mk_msg_t *msg) {
     }
     w->width = width;
     w->height = height;
-    w->surf_w = width;
-    w->surf_h = height;
+    w->buf_scale_x1000 = scale_x1000;
+    w->surf_w = scale_dim(width, scale_x1000);
+    w->surf_h = scale_dim(height, scale_x1000);
     w->z = ++g_z_counter;
     w->shm_id = object;
     w->shm_va = va;
@@ -1203,6 +1458,15 @@ static void handle_message(mk_msg_t *msg) {
         case XCLIENT_OP_CREATE:
             handle_create(msg);
             break;
+        case XCLIENT_OP_DISPLAY_INFO: {
+            msg->code = 0;
+            msg->words[0] = g_display_w;
+            msg->words[1] = g_display_h;
+            msg->words[2] = g_display_fb_w;
+            msg->words[3] = g_display_fb_h;
+            msg->words[4] = g_display_scale;
+            break;
+        }
         case XCLIENT_OP_DESTROY:
             handle_destroy(msg);
             break;
@@ -1212,13 +1476,26 @@ static void handle_message(mk_msg_t *msg) {
                 msg->code = -22;
                 break;
             }
-            unsigned int sw = (unsigned int)msg->words[1];
-            unsigned int sh = (unsigned int)msg->words[2];
+            unsigned int sw = (unsigned int)msg->words[3];
+            unsigned int sh = (unsigned int)msg->words[4];
+            unsigned int stride = (unsigned int)msg->words[5];
+            unsigned int scale_x1000 = (unsigned int)msg->words[6];
+            if (sw == 0 || sh == 0) {
+                /* Compatibility with older xclient protocol: words 1/2. */
+                sw = (unsigned int)msg->words[1];
+                sh = (unsigned int)msg->words[2];
+                stride = sw * 4U;
+            }
             if (sw > 0 && sh > 0 &&
+                (stride == 0 || stride == sw * 4U) &&
                 (unsigned long)sw * (unsigned long)sh * 4UL <=
                     XCLIENT_MAX_WINDOW_BYTES) {
                 w->surf_w = sw;
                 w->surf_h = sh;
+                if (scale_x1000 >= 500U &&
+                    scale_x1000 <= XCLIENT_MAX_BUFFER_SCALE) {
+                    w->buf_scale_x1000 = scale_x1000;
+                }
             }
             if (g_dirty) {
                 render_frame(1, w->id);
@@ -1310,9 +1587,8 @@ static void handle_message(mk_msg_t *msg) {
             int full = msg->words[1] ? 1 : 0;
             if (full) {
                 if (!g_display_ready ||
-                    (unsigned long)g_display_w * (unsigned long)g_display_h *
-                            4UL >
-                        XCLIENT_MAX_WINDOW_BYTES) {
+                    !window_buf_fits(w->buf_scale_x1000, g_display_w,
+                                     g_display_h)) {
                     msg->code = -22;
                     break;
                 }
@@ -1374,6 +1650,7 @@ static void handle_message(mk_msg_t *msg) {
             msg->code = 1;
             msg->words[0] = ev.type;
             msg->words[5] = ev.window_id;
+            msg->words[6] = w->buf_scale_x1000;
             if (ev.type == XCLIENT_EVENT_MOUSE_MOVE ||
                 ev.type == XCLIENT_EVENT_MOUSE_DOWN ||
                 ev.type == XCLIENT_EVENT_MOUSE_UP ||
@@ -1416,6 +1693,23 @@ static void push_mouse_event(xserver_window_t *w, unsigned int type, int x,
     window_push_event(w, &ev);
 }
 
+static int scale_mouse_delta(int delta, long long *rem) {
+    if (g_display_scale == XCLIENT_SCALE_ONE) {
+        *rem = 0;
+        return delta;
+    }
+    long long num = *rem + (long long)delta * 1000LL;
+    long long scale = (long long)g_display_scale;
+    long long q;
+    if (num >= 0) {
+        q = num / scale;
+    } else {
+        q = -(((-num) + scale - 1) / scale);
+    }
+    *rem = num - q * scale;
+    return (int)q;
+}
+
 static void handle_input(const oa_input_event_t *ev) {
     if (!ev) {
         return;
@@ -1439,8 +1733,8 @@ static void handle_input(const oa_input_event_t *ev) {
         return;
     }
     unsigned int old_buttons = g_mouse_buttons;
-    g_mouse_x += ev->x;
-    g_mouse_y += ev->y;
+    g_mouse_x += scale_mouse_delta((int)ev->x, &g_mouse_rem_x);
+    g_mouse_y += scale_mouse_delta((int)ev->y, &g_mouse_rem_y);
     if (g_display_ready) {
         if (g_mouse_x < 0) g_mouse_x = 0;
         if (g_mouse_y < 0) g_mouse_y = 0;
@@ -1686,13 +1980,13 @@ void xserver_service_poll(void) {
         g_cursor_backing_valid = 0;
         draw_cursor();
         if (dw) {
-            cursor_flush_rect(nx0, ny0, nx1 - nx0, ny1 - ny0);
+            flush_logical_rect(nx0, ny0, nx1, ny1);
         }
-        cursor_flush_rect(ox0, oy0, ox1 - ox0, oy1 - oy0);
+        flush_logical_rect(ox0, oy0, ox1, oy1);
         if (had_old) {
-            cursor_flush_rect(old_x, old_y, 16, 16);
+            cursor_flush_logical(old_x, old_y);
         }
-        cursor_flush_rect(g_cursor_drawn_x, g_cursor_drawn_y, 16, 16);
+        cursor_flush_logical(g_cursor_drawn_x, g_cursor_drawn_y);
         g_cursor_dirty = 0;
         drag_reset();
     } else if (g_cursor_dirty) {

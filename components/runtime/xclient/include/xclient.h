@@ -15,11 +15,16 @@
 #define OA_XCLIENT_H
 
 #define XCLIENT_MAX_CLIENT_WINDOWS 2
-/* Each window surface reserves a full 1024x768x4 maximum-size buffer so the
- * window manager can resize/maximize it without reallocating shared memory. */
-#define XCLIENT_MAX_WINDOW_BYTES (3UL * 1024UL * 1024UL)
+/* Each window surface reserves a full 16 MiB maximum-size buffer so the
+ * window manager can resize/maximize a 2048x1536x4 physical HiDPI surface
+ * (12 MiB) without reallocating shared memory. */
+#define XCLIENT_MAX_WINDOW_BYTES (16UL * 1024UL * 1024UL)
 #define XCLIENT_WINDOW_SHM_VA 0x48800000UL
-#define XCLIENT_WINDOW_SHM_STRIDE 0x300000UL
+#define XCLIENT_WINDOW_SHM_STRIDE 0x1000000UL
+
+/* Display scale is expressed in thousandths: 1000 = 1x, 2000 = 2x. */
+#define XCLIENT_SCALE_ONE 1000U
+#define XCLIENT_MAX_BUFFER_SCALE 4000U
 
 /* IPC opcodes (kept in a shared header so xserver and xclient agree). */
 #define XCLIENT_OP_CREATE 1
@@ -34,6 +39,7 @@
 #define XCLIENT_OP_MAXIMIZE 10
 #define XCLIENT_OP_RESTORE 11
 #define XCLIENT_OP_FULLSCREEN 12
+#define XCLIENT_OP_DISPLAY_INFO 13
 
 /* Event types. */
 #define XCLIENT_EVENT_NONE 0U
@@ -73,18 +79,45 @@ typedef struct xclient_event {
     unsigned int height;
     unsigned int old_width;
     unsigned int old_height;
+    /* Client buffer scale in thousandths (1000 = 1x, 2000 = 2x). */
+    unsigned int scale;
 } xclient_event_t;
+
+typedef struct {
+    unsigned int logical_w;
+    unsigned int logical_h;
+    unsigned int phys_w;
+    unsigned int phys_h;
+    unsigned int scale_x1000;
+} xclient_display_info_t;
 
 int xclient_connect(void);
 void xclient_disconnect(void);
 int xclient_connected(void);
 
+/* Queries the xserver logical/physical output geometry and output scale. */
+int xclient_display_info(xclient_display_info_t *out);
+
+/* Legacy client: logical pixels == buffer pixels (buffer_scale = 1000); the
+ * xserver upscales it onto a HiDPI output. */
 xclient_window_t xclient_window_create(int x, int y, unsigned int width,
                                        unsigned int height, const char *title);
+/* HiDPI-aware client: creates a window of logical `width x height`; its
+ * shared pixel buffer is ceil(width * buffer_scale / 1000) physical pixels
+ * wide (and likewise high), addressed by framebuffer/stride accessors. */
+xclient_window_t xclient_window_create_hidpi(int x, int y,
+                                             unsigned int width,
+                                             unsigned int height,
+                                             unsigned int buffer_scale_x1000,
+                                             const char *title);
 int xclient_window_destroy(xclient_window_t win);
 void *xclient_window_framebuffer(xclient_window_t win);
 unsigned int xclient_window_width(xclient_window_t win);
 unsigned int xclient_window_height(xclient_window_t win);
+unsigned int xclient_window_buffer_width(xclient_window_t win);
+unsigned int xclient_window_buffer_height(xclient_window_t win);
+unsigned int xclient_window_stride(xclient_window_t win);
+unsigned int xclient_window_buffer_scale(xclient_window_t win);
 int xclient_window_present(xclient_window_t win);
 int xclient_window_move(xclient_window_t win, int x, int y);
 int xclient_window_show(xclient_window_t win, int show);
