@@ -113,18 +113,47 @@ int strerror_r(int e, char *buf, size_t len) {
 }
 
 /* musl internal __strerror.h table lives in src/errno. */
-/* Keep a small static heap for the freestanding allocator backend. */
+/* Keep a small static heap for the freestanding allocator backend.  Large
+ * runtimes (for example the Rust NSH desktop daemon) may provide a strong
+ * oa_musl_heap_region() symbol backed by their own larger BSS arena. */
 #define OA_MUSL_HEAP_SIZE (64U * 1024U)
 static unsigned char g_musl_heap[OA_MUSL_HEAP_SIZE] __attribute__((aligned(4096)));
 static unsigned long g_musl_brk;
 static unsigned long g_musl_mmap_next;
 
+__attribute__((__weak__))
+unsigned char *oa_musl_heap_region(unsigned long *size) {
+    if (size) {
+        *size = OA_MUSL_HEAP_SIZE;
+    }
+    return g_musl_heap;
+}
+
+static unsigned long g_heap_base;
+static unsigned long g_heap_size;
+
+static void heap_probe(void) {
+    if (g_heap_base != 0) {
+        return;
+    }
+    unsigned long size = 0;
+    unsigned char *base = oa_musl_heap_region(&size);
+    if (!base || size == 0) {
+        base = g_musl_heap;
+        size = OA_MUSL_HEAP_SIZE;
+    }
+    g_heap_base = (unsigned long)base;
+    g_heap_size = size;
+}
+
 static unsigned long heap_start(void) {
-    return (unsigned long)g_musl_heap;
+    heap_probe();
+    return g_heap_base;
 }
 
 static unsigned long heap_end(void) {
-    return heap_start() + OA_MUSL_HEAP_SIZE;
+    heap_probe();
+    return g_heap_base + g_heap_size;
 }
 
 static long musl_brk(long addr) {
@@ -134,7 +163,8 @@ static long musl_brk(long addr) {
     if (addr == 0) {
         return (long)g_musl_brk;
     }
-    if (addr < (long)heap_start() || addr > (long)heap_end()) {
+    unsigned long limit = g_musl_mmap_next ? g_musl_mmap_next : heap_end();
+    if (addr < (long)heap_start() || addr > (long)limit) {
         return -ENOMEM;
     }
     g_musl_brk = (unsigned long)addr;
@@ -250,7 +280,9 @@ long syscall(long n, ...) {
         n, a0, a1, a2, a3, a4, a5));
 }
 
-/* oldmalloc mmap fallbacks: backed by the same static arena, no VM syscalls. */
+/* oldmalloc mmap fallbacks: backed by the same static arena, no VM syscalls.
+ * brk grows upward from the bottom of the arena while large allocations
+ * come downward from the top, so the two never overlap. */
 void *__mmap(void *start, size_t len, int prot, int flags, int fd,
              off_t off) {
     (void)prot;
@@ -260,20 +292,25 @@ void *__mmap(void *start, size_t len, int prot, int flags, int fd,
     if (start) {
         return start;
     }
-    if (len == 0 || len > OA_MUSL_HEAP_SIZE) {
+    if (len == 0) {
+        errno = EINVAL;
+        return MAP_FAILED;
+    }
+    unsigned long size = ((unsigned long)len + 4095UL) & ~4095UL;
+    if (size < len || size > heap_end() - heap_start()) {
         errno = ENOMEM;
         return MAP_FAILED;
     }
-    if (!g_musl_mmap_next) {
-        g_musl_mmap_next = heap_start();
-    }
-    unsigned long aligned = (g_musl_mmap_next + 4095UL) & ~4095UL;
-    if (aligned > heap_end() || len > heap_end() - aligned) {
+    unsigned long top = g_musl_mmap_next ? g_musl_mmap_next : heap_end();
+    top &= ~4095UL;
+    unsigned long floor = g_musl_brk ? g_musl_brk : heap_start();
+    if (top < size || top - size < floor) {
         errno = ENOMEM;
         return MAP_FAILED;
     }
-    g_musl_mmap_next = aligned + len;
-    return (void *)aligned;
+    top -= size;
+    g_musl_mmap_next = top;
+    return (void *)top;
 }
 
 int __munmap(void *start, size_t len) {

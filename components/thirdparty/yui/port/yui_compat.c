@@ -270,55 +270,67 @@ int sscanf(const char *str, const char *format, ...) {
 
 /* ---- libm subset ------------------------------------------------------- */
 
+__attribute__((__weak__))
 double fabs(double x) {
     return x < 0.0 ? -x : x;
 }
 
+__attribute__((__weak__))
 float fabsf(float x) {
     return x < 0.0f ? -x : x;
 }
 
+__attribute__((__weak__))
 double fmax(double a, double b) {
     return a > b ? a : b;
 }
 
+__attribute__((__weak__))
 double fmin(double a, double b) {
     return a < b ? a : b;
 }
 
+__attribute__((__weak__))
 float fmaxf(float a, float b) {
     return a > b ? a : b;
 }
 
+__attribute__((__weak__))
 float fminf(float a, float b) {
     return a < b ? a : b;
 }
 
+__attribute__((__weak__))
 double floor(double x) {
     long long i = (long long)x;
     double d = (double)i;
     return (x < d) ? d - 1.0 : d;
 }
 
+__attribute__((__weak__))
 float floorf(float x) {
     return (float)floor((double)x);
 }
 
+__attribute__((__weak__))
 double ceil(double x) {
     long long i = (long long)x;
     double d = (double)i;
     return (x > d) ? d + 1.0 : d;
 }
 
+__attribute__((__weak__))
 float ceilf(float x) {
     return (float)ceil((double)x);
 }
 
+__attribute__((__weak__))
 float roundf(float x) {
     return x >= 0.0f ? (float)(long long)(x + 0.5f)
                      : (float)(long long)(x - 0.5f);
 }
 
+__attribute__((__weak__))
 double sqrt(double x) {
     if (x <= 0.0) {
         return 0.0;
@@ -330,6 +342,7 @@ double sqrt(double x) {
     return g;
 }
 
+__attribute__((__weak__))
 float sqrtf(float x) {
     return (float)sqrt((double)x);
 }
@@ -343,6 +356,7 @@ static double reduce_angle(double x) {
     return x;
 }
 
+__attribute__((__weak__))
 double sin(double x) {
     x = reduce_angle(x);
     double x2 = x * x;
@@ -355,6 +369,7 @@ double sin(double x) {
     return sum;
 }
 
+__attribute__((__weak__))
 double cos(double x) {
     x = reduce_angle(x);
     double x2 = x * x;
@@ -367,14 +382,17 @@ double cos(double x) {
     return sum;
 }
 
+__attribute__((__weak__))
 float sinf(float x) {
     return (float)sin((double)x);
 }
 
+__attribute__((__weak__))
 float cosf(float x) {
     return (float)cos((double)x);
 }
 
+__attribute__((__weak__))
 double exp(double x) {
     if (x > 20.0) {
         x = 20.0;
@@ -400,6 +418,7 @@ double exp(double x) {
     return sum;
 }
 
+__attribute__((__weak__))
 double log(double x) {
     if (x <= 0.0) {
         return 0.0;
@@ -424,6 +443,7 @@ double log(double x) {
     return 2.0 * sum + (double)k * YUI_LN2;
 }
 
+__attribute__((__weak__))
 double pow(double x, double y) {
     if (y == 0.0) {
         return 1.0;

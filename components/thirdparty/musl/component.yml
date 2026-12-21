@@ -145,7 +145,11 @@ implementations:
       - $third_party/src/stdio/fileno.c
       - $third_party/src/stdio/perror.c
       - $third_party/src/malloc/oldmalloc/malloc.c
+      - $third_party/src/malloc/oldmalloc/aligned_alloc.c
+      - $third_party/src/malloc/oldmalloc/malloc_usable_size.c
       - $third_party/src/malloc/lite_malloc.c
+      - $third_party/src/malloc/memalign.c
+      - $third_party/src/malloc/posix_memalign.c
       - $third_party/src/malloc/calloc.c
       - $third_party/src/malloc/free.c
       - $third_party/src/malloc/realloc.c
