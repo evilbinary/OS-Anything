@@ -142,6 +142,46 @@ long oa_fstat(int fd, oa_stat_t *st) {
     return oa_syscall3(OA_SYS_FSTAT, fd, (long)st, 0);
 }
 
+long oa_getpid(void) {
+    return oa_syscall(OA_SYS_GETPID, 0);
+}
+
+long oa_gettid(void) {
+    return oa_syscall(OA_SYS_GETTID, 0);
+}
+
+long oa_exit(int code) {
+    return oa_syscall(OA_SYS_EXIT, code);
+}
+
+long oa_exit_group(int code) {
+    return oa_syscall(OA_SYS_EXIT_GROUP, code);
+}
+
+long oa_set_tls(unsigned long tls) {
+    return oa_syscall(OA_SYS_SET_TLS, (long)tls);
+}
+
+unsigned long oa_get_tls(void) {
+    return (unsigned long)oa_syscall(OA_SYS_GET_TLS, 0);
+}
+
+long oa_clone(int flags, void (*entry)(void *), void *arg,
+              void *stack_top, unsigned long tls) {
+    return oa_syscall6(OA_SYS_CLONE, flags, (long)entry, (long)arg,
+                       (long)stack_top, (long)tls, 0);
+}
+
+long oa_futex_wait(void *uaddr, unsigned int value) {
+    return oa_syscall6(OA_SYS_FUTEX, OA_FUTEX_WAIT, (long)uaddr,
+                       (long)value, 0, 0, 0);
+}
+
+long oa_futex_wake(void *uaddr, int count) {
+    return oa_syscall6(OA_SYS_FUTEX, OA_FUTEX_WAKE, (long)uaddr,
+                       (long)count, 0, 0, 0);
+}
+
 long oa_clock_ms(void) {
     long ticks = oa_syscall(OA_SYS_TICKS, 0);
     if (ticks < 0) {

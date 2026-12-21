@@ -9,7 +9,8 @@
  * All OS-Anything specific behaviour lives here and in syscall_arch.h:
  *  - Linux syscall numbers are translated to libuser oa_* calls, so the
  *    same musl objects link against the IPC, syscall and direct backends.
- *  - errno is process-local (single-threaded port).
+ *  - errno uses a per-thread slot once pthread TLS is initialized, with a
+ *    process-global fallback for single-threaded backends.
  *  - A small static heap backs brk/mmap for the oldmalloc allocator until
  *    libuser grows a full memory-management API.
  */
@@ -38,9 +39,11 @@ struct __libc __libc = {
 };
 
 static int g_errno;
+int *__oa_musl_errno_slot(void);
 
 int *__errno_location(void) {
-    return &g_errno;
+    int *slot = __oa_musl_errno_slot();
+    return slot ? slot : &g_errno;
 }
 
 int *___errno_location(void) {
@@ -48,11 +51,19 @@ int *___errno_location(void) {
 }
 
 void __lock(volatile int *lock) {
-    (void)lock;
+    if (!lock) {
+        return;
+    }
+    while (__atomic_exchange_n(lock, 1, __ATOMIC_ACQUIRE) != 0) {
+        while (__atomic_load_n(lock, __ATOMIC_RELAXED) != 0) {
+        }
+    }
 }
 
 void __unlock(volatile int *lock) {
-    (void)lock;
+    if (lock) {
+        __atomic_store_n(lock, 0, __ATOMIC_RELEASE);
+    }
 }
 
 int wctomb(char *s, wchar_t wc) {

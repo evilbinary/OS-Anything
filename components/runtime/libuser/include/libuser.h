@@ -45,11 +45,23 @@
 #define OA_SYS_PS 56
 #define OA_SYS_EXIT 60
 
+/* Monolithic thread/TLS/futex extension (see mono.syscall.v1). */
+#define OA_SYS_GETTID 61
+#define OA_SYS_EXIT_GROUP 62
+#define OA_SYS_SET_TLS 63
+#define OA_SYS_GET_TLS 64
+#define OA_SYS_CLONE 65
+#define OA_SYS_FUTEX 66
+
 #define OA_MAP_SHARED 1
 
 #define OA_PROT_READ 1
 #define OA_PROT_WRITE 2
 #define OA_PROT_EXEC 4
+
+#define OA_CLONE_DETACHED 1
+#define OA_FUTEX_WAIT 0
+#define OA_FUTEX_WAKE 1
 
 #define OA_SIG_DFL 0
 #define OA_SIG_IGN 1
@@ -107,6 +119,16 @@ long oa_sigprocmask(int how, unsigned int mask);
 long oa_mprotect(void *addr, unsigned long len, int prot);
 long oa_msync(void *addr, unsigned long len);
 long oa_fstat(int fd, oa_stat_t *st);
+long oa_getpid(void);
+long oa_gettid(void);
+long oa_exit(int code);
+long oa_exit_group(int code);
+long oa_set_tls(unsigned long tls);
+unsigned long oa_get_tls(void);
+long oa_clone(int flags, void (*entry)(void *), void *arg,
+              void *stack_top, unsigned long tls);
+long oa_futex_wait(void *uaddr, unsigned int value);
+long oa_futex_wake(void *uaddr, int count);
 long oa_getcpu(void);
 long oa_setaffinity(int pid, int cpu);
 long oa_ps(char *buf, unsigned long len);

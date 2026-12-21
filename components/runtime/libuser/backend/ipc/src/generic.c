@@ -165,6 +165,55 @@ long oa_fstat(int fd, oa_stat_t *st) {
     return OA_IPC_ENOSYS;
 }
 
+long oa_getpid(void) {
+    return OA_IPC_ENOSYS;
+}
+
+long oa_gettid(void) {
+    return OA_IPC_ENOSYS;
+}
+
+long oa_exit(int code) {
+    (void)code;
+    return OA_IPC_ENOSYS;
+}
+
+long oa_exit_group(int code) {
+    (void)code;
+    return OA_IPC_ENOSYS;
+}
+
+long oa_set_tls(unsigned long tls) {
+    (void)tls;
+    return OA_IPC_ENOSYS;
+}
+
+unsigned long oa_get_tls(void) {
+    return 0;
+}
+
+long oa_clone(int flags, void (*entry)(void *), void *arg,
+              void *stack_top, unsigned long tls) {
+    (void)flags;
+    (void)entry;
+    (void)arg;
+    (void)stack_top;
+    (void)tls;
+    return OA_IPC_ENOSYS;
+}
+
+long oa_futex_wait(void *uaddr, unsigned int value) {
+    (void)uaddr;
+    (void)value;
+    return OA_IPC_ENOSYS;
+}
+
+long oa_futex_wake(void *uaddr, int count) {
+    (void)uaddr;
+    (void)count;
+    return OA_IPC_ENOSYS;
+}
+
 long oa_clock_ms(void) {
     long ticks = mk_clock_rpc(MK_OP_CLOCK_GET, 0);
     if (ticks < 0) {

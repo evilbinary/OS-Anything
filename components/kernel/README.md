@@ -92,9 +92,15 @@ monolithic EL0 POSIX/musl:
   + cpu + serial + pmm + mmu + context + exception + irq + cap + timer
   (profile: mono-posix-qemu, Raspberry Pi 3B/ARMv8-A；syscall-mono-posix 注册 OA_SYS_MMAP/MUNMAP/MPROTECT，musl 大块 malloc 走 oa_mmap，验证 malloc/printf/mprotect/munmap)
 
+monolithic EL0 musl pthread:
+  kernel-pro + process-mt + syscall-mono + syscall-mono-posix + futex + usercopy + thread + sched-thread
+  + aspace-arm64 + loader-elf + mono-user-loader + musl（pthread_port.c）+ musl-pthread-test
+  + cpu + serial + pmm + mmu + context + exception + irq + cap + timer
+  (profile: mono-pthread-qemu, Raspberry Pi 3B/ARMv8-A；libuser oa_clone/oa_futex/oa_set_tls 接入 musl pthread，验证 create/join/mutex/cond/TLS/errno 隔离)
+
 monolithic POSIX/用户态（后续规划）:
   kernel-pro + process-mt + syscall-mono + syscall-mono-posix + futex + usercopy + thread + sched-thread
-  + loader + fs/vfs + pthread/libuser POSIX ...
+  + loader + fs/vfs + 更完整 POSIX/pthread（文件、信号、brk 等） ...
 
 microkernel:
   microkernel + process + sched + aspace + ipc + task-factory ...
