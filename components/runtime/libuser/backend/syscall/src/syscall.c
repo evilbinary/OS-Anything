@@ -65,6 +65,16 @@ long oa_unlink(const char *path) {
     return oa_syscall(OA_SYS_UNLINK, (long)path);
 }
 
+long oa_rmdir(const char *path) {
+    return oa_syscall(OA_SYS_RMDIR, (long)path);
+}
+
+long oa_getdents(int fd, oa_dirent_t *out) {
+    long n = oa_syscall3(OA_SYS_GETDENTS, fd, (long)out,
+                         (long)sizeof(*out));
+    return n > 0 ? 1 : n;
+}
+
 long oa_chdir(const char *path) {
     return oa_syscall(OA_SYS_CHDIR, (long)path);
 }
@@ -190,6 +200,14 @@ long oa_futex_wake(void *uaddr, int count) {
 
 long oa_brk(unsigned long addr) {
     return oa_syscall(OA_SYS_BRK, (long)addr);
+}
+
+long oa_sleep_ms(unsigned long ms) {
+    if (ms == 0) {
+        return 0;
+    }
+    static int sleep_word;
+    return oa_futex_wait_timeout(&sleep_word, 0, ms);
 }
 
 long oa_clock_ms(void) {

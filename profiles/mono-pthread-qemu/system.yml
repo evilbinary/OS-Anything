@@ -48,6 +48,8 @@ verify:
     - "[musl-pthread-test] once ok"
     - "[musl-pthread-test] tls ok"
     - "[musl-pthread-test] posix ok"
+    - "[musl-pthread-test] c11 ok"
+    - "[musl-pthread-test] sem ok"
     - "[musl-pthread-test] done"
     - "[oa] thread sched done"
     - "[oa] process-mt reaped=1"

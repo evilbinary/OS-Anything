@@ -20,8 +20,7 @@
   - 32bpp `display.v1` 映射帧缓冲（无显示服务时返回 `-ENOSYS`，由应用回退）
 - 字体使用 `port/yui_font3x5.c` 内置 3x5 点阵并按字号缩放，不依赖 TTF
   或文件系统
-- `port/yui_compat.c` 为 musl 子集补充 `strtod` / `sscanf` / 数学函数与
-  基于 libuser 的最小 `fopen/fread/fseek/...` 包装
+- `port/yui_compat.c` 为 musl 补充 `strtod` / `getenv`/`system` 与数学函数（stdio 与 `sscanf` 直接使用 musl 端口实现）
 - `port/yui_port.c` 提供稳定 port API：
   - `oa_yui_init()` / `oa_yui_init_display()`：解析 JSON UI 并初始化
   - `oa_yui_render()`、`oa_yui_tap()`、`oa_yui_on_click()`

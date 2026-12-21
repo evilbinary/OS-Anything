@@ -26,11 +26,25 @@ class MonoSyscallContractTest(unittest.TestCase):
                    or {}).get("values") or []
         for required in (
             "OA_MONO_SYS_WRITE",
+            "OA_MONO_SYS_OPEN",
+            "OA_MONO_SYS_READ",
+            "OA_MONO_SYS_CLOSE",
             "OA_MONO_SYS_MMAP",
             "OA_MONO_SYS_TICKS",
+            "OA_MONO_SYS_LSEEK",
+            "OA_MONO_SYS_UNLINK",
+            "OA_MONO_SYS_MKDIR",
+            "OA_MONO_SYS_STAT",
+            "OA_MONO_SYS_GETDENTS",
+            "OA_MONO_SYS_RMDIR",
+            "OA_MONO_SYS_CHDIR",
+            "OA_MONO_SYS_GETCWD",
             "OA_MONO_SYS_GETPID",
             "OA_MONO_SYS_MUNMAP",
+            "OA_MONO_SYS_DUP",
+            "OA_MONO_SYS_DUP2",
             "OA_MONO_SYS_MPROTECT",
+            "OA_MONO_SYS_FSTAT",
             "OA_MONO_SYS_BRK",
             "OA_MONO_SYS_EXIT",
             "OA_MONO_SYS_GETTID",
@@ -41,7 +55,7 @@ class MonoSyscallContractTest(unittest.TestCase):
             "OA_MONO_SYS_FUTEX",
         ):
             self.assertIn(required, numbers)
-        self.assertEqual(iface.get("version"), "1.3.0")
+        self.assertEqual(iface.get("version"), "1.4.0")
 
     def test_syscall_mono_component_matches_abi(self) -> None:
         doc = spec.load_component(ROOT, "syscall-mono")
@@ -170,7 +184,7 @@ class MonoSyscallContractTest(unittest.TestCase):
     def test_mono_posix_memory_personality(self) -> None:
         iface = spec.load_interface(ROOT, "mono.posix.v1")
         self.assertEqual(iface.get("status"), "experimental")
-        self.assertEqual(iface.get("version"), "0.3.0")
+        self.assertEqual(iface.get("version"), "0.4.0")
         methods = {m["name"] for m in iface.get("methods") or []}
         self.assertEqual(methods, {"mono_posix_init"})
         doc = spec.load_component(ROOT, "syscall-mono-posix")
@@ -179,7 +193,11 @@ class MonoSyscallContractTest(unittest.TestCase):
         requires = set(doc.get("requires") or [])
         self.assertIn("mono.syscall.v1", requires)
         self.assertIn("aspace.v1", requires)
+        self.assertIn("pmm.v1", requires)
+        self.assertIn("usercopy.v1", requires)
+        self.assertIn("serial.v1", requires)
         impl = (doc.get("implementations") or {}).get("default") or {}
+        self.assertIn("../vfs/src/vfs.c", impl.get("sources") or [])
         source = (spec.component_dir(ROOT, "syscall-mono-posix") /
                   impl["source"])
         self.assertTrue(source.is_file())
@@ -194,8 +212,24 @@ class MonoSyscallContractTest(unittest.TestCase):
             "OA_MONO_SYS_MMAP",
             "OA_MONO_SYS_MUNMAP",
             "OA_MONO_SYS_MPROTECT",
+            "OA_MONO_SYS_OPEN",
+            "OA_MONO_SYS_READ",
+            "OA_MONO_SYS_WRITE",
+            "OA_MONO_SYS_STAT",
+            "OA_MONO_SYS_FSTAT",
+            "OA_MONO_SYS_GETDENTS",
+            "OA_MONO_SYS_DUP",
+            "OA_MONO_SYS_DUP2",
             "OA_MONO_SYS_BRK",
             "mono_posix_brk",
+            "mono_posix_open",
+            "mono_posix_getdents",
+            "vfs_open",
+            "vfs_read",
+            "vfs_write",
+            "vfs_getcwd",
+            "runtime_default",
+            "OA_IFACE_MEM",
         ):
             self.assertIn(symbol, text)
         result = interface_verifier.verify_interface(ROOT, "mono.posix.v1")
@@ -311,7 +345,7 @@ class MonoSyscallContractTest(unittest.TestCase):
         self.assertIn("port/time_port.c", impl.get("sources") or [])
         time_src = (spec.component_dir(ROOT, "musl") /
                     "port" / "time_port.c").read_text(encoding="utf-8")
-        for symbol in ("clock_gettime", "nanosleep", "oa_futex_wait_timeout"):
+        for symbol in ("clock_gettime", "nanosleep", "oa_sleep_ms"):
             self.assertIn(symbol, time_src)
         self.assertIn("port/libc_port.c", impl.get("sources") or [])
         libc_src = (spec.component_dir(ROOT, "musl") /
@@ -319,6 +353,13 @@ class MonoSyscallContractTest(unittest.TestCase):
         for symbol in ("mmap", "munmap", "mprotect", "getpid",
                        "gettid", "exit", "atexit"):
             self.assertIn(symbol, libc_src)
+        self.assertIn("port/threads_port.c", impl.get("sources") or [])
+        threads_src = (spec.component_dir(ROOT, "musl") /
+                       "port" / "threads_port.c").read_text(encoding="utf-8")
+        for symbol in ("thrd_create", "mtx_init", "cnd_wait",
+                       "call_once", "tss_create", "sem_init",
+                       "sem_wait", "sem_timedwait", "sem_post"):
+            self.assertIn(symbol, threads_src)
         header = (libuser_dir / "include" / "libuser.h").read_text(
             encoding="utf-8"
         )
@@ -331,7 +372,91 @@ class MonoSyscallContractTest(unittest.TestCase):
         test_src = (spec.component_dir(ROOT, "musl-pthread-test") /
                     test_impl["source"]).read_text(encoding="utf-8")
         for symbol in ("reclaim", "heap", "detach", "pthread_mutex_lock",
-                       "pthread_cond_wait", "pthread_setspecific"):
+                       "pthread_cond_wait", "pthread_setspecific",
+                       "thrd_create", "sem_wait"):
+            self.assertIn(symbol, test_src)
+
+    def test_mono_musl_profile_runs_full_posix(self) -> None:
+        result = compose.compose(
+            ROOT, ROOT / "profiles" / "mono-musl-qemu" / "system.yml",
+            persist=False,
+        )
+        self.assertTrue(result["ok"], result.get("error"))
+        plan = result["data"]["plan"]
+        self.assertEqual(plan["family"].split("@", 1)[0], "monolithic")
+        self.assertEqual(plan["platform"]["id"], "raspi3-qemu")
+        self.assertEqual(plan["toolchain"].split("@", 1)[0],
+                         "aarch64-none-elf")
+        instances = plan["assembly"]["instances"]
+        self.assertEqual(instances["syscall-mono"]["component"],
+                         "syscall-mono@0.1.0")
+        self.assertEqual(instances["posix"]["component"],
+                         "syscall-mono-posix@0.1.0")
+        self.assertEqual(instances["init"]["component"],
+                         "musl-posix-test@0.1.0")
+        self.assertEqual(instances["init"]["domain"], "init")
+        self.assertEqual(instances["init"]["config"].get("embed"), True)
+        self.assertEqual(instances["user-loader"]["component"],
+                         "mono-user-loader@0.1.0")
+
+        musl = spec.load_component(ROOT, "musl")
+        impl = (musl.get("implementations") or {}).get("default") or {}
+        self.assertEqual(impl.get("source"), "port/musl_port.c")
+        sources = impl.get("sources") or []
+        for expected in (
+            "port/scanf_port.c",
+            "port/stdio_port.c",
+            "$third_party/src/stdio/fopen.c",
+            "$third_party/src/unistd/getcwd.c",
+            "$third_party/src/dirent/readdir.c",
+            "$third_party/src/stat/fstat.c",
+            "$third_party/src/fcntl/fcntl.c",
+        ):
+            self.assertIn(expected, sources)
+        musl_port = (spec.component_dir(ROOT, "musl") /
+                     "port" / "musl_port.c").read_text(encoding="utf-8")
+        for symbol in (
+            "SYS_getdents64",
+            "SYS_unlinkat",
+            "SYS_dup3",
+            "SYS_fcntl",
+            "SYS_readv",
+            "SYS_writev",
+            "oa_getdents",
+            "oa_rmdir",
+        ):
+            self.assertIn(symbol, musl_port)
+        scanf_src = (spec.component_dir(ROOT, "musl") /
+                     "port" / "scanf_port.c").read_text(encoding="utf-8")
+        for symbol in ("vsscanf", "vfscanf", "sscanf", "fscanf", "scanf"):
+            self.assertIn(symbol, scanf_src)
+        libc_src = (spec.component_dir(ROOT, "musl") /
+                    "port" / "libc_port.c").read_text(encoding="utf-8")
+        self.assertIn("__stdio_exit", libc_src)
+        self.assertIn("atexit", libc_src)
+
+        libuser_dir = spec.component_dir(ROOT, "libuser")
+        header = (libuser_dir / "include" / "libuser.h").read_text(
+            encoding="utf-8"
+        )
+        for symbol in ("oa_rmdir", "oa_getdents", "oa_sleep_ms"):
+            self.assertIn(symbol, header)
+        syscall_backend = (libuser_dir / "backend" / "syscall" / "src" /
+                           "syscall.c").read_text(encoding="utf-8")
+        for symbol in ("OA_SYS_RMDIR", "OA_SYS_GETDENTS", "oa_sleep_ms",
+                       "oa_futex_wait_timeout"):
+            self.assertIn(symbol, syscall_backend)
+
+        test = spec.load_component(ROOT, "musl-posix-test")
+        families = spec.normalize_compatibility(test)["families"]
+        self.assertIn("monolithic", families)
+        self.assertIn("microkernel", families)
+        test_impl = (test.get("implementations") or {}).get("default") or {}
+        test_src = (spec.component_dir(ROOT, "musl-posix-test") /
+                    test_impl["source"]).read_text(encoding="utf-8")
+        for symbol in ("fopen", "fread", "fgets", "sscanf", "opendir",
+                       "readdir", "fstat", "dup2", "mmap", "nanosleep",
+                       "atexit"):
             self.assertIn(symbol, test_src)
 
 

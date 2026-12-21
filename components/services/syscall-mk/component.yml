@@ -9,7 +9,7 @@ id: syscall-mk
 role: service
 version: 0.1.0
 status: experimental
-description: "微内核 syscall ABI 与 handler：IPC、clock、ps、wait、yield、exit、spawn 分发。"
+description: "微内核 syscall ABI 与 handler：IPC、clock、ps、wait、yield、exit、spawn，以及 getpid/gettid/exit_group 与 per-process 匿名 mmap/munmap/mprotect/brk 分发。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c

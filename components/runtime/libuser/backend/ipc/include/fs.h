@@ -78,5 +78,9 @@ long fs_mkdir(const char *path);
 long fs_unlink(const char *path);
 long fs_chdir(const char *path);
 long fs_getcwd(char *buf, unsigned long len);
+long fs_rmdir(const char *path);
+long fs_dup(int fd);
+long fs_dup2(int oldfd, int newfd);
+long fs_abs_path(const char *path, char *out, unsigned long max);
 
 #endif

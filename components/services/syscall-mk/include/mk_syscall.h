@@ -76,6 +76,13 @@
 #define MK_SYS_CACHE_FLUSH 50
 #define MK_SYS_REBOOT 51
 #define MK_SYS_SLEEP_TICKS 52
+#define MK_SYS_GETPID 53
+#define MK_SYS_GETTID 54
+#define MK_SYS_EXIT_GROUP 55
+#define MK_SYS_MMAP 56
+#define MK_SYS_MUNMAP 57
+#define MK_SYS_MPROTECT 58
+#define MK_SYS_BRK 59
 
 #define MK_CAP_OBJ_ENDPOINT 1
 #define MK_CAP_OBJ_IRQ 2

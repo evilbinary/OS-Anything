@@ -1,0 +1,32 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-21
+
+apiVersion: osa/v0
+kind: Component
+id: musl-posix-init
+role: app
+version: 0.1.0
+status: experimental
+description: "microkernel-musl-qemu 启动编排：依次拉起 service/console/clock/vfs 服务，等待服务注册完成后启动嵌入式 musl-posix-test，避免测试进程与服务启动竞态。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/main.c
+    description: AArch64 EL0 microkernel musl test launcher

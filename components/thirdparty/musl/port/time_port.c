@@ -103,12 +103,14 @@ int nanosleep(const struct timespec *req, struct timespec *rem) {
     if (ms == 0) {
         return 0;
     }
-    static int sleep_word;
-    long wrc = oa_futex_wait_timeout(&sleep_word, 0,
-                                     (unsigned long)ms);
+    long wrc = oa_sleep_ms((unsigned long)ms);
     if (wrc == -95 || wrc == -38) {
-        /* Backends without timed futex support fall back to no-op. */
+        /* Backends without sleep support fall back to no-op. */
         return 0;
+    }
+    if (wrc < 0) {
+        errno = (int)-wrc;
+        return -1;
     }
     return 0;
 }

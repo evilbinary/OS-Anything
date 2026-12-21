@@ -9,7 +9,7 @@ id: syscall-mono-posix
 role: service
 version: 0.1.0
 status: experimental
-description: "monolithic POSIX personality（第一阶段）：在 mono.syscall.v1 上注册匿名 mmap/munmap/mprotect（基于 aspace.v1 的 mmap 区域按需分页）；后续扩展 open/read/close/stat/wait/fork/pipe/execve 与 pthread 所需 syscall。"
+description: "monolithic POSIX personality：在 mono.syscall.v1 上注册匿名 mmap/munmap/mprotect、brk 堆扩展（基于 aspace.v1 按需分页）以及基于共享 VFS ramfs 的文件/目录/fd syscall（open/read/write/close/lseek/stat/fstat/mkdir/unlink/rmdir/getdents/chdir/getcwd/dup/dup2）。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -17,17 +17,27 @@ targets: [host, qemu, metal]
 toolchains: [native, mainstream, aarch64-none-elf, riscv32-esp-elf, xtensa-esp32-elf]
 
 provides: [mono.posix.v1]
-requires: [mono.syscall.v1, process-mt.v1, thread.v1, futex.v1, aspace.v1]
+requires: [mono.syscall.v1, process-mt.v1, thread.v1, futex.v1, aspace.v1, pmm.v1, usercopy.v1, serial.v1]
 
 tests:
   - id: syscall-mono-posix-unit
     source: tests/test_mono_posix.c
     sources:
       - src/mono_posix.c
+      - ../vfs/src/vfs.c
     include:
       - include
       - ../syscall-mono/include
+      - ../vfs/include
       - ../../kernel/aspace-arm64/include
+      - ../../kernel/pmm/include
+      - ../../kernel/process-mt/include
+      - ../../kernel/thread/include
+      - ../../kernel/usercopy/include
+      - ../../drivers/uart-pl011/include
+      - ../../runtime/runtime-core/include
+      - ../../runtime/iface/include
+      - ../../runtime/libuser/include
       - ../../common/include
     timeout: 30
 
@@ -41,9 +51,18 @@ compatibility:
 implementations:
   default:
     source: src/mono_posix.c
+    sources: [../vfs/src/vfs.c]
     include:
       - include
       - ../syscall-mono/include
+      - ../vfs/include
       - ../../kernel/aspace-arm64/include
+      - ../../kernel/pmm/include
+      - ../../kernel/process-mt/include
+      - ../../kernel/thread/include
+      - ../../kernel/usercopy/include
+      - ../../drivers/uart-pl011/include
+      - ../../runtime/runtime-core/include
+      - ../../runtime/iface/include
       - ../../common/include
-    description: 注册匿名 mmap/munmap/mprotect 的 POSIX personality
+    description: 注册 mmap/brk 与 VFS 文件/fd POSIX syscall 的 personality

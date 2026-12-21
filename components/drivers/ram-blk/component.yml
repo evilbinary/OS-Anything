@@ -41,7 +41,7 @@ implementations:
     source: src/ram_blk.c
     include:
       - ../../common/include
-    description: 256 KiB 内存块设备，验证 VFS/block 绑定链路
+    description: 2 x 32 KiB 零初始化内存块设备，验证 VFS/block 绑定链路
     user:
       source: src/ram_blk.c
       include:

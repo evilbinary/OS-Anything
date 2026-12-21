@@ -289,6 +289,22 @@ long fs_getcwd(char *buf, unsigned long len) {
     return (long)n;
 }
 
+long fs_abs_path(const char *path, char *out, unsigned long max) {
+    if (!path || !out || max < 2) {
+        return FS_EINVAL;
+    }
+    char abs[FS_IPC_MAX_PATH];
+    if (fs_normalize(path, abs, sizeof(abs)) != 0) {
+        return FS_EINVAL;
+    }
+    unsigned long n = fs_str_len(abs);
+    if (n + 1 > max) {
+        return FS_ERANGE;
+    }
+    memcpy(out, abs, n + 1);
+    return 0;
+}
+
 static long fs_iface_open(void *ctx, const char *path, int flags) {
     (void)ctx;
     return fs_open(path, flags);

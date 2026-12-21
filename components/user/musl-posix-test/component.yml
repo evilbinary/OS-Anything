@@ -1,0 +1,32 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-21
+
+apiVersion: osa/v0
+kind: Component
+id: musl-posix-test
+role: app
+version: 0.1.0
+status: experimental
+description: "musl POSIX 功能验证程序：完整 stdio（fopen/fread/fwrite/fgets/fseek/ftell/rewind/ungetc/scanf）、fd 文件操作（open/read/write/lseek/stat/fstat/dup/dup2）、目录（mkdir/getdents/chdir/getcwd/rmdir/unlink）、内存（malloc/mmap/brk）与时间/进程基础。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [monolithic, microkernel]
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/main.c
+    description: AArch64 EL0 musl POSIX feature test

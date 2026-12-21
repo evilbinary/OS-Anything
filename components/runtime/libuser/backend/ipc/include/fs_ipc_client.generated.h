@@ -195,6 +195,46 @@ long fs_unlink(const char *path) {
     return (long)msg.code;
 }
 
+long fs_rmdir(const char *path) {
+    char abs[FS_IPC_MAX_PATH];
+    if (fs_normalize(path, abs, sizeof(abs)) != 0 || !fs_msg_path_fits(abs, 0)) {
+        return FS_EINVAL;
+    }
+    mk_msg_t msg;
+    fs_ipc_encode_rmdir(&msg, abs);
+    long rc = fs_call(&msg);
+    if (rc < 0) {
+        return rc;
+    }
+    return (long)msg.code;
+}
+
+long fs_dup(int fd) {
+    mk_msg_t msg;
+    fs_ipc_encode_dup(&msg, fd);
+    long rc = fs_call(&msg);
+    if (rc < 0) {
+        return rc;
+    }
+    if (msg.code < 0) {
+        return (long)msg.code;
+    }
+    return (long)msg.words[0];
+}
+
+long fs_dup2(int oldfd, int newfd) {
+    mk_msg_t msg;
+    fs_ipc_encode_dup2(&msg, oldfd, newfd);
+    long rc = fs_call(&msg);
+    if (rc < 0) {
+        return rc;
+    }
+    if (msg.code < 0) {
+        return (long)msg.code;
+    }
+    return (long)msg.words[0];
+}
+
 long fs_ipc_bulk_attach(unsigned long magic, unsigned long version, unsigned int cap) {
     mk_msg_t msg;
     fs_ipc_encode_bulk_attach(&msg, magic, version, cap);

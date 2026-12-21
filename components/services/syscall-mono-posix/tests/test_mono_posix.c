@@ -8,10 +8,26 @@
  */
 
 #include <stdio.h>
+#include <string.h>
 
 #include "mono_posix.h"
 #include "mono_syscall.h"
 #include "aspace.h"
+#include "pmm.h"
+#include "process_mt.h"
+#include "thread.h"
+#include "usercopy.h"
+#include "serial.h"
+
+typedef struct {
+    int type;
+    unsigned long size;
+} test_stat_t;
+
+typedef struct {
+    int type;
+    char name[32];
+} test_dirent_t;
 
 static int failures;
 
@@ -41,7 +57,104 @@ static long dispatch(unsigned int nr, long a0, long a1, long a2,
     return g_handlers[nr](a0, a1, a2, a3, a4, a5);
 }
 
-/* ---- aspace.v1 stubs ---------------------------------------------------- */
+/* ---- pmm / thread / usercopy / serial stubs ---------------------------- */
+static unsigned char g_pmm_pool[128][4096] __attribute__((aligned(4096)));
+static int g_pmm_next;
+
+void *pmm_alloc(void) {
+    if (g_pmm_next >= 128) {
+        return 0;
+    }
+    return g_pmm_pool[g_pmm_next++];
+}
+
+void pmm_free(void *page) {
+    (void)page;
+}
+
+unsigned long pmm_page_size(void) {
+    return 4096;
+}
+
+oa_tid_t thread_current(void) {
+    return 1;
+}
+
+int thread_info(oa_tid_t tid, oa_thread_info_t *info) {
+    if (!info || tid != 1) {
+        return OA_THREAD_EINVAL;
+    }
+    memset(info, 0, sizeof(*info));
+    info->flags = OA_THREAD_FLAG_USER;
+    return OA_THREAD_OK;
+}
+
+#define TEST_PTRS 64
+typedef struct {
+    long token;
+    unsigned char *ptr;
+    unsigned long size;
+} test_ptr_t;
+static test_ptr_t g_test_ptrs[TEST_PTRS];
+static int g_test_ptr_count;
+
+static long test_ptr_arg(const void *ptr, unsigned long size) {
+    if (g_test_ptr_count >= TEST_PTRS) {
+        return 0;
+    }
+    long token = 0x70000000L + (long)g_test_ptr_count * 0x10000L;
+    g_test_ptrs[g_test_ptr_count].token = token;
+    g_test_ptrs[g_test_ptr_count].ptr = (unsigned char *)ptr;
+    g_test_ptrs[g_test_ptr_count].size = size;
+    g_test_ptr_count++;
+    return token;
+}
+
+static void *test_ptr_decode(long addr, unsigned long len) {
+    for (int i = 0; i < g_test_ptr_count; i++) {
+        test_ptr_t *slot = &g_test_ptrs[i];
+        if (addr < slot->token) {
+            continue;
+        }
+        unsigned long off = (unsigned long)(addr - slot->token);
+        if (off <= slot->size && len <= slot->size - off) {
+            return slot->ptr + off;
+        }
+    }
+    return 0;
+}
+
+int user_range_ok(const void *ptr, unsigned long len) {
+    return test_ptr_decode((long)(unsigned long)ptr, len) != 0;
+}
+
+int copy_from_user(void *dst, const void *src, unsigned long len) {
+    void *p = test_ptr_decode((long)(unsigned long)src, len);
+    if (!dst || !p) {
+        return -14;
+    }
+    memcpy(dst, p, len);
+    return 0;
+}
+
+int copy_to_user(void *dst, const void *src, unsigned long len) {
+    void *p = test_ptr_decode((long)(unsigned long)dst, len);
+    if (!p || !src) {
+        return -14;
+    }
+    memcpy(p, src, len);
+    return 0;
+}
+
+void serial_write(const char *s, unsigned long len) {
+    (void)s;
+    (void)len;
+}
+
+int serial_getc(void) {
+    return -1;
+}
+
 static int g_space_token;
 static int g_space_valid = 1;
 static unsigned long g_mmap_va = 0x48600000UL;
@@ -115,6 +228,89 @@ static void reset_stubs(void) {
     g_unmap_va = 0;
     g_unmap_size = 0;
     g_unmap_calls = 0;
+}
+
+process_mt_pid_t process_mt_current(void) {
+    return 1;
+}
+
+static void test_file_handlers(void) {
+    CHECK(g_handlers[OA_MONO_SYS_WRITE] != 0);
+    CHECK(g_handlers[OA_MONO_SYS_OPEN] != 0);
+    CHECK(g_handlers[OA_MONO_SYS_READ] != 0);
+    CHECK(g_handlers[OA_MONO_SYS_CLOSE] != 0);
+    CHECK(g_handlers[OA_MONO_SYS_STAT] != 0);
+    CHECK(g_handlers[OA_MONO_SYS_FSTAT] != 0);
+    CHECK(g_handlers[OA_MONO_SYS_GETDENTS] != 0);
+
+    long p_test = test_ptr_arg("/test.txt", 11);
+    long p_hello = test_ptr_arg("hello", 6);
+    long p_abc = test_ptr_arg("abc", 4);
+    test_stat_t st;
+    long p_st = test_ptr_arg(&st, sizeof(st));
+    long p_dir = test_ptr_arg("/dir", 6);
+    long p_dir_file = test_ptr_arg("/dir/a.txt", 12);
+    long p_root = test_ptr_arg("/", 2);
+
+    long fd = dispatch(OA_MONO_SYS_OPEN, p_test,
+                       64 | 512 | 2, 0, 0, 0, 0);
+    CHECK(fd >= 3);
+    CHECK(dispatch(OA_MONO_SYS_WRITE, fd, p_hello, 5, 0, 0, 0) == 5);
+    CHECK(dispatch(OA_MONO_SYS_FSTAT, fd, p_st, 0, 0, 0, 0) == 0);
+    CHECK(st.type == 1 && st.size == 5);
+    CHECK(dispatch(OA_MONO_SYS_LSEEK, fd, 1, 0, 0, 0, 0) == 1);
+    char buf[16];
+    memset(buf, 0, sizeof(buf));
+    long p_buf = test_ptr_arg(buf, sizeof(buf));
+    CHECK(dispatch(OA_MONO_SYS_READ, fd, p_buf, 4, 0, 0, 0) == 4);
+    CHECK(memcmp(buf, "ello", 4) == 0);
+    CHECK(dispatch(OA_MONO_SYS_CLOSE, fd, 0, 0, 0, 0, 0) == 0);
+
+    CHECK(dispatch(OA_MONO_SYS_STAT, p_test, p_st,
+                   0, 0, 0, 0) == 0);
+    CHECK(st.type == 1 && st.size == 5);
+
+    CHECK(dispatch(OA_MONO_SYS_MKDIR, p_dir, 0, 0, 0, 0, 0) == 0);
+    long afd = dispatch(OA_MONO_SYS_OPEN, p_dir_file,
+                        64 | 512 | 2, 0, 0, 0, 0);
+    CHECK(afd >= 3);
+    CHECK(dispatch(OA_MONO_SYS_WRITE, afd, p_abc, 3, 0, 0, 0) == 3);
+    CHECK(dispatch(OA_MONO_SYS_CLOSE, afd, 0, 0, 0, 0, 0) == 0);
+
+    long dfd = dispatch(OA_MONO_SYS_OPEN, p_dir, 0, 0, 0, 0, 0);
+    CHECK(dfd >= 3);
+    test_dirent_t entries[2];
+    memset(entries, 0, sizeof(entries));
+    long p_entries = test_ptr_arg(entries, sizeof(entries));
+    long n = dispatch(OA_MONO_SYS_GETDENTS, dfd, p_entries,
+                      (long)sizeof(entries), 0, 0, 0);
+    CHECK(n == (long)sizeof(test_dirent_t));
+    CHECK(strcmp(entries[0].name, "a.txt") == 0);
+    CHECK(dispatch(OA_MONO_SYS_CLOSE, dfd, 0, 0, 0, 0, 0) == 0);
+
+    char cwd[32];
+    long p_cwd = test_ptr_arg(cwd, sizeof(cwd));
+    CHECK(dispatch(OA_MONO_SYS_CHDIR, p_dir, 0, 0, 0, 0, 0) == 0);
+    CHECK(dispatch(OA_MONO_SYS_GETCWD, p_cwd, sizeof(cwd),
+                   0, 0, 0, 0) == 0);
+    CHECK(strcmp(cwd, "/dir") == 0);
+    CHECK(dispatch(OA_MONO_SYS_CHDIR, p_root, 0, 0, 0, 0, 0) == 0);
+
+    long rfd = dispatch(OA_MONO_SYS_OPEN, p_test, 2, 0, 0, 0, 0);
+    CHECK(rfd >= 3);
+    long dupfd = dispatch(OA_MONO_SYS_DUP, rfd, 0, 0, 0, 0, 0);
+    CHECK(dupfd >= 3 && dupfd != rfd);
+    long dup2fd = dispatch(OA_MONO_SYS_DUP2, dupfd, dupfd + 1, 0, 0, 0, 0);
+    CHECK(dup2fd == dupfd + 1);
+    CHECK(dispatch(OA_MONO_SYS_CLOSE, rfd, 0, 0, 0, 0, 0) == 0);
+    CHECK(dispatch(OA_MONO_SYS_CLOSE, dupfd, 0, 0, 0, 0, 0) == 0);
+    CHECK(dispatch(OA_MONO_SYS_CLOSE, dup2fd, 0, 0, 0, 0, 0) == 0);
+
+    CHECK(dispatch(OA_MONO_SYS_UNLINK, p_dir_file,
+                   0, 0, 0, 0, 0) == 0);
+    CHECK(dispatch(OA_MONO_SYS_RMDIR, p_dir, 0, 0, 0, 0, 0) == 0);
+    CHECK(dispatch(OA_MONO_SYS_UNLINK, p_test,
+                   0, 0, 0, 0, 0) == 0);
 }
 
 int main(void) {
@@ -227,6 +423,8 @@ int main(void) {
     g_protect_rc = -13;
     CHECK(dispatch(OA_MONO_SYS_MPROTECT, 0x48600000, 4096, OA_PROT_READ,
                    0, 0, 0) == -13);
+
+    test_file_handlers();
 
     if (failures) {
         printf("syscall-mono-posix: %d test(s) failed\n", failures);

@@ -6,9 +6,9 @@
 apiVersion: osa/v0
 kind: Interface
 id: fs.v1
-version: 1.1.0
+version: 1.2.0
 status: draft
-summary: 文件系统接口。路径打开、读写、seek、stat、目录遍历和目录操作；ABI 固定为本地函数调用。
+summary: 文件系统接口。路径打开、读写、seek、stat、目录遍历、目录/文件删除、fd dup/dup2 和目录操作；ABI 固定为本地函数调用。
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
@@ -112,6 +112,31 @@ methods:
     output: i32
     side_effects: external
     errors: [OA_EINVAL, OA_NOT_FOUND, OA_EISDIR]
+
+  - name: fs_rmdir
+    summary: 删除空目录。
+    inputs:
+      - { name: path, type: "const char*" }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_NOT_FOUND, OA_ENOTDIR, OA_ENOTEMPTY]
+
+  - name: fs_dup
+    summary: 复制 fd，返回的新 fd 与原 fd 共享文件偏移。
+    inputs:
+      - { name: fd, type: fd }
+    output: fd
+    side_effects: reversible
+    errors: [OA_EBADF, OA_ENOMEM]
+
+  - name: fs_dup2
+    summary: 把 oldfd 复制到指定 newfd（必要时替换 newfd）。
+    inputs:
+      - { name: oldfd, type: fd }
+      - { name: newfd, type: fd }
+    output: fd
+    side_effects: reversible
+    errors: [OA_EBADF, OA_EINVAL]
 
   - name: fs_chdir
     summary: 切换进程 cwd；目标必须是目录。

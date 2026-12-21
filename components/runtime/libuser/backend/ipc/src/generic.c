@@ -10,17 +10,97 @@
 #include "libuser.h"
 #include "mk.h"
 #include "fs.h"
+#include "fs_ipc.h"
 
 #define OA_IPC_EBADF (-9)
 #define OA_IPC_ENOSYS (-95)
 
+#define OA_IPC_FD_SLOTS 32
+
+typedef struct {
+    int used;
+    int fd;
+    char path[FS_IPC_MAX_PATH];
+    unsigned long cursor;
+} oa_ipc_fd_t;
+
+static oa_ipc_fd_t g_ipc_fds[OA_IPC_FD_SLOTS];
+
+static oa_ipc_fd_t *ipc_fd_find(int fd) {
+    for (int i = 0; i < OA_IPC_FD_SLOTS; i++) {
+        if (g_ipc_fds[i].used && g_ipc_fds[i].fd == fd) {
+            return &g_ipc_fds[i];
+        }
+    }
+    return 0;
+}
+
+static oa_ipc_fd_t *ipc_fd_slot(int fd) {
+    for (int i = 0; i < OA_IPC_FD_SLOTS; i++) {
+        if (g_ipc_fds[i].used && g_ipc_fds[i].fd == fd) {
+            return &g_ipc_fds[i];
+        }
+    }
+    for (int i = 0; i < OA_IPC_FD_SLOTS; i++) {
+        if (!g_ipc_fds[i].used) {
+            g_ipc_fds[i].used = 1;
+            g_ipc_fds[i].fd = fd;
+            g_ipc_fds[i].path[0] = 0;
+            g_ipc_fds[i].cursor = 0;
+            return &g_ipc_fds[i];
+        }
+    }
+    return 0;
+}
+
+static void ipc_fd_untrack(int fd) {
+    oa_ipc_fd_t *slot = ipc_fd_find(fd);
+    if (slot) {
+        slot->used = 0;
+        slot->fd = 0;
+        slot->path[0] = 0;
+        slot->cursor = 0;
+    }
+}
+
+static void ipc_fd_track(int fd, const char *path, unsigned long cursor) {
+    if (fd < FS_FD_FIRST) {
+        return;
+    }
+    oa_ipc_fd_t *slot = ipc_fd_slot(fd);
+    if (!slot) {
+        return;
+    }
+    unsigned long i = 0;
+    if (path) {
+        while (path[i] && i + 1 < sizeof(slot->path)) {
+            slot->path[i] = path[i];
+            i++;
+        }
+    }
+    slot->path[i] = 0;
+    slot->cursor = cursor;
+}
+
 long oa_open(const char *path, int flags, int mode) {
     (void)mode;
-    return fs_open(path, flags);
+    char abs[FS_IPC_MAX_PATH];
+    if (fs_abs_path(path, abs, sizeof(abs)) != 0) {
+        abs[0] = 0;
+    }
+    long fd = fs_open(path, flags);
+    if (fd >= 0) {
+        ipc_fd_track((int)fd, abs, 0);
+    }
+    return fd;
 }
 
 long oa_close(int fd) {
-    return fs_close(fd);
+    long rc = fs_close(fd);
+    if (rc >= 0) {
+        ipc_fd_untrack(fd);
+    }
+    return rc;
 }
 
 long oa_lseek(int fd, long offset, int whence) {
@@ -45,6 +125,34 @@ long oa_unlink(const char *path) {
     return fs_unlink(path);
 }
 
+long oa_rmdir(const char *path) {
+    return fs_rmdir(path);
+}
+
+long oa_getdents(int fd, oa_dirent_t *out) {
+    if (!out) {
+        return OA_IPC_EBADF;
+    }
+    oa_ipc_fd_t *slot = ipc_fd_find(fd);
+    if (!slot || slot->path[0] == 0) {
+        return OA_IPC_EBADF;
+    }
+    fs_dirent_t entry;
+    long rc = fs_readdir(slot->path, slot->cursor, &entry);
+    if (rc <= 0) {
+        return rc;
+    }
+    slot->cursor++;
+    out->type = entry.type;
+    unsigned long i = 0;
+    while (entry.name[i] && i + 1 < sizeof(out->name)) {
+        out->name[i] = entry.name[i];
+        i++;
+    }
+    out->name[i] = 0;
+    return 1;
+}
+
 long oa_chdir(const char *path) {
     return fs_chdir(path);
 }
@@ -55,7 +163,8 @@ long oa_getcwd(char *buf, unsigned long len) {
 
 long oa_write(int fd, const void *buf, unsigned long len) {
     if (fd == 1 || fd == 2) {
-        return mk_console_write_raw(buf, len);
+        long rc = mk_console_write_raw(buf, len);
+        return rc < 0 ? rc : (long)len;
     }
     if (fd >= FS_FD_FIRST) {
         return fs_write_raw(fd, buf, len);
@@ -84,32 +193,22 @@ long oa_fork(void) {
 }
 
 long oa_mmap(unsigned long len) {
-    (void)len;
-    return OA_IPC_ENOSYS;
+    return mk_mmap(0, (long)len, 0, 0, -1, 0);
 }
 
 long oa_mmap_file(int fd, unsigned long len, unsigned long off,
                           int prot) {
-    (void)fd;
-    (void)len;
-    (void)off;
-    (void)prot;
-    return OA_IPC_ENOSYS;
+    return mk_mmap(0, (long)len, (long)prot, 0, (long)fd, (long)off);
 }
 
 long oa_mmap_shared(int fd, unsigned long len, unsigned long off,
                             int prot) {
-    (void)fd;
-    (void)len;
-    (void)off;
-    (void)prot;
-    return OA_IPC_ENOSYS;
+    return mk_mmap(0, (long)len, (long)prot, OA_MAP_SHARED, (long)fd,
+                   (long)off);
 }
 
 long oa_munmap(void *addr, unsigned long len) {
-    (void)addr;
-    (void)len;
-    return OA_IPC_ENOSYS;
+    return mk_munmap((long)(unsigned long)addr, (long)len);
 }
 
 long oa_kill(long pid, long sig) {
@@ -119,14 +218,27 @@ long oa_kill(long pid, long sig) {
 }
 
 long oa_dup(int fd) {
-    (void)fd;
-    return OA_IPC_ENOSYS;
+    long rc = fs_dup(fd);
+    if (rc < 0) {
+        return rc;
+    }
+    oa_ipc_fd_t *src = ipc_fd_find(fd);
+    ipc_fd_track((int)rc, src ? src->path : "", src ? src->cursor : 0);
+    return rc;
 }
 
 long oa_dup2(int oldfd, int newfd) {
-    (void)oldfd;
-    (void)newfd;
-    return OA_IPC_ENOSYS;
+    if (oldfd == newfd) {
+        return ipc_fd_find(oldfd) ? oldfd : OA_IPC_EBADF;
+    }
+    long rc = fs_dup2(oldfd, newfd);
+    if (rc < 0) {
+        return rc;
+    }
+    oa_ipc_fd_t *src = ipc_fd_find(oldfd);
+    ipc_fd_untrack(newfd);
+    ipc_fd_track((int)rc, src ? src->path : "", src ? src->cursor : 0);
+    return rc;
 }
 
 long oa_wait_nohang(long pid) {
@@ -147,40 +259,49 @@ long oa_sigprocmask(int how, unsigned int mask) {
 }
 
 long oa_mprotect(void *addr, unsigned long len, int prot) {
-    (void)addr;
-    (void)len;
-    (void)prot;
-    return OA_IPC_ENOSYS;
+    return mk_mprotect((long)(unsigned long)addr, (long)len, (long)prot);
 }
 
 long oa_msync(void *addr, unsigned long len) {
     (void)addr;
     (void)len;
-    return OA_IPC_ENOSYS;
+    return 0;
 }
 
 long oa_fstat(int fd, oa_stat_t *st) {
-    (void)fd;
-    (void)st;
-    return OA_IPC_ENOSYS;
+    if (!st) {
+        return OA_IPC_EBADF;
+    }
+    oa_ipc_fd_t *slot = ipc_fd_find(fd);
+    if (!slot || slot->path[0] == 0) {
+        return OA_IPC_EBADF;
+    }
+    fs_stat_t info;
+    long rc = fs_stat(slot->path, &info);
+    if (rc < 0) {
+        return rc;
+    }
+    st->type = info.type;
+    st->size = info.size;
+    return 0;
 }
 
 long oa_getpid(void) {
-    return OA_IPC_ENOSYS;
+    return mk_getpid();
 }
 
 long oa_gettid(void) {
-    return OA_IPC_ENOSYS;
+    return mk_gettid();
 }
 
 long oa_exit(int code) {
-    (void)code;
-    return OA_IPC_ENOSYS;
+    mk_exit((int)code);
+    return 0;
 }
 
 long oa_exit_group(int code) {
-    (void)code;
-    return OA_IPC_ENOSYS;
+    mk_exit_group((int)code);
+    return 0;
 }
 
 long oa_set_tls(unsigned long tls) {
@@ -223,8 +344,12 @@ long oa_futex_wake(void *uaddr, int count) {
 }
 
 long oa_brk(unsigned long addr) {
-    (void)addr;
-    return OA_IPC_ENOSYS;
+    return mk_brk(addr);
+}
+
+long oa_sleep_ms(unsigned long ms) {
+    mk_sleep(ms);
+    return 0;
 }
 
 long oa_clock_ms(void) {

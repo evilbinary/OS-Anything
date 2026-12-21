@@ -178,6 +178,29 @@ static inline int fs_ipc_decode_unlink_path(const mk_msg_t *msg, char *out, unsi
     return fs_ipc_get_string(msg, 0, out, max);
 }
 
+static inline void fs_ipc_encode_rmdir(mk_msg_t *msg, const char *path) {
+    memset(msg, 0, sizeof(*msg));
+    msg->label = FS_IPC_OP_RMDIR;
+    fs_ipc_put_string(msg, 0, path, 80UL);
+}
+
+static inline int fs_ipc_decode_rmdir_path(const mk_msg_t *msg, char *out, unsigned long max) {
+    return fs_ipc_get_string(msg, 0, out, max);
+}
+
+static inline void fs_ipc_encode_dup(mk_msg_t *msg, int fd) {
+    memset(msg, 0, sizeof(*msg));
+    msg->label = FS_IPC_OP_DUP;
+    msg->words[0] = (unsigned long)(long)(fd);
+}
+
+static inline void fs_ipc_encode_dup2(mk_msg_t *msg, int oldfd, int newfd) {
+    memset(msg, 0, sizeof(*msg));
+    msg->label = FS_IPC_OP_DUP2;
+    msg->words[0] = (unsigned long)(long)(oldfd);
+    msg->words[1] = (unsigned long)(long)(newfd);
+}
+
 static inline void fs_ipc_encode_bulk_attach(mk_msg_t *msg, unsigned long magic, unsigned long version, unsigned int cap) {
     memset(msg, 0, sizeof(*msg));
     msg->label = FS_IPC_OP_BULK_ATTACH;

@@ -101,6 +101,8 @@ long oa_lseek(int fd, long offset, int whence);
 long oa_stat(const char *path, oa_stat_t *st);
 long oa_mkdir(const char *path);
 long oa_unlink(const char *path);
+long oa_rmdir(const char *path);
+long oa_getdents(int fd, oa_dirent_t *out);
 long oa_chdir(const char *path);
 long oa_getcwd(char *buf, unsigned long len);
 long oa_write(int fd, const void *buf, unsigned long len);
@@ -134,6 +136,7 @@ long oa_futex_wait_timeout(void *uaddr, unsigned int value,
                            unsigned long timeout_ms);
 long oa_futex_wake(void *uaddr, int count);
 long oa_brk(unsigned long addr);
+long oa_sleep_ms(unsigned long ms);
 long oa_getcpu(void);
 long oa_setaffinity(int pid, int cpu);
 long oa_ps(char *buf, unsigned long len);

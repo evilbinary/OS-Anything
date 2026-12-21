@@ -10,10 +10,12 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <pthread.h>
+#include <semaphore.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/mman.h>
+#include <threads.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -99,6 +101,19 @@ static void *barrier_worker(void *arg) {
     (void)arg;
     int rc = pthread_barrier_wait(&g_barrier);
     return (void *)(uintptr_t)(rc == PTHREAD_BARRIER_SERIAL_THREAD ? 2 : 1);
+}
+
+static int c11_worker_fn(void *arg) {
+    return (int)(intptr_t)arg + 1;
+}
+
+static sem_t g_sem;
+
+static void *sem_worker(void *arg) {
+    (void)arg;
+    sem_post(&g_sem);
+    sem_post(&g_sem);
+    return 0;
 }
 
 static pthread_key_t g_key;
@@ -366,6 +381,49 @@ int main(void) {
     }
     posix_ok = posix_ok && getpid() > 0 && gettid() > 0;
     printf("[musl-pthread-test] posix %s\n", posix_ok ? "ok" : "fail");
+
+    int c11_ok = 0;
+    thrd_t worker;
+    int worker_result = 0;
+    mtx_t c11_mtx;
+    cnd_t c11_cnd;
+    tss_t c11_tss;
+    if (thrd_create(&worker, c11_worker_fn, (void *)(intptr_t)41) ==
+            thrd_success &&
+        thrd_join(worker, &worker_result) == thrd_success &&
+        worker_result == 42 && thrd_equal(thrd_current(), thrd_current()) &&
+        mtx_init(&c11_mtx, mtx_plain) == thrd_success &&
+        mtx_lock(&c11_mtx) == thrd_success &&
+        mtx_trylock(&c11_mtx) == thrd_busy &&
+        mtx_unlock(&c11_mtx) == thrd_success &&
+        cnd_init(&c11_cnd) == thrd_success &&
+        tss_create(&c11_tss, 0) == thrd_success) {
+        c11_ok = (tss_set(c11_tss, (void *)(uintptr_t)0x1234) ==
+                      thrd_success &&
+                  tss_get(c11_tss) == (void *)(uintptr_t)0x1234);
+        tss_delete(c11_tss);
+        cnd_destroy(&c11_cnd);
+        mtx_destroy(&c11_mtx);
+    }
+    printf("[musl-pthread-test] c11 %s\n", c11_ok ? "ok" : "fail");
+
+    int sem_ok = 0;
+    if (sem_init(&g_sem, 0, 0) == 0) {
+        pthread_t sem_thread;
+        int sc = pthread_create(&sem_thread, NULL, sem_worker, 0);
+        if (sc == 0) {
+            int w1 = sem_wait(&g_sem);
+            int w2 = sem_wait(&g_sem);
+            int value = -1;
+            int gv = sem_getvalue(&g_sem, &value);
+            int j = pthread_join(sem_thread, 0);
+            sem_ok = (w1 == 0 && w2 == 0 && gv == 0 && value == 0 &&
+                      j == 0 && sem_trywait(&g_sem) == -1 &&
+                      errno == EAGAIN);
+        }
+        sem_destroy(&g_sem);
+    }
+    printf("[musl-pthread-test] sem %s\n", sem_ok ? "ok" : "fail");
 
     printf("[musl-pthread-test] done\n");
     return 0;

@@ -6,8 +6,9 @@
  *
  * Small libc/math compatibility layer used when the YUI port is linked with
  * the OS-Anything musl subset.  Only the helpers actually needed by YUI/cJSON
- * are provided: strtod, a small sscanf, getenv/system stubs and the handful
- * of libm functions used by layout/animation/rendering code.
+ * are provided: strtod, getenv/system stubs and the handful of libm
+ * functions used by layout/animation/rendering code.  stdio file calls
+ * and sscanf now come from the complete musl port.
  */
 
 #include <stdarg.h>
@@ -30,18 +31,6 @@ static int compat_digit(int c) {
     return c >= '0' && c <= '9';
 }
 
-static int compat_hex(int c) {
-    if (c >= '0' && c <= '9') {
-        return c - '0';
-    }
-    if (c >= 'a' && c <= 'f') {
-        return c - 'a' + 10;
-    }
-    if (c >= 'A' && c <= 'F') {
-        return c - 'A' + 10;
-    }
-    return -1;
-}
 
 char *getenv(const char *name) {
     (void)name;
@@ -125,148 +114,6 @@ double strtod(const char *nptr, char **endptr) {
     return value * (double)sign;
 }
 
-int sscanf(const char *str, const char *format, ...) {
-    const char *in = str;
-    const char *fmt = format;
-    va_list ap;
-    int assigned = 0;
-    va_start(ap, format);
-    while (*fmt) {
-        if (compat_space((unsigned char)*fmt)) {
-            while (compat_space((unsigned char)*in)) {
-                in++;
-            }
-            while (compat_space((unsigned char)*fmt)) {
-                fmt++;
-            }
-            continue;
-        }
-        if (*fmt != '%') {
-            if (*in != *fmt) {
-                break;
-            }
-            in++;
-            fmt++;
-            continue;
-        }
-        fmt++;
-        if (*fmt == '%') {
-            if (*in != '%') {
-                break;
-            }
-            in++;
-            fmt++;
-            continue;
-        }
-        int width = 0;
-        while (compat_digit((unsigned char)*fmt)) {
-            width = width * 10 + (*fmt - '0');
-            fmt++;
-        }
-        int length = 0;
-        if (*fmt == 'h') {
-            if (fmt[1] == 'h') {
-                length = 2;
-                fmt += 2;
-            } else {
-                length = 1;
-                fmt++;
-            }
-        } else if (*fmt == 'l') {
-            length = 3;
-            fmt++;
-        }
-        char conv = *fmt;
-        if (!conv) {
-            break;
-        }
-        fmt++;
-        if (conv == 'd' || conv == 'i' || conv == 'u' || conv == 'x' ||
-            conv == 'X') {
-            while (compat_space((unsigned char)*in)) {
-                in++;
-            }
-            const char *start = in;
-            int base = (conv == 'x' || conv == 'X') ? 16 : 10;
-            int sign = 1;
-            if (*in == '-') {
-                sign = -1;
-                in++;
-            } else if (*in == '+') {
-                in++;
-            }
-            if (base == 16 && in[0] == '0' && (in[1] == 'x' || in[1] == 'X')) {
-                in += 2;
-            }
-            unsigned long value = 0;
-            int count = 0;
-            while (*in && (width == 0 || count < width)) {
-                int d = (base == 16) ? compat_hex((unsigned char)*in)
-                                     : (*in >= '0' && *in <= '9' ? *in - '0' : -1);
-                if (d < 0 || d >= base) {
-                    break;
-                }
-                value = value * (unsigned long)base + (unsigned long)d;
-                in++;
-                count++;
-            }
-            if (count == 0) {
-                in = start;
-                break;
-            }
-            long signed_value = (long)value * sign;
-            if (length == 2) {
-                *va_arg(ap, unsigned char *) = (unsigned char)signed_value;
-            } else if (length == 1) {
-                *va_arg(ap, unsigned short *) = (unsigned short)signed_value;
-            } else if (length == 3) {
-                *va_arg(ap, long *) = signed_value;
-            } else if (conv == 'x' || conv == 'X' || conv == 'u') {
-                *va_arg(ap, unsigned int *) = (unsigned int)signed_value;
-            } else {
-                *va_arg(ap, int *) = (int)signed_value;
-            }
-            assigned++;
-        } else if (conv == 'f' || conv == 'e' || conv == 'g' || conv == 'E' ||
-                   conv == 'G') {
-            while (compat_space((unsigned char)*in)) {
-                in++;
-            }
-            char *end = NULL;
-            double value = strtod(in, &end);
-            if (end == in) {
-                break;
-            }
-            in = end;
-            if (length == 3 || conv == 'g' || conv == 'G') {
-                *va_arg(ap, double *) = value;
-            } else {
-                *va_arg(ap, float *) = (float)value;
-            }
-            assigned++;
-        } else if (conv == 's') {
-            while (compat_space((unsigned char)*in)) {
-                in++;
-            }
-            if (!*in) {
-                break;
-            }
-            char *out = va_arg(ap, char *);
-            int count = 0;
-            while (*in && !compat_space((unsigned char)*in) &&
-                   (width == 0 || count < width)) {
-                *out++ = *in++;
-                count++;
-            }
-            *out = 0;
-            assigned++;
-        } else {
-            break;
-        }
-    }
-    va_end(ap);
-    return assigned;
-}
 
 /* ---- libm subset ------------------------------------------------------- */
 
@@ -472,88 +319,3 @@ double pow(double x, double y) {
     return exp(y * log(x));
 }
 
-/* ---- minimal stdio file wrappers for layer/theme JSON loading ----------- */
-
-typedef struct {
-    int fd;
-    int eof;
-} yui_file_t;
-
-FILE *fopen(const char *path, const char *mode) {
-    if (!path) {
-        return NULL;
-    }
-    int flags = OA_O_RDONLY;
-    if (mode) {
-        if (mode[0] == 'w') {
-            flags = OA_O_WRONLY | OA_O_CREAT | OA_O_TRUNC;
-        } else if (mode[0] == 'a') {
-            flags = OA_O_WRONLY | OA_O_CREAT;
-        } else if (mode[0] == 'r' && mode[1] == '+') {
-            flags = OA_O_RDWR;
-        }
-    }
-    int fd = (int)oa_open(path, flags, 0644);
-    if (fd < 0) {
-        return NULL;
-    }
-    yui_file_t *f = (yui_file_t *)malloc(sizeof(yui_file_t));
-    if (!f) {
-        oa_close(fd);
-        return NULL;
-    }
-    f->fd = fd;
-    f->eof = 0;
-    return (FILE *)f;
-}
-
-int fclose(FILE *stream) {
-    if (!stream) {
-        return EOF;
-    }
-    yui_file_t *f = (yui_file_t *)stream;
-    oa_close(f->fd);
-    free(f);
-    return 0;
-}
-
-int fseek(FILE *stream, long offset, int whence) {
-    if (!stream) {
-        return -1;
-    }
-    yui_file_t *f = (yui_file_t *)stream;
-    int w = (whence == SEEK_END) ? 2 : (whence == SEEK_CUR ? 1 : 0);
-    long rc = oa_lseek(f->fd, offset, w);
-    if (rc >= 0) {
-        f->eof = 0;
-        return 0;
-    }
-    return -1;
-}
-
-long ftell(FILE *stream) {
-    if (!stream) {
-        return -1;
-    }
-    yui_file_t *f = (yui_file_t *)stream;
-    return oa_lseek(f->fd, 0, 1);
-}
-
-size_t fread(void *ptr, size_t size, size_t nmemb, FILE *stream) {
-    if (!stream || !ptr || size == 0 || nmemb == 0) {
-        return 0;
-    }
-    yui_file_t *f = (yui_file_t *)stream;
-    unsigned long want = (unsigned long)(size * nmemb);
-    unsigned char *out = (unsigned char *)ptr;
-    unsigned long done = 0;
-    while (done < want) {
-        long n = oa_read(f->fd, out + done, (long)(want - done));
-        if (n <= 0) {
-            f->eof = 1;
-            break;
-        }
-        done += (unsigned long)n;
-    }
-    return (size_t)(done / (unsigned long)size);
-}

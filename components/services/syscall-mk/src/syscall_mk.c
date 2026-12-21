@@ -976,6 +976,227 @@ static long sys_yield(long a0, long a1, long a2, long a3, long a4, long a5) {
     return 0;
 }
 
+#define MK_MMAP_PAGE_SIZE 4096UL
+#define MK_BRK_BYTES (1024UL * 1024UL)
+#define MK_BRK_SLOTS 4
+
+typedef struct {
+    int used;
+    int pid;
+    unsigned long base;
+    unsigned long current;
+    unsigned long limit;
+} mk_brk_slot_t;
+
+static mk_brk_slot_t g_brk_slots[MK_BRK_SLOTS];
+
+static int mk_align_len(long len, unsigned long *out) {
+    if (len <= 0) {
+        return -22;
+    }
+    unsigned long size = (unsigned long)len;
+    if (size > OA_USER_MMAP_SIZE ||
+        size > ~0UL - (MK_MMAP_PAGE_SIZE - 1UL)) {
+        return -12;
+    }
+    size = (size + MK_MMAP_PAGE_SIZE - 1UL) & ~(MK_MMAP_PAGE_SIZE - 1UL);
+    if (size > OA_USER_MMAP_SIZE) {
+        return -12;
+    }
+    *out = size;
+    return 0;
+}
+
+static int mk_check_prot(long raw, int default_rw, unsigned long *out) {
+    unsigned long prot = (unsigned long)raw;
+    if (default_rw && prot == 0) {
+        prot = OA_PROT_READ | OA_PROT_WRITE;
+    }
+    if (prot & ~(OA_PROT_READ | OA_PROT_WRITE | OA_PROT_EXEC)) {
+        return -22;
+    }
+    if (!(prot & OA_PROT_READ)) {
+        return -13;
+    }
+    if ((prot & (OA_PROT_WRITE | OA_PROT_EXEC)) ==
+        (OA_PROT_WRITE | OA_PROT_EXEC)) {
+        return -13;
+    }
+    *out = prot;
+    return 0;
+}
+
+static long sys_getpid(long a0, long a1, long a2, long a3, long a4, long a5) {
+    (void)a0;
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    return (long)process_current();
+}
+
+static long sys_gettid(long a0, long a1, long a2, long a3, long a4, long a5) {
+    (void)a0;
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    return (long)process_current();
+}
+
+static long sys_mmap(long addr, long len, long prot_arg, long flags,
+                     long fd, long off) {
+    (void)addr;
+    (void)flags;
+    (void)off;
+    if (fd >= 0) {
+        return -95;
+    }
+    unsigned long size = 0;
+    int rc = mk_align_len(len, &size);
+    if (rc != 0) {
+        return rc;
+    }
+    unsigned long prot = 0;
+    rc = mk_check_prot(prot_arg, 1, &prot);
+    if (rc != 0) {
+        return rc;
+    }
+    int pid = process_current();
+    oa_aspace_t space = pid > 0 ? process_aspace(pid) : 0;
+    if (!space) {
+        return -22;
+    }
+    unsigned long pages = size / MK_MMAP_PAGE_SIZE;
+    unsigned long va = aspace_mmap_alloc(space, pages);
+    if (!va) {
+        return -12;
+    }
+    int arc = aspace_mmap_private(space, va, size);
+    if (arc != 0) {
+        (void)aspace_unmap(space, va, size);
+        return (long)arc;
+    }
+    if (prot != (OA_PROT_READ | OA_PROT_WRITE)) {
+        arc = aspace_protect(space, va, size, prot);
+        if (arc != 0) {
+            (void)aspace_unmap(space, va, size);
+            return (long)arc;
+        }
+    }
+    return (long)va;
+}
+
+static long sys_munmap(long addr, long len, long a2, long a3, long a4,
+                       long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    if (addr <= 0 || (((unsigned long)addr) & (MK_MMAP_PAGE_SIZE - 1UL))) {
+        return -22;
+    }
+    unsigned long size = 0;
+    int rc = mk_align_len(len, &size);
+    if (rc != 0) {
+        return rc;
+    }
+    int pid = process_current();
+    oa_aspace_t space = pid > 0 ? process_aspace(pid) : 0;
+    if (!space) {
+        return -22;
+    }
+    return (long)aspace_unmap(space, (unsigned long)addr, size);
+}
+
+static long sys_mprotect(long addr, long len, long prot_arg, long a3,
+                         long a4, long a5) {
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    if (addr <= 0 || (((unsigned long)addr) & (MK_MMAP_PAGE_SIZE - 1UL))) {
+        return -22;
+    }
+    unsigned long size = 0;
+    int rc = mk_align_len(len, &size);
+    if (rc != 0) {
+        return rc;
+    }
+    unsigned long prot = 0;
+    rc = mk_check_prot(prot_arg, 0, &prot);
+    if (rc != 0) {
+        return rc;
+    }
+    int pid = process_current();
+    oa_aspace_t space = pid > 0 ? process_aspace(pid) : 0;
+    if (!space) {
+        return -22;
+    }
+    return (long)aspace_protect(space, (unsigned long)addr, size, prot);
+}
+
+static long sys_brk(long addr, long a1, long a2, long a3, long a4, long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = process_current();
+    oa_aspace_t space = pid > 0 ? process_aspace(pid) : 0;
+    if (!space) {
+        return -22;
+    }
+    mk_brk_slot_t *slot = 0;
+    for (int i = 0; i < MK_BRK_SLOTS; i++) {
+        if (g_brk_slots[i].used && g_brk_slots[i].pid == pid) {
+            slot = &g_brk_slots[i];
+            break;
+        }
+        if (!g_brk_slots[i].used && !slot) {
+            slot = &g_brk_slots[i];
+        }
+    }
+    if (!slot) {
+        return -11;
+    }
+    if (!slot->used) {
+        unsigned long bytes = MK_BRK_BYTES;
+        if (bytes > OA_USER_MMAP_SIZE) {
+            bytes = OA_USER_MMAP_SIZE;
+        }
+        bytes &= ~(MK_MMAP_PAGE_SIZE - 1UL);
+        if (bytes == 0) {
+            return -12;
+        }
+        unsigned long pages = bytes / MK_MMAP_PAGE_SIZE;
+        unsigned long va = aspace_mmap_alloc(space, pages);
+        if (!va) {
+            return -12;
+        }
+        int rc = aspace_mmap_private(space, va, bytes);
+        if (rc != 0) {
+            (void)aspace_unmap(space, va, bytes);
+            return (long)rc;
+        }
+        slot->used = 1;
+        slot->pid = pid;
+        slot->base = va;
+        slot->current = va;
+        slot->limit = va + bytes;
+    }
+    if (addr == 0) {
+        return (long)slot->current;
+    }
+    unsigned long target = (unsigned long)addr;
+    if (target < slot->base || target > slot->limit) {
+        return (long)slot->current;
+    }
+    slot->current = target;
+    return (long)slot->current;
+}
+
 static long sys_exit(long code, long a1, long a2, long a3, long a4, long a5) {
     (void)a1;
     (void)a2;
@@ -985,6 +1206,11 @@ static long sys_exit(long code, long a1, long a2, long a3, long a4, long a5) {
     void *next = mk_exit_current((int)code);
     syscall_set_switch_frame(next);
     return 0;
+}
+
+static long sys_exit_group(long code, long a1, long a2, long a3, long a4,
+                           long a5) {
+    return sys_exit(code, a1, a2, a3, a4, a5);
 }
 
 static long sys_cap_grant(long target, long ep, long rights, long a3,
@@ -1209,6 +1435,13 @@ int mk_syscall_init(void) {
         syscall_register(MK_SYS_EP_OWNER, sys_ep_owner) != 0 ||
         syscall_register(MK_SYS_YIELD, sys_yield) != 0 ||
         syscall_register(MK_SYS_EXIT, sys_exit) != 0 ||
+        syscall_register(MK_SYS_GETPID, sys_getpid) != 0 ||
+        syscall_register(MK_SYS_GETTID, sys_gettid) != 0 ||
+        syscall_register(MK_SYS_EXIT_GROUP, sys_exit_group) != 0 ||
+        syscall_register(MK_SYS_MMAP, sys_mmap) != 0 ||
+        syscall_register(MK_SYS_MUNMAP, sys_munmap) != 0 ||
+        syscall_register(MK_SYS_MPROTECT, sys_mprotect) != 0 ||
+        syscall_register(MK_SYS_BRK, sys_brk) != 0 ||
         syscall_register(60, sys_exit) != 0) {
         return -1;
     }

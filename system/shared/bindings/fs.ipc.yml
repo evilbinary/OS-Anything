@@ -168,6 +168,40 @@ operations:
       path: { arg: path, fits: true }
       result: { kind: status }
 
+  - name: rmdir
+    op: FS_IPC_OP_RMDIR
+    handler: op_rmdir
+    args:
+      - { name: path, type: string, word: 0, max: 80 }
+    result: { type: i32, word: 0 }
+    client:
+      name: fs_rmdir
+      path: { arg: path, fits: true }
+      result: { kind: status }
+
+  - name: dup
+    op: FS_IPC_OP_DUP
+    handler: op_dup
+    args:
+      - { name: fd, type: i32, word: 0, c_type: int }
+    result: { type: i32, word: 0 }
+    client:
+      name: fs_dup
+      params: [fd]
+      result: { kind: word, word: 0 }
+
+  - name: dup2
+    op: FS_IPC_OP_DUP2
+    handler: op_dup2
+    args:
+      - { name: oldfd, type: i32, word: 0, c_type: int }
+      - { name: newfd, type: i32, word: 1, c_type: int }
+    result: { type: i32, word: 0 }
+    client:
+      name: fs_dup2
+      params: [oldfd, newfd]
+      result: { kind: word, word: 0 }
+
   - name: bulk_attach
     op: FS_IPC_OP_BULK_ATTACH
     handler: op_bulk_attach

@@ -6,9 +6,9 @@
 apiVersion: osa/v0
 kind: Interface
 id: mk.syscall.v1
-version: 1.0.0
-status: draft
-summary: 微内核 syscall ABI/personality。注册 IPC（call/send/recv）、IRQ cap、SHM cap、clock、ps、wait、yield、exit、spawn 等 handler；特权内核只提供 task factory。
+version: 1.1.0
+status: experimental
+summary: 微内核 syscall ABI/personality。注册 IPC（call/send/recv）、IRQ cap、SHM cap、clock、ps、wait、yield、exit、spawn，以及 POSIX/libuser 所需的 getpid/gettid/exit_group（TID=PID，exit_group 复用 exit）、匿名 mmap/munmap/mprotect/brk（per-process aspace mmap 区域按需分页 + 1 MiB brk 堆区）等 handler；特权内核只提供 task factory，文件/目录操作继续通过 EL0 vfs 服务的 fs.v1 IPC 完成。
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 

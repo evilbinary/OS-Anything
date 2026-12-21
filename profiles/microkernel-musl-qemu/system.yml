@@ -1,0 +1,139 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-21
+
+apiVersion: osa/v0
+kind: System
+metadata:
+  name: microkernel-musl-qemu
+  version: 0.1.0
+  channel: edge
+  description: "ARM64 microkernel QEMU musl 完整功能系统：kernel 只负责任务/地址空间/IPC/定时抢占，EL0 运行 console/clock/vfs/service 服务与嵌入式 musl-posix-test，验证 stdio、文件/目录、dup、malloc/mmap/brk、时间与进程 syscall 在 microkernel + libuser IPC backend 上的完整闭环。"
+  author: "evilbinary <rootntsd@gmail.com>"
+  license: Apache-2.0
+
+family: microkernel@0.1
+target: qemu
+platform: raspi5-qemu
+toolchain: aarch64-none-elf
+
+verify:
+  kind: image
+  timeout: 60
+  expect:
+    - "[oa] microkernel: boot"
+    - "[oa] microkernel: ipc ready, entering user mode"
+    - "microkernel console online"
+    - "microkernel clock online"
+    - "microkernel vfs online"
+    - "[musl-posix-init] services ready"
+    - "[musl-posix-test] start"
+    - "[musl-posix-test] scanf ok"
+    - "[musl-posix-test] stdio ok"
+    - "[musl-posix-test] fd ok"
+    - "[musl-posix-test] dir ok"
+    - "[musl-posix-test] memory ok"
+    - "[musl-posix-test] time ok"
+    - "[musl-posix-test] process ok"
+    - "[musl-posix-test] done"
+    - "[musl-posix-test] atexit ok"
+
+assembly:
+  domains:
+    kernel:
+      kind: kernel
+      entry: microkernel
+  instances:
+    kernel: microkernel@0.1.0
+    klog: klog@0.1.0
+    taskfactory: task-factory@0.1.0
+    syscallmk: syscall-mk@0.1.0
+    ipc: ipc@0.1.0
+    usercopy: usercopy@0.1.0
+    cpu: cpu@0.1.0
+    serial: uart-pl011@0.1.0
+    pmm: pmm@0.1.0
+    mmu: mmu-armv8a@0.1.0
+    aspace: aspace-arm64@0.1.0
+    loader: loader-elf@0.1.0
+    process: process@0.1.0
+    sched: sched@0.1.0
+    cap: cap@0.1.0
+    iface: iface@0.1.0
+    notify: notify@0.1.0
+    runtimecore: runtime-core@0.1.0
+    runtimekernel: runtime-kernel@0.1.0
+    syscall: syscall@0.1.0
+    exception: exception-arm64@0.1.0
+    context: context-arm64@0.1.0
+    irq: irq@0.1.0
+    intc: gic-v2@0.1.0
+    timer: timer@0.1.0
+    smp: smp-arm64@0.1.0
+    paging: paging@0.1.0
+    timerh: timer-arm-generic@0.1.0
+    vfs-core: services/vfs@0.1.0
+    oafs: oafs@0.1.0
+    fat32: fat32@0.1.0
+    ext2: ext2@0.1.0
+    block: ram-blk@0.1.0
+    service-core:
+      component: service-core@0.1.0
+      domain: service
+  apps:
+    service:
+      component: service
+      embed: true
+      endpoint: 5
+      grants: [1]
+    console:
+      component: console
+      embed: true
+      endpoint: 1
+      grants: [5]
+      boot_uart: true
+    clock:
+      component: clock
+      embed: true
+      endpoint: 2
+      grants: [1, 5]
+    vfs:
+      component: system/vfs
+      embed: true
+      endpoint: 4
+      grants: [1, 2, 5]
+    init:
+      component: musl-posix-init
+      embed: true
+      grants: [1, 5]
+    musl-posix-test:
+      component: musl-posix-test
+      embed: true
+      grants: [1, 2, 4, 5]
+
+policy:
+  network: deny
+
+build:
+  reproducible: true
+  embed_all_users: false
+  user_libs: [iface, runtime-core, runtime-user, service-core, musl]
+
+run:
+  machine: "virt,gic-version=2"
+  cpu: cortex-a53
+  memory: 1G
+  kernel: firmware.elf
+  serial: stdio
+  display: none
+  configs:
+    serial:
+      display: none
+    gui:
+      display: cocoa
+  extra_args:
+    - "-audio"
+    - "none"
+    - "-smp"
+    - "2"

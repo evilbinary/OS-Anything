@@ -77,29 +77,33 @@ size_t __stdout_write(FILE *f, const unsigned char *buf, size_t len) {
 }
 
 size_t __stdio_read(FILE *f, unsigned char *buf, size_t len) {
-    size_t need = len - (f->buf_size ? 1 : 0);
-    if (need == 0) {
-        need = len;
+    size_t main_len = len - (f->buf_size ? 1 : 0);
+    if (main_len == 0) {
+        long rc = oa_read(f->fd, buf, (unsigned long)len);
+        if (rc <= 0) {
+            f->flags |= rc ? F_ERR : F_EOF;
+            return 0;
+        }
+        return (size_t)rc;
     }
-    long rc = oa_read(f->fd, buf, (unsigned long)need);
+    long rc = oa_read(f->fd, buf, (unsigned long)main_len);
     if (rc <= 0) {
         f->flags |= rc ? F_ERR : F_EOF;
         return 0;
     }
     size_t got = (size_t)rc;
-    if (got < need) {
+    if (got < main_len || f->buf_size == 0) {
         return got;
     }
-    if (f->buf_size) {
-        long rc2 = oa_read(f->fd, f->buf, (unsigned long)f->buf_size);
-        if (rc2 > 0) {
-            size_t extra = (size_t)rc2;
-            f->rpos = f->buf;
-            f->rend = f->buf + extra;
-            if (len > 0) {
-                buf[len - 1] = *f->rpos++;
-            }
+    long rc2 = oa_read(f->fd, f->buf, (unsigned long)f->buf_size);
+    if (rc2 > 0) {
+        size_t extra = (size_t)rc2;
+        f->rpos = f->buf;
+        f->rend = f->buf + extra;
+        if (len > 0) {
+            buf[len - 1] = *f->rpos++;
         }
+        return len;
     }
     return got;
 }

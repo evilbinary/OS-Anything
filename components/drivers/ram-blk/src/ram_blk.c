@@ -11,7 +11,7 @@
 
 #include "block_ops.h"
 
-#define RAM_BLK_SECTORS 512U
+#define RAM_BLK_SECTORS 64U
 #define RAM_BLK_BYTES (RAM_BLK_SECTORS * 512U)
 #define RAM_BLK_DEVICES 2
 

@@ -16,6 +16,7 @@
  */
 
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -226,7 +227,16 @@ long __oa_musl_syscall(long nr, long a0, long a1, long a2, long a3,
 #ifdef SYS_newfstatat
     case SYS_newfstatat: {
         oa_stat_t st;
-        long rc = oa_stat((const char *)a1, &st);
+        const char *path = (const char *)a1;
+        long rc;
+        if (!path) {
+            return -EFAULT;
+        }
+        if ((int)a0 >= 0 && path[0] == 0) {
+            rc = oa_fstat((int)a0, &st);
+        } else {
+            rc = oa_stat(path, &st);
+        }
         if (rc < 0) {
             return rc;
         }
@@ -243,16 +253,143 @@ long __oa_musl_syscall(long nr, long a0, long a1, long a2, long a3,
         return stat_from_oa((struct stat *)a1, &st);
     }
 #endif
-    case SYS_getcwd:
-        return oa_getcwd((char *)a0, (unsigned long)a1);
+    case SYS_getdents64: {
+        int fd = (int)a0;
+        unsigned char *buf = (unsigned char *)a1;
+        long len = a2;
+        if (!buf || len <= 0) {
+            return -EINVAL;
+        }
+        long total = 0;
+        unsigned long long ino = 1;
+        while (total + 24 <= len) {
+            oa_dirent_t de;
+            long rc = oa_getdents(fd, &de);
+            if (rc < 0) {
+                return total > 0 ? total : rc;
+            }
+            if (rc == 0) {
+                break;
+            }
+            unsigned long n = 0;
+            while (n < sizeof(de.name) && de.name[n]) {
+                n++;
+            }
+            unsigned long reclen = (19UL + n + 1UL + 7UL) & ~7UL;
+            if (total + (long)reclen > len) {
+                if (total == 0) {
+                    return -EINVAL;
+                }
+                break;
+            }
+            unsigned char *p = buf + total;
+            memset(p, 0, reclen);
+            unsigned long long entry_ino = ino++;
+            for (int i = 0; i < 8; i++) {
+                p[i] = (unsigned char)(entry_ino >> (i * 8));
+            }
+            long long off = total + (long long)reclen;
+            for (int i = 0; i < 8; i++) {
+                p[8 + i] = (unsigned char)((unsigned long long)off >> (i * 8));
+            }
+            p[16] = (unsigned char)(reclen & 0xff);
+            p[17] = (unsigned char)((reclen >> 8) & 0xff);
+            p[18] = de.type == 2 ? 4 : (de.type == 1 ? 8 : 0);
+            memcpy(p + 19, de.name, n);
+            total += (long)reclen;
+        }
+        return total;
+    }
+    case SYS_getcwd: {
+        char *buf = (char *)a0;
+        long rc = oa_getcwd(buf, (unsigned long)a1);
+        if (rc < 0) {
+            return rc;
+        }
+        if (!buf) {
+            return -EFAULT;
+        }
+        return (long)strlen(buf) + 1;
+    }
     case SYS_chdir:
         return oa_chdir((const char *)a0);
     case SYS_mkdirat:
         return oa_mkdir((const char *)a1);
-    case SYS_unlinkat:
-        return oa_unlink((const char *)a1);
+    case SYS_unlinkat: {
+        const char *path = (const char *)a1;
+        if (!path) {
+            return -EFAULT;
+        }
+#ifdef AT_REMOVEDIR
+        if ((a2 & AT_REMOVEDIR) != 0) {
+            return oa_rmdir(path);
+        }
+#endif
+        return oa_unlink(path);
+    }
+    case SYS_dup:
+        return oa_dup((int)a0);
+    case SYS_dup3: {
+        int oldfd = (int)a0;
+        int newfd = (int)a1;
+        if (oldfd == newfd) {
+            return -EINVAL;
+        }
+        return oa_dup2(oldfd, newfd);
+    }
+    case SYS_fcntl: {
+        int fd = (int)a0;
+        int cmd = (int)a1;
+        switch (cmd) {
+        case F_GETFD:
+        case F_SETFD:
+        case F_GETFL:
+        case F_SETFL:
+            return 0;
+        case F_DUPFD:
+#ifdef F_DUPFD_CLOEXEC
+        case F_DUPFD_CLOEXEC:
+#endif
+            return oa_dup(fd);
+        default:
+            return -ENOSYS;
+        }
+    }
+    case SYS_readv:
+    case SYS_writev: {
+        int fd = (int)a0;
+        const struct iovec *iov = (const struct iovec *)a1;
+        int count = (int)a2;
+        if (!iov || count < 0 || count > 1024) {
+            return -EINVAL;
+        }
+        long total = 0;
+        for (int i = 0; i < count; i++) {
+            if ((long)iov[i].iov_len < 0) {
+                return total > 0 ? total : -EINVAL;
+            }
+            if (iov[i].iov_len == 0) {
+                continue;
+            }
+            long rc = nr == SYS_readv
+                          ? oa_read(fd, iov[i].iov_base,
+                                    (unsigned long)iov[i].iov_len)
+                          : oa_write(fd, iov[i].iov_base,
+                                     (unsigned long)iov[i].iov_len);
+            if (rc < 0) {
+                return total > 0 ? total : rc;
+            }
+            total += rc;
+            if ((unsigned long)rc < iov[i].iov_len) {
+                break;
+            }
+        }
+        return total;
+    }
+    case SYS_fsync:
+        return 0;
     case SYS_ioctl:
-        return -ENOSYS;
+        return -ENOTTY;
     case SYS_getpid: {
         long value = oa_getpid();
         return value >= 0 ? value : 1;

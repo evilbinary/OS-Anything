@@ -9,7 +9,7 @@ id: musl
 role: runtime
 version: 1.2.5
 status: experimental
-description: "第三方 musl 1.2.5 C 库 EL0 移植（通过 libuser oa_* 适配 monolithic/baremetal/microkernel/direct 后端）：string/ctype/stdlib/malloc/stdio（整数与字符串格式化）、时间/进程/POSIX 内存封装与常用 pthread 子集，支持 printf/snprintf/qsort/strtol/malloc/pthread_create/join/mutex/cond/rwlock/barrier/spin/once/clock_gettime/nanosleep/getpid/mmap 等；monolithic 下 brk 走 oa_brk 真实堆、大块分配走 oa_mmap/oa_munmap，pthread 使用 oa_clone/oa_futex/TLS 与定时等待。"
+description: "第三方 musl 1.2.5 C 库 EL0 移植（通过 libuser oa_* 适配 monolithic/baremetal/microkernel/direct 后端）：string/ctype/stdlib/malloc、完整常用 stdio（整数/字符串格式化、fopen/fread/fwrite/fgets/fseek/ftell/rewind/ungetc/scanf/sscanf）、文件与目录（open/read/write/close/lseek/stat/fstat/mkdir/unlink/rmdir/getdents/chdir/getcwd/dup/dup2/opendir/readdir/closedir）、时间/进程/POSIX 内存封装、常用 pthread 子集、C11 <threads.h> 适配与匿名信号量；monolithic 下 brk 走 oa_brk 真实堆、大块分配走 oa_mmap/oa_munmap、文件系统经 syscall-mono-posix 的 VFS ramfs、pthread 使用 oa_clone/oa_futex/TLS 与定时等待。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: MIT
 language: c
@@ -41,10 +41,12 @@ implementations:
     source: port/musl_port.c
     sources: &musl_sources
       - port/stdio_port.c
+      - port/scanf_port.c
       - port/musl_compat.c
       - port/pthread_port.c
       - port/time_port.c
       - port/libc_port.c
+      - port/threads_port.c
       - $third_party/src/string/bcmp.c
       - $third_party/src/string/bcopy.c
       - $third_party/src/string/bzero.c
@@ -147,6 +149,54 @@ implementations:
       - $third_party/src/stdio/clearerr.c
       - $third_party/src/stdio/fileno.c
       - $third_party/src/stdio/perror.c
+      - $third_party/src/stdio/__fmodeflags.c
+      - $third_party/src/stdio/fopen.c
+      - $third_party/src/stdio/__fdopen.c
+      - $third_party/src/stdio/fclose.c
+      - $third_party/src/stdio/fread.c
+      - $third_party/src/stdio/fgets.c
+      - $third_party/src/stdio/fgetc.c
+      - $third_party/src/stdio/getc.c
+      - $third_party/src/stdio/getchar.c
+      - $third_party/src/stdio/ungetc.c
+      - $third_party/src/stdio/fseek.c
+      - $third_party/src/stdio/ftell.c
+      - $third_party/src/stdio/rewind.c
+      - $third_party/src/stdio/fgetpos.c
+      - $third_party/src/stdio/fsetpos.c
+      - $third_party/src/stdio/setvbuf.c
+      - $third_party/src/stdio/setbuf.c
+      - $third_party/src/stdio/remove.c
+      - $third_party/src/internal/procfdname.c
+      - $third_party/src/fcntl/open.c
+      - $third_party/src/fcntl/openat.c
+      - $third_party/src/fcntl/fcntl.c
+      - $third_party/src/unistd/close.c
+      - $third_party/src/unistd/read.c
+      - $third_party/src/unistd/write.c
+      - $third_party/src/unistd/lseek.c
+      - $third_party/src/unistd/unlink.c
+      - $third_party/src/unistd/unlinkat.c
+      - $third_party/src/unistd/rmdir.c
+      - $third_party/src/unistd/chdir.c
+      - $third_party/src/unistd/getcwd.c
+      - $third_party/src/unistd/dup.c
+      - $third_party/src/unistd/dup2.c
+      - $third_party/src/unistd/dup3.c
+      - $third_party/src/unistd/readv.c
+      - $third_party/src/unistd/writev.c
+      - $third_party/src/unistd/fsync.c
+      - $third_party/src/stat/stat.c
+      - $third_party/src/stat/fstat.c
+      - $third_party/src/stat/fstatat.c
+      - $third_party/src/stat/lstat.c
+      - $third_party/src/stat/mkdir.c
+      - $third_party/src/stat/mkdirat.c
+      - $third_party/src/dirent/opendir.c
+      - $third_party/src/dirent/readdir.c
+      - $third_party/src/dirent/closedir.c
+      - $third_party/src/dirent/rewinddir.c
+      - $third_party/src/dirent/dirfd.c
       - $third_party/src/malloc/oldmalloc/malloc.c
       - $third_party/src/malloc/oldmalloc/aligned_alloc.c
       - $third_party/src/malloc/oldmalloc/malloc_usable_size.c

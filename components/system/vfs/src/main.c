@@ -312,6 +312,46 @@ static void op_unlink(mk_msg_t *msg) {
     }
 }
 
+static void op_rmdir(mk_msg_t *msg) {
+    if (!rights_have(msg, FS_RIGHT_META)) {
+        msg->code = -13;
+        return;
+    }
+    char path[FS_IPC_MAX_PATH];
+    fs_ipc_decode_rmdir_path(msg, path, sizeof(path));
+    long rc = vfs_rmdir((int)msg->from, path);
+    if (rc < 0) {
+        msg->code = rc;
+    }
+}
+
+static void op_dup(mk_msg_t *msg) {
+    if (!(msg->rights & (FS_RIGHT_READ | FS_RIGHT_WRITE))) {
+        msg->code = -13;
+        return;
+    }
+    long rc = vfs_dup((int)msg->from, (int)msg->from, (int)msg->words[0]);
+    if (rc < 0) {
+        msg->code = rc;
+        return;
+    }
+    msg->words[0] = (unsigned long)rc;
+}
+
+static void op_dup2(mk_msg_t *msg) {
+    if (!(msg->rights & (FS_RIGHT_READ | FS_RIGHT_WRITE))) {
+        msg->code = -13;
+        return;
+    }
+    long rc = vfs_dup2((int)msg->from, (int)msg->words[0],
+                       (int)msg->words[1]);
+    if (rc < 0) {
+        msg->code = rc;
+        return;
+    }
+    msg->words[0] = (unsigned long)rc;
+}
+
 typedef struct {
     int used;
     long pid;

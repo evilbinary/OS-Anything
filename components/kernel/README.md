@@ -98,9 +98,26 @@ monolithic EL0 musl pthread:
   + cpu + serial + pmm + mmu + context + exception + irq + cap + timer
   (profile: mono-pthread-qemu, Raspberry Pi 3B/ARMv8-A；libuser oa_clone/oa_futex/oa_set_tls 接入 musl pthread，静态退出栈支持回收线程用户栈，定时 futex 支持 clock_gettime/nanosleep/cond_timedwait/mutex_timedlock，验证 create/join/reclaim/detach/mutex/cond/timedwait/rwlock/barrier/spin/once/time/posix/TLS/errno 隔离)
 
+monolithic EL0 musl 完整 POSIX:
+  kernel-pro + process-mt + syscall-mono + syscall-mono-posix + futex + usercopy + thread + sched-thread
+  + aspace-arm64 + loader-elf + mono-user-loader + musl + musl-posix-test（嵌入式 EL0 ELF）
+  + cpu + serial + pmm + mmu + context + exception + irq + cap + timer
+  (profile: mono-musl-qemu, Raspberry Pi 3B/ARMv8-A；syscall-mono-posix 复用共享 VFS ramfs 核心并注册
+   open/read/write/close/lseek/stat/fstat/mkdir/unlink/rmdir/getdents/chdir/getcwd/dup/dup2，
+   配合 mmap/brk 提供 musl stdio/文件/目录/时间/内存封装完整闭环，验证 scanf/stdio/fd/dup/dir/memory/time/process/atexit)
+
 monolithic POSIX/用户态（后续规划）:
   kernel-pro + process-mt + syscall-mono + syscall-mono-posix + futex + usercopy + thread + sched-thread
-  + loader + fs/vfs + 更完整 POSIX/pthread（文件、信号、brk 等） ...
+  + loader + 更完整 POSIX/pthread（信号、fork/exec/pipe 等） ...
+
+microkernel EL0 musl POSIX:
+  microkernel + process + sched + aspace-arm64 + ipc + task-factory + syscall-mk + usercopy + paging
+  + runtime-core + runtime-kernel + loader-elf + services/vfs + ram-blk + oafs/fat32/ext2
+  + service-core + musl + musl-posix-init + musl-posix-test
+  (profile: microkernel-musl-qemu, QEMU virt/ARMv8-A；syscall-mk 新增 getpid/gettid/exit_group 与
+   per-process mmap/munmap/mprotect/brk；libuser IPC backend 经 fs.v1 IPC + 本地 fd 元数据支持
+   open/read/write/close/lseek/stat/fstat/mkdir/unlink/rmdir/getdents/chdir/getcwd/dup/dup2；
+   musl 与 monolithic 共用 libuser oa_* 适配，验证 stdio/scanf/文件/目录/内存/时间/退出完整闭环)
 
 microkernel:
   microkernel + process + sched + aspace + ipc + task-factory ...

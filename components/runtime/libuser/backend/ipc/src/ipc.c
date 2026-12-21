@@ -469,6 +469,36 @@ long mk_sleep_ticks(unsigned long ticks) {
     return mk_syscall6(MK_SYS_SLEEP_TICKS, (long)ticks, 0, 0, 0, 0, 0);
 }
 
+long mk_getpid(void) {
+    return mk_syscall6(MK_SYS_GETPID, 0, 0, 0, 0, 0, 0);
+}
+
+long mk_gettid(void) {
+    return mk_syscall6(MK_SYS_GETTID, 0, 0, 0, 0, 0, 0);
+}
+
+void mk_exit_group(int code) {
+    mk_syscall6(MK_SYS_EXIT_GROUP, code, 0, 0, 0, 0, 0);
+    for (;;) {
+    }
+}
+
+long mk_mmap(long addr, long len, long prot, long flags, long fd, long off) {
+    return mk_syscall6(MK_SYS_MMAP, addr, len, prot, flags, fd, off);
+}
+
+long mk_munmap(long addr, long len) {
+    return mk_syscall6(MK_SYS_MUNMAP, addr, len, 0, 0, 0, 0);
+}
+
+long mk_mprotect(long addr, long len, long prot) {
+    return mk_syscall6(MK_SYS_MPROTECT, addr, len, prot, 0, 0, 0);
+}
+
+long mk_brk(unsigned long addr) {
+    return mk_syscall6(MK_SYS_BRK, (long)addr, 0, 0, 0, 0, 0);
+}
+
 static long console_iface_write(void *ctx, const char *text,
                                 unsigned long len) {
     return console_write_ep((int)(long)ctx, text, len);

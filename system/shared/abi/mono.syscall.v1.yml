@@ -6,9 +6,9 @@
 apiVersion: osa/v0
 kind: Interface
 id: mono.syscall.v1
-version: 1.3.0
+version: 1.4.0
 status: experimental
-summary: monolithic 核心 syscall 分发接口。管理 128 个槽位的 syscall handler，提供与 libuser SVC ABI 兼容的调用约定（x0 为调用号，x1..x6 为参数）；核心 handler 基于 process-mt.v1/thread.v1，syscall-mono-posix 可在其上注册 POSIX memory syscall（mmap/munmap/mprotect/brk）。
+summary: monolithic 核心 syscall 分发接口。管理 128 个槽位的 syscall handler，提供与 libuser SVC ABI 兼容的调用约定（x0 为调用号，x1..x6 为参数）；核心 handler 基于 process-mt.v1/thread.v1，syscall-mono-posix 可在其上注册 POSIX memory syscall（mmap/munmap/mprotect/brk）及基于共享 VFS ramfs 的文件/目录/fd syscall（open/read/write/close/lseek/stat/fstat/mkdir/unlink/rmdir/getdents/chdir/getcwd/dup/dup2）。
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
@@ -20,11 +20,25 @@ types:
     kind: enum
     values:
       - OA_MONO_SYS_WRITE
-      - OA_MONO_SYS_MMAP
+      - OA_MONO_SYS_OPEN
+      - OA_MONO_SYS_READ
+      - OA_MONO_SYS_CLOSE
       - OA_MONO_SYS_TICKS
+      - OA_MONO_SYS_LSEEK
+      - OA_MONO_SYS_MMAP
+      - OA_MONO_SYS_UNLINK
+      - OA_MONO_SYS_MKDIR
+      - OA_MONO_SYS_STAT
+      - OA_MONO_SYS_GETDENTS
+      - OA_MONO_SYS_RMDIR
+      - OA_MONO_SYS_CHDIR
+      - OA_MONO_SYS_GETCWD
       - OA_MONO_SYS_GETPID
       - OA_MONO_SYS_MUNMAP
+      - OA_MONO_SYS_DUP
+      - OA_MONO_SYS_DUP2
       - OA_MONO_SYS_MPROTECT
+      - OA_MONO_SYS_FSTAT
       - OA_MONO_SYS_BRK
       - OA_MONO_SYS_EXIT
       - OA_MONO_SYS_GETTID
@@ -74,6 +88,8 @@ methods:
       - 新增 gettid/exit_group/set_tls/get_tls 使用 61..64 号段
       - clone/futex 使用 65..66 号段；clone 参数为 (flags, entry, arg, user_stack_top, tls)
       - futex op 为 WAIT=0 / WAKE=1 / WAIT_TIMEOUT=2；WAIT_TIMEOUT 的 a3 为超时毫秒数，由 timer ticks 转换为绝对截止时间
+      - open/read/close/lseek/unlink/mkdir/stat/getdents/rmdir/chdir/getcwd/dup/dup2/fstat 使用与 libuser OA_SYS_* 兼容的 3/4/5/8/10/11/12/13/14/15/16/46/47/54 号段，由 syscall-mono-posix 基于共享 VFS ramfs 注册
+      - fd 0/1/2 为控制台（fd0 非阻塞读串口、fd1/2 写串口），fd >= 3 映射到 VFS 文件/目录；用户态指针经 usercopy 校验与拷贝
 
 compatibility:
   abi: function-call

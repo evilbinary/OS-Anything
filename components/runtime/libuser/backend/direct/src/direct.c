@@ -270,6 +270,11 @@ long oa_brk(unsigned long addr) {
     return OA_DIRECT_ENOSYS;
 }
 
+long oa_sleep_ms(unsigned long ms) {
+    (void)ms;
+    return 0;
+}
+
 long oa_clock_ms(void) {
     return 0;
 }

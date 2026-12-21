@@ -6,15 +6,15 @@
 apiVersion: osa/v0
 kind: Interface
 id: mono.posix.v1
-version: 0.3.0
+version: 0.4.0
 status: experimental
-summary: monolithic POSIX personality 接口。在 mono.syscall.v1 上注册 POSIX 子集；当前已实现匿名 mmap/munmap/mprotect 与 brk 堆扩展（基于 aspace.v1 按需分页），后续扩展 open/read/write/close/lseek/stat/wait/fork/pipe/execve 与 pthread 所需 syscall。
+summary: monolithic POSIX personality 接口。在 mono.syscall.v1 上注册 POSIX 子集；当前已实现匿名 mmap/munmap/mprotect、brk 堆扩展（基于 aspace.v1 按需分页），以及基于共享 VFS ramfs 的文件/目录/fd syscall（open/read/write/close/lseek/stat/fstat/mkdir/unlink/rmdir/getdents/chdir/getcwd/dup/dup2）。
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
 methods:
   - name: mono_posix_init
-    summary: 初始化 POSIX personality 并把 mmap/munmap/mprotect/brk handler 注册到 mono.syscall.v1。
+    summary: 初始化 POSIX personality 并把 mmap/munmap/mprotect/brk 与 VFS 文件/fd handler 注册到 mono.syscall.v1。
     inputs: []
     output: i32
     side_effects: none
@@ -22,6 +22,7 @@ methods:
       - 注册成功返回 0
       - 注册失败返回 -EINVAL
       - 重复调用会覆盖之前的 POSIX handler 注册
+      - 使用 VFS 共享 ramfs 核心，通过 pmm 页分配器提供节点/进程 fd 表存储并保留每进程独立 cwd/fd 状态
 
 compatibility:
   abi: function-call
