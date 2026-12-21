@@ -1,0 +1,44 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+
+apiVersion: osa/v0
+kind: Component
+id: ewokos-nsh
+role: app
+version: 0.1.0
+status: experimental
+description: "原版 Rust NSH 运行时（/bin/nsh）常驻 EL0 应用：全屏 xclient 窗口内运行进程内 Desk Protocol 合成器与上游 TSX 应用。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/main.c
+    include:
+      - ../../thirdparty/ewokos-desktop/port
+    description: 原版 Rust NSH 应用入口 + OS-Anything desk bridge/shim
+    user:
+      source: src/main.c
+      sources:
+        - ../../thirdparty/ewokos-desktop/port/nsh_bridge.c
+        - ../../thirdparty/ewokos-desktop/port/nsh_os_shim.c
+      include:
+        - ../../thirdparty/ewokos-desktop/port
+      linker: ../../thirdparty/ewokos-desktop/port/nsh_runtime.ld
+      archives:
+        - $cache/third_party/ewokos-nsh/osa-libs/libnsh_ewokos_runtime.a
+        - $cache/third_party/ewokos-nsh/osa-libs/libnsh_osa_helper.a

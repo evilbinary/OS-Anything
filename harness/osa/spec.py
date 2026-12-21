@@ -325,6 +325,8 @@ def resolve_component_path(
             Path(root), component, Path(component_dir)
         )
         return base / text[len(THIRD_PARTY_PREFIX):]
+    if text.startswith("$cache/"):
+        return Path(root) / ".cache" / text[len("$cache/"):]
     return Path(component_dir) / text
 
 

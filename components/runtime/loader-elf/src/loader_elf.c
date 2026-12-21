@@ -26,6 +26,15 @@ typedef unsigned long long u64;
 #define OA_USER_CODE_HI 0x48200000UL
 #define OA_USER_DATA_LO 0x48500000UL
 #define OA_USER_DATA_HI 0x48600000UL
+#define OA_USER_EXT_CODE_LO 0x50000000UL
+#define OA_USER_EXT_CODE_HI 0x54000000UL
+#define OA_USER_EXT_DATA_LO 0x54000000UL
+#define OA_USER_EXT_DATA_HI 0x5C000000UL
+
+static int code_region_ok(u64 entry) {
+    return (entry >= OA_USER_CODE_LO && entry < OA_USER_CODE_HI) ||
+           (entry >= OA_USER_EXT_CODE_LO && entry < OA_USER_EXT_CODE_HI);
+}
 
 void *memcpy(void *dst, const void *src, unsigned long n);
 void *memset(void *dst, int c, unsigned long n);
@@ -118,7 +127,9 @@ static int load_elf32(const unsigned char *p, unsigned long size,
             return -22;
         }
         if (!in_region(vaddr, memsz, OA_USER_CODE_LO, OA_USER_CODE_HI) &&
-            !in_region(vaddr, memsz, OA_USER_DATA_LO, OA_USER_DATA_HI)) {
+            !in_region(vaddr, memsz, OA_USER_DATA_LO, OA_USER_DATA_HI) &&
+            !in_region(vaddr, memsz, OA_USER_EXT_CODE_LO, OA_USER_EXT_CODE_HI) &&
+            !in_region(vaddr, memsz, OA_USER_EXT_DATA_LO, OA_USER_EXT_DATA_HI)) {
             return -22;
         }
         if (entry >= vaddr && entry < vaddr + memsz) {
@@ -128,8 +139,16 @@ static int load_elf32(const unsigned char *p, unsigned long size,
         u64 dst = vaddr;
         memcpy((void *)(unsigned long)dst, p + off, (unsigned long)filesz);
         if (memsz > filesz) {
-            memset((void *)(unsigned long)(dst + filesz), 0,
-                   (unsigned long)(memsz - filesz));
+            u64 zva = dst + filesz;
+            u64 zlen = memsz - filesz;
+            /* Extended data BSS (e.g. the large NSH runtime heap arena) is
+             * demand-zeroed page by page when first touched; zeroing it
+             * eagerly here would fault in tens of MiB during boot. */
+            if (!in_region(zva, zlen, OA_USER_EXT_DATA_LO,
+                           OA_USER_EXT_DATA_HI)) {
+                memset((void *)(unsigned long)zva, 0,
+                       (unsigned long)zlen);
+            }
         }
         if (dst < base) {
             base = dst;
@@ -141,8 +160,7 @@ static int load_elf32(const unsigned char *p, unsigned long size,
     }
 
     if (segments == 0 || entry == 0 ||
-        entry < OA_USER_CODE_LO || entry >= OA_USER_CODE_HI ||
-        !entry_covered) {
+        !code_region_ok(entry) || !entry_covered) {
         return -22;
     }
     out->entry = (unsigned long)entry;
@@ -186,7 +204,9 @@ static int load_elf64(const unsigned char *p, unsigned long size,
             return -22;
         }
         if (!in_region(vaddr, memsz, OA_USER_CODE_LO, OA_USER_CODE_HI) &&
-            !in_region(vaddr, memsz, OA_USER_DATA_LO, OA_USER_DATA_HI)) {
+            !in_region(vaddr, memsz, OA_USER_DATA_LO, OA_USER_DATA_HI) &&
+            !in_region(vaddr, memsz, OA_USER_EXT_CODE_LO, OA_USER_EXT_CODE_HI) &&
+            !in_region(vaddr, memsz, OA_USER_EXT_DATA_LO, OA_USER_EXT_DATA_HI)) {
             return -22;
         }
         if (entry >= vaddr && entry < vaddr + memsz) {
@@ -196,8 +216,16 @@ static int load_elf64(const unsigned char *p, unsigned long size,
         u64 dst = vaddr;
         memcpy((void *)(unsigned long)dst, p + off, (unsigned long)filesz);
         if (memsz > filesz) {
-            memset((void *)(unsigned long)(dst + filesz), 0,
-                   (unsigned long)(memsz - filesz));
+            u64 zva = dst + filesz;
+            u64 zlen = memsz - filesz;
+            /* Extended data BSS (e.g. the large NSH runtime heap arena) is
+             * demand-zeroed page by page when first touched; zeroing it
+             * eagerly here would fault in tens of MiB during boot. */
+            if (!in_region(zva, zlen, OA_USER_EXT_DATA_LO,
+                           OA_USER_EXT_DATA_HI)) {
+                memset((void *)(unsigned long)zva, 0,
+                       (unsigned long)zlen);
+            }
         }
         if (dst < base) {
             base = dst;
@@ -209,8 +237,7 @@ static int load_elf64(const unsigned char *p, unsigned long size,
     }
 
     if (segments == 0 || entry == 0 ||
-        entry < OA_USER_CODE_LO || entry >= OA_USER_CODE_HI ||
-        !entry_covered) {
+        !code_region_ok(entry) || !entry_covered) {
         return -22;
     }
     out->entry = (unsigned long)entry;

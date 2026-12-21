@@ -26,11 +26,13 @@ verify:
   - '[shell] ready'
   - '[xclient-demo] window created'
   - '[xclient-demo] ready'
-  - '[ewokos-desktop-test] backend xclient'
-  - '[ewokos-desktop-test] window created 480x270'
-  - '[ewokos-desktop-test] render 480x270'
-  - '[ewokos-desktop-test] pixels ok'
-  - '[ewokos-desktop-test] ready'
+  - '[yui-xserver-test] memory checksum=ec32edd1'
+  - '[yui-xserver-test] backend rollback ok'
+  - '[yui-xserver-test] done'
+  - 'nsh: loading shared font /usr/system/fonts/SarasaMonoSC-Regular.ttf'
+  - 'nsh: runtime ready (1024x768'
+  - "nsh: launched 'desktop' from /apps/desktop in-process"
+  - '[xserver] present id=3 checksum='
 assembly:
   defaults:
     app_grants:
@@ -170,10 +172,12 @@ assembly:
       - xserver
       startup: true
     ewokos-desktop:
-      component: ewokos-desktop-test
+      component: ewokos-nsh
       embed: true
       grants:
       - console
+      - clock
+      - service
       - vfs
       - xserver
       startup: true
@@ -199,12 +203,17 @@ build:
   - { path: etc/desk, source_dir: components/thirdparty/ewokos-desktop/resources/etc/desk }
   - { path: etc/desk.json, source: components/thirdparty/ewokos-desktop/resources/etc/desk.json }
   - { path: etc/display.json, source: components/thirdparty/ewokos-desktop/resources/etc/display.json }
+  - { path: apps, source_dir: .cache/third_party/ewokos-nsh/resources/apps }
+  - { path: usr/system/fonts/SarasaMonoSC-Regular.ttf, source: .cache/third_party/ewokos-nsh/resources/fonts/SarasaMonoSC-Regular.ttf }
   - { path: usr/system/wallpapers/starwars.jpg, source: components/thirdparty/ewokos-desktop/resources/usr/system/wallpapers/starwars.jpg }
+  - { path: tmp/.keep, text: "" }
 run:
   mounts:
   - { path: /bin, source: /ext2/bin }
   - { path: /etc/desk, source: /ext2/etc/desk }
+  - { path: /apps, source: /ext2/apps }
   - { path: /usr/system, source: /ext2/usr/system }
+  - { path: /tmp, source: /ext2/tmp }
   machine: raspi3b
   cpu: cortex-a53
   memory: 1G

@@ -497,11 +497,15 @@ const mk_clock_ops_t clock_ipc_ops = {
 };
 
 void mk_sleep(unsigned long ms) {
-    unsigned long ticks = (ms * MK_TIMER_HZ + 999) / 1000;
-    unsigned long long start = (unsigned long long)mk_clock_get();
-    while ((unsigned long long)mk_clock_get() - start < ticks) {
+    if (ms == 0) {
         mk_yield();
+        return;
     }
+    unsigned long ticks = (ms * MK_TIMER_HZ + 999) / 1000;
+    if (ticks == 0) {
+        ticks = 1;
+    }
+    (void)mk_sleep_ticks(ticks);
 }
 
 /* ------------------------------------------------------------------------- */

@@ -928,6 +928,19 @@ def _resolve_user_app(root: Path, entry, providers: dict[str, str] | None = None
     if source:
         includes = []
 
+    app_linker = None
+    app_archives: list[str] = []
+    if not source:
+        linker_value = user_impl.get("linker") or impl.get("linker")
+        if linker_value:
+            app_linker = spec.resolve_component_path(
+                root, component_dir, component, linker_value
+            )
+        for archive in user_impl.get("archives") or []:
+            app_archives.append(str(spec.resolve_component_path(
+                root, component_dir, component, archive
+            )))
+
     for source_path in sources:
         if not source_path.is_file():
             raise RuntimeError(f"user app source not found: {source_path}")
@@ -937,6 +950,8 @@ def _resolve_user_app(root: Path, entry, providers: dict[str, str] | None = None
         "sources": [str(path) for path in sources],
         "include": [str(path) for path in includes],
         "embed": embed,
+        "linker": str(app_linker) if app_linker else None,
+        "archives": app_archives,
     }
 
 
@@ -2147,7 +2162,12 @@ def build(
                 )
             )
             user_objs.append(cfg_obj)
-        app_builds.append({"id": name, "objects": user_objs})
+        app_builds.append({
+            "id": name,
+            "objects": user_objs,
+            "linker": app.get("linker"),
+            "archives": app.get("archives") or [],
+        })
 
     def _app_progress(result: compile_pool.CompileResult, completed: int) -> None:
         _report(
@@ -2181,14 +2201,23 @@ def build(
             user_link = [lld]
         if not gcc_mode:
             user_link += ["--gc-sections", "--strip-all"]
-        if user_ld_path is not None:
-            user_link += ["-z", "max-page-size=4096", "-T", str(user_ld_path)]
+        app_linker = app_build.get("linker")
+        chosen_ld = Path(app_linker) if app_linker else user_ld_path
+        if app_linker and not chosen_ld.is_file():
+            return _error(f"user app linker not found: {chosen_ld}")
+        if chosen_ld is not None:
+            user_link += ["-z", "max-page-size=4096", "-T", str(chosen_ld)]
         else:
             user_link += ["-Ttext=0x48000000", "-e", "_start"]
         if crt0_obj:
             user_link.append(str(crt0_obj))
         user_link += [str(obj) for obj in lib_objects]
         user_link += [str(obj) for obj in user_objs]
+        for archive in app_build.get("archives") or []:
+            archive_path = Path(archive)
+            if not archive_path.is_file():
+                return _error(f"user app archive not found: {archive_path}")
+            user_link.append(str(archive_path))
         if arm_libgcc:
             user_link.append(arm_libgcc)
         user_link += ["-o", str(user_elf)]

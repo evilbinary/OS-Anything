@@ -321,10 +321,17 @@ void *sync_entry(void *frame) {
     }
 #endif
     int pid = process_current();
+    unsigned long far = 0, elr = 0;
+    __asm__ volatile("mrs %0, far_el1" : "=r"(far));
+    __asm__ volatile("mrs %0, elr_el1" : "=r"(elr));
     serial_puts("[oa] fault pid=");
     serial_putu((unsigned long long)pid);
     serial_puts(" esr=");
     serial_putu((unsigned long long)esr);
+    serial_puts(" far=");
+    serial_puthex((unsigned long long)far);
+    serial_puts(" elr=");
+    serial_puthex((unsigned long long)elr);
     serial_putc('\n');
     void *next = mk_exit_current(-1);
     smp_unlock_all();
@@ -457,6 +464,7 @@ void kernel_main(const oa_boot_info_t *boot) {
         cpu_halt();
     }
 
+    cpu_counter_user_enable();
     if (pmm_init_map(&boot->memmap) != 0) {
         serial_puts("[oa] microkernel: pmm_init failed\n");
         cpu_halt();

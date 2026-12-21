@@ -30,7 +30,7 @@ RESERVED_LANGUAGES = ("rust", "c++", "cpp", "python", "zig")
 SUPPORTED_TOOLCHAINS = ("c", "default")
 RESERVED_TOOLCHAINS = ("rust", "cargo")
 
-MSG_WORDS = 6
+MSG_WORDS = 10
 WORD_BYTES = 8
 
 SCALAR_TYPES = (

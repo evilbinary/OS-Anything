@@ -26,6 +26,11 @@ $defs:
           type: string
       linker:
         type: string
+      archives:
+        type: array
+        description: 预构建静态库/目标文件归档路径，按顺序追加到用户应用链接命令。
+        items:
+          type: string
       crt0:
         type: string
       implementation_slot:

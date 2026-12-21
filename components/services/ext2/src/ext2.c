@@ -89,10 +89,8 @@ static int read_block(unsigned int block, unsigned char *out) {
     }
     unsigned int sectors = g_block_size / EXT2_SECTOR_SIZE;
     unsigned long lba = EXT2_BASE_LBA + (unsigned long)block * sectors;
-    for (unsigned int i = 0; i < sectors; i++) {
-        if (block_read(g_dev, lba + i, 1, out + i * EXT2_SECTOR_SIZE) != 0) {
-            return -5;
-        }
+    if (block_read(g_dev, (unsigned long long)lba, sectors, out) != 0) {
+        return -5;
     }
     return 0;
 }
@@ -131,10 +129,8 @@ static int write_block(unsigned int block, const unsigned char *data) {
     }
     unsigned int sectors = g_block_size / EXT2_SECTOR_SIZE;
     unsigned long lba = EXT2_BASE_LBA + (unsigned long)block * sectors;
-    for (unsigned int i = 0; i < sectors; i++) {
-        if (block_write(g_dev, lba + i, 1, data + i * EXT2_SECTOR_SIZE) != 0) {
-            return -5;
-        }
+    if (block_write(g_dev, (unsigned long long)lba, sectors, data) != 0) {
+        return -5;
     }
     return 0;
 }

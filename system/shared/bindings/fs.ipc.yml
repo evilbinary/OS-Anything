@@ -37,7 +37,7 @@ operations:
     handler: op_open
     args:
       - { name: flags, type: i32, word: 0, c_type: int }
-      - { name: path, type: string, word: 1, max: 40 }
+      - { name: path, type: string, word: 1, max: 72 }
     result: { type: i32, word: 0 }
     client:
       name: fs_open
@@ -110,7 +110,7 @@ operations:
     op: FS_IPC_OP_STAT
     handler: op_stat
     args:
-      - { name: path, type: string, word: 0, max: 48 }
+      - { name: path, type: string, word: 0, max: 80 }
     result: { type: i32, word: 0 }
     client:
       name: fs_stat
@@ -130,7 +130,7 @@ operations:
     handler: op_readdir
     args:
       - { name: cursor, type: u32, word: 0, c_type: unsigned long }
-      - { name: path, type: string, word: 1, max: 40 }
+      - { name: path, type: string, word: 1, max: 72 }
     result: { type: i32, word: 0 }
     client:
       name: fs_readdir
@@ -150,7 +150,7 @@ operations:
     op: FS_IPC_OP_MKDIR
     handler: op_mkdir
     args:
-      - { name: path, type: string, word: 0, max: 48 }
+      - { name: path, type: string, word: 0, max: 80 }
     result: { type: i32, word: 0 }
     client:
       name: fs_mkdir
@@ -161,7 +161,7 @@ operations:
     op: FS_IPC_OP_UNLINK
     handler: op_unlink
     args:
-      - { name: path, type: string, word: 0, max: 48 }
+      - { name: path, type: string, word: 0, max: 80 }
     result: { type: i32, word: 0 }
     client:
       name: fs_unlink

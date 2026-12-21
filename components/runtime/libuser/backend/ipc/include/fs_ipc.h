@@ -15,8 +15,8 @@
 
 #define FS_IPC_READ_CHUNK 40
 #define FS_IPC_WRITE_CHUNK 32
-#define FS_IPC_PATH_MAX 40
-#define FS_IPC_MAX_PATH 64
+#define FS_IPC_PATH_MAX 72
+#define FS_IPC_MAX_PATH 96
 
 #define FS_IPC_OP_OPEN 1
 #define FS_IPC_OP_READ 2
@@ -34,7 +34,7 @@
 
 #define FS_IPC_BULK_MAGIC 0x4653424BUL
 #define FS_IPC_BULK_VERSION 1UL
-#define FS_IPC_BULK_SHM_SIZE 4096UL
+#define FS_IPC_BULK_SHM_SIZE 65536UL
 /* Keep clear of system/net and block client SHM windows. */
 #define FS_IPC_BULK_SHM_VA 0x48740000UL
 

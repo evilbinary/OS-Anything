@@ -15,11 +15,7 @@
 
 #include "service_core.h"
 
-#if defined(__arm__) && !defined(__aarch64__)
 #define SERVICE_MSG_WORDS 10
-#else
-#define SERVICE_MSG_WORDS 6
-#endif
 #define SERVICE_GRANTS_MAX 32
 
 typedef struct {

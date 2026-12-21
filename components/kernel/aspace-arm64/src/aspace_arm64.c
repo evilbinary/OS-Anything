@@ -35,6 +35,14 @@
 #define OA_PHYS_MAP_PAGES (OA_PHYS_MAP_SIZE / 4096UL)
 #define OA_PHYS_MAP_L2_ENTRIES (OA_PHYS_MAP_SIZE / OA_REGION_SIZE)
 #define OA_PHYS_MAP_L1_INDEX ((OA_PHYS_MAP_BASE >> 30) & 511UL)
+#define OA_EXT_CODE_BASE OA_USER_EXT_CODE_BASE
+#define OA_EXT_CODE_SIZE OA_USER_EXT_CODE_SIZE
+#define OA_EXT_CODE_L2_FIRST ((OA_EXT_CODE_BASE >> 21) & 511UL)
+#define OA_EXT_CODE_L2_COUNT (OA_EXT_CODE_SIZE / OA_REGION_SIZE)
+#define OA_EXT_DATA_BASE OA_USER_EXT_DATA_BASE
+#define OA_EXT_DATA_SIZE OA_USER_EXT_DATA_SIZE
+#define OA_EXT_DATA_L2_FIRST ((OA_EXT_DATA_BASE >> 21) & 511UL)
+#define OA_EXT_DATA_L2_COUNT (OA_EXT_DATA_SIZE / OA_REGION_SIZE)
 #define OA_COW_STACK 0x1U
 #define OA_COW_DATA 0x2U
 
@@ -75,8 +83,15 @@ extern void *oa_paging_alloc(unsigned long owner, unsigned long va, int write)
 extern int oa_paging_owns(const void *page) __attribute__((weak));
 extern void oa_paging_release(void *page) __attribute__((weak));
 
+static int is_ext_va(unsigned long va) {
+    return (va >= OA_EXT_CODE_BASE && va < OA_EXT_CODE_BASE + OA_EXT_CODE_SIZE) ||
+           (va >= OA_EXT_DATA_BASE && va < OA_EXT_DATA_BASE + OA_EXT_DATA_SIZE);
+}
+
 static void *aspace_alloc_page(unsigned long owner, unsigned long va, int write) {
-    if (oa_paging_alloc) {
+    /* Extended runtime regions are backed directly by the PMM so large
+     * runtimes cannot exhaust the small legacy paging pool. */
+    if (!is_ext_va(va) && oa_paging_alloc) {
         void *page = oa_paging_alloc(owner, va, write);
         if (page) {
             return page;
@@ -175,6 +190,39 @@ static unsigned long *phys_l2_table(oa_aspace_impl_t *space) {
     return (unsigned long *)space->phys_l2_pa;
 }
 
+static unsigned long *region_l3_table(oa_aspace_impl_t *space,
+                                      unsigned long l2_index, int create) {
+    if (!space || !space->used || l2_index >= 512) {
+        return 0;
+    }
+    unsigned long *l2 = (unsigned long *)space->l2_pa;
+    if (!l2) {
+        return 0;
+    }
+    if ((l2[l2_index] & 3UL) != 3UL) {
+        if (!create || l2[l2_index] != 0) {
+            return 0;
+        }
+        unsigned long *l3 = pmm_alloc();
+        if (!l3) {
+            return 0;
+        }
+        memset(l3, 0, 4096);
+        l2[l2_index] = (unsigned long)l3 | 3UL;
+    }
+    return (unsigned long *)(l2[l2_index] & ~0xFFFUL);
+}
+
+static unsigned long *ext_pte(oa_aspace_impl_t *space, unsigned long va,
+                              int create) {
+    unsigned long l2_index = (va >> 21) & 511UL;
+    unsigned long *l3 = region_l3_table(space, l2_index, create);
+    if (!l3) {
+        return 0;
+    }
+    return &l3[(va & (OA_REGION_SIZE - 1)) / 4096UL];
+}
+
 static unsigned long *phys_pte(oa_aspace_impl_t *space, unsigned long va,
                                int create) {
     if (!space || !space->used || va < OA_PHYS_MAP_BASE ||
@@ -220,6 +268,30 @@ static int memory_page_entry(unsigned long entry) {
     return (entry & 1UL) != 0 && (entry & (7UL << 2)) != 0;
 }
 
+static unsigned long count_l3_table(unsigned long *l3) {
+    unsigned long pages = 0;
+    if (!l3) {
+        return 0;
+    }
+    for (int i = 0; i < 512; i++) {
+        if (memory_page_entry(l3[i])) {
+            pages++;
+        }
+    }
+    return pages;
+}
+
+static unsigned long count_ext_region(const oa_aspace_impl_t *target,
+                                      unsigned long first, unsigned long count) {
+    unsigned long pages = 0;
+    for (unsigned long l2i = first; l2i < first + count; l2i++) {
+        unsigned long *l3 =
+            region_l3_table((oa_aspace_impl_t *)target, l2i, 0);
+        pages += count_l3_table(l3);
+    }
+    return pages;
+}
+
 static unsigned long aspace_count_resident(const oa_aspace_impl_t *target) {
     unsigned long pages = 0;
     unsigned long *tables[3] = {
@@ -228,26 +300,15 @@ static unsigned long aspace_count_resident(const oa_aspace_impl_t *target) {
         (unsigned long *)target->data_l3_pa,
     };
     for (int t = 0; t < 3; t++) {
-        if (!tables[t]) {
-            continue;
-        }
-        for (int i = 0; i < 512; i++) {
-            if (memory_page_entry(tables[t][i])) {
-                pages++;
-            }
-        }
+        pages += count_l3_table(tables[t]);
     }
     for (unsigned long t = 0; t < OA_MMAP_L3_PAGES; t++) {
-        unsigned long *l3 = (unsigned long *)target->mmap_l3_pa[t];
-        if (!l3) {
-            continue;
-        }
-        for (int i = 0; i < 512; i++) {
-            if (memory_page_entry(l3[i])) {
-                pages++;
-            }
-        }
+        pages += count_l3_table((unsigned long *)target->mmap_l3_pa[t]);
     }
+    pages += count_ext_region(target, OA_EXT_CODE_L2_FIRST,
+                              OA_EXT_CODE_L2_COUNT);
+    pages += count_ext_region(target, OA_EXT_DATA_L2_FIRST,
+                              OA_EXT_DATA_L2_COUNT);
     return pages;
 }
 
@@ -289,6 +350,44 @@ static void copy_phys_map(oa_aspace_impl_t *src, oa_aspace_impl_t *dst) {
             }
         }
         dst_l2[i] = (unsigned long)dst_l3 | 3UL;
+    }
+}
+
+static void clone_ext_region(oa_aspace_impl_t *src, oa_aspace_impl_t *dst,
+                             unsigned long first, unsigned long count,
+                             int code) {
+    for (unsigned long l2i = first; l2i < first + count; l2i++) {
+        unsigned long *src_l3 = region_l3_table(src, l2i, 0);
+        if (!src_l3) {
+            continue;
+        }
+        int any = 0;
+        for (int i = 0; i < 512; i++) {
+            if ((src_l3[i] & 1UL) != 0) {
+                any = 1;
+                break;
+            }
+        }
+        if (!any) {
+            continue;
+        }
+        unsigned long *dst_l3 = region_l3_table(dst, l2i, 1);
+        if (!dst_l3) {
+            continue;
+        }
+        unsigned long flags =
+            code ? OA_PAGE_USER_RO
+                 : (OA_PAGE_USER_RO | OA_UXN | OA_PXN | (1UL << 7));
+        for (int i = 0; i < 512; i++) {
+            unsigned long entry = src_l3[i];
+            if ((entry & 1UL) == 0) {
+                continue;
+            }
+            unsigned long pa = entry & 0x0000FFFFFFFFF000UL;
+            pmm_retain_page(pa);
+            src_l3[i] = pa | flags;
+            dst_l3[i] = src_l3[i];
+        }
     }
 }
 
@@ -386,6 +485,12 @@ oa_aspace_t aspace_create(void) {
         l2p[67 + t] = (unsigned long)mmap[t] | 0x3UL;
     }
     for (int i = 67 + (int)OA_MMAP_L3_PAGES; i < 512; i++) {
+        /* Extended code/data L2 slots stay empty and gain L3 tables on
+         * demand; never cover them with kernel block descriptors. */
+        if ((unsigned long)i >= OA_EXT_CODE_L2_FIRST &&
+            (unsigned long)i < OA_EXT_DATA_L2_FIRST + OA_EXT_DATA_L2_COUNT) {
+            continue;
+        }
         l2p[i] = (0x40000000UL + (unsigned long)i * OA_REGION_SIZE)
                  | OA_BLOCK_KERNEL | OA_UXN;
     }
@@ -489,6 +594,10 @@ oa_aspace_t aspace_clone(oa_aspace_t space) {
     memcpy(dst->mmap_prot, src->mmap_prot, sizeof(src->mmap_prot));
     memcpy(dst->mmap_shared, src->mmap_shared, sizeof(src->mmap_shared));
     copy_phys_map(src, dst);
+    clone_ext_region(src, dst, OA_EXT_CODE_L2_FIRST,
+                     OA_EXT_CODE_L2_COUNT, 1);
+    clone_ext_region(src, dst, OA_EXT_DATA_L2_FIRST,
+                     OA_EXT_DATA_L2_COUNT, 0);
 
     dst->resident_pages = aspace_count_resident(dst);
     src->code_ro = 1;
@@ -502,12 +611,10 @@ oa_aspace_t aspace_clone(oa_aspace_t space) {
     return handle;
 }
 
-int aspace_protect_code(oa_aspace_t space) {
-    oa_aspace_impl_t *target = (oa_aspace_impl_t *)space;
-    if (!target || !target->used) {
-        return -22;
+static void protect_l3_table(unsigned long *l3) {
+    if (!l3) {
+        return;
     }
-    unsigned long *l3 = (unsigned long *)target->code_l3_pa;
     for (int i = 0; i < 512; i++) {
         unsigned long entry = l3[i];
         if ((entry & 1UL) == 0) {
@@ -515,6 +622,18 @@ int aspace_protect_code(oa_aspace_t space) {
         }
         unsigned long pa = entry & 0x0000FFFFFFFFF000UL;
         l3[i] = pa | OA_PAGE_USER_RO;
+    }
+}
+
+int aspace_protect_code(oa_aspace_t space) {
+    oa_aspace_impl_t *target = (oa_aspace_impl_t *)space;
+    if (!target || !target->used) {
+        return -22;
+    }
+    protect_l3_table((unsigned long *)target->code_l3_pa);
+    for (unsigned long l2i = OA_EXT_CODE_L2_FIRST;
+         l2i < OA_EXT_CODE_L2_FIRST + OA_EXT_CODE_L2_COUNT; l2i++) {
+        protect_l3_table(region_l3_table(target, l2i, 0));
     }
     target->code_ro = 1;
     aspace_tlb_flush_asid(target->asid);
@@ -546,6 +665,27 @@ int aspace_handle_fault(oa_aspace_t space, unsigned long va) {
         aspace_tlb_flush_asid(target->asid);
         return 0;
     }
+    if (va >= OA_EXT_CODE_BASE && va < OA_EXT_CODE_BASE + OA_EXT_CODE_SIZE) {
+        if (target->code_ro) {
+            return -13;
+        }
+        unsigned long *pte = ext_pte(target, va, 1);
+        if (!pte) {
+            return -12;
+        }
+        if ((*pte & 1UL) != 0) {
+            return -13;
+        }
+        void *fresh = pmm_alloc();
+        if (!fresh) {
+            return -12;
+        }
+        memset(fresh, 0, 4096);
+        *pte = (unsigned long)fresh | OA_PAGE_KERNEL_RW | OA_UXN | OA_PXN;
+        target->resident_pages++;
+        aspace_tlb_flush_asid(target->asid);
+        return 0;
+    }
 
     unsigned long *l3;
     unsigned long *pte;
@@ -561,6 +701,14 @@ int aspace_handle_fault(oa_aspace_t space, unsigned long va) {
         cow_bit = OA_COW_DATA;
         page_index = (va - OA_DATA_VA) / 4096;
         pte = &l3[page_index];
+    } else if (va >= OA_EXT_DATA_BASE &&
+               va < OA_EXT_DATA_BASE + OA_EXT_DATA_SIZE) {
+        cow_bit = OA_COW_DATA;
+        page_index = 0;
+        pte = ext_pte(target, va, 1);
+        if (!pte) {
+            return -12;
+        }
     } else if (va >= OA_MMAP_BASE && va < OA_MMAP_BASE + OA_MMAP_SIZE) {
         cow_bit = 0;
         page_index = (va - OA_MMAP_BASE) / 4096;
@@ -970,6 +1118,18 @@ int aspace_unmap_page(oa_aspace_t space, unsigned long va) {
     } else if (va >= OA_DATA_VA && va < OA_DATA_VA + OA_REGION_SIZE) {
         index = (va - OA_DATA_VA) / 4096;
         pte = &((unsigned long *)target->data_l3_pa)[index];
+    } else if (va >= OA_EXT_CODE_BASE &&
+               va < OA_EXT_CODE_BASE + OA_EXT_CODE_SIZE) {
+        pte = ext_pte(target, va, 0);
+        if (!pte) {
+            return 0;
+        }
+    } else if (va >= OA_EXT_DATA_BASE &&
+               va < OA_EXT_DATA_BASE + OA_EXT_DATA_SIZE) {
+        pte = ext_pte(target, va, 0);
+        if (!pte) {
+            return 0;
+        }
     } else if (va >= OA_MMAP_BASE && va < OA_MMAP_BASE + OA_MMAP_SIZE) {
         index = (va - OA_MMAP_BASE) / 4096;
         pte = mmap_pte(target, index);
@@ -1005,6 +1165,18 @@ unsigned long aspace_translate(oa_aspace_t space, unsigned long va) {
         pte = &((unsigned long *)target->stack_l3_pa)[(va - OA_STACK_VA) / 4096];
     } else if (va >= OA_DATA_VA && va < OA_DATA_VA + OA_REGION_SIZE) {
         pte = &((unsigned long *)target->data_l3_pa)[(va - OA_DATA_VA) / 4096];
+    } else if (va >= OA_EXT_CODE_BASE &&
+               va < OA_EXT_CODE_BASE + OA_EXT_CODE_SIZE) {
+        pte = ext_pte(target, va, 0);
+        if (!pte) {
+            return 0;
+        }
+    } else if (va >= OA_EXT_DATA_BASE &&
+               va < OA_EXT_DATA_BASE + OA_EXT_DATA_SIZE) {
+        pte = ext_pte(target, va, 0);
+        if (!pte) {
+            return 0;
+        }
     } else if (va >= OA_MMAP_BASE && va < OA_MMAP_BASE + OA_MMAP_SIZE) {
         pte = mmap_pte(target, (va - OA_MMAP_BASE) / 4096);
         if (!pte) {
@@ -1073,6 +1245,23 @@ static void release_region(unsigned long *l3,
     }
 }
 
+static void release_ext_region(oa_aspace_impl_t *target,
+                               unsigned long first, unsigned long count) {
+    unsigned long *l2 = (unsigned long *)target->l2_pa;
+    if (!l2) {
+        return;
+    }
+    for (unsigned long l2i = first; l2i < first + count; l2i++) {
+        if ((l2[l2i] & 3UL) != 3UL) {
+            continue;
+        }
+        unsigned long *l3 = (unsigned long *)(l2[l2i] & ~0xFFFUL);
+        release_region(l3, 0);
+        pmm_free(l3);
+        l2[l2i] = 0;
+    }
+}
+
 int aspace_destroy(oa_aspace_t space) {
     oa_aspace_impl_t *target = (oa_aspace_impl_t *)space;
     if (!target || !target->used) {
@@ -1089,6 +1278,10 @@ int aspace_destroy(oa_aspace_t space) {
     release_region((unsigned long *)target->code_l3_pa, 0);
     release_region((unsigned long *)target->stack_l3_pa, 0);
     release_region((unsigned long *)target->data_l3_pa, 0);
+    release_ext_region(target, OA_EXT_CODE_L2_FIRST,
+                        OA_EXT_CODE_L2_COUNT);
+    release_ext_region(target, OA_EXT_DATA_L2_FIRST,
+                        OA_EXT_DATA_L2_COUNT);
     for (unsigned long t = 0; t < OA_MMAP_L3_PAGES; t++) {
         if (!target->mmap_l3_pa[t]) {
             continue;

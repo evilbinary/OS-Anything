@@ -8,12 +8,9 @@
 #ifndef OA_IPC_H
 #define OA_IPC_H
 
-#if defined(__arm__) && !defined(__aarch64__)
-/* Keep the 32-bit ARM IPC payload comparable to AArch64's 5x8=40-byte chunk. */
+/* 10 words gives fs.v1 paths up to 72/80 bytes on both 32-bit and 64-bit
+ * targets without changing the per-op word layout. */
 #define OA_IPC_MSG_WORDS 10
-#else
-#define OA_IPC_MSG_WORDS 6
-#endif
 #define OA_IPC_MAX_ENDPOINTS 32
 
 #define OA_IPC_EPIPE (-32)

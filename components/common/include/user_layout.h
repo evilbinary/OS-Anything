@@ -29,6 +29,16 @@
 #define OA_USER_MMAP_SIZE 0x200000UL
 #endif
 
+/* Extended regions for large EL0 runtimes (the upstream Rust NSH runtime
+ * embeds QuickJS/Taffy/oxc and needs more than the legacy 2 MiB code/1 MiB
+ * data windows).  Legacy apps keep their existing layout untouched. */
+#define OA_USER_EXT_CODE_BASE 0x50000000UL
+#define OA_USER_EXT_CODE_SIZE 0x04000000UL /* 64 MiB */
+#define OA_USER_EXT_DATA_BASE 0x54000000UL
+#define OA_USER_EXT_DATA_SIZE 0x08000000UL /* 128 MiB */
+#define OA_USER_EXT_CODE_MAX (OA_USER_EXT_CODE_BASE + OA_USER_EXT_CODE_SIZE)
+#define OA_USER_EXT_DATA_MAX (OA_USER_EXT_DATA_BASE + OA_USER_EXT_DATA_SIZE)
+
 #define OA_USER_MIN OA_USER_CODE_BASE
 #define OA_USER_MAX (OA_USER_MMAP_BASE + OA_USER_MMAP_SIZE)
 

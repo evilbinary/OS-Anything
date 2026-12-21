@@ -97,7 +97,7 @@ static inline void fs_ipc_encode_open(mk_msg_t *msg, int flags, const char *path
     memset(msg, 0, sizeof(*msg));
     msg->label = FS_IPC_OP_OPEN;
     msg->words[0] = (unsigned long)(long)(flags);
-    fs_ipc_put_string(msg, 1, path, 40UL);
+    fs_ipc_put_string(msg, 1, path, 72UL);
 }
 
 static inline int fs_ipc_decode_open_path(const mk_msg_t *msg, char *out, unsigned long max) {
@@ -140,7 +140,7 @@ static inline void fs_ipc_encode_close(mk_msg_t *msg, int fd) {
 static inline void fs_ipc_encode_stat(mk_msg_t *msg, const char *path) {
     memset(msg, 0, sizeof(*msg));
     msg->label = FS_IPC_OP_STAT;
-    fs_ipc_put_string(msg, 0, path, 48UL);
+    fs_ipc_put_string(msg, 0, path, 80UL);
 }
 
 static inline int fs_ipc_decode_stat_path(const mk_msg_t *msg, char *out, unsigned long max) {
@@ -151,7 +151,7 @@ static inline void fs_ipc_encode_readdir(mk_msg_t *msg, unsigned long cursor, co
     memset(msg, 0, sizeof(*msg));
     msg->label = FS_IPC_OP_READDIR;
     msg->words[0] = (unsigned long)(cursor);
-    fs_ipc_put_string(msg, 1, path, 40UL);
+    fs_ipc_put_string(msg, 1, path, 72UL);
 }
 
 static inline int fs_ipc_decode_readdir_path(const mk_msg_t *msg, char *out, unsigned long max) {
@@ -161,7 +161,7 @@ static inline int fs_ipc_decode_readdir_path(const mk_msg_t *msg, char *out, uns
 static inline void fs_ipc_encode_mkdir(mk_msg_t *msg, const char *path) {
     memset(msg, 0, sizeof(*msg));
     msg->label = FS_IPC_OP_MKDIR;
-    fs_ipc_put_string(msg, 0, path, 48UL);
+    fs_ipc_put_string(msg, 0, path, 80UL);
 }
 
 static inline int fs_ipc_decode_mkdir_path(const mk_msg_t *msg, char *out, unsigned long max) {
@@ -171,7 +171,7 @@ static inline int fs_ipc_decode_mkdir_path(const mk_msg_t *msg, char *out, unsig
 static inline void fs_ipc_encode_unlink(mk_msg_t *msg, const char *path) {
     memset(msg, 0, sizeof(*msg));
     msg->label = FS_IPC_OP_UNLINK;
-    fs_ipc_put_string(msg, 0, path, 48UL);
+    fs_ipc_put_string(msg, 0, path, 80UL);
 }
 
 static inline int fs_ipc_decode_unlink_path(const mk_msg_t *msg, char *out, unsigned long max) {

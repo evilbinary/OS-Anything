@@ -160,6 +160,7 @@ typedef struct {
     u8 hid_kind; /* 0 none, 1 keyboard, 2 mouse */
     u8 prev_mods;
     u8 prev_keys[6];
+    u8 prev_buttons;
     u8 report[HID_REPORT_MAX];
     u8 is_hub;
     u8 hub_parent;
@@ -555,20 +556,22 @@ static void keyboard_report(usb_dev_t *dev, const u8 *data, u32 len) {
 }
 
 static void mouse_report(usb_dev_t *dev, const u8 *data, u32 len) {
-    (void)dev;
     if (len < 3) {
         return;
     }
     i8 dx = (i8)data[1];
     i8 dy = (i8)data[2];
     i8 wheel = len > 3 ? (i8)data[3] : 0;
-    if (data[0] == 0 && dx == 0 && dy == 0 && wheel == 0) {
+    u8 buttons = data[0];
+    if (buttons == 0 && dev->prev_buttons == 0 && dx == 0 && dy == 0 &&
+        wheel == 0) {
         return;
     }
+    dev->prev_buttons = buttons;
     oa_input_event_t ev;
     ev.type = OA_INPUT_EVENT_MOUSE;
     ev.code = 0;
-    ev.value = (int)data[0];
+    ev.value = (int)buttons;
     ev.x = (int)dx;
     ev.y = (int)dy;
     ev.wheel = (int)wheel;

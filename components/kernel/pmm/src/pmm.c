@@ -20,6 +20,7 @@ static unsigned long g_end;
 static unsigned long g_pages;
 static unsigned long *g_bitmap;
 static unsigned short *g_refs;
+static unsigned long g_next_hint;
 
 static unsigned long align_up(unsigned long value) {
     return (value + PMM_PAGE - 1) & ~(PMM_PAGE - 1);
@@ -178,6 +179,7 @@ int pmm_init_map(const oa_mem_map_t *map) {
         }
     }
     mark_range(meta, meta_size, 1);
+    g_next_hint = 0;
     return 0;
 }
 
@@ -200,10 +202,22 @@ void pmm_reserve_range(unsigned long base, unsigned long size) {
 }
 
 void *pmm_alloc(void) {
-    for (unsigned long index = 0; index < g_pages; index++) {
+    if (g_pages == 0) {
+        return 0;
+    }
+    unsigned long start = g_next_hint;
+    if (start >= g_pages) {
+        start = 0;
+    }
+    for (unsigned long n = 0; n < g_pages; n++) {
+        unsigned long index = start + n;
+        if (index >= g_pages) {
+            index -= g_pages;
+        }
         if (is_free(index)) {
             set_used(index);
             g_refs[index] = 1;
+            g_next_hint = index + 1 < g_pages ? index + 1 : 0;
             return (void *)(g_base + index * PMM_PAGE);
         }
     }
@@ -218,6 +232,9 @@ void pmm_free(void *page) {
     unsigned long index = (addr - g_base) / PMM_PAGE;
     g_refs[index] = 0;
     set_free(index);
+    if (index < g_next_hint) {
+        g_next_hint = index;
+    }
 }
 
 void pmm_retain_page(unsigned long page) {

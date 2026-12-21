@@ -29,6 +29,10 @@ static int range_ok(unsigned long start, unsigned long len,
 int user_range_ok(const void *ptr, unsigned long len) {
     unsigned long start = (unsigned long)ptr;
     return range_ok(start, len, OA_USER_MIN, OA_USER_MAX) ||
+           range_ok(start, len, OA_USER_EXT_CODE_BASE,
+                    OA_USER_EXT_CODE_MAX) ||
+           range_ok(start, len, OA_USER_EXT_DATA_BASE,
+                    OA_USER_EXT_DATA_MAX) ||
            range_ok(start, len, OA_USER_PHYS_BASE, OA_USER_PHYS_MAX);
 }
 
