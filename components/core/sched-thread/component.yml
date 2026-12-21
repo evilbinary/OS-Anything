@@ -8,7 +8,7 @@ kind: Component
 id: sched-thread
 version: 0.1.0
 status: experimental
-description: "线程级轮转调度策略：按 per-CPU 游标从可运行 TID 列表选择下一个线程，提供 sched-thread.v1。"
+description: "monolithic 主线线程级轮转调度策略：按 per-CPU 游标从可运行 TID 列表选择下一个线程，提供 sched-thread.v1。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 

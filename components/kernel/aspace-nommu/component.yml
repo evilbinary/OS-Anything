@@ -9,7 +9,7 @@ id: aspace-nommu
 role: kernel
 version: 0.1.0
 status: experimental
-description: "无 MMU 单地址空间 aspace.v1 实现（ESP32-C3 / ESP32）：所有进程共享同一物理地址空间，提供 aspace_switch/memory_bytes 等最小接口供 process.v1 使用。"
+description: "无 MMU 单地址空间 aspace.v1 实现（ESP32-C3 / ESP32）：所有进程共享同一物理地址空间，提供 aspace_switch/memory_bytes 等最小接口供 process.v1 / process-mt.v1 使用。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c

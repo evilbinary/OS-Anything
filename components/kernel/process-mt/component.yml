@@ -9,7 +9,7 @@ id: process-mt
 role: kernel
 version: 0.1.0
 status: experimental
-description: "多线程进程层：在 thread.v1 上实现 PID/TGID 进程表、线程组创建/克隆/退出/回收、地址空间绑定、wait/事件/休眠；提供 process-mt.v1，不修改旧 process 组件与 process.v1 契约。"
+description: "monolithic 主线多线程进程层：在 thread.v1 上实现 PID/TGID 进程表、线程组创建/克隆/退出/回收、地址空间绑定、wait/事件/休眠；提供 process-mt.v1，不修改旧 process 组件与 process.v1 契约。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c

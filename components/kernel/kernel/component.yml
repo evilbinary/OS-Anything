@@ -9,7 +9,7 @@ id: kernel
 role: kernel
 version: 0.1.0
 status: experimental
-description: "通用 baremetal 内核主体：从 boot_info 接管，初始化 serial/irq/pmm/mmu/timer；板级地址由 boot/platform/driver 提供。"
+description: "通用 baremetal 内核主体（legacy 路径）：从 boot_info 接管，初始化 serial/irq/pmm/mmu/timer，使用 process.v1 + sched.v1；板级地址由 boot/platform/driver 提供。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c

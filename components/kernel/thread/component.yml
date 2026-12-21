@@ -9,7 +9,7 @@ id: thread
 role: kernel
 version: 0.1.0
 status: experimental
-description: "动态内核线程表：TID/TGID、共享地址空间、context.v1 上下文、每线程内核栈、TLS 指针、detach/join/reap 和调度元数据。"
+description: "动态内核线程表（monolithic/process-mt 与 kernel-pro 执行层）：TID/TGID、共享地址空间、context.v1 上下文、每线程内核栈、TLS 指针、detach/join/reap 和调度元数据。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c

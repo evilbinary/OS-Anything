@@ -9,7 +9,7 @@ id: kernel-posix
 role: kernel
 version: 0.1.0
 status: experimental
-description: "QEMU ARM64 POSIX/shell 内核：在通用 kernel.v1 上组合 process/aspace/posix/vfs/shell；不含板级 MMIO 地址。"
+description: "QEMU ARM64 POSIX/shell 内核（legacy 路径）：在通用 kernel.v1 上组合 process/aspace/posix/vfs/shell；不含板级 MMIO 地址。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c

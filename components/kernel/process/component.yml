@@ -9,7 +9,7 @@ id: process
 role: kernel
 version: 0.1.0
 status: experimental
-description: "动态进程表：PID、名称、parent/child、runnable/blocked/dead、per-PID 内核栈和 trap frame，数量只受内存限制；arm64 为 EL0 进程，riscv32 为共享地址空间内核态进程。"
+description: "动态进程表（传统单线程进程路径，baremetal/microkernel 使用）：PID、名称、parent/child、runnable/blocked/dead、per-PID 内核栈和 trap frame，数量只受内存限制；arm64 为 EL0 进程，riscv32 为共享地址空间内核态进程。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c

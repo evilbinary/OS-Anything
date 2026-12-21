@@ -8,7 +8,7 @@ kind: Component
 id: sched
 version: 0.1.0
 status: stable
-description: "调度器：FIFO/轮转教学实现 + 进程级 PID 轮转策略，提供 sched.v1。"
+description: "调度器：FIFO/轮转教学实现 + 进程级 PID 轮转策略（legacy 路径，baremetal/microkernel 使用），提供 sched.v1。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
