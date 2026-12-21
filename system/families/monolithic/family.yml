@@ -27,6 +27,7 @@ interfaces:
   loader: loader.v1
   process: process.v1
   process-mt: process-mt.v1
+  mono-syscall: mono.syscall.v1
   thread: thread.v1
   sched: sched.v1
   sched-thread: sched-thread.v1

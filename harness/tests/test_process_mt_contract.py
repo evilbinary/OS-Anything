@@ -85,6 +85,7 @@ class ProcessMtContractTest(unittest.TestCase):
     def test_process_mt_demo_uses_process_layer(self) -> None:
         doc = spec.load_component(ROOT, "process-mt-demo")
         self.assertIn("process-mt.v1", doc.get("requires") or [])
+        self.assertIn("mono.syscall.v1", doc.get("requires") or [])
         self.assertNotIn("thread.v1", doc.get("requires") or [])
         self.assertNotEqual(doc.get("status"), "planned")
         impl = (doc.get("implementations") or {}).get("default") or {}
@@ -92,11 +93,14 @@ class ProcessMtContractTest(unittest.TestCase):
         self.assertTrue(source.is_file())
         text = source.read_text(encoding="utf-8")
         for symbol in (
+            "process_mt_create",
+            "process_mt_create_user",
             "process_mt_thread_create_user",
-            "process_mt_thread_exit",
             "process_mt_thread_current",
             "process_mt_wait_block",
-            "process_mt_exit",
+            "demo_svc6",
+            "demo_sys_getpid",
+            "demo_sys_exit_group",
         ):
             self.assertIn(symbol, text)
         self.assertNotIn("process_mt_init", text)

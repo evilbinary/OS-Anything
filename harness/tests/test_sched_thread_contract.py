@@ -70,6 +70,8 @@ class SchedThreadContractTest(unittest.TestCase):
         self.assertEqual(instances["demo"]["component"], "thread-demo@0.1.0")
         self.assertEqual(instances["process-mt"]["component"],
                          "process-mt@0.1.0")
+        self.assertEqual(instances["syscall-mono"]["component"],
+                         "syscall-mono@0.1.0")
         self.assertEqual(instances["aspace"]["component"],
                          "aspace-nommu@0.1.0")
         self.assertNotIn("process", instances)
@@ -91,6 +93,8 @@ class SchedThreadContractTest(unittest.TestCase):
         self.assertEqual(
             instances["process-mt"]["component"], "process-mt@0.1.0"
         )
+        self.assertEqual(instances["syscall-mono"]["component"],
+                         "syscall-mono@0.1.0")
         self.assertEqual(instances["aspace"]["component"],
                          "aspace-arm64@0.1.0")
         self.assertEqual(instances["serial"]["component"],
@@ -122,13 +126,15 @@ class SchedThreadContractTest(unittest.TestCase):
         self.assertIn("thread.v1", mono_interfaces)
         self.assertIn("sched-thread.v1", mono_interfaces)
         self.assertIn("process-mt.v1", mono_interfaces)
+        self.assertIn("mono.syscall.v1", mono_interfaces)
         self.assertNotIn("thread.v1", bare_interfaces)
         self.assertNotIn("sched-thread.v1", bare_interfaces)
         self.assertNotIn("process-mt.v1", bare_interfaces)
+        self.assertNotIn("mono.syscall.v1", bare_interfaces)
         self.assertEqual((monolithic.get("build") or {}).get("kind"),
                          "firmware-image")
         for cid in ("kernel-pro", "thread", "sched-thread", "thread-demo",
-                    "process-mt"):
+                    "process-mt", "syscall-mono"):
             doc = spec.load_component(ROOT, cid)
             families = spec.normalize_compatibility(doc)["families"]
             self.assertIn("monolithic", families, cid)

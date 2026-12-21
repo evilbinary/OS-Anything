@@ -32,11 +32,14 @@ verify:
     - "[process-mt] spawn pid=1"
     - "[oa] thread sched start"
     - "[process-mt] supervisor pid=1 tid=1"
+    - "[syscall-mono] getpid/gettid ok"
+    - "[syscall-mono] write ok"
     - "[process-mt] child pid=2 tid=2"
     - "[process-mt] child tls ok"
     - "[process-mt] child spawn worker tid=3"
     - "[process-mt] worker pid=2 tid=3"
     - "[process-mt] worker tls ok"
+    - "[syscall-mono] tls ok"
     - "[process-mt] worker exit pid=2 code=7"
     - "[process-mt] supervisor tls ok"
     - "[process-mt] wait pid=2 code=7"
@@ -60,6 +63,7 @@ assembly:
     context: { component: context-arm64@0.1.0, domain: kernel }
     thread: { component: thread@0.1.0, domain: kernel }
     process-mt: { component: process-mt@0.1.0, domain: kernel }
+    syscall-mono: { component: syscall-mono@0.1.0, domain: kernel }
     sched-thread: { component: sched-thread@0.1.0, domain: kernel }
     cap: { component: cap@0.1.0, domain: kernel }
     irq: { component: irq@0.1.0, domain: kernel }

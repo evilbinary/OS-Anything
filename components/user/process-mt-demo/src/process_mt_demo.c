@@ -13,6 +13,7 @@
 
 #include "kernel.h"
 #include "process_mt.h"
+#include "mono_syscall.h"
 #include "aspace.h"
 #include "serial.h"
 #include "timer.h"
@@ -24,6 +25,86 @@ static unsigned char g_supervisor_stack[DEMO_STACK_SIZE]
     __attribute__((aligned(16)));
 static unsigned char g_child_stack[DEMO_STACK_SIZE] __attribute__((aligned(16)));
 static unsigned char g_worker_stack[DEMO_STACK_SIZE] __attribute__((aligned(16)));
+
+#if defined(__aarch64__)
+static long demo_svc6(long nr, long a0, long a1, long a2,
+                      long a3, long a4, long a5) {
+    register long x0 asm("x0") = nr;
+    register long x1 asm("x1") = a0;
+    register long x2 asm("x2") = a1;
+    register long x3 asm("x3") = a2;
+    register long x4 asm("x4") = a3;
+    register long x5 asm("x5") = a4;
+    register long x6 asm("x6") = a5;
+    asm volatile("svc #0"
+                 : "+r"(x0)
+                 : "r"(x1), "r"(x2), "r"(x3), "r"(x4), "r"(x5), "r"(x6)
+                 : "memory");
+    return x0;
+}
+
+static long demo_sys_write(long fd, const void *buf, unsigned long len) {
+    return demo_svc6(OA_MONO_SYS_WRITE, fd, (long)buf, (long)len, 0, 0, 0);
+}
+
+static long demo_sys_getpid(void) {
+    return demo_svc6(OA_MONO_SYS_GETPID, 0, 0, 0, 0, 0, 0);
+}
+
+static long demo_sys_gettid(void) {
+    return demo_svc6(OA_MONO_SYS_GETTID, 0, 0, 0, 0, 0, 0);
+}
+
+static long demo_sys_exit(long code) {
+    return demo_svc6(OA_MONO_SYS_EXIT, code, 0, 0, 0, 0, 0);
+}
+
+static long demo_sys_exit_group(long code) {
+    return demo_svc6(OA_MONO_SYS_EXIT_GROUP, code, 0, 0, 0, 0, 0);
+}
+
+static long demo_sys_set_tls(unsigned long tls) {
+    return demo_svc6(OA_MONO_SYS_SET_TLS, (long)tls, 0, 0, 0, 0, 0);
+}
+
+static long demo_sys_get_tls(void) {
+    return demo_svc6(OA_MONO_SYS_GET_TLS, 0, 0, 0, 0, 0, 0);
+}
+#else
+static long demo_sys_write(long fd, const void *buf, unsigned long len) {
+    if (fd != 1 && fd != 2) {
+        return -22;
+    }
+    serial_write((const char *)buf, len);
+    return (long)len;
+}
+
+static long demo_sys_getpid(void) {
+    return (long)process_mt_current();
+}
+
+static long demo_sys_gettid(void) {
+    return (long)process_mt_thread_current();
+}
+
+static long demo_sys_exit(long code) {
+    (void)process_mt_thread_exit(process_mt_thread_current(), (int)code);
+    return 0;
+}
+
+static long demo_sys_exit_group(long code) {
+    (void)process_mt_exit(process_mt_current(), (int)code);
+    return 0;
+}
+
+static long demo_sys_set_tls(unsigned long tls) {
+    return (long)process_mt_thread_set_tls(process_mt_thread_current(), tls);
+}
+
+static long demo_sys_get_tls(void) {
+    return (long)process_mt_thread_tls(process_mt_thread_current());
+}
+#endif
 
 static void put_signed(long long value) {
     if (value < 0) {
@@ -75,7 +156,7 @@ static void worker_entry(void *arg) {
     put_signed(tid);
     serial_puts("\n");
 
-    (void)process_mt_thread_set_tls(tid, 0x3000UL);
+    (void)demo_sys_set_tls(0x3000UL);
     unsigned long long start = timer_ticks();
     while (timer_ticks() == start) {
         cpu_wfi();
@@ -86,11 +167,16 @@ static void worker_entry(void *arg) {
     } else {
         serial_puts("[process-mt] worker tls fail\n");
     }
+    if (demo_sys_get_tls() == (long)0x3000UL) {
+        serial_puts("[syscall-mono] tls ok\n");
+    } else {
+        serial_puts("[syscall-mono] tls fail\n");
+    }
 
     serial_puts("[process-mt] worker exit pid=");
     put_signed(pid);
     serial_puts(" code=7\n");
-    (void)process_mt_exit(pid, 7);
+    (void)demo_sys_exit_group(7);
     for (;;) {
         cpu_wfi();
     }
@@ -105,7 +191,7 @@ static void child_entry(void *arg) {
     serial_puts(" tid=");
     put_signed(tid);
     serial_puts("\n");
-    (void)process_mt_thread_set_tls(tid, 0x2000UL);
+    (void)demo_sys_set_tls(0x2000UL);
     if (tls_register_ok(0x2000UL) &&
         process_mt_thread_tls(tid) == 0x2000UL) {
         serial_puts("[process-mt] child tls ok\n");
@@ -127,7 +213,7 @@ static void child_entry(void *arg) {
     serial_puts("[process-mt] child spawn worker tid=");
     put_signed(worker_tid);
     serial_puts("\n");
-    (void)process_mt_thread_exit(tid, 0);
+    (void)demo_sys_exit(0);
     for (;;) {
         cpu_wfi();
     }
@@ -143,6 +229,17 @@ static void supervisor_entry(void *arg) {
     put_signed(self_tid);
     serial_puts("\n");
     (void)process_mt_thread_set_tls(self_tid, 0x1000UL);
+    if (demo_sys_getpid() == (long)self &&
+        demo_sys_gettid() == (long)self_tid) {
+        serial_puts("[syscall-mono] getpid/gettid ok\n");
+    } else {
+        serial_puts("[syscall-mono] getpid/gettid fail\n");
+    }
+    static const char write_msg[] = "[syscall-mono] write ok\n";
+    if (demo_sys_write(1, write_msg, sizeof(write_msg) - 1) !=
+        (long)(sizeof(write_msg) - 1)) {
+        serial_puts("[syscall-mono] write fail\n");
+    }
 
     process_mt_pid_t child = demo_create_process(
         child_entry, (void *)0, g_child_stack + sizeof(g_child_stack),
@@ -175,7 +272,7 @@ static void supervisor_entry(void *arg) {
     }
 
     serial_puts("[process-mt] supervisor exit\n");
-    (void)process_mt_exit(self, 0);
+    (void)demo_sys_exit_group(0);
     for (;;) {
         cpu_wfi();
     }

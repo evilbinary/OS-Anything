@@ -19,6 +19,7 @@ toolchains: [riscv32-esp-elf, aarch64-none-elf, xtensa-esp32-elf]
 provides: []
 requires:
   - process-mt.v1
+  - mono.syscall.v1
   - aspace.v1
   - serial.v1
   - timer.v1
@@ -37,4 +38,5 @@ implementations:
     include:
       - ../../kernel/kernel/include
       - ../../kernel/process-mt/include
+      - ../../services/syscall-mono/include
     description: process-mt 进程组与线程组演示

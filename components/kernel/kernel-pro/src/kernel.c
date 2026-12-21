@@ -14,6 +14,7 @@
 #include "process_mt.h"
 #include "thread.h"
 #include "sched_thread.h"
+#include "mono_syscall.h"
 #include "serial.h"
 #include "exception.h"
 #include "irq.h"
@@ -142,13 +143,44 @@ static void *thread_trap(void *frame) {
 }
 
 #if defined(__aarch64__)
+static void *thread_svc(void *frame) {
+    unsigned long nr = 0, a0 = 0, a1 = 0, a2 = 0;
+    unsigned long a3 = 0, a4 = 0, a5 = 0;
+    (void)context_frame_get(frame, OA_CONTEXT_REG_SYSCALL_NR, &nr);
+    (void)context_frame_get(frame, OA_CONTEXT_REG_SYSCALL_ARG0, &a0);
+    (void)context_frame_get(frame, OA_CONTEXT_REG_SYSCALL_ARG1, &a1);
+    (void)context_frame_get(frame, OA_CONTEXT_REG_SYSCALL_ARG2, &a2);
+    (void)context_frame_get(frame, OA_CONTEXT_REG_SYSCALL_ARG3, &a3);
+    (void)context_frame_get(frame, OA_CONTEXT_REG_SYSCALL_ARG4, &a4);
+    (void)context_frame_get(frame, OA_CONTEXT_REG_SYSCALL_ARG5, &a5);
+    long ret = mono_syscall_dispatch((unsigned int)nr,
+                                     (long)a0, (long)a1, (long)a2,
+                                     (long)a3, (long)a4, (long)a5);
+    (void)context_frame_set(frame, OA_CONTEXT_REG_RETURN,
+                            (unsigned long)ret);
+    oa_tid_t current = thread_current();
+    if (current > 0 && !thread_is_runnable(current)) {
+        return thread_reschedule(frame);
+    }
+    return frame;
+}
+
 void *sync_entry(void *frame) {
+    unsigned long esr = exception_esr();
+    unsigned int ec = (unsigned int)((esr >> 26) & 0x3F);
+    if (ec == 0x15) {
+        return thread_svc(frame);
+    }
     return thread_fault(frame);
 }
 #endif
 
 static int thread_runtime_init(unsigned int timer_irq) {
     int rc = process_mt_init();
+    if (rc != 0) {
+        return rc;
+    }
+    rc = mono_syscall_init();
     if (rc != 0) {
         return rc;
     }

@@ -1,0 +1,35 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: Apache-2.0
+ * Date: 2026-12-21
+ *
+ * Monolithic core syscall interface (mono.syscall.v1).
+ */
+
+#ifndef OA_MONO_SYSCALL_H
+#define OA_MONO_SYSCALL_H
+
+typedef long (*mono_syscall_fn)(long, long, long, long, long, long);
+
+#define OA_MONO_SYSCALL_MAX 128
+
+/* Compatible with existing libuser/syscall-posix numbers. */
+#define OA_MONO_SYS_WRITE 1
+#define OA_MONO_SYS_TICKS 6
+#define OA_MONO_SYS_GETPID 39
+#define OA_MONO_SYS_EXIT 60
+
+/* Monolithic threading/TLS extension numbers. */
+#define OA_MONO_SYS_GETTID 61
+#define OA_MONO_SYS_EXIT_GROUP 62
+#define OA_MONO_SYS_SET_TLS 63
+#define OA_MONO_SYS_GET_TLS 64
+
+int mono_syscall_init(void);
+int mono_syscall_register(unsigned int nr, mono_syscall_fn fn);
+long mono_syscall_dispatch(unsigned int nr,
+                           long a0, long a1, long a2,
+                           long a3, long a4, long a5);
+
+#endif

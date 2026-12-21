@@ -1,0 +1,49 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-21
+
+apiVersion: osa/v0
+kind: Component
+id: syscall-mono
+role: service
+version: 0.1.0
+status: experimental
+description: "monolithic 核心 syscall 层：128 槽位分发表与 write/ticks/getpid/gettid/exit/exit_group/TLS handler，基于 process-mt.v1/thread.v1；为后续 syscall-mono-posix 提供扩展基础。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [native, mainstream, aarch64-none-elf, riscv32-esp-elf, xtensa-esp32-elf]
+
+provides: [mono.syscall.v1]
+requires: [process-mt.v1, thread.v1, timer.v1, serial.v1, cpu.v1]
+
+tests:
+  - id: syscall-mono-unit
+    source: tests/test_mono_syscall.c
+    sources:
+      - src/mono_syscall.c
+    include:
+      - include
+      - ../../kernel/process-mt/include
+      - ../../kernel/thread/include
+      - ../../kernel/timer/include
+      - ../../drivers/uart-pl011/include
+    timeout: 30
+
+architectures: [arm64, riscv32, xtensa]
+
+compatibility:
+  families: [monolithic]
+  domain: kernel
+  isa: [armv8a, rv32imc, esp32]
+
+implementations:
+  default:
+    source: src/mono_syscall.c
+    include:
+      - include
+      - ../../kernel/process-mt/include
+      - ../../kernel/thread/include
+    description: monolithic core syscall 表与内置 handler
