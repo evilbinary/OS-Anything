@@ -11,6 +11,7 @@
 
 #include "mono_syscall.h"
 #include "process_mt.h"
+#include "futex.h"
 
 static int failures;
 
@@ -31,6 +32,20 @@ static int g_exit_code;
 static process_mt_pid_t g_exit_group_pid;
 static int g_exit_group_code;
 static unsigned long g_tls;
+static int g_tls_tid;
+static int g_removed_tid = -1;
+static int g_removed_pid = -1;
+
+static process_mt_tid_t g_new_tid = 20;
+static process_mt_entry_t g_new_entry;
+static void *g_new_arg;
+static void *g_new_stack;
+static unsigned int g_new_flags;
+static void *g_futex_uaddr;
+static unsigned int g_futex_value;
+static int g_futex_count;
+static int g_futex_wait_result;
+static int g_futex_wake_result = 1;
 
 static unsigned long g_written_len;
 
@@ -55,8 +70,43 @@ int process_mt_exit(process_mt_pid_t pid, int code) {
 }
 
 int process_mt_thread_set_tls(process_mt_tid_t tid, unsigned long tls) {
-    (void)tid;
+    g_tls_tid = tid;
     g_tls = tls;
+    return 0;
+}
+
+process_mt_tid_t process_mt_thread_create_user(process_mt_pid_t pid,
+                                               process_mt_entry_t entry,
+                                               void *arg,
+                                               void *user_stack_top,
+                                               unsigned int flags) {
+    (void)pid;
+    g_new_entry = entry;
+    g_new_arg = arg;
+    g_new_stack = user_stack_top;
+    g_new_flags = flags;
+    return g_new_tid;
+}
+
+int futex_wait(void *uaddr, unsigned int expected) {
+    g_futex_uaddr = uaddr;
+    g_futex_value = expected;
+    return g_futex_wait_result;
+}
+
+int futex_wake(void *uaddr, int count) {
+    g_futex_uaddr = uaddr;
+    g_futex_count = count;
+    return g_futex_wake_result;
+}
+
+int futex_remove_tid(int tid) {
+    g_removed_tid = tid;
+    return 0;
+}
+
+int futex_remove_pid(int pid) {
+    g_removed_pid = pid;
     return 0;
 }
 
@@ -111,10 +161,44 @@ int main(void) {
     CHECK(mono_syscall_dispatch(OA_MONO_SYS_EXIT, 42, 0, 0, 0, 0, 0) == 0);
     CHECK(g_exited_tid == 11);
     CHECK(g_exit_code == 42);
+    CHECK(g_removed_tid == 11);
     CHECK(mono_syscall_dispatch(OA_MONO_SYS_EXIT_GROUP, 43, 0, 0, 0, 0,
                                 0) == 0);
     CHECK(g_exit_group_pid == 7);
     CHECK(g_exit_group_code == 43);
+    CHECK(g_removed_pid == 7);
+
+    /* clone syscall -> process-mt thread create + TLS. */
+    g_tls_tid = 0;
+    g_tls = 0;
+    CHECK(mono_syscall_dispatch(OA_MONO_SYS_CLONE, 1, 2, 0, 0x1000,
+                                0x777, 0) == 20);
+    CHECK((unsigned long)g_new_entry == 2UL);
+    CHECK(g_new_arg == 0);
+    CHECK((unsigned long)g_new_stack == 0x1000UL);
+    CHECK(g_new_flags == 1u);
+    CHECK(g_tls_tid == 20);
+    CHECK(g_tls == 0x777UL);
+    g_pid = 0;
+    CHECK(mono_syscall_dispatch(OA_MONO_SYS_CLONE, 0, 2, 0, 0x1000,
+                                0, 0) == -22);
+    g_pid = 7;
+
+    /* futex syscall -> futex_wait/futex_wake. */
+    g_futex_wait_result = 0;
+    CHECK(mono_syscall_dispatch(OA_MONO_SYS_FUTEX, OA_MONO_FUTEX_WAIT,
+                                0x2000, 5, 0, 0, 0) == 0);
+    CHECK((unsigned long)g_futex_uaddr == 0x2000UL);
+    CHECK(g_futex_value == 5u);
+    g_futex_wait_result = -11;
+    CHECK(mono_syscall_dispatch(OA_MONO_SYS_FUTEX, OA_MONO_FUTEX_WAIT,
+                                0x2000, 6, 0, 0, 0) == -11);
+    g_futex_wake_result = 2;
+    CHECK(mono_syscall_dispatch(OA_MONO_SYS_FUTEX, OA_MONO_FUTEX_WAKE,
+                                0x2000, 2, 0, 0, 0) == 2);
+    CHECK(g_futex_count == 2);
+    CHECK(mono_syscall_dispatch(OA_MONO_SYS_FUTEX, 99,
+                                0x2000, 2, 0, 0, 0) == -22);
 
     CHECK(mono_syscall_dispatch(125, 1, 2, 3, 4, 5, 6) == -38);
     CHECK(mono_syscall_dispatch(OA_MONO_SYSCALL_MAX, 0, 0, 0, 0, 0, 0) ==

@@ -31,6 +31,7 @@ requires:
   - sched-thread.v1
   - process-mt.v1
   - mono.syscall.v1
+  - futex.v1
 
 architectures: [arm64, riscv32, xtensa]
 
@@ -46,6 +47,7 @@ implementations:
       - ../kernel/include
       - ../thread/include
       - ../process-mt/include
+      - ../futex/include
       - ../../core/sched-thread/include
       - ../../services/syscall-mono/include
     description: process-mt.v1 + thread.v1 + sched-thread.v1 + mono.syscall.v1 的抢占式线程调度内核

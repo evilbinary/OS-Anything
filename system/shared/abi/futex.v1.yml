@@ -1,0 +1,70 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-21
+
+apiVersion: osa/v0
+kind: Interface
+id: futex.v1
+version: 1.0.0
+status: experimental
+summary: 内核 futex 等待队列。按 4 字节对齐的 uaddr 维护等待线程，支持比较后阻塞、定向唤醒以及线程/进程退出清理；不直接实现用户态 futex 路径或调度策略。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+methods:
+  - name: futex_init
+    summary: 清空所有 futex 等待队列。
+    inputs: []
+    output: i32
+    side_effects: none
+    invariants:
+      - 初始化后没有等待者
+
+  - name: futex_wait
+    summary: 若 *uaddr == expected 则把当前线程加入 uaddr 等待队列并阻塞，返回 0；值不匹配返回 -EAGAIN。
+    inputs:
+      - { name: uaddr, type: "void *" }
+      - { name: expected, type: "unsigned int" }
+    output: i32
+    side_effects: none
+    invariants:
+      - uaddr 必须非空且 4 字节对齐
+      - 值不匹配时返回 -11 且不阻塞
+      - 等待队列满返回 -12
+      - 成功时当前线程进入 blocked 状态，由 futex_wake/remove 唤醒或清理
+
+  - name: futex_wake
+    summary: 唤醒等待在 uaddr 上的最多 count 个线程。
+    inputs:
+      - { name: uaddr, type: "void *" }
+      - { name: count, type: i32 }
+    output: i32
+    side_effects: none
+    invariants:
+      - uaddr 必须非空且 4 字节对齐
+      - count <= 0 时返回 0
+      - 返回实际唤醒的线程数
+      - 等待者按入队顺序唤醒
+
+  - name: futex_remove_tid
+    summary: 移除指定线程在所有 futex 队列中的等待项。
+    inputs:
+      - { name: tid, type: i32 }
+    output: i32
+    side_effects: none
+    invariants:
+      - 返回移除的等待项数量
+
+  - name: futex_remove_pid
+    summary: 移除指定线程组所有线程的等待项，用于进程退出/故障清理。
+    inputs:
+      - { name: pid, type: i32 }
+    output: i32
+    side_effects: none
+    invariants:
+      - 返回移除的等待项数量
+
+compatibility:
+  abi: function-call
+  languages: [c]

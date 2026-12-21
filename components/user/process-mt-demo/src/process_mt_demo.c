@@ -14,6 +14,7 @@
 #include "kernel.h"
 #include "process_mt.h"
 #include "mono_syscall.h"
+#include "futex.h"
 #include "aspace.h"
 #include "serial.h"
 #include "timer.h"
@@ -25,6 +26,7 @@ static unsigned char g_supervisor_stack[DEMO_STACK_SIZE]
     __attribute__((aligned(16)));
 static unsigned char g_child_stack[DEMO_STACK_SIZE] __attribute__((aligned(16)));
 static unsigned char g_worker_stack[DEMO_STACK_SIZE] __attribute__((aligned(16)));
+static volatile unsigned int g_futex_word;
 
 #if defined(__aarch64__)
 static long demo_svc6(long nr, long a0, long a1, long a2,
@@ -70,6 +72,22 @@ static long demo_sys_set_tls(unsigned long tls) {
 static long demo_sys_get_tls(void) {
     return demo_svc6(OA_MONO_SYS_GET_TLS, 0, 0, 0, 0, 0, 0);
 }
+
+static long demo_sys_clone(long flags, process_mt_entry_t entry,
+                           void *arg, void *stack_top, unsigned long tls) {
+    return demo_svc6(OA_MONO_SYS_CLONE, flags, (long)entry, (long)arg,
+                     (long)stack_top, (long)tls, 0);
+}
+
+static long demo_sys_futex_wait(void *uaddr, unsigned int expected) {
+    return demo_svc6(OA_MONO_SYS_FUTEX, OA_MONO_FUTEX_WAIT, (long)uaddr,
+                     (long)expected, 0, 0, 0);
+}
+
+static long demo_sys_futex_wake(void *uaddr, int count) {
+    return demo_svc6(OA_MONO_SYS_FUTEX, OA_MONO_FUTEX_WAKE, (long)uaddr,
+                     (long)count, 0, 0, 0);
+}
 #else
 static long demo_sys_write(long fd, const void *buf, unsigned long len) {
     if (fd != 1 && fd != 2) {
@@ -103,6 +121,28 @@ static long demo_sys_set_tls(unsigned long tls) {
 
 static long demo_sys_get_tls(void) {
     return (long)process_mt_thread_tls(process_mt_thread_current());
+}
+
+static long demo_sys_clone(long flags, process_mt_entry_t entry,
+                           void *arg, void *stack_top, unsigned long tls) {
+    process_mt_pid_t pid = process_mt_current();
+    process_mt_tid_t tid = process_mt_thread_create_user(
+        pid, entry, arg, stack_top, (unsigned int)flags);
+    if (tid <= 0) {
+        return (long)tid;
+    }
+    if (tls != 0 && process_mt_thread_set_tls(tid, tls) != 0) {
+        return -22;
+    }
+    return (long)tid;
+}
+
+static long demo_sys_futex_wait(void *uaddr, unsigned int expected) {
+    return (long)futex_wait(uaddr, expected);
+}
+
+static long demo_sys_futex_wake(void *uaddr, int count) {
+    return (long)futex_wake(uaddr, count);
 }
 #endif
 
@@ -172,11 +212,18 @@ static void worker_entry(void *arg) {
     } else {
         serial_puts("[syscall-mono] tls fail\n");
     }
+    g_futex_word = 1;
+    long woken = demo_sys_futex_wake((void *)&g_futex_word, 1);
+    if (woken == 1) {
+        serial_puts("[syscall-mono] futex wake ok\n");
+    } else {
+        serial_puts("[syscall-mono] futex wake fail\n");
+    }
 
     serial_puts("[process-mt] worker exit pid=");
     put_signed(pid);
-    serial_puts(" code=7\n");
-    (void)demo_sys_exit_group(7);
+    serial_puts(" code=0\n");
+    (void)demo_sys_exit(0);
     for (;;) {
         cpu_wfi();
     }
@@ -199,13 +246,13 @@ static void child_entry(void *arg) {
         serial_puts("[process-mt] child tls fail\n");
     }
 
-    process_mt_tid_t worker_tid = process_mt_thread_create_user(
-        pid, worker_entry, (void *)0,
-        g_worker_stack + sizeof(g_worker_stack),
-        OA_PROCESS_MT_THREAD_FLAG_DETACHED);
+    g_futex_word = 0;
+    process_mt_tid_t worker_tid = (process_mt_tid_t)demo_sys_clone(
+        OA_PROCESS_MT_THREAD_FLAG_DETACHED, worker_entry, (void *)0,
+        g_worker_stack + sizeof(g_worker_stack), 0);
     if (worker_tid <= 0) {
         serial_puts("[process-mt] worker spawn failed\n");
-        (void)process_mt_exit(pid, -1);
+        (void)demo_sys_exit_group(-1);
         for (;;) {
             cpu_wfi();
         }
@@ -213,7 +260,15 @@ static void child_entry(void *arg) {
     serial_puts("[process-mt] child spawn worker tid=");
     put_signed(worker_tid);
     serial_puts("\n");
-    (void)demo_sys_exit(0);
+    if (demo_sys_futex_wait((void *)&g_futex_word, 0) == 0) {
+        serial_puts("[syscall-mono] futex ok\n");
+    } else {
+        serial_puts("[syscall-mono] futex fail\n");
+    }
+    serial_puts("[process-mt] child exit pid=");
+    put_signed(pid);
+    serial_puts(" code=7\n");
+    (void)demo_sys_exit_group(7);
     for (;;) {
         cpu_wfi();
     }

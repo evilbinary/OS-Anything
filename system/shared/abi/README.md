@@ -24,6 +24,8 @@ loader.v1.yml
 process.v1.yml
 process-mt.v1.yml
 mono.syscall.v1.yml
+mono.posix.v1.yml
+futex.v1.yml
 thread.v1.yml
 syscall.v1.yml
 ipc.v1.yml

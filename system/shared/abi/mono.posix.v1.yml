@@ -1,0 +1,26 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-21
+
+apiVersion: osa/v0
+kind: Interface
+id: mono.posix.v1
+version: 0.1.0
+status: draft
+summary: 预留的 monolithic POSIX personality 接口。规划在 mono.syscall.v1 之上实现 open/read/write/close/lseek/stat/mmap/wait/fork/pipe/execve 等 POSIX 子集；当前仅占位。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+methods:
+  - name: mono_posix_init
+    summary: 预留给 syscall-mono-posix 初始化 POSIX handler 表并注册到 mono.syscall.v1。
+    inputs: []
+    output: i32
+    side_effects: none
+    invariants:
+      - 当前占位实现返回 -ENOTSUP
+
+compatibility:
+  abi: function-call
+  languages: [c]

@@ -13,6 +13,7 @@
 #include "kernel.h"
 #include "process_mt.h"
 #include "thread.h"
+#include "futex.h"
 #include "sched_thread.h"
 #include "mono_syscall.h"
 #include "serial.h"
@@ -117,8 +118,10 @@ static void *thread_fault(void *frame) {
     serial_puthex(fault_pc);
     serial_puts("\n");
     if (pid > 0) {
+        (void)futex_remove_pid((int)pid);
         (void)process_mt_exit(pid, -1);
     } else if (tid > 0) {
+        (void)futex_remove_tid((int)tid);
         (void)thread_exit(tid, -1);
     }
     return thread_reschedule(frame);
@@ -177,6 +180,10 @@ void *sync_entry(void *frame) {
 
 static int thread_runtime_init(unsigned int timer_irq) {
     int rc = process_mt_init();
+    if (rc != 0) {
+        return rc;
+    }
+    rc = futex_init();
     if (rc != 0) {
         return rc;
     }

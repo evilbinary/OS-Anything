@@ -1,0 +1,32 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-21
+
+apiVersion: osa/v0
+kind: Component
+id: syscall-mono-posix
+role: service
+version: 0.1.0
+status: planned
+description: "预留：在 syscall-mono (mono.syscall.v1) 之上实现 POSIX personality（open/read/write/close/lseek/stat/mmap/wait/fork/pipe/execve 等），供 kernel-pro 的 POSIX/musl 路径使用；当前为占位组件。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf, riscv32-esp-elf, xtensa-esp32-elf]
+
+provides: [mono.posix.v1]
+requires: [mono.syscall.v1, process-mt.v1, thread.v1, futex.v1]
+
+architectures: [arm64, riscv32, xtensa]
+
+compatibility:
+  families: [monolithic]
+  domain: kernel
+  isa: [armv8a, rv32imc, esp32]
+
+implementations:
+  default:
+    source: src/mono_posix.c
+    description: 预留的 POSIX personality stub（待实现）

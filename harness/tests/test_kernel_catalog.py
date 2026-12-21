@@ -26,6 +26,8 @@ class KernelCatalogTest(unittest.TestCase):
             "unikernel",
             "process-mt",
             "syscall-mono",
+            "syscall-mono-posix",
+            "futex",
             "thread",
             "sched-thread",
             "thread-qemu",
@@ -49,6 +51,7 @@ class KernelCatalogTest(unittest.TestCase):
         self.assertIn("monolithic", kernel_pro.get("description", ""))
         self.assertIn("process-mt.v1", kernel_pro.get("requires") or [])
         self.assertIn("mono.syscall.v1", kernel_pro.get("requires") or [])
+        self.assertIn("futex.v1", kernel_pro.get("requires") or [])
         self.assertIn("aarch64-none-elf",
                       kernel_pro.get("toolchains") or [])
         self.assertIn("arm64", kernel_pro.get("architectures") or [])

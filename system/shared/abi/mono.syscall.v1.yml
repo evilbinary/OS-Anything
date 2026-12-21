@@ -27,6 +27,8 @@ types:
       - OA_MONO_SYS_EXIT_GROUP
       - OA_MONO_SYS_SET_TLS
       - OA_MONO_SYS_GET_TLS
+      - OA_MONO_SYS_CLONE
+      - OA_MONO_SYS_FUTEX
 
 methods:
   - name: mono_syscall_init
@@ -64,6 +66,7 @@ methods:
       - 槽位范围 [0, 128)
       - 内置 write/ticks/getpid/exit 号段与旧 syscall-posix/libuser 兼容
       - 新增 gettid/exit_group/set_tls/get_tls 使用 61..64 号段
+      - clone/futex 使用 65..66 号段；clone 参数为 (flags, entry, arg, user_stack_top, tls)
 
 compatibility:
   abi: function-call

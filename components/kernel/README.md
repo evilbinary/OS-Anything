@@ -15,7 +15,7 @@
 |---|---|---|---|
 | `kernel-mini` | bring-up / 自测内核 | 新平台最小启动、context/timer/demo selftest | 只做 bring-up 和测试，不承载业务 |
 | `kernel` | baremetal 传统进程内核（legacy 路径） | `process.v1 + sched.v1`，现有 ESP32 watch/camera 等 profile | 保持稳定，不再增加新能力 |
-| `kernel-pro` | **monolithic 主线内核** | `process-mt/thread + sched-thread + context/pmm/mmu/irq/timer`，当前在 RISCV32/Xtensa 验证 | monolithic 新功能优先落在这里 |
+| `kernel-pro` | **monolithic 主线内核** | `process-mt/thread + syscall-mono + sched-thread + context/pmm/mmu/irq/timer`，已在 RISCV32/ARM64/Xtensa 验证 | monolithic 新功能优先落在这里 |
 | `kernel-posix` | 旧 ARM64 POSIX/shell 内核（legacy 路径） | 现有 `raspi5-qemu`、`xiaoai-lx04`、`moss-550w` 等 POSIX 栈 | 保留兼容，不再扩展；后续逐步迁移到 `kernel-pro` 组合 |
 | `microkernel` | microkernel family 入口 | 用户态任务/服务 + IPC 微内核 | 独立路线，不与 monolithic 混用 |
 | `unikernel` | unikernel family 入口 | UEFI unikernel 镜像 | 独立路线 |
@@ -29,6 +29,9 @@
 | `thread` | `thread.v1` | 线程表：TID/TGID、context、内核栈、TLS、detach/join/reap、clone |
 | `sched` (`components/core/sched`) | `sched.v1` | 旧 PID 级调度策略（教学 FIFO/RR + per-CPU PID 轮转），供 baremetal/microkernel 使用 |
 | `sched-thread` (`components/core/sched-thread`) | `sched-thread.v1` | TID 级 per-CPU 轮转策略，供 `kernel-pro` 使用 |
+| `futex` | `futex.v1` | futex 等待队列：比较后阻塞、定向唤醒、TID/PID 清理 |
+| `syscall-mono` (`components/services/syscall-mono`) | `mono.syscall.v1` | monolithic 核心 syscall 分发表：write/ticks/getpid/gettid/exit/exit_group/TLS/clone/futex |
+| `syscall-mono-posix` (`components/services/syscall-mono-posix`) | `mono.posix.v1` | **planned 占位**：后续在 syscall-mono 上实现 POSIX personality |
 
 边界约定：
 
@@ -68,18 +71,18 @@ baremetal bring-up / selftest:
   + cpu + serial + pmm + mmu + exception + irq + intc + timer
 
 monolithic 纯线程调度验证:
-  kernel-pro + process-mt + syscall-mono + thread + sched-thread + aspace-nommu
+  kernel-pro + process-mt + syscall-mono + futex + thread + sched-thread + aspace-nommu
   + cpu + serial + pmm + mmu + context + exception + irq + cap + timer
-  (profile: thread-qemu, ESP32-C3/RISC-V32; kernel-pro 初始化 process-mt/syscall-mono，demo 直接使用 thread.v1)
+  (profile: thread-qemu, ESP32-C3/RISC-V32; kernel-pro 初始化 process-mt/futex/syscall-mono，demo 直接使用 thread.v1)
 
 monolithic 多线程进程:
-  kernel-pro + process-mt + syscall-mono + thread + sched-thread + aspace-arm64
+  kernel-pro + process-mt + syscall-mono + futex + thread + sched-thread + aspace-arm64
   + cpu + serial + pmm + mmu + context + exception + irq + cap + timer
-  (profile: process-mt-qemu, Raspberry Pi 3B/ARMv8-A EL1 内核线程 + SVC syscall)
+  (profile: process-mt-qemu, Raspberry Pi 3B/ARMv8-A EL1 内核线程 + SVC syscall + clone/futex)
 
 monolithic POSIX/用户态（规划）:
-  kernel-pro + process-mt + thread + sched-thread
-  + syscall + posix + loader + fs/vfs ...
+  kernel-pro + process-mt + syscall-mono + futex + thread + sched-thread
+  + syscall-mono-posix（占位） + loader + fs/vfs ...
 
 microkernel:
   microkernel + process + sched + aspace + ipc + task-factory ...

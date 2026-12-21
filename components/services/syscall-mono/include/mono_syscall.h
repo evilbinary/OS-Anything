@@ -25,6 +25,11 @@ typedef long (*mono_syscall_fn)(long, long, long, long, long, long);
 #define OA_MONO_SYS_EXIT_GROUP 62
 #define OA_MONO_SYS_SET_TLS 63
 #define OA_MONO_SYS_GET_TLS 64
+#define OA_MONO_SYS_CLONE 65
+#define OA_MONO_SYS_FUTEX 66
+
+#define OA_MONO_FUTEX_WAIT 0
+#define OA_MONO_FUTEX_WAKE 1
 
 int mono_syscall_init(void);
 int mono_syscall_register(unsigned int nr, mono_syscall_fn fn);

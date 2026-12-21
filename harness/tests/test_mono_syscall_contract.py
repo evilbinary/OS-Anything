@@ -33,6 +33,8 @@ class MonoSyscallContractTest(unittest.TestCase):
             "OA_MONO_SYS_EXIT_GROUP",
             "OA_MONO_SYS_SET_TLS",
             "OA_MONO_SYS_GET_TLS",
+            "OA_MONO_SYS_CLONE",
+            "OA_MONO_SYS_FUTEX",
         ):
             self.assertIn(required, numbers)
         self.assertEqual(iface.get("version"), "1.0.0")
@@ -44,6 +46,7 @@ class MonoSyscallContractTest(unittest.TestCase):
         requires = set(doc.get("requires") or [])
         self.assertIn("process-mt.v1", requires)
         self.assertIn("thread.v1", requires)
+        self.assertIn("futex.v1", requires)
         families = spec.normalize_compatibility(doc)["families"]
         self.assertIn("monolithic", families)
         self.assertNotIn("baremetal", families)
@@ -58,6 +61,11 @@ class MonoSyscallContractTest(unittest.TestCase):
             "process_mt_exit",
             "process_mt_thread_set_tls",
             "process_mt_thread_tls",
+            "process_mt_thread_create_user",
+            "futex_wait",
+            "futex_wake",
+            "futex_remove_tid",
+            "futex_remove_pid",
         ):
             self.assertIn(symbol, text)
         result = interface_verifier.verify_interface(ROOT, "mono.syscall.v1")
@@ -86,7 +94,18 @@ class MonoSyscallContractTest(unittest.TestCase):
         instances = plan["assembly"]["instances"]
         self.assertEqual(instances["syscall-mono"]["component"],
                          "syscall-mono@0.1.0")
+        self.assertEqual(instances["futex"]["component"], "futex@0.1.0")
         self.assertNotIn("syscall-posix", instances)
+
+    def test_mono_posix_placeholder_reserved(self) -> None:
+        iface = spec.load_interface(ROOT, "mono.posix.v1")
+        self.assertEqual(iface.get("status"), "draft")
+        methods = {m["name"] for m in iface.get("methods") or []}
+        self.assertIn("mono_posix_init", methods)
+        doc = spec.load_component(ROOT, "syscall-mono-posix")
+        self.assertEqual(doc.get("status"), "planned")
+        self.assertIn("mono.posix.v1", doc.get("provides") or [])
+        self.assertIn("mono.syscall.v1", doc.get("requires") or [])
 
 
 if __name__ == "__main__":
