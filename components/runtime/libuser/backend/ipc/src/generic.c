@@ -11,6 +11,7 @@
 #include "mk.h"
 #include "fs.h"
 #include "fs_ipc.h"
+#include "fs_bulk.h"
 
 #define OA_IPC_EBADF (-9)
 #define OA_IPC_ENOSYS (-95)
@@ -176,7 +177,7 @@ long oa_write(int fd, const void *buf, unsigned long len) {
         return rc < 0 ? rc : (long)len;
     }
     if (fd >= FS_FD_FIRST) {
-        return fs_write_raw(fd, buf, len);
+        return fs_bulk_write(fd, buf, len);
     }
     return OA_IPC_EBADF;
 }
@@ -208,7 +209,7 @@ long oa_read(int fd, void *buf, unsigned long len) {
         return n;
     }
     if (fd >= FS_FD_FIRST) {
-        return fs_read(fd, buf, len);
+        return fs_bulk_read(fd, buf, len);
     }
     return OA_IPC_EBADF;
 }

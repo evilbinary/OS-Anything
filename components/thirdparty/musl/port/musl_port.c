@@ -117,6 +117,73 @@ static unsigned long heap_end(void) {
     return g_heap_base + g_heap_size;
 }
 
+/* Build-time UTC base for CLOCK_REALTIME: EL0 images have no RTC, so pair
+ * the monotonic libuser tick source with the compilation timestamp, matching
+ * the NSH runtime's historical clock semantics. */
+static long long musl_days_from_civil(int y, unsigned m, unsigned d) {
+    y -= m <= 2;
+    const int era = (y >= 0 ? y : y - 399) / 400;
+    const unsigned yoe = (unsigned)(y - era * 400);
+    const unsigned doy =
+        (153 * (m + (m > 2 ? (unsigned)-3 : 9)) + 2) / 5 + d - 1;
+    const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return (long long)era * 146097 + (long long)doe - 719468;
+}
+
+static long long musl_realtime_base_sec(void) {
+    static long long cached = -1;
+    if (cached >= 0) {
+        return cached;
+    }
+    const char *mon = __DATE__;
+    static const char months[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
+    int month = 1;
+    for (int i = 0; i < 12; i++) {
+        if (mon[0] == months[i * 3] && mon[1] == months[i * 3 + 1] &&
+            mon[2] == months[i * 3 + 2]) {
+            month = i + 1;
+            break;
+        }
+    }
+    int day = (mon[4] == ' ' ? 0 : mon[4] - '0') * 10 + (mon[5] - '0');
+    int year = (mon[7] - '0') * 1000 + (mon[8] - '0') * 100 +
+               (mon[9] - '0') * 10 + (mon[10] - '0');
+    const char *tm = __TIME__;
+    int hour = (tm[0] - '0') * 10 + (tm[1] - '0');
+    int minute = (tm[3] - '0') * 10 + (tm[4] - '0');
+    int second = (tm[6] - '0') * 10 + (tm[7] - '0');
+    cached = musl_days_from_civil(year, (unsigned)month, (unsigned)day) *
+                 86400LL +
+             hour * 3600LL + minute * 60LL + second;
+    return cached;
+}
+
+static int musl_is_realtime_clock(int clk) {
+#ifdef CLOCK_REALTIME
+    if (clk == CLOCK_REALTIME) {
+        return 1;
+    }
+#endif
+#ifdef CLOCK_REALTIME_COARSE
+    if (clk == CLOCK_REALTIME_COARSE) {
+        return 1;
+    }
+#endif
+    return 0;
+}
+
+static long long musl_clock_ms_for(int clk) {
+    long ms = oa_clock_ms();
+    if (ms < 0) {
+        return (long long)ms;
+    }
+    long long total = (long long)ms;
+    if (musl_is_realtime_clock(clk)) {
+        total += musl_realtime_base_sec() * 1000LL;
+    }
+    return total;
+}
+
 static long musl_brk(long addr) {
     long rc = oa_brk((unsigned long)addr);
     if (rc >= 0) {
@@ -148,11 +215,14 @@ static long stat_from_oa(struct stat *st, const oa_stat_t *oa) {
                        ? S_IFDIR
                        : (oa->type == 3 ? S_IFLNK : S_IFREG)) |
                   (mode & 07777U);
-    st->st_nlink = 1;
+    st->st_dev = 1;
+    st->st_ino = 1;
+    st->st_nlink = oa->type == 2 ? 2 : 1;
     st->st_uid = oa->uid;
     st->st_gid = oa->gid;
     st->st_size = (off_t)oa->size;
     st->st_blksize = 4096;
+    st->st_blocks = (blkcnt_t)((oa->size + 511UL) / 512UL);
     return 0;
 }
 
@@ -723,12 +793,12 @@ long __oa_musl_syscall(long nr, long a0, long a1, long a2, long a3,
         if (!ts) {
             return -EFAULT;
         }
-        long ms = oa_clock_ms();
+        long long ms = musl_clock_ms_for((int)a0);
         if (ms < 0) {
             return ms;
         }
-        ts->tv_sec = (long)(ms / 1000);
-        ts->tv_nsec = (long)(ms % 1000) * 1000000L;
+        ts->tv_sec = (long)(ms / 1000LL);
+        ts->tv_nsec = (long)(ms % 1000LL) * 1000000L;
         return 0;
     }
     case SYS_clock_getres: {
@@ -780,11 +850,11 @@ long __oa_musl_syscall(long nr, long a0, long a1, long a2, long a3,
                            (req->tv_nsec + 999999L) / 1000000L;
         long long ms = target;
         if (flags & 1) {
-            long now = oa_clock_ms();
+            long long now = musl_clock_ms_for((int)a0);
             if (now < 0) {
                 return now;
             }
-            ms = target - (long long)now;
+            ms = target - now;
         }
         if (rem) {
             rem->tv_sec = 0;
@@ -801,12 +871,12 @@ long __oa_musl_syscall(long nr, long a0, long a1, long a2, long a3,
     case SYS_gettimeofday: {
         struct timeval *tv = (struct timeval *)(unsigned long)a0;
         if (tv) {
-            long ms = oa_clock_ms();
+            long long ms = musl_clock_ms_for(0);
             if (ms < 0) {
                 return ms;
             }
-            tv->tv_sec = (long)(ms / 1000);
-            tv->tv_usec = (long)(ms % 1000) * 1000L;
+            tv->tv_sec = (long)(ms / 1000LL);
+            tv->tv_usec = (long)(ms % 1000LL) * 1000L;
         }
         return 0;
     }
@@ -1122,11 +1192,12 @@ long __oa_musl_syscall(long nr, long a0, long a1, long a2, long a3,
                     (ts->tv_nsec + 999999L) / 1000000L;
                 long long wait_ms = raw_ms;
                 if (base == 9) {
-                    long now = oa_clock_ms();
+                    int clk = (op & 0x100) ? 0 : 1;
+                    long long now = musl_clock_ms_for(clk);
                     if (now < 0) {
                         return now;
                     }
-                    wait_ms -= (long long)now;
+                    wait_ms -= now;
                     if (wait_ms <= 0) {
                         return -ETIMEDOUT;
                     }
@@ -1197,8 +1268,8 @@ long __oa_musl_syscall(long nr, long a0, long a1, long a2, long a3,
         long rc = oa_mmap_ex((void *)(unsigned long)a0,
                              (unsigned long)a1, (int)a2, (int)a3,
                              (int)a4, (long)a5);
-        if ((rc == -95 || rc == -38) && a0 == 0 && (int)a4 < 0 &&
-            a5 == 0) {
+        if (rc <= 0 && a0 == 0 && (int)a4 < 0 && a5 == 0 &&
+            ((int)a3 & MAP_FIXED) == 0) {
             void *fb = musl_arena_mmap(0, (size_t)a1);
             if (fb != MAP_FAILED) {
                 return (long)fb;
@@ -1506,7 +1577,12 @@ static long musl_do_mremap(void *old_address, unsigned long old_size,
     long rc = oa_mmap_ex(0, alloc, OA_PROT_READ | OA_PROT_WRITE,
                          0, -1, 0);
     if (rc <= 0) {
-        return rc < 0 ? rc : -ENOMEM;
+        void *fb = musl_arena_mmap(0, alloc);
+        if (fb != MAP_FAILED) {
+            rc = (long)fb;
+        } else {
+            return rc < 0 ? rc : -ENOMEM;
+        }
     }
     memcpy((void *)rc, old_address, old_size);
     (void)oa_munmap_ex(old_address, old_aligned);

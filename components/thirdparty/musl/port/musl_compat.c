@@ -76,7 +76,19 @@ long sysconf(int name) {
         return 1;
 #ifdef _SC_OPEN_MAX
     case _SC_OPEN_MAX:
-        return 16;
+        return 64;
+#endif
+#ifdef _SC_ARG_MAX
+    case _SC_ARG_MAX:
+        return 4096;
+#endif
+#ifdef _SC_AVPHYS_PAGES
+    case _SC_AVPHYS_PAGES:
+        return 16384;
+#endif
+#ifdef _SC_PHYS_PAGES
+    case _SC_PHYS_PAGES:
+        return 65536;
 #endif
     default:
         errno = EINVAL;
@@ -158,6 +170,30 @@ void __oa_musl_init(void) {
     (void)__init_tp(&g_oa_main_tls.pt);
     g_oa_main_tls.pt.tsd = (void **)__pthread_tsd_main;
     (void)oa_set_tls((unsigned long)TP_ADJ(&g_oa_main_tls.pt));
+}
+
+unsigned long __oa_musl_tcb_size(void) {
+    return (unsigned long)sizeof(struct pthread);
+}
+
+/* Re-bind the main thread to an application-provided TCB so platforms with
+ * their own static TLS layout (for example the Rust NSH runtime) can share
+ * one thread pointer with musl's errno and pthread state.  Thread creation
+ * stays disabled because the running application remains single-threaded. */
+int __oa_musl_bind_main_tls(void *tcb) {
+    if (!tcb) {
+        return -1;
+    }
+    if (__init_tp(tcb) < 0) {
+        return -1;
+    }
+    struct pthread *td = (struct pthread *)tcb;
+    td->tsd = (void **)__pthread_tsd_main;
+    libc.can_do_threads = 0;
+    libc.threaded = 0;
+    libc.need_locks = 0;
+    libc.threads_minus_1 = 0;
+    return 0;
 }
 
 int __set_thread_area(void *p) {

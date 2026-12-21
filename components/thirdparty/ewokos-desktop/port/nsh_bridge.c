@@ -1787,6 +1787,43 @@ static void nsh_pointer_update_hover(nsh_conn_t *c, bool send_motion,
     }
 }
 
+#define NSH_DRAG_MIN_VISIBLE 96
+
+static void nsh_drag_bounds(const nsh_win_t *w, const nsh_rect_t *wa,
+                            int32_t *minx, int32_t *maxx,
+                            int32_t *miny, int32_t *maxy) {
+    int32_t padx = nsh_is_decorated(w) ? WIN_BORDER : 0;
+    int32_t outer_w = w->w + 2 * padx;
+    int32_t full_minx = wa->x + padx;
+    int32_t full_maxx = wa->x + wa->w - w->w - padx;
+    if (full_maxx > full_minx) {
+        *minx = full_minx;
+        *maxx = full_maxx;
+    } else {
+        int32_t keep = outer_w < NSH_DRAG_MIN_VISIBLE
+                           ? outer_w
+                           : NSH_DRAG_MIN_VISIBLE;
+        *minx = wa->x + keep - w->w - padx;
+        *maxx = wa->x + wa->w - keep + padx;
+    }
+    if (nsh_is_decorated(w)) {
+        /* Keep the titlebar reachable inside the work area; tall windows may
+         * extend below the Dock so they can still be dragged vertically. */
+        *miny = wa->y + TITLE_H;
+        *maxy = wa->y + wa->h;
+    } else {
+        int32_t full_miny = wa->y;
+        int32_t full_maxy = wa->y + wa->h - w->h;
+        if (full_maxy > full_miny) {
+            *miny = full_miny;
+            *maxy = full_maxy;
+        } else {
+            *miny = wa->y;
+            *maxy = wa->y + wa->h;
+        }
+    }
+}
+
 static uint32_t nsh_xbutton_to_desk(unsigned int b) {
     uint32_t out = 0;
     if (b & XCLIENT_BUTTON_LEFT) out |= DESK_BTN_LEFT;
@@ -1879,12 +1916,10 @@ static void nsh_update_drag_resize(nsh_conn_t *c, int32_t oldx,
                 nsh_rect_t wa = nsh_work_area(c);
                 int32_t nx = c->mouse_x - relx + WIN_BORDER;
                 int32_t ny = c->mouse_y + TITLE_H - offy;
-                int32_t minx = wa.x + WIN_BORDER;
-                int32_t maxx = wa.x + wa.w - w->w - WIN_BORDER;
-                int32_t miny = wa.y + TITLE_H;
-                int32_t maxy = wa.y + wa.h - w->h - WIN_BORDER;
-                w->x = (maxx >= minx) ? nsh_clamp(nx, minx, maxx) : minx;
-                w->y = (maxy >= miny) ? nsh_clamp(ny, miny, maxy) : miny;
+                int32_t minx, maxx, miny, maxy;
+                nsh_drag_bounds(w, &wa, &minx, &maxx, &miny, &maxy);
+                w->x = nsh_clamp(nx, minx, maxx);
+                w->y = nsh_clamp(ny, miny, maxy);
                 nsh_save_normal_geom(w);
                 w->epoch++;
                 nsh_win_send_configure(w);
@@ -1896,14 +1931,10 @@ static void nsh_update_drag_resize(nsh_conn_t *c, int32_t oldx,
         int32_t nx = c->mouse_x - c->drag_dx;
         int32_t ny = c->mouse_y - c->drag_dy;
         nsh_rect_t wa = nsh_work_area(c);
-        int32_t padx = nsh_is_decorated(w) ? WIN_BORDER : 0;
-        int32_t padbot = nsh_is_decorated(w) ? WIN_BORDER : 0;
-        int32_t minx = wa.x + padx;
-        int32_t maxx = wa.x + wa.w - w->w - padx;
-        int32_t miny = wa.y + (nsh_is_decorated(w) ? TITLE_H : 0);
-        int32_t maxy = wa.y + wa.h - w->h - padbot;
-        nx = (maxx >= minx) ? nsh_clamp(nx, minx, maxx) : minx;
-        ny = (maxy >= miny) ? nsh_clamp(ny, miny, maxy) : miny;
+        int32_t minx, maxx, miny, maxy;
+        nsh_drag_bounds(w, &wa, &minx, &maxx, &miny, &maxy);
+        nx = nsh_clamp(nx, minx, maxx);
+        ny = nsh_clamp(ny, miny, maxy);
         if (nx != w->x || ny != w->y) {
             nsh_damage_win(c, w);
             w->x = nx;
@@ -2245,12 +2276,11 @@ static void nsh_poll_xclient(nsh_conn_t *c) {
 
 /* ---- theme hot reload ---------------------------------------------------- */
 
-static void nsh_theme_check_reload(nsh_conn_t *c) {
+static void nsh_theme_check_reload_at(nsh_conn_t *c, long now) {
     if (!c) return;
-    long now = oa_clock_ms();
     if (now >= 0) {
         if (c->last_theme_check_ms != 0 &&
-            (uint64_t)now - c->last_theme_check_ms < 500u)
+            (uint64_t)now - c->last_theme_check_ms < 2000u)
             return;
         c->last_theme_check_ms = (uint64_t)now;
     }
@@ -2269,6 +2299,10 @@ static void nsh_theme_check_reload(nsh_conn_t *c) {
                 nsh_win_info_changed(c);
         }
     }
+}
+
+static void nsh_theme_check_reload(nsh_conn_t *c) {
+    nsh_theme_check_reload_at(c, oa_clock_ms());
 }
 
 /* ---- logging, timing, connection ----------------------------------------- */
@@ -2919,16 +2953,16 @@ int32_t ewok_desk_wait_event(void *conn, nsh_desk_event_t *out,
                              int32_t timeout_ms) {
     nsh_conn_t *c = (nsh_conn_t *)conn;
     if (!c || !out) return -1;
-    uint64_t start_us = ewok_time_us();
+    long start_ms = oa_clock_ms();
     for (;;) {
         nsh_pump(c);
         if (nsh_pop_event(c, out)) return 1;
         if (timeout_ms == 0) return 0;
-        if (timeout_ms > 0) {
-            uint64_t elapsed_ms = (ewok_time_us() - start_us) / 1000u;
-            if (elapsed_ms >= (uint64_t)timeout_ms) return 0;
-        }
-        nsh_theme_check_reload(c);
+        long now = oa_clock_ms();
+        if (timeout_ms > 0 && start_ms >= 0 && now >= 0 &&
+            (uint64_t)(now - start_ms) >= (uint64_t)timeout_ms)
+            return 0;
+        nsh_theme_check_reload_at(c, now);
         mk_sleep(4);
     }
 }

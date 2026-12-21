@@ -213,7 +213,6 @@ run:
   - { path: /etc/desk, source: /ext2/etc/desk }
   - { path: /apps, source: /ext2/apps }
   - { path: /usr/system, source: /ext2/usr/system }
-  - { path: /tmp, source: /ext2/tmp }
   machine: raspi3b
   cpu: cortex-a53
   memory: 1G

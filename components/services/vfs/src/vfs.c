@@ -32,12 +32,14 @@ static int vfs_streq(const char *a, const char *b) {
     return *a == 0 && *b == 0;
 }
 
-#define OA_VFS_MAX_NODES 24
+#define OA_VFS_PERSIST_NODES 24
+#define OA_VFS_MAX_NODES 128
 #define OA_VFS_PID_BUCKETS 64
 #define OA_VFS_CACHE_PAGES 32
+#define OA_VFS_VOLATILE_FILE_MAX (256UL * 1024UL)
 
 #define OA_VFS_SNAPSHOT_MAGIC 0x31534656U
-#define OA_VFS_SNAPSHOT_VERSION 3U
+#define OA_VFS_SNAPSHOT_VERSION 4U
 
 #define OA_VFS_MODE_FILE 0644U
 #define OA_VFS_MODE_DIR 0755U
@@ -63,7 +65,7 @@ typedef struct {
     unsigned int version;
     unsigned int nodes;
     unsigned int reserved;
-    oa_vfs_snapshot_node_t data[OA_VFS_MAX_NODES];
+    oa_vfs_snapshot_node_t data[OA_VFS_PERSIST_NODES];
 } oa_vfs_snapshot_t;
 
 typedef struct {
@@ -109,7 +111,9 @@ typedef struct {
     unsigned int gid;
     int link_target;
     char name[OA_VFS_NAME_MAX + 1];
-    unsigned char data[OA_VFS_FILE_MAX];
+    unsigned char *data;
+    unsigned long data_cap;
+    int volatile_node;
     vfs_node_t node;
 } vfs_ramfs_node_t;
 
@@ -345,6 +349,66 @@ static vfs_ramfs_node_t *ramfs_get(int index) {
     return g_nodes[index];
 }
 
+static unsigned long ramfs_file_max(const vfs_ramfs_node_t *entry) {
+    return entry && entry->volatile_node ? OA_VFS_VOLATILE_FILE_MAX
+                                         : OA_VFS_FILE_MAX;
+}
+
+static void ramfs_release_data(vfs_ramfs_node_t *entry) {
+    if (!entry) {
+        return;
+    }
+    if (entry->data) {
+        vfs_free(entry->data);
+        entry->data = 0;
+    }
+    entry->data_cap = 0;
+}
+
+static int ramfs_reserve(vfs_ramfs_node_t *entry, unsigned long need) {
+    if (!entry) {
+        return -22;
+    }
+    unsigned long limit = ramfs_file_max(entry);
+    if (need > limit) {
+        return -28;
+    }
+    if (need <= entry->data_cap) {
+        return 0;
+    }
+    unsigned long cap = entry->data_cap ? entry->data_cap : 128UL;
+    while (cap < need) {
+        if (cap > limit / 2UL) {
+            cap = limit;
+            break;
+        }
+        cap *= 2UL;
+    }
+    if (cap > limit) {
+        cap = limit;
+    }
+    unsigned char *buf = (unsigned char *)vfs_alloc(cap, 8);
+    if (!buf) {
+        return -28;
+    }
+    if (entry->data && entry->size > 0) {
+        unsigned long copy = entry->size < cap ? entry->size : cap;
+        memcpy(buf, entry->data, copy);
+    }
+    if (entry->data) {
+        vfs_free(entry->data);
+    }
+    entry->data = buf;
+    entry->data_cap = cap;
+    return 0;
+}
+
+static void ramfs_persist_if(const vfs_ramfs_node_t *entry) {
+    if (entry && !entry->volatile_node) {
+        vfs_persist();
+    }
+}
+
 static vfs_ramfs_node_t *ramfs_data_entry(int index) {
     vfs_ramfs_node_t *entry = ramfs_get(index);
     for (int depth = 0; entry && entry->used && entry->link_target >= 0 &&
@@ -410,6 +474,8 @@ static int ramfs_prepare(void) {
             if (!g_nodes[i]) {
                 return -28;
             }
+        } else {
+            ramfs_release_data(g_nodes[i]);
         }
         memset(g_nodes[i], 0, sizeof(vfs_ramfs_node_t));
         g_nodes[i]->link_target = -1;
@@ -432,8 +498,10 @@ static int ramfs_find_child(int parent, const char *name) {
     return -1;
 }
 
-static int ramfs_alloc_node(void) {
-    for (int i = 1; i < OA_VFS_MAX_NODES; i++) {
+static int ramfs_alloc_node(int volatile_node) {
+    int start = volatile_node ? OA_VFS_PERSIST_NODES : 1;
+    int end = volatile_node ? OA_VFS_MAX_NODES : OA_VFS_PERSIST_NODES;
+    for (int i = start; i < end; i++) {
         if (!g_nodes[i]->used) {
             return i;
         }
@@ -448,11 +516,13 @@ static int ramfs_create_node(int parent, const char *name, int type,
         !name[0]) {
         return -22;
     }
-    int node = ramfs_alloc_node();
+    int node = ramfs_alloc_node(dir->volatile_node);
     if (node < 0) {
         return node;
     }
     vfs_ramfs_node_t *entry = g_nodes[node];
+    memset(entry, 0, sizeof(*entry));
+    entry->link_target = -1;
     int rc = copy_name(entry->name, name);
     if (rc < 0) {
         return rc;
@@ -469,8 +539,7 @@ static int ramfs_create_node(int parent, const char *name, int type,
                                                      : OA_VFS_MODE_FILE);
     entry->uid = 0;
     entry->gid = 0;
-    entry->link_target = -1;
-    memset(entry->data, 0, OA_VFS_FILE_MAX);
+    entry->volatile_node = dir->volatile_node;
     ramfs_node_handle(node, &entry->node);
     dir->first_child = node;
     if (out) {
@@ -510,13 +579,19 @@ static void ramfs_unlink_node(int parent, int node) {
         }
     }
     if (heir > 0) {
+        vfs_ramfs_node_t *heir_entry = g_nodes[heir];
         g_nodes[heir]->link_target = -1;
         g_nodes[heir]->type = entry->type;
         g_nodes[heir]->size = entry->size;
         g_nodes[heir]->mode = entry->mode;
         g_nodes[heir]->uid = entry->uid;
         g_nodes[heir]->gid = entry->gid;
-        memcpy(g_nodes[heir]->data, entry->data, OA_VFS_FILE_MAX);
+        g_nodes[heir]->volatile_node = entry->volatile_node;
+        ramfs_release_data(heir_entry);
+        heir_entry->data = entry->data;
+        heir_entry->data_cap = entry->data_cap;
+        entry->data = 0;
+        entry->data_cap = 0;
         for (int i = 1; i < OA_VFS_MAX_NODES; i++) {
             if (g_nodes[i] && g_nodes[i]->used && i != node &&
                 i != heir && g_nodes[i]->link_target == node) {
@@ -524,12 +599,13 @@ static void ramfs_unlink_node(int parent, int node) {
             }
         }
     }
+    ramfs_release_data(entry);
+    entry->volatile_node = 0;
     entry->used = 0;
     entry->parent = -1;
     entry->first_child = -1;
     entry->next_sibling = -1;
     entry->size = 0;
-    memset(entry->data, 0, OA_VFS_FILE_MAX);
 }
 
 static int ramfs_bind_mount(int index, const vfs_node_t *root) {
@@ -566,7 +642,7 @@ static int ramfs_create(vfs_node_t *dir, const char *name, int type,
     if (node < 0) {
         return node;
     }
-    vfs_persist();
+    ramfs_persist_if(g_nodes[node]);
     return 0;
 }
 
@@ -582,8 +658,11 @@ static int ramfs_unlink(vfs_node_t *dir, const char *name) {
         g_nodes[node]->type != OA_VFS_TYPE_SYMLINK) {
         return -21;
     }
+    int volatile_node = g_nodes[node]->volatile_node;
     ramfs_unlink_node(dir->id, node);
-    vfs_persist();
+    if (!volatile_node) {
+        vfs_persist();
+    }
     return 0;
 }
 
@@ -601,8 +680,11 @@ static int ramfs_rmdir(vfs_node_t *dir, const char *name) {
     if (g_nodes[node]->first_child >= 0) {
         return -39;
     }
+    int volatile_node = g_nodes[node]->volatile_node;
     ramfs_unlink_node(dir->id, node);
-    vfs_persist();
+    if (!volatile_node) {
+        vfs_persist();
+    }
     return 0;
 }
 
@@ -625,6 +707,9 @@ static long ramfs_read(vfs_node_t *node, unsigned long offset, void *buf,
     if (len > remaining) {
         len = remaining;
     }
+    if (!entry->data) {
+        return -5;
+    }
     memcpy(buf, entry->data + offset, len);
     return (long)len;
 }
@@ -644,18 +729,23 @@ static long ramfs_write(vfs_node_t *node, unsigned long offset, const void *buf,
     if (len == 0) {
         return 0;
     }
-    if (offset >= OA_VFS_FILE_MAX) {
+    unsigned long limit = ramfs_file_max(entry);
+    if (offset >= limit) {
         return -28;
     }
-    unsigned long space = OA_VFS_FILE_MAX - offset;
+    unsigned long space = limit - offset;
     if (len > space) {
         len = space;
+    }
+    int rc = ramfs_reserve(entry, offset + len);
+    if (rc < 0) {
+        return rc;
     }
     memcpy(entry->data + offset, buf, len);
     if (offset + len > entry->size) {
         entry->size = offset + len;
     }
-    vfs_persist();
+    ramfs_persist_if(entry);
     return (long)len;
 }
 
@@ -667,8 +757,21 @@ static int ramfs_truncate(vfs_node_t *node, unsigned long size) {
     if (entry->type != OA_VFS_TYPE_FILE) {
         return -21;
     }
-    entry->size = size < OA_VFS_FILE_MAX ? size : OA_VFS_FILE_MAX;
-    vfs_persist();
+    unsigned long limit = ramfs_file_max(entry);
+    if (size > limit) {
+        size = limit;
+    }
+    if (size > 0) {
+        int rc = ramfs_reserve(entry, size);
+        if (rc < 0) {
+            return rc;
+        }
+        if (size > entry->size) {
+            memset(entry->data + entry->size, 0, size - entry->size);
+        }
+    }
+    entry->size = size;
+    ramfs_persist_if(entry);
     return 0;
 }
 
@@ -737,16 +840,16 @@ static int snapshot_node_valid(const oa_vfs_snapshot_node_t *node) {
         node->type != OA_VFS_TYPE_SYMLINK) {
         return 0;
     }
-    if (node->link_target < -1 || node->link_target >= OA_VFS_MAX_NODES) {
+    if (node->link_target < -1 || node->link_target >= OA_VFS_PERSIST_NODES) {
         return 0;
     }
-    if (node->parent < -1 || node->parent >= OA_VFS_MAX_NODES) {
+    if (node->parent < -1 || node->parent >= OA_VFS_PERSIST_NODES) {
         return 0;
     }
-    if (node->first_child < -1 || node->first_child >= OA_VFS_MAX_NODES) {
+    if (node->first_child < -1 || node->first_child >= OA_VFS_PERSIST_NODES) {
         return 0;
     }
-    if (node->next_sibling < -1 || node->next_sibling >= OA_VFS_MAX_NODES) {
+    if (node->next_sibling < -1 || node->next_sibling >= OA_VFS_PERSIST_NODES) {
         return 0;
     }
     if (node->size > OA_VFS_FILE_MAX || node->name[OA_VFS_NAME_MAX] != 0) {
@@ -758,7 +861,7 @@ static int snapshot_node_valid(const oa_vfs_snapshot_node_t *node) {
 static int snapshot_valid(void) {
     if (g_snapshot.magic != OA_VFS_SNAPSHOT_MAGIC ||
         g_snapshot.version != OA_VFS_SNAPSHOT_VERSION ||
-        g_snapshot.nodes != OA_VFS_MAX_NODES) {
+        g_snapshot.nodes != OA_VFS_PERSIST_NODES) {
         return 0;
     }
     if (!g_snapshot.data[0].used ||
@@ -766,7 +869,7 @@ static int snapshot_valid(void) {
         g_snapshot.data[0].parent != -1) {
         return 0;
     }
-    for (int i = 0; i < OA_VFS_MAX_NODES; i++) {
+    for (int i = 0; i < OA_VFS_PERSIST_NODES; i++) {
         if (!snapshot_node_valid(&g_snapshot.data[i])) {
             return 0;
         }
@@ -778,49 +881,68 @@ static void snapshot_build(void) {
     memset(&g_snapshot, 0, sizeof(g_snapshot));
     g_snapshot.magic = OA_VFS_SNAPSHOT_MAGIC;
     g_snapshot.version = OA_VFS_SNAPSHOT_VERSION;
-    g_snapshot.nodes = OA_VFS_MAX_NODES;
+    g_snapshot.nodes = OA_VFS_PERSIST_NODES;
     g_snapshot.reserved = 0;
-    for (int i = 0; i < OA_VFS_MAX_NODES; i++) {
+    for (int i = 0; i < OA_VFS_PERSIST_NODES; i++) {
         vfs_ramfs_node_t *entry = g_nodes[i];
         oa_vfs_snapshot_node_t *dst = &g_snapshot.data[i];
-        if (!entry) {
+        if (!entry || !entry->used) {
             continue;
         }
         dst->used = entry->used;
         dst->type = entry->type;
         dst->parent = entry->parent;
-        dst->first_child = entry->first_child;
-        dst->next_sibling = entry->next_sibling;
+        dst->first_child =
+            entry->first_child >= -1 &&
+                    entry->first_child < OA_VFS_PERSIST_NODES
+                ? entry->first_child
+                : -1;
+        dst->next_sibling =
+            entry->next_sibling >= -1 &&
+                    entry->next_sibling < OA_VFS_PERSIST_NODES
+                ? entry->next_sibling
+                : -1;
         dst->size = entry->size;
         dst->mode = entry->mode;
         dst->uid = entry->uid;
         dst->gid = entry->gid;
         dst->link_target = entry->link_target;
         memcpy(dst->name, entry->name, sizeof(dst->name));
-        memcpy(dst->data, entry->data, sizeof(dst->data));
+        if (entry->data && entry->size > 0) {
+            unsigned long copy = entry->size < OA_VFS_FILE_MAX
+                                     ? entry->size
+                                     : OA_VFS_FILE_MAX;
+            memcpy(dst->data, entry->data, copy);
+        }
     }
 }
 
 static void snapshot_restore(void) {
-    for (int i = 0; i < OA_VFS_MAX_NODES; i++) {
+    for (int i = 0; i < OA_VFS_PERSIST_NODES; i++) {
         vfs_ramfs_node_t *entry = g_nodes[i];
         oa_vfs_snapshot_node_t *src = &g_snapshot.data[i];
         if (!entry) {
             continue;
         }
+        ramfs_release_data(entry);
         memset(entry, 0, sizeof(*entry));
         entry->used = src->used;
         entry->type = src->type;
         entry->parent = src->parent;
         entry->first_child = src->first_child;
         entry->next_sibling = src->next_sibling;
-        entry->size = src->size;
+        entry->size = 0;
         entry->mode = src->mode;
         entry->uid = src->uid;
         entry->gid = src->gid;
         entry->link_target = src->link_target;
+        entry->volatile_node = 0;
         memcpy(entry->name, src->name, sizeof(entry->name));
-        memcpy(entry->data, src->data, sizeof(entry->data));
+        if (src->used && src->size > 0 && src->size <= OA_VFS_FILE_MAX &&
+            ramfs_reserve(entry, src->size) == 0) {
+            memcpy(entry->data, src->data, src->size);
+            entry->size = src->size;
+        }
         ramfs_node_handle(i, &entry->node);
     }
 }
@@ -845,7 +967,13 @@ static int make_file_at(int parent, const char *name, const char *data,
     if (size > OA_VFS_FILE_MAX) {
         size = OA_VFS_FILE_MAX;
     }
-    memcpy(g_nodes[node]->data, data, size);
+    if (size > 0) {
+        int rc = ramfs_reserve(g_nodes[node], size);
+        if (rc < 0) {
+            return rc;
+        }
+        memcpy(g_nodes[node]->data, data, size);
+    }
     g_nodes[node]->size = size;
     return node;
 }
@@ -858,7 +986,13 @@ static int make_file(const char *name, const char *data, unsigned long size) {
     if (size > OA_VFS_FILE_MAX) {
         size = OA_VFS_FILE_MAX;
     }
-    memcpy(g_nodes[node]->data, data, size);
+    if (size > 0) {
+        int rc = ramfs_reserve(g_nodes[node], size);
+        if (rc < 0) {
+            return rc;
+        }
+        memcpy(g_nodes[node]->data, data, size);
+    }
     g_nodes[node]->size = size;
     return node;
 }
@@ -1125,7 +1259,12 @@ static int resolve_path_follow(const char *path, vfs_node_t *out) {
         if (tlen + 1 > sizeof(target)) {
             return -36;
         }
-        memcpy(target, entry->data, tlen);
+        if (tlen > 0 && !entry->data) {
+            return -5;
+        }
+        if (tlen > 0) {
+            memcpy(target, entry->data, tlen);
+        }
         target[tlen] = 0;
         if (!target[0]) {
             return -2;
@@ -1255,7 +1394,15 @@ int vfs_write_file(const char *path, const void *data, unsigned long len) {
     if (node.type != OA_VFS_TYPE_FILE) {
         return -21;
     }
-    return node_write(&node, 0, data, len) < 0 ? -5 : 0;
+    long written = node_write(&node, 0, data, len);
+    if (written < 0) {
+        return -5;
+    }
+    if ((unsigned long)written != len ||
+        node_truncate(&node, (unsigned long)written) < 0) {
+        return -5;
+    }
+    return 0;
 }
 
 int vfs_mount_node(const char *path, const vfs_node_t *root) {
@@ -1326,7 +1473,6 @@ int vfs_init(void) {
                      "OS-Anything microkernel vfs 0.1",
                      sizeof("OS-Anything microkernel vfs 0.1") - 1);
     }
-
     if (vfs_backend_store_init && vfs_backend_store_init() == 0) {
         long loaded = vfs_backend_store_load
                            ? vfs_backend_store_load(&g_snapshot, sizeof(g_snapshot))
@@ -1339,6 +1485,20 @@ int vfs_init(void) {
         if (!restored) {
             vfs_persist();
         }
+    }
+
+    /* In-memory scratch space: frequent queue/telemetry/cache files must not
+     * hit the persistent disk filesystem or survive reboot.  Its directory
+     * metadata may be snapshotted, but children live in volatile node slots
+     * and are never restored. */
+    int tmp = ramfs_find_child(0, "tmp");
+    if (tmp < 0) {
+        tmp = ramfs_create_node(0, "tmp", OA_VFS_TYPE_DIR, 0);
+    }
+    if (tmp >= 0) {
+        g_nodes[tmp]->volatile_node = 1;
+        g_nodes[tmp]->mode = 0777U;
+        g_nodes[tmp]->first_child = -1;
     }
 
     int changed = vfs_backend_mount_all ? vfs_backend_mount_all() : 0;
@@ -2061,6 +2221,16 @@ int vfs_rename(int pid, const char *oldpath, const char *newpath) {
     if (oa_streq(oldabs, newabs)) {
         return 0;
     }
+    {
+        vfs_ramfs_node_t *old_entry = ramfs_get(old_node.id);
+        vfs_ramfs_node_t *new_parent_entry = ramfs_get(new_parent.id);
+        if (!old_entry || !new_parent_entry) {
+            return -22;
+        }
+        if (old_entry->volatile_node != new_parent_entry->volatile_node) {
+            return -18;
+        }
+    }
     if (old_node.type == OA_VFS_TYPE_DIR) {
         unsigned long old_len = text_len(oldabs);
         if (text_len(newabs) > old_len &&
@@ -2121,7 +2291,7 @@ int vfs_rename(int pid, const char *oldpath, const char *newpath) {
     entry->parent = new_parent.id;
     entry->next_sibling = nparent->first_child;
     nparent->first_child = old_node.id;
-    vfs_persist();
+    ramfs_persist_if(entry);
     return 0;
 }
 
@@ -2170,10 +2340,14 @@ int vfs_symlink(int pid, const char *target, const char *linkpath) {
     if (!entry) {
         return -22;
     }
+    rc = ramfs_reserve(entry, tlen + 1);
+    if (rc < 0) {
+        return rc;
+    }
     memcpy(entry->data, target, tlen);
     entry->data[tlen] = 0;
     entry->size = tlen;
-    vfs_persist();
+    ramfs_persist_if(entry);
     return 0;
 }
 
@@ -2208,6 +2382,17 @@ int vfs_link(int pid, const char *oldpath, const char *newpath) {
     if (!newleaf[0]) {
         return -17;
     }
+    if (newparent.ops != &g_ramfs_ops) {
+        return -95;
+    }
+    vfs_ramfs_node_t *oldentry = ramfs_get(oldnode.id);
+    vfs_ramfs_node_t *newparent_entry = ramfs_get(newparent.id);
+    if (!oldentry || !newparent_entry) {
+        return -22;
+    }
+    if (oldentry->volatile_node != newparent_entry->volatile_node) {
+        return -18;
+    }
     vfs_node_t existing;
     rc = node_lookup(&newparent, newleaf, &existing);
     if (rc == 0) {
@@ -2226,7 +2411,7 @@ int vfs_link(int pid, const char *oldpath, const char *newpath) {
         return -22;
     }
     entry->link_target = oldnode.id;
-    vfs_persist();
+    ramfs_persist_if(entry);
     return 0;
 }
 
@@ -2258,7 +2443,12 @@ int vfs_readlink(int pid, const char *path, char *buf, unsigned long len) {
     if (n > len) {
         n = len;
     }
-    memcpy(buf, entry->data, n);
+    if (n > 0 && !entry->data) {
+        return -5;
+    }
+    if (n > 0) {
+        memcpy(buf, entry->data, n);
+    }
     return (int)n;
 }
 
@@ -2292,7 +2482,7 @@ static int vfs_node_chmod(vfs_node_t *node, unsigned int mode) {
         return -2;
     }
     entry->mode = mode & 07777U;
-    vfs_persist();
+    ramfs_persist_if(entry);
     return 0;
 }
 
@@ -2311,7 +2501,7 @@ static int vfs_node_chown(vfs_node_t *node, int uid, int gid, int follow) {
     if (gid != -1) {
         entry->gid = (unsigned int)gid;
     }
-    vfs_persist();
+    ramfs_persist_if(entry);
     return 0;
 }
 

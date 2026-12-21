@@ -18,7 +18,7 @@
 
 #define VFS_CLIENT_MAX 16
 
-static unsigned char g_vfs_arena[524288];
+static unsigned char g_vfs_arena[768 * 1024];
 static oa_runtime_t g_vfs_runtime;
 static oa_runtime_table_t g_vfs_caps;
 static int g_clients[VFS_CLIENT_MAX];
