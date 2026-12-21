@@ -311,6 +311,22 @@ static void test_file_handlers(void) {
     CHECK(dispatch(OA_MONO_SYS_RMDIR, p_dir, 0, 0, 0, 0, 0) == 0);
     CHECK(dispatch(OA_MONO_SYS_UNLINK, p_test,
                    0, 0, 0, 0, 0) == 0);
+
+    long p_t2 = test_ptr_arg("/t2.txt", 8);
+    long p_r2 = test_ptr_arg("/r2.txt", 8);
+    long p_abcdef = test_ptr_arg("abcdef", 7);
+    fd = dispatch(OA_MONO_SYS_OPEN, p_t2, 64 | 512 | 2, 0, 0, 0, 0);
+    CHECK(fd >= 3);
+    CHECK(dispatch(OA_MONO_SYS_WRITE, fd, p_abcdef, 6, 0, 0, 0) == 6);
+    CHECK(dispatch(OA_MONO_SYS_FTRUNCATE, fd, 3, 0, 0, 0, 0) == 0);
+    CHECK(dispatch(OA_MONO_SYS_FSTAT, fd, p_st, 0, 0, 0, 0) == 0);
+    CHECK(st.size == 3);
+    CHECK(dispatch(OA_MONO_SYS_CLOSE, fd, 0, 0, 0, 0, 0) == 0);
+    CHECK(dispatch(OA_MONO_SYS_RENAME, p_t2, p_r2, 0, 0, 0, 0) == 0);
+    CHECK(dispatch(OA_MONO_SYS_STAT, p_t2, p_st, 0, 0, 0, 0) == -2);
+    CHECK(dispatch(OA_MONO_SYS_STAT, p_r2, p_st, 0, 0, 0, 0) == 0);
+    CHECK(st.size == 3);
+    CHECK(dispatch(OA_MONO_SYS_UNLINK, p_r2, 0, 0, 0, 0, 0) == 0);
 }
 
 int main(void) {

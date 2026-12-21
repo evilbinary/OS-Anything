@@ -305,6 +305,19 @@ long fs_abs_path(const char *path, char *out, unsigned long max) {
     return 0;
 }
 
+long fs_rename(const char *oldpath, const char *newpath) {
+    char oldabs[FS_IPC_MAX_PATH];
+    char newabs[FS_IPC_MAX_PATH];
+    if (fs_normalize(oldpath, oldabs, sizeof(oldabs)) != 0 ||
+        fs_normalize(newpath, newabs, sizeof(newabs)) != 0) {
+        return FS_EINVAL;
+    }
+    if (fs_str_len(oldabs) + 1 > 39 || fs_str_len(newabs) + 1 > 39) {
+        return FS_ERANGE;
+    }
+    return fs_ipc_rename(oldabs, newabs);
+}
+
 static long fs_iface_open(void *ctx, const char *path, int flags) {
     (void)ctx;
     return fs_open(path, flags);

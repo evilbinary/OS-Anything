@@ -103,8 +103,8 @@ monolithic EL0 musl 完整 POSIX:
   + aspace-arm64 + loader-elf + mono-user-loader + musl + musl-posix-test（嵌入式 EL0 ELF）
   + cpu + serial + pmm + mmu + context + exception + irq + cap + timer
   (profile: mono-musl-qemu, Raspberry Pi 3B/ARMv8-A；syscall-mono-posix 复用共享 VFS ramfs 核心并注册
-   open/read/write/close/lseek/stat/fstat/mkdir/unlink/rmdir/getdents/chdir/getcwd/dup/dup2，
-   配合 mmap/brk 提供 musl stdio/文件/目录/时间/内存封装完整闭环，验证 scanf/stdio/fd/dup/dir/memory/time/process/atexit)
+   open/read/write/close/lseek/stat/fstat/ftruncate/mkdir/unlink/rmdir/getdents/chdir/getcwd/dup/dup2/rename，
+   配合 mmap/brk 提供 musl stdio/文件/目录/时间/内存封装完整闭环，验证 scanf/stdio/fd/dup/extra/dir/memory/time/process/atexit)
 
 monolithic POSIX/用户态（后续规划）:
   kernel-pro + process-mt + syscall-mono + syscall-mono-posix + futex + usercopy + thread + sched-thread
@@ -116,7 +116,7 @@ microkernel EL0 musl POSIX:
   + service-core + musl + musl-posix-init + musl-posix-test
   (profile: microkernel-musl-qemu, QEMU virt/ARMv8-A；syscall-mk 新增 getpid/gettid/exit_group 与
    per-process mmap/munmap/mprotect/brk；libuser IPC backend 经 fs.v1 IPC + 本地 fd 元数据支持
-   open/read/write/close/lseek/stat/fstat/mkdir/unlink/rmdir/getdents/chdir/getcwd/dup/dup2；
+   open/read/write/close/lseek/stat/fstat/ftruncate/mkdir/unlink/rmdir/getdents/chdir/getcwd/dup/dup2/rename；
    musl 与 monolithic 共用 libuser oa_* 适配，验证 stdio/scanf/文件/目录/内存/时间/退出完整闭环)
 
 microkernel:

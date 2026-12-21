@@ -9,7 +9,7 @@ id: musl
 role: runtime
 version: 1.2.5
 status: experimental
-description: "第三方 musl 1.2.5 C 库 EL0 移植（通过 libuser oa_* 适配 monolithic/baremetal/microkernel/direct 后端）：string/ctype/stdlib/malloc、完整常用 stdio（整数/字符串格式化、fopen/fread/fwrite/fgets/fseek/ftell/rewind/ungetc/scanf/sscanf）、文件与目录（open/read/write/close/lseek/stat/fstat/mkdir/unlink/rmdir/getdents/chdir/getcwd/dup/dup2/opendir/readdir/closedir）、时间/进程/POSIX 内存封装、常用 pthread 子集、C11 <threads.h> 适配与匿名信号量；monolithic 下 brk 走 oa_brk 真实堆、大块分配走 oa_mmap/oa_munmap、文件系统经 syscall-mono-posix 的 VFS ramfs、pthread 使用 oa_clone/oa_futex/TLS 与定时等待。"
+description: "第三方 musl 1.2.5 C 库 EL0 移植（通过 libuser oa_* 适配 monolithic/baremetal/microkernel/direct 后端）：string/ctype/stdlib/malloc、完整常用 stdio（整数/字符串格式化、fopen/fread/fwrite/fgets/fseek/ftell/rewind/ungetc/scanf/sscanf）、文件与目录（open/read/write/close/lseek/stat/fstat/mkdir/unlink/rmdir/rename/getdents/chdir/getcwd/dup/dup2/opendir/readdir/closedir/pread/pwrite/ftruncate/truncate/access）、时间/进程/POSIX 内存封装、常用 pthread 子集、C11 <threads.h> 适配与匿名信号量；monolithic 下 brk 走 oa_brk 真实堆、大块分配走 oa_mmap/oa_munmap、文件系统经 syscall-mono-posix 的 VFS ramfs、pthread 使用 oa_clone/oa_futex/TLS 与定时等待。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: MIT
 language: c
@@ -185,6 +185,12 @@ implementations:
       - $third_party/src/unistd/dup3.c
       - $third_party/src/unistd/readv.c
       - $third_party/src/unistd/writev.c
+      - $third_party/src/unistd/pread.c
+      - $third_party/src/unistd/pwrite.c
+      - $third_party/src/unistd/ftruncate.c
+      - $third_party/src/unistd/truncate.c
+      - $third_party/src/unistd/renameat.c
+      - $third_party/src/stdio/rename.c
       - $third_party/src/unistd/fsync.c
       - $third_party/src/stat/stat.c
       - $third_party/src/stat/fstat.c

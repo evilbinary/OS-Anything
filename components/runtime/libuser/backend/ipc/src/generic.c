@@ -286,6 +286,14 @@ long oa_fstat(int fd, oa_stat_t *st) {
     return 0;
 }
 
+long oa_ftruncate(int fd, unsigned long len) {
+    return fs_ftruncate(fd, len);
+}
+
+long oa_rename(const char *oldpath, const char *newpath) {
+    return fs_rename(oldpath, newpath);
+}
+
 long oa_getpid(void) {
     return mk_getpid();
 }

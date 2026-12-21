@@ -352,6 +352,33 @@ static void op_dup2(mk_msg_t *msg) {
     msg->words[0] = (unsigned long)rc;
 }
 
+static void op_ftruncate(mk_msg_t *msg) {
+    if (!rights_have(msg, FS_RIGHT_WRITE)) {
+        msg->code = -13;
+        return;
+    }
+    long rc = vfs_ftruncate((int)msg->from, (int)msg->words[0],
+                            (unsigned long)msg->words[1]);
+    if (rc < 0) {
+        msg->code = rc;
+    }
+}
+
+static void op_rename(mk_msg_t *msg) {
+    if (!rights_have(msg, FS_RIGHT_META)) {
+        msg->code = -13;
+        return;
+    }
+    char oldpath[FS_IPC_MAX_PATH];
+    char newpath[FS_IPC_MAX_PATH];
+    fs_ipc_decode_rename_oldpath(msg, oldpath, sizeof(oldpath));
+    fs_ipc_decode_rename_newpath(msg, newpath, sizeof(newpath));
+    long rc = vfs_rename((int)msg->from, oldpath, newpath);
+    if (rc < 0) {
+        msg->code = rc;
+    }
+}
+
 typedef struct {
     int used;
     long pid;

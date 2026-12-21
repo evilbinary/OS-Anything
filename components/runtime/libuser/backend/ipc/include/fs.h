@@ -81,6 +81,8 @@ long fs_getcwd(char *buf, unsigned long len);
 long fs_rmdir(const char *path);
 long fs_dup(int fd);
 long fs_dup2(int oldfd, int newfd);
+long fs_ftruncate(int fd, unsigned long len);
+long fs_rename(const char *oldpath, const char *newpath);
 long fs_abs_path(const char *path, char *out, unsigned long max);
 
 #endif

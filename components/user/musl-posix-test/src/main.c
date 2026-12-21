@@ -198,6 +198,49 @@ static int test_dirs(void) {
     return ok;
 }
 
+static int test_more_posix(void) {
+    int fd = open("/trunc.txt", O_CREAT | O_TRUNC | O_RDWR, 0644);
+    if (fd < 0) {
+        return 0;
+    }
+    int ok = write(fd, "abcdef", 6) == 6;
+    struct stat st;
+    memset(&st, 0, sizeof(st));
+    if (ftruncate(fd, 3) != 0 || fstat(fd, &st) != 0 || st.st_size != 3) {
+        ok = 0;
+    }
+    if (pwrite(fd, "XY", 2, 1) != 2) {
+        ok = 0;
+    }
+    char buf[8];
+    memset(buf, 0, sizeof(buf));
+    if (pread(fd, buf, 3, 0) != 3 || memcmp(buf, "aXY", 3) != 0) {
+        ok = 0;
+    }
+    if (lseek(fd, 0, SEEK_END) != 3) {
+        ok = 0;
+    }
+    if (close(fd) != 0) {
+        ok = 0;
+    }
+    if (truncate("/trunc.txt", 2) != 0 || stat("/trunc.txt", &st) != 0 ||
+        st.st_size != 2) {
+        ok = 0;
+    }
+    if (access("/trunc.txt", R_OK) != 0 || access("/missing", F_OK) == 0) {
+        ok = 0;
+    }
+    if (rename("/trunc.txt", "/renamed.txt") != 0 ||
+        access("/trunc.txt", F_OK) == 0 ||
+        access("/renamed.txt", F_OK) != 0) {
+        ok = 0;
+    }
+    if (unlink("/renamed.txt") != 0) {
+        ok = 0;
+    }
+    return ok;
+}
+
 static int test_memory(void) {
     char *p = malloc(128);
     if (!p) {
@@ -272,6 +315,10 @@ int main(void) {
 
     int fd_ok = test_fd_io();
     printf("[musl-posix-test] fd %s\n", fd_ok ? "ok" : "fail");
+
+    int extra_ok = test_more_posix();
+    printf("[musl-posix-test] posix-extra %s\n",
+           extra_ok ? "ok" : "fail");
 
     int dir_ok = test_dirs();
     printf("[musl-posix-test] dir %s\n", dir_ok ? "ok" : "fail");

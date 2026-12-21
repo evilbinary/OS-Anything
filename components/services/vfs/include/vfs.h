@@ -58,6 +58,8 @@ int vfs_unlink(int pid, const char *path);
 int vfs_rmdir(int pid, const char *path);
 int vfs_stat(int pid, const char *path, oa_vfs_stat_t *out);
 int vfs_fstat(int pid, int fd, oa_vfs_stat_t *out);
+int vfs_ftruncate(int pid, int fd, unsigned long size);
+int vfs_rename(int pid, const char *oldpath, const char *newpath);
 int vfs_chdir(int pid, const char *path);
 int vfs_getcwd(int pid, char *buf, unsigned long len);
 

@@ -388,6 +388,55 @@ long __oa_musl_syscall(long nr, long a0, long a1, long a2, long a3,
     }
     case SYS_fsync:
         return 0;
+    case SYS_ftruncate:
+        return oa_ftruncate((int)a0, (unsigned long)a1);
+    case SYS_truncate: {
+        const char *path = (const char *)a0;
+        if (!path) {
+            return -EFAULT;
+        }
+        long fd = oa_open(path, O_WRONLY, 0);
+        if (fd < 0) {
+            return fd;
+        }
+        long rc = oa_ftruncate((int)fd, (unsigned long)a1);
+        long crc = oa_close((int)fd);
+        return rc < 0 ? rc : crc;
+    }
+    case SYS_renameat: {
+        const char *oldpath = (const char *)a1;
+        const char *newpath = (const char *)a3;
+        if (!oldpath || !newpath) {
+            return -EFAULT;
+        }
+        return oa_rename(oldpath, newpath);
+    }
+    case SYS_pread64:
+    case SYS_pwrite64: {
+        int fd = (int)a0;
+        void *buf = (void *)a1;
+        long size = a2;
+        long off = a3;
+        if (!buf) {
+            return -EFAULT;
+        }
+        if (size < 0 || off < 0) {
+            return -EINVAL;
+        }
+        long saved = oa_lseek(fd, 0, SEEK_CUR);
+        if (saved < 0) {
+            return saved;
+        }
+        long pos = oa_lseek(fd, off, SEEK_SET);
+        if (pos < 0) {
+            return pos;
+        }
+        long rc = nr == SYS_pread64
+                      ? oa_read(fd, buf, (unsigned long)size)
+                      : oa_write(fd, buf, (unsigned long)size);
+        (void)oa_lseek(fd, saved, SEEK_SET);
+        return rc;
+    }
     case SYS_ioctl:
         return -ENOTTY;
     case SYS_getpid: {

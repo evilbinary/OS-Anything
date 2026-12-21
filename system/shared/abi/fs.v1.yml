@@ -6,9 +6,9 @@
 apiVersion: osa/v0
 kind: Interface
 id: fs.v1
-version: 1.2.0
+version: 1.3.0
 status: draft
-summary: 文件系统接口。路径打开、读写、seek、stat、目录遍历、目录/文件删除、fd dup/dup2 和目录操作；ABI 固定为本地函数调用。
+summary: 文件系统接口。路径打开、读写、seek、pread/pwrite、stat、目录遍历、目录/文件删除、fd dup/dup2、ftruncate/truncate、rename 和目录操作；ABI 固定为本地函数调用。
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
@@ -137,6 +137,24 @@ methods:
     output: fd
     side_effects: reversible
     errors: [OA_EBADF, OA_EINVAL]
+
+  - name: fs_ftruncate
+    summary: 把打开的可写文件截断/扩展到指定长度。
+    inputs:
+      - { name: fd, type: fd }
+      - { name: len, type: u64 }
+    output: i32
+    side_effects: external
+    errors: [OA_EBADF, OA_EISDIR]
+
+  - name: fs_rename
+    summary: 重命名 ramfs 文件或空目录。
+    inputs:
+      - { name: oldpath, type: "const char*" }
+      - { name: newpath, type: "const char*" }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_NOT_FOUND]
 
   - name: fs_chdir
     summary: 切换进程 cwd；目标必须是目录。

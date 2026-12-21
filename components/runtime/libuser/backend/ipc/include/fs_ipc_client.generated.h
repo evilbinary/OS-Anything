@@ -235,6 +235,26 @@ long fs_dup2(int oldfd, int newfd) {
     return (long)msg.words[0];
 }
 
+long fs_ftruncate(int fd, unsigned long len) {
+    mk_msg_t msg;
+    fs_ipc_encode_ftruncate(&msg, fd, len);
+    long rc = fs_call(&msg);
+    if (rc < 0) {
+        return rc;
+    }
+    return (long)msg.code;
+}
+
+long fs_ipc_rename(const char *oldpath, const char *newpath) {
+    mk_msg_t msg;
+    fs_ipc_encode_rename(&msg, oldpath, newpath);
+    long rc = fs_call(&msg);
+    if (rc < 0) {
+        return rc;
+    }
+    return (long)msg.code;
+}
+
 long fs_ipc_bulk_attach(unsigned long magic, unsigned long version, unsigned int cap) {
     mk_msg_t msg;
     fs_ipc_encode_bulk_attach(&msg, magic, version, cap);

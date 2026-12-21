@@ -53,6 +53,8 @@
 #define OA_SYS_CLONE 65
 #define OA_SYS_FUTEX 66
 #define OA_SYS_BRK 67
+#define OA_SYS_FTRUNCATE 68
+#define OA_SYS_RENAME 69
 
 #define OA_MAP_SHARED 1
 
@@ -123,6 +125,8 @@ long oa_sigprocmask(int how, unsigned int mask);
 long oa_mprotect(void *addr, unsigned long len, int prot);
 long oa_msync(void *addr, unsigned long len);
 long oa_fstat(int fd, oa_stat_t *st);
+long oa_ftruncate(int fd, unsigned long len);
+long oa_rename(const char *oldpath, const char *newpath);
 long oa_getpid(void);
 long oa_gettid(void);
 long oa_exit(int code);

@@ -32,6 +32,7 @@ verify:
     - "[musl-posix-test] scanf ok"
     - "[musl-posix-test] stdio ok"
     - "[musl-posix-test] fd ok"
+    - "[musl-posix-test] posix-extra ok"
     - "[musl-posix-test] dir ok"
     - "[musl-posix-test] memory ok"
     - "[musl-posix-test] time ok"

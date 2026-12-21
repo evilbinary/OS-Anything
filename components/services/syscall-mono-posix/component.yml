@@ -9,7 +9,7 @@ id: syscall-mono-posix
 role: service
 version: 0.1.0
 status: experimental
-description: "monolithic POSIX personality：在 mono.syscall.v1 上注册匿名 mmap/munmap/mprotect、brk 堆扩展（基于 aspace.v1 按需分页）以及基于共享 VFS ramfs 的文件/目录/fd syscall（open/read/write/close/lseek/stat/fstat/mkdir/unlink/rmdir/getdents/chdir/getcwd/dup/dup2）。"
+description: "monolithic POSIX personality：在 mono.syscall.v1 上注册匿名 mmap/munmap/mprotect、brk 堆扩展（基于 aspace.v1 按需分页）以及基于共享 VFS ramfs 的文件/目录/fd syscall（open/read/write/close/lseek/stat/fstat/ftruncate/rename/mkdir/unlink/rmdir/getdents/chdir/getcwd/dup/dup2）。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c

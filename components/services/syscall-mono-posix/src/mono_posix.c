@@ -753,6 +753,45 @@ static long mono_posix_getcwd(long buf, long len, long a2,
     return rc != 0 ? rc : 0;
 }
 
+static long mono_posix_ftruncate(long fd, long len, long a2,
+                                 long a3, long a4, long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    if (fd < 3 || len < 0) {
+        return fd < 3 ? OA_POSIX_EBADF : OA_POSIX_EINVAL;
+    }
+    int pid = mono_posix_pid();
+    if (pid <= 0) {
+        return OA_POSIX_EINVAL;
+    }
+    return vfs_ftruncate(pid, (int)fd, (unsigned long)len);
+}
+
+static long mono_posix_rename(long oldpath, long newpath, long a2,
+                              long a3, long a4, long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    char oldbuf[OA_POSIX_PATH_MAX];
+    char newbuf[OA_POSIX_PATH_MAX];
+    int rc = mono_posix_copy_path(oldbuf, sizeof(oldbuf), oldpath);
+    if (rc != 0) {
+        return rc;
+    }
+    rc = mono_posix_copy_path(newbuf, sizeof(newbuf), newpath);
+    if (rc != 0) {
+        return rc;
+    }
+    int pid = mono_posix_pid();
+    if (pid <= 0) {
+        return OA_POSIX_EINVAL;
+    }
+    return vfs_rename(pid, oldbuf, newbuf);
+}
+
 static long mono_posix_dup(long fd, long a1, long a2,
                            long a3, long a4, long a5) {
     (void)a1;
@@ -810,7 +849,10 @@ int mono_posix_init(void) {
         mono_syscall_register(OA_MONO_SYS_CHDIR, mono_posix_chdir) != 0 ||
         mono_syscall_register(OA_MONO_SYS_GETCWD, mono_posix_getcwd) != 0 ||
         mono_syscall_register(OA_MONO_SYS_DUP, mono_posix_dup) != 0 ||
-        mono_syscall_register(OA_MONO_SYS_DUP2, mono_posix_dup2) != 0) {
+        mono_syscall_register(OA_MONO_SYS_DUP2, mono_posix_dup2) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_FTRUNCATE,
+                              mono_posix_ftruncate) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_RENAME, mono_posix_rename) != 0) {
         return OA_POSIX_EINVAL;
     }
     return 0;

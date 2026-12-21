@@ -101,7 +101,8 @@ class MicrokernelMuslContractTest(unittest.TestCase):
                    "generic.c").read_text(encoding="utf-8")
         for symbol in ("mk_getpid", "mk_exit", "mk_mmap", "mk_munmap",
                        "mk_mprotect", "mk_brk", "fs_dup", "fs_dup2",
-                       "fs_rmdir", "fs_readdir", "fs_abs_path"):
+                       "fs_rmdir", "fs_readdir", "fs_abs_path",
+                       "fs_ftruncate", "fs_rename"):
             self.assertIn(symbol, generic)
 
     def test_fs_binding_has_dup_rmdir_ops(self) -> None:
@@ -109,17 +110,21 @@ class MicrokernelMuslContractTest(unittest.TestCase):
             encoding="utf-8"
         )
         for symbol in ("FS_IPC_OP_RMDIR", "FS_IPC_OP_DUP", "FS_IPC_OP_DUP2",
-                       "fs_rmdir", "fs_dup", "fs_dup2"):
+                       "FS_IPC_OP_FTRUNCATE", "FS_IPC_OP_RENAME",
+                       "fs_rmdir", "fs_dup", "fs_dup2", "fs_ftruncate",
+                       "fs_ipc_rename"):
             self.assertIn(symbol, binding)
         fs_iface = spec.load_interface(ROOT, "fs.v1")
-        self.assertEqual(fs_iface.get("version"), "1.2.0")
+        self.assertEqual(fs_iface.get("version"), "1.3.0")
         methods = {m["name"] for m in fs_iface.get("methods") or []}
-        for symbol in ("fs_rmdir", "fs_dup", "fs_dup2"):
+        for symbol in ("fs_rmdir", "fs_dup", "fs_dup2", "fs_ftruncate",
+                       "fs_rename"):
             self.assertIn(symbol, methods)
         vfs_main = (ROOT / "components/system/vfs/src/main.c").read_text(
             encoding="utf-8"
         )
-        for symbol in ("op_rmdir", "op_dup", "op_dup2"):
+        for symbol in ("op_rmdir", "op_dup", "op_dup2", "op_ftruncate",
+                       "op_rename"):
             self.assertIn(symbol, vfs_main)
 
 

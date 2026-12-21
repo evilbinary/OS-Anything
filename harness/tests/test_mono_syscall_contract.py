@@ -46,6 +46,8 @@ class MonoSyscallContractTest(unittest.TestCase):
             "OA_MONO_SYS_MPROTECT",
             "OA_MONO_SYS_FSTAT",
             "OA_MONO_SYS_BRK",
+            "OA_MONO_SYS_FTRUNCATE",
+            "OA_MONO_SYS_RENAME",
             "OA_MONO_SYS_EXIT",
             "OA_MONO_SYS_GETTID",
             "OA_MONO_SYS_EXIT_GROUP",
@@ -55,7 +57,7 @@ class MonoSyscallContractTest(unittest.TestCase):
             "OA_MONO_SYS_FUTEX",
         ):
             self.assertIn(required, numbers)
-        self.assertEqual(iface.get("version"), "1.4.0")
+        self.assertEqual(iface.get("version"), "1.5.0")
 
     def test_syscall_mono_component_matches_abi(self) -> None:
         doc = spec.load_component(ROOT, "syscall-mono")
@@ -184,7 +186,7 @@ class MonoSyscallContractTest(unittest.TestCase):
     def test_mono_posix_memory_personality(self) -> None:
         iface = spec.load_interface(ROOT, "mono.posix.v1")
         self.assertEqual(iface.get("status"), "experimental")
-        self.assertEqual(iface.get("version"), "0.4.0")
+        self.assertEqual(iface.get("version"), "0.5.0")
         methods = {m["name"] for m in iface.get("methods") or []}
         self.assertEqual(methods, {"mono_posix_init"})
         doc = spec.load_component(ROOT, "syscall-mono-posix")
@@ -220,14 +222,20 @@ class MonoSyscallContractTest(unittest.TestCase):
             "OA_MONO_SYS_GETDENTS",
             "OA_MONO_SYS_DUP",
             "OA_MONO_SYS_DUP2",
+            "OA_MONO_SYS_FTRUNCATE",
+            "OA_MONO_SYS_RENAME",
             "OA_MONO_SYS_BRK",
             "mono_posix_brk",
             "mono_posix_open",
             "mono_posix_getdents",
+            "mono_posix_ftruncate",
+            "mono_posix_rename",
             "vfs_open",
             "vfs_read",
             "vfs_write",
             "vfs_getcwd",
+            "vfs_ftruncate",
+            "vfs_rename",
             "runtime_default",
             "OA_IFACE_MEM",
         ):
@@ -456,7 +464,8 @@ class MonoSyscallContractTest(unittest.TestCase):
                     test_impl["source"]).read_text(encoding="utf-8")
         for symbol in ("fopen", "fread", "fgets", "sscanf", "opendir",
                        "readdir", "fstat", "dup2", "mmap", "nanosleep",
-                       "atexit"):
+                       "atexit", "ftruncate", "truncate", "rename",
+                       "pread", "pwrite", "access"):
             self.assertIn(symbol, test_src)
 
 

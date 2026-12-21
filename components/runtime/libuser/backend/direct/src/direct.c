@@ -208,6 +208,18 @@ long oa_fstat(int fd, oa_stat_t *st) {
     return vfs_fstat(VFS_DIRECT_OWNER, fd, st);
 }
 
+long oa_ftruncate(int fd, unsigned long len) {
+    (void)fd;
+    (void)len;
+    return OA_DIRECT_ENOSYS;
+}
+
+long oa_rename(const char *oldpath, const char *newpath) {
+    (void)oldpath;
+    (void)newpath;
+    return OA_DIRECT_ENOSYS;
+}
+
 long oa_getpid(void) {
     return OA_DIRECT_ENOSYS;
 }

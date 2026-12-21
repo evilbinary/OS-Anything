@@ -6,9 +6,9 @@
 apiVersion: osa/v0
 kind: Interface
 id: vfs.v1
-version: 1.0.0
+version: 1.1.0
 status: draft
-summary: 虚拟文件系统。可写内存 ramfs 树，支持目录、路径解析、per-process cwd/fd 表、lseek、stat、readdir；后续可挂载磁盘文件系统。
+summary: 虚拟文件系统。可写内存 ramfs 树，支持目录、路径解析、per-process cwd/fd 表、lseek、stat、readdir、ftruncate、rename；后续可挂载磁盘文件系统。
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
@@ -168,6 +168,26 @@ methods:
     output: i32
     side_effects: none
     errors: [OA_EINVAL, OA_EBADF]
+
+  - name: vfs_ftruncate
+    summary: 截断或扩展 pid 的可写文件 fd 到指定长度。
+    inputs:
+      - { name: pid, type: i32 }
+      - { name: fd, type: fd }
+      - { name: size, type: "unsigned long" }
+    output: i32
+    side_effects: external
+    errors: [OA_EBADF, OA_EISDIR]
+
+  - name: vfs_rename
+    summary: 在 ramfs 中重命名文件或空目录，支持替换已存在的文件/空目录。
+    inputs:
+      - { name: pid, type: i32 }
+      - { name: oldpath, type: "const char *" }
+      - { name: newpath, type: "const char *" }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_NOT_FOUND, OA_ENOTEMPTY]
 
   - name: vfs_cache_get
     summary: 获取文件页缓存中的 4 KiB 页；未命中时读入并缓存，返回带调用方引用的 PMM 页地址。

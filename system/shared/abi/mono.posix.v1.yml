@@ -6,9 +6,9 @@
 apiVersion: osa/v0
 kind: Interface
 id: mono.posix.v1
-version: 0.4.0
+version: 0.5.0
 status: experimental
-summary: monolithic POSIX personality 接口。在 mono.syscall.v1 上注册 POSIX 子集；当前已实现匿名 mmap/munmap/mprotect、brk 堆扩展（基于 aspace.v1 按需分页），以及基于共享 VFS ramfs 的文件/目录/fd syscall（open/read/write/close/lseek/stat/fstat/mkdir/unlink/rmdir/getdents/chdir/getcwd/dup/dup2）。
+summary: monolithic POSIX personality 接口。在 mono.syscall.v1 上注册 POSIX 子集；当前已实现匿名 mmap/munmap/mprotect、brk 堆扩展（基于 aspace.v1 按需分页），以及基于共享 VFS ramfs 的文件/目录/fd syscall（open/read/write/close/lseek/stat/fstat/ftruncate/mkdir/unlink/rmdir/getdents/chdir/getcwd/dup/dup2/rename）。
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 

@@ -1786,6 +1786,136 @@ int vfs_fstat(int pid, int fd, oa_vfs_stat_t *out) {
     return node_stat(&file->node, out);
 }
 
+int vfs_ftruncate(int pid, int fd, unsigned long size) {
+    if (!valid_pid(pid) || fd < OA_VFS_FD_FIRST || fd >= OA_VFS_MAX_FDS ||
+        !VFS_FDS(pid)[fd].used) {
+        return -9;
+    }
+    oa_vfs_fd_t *file = &VFS_FDS(pid)[fd];
+    if (file->node.type == OA_VFS_TYPE_DIR) {
+        return -21;
+    }
+    if ((file->flags & OA_VFS_O_ACCMODE) == OA_VFS_O_RDONLY) {
+        return -9;
+    }
+    int frc = vfs_flush_node(file->node.fs, file->node.id);
+    if (frc < 0) {
+        return frc;
+    }
+    int rc = node_truncate(&file->node, size);
+    if (rc < 0) {
+        return rc;
+    }
+    vfs_cache_invalidate(file->node.fs, file->node.id);
+    return 0;
+}
+
+int vfs_rename(int pid, const char *oldpath, const char *newpath) {
+    if (!valid_pid(pid) || !oldpath || !newpath) {
+        return -22;
+    }
+    char oldabs[OA_VFS_PATH_MAX];
+    char newabs[OA_VFS_PATH_MAX];
+    if (make_abs_path(pid, oldpath, oldabs, sizeof(oldabs)) < 0 ||
+        make_abs_path(pid, newpath, newabs, sizeof(newabs)) < 0) {
+        return -22;
+    }
+    vfs_node_t old_parent;
+    vfs_node_t new_parent;
+    char old_leaf[OA_VFS_NAME_MAX + 1];
+    char new_leaf[OA_VFS_NAME_MAX + 1];
+    int rc = resolve_parent_node(oldabs, &old_parent, old_leaf);
+    if (rc < 0) {
+        return rc;
+    }
+    if (!old_leaf[0]) {
+        return -22;
+    }
+    vfs_node_t old_node;
+    rc = node_lookup(&old_parent, old_leaf, &old_node);
+    if (rc < 0) {
+        return rc;
+    }
+    if (old_node.ops != &g_ramfs_ops) {
+        return -95;
+    }
+    rc = resolve_parent_node(newabs, &new_parent, new_leaf);
+    if (rc < 0) {
+        return rc;
+    }
+    if (!new_leaf[0]) {
+        return -22;
+    }
+    if (new_parent.ops != &g_ramfs_ops) {
+        return -95;
+    }
+    if (oa_streq(oldabs, newabs)) {
+        return 0;
+    }
+    if (old_node.type == OA_VFS_TYPE_DIR) {
+        unsigned long old_len = text_len(oldabs);
+        if (text_len(newabs) > old_len &&
+            strncmp(newabs, oldabs, old_len) == 0 &&
+            newabs[old_len] == '/') {
+            return -22;
+        }
+    }
+    vfs_node_t existing;
+    rc = node_lookup(&new_parent, new_leaf, &existing);
+    if (rc == 0) {
+        if (existing.id == old_node.id) {
+            return 0;
+        }
+        if (existing.ops != &g_ramfs_ops) {
+            return -95;
+        }
+        if (existing.type == OA_VFS_TYPE_DIR) {
+            vfs_ramfs_node_t *dir = ramfs_get(existing.id);
+            if (!dir || dir->first_child >= 0) {
+                return -39;
+            }
+        }
+        rc = vfs_flush_node(existing.fs, existing.id);
+        if (rc < 0) {
+            return rc;
+        }
+        ramfs_unlink_node(new_parent.id, existing.id);
+    } else if (rc != -2) {
+        return rc;
+    }
+    rc = vfs_flush_node(old_node.fs, old_node.id);
+    if (rc < 0) {
+        return rc;
+    }
+    vfs_ramfs_node_t *entry = ramfs_get(old_node.id);
+    vfs_ramfs_node_t *oparent = ramfs_get(old_parent.id);
+    vfs_ramfs_node_t *nparent = ramfs_get(new_parent.id);
+    if (!entry || !oparent || !nparent) {
+        return -22;
+    }
+    int *link = &oparent->first_child;
+    while (*link >= 0 && *link != old_node.id) {
+        vfs_ramfs_node_t *node = ramfs_get(*link);
+        if (!node) {
+            return -22;
+        }
+        link = &node->next_sibling;
+    }
+    if (*link != old_node.id) {
+        return -22;
+    }
+    *link = entry->next_sibling;
+    rc = copy_name(entry->name, new_leaf);
+    if (rc < 0) {
+        return rc;
+    }
+    entry->parent = new_parent.id;
+    entry->next_sibling = nparent->first_child;
+    nparent->first_child = old_node.id;
+    vfs_persist();
+    return 0;
+}
+
 int vfs_chdir(int pid, const char *path) {
     if (!valid_pid(pid)) {
         return -22;

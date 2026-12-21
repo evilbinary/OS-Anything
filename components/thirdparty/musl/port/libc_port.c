@@ -10,9 +10,11 @@
  */
 
 #include <errno.h>
+#include <fcntl.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
 
@@ -133,4 +135,39 @@ int mprotect(void *addr, size_t len, int prot) {
         return -1;
     }
     return 0;
+}
+
+int access(const char *path, int mode) {
+    (void)mode;
+    if (!path) {
+        errno = EFAULT;
+        return -1;
+    }
+    oa_stat_t st;
+    long rc = oa_stat(path, &st);
+    if (rc < 0) {
+        errno = (int)-rc;
+        return -1;
+    }
+    return 0;
+}
+
+int faccessat(int fd, const char *path, int mode, int flags) {
+    if (flags != 0) {
+        errno = EINVAL;
+        return -1;
+    }
+    if (fd != AT_FDCWD && path && path[0] != '/') {
+        errno = ENOTSUP;
+        return -1;
+    }
+    return access(path, mode);
+}
+
+int isatty(int fd) {
+    if (fd < 0) {
+        errno = EBADF;
+        return 0;
+    }
+    return fd <= 2 ? 1 : 0;
 }

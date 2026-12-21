@@ -201,6 +201,28 @@ static inline void fs_ipc_encode_dup2(mk_msg_t *msg, int oldfd, int newfd) {
     msg->words[1] = (unsigned long)(long)(newfd);
 }
 
+static inline void fs_ipc_encode_ftruncate(mk_msg_t *msg, int fd, unsigned long len) {
+    memset(msg, 0, sizeof(*msg));
+    msg->label = FS_IPC_OP_FTRUNCATE;
+    msg->words[0] = (unsigned long)(long)(fd);
+    msg->words[1] = (unsigned long)(len);
+}
+
+static inline void fs_ipc_encode_rename(mk_msg_t *msg, const char *oldpath, const char *newpath) {
+    memset(msg, 0, sizeof(*msg));
+    msg->label = FS_IPC_OP_RENAME;
+    fs_ipc_put_string(msg, 0, oldpath, 39UL);
+    fs_ipc_put_string(msg, 5, newpath, 39UL);
+}
+
+static inline int fs_ipc_decode_rename_oldpath(const mk_msg_t *msg, char *out, unsigned long max) {
+    return fs_ipc_get_string(msg, 0, out, max);
+}
+
+static inline int fs_ipc_decode_rename_newpath(const mk_msg_t *msg, char *out, unsigned long max) {
+    return fs_ipc_get_string(msg, 5, out, max);
+}
+
 static inline void fs_ipc_encode_bulk_attach(mk_msg_t *msg, unsigned long magic, unsigned long version, unsigned int cap) {
     memset(msg, 0, sizeof(*msg));
     msg->label = FS_IPC_OP_BULK_ATTACH;

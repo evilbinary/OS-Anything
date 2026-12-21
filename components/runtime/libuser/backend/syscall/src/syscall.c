@@ -152,6 +152,14 @@ long oa_fstat(int fd, oa_stat_t *st) {
     return oa_syscall3(OA_SYS_FSTAT, fd, (long)st, 0);
 }
 
+long oa_ftruncate(int fd, unsigned long len) {
+    return oa_syscall3(OA_SYS_FTRUNCATE, fd, (long)len, 0);
+}
+
+long oa_rename(const char *oldpath, const char *newpath) {
+    return oa_syscall3(OA_SYS_RENAME, (long)oldpath, (long)newpath, 0);
+}
+
 long oa_getpid(void) {
     return oa_syscall(OA_SYS_GETPID, 0);
 }
