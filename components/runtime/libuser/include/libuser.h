@@ -55,12 +55,33 @@
 #define OA_SYS_BRK 67
 #define OA_SYS_FTRUNCATE 68
 #define OA_SYS_RENAME 69
+#define OA_SYS_SYMLINK 70
+#define OA_SYS_LINK 71
+#define OA_SYS_READLINK 72
+#define OA_SYS_LSTAT 73
 
 #define OA_MAP_SHARED 1
 
 #define OA_PROT_READ 1
 #define OA_PROT_WRITE 2
 #define OA_PROT_EXEC 4
+
+#define OA_POLLIN 0x001
+#define OA_POLLPRI 0x002
+#define OA_POLLOUT 0x004
+#define OA_POLLERR 0x008
+#define OA_POLLHUP 0x010
+#define OA_POLLNVAL 0x020
+
+#define OA_EPOLLIN 0x001
+#define OA_EPOLLPRI 0x002
+#define OA_EPOLLOUT 0x004
+#define OA_EPOLLERR 0x008
+#define OA_EPOLLHUP 0x010
+#define OA_EPOLLRDHUP 0x2000
+#define OA_EPOLL_CTL_ADD 1
+#define OA_EPOLL_CTL_DEL 2
+#define OA_EPOLL_CTL_MOD 3
 
 #define OA_CLONE_DETACHED 1
 #define OA_FUTEX_WAIT 0
@@ -73,6 +94,12 @@
 #define OA_SIG_BLOCK 0
 #define OA_SIG_UNBLOCK 1
 #define OA_SIG_SETMASK 2
+
+#define OA_SIGMAX 65
+#define OA_SA_SIGINFO 4
+#define OA_SA_NODEFER 0x40000000
+#define OA_SA_RESETHAND 0x80000000
+#define OA_SA_RESTART 0x10000000
 
 #define OA_O_RDONLY 0
 #define OA_O_WRONLY 1
@@ -90,7 +117,40 @@ typedef struct {
     char name[32];
 } oa_dirent_t;
 
+typedef struct {
+    int fd;
+    unsigned int events;
+    unsigned int revents;
+} oa_pollfd_t;
+
+typedef struct {
+    unsigned int events;
+    unsigned long long data;
+} oa_epoll_event_t;
+
 typedef void (*oa_sighandler_t)(int);
+
+/* Layout-compatible with musl siginfo_t for the common SI_USER fields. */
+typedef struct {
+    int signo;
+    int err;
+    int code;
+    int reserved0;
+    int pid;
+    unsigned int uid;
+    union {
+        int val_int;
+        void *val_ptr;
+    } value;
+    unsigned char reserved[96];
+} oa_siginfo_t;
+
+typedef struct {
+    oa_sighandler_t handler;
+    void (*sigaction_fn)(int, oa_siginfo_t *, void *);
+    unsigned long mask;
+    int flags;
+} oa_sigaction_t;
 
 long oa_syscall(long nr, long arg);
 long oa_syscall3(long nr, long a0, long a1, long a2);
@@ -115,6 +175,12 @@ int oa_pipe_is_fd(int fd);
 long oa_pipe_read(int fd, void *buf, unsigned long len);
 long oa_pipe_write(int fd, const void *buf, unsigned long len);
 long oa_pipe_close(int fd);
+int oa_fd_poll(int fd);
+long oa_poll(oa_pollfd_t *fds, unsigned long nfds, long timeout_ms);
+long oa_epoll_create1(int flags);
+long oa_epoll_ctl(int epfd, int op, int fd, const oa_epoll_event_t *event);
+long oa_epoll_wait(int epfd, oa_epoll_event_t *events, int maxevents,
+                   long timeout_ms);
 long oa_fork(void);
 long oa_mmap(unsigned long len);
 long oa_mmap_file(int fd, unsigned long len, unsigned long off, int prot);
@@ -125,12 +191,22 @@ long oa_dup(int fd);
 long oa_dup2(int oldfd, int newfd);
 long oa_wait_nohang(long pid);
 long oa_signal(int sig, oa_sighandler_t handler);
+long oa_sigaction(int sig, const oa_sigaction_t *act, oa_sigaction_t *old);
 long oa_sigprocmask(int how, unsigned int mask);
+long oa_sigprocmask_mask(int how, unsigned long mask, unsigned long *old);
+long oa_sigpending_mask(unsigned long *pending);
+long oa_raise(int sig);
+long oa_sigsuspend_mask(unsigned long mask);
+long oa_kill_remote(long pid, long sig);
 long oa_mprotect(void *addr, unsigned long len, int prot);
 long oa_msync(void *addr, unsigned long len);
 long oa_fstat(int fd, oa_stat_t *st);
 long oa_ftruncate(int fd, unsigned long len);
 long oa_rename(const char *oldpath, const char *newpath);
+long oa_symlink(const char *target, const char *linkpath);
+long oa_link(const char *oldpath, const char *newpath);
+long oa_readlink(const char *path, char *buf, unsigned long len);
+long oa_lstat(const char *path, oa_stat_t *st);
 long oa_getpid(void);
 long oa_gettid(void);
 long oa_exit(int code);

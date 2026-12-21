@@ -184,3 +184,28 @@ long oa_pipe_write(int fd, const void *buf, unsigned long len) {
     return (long)n;
 }
 
+
+int oa_fd_poll(int fd) {
+    int slot = oa_pipe_slot(fd);
+    if (slot < 0) {
+        return -1;
+    }
+    oa_pipe_fd_t *entry = &g_oa_pipe_fds[slot];
+    oa_pipe_t *p = &g_oa_pipes[entry->pipe];
+    int events = 0;
+    if (entry->write_end) {
+        if (p->readers == 0) {
+            events |= OA_POLLERR;
+        } else if (p->count < OA_PIPE_BUF) {
+            events |= OA_POLLOUT;
+        }
+    } else {
+        if (p->count > 0) {
+            events |= OA_POLLIN;
+        }
+        if (p->writers == 0) {
+            events |= OA_POLLIN | OA_POLLHUP;
+        }
+    }
+    return events;
+}

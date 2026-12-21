@@ -45,7 +45,7 @@ tests:
 implementations:
   default:
     source: src/libuser.c
-    sources: [src/pipe.c, backend/syscall/src/syscall.c, backend/syscall/src/net.c, backend/syscall/src/display.c]
+    sources: [src/pipe.c, src/poll.c, src/signal.c, src/epoll.c, backend/syscall/src/syscall.c, backend/syscall/src/net.c, backend/syscall/src/display.c]
     description: libuser core + SVC syscall backend
     user:
       crt0: crt0.S
@@ -56,7 +56,7 @@ implementations:
 
   syscall:
     source: src/libuser.c
-    sources: [src/pipe.c, backend/syscall/src/syscall.c, backend/syscall/src/net.c, backend/syscall/src/display.c]
+    sources: [src/pipe.c, src/poll.c, src/signal.c, src/epoll.c, backend/syscall/src/syscall.c, backend/syscall/src/net.c, backend/syscall/src/display.c]
     description: EL0 SVC syscall backend（kernel-posix / baremetal）
     user:
       crt0: crt0.S
@@ -69,6 +69,9 @@ implementations:
     source: src/libuser.c
     sources:
       - src/pipe.c
+      - src/poll.c
+      - src/signal.c
+      - src/epoll.c
       - backend/ipc/src/ipc.c
       - backend/ipc/src/fs.c
       - backend/ipc/src/block.c
@@ -94,6 +97,9 @@ implementations:
     source: src/libuser.c
     sources:
       - src/pipe.c
+      - src/poll.c
+      - src/signal.c
+      - src/epoll.c
       - backend/direct/src/direct.c
       - backend/direct/src/fs.c
       - backend/direct/src/net.c

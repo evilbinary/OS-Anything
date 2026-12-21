@@ -208,19 +208,84 @@ static inline void fs_ipc_encode_ftruncate(mk_msg_t *msg, int fd, unsigned long 
     msg->words[1] = (unsigned long)(len);
 }
 
-static inline void fs_ipc_encode_rename(mk_msg_t *msg, const char *oldpath, const char *newpath) {
+static inline void fs_ipc_encode_rename_begin(mk_msg_t *msg, const char *oldpath) {
     memset(msg, 0, sizeof(*msg));
-    msg->label = FS_IPC_OP_RENAME;
-    fs_ipc_put_string(msg, 0, oldpath, 39UL);
-    fs_ipc_put_string(msg, 5, newpath, 39UL);
+    msg->label = FS_IPC_OP_RENAME_BEGIN;
+    fs_ipc_put_string(msg, 0, oldpath, 79UL);
 }
 
-static inline int fs_ipc_decode_rename_oldpath(const mk_msg_t *msg, char *out, unsigned long max) {
+static inline int fs_ipc_decode_rename_begin_oldpath(const mk_msg_t *msg, char *out, unsigned long max) {
     return fs_ipc_get_string(msg, 0, out, max);
 }
 
-static inline int fs_ipc_decode_rename_newpath(const mk_msg_t *msg, char *out, unsigned long max) {
-    return fs_ipc_get_string(msg, 5, out, max);
+static inline void fs_ipc_encode_rename_commit(mk_msg_t *msg, const char *newpath) {
+    memset(msg, 0, sizeof(*msg));
+    msg->label = FS_IPC_OP_RENAME_COMMIT;
+    fs_ipc_put_string(msg, 0, newpath, 79UL);
+}
+
+static inline int fs_ipc_decode_rename_commit_newpath(const mk_msg_t *msg, char *out, unsigned long max) {
+    return fs_ipc_get_string(msg, 0, out, max);
+}
+
+static inline void fs_ipc_encode_symlink_target(mk_msg_t *msg, const char *target) {
+    memset(msg, 0, sizeof(*msg));
+    msg->label = FS_IPC_OP_SYMLINK_TARGET;
+    fs_ipc_put_string(msg, 0, target, 71UL);
+}
+
+static inline int fs_ipc_decode_symlink_target_target(const mk_msg_t *msg, char *out, unsigned long max) {
+    return fs_ipc_get_string(msg, 0, out, max);
+}
+
+static inline void fs_ipc_encode_symlink_create(mk_msg_t *msg, const char *linkpath) {
+    memset(msg, 0, sizeof(*msg));
+    msg->label = FS_IPC_OP_SYMLINK_CREATE;
+    fs_ipc_put_string(msg, 0, linkpath, 79UL);
+}
+
+static inline int fs_ipc_decode_symlink_create_linkpath(const mk_msg_t *msg, char *out, unsigned long max) {
+    return fs_ipc_get_string(msg, 0, out, max);
+}
+
+static inline void fs_ipc_encode_link_old(mk_msg_t *msg, const char *oldpath) {
+    memset(msg, 0, sizeof(*msg));
+    msg->label = FS_IPC_OP_LINK_OLD;
+    fs_ipc_put_string(msg, 0, oldpath, 79UL);
+}
+
+static inline int fs_ipc_decode_link_old_oldpath(const mk_msg_t *msg, char *out, unsigned long max) {
+    return fs_ipc_get_string(msg, 0, out, max);
+}
+
+static inline void fs_ipc_encode_link_new(mk_msg_t *msg, const char *newpath) {
+    memset(msg, 0, sizeof(*msg));
+    msg->label = FS_IPC_OP_LINK_NEW;
+    fs_ipc_put_string(msg, 0, newpath, 79UL);
+}
+
+static inline int fs_ipc_decode_link_new_newpath(const mk_msg_t *msg, char *out, unsigned long max) {
+    return fs_ipc_get_string(msg, 0, out, max);
+}
+
+static inline void fs_ipc_encode_readlink(mk_msg_t *msg, const char *path) {
+    memset(msg, 0, sizeof(*msg));
+    msg->label = FS_IPC_OP_READLINK;
+    fs_ipc_put_string(msg, 0, path, 79UL);
+}
+
+static inline int fs_ipc_decode_readlink_path(const mk_msg_t *msg, char *out, unsigned long max) {
+    return fs_ipc_get_string(msg, 0, out, max);
+}
+
+static inline void fs_ipc_encode_lstat(mk_msg_t *msg, const char *path) {
+    memset(msg, 0, sizeof(*msg));
+    msg->label = FS_IPC_OP_LSTAT;
+    fs_ipc_put_string(msg, 0, path, 79UL);
+}
+
+static inline int fs_ipc_decode_lstat_path(const mk_msg_t *msg, char *out, unsigned long max) {
+    return fs_ipc_get_string(msg, 0, out, max);
 }
 
 static inline void fs_ipc_encode_bulk_attach(mk_msg_t *msg, unsigned long magic, unsigned long version, unsigned int cap) {

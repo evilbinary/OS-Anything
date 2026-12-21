@@ -245,14 +245,135 @@ long fs_ftruncate(int fd, unsigned long len) {
     return (long)msg.code;
 }
 
-long fs_ipc_rename(const char *oldpath, const char *newpath) {
+long fs_ipc_rename_begin(const char *oldpath) {
+    char abs[FS_IPC_MAX_PATH];
+    if (fs_normalize(oldpath, abs, sizeof(abs)) != 0 || !fs_msg_path_fits(abs, 0)) {
+        return FS_EINVAL;
+    }
     mk_msg_t msg;
-    fs_ipc_encode_rename(&msg, oldpath, newpath);
+    fs_ipc_encode_rename_begin(&msg, abs);
     long rc = fs_call(&msg);
     if (rc < 0) {
         return rc;
     }
     return (long)msg.code;
+}
+
+long fs_ipc_rename_commit(const char *newpath) {
+    char abs[FS_IPC_MAX_PATH];
+    if (fs_normalize(newpath, abs, sizeof(abs)) != 0 || !fs_msg_path_fits(abs, 0)) {
+        return FS_EINVAL;
+    }
+    mk_msg_t msg;
+    fs_ipc_encode_rename_commit(&msg, abs);
+    long rc = fs_call(&msg);
+    if (rc < 0) {
+        return rc;
+    }
+    return (long)msg.code;
+}
+
+long fs_ipc_symlink_target(const char *target) {
+    mk_msg_t msg;
+    fs_ipc_encode_symlink_target(&msg, target);
+    long rc = fs_call(&msg);
+    if (rc < 0) {
+        return rc;
+    }
+    return (long)msg.code;
+}
+
+long fs_ipc_symlink_create(const char *linkpath) {
+    char abs[FS_IPC_MAX_PATH];
+    if (fs_normalize(linkpath, abs, sizeof(abs)) != 0 || !fs_msg_path_fits(abs, 0)) {
+        return FS_EINVAL;
+    }
+    mk_msg_t msg;
+    fs_ipc_encode_symlink_create(&msg, abs);
+    long rc = fs_call(&msg);
+    if (rc < 0) {
+        return rc;
+    }
+    return (long)msg.code;
+}
+
+long fs_ipc_link_old(const char *oldpath) {
+    char abs[FS_IPC_MAX_PATH];
+    if (fs_normalize(oldpath, abs, sizeof(abs)) != 0 || !fs_msg_path_fits(abs, 0)) {
+        return FS_EINVAL;
+    }
+    mk_msg_t msg;
+    fs_ipc_encode_link_old(&msg, abs);
+    long rc = fs_call(&msg);
+    if (rc < 0) {
+        return rc;
+    }
+    return (long)msg.code;
+}
+
+long fs_ipc_link_new(const char *newpath) {
+    char abs[FS_IPC_MAX_PATH];
+    if (fs_normalize(newpath, abs, sizeof(abs)) != 0 || !fs_msg_path_fits(abs, 0)) {
+        return FS_EINVAL;
+    }
+    mk_msg_t msg;
+    fs_ipc_encode_link_new(&msg, abs);
+    long rc = fs_call(&msg);
+    if (rc < 0) {
+        return rc;
+    }
+    return (long)msg.code;
+}
+
+long fs_ipc_readlink(const char *path, char *out, unsigned long out_max) {
+    char abs[FS_IPC_MAX_PATH];
+    if (fs_normalize(path, abs, sizeof(abs)) != 0 || !fs_msg_path_fits(abs, 0)) {
+        return FS_EINVAL;
+    }
+    mk_msg_t msg;
+    fs_ipc_encode_readlink(&msg, abs);
+    long rc = fs_call(&msg);
+    if (rc < 0) {
+        return rc;
+    }
+    if (msg.code < 0) {
+        return (long)msg.code;
+    }
+    if (!out || out_max == 0) {
+        return -22;
+    }
+    unsigned long n = msg.words[0];
+    if (n >= out_max) {
+        n = out_max - 1;
+    }
+    if (n > 71) {
+        n = 71;
+    }
+    memcpy(out, &msg.words[1], n);
+    out[n] = 0;
+    return (long)n;
+}
+
+long fs_ipc_lstat(const char *path, fs_stat_t *out) {
+    if (!out) {
+        return FS_EINVAL;
+    }
+    char abs[FS_IPC_MAX_PATH];
+    if (fs_normalize(path, abs, sizeof(abs)) != 0 || !fs_msg_path_fits(abs, 0)) {
+        return FS_EINVAL;
+    }
+    mk_msg_t msg;
+    fs_ipc_encode_lstat(&msg, abs);
+    long rc = fs_call(&msg);
+    if (rc < 0) {
+        return rc;
+    }
+    if (msg.code < 0) {
+        return (long)msg.code;
+    }
+    out->type = (int)msg.words[0];
+    out->size = (unsigned long)msg.words[1];
+    return 0;
 }
 
 long fs_ipc_bulk_attach(unsigned long magic, unsigned long version, unsigned int cap) {

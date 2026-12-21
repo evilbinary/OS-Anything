@@ -47,6 +47,10 @@ typedef long (*mono_syscall_fn)(long, long, long, long, long, long);
 #define OA_MONO_SYS_BRK 67
 #define OA_MONO_SYS_FTRUNCATE 68
 #define OA_MONO_SYS_RENAME 69
+#define OA_MONO_SYS_SYMLINK 70
+#define OA_MONO_SYS_LINK 71
+#define OA_MONO_SYS_READLINK 72
+#define OA_MONO_SYS_LSTAT 73
 
 #define OA_MONO_FUTEX_WAIT 0
 #define OA_MONO_FUTEX_WAKE 1

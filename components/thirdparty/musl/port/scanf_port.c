@@ -169,6 +169,112 @@ static int scan_integer(scan_src_t *src, scan_int_spec_t *spec,
     return 1;
 }
 
+static double scan_scale10(double value, int exp) {
+    static const double p10[] = {
+        1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11,
+        1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21,
+        1e22
+    };
+    if (exp > 308) {
+        exp = 308;
+    } else if (exp < -308) {
+        exp = -308;
+    }
+    while (exp > 0) {
+        int step = exp > 22 ? 22 : exp;
+        value *= p10[step - 1];
+        exp -= step;
+    }
+    while (exp < 0) {
+        int step = -exp > 22 ? 22 : -exp;
+        value /= p10[step - 1];
+        exp += step;
+    }
+    return value;
+}
+
+static int scan_float(scan_src_t *src, int width, double *out) {
+    skip_space(src);
+    int count = 0;
+    int c = scan_get(src);
+    if (c == EOF) {
+        return 0;
+    }
+    int neg = 0;
+    if (c == '+' || c == '-') {
+        neg = c == '-';
+        count++;
+        c = scan_get(src);
+    }
+    unsigned long long mant = 0;
+    int digits = 0;
+    int any = 0;
+    int seen_dot = 0;
+    int exp10 = 0;
+    while (c != EOF && (width == 0 || count < width)) {
+        if (c == '.' && !seen_dot) {
+            seen_dot = 1;
+            count++;
+            c = scan_get(src);
+            continue;
+        }
+        if (!is_digit_char(c)) {
+            break;
+        }
+        any = 1;
+        int d = c - '0';
+        if (digits < 19) {
+            mant = mant * 10ULL + (unsigned long long)d;
+            digits++;
+            if (seen_dot) {
+                exp10--;
+            }
+        } else if (!seen_dot) {
+            exp10++;
+        }
+        count++;
+        c = scan_get(src);
+    }
+    if (!any) {
+        scan_unget(src, c);
+        return 0;
+    }
+    if (c == 'e' || c == 'E') {
+        int save_count = count;
+        count++;
+        int ec = scan_get(src);
+        int eneg = 0;
+        if (ec == '+' || ec == '-') {
+            eneg = ec == '-';
+            count++;
+            ec = scan_get(src);
+        }
+        int edigits = 0;
+        int eval = 0;
+        while (ec != EOF && (width == 0 || count < width) &&
+               is_digit_char(ec)) {
+            if (eval < 10000) {
+                eval = eval * 10 + (ec - '0');
+            }
+            edigits++;
+            count++;
+            ec = scan_get(src);
+        }
+        if (edigits > 0) {
+            exp10 += eneg ? -eval : eval;
+            c = ec;
+        } else {
+            count = save_count;
+            scan_unget(src, ec);
+            c = 'e';
+        }
+    }
+    scan_unget(src, c);
+    double value = scan_scale10((double)mant, exp10);
+    *out = neg ? -value : value;
+    return 1;
+}
+
 static void store_integer(void *dest, int size, unsigned long long value,
                           int is_signed, int neg) {
     if (!dest) {
@@ -330,6 +436,25 @@ static int scan_core(scan_src_t *src, const char *fmt, va_list ap) {
                 dest[got] = 0;
             }
             if (!suppress) {
+                matches++;
+            }
+            continue;
+        }
+        if (spec == 'e' || spec == 'E' || spec == 'f' || spec == 'F' ||
+            spec == 'g' || spec == 'G' || spec == 'a' || spec == 'A') {
+            double value = 0.0;
+            if (!scan_float(src, width, &value)) {
+                return matches ? matches : 0;
+            }
+            if (!suppress) {
+                void *dest = va_arg(ap, void *);
+                if (dest) {
+                    if (size == 0) {
+                        *(float *)dest = (float)value;
+                    } else {
+                        *(double *)dest = value;
+                    }
+                }
                 matches++;
             }
             continue;

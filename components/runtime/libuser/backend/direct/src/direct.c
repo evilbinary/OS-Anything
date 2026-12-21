@@ -39,6 +39,14 @@ extern int vfs_rename(int pid, const char *oldpath, const char *newpath)
     __attribute__((weak));
 extern long vfs_readdir(int pid, int fd, void *out)
     __attribute__((weak));
+extern int vfs_symlink(int pid, const char *target, const char *linkpath)
+    __attribute__((weak));
+extern int vfs_link(int pid, const char *oldpath, const char *newpath)
+    __attribute__((weak));
+extern int vfs_readlink(int pid, const char *path, char *buf,
+                        unsigned long len) __attribute__((weak));
+extern int vfs_lstat(int pid, const char *path, void *out)
+    __attribute__((weak));
 
 #define OA_DIRECT_ENOSYS (-95)
 #define OA_DIRECT_EBADF (-9)
@@ -197,7 +205,7 @@ long oa_munmap(void *addr, unsigned long len) {
     return OA_DIRECT_ENOSYS;
 }
 
-long oa_kill(long pid, long sig) {
+long oa_kill_remote(long pid, long sig) {
     (void)pid;
     (void)sig;
     return OA_DIRECT_ENOSYS;
@@ -222,17 +230,6 @@ long oa_wait_nohang(long pid) {
     return OA_DIRECT_ENOSYS;
 }
 
-long oa_signal(int sig, oa_sighandler_t handler) {
-    (void)sig;
-    (void)handler;
-    return OA_DIRECT_ENOSYS;
-}
-
-long oa_sigprocmask(int how, unsigned int mask) {
-    (void)how;
-    (void)mask;
-    return OA_DIRECT_ENOSYS;
-}
 
 long oa_mprotect(void *addr, unsigned long len, int prot) {
     (void)addr;
@@ -266,6 +263,34 @@ long oa_rename(const char *oldpath, const char *newpath) {
         return OA_DIRECT_ENOSYS;
     }
     return vfs_rename(VFS_DIRECT_OWNER, oldpath, newpath);
+}
+
+long oa_symlink(const char *target, const char *linkpath) {
+    if (direct_vfs_ensure() != 0 || !vfs_symlink) {
+        return OA_DIRECT_ENOSYS;
+    }
+    return vfs_symlink(VFS_DIRECT_OWNER, target, linkpath);
+}
+
+long oa_link(const char *oldpath, const char *newpath) {
+    if (direct_vfs_ensure() != 0 || !vfs_link) {
+        return OA_DIRECT_ENOSYS;
+    }
+    return vfs_link(VFS_DIRECT_OWNER, oldpath, newpath);
+}
+
+long oa_readlink(const char *path, char *buf, unsigned long len) {
+    if (direct_vfs_ensure() != 0 || !vfs_readlink) {
+        return OA_DIRECT_ENOSYS;
+    }
+    return vfs_readlink(VFS_DIRECT_OWNER, path, buf, len);
+}
+
+long oa_lstat(const char *path, oa_stat_t *st) {
+    if (direct_vfs_ensure() != 0 || !vfs_lstat || !st) {
+        return OA_DIRECT_ENOSYS;
+    }
+    return vfs_lstat(VFS_DIRECT_OWNER, path, st);
 }
 
 long oa_getpid(void) {

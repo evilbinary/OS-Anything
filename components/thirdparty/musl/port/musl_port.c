@@ -192,7 +192,10 @@ static long stat_from_oa(struct stat *st, const oa_stat_t *oa) {
         return -EINVAL;
     }
     memset(st, 0, sizeof(*st));
-    st->st_mode = oa->type == 2 ? (S_IFDIR | 0755) : (S_IFREG | 0644);
+    st->st_mode = oa->type == 2
+                      ? (S_IFDIR | 0755)
+                      : (oa->type == 3 ? (S_IFLNK | 0777)
+                                       : (S_IFREG | 0644));
     st->st_nlink = 1;
     st->st_size = (off_t)oa->size;
     st->st_blksize = 4096;
@@ -234,6 +237,8 @@ long __oa_musl_syscall(long nr, long a0, long a1, long a2, long a3,
         }
         if ((int)a0 >= 0 && path[0] == 0) {
             rc = oa_fstat((int)a0, &st);
+        } else if ((a3 & AT_SYMLINK_NOFOLLOW) != 0) {
+            rc = oa_lstat(path, &st);
         } else {
             rc = oa_stat(path, &st);
         }
@@ -241,6 +246,67 @@ long __oa_musl_syscall(long nr, long a0, long a1, long a2, long a3,
             return rc;
         }
         return stat_from_oa((struct stat *)a2, &st);
+    }
+#endif
+#ifdef SYS_statx
+    case SYS_statx: {
+        int dirfd = (int)a0;
+        const char *path = (const char *)a1;
+        int flags = (int)a2;
+        void *out = (void *)(unsigned long)a4;
+        if (!out) {
+            return -EFAULT;
+        }
+        oa_stat_t st;
+        long rc;
+        if (dirfd >= 0 && path && path[0] == 0) {
+            rc = oa_fstat(dirfd, &st);
+        } else if (path && (flags & AT_SYMLINK_NOFOLLOW) != 0) {
+            rc = oa_lstat(path, &st);
+        } else {
+            rc = oa_stat(path, &st);
+        }
+        if (rc < 0) {
+            return rc;
+        }
+        struct {
+            unsigned int mask;
+            unsigned int blksize;
+            unsigned long long attributes;
+            unsigned int nlink;
+            unsigned int uid;
+            unsigned int gid;
+            unsigned short mode;
+            unsigned short pad1;
+            unsigned long long ino;
+            unsigned long long size;
+            unsigned long long blocks;
+            unsigned long long attributes_mask;
+            struct {
+                long long tv_sec;
+                unsigned int tv_nsec;
+                int pad;
+            } atime, btime, ctime, mtime;
+            unsigned int rdev_major;
+            unsigned int rdev_minor;
+            unsigned int dev_major;
+            unsigned int dev_minor;
+            unsigned long long spare[14];
+        } stx;
+        memset(&stx, 0, sizeof(stx));
+        stx.mask = 0x7ffU;
+        stx.blksize = 4096U;
+        stx.nlink = 1U;
+        stx.ino = 1ULL;
+        stx.size = st.size;
+        stx.blocks = (st.size + 511UL) / 512UL;
+        stx.mode = (unsigned short)(st.type == 2
+                                        ? (S_IFDIR | 0755)
+                                        : (st.type == 3
+                                               ? (S_IFLNK | 0777)
+                                               : (S_IFREG | 0644)));
+        memcpy(out, &stx, sizeof(stx));
+        return 0;
     }
 #endif
 #ifdef SYS_stat
@@ -411,6 +477,54 @@ long __oa_musl_syscall(long nr, long a0, long a1, long a2, long a3,
         }
         return oa_rename(oldpath, newpath);
     }
+#ifdef SYS_symlinkat
+    case SYS_symlinkat: {
+        const char *target = (const char *)a0;
+        const char *linkpath = (const char *)a2;
+        if (!target || !linkpath) {
+            return -EFAULT;
+        }
+        return oa_symlink(target, linkpath);
+    }
+#endif
+#ifdef SYS_symlink
+    case SYS_symlink:
+        return oa_symlink((const char *)a0, (const char *)a1);
+#endif
+#ifdef SYS_linkat
+    case SYS_linkat: {
+        const char *oldpath = (const char *)a1;
+        const char *newpath = (const char *)a3;
+        if (!oldpath || !newpath) {
+            return -EFAULT;
+        }
+        return oa_link(oldpath, newpath);
+    }
+#endif
+#ifdef SYS_link
+    case SYS_link:
+        return oa_link((const char *)a0, (const char *)a1);
+#endif
+#ifdef SYS_readlinkat
+    case SYS_readlinkat: {
+        const char *path = (const char *)a1;
+        char *buf = (char *)a2;
+        if (!path || !buf) {
+            return -EFAULT;
+        }
+        return oa_readlink(path, buf, (unsigned long)a3);
+    }
+#endif
+#ifdef SYS_readlink
+    case SYS_readlink: {
+        const char *path = (const char *)a0;
+        char *buf = (char *)a1;
+        if (!path || !buf) {
+            return -EFAULT;
+        }
+        return oa_readlink(path, buf, (unsigned long)a2);
+    }
+#endif
     case SYS_pread64:
     case SYS_pwrite64: {
         int fd = (int)a0;

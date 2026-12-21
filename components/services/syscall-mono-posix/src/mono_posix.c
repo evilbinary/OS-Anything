@@ -792,6 +792,100 @@ static long mono_posix_rename(long oldpath, long newpath, long a2,
     return vfs_rename(pid, oldbuf, newbuf);
 }
 
+static long mono_posix_symlink(long target, long linkpath, long a2,
+                               long a3, long a4, long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    char tbuf[OA_POSIX_PATH_MAX];
+    char lbuf[OA_POSIX_PATH_MAX];
+    int rc = mono_posix_copy_path(tbuf, sizeof(tbuf), target);
+    if (rc != 0) {
+        return rc;
+    }
+    rc = mono_posix_copy_path(lbuf, sizeof(lbuf), linkpath);
+    if (rc != 0) {
+        return rc;
+    }
+    int pid = mono_posix_pid();
+    return pid > 0 ? vfs_symlink(pid, tbuf, lbuf) : OA_POSIX_EINVAL;
+}
+
+static long mono_posix_link(long oldpath, long newpath, long a2,
+                            long a3, long a4, long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    char oldbuf[OA_POSIX_PATH_MAX];
+    char newbuf[OA_POSIX_PATH_MAX];
+    int rc = mono_posix_copy_path(oldbuf, sizeof(oldbuf), oldpath);
+    if (rc != 0) {
+        return rc;
+    }
+    rc = mono_posix_copy_path(newbuf, sizeof(newbuf), newpath);
+    if (rc != 0) {
+        return rc;
+    }
+    int pid = mono_posix_pid();
+    return pid > 0 ? vfs_link(pid, oldbuf, newbuf) : OA_POSIX_EINVAL;
+}
+
+static long mono_posix_readlink(long path, long buf, long len, long a3,
+                                long a4, long a5) {
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    if (!buf || len <= 0) {
+        return OA_POSIX_EINVAL;
+    }
+    char kpath[OA_POSIX_PATH_MAX];
+    int rc = mono_posix_copy_path(kpath, sizeof(kpath), path);
+    if (rc != 0) {
+        return rc;
+    }
+    int pid = mono_posix_pid();
+    if (pid <= 0) {
+        return OA_POSIX_EINVAL;
+    }
+    char target[OA_VFS_PATH_MAX];
+    unsigned long cap = (unsigned long)len;
+    if (cap > sizeof(target)) {
+        cap = sizeof(target);
+    }
+    long n = vfs_readlink(pid, kpath, target, cap);
+    if (n < 0) {
+        return n;
+    }
+    rc = mono_posix_copy_out(buf, target, (unsigned long)n);
+    return rc != 0 ? rc : n;
+}
+
+static long mono_posix_lstat(long path, long out, long a2, long a3,
+                             long a4, long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    char kpath[OA_POSIX_PATH_MAX];
+    int rc = mono_posix_copy_path(kpath, sizeof(kpath), path);
+    if (rc != 0) {
+        return rc;
+    }
+    int pid = mono_posix_pid();
+    if (pid <= 0) {
+        return OA_POSIX_EINVAL;
+    }
+    oa_vfs_stat_t st;
+    rc = vfs_lstat(pid, kpath, &st);
+    if (rc < 0) {
+        return rc;
+    }
+    rc = mono_posix_copy_out(out, &st, sizeof(st));
+    return rc != 0 ? rc : 0;
+}
+
 static long mono_posix_dup(long fd, long a1, long a2,
                            long a3, long a4, long a5) {
     (void)a1;
@@ -852,7 +946,11 @@ int mono_posix_init(void) {
         mono_syscall_register(OA_MONO_SYS_DUP2, mono_posix_dup2) != 0 ||
         mono_syscall_register(OA_MONO_SYS_FTRUNCATE,
                               mono_posix_ftruncate) != 0 ||
-        mono_syscall_register(OA_MONO_SYS_RENAME, mono_posix_rename) != 0) {
+        mono_syscall_register(OA_MONO_SYS_RENAME, mono_posix_rename) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_SYMLINK, mono_posix_symlink) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_LINK, mono_posix_link) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_READLINK, mono_posix_readlink) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_LSTAT, mono_posix_lstat) != 0) {
         return OA_POSIX_EINVAL;
     }
     return 0;

@@ -13,6 +13,7 @@
 
 #define FS_TYPE_FILE 1
 #define FS_TYPE_DIR 2
+#define FS_TYPE_SYMLINK 3
 
 #define FS_NAME_MAX 31
 #define FS_PATH_MAX 63
@@ -83,6 +84,10 @@ long fs_dup(int fd);
 long fs_dup2(int oldfd, int newfd);
 long fs_ftruncate(int fd, unsigned long len);
 long fs_rename(const char *oldpath, const char *newpath);
+long fs_symlink(const char *target, const char *linkpath);
+long fs_link(const char *oldpath, const char *newpath);
+long fs_readlink(const char *path, char *buf, unsigned long len);
+long fs_lstat(const char *path, fs_stat_t *out);
 long fs_abs_path(const char *path, char *out, unsigned long max);
 
 #endif

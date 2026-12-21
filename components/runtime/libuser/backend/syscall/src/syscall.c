@@ -121,7 +121,7 @@ long oa_munmap(void *addr, unsigned long len) {
     return oa_syscall3(OA_SYS_MUNMAP, (long)addr, (long)len, 0);
 }
 
-long oa_kill(long pid, long sig) {
+long oa_kill_remote(long pid, long sig) {
     return oa_syscall3(OA_SYS_KILL, pid, sig, 0);
 }
 
@@ -137,13 +137,6 @@ long oa_wait_nohang(long pid) {
     return oa_syscall(OA_SYS_WAIT_NOHANG, pid);
 }
 
-long oa_signal(int sig, oa_sighandler_t handler) {
-    return oa_syscall3(OA_SYS_SIGACTION, sig, (long)handler, 0);
-}
-
-long oa_sigprocmask(int how, unsigned int mask) {
-    return oa_syscall3(OA_SYS_SIGPROCMASK, how, (long)mask, 0);
-}
 
 long oa_mprotect(void *addr, unsigned long len, int prot) {
     return oa_syscall3(OA_SYS_MPROTECT, (long)addr, (long)len, prot);
@@ -163,6 +156,22 @@ long oa_ftruncate(int fd, unsigned long len) {
 
 long oa_rename(const char *oldpath, const char *newpath) {
     return oa_syscall3(OA_SYS_RENAME, (long)oldpath, (long)newpath, 0);
+}
+
+long oa_symlink(const char *target, const char *linkpath) {
+    return oa_syscall3(OA_SYS_SYMLINK, (long)target, (long)linkpath, 0);
+}
+
+long oa_link(const char *oldpath, const char *newpath) {
+    return oa_syscall3(OA_SYS_LINK, (long)oldpath, (long)newpath, 0);
+}
+
+long oa_readlink(const char *path, char *buf, unsigned long len) {
+    return oa_syscall3(OA_SYS_READLINK, (long)path, (long)buf, (long)len);
+}
+
+long oa_lstat(const char *path, oa_stat_t *st) {
+    return oa_syscall3(OA_SYS_LSTAT, (long)path, (long)st, 0);
 }
 
 long oa_getpid(void) {

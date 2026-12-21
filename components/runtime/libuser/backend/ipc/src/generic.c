@@ -233,7 +233,7 @@ long oa_munmap(void *addr, unsigned long len) {
     return mk_munmap((long)(unsigned long)addr, (long)len);
 }
 
-long oa_kill(long pid, long sig) {
+long oa_kill_remote(long pid, long sig) {
     (void)pid;
     (void)sig;
     return OA_IPC_ENOSYS;
@@ -268,17 +268,6 @@ long oa_wait_nohang(long pid) {
     return OA_IPC_ENOSYS;
 }
 
-long oa_signal(int sig, oa_sighandler_t handler) {
-    (void)sig;
-    (void)handler;
-    return OA_IPC_ENOSYS;
-}
-
-long oa_sigprocmask(int how, unsigned int mask) {
-    (void)how;
-    (void)mask;
-    return OA_IPC_ENOSYS;
-}
 
 long oa_mprotect(void *addr, unsigned long len, int prot) {
     return mk_mprotect((long)(unsigned long)addr, (long)len, (long)prot);
@@ -314,6 +303,28 @@ long oa_ftruncate(int fd, unsigned long len) {
 
 long oa_rename(const char *oldpath, const char *newpath) {
     return fs_rename(oldpath, newpath);
+}
+
+long oa_symlink(const char *target, const char *linkpath) {
+    return fs_symlink(target, linkpath);
+}
+
+long oa_link(const char *oldpath, const char *newpath) {
+    return fs_link(oldpath, newpath);
+}
+
+long oa_readlink(const char *path, char *buf, unsigned long len) {
+    return fs_readlink(path, buf, len);
+}
+
+long oa_lstat(const char *path, oa_stat_t *st) {
+    fs_stat_t info;
+    long rc = fs_lstat(path, &info);
+    if (rc >= 0 && st) {
+        st->type = info.type;
+        st->size = info.size;
+    }
+    return rc;
 }
 
 long oa_getpid(void) {

@@ -16,11 +16,17 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <locale.h>
+#include <poll.h>
+#include <sys/epoll.h>
+#include <sys/select.h>
+#include <signal.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/utsname.h>
 #include <time.h>
 #include <unistd.h>
+#include <wchar.h>
 
 static long long timespec_ms(const struct timespec *ts) {
     return (long long)ts->tv_sec * 1000LL + ts->tv_nsec / 1000000L;
@@ -354,6 +360,372 @@ static int test_pipe(void) {
     return ok;
 }
 
+static int test_shared_mmap(void) {
+    int fd = open("/shared-map.txt", O_CREAT | O_TRUNC | O_RDWR, 0644);
+    if (fd < 0) {
+        return 0;
+    }
+    int ok = write(fd, "shared-data\n", 12) == 12 && close(fd) == 0;
+    fd = open("/shared-map.txt", O_RDWR);
+    if (fd < 0) {
+        return 0;
+    }
+    char *p = (char *)mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED,
+                           fd, 0);
+    if (p == MAP_FAILED) {
+        close(fd);
+        return 0;
+    }
+    if (memcmp(p, "shared-data\n", 12) != 0) {
+        ok = 0;
+    }
+    p[0] = 'S';
+    p[7] = 'D';
+    if (msync(p, 4096, MS_SYNC) != 0 || munmap(p, 4096) != 0) {
+        ok = 0;
+    }
+    close(fd);
+    fd = open("/shared-map.txt", O_RDONLY);
+    if (fd >= 0) {
+        char buf[16];
+        memset(buf, 0, sizeof(buf));
+        if (read(fd, buf, 12) != 12 || memcmp(buf, "Shared-Data\n", 12) != 0) {
+            ok = 0;
+        }
+        close(fd);
+    } else {
+        ok = 0;
+    }
+    fd = open("/shared-map.txt", O_RDWR);
+    if (fd >= 0) {
+        p = (char *)mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+        if (p != MAP_FAILED) {
+            p[0] = 'X';
+            if (munmap(p, 4096) != 0) {
+                ok = 0;
+            }
+        } else {
+            ok = 0;
+        }
+        close(fd);
+    }
+    fd = open("/shared-map.txt", O_RDONLY);
+    if (fd >= 0) {
+        char c = 0;
+        if (read(fd, &c, 1) != 1 || c != 'X') {
+            ok = 0;
+        }
+        close(fd);
+    } else {
+        ok = 0;
+    }
+    unlink("/shared-map.txt");
+    return ok;
+}
+
+static volatile sig_atomic_t g_test_signal_seen;
+
+static void test_signal_handler(int sig) {
+    g_test_signal_seen = sig;
+}
+
+static int test_signals(void) {
+    struct sigaction act;
+    memset(&act, 0, sizeof(act));
+    act.sa_handler = test_signal_handler;
+    sigemptyset(&act.sa_mask);
+    if (sigaction(SIGUSR1, &act, NULL) != 0) {
+        return 0;
+    }
+    g_test_signal_seen = 0;
+    if (raise(SIGUSR1) != 0 || g_test_signal_seen != SIGUSR1) {
+        return 0;
+    }
+    sigset_t set;
+    sigset_t old;
+    sigemptyset(&set);
+    sigaddset(&set, SIGUSR1);
+    if (sigprocmask(SIG_BLOCK, &set, &old) != 0) {
+        return 0;
+    }
+    g_test_signal_seen = 0;
+    if (raise(SIGUSR1) != 0 || g_test_signal_seen != 0) {
+        return 0;
+    }
+    sigset_t pending;
+    if (sigpending(&pending) != 0 || !sigismember(&pending, SIGUSR1)) {
+        return 0;
+    }
+    if (sigprocmask(SIG_SETMASK, &old, NULL) != 0 ||
+        g_test_signal_seen != SIGUSR1) {
+        return 0;
+    }
+    if (signal(SIGUSR2, SIG_IGN) == SIG_ERR || raise(SIGUSR2) != 0) {
+        return 0;
+    }
+    if (signal(SIGUSR2, SIG_DFL) == SIG_ERR) {
+        return 0;
+    }
+    return 1;
+}
+
+static int test_float_stdio(void) {
+    char buf[64];
+    memset(buf, 0, sizeof(buf));
+    int n = snprintf(buf, sizeof(buf), "%.2f %g", 3.14159, 0.5);
+    if (n < 0 || strcmp(buf, "3.14 0.5") != 0) {
+        return 0;
+    }
+    memset(buf, 0, sizeof(buf));
+    n = snprintf(buf, sizeof(buf), "%8.1f", -2.5);
+    if (n < 0 || strcmp(buf, "    -2.5") != 0) {
+        return 0;
+    }
+    double d = 0.0;
+    float f = 0.0f;
+    if (sscanf("3.25 -1.5e2", "%lf %f", &d, &f) != 2) {
+        return 0;
+    }
+    if (d < 3.249 || d > 3.251 || f < -150.1f || f > -149.9f) {
+        return 0;
+    }
+    return 1;
+}
+
+static int test_poll_select(void) {
+    int fds[2] = {-1, -1};
+    if (pipe(fds) != 0) {
+        return 0;
+    }
+    int ok = 1;
+    struct pollfd pfd;
+    pfd.fd = fds[0];
+    pfd.events = POLLIN;
+    pfd.revents = 0;
+    if (poll(&pfd, 1, 0) != 0 || pfd.revents != 0) {
+        ok = 0;
+    }
+    if (write(fds[1], "abc", 3) != 3) {
+        ok = 0;
+    }
+    pfd.revents = 0;
+    if (poll(&pfd, 1, 10) != 1 || !(pfd.revents & POLLIN)) {
+        ok = 0;
+    }
+    struct pollfd wpfd;
+    wpfd.fd = fds[1];
+    wpfd.events = POLLOUT;
+    wpfd.revents = 0;
+    if (poll(&wpfd, 1, 0) != 1 || !(wpfd.revents & POLLOUT)) {
+        ok = 0;
+    }
+    fd_set rfds;
+    FD_ZERO(&rfds);
+    FD_SET(fds[0], &rfds);
+    struct timeval tv;
+    tv.tv_sec = 0;
+    tv.tv_usec = 10000;
+    if (select(fds[0] + 1, &rfds, NULL, NULL, &tv) != 1 ||
+        !FD_ISSET(fds[0], &rfds)) {
+        ok = 0;
+    }
+    char buf[8];
+    if (read(fds[0], buf, 3) != 3 || memcmp(buf, "abc", 3) != 0) {
+        ok = 0;
+    }
+    int ep = epoll_create1(0);
+    if (ep >= 0) {
+        struct epoll_event ev;
+        memset(&ev, 0, sizeof(ev));
+        ev.events = EPOLLIN;
+        ev.data.u32 = 0x1234;
+        if (epoll_ctl(ep, EPOLL_CTL_ADD, fds[0], &ev) != 0) {
+            ok = 0;
+        }
+        if (write(fds[1], "z", 1) != 1) {
+            ok = 0;
+        }
+        struct epoll_event out;
+        memset(&out, 0, sizeof(out));
+        if (epoll_wait(ep, &out, 1, 10) != 1 ||
+            !(out.events & EPOLLIN) || out.data.u32 != 0x1234) {
+            ok = 0;
+        }
+        if (epoll_ctl(ep, EPOLL_CTL_DEL, fds[0], NULL) != 0) {
+            ok = 0;
+        }
+    } else {
+        ok = 0;
+    }
+    close(fds[1]);
+    pfd.revents = 0;
+    if (poll(&pfd, 1, 10) != 1 ||
+        !(pfd.revents & (POLLIN | POLLHUP))) {
+        ok = 0;
+    }
+    close(fds[0]);
+    return ok;
+}
+
+static int test_links(void) {
+    int ok = 1;
+    int fd = open("/sym-target.txt", O_CREAT | O_TRUNC | O_RDWR, 0644);
+    if (fd < 0) {
+        return 0;
+    }
+    if (write(fd, "sym-content", 11) != 11 || close(fd) != 0) {
+        ok = 0;
+    }
+    if (symlink("/sym-target.txt", "/sym-link") != 0) {
+        ok = 0;
+    }
+    char target[64];
+    memset(target, 0, sizeof(target));
+    ssize_t n = readlink("/sym-link", target, sizeof(target) - 1);
+    if (n != 15 || memcmp(target, "/sym-target.txt", 15) != 0) {
+        ok = 0;
+    }
+    struct stat st;
+    memset(&st, 0, sizeof(st));
+    if (lstat("/sym-link", &st) != 0 || !S_ISLNK(st.st_mode)) {
+        ok = 0;
+    }
+    memset(&st, 0, sizeof(st));
+    if (stat("/sym-link", &st) != 0 || !S_ISREG(st.st_mode) ||
+        st.st_size != 11) {
+        ok = 0;
+    }
+    fd = open("/sym-link", O_RDONLY);
+    if (fd >= 0) {
+        char buf[16];
+        memset(buf, 0, sizeof(buf));
+        if (read(fd, buf, 11) != 11 || memcmp(buf, "sym-content", 11) != 0) {
+            ok = 0;
+        }
+        close(fd);
+    } else {
+        ok = 0;
+    }
+    unlink("/sym-link");
+
+    fd = open("/hl-old", O_CREAT | O_TRUNC | O_RDWR, 0644);
+    if (fd < 0) {
+        ok = 0;
+    } else {
+        if (write(fd, "link-data", 9) != 9 || close(fd) != 0) {
+            ok = 0;
+        }
+    }
+    if (link("/hl-old", "/hl-new") != 0) {
+        ok = 0;
+    }
+    fd = open("/hl-new", O_WRONLY | O_TRUNC);
+    if (fd >= 0) {
+        if (write(fd, "updated!!", 9) != 9) {
+            ok = 0;
+        }
+        close(fd);
+    } else {
+        ok = 0;
+    }
+    fd = open("/hl-old", O_RDONLY);
+    if (fd >= 0) {
+        char buf[16];
+        memset(buf, 0, sizeof(buf));
+        if (read(fd, buf, 9) != 9 || memcmp(buf, "updated!!", 9) != 0) {
+            ok = 0;
+        }
+        close(fd);
+    } else {
+        ok = 0;
+    }
+    if (unlink("/hl-old") != 0) {
+        ok = 0;
+    }
+    fd = open("/hl-new", O_RDONLY);
+    if (fd >= 0) {
+        char buf[16];
+        memset(buf, 0, sizeof(buf));
+        if (read(fd, buf, 9) != 9 || memcmp(buf, "updated!!", 9) != 0) {
+            ok = 0;
+        }
+        close(fd);
+    } else {
+        ok = 0;
+    }
+    unlink("/hl-new");
+
+    const char *dir = "/long-directory-name-123456";
+    if (mkdir(dir, 0755) != 0) {
+        ok = 0;
+    }
+    const char *oldp = "/long-directory-name-123456/old-file.txt";
+    const char *newp = "/long-directory-name-123456/new-file.txt";
+    fd = open(oldp, O_CREAT | O_TRUNC | O_RDWR, 0644);
+    if (fd >= 0) {
+        if (write(fd, "long-path", 9) != 9) {
+            ok = 0;
+        }
+        close(fd);
+    } else {
+        ok = 0;
+    }
+    if (rename(oldp, newp) != 0) {
+        ok = 0;
+    }
+    if (open(oldp, O_RDONLY) >= 0) {
+        ok = 0;
+    }
+    fd = open(newp, O_RDONLY);
+    if (fd >= 0) {
+        char buf[16];
+        memset(buf, 0, sizeof(buf));
+        if (read(fd, buf, 9) != 9 || memcmp(buf, "long-path", 9) != 0) {
+            ok = 0;
+        }
+        close(fd);
+    } else {
+        ok = 0;
+    }
+    unlink(newp);
+    rmdir(dir);
+    unlink("/sym-target.txt");
+    return ok;
+}
+
+static int test_wchar_locale(void) {
+    wchar_t wstr[16];
+    if (!wcscpy(wstr, L"wide-\u5BBD")) {
+        return 0;
+    }
+    if (wcslen(wstr) != 6 || wcscmp(wstr, L"wide-\u5BBD") != 0 ||
+        wcschr(wstr, L'-') != &wstr[4]) {
+        return 0;
+    }
+    char mb[8];
+    size_t n = wcrtomb(mb, (wchar_t)0x5BBD, NULL);
+    if (n != 3) {
+        return 0;
+    }
+    wchar_t round = 0;
+    if (mbrtowc(&round, mb, n, NULL) != 3 || round != (wchar_t)0x5BBD) {
+        return 0;
+    }
+    wchar_t copy[8];
+    wmemcpy(copy, wstr, 6);
+    if (wmemcmp(copy, wstr, 6) != 0 || wcsrchr(wstr, L'\u5BBD') != &wstr[5]) {
+        return 0;
+    }
+    if (!setlocale(LC_ALL, "C")) {
+        return 0;
+    }
+    struct lconv *lc = localeconv();
+    if (!lc || lc->decimal_point[0] != '.') {
+        return 0;
+    }
+    return 1;
+}
+
 static int test_env(void) {
     clearenv();
     if (getenv("OA_TEST") != NULL) {
@@ -483,6 +855,24 @@ int main(void) {
 
     int pipe_ok = test_pipe();
     printf("[musl-posix-test] pipe %s\n", pipe_ok ? "ok" : "fail");
+
+    int wchar_ok = test_wchar_locale();
+    printf("[musl-posix-test] wchar %s\n", wchar_ok ? "ok" : "fail");
+
+    int smap_ok = test_shared_mmap();
+    printf("[musl-posix-test] shared-mmap %s\n", smap_ok ? "ok" : "fail");
+
+    int links_ok = test_links();
+    printf("[musl-posix-test] links %s\n", links_ok ? "ok" : "fail");
+
+    int poll_ok = test_poll_select();
+    printf("[musl-posix-test] poll %s\n", poll_ok ? "ok" : "fail");
+
+    int float_ok = test_float_stdio();
+    printf("[musl-posix-test] float %s\n", float_ok ? "ok" : "fail");
+
+    int signal_ok = test_signals();
+    printf("[musl-posix-test] signals %s\n", signal_ok ? "ok" : "fail");
 
     (void)atexit(atexit_report);
     printf("[musl-posix-test] done\n");

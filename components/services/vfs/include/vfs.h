@@ -10,6 +10,7 @@
 
 #define OA_VFS_TYPE_FILE 1
 #define OA_VFS_TYPE_DIR 2
+#define OA_VFS_TYPE_SYMLINK 3
 
 #define OA_VFS_NAME_MAX 31
 #define OA_VFS_PATH_MAX 160
@@ -60,6 +61,10 @@ int vfs_stat(int pid, const char *path, oa_vfs_stat_t *out);
 int vfs_fstat(int pid, int fd, oa_vfs_stat_t *out);
 int vfs_ftruncate(int pid, int fd, unsigned long size);
 int vfs_rename(int pid, const char *oldpath, const char *newpath);
+int vfs_symlink(int pid, const char *target, const char *linkpath);
+int vfs_link(int pid, const char *oldpath, const char *newpath);
+int vfs_readlink(int pid, const char *path, char *buf, unsigned long len);
+int vfs_lstat(int pid, const char *path, oa_vfs_stat_t *out);
 int vfs_chdir(int pid, const char *path);
 int vfs_getcwd(int pid, char *buf, unsigned long len);
 

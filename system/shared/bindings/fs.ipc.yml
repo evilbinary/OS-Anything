@@ -214,17 +214,116 @@ operations:
       params: [fd, len]
       result: { kind: status }
 
-  - name: rename
-    op: FS_IPC_OP_RENAME
-    handler: op_rename
+  - name: rename_begin
+    op: FS_IPC_OP_RENAME_BEGIN
+    handler: op_rename_begin
     args:
-      - { name: oldpath, type: string, word: 0, max: 39 }
-      - { name: newpath, type: string, word: 5, max: 39 }
+      - { name: oldpath, type: string, word: 0, max: 79 }
     result: { type: i32, word: 0 }
     client:
-      name: fs_ipc_rename
-      params: [oldpath, newpath]
+      name: fs_ipc_rename_begin
+      params: [oldpath]
+      path: { arg: oldpath, fits: true }
       result: { kind: status }
+
+  - name: rename_commit
+    op: FS_IPC_OP_RENAME_COMMIT
+    handler: op_rename_commit
+    args:
+      - { name: newpath, type: string, word: 0, max: 79 }
+    result: { type: i32, word: 0 }
+    client:
+      name: fs_ipc_rename_commit
+      params: [newpath]
+      path: { arg: newpath, fits: true }
+      result: { kind: status }
+
+  - name: symlink_target
+    op: FS_IPC_OP_SYMLINK_TARGET
+    handler: op_symlink_target
+    args:
+      - { name: target, type: string, word: 0, max: 71 }
+    result: { type: i32, word: 0 }
+    client:
+      name: fs_ipc_symlink_target
+      params: [target]
+      result: { kind: status }
+
+  - name: symlink_create
+    op: FS_IPC_OP_SYMLINK_CREATE
+    handler: op_symlink_create
+    args:
+      - { name: linkpath, type: string, word: 0, max: 79 }
+    result: { type: i32, word: 0 }
+    client:
+      name: fs_ipc_symlink_create
+      params: [linkpath]
+      path: { arg: linkpath, fits: true }
+      result: { kind: status }
+
+  - name: link_old
+    op: FS_IPC_OP_LINK_OLD
+    handler: op_link_old
+    args:
+      - { name: oldpath, type: string, word: 0, max: 79 }
+    result: { type: i32, word: 0 }
+    client:
+      name: fs_ipc_link_old
+      params: [oldpath]
+      path: { arg: oldpath, fits: true }
+      result: { kind: status }
+
+  - name: link_new
+    op: FS_IPC_OP_LINK_NEW
+    handler: op_link_new
+    args:
+      - { name: newpath, type: string, word: 0, max: 79 }
+    result: { type: i32, word: 0 }
+    client:
+      name: fs_ipc_link_new
+      params: [newpath]
+      path: { arg: newpath, fits: true }
+      result: { kind: status }
+
+  - name: readlink
+    op: FS_IPC_OP_READLINK
+    handler: op_readlink
+    args:
+      - { name: path, type: string, word: 0, max: 79 }
+    result: { type: i32, word: 0 }
+    client:
+      name: fs_ipc_readlink
+      params: [path, out, out_max]
+      path: { arg: path, fits: true }
+      extra_params:
+        - { name: out, c_type: char * }
+        - { name: out_max, c_type: unsigned long }
+      result:
+        kind: string
+        out: out
+        out_max: out_max
+        len_word: 0
+        data_word: 1
+        max: 71
+
+  - name: lstat
+    op: FS_IPC_OP_LSTAT
+    handler: op_lstat
+    args:
+      - { name: path, type: string, word: 0, max: 79 }
+    result: { type: i32, word: 0 }
+    client:
+      name: fs_ipc_lstat
+      params: [path, out]
+      path: { arg: path, fits: true }
+      extra_params:
+        - { name: out, c_type: fs_stat_t *, check: true }
+      result:
+        kind: fields
+        out: out
+        fields:
+          - { name: type, word: 0, c_type: int }
+          - { name: size, word: 1, c_type: unsigned long }
 
   - name: bulk_attach
     op: FS_IPC_OP_BULK_ATTACH

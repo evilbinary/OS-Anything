@@ -24,6 +24,14 @@ static oa_runtime_table_t g_vfs_caps;
 static int g_clients[VFS_CLIENT_MAX];
 static int g_client_count;
 
+typedef struct {
+    int used;
+    int pid;
+    char first[FS_IPC_MAX_PATH];
+} vfs_pending_path_t;
+
+static vfs_pending_path_t g_pending_paths[VFS_CLIENT_MAX];
+
 static void bulk_session_release(long pid);
 
 static int text_eq(const char *a, const char *b, int n) {
@@ -125,6 +133,13 @@ static void client_reap(void) {
         if (pid > 0 && !task_alive(pid)) {
             vfs_process_cleanup(pid);
             bulk_session_release(pid);
+            for (int k = 0; k < VFS_CLIENT_MAX; k++) {
+                if (g_pending_paths[k].used && g_pending_paths[k].pid == pid) {
+                    g_pending_paths[k].used = 0;
+                    g_pending_paths[k].pid = 0;
+                    g_pending_paths[k].first[0] = 0;
+                }
+            }
             mk_console_puts("[vfs] client gone pid=");
             mk_print_u((unsigned long)pid);
             mk_console_puts("\n");
@@ -364,19 +379,152 @@ static void op_ftruncate(mk_msg_t *msg) {
     }
 }
 
-static void op_rename(mk_msg_t *msg) {
+static vfs_pending_path_t *pending_path_for(int pid) {
+    for (int i = 0; i < VFS_CLIENT_MAX; i++) {
+        if (g_pending_paths[i].used && g_pending_paths[i].pid == pid) {
+            return &g_pending_paths[i];
+        }
+    }
+    for (int i = 0; i < VFS_CLIENT_MAX; i++) {
+        if (!g_pending_paths[i].used) {
+            g_pending_paths[i].used = 1;
+            g_pending_paths[i].pid = pid;
+            g_pending_paths[i].first[0] = 0;
+            return &g_pending_paths[i];
+        }
+    }
+    return 0;
+}
+
+static void op_rename_begin(mk_msg_t *msg) {
     if (!rights_have(msg, FS_RIGHT_META)) {
         msg->code = -13;
         return;
     }
-    char oldpath[FS_IPC_MAX_PATH];
+    vfs_pending_path_t *pending = pending_path_for((int)msg->from);
+    if (!pending) {
+        msg->code = -12;
+        return;
+    }
+    fs_ipc_decode_rename_begin_oldpath(msg, pending->first,
+                                       sizeof(pending->first));
+    msg->code = 0;
+}
+
+static void op_rename_commit(mk_msg_t *msg) {
+    if (!rights_have(msg, FS_RIGHT_META)) {
+        msg->code = -13;
+        return;
+    }
+    vfs_pending_path_t *pending = pending_path_for((int)msg->from);
     char newpath[FS_IPC_MAX_PATH];
-    fs_ipc_decode_rename_oldpath(msg, oldpath, sizeof(oldpath));
-    fs_ipc_decode_rename_newpath(msg, newpath, sizeof(newpath));
-    long rc = vfs_rename((int)msg->from, oldpath, newpath);
+    fs_ipc_decode_rename_commit_newpath(msg, newpath, sizeof(newpath));
+    if (!pending || !pending->first[0]) {
+        msg->code = -22;
+        return;
+    }
+    long rc = vfs_rename((int)msg->from, pending->first, newpath);
+    pending->first[0] = 0;
     if (rc < 0) {
         msg->code = rc;
     }
+}
+
+static void op_symlink_target(mk_msg_t *msg) {
+    vfs_pending_path_t *pending = pending_path_for((int)msg->from);
+    if (!pending) {
+        msg->code = -12;
+        return;
+    }
+    fs_ipc_decode_symlink_target_target(msg, pending->first,
+                                         sizeof(pending->first));
+    msg->code = 0;
+}
+
+static void op_symlink_create(mk_msg_t *msg) {
+    if (!rights_have(msg, FS_RIGHT_META)) {
+        msg->code = -13;
+        return;
+    }
+    vfs_pending_path_t *pending = pending_path_for((int)msg->from);
+    char linkpath[FS_IPC_MAX_PATH];
+    fs_ipc_decode_symlink_create_linkpath(msg, linkpath, sizeof(linkpath));
+    if (!pending || !pending->first[0]) {
+        msg->code = -22;
+        return;
+    }
+    long rc = vfs_symlink((int)msg->from, pending->first, linkpath);
+    pending->first[0] = 0;
+    if (rc < 0) {
+        msg->code = rc;
+    }
+}
+
+static void op_link_old(mk_msg_t *msg) {
+    vfs_pending_path_t *pending = pending_path_for((int)msg->from);
+    if (!pending) {
+        msg->code = -12;
+        return;
+    }
+    fs_ipc_decode_link_old_oldpath(msg, pending->first, sizeof(pending->first));
+    msg->code = 0;
+}
+
+static void op_link_new(mk_msg_t *msg) {
+    if (!rights_have(msg, FS_RIGHT_META)) {
+        msg->code = -13;
+        return;
+    }
+    vfs_pending_path_t *pending = pending_path_for((int)msg->from);
+    char newpath[FS_IPC_MAX_PATH];
+    fs_ipc_decode_link_new_newpath(msg, newpath, sizeof(newpath));
+    if (!pending || !pending->first[0]) {
+        msg->code = -22;
+        return;
+    }
+    long rc = vfs_link((int)msg->from, pending->first, newpath);
+    pending->first[0] = 0;
+    if (rc < 0) {
+        msg->code = rc;
+    }
+}
+
+static void op_readlink(mk_msg_t *msg) {
+    if (!rights_have(msg, FS_RIGHT_READ)) {
+        msg->code = -13;
+        return;
+    }
+    char path[FS_IPC_MAX_PATH];
+    fs_ipc_decode_readlink_path(msg, path, sizeof(path));
+    char target[72];
+    long rc = vfs_readlink((int)msg->from, path, target, 71);
+    if (rc < 0) {
+        msg->code = rc;
+        return;
+    }
+    if (rc > 71) {
+        rc = 71;
+    }
+    target[rc] = 0;
+    msg->words[0] = (unsigned long)rc;
+    fs_ipc_put_string(msg, 1, target, 72);
+}
+
+static void op_lstat(mk_msg_t *msg) {
+    if (!rights_have(msg, FS_RIGHT_READ)) {
+        msg->code = -13;
+        return;
+    }
+    char path[FS_IPC_MAX_PATH];
+    fs_ipc_decode_lstat_path(msg, path, sizeof(path));
+    oa_vfs_stat_t st;
+    long rc = vfs_lstat((int)msg->from, path, &st);
+    if (rc < 0) {
+        msg->code = rc;
+        return;
+    }
+    msg->words[0] = (unsigned long)st.type;
+    msg->words[1] = (unsigned long)st.size;
 }
 
 typedef struct {

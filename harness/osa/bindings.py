@@ -494,7 +494,7 @@ def _encode_args(doc: dict, op: dict, indent: str = "    ") -> list[str]:
     return lines
 
 
-CLIENT_RESULT_KINDS = ("word", "status", "fields", "read", "write", "dirent")
+CLIENT_RESULT_KINDS = ("word", "status", "fields", "read", "write", "dirent", "string")
 
 
 def _extra_params(cfg: dict) -> dict:
@@ -602,6 +602,13 @@ def _validate_client(doc: dict, op: dict) -> None:
         if int(result.get("chunk", 0)) <= 0:
             raise BindingError("client write chunk must be positive")
         _word(result.get("reply_len_word"), "client write reply_len_word")
+    elif kind == "string":
+        if result.get("out") not in extras or result.get("out_max") not in extras:
+            raise BindingError("client string needs out/out_max extras")
+        _word(result.get("len_word", 0), "client string len_word")
+        _word(result.get("data_word", 1), "client string data_word")
+        if int(result.get("max", 0)) <= 0:
+            raise BindingError("client string needs max")
 
 
 def _client_params(doc: dict, op: dict) -> tuple[list[str], dict]:
@@ -673,6 +680,28 @@ def _emit_result(doc: dict, op: dict, result: dict) -> list[str]:
         )
         lines.append(f"    {out}->name[n] = 0;")
         lines.append("    return 1;")
+    elif kind == "string":
+        out = result["out"]
+        out_max = result["out_max"]
+        lines.append(
+            f"    if (!{out} || {out_max} == 0) {{"
+        )
+        lines.append("        return -22;")
+        lines.append("    }")
+        lines.append(
+            f"    unsigned long n = msg.words[{int(result.get('len_word', 0))}];"
+        )
+        lines.append(f"    if (n >= {out_max}) {{")
+        lines.append(f"        n = {out_max} - 1;")
+        lines.append("    }")
+        lines.append(f"    if (n > {int(result['max'])}) {{")
+        lines.append(f"        n = {int(result['max'])};")
+        lines.append("    }")
+        lines.append(
+            f"    memcpy({out}, &msg.words[{int(result.get('data_word', 1))}], n);"
+        )
+        lines.append(f"    {out}[n] = 0;")
+        lines.append("    return (long)n;")
     return lines
 
 

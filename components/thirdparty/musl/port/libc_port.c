@@ -92,6 +92,68 @@ gid_t getegid(void) {
     return 0;
 }
 
+#define OA_FILE_MAP_MAX 8
+
+typedef struct {
+    int used;
+    void *addr;
+    size_t len;
+    int fd;
+    off_t off;
+    size_t write_len;
+    int shared;
+} oa_file_map_t;
+
+static oa_file_map_t g_file_maps[OA_FILE_MAP_MAX];
+
+static int oa_file_map_flush(oa_file_map_t *m) {
+    if (!m || !m->used || !m->shared || m->write_len == 0) {
+        return 0;
+    }
+    long saved = oa_lseek(m->fd, 0, SEEK_CUR);
+    if (saved < 0) {
+        return (int)saved;
+    }
+    long pos = oa_lseek(m->fd, (long)m->off, SEEK_SET);
+    if (pos < 0) {
+        (void)oa_lseek(m->fd, saved, SEEK_SET);
+        return (int)pos;
+    }
+    const unsigned char *src = (const unsigned char *)m->addr;
+    size_t done = 0;
+    int result = 0;
+    while (done < m->write_len) {
+        long n = oa_write(m->fd, src + done,
+                          (unsigned long)(m->write_len - done));
+        if (n <= 0) {
+            result = n < 0 ? (int)n : -5;
+            break;
+        }
+        done += (size_t)n;
+    }
+    (void)oa_lseek(m->fd, saved, SEEK_SET);
+    return result;
+}
+
+static void oa_file_map_remove(void *addr, size_t len) {
+    for (int i = 0; i < OA_FILE_MAP_MAX; i++) {
+        oa_file_map_t *m = &g_file_maps[i];
+        if (!m->used) {
+            continue;
+        }
+        unsigned long base = (unsigned long)m->addr;
+        unsigned long end = base + (unsigned long)m->len;
+        unsigned long qbase = (unsigned long)addr;
+        unsigned long qend = qbase + (unsigned long)len;
+        if (qend > base && qbase < end) {
+            if (qbase <= base && qend >= end) {
+                (void)oa_file_map_flush(m);
+                m->used = 0;
+            }
+        }
+    }
+}
+
 void *mmap(void *start, size_t len, int prot, int flags, int fd,
            off_t off) {
     if (len == 0 || start) {
@@ -103,10 +165,7 @@ void *mmap(void *start, size_t len, int prot, int flags, int fd,
             errno = EINVAL;
             return MAP_FAILED;
         }
-        if ((flags & MAP_SHARED) && (prot & PROT_WRITE)) {
-            errno = ENOTSUP;
-            return MAP_FAILED;
-        }
+        int shared = (flags & MAP_SHARED) != 0;
         long va = oa_mmap_file(-1, (unsigned long)len, 0,
                                PROT_READ | PROT_WRITE);
         if (va <= 0) {
@@ -118,6 +177,11 @@ void *mmap(void *start, size_t len, int prot, int flags, int fd,
             (void)oa_munmap((void *)va, (unsigned long)len);
             errno = (int)-saved;
             return MAP_FAILED;
+        }
+        oa_stat_t st;
+        unsigned long fsize = 0;
+        if (oa_fstat(fd, &st) >= 0) {
+            fsize = st.size;
         }
         long pos = oa_lseek(fd, (long)off, SEEK_SET);
         if (pos < 0) {
@@ -143,9 +207,27 @@ void *mmap(void *start, size_t len, int prot, int flags, int fd,
             done += (size_t)n;
         }
         (void)oa_lseek(fd, saved, SEEK_SET);
+        if (shared) {
+            for (int i = 0; i < OA_FILE_MAP_MAX; i++) {
+                if (!g_file_maps[i].used) {
+                    oa_file_map_t *m = &g_file_maps[i];
+                    m->used = 1;
+                    m->addr = (void *)va;
+                    m->len = len;
+                    m->fd = fd;
+                    m->off = off;
+                    m->shared = 1;
+                    unsigned long uoff = (unsigned long)off;
+                    size_t avail = fsize > uoff ? (size_t)(fsize - uoff) : 0;
+                    m->write_len = len < avail ? len : avail;
+                    break;
+                }
+            }
+        }
         if (prot != (PROT_READ | PROT_WRITE)) {
             long prc = oa_mprotect((void *)va, (unsigned long)len, prot);
             if (prc < 0 && prc != -ENOSYS && prc != -ENOTSUP) {
+                oa_file_map_remove((void *)va, len);
                 (void)oa_munmap((void *)va, (unsigned long)len);
                 errno = (int)-prc;
                 return MAP_FAILED;
@@ -161,11 +243,42 @@ void *mmap(void *start, size_t len, int prot, int flags, int fd,
     return (void *)va;
 }
 
+int msync(void *addr, size_t len, int flags) {
+    (void)flags;
+    if (!addr || len == 0) {
+        errno = EINVAL;
+        return -1;
+    }
+    int rc = 0;
+    unsigned long qbase = (unsigned long)addr;
+    unsigned long qend = qbase + (unsigned long)len;
+    for (int i = 0; i < OA_FILE_MAP_MAX; i++) {
+        oa_file_map_t *m = &g_file_maps[i];
+        if (!m->used) {
+            continue;
+        }
+        unsigned long base = (unsigned long)m->addr;
+        unsigned long end = base + (unsigned long)m->len;
+        if (qend > base && qbase < end) {
+            int frc = oa_file_map_flush(m);
+            if (frc < 0 && rc == 0) {
+                rc = frc;
+            }
+        }
+    }
+    if (rc < 0) {
+        errno = -rc;
+        return -1;
+    }
+    return 0;
+}
+
 int munmap(void *addr, size_t len) {
     if (!addr || len == 0) {
         errno = EINVAL;
         return -1;
     }
+    oa_file_map_remove(addr, len);
     long rc = oa_munmap(addr, (unsigned long)len);
     if (rc == -ENOSYS || rc == -ENOTSUP) {
         return 0;

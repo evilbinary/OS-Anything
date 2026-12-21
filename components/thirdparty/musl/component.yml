@@ -42,6 +42,9 @@ implementations:
     sources: &musl_sources
       - port/stdio_port.c
       - port/scanf_port.c
+      - port/wchar_port.c
+      - port/poll_port.c
+      - port/signal_port.c
       - port/musl_compat.c
       - port/pthread_port.c
       - port/time_port.c
@@ -126,7 +129,7 @@ implementations:
       - $third_party/src/stdio/vsprintf.c
       - $third_party/src/stdio/vsnprintf.c
       - $third_party/src/stdio/vprintf.c
-      - $third_party/src/stdio/vfprintf.c
+      - port/vfprintf_port.c
       - $third_party/src/stdio/fwrite.c
       - $third_party/src/stdio/fputs.c
       - $third_party/src/stdio/fputc.c
@@ -190,6 +193,12 @@ implementations:
       - $third_party/src/unistd/ftruncate.c
       - $third_party/src/unistd/truncate.c
       - $third_party/src/unistd/renameat.c
+      - $third_party/src/unistd/symlink.c
+      - $third_party/src/unistd/symlinkat.c
+      - $third_party/src/unistd/link.c
+      - $third_party/src/unistd/linkat.c
+      - $third_party/src/unistd/readlink.c
+      - $third_party/src/unistd/readlinkat.c
       - $third_party/src/stdio/rename.c
       - $third_party/src/unistd/fsync.c
       - $third_party/src/stat/stat.c
