@@ -1,0 +1,46 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-21
+
+apiVersion: osa/v0
+kind: Component
+id: thread
+role: kernel
+version: 0.1.0
+status: experimental
+description: "动态内核线程表：TID/TGID、共享地址空间、context.v1 上下文、每线程内核栈、TLS 指针、detach/join/reap 和调度元数据。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [host, qemu, metal]
+toolchains: [native, mainstream, aarch64-none-elf, riscv32-esp-elf, xtensa-esp32-elf, arm-none-eabi]
+
+provides: [thread.v1]
+requires: [cpu.v1, context.v1, pmm.v1]
+
+tests:
+  - id: thread-unit
+    source: tests/test_thread.c
+    sources:
+      - src/thread.c
+    include:
+      - include
+      - ../../runtime/context-arm64/include
+      - ../cpu/include
+      - ../pmm/include
+    timeout: 30
+
+architectures: [arm64, riscv32, xtensa, arm]
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: kernel
+  isa: [armv8a, rv32imc, esp32, armv7a]
+
+implementations:
+  default:
+    source: src/thread.c
+    include:
+      - include
+    description: 动态内核线程表与 context.v1/PMM 适配

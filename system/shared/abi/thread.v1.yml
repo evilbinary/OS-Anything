@@ -1,0 +1,339 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-21
+
+apiVersion: osa/v0
+kind: Interface
+id: thread.v1
+version: 1.0.0
+status: experimental
+summary: 内核线程表。管理 TID、线程组 TGID、状态、内核栈、context.v1 上下文、TLS 指针、调度元数据和 join/detach；线程共享所属进程地址空间，不负责调度策略和 IPC。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+types:
+  oa_tid_t:
+    kind: alias
+    of: i32
+  thread_entry_t:
+    kind: alias
+    of: "void (*)(void *)"
+  thread_state:
+    kind: enum
+    values:
+      - OA_THREAD_STATE_RUNNABLE
+      - OA_THREAD_STATE_BLOCKED
+      - OA_THREAD_STATE_EXITED
+  thread_flags:
+    kind: enum
+    values:
+      - OA_THREAD_FLAG_NONE
+      - OA_THREAD_FLAG_DETACHED
+      - OA_THREAD_FLAG_USER
+      - OA_THREAD_FLAG_FPU
+      - OA_THREAD_FLAG_ASPACE
+  oa_thread_info_t:
+    kind: struct
+    fields:
+      - { name: tid, type: oa_tid_t }
+      - { name: tgid, type: i32 }
+      - { name: state, type: i32 }
+      - { name: cpu, type: i32 }
+      - { name: exit_code, type: i32 }
+      - { name: flags, type: "unsigned int" }
+      - { name: detached, type: i32 }
+      - { name: tls, type: "unsigned long" }
+      - { name: name, type: "char[16]" }
+
+methods:
+  - name: thread_init
+    summary: 初始化线程表、空闲队列和 per-CPU 当前线程；重复调用安全清空表并返回成功。
+    inputs: []
+    output: i32
+    side_effects: none
+    invariants:
+      - 复用 context.v1；context_init 返回 OA_EBUSY 时继续初始化线程表
+      - 初始化后 thread_count 返回 0
+      - TID 从 1 开始分配，0 表示无线程
+
+  - name: thread_count
+    summary: 返回当前线程表中的线程数量（包含已退出但尚未回收的线程）。
+    inputs: []
+    output: i32
+    side_effects: none
+    invariants:
+      - 返回值 >= 0
+
+  - name: thread_create
+    summary: 使用调用者提供的内核栈和用户栈创建线程上下文，并返回 TID。
+    inputs:
+      - { name: tgid, type: i32 }
+      - { name: entry, type: thread_entry_t }
+      - { name: arg, type: "void *" }
+      - { name: user_stack_top, type: "void *" }
+      - { name: kernel_stack, type: "void *" }
+      - { name: kernel_stack_size, type: "unsigned long" }
+      - { name: aspace, type: "void *" }
+      - { name: flags, type: "unsigned int" }
+    output: oa_tid_t
+    side_effects: none
+    invariants:
+      - entry、user_stack_top、kernel_stack 非空
+      - kernel_stack_size >= 4096
+      - flags 只接受 OA_THREAD_FLAG_* 的组合
+      - 新线程状态为 OA_THREAD_STATE_RUNNABLE，tgid 为传入的进程号
+      - 同 tgid 的线程共享 aspace，不创建新地址空间
+      - 调用者提供的 kernel_stack 在线程生命周期内保持有效，销毁线程时不释放
+      - 失败返回负错误码
+
+  - name: thread_create_user
+    summary: 从 PMM 分配 8 KiB 内核栈并创建线程上下文，返回 TID。
+    inputs:
+      - { name: tgid, type: i32 }
+      - { name: entry, type: thread_entry_t }
+      - { name: arg, type: "void *" }
+      - { name: user_stack_top, type: "void *" }
+      - { name: aspace, type: "void *" }
+      - { name: flags, type: "unsigned int" }
+    output: oa_tid_t
+    side_effects: none
+    invariants:
+      - 内核栈由线程组件分配并在回收线程时返回空闲栈池
+      - 其余约束同 thread_create
+      - PMM 分配失败返回负错误码
+
+  - name: thread_exit
+    summary: 把线程标记为 exited 并记录 exit code；不直接销毁仍可能正在运行的上下文。
+    inputs:
+      - { name: tid, type: oa_tid_t }
+      - { name: code, type: i32 }
+    output: i32
+    side_effects: none
+    invariants:
+      - 成功返回 0；未知 TID 返回负错误码
+      - 重复退出已退出线程返回 0 且保留首次 exit code
+      - 已退出且 detached 且非当前线程的槽位可在退出时回收
+
+  - name: thread_exit_group
+    summary: 把属于 tgid 的所有未退出线程标记为 exited。
+    inputs:
+      - { name: tgid, type: i32 }
+      - { name: code, type: i32 }
+    output: i32
+    side_effects: none
+    invariants:
+      - tgid <= 0 返回负错误码
+      - 返回本次标记的线程数
+
+  - name: thread_detach
+    summary: 把线程标记为 detached，退出后不要求 join。
+    inputs:
+      - { name: tid, type: oa_tid_t }
+    output: i32
+    side_effects: none
+    invariants:
+      - 重复 detach 返回 0
+      - 未知 TID 返回负错误码
+
+  - name: thread_join
+    summary: 非阻塞回收已退出的 joinable 线程并返回 exit code。
+    inputs:
+      - { name: tid, type: oa_tid_t }
+      - { name: code, type: "int *" }
+    output: i32
+    side_effects: none
+    invariants:
+      - 线程已退出时回收槽位，code 非空则写入 exit code，返回 0
+      - 线程尚未退出返回 -EAGAIN
+      - detached、当前线程、未知 TID 返回负错误码
+      - 调度层可在 -EAGAIN 时阻塞调用线程并稍后重试
+
+  - name: thread_reap
+    summary: 回收所有已退出且 detached、且不是当前线程的线程槽位。
+    inputs: []
+    output: i32
+    side_effects: none
+    invariants:
+      - 返回回收的线程数
+      - 当前线程即使已退出也不会在此处销毁
+
+  - name: thread_current
+    summary: 返回当前 CPU 正在运行的 TID；没有线程返回 0。
+    inputs: []
+    output: oa_tid_t
+    side_effects: none
+
+  - name: thread_self
+    summary: thread_current 的别名。
+    inputs: []
+    output: oa_tid_t
+    side_effects: none
+
+  - name: thread_set_current
+    summary: 设置当前 CPU 的当前线程并激活对应 context.v1 上下文。
+    inputs:
+      - { name: tid, type: oa_tid_t }
+    output: i32
+    side_effects: none
+    invariants:
+      - tid=0 时清除当前线程并调用 context_deactivate
+      - 切换失败时恢复原当前线程
+      - 成功更新线程 cpu/last_cpu 字段
+
+  - name: thread_switch_to
+    summary: 激活目标线程并返回它的 trap frame；失败返回 NULL。
+    inputs:
+      - { name: tid, type: oa_tid_t }
+    output: "void *"
+    side_effects: none
+
+  - name: thread_frame
+    summary: 返回线程当前 trap frame；未知或未绑定 frame 返回 NULL。
+    inputs:
+      - { name: tid, type: oa_tid_t }
+    output: "void *"
+    side_effects: none
+
+  - name: thread_set_frame
+    summary: 绑定线程最新的 trap frame。
+    inputs:
+      - { name: tid, type: oa_tid_t }
+      - { name: frame, type: "void *" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: thread_set_result
+    summary: 把线程 trap frame 的返回值寄存器设置为 value。
+    inputs:
+      - { name: tid, type: oa_tid_t }
+      - { name: value, type: "unsigned long" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: thread_context
+    summary: 返回线程对应的 context.v1 上下文。
+    inputs:
+      - { name: tid, type: oa_tid_t }
+    output: "struct oa_context *"
+    side_effects: none
+
+  - name: thread_set_tls
+    summary: 设置线程的 TLS 指针（TPIDR/线程指针后续由架构入口写入）。
+    inputs:
+      - { name: tid, type: oa_tid_t }
+      - { name: tls, type: "unsigned long" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: thread_tls
+    summary: 返回线程的 TLS 指针；未知 TID 返回 0。
+    inputs:
+      - { name: tid, type: oa_tid_t }
+    output: "unsigned long"
+    side_effects: none
+
+  - name: thread_set_name
+    summary: 设置线程调试名称，最长 15 字节。
+    inputs:
+      - { name: tid, type: oa_tid_t }
+      - { name: name, type: "const char *" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: thread_name
+    summary: 返回线程调试名称；未知 TID 返回空字符串。
+    inputs:
+      - { name: tid, type: oa_tid_t }
+    output: "const char *"
+    side_effects: none
+
+  - name: thread_info
+    summary: 查询线程状态、tgid、CPU、flags、TLS 和名称。
+    inputs:
+      - { name: tid, type: oa_tid_t }
+      - { name: info, type: "oa_thread_info_t *" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: thread_first
+    summary: 返回线程表中第一个 TID；空表返回 0。
+    inputs: []
+    output: oa_tid_t
+    side_effects: none
+
+  - name: thread_next
+    summary: 返回给定 TID 之后的下一个 TID；没有更多返回 0。
+    inputs:
+      - { name: tid, type: oa_tid_t }
+    output: oa_tid_t
+    side_effects: none
+
+  - name: thread_is_runnable
+    summary: 判断线程是否处于 runnable 状态。
+    inputs:
+      - { name: tid, type: oa_tid_t }
+    output: i32
+    side_effects: none
+
+  - name: thread_is_blocked
+    summary: 判断线程是否处于 blocked 状态。
+    inputs:
+      - { name: tid, type: oa_tid_t }
+    output: i32
+    side_effects: none
+
+  - name: thread_is_available
+    summary: 判断线程是否可在当前 CPU 运行（状态、affinity 和运行 CPU 均匹配）。
+    inputs:
+      - { name: tid, type: oa_tid_t }
+    output: i32
+    side_effects: none
+
+  - name: thread_block
+    summary: 把 runnable 线程标记为 blocked。
+    inputs:
+      - { name: tid, type: oa_tid_t }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: thread_wake
+    summary: 把 blocked 线程重新标记为 runnable。
+    inputs:
+      - { name: tid, type: oa_tid_t }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: thread_affinity
+    summary: 返回线程的 CPU affinity；-1 表示默认 CPU0。
+    inputs:
+      - { name: tid, type: oa_tid_t }
+    output: i32
+    side_effects: none
+
+  - name: thread_set_affinity
+    summary: 设置线程允许运行的 CPU；-1 表示默认 CPU0。
+    inputs:
+      - { name: tid, type: oa_tid_t }
+      - { name: cpu, type: i32 }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: thread_next_runnable
+    summary: 从 current 之后寻找下一个可在当前 CPU 运行的 runnable TID；没有返回 0。
+    inputs:
+      - { name: current, type: oa_tid_t }
+    output: oa_tid_t
+    side_effects: none
+
+compatibility:
+  abi: function-call
+  languages: [c]
