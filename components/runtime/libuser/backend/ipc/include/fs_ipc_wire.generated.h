@@ -338,6 +338,12 @@ static inline void fs_ipc_encode_fchown(mk_msg_t *msg, int fd, int uid, int gid)
     msg->words[2] = (unsigned long)(long)(gid);
 }
 
+static inline void fs_ipc_encode_fsync(mk_msg_t *msg, int fd) {
+    memset(msg, 0, sizeof(*msg));
+    msg->label = FS_IPC_OP_FSYNC;
+    msg->words[0] = (unsigned long)(long)(fd);
+}
+
 static inline void fs_ipc_encode_bulk_attach(mk_msg_t *msg, unsigned long magic, unsigned long version, unsigned int cap) {
     memset(msg, 0, sizeof(*msg));
     msg->label = FS_IPC_OP_BULK_ATTACH;

@@ -183,3 +183,10 @@ long fs_fchown(int fd, int uid, int gid) {
     }
     return vfs_fchown((int)VFS_DIRECT_OWNER, fd, uid, gid);
 }
+
+long fs_fsync(int fd) {
+    if (fs_ensure() != 0) {
+        return FS_EINVAL;
+    }
+    return vfs_fsync((int)VFS_DIRECT_OWNER, fd);
+}

@@ -96,6 +96,7 @@ long fs_fchmod(int fd, unsigned int mode);
 long fs_chown(const char *path, int uid, int gid);
 long fs_lchown(const char *path, int uid, int gid);
 long fs_fchown(int fd, int uid, int gid);
+long fs_fsync(int fd);
 long fs_abs_path(const char *path, char *out, unsigned long max);
 
 #endif

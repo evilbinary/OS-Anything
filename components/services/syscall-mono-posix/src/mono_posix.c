@@ -965,6 +965,23 @@ static long mono_posix_lstat(long path, long out, long a2, long a3,
     return rc != 0 ? rc : 0;
 }
 
+static long mono_posix_fsync(long fd, long a1, long a2, long a3,
+                             long a4, long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    if (fd < 3) {
+        return OA_POSIX_EINVAL;
+    }
+    int pid = mono_posix_pid();
+    if (pid <= 0) {
+        return OA_POSIX_EINVAL;
+    }
+    return vfs_fsync(pid, (int)fd);
+}
+
 static long mono_posix_chmod(long path, long mode, long a2, long a3,
                              long a4, long a5) {
     (void)a2;
@@ -1118,6 +1135,7 @@ int mono_posix_init(void) {
         mono_syscall_register(OA_MONO_SYS_CHOWN, mono_posix_chown) != 0 ||
         mono_syscall_register(OA_MONO_SYS_LCHOWN, mono_posix_lchown) != 0 ||
         mono_syscall_register(OA_MONO_SYS_FCHOWN, mono_posix_fchown) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_FSYNC, mono_posix_fsync) != 0 ||
         mono_syscall_register(OA_MONO_SYS_FORK, mono_posix_fork) != 0 ||
         mono_syscall_register(OA_MONO_SYS_KILL, mono_posix_kill) != 0 ||
         mono_syscall_register(OA_MONO_SYS_WAIT_PID, mono_posix_wait_pid) != 0) {

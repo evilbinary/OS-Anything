@@ -1982,6 +1982,19 @@ int vfs_fstat(int pid, int fd, oa_vfs_stat_t *out) {
     return node_stat(&file->node, out);
 }
 
+int vfs_fsync(int pid, int fd) {
+    if (!valid_pid(pid) || fd < OA_VFS_FD_FIRST || fd >= OA_VFS_MAX_FDS ||
+        !VFS_FDS(pid)[fd].used) {
+        return -9;
+    }
+    oa_vfs_fd_t *file = &VFS_FDS(pid)[fd];
+    int frc = vfs_fd_flush(file);
+    if (frc < 0) {
+        return frc;
+    }
+    return node_sync(&file->node);
+}
+
 int vfs_ftruncate(int pid, int fd, unsigned long size) {
     if (!valid_pid(pid) || fd < OA_VFS_FD_FIRST || fd >= OA_VFS_MAX_FDS ||
         !VFS_FDS(pid)[fd].used) {

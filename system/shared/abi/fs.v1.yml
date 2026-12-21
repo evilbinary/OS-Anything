@@ -6,9 +6,9 @@
 apiVersion: osa/v0
 kind: Interface
 id: fs.v1
-version: 1.4.0
+version: 1.5.0
 status: draft
-summary: 文件系统接口。路径打开、读写、seek、pread/pwrite、stat、目录遍历、目录/文件删除、fd dup/dup2、ftruncate/truncate、rename、chmod/chown 元数据和目录操作；ABI 固定为本地函数调用。
+summary: 文件系统接口。路径打开、读写、seek、pread/pwrite、stat、目录遍历、目录/文件删除、fd dup/dup2、ftruncate/truncate、fsync、rename、chmod/chown 元数据和目录操作；ABI 固定为本地函数调用。
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
@@ -140,6 +140,14 @@ methods:
     output: fd
     side_effects: reversible
     errors: [OA_EBADF, OA_EINVAL]
+
+  - name: fs_fsync
+    summary: 把 fd 对应的写缓冲和节点数据持久化到文件系统。
+    inputs:
+      - { name: fd, type: fd }
+    output: i32
+    side_effects: external
+    errors: [OA_EBADF]
 
   - name: fs_ftruncate
     summary: 把打开的可写文件截断/扩展到指定长度。

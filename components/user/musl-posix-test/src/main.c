@@ -356,6 +356,9 @@ static int test_misc(void) {
             (fcntl(fd, F_GETFL) & O_APPEND) == 0) {
             ok = 0;
         }
+        if (fsync(fd) != 0) {
+            ok = 0;
+        }
         int dupfd = (int)fcntl(fd, F_DUPFD, 10);
         if (dupfd < 10 || close(dupfd) != 0) {
             ok = 0;

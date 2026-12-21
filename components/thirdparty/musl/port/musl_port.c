@@ -611,7 +611,10 @@ long __oa_musl_syscall(long nr, long a0, long a1, long a2, long a3,
         return total;
     }
     case SYS_fsync:
-        return 0;
+#ifdef SYS_fdatasync
+    case SYS_fdatasync:
+#endif
+        return oa_fsync((int)a0);
     case SYS_ftruncate:
         return oa_ftruncate((int)a0, (unsigned long)a1);
     case SYS_truncate: {

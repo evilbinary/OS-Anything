@@ -55,6 +55,7 @@ extern int vfs_chown(int pid, const char *path, int uid, int gid)
     __attribute__((weak));
 extern int vfs_lchown(int pid, const char *path, int uid, int gid)
     __attribute__((weak));
+extern int vfs_fsync(int pid, int fd) __attribute__((weak));
 extern int vfs_fchown(int pid, int fd, int uid, int gid)
     __attribute__((weak));
 
@@ -352,6 +353,13 @@ long oa_fchown(int fd, int uid, int gid) {
         return OA_DIRECT_ENOSYS;
     }
     return vfs_fchown(VFS_DIRECT_OWNER, fd, uid, gid);
+}
+
+long oa_fsync(int fd) {
+    if (direct_vfs_ensure() != 0 || !vfs_fsync) {
+        return OA_DIRECT_ENOSYS;
+    }
+    return vfs_fsync(VFS_DIRECT_OWNER, fd);
 }
 
 long oa_getpid(void) {

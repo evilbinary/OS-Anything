@@ -370,6 +370,19 @@ long oa_fchown(int fd, int uid, int gid) {
     return fs_fchown(fd, uid, gid);
 }
 
+long oa_fsync(int fd) {
+    if (fd >= 0 && fd <= 2) {
+        return 0;
+    }
+    if (oa_pipe_is_fd(fd)) {
+        return 0;
+    }
+    if (fd < FS_FD_FIRST) {
+        return OA_IPC_EBADF;
+    }
+    return fs_fsync(fd);
+}
+
 long oa_getpid(void) {
     return mk_getpid();
 }

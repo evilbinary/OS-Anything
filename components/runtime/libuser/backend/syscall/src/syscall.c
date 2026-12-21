@@ -158,6 +158,10 @@ long oa_fstat(int fd, oa_stat_t *st) {
     return oa_syscall3(OA_SYS_FSTAT, fd, (long)st, 0);
 }
 
+long oa_fsync(int fd) {
+    return oa_syscall(OA_SYS_FSYNC, fd);
+}
+
 long oa_ftruncate(int fd, unsigned long len) {
     return oa_syscall3(OA_SYS_FTRUNCATE, fd, (long)len, 0);
 }

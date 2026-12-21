@@ -599,6 +599,17 @@ static void op_fchown(mk_msg_t *msg) {
     }
 }
 
+static void op_fsync(mk_msg_t *msg) {
+    if (!(msg->rights & (FS_RIGHT_READ | FS_RIGHT_WRITE))) {
+        msg->code = -13;
+        return;
+    }
+    long rc = vfs_fsync((int)msg->from, (int)msg->words[0]);
+    if (rc < 0) {
+        msg->code = rc;
+    }
+}
+
 typedef struct {
     int used;
     long pid;

@@ -63,6 +63,7 @@ int vfs_rmdir(int pid, const char *path);
 int vfs_stat(int pid, const char *path, oa_vfs_stat_t *out);
 int vfs_fstat(int pid, int fd, oa_vfs_stat_t *out);
 int vfs_ftruncate(int pid, int fd, unsigned long size);
+int vfs_fsync(int pid, int fd);
 int vfs_rename(int pid, const char *oldpath, const char *newpath);
 int vfs_symlink(int pid, const char *target, const char *linkpath);
 int vfs_link(int pid, const char *oldpath, const char *newpath);

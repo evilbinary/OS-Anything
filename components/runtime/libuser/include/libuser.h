@@ -66,6 +66,7 @@
 #define OA_SYS_LCHOWN 78
 #define OA_SYS_FCHOWN 79
 #define OA_SYS_GETPPID 80
+#define OA_SYS_FSYNC 81
 
 #define OA_MAP_SHARED 1
 
@@ -230,6 +231,7 @@ long oa_kill_remote(long pid, long sig);
 long oa_mprotect(void *addr, unsigned long len, int prot);
 long oa_msync(void *addr, unsigned long len);
 long oa_fstat(int fd, oa_stat_t *st);
+long oa_fsync(int fd);
 long oa_ftruncate(int fd, unsigned long len);
 long oa_rename(const char *oldpath, const char *newpath);
 long oa_symlink(const char *target, const char *linkpath);

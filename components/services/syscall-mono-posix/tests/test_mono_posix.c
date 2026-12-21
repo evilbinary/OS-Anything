@@ -468,6 +468,7 @@ int main(void) {
     CHECK(g_handlers[OA_MONO_SYS_CHOWN] != 0);
     CHECK(g_handlers[OA_MONO_SYS_LCHOWN] != 0);
     CHECK(g_handlers[OA_MONO_SYS_FCHOWN] != 0);
+    CHECK(g_handlers[OA_MONO_SYS_FSYNC] != 0);
     int wait_code = -1;
     long p_wait_code = test_ptr_arg(&wait_code, sizeof(wait_code));
     CHECK(dispatch(OA_MONO_SYS_WAIT_PID, 2, p_wait_code, 0,

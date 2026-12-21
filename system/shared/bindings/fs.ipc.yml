@@ -397,6 +397,17 @@ operations:
       params: [fd, uid, gid]
       result: { kind: status }
 
+  - name: fsync
+    op: FS_IPC_OP_FSYNC
+    handler: op_fsync
+    args:
+      - { name: fd, type: i32, word: 0, c_type: int }
+    result: { type: i32, word: 0 }
+    client:
+      name: fs_fsync
+      params: [fd]
+      result: { kind: status }
+
   - name: bulk_attach
     op: FS_IPC_OP_BULK_ATTACH
     handler: op_bulk_attach

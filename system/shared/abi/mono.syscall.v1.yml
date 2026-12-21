@@ -6,7 +6,7 @@
 apiVersion: osa/v0
 kind: Interface
 id: mono.syscall.v1
-version: 1.6.0
+version: 1.7.0
 status: experimental
 summary: monolithic 核心 syscall 分发接口。管理 128 个槽位的 syscall handler，提供与 libuser SVC ABI 兼容的调用约定（x0 为调用号，x1..x6 为参数）；核心 handler 基于 process-mt.v1/thread.v1，syscall-mono-posix 可在其上注册 POSIX memory syscall（mmap/munmap/mprotect/brk）及基于共享 VFS ramfs 的文件/目录/fd syscall（open/read/write/close/lseek/stat/fstat/ftruncate/rename/mkdir/unlink/rmdir/getdents/chdir/getcwd/dup/dup2）。
 author: "evilbinary <rootntsd@gmail.com>"
@@ -55,6 +55,7 @@ types:
       - OA_MONO_SYS_LCHOWN
       - OA_MONO_SYS_FCHOWN
       - OA_MONO_SYS_GETPPID
+      - OA_MONO_SYS_FSYNC
 
 methods:
   - name: mono_syscall_init
@@ -99,6 +100,7 @@ methods:
       - open/read/close/lseek/unlink/mkdir/stat/getdents/rmdir/chdir/getcwd/dup/dup2/fstat 使用与 libuser OA_SYS_* 兼容的 3/4/5/8/10/11/12/13/14/15/16/46/47/54 号段，由 syscall-mono-posix 基于共享 VFS ramfs 注册
       - ftruncate/rename 使用 68/69 号段（libuser OA_SYS_FTRUNCATE/OA_SYS_RENAME），由 syscall-mono-posix 注册到 VFS 的 vfs_ftruncate/vfs_rename；pread/pwrite 在 musl port 由 lseek+read/write 恢复偏移实现
       - chmod/fchmod/chown/lchown/fchown 使用 75..79 号段并由 syscall-mono-posix 注册到 VFS 元数据接口；getppid 使用 80 号段由核心处理器基于 process-mt 查询父进程
+      - fsync 使用 81 号段，由 syscall-mono-posix 注册到 VFS 的 vfs_fsync（刷写缓冲并同步节点）
       - fd 0/1/2 为控制台（fd0 非阻塞读串口、fd1/2 写串口），fd >= 3 映射到 VFS 文件/目录；用户态指针经 usercopy 校验与拷贝
 
 compatibility:

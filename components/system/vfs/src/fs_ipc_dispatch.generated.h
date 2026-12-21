@@ -37,6 +37,7 @@ static const fs_ipc_op_t g_fs_ipc_dispatch[] = {
     {FS_IPC_OP_CHOWN, op_chown},
     {FS_IPC_OP_LCHOWN, op_lchown},
     {FS_IPC_OP_FCHOWN, op_fchown},
+    {FS_IPC_OP_FSYNC, op_fsync},
     {FS_IPC_OP_BULK_ATTACH, op_bulk_attach},
     {FS_IPC_OP_BULK_WRITE, op_bulk_write},
     {FS_IPC_OP_BULK_READ, op_bulk_read},
