@@ -156,6 +156,124 @@ static long stat_from_oa(struct stat *st, const oa_stat_t *oa) {
     return 0;
 }
 
+#define OA_MUSL_MAX_FD 64
+typedef struct {
+    unsigned char used;
+    unsigned char cloexec;
+    unsigned long flags;
+} oa_musl_fd_meta_t;
+
+static oa_musl_fd_meta_t g_musl_fd_meta[OA_MUSL_MAX_FD];
+static int g_musl_fd_ready;
+
+static void musl_fd_meta_init(void) {
+    if (g_musl_fd_ready) {
+        return;
+    }
+    g_musl_fd_ready = 1;
+    g_musl_fd_meta[0].used = 1;
+    g_musl_fd_meta[0].flags = 0;
+    g_musl_fd_meta[1].used = 1;
+    g_musl_fd_meta[1].flags = 1;
+    g_musl_fd_meta[2].used = 1;
+    g_musl_fd_meta[2].flags = 1;
+}
+
+static unsigned long musl_status_flags(int flags) {
+    unsigned long out = (unsigned long)flags & 3UL;
+#ifdef O_APPEND
+    if (flags & O_APPEND) {
+        out |= (unsigned long)O_APPEND;
+    }
+#endif
+#ifdef O_NONBLOCK
+    if (flags & O_NONBLOCK) {
+        out |= (unsigned long)O_NONBLOCK;
+    }
+#endif
+    return out;
+}
+
+static void musl_fd_meta_set(int fd, int flags, int cloexec) {
+    musl_fd_meta_init();
+    if (fd < 0 || fd >= OA_MUSL_MAX_FD) {
+        return;
+    }
+    g_musl_fd_meta[fd].used = 1;
+    g_musl_fd_meta[fd].flags = musl_status_flags(flags);
+    g_musl_fd_meta[fd].cloexec = cloexec ? 1 : 0;
+}
+
+static void musl_fd_meta_copy(int oldfd, int newfd, int cloexec) {
+    musl_fd_meta_init();
+    if (newfd < 0 || newfd >= OA_MUSL_MAX_FD) {
+        return;
+    }
+    if (oldfd >= 0 && oldfd < OA_MUSL_MAX_FD && g_musl_fd_meta[oldfd].used) {
+        g_musl_fd_meta[newfd] = g_musl_fd_meta[oldfd];
+    } else {
+        g_musl_fd_meta[newfd].used = 1;
+        g_musl_fd_meta[newfd].flags = 0;
+        g_musl_fd_meta[newfd].cloexec = 0;
+    }
+    g_musl_fd_meta[newfd].cloexec = cloexec ? 1 : 0;
+}
+
+static void musl_fd_meta_clear(int fd) {
+    musl_fd_meta_init();
+    if (fd >= 0 && fd < OA_MUSL_MAX_FD) {
+        g_musl_fd_meta[fd].used = 0;
+        g_musl_fd_meta[fd].cloexec = 0;
+        g_musl_fd_meta[fd].flags = 0;
+    }
+}
+
+static int musl_fd_valid(int fd) {
+    if (fd < 0) {
+        return 0;
+    }
+    if (fd <= 2 || oa_pipe_is_fd(fd)) {
+        return 1;
+    }
+    oa_stat_t st;
+    return oa_fstat(fd, &st) == 0;
+}
+
+static int musl_fd_is_cloexec(int fd) {
+    musl_fd_meta_init();
+    if (fd >= 0 && fd < OA_MUSL_MAX_FD && g_musl_fd_meta[fd].used) {
+        return g_musl_fd_meta[fd].cloexec ? 1 : 0;
+    }
+    return 0;
+}
+
+static long musl_fcntl_dup(int fd, int arg, int cloexec) {
+    if (arg < 0) {
+        return -EINVAL;
+    }
+    if (arg <= 3) {
+        long rc = oa_dup(fd);
+        if (rc >= 0) {
+            musl_fd_meta_copy(fd, (int)rc, cloexec);
+        }
+        return rc;
+    }
+    if (arg >= OA_MUSL_MAX_FD) {
+        return -EMFILE;
+    }
+    for (int cand = arg; cand < OA_MUSL_MAX_FD; cand++) {
+        if (musl_fd_valid(cand)) {
+            continue;
+        }
+        long rc = oa_dup2(fd, cand);
+        if (rc >= 0) {
+            musl_fd_meta_copy(fd, (int)rc, cloexec);
+        }
+        return rc;
+    }
+    return -EMFILE;
+}
+
 static void *musl_arena_mmap(void *start, size_t len);
 
 void __oa_musl_syscall_stub(const char *name, long nr, long a0, long a1,
@@ -170,13 +288,30 @@ long __oa_musl_syscall(long nr, long a0, long a1, long a2, long a3,
     case SYS_write:
         return oa_write((int)a0, (const void *)a1, (unsigned long)a2);
 #ifdef SYS_open
-    case SYS_open:
-        return oa_open((const char *)a0, (int)a1, (int)a2);
+    case SYS_open: {
+        long rc = oa_open((const char *)a0, (int)a1, (int)a2);
+        if (rc >= 0) {
+            musl_fd_meta_set((int)rc, (int)a1,
+                             (a1 & O_CLOEXEC) != 0);
+        }
+        return rc;
+    }
 #endif
-    case SYS_openat:
-        return oa_open((const char *)a1, (int)a2, (int)a3);
-    case SYS_close:
-        return oa_close((int)a0);
+    case SYS_openat: {
+        long rc = oa_open((const char *)a1, (int)a2, (int)a3);
+        if (rc >= 0) {
+            musl_fd_meta_set((int)rc, (int)a2,
+                             (a2 & O_CLOEXEC) != 0);
+        }
+        return rc;
+    }
+    case SYS_close: {
+        long rc = oa_close((int)a0);
+        if (rc == 0) {
+            musl_fd_meta_clear((int)a0);
+        }
+        return rc;
+    }
     case SYS_lseek:
         return oa_lseek((int)a0, (long)a1, (int)a2);
     case SYS_fstat: {
@@ -357,30 +492,89 @@ long __oa_musl_syscall(long nr, long a0, long a1, long a2, long a3,
 #endif
         return oa_unlink(path);
     }
-    case SYS_dup:
-        return oa_dup((int)a0);
+    case SYS_dup: {
+        long rc = oa_dup((int)a0);
+        if (rc >= 0) {
+            musl_fd_meta_copy((int)a0, (int)rc, 0);
+        }
+        return rc;
+    }
     case SYS_dup3: {
         int oldfd = (int)a0;
         int newfd = (int)a1;
         if (oldfd == newfd) {
             return -EINVAL;
         }
-        return oa_dup2(oldfd, newfd);
+        long rc = oa_dup2(oldfd, newfd);
+        if (rc >= 0) {
+            musl_fd_meta_copy(oldfd, (int)rc, (a2 & O_CLOEXEC) != 0);
+        }
+        return rc;
     }
     case SYS_fcntl: {
         int fd = (int)a0;
         int cmd = (int)a1;
+        long arg = a2;
+        if (!musl_fd_valid(fd)) {
+            return -EBADF;
+        }
+        musl_fd_meta_init();
         switch (cmd) {
         case F_GETFD:
+            return musl_fd_is_cloexec(fd);
         case F_SETFD:
-        case F_GETFL:
-        case F_SETFL:
+            if (fd < OA_MUSL_MAX_FD) {
+                g_musl_fd_meta[fd].used = 1;
+                g_musl_fd_meta[fd].cloexec =
+                    (arg & 1L) ? 1 : 0;
+            }
             return 0;
+        case F_GETFL:
+            if (fd < OA_MUSL_MAX_FD && g_musl_fd_meta[fd].used) {
+                return (long)g_musl_fd_meta[fd].flags;
+            }
+            return 0;
+        case F_SETFL: {
+            unsigned long status = musl_status_flags((int)arg);
+            if (fd < OA_MUSL_MAX_FD) {
+                g_musl_fd_meta[fd].used = 1;
+                unsigned long old =
+                    g_musl_fd_meta[fd].flags & 3UL;
+                g_musl_fd_meta[fd].flags = old | status;
+            }
+            return 0;
+        }
         case F_DUPFD:
+            return musl_fcntl_dup(fd, (int)arg, 0);
 #ifdef F_DUPFD_CLOEXEC
         case F_DUPFD_CLOEXEC:
+            return musl_fcntl_dup(fd, (int)arg, 1);
 #endif
-            return oa_dup(fd);
+#ifdef F_GETLK
+        case F_GETLK: {
+            struct flock *fl = (struct flock *)(unsigned long)arg;
+            if (!fl) {
+                return -EFAULT;
+            }
+            fl->l_type = F_UNLCK;
+            return 0;
+        }
+#endif
+#ifdef F_SETLK
+        case F_SETLK:
+#endif
+#ifdef F_SETLKW
+        case F_SETLKW:
+#endif
+            return 0;
+#ifdef F_GETOWN
+        case F_GETOWN:
+            return 0;
+#endif
+#ifdef F_SETOWN
+        case F_SETOWN:
+            return 0;
+#endif
         default:
             return -ENOSYS;
         }
@@ -904,6 +1098,9 @@ long __oa_musl_syscall(long nr, long a0, long a1, long a2, long a3,
         (void)a4;
         (void)a5;
         if (base == 0 || base == 9) {
+            if (base == 9 && a5 == 0) {
+                return -EINVAL;
+            }
             long timeout_ms = 0;
             int has_timeout = ts != 0;
             if (ts) {
@@ -911,8 +1108,23 @@ long __oa_musl_syscall(long nr, long a0, long a1, long a2, long a3,
                     ts->tv_nsec >= 1000000000L) {
                     return -EINVAL;
                 }
-                timeout_ms = (long)((long long)ts->tv_sec * 1000LL +
-                                    (ts->tv_nsec + 999999L) / 1000000L);
+                long long raw_ms =
+                    (long long)ts->tv_sec * 1000LL +
+                    (ts->tv_nsec + 999999L) / 1000000L;
+                long long wait_ms = raw_ms;
+                if (base == 9) {
+                    long now = oa_clock_ms();
+                    if (now < 0) {
+                        return now;
+                    }
+                    wait_ms -= (long long)now;
+                    if (wait_ms <= 0) {
+                        return -ETIMEDOUT;
+                    }
+                }
+                timeout_ms = wait_ms > 0x7fffffffLL
+                                 ? 0x7fffffffL
+                                 : (long)wait_ms;
                 if (timeout_ms == 0) {
                     timeout_ms = 1;
                 }
@@ -931,7 +1143,10 @@ long __oa_musl_syscall(long nr, long a0, long a1, long a2, long a3,
             }
             return rc;
         }
-        if (base == 1) {
+        if (base == 1 || base == 10) {
+            if (base == 10 && a5 == 0) {
+                return -EINVAL;
+            }
             return oa_futex_wake(uaddr, val);
         }
         if (base == 3 || base == 4) {
@@ -1114,6 +1329,10 @@ long __oa_musl_syscall(long nr, long a0, long a1, long a2, long a3,
         }
         out[0] = fds[0];
         out[1] = fds[1];
+        musl_fd_meta_set(fds[0], (int)a1 & O_NONBLOCK,
+                         ((int)a1 & O_CLOEXEC) != 0);
+        musl_fd_meta_set(fds[1], 1 | ((int)a1 & O_NONBLOCK),
+                         ((int)a1 & O_CLOEXEC) != 0);
         return 0;
     }
 #endif

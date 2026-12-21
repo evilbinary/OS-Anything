@@ -340,6 +340,34 @@ static int test_misc(void) {
         st.st_uid != 0 || st.st_gid != 0) {
         ok = 0;
     }
+    fd = open("/misc.txt", O_RDWR);
+    if (fd < 3) {
+        ok = 0;
+    } else {
+        int fl = fcntl(fd, F_GETFL);
+        if (fl < 0 || (fl & O_ACCMODE) != O_RDWR) {
+            ok = 0;
+        }
+        if (fcntl(fd, F_SETFD, FD_CLOEXEC) != 0 ||
+            (fcntl(fd, F_GETFD) & FD_CLOEXEC) == 0) {
+            ok = 0;
+        }
+        if (fcntl(fd, F_SETFL, fl | O_APPEND) != 0 ||
+            (fcntl(fd, F_GETFL) & O_APPEND) == 0) {
+            ok = 0;
+        }
+        int dupfd = (int)fcntl(fd, F_DUPFD, 10);
+        if (dupfd < 10 || close(dupfd) != 0) {
+            ok = 0;
+        }
+        if (close(fd) != 0) {
+            ok = 0;
+        }
+    }
+    errno = 0;
+    if (fcntl(31, F_GETFD) != -1 || errno != EBADF) {
+        ok = 0;
+    }
     if (getuid() != 0 || geteuid() != 0 || getgid() != 0 || getegid() != 0) {
         ok = 0;
     }
