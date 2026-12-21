@@ -8,16 +8,28 @@ kind: Component
 id: syscall-mono-posix
 role: service
 version: 0.1.0
-status: planned
-description: "预留：在 syscall-mono (mono.syscall.v1) 之上实现 POSIX personality（open/read/write/close/lseek/stat/mmap/wait/fork/pipe/execve 等），供 kernel-pro 的 POSIX/musl 路径使用；当前为占位组件。"
+status: experimental
+description: "monolithic POSIX personality（第一阶段）：在 mono.syscall.v1 上注册匿名 mmap/munmap/mprotect（基于 aspace.v1 的 mmap 区域按需分页）；后续扩展 open/read/close/stat/wait/fork/pipe/execve 与 pthread 所需 syscall。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [qemu, metal]
-toolchains: [aarch64-none-elf, riscv32-esp-elf, xtensa-esp32-elf]
+targets: [host, qemu, metal]
+toolchains: [native, mainstream, aarch64-none-elf, riscv32-esp-elf, xtensa-esp32-elf]
 
 provides: [mono.posix.v1]
-requires: [mono.syscall.v1, process-mt.v1, thread.v1, futex.v1]
+requires: [mono.syscall.v1, process-mt.v1, thread.v1, futex.v1, aspace.v1]
+
+tests:
+  - id: syscall-mono-posix-unit
+    source: tests/test_mono_posix.c
+    sources:
+      - src/mono_posix.c
+    include:
+      - include
+      - ../syscall-mono/include
+      - ../../kernel/aspace-arm64/include
+      - ../../common/include
+    timeout: 30
 
 architectures: [arm64, riscv32, xtensa]
 
@@ -29,4 +41,9 @@ compatibility:
 implementations:
   default:
     source: src/mono_posix.c
-    description: 预留的 POSIX personality stub（待实现）
+    include:
+      - include
+      - ../syscall-mono/include
+      - ../../kernel/aspace-arm64/include
+      - ../../common/include
+    description: 注册匿名 mmap/munmap/mprotect 的 POSIX personality

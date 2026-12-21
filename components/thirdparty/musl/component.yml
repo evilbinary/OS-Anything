@@ -9,7 +9,7 @@ id: musl
 role: runtime
 version: 1.2.5
 status: experimental
-description: "第三方 musl 1.2.5 C 库 EL0 移植（通过 libuser oa_* 适配 microkernel/kernel-posix/direct 后端）：string/ctype/stdlib/malloc/stdio（整数与字符串格式化）子集，支持 printf/snprintf/qsort/strtol/malloc 等。"
+description: "第三方 musl 1.2.5 C 库 EL0 移植（通过 libuser oa_* 适配 monolithic/baremetal/microkernel/direct 后端）：string/ctype/stdlib/malloc/stdio（整数与字符串格式化）子集，支持 printf/snprintf/qsort/strtol/malloc 等；monolithic 下大块分配走 oa_mmap/oa_munmap。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: MIT
 language: c
@@ -22,7 +22,7 @@ requires: []
 architectures: [arm64]
 
 compatibility:
-  families: [baremetal, microkernel]
+  families: [baremetal, monolithic, microkernel]
   domain: process
   isa: armv8a
 

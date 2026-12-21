@@ -26,8 +26,11 @@ class MonoSyscallContractTest(unittest.TestCase):
                    or {}).get("values") or []
         for required in (
             "OA_MONO_SYS_WRITE",
+            "OA_MONO_SYS_MMAP",
             "OA_MONO_SYS_TICKS",
             "OA_MONO_SYS_GETPID",
+            "OA_MONO_SYS_MUNMAP",
+            "OA_MONO_SYS_MPROTECT",
             "OA_MONO_SYS_EXIT",
             "OA_MONO_SYS_GETTID",
             "OA_MONO_SYS_EXIT_GROUP",
@@ -37,7 +40,7 @@ class MonoSyscallContractTest(unittest.TestCase):
             "OA_MONO_SYS_FUTEX",
         ):
             self.assertIn(required, numbers)
-        self.assertEqual(iface.get("version"), "1.0.0")
+        self.assertEqual(iface.get("version"), "1.1.0")
 
     def test_syscall_mono_component_matches_abi(self) -> None:
         doc = spec.load_component(ROOT, "syscall-mono")
@@ -86,6 +89,7 @@ class MonoSyscallContractTest(unittest.TestCase):
         text = source.read_text(encoding="utf-8")
         self.assertIn("mono_syscall_init", text)
         self.assertIn("mono_syscall_dispatch", text)
+        self.assertIn("mono_posix_init", text)
         self.assertIn("sync_entry", text)
 
     def test_process_mt_profile_includes_syscall_mono(self) -> None:
@@ -155,15 +159,76 @@ class MonoSyscallContractTest(unittest.TestCase):
         self.assertIn("monolithic", families)
         self.assertIn("arm64", usercopy.get("architectures") or [])
 
-    def test_mono_posix_placeholder_reserved(self) -> None:
+    def test_mono_posix_memory_personality(self) -> None:
         iface = spec.load_interface(ROOT, "mono.posix.v1")
-        self.assertEqual(iface.get("status"), "draft")
+        self.assertEqual(iface.get("status"), "experimental")
+        self.assertEqual(iface.get("version"), "0.2.0")
         methods = {m["name"] for m in iface.get("methods") or []}
-        self.assertIn("mono_posix_init", methods)
+        self.assertEqual(methods, {"mono_posix_init"})
         doc = spec.load_component(ROOT, "syscall-mono-posix")
-        self.assertEqual(doc.get("status"), "planned")
+        self.assertEqual(doc.get("status"), "experimental")
         self.assertIn("mono.posix.v1", doc.get("provides") or [])
-        self.assertIn("mono.syscall.v1", doc.get("requires") or [])
+        requires = set(doc.get("requires") or [])
+        self.assertIn("mono.syscall.v1", requires)
+        self.assertIn("aspace.v1", requires)
+        impl = (doc.get("implementations") or {}).get("default") or {}
+        source = (spec.component_dir(ROOT, "syscall-mono-posix") /
+                  impl["source"])
+        self.assertTrue(source.is_file())
+        text = source.read_text(encoding="utf-8")
+        for symbol in (
+            "mono_posix_init",
+            "mono_syscall_register",
+            "aspace_mmap_alloc",
+            "aspace_mmap_private",
+            "aspace_protect",
+            "aspace_unmap",
+            "OA_MONO_SYS_MMAP",
+            "OA_MONO_SYS_MUNMAP",
+            "OA_MONO_SYS_MPROTECT",
+        ):
+            self.assertIn(symbol, text)
+        result = interface_verifier.verify_interface(ROOT, "mono.posix.v1")
+        self.assertTrue(result["ok"], result.get("error"))
+        data = result["data"]
+        self.assertIn("1/1 methods", data["summary"])
+        self.assertIn("1/1 providers", data["summary"])
+
+    def test_mono_posix_profile_runs_musl(self) -> None:
+        result = compose.compose(
+            ROOT, ROOT / "profiles" / "mono-posix-qemu" / "system.yml",
+            persist=False,
+        )
+        self.assertTrue(result["ok"], result.get("error"))
+        plan = result["data"]["plan"]
+        self.assertEqual(plan["family"].split("@", 1)[0], "monolithic")
+        self.assertEqual(plan["platform"]["id"], "raspi3-qemu")
+        self.assertEqual(plan["toolchain"].split("@", 1)[0],
+                         "aarch64-none-elf")
+        instances = plan["assembly"]["instances"]
+        self.assertEqual(instances["posix"]["component"],
+                         "syscall-mono-posix@0.1.0")
+        self.assertEqual(instances["init"]["component"],
+                         "musl-test@0.1.0")
+        self.assertEqual(instances["init"]["domain"], "init")
+        self.assertEqual(instances["init"]["config"].get("embed"), True)
+        self.assertEqual(instances["user-loader"]["component"],
+                         "mono-user-loader@0.1.0")
+
+        musl = spec.load_component(ROOT, "musl")
+        families = spec.normalize_compatibility(musl)["families"]
+        self.assertIn("monolithic", families)
+        musl_test = spec.load_component(ROOT, "musl-test")
+        families = spec.normalize_compatibility(musl_test)["families"]
+        self.assertIn("monolithic", families)
+        posix_src = (spec.component_dir(ROOT, "syscall-mono-posix") /
+                     "src" / "mono_posix.c").read_text(encoding="utf-8")
+        self.assertIn("aspace_mmap_alloc", posix_src)
+        musl_port = (spec.component_dir(ROOT, "musl") /
+                     "port" / "musl_port.c").read_text(encoding="utf-8")
+        self.assertIn("oa_mmap", musl_port)
+        self.assertIn("oa_munmap", musl_port)
+        self.assertIn("oa_mprotect", musl_port)
 
 
 if __name__ == "__main__":

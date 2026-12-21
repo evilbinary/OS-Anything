@@ -6,9 +6,9 @@
 apiVersion: osa/v0
 kind: Interface
 id: mono.syscall.v1
-version: 1.0.0
+version: 1.1.0
 status: experimental
-summary: monolithic 核心 syscall 分发接口。管理 128 个槽位的 syscall handler，提供与 libuser SVC ABI 兼容的调用约定（x0 为调用号，x1..x6 为参数）；核心 handler 基于 process-mt.v1/thread.v1，后续 POSIX personality 可在其上注册额外 handler。
+summary: monolithic 核心 syscall 分发接口。管理 128 个槽位的 syscall handler，提供与 libuser SVC ABI 兼容的调用约定（x0 为调用号，x1..x6 为参数）；核心 handler 基于 process-mt.v1/thread.v1，syscall-mono-posix 可在其上注册 POSIX memory syscall（mmap/munmap/mprotect）。
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
@@ -20,8 +20,11 @@ types:
     kind: enum
     values:
       - OA_MONO_SYS_WRITE
+      - OA_MONO_SYS_MMAP
       - OA_MONO_SYS_TICKS
       - OA_MONO_SYS_GETPID
+      - OA_MONO_SYS_MUNMAP
+      - OA_MONO_SYS_MPROTECT
       - OA_MONO_SYS_EXIT
       - OA_MONO_SYS_GETTID
       - OA_MONO_SYS_EXIT_GROUP
@@ -65,6 +68,7 @@ methods:
     invariants:
       - 槽位范围 [0, 128)
       - 内置 write/ticks/getpid/exit 号段与旧 syscall-posix/libuser 兼容
+      - mmap/munmap/mprotect 使用 9/44/52 号段，由 syscall-mono-posix 注册，参数与 libuser oa_mmap/oa_munmap/oa_mprotect 兼容
       - 新增 gettid/exit_group/set_tls/get_tls 使用 61..64 号段
       - clone/futex 使用 65..66 号段；clone 参数为 (flags, entry, arg, user_stack_top, tls)
 

@@ -9,7 +9,7 @@ id: musl-test
 role: app
 version: 0.1.0
 status: experimental
-description: "musl 1.2.5 libc 端口验证程序：通过 libuser 后端运行 snprintf/printf、string、strtol、qsort、malloc/calloc/realloc 和 ctype 测试。"
+description: "musl 1.2.5 libc 端口验证程序：通过 libuser 后端运行 snprintf/printf、string、strtol、qsort、malloc/calloc/realloc、mmap/mprotect/munmap 和 ctype 测试。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -22,7 +22,7 @@ requires: []
 architectures: [arm64]
 
 compatibility:
-  families: [baremetal, microkernel]
+  families: [baremetal, monolithic, microkernel]
   domain: process
   isa: armv8a
 

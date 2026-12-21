@@ -280,15 +280,12 @@ long syscall(long n, ...) {
         n, a0, a1, a2, a3, a4, a5));
 }
 
-/* oldmalloc mmap fallbacks: backed by the same static arena, no VM syscalls.
- * brk grows upward from the bottom of the arena while large allocations
- * come downward from the top, so the two never overlap. */
-void *__mmap(void *start, size_t len, int prot, int flags, int fd,
-             off_t off) {
-    (void)prot;
-    (void)flags;
-    (void)fd;
-    (void)off;
+/* oldmalloc mmap fallbacks: try the backend's mmap syscall first so a real
+ * address-space implementation (monolithic aspace mmap region) can back large
+ * allocations; otherwise keep the static arena for single-address-space
+ * backends.  brk grows upward from the bottom of the arena while large
+ * allocations come downward from the top, so the two never overlap. */
+static void *musl_arena_mmap(void *start, size_t len) {
     if (start) {
         return start;
     }
@@ -313,9 +310,31 @@ void *__mmap(void *start, size_t len, int prot, int flags, int fd,
     return (void *)top;
 }
 
+void *__mmap(void *start, size_t len, int prot, int flags, int fd,
+             off_t off) {
+    if (!start && fd < 0 && off == 0) {
+        if (len == 0) {
+            errno = EINVAL;
+            return MAP_FAILED;
+        }
+        if (len < (size_t)(SIZE_MAX - 4095UL)) {
+            unsigned long size = ((unsigned long)len + 4095UL) & ~4095UL;
+            long va = oa_mmap(size);
+            if (va > 0) {
+                return (void *)va;
+            }
+        }
+    }
+    (void)prot;
+    (void)flags;
+    return musl_arena_mmap(start, len);
+}
+
 int __munmap(void *start, size_t len) {
-    (void)start;
-    (void)len;
+    if (!start || !len) {
+        return 0;
+    }
+    (void)oa_munmap(start, (unsigned long)len);
     return 0;
 }
 
@@ -329,9 +348,14 @@ void *__mremap(void *old_address, size_t old_size, size_t new_size,
 }
 
 int __mprotect(void *addr, size_t len, int prot) {
-    (void)addr;
-    (void)len;
-    (void)prot;
+    long rc = oa_mprotect(addr, (unsigned long)len, prot);
+    if (rc == -ENOSYS || rc == -ENOTSUP) {
+        return 0;
+    }
+    if (rc < 0) {
+        errno = (int)-rc;
+        return -1;
+    }
     return 0;
 }
 

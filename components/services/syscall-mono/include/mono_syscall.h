@@ -16,8 +16,11 @@ typedef long (*mono_syscall_fn)(long, long, long, long, long, long);
 
 /* Compatible with existing libuser/syscall-posix numbers. */
 #define OA_MONO_SYS_WRITE 1
+#define OA_MONO_SYS_MMAP 9
 #define OA_MONO_SYS_TICKS 6
 #define OA_MONO_SYS_GETPID 39
+#define OA_MONO_SYS_MUNMAP 44
+#define OA_MONO_SYS_MPROTECT 52
 #define OA_MONO_SYS_EXIT 60
 
 /* Monolithic threading/TLS extension numbers. */

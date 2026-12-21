@@ -13,6 +13,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "libuser.h"
+
 static int cmp_int(const void *a, const void *b) {
     int x = *(const int *)a;
     int y = *(const int *)b;
@@ -66,6 +68,36 @@ int main(void) {
     printf("[musl-test] malloc=%s z=%d\n", q, z[7]);
     free(z);
     free(q);
+
+    size_t big_size = 256 * 1024;
+    char *big = (char *)malloc(big_size);
+    if (big) {
+        big[0] = 7;
+        big[big_size - 1] = 9;
+        int ok = big[0] == 7 && big[big_size - 1] == 9;
+        free(big);
+        printf("[musl-test] bigmalloc %s\n", ok ? "ok" : "fail");
+    } else {
+        printf("[musl-test] bigmalloc unavailable\n");
+    }
+
+    long map = oa_mmap(8192);
+    if (map > 0) {
+        volatile unsigned char *mem = (volatile unsigned char *)map;
+        mem[0] = 0x5a;
+        mem[8191] = 0xa5;
+        unsigned char first = mem[0];
+        unsigned char last = mem[8191];
+        long pr = oa_mprotect((void *)map, 4096, OA_PROT_READ);
+        long un = oa_munmap((void *)map, 8192);
+        if (first == 0x5a && last == 0xa5 && pr == 0 && un == 0) {
+            printf("[musl-test] mmap ok\n");
+        } else {
+            printf("[musl-test] mmap fail pr=%ld un=%ld\n", pr, un);
+        }
+    } else {
+        printf("[musl-test] mmap unavailable %ld\n", map);
+    }
 
     printf("[musl-test] ctype %c %c %d %d\n",
            toupper('m'), tolower('U'),

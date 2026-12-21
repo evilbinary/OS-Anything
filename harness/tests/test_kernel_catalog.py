@@ -33,6 +33,7 @@ class KernelCatalogTest(unittest.TestCase):
             "thread-qemu",
             "process-mt-qemu",
             "mono-user-qemu",
+            "mono-posix-qemu",
         ):
             self.assertIn(name, readme)
 

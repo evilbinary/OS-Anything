@@ -31,7 +31,7 @@
 | `sched-thread` (`components/core/sched-thread`) | `sched-thread.v1` | TID 级 per-CPU 轮转策略，供 `kernel-pro` 使用 |
 | `futex` | `futex.v1` | futex 等待队列：比较后阻塞、定向唤醒、TID/PID 清理 |
 | `syscall-mono` (`components/services/syscall-mono`) | `mono.syscall.v1` | monolithic 核心 syscall 分发表：write/ticks/getpid/gettid/exit/exit_group/TLS/clone/futex；EL0 用户指针经 `usercopy.v1` 校验/拷贝 |
-| `syscall-mono-posix` (`components/services/syscall-mono-posix`) | `mono.posix.v1` | **planned 占位**：后续在 syscall-mono 上实现 POSIX personality |
+| `syscall-mono-posix` (`components/services/syscall-mono-posix`) | `mono.posix.v1` | monolithic POSIX personality：在 syscall-mono 上注册匿名 `mmap/munmap/mprotect`（基于 aspace 按需分页）；后续扩展 POSIX 文件/进程与 pthread syscall |
 
 边界约定：
 
@@ -86,9 +86,15 @@ monolithic EL0 用户程序:
   + cpu + serial + pmm + mmu + context + exception + irq + cap + timer
   (profile: mono-user-qemu, Raspberry Pi 3B/ARMv8-A；独立 TTBR0 页表、按需分页、W^X 代码页，EL0 经 SVC 调用 write/getpid/gettid/TLS/clone/futex/exit)
 
-monolithic POSIX/用户态（规划）:
-  kernel-pro + process-mt + syscall-mono + futex + usercopy + thread + sched-thread
-  + syscall-mono-posix（占位） + loader + fs/vfs ...
+monolithic EL0 POSIX/musl:
+  kernel-pro + process-mt + syscall-mono + syscall-mono-posix + futex + usercopy + thread + sched-thread
+  + aspace-arm64 + loader-elf + mono-user-loader（内核域启动粘合）+ musl + musl-test（嵌入式 EL0 ELF）
+  + cpu + serial + pmm + mmu + context + exception + irq + cap + timer
+  (profile: mono-posix-qemu, Raspberry Pi 3B/ARMv8-A；syscall-mono-posix 注册 OA_SYS_MMAP/MUNMAP/MPROTECT，musl 大块 malloc 走 oa_mmap，验证 malloc/printf/mprotect/munmap)
+
+monolithic POSIX/用户态（后续规划）:
+  kernel-pro + process-mt + syscall-mono + syscall-mono-posix + futex + usercopy + thread + sched-thread
+  + loader + fs/vfs + pthread/libuser POSIX ...
 
 microkernel:
   microkernel + process + sched + aspace + ipc + task-factory ...

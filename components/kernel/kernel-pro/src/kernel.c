@@ -35,6 +35,11 @@ __attribute__((weak)) int oa_app_start(void) {
     return 0;
 }
 
+/* Provided strongly by syscall-mono-posix when the profile selects it. */
+__attribute__((weak)) int mono_posix_init(void) {
+    return 0;
+}
+
 static void halt(const char *message) {
     serial_puts("[oa] ");
     serial_puts(message);
@@ -201,6 +206,10 @@ static int thread_runtime_init(unsigned int timer_irq) {
         return rc;
     }
     rc = mono_syscall_init();
+    if (rc != 0) {
+        return rc;
+    }
+    rc = mono_posix_init();
     if (rc != 0) {
         return rc;
     }
