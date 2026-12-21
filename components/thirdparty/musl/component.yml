@@ -9,7 +9,7 @@ id: musl
 role: runtime
 version: 1.2.5
 status: experimental
-description: "第三方 musl 1.2.5 C 库 EL0 移植（通过 libuser oa_* 适配 monolithic/baremetal/microkernel/direct 后端）：string/ctype/stdlib/malloc、完整常用 stdio（整数/字符串格式化、fopen/fread/fwrite/fgets/fseek/ftell/rewind/ungetc/scanf/sscanf）、文件与目录（open/read/write/close/lseek/stat/fstat/mkdir/unlink/rmdir/rename/getdents/chdir/getcwd/dup/dup2/opendir/readdir/closedir/pread/pwrite/ftruncate/truncate/access）、时间/进程/POSIX 内存封装、常用 pthread 子集、C11 <threads.h> 适配与匿名信号量；monolithic 下 brk 走 oa_brk 真实堆、大块分配走 oa_mmap/oa_munmap、文件系统经 syscall-mono-posix 的 VFS ramfs、pthread 使用 oa_clone/oa_futex/TLS 与定时等待。"
+description: "第三方 musl 1.2.5 C 库 EL0 移植（通过 libuser oa_* 适配 monolithic/microkernel/direct 后端）：以直接编译上游 musl 源码为主，仅保留 musl_port.c syscall 翻译与 musl_compat.c 平台 glue；提供 string/ctype/stdlib/malloc、stdio（整数/字符串/浮点格式化与解析、fopen/fread/fwrite/gets/fseek/...）、文件与目录、时间、进程、信号、poll/select/epoll、wchar/UTF-8 locale、pthread/C11 threads/信号量与 POSIX 匿名信号量；monolithic 下 brk 走 oa_brk 真实堆、大块分配走 oa_mmap/oa_munmap、文件系统经 syscall-mono-posix 的 VFS ramfs、pthread 走上游 musl 线程实现与 libuser oa_clone/oa_futex/TLS。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: MIT
 language: c
@@ -34,22 +34,13 @@ third_party:
       sha256: 83ff394502d1c334b040ea9bc66ec48bba453585e25b05f4bde3741d8245d883
   strip: 1
   patches:
-    - port/patches/0001-disable-float-printf.patch
+    - port/patches/0001-double-float-io.patch
 
 implementations:
   default:
     source: port/musl_port.c
     sources: &musl_sources
-      - port/stdio_port.c
-      - port/scanf_port.c
-      - port/wchar_port.c
-      - port/poll_port.c
-      - port/signal_port.c
       - port/musl_compat.c
-      - port/pthread_port.c
-      - port/time_port.c
-      - port/libc_port.c
-      - port/threads_port.c
       - $third_party/src/string/bcmp.c
       - $third_party/src/string/bcopy.c
       - $third_party/src/string/bzero.c
@@ -128,8 +119,15 @@ implementations:
       - $third_party/src/stdio/snprintf.c
       - $third_party/src/stdio/vsprintf.c
       - $third_party/src/stdio/vsnprintf.c
+      - $third_party/src/stdio/vfprintf.c
+      - $third_party/src/stdio/vfscanf.c
+      - $third_party/src/stdio/vsscanf.c
+      - $third_party/src/stdio/sscanf.c
+      - $third_party/src/stdio/fscanf.c
+      - $third_party/src/stdio/scanf.c
+      - $third_party/src/stdio/vscanf.c
+      - $third_party/src/internal/floatscan.c
       - $third_party/src/stdio/vprintf.c
-      - port/vfprintf_port.c
       - $third_party/src/stdio/fwrite.c
       - $third_party/src/stdio/fputs.c
       - $third_party/src/stdio/fputc.c
@@ -141,6 +139,12 @@ implementations:
       - $third_party/src/stdio/__toread.c
       - $third_party/src/stdio/__uflow.c
       - $third_party/src/stdio/__stdio_exit.c
+      - $third_party/src/stdio/__stdio_read.c
+      - $third_party/src/stdio/__stdio_write.c
+      - $third_party/src/stdio/__stdio_seek.c
+      - $third_party/src/stdio/__stdio_close.c
+      - $third_party/src/stdio/__stdout_write.c
+      - $third_party/src/stdio/__lockfile.c
       - $third_party/src/stdio/ofl.c
       - $third_party/src/stdio/ofl_add.c
       - $third_party/src/stdio/stdout.c
@@ -200,6 +204,221 @@ implementations:
       - $third_party/src/unistd/readlink.c
       - $third_party/src/unistd/readlinkat.c
       - $third_party/src/stdio/rename.c
+      - $third_party/src/select/poll.c
+      - $third_party/src/select/ppoll.c
+      - $third_party/src/select/select.c
+      - $third_party/src/select/pselect.c
+      - $third_party/src/linux/epoll.c
+      - $third_party/src/signal/block.c
+      - $third_party/src/signal/sigaction.c
+      - $third_party/src/signal/signal.c
+      - $third_party/src/signal/raise.c
+      - $third_party/src/signal/kill.c
+      - $third_party/src/signal/sigprocmask.c
+      - $third_party/src/signal/sigpending.c
+      - $third_party/src/signal/sigsuspend.c
+      - $third_party/src/signal/sigemptyset.c
+      - $third_party/src/signal/sigfillset.c
+      - $third_party/src/signal/sigaddset.c
+      - $third_party/src/signal/sigdelset.c
+      - $third_party/src/signal/sigismember.c
+      - $third_party/src/signal/sigisemptyset.c
+      - $third_party/src/signal/sigandset.c
+      - $third_party/src/signal/sigorset.c
+      - $third_party/src/signal/sigaltstack.c
+      - $third_party/src/signal/siginterrupt.c
+      - $third_party/src/signal/sighold.c
+      - $third_party/src/signal/sigrelse.c
+      - $third_party/src/signal/sigset.c
+      - $third_party/src/signal/sigignore.c
+      - $third_party/src/signal/sigpause.c
+      - $third_party/src/signal/sigqueue.c
+      - $third_party/src/thread/pthread_sigmask.c
+      - $third_party/src/exit/abort_lock.c
+      - $third_party/src/time/clock_gettime.c
+      - $third_party/src/time/clock_getres.c
+      - $third_party/src/time/clock_nanosleep.c
+      - $third_party/src/time/nanosleep.c
+      - $third_party/src/time/time.c
+      - $third_party/src/time/gettimeofday.c
+      - $third_party/src/unistd/sleep.c
+      - $third_party/src/unistd/usleep.c
+      - $third_party/src/sched/sched_yield.c
+      - $third_party/src/mman/mmap.c
+      - $third_party/src/mman/munmap.c
+      - $third_party/src/mman/mprotect.c
+      - $third_party/src/mman/msync.c
+      - $third_party/src/env/__environ.c
+      - $third_party/src/env/getenv.c
+      - $third_party/src/env/setenv.c
+      - $third_party/src/env/unsetenv.c
+      - $third_party/src/env/putenv.c
+      - $third_party/src/env/clearenv.c
+      - $third_party/src/exit/exit.c
+      - $third_party/src/exit/atexit.c
+      - $third_party/src/exit/_Exit.c
+      - $third_party/src/exit/abort.c
+      - $third_party/src/unistd/getpid.c
+      - $third_party/src/unistd/getppid.c
+      - $third_party/src/unistd/getuid.c
+      - $third_party/src/unistd/geteuid.c
+      - $third_party/src/unistd/getgid.c
+      - $third_party/src/unistd/getegid.c
+      - $third_party/src/linux/gettid.c
+      - $third_party/src/unistd/isatty.c
+      - $third_party/src/unistd/pipe.c
+      - $third_party/src/unistd/pipe2.c
+      - $third_party/src/unistd/access.c
+      - $third_party/src/unistd/chown.c
+      - $third_party/src/unistd/fchown.c
+      - $third_party/src/unistd/fchownat.c
+      - $third_party/src/unistd/lchown.c
+      - $third_party/src/stat/chmod.c
+      - $third_party/src/stat/fchmod.c
+      - $third_party/src/stat/fchmodat.c
+      - $third_party/src/stat/umask.c
+      - $third_party/src/process/fork.c
+      - $third_party/src/process/_Fork.c
+      - $third_party/src/process/wait.c
+      - $third_party/src/process/waitpid.c
+      - $third_party/src/process/execve.c
+      - $third_party/src/malloc/libc_calloc.c
+      - $third_party/src/unistd/_exit.c
+      - $third_party/src/misc/uname.c
+      - $third_party/src/thread/lock_ptc.c
+      - $third_party/src/math/copysign.c
+      - $third_party/src/math/scalbn.c
+      - $third_party/src/math/fmod.c
+      - $third_party/src/math/fabs.c
+      - $third_party/src/errno/__errno_location.c
+      - $third_party/src/internal/defsysinfo.c
+      - $third_party/src/env/__init_tls.c
+      - $third_party/src/thread/__lock.c
+      - $third_party/src/thread/__wait.c
+      - $third_party/src/thread/__timedwait.c
+      - $third_party/src/thread/pthread_create.c
+      - $third_party/src/thread/pthread_join.c
+      - $third_party/src/thread/pthread_detach.c
+      - $third_party/src/thread/pthread_self.c
+      - $third_party/src/thread/pthread_equal.c
+      - $third_party/src/thread/pthread_once.c
+      - $third_party/src/thread/pthread_cleanup_push.c
+      - $third_party/src/thread/pthread_key_create.c
+      - $third_party/src/thread/pthread_getspecific.c
+      - $third_party/src/thread/pthread_setspecific.c
+      - $third_party/src/thread/pthread_setcancelstate.c
+      - $third_party/src/thread/pthread_setcanceltype.c
+      - $third_party/src/thread/pthread_testcancel.c
+      - $third_party/src/thread/pthread_attr_init.c
+      - $third_party/src/thread/pthread_attr_destroy.c
+      - $third_party/src/thread/pthread_attr_get.c
+      - $third_party/src/thread/pthread_attr_setdetachstate.c
+      - $third_party/src/thread/pthread_attr_setguardsize.c
+      - $third_party/src/thread/pthread_attr_setscope.c
+      - $third_party/src/thread/pthread_attr_setstacksize.c
+      - $third_party/src/thread/pthread_attr_setstack.c
+      - $third_party/src/thread/default_attr.c
+      - $third_party/src/thread/pthread_mutex_init.c
+      - $third_party/src/thread/pthread_mutex_destroy.c
+      - $third_party/src/thread/pthread_mutex_lock.c
+      - $third_party/src/thread/pthread_mutex_trylock.c
+      - $third_party/src/thread/pthread_mutex_unlock.c
+      - $third_party/src/thread/pthread_mutex_timedlock.c
+      - $third_party/src/thread/pthread_mutexattr_init.c
+      - $third_party/src/thread/pthread_mutexattr_destroy.c
+      - $third_party/src/thread/pthread_mutexattr_settype.c
+      - $third_party/src/thread/pthread_mutexattr_setpshared.c
+      - $third_party/src/thread/pthread_mutexattr_setrobust.c
+      - $third_party/src/thread/pthread_mutexattr_setprotocol.c
+      - $third_party/src/thread/pthread_cond_init.c
+      - $third_party/src/thread/pthread_cond_destroy.c
+      - $third_party/src/thread/pthread_cond_wait.c
+      - $third_party/src/thread/pthread_cond_timedwait.c
+      - $third_party/src/thread/pthread_cond_signal.c
+      - $third_party/src/thread/pthread_cond_broadcast.c
+      - $third_party/src/thread/pthread_condattr_init.c
+      - $third_party/src/thread/pthread_condattr_destroy.c
+      - $third_party/src/thread/pthread_condattr_setclock.c
+      - $third_party/src/thread/pthread_condattr_setpshared.c
+      - $third_party/src/thread/pthread_rwlock_init.c
+      - $third_party/src/thread/pthread_rwlock_destroy.c
+      - $third_party/src/thread/pthread_rwlock_rdlock.c
+      - $third_party/src/thread/pthread_rwlock_tryrdlock.c
+      - $third_party/src/thread/pthread_rwlock_timedrdlock.c
+      - $third_party/src/thread/pthread_rwlock_wrlock.c
+      - $third_party/src/thread/pthread_rwlock_trywrlock.c
+      - $third_party/src/thread/pthread_rwlock_timedwrlock.c
+      - $third_party/src/thread/pthread_rwlock_unlock.c
+      - $third_party/src/thread/pthread_rwlockattr_init.c
+      - $third_party/src/thread/pthread_rwlockattr_destroy.c
+      - $third_party/src/thread/pthread_rwlockattr_setpshared.c
+      - $third_party/src/thread/pthread_barrier_init.c
+      - $third_party/src/thread/pthread_barrier_destroy.c
+      - $third_party/src/thread/pthread_barrier_wait.c
+      - $third_party/src/thread/pthread_barrierattr_init.c
+      - $third_party/src/thread/pthread_barrierattr_destroy.c
+      - $third_party/src/thread/pthread_barrierattr_setpshared.c
+      - $third_party/src/thread/pthread_spin_init.c
+      - $third_party/src/thread/pthread_spin_destroy.c
+      - $third_party/src/thread/pthread_spin_lock.c
+      - $third_party/src/thread/pthread_spin_trylock.c
+      - $third_party/src/thread/pthread_spin_unlock.c
+      - $third_party/src/thread/call_once.c
+      - $third_party/src/thread/thrd_create.c
+      - $third_party/src/thread/thrd_exit.c
+      - $third_party/src/thread/thrd_join.c
+      - $third_party/src/thread/thrd_sleep.c
+      - $third_party/src/thread/thrd_yield.c
+      - $third_party/src/thread/mtx_init.c
+      - $third_party/src/thread/mtx_destroy.c
+      - $third_party/src/thread/mtx_lock.c
+      - $third_party/src/thread/mtx_timedlock.c
+      - $third_party/src/thread/mtx_trylock.c
+      - $third_party/src/thread/mtx_unlock.c
+      - $third_party/src/thread/cnd_init.c
+      - $third_party/src/thread/cnd_destroy.c
+      - $third_party/src/thread/cnd_wait.c
+      - $third_party/src/thread/cnd_timedwait.c
+      - $third_party/src/thread/cnd_signal.c
+      - $third_party/src/thread/cnd_broadcast.c
+      - $third_party/src/thread/tss_create.c
+      - $third_party/src/thread/tss_delete.c
+      - $third_party/src/thread/tss_set.c
+      - $third_party/src/thread/sem_init.c
+      - $third_party/src/thread/sem_destroy.c
+      - $third_party/src/thread/sem_getvalue.c
+      - $third_party/src/thread/sem_post.c
+      - $third_party/src/thread/sem_trywait.c
+      - $third_party/src/thread/sem_wait.c
+      - $third_party/src/thread/sem_timedwait.c
+      - $third_party/src/string/wcscmp.c
+      - $third_party/src/string/wcslen.c
+      - $third_party/src/string/wcsncmp.c
+      - $third_party/src/string/wcscpy.c
+      - $third_party/src/string/wcsncpy.c
+      - $third_party/src/string/wcschr.c
+      - $third_party/src/string/wcsrchr.c
+      - $third_party/src/string/wmemcpy.c
+      - $third_party/src/string/wmemmove.c
+      - $third_party/src/string/wmemset.c
+      - $third_party/src/string/wmemcmp.c
+      - $third_party/src/string/wmemchr.c
+      - $third_party/src/multibyte/internal.c
+      - $third_party/src/multibyte/btowc.c
+      - $third_party/src/multibyte/wctob.c
+      - $third_party/src/multibyte/mblen.c
+      - $third_party/src/multibyte/mbrtowc.c
+      - $third_party/src/multibyte/mbtowc.c
+      - $third_party/src/multibyte/mbsinit.c
+      - $third_party/src/multibyte/wcrtomb.c
+      - $third_party/src/multibyte/wctomb.c
+      - $third_party/src/locale/c_locale.c
+      - $third_party/src/locale/localeconv.c
+      - $third_party/src/locale/setlocale.c
+      - $third_party/src/locale/locale_map.c
+      - $third_party/src/locale/__lctrans.c
+      - $third_party/src/locale/__mo_lookup.c
+      - $third_party/src/ctype/__ctype_get_mb_cur_max.c
       - $third_party/src/unistd/fsync.c
       - $third_party/src/stat/stat.c
       - $third_party/src/stat/fstat.c

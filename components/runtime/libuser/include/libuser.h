@@ -55,6 +55,7 @@
 #define OA_SYS_BRK 67
 #define OA_SYS_FTRUNCATE 68
 #define OA_SYS_RENAME 69
+#define OA_SYS_WAIT_PID 74
 #define OA_SYS_SYMLINK 70
 #define OA_SYS_LINK 71
 #define OA_SYS_READLINK 72
@@ -182,14 +183,23 @@ long oa_epoll_ctl(int epfd, int op, int fd, const oa_epoll_event_t *event);
 long oa_epoll_wait(int epfd, oa_epoll_event_t *events, int maxevents,
                    long timeout_ms);
 long oa_fork(void);
+long oa_execve(const char *path, char *const argv[],
+               char *const envp[]);
 long oa_mmap(unsigned long len);
 long oa_mmap_file(int fd, unsigned long len, unsigned long off, int prot);
 long oa_mmap_shared(int fd, unsigned long len, unsigned long off, int prot);
+long oa_mmap_ex(void *addr, unsigned long len, int prot, int flags,
+                int fd, long off);
+long oa_munmap_ex(void *addr, unsigned long len);
+long oa_mprotect_ex(void *addr, unsigned long len, int prot);
+long oa_msync_ex(void *addr, unsigned long len, int flags);
 long oa_munmap(void *addr, unsigned long len);
 long oa_kill(long pid, long sig);
 long oa_dup(int fd);
 long oa_dup2(int oldfd, int newfd);
 long oa_wait_nohang(long pid);
+long oa_waitpid(long pid, int *status, int nohang);
+long oa_wait_raw(long pid, int *raw, int nohang);
 long oa_signal(int sig, oa_sighandler_t handler);
 long oa_sigaction(int sig, const oa_sigaction_t *act, oa_sigaction_t *old);
 long oa_sigprocmask(int how, unsigned int mask);

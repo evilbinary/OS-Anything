@@ -9,7 +9,7 @@ id: musl-posix-test
 role: app
 version: 0.1.0
 status: experimental
-description: "musl POSIX 功能验证程序：完整 stdio（fopen/fread/fwrite/fgets/fseek/ftell/rewind/ungetc/scanf）、fd 文件操作（open/read/write/lseek/stat/fstat/dup/dup2）、目录（mkdir/getdents/chdir/getcwd/rmdir/unlink）、内存（malloc/mmap/brk）与时间/进程基础。"
+description: "musl POSIX + pthread 功能验证程序：完整 stdio（fopen/fread/fwrite/fgets/fseek/ftell/rewind/ungetc/scanf/浮点）、fd 文件操作、目录、内存（malloc/mmap/brk）、时间/进程、wchar/UTF-8、poll/select/epoll、信号、fork/wait，以及后端支持线程时运行的 pthread/C11 threads/信号量/TLS 测试。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -29,4 +29,8 @@ compatibility:
 implementations:
   default:
     source: src/main.c
-    description: AArch64 EL0 musl POSIX feature test
+    user:
+      source: src/main.c
+      sources:
+        - src/pthread_test.c
+    description: AArch64 EL0 musl POSIX + pthread feature test

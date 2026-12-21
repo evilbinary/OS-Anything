@@ -9,7 +9,7 @@ metadata:
   name: mono-musl-qemu
   version: 0.1.0
   channel: edge
-  description: "ARMv8-A（Cortex-A53）QEMU Raspberry Pi 3B monolithic EL0 musl 完整功能系统：kernel-pro + process-mt + syscall-mono + syscall-mono-posix（mmap/brk + VFS ramfs 文件/fd syscall）+ futex + ELF loader + musl，验证 stdio、文件/目录、dup、malloc/mmap、时间与进程封装。"
+  description: "ARMv8-A（Cortex-A53）QEMU Raspberry Pi 3B monolithic EL0 musl 完整功能系统：kernel-pro + process-mt + syscall-mono + syscall-mono-posix（mmap/brk + VFS ramfs 文件/fd syscall）+ futex + ELF loader + musl，验证 stdio、文件/目录、dup、malloc/mmap、时间/进程封装、poll/signal/fork 与 pthread/C11 threads/信号量/TLS。"
   author: "evilbinary <rootntsd@gmail.com>"
   license: Apache-2.0
 
@@ -49,7 +49,28 @@ verify:
     - "[musl-posix-test] links ok"
     - "[musl-posix-test] poll ok"
     - "[musl-posix-test] float ok"
+    - "[musl-posix-test] fork ok"
     - "[musl-posix-test] signals ok"
+    - "[musl-pthread-test] start"
+    - "[musl-pthread-test] create/join ok"
+    - "[musl-pthread-test] reclaim ok"
+    - "[musl-pthread-test] heap ok"
+    - "[musl-pthread-test] detach ok"
+    - "[musl-pthread-test] mutex ok"
+    - "[musl-pthread-test] cond ok"
+    - "[musl-pthread-test] time ok"
+    - "[musl-pthread-test] timedwait ok"
+    - "[musl-pthread-test] timedwait-signal ok"
+    - "[musl-pthread-test] timedlock ok"
+    - "[musl-pthread-test] rwlock ok"
+    - "[musl-pthread-test] barrier ok"
+    - "[musl-pthread-test] spin ok"
+    - "[musl-pthread-test] once ok"
+    - "[musl-pthread-test] tls ok"
+    - "[musl-pthread-test] posix ok"
+    - "[musl-pthread-test] c11 ok"
+    - "[musl-pthread-test] sem ok"
+    - "[musl-pthread-test] done"
     - "[musl-posix-test] done"
     - "[musl-posix-test] atexit ok"
     - "[oa] thread sched done"

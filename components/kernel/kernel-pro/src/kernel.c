@@ -114,6 +114,11 @@ static void *thread_enter_idle(void) {
             thread_finish();
         }
     }
+    void *idle_frame = context_frame(g_idle_context);
+    if (!idle_frame) {
+        thread_finish();
+    }
+    context_frame_init_kernel(idle_frame, thread_idle_entry, 0);
     (void)thread_set_current(0);
     void *frame = context_activate(g_idle_context);
     if (!frame) {
@@ -141,6 +146,13 @@ static void *thread_reschedule(void *frame) {
         }
     }
     if (current > 0 && thread_is_runnable(current)) {
+        return frame;
+    }
+    if (current <= 0 && context_current() == g_idle_context) {
+        if (thread_any_blocked()) {
+            return frame;
+        }
+        thread_finish();
         return frame;
     }
     if (thread_any_blocked()) {

@@ -2,17 +2,33 @@
  * OS-Anything
  * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
  * SPDX-License-Identifier: Apache-2.0
- * Date: 2026-12-18
+ * Date: 2026-12-21
  *
- * Weak memory/string primitives for libuser backends that do not provide
- * them.  The microkernel IPC backend supplies strong memcpy/memset/strcmp
- * symbols, which take precedence at link time.
+ * Platform compatibility glue that is not syscall dispatch: minimal symbol
+ * shims, sysconf defaults, restore stubs and diagnostic logging for empty
+ * syscall emulation cases.
  */
 
+#include <errno.h>
+#include <fcntl.h>
 #include <stddef.h>
+#include <stdint.h>
+#include <stdarg.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <unistd.h>
 
-__attribute__((weak))
-void *memcpy(void *dst, const void *src, size_t n) {
+#include "libuser.h"
+#include "libc.h"
+#include "pthread_impl.h"
+
+__attribute__((visibility("hidden"))) void __restore(void) {
+}
+
+__attribute__((visibility("hidden"))) void __restore_rt(void) {
+}
+
+__attribute__((__weak__)) void *memcpy(void *dst, const void *src, size_t n) {
     unsigned char *d = (unsigned char *)dst;
     const unsigned char *s = (const unsigned char *)src;
     while (n--) {
@@ -21,8 +37,7 @@ void *memcpy(void *dst, const void *src, size_t n) {
     return dst;
 }
 
-__attribute__((weak))
-void *memset(void *dst, int c, size_t n) {
+__attribute__((__weak__)) void *memset(void *dst, int c, size_t n) {
     unsigned char *d = (unsigned char *)dst;
     while (n--) {
         *d++ = (unsigned char)c;
@@ -30,11 +45,172 @@ void *memset(void *dst, int c, size_t n) {
     return dst;
 }
 
-__attribute__((weak))
-int strcmp(const char *a, const char *b) {
+__attribute__((__weak__)) int strcmp(const char *a, const char *b) {
     while (*a && *a == *b) {
         a++;
         b++;
     }
     return (unsigned char)*a - (unsigned char)*b;
 }
+
+int getpagesize(void) {
+    return 4096;
+}
+
+long sysconf(int name) {
+    switch (name) {
+#ifdef _SC_PAGESIZE
+    case _SC_PAGESIZE:
+        return 4096;
+#endif
+#ifdef _SC_CLK_TCK
+    case _SC_CLK_TCK:
+        return 1000;
+#endif
+#ifdef _SC_NPROCESSORS_ONLN
+    case _SC_NPROCESSORS_ONLN:
+#endif
+#ifdef _SC_NPROCESSORS_CONF
+    case _SC_NPROCESSORS_CONF:
+#endif
+        return 1;
+#ifdef _SC_OPEN_MAX
+    case _SC_OPEN_MAX:
+        return 16;
+#endif
+    default:
+        errno = EINVAL;
+        return -1;
+    }
+}
+
+int faccessat(int fd, const char *path, int mode, int flags) {
+    (void)mode;
+    if (flags != 0) {
+        errno = EINVAL;
+        return -1;
+    }
+    if (fd != AT_FDCWD && path && path[0] != '/') {
+        errno = ENOTSUP;
+        return -1;
+    }
+    if (!path) {
+        errno = EFAULT;
+        return -1;
+    }
+    oa_stat_t st;
+    long rc = oa_stat(path, &st);
+    if (rc < 0) {
+        errno = (int)-rc;
+        return -1;
+    }
+    return 0;
+}
+
+void __oa_musl_syscall_stub(const char *name, long nr, long a0, long a1,
+                            long a2, long a3, long a4, long a5) {
+    oa_puts("[musl] stub ");
+    oa_puts(name ? name : "?");
+    oa_puts(" nr=");
+    oa_put_num(nr);
+    oa_puts(" a0=");
+    oa_put_num(a0);
+    oa_puts(" a1=");
+    oa_put_num(a1);
+    oa_puts(" a2=");
+    oa_put_num(a2);
+    oa_puts(" a3=");
+    oa_put_num(a3);
+    oa_puts(" a4=");
+    oa_put_num(a4);
+    oa_puts(" a5=");
+    oa_put_num(a5);
+    oa_puts("\n");
+}
+
+const unsigned char *__map_file(const char *pathname, size_t *size) {
+    (void)pathname;
+    (void)size;
+    return 0;
+}
+
+
+extern int __init_tp(void *);
+extern void *__pthread_tsd_main[];
+extern volatile int __thread_list_lock;
+
+static union {
+    char c;
+    struct pthread pt;
+    void *space[16];
+} g_oa_main_tls __attribute__((aligned(16)));
+
+void __oa_musl_init(void) {
+    libc.page_size = 4096;
+    libc.can_do_threads = 0;
+    libc.threaded = 0;
+    libc.need_locks = 0;
+    libc.threads_minus_1 = 0;
+    libc.tls_cnt = 0;
+    libc.tls_head = 0;
+    libc.tls_align = 16;
+    libc.tls_size = ((sizeof(struct pthread) + 15UL) & ~15UL) + 32UL;
+    (void)__init_tp(&g_oa_main_tls.pt);
+    g_oa_main_tls.pt.tsd = (void **)__pthread_tsd_main;
+    (void)oa_set_tls((unsigned long)TP_ADJ(&g_oa_main_tls.pt));
+}
+
+int __set_thread_area(void *p) {
+    __asm__ volatile("msr tpidr_el0, %0" : : "r"(p));
+    return 0;
+}
+
+int __clone(int (*func)(void *), void *stack, int flags, void *arg, ...) {
+    (void)flags;
+    va_list ap;
+    va_start(ap, arg);
+    int *ptid = va_arg(ap, int *);
+    void *tls = va_arg(ap, void *);
+    int *ctid = va_arg(ap, int *);
+    (void)ctid;
+    va_end(ap);
+    long tid = oa_clone(OA_CLONE_DETACHED, (void (*)(void *))func, arg,
+                        stack, (unsigned long)tls);
+    if (tid <= 0) {
+        return tid < 0 ? (int)tid : -11;
+    }
+    if (ptid) {
+        *ptid = (int)tid;
+    }
+    return (int)tid;
+}
+
+unsigned char __oa_unmapself_stack[1024] __attribute__((aligned(16)));
+
+void __unmapself_finish(void *base, unsigned long size)
+    __attribute__((noreturn, visibility("hidden")));
+void __oa_musl_clear_child_tid(void) {
+    __thread_list_lock = 0;
+}
+
+void __unmapself_finish(void *base, unsigned long size) {
+    (void)oa_munmap(base, size);
+    __oa_musl_clear_child_tid();
+    for (;;) {
+        (void)oa_exit(0);
+    }
+}
+
+__asm__(
+    ".text\n"
+    ".global __unmapself\n"
+    ".hidden __unmapself\n"
+    ".type __unmapself,%function\n"
+    "__unmapself:\n"
+    "    adrp x2, __oa_unmapself_stack\n"
+    "    add x2, x2, :lo12:__oa_unmapself_stack\n"
+    "    add x2, x2, #1024\n"
+    "    and x2, x2, #-16\n"
+    "    mov sp, x2\n"
+    "    b __unmapself_finish\n"
+);

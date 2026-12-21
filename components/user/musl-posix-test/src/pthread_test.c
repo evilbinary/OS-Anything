@@ -4,7 +4,8 @@
  * SPDX-License-Identifier: Apache-2.0
  * Date: 2026-12-21
  *
- * Minimal musl pthread smoke test for the monolithic EL0 port.
+ * musl pthread/C11 threads/POSIX semaphore tests, run from musl-posix-test
+ * when the underlying libuser backend provides thread support.
  */
 
 #define _GNU_SOURCE
@@ -152,7 +153,18 @@ static void *tls_worker(void *arg) {
     return (void *)0;
 }
 
-int main(void) {
+static void *probe_worker(void *arg) {
+    return arg;
+}
+
+void musl_run_pthread_tests(void) {
+    pthread_t probe;
+    void *probe_res = 0;
+    if (pthread_create(&probe, NULL, probe_worker, (void *)(uintptr_t)1) != 0) {
+        printf("[musl-pthread-test] skipped (no thread support)\n");
+        return;
+    }
+    (void)pthread_join(probe, &probe_res);
     printf("[musl-pthread-test] start\n");
 
     pthread_t th;
@@ -426,5 +438,4 @@ int main(void) {
     printf("[musl-pthread-test] sem %s\n", sem_ok ? "ok" : "fail");
 
     printf("[musl-pthread-test] done\n");
-    return 0;
 }

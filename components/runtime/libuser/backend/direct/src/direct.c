@@ -178,6 +178,13 @@ long oa_fork(void) {
     return OA_DIRECT_ENOSYS;
 }
 
+long oa_execve(const char *path, char *const argv[], char *const envp[]) {
+    (void)path;
+    (void)argv;
+    (void)envp;
+    return OA_DIRECT_ENOSYS;
+}
+
 long oa_mmap(unsigned long len) {
     (void)len;
     return OA_DIRECT_ENOSYS;
@@ -227,6 +234,13 @@ long oa_dup2(int oldfd, int newfd) {
 
 long oa_wait_nohang(long pid) {
     (void)pid;
+    return OA_DIRECT_ENOSYS;
+}
+
+long oa_wait_raw(long pid, int *raw, int nohang) {
+    (void)pid;
+    (void)raw;
+    (void)nohang;
     return OA_DIRECT_ENOSYS;
 }
 

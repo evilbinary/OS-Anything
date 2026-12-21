@@ -34,7 +34,6 @@ class KernelCatalogTest(unittest.TestCase):
             "process-mt-qemu",
             "mono-user-qemu",
             "mono-posix-qemu",
-            "mono-pthread-qemu",
             "mono-musl-qemu",
             "microkernel-musl-qemu",
         ):

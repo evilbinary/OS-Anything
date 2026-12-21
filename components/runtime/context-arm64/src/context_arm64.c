@@ -387,6 +387,7 @@ void *context_activate(oa_context_t next) {
     unsigned int slot = current_slot();
     oa_context_t prev = g_current[slot];
     if (prev && prev != next && prev->kind == CTX_KIND_TRAP) {
+        prev->tls = cpu_get_tls();
         prev->state = CTX_READY;
     }
     next->state = CTX_RUNNING;
@@ -400,6 +401,7 @@ void context_deactivate(void) {
     oa_context_t prev = g_current[slot];
     if (prev && prev->kind == CTX_KIND_TRAP) {
         if (prev->state == CTX_RUNNING) {
+            prev->tls = cpu_get_tls();
             prev->state = CTX_READY;
         }
         g_current[slot] = 0;

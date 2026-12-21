@@ -214,6 +214,13 @@ long oa_fork(void) {
     return OA_IPC_ENOSYS;
 }
 
+long oa_execve(const char *path, char *const argv[], char *const envp[]) {
+    (void)path;
+    (void)argv;
+    (void)envp;
+    return OA_IPC_ENOSYS;
+}
+
 long oa_mmap(unsigned long len) {
     return mk_mmap(0, (long)len, 0, 0, -1, 0);
 }
@@ -265,6 +272,13 @@ long oa_dup2(int oldfd, int newfd) {
 
 long oa_wait_nohang(long pid) {
     (void)pid;
+    return OA_IPC_ENOSYS;
+}
+
+long oa_wait_raw(long pid, int *raw, int nohang) {
+    (void)pid;
+    (void)raw;
+    (void)nohang;
     return OA_IPC_ENOSYS;
 }
 

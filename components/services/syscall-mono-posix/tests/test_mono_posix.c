@@ -234,6 +234,57 @@ process_mt_pid_t process_mt_current(void) {
     return 1;
 }
 
+static int g_child_space_token;
+
+void *process_mt_aspace(process_mt_pid_t pid) {
+    return pid == 1 ? &g_space_token : 0;
+}
+
+oa_aspace_t aspace_clone(oa_aspace_t space) {
+    return space == &g_space_token ? &g_child_space_token : 0;
+}
+
+int aspace_destroy(oa_aspace_t space) {
+    (void)space;
+    return 0;
+}
+
+process_mt_pid_t process_mt_fork(process_mt_pid_t parent, void *aspace) {
+    (void)parent;
+    return aspace ? 2 : -22;
+}
+
+int process_mt_set_result(process_mt_pid_t pid, unsigned long value) {
+    (void)pid;
+    (void)value;
+    return 0;
+}
+
+int process_mt_info(process_mt_pid_t pid, process_mt_info_t *info) {
+    if (!info || pid <= 0) {
+        return -22;
+    }
+    memset(info, 0, sizeof(*info));
+    info->pid = pid;
+    return 0;
+}
+
+int process_mt_exit(process_mt_pid_t pid, int code) {
+    (void)pid;
+    (void)code;
+    return 0;
+}
+
+process_mt_pid_t process_mt_try_wait(process_mt_pid_t pid, int *code) {
+    if (pid <= 0) {
+        return -22;
+    }
+    if (code) {
+        *code = 0;
+    }
+    return pid;
+}
+
 static void test_file_handlers(void) {
     CHECK(g_handlers[OA_MONO_SYS_WRITE] != 0);
     CHECK(g_handlers[OA_MONO_SYS_OPEN] != 0);
@@ -408,6 +459,16 @@ int main(void) {
                    0, 0, 0) == -13);
     CHECK(g_protect_calls == 0);
     CHECK(g_handlers[OA_MONO_SYS_BRK] != 0);
+    CHECK(g_handlers[OA_MONO_SYS_FORK] != 0);
+    CHECK(g_handlers[OA_MONO_SYS_KILL] != 0);
+    CHECK(g_handlers[OA_MONO_SYS_WAIT_PID] != 0);
+    CHECK(dispatch(OA_MONO_SYS_FORK, 0, 0, 0, 0, 0, 0) == 2);
+    int wait_code = -1;
+    long p_wait_code = test_ptr_arg(&wait_code, sizeof(wait_code));
+    CHECK(dispatch(OA_MONO_SYS_WAIT_PID, 2, p_wait_code, 0,
+                   0, 0, 0) == 2);
+    CHECK(wait_code == 0);
+    CHECK(dispatch(OA_MONO_SYS_KILL, 0, 0, 0, 0, 0, 0) == -22);
 
     /* brk reserves one mmap-backed heap region per aspace. */
     reset_stubs();

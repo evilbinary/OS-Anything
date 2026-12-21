@@ -41,6 +41,8 @@ from ..oafs2_image import (
 from .stub import not_implemented
 
 USER_CFLAGS = [
+    "-D_POSIX_C_SOURCE=200809L",
+    "-D_XOPEN_SOURCE=700",
     "-DVIRTIO_MMIO_BASE=0x48600000UL",
     "-DOA_BLOCK_OPS_ONLY",
     "-DOA_DISPLAY_OPS_ONLY",
@@ -261,6 +263,20 @@ def _gcc_prefix(compiler: str) -> str:
     if name.endswith("gcc"):
         return name[:-3]
     return name + "-"
+
+
+def _with_response_file(command: list[str], rsp_path: Path) -> list[str]:
+    if sum(len(str(arg)) + 1 for arg in command) <= 20000:
+        return command
+    prefix = 1
+    if len(command) > 2 and command[1] == "-flavor":
+        prefix = 3
+    lines = []
+    for arg in command[prefix:]:
+        text = str(arg)
+        lines.append('"' + text.replace('"', '\\"') + '"' if " " in text else text)
+    rsp_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return [*command[:prefix], "@" + str(rsp_path)]
 
 
 def _find_arm_libgcc(env: dict) -> str | None:
@@ -1669,6 +1685,8 @@ def build(
     user_base_cflags = [
         flag for flag in cflags if flag != "-mgeneral-regs-only"
     ]
+    user_base_cflags.append("-D_POSIX_C_SOURCE=200809L")
+    user_base_cflags.append("-D_XOPEN_SOURCE=700")
     user_cflags = user_base_cflags + USER_CFLAGS
     user_gc_cflags = user_base_cflags + [
         "-ffunction-sections",
@@ -2221,8 +2239,10 @@ def build(
         if arm_libgcc:
             user_link.append(arm_libgcc)
         user_link += ["-o", str(user_elf)]
-        proc = subprocess.run(user_link, cwd=out_dir, capture_output=True, text=True, env=env)
         log.append("$ " + " ".join(user_link))
+        user_link = _with_response_file(
+            user_link, build_dir / f"user-{name}.rsp")
+        proc = subprocess.run(user_link, cwd=out_dir, capture_output=True, text=True, env=env)
         log.append((proc.stdout or "") + (proc.stderr or ""))
         if proc.returncode != 0:
             log_path.write_text("\n".join(log), encoding="utf-8")
@@ -2319,8 +2339,10 @@ def build(
         link_command = [lld, "-T", str(linker), "-o", str(elf), *[str(o) for o in objects]]
         if arm_libgcc:
             link_command.append(arm_libgcc)
-    proc = subprocess.run(link_command, cwd=out_dir, capture_output=True, text=True, env=env)
     log.append("$ " + " ".join(link_command))
+    link_command = _with_response_file(
+        link_command, build_dir / "kernel-link.rsp")
+    proc = subprocess.run(link_command, cwd=out_dir, capture_output=True, text=True, env=env)
     log.append((proc.stdout or "") + (proc.stderr or ""))
     if proc.returncode != 0:
         log_path.write_text("\n".join(log), encoding="utf-8")

@@ -91,3 +91,9 @@ unsigned long long cpu_counter_read(void) {
     __asm__ volatile("mrs %0, cntvct_el0" : "=r"(count));
     return count;
 }
+
+unsigned long cpu_get_tls(void) {
+    unsigned long tls;
+    __asm__ volatile("mrs %0, tpidr_el0" : "=r"(tls));
+    return tls;
+}

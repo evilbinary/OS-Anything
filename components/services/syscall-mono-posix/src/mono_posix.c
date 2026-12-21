@@ -792,6 +792,85 @@ static long mono_posix_rename(long oldpath, long newpath, long a2,
     return vfs_rename(pid, oldbuf, newbuf);
 }
 
+static long mono_posix_fork(long a0, long a1, long a2, long a3,
+                            long a4, long a5) {
+    (void)a0;
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = mono_posix_pid();
+    if (pid <= 0) {
+        return OA_POSIX_EINVAL;
+    }
+    oa_aspace_t old = (oa_aspace_t)process_mt_aspace(pid);
+    if (!old) {
+        return OA_POSIX_EINVAL;
+    }
+    oa_aspace_t space = aspace_clone(old);
+    if (!space) {
+        return OA_POSIX_ENOMEM;
+    }
+    process_mt_pid_t child = process_mt_fork(pid, space);
+    if (child <= 0) {
+        (void)aspace_destroy(space);
+        return child;
+    }
+    for (int fd = OA_VFS_FD_FIRST; fd < OA_VFS_MAX_FDS; fd++) {
+        (void)vfs_dup(pid, child, fd);
+    }
+    (void)vfs_copy_cwd(pid, child);
+    (void)process_mt_set_result(child, 0);
+    return (long)child;
+}
+
+static long mono_posix_kill(long pid, long sig, long a2, long a3,
+                            long a4, long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    if (pid <= 0 || sig < 0 || sig > 31) {
+        return OA_POSIX_EINVAL;
+    }
+    if (sig == 0) {
+        process_mt_info_t info;
+        return process_mt_info((process_mt_pid_t)pid, &info) == 0 ? 0
+                                                                   : -3;
+    }
+    process_mt_info_t info;
+    if (process_mt_info((process_mt_pid_t)pid, &info) != 0) {
+        return -3;
+    }
+    if (sig == 9 || sig == 15 || sig == 2 || sig == 6) {
+        (void)vfs_process_cleanup((int)pid);
+        (void)process_mt_exit((process_mt_pid_t)pid, -(int)sig);
+        return 0;
+    }
+    return 0;
+}
+
+static long mono_posix_wait_pid(long pid, long status, long nohang,
+                                long a3, long a4, long a5) {
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int code = 0;
+    process_mt_pid_t child =
+        process_mt_try_wait((process_mt_pid_t)pid, &code);
+    if (child < 0) {
+        return (long)child;
+    }
+    if (status) {
+        int rc = mono_posix_copy_out(status, &code, sizeof(code));
+        if (rc != 0) {
+            return rc;
+        }
+    }
+    return (long)child;
+}
+
 static long mono_posix_symlink(long target, long linkpath, long a2,
                                long a3, long a4, long a5) {
     (void)a2;
@@ -950,7 +1029,10 @@ int mono_posix_init(void) {
         mono_syscall_register(OA_MONO_SYS_SYMLINK, mono_posix_symlink) != 0 ||
         mono_syscall_register(OA_MONO_SYS_LINK, mono_posix_link) != 0 ||
         mono_syscall_register(OA_MONO_SYS_READLINK, mono_posix_readlink) != 0 ||
-        mono_syscall_register(OA_MONO_SYS_LSTAT, mono_posix_lstat) != 0) {
+        mono_syscall_register(OA_MONO_SYS_LSTAT, mono_posix_lstat) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_FORK, mono_posix_fork) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_KILL, mono_posix_kill) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_WAIT_PID, mono_posix_wait_pid) != 0) {
         return OA_POSIX_EINVAL;
     }
     return 0;

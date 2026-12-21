@@ -283,108 +283,7 @@ class MonoSyscallContractTest(unittest.TestCase):
         self.assertIn("oa_mprotect", musl_port)
         self.assertIn("oa_brk", musl_port)
 
-    def test_mono_pthread_profile_runs_musl_threads(self) -> None:
-        result = compose.compose(
-            ROOT, ROOT / "profiles" / "mono-pthread-qemu" / "system.yml",
-            persist=False,
-        )
-        self.assertTrue(result["ok"], result.get("error"))
-        plan = result["data"]["plan"]
-        self.assertEqual(plan["family"].split("@", 1)[0], "monolithic")
-        self.assertEqual(plan["platform"]["id"], "raspi3-qemu")
-        self.assertEqual(plan["toolchain"].split("@", 1)[0],
-                         "aarch64-none-elf")
-        instances = plan["assembly"]["instances"]
-        self.assertEqual(instances["syscall-mono"]["component"],
-                         "syscall-mono@0.1.0")
-        self.assertEqual(instances["posix"]["component"],
-                         "syscall-mono-posix@0.1.0")
-        self.assertEqual(instances["init"]["component"],
-                         "musl-pthread-test@0.1.0")
-        self.assertEqual(instances["init"]["config"].get("embed"), True)
-
-        libuser_dir = spec.component_dir(ROOT, "libuser")
-        header = (libuser_dir / "include" / "libuser.h").read_text(
-            encoding="utf-8"
-        )
-        for symbol in (
-            "OA_SYS_CLONE",
-            "OA_SYS_FUTEX",
-            "OA_SYS_SET_TLS",
-            "OA_SYS_GET_TLS",
-            "oa_clone",
-            "oa_futex_wait",
-            "oa_futex_wake",
-            "oa_set_tls",
-        ):
-            self.assertIn(symbol, header)
-        backend = (libuser_dir / "backend" / "syscall" / "src" /
-                   "syscall.c").read_text(encoding="utf-8")
-        for symbol in ("OA_SYS_CLONE", "OA_SYS_FUTEX", "OA_SYS_SET_TLS"):
-            self.assertIn(symbol, backend)
-
-        musl = spec.load_component(ROOT, "musl")
-        impl = (musl.get("implementations") or {}).get("default") or {}
-        self.assertIn("port/pthread_port.c", impl.get("sources") or [])
-        pthread_src = (spec.component_dir(ROOT, "musl") /
-                       "port" / "pthread_port.c").read_text(encoding="utf-8")
-        for symbol in (
-            "pthread_create",
-            "pthread_join",
-            "pthread_detach",
-            "pthread_mutex_lock",
-            "pthread_cond_wait",
-            "pthread_cond_timedwait",
-            "pthread_mutex_timedlock",
-            "pthread_rwlock_rdlock",
-            "pthread_barrier_wait",
-            "pthread_spin_lock",
-            "pthread_once",
-            "pthread_setspecific",
-            "oa_clone",
-            "oa_futex_wait",
-            "oa_futex_wait_timeout",
-            "oa_futex_wake",
-            "oa_set_tls",
-            "oa_musl_pthread_exit_finish",
-            "oa_munmap",
-        ):
-            self.assertIn(symbol, pthread_src)
-        self.assertIn("port/time_port.c", impl.get("sources") or [])
-        time_src = (spec.component_dir(ROOT, "musl") /
-                    "port" / "time_port.c").read_text(encoding="utf-8")
-        for symbol in ("clock_gettime", "nanosleep", "oa_sleep_ms"):
-            self.assertIn(symbol, time_src)
-        self.assertIn("port/libc_port.c", impl.get("sources") or [])
-        libc_src = (spec.component_dir(ROOT, "musl") /
-                    "port" / "libc_port.c").read_text(encoding="utf-8")
-        for symbol in ("mmap", "munmap", "mprotect", "getpid",
-                       "gettid", "exit", "atexit"):
-            self.assertIn(symbol, libc_src)
-        self.assertIn("port/threads_port.c", impl.get("sources") or [])
-        threads_src = (spec.component_dir(ROOT, "musl") /
-                       "port" / "threads_port.c").read_text(encoding="utf-8")
-        for symbol in ("thrd_create", "mtx_init", "cnd_wait",
-                       "call_once", "tss_create", "sem_init",
-                       "sem_wait", "sem_timedwait", "sem_post"):
-            self.assertIn(symbol, threads_src)
-        header = (libuser_dir / "include" / "libuser.h").read_text(
-            encoding="utf-8"
-        )
-        self.assertIn("oa_futex_wait_timeout", header)
-        self.assertIn("oa_brk", header)
-        pthread_test = spec.load_component(ROOT, "musl-pthread-test")
-        families = spec.normalize_compatibility(pthread_test)["families"]
-        self.assertIn("monolithic", families)
-        test_impl = (pthread_test.get("implementations") or {}).get("default") or {}
-        test_src = (spec.component_dir(ROOT, "musl-pthread-test") /
-                    test_impl["source"]).read_text(encoding="utf-8")
-        for symbol in ("reclaim", "heap", "detach", "pthread_mutex_lock",
-                       "pthread_cond_wait", "pthread_setspecific",
-                       "thrd_create", "sem_wait"):
-            self.assertIn(symbol, test_src)
-
-    def test_mono_musl_profile_runs_full_posix(self) -> None:
+    def test_mono_musl_profile_runs_full_posix_and_threads(self) -> None:
         result = compose.compose(
             ROOT, ROOT / "profiles" / "mono-musl-qemu" / "system.yml",
             persist=False,
@@ -406,21 +305,60 @@ class MonoSyscallContractTest(unittest.TestCase):
         self.assertEqual(instances["init"]["config"].get("embed"), True)
         self.assertEqual(instances["user-loader"]["component"],
                          "mono-user-loader@0.1.0")
+        self.assertFalse((ROOT / "profiles" / "mono-pthread-qemu").exists())
+
+        profile = (ROOT / "profiles" / "mono-musl-qemu" /
+                   "system.yml").read_text(encoding="utf-8")
+        for expected in (
+            "\"[musl-pthread-test] start\"",
+            "\"[musl-pthread-test] create/join ok\"",
+            "\"[musl-pthread-test] timedwait ok\"",
+            "\"[musl-pthread-test] tls ok\"",
+            "\"[musl-pthread-test] c11 ok\"",
+            "\"[musl-pthread-test] sem ok\"",
+            "\"[musl-pthread-test] done\"",
+        ):
+            self.assertIn(expected, profile)
 
         musl = spec.load_component(ROOT, "musl")
         impl = (musl.get("implementations") or {}).get("default") or {}
         self.assertEqual(impl.get("source"), "port/musl_port.c")
         sources = impl.get("sources") or []
         for expected in (
-            "port/scanf_port.c",
-            "port/stdio_port.c",
+            "port/musl_compat.c",
             "$third_party/src/stdio/fopen.c",
-            "$third_party/src/unistd/getcwd.c",
-            "$third_party/src/dirent/readdir.c",
-            "$third_party/src/stat/fstat.c",
-            "$third_party/src/fcntl/fcntl.c",
+            "$third_party/src/stdio/vfprintf.c",
+            "$third_party/src/stdio/vfscanf.c",
+            "$third_party/src/stdio/sscanf.c",
+            "$third_party/src/select/poll.c",
+            "$third_party/src/linux/epoll.c",
+            "$third_party/src/signal/sigaction.c",
+            "$third_party/src/time/nanosleep.c",
+            "$third_party/src/mman/mmap.c",
+            "$third_party/src/process/fork.c",
+            "$third_party/src/thread/pthread_create.c",
+            "$third_party/src/thread/pthread_cond_timedwait.c",
+            "$third_party/src/thread/pthread_mutex_timedlock.c",
+            "$third_party/src/thread/sem_wait.c",
+            "$third_party/src/locale/setlocale.c",
         ):
             self.assertIn(expected, sources)
+        for removed in (
+            "port/pthread_port.c",
+            "port/threads_port.c",
+            "port/time_port.c",
+            "port/poll_port.c",
+            "port/signal_port.c",
+            "port/stdio_port.c",
+            "port/scanf_port.c",
+            "port/vfprintf_port.c",
+            "port/wchar_port.c",
+            "port/libc_port.c",
+        ):
+            self.assertNotIn(removed, sources)
+        self.assertIn("port/patches/0001-double-float-io.patch",
+                      (musl.get("third_party") or {}).get("patches") or [])
+
         musl_port = (spec.component_dir(ROOT, "musl") /
                      "port" / "musl_port.c").read_text(encoding="utf-8")
         for symbol in (
@@ -430,30 +368,45 @@ class MonoSyscallContractTest(unittest.TestCase):
             "SYS_fcntl",
             "SYS_readv",
             "SYS_writev",
+            "SYS_futex",
+            "SYS_clone",
+            "SYS_set_tid_address",
+            "SYS_mmap",
             "oa_getdents",
             "oa_rmdir",
+            "oa_futex_wait",
+            "oa_futex_wait_timeout",
         ):
             self.assertIn(symbol, musl_port)
-        scanf_src = (spec.component_dir(ROOT, "musl") /
-                     "port" / "scanf_port.c").read_text(encoding="utf-8")
-        for symbol in ("vsscanf", "vfscanf", "sscanf", "fscanf", "scanf"):
-            self.assertIn(symbol, scanf_src)
-        libc_src = (spec.component_dir(ROOT, "musl") /
-                    "port" / "libc_port.c").read_text(encoding="utf-8")
-        for symbol in ("__stdio_exit", "atexit", "getenv", "setenv",
-                       "unsetenv", "putenv", "clearenv"):
-            self.assertIn(symbol, libc_src)
+        compat = (spec.component_dir(ROOT, "musl") /
+                  "port" / "musl_compat.c").read_text(encoding="utf-8")
+        for symbol in (
+            "__oa_musl_syscall_stub",
+            "__oa_musl_init",
+            "__clone",
+            "__unmapself",
+            "oa_set_tls",
+            "oa_clone",
+            "__thread_list_lock",
+        ):
+            self.assertIn(symbol, compat)
 
         libuser_dir = spec.component_dir(ROOT, "libuser")
         header = (libuser_dir / "include" / "libuser.h").read_text(
             encoding="utf-8"
         )
-        for symbol in ("oa_rmdir", "oa_getdents", "oa_sleep_ms"):
+        for symbol in (
+            "oa_rmdir", "oa_getdents", "oa_sleep_ms",
+            "OA_SYS_CLONE", "OA_SYS_FUTEX", "OA_SYS_SET_TLS",
+            "OA_SYS_GET_TLS", "oa_clone", "oa_futex_wait",
+            "oa_futex_wait_timeout", "oa_futex_wake", "oa_set_tls",
+        ):
             self.assertIn(symbol, header)
         syscall_backend = (libuser_dir / "backend" / "syscall" / "src" /
                            "syscall.c").read_text(encoding="utf-8")
         for symbol in ("OA_SYS_RMDIR", "OA_SYS_GETDENTS", "oa_sleep_ms",
-                       "oa_futex_wait_timeout"):
+                       "oa_futex_wait_timeout", "OA_SYS_CLONE",
+                       "OA_SYS_FUTEX", "OA_SYS_SET_TLS"):
             self.assertIn(symbol, syscall_backend)
 
         test = spec.load_component(ROOT, "musl-posix-test")
@@ -461,20 +414,34 @@ class MonoSyscallContractTest(unittest.TestCase):
         self.assertIn("monolithic", families)
         self.assertIn("microkernel", families)
         test_impl = (test.get("implementations") or {}).get("default") or {}
-        test_src = (spec.component_dir(ROOT, "musl-posix-test") /
-                    test_impl["source"]).read_text(encoding="utf-8")
+        test_user = test_impl.get("user") or {}
+        self.assertEqual(test_user.get("source"), "src/main.c")
+        self.assertIn("src/pthread_test.c",
+                      test_user.get("sources") or [])
+        test_dir = spec.component_dir(ROOT, "musl-posix-test")
+        test_src = (test_dir / test_user["source"]).read_text(encoding="utf-8")
         for symbol in ("fopen", "fread", "fgets", "sscanf", "opendir",
                        "readdir", "fstat", "dup2", "mmap", "nanosleep",
                        "atexit", "ftruncate", "truncate", "rename",
                        "pread", "pwrite", "access", "setenv", "pipe2",
-                       "clearenv", "uname", "sysconf"):
+                       "clearenv", "uname", "sysconf",
+                       "musl_run_pthread_tests"):
             self.assertIn(symbol, test_src)
+        pthread_src = (test_dir / "src" / "pthread_test.c").read_text(
+            encoding="utf-8"
+        )
+        for symbol in ("reclaim", "heap", "detach", "pthread_mutex_lock",
+                       "pthread_cond_wait", "pthread_cond_timedwait",
+                       "pthread_mutex_timedlock", "pthread_rwlock_rdlock",
+                       "pthread_barrier_wait", "pthread_spin_lock",
+                       "pthread_once", "pthread_setspecific",
+                       "thrd_create", "sem_wait"):
+            self.assertIn(symbol, pthread_src)
         lib_sources = (spec.load_component(ROOT, "libuser")
                        .get("implementations") or {})
         for impl_name in ("default", "syscall", "ipc", "direct"):
             impl_doc = lib_sources.get(impl_name) or {}
             self.assertIn("src/pipe.c", impl_doc.get("sources") or [])
-
 
 if __name__ == "__main__":
     unittest.main()

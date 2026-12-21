@@ -92,19 +92,15 @@ monolithic EL0 POSIX/musl:
   + cpu + serial + pmm + mmu + context + exception + irq + cap + timer
   (profile: mono-posix-qemu, Raspberry Pi 3B/ARMv8-A；syscall-mono-posix 注册 OA_SYS_MMAP/MUNMAP/MPROTECT，musl 大块 malloc 走 oa_mmap，验证 malloc/printf/mprotect/munmap)
 
-monolithic EL0 musl pthread:
-  kernel-pro + process-mt + syscall-mono + syscall-mono-posix + futex + usercopy + thread + sched-thread
-  + aspace-arm64 + loader-elf + mono-user-loader + musl（pthread_port.c）+ musl-pthread-test
-  + cpu + serial + pmm + mmu + context + exception + irq + cap + timer
-  (profile: mono-pthread-qemu, Raspberry Pi 3B/ARMv8-A；libuser oa_clone/oa_futex/oa_set_tls 接入 musl pthread，静态退出栈支持回收线程用户栈，定时 futex 支持 clock_gettime/nanosleep/cond_timedwait/mutex_timedlock，验证 create/join/reclaim/detach/mutex/cond/timedwait/rwlock/barrier/spin/once/time/posix/TLS/errno 隔离)
-
 monolithic EL0 musl 完整 POSIX:
   kernel-pro + process-mt + syscall-mono + syscall-mono-posix + futex + usercopy + thread + sched-thread
-  + aspace-arm64 + loader-elf + mono-user-loader + musl + musl-posix-test（嵌入式 EL0 ELF）
+  + aspace-arm64 + loader-elf + mono-user-loader + musl（上游源码 + musl_port.c/musl_compat.c）+ musl-posix-test（嵌入式 EL0 ELF，含 pthread 测试）
   + cpu + serial + pmm + mmu + context + exception + irq + cap + timer
   (profile: mono-musl-qemu, Raspberry Pi 3B/ARMv8-A；syscall-mono-posix 复用共享 VFS ramfs 核心并注册
    open/read/write/close/lseek/stat/fstat/ftruncate/mkdir/unlink/rmdir/getdents/chdir/getcwd/dup/dup2/rename，
-   配合 mmap/brk 提供 musl stdio/文件/目录/时间/内存封装完整闭环，验证 scanf/stdio/fd/dup/extra/dir/memory/time/process/atexit)
+   配合 mmap/brk 提供 musl stdio/文件/目录/时间/内存/信号/poll/file-mmap 与 pthread/C11 threads/信号量/TLS 完整闭环；
+   验证 POSIX 全套与 pthread create/join/reclaim/detach/mutex/cond/timedwait/timedlock/rwlock/barrier/spin/once/TLS/errno 隔离，
+   由 libuser oa_clone/oa_futex/oa_set_tls 接入上游 musl 线程实现)
 
 monolithic POSIX/用户态（后续规划）:
   kernel-pro + process-mt + syscall-mono + syscall-mono-posix + futex + usercopy + thread + sched-thread

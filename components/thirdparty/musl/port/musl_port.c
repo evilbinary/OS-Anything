@@ -23,8 +23,16 @@
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <sys/ioctl.h>
+#include <sys/utsname.h>
+#include <sys/epoll.h>
 #include <sys/mman.h>
+#include <sys/select.h>
 #include <sys/stat.h>
+#include <sys/time.h>
+#include <time.h>
 #include <sys/syscall.h>
 #include <sys/uio.h>
 #include <unistd.h>
@@ -38,65 +46,6 @@ struct __libc __libc = {
     .page_size = 4096,
     .need_locks = 0,
 };
-
-static int g_errno;
-int *__oa_musl_errno_slot(void);
-
-int *__errno_location(void) {
-    int *slot = __oa_musl_errno_slot();
-    return slot ? slot : &g_errno;
-}
-
-int *___errno_location(void) {
-    return __errno_location();
-}
-
-void __lock(volatile int *lock) {
-    if (!lock) {
-        return;
-    }
-    while (__atomic_exchange_n(lock, 1, __ATOMIC_ACQUIRE) != 0) {
-        while (__atomic_load_n(lock, __ATOMIC_RELAXED) != 0) {
-        }
-    }
-}
-
-void __unlock(volatile int *lock) {
-    if (lock) {
-        __atomic_store_n(lock, 0, __ATOMIC_RELEASE);
-    }
-}
-
-int wctomb(char *s, wchar_t wc) {
-    if (!s) {
-        return 0;
-    }
-    unsigned long c = (unsigned long)wc;
-    if (c < 0x80UL) {
-        s[0] = (char)c;
-        return 1;
-    }
-    if (c < 0x800UL) {
-        s[0] = (char)(0xC0UL | (c >> 6));
-        s[1] = (char)(0x80UL | (c & 0x3FUL));
-        return 2;
-    }
-    if (c < 0x10000UL) {
-        s[0] = (char)(0xE0UL | (c >> 12));
-        s[1] = (char)(0x80UL | ((c >> 6) & 0x3FUL));
-        s[2] = (char)(0x80UL | (c & 0x3FUL));
-        return 3;
-    }
-    if (c < 0x110000UL) {
-        s[0] = (char)(0xF0UL | (c >> 18));
-        s[1] = (char)(0x80UL | ((c >> 12) & 0x3FUL));
-        s[2] = (char)(0x80UL | ((c >> 6) & 0x3FUL));
-        s[3] = (char)(0x80UL | (c & 0x3FUL));
-        return 4;
-    }
-    errno = EILSEQ;
-    return -1;
-}
 
 char *strerror(int e) {
     switch (e) {
@@ -201,6 +150,12 @@ static long stat_from_oa(struct stat *st, const oa_stat_t *oa) {
     st->st_blksize = 4096;
     return 0;
 }
+
+static void *musl_arena_mmap(void *start, size_t len);
+
+void __oa_musl_syscall_stub(const char *name, long nr, long a0, long a1,
+                           long a2, long a3, long a4, long a5);
+void __oa_musl_clear_child_tid(void);
 
 long __oa_musl_syscall(long nr, long a0, long a1, long a2, long a3,
                        long a4, long a5) {
@@ -551,8 +506,595 @@ long __oa_musl_syscall(long nr, long a0, long a1, long a2, long a3,
         (void)oa_lseek(fd, saved, SEEK_SET);
         return rc;
     }
-    case SYS_ioctl:
+    case SYS_clock_gettime: {
+        struct timespec *ts = (struct timespec *)(unsigned long)a1;
+        if (!ts) {
+            return -EFAULT;
+        }
+        long ms = oa_clock_ms();
+        if (ms < 0) {
+            return ms;
+        }
+        ts->tv_sec = (long)(ms / 1000);
+        ts->tv_nsec = (long)(ms % 1000) * 1000000L;
+        return 0;
+    }
+    case SYS_clock_getres: {
+        struct timespec *ts = (struct timespec *)(unsigned long)a1;
+        if (ts) {
+            ts->tv_sec = 0;
+            ts->tv_nsec = 1000000L;
+        }
+        return 0;
+    }
+    case SYS_nanosleep: {
+        const struct timespec *req =
+            (const struct timespec *)(unsigned long)a0;
+        struct timespec *rem = (struct timespec *)(unsigned long)a1;
+        if (!req) {
+            return -EFAULT;
+        }
+        if (req->tv_sec < 0 || req->tv_nsec < 0 ||
+            req->tv_nsec >= 1000000000L) {
+            return -EINVAL;
+        }
+        long long ms = (long long)req->tv_sec * 1000LL +
+                       (req->tv_nsec + 999999L) / 1000000L;
+        if (rem) {
+            rem->tv_sec = 0;
+            rem->tv_nsec = 0;
+        }
+        if (ms > 0) {
+            long rc = oa_sleep_ms((unsigned long)ms);
+            if (rc < 0 && rc != -95 && rc != -38) {
+                return rc;
+            }
+        }
+        return 0;
+    }
+    case SYS_clock_nanosleep: {
+        int flags = (int)a1;
+        const struct timespec *req =
+            (const struct timespec *)(unsigned long)a2;
+        struct timespec *rem = (struct timespec *)(unsigned long)a3;
+        if (!req) {
+            return -EFAULT;
+        }
+        if (req->tv_sec < 0 || req->tv_nsec < 0 ||
+            req->tv_nsec >= 1000000000L) {
+            return -EINVAL;
+        }
+        long long target = (long long)req->tv_sec * 1000LL +
+                           (req->tv_nsec + 999999L) / 1000000L;
+        long long ms = target;
+        if (flags & 1) {
+            long now = oa_clock_ms();
+            if (now < 0) {
+                return now;
+            }
+            ms = target - (long long)now;
+        }
+        if (rem) {
+            rem->tv_sec = 0;
+            rem->tv_nsec = 0;
+        }
+        if (ms > 0) {
+            long rc = oa_sleep_ms((unsigned long)ms);
+            if (rc < 0 && rc != -95 && rc != -38) {
+                return rc;
+            }
+        }
+        return 0;
+    }
+    case SYS_gettimeofday: {
+        struct timeval *tv = (struct timeval *)(unsigned long)a0;
+        if (tv) {
+            long ms = oa_clock_ms();
+            if (ms < 0) {
+                return ms;
+            }
+            tv->tv_sec = (long)(ms / 1000);
+            tv->tv_usec = (long)(ms % 1000) * 1000L;
+        }
+        return 0;
+    }
+#ifdef SYS_sched_yield
+    case SYS_sched_yield:
+        return 0;
+#endif
+#ifdef SYS_rt_sigaction
+    case SYS_rt_sigaction: {
+        struct {
+            void (*handler)(int);
+            unsigned long flags;
+            void (*restorer)(void);
+            unsigned int mask[2];
+        } *ksa = (void *)(unsigned long)a1;
+        struct {
+            void (*handler)(int);
+            unsigned long flags;
+            void (*restorer)(void);
+            unsigned int mask[2];
+        } *kso = (void *)(unsigned long)a2;
+        oa_sigaction_t act;
+        oa_sigaction_t prev;
+        if (ksa) {
+            memset(&act, 0, sizeof(act));
+            act.flags = (int)(ksa->flags &
+                              (OA_SA_SIGINFO | OA_SA_NODEFER |
+                               OA_SA_RESETHAND | OA_SA_RESTART));
+            act.mask = (unsigned long)ksa->mask[0] |
+                       ((unsigned long)ksa->mask[1] << 32);
+            if (ksa->flags & OA_SA_SIGINFO) {
+                act.sigaction_fn =
+                    (void (*)(int, oa_siginfo_t *, void *))ksa->handler;
+            } else {
+                act.handler = ksa->handler;
+            }
+        }
+        long rc = oa_sigaction((int)a0, ksa ? &act : 0,
+                               kso ? &prev : 0);
+        if (rc < 0) {
+            return rc;
+        }
+        if (kso) {
+            memset(kso, 0, sizeof(*kso));
+            if (prev.flags & OA_SA_SIGINFO) {
+                kso->handler =
+                    (void (*)(int))prev.sigaction_fn;
+            } else {
+                kso->handler = prev.handler;
+            }
+            kso->flags = (unsigned long)prev.flags;
+            kso->mask[0] = (unsigned int)prev.mask;
+            kso->mask[1] = (unsigned int)(prev.mask >> 32);
+        }
+        return 0;
+    }
+#endif
+#ifdef SYS_rt_sigprocmask
+    case SYS_rt_sigprocmask: {
+        unsigned long mask = 0;
+        unsigned long oldmask = 0;
+        if (a1) {
+            memcpy(&mask, (const void *)(unsigned long)a1, sizeof(mask));
+        }
+        long rc = oa_sigprocmask_mask((int)a0, mask,
+                                      a2 ? &oldmask : 0);
+        if (rc < 0) {
+            return rc;
+        }
+        if (a2) {
+            memcpy((void *)(unsigned long)a2, &oldmask, sizeof(oldmask));
+        }
+        return 0;
+    }
+#endif
+#ifdef SYS_rt_sigpending
+    case SYS_rt_sigpending: {
+        unsigned long pending = 0;
+        long rc = oa_sigpending_mask(&pending);
+        if (rc < 0) {
+            return rc;
+        }
+        if (a0) {
+            memcpy((void *)(unsigned long)a0, &pending, sizeof(pending));
+        }
+        return 0;
+    }
+#endif
+#ifdef SYS_rt_sigsuspend
+    case SYS_rt_sigsuspend: {
+        unsigned long mask = 0;
+        if (a0) {
+            memcpy(&mask, (const void *)(unsigned long)a0, sizeof(mask));
+        }
+        return oa_sigsuspend_mask(mask);
+    }
+#endif
+#ifdef SYS_tkill
+    case SYS_tkill:
+        return oa_raise((int)a1);
+#endif
+#ifdef SYS_tgkill
+    case SYS_tgkill:
+        if (a0 == a1) {
+            return oa_raise((int)a2);
+        }
+        return oa_kill((long)a0, (long)a2);
+#endif
+    case SYS_kill:
+        return oa_kill((long)a0, (long)a1);
+#ifdef SYS_rt_sigqueueinfo
+    case SYS_rt_sigqueueinfo:
+        return oa_kill((long)a0, (long)a1);
+#endif
+#ifdef SYS_sigaltstack
+    case SYS_sigaltstack:
+        __oa_musl_syscall_stub("sigaltstack", nr, a0, a1, a2, a3, a4, a5);
+        return 0;
+#endif
+#ifdef SYS_ppoll
+    case SYS_ppoll: {
+        struct pollfd *fds = (struct pollfd *)(unsigned long)a0;
+        unsigned long nfds = (unsigned long)a1;
+        const struct timespec *ts = (const struct timespec *)(unsigned long)a2;
+        if (!fds && nfds > 0) {
+            return -EFAULT;
+        }
+        if (nfds > 256) {
+            return -EINVAL;
+        }
+        long timeout = -1;
+        if (ts) {
+            if (ts->tv_sec < 0 || ts->tv_nsec < 0 ||
+                ts->tv_nsec >= 1000000000L) {
+                return -EINVAL;
+            }
+            long long ms = (long long)ts->tv_sec * 1000LL +
+                           (ts->tv_nsec + 999999L) / 1000000L;
+            if (ms > 0x7fffffffLL) {
+                ms = 0x7fffffffLL;
+            }
+            timeout = (long)ms;
+        }
+        oa_pollfd_t ofds[256];
+        for (unsigned long i = 0; i < nfds; i++) {
+            ofds[i].fd = fds[i].fd;
+            ofds[i].events = (unsigned int)(unsigned short)fds[i].events;
+            ofds[i].revents = 0;
+        }
+        long rc = oa_poll(ofds, nfds, timeout);
+        if (rc < 0) {
+            return rc;
+        }
+        for (unsigned long i = 0; i < nfds; i++) {
+            fds[i].revents = (short)ofds[i].revents;
+        }
+        return rc;
+    }
+#endif
+#ifdef SYS_pselect6
+    case SYS_pselect6: {
+        int nfds = (int)a0;
+        fd_set *rfds = (fd_set *)(unsigned long)a1;
+        fd_set *wfds = (fd_set *)(unsigned long)a2;
+        fd_set *efds = (fd_set *)(unsigned long)a3;
+        const struct timespec *ts = (const struct timespec *)(unsigned long)a4;
+        if (nfds < 0 || nfds > FD_SETSIZE) {
+            return -EINVAL;
+        }
+        long timeout = -1;
+        if (ts) {
+            if (ts->tv_sec < 0 || ts->tv_nsec < 0 ||
+                ts->tv_nsec >= 1000000000L) {
+                return -EINVAL;
+            }
+            long long ms = (long long)ts->tv_sec * 1000LL +
+                           (ts->tv_nsec + 999999L) / 1000000LL;
+            if (ms > 0x7fffffffLL) {
+                ms = 0x7fffffffLL;
+            }
+            timeout = (long)ms;
+        }
+        oa_pollfd_t pfds[FD_SETSIZE];
+        int map[FD_SETSIZE];
+        unsigned long count = 0;
+        for (int fd = 0; fd < nfds; fd++) {
+            unsigned int events = 0;
+            if (rfds && FD_ISSET(fd, rfds)) {
+                events |= OA_POLLIN;
+            }
+            if (wfds && FD_ISSET(fd, wfds)) {
+                events |= OA_POLLOUT;
+            }
+            if (efds && FD_ISSET(fd, efds)) {
+                events |= OA_POLLPRI;
+            }
+            if (!events) {
+                continue;
+            }
+            pfds[count].fd = fd;
+            pfds[count].events = events;
+            pfds[count].revents = 0;
+            map[count] = fd;
+            count++;
+        }
+        long rc = oa_poll(pfds, count, timeout);
+        if (rc < 0) {
+            return rc;
+        }
+        if (rfds) {
+            FD_ZERO(rfds);
+        }
+        if (wfds) {
+            FD_ZERO(wfds);
+        }
+        if (efds) {
+            FD_ZERO(efds);
+        }
+        int bits = 0;
+        for (unsigned long i = 0; i < count; i++) {
+            unsigned int rev = pfds[i].revents;
+            int fd = map[i];
+            if ((rev & (OA_POLLIN | OA_POLLHUP | OA_POLLERR | OA_POLLNVAL)) &&
+                rfds) {
+                FD_SET(fd, rfds);
+                bits++;
+            }
+            if ((rev & (OA_POLLOUT | OA_POLLERR | OA_POLLNVAL)) && wfds) {
+                FD_SET(fd, wfds);
+                bits++;
+            }
+            if ((rev & (OA_POLLPRI | OA_POLLERR | OA_POLLNVAL)) && efds) {
+                FD_SET(fd, efds);
+                bits++;
+            }
+        }
+        return bits;
+    }
+#endif
+#ifdef SYS_epoll_create1
+    case SYS_epoll_create1:
+        return oa_epoll_create1((int)a0);
+#endif
+#ifdef SYS_epoll_ctl
+    case SYS_epoll_ctl: {
+        int epfd = (int)a0;
+        int op = (int)a1;
+        int fd = (int)a2;
+        const struct epoll_event *ev =
+            (const struct epoll_event *)(unsigned long)a3;
+        if (!ev) {
+            return oa_epoll_ctl(epfd, op, fd, 0);
+        }
+        oa_epoll_event_t oev;
+        memset(&oev, 0, sizeof(oev));
+        oev.events = ev->events;
+        memcpy(&oev.data, &ev->data, sizeof(ev->data));
+        return oa_epoll_ctl(epfd, op, fd, &oev);
+    }
+#endif
+#ifdef SYS_epoll_pwait
+    case SYS_epoll_pwait: {
+        int epfd = (int)a0;
+        struct epoll_event *events =
+            (struct epoll_event *)(unsigned long)a1;
+        int maxevents = (int)a2;
+        long timeout = (long)a3;
+        if (!events || maxevents <= 0) {
+            return -EINVAL;
+        }
+        if (maxevents > 8) {
+            maxevents = 8;
+        }
+        oa_epoll_event_t out[8];
+        long rc = oa_epoll_wait(epfd, out, maxevents, timeout);
+        if (rc < 0) {
+            return rc;
+        }
+        for (long i = 0; i < rc; i++) {
+            memset(&events[i], 0, sizeof(events[i]));
+            events[i].events = out[i].events;
+            memcpy(&events[i].data, &out[i].data, sizeof(events[i].data));
+        }
+        return rc;
+    }
+#endif
+#ifdef SYS_futex
+    case SYS_futex: {
+        void *uaddr = (void *)(unsigned long)a0;
+        int op = (int)a1;
+        int base = op & 0x7f;
+        int val = (int)a2;
+        const struct timespec *ts =
+            (const struct timespec *)(unsigned long)a3;
+        (void)a4;
+        (void)a5;
+        if (base == 0 || base == 9) {
+            long timeout_ms = 0;
+            int has_timeout = ts != 0;
+            if (ts) {
+                if (ts->tv_sec < 0 || ts->tv_nsec < 0 ||
+                    ts->tv_nsec >= 1000000000L) {
+                    return -EINVAL;
+                }
+                timeout_ms = (long)((long long)ts->tv_sec * 1000LL +
+                                    (ts->tv_nsec + 999999L) / 1000000L);
+                if (timeout_ms == 0) {
+                    timeout_ms = 1;
+                }
+            }
+            long rc = has_timeout
+                          ? oa_futex_wait_timeout(uaddr,
+                                                  (unsigned int)val,
+                                                  (unsigned long)timeout_ms)
+                          : oa_futex_wait(uaddr, (unsigned int)val);
+            if (rc == 0 && has_timeout) {
+                unsigned int word = __atomic_load_n(
+                    (unsigned int *)uaddr, __ATOMIC_ACQUIRE);
+                if (word == (unsigned int)val) {
+                    return -ETIMEDOUT;
+                }
+            }
+            return rc;
+        }
+        if (base == 1) {
+            return oa_futex_wake(uaddr, val);
+        }
+        if (base == 3 || base == 4) {
+            (void)oa_futex_wake(uaddr, 0x7fffffff);
+            void *uaddr2 = (void *)(unsigned long)a4;
+            if (uaddr2) {
+                (void)oa_futex_wake(uaddr2, 0x7fffffff);
+            }
+            return 0;
+        }
+        return -ENOSYS;
+    }
+#endif
+#ifdef SYS_set_tid_address
+    case SYS_set_tid_address:
+        return oa_gettid();
+#endif
+#ifdef SYS_set_robust_list
+    case SYS_set_robust_list:
+        return 0;
+#endif
+#ifdef SYS_get_robust_list
+    case SYS_get_robust_list:
+        return -ENOSYS;
+#endif
+#ifdef SYS_membarrier
+    case SYS_membarrier:
+        return 0;
+#endif
+#ifdef SYS_rseq
+    case SYS_rseq:
+        return -ENOSYS;
+#endif
+#ifdef SYS_sched_setscheduler
+    case SYS_sched_setscheduler:
+        return 0;
+#endif
+    case SYS_mmap: {
+        long rc = oa_mmap_ex((void *)(unsigned long)a0,
+                             (unsigned long)a1, (int)a2, (int)a3,
+                             (int)a4, (long)a5);
+        if ((rc == -95 || rc == -38) && a0 == 0 && (int)a4 < 0 &&
+            a5 == 0) {
+            void *fb = musl_arena_mmap(0, (size_t)a1);
+            if (fb != MAP_FAILED) {
+                return (long)fb;
+            }
+            return -ENOMEM;
+        }
+        return rc;
+    }
+    case SYS_munmap:
+        return oa_munmap_ex((void *)(unsigned long)a0,
+                            (unsigned long)a1);
+    case SYS_mprotect:
+        return oa_mprotect_ex((void *)(unsigned long)a0,
+                              (unsigned long)a1, (int)a2);
+    case SYS_msync:
+        return oa_msync_ex((void *)(unsigned long)a0,
+                           (unsigned long)a1, (int)a2);
+    case SYS_faccessat: {
+        const char *path = (const char *)(unsigned long)a1;
+        if (!path) {
+            return -EFAULT;
+        }
+        oa_stat_t st;
+        long rc = oa_stat(path, &st);
+        return rc < 0 ? rc : 0;
+    }
+    case SYS_uname: {
+        struct utsname *u = (struct utsname *)(unsigned long)a0;
+        if (!u) {
+            return -EFAULT;
+        }
+        memset(u, 0, sizeof(*u));
+        const char *vals[5] = {"OS-Anything", "oa", "0.1", "0.1", "aarch64"};
+        size_t caps[5] = {
+            sizeof(u->sysname), sizeof(u->nodename), sizeof(u->release),
+            sizeof(u->version), sizeof(u->machine)
+        };
+        char *dsts[5] = {u->sysname, u->nodename, u->release, u->version,
+                         u->machine};
+        for (int i = 0; i < 5; i++) {
+            size_t n = strlen(vals[i]);
+            if (n >= caps[i]) {
+                n = caps[i] - 1;
+            }
+            memcpy(dsts[i], vals[i], n);
+            dsts[i][n] = 0;
+        }
+        return 0;
+    }
+    case SYS_umask: {
+        static unsigned long g_umask = 022;
+        unsigned long old = g_umask;
+        g_umask = (unsigned long)a0 & 0777UL;
+        return (long)old;
+    }
+#ifdef SYS_fchmod
+    case SYS_fchmod:
+        __oa_musl_syscall_stub("fchmod", nr, a0, a1, a2, a3, a4, a5);
+        return 0;
+#endif
+#ifdef SYS_fchmodat
+    case SYS_fchmodat:
+        __oa_musl_syscall_stub("fchmodat", nr, a0, a1, a2, a3, a4, a5);
+        return 0;
+#endif
+#ifdef SYS_fchown
+    case SYS_fchown:
+        __oa_musl_syscall_stub("fchown", nr, a0, a1, a2, a3, a4, a5);
+        return 0;
+#endif
+#ifdef SYS_fchownat
+    case SYS_fchownat:
+        __oa_musl_syscall_stub("fchownat", nr, a0, a1, a2, a3, a4, a5);
+        return 0;
+#endif
+#ifdef SYS_chown
+    case SYS_chown:
+        __oa_musl_syscall_stub("chown", nr, a0, a1, a2, a3, a4, a5);
+        return 0;
+#endif
+#ifdef SYS_lchown
+    case SYS_lchown:
+        __oa_musl_syscall_stub("lchown", nr, a0, a1, a2, a3, a4, a5);
+        return 0;
+#endif
+#ifdef SYS_pipe2
+    case SYS_pipe2: {
+        int fds[2] = {-1, -1};
+        long rc = oa_pipe(fds);
+        if (rc < 0) {
+            return rc;
+        }
+        int *out = (int *)(unsigned long)a0;
+        if (!out) {
+            (void)oa_pipe_close(fds[0]);
+            (void)oa_pipe_close(fds[1]);
+            return -EFAULT;
+        }
+        out[0] = fds[0];
+        out[1] = fds[1];
+        return 0;
+    }
+#endif
+    case SYS_ioctl: {
+        int fd = (int)a0;
+        if (a1 == TIOCGWINSZ && fd >= 0 && fd <= 2) {
+            if (a2) {
+                memset((void *)(unsigned long)a2, 0, 8);
+            }
+            return 0;
+        }
         return -ENOTTY;
+    }
+    case SYS_getppid:
+        __oa_musl_syscall_stub("getppid", nr, a0, a1, a2, a3, a4, a5);
+        return 0;
+#ifdef SYS_clone
+    case SYS_clone:
+        if (a1 == 0) {
+            return oa_fork();
+        }
+        return -ENOSYS;
+#endif
+    case SYS_wait4: {
+        int options = (int)a2;
+        return oa_waitpid((long)a0, (int *)(unsigned long)a1,
+                          (options & 1) != 0);
+    }
+    case SYS_execve:
+        return oa_execve((const char *)(unsigned long)a0,
+                         (char *const *)(unsigned long)a1,
+                         (char *const *)(unsigned long)a2);
     case SYS_getpid: {
         long value = oa_getpid();
         return value >= 0 ? value : 1;
@@ -565,8 +1107,11 @@ long __oa_musl_syscall(long nr, long a0, long a1, long a2, long a3,
     case SYS_geteuid:
     case SYS_getgid:
     case SYS_getegid:
+        __oa_musl_syscall_stub("getuid/geteuid/getgid/getegid", nr,
+                               a0, a1, a2, a3, a4, a5);
         return 0;
     case SYS_exit:
+        __oa_musl_clear_child_tid();
         (void)oa_exit((int)a0);
         return 0;
     case SYS_exit_group:
@@ -575,6 +1120,7 @@ long __oa_musl_syscall(long nr, long a0, long a1, long a2, long a3,
     case SYS_brk:
         return musl_brk(a0);
     default:
+        __oa_musl_syscall_stub("unimplemented", nr, a0, a1, a2, a3, a4, a5);
         return -ENOSYS;
     }
 }
@@ -636,34 +1182,6 @@ static void *musl_arena_mmap(void *start, size_t len) {
     return (void *)top;
 }
 
-void *__mmap(void *start, size_t len, int prot, int flags, int fd,
-             off_t off) {
-    if (!start && fd < 0 && off == 0) {
-        if (len == 0) {
-            errno = EINVAL;
-            return MAP_FAILED;
-        }
-        if (len < (size_t)(SIZE_MAX - 4095UL)) {
-            unsigned long size = ((unsigned long)len + 4095UL) & ~4095UL;
-            long va = oa_mmap(size);
-            if (va > 0) {
-                return (void *)va;
-            }
-        }
-    }
-    (void)prot;
-    (void)flags;
-    return musl_arena_mmap(start, len);
-}
-
-int __munmap(void *start, size_t len) {
-    if (!start || !len) {
-        return 0;
-    }
-    (void)oa_munmap(start, (unsigned long)len);
-    return 0;
-}
-
 void *__mremap(void *old_address, size_t old_size, size_t new_size,
                int flags, ...) {
     (void)old_address;
@@ -671,18 +1189,6 @@ void *__mremap(void *old_address, size_t old_size, size_t new_size,
     (void)new_size;
     (void)flags;
     return MAP_FAILED;
-}
-
-int __mprotect(void *addr, size_t len, int prot) {
-    long rc = oa_mprotect(addr, (unsigned long)len, prot);
-    if (rc == -ENOSYS || rc == -ENOTSUP) {
-        return 0;
-    }
-    if (rc < 0) {
-        errno = (int)-rc;
-        return -1;
-    }
-    return 0;
 }
 
 int __madvise(void *addr, size_t len, int advice) {

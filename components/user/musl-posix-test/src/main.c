@@ -21,12 +21,15 @@
 #include <sys/epoll.h>
 #include <sys/select.h>
 #include <signal.h>
+#include <sys/wait.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/utsname.h>
 #include <time.h>
 #include <unistd.h>
 #include <wchar.h>
+
+extern void musl_run_pthread_tests(void);
 
 static long long timespec_ms(const struct timespec *ts) {
     return (long long)ts->tv_sec * 1000LL + ts->tv_nsec / 1000000L;
@@ -469,6 +472,69 @@ static int test_signals(void) {
     return 1;
 }
 
+static int test_fork_wait(void) {
+    int fd = open("/fork-test.txt", O_CREAT | O_TRUNC | O_RDWR, 0644);
+    if (fd < 0) {
+        return 0;
+    }
+    close(fd);
+    volatile int marker = 1;
+    errno = 0;
+    pid_t pid = fork();
+    if (pid < 0) {
+        int unsupported = (errno == ENOSYS || errno == ENOTSUP);
+        if (unsupported) {
+            unlink("/fork-test.txt");
+            return -1;
+        }
+        return 0;
+    }
+    if (pid == 0) {
+        marker = 2;
+        int cfd = open("/fork-test.txt", O_WRONLY);
+        if (cfd >= 0) {
+            (void)write(cfd, "child", 5);
+            close(cfd);
+        }
+        _exit(7);
+    }
+    int status = 0;
+    pid_t waited = waitpid(pid, &status, 0);
+    int ok = waited == pid && WIFEXITED(status) &&
+             WEXITSTATUS(status) == 7 && marker == 1;
+    fd = open("/fork-test.txt", O_RDONLY);
+    if (fd >= 0) {
+        char buf[8];
+        memset(buf, 0, sizeof(buf));
+        if (read(fd, buf, 5) != 5 || memcmp(buf, "child", 5) != 0) {
+            ok = 0;
+        }
+        close(fd);
+    } else {
+        ok = 0;
+    }
+    unlink("/fork-test.txt");
+
+    pid = fork();
+    if (pid < 0) {
+        return 0;
+    }
+    if (pid == 0) {
+        for (;;) {
+        }
+    }
+    if (kill(pid, SIGKILL) != 0) {
+        ok = 0;
+    }
+    status = 0;
+    waited = waitpid(pid, &status, 0);
+    if (waited != pid || !WIFSIGNALED(status) ||
+        WTERMSIG(status) != SIGKILL) {
+        ok = 0;
+    }
+    return ok;
+}
+
 static int test_float_stdio(void) {
     char buf[64];
     memset(buf, 0, sizeof(buf));
@@ -694,6 +760,9 @@ static int test_links(void) {
 }
 
 static int test_wchar_locale(void) {
+    if (!setlocale(LC_ALL, "C.UTF-8")) {
+        return 0;
+    }
     wchar_t wstr[16];
     if (!wcscpy(wstr, L"wide-\u5BBD")) {
         return 0;
@@ -871,8 +940,17 @@ int main(void) {
     int float_ok = test_float_stdio();
     printf("[musl-posix-test] float %s\n", float_ok ? "ok" : "fail");
 
+    int fork_ok = test_fork_wait();
+    if (fork_ok < 0) {
+        printf("[musl-posix-test] fork skipped\n");
+    } else {
+        printf("[musl-posix-test] fork %s\n", fork_ok ? "ok" : "fail");
+    }
+
     int signal_ok = test_signals();
     printf("[musl-posix-test] signals %s\n", signal_ok ? "ok" : "fail");
+
+    musl_run_pthread_tests();
 
     (void)atexit(atexit_report);
     printf("[musl-posix-test] done\n");

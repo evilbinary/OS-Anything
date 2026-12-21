@@ -1,0 +1,200 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: Apache-2.0
+ * Date: 2026-12-21
+ *
+ * Backend-independent POSIX mmap emulation on top of oa_mmap_file/oa_munmap.
+ * File-backed mappings prefill an anonymous region and flush MAP_SHARED
+ * writeback on msync/munmap.
+ */
+
+#include "libuser.h"
+
+#define OA_FILE_MAP_MAX 8
+#define OA_PAGE_SIZE 4096UL
+#define OA_MAP_SHARED_BIT 1
+
+typedef struct {
+    int used;
+    void *addr;
+    unsigned long len;
+    int fd;
+    long off;
+    unsigned long write_len;
+    int shared;
+} oa_file_map_t;
+
+static oa_file_map_t g_file_maps[OA_FILE_MAP_MAX];
+
+static int oa_file_map_flush(oa_file_map_t *m) {
+    if (!m || !m->used || !m->shared || m->write_len == 0) {
+        return 0;
+    }
+    long saved = oa_lseek(m->fd, 0, 1);
+    if (saved < 0) {
+        return (int)saved;
+    }
+    long pos = oa_lseek(m->fd, m->off, 0);
+    if (pos < 0) {
+        (void)oa_lseek(m->fd, saved, 0);
+        return (int)pos;
+    }
+    const unsigned char *src = (const unsigned char *)m->addr;
+    unsigned long done = 0;
+    int result = 0;
+    while (done < m->write_len) {
+        long n = oa_write(m->fd, src + done, m->write_len - done);
+        if (n <= 0) {
+            result = n < 0 ? (int)n : -5;
+            break;
+        }
+        done += (unsigned long)n;
+    }
+    (void)oa_lseek(m->fd, saved, 0);
+    return result;
+}
+
+static void oa_file_map_remove(void *addr, unsigned long len) {
+    for (int i = 0; i < OA_FILE_MAP_MAX; i++) {
+        oa_file_map_t *m = &g_file_maps[i];
+        if (!m->used) {
+            continue;
+        }
+        unsigned long base = (unsigned long)m->addr;
+        unsigned long end = base + m->len;
+        unsigned long qbase = (unsigned long)addr;
+        unsigned long qend = qbase + len;
+        if (qend > base && qbase < end) {
+            if (qbase <= base && qend >= end) {
+                (void)oa_file_map_flush(m);
+                m->used = 0;
+            }
+        }
+    }
+}
+
+long oa_mmap_ex(void *addr, unsigned long len, int prot, int flags,
+                int fd, long off) {
+    if (len == 0 || addr) {
+        return addr ? -95 : -22;
+    }
+    if (fd >= 0) {
+        if (off < 0 || ((unsigned long)off & (OA_PAGE_SIZE - 1UL)) != 0) {
+            return -22;
+        }
+        int shared = (flags & OA_MAP_SHARED_BIT) != 0;
+        long va = oa_mmap_file(-1, len, 0, OA_PROT_READ | OA_PROT_WRITE);
+        if (va <= 0) {
+            return va < 0 ? va : -12;
+        }
+        long saved = oa_lseek(fd, 0, 1);
+        if (saved < 0) {
+            (void)oa_munmap((void *)va, len);
+            return saved;
+        }
+        oa_stat_t st;
+        unsigned long fsize = 0;
+        if (oa_fstat(fd, &st) >= 0) {
+            fsize = st.size;
+        }
+        long pos = oa_lseek(fd, off, 0);
+        if (pos < 0) {
+            (void)oa_lseek(fd, saved, 0);
+            (void)oa_munmap((void *)va, len);
+            return pos;
+        }
+        unsigned char *dst = (unsigned char *)va;
+        unsigned long done = 0;
+        while (done < len) {
+            long n = oa_read(fd, dst + done, len - done);
+            if (n < 0) {
+                (void)oa_lseek(fd, saved, 0);
+                (void)oa_munmap((void *)va, len);
+                return n;
+            }
+            if (n == 0) {
+                break;
+            }
+            done += (unsigned long)n;
+        }
+        (void)oa_lseek(fd, saved, 0);
+        if (shared) {
+            for (int i = 0; i < OA_FILE_MAP_MAX; i++) {
+                if (!g_file_maps[i].used) {
+                    oa_file_map_t *m = &g_file_maps[i];
+                    m->used = 1;
+                    m->addr = (void *)va;
+                    m->len = len;
+                    m->fd = fd;
+                    m->off = off;
+                    m->shared = 1;
+                    unsigned long uoff = (unsigned long)off;
+                    unsigned long avail = fsize > uoff ? fsize - uoff : 0;
+                    m->write_len = len < avail ? len : avail;
+                    break;
+                }
+            }
+        }
+        if (prot != (OA_PROT_READ | OA_PROT_WRITE)) {
+            long prc = oa_mprotect((void *)va, len, prot);
+            if (prc < 0 && prc != -95 && prc != -38) {
+                oa_file_map_remove((void *)va, len);
+                (void)oa_munmap((void *)va, len);
+                return prc;
+            }
+        }
+        return va;
+    }
+    long va = oa_mmap_file(fd, len, (unsigned long)off,
+                           prot ? prot : (OA_PROT_READ | OA_PROT_WRITE));
+    return va <= 0 ? (va < 0 ? va : -12) : va;
+}
+
+long oa_munmap_ex(void *addr, unsigned long len) {
+    if (!addr || len == 0) {
+        return -22;
+    }
+    oa_file_map_remove(addr, len);
+    long rc = oa_munmap(addr, len);
+    if (rc == -95 || rc == -38) {
+        return 0;
+    }
+    return rc;
+}
+
+long oa_mprotect_ex(void *addr, unsigned long len, int prot) {
+    if (!addr || len == 0) {
+        return -22;
+    }
+    long rc = oa_mprotect(addr, len, prot);
+    if (rc == -95 || rc == -38) {
+        return 0;
+    }
+    return rc;
+}
+
+long oa_msync_ex(void *addr, unsigned long len, int flags) {
+    (void)flags;
+    if (!addr || len == 0) {
+        return -22;
+    }
+    int rc = 0;
+    unsigned long qbase = (unsigned long)addr;
+    unsigned long qend = qbase + len;
+    for (int i = 0; i < OA_FILE_MAP_MAX; i++) {
+        oa_file_map_t *m = &g_file_maps[i];
+        if (!m->used) {
+            continue;
+        }
+        unsigned long base = (unsigned long)m->addr;
+        unsigned long end = base + m->len;
+        if (qend > base && qbase < end) {
+            int frc = oa_file_map_flush(m);
+            if (frc < 0 && rc == 0) {
+                rc = frc;
+            }
+        }
+    }
+    return rc;
+}
