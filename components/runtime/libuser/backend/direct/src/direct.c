@@ -52,6 +52,9 @@ long oa_open(const char *path, int flags, int mode) {
 }
 
 long oa_close(int fd) {
+    if (oa_pipe_is_fd(fd)) {
+        return oa_pipe_close(fd);
+    }
     if (direct_vfs_ensure() != 0 || !vfs_close) {
         return OA_DIRECT_ENOSYS;
     }
@@ -130,6 +133,9 @@ long oa_getcwd(char *buf, unsigned long len) {
 }
 
 long oa_write(int fd, const void *buf, unsigned long len) {
+    if (oa_pipe_is_fd(fd)) {
+        return oa_pipe_write(fd, buf, len);
+    }
     if (fd >= 3) {
         if (direct_vfs_ensure() != 0) {
             return OA_DIRECT_ENOSYS;
@@ -148,17 +154,15 @@ long oa_write(int fd, const void *buf, unsigned long len) {
 }
 
 long oa_read(int fd, void *buf, unsigned long len) {
+    if (oa_pipe_is_fd(fd)) {
+        return oa_pipe_read(fd, buf, len);
+    }
     if (fd >= 3 && vfs_read) {
         if (direct_vfs_ensure() != 0) {
             return OA_DIRECT_ENOSYS;
         }
         return vfs_read(VFS_DIRECT_OWNER, fd, buf, len);
     }
-    return OA_DIRECT_ENOSYS;
-}
-
-long oa_pipe(int fds[2]) {
-    (void)fds;
     return OA_DIRECT_ENOSYS;
 }
 

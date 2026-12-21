@@ -96,6 +96,9 @@ long oa_open(const char *path, int flags, int mode) {
 }
 
 long oa_close(int fd) {
+    if (oa_pipe_is_fd(fd)) {
+        return oa_pipe_close(fd);
+    }
     long rc = fs_close(fd);
     if (rc >= 0) {
         ipc_fd_untrack(fd);
@@ -162,6 +165,9 @@ long oa_getcwd(char *buf, unsigned long len) {
 }
 
 long oa_write(int fd, const void *buf, unsigned long len) {
+    if (oa_pipe_is_fd(fd)) {
+        return oa_pipe_write(fd, buf, len);
+    }
     if (fd == 1 || fd == 2) {
         long rc = mk_console_write_raw(buf, len);
         return rc < 0 ? rc : (long)len;
@@ -173,6 +179,9 @@ long oa_write(int fd, const void *buf, unsigned long len) {
 }
 
 long oa_read(int fd, void *buf, unsigned long len) {
+    if (oa_pipe_is_fd(fd)) {
+        return oa_pipe_read(fd, buf, len);
+    }
     if (fd == 0) {
         if (!buf || len == 0) {
             return 0;
@@ -199,11 +208,6 @@ long oa_read(int fd, void *buf, unsigned long len) {
         return fs_read(fd, buf, len);
     }
     return OA_IPC_EBADF;
-}
-
-long oa_pipe(int fds[2]) {
-    (void)fds;
-    return OA_IPC_ENOSYS;
 }
 
 long oa_fork(void) {

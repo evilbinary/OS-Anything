@@ -322,6 +322,38 @@ static int test_misc(void) {
     return ok;
 }
 
+static int test_pipe(void) {
+    int fds[2] = {-1, -1};
+    if (pipe(fds) != 0 || fds[0] < 3 || fds[1] < 3 ||
+        fds[0] == fds[1]) {
+        return 0;
+    }
+    char out[] = "pipe-data";
+    char in[16];
+    memset(in, 0, sizeof(in));
+    int ok = write(fds[1], out, 9) == 9 &&
+             read(fds[0], in, 9) == 9 &&
+             memcmp(in, "pipe-data", 9) == 0;
+    if (close(fds[1]) != 0 || read(fds[0], in, sizeof(in)) != 0) {
+        ok = 0;
+    }
+    if (close(fds[0]) != 0) {
+        ok = 0;
+    }
+    int p2[2] = {-1, -1};
+    if (pipe2(p2, O_CLOEXEC) == 0) {
+        if (write(p2[1], "x", 1) != 1 || read(p2[0], in, 1) != 1 ||
+            in[0] != 'x') {
+            ok = 0;
+        }
+        close(p2[0]);
+        close(p2[1]);
+    } else {
+        ok = 0;
+    }
+    return ok;
+}
+
 static int test_env(void) {
     clearenv();
     if (getenv("OA_TEST") != NULL) {
@@ -448,6 +480,9 @@ int main(void) {
 
     int misc_ok = test_misc();
     printf("[musl-posix-test] misc %s\n", misc_ok ? "ok" : "fail");
+
+    int pipe_ok = test_pipe();
+    printf("[musl-posix-test] pipe %s\n", pipe_ok ? "ok" : "fail");
 
     (void)atexit(atexit_report);
     printf("[musl-posix-test] done\n");

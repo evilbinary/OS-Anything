@@ -466,8 +466,14 @@ class MonoSyscallContractTest(unittest.TestCase):
         for symbol in ("fopen", "fread", "fgets", "sscanf", "opendir",
                        "readdir", "fstat", "dup2", "mmap", "nanosleep",
                        "atexit", "ftruncate", "truncate", "rename",
-                       "pread", "pwrite", "access", "setenv", "clearenv"):
+                       "pread", "pwrite", "access", "setenv", "pipe2",
+                       "clearenv", "uname", "sysconf"):
             self.assertIn(symbol, test_src)
+        lib_sources = (spec.load_component(ROOT, "libuser")
+                       .get("implementations") or {})
+        for impl_name in ("default", "syscall", "ipc", "direct"):
+            impl_doc = lib_sources.get(impl_name) or {}
+            self.assertIn("src/pipe.c", impl_doc.get("sources") or [])
 
 
 if __name__ == "__main__":

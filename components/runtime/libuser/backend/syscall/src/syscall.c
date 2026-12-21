@@ -46,6 +46,9 @@ long oa_open(const char *path, int flags, int mode) {
 }
 
 long oa_close(int fd) {
+    if (oa_pipe_is_fd(fd)) {
+        return oa_pipe_close(fd);
+    }
     return oa_syscall(OA_SYS_CLOSE, fd);
 }
 
@@ -84,15 +87,17 @@ long oa_getcwd(char *buf, unsigned long len) {
 }
 
 long oa_write(int fd, const void *buf, unsigned long len) {
+    if (oa_pipe_is_fd(fd)) {
+        return oa_pipe_write(fd, buf, len);
+    }
     return oa_syscall3(OA_SYS_WRITE, fd, (long)buf, (long)len);
 }
 
 long oa_read(int fd, void *buf, unsigned long len) {
+    if (oa_pipe_is_fd(fd)) {
+        return oa_pipe_read(fd, buf, len);
+    }
     return oa_syscall3(OA_SYS_READ, fd, (long)buf, (long)len);
-}
-
-long oa_pipe(int fds[2]) {
-    return oa_syscall(OA_SYS_PIPE, (long)fds);
 }
 
 long oa_fork(void) {

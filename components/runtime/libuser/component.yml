@@ -9,7 +9,7 @@ id: libuser
 role: runtime
 version: 0.1.0
 status: experimental
-description: "用户态 C 库：core + syscall/IPC/direct backend；提供 oa_* 系统封装与 monolithic thread/TLS/futex 扩展；family 的 build.user_backend 选择实现，应用只 include libuser.h。IPC backend 提供 fs.v1（含 dup/dup2/rmdir/readdir/fstat 元数据跟踪）、block.v1、display.v1 和 net.v1 客户端，以及 microkernel 的 getpid/gettid/exit、匿名 mmap/munmap/mprotect/brk 封装，按 AssemblyPlan 生成的 per-app device table 分发 direct ops 或 IPC endpoint/device_id。"
+description: "用户态 C 库：core + syscall/IPC/direct backend；提供 oa_* 系统封装、monolithic thread/TLS/futex 扩展与 backend 无关的进程内 pipe（fd 16..23）；family 的 build.user_backend 选择实现，应用只 include libuser.h。IPC backend 提供 fs.v1（含 dup/dup2/ftruncate/rename/rmdir/readdir/fstat 元数据跟踪）、block.v1、display.v1 和 net.v1 客户端，以及 microkernel 的 getpid/gettid/exit、匿名 mmap/munmap/mprotect/brk 封装，按 AssemblyPlan 生成的 per-app device table 分发 direct ops 或 IPC endpoint/device_id。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -45,7 +45,7 @@ tests:
 implementations:
   default:
     source: src/libuser.c
-    sources: [backend/syscall/src/syscall.c, backend/syscall/src/net.c, backend/syscall/src/display.c]
+    sources: [src/pipe.c, backend/syscall/src/syscall.c, backend/syscall/src/net.c, backend/syscall/src/display.c]
     description: libuser core + SVC syscall backend
     user:
       crt0: crt0.S
@@ -56,7 +56,7 @@ implementations:
 
   syscall:
     source: src/libuser.c
-    sources: [backend/syscall/src/syscall.c, backend/syscall/src/net.c, backend/syscall/src/display.c]
+    sources: [src/pipe.c, backend/syscall/src/syscall.c, backend/syscall/src/net.c, backend/syscall/src/display.c]
     description: EL0 SVC syscall backend（kernel-posix / baremetal）
     user:
       crt0: crt0.S
@@ -68,6 +68,7 @@ implementations:
   ipc:
     source: src/libuser.c
     sources:
+      - src/pipe.c
       - backend/ipc/src/ipc.c
       - backend/ipc/src/fs.c
       - backend/ipc/src/block.c
@@ -92,6 +93,7 @@ implementations:
   direct:
     source: src/libuser.c
     sources:
+      - src/pipe.c
       - backend/direct/src/direct.c
       - backend/direct/src/fs.c
       - backend/direct/src/net.c

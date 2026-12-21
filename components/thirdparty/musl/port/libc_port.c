@@ -348,6 +348,27 @@ int getpagesize(void) {
     return 4096;
 }
 
+int pipe(int fds[2]) {
+    if (!fds) {
+        errno = EFAULT;
+        return -1;
+    }
+    long rc = oa_pipe(fds);
+    if (rc < 0) {
+        errno = (int)-rc;
+        return -1;
+    }
+    return 0;
+}
+
+int pipe2(int fds[2], int flags) {
+    if (flags & ~(O_CLOEXEC | O_NONBLOCK)) {
+        errno = EINVAL;
+        return -1;
+    }
+    return pipe(fds);
+}
+
 #define OA_ENV_MAX 16
 static char *g_envp[OA_ENV_MAX + 1];
 static unsigned char g_env_owned[OA_ENV_MAX + 1];
