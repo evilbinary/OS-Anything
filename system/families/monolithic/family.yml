@@ -7,31 +7,67 @@ apiVersion: osa/v0
 kind: SystemFamily
 id: monolithic
 version: 0.1.0
-status: planned
-description: "内核态集中实现驱动、文件系统、网络等子系统的 monolithic family。"
+status: experimental
+description: "内核态集中实现调度、线程、驱动、文件系统等子系统的 monolithic family。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
-boot: boot-uefi
 abi: oa-kernel-call.v1
 targets: [qemu, metal]
 
 interfaces:
+  kernel: kernel.v1
+  platform: platform.v1
+  console: console.v1
+  serial: serial.v1
+  cpu: cpu.v1
+  pmm: pmm.v1
+  mmu: mmu.v1
+  aspace: aspace.v1
+  loader: loader.v1
+  process: process.v1
+  process-mt: process-mt.v1
+  thread: thread.v1
   sched: sched.v1
+  sched-thread: sched-thread.v1
   paging: vm.paging.v1
-  block: block.v1
   fs: fs.v1
+  block: block.v1
+  syscall: syscall.v1
+  usercopy: usercopy.v1
+  runtime: runtime.v1
+  cap: cap.v1
+  iface: iface.v1
+  posix: posix.v1
+  vfs: vfs.v1
+  oafs: oafs.v1
+  oafs2: oafs2.v1
+  fat32: fat32.v1
+  ext2: ext2.v1
+  timer: timer.v1
+  smp: smp.v1
+  context: context.v1
+  exception: exception.v1
+  irq: irq.v1
+  irq-controller: irq-controller.v1
+  net: net.v1
+  wlan: wlan.v1
+  gpio: gpio.v1
+  gpio-matrix: gpio-matrix.v1
+  i2c: i2c.v1
+  tcpip: tcpip.v1
 
-toolchains: [native]
+toolchains: [native, arm-none-eabi, aarch64-none-elf, riscv64-none-elf, riscv32-esp-elf, xtensa-esp32-elf, x86-64-none-elf, x86-none-elf]
 
 build:
-  kind: boot-image
-  boot: boot-uefi
-  topology: kernel-stub
+  kind: firmware-image
+  runtime: runtime-c
+  topology: combined
   binding: direct
   delivery: library
 
 constraints:
-  mmu: required
+  mmu: optional
   smp: optional
   posix: none
+  realtime: optional

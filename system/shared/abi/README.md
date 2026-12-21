@@ -6,6 +6,7 @@
 ```
 kernel.v1.yml
 sched.v1.yml
+sched-thread.v1.yml
 vm.paging.v1.yml
 block-service.v1.yml
 fs.v1.yml
@@ -21,6 +22,7 @@ pmm.v1.yml
 mmu.v1.yml
 loader.v1.yml
 process.v1.yml
+process-mt.v1.yml
 thread.v1.yml
 syscall.v1.yml
 ipc.v1.yml

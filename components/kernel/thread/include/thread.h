@@ -60,6 +60,16 @@ oa_tid_t thread_create_user(int tgid,
                             void *user_stack_top,
                             void *aspace,
                             unsigned int flags);
+oa_tid_t thread_clone(oa_tid_t parent,
+                      int tgid,
+                      void *kernel_stack,
+                      unsigned long kernel_stack_size,
+                      void *aspace,
+                      unsigned int flags);
+oa_tid_t thread_clone_user(oa_tid_t parent,
+                           int tgid,
+                           void *aspace,
+                           unsigned int flags);
 int thread_exit(oa_tid_t tid, int code);
 int thread_exit_group(int tgid, int code);
 int thread_detach(oa_tid_t tid);

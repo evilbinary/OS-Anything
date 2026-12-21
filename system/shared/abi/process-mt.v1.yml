@@ -1,0 +1,366 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-10
+
+apiVersion: osa/v0
+kind: Interface
+id: process-mt.v1
+version: 1.0.0
+status: experimental
+summary: 多线程进程层。在 thread.v1 的 TID/TGID 线程表上管理进程 PID、名称、parent/child、线程组状态、退出回收、地址空间绑定、wait/事件/休眠；执行上下文与内核栈由 thread.v1 管理。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+types:
+  process_mt_pid_t:
+    kind: alias
+    of: i32
+  process_mt_entry_t:
+    kind: alias
+    of: "void (*)(void *)"
+  process_mt_info_t:
+    kind: struct
+    fields:
+      - { name: pid, type: process_mt_pid_t }
+      - { name: parent, type: process_mt_pid_t }
+      - { name: level, type: i32 }
+      - { name: state, type: i32 }
+      - { name: cpu, type: i32 }
+      - { name: exit_code, type: i32 }
+      - { name: mem_bytes, type: "unsigned long" }
+      - { name: cpu_ticks, type: "unsigned long long" }
+      - { name: start_ticks, type: "unsigned long long" }
+      - { name: name, type: "char[16]" }
+
+methods:
+  - name: process_mt_init
+    summary: 初始化 thread.v1 线程表和进程表，当前进程置 0。
+    inputs: []
+    output: i32
+    side_effects: none
+
+  - name: process_mt_create
+    summary: 创建进程并通过 thread_create 创建主线程，返回 PID（PID 同时作为线程 TGID）。
+    inputs:
+      - { name: entry, type: process_mt_entry_t }
+      - { name: arg, type: "void *" }
+      - { name: user_stack_top, type: "void *" }
+      - { name: kernel_stack, type: "void *" }
+      - { name: kernel_stack_size, type: "unsigned long" }
+    output: i32
+    side_effects: none
+    invariants:
+      - entry 必须是已加载的用户地址
+      - PID 从 1 开始；失败返回负错误码
+
+  - name: process_mt_create_user
+    summary: 通过 thread_create_user 创建带 8 KiB 内核栈的主线程并绑定地址空间，返回 PID（同时作为 TGID）。
+    inputs:
+      - { name: entry, type: process_mt_entry_t }
+      - { name: arg, type: "void *" }
+      - { name: user_stack_top, type: "void *" }
+      - { name: aspace, type: "void *" }
+    output: i32
+    side_effects: none
+    invariants:
+      - 新进程 parent 是调用者
+      - 主线程通过 thread_create_user 分配独立内核栈，其余线程栈由 thread.v1 管理
+      - 失败返回负错误码
+
+  - name: process_mt_set_user_args
+    summary: 设置进程 trap frame 的 argc/argv/envp。
+    inputs:
+      - { name: pid, type: process_mt_pid_t }
+      - { name: argc, type: "unsigned long" }
+      - { name: argv, type: "unsigned long" }
+      - { name: envp, type: "unsigned long" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: process_mt_fork
+    summary: 通过 thread_clone_user 克隆父进程主线程 trap frame 创建子进程，子进程返回值为 0。
+    inputs:
+      - { name: parent, type: process_mt_pid_t }
+      - { name: aspace, type: "void *" }
+    output: process_mt_pid_t
+    side_effects: none
+    invariants:
+      - 子进程 parent 指向传入的 parent
+      - 失败返回负错误码
+
+  - name: process_mt_frame
+    summary: 返回该进程当前运行线程（否则主线程）的 trap frame。
+    inputs:
+      - { name: pid, type: process_mt_pid_t }
+    output: "void *"
+    side_effects: none
+    invariants:
+      - PID 不存在时返回 NULL
+
+  - name: process_mt_set_frame
+    summary: 保存该进程当前运行线程（否则主线程）最新的 trap frame。
+    inputs:
+      - { name: pid, type: process_mt_pid_t }
+      - { name: frame, type: "void *" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: process_mt_set_aspace
+    summary: 绑定进程的地址空间。
+    inputs:
+      - { name: pid, type: process_mt_pid_t }
+      - { name: space, type: "void *" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: process_mt_aspace
+    summary: 返回进程绑定的地址空间。
+    inputs:
+      - { name: pid, type: process_mt_pid_t }
+    output: "void *"
+    side_effects: none
+    invariants:
+      - PID 不存在时返回 NULL
+
+  - name: process_mt_current
+    summary: 通过 thread_current 的 TGID 映射返回当前 PID；没有则返回 0。
+    inputs: []
+    output: process_mt_pid_t
+    side_effects: none
+
+  - name: process_mt_set_current
+    summary: 选择该进程的可运行线程并调用 thread_set_current 设为当前。
+    inputs:
+      - { name: pid, type: process_mt_pid_t }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: process_mt_count
+    summary: 返回已创建进程数。
+    inputs: []
+    output: i32
+    side_effects: none
+
+  - name: process_mt_exit
+    summary: 标记进程 dead 并调用 thread_exit_group 退出同 TGID 所有线程；父进程等待时尝试立即回收。
+    inputs:
+      - { name: pid, type: process_mt_pid_t }
+      - { name: code, type: i32 }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: process_mt_next_runnable
+    summary: 从 current 之后找下一个可在当前 CPU 运行的 runnable PID；没有则返回 0。
+    inputs:
+      - { name: current, type: process_mt_pid_t }
+    output: process_mt_pid_t
+    side_effects: none
+
+  - name: process_mt_exit_code
+    summary: 返回已退出进程的 exit code。
+    inputs:
+      - { name: pid, type: process_mt_pid_t }
+    output: i32
+    side_effects: none
+    invariants:
+      - 未退出进程返回负错误码
+
+  - name: process_mt_is_runnable
+    summary: 判断 PID 是否处于 runnable 状态。
+    inputs:
+      - { name: pid, type: process_mt_pid_t }
+    output: i32
+    side_effects: none
+
+  - name: process_mt_is_blocked
+    summary: 判断 PID 是否处于 blocked 状态。
+    inputs:
+      - { name: pid, type: process_mt_pid_t }
+    output: i32
+    side_effects: none
+
+  - name: process_mt_is_stopped
+    summary: 判断 PID 是否处于 stopped 状态。
+    inputs:
+      - { name: pid, type: process_mt_pid_t }
+    output: i32
+    side_effects: none
+
+  - name: process_mt_is_available
+    summary: 判断进程内是否存在可在当前 CPU 运行的线程（thread_is_available）。
+    inputs:
+      - { name: pid, type: process_mt_pid_t }
+    output: i32
+    side_effects: none
+
+  - name: process_mt_affinity
+    summary: 返回进程的 CPU affinity；-1 表示默认 CPU0。
+    inputs:
+      - { name: pid, type: process_mt_pid_t }
+    output: i32
+    side_effects: none
+
+  - name: process_mt_set_affinity
+    summary: 设置进程允许运行的 CPU；-1 表示默认 CPU0。
+    inputs:
+      - { name: pid, type: process_mt_pid_t }
+      - { name: cpu, type: i32 }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: process_mt_mark_kill
+    summary: 标记进程在下次进入内核时退出（用于跨 CPU 终止）。
+    inputs:
+      - { name: pid, type: process_mt_pid_t }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: process_mt_kill_pending
+    summary: 返回进程是否已标记延迟终止。
+    inputs:
+      - { name: pid, type: process_mt_pid_t }
+    output: i32
+    side_effects: none
+
+  - name: process_mt_running_cpu
+    summary: 返回当前正在执行该进程的 CPU；未运行返回 -1（不包含 last_cpu）。
+    inputs:
+      - { name: pid, type: process_mt_pid_t }
+    output: i32
+    side_effects: none
+
+  - name: process_mt_stop
+    summary: 把 runnable 进程标记为 stopped，调度器不再选择它。
+    inputs:
+      - { name: pid, type: process_mt_pid_t }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: process_mt_continue
+    summary: 把 stopped 进程恢复为 runnable。
+    inputs:
+      - { name: pid, type: process_mt_pid_t }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: process_mt_wait
+    summary: 非阻塞等待并回收：pid>0 等指定进程，pid=0 等任意已退出进程。
+    inputs:
+      - { name: pid, type: process_mt_pid_t }
+      - { name: code, type: "int *" }
+    output: process_mt_pid_t
+    side_effects: none
+    invariants:
+      - 有已退出进程时返回 PID、写入 code 并回收该 PID
+      - 没有可回收进程时返回 0
+
+  - name: process_mt_set_parent
+    summary: 设置进程的 parent PID。
+    inputs:
+      - { name: pid, type: process_mt_pid_t }
+      - { name: parent, type: process_mt_pid_t }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: process_mt_try_wait
+    summary: 尝试回收子进程：返回子 PID 和 code，或 -EAGAIN / -ECHILD。
+    inputs:
+      - { name: pid, type: process_mt_pid_t }
+      - { name: code, type: "int *" }
+    output: i32
+    side_effects: none
+
+  - name: process_mt_block
+    summary: 把进程标记为 blocked，并记录等待目标。
+    inputs:
+      - { name: pid, type: process_mt_pid_t }
+      - { name: waiting_for, type: process_mt_pid_t }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: process_mt_wake
+    summary: 把 blocked 进程重新标记为 runnable。
+    inputs:
+      - { name: pid, type: process_mt_pid_t }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: process_mt_reap_orphans
+    summary: 回收所有已退出且 parent=0 的孤儿进程槽位。
+    inputs: []
+    output: i32
+    side_effects: none
+    invariants:
+      - 只回收 state=exited 且 parent=0 的进程
+      - 调用方必须已经销毁对应地址空间
+      - 返回回收数量
+
+  - name: process_mt_set_name
+    summary: 设置进程的调试名称，最长 15 字节。
+    inputs:
+      - { name: pid, type: process_mt_pid_t }
+      - { name: name, type: "const char *" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: process_mt_name
+    summary: 返回进程调试名称；无效 PID 返回空字符串。
+    inputs:
+      - { name: pid, type: process_mt_pid_t }
+    output: "const char *"
+    side_effects: none
+
+  - name: process_mt_first
+    summary: 返回进程表中的第一个 PID；空表返回 0。
+    inputs: []
+    output: process_mt_pid_t
+    side_effects: none
+
+  - name: process_mt_next
+    summary: 返回给定 PID 之后的下一个 PID；没有更多返回 0。
+    inputs:
+      - { name: pid, type: process_mt_pid_t }
+    output: process_mt_pid_t
+    side_effects: none
+
+  - name: process_mt_set_wait_mask
+    summary: 设置任务等待的事件位集合。
+    inputs:
+      - { name: pid, type: process_mt_pid_t }
+      - { name: mask, type: "unsigned long" }
+    output: i32
+    side_effects: none
+
+  - name: process_mt_take_events
+    summary: 取出并清除 mask 内已挂起的事件位。
+    inputs:
+      - { name: pid, type: process_mt_pid_t }
+      - { name: mask, type: "unsigned long" }
+    output: "unsigned long"
+    side_effects: none
+
+  - name: process_mt_raise_event
+    summary: 给任务投递事件位；若任务正在等待匹配事件则唤醒。
+    inputs:
+      - { name: pid, type: process_mt_pid_t }
+      - { name: bits, type: "unsigned long" }
+    output: i32
+    side_effects: none
+
+compatibility:
+  abi: function-call
+  languages: [c]

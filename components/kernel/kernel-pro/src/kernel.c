@@ -1,0 +1,209 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: Apache-2.0
+ * Date: 2026-12-21
+ *
+ * Thread-aware baremetal kernel (kernel-pro): boots the same hardware closure
+ * as kernel.v1, but schedules threads through thread.v1 + sched-thread.v1.
+ * process.v1 and sched.v1 are intentionally not used here.
+ */
+
+#include "kernel.h"
+#include "thread.h"
+#include "sched_thread.h"
+#include "serial.h"
+#include "exception.h"
+#include "irq.h"
+#include "intc.h"
+#include "cpu.h"
+#include "pmm.h"
+#include "mmu.h"
+#include "timer.h"
+#include "context.h"
+
+__attribute__((weak)) int oa_board_init(void) {
+    return 0;
+}
+
+__attribute__((weak)) int oa_app_start(void) {
+    return 0;
+}
+
+static void halt(const char *message) {
+    serial_puts("[oa] ");
+    serial_puts(message);
+    serial_putc('\n');
+    cpu_irq_disable();
+    cpu_halt();
+}
+
+#define OA_THREAD_TICK_HZ 4U
+#define OA_THREAD_SCHED_MAX 32
+
+static volatile int g_bootstrap_tick;
+
+static oa_tid_t thread_pick_next(oa_tid_t current) {
+    int tids[OA_THREAD_SCHED_MAX];
+    int count = 0;
+    for (oa_tid_t tid = thread_first();
+         tid > 0 && count < OA_THREAD_SCHED_MAX;
+         tid = thread_next(tid)) {
+        if (thread_is_available(tid)) {
+            tids[count++] = (int)tid;
+        }
+    }
+    int next = sched_thread_pick((int)cpu_id(), (int)current, tids, count);
+    return next > 0 ? (oa_tid_t)next : 0;
+}
+
+static void thread_finish(void) {
+    serial_puts("[oa] thread sched done\n");
+    cpu_irq_disable();
+    cpu_halt();
+    for (;;) {
+    }
+}
+
+static void *thread_reschedule(void *frame) {
+    oa_tid_t current = thread_current();
+    if (current > 0) {
+        (void)thread_set_frame(current, frame);
+    }
+    (void)thread_reap();
+
+    oa_tid_t next = thread_pick_next(current);
+    if (next > 0 && next != current) {
+        void *next_frame = thread_switch_to(next);
+        if (next_frame) {
+            return next_frame;
+        }
+    }
+    if (current > 0 && thread_is_runnable(current)) {
+        return frame;
+    }
+    thread_finish();
+    return frame;
+}
+
+static void *thread_trap(void *frame) {
+    unsigned int irq = intc_ack();
+    if (irq < 1020) {
+        irq_dispatch(irq);
+        intc_eoi(irq);
+        if (g_bootstrap_tick) {
+            g_bootstrap_tick = 0;
+            return thread_frame(thread_current());
+        }
+        return thread_reschedule(frame);
+    }
+
+    oa_tid_t tid = thread_current();
+    unsigned long fault_pc = 0;
+    context_frame_get(frame, OA_CONTEXT_REG_PC, &fault_pc);
+    serial_puts("[oa] thread fault tid=");
+    serial_putu((unsigned long long)(long long)tid);
+    serial_puts(" cause=");
+    serial_puthex(exception_esr());
+    serial_puts(" pc=");
+    serial_puthex(fault_pc);
+    serial_puts("\n");
+    if (tid > 0) {
+        (void)thread_exit(tid, -1);
+    }
+    return thread_reschedule(frame);
+}
+
+static int thread_runtime_init(unsigned int timer_irq) {
+    int rc = thread_init();
+    if (rc != OA_THREAD_OK) {
+        return rc;
+    }
+    sched_thread_reset();
+    exception_set_dispatch(thread_trap);
+    rc = timer_init(OA_THREAD_TICK_HZ);
+    if (rc != 0) {
+        return rc;
+    }
+    rc = timer_start();
+    if (rc != 0) {
+        return rc;
+    }
+    return timer_init_with_irq(timer_irq);
+}
+
+static void thread_start(void) __attribute__((noreturn));
+
+static void thread_start(void) {
+    oa_tid_t first = thread_pick_next(0);
+    if (first <= 0) {
+        halt("thread start failed");
+    }
+    if (thread_set_current(first) != 0) {
+        halt("thread current failed");
+    }
+    serial_puts("[oa] thread sched start\n");
+    g_bootstrap_tick = 1;
+    exception_irq_enable();
+    for (;;) {
+        cpu_wfi();
+    }
+}
+
+void kernel_main(const oa_boot_info_t *boot) {
+    if (!boot || boot->ram_size == 0) {
+        cpu_halt();
+    }
+
+    (void)serial_init_with_base(boot->uart_base, boot->uart_clock);
+    serial_puts("[oa] kernel\n");
+
+    if (intc_init_with_base(boot->gicd_base, boot->gicc_base) != 0) {
+        halt("intc init failed");
+    }
+    if (exception_init() != 0) {
+        halt("exception init failed");
+    }
+    if (irq_init() != 0) {
+        halt("irq init failed");
+    }
+    serial_puts("[oa] irq ready\n");
+
+    if (pmm_init_map(&boot->memmap) != 0) {
+        halt("pmm init failed");
+    }
+    serial_puts("[oa] pmm ok, free pages=");
+    serial_putu(pmm_free_count());
+    serial_putc('\n');
+
+    void *probe = pmm_alloc();
+    if (!probe) {
+        halt("pmm alloc failed");
+    }
+    unsigned long probe_value = (unsigned long)0x4f41524bUL;
+    *(volatile unsigned long *)probe = probe_value;
+    if (*(volatile unsigned long *)probe != probe_value) {
+        halt("pmm readback failed");
+    }
+    pmm_free(probe);
+    serial_puts("[oa] pmm alloc ok\n");
+
+    if (mmu_init(&boot->mmu_map) != 0 || mmu_enable() != 0) {
+        halt("mmu init failed");
+    }
+    serial_puts("[oa] mmu ok\n");
+
+    if (oa_board_init() != 0) {
+        halt("board init failed");
+    }
+
+    if (thread_runtime_init(boot->timer_irq) != 0) {
+        halt("thread init failed");
+    }
+    serial_puts("[oa] thread init ok\n");
+
+    if (oa_app_start() != 0) {
+        halt("app start failed");
+    }
+    thread_start();
+}

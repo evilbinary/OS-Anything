@@ -1,0 +1,91 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: Apache-2.0
+ * Date: 2026-12-21
+ */
+
+#ifndef OA_PROCESS_MT_H
+#define OA_PROCESS_MT_H
+
+typedef int process_mt_pid_t;
+typedef void (*process_mt_entry_t)(void *);
+struct oa_context;
+
+#define OA_PROCESS_MT_NAME_MAX 16
+
+#define OA_PROCESS_MT_LEVEL_KERNEL 0
+#define OA_PROCESS_MT_LEVEL_USER 1
+
+typedef struct {
+    process_mt_pid_t pid;
+    process_mt_pid_t parent;
+    int level;
+    int state;
+    int cpu;
+    int exit_code;
+    unsigned long mem_bytes;
+    unsigned long long cpu_ticks;
+    unsigned long long start_ticks;
+    char name[OA_PROCESS_MT_NAME_MAX];
+} process_mt_info_t;
+
+int process_mt_init(void);
+int process_mt_info(process_mt_pid_t pid, process_mt_info_t *info);
+int process_mt_set_name(process_mt_pid_t pid, const char *name);
+const char *process_mt_name(process_mt_pid_t pid);
+process_mt_pid_t process_mt_first(void);
+process_mt_pid_t process_mt_next(process_mt_pid_t pid);
+int process_mt_set_wait_mask(process_mt_pid_t pid, unsigned long mask);
+unsigned long process_mt_take_events(process_mt_pid_t pid, unsigned long mask);
+int process_mt_raise_event(process_mt_pid_t pid, unsigned long bits);
+process_mt_pid_t process_mt_create(process_mt_entry_t entry,
+                        void *arg,
+                        void *user_stack_top,
+                        void *kernel_stack,
+                        unsigned long kernel_stack_size);
+process_mt_pid_t process_mt_create_user(process_mt_entry_t entry,
+                             void *arg,
+                             void *user_stack_top,
+                             void *aspace);
+int process_mt_set_user_args(process_mt_pid_t pid,
+                          unsigned long argc,
+                          unsigned long argv,
+                          unsigned long envp);
+process_mt_pid_t process_mt_fork(process_mt_pid_t parent, void *aspace);
+void *process_mt_frame(process_mt_pid_t pid);
+int process_mt_set_frame(process_mt_pid_t pid, void *frame);
+struct oa_context *process_mt_context(process_mt_pid_t pid);
+void *process_mt_switch_to(process_mt_pid_t pid);
+int process_mt_set_result(process_mt_pid_t pid, unsigned long value);
+int process_mt_set_aspace(process_mt_pid_t pid, void *space);
+void *process_mt_aspace(process_mt_pid_t pid);
+process_mt_pid_t process_mt_current(void);
+void process_mt_account_tick(void);
+int process_mt_set_current(process_mt_pid_t pid);
+int process_mt_count(void);
+int process_mt_exit(process_mt_pid_t pid, int code);
+process_mt_pid_t process_mt_next_runnable(process_mt_pid_t current);
+int process_mt_exit_code(process_mt_pid_t pid);
+int process_mt_is_runnable(process_mt_pid_t pid);
+int process_mt_is_available(process_mt_pid_t pid);
+int process_mt_affinity(process_mt_pid_t pid);
+int process_mt_mark_kill(process_mt_pid_t pid);
+int process_mt_kill_pending(process_mt_pid_t pid);
+int process_mt_running_cpu(process_mt_pid_t pid);
+int process_mt_set_affinity(process_mt_pid_t pid, int cpu);
+int process_mt_is_blocked(process_mt_pid_t pid);
+int process_mt_is_stopped(process_mt_pid_t pid);
+int process_mt_stop(process_mt_pid_t pid);
+int process_mt_continue(process_mt_pid_t pid);
+process_mt_pid_t process_mt_wait(process_mt_pid_t pid, int *code);
+int process_mt_set_parent(process_mt_pid_t pid, process_mt_pid_t parent);
+int process_mt_try_wait(process_mt_pid_t pid, int *code);
+int process_mt_block(process_mt_pid_t pid, process_mt_pid_t waiting_for);
+int process_mt_wake(process_mt_pid_t pid);
+int process_mt_sleep_ticks(process_mt_pid_t pid, unsigned long long ticks);
+int process_mt_wake_expired(unsigned long long now_ticks);
+
+int process_mt_reap_orphans(void);
+
+#endif

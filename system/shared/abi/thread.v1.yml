@@ -6,7 +6,7 @@
 apiVersion: osa/v0
 kind: Interface
 id: thread.v1
-version: 1.0.0
+version: 1.1.0
 status: experimental
 summary: 内核线程表。管理 TID、线程组 TGID、状态、内核栈、context.v1 上下文、TLS 指针、调度元数据和 join/detach；线程共享所属进程地址空间，不负责调度策略和 IPC。
 author: "evilbinary <rootntsd@gmail.com>"
@@ -101,6 +101,41 @@ methods:
     invariants:
       - 内核栈由线程组件分配并在回收线程时返回空闲栈池
       - 其余约束同 thread_create
+      - PMM 分配失败返回负错误码
+
+  - name: thread_clone
+    summary: 使用调用者提供的内核栈克隆指定父线程的上下文并创建新线程，返回新 TID。
+    inputs:
+      - { name: parent, type: oa_tid_t }
+      - { name: tgid, type: i32 }
+      - { name: kernel_stack, type: "void *" }
+      - { name: kernel_stack_size, type: "unsigned long" }
+      - { name: aspace, type: "void *" }
+      - { name: flags, type: "unsigned int" }
+    output: oa_tid_t
+    side_effects: none
+    invariants:
+      - parent 必须存在且已绑定 context.v1 上下文
+      - kernel_stack 非空且 kernel_stack_size >= 4096
+      - 克隆上下文通过 context_clone 复制父线程 trap frame，返回值为 0
+      - USER/FPU/ASPACE 上下文特征继承父线程，aspace 非空时覆盖父地址空间
+      - flags 的 DETACHED 决定新线程是否 detached
+      - 新线程继承父线程的 TLS 指针、名称和 affinity
+      - 调用者提供的 kernel_stack 在销毁线程时不释放
+      - 失败返回负错误码
+
+  - name: thread_clone_user
+    summary: 从 PMM 分配 8 KiB 内核栈并克隆父线程上下文，返回新 TID。
+    inputs:
+      - { name: parent, type: oa_tid_t }
+      - { name: tgid, type: i32 }
+      - { name: aspace, type: "void *" }
+      - { name: flags, type: "unsigned int" }
+    output: oa_tid_t
+    side_effects: none
+    invariants:
+      - 内核栈由线程组件分配并在回收线程时返回空闲栈池
+      - 其余约束同 thread_clone
       - PMM 分配失败返回负错误码
 
   - name: thread_exit

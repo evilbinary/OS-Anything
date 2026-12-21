@@ -1,0 +1,34 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-21
+
+apiVersion: osa/v0
+kind: Component
+id: thread-demo
+role: app
+version: 0.1.0
+status: experimental
+description: "线程调度演示应用：通过 thread.v1 创建三个 detached 线程，由 kernel-pro + sched-thread.v1 定时抢占轮转，打印两轮运行记录后退出。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [riscv32-esp-elf, xtensa-esp32-elf]
+
+provides: []
+requires: [thread.v1, serial.v1, timer.v1, cpu.v1]
+
+architectures: [riscv32, xtensa]
+
+compatibility:
+  families: [monolithic]
+  domain: kernel
+  isa: [rv32imc, esp32]
+
+implementations:
+  default:
+    source: src/thread_demo.c
+    include:
+      - ../../kernel/kernel/include
+    description: thread.v1 线程创建与退出演示

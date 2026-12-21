@@ -8,6 +8,7 @@
  */
 
 #include <stdio.h>
+#include <string.h>
 
 #include "thread.h"
 #include "context.h"
@@ -113,6 +114,34 @@ int context_create_user(oa_context_entry_t entry,
     ctx->entry = (thread_entry_t)entry;
     ctx->arg = arg;
     ctx->flags = flags;
+    ctx->return_value = 0;
+    *out = (oa_context_t)ctx;
+    return OA_CONTEXT_OK;
+}
+
+int context_clone(oa_context_t parent,
+                  void *kernel_stack,
+                  unsigned long kernel_stack_size,
+                  void *aspace,
+                  oa_context_t *out) {
+    fake_context_t *src = (fake_context_t *)parent;
+    if (!src || !src->used || !kernel_stack || kernel_stack_size < 4096 ||
+        !out) {
+        return OA_CONTEXT_EINVAL;
+    }
+    fake_context_t *ctx = mock_ctx_alloc();
+    if (!ctx) {
+        return OA_CONTEXT_ENOSPC;
+    }
+    *ctx = *src;
+    ctx->used = 1;
+    ctx->active = 0;
+    ctx->frame = &ctx->regs[0];
+    ctx->kernel_stack = kernel_stack;
+    ctx->kernel_stack_size = kernel_stack_size;
+    if (aspace) {
+        ctx->aspace = aspace;
+    }
     ctx->return_value = 0;
     *out = (oa_context_t)ctx;
     return OA_CONTEXT_OK;
@@ -387,10 +416,71 @@ static void test_current_and_frame(void) {
     CHECK(thread_set_affinity(t1, 8) == OA_THREAD_EINVAL);
 }
 
+static void test_clone(void) {
+    mock_reset();
+    CHECK(thread_init() == OA_THREAD_OK);
+
+    oa_tid_t parent = thread_create(50, task_main, (void *)0x11,
+                                    g_user_stack_a, g_kernel_stack,
+                                    sizeof(g_kernel_stack), (void *)0x55,
+                                    OA_THREAD_FLAG_USER |
+                                        OA_THREAD_FLAG_FPU |
+                                        OA_THREAD_FLAG_ASPACE);
+    CHECK(parent == 1);
+    CHECK(thread_set_tls(parent, 0x7000UL) == OA_THREAD_OK);
+    CHECK(thread_set_name(parent, "parent") == OA_THREAD_OK);
+    CHECK(thread_set_affinity(parent, 2) == OA_THREAD_OK);
+
+    oa_tid_t child = thread_clone(parent, 51, g_kernel_stack,
+                                  sizeof(g_kernel_stack), (void *)0x66,
+                                  OA_THREAD_FLAG_DETACHED);
+    CHECK(child == 2);
+    fake_context_t *pctx = (fake_context_t *)thread_context(parent);
+    fake_context_t *cctx = (fake_context_t *)thread_context(child);
+    CHECK(cctx != 0 && cctx != pctx);
+    CHECK(cctx && cctx->aspace == (void *)0x66);
+    CHECK(cctx && cctx->kernel_stack == g_kernel_stack);
+    CHECK(cctx && cctx->return_value == 0);
+    oa_thread_info_t info;
+    CHECK(thread_info(child, &info) == OA_THREAD_OK);
+    CHECK(info.tgid == 51);
+    CHECK(info.state == OA_THREAD_STATE_RUNNABLE);
+    CHECK(info.detached == 1);
+    CHECK(info.tls == 0x7000UL);
+    CHECK(info.flags == (OA_THREAD_FLAG_USER | OA_THREAD_FLAG_FPU |
+                         OA_THREAD_FLAG_ASPACE |
+                         OA_THREAD_FLAG_DETACHED));
+    CHECK(thread_affinity(child) == 2);
+    CHECK(strcmp(thread_name(child), "parent") == 0);
+
+    oa_tid_t child_user = thread_clone_user(
+        parent, 52, (void *)0x77,
+        OA_THREAD_FLAG_USER | OA_THREAD_FLAG_FPU | OA_THREAD_FLAG_ASPACE);
+    CHECK(child_user == 3);
+    fake_context_t *uctx = (fake_context_t *)thread_context(child_user);
+    CHECK(uctx != 0 && uctx->kernel_stack != g_kernel_stack);
+    CHECK(uctx && uctx->kernel_stack_size == 8192UL);
+    CHECK(uctx && uctx->aspace == (void *)0x77);
+    CHECK(thread_info(child_user, &info) == OA_THREAD_OK);
+    CHECK(info.tgid == 52);
+    CHECK(info.detached == 0);
+
+    CHECK(thread_clone(99, 53, g_kernel_stack, sizeof(g_kernel_stack), 0,
+                       0) == OA_THREAD_EINVAL);
+    CHECK(thread_clone(parent, 53, g_kernel_stack, 1024, 0, 0) ==
+          OA_THREAD_EINVAL);
+    CHECK(thread_clone(parent, 53, g_kernel_stack, sizeof(g_kernel_stack), 0,
+                       (1u << 30)) == OA_THREAD_ENOTSUP);
+    CHECK(thread_clone_user(parent, 53, 0, (1u << 30)) ==
+          OA_THREAD_ENOTSUP);
+    CHECK(thread_clone_user(99, 53, 0, 0) == OA_THREAD_EINVAL);
+}
+
 int main(void) {
     test_create_and_info();
     test_exit_join_detach();
     test_current_and_frame();
+    test_clone();
     if (failures) {
         printf("thread: %d test(s) failed\n", failures);
         return 1;

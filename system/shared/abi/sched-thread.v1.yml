@@ -1,0 +1,45 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-21
+
+apiVersion: osa/v0
+kind: Interface
+id: sched-thread.v1
+version: 1.0.0
+status: experimental
+summary: 线程级调度策略接口。内核提交当前 CPU 的可运行 TID 列表，组件按 per-CPU 轮转选择下一个 TID；不直接切换上下文，也不依赖 thread.v1/process.v1。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+methods:
+  - name: sched_thread_reset
+    summary: 重置所有 CPU 的线程轮转游标。
+    inputs: []
+    output: void
+    side_effects: none
+    invariants:
+      - 重置后每个 CPU 从候选列表首项开始选择
+
+  - name: sched_thread_pick
+    summary: 从当前 CPU 提供的可运行 TID 列表中选择下一个 TID；按列表顺序轮转，没有候选返回 -1。
+    inputs:
+      - { name: cpu, type: i32 }
+      - { name: current, type: i32 }
+      - { name: tids, type: "const i32*" }
+      - { name: count, type: i32 }
+    output: i32
+    side_effects: none
+    invariants:
+      - count >= 0；count 为 0 时 tids 可以为 NULL
+      - 返回值是 tids[0..count) 中的一个，或 -1
+      - cpu 必须在 [0, 8)，否则返回 -1
+      - tids 为 NULL 或 count <= 0 时返回 -1
+      - 每个 CPU 独立维护轮转状态
+      - current 在候选中时返回其后的下一个候选（循环）
+      - current 不在候选中但上次选中的 TID 仍在候选中时返回其后的下一个候选（循环）
+      - 否则返回候选列表首项
+
+compatibility:
+  abi: function-call
+  languages: [c]

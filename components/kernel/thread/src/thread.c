@@ -310,6 +310,103 @@ oa_tid_t thread_create_user(int tgid,
     return tid;
 }
 
+static oa_tid_t thread_clone_impl(oa_tid_t parent_tid,
+                                  int tgid,
+                                  void *kernel_stack,
+                                  unsigned long kernel_stack_size,
+                                  void *aspace,
+                                  unsigned int flags,
+                                  int owns_stack) {
+    if (tgid < 0 || !kernel_stack || kernel_stack_size < 4096UL) {
+        return OA_THREAD_EINVAL;
+    }
+    if ((flags & ~OA_THREAD_FLAG_MASK) != 0) {
+        return OA_THREAD_ENOTSUP;
+    }
+    oa_thread_t *parent = find_thread(parent_tid);
+    if (!parent || !parent->context) {
+        return OA_THREAD_EINVAL;
+    }
+    oa_thread_t *t = alloc_thread();
+    if (!t) {
+        return OA_THREAD_ENOMEM;
+    }
+    oa_context_t context = 0;
+    int rc = context_clone(parent->context, kernel_stack, kernel_stack_size,
+                           aspace, &context);
+    if (rc != OA_CONTEXT_OK) {
+        free_thread(t);
+        return (oa_tid_t)rc;
+    }
+    oa_tid_t tid = alloc_tid();
+    if (tid <= 0) {
+        defer_context_destroy(context);
+        free_thread(t);
+        return OA_THREAD_ENOMEM;
+    }
+    void *effective_aspace = aspace ? aspace : parent->aspace;
+    unsigned int effective_flags =
+        parent->flags &
+        (OA_THREAD_FLAG_USER | OA_THREAD_FLAG_FPU | OA_THREAD_FLAG_ASPACE);
+    effective_flags |= flags & OA_THREAD_FLAG_DETACHED;
+    if (effective_aspace) {
+        effective_flags |= OA_THREAD_FLAG_ASPACE;
+    }
+    t->tid = tid;
+    t->tgid = tgid;
+    t->state = OA_THREAD_STATE_RUNNABLE;
+    t->flags = effective_flags;
+    t->detached = (flags & OA_THREAD_FLAG_DETACHED) ? 1 : 0;
+    t->affinity = parent->affinity;
+    t->cpu = -1;
+    t->last_cpu = -1;
+    t->tls = parent->tls;
+    t->context = context;
+    t->aspace = effective_aspace;
+    t->kernel_stack = kernel_stack;
+    t->kernel_stack_size = kernel_stack_size;
+    t->owns_stack = owns_stack;
+    strncpy(t->name, parent->name, OA_THREAD_NAME_MAX - 1);
+    t->name[OA_THREAD_NAME_MAX - 1] = 0;
+    link_thread(t);
+    return t->tid;
+}
+
+oa_tid_t thread_clone(oa_tid_t parent,
+                      int tgid,
+                      void *kernel_stack,
+                      unsigned long kernel_stack_size,
+                      void *aspace,
+                      unsigned int flags) {
+    return thread_clone_impl(parent, tgid, kernel_stack,
+                             kernel_stack_size, aspace, flags, 0);
+}
+
+oa_tid_t thread_clone_user(oa_tid_t parent,
+                           int tgid,
+                           void *aspace,
+                           unsigned int flags) {
+    if (tgid < 0 || (flags & ~OA_THREAD_FLAG_MASK) != 0) {
+        return (flags & ~OA_THREAD_FLAG_MASK) != 0
+                   ? OA_THREAD_ENOTSUP
+                   : OA_THREAD_EINVAL;
+    }
+    oa_thread_t *parent_thread = find_thread(parent);
+    if (!parent_thread || !parent_thread->context) {
+        return OA_THREAD_EINVAL;
+    }
+    void *stack = alloc_stack();
+    if (!stack) {
+        return OA_THREAD_ENOMEM;
+    }
+    oa_tid_t tid = thread_clone_impl(parent, tgid, stack,
+                                     OA_KERNEL_STACK_SIZE, aspace, flags, 1);
+    if (tid <= 0) {
+        free_stack(stack);
+    }
+    return tid;
+}
+
 int thread_exit(oa_tid_t tid, int code) {
     oa_thread_t *t = find_thread(tid);
     if (!t) {

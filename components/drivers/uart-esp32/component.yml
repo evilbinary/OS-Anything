@@ -31,7 +31,7 @@ resources:
 architectures: [riscv32, xtensa]
 
 compatibility:
-  families: [baremetal, microkernel]
+  families: [baremetal, monolithic, microkernel]
   domain: kernel
   isa: [rv32imc, esp32]
 

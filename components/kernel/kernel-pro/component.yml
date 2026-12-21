@@ -1,32 +1,47 @@
 # OS-Anything
 # Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
-# Date: 2026-12-19
+# Date: 2026-12-21
 
 apiVersion: osa/v0
 kind: Component
 id: kernel-pro
 role: kernel
 version: 0.1.0
-status: planned
-description: "预留的增强型内核组件（待实现）。"
+status: experimental
+description: "线程调度 baremetal 内核：初始化 serial/irq/pmm/mmu/timer，用 thread.v1 管理线程并以 sched-thread.v1 做 per-CPU 抢占轮转；不依赖 process.v1/sched.v1。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
 targets: [qemu, metal]
-toolchains: [aarch64-none-elf, riscv32-esp-elf]
+toolchains: [riscv32-esp-elf, xtensa-esp32-elf]
 
 provides: [kernel.v1]
-requires: []
+requires:
+  - cpu.v1
+  - serial.v1
+  - exception.v1
+  - irq.v1
+  - irq-controller.v1
+  - pmm.v1
+  - mmu.v1
+  - timer.v1
+  - context.v1
+  - thread.v1
+  - sched-thread.v1
 
-architectures: [arm64, riscv32]
+architectures: [riscv32, xtensa]
 
 compatibility:
-  families: baremetal
+  families: [monolithic]
   domain: kernel
-  isa: [armv8a, rv32imc]
+  isa: [rv32imc, esp32]
 
 implementations:
   default:
     source: src/kernel.c
-    description: 待实现
+    include:
+      - ../kernel/include
+      - ../thread/include
+      - ../../core/sched-thread/include
+    description: thread.v1 + sched-thread.v1 的抢占式线程调度内核

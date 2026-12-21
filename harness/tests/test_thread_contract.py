@@ -21,6 +21,8 @@ class ThreadContractTest(unittest.TestCase):
             "thread_init",
             "thread_create",
             "thread_create_user",
+            "thread_clone",
+            "thread_clone_user",
             "thread_exit",
             "thread_exit_group",
             "thread_detach",
@@ -38,7 +40,7 @@ class ThreadContractTest(unittest.TestCase):
             "thread_next_runnable",
         ):
             self.assertIn(required, methods)
-        self.assertEqual(iface.get("version"), "1.0.0")
+        self.assertEqual(iface.get("version"), "1.1.0")
 
     def test_thread_component_is_active_and_matches_abi(self) -> None:
         doc = spec.load_component(ROOT, "thread")

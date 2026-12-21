@@ -1,0 +1,51 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-21
+
+apiVersion: osa/v0
+kind: Component
+id: process-mt
+role: kernel
+version: 0.1.0
+status: experimental
+description: "多线程进程层：在 thread.v1 上实现 PID/TGID 进程表、线程组创建/克隆/退出/回收、地址空间绑定、wait/事件/休眠；提供 process-mt.v1，不修改旧 process 组件与 process.v1 契约。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [host, qemu, metal]
+toolchains: [native, mainstream, aarch64-none-elf, riscv32-esp-elf, xtensa-esp32-elf, arm-none-eabi]
+
+provides: [process-mt.v1]
+requires: [aspace.v1, context.v1, cpu.v1, pmm.v1, thread.v1, timer.v1]
+
+tests:
+  - id: process-mt-unit
+    source: tests/test_process_mt.c
+    sources:
+      - src/process_mt.c
+      - ../thread/src/thread.c
+    include:
+      - include
+      - ../thread/include
+      - ../cpu/include
+      - ../pmm/include
+      - ../timer/include
+      - ../aspace-nommu/include
+      - ../../runtime/context-arm64/include
+    timeout: 30
+
+architectures: [arm64, riscv32, xtensa, arm]
+
+compatibility:
+  families: [monolithic]
+  domain: kernel
+  isa: [armv8a, rv32imc, esp32, armv7a]
+
+implementations:
+  default:
+    source: src/process_mt.c
+    include:
+      - include
+      - ../thread/include
+    description: thread.v1 之上的多线程进程表（PID 即 TGID，线程由 thread.v1 管理）

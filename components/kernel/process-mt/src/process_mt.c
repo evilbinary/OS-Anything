@@ -1,0 +1,989 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: Apache-2.0
+ * Date: 2026-12-21
+ *
+ * Multi-threaded process layer built on thread.v1.  A process owns a PID
+ * (also used as the thread-group TGID), process metadata and an optional
+ * address space; all execution state (context, stack, TLS, trap frame) lives
+ * in the thread table.  The legacy process component is left untouched.
+ */
+
+#include "process_mt.h"
+#include "thread.h"
+#include "context.h"
+#include "aspace.h"
+#include "cpu.h"
+#include "pmm.h"
+#include "string.h"
+#include "timer.h"
+
+#define OA_PAGE_SIZE 4096UL
+#define OA_PROCESS_MT_CPUS 8
+
+#define OA_PROCESS_MT_STATE_RUNNABLE 1
+#define OA_PROCESS_MT_STATE_BLOCKED 2
+#define OA_PROCESS_MT_STATE_DEAD 3
+#define OA_PROCESS_MT_STATE_STOPPED 4
+
+#define OA_PROCESS_MT_EINVAL (-22)
+#define OA_PROCESS_MT_ENOMEM (-12)
+#define OA_PROCESS_MT_EAGAIN (-11)
+#define OA_PROCESS_MT_ECHILD (-10)
+#define OA_PROCESS_MT_EBUSY (-16)
+
+typedef struct oa_process {
+    process_mt_pid_t pid;
+    oa_tid_t main_tid;
+    process_mt_pid_t parent;
+    int level;
+    int state;
+    int exit_code;
+    process_mt_pid_t waiting_for;
+    int affinity;
+    int kill_pending;
+    unsigned long long cpu_ticks;
+    unsigned long long start_ticks;
+    unsigned long long wake_tick;
+    unsigned long events;
+    unsigned long wait_mask;
+    void *aspace;
+    char name[OA_PROCESS_MT_NAME_MAX];
+    struct oa_process *next;
+} process_mt_t;
+
+static process_mt_t *g_head;
+static process_mt_t *g_free_processes;
+static int g_count;
+
+static process_mt_t *find_process(process_mt_pid_t pid) {
+    for (process_mt_t *p = g_head; p; p = p->next) {
+        if (p->pid == pid) {
+            return p;
+        }
+    }
+    return 0;
+}
+
+static void *alloc_page(void) {
+    void *page = pmm_alloc();
+    if (page) {
+        memset(page, 0, OA_PAGE_SIZE);
+    }
+    return page;
+}
+
+static process_mt_t *alloc_process(void) {
+    process_mt_t *p = g_free_processes;
+    if (p) {
+        g_free_processes = p->next;
+        memset(p, 0, OA_PAGE_SIZE);
+        return p;
+    }
+    return (process_mt_t *)alloc_page();
+}
+
+static void free_process(process_mt_t *p) {
+    if (!p) {
+        return;
+    }
+    p->next = g_free_processes;
+    g_free_processes = p;
+}
+
+static process_mt_pid_t alloc_pid(void) {
+    for (process_mt_pid_t pid = 1; pid > 0; pid++) {
+        if (!find_process(pid)) {
+            return pid;
+        }
+    }
+    return 0;
+}
+
+static void link_process(process_mt_t *p) {
+    p->next = g_head;
+    g_head = p;
+    g_count++;
+}
+
+static void unlink_process(process_mt_t *p) {
+    process_mt_t **link = &g_head;
+    while (*link && *link != p) {
+        link = &(*link)->next;
+    }
+    if (*link == p) {
+        *link = p->next;
+        g_count--;
+    }
+}
+
+static oa_tid_t current_tid_of_process(process_mt_pid_t pid) {
+    oa_tid_t tid = thread_current();
+    if (tid <= 0) {
+        return 0;
+    }
+    oa_thread_info_t info;
+    if (thread_info(tid, &info) != OA_THREAD_OK || info.tgid != pid) {
+        return 0;
+    }
+    return tid;
+}
+
+static oa_tid_t active_tid(const process_mt_t *p) {
+    if (!p) {
+        return 0;
+    }
+    oa_tid_t tid = current_tid_of_process(p->pid);
+    return tid > 0 ? tid : p->main_tid;
+}
+
+static void scan_threads(process_mt_pid_t pid, int *live, int *runnable,
+                         int *blocked) {
+    int live_count = 0;
+    int runnable_count = 0;
+    int blocked_count = 0;
+    for (oa_tid_t tid = thread_first(); tid > 0; tid = thread_next(tid)) {
+        oa_thread_info_t info;
+        if (thread_info(tid, &info) != OA_THREAD_OK ||
+            info.tgid != pid) {
+            continue;
+        }
+        if (info.state != OA_THREAD_STATE_EXITED) {
+            live_count++;
+            if (info.state == OA_THREAD_STATE_RUNNABLE) {
+                runnable_count++;
+            } else if (info.state == OA_THREAD_STATE_BLOCKED) {
+                blocked_count++;
+            }
+        }
+    }
+    if (live) {
+        *live = live_count;
+    }
+    if (runnable) {
+        *runnable = runnable_count;
+    }
+    if (blocked) {
+        *blocked = blocked_count;
+    }
+}
+
+static int process_mt_effective_state(process_mt_t *p) {
+    if (!p) {
+        return 0;
+    }
+    if (p->state == OA_PROCESS_MT_STATE_DEAD) {
+        return OA_PROCESS_MT_STATE_DEAD;
+    }
+    if (p->state == OA_PROCESS_MT_STATE_STOPPED) {
+        return OA_PROCESS_MT_STATE_STOPPED;
+    }
+    if (p->state == OA_PROCESS_MT_STATE_BLOCKED) {
+        return OA_PROCESS_MT_STATE_BLOCKED;
+    }
+    int live = 0;
+    int runnable = 0;
+    int blocked = 0;
+    scan_threads(p->pid, &live, &runnable, &blocked);
+    if (live == 0) {
+        return OA_PROCESS_MT_STATE_DEAD;
+    }
+    if (runnable > 0) {
+        return OA_PROCESS_MT_STATE_RUNNABLE;
+    }
+    if (blocked > 0) {
+        return OA_PROCESS_MT_STATE_BLOCKED;
+    }
+    return OA_PROCESS_MT_STATE_RUNNABLE;
+}
+
+static int sync_process_state(process_mt_t *p) {
+    int state = process_mt_effective_state(p);
+    if (p && state == OA_PROCESS_MT_STATE_DEAD &&
+        p->state == OA_PROCESS_MT_STATE_RUNNABLE) {
+        p->state = OA_PROCESS_MT_STATE_DEAD;
+        oa_thread_info_t info;
+        if (p->main_tid > 0 &&
+            thread_info(p->main_tid, &info) == OA_THREAD_OK) {
+            p->exit_code = info.exit_code;
+        }
+    }
+    return state;
+}
+
+static void block_threads_of(process_mt_pid_t pid) {
+    for (oa_tid_t tid = thread_first(); tid > 0; tid = thread_next(tid)) {
+        oa_thread_info_t info;
+        if (thread_info(tid, &info) == OA_THREAD_OK &&
+            info.tgid == pid && info.state == OA_THREAD_STATE_RUNNABLE) {
+            (void)thread_block(tid);
+        }
+    }
+}
+
+static void wake_threads_of(process_mt_pid_t pid) {
+    for (oa_tid_t tid = thread_first(); tid > 0; tid = thread_next(tid)) {
+        oa_thread_info_t info;
+        if (thread_info(tid, &info) == OA_THREAD_OK &&
+            info.tgid == pid && info.state == OA_THREAD_STATE_BLOCKED) {
+            (void)thread_wake(tid);
+        }
+    }
+}
+
+static oa_tid_t find_thread_of_process(process_mt_pid_t pid) {
+    for (oa_tid_t tid = thread_first(); tid > 0; tid = thread_next(tid)) {
+        oa_thread_info_t info;
+        if (thread_info(tid, &info) == OA_THREAD_OK &&
+            info.tgid == pid) {
+            return tid;
+        }
+    }
+    return 0;
+}
+
+static int try_reap_process(process_mt_t *p) {
+    if (!p) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    oa_tid_t cur = thread_current();
+    if (cur > 0) {
+        oa_thread_info_t info;
+        if (thread_info(cur, &info) == OA_THREAD_OK &&
+            info.tgid == p->pid) {
+            return OA_PROCESS_MT_EBUSY;
+        }
+    }
+    for (;;) {
+        oa_tid_t tid = find_thread_of_process(p->pid);
+        if (tid <= 0) {
+            break;
+        }
+        int rc = thread_join(tid, 0);
+        if (rc == OA_THREAD_EAGAIN) {
+            return OA_PROCESS_MT_EAGAIN;
+        }
+        if (rc != OA_THREAD_OK) {
+            (void)thread_reap();
+            if (find_thread_of_process(p->pid) == tid) {
+                return OA_PROCESS_MT_EBUSY;
+            }
+        }
+    }
+    unlink_process(p);
+    free_process(p);
+    return 0;
+}
+
+static oa_tid_t select_thread_for_process(process_mt_t *p) {
+    if (!p) {
+        return 0;
+    }
+    oa_tid_t cur = current_tid_of_process(p->pid);
+    if (cur > 0 && thread_is_runnable(cur)) {
+        return cur;
+    }
+    if (p->main_tid > 0 && thread_is_runnable(p->main_tid)) {
+        return p->main_tid;
+    }
+    for (oa_tid_t tid = thread_first(); tid > 0; tid = thread_next(tid)) {
+        oa_thread_info_t info;
+        if (thread_info(tid, &info) == OA_THREAD_OK &&
+            info.tgid == p->pid && info.state == OA_THREAD_STATE_RUNNABLE) {
+            return tid;
+        }
+    }
+    for (oa_tid_t tid = thread_first(); tid > 0; tid = thread_next(tid)) {
+        oa_thread_info_t info;
+        if (thread_info(tid, &info) == OA_THREAD_OK &&
+            info.tgid == p->pid && info.state != OA_THREAD_STATE_EXITED) {
+            return tid;
+        }
+    }
+    return 0;
+}
+
+static int wake_parent(process_mt_pid_t child, int code) {
+    process_mt_t *p = find_process(child);
+    if (!p) {
+        return 0;
+    }
+    process_mt_t *parent = find_process(p->parent);
+    if (!parent || parent->state != OA_PROCESS_MT_STATE_BLOCKED) {
+        return 0;
+    }
+    if (parent->waiting_for != 0 && parent->waiting_for != child) {
+        return 0;
+    }
+    parent->state = OA_PROCESS_MT_STATE_RUNNABLE;
+    parent->waiting_for = 0;
+    wake_threads_of(parent->pid);
+    oa_tid_t ptid = active_tid(parent);
+    if (ptid > 0) {
+        (void)thread_set_result(ptid, (unsigned long)code);
+    }
+    return 1;
+}
+
+int process_mt_init(void) {
+    int rc = thread_init();
+    if (rc != OA_THREAD_OK) {
+        return rc;
+    }
+    context_set_aspace_switch((oa_context_aspace_switch_t)aspace_switch);
+    g_head = 0;
+    g_free_processes = 0;
+    g_count = 0;
+    return 0;
+}
+
+process_mt_pid_t process_mt_create(process_mt_entry_t entry,
+                        void *arg,
+                        void *user_stack_top,
+                        void *kernel_stack,
+                        unsigned long kernel_stack_size) {
+    if (!entry || !user_stack_top || !kernel_stack ||
+        kernel_stack_size < 4096UL) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    process_mt_t *p = alloc_process();
+    if (!p) {
+        return OA_PROCESS_MT_ENOMEM;
+    }
+    process_mt_pid_t pid = alloc_pid();
+    if (pid <= 0) {
+        free_process(p);
+        return OA_PROCESS_MT_ENOMEM;
+    }
+    oa_tid_t tid = thread_create(
+        pid, entry, arg, user_stack_top, kernel_stack, kernel_stack_size,
+        (void *)0, OA_THREAD_FLAG_USER | OA_THREAD_FLAG_FPU);
+    if (tid <= 0) {
+        free_process(p);
+        return (process_mt_pid_t)tid;
+    }
+    p->pid = pid;
+    p->main_tid = tid;
+    p->parent = process_mt_current();
+    p->level = OA_PROCESS_MT_LEVEL_KERNEL;
+    p->state = OA_PROCESS_MT_STATE_RUNNABLE;
+    p->affinity = -1;
+    p->start_ticks = timer_ticks();
+    p->aspace = 0;
+    link_process(p);
+    return pid;
+}
+
+process_mt_pid_t process_mt_create_user(process_mt_entry_t entry,
+                             void *arg,
+                             void *user_stack_top,
+                             void *aspace) {
+    if (!entry || !user_stack_top || !aspace) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    process_mt_t *p = alloc_process();
+    if (!p) {
+        return OA_PROCESS_MT_ENOMEM;
+    }
+    process_mt_pid_t pid = alloc_pid();
+    if (pid <= 0) {
+        free_process(p);
+        return OA_PROCESS_MT_ENOMEM;
+    }
+    oa_tid_t tid = thread_create_user(
+        pid, entry, arg, user_stack_top, aspace,
+        OA_THREAD_FLAG_USER | OA_THREAD_FLAG_FPU | OA_THREAD_FLAG_ASPACE);
+    if (tid <= 0) {
+        free_process(p);
+        return (process_mt_pid_t)tid;
+    }
+    p->pid = pid;
+    p->main_tid = tid;
+    p->parent = process_mt_current();
+    p->level = OA_PROCESS_MT_LEVEL_USER;
+    p->state = OA_PROCESS_MT_STATE_RUNNABLE;
+    p->affinity = -1;
+    p->start_ticks = timer_ticks();
+    p->aspace = aspace;
+    link_process(p);
+    return pid;
+}
+
+int process_mt_set_user_args(process_mt_pid_t pid,
+                          unsigned long argc,
+                          unsigned long argv,
+                          unsigned long envp) {
+    process_mt_t *p = find_process(pid);
+    if (!p) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    oa_context_t ctx = thread_context(p->main_tid);
+    if (!ctx) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    if (context_set_reg(ctx, OA_CONTEXT_REG_ARG0, argc) != OA_CONTEXT_OK ||
+        context_set_reg(ctx, OA_CONTEXT_REG_ARG1, argv) != OA_CONTEXT_OK ||
+        context_set_reg(ctx, OA_CONTEXT_REG_ARG2, envp) != OA_CONTEXT_OK) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    return 0;
+}
+
+process_mt_pid_t process_mt_fork(process_mt_pid_t parent, void *aspace) {
+    process_mt_t *parent_process = find_process(parent);
+    if (!parent_process || !aspace) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    oa_thread_info_t parent_info;
+    if (thread_info(parent_process->main_tid, &parent_info) != OA_THREAD_OK) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    process_mt_t *p = alloc_process();
+    if (!p) {
+        return OA_PROCESS_MT_ENOMEM;
+    }
+    process_mt_pid_t pid = alloc_pid();
+    if (pid <= 0) {
+        free_process(p);
+        return OA_PROCESS_MT_ENOMEM;
+    }
+    unsigned int flags =
+        (parent_info.flags &
+         (OA_THREAD_FLAG_USER | OA_THREAD_FLAG_FPU | OA_THREAD_FLAG_ASPACE)) |
+        OA_THREAD_FLAG_ASPACE;
+    oa_tid_t tid = thread_clone_user(parent_process->main_tid, pid, aspace,
+                                     flags);
+    if (tid <= 0) {
+        free_process(p);
+        return (process_mt_pid_t)tid;
+    }
+    p->pid = pid;
+    p->main_tid = tid;
+    p->parent = parent;
+    p->level = parent_process->level;
+    p->state = OA_PROCESS_MT_STATE_RUNNABLE;
+    p->affinity = parent_process->affinity;
+    p->start_ticks = timer_ticks();
+    p->aspace = aspace;
+    strncpy(p->name, parent_process->name, OA_PROCESS_MT_NAME_MAX - 1);
+    p->name[OA_PROCESS_MT_NAME_MAX - 1] = 0;
+    if (p->name[0]) {
+        (void)thread_set_name(tid, p->name);
+    }
+    link_process(p);
+    return pid;
+}
+
+void *process_mt_frame(process_mt_pid_t pid) {
+    process_mt_t *p = find_process(pid);
+    if (!p) {
+        return 0;
+    }
+    return thread_frame(active_tid(p));
+}
+
+int process_mt_set_frame(process_mt_pid_t pid, void *frame) {
+    process_mt_t *p = find_process(pid);
+    if (!p || !frame) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    return thread_set_frame(active_tid(p), frame) == OA_THREAD_OK
+               ? 0
+               : OA_PROCESS_MT_EINVAL;
+}
+
+struct oa_context *process_mt_context(process_mt_pid_t pid) {
+    process_mt_t *p = find_process(pid);
+    if (!p) {
+        return 0;
+    }
+    return thread_context(active_tid(p));
+}
+
+void *process_mt_switch_to(process_mt_pid_t pid) {
+    process_mt_t *p = find_process(pid);
+    if (!p) {
+        return 0;
+    }
+    oa_tid_t tid = select_thread_for_process(p);
+    return tid > 0 ? thread_switch_to(tid) : 0;
+}
+
+int process_mt_set_result(process_mt_pid_t pid, unsigned long value) {
+    process_mt_t *p = find_process(pid);
+    if (!p) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    return thread_set_result(active_tid(p), value) == OA_THREAD_OK
+               ? 0
+               : OA_PROCESS_MT_EINVAL;
+}
+
+int process_mt_set_aspace(process_mt_pid_t pid, void *space) {
+    process_mt_t *p = find_process(pid);
+    if (!p || !space) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    p->aspace = space;
+    for (oa_tid_t tid = thread_first(); tid > 0; tid = thread_next(tid)) {
+        oa_thread_info_t info;
+        if (thread_info(tid, &info) != OA_THREAD_OK ||
+            info.tgid != pid) {
+            continue;
+        }
+        oa_context_t ctx = thread_context(tid);
+        if (ctx && context_bind_aspace(ctx, space) != OA_CONTEXT_OK) {
+            return OA_PROCESS_MT_EINVAL;
+        }
+    }
+    return 0;
+}
+
+void *process_mt_aspace(process_mt_pid_t pid) {
+    process_mt_t *p = find_process(pid);
+    return p ? p->aspace : 0;
+}
+
+process_mt_pid_t process_mt_current(void) {
+    oa_tid_t tid = thread_current();
+    if (tid <= 0) {
+        return 0;
+    }
+    oa_thread_info_t info;
+    if (thread_info(tid, &info) != OA_THREAD_OK) {
+        return 0;
+    }
+    process_mt_t *p = find_process(info.tgid);
+    return p ? p->pid : 0;
+}
+
+void process_mt_account_tick(void) {
+    process_mt_t *p = find_process(process_mt_current());
+    if (p && sync_process_state(p) == OA_PROCESS_MT_STATE_RUNNABLE) {
+        p->cpu_ticks++;
+    }
+}
+
+int process_mt_set_current(process_mt_pid_t pid) {
+    if (pid == 0) {
+        return thread_set_current(0) == OA_THREAD_OK ? 0 : OA_PROCESS_MT_EINVAL;
+    }
+    process_mt_t *p = find_process(pid);
+    if (!p) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    oa_tid_t tid = select_thread_for_process(p);
+    if (tid <= 0) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    return thread_set_current(tid) == OA_THREAD_OK ? 0 : OA_PROCESS_MT_EINVAL;
+}
+
+int process_mt_count(void) {
+    return g_count;
+}
+
+int process_mt_exit(process_mt_pid_t pid, int code) {
+    process_mt_t *p = find_process(pid);
+    if (!p) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    for (process_mt_t *q = g_head; q; q = q->next) {
+        if (q != p && q->parent == pid) {
+            q->parent = 0;
+        }
+    }
+    p->state = OA_PROCESS_MT_STATE_DEAD;
+    p->exit_code = code;
+    (void)thread_exit_group(pid, code);
+    if (wake_parent(pid, code)) {
+        (void)try_reap_process(p);
+    }
+    return 0;
+}
+
+process_mt_pid_t process_mt_next_runnable(process_mt_pid_t current) {
+    if (!g_head) {
+        return 0;
+    }
+    process_mt_t *cur = find_process(current);
+    process_mt_t *start = cur && cur->next ? cur->next : g_head;
+    process_mt_t *p = start;
+    do {
+        if (process_mt_is_available(p->pid)) {
+            return p->pid;
+        }
+        p = p->next ? p->next : g_head;
+    } while (p != start);
+    return 0;
+}
+
+int process_mt_exit_code(process_mt_pid_t pid) {
+    process_mt_t *p = find_process(pid);
+    if (!p) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    if (sync_process_state(p) != OA_PROCESS_MT_STATE_DEAD) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    return p->exit_code;
+}
+
+int process_mt_is_runnable(process_mt_pid_t pid) {
+    process_mt_t *p = find_process(pid);
+    if (!p) {
+        return 0;
+    }
+    return sync_process_state(p) == OA_PROCESS_MT_STATE_RUNNABLE;
+}
+
+int process_mt_is_available(process_mt_pid_t pid) {
+    process_mt_t *p = find_process(pid);
+    if (!p || p->kill_pending) {
+        return 0;
+    }
+    if (sync_process_state(p) != OA_PROCESS_MT_STATE_RUNNABLE) {
+        return 0;
+    }
+    for (oa_tid_t tid = thread_first(); tid > 0; tid = thread_next(tid)) {
+        oa_thread_info_t info;
+        if (thread_info(tid, &info) == OA_THREAD_OK &&
+            info.tgid == pid && info.state == OA_THREAD_STATE_RUNNABLE &&
+            thread_is_available(tid)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int process_mt_affinity(process_mt_pid_t pid) {
+    process_mt_t *p = find_process(pid);
+    return p ? p->affinity : OA_PROCESS_MT_EINVAL;
+}
+
+int process_mt_mark_kill(process_mt_pid_t pid) {
+    process_mt_t *p = find_process(pid);
+    if (!p) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    p->kill_pending = 1;
+    return 0;
+}
+
+int process_mt_kill_pending(process_mt_pid_t pid) {
+    process_mt_t *p = find_process(pid);
+    return p ? p->kill_pending : 0;
+}
+
+int process_mt_running_cpu(process_mt_pid_t pid) {
+    return current_tid_of_process(pid) > 0 ? (int)cpu_id() : -1;
+}
+
+int process_mt_set_affinity(process_mt_pid_t pid, int cpu) {
+    process_mt_t *p = find_process(pid);
+    if (!p || cpu < -1 || cpu >= OA_PROCESS_MT_CPUS) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    for (oa_tid_t tid = thread_first(); tid > 0; tid = thread_next(tid)) {
+        oa_thread_info_t info;
+        if (thread_info(tid, &info) == OA_THREAD_OK && info.tgid == pid) {
+            if (thread_set_affinity(tid, cpu) != OA_THREAD_OK) {
+                return OA_PROCESS_MT_EINVAL;
+            }
+        }
+    }
+    p->affinity = cpu;
+    return 0;
+}
+
+int process_mt_is_blocked(process_mt_pid_t pid) {
+    process_mt_t *p = find_process(pid);
+    if (!p) {
+        return 0;
+    }
+    return sync_process_state(p) == OA_PROCESS_MT_STATE_BLOCKED;
+}
+
+int process_mt_is_stopped(process_mt_pid_t pid) {
+    process_mt_t *p = find_process(pid);
+    if (!p) {
+        return 0;
+    }
+    return sync_process_state(p) == OA_PROCESS_MT_STATE_STOPPED;
+}
+
+int process_mt_stop(process_mt_pid_t pid) {
+    process_mt_t *p = find_process(pid);
+    if (!p || sync_process_state(p) != OA_PROCESS_MT_STATE_RUNNABLE) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    p->state = OA_PROCESS_MT_STATE_STOPPED;
+    p->waiting_for = 0;
+    block_threads_of(pid);
+    return 0;
+}
+
+int process_mt_continue(process_mt_pid_t pid) {
+    process_mt_t *p = find_process(pid);
+    if (!p) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    if (p->state == OA_PROCESS_MT_STATE_STOPPED) {
+        p->state = OA_PROCESS_MT_STATE_RUNNABLE;
+        wake_threads_of(pid);
+    }
+    return 0;
+}
+
+process_mt_pid_t process_mt_wait(process_mt_pid_t pid, int *code) {
+    if (pid > 0) {
+        process_mt_t *p = find_process(pid);
+        if (!p || sync_process_state(p) != OA_PROCESS_MT_STATE_DEAD) {
+            return 0;
+        }
+        int value = p->exit_code;
+        if (try_reap_process(p) != 0) {
+            return 0;
+        }
+        if (code) {
+            *code = value;
+        }
+        return pid;
+    }
+    process_mt_t *p = g_head;
+    while (p) {
+        process_mt_t *next = p->next;
+        if (sync_process_state(p) == OA_PROCESS_MT_STATE_DEAD) {
+            process_mt_pid_t found = p->pid;
+            int value = p->exit_code;
+            if (try_reap_process(p) == 0) {
+                if (code) {
+                    *code = value;
+                }
+                return found;
+            }
+        }
+        p = next;
+    }
+    return 0;
+}
+
+int process_mt_set_parent(process_mt_pid_t pid, process_mt_pid_t parent) {
+    process_mt_t *p = find_process(pid);
+    if (!p || (parent != 0 && !find_process(parent))) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    p->parent = parent;
+    return 0;
+}
+
+int process_mt_try_wait(process_mt_pid_t pid, int *code) {
+    process_mt_pid_t current = process_mt_current();
+    if (pid > 0) {
+        process_mt_t *p = find_process(pid);
+        if (!p || p->parent != current) {
+            return OA_PROCESS_MT_ECHILD;
+        }
+        if (sync_process_state(p) != OA_PROCESS_MT_STATE_DEAD) {
+            return OA_PROCESS_MT_EAGAIN;
+        }
+        int value = p->exit_code;
+        if (try_reap_process(p) != 0) {
+            return OA_PROCESS_MT_EAGAIN;
+        }
+        if (code) {
+            *code = value;
+        }
+        return pid;
+    }
+
+    int any_child = 0;
+    for (process_mt_t *p = g_head; p;) {
+        process_mt_t *next = p->next;
+        if (p->parent == current) {
+            any_child = 1;
+            if (sync_process_state(p) == OA_PROCESS_MT_STATE_DEAD) {
+                process_mt_pid_t found = p->pid;
+                int value = p->exit_code;
+                if (try_reap_process(p) == 0) {
+                    if (code) {
+                        *code = value;
+                    }
+                    return found;
+                }
+            }
+        }
+        p = next;
+    }
+    return any_child ? OA_PROCESS_MT_EAGAIN : OA_PROCESS_MT_ECHILD;
+}
+
+int process_mt_block(process_mt_pid_t pid, process_mt_pid_t waiting_for) {
+    process_mt_t *p = find_process(pid);
+    if (!p || sync_process_state(p) != OA_PROCESS_MT_STATE_RUNNABLE) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    p->state = OA_PROCESS_MT_STATE_BLOCKED;
+    p->waiting_for = waiting_for;
+    p->wake_tick = 0;
+    block_threads_of(pid);
+    return 0;
+}
+
+int process_mt_wake(process_mt_pid_t pid) {
+    process_mt_t *p = find_process(pid);
+    if (!p || p->state != OA_PROCESS_MT_STATE_BLOCKED) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    p->state = OA_PROCESS_MT_STATE_RUNNABLE;
+    p->waiting_for = 0;
+    p->wait_mask = 0;
+    p->wake_tick = 0;
+    wake_threads_of(pid);
+    return 0;
+}
+
+int process_mt_sleep_ticks(process_mt_pid_t pid, unsigned long long ticks) {
+    process_mt_t *p = find_process(pid);
+    if (!p || sync_process_state(p) != OA_PROCESS_MT_STATE_RUNNABLE ||
+        ticks == 0) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    unsigned long long now = timer_ticks();
+    p->state = OA_PROCESS_MT_STATE_BLOCKED;
+    p->waiting_for = 0;
+    p->wait_mask = 0;
+    p->wake_tick = now + ticks;
+    if (p->wake_tick == 0) {
+        p->wake_tick = 1;
+    }
+    block_threads_of(pid);
+    return 0;
+}
+
+int process_mt_wake_expired(unsigned long long now_ticks) {
+    int woke = 0;
+    for (process_mt_t *p = g_head; p; p = p->next) {
+        if (p->state == OA_PROCESS_MT_STATE_BLOCKED &&
+            p->wake_tick != 0 && now_ticks >= p->wake_tick) {
+            if (process_mt_wake(p->pid) == 0) {
+                woke++;
+            }
+        }
+    }
+    return woke;
+}
+
+int process_mt_reap_orphans(void) {
+    int count = 0;
+    process_mt_t *p = g_head;
+    while (p) {
+        process_mt_t *next = p->next;
+        if (p->parent == 0 &&
+            sync_process_state(p) == OA_PROCESS_MT_STATE_DEAD) {
+            if (try_reap_process(p) == 0) {
+                count++;
+            }
+        }
+        p = next;
+    }
+    return count;
+}
+
+int process_mt_info(process_mt_pid_t pid, process_mt_info_t *info) {
+    process_mt_t *p = find_process(pid);
+    if (!p || !info) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    int state = sync_process_state(p);
+    oa_thread_info_t tinfo;
+    oa_tid_t tid = active_tid(p);
+    int cpu = -1;
+    if (tid > 0 && thread_info(tid, &tinfo) == OA_THREAD_OK) {
+        cpu = tinfo.cpu;
+    }
+    memset(info, 0, sizeof(*info));
+    info->pid = p->pid;
+    info->parent = p->parent;
+    info->level = p->level;
+    info->state = state;
+    info->cpu = cpu;
+    info->exit_code = p->exit_code;
+    info->mem_bytes = p->aspace
+                          ? aspace_memory_bytes((oa_aspace_t)p->aspace)
+                          : 0;
+    info->cpu_ticks = p->cpu_ticks;
+    info->start_ticks = p->start_ticks;
+    strncpy(info->name, p->name, OA_PROCESS_MT_NAME_MAX - 1);
+    info->name[OA_PROCESS_MT_NAME_MAX - 1] = 0;
+    return 0;
+}
+
+int process_mt_set_name(process_mt_pid_t pid, const char *name) {
+    process_mt_t *p = find_process(pid);
+    if (!p) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    strncpy(p->name, name ? name : "", OA_PROCESS_MT_NAME_MAX - 1);
+    p->name[OA_PROCESS_MT_NAME_MAX - 1] = 0;
+    if (p->main_tid > 0) {
+        (void)thread_set_name(p->main_tid, p->name);
+    }
+    return 0;
+}
+
+const char *process_mt_name(process_mt_pid_t pid) {
+    process_mt_t *p = find_process(pid);
+    return p ? p->name : "";
+}
+
+process_mt_pid_t process_mt_first(void) {
+    return g_head ? g_head->pid : 0;
+}
+
+process_mt_pid_t process_mt_next(process_mt_pid_t pid) {
+    process_mt_t *p = find_process(pid);
+    return p && p->next ? p->next->pid : 0;
+}
+
+int process_mt_set_wait_mask(process_mt_pid_t pid, unsigned long mask) {
+    process_mt_t *p = find_process(pid);
+    if (!p) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    p->wait_mask = mask;
+    return 0;
+}
+
+unsigned long process_mt_take_events(process_mt_pid_t pid, unsigned long mask) {
+    process_mt_t *p = find_process(pid);
+    if (!p) {
+        return 0;
+    }
+    unsigned long ready = p->events & mask;
+    p->events &= ~mask;
+    return ready;
+}
+
+int process_mt_raise_event(process_mt_pid_t pid, unsigned long bits) {
+    process_mt_t *p = find_process(pid);
+    if (!p) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    p->events |= bits;
+    if (p->state == OA_PROCESS_MT_STATE_BLOCKED && p->wait_mask != 0 &&
+        (p->events & p->wait_mask) != 0) {
+        unsigned long ready = p->events & p->wait_mask;
+        p->events &= ~ready;
+        p->wait_mask = 0;
+        p->state = OA_PROCESS_MT_STATE_RUNNABLE;
+        p->waiting_for = 0;
+        wake_threads_of(pid);
+        oa_tid_t tid = active_tid(p);
+        if (tid > 0) {
+            (void)thread_set_result(tid, ready);
+        }
+    }
+    return 0;
+}
