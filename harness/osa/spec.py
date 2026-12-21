@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from pathlib import Path
 
 import yaml
@@ -314,7 +315,11 @@ THIRD_PARTY_PREFIX = "$third_party/"
 
 
 def resolve_component_path(
-    root: Path, component_dir: Path, component: dict, value: object
+    root: Path,
+    component_dir: Path,
+    component: dict,
+    value: object,
+    progress: Callable[[str], None] | None = None,
 ) -> Path:
     """Resolve an implementation path, fetching third_party sources lazily."""
     text = str(value)
@@ -322,7 +327,10 @@ def resolve_component_path(
         from . import thirdparty
 
         base = thirdparty.ensure_component_source(
-            Path(root), component, Path(component_dir)
+            Path(root),
+            component,
+            Path(component_dir),
+            progress=progress,
         )
         return base / text[len(THIRD_PARTY_PREFIX):]
     if text.startswith("$cache/"):

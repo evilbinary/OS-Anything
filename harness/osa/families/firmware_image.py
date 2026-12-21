@@ -835,6 +835,7 @@ def _provider_deps(
     sources: list[Path],
     includes: list[Path],
     seen: set[str],
+    progress: Callable[[str], None] | None = None,
 ) -> None:
     """Append a selected provider's user sources/includes and recurse."""
     if provider_id in seen:
@@ -856,32 +857,47 @@ def _provider_deps(
         source = user_impl.get("source")
         if source:
             sources.append(
-                spec.resolve_component_path(root, provider_dir, provider, source)
+                spec.resolve_component_path(
+                    root, provider_dir, provider, source, progress=progress
+                )
             )
         sources.extend(
-            spec.resolve_component_path(root, provider_dir, provider, src)
+            spec.resolve_component_path(
+                root, provider_dir, provider, src, progress=progress
+            )
             for src in user_impl.get("sources") or []
         )
 
     for inc in (user_impl.get("include") or []):
         includes.append(
-            spec.resolve_component_path(root, provider_dir, provider, inc)
+            spec.resolve_component_path(
+                root, provider_dir, provider, inc, progress=progress
+            )
         )
     for inc in (arch_impl.get("include") or []):
         includes.append(
-            spec.resolve_component_path(root, provider_dir, provider, inc)
+            spec.resolve_component_path(
+                root, provider_dir, provider, inc, progress=progress
+            )
         )
     includes.extend(_default_include(provider_dir))
 
     for interface_id in provider.get("requires") or []:
         next_id = providers.get(str(interface_id))
         if next_id:
-            _provider_deps(root, next_id, providers, arch, sources, includes,
-                           seen)
+            _provider_deps(
+                root, next_id, providers, arch, sources, includes, seen,
+                progress=progress,
+            )
 
 
-def _resolve_user_app(root: Path, entry, providers: dict[str, str] | None = None,
-                      arch: str | None = None) -> dict:
+def _resolve_user_app(
+    root: Path,
+    entry,
+    providers: dict[str, str] | None = None,
+    arch: str | None = None,
+    progress: Callable[[str], None] | None = None,
+) -> dict:
     """Resolve a user app from a component id or a legacy source path.
 
     Preferred form is a component id (or {"id": alias, "component": id}).
@@ -921,22 +937,30 @@ def _resolve_user_app(root: Path, entry, providers: dict[str, str] | None = None
             raise RuntimeError(f"user app {component_id} has no source")
         component_dir = spec.component_dir(root, str(component_id))
         sources = [
-            spec.resolve_component_path(root, component_dir, component, app_source)
+            spec.resolve_component_path(
+                root, component_dir, component, app_source, progress=progress
+            )
         ]
         sources.extend(
-            spec.resolve_component_path(root, component_dir, component, src)
+            spec.resolve_component_path(
+                root, component_dir, component, src, progress=progress
+            )
             for src in user_impl.get("sources") or []
         )
         includes = [
-            spec.resolve_component_path(root, component_dir, component, inc)
+            spec.resolve_component_path(
+                root, component_dir, component, inc, progress=progress
+            )
             for inc in (user_impl.get("include") or impl.get("include") or [])
         ]
         seen: set[str] = set()
         for interface_id in component.get("requires") or []:
             provider_id = (providers or {}).get(str(interface_id))
             if provider_id:
-                _provider_deps(root, provider_id, providers or {}, arch,
-                               sources, includes, seen)
+                _provider_deps(
+                    root, provider_id, providers or {}, arch,
+                    sources, includes, seen, progress=progress,
+                )
         sources = _unique(sources)
         includes = _unique(includes)
         if app_id is None:
@@ -950,11 +974,12 @@ def _resolve_user_app(root: Path, entry, providers: dict[str, str] | None = None
         linker_value = user_impl.get("linker") or impl.get("linker")
         if linker_value:
             app_linker = spec.resolve_component_path(
-                root, component_dir, component, linker_value
+                root, component_dir, component, linker_value,
+                progress=progress,
             )
         for archive in user_impl.get("archives") or []:
             app_archives.append(str(spec.resolve_component_path(
-                root, component_dir, component, archive
+                root, component_dir, component, archive, progress=progress
             )))
 
     for source_path in sources:
@@ -1650,12 +1675,22 @@ def build(
 ) -> dict:
     root = Path(root)
     out_dir = Path(out_dir)
+    stage_percent = 0
+
+    def report(percent: int, label: str) -> None:
+        nonlocal stage_percent
+        stage_percent = percent
+        _report(progress, percent, label)
+
+    def report_download(message: str) -> None:
+        _report(progress, stage_percent, message)
+
     try:
         workers = compile_pool.resolve_jobs(jobs)
     except ValueError as exc:
         return _error(str(exc))
 
-    _report(progress, 0, "准备镜像")
+    report(0, "准备镜像")
     platform = plan.get("platform") or {}
     arch = platform.get("arch")
     if arch not in (
@@ -1724,7 +1759,7 @@ def build(
                     if disk.get("file"):
                         required.append(image_dir / str(disk["file"]))
                 if required and all(path.is_file() for path in required):
-                    _report(progress, 100, "缓存命中")
+                    report(100, "缓存命中")
                     return {
                         "ok": True,
                         "built": int(manifest.get("built") or 0),
@@ -1789,14 +1824,14 @@ def build(
     if not boot_source:
         return _error(f"component {boot_id} has no source for arch={arch}")
     sources.append(
-        spec.resolve_component_path(root, boot_dir, boot, boot_source)
+        spec.resolve_component_path(root, boot_dir, boot, boot_source, progress=report_download)
     )
     sources.extend(
-        spec.resolve_component_path(root, boot_dir, boot, src)
+        spec.resolve_component_path(root, boot_dir, boot, src, progress=report_download)
         for src in (boot_arch.get("sources") or boot_impl.get("sources") or [])
     )
     includes.extend(
-        spec.resolve_component_path(root, boot_dir, boot, inc)
+        spec.resolve_component_path(root, boot_dir, boot, inc, progress=report_download)
         for inc in (boot_arch.get("include") or boot_impl.get("include") or [])
     )
     includes.extend(_default_include(boot_dir))
@@ -1860,15 +1895,16 @@ def build(
             )
         sources.append(
             spec.resolve_component_path(
-                root, component_path, component, main_source
+                root, component_path, component, main_source,
+                progress=report_download,
             )
         )
         sources.extend(
-            spec.resolve_component_path(root, component_path, component, src)
+            spec.resolve_component_path(root, component_path, component, src, progress=report_download)
             for src in (arch_build.get("sources") or impl.get("sources") or [])
         )
         includes.extend(
-            spec.resolve_component_path(root, component_path, component, inc)
+            spec.resolve_component_path(root, component_path, component, inc, progress=report_download)
             for inc in (arch_build.get("include") or impl.get("include") or [])
         )
         includes.extend(_default_include(component_path))
@@ -1887,14 +1923,15 @@ def build(
             runtime_dir,
             runtime,
             runtime_build.get("source", runtime_impl["source"]),
+            progress=report_download,
         )
     )
     sources.extend(
-        spec.resolve_component_path(root, runtime_dir, runtime, src)
+        spec.resolve_component_path(root, runtime_dir, runtime, src, progress=report_download)
         for src in runtime_build.get("sources") or []
     )
     includes.extend(
-        spec.resolve_component_path(root, runtime_dir, runtime, inc)
+        spec.resolve_component_path(root, runtime_dir, runtime, inc, progress=report_download)
         for inc in runtime_build.get("include") or []
     )
     includes.extend(_default_include(runtime_dir))
@@ -1974,7 +2011,7 @@ def build(
         for inc in (runtime_user.get("include")
                     or (runtime_impl or {}).get("include") or []):
             user_includes.append(
-                spec.resolve_component_path(root, runtime_dir, runtime, inc)
+                spec.resolve_component_path(root, runtime_dir, runtime, inc, progress=report_download)
             )
         user_includes.extend(_default_include(runtime_dir))
     except Exception:
@@ -1987,7 +2024,7 @@ def build(
         user_ld_path = root / build_cfg["user_ld"]
     lib_objects: list[Path] = []
     lib_jobs: list[compile_pool.CompileJob] = []
-    _report(progress, 2, "编译用户态库")
+    report(2, "编译用户态库")
     user_libs = spec.resolve_user_libs(build_cfg)
     if app_entries and "libuser" not in user_libs:
         user_libs.insert(0, "libuser")
@@ -2011,12 +2048,12 @@ def build(
         if user_ld_path is None and lib_user.get("linker"):
             user_ld_path = lib_dir / lib_user["linker"]
         public_includes = [
-            spec.resolve_component_path(root, lib_dir, lib, inc)
+            spec.resolve_component_path(root, lib_dir, lib, inc, progress=report_download)
             for inc in lib_user.get("include") or []
         ]
         public_includes.extend(_default_include(lib_dir))
         private_includes = [
-            spec.resolve_component_path(root, lib_dir, lib, inc)
+            spec.resolve_component_path(root, lib_dir, lib, inc, progress=report_download)
             for inc in impl.get("include") or []
         ]
         lib_includes = private_includes + public_includes
@@ -2029,11 +2066,12 @@ def build(
             user_includes.extend(public_includes)
         lib_sources = [
             spec.resolve_component_path(
-                root, lib_dir, lib, impl["source"]
+                root, lib_dir, lib, impl["source"],
+                progress=report_download,
             )
         ]
         lib_sources.extend(
-            spec.resolve_component_path(root, lib_dir, lib, src)
+            spec.resolve_component_path(root, lib_dir, lib, src, progress=report_download)
             for src in (impl.get("sources") or lib_user.get("sources") or [])
         )
         for lib_source_index, lib_src in enumerate(lib_sources):
@@ -2053,8 +2091,7 @@ def build(
             lib_objects.append(lib_obj)
 
     def _lib_progress(result: compile_pool.CompileResult, completed: int) -> None:
-        _report(
-            progress,
+        report(
             2 + int(3 * completed / max(1, len(lib_jobs))),
             result.job.label,
         )
@@ -2077,7 +2114,7 @@ def build(
         try:
             providers = assembly.providers(assembly_plan)
             user_specs = [
-                _resolve_user_app(root, entry, providers, arch)
+                _resolve_user_app(root, entry, providers, arch, progress=report_download)
                 for entry in app_entries
             ]
         except Exception as exc:
@@ -2086,7 +2123,7 @@ def build(
     if not assembly_plan and raw_apps:
         try:
             providers = _resolve_providers(root, system)
-            user_specs = [_resolve_user_app(root, entry, providers, arch)
+            user_specs = [_resolve_user_app(root, entry, providers, arch, progress=report_download)
                           for entry in raw_apps]
         except Exception as exc:
             return _error(str(exc))
@@ -2188,8 +2225,7 @@ def build(
         })
 
     def _app_progress(result: compile_pool.CompileResult, completed: int) -> None:
-        _report(
-            progress,
+        report(
             5 + int(5 * completed / max(1, len(app_jobs))),
             result.job.label,
         )
@@ -2266,7 +2302,7 @@ def build(
     if build_dir not in includes:
         includes.append(build_dir)
 
-    _report(progress, 10, "编译内核组件")
+    report(10, "编译内核组件")
     kernel_jobs: list[compile_pool.CompileJob] = []
     for index, source in enumerate(sources):
         obj = build_dir / f"{index:02d}-{source.stem}.o"
@@ -2289,8 +2325,7 @@ def build(
         objects.append(obj)
 
     def _kernel_progress(result: compile_pool.CompileResult, completed: int) -> None:
-        _report(
-            progress,
+        report(
             10 + int(80 * completed / max(1, len(kernel_jobs))),
             result.job.label,
         )
@@ -2308,7 +2343,7 @@ def build(
         log_path.write_text("\n".join(log), encoding="utf-8")
         return _error(kernel_failure.job.error, log_path=str(log_path))
 
-    _report(progress, 92, "链接内核")
+    report(92, "链接内核")
     if gcc_mode:
         link_command = [
             compiler,
@@ -2348,7 +2383,7 @@ def build(
         log_path.write_text("\n".join(log), encoding="utf-8")
         return _error(f"{arch} link failed", log_path=str(log_path))
 
-    _report(progress, 96, "生成镜像文件")
+    report(96, "生成镜像文件")
     esp32c3_flash = None
     esp32_flash = None
     flash_image_kind = str(build_cfg.get("flash_image") or "")
@@ -2474,7 +2509,7 @@ def build(
         "verify": system.get("verify") or {},
         "built": built,
     }
-    _report(progress, 100, "完成")
+    report(100, "完成")
     if system.get("target") == "metal":
         expect = (system.get("verify") or {}).get("expect") or []
         load_cfg = system.get("load") or {}

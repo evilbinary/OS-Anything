@@ -36,6 +36,7 @@ import tempfile
 import urllib.parse
 import urllib.request
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
 
 THIRD_PARTY_PREFIX = "$third_party/"
@@ -169,7 +170,33 @@ def _copy_local_directory(source: Path, dest: Path) -> None:
     shutil.copytree(source, dest, symlinks=True, ignore=ignore)
 
 
-def _download(url: str, dest: Path, timeout: float) -> None:
+def _notify(
+    progress: Callable[[str], None] | None, message: str
+) -> None:
+    if progress is not None:
+        progress(message)
+
+
+def _format_bytes(size: int) -> str:
+    if size < 1024:
+        return f"{size} B"
+    if size < 1024 * 1024:
+        return f"{size / 1024:.1f} KiB"
+    return f"{size / (1024 * 1024):.1f} MiB"
+
+
+def _url_filename(url: str) -> str:
+    parsed = urllib.parse.urlparse(url)
+    name = Path(urllib.request.url2pathname(parsed.path)).name
+    return name or url
+
+
+def _download(
+    url: str,
+    dest: Path,
+    timeout: float,
+    progress: Callable[[int, int | None], None] | None = None,
+) -> None:
     local = _local_path(url)
     if local is not None:
         if not local.is_file():
@@ -182,7 +209,31 @@ def _download(url: str, dest: Path, timeout: float) -> None:
     )
     with urllib.request.urlopen(request, timeout=timeout) as response, \
             Path(dest).open("wb") as out:
-        shutil.copyfileobj(response, out, length=64 * 1024)
+        total: int | None = None
+        raw_length = response.headers.get("Content-Length")
+        if raw_length and raw_length.strip().isdigit():
+            total = int(raw_length.strip())
+        received = 0
+        last_percent = -1
+        last_bytes = 0
+        while True:
+            chunk = response.read(64 * 1024)
+            if not chunk:
+                break
+            out.write(chunk)
+            received += len(chunk)
+            if progress is None:
+                continue
+            if total and total > 0:
+                percent = min(100, received * 100 // total)
+                if percent >= 100 or percent - last_percent >= 5:
+                    progress(received, total)
+                    last_percent = percent
+            elif received - last_bytes >= 512 * 1024:
+                progress(received, None)
+                last_bytes = received
+        if progress is not None and total and total > 0 and last_percent < 100:
+            progress(received, total)
 
 
 def _archive_members(path: Path) -> tuple[str, list[tuple[str, bool]]]:
@@ -273,11 +324,18 @@ def _apply_unified_patch(patch_path: Path, base_dir: Path) -> None:
     target_file: Path | None = None
     target_lines: list[str] | None = None
     delta = 0
+    def flush() -> None:
+        if target_file is not None and target_lines is not None:
+            target_file.write_text(
+                "\n".join(target_lines) + "\n", encoding="utf-8"
+            )
+
     while index < len(lines):
         line = lines[index]
         if line.startswith("--- "):
             if index + 1 >= len(lines) or not lines[index + 1].startswith("+++ "):
                 raise RuntimeError(f"invalid patch header in {patch_path.name}")
+            flush()
             header = lines[index + 1][4:].split("\t", 1)[0].strip()
             for prefix in ("b/", "a/"):
                 if header.startswith(prefix):
@@ -343,12 +401,14 @@ def _apply_unified_patch(patch_path: Path, base_dir: Path) -> None:
                 index += 1
             continue
         index += 1
-    if target_file is not None and target_lines is not None:
-        target_file.write_text("\n".join(target_lines) + "\n", encoding="utf-8")
+    flush()
 
 
 def ensure_component_source(
-    root: Path, component: dict, component_dir: Path
+    root: Path,
+    component: dict,
+    component_dir: Path,
+    progress: Callable[[str], None] | None = None,
 ) -> Path:
     root = Path(root)
     component_dir = Path(component_dir)
@@ -365,6 +425,7 @@ def ensure_component_source(
     timeout = float(os.environ.get("OSA_HTTP_TIMEOUT") or DEFAULT_TIMEOUT)
     cache_base = final_dir.parent
     cache_base.mkdir(parents=True, exist_ok=True)
+    label = str(component.get("id") or component_dir.name)
 
     tmp_root = Path(tempfile.mkdtemp(prefix=".tmp-", dir=cache_base))
     errors: list[str] = []
@@ -387,7 +448,31 @@ def ensure_component_source(
                         )
                     _copy_local_directory(local_dir, extract_dir)
                 else:
-                    _download(url, archive, timeout)
+                    filename = _url_filename(url)
+                    remote = _local_path(url) is None
+                    if remote:
+                        _notify(progress, f"正在下载 {label}: {filename}")
+
+                        def _download_progress(
+                            done: int, total: int | None
+                        ) -> None:
+                            if total and total > 0:
+                                percent = min(100, done * 100 // total)
+                                _notify(
+                                    progress,
+                                    f"正在下载 {label}: {filename} {percent}%",
+                                )
+                            else:
+                                _notify(
+                                    progress,
+                                    f"正在下载 {label}: {filename} "
+                                    f"{_format_bytes(done)}",
+                                )
+
+                        _download(url, archive, timeout, _download_progress)
+                        _notify(progress, f"正在解压 {label}: {filename}")
+                    else:
+                        _download(url, archive, timeout)
                     actual_sha = _sha256_file(archive)
                     if expected_sha and actual_sha.lower() != expected_sha:
                         raise RuntimeError(
@@ -411,6 +496,8 @@ def ensure_component_source(
                 if final_dir.exists():
                     shutil.rmtree(final_dir)
                 os.replace(extract_dir, final_dir)
+                if local_dir is None and _local_path(url) is None:
+                    _notify(progress, f"已下载 {label}")
                 return final_dir
             except Exception as exc:  # try the next mirror
                 errors.append(f"{url}: {exc}")
