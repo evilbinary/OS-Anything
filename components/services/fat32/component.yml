@@ -22,7 +22,7 @@ requires: [block.v1]
 architectures: [arm64, xtensa, arm]
 
 compatibility:
-  families: [baremetal, microkernel]
+  families: [baremetal, monolithic, microkernel]
   domain: [kernel, process]
   isa: [armv8a, esp32, armv7a]
 

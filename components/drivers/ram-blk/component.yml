@@ -32,7 +32,7 @@ resources:
   dma: false
 
 compatibility:
-  families: [microkernel]
+  families: [monolithic, microkernel]
   domain: [kernel, process]
   isa: armv8a
 
