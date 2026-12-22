@@ -13,6 +13,7 @@
 #include "fs.h"
 #include "fs_ipc.h"
 #include "fs_bulk.h"
+#include "uthread.h"
 
 #define OA_IPC_EBADF (-9)
 #define OA_IPC_ENOSYS (-95)
@@ -221,6 +222,7 @@ long oa_fork(void) {
         g_ipc_fds[i].path[0] = 0;
         g_ipc_fds[i].cursor = 0;
     }
+    oa_uthread_reset();
     return 0;
 }
 
@@ -413,10 +415,13 @@ long oa_getppid(void) {
 }
 
 long oa_gettid(void) {
-    return mk_gettid();
+    return oa_uthread_gettid();
 }
 
 long oa_exit(int code) {
+    if (oa_uthread_is_worker()) {
+        oa_uthread_exit();
+    }
     mk_exit((int)code);
     return 0;
 }
@@ -427,41 +432,29 @@ long oa_exit_group(int code) {
 }
 
 long oa_set_tls(unsigned long tls) {
-    return mk_set_tls(tls);
+    return oa_uthread_set_tls(tls);
 }
 
 unsigned long oa_get_tls(void) {
-    return (unsigned long)mk_get_tls();
+    return oa_uthread_get_tls();
 }
 
 long oa_clone(int flags, void (*entry)(void *), void *arg,
               void *stack_top, unsigned long tls) {
-    (void)flags;
-    (void)entry;
-    (void)arg;
-    (void)stack_top;
-    (void)tls;
-    return OA_IPC_ENOSYS;
+    return oa_uthread_clone(flags, entry, arg, stack_top, tls);
 }
 
 long oa_futex_wait(void *uaddr, unsigned int value) {
-    (void)uaddr;
-    (void)value;
-    return OA_IPC_ENOSYS;
+    return oa_uthread_futex_wait(uaddr, value);
 }
 
 long oa_futex_wait_timeout(void *uaddr, unsigned int value,
                            unsigned long timeout_ms) {
-    (void)uaddr;
-    (void)value;
-    (void)timeout_ms;
-    return OA_IPC_ENOSYS;
+    return oa_uthread_futex_wait_timeout(uaddr, value, timeout_ms);
 }
 
 long oa_futex_wake(void *uaddr, int count) {
-    (void)uaddr;
-    (void)count;
-    return OA_IPC_ENOSYS;
+    return oa_uthread_futex_wake(uaddr, count);
 }
 
 long oa_brk(unsigned long addr) {
@@ -469,8 +462,7 @@ long oa_brk(unsigned long addr) {
 }
 
 long oa_sleep_ms(unsigned long ms) {
-    mk_sleep(ms);
-    return 0;
+    return oa_uthread_sleep_ms(ms);
 }
 
 long oa_clock_ms(void) {

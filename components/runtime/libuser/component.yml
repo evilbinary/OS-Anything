@@ -85,6 +85,7 @@ implementations:
       - backend/ipc/src/fan.c
       - backend/ipc/src/service.c
       - backend/ipc/src/generic.c
+      - backend/ipc/src/uthread.c
     description: EL0 IPC backend（microkernel）
     user:
       crt0: crt0.S
