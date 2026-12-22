@@ -20,7 +20,7 @@ toolchain: aarch64-none-elf
 
 verify:
   kind: image
-  timeout: 60
+  timeout: 300
   expect:
     - "platform raspi3-qemu"
     - "[oa] kernel"
@@ -35,11 +35,12 @@ verify:
     - "[yllm-test] model /mnt/model.llf"
     - "[yllm-test] vocab ok 32000"
     - "[yllm-test] engine ready vocab=32000"
-    - "[yllm-test] prompt tokens: 1"
+    - "[yllm-test] prompt tokens: 4"
     - "[yllm-test] token id="
     - "[yllm-test] prefill:"
     - "[yllm-test] decode:"
     - "[yllm-test] generate ok"
+    - "[yllm-test] text=\", there was a young woman named Lily.\""
     - "[yllm-test] done"
 
 assembly:

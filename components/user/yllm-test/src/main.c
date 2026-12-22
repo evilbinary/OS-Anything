@@ -19,8 +19,9 @@
 #define YLLM_TEST_REAL_MODEL "/mnt/model.llf"
 #define YLLM_TEST_REAL_VOCAB "/mnt/vocab.txt"
 #define YLLM_TEST_TOKENS 8
+#define YLLM_TEST_REAL_TOKENS 10
 
-static uint32_t g_out_ids[8];
+static uint32_t g_out_ids[32];
 static int g_out_n;
 static int g_stop_after_token;
 
@@ -100,11 +101,8 @@ int main(void) {
 
     uint32_t ids[64];
     memset(ids, 0, sizeof(ids));
-    const char *prompt = "Hello";
+    const char *prompt = real ? "Once upon a time" : "Hello";
     int nprompt = vocab_encode(&vocab, prompt, ids, (int)(sizeof(ids) / sizeof(ids[0])));
-    if (real && nprompt > 1) {
-        nprompt = 1;
-    }
     printf("[yllm-test] prompt tokens: %d\n", nprompt);
     if (nprompt <= 0) {
         engine_free(&engine);
@@ -115,8 +113,8 @@ int main(void) {
     EngineTimings tim;
     memset(&tim, 0, sizeof(tim));
     g_out_n = 0;
-    g_stop_after_token = real ? 1 : 0;
-    int ntokens = real ? 1 : YLLM_TEST_TOKENS;
+    g_stop_after_token = 0;
+    int ntokens = real ? YLLM_TEST_REAL_TOKENS : YLLM_TEST_TOKENS;
     int rc = engine_generate(&engine, ids, nprompt, ntokens,
                              0.0f, 1.0f, 42, -1, on_token, NULL, &tim,
                              err, sizeof(err));
@@ -132,9 +130,9 @@ int main(void) {
         printf("[yllm-test] generate ok\n");
     }
     if (g_out_n > 0) {
-        char text[128];
+        char text[256];
         int tn = vocab_decode(&vocab, g_out_ids, g_out_n, text, sizeof(text));
-        if (tn > 0) {
+        if (tn >= 0) {
             text[tn < (int)sizeof(text) ? tn : (int)sizeof(text) - 1] = 0;
             for (int i = 0; text[i]; i++) {
                 if ((unsigned char)text[i] < 0x20 || (unsigned char)text[i] == 0x7f) {

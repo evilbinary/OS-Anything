@@ -123,12 +123,12 @@ osa run --system yllm-mono-qemu -j 8 --quiet
 [yllm-test] model /mnt/model.llf
 [yllm-test] vocab ok 32000
 [yllm-test] engine ready vocab=32000 hidden=2048 layers=22
-[yllm-test] prompt tokens: 1
-[yllm-test] token id=3561
-[yllm-test] prefill: 1 tokens 13500 ms
-[yllm-test] decode: 0 tokens 0 ms
+[yllm-test] prompt tokens: 4
+[yllm-test] token id=...
+[yllm-test] prefill: 4 tokens ... ms
+[yllm-test] decode: 10 tokens ... ms
 [yllm-test] generate ok
-[yllm-test] text=" Mag"
+[yllm-test] text=", there was a young woman named Lily."
 [yllm-test] done
 ```
 
@@ -136,7 +136,7 @@ osa run --system yllm-mono-qemu -j 8 --quiet
 
 - QEMU `raspi3b` 是 1 GiB 内存、Cortex-A53 TCG；`.llf` 模型约 637 MiB，不能整文件拷入 EL0 匿名堆。`yllm` 的第二个补丁把权重访问改成“按层复用窗口”，`engine_init` 默认 Q8 KV，模型权重通过 `services/vfs` 的 OAFS2 文件系统按层 `pread` 读取；
 - `raspi3b` 的 QEMU `generic-sdhci` 能力寄存器没有 SDMA/ADMA，SD 卡 PIO 读 637 MiB 会非常慢，因此测试 profile 用 QEMU generic loader 预装模型盘到 RAM，由 `mem-blk` 作为只读 `block.v1` 提供；
-- 回调在采样出第一个 token 后终止，跳过额外的 decode forward，所以 `decode: 0 tokens` 是预期行为；token 与 `text=" Mag"` 来自真实 TinyLlama 权重；
+- prompt 为 `Once upon a time`（4 token），连续采样 10 个 token，输出 `", there was a young woman named Lily."` 来自真实 TinyLlama 权重；
 - 剩余目标：模型仍在宿主依赖路径 `../yllm/models/...`，真实 Pi 5 部署、GPU 后端与 `serve/` 网络服务尚未接入；SD 卡路径保留用于普通文件系统。
 
 ---
