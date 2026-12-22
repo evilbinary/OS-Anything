@@ -9,7 +9,7 @@ metadata:
   name: sc8280xp-microkernel
   version: 0.1.0
   channel: edge
-  description: "Huawei MateBook E Go（gaokun3 / SC8280XP）UEFI 微内核：BOOTAA64.EFI 加载 /kernel.elf，GICv3 + generic timer PPI27 + PSCI/SMP + GENI UART17 TX + EL0 console/display/vfs/shell；NVMe/WiFi/触摸/GPU 后续接入。"
+  description: "Huawei MateBook E Go（gaokun3 / SC8280XP）UEFI 微内核：BOOTAA64.EFI 加载 /kernel.elf，GICv3 + generic timer PPI27 + PSCI/SMP + GENI UART17 TX + EL0 console/display/vfs/shell/xserver + ewokos-desktop 桌面 Shell；输入为 input-null 桩，NVMe/WiFi/USB HID/GPU 后续接入。"
   author: "evilbinary <rootntsd@gmail.com>"
   license: Apache-2.0
   homepage: https://github.com/evilbinary/OS-Anything
@@ -47,10 +47,12 @@ verify:
     - "[init] starting shell"
     - "[shell] microkernel shell"
     - "[shell] ready"
-    - "[display] bcm2712 hdmi0 1600x2560 bpp 32 pitch 6400"
-    - "[display] bcm2712 fill ok"
-    - "[display] microkernel display online"
-    - "[display-test] move test start"
+    - "[xserver] display phys=1600x2560 logical=1600x2560 scale=1000 bpp=32"
+    - "[xserver] xserver online"
+    - "[ewokos-desktop-test] backend xclient"
+    - "[ewokos-desktop-test] window created 480x270"
+    - "[ewokos-desktop-test] pixels ok"
+    - "[ewokos-desktop-test] ready"
 
 assembly:
   defaults:
@@ -95,7 +97,18 @@ assembly:
     block: ram-blk@0.1.0
     display0:
       component: display-gop@0.1.0
-      domain: display
+      domain: xserver
+      config:
+        width: 1600
+        height: 2560
+        scale: 1
+        bpp: 32
+    input0:
+      component: input-null@0.1.0
+      domain: xserver
+    xservercore:
+      component: services/xserver@0.1.0
+      domain: xserver
     service-core:
       component: service-core@0.1.0
       domain: service
@@ -132,14 +145,14 @@ assembly:
       endpoint: 3
       grants: [1, 4, 5]
       startup: {cpu: 1}
-    display:
-      component: system/display
-      endpoint: 8
+    xserver:
+      component: system/xserver
+      endpoint: 12
       grants: [1, 5]
       startup: true
-    display-test:
-      component: display-test
-      grants: [1, 2]
+    desktop:
+      component: ewokos-desktop-test
+      grants: [1, 4, 5, 12]
       startup: true
 
 policy:
@@ -149,3 +162,11 @@ policy:
 build:
   reproducible: true
   embed_all_users: true
+  user_libs:
+    - iface
+    - runtime-core
+    - runtime-user
+    - service-core
+    - musl
+    - xclient
+    - ewokos-desktop

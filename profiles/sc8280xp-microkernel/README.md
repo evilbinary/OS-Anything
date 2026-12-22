@@ -85,26 +85,32 @@ board    Huawei MateBook E Go (SC8280XP)
 [console] microkernel console online
 [clock] microkernel clock online
 [vfs] microkernel vfs online
-[display] bcm2712 hdmi0 1600x2560 bpp 32 pitch 6400 ...
-[display] bcm2712 fill ok
-[display] microkernel display online
-[display-test] move test start
 [init] microkernel service manager
 [init] services ready
 [shell] microkernel shell
+[xserver] display phys=1600x2560 logical=1600x2560 scale=1000 bpp=32
+[xserver] xserver online
+[xserver] window create id=1 480x270 title=EWOKOS
+[ewokos-desktop-test] backend xclient
+[ewokos-desktop-test] window created 480x270
+[ewokos-desktop-test] pixels ok
+[ewokos-desktop-test] ready
+[ewokos-desktop-test] render 1598x2540 ...
+[xserver] present id=1 checksum=...
 ```
 
 ## QEMU EDK2 验证 profile
 
 当前环境没有 MateBook E Go 真机，因此同时提供
 `profiles/sc8280xp-microkernel-qemu` 验证整条 UEFI 引导链（loader、ExitBootServices、
-ELF 加载、GICv3、CNTV PPI27、PSCI via HVC、2 核 SMP、PL011 console、EL0 display/vfs/shell）：
+ELF 加载、GICv3、CNTV PPI27、PSCI via HVC、2 核 SMP、PL011 console、EL0 display/vfs/shell/xserver
+与 ewokos-desktop 桌面 Shell）：
 
 ```bash
 PYTHONPATH=harness python3 -m osa build --system sc8280xp-microkernel-qemu -j 8
 PYTHONPATH=harness python3 -m osa verify-image \
   out/sc8280xp-microkernel-qemu/0.1.0/qemu/image
-# -> verify-image: 24/24 expectations
+# -> verify-image: 26/26 expectations
 ```
 
 也可以交互运行（串口直连当前终端，退出用 QEMU `Ctrl-A x`）：
@@ -137,7 +143,10 @@ QEMU 端没有 GOP（无显示设备），loader 结合 GOP 缺失与 ARM MIDR �
 - `gic-v3` + `timer-arm-generic`：CNTV PPI 27 定时抢占；
 - `smp-arm64`：PSCI CPU_ON / SGI IPI / 4 核上限（QEMU 2 核验证，metal 配置 4 核）；
 - `display-gop`：GOP 回退线性帧缓冲 1600×2560 stride 6400 ARGB8888（竖屏）`display.v1` EL0 驱动（Device 映射）；
-- `system/display`、`display-test`、`system/console`、`system/vfs`、`system/shell` 等 EL0 服务；
+- `services/xserver` + `system/xserver`（endpoint 12）与 `ewokos-desktop-test`：xclient 共享窗口内渲染
+  Desk Protocol + libdui 桌面 Shell（MenuBar/窗口/Dock），通过 `display-gop` 合成到真机帧缓冲；无字体时
+  自动回退 8x16 点阵字；`input-null` 提供 `input.v1` 空输入桩；
+- `system/console`、`system/vfs`、`system/shell` 等 EL0 服务；
 - loader 传入 GOP/RSDP/UEFI memory map，boot glue 构造 `oa_boot_info_t` 与 4 GiB 以下 MMU/PMM 视图。
 
 真机 bring-up 需注意（尚未在 MateBook E Go 实机验证）：
@@ -147,7 +156,8 @@ QEMU 端没有 GOP（无显示设备），loader 结合 GOP 缺失与 ARM MIDR �
   若错误使用 GOP 的 2560×1600/stride 10240 画矩形，会在真实面板上表现为错位的绿色条纹方块。
   本版 `display-gop` 已按 1600×2560/6400 输出；后续若需要横屏桌面，应在 xserver/显示服务做
   旋转合成或接入 MDSS/DSI。loader 的 UEFI ConOut 日志与 UART17 TX 仍可用于早期诊断。
-- UART17 当前只实现 TX，无 RX；shell 交互输入需要后续接入 USB DWC3/xHCI + HID 键盘/触摸板。
+- UART17 当前只实现 TX，无 RX；当前 `input-null` 仅让 xserver 启动，不提供鼠标/键盘事件；
+  shell 交互与桌面输入需要后续接入 USB DWC3/xHCI + HID 键盘/触摸板。
 - 当前内核 `OA_MK_CPUS=4`，仅启用 4 个核；SC8280XP 的另外 4 核待扩展。
 - 未接入 NVMe/PCIe、WiFi WCN6855、USB、触摸屏（I2C/SPI HID）、EC、RTC、音频、Adreno GPU 与
   原生 DPU/DSI；根文件系统使用内置用户镜像 + `ram-blk`/ramfs。
