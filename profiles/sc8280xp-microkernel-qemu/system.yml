@@ -48,7 +48,7 @@ verify:
     - "[init] starting shell"
     - "[shell] microkernel shell"
     - "[shell] ready"
-    - "[xserver] display phys=1600x2560 logical=1600x2560 scale=1000 bpp=32"
+    - "[xserver] display phys=1600x2560 logical=1600x2560 scale=1000 bpp=32 rotate=0"
     - "[xserver] xserver online"
     - "nsh: loading shared font /usr/system/fonts/SarasaMonoSC-Regular.ttf"
     - "nsh: runtime ready ("

@@ -189,8 +189,15 @@ int main(void) {
     static const char online[] = "[console] microkernel console online\n";
 
     serial_init_with_base(UART_BASE, 0);
-    fb_console_init(oa_instance_config_get_int("console", "fb_debug", 0));
-    g_log_path = oa_instance_config_get("console", "log_file");
+    int fb_debug = oa_instance_config_get_int("console", "config.fb_debug", -1);
+    if (fb_debug < 0) {
+        fb_debug = oa_instance_config_get_int("console", "fb_debug", 0);
+    }
+    fb_console_init(fb_debug);
+    g_log_path = oa_instance_config_get("console", "config.log_file");
+    if (!g_log_path) {
+        g_log_path = oa_instance_config_get("console", "log_file");
+    }
     console_emit(online, sizeof(online) - 1);
     mk_service_register("console", 1, MK_EP_CONSOLE);
     uart_rx_enable();

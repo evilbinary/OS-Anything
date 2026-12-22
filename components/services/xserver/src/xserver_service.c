@@ -98,8 +98,15 @@ static unsigned int g_display_h;
 /* Physical framebuffer geometry and output scale used for drawing. */
 static unsigned int g_display_fb_w;
 static unsigned int g_display_fb_h;
+/* Rotated physical drawing surface size (swapped for 90/270 rotation). */
+static unsigned int g_display_out_w;
+static unsigned int g_display_out_h;
 /* Output scale in thousandths (1000 = 1x, 2000 = 2x). */
 static unsigned int g_display_scale = 1000;
+/* Output rotation in degrees clockwise: 0/90/180/270.  Scene pixels in
+ * [0,g_display_out_w)x[0,g_display_out_h) are rotated into the native
+ * framebuffer when scanned out. */
+static unsigned int g_display_rotate;
 static unsigned int g_display_pitch;
 static unsigned int g_display_bpp;
 static int g_dirty;
@@ -125,6 +132,9 @@ static int g_drag_new_y0;
 static int g_drag_new_x1;
 static int g_drag_new_y1;
 static unsigned int g_present_count __attribute__((unused));
+#define XSERVER_MAX_SCENE_DIM 4096
+static int g_blit_map_x[XSERVER_MAX_SCENE_DIM];
+static int g_blit_map_y[XSERVER_MAX_SCENE_DIM];
 
 static void log_line(const char *text) {
     oa_puts(text);
@@ -643,9 +653,39 @@ static void load_display_profile_config(unsigned int *width,
     }
 }
 
+static int load_display_rotation(void) {
+    int rot = oa_instance_config_get_int("display0", "rotate", -1000000);
+    if (rot == -1000000) {
+        rot = oa_instance_config_get_int("display0", "rotation", 0);
+    }
+    rot %= 360;
+    if (rot < 0) {
+        rot += 360;
+    }
+    if (rot == 0 || rot == 90 || rot == 180 || rot == 270) {
+        return rot;
+    }
+    char warn[96];
+    oa_snprintf(warn, sizeof(warn),
+                "[xserver] unsupported rotate=%d, using 0\n", rot);
+    oa_puts(warn);
+    return 0;
+}
+
+static unsigned int scene_width(const display_info_t *info, int rotate) {
+    return (rotate == 90 || rotate == 270) ? info->height : info->width;
+}
+
+static unsigned int scene_height(const display_info_t *info, int rotate) {
+    return (rotate == 90 || rotate == 270) ? info->width : info->height;
+}
+
 static void display_setup(void) {
     g_display_ready = 0;
     g_display_scale = XCLIENT_SCALE_ONE;
+    g_display_rotate = 0;
+    g_display_out_w = 0;
+    g_display_out_h = 0;
     unsigned int cfg_w = 0;
     unsigned int cfg_h = 0;
     unsigned int cfg_scale = XCLIENT_SCALE_ONE;
@@ -653,6 +693,7 @@ static void display_setup(void) {
     if (cfg_scale == 0) {
         cfg_scale = XCLIENT_SCALE_ONE;
     }
+    int rotate = load_display_rotation();
     int dev = display_open(0);
     if (dev < 0) {
         log_line("[xserver] display open failed\n");
@@ -672,6 +713,11 @@ static void display_setup(void) {
         logical_w = info.width;
         logical_h = info.height;
     }
+    if (rotate == 90 || rotate == 270) {
+        unsigned int tmp = logical_w;
+        logical_w = logical_h;
+        logical_h = tmp;
+    }
     unsigned int scale = cfg_scale;
     unsigned int phys_w = scale_dim(logical_w, scale);
     unsigned int phys_h = scale_dim(logical_h, scale);
@@ -681,52 +727,65 @@ static void display_setup(void) {
         phys_w = logical_w;
         phys_h = logical_h;
     }
-    int mode_ok = 1;
-    if (info.width != phys_w || info.height != phys_h || info.bpp != 32U) {
-        if (display_set_mode(dev, phys_w, phys_h, 32U) != 0) {
+    unsigned int scene_w = scene_width(&info, rotate);
+    unsigned int scene_h = scene_height(&info, rotate);
+    int mode_ok =
+        (phys_w == scene_w && phys_h == scene_h && info.bpp == 32U);
+    if (!mode_ok) {
+        unsigned int native_w =
+            (rotate == 90 || rotate == 270) ? phys_h : phys_w;
+        unsigned int native_h =
+            (rotate == 90 || rotate == 270) ? phys_w : phys_h;
+        if (display_set_mode(dev, native_w, native_h, 32U) != 0) {
             mode_ok = 0;
         } else {
             memset(&info, 0, sizeof(info));
-            if (display_info(dev, &info) != 0 || info.width != phys_w ||
-                info.height != phys_h || info.bpp != 32U) {
-                mode_ok = 0;
+            if (display_info(dev, &info) != 0 || info.width == 0 ||
+                info.height == 0) {
+                log_line("[xserver] display info failed\n");
+                return;
             }
+            scene_w = scene_width(&info, rotate);
+            scene_h = scene_height(&info, rotate);
+            mode_ok =
+                (phys_w == scene_w && phys_h == scene_h && info.bpp == 32U);
         }
     }
     if (!mode_ok) {
-        char warn[160];
+        char warn[192];
         oa_snprintf(warn, sizeof(warn),
-                    "[xserver] display mode %ux%u scale=%u failed, fallback 1x\n",
-                    phys_w, phys_h, scale);
+                    "[xserver] display mode %ux%u scale=%u rotate=%d failed, fallback 1x\n",
+                    phys_w, phys_h, scale, rotate);
         oa_puts(warn);
         scale = XCLIENT_SCALE_ONE;
         phys_w = logical_w;
         phys_h = logical_h;
-        if (info.width != phys_w || info.height != phys_h) {
-            if (display_set_mode(dev, phys_w, phys_h, 32U) == 0) {
+        scene_w = scene_width(&info, rotate);
+        scene_h = scene_height(&info, rotate);
+        if (phys_w != scene_w || phys_h != scene_h ||
+            info.bpp != 32U) {
+            unsigned int native_w =
+                (rotate == 90 || rotate == 270) ? phys_h : phys_w;
+            unsigned int native_h =
+                (rotate == 90 || rotate == 270) ? phys_w : phys_h;
+            if (display_set_mode(dev, native_w, native_h, 32U) == 0) {
                 memset(&info, 0, sizeof(info));
-                (void)display_info(dev, &info);
+                if (display_info(dev, &info) != 0 || info.width == 0 ||
+                    info.height == 0) {
+                    log_line("[xserver] display info failed\n");
+                    return;
+                }
+                scene_w = scene_width(&info, rotate);
+                scene_h = scene_height(&info, rotate);
             }
         }
-        memset(&info, 0, sizeof(info));
-        if (display_info(dev, &info) != 0) {
-            log_line("[xserver] display info failed\n");
-            return;
-        }
-        if (info.width != phys_w || info.height != phys_h || info.bpp != 32U) {
-            logical_w = info.width;
-            logical_h = info.height;
-            phys_w = info.width;
-            phys_h = info.height;
+        if (phys_w != scene_w || phys_h != scene_h || info.bpp != 32U) {
+            logical_w = scene_w;
+            logical_h = scene_h;
+            phys_w = scene_w;
+            phys_h = scene_h;
             scale = XCLIENT_SCALE_ONE;
         }
-    }
-    if (info.width != phys_w || info.height != phys_h) {
-        logical_w = info.width;
-        logical_h = info.height;
-        phys_w = info.width;
-        phys_h = info.height;
-        scale = XCLIENT_SCALE_ONE;
     }
     unsigned long map_size = 0;
     void *fb = display_map(dev, &map_size);
@@ -741,16 +800,99 @@ static void display_setup(void) {
     g_display_w = logical_w;
     g_display_h = logical_h;
     g_display_scale = scale;
+    g_display_rotate = (unsigned int)rotate;
+    g_display_out_w = scene_w;
+    g_display_out_h = scene_h;
     g_display_pitch = info.pitch;
     g_display_bpp = info.bpp;
     clip_full();
     g_display_ready = 1;
-    char line[128];
+    char line[160];
     oa_snprintf(line, sizeof(line),
-                "[xserver] display phys=%ux%u logical=%ux%u scale=%u bpp=%u\n",
+                "[xserver] display phys=%ux%u logical=%ux%u scale=%u bpp=%u rotate=%u\n",
                 (int)info.width, (int)info.height, (int)logical_w,
-                (int)logical_h, (int)scale, (int)info.bpp);
+                (int)logical_h, (int)scale, (int)info.bpp,
+                (int)g_display_rotate);
     oa_puts(line);
+}
+
+static unsigned long display_stride_px(void) {
+    return (unsigned long)(g_display_pitch / 4UL);
+}
+
+/* Maps an axis-aligned rectangle in scene pixel space (post-scale,
+ * pre-rotation) to the physical framebuffer.  Rotation never changes a
+ * rectangle into a non-rectangle, so solid fills stay scanline-contiguous. */
+static void scene_rect_to_fb(int sx0, int sy0, int sx1, int sy1,
+                             int *fx0, int *fy0, int *fx1, int *fy1) {
+    switch (g_display_rotate) {
+        case 90:
+            *fx0 = (int)g_display_fb_w - sy1;
+            *fx1 = (int)g_display_fb_w - sy0;
+            *fy0 = sx0;
+            *fy1 = sx1;
+            break;
+        case 180:
+            *fx0 = (int)g_display_fb_w - sx1;
+            *fx1 = (int)g_display_fb_w - sx0;
+            *fy0 = (int)g_display_fb_h - sy1;
+            *fy1 = (int)g_display_fb_h - sy0;
+            break;
+        case 270:
+            *fx0 = sy0;
+            *fx1 = sy1;
+            *fy0 = (int)g_display_fb_h - sx1;
+            *fy1 = (int)g_display_fb_h - sx0;
+            break;
+        default:
+            *fx0 = sx0;
+            *fx1 = sx1;
+            *fy0 = sy0;
+            *fy1 = sy1;
+            break;
+    }
+}
+
+static void scene_pixel_to_fb(int sx, int sy, int *fx, int *fy) {
+    switch (g_display_rotate) {
+        case 90:
+            *fx = (int)g_display_fb_w - 1 - sy;
+            *fy = sx;
+            break;
+        case 180:
+            *fx = (int)g_display_fb_w - 1 - sx;
+            *fy = (int)g_display_fb_h - 1 - sy;
+            break;
+        case 270:
+            *fx = sy;
+            *fy = (int)g_display_fb_h - 1 - sx;
+            break;
+        default:
+            *fx = sx;
+            *fy = sy;
+            break;
+    }
+}
+
+static void fb_pixel_to_scene(int fx, int fy, int *sx, int *sy) {
+    switch (g_display_rotate) {
+        case 90:
+            *sx = fy;
+            *sy = (int)g_display_fb_w - 1 - fx;
+            break;
+        case 180:
+            *sx = (int)g_display_fb_w - 1 - fx;
+            *sy = (int)g_display_fb_h - 1 - fy;
+            break;
+        case 270:
+            *sx = (int)g_display_fb_h - 1 - fy;
+            *sy = fx;
+            break;
+        default:
+            *sx = fx;
+            *sy = fy;
+            break;
+    }
 }
 
 static void fill_rect(int x, int y, int w, int h, unsigned int color) {
@@ -778,16 +920,18 @@ static void fill_rect(int x, int y, int w, int h, unsigned int color) {
     int py1 = scale_coord(y1);
     if (px0 < 0) px0 = 0;
     if (py0 < 0) py0 = 0;
-    if (px1 > (int)g_display_fb_w) px1 = (int)g_display_fb_w;
-    if (py1 > (int)g_display_fb_h) py1 = (int)g_display_fb_h;
+    if (px1 > (int)g_display_out_w) px1 = (int)g_display_out_w;
+    if (py1 > (int)g_display_out_h) py1 = (int)g_display_out_h;
     if (px0 >= px1 || py0 >= py1) {
         return;
     }
-    for (int py = py0; py < py1; py++) {
-        unsigned int *row =
-            g_display_fb + (unsigned long)py * (g_display_pitch / 4UL);
-        for (int px = px0; px < px1; px++) {
-            row[px] = color;
+    int fx0, fy0, fx1, fy1;
+    scene_rect_to_fb(px0, py0, px1, py1, &fx0, &fy0, &fx1, &fy1);
+    unsigned long stride = display_stride_px();
+    for (int fy = fy0; fy < fy1; fy++) {
+        unsigned int *row = g_display_fb + (unsigned long)fy * stride;
+        for (int fx = fx0; fx < fx1; fx++) {
+            row[fx] = color;
         }
     }
 }
@@ -861,14 +1005,38 @@ static void blit_window(xserver_window_t *w, int dx, int dy) {
     if (py1 > pdy1) py1 = pdy1;
     if (px0 < 0) px0 = 0;
     if (py0 < 0) py0 = 0;
-    if (px1 > (int)g_display_fb_w) px1 = (int)g_display_fb_w;
-    if (py1 > (int)g_display_fb_h) py1 = (int)g_display_fb_h;
+    if (px1 > (int)g_display_out_w) px1 = (int)g_display_out_w;
+    if (py1 > (int)g_display_out_h) py1 = (int)g_display_out_h;
     if (px0 >= px1 || py0 >= py1) {
         return;
     }
     const int dst_stride_px = (int)(g_display_pitch / 4UL);
     const unsigned int *src_base = (const unsigned int *)w->fb;
-    if (sw == pdw && sh == pdh) {
+    if (g_display_rotate == 0) {
+        if (sw == pdw && sh == pdh) {
+            for (int py = py0; py < py1; py++) {
+                int sy = (int)(((unsigned long long)(py - pdy0) *
+                                (unsigned long long)sh) /
+                               (unsigned long long)pdh);
+                if (sy < 0) sy = 0;
+                if (sy >= sh) sy = sh - 1;
+                const unsigned int *src =
+                    src_base + (unsigned long)sy * (unsigned long)sw;
+                unsigned int *dst =
+                    g_display_fb +
+                    (unsigned long)py * (unsigned long)dst_stride_px;
+                if (px0 == pdx0 && px1 == pdx1) {
+                    for (int i = 0; i < pdw; i++) {
+                        dst[pdx0 + i] = src[i];
+                    }
+                } else {
+                    for (int px = px0; px < px1; px++) {
+                        dst[px] = src[px - pdx0];
+                    }
+                }
+            }
+            return;
+        }
         for (int py = py0; py < py1; py++) {
             int sy = (int)(((unsigned long long)(py - pdy0) *
                             (unsigned long long)sh) /
@@ -878,42 +1046,61 @@ static void blit_window(xserver_window_t *w, int dx, int dy) {
             const unsigned int *src =
                 src_base + (unsigned long)sy * (unsigned long)sw;
             unsigned int *dst =
-                g_display_fb + (unsigned long)py * (unsigned long)dst_stride_px;
-            if (px0 == pdx0 && px1 == pdx1) {
-                for (int i = 0; i < pdw; i++) {
-                    dst[pdx0 + i] = src[i];
-                }
-            } else {
-                for (int px = px0; px < px1; px++) {
-                    dst[px] = src[px - pdx0];
+                g_display_fb +
+                (unsigned long)py * (unsigned long)dst_stride_px;
+            unsigned long long num =
+                (unsigned long long)(px0 - pdx0) * (unsigned long long)sw;
+            int sx = (int)(num / (unsigned long long)pdw);
+            unsigned long long acc = num % (unsigned long long)pdw;
+            for (int px = px0; px < px1; px++) {
+                if (sx < 0) sx = 0;
+                if (sx >= sw) sx = sw - 1;
+                dst[px] = src[sx];
+                acc += (unsigned long long)sw;
+                while (acc >= (unsigned long long)pdw) {
+                    acc -= (unsigned long long)pdw;
+                    sx++;
                 }
             }
         }
         return;
     }
-    for (int py = py0; py < py1; py++) {
-        int sy = (int)(((unsigned long long)(py - pdy0) *
-                        (unsigned long long)sh) /
-                       (unsigned long long)pdh);
-        if (sy < 0) sy = 0;
-        if (sy >= sh) sy = sh - 1;
-        const unsigned int *src =
-            src_base + (unsigned long)sy * (unsigned long)sw;
+    int rect_w = px1 - px0;
+    int rect_h = py1 - py0;
+    if (rect_w <= 0 || rect_h <= 0 || rect_w > XSERVER_MAX_SCENE_DIM ||
+        rect_h > XSERVER_MAX_SCENE_DIM) {
+        return;
+    }
+    for (int i = 0; i < rect_w; i++) {
+        int sx = px0 + i;
+        int src_x = (int)(((unsigned long long)(sx - pdx0) *
+                           (unsigned long long)sw) /
+                          (unsigned long long)pdw);
+        if (src_x < 0) src_x = 0;
+        if (src_x >= sw) src_x = sw - 1;
+        g_blit_map_x[i] = src_x;
+    }
+    for (int j = 0; j < rect_h; j++) {
+        int sy = py0 + j;
+        int src_y = (int)(((unsigned long long)(sy - pdy0) *
+                           (unsigned long long)sh) /
+                          (unsigned long long)pdh);
+        if (src_y < 0) src_y = 0;
+        if (src_y >= sh) src_y = sh - 1;
+        g_blit_map_y[j] = src_y;
+    }
+    int fx0, fy0, fx1, fy1;
+    scene_rect_to_fb(px0, py0, px1, py1, &fx0, &fy0, &fx1, &fy1);
+    for (int fy = fy0; fy < fy1; fy++) {
         unsigned int *dst =
-            g_display_fb + (unsigned long)py * (unsigned long)dst_stride_px;
-        unsigned long long num =
-            (unsigned long long)(px0 - pdx0) * (unsigned long long)sw;
-        int sx = (int)(num / (unsigned long long)pdw);
-        unsigned long long acc = num % (unsigned long long)pdw;
-        for (int px = px0; px < px1; px++) {
-            if (sx < 0) sx = 0;
-            if (sx >= sw) sx = sw - 1;
-            dst[px] = src[sx];
-            acc += (unsigned long long)sw;
-            while (acc >= (unsigned long long)pdw) {
-                acc -= (unsigned long long)pdw;
-                sx++;
-            }
+            g_display_fb + (unsigned long)fy * (unsigned long)dst_stride_px;
+        for (int fx = fx0; fx < fx1; fx++) {
+            int sx, sy;
+            fb_pixel_to_scene(fx, fy, &sx, &sy);
+            const unsigned int *src =
+                src_base +
+                (unsigned long)g_blit_map_y[sy - py0] * (unsigned long)sw;
+            dst[fx] = src[g_blit_map_x[sx - px0]];
         }
     }
 }
@@ -927,14 +1114,16 @@ static void cursor_flush_phys_rect(int x, int y, int w, int h) {
     int y1 = y + h;
     if (x0 < 0) x0 = 0;
     if (y0 < 0) y0 = 0;
-    if (x1 > (int)g_display_fb_w) x1 = (int)g_display_fb_w;
-    if (y1 > (int)g_display_fb_h) y1 = (int)g_display_fb_h;
+    if (x1 > (int)g_display_out_w) x1 = (int)g_display_out_w;
+    if (y1 > (int)g_display_out_h) y1 = (int)g_display_out_h;
     if (x0 >= x1 || y0 >= y1) {
         return;
     }
-    if (display_flush_rect(g_display_dev, (unsigned int)x0, (unsigned int)y0,
-                           (unsigned int)(x1 - x0),
-                           (unsigned int)(y1 - y0)) != 0) {
+    int fx0, fy0, fx1, fy1;
+    scene_rect_to_fb(x0, y0, x1, y1, &fx0, &fy0, &fx1, &fy1);
+    if (display_flush_rect(g_display_dev, (unsigned int)fx0,
+                           (unsigned int)fy0, (unsigned int)(fx1 - fx0),
+                           (unsigned int)(fy1 - fy0)) != 0) {
         (void)display_flush(g_display_dev);
     }
 }
@@ -976,19 +1165,21 @@ static void cursor_restore(void) {
         g_cursor_backing_valid = 0;
         return;
     }
+    unsigned long stride = display_stride_px();
     for (int y = 0; y < g_cursor_drawn_h; y++) {
-        int py = scale_coord(g_cursor_drawn_y) + y;
-        if (py < 0 || py >= (int)g_display_fb_h) {
+        int sy = scale_coord(g_cursor_drawn_y) + y;
+        if (sy < 0 || sy >= (int)g_display_out_h) {
             continue;
         }
-        unsigned int *row =
-            g_display_fb + (unsigned long)py * (g_display_pitch / 4UL);
         for (int x = 0; x < g_cursor_drawn_w; x++) {
-            int px = scale_coord(g_cursor_drawn_x) + x;
-            if (px < 0 || px >= (int)g_display_fb_w) {
+            int sx = scale_coord(g_cursor_drawn_x) + x;
+            if (sx < 0 || sx >= (int)g_display_out_w) {
                 continue;
             }
-            row[px] = g_cursor_backing[y][x];
+            int fx, fy;
+            scene_pixel_to_fb(sx, sy, &fx, &fy);
+            g_display_fb[(unsigned long)fy * stride + (unsigned long)fx] =
+                g_cursor_backing[y][x];
         }
     }
     g_cursor_backing_valid = 0;
@@ -1023,17 +1214,18 @@ static void draw_cursor(void) {
     cursor_box_phys(g_mouse_x, g_mouse_y, &px, &py, &pw, &ph);
     /* Snapshot the physical pixels underneath the cursor so a cursor-only
      * update can restore the old position without recompositing. */
+    unsigned long stride = display_stride_px();
     for (int y = 0; y < ph; y++) {
         int sy = py + y;
-        unsigned int *row = 0;
-        if (sy >= 0 && sy < (int)g_display_fb_h) {
-            row = g_display_fb +
-                  (unsigned long)sy * (g_display_pitch / 4UL);
-        }
         for (int x = 0; x < pw; x++) {
             int sx = px + x;
-            if (row && sx >= 0 && sx < (int)g_display_fb_w) {
-                g_cursor_backing[y][x] = row[sx];
+            if (sx >= 0 && sx < (int)g_display_out_w && sy >= 0 &&
+                sy < (int)g_display_out_h) {
+                int fx, fy;
+                scene_pixel_to_fb(sx, sy, &fx, &fy);
+                g_cursor_backing[y][x] =
+                    g_display_fb[(unsigned long)fy * stride +
+                                 (unsigned long)fx];
             } else {
                 g_cursor_backing[y][x] = 0;
             }
@@ -1735,10 +1927,29 @@ static void handle_input(const oa_input_event_t *ev) {
     unsigned int old_buttons = g_mouse_buttons;
     int moved = 0;
     if (ev->type == OA_INPUT_EVENT_TOUCH) {
-        /* Touch driver already reports absolute display coordinates. */
+        /* The touch driver reports absolute coordinates in the native
+         * portrait panel framebuffer space (1600x2560).  Map them through
+         * the inverse output rotation into logical scene coordinates. */
         int nx = (int)ev->x;
         int ny = (int)ev->y;
         if (g_display_ready) {
+            if (nx < 0) nx = 0;
+            if (ny < 0) ny = 0;
+            if (nx >= (int)g_display_fb_w) nx = (int)g_display_fb_w - 1;
+            if (ny >= (int)g_display_fb_h) ny = (int)g_display_fb_h - 1;
+            int sx, sy;
+            fb_pixel_to_scene(nx, ny, &sx, &sy);
+            if (g_display_scale != XCLIENT_SCALE_ONE &&
+                g_display_scale != 0) {
+                sx = (int)(((long long)sx *
+                            (long long)XCLIENT_SCALE_ONE) /
+                           (long long)g_display_scale);
+                sy = (int)(((long long)sy *
+                            (long long)XCLIENT_SCALE_ONE) /
+                           (long long)g_display_scale);
+            }
+            nx = sx;
+            ny = sy;
             if (nx < 0) nx = 0;
             if (ny < 0) ny = 0;
             if (nx >= (int)g_display_w) nx = (int)g_display_w - 1;
