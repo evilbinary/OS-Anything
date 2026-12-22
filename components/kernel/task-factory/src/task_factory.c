@@ -295,7 +295,7 @@ int task_kill(int pid) {
     int running_cpu = process_running_cpu(pid);
     if (info.state == 1 && running_cpu >= 0) {
         if (running_cpu == (int)cpu_id()) {
-            return -16;
+            return process_mark_kill(pid);
         }
         ipc_release(pid);
         irq_release(pid);

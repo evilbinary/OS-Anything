@@ -773,7 +773,7 @@ int aspace_handle_fault(oa_aspace_t space, unsigned long va) {
 
     unsigned long old = entry & 0x0000FFFFFFFFF000UL;
     int old_counted = memory_page_entry(entry);
-    void *fresh = aspace_alloc_page((unsigned long)target, va, 1);
+    void *fresh = pmm_alloc();
     if (!fresh) {
         return -12;
     }
@@ -818,7 +818,7 @@ int aspace_protect(oa_aspace_t space, unsigned long va, unsigned long size,
         unsigned long old = entry & 0x0000FFFFFFFFF000UL;
         unsigned long flags = page_flags(prot);
         if ((prot & OA_PROT_WRITE) && (entry & (1UL << 7))) {
-            void *fresh = aspace_alloc_page((unsigned long)target, va + offset, 1);
+            void *fresh = pmm_alloc();
             if (!fresh) {
                 return -12;
             }

@@ -85,6 +85,10 @@
 #define MK_SYS_BRK 59
 #define MK_SYS_GETPPID 61
 #define MK_SYS_DMA_ALLOC 62
+#define MK_SYS_FORK 63
+#define MK_SYS_WAITPID 64
+#define MK_SYS_SET_TLS 65
+#define MK_SYS_GET_TLS 66
 
 #define MK_CAP_OBJ_ENDPOINT 1
 #define MK_CAP_OBJ_IRQ 2

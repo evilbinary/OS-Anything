@@ -49,6 +49,7 @@ int cap_revoke_token(int pid, unsigned int token);
 int cap_revoke(int pid, unsigned int kind, unsigned int object);
 int cap_revoke_object(unsigned int kind, unsigned int object);
 int cap_release(int pid);
+int cap_inherit(int parent_pid, int child_pid);
 int cap_lookup(int pid, unsigned int kind, unsigned int object,
                 unsigned int token, unsigned int *rights);
 int cap_lookup_root(int pid, unsigned int kind, unsigned int object,

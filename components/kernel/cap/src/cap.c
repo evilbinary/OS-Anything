@@ -308,6 +308,57 @@ int cap_release(int pid) {
     return 0;
 }
 
+int cap_inherit(int parent_pid, int child_pid) {
+    if (parent_pid <= 0 || child_pid <= 0 || parent_pid == child_pid) {
+        return -22;
+    }
+    oa_cnode_t *parent = cnode_find(parent_pid);
+    if (!parent) {
+        return 0;
+    }
+    for (int s = 1; s < OA_CAP_SLOTS; s++) {
+        int index = parent->slots[s] - 1;
+        if (index < 0 || index >= OA_CAP_MAX) {
+            continue;
+        }
+        oa_cap_t *source = &g_caps[index];
+        if (!source->used || source->revoked || source->pid != parent_pid) {
+            continue;
+        }
+        oa_cnode_t *child = cnode_get(child_pid, 1);
+        if (!child) {
+            return -12;
+        }
+        int slot = -1;
+        for (int i = 0; i < OA_CAP_MAX; i++) {
+            if (!g_caps[i].used) {
+                slot = i;
+                break;
+            }
+        }
+        if (slot < 0) {
+            return -12;
+        }
+        if (g_cap_next == 0) {
+            g_cap_next = 1;
+        }
+        oa_cap_t *copy = &g_caps[slot];
+        copy->used = 1;
+        copy->token = g_cap_next++;
+        copy->slot = (unsigned int)s;
+        copy->pid = child_pid;
+        copy->kind = source->kind;
+        copy->object = source->object;
+        copy->rights = source->rights;
+        copy->perms = source->perms;
+        copy->parent = source->token;
+        copy->revoked = 0;
+        copy->base = source->base;
+        child->slots[s] = slot + 1;
+    }
+    return 0;
+}
+
 int cap_lookup(int pid, unsigned int kind, unsigned int object,
                unsigned int token, unsigned int *rights) {
     oa_cap_t *node = token == 0 ? cap_find_root(pid, kind, object)

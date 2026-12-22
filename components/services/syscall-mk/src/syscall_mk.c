@@ -11,6 +11,7 @@
 #include "mk_syscall.h"
 #include "aspace.h"
 #include "cpu.h"
+#include "context.h"
 #include "exception.h"
 #include "ipc.h"
 #include "irq.h"
@@ -1441,6 +1442,111 @@ static long sys_kill(long pid, long a1, long a2, long a3, long a4, long a5) {
     return task_kill((int)pid);
 }
 
+static long sys_fork(long a0, long a1, long a2, long a3, long a4, long a5) {
+    (void)a0;
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = process_current();
+    if (pid <= 0) {
+        return -22;
+    }
+    oa_aspace_t old = process_aspace(pid);
+    if (!old) {
+        return -22;
+    }
+    oa_aspace_t space = aspace_clone(old);
+    if (!space) {
+        return -12;
+    }
+    oa_pid_t child = process_fork(pid, space);
+    if (child <= 0) {
+        aspace_destroy(space);
+        return (long)child;
+    }
+    if (cap_inherit(pid, child) != 0) {
+        int code = 0;
+        (void)process_exit(child, -9);
+        (void)process_try_wait(child, &code);
+        aspace_destroy(space);
+        return -12;
+    }
+    for (int i = 0; i < MK_BRK_SLOTS; i++) {
+        if (g_brk_slots[i].used && g_brk_slots[i].pid == pid) {
+            for (int j = 0; j < MK_BRK_SLOTS; j++) {
+                if (!g_brk_slots[j].used) {
+                    g_brk_slots[j] = g_brk_slots[i];
+                    g_brk_slots[j].pid = child;
+                    break;
+                }
+            }
+            break;
+        }
+    }
+    return (long)child;
+}
+
+static long sys_set_tls(long tls, long a1, long a2, long a3, long a4,
+                       long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = process_current();
+    if (pid <= 0) {
+        return -22;
+    }
+    struct oa_context *ctx = process_context((oa_pid_t)pid);
+    if (!ctx) {
+        return -22;
+    }
+    return context_set_tls(ctx, (unsigned long)tls) == OA_CONTEXT_OK ? 0 : -22;
+}
+
+static long sys_get_tls(long a0, long a1, long a2, long a3, long a4,
+                        long a5) {
+    (void)a0;
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = process_current();
+    if (pid <= 0) {
+        return 0;
+    }
+    struct oa_context *ctx = process_context((oa_pid_t)pid);
+    return ctx ? (long)context_get_tls(ctx) : 0;
+}
+
+static long sys_waitpid(long pid, long raw_ptr, long nohang, long a3,
+                        long a4, long a5) {
+    (void)nohang;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int current = process_current();
+    if (current <= 0 || pid == 0) {
+        return -22;
+    }
+    int code = 0;
+    long rc = process_try_wait(pid > 0 ? (oa_pid_t)pid : (oa_pid_t)-1,
+                               &code);
+    if (rc < 0) {
+        return rc;
+    }
+    if (raw_ptr) {
+        if (!user_range_ok((const void *)raw_ptr, sizeof(code)) ||
+            copy_to_user((void *)raw_ptr, &code, sizeof(code)) != 0) {
+            return -14;
+        }
+    }
+    return rc;
+}
+
 void mk_syscall_set_init(int init_pid) {
     g_init_pid = init_pid;
 }
@@ -1506,6 +1612,10 @@ int mk_syscall_init(void) {
         syscall_register(MK_SYS_MUNMAP, sys_munmap) != 0 ||
         syscall_register(MK_SYS_MPROTECT, sys_mprotect) != 0 ||
         syscall_register(MK_SYS_BRK, sys_brk) != 0 ||
+        syscall_register(MK_SYS_FORK, sys_fork) != 0 ||
+        syscall_register(MK_SYS_WAITPID, sys_waitpid) != 0 ||
+        syscall_register(MK_SYS_SET_TLS, sys_set_tls) != 0 ||
+        syscall_register(MK_SYS_GET_TLS, sys_get_tls) != 0 ||
         syscall_register(60, sys_exit) != 0) {
         return -1;
     }

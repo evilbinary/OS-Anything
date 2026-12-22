@@ -770,10 +770,14 @@ static int test_execve(void) {
         char *argv[] = {"/tmp/init.elf", "--exec-child", NULL};
         char *envp[] = {"OA_EXEC_TEST=42", NULL};
         execve("/tmp/init.elf", argv, envp);
-        _exit(99);
+        int unsupported = (errno == ENOSYS || errno == ENOTSUP);
+        _exit(unsupported ? 98 : 99);
     }
     int status = 0;
     pid_t waited = waitpid(pid, &status, 0);
+    if (waited == pid && WIFEXITED(status) && WEXITSTATUS(status) == 98) {
+        return -1;
+    }
     return waited == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 

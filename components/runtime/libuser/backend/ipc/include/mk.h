@@ -103,5 +103,9 @@ long mk_mmap(long addr, long len, long prot, long flags, long fd, long off);
 long mk_munmap(long addr, long len);
 long mk_mprotect(long addr, long len, long prot);
 long mk_brk(unsigned long addr);
+long mk_fork(void);
+long mk_wait_raw(int pid, int *raw, int nohang);
+long mk_set_tls(unsigned long tls);
+long mk_get_tls(void);
 
 #endif

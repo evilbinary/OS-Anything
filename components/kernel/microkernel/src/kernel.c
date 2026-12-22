@@ -125,16 +125,21 @@ void *oa_paging_alloc(unsigned long owner, unsigned long va, int write) {
     }
     unsigned long evicted_owner = 0;
     unsigned long evicted_vaddr = 0;
-    if (vm_take_evicted(&evicted_owner, &evicted_vaddr) &&
-        evicted_owner != 0) {
-        aspace_unmap_page((oa_aspace_t)evicted_owner, evicted_vaddr);
-    }
-    if (!g_page_pool[frame]) {
-        g_page_pool[frame] = pmm_alloc();
-        if (!g_page_pool[frame]) {
-            vm_release_frame(frame);
-            return 0;
+    if (vm_take_evicted(&evicted_owner, &evicted_vaddr)) {
+        if (evicted_owner != 0) {
+            aspace_unmap_page((oa_aspace_t)evicted_owner, evicted_vaddr);
         }
+        if (g_page_pool[frame]) {
+            pmm_release_page((unsigned long)g_page_pool[frame]);
+            g_page_pool[frame] = 0;
+        }
+    } else if (g_page_pool[frame]) {
+        return g_page_pool[frame];
+    }
+    g_page_pool[frame] = pmm_alloc();
+    if (!g_page_pool[frame]) {
+        vm_release_frame(frame);
+        return 0;
     }
     return g_page_pool[frame];
 }
@@ -151,7 +156,9 @@ int oa_paging_owns(const void *page) {
 void oa_paging_release(void *page) {
     for (int i = 0; i < OA_MK_PAGING_FRAMES; i++) {
         if (g_page_pool[i] == page) {
+            g_page_pool[i] = 0;
             vm_release_frame(i);
+            pmm_release_page((unsigned long)page);
             return;
         }
     }

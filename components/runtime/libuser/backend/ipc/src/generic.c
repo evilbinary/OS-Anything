@@ -211,7 +211,17 @@ static long backend_read(oa_fd_t *f, void *buf, unsigned long len) {
 }
 
 long oa_fork(void) {
-    return OA_IPC_ENOSYS;
+    long rc = mk_fork();
+    if (rc != 0) {
+        return rc;
+    }
+    for (int i = 0; i < OA_IPC_FD_SLOTS; i++) {
+        g_ipc_fds[i].used = 0;
+        g_ipc_fds[i].fd = 0;
+        g_ipc_fds[i].path[0] = 0;
+        g_ipc_fds[i].cursor = 0;
+    }
+    return 0;
 }
 
 long oa_execve(const char *path, char *const argv[], char *const envp[]) {
@@ -241,9 +251,14 @@ long oa_munmap(void *addr, unsigned long len) {
 }
 
 long oa_kill_remote(long pid, long sig) {
-    (void)pid;
-    (void)sig;
-    return OA_IPC_ENOSYS;
+    if (pid <= 0) {
+        return -22;
+    }
+    if (sig <= 0) {
+        return 0;
+    }
+    long rc = mk_kill((int)pid);
+    return rc < 0 ? rc : 0;
 }
 
 static long backend_dup(oa_fd_t *f, int newfd) {
@@ -275,10 +290,21 @@ long oa_wait_nohang(long pid) {
 }
 
 long oa_wait_raw(long pid, int *raw, int nohang) {
-    (void)pid;
-    (void)raw;
-    (void)nohang;
-    return OA_IPC_ENOSYS;
+    for (;;) {
+        int value = 0;
+        long rc = mk_wait_raw((int)pid, &value, nohang ? 1 : 0);
+        if (rc == -11 && !nohang) {
+            mk_yield();
+            continue;
+        }
+        if (rc < 0) {
+            return rc;
+        }
+        if (raw) {
+            *raw = value;
+        }
+        return rc;
+    }
 }
 
 
@@ -401,12 +427,11 @@ long oa_exit_group(int code) {
 }
 
 long oa_set_tls(unsigned long tls) {
-    (void)tls;
-    return OA_IPC_ENOSYS;
+    return mk_set_tls(tls);
 }
 
 unsigned long oa_get_tls(void) {
-    return 0;
+    return (unsigned long)mk_get_tls();
 }
 
 long oa_clone(int flags, void (*entry)(void *), void *arg,

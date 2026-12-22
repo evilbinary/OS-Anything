@@ -519,6 +519,22 @@ long mk_brk(unsigned long addr) {
     return mk_syscall6(MK_SYS_BRK, (long)addr, 0, 0, 0, 0, 0);
 }
 
+long mk_fork(void) {
+    return mk_syscall6(MK_SYS_FORK, 0, 0, 0, 0, 0, 0);
+}
+
+long mk_wait_raw(int pid, int *raw, int nohang) {
+    return mk_syscall6(MK_SYS_WAITPID, pid, (long)raw, nohang, 0, 0, 0);
+}
+
+long mk_set_tls(unsigned long tls) {
+    return mk_syscall6(MK_SYS_SET_TLS, (long)tls, 0, 0, 0, 0, 0);
+}
+
+long mk_get_tls(void) {
+    return mk_syscall6(MK_SYS_GET_TLS, 0, 0, 0, 0, 0, 0);
+}
+
 static long console_iface_write(void *ctx, const char *text,
                                 unsigned long len) {
     return console_write_ep((int)(long)ctx, text, len);
