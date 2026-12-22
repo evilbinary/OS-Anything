@@ -12,6 +12,7 @@ typedef int oa_pid_t;
 struct oa_context;
 
 #define OA_PROCESS_NAME_MAX 16
+#define OA_PROCESS_NSIG 64
 
 #define OA_PROCESS_LEVEL_KERNEL 0
 #define OA_PROCESS_LEVEL_USER 1
@@ -71,6 +72,10 @@ int process_is_available(oa_pid_t pid);
 int process_affinity(oa_pid_t pid);
 int process_mark_kill(oa_pid_t pid);
 int process_kill_pending(oa_pid_t pid);
+int process_signal_send(oa_pid_t pid, int sig, int sender);
+int process_signal_take(oa_pid_t pid, unsigned long mask,
+                        int *sig, int *sender);
+int process_signal_clear(oa_pid_t pid);
 int process_running_cpu(oa_pid_t pid);
 int process_set_affinity(oa_pid_t pid, int cpu);
 int process_is_blocked(oa_pid_t pid);

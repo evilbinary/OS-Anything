@@ -97,7 +97,11 @@ static long backend_read(oa_fd_t *f, void *buf, unsigned long len) {
 }
 
 long oa_fork(void) {
-    return oa_syscall(OA_SYS_FORK, 0);
+    long rc = oa_syscall(OA_SYS_FORK, 0);
+    if (rc == 0) {
+        oa_sig_reset_pending();
+    }
+    return rc;
 }
 
 long oa_execve(const char *path, char *const argv[], char *const envp[]) {
@@ -123,6 +127,21 @@ long oa_munmap(void *addr, unsigned long len) {
 
 long oa_kill_remote(long pid, long sig) {
     return oa_syscall3(OA_SYS_KILL, pid, sig, 0);
+}
+
+long oa_sig_remote_take(unsigned long mask, int *sender) {
+    long packed = oa_syscall(OA_SYS_SIGNAL_TAKE, (long)mask);
+    if (packed <= 0) {
+        return 0;
+    }
+    int sig = (int)((unsigned long)packed & 0xffUL);
+    if (sig <= 0) {
+        return 0;
+    }
+    if (sender) {
+        *sender = (int)((unsigned long)packed >> 8);
+    }
+    return sig;
 }
 
 static long backend_dup(oa_fd_t *f, int newfd) {

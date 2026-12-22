@@ -18,6 +18,7 @@ typedef struct {
 
 static oa_sig_entry_t g_sig_actions[OA_SIGMAX];
 static unsigned long g_sig_pending;
+static int g_sig_sender[OA_SIGMAX];
 static unsigned long g_sig_blocked;
 static oa_stack_t g_sig_altstack;
 
@@ -29,31 +30,35 @@ static unsigned long oa_sig_bit(int sig) {
     return 1UL << (sig - 1);
 }
 
-static void oa_sig_deliver_one(int sig);
+static int oa_sig_deliver_one(int sig, int sender);
 
-static void oa_sig_drain_pending(void) {
+static int oa_sig_drain_pending(void) {
+    int delivered = 0;
     for (;;) {
         int found = 0;
         for (int sig = 1; sig < OA_SIGMAX; sig++) {
             unsigned long bit = oa_sig_bit(sig);
             if ((g_sig_pending & bit) && !(g_sig_blocked & bit)) {
+                int sender = g_sig_sender[sig];
                 g_sig_pending &= ~bit;
-                oa_sig_deliver_one(sig);
+                g_sig_sender[sig] = 0;
+                delivered += oa_sig_deliver_one(sig, sender);
                 found = 1;
                 break;
             }
         }
         if (!found) {
-            return;
+            return delivered;
         }
     }
 }
 
-static void oa_sig_deliver_one(int sig) {
+static int oa_sig_deliver_one(int sig, int sender) {
     unsigned long bit = oa_sig_bit(sig);
     if (g_sig_blocked & bit) {
         g_sig_pending |= bit;
-        return;
+        g_sig_sender[sig] = sender;
+        return 0;
     }
     oa_sigaction_t act;
     if (g_sig_actions[sig].installed) {
@@ -66,7 +71,7 @@ static void oa_sig_deliver_one(int sig) {
     }
     if (act.handler == (oa_sighandler_t)(unsigned long)OA_SIG_IGN &&
         !(act.flags & OA_SA_SIGINFO)) {
-        return;
+        return 0;
     }
     if (act.handler == (oa_sighandler_t)(unsigned long)OA_SIG_DFL &&
         !(act.flags & OA_SA_SIGINFO)) {
@@ -75,10 +80,10 @@ static void oa_sig_deliver_one(int sig) {
         case 18: /* SIGCONT */
         case 23: /* SIGURG */
         case 28: /* SIGWINCH */
-            return;
+            return 0;
         default:
             (void)oa_exit(128 + sig);
-            return;
+            return 0;
         }
     }
     unsigned long saved_blocked = g_sig_blocked;
@@ -97,7 +102,7 @@ static void oa_sig_deliver_one(int sig) {
         }
         info.signo = sig;
         info.code = 0;
-        info.pid = (int)oa_getpid();
+        info.pid = sender > 0 ? sender : (int)oa_getpid();
         info.uid = 0;
         unsigned char context[16];
         for (unsigned long i = 0; i < sizeof(context); i++) {
@@ -110,7 +115,8 @@ static void oa_sig_deliver_one(int sig) {
         act.handler(sig);
     }
     g_sig_blocked = saved_blocked;
-    oa_sig_drain_pending();
+    (void)oa_sig_drain_pending();
+    return 1;
 }
 
 long oa_sigaction(int sig, const oa_sigaction_t *act, oa_sigaction_t *old) {
@@ -180,7 +186,7 @@ long oa_sigaltstack(const oa_stack_t *ss, oa_stack_t *old) {
     return 0;
 }
 
-static void oa_sig_fill_info(int sig, oa_siginfo_t *info) {
+static void oa_sig_fill_info(int sig, int sender, oa_siginfo_t *info) {
     if (!info) {
         return;
     }
@@ -191,15 +197,34 @@ static void oa_sig_fill_info(int sig, oa_siginfo_t *info) {
     info->signo = sig;
     info->err = 0;
     info->code = 0;
-    info->pid = (int)oa_getpid();
+    info->pid = sender > 0 ? sender : (int)oa_getpid();
     info->uid = 0;
 }
 
+static void oa_sig_fetch_remote(void) {
+    for (int i = 0; i < OA_SIGMAX; i++) {
+        int sender = 0;
+        long sig = oa_sig_remote_take(~0UL, &sender);
+        if (sig <= 0) {
+            break;
+        }
+        if (sig >= OA_SIGMAX) {
+            continue;
+        }
+        g_sig_pending |= oa_sig_bit((int)sig);
+        g_sig_sender[sig] = sender;
+    }
+}
+
 int oa_sig_pending_for(unsigned long mask) {
+    oa_sig_fetch_remote();
+    (void)oa_sig_drain_pending();
     return mask != 0 && (g_sig_pending & mask) != 0;
 }
 
 int oa_sig_accept(unsigned long mask, oa_siginfo_t *info) {
+    oa_sig_fetch_remote();
+    (void)oa_sig_drain_pending();
     unsigned long bits = g_sig_pending & mask;
     if (bits == 0) {
         return 0;
@@ -207,8 +232,10 @@ int oa_sig_accept(unsigned long mask, oa_siginfo_t *info) {
     for (int sig = 1; sig < OA_SIGMAX; sig++) {
         unsigned long bit = 1UL << (sig - 1);
         if ((bits & bit) != 0) {
+            int sender = g_sig_sender[sig];
             g_sig_pending &= ~bit;
-            oa_sig_fill_info(sig, info);
+            g_sig_sender[sig] = 0;
+            oa_sig_fill_info(sig, sender, info);
             return sig;
         }
     }
@@ -276,7 +303,8 @@ long oa_sigprocmask_mask(int how, unsigned long mask, unsigned long *old) {
         g_sig_blocked = mask;
     }
     g_sig_blocked &= ~((1UL << 8) | (1UL << 18));
-    oa_sig_drain_pending();
+    oa_sig_fetch_remote();
+    (void)oa_sig_drain_pending();
     return 0;
 }
 
@@ -288,6 +316,8 @@ long oa_sigpending_mask(unsigned long *pending) {
     if (!pending) {
         return -14;
     }
+    oa_sig_fetch_remote();
+    (void)oa_sig_drain_pending();
     *pending = g_sig_pending;
     return 0;
 }
@@ -296,28 +326,60 @@ long oa_raise(int sig) {
     if (!oa_sig_valid(sig)) {
         return -22;
     }
-    oa_sig_deliver_one(sig);
+    (void)oa_sig_deliver_one(sig, 0);
     return 0;
 }
 
 long oa_sigsuspend_mask(unsigned long mask) {
     unsigned long saved = g_sig_blocked;
     g_sig_blocked = mask & ~((1UL << 8) | (1UL << 18));
-    oa_sig_drain_pending();
+    for (;;) {
+        oa_sig_fetch_remote();
+        if (oa_sig_drain_pending() > 0) {
+            break;
+        }
+        long rc = oa_sleep_ms(1);
+        if (rc < 0 && rc != -95 && rc != -38) {
+            g_sig_blocked = saved;
+            return rc;
+        }
+    }
     g_sig_blocked = saved;
+    (void)oa_sig_drain_pending();
     return -4;
 }
 
 long oa_kill(long pid, long sig) {
+    if (sig < 0 || sig >= OA_SIGMAX) {
+        return -22;
+    }
     if (pid <= 0) {
         if (pid == 0 || pid == -1) {
+            if (sig == 0) {
+                return 0;
+            }
             return oa_raise((int)sig);
         }
         return -22;
     }
     long self = oa_getpid();
     if (self > 0 && pid == self) {
+        if (sig == 0) {
+            return 0;
+        }
         return oa_raise((int)sig);
     }
     return oa_kill_remote(pid, sig);
+}
+
+int oa_sig_remote_check(void) {
+    oa_sig_fetch_remote();
+    return oa_sig_drain_pending();
+}
+
+void oa_sig_reset_pending(void) {
+    g_sig_pending = 0;
+    for (int i = 0; i < OA_SIGMAX; i++) {
+        g_sig_sender[i] = 0;
+    }
 }

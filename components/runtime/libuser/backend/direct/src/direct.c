@@ -229,6 +229,12 @@ long oa_kill_remote(long pid, long sig) {
     return OA_DIRECT_ENOSYS;
 }
 
+long oa_sig_remote_take(unsigned long mask, int *sender) {
+    (void)mask;
+    (void)sender;
+    return 0;
+}
+
 static long backend_dup(oa_fd_t *f, int newfd) {
     long rc;
     if (newfd < 0) {

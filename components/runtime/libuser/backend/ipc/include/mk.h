@@ -69,6 +69,8 @@ long mk_clock_get(void);
 long mk_task_info(char *buf, unsigned long len);
 long mk_spawn(const char *name);
 long mk_kill(int pid);
+long mk_kill_sig(int pid, int sig);
+long mk_sigtake(unsigned long mask);
 long mk_getcpu(void);
 long mk_cpu_count(void);
 long mk_set_affinity(int pid, int cpu);

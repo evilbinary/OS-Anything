@@ -67,6 +67,7 @@
 #define OA_SYS_FCHOWN 79
 #define OA_SYS_GETPPID 80
 #define OA_SYS_FSYNC 81
+#define OA_SYS_SIGNAL_TAKE 82
 
 #define OA_MAP_SHARED 1
 
@@ -248,6 +249,9 @@ long oa_signalfd(int fd, unsigned long mask, int flags);
 long oa_raise(int sig);
 long oa_sigsuspend_mask(unsigned long mask);
 long oa_kill_remote(long pid, long sig);
+long oa_sig_remote_take(unsigned long mask, int *sender);
+int oa_sig_remote_check(void);
+void oa_sig_reset_pending(void);
 long oa_mprotect(void *addr, unsigned long len, int prot);
 long oa_msync(void *addr, unsigned long len);
 long oa_fstat(int fd, oa_stat_t *st);

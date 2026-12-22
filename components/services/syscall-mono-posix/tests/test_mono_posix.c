@@ -326,6 +326,53 @@ int process_mt_info(process_mt_pid_t pid, process_mt_info_t *info) {
     return 0;
 }
 
+static unsigned long g_test_signal_pending;
+static int g_test_signal_sender[OA_PROCESS_MT_NSIG];
+
+int process_mt_signal_send(process_mt_pid_t pid, int sig, int sender) {
+    (void)pid;
+    if (sig <= 0 || sig > OA_PROCESS_MT_NSIG) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    g_test_signal_pending |= 1UL << (sig - 1);
+    g_test_signal_sender[sig - 1] = sender;
+    return 0;
+}
+
+int process_mt_signal_take(process_mt_pid_t pid, unsigned long mask,
+                           int *sig, int *sender) {
+    (void)pid;
+    for (int i = 0; i < OA_PROCESS_MT_NSIG; i++) {
+        unsigned long bit = 1UL << i;
+        if ((g_test_signal_pending & mask & bit) == 0) {
+            continue;
+        }
+        g_test_signal_pending &= ~bit;
+        if (sig) {
+            *sig = i + 1;
+        }
+        if (sender) {
+            *sender = g_test_signal_sender[i];
+        }
+        g_test_signal_sender[i] = 0;
+        return 0;
+    }
+    if (sig) {
+        *sig = 0;
+    }
+    if (sender) {
+        *sender = 0;
+    }
+    return 0;
+}
+
+int process_mt_signal_clear(process_mt_pid_t pid) {
+    (void)pid;
+    g_test_signal_pending = 0;
+    memset(g_test_signal_sender, 0, sizeof(g_test_signal_sender));
+    return 0;
+}
+
 int process_mt_exit(process_mt_pid_t pid, int code) {
     (void)pid;
     (void)code;
@@ -529,6 +576,14 @@ int main(void) {
                    0, 0, 0) == 2);
     CHECK(wait_code == 0);
     CHECK(dispatch(OA_MONO_SYS_KILL, 0, 0, 0, 0, 0, 0) == -22);
+    CHECK(g_handlers[OA_MONO_SYS_SIGNAL_TAKE] != 0);
+    CHECK(dispatch(OA_MONO_SYS_KILL, 2, 10, 0, 0, 0, 0) == 0);
+    long packed_sig = dispatch(OA_MONO_SYS_SIGNAL_TAKE,
+                               (long)0xffffffffUL, 0, 0, 0, 0, 0);
+    CHECK((packed_sig & 0xffL) == 10);
+    CHECK((packed_sig >> 8) == 1);
+    CHECK(dispatch(OA_MONO_SYS_SIGNAL_TAKE, (long)0xffffffffUL,
+                   0, 0, 0, 0, 0) == 0);
 
     /* brk reserves one mmap-backed heap region per aspace. */
     reset_stubs();

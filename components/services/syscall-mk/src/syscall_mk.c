@@ -1479,6 +1479,7 @@ static long sys_exec_replace(long elf, long size, long argv_ptr,
         return -22;
     }
     brk_reset_pid(pid);
+    (void)process_signal_clear((oa_pid_t)pid);
     context_frame_init_user(frame, (void (*)(void *))image.entry, 0,
                             (void *)sp);
     process_set_user_args(pid, (unsigned long)argc, argv_va, envp_va);
@@ -1660,13 +1661,52 @@ static long sys_spawn(long name_ptr, long a1, long a2, long a3, long a4,
     return task_spawn_image(name);
 }
 
-static long sys_kill(long pid, long a1, long a2, long a3, long a4, long a5) {
+static long sys_kill(long pid, long sig, long a2, long a3, long a4, long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int maxsig = (int)(sizeof(unsigned long) * 8);
+    if (maxsig > OA_PROCESS_NSIG) {
+        maxsig = OA_PROCESS_NSIG;
+    }
+    if (pid <= 0 || sig < 0 || sig > maxsig) {
+        return -22;
+    }
+    oa_process_info_t info;
+    if (process_info((oa_pid_t)pid, &info) != 0) {
+        return -3;
+    }
+    if (sig == 0) {
+        return 0;
+    }
+    if (sig == 9) {
+        long rc = task_kill((int)pid);
+        return rc < 0 ? (rc == -22 ? -3 : rc) : 0;
+    }
+    return process_signal_send((oa_pid_t)pid, (int)sig,
+                               (int)process_current());
+}
+
+static long sys_sigtake(long mask, long a1, long a2, long a3, long a4,
+                        long a5) {
     (void)a1;
     (void)a2;
     (void)a3;
     (void)a4;
     (void)a5;
-    return task_kill((int)pid);
+    int pid = process_current();
+    if (pid <= 0) {
+        return 0;
+    }
+    int sig = 0;
+    int sender = 0;
+    if (process_signal_take((oa_pid_t)pid, (unsigned long)mask,
+                            &sig, &sender) != 0 ||
+        sig <= 0) {
+        return 0;
+    }
+    return ((long)(unsigned int)sender << 8) | (long)(sig & 0xff);
 }
 
 static long sys_fork(long a0, long a1, long a2, long a3, long a4, long a5) {
@@ -1845,6 +1885,7 @@ int mk_syscall_init(void) {
         syscall_register(MK_SYS_GET_TLS, sys_get_tls) != 0 ||
         syscall_register(MK_SYS_EXECVE, sys_exec_replace) != 0 ||
         syscall_register(MK_SYS_APP_IMAGE, sys_app_image) != 0 ||
+        syscall_register(MK_SYS_SIGTAKE, sys_sigtake) != 0 ||
         syscall_register(60, sys_exit) != 0) {
         return -1;
     }

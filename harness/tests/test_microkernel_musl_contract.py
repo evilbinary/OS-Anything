@@ -69,6 +69,7 @@ class MicrokernelMuslContractTest(unittest.TestCase):
             "MK_SYS_MUNMAP",
             "MK_SYS_MPROTECT",
             "MK_SYS_BRK",
+            "MK_SYS_SIGTAKE",
         ):
             self.assertIn(symbol, header)
         impl = (spec.load_component(ROOT, "syscall-mk").get("implementations")

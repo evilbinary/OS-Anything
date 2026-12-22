@@ -221,6 +221,7 @@ long oa_fork(void) {
     (void)fs_ipc_clone_proc((int)parent_pid);
     fs_bulk_reset();
     oa_uthread_reset();
+    oa_sig_reset_pending();
     return 0;
 }
 
@@ -272,14 +273,25 @@ long oa_munmap(void *addr, unsigned long len) {
 }
 
 long oa_kill_remote(long pid, long sig) {
-    if (pid <= 0) {
+    if (pid <= 0 || sig < 0 || sig >= OA_SIGMAX) {
         return -22;
     }
+    return mk_kill_sig((int)pid, (int)sig);
+}
+
+long oa_sig_remote_take(unsigned long mask, int *sender) {
+    long packed = mk_sigtake(mask);
+    if (packed <= 0) {
+        return 0;
+    }
+    int sig = (int)((unsigned long)packed & 0xffUL);
     if (sig <= 0) {
         return 0;
     }
-    long rc = mk_kill((int)pid);
-    return rc < 0 ? rc : 0;
+    if (sender) {
+        *sender = (int)((unsigned long)packed >> 8);
+    }
+    return sig;
 }
 
 static long backend_dup(oa_fd_t *f, int newfd) {

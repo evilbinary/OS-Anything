@@ -32,6 +32,7 @@ tests:
       - ../pmm/include
       - ../timer/include
       - ../aspace-nommu/include
+      - ../../common/include
       - ../../runtime/context-arm64/include
     timeout: 30
 

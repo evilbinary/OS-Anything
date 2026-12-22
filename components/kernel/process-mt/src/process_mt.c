@@ -54,6 +54,8 @@ typedef struct oa_process {
     process_mt_pid_t waiting_for;
     int affinity;
     int kill_pending;
+    unsigned long signal_pending;
+    int signal_sender[OA_PROCESS_MT_NSIG];
     unsigned long long cpu_ticks;
     unsigned long long start_ticks;
     unsigned long long wake_tick;
@@ -694,6 +696,7 @@ int process_mt_exit(process_mt_pid_t pid, int code) {
     }
     p->state = OA_PROCESS_MT_STATE_DEAD;
     p->exit_code = code;
+    p->signal_pending = 0;
     (void)thread_exit_group(pid, code);
     wake_process_thread_waiters(pid);
     wake_process_waiters(pid, parent);
@@ -774,6 +777,71 @@ int process_mt_mark_kill(process_mt_pid_t pid) {
 int process_mt_kill_pending(process_mt_pid_t pid) {
     process_mt_t *p = find_process(pid);
     return p ? p->kill_pending : 0;
+}
+
+static int signal_max(void) {
+    int max = (int)(sizeof(unsigned long) * 8);
+    return max > OA_PROCESS_MT_NSIG ? OA_PROCESS_MT_NSIG : max;
+}
+
+int process_mt_signal_send(process_mt_pid_t pid, int sig, int sender) {
+    if (sig <= 0 || sig > signal_max()) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    process_mt_t *p = find_process(pid);
+    if (!p) {
+        return -3;
+    }
+    if (p->state == OA_PROCESS_MT_STATE_DEAD) {
+        return 0;
+    }
+    unsigned long bit = 1UL << (sig - 1);
+    p->signal_sender[sig - 1] = sender;
+    p->signal_pending |= bit;
+    return 0;
+}
+
+int process_mt_signal_take(process_mt_pid_t pid, unsigned long mask,
+                           int *sig, int *sender) {
+    process_mt_t *p = find_process(pid);
+    if (!p) {
+        return -3;
+    }
+    int max = signal_max();
+    for (int i = 0; i < max; i++) {
+        unsigned long bit = 1UL << i;
+        if ((p->signal_pending & mask & bit) == 0) {
+            continue;
+        }
+        p->signal_pending &= ~bit;
+        if (sig) {
+            *sig = i + 1;
+        }
+        if (sender) {
+            *sender = p->signal_sender[i];
+        }
+        p->signal_sender[i] = 0;
+        return 0;
+    }
+    if (sig) {
+        *sig = 0;
+    }
+    if (sender) {
+        *sender = 0;
+    }
+    return 0;
+}
+
+int process_mt_signal_clear(process_mt_pid_t pid) {
+    process_mt_t *p = find_process(pid);
+    if (!p) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    p->signal_pending = 0;
+    for (int i = 0; i < OA_PROCESS_MT_NSIG; i++) {
+        p->signal_sender[i] = 0;
+    }
+    return 0;
 }
 
 int process_mt_running_cpu(process_mt_pid_t pid) {

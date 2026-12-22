@@ -269,8 +269,16 @@ long mk_spawn(const char *name) {
     return mk_syscall6(MK_SYS_SPAWN, (long)name, 0, 0, 0, 0, 0);
 }
 
+long mk_kill_sig(int pid, int sig) {
+    return mk_syscall6(MK_SYS_KILL, pid, sig, 0, 0, 0, 0);
+}
+
 long mk_kill(int pid) {
-    return mk_syscall6(MK_SYS_KILL, pid, 0, 0, 0, 0, 0);
+    return mk_kill_sig(pid, 9);
+}
+
+long mk_sigtake(unsigned long mask) {
+    return mk_syscall6(MK_SYS_SIGTAKE, (long)mask, 0, 0, 0, 0, 0);
 }
 
 long mk_getcpu(void) {

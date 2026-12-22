@@ -758,6 +758,167 @@ static int test_signals(void) {
     return 1;
 }
 
+static int signal_mark_ready(const char *path) {
+    int fd = open(path, O_CREAT | O_TRUNC | O_WRONLY, 0644);
+    if (fd < 0) {
+        return 0;
+    }
+    int ok = write(fd, "1", 1) == 1;
+    close(fd);
+    return ok;
+}
+
+static int signal_wait_ready(const char *path) {
+    for (int i = 0; i < 4000; i++) {
+        int fd = open(path, O_RDONLY);
+        if (fd >= 0) {
+            char c = 0;
+            int n = read(fd, &c, 1);
+            close(fd);
+            if (n == 1) {
+                return 1;
+            }
+        }
+        usleep(1000);
+    }
+    return 0;
+}
+
+static int test_cross_signals(void) {
+    static const char *const ready1 = "/sig-ready-1.txt";
+    static const char *const ready2 = "/sig-ready-2.txt";
+    static const char *const ready3 = "/sig-ready-3.txt";
+    struct sigaction act;
+    memset(&act, 0, sizeof(act));
+    act.sa_handler = test_signal_handler;
+    sigemptyset(&act.sa_mask);
+    if (sigaction(SIGUSR1, &act, NULL) != 0) {
+        return 0;
+    }
+    sigset_t usr1;
+    sigemptyset(&usr1);
+    sigaddset(&usr1, SIGUSR1);
+    if (kill(getpid(), 0) != 0) {
+        return 0;
+    }
+    unlink(ready1);
+    unlink(ready2);
+    unlink(ready3);
+
+    g_test_signal_seen = 0;
+    pid_t pid = fork();
+    if (pid < 0) {
+        return 0;
+    }
+    if (pid == 0) {
+        sigset_t old;
+        if (sigprocmask(SIG_BLOCK, &usr1, &old) != 0 ||
+            !signal_mark_ready(ready1)) {
+            _exit(9);
+        }
+        siginfo_t si;
+        memset(&si, 0, sizeof(si));
+        int sig = sigwaitinfo(&usr1, &si);
+        if (sig != SIGUSR1 || si.si_signo != SIGUSR1 ||
+            si.si_pid != getppid() || g_test_signal_seen != 0) {
+            _exit(9);
+        }
+        _exit(7);
+    }
+
+    int ok = 1;
+    int ready = signal_wait_ready(ready1);
+    if (!ready || kill(pid, 0) != 0 || kill(pid, SIGUSR1) != 0) {
+        ok = 0;
+        if (!ready) {
+            (void)kill(pid, SIGKILL);
+        }
+    }
+    int status = 0;
+    if (waitpid(pid, &status, 0) != pid || !WIFEXITED(status) ||
+        WEXITSTATUS(status) != 7) {
+        ok = 0;
+    }
+    errno = 0;
+    if (kill(pid, 0) != -1 || errno != ESRCH) {
+        ok = 0;
+    }
+    unlink(ready1);
+
+    g_test_signal_seen = 0;
+    pid = fork();
+    if (pid < 0) {
+        return 0;
+    }
+    if (pid == 0) {
+        if (!signal_mark_ready(ready2)) {
+            _exit(9);
+        }
+        sigset_t empty;
+        sigemptyset(&empty);
+        errno = 0;
+        int rc = sigsuspend(&empty);
+        if (rc != -1 || errno != EINTR || g_test_signal_seen != SIGUSR1) {
+            _exit(9);
+        }
+        _exit(7);
+    }
+    ready = signal_wait_ready(ready2);
+    if (!ready || kill(pid, SIGUSR1) != 0) {
+        ok = 0;
+        if (!ready) {
+            (void)kill(pid, SIGKILL);
+        }
+    }
+    status = 0;
+    if (waitpid(pid, &status, 0) != pid || !WIFEXITED(status) ||
+        WEXITSTATUS(status) != 7) {
+        ok = 0;
+    }
+    unlink(ready2);
+
+    g_test_signal_seen = 0;
+    pid = fork();
+    if (pid < 0) {
+        return 0;
+    }
+    if (pid == 0) {
+        sigset_t old;
+        if (sigprocmask(SIG_BLOCK, &usr1, &old) != 0) {
+            _exit(9);
+        }
+        int sfd = signalfd(-1, &usr1, SFD_CLOEXEC);
+        if (sfd < 0 || !signal_mark_ready(ready3)) {
+            _exit(9);
+        }
+        struct signalfd_siginfo ssi;
+        memset(&ssi, 0, sizeof(ssi));
+        ssize_t n = read(sfd, &ssi, sizeof(ssi));
+        int sigfd_ok =
+            n == (ssize_t)sizeof(ssi) && ssi.ssi_signo == SIGUSR1 &&
+            ssi.ssi_pid == (uint32_t)getppid() && g_test_signal_seen == 0;
+        close(sfd);
+        _exit(sigfd_ok ? 7 : 9);
+    }
+    ready = signal_wait_ready(ready3);
+    if (!ready || kill(pid, SIGUSR1) != 0) {
+        ok = 0;
+        if (!ready) {
+            (void)kill(pid, SIGKILL);
+        }
+    }
+    status = 0;
+    if (waitpid(pid, &status, 0) != pid || !WIFEXITED(status) ||
+        WEXITSTATUS(status) != 7) {
+        ok = 0;
+    }
+    unlink(ready3);
+    if (signal(SIGUSR1, SIG_DFL) == SIG_ERR) {
+        ok = 0;
+    }
+    return ok;
+}
+
 static int test_fork_wait(void) {
     int fd = open("/fork-test.txt", O_CREAT | O_TRUNC | O_RDWR, 0644);
     if (fd < 0) {
@@ -822,6 +983,9 @@ static int test_fork_wait(void) {
     waited = waitpid(pid, &status, 0);
     if (waited != pid || !WIFSIGNALED(status) ||
         WTERMSIG(status) != SIGKILL) {
+        ok = 0;
+    }
+    if (!test_cross_signals()) {
         ok = 0;
     }
     return ok;

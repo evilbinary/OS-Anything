@@ -62,9 +62,10 @@ class MonoSyscallContractTest(unittest.TestCase):
             "OA_MONO_SYS_FCHOWN",
             "OA_MONO_SYS_GETPPID",
             "OA_MONO_SYS_FSYNC",
+            "OA_MONO_SYS_SIGNAL_TAKE",
         ):
             self.assertIn(required, numbers)
-        self.assertEqual(iface.get("version"), "1.7.0")
+        self.assertEqual(iface.get("version"), "1.8.0")
 
     def test_syscall_mono_component_matches_abi(self) -> None:
         doc = spec.load_component(ROOT, "syscall-mono")

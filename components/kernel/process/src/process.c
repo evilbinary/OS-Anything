@@ -33,6 +33,8 @@ typedef struct oa_process {
     int cpu;
     int last_cpu;
     int kill_pending;
+    unsigned long signal_pending;
+    int signal_sender[OA_PROCESS_NSIG];
     unsigned long long cpu_ticks;
     unsigned long long start_ticks;
     unsigned long long wake_tick;
@@ -548,6 +550,7 @@ int process_exit(oa_pid_t pid, int code) {
     }
     p->state = 3;
     p->exit_code = code;
+    p->signal_pending = 0;
     if (wake_parent(pid, code)) {
         reap_process(p);
     }
@@ -619,6 +622,71 @@ int process_mark_kill(oa_pid_t pid) {
 int process_kill_pending(oa_pid_t pid) {
     oa_process_t *p = find_process(pid);
     return p ? p->kill_pending : 0;
+}
+
+static int signal_max(void) {
+    int max = (int)(sizeof(unsigned long) * 8);
+    return max > OA_PROCESS_NSIG ? OA_PROCESS_NSIG : max;
+}
+
+int process_signal_send(oa_pid_t pid, int sig, int sender) {
+    if (sig <= 0 || sig > signal_max()) {
+        return -22;
+    }
+    oa_process_t *p = find_process(pid);
+    if (!p) {
+        return -3;
+    }
+    if (p->state == 3) {
+        return 0;
+    }
+    unsigned long bit = 1UL << (sig - 1);
+    p->signal_sender[sig - 1] = sender;
+    p->signal_pending |= bit;
+    return 0;
+}
+
+int process_signal_take(oa_pid_t pid, unsigned long mask,
+                        int *sig, int *sender) {
+    oa_process_t *p = find_process(pid);
+    if (!p) {
+        return -3;
+    }
+    int max = signal_max();
+    for (int i = 0; i < max; i++) {
+        unsigned long bit = 1UL << i;
+        if ((p->signal_pending & mask & bit) == 0) {
+            continue;
+        }
+        p->signal_pending &= ~bit;
+        if (sig) {
+            *sig = i + 1;
+        }
+        if (sender) {
+            *sender = p->signal_sender[i];
+        }
+        p->signal_sender[i] = 0;
+        return 0;
+    }
+    if (sig) {
+        *sig = 0;
+    }
+    if (sender) {
+        *sender = 0;
+    }
+    return 0;
+}
+
+int process_signal_clear(oa_pid_t pid) {
+    oa_process_t *p = find_process(pid);
+    if (!p) {
+        return -22;
+    }
+    p->signal_pending = 0;
+    for (int i = 0; i < OA_PROCESS_NSIG; i++) {
+        p->signal_sender[i] = 0;
+    }
+    return 0;
 }
 
 int process_running_cpu(oa_pid_t pid) {

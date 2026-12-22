@@ -1092,6 +1092,7 @@ static long mono_posix_execve(long path, long argv, long envp, long a3,
         (void)aspace_destroy(space);
         return OA_POSIX_ENOMEM;
     }
+    (void)process_mt_signal_clear((process_mt_pid_t)pid);
     if (process_mt_set_aspace(pid, space) != 0) {
         if (old) {
             (void)aspace_switch(old);
@@ -1170,7 +1171,29 @@ static long mono_posix_kill(long pid, long sig, long a2, long a3,
         (void)process_mt_exit((process_mt_pid_t)pid, -(int)sig);
         return 0;
     }
-    return 0;
+    int sender = mono_posix_pid();
+    return process_mt_signal_send((process_mt_pid_t)pid, (int)sig, sender);
+}
+
+static long mono_posix_signal_take(long mask, long a1, long a2, long a3,
+                                   long a4, long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = mono_posix_pid();
+    if (pid <= 0) {
+        return 0;
+    }
+    int sig = 0;
+    int sender = 0;
+    if (process_mt_signal_take((process_mt_pid_t)pid,
+                               (unsigned long)mask, &sig, &sender) != 0 ||
+        sig <= 0) {
+        return 0;
+    }
+    return ((long)(unsigned int)sender << 8) | (long)(sig & 0xff);
 }
 
 static long mono_posix_wait_pid(long pid, long status, long nohang,
@@ -1475,7 +1498,9 @@ int mono_posix_init(void) {
         mono_syscall_register(OA_MONO_SYS_FSYNC, mono_posix_fsync) != 0 ||
         mono_syscall_register(OA_MONO_SYS_FORK, mono_posix_fork) != 0 ||
         mono_syscall_register(OA_MONO_SYS_KILL, mono_posix_kill) != 0 ||
-        mono_syscall_register(OA_MONO_SYS_WAIT_PID, mono_posix_wait_pid) != 0) {
+        mono_syscall_register(OA_MONO_SYS_WAIT_PID, mono_posix_wait_pid) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_SIGNAL_TAKE,
+                              mono_posix_signal_take) != 0) {
         return OA_POSIX_EINVAL;
     }
     return 0;
