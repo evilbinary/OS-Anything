@@ -2474,9 +2474,11 @@ static void nsh_handle_xclient_event(nsh_conn_t *c, const xclient_event_t *ev) {
         }
         case XCLIENT_EVENT_KEY_DOWN:
         case XCLIENT_EVENT_KEY_UP:
-            if (ev->keycode == 0x46U || ev->keycode == 0x45U) {
-                /* HID PrintScreen (0x46) / F12 (0x45): capture the NSH root
-                 * window buffer through the xclient screenshot helper. */
+            if (ev->keycode == 0x46U || ev->keycode == 0x45U ||
+                ev->keycode == 0x44U) {
+                /* HID PrintScreen (0x46) / F12 (0x45) / F11 (0x44, used as
+                 * the PrtSc key on some laptop keyboards): capture the NSH
+                 * root window buffer through the xclient screenshot helper. */
                 bool down = (ev->type == XCLIENT_EVENT_KEY_DOWN) ||
                             (ev->type != XCLIENT_EVENT_KEY_UP && ev->pressed);
                 if (down) {

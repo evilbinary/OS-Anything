@@ -41,7 +41,7 @@
 #define XCLIENT_OP_FULLSCREEN 12
 #define XCLIENT_OP_DISPLAY_INFO 13
 
-#define XCLIENT_SCREENSHOT_DEFAULT_PATH "/SCREEN.PNG"
+#define XCLIENT_SCREENSHOT_DEFAULT_PATH "/fat/SCREEN.PNG"
 
 /* Event types. */
 #define XCLIENT_EVENT_NONE 0U
@@ -102,7 +102,9 @@ int xclient_display_info(xclient_display_info_t *out);
 
 /* Captures the window's rendered client buffer as an uncompressed RGB PNG
  * through the local shared-memory surface (no xserver round trip).  The
- * default path is /fat/SCREEN.PNG.  Returns 0 on success, negative on error. */
+ * default path is XCLIENT_SCREENSHOT_DEFAULT_PATH under the root filesystem
+ * mount (/fat, i.e. the SD card root); the VFS ramfs root only holds small
+ * config files.  Returns 0 on success, negative on error. */
 int xclient_window_screenshot(xclient_window_t win, const char *path);
 /* Captures only the window-local logical rectangle (x, y, w, h) of the
  * window's rendered surface.  Out-of-bounds edges are clipped; w == 0 or
