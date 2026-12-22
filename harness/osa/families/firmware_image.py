@@ -2921,7 +2921,7 @@ def build(
                 "   the firmware boot menu.",
                 "4. The loader reserves the kernel window, reads /kernel.elf, exits boot",
                 "   services and jumps to EL1 with MMU/caches off.",
-                "5. The microkernel starts usb-service (SC8280XP xHCI + Himax touch),",
+                "5. The microkernel starts usb (SC8280XP xHCI + Himax touch),",
                 "   mounts the same FAT32 partition as /fat and binds /apps, /etc/desk",
                 "   and /usr/system before launching ewokos-nsh.",
                 "",

@@ -9,7 +9,7 @@ id: input-usb-ipc
 role: driver
 version: 0.1.0
 status: experimental
-description: "input.v1 IPC 客户端：xserver 通过 usb-service 进程（SC8280XP xHCI HID + 触摸屏）轮询并读取键盘/鼠标/触摸事件，替代直接硬件访问。"
+description: "input.v1 IPC 客户端：xserver 通过 usb 进程（SC8280XP xHCI HID + 触摸屏）轮询并读取键盘/鼠标/触摸事件，替代直接硬件访问。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 

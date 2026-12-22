@@ -11,7 +11,7 @@
  * and BOT/SCSI mass storage path are preserved, replacing the EwokOS kernel
  * allocator/page mapping/device registry with EL0 mk_dma_alloc() /
  * mk_map_device() and static pools.  HID events are delivered through an
- * event sink registered by the usb-service process.
+ * event sink registered by the usb process.
  */
 
 #ifndef OA_USB_XHCI_SC8280XP_H

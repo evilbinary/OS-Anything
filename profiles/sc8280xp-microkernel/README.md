@@ -84,7 +84,7 @@ MateBook E Go 无 U-Boot/DTB，SD 卡为**单个 FAT32 分区**，通过 USB 读
 
 ## 启动后的真机架构
 
-- `usb`（`components/system/usb-service`）：单个 EL0 系统服务进程通过 `mk_map_device()` 映射并独占
+- `usb`（`components/system/usb`）：单个 EL0 系统服务进程通过 `mk_map_device()` 映射并独占
   hc2/hc0/hc1 三个 DWC3 xHCI 控制器，用 `mk_dma_alloc()` 分配物理连续、Normal
   Non-Cacheable 的 DMA 池；完成控制器复位、端口枚举、内置 hub、HID 键盘/触摸板与
   USB 读卡器 BOT/SCSI 探测。`components/drivers/touch-himax` 触摸屏驱动（SPI6/TLMM/GCC）
@@ -208,7 +208,7 @@ metal system`），真机请按上面的 SD 卡步骤启动；QEMU 验证请使�
 - `services/xserver` + `system/xserver`（endpoint 12）+ `ewokos-nsh`：完整 Rust NSH 运行时与
   `/apps/desktop` TSX 桌面（共享字体、壁纸、desk 配置），xclient 共享窗口合成；支持键盘、
   相对鼠标/触摸板与绝对触摸事件（`OA_INPUT_EVENT_TOUCH`）；
-- 真机 `usb-xhci-sc8280xp` + `system/usb-service` + `input-usb-ipc`：DWC3 xHCI
+- 真机 `usb-xhci-sc8280xp` + `system/usb` + `input-usb-ipc`：DWC3 xHCI
   （hc2/hc0/hc1）、内置 hub、HID Boot/Report 键盘与触摸板、BOT/SCSI USB 读卡器、
   block.v1 IPC + 输入轮询 IPC；
 - 真机 `touch-himax` 驱动组件：Himax HX83121A SPI6 原始电容帧解析、40×60 基线/

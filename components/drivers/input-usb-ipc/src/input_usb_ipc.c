@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * IPC client for the SC8280XP USB/touch input service.  xserver links this
- * input.v1 provider; the usb-service process owns xHCI/HID and the Himax
+ * input.v1 provider; the usb process owns xHCI/HID and the Himax
  * touchscreen and exposes them over the shared input IPC endpoint.
  */
 

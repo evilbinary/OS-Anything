@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  * Date: 2026-12-22
  *
- * Input IPC wire protocol shared by usb-service (server) and input-usb-ipc
+ * Input IPC wire protocol shared by usb (server) and input-usb-ipc
  * (client).  The input service is exposed alongside block.v1 on the usb
  * service endpoint; opcodes start at 0x100 so they cannot collide with
  * generated block.v1 operations.

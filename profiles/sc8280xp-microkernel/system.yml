@@ -153,7 +153,7 @@ assembly:
       component: init
       grants: [1, 2, 3, 5]
     usb:
-      component: usb-service
+      component: system/usb
       grants: [1, 2, 5]
       startup: true
     vfs:
