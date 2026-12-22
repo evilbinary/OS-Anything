@@ -9,7 +9,7 @@ id: yllm-test
 role: app
 version: 0.1.0
 status: experimental
-description: "yllm 移植冒烟应用：在 VFS ramfs 生成 dummy LLF 模型与词表，加载 yllm engine，执行一次 prefill+decode 并打印生成 token/耗时。"
+description: "yllm 移植推理应用：优先从 VFS /mnt 读取 OAFS2 模型盘中的真实 LLF 模型/词表并执行 prefill+token 采样；没有模型盘时回退到 /tmp 生成 dummy 模型冒烟。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
