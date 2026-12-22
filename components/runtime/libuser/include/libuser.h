@@ -190,6 +190,9 @@ long oa_getdents(int fd, oa_dirent_t *out);
 long oa_chdir(const char *path);
 long oa_getcwd(char *buf, unsigned long len);
 long oa_write(int fd, const void *buf, unsigned long len);
+/* Synchronous write variant: waits until console/file output is accepted.
+ * Backends where oa_write is already synchronous use the same path. */
+long oa_write_sync(int fd, const void *buf, unsigned long len);
 long oa_clock_ms(void);
 long long oa_clock_ms_for(int clockid);
 void oa_clock_adjust_realtime_ms(long long delta_ms);

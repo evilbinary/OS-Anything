@@ -170,7 +170,8 @@ long oa_getcwd(char *buf, unsigned long len) {
     return fs_getcwd(buf, len);
 }
 
-static long backend_write(oa_fd_t *f, const void *buf, unsigned long len) {
+static long backend_write_sync(oa_fd_t *f, const void *buf,
+                               unsigned long len) {
     int fd = f->fd;
     if (fd == 1 || fd == 2) {
         long rc = mk_console_write_raw(buf, len);
@@ -180,6 +181,18 @@ static long backend_write(oa_fd_t *f, const void *buf, unsigned long len) {
         return fs_bulk_write(fd, buf, len);
     }
     return OA_IPC_EBADF;
+}
+
+static long backend_write(oa_fd_t *f, const void *buf, unsigned long len) {
+    int fd = f->fd;
+    if (fd == 1 || fd == 2) {
+        /* Console diagnostics may be emitted from the block/USB service,
+         * which the console log writer itself depends on; keep stdout
+         * output non-blocking to avoid an IPC cycle. */
+        long rc = mk_console_write_async(buf, len);
+        return rc < 0 ? rc : (long)len;
+    }
+    return backend_write_sync(f, buf, len);
 }
 
 static long backend_read(oa_fd_t *f, void *buf, unsigned long len) {
@@ -546,6 +559,7 @@ long oa_read_line(char *buf, int max) {
 const oa_fd_ops_t oa_backend_fd_ops = {
     .read = backend_read,
     .write = backend_write,
+    .write_sync = backend_write_sync,
     .close = backend_close,
     .lseek = backend_lseek,
     .fstat = backend_fstat,

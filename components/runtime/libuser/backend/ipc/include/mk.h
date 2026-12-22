@@ -92,6 +92,7 @@ void *memset(void *dst, int c, unsigned long n);
 unsigned long mk_strlen(const char *s);
 void mk_msg_set(mk_msg_t *msg, const char *text, unsigned long len);
 long mk_console_write_raw(const char *text, unsigned long len);
+long mk_console_write_async(const char *text, unsigned long len);
 long mk_console_write(const char *text, unsigned long len);
 long mk_console_puts(const char *text);
 long mk_console_readline(char *buf, unsigned long max);

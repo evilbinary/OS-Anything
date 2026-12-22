@@ -21,6 +21,7 @@ typedef struct oa_fd oa_fd_t;
 typedef struct oa_fd_ops {
     long (*read)(oa_fd_t *f, void *buf, unsigned long len);
     long (*write)(oa_fd_t *f, const void *buf, unsigned long len);
+    long (*write_sync)(oa_fd_t *f, const void *buf, unsigned long len);
     long (*close)(oa_fd_t *f);
     long (*lseek)(oa_fd_t *f, long offset, int whence);
     long (*fstat)(oa_fd_t *f, oa_stat_t *st);

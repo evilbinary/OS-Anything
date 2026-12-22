@@ -413,6 +413,27 @@ long mk_console_write_raw(const char *text, unsigned long len) {
     return console_write_ep(g_console_ep, text, len);
 }
 
+/* Fire-and-forget console output for services that must never block on the
+ * console (for example the USB/block service, which the console itself may
+ * need in order to flush its log file through VFS). */
+long mk_console_write_async(const char *text, unsigned long len) {
+    int ep = g_console_ep;
+    while (len > 0) {
+        unsigned long chunk = len > MK_CHUNK ? MK_CHUNK : len;
+        mk_msg_t msg;
+        memset(&msg, 0, sizeof(msg));
+        msg.label = MK_OP_CONSOLE_WRITE_ASYNC;
+        mk_msg_set(&msg, text, chunk);
+        long rc = mk_ipc_send(ep, &msg);
+        if (rc < 0) {
+            return rc;
+        }
+        text += chunk;
+        len -= chunk;
+    }
+    return 0;
+}
+
 long mk_console_write(const char *text, unsigned long len) {
     return mk_console_write_raw(text, len);
 }

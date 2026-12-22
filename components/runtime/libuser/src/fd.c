@@ -837,6 +837,17 @@ long oa_write(int fd, const void *buf, unsigned long len) {
     return f ? f->ops->write(f, buf, len) : -OA_FD_EBADF;
 }
 
+long oa_write_sync(int fd, const void *buf, unsigned long len) {
+    oa_fd_t *f = oa_fd_get(fd);
+    if (!f) {
+        return -OA_FD_EBADF;
+    }
+    if (f->ops->write_sync) {
+        return f->ops->write_sync(f, buf, len);
+    }
+    return f->ops->write(f, buf, len);
+}
+
 long oa_lseek(int fd, long offset, int whence) {
     oa_fd_t *f = oa_fd_get(fd);
     return f ? f->ops->lseek(f, offset, whence) : -OA_FD_EBADF;
