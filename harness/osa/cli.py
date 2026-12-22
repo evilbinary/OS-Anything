@@ -579,9 +579,9 @@ def _build_overrides(opt_level: str | None,
 @click.option(
     "--opt-level",
     "opt_level",
-    type=click.Choice(["0", "1", "2", "3", "s", "z", "fast"]),
+    type=click.Choice(["0", "1", "2", "3"]),
     default=None,
-    help="override build optimization level (-O0..-O3/-Os/-Oz/-Ofast)",
+    help="override build optimization level (-O0..-O3)",
 )
 @click.option(
     "--cflag",
@@ -1031,7 +1031,7 @@ def hub_index_cmd(
 @click.option(
     "--opt-level",
     "opt_level",
-    type=click.Choice(["0", "1", "2", "3", "s", "z", "fast"]),
+    type=click.Choice(["0", "1", "2", "3"]),
     default=None,
     help="with --system/--all: override build optimization level",
 )
@@ -1468,9 +1468,9 @@ def validate_cmd(path: Path, as_json: bool) -> None:
 @click.option(
     "--opt-level",
     "opt_level",
-    type=click.Choice(["0", "1", "2", "3", "s", "z", "fast"]),
+    type=click.Choice(["0", "1", "2", "3"]),
     default=None,
-    help="override build optimization level (-O0..-O3/-Os/-Oz/-Ofast)",
+    help="override build optimization level (-O0..-O3)",
 )
 @click.option(
     "--cflag",

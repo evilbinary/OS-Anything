@@ -159,7 +159,7 @@ CFLAGS_RISCV32 = [
 
 CFLAGS_USER = CFLAGS + USER_CFLAGS
 
-OPT_LEVELS = ("0", "1", "2", "3", "s", "z", "fast")
+OPT_LEVELS = ("0", "1", "2", "3")
 
 
 def _build_cflags(build_cfg: dict, base_cflags: list[str]) -> list[str]:

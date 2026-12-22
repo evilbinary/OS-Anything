@@ -14,7 +14,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from .. import assembly, builder, compile_pool, spec, util
-from .firmware_image import _write_build_info_header
+from .firmware_image import _build_cflags, _write_build_info_header
 from .stub import not_implemented
 
 CFLAGS = [
@@ -340,6 +340,18 @@ def build(
         user_apps = build_cfg.get("user_apps") or []
     user_backend = spec.resolve_user_backend(family)
     cflags = list(CFLAGS)
+    try:
+        cflags = _build_cflags(build_cfg, cflags)
+    except ValueError as exc:
+        return {
+            "ok": False,
+            "built": 0,
+            "skipped": 0,
+            "errors": [str(exc)],
+            "manifest": {},
+            "manifest_path": None,
+            "image_dir": None,
+        }
     info_dir = out_dir / "build"
     info_dir.mkdir(parents=True, exist_ok=True)
     info_header = info_dir / "oa_build_info.h"
