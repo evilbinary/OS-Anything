@@ -25,6 +25,7 @@
 #include <sys/select.h>
 #include <sys/sem.h>
 #include <sys/shm.h>
+#include <sys/signalfd.h>
 #include <sys/syscall.h>
 #include <sys/timerfd.h>
 #include <signal.h>
@@ -691,6 +692,67 @@ static int test_signals(void) {
     ss.ss_flags = SS_DISABLE;
     if (sigaltstack(&ss, NULL) != 0 || sigaltstack(NULL, &cur) != 0 ||
         !(cur.ss_flags & SS_DISABLE)) {
+        return 0;
+    }
+
+    sigset_t wait_set;
+    sigset_t wait_saved;
+    sigemptyset(&wait_set);
+    sigaddset(&wait_set, SIGUSR1);
+    if (sigprocmask(SIG_BLOCK, &wait_set, &wait_saved) != 0) {
+        return 0;
+    }
+    int sfd = signalfd(-1, &wait_set, SFD_NONBLOCK | SFD_CLOEXEC);
+    if (sfd < 0) {
+        (void)sigprocmask(SIG_SETMASK, &wait_saved, NULL);
+        return 0;
+    }
+    g_test_signal_seen = 0;
+    if (raise(SIGUSR1) != 0 || g_test_signal_seen != 0) {
+        (void)close(sfd);
+        (void)sigprocmask(SIG_SETMASK, &wait_saved, NULL);
+        return 0;
+    }
+    struct signalfd_siginfo ssi;
+    memset(&ssi, 0, sizeof(ssi));
+    int sfd_ok =
+        read(sfd, &ssi, sizeof(ssi)) == (ssize_t)sizeof(ssi) &&
+        ssi.ssi_signo == SIGUSR1 && ssi.ssi_pid == (uint32_t)getpid();
+    errno = 0;
+    if (!sfd_ok || read(sfd, &ssi, sizeof(ssi)) != -1 || errno != EAGAIN) {
+        (void)close(sfd);
+        (void)sigprocmask(SIG_SETMASK, &wait_saved, NULL);
+        return 0;
+    }
+    (void)close(sfd);
+    siginfo_t si;
+    memset(&si, 0, sizeof(si));
+    struct timespec zero_timeout = {0, 0};
+    errno = 0;
+    if (sigtimedwait(&wait_set, &si, &zero_timeout) != -1 ||
+        errno != EAGAIN) {
+        (void)sigprocmask(SIG_SETMASK, &wait_saved, NULL);
+        return 0;
+    }
+    if (raise(SIGUSR1) != 0) {
+        (void)sigprocmask(SIG_SETMASK, &wait_saved, NULL);
+        return 0;
+    }
+    if (sigtimedwait(&wait_set, &si, &zero_timeout) != SIGUSR1 ||
+        si.si_signo != SIGUSR1 || si.si_pid != getpid()) {
+        (void)sigprocmask(SIG_SETMASK, &wait_saved, NULL);
+        return 0;
+    }
+    if (raise(SIGUSR1) != 0) {
+        (void)sigprocmask(SIG_SETMASK, &wait_saved, NULL);
+        return 0;
+    }
+    int waited_sig = 0;
+    if (sigwait(&wait_set, &waited_sig) != 0 || waited_sig != SIGUSR1) {
+        (void)sigprocmask(SIG_SETMASK, &wait_saved, NULL);
+        return 0;
+    }
+    if (sigprocmask(SIG_SETMASK, &wait_saved, NULL) != 0) {
         return 0;
     }
     return 1;

@@ -180,6 +180,86 @@ long oa_sigaltstack(const oa_stack_t *ss, oa_stack_t *old) {
     return 0;
 }
 
+static void oa_sig_fill_info(int sig, oa_siginfo_t *info) {
+    if (!info) {
+        return;
+    }
+    unsigned char *raw = (unsigned char *)info;
+    for (unsigned long i = 0; i < sizeof(*info); i++) {
+        raw[i] = 0;
+    }
+    info->signo = sig;
+    info->err = 0;
+    info->code = 0;
+    info->pid = (int)oa_getpid();
+    info->uid = 0;
+}
+
+int oa_sig_pending_for(unsigned long mask) {
+    return mask != 0 && (g_sig_pending & mask) != 0;
+}
+
+int oa_sig_accept(unsigned long mask, oa_siginfo_t *info) {
+    unsigned long bits = g_sig_pending & mask;
+    if (bits == 0) {
+        return 0;
+    }
+    for (int sig = 1; sig < OA_SIGMAX; sig++) {
+        unsigned long bit = 1UL << (sig - 1);
+        if ((bits & bit) != 0) {
+            g_sig_pending &= ~bit;
+            oa_sig_fill_info(sig, info);
+            return sig;
+        }
+    }
+    return 0;
+}
+
+long oa_sigtimedwait_mask(unsigned long mask, oa_siginfo_t *info,
+                          long timeout_ms) {
+    if (mask == 0 || (mask & ((1UL << 8) | (1UL << 18))) != 0) {
+        return -22;
+    }
+    unsigned long long deadline = 0;
+    if (timeout_ms > 0) {
+        long long now = oa_clock_ms();
+        if (now < 0) {
+            return now;
+        }
+        deadline = (unsigned long long)now + (unsigned long long)timeout_ms;
+    }
+    for (;;) {
+        int sig = oa_sig_accept(mask, info);
+        if (sig > 0) {
+            return sig;
+        }
+        if (timeout_ms == 0) {
+            return -11;
+        }
+        unsigned long step = 1;
+        if (timeout_ms > 0) {
+            long long now = oa_clock_ms();
+            if (now < 0) {
+                return now;
+            }
+            if ((unsigned long long)now >= deadline) {
+                return -11;
+            }
+            unsigned long long remain = deadline - (unsigned long long)now;
+            if (remain < step) {
+                step = (unsigned long)remain;
+            }
+            if (step == 0) {
+                return -11;
+            }
+        }
+        long rc = oa_sleep_ms(step);
+        if (rc < 0 && rc != -95 && rc != -38) {
+            return rc;
+        }
+    }
+}
+
 long oa_sigprocmask_mask(int how, unsigned long mask, unsigned long *old) {
     if (how != OA_SIG_BLOCK && how != OA_SIG_UNBLOCK &&
         how != OA_SIG_SETMASK) {

@@ -468,6 +468,145 @@ static const oa_fd_ops_t g_pidfd_ops = {
     .set_nonblock = oa_pidfd_set_nonblock,
 };
 
+/* ---- signalfd ---------------------------------------------------------- */
+
+#define OA_SIGNALFD_MAX 4
+
+typedef struct {
+    int refs;
+    int nonblock;
+    unsigned long mask;
+} oa_signalfd_t;
+
+static oa_signalfd_t g_signalfds[OA_SIGNALFD_MAX];
+static const oa_fd_ops_t g_signalfd_ops;
+
+static void oa_signalfd_store32(unsigned char *raw, unsigned long off,
+                                unsigned int value) {
+    raw[off] = (unsigned char)(value & 0xffU);
+    raw[off + 1] = (unsigned char)((value >> 8) & 0xffU);
+    raw[off + 2] = (unsigned char)((value >> 16) & 0xffU);
+    raw[off + 3] = (unsigned char)((value >> 24) & 0xffU);
+}
+
+static long oa_signalfd_read(oa_fd_t *f, void *buf, unsigned long len) {
+    oa_signalfd_t *s = (oa_signalfd_t *)f->priv;
+    if (!s || !buf) {
+        return -OA_FD_EFAULT;
+    }
+    if (len < 128) {
+        return -OA_FD_EINVAL;
+    }
+    for (;;) {
+        oa_siginfo_t info;
+        int sig = oa_sig_accept(s->mask, &info);
+        if (sig > 0) {
+            unsigned char raw[128];
+            oa_zero(raw, sizeof(raw));
+            oa_signalfd_store32(raw, 0, (unsigned int)info.signo);
+            oa_signalfd_store32(raw, 4, (unsigned int)info.err);
+            oa_signalfd_store32(raw, 8, (unsigned int)info.code);
+            oa_signalfd_store32(raw, 12, (unsigned int)info.pid);
+            oa_signalfd_store32(raw, 16, (unsigned int)info.uid);
+            oa_copy(buf, raw, sizeof(raw));
+            return 128;
+        }
+        if (s->nonblock) {
+            return -OA_FD_EAGAIN;
+        }
+        long rc = oa_sleep_ms(1);
+        if (rc < 0 && rc != -95 && rc != -38) {
+            return rc;
+        }
+    }
+}
+
+static long oa_signalfd_write(oa_fd_t *f, const void *buf,
+                              unsigned long len) {
+    (void)f;
+    (void)buf;
+    (void)len;
+    return -OA_FD_EINVAL;
+}
+
+static long oa_signalfd_close(oa_fd_t *f) {
+    oa_signalfd_t *s = (oa_signalfd_t *)f->priv;
+    if (s && s->refs > 0) {
+        s->refs--;
+        if (s->refs == 0) {
+            oa_zero(s, sizeof(*s));
+        }
+    }
+    return 0;
+}
+
+static int oa_signalfd_poll(oa_fd_t *f) {
+    oa_signalfd_t *s = (oa_signalfd_t *)f->priv;
+    return s && oa_sig_pending_for(s->mask) ? OA_POLLIN : 0;
+}
+
+static void oa_signalfd_set_nonblock(oa_fd_t *f, int on) {
+    oa_signalfd_t *s = (oa_signalfd_t *)f->priv;
+    if (s) {
+        s->nonblock = on ? 1 : 0;
+    }
+}
+
+static long oa_signalfd_dup(oa_fd_t *f, int newfd) {
+    oa_signalfd_t *s = (oa_signalfd_t *)f->priv;
+    return oa_fd_dup_shared(f, newfd, &g_signalfd_ops, &s->refs);
+}
+
+static const oa_fd_ops_t g_signalfd_ops = {
+    .read = oa_signalfd_read,
+    .write = oa_signalfd_write,
+    .close = oa_signalfd_close,
+    .lseek = oa_fd_stub_lseek,
+    .fstat = oa_fd_stub_fstat,
+    .poll = oa_signalfd_poll,
+    .fsync = oa_fd_stub_fsync,
+    .dup = oa_signalfd_dup,
+    .set_nonblock = oa_signalfd_set_nonblock,
+};
+
+long oa_signalfd(int fd, unsigned long mask, int flags) {
+    if (flags & ~(OA_O_NONBLOCK | OA_O_CLOEXEC)) {
+        return -OA_FD_EINVAL;
+    }
+    if (fd >= 0) {
+        oa_fd_t *f = oa_fd_slot(fd);
+        if (!f || !f->ops || f->ops != &g_signalfd_ops) {
+            return -OA_FD_EINVAL;
+        }
+        oa_signalfd_t *s = (oa_signalfd_t *)f->priv;
+        if (flags & OA_O_NONBLOCK) {
+            s->nonblock = 1;
+        }
+        s->mask = mask;
+        return fd;
+    }
+    int idx = -1;
+    for (int i = 0; i < OA_SIGNALFD_MAX; i++) {
+        if (g_signalfds[i].refs == 0) {
+            idx = i;
+            break;
+        }
+    }
+    if (idx < 0) {
+        return -OA_FD_EMFILE;
+    }
+    int newfd = oa_fd_alloc_virtual(&g_signalfd_ops, &g_signalfds[idx]);
+    if (newfd < 0) {
+        return newfd;
+    }
+    oa_signalfd_t *s = &g_signalfds[idx];
+    oa_zero(s, sizeof(*s));
+    s->refs = 1;
+    s->mask = mask;
+    s->nonblock = (flags & OA_O_NONBLOCK) != 0;
+    return newfd;
+}
+
 /* ---- public anonymous fd creation ------------------------------------- */
 
 long oa_eventfd2(unsigned int initval, int flags) {

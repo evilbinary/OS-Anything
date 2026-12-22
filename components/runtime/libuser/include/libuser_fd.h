@@ -48,6 +48,9 @@ long oa_fd_stub_lseek(oa_fd_t *f, long offset, int whence);
 long oa_fd_stub_fstat(oa_fd_t *f, oa_stat_t *st);
 long oa_fd_stub_fsync(oa_fd_t *f);
 
+int oa_sig_pending_for(unsigned long mask);
+int oa_sig_accept(unsigned long mask, oa_siginfo_t *info);
+
 extern const oa_fd_ops_t oa_backend_fd_ops;
 
 #endif

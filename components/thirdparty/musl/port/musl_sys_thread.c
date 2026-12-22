@@ -196,6 +196,43 @@ long musl_sys_thread(long nr, long a0, long a1, long a2, long a3,
         }
         return -ENOSYS;
     }
+    case SYS_rt_sigtimedwait: {
+        const void *setp = (const void *)(unsigned long)a0;
+        void *infop = (void *)(unsigned long)a1;
+        const struct timespec *ts =
+            (const struct timespec *)(unsigned long)a2;
+        unsigned long size = (unsigned long)a3;
+        if (size != 8) {
+            return -EINVAL;
+        }
+        if (!setp) {
+            return -EFAULT;
+        }
+        unsigned long mask = 0;
+        memcpy(&mask, setp, sizeof(mask));
+        long timeout_ms = -1;
+        if (ts) {
+            if (ts->tv_sec < 0 || ts->tv_nsec < 0 ||
+                ts->tv_nsec >= 1000000000L) {
+                return -EINVAL;
+            }
+            long long ms = (long long)ts->tv_sec * 1000LL +
+                           (ts->tv_nsec + 999999L) / 1000000L;
+            if (ms > 0x7fffffffLL) {
+                ms = 0x7fffffffLL;
+            }
+            timeout_ms = (long)ms;
+        }
+        oa_siginfo_t info;
+        long rc = oa_sigtimedwait_mask(mask, &info, timeout_ms);
+        if (rc < 0) {
+            return rc;
+        }
+        if (infop) {
+            memcpy(infop, &info, sizeof(info));
+        }
+        return rc;
+    }
     case SYS_set_tid_address:
         return oa_gettid();
     case SYS_set_robust_list:

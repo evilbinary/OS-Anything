@@ -1529,6 +1529,28 @@ long musl_sys_fs(long nr, long a0, long a1, long a2, long a3,
         }
         return rc;
     }
+    case SYS_signalfd4: {
+        int fd = (int)a0;
+        const void *sigs = (const void *)(unsigned long)a1;
+        unsigned long size = (unsigned long)a2;
+        int flags = (int)a3;
+        if (size != 8) {
+            return -EINVAL;
+        }
+        if (!sigs || fd < -1) {
+            return -EFAULT;
+        }
+        unsigned long mask = 0;
+        memcpy(&mask, sigs, sizeof(mask));
+        if (flags & ~(O_NONBLOCK | O_CLOEXEC)) {
+            return -EINVAL;
+        }
+        long rc = oa_signalfd(fd, mask, flags);
+        if (rc >= 0) {
+            musl_fd_meta_set((int)rc, flags, (flags & O_CLOEXEC) != 0, "");
+        }
+        return rc;
+    }
     case SYS_eventfd2: {
         long fd = oa_eventfd2((unsigned int)a0, (int)a1);
         if (fd >= 0) {

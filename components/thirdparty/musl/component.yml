@@ -254,6 +254,10 @@ implementations:
       - $third_party/src/signal/sigignore.c
       - $third_party/src/signal/sigpause.c
       - $third_party/src/signal/sigqueue.c
+      - $third_party/src/signal/sigtimedwait.c
+      - $third_party/src/signal/sigwaitinfo.c
+      - $third_party/src/signal/sigwait.c
+      - $third_party/src/linux/signalfd.c
       - $third_party/src/thread/pthread_sigmask.c
       - $third_party/src/exit/abort_lock.c
       - $third_party/src/time/clock_gettime.c

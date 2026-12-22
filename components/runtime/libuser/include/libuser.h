@@ -242,6 +242,9 @@ long oa_sigaltstack(const oa_stack_t *ss, oa_stack_t *old);
 long oa_sigprocmask(int how, unsigned int mask);
 long oa_sigprocmask_mask(int how, unsigned long mask, unsigned long *old);
 long oa_sigpending_mask(unsigned long *pending);
+long oa_sigtimedwait_mask(unsigned long mask, oa_siginfo_t *info,
+                          long timeout_ms);
+long oa_signalfd(int fd, unsigned long mask, int flags);
 long oa_raise(int sig);
 long oa_sigsuspend_mask(unsigned long mask);
 long oa_kill_remote(long pid, long sig);
