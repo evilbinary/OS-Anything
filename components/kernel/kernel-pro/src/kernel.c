@@ -228,11 +228,17 @@ static void *thread_svc(void *frame) {
     (void)context_frame_get(frame, OA_CONTEXT_REG_SYSCALL_ARG3, &a3);
     (void)context_frame_get(frame, OA_CONTEXT_REG_SYSCALL_ARG4, &a4);
     (void)context_frame_get(frame, OA_CONTEXT_REG_SYSCALL_ARG5, &a5);
+    unsigned long old_pc = 0;
+    (void)context_frame_get(frame, OA_CONTEXT_REG_PC, &old_pc);
     long ret = mono_syscall_dispatch((unsigned int)nr,
                                      (long)a0, (long)a1, (long)a2,
                                      (long)a3, (long)a4, (long)a5);
-    (void)context_frame_set(frame, OA_CONTEXT_REG_RETURN,
-                            (unsigned long)ret);
+    unsigned long new_pc = old_pc;
+    (void)context_frame_get(frame, OA_CONTEXT_REG_PC, &new_pc);
+    if (new_pc == old_pc) {
+        (void)context_frame_set(frame, OA_CONTEXT_REG_RETURN,
+                                (unsigned long)ret);
+    }
     oa_tid_t current = thread_current();
     if (current > 0 && !thread_is_runnable(current)) {
         return thread_reschedule(frame);

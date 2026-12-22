@@ -30,6 +30,8 @@ typedef long (*mono_syscall_fn)(long, long, long, long, long, long);
 #define OA_MONO_SYS_GETCWD 16
 #define OA_MONO_SYS_TICKS 6
 #define OA_MONO_SYS_GETPID 39
+#define OA_MONO_SYS_EXECVE 41
+#define OA_MONO_SYS_FORK 43
 #define OA_MONO_SYS_MUNMAP 44
 #define OA_MONO_SYS_DUP 46
 #define OA_MONO_SYS_DUP2 47

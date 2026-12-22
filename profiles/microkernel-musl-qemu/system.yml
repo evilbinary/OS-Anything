@@ -50,6 +50,7 @@ verify:
     - "[musl-posix-test] float ok"
     - "[musl-posix-test] signals ok"
     - "[musl-posix-test] fork skipped"
+    - "[musl-posix-test] execve skipped"
     - "[musl-posix-test] done"
     - "[musl-posix-test] atexit ok"
 

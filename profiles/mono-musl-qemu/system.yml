@@ -52,6 +52,8 @@ verify:
     - "[musl-posix-test] poll ok"
     - "[musl-posix-test] float ok"
     - "[musl-posix-test] fork ok"
+    - "[musl-posix-test] execve-child ok"
+    - "[musl-posix-test] execve ok"
     - "[musl-posix-test] signals ok"
     - "[musl-pthread-test] start"
     - "[musl-pthread-test] create/join ok"

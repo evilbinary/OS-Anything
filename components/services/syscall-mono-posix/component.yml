@@ -17,7 +17,7 @@ targets: [host, qemu, metal]
 toolchains: [native, mainstream, aarch64-none-elf, riscv32-esp-elf, xtensa-esp32-elf]
 
 provides: [mono.posix.v1]
-requires: [mono.syscall.v1, process-mt.v1, thread.v1, futex.v1, aspace.v1, pmm.v1, usercopy.v1, serial.v1]
+requires: [mono.syscall.v1, process-mt.v1, thread.v1, futex.v1, aspace.v1, pmm.v1, usercopy.v1, serial.v1, loader.v1, context.v1]
 
 tests:
   - id: syscall-mono-posix-unit
@@ -30,6 +30,8 @@ tests:
       - ../syscall-mono/include
       - ../vfs/include
       - ../../kernel/aspace-arm64/include
+      - ../../runtime/context-arm64/include
+      - ../../runtime/loader-elf/include
       - ../../kernel/pmm/include
       - ../../kernel/process-mt/include
       - ../../kernel/thread/include
@@ -57,6 +59,8 @@ implementations:
       - ../syscall-mono/include
       - ../vfs/include
       - ../../kernel/aspace-arm64/include
+      - ../../runtime/context-arm64/include
+      - ../../runtime/loader-elf/include
       - ../../kernel/pmm/include
       - ../../kernel/process-mt/include
       - ../../kernel/thread/include

@@ -13,6 +13,8 @@
 #include "mono_posix.h"
 #include "mono_syscall.h"
 #include "aspace.h"
+#include "context.h"
+#include "loader.h"
 #include "pmm.h"
 #include "process_mt.h"
 #include "thread.h"
@@ -61,14 +63,26 @@ static long dispatch(unsigned int nr, long a0, long a1, long a2,
 }
 
 /* ---- pmm / thread / usercopy / serial stubs ---------------------------- */
-static unsigned char g_pmm_pool[128][4096] __attribute__((aligned(4096)));
+static unsigned char g_pmm_pool[512][4096] __attribute__((aligned(4096)));
 static int g_pmm_next;
 
 void *pmm_alloc(void) {
-    if (g_pmm_next >= 128) {
+    if (g_pmm_next >= 512) {
         return 0;
     }
     return g_pmm_pool[g_pmm_next++];
+}
+
+void *pmm_alloc_contiguous(unsigned long pages) {
+    (void)pages;
+    return 0;
+}
+
+void *pmm_alloc_contiguous_aligned(unsigned long pages,
+                                   unsigned long align_pages) {
+    (void)pages;
+    (void)align_pages;
+    return 0;
 }
 
 void pmm_free(void *page) {
@@ -77,6 +91,46 @@ void pmm_free(void *page) {
 
 unsigned long pmm_page_size(void) {
     return 4096;
+}
+
+oa_aspace_t aspace_create(void) {
+    return 0;
+}
+
+int aspace_switch(oa_aspace_t space) {
+    (void)space;
+    return -22;
+}
+
+int aspace_protect_code(oa_aspace_t space) {
+    (void)space;
+    return -22;
+}
+
+int loader_load(const void *image, unsigned long size,
+                oa_loaded_image_t *out) {
+    (void)image;
+    (void)size;
+    (void)out;
+    return -22;
+}
+
+void *thread_frame(oa_tid_t tid) {
+    (void)tid;
+    return 0;
+}
+
+int context_frame_set(void *frame, unsigned int reg, unsigned long value) {
+    (void)frame;
+    (void)reg;
+    (void)value;
+    return 0;
+}
+
+int process_mt_set_aspace(process_mt_pid_t pid, void *space) {
+    (void)pid;
+    (void)space;
+    return 0;
 }
 
 oa_tid_t thread_current(void) {

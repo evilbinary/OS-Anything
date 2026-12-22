@@ -759,6 +759,24 @@ static int test_fork_wait(void) {
     return ok;
 }
 
+static int test_execve(void) {
+    fflush(NULL);
+    pid_t pid = fork();
+    if (pid < 0) {
+        int unsupported = (errno == ENOSYS || errno == ENOTSUP);
+        return unsupported ? -1 : 0;
+    }
+    if (pid == 0) {
+        char *argv[] = {"/tmp/init.elf", "--exec-child", NULL};
+        char *envp[] = {"OA_EXEC_TEST=42", NULL};
+        execve("/tmp/init.elf", argv, envp);
+        _exit(99);
+    }
+    int status = 0;
+    pid_t waited = waitpid(pid, &status, 0);
+    return waited == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
 static int test_float_stdio(void) {
     char buf[64];
     memset(buf, 0, sizeof(buf));
@@ -1131,7 +1149,26 @@ static int test_time(void) {
     return timespec_ms(&t2) >= timespec_ms(&t1) + 200;
 }
 
-int main(void) {
+int main(int argc, char **argv, char **envp) {
+    if (argc > 1 && argv && argv[1] &&
+        strcmp(argv[1], "--exec-child") == 0) {
+        int ok = argc == 2 && argv[2] == NULL;
+        int found_env = 0;
+        if (envp) {
+            for (int i = 0; envp[i]; i++) {
+                if (strcmp(envp[i], "OA_EXEC_TEST=42") == 0) {
+                    found_env = 1;
+                    break;
+                }
+            }
+        }
+        const char *ge = getenv("OA_EXEC_TEST");
+        if (!found_env || !ge || strcmp(ge, "42") != 0) {
+            ok = 0;
+        }
+        printf("[musl-posix-test] execve-child %s\n", ok ? "ok" : "fail");
+        return ok ? 0 : 1;
+    }
     printf("[musl-posix-test] start\n");
 
     int scanf_ok = test_scanf();
@@ -1198,6 +1235,13 @@ int main(void) {
         printf("[musl-posix-test] fork skipped\n");
     } else {
         printf("[musl-posix-test] fork %s\n", fork_ok ? "ok" : "fail");
+    }
+
+    int exec_ok = test_execve();
+    if (exec_ok < 0) {
+        printf("[musl-posix-test] execve skipped\n");
+    } else {
+        printf("[musl-posix-test] execve %s\n", exec_ok ? "ok" : "fail");
     }
 
     int signal_ok = test_signals();

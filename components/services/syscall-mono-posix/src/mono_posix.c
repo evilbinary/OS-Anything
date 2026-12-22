@@ -12,7 +12,9 @@
 #include "mono_posix.h"
 #include "mono_syscall.h"
 #include "aspace.h"
+#include "context.h"
 #include "pmm.h"
+#include "loader.h"
 #include "process_mt.h"
 #include "thread.h"
 #include "usercopy.h"
@@ -23,6 +25,8 @@
 
 #define OA_POSIX_EACCES (-13)
 #define OA_POSIX_EBADF (-9)
+#define OA_POSIX_E2BIG (-7)
+#define OA_POSIX_ENOEXEC (-8)
 #define OA_POSIX_EFAULT (-14)
 #define OA_POSIX_EINVAL (-22)
 #define OA_POSIX_ENOMEM (-12)
@@ -34,6 +38,25 @@
 #define OA_POSIX_BRK_BYTES (1024UL * 1024UL)
 #define OA_POSIX_BRK_SLOTS 4
 #define OA_POSIX_PATH_MAX 160
+#define OA_POSIX_BIG_ALLOCS 16
+#define OA_POSIX_EXEC_ARGS_MAX 8
+#define OA_POSIX_EXEC_STR_MAX 96
+#define OA_POSIX_EXEC_ELF_MAX (512UL * 1024UL)
+
+typedef struct {
+    void *ptr;
+    unsigned long pages;
+} mono_posix_big_alloc_t;
+
+static mono_posix_big_alloc_t g_big_allocs[OA_POSIX_BIG_ALLOCS];
+static char g_exec_argv[OA_POSIX_EXEC_ARGS_MAX][OA_POSIX_EXEC_STR_MAX];
+static char g_exec_envp[OA_POSIX_EXEC_ARGS_MAX][OA_POSIX_EXEC_STR_MAX];
+
+#if defined(__aarch64__)
+extern const unsigned char oa_init_elf[] __attribute__((weak));
+extern const unsigned long oa_init_elf_size __attribute__((weak));
+#endif
+int vfs_write_file(const char *path, const void *data, unsigned long len);
 
 typedef struct {
     oa_aspace_t space;
@@ -128,30 +151,78 @@ static oa_status_t mono_posix_mem_alloc(void *ctx, oa_u64_t size,
                                         oa_u64_t align, oa_u32_t flags,
                                         void **out) {
     (void)ctx;
-    (void)align;
     unsigned long page = pmm_page_size();
     if (page == 0) {
         page = OA_POSIX_PAGE_SIZE;
     }
-    if (!out || size == 0 || size > page) {
+    if (!out || size == 0) {
         return OA_EINVAL;
     }
-    void *ptr = pmm_alloc();
+    if (size <= page) {
+        void *ptr = pmm_alloc();
+        if (!ptr) {
+            return OA_ENOMEM;
+        }
+        if (flags & OA_ALLOC_ZERO) {
+            memset(ptr, 0, page);
+        }
+        *out = ptr;
+        return OA_OK;
+    }
+    if (size > OA_POSIX_EXEC_ELF_MAX) {
+        return OA_ENOMEM;
+    }
+    unsigned long pages = ((unsigned long)size + page - 1UL) / page;
+    unsigned long align_pages = 1;
+    if (align > page) {
+        align_pages = ((unsigned long)align + page - 1UL) / page;
+    }
+    int slot = -1;
+    for (int i = 0; i < OA_POSIX_BIG_ALLOCS; i++) {
+        if (!g_big_allocs[i].ptr) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot < 0) {
+        return OA_ENOMEM;
+    }
+    void *ptr = align_pages > 1
+                    ? pmm_alloc_contiguous_aligned(pages, align_pages)
+                    : pmm_alloc_contiguous(pages);
     if (!ptr) {
         return OA_ENOMEM;
     }
     if (flags & OA_ALLOC_ZERO) {
-        memset(ptr, 0, page);
+        memset(ptr, 0, pages * page);
     }
+    g_big_allocs[slot].ptr = ptr;
+    g_big_allocs[slot].pages = pages;
     *out = ptr;
     return OA_OK;
 }
 
 static void mono_posix_mem_free(void *ctx, void *ptr) {
     (void)ctx;
-    if (ptr) {
-        pmm_free(ptr);
+    if (!ptr) {
+        return;
     }
+    unsigned long page = pmm_page_size();
+    if (page == 0) {
+        page = OA_POSIX_PAGE_SIZE;
+    }
+    for (int i = 0; i < OA_POSIX_BIG_ALLOCS; i++) {
+        if (g_big_allocs[i].ptr == ptr) {
+            unsigned char *base = (unsigned char *)ptr;
+            for (unsigned long n = 0; n < g_big_allocs[i].pages; n++) {
+                pmm_free(base + n * page);
+            }
+            g_big_allocs[i].ptr = 0;
+            g_big_allocs[i].pages = 0;
+            return;
+        }
+    }
+    pmm_free(ptr);
 }
 
 static const oa_mem_ops_t g_mono_posix_mem_ops = {
@@ -792,6 +863,257 @@ static long mono_posix_rename(long oldpath, long newpath, long a2,
     return vfs_rename(pid, oldbuf, newbuf);
 }
 
+static unsigned long mono_posix_str_len(const char *s) {
+    unsigned long n = 0;
+    while (s && s[n]) {
+        n++;
+    }
+    return n;
+}
+
+static int mono_posix_copy_user_string(char *dst, unsigned long cap,
+                                       long src) {
+    if (!dst || cap < 2 || !src) {
+        return OA_POSIX_EFAULT;
+    }
+    for (unsigned long i = 0; i + 1 < cap; i++) {
+        char c = 0;
+        int rc = mono_posix_copy_in(&c, src + (long)i, 1);
+        if (rc != 0) {
+            return rc;
+        }
+        dst[i] = c;
+        if (c == 0) {
+            return 0;
+        }
+    }
+    dst[cap - 1] = 0;
+    return OA_POSIX_ENAMETOOLONG;
+}
+
+static int mono_posix_collect_strings(long vec,
+                                      char dst[][OA_POSIX_EXEC_STR_MAX],
+                                      int max) {
+    if (!vec) {
+        return 0;
+    }
+    for (int i = 0; i < max; i++) {
+        unsigned long ptr = 0;
+        int rc = mono_posix_copy_in(
+            &ptr, vec + (long)((unsigned long)i * sizeof(unsigned long)),
+            sizeof(ptr));
+        if (rc != 0) {
+            return rc;
+        }
+        if (ptr == 0) {
+            return i;
+        }
+        rc = mono_posix_copy_user_string(dst[i], OA_POSIX_EXEC_STR_MAX,
+                                         (long)ptr);
+        if (rc != 0) {
+            return rc;
+        }
+    }
+    unsigned long extra = 0;
+    int rc = mono_posix_copy_in(
+        &extra, vec + (long)((unsigned long)max * sizeof(unsigned long)),
+        sizeof(extra));
+    if (rc != 0) {
+        return rc;
+    }
+    return extra != 0 ? OA_POSIX_E2BIG : max;
+}
+
+static unsigned long mono_posix_build_user_args(unsigned long top, int argc,
+                                                int envc,
+                                                unsigned long *argv_out,
+                                                unsigned long *envp_out) {
+    if (!argv_out || !envp_out || top <= OA_USER_STACK_BASE) {
+        return 0;
+    }
+    unsigned long ptr_bytes =
+        ((unsigned long)argc + 1UL + (unsigned long)envc + 1UL) *
+        sizeof(unsigned long);
+    unsigned long str_bytes = 0;
+    for (int i = 0; i < argc; i++) {
+        str_bytes += mono_posix_str_len(g_exec_argv[i]) + 1UL;
+    }
+    for (int i = 0; i < envc; i++) {
+        str_bytes += mono_posix_str_len(g_exec_envp[i]) + 1UL;
+    }
+    unsigned long total = ptr_bytes + str_bytes;
+    if (total + 64UL > top - OA_USER_STACK_BASE) {
+        return 0;
+    }
+    unsigned long sp = (top - total) & ~15UL;
+    unsigned long *ptrs = (unsigned long *)sp;
+    unsigned long addr = sp + ptr_bytes;
+    for (int i = 0; i < argc; i++) {
+        unsigned long len = mono_posix_str_len(g_exec_argv[i]) + 1UL;
+        ptrs[i] = addr;
+        memcpy((void *)addr, g_exec_argv[i], len);
+        addr += len;
+    }
+    ptrs[argc] = 0;
+    unsigned long *envs =
+        (unsigned long *)(sp + (unsigned long)(argc + 1) * sizeof(unsigned long));
+    for (int i = 0; i < envc; i++) {
+        unsigned long len = mono_posix_str_len(g_exec_envp[i]) + 1UL;
+        envs[i] = addr;
+        memcpy((void *)addr, g_exec_envp[i], len);
+        addr += len;
+    }
+    envs[envc] = 0;
+    *argv_out = sp;
+    *envp_out = (unsigned long)envs;
+    return sp;
+}
+
+static void mono_posix_free_contig(void *buf, unsigned long size) {
+    if (!buf) {
+        return;
+    }
+    unsigned long page = pmm_page_size();
+    if (page == 0) {
+        page = OA_POSIX_PAGE_SIZE;
+    }
+    unsigned long pages = (size + page - 1UL) / page;
+    unsigned char *base = (unsigned char *)buf;
+    for (unsigned long i = 0; i < pages; i++) {
+        pmm_free(base + i * page);
+    }
+}
+
+static long mono_posix_execve(long path, long argv, long envp, long a3,
+                              long a4, long a5) {
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = mono_posix_pid();
+    if (pid <= 0) {
+        return OA_POSIX_EINVAL;
+    }
+    char pathbuf[OA_POSIX_PATH_MAX];
+    int rc = mono_posix_copy_path(pathbuf, sizeof(pathbuf), path);
+    if (rc != 0) {
+        return rc;
+    }
+    int argc = mono_posix_collect_strings(argv, g_exec_argv,
+                                          OA_POSIX_EXEC_ARGS_MAX);
+    if (argc < 0) {
+        return argc;
+    }
+    int envc = mono_posix_collect_strings(envp, g_exec_envp,
+                                          OA_POSIX_EXEC_ARGS_MAX);
+    if (envc < 0) {
+        return envc;
+    }
+    oa_tid_t tid = thread_current();
+    void *frame = tid > 0 ? thread_frame(tid) : 0;
+    if (!frame) {
+        return OA_POSIX_EFAULT;
+    }
+
+    int fd = vfs_open(pid, pathbuf, OA_VFS_O_RDONLY);
+    if (fd < 0) {
+        return fd;
+    }
+    oa_vfs_stat_t st;
+    rc = vfs_fstat(pid, fd, &st);
+    if (rc < 0) {
+        (void)vfs_close(pid, fd);
+        return rc;
+    }
+    if (st.type != OA_VFS_TYPE_FILE) {
+        (void)vfs_close(pid, fd);
+        return OA_POSIX_EACCES;
+    }
+    unsigned long size = st.size;
+    if (size == 0 || size > OA_POSIX_EXEC_ELF_MAX) {
+        (void)vfs_close(pid, fd);
+        return OA_POSIX_ENOEXEC;
+    }
+    unsigned long page = pmm_page_size();
+    if (page == 0) {
+        page = OA_POSIX_PAGE_SIZE;
+    }
+    unsigned long pages = (size + page - 1UL) / page;
+    unsigned char *buf = (unsigned char *)pmm_alloc_contiguous(pages);
+    if (!buf) {
+        (void)vfs_close(pid, fd);
+        return OA_POSIX_ENOMEM;
+    }
+    unsigned long total = 0;
+    while (total < size) {
+        long n = vfs_read(pid, fd, buf + total, size - total);
+        if (n <= 0) {
+            (void)vfs_close(pid, fd);
+            mono_posix_free_contig(buf, size);
+            return n < 0 ? (int)n : OA_POSIX_ENOEXEC;
+        }
+        total += (unsigned long)n;
+    }
+    (void)vfs_close(pid, fd);
+
+    oa_aspace_t old = aspace_current();
+    oa_aspace_t space = aspace_create();
+    if (!space) {
+        mono_posix_free_contig(buf, size);
+        return OA_POSIX_ENOMEM;
+    }
+    if (aspace_switch(space) != 0) {
+        (void)aspace_destroy(space);
+        mono_posix_free_contig(buf, size);
+        return OA_POSIX_EINVAL;
+    }
+    oa_loaded_image_t image;
+    rc = loader_load(buf, size, &image);
+    mono_posix_free_contig(buf, size);
+    if (rc != 0) {
+        if (old) {
+            (void)aspace_switch(old);
+        }
+        (void)aspace_destroy(space);
+        return OA_POSIX_ENOEXEC;
+    }
+#if defined(__aarch64__)
+    __asm__ volatile("dsb sy; ic iallu; isb" ::: "memory");
+#endif
+    (void)aspace_protect_code(space);
+    unsigned long argv_va = 0;
+    unsigned long envp_va = 0;
+    unsigned long sp = mono_posix_build_user_args(
+        OA_USER_STACK_BASE + OA_USER_REGION_SIZE, argc, envc,
+        &argv_va, &envp_va);
+    if (sp == 0) {
+        if (old) {
+            (void)aspace_switch(old);
+        }
+        (void)aspace_destroy(space);
+        return OA_POSIX_ENOMEM;
+    }
+    if (process_mt_set_aspace(pid, space) != 0) {
+        if (old) {
+            (void)aspace_switch(old);
+        }
+        (void)aspace_destroy(space);
+        return OA_POSIX_EINVAL;
+    }
+    (void)context_frame_set(frame, OA_CONTEXT_REG_ARG0,
+                            (unsigned long)argc);
+    (void)context_frame_set(frame, OA_CONTEXT_REG_ARG1, argv_va);
+    (void)context_frame_set(frame, OA_CONTEXT_REG_ARG2, envp_va);
+    (void)context_frame_set(frame, OA_CONTEXT_REG_FP, 0);
+    (void)context_frame_set(frame, OA_CONTEXT_REG_LR, 0);
+    (void)context_frame_set(frame, OA_CONTEXT_REG_PC, image.entry);
+    (void)context_frame_set(frame, OA_CONTEXT_REG_PSR, 0);
+    (void)context_frame_set(frame, OA_CONTEXT_REG_SP, sp);
+    if (old) {
+        (void)aspace_destroy(old);
+    }
+    return 0;
+}
+
 static long mono_posix_fork(long a0, long a1, long a2, long a3,
                             long a4, long a5) {
     (void)a0;
@@ -1098,11 +1420,26 @@ static long mono_posix_dup2(long oldfd, long newfd, long a2,
     return vfs_dup2(pid, (int)oldfd, (int)newfd);
 }
 
+static void mono_posix_seed_user_elf(void) {
+#if defined(__aarch64__)
+    if (!oa_init_elf) {
+        return;
+    }
+    unsigned long size = oa_init_elf_size;
+    if (size == 0 || size > OA_POSIX_EXEC_ELF_MAX) {
+        return;
+    }
+    (void)vfs_write_file("/tmp/init.elf", oa_init_elf, size);
+#endif
+}
+
 int mono_posix_init(void) {
     if (vfs_init() != 0) {
         return OA_POSIX_EINVAL;
     }
-    if (mono_syscall_register(OA_MONO_SYS_MMAP, mono_posix_mmap) != 0 ||
+    mono_posix_seed_user_elf();
+    if (mono_syscall_register(OA_MONO_SYS_EXECVE, mono_posix_execve) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_MMAP, mono_posix_mmap) != 0 ||
         mono_syscall_register(OA_MONO_SYS_MUNMAP, mono_posix_munmap) != 0 ||
         mono_syscall_register(OA_MONO_SYS_MPROTECT,
                               mono_posix_mprotect) != 0 ||

@@ -157,7 +157,12 @@ static union {
     void *space[16];
 } g_oa_main_tls __attribute__((aligned(16)));
 
-void __oa_musl_init(void) {
+extern char **__environ;
+
+void __oa_musl_init(long argc, char **argv, char **envp) {
+    (void)argc;
+    (void)argv;
+    __environ = envp;
     libc.page_size = 4096;
     libc.can_do_threads = 0;
     libc.threaded = 0;
