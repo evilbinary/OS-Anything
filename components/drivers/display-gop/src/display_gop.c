@@ -61,7 +61,15 @@ static int gop_init(int instance) {
     }
     unsigned long map_size =
         (GOP_FB_SIZE + 4095UL) & ~4095UL;
-    long mapped = mk_map_device(GOP_FB_ADDR, map_size);
+    /* The framebuffer is DRAM written by EL0.  Map it Normal non-cacheable
+     * rather than Device: Device memory rejects unaligned accesses, and
+     * compiler-vectorized pixel loops legitimately issue 16-byte stores at
+     * 4-byte-aligned scanline offsets (e.g. fill_rect at x=3), which would
+     * otherwise raise an alignment fault. */
+    long mapped = mk_map_noncache(GOP_FB_ADDR, map_size);
+    if (mapped <= 0) {
+        mapped = mk_map_device(GOP_FB_ADDR, map_size);
+    }
     if (mapped <= 0) {
         return -12;
     }

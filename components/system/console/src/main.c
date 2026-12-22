@@ -9,7 +9,10 @@
  * the PL011 register access itself comes from the uart-pl011 user driver.
  */
 
+#include "fb_console.h"
+#include "fs.h"
 #include "mk.h"
+#include "oa_config.h"
 #include "serial.h"
 
 #define UART_BASE 0x48600000UL
@@ -26,8 +29,59 @@ static char g_read_line[CONSOLE_LINE_MAX];
 static unsigned long g_read_len;
 static unsigned long g_read_max;
 
+#define LOG_BUF_SIZE 65536UL
+static char g_log_buf[LOG_BUF_SIZE];
+static unsigned long g_log_len;
+static unsigned long g_log_written;
+static int g_log_fd = -1;
+static const char *g_log_path;
+
 static void uart_write(const char *text, unsigned long len) {
     serial_write(text, len);
+}
+
+static void log_file_flush(void) {
+    if (!g_log_path || !g_log_path[0] || g_log_len == 0) {
+        return;
+    }
+    if (g_log_fd < 0) {
+        long fd = fs_open(g_log_path,
+                          FS_O_WRONLY | FS_O_CREAT | FS_O_TRUNC);
+        if (fd < 0) {
+            return;
+        }
+        g_log_fd = (int)fd;
+        g_log_written = 0;
+    }
+    if (g_log_written < g_log_len) {
+        long n = fs_write(g_log_fd, g_log_buf + g_log_written,
+                          g_log_len - g_log_written);
+        if (n < 0) {
+            (void)fs_close(g_log_fd);
+            g_log_fd = -1;
+            g_log_written = 0;
+            return;
+        }
+        g_log_written += (unsigned long)n;
+    }
+}
+
+static void console_emit(const char *text, unsigned long len) {
+    uart_write(text, len);
+    fb_console_write(text, len);
+    if (!g_log_path || !g_log_path[0] || len == 0) {
+        return;
+    }
+    if (g_log_len >= LOG_BUF_SIZE) {
+        log_file_flush();
+        return;
+    }
+    if (len > LOG_BUF_SIZE - g_log_len) {
+        len = LOG_BUF_SIZE - g_log_len;
+    }
+    memcpy(g_log_buf + g_log_len, text, len);
+    g_log_len += len;
+    log_file_flush();
 }
 
 static void uart_drain(void) {
@@ -64,7 +118,7 @@ static void console_write(mk_msg_t *msg) {
     if (len > (MK_MSG_WORDS - 1) * sizeof(unsigned long)) {
         len = (MK_MSG_WORDS - 1) * sizeof(unsigned long);
     }
-    uart_write((const char *)&msg->words[1], len);
+    console_emit((const char *)&msg->words[1], len);
     msg->label = MK_OP_REPLY;
     msg->words[0] = len;
 }
@@ -135,13 +189,15 @@ int main(void) {
     static const char online[] = "[console] microkernel console online\n";
 
     serial_init_with_base(UART_BASE, 0);
-    uart_write(online, sizeof(online) - 1);
+    fb_console_init(oa_instance_config_get_int("console", "fb_debug", 0));
+    g_log_path = oa_instance_config_get("console", "log_file");
+    console_emit(online, sizeof(online) - 1);
     mk_service_register("console", 1, MK_EP_CONSOLE);
     uart_rx_enable();
     long irq = mk_irq_attach(MK_IRQ_ROLE_UART, MK_EVENT_UART);
     if (irq < 0) {
         static const char no_irq[] = "[console] irq attach failed\n";
-        uart_write(no_irq, sizeof(no_irq) - 1);
+        console_emit(no_irq, sizeof(no_irq) - 1);
     }
     for (;;) {
         unsigned long events = mk_wait(MK_EVENT_IPC | MK_EVENT_UART);

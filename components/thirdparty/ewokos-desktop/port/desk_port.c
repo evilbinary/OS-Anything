@@ -21,7 +21,7 @@
 /* libdui's circle SDF calls sqrtf().  EL0 images link no libm and clang with
  * -fno-builtin lowers __builtin_sqrtf to a sqrtf call; provide the native
  * single-precision instruction directly. */
-float sqrtf(float x) {
+__attribute__((__weak__)) float sqrtf(float x) {
     float out;
     __asm__("fsqrt %s0, %s1" : "=w"(out) : "w"(x));
     return out;

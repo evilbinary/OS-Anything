@@ -37,6 +37,10 @@ compatibility:
 implementations:
   default:
     source: src/uart_geni.c
-    description: GENI UART17 raw TX（kernel 与 EL0 console 共用；TX-only）
+    include:
+      - ../../common/include
+    description: GENI UART17 raw TX + kernel framebuffer debug console（kernel 与 EL0 console 共用；TX-only）
     user:
       source: src/uart_geni.c
+      include:
+        - ../../common/include

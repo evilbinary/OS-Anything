@@ -251,11 +251,12 @@ OA_DISPLAY_WEAK void *display_map(int dev, unsigned long *size) {
     if (map_pa == 0 || map_size == 0) {
         return 0;
     }
-    /* Framebuffers are Device memory: writes must reach DRAM without
-     * lingering in the CPU D-cache (SC8280XP/most display engines do not
-     * snoop it).  Fall back to a cached mapping only if the device flag is
-     * unavailable. */
-    long mapped = mk_map_device(map_pa, map_size);
+    /* Framebuffers are DRAM: writes must reach DRAM without lingering in
+     * the CPU D-cache, but the mapping must still allow unaligned accesses
+     * because compiler-vectorized pixel loops can emit 16-byte stores at
+     * 4-byte-aligned scanline offsets.  Normal non-cacheable memory gives
+     * both properties (Device memory faults on those unaligned stores). */
+    long mapped = mk_map_noncache(map_pa, map_size);
     if (mapped <= 0) {
         mapped = mk_map_phys(map_pa, map_size);
     }

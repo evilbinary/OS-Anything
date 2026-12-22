@@ -29,4 +29,16 @@ compatibility:
 implementations:
   default:
     source: src/main.c
-    description: AArch64 EL0 console IPC service
+    sources:
+      - src/fb_console.c
+    include:
+      - src
+      - ../../common/include
+    description: AArch64 EL0 console IPC service (UART + optional framebuffer log)
+    user:
+      source: src/main.c
+      sources:
+        - src/fb_console.c
+      include:
+        - src
+        - ../../common/include

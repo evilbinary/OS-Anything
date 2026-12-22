@@ -1345,7 +1345,7 @@ const char *gai_strerror(int err) {
     (void)err;
     return "offline";
 }
-int eventfd(unsigned int initval, int flags) {
+__attribute__((__weak__)) int eventfd(unsigned int initval, int flags) {
     (void)initval;
     (void)flags;
     errno = ENOSYS;

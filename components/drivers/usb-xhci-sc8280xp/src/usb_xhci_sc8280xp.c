@@ -761,6 +761,7 @@ typedef struct {
 #define USB_REQ_TYPE_STANDARD 0x00
 #define USB_REQ_TYPE_CLASS 0x20
 #define USB_REQ_TYPE_RECIP_DEVICE 0x00
+#define USB_REQ_TYPE_RECIP_INTERFACE 0x01
 #define USB_REQ_TYPE_RECIP_OTHER 0x03
 
 /* Hub requests/features */
@@ -1116,6 +1117,7 @@ int usb_xhci_parse_report_descriptor(const u8 *desc, u32 len,
     usb_xhci_memset(out, 0, sizeof(*out));
     u32 pos = 0;
     u8 usage_page = 0;
+    u8 first_usage_page = 0;
     u8 usage = 0;
     u8 report_id = 0;
     u16 report_size = 0;
@@ -1141,12 +1143,13 @@ int usb_xhci_parse_report_descriptor(const u8 *desc, u32 len,
             }
         } else if (type == 2 && tag == 0 && usage == 0) {
             usage = (u8)value;
+            first_usage_page = usage_page;
         }
         pos += 1u + size;
     }
     out->report_id = report_id;
     out->report_size = report_size;
-    out->usage_page = usage_page;
+    out->usage_page = first_usage_page;
     out->usage = usage;
     return 0;
 }
@@ -1158,20 +1161,20 @@ int usb_xhci_get_report_descriptor(usb_xhci_device_t *dev, u8 interface,
     }
     return usb_control_transfer(
         dev->address, 0,
-        USB_DIR_IN | USB_REQ_TYPE_STANDARD, USB_REQ_GET_DESCRIPTOR,
-        (0x22u << 8) | 0, interface, buf, len, 1000);
+        USB_DIR_IN | USB_REQ_TYPE_STANDARD | USB_REQ_TYPE_RECIP_INTERFACE,
+        USB_REQ_GET_DESCRIPTOR, (0x22u << 8) | 0, interface, buf, len, 1000);
 }
 
 int usb_xhci_hid_set_idle(usb_xhci_device_t *dev, u8 interface, u8 duration) {
     return usb_control_transfer(
-        dev->address, 0, USB_REQ_TYPE_CLASS, 0x0A,
-        (u16)((duration << 8) | 0), interface, 0, 0, 1000);
+        dev->address, 0, USB_REQ_TYPE_CLASS | USB_REQ_TYPE_RECIP_INTERFACE,
+        0x0A, (u16)((duration << 8) | 0), interface, 0, 0, 1000);
 }
 
 int usb_xhci_hid_set_protocol(usb_xhci_device_t *dev, u8 interface, u8 protocol) {
     return usb_control_transfer(
-        dev->address, 0, USB_REQ_TYPE_CLASS, 0x0B, protocol, interface, 0, 0,
-        1000);
+        dev->address, 0, USB_REQ_TYPE_CLASS | USB_REQ_TYPE_RECIP_INTERFACE,
+        0x0B, protocol, interface, 0, 0, 1000);
 }
 
 void usb_xhci_hid_attach(const usb_xhci_hid_interface_t *info) {
@@ -1187,7 +1190,7 @@ void usb_xhci_hid_attach(const usb_xhci_hid_interface_t *info) {
     } else if (boot_mouse) {
         kind = 2;
     } else {
-        u8 desc[128];
+        u8 desc[256];
         usb_xhci_memset(desc, 0, sizeof(desc));
         int n = usb_xhci_get_report_descriptor(info->dev, info->interface,
                                              desc, sizeof(desc));

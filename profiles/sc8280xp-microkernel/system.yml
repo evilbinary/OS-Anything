@@ -144,6 +144,9 @@ assembly:
       grants: [5]
       boot_uart: true
       startup: true
+      config:
+        fb_debug: 1
+        log_file: /fat/BOOTLOG.TXT
     clock:
       component: clock
       endpoint: 2

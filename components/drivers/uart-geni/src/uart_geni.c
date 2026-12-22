@@ -15,9 +15,105 @@
  */
 
 #include "serial.h"
+#include "ascii_font8x16.h"
 
 typedef unsigned char u8;
 typedef unsigned int u32;
+
+#if defined(__aarch64__) && !defined(OA_USER_MODE)
+/* Early kernel screen console for SC8280XP bring-up (no UART adapter on
+ * tablet hardware).  The boot page tables identity-map the GOP framebuffer
+ * (0xC6200000, 1600x2560, stride 6400) as Device memory. */
+#define KFB_PHYS 0xC6200000UL
+#define KFB_WIDTH 1600u
+#define KFB_HEIGHT 2560u
+#define KFB_STRIDE 6400u
+#define KFB_SCALE 2u
+#define KFB_CHAR_W (8u * KFB_SCALE)
+#define KFB_CHAR_H (16u * KFB_SCALE)
+#define KFB_COLS (KFB_WIDTH / KFB_CHAR_W)
+#define KFB_ROWS (KFB_HEIGHT / KFB_CHAR_H)
+#define KFB_BG 0xFF0A1018u
+#define KFB_FG 0xFFF5F7FAu
+
+static int g_kfb_ready;
+static unsigned int g_kfb_col;
+static unsigned int g_kfb_row;
+
+static void kfb_pixel(unsigned int x, unsigned int y, unsigned int color) {
+    if (x >= KFB_WIDTH || y >= KFB_HEIGHT) {
+        return;
+    }
+    volatile unsigned int *row =
+        (volatile unsigned int *)(KFB_PHYS + (unsigned long)y * KFB_STRIDE);
+    row[x] = color;
+}
+
+static void kfb_clear(void) {
+    for (unsigned int y = 0; y < KFB_HEIGHT; y++) {
+        volatile unsigned int *row =
+            (volatile unsigned int *)(KFB_PHYS +
+                                      (unsigned long)y * KFB_STRIDE);
+        for (unsigned int x = 0; x < KFB_WIDTH; x++) {
+            row[x] = KFB_BG;
+        }
+    }
+    __asm__ volatile("dsb sy" ::: "memory");
+    g_kfb_ready = 1;
+}
+
+static void kfb_newline(void) {
+    g_kfb_col = 0;
+    g_kfb_row++;
+    if (g_kfb_row >= KFB_ROWS) {
+        kfb_clear();
+        g_kfb_col = 0;
+        g_kfb_row = 0;
+    }
+}
+
+static void kfb_putc(char ch) {
+    if (!g_kfb_ready) {
+        kfb_clear();
+    }
+    if (ch == '\r') {
+        return;
+    }
+    if (ch == '\n') {
+        kfb_newline();
+        return;
+    }
+    if (ch == '\b') {
+        if (g_kfb_col > 0) {
+            g_kfb_col--;
+        }
+        return;
+    }
+    unsigned int idx = (unsigned char)ch;
+    if (idx < 32u || idx > 126u) {
+        idx = '?';
+    }
+    const unsigned char *glyph = gfx_font8x16[idx - 32u];
+    unsigned int x0 = g_kfb_col * KFB_CHAR_W;
+    unsigned int y0 = g_kfb_row * KFB_CHAR_H;
+    for (unsigned int gy = 0; gy < 16u; gy++) {
+        unsigned char bits = glyph[gy];
+        for (unsigned int gx = 0; gx < 8u; gx++) {
+            unsigned int color = (bits & (0x80u >> gx)) ? KFB_FG : KFB_BG;
+            for (unsigned int sy = 0; sy < KFB_SCALE; sy++) {
+                for (unsigned int sx = 0; sx < KFB_SCALE; sx++) {
+                    kfb_pixel(x0 + gx * KFB_SCALE + sx,
+                              y0 + gy * KFB_SCALE + sy, color);
+                }
+            }
+        }
+    }
+    g_kfb_col++;
+    if (g_kfb_col >= KFB_COLS) {
+        kfb_newline();
+    }
+}
+#endif
 
 static unsigned long g_uart_base;
 static volatile u32 g_uart_lock;
@@ -133,6 +229,9 @@ int serial_init(void) {
 }
 
 static void uart_putc_raw(char c) {
+#if defined(__aarch64__) && !defined(OA_USER_MODE)
+    kfb_putc(c);
+#endif
     if (c == '\n') {
         uart_geni_tx('\r');
     }
