@@ -283,8 +283,13 @@ class MonoSyscallContractTest(unittest.TestCase):
         posix_src = (spec.component_dir(ROOT, "syscall-mono-posix") /
                      "src" / "mono_posix.c").read_text(encoding="utf-8")
         self.assertIn("aspace_mmap_alloc", posix_src)
-        musl_port = (spec.component_dir(ROOT, "musl") /
-                     "port" / "musl_port.c").read_text(encoding="utf-8")
+        musl_port = "\n".join(
+            (spec.component_dir(ROOT, "musl") / "port" / name).read_text(
+                encoding="utf-8"
+            )
+            for name in ("musl_port.c", "musl_sys_fs.c", "musl_sys_mm.c",
+                         "musl_sys_proc.c", "musl_sys_thread.c")
+        )
         self.assertIn("oa_mmap", musl_port)
         self.assertIn("oa_munmap", musl_port)
         self.assertIn("oa_mprotect", musl_port)
@@ -331,8 +336,15 @@ class MonoSyscallContractTest(unittest.TestCase):
         impl = (musl.get("implementations") or {}).get("default") or {}
         self.assertEqual(impl.get("source"), "port/musl_port.c")
         sources = impl.get("sources") or []
+        self.assertIn("port/musl_compat.c", sources)
+        for split_source in (
+            "port/musl_sys_fs.c",
+            "port/musl_sys_mm.c",
+            "port/musl_sys_proc.c",
+            "port/musl_sys_thread.c",
+        ):
+            self.assertIn(split_source, sources)
         for expected in (
-            "port/musl_compat.c",
             "$third_party/src/stdio/fopen.c",
             "$third_party/src/stdio/vfprintf.c",
             "$third_party/src/stdio/vfscanf.c",
@@ -366,8 +378,13 @@ class MonoSyscallContractTest(unittest.TestCase):
         self.assertIn("port/patches/0001-double-float-io.patch",
                       (musl.get("third_party") or {}).get("patches") or [])
 
-        musl_port = (spec.component_dir(ROOT, "musl") /
-                     "port" / "musl_port.c").read_text(encoding="utf-8")
+        musl_port = "\n".join(
+            (spec.component_dir(ROOT, "musl") / "port" / name).read_text(
+                encoding="utf-8"
+            )
+            for name in ("musl_port.c", "musl_sys_fs.c", "musl_sys_mm.c",
+                         "musl_sys_proc.c", "musl_sys_thread.c")
+        )
         for symbol in (
             "SYS_getdents64",
             "SYS_unlinkat",

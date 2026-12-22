@@ -43,6 +43,10 @@ implementations:
     source: port/musl_port.c
     sources: &musl_sources
       - port/musl_compat.c
+      - port/musl_sys_fs.c
+      - port/musl_sys_mm.c
+      - port/musl_sys_proc.c
+      - port/musl_sys_thread.c
       - $third_party/src/string/bcmp.c
       - $third_party/src/string/bcopy.c
       - $third_party/src/string/bzero.c
