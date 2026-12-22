@@ -63,6 +63,7 @@ static void log_file_flush(void) {
             return;
         }
         g_log_written += (unsigned long)n;
+        (void)fs_fsync(g_log_fd);
     }
 }
 
