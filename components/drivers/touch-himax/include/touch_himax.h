@@ -1,0 +1,22 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: Apache-2.0
+ * Date: 2026-12-22
+ *
+ * SC8280XP / MateBook E Go (gaokun3) Himax HX83121A touchscreen driver
+ * interface (touch.v1).
+ */
+
+#ifndef OA_TOUCH_HIMAX_H
+#define OA_TOUCH_HIMAX_H
+
+#include "input.h"
+
+/* Returns 0 when the raw-mode touch pipeline is ready. */
+int touch_init(void);
+int touch_ready(void);
+int touch_poll(void);
+void touch_himax_set_event_sink(oa_input_emit_fn sink, void *ctx);
+
+#endif /* OA_TOUCH_HIMAX_H */

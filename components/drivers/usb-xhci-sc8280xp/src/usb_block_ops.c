@@ -9,20 +9,20 @@
  */
 
 #include "block_ops.h"
-#include "sc_usb.h"
+#include "usb_xhci_sc8280xp.h"
 
 static int usb_xhci_init_instance(int instance) {
     if (instance != 0) {
         return -22;
     }
-    return sc_usb_init(SC_USB_HC0_BIT | SC_USB_HC1_BIT | SC_USB_HC2_BIT);
+    return usb_xhci_init(USB_XHCI_HC0_BIT | USB_XHCI_HC1_BIT | USB_XHCI_HC2_BIT);
 }
 
 static unsigned long long usb_xhci_capacity_instance(int instance) {
     if (instance != 0) {
         return 0;
     }
-    return sc_usb_storage_capacity(0);
+    return usb_xhci_storage_capacity(0);
 }
 
 static int usb_xhci_read_instance(int instance, unsigned long long lba,
@@ -30,7 +30,7 @@ static int usb_xhci_read_instance(int instance, unsigned long long lba,
     if (instance != 0) {
         return -22;
     }
-    return sc_usb_storage_read(0, lba, count, buf);
+    return usb_xhci_storage_read(0, lba, count, buf);
 }
 
 static int usb_xhci_write_instance(int instance, unsigned long long lba,
@@ -39,14 +39,14 @@ static int usb_xhci_write_instance(int instance, unsigned long long lba,
     if (instance != 0) {
         return -22;
     }
-    return sc_usb_storage_write(0, lba, count, buf);
+    return usb_xhci_storage_write(0, lba, count, buf);
 }
 
 static int usb_xhci_flush_instance(int instance) {
     if (instance != 0) {
         return -22;
     }
-    return sc_usb_storage_flush(0);
+    return usb_xhci_storage_flush(0);
 }
 
 const oa_block_ops_t usb_xhci_sc8280xp_ops = {

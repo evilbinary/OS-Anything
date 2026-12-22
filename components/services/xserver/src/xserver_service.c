@@ -20,7 +20,7 @@
 #include "display.h"
 #include "libuser.h"
 #include "oa_config.h"
-#include "usb_hid.h"
+#include "input.h"
 #include "xclient.h"
 #include "xfont.h"
 #include "xserver_service.h"
@@ -1929,9 +1929,9 @@ static void handle_input(const oa_input_event_t *ev) {
 }
 
 static void poll_usb(void) {
-    (void)usb_hid_poll();
+    (void)input_poll();
     oa_input_event_t ev;
-    while (usb_hid_read_event(&ev) > 0) {
+    while (input_read(&ev) > 0) {
         handle_input(&ev);
     }
 }
@@ -1943,7 +1943,7 @@ int xserver_service_init(void) {
         g_mouse_x = (int)g_display_w / 2;
         g_mouse_y = (int)g_display_h / 2;
     }
-    (void)usb_hid_init();
+    (void)input_init();
     return 0;
 }
 

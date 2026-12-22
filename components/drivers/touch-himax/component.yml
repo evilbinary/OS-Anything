@@ -1,0 +1,47 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-22
+
+apiVersion: osa/v0
+kind: Component
+id: touch-himax
+role: driver
+version: 0.1.0
+status: experimental
+description: "SC8280XP / MateBook E Go (gaokun3) Himax HX83121A 触摸屏驱动（EL0 touch.v1）：QUPv3 SPI6 (GENI SE6 FIFO 轮询) + TLMM GPIO174/99/175 + GCC QUP0 时钟投票，解析 40x60 原始电容帧并通过事件回调上报绝对坐标。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+language: c
+targets: [metal]
+toolchains: [aarch64-none-elf]
+
+provides: [touch.v1]
+requires: [runtime.v1]
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/touch_himax.c
+    sources:
+      - src/spi6_sc8280xp.c
+      - src/tlmm_gpio_sc8280xp.c
+    include:
+      - include
+      - ../../common/include
+    description: Himax HX83121A + SC8280XP SPI6/TLMM/GCC EL0 driver
+    user:
+      source: src/touch_himax.c
+      sources:
+        - src/spi6_sc8280xp.c
+        - src/tlmm_gpio_sc8280xp.c
+      include:
+        - include
+        - ../../common/include

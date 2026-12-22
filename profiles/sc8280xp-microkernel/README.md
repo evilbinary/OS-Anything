@@ -84,20 +84,22 @@ MateBook E Go 无 U-Boot/DTB，SD 卡为**单个 FAT32 分区**，通过 USB 读
 
 ## 启动后的真机架构
 
-- `usb`（`components/user/usb-service`）：单个 EL0 进程通过 `mk_map_device()` 映射并独占
+- `usb`（`components/system/usb-service`）：单个 EL0 系统服务进程通过 `mk_map_device()` 映射并独占
   hc2/hc0/hc1 三个 DWC3 xHCI 控制器，用 `mk_dma_alloc()` 分配物理连续、Normal
   Non-Cacheable 的 DMA 池；完成控制器复位、端口枚举、内置 hub、HID 键盘/触摸板与
-  USB 读卡器 BOT/SCSI 探测。同时初始化 Himax 触摸屏（SPI6/GPIO/GCC 映射），把
-  USB HID 与触摸事件统一放进输入事件队列。
+  USB 读卡器 BOT/SCSI 探测。`components/drivers/touch-himax` 触摸屏驱动（SPI6/TLMM/GCC）
+  在服务内初始化，HID 与触摸事件通过统一 sink 汇入服务进程的输入事件队列。
   - 同一进程在 endpoint 8 上提供 `block.v1` IPC 服务（device `usbblk`，512 字节扇区读写）
-    与输入轮询 IPC（`POLL=0x100` / `READ=0x101`）。
+    与输入轮询 IPC（`OA_INPUT_IPC_OP_POLL=0x100` / `READ=0x101`，定义在
+    `components/common/include/input_ipc.h`）。
 - `vfs`（`system/vfs`）：通过块设备 IPC（endpoint 8）访问 `usbblk`，把 FAT32 根盘挂到
   `/fat`，随后由 `backend_bind_default_mounts()` 自动把 `/fat/apps`、`/fat/etc/desk`、
   `/fat/usr/system`（存在 `/bin` 时也包含）bind 到 `/apps`、`/etc/desk`、`/usr/system`。
   因此 `/etc/fstab` 不需要额外配置，桌面资源与启动文件都在同一张 FAT32 SD 卡上。
 - `xserver` + `ewokos-nsh`：`display-gop` 输出 1600×2560 竖屏帧缓冲；`input-usb-ipc`
-  客户端通过 input IPC 向 `usb` 轮询键盘/触摸板与触摸屏事件，`ewokos-nsh` 在 xserver
-  xclient 共享窗口内运行 `/apps/desktop` 完整桌面（Sarasa 字体、壁纸、desk 配置）。
+  客户端通过 `components/common/include/input.h` 的 `input.v1` API 向 `usb` 轮询键盘/触摸板
+  与触摸屏事件，`ewokos-nsh` 在 xserver xclient 共享窗口内运行 `/apps/desktop` 完整桌面
+  （Sarasa 字体、壁纸、desk 配置）。
 - 触摸屏驱动把 Himax 原始电容帧（40×60）解析成绝对坐标，按 `TOUCH_ROTATE_MODE`
   宏（默认 0：`x=1599-ty, y=tx`）从触摸 IC 的 2560×1600 横屏坐标映射到 xserver 的
   1600×2560 竖屏坐标，再作为 `OA_INPUT_EVENT_TOUCH` 交给 xserver 做点击/拖动。
@@ -156,8 +158,8 @@ nsh: launched 'desktop' from /apps/desktop in-process
 > 真机若缺少某个 USB 设备（例如未接键盘/触摸板），`[usb] init done` 中对应计数为 0 属正常；
 > 只要 `storage=1`、`[usb] service online`、VFS 挂载成功且 `nsh: launched 'desktop'` 出现，
 > 桌面即可启动。触摸首次按下会打印最多 8 条 `[touch] down raw=...,... display=...,...`
-> 日志，用于核对坐标旋转方向；若方向不对可调整 `components/user/usb-service/src/touch_himax.c`
-> 的 `TOUCH_ROTATE_MODE`（0/1/2/3）后重编。
+> 日志，用于核对坐标旋转方向；若方向不对可调整
+> `components/drivers/touch-himax/src/touch_himax.c` 的 `TOUCH_ROTATE_MODE`（0/1/2/3）后重编。
 
 ## QEMU EDK2 验证 profile
 
@@ -206,10 +208,12 @@ metal system`），真机请按上面的 SD 卡步骤启动；QEMU 验证请使�
 - `services/xserver` + `system/xserver`（endpoint 12）+ `ewokos-nsh`：完整 Rust NSH 运行时与
   `/apps/desktop` TSX 桌面（共享字体、壁纸、desk 配置），xclient 共享窗口合成；支持键盘、
   相对鼠标/触摸板与绝对触摸事件（`OA_INPUT_EVENT_TOUCH`）；
-- 真机 `usb-xhci-sc8280xp` + `usb-service` + `input-usb-ipc`：DWC3 xHCI（hc2/hc0/hc1）、
-  内置 hub、HID Boot/Report 键盘与触摸板、BOT/SCSI USB 读卡器、block.v1 IPC + 输入轮询 IPC；
-- 真机 `touch_himax`（usb-service 内）：Himax HX83121A SPI6 原始电容帧解析、40×60 基线/
-  CMF/去孤点/质心坐标、触摸事件并入输入队列；TLMM/SE6/GCC 通过 `mk_map_device()` 映射；
+- 真机 `usb-xhci-sc8280xp` + `system/usb-service` + `input-usb-ipc`：DWC3 xHCI
+  （hc2/hc0/hc1）、内置 hub、HID Boot/Report 键盘与触摸板、BOT/SCSI USB 读卡器、
+  block.v1 IPC + 输入轮询 IPC；
+- 真机 `touch-himax` 驱动组件：Himax HX83121A SPI6 原始电容帧解析、40×60 基线/
+  CMF/去孤点/质心坐标、触摸事件回调；`tlmm_gpio_sc8280xp.c`/`spi6_sc8280xp.c`/
+  `touch_himax.c` 分层，TLMM/SE6/GCC 通过 `mk_map_device()` 映射；
 - `services/vfs` + `fat32`：通过块设备 IPC 挂载单 FAT32 根盘到 `/fat`，自动 bind `/apps`、
   `/etc/desk`、`/usr/system`、`/bin`；
 - loader 传入 GOP/RSDP/UEFI memory map，boot glue 构造 `oa_boot_info_t` 与 4 GiB 以下 MMU/PMM 视图。

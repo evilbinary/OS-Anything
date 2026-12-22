@@ -1,0 +1,136 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * SC8280XP real-hardware USB/input service process.
+ *
+ * One EL0 system service process owns all three DWC3 xHCI controllers
+ * (matching YiYiYa's initialization order hc2 -> hc0 -> hc1) and exposes on
+ * its endpoint:
+ *   - block.v1 IPC: card-reader FAT32 root disk (via services/block)
+ *   - input IPC: poll/read keyboard, mouse/touchpad and touchscreen events
+ */
+
+#include "block_ipc.h"
+#include "block_service.h"
+#include "input.h"
+#include "input_ipc.h"
+#include "libuser.h"
+#include "mk.h"
+#include "oa_app_config.generated.h"
+#include "touch_himax.h"
+#include "usb_xhci_sc8280xp.h"
+
+#define USB_INPUT_QUEUE 64u
+
+static oa_input_event_t g_input_queue[USB_INPUT_QUEUE];
+static unsigned int g_input_head;
+static unsigned int g_input_tail;
+
+static void input_queue_push(const oa_input_event_t *ev, void *ctx) {
+    (void)ctx;
+    if (!ev) {
+        return;
+    }
+    unsigned int next = (g_input_head + 1u) % USB_INPUT_QUEUE;
+    if (next == g_input_tail) {
+        g_input_tail = (g_input_tail + 1u) % USB_INPUT_QUEUE;
+    }
+    g_input_queue[g_input_head] = *ev;
+    g_input_head = next;
+}
+
+static int input_queue_pending(void) {
+    return g_input_head != g_input_tail;
+}
+
+static int input_queue_pop(oa_input_event_t *out) {
+    if (!out || g_input_tail == g_input_head) {
+        return 0;
+    }
+    *out = g_input_queue[g_input_tail];
+    g_input_tail = (g_input_tail + 1u) % USB_INPUT_QUEUE;
+    return 1;
+}
+
+static void handle_input_request(mk_msg_t *msg) {
+    if (!msg) {
+        return;
+    }
+    if (msg->label == OA_INPUT_IPC_OP_POLL) {
+        usb_xhci_hid_poll();
+        (void)touch_poll();
+        msg->words[OA_INPUT_IPC_WORD_KB_READY] =
+            (unsigned long)usb_xhci_hid_keyboard_ready();
+        msg->words[OA_INPUT_IPC_WORD_MOUSE_READY] =
+            (unsigned long)usb_xhci_hid_mouse_ready();
+        msg->words[OA_INPUT_IPC_WORD_PENDING] =
+            (unsigned long)input_queue_pending();
+        msg->words[OA_INPUT_IPC_WORD_TOUCH_READY] =
+            (unsigned long)touch_ready();
+        msg->code = 0;
+        return;
+    }
+    if (msg->label == OA_INPUT_IPC_OP_READ) {
+        oa_input_event_t ev;
+        if (input_queue_pop(&ev)) {
+            msg->words[OA_INPUT_IPC_WORD_TYPE] = (unsigned long)ev.type;
+            msg->words[OA_INPUT_IPC_WORD_CODE] = (unsigned long)ev.code;
+            msg->words[OA_INPUT_IPC_WORD_VALUE] =
+                (unsigned long)(long)ev.value;
+            msg->words[OA_INPUT_IPC_WORD_X] = (unsigned long)(long)ev.x;
+            msg->words[OA_INPUT_IPC_WORD_Y] = (unsigned long)(long)ev.y;
+            msg->words[OA_INPUT_IPC_WORD_WHEEL] =
+                (unsigned long)(long)ev.wheel;
+            msg->code = 1;
+        } else {
+            msg->code = 0;
+        }
+        return;
+    }
+    msg->code = -22;
+}
+
+int main(void) {
+    if (block_service_init() != 0) {
+        mk_console_puts("[usb] block init failed\n");
+        for (;;) {
+            mk_sleep_ticks(100);
+        }
+    }
+    usb_xhci_hid_set_event_sink(input_queue_push, 0);
+    touch_himax_set_event_sink(input_queue_push, 0);
+    int touch_rc = touch_init();
+    int ep = OA_APP_ENDPOINT;
+    if (ep <= 0) {
+        ep = MK_EP_BLOCK;
+    }
+    (void)mk_service_register(OA_INPUT_IPC_SERVICE_NAME, 1, ep);
+    {
+        char line[96];
+        int n = oa_snprintf(line, sizeof(line),
+                            "[usb] service online ep=%d sectors=%lu touch=%d\n",
+                            ep, (unsigned long)block_service_capacity(),
+                            touch_rc == 0 ? 1 : 0);
+        if (n > 0) {
+            oa_write(1, line, (unsigned long)n);
+        }
+    }
+    for (;;) {
+        mk_msg_t msg;
+        while (mk_ipc_try_recv(ep, &msg) == 0) {
+            if (msg.label == OA_INPUT_IPC_OP_POLL ||
+                msg.label == OA_INPUT_IPC_OP_READ) {
+                handle_input_request(&msg);
+            } else {
+                msg.code = block_service_handle(&msg);
+            }
+            msg.label = MK_OP_REPLY;
+            mk_ipc_reply(&msg);
+        }
+        usb_xhci_poll();
+        mk_sleep_ticks(2);
+    }
+    return 0;
+}

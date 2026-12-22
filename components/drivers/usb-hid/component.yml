@@ -41,9 +41,9 @@ implementations:
   default:
     source: src/usb_hid.c
     include:
-      - include
+      - ../../common/include
     description: DWC2 Host + Hub + Boot HID keyboard/mouse EL0 driver
     user:
       source: src/usb_hid.c
       include:
-        - include
+        - ../../common/include
