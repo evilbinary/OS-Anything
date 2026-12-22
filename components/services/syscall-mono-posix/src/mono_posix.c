@@ -500,10 +500,6 @@ static long mono_posix_console_read(long buf, long len) {
     return rc != 0 ? rc : (long)got;
 }
 
-#define OA_POSIX_READ_BOUNCE (1024UL * 1024UL)
-static unsigned char g_posix_read_buf[OA_POSIX_READ_BOUNCE]
-    __attribute__((aligned(16)));
-
 static long mono_posix_read(long fd, long buf, long len,
                             long a3, long a4, long a5) {
     (void)a3;
@@ -521,34 +517,18 @@ static long mono_posix_read(long fd, long buf, long len,
     if (fd < 3) {
         return OA_POSIX_EBADF;
     }
+    if (!buf) {
+        return OA_POSIX_EFAULT;
+    }
     int pid = mono_posix_pid();
     if (pid <= 0) {
         return OA_POSIX_EINVAL;
     }
-    char *kbuf = (char *)g_posix_read_buf;
-    long total = 0;
-    while (total < len) {
-        unsigned long want = (unsigned long)(len - total);
-        if (want > sizeof(g_posix_read_buf)) {
-            want = sizeof(g_posix_read_buf);
-        }
-        long n = vfs_read(pid, (int)fd, kbuf, want);
-        if (n < 0) {
-            return total > 0 ? total : n;
-        }
-        if (n == 0) {
-            break;
-        }
-        int rc = mono_posix_copy_out(buf + total, kbuf, (unsigned long)n);
-        if (rc != 0) {
-            return total > 0 ? total : rc;
-        }
-        total += n;
-        if ((unsigned long)n < want) {
-            break;
-        }
+    if (mono_posix_from_user() &&
+        !user_range_ok((const void *)(unsigned long)buf, (unsigned long)len)) {
+        return OA_POSIX_EFAULT;
     }
-    return total;
+    return vfs_read(pid, (int)fd, (void *)(unsigned long)buf, (unsigned long)len);
 }
 
 static long mono_posix_write(long fd, long buf, long len,

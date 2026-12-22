@@ -491,8 +491,8 @@ long oafs2_read(int ino, unsigned long offset, void *buf, unsigned long len) {
         if (within == 0 && remaining >= OAFS2_SECTOR_SIZE &&
             (((unsigned long)dst) & 3UL) == 0) {
             unsigned long sectors = remaining / OAFS2_SECTOR_SIZE;
-            if (sectors > 256UL) {
-                sectors = 256UL;
+            if (sectors > 2048UL) {
+                sectors = 2048UL;
             }
             if (block_read(g_dev, lba, (unsigned int)sectors, dst) != 0) {
                 return -5;

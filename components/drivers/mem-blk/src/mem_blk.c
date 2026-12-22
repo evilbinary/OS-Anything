@@ -13,6 +13,8 @@
 #include "block_ops.h"
 #include "pmm.h"
 
+void *memcpy(void *dst, const void *src, unsigned long n);
+
 #define MEM_BLK_BASE 0x14000000UL
 #define MEM_BLK_SIZE 0x29000000UL
 #define MEM_BLK_SECTOR 512UL
@@ -60,9 +62,7 @@ int block_read(int dev, unsigned long long lba, unsigned int count,
     const unsigned char *src =
         (const unsigned char *)(unsigned long)(MEM_BLK_BASE + lba * MEM_BLK_SECTOR);
     unsigned long bytes = (unsigned long)count * MEM_BLK_SECTOR;
-    for (unsigned long i = 0; i < bytes; i++) {
-        buf[i] = src[i];
-    }
+    memcpy(buf, src, bytes);
     return 0;
 }
 

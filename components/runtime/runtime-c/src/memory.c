@@ -11,8 +11,25 @@
 
 void *memset(void *dst, int c, oa_size_t n) {
     unsigned char *d = (unsigned char *)dst;
+    unsigned char byte = (unsigned char)c;
+    while (n && (((unsigned long)d) & (sizeof(unsigned long) - 1))) {
+        *d++ = byte;
+        n--;
+    }
+    if (n >= sizeof(unsigned long)) {
+        unsigned long word = 0;
+        for (unsigned long i = 0; i < sizeof(unsigned long); i++) {
+            word |= ((unsigned long)byte) << (i * 8);
+        }
+        unsigned long *dw = (unsigned long *)d;
+        while (n >= sizeof(unsigned long)) {
+            *dw++ = word;
+            n -= sizeof(unsigned long);
+        }
+        d = (unsigned char *)dw;
+    }
     while (n--) {
-        *d++ = (unsigned char)c;
+        *d++ = byte;
     }
     return dst;
 }
@@ -20,6 +37,21 @@ void *memset(void *dst, int c, oa_size_t n) {
 void *memcpy(void *dst, const void *src, oa_size_t n) {
     unsigned char *d = (unsigned char *)dst;
     const unsigned char *s = (const unsigned char *)src;
+    while (n && ((((unsigned long)d) | ((unsigned long)s)) &
+                 (sizeof(unsigned long) - 1))) {
+        *d++ = *s++;
+        n--;
+    }
+    if (n >= sizeof(unsigned long)) {
+        unsigned long *dw = (unsigned long *)d;
+        const unsigned long *sw = (const unsigned long *)s;
+        while (n >= sizeof(unsigned long)) {
+            *dw++ = *sw++;
+            n -= sizeof(unsigned long);
+        }
+        d = (unsigned char *)dw;
+        s = (const unsigned char *)sw;
+    }
     while (n--) {
         *d++ = *s++;
     }
