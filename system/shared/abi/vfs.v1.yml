@@ -6,9 +6,9 @@
 apiVersion: osa/v0
 kind: Interface
 id: vfs.v1
-version: 1.2.0
+version: 1.3.0
 status: draft
-summary: 虚拟文件系统。可写内存 ramfs 树，支持目录、路径解析、per-process cwd/fd 表、fork 进程 fd/cwd 克隆、lseek、stat、readdir、ftruncate、rename；后续可挂载磁盘文件系统。
+summary: 虚拟文件系统。可写内存 ramfs 树，支持目录、路径解析、per-process fd 表、共享 open file description（dup/fork 共享偏移与写缓冲）、fork 进程 fd/cwd 克隆、lseek、stat、readdir、ftruncate、rename；后续可挂载磁盘文件系统。
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
@@ -78,7 +78,7 @@ methods:
     errors: [OA_EBADF, OA_EINVAL]
 
   - name: vfs_close
-    summary: 关闭 pid 的 fd。
+    summary: 关闭 pid 的 fd，减少共享 open file description 引用；最后一个引用释放写缓冲与描述符。
     inputs:
       - { name: pid, type: i32 }
       - { name: fd, type: vfs_fd }
@@ -87,7 +87,7 @@ methods:
     errors: [OA_EBADF]
 
   - name: vfs_dup
-    summary: 把源进程的 fd 复制到目标进程，返回目标 fd。
+    summary: 把源进程的 fd 复制到目标进程，新 fd 与源 fd 共享同一 open file description（节点、flags、偏移、写缓冲）。
     inputs:
       - { name: src_pid, type: i32 }
       - { name: dst_pid, type: i32 }
@@ -106,7 +106,7 @@ methods:
     errors: [OA_EINVAL]
 
   - name: vfs_clone_process
-    summary: 克隆源进程的 cwd 和全部打开 fd（节点、flags、偏移）到目标进程，用于 fork 子进程继承。
+    summary: 克隆源进程的 cwd 和全部打开 fd 到目标进程，fd 引用共享源进程的 open file description（偏移与写缓冲同步），用于 fork 子进程继承。
     inputs:
       - { name: src_pid, type: i32 }
       - { name: dst_pid, type: i32 }

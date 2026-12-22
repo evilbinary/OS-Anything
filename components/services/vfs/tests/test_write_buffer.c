@@ -6,7 +6,7 @@
  *
  * Host tests for the VFS write-combining buffer:
  * sequential writes, 4 KiB crossing, seek overwrite, read/stat flush,
- * dup/dup2, and close/process-exit flush.
+ * dup/dup2, shared open file descriptions, and close/process-exit flush.
  */
 
 #include <stdio.h>
@@ -478,6 +478,71 @@ static void test_dup_and_dup2_flush(void) {
     CHECK(file != NULL && memcmp(file->data, "old", 3) == 0);
 }
 
+static void test_dup_shares_offset(void) {
+    int pid = 108;
+    reset_backend();
+    int fd = open_test_file(pid, "shareddup",
+                            OA_VFS_O_CREAT | OA_VFS_O_TRUNC |
+                                OA_VFS_O_RDWR);
+    CHECK(fd >= OA_VFS_FD_FIRST);
+    CHECK(vfs_write(pid, fd, "abcdef", 6) == 6);
+    CHECK(vfs_close(pid, fd) == 0);
+    fd = open_test_file(pid, "shareddup", OA_VFS_O_RDWR);
+    CHECK(fd >= OA_VFS_FD_FIRST);
+    int dupfd = vfs_dup(pid, pid, fd);
+    CHECK(dupfd >= OA_VFS_FD_FIRST && dupfd != fd);
+    char c = 0;
+    CHECK(vfs_read(pid, fd, &c, 1) == 1 && c == 'a');
+    CHECK(vfs_read(pid, dupfd, &c, 1) == 1 && c == 'b');
+    CHECK(vfs_seek(pid, dupfd, 4, OA_VFS_SEEK_SET) == 4);
+    CHECK(vfs_read(pid, fd, &c, 1) == 1 && c == 'e');
+    CHECK(vfs_close(pid, dupfd) == 0);
+    CHECK(vfs_close(pid, fd) == 0);
+}
+
+static void test_clone_shares_ofd(void) {
+    int parent = 109;
+    int child = 110;
+    reset_backend();
+    int fd = open_test_file(parent, "sharedfork",
+                            OA_VFS_O_CREAT | OA_VFS_O_TRUNC |
+                                OA_VFS_O_RDWR);
+    CHECK(fd >= OA_VFS_FD_FIRST);
+    CHECK(vfs_write(parent, fd, "abcdef", 6) == 6);
+    CHECK(vfs_close(parent, fd) == 0);
+    fd = open_test_file(parent, "sharedfork", OA_VFS_O_RDWR);
+    CHECK(fd >= OA_VFS_FD_FIRST);
+    CHECK(vfs_clone_process(parent, child) == 0);
+    char c = 0;
+    CHECK(vfs_read(parent, fd, &c, 1) == 1 && c == 'a');
+    CHECK(vfs_read(child, fd, &c, 1) == 1 && c == 'b');
+    CHECK(vfs_seek(child, fd, 4, OA_VFS_SEEK_SET) == 4);
+    CHECK(vfs_read(parent, fd, &c, 1) == 1 && c == 'e');
+    CHECK(vfs_close(parent, fd) == 0);
+    CHECK(vfs_read(child, fd, &c, 1) == 1 && c == 'f');
+    CHECK(vfs_close(child, fd) == 0);
+
+    /* Buffered writes share the same OFD across fork. */
+    reset_backend();
+    int p2 = 111;
+    int c2 = 112;
+    int wfd = open_test_file(p2, "sharedwrite",
+                             OA_VFS_O_CREAT | OA_VFS_O_TRUNC |
+                                 OA_VFS_O_RDWR);
+    CHECK(wfd >= OA_VFS_FD_FIRST);
+    CHECK(vfs_clone_process(p2, c2) == 0);
+    CHECK(vfs_write(p2, wfd, "ab", 2) == 2);
+    CHECK(vfs_write(c2, wfd, "cd", 2) == 2);
+    CHECK(g_write_count == 0);
+    CHECK(vfs_close(c2, wfd) == 0);
+    CHECK(g_write_count == 1);
+    mock_file_t *file = file_named("sharedwrite");
+    CHECK(file != NULL && file->size == 4);
+    CHECK(file != NULL && memcmp(file->data, "abcd", 4) == 0);
+    CHECK(vfs_close(p2, wfd) == 0);
+    CHECK(g_write_count == 1);
+}
+
 static void test_process_cleanup_flush(void) {
     reset_backend();
     int pid = 107;
@@ -533,6 +598,8 @@ int main(void) {
     test_seek_overwrite();
     test_flush_before_read_and_stat();
     test_dup_and_dup2_flush();
+    test_dup_shares_offset();
+    test_clone_shares_ofd();
     test_process_cleanup_flush();
 
     if (failures) {

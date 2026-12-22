@@ -68,14 +68,19 @@ typedef struct {
     oa_vfs_snapshot_node_t data[OA_VFS_PERSIST_NODES];
 } oa_vfs_snapshot_t;
 
-typedef struct {
-    int used;
+typedef struct oa_vfs_ofd {
+    int refs;
     vfs_node_t node;
     int flags;
     int wbuf_slot; /* 1..OA_VFS_WRITEBUFS, 0 = none */
     long offset;
     unsigned long wbuf_off;
     unsigned long wbuf_len;
+} oa_vfs_ofd_t;
+
+typedef struct {
+    int used;
+    oa_vfs_ofd_t *ofd;
 } oa_vfs_fd_t;
 
 typedef struct oa_vfs_proc {
@@ -175,9 +180,6 @@ static oa_vfs_proc_t *vfs_proc(int pid, int create) {
     p->pid = pid;
     p->cwd[0] = '/';
     p->cwd[1] = 0;
-    for (int fd = 0; fd < OA_VFS_MAX_FDS; fd++) {
-        p->fds[fd].node.id = -1;
-    }
     p->next = g_procs[bucket];
     g_procs[bucket] = p;
     return p;
@@ -1102,7 +1104,7 @@ static int vfs_writebuf_acquire(void) {
     return 0;
 }
 
-static void vfs_writebuf_release(oa_vfs_fd_t *file) {
+static void vfs_writebuf_release(oa_vfs_ofd_t *file) {
     if (!file) {
         return;
     }
@@ -1119,7 +1121,7 @@ static void vfs_writebuf_release(oa_vfs_fd_t *file) {
     file->wbuf_len = 0;
 }
 
-static int vfs_fd_flush(oa_vfs_fd_t *file) {
+static int vfs_fd_flush(oa_vfs_ofd_t *file) {
     if (!file || file->wbuf_slot <= 0 || file->wbuf_len == 0) {
         return 0;
     }
@@ -1134,6 +1136,46 @@ static int vfs_fd_flush(oa_vfs_fd_t *file) {
     return 0;
 }
 
+static oa_vfs_ofd_t *vfs_ofd_open(const vfs_node_t *node, int flags,
+                                  long offset) {
+    if (!node) {
+        return 0;
+    }
+    oa_vfs_ofd_t *ofd = (oa_vfs_ofd_t *)vfs_alloc(sizeof(*ofd), 8);
+    if (!ofd) {
+        return 0;
+    }
+    memset(ofd, 0, sizeof(*ofd));
+    ofd->refs = 1;
+    ofd->node = *node;
+    ofd->flags = flags;
+    ofd->offset = offset;
+    return ofd;
+}
+
+static void vfs_ofd_retain(oa_vfs_ofd_t *ofd) {
+    if (ofd) {
+        ofd->refs++;
+    }
+}
+
+static int vfs_ofd_close(oa_vfs_ofd_t *ofd) {
+    if (!ofd) {
+        return 0;
+    }
+    int frc = vfs_fd_flush(ofd);
+    if (frc >= 0) {
+        frc = node_sync(&ofd->node);
+    }
+    if (ofd->refs > 1) {
+        ofd->refs--;
+        return frc < 0 ? frc : 0;
+    }
+    vfs_writebuf_release(ofd);
+    vfs_free(ofd);
+    return frc < 0 ? frc : 0;
+}
+
 static int vfs_flush_node(int fs, int id) {
     if (g_writebuf_active <= 0) {
         return 0;
@@ -1142,8 +1184,8 @@ static int vfs_flush_node(int fs, int id) {
     for (int b = 0; b < OA_VFS_PID_BUCKETS; b++) {
         for (oa_vfs_proc_t *p = g_procs[b]; p; p = p->next) {
             for (int fd = OA_VFS_FD_FIRST; fd < OA_VFS_MAX_FDS; fd++) {
-                oa_vfs_fd_t *file = &p->fds[fd];
-                if (!file->used || file->wbuf_len == 0 ||
+                oa_vfs_ofd_t *file = p->fds[fd].ofd;
+                if (!p->fds[fd].used || !file || file->wbuf_len == 0 ||
                     file->node.fs != fs || file->node.id != id) {
                     continue;
                 }
@@ -1583,14 +1625,13 @@ int vfs_open(int pid, const char *path, int flags) {
     }
     for (int fd = OA_VFS_FD_FIRST; fd < OA_VFS_MAX_FDS; fd++) {
         if (!VFS_FDS(pid)[fd].used) {
+            long offset = (flags & OA_VFS_O_APPEND) ? (long)st.size : 0;
+            oa_vfs_ofd_t *ofd = vfs_ofd_open(&node, flags, offset);
+            if (!ofd) {
+                return -28;
+            }
             VFS_FDS(pid)[fd].used = 1;
-            VFS_FDS(pid)[fd].node = node;
-            VFS_FDS(pid)[fd].flags = flags;
-            VFS_FDS(pid)[fd].wbuf_slot = 0;
-            VFS_FDS(pid)[fd].wbuf_off = 0;
-            VFS_FDS(pid)[fd].wbuf_len = 0;
-            VFS_FDS(pid)[fd].offset =
-                (flags & OA_VFS_O_APPEND) ? (long)st.size : 0;
+            VFS_FDS(pid)[fd].ofd = ofd;
             return fd;
         }
     }
@@ -1599,10 +1640,10 @@ int vfs_open(int pid, const char *path, int flags) {
 
 long vfs_read(int pid, int fd, void *buf, unsigned long len) {
     if (!valid_pid(pid) || fd < OA_VFS_FD_FIRST || fd >= OA_VFS_MAX_FDS ||
-        !VFS_FDS(pid)[fd].used) {
+        !VFS_FDS(pid)[fd].used || !VFS_FDS(pid)[fd].ofd) {
         return -9;
     }
-    oa_vfs_fd_t *file = &VFS_FDS(pid)[fd];
+    oa_vfs_ofd_t *file = VFS_FDS(pid)[fd].ofd;
     if (file->node.type == OA_VFS_TYPE_DIR) {
         return -21;
     }
@@ -1632,10 +1673,10 @@ long vfs_read(int pid, int fd, void *buf, unsigned long len) {
 static long vfs_write_impl(int pid, int fd, const void *buf,
                            unsigned long len) {
     if (!valid_pid(pid) || fd < OA_VFS_FD_FIRST || fd >= OA_VFS_MAX_FDS ||
-        !VFS_FDS(pid)[fd].used) {
+        !VFS_FDS(pid)[fd].used || !VFS_FDS(pid)[fd].ofd) {
         return -9;
     }
-    oa_vfs_fd_t *file = &VFS_FDS(pid)[fd];
+    oa_vfs_ofd_t *file = VFS_FDS(pid)[fd].ofd;
     if (file->node.type == OA_VFS_TYPE_DIR) {
         return -21;
     }
@@ -1729,9 +1770,10 @@ static long vfs_write_impl(int pid, int fd, const void *buf,
 long vfs_write(int pid, int fd, const void *buf, unsigned long len) {
     long n = vfs_write_impl(pid, fd, buf, len);
     if (n > 0 && valid_pid(pid) && fd >= OA_VFS_FD_FIRST &&
-        fd < OA_VFS_MAX_FDS && VFS_FDS(pid)[fd].used) {
-        vfs_cache_invalidate(VFS_FDS(pid)[fd].node.fs,
-                             VFS_FDS(pid)[fd].node.id);
+        fd < OA_VFS_MAX_FDS && VFS_FDS(pid)[fd].used &&
+        VFS_FDS(pid)[fd].ofd) {
+        oa_vfs_ofd_t *file = VFS_FDS(pid)[fd].ofd;
+        vfs_cache_invalidate(file->node.fs, file->node.id);
     }
     return n;
 }
@@ -1749,10 +1791,10 @@ void vfs_cache_invalidate(int fs, int node) {
 
 unsigned long vfs_cache_get(int pid, int fd, unsigned long offset) {
     if (!valid_pid(pid) || fd < OA_VFS_FD_FIRST || fd >= OA_VFS_MAX_FDS ||
-        !VFS_FDS(pid)[fd].used) {
+        !VFS_FDS(pid)[fd].used || !VFS_FDS(pid)[fd].ofd) {
         return 0;
     }
-    oa_vfs_fd_t *file = &VFS_FDS(pid)[fd];
+    oa_vfs_ofd_t *file = VFS_FDS(pid)[fd].ofd;
     if (vfs_flush_node(file->node.fs, file->node.id) < 0) {
         return 0;
     }
@@ -1823,10 +1865,10 @@ unsigned long vfs_cache_get(int pid, int fd, unsigned long offset) {
 
 long vfs_seek(int pid, int fd, long offset, int whence) {
     if (!valid_pid(pid) || fd < OA_VFS_FD_FIRST || fd >= OA_VFS_MAX_FDS ||
-        !VFS_FDS(pid)[fd].used) {
+        !VFS_FDS(pid)[fd].used || !VFS_FDS(pid)[fd].ofd) {
         return -9;
     }
-    oa_vfs_fd_t *file = &VFS_FDS(pid)[fd];
+    oa_vfs_ofd_t *file = VFS_FDS(pid)[fd].ofd;
     int frc = vfs_flush_node(file->node.fs, file->node.id);
     if (frc < 0) {
         return frc;
@@ -1877,40 +1919,28 @@ int vfs_close(int pid, int fd) {
         !VFS_FDS(pid)[fd].used) {
         return -9;
     }
-    int frc = vfs_fd_flush(&VFS_FDS(pid)[fd]);
-    if (frc >= 0) {
-        frc = node_sync(&VFS_FDS(pid)[fd].node);
-    }
-    vfs_writebuf_release(&VFS_FDS(pid)[fd]);
+    int frc = vfs_ofd_close(VFS_FDS(pid)[fd].ofd);
     VFS_FDS(pid)[fd].used = 0;
-    memset(&VFS_FDS(pid)[fd].node, 0, sizeof(VFS_FDS(pid)[fd].node));
-    VFS_FDS(pid)[fd].node.id = -1;
-    VFS_FDS(pid)[fd].flags = 0;
-    VFS_FDS(pid)[fd].offset = 0;
+    VFS_FDS(pid)[fd].ofd = 0;
     return frc < 0 ? frc : 0;
 }
 
 int vfs_dup(int src_pid, int dst_pid, int fd) {
     if (!valid_pid(src_pid) || !valid_pid(dst_pid) ||
         fd < OA_VFS_FD_FIRST || fd >= OA_VFS_MAX_FDS ||
-        !VFS_FDS(src_pid)[fd].used) {
+        !VFS_FDS(src_pid)[fd].used || !VFS_FDS(src_pid)[fd].ofd) {
         return -9;
     }
-    int frc = vfs_fd_flush(&VFS_FDS(src_pid)[fd]);
+    oa_vfs_ofd_t *ofd = VFS_FDS(src_pid)[fd].ofd;
+    int frc = vfs_fd_flush(ofd);
     if (frc < 0) {
         return frc;
     }
     for (int dst = OA_VFS_FD_FIRST; dst < OA_VFS_MAX_FDS; dst++) {
         if (!VFS_FDS(dst_pid)[dst].used) {
-            oa_vfs_fd_t *out = &VFS_FDS(dst_pid)[dst];
-            oa_vfs_fd_t *in = &VFS_FDS(src_pid)[fd];
-            out->used = 1;
-            out->node = in->node;
-            out->flags = in->flags;
-            out->wbuf_slot = 0;
-            out->wbuf_off = 0;
-            out->wbuf_len = 0;
-            out->offset = in->offset;
+            VFS_FDS(dst_pid)[dst].used = 1;
+            VFS_FDS(dst_pid)[dst].ofd = ofd;
+            vfs_ofd_retain(ofd);
             return dst;
         }
     }
@@ -1920,34 +1950,29 @@ int vfs_dup(int src_pid, int dst_pid, int fd) {
 int vfs_dup2(int pid, int src, int dst) {
     if (!valid_pid(pid) || src < OA_VFS_FD_FIRST || src >= OA_VFS_MAX_FDS ||
         dst < OA_VFS_FD_FIRST || dst >= OA_VFS_MAX_FDS ||
-        !VFS_FDS(pid)[src].used) {
+        !VFS_FDS(pid)[src].used || !VFS_FDS(pid)[src].ofd) {
         return -9;
     }
     if (src == dst) {
         return dst;
     }
     if (VFS_FDS(pid)[dst].used) {
-        vfs_close(pid, dst);
+        (void)vfs_close(pid, dst);
     }
-    int frc = vfs_fd_flush(&VFS_FDS(pid)[src]);
+    oa_vfs_ofd_t *ofd = VFS_FDS(pid)[src].ofd;
+    int frc = vfs_fd_flush(ofd);
     if (frc < 0) {
         return frc;
     }
-    oa_vfs_fd_t *out = &VFS_FDS(pid)[dst];
-    oa_vfs_fd_t *in = &VFS_FDS(pid)[src];
-    out->used = 1;
-    out->node = in->node;
-    out->flags = in->flags;
-    out->wbuf_slot = 0;
-    out->wbuf_off = 0;
-    out->wbuf_len = 0;
-    out->offset = in->offset;
+    VFS_FDS(pid)[dst].used = 1;
+    VFS_FDS(pid)[dst].ofd = ofd;
+    vfs_ofd_retain(ofd);
     return dst;
 }
 
 int vfs_fd_valid(int pid, int fd) {
     return valid_pid(pid) && fd >= OA_VFS_FD_FIRST && fd < OA_VFS_MAX_FDS &&
-           VFS_FDS(pid)[fd].used;
+           VFS_FDS(pid)[fd].used && VFS_FDS(pid)[fd].ofd;
 }
 
 int vfs_copy_cwd(int src_pid, int dst_pid) {
@@ -1973,21 +1998,17 @@ int vfs_clone_process(int src_pid, int dst_pid) {
     }
     for (int fd = OA_VFS_FD_FIRST; fd < OA_VFS_MAX_FDS; fd++) {
         oa_vfs_fd_t *in = &src->fds[fd];
-        if (!in->used) {
+        if (!in->used || !in->ofd) {
             continue;
         }
-        int frc = vfs_fd_flush(in);
+        int frc = vfs_fd_flush(in->ofd);
         if (frc < 0) {
             return frc;
         }
         oa_vfs_fd_t *out = &VFS_FDS(dst_pid)[fd];
         out->used = 1;
-        out->node = in->node;
-        out->flags = in->flags;
-        out->wbuf_slot = 0;
-        out->wbuf_off = 0;
-        out->wbuf_len = 0;
-        out->offset = in->offset;
+        out->ofd = in->ofd;
+        vfs_ofd_retain(in->ofd);
     }
     for (int i = 0; i < OA_VFS_PATH_MAX; i++) {
         VFS_CWD(dst_pid)[i] = src->cwd[i];
@@ -1999,33 +2020,31 @@ int vfs_process_cleanup(int pid) {
     if (!valid_pid(pid)) {
         return -22;
     }
-    for (int fd = OA_VFS_FD_FIRST; fd < OA_VFS_MAX_FDS; fd++) {
-        if (VFS_FDS(pid)[fd].used) {
-            if (vfs_fd_flush(&VFS_FDS(pid)[fd]) >= 0) {
-                (void)node_sync(&VFS_FDS(pid)[fd].node);
-            }
-            vfs_writebuf_release(&VFS_FDS(pid)[fd]);
-        }
-        VFS_FDS(pid)[fd].used = 0;
-        memset(&VFS_FDS(pid)[fd].node, 0, sizeof(VFS_FDS(pid)[fd].node));
-        VFS_FDS(pid)[fd].node.id = -1;
-        VFS_FDS(pid)[fd].flags = 0;
-        VFS_FDS(pid)[fd].offset = 0;
+    oa_vfs_proc_t *p = vfs_proc(pid, 0);
+    if (!p) {
+        return -22;
     }
-    VFS_CWD(pid)[0] = '/';
-    VFS_CWD(pid)[1] = 0;
+    for (int fd = OA_VFS_FD_FIRST; fd < OA_VFS_MAX_FDS; fd++) {
+        if (p->fds[fd].used) {
+            (void)vfs_ofd_close(p->fds[fd].ofd);
+        }
+        p->fds[fd].used = 0;
+        p->fds[fd].ofd = 0;
+    }
+    p->cwd[0] = '/';
+    p->cwd[1] = 0;
     return 0;
 }
 
 long vfs_readdir(int pid, int fd, oa_vfs_dirent_t *out) {
     if (!valid_pid(pid) || fd < OA_VFS_FD_FIRST || fd >= OA_VFS_MAX_FDS ||
-        !VFS_FDS(pid)[fd].used) {
+        !VFS_FDS(pid)[fd].used || !VFS_FDS(pid)[fd].ofd) {
         return -9;
     }
     if (!out) {
         return -22;
     }
-    oa_vfs_fd_t *file = &VFS_FDS(pid)[fd];
+    oa_vfs_ofd_t *file = VFS_FDS(pid)[fd].ofd;
     if (file->offset < 0) {
         return -22;
     }
@@ -2166,10 +2185,10 @@ int vfs_stat(int pid, const char *path, oa_vfs_stat_t *out) {
 
 int vfs_fstat(int pid, int fd, oa_vfs_stat_t *out) {
     if (!valid_pid(pid) || fd < OA_VFS_FD_FIRST || fd >= OA_VFS_MAX_FDS ||
-        !VFS_FDS(pid)[fd].used || !out) {
+        !VFS_FDS(pid)[fd].used || !VFS_FDS(pid)[fd].ofd || !out) {
         return -9;
     }
-    oa_vfs_fd_t *file = &VFS_FDS(pid)[fd];
+    oa_vfs_ofd_t *file = VFS_FDS(pid)[fd].ofd;
     int frc = vfs_flush_node(file->node.fs, file->node.id);
     if (frc < 0) {
         return frc;
@@ -2179,10 +2198,10 @@ int vfs_fstat(int pid, int fd, oa_vfs_stat_t *out) {
 
 int vfs_fsync(int pid, int fd) {
     if (!valid_pid(pid) || fd < OA_VFS_FD_FIRST || fd >= OA_VFS_MAX_FDS ||
-        !VFS_FDS(pid)[fd].used) {
+        !VFS_FDS(pid)[fd].used || !VFS_FDS(pid)[fd].ofd) {
         return -9;
     }
-    oa_vfs_fd_t *file = &VFS_FDS(pid)[fd];
+    oa_vfs_ofd_t *file = VFS_FDS(pid)[fd].ofd;
     int frc = vfs_fd_flush(file);
     if (frc < 0) {
         return frc;
@@ -2192,10 +2211,10 @@ int vfs_fsync(int pid, int fd) {
 
 int vfs_ftruncate(int pid, int fd, unsigned long size) {
     if (!valid_pid(pid) || fd < OA_VFS_FD_FIRST || fd >= OA_VFS_MAX_FDS ||
-        !VFS_FDS(pid)[fd].used) {
+        !VFS_FDS(pid)[fd].used || !VFS_FDS(pid)[fd].ofd) {
         return -9;
     }
-    oa_vfs_fd_t *file = &VFS_FDS(pid)[fd];
+    oa_vfs_ofd_t *file = VFS_FDS(pid)[fd].ofd;
     if (file->node.type == OA_VFS_TYPE_DIR) {
         return -21;
     }
@@ -2563,10 +2582,10 @@ int vfs_chmod(int pid, const char *path, unsigned int mode) {
 
 int vfs_fchmod(int pid, int fd, unsigned int mode) {
     if (!valid_pid(pid) || fd < OA_VFS_FD_FIRST || fd >= OA_VFS_MAX_FDS ||
-        !VFS_FDS(pid)[fd].used) {
+        !VFS_FDS(pid)[fd].used || !VFS_FDS(pid)[fd].ofd) {
         return -9;
     }
-    oa_vfs_fd_t *file = &VFS_FDS(pid)[fd];
+    oa_vfs_ofd_t *file = VFS_FDS(pid)[fd].ofd;
     int frc = vfs_flush_node(file->node.fs, file->node.id);
     if (frc < 0) {
         return frc;
@@ -2614,10 +2633,10 @@ int vfs_lchown(int pid, const char *path, int uid, int gid) {
 
 int vfs_fchown(int pid, int fd, int uid, int gid) {
     if (!valid_pid(pid) || fd < OA_VFS_FD_FIRST || fd >= OA_VFS_MAX_FDS ||
-        !VFS_FDS(pid)[fd].used) {
+        !VFS_FDS(pid)[fd].used || !VFS_FDS(pid)[fd].ofd) {
         return -9;
     }
-    oa_vfs_fd_t *file = &VFS_FDS(pid)[fd];
+    oa_vfs_ofd_t *file = VFS_FDS(pid)[fd].ofd;
     int frc = vfs_flush_node(file->node.fs, file->node.id);
     if (frc < 0) {
         return frc;

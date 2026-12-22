@@ -152,6 +152,13 @@ static int test_fd_io(void) {
         ok = 0;
     }
     if (d2 >= 0) {
+        char shared = 0;
+        if (read(fd, &shared, 1) != 0 ||
+            lseek(fd, 0, SEEK_CUR) != 8) {
+            ok = 0;
+        }
+    }
+    if (d2 >= 0) {
         (void)close(d2);
     }
     if (d1 >= 0) {
@@ -985,6 +992,41 @@ static int test_fork_wait(void) {
         WTERMSIG(status) != SIGKILL) {
         ok = 0;
     }
+
+    int ofd = open("/fork-ofd.txt", O_CREAT | O_TRUNC | O_RDWR, 0644);
+    if (ofd < 0) {
+        return 0;
+    }
+    if (write(ofd, "abcdef", 6) != 6 || lseek(ofd, 0, SEEK_SET) != 0) {
+        close(ofd);
+        unlink("/fork-ofd.txt");
+        return 0;
+    }
+    pid = fork();
+    if (pid < 0) {
+        close(ofd);
+        unlink("/fork-ofd.txt");
+        return 0;
+    }
+    if (pid == 0) {
+        char c = 0;
+        int shared_ok = read(ofd, &c, 1) == 1 && c == 'a';
+        close(ofd);
+        _exit(shared_ok ? 7 : 9);
+    }
+    status = 0;
+    waited = waitpid(pid, &status, 0);
+    if (waited != pid || !WIFEXITED(status) ||
+        WEXITSTATUS(status) != 7) {
+        ok = 0;
+    }
+    char shared_c = 0;
+    if (read(ofd, &shared_c, 1) != 1 || shared_c != 'b') {
+        ok = 0;
+    }
+    close(ofd);
+    unlink("/fork-ofd.txt");
+
     if (!test_cross_signals()) {
         ok = 0;
     }
