@@ -76,6 +76,8 @@ int process_signal_send(oa_pid_t pid, int sig, int sender);
 int process_signal_take(oa_pid_t pid, unsigned long mask,
                         int *sig, int *sender);
 int process_signal_clear(oa_pid_t pid);
+int process_mark_exec(oa_pid_t pid);
+int process_take_exec(oa_pid_t pid);
 int process_running_cpu(oa_pid_t pid);
 int process_set_affinity(oa_pid_t pid, int cpu);
 int process_is_blocked(oa_pid_t pid);

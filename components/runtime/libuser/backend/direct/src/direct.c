@@ -229,6 +229,21 @@ long oa_kill_remote(long pid, long sig) {
     return OA_DIRECT_ENOSYS;
 }
 
+long oa_exec_restore_pending(void) {
+    return 0;
+}
+
+unsigned long oa_exec_fd_cursor(int fd) {
+    (void)fd;
+    return 0;
+}
+
+void oa_exec_fd_restore(int fd, const char *path, unsigned long cursor) {
+    (void)fd;
+    (void)path;
+    (void)cursor;
+}
+
 long oa_sig_remote_take(unsigned long mask, int *sender) {
     (void)mask;
     (void)sender;

@@ -33,6 +33,7 @@ typedef struct oa_process {
     int cpu;
     int last_cpu;
     int kill_pending;
+    int exec_restore_pending;
     unsigned long signal_pending;
     int signal_sender[OA_PROCESS_NSIG];
     unsigned long long cpu_ticks;
@@ -551,6 +552,7 @@ int process_exit(oa_pid_t pid, int code) {
     p->state = 3;
     p->exit_code = code;
     p->signal_pending = 0;
+    p->exec_restore_pending = 0;
     if (wake_parent(pid, code)) {
         reap_process(p);
     }
@@ -687,6 +689,25 @@ int process_signal_clear(oa_pid_t pid) {
         p->signal_sender[i] = 0;
     }
     return 0;
+}
+
+int process_mark_exec(oa_pid_t pid) {
+    oa_process_t *p = find_process(pid);
+    if (!p) {
+        return -22;
+    }
+    p->exec_restore_pending = 1;
+    return 0;
+}
+
+int process_take_exec(oa_pid_t pid) {
+    oa_process_t *p = find_process(pid);
+    if (!p) {
+        return 0;
+    }
+    int pending = p->exec_restore_pending;
+    p->exec_restore_pending = 0;
+    return pending;
 }
 
 int process_running_cpu(oa_pid_t pid) {

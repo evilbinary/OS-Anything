@@ -54,14 +54,16 @@ static void seed_init_elf(void) {
 }
 
 int main(void) {
-    static const char *const services[] = {
-        "service", "console", "clock", "vfs"
-    };
-    for (unsigned long i = 0; i < sizeof(services) / sizeof(services[0]); i++) {
-        (void)mk_spawn(services[i]);
+    if (mk_spawn("service") <= 0 || mk_spawn("console") <= 0 ||
+        wait_service("console") < 0) {
+        mk_console_puts("[musl-posix-init] service wait failed\n");
+        mk_exit(1);
     }
-    if (wait_service("console") < 0 || wait_service("clock") < 0 ||
-        wait_service("vfs") < 0) {
+    if (mk_spawn("clock") <= 0 || wait_service("clock") < 0) {
+        mk_console_puts("[musl-posix-init] service wait failed\n");
+        mk_exit(1);
+    }
+    if (mk_spawn("vfs") <= 0 || wait_service("vfs") < 0) {
         mk_console_puts("[musl-posix-init] service wait failed\n");
         mk_exit(1);
     }

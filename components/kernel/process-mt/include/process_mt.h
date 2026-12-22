@@ -88,6 +88,8 @@ int process_mt_signal_send(process_mt_pid_t pid, int sig, int sender);
 int process_mt_signal_take(process_mt_pid_t pid, unsigned long mask,
                            int *sig, int *sender);
 int process_mt_signal_clear(process_mt_pid_t pid);
+int process_mt_mark_exec(process_mt_pid_t pid);
+int process_mt_take_exec(process_mt_pid_t pid);
 int process_mt_running_cpu(process_mt_pid_t pid);
 int process_mt_set_affinity(process_mt_pid_t pid, int cpu);
 int process_mt_is_blocked(process_mt_pid_t pid);

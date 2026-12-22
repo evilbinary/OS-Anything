@@ -21,6 +21,7 @@
 #include "libuser.h"
 #include "libc.h"
 #include "pthread_impl.h"
+#include "musl_internal.h"
 
 __attribute__((visibility("hidden"))) void __restore(void) {
 }
@@ -175,6 +176,9 @@ void __oa_musl_init(long argc, char **argv, char **envp) {
     (void)__init_tp(&g_oa_main_tls.pt);
     g_oa_main_tls.pt.tsd = (void **)__pthread_tsd_main;
     (void)oa_set_tls((unsigned long)TP_ADJ(&g_oa_main_tls.pt));
+    if (oa_exec_restore_pending() > 0) {
+        musl_exec_restore();
+    }
 }
 
 unsigned long __oa_musl_tcb_size(void) {

@@ -129,6 +129,23 @@ long oa_kill_remote(long pid, long sig) {
     return oa_syscall3(OA_SYS_KILL, pid, sig, 0);
 }
 
+long oa_exec_restore_pending(void) {
+    return oa_syscall(OA_SYS_EXEC_TAKE, 0);
+}
+
+unsigned long oa_exec_fd_cursor(int fd) {
+    (void)fd;
+    return 0;
+}
+
+void oa_exec_fd_restore(int fd, const char *path, unsigned long cursor) {
+    (void)path;
+    (void)cursor;
+    if (fd >= 0) {
+        oa_fd_bind_native(fd);
+    }
+}
+
 long oa_sig_remote_take(unsigned long mask, int *sender) {
     long packed = oa_syscall(OA_SYS_SIGNAL_TAKE, (long)mask);
     if (packed <= 0) {

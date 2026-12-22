@@ -1033,6 +1033,60 @@ static int test_fork_wait(void) {
     return ok;
 }
 
+static int test_exec_fd_inherit(void) {
+    unlink("/exec-keep.txt");
+    unlink("/exec-close.txt");
+    int keep = open("/exec-keep.txt", O_CREAT | O_TRUNC | O_RDWR, 0644);
+    if (keep < 0) {
+        return 0;
+    }
+    if (write(keep, "keepfd", 6) != 6 || lseek(keep, 0, SEEK_SET) != 0) {
+        close(keep);
+        unlink("/exec-keep.txt");
+        return 0;
+    }
+    int clo = open("/exec-close.txt",
+                   O_CREAT | O_TRUNC | O_RDWR | O_CLOEXEC, 0644);
+    if (clo < 0) {
+        close(keep);
+        unlink("/exec-keep.txt");
+        return 0;
+    }
+    char keep_s[16];
+    char clo_s[16];
+    snprintf(keep_s, sizeof(keep_s), "%d", keep);
+    snprintf(clo_s, sizeof(clo_s), "%d", clo);
+    pid_t pid = fork();
+    if (pid < 0) {
+        close(keep);
+        close(clo);
+        unlink("/exec-keep.txt");
+        unlink("/exec-close.txt");
+        return 0;
+    }
+    if (pid == 0) {
+        if (chdir("/tmp") != 0) {
+            _exit(99);
+        }
+        char *argv[] = {"/tmp/init.elf", "--exec-fd-child", keep_s, clo_s,
+                        NULL};
+        char *envp[] = {"OA_EXEC_TEST=42", NULL};
+        execve("/tmp/init.elf", argv, envp);
+        _exit(99);
+    }
+    int status = 0;
+    pid_t waited = waitpid(pid, &status, 0);
+    int ok = waited == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    if (lseek(keep, 0, SEEK_CUR) != 6) {
+        ok = 0;
+    }
+    close(keep);
+    close(clo);
+    unlink("/exec-keep.txt");
+    unlink("/exec-close.txt");
+    return ok;
+}
+
 static int test_execve(void) {
     fflush(NULL);
     pid_t pid = fork();
@@ -1052,7 +1106,11 @@ static int test_execve(void) {
     if (waited == pid && WIFEXITED(status) && WEXITSTATUS(status) == 98) {
         return -1;
     }
-    return waited == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    if (!(waited == pid && WIFEXITED(status) &&
+          WEXITSTATUS(status) == 0)) {
+        return 0;
+    }
+    return test_exec_fd_inherit();
 }
 
 static int test_float_stdio(void) {
@@ -1428,6 +1486,34 @@ static int test_time(void) {
 }
 
 int main(int argc, char **argv, char **envp) {
+    if (argc >= 4 && argv && argv[1] &&
+        strcmp(argv[1], "--exec-fd-child") == 0) {
+        int keep = atoi(argv[2]);
+        int clo = atoi(argv[3]);
+        char buf[16];
+        memset(buf, 0, sizeof(buf));
+        int ok = read(keep, buf, 6) == 6 && memcmp(buf, "keepfd", 6) == 0;
+        if (lseek(keep, 0, SEEK_CUR) != 6) {
+            ok = 0;
+        }
+        struct stat st;
+        memset(&st, 0, sizeof(st));
+        if (fstat(keep, &st) != 0 || st.st_size != 6) {
+            ok = 0;
+        }
+        errno = 0;
+        char c = 0;
+        if (read(clo, &c, 1) != -1 || errno != EBADF) {
+            ok = 0;
+        }
+        char cwd[32];
+        memset(cwd, 0, sizeof(cwd));
+        if (getcwd(cwd, sizeof(cwd)) == NULL ||
+            strcmp(cwd, "/tmp") != 0) {
+            ok = 0;
+        }
+        return ok ? 0 : 1;
+    }
     if (argc > 1 && argv && argv[1] &&
         strcmp(argv[1], "--exec-child") == 0) {
         int ok = argc == 2 && argv[2] == NULL;

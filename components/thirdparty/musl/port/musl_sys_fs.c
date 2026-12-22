@@ -162,6 +162,236 @@ static int musl_fd_is_cloexec(int fd) {
     return 0;
 }
 
+#define OA_MUSL_EXEC_MAX_FD 16
+#define OA_MUSL_EXEC_STATE_MAX 128
+
+static void musl_exec_path(char *out, unsigned long cap) {
+    static const char prefix[] = "/tmp/.oaexec-";
+    unsigned long pos = 0;
+    while (prefix[pos] && pos + 1 < cap) {
+        out[pos] = prefix[pos];
+        pos++;
+    }
+    long pid = oa_getpid();
+    if (pid < 0) {
+        pid = 0;
+    }
+    char digits[16];
+    int n = 0;
+    if (pid == 0) {
+        digits[n++] = '0';
+    }
+    while (pid > 0 && n < (int)sizeof(digits)) {
+        digits[n++] = (char)('0' + (pid % 10));
+        pid /= 10;
+    }
+    while (n > 0 && pos + 1 < cap) {
+        out[pos++] = digits[--n];
+    }
+    out[pos] = 0;
+}
+
+static void musl_exec_put32(unsigned char *p, unsigned int v) {
+    p[0] = (unsigned char)(v & 0xffU);
+    p[1] = (unsigned char)((v >> 8) & 0xffU);
+    p[2] = (unsigned char)((v >> 16) & 0xffU);
+    p[3] = (unsigned char)((v >> 24) & 0xffU);
+}
+
+static unsigned int musl_exec_get32(const unsigned char *p) {
+    return (unsigned int)p[0] | ((unsigned int)p[1] << 8) |
+           ((unsigned int)p[2] << 16) | ((unsigned int)p[3] << 24);
+}
+
+static void musl_exec_put64(unsigned char *p, uint64_t v) {
+    musl_exec_put32(p, (unsigned int)(v & 0xffffffffULL));
+    musl_exec_put32(p + 4, (unsigned int)(v >> 32));
+}
+
+static uint64_t musl_exec_get64(const unsigned char *p) {
+    uint64_t lo = musl_exec_get32(p);
+    uint64_t hi = musl_exec_get32(p + 4);
+    return lo | (hi << 32);
+}
+
+static int musl_exec_write_all(int fd, const void *buf, unsigned long len) {
+    const unsigned char *p = (const unsigned char *)buf;
+    while (len > 0) {
+        long n = oa_write(fd, p, len);
+        if (n <= 0) {
+            return -1;
+        }
+        p += n;
+        len -= (unsigned long)n;
+    }
+    return 0;
+}
+
+static int musl_exec_read_all(int fd, void *buf, unsigned long len) {
+    unsigned char *p = (unsigned char *)buf;
+    while (len > 0) {
+        long n = oa_read(fd, p, len);
+        if (n <= 0) {
+            return -1;
+        }
+        p += n;
+        len -= (unsigned long)n;
+    }
+    return 0;
+}
+
+void musl_exec_prepare(void) {
+    musl_fd_meta_init();
+    char path[64];
+    musl_exec_path(path, sizeof(path));
+    int fd = (int)oa_open(path, O_CREAT | O_TRUNC | O_WRONLY, 0600);
+    if (fd < 0) {
+        return;
+    }
+    char cwd[OA_MUSL_EXEC_STATE_MAX];
+    cwd[0] = 0;
+    long crc = oa_getcwd(cwd, sizeof(cwd));
+    if (crc < 0 || cwd[0] != '/') {
+        cwd[0] = '/';
+        cwd[1] = 0;
+    }
+    cwd[OA_MUSL_EXEC_STATE_MAX - 1] = 0;
+    unsigned long cwd_len = 0;
+    while (cwd[cwd_len]) {
+        cwd_len++;
+    }
+    unsigned int count = 0;
+    for (int f = 3; f < OA_MUSL_EXEC_MAX_FD && f < OA_MUSL_MAX_FD; f++) {
+        if (g_musl_fd_meta[f].used && musl_fd_valid(f)) {
+            count++;
+        }
+    }
+    int ok = 1;
+    unsigned char hdr[8];
+    hdr[0] = 'O';
+    hdr[1] = 'A';
+    hdr[2] = 'X';
+    hdr[3] = '1';
+    musl_exec_put32(hdr + 4, (unsigned int)cwd_len);
+    unsigned char cnt[4];
+    musl_exec_put32(cnt, count);
+    if (musl_exec_write_all(fd, hdr, sizeof(hdr)) != 0 ||
+        musl_exec_write_all(fd, cwd, cwd_len) != 0 ||
+        musl_exec_write_all(fd, cnt, sizeof(cnt)) != 0) {
+        ok = 0;
+    }
+    for (int f = 3; ok && f < OA_MUSL_EXEC_MAX_FD && f < OA_MUSL_MAX_FD;
+         f++) {
+        if (!g_musl_fd_meta[f].used || !musl_fd_valid(f)) {
+            continue;
+        }
+        unsigned long plen = 0;
+        while (g_musl_fd_meta[f].path[plen] &&
+               plen < OA_MUSL_EXEC_STATE_MAX) {
+            plen++;
+        }
+        unsigned char rec[24];
+        musl_exec_put32(rec, (unsigned int)f);
+        musl_exec_put32(rec + 4, (unsigned int)g_musl_fd_meta[f].flags);
+        musl_exec_put32(rec + 8, g_musl_fd_meta[f].cloexec ? 1U : 0U);
+        musl_exec_put64(rec + 12, (uint64_t)oa_exec_fd_cursor(f));
+        musl_exec_put32(rec + 20, (unsigned int)plen);
+        if (musl_exec_write_all(fd, rec, sizeof(rec)) != 0 ||
+            (plen && musl_exec_write_all(fd, g_musl_fd_meta[f].path,
+                                         plen) != 0)) {
+            ok = 0;
+        }
+    }
+    (void)oa_close(fd);
+    if (!ok) {
+        (void)oa_unlink(path);
+    }
+}
+
+void musl_exec_abort(void) {
+    char path[64];
+    musl_exec_path(path, sizeof(path));
+    (void)oa_unlink(path);
+}
+
+void musl_exec_restore(void) {
+    musl_fd_meta_init();
+    char path[64];
+    musl_exec_path(path, sizeof(path));
+    int fd = (int)oa_open(path, O_RDONLY, 0);
+    if (fd < 0) {
+        return;
+    }
+    unsigned char hdr[8];
+    if (musl_exec_read_all(fd, hdr, sizeof(hdr)) != 0 || hdr[0] != 'O' ||
+        hdr[1] != 'A' || hdr[2] != 'X' || hdr[3] != '1') {
+        (void)oa_close(fd);
+        (void)oa_unlink(path);
+        return;
+    }
+    unsigned int cwd_len = musl_exec_get32(hdr + 4);
+    if (cwd_len > OA_MUSL_EXEC_STATE_MAX) {
+        (void)oa_close(fd);
+        (void)oa_unlink(path);
+        return;
+    }
+    char cwd[OA_MUSL_EXEC_STATE_MAX + 1];
+    if (cwd_len && musl_exec_read_all(fd, cwd, cwd_len) != 0) {
+        (void)oa_close(fd);
+        (void)oa_unlink(path);
+        return;
+    }
+    cwd[cwd_len] = 0;
+    unsigned char cnt[4];
+    if (musl_exec_read_all(fd, cnt, sizeof(cnt)) != 0) {
+        (void)oa_close(fd);
+        (void)oa_unlink(path);
+        return;
+    }
+    unsigned int count = musl_exec_get32(cnt);
+    if (count > (unsigned int)OA_MUSL_MAX_FD) {
+        (void)oa_close(fd);
+        (void)oa_unlink(path);
+        return;
+    }
+    int ok = 1;
+    for (unsigned int i = 0; i < count && ok; i++) {
+        unsigned char rec[24];
+        if (musl_exec_read_all(fd, rec, sizeof(rec)) != 0) {
+            ok = 0;
+            break;
+        }
+        unsigned int f = musl_exec_get32(rec);
+        unsigned int flags = musl_exec_get32(rec + 4);
+        unsigned int cloexec = musl_exec_get32(rec + 8);
+        uint64_t cursor = musl_exec_get64(rec + 12);
+        unsigned int plen = musl_exec_get32(rec + 20);
+        if (f < 3 || f >= OA_MUSL_EXEC_MAX_FD ||
+            plen > OA_MUSL_EXEC_STATE_MAX) {
+            ok = 0;
+            break;
+        }
+        char pbuf[OA_MUSL_EXEC_STATE_MAX + 1];
+        if (plen && musl_exec_read_all(fd, pbuf, plen) != 0) {
+            ok = 0;
+            break;
+        }
+        pbuf[plen] = 0;
+        if (cloexec) {
+            (void)oa_close((int)f);
+            musl_fd_meta_clear((int)f);
+        } else {
+            oa_exec_fd_restore((int)f, pbuf, (unsigned long)cursor);
+            musl_fd_meta_set((int)f, (int)flags, 0, pbuf);
+        }
+    }
+    (void)oa_close(fd);
+    (void)oa_unlink(path);
+    if (ok && cwd[0] == '/') {
+        (void)oa_chdir(cwd);
+    }
+}
+
 static int musl_path_join(const char *base, const char *path,
                           char *out, unsigned long cap) {
     if (!base || !path || !out || cap < 2) {

@@ -68,6 +68,7 @@
 #define OA_SYS_GETPPID 80
 #define OA_SYS_FSYNC 81
 #define OA_SYS_SIGNAL_TAKE 82
+#define OA_SYS_EXEC_TAKE 83
 
 #define OA_MAP_SHARED 1
 
@@ -252,6 +253,9 @@ long oa_kill_remote(long pid, long sig);
 long oa_sig_remote_take(unsigned long mask, int *sender);
 int oa_sig_remote_check(void);
 void oa_sig_reset_pending(void);
+long oa_exec_restore_pending(void);
+unsigned long oa_exec_fd_cursor(int fd);
+void oa_exec_fd_restore(int fd, const char *path, unsigned long cursor);
 long oa_mprotect(void *addr, unsigned long len, int prot);
 long oa_msync(void *addr, unsigned long len);
 long oa_fstat(int fd, oa_stat_t *st);

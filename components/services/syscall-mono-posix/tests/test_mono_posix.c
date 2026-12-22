@@ -328,6 +328,20 @@ int process_mt_info(process_mt_pid_t pid, process_mt_info_t *info) {
 
 static unsigned long g_test_signal_pending;
 static int g_test_signal_sender[OA_PROCESS_MT_NSIG];
+static int g_test_exec_pending;
+
+int process_mt_mark_exec(process_mt_pid_t pid) {
+    (void)pid;
+    g_test_exec_pending = 1;
+    return 0;
+}
+
+int process_mt_take_exec(process_mt_pid_t pid) {
+    (void)pid;
+    int pending = g_test_exec_pending;
+    g_test_exec_pending = 0;
+    return pending;
+}
 
 int process_mt_signal_send(process_mt_pid_t pid, int sig, int sender) {
     (void)pid;
@@ -577,6 +591,7 @@ int main(void) {
     CHECK(wait_code == 0);
     CHECK(dispatch(OA_MONO_SYS_KILL, 0, 0, 0, 0, 0, 0) == -22);
     CHECK(g_handlers[OA_MONO_SYS_SIGNAL_TAKE] != 0);
+    CHECK(g_handlers[OA_MONO_SYS_EXEC_TAKE] != 0);
     CHECK(dispatch(OA_MONO_SYS_KILL, 2, 10, 0, 0, 0, 0) == 0);
     long packed_sig = dispatch(OA_MONO_SYS_SIGNAL_TAKE,
                                (long)0xffffffffUL, 0, 0, 0, 0, 0);

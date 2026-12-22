@@ -281,6 +281,10 @@ long mk_sigtake(unsigned long mask) {
     return mk_syscall6(MK_SYS_SIGTAKE, (long)mask, 0, 0, 0, 0, 0);
 }
 
+long mk_exec_take(void) {
+    return mk_syscall6(MK_SYS_EXEC_TAKE, 0, 0, 0, 0, 0, 0);
+}
+
 long mk_getcpu(void) {
     return mk_syscall6(MK_SYS_GETCPU, 0, 0, 0, 0, 0, 0);
 }

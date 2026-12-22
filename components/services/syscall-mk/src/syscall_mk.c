@@ -1480,6 +1480,7 @@ static long sys_exec_replace(long elf, long size, long argv_ptr,
     }
     brk_reset_pid(pid);
     (void)process_signal_clear((oa_pid_t)pid);
+    (void)process_mark_exec((oa_pid_t)pid);
     context_frame_init_user(frame, (void (*)(void *))image.entry, 0,
                             (void *)sp);
     process_set_user_args(pid, (unsigned long)argc, argv_va, envp_va);
@@ -1709,6 +1710,18 @@ static long sys_sigtake(long mask, long a1, long a2, long a3, long a4,
     return ((long)(unsigned int)sender << 8) | (long)(sig & 0xff);
 }
 
+static long sys_exec_take(long a0, long a1, long a2, long a3, long a4,
+                          long a5) {
+    (void)a0;
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = process_current();
+    return pid > 0 ? (long)process_take_exec((oa_pid_t)pid) : 0;
+}
+
 static long sys_fork(long a0, long a1, long a2, long a3, long a4, long a5) {
     (void)a0;
     (void)a1;
@@ -1886,6 +1899,7 @@ int mk_syscall_init(void) {
         syscall_register(MK_SYS_EXECVE, sys_exec_replace) != 0 ||
         syscall_register(MK_SYS_APP_IMAGE, sys_app_image) != 0 ||
         syscall_register(MK_SYS_SIGTAKE, sys_sigtake) != 0 ||
+        syscall_register(MK_SYS_EXEC_TAKE, sys_exec_take) != 0 ||
         syscall_register(60, sys_exit) != 0) {
         return -1;
     }

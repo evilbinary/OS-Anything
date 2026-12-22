@@ -17,6 +17,10 @@ void __oa_musl_syscall_stub(const char *name, long nr, long a0, long a1,
                             long a2, long a3, long a4, long a5);
 void __oa_musl_clear_child_tid(void);
 
+void musl_exec_prepare(void);
+void musl_exec_abort(void);
+void musl_exec_restore(void);
+
 #ifndef MREMAP_MAYMOVE
 #define MREMAP_MAYMOVE 1
 #endif

@@ -54,6 +54,7 @@ typedef struct oa_process {
     process_mt_pid_t waiting_for;
     int affinity;
     int kill_pending;
+    int exec_restore_pending;
     unsigned long signal_pending;
     int signal_sender[OA_PROCESS_MT_NSIG];
     unsigned long long cpu_ticks;
@@ -697,6 +698,7 @@ int process_mt_exit(process_mt_pid_t pid, int code) {
     p->state = OA_PROCESS_MT_STATE_DEAD;
     p->exit_code = code;
     p->signal_pending = 0;
+    p->exec_restore_pending = 0;
     (void)thread_exit_group(pid, code);
     wake_process_thread_waiters(pid);
     wake_process_waiters(pid, parent);
@@ -842,6 +844,25 @@ int process_mt_signal_clear(process_mt_pid_t pid) {
         p->signal_sender[i] = 0;
     }
     return 0;
+}
+
+int process_mt_mark_exec(process_mt_pid_t pid) {
+    process_mt_t *p = find_process(pid);
+    if (!p) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    p->exec_restore_pending = 1;
+    return 0;
+}
+
+int process_mt_take_exec(process_mt_pid_t pid) {
+    process_mt_t *p = find_process(pid);
+    if (!p) {
+        return 0;
+    }
+    int pending = p->exec_restore_pending;
+    p->exec_restore_pending = 0;
+    return pending;
 }
 
 int process_mt_running_cpu(process_mt_pid_t pid) {

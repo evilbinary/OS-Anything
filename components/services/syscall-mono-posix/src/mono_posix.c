@@ -1112,7 +1112,20 @@ static long mono_posix_execve(long path, long argv, long envp, long a3,
     if (old) {
         (void)aspace_destroy(old);
     }
+    (void)process_mt_mark_exec((process_mt_pid_t)pid);
     return 0;
+}
+
+static long mono_posix_exec_take(long a0, long a1, long a2, long a3,
+                                 long a4, long a5) {
+    (void)a0;
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = mono_posix_pid();
+    return pid > 0 ? (long)process_mt_take_exec((process_mt_pid_t)pid) : 0;
 }
 
 static long mono_posix_fork(long a0, long a1, long a2, long a3,
@@ -1500,7 +1513,9 @@ int mono_posix_init(void) {
         mono_syscall_register(OA_MONO_SYS_KILL, mono_posix_kill) != 0 ||
         mono_syscall_register(OA_MONO_SYS_WAIT_PID, mono_posix_wait_pid) != 0 ||
         mono_syscall_register(OA_MONO_SYS_SIGNAL_TAKE,
-                              mono_posix_signal_take) != 0) {
+                              mono_posix_signal_take) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_EXEC_TAKE,
+                              mono_posix_exec_take) != 0) {
         return OA_POSIX_EINVAL;
     }
     return 0;

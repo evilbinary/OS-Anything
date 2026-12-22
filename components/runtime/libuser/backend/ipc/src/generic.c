@@ -253,6 +253,23 @@ long oa_execve(const char *path, char *const argv[], char *const envp[]) {
     return rc;
 }
 
+long oa_exec_restore_pending(void) {
+    return mk_exec_take();
+}
+
+unsigned long oa_exec_fd_cursor(int fd) {
+    oa_ipc_fd_t *slot = ipc_fd_find(fd);
+    return slot ? slot->cursor : 0;
+}
+
+void oa_exec_fd_restore(int fd, const char *path, unsigned long cursor) {
+    if (fd < FS_FD_FIRST || !path || !path[0]) {
+        return;
+    }
+    ipc_fd_track(fd, path, cursor);
+    oa_fd_bind_native(fd);
+}
+
 long oa_mmap(unsigned long len) {
     return mk_mmap(0, (long)len, 0, 0, -1, 0);
 }

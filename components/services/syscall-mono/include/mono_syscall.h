@@ -64,6 +64,7 @@ typedef long (*mono_syscall_fn)(long, long, long, long, long, long);
 #define OA_MONO_SYS_GETPPID 80
 #define OA_MONO_SYS_FSYNC 81
 #define OA_MONO_SYS_SIGNAL_TAKE 82
+#define OA_MONO_SYS_EXEC_TAKE 83
 
 #define OA_MONO_FUTEX_WAIT 0
 #define OA_MONO_FUTEX_WAKE 1

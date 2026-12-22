@@ -588,10 +588,16 @@ long musl_sys_proc(long nr, long a0, long a1, long a2, long a3,
         return oa_waitpid((long)a0, (int *)(unsigned long)a1,
                           (options & 1) != 0);
     }
-    case SYS_execve:
-        return oa_execve((const char *)(unsigned long)a0,
-                         (char *const *)(unsigned long)a1,
-                         (char *const *)(unsigned long)a2);
+    case SYS_execve: {
+        musl_exec_prepare();
+        long rc = oa_execve((const char *)(unsigned long)a0,
+                            (char *const *)(unsigned long)a1,
+                            (char *const *)(unsigned long)a2);
+        if (rc < 0) {
+            musl_exec_abort();
+        }
+        return rc;
+    }
     case SYS_getpid: {
         long value = oa_getpid();
         return value >= 0 ? value : 1;
