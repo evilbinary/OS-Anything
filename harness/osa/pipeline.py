@@ -145,6 +145,7 @@ def run_profile(
     build_progress: Callable[[int, str], None] | None = None,
     screenshot: bool = False,
     jobs: int | None = None,
+    build_overrides: dict | None = None,
 ) -> dict:
     system_path = Path(system_path)
     system = util.load_yaml(system_path)
@@ -165,6 +166,7 @@ def run_profile(
         implementation="default",
         progress=build_progress,
         jobs=jobs,
+        build_overrides=build_overrides,
     )
     stages: dict[str, dict] = {"compose": compose_result}
     checks = [
@@ -453,6 +455,7 @@ def run_all(
     build_progress: Callable[[int, str], None] | None = None,
     screenshot: bool = False,
     jobs: int | None = None,
+    build_overrides: dict | None = None,
 ) -> dict:
     _notify(progress, "[osa] 全仓库回归：校验契约并运行所有 host/qemu profile ...")
     validation = validate_all(root)
@@ -490,6 +493,7 @@ def run_all(
             build_progress=build_progress,
             screenshot=screenshot,
             jobs=jobs,
+            build_overrides=build_overrides,
         )
         results.append(
             {

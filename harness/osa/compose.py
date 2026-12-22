@@ -73,6 +73,7 @@ def compose(
     persist: bool = True,
     progress: Callable[[int, str], None] | None = None,
     jobs: int | None = None,
+    build_overrides: dict | None = None,
 ) -> dict:
     root = Path(root)
     system_path = Path(system_path)
@@ -83,6 +84,16 @@ def compose(
         return util.fail("compose", "OA_NOT_FOUND", f"system file not found: {system_path}")
 
     system = spec.load_system(system_path)
+    if build_overrides:
+        build_cfg = dict(system.get("build") or {})
+        if build_overrides.get("opt_level") is not None:
+            build_cfg["opt_level"] = build_overrides["opt_level"]
+        extra_cflags = build_overrides.get("cflags") or []
+        if extra_cflags:
+            build_cfg["cflags"] = list(build_cfg.get("cflags") or []) + [
+                str(flag) for flag in extra_cflags
+            ]
+        system["build"] = build_cfg
     try:
         spec.validate_doc(root, system)
     except Exception as exc:

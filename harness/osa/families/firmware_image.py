@@ -159,6 +159,45 @@ CFLAGS_RISCV32 = [
 
 CFLAGS_USER = CFLAGS + USER_CFLAGS
 
+OPT_LEVELS = ("0", "1", "2", "3", "s", "z", "fast")
+
+
+def _build_cflags(build_cfg: dict, base_cflags: list[str]) -> list[str]:
+    flags = list(base_cflags)
+
+    def _text_list(value) -> list[str]:
+        if value is None:
+            return []
+        if isinstance(value, str):
+            return [value] if value else []
+        if isinstance(value, (list, tuple)):
+            return [str(item) for item in value if str(item)]
+        return []
+
+    opt_level = build_cfg.get("opt_level")
+    if opt_level is not None:
+        level = str(opt_level).strip()
+        if level.startswith("-O"):
+            level = level[2:]
+        elif level.startswith("O") or level.startswith("o"):
+            level = level[1:]
+        if level not in OPT_LEVELS:
+            raise ValueError(
+                f"unsupported build.opt_level {opt_level!r}; "
+                f"expected one of {', '.join(OPT_LEVELS)}"
+            )
+        replacement = f"-O{level}"
+        for index, flag in enumerate(flags):
+            if flag.startswith("-O"):
+                flags[index] = replacement
+                break
+        else:
+            flags.append(replacement)
+    for flag in _text_list(build_cfg.get("cflags")):
+        flags.append(flag)
+    return flags
+
+
 EXTRA_BIN = [
     Path(r"E:\soft\msys2\ucrt64\bin"),
     Path(r"C:\msys64\ucrt64\bin"),
@@ -1885,6 +1924,13 @@ def build(
         cflags = CFLAGS_X86
     else:
         cflags = CFLAGS
+    try:
+        flag_build_cfg = dict(family.get("build") or {})
+        flag_build_cfg.update(system.get("build") or {})
+        cflags = _build_cflags(flag_build_cfg, cflags)
+    except ValueError as exc:
+        return _error(str(exc))
+
     user_base_cflags = [
         flag for flag in cflags if flag != "-mgeneral-regs-only"
     ]

@@ -555,6 +555,16 @@ def init_cmd(seed_id: str, target_dir: Path | None, toolchain_id: str, force: bo
         _finish(util.fail("init", "OA_INVALID", str(exc)), as_json)
 
 
+def _build_overrides(opt_level: str | None,
+                     cflags: tuple[str, ...]) -> dict | None:
+    overrides: dict = {}
+    if opt_level is not None:
+        overrides["opt_level"] = opt_level
+    if cflags:
+        overrides["cflags"] = list(cflags)
+    return overrides or None
+
+
 @main.command("build", help="Build a teaching component or a composed system profile.")
 @click.option("--dir", "project_dir", type=click.Path(file_okay=False, path_type=Path), default=None)
 @click.option("--system", "system_target", default=None, help="profile name/path to compose and build")
@@ -566,12 +576,28 @@ def init_cmd(seed_id: str, target_dir: Path | None, toolchain_id: str, force: bo
     metavar="N",
     help="with --system: parallel compile jobs (default: CPU count)",
 )
+@click.option(
+    "--opt-level",
+    "opt_level",
+    type=click.Choice(["0", "1", "2", "3", "s", "z", "fast"]),
+    default=None,
+    help="override build optimization level (-O0..-O3/-Os/-Oz/-Ofast)",
+)
+@click.option(
+    "--cflag",
+    "--cflags",
+    "cflags",
+    multiple=True,
+    help="append extra C compiler flag for system build (repeatable)",
+)
 @click.option("--quiet", "-q", is_flag=True, help="suppress the progress bar")
 @click.option("--json", "as_json", is_flag=True)
 def build_cmd(
     project_dir: Path | None,
     system_target: str | None,
     jobs: int | None,
+    opt_level: str | None,
+    cflags: tuple[str, ...],
     quiet: bool,
     as_json: bool,
 ) -> None:
@@ -582,6 +608,8 @@ def build_cmd(
     try:
         if jobs is not None and not system_target:
             raise RuntimeError("-j/--jobs requires --system <profile>")
+        if (opt_level is not None or cflags) and not system_target:
+            raise RuntimeError("--opt-level/--cflag require --system <profile>")
         if system_target:
             if project_dir:
                 raise RuntimeError("--dir cannot be combined with --system")
@@ -594,6 +622,7 @@ def build_cmd(
                 do_build=True,
                 progress=progress,
                 jobs=jobs,
+                build_overrides=_build_overrides(opt_level, cflags),
             )
             _finish(result, as_json)
             return
@@ -1000,6 +1029,20 @@ def hub_index_cmd(
     help="parallel compile jobs for system builds (default: CPU count)",
 )
 @click.option(
+    "--opt-level",
+    "opt_level",
+    type=click.Choice(["0", "1", "2", "3", "s", "z", "fast"]),
+    default=None,
+    help="with --system/--all: override build optimization level",
+)
+@click.option(
+    "--cflag",
+    "--cflags",
+    "cflags",
+    multiple=True,
+    help="with --system/--all: append extra C compiler flag (repeatable)",
+)
+@click.option(
     "--interactive",
     "-i",
     is_flag=True,
@@ -1046,6 +1089,8 @@ def run_cmd(
     do_build: bool,
     do_verify: bool,
     jobs: int | None,
+    opt_level: str | None,
+    cflags: tuple[str, ...],
     interactive: bool,
     screenshot: bool,
     run_config_name: str | None,
@@ -1067,6 +1112,10 @@ def run_cmd(
     try:
         if jobs is not None and not (all_systems or system_target):
             raise RuntimeError("-j/--jobs requires --system <profile> or --all")
+        if (opt_level is not None or cflags) and not (all_systems or system_target):
+            raise RuntimeError(
+                "--opt-level/--cflag require --system <profile> or --all"
+            )
         if all_systems or system_target:
             if project_dir:
                 raise RuntimeError("--dir cannot be combined with --system/--all")
@@ -1105,6 +1154,7 @@ def run_cmd(
                     build_progress=build_progress,
                     screenshot=screenshot,
                     jobs=jobs,
+                    build_overrides=_build_overrides(opt_level, cflags),
                 )
             else:
                 root, profile = _system_root_profile(system_target)
@@ -1122,6 +1172,7 @@ def run_cmd(
                     build_progress=build_progress,
                     screenshot=screenshot,
                     jobs=jobs,
+                    build_overrides=_build_overrides(opt_level, cflags),
                 )
             _finish(result, as_json)
             return
@@ -1415,6 +1466,20 @@ def validate_cmd(path: Path, as_json: bool) -> None:
     help="implementation to build: default | baseline",
 )
 @click.option(
+    "--opt-level",
+    "opt_level",
+    type=click.Choice(["0", "1", "2", "3", "s", "z", "fast"]),
+    default=None,
+    help="override build optimization level (-O0..-O3/-Os/-Oz/-Ofast)",
+)
+@click.option(
+    "--cflag",
+    "--cflags",
+    "cflags",
+    multiple=True,
+    help="append extra C compiler flag for system build (repeatable)",
+)
+@click.option(
     "-j",
     "--jobs",
     type=click.IntRange(min=1),
@@ -1429,6 +1494,8 @@ def compose_cmd(
     toolchain_id: str | None,
     do_build: bool,
     implementation: str,
+    opt_level: str | None,
+    cflags: tuple[str, ...],
     jobs: int | None,
     quiet: bool,
     as_json: bool,
@@ -1448,6 +1515,7 @@ def compose_cmd(
                 implementation=implementation,
                 progress=progress,
                 jobs=jobs,
+                build_overrides=_build_overrides(opt_level, cflags),
             ),
             as_json,
         )

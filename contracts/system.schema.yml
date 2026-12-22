@@ -253,6 +253,18 @@ properties:
   build:
     type: object
     additionalProperties: true
+    properties:
+      opt_level:
+        oneOf:
+          - type: integer
+            minimum: 0
+            maximum: 3
+          - type: string
+            enum: ["0", "1", "2", "3", "s", "z", "fast"]
+      cflags:
+        type: array
+        items:
+          type: string
   load:
     type: object
     additionalProperties: false
