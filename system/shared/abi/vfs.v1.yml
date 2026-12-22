@@ -6,9 +6,9 @@
 apiVersion: osa/v0
 kind: Interface
 id: vfs.v1
-version: 1.1.0
+version: 1.2.0
 status: draft
-summary: 虚拟文件系统。可写内存 ramfs 树，支持目录、路径解析、per-process cwd/fd 表、lseek、stat、readdir、ftruncate、rename；后续可挂载磁盘文件系统。
+summary: 虚拟文件系统。可写内存 ramfs 树，支持目录、路径解析、per-process cwd/fd 表、fork 进程 fd/cwd 克隆、lseek、stat、readdir、ftruncate、rename；后续可挂载磁盘文件系统。
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
@@ -104,6 +104,15 @@ methods:
     output: i32
     side_effects: none
     errors: [OA_EINVAL]
+
+  - name: vfs_clone_process
+    summary: 克隆源进程的 cwd 和全部打开 fd（节点、flags、偏移）到目标进程，用于 fork 子进程继承。
+    inputs:
+      - { name: src_pid, type: i32 }
+      - { name: dst_pid, type: i32 }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_EBADF]
 
   - name: vfs_process_cleanup
     summary: 关闭 pid 的全部文件 fd 并把 cwd 重置到根目录；进程退出/出错时调用。

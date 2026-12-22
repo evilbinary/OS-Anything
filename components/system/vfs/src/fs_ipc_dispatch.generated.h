@@ -23,6 +23,7 @@ static const fs_ipc_op_t g_fs_ipc_dispatch[] = {
     {FS_IPC_OP_RMDIR, op_rmdir},
     {FS_IPC_OP_DUP, op_dup},
     {FS_IPC_OP_DUP2, op_dup2},
+    {FS_IPC_OP_CLONE_PROC, op_clone_proc},
     {FS_IPC_OP_FTRUNCATE, op_ftruncate},
     {FS_IPC_OP_RENAME_BEGIN, op_rename_begin},
     {FS_IPC_OP_RENAME_COMMIT, op_rename_commit},

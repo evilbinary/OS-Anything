@@ -89,6 +89,12 @@ long mk_shm_map(long id, unsigned long va, unsigned int prot) {
     return -1;
 }
 
+long mk_munmap(long addr, long len) {
+    (void)addr;
+    (void)len;
+    return -1;
+}
+
 static void test_open_path(void) {
     g_calls = 0;
     g_service_opens = 0;
@@ -127,9 +133,19 @@ static void test_read_write(void) {
     CHECK(str_eq((const char *)&g_msg.words[2], "xyz"));
 }
 
+static void test_clone_proc(void) {
+    g_calls = 0;
+    long rc = fs_ipc_clone_proc(6);
+    CHECK(rc == 0);
+    CHECK(g_calls == 1);
+    CHECK(g_msg.label == FS_IPC_OP_CLONE_PROC);
+    CHECK(g_msg.words[0] == 6);
+}
+
 int main(void) {
     test_open_path();
     test_read_write();
+    test_clone_proc();
     if (failures) {
         printf("libuser ipc fs tests: %d failure(s)\n", failures);
         return 1;

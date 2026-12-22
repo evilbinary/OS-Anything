@@ -112,6 +112,51 @@ static int task_alive(int pid) {
     return 0;
 }
 
+static int task_parent(int pid) {
+    char buf[1024];
+    long n = mk_task_info(buf, sizeof(buf));
+    if (n <= 0) {
+        return -1;
+    }
+    long i = 0;
+    while (i < n) {
+        long start = i;
+        while (i < n && buf[i] != '\n') {
+            i++;
+        }
+        long end = i;
+        if (i < n) {
+            i++;
+        }
+        if (end <= start || buf[start] < '0' || buf[start] > '9') {
+            continue;
+        }
+        long p = start;
+        long value = 0;
+        while (p < end && buf[p] >= '0' && buf[p] <= '9') {
+            value = value * 10 + (buf[p] - '0');
+            p++;
+        }
+        if (value != pid) {
+            continue;
+        }
+        char field[12];
+        if (task_line_field(buf + start, end - start, 1, field,
+                            sizeof(field)) != 0) {
+            return -1;
+        }
+        long ppid = 0;
+        for (int k = 0; field[k]; k++) {
+            if (field[k] < '0' || field[k] > '9') {
+                return -1;
+            }
+            ppid = ppid * 10 + (field[k] - '0');
+        }
+        return (int)ppid;
+    }
+    return -1;
+}
+
 static void client_remember(int pid) {
     if (pid <= 0) {
         return;
@@ -368,6 +413,24 @@ static void op_dup2(mk_msg_t *msg) {
         return;
     }
     msg->words[0] = (unsigned long)rc;
+}
+
+static void op_clone_proc(mk_msg_t *msg) {
+    if (!(msg->rights & (FS_RIGHT_READ | FS_RIGHT_WRITE))) {
+        msg->code = -13;
+        return;
+    }
+    int child = (int)msg->from;
+    int parent = (int)msg->words[0];
+    if (child <= 0 || parent <= 0 || parent == child ||
+        !task_alive(parent) || task_parent(child) != parent) {
+        msg->code = -22;
+        return;
+    }
+    long rc = vfs_clone_process(parent, child);
+    if (rc < 0) {
+        msg->code = rc;
+    }
 }
 
 static void op_ftruncate(mk_msg_t *msg) {

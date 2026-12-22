@@ -213,16 +213,12 @@ static long backend_read(oa_fd_t *f, void *buf, unsigned long len) {
 }
 
 long oa_fork(void) {
+    long parent_pid = mk_getpid();
     long rc = mk_fork();
     if (rc != 0) {
         return rc;
     }
-    for (int i = 0; i < OA_IPC_FD_SLOTS; i++) {
-        g_ipc_fds[i].used = 0;
-        g_ipc_fds[i].fd = 0;
-        g_ipc_fds[i].path[0] = 0;
-        g_ipc_fds[i].cursor = 0;
-    }
+    (void)fs_ipc_clone_proc((int)parent_pid);
     fs_bulk_reset();
     oa_uthread_reset();
     return 0;

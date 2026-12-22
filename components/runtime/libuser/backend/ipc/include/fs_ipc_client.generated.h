@@ -238,6 +238,16 @@ long fs_dup2(int oldfd, int newfd) {
     return (long)msg.words[0];
 }
 
+long fs_ipc_clone_proc(int parent_pid) {
+    mk_msg_t msg;
+    fs_ipc_encode_clone_proc(&msg, parent_pid);
+    long rc = fs_call(&msg);
+    if (rc < 0) {
+        return rc;
+    }
+    return (long)msg.code;
+}
+
 long fs_ftruncate(int fd, unsigned long len) {
     mk_msg_t msg;
     fs_ipc_encode_ftruncate(&msg, fd, len);

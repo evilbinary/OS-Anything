@@ -1960,6 +1960,41 @@ int vfs_copy_cwd(int src_pid, int dst_pid) {
     return 0;
 }
 
+int vfs_clone_process(int src_pid, int dst_pid) {
+    if (src_pid <= 0 || dst_pid <= 0 || src_pid == dst_pid) {
+        return -22;
+    }
+    if (vfs_process_cleanup(dst_pid) != 0) {
+        return -22;
+    }
+    oa_vfs_proc_t *src = vfs_proc(src_pid, 0);
+    if (!src) {
+        return 0;
+    }
+    for (int fd = OA_VFS_FD_FIRST; fd < OA_VFS_MAX_FDS; fd++) {
+        oa_vfs_fd_t *in = &src->fds[fd];
+        if (!in->used) {
+            continue;
+        }
+        int frc = vfs_fd_flush(in);
+        if (frc < 0) {
+            return frc;
+        }
+        oa_vfs_fd_t *out = &VFS_FDS(dst_pid)[fd];
+        out->used = 1;
+        out->node = in->node;
+        out->flags = in->flags;
+        out->wbuf_slot = 0;
+        out->wbuf_off = 0;
+        out->wbuf_len = 0;
+        out->offset = in->offset;
+    }
+    for (int i = 0; i < OA_VFS_PATH_MAX; i++) {
+        VFS_CWD(dst_pid)[i] = src->cwd[i];
+    }
+    return 0;
+}
+
 int vfs_process_cleanup(int pid) {
     if (!valid_pid(pid)) {
         return -22;

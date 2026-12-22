@@ -205,6 +205,17 @@ operations:
       params: [oldfd, newfd]
       result: { kind: word, word: 0 }
 
+  - name: clone_proc
+    op: FS_IPC_OP_CLONE_PROC
+    handler: op_clone_proc
+    args:
+      - { name: parent_pid, type: i32, word: 0, c_type: int }
+    result: { type: i32, word: 0 }
+    client:
+      name: fs_ipc_clone_proc
+      params: [parent_pid]
+      result: { kind: status }
+
   - name: ftruncate
     op: FS_IPC_OP_FTRUNCATE
     handler: op_ftruncate

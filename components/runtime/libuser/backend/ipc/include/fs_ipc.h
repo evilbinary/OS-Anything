@@ -50,6 +50,7 @@
 #define FS_IPC_OP_LCHOWN 29
 #define FS_IPC_OP_FCHOWN 30
 #define FS_IPC_OP_FSYNC 31
+#define FS_IPC_OP_CLONE_PROC 32
 
 #define FS_IPC_BULK_MAGIC 0x4653424BUL
 #define FS_IPC_BULK_VERSION 1UL
@@ -61,5 +62,7 @@
 #define FS_RIGHT_WRITE (1U << 1)
 #define FS_RIGHT_META (1U << 2)
 #define FS_RIGHT_ALL (FS_RIGHT_READ | FS_RIGHT_WRITE | FS_RIGHT_META)
+
+long fs_ipc_clone_proc(int parent_pid);
 
 #endif

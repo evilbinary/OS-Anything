@@ -55,6 +55,7 @@ int vfs_dup(int src_pid, int dst_pid, int fd);
 int vfs_dup2(int pid, int src, int dst);
 int vfs_fd_valid(int pid, int fd);
 int vfs_copy_cwd(int src_pid, int dst_pid);
+int vfs_clone_process(int src_pid, int dst_pid);
 int vfs_process_cleanup(int pid);
 long vfs_readdir(int pid, int fd, oa_vfs_dirent_t *out);
 int vfs_mkdir(int pid, const char *path);

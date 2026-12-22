@@ -201,6 +201,12 @@ static inline void fs_ipc_encode_dup2(mk_msg_t *msg, int oldfd, int newfd) {
     msg->words[1] = (unsigned long)(long)(newfd);
 }
 
+static inline void fs_ipc_encode_clone_proc(mk_msg_t *msg, int parent_pid) {
+    memset(msg, 0, sizeof(*msg));
+    msg->label = FS_IPC_OP_CLONE_PROC;
+    msg->words[0] = (unsigned long)(long)(parent_pid);
+}
+
 static inline void fs_ipc_encode_ftruncate(mk_msg_t *msg, int fd, unsigned long len) {
     memset(msg, 0, sizeof(*msg));
     msg->label = FS_IPC_OP_FTRUNCATE;

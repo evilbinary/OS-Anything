@@ -223,6 +223,10 @@ long fs_bulk_fat_info(unsigned int out[8]) {
 }
 
 void fs_bulk_reset(void) {
+    if (g_fs_bulk_state > 0 && g_fs_bulk_page) {
+        (void)mk_munmap((long)(unsigned long)g_fs_bulk_page,
+                        FS_IPC_BULK_SHM_SIZE);
+    }
     g_fs_bulk_id = -1;
     g_fs_bulk_page = 0;
     g_fs_bulk_state = 0;

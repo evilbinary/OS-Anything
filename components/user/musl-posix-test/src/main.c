@@ -701,12 +701,17 @@ static int test_fork_wait(void) {
     if (fd < 0) {
         return 0;
     }
-    close(fd);
+    if (write(fd, "parent", 6) != 6 || lseek(fd, 0, SEEK_SET) != 0) {
+        close(fd);
+        unlink("/fork-test.txt");
+        return 0;
+    }
     volatile int marker = 1;
     errno = 0;
     pid_t pid = fork();
     if (pid < 0) {
         int unsupported = (errno == ENOSYS || errno == ENOTSUP);
+        close(fd);
         if (unsupported) {
             unlink("/fork-test.txt");
             return -1;
@@ -715,28 +720,29 @@ static int test_fork_wait(void) {
     }
     if (pid == 0) {
         marker = 2;
+        char ibuf[8];
+        memset(ibuf, 0, sizeof(ibuf));
+        int inherited_ok =
+            read(fd, ibuf, 6) == 6 && memcmp(ibuf, "parent", 6) == 0 &&
+            lseek(fd, 0, SEEK_END) == 6 && write(fd, "child", 5) == 5;
+        close(fd);
         int cfd = open("/fork-test.txt", O_WRONLY);
         if (cfd >= 0) {
-            (void)write(cfd, "child", 5);
             close(cfd);
         }
-        _exit(7);
+        _exit(inherited_ok ? 7 : 9);
     }
     int status = 0;
     pid_t waited = waitpid(pid, &status, 0);
     int ok = waited == pid && WIFEXITED(status) &&
              WEXITSTATUS(status) == 7 && marker == 1;
-    fd = open("/fork-test.txt", O_RDONLY);
-    if (fd >= 0) {
-        char buf[8];
-        memset(buf, 0, sizeof(buf));
-        if (read(fd, buf, 5) != 5 || memcmp(buf, "child", 5) != 0) {
-            ok = 0;
-        }
-        close(fd);
-    } else {
+    char ibuf[16];
+    memset(ibuf, 0, sizeof(ibuf));
+    if (lseek(fd, 0, SEEK_SET) != 0 || read(fd, ibuf, 11) != 11 ||
+        memcmp(ibuf, "parentchild", 11) != 0) {
         ok = 0;
     }
+    close(fd);
     unlink("/fork-test.txt");
 
     pid = fork();
