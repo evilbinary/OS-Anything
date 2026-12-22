@@ -12,5 +12,6 @@ int mk_syscall_init(void);
 void mk_syscall_set_init(int init_pid);
 void mk_syscall_set_irq(unsigned int role, unsigned int irq);
 void *mk_exit_current(int code);
+int mk_syscall_take_exec_pending(void);
 
 #endif

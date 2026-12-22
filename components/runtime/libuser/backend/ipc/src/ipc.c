@@ -535,6 +535,17 @@ long mk_get_tls(void) {
     return mk_syscall6(MK_SYS_GET_TLS, 0, 0, 0, 0, 0, 0);
 }
 
+long mk_exec_replace(const void *elf, unsigned long size,
+                     char *const argv[], char *const envp[]) {
+    return mk_syscall6(MK_SYS_EXECVE, (long)elf, (long)size,
+                       (long)argv, (long)envp, 0, 0);
+}
+
+long mk_app_image(const char *name, void *buf, unsigned long len) {
+    return mk_syscall6(MK_SYS_APP_IMAGE, (long)name, (long)buf,
+                       (long)len, 0, 0, 0);
+}
+
 static long console_iface_write(void *ctx, const char *text,
                                 unsigned long len) {
     return console_write_ep((int)(long)ctx, text, len);

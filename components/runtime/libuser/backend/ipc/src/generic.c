@@ -19,6 +19,7 @@
 #define OA_IPC_ENOSYS (-95)
 
 #define OA_IPC_FD_SLOTS 32
+#define OA_IPC_EXEC_MAX (512UL * 1024UL)
 
 typedef struct {
     int used;
@@ -222,15 +223,37 @@ long oa_fork(void) {
         g_ipc_fds[i].path[0] = 0;
         g_ipc_fds[i].cursor = 0;
     }
+    fs_bulk_reset();
     oa_uthread_reset();
     return 0;
 }
 
 long oa_execve(const char *path, char *const argv[], char *const envp[]) {
-    (void)path;
-    (void)argv;
-    (void)envp;
-    return OA_IPC_ENOSYS;
+    if (!path || !path[0]) {
+        return -22;
+    }
+    long fd = fs_open(path, FS_O_RDONLY);
+    if (fd < 0) {
+        return fd;
+    }
+    long buf = mk_mmap(0, (long)OA_IPC_EXEC_MAX,
+                       OA_PROT_READ | OA_PROT_WRITE, 0, -1, 0);
+    if (buf <= 0) {
+        (void)fs_close((int)fd);
+        return buf < 0 ? buf : -12;
+    }
+    long total = fs_bulk_read((int)fd, (void *)buf, OA_IPC_EXEC_MAX);
+    (void)fs_close((int)fd);
+    if (total <= 0) {
+        (void)mk_munmap(buf, OA_IPC_EXEC_MAX);
+        return total < 0 ? total : -22;
+    }
+    long rc = mk_exec_replace((const void *)buf, (unsigned long)total,
+                              argv, envp);
+    if (rc < 0) {
+        (void)mk_munmap(buf, OA_IPC_EXEC_MAX);
+    }
+    return rc;
 }
 
 long oa_mmap(unsigned long len) {

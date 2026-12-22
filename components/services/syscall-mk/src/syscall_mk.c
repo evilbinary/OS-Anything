@@ -15,6 +15,7 @@
 #include "exception.h"
 #include "ipc.h"
 #include "irq.h"
+#include "loader.h"
 #include "notify.h"
 #include "cap.h"
 #include "pmm.h"
@@ -143,6 +144,18 @@ void shm_release(int pid) {
             shm->destroy = 1;
         }
         shm_maybe_free(shm);
+    }
+}
+
+static void shm_unmap_pid(int pid) {
+    if (pid <= 0) {
+        return;
+    }
+    for (int i = 0; i < MK_SHM_MAPS; i++) {
+        mk_shm_map_t *rec = &g_shm_maps[i];
+        if (rec->used && rec->pid == pid) {
+            shm_unmap_record(rec);
+        }
     }
 }
 
@@ -956,7 +969,92 @@ static long sys_phys(long va, long a1, long a2, long a3, long a4,
 }
 
 #define MK_EXEC_MAX (512UL * 1024UL)
+#define MK_EXEC_ARGS_MAX 16
+#define MK_EXEC_ARG_LEN 128
 static unsigned char g_exec_image[MK_EXEC_MAX] __attribute__((aligned(16)));
+static char g_exec_argv[MK_EXEC_ARGS_MAX][MK_EXEC_ARG_LEN];
+static char g_exec_envp[MK_EXEC_ARGS_MAX][MK_EXEC_ARG_LEN];
+static int g_exec_pending;
+
+int mk_syscall_take_exec_pending(void) {
+    int pending = g_exec_pending;
+    g_exec_pending = 0;
+    return pending;
+}
+
+static int exec_collect_strings(long src_ptr, char dst[][MK_EXEC_ARG_LEN]) {
+    if (!src_ptr) {
+        return 0;
+    }
+    for (int n = 0; n < MK_EXEC_ARGS_MAX; n++) {
+        unsigned long ptr = 0;
+        const void *slot = (const void *)((unsigned long)src_ptr +
+                                          (unsigned long)n *
+                                              sizeof(unsigned long));
+        if (copy_from_user(&ptr, slot, sizeof(ptr)) != 0) {
+            return -14;
+        }
+        if (ptr == 0) {
+            return n;
+        }
+        unsigned long i = 0;
+        for (; i < MK_EXEC_ARG_LEN; i++) {
+            char c = 0;
+            if (copy_from_user(&c, (const void *)(ptr + i), 1) != 0) {
+                return -14;
+            }
+            dst[n][i] = c;
+            if (c == 0) {
+                break;
+            }
+        }
+        if (i == MK_EXEC_ARG_LEN) {
+            return -7;
+        }
+    }
+    return -7;
+}
+
+static int exec_build_args(int argc, int envc, unsigned long *sp_out,
+                           unsigned long *argv_out, unsigned long *envp_out) {
+    unsigned long top = OA_USER_STACK_BASE + OA_USER_REGION_SIZE;
+    unsigned long ptr_bytes =
+        (unsigned long)(argc + 1 + envc + 1) * sizeof(unsigned long);
+    unsigned long str_bytes = 0;
+    for (int i = 0; i < argc; i++) {
+        str_bytes += strlen(g_exec_argv[i]) + 1UL;
+    }
+    for (int i = 0; i < envc; i++) {
+        str_bytes += strlen(g_exec_envp[i]) + 1UL;
+    }
+    unsigned long total = ptr_bytes + str_bytes;
+    if (total + 64UL > OA_USER_REGION_SIZE) {
+        return -7;
+    }
+    unsigned long sp = (top - total) & ~15UL;
+    unsigned long *ptrs = (unsigned long *)sp;
+    unsigned long addr = sp + ptr_bytes;
+    for (int i = 0; i < argc; i++) {
+        unsigned long len = strlen(g_exec_argv[i]) + 1UL;
+        ptrs[i] = addr;
+        memcpy((void *)addr, g_exec_argv[i], len);
+        addr += len;
+    }
+    ptrs[argc] = 0;
+    unsigned long *envs =
+        (unsigned long *)(sp + (unsigned long)(argc + 1) * sizeof(unsigned long));
+    for (int i = 0; i < envc; i++) {
+        unsigned long len = strlen(g_exec_envp[i]) + 1UL;
+        envs[i] = addr;
+        memcpy((void *)addr, g_exec_envp[i], len);
+        addr += len;
+    }
+    envs[envc] = 0;
+    *sp_out = sp;
+    *argv_out = sp;
+    *envp_out = sp + (unsigned long)(argc + 1) * sizeof(unsigned long);
+    return 0;
+}
 
 static long sys_exec_image(long elf, long size, long name_ptr, long a3,
                            long a4, long a5) {
@@ -978,6 +1076,37 @@ static long sys_exec_image(long elf, long size, long name_ptr, long a3,
         return -22;
     }
     return task_spawn_elf(g_exec_image, (unsigned long)size, name);
+}
+
+static long sys_app_image(long name_ptr, long buf_ptr, long len, long a3,
+                          long a4, long a5) {
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    if (!user_range_ok((const void *)name_ptr, 1)) {
+        return -22;
+    }
+    char name[16];
+    if (copy_from_user(name, (const void *)name_ptr, sizeof(name) - 1) != 0) {
+        return -22;
+    }
+    name[sizeof(name) - 1] = 0;
+    const unsigned char *elf = 0;
+    unsigned long size = 0;
+    int rc = task_image_lookup(name, &elf, &size);
+    if (rc != 0) {
+        return rc;
+    }
+    if (!buf_ptr || len <= 0) {
+        return (long)size;
+    }
+    if ((unsigned long)len < size) {
+        return -12;
+    }
+    if (copy_to_user((void *)buf_ptr, elf, size) != 0) {
+        return -14;
+    }
+    return (long)size;
 }
 
 static long sys_reboot(long a0, long a1, long a2, long a3, long a4,
@@ -1258,6 +1387,104 @@ static long sys_brk(long addr, long a1, long a2, long a3, long a4, long a5) {
     }
     slot->current = target;
     return (long)slot->current;
+}
+
+static void brk_reset_pid(int pid) {
+    for (int i = 0; i < MK_BRK_SLOTS; i++) {
+        if (g_brk_slots[i].used && g_brk_slots[i].pid == pid) {
+            memset(&g_brk_slots[i], 0, sizeof(g_brk_slots[i]));
+        }
+    }
+}
+
+static long sys_exec_replace(long elf, long size, long argv_ptr,
+                             long envp_ptr, long a4, long a5) {
+    (void)a4;
+    (void)a5;
+    if (size <= 0 || (unsigned long)size > MK_EXEC_MAX ||
+        !user_range_ok((const void *)elf, (unsigned long)size)) {
+        return -22;
+    }
+    int pid = process_current();
+    if (pid <= 0) {
+        return -22;
+    }
+    if (copy_from_user(g_exec_image, (const void *)elf,
+                       (unsigned long)size) != 0) {
+        return -14;
+    }
+    int argc = exec_collect_strings(argv_ptr, g_exec_argv);
+    if (argc < 0) {
+        return argc;
+    }
+    int envc = exec_collect_strings(envp_ptr, g_exec_envp);
+    if (envc < 0) {
+        return envc;
+    }
+    oa_aspace_t old = process_aspace(pid);
+    if (!old) {
+        return -22;
+    }
+    void *frame = process_frame(pid);
+    if (!frame) {
+        return -22;
+    }
+    oa_aspace_t space = aspace_create();
+    if (!space) {
+        return -12;
+    }
+    if (aspace_switch(space) != 0) {
+        (void)aspace_switch(old);
+        aspace_destroy(space);
+        return -22;
+    }
+    oa_loaded_image_t image;
+    int rc = loader_load(g_exec_image, (unsigned long)size, &image);
+    if (rc == 0) {
+        if (image.base && image.size) {
+            unsigned long end = image.base + image.size;
+            for (unsigned long va = image.base; va < end; va += 4096UL) {
+                if (aspace_translate(space, va) != 0) {
+                    cpu_cache_clean_range(va, va + 4096UL);
+                }
+            }
+            cpu_barrier();
+        }
+        (void)aspace_protect_code(space);
+#if defined(__aarch64__)
+        __asm__ volatile("dsb sy; ic iallu; isb" ::: "memory");
+#else
+        cpu_barrier();
+        cpu_icache_invalidate();
+#endif
+    }
+    if (rc != 0) {
+        (void)aspace_switch(old);
+        aspace_destroy(space);
+        return rc;
+    }
+    unsigned long sp = 0;
+    unsigned long argv_va = 0;
+    unsigned long envp_va = 0;
+    rc = exec_build_args(argc, envc, &sp, &argv_va, &envp_va);
+    if (rc != 0) {
+        (void)aspace_switch(old);
+        aspace_destroy(space);
+        return rc;
+    }
+    shm_unmap_pid(pid);
+    if (process_set_aspace(pid, space) != 0) {
+        (void)aspace_switch(old);
+        aspace_destroy(space);
+        return -22;
+    }
+    brk_reset_pid(pid);
+    context_frame_init_user(frame, (void (*)(void *))image.entry, 0,
+                            (void *)sp);
+    process_set_user_args(pid, (unsigned long)argc, argv_va, envp_va);
+    aspace_destroy(old);
+    g_exec_pending = 1;
+    return 0;
 }
 
 static long sys_exit(long code, long a1, long a2, long a3, long a4, long a5) {
@@ -1616,6 +1843,8 @@ int mk_syscall_init(void) {
         syscall_register(MK_SYS_WAITPID, sys_waitpid) != 0 ||
         syscall_register(MK_SYS_SET_TLS, sys_set_tls) != 0 ||
         syscall_register(MK_SYS_GET_TLS, sys_get_tls) != 0 ||
+        syscall_register(MK_SYS_EXECVE, sys_exec_replace) != 0 ||
+        syscall_register(MK_SYS_APP_IMAGE, sys_app_image) != 0 ||
         syscall_register(60, sys_exit) != 0) {
         return -1;
     }

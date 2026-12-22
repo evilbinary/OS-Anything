@@ -13,6 +13,8 @@
 int task_spawn_image(const char *name);
 int task_spawn_elf(const unsigned char *elf, unsigned long size,
                    const char *name);
+int task_image_lookup(const char *name, const unsigned char **elf,
+                      unsigned long *size);
 int task_kill(int pid);
 void task_factory_set_boot_uart(unsigned long pa, unsigned long va,
                                 unsigned long size, unsigned int irq);

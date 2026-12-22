@@ -107,5 +107,8 @@ long mk_fork(void);
 long mk_wait_raw(int pid, int *raw, int nohang);
 long mk_set_tls(unsigned long tls);
 long mk_get_tls(void);
+long mk_exec_replace(const void *elf, unsigned long size,
+                     char *const argv[], char *const envp[]);
+long mk_app_image(const char *name, void *buf, unsigned long len);
 
 #endif

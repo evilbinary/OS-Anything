@@ -249,6 +249,20 @@ int task_spawn_elf(const unsigned char *elf, unsigned long size,
     return pid;
 }
 
+int task_image_lookup(const char *name, const unsigned char **elf,
+                      unsigned long *size) {
+    if (!name || !elf || !size) {
+        return -22;
+    }
+    const mk_image_t *image = find_image(name);
+    if (!image) {
+        return -22;
+    }
+    *elf = image->elf;
+    *size = *image->size;
+    return 0;
+}
+
 int task_spawn_image(const char *name) {
     const mk_image_t *image = find_image(name);
     if (!image) {

@@ -222,6 +222,12 @@ long fs_bulk_fat_info(unsigned int out[8]) {
     return 0;
 }
 
+void fs_bulk_reset(void) {
+    g_fs_bulk_id = -1;
+    g_fs_bulk_page = 0;
+    g_fs_bulk_state = 0;
+}
+
 long fs_bulk_read(int fd, void *buf, unsigned long len) {
     if (len == 0) {
         return 0;

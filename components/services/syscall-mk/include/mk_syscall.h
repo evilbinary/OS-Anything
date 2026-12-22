@@ -89,6 +89,8 @@
 #define MK_SYS_WAITPID 64
 #define MK_SYS_SET_TLS 65
 #define MK_SYS_GET_TLS 66
+#define MK_SYS_EXECVE 67
+#define MK_SYS_APP_IMAGE 68
 
 #define MK_CAP_OBJ_ENDPOINT 1
 #define MK_CAP_OBJ_IRQ 2

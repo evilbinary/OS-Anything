@@ -265,7 +265,9 @@ static void *svc_entry(void *frame) {
                                 (long)a3,
                                 (long)a4,
                                 (long)a5);
-    context_frame_set(frame, OA_CONTEXT_REG_RETURN, (unsigned long)ret);
+    if (!mk_syscall_take_exec_pending()) {
+        context_frame_set(frame, OA_CONTEXT_REG_RETURN, (unsigned long)ret);
+    }
     void *next = syscall_take_switch_frame();
     smp_unlock();
     return next ? next : frame;
