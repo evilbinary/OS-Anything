@@ -261,6 +261,10 @@ long mk_clock_get(void) {
     return mk_syscall6(MK_SYS_CLOCK_GET, 0, 0, 0, 0, 0, 0);
 }
 
+long mk_monotonic_ms(void) {
+    return mk_syscall6(MK_SYS_MONOTONIC_MS, 0, 0, 0, 0, 0, 0);
+}
+
 long mk_task_info(char *buf, unsigned long len) {
     return mk_syscall6(MK_SYS_TASK_INFO, (long)buf, (long)len, 0, 0, 0, 0);
 }

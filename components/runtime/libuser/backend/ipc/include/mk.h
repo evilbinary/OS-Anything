@@ -66,6 +66,7 @@ long mk_ipc_try_recv(int ep, mk_msg_t *msg);
 long mk_ipc_reply(mk_msg_t *msg);
 unsigned long mk_wait(unsigned long mask);
 long mk_clock_get(void);
+long mk_monotonic_ms(void);
 long mk_task_info(char *buf, unsigned long len);
 long mk_spawn(const char *name);
 long mk_kill(int pid);

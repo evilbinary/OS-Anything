@@ -527,11 +527,7 @@ long oa_sleep_ms(unsigned long ms) {
 }
 
 long oa_clock_ms(void) {
-    long ticks = mk_clock_rpc(MK_OP_CLOCK_GET, 0);
-    if (ticks < 0) {
-        return ticks;
-    }
-    return ticks * (long)(1000 / MK_TIMER_HZ);
+    return mk_monotonic_ms();
 }
 
 long oa_getcpu(void) {
