@@ -4,17 +4,21 @@
  * SPDX-License-Identifier: Apache-2.0
  * Date: 2026-12-21
  *
- * Backend-independent in-process pipe support.  Pipe descriptors live in a
- * dedicated fd range (16..23) above the VFS fd table and are intercepted by
- * the libuser read/write/close entry points of every backend.
+ * Backend-independent in-process pipe support.  Pipes are regular entries
+ * in the unified libuser fd table (16..39) using pipe_ops.
  */
 
 #include "libuser.h"
+#include "libuser_fd.h"
 
 #define OA_PIPE_MAX 4
-#define OA_PIPE_SLOTS 8
+#define OA_PIPE_ENDS 8
 #define OA_PIPE_BUF 512
-#define OA_PIPE_FD_BASE 16
+#define OA_PIPE_EBADF 9
+#define OA_PIPE_EAGAIN 11
+#define OA_PIPE_EINVAL 22
+#define OA_PIPE_EMFILE 24
+#define OA_PIPE_EPIPE 32
 
 typedef struct {
     int used;
@@ -33,97 +37,20 @@ typedef struct {
 } oa_pipe_t;
 
 static oa_pipe_t g_oa_pipes[OA_PIPE_MAX];
-static oa_pipe_fd_t g_oa_pipe_fds[OA_PIPE_SLOTS];
+static oa_pipe_fd_t g_oa_pipe_fds[OA_PIPE_ENDS];
+static const oa_fd_ops_t pipe_ops;
 
-static int oa_pipe_slot(int fd) {
-    int slot = fd - OA_PIPE_FD_BASE;
-    if (slot < 0 || slot >= OA_PIPE_SLOTS || !g_oa_pipe_fds[slot].used) {
-        return -1;
-    }
-    return slot;
+static oa_pipe_fd_t *oa_pipe_end(oa_fd_t *f) {
+    return f ? (oa_pipe_fd_t *)f->priv : 0;
 }
 
-int oa_pipe_is_fd(int fd) {
-    return oa_pipe_slot(fd) >= 0;
-}
-
-long oa_pipe(int fds[2]) {
-    if (!fds) {
-        return -22;
+static long oa_pipe_read_impl(oa_fd_t *f, void *buf, unsigned long len) {
+    oa_pipe_fd_t *entry = oa_pipe_end(f);
+    if (!entry || !entry->used || !buf) {
+        return -OA_PIPE_EINVAL;
     }
-    int pipe = -1;
-    for (int i = 0; i < OA_PIPE_MAX; i++) {
-        if (!g_oa_pipes[i].used) {
-            pipe = i;
-            break;
-        }
-    }
-    if (pipe < 0) {
-        return -24;
-    }
-    int rslot = -1;
-    int wslot = -1;
-    for (int i = 0; i < OA_PIPE_SLOTS; i++) {
-        if (g_oa_pipe_fds[i].used) {
-            continue;
-        }
-        if (rslot < 0) {
-            rslot = i;
-        } else {
-            wslot = i;
-            break;
-        }
-    }
-    if (rslot < 0 || wslot < 0) {
-        return -24;
-    }
-    oa_pipe_t *p = &g_oa_pipes[pipe];
-    p->used = 1;
-    p->readers = 1;
-    p->writers = 1;
-    p->head = 0;
-    p->tail = 0;
-    p->count = 0;
-    g_oa_pipe_fds[rslot].used = 1;
-    g_oa_pipe_fds[rslot].pipe = pipe;
-    g_oa_pipe_fds[rslot].write_end = 0;
-    g_oa_pipe_fds[wslot].used = 1;
-    g_oa_pipe_fds[wslot].pipe = pipe;
-    g_oa_pipe_fds[wslot].write_end = 1;
-    fds[0] = OA_PIPE_FD_BASE + rslot;
-    fds[1] = OA_PIPE_FD_BASE + wslot;
-    return 0;
-}
-
-long oa_pipe_close(int fd) {
-    int slot = oa_pipe_slot(fd);
-    if (slot < 0) {
-        return -9;
-    }
-    oa_pipe_fd_t *entry = &g_oa_pipe_fds[slot];
-    oa_pipe_t *p = &g_oa_pipes[entry->pipe];
     if (entry->write_end) {
-        if (p->writers > 0) {
-            p->writers--;
-        }
-    } else if (p->readers > 0) {
-        p->readers--;
-    }
-    entry->used = 0;
-    if (p->readers == 0 && p->writers == 0) {
-        p->used = 0;
-    }
-    return 0;
-}
-
-long oa_pipe_read(int fd, void *buf, unsigned long len) {
-    int slot = oa_pipe_slot(fd);
-    if (slot < 0 || !buf) {
-        return -22;
-    }
-    oa_pipe_fd_t *entry = &g_oa_pipe_fds[slot];
-    if (entry->write_end) {
-        return -9;
+        return -OA_PIPE_EBADF;
     }
     oa_pipe_t *p = &g_oa_pipes[entry->pipe];
     while (p->count == 0) {
@@ -148,25 +75,27 @@ long oa_pipe_read(int fd, void *buf, unsigned long len) {
     return (long)n;
 }
 
-long oa_pipe_write(int fd, const void *buf, unsigned long len) {
-    int slot = oa_pipe_slot(fd);
-    if (slot < 0 || !buf) {
-        return -22;
+static long oa_pipe_write_impl(oa_fd_t *f, const void *buf, unsigned long len) {
+    oa_pipe_fd_t *entry = oa_pipe_end(f);
+    if (!entry || !entry->used) {
+        return -OA_PIPE_EBADF;
     }
-    oa_pipe_fd_t *entry = &g_oa_pipe_fds[slot];
     if (!entry->write_end) {
-        return -9;
+        return -OA_PIPE_EBADF;
+    }
+    if (!buf) {
+        return -OA_PIPE_EINVAL;
     }
     oa_pipe_t *p = &g_oa_pipes[entry->pipe];
     if (p->readers == 0) {
-        return -32;
+        return -OA_PIPE_EPIPE;
     }
     if (len == 0) {
         return 0;
     }
     while (p->count >= OA_PIPE_BUF) {
         if (p->readers == 0) {
-            return -32;
+            return -OA_PIPE_EPIPE;
         }
         long rc = oa_sleep_ms(1);
         if (rc < 0 && rc != -95 && rc != -38) {
@@ -184,13 +113,31 @@ long oa_pipe_write(int fd, const void *buf, unsigned long len) {
     return (long)n;
 }
 
+static long oa_pipe_close_impl(oa_fd_t *f) {
+    oa_pipe_fd_t *entry = oa_pipe_end(f);
+    if (!entry || !entry->used) {
+        return -OA_PIPE_EBADF;
+    }
+    oa_pipe_t *p = &g_oa_pipes[entry->pipe];
+    if (entry->write_end) {
+        if (p->writers > 0) {
+            p->writers--;
+        }
+    } else if (p->readers > 0) {
+        p->readers--;
+    }
+    entry->used = 0;
+    if (p->readers == 0 && p->writers == 0) {
+        p->used = 0;
+    }
+    return 0;
+}
 
-int oa_fd_poll(int fd) {
-    int slot = oa_pipe_slot(fd);
-    if (slot < 0) {
+static int oa_pipe_poll_impl(oa_fd_t *f) {
+    oa_pipe_fd_t *entry = oa_pipe_end(f);
+    if (!entry || !entry->used) {
         return -1;
     }
-    oa_pipe_fd_t *entry = &g_oa_pipe_fds[slot];
     oa_pipe_t *p = &g_oa_pipes[entry->pipe];
     int events = 0;
     if (entry->write_end) {
@@ -208,4 +155,134 @@ int oa_fd_poll(int fd) {
         }
     }
     return events;
+}
+
+static long oa_pipe_fstat_impl(oa_fd_t *f, oa_stat_t *st) {
+    oa_pipe_fd_t *entry = oa_pipe_end(f);
+    if (!entry || !entry->used) {
+        return -OA_PIPE_EBADF;
+    }
+    if (!st) {
+        return -14;
+    }
+    unsigned char *raw = (unsigned char *)st;
+    for (unsigned long i = 0; i < sizeof(*st); i++) {
+        raw[i] = 0;
+    }
+    st->type = 4;
+    st->mode = 0600U;
+    st->size = 0;
+    return 0;
+}
+
+static long oa_pipe_dup_end(oa_fd_t *f, int newfd) {
+    oa_pipe_fd_t *src = oa_pipe_end(f);
+    if (!src || !src->used) {
+        return -OA_PIPE_EBADF;
+    }
+    int end_slot = -1;
+    for (int i = 0; i < OA_PIPE_ENDS; i++) {
+        if (!g_oa_pipe_fds[i].used) {
+            end_slot = i;
+            break;
+        }
+    }
+    if (end_slot < 0) {
+        return -OA_PIPE_EMFILE;
+    }
+    oa_pipe_fd_t *dst = &g_oa_pipe_fds[end_slot];
+    *dst = *src;
+    oa_pipe_t *p = &g_oa_pipes[dst->pipe];
+    if (dst->write_end) {
+        p->writers++;
+    } else {
+        p->readers++;
+    }
+    int nfd = newfd < 0 ? oa_fd_alloc_virtual(&pipe_ops, dst)
+                        : oa_fd_install_virtual(newfd, &pipe_ops, dst);
+    if (nfd < 0) {
+        if (dst->write_end) {
+            p->writers--;
+        } else {
+            p->readers--;
+        }
+        dst->used = 0;
+        return nfd;
+    }
+    return nfd;
+}
+
+static const oa_fd_ops_t pipe_ops = {
+    .read = oa_pipe_read_impl,
+    .write = oa_pipe_write_impl,
+    .close = oa_pipe_close_impl,
+    .lseek = oa_fd_stub_lseek,
+    .fstat = oa_pipe_fstat_impl,
+    .poll = oa_pipe_poll_impl,
+    .fsync = oa_fd_stub_fsync,
+    .dup = oa_pipe_dup_end,
+    .set_nonblock = 0,
+};
+
+long oa_pipe(int fds[2]) {
+    if (!fds) {
+        return -OA_PIPE_EINVAL;
+    }
+    int pipe_idx = -1;
+    for (int i = 0; i < OA_PIPE_MAX; i++) {
+        if (!g_oa_pipes[i].used) {
+            pipe_idx = i;
+            break;
+        }
+    }
+    if (pipe_idx < 0) {
+        return -OA_PIPE_EMFILE;
+    }
+    int rend = -1;
+    int wend = -1;
+    for (int i = 0; i < OA_PIPE_ENDS; i++) {
+        if (g_oa_pipe_fds[i].used) {
+            continue;
+        }
+        if (rend < 0) {
+            rend = i;
+        } else {
+            wend = i;
+            break;
+        }
+    }
+    if (rend < 0 || wend < 0) {
+        return -OA_PIPE_EMFILE;
+    }
+    oa_pipe_t *p = &g_oa_pipes[pipe_idx];
+    unsigned char *raw = (unsigned char *)p;
+    for (unsigned long i = 0; i < sizeof(*p); i++) {
+        raw[i] = 0;
+    }
+    p->used = 1;
+    p->readers = 1;
+    p->writers = 1;
+    g_oa_pipe_fds[rend].used = 1;
+    g_oa_pipe_fds[rend].pipe = pipe_idx;
+    g_oa_pipe_fds[rend].write_end = 0;
+    g_oa_pipe_fds[wend].used = 1;
+    g_oa_pipe_fds[wend].pipe = pipe_idx;
+    g_oa_pipe_fds[wend].write_end = 1;
+    int rfd = oa_fd_alloc_virtual(&pipe_ops, &g_oa_pipe_fds[rend]);
+    int wfd = oa_fd_alloc_virtual(&pipe_ops, &g_oa_pipe_fds[wend]);
+    if (rfd < 0 || wfd < 0) {
+        if (rfd >= 0) {
+            (void)oa_close(rfd);
+        }
+        if (wfd >= 0) {
+            (void)oa_close(wfd);
+        }
+        g_oa_pipe_fds[rend].used = 0;
+        g_oa_pipe_fds[wend].used = 0;
+        p->used = 0;
+        return rfd < 0 ? rfd : wfd;
+    }
+    fds[0] = rfd;
+    fds[1] = wfd;
+    return 0;
 }

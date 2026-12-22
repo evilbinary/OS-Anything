@@ -22,8 +22,6 @@
 #include "libuser.h"
 #include "musl_internal.h"
 
-static unsigned int g_musl_pkey_next = 1;
-
 /* Keep a small static heap for the freestanding allocator backend.  Large
  * runtimes (for example the Rust NSH desktop daemon) may provide a strong
  * oa_musl_heap_region() symbol backed by their own larger BSS arena. */

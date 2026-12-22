@@ -24,11 +24,14 @@
 #include <sys/time.h>
 #include <sys/uio.h>
 #include <sys/utsname.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "libc.h"
 #include "libuser.h"
 #include "musl_internal.h"
+
+static unsigned int g_musl_pkey_next = 1;
 
 static long stat_from_oa(struct stat *st, const oa_stat_t *oa) {
     if (!st || !oa) {
@@ -38,10 +41,15 @@ static long stat_from_oa(struct stat *st, const oa_stat_t *oa) {
     unsigned int default_mode =
         oa->type == 2 ? 0755U : (oa->type == 3 ? 0777U : 0644U);
     unsigned int mode = oa->mode ? oa->mode : default_mode;
-    st->st_mode = (oa->type == 2
-                       ? S_IFDIR
-                       : (oa->type == 3 ? S_IFLNK : S_IFREG)) |
-                  (mode & 07777U);
+    unsigned int type_mode = S_IFREG;
+    if (oa->type == 2) {
+        type_mode = S_IFDIR;
+    } else if (oa->type == 3) {
+        type_mode = S_IFLNK;
+    } else if (oa->type == 4) {
+        type_mode = S_IFIFO;
+    }
+    st->st_mode = type_mode | (mode & 07777U);
     st->st_dev = 1;
     st->st_ino = 1;
     st->st_nlink = oa->type == 2 ? 2 : 1;
@@ -53,7 +61,7 @@ static long stat_from_oa(struct stat *st, const oa_stat_t *oa) {
     return 0;
 }
 
-#define OA_MUSL_MAX_FD 64
+#define OA_MUSL_MAX_FD 40
 #define OA_MUSL_PATH_MAX 128
 typedef struct {
     unsigned char used;
@@ -139,7 +147,7 @@ static int musl_fd_valid(int fd) {
     if (fd < 0) {
         return 0;
     }
-    if (fd <= 2 || oa_pipe_is_fd(fd)) {
+    if (fd <= 2) {
         return 1;
     }
     oa_stat_t st;
@@ -497,10 +505,15 @@ long musl_sys_fs(long nr, long a0, long a1, long a2, long a3,
         unsigned int default_mode =
             st.type == 2 ? 0755U : (st.type == 3 ? 0777U : 0644U);
         unsigned int mode = st.mode ? st.mode : default_mode;
-        stx.mode = (unsigned short)((st.type == 2
-                                         ? S_IFDIR
-                                         : (st.type == 3 ? S_IFLNK : S_IFREG)) |
-                                    (mode & 07777U));
+        unsigned int type_mode = S_IFREG;
+        if (st.type == 2) {
+            type_mode = S_IFDIR;
+        } else if (st.type == 3) {
+            type_mode = S_IFLNK;
+        } else if (st.type == 4) {
+            type_mode = S_IFIFO;
+        }
+        stx.mode = (unsigned short)(type_mode | (mode & 07777U));
         stx.uid = st.uid;
         stx.gid = st.gid;
         memcpy(out, &stx, sizeof(stx));
@@ -641,6 +654,7 @@ long musl_sys_fs(long nr, long a0, long a1, long a2, long a3,
                     g_musl_fd_meta[fd].flags & 3UL;
                 g_musl_fd_meta[fd].flags = old | status;
             }
+            oa_fd_set_nonblock(fd, (status & (unsigned long)O_NONBLOCK) != 0);
             return 0;
         }
         case F_DUPFD:
@@ -712,6 +726,14 @@ long musl_sys_fs(long nr, long a0, long a1, long a2, long a3,
     case SYS_fsync:
     case SYS_fdatasync:
         return oa_fsync((int)a0);
+    case SYS_syncfs: {
+        int fd = (int)a0;
+        if (!musl_fd_valid(fd)) {
+            return -EBADF;
+        }
+        long rc = oa_fsync(fd);
+        return rc < 0 ? rc : 0;
+    }
     case SYS_ftruncate:
         return oa_ftruncate((int)a0, (unsigned long)a1);
     case SYS_truncate: {
@@ -1070,8 +1092,8 @@ long musl_sys_fs(long nr, long a0, long a1, long a2, long a3,
         }
         int *out = (int *)(unsigned long)a0;
         if (!out) {
-            (void)oa_pipe_close(fds[0]);
-            (void)oa_pipe_close(fds[1]);
+            (void)oa_close(fds[0]);
+            (void)oa_close(fds[1]);
             return -EFAULT;
         }
         out[0] = fds[0];
@@ -1092,6 +1114,558 @@ long musl_sys_fs(long nr, long a0, long a1, long a2, long a3,
         }
         return -ENOTTY;
     }
+    case SYS_flock:
+        if (!musl_fd_valid((int)a0)) {
+            return -EBADF;
+        }
+        return 0;
+    case SYS_mknodat: {
+        const char *path = (const char *)a1;
+        if (!path) {
+            return -EFAULT;
+        }
+        unsigned int type = (unsigned int)a2 & S_IFMT;
+        if (type != 0 && type != S_IFREG) {
+            return -EOPNOTSUPP;
+        }
+        char abs[OA_MUSL_PATH_MAX];
+        int arc = musl_at_resolve((int)a0, path, abs, sizeof(abs));
+        if (arc != 0) {
+            return arc;
+        }
+        long fd = oa_open(abs, O_CREAT | O_EXCL | O_RDWR,
+                          (int)((unsigned int)a2 & 07777U));
+        if (fd < 0) {
+            return fd;
+        }
+        return oa_close((int)fd);
+    }
+    case SYS_statfs:
+    case SYS_fstatfs: {
+        struct statfs *out = (struct statfs *)(unsigned long)a1;
+        if (!out) {
+            return -EFAULT;
+        }
+        if (nr == SYS_statfs) {
+            char abs[OA_MUSL_PATH_MAX];
+            int arc = musl_at_resolve(AT_FDCWD, (const char *)a0, abs,
+                                      sizeof(abs));
+            if (arc != 0) {
+                return arc;
+            }
+            oa_stat_t st;
+            long rc = oa_stat(abs, &st);
+            if (rc < 0) {
+                return rc;
+            }
+        } else if (!musl_fd_valid((int)a0)) {
+            return -EBADF;
+        }
+        memset(out, 0, sizeof(*out));
+        out->f_type = 0x01021994UL;
+        out->f_bsize = 4096;
+        out->f_frsize = 4096;
+        out->f_blocks = 65536;
+        out->f_bfree = 32768;
+        out->f_bavail = 32768;
+        out->f_files = 24;
+        out->f_ffree = 16;
+        out->f_namelen = 31;
+        return 0;
+    }
+    case SYS_fallocate: {
+        int fd = (int)a0;
+        int mode = (int)a1;
+        long offset = (long)a2;
+        long len = (long)a3;
+        if (!musl_fd_valid(fd)) {
+            return -EBADF;
+        }
+        if (mode & ~0x07) {
+            return -EOPNOTSUPP;
+        }
+        if (offset < 0 || len <= 0) {
+            return -EINVAL;
+        }
+        if ((mode & 0x02) && !(mode & 0x01)) {
+            return -EINVAL;
+        }
+        if (mode & 0x01) {
+            return 0;
+        }
+        oa_stat_t st;
+        long rc = oa_fstat(fd, &st);
+        if (rc < 0) {
+            return rc;
+        }
+        unsigned long long end = (unsigned long long)offset +
+                                 (unsigned long long)len;
+        if (end > (unsigned long long)st.size &&
+            end <= (unsigned long long)LONG_MAX) {
+            return oa_ftruncate(fd, (unsigned long)end);
+        }
+        return 0;
+    }
+    case SYS_fchdir: {
+        int fd = (int)a0;
+        musl_fd_meta_init();
+        if (fd < 0 || fd >= OA_MUSL_MAX_FD ||
+            !g_musl_fd_meta[fd].used || !g_musl_fd_meta[fd].path[0]) {
+            return -EBADF;
+        }
+        return oa_chdir(g_musl_fd_meta[fd].path);
+    }
+    case SYS_preadv:
+    case SYS_pwritev:
+    case SYS_preadv2:
+    case SYS_pwritev2: {
+        int fd = (int)a0;
+        const struct iovec *iov = (const struct iovec *)(unsigned long)a1;
+        int count = (int)a2;
+        long long off = (long long)(unsigned int)a3 |
+                        ((long long)(unsigned int)a4 << 32);
+        int write = nr == SYS_pwritev || nr == SYS_pwritev2;
+        if ((nr == SYS_preadv2 || nr == SYS_pwritev2) && a5 != 0) {
+            return -EOPNOTSUPP;
+        }
+        return musl_iov_at(fd, iov, count, off, write);
+    }
+    case SYS_sendfile: {
+        int out_fd = (int)a0;
+        int in_fd = (int)a1;
+        long long *offset = (long long *)(unsigned long)a2;
+        long count = (long)a3;
+        if (count < 0) {
+            return -EINVAL;
+        }
+        if (offset) {
+            long long off = *offset;
+            long rc = musl_copy_range(in_fd, off, 1, out_fd, -1, 0,
+                                      (unsigned long)count);
+            if (rc > 0) {
+                *offset = off + rc;
+            }
+            return rc;
+        }
+        return musl_copy_range(in_fd, -1, 0, out_fd, -1, 0,
+                               (unsigned long)count);
+    }
+    case SYS_copy_file_range: {
+        int in_fd = (int)a0;
+        long long *in_off = (long long *)(unsigned long)a1;
+        int out_fd = (int)a2;
+        long long *out_off = (long long *)(unsigned long)a3;
+        long len = (long)a4;
+        if ((int)a5 != 0 || len < 0) {
+            return (int)a5 != 0 ? -EOPNOTSUPP : -EINVAL;
+        }
+        long long io = in_off ? *in_off : -1;
+        long long oo = out_off ? *out_off : -1;
+        long rc = musl_copy_range(in_fd, io, in_off != 0, out_fd, oo,
+                                  out_off != 0, (unsigned long)len);
+        if (rc > 0) {
+            if (in_off) {
+                *in_off = io + rc;
+            }
+            if (out_off) {
+                *out_off = oo + rc;
+            }
+        }
+        return rc;
+    }
+    case SYS_renameat2: {
+        const char *oldpath = (const char *)a1;
+        const char *newpath = (const char *)a3;
+        long flags = a4;
+        if (!oldpath || !newpath) {
+            return -EFAULT;
+        }
+        if (flags & ~1L) {
+            return -EINVAL;
+        }
+        char oldabs[OA_MUSL_PATH_MAX];
+        char newabs[OA_MUSL_PATH_MAX];
+        int rc = musl_at_resolve((int)a0, oldpath, oldabs, sizeof(oldabs));
+        if (rc != 0) {
+            return rc;
+        }
+        rc = musl_at_resolve((int)a2, newpath, newabs, sizeof(newabs));
+        if (rc != 0) {
+            return rc;
+        }
+        if (flags & 1L) {
+            oa_stat_t st;
+            if (oa_stat(newabs, &st) == 0) {
+                return -EEXIST;
+            }
+        }
+        return oa_rename(oldabs, newabs);
+    }
+    case SYS_faccessat2: {
+        int dirfd = (int)a0;
+        const char *path = (const char *)a1;
+        int flags = (int)a3;
+        if (!path) {
+            return -EFAULT;
+        }
+        if (flags & ~(0x200 | 0x100 | 0x1000)) {
+            return -EINVAL;
+        }
+        char abs[OA_MUSL_PATH_MAX];
+        int rc = musl_at_resolve(dirfd, path, abs, sizeof(abs));
+        if (rc != 0) {
+            return rc;
+        }
+        oa_stat_t st;
+        long src;
+        if (flags & 0x100) {
+            src = oa_lstat(abs, &st);
+        } else {
+            src = oa_stat(abs, &st);
+        }
+        return src < 0 ? src : 0;
+    }
+    case SYS_openat2: {
+        int dirfd = (int)a0;
+        const char *path = (const char *)a1;
+        const void *howp = (const void *)(unsigned long)a2;
+        unsigned long size = (unsigned long)a3;
+        if (!path || !howp) {
+            return -EFAULT;
+        }
+        if (size < 24 || size > 4096) {
+            return -EINVAL;
+        }
+        struct {
+            unsigned long long flags;
+            unsigned long long mode;
+            unsigned long long resolve;
+        } how;
+        memcpy(&how, howp, sizeof(how));
+        if (how.resolve & ~0x3fULL) {
+            return -EINVAL;
+        }
+        return musl_do_openat(dirfd, path, (int)how.flags, (int)how.mode);
+    }
+    case SYS_close_range: {
+        long first = (long)a0;
+        long last = (long)a1;
+        long flags = (long)a2;
+        if (flags & ~6L) {
+            return -EINVAL;
+        }
+        if (first < 0) {
+            first = 0;
+        }
+        if (last > OA_MUSL_MAX_FD - 1) {
+            last = OA_MUSL_MAX_FD - 1;
+        }
+        if (first > last) {
+            return 0;
+        }
+        for (long fd = first; fd <= last; fd++) {
+            if (!musl_fd_valid((int)fd)) {
+                continue;
+            }
+            if (flags & 4L) {
+                musl_fd_meta_set((int)fd, 0, 1, 0);
+            } else {
+                (void)oa_close((int)fd);
+                musl_fd_meta_clear((int)fd);
+            }
+        }
+        return 0;
+    }
+    case SYS_utimensat: {
+        int dirfd = (int)a0;
+        const char *path = (const char *)a1;
+        int flags = (int)a3;
+        if (flags & ~(0x100 | 0x1000)) {
+            return -EINVAL;
+        }
+        if (!path) {
+            return -EFAULT;
+        }
+        if (path[0] == 0) {
+            return dirfd >= 0 && musl_fd_valid(dirfd) ? 0 : -EBADF;
+        }
+        char abs[OA_MUSL_PATH_MAX];
+        int arc = musl_at_resolve(dirfd, path, abs, sizeof(abs));
+        if (arc != 0) {
+            return arc;
+        }
+        oa_stat_t st;
+        long rc = (flags & 0x100) ? oa_lstat(abs, &st)
+                                  : oa_stat(abs, &st);
+        return rc < 0 ? rc : 0;
+    }
+    case SYS_mlock:
+    case SYS_munlock:
+        if (!a0 || a1 == 0) {
+            return -EINVAL;
+        }
+        return 0;
+    case SYS_mlockall:
+    case SYS_munlockall:
+        return 0;
+    case SYS_mlock2:
+        if (!a0 || a1 == 0 || (a2 & ~1L) != 0) {
+            return -EINVAL;
+        }
+        return 0;
+    case SYS_mincore: {
+        unsigned long addr = (unsigned long)a0;
+        unsigned long len = (unsigned long)a1;
+        unsigned char *vec = (unsigned char *)(unsigned long)a2;
+        if (!addr || (addr & 4095UL) != 0 || len == 0 || !vec) {
+            return -EINVAL;
+        }
+        unsigned long pages = (len + 4095UL) / 4096UL;
+        if (pages > 65536UL) {
+            return -ENOMEM;
+        }
+        memset(vec, 1, pages);
+        return 0;
+    }
+    case SYS_remap_file_pages:
+        if (!a0 || (a0 & 4095L) != 0 || a1 <= 0) {
+            return -EINVAL;
+        }
+        return 0;
+    case SYS_pkey_mprotect:
+        if (a3 < 0 || a3 > 15) {
+            return -EINVAL;
+        }
+        return oa_mprotect_ex((void *)(unsigned long)a0,
+                              (unsigned long)a1, (int)a2);
+    case SYS_pkey_alloc:
+        if (a0 != 0 || a1 != 0) {
+            return -EINVAL;
+        }
+        if (g_musl_pkey_next > 15) {
+            return -ENOSPC;
+        }
+        return (long)g_musl_pkey_next++;
+    case SYS_pkey_free:
+        if (a0 < 1 || a0 > 15) {
+            return -EINVAL;
+        }
+        return 0;
+    case SYS_memfd_create: {
+        static unsigned long seq;
+        const char *name = (const char *)(unsigned long)a0;
+        long flags = a1;
+        if (!name || (flags & ~7L) != 0) {
+            return -EINVAL;
+        }
+        char path[64];
+        unsigned long pid = (unsigned long)oa_getpid();
+        unsigned long n = (unsigned long)seq++;
+        unsigned long pos = 0;
+        const char *prefix = "/memfd-";
+        for (unsigned long i = 0; prefix[i]; i++) {
+            path[pos++] = prefix[i];
+        }
+        char num[24];
+        int nlen = 0;
+        if (pid == 0) {
+            num[nlen++] = '0';
+        }
+        while (pid) {
+            num[nlen++] = (char)('0' + pid % 10);
+            pid /= 10;
+        }
+        while (nlen > 0) {
+            path[pos++] = num[--nlen];
+        }
+        path[pos++] = '-';
+        nlen = 0;
+        if (n == 0) {
+            num[nlen++] = '0';
+        }
+        while (n) {
+            num[nlen++] = (char)('0' + n % 10);
+            n /= 10;
+        }
+        while (nlen > 0) {
+            path[pos++] = num[--nlen];
+        }
+        path[pos] = 0;
+        long fd = oa_open(path, O_RDWR | O_CREAT | O_TRUNC, 0600);
+        if (fd >= 0) {
+            musl_fd_meta_set((int)fd, O_RDWR, (flags & 1L) != 0, path);
+        }
+        return fd;
+    }
+    case SYS_epoll_pwait2: {
+        int epfd = (int)a0;
+        struct epoll_event *events =
+            (struct epoll_event *)(unsigned long)a1;
+        int maxevents = (int)a2;
+        const struct timespec *ts =
+            (const struct timespec *)(unsigned long)a3;
+        if (!events || maxevents <= 0 || maxevents > 8) {
+            return -EINVAL;
+        }
+        long timeout = -1;
+        if (ts) {
+            if (ts->tv_sec < 0 || ts->tv_nsec < 0 ||
+                ts->tv_nsec >= 1000000000L) {
+                return -EINVAL;
+            }
+            long long ms = (long long)ts->tv_sec * 1000LL +
+                           (ts->tv_nsec + 999999L) / 1000000L;
+            timeout = ms > 0x7fffffffLL ? 0x7fffffffL : (long)ms;
+        }
+        oa_epoll_event_t out[8];
+        long rc = oa_epoll_wait(epfd, out, maxevents, timeout);
+        if (rc < 0) {
+            return rc;
+        }
+        for (long i = 0; i < rc; i++) {
+            memset(&events[i], 0, sizeof(events[i]));
+            events[i].events = out[i].events;
+            memcpy(&events[i].data, &out[i].data, sizeof(events[i].data));
+        }
+        return rc;
+    }
+    case SYS_eventfd2: {
+        long fd = oa_eventfd2((unsigned int)a0, (int)a1);
+        if (fd >= 0) {
+            musl_fd_meta_set((int)fd, (int)a1,
+                             ((int)a1 & O_CLOEXEC) != 0, 0);
+        }
+        return fd;
+    }
+    case SYS_timerfd_create: {
+        long fd = oa_timerfd_create((int)a0, (int)a1);
+        if (fd >= 0) {
+            musl_fd_meta_set((int)fd, (int)a1,
+                             ((int)a1 & O_CLOEXEC) != 0, 0);
+        }
+        return fd;
+    }
+    case SYS_timerfd_settime: {
+        int fd = (int)a0;
+        const struct itimerspec *newv =
+            (const struct itimerspec *)(unsigned long)a2;
+        struct itimerspec *oldv =
+            (struct itimerspec *)(unsigned long)a3;
+        if (!newv) {
+            return -EFAULT;
+        }
+        oa_itimerspec_t n;
+        oa_itimerspec_t o;
+        memset(&n, 0, sizeof(n));
+        n.it_interval.tv_sec = (long long)newv->it_interval.tv_sec;
+        n.it_interval.tv_nsec = (long long)newv->it_interval.tv_nsec;
+        n.it_value.tv_sec = (long long)newv->it_value.tv_sec;
+        n.it_value.tv_nsec = (long long)newv->it_value.tv_nsec;
+        long rc = oa_timerfd_settime(fd, (int)a1, &n, oldv ? &o : 0);
+        if (rc == 0 && oldv) {
+            memset(oldv, 0, sizeof(*oldv));
+            oldv->it_interval.tv_sec = (time_t)o.it_interval.tv_sec;
+            oldv->it_interval.tv_nsec = (long)o.it_interval.tv_nsec;
+            oldv->it_value.tv_sec = (time_t)o.it_value.tv_sec;
+            oldv->it_value.tv_nsec = (long)o.it_value.tv_nsec;
+        }
+        return rc;
+    }
+    case SYS_timerfd_gettime: {
+        int fd = (int)a0;
+        struct itimerspec *cur = (struct itimerspec *)(unsigned long)a1;
+        if (!cur) {
+            return -EFAULT;
+        }
+        oa_itimerspec_t c;
+        long rc = oa_timerfd_gettime(fd, &c);
+        if (rc == 0) {
+            memset(cur, 0, sizeof(*cur));
+            cur->it_interval.tv_sec = (time_t)c.it_interval.tv_sec;
+            cur->it_interval.tv_nsec = (long)c.it_interval.tv_nsec;
+            cur->it_value.tv_sec = (time_t)c.it_value.tv_sec;
+            cur->it_value.tv_nsec = (long)c.it_value.tv_nsec;
+        }
+        return rc;
+    }
+    case SYS_cachestat: {
+        int fd = (int)a0;
+        const struct {
+            unsigned long long off;
+            unsigned long long len;
+        } *range = (const void *)(unsigned long)a1;
+        struct {
+            unsigned long long nr_cache;
+            unsigned long long nr_dirty;
+            unsigned long long nr_writeback;
+            unsigned long long nr_evicted;
+            unsigned long long nr_recently_evicted;
+        } *out = (void *)(unsigned long)a2;
+        if (!range || !out) {
+            return -EFAULT;
+        }
+        if (a3 != 0) {
+            return -EINVAL;
+        }
+        if (!musl_fd_valid(fd)) {
+            return -EBADF;
+        }
+        memset(out, 0, sizeof(*out));
+        if (range->len > 0) {
+            out->nr_cache = (range->len + 4095ULL) / 4096ULL;
+        }
+        return 0;
+    }
+    case SYS_kcmp: {
+        int pid1 = (int)a0;
+        int pid2 = (int)a1;
+        int type = (int)a2;
+        unsigned long idx1 = (unsigned long)a3;
+        unsigned long idx2 = (unsigned long)a4;
+        long self = oa_getpid();
+        if (pid1 <= 0 || pid2 <= 0) {
+            return -ESRCH;
+        }
+        if (pid1 != self || pid2 != self) {
+            return -EPERM;
+        }
+        if (type == 0) { /* KCMP_FILE */
+            musl_fd_meta_init();
+            if (!musl_fd_valid((int)idx1) || !musl_fd_valid((int)idx2)) {
+                return -EBADF;
+            }
+            if (idx1 == idx2) {
+                return 0;
+            }
+            const char *p1 = idx1 < OA_MUSL_MAX_FD
+                                 ? g_musl_fd_meta[idx1].path
+                                 : "";
+            const char *p2 = idx2 < OA_MUSL_MAX_FD
+                                 ? g_musl_fd_meta[idx2].path
+                                 : "";
+            if (p1[0] && p2[0] && strcmp(p1, p2) == 0) {
+                return 0;
+            }
+            return 1;
+        }
+        if (type >= 1 && type <= 6) {
+            return 0;
+        }
+        return -EINVAL;
+    }
+    case SYS_setxattr:
+    case SYS_lsetxattr:
+    case SYS_fsetxattr:
+    case SYS_getxattr:
+    case SYS_lgetxattr:
+    case SYS_fgetxattr:
+    case SYS_listxattr:
+    case SYS_llistxattr:
+    case SYS_flistxattr:
+    case SYS_removexattr:
+    case SYS_lremovexattr:
+    case SYS_fremovexattr:
+        return -EOPNOTSUPP;
     default:
         return OA_MUSL_SYSCALL_UNHANDLED;
     }

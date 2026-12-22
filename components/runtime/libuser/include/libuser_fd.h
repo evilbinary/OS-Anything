@@ -1,0 +1,53 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: Apache-2.0
+ * Date: 2026-12-22
+ *
+ * Internal file-descriptor table and per-fd operation vtable shared by
+ * libuser sources and backends.
+ */
+
+#ifndef OA_LIBUSER_FD_H
+#define OA_LIBUSER_FD_H
+
+#include "libuser.h"
+
+#define OA_FD_BACKEND_MAX 16
+#define OA_FD_MAX 40
+
+typedef struct oa_fd oa_fd_t;
+
+typedef struct oa_fd_ops {
+    long (*read)(oa_fd_t *f, void *buf, unsigned long len);
+    long (*write)(oa_fd_t *f, const void *buf, unsigned long len);
+    long (*close)(oa_fd_t *f);
+    long (*lseek)(oa_fd_t *f, long offset, int whence);
+    long (*fstat)(oa_fd_t *f, oa_stat_t *st);
+    int (*poll)(oa_fd_t *f);
+    long (*fsync)(oa_fd_t *f);
+    long (*dup)(oa_fd_t *f, int newfd);
+    void (*set_nonblock)(oa_fd_t *f, int on);
+} oa_fd_ops_t;
+
+struct oa_fd {
+    const oa_fd_ops_t *ops;
+    void *priv;
+    int fd;
+    int reserved;
+};
+
+oa_fd_t *oa_fd_slot(int fd);
+int oa_fd_alloc_virtual(const oa_fd_ops_t *ops, void *priv);
+int oa_fd_install_virtual(int fd, const oa_fd_ops_t *ops, void *priv);
+void oa_fd_bind_native(int fd);
+long oa_fd_dup_shared(oa_fd_t *f, int newfd, const oa_fd_ops_t *ops,
+                      int *refs);
+
+long oa_fd_stub_lseek(oa_fd_t *f, long offset, int whence);
+long oa_fd_stub_fstat(oa_fd_t *f, oa_stat_t *st);
+long oa_fd_stub_fsync(oa_fd_t *f);
+
+extern const oa_fd_ops_t oa_backend_fd_ops;
+
+#endif

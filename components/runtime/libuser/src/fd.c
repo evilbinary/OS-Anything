@@ -1,0 +1,745 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: Apache-2.0
+ * Date: 2026-12-22
+ *
+ * Unified descriptor table and anonymous descriptors (eventfd, timerfd,
+ * pidfd).  Every fd has an oa_fd_ops_t table bound at creation, so each
+ * operation is one indirect call without type branches.
+ */
+
+#include "libuser.h"
+#include "libuser_fd.h"
+
+#define OA_FD_EBADF 9
+#define OA_FD_EAGAIN 11
+#define OA_FD_EINVAL 22
+#define OA_FD_EMFILE 24
+#define OA_FD_ESPIPE 29
+#define OA_FD_EFAULT 14
+#define OA_FD_EPERM 1
+
+#define OA_EVENTFD_SEMAPHORE 1
+#define OA_TFD_TIMER_ABSTIME 1
+#define OA_TFD_TIMER_CANCEL_ON_SET 2
+#define OA_O_NONBLOCK 0x800
+#define OA_O_CLOEXEC 0x80000
+
+#define OA_EVENTFD_MAX 8
+#define OA_TIMERFD_MAX 8
+#define OA_PIDFD_MAX 8
+
+typedef struct {
+    int refs;
+    unsigned char refs_pad[4];
+    int nonblock;
+    int semaphore;
+    unsigned long long value;
+} oa_eventfd_t;
+
+typedef struct {
+    int refs;
+    int nonblock;
+    int clockid;
+    int armed;
+    unsigned long long ticks;
+    long long next_ms;
+    long long interval_ms;
+} oa_timerfd_t;
+
+typedef struct {
+    int refs;
+    int nonblock;
+    int pid;
+} oa_pidfd_t;
+
+static oa_eventfd_t g_eventfds[OA_EVENTFD_MAX];
+static oa_timerfd_t g_timerfds[OA_TIMERFD_MAX];
+static oa_pidfd_t g_pidfds[OA_PIDFD_MAX];
+static oa_fd_t g_fds[OA_FD_MAX];
+static int g_fds_ready;
+
+static void oa_zero(void *ptr, unsigned long len) {
+    unsigned char *p = (unsigned char *)ptr;
+    for (unsigned long i = 0; i < len; i++) {
+        p[i] = 0;
+    }
+}
+
+static void oa_copy(void *dst, const void *src, unsigned long len) {
+    unsigned char *d = (unsigned char *)dst;
+    const unsigned char *s = (const unsigned char *)src;
+    for (unsigned long i = 0; i < len; i++) {
+        d[i] = s[i];
+    }
+}
+
+static void oa_fd_init_table(void) {
+    if (g_fds_ready) {
+        return;
+    }
+    g_fds_ready = 1;
+    for (int i = 0; i < OA_FD_MAX; i++) {
+        g_fds[i].ops = i < OA_FD_BACKEND_MAX ? &oa_backend_fd_ops : 0;
+        g_fds[i].priv = 0;
+        g_fds[i].fd = i;
+        g_fds[i].reserved = 0;
+    }
+}
+
+oa_fd_t *oa_fd_slot(int fd) {
+    if (fd < 0 || fd >= OA_FD_MAX) {
+        return 0;
+    }
+    if (!g_fds_ready) {
+        oa_fd_init_table();
+    }
+    return &g_fds[fd];
+}
+
+void oa_fd_bind_native(int fd) {
+    if (fd < 0 || fd >= OA_FD_MAX) {
+        return;
+    }
+    if (!g_fds_ready) {
+        oa_fd_init_table();
+    }
+    if (fd < OA_FD_BACKEND_MAX || !g_fds[fd].ops) {
+        g_fds[fd].ops = &oa_backend_fd_ops;
+        g_fds[fd].priv = 0;
+        g_fds[fd].fd = fd;
+    }
+}
+
+int oa_fd_alloc_virtual(const oa_fd_ops_t *ops, void *priv) {
+    if (!g_fds_ready) {
+        oa_fd_init_table();
+    }
+    if (!ops) {
+        return -OA_FD_EINVAL;
+    }
+    for (int i = OA_FD_BACKEND_MAX; i < OA_FD_MAX; i++) {
+        if (!g_fds[i].ops) {
+            g_fds[i].ops = ops;
+            g_fds[i].priv = priv;
+            g_fds[i].fd = i;
+            return i;
+        }
+    }
+    return -OA_FD_EMFILE;
+}
+
+static long oa_fd_close_slot(int fd) {
+    oa_fd_t *f = &g_fds[fd];
+    if (!f->ops) {
+        return -OA_FD_EBADF;
+    }
+    long rc = f->ops->close(f);
+    if (fd >= OA_FD_BACKEND_MAX) {
+        f->ops = 0;
+        f->priv = 0;
+    }
+    return rc;
+}
+
+int oa_fd_install_virtual(int fd, const oa_fd_ops_t *ops, void *priv) {
+    if (fd < OA_FD_BACKEND_MAX || fd >= OA_FD_MAX || !ops) {
+        return -OA_FD_EINVAL;
+    }
+    if (!g_fds_ready) {
+        oa_fd_init_table();
+    }
+    if (g_fds[fd].ops) {
+        (void)oa_fd_close_slot(fd);
+    }
+    g_fds[fd].ops = ops;
+    g_fds[fd].priv = priv;
+    g_fds[fd].fd = fd;
+    return fd;
+}
+
+long oa_fd_dup_shared(oa_fd_t *f, int newfd, const oa_fd_ops_t *ops,
+                      int *refs) {
+    if (!f || !ops || !refs) {
+        return -OA_FD_EINVAL;
+    }
+    int nfd = newfd < 0 ? oa_fd_alloc_virtual(ops, f->priv)
+                        : oa_fd_install_virtual(newfd, ops, f->priv);
+    if (nfd < 0) {
+        return nfd;
+    }
+    (*refs)++;
+    return nfd;
+}
+
+long oa_fd_stub_lseek(oa_fd_t *f, long offset, int whence) {
+    (void)f;
+    (void)offset;
+    (void)whence;
+    return -OA_FD_ESPIPE;
+}
+
+long oa_fd_stub_fstat(oa_fd_t *f, oa_stat_t *st) {
+    (void)f;
+    if (!st) {
+        return -OA_FD_EFAULT;
+    }
+    oa_zero(st, sizeof(*st));
+    st->type = 5;
+    st->mode = 0600U;
+    st->size = 0;
+    return 0;
+}
+
+long oa_fd_stub_fsync(oa_fd_t *f) {
+    (void)f;
+    return 0;
+}
+
+static const oa_fd_ops_t g_eventfd_ops;
+static const oa_fd_ops_t g_timerfd_ops;
+static const oa_fd_ops_t g_pidfd_ops;
+
+/* ---- shared timer helpers ---------------------------------------------- */
+
+static long long oa_timer_clock_ms(int clockid) {
+    return oa_clock_ms_for(clockid);
+}
+
+static long long oa_timer_timespec_ms(long long sec, long long nsec) {
+    return sec * 1000LL + (nsec + 999999LL) / 1000000LL;
+}
+
+static void oa_timer_expire(oa_timerfd_t *t, long long now) {
+    if (!t->armed || now < t->next_ms) {
+        return;
+    }
+    if (t->interval_ms > 0) {
+        long long delta = now - t->next_ms;
+        long long n = delta / t->interval_ms + 1;
+        t->ticks += (unsigned long long)n;
+        t->next_ms += n * t->interval_ms;
+    } else {
+        t->ticks++;
+        t->armed = 0;
+    }
+}
+
+void oa_fd_poll_update(void) {
+    for (int i = 0; i < OA_TIMERFD_MAX; i++) {
+        oa_timerfd_t *t = &g_timerfds[i];
+        if (t->refs > 0) {
+            oa_timer_expire(t, oa_timer_clock_ms(t->clockid));
+        }
+    }
+}
+
+/* ---- eventfd ----------------------------------------------------------- */
+
+static long oa_eventfd_read(oa_fd_t *f, void *buf, unsigned long len) {
+    oa_eventfd_t *e = (oa_eventfd_t *)f->priv;
+    if (!buf) {
+        return -OA_FD_EFAULT;
+    }
+    if (len < 8) {
+        return -OA_FD_EINVAL;
+    }
+    while (e->value == 0) {
+        if (e->nonblock) {
+            return -OA_FD_EAGAIN;
+        }
+        long rc = oa_sleep_ms(1);
+        if (rc < 0 && rc != -95 && rc != -38) {
+            return rc;
+        }
+    }
+    unsigned long long out;
+    if (e->semaphore) {
+        out = 1;
+        e->value--;
+    } else {
+        out = e->value;
+        e->value = 0;
+    }
+    oa_copy(buf, &out, 8);
+    return 8;
+}
+
+static long oa_eventfd_write(oa_fd_t *f, const void *buf, unsigned long len) {
+    oa_eventfd_t *e = (oa_eventfd_t *)f->priv;
+    if (!buf) {
+        return -OA_FD_EFAULT;
+    }
+    if (len != 8) {
+        return -OA_FD_EINVAL;
+    }
+    unsigned long long add = 0;
+    oa_copy(&add, buf, 8);
+    if (add == ~0ULL) {
+        return -OA_FD_EINVAL;
+    }
+    for (;;) {
+        if (add <= (~0ULL - 1ULL) - e->value) {
+            e->value += add;
+            return 8;
+        }
+        if (e->nonblock) {
+            return -OA_FD_EAGAIN;
+        }
+        long rc = oa_sleep_ms(1);
+        if (rc < 0 && rc != -95 && rc != -38) {
+            return rc;
+        }
+    }
+}
+
+static long oa_eventfd_close(oa_fd_t *f) {
+    oa_eventfd_t *e = (oa_eventfd_t *)f->priv;
+    if (e && e->refs > 0) {
+        e->refs--;
+        if (e->refs == 0) {
+            oa_zero(e, sizeof(*e));
+        }
+    }
+    return 0;
+}
+
+static int oa_eventfd_poll(oa_fd_t *f) {
+    oa_eventfd_t *e = (oa_eventfd_t *)f->priv;
+    int events = 0;
+    if (e->value > 0) {
+        events |= OA_POLLIN;
+    }
+    if (e->value < (~0ULL - 1ULL)) {
+        events |= OA_POLLOUT;
+    }
+    return events;
+}
+
+static void oa_eventfd_set_nonblock(oa_fd_t *f, int on) {
+    oa_eventfd_t *e = (oa_eventfd_t *)f->priv;
+    e->nonblock = on ? 1 : 0;
+}
+
+static long oa_eventfd_dup(oa_fd_t *f, int newfd) {
+    oa_eventfd_t *e = (oa_eventfd_t *)f->priv;
+    return oa_fd_dup_shared(f, newfd, &g_eventfd_ops, &e->refs);
+}
+
+static const oa_fd_ops_t g_eventfd_ops = {
+    .read = oa_eventfd_read,
+    .write = oa_eventfd_write,
+    .close = oa_eventfd_close,
+    .lseek = oa_fd_stub_lseek,
+    .fstat = oa_fd_stub_fstat,
+    .poll = oa_eventfd_poll,
+    .fsync = oa_fd_stub_fsync,
+    .dup = oa_eventfd_dup,
+    .set_nonblock = oa_eventfd_set_nonblock,
+};
+
+/* ---- timerfd ----------------------------------------------------------- */
+
+static long oa_timerfd_read(oa_fd_t *f, void *buf, unsigned long len) {
+    oa_timerfd_t *t = (oa_timerfd_t *)f->priv;
+    if (!buf) {
+        return -OA_FD_EFAULT;
+    }
+    if (len < 8) {
+        return -OA_FD_EINVAL;
+    }
+    for (;;) {
+        oa_timer_expire(t, oa_timer_clock_ms(t->clockid));
+        if (t->ticks > 0) {
+            break;
+        }
+        if (t->nonblock || !t->armed) {
+            return t->armed ? -OA_FD_EAGAIN : 0;
+        }
+        long rc = oa_sleep_ms(1);
+        if (rc < 0 && rc != -95 && rc != -38) {
+            return rc;
+        }
+    }
+    unsigned long long out = t->ticks;
+    t->ticks = 0;
+    oa_copy(buf, &out, 8);
+    return 8;
+}
+
+static long oa_timerfd_write(oa_fd_t *f, const void *buf, unsigned long len) {
+    (void)f;
+    (void)buf;
+    (void)len;
+    return -OA_FD_EINVAL;
+}
+
+static long oa_timerfd_close(oa_fd_t *f) {
+    oa_timerfd_t *t = (oa_timerfd_t *)f->priv;
+    if (t && t->refs > 0) {
+        t->refs--;
+        if (t->refs == 0) {
+            oa_zero(t, sizeof(*t));
+        }
+    }
+    return 0;
+}
+
+static int oa_timerfd_poll(oa_fd_t *f) {
+    oa_timerfd_t *t = (oa_timerfd_t *)f->priv;
+    oa_timer_expire(t, oa_timer_clock_ms(t->clockid));
+    return t->ticks > 0 ? OA_POLLIN : 0;
+}
+
+static void oa_timerfd_set_nonblock(oa_fd_t *f, int on) {
+    oa_timerfd_t *t = (oa_timerfd_t *)f->priv;
+    t->nonblock = on ? 1 : 0;
+}
+
+static long oa_timerfd_dup(oa_fd_t *f, int newfd) {
+    oa_timerfd_t *t = (oa_timerfd_t *)f->priv;
+    return oa_fd_dup_shared(f, newfd, &g_timerfd_ops, &t->refs);
+}
+
+static const oa_fd_ops_t g_timerfd_ops = {
+    .read = oa_timerfd_read,
+    .write = oa_timerfd_write,
+    .close = oa_timerfd_close,
+    .lseek = oa_fd_stub_lseek,
+    .fstat = oa_fd_stub_fstat,
+    .poll = oa_timerfd_poll,
+    .fsync = oa_fd_stub_fsync,
+    .dup = oa_timerfd_dup,
+    .set_nonblock = oa_timerfd_set_nonblock,
+};
+
+/* ---- pidfd ------------------------------------------------------------- */
+
+static long oa_pidfd_read(oa_fd_t *f, void *buf, unsigned long len) {
+    (void)f;
+    (void)buf;
+    (void)len;
+    return -OA_FD_EINVAL;
+}
+
+static long oa_pidfd_write(oa_fd_t *f, const void *buf, unsigned long len) {
+    (void)f;
+    (void)buf;
+    (void)len;
+    return -OA_FD_EINVAL;
+}
+
+static long oa_pidfd_close(oa_fd_t *f) {
+    oa_pidfd_t *p = (oa_pidfd_t *)f->priv;
+    if (p && p->refs > 0) {
+        p->refs--;
+        if (p->refs == 0) {
+            oa_zero(p, sizeof(*p));
+        }
+    }
+    return 0;
+}
+
+static int oa_pidfd_poll(oa_fd_t *f) {
+    (void)f;
+    return 0;
+}
+
+static void oa_pidfd_set_nonblock(oa_fd_t *f, int on) {
+    oa_pidfd_t *p = (oa_pidfd_t *)f->priv;
+    p->nonblock = on ? 1 : 0;
+}
+
+static long oa_pidfd_dup(oa_fd_t *f, int newfd) {
+    oa_pidfd_t *p = (oa_pidfd_t *)f->priv;
+    return oa_fd_dup_shared(f, newfd, &g_pidfd_ops, &p->refs);
+}
+
+static const oa_fd_ops_t g_pidfd_ops = {
+    .read = oa_pidfd_read,
+    .write = oa_pidfd_write,
+    .close = oa_pidfd_close,
+    .lseek = oa_fd_stub_lseek,
+    .fstat = oa_fd_stub_fstat,
+    .poll = oa_pidfd_poll,
+    .fsync = oa_fd_stub_fsync,
+    .dup = oa_pidfd_dup,
+    .set_nonblock = oa_pidfd_set_nonblock,
+};
+
+/* ---- public anonymous fd creation ------------------------------------- */
+
+long oa_eventfd2(unsigned int initval, int flags) {
+    if (flags & ~(OA_EVENTFD_SEMAPHORE | OA_O_NONBLOCK | OA_O_CLOEXEC)) {
+        return -OA_FD_EINVAL;
+    }
+    int idx = -1;
+    for (int i = 0; i < OA_EVENTFD_MAX; i++) {
+        if (g_eventfds[i].refs == 0) {
+            idx = i;
+            break;
+        }
+    }
+    if (idx < 0) {
+        return -OA_FD_EMFILE;
+    }
+    int fd = oa_fd_alloc_virtual(&g_eventfd_ops, &g_eventfds[idx]);
+    if (fd < 0) {
+        return fd;
+    }
+    oa_eventfd_t *e = &g_eventfds[idx];
+    oa_zero(e, sizeof(*e));
+    e->refs = 1;
+    e->nonblock = (flags & OA_O_NONBLOCK) != 0;
+    e->semaphore = (flags & OA_EVENTFD_SEMAPHORE) != 0;
+    e->value = initval;
+    return fd;
+}
+
+long oa_timerfd_create(int clockid, int flags) {
+    if (flags & ~(OA_O_NONBLOCK | OA_O_CLOEXEC)) {
+        return -OA_FD_EINVAL;
+    }
+    int base = clockid;
+    if (base == 8) {
+        base = 0;
+    } else if (base == 9) {
+        base = 7;
+    }
+    if (base != 0 && base != 1 && base != 7) {
+        return -OA_FD_EINVAL;
+    }
+    int idx = -1;
+    for (int i = 0; i < OA_TIMERFD_MAX; i++) {
+        if (g_timerfds[i].refs == 0) {
+            idx = i;
+            break;
+        }
+    }
+    if (idx < 0) {
+        return -OA_FD_EMFILE;
+    }
+    int fd = oa_fd_alloc_virtual(&g_timerfd_ops, &g_timerfds[idx]);
+    if (fd < 0) {
+        return fd;
+    }
+    oa_timerfd_t *t = &g_timerfds[idx];
+    oa_zero(t, sizeof(*t));
+    t->refs = 1;
+    t->clockid = base;
+    t->nonblock = (flags & OA_O_NONBLOCK) != 0;
+    return fd;
+}
+
+long oa_timerfd_settime(int fd, int flags, const oa_itimerspec_t *newv,
+                        oa_itimerspec_t *oldv) {
+    oa_fd_t *f = oa_fd_slot(fd);
+    if (!f || !f->ops || f->ops != &g_timerfd_ops) {
+        return -OA_FD_EBADF;
+    }
+    oa_timerfd_t *t = (oa_timerfd_t *)f->priv;
+    if (!newv || (flags & ~(OA_TFD_TIMER_ABSTIME |
+                            OA_TFD_TIMER_CANCEL_ON_SET))) {
+        return -OA_FD_EINVAL;
+    }
+    if (newv->it_value.tv_sec < 0 || newv->it_value.tv_nsec < 0 ||
+        newv->it_value.tv_nsec >= 1000000000LL ||
+        newv->it_interval.tv_sec < 0 ||
+        newv->it_interval.tv_nsec < 0 ||
+        newv->it_interval.tv_nsec >= 1000000000LL) {
+        return -OA_FD_EINVAL;
+    }
+    long long now = oa_timer_clock_ms(t->clockid);
+    oa_timer_expire(t, now);
+    if (oldv) {
+        if (t->armed && t->next_ms > now) {
+            long long rem = t->next_ms - now;
+            oldv->it_value.tv_sec = rem / 1000LL;
+            oldv->it_value.tv_nsec = (rem % 1000LL) * 1000000LL;
+        } else {
+            oldv->it_value.tv_sec = 0;
+            oldv->it_value.tv_nsec = 0;
+        }
+        oldv->it_interval.tv_sec = t->interval_ms / 1000LL;
+        oldv->it_interval.tv_nsec = (t->interval_ms % 1000LL) * 1000000LL;
+    }
+    long long value_ms =
+        oa_timer_timespec_ms(newv->it_value.tv_sec, newv->it_value.tv_nsec);
+    long long interval_ms = oa_timer_timespec_ms(newv->it_interval.tv_sec,
+                                                 newv->it_interval.tv_nsec);
+    if (value_ms == 0 && interval_ms == 0) {
+        t->armed = 0;
+        t->next_ms = 0;
+        t->interval_ms = 0;
+        t->ticks = 0;
+        return 0;
+    }
+    t->interval_ms = interval_ms;
+    t->armed = 1;
+    t->ticks = 0;
+    if (flags & OA_TFD_TIMER_ABSTIME) {
+        t->next_ms = value_ms;
+    } else {
+        t->next_ms = now + value_ms;
+    }
+    return 0;
+}
+
+long oa_timerfd_gettime(int fd, oa_itimerspec_t *cur) {
+    oa_fd_t *f = oa_fd_slot(fd);
+    if (!f || !f->ops || f->ops != &g_timerfd_ops) {
+        return -OA_FD_EBADF;
+    }
+    oa_timerfd_t *t = (oa_timerfd_t *)f->priv;
+    if (!cur) {
+        return -OA_FD_EINVAL;
+    }
+    long long now = oa_timer_clock_ms(t->clockid);
+    oa_timer_expire(t, now);
+    if (t->armed && t->next_ms > now) {
+        long long rem = t->next_ms - now;
+        cur->it_value.tv_sec = rem / 1000LL;
+        cur->it_value.tv_nsec = (rem % 1000LL) * 1000000LL;
+    } else {
+        cur->it_value.tv_sec = 0;
+        cur->it_value.tv_nsec = 0;
+    }
+    cur->it_interval.tv_sec = t->interval_ms / 1000LL;
+    cur->it_interval.tv_nsec = (t->interval_ms % 1000LL) * 1000000LL;
+    return 0;
+}
+
+long oa_pidfd_open(int pid, int flags) {
+    if (pid <= 0 || (flags & ~(OA_O_NONBLOCK | OA_O_CLOEXEC))) {
+        return -OA_FD_EINVAL;
+    }
+    int idx = -1;
+    for (int i = 0; i < OA_PIDFD_MAX; i++) {
+        if (g_pidfds[i].refs == 0) {
+            idx = i;
+            break;
+        }
+    }
+    if (idx < 0) {
+        return -OA_FD_EMFILE;
+    }
+    int fd = oa_fd_alloc_virtual(&g_pidfd_ops, &g_pidfds[idx]);
+    if (fd < 0) {
+        return fd;
+    }
+    oa_pidfd_t *p = &g_pidfds[idx];
+    oa_zero(p, sizeof(*p));
+    p->refs = 1;
+    p->pid = pid;
+    p->nonblock = (flags & OA_O_NONBLOCK) != 0;
+    return fd;
+}
+
+long oa_pidfd_pid(int fd) {
+    oa_fd_t *f = oa_fd_slot(fd);
+    if (!f || !f->ops || f->ops != &g_pidfd_ops) {
+        return -OA_FD_EBADF;
+    }
+    oa_pidfd_t *p = (oa_pidfd_t *)f->priv;
+    return p->pid;
+}
+
+long oa_pidfd_send_signal(int pidfd, int sig, int flags) {
+    long pid = oa_pidfd_pid(pidfd);
+    if (pid < 0) {
+        return pid;
+    }
+    if (flags != 0 || sig < 0 || sig >= 65) {
+        return -OA_FD_EINVAL;
+    }
+    if (sig == 0) {
+        return 0;
+    }
+    return oa_kill(pid, sig);
+}
+
+long oa_pidfd_getfd(int pidfd, int targetfd, int flags) {
+    long pid = oa_pidfd_pid(pidfd);
+    if (pid < 0) {
+        return pid;
+    }
+    if (flags != 0) {
+        return -OA_FD_EINVAL;
+    }
+    if (pid != oa_getpid()) {
+        return -OA_FD_EPERM;
+    }
+    return oa_dup(targetfd);
+}
+
+/* ---- generic fd entry points ------------------------------------------ */
+
+static oa_fd_t *oa_fd_get(int fd) {
+    oa_fd_t *f = oa_fd_slot(fd);
+    return f && f->ops ? f : 0;
+}
+
+long oa_close(int fd) {
+    oa_fd_t *f = oa_fd_slot(fd);
+    if (!f || !f->ops) {
+        return -OA_FD_EBADF;
+    }
+    return oa_fd_close_slot(fd);
+}
+
+long oa_read(int fd, void *buf, unsigned long len) {
+    oa_fd_t *f = oa_fd_get(fd);
+    return f ? f->ops->read(f, buf, len) : -OA_FD_EBADF;
+}
+
+long oa_write(int fd, const void *buf, unsigned long len) {
+    oa_fd_t *f = oa_fd_get(fd);
+    return f ? f->ops->write(f, buf, len) : -OA_FD_EBADF;
+}
+
+long oa_lseek(int fd, long offset, int whence) {
+    oa_fd_t *f = oa_fd_get(fd);
+    return f ? f->ops->lseek(f, offset, whence) : -OA_FD_EBADF;
+}
+
+long oa_fstat(int fd, oa_stat_t *st) {
+    oa_fd_t *f = oa_fd_get(fd);
+    return f ? f->ops->fstat(f, st) : -OA_FD_EBADF;
+}
+
+long oa_fsync(int fd) {
+    oa_fd_t *f = oa_fd_get(fd);
+    return f ? f->ops->fsync(f) : -OA_FD_EBADF;
+}
+
+long oa_dup(int fd) {
+    oa_fd_t *f = oa_fd_get(fd);
+    return f ? f->ops->dup(f, -1) : -OA_FD_EBADF;
+}
+
+long oa_dup2(int oldfd, int newfd) {
+    oa_fd_t *f = oa_fd_get(oldfd);
+    if (!f || newfd < 0) {
+        return -OA_FD_EBADF;
+    }
+    if (oldfd == newfd) {
+        return newfd;
+    }
+    return f->ops->dup(f, newfd);
+}
+
+int oa_fd_poll(int fd) {
+    oa_fd_t *f = oa_fd_get(fd);
+    if (!f || !f->ops->poll) {
+        return -1;
+    }
+    return f->ops->poll(f);
+}
+
+void oa_fd_set_nonblock(int fd, int on) {
+    oa_fd_t *f = oa_fd_get(fd);
+    if (f && f->ops->set_nonblock) {
+        f->ops->set_nonblock(f, on);
+    }
+}

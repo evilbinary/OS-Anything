@@ -63,6 +63,7 @@ long oa_poll(oa_pollfd_t *fds, unsigned long nfds, long timeout_ms) {
     }
     long elapsed = 0;
     for (;;) {
+        oa_fd_poll_update();
         long ready = 0;
         for (unsigned long i = 0; i < nfds; i++) {
             fds[i].revents = 0;

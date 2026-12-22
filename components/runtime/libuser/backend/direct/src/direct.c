@@ -10,6 +10,7 @@
  */
 
 #include "libuser.h"
+#include "libuser_fd.h"
 #include "serial.h"
 #include "direct_vfs.h"
 
@@ -67,24 +68,25 @@ long oa_open(const char *path, int flags, int mode) {
     if (direct_vfs_ensure() != 0 || !vfs_open) {
         return OA_DIRECT_ENOSYS;
     }
-    return vfs_open(VFS_DIRECT_OWNER, path, flags);
+    long fd = vfs_open(VFS_DIRECT_OWNER, path, flags);
+    if (fd >= 0) {
+        oa_fd_bind_native((int)fd);
+    }
+    return fd;
 }
 
-long oa_close(int fd) {
-    if (oa_pipe_is_fd(fd)) {
-        return oa_pipe_close(fd);
-    }
+static long backend_close(oa_fd_t *f) {
     if (direct_vfs_ensure() != 0 || !vfs_close) {
         return OA_DIRECT_ENOSYS;
     }
-    return vfs_close(VFS_DIRECT_OWNER, fd);
+    return vfs_close(VFS_DIRECT_OWNER, f->fd);
 }
 
-long oa_lseek(int fd, long offset, int whence) {
+static long backend_lseek(oa_fd_t *f, long offset, int whence) {
     if (direct_vfs_ensure() != 0 || !vfs_seek) {
         return OA_DIRECT_ENOSYS;
     }
-    return vfs_seek(VFS_DIRECT_OWNER, fd, offset, whence);
+    return vfs_seek(VFS_DIRECT_OWNER, f->fd, offset, whence);
 }
 
 long oa_stat(const char *path, oa_stat_t *st) {
@@ -153,10 +155,8 @@ long oa_getcwd(char *buf, unsigned long len) {
     return vfs_getcwd(VFS_DIRECT_OWNER, buf, len);
 }
 
-long oa_write(int fd, const void *buf, unsigned long len) {
-    if (oa_pipe_is_fd(fd)) {
-        return oa_pipe_write(fd, buf, len);
-    }
+static long backend_write(oa_fd_t *f, const void *buf, unsigned long len) {
+    int fd = f->fd;
     if (fd >= 3) {
         if (direct_vfs_ensure() != 0) {
             return OA_DIRECT_ENOSYS;
@@ -174,10 +174,8 @@ long oa_write(int fd, const void *buf, unsigned long len) {
     return (long)len;
 }
 
-long oa_read(int fd, void *buf, unsigned long len) {
-    if (oa_pipe_is_fd(fd)) {
-        return oa_pipe_read(fd, buf, len);
-    }
+static long backend_read(oa_fd_t *f, void *buf, unsigned long len) {
+    int fd = f->fd;
     if (fd >= 3 && vfs_read) {
         if (direct_vfs_ensure() != 0) {
             return OA_DIRECT_ENOSYS;
@@ -231,18 +229,23 @@ long oa_kill_remote(long pid, long sig) {
     return OA_DIRECT_ENOSYS;
 }
 
-long oa_dup(int fd) {
-    if (direct_vfs_ensure() != 0 || !vfs_dup) {
-        return OA_DIRECT_ENOSYS;
+static long backend_dup(oa_fd_t *f, int newfd) {
+    long rc;
+    if (newfd < 0) {
+        if (direct_vfs_ensure() != 0 || !vfs_dup) {
+            return OA_DIRECT_ENOSYS;
+        }
+        rc = vfs_dup(VFS_DIRECT_OWNER, VFS_DIRECT_OWNER, f->fd);
+    } else {
+        if (direct_vfs_ensure() != 0 || !vfs_dup2) {
+            return OA_DIRECT_ENOSYS;
+        }
+        rc = vfs_dup2(VFS_DIRECT_OWNER, f->fd, newfd);
     }
-    return vfs_dup(VFS_DIRECT_OWNER, VFS_DIRECT_OWNER, fd);
-}
-
-long oa_dup2(int oldfd, int newfd) {
-    if (direct_vfs_ensure() != 0 || !vfs_dup2) {
-        return OA_DIRECT_ENOSYS;
+    if (rc >= 0) {
+        oa_fd_bind_native((int)rc);
     }
-    return vfs_dup2(VFS_DIRECT_OWNER, oldfd, newfd);
+    return rc;
 }
 
 long oa_wait_nohang(long pid) {
@@ -271,11 +274,11 @@ long oa_msync(void *addr, unsigned long len) {
     return OA_DIRECT_ENOSYS;
 }
 
-long oa_fstat(int fd, oa_stat_t *st) {
+static long backend_fstat(oa_fd_t *f, oa_stat_t *st) {
     if (direct_vfs_ensure() != 0 || !vfs_fstat) {
         return OA_DIRECT_ENOSYS;
     }
-    return vfs_fstat(VFS_DIRECT_OWNER, fd, st);
+    return vfs_fstat(VFS_DIRECT_OWNER, f->fd, st);
 }
 
 long oa_ftruncate(int fd, unsigned long len) {
@@ -355,11 +358,11 @@ long oa_fchown(int fd, int uid, int gid) {
     return vfs_fchown(VFS_DIRECT_OWNER, fd, uid, gid);
 }
 
-long oa_fsync(int fd) {
+static long backend_fsync(oa_fd_t *f) {
     if (direct_vfs_ensure() != 0 || !vfs_fsync) {
         return OA_DIRECT_ENOSYS;
     }
-    return vfs_fsync(VFS_DIRECT_OWNER, fd);
+    return vfs_fsync(VFS_DIRECT_OWNER, f->fd);
 }
 
 long oa_getpid(void) {
@@ -462,3 +465,15 @@ long oa_read_line(char *buf, int max) {
     (void)max;
     return OA_DIRECT_ENOSYS;
 }
+
+const oa_fd_ops_t oa_backend_fd_ops = {
+    .read = backend_read,
+    .write = backend_write,
+    .close = backend_close,
+    .lseek = backend_lseek,
+    .fstat = backend_fstat,
+    .poll = 0,
+    .fsync = backend_fsync,
+    .dup = backend_dup,
+    .set_nonblock = 0,
+};

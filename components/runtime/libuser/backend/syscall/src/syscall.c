@@ -8,6 +8,7 @@
  */
 
 #include "libuser.h"
+#include "libuser_fd.h"
 
 long oa_syscall(long nr, long arg) {
     register long x0 asm("x0") = nr;
@@ -42,18 +43,19 @@ long oa_syscall6(long nr, long a0, long a1, long a2, long a3, long a4, long a5) 
 
 
 long oa_open(const char *path, int flags, int mode) {
-    return oa_syscall3(OA_SYS_OPEN, (long)path, flags, mode);
-}
-
-long oa_close(int fd) {
-    if (oa_pipe_is_fd(fd)) {
-        return oa_pipe_close(fd);
+    long rc = oa_syscall3(OA_SYS_OPEN, (long)path, flags, mode);
+    if (rc >= 0) {
+        oa_fd_bind_native((int)rc);
     }
-    return oa_syscall(OA_SYS_CLOSE, fd);
+    return rc;
 }
 
-long oa_lseek(int fd, long offset, int whence) {
-    return oa_syscall3(OA_SYS_LSEEK, fd, offset, whence);
+static long backend_close(oa_fd_t *f) {
+    return oa_syscall(OA_SYS_CLOSE, f->fd);
+}
+
+static long backend_lseek(oa_fd_t *f, long offset, int whence) {
+    return oa_syscall3(OA_SYS_LSEEK, f->fd, offset, whence);
 }
 
 long oa_stat(const char *path, oa_stat_t *st) {
@@ -86,18 +88,12 @@ long oa_getcwd(char *buf, unsigned long len) {
     return oa_syscall3(OA_SYS_GETCWD, (long)buf, (long)len, 0);
 }
 
-long oa_write(int fd, const void *buf, unsigned long len) {
-    if (oa_pipe_is_fd(fd)) {
-        return oa_pipe_write(fd, buf, len);
-    }
-    return oa_syscall3(OA_SYS_WRITE, fd, (long)buf, (long)len);
+static long backend_write(oa_fd_t *f, const void *buf, unsigned long len) {
+    return oa_syscall3(OA_SYS_WRITE, f->fd, (long)buf, (long)len);
 }
 
-long oa_read(int fd, void *buf, unsigned long len) {
-    if (oa_pipe_is_fd(fd)) {
-        return oa_pipe_read(fd, buf, len);
-    }
-    return oa_syscall3(OA_SYS_READ, fd, (long)buf, (long)len);
+static long backend_read(oa_fd_t *f, void *buf, unsigned long len) {
+    return oa_syscall3(OA_SYS_READ, f->fd, (long)buf, (long)len);
 }
 
 long oa_fork(void) {
@@ -129,12 +125,14 @@ long oa_kill_remote(long pid, long sig) {
     return oa_syscall3(OA_SYS_KILL, pid, sig, 0);
 }
 
-long oa_dup(int fd) {
-    return oa_syscall(OA_SYS_DUP, fd);
-}
-
-long oa_dup2(int oldfd, int newfd) {
-    return oa_syscall3(OA_SYS_DUP2, oldfd, newfd, 0);
+static long backend_dup(oa_fd_t *f, int newfd) {
+    long rc = newfd < 0
+                  ? oa_syscall(OA_SYS_DUP, f->fd)
+                  : oa_syscall3(OA_SYS_DUP2, f->fd, newfd, 0);
+    if (rc >= 0) {
+        oa_fd_bind_native((int)rc);
+    }
+    return rc;
 }
 
 long oa_wait_nohang(long pid) {
@@ -154,12 +152,12 @@ long oa_msync(void *addr, unsigned long len) {
     return oa_syscall3(OA_SYS_MSYNC, (long)addr, (long)len, 0);
 }
 
-long oa_fstat(int fd, oa_stat_t *st) {
-    return oa_syscall3(OA_SYS_FSTAT, fd, (long)st, 0);
+static long backend_fstat(oa_fd_t *f, oa_stat_t *st) {
+    return oa_syscall3(OA_SYS_FSTAT, f->fd, (long)st, 0);
 }
 
-long oa_fsync(int fd) {
-    return oa_syscall(OA_SYS_FSYNC, fd);
+static long backend_fsync(oa_fd_t *f) {
+    return oa_syscall(OA_SYS_FSYNC, f->fd);
 }
 
 long oa_ftruncate(int fd, unsigned long len) {
@@ -328,3 +326,15 @@ long oa_read_line(char *buf, int max) {
         }
     }
 }
+
+const oa_fd_ops_t oa_backend_fd_ops = {
+    .read = backend_read,
+    .write = backend_write,
+    .close = backend_close,
+    .lseek = backend_lseek,
+    .fstat = backend_fstat,
+    .poll = 0,
+    .fsync = backend_fsync,
+    .dup = backend_dup,
+    .set_nonblock = 0,
+};

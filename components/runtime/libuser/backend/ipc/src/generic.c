@@ -8,6 +8,7 @@
  */
 
 #include "libuser.h"
+#include "libuser_fd.h"
 #include "mk.h"
 #include "fs.h"
 #include "fs_ipc.h"
@@ -92,14 +93,13 @@ long oa_open(const char *path, int flags, int mode) {
     long fd = fs_open(path, flags);
     if (fd >= 0) {
         ipc_fd_track((int)fd, abs, 0);
+        oa_fd_bind_native((int)fd);
     }
     return fd;
 }
 
-long oa_close(int fd) {
-    if (oa_pipe_is_fd(fd)) {
-        return oa_pipe_close(fd);
-    }
+static long backend_close(oa_fd_t *f) {
+    int fd = f->fd;
     long rc = fs_close(fd);
     if (rc >= 0) {
         ipc_fd_untrack(fd);
@@ -107,8 +107,8 @@ long oa_close(int fd) {
     return rc;
 }
 
-long oa_lseek(int fd, long offset, int whence) {
-    return fs_lseek(fd, offset, whence);
+static long backend_lseek(oa_fd_t *f, long offset, int whence) {
+    return fs_lseek(f->fd, offset, whence);
 }
 
 long oa_stat(const char *path, oa_stat_t *st) {
@@ -168,10 +168,8 @@ long oa_getcwd(char *buf, unsigned long len) {
     return fs_getcwd(buf, len);
 }
 
-long oa_write(int fd, const void *buf, unsigned long len) {
-    if (oa_pipe_is_fd(fd)) {
-        return oa_pipe_write(fd, buf, len);
-    }
+static long backend_write(oa_fd_t *f, const void *buf, unsigned long len) {
+    int fd = f->fd;
     if (fd == 1 || fd == 2) {
         long rc = mk_console_write_raw(buf, len);
         return rc < 0 ? rc : (long)len;
@@ -182,10 +180,8 @@ long oa_write(int fd, const void *buf, unsigned long len) {
     return OA_IPC_EBADF;
 }
 
-long oa_read(int fd, void *buf, unsigned long len) {
-    if (oa_pipe_is_fd(fd)) {
-        return oa_pipe_read(fd, buf, len);
-    }
+static long backend_read(oa_fd_t *f, void *buf, unsigned long len) {
+    int fd = f->fd;
     if (fd == 0) {
         if (!buf || len == 0) {
             return 0;
@@ -250,27 +246,26 @@ long oa_kill_remote(long pid, long sig) {
     return OA_IPC_ENOSYS;
 }
 
-long oa_dup(int fd) {
-    long rc = fs_dup(fd);
+static long backend_dup(oa_fd_t *f, int newfd) {
+    int fd = f->fd;
+    if (newfd < 0) {
+        long rc = fs_dup(fd);
+        if (rc < 0) {
+            return rc;
+        }
+        oa_ipc_fd_t *src = ipc_fd_find(fd);
+        ipc_fd_track((int)rc, src ? src->path : "", src ? src->cursor : 0);
+        oa_fd_bind_native((int)rc);
+        return rc;
+    }
+    long rc = fs_dup2(fd, newfd);
     if (rc < 0) {
         return rc;
     }
     oa_ipc_fd_t *src = ipc_fd_find(fd);
-    ipc_fd_track((int)rc, src ? src->path : "", src ? src->cursor : 0);
-    return rc;
-}
-
-long oa_dup2(int oldfd, int newfd) {
-    if (oldfd == newfd) {
-        return ipc_fd_find(oldfd) ? oldfd : OA_IPC_EBADF;
-    }
-    long rc = fs_dup2(oldfd, newfd);
-    if (rc < 0) {
-        return rc;
-    }
-    oa_ipc_fd_t *src = ipc_fd_find(oldfd);
     ipc_fd_untrack(newfd);
     ipc_fd_track((int)rc, src ? src->path : "", src ? src->cursor : 0);
+    oa_fd_bind_native((int)rc);
     return rc;
 }
 
@@ -297,7 +292,8 @@ long oa_msync(void *addr, unsigned long len) {
     return 0;
 }
 
-long oa_fstat(int fd, oa_stat_t *st) {
+static long backend_fstat(oa_fd_t *f, oa_stat_t *st) {
+    int fd = f->fd;
     if (!st) {
         return OA_IPC_EBADF;
     }
@@ -371,11 +367,9 @@ long oa_fchown(int fd, int uid, int gid) {
     return fs_fchown(fd, uid, gid);
 }
 
-long oa_fsync(int fd) {
+static long backend_fsync(oa_fd_t *f) {
+    int fd = f->fd;
     if (fd >= 0 && fd <= 2) {
-        return 0;
-    }
-    if (oa_pipe_is_fd(fd)) {
         return 0;
     }
     if (fd < FS_FD_FIRST) {
@@ -483,3 +477,15 @@ long oa_poweroff(void) {
 long oa_read_line(char *buf, int max) {
     return mk_console_readline(buf, (unsigned long)max);
 }
+
+const oa_fd_ops_t oa_backend_fd_ops = {
+    .read = backend_read,
+    .write = backend_write,
+    .close = backend_close,
+    .lseek = backend_lseek,
+    .fstat = backend_fstat,
+    .poll = 0,
+    .fsync = backend_fsync,
+    .dup = backend_dup,
+    .set_nonblock = 0,
+};
