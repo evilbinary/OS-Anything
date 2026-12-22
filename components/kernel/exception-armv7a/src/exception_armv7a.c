@@ -44,17 +44,6 @@ unsigned long exception_esr(void) {
     return g_esr[esr_slot()];
 }
 
-unsigned long exception_fault_addr(void) {
-    unsigned int ec = (unsigned int)((g_esr[esr_slot()] >> 26) & 0x3fUL);
-    unsigned long addr = 0;
-    if (ec == 0x24) {
-        __asm__ volatile("mrc p15, 0, %0, c6, c0, 0" : "=r"(addr));
-    } else if (ec == 0x20) {
-        __asm__ volatile("mrc p15, 0, %0, c6, c0, 2" : "=r"(addr));
-    }
-    return addr;
-}
-
 int exception_irq_enable(void) {
     cpu_irq_enable();
     return 0;

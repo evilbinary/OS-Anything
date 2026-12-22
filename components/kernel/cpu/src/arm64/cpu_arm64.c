@@ -97,3 +97,10 @@ unsigned long cpu_get_tls(void) {
     __asm__ volatile("mrs %0, tpidr_el0" : "=r"(tls));
     return tls;
 }
+
+unsigned long cpu_fault_addr(unsigned long syndrome) {
+    (void)syndrome;
+    unsigned long far;
+    __asm__ volatile("mrs %0, far_el1" : "=r"(far));
+    return far;
+}

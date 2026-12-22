@@ -102,6 +102,9 @@ typedef struct usb_xhci_hid_report_info {
 int usb_xhci_init(unsigned int controller_mask);
 int usb_xhci_ready(void);
 void usb_xhci_poll(void);
+/* Boot enumeration logs synchronous until the block service is online; then
+ * switch to non-blocking console output to avoid console<->block IPC cycles. */
+void usb_xhci_set_log_async(int on);
 
 /* Control/interrupt transfer helpers used by the HID class driver. */
 int usb_xhci_control(unsigned char addr, unsigned char request_type,

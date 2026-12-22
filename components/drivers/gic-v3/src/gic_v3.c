@@ -31,6 +31,7 @@
 #define GICD_IGRPMODR(n)   (0x0D00 + 4 * (n))
 #define GICD_ISENABLER(n)  (0x0100 + 4 * (n))
 #define GICD_ICENABLER(n)  (0x0180 + 4 * (n))
+#define GICD_ICPENDR(n)    (0x0280 + 4 * (n))
 #define GICD_IPRIORITYR    0x0400
 #define GICD_IROUTER(n)    (0x6000 + 8 * ((n) - 32))
 
@@ -41,6 +42,7 @@
 #define GICR_IGROUPR0      0x0080
 #define GICR_ISENABLER0    0x0100
 #define GICR_ICENABLER0    0x0180
+#define GICR_ICPENDR0      0x0280
 #define GICR_IPRIORITYR    0x0400
 #define GICR_IGRPMODR0     0x0D00
 
@@ -150,6 +152,8 @@ int intc_cpu_init(void) {
     volatile unsigned char *sgi = 0;
     volatile unsigned char *rd = pick_redistributor(mpidr_value(), &sgi);
     redistributor_wake(rd);
+    wr32(sgi, GICR_ICENABLER0, 0xFFFFFFFFu);
+    wr32(sgi, GICR_ICPENDR0, 0xFFFFFFFFu);
     wr32(sgi, GICR_IGROUPR0, 0xFFFFFFFFu);
     wr32(sgi, GICR_IGRPMODR0, 0u);
     cpu_barrier();
@@ -221,6 +225,11 @@ int intc_init(void) {
 
     unsigned int typer = rd32(gicd, GICD_TYPER);
     unsigned int lines = (typer & 0x1Fu) + 1;
+    /* Drop firmware SPI enable/pending state (BS-kept metal boot). */
+    for (unsigned int n = 0; n < lines; n++) {
+        wr32(gicd, GICD_ICENABLER(n), 0xFFFFFFFFu);
+        wr32(gicd, GICD_ICPENDR(n), 0xFFFFFFFFu);
+    }
     for (unsigned int n = 1; n < lines; n++) {
         wr32(gicd, GICD_IGROUPR(n), 0xFFFFFFFFu);
         wr32(gicd, GICD_IGRPMODR(n), 0u);

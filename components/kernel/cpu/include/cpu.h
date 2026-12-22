@@ -23,5 +23,6 @@ void cpu_counter_user_enable(void);
 unsigned long long cpu_counter_freq(void);
 unsigned long long cpu_counter_read(void);
 unsigned long cpu_get_tls(void);
+unsigned long cpu_fault_addr(unsigned long syndrome);
 
 #endif

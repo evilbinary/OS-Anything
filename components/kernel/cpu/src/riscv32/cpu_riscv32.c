@@ -75,3 +75,10 @@ unsigned long long cpu_counter_freq(void) {
 unsigned long long cpu_counter_read(void) {
     return 0ULL;
 }
+
+unsigned long cpu_fault_addr(unsigned long syndrome) {
+    (void)syndrome;
+    unsigned long mtval = 0;
+    __asm__ volatile("csrr %0, mtval" : "=r"(mtval));
+    return mtval;
+}

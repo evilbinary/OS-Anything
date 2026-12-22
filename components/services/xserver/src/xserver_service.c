@@ -132,9 +132,12 @@ static int g_drag_new_y0;
 static int g_drag_new_x1;
 static int g_drag_new_y1;
 static unsigned int g_present_count __attribute__((unused));
+static int g_display_log_present = 1;
 #define XSERVER_MAX_SCENE_DIM 4096
 static int g_blit_map_x[XSERVER_MAX_SCENE_DIM];
 static int g_blit_map_y[XSERVER_MAX_SCENE_DIM];
+#define XSERVER_BLIT_TILE 32
+static unsigned int g_blit_tile[XSERVER_BLIT_TILE][XSERVER_BLIT_TILE];
 
 static void log_line(const char *text) {
     oa_puts(text);
@@ -683,6 +686,12 @@ static unsigned int scene_height(const display_info_t *info, int rotate) {
 static void display_setup(void) {
     g_display_ready = 0;
     g_display_scale = XCLIENT_SCALE_ONE;
+    int log_present = oa_instance_config_get_int(
+        "xserver", "config.log_present", -1);
+    if (log_present < 0) {
+        log_present = oa_instance_config_get_int("xserver", "log_present", 1);
+    }
+    g_display_log_present = log_present ? 1 : 0;
     g_display_rotate = 0;
     g_display_out_w = 0;
     g_display_out_h = 0;
@@ -1089,18 +1098,61 @@ static void blit_window(xserver_window_t *w, int dx, int dy) {
         if (src_y >= sh) src_y = sh - 1;
         g_blit_map_y[j] = src_y;
     }
-    int fx0, fy0, fx1, fy1;
-    scene_rect_to_fb(px0, py0, px1, py1, &fx0, &fy0, &fx1, &fy1);
-    for (int fy = fy0; fy < fy1; fy++) {
-        unsigned int *dst =
-            g_display_fb + (unsigned long)fy * (unsigned long)dst_stride_px;
-        for (int fx = fx0; fx < fx1; fx++) {
-            int sx, sy;
-            fb_pixel_to_scene(fx, fy, &sx, &sy);
-            const unsigned int *src =
-                src_base +
-                (unsigned long)g_blit_map_y[sy - py0] * (unsigned long)sw;
-            dst[fx] = src[g_blit_map_x[sx - px0]];
+    /* Tiled rotated blit: read contiguous source runs into a small tile,
+     * then write contiguous framebuffer runs.  Avoids a strided cache miss
+     * (and per-pixel rotation dispatch) for every pixel on 90/270 output. */
+    for (int ty = py0; ty < py1; ty += XSERVER_BLIT_TILE) {
+        int th = py1 - ty;
+        if (th > XSERVER_BLIT_TILE) th = XSERVER_BLIT_TILE;
+        for (int tx = px0; tx < px1; tx += XSERVER_BLIT_TILE) {
+            int tw = px1 - tx;
+            if (tw > XSERVER_BLIT_TILE) tw = XSERVER_BLIT_TILE;
+            for (int j = 0; j < th; j++) {
+                int src_y = g_blit_map_y[(ty + j) - py0];
+                const unsigned int *srow =
+                    src_base + (unsigned long)src_y * (unsigned long)sw;
+                for (int i = 0; i < tw; i++) {
+                    g_blit_tile[j][i] =
+                        srow[g_blit_map_x[(tx + i) - px0]];
+                }
+            }
+            if (g_display_rotate == 90) {
+                /* scene (sx, sy) -> fb (fb_w - 1 - sy, sx) */
+                int fx_start = (int)g_display_fb_w - (ty + th);
+                for (int i = 0; i < tw; i++) {
+                    unsigned int *dst =
+                        g_display_fb +
+                        (unsigned long)(tx + i) *
+                            (unsigned long)dst_stride_px;
+                    for (int jj = 0; jj < th; jj++) {
+                        dst[fx_start + jj] = g_blit_tile[th - 1 - jj][i];
+                    }
+                }
+            } else if (g_display_rotate == 270) {
+                /* scene (sx, sy) -> fb (sy, fb_h - 1 - sx) */
+                for (int i = 0; i < tw; i++) {
+                    unsigned int *dst =
+                        g_display_fb +
+                        (unsigned long)((int)g_display_fb_h - 1 - (tx + i)) *
+                            (unsigned long)dst_stride_px;
+                    for (int j = 0; j < th; j++) {
+                        dst[ty + j] = g_blit_tile[j][i];
+                    }
+                }
+            } else {
+                /* 180: scene (sx, sy) -> fb (fb_w - 1 - sx, fb_h - 1 - sy) */
+                int fx_start = (int)g_display_fb_w - (ty + th);
+                for (int i = 0; i < tw; i++) {
+                    unsigned int *dst =
+                        g_display_fb +
+                        (unsigned long)((int)g_display_fb_h - 1 - (tx + i)) *
+                            (unsigned long)dst_stride_px;
+                    int ii = tw - 1 - i;
+                    for (int jj = 0; jj < th; jj++) {
+                        dst[fx_start + jj] = g_blit_tile[th - 1 - jj][ii];
+                    }
+                }
+            }
         }
     }
 }
@@ -1453,6 +1505,10 @@ static void drag_update_window(const xserver_window_t *w, int x, int y) {
 }
 
 static void log_present_checksum(unsigned int present_id) {
+    if (!g_display_log_present) {
+        g_present_count++;
+        return;
+    }
     unsigned int sum = screen_checksum();
     char line[128];
     oa_snprintf(line, sizeof(line),

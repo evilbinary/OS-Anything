@@ -7,11 +7,28 @@
 
 #include "runtime_user.h"
 
+/* Small free-list/Bitmap allocator over a static EL0 arena.  The VFS keeps
+ * per-open OFD records in its runtime-user arena; a bump-only allocator with
+ * a no-op free leaks one record per open until the arena fills, after which
+ * every open/read fails with -ENOSPC and the desktop stops working.  Use
+ * 16-byte granules plus a compact allocation table so freed OFDs (and page
+ * cache pages) are actually reusable. */
+#define UA_GRANULE 16UL
+#define UA_MAX_BYTES (2UL * 1024UL * 1024UL)
+#define UA_MAX_GRANULES (UA_MAX_BYTES / UA_GRANULE)
+#define UA_BITMAP_BYTES (UA_MAX_GRANULES / 8UL)
+#define UA_MAX_ALLOCS 1024
+
 typedef struct {
     unsigned char *base;
     oa_u64_t size;
     oa_u64_t used;
 } runtime_user_arena_t;
+
+typedef struct {
+    unsigned long ptr;
+    unsigned long size;
+} runtime_user_alloc_t;
 
 struct oa_lock {
     volatile int locked;
@@ -19,6 +36,9 @@ struct oa_lock {
 
 static runtime_user_arena_t g_arena;
 static runtime_user_config_t g_config;
+static unsigned char g_alloc_bits[UA_BITMAP_BYTES];
+static runtime_user_alloc_t g_allocs[UA_MAX_ALLOCS];
+static unsigned long g_granules;
 
 static oa_u64_t user_align_up(oa_u64_t value, oa_u64_t align) {
     if (align < 2) {
@@ -34,6 +54,18 @@ static void user_zero(void *ptr, oa_u64_t len) {
     }
 }
 
+static int user_bit_used(unsigned long granule) {
+    return (g_alloc_bits[granule >> 3] >> (granule & 7)) & 1;
+}
+
+static void user_bit_set(unsigned long granule) {
+    g_alloc_bits[granule >> 3] |= (unsigned char)(1u << (granule & 7));
+}
+
+static void user_bit_clear(unsigned long granule) {
+    g_alloc_bits[granule >> 3] &= (unsigned char)~(1u << (granule & 7));
+}
+
 static oa_status_t user_alloc(void *ctx, oa_u64_t size, oa_u64_t align,
                               oa_u32_t flags, void **out) {
     (void)ctx;
@@ -46,22 +78,85 @@ static oa_status_t user_alloc(void *ctx, oa_u64_t size, oa_u64_t align,
     if ((align & (align - 1)) != 0) {
         return OA_EINVAL;
     }
-    oa_u64_t start = user_align_up(g_arena.used, align);
-    if (start > g_arena.size || size > g_arena.size - start) {
+    if (align < UA_GRANULE) {
+        align = UA_GRANULE;
+    }
+    oa_u64_t need = (size + UA_GRANULE - 1) & ~(oa_u64_t)(UA_GRANULE - 1);
+    unsigned long count = (unsigned long)(need / UA_GRANULE);
+    unsigned long align_granules = (unsigned long)(align / UA_GRANULE);
+    if (align_granules == 0) {
+        align_granules = 1;
+    }
+    if (count == 0 || count > g_granules) {
         return OA_ENOMEM;
     }
-    void *ptr = g_arena.base + start;
-    g_arena.used = start + size;
-    if ((flags & OA_ALLOC_ZERO) != 0) {
-        user_zero(ptr, size);
+    for (unsigned long g = 0; g + count <= g_granules;) {
+        unsigned long rem = g % align_granules;
+        if (rem != 0) {
+            g += align_granules - rem;
+            continue;
+        }
+        unsigned long run = 0;
+        while (run < count && g + run < g_granules &&
+               !user_bit_used(g + run)) {
+            run++;
+        }
+        if (run == count) {
+            int slot = -1;
+            for (int i = 0; i < UA_MAX_ALLOCS; i++) {
+                if (g_allocs[i].ptr == 0) {
+                    slot = i;
+                    break;
+                }
+            }
+            if (slot < 0) {
+                return OA_ENOMEM;
+            }
+            for (unsigned long i = 0; i < count; i++) {
+                user_bit_set(g + i);
+            }
+            void *ptr = g_arena.base + g * UA_GRANULE;
+            g_allocs[slot].ptr = (unsigned long)ptr;
+            g_allocs[slot].size = need;
+            g_arena.used += need;
+            if ((flags & OA_ALLOC_ZERO) != 0) {
+                user_zero(ptr, size);
+            }
+            *out = ptr;
+            return OA_OK;
+        }
+        g += run + 1;
     }
-    *out = ptr;
-    return OA_OK;
+    return OA_ENOMEM;
 }
 
 static void user_free(void *ctx, void *ptr) {
     (void)ctx;
-    (void)ptr;
+    if (!ptr || !g_arena.base) {
+        return;
+    }
+    unsigned long addr = (unsigned long)ptr;
+    if (addr < (unsigned long)g_arena.base ||
+        addr >= (unsigned long)g_arena.base + g_arena.size) {
+        return;
+    }
+    for (int i = 0; i < UA_MAX_ALLOCS; i++) {
+        if (g_allocs[i].ptr != addr) {
+            continue;
+        }
+        unsigned long size = g_allocs[i].size;
+        g_allocs[i].ptr = 0;
+        g_allocs[i].size = 0;
+        g_arena.used = g_arena.used >= size ? g_arena.used - size : 0;
+        unsigned long first =
+            (unsigned long)(addr - (unsigned long)g_arena.base) / UA_GRANULE;
+        unsigned long count = size / UA_GRANULE;
+        for (unsigned long g = first; g < first + count && g < g_granules;
+             g++) {
+            user_bit_clear(g);
+        }
+        return;
+    }
 }
 
 static void user_retain(void *ctx, void *ptr) {
@@ -70,8 +165,7 @@ static void user_retain(void *ctx, void *ptr) {
 }
 
 static void user_release(void *ctx, void *ptr) {
-    (void)ctx;
-    (void)ptr;
+    user_free(ctx, ptr);
 }
 
 static oa_status_t user_lock_create(void *ctx, oa_u32_t kind,
@@ -201,9 +295,22 @@ oa_status_t runtime_user_init(oa_runtime_t *rt, oa_runtime_table_t *table,
         return OA_EINVAL;
     }
     g_config = *config;
-    g_arena.base = (unsigned char *)config->arena;
-    g_arena.size = config->arena_size;
+    unsigned long raw = (unsigned long)config->arena;
+    unsigned long base = (raw + 4095UL) & ~4095UL;
+    if (base < raw || base - raw >= config->arena_size) {
+        return OA_EINVAL;
+    }
+    oa_u64_t size = config->arena_size - (base - raw);
+    size &= ~(oa_u64_t)(UA_GRANULE - 1);
+    if (size > UA_MAX_BYTES) {
+        size = UA_MAX_BYTES;
+    }
+    g_arena.base = (unsigned char *)base;
+    g_arena.size = size;
     g_arena.used = 0;
+    g_granules = (unsigned long)(size / UA_GRANULE);
+    user_zero(g_alloc_bits, sizeof(g_alloc_bits));
+    user_zero(g_allocs, sizeof(g_allocs));
 
     oa_status_t rc = runtime_init(rt, table);
     if (rc != OA_OK) {

@@ -367,6 +367,18 @@ static long sys_shm_destroy(long id, long a1, long a2, long a3, long a4,
     return 0;
 }
 
+void mk_klog_text(const char *text, unsigned long len) {
+    if (!text || len == 0) {
+        return;
+    }
+    unsigned long max = (OA_IPC_MSG_WORDS - 1) * sizeof(unsigned long);
+    if (len > max) {
+        len = max;
+    }
+    (void)ipc_kernel_post_async(MK_EP_CONSOLE, MK_OP_CONSOLE_WRITE_ASYNC,
+                                text, len);
+}
+
 void *mk_exit_current(int code) {
     int pid = process_current();
     oa_aspace_t space = pid > 0 ? process_aspace(pid) : 0;
@@ -381,6 +393,15 @@ void *mk_exit_current(int code) {
     serial_puts(" code=");
     serial_putu((unsigned long long)(unsigned int)code);
     serial_putc('\n');
+    {
+        char line[96];
+        int n = snprintf(line, sizeof(line),
+                         "[oa] task exit pid=%d name=%s code=%d\n",
+                         pid, name, code);
+        if (n > 0) {
+            mk_klog_text(line, (unsigned long)n);
+        }
+    }
     if (pid > 0) {
         ipc_release(pid);
         irq_release(pid);

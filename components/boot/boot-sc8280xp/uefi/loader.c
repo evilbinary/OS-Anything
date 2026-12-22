@@ -505,6 +505,16 @@ static int collect_boot_info_and_exit(EFI_HANDLE image_handle,
         d->mmap_desc_size = (UINT32)desc_size;
         d->mmap_desc_count =
             desc_size ? (UINT32)(map_size / desc_size) : 0u;
+        /* Metal SC8280XP: keep Boot Services resident, matching YiYiYa's
+         * working real-hardware loader (YIYIYA_KEEP_BS=1).  Firmware's
+         * ExitBootServices teardown leaves hc2 (usb_2 dwc3-mp) PHYs dead:
+         * GCTL shows host mode but every hc2 root port reads CCS=0.  The
+         * microkernel jumps with its own MMU and never calls firmware
+         * again, so leaving Boot Services resident is harmless here. */
+        if (d->board_kind == SC8280XP_BOARD_METAL) {
+            *out_entry = kernel_entry;
+            return 0;
+        }
         st = g_bs->ExitBootServices(image_handle, map_key);
         if (!EFI_ERROR(st)) {
             *out_entry = kernel_entry;

@@ -93,6 +93,16 @@ methods:
     output: i32
     side_effects: none
 
+  - name: cpu_fault_addr
+    summary: 返回当前同步异常的 fault address（AArch64 FAR_EL1、ARM DFAR/IFAR、RISC-V stval/mtval、x86 CR2）。
+    inputs:
+      - { name: syndrome, type: "unsigned long" }
+    output: "unsigned long"
+    side_effects: none
+    invariants:
+      - 仅在异常处理上下文中调用
+      - syndrome 来自 exception_esr，用于 ARM 区分数据/预取 abort
+
 compatibility:
   abi: function-call
   languages: [c]

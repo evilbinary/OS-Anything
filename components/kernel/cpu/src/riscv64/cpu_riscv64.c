@@ -78,3 +78,10 @@ unsigned long long cpu_counter_read(void) {
     __asm__ volatile("rdtime %0" : "=r"(value));
     return value;
 }
+
+unsigned long cpu_fault_addr(unsigned long syndrome) {
+    (void)syndrome;
+    unsigned long stval = 0;
+    __asm__ volatile("csrr %0, stval" : "=r"(stval));
+    return stval;
+}

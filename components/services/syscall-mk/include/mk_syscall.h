@@ -127,4 +127,6 @@
 #define MK_OP_SHELL_START 1
 #define MK_OP_REPLY 0
 
+void mk_klog_text(const char *text, unsigned long len);
+
 #endif

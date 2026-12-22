@@ -29,6 +29,7 @@
 #include "process.h"
 #include "context.h"
 #include "string.h"
+#include "stdio.h"
 #include "syscall.h"
 #include "syscall_mk.h"
 #include "mk_syscall.h"
@@ -273,12 +274,36 @@ static void *svc_entry(void *frame) {
     return next ? next : frame;
 }
 
+static void report_fault(int pid, unsigned long esr, unsigned long far,
+                         unsigned long elr) {
+    serial_puts("[oa] fault pid=");
+    serial_putu((unsigned long long)pid);
+    serial_puts(" esr=");
+    serial_putu((unsigned long long)esr);
+    serial_puts(" far=");
+    serial_puthex((unsigned long long)far);
+    if (elr != 0) {
+        serial_puts(" elr=");
+        serial_puthex((unsigned long long)elr);
+    }
+    serial_putc('\n');
+    char line[96];
+    int n = snprintf(line, sizeof(line),
+                     "[oa] fault pid=%d esr=%lx far=%lx elr=%lx\n",
+                     pid, esr, far, elr);
+    if (n > 0) {
+        mk_klog_text(line, (unsigned long)n);
+    }
+}
+
 void *sync_entry(void *frame) {
     unsigned long esr = exception_esr();
     unsigned int ec = (unsigned int)((esr >> 26) & 0x3F);
     if (ec == 0x15) {
         return svc_entry(frame);
     }
+    unsigned long fault_pc = 0;
+    (void)context_frame_get(frame, OA_CONTEXT_REG_PC, &fault_pc);
     smp_lock();
     if (current_pending_kill()) {
         void *next = mk_exit_current(-9);
@@ -287,61 +312,30 @@ void *sync_entry(void *frame) {
     }
 #ifdef OA_MK_ARM32
     if (ec == 0x24 || ec == 0x20) {
-        unsigned long far = exception_fault_addr();
+        unsigned long far = cpu_fault_addr(esr);
         if (aspace_handle_fault(aspace_current(), far) == 0) {
             smp_unlock();
             return frame;
         }
-        int pid = process_current();
-        serial_puts("[oa] fault pid=");
-        serial_putu((unsigned long long)pid);
-        serial_puts(" esr=");
-        serial_putu((unsigned long long)esr);
-        serial_puts(" far=");
-        serial_puthex((unsigned long long)far);
-        serial_putc('\n');
+        report_fault(process_current(), esr, far, fault_pc);
         void *next = mk_exit_current(-1);
         smp_unlock_all();
         return next;
     }
-#else
+#elif defined(__aarch64__)
     if (ec == 0x24 || ec == 0x25) {
-        unsigned long far;
-        __asm__ volatile("mrs %0, far_el1" : "=r"(far));
+        unsigned long far = cpu_fault_addr(esr);
         if (aspace_handle_fault(aspace_current(), far) == 0) {
             smp_unlock();
             return frame;
         }
-        int pid = process_current();
-        serial_puts("[oa] fault pid=");
-        serial_putu((unsigned long long)pid);
-        serial_puts(" esr=");
-        serial_putu((unsigned long long)esr);
-        serial_puts(" far=");
-        serial_puthex((unsigned long long)far);
-        unsigned long elr;
-        __asm__ volatile("mrs %0, elr_el1" : "=r"(elr));
-        serial_puts(" elr=");
-        serial_puthex((unsigned long long)elr);
-        serial_putc('\n');
+        report_fault(process_current(), esr, far, fault_pc);
         void *next = mk_exit_current(-1);
         smp_unlock_all();
         return next;
     }
 #endif
-    int pid = process_current();
-    unsigned long far = 0, elr = 0;
-    __asm__ volatile("mrs %0, far_el1" : "=r"(far));
-    __asm__ volatile("mrs %0, elr_el1" : "=r"(elr));
-    serial_puts("[oa] fault pid=");
-    serial_putu((unsigned long long)pid);
-    serial_puts(" esr=");
-    serial_putu((unsigned long long)esr);
-    serial_puts(" far=");
-    serial_puthex((unsigned long long)far);
-    serial_puts(" elr=");
-    serial_puthex((unsigned long long)elr);
-    serial_putc('\n');
+    report_fault(process_current(), esr, cpu_fault_addr(esr), fault_pc);
     void *next = mk_exit_current(-1);
     smp_unlock_all();
     return next;

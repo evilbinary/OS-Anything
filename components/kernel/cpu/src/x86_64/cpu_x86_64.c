@@ -81,3 +81,10 @@ unsigned long long cpu_counter_read(void) {
     __asm__ volatile("rdtsc" : "=a"(lo), "=d"(hi));
     return ((unsigned long long)hi << 32) | lo;
 }
+
+unsigned long cpu_fault_addr(unsigned long syndrome) {
+    (void)syndrome;
+    unsigned long cr2;
+    __asm__ volatile("mov %%cr2, %0" : "=r"(cr2));
+    return cr2;
+}

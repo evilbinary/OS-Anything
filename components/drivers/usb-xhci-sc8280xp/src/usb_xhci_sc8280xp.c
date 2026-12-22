@@ -62,6 +62,12 @@ static void *usb_xhci_alloc(unsigned long size) {
     return p;
 }
 
+static int g_log_async;
+
+void usb_xhci_set_log_async(int on) {
+    g_log_async = on ? 1 : 0;
+}
+
 static void usb_xhci_log(const char *fmt, ...) {
     char buf[256];
     va_list ap;
@@ -74,12 +80,29 @@ static void usb_xhci_log(const char *fmt, ...) {
     if ((unsigned long)n >= sizeof(buf)) {
         n = (int)sizeof(buf) - 1;
     }
-    oa_write(1, buf, (unsigned long)n);
+    if (g_log_async) {
+        (void)oa_write(1, buf, (unsigned long)n);
+    } else {
+        (void)oa_write_sync(1, buf, (unsigned long)n);
+    }
 }
 
+/* oa_clock_ms() uses the directly callable MK_SYS_MONOTONIC_MS syscall, not
+ * an IPC round-trip to the single-threaded clock service. */
 static u32 sc_now_ms(void) {
     long ms = oa_clock_ms();
     return ms > 0 ? (u32)ms : 0;
+}
+
+static int sc_elapsed_ms(u32 t0, u32 limit_ms) {
+    if (t0 == 0) {
+        return 0;
+    }
+    u32 now = sc_now_ms();
+    if (now < t0) {
+        return 0;
+    }
+    return (now - t0) >= limit_ms;
 }
 
 static void sc_delay_us(u32 us) {
@@ -307,6 +330,7 @@ typedef struct {
     u8 *ctrl;
     u64 ctrl_phys;
     u32 int_fail_tick;
+    u32 int_gr_next;
 
     xhci_int_t ints[XHCI_MAX_INT];
 
@@ -513,7 +537,7 @@ static int xhci_cmd(xhci_t *h, u32 d0, u32 d1, u32 d2, u32 d3) {
         if (h->cmd_done) {
             break;
         }
-        if (sc_now_ms() - t0 >= 100u || ++spins > 500u) {
+        if (sc_elapsed_ms(t0, 100u) || ++spins > 100000u) {
             break;
         }
         sc_delay_us(100);
@@ -526,7 +550,10 @@ static int xhci_halt_reset(xhci_t *h) {
     wr(h->op + OP_USBCMD, rd(h->op + OP_USBCMD) & ~CMD_RUN);
     t0 = sc_now_ms();
     while (!(rd(h->op + OP_USBSTS) & STS_HALT)) {
-        if (sc_now_ms() - t0 > 100u || ++spins > 200u) {
+        if (sc_elapsed_ms(t0, 100u) || ++spins > 100000u) {
+            usb_xhci_log("[usb] %s halt timeout cmd=%08x sts=%08x\n",
+                         hc_name(h), rd(h->op + OP_USBCMD),
+                         rd(h->op + OP_USBSTS));
             return -1;
         }
         sc_delay_us(100);
@@ -536,7 +563,10 @@ static int xhci_halt_reset(xhci_t *h) {
     spins = 0;
     while ((rd(h->op + OP_USBCMD) & CMD_HCRST) ||
            (rd(h->op + OP_USBSTS) & STS_CNR)) {
-        if (sc_now_ms() - t0 > 100u || ++spins > 200u) {
+        if (sc_elapsed_ms(t0, 100u) || ++spins > 100000u) {
+            usb_xhci_log("[usb] %s reset timeout cmd=%08x sts=%08x\n",
+                         hc_name(h), rd(h->op + OP_USBCMD),
+                         rd(h->op + OP_USBSTS));
             return -1;
         }
         sc_delay_us(100);
@@ -570,6 +600,7 @@ static int xhci_init(xhci_t *h, int id, u64 phys_base) {
     h->mmio = base;
     u32 cap = rd(base + CAP_CAPLENGTH);
     if (((cap >> 16) & 0xffffu) < 0x90u || ((cap >> 16) & 0xffffu) == 0xffffu) {
+        usb_xhci_log("[usb] %s bad cap=%08x\n", hc_name(h), cap);
         return -1;
     }
     h->caplen = cap & 0xffu;
@@ -595,6 +626,7 @@ static int xhci_init(xhci_t *h, int id, u64 phys_base) {
     u64 erst_bus = 0;
     u64 *erst = dma_alloc(16, 64, &erst_bus);
     if (!h->dcbaa || !h->cmd || !h->evt || !erst) {
+        usb_xhci_log("[usb] %s ring alloc failed\n", hc_name(h));
         return -1;
     }
     erst[0] = h->evt_phys;
@@ -611,6 +643,7 @@ static int xhci_init(xhci_t *h, int id, u64 phys_base) {
         u64 sp_arr_bus = 0;
         u64 *arr = dma_alloc(ns * 8u, 64, &sp_arr_bus);
         if (!arr) {
+            usb_xhci_log("[usb] %s scratch arr alloc failed\n", hc_name(h));
             return -1;
         }
         h->dcbaa[0] = sp_arr_bus;
@@ -618,6 +651,7 @@ static int xhci_init(xhci_t *h, int id, u64 phys_base) {
             u64 sp_bus = 0;
             void *p = dma_alloc(sp_size, sp_size, &sp_bus);
             if (!p) {
+                usb_xhci_log("[usb] %s scratch alloc failed\n", hc_name(h));
                 return -1;
             }
             usb_xhci_memset(p, 0, sp_size);
@@ -638,8 +672,12 @@ static int xhci_init(xhci_t *h, int id, u64 phys_base) {
     wr64(h->rt + IR0_ERDP, h->evt_phys | ERDP_EHB);
     wr(h->op + OP_USBCMD, CMD_RUN);
     u32 t0 = sc_now_ms();
+    u32 run_spins = 0;
     while (rd(h->op + OP_USBSTS) & STS_HALT) {
-        if (sc_now_ms() - t0 > 500u) {
+        if (sc_elapsed_ms(t0, 500u) || ++run_spins > 100000u) {
+            usb_xhci_log("[usb] %s run timeout cmd=%08x sts=%08x\n",
+                         hc_name(h), rd(h->op + OP_USBCMD),
+                         rd(h->op + OP_USBSTS));
             return -1;
         }
         sc_delay_us(100);
@@ -667,7 +705,7 @@ static int port_reset(xhci_t *h, int port) {
     u32 spins = 0;
     while (!(rd(h->op + OP_PORTSC(port)) & PORT_PRC)) {
         events(h);
-        if (sc_now_ms() - t0 > 500u || ++spins > 500u) {
+        if (sc_elapsed_ms(t0, 500u) || ++spins > 500u) {
             return -1;
         }
         sc_delay_us(1000);
@@ -1200,7 +1238,8 @@ void usb_xhci_hid_attach(const usb_xhci_hid_interface_t *info) {
             report_id = ri.report_id;
             if (ri.usage_page == 0x01 && ri.usage == 0x06) {
                 kind = 1;
-            } else if (ri.usage_page == 0x01 && ri.usage == 0x02) {
+            } else if (ri.usage_page == 0x01 &&
+                       (ri.usage == 0x02 || ri.usage == 0x01)) {
                 kind = 2;
             }
         }
@@ -1232,16 +1271,25 @@ void usb_xhci_hid_attach(const usb_xhci_hid_interface_t *info) {
     slot->protocol = info->protocol;
     slot->report_id = report_id;
     if (kind == 1) {
-        (void)usb_xhci_hid_set_protocol(info->dev, info->interface, 0);
-        (void)usb_xhci_hid_set_idle(info->dev, info->interface, 10);
+        int proto_rc = usb_xhci_hid_set_protocol(info->dev, info->interface, 0);
+        int idle_rc = usb_xhci_hid_set_idle(info->dev, info->interface, 10);
+        if (proto_rc < 0 || idle_rc < 0) {
+            usb_xhci_log("[usb] kbd setup failed if=%u proto=%d idle=%d\n",
+                         info->interface, proto_rc, idle_rc);
+        }
         g_keyboard_ready = 1;
         usb_xhci_log("[usb] keyboard ready if=%u ep=%02x\n", info->interface,
                info->ep_in);
     } else {
+        int proto_rc = 0;
         if (boot_mouse) {
-            (void)usb_xhci_hid_set_protocol(info->dev, info->interface, 0);
+            proto_rc = usb_xhci_hid_set_protocol(info->dev, info->interface, 0);
         }
-        (void)usb_xhci_hid_set_idle(info->dev, info->interface, 10);
+        int idle_rc = usb_xhci_hid_set_idle(info->dev, info->interface, 10);
+        if (proto_rc < 0 || idle_rc < 0) {
+            usb_xhci_log("[usb] mouse setup failed if=%u proto=%d idle=%d\n",
+                         info->interface, proto_rc, idle_rc);
+        }
         if (info->dev->vendor == 0x12d1 && info->dev->product == 0x10b8) {
             slot->no_ctrl = 1;
         }
@@ -1317,7 +1365,7 @@ static int bulk_transfer(xhci_t *h, int in, const void *buf, u32 len) {
         if (h->xfer_done) {
             break;
         }
-        if (sc_now_ms() - t0 >= 1000u || ++spins > 10000u) {
+        if (sc_elapsed_ms(t0, 1000u) || ++spins > 500000u) {
             break;
         }
         sc_delay_us(100);
@@ -1860,7 +1908,10 @@ static int usb_device_connected(usb_xhci_device_t *dev) {
             }
         }
     }
-    (void)usb_set_configuration(dev, 1);
+    int set_cfg_rc = usb_set_configuration(dev, 1);
+    if (set_cfg_rc < 0) {
+        usb_xhci_log("[usb] set configuration failed rc=%d\n", set_cfg_rc);
+    }
     usb_xhci_log("[usb] device addr=%u vid=%04x pid=%04x class=%u if=%u\n",
            dev->address, dev->vendor, dev->product, dev->class,
            dev->num_interfaces);
@@ -2036,7 +2087,7 @@ static int xhci_control(xhci_t *h, urb_t *urb) {
         if (h->xfer_done) {
             break;
         }
-        if (sc_now_ms() - t0 >= 100u || ++spins > 500u) {
+        if (sc_elapsed_ms(t0, 100u) || ++spins > 100000u) {
             break;
         }
         sc_delay_us(100);
@@ -2086,7 +2137,10 @@ static void int_fill_ep(u32 *ep, xhci_int_t *ie) {
 }
 
 static xhci_int_t *int_open(xhci_t *h, urb_t *urb) {
-    usb_xhci_device_t *ud = usb_find_device(h->addr);
+    usb_xhci_device_t *ud = usb_find_device(urb->device_address);
+    if (!ud) {
+        ud = usb_find_device(h->addr);
+    }
     xhci_int_t *ie = int_find(h, urb->endpoint);
     if (ie) {
         return ie;
@@ -2130,13 +2184,13 @@ static xhci_int_t *int_open(xhci_t *h, urb_t *urb) {
     usb_xhci_memset(h->inctx, 0, h->csz * 33u);
     u32 *icc = (u32 *)h->inctx;
     u32 maxdci = 1;
+    /* Configure Endpoint only adds the new endpoint.  Re-adding an already
+     * running endpoint can reset its dequeue state and cancel its pending
+     * interrupt TRB (this killed ep=83 when ep=81 was configured). */
     icc[1] = 1;
     for (int i = 0; i < XHCI_MAX_INT; i++) {
-        if (h->ints[i].open) {
-            icc[1] |= 1u << h->ints[i].dci;
-            if (h->ints[i].dci > maxdci) {
-                maxdci = h->ints[i].dci;
-            }
+        if (h->ints[i].open && h->ints[i].dci > maxdci) {
+            maxdci = h->ints[i].dci;
         }
     }
     icc[1] |= 1u << ie->dci;
@@ -2159,6 +2213,8 @@ static xhci_int_t *int_open(xhci_t *h, urb_t *urb) {
     int code = xhci_cmd(h, (u32)h->inctx_phys, (u32)(h->inctx_phys >> 32), 0,
                         TRB_TYPE(TRB_CONFIG_EP) | ((u32)h->slot << 24));
     if (code != CC_OK) {
+        usb_xhci_log("[usb] int cfg failed ep=%02x dci=%u mps=%u code=%d\n",
+                     ie->ep, ie->dci, mps, code);
         h->int_fail_tick = sc_now_ms();
         return 0;
     }
@@ -2222,6 +2278,10 @@ static int int_poll(xhci_t *h, xhci_int_t *ie, u8 *buf, u32 len) {
     ie->busy = 0;
     if (ie->code != CC_OK && ie->code != CC_SHORT &&
         ie->code != CC_STOPPED && ie->code != CC_STOPPED_LEN) {
+        if (ie->err_log++ < 4) {
+            usb_xhci_log("[usb] int err ep=%02x code=%u len=%u\n",
+                         ie->ep, ie->code, ie->len);
+        }
         ie->need_reset = 1;
         int_recover(h, ie);
         return 0;
@@ -2234,6 +2294,32 @@ static int int_poll(xhci_t *h, xhci_int_t *ie, u8 *buf, u32 len) {
     }
     int_arm(h, ie);
     return (int)n;
+}
+
+/* Fallback used when an interrupt endpoint cannot be configured (for
+ * example a second endpoint on a shared slot): poll HID GET_REPORT(Input)
+ * over EP0.  Rate-limited so a failing device cannot stall the input poll. */
+static int int_get_report(xhci_t *h, urb_t *urb) {
+    u32 now = sc_now_ms();
+    if (h->int_gr_next != 0 && now < h->int_gr_next) {
+        return -1;
+    }
+    h->int_gr_next = now + 20;
+    urb_t c;
+    usb_xhci_memset(&c, 0, sizeof(c));
+    c.device_address = urb->device_address;
+    c.endpoint = 0;
+    c.request_type = 0xA1;
+    c.request = 0x01;
+    c.value = 0x0100;
+    c.index = 0;
+    c.transfer_buffer = urb->transfer_buffer;
+    c.transfer_length = urb->transfer_length;
+    int ret = xhci_control(h, &c);
+    if (ret <= 0) {
+        h->int_gr_next = now + 200;
+    }
+    return ret;
 }
 
 static int submit_urb(urb_t *urb) {
@@ -2268,7 +2354,12 @@ static int submit_urb(urb_t *urb) {
         ie = int_open(tgt, urb);
     }
     if (!ie) {
-        return -1;
+        static int fallback_log;
+        if (fallback_log++ < 8) {
+            usb_xhci_log("[usb] int fallback ep=%02x addr=%u\n",
+                         urb->endpoint, urb->device_address);
+        }
+        return int_get_report(tgt, urb);
     }
     return int_poll(tgt, ie, urb->transfer_buffer, urb->transfer_length);
 }
@@ -2279,12 +2370,24 @@ static void scan_controller(xhci_t *h) {
     if (!h->present) {
         return;
     }
+    static u8 port_logged[3][9];
+    static u32 port_retry[3][9];
+    u32 now = sc_now_ms();
     for (int p = 1; p <= (int)h->maxports && p < 9; p++) {
         u32 sc = rd(h->op + OP_PORTSC(p));
+        int id = h->id >= 0 && h->id < 3 ? h->id : 0;
+        if ((sc & PORT_CCS) && !(port_logged[id][p] & 2u)) {
+            port_logged[id][p] |= 2u;
+            usb_xhci_log("[usb] %s port%d connected sc=%08x\n",
+                         hc_name(h), p, sc);
+        }
         if (h->dev) {
             continue;
         }
         if (!(sc & PORT_CCS)) {
+            continue;
+        }
+        if (port_retry[id][p] != 0 && now < port_retry[id][p]) {
             continue;
         }
         if (sc & PORT_CSC) {
@@ -2292,11 +2395,24 @@ static void scan_controller(xhci_t *h) {
         }
         int speed = port_reset(h, p);
         if (speed < 0) {
+            port_retry[id][p] = now + 500u;
+            if (!(port_logged[id][p] & 4u)) {
+                port_logged[id][p] |= 4u;
+                usb_xhci_log("[usb] %s port%d reset failed sc=%08x\n",
+                             hc_name(h), p, rd(h->op + OP_PORTSC(p)));
+            }
             continue;
         }
         int rc = xhci_attach(h, p, speed);
         if (rc == 0) {
             usb_xhci_log("[usb] %s port%d attached\n", hc_name(h), p);
+        } else {
+            port_retry[id][p] = now + 500u;
+            if (!(port_logged[id][p] & 8u)) {
+                port_logged[id][p] |= 8u;
+                usb_xhci_log("[usb] %s port%d attach failed rc=%d\n",
+                             hc_name(h), p, rc);
+            }
         }
     }
 }
@@ -2351,7 +2467,7 @@ int usb_xhci_init(unsigned int controller_mask) {
         if (!storage_mask && g_hcs[2].dev && round >= 5) {
             break;
         }
-        if (sc_now_ms() - t0 > 2500u) {
+        if (sc_elapsed_ms(t0, 2500u)) {
             break;
         }
         sc_delay_us(50000);
@@ -2366,6 +2482,25 @@ int usb_xhci_ready(void) {
 }
 
 void usb_xhci_poll(void) {
-    /* Hotplug scan is intentionally conservative: re-enumerating requires a
-     * full controller reset and is done only at boot for now. */
+    /* Periodic hotplug scan for controllers that still have no device (for
+     * example a keyboard cover hub that finishes powering up after boot).
+     * Matches YiYiYa sc8280xp.c usb_host_poll(), throttled to 100 ms. */
+    if (!g_ready || !g_inited) {
+        return;
+    }
+    static u32 last_poll;
+    u32 now = sc_now_ms();
+    if (last_poll != 0 && now >= last_poll && now - last_poll < 100u) {
+        return;
+    }
+    last_poll = now ? now : 1u;
+    static const int order[3] = {2, 0, 1};
+    for (int i = 0; i < 3; i++) {
+        int id = order[i];
+        if (!(g_controller_mask & (1u << id)) || !g_hcs[id].present ||
+            g_hcs[id].dev) {
+            continue;
+        }
+        scan_controller(&g_hcs[id]);
+    }
 }

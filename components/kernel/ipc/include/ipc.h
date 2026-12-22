@@ -49,5 +49,9 @@ long ipc_send(long ep, long msg_ptr);
 long ipc_recv(long ep, long msg_ptr);
 long ipc_try_recv(long ep, long msg_ptr);
 long ipc_reply(long msg_ptr);
+/* Kernel-originated one-way IPC message (used to mirror serial fault/exit
+ * diagnostics to the userspace console log without blocking the kernel). */
+int ipc_kernel_post_async(unsigned int ep, unsigned long label,
+                          const char *text, unsigned long len);
 
 #endif

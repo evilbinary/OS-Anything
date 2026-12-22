@@ -107,7 +107,7 @@ void touch_himax_log(const char *fmt, ...) {
     if ((unsigned long)n >= sizeof(buf)) {
         n = (int)sizeof(buf) - 1;
     }
-    oa_write(1, buf, (unsigned long)n);
+    (void)oa_write(1, buf, (unsigned long)n);
 }
 
 /* ---- helpers ------------------------------------------------------------- */

@@ -148,3 +148,19 @@ unsigned long long cpu_counter_read(void) {
     return 0;
 #endif
 }
+
+unsigned long cpu_fault_addr(unsigned long syndrome) {
+#if defined(__ARM_ARCH_7A__)
+    unsigned long ec = (syndrome >> 26) & 0x3fUL;
+    unsigned long addr = 0;
+    if (ec == 0x24) {
+        __asm__ volatile("mrc p15, 0, %0, c6, c0, 0" : "=r"(addr));
+    } else if (ec == 0x20) {
+        __asm__ volatile("mrc p15, 0, %0, c6, c0, 2" : "=r"(addr));
+    }
+    return addr;
+#else
+    (void)syndrome;
+    return 0;
+#endif
+}

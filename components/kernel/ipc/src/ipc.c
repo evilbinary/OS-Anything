@@ -363,6 +363,38 @@ long ipc_send(long ep, long msg_ptr) {
     return ipc_send_common(ep, msg_ptr, 1);
 }
 
+int ipc_kernel_post_async(unsigned int ep, unsigned long label,
+                          const char *text, unsigned long len) {
+    if (!text || len == 0 || ep == 0 || ep >= OA_IPC_MAX_ENDPOINTS) {
+        return OA_IPC_EINVAL;
+    }
+    ipc_endpoint_t *endpoint = &g_endpoints[ep];
+    if (!endpoint->used || endpoint->owner <= 0) {
+        return OA_IPC_EPIPE;
+    }
+    if (endpoint->count >= OA_IPC_QUEUE) {
+        return OA_IPC_EAGAIN;
+    }
+    unsigned long max = (OA_IPC_MSG_WORDS - 1) * sizeof(unsigned long);
+    if (len > max) {
+        len = max;
+    }
+    oa_ipc_msg_t msg;
+    memset(&msg, 0, sizeof(msg));
+    msg.label = label;
+    msg.words[0] = len;
+    memcpy(&msg.words[1], text, len);
+    int rc = endpoint_push(endpoint, &msg, 0, 0, 1);
+    if (rc == 0) {
+        if (endpoint->recv_wait > 0) {
+            deliver_waiter(endpoint);
+        } else {
+            process_raise_event(endpoint->owner, OA_IPC_EVENT);
+        }
+    }
+    return rc;
+}
+
 static long ipc_recv_common(long ep, long msg_ptr, int block) {
     int pid = process_current();
     if (!cap_has(pid, OA_CAP_OBJ_ENDPOINT, (unsigned int)ep)) {

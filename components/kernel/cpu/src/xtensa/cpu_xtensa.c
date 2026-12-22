@@ -79,3 +79,8 @@ unsigned long long cpu_counter_freq(void) {
 unsigned long long cpu_counter_read(void) {
     return 0ULL;
 }
+
+unsigned long cpu_fault_addr(unsigned long syndrome) {
+    (void)syndrome;
+    return 0;
+}
