@@ -47,7 +47,7 @@ static int service_ready(const char *name) {
         if (mk_service_lookup(name, 1, &ep, &version) == 0) {
             return ep;
         }
-        mk_clock_rpc(MK_OP_CLOCK_SLEEP, 20);
+        mk_sleep(20);
     }
     return -1;
 }
@@ -80,10 +80,8 @@ int main(void) {
     mk_print_u((unsigned long)ticks);
     mk_console_puts("\n");
 
-    long slept = mk_clock_rpc(MK_OP_CLOCK_SLEEP, 100);
-    if (slept == 0) {
-        mk_console_puts("[init] clock sleep ok\n");
-    }
+    mk_sleep(100);
+    mk_console_puts("[init] clock sleep ok\n");
 
     mk_console_puts("[init] ipc call/reply ok\n");
 

@@ -33,8 +33,10 @@ static unsigned long g_read_max;
 static char g_log_buf[LOG_BUF_SIZE];
 static unsigned long g_log_len;
 static unsigned long g_log_written;
+static unsigned long g_log_synced;
 static int g_log_fd = -1;
 static const char *g_log_path;
+#define LOG_SYNC_CHUNK 1024UL
 
 static void uart_write(const char *text, unsigned long len) {
     serial_write(text, len);
@@ -52,6 +54,7 @@ static void log_file_flush(void) {
         }
         g_log_fd = (int)fd;
         g_log_written = 0;
+        g_log_synced = 0;
     }
     if (g_log_written < g_log_len) {
         long n = fs_write(g_log_fd, g_log_buf + g_log_written,
@@ -60,10 +63,19 @@ static void log_file_flush(void) {
             (void)fs_close(g_log_fd);
             g_log_fd = -1;
             g_log_written = 0;
+            g_log_synced = 0;
             return;
         }
         g_log_written += (unsigned long)n;
-        (void)fs_fsync(g_log_fd);
+        if (g_log_written - g_log_synced >= LOG_SYNC_CHUNK) {
+            (void)fs_fsync(g_log_fd);
+            g_log_synced = g_log_written;
+        }
+    }
+    if (g_log_written == g_log_len && g_log_synced == g_log_len) {
+        g_log_len = 0;
+        g_log_written = 0;
+        g_log_synced = 0;
     }
 }
 
@@ -75,7 +87,9 @@ static void console_emit(const char *text, unsigned long len) {
     }
     if (g_log_len >= LOG_BUF_SIZE) {
         log_file_flush();
-        return;
+        if (g_log_len >= LOG_BUF_SIZE) {
+            return;
+        }
     }
     if (len > LOG_BUF_SIZE - g_log_len) {
         len = LOG_BUF_SIZE - g_log_len;
@@ -220,6 +234,9 @@ int main(void) {
             if (msg.label == MK_OP_CONSOLE_WRITE) {
                 console_write(&msg);
                 mk_ipc_reply(&msg);
+            } else if (msg.label == MK_OP_CONSOLE_WRITE_ASYNC) {
+                console_write(&msg);
+                /* one-way send: no reply slot exists */
             } else if (msg.label == MK_OP_CONSOLE_READ) {
                 if (console_read_begin(&msg)) {
                     mk_ipc_reply(&msg);

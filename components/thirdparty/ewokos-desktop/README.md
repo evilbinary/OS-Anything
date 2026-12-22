@@ -1,14 +1,14 @@
 # ewokos-desktop
 
 第三方 [purefactory/ewokos-desktop](https://github.com/purefactory/ewokos-desktop)
-（commit `ab195c0ed8b282b6ca66a36d0205295ee63fc65c`）的 OS-Anything 移植。
+（commit `897c2eb8773d761480ad63b4e2a29c6570ee6005`）的 OS-Anything 移植。
 
 上游是面向 EwokOS 的原生桌面环境：Desk Protocol v1.0/v1.1 合成器 `deskd`、
 多流音频混音 `audiod`、X 兼容桥 `xdeskd`、Subsurface 媒体/3D 引擎、Rust
 `/bin/nsh` 运行时和 TSX 应用。本组件先移植其中**可跨 OS 复用的 C 核心**，
 并提供 OS-Anything 的 `display.v1`/内存渲染后端与桌面 Shell 演示：
 
-- **Desk Protocol v1.0/v1.1**（`$third_party/libs/protocol`）：
+- **Desk Protocol v1.0/v1.1/v1.2/v1.3**（`$third_party/libs/protocol`）：
   - 完整协议头 `desk/desk.h`、`geometry.h`、`display.h`、`surface.h`、
     `window.h`、`input.h`、`protocol.h`、`transport.h`、`version.h`
   - 几何/显示形状裁剪参考实现 `desk_geometry.c`（矩形、圆形/圆角显示、

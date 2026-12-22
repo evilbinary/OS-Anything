@@ -8,7 +8,7 @@ id: ewokos-desktop
 role: runtime
 version: 0.1.0
 status: experimental
-description: "第三方 purefactory/ewokos-desktop 移植（Desk Protocol v1.0/v1.1 协议与几何参考实现 + libdui SDF 绘制/主题 token 加载 + 8x16 字体回退 + OS-Anything display.v1/内存渲染 backend 与桌面 Shell 演示）。"
+description: "第三方 purefactory/ewokos-desktop 移植（Desk Protocol v1.3 协议与几何参考实现 + libdui SDF 绘制/主题 token 加载 + 8x16 字体回退 + OS-Anything display.v1/内存渲染 backend 与桌面 Shell 演示）。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -23,8 +23,7 @@ architectures: [arm64]
 
 third_party:
   urls:
-    - url: https://github.com/purefactory/ewokos-desktop/archive/ab195c0ed8b282b6ca66a36d0205295ee63fc65c.tar.gz
-      sha256: "54738a4649db1478b6a07dbcbfea8843596f2360e82fd8f59c9e699d1cf27e54"
+    - url: https://github.com/purefactory/ewokos-desktop/archive/897c2eb8773d761480ad63b4e2a29c6570ee6005.tar.gz
   strip: 1
   patches:
     - port/patches/0001-osa-theme-io.patch

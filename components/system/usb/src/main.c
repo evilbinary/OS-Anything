@@ -114,9 +114,10 @@ int main(void) {
                             ep, (unsigned long)block_service_capacity(),
                             touch_rc == 0 ? 1 : 0);
         if (n > 0) {
-            oa_write(1, line, (unsigned long)n);
+            (void)oa_write_sync(1, line, (unsigned long)n);
         }
     }
+    usb_xhci_set_log_async(1);
     for (;;) {
         mk_msg_t msg;
         while (mk_ipc_try_recv(ep, &msg) == 0) {
