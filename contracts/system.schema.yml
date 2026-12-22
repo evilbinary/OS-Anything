@@ -260,7 +260,7 @@ properties:
             minimum: 0
             maximum: 3
           - type: string
-            enum: ["0", "1", "2", "3", "s", "z", "fast"]
+            enum: ["0", "1", "2", "3"]
       cflags:
         type: array
         items:
