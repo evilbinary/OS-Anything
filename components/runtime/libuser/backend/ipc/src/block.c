@@ -179,9 +179,10 @@ static int block_attach(block_conn_t *conn, int device_id) {
     return 0;
 }
 
-static int block_wait_service(block_conn_t *conn, int device_id) {
+static int block_wait_service_n(block_conn_t *conn, int device_id,
+                                int attempts) {
     int rc = BLOCK_IPC_NO_DEVICE;
-    for (int i = 0; i < 1000; i++) {
+    for (int i = 0; i < attempts; i++) {
         rc = block_attach(conn, device_id);
         if (rc == 0) {
             return 0;
@@ -194,6 +195,15 @@ static int block_wait_service(block_conn_t *conn, int device_id) {
         mk_sleep(10);
     }
     return rc;
+}
+
+static int block_wait_service(block_conn_t *conn, int device_id) {
+    return block_wait_service_n(conn, device_id, 1000);
+}
+
+static int block_ipc_transient(long rc) {
+    return rc == MK_EPIPE || rc == MK_EAGAIN || rc == MK_EINVAL ||
+           rc == BLOCK_IPC_NO_DEVICE || rc == BLOCK_IPC_NO_CLIENT;
 }
 
 static int block_ipc_capacity_retry(block_conn_t *conn, int device_id) {
@@ -217,53 +227,55 @@ static int block_io_retry_read(block_conn_t *conn, int device_id,
                                unsigned long lba, unsigned int count) {
     g_active_conn = conn;
     long rc = block_ipc_read((unsigned int)device_id, lba, count);
-    if (rc != 0) {
-        conn->attached = 0;
-        int arc = block_wait_service(conn, device_id);
-        if (arc == 0) {
-            g_active_conn = conn;
-            rc = block_ipc_read((unsigned int)device_id, lba, count);
-        }
-        if (rc != 0) {
-            return (int)rc;
-        }
+    if (rc == 0) {
+        return 0;
     }
-    return 0;
+    /* A media/device error must be propagated immediately; only reconnect and
+     * retry once when the IPC session itself was lost. */
+    if (!block_ipc_transient(rc)) {
+        return (int)rc;
+    }
+    conn->attached = 0;
+    if (block_wait_service_n(conn, device_id, 20) == 0) {
+        g_active_conn = conn;
+        rc = block_ipc_read((unsigned int)device_id, lba, count);
+    }
+    return rc == 0 ? 0 : (int)rc;
 }
 
 static int block_io_retry_write(block_conn_t *conn, int device_id,
                                 unsigned long lba, unsigned int count) {
     g_active_conn = conn;
     long rc = block_ipc_write((unsigned int)device_id, lba, count);
-    if (rc != 0) {
-        conn->attached = 0;
-        int arc = block_wait_service(conn, device_id);
-        if (arc == 0) {
-            g_active_conn = conn;
-            rc = block_ipc_write((unsigned int)device_id, lba, count);
-        }
-        if (rc != 0) {
-            return (int)rc;
-        }
+    if (rc == 0) {
+        return 0;
     }
-    return 0;
+    if (!block_ipc_transient(rc)) {
+        return (int)rc;
+    }
+    conn->attached = 0;
+    if (block_wait_service_n(conn, device_id, 20) == 0) {
+        g_active_conn = conn;
+        rc = block_ipc_write((unsigned int)device_id, lba, count);
+    }
+    return rc == 0 ? 0 : (int)rc;
 }
 
 static int block_io_retry_flush(block_conn_t *conn, int device_id) {
     g_active_conn = conn;
     long rc = block_ipc_flush((unsigned int)device_id);
-    if (rc != 0) {
-        conn->attached = 0;
-        int arc = block_wait_service(conn, device_id);
-        if (arc == 0) {
-            g_active_conn = conn;
-            rc = block_ipc_flush((unsigned int)device_id);
-        }
-        if (rc != 0) {
-            return (int)rc;
-        }
+    if (rc == 0) {
+        return 0;
     }
-    return 0;
+    if (!block_ipc_transient(rc)) {
+        return (int)rc;
+    }
+    conn->attached = 0;
+    if (block_wait_service_n(conn, device_id, 20) == 0) {
+        g_active_conn = conn;
+        rc = block_ipc_flush((unsigned int)device_id);
+    }
+    return rc == 0 ? 0 : (int)rc;
 }
 
 static const oa_block_device_t *device_by_name(const char *name) {

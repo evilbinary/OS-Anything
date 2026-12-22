@@ -30,10 +30,14 @@ compatibility:
 implementations:
   default:
     source: src/xclient.c
+    sources:
+      - src/xscreenshot.c
     include:
       - include
-    description: EL0 xserver IPC 客户端库
+    description: EL0 xserver IPC 客户端库与窗口 PNG 截图
     user:
       source: src/xclient.c
+      sources:
+        - src/xscreenshot.c
       include:
         - include

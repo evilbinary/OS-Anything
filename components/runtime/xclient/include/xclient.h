@@ -41,6 +41,8 @@
 #define XCLIENT_OP_FULLSCREEN 12
 #define XCLIENT_OP_DISPLAY_INFO 13
 
+#define XCLIENT_SCREENSHOT_DEFAULT_PATH "/SCREEN.PNG"
+
 /* Event types. */
 #define XCLIENT_EVENT_NONE 0U
 #define XCLIENT_EVENT_MOUSE_MOVE 1U
@@ -98,6 +100,17 @@ int xclient_connected(void);
 /* Queries the xserver logical/physical output geometry and output scale. */
 int xclient_display_info(xclient_display_info_t *out);
 
+/* Captures the window's rendered client buffer as an uncompressed RGB PNG
+ * through the local shared-memory surface (no xserver round trip).  The
+ * default path is /fat/SCREEN.PNG.  Returns 0 on success, negative on error. */
+int xclient_window_screenshot(xclient_window_t win, const char *path);
+/* Captures only the window-local logical rectangle (x, y, w, h) of the
+ * window's rendered surface.  Out-of-bounds edges are clipped; w == 0 or
+ * h == 0 captures the full window. */
+int xclient_window_screenshot_rect(xclient_window_t win, const char *path,
+                                   int x, int y, unsigned int w,
+                                   unsigned int h);
+
 /* Legacy client: logical pixels == buffer pixels (buffer_scale = 1000); the
  * xserver upscales it onto a HiDPI output. */
 xclient_window_t xclient_window_create(int x, int y, unsigned int width,
@@ -119,6 +132,12 @@ unsigned int xclient_window_buffer_height(xclient_window_t win);
 unsigned int xclient_window_stride(xclient_window_t win);
 unsigned int xclient_window_buffer_scale(xclient_window_t win);
 int xclient_window_present(xclient_window_t win);
+/* Present only a window-local logical damage rectangle (x/y/w/h).  The
+ * xserver refreshes just that region and avoids re-rotating the whole
+ * window surface for small UI updates.  Zero-sized rectangles fall back to a
+ * full-window present. */
+int xclient_window_present_rect(xclient_window_t win, int x, int y,
+                                unsigned int w, unsigned int h);
 int xclient_window_move(xclient_window_t win, int x, int y);
 int xclient_window_show(xclient_window_t win, int show);
 int xclient_window_set_title(xclient_window_t win, const char *title);

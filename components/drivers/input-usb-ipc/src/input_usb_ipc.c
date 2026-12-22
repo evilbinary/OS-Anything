@@ -52,12 +52,15 @@ static long input_call(mk_msg_t *msg) {
         return -2;
     }
     long rc = -11;
-    for (int i = 0; i < 4000; i++) {
+    /* The USB service also handles block I/O; never block xserver for
+     * seconds waiting for an input reply.  Fail this poll quickly and retry
+     * on the next xserver loop tick. */
+    for (int i = 0; i < 8; i++) {
         rc = mk_ipc_call(g_endpoint, msg);
         if (rc != -11 && rc != -32) {
             return rc;
         }
-        mk_sleep_ticks(2);
+        mk_sleep_ticks(1);
     }
     return rc;
 }

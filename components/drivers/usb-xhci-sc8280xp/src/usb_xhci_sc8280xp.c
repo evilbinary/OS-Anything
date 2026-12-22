@@ -821,10 +821,14 @@ typedef struct {
 /* Storage */
 typedef struct {
     xhci_t *h;
+    u32 retry_at;
+    u32 cooldown_ms;
+    int failures;
 } usb_blk_t;
 static usb_blk_t g_storage[USB_XHCI_MAX_STORAGE];
 static int g_storage_count;
 #define USB_BLK_CHUNK 16384u
+#define USB_BULK_TIMEOUT_MS 250u
 
 static usb_xhci_device_t *usb_find_device(u8 address) {
     usb_xhci_device_t *dev = g_devices;
@@ -1365,7 +1369,7 @@ static int bulk_transfer(xhci_t *h, int in, const void *buf, u32 len) {
         if (h->xfer_done) {
             break;
         }
-        if (sc_elapsed_ms(t0, 1000u) || ++spins > 500000u) {
+        if (sc_elapsed_ms(t0, USB_BULK_TIMEOUT_MS) || ++spins > 500000u) {
             break;
         }
         sc_delay_us(100);
@@ -1379,6 +1383,36 @@ static int bulk_transfer(xhci_t *h, int in, const void *buf, u32 len) {
         return -1;
     }
     return (int)h->xfer_len;
+}
+
+/* Cancel any pending bulk TRBs and restore both BOT endpoint rings after a
+ * stall/timeout.  Without this a removed SD card leaves the endpoint halted
+ * and every later block request pays the full transfer timeout again. */
+static void bulk_recover(xhci_t *h) {
+    if (!h || !h->bulk_open) {
+        return;
+    }
+    u32 slot = (u32)h->slot << 24;
+    u32 in_tag = slot | ((u32)h->bin_dci << 16);
+    u32 out_tag = slot | ((u32)h->bout_dci << 16);
+    xhci_cmd(h, 0, 0, 0, TRB_TYPE(TRB_STOP_EP) | in_tag);
+    xhci_cmd(h, 0, 0, 0, TRB_TYPE(TRB_STOP_EP) | out_tag);
+    xhci_cmd(h, 0, 0, 0, TRB_TYPE(TRB_RESET_EP) | in_tag);
+    xhci_cmd(h, 0, 0, 0, TRB_TYPE(TRB_RESET_EP) | out_tag);
+    xhci_cmd(h, (u32)h->bin_phys | 1u, (u32)(h->bin_phys >> 32), 0,
+             TRB_TYPE(TRB_SET_DEQ) | in_tag);
+    xhci_cmd(h, (u32)h->bout_phys | 1u, (u32)(h->bout_phys >> 32), 0,
+             TRB_TYPE(TRB_SET_DEQ) | out_tag);
+    usb_xhci_memset(h->bin, 0, RING_BYTES);
+    usb_xhci_memset(h->bout, 0, RING_BYTES);
+    h->bin_enq = 0;
+    h->bout_enq = 0;
+    h->bin_cycle = 1;
+    h->bout_cycle = 1;
+    h->xfer_trb = 0;
+    h->xfer_done = 0;
+    events(h);
+    h->xfer_done = 0;
 }
 
 static int bulk_configure(xhci_t *h, usb_xhci_device_t *ud) {
@@ -1470,7 +1504,7 @@ static int bot_cmd(xhci_t *h, const u8 *cdb, u8 cdb_len, void *data, u32 len,
     }
     if (len != 0 && data != 0) {
         r = bulk_transfer(h, in, data, len);
-        if (r < 0) {
+        if (r != (int)len) {
             return -1;
         }
     }
@@ -1583,9 +1617,46 @@ static int usb_storage_probe(xhci_t *h, usb_xhci_device_t *ud) {
     if (g_storage_count >= USB_XHCI_MAX_STORAGE) {
         return -1;
     }
-    g_storage[g_storage_count++].h = h;
+    usb_blk_t *slot = &g_storage[g_storage_count++];
+    usb_xhci_memset(slot, 0, sizeof(*slot));
+    slot->h = h;
     usb_xhci_log("[usb] block device ready\n");
     return 0;
+}
+
+static int storage_blocked(const usb_blk_t *st) {
+    if (!st || st->failures == 0 || st->retry_at == 0) {
+        return 0;
+    }
+    return !sc_elapsed_ms(st->retry_at, st->cooldown_ms);
+}
+
+static void storage_mark_ok(usb_blk_t *st) {
+    if (st) {
+        st->failures = 0;
+        st->cooldown_ms = 0;
+        st->retry_at = 0;
+    }
+}
+
+static void storage_mark_failed(usb_blk_t *st) {
+    if (!st) {
+        return;
+    }
+    st->failures++;
+    if (st->failures >= 3) {
+        st->cooldown_ms = 30000u;
+    } else if (st->failures == 2) {
+        st->cooldown_ms = 5000u;
+    } else {
+        st->cooldown_ms = 2000u;
+    }
+    u32 now = sc_now_ms();
+    st->retry_at = now ? now : 1u;
+    if (st->failures == 1) {
+        usb_xhci_log("[usb] storage I/O failed, backing off\n");
+    }
+    bulk_recover(st->h);
 }
 
 int usb_xhci_storage_count(void) {
@@ -1611,9 +1682,13 @@ int usb_xhci_storage_read(int index, unsigned long long lba, unsigned int count,
     if (index < 0 || index >= g_storage_count || !buf || count == 0) {
         return -22;
     }
-    xhci_t *h = g_storage[index].h;
+    usb_blk_t *st = &g_storage[index];
+    xhci_t *h = st->h;
     if (!h || !h->bulk_open || h->sector_size != 512) {
         return -6;
+    }
+    if (storage_blocked(st)) {
+        return -5;
     }
     if (lba >= h->sectors || count > h->sectors - lba) {
         return -22;
@@ -1625,6 +1700,7 @@ int usb_xhci_storage_read(int index, unsigned long long lba, unsigned int count,
             chunk = max;
         }
         if (scsi_read10(h, lba, chunk, h->xbuf) != 0) {
+            storage_mark_failed(st);
             return -5;
         }
         usb_xhci_memcpy(buf, h->xbuf, chunk * 512u);
@@ -1632,6 +1708,7 @@ int usb_xhci_storage_read(int index, unsigned long long lba, unsigned int count,
         count -= chunk;
         buf += (unsigned long)chunk * 512u;
     }
+    storage_mark_ok(st);
     return 0;
 }
 
@@ -1640,9 +1717,13 @@ int usb_xhci_storage_write(int index, unsigned long long lba,
     if (index < 0 || index >= g_storage_count || !buf || count == 0) {
         return -22;
     }
-    xhci_t *h = g_storage[index].h;
+    usb_blk_t *st = &g_storage[index];
+    xhci_t *h = st->h;
     if (!h || !h->bulk_open || h->sector_size != 512) {
         return -6;
+    }
+    if (storage_blocked(st)) {
+        return -5;
     }
     if (lba >= h->sectors || count > h->sectors - lba) {
         return -22;
@@ -1654,12 +1735,14 @@ int usb_xhci_storage_write(int index, unsigned long long lba,
             chunk = max;
         }
         if (scsi_write10(h, lba, chunk, buf) != 0) {
+            storage_mark_failed(st);
             return -5;
         }
         lba += chunk;
         count -= chunk;
         buf += (unsigned long)chunk * 512u;
     }
+    storage_mark_ok(st);
     return 0;
 }
 

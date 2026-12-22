@@ -10,6 +10,7 @@
 #include "xclient.h"
 
 #include "mk.h"
+#include "xscreenshot.h"
 
 typedef struct {
     int used;
@@ -132,6 +133,69 @@ static long xclient_call(mk_msg_t *msg) {
         mk_sleep_ticks(2);
     }
     return rc;
+}
+
+static unsigned int screenshot_boundary(unsigned int logical,
+                                        unsigned int physical,
+                                        unsigned int coord, int ceil_edge) {
+    if (logical == 0) {
+        return 0;
+    }
+    unsigned long long num =
+        (unsigned long long)coord * (unsigned long long)physical;
+    if (ceil_edge && (num % logical) != 0) {
+        return (unsigned int)(num / logical + 1);
+    }
+    return (unsigned int)(num / logical);
+}
+
+int xclient_window_screenshot_rect(xclient_window_t win, const char *path,
+                                   int x, int y, unsigned int w,
+                                   unsigned int h) {
+    xclient_local_window_t *lw = find_window(win);
+    if (!lw || !lw->fb || lw->buf_w == 0 || lw->buf_h == 0) {
+        return -22;
+    }
+    if (!path || !path[0]) {
+        path = XCLIENT_SCREENSHOT_DEFAULT_PATH;
+    }
+    xscreenshot_image_t image;
+    image.pixels = (const unsigned int *)lw->fb;
+    image.width = lw->buf_w;
+    image.height = lw->buf_h;
+    image.stride = lw->stride;
+    unsigned int sx = 0, sy = 0, sw = 0, sh = 0;
+    if (w > 0 && h > 0) {
+        unsigned int lw_w = lw->width ? lw->width : lw->buf_w;
+        unsigned int lw_h = lw->height ? lw->height : lw->buf_h;
+        if (x < 0 || y < 0 || (unsigned int)x >= lw_w ||
+            (unsigned int)y >= lw_h) {
+            return -22;
+        }
+        unsigned int lx0 = (unsigned int)x;
+        unsigned int ly0 = (unsigned int)y;
+        if (w > lw_w - lx0) {
+            w = lw_w - lx0;
+        }
+        if (h > lw_h - ly0) {
+            h = lw_h - ly0;
+        }
+        unsigned int lx1 = lx0 + w;
+        unsigned int ly1 = ly0 + h;
+        sx = screenshot_boundary(lw_w, lw->buf_w, lx0, 0);
+        sw = screenshot_boundary(lw_w, lw->buf_w, lx1, 1) - sx;
+        sy = screenshot_boundary(lw_h, lw->buf_h, ly0, 0);
+        sh = screenshot_boundary(lw_h, lw->buf_h, ly1, 1) - sy;
+        if (sw == 0 || sh == 0) {
+            return -22;
+        }
+    }
+    long rc = xscreenshot_save_png(path, &image, sx, sy, sw, sh, 0, 0);
+    return rc < 0 ? (int)rc : 0;
+}
+
+int xclient_window_screenshot(xclient_window_t win, const char *path) {
+    return xclient_window_screenshot_rect(win, path, 0, 0, 0, 0);
 }
 
 int xclient_display_info(xclient_display_info_t *out) {
@@ -299,9 +363,10 @@ unsigned int xclient_window_buffer_scale(xclient_window_t win) {
     return w ? w->buffer_scale_x1000 : 0;
 }
 
-int xclient_window_present(xclient_window_t win) {
-    xclient_local_window_t *w = find_window(win);
-    if (!w) {
+static int present_common(xclient_window_t win, int partial, int x, int y,
+                          unsigned int w, unsigned int h) {
+    xclient_local_window_t *wnd = find_window(win);
+    if (!wnd) {
         return -22;
     }
     mk_msg_t msg;
@@ -310,14 +375,41 @@ int xclient_window_present(xclient_window_t win) {
     msg.words[0] = win;
     /* Logical geometry plus the physical buffer shape currently rendered in
      * the shared surface; xserver scales the previous buffer until redraw. */
-    msg.words[1] = w->width;
-    msg.words[2] = w->height;
-    msg.words[3] = w->buf_w;
-    msg.words[4] = w->buf_h;
-    msg.words[5] = w->stride;
-    msg.words[6] = w->buffer_scale_x1000;
+    msg.words[1] = wnd->width;
+    msg.words[2] = wnd->height;
+    msg.words[3] = wnd->buf_w;
+    msg.words[4] = wnd->buf_h;
+    msg.words[5] = wnd->stride;
+    msg.words[6] = wnd->buffer_scale_x1000;
+    if (partial && w > 0 && h > 0) {
+        if (x < 0) {
+            w -= (unsigned int)(-x);
+            x = 0;
+        }
+        if (y < 0) {
+            h -= (unsigned int)(-y);
+            y = 0;
+        }
+        if (x < 0xFFFF && y < 0xFFFF && w > 0 && h > 0) {
+            if (w > 0xFFFFU) w = 0xFFFFU;
+            if (h > 0xFFFFU) h = 0xFFFFU;
+            msg.words[7] = ((unsigned long)(unsigned int)x & 0xFFFFUL) |
+                           (((unsigned long)(unsigned int)y & 0xFFFFUL) << 16);
+            msg.words[8] = ((unsigned long)w & 0xFFFFUL) |
+                           (((unsigned long)h & 0xFFFFUL) << 16);
+        }
+    }
     long rc = xclient_call(&msg);
     return rc < 0 ? (int)rc : (int)msg.code;
+}
+
+int xclient_window_present(xclient_window_t win) {
+    return present_common(win, 0, 0, 0, 0, 0);
+}
+
+int xclient_window_present_rect(xclient_window_t win, int x, int y,
+                                unsigned int w, unsigned int h) {
+    return present_common(win, 1, x, y, w, h);
 }
 
 int xclient_window_move(xclient_window_t win, int x, int y) {

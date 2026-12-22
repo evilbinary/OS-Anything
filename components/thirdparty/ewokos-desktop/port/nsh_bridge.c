@@ -413,6 +413,7 @@ struct nsh_conn {
 
     bool subscribed;
     uint32_t sub_filter;
+    bool screenshot_pending;
 
     int32_t last_title_win_id;
     uint32_t last_title_click_ms;
@@ -1380,15 +1381,58 @@ static void nsh_pump(nsh_conn_t *c) {
         nsh_rect_t rects[NSH_MAX_DAMAGE];
         int n = c->ndamage;
         if (n > NSH_MAX_DAMAGE) n = NSH_MAX_DAMAGE;
-        for (int i = 0; i < n; i++) rects[i] = c->damage[i];
+        int32_t bx0 = c->damage[0].x;
+        int32_t by0 = c->damage[0].y;
+        int32_t bx1 = bx0 + c->damage[0].w;
+        int32_t by1 = by0 + c->damage[0].h;
+        for (int i = 0; i < n; i++) {
+            rects[i] = c->damage[i];
+            int32_t x1 = rects[i].x + rects[i].w;
+            int32_t y1 = rects[i].y + rects[i].h;
+            if (rects[i].x < bx0) bx0 = rects[i].x;
+            if (rects[i].y < by0) by0 = rects[i].y;
+            if (x1 > bx1) bx1 = x1;
+            if (y1 > by1) by1 = y1;
+        }
         c->ndamage = 0;
         for (int i = 0; i < n; i++) {
             nsh_rect_t *r = &rects[i];
             nsh_compose_region(c, r->x, r->y, r->x + r->w, r->y + r->h);
         }
-        if (c->xwin_ready) (void)xclient_window_present(c->xwin);
+        if (c->xwin_ready) {
+            int32_t bw = bx1 - bx0;
+            int32_t bh = by1 - by0;
+            if (bx0 <= 0 && by0 <= 0 &&
+                bx1 >= (int32_t)c->width && by1 >= (int32_t)c->height) {
+                (void)xclient_window_present(c->xwin);
+            } else if (bw > 0 && bh > 0) {
+                (void)xclient_window_present_rect(c->xwin, bx0, by0,
+                                                  (uint32_t)bw,
+                                                  (uint32_t)bh);
+            }
+        }
     }
     nsh_emit_frame_done(c);
+    if (c->screenshot_pending) {
+        c->screenshot_pending = false;
+        int rc = xclient_window_screenshot(c->xwin,
+                                           XCLIENT_SCREENSHOT_DEFAULT_PATH);
+        char line[128];
+        int n;
+        if (rc == 0) {
+            n = snprintf(line, sizeof(line),
+                         "[nsh] screenshot %s %ux%u\n",
+                         XCLIENT_SCREENSHOT_DEFAULT_PATH,
+                         xclient_window_buffer_width(c->xwin),
+                         xclient_window_buffer_height(c->xwin));
+        } else {
+            n = snprintf(line, sizeof(line),
+                         "[nsh] screenshot failed rc=%d\n", rc);
+        }
+        if (n > 0) {
+            oa_write(1, line, (unsigned long)n);
+        }
+    }
 }
 
 /* ---- focus, stacking and window state ------------------------------------ */
@@ -2430,6 +2474,16 @@ static void nsh_handle_xclient_event(nsh_conn_t *c, const xclient_event_t *ev) {
         }
         case XCLIENT_EVENT_KEY_DOWN:
         case XCLIENT_EVENT_KEY_UP:
+            if (ev->keycode == 0x46U || ev->keycode == 0x45U) {
+                /* HID PrintScreen (0x46) / F12 (0x45): capture the NSH root
+                 * window buffer through the xclient screenshot helper. */
+                bool down = (ev->type == XCLIENT_EVENT_KEY_DOWN) ||
+                            (ev->type != XCLIENT_EVENT_KEY_UP && ev->pressed);
+                if (down) {
+                    c->screenshot_pending = true;
+                }
+                break;
+            }
             nsh_handle_key_event(c, ev);
             break;
         case XCLIENT_EVENT_RESIZE:
@@ -2476,8 +2530,14 @@ static void nsh_theme_check_reload_at(nsh_conn_t *c, long now) {
     }
     int len = 0;
     char *txt = desk_read_text_file("/etc/desk/theme.json", &len);
-    uint32_t hash = txt ? nsh_hash_bytes(txt, (unsigned long)len) : 0;
-    if (txt) free(txt);
+    if (!txt) {
+        /* Root filesystem unavailable (for example the SD card was removed):
+         * keep the current theme instead of treating the missing file as an
+         * empty theme and forcing a full-screen redraw. */
+        return;
+    }
+    uint32_t hash = nsh_hash_bytes(txt, (unsigned long)len);
+    free(txt);
     if (hash == g_theme_hash) return;
     g_theme_hash = hash;
     dui_theme_load_default();

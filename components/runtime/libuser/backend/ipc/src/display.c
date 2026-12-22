@@ -30,6 +30,7 @@ typedef struct {
     unsigned char *fb;
     unsigned long map_base;
     unsigned long map_size;
+    int fb_noncache;
     display_info_t info;
 } display_handle_t;
 
@@ -113,6 +114,7 @@ static void handle_unmap(display_handle_t *h) {
     h->map_base = 0;
     h->map_size = 0;
     h->fb = 0;
+    h->fb_noncache = 0;
 }
 
 OA_DISPLAY_WEAK int display_open(const char *name) {
@@ -257,6 +259,7 @@ OA_DISPLAY_WEAK void *display_map(int dev, unsigned long *size) {
      * 4-byte-aligned scanline offsets.  Normal non-cacheable memory gives
      * both properties (Device memory faults on those unaligned stores). */
     long mapped = mk_map_noncache(map_pa, map_size);
+    int noncache = mapped > 0;
     if (mapped <= 0) {
         mapped = mk_map_phys(map_pa, map_size);
     }
@@ -266,6 +269,7 @@ OA_DISPLAY_WEAK void *display_map(int dev, unsigned long *size) {
     h->map_base = (unsigned long)mapped;
     h->map_size = map_size;
     h->fb = (unsigned char *)((unsigned long)mapped + map_off);
+    h->fb_noncache = noncache;
     h->info = info;
     if (size) {
         *size = info.fb_size;
@@ -343,6 +347,18 @@ OA_DISPLAY_WEAK int display_flush(int dev) {
         return -22;
     }
     if (h->fb) {
+        if (h->fb_noncache) {
+            /* Non-cacheable framebuffer stores bypass the D-cache; only the
+             * display driver's ordering barrier is required.  Avoid walking
+             * millions of cache lines on every present. */
+            if (h->binding == OA_DISPLAY_BINDING_DIRECT) {
+                return h->ops && h->ops->flush
+                           ? h->ops->flush(h->instance)
+                           : 0;
+            }
+            g_call_ep = h->endpoint;
+            return (int)display_ipc_flush(h->remote_dev);
+        }
         unsigned long long bytes =
             (unsigned long long)h->info.pitch * h->info.height;
         if (h->info.fb_size != 0 && bytes > h->info.fb_size) {
@@ -386,6 +402,20 @@ OA_DISPLAY_WEAK int display_flush_rect(int dev, unsigned int x,
         }
         if (height > h->info.height - y) {
             height = h->info.height - y;
+        }
+        if (h->fb_noncache) {
+            if (h->binding == OA_DISPLAY_BINDING_DIRECT) {
+                if (h->ops && h->ops->flush_rect) {
+                    return h->ops->flush_rect(h->instance, x, y, width,
+                                              height);
+                }
+                return h->ops && h->ops->flush
+                           ? h->ops->flush(h->instance)
+                           : 0;
+            }
+            g_call_ep = h->endpoint;
+            return (int)display_ipc_flush_rect(h->remote_dev, x, y, width,
+                                               height);
         }
         unsigned long long bytes_pp =
             h->info.bpp == 16U ? 2ULL : (h->info.bpp == 24U ? 3ULL : 4ULL);

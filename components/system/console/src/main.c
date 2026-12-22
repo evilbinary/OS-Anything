@@ -36,20 +36,42 @@ static unsigned long g_log_written;
 static unsigned long g_log_synced;
 static int g_log_fd = -1;
 static const char *g_log_path;
+static long g_log_retry_ms;
 #define LOG_SYNC_CHUNK 1024UL
+#define LOG_RETRY_BACKOFF_MS 2000L
 
 static void uart_write(const char *text, unsigned long len) {
     serial_write(text, len);
+}
+
+static void log_file_backoff(void) {
+    if (g_log_fd >= 0) {
+        (void)fs_close(g_log_fd);
+        g_log_fd = -1;
+    }
+    g_log_len = 0;
+    g_log_written = 0;
+    g_log_synced = 0;
+    long now = mk_monotonic_ms();
+    g_log_retry_ms = now > 0 ? now + LOG_RETRY_BACKOFF_MS : 0;
 }
 
 static void log_file_flush(void) {
     if (!g_log_path || !g_log_path[0] || g_log_len == 0) {
         return;
     }
+    long now = mk_monotonic_ms();
+    if (g_log_retry_ms != 0 && now > 0) {
+        if (now < g_log_retry_ms) {
+            return;
+        }
+        g_log_retry_ms = 0;
+    }
     if (g_log_fd < 0) {
         long fd = fs_open(g_log_path,
                           FS_O_WRONLY | FS_O_CREAT | FS_O_TRUNC);
         if (fd < 0) {
+            log_file_backoff();
             return;
         }
         g_log_fd = (int)fd;
@@ -60,15 +82,15 @@ static void log_file_flush(void) {
         long n = fs_write(g_log_fd, g_log_buf + g_log_written,
                           g_log_len - g_log_written);
         if (n < 0) {
-            (void)fs_close(g_log_fd);
-            g_log_fd = -1;
-            g_log_written = 0;
-            g_log_synced = 0;
+            log_file_backoff();
             return;
         }
         g_log_written += (unsigned long)n;
         if (g_log_written - g_log_synced >= LOG_SYNC_CHUNK) {
-            (void)fs_fsync(g_log_fd);
+            if (fs_fsync(g_log_fd) < 0) {
+                log_file_backoff();
+                return;
+            }
             g_log_synced = g_log_written;
         }
     }

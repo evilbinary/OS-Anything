@@ -136,8 +136,13 @@ static int g_display_log_present = 1;
 #define XSERVER_MAX_SCENE_DIM 4096
 static int g_blit_map_x[XSERVER_MAX_SCENE_DIM];
 static int g_blit_map_y[XSERVER_MAX_SCENE_DIM];
-#define XSERVER_BLIT_TILE 32
-static unsigned int g_blit_tile[XSERVER_BLIT_TILE][XSERVER_BLIT_TILE];
+/* Tile dimensions for rotated blits: the scene-x span becomes the source
+ * read length, scene-y becomes the contiguous physical-row write length.
+ * 32x64 keeps the tile in L1 while letting non-cacheable framebuffer stores
+ * run in 256-byte contiguous bursts. */
+#define XSERVER_BLIT_TILE_W 32
+#define XSERVER_BLIT_TILE_H 64
+static unsigned int g_blit_tile[XSERVER_BLIT_TILE_H][XSERVER_BLIT_TILE_W];
 
 static void log_line(const char *text) {
     oa_puts(text);
@@ -1080,40 +1085,57 @@ static void blit_window(xserver_window_t *w, int dx, int dy) {
         rect_h > XSERVER_MAX_SCENE_DIM) {
         return;
     }
-    for (int i = 0; i < rect_w; i++) {
-        int sx = px0 + i;
-        int src_x = (int)(((unsigned long long)(sx - pdx0) *
-                           (unsigned long long)sw) /
-                          (unsigned long long)pdw);
-        if (src_x < 0) src_x = 0;
-        if (src_x >= sw) src_x = sw - 1;
-        g_blit_map_x[i] = src_x;
-    }
-    for (int j = 0; j < rect_h; j++) {
-        int sy = py0 + j;
-        int src_y = (int)(((unsigned long long)(sy - pdy0) *
-                           (unsigned long long)sh) /
-                          (unsigned long long)pdh);
-        if (src_y < 0) src_y = 0;
-        if (src_y >= sh) src_y = sh - 1;
-        g_blit_map_y[j] = src_y;
+    int no_scale = (sw == pdw && sh == pdh);
+    if (!no_scale) {
+        for (int i = 0; i < rect_w; i++) {
+            int sx = px0 + i;
+            int src_x = (int)(((unsigned long long)(sx - pdx0) *
+                               (unsigned long long)sw) /
+                              (unsigned long long)pdw);
+            if (src_x < 0) src_x = 0;
+            if (src_x >= sw) src_x = sw - 1;
+            g_blit_map_x[i] = src_x;
+        }
+        for (int j = 0; j < rect_h; j++) {
+            int sy = py0 + j;
+            int src_y = (int)(((unsigned long long)(sy - pdy0) *
+                               (unsigned long long)sh) /
+                              (unsigned long long)pdh);
+            if (src_y < 0) src_y = 0;
+            if (src_y >= sh) src_y = sh - 1;
+            g_blit_map_y[j] = src_y;
+        }
     }
     /* Tiled rotated blit: read contiguous source runs into a small tile,
      * then write contiguous framebuffer runs.  Avoids a strided cache miss
      * (and per-pixel rotation dispatch) for every pixel on 90/270 output. */
-    for (int ty = py0; ty < py1; ty += XSERVER_BLIT_TILE) {
+    for (int ty = py0; ty < py1; ty += XSERVER_BLIT_TILE_H) {
         int th = py1 - ty;
-        if (th > XSERVER_BLIT_TILE) th = XSERVER_BLIT_TILE;
-        for (int tx = px0; tx < px1; tx += XSERVER_BLIT_TILE) {
+        if (th > XSERVER_BLIT_TILE_H) th = XSERVER_BLIT_TILE_H;
+        for (int tx = px0; tx < px1; tx += XSERVER_BLIT_TILE_W) {
             int tw = px1 - tx;
-            if (tw > XSERVER_BLIT_TILE) tw = XSERVER_BLIT_TILE;
-            for (int j = 0; j < th; j++) {
-                int src_y = g_blit_map_y[(ty + j) - py0];
-                const unsigned int *srow =
-                    src_base + (unsigned long)src_y * (unsigned long)sw;
-                for (int i = 0; i < tw; i++) {
-                    g_blit_tile[j][i] =
-                        srow[g_blit_map_x[(tx + i) - px0]];
+            if (tw > XSERVER_BLIT_TILE_W) tw = XSERVER_BLIT_TILE_W;
+            if (no_scale) {
+                int src_x0 = tx - pdx0;
+                for (int j = 0; j < th; j++) {
+                    int src_y = ty + j - pdy0;
+                    const unsigned int *srow =
+                        src_base + (unsigned long)src_y *
+                                       (unsigned long)sw + src_x0;
+                    for (int i = 0; i < tw; i++) {
+                        g_blit_tile[j][i] = srow[i];
+                    }
+                }
+            } else {
+                for (int j = 0; j < th; j++) {
+                    int src_y = g_blit_map_y[(ty + j) - py0];
+                    const unsigned int *srow =
+                        src_base + (unsigned long)src_y *
+                                       (unsigned long)sw;
+                    for (int i = 0; i < tw; i++) {
+                        g_blit_tile[j][i] =
+                            srow[g_blit_map_x[(tx + i) - px0]];
+                    }
                 }
             }
             if (g_display_rotate == 90) {
@@ -1478,6 +1500,19 @@ static void draw_window_overlay(xserver_window_t *w) {
     clip_full();
 }
 
+static void draw_window_region(xserver_window_t *w, int x0, int y0, int x1,
+                               int y1) {
+    if (!w) {
+        return;
+    }
+    if (!clip_set_rect(x0, y0, x1, y1)) {
+        clip_full();
+        return;
+    }
+    draw_window(w, w->id == g_focus_id);
+    clip_full();
+}
+
 static void drag_reset(void) {
     g_drag_dirty = 0;
     g_drag_window_id = 0;
@@ -1528,9 +1563,6 @@ static void render_frame(int present, unsigned int present_id) {
     g_cursor_backing_valid = 0;
     draw_cursor();
     if (g_display_dev >= 0) {
-        (void)mk_cache_flush((unsigned long)g_display_fb,
-                             (unsigned long)g_display_pitch *
-                                 (unsigned long)g_display_fb_h);
         (void)display_flush(g_display_dev);
     }
     if (present) {
@@ -1542,7 +1574,8 @@ static void render_frame(int present, unsigned int present_id) {
  * only this window's region instead of clearing/recompositing the whole
  * screen.  This keeps delayed client presents from flashing during a move
  * or resize drag. */
-static void render_window_present(xserver_window_t *w) {
+static void render_window_present(xserver_window_t *w, int partial, int dx,
+                                  int dy, int dw, int dh) {
     if (!g_display_ready || !w) {
         return;
     }
@@ -1550,12 +1583,49 @@ static void render_window_present(xserver_window_t *w) {
         log_present_checksum(w->id);
         return;
     }
+    int x0, y0, x1, y1;
+    int bx0, by0, bx1, by1;
+    window_bounds(w, w->x, w->y, &bx0, &by0, &bx1, &by1);
+    int use_partial = 0;
+    if (partial && dw > 0 && dh > 0) {
+        if (dx < 0) {
+            dw += dx;
+            dx = 0;
+        }
+        if (dy < 0) {
+            dh += dy;
+            dy = 0;
+        }
+        if (dx + dw > (int)w->width) dw = (int)w->width - dx;
+        if (dy + dh > (int)w->height) dh = (int)w->height - dy;
+        if (dw > 0 && dh > 0 &&
+            !(dx == 0 && dy == 0 && dw == (int)w->width &&
+              dh == (int)w->height)) {
+            int ox = w->borderless ? 0 : XSERVER_BORDER;
+            int oy = w->borderless ? 0 : XSERVER_TITLE_H + XSERVER_BORDER;
+            x0 = w->x + ox + dx;
+            y0 = w->y + oy + dy;
+            x1 = x0 + dw;
+            y1 = y0 + dh;
+            if (x0 < bx0) x0 = bx0;
+            if (y0 < by0) y0 = by0;
+            if (x1 > bx1) x1 = bx1;
+            if (y1 > by1) y1 = by1;
+            if (x0 < x1 && y0 < y1) {
+                use_partial = 1;
+            }
+        }
+    }
+    if (!use_partial) {
+        x0 = bx0;
+        y0 = by0;
+        x1 = bx1;
+        y1 = by1;
+    }
     int old_cx = g_cursor_drawn_x;
     int old_cy = g_cursor_drawn_y;
     int had_old = g_cursor_backing_valid;
     cursor_restore();
-    int x0, y0, x1, y1;
-    window_bounds(w, w->x, w->y, &x0, &y0, &x1, &y1);
     int topmost = 1;
     for (int i = 0; i < XSERVER_MAX_WINDOWS; i++) {
         xserver_window_t *o = &g_windows[i];
@@ -1570,7 +1640,11 @@ static void render_window_present(xserver_window_t *w) {
     if (topmost) {
         /* Direct overlay never clears the window interior: no flicker on the
          * single-buffered framebuffer. */
-        draw_window_overlay(w);
+        if (use_partial) {
+            draw_window_region(w, x0, y0, x1, y1);
+        } else {
+            draw_window_overlay(w);
+        }
     } else {
         composite_region(x0, y0, x1, y1);
     }
@@ -1713,46 +1787,6 @@ static void handle_message(mk_msg_t *msg) {
             msg->words[2] = g_display_fb_w;
             msg->words[3] = g_display_fb_h;
             msg->words[4] = g_display_scale;
-            break;
-        }
-        case XCLIENT_OP_DESTROY:
-            handle_destroy(msg);
-            break;
-        case XCLIENT_OP_PRESENT: {
-            xserver_window_t *w = window_by_id((unsigned int)msg->words[0]);
-            if (!w) {
-                msg->code = -22;
-                break;
-            }
-            unsigned int sw = (unsigned int)msg->words[3];
-            unsigned int sh = (unsigned int)msg->words[4];
-            unsigned int stride = (unsigned int)msg->words[5];
-            unsigned int scale_x1000 = (unsigned int)msg->words[6];
-            if (sw == 0 || sh == 0) {
-                /* Compatibility with older xclient protocol: words 1/2. */
-                sw = (unsigned int)msg->words[1];
-                sh = (unsigned int)msg->words[2];
-                stride = sw * 4U;
-            }
-            if (sw > 0 && sh > 0 &&
-                (stride == 0 || stride == sw * 4U) &&
-                (unsigned long)sw * (unsigned long)sh * 4UL <=
-                    XCLIENT_MAX_WINDOW_BYTES) {
-                w->surf_w = sw;
-                w->surf_h = sh;
-                if (scale_x1000 >= 500U &&
-                    scale_x1000 <= XCLIENT_MAX_BUFFER_SCALE) {
-                    w->buf_scale_x1000 = scale_x1000;
-                }
-            }
-            if (g_dirty) {
-                render_frame(1, w->id);
-                g_dirty = 0;
-                drag_reset();
-            } else {
-                render_window_present(w);
-            }
-            msg->code = 0;
             break;
         }
         case XCLIENT_OP_MOVE: {
