@@ -20,7 +20,7 @@ toolchain: aarch64-none-elf
 
 verify:
   kind: image
-  timeout: 300
+  timeout: 260
   expect:
     - "platform raspi3-qemu"
     - "[oa] kernel"
