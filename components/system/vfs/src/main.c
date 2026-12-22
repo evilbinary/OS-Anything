@@ -833,11 +833,11 @@ static void vfs_log(void *ctx, const oa_u8_t *data, oa_u64_t len) {
 
 static oa_u64_t vfs_now_ns(void *ctx) {
     (void)ctx;
-    long ticks = mk_clock_rpc(MK_OP_CLOCK_GET, 0);
-    if (ticks < 0) {
+    long ms = mk_monotonic_ms();
+    if (ms < 0) {
         return 0;
     }
-    return (oa_u64_t)ticks * (1000000000ULL / MK_TIMER_HZ);
+    return (oa_u64_t)(unsigned long long)ms * 1000000ULL;
 }
 
 static void vfs_terminate(void *ctx, const oa_u8_t *msg, oa_u64_t len) {

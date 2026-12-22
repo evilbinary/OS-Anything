@@ -288,7 +288,7 @@ static void cmd_exec(const char *arg) {
 }
 
 static void cmd_ticks(void) {
-    long ticks = mk_clock_rpc(MK_OP_CLOCK_GET, 0);
+    long ticks = mk_monotonic_ms();
     if (ticks < 0) {
         mk_console_puts("[shell] clock error\n");
         return;
@@ -448,7 +448,7 @@ static void cmd_sleep(const char *arg) {
     mk_console_puts("[shell] sleep ");
     mk_print_u(ms);
     mk_console_puts(" ms\n");
-    mk_clock_rpc(MK_OP_CLOCK_SLEEP, ms);
+    mk_sleep(ms);
     mk_console_puts("[shell] sleep ok\n");
 }
 
@@ -467,7 +467,7 @@ int main(void) {
     mk_ipc_reply(&start);
     bootstrap_services();
     mk_console_puts("[shell] services online\n");
-    mk_clock_rpc(MK_OP_CLOCK_SLEEP, 50);
+    mk_sleep(50);
 
     mk_console_puts("[shell] microkernel shell\n");
     cmd_help();

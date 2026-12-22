@@ -179,6 +179,8 @@ assembly:
       endpoint: 12
       grants: [1, 2, 5, 8]
       startup: true
+      config:
+        log_present: 0
     desktop:
       component: ewokos-nsh
       grants: [1, 2, 4, 5, 12]

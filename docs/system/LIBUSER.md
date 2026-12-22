@@ -264,7 +264,8 @@ void oa_make_path(char *out, unsigned long size, const char *name);
 - 第三方用户态库（lwIP、musl）只依赖 `libuser.h` / `net.h` 等公共抽象，
   不直接包含 `mk.h`；因此同一组件可按 backend 复用到 microkernel、
   kernel-posix（syscall）和 direct。
-  - `oa_clock_ms()`：libuser 毫秒时钟（IPC backend 由 clock IPC 换算，
+  - `oa_clock_ms()`：libuser 毫秒时钟（IPC backend 直接调用
+    `MK_SYS_MONOTONIC_MS` 系统调用，不依赖 clock 服务 IPC；
     kernel-posix 由 `SYS_TICKS` 换算）。
   - `net.v1`：IPC backend 走 net 服务/direct ops；syscall/direct backend
     当前提供 `-ENOSYS` 占位，便于组件统一链接。
