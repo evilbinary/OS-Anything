@@ -1789,6 +1789,56 @@ static void handle_message(mk_msg_t *msg) {
             msg->words[4] = g_display_scale;
             break;
         }
+        case XCLIENT_OP_DESTROY:
+            handle_destroy(msg);
+            break;
+        case XCLIENT_OP_PRESENT: {
+            xserver_window_t *w = window_by_id((unsigned int)msg->words[0]);
+            if (!w) {
+                msg->code = -22;
+                break;
+            }
+            unsigned int sw = (unsigned int)msg->words[3];
+            unsigned int sh = (unsigned int)msg->words[4];
+            unsigned int stride = (unsigned int)msg->words[5];
+            unsigned int scale_x1000 = (unsigned int)msg->words[6];
+            if (sw == 0 || sh == 0) {
+                /* Compatibility with older xclient protocol: words 1/2. */
+                sw = (unsigned int)msg->words[1];
+                sh = (unsigned int)msg->words[2];
+                stride = sw * 4U;
+            }
+            if (sw > 0 && sh > 0 &&
+                (stride == 0 || stride == sw * 4U) &&
+                (unsigned long)sw * (unsigned long)sh * 4UL <=
+                    XCLIENT_MAX_WINDOW_BYTES) {
+                w->surf_w = sw;
+                w->surf_h = sh;
+                if (scale_x1000 >= 500U &&
+                    scale_x1000 <= XCLIENT_MAX_BUFFER_SCALE) {
+                    w->buf_scale_x1000 = scale_x1000;
+                }
+            }
+            int partial = 0;
+            int dmg_x = 0, dmg_y = 0, dmg_w = 0, dmg_h = 0;
+            if ((msg->words[8] & 0xFFFFUL) != 0 &&
+                ((msg->words[8] >> 16) & 0xFFFFUL) != 0) {
+                dmg_x = (int)(msg->words[7] & 0xFFFFUL);
+                dmg_y = (int)((msg->words[7] >> 16) & 0xFFFFUL);
+                dmg_w = (int)(msg->words[8] & 0xFFFFUL);
+                dmg_h = (int)((msg->words[8] >> 16) & 0xFFFFUL);
+                partial = 1;
+            }
+            if (g_dirty) {
+                render_frame(1, w->id);
+                g_dirty = 0;
+                drag_reset();
+            } else {
+                render_window_present(w, partial, dmg_x, dmg_y, dmg_w, dmg_h);
+            }
+            msg->code = 0;
+            break;
+        }
         case XCLIENT_OP_MOVE: {
             xserver_window_t *w = window_by_id((unsigned int)msg->words[0]);
             if (!w) {
