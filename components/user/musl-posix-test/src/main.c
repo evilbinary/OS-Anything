@@ -19,11 +19,19 @@
 #include <locale.h>
 #include <poll.h>
 #include <sys/epoll.h>
+#include <sys/eventfd.h>
+#include <sys/ipc.h>
+#include <sys/msg.h>
 #include <sys/select.h>
+#include <sys/sem.h>
+#include <sys/shm.h>
+#include <sys/syscall.h>
+#include <sys/timerfd.h>
 #include <signal.h>
 #include <sys/wait.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
+#include <stdint.h>
 #include <sys/utsname.h>
 #include <time.h>
 #include <unistd.h>
@@ -375,6 +383,158 @@ static int test_misc(void) {
         ok = 0;
     }
     unlink("/misc.txt");
+    return ok;
+}
+
+static int test_anonfd(void) {
+    int efd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+    if (efd < 0) {
+        return 0;
+    }
+    int ok = 1;
+    uint64_t one = 1;
+    uint64_t val = 0;
+    struct pollfd pfd;
+    pfd.fd = efd;
+    pfd.events = POLLIN;
+    pfd.revents = 0;
+    if (write(efd, &one, sizeof(one)) != 8 ||
+        poll(&pfd, 1, 0) != 1 || !(pfd.revents & POLLIN) ||
+        read(efd, &val, sizeof(val)) != 8 || val != 1) {
+        ok = 0;
+    }
+    errno = 0;
+    if (read(efd, &val, sizeof(val)) != -1 || errno != EAGAIN) {
+        ok = 0;
+    }
+    close(efd);
+
+    int tfd = timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC);
+    if (tfd < 0) {
+        return 0;
+    }
+    struct itimerspec its;
+    memset(&its, 0, sizeof(its));
+    its.it_value.tv_nsec = 5000000L;
+    if (timerfd_settime(tfd, 0, &its, NULL) != 0) {
+        ok = 0;
+    }
+    pfd.fd = tfd;
+    pfd.events = POLLIN;
+    pfd.revents = 0;
+    if (poll(&pfd, 1, 100) != 1 || !(pfd.revents & POLLIN)) {
+        ok = 0;
+    }
+    uint64_t exp = 0;
+    if (read(tfd, &exp, sizeof(exp)) != 8 || exp == 0) {
+        ok = 0;
+    }
+    close(tfd);
+
+    int pfd2 = (int)syscall(SYS_pidfd_open, getpid(), 0);
+    if (pfd2 < 0) {
+        return 0;
+    }
+    if (syscall(SYS_pidfd_send_signal, pfd2, 0, 0, 0) != 0) {
+        ok = 0;
+    }
+    int fds[2] = {-1, -1};
+    if (pipe(fds) != 0) {
+        ok = 0;
+    } else {
+        long dupfd = syscall(SYS_pidfd_getfd, pfd2, fds[0], 0);
+        if (dupfd < 0) {
+            ok = 0;
+        } else {
+            close((int)dupfd);
+        }
+        close(fds[0]);
+        close(fds[1]);
+    }
+    close(pfd2);
+    return ok;
+}
+
+static int test_ipc(void) {
+    int ok = 1;
+    int sid = semget(0x4f41, 2, IPC_CREAT | 0666);
+    if (sid < 0) {
+        return 0;
+    }
+    unsigned short init[2] = {1, 2};
+    unsigned short out[2] = {0, 0};
+    if (semctl(sid, 0, SETALL, init) != 0) {
+        ok = 0;
+    }
+    struct sembuf ops[2];
+    memset(ops, 0, sizeof(ops));
+    ops[0].sem_num = 0;
+    ops[0].sem_op = -1;
+    ops[0].sem_flg = IPC_NOWAIT;
+    ops[1].sem_num = 1;
+    ops[1].sem_op = 1;
+    ops[1].sem_flg = 0;
+    if (semop(sid, ops, 2) != 0 ||
+        semctl(sid, 0, GETALL, out) != 0 || out[0] != 0 || out[1] != 3) {
+        ok = 0;
+    }
+    ops[0].sem_op = -1;
+    errno = 0;
+    if (semop(sid, ops, 1) != -1 || errno != EAGAIN) {
+        ok = 0;
+    }
+    if (semctl(sid, 0, IPC_RMID, 0) != 0) {
+        ok = 0;
+    }
+
+    int shmid = shmget(0x4f42, 4096, IPC_CREAT | 0666);
+    if (shmid < 0) {
+        return 0;
+    }
+    char *shm = (char *)shmat(shmid, NULL, 0);
+    if (shm == (char *)-1) {
+        ok = 0;
+    } else {
+        memcpy(shm, "shm-data", 9);
+        struct shmid_ds ds;
+        memset(&ds, 0, sizeof(ds));
+        if (shmctl(shmid, IPC_STAT, &ds) != 0 || ds.shm_segsz != 4096) {
+            ok = 0;
+        }
+        if (shmdt(shm) != 0) {
+            ok = 0;
+        }
+        char *again = (char *)shmat(shmid, NULL, 0);
+        if (again == (char *)-1 || memcmp(again, "shm-data", 9) != 0) {
+            ok = 0;
+        } else {
+            shmdt(again);
+        }
+    }
+    if (shmctl(shmid, IPC_RMID, NULL) != 0) {
+        ok = 0;
+    }
+
+    int qid = msgget(0x4f43, IPC_CREAT | 0666);
+    if (qid < 0) {
+        return 0;
+    }
+    struct {
+        long mtype;
+        char text[32];
+    } msg, got;
+    memset(&msg, 0, sizeof(msg));
+    memset(&got, 0, sizeof(got));
+    msg.mtype = 3;
+    memcpy(msg.text, "msg-data", 9);
+    if (msgsnd(qid, &msg, 8, 0) != 0 ||
+        msgrcv(qid, &got, sizeof(got.text), 0, 0) != 8 ||
+        got.mtype != 3 || memcmp(got.text, "msg-data", 8) != 0) {
+        ok = 0;
+    }
+    if (msgctl(qid, IPC_RMID, NULL) != 0) {
+        ok = 0;
+    }
     return ok;
 }
 
@@ -1008,6 +1168,12 @@ int main(void) {
 
     int misc_ok = test_misc();
     printf("[musl-posix-test] misc %s\n", misc_ok ? "ok" : "fail");
+
+    int anonfd_ok = test_anonfd();
+    printf("[musl-posix-test] anonfd %s\n", anonfd_ok ? "ok" : "fail");
+
+    int ipc_ok = test_ipc();
+    printf("[musl-posix-test] ipc %s\n", ipc_ok ? "ok" : "fail");
 
     int pipe_ok = test_pipe();
     printf("[musl-posix-test] pipe %s\n", pipe_ok ? "ok" : "fail");

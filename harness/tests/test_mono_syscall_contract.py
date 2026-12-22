@@ -288,7 +288,8 @@ class MonoSyscallContractTest(unittest.TestCase):
                 encoding="utf-8"
             )
             for name in ("musl_port.c", "musl_sys_fs.c", "musl_sys_mm.c",
-                         "musl_sys_proc.c", "musl_sys_thread.c")
+                         "musl_sys_proc.c", "musl_sys_ipc.c",
+                         "musl_sys_thread.c")
         )
         self.assertIn("oa_mmap", musl_port)
         self.assertIn("oa_munmap", musl_port)
@@ -341,6 +342,7 @@ class MonoSyscallContractTest(unittest.TestCase):
             "port/musl_sys_fs.c",
             "port/musl_sys_mm.c",
             "port/musl_sys_proc.c",
+            "port/musl_sys_ipc.c",
             "port/musl_sys_thread.c",
         ):
             self.assertIn(split_source, sources)
@@ -383,7 +385,8 @@ class MonoSyscallContractTest(unittest.TestCase):
                 encoding="utf-8"
             )
             for name in ("musl_port.c", "musl_sys_fs.c", "musl_sys_mm.c",
-                         "musl_sys_proc.c", "musl_sys_thread.c")
+                         "musl_sys_proc.c", "musl_sys_ipc.c",
+                         "musl_sys_thread.c")
         )
         for symbol in (
             "SYS_getdents64",

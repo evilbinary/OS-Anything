@@ -43,6 +43,8 @@ verify:
     - "[musl-posix-test] process ok"
     - "[musl-posix-test] env ok"
     - "[musl-posix-test] misc ok"
+    - "[musl-posix-test] anonfd ok"
+    - "[musl-posix-test] ipc ok"
     - "[musl-posix-test] pipe ok"
     - "[musl-posix-test] wchar ok"
     - "[musl-posix-test] shared-mmap ok"

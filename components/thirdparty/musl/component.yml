@@ -46,6 +46,7 @@ implementations:
       - port/musl_sys_fs.c
       - port/musl_sys_mm.c
       - port/musl_sys_proc.c
+      - port/musl_sys_ipc.c
       - port/musl_sys_thread.c
       - $third_party/src/string/bcmp.c
       - $third_party/src/string/bcopy.c
@@ -215,6 +216,20 @@ implementations:
       - $third_party/src/select/select.c
       - $third_party/src/select/pselect.c
       - $third_party/src/linux/epoll.c
+      - $third_party/src/linux/eventfd.c
+      - $third_party/src/linux/timerfd.c
+      - $third_party/src/ipc/semget.c
+      - $third_party/src/ipc/semctl.c
+      - $third_party/src/ipc/semop.c
+      - $third_party/src/ipc/semtimedop.c
+      - $third_party/src/ipc/msgget.c
+      - $third_party/src/ipc/msgsnd.c
+      - $third_party/src/ipc/msgrcv.c
+      - $third_party/src/ipc/msgctl.c
+      - $third_party/src/ipc/shmget.c
+      - $third_party/src/ipc/shmat.c
+      - $third_party/src/ipc/shmdt.c
+      - $third_party/src/ipc/shmctl.c
       - $third_party/src/signal/block.c
       - $third_party/src/signal/sigaction.c
       - $third_party/src/signal/signal.c

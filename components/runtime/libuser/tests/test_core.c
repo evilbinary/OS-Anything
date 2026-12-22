@@ -96,6 +96,18 @@ static void test_format(void) {
     CHECK(small[0] == 'z');
 }
 
+static void test_printf(void) {
+    reset_out();
+    int n = oa_printf("[%d:%s]", 7, "x");
+    CHECK(n == 5);
+    CHECK(strcmp(g_out, "[7:x]") == 0);
+
+    reset_out();
+    n = oa_printf("%08x", 0x1a2bU);
+    CHECK(n == 8);
+    CHECK(strcmp(g_out, "00001a2b") == 0);
+}
+
 static void test_split(void) {
     char line[] = "  ls   /tmp  ";
     char *argv[8];
@@ -127,6 +139,7 @@ int main(void) {
     test_string();
     test_puts();
     test_format();
+    test_printf();
     test_split();
     test_path();
     if (failures) {

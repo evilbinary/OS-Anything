@@ -10,6 +10,7 @@
  *   musl_sys_fs.c     - files, descriptors, paths, poll/select/epoll
  *   musl_sys_mm.c     - mmap/brk/mremap/madvise
  *   musl_sys_proc.c   - process ids, scheduling, time, rlimit, sysinfo
+ *   musl_sys_ipc.c    - System V semaphores, shared memory, message queues
  *   musl_sys_thread.c - signals, futex, thread/TLS syscalls
  * This file owns only the generic syscall entry, errno wrapping, and the
  * top-level dispatch that reports genuinely unimplemented syscalls.
@@ -70,6 +71,10 @@ long __oa_musl_syscall(long nr, long a0, long a1, long a2, long a3,
         return rc;
     }
     rc = musl_sys_proc(nr, a0, a1, a2, a3, a4, a5);
+    if (rc != OA_MUSL_SYSCALL_UNHANDLED) {
+        return rc;
+    }
+    rc = musl_sys_ipc(nr, a0, a1, a2, a3, a4, a5);
     if (rc != OA_MUSL_SYSCALL_UNHANDLED) {
         return rc;
     }

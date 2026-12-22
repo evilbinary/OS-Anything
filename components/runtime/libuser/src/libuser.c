@@ -197,10 +197,9 @@ static void oa_fmt_number(oa_fmt_buf_t *out, unsigned long long value,
     }
 }
 
-int oa_snprintf(char *buf, unsigned long size, const char *fmt, ...) {
+static int oa_vformat(char *buf, unsigned long size, const char *fmt,
+                      va_list args) {
     oa_fmt_buf_t out = {buf, size > 0 ? size - 1 : 0, 0};
-    va_list args;
-    va_start(args, fmt);
     if (!fmt) {
         fmt = "";
     }
@@ -280,13 +279,36 @@ int oa_snprintf(char *buf, unsigned long size, const char *fmt, ...) {
             }
         }
     }
-    va_end(args);
     if (size > 0) {
         unsigned long end = out.len < out.cap ? out.len : out.cap;
         buf[end] = 0;
         return (int)end;
     }
     return 0;
+}
+
+int oa_snprintf(char *buf, unsigned long size, const char *fmt, ...) {
+    va_list args;
+    va_start(args, fmt);
+    int n = oa_vformat(buf, size, fmt, args);
+    va_end(args);
+    return n;
+}
+
+int oa_printf(const char *fmt, ...) {
+    char buf[512];
+    va_list args;
+    va_start(args, fmt);
+    int n = oa_vformat(buf, sizeof(buf), fmt, args);
+    va_end(args);
+    if (n > 0) {
+        unsigned long len = (unsigned long)n;
+        if (len >= sizeof(buf)) {
+            len = sizeof(buf) - 1;
+        }
+        (void)oa_write(1, buf, len);
+    }
+    return n;
 }
 
 void oa_make_path(char *out, unsigned long size, const char *name) {
