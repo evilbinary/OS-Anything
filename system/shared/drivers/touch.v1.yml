@@ -1,0 +1,39 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-22
+
+apiVersion: osa/v0
+kind: Interface
+id: touch.v1
+version: 1.0.0
+status: draft
+summary: 触摸屏驱动接口。驱动组件负责硬件初始化、轮询原始电容/触摸帧并通过事件回调上报绝对坐标事件。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+methods:
+  - name: touch_init
+    summary: 初始化触摸屏控制器并进入原始/触摸模式；成功返回 0。
+    inputs: []
+    output: i32
+    side_effects: external
+    errors: [OA_ENODEV, OA_EPIPE]
+
+  - name: touch_ready
+    summary: 查询触摸屏是否初始化就绪；就绪返回 1，否则返回 0。
+    inputs: []
+    output: i32
+    side_effects: reversible
+    errors: []
+
+  - name: touch_poll
+    summary: 轮询一帧触摸数据；有触摸事件上报时返回 1，否则返回 0。
+    inputs: []
+    output: i32
+    side_effects: external
+    errors: [OA_ENODEV]
+
+compatibility:
+  abi: function-call
+  languages: [c]

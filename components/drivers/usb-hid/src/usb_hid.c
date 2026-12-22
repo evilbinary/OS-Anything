@@ -17,7 +17,7 @@
  * usb-kbd/usb-mouse children, and exposes a small queued event API.
  */
 
-#include "usb_hid.h"
+#include "input.h"
 
 #include "mk.h"
 
@@ -945,7 +945,7 @@ static int root_port_reset(usb_dev_t *dev) {
     return 0;
 }
 
-int usb_hid_init(void) {
+int input_init(void) {
     if (g_inited) {
         return 0;
     }
@@ -995,7 +995,7 @@ int usb_hid_init(void) {
     return 0;
 }
 
-int usb_hid_poll(void) {
+int input_poll(void) {
     int count = 0;
     if (!g_inited || !g_regs) {
         return 0;
@@ -1026,7 +1026,7 @@ int usb_hid_poll(void) {
     return count;
 }
 
-int usb_hid_read_event(oa_input_event_t *out) {
+int input_read(input_event_t *out) {
     if (!out) {
         return -22;
     }
@@ -1038,10 +1038,10 @@ int usb_hid_read_event(oa_input_event_t *out) {
     return 1;
 }
 
-int usb_hid_keyboard_ready(void) {
+int input_keyboard_ready(void) {
     return g_keyboard_ready;
 }
 
-int usb_hid_mouse_ready(void) {
+int input_mouse_ready(void) {
     return g_mouse_ready;
 }

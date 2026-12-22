@@ -9,7 +9,7 @@ id: usb-xhci-sc8280xp
 role: driver
 version: 0.1.0
 status: experimental
-description: "SC8280XP / MateBook E Go DWC3 xHCI 主机控制器、USB Hub、HID 与 USB Mass Storage (BOT/SCSI) EL0 驱动；移植 YiYiYa duck/modules/usb/sc8280xp.c，提供 block.v1 与 HID 输入事件队列。"
+description: "SC8280XP / MateBook E Go DWC3 xHCI USB stack (EL0): 独占 hc2/hc0/hc1 三控制器，完成 USB Hub 枚举、HID 键盘/触摸板事件回调与 USB Mass Storage (BOT/SCSI) block.v1 适配；移植 YiYiYa duck/modules/usb/sc8280xp.c。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
@@ -18,7 +18,7 @@ targets: [metal]
 toolchains: [aarch64-none-elf]
 
 provides: [block.v1]
-requires: []
+requires: [runtime.v1]
 
 architectures: [arm64]
 
@@ -38,15 +38,17 @@ compatibility:
 
 implementations:
   default:
-    source: src/usb_driver.c
+    source: src/usb_xhci_sc8280xp.c
     sources:
-      - src/sc_usb.c
+      - src/usb_block_ops.c
     include:
       - include
-    description: SC8280XP xHCI + USB 设备枚举 + BOT/SCSI + Boot/Report HID
+      - ../../common/include
+    description: SC8280XP xHCI + USB device core/hub + HID class + BOT/SCSI storage，block.v1 ops 在 usb_block_ops.c
     user:
-      source: src/usb_driver.c
+      source: src/usb_xhci_sc8280xp.c
       sources:
-        - src/sc_usb.c
+        - src/usb_block_ops.c
       include:
         - include
+        - ../../common/include

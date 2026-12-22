@@ -31,9 +31,9 @@ implementations:
   default:
     source: src/input_null.c
     include:
-      - include
-    description: 空输入驱动，所有 usb_hid_* 查询返回 0/无事件
+      - ../../common/include
+    description: 空输入驱动，input.v1 API 均返回 0/无事件
     user:
       source: src/input_null.c
       include:
-        - include
+        - ../../common/include

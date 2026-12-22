@@ -111,6 +111,10 @@ assembly:
     blocksvc:
       component: services/block@0.1.0
       domain: usb
+    touch0:
+      component: touch-himax@0.1.0
+      domain: usb
+      interfaces: [touch.v1]
     display0:
       component: display-gop@0.1.0
       domain: xserver

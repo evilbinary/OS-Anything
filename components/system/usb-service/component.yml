@@ -9,7 +9,7 @@ id: usb-service
 role: app
 version: 0.1.0
 status: experimental
-description: "SC8280XP 真机 USB/输入服务进程：独占 DWC3 xHCI 控制器，提供 block.v1 IPC（USB 读卡器 FAT32 根盘）与 input IPC（USB HID 键盘/触摸板、Himax HX83121A 触摸屏事件）。"
+description: "SC8280XP 真机 USB/输入服务进程（EL0 system service）：独占 DWC3 xHCI 控制器，提供 block.v1 IPC（USB 读卡器 FAT32 根盘）与 input IPC（USB HID 键盘/触摸板、Himax HX83121A 触摸屏事件），在进程内聚合 HID 与触摸事件队列。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -17,7 +17,7 @@ targets: [metal]
 toolchains: [aarch64-none-elf]
 
 provides: []
-requires: [block.v1, block-service.v1, runtime.v1]
+requires: [block.v1, block-service.v1, touch.v1, runtime.v1]
 
 architectures: [arm64]
 
@@ -29,10 +29,10 @@ compatibility:
 implementations:
   default:
     source: src/main.c
+    include:
+      - ../../common/include
     description: EL0 USB block + input 服务进程
     user:
       source: src/main.c
-      sources:
-        - src/touch_himax.c
       include:
-        - src
+        - ../../common/include
