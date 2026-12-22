@@ -31,4 +31,5 @@ implementations:
     source: src/aspace_nommu.c
     include:
       - include
+      - ../../common/include
     description: 单地址空间 aspace.v1 后端

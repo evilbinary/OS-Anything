@@ -9,7 +9,7 @@ id: display-gop
 role: driver
 version: 0.1.0
 status: experimental
-description: "SC8280XP / MateBook E Go UEFI GOP 线性帧缓冲显示驱动（EL0 用户态，display.v1）：按 gaokun3 chosen/framebuffer0 回退地址 0xC6200000 映射 2560x1600 ARGB8888 帧缓冲，提供 info/fill/flush；参照 YiYiYa duck/modules/gpu/sc8280xp.c。"
+description: "SC8280XP / MateBook E Go UEFI GOP 线性帧缓冲显示驱动（EL0 用户态，display.v1）：按 gaokun3 chosen/framebuffer0 回退地址 0xC6200000 映射 1600x2560 stride 6400 ARGB8888 竖屏帧缓冲，提供 info/fill/flush；参照 YiYiYa duck/modules/gpu/sc8280xp.c。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c

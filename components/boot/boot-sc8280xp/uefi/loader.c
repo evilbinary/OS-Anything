@@ -22,7 +22,7 @@
 #include "efi.h"
 #include "boot_desc.h"
 
-#define MAX_KERNEL_FILE (32ULL * 1024ULL * 1024ULL)
+#define MAX_KERNEL_FILE (64ULL * 1024ULL * 1024ULL)
 #define LOADER_MMAP_CAPACITY 32768u
 
 typedef struct {

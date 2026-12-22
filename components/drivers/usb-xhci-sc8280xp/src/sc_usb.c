@@ -1,0 +1,2391 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * SC8280XP DWC3 xHCI + USB core + hub + HID + BOT/SCSI storage.
+ *
+ * Adapted from YiYiYa duck/modules/usb (sc8280xp.c, usb.c, hub.c, hid.c,
+ * usb_keyboard.c, usb_mouse.c).  The EL0 build maps the xHCI MMIO pages with
+ * mk_map_device() and allocates one physically contiguous non-cacheable DMA
+ * pool with mk_dma_alloc(); no kernel allocator/device registry is used.
+ */
+
+#include "sc_usb.h"
+
+#include "mk.h"
+#include "libuser.h"
+
+#include <stdarg.h>
+#include <stdio.h>
+
+/* ---- small runtime helpers ----------------------------------------------- */
+
+#define SC_HEAP_BYTES (64UL * 1024UL)
+static unsigned char g_heap[SC_HEAP_BYTES] __attribute__((aligned(16)));
+static unsigned long g_heap_used;
+
+void *sc_alloc(unsigned long size) {
+    if (size == 0) {
+        return 0;
+    }
+    unsigned long aligned = (g_heap_used + 15UL) & ~15UL;
+    if (aligned + size > SC_HEAP_BYTES) {
+        return 0;
+    }
+    void *p = &g_heap[aligned];
+    g_heap_used = aligned + size;
+    sc_memset(p, 0, size);
+    return p;
+}
+
+void *sc_memset(void *dst, int c, unsigned long n) {
+    unsigned char *d = (unsigned char *)dst;
+    while (n--) {
+        *d++ = (unsigned char)c;
+    }
+    return dst;
+}
+
+void *sc_memcpy(void *dst, const void *src, unsigned long n) {
+    unsigned char *d = (unsigned char *)dst;
+    const unsigned char *s = (const unsigned char *)src;
+    while (n--) {
+        *d++ = *s++;
+    }
+    return dst;
+}
+
+void sc_log(const char *fmt, ...) {
+    char buf[256];
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    if (n <= 0) {
+        return;
+    }
+    if ((unsigned long)n >= sizeof(buf)) {
+        n = (int)sizeof(buf) - 1;
+    }
+    oa_write(1, buf, (unsigned long)n);
+}
+
+static u32 sc_now_ms(void) {
+    long ms = oa_clock_ms();
+    return ms > 0 ? (u32)ms : 0;
+}
+
+static void sc_delay_us(u32 us) {
+    if (us == 0) {
+        return;
+    }
+    if (us >= 1000) {
+        unsigned long ticks = (us + 999u) / 1000u;
+        if (ticks == 0) {
+            ticks = 1;
+        }
+        mk_sleep_ticks(ticks);
+        return;
+    }
+    volatile u32 n = us * 100u;
+    while (n--) {
+        __asm__ volatile("nop");
+    }
+}
+
+static inline void barrier(void) {
+    __asm__ volatile("dsb sy" ::: "memory");
+}
+
+/* ---- DMA pool ------------------------------------------------------------ */
+
+#define SC_DMA_SIZE 0x100000u
+#define SC_DMA_ALIGN 0x10000u
+
+static u8 *g_dma_base;
+static u64 g_dma_phys;
+static u32 g_dma_used;
+static int g_dma_ready;
+
+static int dma_init(void) {
+    if (g_dma_ready) {
+        return 0;
+    }
+    long va = mk_dma_alloc(SC_DMA_SIZE, SC_DMA_ALIGN);
+    if (va <= 0) {
+        sc_log("[usb] dma alloc failed (%ld)\n", va);
+        return -1;
+    }
+    long pa = mk_phys((const void *)va);
+    if (pa <= 0) {
+        sc_log("[usb] dma phys failed (%ld)\n", pa);
+        return -1;
+    }
+    g_dma_base = (u8 *)(unsigned long)va;
+    g_dma_phys = (u64)(unsigned long)pa;
+    g_dma_used = 0;
+    sc_memset(g_dma_base, 0, SC_DMA_SIZE);
+    g_dma_ready = 1;
+    return 0;
+}
+
+static void *dma_alloc(u32 size, u32 align, u64 *bus) {
+    if (!g_dma_ready || align == 0) {
+        return 0;
+    }
+    u32 off = (g_dma_used + align - 1u) & ~(align - 1u);
+    if (off + size > SC_DMA_SIZE) {
+        return 0;
+    }
+    g_dma_used = off + size;
+    if (bus) {
+        *bus = g_dma_phys + (u64)off;
+    }
+    return g_dma_base + off;
+}
+
+static u64 dma_phys_ptr(const void *p) {
+    return g_dma_phys + (u64)((const u8 *)p - g_dma_base);
+}
+
+static void dma_inval(const void *p, u32 len) {
+    /* DMA pool is mapped Normal non-cacheable (MAIR attr2). */
+    (void)p;
+    (void)len;
+}
+
+/* ---- xHCI definitions ---------------------------------------------------- */
+
+#define XHCI_MAX_PORTS 8
+#define XHCI_MAX_INT 4
+
+#define CAP_CAPLENGTH 0x00
+#define CAP_HCSPARAMS1 0x04
+#define CAP_HCCPARAMS1 0x10
+#define CAP_DBOFF 0x14
+#define CAP_RTSOFF 0x18
+
+#define OP_USBCMD 0x00
+#define OP_USBSTS 0x04
+#define OP_CRCR 0x18
+#define OP_DCBAAP 0x30
+#define OP_CONFIG 0x38
+#define OP_PORTSC(p) (0x400u + ((u32)(p) - 1u) * 0x10u)
+
+#define CMD_RUN (1u << 0)
+#define CMD_HCRST (1u << 1)
+#define STS_HALT (1u << 0)
+#define STS_CNR (1u << 11)
+
+#define PORT_CCS (1u << 0)
+#define PORT_PED (1u << 1)
+#define PORT_PR (1u << 4)
+#define PORT_PP (1u << 9)
+#define PORT_SPEED(v) (((v) >> 10) & 0xfu)
+#define PORT_CSC (1u << 17)
+#define PORT_PEC (1u << 18)
+#define PORT_PRC (1u << 21)
+#define PORT_RW (PORT_PP | (3u << 14) | (7u << 25))
+
+#define IR0_ERSTSZ 0x28
+#define IR0_ERSTBA 0x30
+#define IR0_ERDP 0x38
+#define ERDP_EHB (1u << 3)
+
+typedef struct {
+    u32 d[4];
+} trb_t;
+
+#define TRB_NORMAL 1
+#define TRB_SETUP 2
+#define TRB_DATA 3
+#define TRB_STATUS 4
+#define TRB_LINK 6
+#define TRB_ENABLE_SLOT 9
+#define TRB_ADDR_DEV 11
+#define TRB_CONFIG_EP 12
+#define TRB_RESET_EP 14
+#define TRB_STOP_EP 15
+#define TRB_SET_DEQ 16
+#define TRB_EVT_XFER 32
+#define TRB_EVT_CMD 33
+
+#define TRB_TYPE(t) ((u32)(t) << 10)
+#define TRB_TC (1u << 1)
+#define TRB_ISP (1u << 2)
+#define TRB_IOC (1u << 5)
+#define TRB_IDT (1u << 6)
+#define TRB_DIR_IN (1u << 16)
+#define TRB_TRT_OUT (2u << 16)
+#define TRB_TRT_IN (3u << 16)
+
+#define CC_OK 1
+#define CC_SHORT 13
+#define CC_STOPPED 26
+#define CC_STOPPED_LEN 27
+
+#define RING_TRBS 64
+#define RING_BYTES (RING_TRBS * 16)
+#define EVT_TRBS 256
+
+typedef struct {
+    u8 ep;
+    u8 dci;
+    u8 open;
+    u8 busy;
+    u8 done;
+    u8 need_reset;
+    u8 code;
+    u16 mps;
+    u16 planned;
+    u32 len;
+    trb_t *ring;
+    u64 ring_phys;
+    u32 enq;
+    u32 cycle;
+    u8 *data;
+    u64 data_phys;
+    u64 trb;
+    u32 fail_tick;
+    u32 err_log;
+    u32 ok_count;
+} xhci_int_t;
+
+typedef struct {
+    u64 mmio;
+    u32 caplen;
+    u32 maxports;
+    u32 maxslots;
+    u32 csz;
+    u64 op;
+    u64 rt;
+    u64 db;
+    int present;
+    int id;
+
+    u64 *dcbaa;
+    u64 dcbaa_phys;
+    trb_t *cmd;
+    u64 cmd_phys;
+    u32 cmd_enq;
+    u32 cmd_cycle;
+    u64 cmd_trb;
+    volatile u32 cmd_done;
+    u32 cmd_code;
+    u32 cmd_slot;
+
+    trb_t *evt;
+    u64 evt_phys;
+    u32 evt_deq;
+    u32 evt_cycle;
+    u64 erst_phys;
+
+    int dev;
+    u8 addrs[8];
+    int naddr;
+    u8 slot;
+    u8 port;
+    u8 speed;
+    u8 addr;
+    u8 hw_addr;
+    u16 mps0;
+    u8 *devctx;
+    u8 *inctx;
+    u64 devctx_phys;
+    u64 inctx_phys;
+    trb_t *ep0;
+    u64 ep0_phys;
+    u32 ep0_enq;
+    u32 ep0_cycle;
+    u8 *ctrl;
+    u64 ctrl_phys;
+    u32 int_fail_tick;
+
+    xhci_int_t ints[XHCI_MAX_INT];
+
+    u64 xfer_trb;
+    volatile u32 xfer_done;
+    u32 xfer_code;
+    u32 xfer_len;
+    u32 xfer_planned;
+    u32 short_res;
+
+    trb_t *bin;
+    u64 bin_phys;
+    u32 bin_enq;
+    u32 bin_cycle;
+    u8 bin_dci;
+    u16 bin_mps;
+    trb_t *bout;
+    u64 bout_phys;
+    u32 bout_enq;
+    u32 bout_cycle;
+    u8 bout_dci;
+    u16 bout_mps;
+    int bulk_open;
+    u8 *xbuf;
+    u32 xbuf_size;
+    u64 xbuf_phys;
+    u8 *botbuf;
+    u64 botbuf_phys;
+    u32 bot_tag;
+    u32 sector_size;
+    u64 sectors;
+} xhci_t;
+
+static xhci_t g_hcs[3];
+static xhci_t *g_active;
+static sc_usb_device_t *g_devices;
+static sc_usb_device_t *g_hubs;
+static u8 g_port_up[8];
+static u8 g_next_addr = 1;
+static int g_inited;
+static int g_ready;
+static unsigned int g_controller_mask;
+
+static const u64 g_hc_base[3] = {
+    SC_USB_HC0_BASE, SC_USB_HC1_BASE, SC_USB_HC2_BASE
+};
+
+static const char *hc_name(const xhci_t *h) {
+    if (h->id == 0) return "hc0";
+    if (h->id == 1) return "hc1";
+    return "hc2";
+}
+
+static inline u32 rd(u64 a) {
+    return *(volatile u32 *)(unsigned long)a;
+}
+
+static inline void wr(u64 a, u32 v) {
+    *(volatile u32 *)(unsigned long)a = v;
+    __asm__ volatile("dsb sy" ::: "memory");
+}
+
+static inline void wr64(u64 a, u64 v) {
+    wr(a, (u32)v);
+    wr(a + 4, (u32)(v >> 32));
+}
+
+/* ---- xHCI rings/events/commands ----------------------------------------- */
+
+static u64 ring_push(trb_t *ring, u64 bus, u32 *enq, u32 *cycle, u32 d0,
+                     u32 d1, u32 d2, u32 d3) {
+    u32 i = *enq;
+    u64 trb_bus = bus + (u64)i * 16u;
+    ring[i].d[0] = d0;
+    ring[i].d[1] = d1;
+    ring[i].d[2] = d2;
+    __asm__ volatile("dmb sy" ::: "memory");
+    ring[i].d[3] = d3 | *cycle;
+    (*enq)++;
+    if (*enq == RING_TRBS - 1) {
+        ring[RING_TRBS - 1].d[0] = (u32)bus;
+        ring[RING_TRBS - 1].d[1] = (u32)(bus >> 32);
+        ring[RING_TRBS - 1].d[2] = 0;
+        __asm__ volatile("dmb sy" ::: "memory");
+        ring[RING_TRBS - 1].d[3] = TRB_TYPE(TRB_LINK) | TRB_TC | *cycle;
+        *enq = 0;
+        *cycle ^= 1;
+    }
+    return trb_bus;
+}
+
+static void doorbell(xhci_t *h, u32 slot, u32 val) {
+    __asm__ volatile("dmb sy" ::: "memory");
+    wr(h->db + slot * 4u, val);
+    (void)rd(h->db + slot * 4u);
+}
+
+static void event_one(xhci_t *h, u32 d0, u32 d1, u32 d2, u32 d3) {
+    u32 type = (d3 >> 10) & 0x3fu;
+    if (type == TRB_EVT_CMD) {
+        u64 trb = (u64)d0 | ((u64)d1 << 32);
+        if (trb == h->cmd_trb) {
+            h->cmd_code = d2 >> 24;
+            h->cmd_slot = d3 >> 24;
+            h->cmd_done = 1;
+        }
+    } else if (type == TRB_EVT_XFER) {
+        u32 code = d2 >> 24;
+        u32 resid = d2 & 0xffffffu;
+        u64 trb = (u64)d0 | ((u64)d1 << 32);
+        if (trb == h->xfer_trb) {
+            h->xfer_code = code;
+            if (code == CC_SHORT) {
+                h->xfer_len = h->xfer_planned - resid;
+            } else if (code == CC_OK) {
+                h->xfer_len = h->xfer_planned;
+            } else {
+                h->xfer_len = 0;
+            }
+            h->xfer_done = 1;
+        } else {
+            int i;
+            int hit = 0;
+            for (i = 0; i < XHCI_MAX_INT; i++) {
+                xhci_int_t *ie = &h->ints[i];
+                if (!ie->open || !ie->busy || trb != ie->trb) {
+                    continue;
+                }
+                ie->code = (u8)code;
+                if (code == CC_SHORT) {
+                    ie->len = ie->planned - resid;
+                } else if (code == CC_OK) {
+                    ie->len = ie->planned;
+                } else {
+                    ie->len = 0;
+                }
+                ie->done = 1;
+                hit = 1;
+                break;
+            }
+            if (!hit && code == CC_SHORT) {
+                h->short_res = resid;
+            }
+        }
+    }
+}
+
+static int event_fresh(xhci_t *h, trb_t *e) {
+    dma_inval(e, sizeof(*e));
+    u32 cyc = e->d[3] & 1u;
+    if (cyc == h->evt_cycle) {
+        return 1;
+    }
+    u32 type = (e->d[3] >> 10) & 0x3fu;
+    u64 trb = (u64)e->d[0] | ((u64)e->d[1] << 32);
+    int hit = (h->xfer_trb != 0 && trb == h->xfer_trb);
+    if (!hit && type == TRB_EVT_XFER) {
+        int i;
+        for (i = 0; i < XHCI_MAX_INT; i++) {
+            if (h->ints[i].open && h->ints[i].busy &&
+                trb == h->ints[i].trb) {
+                hit = 1;
+                break;
+            }
+        }
+    }
+    if (type == TRB_EVT_XFER && hit) {
+        h->evt_cycle = cyc;
+        return 1;
+    }
+    return 0;
+}
+
+static void events(xhci_t *h) {
+    int n = 0;
+    while (n++ < EVT_TRBS) {
+        trb_t *e = &h->evt[h->evt_deq];
+        if (!event_fresh(h, e)) {
+            break;
+        }
+        event_one(h, e->d[0], e->d[1], e->d[2], e->d[3]);
+        h->evt_deq++;
+        if (h->evt_deq == EVT_TRBS) {
+            h->evt_deq = 0;
+            h->evt_cycle ^= 1;
+        }
+    }
+    if (n > 1) {
+        wr64(h->rt + IR0_ERDP,
+             (h->evt_phys + (u64)h->evt_deq * 16u) | ERDP_EHB);
+        (void)rd(h->rt + IR0_ERDP);
+    }
+}
+
+static int xhci_cmd(xhci_t *h, u32 d0, u32 d1, u32 d2, u32 d3) {
+    u32 t0, spins = 0;
+    h->cmd_done = 0;
+    h->cmd_trb = ring_push(h->cmd, h->cmd_phys, &h->cmd_enq, &h->cmd_cycle,
+                           d0, d1, d2, d3);
+    doorbell(h, 0, 0);
+    t0 = sc_now_ms();
+    while (!h->cmd_done) {
+        events(h);
+        if (h->cmd_done) {
+            break;
+        }
+        if (sc_now_ms() - t0 >= 100u || ++spins > 500u) {
+            break;
+        }
+        sc_delay_us(100);
+    }
+    return h->cmd_done ? (int)h->cmd_code : -1;
+}
+
+static int xhci_halt_reset(xhci_t *h) {
+    u32 t0, spins = 0;
+    wr(h->op + OP_USBCMD, rd(h->op + OP_USBCMD) & ~CMD_RUN);
+    t0 = sc_now_ms();
+    while (!(rd(h->op + OP_USBSTS) & STS_HALT)) {
+        if (sc_now_ms() - t0 > 100u || ++spins > 200u) {
+            return -1;
+        }
+        sc_delay_us(100);
+    }
+    wr(h->op + OP_USBCMD, CMD_HCRST);
+    t0 = sc_now_ms();
+    spins = 0;
+    while ((rd(h->op + OP_USBCMD) & CMD_HCRST) ||
+           (rd(h->op + OP_USBSTS) & STS_CNR)) {
+        if (sc_now_ms() - t0 > 100u || ++spins > 200u) {
+            return -1;
+        }
+        sc_delay_us(100);
+    }
+    return 0;
+}
+
+static u32 xhci_pick_page_size(u64 op) {
+    u32 bits = rd(op + 0x08);
+    if (bits == 0 || bits == 0xffffffffu) {
+        return 4096;
+    }
+    for (u32 shift = 12; shift < 32; shift++) {
+        if (bits & (1u << (shift - 12))) {
+            return 1u << shift;
+        }
+    }
+    return 4096;
+}
+
+static int xhci_init(xhci_t *h, int id, u64 phys_base) {
+    (void)phys_base;
+    sc_memset(h, 0, sizeof(*h));
+    long mapped = mk_map_device(g_hc_base[id], 0x20000u);
+    if (mapped <= 0) {
+        sc_log("[usb] %d map failed %ld\n", id, mapped);
+        return -1;
+    }
+    u64 base = (u64)(unsigned long)mapped;
+    h->id = id;
+    h->mmio = base;
+    u32 cap = rd(base + CAP_CAPLENGTH);
+    if (((cap >> 16) & 0xffffu) < 0x90u || ((cap >> 16) & 0xffffu) == 0xffffu) {
+        return -1;
+    }
+    h->caplen = cap & 0xffu;
+    h->op = base + h->caplen;
+    h->db = base + rd(base + CAP_DBOFF);
+    h->rt = base + rd(base + CAP_RTSOFF);
+    u32 hcs1 = rd(base + CAP_HCSPARAMS1);
+    h->maxports = hcs1 >> 24;
+    if (h->maxports > XHCI_MAX_PORTS) {
+        h->maxports = XHCI_MAX_PORTS;
+    }
+    h->maxslots = hcs1 & 0xffu;
+    if (h->maxslots > 64) {
+        h->maxslots = 64;
+    }
+    h->csz = (rd(base + CAP_HCCPARAMS1) & (1u << 2)) ? 64 : 32;
+    if (xhci_halt_reset(h) != 0) {
+        return -1;
+    }
+    h->dcbaa = dma_alloc((h->maxslots + 1) * 8u, 64, &h->dcbaa_phys);
+    h->cmd = dma_alloc(RING_BYTES, RING_BYTES, &h->cmd_phys);
+    h->evt = dma_alloc(EVT_TRBS * 16u, 64, &h->evt_phys);
+    u64 erst_bus = 0;
+    u64 *erst = dma_alloc(16, 64, &erst_bus);
+    if (!h->dcbaa || !h->cmd || !h->evt || !erst) {
+        return -1;
+    }
+    erst[0] = h->evt_phys;
+    erst[1] = EVT_TRBS;
+    h->erst_phys = erst_bus;
+
+    u32 ns = (((rd(base + 0x08) >> 21) & 0x1fu) << 5) |
+             ((rd(base + 0x08) >> 27) & 0x1fu);
+    if (ns > 32) {
+        ns = 32;
+    }
+    if (ns > 0) {
+        u32 sp_size = xhci_pick_page_size(h->op);
+        u64 sp_arr_bus = 0;
+        u64 *arr = dma_alloc(ns * 8u, 64, &sp_arr_bus);
+        if (!arr) {
+            return -1;
+        }
+        h->dcbaa[0] = sp_arr_bus;
+        for (u32 i = 0; i < ns; i++) {
+            u64 sp_bus = 0;
+            void *p = dma_alloc(sp_size, sp_size, &sp_bus);
+            if (!p) {
+                return -1;
+            }
+            sc_memset(p, 0, sp_size);
+            arr[i] = sp_bus;
+        }
+        sc_log("[usb] %s scratch=%u page=%u\n", hc_name(h), ns, sp_size);
+    }
+    h->cmd_enq = 0;
+    h->cmd_cycle = 1;
+    h->evt_deq = 0;
+    h->evt_cycle = 1;
+
+    wr(h->op + OP_CONFIG, h->maxslots);
+    wr64(h->op + OP_DCBAAP, h->dcbaa_phys);
+    wr64(h->op + OP_CRCR, h->cmd_phys | 1u);
+    wr(h->rt + IR0_ERSTSZ, 1);
+    wr64(h->rt + IR0_ERSTBA, h->erst_phys);
+    wr64(h->rt + IR0_ERDP, h->evt_phys | ERDP_EHB);
+    wr(h->op + OP_USBCMD, CMD_RUN);
+    u32 t0 = sc_now_ms();
+    while (rd(h->op + OP_USBSTS) & STS_HALT) {
+        if (sc_now_ms() - t0 > 500u) {
+            return -1;
+        }
+        sc_delay_us(100);
+    }
+    for (u32 i = 1; i <= h->maxports; i++) {
+        u32 sc = rd(h->op + OP_PORTSC(i));
+        if (!(sc & PORT_PP)) {
+            wr(h->op + OP_PORTSC(i), (sc & PORT_RW) | PORT_PP);
+        }
+    }
+    h->present = 1;
+    return 0;
+}
+
+static int port_reset(xhci_t *h, int port) {
+    u32 sc = rd(h->op + OP_PORTSC(port));
+    if (!(sc & PORT_CCS)) {
+        return -1;
+    }
+    if ((sc & PORT_PED) && PORT_SPEED(sc) >= 4) {
+        return (int)PORT_SPEED(sc);
+    }
+    wr(h->op + OP_PORTSC(port), (sc & PORT_RW) | PORT_PR);
+    u32 t0 = sc_now_ms();
+    u32 spins = 0;
+    while (!(rd(h->op + OP_PORTSC(port)) & PORT_PRC)) {
+        events(h);
+        if (sc_now_ms() - t0 > 500u || ++spins > 500u) {
+            return -1;
+        }
+        sc_delay_us(1000);
+    }
+    sc = rd(h->op + OP_PORTSC(port));
+    wr(h->op + OP_PORTSC(port), (sc & PORT_RW) | PORT_PRC | PORT_PEC);
+    if (!(sc & PORT_CCS) || !(sc & PORT_PED)) {
+        return -1;
+    }
+    sc_delay_us(50000);
+    return (int)PORT_SPEED(sc);
+}
+
+static u8 ascii_speed(u8 sp) {
+    if (sp == 1) return SC_USB_SPEED_FULL;
+    if (sp == 2) return SC_USB_SPEED_LOW;
+    return SC_USB_SPEED_HIGH;
+}
+
+/* ---- USB core types/state ------------------------------------------------ */
+
+typedef struct {
+    u8 *transfer_buffer;
+    u32 transfer_length;
+    u8 endpoint;
+    u8 device_address;
+    u8 request_type;
+    u8 request;
+    u16 value;
+    u16 index;
+    u16 length;
+    int status;
+    int actual_length;
+} urb_t;
+
+typedef struct {
+    u8 length;
+    u8 type;
+    u16 bcd_usb;
+    u8 device_class;
+    u8 device_subclass;
+    u8 device_protocol;
+    u8 max_packet_size_0;
+    u16 id_vendor;
+    u16 id_product;
+    u16 bcd_device;
+    u8 manufacturer_index;
+    u8 product_index;
+    u8 serial_number_index;
+    u8 num_configurations;
+} usb_device_desc_t;
+
+typedef struct {
+    u8 length;
+    u8 type;
+    u16 total_length;
+    u8 num_interfaces;
+    u8 configuration_value;
+    u8 configuration_index;
+    u8 attributes;
+    u8 max_power;
+} usb_config_desc_t;
+
+typedef struct {
+    u8 length;
+    u8 type;
+    u8 num_ports;
+    u16 characteristics;
+    u8 power_good_delay;
+    u8 max_power;
+} __attribute__((packed)) usb_hub_desc_t;
+
+#define USB_REQ_GET_STATUS 0x00
+#define USB_REQ_CLEAR_FEATURE 0x01
+#define USB_REQ_SET_FEATURE 0x03
+#define USB_REQ_SET_ADDRESS 0x05
+#define USB_REQ_GET_DESCRIPTOR 0x06
+#define USB_REQ_SET_CONFIGURATION 0x09
+#define USB_DESC_DEVICE 0x01
+#define USB_DESC_CONFIGURATION 0x02
+#define USB_DESC_INTERFACE 0x04
+#define USB_DESC_ENDPOINT 0x05
+#define USB_DESC_HUB 0x29
+
+#define USB_CLASS_HID 0x03
+#define USB_CLASS_MASS_STORAGE 0x08
+#define USB_CLASS_HUB 0x09
+
+#define USB_DIR_IN 0x80
+#define USB_REQ_TYPE_MASK 0x60
+#define USB_REQ_TYPE_STANDARD 0x00
+#define USB_REQ_TYPE_CLASS 0x20
+#define USB_REQ_TYPE_RECIP_DEVICE 0x00
+#define USB_REQ_TYPE_RECIP_OTHER 0x03
+
+/* Hub requests/features */
+#define HUB_REQ_GET_DESCRIPTOR 0x06
+#define HUB_REQ_GET_PORT_STATUS 0x0D
+#define HUB_REQ_SET_FEATURE 0x03
+#define HUB_REQ_CLEAR_FEATURE 0x01
+#define HUB_FEATURE_PORT_CONNECTION 0x00
+#define HUB_FEATURE_PORT_RESET 0x04
+#define HUB_FEATURE_PORT_POWER 0x08
+#define HUB_FEATURE_C_PORT_CONNECTION 0x10
+#define HUB_FEATURE_C_PORT_RESET 0x14
+
+#define USB_PORT_CONNECTION 0x0001u
+#define USB_PORT_ENABLE 0x0002u
+#define USB_PORT_LOW_SPEED 0x0200u
+#define USB_PORT_HIGH_SPEED 0x0400u
+
+/* Storage */
+typedef struct {
+    xhci_t *h;
+} usb_blk_t;
+static usb_blk_t g_storage[SC_USB_MAX_STORAGE];
+static int g_storage_count;
+#define USB_BLK_CHUNK 16384u
+
+static sc_usb_device_t *usb_find_device(u8 address) {
+    sc_usb_device_t *dev = g_devices;
+    while (dev) {
+        if (dev->address == address && dev->used) {
+            return dev;
+        }
+        dev = dev->next;
+    }
+    return 0;
+}
+
+sc_usb_device_t *sc_usb_find_device(u8 addr) {
+    return usb_find_device(addr);
+}
+
+static void usb_alloc_device(sc_usb_device_t *dev) {
+    dev->next = g_devices;
+    g_devices = dev;
+}
+
+static int usb_control_transfer(u8 addr, u8 endpoint, u8 request_type,
+                                u8 request, u16 value, u16 index, void *data,
+                                u16 len, u32 timeout);
+
+static int usb_set_address(sc_usb_device_t *dev, u8 address) {
+    int ret = usb_control_transfer(0, 0,
+                                   USB_DIR_IN == 0 ? 0 : 0x00,
+                                   USB_REQ_SET_ADDRESS, address, 0, 0, 0, 100);
+    if (ret == 0) {
+        dev->address = address;
+        sc_delay_us(2000);
+    }
+    return ret;
+}
+
+static int usb_get_device_descriptor(sc_usb_device_t *dev,
+                                     usb_device_desc_t *desc) {
+    usb_device_desc_t tmp;
+    int ret = usb_control_transfer(
+        dev->address, 0,
+        USB_DIR_IN | USB_REQ_TYPE_STANDARD | USB_REQ_TYPE_RECIP_DEVICE,
+        USB_REQ_GET_DESCRIPTOR, (USB_DESC_DEVICE << 8) | 0, 0, &tmp, 8, 1000);
+    if (ret < 0) {
+        return ret;
+    }
+    if (tmp.max_packet_size_0 != 0) {
+        dev->ep0_mps = tmp.max_packet_size_0;
+    } else if (dev->ep0_mps == 0) {
+        dev->ep0_mps = dev->speed == SC_USB_SPEED_HIGH ? 64 : 8;
+    }
+    return usb_control_transfer(
+        dev->address, 0,
+        USB_DIR_IN | USB_REQ_TYPE_STANDARD | USB_REQ_TYPE_RECIP_DEVICE,
+        USB_REQ_GET_DESCRIPTOR, (USB_DESC_DEVICE << 8) | 0, 0, desc,
+        sizeof(*desc), 1000);
+}
+
+static int usb_get_config_descriptor(sc_usb_device_t *dev,
+                                     usb_config_desc_t *desc) {
+    return usb_control_transfer(
+        dev->address, 0,
+        USB_DIR_IN | USB_REQ_TYPE_STANDARD | USB_REQ_TYPE_RECIP_DEVICE,
+        USB_REQ_GET_DESCRIPTOR, (USB_DESC_CONFIGURATION << 8) | 0, 0, desc,
+        sizeof(*desc), 1000);
+}
+
+static int usb_set_configuration(sc_usb_device_t *dev, u8 config) {
+    return usb_control_transfer(
+        dev->address, 0,
+        USB_REQ_TYPE_STANDARD | USB_REQ_TYPE_RECIP_DEVICE,
+        USB_REQ_SET_CONFIGURATION, config, 0, 0, 0, 1000);
+}
+
+static int usb_parse_configuration(sc_usb_device_t *dev, u8 *buffer,
+                                   u16 length) {
+    u8 *p = buffer;
+    u8 *end = buffer + length;
+    if (p + sizeof(usb_config_desc_t) > end) {
+        return -1;
+    }
+    usb_config_desc_t *config = (usb_config_desc_t *)p;
+    p += config->length;
+    dev->num_endpoints = 0;
+    dev->num_interfaces = 0;
+    u8 cur_intf = 0xff;
+    while (p + 2 <= end) {
+        u8 dl = p[0];
+        u8 dt = p[1];
+        if (dl == 0 || p + dl > end) {
+            break;
+        }
+        if (dt == USB_DESC_INTERFACE && dl >= 9) {
+            if (dev->num_interfaces < SC_USB_MAX_INTERFACES) {
+                cur_intf = dev->num_interfaces++;
+                dev->intf[cur_intf].number = p[2];
+                dev->intf[cur_intf].interface_class = p[5];
+                dev->intf[cur_intf].interface_subclass = p[6];
+                dev->intf[cur_intf].interface_protocol = p[7];
+                dev->intf[cur_intf].ep_in = 0;
+                dev->intf[cur_intf].ep_in_mps = 0;
+            } else {
+                cur_intf = 0xff;
+            }
+            int boot_intf = (p[5] == USB_CLASS_HID && p[6] == 1 &&
+                             (p[7] == 1 || p[7] == 2));
+            int boot_locked = (dev->class == USB_CLASS_HID &&
+                               dev->subclass == 1 &&
+                               (dev->protocol == 1 || dev->protocol == 2));
+            if (boot_intf) {
+                dev->class = p[5];
+                dev->subclass = p[6];
+                dev->protocol = p[7];
+            } else if (!boot_locked) {
+                dev->class = p[5];
+                dev->subclass = p[6];
+                dev->protocol = p[7];
+            }
+        } else if (dt == USB_DESC_ENDPOINT && dl >= 7) {
+            if (dev->num_endpoints < SC_USB_MAX_ENDPOINTS) {
+                u8 idx = dev->num_endpoints++;
+                sc_usb_endpoint_t *e = &dev->ep[idx];
+                u8 *q = p;
+                e->length = q[0];
+                e->type = q[1];
+                e->address = q[2];
+                e->attributes = q[3];
+                e->max_packet_size = (u16)(q[4] | ((u16)q[5] << 8));
+                e->interval = q[6];
+                e->refresh = 0;
+                e->synch_address = 0;
+                if (cur_intf != 0xff &&
+                    (e->attributes & 0x03) == SC_USB_EP_INTERRUPT &&
+                    (e->address & 0x80)) {
+                    dev->intf[cur_intf].ep_in = e->address;
+                    dev->intf[cur_intf].ep_in_mps = e->max_packet_size;
+                }
+            }
+        }
+        p += dl;
+    }
+    return 0;
+}
+
+/* ---- HID state ----------------------------------------------------------- */
+
+typedef struct {
+    u8 used;
+    u8 kind; /* 1 keyboard, 2 mouse */
+    sc_usb_device_t *dev;
+    u8 interface;
+    u8 endpoint_in;
+    u16 max_packet;
+    u8 subclass;
+    u8 protocol;
+    u8 report_id;
+    u8 no_ctrl;
+    u8 prev_mods;
+    u8 prev_keys[6];
+    u8 prev_buttons;
+    u8 report_buf[64];
+} hid_dev_t;
+
+static hid_dev_t g_hids[4];
+static int g_keyboard_ready;
+static int g_mouse_ready;
+static sc_usb_input_event_t g_input_queue[64];
+static u32 g_input_head;
+static u32 g_input_tail;
+
+static void input_push(sc_usb_input_event_t *ev) {
+    u32 next = (g_input_head + 1u) % 64u;
+    if (next == g_input_tail) {
+        g_input_tail = (g_input_tail + 1u) % 64u;
+    }
+    g_input_queue[g_input_head] = *ev;
+    g_input_head = next;
+}
+
+int sc_usb_hid_read_event(sc_usb_input_event_t *out) {
+    if (!out || g_input_tail == g_input_head) {
+        return 0;
+    }
+    *out = g_input_queue[g_input_tail];
+    g_input_tail = (g_input_tail + 1u) % 64u;
+    return 1;
+}
+
+int sc_usb_input_push_event(u32 type, u32 code, int value, int x, int y,
+                            int wheel) {
+    sc_usb_input_event_t ev;
+    ev.type = type;
+    ev.code = code;
+    ev.value = value;
+    ev.x = x;
+    ev.y = y;
+    ev.wheel = wheel;
+    input_push(&ev);
+    return 0;
+}
+
+int sc_usb_hid_pending(void) {
+    return g_input_head != g_input_tail;
+}
+
+int sc_usb_hid_keyboard_ready(void) {
+    return g_keyboard_ready;
+}
+
+int sc_usb_hid_mouse_ready(void) {
+    return g_mouse_ready;
+}
+
+static int key_in_list(const u8 *keys, u8 key) {
+    for (int i = 0; i < 6; i++) {
+        if (keys[i] == key) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static u16 hid_usage_to_code(u8 usage, u8 mods) {
+    u8 shift = (mods & 0x22u) != 0;
+    if (usage >= 0x04 && usage <= 0x1D) {
+        char ch = (char)('a' + (usage - 0x04));
+        if (shift) {
+            ch = (char)(ch - 'a' + 'A');
+        }
+        return (u16)ch;
+    }
+    if (usage >= 0x1E && usage <= 0x26) {
+        static const char digits[] = "123456789";
+        return (u16)(shift ? "!@#$%^&*("[usage - 0x1E]
+                           : (char)digits[usage - 0x1E]);
+    }
+    if (usage == 0x27) {
+        return (u16)(shift ? ')' : '0');
+    }
+    switch (usage) {
+        case 0x28: return (u16)'\n';
+        case 0x29: return 0x1B;
+        case 0x2A: return (u16)'\b';
+        case 0x2B: return (u16)'\t';
+        case 0x2C: return (u16)' ';
+        case 0x2D: return (u16)(shift ? '_' : '-');
+        case 0x2E: return (u16)(shift ? '+' : '=');
+        case 0x2F: return (u16)(shift ? '{' : '[');
+        case 0x30: return (u16)(shift ? '}' : ']');
+        case 0x31: return (u16)(shift ? '|' : '\\');
+        case 0x33: return (u16)(shift ? ':' : ';');
+        case 0x34: return (u16)(shift ? '"' : '\'');
+        case 0x35: return (u16)(shift ? '~' : '`');
+        case 0x36: return (u16)(shift ? '<' : ',');
+        case 0x37: return (u16)(shift ? '>' : '.');
+        case 0x38: return (u16)(shift ? '?' : '/');
+        case 0x4F: return 0x4D;
+        case 0x50: return 0x4B;
+        case 0x51: return 0x50;
+        case 0x52: return 0x48;
+        case 0x49: return 0x52;
+        case 0x4A: return 0x47;
+        case 0x4B: return 0x49;
+        case 0x4C: return 0x53;
+        case 0x4D: return 0x4F;
+        case 0x4E: return 0x51;
+        default: return (u16)usage;
+    }
+}
+
+static void push_key(u16 code, u8 pressed) {
+    if (code == 0) {
+        return;
+    }
+    sc_usb_input_event_t ev;
+    sc_memset(&ev, 0, sizeof(ev));
+    ev.type = 1;
+    ev.code = code;
+    ev.value = pressed ? 1 : 0;
+    input_push(&ev);
+}
+
+static void keyboard_report(hid_dev_t *hd, const u8 *data, u32 len) {
+    if (!hd || !data || len < 3) {
+        return;
+    }
+    u8 mods = data[0];
+    u8 keys[6] = {0, 0, 0, 0, 0, 0};
+    for (u32 i = 0; i < 6 && 2 + i < len; i++) {
+        keys[i] = data[2 + i];
+    }
+    static const u16 mod_codes[8] = {
+        0x11, 0x10, 0x12, 0x14, 0x11, 0x10, 0x12, 0x14,
+    };
+    for (int i = 0; i < 8; i++) {
+        int was = (hd->prev_mods >> i) & 1;
+        int now = (mods >> i) & 1;
+        if (was != now) {
+            push_key(mod_codes[i], (u8)now);
+        }
+    }
+    for (int i = 0; i < 6; i++) {
+        u8 old = hd->prev_keys[i];
+        if (old && !key_in_list(keys, old)) {
+            push_key(hid_usage_to_code(old, mods), 0);
+        }
+    }
+    for (int i = 0; i < 6; i++) {
+        u8 nw = keys[i];
+        if (nw && !key_in_list(hd->prev_keys, nw)) {
+            push_key(hid_usage_to_code(nw, mods), 1);
+        }
+    }
+    hd->prev_mods = mods;
+    sc_memcpy(hd->prev_keys, keys, sizeof(keys));
+}
+
+static void mouse_report(hid_dev_t *hd, const u8 *data, u32 len) {
+    if (!hd || !data || len < 3) {
+        return;
+    }
+    if (hd->report_id != 0) {
+        if (data[0] != hd->report_id || len < 4) {
+            return;
+        }
+        data++;
+        len--;
+    }
+    u8 buttons = data[0];
+    i8 dx = (i8)data[1];
+    i8 dy = (i8)data[2];
+    i8 wheel = len > 3 ? (i8)data[3] : 0;
+    if (buttons == 0 && hd->prev_buttons == 0 && dx == 0 && dy == 0 &&
+        wheel == 0) {
+        return;
+    }
+    hd->prev_buttons = buttons;
+    sc_usb_input_event_t ev;
+    sc_memset(&ev, 0, sizeof(ev));
+    ev.type = 2;
+    ev.value = buttons;
+    ev.x = dx;
+    ev.y = dy;
+    ev.wheel = wheel;
+    input_push(&ev);
+}
+
+int sc_usb_parse_report_descriptor(const u8 *desc, u32 len,
+                                   sc_usb_hid_report_info_t *out) {
+    if (!desc || !out) {
+        return -1;
+    }
+    sc_memset(out, 0, sizeof(*out));
+    u32 pos = 0;
+    u8 usage_page = 0;
+    u8 usage = 0;
+    u8 report_id = 0;
+    u16 report_size = 0;
+    while (pos < len) {
+        u8 prefix = desc[pos];
+        if (prefix == 0) {
+            break;
+        }
+        u8 size = prefix & 3u;
+        u8 type = (prefix >> 2) & 3u;
+        u8 tag = (prefix >> 4) & 0x0fu;
+        u32 value = 0;
+        for (u8 i = 0; i < size && pos + 1 + i < len; i++) {
+            value |= (u32)desc[pos + 1 + i] << (8 * i);
+        }
+        if (type == 1) {
+            if (tag == 0) {
+                usage_page = (u8)value;
+            } else if (tag == 7) {
+                report_size = (u16)value;
+            } else if (tag == 8 && report_id == 0) {
+                report_id = (u8)value;
+            }
+        } else if (type == 2 && tag == 0 && usage == 0) {
+            usage = (u8)value;
+        }
+        pos += 1u + size;
+    }
+    out->report_id = report_id;
+    out->report_size = report_size;
+    out->usage_page = usage_page;
+    out->usage = usage;
+    return 0;
+}
+
+int sc_usb_get_report_descriptor(sc_usb_device_t *dev, u8 interface,
+                                 u8 *buf, u16 len) {
+    if (!dev || !buf) {
+        return -1;
+    }
+    return usb_control_transfer(
+        dev->address, 0,
+        USB_DIR_IN | USB_REQ_TYPE_STANDARD, USB_REQ_GET_DESCRIPTOR,
+        (0x22u << 8) | 0, interface, buf, len, 1000);
+}
+
+int sc_usb_hid_set_idle(sc_usb_device_t *dev, u8 interface, u8 duration) {
+    return usb_control_transfer(
+        dev->address, 0, USB_REQ_TYPE_CLASS, 0x0A,
+        (u16)((duration << 8) | 0), interface, 0, 0, 1000);
+}
+
+int sc_usb_hid_set_protocol(sc_usb_device_t *dev, u8 interface, u8 protocol) {
+    return usb_control_transfer(
+        dev->address, 0, USB_REQ_TYPE_CLASS, 0x0B, protocol, interface, 0, 0,
+        1000);
+}
+
+void sc_usb_hid_attach(const sc_usb_hid_interface_t *info) {
+    if (!info || !info->dev || info->ep_in == 0) {
+        return;
+    }
+    int boot_kbd = (info->subclass == 1 && info->protocol == 1);
+    int boot_mouse = (info->subclass == 1 && info->protocol == 2);
+    u8 kind = 0;
+    u8 report_id = 0;
+    if (boot_kbd) {
+        kind = 1;
+    } else if (boot_mouse) {
+        kind = 2;
+    } else {
+        u8 desc[128];
+        sc_memset(desc, 0, sizeof(desc));
+        int n = sc_usb_get_report_descriptor(info->dev, info->interface,
+                                             desc, sizeof(desc));
+        if (n > 0) {
+            sc_usb_hid_report_info_t ri;
+            sc_usb_parse_report_descriptor(desc, (u32)n, &ri);
+            report_id = ri.report_id;
+            if (ri.usage_page == 0x01 && ri.usage == 0x06) {
+                kind = 1;
+            } else if (ri.usage_page == 0x01 && ri.usage == 0x02) {
+                kind = 2;
+            }
+        }
+    }
+    if (kind == 0) {
+        return;
+    }
+    hid_dev_t *slot = 0;
+    for (int i = 0; i < 4; i++) {
+        if (!g_hids[i].used) {
+            slot = &g_hids[i];
+            break;
+        }
+    }
+    if (!slot) {
+        return;
+    }
+    sc_memset(slot, 0, sizeof(*slot));
+    slot->used = 1;
+    slot->kind = kind;
+    slot->dev = info->dev;
+    slot->interface = info->interface;
+    slot->endpoint_in = info->ep_in;
+    slot->max_packet = info->ep_in_mps ? info->ep_in_mps : 8;
+    if (slot->max_packet > sizeof(slot->report_buf)) {
+        slot->max_packet = sizeof(slot->report_buf);
+    }
+    slot->subclass = info->subclass;
+    slot->protocol = info->protocol;
+    slot->report_id = report_id;
+    if (kind == 1) {
+        (void)sc_usb_hid_set_protocol(info->dev, info->interface, 0);
+        (void)sc_usb_hid_set_idle(info->dev, info->interface, 10);
+        g_keyboard_ready = 1;
+        sc_log("[usb] keyboard ready if=%u ep=%02x\n", info->interface,
+               info->ep_in);
+    } else {
+        if (boot_mouse) {
+            (void)sc_usb_hid_set_protocol(info->dev, info->interface, 0);
+        }
+        (void)sc_usb_hid_set_idle(info->dev, info->interface, 10);
+        if (info->dev->vendor == 0x12d1 && info->dev->product == 0x10b8) {
+            slot->no_ctrl = 1;
+        }
+        g_mouse_ready = 1;
+        sc_log("[usb] mouse/touchpad ready if=%u ep=%02x rid=%u\n",
+               info->interface, info->ep_in, report_id);
+    }
+}
+
+void sc_usb_hid_poll(void) {
+    for (int i = 0; i < 4; i++) {
+        hid_dev_t *hd = &g_hids[i];
+        if (!hd->used || !hd->dev) {
+            continue;
+        }
+        int ret = 0;
+        u32 len = hd->max_packet;
+        if (hd->kind == 1) {
+            ret = sc_usb_interrupt(hd->dev, hd->endpoint_in, hd->report_buf,
+                                   (u16)len);
+            if (ret > 0) {
+                keyboard_report(hd, hd->report_buf, (u32)ret);
+            }
+        } else {
+            if (!hd->no_ctrl) {
+                ret = sc_usb_control(hd->dev->address, 0xA1, 0x01, 0x0100,
+                                     hd->interface, hd->report_buf,
+                                     (u16)len);
+                if (ret <= 0) {
+                    hd->no_ctrl = 1;
+                }
+            }
+            if (ret <= 0) {
+                ret = sc_usb_interrupt(hd->dev, hd->endpoint_in,
+                                       hd->report_buf, (u16)len);
+            }
+            if (ret > 0) {
+                mouse_report(hd, hd->report_buf, (u32)ret);
+            }
+        }
+    }
+}
+
+/* ---- forward declarations ------------------------------------------------ */
+
+static int usb_device_connected(sc_usb_device_t *dev);
+static int hub_probe(sc_usb_device_t *dev);
+
+/* ---- storage (BOT/SCSI) -------------------------------------------------- */
+
+static int bulk_transfer(xhci_t *h, int in, const void *buf, u32 len) {
+    if (!h->bulk_open || !buf || len == 0) {
+        return -1;
+    }
+    u64 phys = dma_phys_ptr(buf);
+    h->xfer_done = 0;
+    h->xfer_code = 0;
+    h->xfer_len = 0;
+    h->xfer_planned = len;
+    u64 trb = ring_push(in ? h->bin : h->bout,
+                        in ? h->bin_phys : h->bout_phys,
+                        in ? &h->bin_enq : &h->bout_enq,
+                        in ? &h->bin_cycle : &h->bout_cycle,
+                        (u32)phys, (u32)(phys >> 32), len,
+                        TRB_TYPE(TRB_NORMAL) | TRB_ISP | TRB_IOC |
+                            (in ? TRB_DIR_IN : 0));
+    h->xfer_trb = trb;
+    doorbell(h, h->slot, in ? h->bin_dci : h->bout_dci);
+    u32 t0 = sc_now_ms();
+    u32 spins = 0;
+    while (!h->xfer_done) {
+        events(h);
+        if (h->xfer_done) {
+            break;
+        }
+        if (sc_now_ms() - t0 >= 1000u || ++spins > 10000u) {
+            break;
+        }
+        sc_delay_us(100);
+    }
+    if (!h->xfer_done) {
+        sc_log("[usb] bulk timeout in=%d len=%u\n", in, len);
+        return -1;
+    }
+    if (h->xfer_code != CC_OK && h->xfer_code != CC_SHORT) {
+        sc_log("[usb] bulk err code=%u in=%d\n", h->xfer_code, in);
+        return -1;
+    }
+    return (int)h->xfer_len;
+}
+
+static int bulk_configure(xhci_t *h, sc_usb_device_t *ud) {
+    u8 in_addr = 0, out_addr = 0;
+    u16 in_mps = 512, out_mps = 512;
+    for (int i = 0; i < ud->num_endpoints; i++) {
+        u8 attr = ud->ep[i].attributes & 0x03;
+        if (attr != SC_USB_EP_BULK) {
+            continue;
+        }
+        if (ud->ep[i].address & 0x80) {
+            in_addr = ud->ep[i].address;
+            in_mps = ud->ep[i].max_packet_size;
+        } else {
+            out_addr = ud->ep[i].address;
+            out_mps = ud->ep[i].max_packet_size;
+        }
+    }
+    if (in_addr == 0 || out_addr == 0) {
+        return -1;
+    }
+    if (in_mps == 0 || in_mps > 1024) in_mps = 512;
+    if (out_mps == 0 || out_mps > 1024) out_mps = 512;
+    h->bin_dci = (u8)((in_addr & 0x0f) * 2 + 1);
+    h->bout_dci = (u8)((out_addr & 0x0f) * 2);
+    h->bin_mps = in_mps;
+    h->bout_mps = out_mps;
+    h->bin = dma_alloc(RING_BYTES, RING_BYTES, &h->bin_phys);
+    h->bout = dma_alloc(RING_BYTES, RING_BYTES, &h->bout_phys);
+    h->xbuf_size = USB_BLK_CHUNK;
+    h->xbuf = dma_alloc(h->xbuf_size, 64, &h->xbuf_phys);
+    h->botbuf = dma_alloc(128, 64, &h->botbuf_phys);
+    if (!h->bin || !h->bout || !h->xbuf || !h->botbuf) {
+        return -1;
+    }
+    sc_memset(h->bin, 0, RING_BYTES);
+    sc_memset(h->bout, 0, RING_BYTES);
+    sc_memset(h->xbuf, 0, h->xbuf_size);
+    sc_memset(h->botbuf, 0, 128);
+    h->bin_enq = h->bout_enq = 0;
+    h->bin_cycle = h->bout_cycle = 1;
+
+    u32 *icc = (u32 *)h->inctx;
+    u32 *slot = (u32 *)(h->inctx + h->csz);
+    sc_memset(h->inctx, 0, h->csz * 33);
+    u8 maxdci = h->bin_dci > h->bout_dci ? h->bin_dci : h->bout_dci;
+    icc[1] = 1u | (1u << h->bin_dci) | (1u << h->bout_dci);
+    slot[0] = ((u32)h->speed << 20) | ((u32)maxdci << 27);
+    slot[1] = (u32)h->port << 16;
+    slot[3] = (u32)(h->hw_addr ? h->hw_addr : h->addr) | (2u << 27);
+    u32 *ep = (u32 *)(h->inctx + h->csz * (1 + h->bin_dci));
+    ep[0] = 0;
+    ep[1] = (3u << 1) | (6u << 3) | ((u32)in_mps << 16);
+    ep[2] = (u32)(h->bin_phys | 1);
+    ep[3] = (u32)(h->bin_phys >> 32);
+    ep[4] = (u32)in_mps | ((u32)in_mps << 16);
+    ep = (u32 *)(h->inctx + h->csz * (1 + h->bout_dci));
+    ep[0] = 0;
+    ep[1] = (3u << 1) | (2u << 3) | ((u32)out_mps << 16);
+    ep[2] = (u32)(h->bout_phys | 1);
+    ep[3] = (u32)(h->bout_phys >> 32);
+    ep[4] = (u32)out_mps | ((u32)out_mps << 16);
+    int code = xhci_cmd(h, (u32)h->inctx_phys, (u32)(h->inctx_phys >> 32), 0,
+                        TRB_TYPE(TRB_CONFIG_EP) | ((u32)h->slot << 24));
+    if (code != CC_OK) {
+        sc_log("[usb] bulk configure failed code=%d\n", code);
+        return -1;
+    }
+    h->bulk_open = 1;
+    return 0;
+}
+
+static int bot_cmd(xhci_t *h, const u8 *cdb, u8 cdb_len, void *data, u32 len,
+                   int in) {
+    u8 *cbw = h->botbuf;
+    u8 *csw = h->botbuf + 64;
+    sc_memset(cbw, 0, 32);
+    u32 tag = ++h->bot_tag;
+    *(u32 *)(cbw + 0) = 0x43425355u;
+    *(u32 *)(cbw + 4) = tag;
+    *(u32 *)(cbw + 8) = len;
+    cbw[12] = in ? 0x80 : 0x00;
+    cbw[13] = 0;
+    cbw[14] = cdb_len;
+    sc_memcpy(cbw + 15, cdb, cdb_len);
+    int r = bulk_transfer(h, 0, cbw, 31);
+    if (r != 31) {
+        return -1;
+    }
+    if (len != 0 && data != 0) {
+        r = bulk_transfer(h, in, data, len);
+        if (r < 0) {
+            return -1;
+        }
+    }
+    sc_memset(csw, 0, 16);
+    r = bulk_transfer(h, 1, csw, 13);
+    if (r != 13) {
+        return -1;
+    }
+    if (*(u32 *)(csw + 0) != 0x53425355u || *(u32 *)(csw + 4) != tag) {
+        return -1;
+    }
+    if (csw[12] != 0) {
+        return -1;
+    }
+    return 0;
+}
+
+static u32 be32(const u8 *p) {
+    return ((u32)p[0] << 24) | ((u32)p[1] << 16) | ((u32)p[2] << 8) | p[3];
+}
+
+static int scsi_inquiry(xhci_t *h) {
+    u8 cdb[6] = {0x12, 0, 0, 0, 36, 0};
+    if (bot_cmd(h, cdb, sizeof(cdb), h->xbuf, 36, 1) != 0) {
+        return -1;
+    }
+    char ven[9], prod[17];
+    sc_memcpy(ven, h->xbuf + 8, 8);
+    sc_memcpy(prod, h->xbuf + 16, 16);
+    ven[8] = 0;
+    prod[16] = 0;
+    sc_log("[usb] storage '%s' '%s'\n", ven, prod);
+    return 0;
+}
+
+static int scsi_read_capacity(xhci_t *h) {
+    u8 cdb[10] = {0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    if (bot_cmd(h, cdb, sizeof(cdb), h->xbuf, 8, 1) != 0) {
+        return -1;
+    }
+    h->sectors = (u64)be32(h->xbuf) + 1;
+    h->sector_size = be32(h->xbuf + 4);
+    if (h->sector_size == 0) {
+        h->sector_size = 512;
+    }
+    sc_log("[usb] storage %llu sectors x %u\n",
+           (unsigned long long)h->sectors, h->sector_size);
+    return 0;
+}
+
+static int scsi_read10(xhci_t *h, u64 lba, u32 count, void *dst) {
+    u8 cdb[10];
+    u32 bytes = count * h->sector_size;
+    if (bytes > h->xbuf_size) {
+        return -1;
+    }
+    cdb[0] = 0x28;
+    cdb[1] = 0;
+    cdb[2] = (u8)(lba >> 24);
+    cdb[3] = (u8)(lba >> 16);
+    cdb[4] = (u8)(lba >> 8);
+    cdb[5] = (u8)lba;
+    cdb[6] = 0;
+    cdb[7] = (u8)(count >> 8);
+    cdb[8] = (u8)count;
+    cdb[9] = 0;
+    if (bot_cmd(h, cdb, sizeof(cdb), h->xbuf, bytes, 1) != 0) {
+        return -1;
+    }
+    if (dst && dst != h->xbuf) {
+        sc_memcpy(dst, h->xbuf, bytes);
+    }
+    return 0;
+}
+
+static int scsi_write10(xhci_t *h, u64 lba, u32 count, const void *src) {
+    u8 cdb[10];
+    u32 bytes = count * h->sector_size;
+    if (bytes > h->xbuf_size) {
+        return -1;
+    }
+    if (src && src != h->xbuf) {
+        sc_memcpy(h->xbuf, src, bytes);
+    }
+    cdb[0] = 0x2A;
+    cdb[1] = 0;
+    cdb[2] = (u8)(lba >> 24);
+    cdb[3] = (u8)(lba >> 16);
+    cdb[4] = (u8)(lba >> 8);
+    cdb[5] = (u8)lba;
+    cdb[6] = 0;
+    cdb[7] = (u8)(count >> 8);
+    cdb[8] = (u8)count;
+    cdb[9] = 0;
+    return bot_cmd(h, cdb, sizeof(cdb), h->xbuf, bytes, 0);
+}
+
+static int usb_storage_probe(xhci_t *h, sc_usb_device_t *ud) {
+    if (bulk_configure(h, ud) != 0) {
+        return -1;
+    }
+    if (scsi_inquiry(h) != 0) {
+        sc_log("[usb] inquiry failed\n");
+        return -1;
+    }
+    if (scsi_read_capacity(h) != 0) {
+        sc_log("[usb] read capacity failed\n");
+        return -1;
+    }
+    if (g_storage_count >= SC_USB_MAX_STORAGE) {
+        return -1;
+    }
+    g_storage[g_storage_count++].h = h;
+    sc_log("[usb] block device ready\n");
+    return 0;
+}
+
+int sc_usb_storage_count(void) {
+    return g_storage_count;
+}
+
+unsigned long long sc_usb_storage_capacity(int index) {
+    if (index < 0 || index >= g_storage_count) {
+        return 0;
+    }
+    xhci_t *h = g_storage[index].h;
+    if (!h || !h->bulk_open || h->sector_size == 0) {
+        return 0;
+    }
+    if (h->sector_size != 512) {
+        return 0;
+    }
+    return h->sectors;
+}
+
+int sc_usb_storage_read(int index, unsigned long long lba, unsigned int count,
+                        unsigned char *buf) {
+    if (index < 0 || index >= g_storage_count || !buf || count == 0) {
+        return -22;
+    }
+    xhci_t *h = g_storage[index].h;
+    if (!h || !h->bulk_open || h->sector_size != 512) {
+        return -6;
+    }
+    if (lba >= h->sectors || count > h->sectors - lba) {
+        return -22;
+    }
+    while (count > 0) {
+        u32 chunk = count;
+        u32 max = h->xbuf_size / 512u;
+        if (chunk > max) {
+            chunk = max;
+        }
+        if (scsi_read10(h, lba, chunk, h->xbuf) != 0) {
+            return -5;
+        }
+        sc_memcpy(buf, h->xbuf, chunk * 512u);
+        lba += chunk;
+        count -= chunk;
+        buf += (unsigned long)chunk * 512u;
+    }
+    return 0;
+}
+
+int sc_usb_storage_write(int index, unsigned long long lba,
+                         unsigned int count, const unsigned char *buf) {
+    if (index < 0 || index >= g_storage_count || !buf || count == 0) {
+        return -22;
+    }
+    xhci_t *h = g_storage[index].h;
+    if (!h || !h->bulk_open || h->sector_size != 512) {
+        return -6;
+    }
+    if (lba >= h->sectors || count > h->sectors - lba) {
+        return -22;
+    }
+    while (count > 0) {
+        u32 chunk = count;
+        u32 max = h->xbuf_size / 512u;
+        if (chunk > max) {
+            chunk = max;
+        }
+        if (scsi_write10(h, lba, chunk, buf) != 0) {
+            return -5;
+        }
+        lba += chunk;
+        count -= chunk;
+        buf += (unsigned long)chunk * 512u;
+    }
+    return 0;
+}
+
+int sc_usb_storage_flush(int index) {
+    if (index < 0 || index >= g_storage_count) {
+        return -22;
+    }
+    return 0;
+}
+
+/* ---- HID interface dispatch + hub --------------------------------------- */
+
+/* Forward declarations for xHCI transfer helpers used during enumeration. */
+static int submit_urb(urb_t *urb);
+
+int sc_usb_control(u8 addr, u8 request_type, u8 request, u16 value, u16 index,
+                   void *data, u16 len) {
+    return usb_control_transfer(addr, 0, request_type, request, value, index,
+                                data, len, 1000);
+}
+
+int sc_usb_interrupt(sc_usb_device_t *dev, u8 endpoint, void *data, u16 len) {
+    if (!dev) {
+        return -1;
+    }
+    urb_t urb;
+    sc_memset(&urb, 0, sizeof(urb));
+    urb.device_address = dev->address;
+    urb.endpoint = (u8)((endpoint & 0x7f) | 0x80);
+    urb.transfer_buffer = (u8 *)data;
+    urb.transfer_length = len;
+    return submit_urb(&urb);
+}
+
+static void usb_dispatch_hid(sc_usb_device_t *dev) {
+    if (!dev) {
+        return;
+    }
+    int handled = 0;
+    if (dev->num_interfaces > 0) {
+        for (int i = 0; i < dev->num_interfaces; i++) {
+            sc_usb_interface_t *it = &dev->intf[i];
+            if (it->interface_class != USB_CLASS_HID) {
+                continue;
+            }
+            sc_usb_hid_interface_t info;
+            sc_memset(&info, 0, sizeof(info));
+            info.dev = dev;
+            info.interface = it->number;
+            info.subclass = it->interface_subclass;
+            info.protocol = it->interface_protocol;
+            info.ep_in = it->ep_in;
+            info.ep_in_mps = it->ep_in_mps;
+            sc_usb_hid_attach(&info);
+            handled++;
+        }
+    }
+    if (!handled) {
+        sc_usb_hid_interface_t info;
+        sc_memset(&info, 0, sizeof(info));
+        info.dev = dev;
+        info.interface = 0;
+        info.subclass = dev->subclass;
+        info.protocol = dev->protocol;
+        u8 ep = 0;
+        u16 mps = 8;
+        for (int i = 0; i < dev->num_endpoints; i++) {
+            u8 attr = dev->ep[i].attributes & 0x03;
+            if (attr == SC_USB_EP_INTERRUPT && (dev->ep[i].address & 0x80)) {
+                ep = dev->ep[i].address;
+                mps = dev->ep[i].max_packet_size;
+                break;
+            }
+        }
+        info.ep_in = ep;
+        info.ep_in_mps = mps;
+        sc_usb_hid_attach(&info);
+    }
+}
+
+static int usb_control_transfer(u8 addr, u8 endpoint, u8 request_type,
+                                u8 request, u16 value, u16 index, void *data,
+                                u16 len, u32 timeout) {
+    (void)timeout;
+    urb_t urb;
+    sc_memset(&urb, 0, sizeof(urb));
+    urb.device_address = addr;
+    urb.endpoint = endpoint & 0x7f;
+    urb.request_type = request_type;
+    urb.request = request;
+    urb.value = value;
+    urb.index = index;
+    urb.transfer_buffer = (u8 *)data;
+    urb.transfer_length = len;
+    return submit_urb(&urb);
+}
+
+static int hub_get_port_status(sc_usb_device_t *hub, u8 port, u32 *status) {
+    return usb_control_transfer(
+        hub->address, 0,
+        USB_DIR_IN | USB_REQ_TYPE_CLASS | USB_REQ_TYPE_RECIP_OTHER,
+        USB_REQ_GET_STATUS, 0, port, status, 4, 1000);
+}
+
+static int hub_set_port_feature(sc_usb_device_t *hub, u8 port, u8 feature) {
+    return usb_control_transfer(
+        hub->address, 0,
+        USB_REQ_TYPE_CLASS | USB_REQ_TYPE_RECIP_OTHER, USB_REQ_SET_FEATURE,
+        feature, port, 0, 0, 1000);
+}
+
+static int hub_clear_port_feature(sc_usb_device_t *hub, u8 port, u8 feature) {
+    return usb_control_transfer(
+        hub->address, 0,
+        USB_REQ_TYPE_CLASS | USB_REQ_TYPE_RECIP_OTHER, USB_REQ_CLEAR_FEATURE,
+        feature, port, 0, 0, 1000);
+}
+
+static int hub_port_status_changed(sc_usb_device_t *hub, u8 port) {
+    u32 status = 0;
+    (void)hub_get_port_status(hub, port, &status);
+    if (!(status & USB_PORT_CONNECTION)) {
+        return 0;
+    }
+    (void)hub_clear_port_feature(hub, port,
+                                 HUB_FEATURE_C_PORT_CONNECTION);
+    (void)hub_set_port_feature(hub, port, HUB_FEATURE_PORT_RESET);
+    u32 reset_status = 0;
+    for (int i = 0; i < 50; i++) {
+        sc_delay_us(10000);
+        (void)hub_get_port_status(hub, port, &reset_status);
+        if (reset_status & 0x00100000u) {
+            break;
+        }
+    }
+    (void)hub_clear_port_feature(hub, port, HUB_FEATURE_C_PORT_RESET);
+    sc_delay_us(100000);
+    (void)hub_get_port_status(hub, port, &reset_status);
+    if (!(reset_status & USB_PORT_ENABLE)) {
+        return -1;
+    }
+    (void)hub_clear_port_feature(hub, port, HUB_FEATURE_C_PORT_RESET);
+    u8 speed = SC_USB_SPEED_FULL;
+    if (reset_status & (1u << 9)) {
+        speed = SC_USB_SPEED_LOW;
+    } else if (reset_status & (1u << 10)) {
+        speed = SC_USB_SPEED_HIGH;
+    }
+    sc_usb_device_t *dev = (sc_usb_device_t *)sc_alloc(sizeof(*dev));
+    if (!dev) {
+        return -1;
+    }
+    dev->used = 1;
+    dev->address = 0;
+    dev->speed = speed;
+    dev->parent = hub;
+    dev->port = port;
+    dev->hc = hub->hc;
+    usb_alloc_device(dev);
+    sc_log("[usb] hub port %u connected speed=%u\n", port, speed);
+    return usb_device_connected(dev);
+}
+
+static int hub_probe(sc_usb_device_t *dev) {
+    if (!dev) {
+        return -1;
+    }
+    usb_hub_desc_t hub_desc;
+    sc_memset(&hub_desc, 0, sizeof(hub_desc));
+    int ret = usb_control_transfer(
+        dev->address, 0,
+        USB_DIR_IN | USB_REQ_TYPE_CLASS | USB_REQ_TYPE_RECIP_DEVICE,
+        HUB_REQ_GET_DESCRIPTOR, (USB_DESC_HUB << 8) | 0, 0, &hub_desc,
+        sizeof(hub_desc), 1000);
+    if (ret < 0) {
+        sc_log("[usb] hub descriptor failed\n");
+        return -1;
+    }
+    u8 ports = hub_desc.num_ports;
+    if (ports == 0 || ports > 7) {
+        ports = 7;
+    }
+    dev->maxchild = ports;
+    dev->next = g_hubs;
+    g_hubs = dev;
+    sc_log("[usb] hub ports=%u\n", ports);
+    for (u8 i = 1; i <= ports; i++) {
+        (void)hub_set_port_feature(dev, i, HUB_FEATURE_PORT_POWER);
+    }
+    u32 wait_ms = (u32)hub_desc.power_good_delay * 2u;
+    if (wait_ms < 100) {
+        wait_ms = 100;
+    }
+    sc_delay_us(wait_ms * 1000u);
+    for (int t = 0; t < 20; t++) {
+        int found = 0;
+        for (u8 i = 1; i <= ports; i++) {
+            u32 status = 0;
+            (void)hub_get_port_status(dev, i, &status);
+            if (status & USB_PORT_CONNECTION) {
+                g_port_up[i & 7] = 1;
+                (void)hub_port_status_changed(dev, i);
+                found = 1;
+            }
+        }
+        if (found) {
+            break;
+        }
+        sc_delay_us(200000);
+    }
+    return 0;
+}
+
+static int usb_device_connected(sc_usb_device_t *dev) {
+    u8 new_addr = g_next_addr++;
+    if (usb_set_address(dev, new_addr) < 0) {
+        return -1;
+    }
+    usb_device_desc_t dd;
+    sc_memset(&dd, 0, sizeof(dd));
+    if (usb_get_device_descriptor(dev, &dd) < 0) {
+        sc_log("[usb] get device descriptor failed\n");
+        return -1;
+    }
+    dev->vendor = dd.id_vendor;
+    dev->product = dd.id_product;
+    dev->class = dd.device_class;
+    dev->subclass = dd.device_subclass;
+    dev->protocol = dd.device_protocol;
+    usb_config_desc_t cd;
+    sc_memset(&cd, 0, sizeof(cd));
+    if (usb_get_config_descriptor(dev, &cd) < 0) {
+        sc_log("[usb] get config descriptor failed\n");
+        return -1;
+    }
+    if (cd.total_length > 0 && cd.total_length <= 512) {
+        u8 *cfg = (u8 *)sc_alloc(cd.total_length);
+        if (cfg) {
+            int r = usb_control_transfer(
+                dev->address, 0,
+                USB_DIR_IN | USB_REQ_TYPE_STANDARD | USB_REQ_TYPE_RECIP_DEVICE,
+                USB_REQ_GET_DESCRIPTOR, (USB_DESC_CONFIGURATION << 8) | 0, 0,
+                cfg, cd.total_length, 1000);
+            if (r >= 0) {
+                usb_parse_configuration(dev, cfg, cd.total_length);
+            }
+        }
+    }
+    (void)usb_set_configuration(dev, 1);
+    sc_log("[usb] device addr=%u vid=%04x pid=%04x class=%u if=%u\n",
+           dev->address, dev->vendor, dev->product, dev->class,
+           dev->num_interfaces);
+    if (dev->class == USB_CLASS_HID) {
+        usb_dispatch_hid(dev);
+    } else if (dev->class == USB_CLASS_HUB) {
+        (void)hub_probe(dev);
+    } else if (dev->class == USB_CLASS_MASS_STORAGE) {
+        (void)usb_storage_probe((xhci_t *)dev->hc, dev);
+    }
+    return 0;
+}
+
+/* ---- xHCI attach / control / interrupt ---------------------------------- */
+
+static int xhci_attach(xhci_t *h, int port, int speed) {
+    if (speed < 0) {
+        return -1;
+    }
+    int slot_code = xhci_cmd(h, 0, 0, 0, TRB_TYPE(TRB_ENABLE_SLOT));
+    if (slot_code != CC_OK || h->cmd_slot == 0) {
+        return -1;
+    }
+    h->slot = (u8)h->cmd_slot;
+    h->port = (u8)port;
+    h->speed = (u8)speed;
+    h->mps0 = (speed == 3) ? 64 : 8;
+    if (speed >= 4) {
+        h->mps0 = 512;
+    }
+    h->devctx = dma_alloc(h->csz * 32u, 64, &h->devctx_phys);
+    h->inctx = dma_alloc(h->csz * 33u, 64, &h->inctx_phys);
+    h->ep0 = dma_alloc(RING_BYTES, RING_BYTES, &h->ep0_phys);
+    h->ctrl = dma_alloc(1024, 64, &h->ctrl_phys);
+    if (!h->devctx || !h->inctx || !h->ep0 || !h->ctrl) {
+        return -1;
+    }
+    for (int i = 0; i < XHCI_MAX_INT; i++) {
+        xhci_int_t *ie = &h->ints[i];
+        sc_memset(ie, 0, sizeof(*ie));
+        ie->cycle = 1;
+        ie->ring = dma_alloc(RING_BYTES, RING_BYTES, &ie->ring_phys);
+        ie->data = dma_alloc(64, 64, &ie->data_phys);
+        if (!ie->ring || !ie->data) {
+            return -1;
+        }
+        sc_memset(ie->ring, 0, RING_BYTES);
+        sc_memset(ie->data, 0, 64);
+    }
+    sc_memset(h->devctx, 0, h->csz * 32u);
+    sc_memset(h->inctx, 0, h->csz * 33u);
+    sc_memset(h->ctrl, 0, 1024);
+    sc_memset(h->ep0, 0, RING_BYTES);
+    h->ep0_enq = 0;
+    h->ep0_cycle = 1;
+    h->dcbaa[h->slot] = h->devctx_phys;
+    u32 *icc = (u32 *)h->inctx;
+    u32 *slot = (u32 *)(h->inctx + h->csz);
+    u32 *ep = (u32 *)(h->inctx + h->csz * 2u);
+    icc[1] = 3;
+    slot[0] = ((u32)speed << 20) | (1u << 27);
+    slot[1] = (u32)port << 16;
+    ep[1] = (3u << 1) | (4u << 3) | ((u32)h->mps0 << 16);
+    ep[2] = (u32)(h->ep0_phys | 1);
+    ep[3] = (u32)(h->ep0_phys >> 32);
+    ep[4] = 8;
+    int addr_code = xhci_cmd(h, (u32)h->inctx_phys,
+                             (u32)(h->inctx_phys >> 32), 0,
+                             TRB_TYPE(TRB_ADDR_DEV) | ((u32)h->slot << 24));
+    if (addr_code != CC_OK) {
+        sc_log("[usb] %s address device failed code=%d\n", hc_name(h),
+               addr_code);
+        return -1;
+    }
+    dma_inval(h->devctx, h->csz * 32u);
+    u32 *oslot = (u32 *)h->devctx;
+    h->hw_addr = (u8)(oslot[3] & 0xffu);
+
+    sc_usb_device_t *ud = (sc_usb_device_t *)sc_alloc(sizeof(*ud));
+    if (!ud) {
+        return -1;
+    }
+    ud->used = 1;
+    ud->speed = ascii_speed((u8)speed);
+    ud->port = (u8)port;
+    ud->hc = h;
+    usb_alloc_device(ud);
+    g_active = h;
+    int rc = usb_device_connected(ud);
+    if (rc != 0 || (ud->address == 0 && ud->vendor == 0 &&
+                    ud->product == 0 && ud->class == 0)) {
+        return -1;
+    }
+    h->addr = ud->address;
+    h->dev = 1;
+    return 0;
+}
+
+static xhci_t *ctrl_for_addr(u8 addr) {
+    for (int i = 0; i < 3; i++) {
+        xhci_t *h = &g_hcs[i];
+        if (!h->present) {
+            continue;
+        }
+        for (int j = 0; j < h->naddr; j++) {
+            if (h->addrs[j] == addr) {
+                return h;
+            }
+        }
+        if (h->addr == addr) {
+            return h;
+        }
+    }
+    return 0;
+}
+
+static void ep0_recover(xhci_t *h) {
+    u32 slot = (u32)h->slot << 24;
+    xhci_cmd(h, 0, 0, 0, TRB_TYPE(TRB_STOP_EP) | slot | (1u << 16));
+    xhci_cmd(h, 0, 0, 0, TRB_TYPE(TRB_RESET_EP) | slot | (1u << 16));
+    xhci_cmd(h, (u32)h->ep0_phys | 1, (u32)(h->ep0_phys >> 32), 0,
+             TRB_TYPE(TRB_SET_DEQ) | slot | (1u << 16));
+    sc_memset(h->ep0, 0, RING_BYTES);
+    h->ep0_enq = 0;
+    h->ep0_cycle = 1;
+    h->xfer_done = 0;
+    events(h);
+    h->xfer_done = 0;
+}
+
+static int xhci_control(xhci_t *h, urb_t *urb) {
+    u8 setup[8];
+    u32 len = urb->transfer_length;
+    int in = (urb->request_type & 0x80) != 0;
+    if (len > 1024) {
+        return -1;
+    }
+    setup[0] = urb->request_type;
+    setup[1] = urb->request;
+    setup[2] = urb->value & 0xff;
+    setup[3] = urb->value >> 8;
+    setup[4] = urb->index & 0xff;
+    setup[5] = urb->index >> 8;
+    setup[6] = len & 0xff;
+    setup[7] = len >> 8;
+    u32 lo, hi;
+    sc_memcpy(&lo, setup, 4);
+    sc_memcpy(&hi, setup + 4, 4);
+    if (len && !in && urb->transfer_buffer) {
+        sc_memcpy(h->ctrl, urb->transfer_buffer, len);
+    }
+    h->xfer_done = 0;
+    h->xfer_code = 0;
+    h->xfer_planned = len;
+    ring_push(h->ep0, h->ep0_phys, &h->ep0_enq, &h->ep0_cycle, lo, hi, 8,
+              TRB_TYPE(TRB_SETUP) | TRB_IDT |
+                  (len ? (in ? TRB_TRT_IN : TRB_TRT_OUT) : 0));
+    if (len) {
+        ring_push(h->ep0, h->ep0_phys, &h->ep0_enq, &h->ep0_cycle,
+                  (u32)h->ctrl_phys, (u32)(h->ctrl_phys >> 32), len,
+                  TRB_TYPE(TRB_DATA) | TRB_ISP | (in ? TRB_DIR_IN : 0));
+    }
+    u64 last = ring_push(h->ep0, h->ep0_phys, &h->ep0_enq, &h->ep0_cycle, 0,
+                         0, 0,
+                         TRB_TYPE(TRB_STATUS) | TRB_IOC |
+                             ((len == 0 || !in) ? TRB_DIR_IN : 0));
+    h->xfer_trb = last;
+    doorbell(h, h->slot, 1);
+    u32 t0 = sc_now_ms();
+    u32 spins = 0;
+    while (!h->xfer_done) {
+        events(h);
+        if (h->xfer_done) {
+            break;
+        }
+        if (sc_now_ms() - t0 >= 100u || ++spins > 500u) {
+            break;
+        }
+        sc_delay_us(100);
+    }
+    if (!h->xfer_done) {
+        ep0_recover(h);
+        return -1;
+    }
+    if (h->xfer_code != CC_OK && h->xfer_code != CC_SHORT) {
+        ep0_recover(h);
+        return -1;
+    }
+    if (in && len && urb->transfer_buffer) {
+        u32 got = h->xfer_len > len ? len : h->xfer_len;
+        sc_memcpy(urb->transfer_buffer, h->ctrl, got);
+        return (int)got;
+    }
+    return (int)len;
+}
+
+static void int_arm(xhci_t *h, xhci_int_t *ie) {
+    ie->done = 0;
+    ie->code = 0;
+    ie->planned = ie->mps;
+    ie->trb = ring_push(ie->ring, ie->ring_phys, &ie->enq, &ie->cycle,
+                        (u32)ie->data_phys, (u32)(ie->data_phys >> 32),
+                        ie->mps, TRB_TYPE(TRB_NORMAL) | TRB_ISP | TRB_IOC);
+    ie->busy = 1;
+    doorbell(h, h->slot, ie->dci);
+}
+
+static xhci_int_t *int_find(xhci_t *h, u8 ep) {
+    for (int i = 0; i < XHCI_MAX_INT; i++) {
+        if (h->ints[i].open && h->ints[i].ep == ep) {
+            return &h->ints[i];
+        }
+    }
+    return 0;
+}
+
+static void int_fill_ep(u32 *ep, xhci_int_t *ie) {
+    ep[0] = 6u << 16;
+    ep[1] = (3u << 1) | (7u << 3) | ((u32)ie->mps << 16);
+    ep[2] = (u32)(ie->ring_phys | 1);
+    ep[3] = (u32)(ie->ring_phys >> 32);
+    ep[4] = (u32)ie->mps | ((u32)ie->mps << 16);
+}
+
+static xhci_int_t *int_open(xhci_t *h, urb_t *urb) {
+    sc_usb_device_t *ud = usb_find_device(h->addr);
+    xhci_int_t *ie = int_find(h, urb->endpoint);
+    if (ie) {
+        return ie;
+    }
+    if (h->int_fail_tick != 0 &&
+        sc_now_ms() - h->int_fail_tick < 250u) {
+        return 0;
+    }
+    for (int i = 0; i < XHCI_MAX_INT; i++) {
+        if (!h->ints[i].open) {
+            ie = &h->ints[i];
+            break;
+        }
+    }
+    if (!ie) {
+        return 0;
+    }
+    u16 mps = 8;
+    if (ud) {
+        for (int i = 0; i < ud->num_endpoints; i++) {
+            if (ud->ep[i].address == urb->endpoint) {
+                mps = ud->ep[i].max_packet_size;
+                break;
+            }
+        }
+    }
+    if (mps == 0 || mps > 64) {
+        mps = 8;
+    }
+    ie->ep = urb->endpoint;
+    ie->dci = (u8)((urb->endpoint & 0x0f) * 2 + 1);
+    ie->mps = mps;
+    ie->enq = 0;
+    ie->cycle = 1;
+    ie->done = 0;
+    ie->busy = 0;
+    ie->need_reset = 0;
+    sc_memset(ie->ring, 0, RING_BYTES);
+    sc_memset(ie->data, 0, 64);
+
+    sc_memset(h->inctx, 0, h->csz * 33u);
+    u32 *icc = (u32 *)h->inctx;
+    u32 maxdci = 1;
+    icc[1] = 1;
+    for (int i = 0; i < XHCI_MAX_INT; i++) {
+        if (h->ints[i].open) {
+            icc[1] |= 1u << h->ints[i].dci;
+            if (h->ints[i].dci > maxdci) {
+                maxdci = h->ints[i].dci;
+            }
+        }
+    }
+    icc[1] |= 1u << ie->dci;
+    if (ie->dci > maxdci) {
+        maxdci = ie->dci;
+    }
+    u32 *slot = (u32 *)(h->inctx + h->csz);
+    slot[0] = ((u32)h->speed << 20) | (maxdci << 27);
+    slot[1] = (u32)h->port << 16;
+    slot[3] = (u32)(h->hw_addr ? h->hw_addr : h->addr) | (2u << 27);
+    for (int i = 0; i < XHCI_MAX_INT; i++) {
+        if (!h->ints[i].open) {
+            continue;
+        }
+        u32 *ep = (u32 *)(h->inctx + h->csz * (1u + h->ints[i].dci));
+        int_fill_ep(ep, &h->ints[i]);
+    }
+    u32 *ep = (u32 *)(h->inctx + h->csz * (1u + ie->dci));
+    int_fill_ep(ep, ie);
+    int code = xhci_cmd(h, (u32)h->inctx_phys, (u32)(h->inctx_phys >> 32), 0,
+                        TRB_TYPE(TRB_CONFIG_EP) | ((u32)h->slot << 24));
+    if (code != CC_OK) {
+        h->int_fail_tick = sc_now_ms();
+        return 0;
+    }
+    ie->open = 1;
+    h->int_fail_tick = 0;
+    h->xfer_done = 0;
+    dma_inval(h->devctx, h->csz * 32u);
+    return ie;
+}
+
+static void int_recover(xhci_t *h, xhci_int_t *ie) {
+    u32 dci = ie->dci;
+    u32 slot = (u32)h->slot << 24;
+    xhci_cmd(h, 0, 0, 0, TRB_TYPE(TRB_STOP_EP) | slot | (dci << 16));
+    xhci_cmd(h, 0, 0, 0, TRB_TYPE(TRB_RESET_EP) | slot | (dci << 16));
+    xhci_cmd(h, (u32)ie->ring_phys | 1, (u32)(ie->ring_phys >> 32), 0,
+             TRB_TYPE(TRB_SET_DEQ) | slot | (dci << 16));
+    sc_memset(ie->ring, 0, RING_BYTES);
+    ie->enq = 0;
+    ie->cycle = 1;
+    ie->busy = 0;
+    ie->done = 0;
+    ie->need_reset = 0;
+    events(h);
+    ie->done = 0;
+    int_arm(h, ie);
+}
+
+static void port_health(xhci_t *h) {
+    u32 sc = rd(h->op + OP_PORTSC(h->port));
+    u32 pls = (sc >> 5) & 0xfu;
+    if (!(sc & PORT_CCS) || (pls != 1 && pls != 2 && pls != 3)) {
+        return;
+    }
+    wr(h->op + OP_PORTSC(h->port), (sc & PORT_RW) | (1u << 16));
+}
+
+static int int_poll(xhci_t *h, xhci_int_t *ie, u8 *buf, u32 len) {
+    port_health(h);
+    events(h);
+    if (!ie->done) {
+        if (ie->busy && ie->trb != 0) {
+            u32 *oep = (u32 *)(h->devctx + h->csz * ie->dci);
+            dma_inval(oep, 32);
+            u32 edeq = oep[2] & ~0xfu;
+            u32 atrb = (u32)ie->trb & ~0xfu;
+            if (edeq != atrb) {
+                ie->need_reset = 1;
+            }
+        }
+        if (ie->need_reset) {
+            int_recover(h, ie);
+            return 0;
+        }
+        if (!ie->busy) {
+            int_arm(h, ie);
+        }
+        return 0;
+    }
+    ie->done = 0;
+    ie->busy = 0;
+    if (ie->code != CC_OK && ie->code != CC_SHORT &&
+        ie->code != CC_STOPPED && ie->code != CC_STOPPED_LEN) {
+        ie->need_reset = 1;
+        int_recover(h, ie);
+        return 0;
+    }
+    ie->ok_count++;
+    u32 n = ie->len > len ? len : ie->len;
+    if (n && buf) {
+        dma_inval(ie->data, n);
+        sc_memcpy(buf, ie->data, n);
+    }
+    int_arm(h, ie);
+    return (int)n;
+}
+
+static int submit_urb(urb_t *urb) {
+    if (!urb) {
+        return -1;
+    }
+    if (!g_ready) {
+        return -1;
+    }
+    if (urb->request == USB_REQ_SET_ADDRESS &&
+        (urb->request_type & USB_REQ_TYPE_MASK) == USB_REQ_TYPE_STANDARD) {
+        if (g_active) {
+            g_active->addr = (u8)urb->value;
+            if (g_active->naddr < (int)sizeof(g_active->addrs)) {
+                g_active->addrs[g_active->naddr++] = (u8)urb->value;
+            }
+        }
+        return 0;
+    }
+    xhci_t *tgt = ctrl_for_addr(urb->device_address);
+    if (!tgt) {
+        tgt = g_active;
+    }
+    if (!tgt) {
+        return -1;
+    }
+    if ((urb->endpoint & 0x7f) == 0) {
+        return xhci_control(tgt, urb);
+    }
+    xhci_int_t *ie = int_find(tgt, urb->endpoint);
+    if (!ie) {
+        ie = int_open(tgt, urb);
+    }
+    if (!ie) {
+        return -1;
+    }
+    return int_poll(tgt, ie, urb->transfer_buffer, urb->transfer_length);
+}
+
+/* ---- controller bring-up ------------------------------------------------- */
+
+static void scan_controller(xhci_t *h) {
+    if (!h->present) {
+        return;
+    }
+    for (int p = 1; p <= (int)h->maxports && p < 9; p++) {
+        u32 sc = rd(h->op + OP_PORTSC(p));
+        if (h->dev) {
+            continue;
+        }
+        if (!(sc & PORT_CCS)) {
+            continue;
+        }
+        if (sc & PORT_CSC) {
+            wr(h->op + OP_PORTSC(p), (sc & PORT_RW) | PORT_CSC);
+        }
+        int speed = port_reset(h, p);
+        if (speed < 0) {
+            continue;
+        }
+        int rc = xhci_attach(h, p, speed);
+        if (rc == 0) {
+            sc_log("[usb] %s port%d attached\n", hc_name(h), p);
+        }
+    }
+}
+
+int sc_usb_init(unsigned int controller_mask) {
+    if (g_inited) {
+        return g_ready ? 0 : -1;
+    }
+    g_controller_mask = controller_mask;
+    sc_log("[usb] init mask=0x%x order=hc2,hc0,hc1\n", controller_mask);
+    if (dma_init() != 0) {
+        return -1;
+    }
+    const int order[3] = {2, 0, 1};
+    for (int i = 0; i < 3; i++) {
+        int id = order[i];
+        if (!(controller_mask & (1u << id))) {
+            xhci_t *h = &g_hcs[id];
+            sc_memset(h, 0, sizeof(*h));
+            h->id = id;
+            continue;
+        }
+        if (xhci_init(&g_hcs[id], id, g_hc_base[id]) == 0) {
+            sc_log("[usb] %s present ports=%u\n", hc_name(&g_hcs[id]),
+                   g_hcs[id].maxports);
+        } else {
+            sc_memset(&g_hcs[id], 0, sizeof(g_hcs[id]));
+            g_hcs[id].id = id;
+            sc_log("[usb] %s absent\n", id == 0 ? "hc0" : (id == 1 ? "hc1" : "hc2"));
+        }
+    }
+    g_ready = 1;
+    g_inited = 1;
+    u32 t0 = sc_now_ms();
+    for (int round = 0; round < 40; round++) {
+        for (int i = 0; i < 3; i++) {
+            int id = order[i];
+            if (!(controller_mask & (1u << id)) || !g_hcs[id].present) {
+                continue;
+            }
+            scan_controller(&g_hcs[id]);
+        }
+        int storage_mask = (controller_mask & (SC_USB_HC0_BIT | SC_USB_HC1_BIT));
+        if (storage_mask && g_storage_count > 0 &&
+            (!(controller_mask & SC_USB_HC2_BIT) ||
+             (g_hcs[2].dev && g_keyboard_ready + g_mouse_ready > 0))) {
+            break;
+        }
+        if (!storage_mask && g_keyboard_ready + g_mouse_ready > 0) {
+            break;
+        }
+        if (!storage_mask && g_hcs[2].dev && round >= 5) {
+            break;
+        }
+        if (sc_now_ms() - t0 > 2500u) {
+            break;
+        }
+        sc_delay_us(50000);
+    }
+    sc_log("[usb] init done storage=%d kbd=%d mouse=%d\n",
+           g_storage_count, g_keyboard_ready, g_mouse_ready);
+    return 0;
+}
+
+int sc_usb_ready(void) {
+    return g_ready;
+}
+
+void sc_usb_poll(void) {
+    /* Hotplug scan is intentionally conservative: re-enumerating requires a
+     * full controller reset and is done only at boot for now. */
+}
+
+int sc_usb_hid_poll_ready(void) {
+    return g_keyboard_ready || g_mouse_ready;
+}

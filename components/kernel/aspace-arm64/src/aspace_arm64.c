@@ -19,6 +19,7 @@
 #define OA_PAGE_USER_RO (0x7C7UL | OA_NG)
 #define OA_PAGE_KERNEL_RW (0x707UL | OA_NG)
 #define OA_PAGE_DEVICE_USER (0x743UL | OA_NG)
+#define OA_PAGE_NC_USER (0x74BUL | OA_NG)
 #define OA_UXN (1UL << 54)
 #define OA_PXN (1UL << 53)
 
@@ -1046,13 +1047,14 @@ static unsigned long aspace_map_phys_flags(oa_aspace_t space,
 }
 
 unsigned long aspace_map_phys(oa_aspace_t space, unsigned long pa,
-                              unsigned long size) {
-    return aspace_map_phys_flags(space, pa, size, OA_PAGE_USER);
-}
-
-unsigned long aspace_map_phys_device(oa_aspace_t space, unsigned long pa,
-                                     unsigned long size) {
-    return aspace_map_phys_flags(space, pa, size, OA_PAGE_DEVICE_USER);
+                              unsigned long size, oa_aspace_map_type_t type) {
+    unsigned long attr = OA_PAGE_USER;
+    if (type == OA_ASPACE_MAP_DEVICE) {
+        attr = OA_PAGE_DEVICE_USER;
+    } else if (type == OA_ASPACE_MAP_NONCACHE) {
+        attr = OA_PAGE_NC_USER | OA_UXN | OA_PXN;
+    }
+    return aspace_map_phys_flags(space, pa, size, attr);
 }
 
 int aspace_unmap_phys(oa_aspace_t space, unsigned long va, unsigned long size) {

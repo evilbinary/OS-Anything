@@ -15,6 +15,8 @@ int pmm_init(unsigned long start, unsigned long end);
 int pmm_init_map(const oa_mem_map_t *map);
 void *pmm_alloc(void);
 void *pmm_alloc_contiguous(unsigned long pages);
+void *pmm_alloc_contiguous_aligned(unsigned long pages,
+                                   unsigned long align_pages);
 void pmm_reserve_range(unsigned long base, unsigned long size);
 void pmm_free(void *page);
 void pmm_retain_page(unsigned long page);

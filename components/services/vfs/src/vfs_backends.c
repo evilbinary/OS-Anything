@@ -507,6 +507,55 @@ static void fstab_copy_to_ramfs(vfs_node_t *file) {
     }
 }
 
+static int backend_bind_default_mounts(const char *root_path) {
+    static const char *const targets[] = {
+        "/etc/desk", "/apps", "/usr/system", "/bin",
+    };
+    static const char *const sources[] = {
+        "etc/desk", "apps", "usr/system", "bin",
+    };
+    if (!root_path || root_path[0] != '/') {
+        return 0;
+    }
+    int changed = 0;
+    for (unsigned long i = 0;
+         i < sizeof(targets) / sizeof(targets[0]); i++) {
+        if (fstab_seen_has(targets[i])) {
+            continue;
+        }
+        char source_path[OA_VFS_PATH_MAX];
+        unsigned long rlen = (unsigned long)fs_text_len(root_path);
+        if (rlen > 1 && root_path[rlen - 1] == '/') {
+            rlen--;
+        }
+        unsigned long slen = (unsigned long)fs_text_len(sources[i]);
+        if (rlen + 1 + slen + 1 > sizeof(source_path)) {
+            continue;
+        }
+        unsigned long pos = 0;
+        for (unsigned long k = 0; k < rlen; k++) {
+            source_path[pos++] = root_path[k];
+        }
+        source_path[pos++] = '/';
+        for (unsigned long k = 0; k < slen; k++) {
+            source_path[pos++] = sources[i][k];
+        }
+        source_path[pos] = 0;
+        vfs_node_t node;
+        if (vfs_resolve_node(source_path, &node) < 0 ||
+            node.type != OA_VFS_TYPE_DIR) {
+            continue;
+        }
+        if (fstab_seen_add(targets[i]) != 0) {
+            continue;
+        }
+        if (vfs_mount_node(targets[i], &node) >= 0) {
+            changed = 1;
+        }
+    }
+    return changed;
+}
+
 static int backend_apply_fstab(const char *root_path) {
     if (!root_path || root_path[0] != '/') {
         root_path = "/ext2";
@@ -696,6 +745,9 @@ int vfs_backend_mount_all(void) {
             }
         }
         if (backend_apply_fstab(OA_APP_ROOT_PATH) > 0) {
+            changed = 1;
+        }
+        if (backend_bind_default_mounts(OA_APP_ROOT_PATH) > 0) {
             changed = 1;
         }
         return changed ? 1 : 0;

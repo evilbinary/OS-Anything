@@ -84,6 +84,7 @@
 #define MK_SYS_MPROTECT 58
 #define MK_SYS_BRK 59
 #define MK_SYS_GETPPID 61
+#define MK_SYS_DMA_ALLOC 62
 
 #define MK_CAP_OBJ_ENDPOINT 1
 #define MK_CAP_OBJ_IRQ 2

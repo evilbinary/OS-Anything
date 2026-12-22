@@ -9,7 +9,7 @@ metadata:
   name: sc8280xp-microkernel-qemu
   version: 0.1.0
   channel: edge
-  description: "SC8280XP UEFI 引导链的 QEMU virt 验证 profile：EDK2 AArch64 启动 BOOTAA64.EFI 并加载 /kernel.elf，验证 GICv3 + generic timer PPI27 + PSCI/SMP + PL011 console + EL0 display/vfs/shell/xserver + ewokos-desktop 桌面 Shell（input-null 桩）。"
+  description: "SC8280XP UEFI 引导链的 QEMU virt 验证 profile：EDK2 AArch64 启动 BOOTAA64.EFI 并加载 /kernel.elf，ext2 根盘 + bind 挂载桌面资源，验证 GICv3 + generic timer PPI27 + PSCI/SMP + PL011 console + EL0 display/vfs/shell/xserver + ewokos-nsh 完整桌面（input-null 桩）。"
   author: "evilbinary <rootntsd@gmail.com>"
   license: Apache-2.0
   homepage: https://github.com/evilbinary/OS-Anything
@@ -114,10 +114,18 @@ assembly:
     smp: smp-arm64@0.1.0
     paging: paging@0.1.0
     timerh: timer-arm-generic@0.1.0
-    vfs-core: services/vfs@0.1.0
-    oafs: oafs@0.1.0
-    fat32: fat32@0.1.0
-    ext2: ext2@0.1.0
+    vfs-core:
+      component: services/vfs@0.1.0
+      domain: vfs
+    oafs:
+      component: oafs@0.1.0
+      domain: vfs
+    fat32:
+      component: fat32@0.1.0
+      domain: vfs
+    ext2:
+      component: ext2@0.1.0
+      domain: vfs
     block:
       component: virtio-blk@0.1.0
       domain: vfs

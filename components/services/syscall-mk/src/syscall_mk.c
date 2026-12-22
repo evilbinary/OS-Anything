@@ -839,7 +839,7 @@ static long sys_map_phys(long pa, long size, long flags, long a3, long a4,
         bytes > OA_USER_PHYS_SIZE) {
         return -22;
     }
-    if (flags != 0 && flags != 1) {
+    if (flags != 0 && flags != 1 && flags != 2) {
         return -22;
     }
     if (cap_rights_any(pid, OA_CAP_OBJ_DEVICE, 0) == 0) {
@@ -849,14 +849,57 @@ static long sys_map_phys(long pa, long size, long flags, long a3, long a4,
     if (!space) {
         return -22;
     }
-    unsigned long va = 0;
+    oa_aspace_map_type_t type = OA_ASPACE_MAP_NORMAL;
     if (flags == 1) {
-        va = aspace_map_phys_device(space, base, bytes);
+        type = OA_ASPACE_MAP_DEVICE;
+    } else if (flags == 2) {
+        type = OA_ASPACE_MAP_NONCACHE;
     } else {
         pmm_reserve_range(base, bytes);
-        va = aspace_map_phys(space, base, bytes);
     }
+    unsigned long va = aspace_map_phys(space, base, bytes, type);
     return va ? (long)va : -12;
+}
+
+static long sys_dma_alloc(long size, long align, long a2, long a3, long a4,
+                          long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = process_current();
+    if (pid <= 0 || size <= 0 || align <= 0) {
+        return -22;
+    }
+    unsigned long bytes = (unsigned long)size;
+    unsigned long alignment = (unsigned long)align;
+    if ((bytes & 4095UL) != 0 || bytes > 16UL * 1024UL * 1024UL) {
+        return -22;
+    }
+    if (alignment < 4096UL) {
+        alignment = 4096UL;
+    }
+    if ((alignment & (alignment - 1UL)) != 0 || alignment > 1024UL * 1024UL) {
+        return -22;
+    }
+    if (cap_rights_any(pid, OA_CAP_OBJ_DEVICE, 0) == 0) {
+        return -1;
+    }
+    oa_aspace_t space = process_aspace(pid);
+    if (!space) {
+        return -22;
+    }
+    unsigned long pages = bytes / 4096UL;
+    void *pa = pmm_alloc_contiguous_aligned(pages, alignment / 4096UL);
+    if (!pa) {
+        return -12;
+    }
+    unsigned long va = aspace_map_phys(space, (unsigned long)pa, bytes,
+                                       OA_ASPACE_MAP_NONCACHE);
+    if (!va) {
+        return -12;
+    }
+    return (long)va;
 }
 
 static long sys_unmap_phys(long va, long size, long a2, long a3, long a4,
@@ -1456,6 +1499,7 @@ int mk_syscall_init(void) {
         syscall_register(MK_SYS_EXIT, sys_exit) != 0 ||
         syscall_register(MK_SYS_GETPID, sys_getpid) != 0 ||
         syscall_register(MK_SYS_GETPPID, sys_getppid) != 0 ||
+        syscall_register(MK_SYS_DMA_ALLOC, sys_dma_alloc) != 0 ||
         syscall_register(MK_SYS_GETTID, sys_gettid) != 0 ||
         syscall_register(MK_SYS_EXIT_GROUP, sys_exit_group) != 0 ||
         syscall_register(MK_SYS_MMAP, sys_mmap) != 0 ||

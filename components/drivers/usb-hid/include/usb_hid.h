@@ -12,6 +12,7 @@
 
 #define OA_INPUT_EVENT_KEY 1U
 #define OA_INPUT_EVENT_MOUSE 2U
+#define OA_INPUT_EVENT_TOUCH 3U
 
 typedef struct oa_input_event {
     unsigned int type;

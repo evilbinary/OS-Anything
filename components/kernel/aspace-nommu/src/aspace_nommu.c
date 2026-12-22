@@ -83,16 +83,10 @@ int aspace_map_device(oa_aspace_t space, unsigned long va, unsigned long pa,
 }
 
 unsigned long aspace_map_phys(oa_aspace_t space, unsigned long pa,
-                              unsigned long size) {
+                              unsigned long size, oa_aspace_map_type_t type) {
     (void)space;
     (void)size;
-    return pa;
-}
-
-unsigned long aspace_map_phys_device(oa_aspace_t space, unsigned long pa,
-                                     unsigned long size) {
-    (void)space;
-    (void)size;
+    (void)type;
     return pa;
 }
 

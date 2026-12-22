@@ -297,6 +297,10 @@ long mk_map_device(unsigned long pa, unsigned long size) {
     return mk_syscall6(MK_SYS_MAP_PHYS, (long)pa, (long)size, 1, 0, 0, 0);
 }
 
+long mk_dma_alloc(unsigned long size, unsigned long align) {
+    return mk_syscall6(MK_SYS_DMA_ALLOC, (long)size, (long)align, 0, 0, 0, 0);
+}
+
 long mk_unmap_phys(unsigned long va, unsigned long size) {
     return mk_syscall6(MK_SYS_UNMAP_PHYS, (long)va, (long)size, 0, 0, 0, 0);
 }

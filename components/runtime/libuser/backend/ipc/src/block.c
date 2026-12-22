@@ -181,7 +181,7 @@ static int block_attach(block_conn_t *conn, int device_id) {
 
 static int block_wait_service(block_conn_t *conn, int device_id) {
     int rc = BLOCK_IPC_NO_DEVICE;
-    for (int i = 0; i < 100; i++) {
+    for (int i = 0; i < 1000; i++) {
         rc = block_attach(conn, device_id);
         if (rc == 0) {
             return 0;

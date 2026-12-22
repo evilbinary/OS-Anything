@@ -163,7 +163,7 @@ int mmu_init(const oa_mem_map_t *map) {
     g_mmu_initialized = 1;
 
 program_regs:;
-    unsigned long mair = 0xFF00UL; /* attr0 device-nGnRnE, attr1 normal WB */
+    unsigned long mair = 0x44FF00UL; /* attr0 device-nGnRnE, attr1 normal WB, attr2 normal non-cacheable */
     unsigned long tcr = 25UL | (1UL << 8) | (1UL << 10) | (3UL << 12) |
                         (25UL << 16) | (1UL << 23) | (2UL << 32);
 

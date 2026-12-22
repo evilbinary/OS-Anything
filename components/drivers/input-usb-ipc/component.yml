@@ -1,0 +1,39 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-22
+
+apiVersion: osa/v0
+kind: Component
+id: input-usb-ipc
+role: driver
+version: 0.1.0
+status: experimental
+description: "input.v1 IPC 客户端：xserver 通过 USB 服务进程（SC8280XP xHCI HID + 触摸屏）轮询并读取键盘/鼠标事件，替代直接硬件访问。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+language: c
+targets: [metal]
+toolchains: [aarch64-none-elf]
+
+provides: [input.v1]
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/input_usb_ipc.c
+    include:
+      - include
+    description: EL0 input.v1 IPC 客户端
+    user:
+      source: src/input_usb_ipc.c
+      include:
+        - include

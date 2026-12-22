@@ -1,8 +1,9 @@
 # sc8280xp-microkernel
 
 Huawei MateBook E Go（`gaokun3` / SC8280XP）的 OS-Anything UEFI 微内核移植。
-启动链参考本机 YiYiYa `boot/uefi` 与 `duck/platform/sc8280xp`、`duck/modules/gpu/sc8280xp.c`，
-保留 OS-Anything 的 microkernel、EL0 服务、`oa_boot_info_t` 与 `display.v1` 组件模型。
+启动链参考本机 YiYiYa `boot/uefi`、`duck/platform/sc8280xp` 与 `duck/modules/`
+（gpu / usb / touch / spi / gpio），保留 OS-Anything 的 microkernel、EL0 服务、
+`oa_boot_info_t`、`display.v1` / `block.v1` / `input.v1` 组件模型。
 
 ## 硬件事实
 
@@ -17,7 +18,11 @@ Huawei MateBook E Go（`gaokun3` / SC8280XP）的 OS-Anything UEFI 微内核移�
 | 定时器 | ARM generic timer，虚拟定时器 CNTV PPI 27 |
 | SMP | PSCI via SMC，MPIDR Aff1 编核（`mpidr_shift=8`），当前内核支持 4 核 |
 | 调试串口 | GENI UART17（QUP2）`0x00884000`，固件已配 115200；驱动仅 TX |
-| 屏幕帧缓冲 | 以 `mk_map_device()` 映射为 Device-nGnRnE，`display-gop` 按 1600×2560/stride 6400 提供 `display.v1`（GOP 的 2560×1600 ppsl 不能直接作为线性 stride） |
+| 屏幕帧缓冲 | 以 `mk_map_device()` 映射为 Device-nGnRnE，`display-gop` 按 1600×2560/stride 6400 提供 `display.v1` |
+| USB 控制器 | DWC3 xHCI：hc2 `0x0A400000`、hc0 `0x0A600000`、hc1 `0x0A800000`（各 128 KiB 窗口）；按 YiYiYa 顺序 `hc2 -> hc0 -> hc1` 初始化 |
+| USB 存储 | USB 读卡器（BOT/SCSI，512 字节扇区）上的 SD 卡，单 FAT32 分区同时存放启动文件与桌面资源 |
+| USB 输入 | 内置 FE1.1s hub 下游 HID 键盘/触摸板（Boot/Report 协议），中断端点轮询 |
+| 触摸屏 | Himax HX83121A，QUPv3 SPI6（SE6 `0x00998000`）+ TLMM GPIO（`0x00F100000`：GPIO174=MODE、GPIO99=RESET、GPIO175=INT）+ GCC QUP0 时钟投票（`0x00100000`） |
 
 ## 构建（metal 真机 profile）
 
@@ -30,34 +35,72 @@ PYTHONPATH=harness python3 -m osa build --system sc8280xp-microkernel -j 8
 ```text
 out/sc8280xp-microkernel/0.1.0/metal/image/
   EFI/BOOT/BOOTAA64.EFI   # PE32+ AArch64 EFI Application
-  kernel.elf              # 链接在 0xF1000000 的 microkernel ELF
+  kernel.elf              # 链接在 0xF1000000 的 microkernel ELF（内嵌全部 EL0 app）
+  apps/                   # ewokos-nsh TSX 桌面应用（桌面资源）
+  etc/                    # desk 配置（etc/desk/*.json 等）
+  usr/system/             # Sarasa 字体与壁纸
+  tmp/
   firmware.elf / firmware.bin
   LOAD.txt / manifest.yml / build.log
 ```
 
 `BOOTAA64.EFI` 由 `boot-sc8280xp` 的 `uefi_loader` 元数据用 Clang Windows AArch64 目标
 编译 COFF，再由 `rust-lld -flavor link /subsystem:efi_application` 链接；构建器会校验
-PE32+ / machine `0xAA64` / subsystem 10。
+PE32+ / machine `0xAA64` / subsystem 10。`build.user_files` 在 metal 构建时直接复制到
+`image/` 根目录，供用户整体拷入 FAT32 SD 卡。
 
-## 放进 USB ESP 与启动
+## 放进 FAT32 SD 卡与启动
 
-1. 准备 FAT32 ESP（USB 启动盘），目录布局：
+MateBook E Go 无 U-Boot/DTB，SD 卡为**单个 FAT32 分区**，通过 USB 读卡器接入
+（与 YiYiYa 相同）。目录布局：
 
 ```text
 /EFI/BOOT/BOOTAA64.EFI
 /kernel.elf
+/apps/...
+/etc/desk/...
+/etc/desk.json
+/etc/display.json
+/usr/system/fonts/SarasaMonoSC-Regular.ttf
+/usr/system/wallpapers/starwars.jpg
 ```
 
-2. UEFI 设置关闭 Secure Boot。
-3. 从 USB 启动 `BOOTAA64.EFI`（或选择 USB 设备）。
-4. Loader 行为：
+1. 将 SD 卡格式化为单个 FAT32 分区。
+2. 把 `out/sc8280xp-microkernel/0.1.0/metal/image/` 下的 `EFI/`、`kernel.elf`、`apps/`、
+   `etc/`、`usr/`（可选 `tmp/`）复制到该分区根目录；不要只复制 `BOOTAA64.EFI` 与
+   `kernel.elf`，否则真机 VFS 挂载根盘后找不到桌面资源。`firmware.elf`/`firmware.bin`/
+   `build.log`/`manifest.yml` 是本地构建产物，无需复制到 SD 卡。
+3. 将 SD 卡插入 USB 读卡器，接到 MateBook E Go；UEFI 设置关闭 Secure Boot。
+4. 从 USB 设备启动 `BOOTAA64.EFI`（或选择 USB 设备）。
+5. Loader 行为：
    - 预留 `0xF1000000` 内核窗口（64 MiB，失败时按 32 MiB…2 MiB 递减重试）；
    - 查询 GOP，`FrameBufferBase=0` 且分辨率 2560×1600 时回退 `0xC6200000`；
    - 从启动卷读取 `/kernel.elf`（ELF64 AArch64，按 `p_vaddr` 加载全部 `PT_LOAD`）；
    - 拷贝最终 UEFI memory map 到 loader BSS 块，`ExitBootServices` 后清 cache、
      关 MMU/cache 跳入 EL1（`x0 = sc8280xp_boot_desc_t*`）；
    - 内核 boot glue 构造 `oa_boot_info_t`，启动 GICv3 / timer PPI 27 / PSCI SMP /
-     UART17 / `display-gop` 等 EL0 服务。
+     UART17；之后 EL0 启动顺序为 `service -> console -> clock -> usb -> vfs -> worker ->
+     shell -> xserver -> desktop(ewokos-nsh)`。
+
+## 启动后的真机架构
+
+- `usb`（`components/user/usb-service`）：单个 EL0 进程通过 `mk_map_device()` 映射并独占
+  hc2/hc0/hc1 三个 DWC3 xHCI 控制器，用 `mk_dma_alloc()` 分配物理连续、Normal
+  Non-Cacheable 的 DMA 池；完成控制器复位、端口枚举、内置 hub、HID 键盘/触摸板与
+  USB 读卡器 BOT/SCSI 探测。同时初始化 Himax 触摸屏（SPI6/GPIO/GCC 映射），把
+  USB HID 与触摸事件统一放进输入事件队列。
+  - 同一进程在 endpoint 8 上提供 `block.v1` IPC 服务（device `usbblk`，512 字节扇区读写）
+    与输入轮询 IPC（`POLL=0x100` / `READ=0x101`）。
+- `vfs`（`system/vfs`）：通过块设备 IPC（endpoint 8）访问 `usbblk`，把 FAT32 根盘挂到
+  `/fat`，随后由 `backend_bind_default_mounts()` 自动把 `/fat/apps`、`/fat/etc/desk`、
+  `/fat/usr/system`（存在 `/bin` 时也包含）bind 到 `/apps`、`/etc/desk`、`/usr/system`。
+  因此 `/etc/fstab` 不需要额外配置，桌面资源与启动文件都在同一张 FAT32 SD 卡上。
+- `xserver` + `ewokos-nsh`：`display-gop` 输出 1600×2560 竖屏帧缓冲；`input-usb-ipc`
+  客户端通过 input IPC 向 `usb` 轮询键盘/触摸板与触摸屏事件，`ewokos-nsh` 在 xserver
+  xclient 共享窗口内运行 `/apps/desktop` 完整桌面（Sarasa 字体、壁纸、desk 配置）。
+- 触摸屏驱动把 Himax 原始电容帧（40×60）解析成绝对坐标，按 `TOUCH_ROTATE_MODE`
+  宏（默认 0：`x=1599-ty, y=tx`）从触摸 IC 的 2560×1600 横屏坐标映射到 xserver 的
+  1600×2560 竖屏坐标，再作为 `OA_INPUT_EVENT_TOUCH` 交给 xserver 做点击/拖动。
 
 ## 预期输出
 
@@ -84,34 +127,55 @@ board    Huawei MateBook E Go (SC8280XP)
 [oa] mk smp user cpu1
 [console] microkernel console online
 [clock] microkernel clock online
-[vfs] microkernel vfs online
 [init] microkernel service manager
 [init] services ready
+[init] starting shell
 [shell] microkernel shell
+[shell] ready
+[usb] init mask=0x7 order=hc2,hc0,hc1
+[usb] hc2 present ports=...
+[usb] hc2 portN attached
+[usb] device addr=... vid=... pid=... class=...
+[usb] hub ports=...
+[usb] keyboard ready if=... ep=...
+[usb] mouse/touchpad ready if=... ep=... rid=...
+[usb] storage '...' '...'
+[usb] storage ... sectors x 512
+[usb] block device ready
+[usb] init done storage=1 kbd=1 mouse=1
+[touch] raw mode ready
+[usb] service online ep=8 sectors=... touch=1
+[vfs] microkernel vfs online
 [xserver] display phys=1600x2560 logical=1600x2560 scale=1000 bpp=32
 [xserver] xserver online
-[xserver] window create id=1 480x270 title=EWOKOS
-[ewokos-desktop-test] backend xclient
-[ewokos-desktop-test] window created 480x270
-[ewokos-desktop-test] pixels ok
-[ewokos-desktop-test] ready
-[ewokos-desktop-test] render 1598x2540 ...
-[xserver] present id=1 checksum=...
+nsh: loading shared font /usr/system/fonts/SarasaMonoSC-Regular.ttf
+nsh: runtime ready (...)
+nsh: launched 'desktop' from /apps/desktop in-process
 ```
+
+> 真机若缺少某个 USB 设备（例如未接键盘/触摸板），`[usb] init done` 中对应计数为 0 属正常；
+> 只要 `storage=1`、`[usb] service online`、VFS 挂载成功且 `nsh: launched 'desktop'` 出现，
+> 桌面即可启动。触摸首次按下会打印最多 8 条 `[touch] down raw=...,... display=...,...`
+> 日志，用于核对坐标旋转方向；若方向不对可调整 `components/user/usb-service/src/touch_himax.c`
+> 的 `TOUCH_ROTATE_MODE`（0/1/2/3）后重编。
 
 ## QEMU EDK2 验证 profile
 
 当前环境没有 MateBook E Go 真机，因此同时提供
 `profiles/sc8280xp-microkernel-qemu` 验证整条 UEFI 引导链（loader、ExitBootServices、
 ELF 加载、GICv3、CNTV PPI27、PSCI via HVC、2 核 SMP、PL011 console、EL0 display/vfs/shell/xserver
-与 ewokos-desktop 桌面 Shell）：
+与 ewokos-nsh 完整桌面）：
 
 ```bash
 PYTHONPATH=harness python3 -m osa build --system sc8280xp-microkernel-qemu -j 8
 PYTHONPATH=harness python3 -m osa verify-image \
   out/sc8280xp-microkernel-qemu/0.1.0/qemu/image
-# -> verify-image: 26/26 expectations
+# -> verify-image: 25/25 expectations
 ```
+
+QEMU profile 使用 virtio-blk + ext2 根盘（`run.mounts` 把桌面资源 bind 到 `/apps`、
+`/etc/desk`、`/usr/system`）并保留 `input-null` 桩，不模拟 SC8280XP xHCI/SPI6；
+真机 USB/FAT32/触摸驱动只在该 metal profile 中编译与运行。
 
 也可以交互运行（串口直连当前终端，退出用 QEMU `Ctrl-A x`）：
 
@@ -121,17 +185,10 @@ PYTHONPATH=harness python3 -m osa run --system sc8280xp-microkernel-qemu -i
 sh out/sc8280xp-microkernel-qemu/0.1.0/qemu/image/run-qemu.sh
 ```
 
-注意：`sc8280xp-microkernel` 是 `target: metal` 的真机 USB ESP profile，`osa run --system
+注意：`sc8280xp-microkernel` 是 `target: metal` 的真机 FAT32 SD profile，`osa run --system
 sc8280xp-microkernel -i -c gui` 会被 harness 拒绝（`interactive QEMU is not available for
-metal system`），真机请按上面的 USB ESP 步骤启动；QEMU 验证请使用带 `-qemu` 后缀的 profile
+metal system`），真机请按上面的 SD 卡步骤启动；QEMU 验证请使用带 `-qemu` 后缀的 profile
 （它没有可用的 GUI 显示设备，只提供串口终端验证，不要传 `-c gui`）。
-
-QEMU 命令由构建器生成：`-M virt,gic-version=3 -cpu cortex-a53 -m 3G
--bios <edk2-aarch64-code.fd> -drive file=fat:rw:<image_dir>,format=raw,if=virtio
--smp 2 -serial mon:stdio -display none -no-reboot`。boot glue 依据 loader 传入的
-`board_kind` 选择 QEMU 常量（PL011/GICv3 `0x08000000`/`0x080a0000`/PSCI HVC）或
-SC8280XP 常量（UART17 `0x00884000`/GICv3 `0x17a00000`/`0x17a60000`/PSCI SMC）；
-QEMU 端没有 GOP（无显示设备），loader 结合 GOP 缺失与 ARM MIDR 判定为 QEMU 测试板。
 
 ## 当前范围与已知限制
 
@@ -142,27 +199,45 @@ QEMU 端没有 GOP（无显示设备），loader 结合 GOP 缺失与 ARM MIDR �
 - `gic-v3`：可配置 GICD/GICR 基址，支持 SC8280XP Aff1 与 QEMU Aff0 的 redistributor 选择/SGI；
 - `gic-v3` + `timer-arm-generic`：CNTV PPI 27 定时抢占；
 - `smp-arm64`：PSCI CPU_ON / SGI IPI / 4 核上限（QEMU 2 核验证，metal 配置 4 核）；
+- 内核 DMA/映射：`mk_dma_alloc(size, align)`（`MK_SYS_DMA_ALLOC`）分配物理连续 + 对齐的
+  DMA 内存并映射为 Normal Non-Cacheable（MAIR attr2）；`aspace_map_phys(..., oa_aspace_map_type_t)`
+  统一 NORMAL / NONCACHE / DEVICE 三种映射属性；
 - `display-gop`：GOP 回退线性帧缓冲 1600×2560 stride 6400 ARGB8888（竖屏）`display.v1` EL0 驱动（Device 映射）；
-- `services/xserver` + `system/xserver`（endpoint 12）与 `ewokos-desktop-test`：xclient 共享窗口内渲染
-  Desk Protocol + libdui 桌面 Shell（MenuBar/窗口/Dock），通过 `display-gop` 合成到真机帧缓冲；无字体时
-  自动回退 8x16 点阵字；`input-null` 提供 `input.v1` 空输入桩；
-- `system/console`、`system/vfs`、`system/shell` 等 EL0 服务；
+- `services/xserver` + `system/xserver`（endpoint 12）+ `ewokos-nsh`：完整 Rust NSH 运行时与
+  `/apps/desktop` TSX 桌面（共享字体、壁纸、desk 配置），xclient 共享窗口合成；支持键盘、
+  相对鼠标/触摸板与绝对触摸事件（`OA_INPUT_EVENT_TOUCH`）；
+- 真机 `usb-xhci-sc8280xp` + `usb-service` + `input-usb-ipc`：DWC3 xHCI（hc2/hc0/hc1）、
+  内置 hub、HID Boot/Report 键盘与触摸板、BOT/SCSI USB 读卡器、block.v1 IPC + 输入轮询 IPC；
+- 真机 `touch_himax`（usb-service 内）：Himax HX83121A SPI6 原始电容帧解析、40×60 基线/
+  CMF/去孤点/质心坐标、触摸事件并入输入队列；TLMM/SE6/GCC 通过 `mk_map_device()` 映射；
+- `services/vfs` + `fat32`：通过块设备 IPC 挂载单 FAT32 根盘到 `/fat`，自动 bind `/apps`、
+  `/etc/desk`、`/usr/system`、`/bin`；
 - loader 传入 GOP/RSDP/UEFI memory map，boot glue 构造 `oa_boot_info_t` 与 4 GiB 以下 MMU/PMM 视图。
 
 真机 bring-up 需注意（尚未在 MateBook E Go 实机验证）：
 
+- **USB 枚举**：`sc_usb.c` 的 hub 子设备枚举沿用 YiYiYa 的软件 SET_ADDRESS / 单 slot 逻辑
+  （`g_active` 拦截 SET_ADDRESS，子设备共用父控制器 slot 的 endpoint 配置）。若真机内置
+  FE1.1s hub 下游键盘/触摸板无法正确路由，需要改为每设备独立 xHCI slot + route string / 多 slot
+  context；当前无热插拔扫描（仅启动时枚举，后续可加端口状态变化重扫）。
+- **触摸坐标**：默认 `TOUCH_ROTATE_MODE=0`（`x=1599-ty, y=tx`）把触摸 IC 的 2560×1600 横屏
+  坐标映射到 1600×2560 竖屏帧缓冲；真机需根据实际按压位置选择 0/1/2/3 之一。触摸屏依赖
+  SPI6 FIFO 轮询与 UEFI 留下的 GENI 默认时钟源，若 UEFI 在该平台关闭 SE6 时钟或改写配置，
+  日志会停在 `[touch] ... failed`，需要补充 GCC RCG/时钟配置。
 - **显示布局**：UEFI GOP 文字模式报 `2560x1600 ppsl=2560`，但 `FrameBufferBase=0`，
   mainline `chosen/framebuffer0` 的实际线性缓冲是竖屏 `1600x2560`、`stride=6400`、`a8r8g8b8`。
-  若错误使用 GOP 的 2560×1600/stride 10240 画矩形，会在真实面板上表现为错位的绿色条纹方块。
   本版 `display-gop` 已按 1600×2560/6400 输出；后续若需要横屏桌面，应在 xserver/显示服务做
-  旋转合成或接入 MDSS/DSI。loader 的 UEFI ConOut 日志与 UART17 TX 仍可用于早期诊断。
-- UART17 当前只实现 TX，无 RX；当前 `input-null` 仅让 xserver 启动，不提供鼠标/键盘事件；
-  shell 交互与桌面输入需要后续接入 USB DWC3/xHCI + HID 键盘/触摸板。
+  旋转合成或接入 MDSS/DSI。
+- **SD 卡文件系统**：FAT32 驱动通过 `usbblk` 只读/可写基本簇链；根盘必须为单个 FAT32 分区，
+  且启动文件（`EFI/`、`kernel.elf`）与桌面资源（`apps/`、`etc/`、`usr/`）都在同一分区。
+  VFS 自动 bind `/apps`、`/etc/desk`、`/usr/system`；如需其他路径可在 `/fat` 下自行创建或
+  扩展 `backend_bind_default_mounts()`。
+- **UART17 只有 TX 无 RX**：shell 交互与桌面输入来自 USB HID 键盘/触摸板与 Himax 触摸屏，
+  不再使用 `input-null`；真机早期诊断依赖 UART17 日志。
 - 当前内核 `OA_MK_CPUS=4`，仅启用 4 个核；SC8280XP 的另外 4 核待扩展。
-- 未接入 NVMe/PCIe、WiFi WCN6855、USB、触摸屏（I2C/SPI HID）、EC、RTC、音频、Adreno GPU 与
-  原生 DPU/DSI；根文件系统使用内置用户镜像 + `ram-blk`/ramfs。
+- 未接入 NVMe/PCIe、WiFi WCN6855、EC、RTC、音频、Adreno GPU 与原生 DPU/DSI。
 - PMM 当前只接收 UEFI memory map 中 `0x40000000..0x100000000` 的可用 RAM；16 GiB 高地址区
   尚未纳入。`aspace-arm64` 为 0xF1000000 内核补了 `0xC0000000..0x100000000` 1 GiB Normal 映射。
 - Loader 依赖 EDK2 `AllocateAddress` 在 `0xF1000000` 预留窗口（YiYiYa 真机已验证该地址可用）；
-  若失败会尝试 32 MiB…2 MiB 窗口，ELF 必须放得下。
+  若失败会尝试 32 MiB…2 MiB 窗口，ELF 必须放得下（当前 kernel.elf 约 35 MiB，上限 64 MiB）。
 - Secure Boot 必须关闭；loader 未做签名。

@@ -75,6 +75,7 @@ long mk_set_affinity(int pid, int cpu);
 long mk_phys(const void *va);
 long mk_map_phys(unsigned long pa, unsigned long size);
 long mk_map_device(unsigned long pa, unsigned long size);
+long mk_dma_alloc(unsigned long size, unsigned long align);
 long mk_unmap_phys(unsigned long va, unsigned long size);
 long mk_cache_flush(unsigned long va, unsigned long size);
 long mk_reboot(void);

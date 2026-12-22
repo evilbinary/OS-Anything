@@ -1729,19 +1729,37 @@ static void handle_input(const oa_input_event_t *ev) {
         window_push_event(w, &kev);
         return;
     }
-    if (ev->type != OA_INPUT_EVENT_MOUSE) {
+    if (ev->type != OA_INPUT_EVENT_MOUSE && ev->type != OA_INPUT_EVENT_TOUCH) {
         return;
     }
     unsigned int old_buttons = g_mouse_buttons;
-    g_mouse_x += scale_mouse_delta((int)ev->x, &g_mouse_rem_x);
-    g_mouse_y += scale_mouse_delta((int)ev->y, &g_mouse_rem_y);
-    if (g_display_ready) {
-        if (g_mouse_x < 0) g_mouse_x = 0;
-        if (g_mouse_y < 0) g_mouse_y = 0;
-        if (g_mouse_x >= (int)g_display_w) g_mouse_x = (int)g_display_w - 1;
-        if (g_mouse_y >= (int)g_display_h) g_mouse_y = (int)g_display_h - 1;
+    int moved = 0;
+    if (ev->type == OA_INPUT_EVENT_TOUCH) {
+        /* Touch driver already reports absolute display coordinates. */
+        int nx = (int)ev->x;
+        int ny = (int)ev->y;
+        if (g_display_ready) {
+            if (nx < 0) nx = 0;
+            if (ny < 0) ny = 0;
+            if (nx >= (int)g_display_w) nx = (int)g_display_w - 1;
+            if (ny >= (int)g_display_h) ny = (int)g_display_h - 1;
+        }
+        moved = nx != g_mouse_x || ny != g_mouse_y;
+        g_mouse_x = nx;
+        g_mouse_y = ny;
+        g_mouse_buttons = ev->value ? 1U : 0U;
+    } else {
+        g_mouse_x += scale_mouse_delta((int)ev->x, &g_mouse_rem_x);
+        g_mouse_y += scale_mouse_delta((int)ev->y, &g_mouse_rem_y);
+        if (g_display_ready) {
+            if (g_mouse_x < 0) g_mouse_x = 0;
+            if (g_mouse_y < 0) g_mouse_y = 0;
+            if (g_mouse_x >= (int)g_display_w) g_mouse_x = (int)g_display_w - 1;
+            if (g_mouse_y >= (int)g_display_h) g_mouse_y = (int)g_display_h - 1;
+        }
+        g_mouse_buttons = (unsigned int)ev->value & 7U;
+        moved = ev->x != 0 || ev->y != 0;
     }
-    g_mouse_buttons = (unsigned int)ev->value & 7U;
     if (ev->wheel != 0) {
         xserver_window_t *w = window_at(g_mouse_x, g_mouse_y);
         if (w) {
@@ -1890,7 +1908,7 @@ static void handle_input(const oa_input_event_t *ev) {
                 cx, cy, changed, 0);
         }
     }
-    if (ev->x != 0 || ev->y != 0) {
+    if (moved) {
         g_cursor_dirty = 1;
         if (!g_drag_id && !g_resize_id) {
             xserver_window_t *mw = 0;

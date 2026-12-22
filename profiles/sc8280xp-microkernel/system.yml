@@ -9,7 +9,7 @@ metadata:
   name: sc8280xp-microkernel
   version: 0.1.0
   channel: edge
-  description: "Huawei MateBook E Go（gaokun3 / SC8280XP）UEFI 微内核：BOOTAA64.EFI 加载 /kernel.elf，GICv3 + generic timer PPI27 + PSCI/SMP + GENI UART17 TX + EL0 console/display/vfs/shell/xserver + ewokos-desktop 桌面 Shell；输入为 input-null 桩，NVMe/WiFi/USB HID/GPU 后续接入。"
+  description: "Huawei MateBook E Go（gaokun3 / SC8280XP）UEFI 微内核：BOOTAA64.EFI 加载 /kernel.elf，GICv3 + generic timer PPI27 + PSCI/SMP + GENI UART17 TX + EL0 console/vfs/shell/xserver + ewokos-nsh 完整桌面；真机 DWC3 xHCI 读取 USB 读卡器单 FAT32 分区根文件系统，USB HID 键盘/触摸板与 Himax HX83121A 触摸屏（SPI6/GPIO）经 input IPC 输入。"
   author: "evilbinary <rootntsd@gmail.com>"
   license: Apache-2.0
   homepage: https://github.com/evilbinary/OS-Anything
@@ -47,12 +47,14 @@ verify:
     - "[init] starting shell"
     - "[shell] microkernel shell"
     - "[shell] ready"
+    - "[usb] init done storage=1 kbd=1 mouse=1"
+    - "[usb] service online ep=8"
+    - "[touch] raw mode ready"
     - "[xserver] display phys=1600x2560 logical=1600x2560 scale=1000 bpp=32"
     - "[xserver] xserver online"
-    - "[ewokos-desktop-test] backend xclient"
-    - "[ewokos-desktop-test] window created 480x270"
-    - "[ewokos-desktop-test] pixels ok"
-    - "[ewokos-desktop-test] ready"
+    - "nsh: loading shared font /usr/system/fonts/SarasaMonoSC-Regular.ttf"
+    - "nsh: runtime ready ("
+    - "nsh: launched 'desktop' from /apps/desktop in-process"
 
 assembly:
   defaults:
@@ -90,11 +92,25 @@ assembly:
     smp: smp-arm64@0.1.0
     paging: paging@0.1.0
     timerh: timer-arm-generic@0.1.0
-    vfs-core: services/vfs@0.1.0
-    oafs: oafs@0.1.0
-    fat32: fat32@0.1.0
-    ext2: ext2@0.1.0
-    block: ram-blk@0.1.0
+    vfs-core:
+      component: services/vfs@0.1.0
+      domain: vfs
+    oafs:
+      component: oafs@0.1.0
+      domain: vfs
+    fat32:
+      component: fat32@0.1.0
+      domain: vfs
+    ext2:
+      component: ext2@0.1.0
+      domain: vfs
+    usbblk:
+      component: usb-xhci-sc8280xp@0.1.0
+      domain: usb
+      interfaces: [block.v1]
+    blocksvc:
+      component: services/block@0.1.0
+      domain: usb
     display0:
       component: display-gop@0.1.0
       domain: xserver
@@ -104,7 +120,7 @@ assembly:
         scale: 1
         bpp: 32
     input0:
-      component: input-null@0.1.0
+      component: input-usb-ipc@0.1.0
       domain: xserver
     xservercore:
       component: services/xserver@0.1.0
@@ -132,9 +148,14 @@ assembly:
     init:
       component: init
       grants: [1, 2, 3, 5]
+    usb:
+      component: usb-service
+      grants: [1, 2, 5]
+      startup: true
     vfs:
       component: system/vfs
       endpoint: 4
+      root: { path: /fat, device: usbblk, fs: fat32 }
       grants: [1, 2, 5]
       startup: true
     worker:
@@ -148,11 +169,11 @@ assembly:
     xserver:
       component: system/xserver
       endpoint: 12
-      grants: [1, 5]
+      grants: [1, 2, 5, 8]
       startup: true
     desktop:
-      component: ewokos-desktop-test
-      grants: [1, 4, 5, 12]
+      component: ewokos-nsh
+      grants: [1, 2, 4, 5, 12]
       startup: true
 
 policy:
@@ -170,3 +191,12 @@ build:
     - musl
     - xclient
     - ewokos-desktop
+  user_files:
+    - { path: etc/desk, source_dir: components/thirdparty/ewokos-desktop/resources/etc/desk }
+    - { path: etc/desk/display.json, source: components/thirdparty/ewokos-desktop/resources/etc/display.json }
+    - { path: etc/desk.json, source: components/thirdparty/ewokos-desktop/resources/etc/desk.json }
+    - { path: etc/display.json, source: components/thirdparty/ewokos-desktop/resources/etc/display.json }
+    - { path: apps, source_dir: .cache/third_party/ewokos-nsh/resources/apps }
+    - { path: usr/system/fonts/SarasaMonoSC-Regular.ttf, source: .cache/third_party/ewokos-nsh/resources/fonts/SarasaMonoSC-Regular.ttf }
+    - { path: usr/system/wallpapers/starwars.jpg, source: components/thirdparty/ewokos-desktop/resources/usr/system/wallpapers/starwars.jpg }
+    - { path: tmp/.keep, text: "" }

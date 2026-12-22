@@ -280,8 +280,16 @@ unsigned long long mk_phys(void *ptr) {
 }
 
 void *pmm_alloc_contiguous(unsigned long pages) {
+    return pmm_alloc_contiguous_aligned(pages, 1);
+}
+
+void *pmm_alloc_contiguous_aligned(unsigned long pages,
+                                   unsigned long align_pages) {
     if (pages == 0) {
         return 0;
+    }
+    if (align_pages == 0 || (align_pages & (align_pages - 1)) != 0) {
+        align_pages = 1;
     }
     unsigned long run = 0;
     unsigned long start = 0;
@@ -291,7 +299,7 @@ void *pmm_alloc_contiguous(unsigned long pages) {
                 start = index;
             }
             run++;
-            if (run == pages) {
+            if (run == pages && (start % align_pages) == 0) {
                 for (unsigned long i = 0; i < pages; i++) {
                     set_used(start + i);
                     g_refs[start + i] = 1;

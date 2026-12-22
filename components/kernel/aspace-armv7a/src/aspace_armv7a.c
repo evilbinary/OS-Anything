@@ -771,13 +771,10 @@ static unsigned long aspace_map_phys_flags(oa_aspace_t space,
 }
 
 unsigned long aspace_map_phys(oa_aspace_t space, unsigned long pa,
-                              unsigned long size) {
-    return aspace_map_phys_flags(space, pa, size, OA_PAGE_USER_RW);
-}
-
-unsigned long aspace_map_phys_device(oa_aspace_t space, unsigned long pa,
-                                     unsigned long size) {
-    return aspace_map_phys_flags(space, pa, size, OA_PAGE_DEVICE_USER);
+                              unsigned long size, oa_aspace_map_type_t type) {
+    unsigned long attr =
+        type == OA_ASPACE_MAP_DEVICE ? OA_PAGE_DEVICE_USER : OA_PAGE_USER_RW;
+    return aspace_map_phys_flags(space, pa, size, attr);
 }
 
 int aspace_unmap_phys(oa_aspace_t space, unsigned long va, unsigned long size) {

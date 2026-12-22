@@ -7,6 +7,8 @@
 #ifndef OA_ASPACE_H
 #define OA_ASPACE_H
 
+#include "aspace_map_type.h"
+
 typedef void *oa_aspace_t;
 typedef unsigned long (*oa_aspace_fill_t)(oa_aspace_t space, unsigned long va);
 typedef void (*oa_aspace_tlb_hook_t)(unsigned int asid, unsigned int cpu_mask);
@@ -36,9 +38,7 @@ int aspace_map_shared(oa_aspace_t space, unsigned long va, unsigned long pa,
 int aspace_map_device(oa_aspace_t space, unsigned long va, unsigned long pa,
                       unsigned long size);
 unsigned long aspace_map_phys(oa_aspace_t space, unsigned long pa,
-                              unsigned long size);
-unsigned long aspace_map_phys_device(oa_aspace_t space, unsigned long pa,
-                                     unsigned long size);
+                              unsigned long size, oa_aspace_map_type_t type);
 int aspace_unmap_phys(oa_aspace_t space, unsigned long va, unsigned long size);
 int aspace_unmap(oa_aspace_t space, unsigned long va, unsigned long size);
 int aspace_unmap_page(oa_aspace_t space, unsigned long va);

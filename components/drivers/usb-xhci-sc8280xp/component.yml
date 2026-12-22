@@ -1,0 +1,52 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-22
+
+apiVersion: osa/v0
+kind: Component
+id: usb-xhci-sc8280xp
+role: driver
+version: 0.1.0
+status: experimental
+description: "SC8280XP / MateBook E Go DWC3 xHCI 主机控制器、USB Hub、HID 与 USB Mass Storage (BOT/SCSI) EL0 驱动；移植 YiYiYa duck/modules/usb/sc8280xp.c，提供 block.v1 与 HID 输入事件队列。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+language: c
+targets: [metal]
+toolchains: [aarch64-none-elf]
+
+provides: [block.v1]
+requires: []
+
+architectures: [arm64]
+
+protocol: block
+matches:
+  - "mmio:0x0a400000"
+resources:
+  mmio: true
+  mmio_size: 0x20000
+  irq: 0
+  dma: true
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/usb_driver.c
+    sources:
+      - src/sc_usb.c
+    include:
+      - include
+    description: SC8280XP xHCI + USB 设备枚举 + BOT/SCSI + Boot/Report HID
+    user:
+      source: src/usb_driver.c
+      sources:
+        - src/sc_usb.c
+      include:
+        - include

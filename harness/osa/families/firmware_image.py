@@ -2661,6 +2661,18 @@ def build(
             (build_cfg.get("user_files") or []) + ext2_files,
             root=root,
         )
+        if load_kind == "uefi" and system.get("target") == "metal":
+            expanded = _expand_user_files(
+                Path(root or Path.cwd()), user_images,
+                (build_cfg.get("user_files") or []) + ext2_files,
+            )
+            for rel_path, data in expanded:
+                rel_path = rel_path.lstrip("/")
+                if not rel_path or rel_path.startswith("EFI/") or rel_path == "kernel.elf":
+                    continue
+                dest = image_dir / rel_path
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(data)
     except Exception as exc:
         return _error(f"user file install failed: {exc}")
     if load_kind == "uefi":
@@ -2727,13 +2739,21 @@ def build(
     report(100, "完成")
     load_cfg = system.get("load") or {}
     if load_cfg.get("kind") == "uefi":
+        has_user_files = bool((system.get("build") or {}).get("user_files"))
         manifest["load"] = {
             "interface": "uefi",
             "binary": "EFI/BOOT/BOOTAA64.EFI",
             "loader": "EFI/BOOT/BOOTAA64.EFI",
             "kernel": kernel_name,
             "address": str(load_cfg.get("address") or "0xF1000000"),
-            "note": "copy EFI/BOOT/BOOTAA64.EFI and kernel.elf to the FAT32 ESP, disable Secure Boot and boot BOOTAA64.EFI",
+            "note": (
+                "copy EFI/, kernel.elf, apps/, etc/ and usr/ from the image "
+                "directory to the root of a single FAT32 partition, disable "
+                "Secure Boot and boot EFI/BOOT/BOOTAA64.EFI"
+                if has_user_files
+                else "copy EFI/BOOT/BOOTAA64.EFI and kernel.elf to the FAT32 ESP, "
+                "disable Secure Boot and boot BOOTAA64.EFI"
+            ),
         }
     if system.get("target") == "metal":
         expect = (system.get("verify") or {}).get("expect") or []
@@ -2868,24 +2888,48 @@ def build(
         elif load_cfg.get("kind") == "uefi":
             kernel_file = str(load_cfg.get("file") or "kernel.elf")
             address = str(load_cfg.get("address") or "0xF1000000")
+            has_user_files = bool(
+                (system.get("build") or {}).get("user_files")
+            )
             load_lines = [
                 f"OS-Anything SC8280XP UEFI image: {system['metadata']['name']}@{system['metadata']['version']}",
                 "",
-                "FAT32 ESP layout:",
+                "FAT32 SD card layout (single FAT32 partition):",
                 "  /EFI/BOOT/BOOTAA64.EFI  (UEFI loader)",
                 f"  /{kernel_file}  (microkernel ELF, loaded at {address})",
+            ]
+            if has_user_files:
+                load_lines.extend([
+                    "  /apps/      (ewokos-nsh desktop TSX apps)",
+                    "  /etc/      (desk config)",
+                    "  /usr/      (fonts, wallpapers)",
+                ])
+            load_lines.extend([
                 "",
                 "1. Disable Secure Boot in firmware setup.",
-                "2. Copy EFI/BOOT/BOOTAA64.EFI and the kernel ELF to a FAT32 USB ESP.",
-                "3. Boot BOOTAA64.EFI from the firmware boot menu / USB device.",
+                (
+                    "2. Copy EFI/, kernel.elf, apps/, etc/ and usr/ from this image directory"
+                    if has_user_files
+                    else "2. Copy EFI/BOOT/BOOTAA64.EFI and the kernel ELF to the root of"
+                ),
+                (
+                    "   to the root of one FAT32 SD/USB partition."
+                    if has_user_files
+                    else "   a FAT32 USB ESP."
+                ),
+                "3. Insert the USB card reader / SD card and boot BOOTAA64.EFI from",
+                "   the firmware boot menu.",
                 "4. The loader reserves the kernel window, reads /kernel.elf, exits boot",
                 "   services and jumps to EL1 with MMU/caches off.",
+                "5. The microkernel starts usb-service (SC8280XP xHCI + Himax touch),",
+                "   mounts the same FAT32 partition as /fat and binds /apps, /etc/desk",
+                "   and /usr/system before launching ewokos-nsh.",
                 "",
                 "Console: UART17 GENI TX @ 0x00884000 115200 8N1 (firmware-initialized, TX-only)",
                 "Display: fallback linear FB 0xC6200000, 1600x2560 stride 6400 ARGB8888 (portrait; GOP reports 2560x1600)",
                 "",
                 "Expected serial output:",
-            ]
+            ])
         elif load_cfg.get("kind") == "rpi-firmware":
             load_file = str(load_cfg.get("file") or "kernel8.img")
             load_path = image_dir / load_file
