@@ -20,9 +20,29 @@ void __oa_musl_clear_child_tid(void);
 void musl_exec_prepare(void);
 void musl_exec_abort(void);
 void musl_exec_restore(void);
+long musl_resolve_at(int dirfd, const char *path, char *out,
+                     unsigned long cap);
+long musl_fd_path_for_exec(int fd, char *out, unsigned long cap);
 
 #ifndef MREMAP_MAYMOVE
 #define MREMAP_MAYMOVE 1
+#endif
+
+#ifndef AT_EMPTY_PATH
+#define AT_EMPTY_PATH 0x1000
+#endif
+
+#ifndef SPLICE_F_MOVE
+#define SPLICE_F_MOVE 1
+#endif
+#ifndef SPLICE_F_NONBLOCK
+#define SPLICE_F_NONBLOCK 2
+#endif
+#ifndef SPLICE_F_MORE
+#define SPLICE_F_MORE 4
+#endif
+#ifndef SPLICE_F_GIFT
+#define SPLICE_F_GIFT 8
 #endif
 
 #endif

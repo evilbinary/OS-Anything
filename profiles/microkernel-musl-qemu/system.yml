@@ -43,6 +43,7 @@ verify:
     - "[musl-posix-test] anonfd ok"
     - "[musl-posix-test] ipc ok"
     - "[musl-posix-test] pipe ok"
+    - "[musl-posix-test] splice ok"
     - "[musl-posix-test] wchar ok"
     - "[musl-posix-test] shared-mmap ok"
     - "[musl-posix-test] links ok"

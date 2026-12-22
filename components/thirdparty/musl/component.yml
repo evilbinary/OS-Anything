@@ -218,6 +218,9 @@ implementations:
       - $third_party/src/linux/epoll.c
       - $third_party/src/linux/eventfd.c
       - $third_party/src/linux/timerfd.c
+      - $third_party/src/linux/splice.c
+      - $third_party/src/linux/tee.c
+      - $third_party/src/linux/vmsplice.c
       - $third_party/src/ipc/semget.c
       - $third_party/src/ipc/semctl.c
       - $third_party/src/ipc/semop.c
@@ -307,6 +310,7 @@ implementations:
       - $third_party/src/process/wait.c
       - $third_party/src/process/waitpid.c
       - $third_party/src/process/execve.c
+      - $third_party/src/process/fexecve.c
       - $third_party/src/malloc/libc_calloc.c
       - $third_party/src/unistd/_exit.c
       - $third_party/src/misc/uname.c

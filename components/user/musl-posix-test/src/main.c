@@ -32,6 +32,7 @@
 #include <sys/wait.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
+#include <sys/uio.h>
 #include <stdint.h>
 #include <sys/utsname.h>
 #include <time.h>
@@ -1033,6 +1034,139 @@ static int test_fork_wait(void) {
     return ok;
 }
 
+static int test_splice_io(void) {
+    int ok = 1;
+    int in[2] = {-1, -1};
+    int out[2] = {-1, -1};
+    if (pipe(in) != 0 || pipe(out) != 0) {
+        return 0;
+    }
+    if (write(in[1], "splice", 6) != 6) {
+        ok = 0;
+    }
+    ssize_t n = splice(in[0], NULL, out[1], NULL, 6, 0);
+    if (n != 6) {
+        ok = 0;
+    }
+    char buf[32];
+    memset(buf, 0, sizeof(buf));
+    if (read(out[0], buf, 6) != 6 || memcmp(buf, "splice", 6) != 0) {
+        ok = 0;
+    }
+    if (write(in[1], "teedata", 7) != 7) {
+        ok = 0;
+    }
+    n = tee(in[0], out[1], 7, 0);
+    if (n != 7) {
+        ok = 0;
+    }
+    memset(buf, 0, sizeof(buf));
+    if (read(in[0], buf, 7) != 7 || memcmp(buf, "teedata", 7) != 0) {
+        ok = 0;
+    }
+    memset(buf, 0, sizeof(buf));
+    if (read(out[0], buf, 7) != 7 || memcmp(buf, "teedata", 7) != 0) {
+        ok = 0;
+    }
+    errno = 0;
+    if (tee(in[0], out[1], 1, SPLICE_F_NONBLOCK) != -1 ||
+        errno != EAGAIN) {
+        ok = 0;
+    }
+    char first[] = "hello";
+    char second[] = " world";
+    struct iovec iov[2];
+    iov[0].iov_base = first;
+    iov[0].iov_len = 5;
+    iov[1].iov_base = second;
+    iov[1].iov_len = 6;
+    n = vmsplice(in[1], iov, 2, 0);
+    if (n != 11) {
+        ok = 0;
+    }
+    memset(buf, 0, sizeof(buf));
+    if (read(in[0], buf, 11) != 11 ||
+        memcmp(buf, "hello world", 11) != 0) {
+        ok = 0;
+    }
+    int fd = open("/splice.txt", O_CREAT | O_TRUNC | O_RDWR, 0644);
+    if (fd < 0) {
+        ok = 0;
+    } else {
+        if (write(fd, "abcdef", 6) != 6) {
+            ok = 0;
+        }
+        off_t off = 0;
+        n = splice(fd, &off, out[1], NULL, 3, 0);
+        if (n != 3 || off != 3) {
+            ok = 0;
+        }
+        memset(buf, 0, sizeof(buf));
+        if (read(out[0], buf, 3) != 3 || memcmp(buf, "abc", 3) != 0) {
+            ok = 0;
+        }
+        n = splice(fd, &off, out[1], NULL, 3, 0);
+        if (n != 3 || off != 6) {
+            ok = 0;
+        }
+        memset(buf, 0, sizeof(buf));
+        if (read(out[0], buf, 3) != 3 || memcmp(buf, "def", 3) != 0) {
+            ok = 0;
+        }
+        close(fd);
+        unlink("/splice.txt");
+    }
+    close(in[0]);
+    close(in[1]);
+    close(out[0]);
+    close(out[1]);
+    return ok;
+}
+
+static int test_fexecve_execveat(void) {
+    int efd = open("/tmp/init.elf", O_RDONLY | O_CLOEXEC);
+    if (efd < 0) {
+        return 0;
+    }
+    fflush(NULL);
+    pid_t pid = fork();
+    if (pid < 0) {
+        close(efd);
+        return 0;
+    }
+    if (pid == 0) {
+        char *argv[] = {"/tmp/init.elf", "--exec-child", NULL};
+        char *envp[] = {"OA_EXEC_TEST=42", NULL};
+        fexecve(efd, argv, envp);
+        _exit(99);
+    }
+    close(efd);
+    int status = 0;
+    pid_t waited = waitpid(pid, &status, 0);
+    if (!(waited == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0)) {
+        return 0;
+    }
+    int dfd = open("/tmp", O_RDONLY);
+    if (dfd < 0) {
+        return 0;
+    }
+    pid = fork();
+    if (pid < 0) {
+        close(dfd);
+        return 0;
+    }
+    if (pid == 0) {
+        char *argv[] = {"/tmp/init.elf", "--exec-child", NULL};
+        char *envp[] = {"OA_EXEC_TEST=42", NULL};
+        syscall(SYS_execveat, dfd, "init.elf", argv, envp, 0);
+        _exit(99);
+    }
+    close(dfd);
+    status = 0;
+    waited = waitpid(pid, &status, 0);
+    return waited == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
 static int test_exec_fd_inherit(void) {
     unlink("/exec-keep.txt");
     unlink("/exec-close.txt");
@@ -1108,6 +1242,9 @@ static int test_execve(void) {
     }
     if (!(waited == pid && WIFEXITED(status) &&
           WEXITSTATUS(status) == 0)) {
+        return 0;
+    }
+    if (!test_fexecve_execveat()) {
         return 0;
     }
     return test_exec_fd_inherit();
@@ -1492,7 +1629,8 @@ int main(int argc, char **argv, char **envp) {
         int clo = atoi(argv[3]);
         char buf[16];
         memset(buf, 0, sizeof(buf));
-        int ok = read(keep, buf, 6) == 6 && memcmp(buf, "keepfd", 6) == 0;
+        int ok = read(keep, buf, 6) == 6 &&
+                 memcmp(buf, "keepfd", 6) == 0;
         if (lseek(keep, 0, SEEK_CUR) != 6) {
             ok = 0;
         }
@@ -1578,6 +1716,9 @@ int main(int argc, char **argv, char **envp) {
 
     int pipe_ok = test_pipe();
     printf("[musl-posix-test] pipe %s\n", pipe_ok ? "ok" : "fail");
+
+    int splice_ok = test_splice_io();
+    printf("[musl-posix-test] splice %s\n", splice_ok ? "ok" : "fail");
 
     int wchar_ok = test_wchar_locale();
     printf("[musl-posix-test] wchar %s\n", wchar_ok ? "ok" : "fail");

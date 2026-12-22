@@ -37,6 +37,16 @@ long long musl_clock_ms_for(int clk) {
     return oa_clock_ms_for(clk);
 }
 
+static long musl_exec_call(const char *path, char *const argv[],
+                           char *const envp[]) {
+    musl_exec_prepare();
+    long rc = oa_execve(path, argv, envp);
+    if (rc < 0) {
+        musl_exec_abort();
+    }
+    return rc;
+}
+
 static struct rlimit g_musl_rlimits[RLIM_NLIMITS];
 static int g_musl_rlimits_ready;
 
@@ -589,14 +599,42 @@ long musl_sys_proc(long nr, long a0, long a1, long a2, long a3,
                           (options & 1) != 0);
     }
     case SYS_execve: {
-        musl_exec_prepare();
-        long rc = oa_execve((const char *)(unsigned long)a0,
-                            (char *const *)(unsigned long)a1,
-                            (char *const *)(unsigned long)a2);
-        if (rc < 0) {
-            musl_exec_abort();
+        return musl_exec_call((const char *)(unsigned long)a0,
+                              (char *const *)(unsigned long)a1,
+                              (char *const *)(unsigned long)a2);
+    }
+    case SYS_execveat: {
+        int dirfd = (int)a0;
+        const char *path = (const char *)(unsigned long)a1;
+        char *const *argv = (char *const *)(unsigned long)a2;
+        char *const *envp = (char *const *)(unsigned long)a3;
+        int flags = (int)a4;
+        if (!path) {
+            return -EFAULT;
         }
-        return rc;
+        if (flags & ~(AT_EMPTY_PATH | AT_SYMLINK_NOFOLLOW)) {
+            return -EINVAL;
+        }
+        char abs[256];
+        long rc;
+        if (path[0] == 0) {
+            if (!(flags & AT_EMPTY_PATH)) {
+                return -ENOENT;
+            }
+            rc = musl_fd_path_for_exec(dirfd, abs, sizeof(abs));
+        } else {
+            rc = musl_resolve_at(dirfd, path, abs, sizeof(abs));
+        }
+        if (rc != 0) {
+            return rc;
+        }
+        if (flags & AT_SYMLINK_NOFOLLOW) {
+            oa_stat_t st;
+            if (oa_lstat(abs, &st) == 0 && st.type == 3) {
+                return -ELOOP;
+            }
+        }
+        return musl_exec_call(abs, argv, envp);
     }
     case SYS_getpid: {
         long value = oa_getpid();

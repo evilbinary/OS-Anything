@@ -19,6 +19,8 @@
 #include "string.h"
 #include "timer.h"
 
+extern int vfs_process_cleanup(int pid) __attribute__((weak));
+
 #define OA_PAGE_SIZE 4096UL
 #define OA_PROCESS_MT_CPUS 8
 
@@ -1163,6 +1165,9 @@ int process_mt_thread_exit(process_mt_tid_t tid_arg, int code) {
         int live = 0;
         scan_threads(pid, &live, 0, 0);
         if (live == 0) {
+            if (vfs_process_cleanup) {
+                (void)vfs_process_cleanup((int)pid);
+            }
             wake_process_waiters(pid, p->parent);
         }
     }

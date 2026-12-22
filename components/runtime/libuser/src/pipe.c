@@ -286,3 +286,65 @@ long oa_pipe(int fds[2]) {
     fds[1] = wfd;
     return 0;
 }
+
+long oa_tee(int src_fd, int dst_fd, unsigned long len, int nonblock) {
+    oa_fd_t *sf = oa_fd_slot(src_fd);
+    oa_fd_t *df = oa_fd_slot(dst_fd);
+    if (!sf || sf->ops != &pipe_ops || !df || df->ops != &pipe_ops) {
+        return -OA_PIPE_EINVAL;
+    }
+    oa_pipe_fd_t *src = oa_pipe_end(sf);
+    oa_pipe_fd_t *dst = oa_pipe_end(df);
+    if (!src || !src->used || !dst || !dst->used ||
+        src->write_end || !dst->write_end || src->pipe == dst->pipe) {
+        return -OA_PIPE_EINVAL;
+    }
+    if (len == 0) {
+        return 0;
+    }
+    oa_pipe_t *sp = &g_oa_pipes[src->pipe];
+    oa_pipe_t *dp = &g_oa_pipes[dst->pipe];
+    for (;;) {
+        if (sp->count == 0) {
+            if (sp->writers == 0) {
+                return 0;
+            }
+            if (nonblock) {
+                return -OA_PIPE_EAGAIN;
+            }
+            long rc = oa_sleep_ms(1);
+            if (rc < 0 && rc != -95 && rc != -38) {
+                return rc;
+            }
+            continue;
+        }
+        if (dp->readers == 0) {
+            return -OA_PIPE_EPIPE;
+        }
+        unsigned long space = OA_PIPE_BUF - dp->count;
+        if (space == 0) {
+            if (nonblock) {
+                return -OA_PIPE_EAGAIN;
+            }
+            long rc = oa_sleep_ms(1);
+            if (rc < 0 && rc != -95 && rc != -38) {
+                return rc;
+            }
+            continue;
+        }
+        unsigned long n = len;
+        if (n > sp->count) {
+            n = sp->count;
+        }
+        if (n > space) {
+            n = space;
+        }
+        for (unsigned long i = 0; i < n; i++) {
+            dp->buf[(dp->tail + i) % OA_PIPE_BUF] =
+                sp->buf[(sp->head + i) % OA_PIPE_BUF];
+        }
+        dp->tail = (dp->tail + (unsigned int)n) % OA_PIPE_BUF;
+        dp->count += (unsigned int)n;
+        return (long)n;
+    }
+}

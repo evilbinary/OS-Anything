@@ -215,6 +215,7 @@ long oa_dup(int fd);
 void oa_fd_set_nonblock(int fd, int on);
 long oa_read(int fd, void *buf, unsigned long len);
 long oa_pipe(int fds[2]);
+long oa_tee(int src_fd, int dst_fd, unsigned long len, int nonblock);
 int oa_fd_poll(int fd);
 long oa_poll(oa_pollfd_t *fds, unsigned long nfds, long timeout_ms);
 long oa_epoll_create1(int flags);

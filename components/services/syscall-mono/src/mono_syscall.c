@@ -22,6 +22,8 @@
 #define OA_MONO_EFAULT (-14)
 #define OA_MONO_EINVAL (-22)
 
+extern int vfs_process_cleanup(int pid) __attribute__((weak));
+
 static mono_syscall_fn g_table[OA_MONO_SYSCALL_MAX];
 
 static const char *mono_syscall_ptr(long value) {
@@ -178,6 +180,9 @@ static long mono_sys_exit_group(long code, long a1, long a2,
     (void)a4;
     (void)a5;
     process_mt_pid_t pid = process_mt_current();
+    if (pid > 0 && vfs_process_cleanup) {
+        (void)vfs_process_cleanup((int)pid);
+    }
     (void)futex_remove_pid((int)pid);
     (void)process_mt_exit(pid, (int)code);
     return 0;

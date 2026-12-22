@@ -474,6 +474,29 @@ static long musl_do_openat(int dirfd, const char *path, int flags, int mode) {
     return fd;
 }
 
+long musl_resolve_at(int dirfd, const char *path, char *out,
+                     unsigned long cap) {
+    return musl_at_resolve(dirfd, path, out, cap);
+}
+
+long musl_fd_path_for_exec(int fd, char *out, unsigned long cap) {
+    musl_fd_meta_init();
+    if (!out || cap < 2 || fd < 0 || fd >= OA_MUSL_MAX_FD ||
+        !g_musl_fd_meta[fd].used || !g_musl_fd_meta[fd].path[0]) {
+        return -EBADF;
+    }
+    unsigned long n = 0;
+    while (g_musl_fd_meta[fd].path[n] && n + 1 < cap) {
+        out[n] = g_musl_fd_meta[fd].path[n];
+        n++;
+    }
+    if (g_musl_fd_meta[fd].path[n]) {
+        return -ENAMETOOLONG;
+    }
+    out[n] = 0;
+    return 0;
+}
+
 static long musl_fcntl_dup(int fd, int arg, int cloexec) {
     if (arg < 0) {
         return -EINVAL;
@@ -617,6 +640,21 @@ done:
     return total > 0 ? (long)total : rc;
 }
 
+static int musl_fd_is_pipe(int fd) {
+    oa_stat_t st;
+    return oa_fstat(fd, &st) == 0 && st.type == 4;
+}
+
+static int musl_pipe_ready(int fd, int want_out) {
+    int bits = oa_fd_poll(fd);
+    if (bits < 0) {
+        return 1;
+    }
+    if (want_out) {
+        return (bits & (OA_POLLOUT | OA_POLLERR)) != 0;
+    }
+    return (bits & (OA_POLLIN | OA_POLLHUP | OA_POLLERR)) != 0;
+}
 
 long musl_sys_fs(long nr, long a0, long a1, long a2, long a3,
                  long a4, long a5) {
@@ -1066,6 +1104,120 @@ long musl_sys_fs(long nr, long a0, long a1, long a2, long a3,
                       : oa_write(fd, buf, (unsigned long)size);
         (void)oa_lseek(fd, saved, SEEK_SET);
         return rc;
+    }
+    case SYS_splice: {
+        int fd_in = (int)a0;
+        long long *off_in = (long long *)(unsigned long)a1;
+        int fd_out = (int)a2;
+        long long *off_out = (long long *)(unsigned long)a3;
+        unsigned long len = (unsigned long)a4;
+        int flags = (int)a5;
+        if (flags & ~(SPLICE_F_MOVE | SPLICE_F_NONBLOCK | SPLICE_F_MORE |
+                      SPLICE_F_GIFT)) {
+            return -EINVAL;
+        }
+        if (len == 0) {
+            return 0;
+        }
+        if ((off_in && *off_in < 0) || (off_out && *off_out < 0)) {
+            return -EINVAL;
+        }
+        if (flags & SPLICE_F_NONBLOCK) {
+            if (musl_fd_is_pipe(fd_in) && !musl_pipe_ready(fd_in, 0)) {
+                return -EAGAIN;
+            }
+            if (musl_fd_is_pipe(fd_out) && !musl_pipe_ready(fd_out, 1)) {
+                return -EAGAIN;
+            }
+        }
+        long long ino = off_in ? *off_in : -1;
+        long long oo = off_out ? *off_out : -1;
+        long rc = musl_copy_range(fd_in, ino, off_in != 0, fd_out, oo,
+                                  off_out != 0, len);
+        if (rc > 0) {
+            if (off_in) {
+                *off_in = ino + rc;
+            }
+            if (off_out) {
+                *off_out = oo + rc;
+            }
+        }
+        return rc;
+    }
+    case SYS_tee: {
+        int src = (int)a0;
+        int dst = (int)a1;
+        unsigned long len = (unsigned long)a2;
+        int flags = (int)a3;
+        if (flags & ~(SPLICE_F_MOVE | SPLICE_F_NONBLOCK | SPLICE_F_MORE |
+                      SPLICE_F_GIFT)) {
+            return -EINVAL;
+        }
+        oa_stat_t st;
+        long rc = oa_fstat(src, &st);
+        if (rc < 0) {
+            return rc;
+        }
+        if (st.type != 4) {
+            return -EINVAL;
+        }
+        rc = oa_fstat(dst, &st);
+        if (rc < 0) {
+            return rc;
+        }
+        if (st.type != 4) {
+            return -EINVAL;
+        }
+        return oa_tee(src, dst, len, (flags & SPLICE_F_NONBLOCK) != 0);
+    }
+    case SYS_vmsplice: {
+        int fd = (int)a0;
+        const struct iovec *iov = (const struct iovec *)(unsigned long)a1;
+        unsigned long cnt = (unsigned long)a2;
+        int flags = (int)a3;
+        if (cnt > 1024) {
+            return -EINVAL;
+        }
+        if (!iov && cnt > 0) {
+            return -EFAULT;
+        }
+        if (flags & ~(SPLICE_F_MOVE | SPLICE_F_NONBLOCK | SPLICE_F_MORE |
+                      SPLICE_F_GIFT)) {
+            return -EINVAL;
+        }
+        oa_stat_t st;
+        long frc = oa_fstat(fd, &st);
+        if (frc < 0) {
+            return frc;
+        }
+        if (st.type != 4) {
+            return -EBADF;
+        }
+        if ((flags & SPLICE_F_NONBLOCK) && !musl_pipe_ready(fd, 1)) {
+            return -EAGAIN;
+        }
+        long total = 0;
+        for (unsigned long i = 0; i < cnt; i++) {
+            const unsigned char *base =
+                (const unsigned char *)iov[i].iov_base;
+            unsigned long len = iov[i].iov_len;
+            if ((long)len < 0) {
+                return total > 0 ? total : -EINVAL;
+            }
+            if (!base && len > 0) {
+                return total > 0 ? total : -EFAULT;
+            }
+            unsigned long done = 0;
+            while (done < len) {
+                long n = oa_write(fd, base + done, len - done);
+                if (n <= 0) {
+                    return total > 0 ? total : n;
+                }
+                done += (unsigned long)n;
+                total += n;
+            }
+        }
+        return total;
     }
     case SYS_ppoll: {
         struct pollfd *fds = (struct pollfd *)(unsigned long)a0;
