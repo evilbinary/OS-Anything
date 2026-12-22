@@ -88,79 +88,48 @@ profile
   → 串口证据
 ```
 
-#### 例 2：目标形态（raspi5 上的 LLVM 推理应用）
+#### 例 2：推理应用（yllm + yllm-mono-qemu，已跑通）
 
 用户一句话：
 
-> 我要给 raspi5 做一个 LLVM 推理应用：读模型、跑推理、串口打印 token。
+> 先移植第三方应用 yllm，在 OS-Anything 里跑一次模型推理。
 
-Agent 会把它拆成“内核 + 存储 + 推理服务 + app”：
+已落地的组件与 profile：
 
-| 层 | 目标组件 | 当前状态 |
+| 层 | 组件 / 文件 | 状态 |
 |---|---|---|
-| CPU / 中断 | `cpu`（arm64）、`exception-arm64`、`irq`、`gic-v2` | 已跑通 |
-| 内存 | `pmm`、`mmu-armv8a` | 已跑通（identity mapping） |
-| 任务/时间 | `sched`、`timer`、`timer-arm-generic` | 已跑通 |
-| 控制台 | `console` | planned |
-| 存储 | `virtio-blk`、`oafs`、`oafs2`、`fat32`、`ext2`、`vfs`、`device`、`init`、`kernel` | virtio-blk + ramfs + 可写 OA-FS v2/FAT32/ext2 + 快照持久化；FAT32 LFN/目录跨簇、ext2 双间接/目录跨块已跑通；shell 可从 ext2 加载程序 |
-| 推理 | `ai`、`policy`、`llm` | planned |
-| 应用 | `apps: [llm-infer]`（模型加载 + tokenizer + 推理循环） | 待建 |
-| 运行时 | LLVM/MLIR 或 llama.cpp 编进 app | 待接 |
+| 第三方推理核心 | `components/thirdparty/yllm`（上游 `evilbinary/yllm`，LLF/GGUF/Safetensors 转换、tokenizer、matvec、CPU engine、arch） | 直接依赖 `musl`/`libuser` 编译运行，无平台 glue；仅一个上游 `convert_dummy` 元数据步长补丁 |
+| 推理应用 | `components/user/yllm-test` | 在 VFS `/tmp` 生成 dummy LLF 模型与词表，加载 engine，执行 prefill/decode 并打印 token 与耗时 |
+| Profile | `profiles/yllm-mono-qemu` | `monolithic@0.1` + `raspi3-qemu` + `user_libs: [musl, yllm]`，作为 init 嵌入运行 |
+| 系统调用/运行库 | `musl` 增加 `atof`/`strtod`/`localtime_r`/`getrusage` 及其上游依赖（`powf`/`expf`/`sinf`/`cosf`/`tanhf` 等 math 源文件） | 供 yllm 直接链接，不在 yllm 侧写数学兼容层 |
 
-目标 profile 的组件清单（**目标形态，不是当前可直接 compose 的版本**）：
+一条命令：
 
-```yaml
-metadata:
-  name: raspi5-llm
-family: baremetal@0.1
-target: qemu
-platform: raspi5-qemu
-toolchain: aarch64-none-elf
-
-components:
-  # 已跑通的内核/硬件层
-  cpu: cpu@0.1.0
-  pmm: pmm@0.1.0
-  mmu: mmu-armv8a@0.1.0
-  exception: exception-arm64@0.1.0
-  irq: irq@0.1.0
-  intc: gic-v2@0.1.0
-  timerh: timer-arm-generic@0.1.0
-  sched: sched@0.1.0
-  timer: timer@0.1.0
-
-  # 目标层（planned）
-  kernel: kernel@0.1.0
-  init: init@0.1.0
-  policy: policy@0.1.0
-  ai: ai@0.1.0
-  llm: llm@0.1.0
-  device: device@0.1.0
-  vfs: vfs@0.1.0
-  oafs: oafs@0.1.0
-  block: virtio-blk@0.1.0
-  console: console@0.1.0
-
-apps: [llm-infer]
-
-run:
-  machine: "virt,gic-version=2"
-  cpu: cortex-a53
-  memory: 1G
-  kernel: firmware.elf
-  serial: stdio
-  display: none
+```bash
+osa run --system yllm-mono-qemu -j 8 --quiet
 ```
 
-要让它真正跑起来，还缺：
+实际串口输出（截断）：
 
-1. `baremetal` family 增加 `kernel` / `init` / `device` / `vfs` / `fs` / `block` / `console` / `ai` / `llm` / `policy` 的 interface 槽位；
-2. 补 `llm` / `ai` / `policy` / `device` / `init` / `kernel` 和通用 inode 文件系统的实现；
-3. 加模型加载器、tokenizer 和 LLVM/MLIR（或 llama.cpp）运行时；
-4. 用 `virtio-blk` + `oafs` 从镜像里读模型；
-5. 把 QEMU virt 验证推进到真实 Pi 5。
+```
+[mono-user] load ok entry=1207959552 segments=3
+[yllm-test] start
+[yllm-test] dummy model ok
+[yllm-test] engine ready vocab=128 hidden=32 layers=1
+[yllm-test] prompt tokens: 5
+[yllm-test] token id=63
+...
+[yllm-test] prefill: 5 tokens 0 ms
+[yllm-test] decode: 8 tokens 0 ms
+[yllm-test] generate ok
+[yllm-test] done
+```
 
-一句话：**现在能跑“内核 + 内存 + 定时器抢占”；LLVM 推理是下一个系统级目标，不是当前已实现能力。**
+当前边界：
+
+- QEMU profile 用 1 GiB `raspi3b`，VFS ramfs 的 `/tmp` 易失文件上限 256 KiB，演示先使用 `convert_dummy` 生成的小 LLF 模型验证完整推理闭环；
+- 真实模型（例如 `tinyllama-1.1b-chat-v1.0.Q4_K_M.llf`，约 637 MiB）已在宿主机用同一 yllm 推理核心跑通；要放进 QEMU，需要把块设备/大文件与 EL0 大地址空间文件 mmap（按需分页）接入，而不是 mmap 时整文件拷贝进用户堆；
+- 仍待接入：模型持久化存储、真实权重加载、网络 `serve/` 与 GPU 后端；`baremetal` 下的真实 Pi 5 部署也还是后续目标。
 
 ---
 

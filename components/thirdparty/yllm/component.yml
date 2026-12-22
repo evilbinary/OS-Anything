@@ -1,0 +1,62 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-22
+
+apiVersion: osa/v0
+kind: Component
+id: yllm
+role: runtime
+version: 0.1.0
+status: experimental
+description: "第三方 evilbinary/yllm 推理核心 EL0 移植（LLF/GGUF/Safetensors 转换、Tokenizer、CPU 推理与采样）：直接依赖 musl/libuser 在 monolithic/microkernel 运行，无平台 glue；serve 网络服务与 GPU 后端暂不编译。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [monolithic, microkernel]
+  domain: process
+  isa: armv8a
+
+third_party:
+  urls:
+    - url: https://github.com/evilbinary/yllm/archive/b96989adce36fdcd835bd8080b5880402f6793fb.tar.gz
+      sha256: "9ee13ddf1c88d20cea2effab46f95290f62e14054bf2baa600d87e369750834c"
+  strip: 1
+  patches:
+    - patches/0001-convert-dummy-mtp-stride.patch
+
+implementations:
+  default:
+    source: $third_party/inference/core/platform.c
+    sources: &yllm_sources
+      - $third_party/inference/core/log.c
+      - $third_party/inference/core/llf.c
+      - $third_party/inference/core/tokenizer.c
+      - $third_party/inference/core/matvec.c
+      - $third_party/inference/core/engine.c
+      - $third_party/inference/convert/convert.c
+      - $third_party/inference/convert/convert_gguf.c
+      - $third_party/inference/convert/convert_safetensors.c
+      - $third_party/inference/convert/dump.c
+      - $third_party/inference/arch/arch.c
+      - $third_party/inference/arch/llama.c
+      - $third_party/inference/arch/qwen.c
+      - $third_party/inference/arch/gemma4.c
+      - $third_party/inference/arch/qwen35.c
+      - $third_party/inference/device/device_cpu.c
+    include: &yllm_include
+      - $third_party/inference/include
+    description: yllm inference core + converter built directly on musl/libuser
+    user:
+      source: $third_party/inference/core/platform.c
+      sources: *yllm_sources
+      include: *yllm_include

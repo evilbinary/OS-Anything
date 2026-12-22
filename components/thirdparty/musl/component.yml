@@ -107,6 +107,8 @@ implementations:
       - $third_party/src/stdlib/atoi.c
       - $third_party/src/stdlib/atol.c
       - $third_party/src/stdlib/atoll.c
+      - $third_party/src/stdlib/atof.c
+      - $third_party/src/stdlib/strtod.c
       - $third_party/src/stdlib/strtol.c
       - $third_party/src/stdlib/bsearch.c
       - $third_party/src/stdlib/qsort.c
@@ -269,6 +271,11 @@ implementations:
       - $third_party/src/time/nanosleep.c
       - $third_party/src/time/time.c
       - $third_party/src/time/gettimeofday.c
+      - $third_party/src/time/localtime_r.c
+      - $third_party/src/time/__tz.c
+      - $third_party/src/time/__secs_to_tm.c
+      - $third_party/src/time/__year_to_secs.c
+      - $third_party/src/time/__month_to_secs.c
       - $third_party/src/unistd/sleep.c
       - $third_party/src/unistd/usleep.c
       - $third_party/src/sched/sched_yield.c
@@ -314,11 +321,38 @@ implementations:
       - $third_party/src/malloc/libc_calloc.c
       - $third_party/src/unistd/_exit.c
       - $third_party/src/misc/uname.c
+      - $third_party/src/misc/getrusage.c
       - $third_party/src/thread/lock_ptc.c
       - $third_party/src/math/copysign.c
       - $third_party/src/math/scalbn.c
       - $third_party/src/math/fmod.c
       - $third_party/src/math/fabs.c
+      - $third_party/src/math/fabsf.c
+      - $third_party/src/math/floor.c
+      - $third_party/src/math/floorf.c
+      - $third_party/src/math/roundf.c
+      - $third_party/src/math/fmaxf.c
+      - $third_party/src/math/sqrtf.c
+      - $third_party/src/math/sqrt_data.c
+      - $third_party/src/math/expf.c
+      - $third_party/src/math/expm1f.c
+      - $third_party/src/math/exp2f_data.c
+      - $third_party/src/math/log1pf.c
+      - $third_party/src/math/powf.c
+      - $third_party/src/math/powf_data.c
+      - $third_party/src/math/tanhf.c
+      - $third_party/src/math/sinf.c
+      - $third_party/src/math/cosf.c
+      - $third_party/src/math/__sindf.c
+      - $third_party/src/math/__cosdf.c
+      - $third_party/src/math/__rem_pio2f.c
+      - $third_party/src/math/__rem_pio2_large.c
+      - $third_party/src/math/rintf.c
+      - $third_party/src/math/lrintf.c
+      - $third_party/src/math/__math_invalidf.c
+      - $third_party/src/math/__math_oflowf.c
+      - $third_party/src/math/__math_uflowf.c
+      - $third_party/src/math/__math_xflowf.c
       - $third_party/src/errno/__errno_location.c
       - $third_party/src/internal/defsysinfo.c
       - $third_party/src/env/__init_tls.c

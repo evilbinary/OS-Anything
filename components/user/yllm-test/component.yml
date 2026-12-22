@@ -1,0 +1,36 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-22
+
+apiVersion: osa/v0
+kind: Component
+id: yllm-test
+role: app
+version: 0.1.0
+status: experimental
+description: "yllm 移植冒烟应用：在 VFS ramfs 生成 dummy LLF 模型与词表，加载 yllm engine，执行一次 prefill+decode 并打印生成 token/耗时。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [monolithic, microkernel]
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/main.c
+    description: AArch64 EL0 yllm dummy-model inference smoke app
+    user:
+      source: src/main.c
+      include:
+        - ../../runtime/libuser/include
