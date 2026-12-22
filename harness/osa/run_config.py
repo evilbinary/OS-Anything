@@ -218,22 +218,15 @@ def qemu_argv(
         memory = "1G"
     if memory:
         args.extend(["-m", str(memory)])
-    uefi_esp = str((load_cfg or {}).get("interface") or "") == "uefi-esp"
-    if uefi_esp:
+    uefi_boot = str((load_cfg or {}).get("interface") or "") == "uefi"
+    if uefi_boot:
         edk2 = _find_aarch64_edk2(str(qemu), bios)
         if not edk2:
             raise ValueError(
                 "edk2-aarch64-code.fd not found for UEFI QEMU run "
                 "(install QEMU EDK2 AArch64 firmware or set OSA_EDK2_AARCH64)"
             )
-        args.extend(
-            [
-                "-bios",
-                edk2,
-                "-drive",
-                f"file=fat:rw:{image_dir},format=raw,if=virtio",
-            ]
-        )
+        args.extend(["-bios", edk2])
     else:
         kernel = str(run_cfg.get("kernel") or "firmware.elf")
         args.extend(["-kernel", str(image_dir / kernel)])
@@ -267,6 +260,16 @@ def qemu_argv(
                 ),
                 "-device",
                 f"virtio-blk-device,drive={disk_id}",
+            ]
+        )
+    if uefi_boot:
+        # Attach the ESP directory after user disks so virtio-blk instance 0
+        # is the profile's data disk; EDK2 still finds the ESP on the later
+        # removable block device.
+        args.extend(
+            [
+                "-drive",
+                f"file=fat:rw:{image_dir},format=raw,if=virtio",
             ]
         )
     if arch in ("xtensa", "riscv32"):

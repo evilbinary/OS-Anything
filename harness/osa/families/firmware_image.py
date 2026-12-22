@@ -1479,7 +1479,7 @@ def _write_run_scripts(
     script_names: dict[str, str] = {}
     default_script = ""
     qemu_s = qemu.replace("\\", "/")
-    uefi_esp = str((load_cfg or {}).get("kind") or "") == "uefi-esp"
+    uefi_boot = str((load_cfg or {}).get("kind") or "") == "uefi"
 
     for name, cfg in configs.items():
         machine = cfg.get("machine", "virt")
@@ -1509,13 +1509,16 @@ def _write_run_scripts(
                 use_memory = "1G"
             if use_memory:
                 args.append(f"-m {use_memory}")
-            if uefi_esp:
+            if uefi_boot:
                 args.append(f'-bios "{edk2_s}"')
-                args.append(f'-drive "file=fat:rw:{prefix_dir},format=raw,if=virtio"')
             else:
                 args.append(f"-kernel {prefix_kernel}")
             if disks:
                 args.append(disks)
+            if uefi_boot:
+                # Attach the ESP after user disks so virtio-blk instance 0 is
+                # the profile's data disk; EDK2 still boots the ESP device.
+                args.append(f'-drive "file=fat:rw:{prefix_dir},format=raw,if=virtio"')
             if arch in ("xtensa", "riscv32"):
                 if arch == "riscv32" and not any(
                     str(item).startswith("-icount") for item in extra_list
@@ -2543,11 +2546,11 @@ def build(
     loader_cfg = boot_arch.get("uefi_loader") if isinstance(boot_arch, dict) else None
     load_kind = str((system.get("load") or {}).get("kind") or "")
     loader_path = None
-    if loader_cfg or load_kind == "uefi-esp":
+    if loader_cfg or load_kind == "uefi":
         if not loader_cfg:
             log_path.write_text("\n".join(log), encoding="utf-8")
             return _error(
-                "load.kind=uefi-esp requires boot arm64 uefi_loader metadata",
+                "load.kind=uefi requires boot arm64 uefi_loader metadata",
                 log_path=str(log_path),
             )
         report(94, "构建 ARM64 UEFI loader")
@@ -2618,7 +2621,7 @@ def build(
     else:
         qemu = _which(env, qemu_name) or qemu_name
     edk2_aarch64 = None
-    if arch == "arm64" and load_kind == "uefi-esp" and system.get("target") != "metal":
+    if arch == "arm64" and load_kind == "uefi" and system.get("target") != "metal":
         edk2_aarch64 = _find_edk2_aarch64(qemu)
         if not edk2_aarch64:
             log_path.write_text("\n".join(log), encoding="utf-8")
@@ -2660,13 +2663,13 @@ def build(
         )
     except Exception as exc:
         return _error(f"user file install failed: {exc}")
-    if load_kind == "uefi-esp":
+    if load_kind == "uefi":
         kernel_name = str((system.get("load") or {}).get("file") or "kernel.elf")
     else:
         kernel_name = run_cfg.get("kernel", "firmware.elf")
     if kernel_name != "firmware.elf":
         shutil.copyfile(elf, image_dir / kernel_name)
-    if load_kind == "uefi-esp" and loader_path is None:
+    if load_kind == "uefi" and loader_path is None:
         log_path.write_text("\n".join(log), encoding="utf-8")
         return _error("UEFI ESP image requires a built BOOTAA64.EFI", log_path=str(log_path))
     if system.get("target") == "metal":
@@ -2710,8 +2713,8 @@ def build(
         "topology": (family.get("build") or {}).get("topology"),
         "image": kernel_name,
         "binary": "firmware.bin",
-        "loader": "EFI/BOOT/BOOTAA64.EFI" if load_kind == "uefi-esp" else None,
-        "kernel": kernel_name if load_kind == "uefi-esp" else None,
+        "loader": "EFI/BOOT/BOOTAA64.EFI" if load_kind == "uefi" else None,
+        "kernel": kernel_name if load_kind == "uefi" else None,
         "bios": edk2_aarch64,
         "run": run_script,
         "run_config": run_cfg,
@@ -2723,9 +2726,9 @@ def build(
     }
     report(100, "完成")
     load_cfg = system.get("load") or {}
-    if load_cfg.get("kind") == "uefi-esp":
+    if load_cfg.get("kind") == "uefi":
         manifest["load"] = {
-            "interface": "uefi-esp",
+            "interface": "uefi",
             "binary": "EFI/BOOT/BOOTAA64.EFI",
             "loader": "EFI/BOOT/BOOTAA64.EFI",
             "kernel": kernel_name,
@@ -2862,7 +2865,7 @@ def build(
                 "",
                 "Expected serial output:",
             ]
-        elif load_cfg.get("kind") == "uefi-esp":
+        elif load_cfg.get("kind") == "uefi":
             kernel_file = str(load_cfg.get("file") or "kernel.elf")
             address = str(load_cfg.get("address") or "0xF1000000")
             load_lines = [

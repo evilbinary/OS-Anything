@@ -20,13 +20,13 @@ platform: sc8280xp-qemu
 toolchain: aarch64-none-elf
 
 load:
-  kind: uefi-esp
+  kind: uefi
   file: kernel.elf
   address: "0xF1000000"
 
 verify:
   kind: image
-  timeout: 40
+  timeout: 90
   expect:
     - "OS-Anything 0.1.0"
     - "system   sc8280xp-microkernel-qemu"
@@ -50,10 +50,9 @@ verify:
     - "[shell] ready"
     - "[xserver] display phys=1600x2560 logical=1600x2560 scale=1000 bpp=32"
     - "[xserver] xserver online"
-    - "[ewokos-desktop-test] backend xclient"
-    - "[ewokos-desktop-test] window created 480x270"
-    - "[ewokos-desktop-test] pixels ok"
-    - "[ewokos-desktop-test] ready"
+    - "nsh: loading shared font /usr/system/fonts/SarasaMonoSC-Regular.ttf"
+    - "nsh: runtime ready ("
+    - "nsh: launched 'desktop' from /apps/desktop in-process"
 
 run:
   machine: "virt,gic-version=3"
@@ -61,7 +60,23 @@ run:
   memory: "3G"
   serial: stdio
   display: none
-  extra_args: ["-smp", "2"]
+  mounts:
+    - { path: /etc/desk, source: /ext2/etc/desk }
+    - { path: /apps, source: /ext2/apps }
+    - { path: /usr/system, source: /ext2/usr/system }
+  disks:
+    - id: root
+      file: root.img
+      size: 128M
+      interface: virtio
+      cache: writethrough
+      formats:
+        - { type: ext2, lba: 114688 }
+  extra_args:
+    - "-smp"
+    - "2"
+    - "-global"
+    - "virtio-mmio.force-legacy=false"
 
 assembly:
   defaults:
@@ -103,7 +118,10 @@ assembly:
     oafs: oafs@0.1.0
     fat32: fat32@0.1.0
     ext2: ext2@0.1.0
-    block: ram-blk@0.1.0
+    block:
+      component: virtio-blk@0.1.0
+      domain: vfs
+      interfaces: [block.v1]
     display0:
       component: display-gop@0.1.0
       domain: xserver
@@ -144,6 +162,7 @@ assembly:
     vfs:
       component: system/vfs
       endpoint: 4
+      root: { path: /ext2, device: block, fs: ext2 }
       grants: [1, 2, 5]
       startup: true
     shell:
@@ -157,8 +176,8 @@ assembly:
       grants: [1, 5]
       startup: true
     desktop:
-      component: ewokos-desktop-test
-      grants: [1, 4, 5, 12]
+      component: ewokos-nsh
+      grants: [1, 2, 4, 5, 12]
       startup: true
 
 policy:
@@ -176,3 +195,12 @@ build:
     - musl
     - xclient
     - ewokos-desktop
+  user_files:
+    - { path: etc/desk, source_dir: components/thirdparty/ewokos-desktop/resources/etc/desk }
+    - { path: etc/desk/display.json, source: components/thirdparty/ewokos-desktop/resources/etc/display.json }
+    - { path: etc/desk.json, source: components/thirdparty/ewokos-desktop/resources/etc/desk.json }
+    - { path: etc/display.json, source: components/thirdparty/ewokos-desktop/resources/etc/display.json }
+    - { path: apps, source_dir: .cache/third_party/ewokos-nsh/resources/apps }
+    - { path: usr/system/fonts/SarasaMonoSC-Regular.ttf, source: .cache/third_party/ewokos-nsh/resources/fonts/SarasaMonoSC-Regular.ttf }
+    - { path: usr/system/wallpapers/starwars.jpg, source: components/thirdparty/ewokos-desktop/resources/usr/system/wallpapers/starwars.jpg }
+    - { path: tmp/.keep, text: "" }

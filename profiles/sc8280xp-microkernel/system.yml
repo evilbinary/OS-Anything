@@ -20,7 +20,7 @@ platform: sc8280xp
 toolchain: aarch64-none-elf
 
 load:
-  kind: uefi-esp
+  kind: uefi
   file: kernel.elf
   address: "0xF1000000"
 
