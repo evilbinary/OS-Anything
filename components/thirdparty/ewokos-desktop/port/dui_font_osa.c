@@ -28,12 +28,14 @@
 
 #if OSA_TTF_HELPER
 extern int osa_nsh_font_face_metrics_64(int32_t px, int32_t *ascender_64,
-                                        int32_t *height_64);
+                                        int32_t *height_64)
+    __attribute__((weak));
 extern const uint8_t *osa_nsh_font_glyph(int32_t px, uint32_t cp,
                                          int32_t *advance_64, int32_t *left,
                                          int32_t *top, int32_t *w, int32_t *h,
                                          int32_t *ascender_64,
-                                         int32_t *height_64);
+                                         int32_t *height_64)
+    __attribute__((weak));
 #endif
 
 struct dui_font {
@@ -42,10 +44,23 @@ struct dui_font {
 
 static struct dui_font g_fonts[DUI_FONT_ROLE_MAX];
 static bool g_font_inited;
+static bool g_ttf_probed;
+static bool g_ttf_ok;
 
 static bool ttf_available(void) {
 #if OSA_TTF_HELPER
-    return true;
+    if (g_ttf_probed) {
+        return g_ttf_ok;
+    }
+    if (!osa_nsh_font_face_metrics_64 || !osa_nsh_font_glyph) {
+        g_ttf_ok = false;
+    } else {
+        int32_t ascender = 0;
+        int32_t height = 0;
+        g_ttf_ok = osa_nsh_font_face_metrics_64(16, &ascender, &height) != 0;
+    }
+    g_ttf_probed = true;
+    return g_ttf_ok;
 #else
     return false;
 #endif
@@ -191,8 +206,10 @@ int32_t dui_font_height(dui_font_t *f, int32_t px) {
     (void)f;
     px = clamp_px(px);
 #if OSA_TTF_HELPER
-    int32_t asc = 0, h = 0;
-    if (ttf_face_metrics(px, &asc, &h)) return h;
+    if (ttf_available()) {
+        int32_t asc = 0, h = 0;
+        if (ttf_face_metrics(px, &asc, &h)) return h;
+    }
 #endif
     int32_t scale = px >= 64 ? 4 : (px >= 32 ? 2 : 1);
     return 16 * scale;
@@ -203,11 +220,12 @@ int32_t dui_text_width(dui_font_t *f, int32_t px, const char *text) {
     if (!text) return 0;
     px = clamp_px(px);
 #if OSA_TTF_HELPER
-    return (ttf_width_64(px, text) + 32) >> 6;
-#else
+    if (ttf_available()) {
+        return (ttf_width_64(px, text) + 32) >> 6;
+    }
+#endif
     int32_t scale = px >= 64 ? 4 : (px >= 32 ? 2 : 1);
     return (int32_t)(utf8_codepoints(text) * 8U * (uint32_t)scale);
-#endif
 }
 
 /* ---- pixel blending ------------------------------------------------------ */
@@ -390,12 +408,14 @@ void dui_text_draw_clipped(gfx_t *g, dui_font_t *f, int32_t px, int32_t x,
     px = clamp_raw_px(px);
     if (!text || !text[0]) return;
 #if OSA_TTF_HELPER
-    ttf_draw_text(g, px, x, y, text, color, false, 0, has_clip, cx, cy, cw,
-                  ch);
-#else
-    bitmap_draw_clipped(g, px, x, y, text, color, false, has_clip, cx, cy,
-                        cw, ch);
+    if (ttf_available()) {
+        ttf_draw_text(g, px, x, y, text, color, false, 0, has_clip, cx, cy,
+                      cw, ch);
+        return;
+    }
 #endif
+    bitmap_draw_clipped(g, px, x, y, text, color, false, has_clip, cx, cy, cw,
+                        ch);
 }
 
 void dui_text_draw_styled(gfx_t *g, dui_font_t *f, int32_t px, int32_t x,
@@ -406,12 +426,14 @@ void dui_text_draw_styled(gfx_t *g, dui_font_t *f, int32_t px, int32_t x,
     px = clamp_raw_px(px);
     if (!text || !text[0]) return;
 #if OSA_TTF_HELPER
-    ttf_draw_text(g, px, x, y, text, color, bold, 0, has_clip, cx, cy, cw,
-                  ch);
-#else
+    if (ttf_available()) {
+        ttf_draw_text(g, px, x, y, text, color, bold, 0, has_clip, cx, cy, cw,
+                      ch);
+        return;
+    }
+#endif
     bitmap_draw_clipped(g, px, x, y, text, color, bold, has_clip, cx, cy, cw,
                         ch);
-#endif
 }
 
 static void draw_box_common(gfx_t *g, dui_font_t *f, int32_t px, int32_t x,
@@ -433,13 +455,15 @@ static void draw_box_common(gfx_t *g, dui_font_t *f, int32_t px, int32_t x,
     int32_t ty = y;
     if (vcenter) ty = y + (h - th) / 2;
 #if OSA_TTF_HELPER
-    int32_t max_w = w > 0 ? x + w - tx : 0;
-    ttf_draw_text(g, px, tx, ty, text, color, bold, max_w, has_clip, cx, cy,
-                  cw, ch);
-#else
+    if (ttf_available()) {
+        int32_t max_w = w > 0 ? x + w - tx : 0;
+        ttf_draw_text(g, px, tx, ty, text, color, bold, max_w, has_clip, cx,
+                      cy, cw, ch);
+        return;
+    }
+#endif
     bitmap_draw_clipped(g, px, tx, ty, text, color, bold, has_clip, cx, cy, cw,
                         ch);
-#endif
 }
 
 void dui_text_draw(gfx_t *g, dui_font_t *f, int32_t px, int32_t x, int32_t y,

@@ -17,6 +17,17 @@
 #define OA_DESKTOP_EINVAL (-22)
 #define OA_DESKTOP_EIO (-5)
 
+#if defined(__ELF__) && defined(__aarch64__)
+/* libdui's circle SDF calls sqrtf().  EL0 images link no libm and clang with
+ * -fno-builtin lowers __builtin_sqrtf to a sqrtf call; provide the native
+ * single-precision instruction directly. */
+float sqrtf(float x) {
+    float out;
+    __asm__("fsqrt %s0, %s1" : "=w"(out) : "w"(x));
+    return out;
+}
+#endif
+
 static void desktop_zero(void *dst, size_t len) {
     memset(dst, 0, len);
 }

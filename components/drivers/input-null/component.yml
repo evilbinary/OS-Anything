@@ -1,0 +1,39 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-22
+
+apiVersion: osa/v0
+kind: Component
+id: input-null
+role: driver
+version: 0.1.0
+status: experimental
+description: "空输入驱动（EL0 input.v1）：提供无事件的 HID 接口桩，使 xserver 在 USB 键盘/触摸板驱动接入前可以启动并合成窗口；不映射或访问任何硬件。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: [input.v1]
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/input_null.c
+    include:
+      - include
+    description: 空输入驱动，所有 usb_hid_* 查询返回 0/无事件
+    user:
+      source: src/input_null.c
+      include:
+        - include
