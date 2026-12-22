@@ -88,7 +88,7 @@ profile
   → 串口证据
 ```
 
-#### 例 2：推理应用（yllm + yllm-mono-qemu，已跑通）
+#### 例 2：推理应用（yllm + yllm-mono-qemu，真实模型已跑通）
 
 用户一句话：
 
@@ -98,10 +98,17 @@ profile
 
 | 层 | 组件 / 文件 | 状态 |
 |---|---|---|
-| 第三方推理核心 | `components/thirdparty/yllm`（上游 `evilbinary/yllm`，LLF/GGUF/Safetensors 转换、tokenizer、matvec、CPU engine、arch） | 直接依赖 `musl`/`libuser` 编译运行，无平台 glue；仅一个上游 `convert_dummy` 元数据步长补丁 |
-| 推理应用 | `components/user/yllm-test` | 在 VFS `/tmp` 生成 dummy LLF 模型与词表，加载 engine，执行 prefill/decode 并打印 token 与耗时 |
-| Profile | `profiles/yllm-mono-qemu` | `monolithic@0.1` + `raspi3-qemu` + `user_libs: [musl, yllm]`，作为 init 嵌入运行 |
-| 系统调用/运行库 | `musl` 增加 `atof`/`strtod`/`localtime_r`/`getrusage` 及其上游依赖（`powf`/`expf`/`sinf`/`cosf`/`tanhf` 等 math 源文件） | 供 yllm 直接链接，不在 yllm 侧写数学兼容层 |
+| 第三方推理核心 | `components/thirdparty/yllm`（上游 `evilbinary/yllm`：LLF/GGUF/Safetensors 转换、tokenizer、matvec、CPU engine、arch） | 直接依赖 `musl`/`libuser` 编译运行，无平台 glue；补丁为 `convert_dummy` 元数据步长 + 有界层窗口（按层读权重/Q8 KV） |
+| 推理应用 | `components/user/yllm-test` | 优先读取 `/mnt/model.llf` + `/mnt/vocab.txt` 真实模型；没有模型盘时回退到 `/tmp` 的 dummy LLF |
+| 文件系统/块设备 | `services/vfs` + `oafs`/`fat32`/`ext2` + `mem-blk` + `sdhci-bcm2835` | `yllm-mono-qemu` 把 639 MiB OAFS2 模型盘用 QEMU `-device loader` 预装到 guest RAM `0x14000000`，`mem-blk` 提供 `block.v1`，`services/vfs` 挂载到 `/mnt` |
+| Profile | `profiles/yllm-mono-qemu` | `monolithic@0.1` + `raspi3-qemu` + `user_libs: [musl, yllm]`；从 `E:/workspace/yllm/models` 取最小 `.llf` |
+| 运行库 | `musl` 增加 `atof`/`strtod`/`localtime_r`/`getrusage` 及 `powf`/`expf`/`sinf`/`cosf`/`tanhf` 等上游 math 源文件；AArch64 EL0 `mmap` 窗口扩到 122 MiB | 供 yllm 与 51 MiB 层窗口直接使用，不在 yllm 侧写数学兼容层 |
+
+模型使用 `E:/workspace/yllm/models` 中最小的 `.llf`：
+
+```text
+tinyllama-1.1b-chat-v1.0.Q4_K_M.llf    667,131,904 bytes (636.23 MiB)
+```
 
 一条命令：
 
@@ -112,24 +119,25 @@ osa run --system yllm-mono-qemu -j 8 --quiet
 实际串口输出（截断）：
 
 ```
-[mono-user] load ok entry=1207959552 segments=3
 [yllm-test] start
-[yllm-test] dummy model ok
-[yllm-test] engine ready vocab=128 hidden=32 layers=1
-[yllm-test] prompt tokens: 5
-[yllm-test] token id=63
-...
-[yllm-test] prefill: 5 tokens 0 ms
-[yllm-test] decode: 8 tokens 0 ms
+[yllm-test] model /mnt/model.llf
+[yllm-test] vocab ok 32000
+[yllm-test] engine ready vocab=32000 hidden=2048 layers=22
+[yllm-test] prompt tokens: 1
+[yllm-test] token id=3561
+[yllm-test] prefill: 1 tokens 13500 ms
+[yllm-test] decode: 0 tokens 0 ms
 [yllm-test] generate ok
+[yllm-test] text=" Mag"
 [yllm-test] done
 ```
 
-当前边界：
+实现说明与当前边界：
 
-- QEMU profile 用 1 GiB `raspi3b`，VFS ramfs 的 `/tmp` 易失文件上限 256 KiB，演示先使用 `convert_dummy` 生成的小 LLF 模型验证完整推理闭环；
-- 真实模型（例如 `tinyllama-1.1b-chat-v1.0.Q4_K_M.llf`，约 637 MiB）已在宿主机用同一 yllm 推理核心跑通；要放进 QEMU，需要把块设备/大文件与 EL0 大地址空间文件 mmap（按需分页）接入，而不是 mmap 时整文件拷贝进用户堆；
-- 仍待接入：模型持久化存储、真实权重加载、网络 `serve/` 与 GPU 后端；`baremetal` 下的真实 Pi 5 部署也还是后续目标。
+- QEMU `raspi3b` 是 1 GiB 内存、Cortex-A53 TCG；`.llf` 模型约 637 MiB，不能整文件拷入 EL0 匿名堆。`yllm` 的第二个补丁把权重访问改成“按层复用窗口”，`engine_init` 默认 Q8 KV，模型权重通过 `services/vfs` 的 OAFS2 文件系统按层 `pread` 读取；
+- `raspi3b` 的 QEMU `generic-sdhci` 能力寄存器没有 SDMA/ADMA，SD 卡 PIO 读 637 MiB 会非常慢，因此测试 profile 用 QEMU generic loader 预装模型盘到 RAM，由 `mem-blk` 作为只读 `block.v1` 提供；
+- 回调在采样出第一个 token 后终止，跳过额外的 decode forward，所以 `decode: 0 tokens` 是预期行为；token 与 `text=" Mag"` 来自真实 TinyLlama 权重；
+- 剩余目标：模型仍在宿主依赖路径 `../yllm/models/...`，真实 Pi 5 部署、GPU 后端与 `serve/` 网络服务尚未接入；SD 卡路径保留用于普通文件系统。
 
 ---
 

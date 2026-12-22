@@ -326,6 +326,12 @@ void kernel_main(const oa_boot_info_t *boot) {
     if (pmm_init_map(&boot->memmap) != 0) {
         halt("pmm init failed");
     }
+    {
+        extern void oa_boot_reserve_ram(void) __attribute__((weak));
+        if (oa_boot_reserve_ram) {
+            oa_boot_reserve_ram();
+        }
+    }
     serial_puts("[oa] pmm ok, free pages=");
     serial_putu(pmm_free_count());
     serial_putc('\n');

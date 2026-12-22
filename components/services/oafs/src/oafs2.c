@@ -486,14 +486,28 @@ long oafs2_read(int ino, unsigned long offset, void *buf, unsigned long len) {
         unsigned long pos = offset + done;
         unsigned long lba = node.first_block + pos / OAFS2_SECTOR_SIZE;
         unsigned long within = pos % OAFS2_SECTOR_SIZE;
+        unsigned long remaining = len - done;
+        unsigned char *dst = (unsigned char *)buf + done;
+        if (within == 0 && remaining >= OAFS2_SECTOR_SIZE &&
+            (((unsigned long)dst) & 3UL) == 0) {
+            unsigned long sectors = remaining / OAFS2_SECTOR_SIZE;
+            if (sectors > 256UL) {
+                sectors = 256UL;
+            }
+            if (block_read(g_dev, lba, (unsigned int)sectors, dst) != 0) {
+                return -5;
+            }
+            done += sectors * OAFS2_SECTOR_SIZE;
+            continue;
+        }
         unsigned long chunk = OAFS2_SECTOR_SIZE - within;
-        if (chunk > len - done) {
-            chunk = len - done;
+        if (chunk > remaining) {
+            chunk = remaining;
         }
         if (block_read(g_dev, lba, 1, g_sector) != 0) {
             return -5;
         }
-        memcpy((unsigned char *)buf + done, g_sector + within, chunk);
+        memcpy(dst, g_sector + within, chunk);
         done += chunk;
     }
     return (long)done;

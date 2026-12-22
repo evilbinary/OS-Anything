@@ -9,7 +9,7 @@ metadata:
   name: yllm-mono-qemu
   version: 0.1.0
   channel: edge
-  description: "ARMv8-A QEMU Raspberry Pi 3B monolithic EL0 系统：kernel-pro + process-mt + syscall-mono + syscall-mono-posix + musl + 第三方 yllm 推理核心移植，验证 dummy LLF 转换、词表加载、prefill/decode 与 token 采样。"
+  description: "ARMv8-A QEMU Raspberry Pi 3B monolithic EL0 系统：kernel-pro + process-mt + syscall-mono + syscall-mono-posix + musl + services/vfs + 第三方 yllm 推理核心，从 OAFS2 模型盘加载 tinyllama-1.1b-chat Q4_K_M LLF 并完成真实 prefill/token 采样。"
   author: "evilbinary <rootntsd@gmail.com>"
   license: Apache-2.0
 
@@ -20,7 +20,7 @@ toolchain: aarch64-none-elf
 
 verify:
   kind: image
-  timeout: 30
+  timeout: 60
   expect:
     - "platform raspi3-qemu"
     - "[oa] kernel"
@@ -32,9 +32,10 @@ verify:
     - "[mono-user] load ok entry="
     - "[oa] thread sched start"
     - "[yllm-test] start"
-    - "[yllm-test] dummy model ok"
-    - "[yllm-test] engine ready vocab=128"
-    - "[yllm-test] prompt tokens:"
+    - "[yllm-test] model /mnt/model.llf"
+    - "[yllm-test] vocab ok 32000"
+    - "[yllm-test] engine ready vocab=32000"
+    - "[yllm-test] prompt tokens: 1"
     - "[yllm-test] token id="
     - "[yllm-test] prefill:"
     - "[yllm-test] decode:"
@@ -72,6 +73,11 @@ assembly:
     timerh: { component: timer-bcm2836@0.1.0, domain: kernel }
     loader: { component: loader-elf@0.1.0, domain: kernel }
     user-loader: { component: mono-user-loader@0.1.0, domain: kernel }
+    block: { component: mem-blk@0.1.0, domain: kernel }
+    vfs: { component: services/vfs@0.1.0, domain: kernel }
+    oafs: { component: oafs@0.1.0, domain: kernel }
+    fat32: { component: fat32@0.1.0, domain: kernel }
+    ext2: { component: ext2@0.1.0, domain: kernel }
     init:
       component: yllm-test@0.1.0
       domain: init
@@ -84,6 +90,9 @@ policy:
 build:
   reproducible: true
   user_libs: [musl, yllm]
+  oafs2_files:
+    - { path: model.llf, source: ../yllm/models/tinyllama-1.1b-chat-v1.0.Q4_K_M.llf }
+    - { path: vocab.txt, source: ../yllm/models/tinyllama.vocab.txt }
 
 run:
   machine: raspi3b
@@ -97,5 +106,14 @@ run:
       display: none
     gui:
       display: cocoa
+  disks:
+    - id: root
+      file: model.img
+      size: 1G
+      interface: ram
+      addr: "0x14000000"
+      cache: writethrough
+      formats:
+        - { type: oafs2, lba: 2048 }
   extra_args:
     - "-audio none"

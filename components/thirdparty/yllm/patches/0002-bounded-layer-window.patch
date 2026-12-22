@@ -1,0 +1,289 @@
+--- a/inference/include/llf.h
++++ b/inference/include/llf.h
+@@ -194,9 +194,16 @@
+     int fd;
+     void* hfile;
+     void* hmap;
++    /* Bounded-memory layer window (systems without whole-file mmap). */
++    void* hdr;
++    uint8_t* win;
++    uint64_t win_cap;
++    uint32_t win_layer;
++    int win_mode;
+ } WMap;
+ 
+ int llf_read(const WMap* map, LlModel* out);
++const uint8_t* wmap_layer(WMap* m, const LlModel* model, uint32_t layer);
+ int llf_check(const char* path, char* err, size_t errlen);
+ const char* llf_dtype_name(uint32_t dtype);
+ 
+--- a/inference/core/platform.c
++++ b/inference/core/platform.c
+@@ -352,9 +352,25 @@
+ }
+ #endif
+ 
++#ifndef _WIN32
++static int yread_at(int fd, uint64_t off, void* buf, size_t len)
++{
++    uint8_t* p = (uint8_t*)buf;
++    size_t done = 0;
++    while (done < len) {
++        ssize_t r = pread(fd, p + done, len - done, (off_t)(off + done));
++        if (r <= 0) return -1;
++        done += (size_t)r;
++    }
++    return 0;
++}
++#endif
++
+ int wmap_open(const char* path, WMap* m)
+ {
+     memset(m, 0, sizeof(WMap));
++    m->fd = -1;
++    m->win_layer = 0xffffffffu;
+     if (yfile_size(path, &m->size) != 0) return -1;
+ #ifdef _WIN32
+     wchar_t wp[2048];
+@@ -370,10 +386,40 @@
+ #else
+     m->fd = open(path, O_RDONLY);
+     if (m->fd < 0) return -1;
++#ifdef __linux__
+     m->base = mmap(NULL, m->size, PROT_READ, MAP_SHARED, m->fd, 0);
+     if (m->base == MAP_FAILED) { close(m->fd); m->fd = -1; return -1; }
+-#ifdef __linux__
+     madvise(m->base, (size_t)m->size, MADV_WILLNEED);
++#else
++    {
++        if (m->size < LLF_HEADER_SIZE) { close(m->fd); m->fd = -1; return -1; }
++        LlfHeader h;
++        if (yread_at(m->fd, 0, &h, sizeof(h)) != 0) {
++            close(m->fd); m->fd = -1; return -1;
++        }
++        uint32_t n_layers = h.n_blocks + 3;
++        uint64_t hdr_size = (uint64_t)LLF_HEADER_SIZE +
++                            (uint64_t)n_layers * LLF_DIR_ENTRY_SIZE +
++                            (uint64_t)n_layers * BLOCK_TENSORS_MTP * LLF_TENSOR_META_SIZE;
++        if (hdr_size > m->size) { close(m->fd); m->fd = -1; return -1; }
++        m->hdr = ymalloc((size_t)hdr_size);
++        if (yread_at(m->fd, 0, m->hdr, (size_t)hdr_size) != 0) {
++            free(m->hdr); m->hdr = NULL; close(m->fd); m->fd = -1; return -1;
++        }
++        m->base = m->hdr;
++        m->win_mode = 1;
++        m->win_layer = 0xffffffffu;
++        {
++            const LlfLayerDir* dir =
++                (const LlfLayerDir*)((const uint8_t*)m->hdr + LLF_HEADER_SIZE);
++            uint64_t maxsz = 0;
++            uint32_t li;
++            for (li = 0; li < n_layers; li++) {
++                if (dir[li].size > maxsz) maxsz = dir[li].size;
++            }
++            m->win_cap = maxsz;
++        }
++    }
+ #endif
+ #endif
+     return 0;
+@@ -386,10 +432,17 @@
+     if (m->hmap) CloseHandle((HANDLE)m->hmap);
+     if (m->hfile) CloseHandle((HANDLE)m->hfile);
+ #else
+-    if (m->base) munmap(m->base, m->size);
+-    if (m->fd >= 0) close(m->fd);
++    if (m->win_mode) {
++        if (m->win) free(m->win);
++        if (m->hdr) free(m->hdr);
++        if (m->fd >= 0) close(m->fd);
++    } else {
++        if (m->base) munmap(m->base, m->size);
++        if (m->fd >= 0) close(m->fd);
++    }
+ #endif
+     memset(m, 0, sizeof(WMap));
++    m->fd = -1;
+ }
+ 
+ void ws_prefetch(const Ws* ws, uint32_t layer)
+@@ -464,6 +517,27 @@
+ const void* ws_layer_ptr(const Ws* ws, uint32_t layer)
+ {
+     return (const uint8_t*)ws->map.base + ws->model.dir[layer].offset;
++}
++
++const uint8_t* wmap_layer(WMap* m, const LlModel* model, uint32_t layer)
++{
++    if (!m || !model || layer >= model->n_layers) return 0;
++    if (!m->win_mode) return (const uint8_t*)m->base + model->dir[layer].offset;
++    uint64_t off = model->dir[layer].offset;
++    uint64_t sz = model->dir[layer].size;
++    if (!m->win) {
++        uint64_t cap = m->win_cap ? m->win_cap : sz;
++        if (cap < sz) cap = sz;
++        m->win = (uint8_t*)ymalloc((size_t)cap);
++        m->win_layer = 0xffffffffu;
++    }
++    if (m->win_layer == layer) return m->win;
++    if (yread_at(m->fd, off, m->win, (size_t)sz) != 0) {
++        m->win_layer = 0xffffffffu;
++        return 0;
++    }
++    m->win_layer = layer;
++    return m->win;
+ }
+ 
+ /* 查询 [off, off+sz) 是否完全驻留在页缓存: 1=完全驻留, 0=未完全, -1=平台不支持 */
+--- a/inference/core/engine.c
++++ b/inference/core/engine.c
+@@ -34,7 +34,8 @@
+     Ws* ws = &e->ws;
+     LlModel* m = &ws->model;
+     const LlfHeader* h = &m->h;
+-    const uint8_t* base = (const uint8_t*)ws->map.base + m->dir[0].offset;
++    const uint8_t* base = wmap_layer(&ws->map, m, 0);
++    if (!base) return;
+     const LlfTensorMeta* tm = &m->metas[m->base_idx[0]];
+     switch (tm->dtype) {
+     case DT_F32: embed_f32(dst, base + tm->offset, token, h->hidden); break;
+@@ -331,9 +332,9 @@
+     e->layer_end = m->n_layers;
+     e->kv_dim = kv_dim;
+     e->max_seq = m->h.max_seq;
+-    e->kv = (uint8_t*)ycalloc((size_t)(2 * m->h.n_blocks + 1) * e->max_seq * kv_dim * 2, 1);
+-    e->kv_row_sz = kv_dim * 2;   /* f16 行 */
+-    e->kv_q8 = 0;
++    e->kv_row_sz = kv_dim + 2;   /* bounded-memory default: q8 KV row */
++    e->kv_q8 = 1;
++    e->kv = (uint8_t*)ycalloc((size_t)(2 * m->h.n_blocks + 1) * e->max_seq * e->kv_row_sz, 1);
+     e->x = (float*)ycalloc(hidden, 4);
+     e->hb = (float*)ycalloc(hidden, 4 * 9);
+     /* hb2 需容纳 q(q_dim) + k(kv_dim) + v(kv_dim) + att_out(hidden); 至少 9*hidden */
+@@ -569,31 +570,34 @@
+     }
+     if (off + (int)nb != n) return;
+     {
+-        const uint8_t* base = (const uint8_t*)ws->map.base;
+         const LlfTensorMeta* fn = &m->metas[m->base_idx[h->n_blocks + 1]];
+         const LlfTensorMeta* out = &m->metas[m->base_idx[h->n_blocks + 2]];
+         float eps;
+         float* xlast = e->pb + (size_t)(nb - 1) * hidden;
+         memcpy(&eps, &h->norm_eps_bits, 4);
+-        rmsnorm(e->x, xlast, base + m->dir[h->n_blocks + 1].offset + fn->offset,
++        const uint8_t* fnbase = wmap_layer(&ws->map, m, h->n_blocks + 1);
++        if (!fnbase) return;
++        rmsnorm(e->x, xlast, fnbase + fn->offset,
+                 hidden, eps, fn->dtype);
++        const uint8_t* outbase = wmap_layer(&ws->map, m, h->n_blocks + 2);
++        if (!outbase) return;
+ #if YLLM_TENSOR_STREAM
+         if (ws->budget > 0) {
+             size_t rbytes = matmul_row_bytes(out->dtype, h->hidden);
+             uint32_t dl = h->n_blocks + 2;
+             if (rbytes > 0)
+-                lm_head_chunked(e, base + m->dir[dl].offset + out->offset,
++                lm_head_chunked(e, outbase + out->offset,
+                                 m->dir[dl].offset + out->offset,
+                                 h->hidden, h->vocab, out->dtype);
+             else
+-                matmul(e->logits, e->x, base + m->dir[dl].offset + out->offset,
++                matmul(e->logits, e->x, outbase + out->offset,
+                        h->vocab, hidden, out->dtype);
+         } else {
+-            matmul(e->logits, e->x, base + m->dir[h->n_blocks + 2].offset + out->offset,
++            matmul(e->logits, e->x, outbase + out->offset,
+                    h->vocab, hidden, out->dtype);
+         }
+ #else
+-        matmul(e->logits, e->x, base + m->dir[h->n_blocks + 2].offset + out->offset,
++        matmul(e->logits, e->x, outbase + out->offset,
+                h->vocab, hidden, out->dtype);
+ #endif
+         if (e->ops && e->ops->post_logits)
+@@ -741,7 +745,6 @@
+     Ws* ws = &e->ws;
+     LlModel* m = &ws->model;
+     const LlfHeader* h = &m->h;
+-    const uint8_t* base = (const uint8_t*)ws->map.base + m->dir[i].offset;
+     int on_dev = layer_in_gpu_range(e, i);
+     if (i == 0) {
+         int got = 0;
+@@ -779,6 +782,8 @@
+             float eps;
+             memcpy(&eps, &h->norm_eps_bits, 4);
+             const LlfTensorMeta* tm = &m->metas[m->base_idx[i]];
++            const uint8_t* base = wmap_layer(&ws->map, m, i);
++            if (!base) return;
+             rmsnorm(e->x, e->x, base + tm->offset, h->hidden, eps, tm->dtype);
+         }
+     } else {
+@@ -789,6 +794,8 @@
+             engine_dev_sync_x(e);
+             engine_dev_mark_x_host(e);
+             const LlfTensorMeta* tm = &m->metas[m->base_idx[i]];
++            const uint8_t* base = wmap_layer(&ws->map, m, i);
++            if (!base) return;
+             if (tm->ndim == 2 && tm->size >= (uint64_t)h->hidden * 4) {
+ #if YLLM_TENSOR_STREAM
+                 size_t rbytes = matmul_row_bytes(tm->dtype, h->hidden);
+@@ -1064,7 +1071,6 @@
+     uint32_t b;
+     for (b = 0; b < (uint32_t)n; b++)
+         memcpy(e->pb + (size_t)b * hidden, xin + (size_t)b * hidden, (size_t)hidden * 4);
+-    const uint8_t* base = (const uint8_t*)ws->map.base;
+     float eps;
+     memcpy(&eps, &h->norm_eps_bits, 4);
+     uint32_t i;
+@@ -1078,11 +1084,15 @@
+             /* MTP 块不进主干, 仅 MTP 预测时使用 */
+         } else if (i == h->n_blocks + 1) {
+             const LlfTensorMeta* fn = &m->metas[m->base_idx[i]];
++            const uint8_t* base = wmap_layer(&ws->map, m, i);
++            if (!base) return -1;
+             rmsnorm(e->x, e->pb + (size_t)(n - 1) * hidden,
+-                    base + m->dir[i].offset + fn->offset, hidden, eps, fn->dtype);
++                    base + fn->offset, hidden, eps, fn->dtype);
+         } else {
+             const LlfTensorMeta* out = &m->metas[m->base_idx[i]];
+-            matmul(e->logits, e->x, base + m->dir[i].offset + out->offset,
++            const uint8_t* base = wmap_layer(&ws->map, m, i);
++            if (!base) return -1;
++            matmul(e->logits, e->x, base + out->offset,
+                    h->vocab, hidden, out->dtype);
+             if (e->ops && e->ops->post_logits)
+                 e->ops->post_logits(e);
+--- a/inference/arch/llama.c
++++ b/inference/arch/llama.c
+@@ -26,7 +26,8 @@
+ 
+ int arch_llama_fwd_block(Engine* e, uint32_t layer, uint32_t pos)
+ {
+-    const uint8_t* base = (const uint8_t*)e->ws.map.base + e->ws.model.dir[layer].offset;
++    const uint8_t* base = wmap_layer(&e->ws.map, &e->ws.model, layer);
++    if (!base) return -1;
+     return arch_llama_fwd_block_at(e, layer, pos, base, e->kv, 0);
+ }
+ 
+@@ -41,7 +42,8 @@
+     Ws* ws = &e->ws;
+     LlModel* m = &ws->model;
+     const LlfHeader* h = &m->h;
+-    const uint8_t* base = (const uint8_t*)ws->map.base + m->dir[layer].offset;
++    const uint8_t* base = wmap_layer(&ws->map, m, layer);
++    if (!base) return -1;
+     uint32_t hidden = h->hidden;
+     uint32_t kv_dim = h->n_kv_heads * h->head_dim;
+     float eps, theta;
+--- a/inference/arch/qwen.c
++++ b/inference/arch/qwen.c
+@@ -4,7 +4,8 @@
+ 
+ int arch_qwen_fwd_block(Engine* e, uint32_t layer, uint32_t pos)
+ {
+-    const uint8_t* base = (const uint8_t*)e->ws.map.base + e->ws.model.dir[layer].offset;
++    const uint8_t* base = wmap_layer(&e->ws.map, &e->ws.model, layer);
++    if (!base) return -1;
+     return arch_llama_fwd_block_at(e, layer, pos, base, e->kv, 1);
+ }
+ 

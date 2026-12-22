@@ -36,6 +36,7 @@ from ..oafs2_image import (
     DATA_START_LBA as OAFS2_DATA_START_LBA,
     ROOT_DIR_BLOCKS as OAFS2_ROOT_DIR_BLOCKS,
     format_disk as format_oafs2,
+    format_disk_sources as format_oafs2_sources,
     is_formatted as oafs2_is_formatted,
 )
 from .stub import not_implemented
@@ -673,10 +674,17 @@ def _build_t113_sd_image(
     return sd_name
 
 
-def _create_disks(image_dir: Path, run_cfg: dict) -> None:
+def _create_disks(image_dir: Path, run_cfg: dict,
+                  min_sizes: dict[str, int] | None = None) -> None:
     for disk in run_cfg.get("disks") or []:
         name = disk.get("file")
         size = _disk_size(disk)
+        if name and min_sizes and name in min_sizes:
+            needed = int(min_sizes[name])
+            if needed > size:
+                size = needed
+                if str(disk.get("interface") or "virtio") == "sd" and size & (size - 1):
+                    size = 1 << (size - 1).bit_length()
         if not name or size <= 0:
             continue
         path = image_dir / name
@@ -1314,6 +1322,12 @@ def _disk_args(run_cfg: dict, prefix: str) -> str:
                 f'-drive "if=sd,id={disk_id},file={prefix}{name},format=raw"'
             )
             continue
+        if interface == "ram":
+            addr = str(disk.get("addr") or "0x14000000")
+            args.append(
+                f'-device "loader,file={prefix}{name},addr={addr},force-raw=on"'
+            )
+            continue
         if interface != "virtio":
             continue
         cache = disk.get("cache") or "writethrough"
@@ -1564,7 +1578,7 @@ def _write_run_scripts(
 
 FINGERPRINT_SUFFIXES = {
     ".c", ".h", ".S", ".s", ".ld", ".rs", ".toml", ".yml", ".yaml", ".py",
-    ".csv", ".bin", ".img",
+    ".csv", ".bin", ".img", ".patch",
 }
 
 
@@ -2635,7 +2649,42 @@ def build(
     except ValueError as exc:
         return _error(str(exc))
     run_cfg = run_configs.get("default") or {}
-    _create_disks(image_dir, run_cfg)
+    oafs2_specs = []
+    for item in build_cfg.get("oafs2_files") or []:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("path") or "").strip("/")
+        source = item.get("source")
+        if not name or not source:
+            continue
+        source_path = Path(str(source))
+        if not source_path.is_absolute():
+            source_path = root / source_path
+        if not source_path.is_file():
+            return _error(f"oafs2_files source not found: {source_path}")
+        oafs2_specs.append((name, source_path))
+    min_sizes = {}
+    if oafs2_specs:
+        need_blocks = OAFS2_DATA_START_LBA - 2048 + OAFS2_ROOT_DIR_BLOCKS
+        for _name, source_path in oafs2_specs:
+            size = source_path.stat().st_size
+            need_blocks += (size + 511) // 512
+        need_bytes = need_blocks * 512
+        for disk in run_cfg.get("disks") or []:
+            for fmt in disk.get("formats") or []:
+                if fmt.get("type") == "oafs2" and disk.get("file"):
+                    min_sizes[str(disk["file"])] = need_bytes
+                    break
+            if min_sizes:
+                break
+    _create_disks(image_dir, run_cfg, min_sizes)
+    if oafs2_specs:
+        for disk in run_cfg.get("disks") or []:
+            if any(fmt.get("type") == "oafs2" for fmt in disk.get("formats") or []):
+                disk_path = image_dir / str(disk.get("file") or "")
+                if disk_path.is_file():
+                    format_oafs2_sources(disk_path, oafs2_specs)
+                    break
     try:
         ext2_files = []
         for file_spec in build_cfg.get("ext2_files") or []:

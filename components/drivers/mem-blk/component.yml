@@ -1,0 +1,39 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-22
+
+apiVersion: osa/v0
+kind: Component
+id: mem-blk
+role: driver
+version: 0.1.0
+status: experimental
+description: "QEMU loader 内存盘块设备（block.v1）：把宿主模型盘镜像由 QEMU -device loader 预装到 guest RAM 0x14000000，内核启动时保留该物理区间，VFS 可像磁盘一样挂载其中的 OAFS2 文件系统。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: [block.v1]
+requires: []
+
+architectures: [arm64]
+
+protocol: block
+matches:
+  - "memory:preloaded-disk"
+
+compatibility:
+  families: [monolithic]
+  domain: [kernel]
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/mem_blk.c
+    include:
+      - ../../common/include
+      - ../../kernel/pmm/include
+    description: guest RAM 预装模型盘 block.v1 只读实现，并保留加载区间

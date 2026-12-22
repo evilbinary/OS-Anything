@@ -124,3 +124,89 @@ def format_disk(path: Path, files=None) -> None:
         )
         handle.seek(BASE_LBA * SECTOR)
         handle.write(superblock)
+
+
+def format_disk_sources(path: Path, files) -> int:
+    """Rewrite an OA-FS2 image with large source files using streaming I/O.
+
+    ``files`` is a list of ``(name, source_path)`` pairs.  The kernel OAFS2
+    reader addresses files linearly by block number, so payloads are copied
+    sequentially after the root directory; the on-disk bitmap only tracks the
+    first 8 sectors (enough for the default in-memory allocator), while the
+    inode block count/size describe the full payload.
+    """
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    entries = []
+    next_lba = DATA_START_LBA + ROOT_DIR_BLOCKS
+    max_bits = BITMAP_BLOCKS * SECTOR * 8
+    for name, src in files:
+        src = Path(src)
+        size = src.stat().st_size
+        blocks = _blocks_for(size)
+        entries.append((str(name)[:47], src, size, next_lba, blocks))
+        next_lba += blocks
+    required = next_lba * SECTOR
+    handle = path.open("r+b") if path.exists() else path.open("w+b")
+    with handle:
+        handle.seek(0, 2)
+        if handle.tell() < required:
+            handle.truncate(required)
+        inode_table = bytearray(INODE_TABLE_BLOCKS * SECTOR)
+        root = INODE.pack(
+            1, TYPE_DIR, 0, DATA_START_LBA, ROOT_DIR_BLOCKS,
+            ROOT_DIR_BLOCKS * SECTOR, b"\0" * 104
+        )
+        inode_table[0:INODE_SIZE] = root
+        dir_block = bytearray(ROOT_DIR_BLOCKS * SECTOR)
+        for index, (name, _src, size, first_lba, blocks) in enumerate(entries):
+            raw_name = name.encode("utf-8")[:47]
+            entry = DIRENT.pack(raw_name, index + 1, TYPE_FILE, 0, 0)
+            dir_block[index * DIRENT_SIZE:(index + 1) * DIRENT_SIZE] = entry
+            inode = INODE.pack(
+                1, TYPE_FILE, 0, first_lba, blocks, size, b"\0" * 104
+            )
+            offset = (index + 1) * INODE_SIZE
+            inode_table[offset:offset + INODE_SIZE] = inode
+        bitmap = bytearray(BITMAP_BLOCKS * SECTOR)
+        for bit in range(ROOT_DIR_BLOCKS):
+            _set_bit(bitmap, bit)
+        for _name, _src, _size, first_lba, blocks in entries:
+            start = first_lba - DATA_START_LBA
+            for bit in range(start, min(start + blocks, max_bits)):
+                _set_bit(bitmap, bit)
+        handle.seek(INODE_TABLE_LBA * SECTOR)
+        handle.write(inode_table)
+        handle.seek(BITMAP_LBA * SECTOR)
+        handle.write(bitmap)
+        handle.seek(DATA_START_LBA * SECTOR)
+        handle.write(dir_block)
+        for _name, src, size, first_lba, blocks in entries:
+            handle.seek(first_lba * SECTOR)
+            remaining = size
+            with src.open("rb") as inp:
+                while remaining > 0:
+                    chunk = inp.read(min(1 << 20, remaining))
+                    if not chunk:
+                        break
+                    handle.write(chunk)
+                    remaining -= len(chunk)
+            pad = blocks * SECTOR - size
+            if pad:
+                handle.write(b"\0" * pad)
+        superblock = SUPER.pack(
+            MAGIC,
+            VERSION,
+            SECTOR,
+            INODE_COUNT,
+            INODE_TABLE_LBA,
+            INODE_TABLE_BLOCKS,
+            BITMAP_LBA,
+            BITMAP_BLOCKS,
+            DATA_START_LBA,
+            0,
+            b"\0" * 468,
+        )
+        handle.seek(BASE_LBA * SECTOR)
+        handle.write(superblock)
+    return required

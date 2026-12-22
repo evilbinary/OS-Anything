@@ -500,6 +500,10 @@ static long mono_posix_console_read(long buf, long len) {
     return rc != 0 ? rc : (long)got;
 }
 
+#define OA_POSIX_READ_BOUNCE (1024UL * 1024UL)
+static unsigned char g_posix_read_buf[OA_POSIX_READ_BOUNCE]
+    __attribute__((aligned(16)));
+
 static long mono_posix_read(long fd, long buf, long len,
                             long a3, long a4, long a5) {
     (void)a3;
@@ -521,12 +525,12 @@ static long mono_posix_read(long fd, long buf, long len,
     if (pid <= 0) {
         return OA_POSIX_EINVAL;
     }
-    char kbuf[128];
+    char *kbuf = (char *)g_posix_read_buf;
     long total = 0;
     while (total < len) {
         unsigned long want = (unsigned long)(len - total);
-        if (want > sizeof(kbuf)) {
-            want = sizeof(kbuf);
+        if (want > sizeof(g_posix_read_buf)) {
+            want = sizeof(g_posix_read_buf);
         }
         long n = vfs_read(pid, (int)fd, kbuf, want);
         if (n < 0) {

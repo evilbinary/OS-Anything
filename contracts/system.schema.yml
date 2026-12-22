@@ -317,7 +317,9 @@ properties:
             size:
               type: string
             interface:
-              enum: [virtio, sd]
+              enum: [virtio, sd, ram]
+            addr:
+              type: string
             format:
               enum: [raw, oafs2]
             formats:

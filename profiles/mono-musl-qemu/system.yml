@@ -112,6 +112,11 @@ assembly:
     timerh: { component: timer-bcm2836@0.1.0, domain: kernel }
     loader: { component: loader-elf@0.1.0, domain: kernel }
     user-loader: { component: mono-user-loader@0.1.0, domain: kernel }
+    block: { component: ram-blk@0.1.0, domain: kernel }
+    vfs: { component: services/vfs@0.1.0, domain: kernel }
+    oafs: { component: oafs@0.1.0, domain: kernel }
+    fat32: { component: fat32@0.1.0, domain: kernel }
+    ext2: { component: ext2@0.1.0, domain: kernel }
     init:
       component: musl-posix-test@0.1.0
       domain: init

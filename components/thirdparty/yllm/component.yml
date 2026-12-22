@@ -33,6 +33,7 @@ third_party:
   strip: 1
   patches:
     - patches/0001-convert-dummy-mtp-stride.patch
+    - patches/0002-bounded-layer-window.patch
 
 implementations:
   default:
