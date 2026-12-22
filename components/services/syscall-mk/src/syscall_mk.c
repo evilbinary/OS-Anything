@@ -370,8 +370,14 @@ static long sys_shm_destroy(long id, long a1, long a2, long a3, long a4,
 void *mk_exit_current(int code) {
     int pid = process_current();
     oa_aspace_t space = pid > 0 ? process_aspace(pid) : 0;
+    const char *name = pid > 0 ? process_name(pid) : "";
+    if (!name || !name[0]) {
+        name = "?";
+    }
     serial_puts("[oa] task exit pid=");
     serial_putu((unsigned long long)pid);
+    serial_puts(" name=");
+    serial_puts(name);
     serial_puts(" code=");
     serial_putu((unsigned long long)(unsigned int)code);
     serial_putc('\n');
@@ -1134,6 +1140,26 @@ static long sys_clock_get(long a0, long a1, long a2, long a3, long a4,
     return (long)timer_ticks();
 }
 
+/* Read-only monotonic uptime in milliseconds for every process.  Unlike
+ * MK_SYS_CLOCK_GET, which is restricted to the clock service, this is a
+ * direct syscall and never goes through the single-threaded clock user
+ * service (so another client's sleep request cannot stall it). */
+static long sys_monotonic_ms(long a0, long a1, long a2, long a3, long a4,
+                             long a5) {
+    (void)a0;
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    unsigned long long ticks = timer_ticks();
+    unsigned int hz = timer_freq();
+    if (hz == 0) {
+        return (long)ticks;
+    }
+    return (long)((ticks * 1000ULL) / hz);
+}
+
 static long sys_yield(long a0, long a1, long a2, long a3, long a4, long a5) {
     (void)a0;
     (void)a1;
@@ -1838,6 +1864,7 @@ int mk_syscall_init(void) {
         syscall_register(MK_SYS_IPC_CALL, sys_ipc_call) != 0 ||
         syscall_register(MK_SYS_IPC_SEND, sys_ipc_send) != 0 ||
         syscall_register(MK_SYS_CLOCK_GET, sys_clock_get) != 0 ||
+        syscall_register(MK_SYS_MONOTONIC_MS, sys_monotonic_ms) != 0 ||
         syscall_register(MK_SYS_TASK_INFO, sys_task_info) != 0 ||
         syscall_register(MK_SYS_SPAWN, sys_spawn) != 0 ||
         syscall_register(MK_SYS_WAIT, sys_wait) != 0 ||

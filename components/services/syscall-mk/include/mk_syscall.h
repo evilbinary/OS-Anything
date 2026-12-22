@@ -93,6 +93,7 @@
 #define MK_SYS_APP_IMAGE 68
 #define MK_SYS_SIGTAKE 69
 #define MK_SYS_EXEC_TAKE 70
+#define MK_SYS_MONOTONIC_MS 71
 
 #define MK_CAP_OBJ_ENDPOINT 1
 #define MK_CAP_OBJ_IRQ 2
