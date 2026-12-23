@@ -1147,20 +1147,204 @@ void backend_render_rounded_rect_with_border(Rect *rect, Color bg_color,
     }
 }
 
-void backend_render_shadow(const Rect *rect, int radius, int offset_x,
-                           int offset_y, int blur, int spread, Color color) {
-    (void)blur;
-    if (!rect || color.a == 0) {
+/* ---- blurred drop shadow ------------------------------------------------ */
+
+/* Fills the shadow body coverage into an 8-bit alpha map. */
+static void shadow_fill_alpha(uint8_t *alpha, int aw, int x0, int y0, int w,
+                              int h, int radius, unsigned char a) {
+    if (!alpha || w <= 0 || h <= 0 || a == 0) {
         return;
     }
-    Rect r = *rect;
-    r.x += offset_x - spread;
-    r.y += offset_y - spread;
-    r.w += spread * 2;
-    r.h += spread * 2;
-    if (r.w > 0 && r.h > 0) {
-        rounded_rect_color(&r, color, radius + (spread > 0 ? spread : 0));
+    int r = radius;
+    if (r < 0) {
+        r = 0;
     }
+    if (r > w / 2) {
+        r = w / 2;
+    }
+    if (r > h / 2) {
+        r = h / 2;
+    }
+    float fx = (float)x0;
+    float fy = (float)y0;
+    float fw = (float)w;
+    float fh = (float)h;
+    float fr = (float)r;
+    for (int py = 0; py < h; py++) {
+        int y = y0 + py;
+        uint8_t *row = alpha + (size_t)y * (size_t)aw;
+        int corner = r > 0 && (py < r || py >= h - r);
+        if (!corner) {
+            memset(row + x0, a, (size_t)w);
+            continue;
+        }
+        int mid_l = x0 + r;
+        int mid_r = x0 + w - r;
+        if (mid_l < mid_r) {
+            memset(row + mid_l, a, (size_t)(mid_r - mid_l));
+        }
+        for (int x = x0; x < mid_l; x++) {
+            int cov = aa_coverage(rrect_sdf((float)x + 0.5f,
+                                            (float)y + 0.5f, fx, fy, fw, fh,
+                                            fr));
+            row[x] = (uint8_t)(((unsigned int)a * (unsigned int)cov + 127U) /
+                               255U);
+        }
+        for (int x = mid_r; x < x0 + w; x++) {
+            int cov = aa_coverage(rrect_sdf((float)x + 0.5f,
+                                            (float)y + 0.5f, fx, fy, fw, fh,
+                                            fr));
+            row[x] = (uint8_t)(((unsigned int)a * (unsigned int)cov + 127U) /
+                               255U);
+        }
+    }
+}
+
+/* Separable sliding-window box blur on an 8-bit coverage map.  A couple of
+ * passes approximate a Gaussian falloff (same approach as upstream YUI's
+ * SDL/desktop shadow cache) without per-pixel kernel lookups. */
+static void shadow_blur_alpha(uint8_t *alpha, int w, int h, int radius) {
+    if (radius <= 0 || w <= 0 || h <= 0) {
+        return;
+    }
+    if (radius > 24) {
+        radius = 24;
+    }
+    uint8_t *tmp = (uint8_t *)malloc((size_t)w * (size_t)h);
+    if (!tmp) {
+        return;
+    }
+    int win = radius * 2 + 1;
+    for (int y = 0; y < h; y++) {
+        const uint8_t *s = alpha + (size_t)y * (size_t)w;
+        uint8_t *d = tmp + (size_t)y * (size_t)w;
+        int sum = 0;
+        for (int k = -radius; k <= radius; k++) {
+            int sx = k < 0 ? 0 : (k >= w ? w - 1 : k);
+            sum += (int)s[sx];
+        }
+        for (int x = 0; x < w; x++) {
+            d[x] = (uint8_t)(sum / win);
+            int out = x - radius;
+            int in = x + radius + 1;
+            if (out < 0) {
+                out = 0;
+            }
+            if (in >= w) {
+                in = w - 1;
+            }
+            sum += (int)s[in] - (int)s[out];
+        }
+    }
+    for (int x = 0; x < w; x++) {
+        int sum = 0;
+        for (int k = -radius; k <= radius; k++) {
+            int sy = k < 0 ? 0 : (k >= h ? h - 1 : k);
+            sum += (int)tmp[(size_t)sy * (size_t)w + (size_t)x];
+        }
+        for (int y = 0; y < h; y++) {
+            alpha[(size_t)y * (size_t)w + (size_t)x] =
+                (uint8_t)(sum / win);
+            int out = y - radius;
+            int in = y + radius + 1;
+            if (out < 0) {
+                out = 0;
+            }
+            if (in >= h) {
+                in = h - 1;
+            }
+            sum += (int)tmp[(size_t)in * (size_t)w + (size_t)x] -
+                   (int)tmp[(size_t)out * (size_t)w + (size_t)x];
+        }
+    }
+    free(tmp);
+}
+
+void backend_render_shadow(const Rect *rect, int radius, int offset_x,
+                           int offset_y, int blur, int spread, Color color) {
+    if (!rect || color.a == 0 || rect->w <= 0 || rect->h <= 0 ||
+        !yui_backend_ready()) {
+        return;
+    }
+    Rect base;
+    base.x = rect->x + offset_x - spread;
+    base.y = rect->y + offset_y - spread;
+    base.w = rect->w + spread * 2;
+    base.h = rect->h + spread * 2;
+    if (base.w <= 0 || base.h <= 0) {
+        return;
+    }
+    int body_r = radius + (spread > 0 ? spread : 0);
+    if (blur <= 0) {
+        rounded_rect_color(&base, color, body_r);
+        return;
+    }
+    int pad = blur;
+    if (pad > 32) {
+        pad = 32;
+    }
+    int out_w = base.w + pad * 2;
+    int out_h = base.h + pad * 2;
+    uint8_t *alpha = (uint8_t *)calloc((size_t)out_w * (size_t)out_h, 1);
+    if (!alpha) {
+        return;
+    }
+    shadow_fill_alpha(alpha, out_w, pad, pad, base.w, base.h, body_r,
+                      color.a);
+    int br = blur > 20 ? 20 : blur;
+    int passes = blur >= 16 ? 3 : 2;
+    for (int p = 0; p < passes; p++) {
+        int rad = br / passes;
+        if (p == passes - 1) {
+            rad = br - rad * (passes - 1);
+        }
+        if (rad < 1) {
+            rad = 1;
+        }
+        shadow_blur_alpha(alpha, out_w, out_h, rad);
+    }
+    int cx0 = 0;
+    int cy0 = 0;
+    int cx1 = g_fb_w;
+    int cy1 = g_fb_h;
+    if (g_clip_enabled) {
+        if (cx0 < g_clip.x) {
+            cx0 = g_clip.x;
+        }
+        if (cy0 < g_clip.y) {
+            cy0 = g_clip.y;
+        }
+        if (cx1 > g_clip.x + g_clip.w) {
+            cx1 = g_clip.x + g_clip.w;
+        }
+        if (cy1 > g_clip.y + g_clip.h) {
+            cy1 = g_clip.y + g_clip.h;
+        }
+    }
+    int ox = base.x - pad;
+    int oy = base.y - pad;
+    for (int y = 0; y < out_h; y++) {
+        int fy = oy + y;
+        if (fy < cy0 || fy >= cy1) {
+            continue;
+        }
+        uint32_t *row = g_fb + (unsigned long)fy * g_stride;
+        const uint8_t *arow = alpha + (size_t)y * (size_t)out_w;
+        for (int x = 0; x < out_w; x++) {
+            int fx = ox + x;
+            if (fx < cx0 || fx >= cx1) {
+                continue;
+            }
+            uint8_t al = arow[x];
+            if (al == 0) {
+                continue;
+            }
+            Color c = color;
+            c.a = al;
+            blend_pixel(&row[fx], c);
+        }
+    }
+    free(alpha);
 }
 
 static Color gradient_sample(const Color *colors, int count, float t) {

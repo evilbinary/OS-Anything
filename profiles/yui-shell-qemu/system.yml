@@ -42,7 +42,6 @@ verify:
     - '[yui-shell] wallpaper layer w=1280'
     - '[yui-shell] wallpaper layer h=720'
     - '[yui-shell] wallpaper ok'
-    - '[yui-js] onLoad shell_root'
     - '[yui-shell] js onload=1'
     - '[yui-shell] pixels ok'
     - '[yui-shell] dock js=Terminal'

@@ -9,7 +9,7 @@ id: yui
 role: runtime
 version: 0.1.0
 status: experimental
-description: "第三方 evilbinary/yui（commit c1a19d0242d3e04c3d911bdb7443805c6792d457）声明式 JSON+JS UI 引擎完整 EL0 移植：全部 26 个内置组件、mquickjs JavaScript 引擎与 YUI JS API（jsmodule-mquickjs/yui_stdlib，应用可用 JSON 描述界面 + JS 驱动事件）、stb_truetype 字体、stb_image 图片加载、PNG 截图、主题、游戏模块与 libtsm 终端，通过 libuser display.v1 / xclient / 内存帧缓冲适配 OS-Anything；含 List/Treeview 默认内边距、终端基线对齐、真实 Bold 字体，以及默认组件尺寸/圆角/间距（统一 26px 控件/行高）与 mocha 主题样式优化。"
+description: "第三方 evilbinary/yui（commit 76c60f0c24ef9249dfe6f026a7ea56d31ed038f2）声明式 JSON+JS UI 引擎完整 EL0 移植：全部 26 个内置组件、mquickjs JavaScript 引擎与 YUI JS API（jsmodule-mquickjs/yui_stdlib，应用可用 JSON 描述界面 + JS 驱动事件）、stb_truetype 字体、stb_image 图片加载、PNG 截图、主题、游戏模块与 libtsm 终端，通过 libuser display.v1 / xclient / 内存帧缓冲适配 OS-Anything；含 List/Treeview 默认内边距、终端基线对齐、真实 Bold 字体，以及默认组件尺寸/圆角/间距（统一 26px 控件/行高）与 mocha 主题样式优化。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: LGPL-2.1
 language: c
@@ -26,8 +26,8 @@ third_party:
   urls:
     # Prefer the local checkout when present; other machines fall back to GitHub.
     - /Users/evil/dev/c/yui
-    - url: https://github.com/evilbinary/yui/archive/c1a19d0242d3e04c3d911bdb7443805c6792d457.tar.gz
-      sha256: e6274a459e50e3dfb72afecb13663db363e9efd97403fd470269351b4491fad1
+    - url: https://github.com/evilbinary/yui/archive/76c60f0c24ef9249dfe6f026a7ea56d31ed038f2.tar.gz
+      sha256: e41532fcf759ed33d2ac9b292610c171908cdcaee010f9f45a501a3156bf1eb4
   strip: 1
   patches:
     - port/patches/0001-osa-embedded-backend.patch
@@ -147,7 +147,7 @@ implementations:
       - $third_party/lib/libtsm
       - $third_party/lib/libtsm/src
       - $third_party/lib/libtsm/external
-    description: evilbinary/yui main@c1a19d02 full JSON+JS UI runtime (mquickjs) + OS-Anything libuser backend
+    description: evilbinary/yui main@76c60f0c full JSON+JS UI runtime (mquickjs) + OS-Anything libuser backend
     user:
       source: port/yui_port.c
       sources: *yui_sources

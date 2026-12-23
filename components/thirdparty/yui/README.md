@@ -1,20 +1,22 @@
 # yui
 
 第三方 [evilbinary/yui](https://github.com/evilbinary/yui)（`main`
-`c1a19d02`）声明式 JSON UI 引擎的 OS-Anything EL0 完整移植。
+`76c60f0c`）声明式 JSON UI 引擎的 OS-Anything EL0 完整移植。
 
 ## 特性
 
 - 通过 `third_party.urls` 优先使用本地目录 `/Users/evil/dev/c/yui`，不存在时
-  回退到上游 commit `c1a19d02` 归档下载并校验 sha256，应用
+  回退到上游 commit `76c60f0c` 归档下载并校验 sha256，应用
   `port/patches/0001-osa-embedded-backend.patch` 启用上游
   `YUI_BACKEND_EMBEDDED` 类型系统。
 - 此前通用修复（本地 style 覆盖主题/焦点状态、终端 UTF-8 渲染、
   `text_syntax_c` 嵌入式头文件顺序、截图父目录检测、Tab 内容层重绘、
   embed 字体 weight 合成粗体，以及 `M_PI` 可移植定义）均已同步到上游
   `evilbinary/yui` `main`；OS-Anything 不再保留额外补丁。
-- 已同步的上游渲染/交互优化（`c1a19d02`）：
+- 已同步的上游渲染/交互优化（`76c60f0c`）：
   - 上游仓库补充 `docs/images/logo.png` 并在 `README.md` 顶部展示
+  - Label 不再跨过半透明/毛玻璃/图片父层用更上层的纯色擦旧字，避免暗色
+    Shell 菜单栏、快捷面板上出现黑色文字底块
   - List / Treeview 默认内置 4px 内边距，统一读取 layer/theme `padding`，
     并让 Treeview 渲染、选中背景、点击命中与滚动区域保持一致
   - 默认组件尺寸/间距优化（统一 26px 控件与行高）：List / Treeview
