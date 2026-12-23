@@ -1,0 +1,50 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-23
+
+apiVersion: osa/v0
+kind: Component
+id: pcie-sc8280xp
+role: driver
+version: 0.1.0
+status: experimental
+description: "SC8280XP / Huawei MateBook E Go (gaokun3) PCIe4 根复合体 EL0 驱动（pcie.v1）：提供配置空间访问、能力链表/BAR/inbound/outbound 窗口接口，并负责 PCIe4 PARF/DBI/QMP v5 PHY、GCC 时钟、TLMM PERST/WAKE/CLKREQ/无线电使能、PMR735a E-key 3V3 与 RPMh PMIC 电源投票、ATU/ECAM 枚举及 WCN6855 DMA/MSI 恢复。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [metal]
+toolchains: [aarch64-none-elf]
+
+provides: [pcie.v1]
+requires: [runtime.v1]
+
+protocol: pcie
+matches:
+  - "mmio:0x01c00000"
+  - "pci:17cb:1103"
+resources:
+  mmio: true
+  mmio_size: 0x4000
+  irq: 0
+  dma: true
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/pcie_sc8280xp.c
+    include:
+      - include
+      - ../../common/include
+    description: SC8280XP PCIe4 根复合体 + WCN6855 端点枚举/DMA/MSI 恢复
+    user:
+      source: src/pcie_sc8280xp.c
+      include:
+        - include
+        - ../../common/include

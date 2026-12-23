@@ -985,6 +985,9 @@ int aspace_map_device(oa_aspace_t space, unsigned long va, unsigned long pa,
         if ((*pte & 1UL) != 0) {
             return -16;
         }
+        /* The fixed app MMIO window (0x48600000) shares the mmap VA
+         * range. Reserve its pages in the mmap bitmap so demand-paged
+         * allocations cannot overwrite the Device mapping. */
         mmap_set(target, index);
         target->mmap_prot[index] = OA_PROT_READ | OA_PROT_WRITE;
         target->mmap_shared[index] = 0;

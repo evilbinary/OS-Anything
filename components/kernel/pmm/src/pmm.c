@@ -299,12 +299,22 @@ void *pmm_alloc_contiguous_aligned(unsigned long pages,
                 start = index;
             }
             run++;
-            if (run == pages && (start % align_pages) == 0) {
-                for (unsigned long i = 0; i < pages; i++) {
-                    set_used(start + i);
-                    g_refs[start + i] = 1;
+            if (run >= pages) {
+                /* Allow the aligned allocation to start inside a longer
+                 * free run and account for g_base's page-index offset. */
+                unsigned long aligned = start;
+                unsigned long misalign =
+                    ((g_base / PMM_PAGE) + aligned) % align_pages;
+                if (misalign != 0) {
+                    aligned += align_pages - misalign;
                 }
-                return (void *)(g_base + start * PMM_PAGE);
+                if (aligned + pages <= index + 1UL) {
+                    for (unsigned long i = 0; i < pages; i++) {
+                        set_used(aligned + i);
+                        g_refs[aligned + i] = 1;
+                    }
+                    return (void *)(g_base + aligned * PMM_PAGE);
+                }
             }
         } else {
             run = 0;
