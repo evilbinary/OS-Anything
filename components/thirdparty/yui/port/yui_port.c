@@ -12,6 +12,7 @@
 
 #include "yui_port.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -22,6 +23,9 @@
 #include "layout.h"
 #include "popup_manager.h"
 #include "render.h"
+#include "tab_component.h"
+#include "theme.h"
+#include "theme_manager.h"
 #include "yui_backend.h"
 
 #define OA_YUI_MAX_CLICK_HANDLERS 16
@@ -76,6 +80,12 @@ static void mark_tree_dirty(Layer *layer) {
     }
     if (layer->sub) {
         mark_tree_dirty(layer->sub);
+    }
+    if (layer->type == TAB && layer->component) {
+        TabComponent *tabs = (TabComponent *)layer->component;
+        for (int i = 0; i < tabs->tab_count; i++) {
+            mark_tree_dirty(tabs->tabs[i].content_layer);
+        }
     }
 }
 
@@ -165,6 +175,7 @@ static int init_from_json(const char *json, int width, int height) {
         g_root->font->size = 16;
     }
     load_all_fonts(g_root);
+    load_textures(g_root);
     layout_layer(g_root);
     backend_set_ui_root(g_root);
     return 0;
@@ -442,6 +453,193 @@ uint32_t oa_yui_checksum(void) {
 
 int oa_yui_screenshot_ppm(oa_yui_write_fn write, void *ctx) {
     return oa_yui_backend_screenshot_ppm(write, ctx);
+}
+
+static char *read_text_file(const char *path, unsigned long *out_len) {
+    if (!path || !path[0]) {
+        return NULL;
+    }
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        return NULL;
+    }
+    if (fseek(f, 0, SEEK_END) != 0) {
+        fclose(f);
+        return NULL;
+    }
+    long size = ftell(f);
+    if (size < 0 || fseek(f, 0, SEEK_SET) != 0) {
+        fclose(f);
+        return NULL;
+    }
+    char *buf = (char *)malloc((size_t)size + 1);
+    if (!buf) {
+        fclose(f);
+        return NULL;
+    }
+    size_t got = fread(buf, 1, (size_t)size, f);
+    fclose(f);
+    buf[got] = '\0';
+    if (out_len) {
+        *out_len = (unsigned long)got;
+    }
+    return buf;
+}
+
+int oa_yui_init_file_backend(const char *json_path, oa_yui_backend_t backend,
+                             int width, int height, void *framebuffer,
+                             unsigned long framebuffer_bytes,
+                             const char *display_name, const char *title) {
+    char *json = read_text_file(json_path, NULL);
+    if (!json) {
+        return -2;
+    }
+    int rc = oa_yui_init_backend(json, backend, width, height, framebuffer,
+                                 framebuffer_bytes, display_name, title);
+    free(json);
+    return rc;
+}
+
+int oa_yui_init_file(const char *json_path, int width, int height,
+                     void *framebuffer, unsigned long framebuffer_bytes) {
+    return oa_yui_init_file_backend(json_path, OA_YUI_BACKEND_MEMORY, width,
+                                    height, framebuffer, framebuffer_bytes,
+                                    NULL, NULL);
+}
+
+int oa_yui_dispatch_event(const oa_yui_input_event_t *event) {
+    if (!g_root || !event) {
+        return -22;
+    }
+    return oa_yui_backend_dispatch_event(g_root, event);
+}
+
+int oa_yui_pointer_move(int x, int y) {
+    oa_yui_input_event_t ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = 1U; /* xclient MOUSE_MOVE */
+    ev.x = x;
+    ev.y = y;
+    return oa_yui_dispatch_event(&ev);
+}
+
+int oa_yui_mouse_button(int x, int y, unsigned int button, int pressed) {
+    oa_yui_input_event_t ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = pressed ? 2U : 3U; /* xclient MOUSE_DOWN / UP */
+    ev.x = x;
+    ev.y = y;
+    ev.button = button;
+    return oa_yui_dispatch_event(&ev);
+}
+
+int oa_yui_wheel(int x, int y, int delta) {
+    oa_yui_input_event_t ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = 4U; /* xclient MOUSE_WHEEL */
+    ev.x = x;
+    ev.y = y;
+    ev.wheel = delta;
+    return oa_yui_dispatch_event(&ev);
+}
+
+int oa_yui_key_event(unsigned int keycode, int pressed, unsigned int mods,
+                     unsigned int ch) {
+    oa_yui_input_event_t ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = pressed ? 5U : 6U; /* xclient KEY_DOWN / KEY_UP */
+    ev.keycode = keycode;
+    ev.pressed = pressed ? 1U : 0U;
+    ev.mods = mods;
+    ev.ch = ch ? ch : keycode;
+    return oa_yui_dispatch_event(&ev);
+}
+
+int oa_yui_text_input(const char *text) {
+    if (!g_root || !text) {
+        return -22;
+    }
+    int sent = 0;
+    for (const char *p = text; *p; p++) {
+        KeyEvent ke;
+        memset(&ke, 0, sizeof(ke));
+        ke.type = KEY_EVENT_TEXT_INPUT;
+        ke.data.text.text[0] = *p;
+        ke.data.text.text[1] = '\0';
+        handle_key_event(g_root, &ke);
+        sent++;
+    }
+    return sent;
+}
+
+int oa_yui_pump_events(void) {
+    if (!g_root) {
+        return -22;
+    }
+    return oa_yui_backend_poll_and_dispatch(g_root);
+}
+
+void oa_yui_tick(void) {
+    if (g_root) {
+        backend_tick(g_root);
+    }
+}
+
+int oa_yui_update_json(const char *json) {
+    if (!g_root || !json) {
+        return -22;
+    }
+    return yui_update(g_root, json);
+}
+
+int oa_yui_load_theme(const char *path) {
+    if (!path || !path[0]) {
+        return -22;
+    }
+    Theme *theme = theme_manager_load_theme(path);
+    return theme ? 0 : -2;
+}
+
+int oa_yui_set_theme(const char *name) {
+    if (!name || !name[0]) {
+        return -22;
+    }
+    if (!theme_manager_set_current(name)) {
+        return -2;
+    }
+    if (g_root) {
+        theme_manager_apply_to_tree(g_root);
+        mark_tree_dirty(g_root);
+        render_request_full_redraw(g_root);
+        layout_layer(g_root);
+    }
+    return 0;
+}
+
+int oa_yui_screenshot_png(const char *path) {
+    if (!path || !path[0]) {
+        return -22;
+    }
+    return backend_screenshot(path);
+}
+
+uint32_t oa_yui_pixel(int x, int y) {
+    return oa_yui_backend_pixel(x, y);
+}
+
+unsigned long oa_yui_count_color(uint32_t rgb) {
+    return oa_yui_backend_count_color(rgb);
+}
+
+struct Layer *oa_yui_root(void) {
+    return g_root;
+}
+
+struct Layer *oa_yui_find_layer(const char *id) {
+    if (!g_root || !id) {
+        return NULL;
+    }
+    return find_layer_by_id(g_root, id);
 }
 
 void oa_yui_shutdown(void) {

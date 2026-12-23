@@ -5,9 +5,10 @@
  * Date: 2026-12-18
  *
  * YUI backend for OS-Anything: renders the upstream YUI tree into an XRGB8888
- * framebuffer (memory or a mapped 32bpp display.v1 device) using libuser for
- * tick and display I/O.  Text is rasterized with a small built-in 3x5 font so
- * the port has no TTF/file-system dependency.
+ * framebuffer (memory, display.v1 or xclient) using libuser for tick/display
+ * I/O.  Supports TTF text through upstream backend_embed_font (stb_truetype),
+ * image loading through stb_image, PNG screenshots, and full pointer/key
+ * event dispatch.
  */
 
 #include "yui_backend.h"
@@ -15,16 +16,38 @@
 #include <math.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
 #include "backend.h"
+#include "backend_embed_font.h"
+#include "backend_common.h"
 #include "component_registry.h"
 #include "display.h"
+#include "event.h"
+#include "layer.h"
+#include "layout.h"
 #include "libuser.h"
+#include "perf/perf.h"
 #include "popup_manager.h"
 #include "render.h"
+#include "screenshot.h"
 #include "yui_font3x5.h"
+
+#if defined(__GNUC__)
+/* Optional game runtime symbols; weak so minimal builds/tests can omit it. */
+extern void game_init(void) __attribute__((weak));
+extern void game_update(float dt) __attribute__((weak));
+extern void game_render(void) __attribute__((weak));
+#endif
+
+#define STB_IMAGE_IMPLEMENTATION
+#include "stb_image.h"
 
 /* xclient is a runtime component linked through the profile's user_libs.
  * Weak declarations let profiles that keep the original memory/display
@@ -51,6 +74,11 @@ extern void *xclient_window_framebuffer(oa_yui_xwin_t win) OA_YUI_WEAK;
 extern int xclient_window_present(oa_yui_xwin_t win) OA_YUI_WEAK;
 extern int xclient_poll_event(oa_yui_xwin_t win, oa_yui_xevent_t *event)
     OA_YUI_WEAK;
+extern unsigned int xclient_window_buffer_width(oa_yui_xwin_t win)
+    OA_YUI_WEAK;
+extern unsigned int xclient_window_buffer_height(oa_yui_xwin_t win)
+    OA_YUI_WEAK;
+extern unsigned int xclient_window_stride(oa_yui_xwin_t win) OA_YUI_WEAK;
 
 #define OA_YUI_MAX_UPDATE_CALLBACKS 16
 #define OA_YUI_EINVAL (-22)
@@ -79,7 +107,101 @@ static int g_exit_code;
 static int g_running;
 static int g_headless;
 static int g_home_quit;
-static Layer *g_ui_root;
+Layer *g_ui_root;
+
+/* ---- owned RGBA textures -------------------------------------------------
+ * Textures produced by embed_font_render own an EmbedTexture in priv and are
+ * released through embed_font_texture_release.  Image/3x5 textures own a raw
+ * RGBA pixel buffer and are tracked here so destroy/query/copy can dispatch. */
+typedef struct OaOwnedTexture {
+    void *priv;
+    struct OaOwnedTexture *next;
+} OaOwnedTexture;
+
+static OaOwnedTexture *g_owned_textures;
+
+static int owned_texture_contains(const void *priv) {
+    for (OaOwnedTexture *it = g_owned_textures; it; it = it->next) {
+        if (it->priv == priv) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void owned_texture_add(void *priv) {
+    if (!priv || owned_texture_contains(priv)) {
+        return;
+    }
+    OaOwnedTexture *node = (OaOwnedTexture *)malloc(sizeof(OaOwnedTexture));
+    if (!node) {
+        return;
+    }
+    node->priv = priv;
+    node->next = g_owned_textures;
+    g_owned_textures = node;
+}
+
+static void owned_texture_remove(void *priv) {
+    OaOwnedTexture **link = &g_owned_textures;
+    while (*link) {
+        if ((*link)->priv == priv) {
+            OaOwnedTexture *victim = *link;
+            *link = victim->next;
+            free(victim);
+            return;
+        }
+        link = &(*link)->next;
+    }
+}
+
+static Texture *owned_texture_create(unsigned char *pixels, int w, int h) {
+    Texture *tex = (Texture *)calloc(1, sizeof(Texture));
+    if (!tex) {
+        free(pixels);
+        return NULL;
+    }
+    tex->w = w;
+    tex->h = h;
+    tex->priv = pixels;
+    owned_texture_add(pixels);
+    return tex;
+}
+
+static const unsigned char *texture_pixels(Texture *texture) {
+    if (!texture || !texture->priv) {
+        return NULL;
+    }
+    if (owned_texture_contains(texture->priv)) {
+        return (const unsigned char *)texture->priv;
+    }
+    return embed_font_texture_pixels(texture);
+}
+
+/* ---- font cache ---------------------------------------------------------- */
+typedef struct OaFontSlot {
+    char path[YUI_MAX_PATH];
+    int size;
+    char weight[24];
+    DFont *font;
+    int ttf;
+} OaFontSlot;
+
+#define OA_YUI_MAX_FONTS 48
+static OaFontSlot g_fonts[OA_YUI_MAX_FONTS];
+static int g_font_count;
+
+/* ---- clipboard / IME ----------------------------------------------------- */
+static char *g_clipboard;
+static int g_text_input_active;
+static Rect g_text_input_rect;
+
+/* ---- event-state --------------------------------------------------------- */
+static int g_last_pointer_x;
+static int g_last_pointer_y;
+
+/* PointerEvent consumers only ever look at the embedded YUI fields; the
+ * xclient event tail shares the same layout through width/height. */
 
 static int yui_backend_ready(void) {
     return g_fb != NULL && g_fb_w > 0 && g_fb_h > 0 && g_stride > 0;
@@ -220,6 +342,282 @@ int oa_yui_backend_poll_event(oa_yui_input_event_t *out) {
     }
     *out = ev;
     return 1;
+}
+
+static unsigned long g_last_click_ms;
+static int g_last_click_x;
+static int g_last_click_y;
+
+/* xclient event type values (components/runtime/xclient/include/xclient.h).
+ * Kept numeric so the yui runtime library has no hard link dependency on
+ * xclient when it is not part of a profile. */
+#define OA_XEV_MOUSE_MOVE 1U
+#define OA_XEV_MOUSE_DOWN 2U
+#define OA_XEV_MOUSE_UP 3U
+#define OA_XEV_MOUSE_WHEEL 4U
+#define OA_XEV_KEY_DOWN 5U
+#define OA_XEV_KEY_UP 6U
+#define OA_XEV_FOCUS_IN 7U
+#define OA_XEV_FOCUS_OUT 8U
+#define OA_XEV_CLOSE 9U
+#define OA_XEV_RESIZE 10U
+#define OA_XEV_MAXIMIZE 11U
+#define OA_XEV_RESTORE 12U
+#define OA_XEV_MINIMIZE 13U
+
+int oa_yui_backend_dispatch_event(Layer *root,
+                                  const oa_yui_input_event_t *in) {
+    if (!root || !in || in->type == 0) {
+        return 0;
+    }
+    oa_yui_input_event_t ev = *in;
+    switch (ev.type) {
+        case OA_XEV_MOUSE_MOVE: {
+            PointerEvent pe;
+            memset(&pe, 0, sizeof(pe));
+            pe.device = POINTER_DEVICE_MOUSE;
+            pe.phase = POINTER_MOVE;
+            pe.x = ev.x;
+            pe.y = ev.y;
+            pe.delta_x = ev.x - g_last_pointer_x;
+            pe.delta_y = ev.y - g_last_pointer_y;
+            pe.button = 1;
+            pe.pointer_id = 0;
+            pe.finger_count = 1;
+            g_last_pointer_x = ev.x;
+            g_last_pointer_y = ev.y;
+            return handle_pointer_event(root, &pe);
+        }
+        case OA_XEV_MOUSE_DOWN:
+        case OA_XEV_MOUSE_UP: {
+            PointerEvent pe;
+            memset(&pe, 0, sizeof(pe));
+            pe.device = POINTER_DEVICE_MOUSE;
+            pe.phase = ev.type == OA_XEV_MOUSE_DOWN ? POINTER_DOWN
+                                                    : POINTER_UP;
+            int button = 1;
+            if (ev.button & 1U) {
+                button = 1;
+            } else if (ev.button & 4U) {
+                button = 2;
+            } else if (ev.button & 2U) {
+                button = 3;
+            } else if (ev.button >= 1U && ev.button <= 3U) {
+                button = (int)ev.button;
+            }
+            pe.button = button;
+            pe.x = ev.x;
+            pe.y = ev.y;
+            pe.delta_x = ev.x - g_last_pointer_x;
+            pe.delta_y = ev.y - g_last_pointer_y;
+            pe.finger_count = 1;
+            if (ev.type == OA_XEV_MOUSE_DOWN) {
+                unsigned long now = (unsigned long)oa_clock_ms();
+                int dx = ev.x - g_last_click_x;
+                int dy = ev.y - g_last_click_y;
+                if (dx < 0) dx = -dx;
+                if (dy < 0) dy = -dy;
+                if (now - g_last_click_ms <= 400 && dx <= 6 && dy <= 6) {
+                    pe.phase = POINTER_DOUBLE_TAP;
+                }
+                g_last_click_ms = now;
+                g_last_click_x = ev.x;
+                g_last_click_y = ev.y;
+            }
+            g_last_pointer_x = ev.x;
+            g_last_pointer_y = ev.y;
+            return handle_pointer_event(root, &pe);
+        }
+        case OA_XEV_MOUSE_WHEEL: {
+            PointerEvent pe;
+            memset(&pe, 0, sizeof(pe));
+            pe.device = POINTER_DEVICE_MOUSE;
+            pe.phase = POINTER_WHEEL;
+            pe.x = ev.x;
+            pe.y = ev.y;
+            pe.button = 1;
+            pe.delta_x = 0;
+            pe.delta_y = -ev.wheel;
+            pe.finger_count = 1;
+            return handle_pointer_event(root, &pe);
+        }
+        case OA_XEV_KEY_DOWN:
+        case OA_XEV_KEY_UP: {
+            unsigned int code = ev.keycode;
+            unsigned int mapped = code;
+            unsigned int ch = 0;
+            unsigned int raw_ch = ev.ch ? ev.ch : code;
+            if (raw_ch >= 32U && raw_ch < 127U) {
+                ch = raw_ch;
+            }
+            switch (code) {
+                case 0x0A:
+                case '\r':
+                    mapped = SDLK_RETURN;
+                    break;
+                case '\b':
+                    mapped = SDLK_BACKSPACE;
+                    break;
+                case '\t':
+                    mapped = SDLK_TAB;
+                    break;
+                case 0x1B:
+                    mapped = SDLK_ESCAPE;
+                    break;
+                case 0x7F:
+                    mapped = SDLK_DELETE;
+                    break;
+                case 0x48:
+                    mapped = SDLK_UP;
+                    break;
+                case 0x50:
+                    mapped = SDLK_DOWN;
+                    break;
+                case 0x4B:
+                    mapped = SDLK_LEFT;
+                    break;
+                case 0x4D:
+                    mapped = SDLK_RIGHT;
+                    break;
+                case 0x47:
+                    mapped = SDLK_HOME;
+                    break;
+                case 0x4F:
+                    mapped = SDLK_END;
+                    break;
+                case 0x53:
+                    mapped = SDLK_DELETE;
+                    break;
+                default:
+                    break;
+            }
+            KeyEvent ke;
+            memset(&ke, 0, sizeof(ke));
+            ke.type = ev.type == OA_XEV_KEY_DOWN ? KEY_EVENT_DOWN
+                                                 : KEY_EVENT_UP;
+            ke.data.key.key_code = (int)mapped;
+            ke.data.key.mod = (int)ev.mods;
+            ke.data.key.repeat = 0;
+            handle_key_event(root, &ke);
+            if (ev.type == OA_XEV_KEY_DOWN && ch != 0) {
+                /* Only emit printable text (control/arrow keys have ch==0
+                 * unless raw_ch was printable). */
+                if (!(code == 0x48 || code == 0x50 || code == 0x4B ||
+                      code == 0x4D || code == 0x47 || code == 0x4F ||
+                      code == 0x53)) {
+                    KeyEvent te;
+                    memset(&te, 0, sizeof(te));
+                    te.type = KEY_EVENT_TEXT_INPUT;
+                    te.data.text.text[0] = (char)ch;
+                    te.data.text.text[1] = '\0';
+                    handle_key_event(root, &te);
+                }
+            }
+            return 1;
+        }
+        case OA_XEV_FOCUS_IN:
+        case OA_XEV_FOCUS_OUT: {
+            WindowEvent we;
+            memset(&we, 0, sizeof(we));
+            we.type = ev.type == OA_XEV_FOCUS_IN ? WINDOW_FOCUS_GAINED
+                                                 : WINDOW_FOCUS_LOST;
+            we.width = g_fb_w;
+            we.height = g_fb_h;
+            handle_window_event(root, &we);
+            return 1;
+        }
+        case OA_XEV_RESIZE:
+        case OA_XEV_MAXIMIZE:
+        case OA_XEV_RESTORE: {
+            if (g_backend_mode == 3 && g_xwin != 0 && ev.width > 0 &&
+                ev.height > 0) {
+                unsigned int bw = ev.width;
+                unsigned int bh = ev.height;
+                unsigned int stride_bytes = ev.width * 4U;
+                if (xclient_window_buffer_width) {
+                    unsigned int v = xclient_window_buffer_width(g_xwin);
+                    if (v > 0) bw = v;
+                }
+                if (xclient_window_buffer_height) {
+                    unsigned int v = xclient_window_buffer_height(g_xwin);
+                    if (v > 0) bh = v;
+                }
+                if (xclient_window_stride) {
+                    unsigned int v = xclient_window_stride(g_xwin);
+                    if (v >= bw * 4U) stride_bytes = v;
+                }
+                g_fb_w = (int)bw;
+                g_fb_h = (int)bh;
+                g_stride = (int)(stride_bytes / 4U);
+                layout_resize(root, (int)ev.width, (int)ev.height);
+            }
+            WindowEvent we;
+            memset(&we, 0, sizeof(we));
+            we.type = WINDOW_RESIZED;
+            we.width = (int)ev.width;
+            we.height = (int)ev.height;
+            handle_window_event(root, &we);
+            return 1;
+        }
+        case OA_XEV_MINIMIZE: {
+            WindowEvent we;
+            memset(&we, 0, sizeof(we));
+            we.type = WINDOW_MINIMIZED;
+            handle_window_event(root, &we);
+            return 1;
+        }
+        case OA_XEV_CLOSE:
+            backend_request_quit(0);
+            return 1;
+        default:
+            break;
+    }
+    return 0;
+}
+
+int oa_yui_backend_poll_and_dispatch(Layer *root) {
+    int count = 0;
+    if (!root || g_backend_mode != 3 || g_xwin == 0 || !xclient_poll_event) {
+        return 0;
+    }
+    for (;;) {
+        oa_yui_input_event_t ev;
+        memset(&ev, 0, sizeof(ev));
+        int rc = xclient_poll_event(g_xwin, &ev);
+        if (rc <= 0) {
+            break;
+        }
+        oa_yui_backend_dispatch_event(root, &ev);
+        count++;
+        if (count >= 64) {
+            break;
+        }
+    }
+    return count;
+}
+
+uint32_t oa_yui_backend_pixel(int x, int y) {
+    if (!yui_backend_ready() || x < 0 || y < 0 || x >= g_fb_w ||
+        y >= g_fb_h) {
+        return 0;
+    }
+    return g_fb[(unsigned long)y * g_stride + x] & 0x00ffffffU;
+}
+
+unsigned long oa_yui_backend_count_color(uint32_t rgb) {
+    if (!yui_backend_ready()) {
+        return 0;
+    }
+    unsigned long count = 0;
+    for (int y = 0; y < g_fb_h; y++) {
+        const uint32_t *row = g_fb + (unsigned long)y * g_stride;
+        for (int x = 0; x < g_fb_w; x++) {
+            if ((row[x] & 0x00ffffffU) == rgb) {
+                count++;
+            }
+        }
+    }
+    return count;
 }
 
 uint32_t oa_yui_backend_checksum(void) {
@@ -385,40 +783,60 @@ static void fb_fill_rect(const Rect *rect, Color color) {
     }
 }
 
-static int rounded_inset(int row, int h, int w, int radius) {
-    if (radius <= 0) {
+static float aa_absf(float v) {
+    return v < 0.0f ? -v : v;
+}
+
+/* Signed distance to a rounded rectangle (negative inside).  Pixel centres
+ * are at integer + 0.5, matching the AA convention used by libdui. */
+static float rrect_sdf(float px, float py, float x, float y, float w, float h,
+                       float r) {
+    float hw = w * 0.5f;
+    float hh = h * 0.5f;
+    float cx = x + hw;
+    float cy = y + hh;
+    float rr = r;
+    if (rr < 0.0f) {
+        rr = 0.0f;
+    }
+    if (rr > hw) {
+        rr = hw;
+    }
+    if (rr > hh) {
+        rr = hh;
+    }
+    float qx = aa_absf(px - cx) - (hw - rr);
+    float qy = aa_absf(py - cy) - (hh - rr);
+    float ox = qx > 0.0f ? qx : 0.0f;
+    float oy = qy > 0.0f ? qy : 0.0f;
+    float outside = sqrtf(ox * ox + oy * oy);
+    float inside = qx > qy ? qx : qy;
+    if (inside > 0.0f) {
+        inside = 0.0f;
+    }
+    return outside + inside - rr;
+}
+
+static int aa_coverage(float d) {
+    float c = 0.5f - d;
+    if (c <= 0.0f) {
         return 0;
     }
-    int r = radius;
-    if (r * 2 > h) {
-        r = h / 2;
+    if (c >= 1.0f) {
+        return 255;
     }
-    if (r * 2 > w) {
-        r = w / 2;
+    return (int)(c * 255.0f + 0.5f);
+}
+
+static void blend_pixel_cov(uint32_t *dst, Color color, int cov) {
+    if (cov <= 0 || color.a == 0) {
+        return;
     }
-    if (r <= 0) {
-        return 0;
+    if (cov < 255) {
+        color.a = (unsigned char)(((unsigned int)color.a *
+                                   (unsigned int)cov + 127U) / 255U);
     }
-    int dy = 0;
-    if (row < r) {
-        dy = r - row;
-    } else if (row >= h - r) {
-        dy = row - (h - r) + 1;
-    } else {
-        return 0;
-    }
-    int sq = r * r - dy * dy;
-    if (sq <= 0) {
-        return r;
-    }
-    int inset = r - (int)sqrtf((float)sq);
-    if (inset < 0) {
-        inset = 0;
-    }
-    if (inset > r) {
-        inset = r;
-    }
-    return inset;
+    blend_pixel(dst, color);
 }
 
 static void rounded_rect_color(const Rect *rect, Color color, int radius) {
@@ -436,36 +854,61 @@ static void rounded_rect_color(const Rect *rect, Color color, int radius) {
     if (!compute_clip(rect, &x0, &y0, &x1, &y1)) {
         return;
     }
-    int inset_left = 0;
-    int inset_right = 0;
+    float r = (float)radius;
+    if (r > (float)rect->w * 0.5f) {
+        r = (float)rect->w * 0.5f;
+    }
+    if (r > (float)rect->h * 0.5f) {
+        r = (float)rect->h * 0.5f;
+    }
+    if (r <= 0.0f) {
+        for (int y = y0; y < y1; y++) {
+            fill_span(x0, x1, y, color);
+        }
+        return;
+    }
+    int inner_left = rect->x + (int)r;
+    int inner_right = rect->x + rect->w - (int)r;
+    float fx = (float)rect->x;
+    float fy = (float)rect->y;
+    float fw = (float)rect->w;
+    float fh = (float)rect->h;
     for (int y = y0; y < y1; y++) {
         int local = y - rect->y;
-        int inset = rounded_inset(local, rect->h, rect->w, radius);
-        if (local >= rect->h - radius) {
-            inset_right = inset;
+        int corner_row = local < (int)r || local >= rect->h - (int)r;
+        if (!corner_row) {
+            fill_span(x0, x1, y, color);
+            continue;
         }
-        if (local < radius) {
-            inset_left = inset;
-        } else if (local >= rect->h - radius) {
-            inset_left = 0;
+        int mid_start = x0 > inner_left ? x0 : inner_left;
+        int mid_end = x1 < inner_right ? x1 : inner_right;
+        if (mid_start < mid_end) {
+            fill_span(mid_start, mid_end, y, color);
         }
-        int row_inset = inset;
-        if (local < radius || local >= rect->h - radius) {
-            row_inset = inset;
-        } else {
-            row_inset = 0;
+        int left_start = x0;
+        int left_end = x1 < inner_left ? x1 : inner_left;
+        for (int x = left_start; x < left_end; x++) {
+            float d = rrect_sdf((float)x + 0.5f, (float)y + 0.5f, fx, fy, fw,
+                                fh, r);
+            int cov = aa_coverage(d);
+            if (cov > 0) {
+                blend_pixel_cov(&g_fb[(unsigned long)y * g_stride + x], color,
+                                cov);
+            }
         }
-        (void)inset_left;
-        (void)inset_right;
-        int rx0 = rect->x + row_inset;
-        int rx1 = rect->x + rect->w - row_inset;
-        if (rx0 < x0) {
-            rx0 = x0;
+        int right_start = x0 > inner_right ? x0 : inner_right;
+        for (int x = right_start; x < x1; x++) {
+            if (x >= left_start && x < left_end) {
+                continue;
+            }
+            float d = rrect_sdf((float)x + 0.5f, (float)y + 0.5f, fx, fy, fw,
+                                fh, r);
+            int cov = aa_coverage(d);
+            if (cov > 0) {
+                blend_pixel_cov(&g_fb[(unsigned long)y * g_stride + x], color,
+                                cov);
+            }
         }
-        if (rx1 > x1) {
-            rx1 = x1;
-        }
-        fill_span(rx0, rx1, y, color);
     }
 }
 
@@ -481,6 +924,10 @@ int backend_init(void) {
     g_running = 0;
     g_headless = 0;
     g_home_quit = 0;
+    g_text_input_active = 0;
+    if (game_init) {
+        game_init();
+    }
     return 0;
 }
 
@@ -610,10 +1057,10 @@ Uint32 backend_get_ticks(void) {
 
 void backend_get_pointer_state(int *x, int *y) {
     if (x) {
-        *x = 0;
+        *x = g_last_pointer_x;
     }
     if (y) {
-        *y = 0;
+        *y = g_last_pointer_y;
     }
 }
 
@@ -621,7 +1068,9 @@ void backend_render_present(void) {
     if (g_use_display && g_dev >= 0) {
         (void)display_flush(g_dev);
     } else if (g_backend_mode == 3 && g_xwin != 0) {
+#if defined(__aarch64__)
         __asm__ volatile("dsb sy" ::: "memory");
+#endif
         if (xclient_window_present) {
             (void)xclient_window_present(g_xwin);
         }
@@ -714,44 +1163,162 @@ void backend_render_shadow(const Rect *rect, int radius, int offset_x,
     }
 }
 
+static Color gradient_sample(const Color *colors, int count, float t) {
+    if (t <= 0.0f || count <= 1) {
+        return colors[0];
+    }
+    if (t >= 1.0f) {
+        return colors[count - 1];
+    }
+    float pos = t * (float)(count - 1);
+    int idx = (int)pos;
+    float frac = pos - (float)idx;
+    if (idx >= count - 1) {
+        idx = count - 2;
+        frac = 1.0f;
+    }
+    Color a = colors[idx];
+    Color b = colors[idx + 1];
+    Color c;
+    c.r = (unsigned char)(a.r + (int)((float)(b.r - a.r) * frac));
+    c.g = (unsigned char)(a.g + (int)((float)(b.g - a.g) * frac));
+    c.b = (unsigned char)(a.b + (int)((float)(b.b - a.b) * frac));
+    c.a = (unsigned char)(a.a + (int)((float)(b.a - a.a) * frac));
+    return c;
+}
+
 void backend_render_rounded_gradient(const Rect *rect, int radius, int vertical,
                                      const Color *colors, int count) {
     if (!rect || !colors || count <= 0 || rect->w <= 0 || rect->h <= 0) {
         return;
     }
-    if (count == 1 || !vertical) {
+    if (count == 1) {
         rounded_rect_color(rect, colors[0], radius);
         return;
     }
-    Color a = colors[0];
-    Color b = colors[count - 1];
+    int cx0;
+    int cy0;
+    int cx1;
+    int cy1;
+    if (!compute_clip(rect, &cx0, &cy0, &cx1, &cy1)) {
+        return;
+    }
+    float r = (float)radius;
+    if (r < 0.0f) {
+        r = 0.0f;
+    }
+    if (r > (float)rect->w * 0.5f) {
+        r = (float)rect->w * 0.5f;
+    }
+    if (r > (float)rect->h * 0.5f) {
+        r = (float)rect->h * 0.5f;
+    }
+    float fx = (float)rect->x;
+    float fy = (float)rect->y;
+    float fw = (float)rect->w;
+    float fh = (float)rect->h;
+    int inner_left = rect->x + (int)r;
+    int inner_right = rect->x + rect->w - (int)r;
     for (int row = 0; row < rect->h; row++) {
-        int t = rect->h > 1 ? row * 255 / (rect->h - 1) : 0;
-        Color c;
-        c.r = (unsigned char)((a.r * (255 - t) + b.r * t) / 255);
-        c.g = (unsigned char)((a.g * (255 - t) + b.g * t) / 255);
-        c.b = (unsigned char)((a.b * (255 - t) + b.b * t) / 255);
-        c.a = (unsigned char)((a.a * (255 - t) + b.a * t) / 255);
-        Rect r = {rect->x, rect->y + row, rect->w, 1};
-        (void)r;
-        int inset = rounded_inset(row, rect->h, rect->w, radius);
-        int x0 = rect->x + inset;
-        int x1 = rect->x + rect->w - inset;
-        int cx0;
-        int cy0;
-        int cx1;
-        int cy1;
-        if (compute_clip(rect, &cx0, &cy0, &cx1, &cy1)) {
-            int y = rect->y + row;
-            if (y >= cy0 && y < cy1) {
-                if (x0 < cx0) {
-                    x0 = cx0;
+        int y = rect->y + row;
+        if (y < cy0 || y >= cy1) {
+            continue;
+        }
+        float tv = rect->h > 1 ? (float)row / (float)(rect->h - 1) : 0.0f;
+        int corner_row = row < (int)r || row >= rect->h - (int)r;
+        if (vertical) {
+            Color c = gradient_sample(colors, count, tv);
+            if (!corner_row) {
+                int xa = cx0;
+                int xb = cx1;
+                if (xa < xb) {
+                    fill_span(xa, xb, y, c);
                 }
-                if (x1 > cx1) {
-                    x1 = cx1;
-                }
-                fill_span(x0, x1, y, c);
+                continue;
             }
+        }
+        int mid_start = cx0 > inner_left ? cx0 : inner_left;
+        int mid_end = cx1 < inner_right ? cx1 : inner_right;
+        if (!corner_row && mid_start < mid_end && vertical) {
+            fill_span(mid_start, mid_end, y,
+                      gradient_sample(colors, count, tv));
+            continue;
+        }
+        for (int x = cx0; x < cx1; x++) {
+            int cov = 255;
+            if (corner_row) {
+                cov = aa_coverage(rrect_sdf((float)x + 0.5f, (float)y + 0.5f,
+                                            fx, fy, fw, fh, r));
+            }
+            if (cov <= 0) {
+                continue;
+            }
+            float th = rect->w > 1 ? (float)(x - rect->x) /
+                                         (float)(rect->w - 1)
+                                   : 0.0f;
+            Color c = gradient_sample(colors, count, vertical ? tv : th);
+            blend_pixel_cov(&g_fb[(unsigned long)y * g_stride + x], c, cov);
+        }
+    }
+}
+
+/* Anti-aliased segment with round caps, coordinates in continuous pixels
+ * where pixel (x,y) has its centre at (x+0.5, y+0.5). */
+static void fm_line_aa(float x0, float y0, float x1, float y1,
+                       float half_width, Color color) {
+    if (!yui_backend_ready() || color.a == 0) {
+        return;
+    }
+    if (half_width < 0.0f) {
+        half_width = 0.0f;
+    }
+    float reach = half_width + 0.5f;
+    float min_x = (x0 < x1 ? x0 : x1) - reach;
+    float max_x = (x0 > x1 ? x0 : x1) + reach;
+    float min_y = (y0 < y1 ? y0 : y1) - reach;
+    float max_y = (y0 > y1 ? y0 : y1) + reach;
+    int ix0 = (int)floorf(min_x);
+    int iy0 = (int)floorf(min_y);
+    int ix1 = (int)ceilf(max_x) + 1;
+    int iy1 = (int)ceilf(max_y) + 1;
+    if (ix0 < 0) ix0 = 0;
+    if (iy0 < 0) iy0 = 0;
+    if (ix1 > g_fb_w) ix1 = g_fb_w;
+    if (iy1 > g_fb_h) iy1 = g_fb_h;
+    if (g_clip_enabled) {
+        if (ix0 < g_clip.x) ix0 = g_clip.x;
+        if (iy0 < g_clip.y) iy0 = g_clip.y;
+        if (ix1 > g_clip.x + g_clip.w) ix1 = g_clip.x + g_clip.w;
+        if (iy1 > g_clip.y + g_clip.h) iy1 = g_clip.y + g_clip.h;
+    }
+    if (ix0 >= ix1 || iy0 >= iy1) {
+        return;
+    }
+    float dx = x1 - x0;
+    float dy = y1 - y0;
+    float len2 = dx * dx + dy * dy;
+    for (int py = iy0; py < iy1; py++) {
+        float cy = (float)py + 0.5f;
+        uint32_t *row = g_fb + (unsigned long)py * g_stride;
+        for (int px = ix0; px < ix1; px++) {
+            float cx = (float)px + 0.5f;
+            float qx = cx - x0;
+            float qy = cy - y0;
+            float t = 0.0f;
+            if (len2 > 1e-6f) {
+                t = (qx * dx + qy * dy) / len2;
+                if (t < 0.0f) t = 0.0f;
+                else if (t > 1.0f) t = 1.0f;
+            }
+            float ddx = qx - t * dx;
+            float ddy = qy - t * dy;
+            float dist = sqrtf(ddx * ddx + ddy * ddy);
+            float cov = half_width + 0.5f - dist;
+            if (cov <= 0.0f) {
+                continue;
+            }
+            int icov = cov >= 1.0f ? 255 : (int)(cov * 255.0f + 0.5f);
+            blend_pixel_cov(&row[px], color, icov);
         }
     }
 }
@@ -760,102 +1327,231 @@ void backend_render_line(int x1, int y1, int x2, int y2, Color color) {
     if (!yui_backend_ready()) {
         return;
     }
-    int dx = x2 - x1;
-    int dy = y2 - y1;
-    int sx = dx < 0 ? -1 : 1;
-    int sy = dy < 0 ? -1 : 1;
-    int adx = dx < 0 ? -dx : dx;
-    int ady = dy < 0 ? -dy : dy;
-    int err = adx - ady;
-    int x = x1;
-    int y = y1;
-    for (int guard = 0; guard < 100000; guard++) {
-        if (x >= 0 && y >= 0 && x < g_fb_w && y < g_fb_h &&
-            (!g_clip_enabled ||
-             (x >= g_clip.x && y >= g_clip.y &&
-              x < g_clip.x + g_clip.w && y < g_clip.y + g_clip.h))) {
-            blend_pixel(&g_fb[(unsigned long)y * g_stride + x], color);
-        }
-        if (x == x2 && y == y2) {
-            break;
-        }
-        int e2 = 2 * err;
-        if (e2 > -ady) {
-            err -= ady;
-            x += sx;
-        }
-        if (e2 < adx) {
-            err += adx;
-            y += sy;
-        }
-    }
+    fm_line_aa((float)x1 + 0.5f, (float)y1 + 0.5f,
+               (float)x2 + 0.5f, (float)y2 + 0.5f, 0.5f, color);
 }
 
 void backend_render_arc(int center_x, int center_y, int radius,
                         float start_angle, float end_angle, Color color,
                         int line_width) {
-    (void)line_width;
-    if (!yui_backend_ready() || radius <= 0) {
+    if (!yui_backend_ready() || radius <= 0 || line_width <= 0) {
         return;
     }
-    double start = (double)start_angle;
-    double end = (double)end_angle;
-    if (end < start) {
-        double tmp = start;
-        start = end;
-        end = tmp;
+    float sweep = end_angle - start_angle;
+    while (sweep <= 0.0f) {
+        sweep += 360.0f;
     }
-    if (end - start > 6.283185307179586) {
-        end = start + 6.283185307179586;
+    if (sweep > 360.0f) {
+        sweep = 360.0f;
     }
-    double step = 0.08;
-    if (radius < 8) {
-        step = 0.2;
-    }
-    int prev_x = center_x + (int)(radius * cos(start));
-    int prev_y = center_y + (int)(radius * sin(start));
-    for (double a = start + step; a <= end + 0.0001; a += step) {
-        int x = center_x + (int)(radius * cos(a));
-        int y = center_y + (int)(radius * sin(a));
-        backend_render_line(prev_x, prev_y, x, y, color);
+    /* Upstream angles are degrees, 0 at 12 o'clock, clockwise. */
+    float start_rad = (start_angle - 90.0f) * (float)M_PI / 180.0f;
+    float sweep_rad = sweep * (float)M_PI / 180.0f;
+    float cx = (float)center_x + 0.5f;
+    float cy = (float)center_y + 0.5f;
+    float half = (float)line_width * 0.5f;
+    int segments = (int)((float)radius * sweep_rad / 2.5f);
+    if (segments < 12) segments = 12;
+    if (segments > 180) segments = 180;
+    float start_x = cx + (float)radius * cosf(start_rad);
+    float start_y = cy + (float)radius * sinf(start_rad);
+    float prev_x = start_x;
+    float prev_y = start_y;
+    for (int i = 1; i <= segments; i++) {
+        float a = start_rad + sweep_rad * (float)i / (float)segments;
+        float x = cx + (float)radius * cosf(a);
+        float y = cy + (float)radius * sinf(a);
+        fm_line_aa(prev_x, prev_y, x, y, half, color);
         prev_x = x;
         prev_y = y;
     }
+    if (sweep >= 359.5f) {
+        fm_line_aa(prev_x, prev_y, start_x, start_y, half, color);
+    }
+}
+
+static unsigned char clamp_u8(int v) {
+    if (v < 0) {
+        return 0;
+    }
+    if (v > 255) {
+        return 255;
+    }
+    return (unsigned char)v;
 }
 
 void backend_render_backdrop_filter(Rect *rect, int blur_radius,
                                     float saturation, float brightness) {
-    (void)rect;
-    (void)blur_radius;
-    (void)saturation;
-    (void)brightness;
+    if (!yui_backend_ready() || !rect || rect->w <= 0 || rect->h <= 0) {
+        return;
+    }
+    int x0;
+    int y0;
+    int x1;
+    int y1;
+    if (!compute_clip(rect, &x0, &y0, &x1, &y1)) {
+        return;
+    }
+    int w = x1 - x0;
+    int h = y1 - y0;
+    if (blur_radius > 20) {
+        blur_radius = 20;
+    }
+    if (saturation <= 0.0f) {
+        saturation = 0.0f;
+    }
+    if (brightness <= 0.0f) {
+        brightness = 0.0f;
+    }
+    if (blur_radius <= 0) {
+        if (saturation == 1.0f && brightness == 1.0f) {
+            return;
+        }
+        for (int y = y0; y < y1; y++) {
+            uint32_t *row = g_fb + (unsigned long)y * g_stride;
+            for (int x = x0; x < x1; x++) {
+                uint32_t px = row[x];
+                int r = (int)((px >> 16) & 0xffU);
+                int g = (int)((px >> 8) & 0xffU);
+                int b = (int)(px & 0xffU);
+                int gray = (r * 77 + g * 150 + b * 29) >> 8;
+                r = (int)((float)gray + ((float)(r - gray) * saturation));
+                g = (int)((float)gray + ((float)(g - gray) * saturation));
+                b = (int)((float)gray + ((float)(b - gray) * saturation));
+                r = (int)((float)r * brightness);
+                g = (int)((float)g * brightness);
+                b = (int)((float)b * brightness);
+                row[x] = 0xff000000U | ((uint32_t)clamp_u8(r) << 16) |
+                         ((uint32_t)clamp_u8(g) << 8) |
+                         (uint32_t)clamp_u8(b);
+            }
+        }
+        return;
+    }
+    uint32_t *src = (uint32_t *)malloc((size_t)w * (size_t)h * 4U);
+    uint32_t *tmp = (uint32_t *)malloc((size_t)w * (size_t)h * 4U);
+    if (!src || !tmp) {
+        free(src);
+        free(tmp);
+        return;
+    }
+    for (int y = 0; y < h; y++) {
+        memcpy(src + (size_t)y * (size_t)w,
+               g_fb + (unsigned long)(y0 + y) * g_stride + x0,
+               (size_t)w * 4U);
+    }
+    int radius = blur_radius;
+    for (int y = 0; y < h; y++) {
+        const uint32_t *srow = src + (size_t)y * (size_t)w;
+        uint32_t *drow = tmp + (size_t)y * (size_t)w;
+        long sum_r = 0;
+        long sum_g = 0;
+        long sum_b = 0;
+        int win = radius * 2 + 1;
+        for (int k = -radius; k <= radius; k++) {
+            int sx = k < 0 ? 0 : (k >= w ? w - 1 : k);
+            uint32_t p = srow[sx];
+            sum_r += (long)((p >> 16) & 0xffU);
+            sum_g += (long)((p >> 8) & 0xffU);
+            sum_b += (long)(p & 0xffU);
+        }
+        for (int x = 0; x < w; x++) {
+            drow[x] = 0xff000000U |
+                      ((uint32_t)(sum_r / win) << 16) |
+                      ((uint32_t)(sum_g / win) << 8) |
+                      (uint32_t)(sum_b / win);
+            int out_x = x - radius;
+            int in_x = x + radius + 1;
+            if (out_x < 0) out_x = 0;
+            if (out_x >= w) out_x = w - 1;
+            if (in_x < 0) in_x = 0;
+            if (in_x >= w) in_x = w - 1;
+            uint32_t po = srow[out_x];
+            uint32_t pi = srow[in_x];
+            sum_r += (long)((pi >> 16) & 0xffU) - (long)((po >> 16) & 0xffU);
+            sum_g += (long)((pi >> 8) & 0xffU) - (long)((po >> 8) & 0xffU);
+            sum_b += (long)(pi & 0xffU) - (long)(po & 0xffU);
+        }
+    }
+    for (int x = 0; x < w; x++) {
+        long sum_r = 0;
+        long sum_g = 0;
+        long sum_b = 0;
+        int win = radius * 2 + 1;
+        for (int k = -radius; k <= radius; k++) {
+            int sy = k < 0 ? 0 : (k >= h ? h - 1 : k);
+            uint32_t p = tmp[(size_t)sy * (size_t)w + (size_t)x];
+            sum_r += (long)((p >> 16) & 0xffU);
+            sum_g += (long)((p >> 8) & 0xffU);
+            sum_b += (long)(p & 0xffU);
+        }
+        for (int y = 0; y < h; y++) {
+            int r = (int)(sum_r / win);
+            int g = (int)(sum_g / win);
+            int b = (int)(sum_b / win);
+            int gray = (r * 77 + g * 150 + b * 29) >> 8;
+            r = (int)((float)gray + ((float)(r - gray) * saturation));
+            g = (int)((float)gray + ((float)(g - gray) * saturation));
+            b = (int)((float)gray + ((float)(b - gray) * saturation));
+            r = (int)((float)r * brightness);
+            g = (int)((float)g * brightness);
+            b = (int)((float)b * brightness);
+            g_fb[(unsigned long)(y0 + y) * g_stride + (x0 + x)] =
+                0xff000000U | ((uint32_t)clamp_u8(r) << 16) |
+                ((uint32_t)clamp_u8(g) << 8) | (uint32_t)clamp_u8(b);
+            int out_y = y - radius;
+            int in_y = y + radius + 1;
+            if (out_y < 0) out_y = 0;
+            if (out_y >= h) out_y = h - 1;
+            if (in_y < 0) in_y = 0;
+            if (in_y >= h) in_y = h - 1;
+            uint32_t po = tmp[(size_t)out_y * (size_t)w + (size_t)x];
+            uint32_t pi = tmp[(size_t)in_y * (size_t)w + (size_t)x];
+            sum_r += (long)((pi >> 16) & 0xffU) - (long)((po >> 16) & 0xffU);
+            sum_g += (long)((pi >> 8) & 0xffU) - (long)((po >> 8) & 0xffU);
+            sum_b += (long)(pi & 0xffU) - (long)(po & 0xffU);
+        }
+    }
+    free(src);
+    free(tmp);
 }
 
 void backend_render_bezier_cubic(int x0, int y0, int cx1, int cy1, int cx2,
                                  int cy2, int x1, int y1, Color color,
                                  int width) {
-    (void)width;
-    int prev_x = x0;
-    int prev_y = y0;
-    int segments = 24;
-    int dx = x1 - x0;
-    int dy = y1 - y0;
-    int dist = (int)sqrtf((float)(dx * dx + dy * dy));
-    if (dist > 120) {
-        segments = 48;
+    if (!yui_backend_ready()) {
+        return;
     }
+    if (width < 1) {
+        width = 1;
+    }
+    float half = (float)width * 0.5f;
+    float f0x = (float)x0 + 0.5f;
+    float f0y = (float)y0 + 0.5f;
+    float f1x = (float)cx1 + 0.5f;
+    float f1y = (float)cy1 + 0.5f;
+    float f2x = (float)cx2 + 0.5f;
+    float f2y = (float)cy2 + 0.5f;
+    float f3x = (float)x1 + 0.5f;
+    float f3y = (float)y1 + 0.5f;
+    float d01 = sqrtf((f1x - f0x) * (f1x - f0x) + (f1y - f0y) * (f1y - f0y));
+    float d12 = sqrtf((f2x - f1x) * (f2x - f1x) + (f2y - f1y) * (f2y - f1y));
+    float d23 = sqrtf((f3x - f2x) * (f3x - f2x) + (f3y - f2y) * (f3y - f2y));
+    int segments = (int)((d01 + d12 + d23) / 5.0f);
+    if (segments < 16) segments = 16;
+    if (segments > 96) segments = 96;
+    float prev_x = f0x;
+    float prev_y = f0y;
     for (int i = 1; i <= segments; i++) {
         float t = (float)i / (float)segments;
         float u = 1.0f - t;
-        float x = u * u * u * x0 + 3.0f * u * u * t * cx1 +
-                  3.0f * u * t * t * cx2 + t * t * t * x1;
-        float y = u * u * u * y0 + 3.0f * u * u * t * cy1 +
-                  3.0f * u * t * t * cy2 + t * t * t * y1;
-        int ix = (int)(x + 0.5f);
-        int iy = (int)(y + 0.5f);
-        backend_render_line(prev_x, prev_y, ix, iy, color);
-        prev_x = ix;
-        prev_y = iy;
+        float x = u * u * u * f0x + 3.0f * u * u * t * f1x +
+                  3.0f * u * t * t * f2x + t * t * t * f3x;
+        float y = u * u * u * f0y + 3.0f * u * u * t * f1y +
+                  3.0f * u * t * t * f2y + t * t * t * f3y;
+        fm_line_aa(prev_x, prev_y, x, y, half, color);
+        prev_x = x;
+        prev_y = y;
     }
 }
 
@@ -882,33 +1578,195 @@ void backend_render_set_clip_rect(Rect *clip) {
     g_clip_enabled = 1;
 }
 
+static int base64_value(int c) {
+    if (c >= 'A' && c <= 'Z') return c - 'A';
+    if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+    if (c >= '0' && c <= '9') return c - '0' + 52;
+    if (c == '+' || c == '-') return 62;
+    if (c == '/' || c == '_') return 63;
+    return -1;
+}
+
+static unsigned char *base64_decode(const char *in, size_t len,
+                                    size_t *out_len) {
+    if (!in || !out_len) {
+        return NULL;
+    }
+    unsigned char *out = (unsigned char *)malloc((len / 4 + 1) * 3 + 4);
+    if (!out) {
+        return NULL;
+    }
+    size_t o = 0;
+    int val = 0;
+    int bits = -8;
+    for (size_t i = 0; i < len; i++) {
+        int c = (unsigned char)in[i];
+        if (c == '=') {
+            break;
+        }
+        if (c == ' ' || c == '\n' || c == '\r' || c == '\t') {
+            continue;
+        }
+        int d = base64_value(c);
+        if (d < 0) {
+            continue;
+        }
+        val = (val << 6) | d;
+        bits += 6;
+        if (bits >= 0) {
+            out[o++] = (unsigned char)((val >> bits) & 0xff);
+            bits -= 8;
+        }
+    }
+    *out_len = o;
+    return out;
+}
+
 Texture *backend_load_texture(char *path) {
-    (void)path;
-    return NULL;
+    if (!path || !path[0]) {
+        return NULL;
+    }
+    int w = 0;
+    int h = 0;
+    int comp = 0;
+    unsigned char *pixels = stbi_load(path, &w, &h, &comp, 4);
+    if (!pixels || w <= 0 || h <= 0) {
+        if (pixels) {
+            stbi_image_free(pixels);
+        }
+        return NULL;
+    }
+    return owned_texture_create(pixels, w, h);
 }
 
 Texture *backend_load_texture_from_base64(const char *base64_data,
                                           size_t data_len) {
-    (void)base64_data;
-    (void)data_len;
+    if (!base64_data || data_len == 0) {
+        return NULL;
+    }
+    size_t decoded_len = 0;
+    unsigned char *decoded = base64_decode(base64_data, data_len, &decoded_len);
+    if (!decoded || decoded_len == 0) {
+        free(decoded);
+        return NULL;
+    }
+    int w = 0;
+    int h = 0;
+    int comp = 0;
+    unsigned char *pixels = stbi_load_from_memory(decoded, (int)decoded_len,
+                                                  &w, &h, &comp, 4);
+    free(decoded);
+    if (!pixels || w <= 0 || h <= 0) {
+        if (pixels) {
+            stbi_image_free(pixels);
+        }
+        return NULL;
+    }
+    return owned_texture_create(pixels, w, h);
+}
+
+static DFont *font_cache_find(const char *path, int size,
+                              const char *weight) {
+    for (int i = 0; i < g_font_count; i++) {
+        OaFontSlot *slot = &g_fonts[i];
+        if (slot->size == size &&
+            strcmp(slot->path, path) == 0 &&
+            strcmp(slot->weight, weight) == 0) {
+            return slot->font;
+        }
+    }
     return NULL;
 }
 
-DFont *backend_load_font(char *font_path, int size) {
-    (void)font_path;
-    DFont *font = (DFont *)malloc(sizeof(DFont));
-    if (!font) {
+static int oa_weight_contains(const char *weight, const char *needle) {
+    if (!weight || !needle || !needle[0]) {
+        return 0;
+    }
+    size_t n = strlen(needle);
+    for (; *weight; weight++) {
+        size_t i = 0;
+        while (i < n) {
+            char a = weight[i];
+            char b = needle[i];
+            if (a >= 'A' && a <= 'Z') a = (char)(a - 'A' + 'a');
+            if (b >= 'A' && b <= 'Z') b = (char)(b - 'A' + 'a');
+            if (a != b) break;
+            i++;
+        }
+        if (i == n) return 1;
+    }
+    return 0;
+}
+
+/* Prefer a real sibling weight file when available (e.g. Roboto-Bold.ttf
+ * next to Roboto-Regular.ttf) instead of coarse 1px synthetic emboldening. */
+static DFont *oa_load_variant_font(const char *path, int size,
+                                   const char *weight) {
+    int wants_bold = oa_weight_contains(weight, "bold") ||
+                     oa_weight_contains(weight, "heavy") ||
+                     oa_weight_contains(weight, "black") ||
+                     oa_weight_contains(weight, "medium");
+    if (!wants_bold) {
         return NULL;
     }
-    font->size = size > 0 ? size : 16;
-    font->priv = NULL;
-    return font;
+    const char *suffix = "-Regular.ttf";
+    size_t plen = strlen(path);
+    size_t slen = strlen(suffix);
+    if (plen <= slen || strcmp(path + plen - slen, suffix) != 0) {
+        return NULL;
+    }
+    const char *variant_suffix = "-Bold.ttf";
+    size_t vlen = strlen(variant_suffix);
+    if (plen - slen + vlen + 1 > YUI_MAX_PATH) {
+        return NULL;
+    }
+    char variant[YUI_MAX_PATH];
+    memcpy(variant, path, plen - slen);
+    memcpy(variant + plen - slen, variant_suffix, vlen + 1);
+    return embed_font_load_with_weight(variant, size, "normal");
 }
 
 DFont *backend_load_font_with_weight(char *font_path, int size,
                                      const char *weight) {
-    (void)weight;
-    return backend_load_font(font_path, size);
+    const char *path = (font_path && font_path[0]) ? font_path : "builtin.ttf";
+    const char *wgt = (weight && weight[0]) ? weight : "normal";
+    if (size <= 0) {
+        size = 16;
+    }
+    DFont *cached = font_cache_find(path, size, wgt);
+    if (cached) {
+        return cached;
+    }
+    DFont *font = oa_load_variant_font(path, size, wgt);
+    int ttf = font != NULL;
+    if (!font) {
+        font = embed_font_load_with_weight(path, size, wgt);
+        ttf = font != NULL;
+    }
+    if (!font) {
+        /* No TTF available: fall back to the built-in 3x5 bitmap font so
+         * headless tests and minimal images still render text. */
+        font = (DFont *)calloc(1, sizeof(DFont));
+        if (!font) {
+            return NULL;
+        }
+        font->size = size;
+        font->priv = NULL;
+    }
+    if (g_font_count < OA_YUI_MAX_FONTS) {
+        OaFontSlot *slot = &g_fonts[g_font_count++];
+        memset(slot, 0, sizeof(*slot));
+        snprintf(slot->path, sizeof(slot->path), "%s", path);
+        snprintf(slot->weight, sizeof(slot->weight), "%s", wgt);
+        slot->size = size;
+        slot->font = font;
+        slot->ttf = ttf;
+    }
+    return font;
+}
+
+DFont *backend_load_font(char *font_path, int size) {
+    return backend_load_font_with_weight(font_path, size, "normal");
 }
 
 static int font_scale(const DFont *font) {
@@ -927,6 +1785,9 @@ int backend_measure_text_width(DFont *font, const char *text) {
     if (!text || !text[0]) {
         return 0;
     }
+    if (font && font->priv) {
+        return embed_font_measure_text(font, text);
+    }
     int scale = font_scale(font);
     int len = 0;
     while (text[len]) {
@@ -943,6 +1804,9 @@ int backend_measure_text_width(DFont *font, const char *text) {
 Texture *backend_render_texture(DFont *font, const char *text, Color color) {
     if (!text || !text[0] || color.a == 0) {
         return NULL;
+    }
+    if (font && font->priv) {
+        return embed_font_render(font, text, color);
     }
     int scale = font_scale(font);
     int len = 0;
@@ -994,25 +1858,20 @@ Texture *backend_render_texture(DFont *font, const char *text, Color color) {
         }
         cursor_x += 4 * scale;
     }
-    Texture *tex = (Texture *)malloc(sizeof(Texture));
-    if (!tex) {
-        free(pixels);
-        return NULL;
-    }
-    tex->w = w;
-    tex->h = h;
-    tex->priv = pixels;
-    return tex;
+    return owned_texture_create(pixels, w, h);
 }
 
 void backend_render_text_destroy(Texture *texture) {
     if (!texture) {
         return;
     }
-    if (texture->priv) {
+    if (texture->priv && owned_texture_contains(texture->priv)) {
+        owned_texture_remove(texture->priv);
         free(texture->priv);
+        free(texture);
+        return;
     }
-    free(texture);
+    embed_font_texture_release(texture);
 }
 
 int backend_query_texture(Texture *texture, Uint32 *format, int *access,
@@ -1041,20 +1900,62 @@ int backend_query_texture(Texture *texture, Uint32 *format, int *access,
     return 0;
 }
 
-void backend_render_text_copy(Texture *texture, const Rect *srcrect,
-                              const Rect *dstrect) {
-    if (!texture || !dstrect || !texture->priv || !yui_backend_ready()) {
+static void fm_texel(const unsigned char *src, int sw, int sh, int x, int y,
+                     int min_x, int max_x, int min_y, int max_y, float out[4]) {
+    if (x < min_x) x = min_x;
+    else if (x > max_x) x = max_x;
+    if (y < min_y) y = min_y;
+    else if (y > max_y) y = max_y;
+    if (x < 0) x = 0;
+    else if (x >= sw) x = sw - 1;
+    if (y < 0) y = 0;
+    else if (y >= sh) y = sh - 1;
+    const unsigned char *p = src + (((unsigned long)y * (unsigned long)sw +
+                                     (unsigned long)x) * 4UL);
+    out[0] = (float)p[0];
+    out[1] = (float)p[1];
+    out[2] = (float)p[2];
+    out[3] = (float)p[3];
+}
+
+static void fm_blit_texture(Texture *texture, const Rect *srcrect,
+                            const Rect *dstrect, const Color *tint) {
+    if (!texture || !dstrect || !yui_backend_ready()) {
         return;
     }
-    const unsigned char *src = (const unsigned char *)texture->priv;
+    const unsigned char *src = texture_pixels(texture);
+    if (!src) {
+        return;
+    }
     int sw = texture->w;
     int sh = texture->h;
     int sx0 = srcrect ? srcrect->x : 0;
     int sy0 = srcrect ? srcrect->y : 0;
     int src_w = srcrect && srcrect->w > 0 ? srcrect->w : sw;
     int src_h = srcrect && srcrect->h > 0 ? srcrect->h : sh;
+    if (sx0 < 0) {
+        src_w += sx0;
+        sx0 = 0;
+    }
+    if (sy0 < 0) {
+        src_h += sy0;
+        sy0 = 0;
+    }
+    if (sx0 >= sw || sy0 >= sh) {
+        return;
+    }
+    if (sx0 + src_w > sw) src_w = sw - sx0;
+    if (sy0 + src_h > sh) src_h = sh - sy0;
+    if (src_w <= 0 || src_h <= 0) {
+        return;
+    }
     int dst_w = dstrect->w > 0 ? dstrect->w : src_w;
     int dst_h = dstrect->h > 0 ? dstrect->h : src_h;
+    int exact = (dst_w == src_w && dst_h == src_h);
+    int min_x = sx0;
+    int max_x = sx0 + src_w - 1;
+    int min_y = sy0;
+    int max_y = sy0 + src_h - 1;
     for (int y = 0; y < dst_h; y++) {
         int dy = dstrect->y + y;
         if (dy < 0 || dy >= g_fb_h) {
@@ -1064,10 +1965,7 @@ void backend_render_text_copy(Texture *texture, const Rect *srcrect,
             (dy < g_clip.y || dy >= g_clip.y + g_clip.h)) {
             continue;
         }
-        int sy = sy0 + (dst_h > 0 ? y * src_h / dst_h : 0);
-        if (sy < 0 || sy >= sh) {
-            continue;
-        }
+        float v = ((float)y + 0.5f) * (float)src_h / (float)dst_h;
         for (int x = 0; x < dst_w; x++) {
             int dx = dstrect->x + x;
             if (dx < 0 || dx >= g_fb_w) {
@@ -1077,14 +1975,57 @@ void backend_render_text_copy(Texture *texture, const Rect *srcrect,
                 (dx < g_clip.x || dx >= g_clip.x + g_clip.w)) {
                 continue;
             }
-            int sx = sx0 + (dst_w > 0 ? x * src_w / dst_w : 0);
-            if (sx < 0 || sx >= sw) {
-                continue;
+            Color c;
+            if (exact) {
+                float p[4];
+                fm_texel(src, sw, sh, sx0 + x, sy0 + y,
+                         min_x, max_x, min_y, max_y, p);
+                c.r = (unsigned char)p[0];
+                c.g = (unsigned char)p[1];
+                c.b = (unsigned char)p[2];
+                c.a = (unsigned char)p[3];
+            } else {
+                float u = ((float)x + 0.5f) * (float)src_w / (float)dst_w;
+                float fx = (float)sx0 + u - 0.5f;
+                float fy = (float)sy0 + v - 0.5f;
+                int x0 = (int)floorf(fx);
+                int y0 = (int)floorf(fy);
+                float tx = fx - (float)x0;
+                float ty = fy - (float)y0;
+                float p00[4], p10[4], p01[4], p11[4];
+                fm_texel(src, sw, sh, x0, y0, min_x, max_x, min_y, max_y, p00);
+                fm_texel(src, sw, sh, x0 + 1, y0, min_x, max_x, min_y, max_y, p10);
+                fm_texel(src, sw, sh, x0, y0 + 1, min_x, max_x, min_y, max_y, p01);
+                fm_texel(src, sw, sh, x0 + 1, y0 + 1, min_x, max_x, min_y, max_y, p11);
+                float w00 = (1.0f - tx) * (1.0f - ty);
+                float w10 = tx * (1.0f - ty);
+                float w01 = (1.0f - tx) * ty;
+                float w11 = tx * ty;
+                float a00 = p00[3] / 255.0f;
+                float a10 = p10[3] / 255.0f;
+                float a01 = p01[3] / 255.0f;
+                float a11 = p11[3] / 255.0f;
+                float aw = w00 * a00 + w10 * a10 + w01 * a01 + w11 * a11;
+                if (aw <= 1e-6f) {
+                    continue;
+                }
+                float r = (w00 * a00 * p00[0] + w10 * a10 * p10[0] +
+                           w01 * a01 * p01[0] + w11 * a11 * p11[0]) / aw;
+                float g = (w00 * a00 * p00[1] + w10 * a10 * p10[1] +
+                           w01 * a01 * p01[1] + w11 * a11 * p11[1]) / aw;
+                float b = (w00 * a00 * p00[2] + w10 * a10 * p10[2] +
+                           w01 * a01 * p01[2] + w11 * a11 * p11[2]) / aw;
+                c.r = clamp_u8((int)(r + 0.5f));
+                c.g = clamp_u8((int)(g + 0.5f));
+                c.b = clamp_u8((int)(b + 0.5f));
+                c.a = clamp_u8((int)(aw * 255.0f + 0.5f));
             }
-            unsigned long off =
-                ((unsigned long)sy * (unsigned long)sw + (unsigned long)sx) *
-                4UL;
-            Color c = {src[off + 0], src[off + 1], src[off + 2], src[off + 3]};
+            if (tint) {
+                c.r = (unsigned char)((c.r * tint->r + 127) / 255);
+                c.g = (unsigned char)((c.g * tint->g + 127) / 255);
+                c.b = (unsigned char)((c.b * tint->b + 127) / 255);
+                c.a = (unsigned char)((c.a * tint->a + 127) / 255);
+            }
             if (c.a == 0) {
                 continue;
             }
@@ -1093,26 +2034,40 @@ void backend_render_text_copy(Texture *texture, const Rect *srcrect,
     }
 }
 
+void backend_render_text_copy(Texture *texture, const Rect *srcrect,
+                              const Rect *dstrect) {
+    fm_blit_texture(texture, srcrect, dstrect, NULL);
+}
+
 void backend_render_texture_tinted(Texture *texture, const Rect *srcrect,
                                    const Rect *dstrect, Color tint) {
-    (void)tint;
-    backend_render_text_copy(texture, srcrect, dstrect);
+    fm_blit_texture(texture, srcrect, dstrect, &tint);
 }
 
 char *backend_get_clipboard_text(void) {
-    return strdup("");
+    return strdup(g_clipboard ? g_clipboard : "");
 }
 
 void backend_set_clipboard_text(const char *text) {
-    (void)text;
+    free(g_clipboard);
+    g_clipboard = NULL;
+    if (text) {
+        g_clipboard = strdup(text);
+    }
 }
 
-void backend_start_text_input(void) {}
+void backend_start_text_input(void) {
+    g_text_input_active = 1;
+}
 
-void backend_stop_text_input(void) {}
+void backend_stop_text_input(void) {
+    g_text_input_active = 0;
+}
 
 void backend_set_text_input_rect(Rect *rect) {
-    (void)rect;
+    if (rect) {
+        g_text_input_rect = *rect;
+    }
 }
 
 void backend_set_titlebar_color(Color bg, Color text) {
@@ -1125,6 +2080,11 @@ void backend_set_window_icon(const char *path) {
 }
 
 void backend_set_font_fallback_path(const char *path) {
+    if (!path) {
+        return;
+    }
+    /* Kept for upstream parity; embedded font path renders the primary TTF
+     * and the legacy 3x5 fallback covers missing primary files. */
     (void)path;
 }
 
@@ -1132,38 +2092,85 @@ int backend_has_font_fallback(void) {
     return 0;
 }
 
-void backend_texture_cache_invalidate(void) {}
+void backend_texture_cache_invalidate(void) {
+    embed_font_texture_cache_invalidate();
+}
 
 void backend_texture_cache_pin(DFont *font, const char *text, Color color) {
-    (void)font;
-    (void)text;
-    (void)color;
+    if (!font || !font->priv || !text) {
+        return;
+    }
+    Texture *tex = embed_font_render(font, text, color);
+    if (tex) {
+        embed_font_texture_release(tex);
+    }
 }
 
 void backend_texture_cache_warmup(DFont *font, const char **texts, int count,
                                   Color color) {
-    (void)font;
-    (void)texts;
-    (void)count;
-    (void)color;
+    if (!font || !font->priv || !texts) {
+        return;
+    }
+    for (int i = 0; i < count; i++) {
+        if (texts[i]) {
+            Texture *tex = embed_font_render(font, texts[i], color);
+            if (tex) {
+                embed_font_texture_release(tex);
+            }
+        }
+    }
 }
 
 int backend_screenshot(const char *path) {
-    (void)path;
-    return -1;
+    if (!yui_backend_ready() || !path || !path[0]) {
+        return -1;
+    }
+    size_t bytes = (size_t)g_fb_w * (size_t)g_fb_h * 4U;
+    unsigned char *rgba = (unsigned char *)malloc(bytes);
+    if (!rgba) {
+        return -1;
+    }
+    for (int y = 0; y < g_fb_h; y++) {
+        const uint32_t *src = g_fb + (unsigned long)y * g_stride;
+        unsigned char *dst = rgba + (size_t)y * (size_t)g_fb_w * 4U;
+        for (int x = 0; x < g_fb_w; x++) {
+            uint32_t px = src[x];
+            dst[x * 4 + 0] = (unsigned char)((px >> 16) & 0xffU);
+            dst[x * 4 + 1] = (unsigned char)((px >> 8) & 0xffU);
+            dst[x * 4 + 2] = (unsigned char)(px & 0xffU);
+            dst[x * 4 + 3] = 255;
+        }
+    }
+    int rc = screenshot_save_png(path, rgba, g_fb_w, g_fb_h, g_fb_w * 4);
+    free(rgba);
+    return rc;
 }
 
 void backend_tick(Layer *ui_root) {
     if (!ui_root) {
         return;
     }
+    oa_yui_backend_poll_and_dispatch(ui_root);
     for (int i = 0; i < g_update_callback_count; i++) {
         if (g_update_callbacks[i]) {
             g_update_callbacks[i]();
         }
     }
+    if (game_update) {
+        game_update(-1.0f);
+    }
+    if (g_render_mode == YUI_RENDER_MODE_FULL) {
+        backend_render_clear_color(30, 30, 30, 255);
+    }
+    perf_frame_begin();
+    perf_render_tree_begin();
+    if (game_render) {
+        game_render();
+    }
     render_layer(ui_root);
+    perf_render_tree_end();
     popup_manager_render();
+    perf_frame_end();
     backend_render_present();
 }
 
@@ -1183,7 +2190,9 @@ void backend_run(Layer *ui_root) {
 }
 
 uint32_t backend_get_caps(void) {
-    return 0;
+    return (uint32_t)(BACKEND_CAP_CLIP | BACKEND_CAP_ROUND_RECT |
+                      BACKEND_CAP_BACKDROP | BACKEND_CAP_CLIPBOARD |
+                      BACKEND_CAP_IME | BACKEND_CAP_SCREENSHOT);
 }
 
 uint32_t backend_color_to_pixel(Color c, int color_depth) {
@@ -1197,10 +2206,26 @@ uint32_t backend_color_to_pixel(Color c, int color_depth) {
     return c.r;
 }
 
+#define OA_YUI_CLIP_STACK_MAX 32
+static Rect g_clip_stack[OA_YUI_CLIP_STACK_MAX];
+static int g_clip_depth;
+
 void backend_clip_push(Rect *clip) {
-    (void)clip;
+    if (!clip || g_clip_depth >= OA_YUI_CLIP_STACK_MAX) {
+        return;
+    }
+    g_clip_stack[g_clip_depth++] = *clip;
 }
 
 void backend_clip_pop(Rect *prev) {
-    (void)prev;
+    if (g_clip_depth <= 0) {
+        if (prev) {
+            memset(prev, 0, sizeof(*prev));
+        }
+        return;
+    }
+    g_clip_depth--;
+    if (prev) {
+        *prev = g_clip_stack[g_clip_depth];
+    }
 }

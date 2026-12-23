@@ -272,10 +272,12 @@ implementations:
       - $third_party/src/time/time.c
       - $third_party/src/time/gettimeofday.c
       - $third_party/src/time/localtime_r.c
+      - $third_party/src/time/localtime.c
       - $third_party/src/time/__tz.c
       - $third_party/src/time/__secs_to_tm.c
       - $third_party/src/time/__year_to_secs.c
       - $third_party/src/time/__month_to_secs.c
+      - $third_party/src/exit/assert.c
       - $third_party/src/unistd/sleep.c
       - $third_party/src/unistd/usleep.c
       - $third_party/src/sched/sched_yield.c
@@ -326,6 +328,8 @@ implementations:
       - $third_party/src/math/copysign.c
       - $third_party/src/math/scalbn.c
       - $third_party/src/math/fmod.c
+      - $third_party/src/math/modf.c
+      - $third_party/src/math/ldexp.c
       - $third_party/src/math/fabs.c
       - $third_party/src/math/fabsf.c
       - $third_party/src/math/floor.c

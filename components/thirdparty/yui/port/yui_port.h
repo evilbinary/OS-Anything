@@ -76,6 +76,14 @@ int oa_yui_init_backend(const char *json, oa_yui_backend_t backend,
 int oa_yui_init_xclient(const char *json, int width, int height,
                         const char *title);
 
+/* File-based variants: read the JSON UI description from the guest VFS. */
+int oa_yui_init_file(const char *json_path, int width, int height,
+                     void *framebuffer, unsigned long framebuffer_bytes);
+int oa_yui_init_file_backend(const char *json_path, oa_yui_backend_t backend,
+                             int width, int height, void *framebuffer,
+                             unsigned long framebuffer_bytes,
+                             const char *display_name, const char *title);
+
 /* Switch to another backend at runtime while keeping the parsed UI Layer
  * tree and click handlers intact.  On failure the previous backend is
  * restored when possible and a negative error is returned. */
@@ -92,6 +100,27 @@ const char *oa_yui_backend_name(oa_yui_backend_t backend);
 int oa_yui_poll_events(oa_yui_input_event_t *events, int max_events);
 int oa_yui_poll_event(oa_yui_input_event_t *event);
 
+/* Dispatch one raw xclient-style input event into the YUI Layer tree. */
+int oa_yui_dispatch_event(const oa_yui_input_event_t *event);
+/* Convenience event injection helpers (same effect as xclient events). */
+int oa_yui_pointer_move(int x, int y);
+int oa_yui_mouse_button(int x, int y, unsigned int button, int pressed);
+int oa_yui_wheel(int x, int y, int delta);
+int oa_yui_key_event(unsigned int keycode, int pressed, unsigned int mods,
+                     unsigned int ch);
+int oa_yui_text_input(const char *text);
+/* Poll and dispatch all pending xclient events; returns count dispatched. */
+int oa_yui_pump_events(void);
+/* Poll events, run update callbacks/game, render and present one frame. */
+void oa_yui_tick(void);
+
+/* Apply a YUI JSON update document to the live tree (see layer_update.h). */
+int oa_yui_update_json(const char *json);
+
+/* Theme files (upstream theme_manager API). */
+int oa_yui_load_theme(const char *path);
+int oa_yui_set_theme(const char *name);
+
 /* Render one full frame to the framebuffer / display / xclient window and
  * present or flush it to the active backend. */
 void oa_yui_render(void);
@@ -107,8 +136,17 @@ int oa_yui_on_click(const char *id, oa_yui_click_fn fn, void *user);
 int oa_yui_layer_rect(const char *id, int *x, int *y, int *w, int *h);
 uint32_t oa_yui_checksum(void);
 
+/* Live tree access (upstream Layer*; include layer.h for fields). */
+struct Layer *oa_yui_root(void);
+struct Layer *oa_yui_find_layer(const char *id);
+
 /* Export the current framebuffer as a binary PPM (P6). */
 int oa_yui_screenshot_ppm(oa_yui_write_fn write, void *ctx);
+/* Save a PNG screenshot to a guest VFS path (upstream screenshot.c +
+ * stb_image_write). */
+int oa_yui_screenshot_png(const char *path);
+uint32_t oa_yui_pixel(int x, int y);
+unsigned long oa_yui_count_color(uint32_t rgb);
 
 void oa_yui_shutdown(void);
 

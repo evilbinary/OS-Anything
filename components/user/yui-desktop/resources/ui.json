@@ -1,0 +1,1630 @@
+{
+  "id": "yui_desktop",
+  "type": "View",
+  "size": [
+    760,
+    540
+  ],
+  "assets": "/apps/yui-desktop/assets",
+  "font": "/apps/yui-desktop/assets/Roboto-Regular.ttf",
+  "fontSize": 13,
+  "layout": {
+    "type": "absolute"
+  },
+  "style": {
+    "bgColor": "#11111b",
+    "color": "#cdd6f4"
+  },
+  "children": [
+    {
+      "id": "header",
+      "type": "View",
+      "position": [
+        0,
+        0
+      ],
+      "size": [
+        760,
+        48
+      ],
+      "style": {
+        "bgColor": "#181825",
+        "borderColor": "#313244",
+        "borderWidth": 1
+      },
+      "layout": {
+        "type": "absolute"
+      },
+      "children": [
+        {
+          "id": "title",
+          "type": "Label",
+          "position": [
+            12,
+            10
+          ],
+          "size": [
+            190,
+            26
+          ],
+          "text": "YUI DESKTOP",
+          "style": {
+            "color": "#89b4fa",
+            "fontSize": 18,
+            "fontWeight": "bold"
+          },
+          "textAlign": "left"
+        },
+        {
+          "id": "header_sub",
+          "type": "Label",
+          "position": [
+            146,
+            14
+          ],
+          "size": [
+            194,
+            20
+          ],
+          "text": "OS-ANYTHING / EL0 / QEMU",
+          "style": {
+            "color": "#a6adc8",
+            "fontSize": 11,
+            "bgColor": "#313244",
+            "borderRadius": 6
+          },
+          "textAlign": "center"
+        },
+        {
+          "id": "header_badge",
+          "type": "Label",
+          "position": [
+            438,
+            15
+          ],
+          "size": [
+            86,
+            18
+          ],
+          "text": "26 COMPONENTS",
+          "style": {
+            "color": "#9399b2",
+            "fontSize": 11
+          },
+          "textAlign": "left"
+        },
+        {
+          "id": "header_progress",
+          "type": "Progress",
+          "position": [
+            530,
+            19
+          ],
+          "size": [
+            150,
+            10
+          ],
+          "value": 65,
+          "animation": false,
+          "showPercentage": false,
+          "style": {
+            "bgColor": "#313244",
+            "fillColor": "#a6e3a1",
+            "borderRadius": 5
+          }
+        },
+        {
+          "id": "clock",
+          "type": "Clock",
+          "position": [
+            708,
+            6
+          ],
+          "size": [
+            36,
+            36
+          ],
+          "clockConfig": {
+            "radius": 17,
+            "borderWidth": 2,
+            "hourHandLength": 10,
+            "minuteHandLength": 14,
+            "secondHandLength": 16,
+            "handWidth": 2,
+            "centerRadius": 2,
+            "showNumbers": false,
+            "fontSize": 9,
+            "hourHandColor": "#cdd6f4",
+            "minuteHandColor": "#a6adc8",
+            "secondHandColor": "#f38ba8",
+            "centerColor": "#f38ba8",
+            "borderColor": "#45475a",
+            "backgroundColor": "#1e1e2e",
+            "numberColor": "#cdd6f4"
+          }
+        }
+      ]
+    },
+    {
+      "id": "sidebar",
+      "type": "View",
+      "position": [
+        12,
+        60
+      ],
+      "size": [
+        176,
+        468
+      ],
+      "style": {
+        "bgColor": "#181825",
+        "borderColor": "#313244",
+        "borderWidth": 1,
+        "borderRadius": 12
+      },
+      "layout": {
+        "type": "absolute"
+      },
+      "children": [
+        {
+          "id": "nav_title",
+          "type": "Label",
+          "position": [
+            12,
+            10
+          ],
+          "size": [
+            152,
+            16
+          ],
+          "text": "COMPONENTS",
+          "style": {
+            "color": "#9399b2",
+            "fontSize": 11
+          },
+          "textAlign": "left"
+        },
+        {
+          "id": "logo",
+          "type": "Image",
+          "position": [
+            12,
+            32
+          ],
+          "size": [
+            56,
+            56
+          ],
+          "source": "yui-logo.png",
+          "style": {
+            "mode": "fit",
+            "borderRadius": 8
+          }
+        },
+        {
+          "id": "brand",
+          "type": "Label",
+          "position": [
+            78,
+            38
+          ],
+          "size": [
+            86,
+            22
+          ],
+          "text": "YUI",
+          "style": {
+            "color": "#cdd6f4",
+            "fontSize": 18,
+            "fontWeight": "bold"
+          },
+          "textAlign": "left"
+        },
+        {
+          "id": "brand_sub",
+          "type": "Label",
+          "position": [
+            78,
+            60
+          ],
+          "size": [
+            86,
+            14
+          ],
+          "text": "EL0 / QEMU",
+          "style": {
+            "color": "#9399b2",
+            "fontSize": 11
+          },
+          "textAlign": "left"
+        },
+        {
+          "id": "name_input",
+          "type": "Input",
+          "position": [
+            12,
+            100
+          ],
+          "size": [
+            152,
+            26
+          ],
+          "placeholder": "Type your name...",
+          "maxLength": 24,
+          "style": {
+            "bgColor": "#11111b",
+            "textColor": "#cdd6f4",
+            "color": "#cdd6f4",
+            "borderColor": "#45475a",
+            "focusBorderColor": "#89b4fa",
+            "cursorColor": "#89b4fa",
+            "fontSize": 12,
+            "borderRadius": 6
+          }
+        },
+        {
+          "id": "chk_theme",
+          "type": "Checkbox",
+          "position": [
+            12,
+            140
+          ],
+          "size": [
+            16,
+            16
+          ],
+          "data": true,
+          "label": "Dark theme",
+          "style": {
+            "bgColor": "#11111b",
+            "borderColor": "#585b70",
+            "checkColor": "#89b4fa",
+            "color": "#cdd6f4",
+            "fontSize": 12,
+            "borderRadius": 4
+          }
+        },
+        {
+          "id": "chk_auto",
+          "type": "Checkbox",
+          "position": [
+            12,
+            170
+          ],
+          "size": [
+            16,
+            16
+          ],
+          "data": false,
+          "label": "Auto update",
+          "style": {
+            "bgColor": "#11111b",
+            "borderColor": "#585b70",
+            "checkColor": "#89b4fa",
+            "color": "#cdd6f4",
+            "fontSize": 12,
+            "borderRadius": 4
+          }
+        },
+        {
+          "id": "radio_grid",
+          "type": "Radiobox",
+          "position": [
+            12,
+            200
+          ],
+          "size": [
+            16,
+            16
+          ],
+          "checked": true,
+          "label": "Grid layout",
+          "group": "layoutMode",
+          "style": {
+            "bgColor": "#11111b",
+            "borderColor": "#585b70",
+            "dotColor": "#89b4fa",
+            "color": "#cdd6f4",
+            "fontSize": 12
+          }
+        },
+        {
+          "id": "radio_list",
+          "type": "Radiobox",
+          "position": [
+            12,
+            230
+          ],
+          "size": [
+            16,
+            16
+          ],
+          "checked": false,
+          "label": "List layout",
+          "group": "layoutMode",
+          "style": {
+            "bgColor": "#11111b",
+            "borderColor": "#585b70",
+            "dotColor": "#89b4fa",
+            "color": "#cdd6f4",
+            "fontSize": 12
+          }
+        },
+        {
+          "id": "opacity_slider",
+          "type": "Slider",
+          "position": [
+            12,
+            258
+          ],
+          "size": [
+            152,
+            24
+          ],
+          "data": 64,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "orientation": 0,
+          "style": {
+            "trackColor": "#585b70",
+            "thumbColor": "#89b4fa",
+            "activeThumbColor": "#b4befe"
+          }
+        },
+        {
+          "id": "theme_select",
+          "type": "Select",
+          "position": [
+            12,
+            294
+          ],
+          "size": [
+            152,
+            26
+          ],
+          "placeholder": "Select preset",
+          "maxVisibleItems": 3,
+          "itemHeight": 24,
+          "fontSize": 12,
+          "items": [
+            {
+              "label": "Midnight",
+              "value": "midnight"
+            },
+            {
+              "label": "Ocean",
+              "value": "ocean"
+            },
+            {
+              "label": "Mono",
+              "value": "mono"
+            }
+          ],
+          "style": {
+            "bgColor": "#11111b",
+            "color": "#cdd6f4",
+            "textColor": "#cdd6f4",
+            "borderColor": "#45475a",
+            "borderRadius": 6,
+            "fontSize": 12,
+            "arrowColor": "#a6adc8",
+            "dropdownBgColor": "#181825",
+            "hoverBgColor": "#313244",
+            "selectedBgColor": "#45475a",
+            "selectedTextColor": "#cdd6f4",
+            "focusBorderColor": "#89b4fa",
+            "hoverBorderColor": "#585b70",
+            "scrollbarColor": "#585b70",
+            "scrollbarBgColor": "#11111b",
+            "dividerColor": "#313244"
+          }
+        },
+        {
+          "id": "side_progress",
+          "type": "Progress",
+          "position": [
+            12,
+            334
+          ],
+          "size": [
+            152,
+            10
+          ],
+          "value": 72,
+          "animation": false,
+          "showPercentage": false,
+          "style": {
+            "bgColor": "#313244",
+            "fillColor": "#a6e3a1",
+            "borderRadius": 5
+          }
+        },
+        {
+          "id": "loading_label",
+          "type": "Label",
+          "position": [
+            12,
+            356
+          ],
+          "size": [
+            152,
+            14
+          ],
+          "text": "LOADING STATES",
+          "style": {
+            "color": "#9399b2",
+            "fontSize": 11
+          },
+          "textAlign": "left"
+        },
+        {
+          "id": "loading_spin",
+          "type": "Loading",
+          "position": [
+            12,
+            378
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "variant": "spinner",
+          "color": "#89b4fa",
+          "strokeWidth": 3,
+          "style": {
+            "color": "#89b4fa",
+            "trackColor": "#313244",
+            "strokeWidth": 3
+          }
+        },
+        {
+          "id": "loading_dots",
+          "type": "Loading",
+          "position": [
+            56,
+            382
+          ],
+          "size": [
+            56,
+            24
+          ],
+          "variant": "dots",
+          "color": "#a6e3a1",
+          "speed": 1.0,
+          "style": {
+            "color": "#a6e3a1"
+          }
+        },
+        {
+          "id": "theme_probe",
+          "type": "Label",
+          "position": [
+            12,
+            420
+          ],
+          "size": [
+            152,
+            14
+          ],
+          "text": "MOCHA THEME",
+          "style": {
+            "fontSize": 11
+          },
+          "textAlign": "left"
+        },
+        {
+          "id": "status_label",
+          "type": "Label",
+          "position": [
+            12,
+            442
+          ],
+          "size": [
+            152,
+            18
+          ],
+          "text": "Ready. Click RUN TEST.",
+          "style": {
+            "color": "#a6e3a1",
+            "fontSize": 11
+          },
+          "textAlign": "left"
+        }
+      ]
+    },
+    {
+      "id": "gallery",
+      "type": "View",
+      "position": [
+        200,
+        60
+      ],
+      "size": [
+        548,
+        264
+      ],
+      "style": {
+        "bgColor": "#181825",
+        "borderColor": "#313244",
+        "borderWidth": 1,
+        "borderRadius": 12
+      },
+      "layout": {
+        "type": "absolute"
+      },
+      "children": [
+        {
+          "id": "gallery_title",
+          "type": "Label",
+          "position": [
+            12,
+            10
+          ],
+          "size": [
+            240,
+            16
+          ],
+          "text": "COMPONENT GALLERY",
+          "style": {
+            "color": "#9399b2",
+            "fontSize": 11
+          },
+          "textAlign": "left"
+        },
+        {
+          "id": "demo_grid",
+          "type": "Grid",
+          "position": [
+            12,
+            32
+          ],
+          "size": [
+            156,
+            64
+          ],
+          "columns": 3,
+          "gap": 6,
+          "style": {
+            "bgColor": "#11111b",
+            "borderRadius": 8,
+            "padding": [
+              3,
+              6,
+              3,
+              6
+            ]
+          },
+          "children": [
+            {
+              "id": "g1",
+              "type": "Button",
+              "position": [
+                0,
+                0
+              ],
+              "size": [
+                44,
+                26
+              ],
+              "text": "1",
+              "style": {
+                "fontSize": 12,
+                "borderRadius": 6
+              },
+              "variant": "tertiary"
+            },
+            {
+              "id": "g2",
+              "type": "Button",
+              "position": [
+                0,
+                0
+              ],
+              "size": [
+                44,
+                26
+              ],
+              "text": "2",
+              "style": {
+                "fontSize": 12,
+                "borderRadius": 6
+              },
+              "variant": "tertiary"
+            },
+            {
+              "id": "g3",
+              "type": "Button",
+              "position": [
+                0,
+                0
+              ],
+              "size": [
+                44,
+                26
+              ],
+              "text": "3",
+              "style": {
+                "fontSize": 12,
+                "borderRadius": 6
+              },
+              "variant": "tertiary"
+            },
+            {
+              "id": "g4",
+              "type": "Button",
+              "position": [
+                0,
+                0
+              ],
+              "size": [
+                44,
+                26
+              ],
+              "text": "4",
+              "style": {
+                "fontSize": 12,
+                "borderRadius": 6
+              },
+              "variant": "tertiary"
+            },
+            {
+              "id": "g5",
+              "type": "Button",
+              "position": [
+                0,
+                0
+              ],
+              "size": [
+                44,
+                26
+              ],
+              "text": "5",
+              "style": {
+                "fontSize": 12,
+                "borderRadius": 6
+              },
+              "variant": "tertiary"
+            },
+            {
+              "id": "g6",
+              "type": "Button",
+              "position": [
+                0,
+                0
+              ],
+              "size": [
+                44,
+                26
+              ],
+              "text": "6",
+              "style": {
+                "fontSize": 12,
+                "borderRadius": 6
+              },
+              "variant": "tertiary"
+            }
+          ]
+        },
+        {
+          "id": "demo_list",
+          "type": "List",
+          "position": [
+            184,
+            32
+          ],
+          "size": [
+            150,
+            64
+          ],
+          "itemHeight": 26,
+          "scrollable": 1,
+          "scrollbar": {
+            "visible": true,
+            "thickness": 4,
+            "color": "#585b70"
+          },
+          "style": {
+            "bgColor": "#11111b",
+            "borderRadius": 8
+          },
+          "data": [
+            {
+              "name": "Inbox"
+            },
+            {
+              "name": "Drafts"
+            },
+            {
+              "name": "Sent"
+            },
+            {
+              "name": "Archive"
+            },
+            {
+              "name": "Spam"
+            }
+          ],
+          "itemTemplate": {
+            "type": "Button",
+            "size": [
+              140,
+              26
+            ],
+            "text": "${name}",
+            "style": {
+              "bgColor": "#1e1e2e",
+              "color": "#cdd6f4",
+              "fontSize": 11,
+              "borderRadius": 6
+            }
+          }
+        },
+        {
+          "id": "demo_tree",
+          "type": "Treeview",
+          "position": [
+            12,
+            104
+          ],
+          "size": [
+            156,
+            138
+          ],
+          "itemHeight": 26,
+          "indentWidth": 14,
+          "fontSize": 12,
+          "scrollable": 1,
+          "style": {
+            "bgColor": "#11111b",
+            "textColor": "#cdd6f4",
+            "selectedTextColor": "#cdd6f4",
+            "selectedBgColor": "#313244",
+            "hoverBgColor": "#1e1e2e",
+            "expandIconColor": "#89b4fa",
+            "fontSize": 12,
+            "borderRadius": 8,
+            "scrollbarColor": "#585b70",
+            "scrollbarTrackColor": "#11111b80"
+          },
+          "nodes": [
+            {
+              "text": "Work",
+              "expanded": true,
+              "children": [
+                {
+                  "text": "Projects",
+                  "expanded": false,
+                  "children": []
+                },
+                {
+                  "text": "Reports",
+                  "expanded": false,
+                  "children": []
+                }
+              ]
+            },
+            {
+              "text": "Personal",
+              "expanded": true,
+              "children": [
+                {
+                  "text": "Photos",
+                  "expanded": false,
+                  "children": []
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "sash_demo",
+          "type": "Sash",
+          "position": [
+            172,
+            32
+          ],
+          "size": [
+            8,
+            64
+          ],
+          "target": "demo_grid",
+          "orientation": "vertical",
+          "showDots": true,
+          "dotRadius": 2,
+          "dotSpacing": 8,
+          "style": {
+            "bgColor": "#181825",
+            "borderColor": "#313244",
+            "dotColor": "#9399b2",
+            "accentColor": "#89b4fa"
+          }
+        },
+        {
+          "id": "run_btn",
+          "type": "Button",
+          "position": [
+            350,
+            32
+          ],
+          "size": [
+            186,
+            26
+          ],
+          "text": "RUN TEST",
+          "style": {
+            "fontSize": 13,
+            "borderRadius": 8,
+            "fontWeight": "bold"
+          },
+          "variant": "primary"
+        },
+        {
+          "id": "dlg_btn",
+          "type": "Button",
+          "position": [
+            350,
+            66
+          ],
+          "size": [
+            186,
+            26
+          ],
+          "text": "OPEN DIALOG",
+          "style": {
+            "fontSize": 12,
+            "borderRadius": 8
+          },
+          "variant": "secondary"
+        },
+        {
+          "id": "menu_demo",
+          "type": "Menu",
+          "position": [
+            350,
+            100
+          ],
+          "size": [
+            186,
+            78
+          ],
+          "items": [
+            {
+              "text": "New file",
+              "shortcut": "Ctrl+N",
+              "enabled": true
+            },
+            {
+              "text": "Open file",
+              "shortcut": "Ctrl+O",
+              "enabled": true
+            },
+            {
+              "text": "Save",
+              "shortcut": "Ctrl+S",
+              "enabled": true
+            }
+          ],
+          "style": {
+            "bgColor": "#11111b",
+            "textColor": "#cdd6f4",
+            "hoverColor": "#313244",
+            "disabledColor": "#6c7086",
+            "separatorColor": "#313244",
+            "itemHeight": 26,
+            "borderRadius": 8,
+            "fontSize": 12
+          }
+        },
+        {
+          "id": "pager",
+          "type": "Pagination",
+          "position": [
+            350,
+            188
+          ],
+          "size": [
+            186,
+            26
+          ],
+          "mode": "simple",
+          "page": 1,
+          "pageSize": 10,
+          "total": 42,
+          "showTotal": true,
+          "style": {
+            "color": "#a6adc8",
+            "activeColor": "#89b4fa",
+            "disabledColor": "#6c7086",
+            "buttonBgColor": "#313244",
+            "buttonHoverColor": "#45475a",
+            "fontSize": 12,
+            "itemSize": 26,
+            "borderRadius": 6
+          }
+        },
+        {
+          "id": "gallery_progress",
+          "type": "Progress",
+          "position": [
+            350,
+            224
+          ],
+          "size": [
+            186,
+            8
+          ],
+          "value": 42,
+          "animation": false,
+          "showPercentage": false,
+          "style": {
+            "bgColor": "#313244",
+            "fillColor": "#fab387",
+            "borderRadius": 4
+          }
+        },
+        {
+          "id": "gallery_note",
+          "type": "Label",
+          "position": [
+            12,
+            246
+          ],
+          "size": [
+            320,
+            14
+          ],
+          "text": "Grid / List / Tree / Menu / Pagination",
+          "style": {
+            "color": "#9399b2",
+            "fontSize": 11
+          },
+          "textAlign": "left"
+        }
+      ]
+    },
+    {
+      "id": "workbench",
+      "type": "View",
+      "position": [
+        200,
+        332
+      ],
+      "size": [
+        548,
+        196
+      ],
+      "style": {
+        "bgColor": "#181825",
+        "borderColor": "#313244",
+        "borderWidth": 1,
+        "borderRadius": 12
+      },
+      "layout": {
+        "type": "absolute"
+      },
+      "children": [
+        {
+          "id": "tabs",
+          "type": "Tab",
+          "position": [
+            8,
+            8
+          ],
+          "size": [
+            532,
+            180
+          ],
+          "tabHeight": 26,
+          "activeTab": 0,
+          "closable": false,
+          "style": {
+            "bgColor": "#181825",
+            "tabColor": "#11111b",
+            "activeTabColor": "#1e1e2e",
+            "textColor": "#9399b2",
+            "activeTextColor": "#cdd6f4",
+            "borderColor": "#313244",
+            "fontSize": 12
+          },
+          "tabs": [
+            {
+              "title": "Editor",
+              "type": "View",
+              "layout": {
+                "type": "absolute"
+              },
+              "style": {
+                "bgColor": "#1e1e2e"
+              },
+              "children": [
+                {
+                  "id": "editor",
+                  "type": "Text",
+                  "position": [
+                    8,
+                    8
+                  ],
+                  "size": [
+                    316,
+                    138
+                  ],
+                  "text": "#include <yui.h>\n\nint main(void) {\n    const char *msg = \"Hello YUI\";\n    return 0;\n}",
+                  "multiline": true,
+                  "editable": true,
+                  "showLineNumbers": true,
+                  "lineNumberWidth": 38,
+                  "syntaxHighlight": "c",
+                  "style": {
+                    "bgColor": "#11111b",
+                    "color": "#cdd6f4",
+                    "fontSize": 13,
+                    "lineNumberBgColor": "#181825",
+                    "lineNumberColor": "#5c637a",
+                    "cursorColor": "#89b4fa",
+                    "selectionColor": "#45475a99",
+                    "keyword": "#cba6f7",
+                    "string": "#a6e3a1",
+                    "number": "#fab387",
+                    "comment": "#6c7086",
+                    "punctuation": "#89dceb",
+                    "borderRadius": 8,
+                    "padding": [
+                      6,
+                      8,
+                      6,
+                      8
+                    ]
+                  }
+                },
+                {
+                  "id": "editor_note",
+                  "type": "Label",
+                  "position": [
+                    332,
+                    12
+                  ],
+                  "size": [
+                    190,
+                    18
+                  ],
+                  "text": "C syntax + line numbers",
+                  "style": {
+                    "color": "#cdd6f4",
+                    "fontSize": 12,
+                    "fontWeight": "bold"
+                  },
+                  "textAlign": "left"
+                },
+                {
+                  "id": "editor_note2",
+                  "type": "Label",
+                  "position": [
+                    332,
+                    34
+                  ],
+                  "size": [
+                    190,
+                    16
+                  ],
+                  "text": "TTF Roboto 13px / syntax colors",
+                  "style": {
+                    "color": "#9399b2",
+                    "fontSize": 11
+                  },
+                  "textAlign": "left"
+                },
+                {
+                  "id": "editor_note3",
+                  "type": "Label",
+                  "position": [
+                    332,
+                    122
+                  ],
+                  "size": [
+                    190,
+                    16
+                  ],
+                  "text": "Input / Slider / Select / Checkbox",
+                  "style": {
+                    "color": "#9399b2",
+                    "fontSize": 11
+                  },
+                  "textAlign": "left"
+                }
+              ]
+            },
+            {
+              "title": "Table",
+              "type": "View",
+              "layout": {
+                "type": "absolute"
+              },
+              "style": {
+                "bgColor": "#1e1e2e"
+              },
+              "children": [
+                {
+                  "id": "demo_table",
+                  "type": "Table",
+                  "position": [
+                    8,
+                    8
+                  ],
+                  "size": [
+                    516,
+                    138
+                  ],
+                  "scrollable": 3,
+                  "rowHeight": 26,
+                  "headerHeight": 28,
+                  "stripeRows": true,
+                  "showGridLines": true,
+                  "columns": [
+                    {
+                      "key": "id",
+                      "title": "ID",
+                      "width": 56,
+                      "align": "right"
+                    },
+                    {
+                      "key": "name",
+                      "title": "Name",
+                      "flex": 1
+                    },
+                    {
+                      "key": "role",
+                      "title": "Role",
+                      "width": 120
+                    },
+                    {
+                      "key": "status",
+                      "title": "Status",
+                      "width": 100,
+                      "align": "center"
+                    }
+                  ],
+                  "data": [
+                    {
+                      "id": 1,
+                      "name": "Alice",
+                      "role": "Admin",
+                      "status": "active"
+                    },
+                    {
+                      "id": 2,
+                      "name": "Bob",
+                      "role": "Editor",
+                      "status": "active"
+                    },
+                    {
+                      "id": 3,
+                      "name": "Carol",
+                      "role": "Viewer",
+                      "status": "idle"
+                    },
+                    {
+                      "id": 4,
+                      "name": "Dave",
+                      "role": "Editor",
+                      "status": "active"
+                    }
+                  ],
+                  "style": {
+                    "bgColor": "#11111b",
+                    "color": "#cdd6f4",
+                    "fontSize": 12,
+                    "headerBgColor": "#181825",
+                    "headerColor": "#a6adc8",
+                    "rowAltBgColor": "#191a26",
+                    "gridLineColor": "#313244",
+                    "scrollbarColor": "#585b70",
+                    "scrollbarTrackColor": "#11111b80"
+                  }
+                }
+              ]
+            },
+            {
+              "title": "Terminal",
+              "type": "View",
+              "layout": {
+                "type": "absolute"
+              },
+              "style": {
+                "bgColor": "#1e1e2e"
+              },
+              "children": [
+                {
+                  "id": "terminal",
+                  "type": "Terminal",
+                  "position": [
+                    8,
+                    8
+                  ],
+                  "size": [
+                    516,
+                    138
+                  ],
+                  "prompt": "$ ",
+                  "inputHeight": 20,
+                  "scrollback": 64,
+                  "font": "/apps/yui-desktop/assets/JetBrainsMono-Regular.ttf",
+                  "fontSize": 13,
+                  "style": {
+                    "bgColor": "#11111b",
+                    "outputBgColor": "#11111b",
+                    "promptColor": "#89b4fa",
+                    "inputColor": "#cdd6f4",
+                    "cursorColor": "#89b4fa",
+                    "outputColor": "#cdd6f4",
+                    "borderRadius": 8
+                  }
+                }
+              ]
+            },
+            {
+              "title": "Diagram",
+              "type": "View",
+              "layout": {
+                "type": "absolute"
+              },
+              "style": {
+                "bgColor": "#1e1e2e"
+              },
+              "children": [
+                {
+                  "id": "nodeA",
+                  "type": "Button",
+                  "position": [
+                    24,
+                    20
+                  ],
+                  "size": [
+                    126,
+                    40
+                  ],
+                  "text": "Node A",
+                  "style": {
+                    "bgColor": "#89b4fa",
+                    "color": "#11111b",
+                    "fontSize": 14,
+                    "borderRadius": 10
+                  },
+                  "connectable": true
+                },
+                {
+                  "id": "nodeB",
+                  "type": "Button",
+                  "position": [
+                    262,
+                    20
+                  ],
+                  "size": [
+                    126,
+                    40
+                  ],
+                  "text": "Node B",
+                  "style": {
+                    "bgColor": "#cba6f7",
+                    "color": "#11111b",
+                    "fontSize": 14,
+                    "borderRadius": 10
+                  },
+                  "connectable": true
+                },
+                {
+                  "id": "edgeAB",
+                  "type": "Connector",
+                  "position": [
+                    0,
+                    0
+                  ],
+                  "size": [
+                    0,
+                    0
+                  ],
+                  "from": {
+                    "id": "nodeA",
+                    "anchor": "right"
+                  },
+                  "to": {
+                    "id": "nodeB",
+                    "anchor": "left"
+                  },
+                  "curve": "auto",
+                  "style": {
+                    "color": "#89b4fa",
+                    "strokeWidth": 2
+                  }
+                },
+                {
+                  "id": "drag_panel",
+                  "type": "Draggable",
+                  "position": [
+                    24,
+                    88
+                  ],
+                  "size": [
+                    200,
+                    50
+                  ],
+                  "dragHandleHeight": 22,
+                  "style": {
+                    "bgColor": "#181825",
+                    "borderRadius": 10,
+                    "dots": true,
+                    "dotSize": 2,
+                    "dotColor": "#89b4fa"
+                  },
+                  "children": [
+                    {
+                      "id": "drag_label",
+                      "type": "Label",
+                      "position": [
+                        8,
+                        3
+                      ],
+                      "size": [
+                        184,
+                        16
+                      ],
+                      "text": "Drag me around",
+                      "style": {
+                        "color": "#cdd6f4",
+                        "fontSize": 12
+                      },
+                      "textAlign": "left"
+                    },
+                    {
+                      "id": "drag_sub",
+                      "type": "Label",
+                      "position": [
+                        12,
+                        26
+                      ],
+                      "size": [
+                        176,
+                        15
+                      ],
+                      "text": "Drag handle / ports",
+                      "style": {
+                        "color": "#9399b2",
+                        "fontSize": 11
+                      },
+                      "textAlign": "left"
+                    }
+                  ]
+                },
+                {
+                  "id": "diagram_sash",
+                  "type": "Sash",
+                  "position": [
+                    400,
+                    18
+                  ],
+                  "size": [
+                    8,
+                    110
+                  ],
+                  "target": "nodeB",
+                  "orientation": "vertical",
+                  "showDots": true,
+                  "dotRadius": 2,
+                  "dotSpacing": 8,
+                  "style": {
+                    "bgColor": "#181825",
+                    "borderColor": "#313244",
+                    "dotColor": "#9399b2",
+                    "accentColor": "#89b4fa"
+                  }
+                },
+                {
+                  "id": "cap_card",
+                  "type": "View",
+                  "position": [
+                    418,
+                    14
+                  ],
+                  "size": [
+                    100,
+                    118
+                  ],
+                  "scrollable": 1,
+                  "scrollbar": {
+                    "visible": false
+                  },
+                  "layout": {
+                    "type": "absolute"
+                  },
+                  "style": {
+                    "bgColor": "#11111b",
+                    "borderColor": "#313244",
+                    "borderWidth": 1,
+                    "borderRadius": 8
+                  },
+                  "children": [
+                    {
+                      "id": "cap_row_0",
+                      "type": "Label",
+                      "position": [
+                        10,
+                        10
+                      ],
+                      "size": [
+                        68,
+                        15
+                      ],
+                      "text": "Build",
+                      "style": {
+                        "color": "#bac2de",
+                        "fontSize": 11
+                      },
+                      "textAlign": "left"
+                    },
+                    {
+                      "id": "cap_row_1",
+                      "type": "Label",
+                      "position": [
+                        10,
+                        31
+                      ],
+                      "size": [
+                        68,
+                        15
+                      ],
+                      "text": "Tests",
+                      "style": {
+                        "color": "#bac2de",
+                        "fontSize": 11
+                      },
+                      "textAlign": "left"
+                    },
+                    {
+                      "id": "cap_row_2",
+                      "type": "Label",
+                      "position": [
+                        10,
+                        52
+                      ],
+                      "size": [
+                        68,
+                        15
+                      ],
+                      "text": "Lint",
+                      "style": {
+                        "color": "#bac2de",
+                        "fontSize": 11
+                      },
+                      "textAlign": "left"
+                    },
+                    {
+                      "id": "cap_row_3",
+                      "type": "Label",
+                      "position": [
+                        10,
+                        73
+                      ],
+                      "size": [
+                        68,
+                        15
+                      ],
+                      "text": "Docs",
+                      "style": {
+                        "color": "#bac2de",
+                        "fontSize": 11
+                      },
+                      "textAlign": "left"
+                    },
+                    {
+                      "id": "cap_row_4",
+                      "type": "Label",
+                      "position": [
+                        10,
+                        94
+                      ],
+                      "size": [
+                        68,
+                        15
+                      ],
+                      "text": "Deploy",
+                      "style": {
+                        "color": "#bac2de",
+                        "fontSize": 11
+                      },
+                      "textAlign": "left"
+                    },
+                    {
+                      "id": "cap_row_5",
+                      "type": "Label",
+                      "position": [
+                        10,
+                        115
+                      ],
+                      "size": [
+                        68,
+                        15
+                      ],
+                      "text": "Logs",
+                      "style": {
+                        "color": "#bac2de",
+                        "fontSize": 11
+                      },
+                      "textAlign": "left"
+                    },
+                    {
+                      "id": "diagram_scroll",
+                      "type": "Scrollbar",
+                      "position": [
+                        84,
+                        10
+                      ],
+                      "size": [
+                        8,
+                        98
+                      ],
+                      "direction": "vertical",
+                      "thickness": 8,
+                      "visible": true,
+                      "target": "cap_card",
+                      "trackColor": "#313244",
+                      "thumbColor": "#89b4fa"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "info_dialog",
+      "type": "Dialog",
+      "visible": false,
+      "position": [
+        180,
+        150
+      ],
+      "size": [
+        400,
+        210
+      ],
+      "title": "YUI Desktop",
+      "dialogType": "info",
+      "modal": true,
+      "message": "All 26 YUI components are compiled and rendering on OS-Anything EL0.",
+      "buttons": [
+        {
+          "text": "OK",
+          "default": true,
+          "style": {
+            "bgColor": "#89b4fa",
+            "hoverColor": "#74c7ec",
+            "textColor": "#11111b",
+            "borderRadius": 6
+          }
+        },
+        {
+          "text": "Cancel",
+          "cancel": true,
+          "style": {
+            "bgColor": "#313244",
+            "hoverColor": "#45475a",
+            "textColor": "#cdd6f4",
+            "borderRadius": 6
+          }
+        }
+      ],
+      "style": {
+        "bgColor": "#1e1e2e",
+        "borderColor": "#45475a",
+        "borderRadius": 12,
+        "titleColor": "#89b4fa",
+        "textColor": "#cdd6f4",
+        "buttonColor": "#313244",
+        "buttonHoverColor": "#45475a",
+        "buttonTextColor": "#cdd6f4"
+      }
+    }
+  ]
+}

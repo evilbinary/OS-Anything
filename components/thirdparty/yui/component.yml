@@ -9,7 +9,7 @@ id: yui
 role: runtime
 version: 0.1.0
 status: experimental
-description: "第三方 evilbinary/yui（main 分支最新源码 4d1a33ed）声明式 JSON UI 引擎 EL0 移植（通过 libuser/display.v1 适配 microkernel/baremetal）：解析 JSON Layer 树，提供 View/Label/Button/Progress 组件、布局、文本与点击事件，内置 3x5 点阵字体渲染和 PPM 截图。"
+description: "第三方 evilbinary/yui（commit c1a19d0242d3e04c3d911bdb7443805c6792d457）声明式 JSON UI 引擎完整 EL0 移植：全部 26 个内置组件、stb_truetype 字体、stb_image 图片加载、PNG 截图、主题、游戏模块与 libtsm 终端，通过 libuser display.v1 / xclient / 内存帧缓冲适配 OS-Anything；含 List/Treeview 默认内边距、终端基线对齐、真实 Bold 字体，以及默认组件尺寸/圆角/间距（统一 26px 控件/行高）与 mocha 主题样式优化。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: LGPL-2.1
 language: c
@@ -26,12 +26,11 @@ third_party:
   urls:
     # Prefer the local checkout when present; other machines fall back to GitHub.
     - /Users/evil/dev/c/yui
-    - url: https://github.com/evilbinary/yui/archive/refs/heads/main.tar.gz
-      sha256: 6422cccc0a9aa6c2fca0a5669ae40e14b6482d99c9034ebb85769213be1def1b
+    - url: https://github.com/evilbinary/yui/archive/c1a19d0242d3e04c3d911bdb7443805c6792d457.tar.gz
+      sha256: e6274a459e50e3dfb72afecb13663db363e9efd97403fd470269351b4491fad1
   strip: 1
   patches:
     - port/patches/0001-osa-embedded-backend.patch
-    - port/patches/0002-osa-define-m-pi.patch
 
 compatibility:
   families: [baremetal, microkernel]
@@ -42,11 +41,12 @@ implementations:
   default:
     source: port/yui_port.c
     sources: &yui_sources
-
+      # OS-Anything port layer (backend, filesystem assets, event glue).
       - port/backend_os.c
-      - port/yui_builtin.c
-      - port/yui_font3x5.c
+      - port/game_audio_os.c
       - port/yui_compat.c
+      - port/yui_font3x5.c
+      # Upstream core.
       - $third_party/lib/cjson/cJSON.c
       - $third_party/src/animate.c
       - $third_party/src/component_registry.c
@@ -60,16 +60,67 @@ implementations:
       - $third_party/src/log.c
       - $third_party/src/popup_manager.c
       - $third_party/src/render.c
+      - $third_party/src/screenshot.c
       - $third_party/src/theme.c
       - $third_party/src/theme_manager.c
       - $third_party/src/util.c
       - $third_party/src/input/state.c
       - $third_party/src/perf/perf.c
-      - $third_party/src/components/label_component.c
+      # All 26 built-in components + text editing helpers.
       - $third_party/src/components/button_component.c
+      - $third_party/src/components/checkbox_component.c
+      - $third_party/src/components/clock_component.c
+      - $third_party/src/components/component_registry_builtin.c
+      - $third_party/src/components/connector_component.c
+      - $third_party/src/components/dialog_component.c
+      - $third_party/src/components/draggable_component.c
+      - $third_party/src/components/grid_component.c
+      - $third_party/src/components/image_component.c
+      - $third_party/src/components/input_component.c
+      - $third_party/src/components/label_component.c
+      - $third_party/src/components/list_component.c
+      - $third_party/src/components/loading_component.c
+      - $third_party/src/components/menu_component.c
+      - $third_party/src/components/pagination_component.c
       - $third_party/src/components/progress_component.c
+      - $third_party/src/components/radiobox_component.c
+      - $third_party/src/components/sash_component.c
+      - $third_party/src/components/scrollbar_component.c
+      - $third_party/src/components/select_component.c
+      - $third_party/src/components/slider_component.c
+      - $third_party/src/components/tab_component.c
+      - $third_party/src/components/table_component.c
+      - $third_party/src/components/terminal_component.c
+      - $third_party/src/components/text_component.c
+      - $third_party/src/components/text_edit_history.c
+      - $third_party/src/components/text_style_runs.c
+      - $third_party/src/components/text_syntax.c
+      - $third_party/src/components/text_syntax_c.c
+      - $third_party/src/components/treeview_component.c
+      # Game runtime (audio disabled through port/game_audio_os.c).
+      - $third_party/src/game/anim.c
+      - $third_party/src/game/camera.c
+      - $third_party/src/game/collide.c
+      - $third_party/src/game/debug.c
+      - $third_party/src/game/entity.c
+      - $third_party/src/game/game.c
+      - $third_party/src/game/input.c
+      - $third_party/src/game/particle.c
+      - $third_party/src/game/perf_game.c
+      - $third_party/src/game/scene.c
+      - $third_party/src/game/sprite.c
+      - $third_party/src/game/tilemap.c
+      - $third_party/src/game/time.c
+      # Embedded TTF text renderer (stb_truetype).
+      - $third_party/src/backend/backend_embed_font.c
+      # libtsm terminal emulator (terminal component dependency).
+      - $third_party/lib/libtsm/src/shl_htable.c
+      - $third_party/lib/libtsm/src/tsm_screen.c
+      - $third_party/lib/libtsm/src/tsm_unicode.c
+      - $third_party/lib/libtsm/src/tsm_vte.c
+      - $third_party/lib/libtsm/src/tsm_vte_charsets.c
+      - $third_party/lib/libtsm/external/wcwidth.c
     include: &yui_include
-
       - port
       - ../../runtime/libuser/include
       - ../../common/include
@@ -77,8 +128,14 @@ implementations:
       - $third_party/src/components
       - $third_party/src/input
       - $third_party/src/perf
+      - $third_party/src/game
+      - $third_party/src/backend
       - $third_party/lib/cjson
-    description: evilbinary/yui main@4d1a33ed JSON UI runtime + OS-Anything libuser backend
+      - $third_party/lib/stb
+      - $third_party/lib/libtsm
+      - $third_party/lib/libtsm/src
+      - $third_party/lib/libtsm/external
+    description: evilbinary/yui main@c1a19d02 full JSON UI runtime + OS-Anything libuser backend
     user:
       source: port/yui_port.c
       sources: *yui_sources
@@ -86,33 +143,7 @@ implementations:
 
 tests:
   - id: yui-render-unit
-    source: tests/test_yui.c
-    sources:
-
-      - port/yui_port.c
-      - port/backend_os.c
-      - port/yui_builtin.c
-      - port/yui_font3x5.c
-      - $third_party/lib/cjson/cJSON.c
-      - $third_party/src/animate.c
-      - $third_party/src/component_registry.c
-      - $third_party/src/event.c
-      - $third_party/src/focus.c
-      - $third_party/src/layer.c
-      - $third_party/src/layer_lifecycle.c
-      - $third_party/src/layer_properties.c
-      - $third_party/src/layer_update.c
-      - $third_party/src/layout.c
-      - $third_party/src/log.c
-      - $third_party/src/popup_manager.c
-      - $third_party/src/render.c
-      - $third_party/src/theme.c
-      - $third_party/src/theme_manager.c
-      - $third_party/src/util.c
-      - $third_party/src/input/state.c
-      - $third_party/src/perf/perf.c
-      - $third_party/src/components/label_component.c
-      - $third_party/src/components/button_component.c
-      - $third_party/src/components/progress_component.c
+    source: tests/test_yui_host.c
+    sources: *yui_sources
     include: *yui_include
     timeout: 60

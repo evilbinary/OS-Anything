@@ -22,91 +22,9 @@
 #define YUI_PI 3.14159265358979323846
 #define YUI_LN2 0.69314718055994530942
 
-static int compat_space(int c) {
-    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' ||
-           c == '\v';
-}
-
-static int compat_digit(int c) {
-    return c >= '0' && c <= '9';
-}
-
-
 int system(const char *command) {
     (void)command;
     return -1;
-}
-
-double strtod(const char *nptr, char **endptr) {
-    const char *p = nptr;
-    while (compat_space((unsigned char)*p)) {
-        p++;
-    }
-    int sign = 1;
-    if (*p == '-') {
-        sign = -1;
-        p++;
-    } else if (*p == '+') {
-        p++;
-    }
-    double value = 0.0;
-    int digits = 0;
-    while (compat_digit((unsigned char)*p)) {
-        value = value * 10.0 + (double)(*p - '0');
-        p++;
-        digits++;
-    }
-    if (*p == '.') {
-        double frac = 0.1;
-        p++;
-        while (compat_digit((unsigned char)*p)) {
-            value += (double)(*p - '0') * frac;
-            frac *= 0.1;
-            p++;
-            digits++;
-        }
-    }
-    if (digits == 0) {
-        if (endptr) {
-            *endptr = (char *)nptr;
-        }
-        return 0.0;
-    }
-    if (*p == 'e' || *p == 'E') {
-        const char *exp_start = p;
-        p++;
-        int esign = 1;
-        if (*p == '-') {
-            esign = -1;
-            p++;
-        } else if (*p == '+') {
-            p++;
-        }
-        int exp = 0;
-        int edigits = 0;
-        while (compat_digit((unsigned char)*p)) {
-            exp = exp * 10 + (*p - '0');
-            p++;
-            edigits++;
-        }
-        if (edigits == 0) {
-            p = exp_start;
-        } else {
-            int e = exp * esign;
-            while (e > 0) {
-                value *= 10.0;
-                e--;
-            }
-            while (e < 0) {
-                value /= 10.0;
-                e++;
-            }
-        }
-    }
-    if (endptr) {
-        *endptr = (char *)p;
-    }
-    return value * (double)sign;
 }
 
 
