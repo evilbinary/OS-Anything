@@ -1,0 +1,80 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-23
+
+apiVersion: osa/v0
+kind: Component
+id: wlan-sc8280xp
+role: driver
+version: 0.3.0
+status: experimental
+description: "SC8280XP / Huawei MateBook E Go (gaokun3) WCN6855 WLAN EL0 驱动（wlan.v1）：通过 pcie.v1 依赖 pcie-sc8280xp 完成 PCIe4 上电与枚举，移植 Q8B MHI/QMI/WMI/CE/HTT/DP/STA/WPA2 协议栈，使用低 4 GiB 缓存一致性 DMA，支持扫描、WPA2-PSK 关联与原始以太帧收发。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [metal]
+toolchains: [aarch64-none-elf]
+
+provides: [wlan.v1]
+requires: [pcie.v1, runtime.v1]
+
+protocol: net
+matches:
+  - "pci:17cb:1103"
+  - "mmio:0x01c00000"
+resources:
+  mmio: true
+  mmio_size: 0x4000
+  irq: 0
+  dma: true
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/wlan_sc8280xp.c
+    sources:
+      - src/wcn_mhi.c
+      - src/wcn_qmi.c
+      - src/wcn_wmi.c
+      - src/wcn_ce.c
+      - src/wcn_dp.c
+      - src/wcn_htc.c
+      - src/wcn_htt.c
+      - src/wcn_sta.c
+      - src/wcn_wpa.c
+      - src/wcn_crypto.c
+      - src/wcn_dma.c
+      - src/wcn_board.c
+      - src/wcn_net.c
+      - src/wcn_util.c
+    include:
+      - ../../common/include
+      - ../pcie-sc8280xp/include
+    description: SC8280XP WCN6855 WLAN EL0 driver (requires pcie.v1)
+    user:
+      source: src/wlan_sc8280xp.c
+      sources:
+        - src/wcn_mhi.c
+        - src/wcn_qmi.c
+        - src/wcn_wmi.c
+        - src/wcn_ce.c
+        - src/wcn_dp.c
+        - src/wcn_htc.c
+        - src/wcn_htt.c
+        - src/wcn_sta.c
+        - src/wcn_wpa.c
+        - src/wcn_crypto.c
+        - src/wcn_dma.c
+        - src/wcn_board.c
+        - src/wcn_net.c
+        - src/wcn_util.c
+      include:
+        - ../../common/include
+        - ../pcie-sc8280xp/include
