@@ -24,6 +24,7 @@
 #define MK_EP_FAN 11
 #define MK_EP_XSERVER 12
 #define MK_EP_INPUT 13
+#define MK_EP_WLAN 14
 
 #define MK_SYS_IPC_RECV 2
 #define MK_SYS_IPC_REPLY 3

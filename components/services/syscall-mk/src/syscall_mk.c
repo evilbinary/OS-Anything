@@ -920,7 +920,10 @@ static long sys_dma_alloc(long size, long align, long a2, long a3, long a4,
     if (alignment < 4096UL) {
         alignment = 4096UL;
     }
-    if ((alignment & (alignment - 1UL)) != 0 || alignment > 1024UL * 1024UL) {
+    /* WCN6855 coherent DMA needs power-of-two segment alignment up to the
+     * 16 MiB arena size; the PMM allocator supports aligned contiguous runs. */
+    if ((alignment & (alignment - 1UL)) != 0 ||
+        alignment > 16UL * 1024UL * 1024UL) {
         return -22;
     }
     if (cap_rights_any(pid, OA_CAP_OBJ_DEVICE, 0) == 0) {
