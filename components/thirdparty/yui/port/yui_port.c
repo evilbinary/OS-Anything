@@ -26,6 +26,7 @@
 #include "tab_component.h"
 #include "theme.h"
 #include "theme_manager.h"
+#include "js_module.h"
 #include "yui_backend.h"
 
 #define OA_YUI_MAX_CLICK_HANDLERS 16
@@ -139,7 +140,8 @@ static void clear_clicks(void) {
     memset(g_clicks, 0, sizeof(g_clicks));
 }
 
-static int init_from_json(const char *json, int width, int height) {
+static int init_from_json(const char *json, int width, int height,
+                          const char *json_path) {
     if (!json || width <= 0 || height <= 0) {
         return -22;
     }
@@ -147,15 +149,20 @@ static int init_from_json(const char *json, int width, int height) {
         return -1;
     }
     popup_manager_init();
+    if (js_module_init() != 0) {
+        fprintf(stderr, "[yui-port] JavaScript engine init failed\n");
+        return -1;
+    }
     cJSON *doc = parse_json_string(json);
     if (!doc) {
         return -2;
     }
     g_root = layer_create_from_json(doc, NULL);
-    cJSON_Delete(doc);
     if (!g_root) {
+        cJSON_Delete(doc);
         return -2;
     }
+    js_module_init_layer(g_root);
     if (g_root->rect.w <= 0) {
         g_root->rect.w = width;
     }
@@ -176,6 +183,11 @@ static int init_from_json(const char *json, int width, int height) {
     }
     load_all_fonts(g_root);
     load_textures(g_root);
+    if (json_path && json_path[0]) {
+        int js_loaded = js_module_load_from_json(doc, json_path, 0);
+        printf("[yui-js] loaded=%d path=%s\n", js_loaded, json_path);
+    }
+    cJSON_Delete(doc);
     layout_layer(g_root);
     backend_set_ui_root(g_root);
     return 0;
@@ -207,10 +219,11 @@ static int apply_backend(oa_yui_backend_t backend) {
     }
 }
 
-int oa_yui_init_backend(const char *json, oa_yui_backend_t backend,
-                        int width, int height, void *framebuffer,
-                        unsigned long framebuffer_bytes,
-                        const char *display_name, const char *title) {
+static int init_backend_impl(const char *json, oa_yui_backend_t backend,
+                             int width, int height, void *framebuffer,
+                             unsigned long framebuffer_bytes,
+                             const char *display_name, const char *title,
+                             const char *json_path) {
     if (!json || backend == OA_YUI_BACKEND_NONE) {
         return -22;
     }
@@ -263,13 +276,21 @@ int oa_yui_init_backend(const char *json, oa_yui_backend_t backend,
         g_window_w = layout_w;
         g_window_h = layout_h;
     }
-    rc = init_from_json(json, layout_w, layout_h);
+    rc = init_from_json(json, layout_w, layout_h, json_path);
     if (rc != 0) {
         oa_yui_backend_close();
         return rc;
     }
     g_current_backend = backend;
     return 0;
+}
+
+int oa_yui_init_backend(const char *json, oa_yui_backend_t backend,
+                        int width, int height, void *framebuffer,
+                        unsigned long framebuffer_bytes,
+                        const char *display_name, const char *title) {
+    return init_backend_impl(json, backend, width, height, framebuffer,
+                             framebuffer_bytes, display_name, title, NULL);
 }
 
 int oa_yui_init(const char *json, int width, int height, void *framebuffer,
@@ -494,8 +515,9 @@ int oa_yui_init_file_backend(const char *json_path, oa_yui_backend_t backend,
     if (!json) {
         return -2;
     }
-    int rc = oa_yui_init_backend(json, backend, width, height, framebuffer,
-                                 framebuffer_bytes, display_name, title);
+    int rc = init_backend_impl(json, backend, width, height, framebuffer,
+                               framebuffer_bytes, display_name, title,
+                               json_path);
     free(json);
     return rc;
 }
@@ -644,6 +666,7 @@ struct Layer *oa_yui_find_layer(const char *id) {
 
 void oa_yui_shutdown(void) {
     clear_clicks();
+    js_module_cleanup();
     if (g_root) {
         popup_manager_cleanup();
         destroy_layer(g_root);

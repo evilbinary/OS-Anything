@@ -5,8 +5,8 @@
     760,
     540
   ],
-  "assets": "/apps/yui-desktop/assets",
-  "font": "/apps/yui-desktop/assets/Roboto-Regular.ttf",
+  "assets": "/apps/yui-demo/assets",
+  "font": "/apps/yui-demo/assets/Roboto-Regular.ttf",
   "fontSize": 13,
   "layout": {
     "type": "absolute"
@@ -1248,7 +1248,7 @@
                   "prompt": "$ ",
                   "inputHeight": 20,
                   "scrollback": 64,
-                  "font": "/apps/yui-desktop/assets/JetBrainsMono-Regular.ttf",
+                  "font": "/apps/yui-demo/assets/JetBrainsMono-Regular.ttf",
                   "fontSize": 13,
                   "style": {
                     "bgColor": "#11111b",

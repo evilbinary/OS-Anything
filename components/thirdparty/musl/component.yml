@@ -273,7 +273,11 @@ implementations:
       - $third_party/src/time/gettimeofday.c
       - $third_party/src/time/localtime_r.c
       - $third_party/src/time/localtime.c
+      - $third_party/src/time/gmtime.c
+      - $third_party/src/time/gmtime_r.c
+      - $third_party/src/time/strftime.c
       - $third_party/src/time/__tz.c
+      - $third_party/src/time/__tm_to_secs.c
       - $third_party/src/time/__secs_to_tm.c
       - $third_party/src/time/__year_to_secs.c
       - $third_party/src/time/__month_to_secs.c
@@ -480,6 +484,7 @@ implementations:
       - $third_party/src/multibyte/wcrtomb.c
       - $third_party/src/multibyte/wctomb.c
       - $third_party/src/locale/c_locale.c
+      - $third_party/src/locale/langinfo.c
       - $third_party/src/locale/localeconv.c
       - $third_party/src/locale/setlocale.c
       - $third_party/src/locale/locale_map.c
@@ -508,6 +513,8 @@ implementations:
       - $third_party/src/malloc/free.c
       - $third_party/src/malloc/realloc.c
       - $third_party/src/malloc/replaced.c
+      - $third_party/src/setjmp/aarch64/setjmp.s
+      - $third_party/src/setjmp/aarch64/longjmp.s
     include: &musl_private_include
       - ../../runtime/libuser/include
       - port/arch

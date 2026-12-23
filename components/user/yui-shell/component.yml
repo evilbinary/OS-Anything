@@ -4,11 +4,11 @@
 
 apiVersion: osa/v0
 kind: Component
-id: yui-desktop
+id: yui-shell
 role: app
 version: 0.1.0
 status: experimental
-description: "YUI 桌面综合验证程序：使用上游 mocha 主题（Catppuccin Mocha 配色）与 26 组件 JSON 桌面，在 EL0 xserver 窗口中渲染并验证 TTF 字体（Roboto + JetBrainsMono 终端字体）、图片、按钮/复选/单选/滑块/输入/列表滚轮/标签页/对话框/终端、PNG 截图与事件分发。"
+description: "YUI Shell 桌面应用：JSON 描述界面 + JavaScript（YUI JS API / mquickjs）驱动交互；包含桌面背景图、顶部菜单栏、右侧 Wi-Fi/蓝牙/音量/电池状态图标与时间、底部 Dock 应用栏及快捷设置面板。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -32,7 +32,7 @@ implementations:
     source: src/main.c
     include:
       - ../../runtime/xclient/include
-    description: AArch64 EL0 YUI desktop demo and verification app
+    description: AArch64 EL0 YUI Shell desktop (JSON UI + JS logic) app
     user:
       source: src/main.c
       include:

@@ -39,7 +39,16 @@
   - Tab 内容层可被 `find_layer_by_id` 找到（Connector/Sash 端点解析）
   - 修复 Tab 等组件析构时共享字体/资源过早释放导致的重复释放
   - 主题规则支持 `fontWeight`，层析构/组件析构顺序更安全
-- 完整编译上游 YUI C 核心：
+- 完整编译上游 YUI C 核心与 mquickjs JavaScript 运行时：
+  - 加入上游 `lib/mquickjs`（mquickjs/cutils/dtoa/libm）与
+    `lib/jsmodule-mquickjs` + `lib/jsmodule/js_common.c`，注册 `YUI.*`
+    JS API（`setText/getText/show/hide/setBgColor/update/renderFromJson/
+    themeLoad/themeSetCurrent/...`），支持 JSON 根级 `"js": [...]`、
+    `events`（`onClick`/`onLoad` 等）与 `js_module` 事件桥接；`port/yui_js.c`
+    仅提供 Socket/Game/Timer/Perf 未使用入口的空实现与 `js_yuistdlib` ROM 表
+    （AArch64 使用 64 位 `yui_stdlib.h`），`port/yui_port.c` 在应用初始化时
+    加载 JSON 中的 JS 并保留原有 C API；EL0 musl 补充
+    `gmtime/gmtime_r/strftime/langinfo/__tm_to_secs` 与 AArch64 `setjmp/longjmp`。
   - 全部 26 个内置组件：`View` / `Label` / `Button` / `Progress` / `Input` /
     `Image` / `List` / `Grid` / `Checkbox` / `Radiobox` / `Text` / `Treeview` /
     `Tab` / `Slider` / `Select` / `Scrollbar` / `Menu` / `Dialog` / `Clock` /
@@ -113,21 +122,25 @@ oa_yui_tap(50, 130);
   - `components/user/yui-test`：QEMU baremetal/microkernel 基础渲染、点击、
     PPM 截图验证
   - `components/user/yui-xserver-test`：memory ↔ xclient 后端切换验证
-  - `components/user/yui-desktop`：完整 26 组件桌面 + 上游 mocha 主题 +
+  - `components/user/yui-demo`：完整 26 组件桌面 + 上游 mocha 主题 +
     TTF（Roboto + JetBrainsMono 终端字体）+ 图片 + 全部标签页 + 对话框 +
     PNG 截图验证
-- 桌面 profile：`profiles/yui-desktop-qemu`（QEMU Raspberry Pi 3B 微内核 +
-  EL0 xserver/xclient + `yui-desktop` 应用），`verify.artifacts` 会导出
-  `yui-desktop.png` 和 `yui-desktop-dialog.png` 截图：
+  - `components/user/yui-shell`：JSON + JS 桌面应用（桌面背景图、顶部菜单栏、
+    右侧 Wi-Fi/蓝牙/音量/电池/时间、底部 Dock、JS 驱动的 Dock 点击与快捷设置
+    面板），配套 `profiles/yui-shell-qemu` 验证
+- 桌面 profile：`profiles/yui-microkernel-qemu`（QEMU Raspberry Pi 3B 微内核 +
+  EL0 xserver/xclient + `yui-demo` 应用），`verify.artifacts` 会导出
+  `yui-demo.png` 和 `yui-demo-dialog.png` 截图：
 
 ```bash
-PYTHONPATH=harness python -m osa run --system yui-desktop-qemu -j 8 --quiet
+PYTHONPATH=harness python -m osa run --system yui-microkernel-qemu -j 8 --quiet
 ```
 
 ## 限制
 
-- 未包含上游可选的 JS 引擎（mquickjs/QuickJS/Mario）与应用宿主
-  （`platform/*`、`app/*`、YAML 配置加载）。
+- 已包含并验证 mquickjs JS 引擎与 `YUI.*` JS API；未包含其他可选 JS 引擎
+  （QuickJS/Mario）与应用宿主（`platform/*`、`app/*`、YAML 配置加载）。
+  Socket/Game JS 入口在 EL0 下提供安全空实现（当前桌面应用不使用网络/游戏）。
 - `port/yui_compat.c` 保留少量 libm 兜底实现，供未包含这些符号的最小
   libc 配置使用。
 - `backend_*` 的部分桌面平台接口（音频、窗口图标、IME、spawn）在 EL0

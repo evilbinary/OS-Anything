@@ -1,9 +1,9 @@
-# yui-desktop
+# yui-demo
 
 Full 26-component YUI desktop demo and verification app for the
-`profiles/yui-desktop-qemu` profile.
+`profiles/yui-microkernel-qemu` profile.
 
-- `src/main.c` loads `/apps/yui-desktop/ui.json`, verifies component discovery,
+- `src/main.c` loads `/apps/yui-demo/ui.json`, verifies component discovery,
   TTF/PNG loading, pointer/keyboard events, tabs, dialog and screenshots.
 - `resources/mocha.json` is the upstream Catppuccin Mocha theme.
 - `resources/ui.json` lays out the 760x540 desktop using the Mocha palette.
@@ -16,5 +16,5 @@ Full 26-component YUI desktop demo and verification app for the
 Run:
 
 ```bash
-PYTHONPATH=harness python -m osa run --system yui-desktop-qemu -j 8 --quiet
+PYTHONPATH=harness python -m osa run --system yui-microkernel-qemu -j 8 --quiet
 ```

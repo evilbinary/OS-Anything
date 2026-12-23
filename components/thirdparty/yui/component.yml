@@ -9,7 +9,7 @@ id: yui
 role: runtime
 version: 0.1.0
 status: experimental
-description: "第三方 evilbinary/yui（commit c1a19d0242d3e04c3d911bdb7443805c6792d457）声明式 JSON UI 引擎完整 EL0 移植：全部 26 个内置组件、stb_truetype 字体、stb_image 图片加载、PNG 截图、主题、游戏模块与 libtsm 终端，通过 libuser display.v1 / xclient / 内存帧缓冲适配 OS-Anything；含 List/Treeview 默认内边距、终端基线对齐、真实 Bold 字体，以及默认组件尺寸/圆角/间距（统一 26px 控件/行高）与 mocha 主题样式优化。"
+description: "第三方 evilbinary/yui（commit c1a19d0242d3e04c3d911bdb7443805c6792d457）声明式 JSON+JS UI 引擎完整 EL0 移植：全部 26 个内置组件、mquickjs JavaScript 引擎与 YUI JS API（jsmodule-mquickjs/yui_stdlib，应用可用 JSON 描述界面 + JS 驱动事件）、stb_truetype 字体、stb_image 图片加载、PNG 截图、主题、游戏模块与 libtsm 终端，通过 libuser display.v1 / xclient / 内存帧缓冲适配 OS-Anything；含 List/Treeview 默认内边距、终端基线对齐、真实 Bold 字体，以及默认组件尺寸/圆角/间距（统一 26px 控件/行高）与 mocha 主题样式优化。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: LGPL-2.1
 language: c
@@ -46,6 +46,7 @@ implementations:
       - port/game_audio_os.c
       - port/yui_compat.c
       - port/yui_font3x5.c
+      - port/yui_js.c
       # Upstream core.
       - $third_party/lib/cjson/cJSON.c
       - $third_party/src/animate.c
@@ -113,6 +114,14 @@ implementations:
       - $third_party/src/game/time.c
       # Embedded TTF text renderer (stb_truetype).
       - $third_party/src/backend/backend_embed_font.c
+      # mquickjs JavaScript engine + YUI JS/JSON app bridge.
+      - $third_party/lib/mquickjs/cutils.c
+      - $third_party/lib/mquickjs/dtoa.c
+      - $third_party/lib/mquickjs/libm.c
+      - $third_party/lib/mquickjs/mquickjs.c
+      - $third_party/lib/jsmodule/js_common.c
+      - port/yui_js_module.c
+      - $third_party/lib/jsmodule-mquickjs/mqjs_shim.c
       # libtsm terminal emulator (terminal component dependency).
       - $third_party/lib/libtsm/src/shl_htable.c
       - $third_party/lib/libtsm/src/tsm_screen.c
@@ -131,11 +140,14 @@ implementations:
       - $third_party/src/game
       - $third_party/src/backend
       - $third_party/lib/cjson
+      - $third_party/lib/mquickjs
+      - $third_party/lib/jsmodule
+      - $third_party/lib/jsmodule-mquickjs
       - $third_party/lib/stb
       - $third_party/lib/libtsm
       - $third_party/lib/libtsm/src
       - $third_party/lib/libtsm/external
-    description: evilbinary/yui main@c1a19d02 full JSON UI runtime + OS-Anything libuser backend
+    description: evilbinary/yui main@c1a19d02 full JSON+JS UI runtime (mquickjs) + OS-Anything libuser backend
     user:
       source: port/yui_port.c
       sources: *yui_sources

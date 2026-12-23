@@ -1,0 +1,731 @@
+{
+  "id": "shell_root",
+  "type": "View",
+  "size": [
+    1280,
+    720
+  ],
+  "assets": "/apps/yui-shell/assets",
+  "font": "/apps/yui-shell/assets/Roboto-Regular.ttf",
+  "fontSize": 13,
+  "layout": {
+    "type": "absolute"
+  },
+  "style": {
+    "bgColor": "#11111b",
+    "color": "#cdd6f4"
+  },
+  "js": [
+    "shell.js"
+  ],
+  "events": {
+    "onLoad": "@shellOnLoad"
+  },
+  "children": [
+    {
+      "id": "wallpaper",
+      "type": "Image",
+      "position": [
+        0,
+        0
+      ],
+      "size": [
+        1280,
+        720
+      ],
+      "source": "wallpaper.jpg",
+      "style": {
+        "mode": "stretch",
+        "borderRadius": 0
+      }
+    },
+    {
+      "id": "menubar",
+      "type": "View",
+      "position": [
+        0,
+        0
+      ],
+      "size": [
+        1280,
+        36
+      ],
+      "style": {
+        "bgColor": "#181825E6"
+      },
+      "layout": {
+        "type": "absolute"
+      },
+      "children": [
+        {
+          "id": "bar_logo",
+          "type": "Image",
+          "position": [
+            14,
+            7
+          ],
+          "size": [
+            22,
+            22
+          ],
+          "source": "yui-logo.png",
+          "style": {
+            "mode": "fit",
+            "borderRadius": 5
+          }
+        },
+        {
+          "id": "brand_app",
+          "type": "Label",
+          "position": [
+            44,
+            0
+          ],
+          "size": [
+            122,
+            36
+          ],
+          "text": "YUI Shell",
+          "style": {
+            "color": "#f5e0dc",
+            "fontSize": 16,
+            "fontWeight": "bold"
+          },
+          "textAlign": "left"
+        },
+        {
+          "id": "bar_divider",
+          "type": "View",
+          "position": [
+            176,
+            9
+          ],
+          "size": [
+            1,
+            18
+          ],
+          "style": {
+            "bgColor": "#313244"
+          }
+        },
+        {
+          "id": "menu_file",
+          "type": "Button",
+          "position": [
+            188,
+            2
+          ],
+          "size": [
+            52,
+            32
+          ],
+          "text": "File",
+          "style": {
+            "bgColor": "transparent",
+            "color": "#cdd6f4",
+            "fontSize": 13,
+            "borderRadius": 7
+          },
+          "events": {
+            "onClick": "@shellMenuClick"
+          }
+        },
+        {
+          "id": "menu_edit",
+          "type": "Button",
+          "position": [
+            242,
+            2
+          ],
+          "size": [
+            52,
+            32
+          ],
+          "text": "Edit",
+          "style": {
+            "bgColor": "transparent",
+            "color": "#cdd6f4",
+            "fontSize": 13,
+            "borderRadius": 7
+          },
+          "events": {
+            "onClick": "@shellMenuClick"
+          }
+        },
+        {
+          "id": "menu_view",
+          "type": "Button",
+          "position": [
+            296,
+            2
+          ],
+          "size": [
+            56,
+            32
+          ],
+          "text": "View",
+          "style": {
+            "bgColor": "transparent",
+            "color": "#cdd6f4",
+            "fontSize": 13,
+            "borderRadius": 7
+          },
+          "events": {
+            "onClick": "@shellMenuClick"
+          }
+        },
+        {
+          "id": "menu_window",
+          "type": "Button",
+          "position": [
+            354,
+            2
+          ],
+          "size": [
+            76,
+            32
+          ],
+          "text": "Window",
+          "style": {
+            "bgColor": "transparent",
+            "color": "#cdd6f4",
+            "fontSize": 13,
+            "borderRadius": 7
+          },
+          "events": {
+            "onClick": "@shellMenuClick"
+          }
+        },
+        {
+          "id": "menu_help",
+          "type": "Button",
+          "position": [
+            432,
+            2
+          ],
+          "size": [
+            54,
+            32
+          ],
+          "text": "Help",
+          "style": {
+            "bgColor": "transparent",
+            "color": "#cdd6f4",
+            "fontSize": 13,
+            "borderRadius": 7
+          },
+          "events": {
+            "onClick": "@shellMenuClick"
+          }
+        },
+        {
+          "id": "tray_bluetooth",
+          "type": "Button",
+          "position": [
+            1006,
+            4
+          ],
+          "size": [
+            34,
+            28
+          ],
+          "icon": "/apps/yui-shell/assets/tray_bluetooth.png",
+          "iconSize": 19,
+          "style": {
+            "bgColor": "transparent",
+            "color": "#ffffff",
+            "fontSize": 12,
+            "borderRadius": 8
+          },
+          "events": {
+            "onClick": "@shellTrayClick"
+          }
+        },
+        {
+          "id": "tray_volume",
+          "type": "Button",
+          "position": [
+            1042,
+            4
+          ],
+          "size": [
+            34,
+            28
+          ],
+          "icon": "/apps/yui-shell/assets/tray_volume.png",
+          "iconSize": 21,
+          "style": {
+            "bgColor": "transparent",
+            "color": "#ffffff",
+            "fontSize": 12,
+            "borderRadius": 8
+          },
+          "events": {
+            "onClick": "@shellTrayClick"
+          }
+        },
+        {
+          "id": "tray_wifi",
+          "type": "Button",
+          "position": [
+            1078,
+            4
+          ],
+          "size": [
+            34,
+            28
+          ],
+          "icon": "/apps/yui-shell/assets/tray_wifi.png",
+          "iconSize": 21,
+          "style": {
+            "bgColor": "transparent",
+            "color": "#ffffff",
+            "fontSize": 12,
+            "borderRadius": 8
+          },
+          "events": {
+            "onClick": "@shellTrayClick"
+          }
+        },
+        {
+          "id": "tray_battery_text",
+          "type": "Label",
+          "position": [
+            1114,
+            0
+          ],
+          "size": [
+            36,
+            36
+          ],
+          "text": "--%",
+          "style": {
+            "color": "#cdd6f4",
+            "fontSize": 12
+          },
+          "textAlign": "center"
+        },
+        {
+          "id": "tray_battery",
+          "type": "Button",
+          "position": [
+            1152,
+            4
+          ],
+          "size": [
+            34,
+            28
+          ],
+          "icon": "/apps/yui-shell/assets/tray_battery.png",
+          "iconSize": 25,
+          "style": {
+            "bgColor": "transparent",
+            "color": "#ffffff",
+            "fontSize": 12,
+            "borderRadius": 8
+          },
+          "events": {
+            "onClick": "@shellTrayClick"
+          }
+        },
+        {
+          "id": "tray_time",
+          "type": "Label",
+          "position": [
+            1190,
+            0
+          ],
+          "size": [
+            66,
+            36
+          ],
+          "text": "15:42",
+          "style": {
+            "color": "#cdd6f4",
+            "fontSize": 14,
+            "fontWeight": "bold"
+          },
+          "textAlign": "center"
+        },
+        {
+          "id": "menubar_bottom",
+          "type": "View",
+          "position": [
+            0,
+            35
+          ],
+          "size": [
+            1280,
+            1
+          ],
+          "style": {
+            "bgColor": "#313244D9"
+          }
+        }
+      ]
+    },
+    {
+      "id": "quick_panel",
+      "type": "View",
+      "position": [
+        960,
+        44
+      ],
+      "size": [
+        296,
+        170
+      ],
+      "visible": false,
+      "style": {
+        "bgColor": "#1E1E2EF5",
+        "borderColor": "#45475A",
+        "borderWidth": 1,
+        "borderRadius": 16
+      },
+      "layout": {
+        "type": "absolute"
+      },
+      "children": [
+        {
+          "id": "quick_title",
+          "type": "Label",
+          "position": [
+            20,
+            14
+          ],
+          "size": [
+            256,
+            22
+          ],
+          "text": "QUICK SETTINGS",
+          "style": {
+            "color": "#9399b2",
+            "fontSize": 12,
+            "fontWeight": "bold"
+          },
+          "textAlign": "left"
+        },
+        {
+          "id": "quick_wifi",
+          "type": "Label",
+          "position": [
+            20,
+            48
+          ],
+          "size": [
+            256,
+            24
+          ],
+          "text": "Wi-Fi      YUI-5G",
+          "style": {
+            "color": "#cdd6f4",
+            "fontSize": 14
+          },
+          "textAlign": "left"
+        },
+        {
+          "id": "quick_battery",
+          "type": "Label",
+          "position": [
+            20,
+            78
+          ],
+          "size": [
+            256,
+            24
+          ],
+          "text": "Battery    82%",
+          "style": {
+            "color": "#cdd6f4",
+            "fontSize": 14
+          },
+          "textAlign": "left"
+        },
+        {
+          "id": "quick_volume",
+          "type": "Label",
+          "position": [
+            20,
+            108
+          ],
+          "size": [
+            256,
+            24
+          ],
+          "text": "Volume    70%",
+          "style": {
+            "color": "#cdd6f4",
+            "fontSize": 14
+          },
+          "textAlign": "left"
+        },
+        {
+          "id": "quick_hint",
+          "type": "Label",
+          "position": [
+            20,
+            140
+          ],
+          "size": [
+            256,
+            16
+          ],
+          "text": "YUI mquickjs · JS + JSON",
+          "style": {
+            "color": "#6c7086",
+            "fontSize": 11
+          },
+          "textAlign": "left"
+        }
+      ]
+    },
+    {
+      "id": "dock",
+      "type": "View",
+      "position": [
+        370,
+        624
+      ],
+      "size": [
+        540,
+        80
+      ],
+      "style": {
+        "bgColor": "#181825D9",
+        "borderColor": "#313244B3",
+        "borderWidth": 1,
+        "borderRadius": 24
+      },
+      "layout": {
+        "type": "absolute"
+      },
+      "children": [
+        {
+          "id": "dock_active_bg",
+          "type": "View",
+          "position": [
+            29,
+            7
+          ],
+          "size": [
+            62,
+            62
+          ],
+          "style": {
+            "bgColor": "#313244B3",
+            "borderRadius": 16
+          }
+        },
+        {
+          "id": "dock_files",
+          "type": "Button",
+          "position": [
+            32,
+            10
+          ],
+          "size": [
+            56,
+            56
+          ],
+          "icon": "/apps/yui-shell/assets/dock_files.png",
+          "iconSize": 56,
+          "style": {
+            "bgColor": "transparent",
+            "color": "#ffffff",
+            "fontSize": 12,
+            "borderRadius": 14
+          },
+          "events": {
+            "onClick": "@shellDockClick"
+          }
+        },
+        {
+          "id": "dock_terminal",
+          "type": "Button",
+          "position": [
+            102,
+            10
+          ],
+          "size": [
+            56,
+            56
+          ],
+          "icon": "/apps/yui-shell/assets/dock_terminal.png",
+          "iconSize": 56,
+          "style": {
+            "bgColor": "transparent",
+            "color": "#ffffff",
+            "fontSize": 12,
+            "borderRadius": 14
+          },
+          "events": {
+            "onClick": "@shellDockClick"
+          }
+        },
+        {
+          "id": "dock_editor",
+          "type": "Button",
+          "position": [
+            172,
+            10
+          ],
+          "size": [
+            56,
+            56
+          ],
+          "icon": "/apps/yui-shell/assets/dock_editor.png",
+          "iconSize": 56,
+          "style": {
+            "bgColor": "transparent",
+            "color": "#ffffff",
+            "fontSize": 12,
+            "borderRadius": 14
+          },
+          "events": {
+            "onClick": "@shellDockClick"
+          }
+        },
+        {
+          "id": "dock_browser",
+          "type": "Button",
+          "position": [
+            242,
+            10
+          ],
+          "size": [
+            56,
+            56
+          ],
+          "icon": "/apps/yui-shell/assets/dock_browser.png",
+          "iconSize": 56,
+          "style": {
+            "bgColor": "transparent",
+            "color": "#ffffff",
+            "fontSize": 12,
+            "borderRadius": 14
+          },
+          "events": {
+            "onClick": "@shellDockClick"
+          }
+        },
+        {
+          "id": "dock_music",
+          "type": "Button",
+          "position": [
+            312,
+            10
+          ],
+          "size": [
+            56,
+            56
+          ],
+          "icon": "/apps/yui-shell/assets/dock_music.png",
+          "iconSize": 56,
+          "style": {
+            "bgColor": "transparent",
+            "color": "#ffffff",
+            "fontSize": 12,
+            "borderRadius": 14
+          },
+          "events": {
+            "onClick": "@shellDockClick"
+          }
+        },
+        {
+          "id": "dock_gallery",
+          "type": "Button",
+          "position": [
+            382,
+            10
+          ],
+          "size": [
+            56,
+            56
+          ],
+          "icon": "/apps/yui-shell/assets/dock_gallery.png",
+          "iconSize": 56,
+          "style": {
+            "bgColor": "transparent",
+            "color": "#ffffff",
+            "fontSize": 12,
+            "borderRadius": 14
+          },
+          "events": {
+            "onClick": "@shellDockClick"
+          }
+        },
+        {
+          "id": "dock_settings",
+          "type": "Button",
+          "position": [
+            452,
+            10
+          ],
+          "size": [
+            56,
+            56
+          ],
+          "icon": "/apps/yui-shell/assets/dock_settings.png",
+          "iconSize": 56,
+          "style": {
+            "bgColor": "transparent",
+            "color": "#ffffff",
+            "fontSize": 12,
+            "borderRadius": 14
+          },
+          "events": {
+            "onClick": "@shellDockClick"
+          }
+        },
+        {
+          "id": "dock_dot_0",
+          "type": "View",
+          "position": [
+            58,
+            71
+          ],
+          "size": [
+            5,
+            4
+          ],
+          "style": {
+            "bgColor": "#89b4fa",
+            "borderRadius": 2
+          }
+        },
+        {
+          "id": "dock_dot_1",
+          "type": "View",
+          "position": [
+            128,
+            71
+          ],
+          "size": [
+            5,
+            4
+          ],
+          "style": {
+            "bgColor": "#6c7086",
+            "borderRadius": 2
+          }
+        },
+        {
+          "id": "dock_dot_2",
+          "type": "View",
+          "position": [
+            198,
+            71
+          ],
+          "size": [
+            5,
+            4
+          ],
+          "style": {
+            "bgColor": "#6c7086",
+            "borderRadius": 2
+          }
+        }
+      ]
+    }
+  ]
+}
