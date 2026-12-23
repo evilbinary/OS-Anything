@@ -1,0 +1,218 @@
+{
+  "id": "editor_app",
+  "type": "View",
+  "title": "Editor",
+  "shellApp": {
+    "id": "editor",
+    "dock": true,
+    "dockId": "dock_editor",
+    "order": 30,
+    "title": "Editor",
+    "subtitle": "Syntax-highlighted text editor",
+    "badge": "E",
+    "color": "#cba6f7"
+  },
+  "size": [
+    1200,
+    508
+  ],
+  "font": "/apps/yui-shell/assets/Roboto-Regular.ttf",
+  "fontSize": 14,
+  "style": {
+    "color": "#eef1f6",
+    "bgColor": "transparent"
+  },
+  "layout": {
+    "type": "absolute"
+  },
+  "js": [
+    "app.js"
+  ],
+  "events": {
+    "onLoad": "@editorLoad"
+  },
+  "children": [
+    {
+      "id": "editor_file_label",
+      "type": "Label",
+      "position": [
+        24,
+        16
+      ],
+      "size": [
+        300,
+        28
+      ],
+      "text": "sample.json",
+      "style": {
+        "color": "#f5f7fb",
+        "fontSize": 16,
+        "fontWeight": "bold"
+      },
+      "textAlign": "left"
+    },
+    {
+      "id": "editor_mode_label",
+      "type": "Label",
+      "position": [
+        330,
+        16
+      ],
+      "size": [
+        320,
+        28
+      ],
+      "text": "JSON syntax · multiline · line numbers",
+      "style": {
+        "color": "#7f8796",
+        "fontSize": 12
+      },
+      "textAlign": "left"
+    },
+    {
+      "id": "editor_new_btn",
+      "type": "Button",
+      "position": [
+        884,
+        14
+      ],
+      "size": [
+        84,
+        34
+      ],
+      "text": "New",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#dfe5f0",
+        "fontSize": 13,
+        "borderRadius": 10
+      },
+      "events": {
+        "onClick": "@editorClick"
+      }
+    },
+    {
+      "id": "editor_sample_btn",
+      "type": "Button",
+      "position": [
+        976,
+        14
+      ],
+      "size": [
+        112,
+        34
+      ],
+      "text": "Open Sample",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#dfe5f0",
+        "fontSize": 13,
+        "borderRadius": 10
+      },
+      "events": {
+        "onClick": "@editorClick"
+      }
+    },
+    {
+      "id": "editor_format_btn",
+      "type": "Button",
+      "position": [
+        1096,
+        14
+      ],
+      "size": [
+        80,
+        34
+      ],
+      "text": "Format",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#dfe5f0",
+        "fontSize": 13,
+        "borderRadius": 10
+      },
+      "events": {
+        "onClick": "@editorClick"
+      }
+    },
+    {
+      "id": "editor_text",
+      "type": "Text",
+      "position": [
+        24,
+        62
+      ],
+      "size": [
+        1152,
+        392
+      ],
+      "text": "",
+      "multiline": true,
+      "editable": true,
+      "scrollable": 1,
+      "showLineNumbers": true,
+      "lineNumberWidth": 48,
+      "syntaxHighlight": "json",
+      "events": {
+        "onChange": "@editorChange"
+      },
+      "style": {
+        "bgColor": "#07080D",
+        "color": "#d7e0ee",
+        "fontSize": 13,
+        "lineNumberBgColor": "#0B0D15",
+        "lineNumberColor": "#5e677a",
+        "cursorColor": "#89b4fa",
+        "selectionColor": "#89B4FA59",
+        "keyword": "#cba6f7",
+        "string": "#a6e3a1",
+        "number": "#fab387",
+        "comment": "#6c7086",
+        "punctuation": "#89dceb",
+        "borderRadius": 14,
+        "padding": [
+          12,
+          14,
+          12,
+          14
+        ]
+      }
+    },
+    {
+      "id": "editor_stats",
+      "type": "Label",
+      "position": [
+        24,
+        466
+      ],
+      "size": [
+        600,
+        22
+      ],
+      "text": "0 lines · 0 chars · UTF-8 · JSON",
+      "style": {
+        "color": "#8f98aa",
+        "fontSize": 12
+      },
+      "textAlign": "left"
+    },
+    {
+      "id": "editor_note",
+      "type": "Label",
+      "position": [
+        800,
+        466
+      ],
+      "size": [
+        376,
+        22
+      ],
+      "text": "Ready · JSON highlighting",
+      "style": {
+        "color": "#6f7888",
+        "fontSize": 12
+      },
+      "textAlign": "right"
+    }
+  ]
+}

@@ -1,0 +1,1035 @@
+{
+  "id": "settings_app",
+  "type": "View",
+  "size": [
+    1200,
+    508
+  ],
+  "font": "/apps/yui-shell/assets/Roboto-Regular.ttf",
+  "fontSize": 14,
+  "style": {
+    "color": "#eef1f6",
+    "bgColor": "transparent"
+  },
+  "layout": {
+    "type": "absolute"
+  },
+  "js": [
+    "app.js"
+  ],
+  "events": {
+    "onLoad": "@settingsLoad"
+  },
+  "children": [
+    {
+      "id": "settings_profile_card",
+      "type": "View",
+      "position": [
+        24,
+        18
+      ],
+      "size": [
+        340,
+        190
+      ],
+      "style": {
+        "bgColor": "#FFFFFF0A",
+        "borderRadius": 18,
+        "borderColor": "#FFFFFF12",
+        "borderWidth": 1
+      },
+      "layout": {
+        "type": "absolute"
+      },
+      "children": [
+        {
+          "id": "settings_avatar",
+          "type": "View",
+          "position": [
+            24,
+            24
+          ],
+          "size": [
+            64,
+            64
+          ],
+          "style": {
+            "bgColor": "#89b4fa",
+            "borderRadius": 32
+          },
+          "children": [
+            {
+              "id": "settings_avatar_text",
+              "type": "Label",
+              "position": [
+                0,
+                0
+              ],
+              "size": [
+                64,
+                64
+              ],
+              "text": "Y",
+              "textAlign": "center",
+              "style": {
+                "color": "#0b0c13",
+                "fontSize": 26,
+                "fontWeight": "bold"
+              }
+            }
+          ]
+        },
+        {
+          "id": "settings_profile_name",
+          "type": "Label",
+          "position": [
+            104,
+            30
+          ],
+          "size": [
+            210,
+            24
+          ],
+          "text": "YUI User",
+          "style": {
+            "color": "#f5f7fb",
+            "fontSize": 18,
+            "fontWeight": "bold"
+          }
+        },
+        {
+          "id": "settings_profile_sub",
+          "type": "Label",
+          "position": [
+            104,
+            56
+          ],
+          "size": [
+            220,
+            18
+          ],
+          "text": "EL0 · aarch64 · QEMU",
+          "style": {
+            "color": "#98a2b3",
+            "fontSize": 12
+          }
+        },
+        {
+          "id": "settings_battery_name",
+          "type": "Label",
+          "position": [
+            24,
+            112
+          ],
+          "size": [
+            200,
+            18
+          ],
+          "text": "Battery",
+          "style": {
+            "color": "#98a2b3",
+            "fontSize": 12
+          }
+        },
+        {
+          "id": "settings_battery_value",
+          "type": "Label",
+          "position": [
+            240,
+            112
+          ],
+          "size": [
+            76,
+            18
+          ],
+          "text": "82%",
+          "textAlign": "right",
+          "style": {
+            "color": "#eef1f6",
+            "fontSize": 13,
+            "fontWeight": "bold"
+          }
+        },
+        {
+          "id": "settings_battery_track",
+          "type": "View",
+          "position": [
+            24,
+            142
+          ],
+          "size": [
+            292,
+            6
+          ],
+          "style": {
+            "bgColor": "#FFFFFF1F",
+            "borderRadius": 3
+          },
+          "layout": {
+            "type": "absolute"
+          },
+          "children": [
+            {
+              "id": "settings_battery_fill",
+              "type": "View",
+              "position": [
+                0,
+                0
+              ],
+              "size": [
+                239,
+                6
+              ],
+              "style": {
+                "bgColor": "#a6e3a1",
+                "borderRadius": 3
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "settings_info_card",
+      "type": "View",
+      "position": [
+        24,
+        222
+      ],
+      "size": [
+        340,
+        268
+      ],
+      "style": {
+        "bgColor": "#FFFFFF0A",
+        "borderRadius": 18,
+        "borderColor": "#FFFFFF12",
+        "borderWidth": 1
+      },
+      "layout": {
+        "type": "absolute"
+      },
+      "children": [
+        {
+          "id": "settings_info_system_k",
+          "type": "Label",
+          "position": [
+            24,
+            20
+          ],
+          "size": [
+            140,
+            20
+          ],
+          "text": "System",
+          "style": {
+            "color": "#8f98aa",
+            "fontSize": 12
+          }
+        },
+        {
+          "id": "settings_info_system_v",
+          "type": "Label",
+          "position": [
+            160,
+            20
+          ],
+          "size": [
+            156,
+            20
+          ],
+          "text": "OS-Anything",
+          "textAlign": "right",
+          "style": {
+            "color": "#e6ebf3",
+            "fontSize": 13
+          }
+        },
+        {
+          "id": "settings_info_kernel_k",
+          "type": "Label",
+          "position": [
+            24,
+            58
+          ],
+          "size": [
+            140,
+            20
+          ],
+          "text": "Kernel",
+          "style": {
+            "color": "#8f98aa",
+            "fontSize": 12
+          }
+        },
+        {
+          "id": "settings_info_kernel_v",
+          "type": "Label",
+          "position": [
+            160,
+            58
+          ],
+          "size": [
+            156,
+            20
+          ],
+          "text": "Microkernel 0.1.0",
+          "textAlign": "right",
+          "style": {
+            "color": "#e6ebf3",
+            "fontSize": 13
+          }
+        },
+        {
+          "id": "settings_info_runtime_k",
+          "type": "Label",
+          "position": [
+            24,
+            96
+          ],
+          "size": [
+            140,
+            20
+          ],
+          "text": "Runtime",
+          "style": {
+            "color": "#8f98aa",
+            "fontSize": 12
+          }
+        },
+        {
+          "id": "settings_info_runtime_v",
+          "type": "Label",
+          "position": [
+            160,
+            96
+          ],
+          "size": [
+            156,
+            20
+          ],
+          "text": "YUI + mquickjs",
+          "textAlign": "right",
+          "style": {
+            "color": "#e6ebf3",
+            "fontSize": 13
+          }
+        },
+        {
+          "id": "settings_info_display_k",
+          "type": "Label",
+          "position": [
+            24,
+            134
+          ],
+          "size": [
+            140,
+            20
+          ],
+          "text": "Display",
+          "style": {
+            "color": "#8f98aa",
+            "fontSize": 12
+          }
+        },
+        {
+          "id": "settings_info_display_v",
+          "type": "Label",
+          "position": [
+            160,
+            134
+          ],
+          "size": [
+            156,
+            20
+          ],
+          "text": "1280 × 720",
+          "textAlign": "right",
+          "style": {
+            "color": "#e6ebf3",
+            "fontSize": 13
+          }
+        },
+        {
+          "id": "settings_info_network_k",
+          "type": "Label",
+          "position": [
+            24,
+            172
+          ],
+          "size": [
+            140,
+            20
+          ],
+          "text": "Network",
+          "style": {
+            "color": "#8f98aa",
+            "fontSize": 12
+          }
+        },
+        {
+          "id": "settings_info_network_v",
+          "type": "Label",
+          "position": [
+            160,
+            172
+          ],
+          "size": [
+            156,
+            20
+          ],
+          "text": "Offline",
+          "textAlign": "right",
+          "style": {
+            "color": "#e6ebf3",
+            "fontSize": 13
+          }
+        },
+        {
+          "id": "settings_info_storage_k",
+          "type": "Label",
+          "position": [
+            24,
+            210
+          ],
+          "size": [
+            140,
+            20
+          ],
+          "text": "Storage",
+          "style": {
+            "color": "#8f98aa",
+            "fontSize": 12
+          }
+        },
+        {
+          "id": "settings_info_storage_v",
+          "type": "Label",
+          "position": [
+            160,
+            210
+          ],
+          "size": [
+            156,
+            20
+          ],
+          "text": "160 MB ext2",
+          "textAlign": "right",
+          "style": {
+            "color": "#e6ebf3",
+            "fontSize": 13
+          }
+        }
+      ]
+    },
+    {
+      "id": "settings_conn_title",
+      "type": "Label",
+      "position": [
+        388,
+        20
+      ],
+      "size": [
+        300,
+        16
+      ],
+      "text": "CONNECTIVITY",
+      "style": {
+        "color": "#7f8796",
+        "fontSize": 11,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "id": "settings_conn_card",
+      "type": "View",
+      "position": [
+        388,
+        44
+      ],
+      "size": [
+        788,
+        136
+      ],
+      "style": {
+        "bgColor": "#FFFFFF0A",
+        "borderRadius": 18,
+        "borderColor": "#FFFFFF12",
+        "borderWidth": 1
+      },
+      "layout": {
+        "type": "absolute"
+      },
+      "children": [
+        {
+          "id": "settings_wifi_icon",
+          "type": "View",
+          "position": [
+            20,
+            12
+          ],
+          "size": [
+            34,
+            34
+          ],
+          "style": {
+            "bgColor": "#89b4fa",
+            "borderRadius": 10
+          }
+        },
+        {
+          "id": "settings_wifi_name",
+          "type": "Label",
+          "position": [
+            66,
+            8
+          ],
+          "size": [
+            240,
+            20
+          ],
+          "text": "Wi-Fi",
+          "style": {
+            "color": "#f1f4fa",
+            "fontSize": 14,
+            "fontWeight": "bold"
+          }
+        },
+        {
+          "id": "settings_wifi_state",
+          "type": "Label",
+          "position": [
+            66,
+            28
+          ],
+          "size": [
+            360,
+            18
+          ],
+          "text": "YUI-5G · Connected",
+          "style": {
+            "color": "#98a2b3",
+            "fontSize": 12
+          }
+        },
+        {
+          "id": "settings_wifi_btn",
+          "type": "Button",
+          "position": [
+            692,
+            12
+          ],
+          "size": [
+            76,
+            32
+          ],
+          "text": "ON",
+          "style": {
+            "bgColor": "#89b4fa",
+            "color": "#0b0c12",
+            "fontSize": 12,
+            "fontWeight": "bold",
+            "borderRadius": 16
+          },
+          "events": {
+            "onClick": "@settingsClick"
+          }
+        },
+        {
+          "id": "settings_conn_divider",
+          "type": "View",
+          "position": [
+            20,
+            68
+          ],
+          "size": [
+            748,
+            1
+          ],
+          "style": {
+            "bgColor": "#FFFFFF12"
+          }
+        },
+        {
+          "id": "settings_bt_icon",
+          "type": "View",
+          "position": [
+            20,
+            82
+          ],
+          "size": [
+            34,
+            34
+          ],
+          "style": {
+            "bgColor": "#89dceb",
+            "borderRadius": 10
+          }
+        },
+        {
+          "id": "settings_bt_name",
+          "type": "Label",
+          "position": [
+            66,
+            78
+          ],
+          "size": [
+            240,
+            20
+          ],
+          "text": "Bluetooth",
+          "style": {
+            "color": "#f1f4fa",
+            "fontSize": 14,
+            "fontWeight": "bold"
+          }
+        },
+        {
+          "id": "settings_bt_state",
+          "type": "Label",
+          "position": [
+            66,
+            98
+          ],
+          "size": [
+            360,
+            18
+          ],
+          "text": "On · 2 devices",
+          "style": {
+            "color": "#98a2b3",
+            "fontSize": 12
+          }
+        },
+        {
+          "id": "settings_bt_btn",
+          "type": "Button",
+          "position": [
+            692,
+            82
+          ],
+          "size": [
+            76,
+            32
+          ],
+          "text": "ON",
+          "style": {
+            "bgColor": "#89b4fa",
+            "color": "#0b0c12",
+            "fontSize": 12,
+            "fontWeight": "bold",
+            "borderRadius": 16
+          },
+          "events": {
+            "onClick": "@settingsClick"
+          }
+        }
+      ]
+    },
+    {
+      "id": "settings_sound_title",
+      "type": "Label",
+      "position": [
+        388,
+        196
+      ],
+      "size": [
+        300,
+        16
+      ],
+      "text": "SOUND & DISPLAY",
+      "style": {
+        "color": "#7f8796",
+        "fontSize": 11,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "id": "settings_sound_card",
+      "type": "View",
+      "position": [
+        388,
+        220
+      ],
+      "size": [
+        788,
+        152
+      ],
+      "style": {
+        "bgColor": "#FFFFFF0A",
+        "borderRadius": 18,
+        "borderColor": "#FFFFFF12",
+        "borderWidth": 1
+      },
+      "layout": {
+        "type": "absolute"
+      },
+      "children": [
+        {
+          "id": "settings_vol_name",
+          "type": "Label",
+          "position": [
+            20,
+            18
+          ],
+          "size": [
+            160,
+            20
+          ],
+          "text": "Volume",
+          "style": {
+            "color": "#f1f4fa",
+            "fontSize": 14,
+            "fontWeight": "bold"
+          }
+        },
+        {
+          "id": "settings_vol_down",
+          "type": "Button",
+          "position": [
+            430,
+            10
+          ],
+          "size": [
+            34,
+            32
+          ],
+          "text": "-",
+          "style": {
+            "bgColor": "#FFFFFF12",
+            "color": "#dfe5f0",
+            "fontSize": 16,
+            "borderRadius": 9
+          },
+          "events": {
+            "onClick": "@settingsClick"
+          }
+        },
+        {
+          "id": "settings_vol_track",
+          "type": "View",
+          "position": [
+            474,
+            23
+          ],
+          "size": [
+            180,
+            6
+          ],
+          "style": {
+            "bgColor": "#FFFFFF1F",
+            "borderRadius": 3
+          },
+          "layout": {
+            "type": "absolute"
+          },
+          "children": [
+            {
+              "id": "settings_vol_fill",
+              "type": "View",
+              "position": [
+                0,
+                0
+              ],
+              "size": [
+                126,
+                6
+              ],
+              "style": {
+                "bgColor": "#89b4fa",
+                "borderRadius": 3
+              }
+            }
+          ]
+        },
+        {
+          "id": "settings_vol_up",
+          "type": "Button",
+          "position": [
+            668,
+            10
+          ],
+          "size": [
+            34,
+            32
+          ],
+          "text": "+",
+          "style": {
+            "bgColor": "#FFFFFF12",
+            "color": "#dfe5f0",
+            "fontSize": 16,
+            "borderRadius": 9
+          },
+          "events": {
+            "onClick": "@settingsClick"
+          }
+        },
+        {
+          "id": "settings_vol_value",
+          "type": "Label",
+          "position": [
+            712,
+            16
+          ],
+          "size": [
+            56,
+            22
+          ],
+          "text": "70%",
+          "textAlign": "right",
+          "style": {
+            "color": "#eef1f6",
+            "fontSize": 14,
+            "fontWeight": "bold"
+          }
+        },
+        {
+          "id": "settings_sound_divider",
+          "type": "View",
+          "position": [
+            20,
+            76
+          ],
+          "size": [
+            748,
+            1
+          ],
+          "style": {
+            "bgColor": "#FFFFFF12"
+          }
+        },
+        {
+          "id": "settings_bright_name",
+          "type": "Label",
+          "position": [
+            20,
+            94
+          ],
+          "size": [
+            160,
+            20
+          ],
+          "text": "Brightness",
+          "style": {
+            "color": "#f1f4fa",
+            "fontSize": 14,
+            "fontWeight": "bold"
+          }
+        },
+        {
+          "id": "settings_bright_down",
+          "type": "Button",
+          "position": [
+            430,
+            86
+          ],
+          "size": [
+            34,
+            32
+          ],
+          "text": "-",
+          "style": {
+            "bgColor": "#FFFFFF12",
+            "color": "#dfe5f0",
+            "fontSize": 16,
+            "borderRadius": 9
+          },
+          "events": {
+            "onClick": "@settingsClick"
+          }
+        },
+        {
+          "id": "settings_bright_track",
+          "type": "View",
+          "position": [
+            474,
+            99
+          ],
+          "size": [
+            180,
+            6
+          ],
+          "style": {
+            "bgColor": "#FFFFFF1F",
+            "borderRadius": 3
+          },
+          "layout": {
+            "type": "absolute"
+          },
+          "children": [
+            {
+              "id": "settings_bright_fill",
+              "type": "View",
+              "position": [
+                0,
+                0
+              ],
+              "size": [
+                144,
+                6
+              ],
+              "style": {
+                "bgColor": "#f9e2af",
+                "borderRadius": 3
+              }
+            }
+          ]
+        },
+        {
+          "id": "settings_bright_up",
+          "type": "Button",
+          "position": [
+            668,
+            86
+          ],
+          "size": [
+            34,
+            32
+          ],
+          "text": "+",
+          "style": {
+            "bgColor": "#FFFFFF12",
+            "color": "#dfe5f0",
+            "fontSize": 16,
+            "borderRadius": 9
+          },
+          "events": {
+            "onClick": "@settingsClick"
+          }
+        },
+        {
+          "id": "settings_bright_value",
+          "type": "Label",
+          "position": [
+            712,
+            92
+          ],
+          "size": [
+            56,
+            22
+          ],
+          "text": "80%",
+          "textAlign": "right",
+          "style": {
+            "color": "#eef1f6",
+            "fontSize": 14,
+            "fontWeight": "bold"
+          }
+        }
+      ]
+    },
+    {
+      "id": "settings_system_title",
+      "type": "Label",
+      "position": [
+        388,
+        386
+      ],
+      "size": [
+        300,
+        16
+      ],
+      "text": "SYSTEM",
+      "style": {
+        "color": "#7f8796",
+        "fontSize": 11,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "id": "settings_system_card",
+      "type": "View",
+      "position": [
+        388,
+        410
+      ],
+      "size": [
+        788,
+        78
+      ],
+      "style": {
+        "bgColor": "#FFFFFF0A",
+        "borderRadius": 18,
+        "borderColor": "#FFFFFF12",
+        "borderWidth": 1
+      },
+      "layout": {
+        "type": "absolute"
+      },
+      "children": [
+        {
+          "id": "settings_status",
+          "type": "Label",
+          "position": [
+            20,
+            28
+          ],
+          "size": [
+            480,
+            22
+          ],
+          "text": "All changes apply instantly",
+          "style": {
+            "color": "#98a2b3",
+            "fontSize": 12
+          }
+        },
+        {
+          "id": "settings_about_btn",
+          "type": "Button",
+          "position": [
+            520,
+            19
+          ],
+          "size": [
+            108,
+            40
+          ],
+          "text": "About",
+          "style": {
+            "bgColor": "#FFFFFF12",
+            "color": "#dfe5f0",
+            "fontSize": 13,
+            "borderRadius": 12
+          },
+          "events": {
+            "onClick": "@settingsClick"
+          }
+        },
+        {
+          "id": "settings_reset_btn",
+          "type": "Button",
+          "position": [
+            640,
+            19
+          ],
+          "size": [
+            128,
+            40
+          ],
+          "text": "Reset defaults",
+          "style": {
+            "bgColor": "#FFFFFF12",
+            "color": "#dfe5f0",
+            "fontSize": 13,
+            "borderRadius": 12
+          },
+          "events": {
+            "onClick": "@settingsClick"
+          }
+        }
+      ]
+    }
+  ],
+  "title": "Settings",
+  "shellApp": {
+    "id": "settings",
+    "dock": true,
+    "dockId": "dock_settings",
+    "order": 80,
+    "title": "Settings",
+    "subtitle": "System preferences for YUI Shell",
+    "badge": "S",
+    "color": "#94a3b8"
+  }
+}

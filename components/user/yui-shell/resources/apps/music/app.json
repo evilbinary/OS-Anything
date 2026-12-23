@@ -1,0 +1,977 @@
+{
+  "id": "music_app",
+  "type": "View",
+  "title": "Music",
+  "shellApp": {
+    "id": "music",
+    "dock": true,
+    "dockId": "dock_music",
+    "order": 50,
+    "title": "Music",
+    "subtitle": "Local playlist · UI player",
+    "badge": "M",
+    "color": "#f5c2e7"
+  },
+  "size": [
+    1200,
+    508
+  ],
+  "font": "/apps/yui-shell/assets/Roboto-Regular.ttf",
+  "fontSize": 14,
+  "style": {
+    "color": "#eef1f6",
+    "bgColor": "transparent"
+  },
+  "layout": {
+    "type": "absolute"
+  },
+  "js": [
+    "app.js"
+  ],
+  "events": {
+    "onLoad": "@musicLoad"
+  },
+  "children": [
+    {
+      "id": "music_cover_frame",
+      "type": "View",
+      "position": [
+        20,
+        16
+      ],
+      "size": [
+        308,
+        308
+      ],
+      "style": {
+        "bgColor": "#FFFFFF0A",
+        "borderRadius": 24,
+        "borderColor": "#FFFFFF12",
+        "borderWidth": 1
+      }
+    },
+    {
+      "id": "music_cover_0",
+      "type": "Image",
+      "position": [
+        24,
+        20
+      ],
+      "size": [
+        300,
+        300
+      ],
+      "source": "/apps/yui-shell/assets/music_cover_1.png",
+      "style": {
+        "mode": "stretch",
+        "borderRadius": 22
+      },
+      "visible": false
+    },
+    {
+      "id": "music_cover_1",
+      "type": "Image",
+      "position": [
+        24,
+        20
+      ],
+      "size": [
+        300,
+        300
+      ],
+      "source": "/apps/yui-shell/assets/music_cover_2.png",
+      "style": {
+        "mode": "stretch",
+        "borderRadius": 22
+      },
+      "visible": false
+    },
+    {
+      "id": "music_cover_2",
+      "type": "Image",
+      "position": [
+        24,
+        20
+      ],
+      "size": [
+        300,
+        300
+      ],
+      "source": "/apps/yui-shell/assets/music_cover_3.png",
+      "style": {
+        "mode": "stretch",
+        "borderRadius": 22
+      },
+      "visible": false
+    },
+    {
+      "id": "music_title",
+      "type": "Label",
+      "position": [
+        24,
+        344
+      ],
+      "size": [
+        360,
+        28
+      ],
+      "text": "Midnight Glass",
+      "style": {
+        "color": "#f8fafc",
+        "fontSize": 20,
+        "fontWeight": "bold"
+      },
+      "textAlign": "left"
+    },
+    {
+      "id": "music_artist",
+      "type": "Label",
+      "position": [
+        24,
+        376
+      ],
+      "size": [
+        360,
+        20
+      ],
+      "text": "YUI Synthwave",
+      "style": {
+        "color": "#a6adbb",
+        "fontSize": 13
+      },
+      "textAlign": "left"
+    },
+    {
+      "id": "music_album",
+      "type": "Label",
+      "position": [
+        24,
+        402
+      ],
+      "size": [
+        360,
+        18
+      ],
+      "text": "Neon Horizon · 2026",
+      "style": {
+        "color": "#6f7888",
+        "fontSize": 11
+      },
+      "textAlign": "left"
+    },
+    {
+      "id": "music_tag",
+      "type": "Label",
+      "position": [
+        24,
+        440
+      ],
+      "size": [
+        360,
+        16
+      ],
+      "text": "LOCAL PLAYBACK · UI DEMO",
+      "style": {
+        "color": "#6f7888",
+        "fontSize": 10,
+        "fontWeight": "bold"
+      },
+      "textAlign": "left"
+    },
+    {
+      "id": "music_now_label",
+      "type": "Label",
+      "position": [
+        372,
+        22
+      ],
+      "size": [
+        300,
+        16
+      ],
+      "text": "NOW PLAYING",
+      "style": {
+        "color": "#7f8796",
+        "fontSize": 11,
+        "fontWeight": "bold"
+      },
+      "textAlign": "left"
+    },
+    {
+      "id": "music_state_label",
+      "type": "Label",
+      "position": [
+        1000,
+        22
+      ],
+      "size": [
+        176,
+        18
+      ],
+      "text": "Paused",
+      "style": {
+        "color": "#f9e2af",
+        "fontSize": 12,
+        "fontWeight": "bold"
+      },
+      "textAlign": "right"
+    },
+    {
+      "id": "music_main_title",
+      "type": "Label",
+      "position": [
+        372,
+        46
+      ],
+      "size": [
+        700,
+        34
+      ],
+      "text": "Midnight Glass",
+      "style": {
+        "color": "#f8fafc",
+        "fontSize": 26,
+        "fontWeight": "bold"
+      },
+      "textAlign": "left"
+    },
+    {
+      "id": "music_main_artist",
+      "type": "Label",
+      "position": [
+        372,
+        84
+      ],
+      "size": [
+        700,
+        22
+      ],
+      "text": "YUI Synthwave",
+      "style": {
+        "color": "#a6adbb",
+        "fontSize": 15
+      },
+      "textAlign": "left"
+    },
+    {
+      "id": "music_elapsed",
+      "type": "Label",
+      "position": [
+        372,
+        128
+      ],
+      "size": [
+        56,
+        18
+      ],
+      "text": "0:42",
+      "style": {
+        "color": "#98a2b3",
+        "fontSize": 12
+      },
+      "textAlign": "left"
+    },
+    {
+      "id": "music_progress_track",
+      "type": "View",
+      "position": [
+        432,
+        134
+      ],
+      "size": [
+        600,
+        6
+      ],
+      "style": {
+        "bgColor": "#FFFFFF1F",
+        "borderRadius": 3
+      },
+      "layout": {
+        "type": "absolute"
+      },
+      "children": [
+        {
+          "id": "music_progress_fill",
+          "type": "View",
+          "position": [
+            0,
+            0
+          ],
+          "size": [
+            124,
+            6
+          ],
+          "style": {
+            "bgColor": "#89b4fa",
+            "borderRadius": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": "music_duration",
+      "type": "Label",
+      "position": [
+        1044,
+        128
+      ],
+      "size": [
+        56,
+        18
+      ],
+      "text": "3:24",
+      "style": {
+        "color": "#98a2b3",
+        "fontSize": 12
+      },
+      "textAlign": "right"
+    },
+    {
+      "id": "music_prev_btn",
+      "type": "Button",
+      "position": [
+        500,
+        168
+      ],
+      "size": [
+        88,
+        48
+      ],
+      "text": "Prev",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#dfe5f0",
+        "fontSize": 13,
+        "borderRadius": 14
+      },
+      "events": {
+        "onClick": "@musicClick"
+      }
+    },
+    {
+      "id": "music_play_btn",
+      "type": "Button",
+      "position": [
+        600,
+        162
+      ],
+      "size": [
+        104,
+        60
+      ],
+      "text": "Play",
+      "style": {
+        "bgColor": "#89b4fa",
+        "color": "#0b0c12",
+        "fontSize": 15,
+        "borderRadius": 18,
+        "fontWeight": "bold"
+      },
+      "events": {
+        "onClick": "@musicClick"
+      }
+    },
+    {
+      "id": "music_next_btn",
+      "type": "Button",
+      "position": [
+        716,
+        168
+      ],
+      "size": [
+        88,
+        48
+      ],
+      "text": "Next",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#dfe5f0",
+        "fontSize": 13,
+        "borderRadius": 14
+      },
+      "events": {
+        "onClick": "@musicClick"
+      }
+    },
+    {
+      "id": "music_shuffle_btn",
+      "type": "Button",
+      "position": [
+        828,
+        170
+      ],
+      "size": [
+        88,
+        44
+      ],
+      "text": "Shuffle",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#b8c0cf",
+        "fontSize": 12,
+        "borderRadius": 12
+      },
+      "events": {
+        "onClick": "@musicClick"
+      }
+    },
+    {
+      "id": "music_repeat_btn",
+      "type": "Button",
+      "position": [
+        928,
+        170
+      ],
+      "size": [
+        88,
+        44
+      ],
+      "text": "Repeat",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#b8c0cf",
+        "fontSize": 12,
+        "borderRadius": 12
+      },
+      "events": {
+        "onClick": "@musicClick"
+      }
+    },
+    {
+      "id": "music_volume_name",
+      "type": "Label",
+      "position": [
+        372,
+        248
+      ],
+      "size": [
+        64,
+        22
+      ],
+      "text": "Volume",
+      "style": {
+        "color": "#98a2b3",
+        "fontSize": 13
+      },
+      "textAlign": "left"
+    },
+    {
+      "id": "music_vol_down",
+      "type": "Button",
+      "position": [
+        448,
+        242
+      ],
+      "size": [
+        34,
+        32
+      ],
+      "text": "-",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#dfe5f0",
+        "fontSize": 16,
+        "borderRadius": 9
+      },
+      "events": {
+        "onClick": "@musicClick"
+      }
+    },
+    {
+      "id": "music_volume_track",
+      "type": "View",
+      "position": [
+        492,
+        255
+      ],
+      "size": [
+        280,
+        6
+      ],
+      "style": {
+        "bgColor": "#FFFFFF1F",
+        "borderRadius": 3
+      },
+      "layout": {
+        "type": "absolute"
+      },
+      "children": [
+        {
+          "id": "music_volume_fill",
+          "type": "View",
+          "position": [
+            0,
+            0
+          ],
+          "size": [
+            196,
+            6
+          ],
+          "style": {
+            "bgColor": "#89b4fa",
+            "borderRadius": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": "music_vol_up",
+      "type": "Button",
+      "position": [
+        784,
+        242
+      ],
+      "size": [
+        34,
+        32
+      ],
+      "text": "+",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#dfe5f0",
+        "fontSize": 16,
+        "borderRadius": 9
+      },
+      "events": {
+        "onClick": "@musicClick"
+      }
+    },
+    {
+      "id": "music_volume_label",
+      "type": "Label",
+      "position": [
+        830,
+        248
+      ],
+      "size": [
+        64,
+        22
+      ],
+      "text": "70%",
+      "style": {
+        "color": "#eef1f6",
+        "fontSize": 14,
+        "fontWeight": "bold"
+      },
+      "textAlign": "left"
+    },
+    {
+      "id": "music_playlist_label",
+      "type": "Label",
+      "position": [
+        372,
+        304
+      ],
+      "size": [
+        300,
+        16
+      ],
+      "text": "UP NEXT · 3 TRACKS",
+      "style": {
+        "color": "#7f8796",
+        "fontSize": 11,
+        "fontWeight": "bold"
+      },
+      "textAlign": "left"
+    },
+    {
+      "id": "music_track_0",
+      "type": "View",
+      "position": [
+        372,
+        328
+      ],
+      "size": [
+        804,
+        44
+      ],
+      "style": {
+        "bgColor": "#FFFFFF0A",
+        "borderRadius": 12
+      },
+      "layout": {
+        "type": "absolute"
+      },
+      "children": [
+        {
+          "id": "music_track_0_tile",
+          "type": "View",
+          "position": [
+            10,
+            8
+          ],
+          "size": [
+            28,
+            28
+          ],
+          "style": {
+            "bgColor": "#89b4fa",
+            "borderRadius": 8
+          },
+          "layout": {
+            "type": "absolute"
+          },
+          "children": [
+            {
+              "id": "music_track_0_num",
+              "type": "Label",
+              "position": [
+                0,
+                0
+              ],
+              "size": [
+                28,
+                28
+              ],
+              "text": "1",
+              "style": {
+                "color": "#0b0c13",
+                "fontSize": 12,
+                "fontWeight": "bold"
+              },
+              "textAlign": "center",
+              "events": {
+                "onClick": "@musicClick"
+              }
+            }
+          ],
+          "events": {
+            "onClick": "@musicClick"
+          }
+        },
+        {
+          "id": "music_track_0_title",
+          "type": "Label",
+          "position": [
+            50,
+            0
+          ],
+          "size": [
+            360,
+            44
+          ],
+          "text": "Midnight Glass",
+          "style": {
+            "color": "#e9edf5",
+            "fontSize": 14
+          },
+          "textAlign": "left",
+          "events": {
+            "onClick": "@musicClick"
+          }
+        },
+        {
+          "id": "music_track_0_artist",
+          "type": "Label",
+          "position": [
+            410,
+            0
+          ],
+          "size": [
+            200,
+            44
+          ],
+          "text": "YUI Synthwave",
+          "style": {
+            "color": "#8f98aa",
+            "fontSize": 12
+          },
+          "textAlign": "left",
+          "events": {
+            "onClick": "@musicClick"
+          }
+        },
+        {
+          "id": "music_track_0_dur",
+          "type": "Label",
+          "position": [
+            690,
+            0
+          ],
+          "size": [
+            94,
+            44
+          ],
+          "text": "3:24",
+          "style": {
+            "color": "#98a2b3",
+            "fontSize": 12
+          },
+          "textAlign": "right",
+          "events": {
+            "onClick": "@musicClick"
+          }
+        }
+      ],
+      "events": {
+        "onClick": "@musicClick"
+      }
+    },
+    {
+      "id": "music_track_1",
+      "type": "View",
+      "position": [
+        372,
+        378
+      ],
+      "size": [
+        804,
+        44
+      ],
+      "style": {
+        "bgColor": "#FFFFFF0A",
+        "borderRadius": 12
+      },
+      "layout": {
+        "type": "absolute"
+      },
+      "children": [
+        {
+          "id": "music_track_1_tile",
+          "type": "View",
+          "position": [
+            10,
+            8
+          ],
+          "size": [
+            28,
+            28
+          ],
+          "style": {
+            "bgColor": "#a6e3a1",
+            "borderRadius": 8
+          },
+          "layout": {
+            "type": "absolute"
+          },
+          "children": [
+            {
+              "id": "music_track_1_num",
+              "type": "Label",
+              "position": [
+                0,
+                0
+              ],
+              "size": [
+                28,
+                28
+              ],
+              "text": "2",
+              "style": {
+                "color": "#0b0c13",
+                "fontSize": 12,
+                "fontWeight": "bold"
+              },
+              "textAlign": "center",
+              "events": {
+                "onClick": "@musicClick"
+              }
+            }
+          ],
+          "events": {
+            "onClick": "@musicClick"
+          }
+        },
+        {
+          "id": "music_track_1_title",
+          "type": "Label",
+          "position": [
+            50,
+            0
+          ],
+          "size": [
+            360,
+            44
+          ],
+          "text": "EL0 Pulse",
+          "style": {
+            "color": "#e9edf5",
+            "fontSize": 14
+          },
+          "textAlign": "left",
+          "events": {
+            "onClick": "@musicClick"
+          }
+        },
+        {
+          "id": "music_track_1_artist",
+          "type": "Label",
+          "position": [
+            410,
+            0
+          ],
+          "size": [
+            200,
+            44
+          ],
+          "text": "Kernel Collective",
+          "style": {
+            "color": "#8f98aa",
+            "fontSize": 12
+          },
+          "textAlign": "left",
+          "events": {
+            "onClick": "@musicClick"
+          }
+        },
+        {
+          "id": "music_track_1_dur",
+          "type": "Label",
+          "position": [
+            690,
+            0
+          ],
+          "size": [
+            94,
+            44
+          ],
+          "text": "3:07",
+          "style": {
+            "color": "#98a2b3",
+            "fontSize": 12
+          },
+          "textAlign": "right",
+          "events": {
+            "onClick": "@musicClick"
+          }
+        }
+      ],
+      "events": {
+        "onClick": "@musicClick"
+      }
+    },
+    {
+      "id": "music_track_2",
+      "type": "View",
+      "position": [
+        372,
+        428
+      ],
+      "size": [
+        804,
+        44
+      ],
+      "style": {
+        "bgColor": "#FFFFFF0A",
+        "borderRadius": 12
+      },
+      "layout": {
+        "type": "absolute"
+      },
+      "children": [
+        {
+          "id": "music_track_2_tile",
+          "type": "View",
+          "position": [
+            10,
+            8
+          ],
+          "size": [
+            28,
+            28
+          ],
+          "style": {
+            "bgColor": "#f5c2e7",
+            "borderRadius": 8
+          },
+          "layout": {
+            "type": "absolute"
+          },
+          "children": [
+            {
+              "id": "music_track_2_num",
+              "type": "Label",
+              "position": [
+                0,
+                0
+              ],
+              "size": [
+                28,
+                28
+              ],
+              "text": "3",
+              "style": {
+                "color": "#0b0c13",
+                "fontSize": 12,
+                "fontWeight": "bold"
+              },
+              "textAlign": "center",
+              "events": {
+                "onClick": "@musicClick"
+              }
+            }
+          ],
+          "events": {
+            "onClick": "@musicClick"
+          }
+        },
+        {
+          "id": "music_track_2_title",
+          "type": "Label",
+          "position": [
+            50,
+            0
+          ],
+          "size": [
+            360,
+            44
+          ],
+          "text": "Microkernel Dreams",
+          "style": {
+            "color": "#e9edf5",
+            "fontSize": 14
+          },
+          "textAlign": "left",
+          "events": {
+            "onClick": "@musicClick"
+          }
+        },
+        {
+          "id": "music_track_2_artist",
+          "type": "Label",
+          "position": [
+            410,
+            0
+          ],
+          "size": [
+            200,
+            44
+          ],
+          "text": "AArch64 Quartet",
+          "style": {
+            "color": "#8f98aa",
+            "fontSize": 12
+          },
+          "textAlign": "left",
+          "events": {
+            "onClick": "@musicClick"
+          }
+        },
+        {
+          "id": "music_track_2_dur",
+          "type": "Label",
+          "position": [
+            690,
+            0
+          ],
+          "size": [
+            94,
+            44
+          ],
+          "text": "4:03",
+          "style": {
+            "color": "#98a2b3",
+            "fontSize": 12
+          },
+          "textAlign": "right",
+          "events": {
+            "onClick": "@musicClick"
+          }
+        }
+      ],
+      "events": {
+        "onClick": "@musicClick"
+      }
+    }
+  ]
+}

@@ -1,0 +1,470 @@
+{
+  "id": "store_app",
+  "type": "View",
+  "title": "App Store",
+  "shellApp": {
+    "id": "store",
+    "dock": true,
+    "dockId": "dock_store",
+    "order": 70,
+    "title": "App Store",
+    "subtitle": "Install local app packages",
+    "badge": "S",
+    "color": "#f9e2af"
+  },
+  "size": [
+    1200,
+    508
+  ],
+  "font": "/apps/yui-shell/assets/Roboto-Regular.ttf",
+  "fontSize": 14,
+  "style": {
+    "color": "#eef1f6",
+    "bgColor": "transparent"
+  },
+  "layout": {
+    "type": "absolute"
+  },
+  "js": [
+    "app.js"
+  ],
+  "events": {
+    "onLoad": "@storeLoad"
+  },
+  "children": [
+    {
+      "id": "store_title",
+      "type": "Label",
+      "position": [
+        24,
+        18
+      ],
+      "size": [
+        400,
+        28
+      ],
+      "text": "App Store",
+      "style": {
+        "color": "#f8fafc",
+        "fontSize": 20,
+        "fontWeight": "bold"
+      },
+      "textAlign": "left"
+    },
+    {
+      "id": "store_summary",
+      "type": "Label",
+      "position": [
+        24,
+        50
+      ],
+      "size": [
+        600,
+        18
+      ],
+      "text": "Local package catalog",
+      "style": {
+        "color": "#8f98aa",
+        "fontSize": 12
+      },
+      "textAlign": "left"
+    },
+    {
+      "id": "store_installed_label",
+      "type": "Label",
+      "position": [
+        900,
+        18
+      ],
+      "size": [
+        276,
+        24
+      ],
+      "text": "Installed: 0",
+      "style": {
+        "color": "#89b4fa",
+        "fontSize": 14,
+        "fontWeight": "bold"
+      },
+      "textAlign": "right"
+    },
+    {
+      "id": "store_pkg_0",
+      "type": "View",
+      "position": [
+        24,
+        82
+      ],
+      "size": [
+        1152,
+        104
+      ],
+      "style": {
+        "bgColor": "#FFFFFF0A",
+        "borderRadius": 16,
+        "borderColor": "#FFFFFF12",
+        "borderWidth": 1
+      },
+      "layout": {
+        "type": "absolute"
+      },
+      "children": [
+        {
+          "id": "store_pkg_0_iconbox",
+          "type": "View",
+          "position": [
+            20,
+            22
+          ],
+          "size": [
+            60,
+            60
+          ],
+          "style": {
+            "bgColor": "#89b4fa",
+            "borderRadius": 16
+          },
+          "layout": {
+            "type": "absolute"
+          },
+          "children": [
+            {
+              "id": "store_pkg_0_icon",
+              "type": "Label",
+              "position": [
+                0,
+                0
+              ],
+              "size": [
+                60,
+                60
+              ],
+              "text": "C",
+              "style": {
+                "color": "#0b0c13",
+                "fontSize": 24,
+                "fontWeight": "bold"
+              },
+              "textAlign": "center"
+            }
+          ]
+        },
+        {
+          "id": "store_pkg_0_title",
+          "type": "Label",
+          "position": [
+            100,
+            18
+          ],
+          "size": [
+            400,
+            28
+          ],
+          "text": "Calculator",
+          "style": {
+            "color": "#f5f7fb",
+            "fontSize": 17,
+            "fontWeight": "bold"
+          },
+          "textAlign": "left"
+        },
+        {
+          "id": "store_pkg_0_desc",
+          "type": "Label",
+          "position": [
+            100,
+            48
+          ],
+          "size": [
+            720,
+            20
+          ],
+          "text": "Arithmetic calculator built with JSON UI + JavaScript.",
+          "style": {
+            "color": "#98a2b3",
+            "fontSize": 12
+          },
+          "textAlign": "left"
+        },
+        {
+          "id": "store_pkg_0_meta",
+          "type": "Label",
+          "position": [
+            100,
+            70
+          ],
+          "size": [
+            620,
+            16
+          ],
+          "text": "v1.0.0 · calculator app package · local",
+          "style": {
+            "color": "#6f7888",
+            "fontSize": 11
+          },
+          "textAlign": "left"
+        },
+        {
+          "id": "store_pkg_0_btn",
+          "type": "Button",
+          "position": [
+            1000,
+            30
+          ],
+          "size": [
+            124,
+            44
+          ],
+          "text": "Install",
+          "style": {
+            "bgColor": "#89b4fa",
+            "color": "#0b0c12",
+            "fontSize": 13,
+            "borderRadius": 12,
+            "fontWeight": "bold"
+          },
+          "events": {
+            "onClick": "@storeClick"
+          }
+        }
+      ]
+    },
+    {
+      "id": "store_pkg_1",
+      "type": "View",
+      "position": [
+        24,
+        202
+      ],
+      "size": [
+        1152,
+        104
+      ],
+      "style": {
+        "bgColor": "#FFFFFF0A",
+        "borderRadius": 16,
+        "borderColor": "#FFFFFF12",
+        "borderWidth": 1
+      },
+      "layout": {
+        "type": "absolute"
+      },
+      "children": [
+        {
+          "id": "store_pkg_1_iconbox",
+          "type": "View",
+          "position": [
+            20,
+            22
+          ],
+          "size": [
+            60,
+            60
+          ],
+          "style": {
+            "bgColor": "#a6e3a1",
+            "borderRadius": 16
+          },
+          "layout": {
+            "type": "absolute"
+          },
+          "children": [
+            {
+              "id": "store_pkg_1_icon",
+              "type": "Label",
+              "position": [
+                0,
+                0
+              ],
+              "size": [
+                60,
+                60
+              ],
+              "text": "N",
+              "style": {
+                "color": "#0b0c13",
+                "fontSize": 24,
+                "fontWeight": "bold"
+              },
+              "textAlign": "center"
+            }
+          ]
+        },
+        {
+          "id": "store_pkg_1_title",
+          "type": "Label",
+          "position": [
+            100,
+            18
+          ],
+          "size": [
+            400,
+            28
+          ],
+          "text": "Notes",
+          "style": {
+            "color": "#f5f7fb",
+            "fontSize": 17,
+            "fontWeight": "bold"
+          },
+          "textAlign": "left"
+        },
+        {
+          "id": "store_pkg_1_desc",
+          "type": "Label",
+          "position": [
+            100,
+            48
+          ],
+          "size": [
+            720,
+            20
+          ],
+          "text": "Quick notes with editable document and live char count.",
+          "style": {
+            "color": "#98a2b3",
+            "fontSize": 12
+          },
+          "textAlign": "left"
+        },
+        {
+          "id": "store_pkg_1_meta",
+          "type": "Label",
+          "position": [
+            100,
+            70
+          ],
+          "size": [
+            620,
+            16
+          ],
+          "text": "v1.0.0 · notes app package · local",
+          "style": {
+            "color": "#6f7888",
+            "fontSize": 11
+          },
+          "textAlign": "left"
+        },
+        {
+          "id": "store_pkg_1_btn",
+          "type": "Button",
+          "position": [
+            1000,
+            30
+          ],
+          "size": [
+            124,
+            44
+          ],
+          "text": "Install",
+          "style": {
+            "bgColor": "#89b4fa",
+            "color": "#0b0c12",
+            "fontSize": 13,
+            "borderRadius": 12,
+            "fontWeight": "bold"
+          },
+          "events": {
+            "onClick": "@storeClick"
+          }
+        }
+      ]
+    },
+    {
+      "id": "store_status",
+      "type": "Label",
+      "position": [
+        24,
+        342
+      ],
+      "size": [
+        700,
+        22
+      ],
+      "text": "Select a package to install",
+      "style": {
+        "color": "#98a2b3",
+        "fontSize": 12
+      },
+      "textAlign": "left"
+    },
+    {
+      "id": "store_info_card",
+      "type": "View",
+      "position": [
+        24,
+        378
+      ],
+      "size": [
+        1152,
+        108
+      ],
+      "style": {
+        "bgColor": "#FFFFFF08",
+        "borderRadius": 16,
+        "borderColor": "#FFFFFF12",
+        "borderWidth": 1
+      },
+      "layout": {
+        "type": "absolute"
+      },
+      "children": [
+        {
+          "id": "store_info_title",
+          "type": "Label",
+          "position": [
+            20,
+            16
+          ],
+          "size": [
+            600,
+            18
+          ],
+          "text": "LOCAL PACKAGE REGISTRY",
+          "style": {
+            "color": "#7f8796",
+            "fontSize": 11,
+            "fontWeight": "bold"
+          },
+          "textAlign": "left"
+        },
+        {
+          "id": "store_info_1",
+          "type": "Label",
+          "position": [
+            20,
+            42
+          ],
+          "size": [
+            1100,
+            18
+          ],
+          "text": "Packages live under /apps/yui-shell/store/packages and declare metadata in app.json.",
+          "style": {
+            "color": "#b8c0cf",
+            "fontSize": 12
+          },
+          "textAlign": "left"
+        },
+        {
+          "id": "store_info_2",
+          "type": "Label",
+          "position": [
+            20,
+            66
+          ],
+          "size": [
+            1100,
+            18
+          ],
+          "text": "ShellAppRegistry scans apps/ at boot; installed packages are registered for this EL0 session.",
+          "style": {
+            "color": "#8f98aa",
+            "fontSize": 12
+          },
+          "textAlign": "left"
+        }
+      ]
+    }
+  ]
+}

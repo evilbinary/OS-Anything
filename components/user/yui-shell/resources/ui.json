@@ -16,6 +16,7 @@
     "color": "#eef1f6"
   },
   "js": [
+    "registry.js",
     "shell.js"
   ],
   "events": {
@@ -53,6 +54,209 @@
       "style": {
         "bgColor": "#04040A26"
       }
+    },
+    {
+      "id": "app_window",
+      "type": "View",
+      "position": [
+        40,
+        54
+      ],
+      "size": [
+        1200,
+        560
+      ],
+      "visible": false,
+      "style": {
+        "bgColor": "#0B0C13F0",
+        "borderRadius": 22,
+        "borderColor": "#FFFFFF26",
+        "borderWidth": 1
+      },
+      "layout": {
+        "type": "absolute"
+      },
+      "children": [
+        {
+          "id": "win_dot_r",
+          "type": "View",
+          "position": [
+            22,
+            20
+          ],
+          "size": [
+            12,
+            12
+          ],
+          "style": {
+            "bgColor": "#FF5F57",
+            "borderRadius": 6
+          }
+        },
+        {
+          "id": "win_dot_y",
+          "type": "View",
+          "position": [
+            40,
+            20
+          ],
+          "size": [
+            12,
+            12
+          ],
+          "style": {
+            "bgColor": "#FEBC2E",
+            "borderRadius": 6
+          }
+        },
+        {
+          "id": "win_dot_g",
+          "type": "View",
+          "position": [
+            58,
+            20
+          ],
+          "size": [
+            12,
+            12
+          ],
+          "style": {
+            "bgColor": "#28C840",
+            "borderRadius": 6
+          }
+        },
+        {
+          "id": "win_badge",
+          "type": "View",
+          "position": [
+            86,
+            12
+          ],
+          "size": [
+            28,
+            28
+          ],
+          "style": {
+            "bgColor": "#89b4fa",
+            "borderRadius": 8
+          },
+          "layout": {
+            "type": "absolute"
+          },
+          "children": [
+            {
+              "id": "win_badge_text",
+              "type": "Label",
+              "position": [
+                0,
+                0
+              ],
+              "size": [
+                28,
+                28
+              ],
+              "text": "F",
+              "style": {
+                "color": "#0B0C13",
+                "fontSize": 14,
+                "fontWeight": "bold"
+              },
+              "textAlign": "center"
+            }
+          ]
+        },
+        {
+          "id": "win_title",
+          "type": "Label",
+          "position": [
+            128,
+            0
+          ],
+          "size": [
+            360,
+            52
+          ],
+          "text": "App",
+          "style": {
+            "color": "#f5f7fb",
+            "fontSize": 17,
+            "fontWeight": "bold"
+          },
+          "textAlign": "left"
+        },
+        {
+          "id": "win_subtitle",
+          "type": "Label",
+          "position": [
+            500,
+            0
+          ],
+          "size": [
+            580,
+            52
+          ],
+          "text": "",
+          "style": {
+            "color": "#8f98aa",
+            "fontSize": 12
+          },
+          "textAlign": "left"
+        },
+        {
+          "id": "win_close",
+          "type": "Button",
+          "position": [
+            1112,
+            10
+          ],
+          "size": [
+            68,
+            32
+          ],
+          "text": "Close",
+          "style": {
+            "bgColor": "#FFFFFF12",
+            "color": "#dce2ee",
+            "fontSize": 13,
+            "borderRadius": 10
+          },
+          "events": {
+            "onClick": "@shellCloseApp"
+          }
+        },
+        {
+          "id": "win_divider",
+          "type": "View",
+          "position": [
+            0,
+            52
+          ],
+          "size": [
+            1200,
+            1
+          ],
+          "style": {
+            "bgColor": "#FFFFFF1A"
+          }
+        },
+        {
+          "id": "app_outlet",
+          "type": "View",
+          "position": [
+            0,
+            52
+          ],
+          "size": [
+            1200,
+            508
+          ],
+          "layout": {
+            "type": "absolute"
+          },
+          "children": []
+        }
+      ],
+      "events": {}
     },
     {
       "id": "menubar",
@@ -759,11 +963,11 @@
       "id": "dock",
       "type": "View",
       "position": [
-        399,
+        383,
         634
       ],
       "size": [
-        482,
+        513,
         68
       ],
       "style": {
@@ -784,10 +988,29 @@
       },
       "children": [
         {
+          "id": "dock_active_bg",
+          "type": "View",
+          "position": [
+            21,
+            5
+          ],
+          "size": [
+            54,
+            54
+          ],
+          "visible": false,
+          "style": {
+            "bgColor": "#FFFFFF1A",
+            "borderRadius": 15,
+            "borderColor": "#89B4FA80",
+            "borderWidth": 1
+          }
+        },
+        {
           "id": "dock_files",
           "type": "Button",
           "position": [
-            28,
+            24,
             8
           ],
           "size": [
@@ -810,7 +1033,7 @@
           "id": "dock_terminal",
           "type": "Button",
           "position": [
-            89,
+            82,
             8
           ],
           "size": [
@@ -833,7 +1056,7 @@
           "id": "dock_editor",
           "type": "Button",
           "position": [
-            150,
+            140,
             8
           ],
           "size": [
@@ -856,7 +1079,7 @@
           "id": "dock_browser",
           "type": "Button",
           "position": [
-            211,
+            198,
             8
           ],
           "size": [
@@ -879,7 +1102,7 @@
           "id": "dock_music",
           "type": "Button",
           "position": [
-            272,
+            256,
             8
           ],
           "size": [
@@ -902,7 +1125,7 @@
           "id": "dock_gallery",
           "type": "Button",
           "position": [
-            333,
+            314,
             8
           ],
           "size": [
@@ -922,10 +1145,33 @@
           }
         },
         {
+          "id": "dock_store",
+          "type": "Button",
+          "position": [
+            372,
+            8
+          ],
+          "size": [
+            48,
+            48
+          ],
+          "icon": "/apps/yui-shell/assets/dock_store.png",
+          "iconSize": 48,
+          "style": {
+            "bgColor": "transparent",
+            "color": "#ffffff",
+            "fontSize": 14,
+            "borderRadius": 12
+          },
+          "events": {
+            "onClick": "@shellDockClick"
+          }
+        },
+        {
           "id": "dock_settings",
           "type": "Button",
           "position": [
-            406,
+            441,
             8
           ],
           "size": [
@@ -948,7 +1194,7 @@
           "id": "dock_separator",
           "type": "View",
           "position": [
-            393,
+            430,
             15
           ],
           "size": [
@@ -963,13 +1209,14 @@
           "id": "dock_dot_0",
           "type": "View",
           "position": [
-            48,
+            45,
             58
           ],
           "size": [
-            8,
-            3
+            6,
+            4
           ],
+          "visible": false,
           "style": {
             "bgColor": "#89b4fa",
             "borderRadius": 2
@@ -979,15 +1226,16 @@
           "id": "dock_dot_1",
           "type": "View",
           "position": [
-            111,
+            103,
             58
           ],
           "size": [
-            4,
-            3
+            6,
+            4
           ],
+          "visible": false,
           "style": {
-            "bgColor": "#FFFFFF66",
+            "bgColor": "#89b4fa",
             "borderRadius": 2
           }
         },
@@ -995,15 +1243,101 @@
           "id": "dock_dot_2",
           "type": "View",
           "position": [
-            172,
+            161,
             58
           ],
           "size": [
-            4,
-            3
+            6,
+            4
           ],
+          "visible": false,
           "style": {
-            "bgColor": "#FFFFFF66",
+            "bgColor": "#89b4fa",
+            "borderRadius": 2
+          }
+        },
+        {
+          "id": "dock_dot_3",
+          "type": "View",
+          "position": [
+            219,
+            58
+          ],
+          "size": [
+            6,
+            4
+          ],
+          "visible": false,
+          "style": {
+            "bgColor": "#89b4fa",
+            "borderRadius": 2
+          }
+        },
+        {
+          "id": "dock_dot_4",
+          "type": "View",
+          "position": [
+            277,
+            58
+          ],
+          "size": [
+            6,
+            4
+          ],
+          "visible": false,
+          "style": {
+            "bgColor": "#89b4fa",
+            "borderRadius": 2
+          }
+        },
+        {
+          "id": "dock_dot_5",
+          "type": "View",
+          "position": [
+            335,
+            58
+          ],
+          "size": [
+            6,
+            4
+          ],
+          "visible": false,
+          "style": {
+            "bgColor": "#89b4fa",
+            "borderRadius": 2
+          }
+        },
+        {
+          "id": "dock_dot_6",
+          "type": "View",
+          "position": [
+            393,
+            58
+          ],
+          "size": [
+            6,
+            4
+          ],
+          "visible": false,
+          "style": {
+            "bgColor": "#89b4fa",
+            "borderRadius": 2
+          }
+        },
+        {
+          "id": "dock_dot_7",
+          "type": "View",
+          "position": [
+            462,
+            58
+          ],
+          "size": [
+            6,
+            4
+          ],
+          "visible": false,
+          "style": {
+            "bgColor": "#89b4fa",
             "borderRadius": 2
           }
         }

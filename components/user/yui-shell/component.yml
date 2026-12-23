@@ -8,7 +8,7 @@ id: yui-shell
 role: app
 version: 0.1.0
 status: experimental
-description: "YUI Shell 桌面应用：JSON 描述界面 + JavaScript（YUI JS API / mquickjs）驱动交互；包含桌面背景图、顶部菜单栏、右侧 Wi-Fi/蓝牙/音量/电池状态图标与时间、底部 Dock 应用栏及快捷设置面板。"
+description: "YUI Shell 桌面应用：JSON 描述界面 + JavaScript（YUI JS API / mquickjs）驱动交互；包含明亮壁纸、黑色毛玻璃菜单栏、状态图标、透明 Dock（含 Store）、Control Center 快捷面板；动态应用注册表（ShellAppRegistry 扫描 apps/*/app.json）与本地 App Store，内置 Files/Terminal/Editor/Browser/Music/Gallery/Settings 7 个可交互应用及 Calculator/Notes 可安装包。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c

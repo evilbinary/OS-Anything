@@ -1,0 +1,1753 @@
+{
+  "id": "files_app",
+  "type": "View",
+  "title": "Files",
+  "shellApp": {
+    "id": "files",
+    "dock": true,
+    "dockId": "dock_files",
+    "order": 10,
+    "title": "Files",
+    "subtitle": "Browse files on the EL0 filesystem",
+    "badge": "F",
+    "color": "#89b4fa"
+  },
+  "size": [
+    1200,
+    508
+  ],
+  "font": "/apps/yui-shell/assets/Roboto-Regular.ttf",
+  "fontSize": 14,
+  "style": {
+    "color": "#eef1f6",
+    "bgColor": "transparent"
+  },
+  "layout": {
+    "type": "absolute"
+  },
+  "js": [
+    "app.js"
+  ],
+  "events": {
+    "onLoad": "@filesLoad"
+  },
+  "children": [
+    {
+      "id": "files_sidebar",
+      "type": "View",
+      "position": [
+        16,
+        14
+      ],
+      "size": [
+        212,
+        480
+      ],
+      "style": {
+        "bgColor": "#FFFFFF08",
+        "borderRadius": 16,
+        "borderColor": "#FFFFFF12",
+        "borderWidth": 1
+      },
+      "layout": {
+        "type": "absolute"
+      },
+      "children": [
+        {
+          "id": "files_side_title",
+          "type": "Label",
+          "position": [
+            20,
+            18
+          ],
+          "size": [
+            160,
+            16
+          ],
+          "text": "FAVORITES",
+          "style": {
+            "color": "#7f8796",
+            "fontSize": 11,
+            "fontWeight": "bold"
+          },
+          "textAlign": "left"
+        },
+        {
+          "id": "files_nav_assets",
+          "type": "Button",
+          "position": [
+            12,
+            46
+          ],
+          "size": [
+            188,
+            36
+          ],
+          "text": "Assets",
+          "style": {
+            "bgColor": "#89B4FA33",
+            "color": "#dbe7ff",
+            "fontSize": 13,
+            "borderRadius": 10
+          },
+          "events": {
+            "onClick": "@filesNavClick"
+          }
+        },
+        {
+          "id": "files_nav_apps",
+          "type": "Button",
+          "position": [
+            12,
+            88
+          ],
+          "size": [
+            188,
+            36
+          ],
+          "text": "Applications",
+          "style": {
+            "bgColor": "#FFFFFF0A",
+            "color": "#aeb7c6",
+            "fontSize": 13,
+            "borderRadius": 10
+          },
+          "events": {
+            "onClick": "@filesNavClick"
+          }
+        },
+        {
+          "id": "files_nav_shell",
+          "type": "Button",
+          "position": [
+            12,
+            130
+          ],
+          "size": [
+            188,
+            36
+          ],
+          "text": "Shell files",
+          "style": {
+            "bgColor": "#FFFFFF0A",
+            "color": "#aeb7c6",
+            "fontSize": 13,
+            "borderRadius": 10
+          },
+          "events": {
+            "onClick": "@filesNavClick"
+          }
+        },
+        {
+          "id": "files_nav_root",
+          "type": "Button",
+          "position": [
+            12,
+            172
+          ],
+          "size": [
+            188,
+            36
+          ],
+          "text": "Root filesystem",
+          "style": {
+            "bgColor": "#FFFFFF0A",
+            "color": "#aeb7c6",
+            "fontSize": 13,
+            "borderRadius": 10
+          },
+          "events": {
+            "onClick": "@filesNavClick"
+          }
+        },
+        {
+          "id": "files_side_foot_title",
+          "type": "Label",
+          "position": [
+            20,
+            396
+          ],
+          "size": [
+            170,
+            16
+          ],
+          "text": "FILES · EL0 VFS",
+          "style": {
+            "color": "#7f8796",
+            "fontSize": 11,
+            "fontWeight": "bold"
+          },
+          "textAlign": "left"
+        },
+        {
+          "id": "files_side_foot_1",
+          "type": "Label",
+          "position": [
+            20,
+            420
+          ],
+          "size": [
+            172,
+            18
+          ],
+          "text": "Local filesystem",
+          "style": {
+            "color": "#98a2b3",
+            "fontSize": 12
+          },
+          "textAlign": "left"
+        },
+        {
+          "id": "files_side_foot_2",
+          "type": "Label",
+          "position": [
+            20,
+            442
+          ],
+          "size": [
+            172,
+            18
+          ],
+          "text": "mquickjs JS app",
+          "style": {
+            "color": "#6f7888",
+            "fontSize": 11
+          },
+          "textAlign": "left"
+        }
+      ]
+    },
+    {
+      "id": "files_path_title",
+      "type": "Label",
+      "position": [
+        252,
+        22
+      ],
+      "size": [
+        540,
+        28
+      ],
+      "text": "/apps/yui-shell/assets",
+      "style": {
+        "color": "#f5f7fb",
+        "fontSize": 19,
+        "fontWeight": "bold"
+      },
+      "textAlign": "left"
+    },
+    {
+      "id": "files_count_label",
+      "type": "Label",
+      "position": [
+        252,
+        52
+      ],
+      "size": [
+        400,
+        18
+      ],
+      "text": "0 items",
+      "style": {
+        "color": "#8f98aa",
+        "fontSize": 12
+      },
+      "textAlign": "left"
+    },
+    {
+      "id": "files_up_btn",
+      "type": "Button",
+      "position": [
+        1036,
+        22
+      ],
+      "size": [
+        64,
+        32
+      ],
+      "text": "Up",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#dce2ee",
+        "fontSize": 13,
+        "borderRadius": 10
+      },
+      "events": {
+        "onClick": "@filesUpClick"
+      }
+    },
+    {
+      "id": "files_refresh_btn",
+      "type": "Button",
+      "position": [
+        1108,
+        22
+      ],
+      "size": [
+        76,
+        32
+      ],
+      "text": "Refresh",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#dce2ee",
+        "fontSize": 13,
+        "borderRadius": 10
+      },
+      "events": {
+        "onClick": "@filesRefreshClick"
+      }
+    },
+    {
+      "id": "files_list_panel",
+      "type": "View",
+      "position": [
+        252,
+        82
+      ],
+      "size": [
+        644,
+        412
+      ],
+      "style": {
+        "bgColor": "#FFFFFF08",
+        "borderRadius": 16,
+        "borderColor": "#FFFFFF12",
+        "borderWidth": 1
+      },
+      "layout": {
+        "type": "absolute"
+      },
+      "children": [
+        {
+          "id": "files_row_0",
+          "type": "View",
+          "position": [
+            12,
+            12
+          ],
+          "size": [
+            620,
+            40
+          ],
+          "visible": false,
+          "style": {
+            "bgColor": "#FFFFFF0A",
+            "borderRadius": 10
+          },
+          "layout": {
+            "type": "absolute"
+          },
+          "children": [
+            {
+              "id": "files_row_0_tile",
+              "type": "View",
+              "position": [
+                8,
+                6
+              ],
+              "size": [
+                28,
+                28
+              ],
+              "style": {
+                "bgColor": "#89b4fa",
+                "borderRadius": 8
+              },
+              "layout": {
+                "type": "absolute"
+              },
+              "children": [
+                {
+                  "id": "files_row_0_icon",
+                  "type": "Label",
+                  "position": [
+                    0,
+                    0
+                  ],
+                  "size": [
+                    28,
+                    28
+                  ],
+                  "text": "F",
+                  "style": {
+                    "color": "#0b0c13",
+                    "fontSize": 12,
+                    "fontWeight": "bold"
+                  },
+                  "textAlign": "center",
+                  "events": {
+                    "onClick": "@filesRowClick"
+                  }
+                }
+              ],
+              "events": {
+                "onClick": "@filesRowClick"
+              }
+            },
+            {
+              "id": "files_row_0_name",
+              "type": "Label",
+              "position": [
+                48,
+                0
+              ],
+              "size": [
+                414,
+                40
+              ],
+              "text": "",
+              "style": {
+                "color": "#eef1f6",
+                "fontSize": 14
+              },
+              "textAlign": "left",
+              "events": {
+                "onClick": "@filesRowClick"
+              }
+            },
+            {
+              "id": "files_row_0_type",
+              "type": "Label",
+              "position": [
+                470,
+                0
+              ],
+              "size": [
+                90,
+                40
+              ],
+              "text": "",
+              "style": {
+                "color": "#98a2b3",
+                "fontSize": 12
+              },
+              "textAlign": "right",
+              "events": {
+                "onClick": "@filesRowClick"
+              }
+            },
+            {
+              "id": "files_row_0_arrow",
+              "type": "Label",
+              "position": [
+                560,
+                0
+              ],
+              "size": [
+                48,
+                40
+              ],
+              "text": ">",
+              "style": {
+                "color": "#6f7888",
+                "fontSize": 14
+              },
+              "textAlign": "center",
+              "events": {
+                "onClick": "@filesRowClick"
+              }
+            }
+          ],
+          "events": {
+            "onClick": "@filesRowClick"
+          }
+        },
+        {
+          "id": "files_row_1",
+          "type": "View",
+          "position": [
+            12,
+            56
+          ],
+          "size": [
+            620,
+            40
+          ],
+          "visible": false,
+          "style": {
+            "bgColor": "#FFFFFF0A",
+            "borderRadius": 10
+          },
+          "layout": {
+            "type": "absolute"
+          },
+          "children": [
+            {
+              "id": "files_row_1_tile",
+              "type": "View",
+              "position": [
+                8,
+                6
+              ],
+              "size": [
+                28,
+                28
+              ],
+              "style": {
+                "bgColor": "#89b4fa",
+                "borderRadius": 8
+              },
+              "layout": {
+                "type": "absolute"
+              },
+              "children": [
+                {
+                  "id": "files_row_1_icon",
+                  "type": "Label",
+                  "position": [
+                    0,
+                    0
+                  ],
+                  "size": [
+                    28,
+                    28
+                  ],
+                  "text": "F",
+                  "style": {
+                    "color": "#0b0c13",
+                    "fontSize": 12,
+                    "fontWeight": "bold"
+                  },
+                  "textAlign": "center",
+                  "events": {
+                    "onClick": "@filesRowClick"
+                  }
+                }
+              ],
+              "events": {
+                "onClick": "@filesRowClick"
+              }
+            },
+            {
+              "id": "files_row_1_name",
+              "type": "Label",
+              "position": [
+                48,
+                0
+              ],
+              "size": [
+                414,
+                40
+              ],
+              "text": "",
+              "style": {
+                "color": "#eef1f6",
+                "fontSize": 14
+              },
+              "textAlign": "left",
+              "events": {
+                "onClick": "@filesRowClick"
+              }
+            },
+            {
+              "id": "files_row_1_type",
+              "type": "Label",
+              "position": [
+                470,
+                0
+              ],
+              "size": [
+                90,
+                40
+              ],
+              "text": "",
+              "style": {
+                "color": "#98a2b3",
+                "fontSize": 12
+              },
+              "textAlign": "right",
+              "events": {
+                "onClick": "@filesRowClick"
+              }
+            },
+            {
+              "id": "files_row_1_arrow",
+              "type": "Label",
+              "position": [
+                560,
+                0
+              ],
+              "size": [
+                48,
+                40
+              ],
+              "text": ">",
+              "style": {
+                "color": "#6f7888",
+                "fontSize": 14
+              },
+              "textAlign": "center",
+              "events": {
+                "onClick": "@filesRowClick"
+              }
+            }
+          ],
+          "events": {
+            "onClick": "@filesRowClick"
+          }
+        },
+        {
+          "id": "files_row_2",
+          "type": "View",
+          "position": [
+            12,
+            100
+          ],
+          "size": [
+            620,
+            40
+          ],
+          "visible": false,
+          "style": {
+            "bgColor": "#FFFFFF0A",
+            "borderRadius": 10
+          },
+          "layout": {
+            "type": "absolute"
+          },
+          "children": [
+            {
+              "id": "files_row_2_tile",
+              "type": "View",
+              "position": [
+                8,
+                6
+              ],
+              "size": [
+                28,
+                28
+              ],
+              "style": {
+                "bgColor": "#89b4fa",
+                "borderRadius": 8
+              },
+              "layout": {
+                "type": "absolute"
+              },
+              "children": [
+                {
+                  "id": "files_row_2_icon",
+                  "type": "Label",
+                  "position": [
+                    0,
+                    0
+                  ],
+                  "size": [
+                    28,
+                    28
+                  ],
+                  "text": "F",
+                  "style": {
+                    "color": "#0b0c13",
+                    "fontSize": 12,
+                    "fontWeight": "bold"
+                  },
+                  "textAlign": "center",
+                  "events": {
+                    "onClick": "@filesRowClick"
+                  }
+                }
+              ],
+              "events": {
+                "onClick": "@filesRowClick"
+              }
+            },
+            {
+              "id": "files_row_2_name",
+              "type": "Label",
+              "position": [
+                48,
+                0
+              ],
+              "size": [
+                414,
+                40
+              ],
+              "text": "",
+              "style": {
+                "color": "#eef1f6",
+                "fontSize": 14
+              },
+              "textAlign": "left",
+              "events": {
+                "onClick": "@filesRowClick"
+              }
+            },
+            {
+              "id": "files_row_2_type",
+              "type": "Label",
+              "position": [
+                470,
+                0
+              ],
+              "size": [
+                90,
+                40
+              ],
+              "text": "",
+              "style": {
+                "color": "#98a2b3",
+                "fontSize": 12
+              },
+              "textAlign": "right",
+              "events": {
+                "onClick": "@filesRowClick"
+              }
+            },
+            {
+              "id": "files_row_2_arrow",
+              "type": "Label",
+              "position": [
+                560,
+                0
+              ],
+              "size": [
+                48,
+                40
+              ],
+              "text": ">",
+              "style": {
+                "color": "#6f7888",
+                "fontSize": 14
+              },
+              "textAlign": "center",
+              "events": {
+                "onClick": "@filesRowClick"
+              }
+            }
+          ],
+          "events": {
+            "onClick": "@filesRowClick"
+          }
+        },
+        {
+          "id": "files_row_3",
+          "type": "View",
+          "position": [
+            12,
+            144
+          ],
+          "size": [
+            620,
+            40
+          ],
+          "visible": false,
+          "style": {
+            "bgColor": "#FFFFFF0A",
+            "borderRadius": 10
+          },
+          "layout": {
+            "type": "absolute"
+          },
+          "children": [
+            {
+              "id": "files_row_3_tile",
+              "type": "View",
+              "position": [
+                8,
+                6
+              ],
+              "size": [
+                28,
+                28
+              ],
+              "style": {
+                "bgColor": "#89b4fa",
+                "borderRadius": 8
+              },
+              "layout": {
+                "type": "absolute"
+              },
+              "children": [
+                {
+                  "id": "files_row_3_icon",
+                  "type": "Label",
+                  "position": [
+                    0,
+                    0
+                  ],
+                  "size": [
+                    28,
+                    28
+                  ],
+                  "text": "F",
+                  "style": {
+                    "color": "#0b0c13",
+                    "fontSize": 12,
+                    "fontWeight": "bold"
+                  },
+                  "textAlign": "center",
+                  "events": {
+                    "onClick": "@filesRowClick"
+                  }
+                }
+              ],
+              "events": {
+                "onClick": "@filesRowClick"
+              }
+            },
+            {
+              "id": "files_row_3_name",
+              "type": "Label",
+              "position": [
+                48,
+                0
+              ],
+              "size": [
+                414,
+                40
+              ],
+              "text": "",
+              "style": {
+                "color": "#eef1f6",
+                "fontSize": 14
+              },
+              "textAlign": "left",
+              "events": {
+                "onClick": "@filesRowClick"
+              }
+            },
+            {
+              "id": "files_row_3_type",
+              "type": "Label",
+              "position": [
+                470,
+                0
+              ],
+              "size": [
+                90,
+                40
+              ],
+              "text": "",
+              "style": {
+                "color": "#98a2b3",
+                "fontSize": 12
+              },
+              "textAlign": "right",
+              "events": {
+                "onClick": "@filesRowClick"
+              }
+            },
+            {
+              "id": "files_row_3_arrow",
+              "type": "Label",
+              "position": [
+                560,
+                0
+              ],
+              "size": [
+                48,
+                40
+              ],
+              "text": ">",
+              "style": {
+                "color": "#6f7888",
+                "fontSize": 14
+              },
+              "textAlign": "center",
+              "events": {
+                "onClick": "@filesRowClick"
+              }
+            }
+          ],
+          "events": {
+            "onClick": "@filesRowClick"
+          }
+        },
+        {
+          "id": "files_row_4",
+          "type": "View",
+          "position": [
+            12,
+            188
+          ],
+          "size": [
+            620,
+            40
+          ],
+          "visible": false,
+          "style": {
+            "bgColor": "#FFFFFF0A",
+            "borderRadius": 10
+          },
+          "layout": {
+            "type": "absolute"
+          },
+          "children": [
+            {
+              "id": "files_row_4_tile",
+              "type": "View",
+              "position": [
+                8,
+                6
+              ],
+              "size": [
+                28,
+                28
+              ],
+              "style": {
+                "bgColor": "#89b4fa",
+                "borderRadius": 8
+              },
+              "layout": {
+                "type": "absolute"
+              },
+              "children": [
+                {
+                  "id": "files_row_4_icon",
+                  "type": "Label",
+                  "position": [
+                    0,
+                    0
+                  ],
+                  "size": [
+                    28,
+                    28
+                  ],
+                  "text": "F",
+                  "style": {
+                    "color": "#0b0c13",
+                    "fontSize": 12,
+                    "fontWeight": "bold"
+                  },
+                  "textAlign": "center",
+                  "events": {
+                    "onClick": "@filesRowClick"
+                  }
+                }
+              ],
+              "events": {
+                "onClick": "@filesRowClick"
+              }
+            },
+            {
+              "id": "files_row_4_name",
+              "type": "Label",
+              "position": [
+                48,
+                0
+              ],
+              "size": [
+                414,
+                40
+              ],
+              "text": "",
+              "style": {
+                "color": "#eef1f6",
+                "fontSize": 14
+              },
+              "textAlign": "left",
+              "events": {
+                "onClick": "@filesRowClick"
+              }
+            },
+            {
+              "id": "files_row_4_type",
+              "type": "Label",
+              "position": [
+                470,
+                0
+              ],
+              "size": [
+                90,
+                40
+              ],
+              "text": "",
+              "style": {
+                "color": "#98a2b3",
+                "fontSize": 12
+              },
+              "textAlign": "right",
+              "events": {
+                "onClick": "@filesRowClick"
+              }
+            },
+            {
+              "id": "files_row_4_arrow",
+              "type": "Label",
+              "position": [
+                560,
+                0
+              ],
+              "size": [
+                48,
+                40
+              ],
+              "text": ">",
+              "style": {
+                "color": "#6f7888",
+                "fontSize": 14
+              },
+              "textAlign": "center",
+              "events": {
+                "onClick": "@filesRowClick"
+              }
+            }
+          ],
+          "events": {
+            "onClick": "@filesRowClick"
+          }
+        },
+        {
+          "id": "files_row_5",
+          "type": "View",
+          "position": [
+            12,
+            232
+          ],
+          "size": [
+            620,
+            40
+          ],
+          "visible": false,
+          "style": {
+            "bgColor": "#FFFFFF0A",
+            "borderRadius": 10
+          },
+          "layout": {
+            "type": "absolute"
+          },
+          "children": [
+            {
+              "id": "files_row_5_tile",
+              "type": "View",
+              "position": [
+                8,
+                6
+              ],
+              "size": [
+                28,
+                28
+              ],
+              "style": {
+                "bgColor": "#89b4fa",
+                "borderRadius": 8
+              },
+              "layout": {
+                "type": "absolute"
+              },
+              "children": [
+                {
+                  "id": "files_row_5_icon",
+                  "type": "Label",
+                  "position": [
+                    0,
+                    0
+                  ],
+                  "size": [
+                    28,
+                    28
+                  ],
+                  "text": "F",
+                  "style": {
+                    "color": "#0b0c13",
+                    "fontSize": 12,
+                    "fontWeight": "bold"
+                  },
+                  "textAlign": "center",
+                  "events": {
+                    "onClick": "@filesRowClick"
+                  }
+                }
+              ],
+              "events": {
+                "onClick": "@filesRowClick"
+              }
+            },
+            {
+              "id": "files_row_5_name",
+              "type": "Label",
+              "position": [
+                48,
+                0
+              ],
+              "size": [
+                414,
+                40
+              ],
+              "text": "",
+              "style": {
+                "color": "#eef1f6",
+                "fontSize": 14
+              },
+              "textAlign": "left",
+              "events": {
+                "onClick": "@filesRowClick"
+              }
+            },
+            {
+              "id": "files_row_5_type",
+              "type": "Label",
+              "position": [
+                470,
+                0
+              ],
+              "size": [
+                90,
+                40
+              ],
+              "text": "",
+              "style": {
+                "color": "#98a2b3",
+                "fontSize": 12
+              },
+              "textAlign": "right",
+              "events": {
+                "onClick": "@filesRowClick"
+              }
+            },
+            {
+              "id": "files_row_5_arrow",
+              "type": "Label",
+              "position": [
+                560,
+                0
+              ],
+              "size": [
+                48,
+                40
+              ],
+              "text": ">",
+              "style": {
+                "color": "#6f7888",
+                "fontSize": 14
+              },
+              "textAlign": "center",
+              "events": {
+                "onClick": "@filesRowClick"
+              }
+            }
+          ],
+          "events": {
+            "onClick": "@filesRowClick"
+          }
+        },
+        {
+          "id": "files_row_6",
+          "type": "View",
+          "position": [
+            12,
+            276
+          ],
+          "size": [
+            620,
+            40
+          ],
+          "visible": false,
+          "style": {
+            "bgColor": "#FFFFFF0A",
+            "borderRadius": 10
+          },
+          "layout": {
+            "type": "absolute"
+          },
+          "children": [
+            {
+              "id": "files_row_6_tile",
+              "type": "View",
+              "position": [
+                8,
+                6
+              ],
+              "size": [
+                28,
+                28
+              ],
+              "style": {
+                "bgColor": "#89b4fa",
+                "borderRadius": 8
+              },
+              "layout": {
+                "type": "absolute"
+              },
+              "children": [
+                {
+                  "id": "files_row_6_icon",
+                  "type": "Label",
+                  "position": [
+                    0,
+                    0
+                  ],
+                  "size": [
+                    28,
+                    28
+                  ],
+                  "text": "F",
+                  "style": {
+                    "color": "#0b0c13",
+                    "fontSize": 12,
+                    "fontWeight": "bold"
+                  },
+                  "textAlign": "center",
+                  "events": {
+                    "onClick": "@filesRowClick"
+                  }
+                }
+              ],
+              "events": {
+                "onClick": "@filesRowClick"
+              }
+            },
+            {
+              "id": "files_row_6_name",
+              "type": "Label",
+              "position": [
+                48,
+                0
+              ],
+              "size": [
+                414,
+                40
+              ],
+              "text": "",
+              "style": {
+                "color": "#eef1f6",
+                "fontSize": 14
+              },
+              "textAlign": "left",
+              "events": {
+                "onClick": "@filesRowClick"
+              }
+            },
+            {
+              "id": "files_row_6_type",
+              "type": "Label",
+              "position": [
+                470,
+                0
+              ],
+              "size": [
+                90,
+                40
+              ],
+              "text": "",
+              "style": {
+                "color": "#98a2b3",
+                "fontSize": 12
+              },
+              "textAlign": "right",
+              "events": {
+                "onClick": "@filesRowClick"
+              }
+            },
+            {
+              "id": "files_row_6_arrow",
+              "type": "Label",
+              "position": [
+                560,
+                0
+              ],
+              "size": [
+                48,
+                40
+              ],
+              "text": ">",
+              "style": {
+                "color": "#6f7888",
+                "fontSize": 14
+              },
+              "textAlign": "center",
+              "events": {
+                "onClick": "@filesRowClick"
+              }
+            }
+          ],
+          "events": {
+            "onClick": "@filesRowClick"
+          }
+        },
+        {
+          "id": "files_row_7",
+          "type": "View",
+          "position": [
+            12,
+            320
+          ],
+          "size": [
+            620,
+            40
+          ],
+          "visible": false,
+          "style": {
+            "bgColor": "#FFFFFF0A",
+            "borderRadius": 10
+          },
+          "layout": {
+            "type": "absolute"
+          },
+          "children": [
+            {
+              "id": "files_row_7_tile",
+              "type": "View",
+              "position": [
+                8,
+                6
+              ],
+              "size": [
+                28,
+                28
+              ],
+              "style": {
+                "bgColor": "#89b4fa",
+                "borderRadius": 8
+              },
+              "layout": {
+                "type": "absolute"
+              },
+              "children": [
+                {
+                  "id": "files_row_7_icon",
+                  "type": "Label",
+                  "position": [
+                    0,
+                    0
+                  ],
+                  "size": [
+                    28,
+                    28
+                  ],
+                  "text": "F",
+                  "style": {
+                    "color": "#0b0c13",
+                    "fontSize": 12,
+                    "fontWeight": "bold"
+                  },
+                  "textAlign": "center",
+                  "events": {
+                    "onClick": "@filesRowClick"
+                  }
+                }
+              ],
+              "events": {
+                "onClick": "@filesRowClick"
+              }
+            },
+            {
+              "id": "files_row_7_name",
+              "type": "Label",
+              "position": [
+                48,
+                0
+              ],
+              "size": [
+                414,
+                40
+              ],
+              "text": "",
+              "style": {
+                "color": "#eef1f6",
+                "fontSize": 14
+              },
+              "textAlign": "left",
+              "events": {
+                "onClick": "@filesRowClick"
+              }
+            },
+            {
+              "id": "files_row_7_type",
+              "type": "Label",
+              "position": [
+                470,
+                0
+              ],
+              "size": [
+                90,
+                40
+              ],
+              "text": "",
+              "style": {
+                "color": "#98a2b3",
+                "fontSize": 12
+              },
+              "textAlign": "right",
+              "events": {
+                "onClick": "@filesRowClick"
+              }
+            },
+            {
+              "id": "files_row_7_arrow",
+              "type": "Label",
+              "position": [
+                560,
+                0
+              ],
+              "size": [
+                48,
+                40
+              ],
+              "text": ">",
+              "style": {
+                "color": "#6f7888",
+                "fontSize": 14
+              },
+              "textAlign": "center",
+              "events": {
+                "onClick": "@filesRowClick"
+              }
+            }
+          ],
+          "events": {
+            "onClick": "@filesRowClick"
+          }
+        },
+        {
+          "id": "files_row_8",
+          "type": "View",
+          "position": [
+            12,
+            364
+          ],
+          "size": [
+            620,
+            40
+          ],
+          "visible": false,
+          "style": {
+            "bgColor": "#FFFFFF0A",
+            "borderRadius": 10
+          },
+          "layout": {
+            "type": "absolute"
+          },
+          "children": [
+            {
+              "id": "files_row_8_tile",
+              "type": "View",
+              "position": [
+                8,
+                6
+              ],
+              "size": [
+                28,
+                28
+              ],
+              "style": {
+                "bgColor": "#89b4fa",
+                "borderRadius": 8
+              },
+              "layout": {
+                "type": "absolute"
+              },
+              "children": [
+                {
+                  "id": "files_row_8_icon",
+                  "type": "Label",
+                  "position": [
+                    0,
+                    0
+                  ],
+                  "size": [
+                    28,
+                    28
+                  ],
+                  "text": "F",
+                  "style": {
+                    "color": "#0b0c13",
+                    "fontSize": 12,
+                    "fontWeight": "bold"
+                  },
+                  "textAlign": "center",
+                  "events": {
+                    "onClick": "@filesRowClick"
+                  }
+                }
+              ],
+              "events": {
+                "onClick": "@filesRowClick"
+              }
+            },
+            {
+              "id": "files_row_8_name",
+              "type": "Label",
+              "position": [
+                48,
+                0
+              ],
+              "size": [
+                414,
+                40
+              ],
+              "text": "",
+              "style": {
+                "color": "#eef1f6",
+                "fontSize": 14
+              },
+              "textAlign": "left",
+              "events": {
+                "onClick": "@filesRowClick"
+              }
+            },
+            {
+              "id": "files_row_8_type",
+              "type": "Label",
+              "position": [
+                470,
+                0
+              ],
+              "size": [
+                90,
+                40
+              ],
+              "text": "",
+              "style": {
+                "color": "#98a2b3",
+                "fontSize": 12
+              },
+              "textAlign": "right",
+              "events": {
+                "onClick": "@filesRowClick"
+              }
+            },
+            {
+              "id": "files_row_8_arrow",
+              "type": "Label",
+              "position": [
+                560,
+                0
+              ],
+              "size": [
+                48,
+                40
+              ],
+              "text": ">",
+              "style": {
+                "color": "#6f7888",
+                "fontSize": 14
+              },
+              "textAlign": "center",
+              "events": {
+                "onClick": "@filesRowClick"
+              }
+            }
+          ],
+          "events": {
+            "onClick": "@filesRowClick"
+          }
+        }
+      ]
+    },
+    {
+      "id": "files_preview_panel",
+      "type": "View",
+      "position": [
+        912,
+        82
+      ],
+      "size": [
+        272,
+        412
+      ],
+      "style": {
+        "bgColor": "#FFFFFF08",
+        "borderRadius": 16,
+        "borderColor": "#FFFFFF12",
+        "borderWidth": 1
+      },
+      "layout": {
+        "type": "absolute"
+      },
+      "children": [
+        {
+          "id": "files_preview_heading",
+          "type": "Label",
+          "position": [
+            20,
+            18
+          ],
+          "size": [
+            232,
+            16
+          ],
+          "text": "PREVIEW",
+          "style": {
+            "color": "#7f8796",
+            "fontSize": 11,
+            "fontWeight": "bold"
+          },
+          "textAlign": "left"
+        },
+        {
+          "id": "files_preview_name",
+          "type": "Label",
+          "position": [
+            20,
+            44
+          ],
+          "size": [
+            232,
+            24
+          ],
+          "text": "Select a file",
+          "style": {
+            "color": "#f5f7fb",
+            "fontSize": 16,
+            "fontWeight": "bold"
+          },
+          "textAlign": "left"
+        },
+        {
+          "id": "files_preview_kind",
+          "type": "Label",
+          "position": [
+            20,
+            72
+          ],
+          "size": [
+            232,
+            18
+          ],
+          "text": "—",
+          "style": {
+            "color": "#89b4fa",
+            "fontSize": 12,
+            "fontWeight": "bold"
+          },
+          "textAlign": "left"
+        },
+        {
+          "id": "files_preview_divider",
+          "type": "View",
+          "position": [
+            20,
+            102
+          ],
+          "size": [
+            232,
+            1
+          ],
+          "style": {
+            "bgColor": "#FFFFFF12"
+          }
+        },
+        {
+          "id": "files_preview_size",
+          "type": "Label",
+          "position": [
+            20,
+            116
+          ],
+          "size": [
+            232,
+            18
+          ],
+          "text": "Size: —",
+          "style": {
+            "color": "#b8c0cf",
+            "fontSize": 12
+          },
+          "textAlign": "left"
+        },
+        {
+          "id": "files_preview_path",
+          "type": "Label",
+          "position": [
+            20,
+            140
+          ],
+          "size": [
+            232,
+            18
+          ],
+          "text": "Path: —",
+          "style": {
+            "color": "#8f98aa",
+            "fontSize": 11
+          },
+          "textAlign": "left"
+        },
+        {
+          "id": "files_preview_excerpt_title",
+          "type": "Label",
+          "position": [
+            20,
+            180
+          ],
+          "size": [
+            232,
+            16
+          ],
+          "text": "EXCERPT",
+          "style": {
+            "color": "#7f8796",
+            "fontSize": 11,
+            "fontWeight": "bold"
+          },
+          "textAlign": "left"
+        },
+        {
+          "id": "files_preview_excerpt",
+          "type": "Text",
+          "position": [
+            16,
+            204
+          ],
+          "size": [
+            240,
+            120
+          ],
+          "text": "Choose a file from the list to inspect its content.",
+          "multiline": true,
+          "editable": false,
+          "scrollable": 1,
+          "style": {
+            "bgColor": "#0A0C13",
+            "color": "#c7d0de",
+            "fontSize": 11,
+            "borderRadius": 10,
+            "padding": [
+              10,
+              10,
+              10,
+              10
+            ]
+          }
+        },
+        {
+          "id": "files_read_btn",
+          "type": "Button",
+          "position": [
+            20,
+            344
+          ],
+          "size": [
+            112,
+            38
+          ],
+          "text": "Read",
+          "style": {
+            "bgColor": "#FFFFFF12",
+            "color": "#dfe5f0",
+            "fontSize": 13,
+            "borderRadius": 11
+          },
+          "events": {
+            "onClick": "@filesReadClick"
+          }
+        },
+        {
+          "id": "files_clear_btn",
+          "type": "Button",
+          "position": [
+            142,
+            344
+          ],
+          "size": [
+            110,
+            38
+          ],
+          "text": "Clear",
+          "style": {
+            "bgColor": "#FFFFFF12",
+            "color": "#dfe5f0",
+            "fontSize": 13,
+            "borderRadius": 11
+          },
+          "events": {
+            "onClick": "@filesClearClick"
+          }
+        }
+      ]
+    }
+  ]
+}

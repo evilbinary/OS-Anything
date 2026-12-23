@@ -1,0 +1,232 @@
+{
+  "id": "notes_app",
+  "type": "View",
+  "title": "Notes",
+  "shellApp": {
+    "id": "notes",
+    "dock": false,
+    "dockId": "",
+    "order": 210,
+    "title": "Notes",
+    "subtitle": "Quick notes package",
+    "badge": "N",
+    "color": "#a6e3a1"
+  },
+  "size": [
+    1200,
+    508
+  ],
+  "font": "/apps/yui-shell/assets/Roboto-Regular.ttf",
+  "fontSize": 14,
+  "style": {
+    "color": "#eef1f6",
+    "bgColor": "transparent"
+  },
+  "layout": {
+    "type": "absolute"
+  },
+  "js": [
+    "app.js"
+  ],
+  "events": {
+    "onLoad": "@notesLoad"
+  },
+  "children": [
+    {
+      "id": "notes_sidebar",
+      "type": "View",
+      "position": [
+        20,
+        18
+      ],
+      "size": [
+        300,
+        472
+      ],
+      "style": {
+        "bgColor": "#FFFFFF08",
+        "borderRadius": 18,
+        "borderColor": "#FFFFFF12",
+        "borderWidth": 1
+      },
+      "layout": {
+        "type": "absolute"
+      },
+      "children": [
+        {
+          "id": "notes_side_title",
+          "type": "Label",
+          "position": [
+            20,
+            18
+          ],
+          "size": [
+            240,
+            18
+          ],
+          "text": "NOTES",
+          "style": {
+            "color": "#7f8796",
+            "fontSize": 11,
+            "fontWeight": "bold"
+          },
+          "textAlign": "left"
+        },
+        {
+          "id": "notes_item_0",
+          "type": "Button",
+          "position": [
+            14,
+            48
+          ],
+          "size": [
+            272,
+            62
+          ],
+          "text": "Welcome to YUI",
+          "style": {
+            "bgColor": "#89B4FA33",
+            "color": "#eef1f6",
+            "fontSize": 14,
+            "borderRadius": 12
+          },
+          "events": {
+            "onClick": "@notesClick"
+          }
+        },
+        {
+          "id": "notes_item_1",
+          "type": "Button",
+          "position": [
+            14,
+            120
+          ],
+          "size": [
+            272,
+            62
+          ],
+          "text": "Shell checklist",
+          "style": {
+            "bgColor": "#FFFFFF0A",
+            "color": "#eef1f6",
+            "fontSize": 14,
+            "borderRadius": 12
+          },
+          "events": {
+            "onClick": "@notesClick"
+          }
+        },
+        {
+          "id": "notes_item_2",
+          "type": "Button",
+          "position": [
+            14,
+            192
+          ],
+          "size": [
+            272,
+            62
+          ],
+          "text": "Package metadata",
+          "style": {
+            "bgColor": "#FFFFFF0A",
+            "color": "#eef1f6",
+            "fontSize": 14,
+            "borderRadius": 12
+          },
+          "events": {
+            "onClick": "@notesClick"
+          }
+        },
+        {
+          "id": "notes_side_hint",
+          "type": "Label",
+          "position": [
+            20,
+            400
+          ],
+          "size": [
+            260,
+            46
+          ],
+          "text": "Notes is an installable App Store package rendered in the same window.",
+          "style": {
+            "color": "#6f7888",
+            "fontSize": 11
+          },
+          "textAlign": "left"
+        }
+      ]
+    },
+    {
+      "id": "notes_doc_title",
+      "type": "Label",
+      "position": [
+        344,
+        24
+      ],
+      "size": [
+        700,
+        26
+      ],
+      "text": "Welcome to YUI",
+      "style": {
+        "color": "#f8fafc",
+        "fontSize": 18,
+        "fontWeight": "bold"
+      },
+      "textAlign": "left"
+    },
+    {
+      "id": "notes_status",
+      "type": "Label",
+      "position": [
+        900,
+        24
+      ],
+      "size": [
+        276,
+        26
+      ],
+      "text": "0 chars",
+      "style": {
+        "color": "#8f98aa",
+        "fontSize": 12
+      },
+      "textAlign": "right"
+    },
+    {
+      "id": "notes_text",
+      "type": "Text",
+      "position": [
+        340,
+        64
+      ],
+      "size": [
+        836,
+        400
+      ],
+      "text": "",
+      "multiline": true,
+      "editable": true,
+      "scrollable": 1,
+      "events": {
+        "onChange": "@notesChange"
+      },
+      "style": {
+        "bgColor": "#07080D",
+        "color": "#d7e0ee",
+        "fontSize": 14,
+        "cursorColor": "#89b4fa",
+        "selectionColor": "#89B4FA59",
+        "borderRadius": 14,
+        "padding": [
+          16,
+          18,
+          16,
+          18
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,673 @@
+{
+  "id": "calc_app",
+  "type": "View",
+  "title": "Calculator",
+  "shellApp": {
+    "id": "calculator",
+    "dock": false,
+    "dockId": "",
+    "order": 200,
+    "title": "Calculator",
+    "subtitle": "Basic arithmetic calculator",
+    "badge": "C",
+    "color": "#89b4fa"
+  },
+  "size": [
+    1200,
+    508
+  ],
+  "font": "/apps/yui-shell/assets/Roboto-Regular.ttf",
+  "fontSize": 14,
+  "style": {
+    "color": "#eef1f6",
+    "bgColor": "transparent"
+  },
+  "layout": {
+    "type": "absolute"
+  },
+  "js": [
+    "app.js"
+  ],
+  "events": {
+    "onLoad": "@calcLoad"
+  },
+  "children": [
+    {
+      "id": "calc_panel",
+      "type": "View",
+      "position": [
+        24,
+        18
+      ],
+      "size": [
+        420,
+        472
+      ],
+      "style": {
+        "bgColor": "#FFFFFF08",
+        "borderRadius": 18,
+        "borderColor": "#FFFFFF12",
+        "borderWidth": 1
+      },
+      "layout": {
+        "type": "absolute"
+      },
+      "children": [
+        {
+          "id": "calc_expr",
+          "type": "Label",
+          "position": [
+            28,
+            22
+          ],
+          "size": [
+            364,
+            24
+          ],
+          "text": "",
+          "style": {
+            "color": "#8f98aa",
+            "fontSize": 15
+          },
+          "textAlign": "right"
+        },
+        {
+          "id": "calc_display",
+          "type": "Label",
+          "position": [
+            28,
+            52
+          ],
+          "size": [
+            364,
+            68
+          ],
+          "text": "0",
+          "style": {
+            "color": "#f8fafc",
+            "fontSize": 46,
+            "fontWeight": "bold"
+          },
+          "textAlign": "right"
+        },
+        {
+          "id": "calc_key_0",
+          "type": "Button",
+          "position": [
+            63,
+            126
+          ],
+          "size": [
+            56,
+            56
+          ],
+          "text": "C",
+          "style": {
+            "bgColor": "#FFFFFF1F",
+            "color": "#eef1f6",
+            "fontSize": 20,
+            "fontWeight": "bold",
+            "borderRadius": 14
+          },
+          "events": {
+            "onClick": "@calcClick"
+          }
+        },
+        {
+          "id": "calc_key_1",
+          "type": "Button",
+          "position": [
+            129,
+            126
+          ],
+          "size": [
+            56,
+            56
+          ],
+          "text": "±",
+          "style": {
+            "bgColor": "#FFFFFF1F",
+            "color": "#eef1f6",
+            "fontSize": 20,
+            "fontWeight": "bold",
+            "borderRadius": 14
+          },
+          "events": {
+            "onClick": "@calcClick"
+          }
+        },
+        {
+          "id": "calc_key_2",
+          "type": "Button",
+          "position": [
+            195,
+            126
+          ],
+          "size": [
+            56,
+            56
+          ],
+          "text": "%",
+          "style": {
+            "bgColor": "#FFFFFF1F",
+            "color": "#eef1f6",
+            "fontSize": 20,
+            "fontWeight": "bold",
+            "borderRadius": 14
+          },
+          "events": {
+            "onClick": "@calcClick"
+          }
+        },
+        {
+          "id": "calc_key_3",
+          "type": "Button",
+          "position": [
+            261,
+            126
+          ],
+          "size": [
+            56,
+            56
+          ],
+          "text": "÷",
+          "style": {
+            "bgColor": "#FFFFFF1F",
+            "color": "#eef1f6",
+            "fontSize": 20,
+            "fontWeight": "bold",
+            "borderRadius": 14
+          },
+          "events": {
+            "onClick": "@calcClick"
+          }
+        },
+        {
+          "id": "calc_key_4",
+          "type": "Button",
+          "position": [
+            63,
+            192
+          ],
+          "size": [
+            56,
+            56
+          ],
+          "text": "7",
+          "style": {
+            "bgColor": "#FFFFFF12",
+            "color": "#eef1f6",
+            "fontSize": 20,
+            "fontWeight": "bold",
+            "borderRadius": 14
+          },
+          "events": {
+            "onClick": "@calcClick"
+          }
+        },
+        {
+          "id": "calc_key_5",
+          "type": "Button",
+          "position": [
+            129,
+            192
+          ],
+          "size": [
+            56,
+            56
+          ],
+          "text": "8",
+          "style": {
+            "bgColor": "#FFFFFF12",
+            "color": "#eef1f6",
+            "fontSize": 20,
+            "fontWeight": "bold",
+            "borderRadius": 14
+          },
+          "events": {
+            "onClick": "@calcClick"
+          }
+        },
+        {
+          "id": "calc_key_6",
+          "type": "Button",
+          "position": [
+            195,
+            192
+          ],
+          "size": [
+            56,
+            56
+          ],
+          "text": "9",
+          "style": {
+            "bgColor": "#FFFFFF12",
+            "color": "#eef1f6",
+            "fontSize": 20,
+            "fontWeight": "bold",
+            "borderRadius": 14
+          },
+          "events": {
+            "onClick": "@calcClick"
+          }
+        },
+        {
+          "id": "calc_key_7",
+          "type": "Button",
+          "position": [
+            261,
+            192
+          ],
+          "size": [
+            56,
+            56
+          ],
+          "text": "×",
+          "style": {
+            "bgColor": "#FFFFFF1F",
+            "color": "#eef1f6",
+            "fontSize": 20,
+            "fontWeight": "bold",
+            "borderRadius": 14
+          },
+          "events": {
+            "onClick": "@calcClick"
+          }
+        },
+        {
+          "id": "calc_key_8",
+          "type": "Button",
+          "position": [
+            63,
+            258
+          ],
+          "size": [
+            56,
+            56
+          ],
+          "text": "4",
+          "style": {
+            "bgColor": "#FFFFFF12",
+            "color": "#eef1f6",
+            "fontSize": 20,
+            "fontWeight": "bold",
+            "borderRadius": 14
+          },
+          "events": {
+            "onClick": "@calcClick"
+          }
+        },
+        {
+          "id": "calc_key_9",
+          "type": "Button",
+          "position": [
+            129,
+            258
+          ],
+          "size": [
+            56,
+            56
+          ],
+          "text": "5",
+          "style": {
+            "bgColor": "#FFFFFF12",
+            "color": "#eef1f6",
+            "fontSize": 20,
+            "fontWeight": "bold",
+            "borderRadius": 14
+          },
+          "events": {
+            "onClick": "@calcClick"
+          }
+        },
+        {
+          "id": "calc_key_10",
+          "type": "Button",
+          "position": [
+            195,
+            258
+          ],
+          "size": [
+            56,
+            56
+          ],
+          "text": "6",
+          "style": {
+            "bgColor": "#FFFFFF12",
+            "color": "#eef1f6",
+            "fontSize": 20,
+            "fontWeight": "bold",
+            "borderRadius": 14
+          },
+          "events": {
+            "onClick": "@calcClick"
+          }
+        },
+        {
+          "id": "calc_key_11",
+          "type": "Button",
+          "position": [
+            261,
+            258
+          ],
+          "size": [
+            56,
+            56
+          ],
+          "text": "-",
+          "style": {
+            "bgColor": "#FFFFFF1F",
+            "color": "#eef1f6",
+            "fontSize": 20,
+            "fontWeight": "bold",
+            "borderRadius": 14
+          },
+          "events": {
+            "onClick": "@calcClick"
+          }
+        },
+        {
+          "id": "calc_key_12",
+          "type": "Button",
+          "position": [
+            63,
+            324
+          ],
+          "size": [
+            56,
+            56
+          ],
+          "text": "1",
+          "style": {
+            "bgColor": "#FFFFFF12",
+            "color": "#eef1f6",
+            "fontSize": 20,
+            "fontWeight": "bold",
+            "borderRadius": 14
+          },
+          "events": {
+            "onClick": "@calcClick"
+          }
+        },
+        {
+          "id": "calc_key_13",
+          "type": "Button",
+          "position": [
+            129,
+            324
+          ],
+          "size": [
+            56,
+            56
+          ],
+          "text": "2",
+          "style": {
+            "bgColor": "#FFFFFF12",
+            "color": "#eef1f6",
+            "fontSize": 20,
+            "fontWeight": "bold",
+            "borderRadius": 14
+          },
+          "events": {
+            "onClick": "@calcClick"
+          }
+        },
+        {
+          "id": "calc_key_14",
+          "type": "Button",
+          "position": [
+            195,
+            324
+          ],
+          "size": [
+            56,
+            56
+          ],
+          "text": "3",
+          "style": {
+            "bgColor": "#FFFFFF12",
+            "color": "#eef1f6",
+            "fontSize": 20,
+            "fontWeight": "bold",
+            "borderRadius": 14
+          },
+          "events": {
+            "onClick": "@calcClick"
+          }
+        },
+        {
+          "id": "calc_key_15",
+          "type": "Button",
+          "position": [
+            261,
+            324
+          ],
+          "size": [
+            56,
+            56
+          ],
+          "text": "+",
+          "style": {
+            "bgColor": "#FFFFFF1F",
+            "color": "#eef1f6",
+            "fontSize": 20,
+            "fontWeight": "bold",
+            "borderRadius": 14
+          },
+          "events": {
+            "onClick": "@calcClick"
+          }
+        },
+        {
+          "id": "calc_key_16",
+          "type": "Button",
+          "position": [
+            63,
+            390
+          ],
+          "size": [
+            122,
+            56
+          ],
+          "text": "0",
+          "style": {
+            "bgColor": "#FFFFFF12",
+            "color": "#eef1f6",
+            "fontSize": 20,
+            "fontWeight": "bold",
+            "borderRadius": 14
+          },
+          "events": {
+            "onClick": "@calcClick"
+          }
+        },
+        {
+          "id": "calc_key_17",
+          "type": "Button",
+          "position": [
+            195,
+            390
+          ],
+          "size": [
+            56,
+            56
+          ],
+          "text": ".",
+          "style": {
+            "bgColor": "#FFFFFF12",
+            "color": "#eef1f6",
+            "fontSize": 20,
+            "fontWeight": "bold",
+            "borderRadius": 14
+          },
+          "events": {
+            "onClick": "@calcClick"
+          }
+        },
+        {
+          "id": "calc_key_18",
+          "type": "Button",
+          "position": [
+            261,
+            390
+          ],
+          "size": [
+            56,
+            56
+          ],
+          "text": "=",
+          "style": {
+            "bgColor": "#89b4fa",
+            "color": "#0b0c12",
+            "fontSize": 20,
+            "fontWeight": "bold",
+            "borderRadius": 14
+          },
+          "events": {
+            "onClick": "@calcClick"
+          }
+        }
+      ]
+    },
+    {
+      "id": "calc_info_panel",
+      "type": "View",
+      "position": [
+        468,
+        18
+      ],
+      "size": [
+        708,
+        472
+      ],
+      "style": {
+        "bgColor": "#FFFFFF08",
+        "borderRadius": 18,
+        "borderColor": "#FFFFFF12",
+        "borderWidth": 1
+      },
+      "layout": {
+        "type": "absolute"
+      },
+      "children": [
+        {
+          "id": "calc_info_title",
+          "type": "Label",
+          "position": [
+            30,
+            28
+          ],
+          "size": [
+            400,
+            30
+          ],
+          "text": "Calculator",
+          "style": {
+            "color": "#f8fafc",
+            "fontSize": 22,
+            "fontWeight": "bold"
+          },
+          "textAlign": "left"
+        },
+        {
+          "id": "calc_info_sub",
+          "type": "Label",
+          "position": [
+            30,
+            62
+          ],
+          "size": [
+            500,
+            20
+          ],
+          "text": "Installed from the local App Store package",
+          "style": {
+            "color": "#98a2b3",
+            "fontSize": 13
+          },
+          "textAlign": "left"
+        },
+        {
+          "id": "calc_div",
+          "type": "View",
+          "position": [
+            30,
+            98
+          ],
+          "size": [
+            648,
+            1
+          ],
+          "style": {
+            "bgColor": "#FFFFFF12"
+          }
+        },
+        {
+          "id": "calc_history_title",
+          "type": "Label",
+          "position": [
+            30,
+            116
+          ],
+          "size": [
+            300,
+            16
+          ],
+          "text": "HISTORY",
+          "style": {
+            "color": "#7f8796",
+            "fontSize": 11,
+            "fontWeight": "bold"
+          },
+          "textAlign": "left"
+        },
+        {
+          "id": "calc_history",
+          "type": "Text",
+          "position": [
+            24,
+            142
+          ],
+          "size": [
+            660,
+            260
+          ],
+          "text": "No calculations yet.\nTry 7 + 8 =",
+          "multiline": true,
+          "editable": false,
+          "scrollable": 1,
+          "style": {
+            "bgColor": "#FFFFFF08",
+            "color": "#c7d0de",
+            "fontSize": 13,
+            "borderRadius": 12,
+            "padding": [
+              14,
+              14,
+              14,
+              14
+            ]
+          }
+        },
+        {
+          "id": "calc_hint",
+          "type": "Label",
+          "position": [
+            30,
+            420
+          ],
+          "size": [
+            648,
+            18
+          ],
+          "text": "Package: /apps/yui-shell/store/packages/calculator",
+          "style": {
+            "color": "#6f7888",
+            "fontSize": 11
+          },
+          "textAlign": "left"
+        }
+      ]
+    }
+  ]
+}
