@@ -1,0 +1,70 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-23
+#
+# wlan.v1 direct binding declaration.  The WLAN service links the SC8280XP
+# WCN6855 driver directly, which also gives the service process its device
+# capability for mk_map_device()/mk_dma_alloc().
+
+apiVersion: osa/v0
+kind: Binding
+id: wlan.direct
+interface: wlan.v1
+binding: direct
+language: c
+toolchain: c
+ops_type: oa_wlan_ops_t
+include: [wlan.h]
+operations:
+  - name: wlan_init
+    op: 1
+    args: []
+    result: { type: i32, word: 0 }
+
+  - name: wlan_poll
+    op: 2
+    args: []
+    result: { type: void, word: 0 }
+
+  - name: wlan_scan_request
+    op: 3
+    args: []
+    result: { type: i32, word: 0 }
+
+  - name: wlan_get_status
+    op: 4
+    args:
+      - { name: out, type: ptr, word: 0, c_type: "wlan_status_t *" }
+    result: { type: i32, word: 0 }
+
+  - name: wlan_get_scan_result
+    op: 5
+    args:
+      - { name: index, type: i32, word: 0, c_type: int }
+      - { name: out, type: ptr, word: 1, c_type: "wlan_ap_t *" }
+    result: { type: i32, word: 0 }
+
+  - name: wlan_set_enabled
+    op: 6
+    args:
+      - { name: enabled, type: i32, word: 0, c_type: int }
+    result: { type: i32, word: 0 }
+
+  - name: wlan_set_auto_scan
+    op: 7
+    args:
+      - { name: enabled, type: i32, word: 0, c_type: int }
+    result: { type: i32, word: 0 }
+
+  - name: wlan_connect
+    op: 8
+    args:
+      - { name: ssid, type: ptr, word: 0, c_type: "const char *" }
+      - { name: password, type: ptr, word: 1, c_type: "const char *" }
+    result: { type: i32, word: 0 }
+
+  - name: wlan_disconnect
+    op: 9
+    args: []
+    result: { type: i32, word: 0 }

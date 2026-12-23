@@ -115,6 +115,14 @@ assembly:
       component: touch-himax@0.1.0
       domain: usb
       interfaces: [touch.v1]
+    pcie4:
+      component: pcie-sc8280xp@0.1.0
+      domain: wlan
+      interfaces: [pcie.v1]
+    wlan0:
+      component: wlan-sc8280xp@0.3.0
+      domain: wlan
+      interfaces: [wlan.v1]
     display0:
       component: display-gop@0.1.0
       domain: xserver
@@ -166,6 +174,11 @@ assembly:
       root: { path: /fat, device: usbblk, fs: fat32 }
       grants: [1, 2, 5]
       startup: true
+    wlan:
+      component: system/wlan
+      endpoint: 14
+      grants: [1, 4, 5]
+      startup: {cpu: 2}
     worker:
       component: worker
       startup: {cpu: 1}
@@ -209,4 +222,9 @@ build:
     - { path: apps, source_dir: .cache/third_party/ewokos-nsh/resources/apps }
     - { path: usr/system/fonts/SarasaMonoSC-Regular.ttf, source: .cache/third_party/ewokos-nsh/resources/fonts/SarasaMonoSC-Regular.ttf }
     - { path: usr/system/wallpapers/starwars.jpg, source: components/thirdparty/ewokos-desktop/resources/usr/system/wallpapers/starwars.jpg }
+    - { path: etc/firmware/ath11k/WCN6855/hw2.1/amss.bin, source: components/drivers/wlan-sc8280xp/firmware/ath11k/WCN6855/hw2.1/amss.bin }
+    - { path: etc/firmware/ath11k/WCN6855/hw2.1/m3.bin, source: components/drivers/wlan-sc8280xp/firmware/ath11k/WCN6855/hw2.1/m3.bin }
+    - { path: etc/firmware/ath11k/WCN6855/hw2.1/board-2.bin, source: components/drivers/wlan-sc8280xp/firmware/ath11k/WCN6855/hw2.1/board-2.bin }
+    - { path: etc/firmware/ath11k/WCN6855/hw2.1/regdb.bin, source: components/drivers/wlan-sc8280xp/firmware/ath11k/WCN6855/hw2.1/regdb.bin }
+    - { path: etc/wlan.country, source: components/drivers/wlan-sc8280xp/firmware/etc/wlan.country }
     - { path: tmp/.keep, text: "" }
