@@ -397,6 +397,12 @@ static long console_write_ep(int ep, const char *text, unsigned long len) {
         msg.label = MK_OP_CONSOLE_WRITE;
         mk_msg_set(&msg, text, chunk);
         long rc = mk_ipc_call(ep, &msg);
+        if (rc == MK_EAGAIN) {
+            /* Console queue is temporarily full of async log chunks; wait for
+             * it to drain instead of silently dropping a sync checkpoint. */
+            mk_yield();
+            continue;
+        }
         if ((rc == MK_EINVAL || rc == MK_EPIPE) && !retried) {
             retried = 1;
             if (reopen_console() == 0 && g_console_ep > 0) {

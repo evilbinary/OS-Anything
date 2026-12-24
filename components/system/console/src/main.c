@@ -37,7 +37,7 @@ static unsigned long g_log_synced;
 static int g_log_fd = -1;
 static const char *g_log_path;
 static long g_log_retry_ms;
-#define LOG_SYNC_CHUNK 1024UL
+#define LOG_SYNC_CHUNK 4096UL
 #define LOG_RETRY_BACKOFF_MS 2000L
 
 static void uart_write(const char *text, unsigned long len) {
@@ -56,7 +56,7 @@ static void log_file_backoff(void) {
     g_log_retry_ms = now > 0 ? now + LOG_RETRY_BACKOFF_MS : 0;
 }
 
-static void log_file_flush(void) {
+static void log_file_flush(int force) {
     if (!g_log_path || !g_log_path[0] || g_log_len == 0) {
         return;
     }
@@ -68,12 +68,16 @@ static void log_file_flush(void) {
         g_log_retry_ms = 0;
     }
     if (g_log_fd < 0) {
-        long fd = fs_open(g_log_path,
-                          FS_O_WRONLY | FS_O_CREAT | FS_O_TRUNC);
+        /* The ESP image ships a preallocated zero-filled BOOTLOG.TXT.  Keep
+         * its size fixed and overwrite from offset 0 so FAT metadata does not
+         * need rewriting for every 128-byte log chunk; fsync then only has to
+         * push the already-allocated data sectors. */
+        long fd = fs_open(g_log_path, FS_O_WRONLY | FS_O_CREAT);
         if (fd < 0) {
             log_file_backoff();
             return;
         }
+        (void)fs_lseek(fd, 0, FS_SEEK_SET);
         g_log_fd = (int)fd;
         g_log_written = 0;
         g_log_synced = 0;
@@ -86,13 +90,14 @@ static void log_file_flush(void) {
             return;
         }
         g_log_written += (unsigned long)n;
-        if (g_log_written - g_log_synced >= LOG_SYNC_CHUNK) {
-            if (fs_fsync(g_log_fd) < 0) {
-                log_file_backoff();
-                return;
-            }
-            g_log_synced = g_log_written;
+    }
+    if (g_log_written != g_log_synced &&
+        (force || g_log_written - g_log_synced >= LOG_SYNC_CHUNK)) {
+        if (fs_fsync(g_log_fd) < 0) {
+            log_file_backoff();
+            return;
         }
+        g_log_synced = g_log_written;
     }
     if (g_log_written == g_log_len && g_log_synced == g_log_len) {
         g_log_len = 0;
@@ -108,7 +113,7 @@ static void console_emit(const char *text, unsigned long len) {
         return;
     }
     if (g_log_len >= LOG_BUF_SIZE) {
-        log_file_flush();
+        log_file_flush(0);
         if (g_log_len >= LOG_BUF_SIZE) {
             return;
         }
@@ -118,7 +123,11 @@ static void console_emit(const char *text, unsigned long len) {
     }
     memcpy(g_log_buf + g_log_len, text, len);
     g_log_len += len;
-    log_file_flush();
+    /* Async console bursts (WCN boot) are drained with cheap memcpy; flush
+     * in small batches so the console keeps up without blocking the sender. */
+    if (g_log_len >= 128UL) {
+        log_file_flush(0);
+    }
 }
 
 static void uart_drain(void) {
@@ -255,6 +264,7 @@ int main(void) {
         while (mk_ipc_try_recv(MK_EP_CONSOLE, &msg) == 0) {
             if (msg.label == MK_OP_CONSOLE_WRITE) {
                 console_write(&msg);
+                log_file_flush(1);
                 mk_ipc_reply(&msg);
             } else if (msg.label == MK_OP_CONSOLE_WRITE_ASYNC) {
                 console_write(&msg);

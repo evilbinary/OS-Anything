@@ -6,11 +6,11 @@
  *
  * block.v1 over microkernel IPC.
  *
- * Each client/service session shares one 4 KiB page per service process.
+ * Each client/service session shares one 16 KiB page per service process.
  * The client creates the page with mk_shm_create(), maps it locally and
  * transfers its SHM cap in the attach request.  Requests carry a service-local
- * device_id; each request moves at most eight 512-byte sectors through the
- * page and arguments travel in the IPC message words.
+ * device_id; each request moves at most 32 512-byte sectors (the USB xHCI
+ * storage chunk) through the page and arguments travel in the IPC words.
  */
 
 #ifndef OA_BLOCK_IPC_H
@@ -19,8 +19,8 @@
 #define BLOCK_IPC_MAGIC 0x424C4B01UL
 #define BLOCK_IPC_VERSION 2UL
 
-#define BLOCK_IPC_MAX_SECTORS 8UL
-#define BLOCK_IPC_SHM_SIZE 4096UL
+#define BLOCK_IPC_MAX_SECTORS 32UL
+#define BLOCK_IPC_SHM_SIZE 16384UL
 #define BLOCK_IPC_SHM_VA 0x48700000UL
 
 #define BLOCK_IPC_OP_ATTACH 1UL

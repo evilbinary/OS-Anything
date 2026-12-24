@@ -56,7 +56,7 @@ static int g_fat_cache_dirty;
 static unsigned int g_alloc_hint = 2;
 static int g_fat_no_runs;
 static unsigned char g_zero_sector[4096] __attribute__((aligned(16)));
-static unsigned char g_read_cache[8 * FAT32_SECTOR_SIZE] __attribute__((aligned(16)));
+static unsigned char g_read_cache[32 * FAT32_SECTOR_SIZE] __attribute__((aligned(16)));
 static unsigned long g_read_cache_lba;
 static unsigned int g_read_cache_count;
 static int g_read_cache_valid;
@@ -1650,11 +1650,11 @@ long fat32_write(int handle, unsigned long offset, const void *buf,
     }
     if (end > file->size) {
         file->size = (unsigned int)end;
+        file->entry_dirty = 1;
     }
     file->write_cluster = final_cur;
     file->write_index = final_index;
     file->write_valid = 1;
-    file->entry_dirty = 1;
     return (long)len;
 }
 
@@ -2158,7 +2158,7 @@ long fat32_read(int handle, unsigned long offset, void *buf, unsigned long len) 
               lba < g_read_cache_lba + g_read_cache_count)) {
             unsigned long first_lba = 0;
             unsigned int count = 0;
-            if (fat_cluster_run(cluster, sector_index, 8, &first_lba,
+            if (fat_cluster_run(cluster, sector_index, 32, &first_lba,
                                 &count) != 0) {
                 return -5;
             }

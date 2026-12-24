@@ -17,7 +17,7 @@
 #include "syscall.h"
 #include "usercopy.h"
 
-#define OA_IPC_QUEUE 4
+#define OA_IPC_QUEUE 128
 #define OA_IPC_REPLY_STACK 8
 
 static void fail_waiter(int pid, int code);
