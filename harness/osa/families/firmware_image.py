@@ -315,7 +315,7 @@ def _with_response_file(command: list[str], rsp_path: Path) -> list[str]:
     for arg in command[prefix:]:
         text = str(arg)
         lines.append('"' + text.replace('"', '\\"') + '"' if " " in text else text)
-    rsp_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    util.write_text_if_changed(rsp_path, "\n".join(lines) + "\n")
     return [*command[:prefix], "@" + str(rsp_path)]
 
 
@@ -1154,7 +1154,7 @@ def _write_assembly_header(path: Path, plan: dict) -> None:
         )
     lines.append(f"#define OA_ASSEMBLY_LINK_COUNT {len(links)}")
     lines += ["", "#endif /* OA_ASSEMBLY_GENERATED_H */", ""]
-    path.write_text("\n".join(lines), encoding="utf-8")
+    util.write_text_if_changed(path, "\n".join(lines))
 
 
 def _embedded_app_symbol(
@@ -1278,7 +1278,7 @@ def _write_kernel_apps_header(
         )
         lines.append("#define OA_KERNEL_APP_COUNT 0")
     lines += ["", "#endif /* OA_KERNEL_APPS_GENERATED_H */", ""]
-    path.write_text("\n".join(lines), encoding="utf-8")
+    util.write_text_if_changed(path, "\n".join(lines))
 
 
 def _write_build_info_header(path: Path, system: dict, platform: dict) -> None:
@@ -1335,7 +1335,7 @@ def _write_build_info_header(path: Path, system: dict, platform: dict) -> None:
         f"#define OA_PLATFORM_ID {_c_string(platform.get('id') or '')}",
         "#endif",
     ]
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    util.write_text_if_changed(path, "\n".join(lines) + "\n")
 
 
 def _write_user_elf_c(path: Path, symbol: str, data: bytes) -> None:
@@ -1345,7 +1345,7 @@ def _write_user_elf_c(path: Path, symbol: str, data: bytes) -> None:
         lines.append("    " + ", ".join(f"0x{byte:02x}" for byte in chunk) + ",")
     lines.append("};")
     lines.append(f"const unsigned long {symbol}_size = {len(data)};")
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    util.write_text_if_changed(path, "\n".join(lines) + "\n")
 
 
 def _disk_args(run_cfg: dict, prefix: str) -> str:

@@ -14,6 +14,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from . import util
+
 
 def _c_string(value: object) -> str:
     text = str(value if value is not None else "")
@@ -63,8 +65,8 @@ extern const oa_{slug}_app_config_t g_oa_{slug}_app_config;
 
 #endif /* OA_{macro}_APP_GENERATED_H */
 '''
-        (build_dir / f"oa_{slug}_app.generated.h").write_text(
-            text, encoding="utf-8"
+        util.write_text_if_changed(
+            build_dir / f"oa_{slug}_app.generated.h", text
         )
 
 
@@ -88,8 +90,8 @@ def _write_app_header(app_dir: Path, app_id: str, info: dict) -> None:
         "#endif /* OA_APP_CONFIG_GENERATED_H */",
         "",
     ]
-    (app_dir / "oa_app_config.generated.h").write_text(
-        "\n".join(header), encoding="utf-8"
+    util.write_text_if_changed(
+        app_dir / "oa_app_config.generated.h", "\n".join(header)
     )
 
 
@@ -187,7 +189,7 @@ def _write_interface_app_source(
     source.append("};")
     source.append("")
     path = app_dir / f"oa_{slug}_app.c"
-    path.write_text("\n".join(source), encoding="utf-8")
+    util.write_text_if_changed(path, "\n".join(source))
     return path
 
 
@@ -296,7 +298,7 @@ def write_startup_header(
     lines.append(f"#define OA_STARTUP_APP_COUNT {len(entries)}")
     lines += ["", "#endif /* OA_STARTUP_GENERATED_H */", ""]
     path = build_dir / "oa_startup.generated.h"
-    path.write_text("\n".join(lines), encoding="utf-8")
+    util.write_text_if_changed(path, "\n".join(lines))
     return path
 
 
@@ -386,7 +388,7 @@ def _write_instance_config_source(app_dir: Path, info: dict) -> Path:
         "",
     ]
     path = app_dir / "oa_instance_config.c"
-    path.write_text("\n".join(lines), encoding="utf-8")
+    util.write_text_if_changed(path, "\n".join(lines))
     return path
 
 

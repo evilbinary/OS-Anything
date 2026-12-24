@@ -2305,29 +2305,357 @@ void backend_texture_cache_warmup(DFont *font, const char **texts, int count,
     }
 }
 
+/* Fast PNG writer for EL0 screenshots.
+ *
+ * stb_image_write's compressor tries 5 PNG filters per row and a hash-chain
+ * zlib encoder at quality 8; on emulated AArch64 that costs ~3-18s per
+ * 1280x720 screenshot and made verification dominate runtime.  This writer
+ * uses PNG Up filtering, fixed-Huffman deflate and a 4-entry hash cache,
+ * producing 250-700KB PNGs of the same screenshots in a fraction of the time.
+ */
+
+static uint32_t g_oa_png_crc_table[256];
+static int g_oa_png_crc_ready;
+
+static void oa_png_crc_setup(void) {
+    if (g_oa_png_crc_ready) {
+        return;
+    }
+    for (unsigned int n = 0; n < 256; n++) {
+        uint32_t c = n;
+        for (int k = 0; k < 8; k++) {
+            c = (c & 1U) ? (0xedb88320U ^ (c >> 1)) : (c >> 1);
+        }
+        g_oa_png_crc_table[n] = c;
+    }
+    g_oa_png_crc_ready = 1;
+}
+
+static uint32_t oa_png_crc_update(uint32_t crc, const unsigned char *data,
+                                  size_t len) {
+    for (size_t i = 0; i < len; i++) {
+        crc = g_oa_png_crc_table[(crc ^ data[i]) & 0xffU] ^ (crc >> 8);
+    }
+    return crc;
+}
+
+static void oa_png_put_be32(unsigned char *p, uint32_t value) {
+    p[0] = (unsigned char)(value >> 24);
+    p[1] = (unsigned char)(value >> 16);
+    p[2] = (unsigned char)(value >> 8);
+    p[3] = (unsigned char)value;
+}
+
+static uint32_t oa_png_adler32(const unsigned char *data, size_t len) {
+    uint32_t a = 1U;
+    uint32_t b = 0U;
+    size_t offset = 0;
+    while (offset < len) {
+        size_t chunk = len - offset;
+        if (chunk > 5552U) {
+            chunk = 5552U;
+        }
+        for (size_t i = 0; i < chunk; i++) {
+            a += data[offset + i];
+            b += a;
+        }
+        a %= 65521U;
+        b %= 65521U;
+        offset += chunk;
+    }
+    return (b << 16) | a;
+}
+
+#define OA_PNG_HASH_BITS 14
+#define OA_PNG_HASH_SIZE (1U << OA_PNG_HASH_BITS)
+#define OA_PNG_HASH_CHAIN 4
+static int32_t g_oa_png_head[OA_PNG_HASH_SIZE][OA_PNG_HASH_CHAIN];
+
+static inline uint32_t oa_png_hash3(const unsigned char *d) {
+    return ((uint32_t)d[0] * 2654435761u ^
+            (uint32_t)d[1] * 2246822519u ^
+            (uint32_t)d[2] * 3266489917u) >> (32 - OA_PNG_HASH_BITS);
+}
+
+static inline void oa_png_hash_insert(size_t pos, const unsigned char *data,
+                                      size_t len) {
+    if (pos + 3 > len) {
+        return;
+    }
+    uint32_t h = oa_png_hash3(data + pos);
+    for (int k = OA_PNG_HASH_CHAIN - 1; k > 0; k--) {
+        g_oa_png_head[h][k] = g_oa_png_head[h][k - 1];
+    }
+    g_oa_png_head[h][0] = (int32_t)pos;
+}
+
+typedef struct {
+    unsigned char *buf;
+    size_t cap;
+    size_t len;
+    uint32_t bitbuf;
+    int bitcnt;
+    int overflow;
+} OaPngBitWriter;
+
+static void oa_png_bw_init(OaPngBitWriter *w, unsigned char *buf, size_t cap) {
+    w->buf = buf;
+    w->cap = cap;
+    w->len = 0;
+    w->bitbuf = 0;
+    w->bitcnt = 0;
+    w->overflow = 0;
+}
+
+static void oa_png_bw_byte(OaPngBitWriter *w, unsigned char b) {
+    if (w->len < w->cap) {
+        w->buf[w->len] = b;
+    } else {
+        w->overflow = 1;
+    }
+    w->len++;
+}
+
+static void oa_png_bw_bits(OaPngBitWriter *w, uint32_t v, int n) {
+    w->bitbuf |= v << w->bitcnt;
+    w->bitcnt += n;
+    while (w->bitcnt >= 8) {
+        oa_png_bw_byte(w, (unsigned char)(w->bitbuf & 0xffU));
+        w->bitbuf >>= 8;
+        w->bitcnt -= 8;
+    }
+}
+
+static uint32_t oa_png_revbits(uint32_t x, int n) {
+    uint32_t r = 0;
+    for (int i = 0; i < n; i++) {
+        r = (r << 1) | (x & 1U);
+        x >>= 1;
+    }
+    return r;
+}
+
+static void oa_png_bw_huff(OaPngBitWriter *w, uint32_t code, int n) {
+    oa_png_bw_bits(w, oa_png_revbits(code, n), n);
+}
+
+static const unsigned short oa_png_len_base[29] = {
+    3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27,
+    31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258
+};
+static const unsigned char oa_png_len_extra[29] = {
+    0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2,
+    2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0
+};
+static const unsigned short oa_png_dist_base[30] = {
+    1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129,
+    193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097,
+    6145, 8193, 12289, 16385, 24577
+};
+static const unsigned char oa_png_dist_extra[30] = {
+    0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6,
+    6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13
+};
+
+static size_t oa_png_deflate_fixed(const unsigned char *data, size_t len,
+                                   unsigned char *out, size_t cap) {
+    OaPngBitWriter w;
+    oa_png_bw_init(&w, out, cap);
+    oa_png_bw_byte(&w, 0x78); /* zlib header */
+    oa_png_bw_byte(&w, 0x01);
+    oa_png_bw_bits(&w, 1, 1); /* BFINAL */
+    oa_png_bw_bits(&w, 1, 2); /* BTYPE = fixed Huffman */
+    memset(g_oa_png_head, 0xff, sizeof(g_oa_png_head));
+    size_t i = 0;
+    while (i < len) {
+        int best_len = 0;
+        size_t best_dist = 0;
+        if (i + 3 <= len) {
+            uint32_t h = oa_png_hash3(data + i);
+            for (int k = 0; k < OA_PNG_HASH_CHAIN; k++) {
+                int32_t prev = g_oa_png_head[h][k];
+                if (prev < 0) {
+                    break;
+                }
+                size_t dist = i - (size_t)prev;
+                if (dist == 0 || dist > 32768) {
+                    continue;
+                }
+                size_t max = len - i;
+                if (max > 258) {
+                    max = 258;
+                }
+                size_t l = 0;
+                while (l < max && data[(size_t)prev + l] == data[i + l]) {
+                    l++;
+                }
+                if (l >= 3 && (int)l > best_len) {
+                    best_len = (int)l;
+                    best_dist = dist;
+                    if (l >= 128) {
+                        break;
+                    }
+                }
+            }
+            oa_png_hash_insert(i, data, len);
+        }
+        if (best_len >= 3) {
+            int lc = 0;
+            while (lc < 28 && oa_png_len_base[lc + 1] <= best_len) {
+                lc++;
+            }
+            int sym = 257 + lc;
+            if (sym <= 279) {
+                oa_png_bw_huff(&w, (uint32_t)(sym - 256), 7);
+            } else {
+                oa_png_bw_huff(&w, (uint32_t)(0xc0 + sym - 280), 8);
+            }
+            if (oa_png_len_extra[lc]) {
+                oa_png_bw_bits(&w,
+                    (uint32_t)(best_len - oa_png_len_base[lc]),
+                    oa_png_len_extra[lc]);
+            }
+            int dc = 0;
+            while (dc < 29 && oa_png_dist_base[dc + 1] <= best_dist) {
+                dc++;
+            }
+            oa_png_bw_huff(&w, (uint32_t)dc, 5);
+            if (oa_png_dist_extra[dc]) {
+                oa_png_bw_bits(&w,
+                    (uint32_t)(best_dist - oa_png_dist_base[dc]),
+                    oa_png_dist_extra[dc]);
+            }
+            size_t end = i + (size_t)best_len;
+            for (size_t j = i + 1; j < end && j + 3 <= len; j += 2) {
+                oa_png_hash_insert(j, data, len);
+            }
+            i = end;
+        } else {
+            int v = data[i];
+            if (v <= 143) {
+                oa_png_bw_huff(&w, (uint32_t)(0x30 + v), 8);
+            } else {
+                oa_png_bw_huff(&w, (uint32_t)(0x190 + v - 144), 9);
+            }
+            i++;
+        }
+        if (w.overflow) {
+            return 0;
+        }
+    }
+    oa_png_bw_huff(&w, 0, 7); /* end of block */
+    if (w.bitcnt) {
+        oa_png_bw_byte(&w, (unsigned char)(w.bitbuf & 0xffU));
+    }
+    uint32_t ad = oa_png_adler32(data, len);
+    unsigned char ab[4];
+    oa_png_put_be32(ab, ad);
+    for (int i2 = 0; i2 < 4; i2++) {
+        oa_png_bw_byte(&w, ab[i2]);
+    }
+    return w.overflow ? 0 : w.len;
+}
+
+static int oa_png_save_fast(const char *path, int width, int height) {
+    if (!path || width <= 0 || height <= 0 || !g_fb) {
+        return -1;
+    }
+    if (screenshot_mkdir_for_file(path) != 0) {
+        return -2;
+    }
+    size_t row_bytes = (size_t)width * 4U + 1U;
+    size_t raw_len = row_bytes * (size_t)height;
+    unsigned char *raw = (unsigned char *)malloc(raw_len);
+    if (!raw) {
+        return -1;
+    }
+    for (int y = 0; y < height; y++) {
+        unsigned char *dst = raw + (size_t)y * row_bytes;
+        const uint32_t *src = g_fb + (size_t)y * (size_t)g_stride;
+        const uint32_t *up = y > 0
+            ? g_fb + (size_t)(y - 1) * (size_t)g_stride : NULL;
+        dst[0] = 2; /* PNG filter: Up */
+        for (int x = 0; x < width; x++) {
+            uint32_t px = src[x];
+            unsigned char r = (unsigned char)((px >> 16) & 0xffU);
+            unsigned char g = (unsigned char)((px >> 8) & 0xffU);
+            unsigned char b = (unsigned char)(px & 0xffU);
+            if (up) {
+                uint32_t ux = up[x];
+                r = (unsigned char)(r - (unsigned char)((ux >> 16) & 0xffU));
+                g = (unsigned char)(g - (unsigned char)((ux >> 8) & 0xffU));
+                b = (unsigned char)(b - (unsigned char)(ux & 0xffU));
+            }
+            unsigned char *p = dst + 1 + (size_t)x * 4U;
+            p[0] = r;
+            p[1] = g;
+            p[2] = b;
+            p[3] = 255;
+        }
+    }
+    size_t cap = 57U + raw_len + raw_len / 8U + 4096U;
+    unsigned char *png = (unsigned char *)malloc(cap);
+    if (!png) {
+        free(raw);
+        return -1;
+    }
+    oa_png_crc_setup();
+    size_t zlen = oa_png_deflate_fixed(raw, raw_len, png + 41, cap - 57U);
+    free(raw);
+    if (zlen == 0) {
+        free(png);
+        return -1;
+    }
+    static const unsigned char signature[8] = {137, 80, 78, 71, 13, 10, 26, 10};
+    memcpy(png, signature, 8);
+    oa_png_put_be32(png + 8, 13);
+    memcpy(png + 12, "IHDR", 4);
+    oa_png_put_be32(png + 16, (uint32_t)width);
+    oa_png_put_be32(png + 20, (uint32_t)height);
+    png[24] = 8; /* bit depth */
+    png[25] = 6; /* RGBA */
+    png[26] = 0;
+    png[27] = 0;
+    png[28] = 0;
+    uint32_t crc = 0xffffffffU;
+    crc = oa_png_crc_update(crc, png + 12, 17);
+    crc ^= 0xffffffffU;
+    oa_png_put_be32(png + 29, crc);
+    oa_png_put_be32(png + 33, (uint32_t)zlen);
+    memcpy(png + 37, "IDAT", 4);
+    crc = 0xffffffffU;
+    crc = oa_png_crc_update(crc, png + 37, 4);
+    crc = oa_png_crc_update(crc, png + 41, zlen);
+    crc ^= 0xffffffffU;
+    oa_png_put_be32(png + 41 + zlen, crc);
+    unsigned char *iend = png + 45 + zlen;
+    oa_png_put_be32(iend, 0);
+    memcpy(iend + 4, "IEND", 4);
+    oa_png_put_be32(iend + 8, 0xae426082U);
+    size_t total = 57U + zlen;
+    FILE *f = fopen(path, "wb");
+    if (!f) {
+        free(png);
+        return -1;
+    }
+    int rc = (fwrite(png, 1, total, f) == total) ? 0 : -1;
+    if (fclose(f) != 0) {
+        rc = -1;
+    }
+    free(png);
+    if (rc == 0) {
+        printf("screenshot: saved %s (%dx%d)\n", path, width, height);
+    } else {
+        printf("screenshot: failed to write %s\n", path);
+    }
+    return rc;
+}
+
 int backend_screenshot(const char *path) {
     if (!yui_backend_ready() || !path || !path[0]) {
         return -1;
     }
-    size_t bytes = (size_t)g_fb_w * (size_t)g_fb_h * 4U;
-    unsigned char *rgba = (unsigned char *)malloc(bytes);
-    if (!rgba) {
-        return -1;
-    }
-    for (int y = 0; y < g_fb_h; y++) {
-        const uint32_t *src = g_fb + (unsigned long)y * g_stride;
-        unsigned char *dst = rgba + (size_t)y * (size_t)g_fb_w * 4U;
-        for (int x = 0; x < g_fb_w; x++) {
-            uint32_t px = src[x];
-            dst[x * 4 + 0] = (unsigned char)((px >> 16) & 0xffU);
-            dst[x * 4 + 1] = (unsigned char)((px >> 8) & 0xffU);
-            dst[x * 4 + 2] = (unsigned char)(px & 0xffU);
-            dst[x * 4 + 3] = 255;
-        }
-    }
-    int rc = screenshot_save_png(path, rgba, g_fb_w, g_fb_h, g_fb_w * 4);
-    free(rgba);
-    return rc;
+    return oa_png_save_fast(path, g_fb_w, g_fb_h);
 }
 
 void backend_tick(Layer *ui_root) {

@@ -17,7 +17,7 @@ platform: raspi3-qemu
 toolchain: aarch64-none-elf
 verify:
   kind: image
-  timeout: 160
+  timeout: 60
   artifacts:
     - path: /ext2/yui-shell.png
       output: yui-shell.png
@@ -301,7 +301,7 @@ run:
     file: root.img
     size: 160M
     interface: sd
-    cache: writethrough
+    cache: writeback
     formats:
     - { type: ext2, lba: 114688 }
   extra_args:

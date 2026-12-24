@@ -135,7 +135,6 @@ static int save_shot(const char *name) {
 
 static int close_app_checked(void) {
     tap_layer("win_close");
-    oa_yui_render();
     Layer *win = oa_yui_find_layer("app_window");
     return win && win->visible == IN_VISIBLE &&
            ui_text_equals("brand_app", "YUI Desktop");
@@ -237,14 +236,6 @@ int main(void) {
 
     /* ---------------- Files ---------------- */
     tap_layer("dock_files");
-    oa_yui_render();
-    unsigned long accent = oa_yui_count_color(0x89b4faU);
-    log_value("[yui-shell] accent pixels=", (long)accent);
-    if (accent < 4) {
-        log_line("[yui-shell] pixels failed\n");
-        return 1;
-    }
-    log_line("[yui-shell] pixels ok\n");
 
     int files_ok = ui_text_equals("brand_app", "Files") &&
                    ui_visible("app_window") &&
@@ -254,32 +245,37 @@ int main(void) {
                    ui_text_nonempty("files_row_0_name");
     if (files_ok) {
         tap_layer("files_nav_apps");
-        oa_yui_render();
         files_ok = ui_text_equals("files_path_title", "/apps/yui-shell/apps");
     }
     if (files_ok) {
         tap_layer("files_row_0");
-        oa_yui_render();
         files_ok = ui_text_equals("files_path_title", "/apps/yui-shell/apps/browser");
     }
     if (files_ok) {
         tap_layer("files_up_btn");
-        oa_yui_render();
         files_ok = ui_text_equals("files_path_title", "/apps/yui-shell/apps");
     }
     if (files_ok) {
         tap_layer("files_nav_shell");
-        oa_yui_render();
         files_ok = ui_text_equals("files_path_title", "/apps/yui-shell");
     }
     if (files_ok) {
         tap_layer("files_row_3");
-        oa_yui_render();
         files_ok = ui_text_equals("files_preview_name", "mocha.json") &&
                    ui_text_nonempty("files_preview_excerpt");
     }
     if (files_ok) {
         files_ok = save_shot("files") == 0;
+    }
+    if (files_ok) {
+        unsigned long accent = oa_yui_count_color(0x89b4faU);
+        log_value("[yui-shell] accent pixels=", (long)accent);
+        if (accent < 4) {
+            log_line("[yui-shell] pixels failed\n");
+            files_ok = 0;
+        } else {
+            log_line("[yui-shell] pixels ok\n");
+        }
     }
     if (files_ok) {
         files_ok = close_app_checked() &&
@@ -293,25 +289,21 @@ int main(void) {
 
     /* ---------------- Terminal ---------------- */
     tap_layer("dock_terminal");
-    oa_yui_render();
     int term_ok = ui_text_equals("brand_app", "Terminal") &&
                   ui_layer_exists("terminal_app") &&
                   ui_text_contains("term_output", "YUI Shell Terminal 0.1.0");
     if (term_ok) {
         tap_layer("term_chip_ls");
-        oa_yui_render();
         term_ok = ui_text_contains("term_output", "shell.js");
     }
     if (term_ok) {
         tap_layer("term_chip_uname");
-        oa_yui_render();
         term_ok = ui_text_contains("term_output", "aarch64");
     }
     if (term_ok) {
         tap_layer("term_input");
         oa_yui_text_input("echo hello el0");
         tap_layer("term_run_btn");
-        oa_yui_render();
         term_ok = ui_text_contains("term_output", "hello el0") &&
                   ui_text_contains("term_side_cmd", "echo hello el0");
     }
@@ -329,20 +321,17 @@ int main(void) {
 
     /* ---------------- Editor ---------------- */
     tap_layer("dock_editor");
-    oa_yui_render();
     int editor_ok = ui_text_equals("brand_app", "Editor") &&
                     ui_layer_exists("editor_app") &&
                     ui_text_contains("editor_text", "\"name\"") &&
                     ui_text_contains("editor_stats", "lines");
     if (editor_ok) {
         tap_layer("editor_sample_btn");
-        oa_yui_render();
         editor_ok = ui_text_equals("editor_file_label", "package.json") &&
                     ui_text_contains("editor_text", "yui-demo");
     }
     if (editor_ok) {
         tap_layer("editor_format_btn");
-        oa_yui_render();
         editor_ok = ui_text_contains("editor_note", "Formatted");
     }
     if (editor_ok) {
@@ -353,8 +342,7 @@ int main(void) {
         ui_text_copy("editor_stats", before_stats, sizeof(before_stats));
         tap_layer("editor_text");
         oa_yui_text_input("x");
-        oa_yui_render();
-        char after_stats[160];
+            char after_stats[160];
         ui_text_copy("editor_stats", after_stats, sizeof(after_stats));
         editor_ok = strcmp(before_stats, after_stats) != 0 &&
                     ui_text_contains("editor_text", "x");
@@ -370,32 +358,26 @@ int main(void) {
 
     /* ---------------- Browser ---------------- */
     tap_layer("dock_browser");
-    oa_yui_render();
     int browser_ok = ui_text_equals("brand_app", "Browser") &&
                      ui_layer_exists("browser_app") &&
                      ui_visible("browser_home_view") &&
                      ui_text_equals("browser_url", "yui://home");
     if (browser_ok) {
         tap_layer("browser_card_0");
-        oa_yui_render();
         browser_ok = ui_visible("browser_article_view") &&
                      ui_text_equals("browser_page_title", "YUI Runtime");
     }
     if (browser_ok) {
         tap_layer("browser_back_btn");
-        oa_yui_render();
         browser_ok = ui_visible("browser_home_view");
     }
     if (browser_ok) {
         tap_layer("browser_card_1");
-        oa_yui_render();
         browser_ok = ui_text_equals("browser_page_title", "Component Library");
     }
     if (browser_ok) {
         tap_layer("browser_home_btn");
-        oa_yui_render();
-        tap_layer("browser_card_0");
-        oa_yui_render();
+            tap_layer("browser_card_0");
         browser_ok = ui_text_equals("browser_page_title", "YUI Runtime");
     }
     if (browser_ok) {
@@ -412,7 +394,6 @@ int main(void) {
 
     /* ---------------- Music ---------------- */
     tap_layer("dock_music");
-    oa_yui_render();
     int music_ok = ui_text_equals("brand_app", "Music") &&
                    ui_layer_exists("music_app") &&
                    ui_text_equals("music_title", "Midnight Glass") &&
@@ -420,24 +401,20 @@ int main(void) {
                    ui_text_equals("music_play_btn", "Play");
     if (music_ok) {
         tap_layer("music_play_btn");
-        oa_yui_render();
         music_ok = ui_text_equals("music_state_label", "Playing") &&
                    ui_text_equals("music_play_btn", "Pause");
     }
     if (music_ok) {
         tap_layer("music_next_btn");
-        oa_yui_render();
         music_ok = ui_text_equals("music_title", "EL0 Pulse");
     }
     if (music_ok) {
         tap_layer("music_track_2");
-        oa_yui_render();
         music_ok = ui_text_equals("music_title", "Microkernel Dreams") &&
                    ui_text_equals("music_main_title", "Microkernel Dreams");
     }
     if (music_ok) {
         tap_layer("music_vol_down");
-        oa_yui_render();
         music_ok = ui_text_equals("music_volume_label", "60%") &&
                    ui_text_equals("quick_value_volume", "60%");
     }
@@ -455,23 +432,19 @@ int main(void) {
 
     /* ---------------- Gallery ---------------- */
     tap_layer("dock_gallery");
-    oa_yui_render();
     int gallery_ok = ui_text_equals("brand_app", "Gallery") &&
                      ui_layer_exists("gallery_app") &&
                      ui_text_equals("gallery_preview_title", "Aurora Fields");
     if (gallery_ok) {
         tap_layer("gallery_next_btn");
-        oa_yui_render();
         gallery_ok = ui_text_equals("gallery_preview_title", "Copper Dunes");
     }
     if (gallery_ok) {
         tap_layer("gallery_tile_4");
-        oa_yui_render();
         gallery_ok = ui_text_equals("gallery_preview_title", "Violet Ridge");
     }
     if (gallery_ok) {
         tap_layer("gallery_fav_btn");
-        oa_yui_render();
         gallery_ok = ui_text_equals("gallery_fav_btn", "Favorited");
     }
     if (gallery_ok) {
@@ -488,32 +461,27 @@ int main(void) {
 
     /* ---------------- Settings ---------------- */
     tap_layer("dock_settings");
-    oa_yui_render();
     int settings_ok = ui_text_equals("brand_app", "Settings") &&
                       ui_layer_exists("settings_app") &&
                       ui_text_equals("settings_vol_value", "60%") &&
                       ui_text_contains("settings_wifi_state", "Connected");
     if (settings_ok) {
         tap_layer("settings_wifi_btn");
-        oa_yui_render();
         settings_ok = ui_text_equals("settings_wifi_state", "Off") &&
                       ui_text_equals("quick_value_wifi", "Off");
     }
     if (settings_ok) {
         tap_layer("settings_wifi_btn");
         tap_layer("settings_vol_up");
-        oa_yui_render();
         settings_ok = ui_text_equals("settings_vol_value", "70%") &&
                       ui_text_equals("quick_value_volume", "70%");
     }
     if (settings_ok) {
         tap_layer("settings_bright_down");
-        oa_yui_render();
         settings_ok = ui_text_equals("settings_bright_value", "70%");
     }
     if (settings_ok) {
         tap_layer("settings_reset_btn");
-        oa_yui_render();
         settings_ok = ui_text_equals("settings_vol_value", "70%") &&
                       ui_text_equals("settings_bright_value", "80%") &&
                       ui_text_equals("settings_status", "Defaults restored");
@@ -532,7 +500,6 @@ int main(void) {
 
     /* ---------------- App Store + installed Calculator ---------------- */
     tap_layer("dock_store");
-    oa_yui_render();
     int store_ok = ui_text_equals("brand_app", "App Store") &&
                    ui_layer_exists("store_app") &&
                    ui_text_contains("store_summary", "2 packages") &&
@@ -541,14 +508,12 @@ int main(void) {
                    ui_text_nonempty("store_pkg_0_icon");
     if (store_ok) {
         tap_layer("store_pkg_0_btn");
-        oa_yui_render();
         store_ok = ui_text_equals("store_pkg_0_btn", "Open") &&
                    ui_text_contains("store_status", "installed") &&
                    ui_text_equals("store_installed_label", "Installed: 1");
     }
     if (store_ok) {
         tap_layer("store_pkg_1_btn");
-        oa_yui_render();
         store_ok = ui_text_equals("store_pkg_1_btn", "Open") &&
                    ui_text_contains("store_status", "installed") &&
                    ui_text_equals("store_installed_label", "Installed: 2");
@@ -558,9 +523,8 @@ int main(void) {
     }
     if (store_ok) {
         tap_layer("store_pkg_0_btn");
-        oa_yui_render();
         store_ok = ui_layer_exists("calc_app") &&
-                   !ui_layer_exists("store_app") &&
+                   !ui_visible("store_app") &&
                    ui_text_equals("brand_app", "Calculator") &&
                    ui_text_equals("calc_display", "0");
     }
@@ -569,7 +533,6 @@ int main(void) {
         tap_layer("calc_key_15");
         tap_layer("calc_key_5");
         tap_layer("calc_key_18");
-        oa_yui_render();
         store_ok = ui_text_equals("calc_display", "15") &&
                    ui_text_contains("calc_expr", "15");
     }
@@ -590,7 +553,6 @@ int main(void) {
     /* JS tray click toggles the quick settings panel. */
     Layer *panel = oa_yui_find_layer("quick_panel");
     tap_layer("tray_wifi");
-    oa_yui_render();
     int panel_open = panel && panel->visible == VISIBLE;
     log_value("[yui-shell] tray panel open=", panel_open);
     if (!panel_open) {
@@ -604,7 +566,6 @@ int main(void) {
         return 1;
     }
     tap_layer("tray_wifi");
-    oa_yui_render();
     int panel_closed = panel && panel->visible == IN_VISIBLE;
     log_value("[yui-shell] tray panel closed=", panel_closed);
     if (!panel_closed) {
@@ -622,11 +583,6 @@ int main(void) {
     if (rc != 0) {
         log_line("[yui-shell] screenshot failed\n");
         return 1;
-    }
-
-    for (int i = 0; i < 3; i++) {
-        oa_yui_tick();
-        oa_sleep_ms(20);
     }
 
     oa_yui_shutdown();

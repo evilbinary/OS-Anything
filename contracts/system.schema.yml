@@ -81,6 +81,13 @@ properties:
         type: number
         minimum: 0
         description: 写入 input 前等待的秒数。
+      stop_on_expect:
+        type: boolean
+        description: 所有 expect 命中后提前结束 QEMU（默认 true）。
+      stop_grace:
+        type: number
+        minimum: 0
+        description: 所有 expect 命中后等待进程自行退出的宽限秒数（默认 0.75）。
       artifacts:
         type: array
         description: 无头 QEMU 验证后从 ext2 磁盘镜像自动导出的 guest 文件（如 PNG/PPM 截图）。

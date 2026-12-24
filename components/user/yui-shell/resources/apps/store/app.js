@@ -56,7 +56,7 @@ function storeClick(layerId) {
     YUI.log("[store] open " + pkg.id);
     storeRender();
     if (typeof shellOpenApp === "function") {
-      shellOpenApp(pkg.id);
+      shellOpenApp(pkg.id, true);
     }
     return;
   }

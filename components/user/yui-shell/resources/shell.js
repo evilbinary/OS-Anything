@@ -55,7 +55,7 @@ function shellCloseQuickPanel() {
   }
 }
 
-function shellOpenApp(appId) {
+function shellOpenApp(appId, keepOld) {
   if (typeof ShellAppRegistry === "undefined") {
     return;
   }
@@ -70,6 +70,12 @@ function shellOpenApp(appId) {
     return;
   }
   shellCloseQuickPanel();
+  if (keepOld && Shell.activeAppId) {
+    var oldApp = ShellAppRegistry.findById(Shell.activeAppId);
+    if (oldApp) {
+      YUI.hide(oldApp.layerId);
+    }
+  }
   Shell.activeApp = app.title;
   Shell.activeAppId = app.id;
   YUI.setText("brand_app", app.title);
@@ -105,7 +111,7 @@ function shellOpenApp(appId) {
 
   YUI.show("app_window");
   YUI.show("app_outlet");
-  YUI.renderFromJson("app_outlet", raw, false, app.json);
+  YUI.renderFromJson("app_outlet", raw, keepOld ? true : false, app.json);
   YUI.show(app.layerId);
 }
 

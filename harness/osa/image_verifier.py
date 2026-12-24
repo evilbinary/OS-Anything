@@ -47,6 +47,8 @@ def _run_script(
     timeout: int,
     stdin_text: str | None = None,
     input_delay: float = 0.0,
+    stop_patterns: list[str] | None = None,
+    stop_grace: float = 0.75,
 ) -> str:
     if os.name == "nt":
         command = ["cmd", "/c", str(script)]
@@ -61,12 +63,15 @@ def _run_script(
         start_new_session=os.name != "nt",
     )
     chunks: list[bytes] = []
+    wanted = [p.encode("utf-8") for p in (stop_patterns or []) if p]
+    matched = threading.Event()
 
     def drain_output() -> None:
         stream = proc.stdout
         if stream is None:
             return
         fd = stream.fileno()
+        seen = b""
         while True:
             try:
                 data = os.read(fd, 4096)
@@ -75,6 +80,10 @@ def _run_script(
             if not data:
                 break
             chunks.append(data)
+            if wanted and not matched.is_set():
+                seen += data
+                if all(pattern in seen for pattern in wanted):
+                    matched.set()
 
     reader = threading.Thread(target=drain_output, daemon=True)
     reader.start()
@@ -96,14 +105,28 @@ def _run_script(
             if closed:
                 break
             time.sleep(0.05)
-    try:
-        proc.wait(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        _kill_tree(proc)
-        try:
-            proc.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            pass
+    deadline = time.monotonic() + timeout
+    stop_deadline: float | None = None
+    while proc.poll() is None:
+        now = time.monotonic()
+        if matched.is_set() and stop_grace >= 0.0:
+            if stop_deadline is None:
+                stop_deadline = now + stop_grace
+            elif now >= stop_deadline:
+                _kill_tree(proc)
+                try:
+                    proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    pass
+                break
+        if now >= deadline:
+            _kill_tree(proc)
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                pass
+            break
+        time.sleep(0.02)
     reader.join(timeout=5)
     output = b"".join(chunks).decode("utf-8", errors="replace")
     return output.replace("\r\n", "\n").replace("\r", "\n")
@@ -316,12 +339,16 @@ def verify_image(image_dir: Path) -> dict:
     timeout = int(verify.get("timeout") or 45)
     stdin_text = verify.get("input")
     input_delay = float(verify.get("input_delay") or 3.0)
+    stop_on_expect = bool(verify.get("stop_on_expect", True))
+    stop_grace = float(verify.get("stop_grace", 0.75))
     output = _run_script(
         script,
         image_dir,
         timeout,
         stdin_text=stdin_text if isinstance(stdin_text, str) and stdin_text else None,
         input_delay=input_delay,
+        stop_patterns=list(expect) if stop_on_expect else None,
+        stop_grace=stop_grace,
     )
     log_path = image_dir / "verify-image.log"
     log_path.write_text(output, encoding="utf-8")

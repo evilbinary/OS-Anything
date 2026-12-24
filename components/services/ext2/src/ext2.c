@@ -43,6 +43,7 @@ static unsigned int g_inodes_count;
 static unsigned int g_inodes_per_group;
 static unsigned int g_blocks_count;
 static unsigned int g_block_size;
+static unsigned int g_alloc_track;
 static unsigned int g_block_bitmap_block;
 static unsigned int g_inode_bitmap_block;
 static unsigned int g_first_ino = 11;
@@ -693,6 +694,7 @@ static int ensure_block(ext2_inode_t *inode, unsigned int index,
             if (rc < 0) {
                 return rc;
             }
+            g_alloc_track++;
             memset(g_block, 0, g_block_size);
             rc = write_block(block, g_block);
             if (rc < 0) {
@@ -711,6 +713,7 @@ static int ensure_block(ext2_inode_t *inode, unsigned int index,
             if (rc < 0) {
                 return rc;
             }
+            g_alloc_track++;
             memset(g_block, 0, g_block_size);
             rc = write_block(block, g_block);
             if (rc < 0) {
@@ -729,6 +732,7 @@ static int ensure_block(ext2_inode_t *inode, unsigned int index,
             if (rc < 0) {
                 return rc;
             }
+            g_alloc_track++;
             memset(g_block2, 0, g_block_size);
             rc = write_block(block, g_block2);
             if (rc < 0) {
@@ -758,6 +762,7 @@ static int ensure_block(ext2_inode_t *inode, unsigned int index,
         if (rc < 0) {
             return rc;
         }
+        g_alloc_track++;
         memset(g_block, 0, g_block_size);
         rc = write_block(block, g_block);
         if (rc < 0) {
@@ -775,6 +780,7 @@ static int ensure_block(ext2_inode_t *inode, unsigned int index,
         if (rc < 0) {
             return rc;
         }
+        g_alloc_track++;
         memset(g_block2, 0, g_block_size);
         rc = write_block(outer_block, g_block2);
         if (rc < 0) {
@@ -798,6 +804,7 @@ static int ensure_block(ext2_inode_t *inode, unsigned int index,
         if (rc < 0) {
             return rc;
         }
+        g_alloc_track++;
         g_block2[inner * 4 + 0] = (unsigned char)(block & 0xFF);
         g_block2[inner * 4 + 1] = (unsigned char)((block >> 8) & 0xFF);
         g_block2[inner * 4 + 2] = (unsigned char)((block >> 16) & 0xFF);
@@ -842,13 +849,7 @@ long ext2_write(int ino, unsigned long offset, const void *buf,
     if (needed > 12 + per_block + per_block * per_block) {
         return -38;
     }
-    for (unsigned int i = 0; i < needed; i++) {
-        unsigned int block = 0;
-        rc = ensure_block(&node, i, &block);
-        if (rc < 0) {
-            return rc;
-        }
-    }
+    g_alloc_track = 0;
 
     for (unsigned long pos = node.size; pos < offset;) {
         unsigned int index = (unsigned int)(pos / g_block_size);
@@ -899,47 +900,7 @@ long ext2_write(int ino, unsigned long offset, const void *buf,
     if (end > node.size) {
         node.size = (unsigned int)end;
     }
-    unsigned int data_blocks = 0;
-    for (int i = 0; i < 12; i++) {
-        if (node.block[i] != 0) {
-            data_blocks++;
-        }
-    }
-    if (node.block[12] != 0) {
-        unsigned int count = g_block_size / 4;
-        if (read_block(node.block[12], g_block) != 0) {
-            return -5;
-        }
-        for (unsigned int i = 0; i < count; i++) {
-            if (rd32(g_block + i * 4) != 0) {
-                data_blocks++;
-            }
-        }
-        data_blocks++;
-    }
-    if (node.block[13] != 0) {
-        unsigned int count = g_block_size / 4;
-        if (read_block(node.block[13], g_block) != 0) {
-            return -5;
-        }
-        for (unsigned int i = 0; i < count; i++) {
-            unsigned int outer = rd32(g_block + i * 4);
-            if (outer == 0) {
-                continue;
-            }
-            data_blocks++;
-            if (read_block(outer, g_block2) != 0) {
-                return -5;
-            }
-            for (unsigned int j = 0; j < count; j++) {
-                if (rd32(g_block2 + j * 4) != 0) {
-                    data_blocks++;
-                }
-            }
-        }
-        data_blocks++;
-    }
-    node.blocks = data_blocks * (g_block_size / EXT2_SECTOR_SIZE);
+    node.blocks += g_alloc_track * (g_block_size / EXT2_SECTOR_SIZE);
     rc = write_inode(ino, &node);
     if (rc < 0) {
         return rc;
