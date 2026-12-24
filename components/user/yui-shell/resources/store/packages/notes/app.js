@@ -38,7 +38,7 @@ function notesOpen(idx) {
   for (var i = 0; i < NOTES_DATA.length; i++) {
     YUI.update({
       target: "notes_item_" + i,
-      change: { bgColor: i === idx ? "#89B4FA33" : "#FFFFFF0A" }
+      change: { variant: "note-item" + (i === idx ? " note-on" : "") }
     });
   }
   notesUpdateStatus();

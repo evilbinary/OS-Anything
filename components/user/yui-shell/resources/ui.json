@@ -11,11 +11,8 @@
   "layout": {
     "type": "absolute"
   },
-  "style": {
-    "bgColor": "#050507",
-    "color": "#eef1f6"
-  },
   "js": [
+    "lib/theme.js",
     "registry.js",
     "shell.js"
   ],
@@ -34,11 +31,7 @@
         1280,
         720
       ],
-      "source": "wallpaper.jpg",
-      "style": {
-        "mode": "stretch",
-        "borderRadius": 0
-      }
+      "source": "wallpaper.jpg"
     },
     {
       "id": "wallpaper_tint",
@@ -50,10 +43,7 @@
       "size": [
         1280,
         720
-      ],
-      "style": {
-        "bgColor": "#04040A26"
-      }
+      ]
     },
     {
       "id": "app_window",
@@ -67,12 +57,6 @@
         560
       ],
       "visible": false,
-      "style": {
-        "bgColor": "#0B0C13F0",
-        "borderRadius": 22,
-        "borderColor": "#FFFFFF26",
-        "borderWidth": 1
-      },
       "layout": {
         "type": "absolute"
       },
@@ -87,11 +71,7 @@
           "size": [
             12,
             12
-          ],
-          "style": {
-            "bgColor": "#FF5F57",
-            "borderRadius": 6
-          }
+          ]
         },
         {
           "id": "win_dot_y",
@@ -103,11 +83,7 @@
           "size": [
             12,
             12
-          ],
-          "style": {
-            "bgColor": "#FEBC2E",
-            "borderRadius": 6
-          }
+          ]
         },
         {
           "id": "win_dot_g",
@@ -119,11 +95,7 @@
           "size": [
             12,
             12
-          ],
-          "style": {
-            "bgColor": "#28C840",
-            "borderRadius": 6
-          }
+          ]
         },
         {
           "id": "win_badge",
@@ -136,10 +108,6 @@
             28,
             28
           ],
-          "style": {
-            "bgColor": "#89b4fa",
-            "borderRadius": 8
-          },
           "layout": {
             "type": "absolute"
           },
@@ -156,11 +124,6 @@
                 28
               ],
               "text": "F",
-              "style": {
-                "color": "#0B0C13",
-                "fontSize": 14,
-                "fontWeight": "bold"
-              },
               "textAlign": "center"
             }
           ]
@@ -177,11 +140,6 @@
             52
           ],
           "text": "App",
-          "style": {
-            "color": "#f5f7fb",
-            "fontSize": 17,
-            "fontWeight": "bold"
-          },
           "textAlign": "left"
         },
         {
@@ -196,10 +154,6 @@
             52
           ],
           "text": "",
-          "style": {
-            "color": "#8f98aa",
-            "fontSize": 12
-          },
           "textAlign": "left"
         },
         {
@@ -214,12 +168,6 @@
             32
           ],
           "text": "Close",
-          "style": {
-            "bgColor": "#FFFFFF12",
-            "color": "#dce2ee",
-            "fontSize": 13,
-            "borderRadius": 10
-          },
           "events": {
             "onClick": "@shellCloseApp"
           }
@@ -234,10 +182,7 @@
           "size": [
             1200,
             1
-          ],
-          "style": {
-            "bgColor": "#FFFFFF1A"
-          }
+          ]
         },
         {
           "id": "app_outlet",
@@ -269,13 +214,6 @@
         1280,
         44
       ],
-      "style": {
-        "bgColor": "#08080CB3",
-        "backdropFilter": true,
-        "blurRadius": 16,
-        "saturation": 1.0,
-        "brightness": 0.9
-      },
       "layout": {
         "type": "absolute"
       },
@@ -291,11 +229,7 @@
             26,
             26
           ],
-          "source": "yui-logo.png",
-          "style": {
-            "mode": "fit",
-            "borderRadius": 6
-          }
+          "source": "yui-logo.png"
         },
         {
           "id": "brand_app",
@@ -309,11 +243,6 @@
             44
           ],
           "text": "YUI Shell",
-          "style": {
-            "color": "#f8fafc",
-            "fontSize": 19,
-            "fontWeight": "bold"
-          },
           "textAlign": "left"
         },
         {
@@ -326,10 +255,7 @@
           "size": [
             1,
             20
-          ],
-          "style": {
-            "bgColor": "#FFFFFF24"
-          }
+          ]
         },
         {
           "id": "menu_file",
@@ -343,12 +269,6 @@
             34
           ],
           "text": "File",
-          "style": {
-            "bgColor": "transparent",
-            "color": "#dfe5f0",
-            "fontSize": 16,
-            "borderRadius": 10
-          },
           "events": {
             "onClick": "@shellMenuClick"
           }
@@ -365,12 +285,6 @@
             34
           ],
           "text": "Edit",
-          "style": {
-            "bgColor": "transparent",
-            "color": "#dfe5f0",
-            "fontSize": 16,
-            "borderRadius": 10
-          },
           "events": {
             "onClick": "@shellMenuClick"
           }
@@ -387,12 +301,6 @@
             34
           ],
           "text": "View",
-          "style": {
-            "bgColor": "transparent",
-            "color": "#dfe5f0",
-            "fontSize": 16,
-            "borderRadius": 10
-          },
           "events": {
             "onClick": "@shellMenuClick"
           }
@@ -409,12 +317,6 @@
             34
           ],
           "text": "Window",
-          "style": {
-            "bgColor": "transparent",
-            "color": "#dfe5f0",
-            "fontSize": 16,
-            "borderRadius": 10
-          },
           "events": {
             "onClick": "@shellMenuClick"
           }
@@ -431,12 +333,6 @@
             34
           ],
           "text": "Help",
-          "style": {
-            "bgColor": "transparent",
-            "color": "#dfe5f0",
-            "fontSize": 16,
-            "borderRadius": 10
-          },
           "events": {
             "onClick": "@shellMenuClick"
           }
@@ -445,21 +341,15 @@
           "id": "tray_bluetooth",
           "type": "Button",
           "position": [
-            978,
+            1032,
             5
           ],
           "size": [
-            40,
+            28,
             34
           ],
           "icon": "/apps/yui-shell/assets/tray_bluetooth.png",
           "iconSize": 22,
-          "style": {
-            "bgColor": "transparent",
-            "color": "#ffffff",
-            "fontSize": 14,
-            "borderRadius": 10
-          },
           "events": {
             "onClick": "@shellTrayClick"
           }
@@ -468,21 +358,15 @@
           "id": "tray_volume",
           "type": "Button",
           "position": [
-            1022,
+            1062,
             5
           ],
           "size": [
-            40,
+            28,
             34
           ],
           "icon": "/apps/yui-shell/assets/tray_volume.png",
-          "iconSize": 24,
-          "style": {
-            "bgColor": "transparent",
-            "color": "#ffffff",
-            "fontSize": 14,
-            "borderRadius": 10
-          },
+          "iconSize": 22,
           "events": {
             "onClick": "@shellTrayClick"
           }
@@ -491,21 +375,15 @@
           "id": "tray_wifi",
           "type": "Button",
           "position": [
-            1066,
+            1092,
             5
           ],
           "size": [
-            40,
+            28,
             34
           ],
           "icon": "/apps/yui-shell/assets/tray_wifi.png",
-          "iconSize": 24,
-          "style": {
-            "bgColor": "transparent",
-            "color": "#ffffff",
-            "fontSize": 14,
-            "borderRadius": 10
-          },
+          "iconSize": 22,
           "events": {
             "onClick": "@shellTrayClick"
           }
@@ -514,39 +392,29 @@
           "id": "tray_battery_text",
           "type": "Label",
           "position": [
-            1108,
+            1124,
             0
           ],
           "size": [
-            42,
+            36,
             44
           ],
           "text": "--%",
-          "style": {
-            "color": "#e8ecf3",
-            "fontSize": 14
-          },
           "textAlign": "center"
         },
         {
           "id": "tray_battery",
           "type": "Button",
           "position": [
-            1152,
+            1164,
             5
           ],
           "size": [
-            40,
+            28,
             34
           ],
           "icon": "/apps/yui-shell/assets/tray_battery.png",
-          "iconSize": 28,
-          "style": {
-            "bgColor": "transparent",
-            "color": "#ffffff",
-            "fontSize": 14,
-            "borderRadius": 10
-          },
+          "iconSize": 24,
           "events": {
             "onClick": "@shellTrayClick"
           }
@@ -563,11 +431,6 @@
             44
           ],
           "text": "15:42",
-          "style": {
-            "color": "#f8fafc",
-            "fontSize": 16,
-            "fontWeight": "bold"
-          },
           "textAlign": "center"
         },
         {
@@ -580,10 +443,7 @@
           "size": [
             1280,
             1
-          ],
-          "style": {
-            "bgColor": "#FFFFFF1A"
-          }
+          ]
         }
       ]
     },
@@ -599,19 +459,6 @@
         242
       ],
       "visible": false,
-      "style": {
-        "bgColor": "#08080CD9",
-        "borderRadius": 28,
-        "borderColor": "#FFFFFF29",
-        "borderWidth": 1,
-        "shadow": {
-          "offsetX": 0,
-          "offsetY": 14,
-          "blur": 32,
-          "spread": 0,
-          "color": "#00000099"
-        }
-      },
       "layout": {
         "type": "absolute"
       },
@@ -624,15 +471,10 @@
             16
           ],
           "size": [
-            296,
+            164,
             20
           ],
           "text": "CONTROL CENTER",
-          "style": {
-            "color": "#a5aebe",
-            "fontSize": 11,
-            "fontWeight": "bold"
-          },
           "textAlign": "left"
         },
         {
@@ -646,12 +488,6 @@
             144,
             74
           ],
-          "style": {
-            "bgColor": "#FFFFFF14",
-            "borderRadius": 20,
-            "borderColor": "#FFFFFF14",
-            "borderWidth": 1
-          },
           "layout": {
             "type": "absolute"
           },
@@ -668,10 +504,6 @@
                 18
               ],
               "text": "Wi-Fi",
-              "style": {
-                "color": "#c3cbd9",
-                "fontSize": 12
-              },
               "textAlign": "left"
             },
             {
@@ -686,11 +518,6 @@
                 26
               ],
               "text": "YUI-5G",
-              "style": {
-                "color": "#f8fafc",
-                "fontSize": 18,
-                "fontWeight": "bold"
-              },
               "textAlign": "left"
             },
             {
@@ -703,11 +530,7 @@
               "size": [
                 10,
                 10
-              ],
-              "style": {
-                "bgColor": "#89b4fa",
-                "borderRadius": 5
-              }
+              ]
             }
           ]
         },
@@ -722,12 +545,6 @@
             144,
             74
           ],
-          "style": {
-            "bgColor": "#FFFFFF14",
-            "borderRadius": 20,
-            "borderColor": "#FFFFFF14",
-            "borderWidth": 1
-          },
           "layout": {
             "type": "absolute"
           },
@@ -744,10 +561,6 @@
                 18
               ],
               "text": "Battery",
-              "style": {
-                "color": "#c3cbd9",
-                "fontSize": 12
-              },
               "textAlign": "left"
             },
             {
@@ -762,11 +575,6 @@
                 26
               ],
               "text": "82%",
-              "style": {
-                "color": "#f8fafc",
-                "fontSize": 18,
-                "fontWeight": "bold"
-              },
               "textAlign": "left"
             },
             {
@@ -779,11 +587,7 @@
               "size": [
                 10,
                 10
-              ],
-              "style": {
-                "bgColor": "#a6e3a1",
-                "borderRadius": 5
-              }
+              ]
             }
           ]
         },
@@ -798,12 +602,6 @@
             144,
             74
           ],
-          "style": {
-            "bgColor": "#FFFFFF14",
-            "borderRadius": 20,
-            "borderColor": "#FFFFFF14",
-            "borderWidth": 1
-          },
           "layout": {
             "type": "absolute"
           },
@@ -820,10 +618,6 @@
                 18
               ],
               "text": "Volume",
-              "style": {
-                "color": "#c3cbd9",
-                "fontSize": 12
-              },
               "textAlign": "left"
             },
             {
@@ -838,11 +632,6 @@
                 26
               ],
               "text": "70%",
-              "style": {
-                "color": "#f8fafc",
-                "fontSize": 18,
-                "fontWeight": "bold"
-              },
               "textAlign": "left"
             },
             {
@@ -855,11 +644,7 @@
               "size": [
                 10,
                 10
-              ],
-              "style": {
-                "bgColor": "#cba6f7",
-                "borderRadius": 5
-              }
+              ]
             }
           ]
         },
@@ -874,12 +659,6 @@
             144,
             74
           ],
-          "style": {
-            "bgColor": "#FFFFFF14",
-            "borderRadius": 20,
-            "borderColor": "#FFFFFF14",
-            "borderWidth": 1
-          },
           "layout": {
             "type": "absolute"
           },
@@ -896,10 +675,6 @@
                 18
               ],
               "text": "Bluetooth",
-              "style": {
-                "color": "#c3cbd9",
-                "fontSize": 12
-              },
               "textAlign": "left"
             },
             {
@@ -914,11 +689,6 @@
                 26
               ],
               "text": "On",
-              "style": {
-                "color": "#f8fafc",
-                "fontSize": 18,
-                "fontWeight": "bold"
-              },
               "textAlign": "left"
             },
             {
@@ -931,11 +701,7 @@
               "size": [
                 10,
                 10
-              ],
-              "style": {
-                "bgColor": "#89dceb",
-                "borderRadius": 5
-              }
+              ]
             }
           ]
         },
@@ -951,11 +717,23 @@
             16
           ],
           "text": "YUI mquickjs · JSON + JS",
-          "style": {
-            "color": "#7f8796",
-            "fontSize": 11
-          },
           "textAlign": "left"
+        },
+        {
+          "id": "shell_theme_btn",
+          "type": "Button",
+          "position": [
+            198,
+            10
+          ],
+          "size": [
+            122,
+            26
+          ],
+          "text": "Theme: Dark",
+          "events": {
+            "onClick": "@shellThemeClick"
+          }
         }
       ]
     },
@@ -963,26 +741,13 @@
       "id": "dock",
       "type": "View",
       "position": [
-        383,
+        354,
         634
       ],
       "size": [
-        513,
+        571,
         68
       ],
-      "style": {
-        "bgColor": "#08080C80",
-        "borderRadius": 21,
-        "borderColor": "#FFFFFF29",
-        "borderWidth": 1,
-        "shadow": {
-          "offsetX": 0,
-          "offsetY": 10,
-          "blur": 28,
-          "spread": 0,
-          "color": "#00000099"
-        }
-      },
       "layout": {
         "type": "absolute"
       },
@@ -998,13 +763,7 @@
             54,
             54
           ],
-          "visible": false,
-          "style": {
-            "bgColor": "#FFFFFF1A",
-            "borderRadius": 15,
-            "borderColor": "#89B4FA80",
-            "borderWidth": 1
-          }
+          "visible": false
         },
         {
           "id": "dock_files",
@@ -1019,12 +778,6 @@
           ],
           "icon": "/apps/yui-shell/assets/dock_files.png",
           "iconSize": 48,
-          "style": {
-            "bgColor": "transparent",
-            "color": "#ffffff",
-            "fontSize": 14,
-            "borderRadius": 12
-          },
           "events": {
             "onClick": "@shellDockClick"
           }
@@ -1042,12 +795,6 @@
           ],
           "icon": "/apps/yui-shell/assets/dock_terminal.png",
           "iconSize": 48,
-          "style": {
-            "bgColor": "transparent",
-            "color": "#ffffff",
-            "fontSize": 14,
-            "borderRadius": 12
-          },
           "events": {
             "onClick": "@shellDockClick"
           }
@@ -1065,12 +812,6 @@
           ],
           "icon": "/apps/yui-shell/assets/dock_editor.png",
           "iconSize": 48,
-          "style": {
-            "bgColor": "transparent",
-            "color": "#ffffff",
-            "fontSize": 14,
-            "borderRadius": 12
-          },
           "events": {
             "onClick": "@shellDockClick"
           }
@@ -1088,12 +829,6 @@
           ],
           "icon": "/apps/yui-shell/assets/dock_browser.png",
           "iconSize": 48,
-          "style": {
-            "bgColor": "transparent",
-            "color": "#ffffff",
-            "fontSize": 14,
-            "borderRadius": 12
-          },
           "events": {
             "onClick": "@shellDockClick"
           }
@@ -1111,12 +846,6 @@
           ],
           "icon": "/apps/yui-shell/assets/dock_music.png",
           "iconSize": 48,
-          "style": {
-            "bgColor": "transparent",
-            "color": "#ffffff",
-            "fontSize": 14,
-            "borderRadius": 12
-          },
           "events": {
             "onClick": "@shellDockClick"
           }
@@ -1134,12 +863,6 @@
           ],
           "icon": "/apps/yui-shell/assets/dock_gallery.png",
           "iconSize": 48,
-          "style": {
-            "bgColor": "transparent",
-            "color": "#ffffff",
-            "fontSize": 14,
-            "borderRadius": 12
-          },
           "events": {
             "onClick": "@shellDockClick"
           }
@@ -1157,12 +880,23 @@
           ],
           "icon": "/apps/yui-shell/assets/dock_store.png",
           "iconSize": 48,
-          "style": {
-            "bgColor": "transparent",
-            "color": "#ffffff",
-            "fontSize": 14,
-            "borderRadius": 12
-          },
+          "events": {
+            "onClick": "@shellDockClick"
+          }
+        },
+        {
+          "id": "dock_tasks",
+          "type": "Button",
+          "position": [
+            430,
+            8
+          ],
+          "size": [
+            48,
+            48
+          ],
+          "icon": "/apps/yui-shell/assets/dock_tasks.png",
+          "iconSize": 48,
           "events": {
             "onClick": "@shellDockClick"
           }
@@ -1171,7 +905,7 @@
           "id": "dock_settings",
           "type": "Button",
           "position": [
-            441,
+            499,
             8
           ],
           "size": [
@@ -1180,12 +914,6 @@
           ],
           "icon": "/apps/yui-shell/assets/dock_settings.png",
           "iconSize": 48,
-          "style": {
-            "bgColor": "transparent",
-            "color": "#ffffff",
-            "fontSize": 14,
-            "borderRadius": 12
-          },
           "events": {
             "onClick": "@shellDockClick"
           }
@@ -1194,16 +922,13 @@
           "id": "dock_separator",
           "type": "View",
           "position": [
-            430,
+            488,
             15
           ],
           "size": [
             1,
             38
-          ],
-          "style": {
-            "bgColor": "#FFFFFF33"
-          }
+          ]
         },
         {
           "id": "dock_dot_0",
@@ -1216,11 +941,7 @@
             6,
             4
           ],
-          "visible": false,
-          "style": {
-            "bgColor": "#89b4fa",
-            "borderRadius": 2
-          }
+          "visible": false
         },
         {
           "id": "dock_dot_1",
@@ -1233,11 +954,7 @@
             6,
             4
           ],
-          "visible": false,
-          "style": {
-            "bgColor": "#89b4fa",
-            "borderRadius": 2
-          }
+          "visible": false
         },
         {
           "id": "dock_dot_2",
@@ -1250,11 +967,7 @@
             6,
             4
           ],
-          "visible": false,
-          "style": {
-            "bgColor": "#89b4fa",
-            "borderRadius": 2
-          }
+          "visible": false
         },
         {
           "id": "dock_dot_3",
@@ -1267,11 +980,7 @@
             6,
             4
           ],
-          "visible": false,
-          "style": {
-            "bgColor": "#89b4fa",
-            "borderRadius": 2
-          }
+          "visible": false
         },
         {
           "id": "dock_dot_4",
@@ -1284,11 +993,7 @@
             6,
             4
           ],
-          "visible": false,
-          "style": {
-            "bgColor": "#89b4fa",
-            "borderRadius": 2
-          }
+          "visible": false
         },
         {
           "id": "dock_dot_5",
@@ -1301,11 +1006,7 @@
             6,
             4
           ],
-          "visible": false,
-          "style": {
-            "bgColor": "#89b4fa",
-            "borderRadius": 2
-          }
+          "visible": false
         },
         {
           "id": "dock_dot_6",
@@ -1318,28 +1019,33 @@
             6,
             4
           ],
-          "visible": false,
-          "style": {
-            "bgColor": "#89b4fa",
-            "borderRadius": 2
-          }
+          "visible": false
         },
         {
           "id": "dock_dot_7",
           "type": "View",
           "position": [
-            462,
+            451,
             58
           ],
           "size": [
             6,
             4
           ],
-          "visible": false,
-          "style": {
-            "bgColor": "#89b4fa",
-            "borderRadius": 2
-          }
+          "visible": false
+        },
+        {
+          "id": "dock_dot_8",
+          "type": "View",
+          "position": [
+            520,
+            58
+          ],
+          "size": [
+            6,
+            4
+          ],
+          "visible": false
         }
       ]
     }

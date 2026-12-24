@@ -18,10 +18,6 @@
   ],
   "font": "/apps/yui-shell/assets/Roboto-Regular.ttf",
   "fontSize": 14,
-  "style": {
-    "color": "#eef1f6",
-    "bgColor": "#0B0C13"
-  },
   "layout": {
     "type": "absolute"
   },
@@ -43,12 +39,6 @@
         830,
         480
       ],
-      "style": {
-        "bgColor": "#05060A",
-        "borderRadius": 16,
-        "borderColor": "#FFFFFF14",
-        "borderWidth": 1
-      },
       "layout": {
         "type": "absolute"
       },
@@ -65,11 +55,6 @@
             18
           ],
           "text": "yui-shell — tty0",
-          "style": {
-            "color": "#8f98aa",
-            "fontSize": 12,
-            "fontWeight": "bold"
-          },
           "textAlign": "left"
         },
         {
@@ -84,10 +69,6 @@
             18
           ],
           "text": "EL0 · aarch64 · mquickjs",
-          "style": {
-            "color": "#6f7888",
-            "fontSize": 11
-          },
           "textAlign": "right"
         },
         {
@@ -100,10 +81,7 @@
           "size": [
             790,
             1
-          ],
-          "style": {
-            "bgColor": "#FFFFFF12"
-          }
+          ]
         },
         {
           "id": "term_output",
@@ -119,18 +97,7 @@
           "text": "",
           "multiline": true,
           "editable": false,
-          "scrollable": 1,
-          "style": {
-            "bgColor": "#05060A",
-            "color": "#d7e0ee",
-            "fontSize": 13,
-            "padding": [
-              6,
-              8,
-              6,
-              8
-            ]
-          }
+          "scrollable": 1
         },
         {
           "id": "term_chip_help",
@@ -144,12 +111,6 @@
             28
           ],
           "text": "help",
-          "style": {
-            "bgColor": "#FFFFFF12",
-            "color": "#cfd8e6",
-            "fontSize": 12,
-            "borderRadius": 9
-          },
           "events": {
             "onClick": "@termChipClick"
           }
@@ -166,12 +127,6 @@
             28
           ],
           "text": "ls",
-          "style": {
-            "bgColor": "#FFFFFF12",
-            "color": "#cfd8e6",
-            "fontSize": 12,
-            "borderRadius": 9
-          },
           "events": {
             "onClick": "@termChipClick"
           }
@@ -188,12 +143,6 @@
             28
           ],
           "text": "uname",
-          "style": {
-            "bgColor": "#FFFFFF12",
-            "color": "#cfd8e6",
-            "fontSize": 12,
-            "borderRadius": 9
-          },
           "events": {
             "onClick": "@termChipClick"
           }
@@ -210,12 +159,6 @@
             28
           ],
           "text": "date",
-          "style": {
-            "bgColor": "#FFFFFF12",
-            "color": "#cfd8e6",
-            "fontSize": 12,
-            "borderRadius": 9
-          },
           "events": {
             "onClick": "@termChipClick"
           }
@@ -232,12 +175,6 @@
             28
           ],
           "text": "clear",
-          "style": {
-            "bgColor": "#FFFFFF12",
-            "color": "#cfd8e6",
-            "fontSize": 12,
-            "borderRadius": 9
-          },
           "events": {
             "onClick": "@termChipClick"
           }
@@ -254,11 +191,6 @@
             32
           ],
           "text": "$",
-          "style": {
-            "color": "#a6e3a1",
-            "fontSize": 16,
-            "fontWeight": "bold"
-          },
           "textAlign": "left"
         },
         {
@@ -273,17 +205,7 @@
             32
           ],
           "placeholder": "Type a command...",
-          "maxLength": 120,
-          "style": {
-            "bgColor": "#0C0E16",
-            "textColor": "#e6edf7",
-            "color": "#e6edf7",
-            "borderColor": "#2A3144",
-            "focusBorderColor": "#89b4fa",
-            "cursorColor": "#89b4fa",
-            "fontSize": 13,
-            "borderRadius": 8
-          }
+          "maxLength": 120
         },
         {
           "id": "term_run_btn",
@@ -297,13 +219,6 @@
             32
           ],
           "text": "Run",
-          "style": {
-            "bgColor": "#89b4fa",
-            "color": "#0b0c12",
-            "fontSize": 13,
-            "borderRadius": 9,
-            "fontWeight": "bold"
-          },
           "events": {
             "onClick": "@termRunClick"
           }
@@ -320,10 +235,6 @@
             16
           ],
           "text": "Quick chips run common commands · Type and press Run",
-          "style": {
-            "color": "#5f6a7d",
-            "fontSize": 11
-          },
           "textAlign": "left"
         }
       ]
@@ -339,12 +250,6 @@
         314,
         480
       ],
-      "style": {
-        "bgColor": "#FFFFFF08",
-        "borderRadius": 16,
-        "borderColor": "#FFFFFF12",
-        "borderWidth": 1
-      },
       "layout": {
         "type": "absolute"
       },
@@ -361,11 +266,6 @@
             16
           ],
           "text": "SESSION",
-          "style": {
-            "color": "#7f8796",
-            "fontSize": 11,
-            "fontWeight": "bold"
-          },
           "textAlign": "left"
         },
         {
@@ -380,10 +280,6 @@
             20
           ],
           "text": "System  ·  OS-Anything EL0",
-          "style": {
-            "color": "#cbd5e2",
-            "fontSize": 12
-          },
           "textAlign": "left"
         },
         {
@@ -398,10 +294,6 @@
             20
           ],
           "text": "Runtime  ·  mquickjs",
-          "style": {
-            "color": "#cbd5e2",
-            "fontSize": 12
-          },
           "textAlign": "left"
         },
         {
@@ -416,10 +308,6 @@
             20
           ],
           "text": "Last  ·  —",
-          "style": {
-            "color": "#cbd5e2",
-            "fontSize": 12
-          },
           "textAlign": "left"
         },
         {
@@ -434,10 +322,6 @@
             20
           ],
           "text": "Commands  ·  0",
-          "style": {
-            "color": "#cbd5e2",
-            "fontSize": 12
-          },
           "textAlign": "left"
         },
         {
@@ -450,10 +334,7 @@
           "size": [
             274,
             1
-          ],
-          "style": {
-            "bgColor": "#FFFFFF12"
-          }
+          ]
         },
         {
           "id": "term_side_help_title",
@@ -467,11 +348,6 @@
             16
           ],
           "text": "COMMANDS",
-          "style": {
-            "color": "#7f8796",
-            "fontSize": 11,
-            "fontWeight": "bold"
-          },
           "textAlign": "left"
         },
         {
@@ -486,10 +362,6 @@
             18
           ],
           "text": "help · show commands",
-          "style": {
-            "color": "#98a2b3",
-            "fontSize": 12
-          },
           "textAlign": "left"
         },
         {
@@ -504,10 +376,6 @@
             18
           ],
           "text": "ls [path] · list files",
-          "style": {
-            "color": "#98a2b3",
-            "fontSize": 12
-          },
           "textAlign": "left"
         },
         {
@@ -522,10 +390,6 @@
             18
           ],
           "text": "uname · system info",
-          "style": {
-            "color": "#98a2b3",
-            "fontSize": 12
-          },
           "textAlign": "left"
         },
         {
@@ -540,10 +404,6 @@
             18
           ],
           "text": "date · epoch time",
-          "style": {
-            "color": "#98a2b3",
-            "fontSize": 12
-          },
           "textAlign": "left"
         },
         {
@@ -558,10 +418,6 @@
             18
           ],
           "text": "echo <text> · print text",
-          "style": {
-            "color": "#98a2b3",
-            "fontSize": 12
-          },
           "textAlign": "left"
         },
         {
@@ -576,10 +432,6 @@
             18
           ],
           "text": "apps · installed apps",
-          "style": {
-            "color": "#98a2b3",
-            "fontSize": 12
-          },
           "textAlign": "left"
         },
         {
@@ -594,10 +446,6 @@
             18
           ],
           "text": "clear · clear screen",
-          "style": {
-            "color": "#98a2b3",
-            "fontSize": 12
-          },
           "textAlign": "left"
         },
         {
@@ -612,10 +460,6 @@
             44
           ],
           "text": "Commands run in JavaScript via YUI.listDir / YUI.readFile / YUI.update.",
-          "style": {
-            "color": "#6f7888",
-            "fontSize": 11
-          },
           "textAlign": "left"
         }
       ]

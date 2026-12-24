@@ -18,10 +18,6 @@
   ],
   "font": "/apps/yui-shell/assets/Roboto-Regular.ttf",
   "fontSize": 14,
-  "style": {
-    "color": "#eef1f6",
-    "bgColor": "#0B0C13"
-  },
   "layout": {
     "type": "absolute"
   },
@@ -44,11 +40,6 @@
         24
       ],
       "text": "Photo Library",
-      "style": {
-        "color": "#f8fafc",
-        "fontSize": 18,
-        "fontWeight": "bold"
-      },
       "textAlign": "left"
     },
     {
@@ -63,10 +54,6 @@
         16
       ],
       "text": "6 photos · Local album",
-      "style": {
-        "color": "#8f98aa",
-        "fontSize": 12
-      },
       "textAlign": "left"
     },
     {
@@ -80,12 +67,6 @@
         716,
         418
       ],
-      "style": {
-        "bgColor": "#FFFFFF08",
-        "borderRadius": 16,
-        "borderColor": "#FFFFFF12",
-        "borderWidth": 1
-      },
       "layout": {
         "type": "absolute"
       },
@@ -101,12 +82,6 @@
             220,
             188
           ],
-          "style": {
-            "bgColor": "#FFFFFF0A",
-            "borderRadius": 14,
-            "borderColor": "#FFFFFF10",
-            "borderWidth": 1
-          },
           "layout": {
             "type": "absolute"
           },
@@ -123,10 +98,6 @@
                 120
               ],
               "source": "/apps/yui-shell/assets/gallery/gallery_1.png",
-              "style": {
-                "mode": "stretch",
-                "borderRadius": 10
-              },
               "events": {
                 "onClick": "@galleryClick"
               }
@@ -143,11 +114,6 @@
                 20
               ],
               "text": "Aurora Fields",
-              "style": {
-                "color": "#e9edf5",
-                "fontSize": 13,
-                "fontWeight": "bold"
-              },
               "textAlign": "left",
               "events": {
                 "onClick": "@galleryClick"
@@ -165,10 +131,6 @@
                 16
               ],
               "text": "Landscape",
-              "style": {
-                "color": "#8f98aa",
-                "fontSize": 11
-              },
               "textAlign": "left",
               "events": {
                 "onClick": "@galleryClick"
@@ -186,9 +148,6 @@
                 120
               ],
               "text": "",
-              "style": {
-                "color": "#00000000"
-              },
               "events": {
                 "onClick": "@galleryClick"
               }
@@ -196,7 +155,8 @@
           ],
           "events": {
             "onClick": "@galleryClick"
-          }
+          },
+          "variant": "gallery-tile gallery-tile-sel"
         },
         {
           "id": "gallery_tile_1",
@@ -209,12 +169,6 @@
             220,
             188
           ],
-          "style": {
-            "bgColor": "#FFFFFF0A",
-            "borderRadius": 14,
-            "borderColor": "#FFFFFF10",
-            "borderWidth": 1
-          },
           "layout": {
             "type": "absolute"
           },
@@ -231,10 +185,6 @@
                 120
               ],
               "source": "/apps/yui-shell/assets/gallery/gallery_2.png",
-              "style": {
-                "mode": "stretch",
-                "borderRadius": 10
-              },
               "events": {
                 "onClick": "@galleryClick"
               }
@@ -251,11 +201,6 @@
                 20
               ],
               "text": "Copper Dunes",
-              "style": {
-                "color": "#e9edf5",
-                "fontSize": 13,
-                "fontWeight": "bold"
-              },
               "textAlign": "left",
               "events": {
                 "onClick": "@galleryClick"
@@ -273,10 +218,6 @@
                 16
               ],
               "text": "Landscape",
-              "style": {
-                "color": "#8f98aa",
-                "fontSize": 11
-              },
               "textAlign": "left",
               "events": {
                 "onClick": "@galleryClick"
@@ -294,9 +235,6 @@
                 120
               ],
               "text": "",
-              "style": {
-                "color": "#00000000"
-              },
               "events": {
                 "onClick": "@galleryClick"
               }
@@ -304,7 +242,8 @@
           ],
           "events": {
             "onClick": "@galleryClick"
-          }
+          },
+          "variant": "gallery-tile"
         },
         {
           "id": "gallery_tile_2",
@@ -317,12 +256,6 @@
             220,
             188
           ],
-          "style": {
-            "bgColor": "#FFFFFF0A",
-            "borderRadius": 14,
-            "borderColor": "#FFFFFF10",
-            "borderWidth": 1
-          },
           "layout": {
             "type": "absolute"
           },
@@ -339,10 +272,6 @@
                 120
               ],
               "source": "/apps/yui-shell/assets/gallery/gallery_3.png",
-              "style": {
-                "mode": "stretch",
-                "borderRadius": 10
-              },
               "events": {
                 "onClick": "@galleryClick"
               }
@@ -359,11 +288,6 @@
                 20
               ],
               "text": "Glass Harbor",
-              "style": {
-                "color": "#e9edf5",
-                "fontSize": 13,
-                "fontWeight": "bold"
-              },
               "textAlign": "left",
               "events": {
                 "onClick": "@galleryClick"
@@ -381,10 +305,6 @@
                 16
               ],
               "text": "City",
-              "style": {
-                "color": "#8f98aa",
-                "fontSize": 11
-              },
               "textAlign": "left",
               "events": {
                 "onClick": "@galleryClick"
@@ -402,9 +322,6 @@
                 120
               ],
               "text": "",
-              "style": {
-                "color": "#00000000"
-              },
               "events": {
                 "onClick": "@galleryClick"
               }
@@ -412,7 +329,8 @@
           ],
           "events": {
             "onClick": "@galleryClick"
-          }
+          },
+          "variant": "gallery-tile"
         },
         {
           "id": "gallery_tile_3",
@@ -425,12 +343,6 @@
             220,
             188
           ],
-          "style": {
-            "bgColor": "#FFFFFF0A",
-            "borderRadius": 14,
-            "borderColor": "#FFFFFF10",
-            "borderWidth": 1
-          },
           "layout": {
             "type": "absolute"
           },
@@ -447,10 +359,6 @@
                 120
               ],
               "source": "/apps/yui-shell/assets/gallery/gallery_4.png",
-              "style": {
-                "mode": "stretch",
-                "borderRadius": 10
-              },
               "events": {
                 "onClick": "@galleryClick"
               }
@@ -467,11 +375,6 @@
                 20
               ],
               "text": "Lumen Bloom",
-              "style": {
-                "color": "#e9edf5",
-                "fontSize": 13,
-                "fontWeight": "bold"
-              },
               "textAlign": "left",
               "events": {
                 "onClick": "@galleryClick"
@@ -489,10 +392,6 @@
                 16
               ],
               "text": "Abstract",
-              "style": {
-                "color": "#8f98aa",
-                "fontSize": 11
-              },
               "textAlign": "left",
               "events": {
                 "onClick": "@galleryClick"
@@ -510,9 +409,6 @@
                 120
               ],
               "text": "",
-              "style": {
-                "color": "#00000000"
-              },
               "events": {
                 "onClick": "@galleryClick"
               }
@@ -520,7 +416,8 @@
           ],
           "events": {
             "onClick": "@galleryClick"
-          }
+          },
+          "variant": "gallery-tile"
         },
         {
           "id": "gallery_tile_4",
@@ -533,12 +430,6 @@
             220,
             188
           ],
-          "style": {
-            "bgColor": "#FFFFFF0A",
-            "borderRadius": 14,
-            "borderColor": "#FFFFFF10",
-            "borderWidth": 1
-          },
           "layout": {
             "type": "absolute"
           },
@@ -555,10 +446,6 @@
                 120
               ],
               "source": "/apps/yui-shell/assets/gallery/gallery_5.png",
-              "style": {
-                "mode": "stretch",
-                "borderRadius": 10
-              },
               "events": {
                 "onClick": "@galleryClick"
               }
@@ -575,11 +462,6 @@
                 20
               ],
               "text": "Violet Ridge",
-              "style": {
-                "color": "#e9edf5",
-                "fontSize": 13,
-                "fontWeight": "bold"
-              },
               "textAlign": "left",
               "events": {
                 "onClick": "@galleryClick"
@@ -597,10 +479,6 @@
                 16
               ],
               "text": "Abstract",
-              "style": {
-                "color": "#8f98aa",
-                "fontSize": 11
-              },
               "textAlign": "left",
               "events": {
                 "onClick": "@galleryClick"
@@ -618,9 +496,6 @@
                 120
               ],
               "text": "",
-              "style": {
-                "color": "#00000000"
-              },
               "events": {
                 "onClick": "@galleryClick"
               }
@@ -628,7 +503,8 @@
           ],
           "events": {
             "onClick": "@galleryClick"
-          }
+          },
+          "variant": "gallery-tile"
         },
         {
           "id": "gallery_tile_5",
@@ -641,12 +517,6 @@
             220,
             188
           ],
-          "style": {
-            "bgColor": "#FFFFFF0A",
-            "borderRadius": 14,
-            "borderColor": "#FFFFFF10",
-            "borderWidth": 1
-          },
           "layout": {
             "type": "absolute"
           },
@@ -663,10 +533,6 @@
                 120
               ],
               "source": "/apps/yui-shell/assets/gallery/gallery_6.png",
-              "style": {
-                "mode": "stretch",
-                "borderRadius": 10
-              },
               "events": {
                 "onClick": "@galleryClick"
               }
@@ -683,11 +549,6 @@
                 20
               ],
               "text": "Solar Drift",
-              "style": {
-                "color": "#e9edf5",
-                "fontSize": 13,
-                "fontWeight": "bold"
-              },
               "textAlign": "left",
               "events": {
                 "onClick": "@galleryClick"
@@ -705,10 +566,6 @@
                 16
               ],
               "text": "Abstract",
-              "style": {
-                "color": "#8f98aa",
-                "fontSize": 11
-              },
               "textAlign": "left",
               "events": {
                 "onClick": "@galleryClick"
@@ -726,9 +583,6 @@
                 120
               ],
               "text": "",
-              "style": {
-                "color": "#00000000"
-              },
               "events": {
                 "onClick": "@galleryClick"
               }
@@ -736,7 +590,8 @@
           ],
           "events": {
             "onClick": "@galleryClick"
-          }
+          },
+          "variant": "gallery-tile"
         }
       ]
     },
@@ -751,12 +606,6 @@
         428,
         418
       ],
-      "style": {
-        "bgColor": "#FFFFFF08",
-        "borderRadius": 16,
-        "borderColor": "#FFFFFF12",
-        "borderWidth": 1
-      },
       "layout": {
         "type": "absolute"
       },
@@ -773,10 +622,6 @@
             237
           ],
           "source": "/apps/yui-shell/assets/gallery/gallery_1.png",
-          "style": {
-            "mode": "stretch",
-            "borderRadius": 14
-          },
           "visible": false,
           "events": {
             "onClick": "@galleryClick"
@@ -794,10 +639,6 @@
             237
           ],
           "source": "/apps/yui-shell/assets/gallery/gallery_2.png",
-          "style": {
-            "mode": "stretch",
-            "borderRadius": 14
-          },
           "visible": false,
           "events": {
             "onClick": "@galleryClick"
@@ -815,10 +656,6 @@
             237
           ],
           "source": "/apps/yui-shell/assets/gallery/gallery_3.png",
-          "style": {
-            "mode": "stretch",
-            "borderRadius": 14
-          },
           "visible": false,
           "events": {
             "onClick": "@galleryClick"
@@ -836,10 +673,6 @@
             237
           ],
           "source": "/apps/yui-shell/assets/gallery/gallery_4.png",
-          "style": {
-            "mode": "stretch",
-            "borderRadius": 14
-          },
           "visible": false,
           "events": {
             "onClick": "@galleryClick"
@@ -857,10 +690,6 @@
             237
           ],
           "source": "/apps/yui-shell/assets/gallery/gallery_5.png",
-          "style": {
-            "mode": "stretch",
-            "borderRadius": 14
-          },
           "visible": false,
           "events": {
             "onClick": "@galleryClick"
@@ -878,10 +707,6 @@
             237
           ],
           "source": "/apps/yui-shell/assets/gallery/gallery_6.png",
-          "style": {
-            "mode": "stretch",
-            "borderRadius": 14
-          },
           "visible": false,
           "events": {
             "onClick": "@galleryClick"
@@ -899,11 +724,6 @@
             26
           ],
           "text": "Aurora Fields",
-          "style": {
-            "color": "#f8fafc",
-            "fontSize": 18,
-            "fontWeight": "bold"
-          },
           "textAlign": "left"
         },
         {
@@ -918,11 +738,6 @@
             18
           ],
           "text": "Landscape · 1280×720 · 2.4 MB",
-          "style": {
-            "color": "#89b4fa",
-            "fontSize": 12,
-            "fontWeight": "bold"
-          },
           "textAlign": "left"
         },
         {
@@ -937,10 +752,6 @@
             20
           ],
           "text": "Northern lights over quiet hills.",
-          "style": {
-            "color": "#aeb7c6",
-            "fontSize": 12
-          },
           "textAlign": "left"
         },
         {
@@ -955,12 +766,6 @@
             36
           ],
           "text": "Prev",
-          "style": {
-            "bgColor": "#FFFFFF12",
-            "color": "#dfe5f0",
-            "fontSize": 13,
-            "borderRadius": 10
-          },
           "events": {
             "onClick": "@galleryClick"
           }
@@ -977,15 +782,10 @@
             36
           ],
           "text": "Favorite",
-          "style": {
-            "bgColor": "#FFFFFF12",
-            "color": "#dfe5f0",
-            "fontSize": 13,
-            "borderRadius": 10
-          },
           "events": {
             "onClick": "@galleryClick"
-          }
+          },
+          "variant": "fav-btn"
         },
         {
           "id": "gallery_next_btn",
@@ -999,12 +799,6 @@
             36
           ],
           "text": "Next",
-          "style": {
-            "bgColor": "#FFFFFF12",
-            "color": "#dfe5f0",
-            "fontSize": 13,
-            "borderRadius": 10
-          },
           "events": {
             "onClick": "@galleryClick"
           }

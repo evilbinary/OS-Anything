@@ -18,10 +18,6 @@
   ],
   "font": "/apps/yui-shell/assets/Roboto-Regular.ttf",
   "fontSize": 14,
-  "style": {
-    "color": "#eef1f6",
-    "bgColor": "#0B0C13"
-  },
   "layout": {
     "type": "absolute"
   },
@@ -43,12 +39,6 @@
         300,
         472
       ],
-      "style": {
-        "bgColor": "#FFFFFF08",
-        "borderRadius": 18,
-        "borderColor": "#FFFFFF12",
-        "borderWidth": 1
-      },
       "layout": {
         "type": "absolute"
       },
@@ -65,11 +55,6 @@
             18
           ],
           "text": "NOTES",
-          "style": {
-            "color": "#7f8796",
-            "fontSize": 11,
-            "fontWeight": "bold"
-          },
           "textAlign": "left"
         },
         {
@@ -84,15 +69,10 @@
             62
           ],
           "text": "Welcome to YUI",
-          "style": {
-            "bgColor": "#89B4FA33",
-            "color": "#eef1f6",
-            "fontSize": 14,
-            "borderRadius": 12
-          },
           "events": {
             "onClick": "@notesClick"
-          }
+          },
+          "variant": "note-item note-on"
         },
         {
           "id": "notes_item_1",
@@ -106,15 +86,10 @@
             62
           ],
           "text": "Shell checklist",
-          "style": {
-            "bgColor": "#FFFFFF0A",
-            "color": "#eef1f6",
-            "fontSize": 14,
-            "borderRadius": 12
-          },
           "events": {
             "onClick": "@notesClick"
-          }
+          },
+          "variant": "note-item"
         },
         {
           "id": "notes_item_2",
@@ -128,15 +103,10 @@
             62
           ],
           "text": "Package metadata",
-          "style": {
-            "bgColor": "#FFFFFF0A",
-            "color": "#eef1f6",
-            "fontSize": 14,
-            "borderRadius": 12
-          },
           "events": {
             "onClick": "@notesClick"
-          }
+          },
+          "variant": "note-item"
         },
         {
           "id": "notes_side_hint",
@@ -150,10 +120,6 @@
             46
           ],
           "text": "Notes is an installable App Store package rendered in the same window.",
-          "style": {
-            "color": "#6f7888",
-            "fontSize": 11
-          },
           "textAlign": "left"
         }
       ]
@@ -170,11 +136,6 @@
         26
       ],
       "text": "Welcome to YUI",
-      "style": {
-        "color": "#f8fafc",
-        "fontSize": 18,
-        "fontWeight": "bold"
-      },
       "textAlign": "left"
     },
     {
@@ -189,10 +150,6 @@
         26
       ],
       "text": "0 chars",
-      "style": {
-        "color": "#8f98aa",
-        "fontSize": 12
-      },
       "textAlign": "right"
     },
     {
@@ -212,20 +169,6 @@
       "scrollable": 1,
       "events": {
         "onChange": "@notesChange"
-      },
-      "style": {
-        "bgColor": "#07080D",
-        "color": "#d7e0ee",
-        "fontSize": 14,
-        "cursorColor": "#89b4fa",
-        "selectionColor": "#89B4FA59",
-        "borderRadius": 14,
-        "padding": [
-          16,
-          18,
-          16,
-          18
-        ]
       }
     }
   ]

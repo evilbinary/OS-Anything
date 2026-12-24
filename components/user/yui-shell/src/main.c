@@ -39,6 +39,7 @@ static const shell_app_t g_shell_apps[] = {
     {"dock_music", "/apps/yui-shell/apps/music/app.json", "Music", "music"},
     {"dock_gallery", "/apps/yui-shell/apps/gallery/app.json", "Gallery", "gallery"},
     {"dock_store", "/apps/yui-shell/apps/store/app.json", "Store", "store"},
+    {"dock_tasks", "/apps/yui-shell/apps/tasks/app.json", "Task Manager", "tasks"},
     {"dock_settings", "/apps/yui-shell/apps/settings/app.json", "Settings", "settings"},
 };
 
@@ -238,17 +239,51 @@ static void shell_dock_click(const char *id, void *user) {
     }
 }
 
+static void save_theme_config(const char *mode) {
+    if (!mode || !mode[0]) {
+        return;
+    }
+    char buf[64];
+    int n = oa_snprintf(buf, sizeof(buf), "{\"themeMode\":\"%s\"}\n",
+                        mode);
+    if (n <= 0) {
+        return;
+    }
+    int fd = (int)oa_open("/apps/yui-shell/config.json",
+                          OA_O_WRONLY | OA_O_CREAT | OA_O_TRUNC, 0644);
+    if (fd < 0) {
+        fd = (int)oa_open("/ext2/yui-shell-config.json",
+                          OA_O_WRONLY | OA_O_CREAT | OA_O_TRUNC, 0644);
+    }
+    if (fd >= 0) {
+        (void)oa_write(fd, buf, (unsigned long)n);
+        oa_close(fd);
+    }
+}
+
+static void shell_theme_click(const char *id, void *user) {
+    (void)user;
+    Layer *layer = oa_yui_find_layer(id);
+    if (layer) {
+        (void)js_module_call_event("shellThemeClick", layer);
+    }
+    const char *mode = oa_yui_theme_name();
+    if (mode && mode[0]) {
+        save_theme_config(mode);
+    }
+}
+
 int main(void) {
     static const char *required_ids[] = {
         "wallpaper", "menubar", "brand_app", "tray_time",
         "tray_wifi", "tray_volume", "tray_battery", "tray_bluetooth",
         "tray_battery_text", "dock",
         "dock_files", "dock_terminal", "dock_editor", "dock_browser",
-        "dock_music", "dock_gallery", "dock_store", "dock_settings",
+        "dock_music", "dock_gallery", "dock_store", "dock_tasks", "dock_settings",
         "quick_panel",
         "dock_active_bg", "dock_dot_0", "dock_dot_1", "dock_dot_2",
         "dock_dot_3", "dock_dot_4", "dock_dot_5", "dock_dot_6",
-        "dock_dot_7",
+        "dock_dot_7", "dock_dot_8",
         "app_window", "app_outlet", "win_badge", "win_badge_text",
         "win_title", "win_subtitle", "win_close",
         "win_dot_r", "win_dot_y", "win_dot_g", "win_divider"
@@ -257,17 +292,33 @@ int main(void) {
     log_line("[yui-shell] start\n");
     wait_for_assets();
 
-    int rc = oa_yui_load_theme("/apps/yui-shell/mocha.json");
+    int ui_w = UI_W;
+    int ui_h = UI_H;
+    (void)oa_yui_read_json_size("/apps/yui-shell/ui.json", &ui_w, &ui_h);
+
+    char theme_mode[16];
+    if (oa_yui_read_theme_mode("/apps/yui-shell/config.json", theme_mode,
+                               sizeof(theme_mode)) != 0) {
+        strcpy(theme_mode, "dark");
+    }
+    char theme_path[128];
+    oa_snprintf(theme_path, sizeof(theme_path),
+                "/apps/yui-shell/themes/%s.json", theme_mode);
+    int rc = oa_yui_load_theme(theme_path);
+    if (rc != 0) {
+        strcpy(theme_mode, "dark");
+        rc = oa_yui_load_theme("/apps/yui-shell/themes/dark.json");
+    }
     log_value("[yui-shell] theme load rc=", rc);
     if (rc == 0) {
-        rc = oa_yui_set_theme("mocha");
+        rc = oa_yui_set_theme(theme_mode);
         log_value("[yui-shell] theme set rc=", rc);
     }
 
     rc = -1;
     for (int attempt = 0; attempt < 100; attempt++) {
         rc = oa_yui_init_file_backend("/apps/yui-shell/ui.json",
-                                      OA_YUI_BACKEND_XCLIENT, UI_W, UI_H,
+                                      OA_YUI_BACKEND_XCLIENT, ui_w, ui_h,
                                       NULL, 0, NULL, "YUI Shell");
         if (rc == 0) {
             break;
@@ -310,6 +361,7 @@ int main(void) {
          i < sizeof(g_shell_apps) / sizeof(g_shell_apps[0]); i++) {
         (void)oa_yui_on_click(g_shell_apps[i].dock_id, shell_dock_click, NULL);
     }
+    (void)oa_yui_on_click("shell_theme_btn", shell_theme_click, NULL);
 
     oa_yui_render();
 
@@ -323,8 +375,8 @@ int main(void) {
     log_value("[yui-shell] wallpaper image=", (tw > 0 && th > 0) ? 1 : 0);
     log_value("[yui-shell] wallpaper layer w=", wallpaper->rect.w);
     log_value("[yui-shell] wallpaper layer h=", wallpaper->rect.h);
-    if (tw <= 0 || th <= 0 || wallpaper->rect.w != UI_W ||
-        wallpaper->rect.h != UI_H) {
+    if (tw <= 0 || th <= 0 || wallpaper->rect.w != ui_w ||
+        wallpaper->rect.h != ui_h) {
         log_line("[yui-shell] wallpaper size mismatch\n");
         return 1;
     }
@@ -388,7 +440,7 @@ int main(void) {
 
     static const char *dock_sequence[] = {
         "dock_files", "dock_terminal", "dock_editor", "dock_browser",
-        "dock_music", "dock_gallery", "dock_store", "dock_settings"
+        "dock_music", "dock_gallery", "dock_store", "dock_tasks", "dock_settings"
     };
     int apps_ok = 1;
     for (unsigned long i = 0;
@@ -426,6 +478,19 @@ int main(void) {
     log_value("[yui-shell] panel screenshot rc=", rc);
     if (rc != 0) {
         log_line("[yui-shell] panel screenshot failed\n");
+        return 1;
+    }
+    tap_layer("shell_theme_btn");
+    int theme_ok = ui_text_equals("shell_theme_btn", "Theme: Light");
+    if (theme_ok) {
+        rc = save_shot("panel-light");
+        theme_ok = rc == 0;
+    }
+    tap_layer("shell_theme_btn");
+    theme_ok = theme_ok && ui_text_equals("shell_theme_btn", "Theme: Dark");
+    log_value("[yui-shell] theme switch ok=", theme_ok);
+    if (!theme_ok) {
+        log_line("[yui-shell] theme switch failed\n");
         return 1;
     }
     tap_layer("tray_wifi");

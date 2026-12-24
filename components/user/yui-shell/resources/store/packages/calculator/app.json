@@ -18,10 +18,6 @@
   ],
   "font": "/apps/yui-shell/assets/Roboto-Regular.ttf",
   "fontSize": 14,
-  "style": {
-    "color": "#eef1f6",
-    "bgColor": "#0B0C13"
-  },
   "layout": {
     "type": "absolute"
   },
@@ -43,12 +39,6 @@
         420,
         472
       ],
-      "style": {
-        "bgColor": "#FFFFFF08",
-        "borderRadius": 18,
-        "borderColor": "#FFFFFF12",
-        "borderWidth": 1
-      },
       "layout": {
         "type": "absolute"
       },
@@ -65,10 +55,6 @@
             24
           ],
           "text": "",
-          "style": {
-            "color": "#8f98aa",
-            "fontSize": 15
-          },
           "textAlign": "right"
         },
         {
@@ -83,11 +69,6 @@
             68
           ],
           "text": "0",
-          "style": {
-            "color": "#f8fafc",
-            "fontSize": 46,
-            "fontWeight": "bold"
-          },
           "textAlign": "right"
         },
         {
@@ -102,13 +83,6 @@
             56
           ],
           "text": "C",
-          "style": {
-            "bgColor": "#FFFFFF1F",
-            "color": "#eef1f6",
-            "fontSize": 20,
-            "fontWeight": "bold",
-            "borderRadius": 14
-          },
           "events": {
             "onClick": "@calcClick"
           }
@@ -125,13 +99,6 @@
             56
           ],
           "text": "±",
-          "style": {
-            "bgColor": "#FFFFFF1F",
-            "color": "#eef1f6",
-            "fontSize": 20,
-            "fontWeight": "bold",
-            "borderRadius": 14
-          },
           "events": {
             "onClick": "@calcClick"
           }
@@ -148,13 +115,6 @@
             56
           ],
           "text": "%",
-          "style": {
-            "bgColor": "#FFFFFF1F",
-            "color": "#eef1f6",
-            "fontSize": 20,
-            "fontWeight": "bold",
-            "borderRadius": 14
-          },
           "events": {
             "onClick": "@calcClick"
           }
@@ -171,13 +131,6 @@
             56
           ],
           "text": "÷",
-          "style": {
-            "bgColor": "#FFFFFF1F",
-            "color": "#eef1f6",
-            "fontSize": 20,
-            "fontWeight": "bold",
-            "borderRadius": 14
-          },
           "events": {
             "onClick": "@calcClick"
           }
@@ -194,13 +147,6 @@
             56
           ],
           "text": "7",
-          "style": {
-            "bgColor": "#FFFFFF12",
-            "color": "#eef1f6",
-            "fontSize": 20,
-            "fontWeight": "bold",
-            "borderRadius": 14
-          },
           "events": {
             "onClick": "@calcClick"
           }
@@ -217,13 +163,6 @@
             56
           ],
           "text": "8",
-          "style": {
-            "bgColor": "#FFFFFF12",
-            "color": "#eef1f6",
-            "fontSize": 20,
-            "fontWeight": "bold",
-            "borderRadius": 14
-          },
           "events": {
             "onClick": "@calcClick"
           }
@@ -240,13 +179,6 @@
             56
           ],
           "text": "9",
-          "style": {
-            "bgColor": "#FFFFFF12",
-            "color": "#eef1f6",
-            "fontSize": 20,
-            "fontWeight": "bold",
-            "borderRadius": 14
-          },
           "events": {
             "onClick": "@calcClick"
           }
@@ -263,13 +195,6 @@
             56
           ],
           "text": "×",
-          "style": {
-            "bgColor": "#FFFFFF1F",
-            "color": "#eef1f6",
-            "fontSize": 20,
-            "fontWeight": "bold",
-            "borderRadius": 14
-          },
           "events": {
             "onClick": "@calcClick"
           }
@@ -286,13 +211,6 @@
             56
           ],
           "text": "4",
-          "style": {
-            "bgColor": "#FFFFFF12",
-            "color": "#eef1f6",
-            "fontSize": 20,
-            "fontWeight": "bold",
-            "borderRadius": 14
-          },
           "events": {
             "onClick": "@calcClick"
           }
@@ -309,13 +227,6 @@
             56
           ],
           "text": "5",
-          "style": {
-            "bgColor": "#FFFFFF12",
-            "color": "#eef1f6",
-            "fontSize": 20,
-            "fontWeight": "bold",
-            "borderRadius": 14
-          },
           "events": {
             "onClick": "@calcClick"
           }
@@ -332,13 +243,6 @@
             56
           ],
           "text": "6",
-          "style": {
-            "bgColor": "#FFFFFF12",
-            "color": "#eef1f6",
-            "fontSize": 20,
-            "fontWeight": "bold",
-            "borderRadius": 14
-          },
           "events": {
             "onClick": "@calcClick"
           }
@@ -355,13 +259,6 @@
             56
           ],
           "text": "-",
-          "style": {
-            "bgColor": "#FFFFFF1F",
-            "color": "#eef1f6",
-            "fontSize": 20,
-            "fontWeight": "bold",
-            "borderRadius": 14
-          },
           "events": {
             "onClick": "@calcClick"
           }
@@ -378,13 +275,6 @@
             56
           ],
           "text": "1",
-          "style": {
-            "bgColor": "#FFFFFF12",
-            "color": "#eef1f6",
-            "fontSize": 20,
-            "fontWeight": "bold",
-            "borderRadius": 14
-          },
           "events": {
             "onClick": "@calcClick"
           }
@@ -401,13 +291,6 @@
             56
           ],
           "text": "2",
-          "style": {
-            "bgColor": "#FFFFFF12",
-            "color": "#eef1f6",
-            "fontSize": 20,
-            "fontWeight": "bold",
-            "borderRadius": 14
-          },
           "events": {
             "onClick": "@calcClick"
           }
@@ -424,13 +307,6 @@
             56
           ],
           "text": "3",
-          "style": {
-            "bgColor": "#FFFFFF12",
-            "color": "#eef1f6",
-            "fontSize": 20,
-            "fontWeight": "bold",
-            "borderRadius": 14
-          },
           "events": {
             "onClick": "@calcClick"
           }
@@ -447,13 +323,6 @@
             56
           ],
           "text": "+",
-          "style": {
-            "bgColor": "#FFFFFF1F",
-            "color": "#eef1f6",
-            "fontSize": 20,
-            "fontWeight": "bold",
-            "borderRadius": 14
-          },
           "events": {
             "onClick": "@calcClick"
           }
@@ -470,13 +339,6 @@
             56
           ],
           "text": "0",
-          "style": {
-            "bgColor": "#FFFFFF12",
-            "color": "#eef1f6",
-            "fontSize": 20,
-            "fontWeight": "bold",
-            "borderRadius": 14
-          },
           "events": {
             "onClick": "@calcClick"
           }
@@ -493,13 +355,6 @@
             56
           ],
           "text": ".",
-          "style": {
-            "bgColor": "#FFFFFF12",
-            "color": "#eef1f6",
-            "fontSize": 20,
-            "fontWeight": "bold",
-            "borderRadius": 14
-          },
           "events": {
             "onClick": "@calcClick"
           }
@@ -516,13 +371,6 @@
             56
           ],
           "text": "=",
-          "style": {
-            "bgColor": "#89b4fa",
-            "color": "#0b0c12",
-            "fontSize": 20,
-            "fontWeight": "bold",
-            "borderRadius": 14
-          },
           "events": {
             "onClick": "@calcClick"
           }
@@ -540,12 +388,6 @@
         708,
         472
       ],
-      "style": {
-        "bgColor": "#FFFFFF08",
-        "borderRadius": 18,
-        "borderColor": "#FFFFFF12",
-        "borderWidth": 1
-      },
       "layout": {
         "type": "absolute"
       },
@@ -562,11 +404,6 @@
             30
           ],
           "text": "Calculator",
-          "style": {
-            "color": "#f8fafc",
-            "fontSize": 22,
-            "fontWeight": "bold"
-          },
           "textAlign": "left"
         },
         {
@@ -581,10 +418,6 @@
             20
           ],
           "text": "Installed from the local App Store package",
-          "style": {
-            "color": "#98a2b3",
-            "fontSize": 13
-          },
           "textAlign": "left"
         },
         {
@@ -597,10 +430,7 @@
           "size": [
             648,
             1
-          ],
-          "style": {
-            "bgColor": "#FFFFFF12"
-          }
+          ]
         },
         {
           "id": "calc_history_title",
@@ -614,11 +444,6 @@
             16
           ],
           "text": "HISTORY",
-          "style": {
-            "color": "#7f8796",
-            "fontSize": 11,
-            "fontWeight": "bold"
-          },
           "textAlign": "left"
         },
         {
@@ -635,19 +460,7 @@
           "text": "No calculations yet.\nTry 7 + 8 =",
           "multiline": true,
           "editable": false,
-          "scrollable": 1,
-          "style": {
-            "bgColor": "#FFFFFF08",
-            "color": "#c7d0de",
-            "fontSize": 13,
-            "borderRadius": 12,
-            "padding": [
-              14,
-              14,
-              14,
-              14
-            ]
-          }
+          "scrollable": 1
         },
         {
           "id": "calc_hint",
@@ -661,10 +474,6 @@
             18
           ],
           "text": "Package: /apps/yui-shell/store/packages/calculator",
-          "style": {
-            "color": "#6f7888",
-            "fontSize": 11
-          },
           "textAlign": "left"
         }
       ]

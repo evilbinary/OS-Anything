@@ -29,9 +29,7 @@ function storeRender() {
       YUI.update({
         target: "store_pkg_" + i + "_btn",
         change: {
-          text: isInst ? "Open" : "Install",
-          bgColor: "#89b4fa",
-          color: "#0b0c12"
+          text: isInst ? "Open" : "Install"
         }
       });
     } else {

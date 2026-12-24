@@ -28,9 +28,7 @@
 #define APP_W 1200
 #define APP_H 508
 #define WIN_HEADER_H 36
-#define WIN_W APP_W
-#define WIN_H (APP_H + WIN_HEADER_H)
-#define WIN_RADIUS 12
+#define WIN_RADIUS 16
 #define HEADER_FONT "/apps/yui-shell/assets/Roboto-Bold.ttf"
 #define HEADER_FONT_SIZE 14
 #define HEADER_BTN_Y 18
@@ -40,6 +38,10 @@ static xclient_window_t g_win;
 static unsigned int g_fb_w;
 static unsigned int g_fb_h;
 static unsigned int *g_fb;
+static int g_app_w = APP_W;
+static int g_app_h = APP_H;
+static int g_win_w = APP_W;
+static int g_win_h = APP_H + WIN_HEADER_H;
 static int g_test_mode;
 static int g_dirty;
 static int g_win_x;
@@ -213,8 +215,8 @@ static void draw_corner_mask(int left, int top, unsigned int border) {
     unsigned int bb = border & 0xFFU;
     for (int yy = 0; yy < WIN_RADIUS; yy++) {
         for (int xx = 0; xx < WIN_RADIUS; xx++) {
-            int px = left ? xx : WIN_W - 1 - xx;
-            int py = top ? yy : WIN_H - 1 - yy;
+            int px = left ? xx : g_win_w - 1 - xx;
+            int py = top ? yy : g_win_h - 1 - yy;
             unsigned long idx = (unsigned long)py * g_fb_w +
                                 (unsigned long)px;
             unsigned int outer = g_corner_outer[yy][xx];
@@ -239,49 +241,74 @@ static void draw_corner_mask(int left, int top, unsigned int border) {
     }
 }
 
+static int window_theme_is_light(void) {
+    const char *name = oa_yui_theme_name();
+    return name && (strcmp(name, "light") == 0 || strcmp(name, "latte") == 0);
+}
+
 /* Client-side iOS-style header + rounded window shape, drawn into the
  * headless xclient surface just before present. */
 static void draw_window_chrome(void *user) {
     (void)user;
-    if (!g_fb || g_fb_w != WIN_W || g_fb_h != WIN_H) {
+    if (!g_fb || g_fb_w != g_win_w || g_fb_h != g_win_h) {
         return;
     }
-    unsigned int top = g_focused ? 0x2a2a2cU : 0x202022U;
-    unsigned int bottom = g_focused ? 0x222224U : 0x1b1b1dU;
+    int light = window_theme_is_light();
+    unsigned int top;
+    unsigned int bottom;
+    unsigned int sep;
+    unsigned int border;
+    unsigned int title_color;
+    unsigned int sheen_alpha;
+    if (light) {
+        top = g_focused ? 0xF7F7F9U : 0xEDEDF0U;
+        bottom = g_focused ? 0xE7E7ECU : 0xE1E1E6U;
+        sep = g_focused ? 0xCFCFD6U : 0xDADADF;
+        border = g_focused ? 0xBEBEC6U : 0xD0D0D7U;
+        title_color = g_focused ? 0x1C1C1EU : 0x8A8A8EU;
+        sheen_alpha = g_focused ? 170U : 110U;
+    } else {
+        top = g_focused ? 0x303035U : 0x252529U;
+        bottom = g_focused ? 0x222226U : 0x1e1e22U;
+        sep = 0x17171bU;
+        border = g_focused ? 0x4a4a52U : 0x2f2f35U;
+        title_color = g_focused ? 0xf2f2f4U : 0x8c8c92U;
+        sheen_alpha = g_focused ? 24U : 14U;
+    }
     for (int y = 0; y < WIN_HEADER_H; y++) {
         unsigned int c =
             mix_rgb(top, bottom, y * 255 / (WIN_HEADER_H - 1));
-        for (int x = 0; x < WIN_W; x++) {
+        for (int x = 0; x < g_win_w; x++) {
             fb_set_opaque(x, y, c);
         }
     }
-    for (int x = 1; x < WIN_W - 1; x++) {
-        fb_set_opaque(x, WIN_HEADER_H - 1, 0x161618U);
+    for (int x = 1; x < g_win_w - 1; x++) {
+        fb_set_opaque(x, WIN_HEADER_H - 1, sep);
     }
 
     const int bx0 = 15;
     const int bx1 = 34;
     const int bx2 = 53;
-    unsigned int close_col = g_focused ? 0xfb5451U : 0x55555aU;
-    unsigned int min_col = g_focused ? 0xfdbb3dU : 0x55555aU;
-    unsigned int max_col = g_focused ? 0x32c24aU : 0x55555aU;
+    unsigned int inactive_btn = light ? 0xC6C6CCU : 0x55555aU;
+    unsigned int close_col = g_focused ? 0xfb5451U : inactive_btn;
+    unsigned int min_col = g_focused ? 0xfdbb3dU : inactive_btn;
+    unsigned int max_col = g_focused ? 0x32c24aU : inactive_btn;
     fb_draw_circle(bx0, HEADER_BTN_Y, HEADER_BTN_RADIUS, close_col);
     fb_draw_circle(bx1, HEADER_BTN_Y, HEADER_BTN_RADIUS, min_col);
     fb_draw_circle(bx2, HEADER_BTN_Y, HEADER_BTN_RADIUS, max_col);
 
-    unsigned int title_color = g_focused ? 0xf2f2f4U : 0x8c8c92U;
     (void)oa_yui_draw_text_centered(HEADER_FONT, HEADER_FONT_SIZE,
-                                    g_window_title, WIN_W / 2,
+                                    g_window_title, g_win_w / 2,
                                     WIN_HEADER_H / 2, title_color);
 
-    unsigned int border = g_focused ? 0x424247U : 0x2b2b2fU;
-    for (int x = WIN_RADIUS; x < WIN_W - WIN_RADIUS; x++) {
+    for (int x = WIN_RADIUS; x < g_win_w - WIN_RADIUS; x++) {
         fb_set_opaque(x, 0, border);
-        fb_set_opaque(x, WIN_H - 1, border);
+        fb_set_opaque(x, g_win_h - 1, border);
+        fb_blend_rgb(x, 1, 0xffffffU, sheen_alpha);
     }
-    for (int y = WIN_RADIUS; y < WIN_H - WIN_RADIUS; y++) {
+    for (int y = WIN_RADIUS; y < g_win_h - WIN_RADIUS; y++) {
         fb_set_opaque(0, y, border);
-        fb_set_opaque(WIN_W - 1, y, border);
+        fb_set_opaque(g_win_w - 1, y, border);
     }
     draw_corner_mask(1, 1, border);
     draw_corner_mask(0, 1, border);
@@ -455,15 +482,30 @@ static int test_files(void) {
         ok = ui_text_equals("files_path_title", "/apps/yui-shell");
     }
     if (ok) {
-        tap_layer("files_row_3");
-        ok = ui_text_equals("files_preview_name", "mocha.json") &&
-             ui_text_nonempty("files_preview_excerpt");
+        int mocha_row = -1;
+        for (int i = 0; i < 10; i++) {
+            char name_id[40];
+            oa_snprintf(name_id, sizeof(name_id), "files_row_%d_name", i);
+            if (ui_text_equals(name_id, "mocha.json")) {
+                mocha_row = i;
+                break;
+            }
+        }
+        if (mocha_row >= 0) {
+            char row_id[32];
+            oa_snprintf(row_id, sizeof(row_id), "files_row_%d", mocha_row);
+            tap_layer(row_id);
+            ok = ui_text_equals("files_preview_name", "mocha.json") &&
+                 ui_text_nonempty("files_preview_excerpt");
+        } else {
+            ok = 0;
+        }
     }
     if (ok) {
         ok = save_shot("files") == 0;
     }
     if (ok) {
-        unsigned long accent = oa_yui_count_color(0x89b4faU);
+        unsigned long accent = oa_yui_count_color(0x0a84ffU);
         log_value("[yui-shell] accent pixels=", (long)accent);
         if (accent < 4) {
             log_line("[yui-shell] pixels failed\n");
@@ -471,6 +513,40 @@ static int test_files(void) {
         } else {
             log_line("[yui-shell] pixels ok\n");
         }
+    }
+    return ok;
+}
+
+static int test_tasks(void) {
+    int ok = ui_text_contains("tasks_page_label", "tasks") &&
+             ui_text_nonempty("tasks_count_value") &&
+             ui_text_nonempty("tasks_row_0_name") &&
+             ui_text_nonempty("tasks_row_0_pid") &&
+             ui_text_nonempty("tasks_row_0_state");
+    if (ok) {
+        tap_layer("tasks_row_0");
+        ok = ui_text_contains("tasks_detail", "PID") &&
+             ui_text_contains("tasks_detail", "Memory");
+    }
+    if (ok) {
+        tap_layer("tasks_filter_kernel");
+        ok = ui_text_contains("tasks_page_label", "kernel");
+    }
+    if (ok) {
+        tap_layer("tasks_filter_all");
+        ok = ui_text_contains("tasks_page_label", "tasks");
+    }
+    if (ok) {
+        tap_layer("tasks_refresh_btn");
+        ok = ui_text_nonempty("tasks_row_0_name");
+    }
+    if (ok) {
+        tap_layer("tasks_row_0");
+        ok = ui_text_contains("tasks_detail", "PID") &&
+             ui_text_contains("tasks_detail", "Memory");
+    }
+    if (ok) {
+        ok = save_shot("tasks") == 0;
     }
     return ok;
 }
@@ -634,6 +710,20 @@ static int test_settings(void) {
              ui_text_equals("settings_status", "Defaults restored");
     }
     if (ok) {
+        ok = ui_text_equals("settings_theme_btn", "Theme: Dark");
+    }
+    if (ok) {
+        tap_layer("settings_theme_btn");
+        ok = ui_text_equals("settings_theme_btn", "Theme: Light");
+    }
+    if (ok) {
+        ok = save_shot("settings-light") == 0;
+    }
+    if (ok) {
+        tap_layer("settings_theme_btn");
+        ok = ui_text_equals("settings_theme_btn", "Theme: Dark");
+    }
+    if (ok) {
         ok = save_shot("settings") == 0;
     }
     return ok;
@@ -725,6 +815,9 @@ static int run_self_test(const char *name) {
     } else if (strcmp(name, "store") == 0) {
         ok = test_store();
         log_value("[yui-shell] app store ok=", ok);
+    } else if (strcmp(name, "tasks") == 0) {
+        ok = test_tasks();
+        log_value("[yui-shell] app tasks ok=", ok);
     } else if (strcmp(name, "calculator") == 0) {
         ok = test_calculator();
     } else {
@@ -757,6 +850,41 @@ static void store_button_click(const char *id, void *user) {
 
 static int is_store_app(const char *json_path) {
     return json_path && strstr(json_path, "/apps/store/app.json") != NULL;
+}
+
+static void save_theme_config(const char *mode) {
+    if (!mode || !mode[0]) {
+        return;
+    }
+    char buf[64];
+    int n = oa_snprintf(buf, sizeof(buf), "{\"themeMode\":\"%s\"}\n",
+                        mode);
+    if (n <= 0) {
+        return;
+    }
+    int fd = (int)oa_open("/apps/yui-shell/config.json",
+                          OA_O_WRONLY | OA_O_CREAT | OA_O_TRUNC, 0644);
+    if (fd < 0) {
+        fd = (int)oa_open("/ext2/yui-shell-config.json",
+                          OA_O_WRONLY | OA_O_CREAT | OA_O_TRUNC, 0644);
+    }
+    if (fd >= 0) {
+        (void)oa_write(fd, buf, (unsigned long)n);
+        oa_close(fd);
+    }
+}
+
+static void settings_theme_click(const char *id, void *user) {
+    (void)user;
+    Layer *layer = oa_yui_find_layer(id);
+    if (layer) {
+        (void)js_module_call_event("settingsClick", layer);
+    }
+    const char *mode = oa_yui_theme_name();
+    if (mode && mode[0]) {
+        save_theme_config(mode);
+    }
+    g_dirty = 1;
 }
 
 static int marker_exists(const char *path) {
@@ -840,6 +968,10 @@ static int run_interactive(void) {
     if (is_store_app(g_app_json_path)) {
         (void)oa_yui_on_click("store_pkg_0_btn", store_button_click, NULL);
         (void)oa_yui_on_click("store_pkg_1_btn", store_button_click, NULL);
+    }
+    if (g_app_json_path &&
+        strstr(g_app_json_path, "apps/settings/app.json") != NULL) {
+        (void)oa_yui_on_click("settings_theme_btn", settings_theme_click, NULL);
     }
     oa_yui_render();
     app_present();
@@ -930,10 +1062,51 @@ int main(int argc, char **argv) {
     log_line(json_path);
     log_line("\n");
 
+    g_app_w = APP_W;
+    g_app_h = APP_H;
+    if (oa_yui_read_json_size(json_path, &g_app_w, &g_app_h) != 0) {
+        g_app_w = APP_W;
+        g_app_h = APP_H;
+    }
+    if (g_app_w < 2 * WIN_RADIUS + 2) {
+        g_app_w = 2 * WIN_RADIUS + 2;
+    }
+    if (g_app_h < 64) {
+        g_app_h = 64;
+    }
+    if (g_app_w > 4096) {
+        g_app_w = 4096;
+    }
+    if (g_app_h > 4096) {
+        g_app_h = 4096;
+    }
+    g_win_w = g_app_w;
+    g_win_h = g_app_h + WIN_HEADER_H;
+    log_value("[yui-app] app size w=", g_app_w);
+    log_value("[yui-app] app size h=", g_app_h);
+
+    char theme_mode[16];
+    if (oa_yui_read_theme_mode("/apps/yui-shell/config.json", theme_mode,
+                               sizeof(theme_mode)) != 0) {
+        strcpy(theme_mode, "dark");
+    }
+    char theme_path[128];
+    oa_snprintf(theme_path, sizeof(theme_path),
+                "/apps/yui-shell/themes/%s.json", theme_mode);
+    int theme_rc = oa_yui_load_theme(theme_path);
+    if (theme_rc != 0) {
+        strcpy(theme_mode, "dark");
+        theme_rc = oa_yui_load_theme("/apps/yui-shell/themes/dark.json");
+    }
+    if (theme_rc == 0) {
+        theme_rc = oa_yui_set_theme(theme_mode);
+    }
+    log_value("[yui-app] theme rc=", theme_rc);
+
     int rc = -1;
     for (int attempt = 0; attempt < 150; attempt++) {
         if (xclient_connect() == 0) {
-            g_win = xclient_window_create(x, y, WIN_W, WIN_H, title);
+            g_win = xclient_window_create(x, y, g_win_w, g_win_h, title);
         }
         if (g_win != 0) {
             break;
@@ -952,7 +1125,7 @@ int main(int argc, char **argv) {
     g_fb = (unsigned int *)xclient_window_framebuffer(g_win);
     g_fb_w = xclient_window_width(g_win);
     g_fb_h = xclient_window_height(g_win);
-    if (!g_fb || g_fb_w != WIN_W || g_fb_h != WIN_H) {
+    if (!g_fb || g_fb_w != g_win_w || g_fb_h != g_win_h) {
         log_line("[yui-app] framebuffer failed\n");
         (void)xclient_window_destroy(g_win);
         return 1;
@@ -970,6 +1143,8 @@ int main(int argc, char **argv) {
         (void)xclient_window_destroy(g_win);
         return 1;
     }
+    rc = oa_yui_set_theme(theme_mode);
+    log_value("[yui-app] theme apply rc=", rc);
     if (oa_yui_set_root_offset(0, WIN_HEADER_H) != 0) {
         log_line("[yui-app] root offset failed\n");
         (void)xclient_window_destroy(g_win);

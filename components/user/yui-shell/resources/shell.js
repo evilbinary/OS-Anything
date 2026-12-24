@@ -4,6 +4,7 @@ var Shell = {
   activeApp: "Desktop",
   activeAppId: null,
   quickPanelOpen: false,
+  themeMode: "dark",
   battery: 82,
   volume: 70,
   brightness: 80,
@@ -11,6 +12,83 @@ var Shell = {
   bluetooth: true,
   installedCount: 0
 };
+
+var SHELL_CONFIG_PATH = "/apps/yui-shell/config.json";
+var SHELL_THEME_DIR = "/apps/yui-shell/themes";
+
+function loadShellConfig() {
+  var cfg = { themeMode: "dark" };
+  if (typeof YUI.readFile !== "function") {
+    return cfg;
+  }
+  var raw = YUI.readFile(SHELL_CONFIG_PATH);
+  if (!raw) {
+    return cfg;
+  }
+  try {
+    var parsed = JSON.parse(raw);
+    if (parsed.themeMode === "dark" || parsed.themeMode === "light") {
+      cfg.themeMode = parsed.themeMode;
+    }
+  } catch (e) {
+    YUI.log("[shell] config parse error: " + e);
+  }
+  return cfg;
+}
+
+function saveShellConfig() {
+  if (typeof YUI.writeFile !== "function") {
+    return false;
+  }
+  return YUI.writeFile(SHELL_CONFIG_PATH, JSON.stringify({
+    themeMode: Shell.themeMode
+  }, null, 2));
+}
+
+function ensureShellTheme(mode) {
+  mode = mode || Shell.themeMode;
+  if (typeof Theme === "undefined") {
+    return false;
+  }
+  if (Theme.isLoaded(mode)) {
+    return true;
+  }
+  var old = ThemeManager && ThemeManager.currentTheme;
+  Theme.load(SHELL_THEME_DIR + "/" + mode + ".json", mode);
+  var loaded = Theme.isLoaded(mode);
+  if (loaded && old && old !== mode && Theme.isLoaded(old)) {
+    Theme.unload(old);
+  }
+  return loaded;
+}
+
+function applyShellTheme() {
+  if (!ensureShellTheme(Shell.themeMode)) {
+    return false;
+  }
+  Theme.setCurrent(Shell.themeMode);
+  Theme.apply();
+  return true;
+}
+
+function updateShellThemeButton() {
+  YUI.setText("shell_theme_btn", "Theme: " + (Shell.themeMode === "light" ? "Light" : "Dark"));
+}
+
+function initShellThemes() {
+  var cfg = loadShellConfig();
+  Shell.themeMode = cfg.themeMode;
+  applyShellTheme();
+  updateShellThemeButton();
+}
+
+function shellThemeClick() {
+  Shell.themeMode = Shell.themeMode === "dark" ? "light" : "dark";
+  applyShellTheme();
+  saveShellConfig();
+  updateShellThemeButton();
+  YUI.log("[shell] theme " + Shell.themeMode);
+}
 
 /* Dock slot layout (position of each static dock icon in the dock layer). */
 var SHELL_DOCK_SLOTS = {
@@ -21,7 +99,8 @@ var SHELL_DOCK_SLOTS = {
   dock_music: { x: 256, index: 4 },
   dock_gallery: { x: 314, index: 5 },
   dock_store: { x: 372, index: 6 },
-  dock_settings: { x: 441, index: 7 }
+  dock_tasks: { x: 427, index: 7 },
+  dock_settings: { x: 496, index: 8 }
 };
 
 function shellOnLoad(layerId) {
@@ -31,6 +110,7 @@ function shellOnLoad(layerId) {
   }
   YUI.setText("brand_app", "YUI Desktop");
   YUI.setText("tray_battery_text", Shell.battery + "%");
+  initShellThemes();
   YUI.hide("quick_panel");
   YUI.hide("app_window");
   YUI.hide("dock_active_bg");
@@ -42,7 +122,7 @@ function shellOnLoad(layerId) {
 
 function shellHideDots() {
   var updates = [];
-  for (var i = 0; i < 8; i++) {
+  for (var i = 0; i < 9; i++) {
     updates.push({ target: "dock_dot_" + i, change: { visible: false } });
   }
   YUI.update(updates);

@@ -1,0 +1,3834 @@
+{
+  "name": "dark",
+  "version": "1.0",
+  "description": "YUI Shell · Liquid Glass Dark",
+  "styles": [
+    {
+      "selector": "View",
+      "style": {
+        "bgColor": "transparent"
+      }
+    },
+    {
+      "selector": "Label",
+      "style": {
+        "color": "#F2F2F7",
+        "fontSize": 14
+      }
+    },
+    {
+      "selector": "Button",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#F2F2F7",
+        "borderRadius": 8,
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "Input",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#F2F2F7",
+        "borderColor": "#FFFFFF1F",
+        "focusBorderColor": "#0A84FF",
+        "borderRadius": 8,
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "Text",
+      "style": {
+        "bgColor": "#0B0C13",
+        "color": "#EEF1F6",
+        "fontSize": 13
+      }
+    },
+    {
+      "selector": "View.nav-row",
+      "style": {
+        "bgColor": "#00000000",
+        "borderRadius": 8
+      }
+    },
+    {
+      "selector": "View.nav-row.nav-on",
+      "style": {
+        "bgColor": "#FFFFFF1F"
+      }
+    },
+    {
+      "selector": "Label.nav-label",
+      "style": {
+        "color": "#C7C7CC",
+        "fontSize": 13
+      }
+    },
+    {
+      "selector": "Label.nav-label.nav-on",
+      "style": {
+        "color": "#FFFFFF"
+      }
+    },
+    {
+      "selector": "Label.tile-glyph",
+      "style": {
+        "color": "#FFFFFF",
+        "fontSize": 11,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "Label.preview-glyph",
+      "style": {
+        "color": "#FFFFFF",
+        "fontSize": 20,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "View.file-row",
+      "style": {
+        "bgColor": "#00000000",
+        "borderRadius": 7
+      }
+    },
+    {
+      "selector": "View.file-row.file-row-alt",
+      "style": {
+        "bgColor": "#FFFFFF0A"
+      }
+    },
+    {
+      "selector": "View.file-row.file-row-sel",
+      "style": {
+        "bgColor": "#0A84FF"
+      }
+    },
+    {
+      "selector": "Label.file-name",
+      "style": {
+        "color": "#F2F2F7",
+        "fontSize": 13
+      }
+    },
+    {
+      "selector": "Label.file-type",
+      "style": {
+        "color": "#A1A1AA",
+        "fontSize": 11
+      }
+    },
+    {
+      "selector": "Label.file-size",
+      "style": {
+        "color": "#A1A1AA",
+        "fontSize": 11
+      }
+    },
+    {
+      "selector": "Label.file-arrow",
+      "style": {
+        "color": "#8E8E93",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "Label.file-cell.file-row-sel",
+      "style": {
+        "color": "#FFFFFF"
+      }
+    },
+    {
+      "selector": "View.file-tile",
+      "style": {
+        "bgColor": "#8E8E93",
+        "borderRadius": 6
+      }
+    },
+    {
+      "selector": "View.file-tile.tile-folder",
+      "style": {
+        "bgColor": "#FF9F0A"
+      }
+    },
+    {
+      "selector": "View.file-tile.tile-json",
+      "style": {
+        "bgColor": "#64D2FF"
+      }
+    },
+    {
+      "selector": "View.file-tile.tile-script",
+      "style": {
+        "bgColor": "#30D158"
+      }
+    },
+    {
+      "selector": "View.file-tile.tile-text",
+      "style": {
+        "bgColor": "#FFD60A"
+      }
+    },
+    {
+      "selector": "View.file-tile.tile-image",
+      "style": {
+        "bgColor": "#BF5AF2"
+      }
+    },
+    {
+      "selector": "View.file-tile.tile-font",
+      "style": {
+        "bgColor": "#FF375F"
+      }
+    },
+    {
+      "selector": "View.file-tile.tile-file",
+      "style": {
+        "bgColor": "#8E8E93"
+      }
+    },
+    {
+      "selector": "View.preview-icon",
+      "style": {
+        "bgColor": "#3A3A3C",
+        "borderRadius": 12
+      }
+    },
+    {
+      "selector": "View.preview-icon.preview-folder",
+      "style": {
+        "bgColor": "#FF9F0A"
+      }
+    },
+    {
+      "selector": "View.preview-icon.preview-json",
+      "style": {
+        "bgColor": "#64D2FF"
+      }
+    },
+    {
+      "selector": "View.preview-icon.preview-script",
+      "style": {
+        "bgColor": "#30D158"
+      }
+    },
+    {
+      "selector": "View.preview-icon.preview-text",
+      "style": {
+        "bgColor": "#FFD60A"
+      }
+    },
+    {
+      "selector": "View.preview-icon.preview-image",
+      "style": {
+        "bgColor": "#BF5AF2"
+      }
+    },
+    {
+      "selector": "View.preview-icon.preview-font",
+      "style": {
+        "bgColor": "#FF375F"
+      }
+    },
+    {
+      "selector": "View.preview-icon.preview-file",
+      "style": {
+        "bgColor": "#8E8E93"
+      }
+    },
+    {
+      "selector": "Button.filter-btn",
+      "style": {
+        "bgColor": "#00000000",
+        "color": "#B8BCC8",
+        "fontSize": 12,
+        "borderRadius": 7,
+        "hoverColor": "#FFFFFF"
+      }
+    },
+    {
+      "selector": "Button.filter-btn.filter-on",
+      "style": {
+        "bgColor": "#0A84FF",
+        "color": "#FFFFFF",
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "View.task-row",
+      "style": {
+        "bgColor": "#00000000",
+        "borderRadius": 6
+      }
+    },
+    {
+      "selector": "View.task-row.task-row-alt",
+      "style": {
+        "bgColor": "#FFFFFF08"
+      }
+    },
+    {
+      "selector": "View.task-row.task-row-sel",
+      "style": {
+        "bgColor": "#0A84FF"
+      }
+    },
+    {
+      "selector": "Label.task-name",
+      "style": {
+        "color": "#A1A1AA",
+        "fontSize": 12,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "Label.task-cell",
+      "style": {
+        "color": "#A1A1AA",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "Label.task-cell.state-runnable",
+      "style": {
+        "color": "#30D158"
+      }
+    },
+    {
+      "selector": "Label.task-cell.state-blocked",
+      "style": {
+        "color": "#FF9F0A"
+      }
+    },
+    {
+      "selector": "Label.task-cell.state-dead",
+      "style": {
+        "color": "#FF453A"
+      }
+    },
+    {
+      "selector": "Label.task-cell.state-stopped",
+      "style": {
+        "color": "#8E8E93"
+      }
+    },
+    {
+      "selector": "Label.task-cell.cpu-hot",
+      "style": {
+        "color": "#64D2FF"
+      }
+    },
+    {
+      "selector": "Label.task-cell.task-row-sel",
+      "style": {
+        "color": "#FFFFFF"
+      }
+    },
+    {
+      "selector": "Button.toggle-btn",
+      "style": {
+        "bgColor": "#FFFFFF14",
+        "color": "#b6c0d0",
+        "fontSize": 12,
+        "fontWeight": "bold",
+        "borderRadius": 16,
+        "hoverColor": "#FFFFFF"
+      }
+    },
+    {
+      "selector": "Button.toggle-btn.toggle-on",
+      "style": {
+        "bgColor": "#89b4fa",
+        "color": "#0b0c12"
+      }
+    },
+    {
+      "selector": "Button.fav-btn",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#dfe5f0",
+        "fontSize": 13,
+        "borderRadius": 10
+      }
+    },
+    {
+      "selector": "Button.fav-btn.fav-on",
+      "style": {
+        "bgColor": "#89B4FA33",
+        "color": "#dbe7ff"
+      }
+    },
+    {
+      "selector": "View.gallery-tile",
+      "style": {
+        "bgColor": "#FFFFFF0A",
+        "borderRadius": 14,
+        "borderColor": "#FFFFFF10",
+        "borderWidth": 1
+      }
+    },
+    {
+      "selector": "View.gallery-tile.gallery-tile-sel",
+      "style": {
+        "bgColor": "#89B4FA2E"
+      }
+    },
+    {
+      "selector": "Label.state-label",
+      "style": {
+        "color": "#f9e2af",
+        "fontSize": 12,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "Label.state-label.state-playing",
+      "style": {
+        "color": "#a6e3a1"
+      }
+    },
+    {
+      "selector": "Label.state-label.state-paused",
+      "style": {
+        "color": "#f9e2af"
+      }
+    },
+    {
+      "selector": "Button.toggle-soft",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#b8c0cf",
+        "fontSize": 12,
+        "borderRadius": 12
+      }
+    },
+    {
+      "selector": "Button.toggle-soft.toggle-on",
+      "style": {
+        "bgColor": "#89B4FA33",
+        "color": "#dbe7ff"
+      }
+    },
+    {
+      "selector": "View.track-row",
+      "style": {
+        "bgColor": "#FFFFFF0A",
+        "borderRadius": 12
+      }
+    },
+    {
+      "selector": "View.track-row.track-row-sel",
+      "style": {
+        "bgColor": "#FFFFFF1A"
+      }
+    },
+    {
+      "selector": "Button.note-item",
+      "style": {
+        "bgColor": "#FFFFFF0A",
+        "color": "#eef1f6",
+        "fontSize": 14,
+        "borderRadius": 12
+      }
+    },
+    {
+      "selector": "Button.note-item.note-on",
+      "style": {
+        "bgColor": "#89B4FA33"
+      }
+    },
+    {
+      "selector": "#shell_root",
+      "style": {
+        "bgColor": "#050507",
+        "color": "#eef1f6"
+      }
+    },
+    {
+      "selector": "#wallpaper",
+      "style": {
+        "mode": "stretch",
+        "borderRadius": 0
+      }
+    },
+    {
+      "selector": "#wallpaper_tint",
+      "style": {
+        "bgColor": "#04040A26"
+      }
+    },
+    {
+      "selector": "#app_window",
+      "style": {
+        "bgColor": "#0B0C13F0",
+        "borderRadius": 22,
+        "borderColor": "#FFFFFF26",
+        "borderWidth": 1
+      }
+    },
+    {
+      "selector": "#win_dot_r",
+      "style": {
+        "bgColor": "#FF5F57",
+        "borderRadius": 6
+      }
+    },
+    {
+      "selector": "#win_dot_y",
+      "style": {
+        "bgColor": "#FEBC2E",
+        "borderRadius": 6
+      }
+    },
+    {
+      "selector": "#win_dot_g",
+      "style": {
+        "bgColor": "#28C840",
+        "borderRadius": 6
+      }
+    },
+    {
+      "selector": "#win_badge",
+      "style": {
+        "bgColor": "#89b4fa",
+        "borderRadius": 8
+      }
+    },
+    {
+      "selector": "#win_badge_text",
+      "style": {
+        "color": "#0B0C13",
+        "fontSize": 14,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#win_title",
+      "style": {
+        "color": "#f5f7fb",
+        "fontSize": 17,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#win_subtitle",
+      "style": {
+        "color": "#8f98aa",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#win_close",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#dce2ee",
+        "fontSize": 13,
+        "borderRadius": 10
+      }
+    },
+    {
+      "selector": "#win_divider",
+      "style": {
+        "bgColor": "#FFFFFF1A"
+      }
+    },
+    {
+      "selector": "#menubar",
+      "style": {
+        "bgColor": "#0B0B1299",
+        "backdropFilter": true,
+        "blurRadius": 28,
+        "saturation": 1.2,
+        "brightness": 0.94
+      }
+    },
+    {
+      "selector": "#bar_logo",
+      "style": {
+        "mode": "fit",
+        "borderRadius": 6
+      }
+    },
+    {
+      "selector": "#brand_app",
+      "style": {
+        "color": "#f8fafc",
+        "fontSize": 19,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#bar_divider",
+      "style": {
+        "bgColor": "#FFFFFF24"
+      }
+    },
+    {
+      "selector": "#menu_file",
+      "style": {
+        "bgColor": "transparent",
+        "hoverColor": "#FFFFFF",
+        "color": "#dfe5f0",
+        "fontSize": 16,
+        "borderRadius": 10
+      }
+    },
+    {
+      "selector": "#menu_edit",
+      "style": {
+        "bgColor": "transparent",
+        "hoverColor": "#FFFFFF",
+        "color": "#dfe5f0",
+        "fontSize": 16,
+        "borderRadius": 10
+      }
+    },
+    {
+      "selector": "#menu_view",
+      "style": {
+        "bgColor": "transparent",
+        "hoverColor": "#FFFFFF",
+        "color": "#dfe5f0",
+        "fontSize": 16,
+        "borderRadius": 10
+      }
+    },
+    {
+      "selector": "#menu_window",
+      "style": {
+        "bgColor": "transparent",
+        "hoverColor": "#FFFFFF",
+        "color": "#dfe5f0",
+        "fontSize": 16,
+        "borderRadius": 10
+      }
+    },
+    {
+      "selector": "#menu_help",
+      "style": {
+        "bgColor": "transparent",
+        "hoverColor": "#FFFFFF",
+        "color": "#dfe5f0",
+        "fontSize": 16,
+        "borderRadius": 10
+      }
+    },
+    {
+      "selector": "#tray_bluetooth",
+      "style": {
+        "bgColor": "transparent",
+        "hoverColor": "#FFFFFF",
+        "color": "#ffffff",
+        "fontSize": 14,
+        "borderRadius": 10
+      }
+    },
+    {
+      "selector": "#tray_volume",
+      "style": {
+        "bgColor": "transparent",
+        "hoverColor": "#FFFFFF",
+        "color": "#ffffff",
+        "fontSize": 14,
+        "borderRadius": 10
+      }
+    },
+    {
+      "selector": "#tray_wifi",
+      "style": {
+        "bgColor": "transparent",
+        "hoverColor": "#FFFFFF",
+        "color": "#ffffff",
+        "fontSize": 14,
+        "borderRadius": 10
+      }
+    },
+    {
+      "selector": "#tray_battery_text",
+      "style": {
+        "color": "#e8ecf3",
+        "fontSize": 14
+      }
+    },
+    {
+      "selector": "#tray_battery",
+      "style": {
+        "bgColor": "transparent",
+        "hoverColor": "#FFFFFF",
+        "color": "#ffffff",
+        "fontSize": 14,
+        "borderRadius": 10
+      }
+    },
+    {
+      "selector": "#tray_time",
+      "style": {
+        "color": "#f8fafc",
+        "fontSize": 16,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#menubar_bottom",
+      "style": {
+        "bgColor": "#00000000"
+      }
+    },
+    {
+      "selector": "#quick_panel",
+      "style": {
+        "bgColor": "#0B0B1499",
+        "backdropFilter": true,
+        "blurRadius": 32,
+        "saturation": 1.2,
+        "brightness": 0.94,
+        "borderRadius": 30,
+        "borderColor": "#FFFFFF2E",
+        "borderWidth": 1,
+        "shadow": {
+          "offsetX": 0,
+          "offsetY": 10,
+          "blur": 28,
+          "spread": 0,
+          "color": "#00000066"
+        }
+      }
+    },
+    {
+      "selector": "#quick_title",
+      "style": {
+        "color": "#a5aebe",
+        "fontSize": 11,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#quick_tile_wifi",
+      "style": {
+        "bgColor": "#FFFFFF17",
+        "borderRadius": 20,
+        "borderColor": "#FFFFFF24",
+        "borderWidth": 1
+      }
+    },
+    {
+      "selector": "#quick_name_wifi",
+      "style": {
+        "color": "#c3cbd9",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#quick_value_wifi",
+      "style": {
+        "color": "#f8fafc",
+        "fontSize": 18,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#quick_accent_wifi",
+      "style": {
+        "bgColor": "#89b4fa",
+        "borderRadius": 5
+      }
+    },
+    {
+      "selector": "#quick_tile_battery",
+      "style": {
+        "bgColor": "#FFFFFF17",
+        "borderRadius": 20,
+        "borderColor": "#FFFFFF24",
+        "borderWidth": 1
+      }
+    },
+    {
+      "selector": "#quick_name_battery",
+      "style": {
+        "color": "#c3cbd9",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#quick_value_battery",
+      "style": {
+        "color": "#f8fafc",
+        "fontSize": 18,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#quick_accent_battery",
+      "style": {
+        "bgColor": "#a6e3a1",
+        "borderRadius": 5
+      }
+    },
+    {
+      "selector": "#quick_tile_volume",
+      "style": {
+        "bgColor": "#FFFFFF17",
+        "borderRadius": 20,
+        "borderColor": "#FFFFFF24",
+        "borderWidth": 1
+      }
+    },
+    {
+      "selector": "#quick_name_volume",
+      "style": {
+        "color": "#c3cbd9",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#quick_value_volume",
+      "style": {
+        "color": "#f8fafc",
+        "fontSize": 18,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#quick_accent_volume",
+      "style": {
+        "bgColor": "#cba6f7",
+        "borderRadius": 5
+      }
+    },
+    {
+      "selector": "#quick_tile_bluetooth",
+      "style": {
+        "bgColor": "#FFFFFF17",
+        "borderRadius": 20,
+        "borderColor": "#FFFFFF24",
+        "borderWidth": 1
+      }
+    },
+    {
+      "selector": "#quick_name_bluetooth",
+      "style": {
+        "color": "#c3cbd9",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#quick_value_bluetooth",
+      "style": {
+        "color": "#f8fafc",
+        "fontSize": 18,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#quick_accent_bluetooth",
+      "style": {
+        "bgColor": "#89dceb",
+        "borderRadius": 5
+      }
+    },
+    {
+      "selector": "#quick_hint",
+      "style": {
+        "color": "#7f8796",
+        "fontSize": 11
+      }
+    },
+    {
+      "selector": "#shell_theme_btn",
+      "style": {
+        "bgColor": "#FFFFFF14",
+        "hoverColor": "#FFFFFF",
+        "color": "#dfe5f0",
+        "fontSize": 11,
+        "fontWeight": "bold",
+        "borderRadius": 10
+      }
+    },
+    {
+      "selector": "#dock",
+      "style": {
+        "bgColor": "#0C0C1466",
+        "backdropFilter": true,
+        "blurRadius": 28,
+        "saturation": 1.2,
+        "brightness": 0.95,
+        "borderRadius": 16,
+        "borderColor": "#FFFFFF38",
+        "borderWidth": 1,
+        "shadow": {
+          "offsetX": 0,
+          "offsetY": 8,
+          "blur": 28,
+          "spread": 0,
+          "color": "#00000066"
+        }
+      }
+    },
+    {
+      "selector": "#dock_active_bg",
+      "style": {
+        "bgColor": "#FFFFFF1F",
+        "borderRadius": 14,
+        "borderColor": "#FFFFFF5C",
+        "borderWidth": 1
+      }
+    },
+    {
+      "selector": "#dock_files",
+      "style": {
+        "bgColor": "transparent",
+        "hoverColor": "#FFFFFF",
+        "color": "#ffffff",
+        "fontSize": 14,
+        "borderRadius": 12
+      }
+    },
+    {
+      "selector": "#dock_terminal",
+      "style": {
+        "bgColor": "transparent",
+        "hoverColor": "#FFFFFF",
+        "color": "#ffffff",
+        "fontSize": 14,
+        "borderRadius": 12
+      }
+    },
+    {
+      "selector": "#dock_editor",
+      "style": {
+        "bgColor": "transparent",
+        "hoverColor": "#FFFFFF",
+        "color": "#ffffff",
+        "fontSize": 14,
+        "borderRadius": 12
+      }
+    },
+    {
+      "selector": "#dock_browser",
+      "style": {
+        "bgColor": "transparent",
+        "hoverColor": "#FFFFFF",
+        "color": "#ffffff",
+        "fontSize": 14,
+        "borderRadius": 12
+      }
+    },
+    {
+      "selector": "#dock_music",
+      "style": {
+        "bgColor": "transparent",
+        "hoverColor": "#FFFFFF",
+        "color": "#ffffff",
+        "fontSize": 14,
+        "borderRadius": 12
+      }
+    },
+    {
+      "selector": "#dock_gallery",
+      "style": {
+        "bgColor": "transparent",
+        "hoverColor": "#FFFFFF",
+        "color": "#ffffff",
+        "fontSize": 14,
+        "borderRadius": 12
+      }
+    },
+    {
+      "selector": "#dock_store",
+      "style": {
+        "bgColor": "transparent",
+        "hoverColor": "#FFFFFF",
+        "color": "#ffffff",
+        "fontSize": 14,
+        "borderRadius": 12
+      }
+    },
+    {
+      "selector": "#dock_tasks",
+      "style": {
+        "bgColor": "transparent",
+        "hoverColor": "#FFFFFF",
+        "color": "#ffffff",
+        "fontSize": 14,
+        "borderRadius": 12
+      }
+    },
+    {
+      "selector": "#dock_settings",
+      "style": {
+        "bgColor": "transparent",
+        "hoverColor": "#FFFFFF",
+        "color": "#ffffff",
+        "fontSize": 14,
+        "borderRadius": 12
+      }
+    },
+    {
+      "selector": "#dock_separator",
+      "style": {
+        "bgColor": "#FFFFFF33"
+      }
+    },
+    {
+      "selector": "#dock_dot_0",
+      "style": {
+        "bgColor": "#89b4fa",
+        "borderRadius": 2
+      }
+    },
+    {
+      "selector": "#dock_dot_1",
+      "style": {
+        "bgColor": "#89b4fa",
+        "borderRadius": 2
+      }
+    },
+    {
+      "selector": "#dock_dot_2",
+      "style": {
+        "bgColor": "#89b4fa",
+        "borderRadius": 2
+      }
+    },
+    {
+      "selector": "#dock_dot_3",
+      "style": {
+        "bgColor": "#89b4fa",
+        "borderRadius": 2
+      }
+    },
+    {
+      "selector": "#dock_dot_4",
+      "style": {
+        "bgColor": "#89b4fa",
+        "borderRadius": 2
+      }
+    },
+    {
+      "selector": "#dock_dot_5",
+      "style": {
+        "bgColor": "#89b4fa",
+        "borderRadius": 2
+      }
+    },
+    {
+      "selector": "#dock_dot_6",
+      "style": {
+        "bgColor": "#89b4fa",
+        "borderRadius": 2
+      }
+    },
+    {
+      "selector": "#dock_dot_7",
+      "style": {
+        "bgColor": "#89b4fa",
+        "borderRadius": 2
+      }
+    },
+    {
+      "selector": "#dock_dot_8",
+      "style": {
+        "bgColor": "#89b4fa",
+        "borderRadius": 2
+      }
+    },
+    {
+      "selector": "#files_app",
+      "style": {
+        "color": "#F2F2F7",
+        "bgColor": "#111216",
+        "bgGradient": "linear vertical #1E1F25 #121318"
+      }
+    },
+    {
+      "selector": "#files_sidebar",
+      "style": {
+        "bgGradient": "linear vertical #FFFFFF10 #FFFFFF08"
+      }
+    },
+    {
+      "selector": "#files_side_title",
+      "style": {
+        "color": "#8E8E93",
+        "fontSize": 11,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#files_nav_apps_tile",
+      "style": {
+        "bgColor": "#0A84FF",
+        "borderRadius": 6
+      }
+    },
+    {
+      "selector": "#files_nav_assets_tile",
+      "style": {
+        "bgColor": "#FF9F0A",
+        "borderRadius": 6
+      }
+    },
+    {
+      "selector": "#files_nav_shell_tile",
+      "style": {
+        "bgColor": "#BF5AF2",
+        "borderRadius": 6
+      }
+    },
+    {
+      "selector": "#files_side_divider",
+      "style": {
+        "bgColor": "#FFFFFF14"
+      }
+    },
+    {
+      "selector": "#files_side_title_locations",
+      "style": {
+        "color": "#8E8E93",
+        "fontSize": 11,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#files_nav_root_tile",
+      "style": {
+        "bgColor": "#636366",
+        "borderRadius": 6
+      }
+    },
+    {
+      "selector": "#files_side_foot_title",
+      "style": {
+        "color": "#8E8E93",
+        "fontSize": 10,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#files_side_foot_1",
+      "style": {
+        "color": "#A1A1AA",
+        "fontSize": 11
+      }
+    },
+    {
+      "selector": "#files_side_foot_2",
+      "style": {
+        "color": "#6E6E73",
+        "fontSize": 10
+      }
+    },
+    {
+      "selector": "#files_sidebar_divider",
+      "style": {
+        "bgColor": "#FFFFFF14"
+      }
+    },
+    {
+      "selector": "#files_list_panel",
+      "style": {
+        "bgColor": "#FFFFFF08",
+        "bgGradient": "linear vertical #FFFFFF0F #FFFFFF07",
+        "borderRadius": 14,
+        "borderColor": "#FFFFFF14",
+        "borderWidth": 1
+      }
+    },
+    {
+      "selector": "#files_col_name",
+      "style": {
+        "color": "#8E8E93",
+        "fontSize": 11,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#files_col_kind",
+      "style": {
+        "color": "#8E8E93",
+        "fontSize": 11,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#files_col_size",
+      "style": {
+        "color": "#8E8E93",
+        "fontSize": 11,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#files_list_header_line",
+      "style": {
+        "bgColor": "#FFFFFF14"
+      }
+    },
+    {
+      "selector": "#files_empty_label",
+      "style": {
+        "color": "#8E8E93",
+        "fontSize": 13
+      }
+    },
+    {
+      "selector": "#files_preview_panel",
+      "style": {
+        "bgColor": "#FFFFFF08",
+        "bgGradient": "linear vertical #FFFFFF0F #FFFFFF07",
+        "borderRadius": 14,
+        "borderColor": "#FFFFFF14",
+        "borderWidth": 1
+      }
+    },
+    {
+      "selector": "#files_preview_heading",
+      "style": {
+        "color": "#8E8E93",
+        "fontSize": 10,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#files_preview_name",
+      "style": {
+        "color": "#F5F5F7",
+        "fontSize": 15,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#files_preview_kind",
+      "style": {
+        "color": "#64D2FF",
+        "fontSize": 11,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#files_preview_divider",
+      "style": {
+        "bgColor": "#FFFFFF14"
+      }
+    },
+    {
+      "selector": "#files_preview_size",
+      "style": {
+        "color": "#C7C7CC",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#files_preview_path",
+      "style": {
+        "color": "#8E8E93",
+        "fontSize": 10
+      }
+    },
+    {
+      "selector": "#files_preview_excerpt_title",
+      "style": {
+        "color": "#8E8E93",
+        "fontSize": 10,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#files_preview_excerpt",
+      "style": {
+        "bgColor": "#00000040",
+        "color": "#C7C7CC",
+        "fontSize": 11,
+        "borderRadius": 10,
+        "padding": [
+          8,
+          10,
+          8,
+          10
+        ]
+      }
+    },
+    {
+      "selector": "#files_read_btn",
+      "style": {
+        "bgColor": "#0A84FF",
+        "color": "#FFFFFF",
+        "fontSize": 12,
+        "borderRadius": 9,
+        "hoverColor": "#FFFFFF",
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#files_clear_btn",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#E5E5EA",
+        "fontSize": 12,
+        "borderRadius": 9,
+        "hoverColor": "#FFFFFF"
+      }
+    },
+    {
+      "selector": "#files_pathbar",
+      "style": {
+        "bgColor": "#FFFFFF08",
+        "borderRadius": 8,
+        "borderColor": "#FFFFFF12",
+        "borderWidth": 1
+      }
+    },
+    {
+      "selector": "#files_pathbar_text",
+      "style": {
+        "color": "#98989F",
+        "fontSize": 11
+      }
+    },
+    {
+      "selector": "#files_toolbar_line",
+      "style": {
+        "bgColor": "#0A0B0E99"
+      }
+    },
+    {
+      "selector": "#files_toolbar",
+      "style": {
+        "bgGradient": "linear vertical #30313A #26272E"
+      }
+    },
+    {
+      "selector": "#files_back_btn",
+      "style": {
+        "bgColor": "#FFFFFF14",
+        "color": "#F2F2F7",
+        "fontSize": 15,
+        "borderRadius": 8,
+        "hoverColor": "#FFFFFF"
+      }
+    },
+    {
+      "selector": "#files_fwd_btn",
+      "style": {
+        "bgColor": "#FFFFFF14",
+        "color": "#F2F2F7",
+        "fontSize": 15,
+        "borderRadius": 8,
+        "hoverColor": "#FFFFFF"
+      }
+    },
+    {
+      "selector": "#files_up_btn",
+      "style": {
+        "bgColor": "#FFFFFF14",
+        "color": "#F2F2F7",
+        "fontSize": 12,
+        "borderRadius": 8,
+        "hoverColor": "#FFFFFF"
+      }
+    },
+    {
+      "selector": "#files_path_title",
+      "style": {
+        "color": "#F5F5F7",
+        "fontSize": 17,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#files_count_label",
+      "style": {
+        "color": "#98989F",
+        "fontSize": 11
+      }
+    },
+    {
+      "selector": "#files_refresh_btn",
+      "style": {
+        "bgColor": "#FFFFFF14",
+        "color": "#F2F2F7",
+        "fontSize": 12,
+        "borderRadius": 8,
+        "hoverColor": "#FFFFFF"
+      }
+    },
+    {
+      "selector": "#files_search",
+      "style": {
+        "bgColor": "#00000059",
+        "textColor": "#F2F2F7",
+        "color": "#F2F2F7",
+        "borderColor": "#FFFFFF1F",
+        "focusBorderColor": "#0A84FF",
+        "cursorColor": "#0A84FF",
+        "fontSize": 12,
+        "borderRadius": 8,
+        "padding": [
+          4,
+          10,
+          4,
+          10
+        ]
+      }
+    },
+    {
+      "selector": "#tasks_app",
+      "style": {
+        "color": "#F2F2F7",
+        "bgColor": "#111216",
+        "bgGradient": "linear vertical #17181F #0D0E13"
+      }
+    },
+    {
+      "selector": "#tasks_toolbar_line",
+      "style": {
+        "bgColor": "#0A0B0E99"
+      }
+    },
+    {
+      "selector": "#tasks_toolbar",
+      "style": {
+        "bgGradient": "linear vertical #30313A #26272E"
+      }
+    },
+    {
+      "selector": "#tasks_title",
+      "style": {
+        "color": "#F5F5F7",
+        "fontSize": 20,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#tasks_subtitle",
+      "style": {
+        "color": "#8E8E93",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#tasks_filter_pill",
+      "style": {
+        "bgColor": "#FFFFFF0F",
+        "borderRadius": 9,
+        "borderColor": "#FFFFFF14",
+        "borderWidth": 1
+      }
+    },
+    {
+      "selector": "#tasks_refresh_btn",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#F2F2F7",
+        "fontSize": 13,
+        "borderRadius": 9,
+        "hoverColor": "#FFFFFF"
+      }
+    },
+    {
+      "selector": "#tasks_card_cpu",
+      "style": {
+        "bgGradient": "linear vertical #FFFFFF12 #FFFFFF07",
+        "borderRadius": 14,
+        "borderColor": "#FFFFFF14",
+        "borderWidth": 1
+      }
+    },
+    {
+      "selector": "#tasks_card_bar_cpu",
+      "style": {
+        "bgColor": "#0A84FF",
+        "borderRadius": 2
+      }
+    },
+    {
+      "selector": "#tasks_cpu_title",
+      "style": {
+        "color": "#8E8E93",
+        "fontSize": 10,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#tasks_cpu_value",
+      "style": {
+        "color": "#F5F5F7",
+        "fontSize": 24,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#tasks_cpu_sub",
+      "style": {
+        "color": "#8E8E93",
+        "fontSize": 11
+      }
+    },
+    {
+      "selector": "#tasks_card_mem",
+      "style": {
+        "bgGradient": "linear vertical #FFFFFF12 #FFFFFF07",
+        "borderRadius": 14,
+        "borderColor": "#FFFFFF14",
+        "borderWidth": 1
+      }
+    },
+    {
+      "selector": "#tasks_card_bar_mem",
+      "style": {
+        "bgColor": "#BF5AF2",
+        "borderRadius": 2
+      }
+    },
+    {
+      "selector": "#tasks_mem_title",
+      "style": {
+        "color": "#8E8E93",
+        "fontSize": 10,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#tasks_mem_value",
+      "style": {
+        "color": "#F5F5F7",
+        "fontSize": 24,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#tasks_mem_sub",
+      "style": {
+        "color": "#8E8E93",
+        "fontSize": 11
+      }
+    },
+    {
+      "selector": "#tasks_card_count",
+      "style": {
+        "bgGradient": "linear vertical #FFFFFF12 #FFFFFF07",
+        "borderRadius": 14,
+        "borderColor": "#FFFFFF14",
+        "borderWidth": 1
+      }
+    },
+    {
+      "selector": "#tasks_card_bar_count",
+      "style": {
+        "bgColor": "#30D158",
+        "borderRadius": 2
+      }
+    },
+    {
+      "selector": "#tasks_count_title",
+      "style": {
+        "color": "#8E8E93",
+        "fontSize": 10,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#tasks_count_value",
+      "style": {
+        "color": "#F5F5F7",
+        "fontSize": 24,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#tasks_count_sub",
+      "style": {
+        "color": "#8E8E93",
+        "fontSize": 11
+      }
+    },
+    {
+      "selector": "#tasks_card_kernel",
+      "style": {
+        "bgGradient": "linear vertical #FFFFFF12 #FFFFFF07",
+        "borderRadius": 14,
+        "borderColor": "#FFFFFF14",
+        "borderWidth": 1
+      }
+    },
+    {
+      "selector": "#tasks_card_bar_kernel",
+      "style": {
+        "bgColor": "#FF9F0A",
+        "borderRadius": 2
+      }
+    },
+    {
+      "selector": "#tasks_kernel_title",
+      "style": {
+        "color": "#8E8E93",
+        "fontSize": 10,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#tasks_kernel_value",
+      "style": {
+        "color": "#F5F5F7",
+        "fontSize": 24,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#tasks_kernel_sub",
+      "style": {
+        "color": "#8E8E93",
+        "fontSize": 11
+      }
+    },
+    {
+      "selector": "#tasks_table_panel",
+      "style": {
+        "bgColor": "#FFFFFF08",
+        "bgGradient": "linear vertical #FFFFFF0F #FFFFFF07",
+        "borderRadius": 14,
+        "borderColor": "#FFFFFF14",
+        "borderWidth": 1
+      }
+    },
+    {
+      "selector": "#tasks_col_name",
+      "style": {
+        "color": "#8E8E93",
+        "fontSize": 11,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#tasks_col_pid",
+      "style": {
+        "color": "#8E8E93",
+        "fontSize": 11,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#tasks_col_state",
+      "style": {
+        "color": "#8E8E93",
+        "fontSize": 11,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#tasks_col_cpu",
+      "style": {
+        "color": "#8E8E93",
+        "fontSize": 11,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#tasks_col_mem",
+      "style": {
+        "color": "#8E8E93",
+        "fontSize": 11,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#tasks_col_level",
+      "style": {
+        "color": "#8E8E93",
+        "fontSize": 11,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#tasks_col_core",
+      "style": {
+        "color": "#8E8E93",
+        "fontSize": 11,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#tasks_col_ppid",
+      "style": {
+        "color": "#8E8E93",
+        "fontSize": 11,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#tasks_col_exit",
+      "style": {
+        "color": "#8E8E93",
+        "fontSize": 11,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#tasks_header_line",
+      "style": {
+        "bgColor": "#FFFFFF14"
+      }
+    },
+    {
+      "selector": "#tasks_empty_label",
+      "style": {
+        "color": "#8E8E93",
+        "fontSize": 13
+      }
+    },
+    {
+      "selector": "#tasks_detail",
+      "style": {
+        "color": "#A1A1AA",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#tasks_page_label",
+      "style": {
+        "color": "#8E8E93",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#terminal_app",
+      "style": {
+        "color": "#eef1f6",
+        "bgColor": "#0B0C13"
+      }
+    },
+    {
+      "selector": "#term_panel",
+      "style": {
+        "bgColor": "#05060A",
+        "borderRadius": 16,
+        "borderColor": "#FFFFFF14",
+        "borderWidth": 1
+      }
+    },
+    {
+      "selector": "#term_title",
+      "style": {
+        "color": "#8f98aa",
+        "fontSize": 12,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#term_env",
+      "style": {
+        "color": "#6f7888",
+        "fontSize": 11
+      }
+    },
+    {
+      "selector": "#term_header_line",
+      "style": {
+        "bgColor": "#FFFFFF12"
+      }
+    },
+    {
+      "selector": "#term_output",
+      "style": {
+        "bgColor": "#05060A",
+        "color": "#d7e0ee",
+        "fontSize": 13,
+        "padding": [
+          6,
+          8,
+          6,
+          8
+        ]
+      }
+    },
+    {
+      "selector": "#term_chip_help",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#cfd8e6",
+        "fontSize": 12,
+        "borderRadius": 9
+      }
+    },
+    {
+      "selector": "#term_chip_ls",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#cfd8e6",
+        "fontSize": 12,
+        "borderRadius": 9
+      }
+    },
+    {
+      "selector": "#term_chip_uname",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#cfd8e6",
+        "fontSize": 12,
+        "borderRadius": 9
+      }
+    },
+    {
+      "selector": "#term_chip_date",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#cfd8e6",
+        "fontSize": 12,
+        "borderRadius": 9
+      }
+    },
+    {
+      "selector": "#term_chip_clear",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#cfd8e6",
+        "fontSize": 12,
+        "borderRadius": 9
+      }
+    },
+    {
+      "selector": "#term_prompt",
+      "style": {
+        "color": "#a6e3a1",
+        "fontSize": 16,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#term_input",
+      "style": {
+        "bgColor": "#0C0E16",
+        "textColor": "#e6edf7",
+        "color": "#e6edf7",
+        "borderColor": "#2A3144",
+        "focusBorderColor": "#89b4fa",
+        "cursorColor": "#89b4fa",
+        "fontSize": 13,
+        "borderRadius": 8
+      }
+    },
+    {
+      "selector": "#term_run_btn",
+      "style": {
+        "bgColor": "#89b4fa",
+        "color": "#0b0c12",
+        "fontSize": 13,
+        "borderRadius": 9,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#term_hint",
+      "style": {
+        "color": "#5f6a7d",
+        "fontSize": 11
+      }
+    },
+    {
+      "selector": "#term_side_panel",
+      "style": {
+        "bgColor": "#FFFFFF08",
+        "borderRadius": 16,
+        "borderColor": "#FFFFFF12",
+        "borderWidth": 1
+      }
+    },
+    {
+      "selector": "#term_side_title",
+      "style": {
+        "color": "#7f8796",
+        "fontSize": 11,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#term_side_os",
+      "style": {
+        "color": "#cbd5e2",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#term_side_shell",
+      "style": {
+        "color": "#cbd5e2",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#term_side_cmd",
+      "style": {
+        "color": "#cbd5e2",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#term_side_count",
+      "style": {
+        "color": "#cbd5e2",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#term_side_div",
+      "style": {
+        "bgColor": "#FFFFFF12"
+      }
+    },
+    {
+      "selector": "#term_side_help_title",
+      "style": {
+        "color": "#7f8796",
+        "fontSize": 11,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#term_side_h1",
+      "style": {
+        "color": "#98a2b3",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#term_side_h2",
+      "style": {
+        "color": "#98a2b3",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#term_side_h3",
+      "style": {
+        "color": "#98a2b3",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#term_side_h4",
+      "style": {
+        "color": "#98a2b3",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#term_side_h5",
+      "style": {
+        "color": "#98a2b3",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#term_side_h6",
+      "style": {
+        "color": "#98a2b3",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#term_side_h7",
+      "style": {
+        "color": "#98a2b3",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#term_side_note",
+      "style": {
+        "color": "#6f7888",
+        "fontSize": 11
+      }
+    },
+    {
+      "selector": "#editor_app",
+      "style": {
+        "color": "#eef1f6",
+        "bgColor": "#0B0C13"
+      }
+    },
+    {
+      "selector": "#editor_file_label",
+      "style": {
+        "color": "#f5f7fb",
+        "fontSize": 16,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#editor_mode_label",
+      "style": {
+        "color": "#7f8796",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#editor_new_btn",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#dfe5f0",
+        "fontSize": 13,
+        "borderRadius": 10
+      }
+    },
+    {
+      "selector": "#editor_sample_btn",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#dfe5f0",
+        "fontSize": 13,
+        "borderRadius": 10
+      }
+    },
+    {
+      "selector": "#editor_format_btn",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#dfe5f0",
+        "fontSize": 13,
+        "borderRadius": 10
+      }
+    },
+    {
+      "selector": "#editor_text",
+      "style": {
+        "bgColor": "#07080D",
+        "color": "#d7e0ee",
+        "fontSize": 13,
+        "lineNumberBgColor": "#0B0D15",
+        "lineNumberColor": "#5e677a",
+        "cursorColor": "#89b4fa",
+        "selectionColor": "#89B4FA59",
+        "keyword": "#cba6f7",
+        "string": "#a6e3a1",
+        "number": "#fab387",
+        "comment": "#6c7086",
+        "punctuation": "#89dceb",
+        "borderRadius": 14,
+        "padding": [
+          12,
+          14,
+          12,
+          14
+        ]
+      }
+    },
+    {
+      "selector": "#editor_stats",
+      "style": {
+        "color": "#8f98aa",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#editor_note",
+      "style": {
+        "color": "#6f7888",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#browser_app",
+      "style": {
+        "color": "#eef1f6",
+        "bgColor": "#0B0C13"
+      }
+    },
+    {
+      "selector": "#browser_back_btn",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#dfe5f0",
+        "fontSize": 13,
+        "borderRadius": 10
+      }
+    },
+    {
+      "selector": "#browser_home_btn",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#dfe5f0",
+        "fontSize": 13,
+        "borderRadius": 10
+      }
+    },
+    {
+      "selector": "#browser_url",
+      "style": {
+        "bgColor": "#0C0E16",
+        "textColor": "#e6edf7",
+        "color": "#e6edf7",
+        "borderColor": "#2A3144",
+        "focusBorderColor": "#89b4fa",
+        "cursorColor": "#89b4fa",
+        "fontSize": 13,
+        "borderRadius": 10
+      }
+    },
+    {
+      "selector": "#browser_go_btn",
+      "style": {
+        "bgColor": "#89b4fa",
+        "color": "#0b0c12",
+        "fontSize": 13,
+        "borderRadius": 10,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#browser_reload_btn",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#dfe5f0",
+        "fontSize": 13,
+        "borderRadius": 10
+      }
+    },
+    {
+      "selector": "#browser_status",
+      "style": {
+        "color": "#8f98aa",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#browser_view",
+      "style": {
+        "bgColor": "#080910",
+        "borderRadius": 16,
+        "borderColor": "#FFFFFF14",
+        "borderWidth": 1
+      }
+    },
+    {
+      "selector": "#browser_home_title",
+      "style": {
+        "color": "#f8fafc",
+        "fontSize": 30,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#browser_home_sub",
+      "style": {
+        "color": "#98a2b3",
+        "fontSize": 14
+      }
+    },
+    {
+      "selector": "#browser_card_0",
+      "style": {
+        "bgColor": "#11131D",
+        "borderRadius": 16,
+        "borderColor": "#FFFFFF12",
+        "borderWidth": 1
+      }
+    },
+    {
+      "selector": "#browser_card_0_badge",
+      "style": {
+        "bgColor": "#89b4fa",
+        "borderRadius": 11
+      }
+    },
+    {
+      "selector": "#browser_card_0_letter",
+      "style": {
+        "color": "#0b0c13",
+        "fontSize": 18,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#browser_card_0_title",
+      "style": {
+        "color": "#f5f7fb",
+        "fontSize": 18,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#browser_card_0_sub",
+      "style": {
+        "color": "#8f98aa",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#browser_card_0_open",
+      "style": {
+        "color": "#89b4fa",
+        "fontSize": 12,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#browser_card_1",
+      "style": {
+        "bgColor": "#11131D",
+        "borderRadius": 16,
+        "borderColor": "#FFFFFF12",
+        "borderWidth": 1
+      }
+    },
+    {
+      "selector": "#browser_card_1_badge",
+      "style": {
+        "bgColor": "#a6e3a1",
+        "borderRadius": 11
+      }
+    },
+    {
+      "selector": "#browser_card_1_letter",
+      "style": {
+        "color": "#0b0c13",
+        "fontSize": 18,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#browser_card_1_title",
+      "style": {
+        "color": "#f5f7fb",
+        "fontSize": 18,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#browser_card_1_sub",
+      "style": {
+        "color": "#8f98aa",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#browser_card_1_open",
+      "style": {
+        "color": "#a6e3a1",
+        "fontSize": 12,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#browser_card_2",
+      "style": {
+        "bgColor": "#11131D",
+        "borderRadius": 16,
+        "borderColor": "#FFFFFF12",
+        "borderWidth": 1
+      }
+    },
+    {
+      "selector": "#browser_card_2_badge",
+      "style": {
+        "bgColor": "#f5c2e7",
+        "borderRadius": 11
+      }
+    },
+    {
+      "selector": "#browser_card_2_letter",
+      "style": {
+        "color": "#0b0c13",
+        "fontSize": 18,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#browser_card_2_title",
+      "style": {
+        "color": "#f5f7fb",
+        "fontSize": 18,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#browser_card_2_sub",
+      "style": {
+        "color": "#8f98aa",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#browser_card_2_open",
+      "style": {
+        "color": "#f5c2e7",
+        "fontSize": 12,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#browser_home_foot",
+      "style": {
+        "color": "#6f7888",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#browser_page_tag",
+      "style": {
+        "color": "#89b4fa",
+        "fontSize": 11,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#browser_page_title",
+      "style": {
+        "color": "#f8fafc",
+        "fontSize": 24,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#browser_page_meta",
+      "style": {
+        "color": "#6f7888",
+        "fontSize": 11
+      }
+    },
+    {
+      "selector": "#browser_page_body",
+      "style": {
+        "bgColor": "#080910",
+        "color": "#cbd3e1",
+        "fontSize": 14,
+        "padding": [
+          4,
+          4,
+          4,
+          4
+        ]
+      }
+    },
+    {
+      "selector": "#music_app",
+      "style": {
+        "color": "#eef1f6",
+        "bgColor": "#0B0C13"
+      }
+    },
+    {
+      "selector": "#music_cover_frame",
+      "style": {
+        "bgColor": "#FFFFFF0A",
+        "borderRadius": 24,
+        "borderColor": "#FFFFFF12",
+        "borderWidth": 1
+      }
+    },
+    {
+      "selector": "#music_cover_0",
+      "style": {
+        "mode": "stretch",
+        "borderRadius": 22
+      }
+    },
+    {
+      "selector": "#music_cover_1",
+      "style": {
+        "mode": "stretch",
+        "borderRadius": 22
+      }
+    },
+    {
+      "selector": "#music_cover_2",
+      "style": {
+        "mode": "stretch",
+        "borderRadius": 22
+      }
+    },
+    {
+      "selector": "#music_title",
+      "style": {
+        "color": "#f8fafc",
+        "fontSize": 20,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#music_artist",
+      "style": {
+        "color": "#a6adbb",
+        "fontSize": 13
+      }
+    },
+    {
+      "selector": "#music_album",
+      "style": {
+        "color": "#6f7888",
+        "fontSize": 11
+      }
+    },
+    {
+      "selector": "#music_tag",
+      "style": {
+        "color": "#6f7888",
+        "fontSize": 10,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#music_now_label",
+      "style": {
+        "color": "#7f8796",
+        "fontSize": 11,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#music_main_title",
+      "style": {
+        "color": "#f8fafc",
+        "fontSize": 26,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#music_main_artist",
+      "style": {
+        "color": "#a6adbb",
+        "fontSize": 15
+      }
+    },
+    {
+      "selector": "#music_elapsed",
+      "style": {
+        "color": "#98a2b3",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#music_progress_track",
+      "style": {
+        "bgColor": "#FFFFFF1F",
+        "borderRadius": 3
+      }
+    },
+    {
+      "selector": "#music_progress_fill",
+      "style": {
+        "bgColor": "#89b4fa",
+        "borderRadius": 3
+      }
+    },
+    {
+      "selector": "#music_duration",
+      "style": {
+        "color": "#98a2b3",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#music_prev_btn",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#dfe5f0",
+        "fontSize": 13,
+        "borderRadius": 14
+      }
+    },
+    {
+      "selector": "#music_play_btn",
+      "style": {
+        "bgColor": "#89b4fa",
+        "color": "#0b0c12",
+        "fontSize": 15,
+        "borderRadius": 18,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#music_next_btn",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#dfe5f0",
+        "fontSize": 13,
+        "borderRadius": 14
+      }
+    },
+    {
+      "selector": "#music_volume_name",
+      "style": {
+        "color": "#98a2b3",
+        "fontSize": 13
+      }
+    },
+    {
+      "selector": "#music_vol_down",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#dfe5f0",
+        "fontSize": 16,
+        "borderRadius": 9
+      }
+    },
+    {
+      "selector": "#music_volume_track",
+      "style": {
+        "bgColor": "#FFFFFF1F",
+        "borderRadius": 3
+      }
+    },
+    {
+      "selector": "#music_volume_fill",
+      "style": {
+        "bgColor": "#89b4fa",
+        "borderRadius": 3
+      }
+    },
+    {
+      "selector": "#music_vol_up",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#dfe5f0",
+        "fontSize": 16,
+        "borderRadius": 9
+      }
+    },
+    {
+      "selector": "#music_volume_label",
+      "style": {
+        "color": "#eef1f6",
+        "fontSize": 14,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#music_playlist_label",
+      "style": {
+        "color": "#7f8796",
+        "fontSize": 11,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#music_track_0_tile",
+      "style": {
+        "bgColor": "#89b4fa",
+        "borderRadius": 8
+      }
+    },
+    {
+      "selector": "#music_track_0_num",
+      "style": {
+        "color": "#0b0c13",
+        "fontSize": 12,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#music_track_0_title",
+      "style": {
+        "color": "#e9edf5",
+        "fontSize": 14
+      }
+    },
+    {
+      "selector": "#music_track_0_artist",
+      "style": {
+        "color": "#8f98aa",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#music_track_0_dur",
+      "style": {
+        "color": "#98a2b3",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#music_track_1_tile",
+      "style": {
+        "bgColor": "#a6e3a1",
+        "borderRadius": 8
+      }
+    },
+    {
+      "selector": "#music_track_1_num",
+      "style": {
+        "color": "#0b0c13",
+        "fontSize": 12,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#music_track_1_title",
+      "style": {
+        "color": "#e9edf5",
+        "fontSize": 14
+      }
+    },
+    {
+      "selector": "#music_track_1_artist",
+      "style": {
+        "color": "#8f98aa",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#music_track_1_dur",
+      "style": {
+        "color": "#98a2b3",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#music_track_2_tile",
+      "style": {
+        "bgColor": "#f5c2e7",
+        "borderRadius": 8
+      }
+    },
+    {
+      "selector": "#music_track_2_num",
+      "style": {
+        "color": "#0b0c13",
+        "fontSize": 12,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#music_track_2_title",
+      "style": {
+        "color": "#e9edf5",
+        "fontSize": 14
+      }
+    },
+    {
+      "selector": "#music_track_2_artist",
+      "style": {
+        "color": "#8f98aa",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#music_track_2_dur",
+      "style": {
+        "color": "#98a2b3",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#gallery_app",
+      "style": {
+        "color": "#eef1f6",
+        "bgColor": "#0B0C13"
+      }
+    },
+    {
+      "selector": "#gallery_title",
+      "style": {
+        "color": "#f8fafc",
+        "fontSize": 18,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#gallery_sub",
+      "style": {
+        "color": "#8f98aa",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#gallery_grid",
+      "style": {
+        "bgColor": "#FFFFFF08",
+        "borderRadius": 16,
+        "borderColor": "#FFFFFF12",
+        "borderWidth": 1
+      }
+    },
+    {
+      "selector": "#gallery_thumb_0",
+      "style": {
+        "mode": "stretch",
+        "borderRadius": 10
+      }
+    },
+    {
+      "selector": "#gallery_cap_0",
+      "style": {
+        "color": "#e9edf5",
+        "fontSize": 13,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#gallery_kind_0",
+      "style": {
+        "color": "#8f98aa",
+        "fontSize": 11
+      }
+    },
+    {
+      "selector": "#gallery_hit_0",
+      "style": {
+        "color": "#00000000"
+      }
+    },
+    {
+      "selector": "#gallery_thumb_1",
+      "style": {
+        "mode": "stretch",
+        "borderRadius": 10
+      }
+    },
+    {
+      "selector": "#gallery_cap_1",
+      "style": {
+        "color": "#e9edf5",
+        "fontSize": 13,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#gallery_kind_1",
+      "style": {
+        "color": "#8f98aa",
+        "fontSize": 11
+      }
+    },
+    {
+      "selector": "#gallery_hit_1",
+      "style": {
+        "color": "#00000000"
+      }
+    },
+    {
+      "selector": "#gallery_thumb_2",
+      "style": {
+        "mode": "stretch",
+        "borderRadius": 10
+      }
+    },
+    {
+      "selector": "#gallery_cap_2",
+      "style": {
+        "color": "#e9edf5",
+        "fontSize": 13,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#gallery_kind_2",
+      "style": {
+        "color": "#8f98aa",
+        "fontSize": 11
+      }
+    },
+    {
+      "selector": "#gallery_hit_2",
+      "style": {
+        "color": "#00000000"
+      }
+    },
+    {
+      "selector": "#gallery_thumb_3",
+      "style": {
+        "mode": "stretch",
+        "borderRadius": 10
+      }
+    },
+    {
+      "selector": "#gallery_cap_3",
+      "style": {
+        "color": "#e9edf5",
+        "fontSize": 13,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#gallery_kind_3",
+      "style": {
+        "color": "#8f98aa",
+        "fontSize": 11
+      }
+    },
+    {
+      "selector": "#gallery_hit_3",
+      "style": {
+        "color": "#00000000"
+      }
+    },
+    {
+      "selector": "#gallery_thumb_4",
+      "style": {
+        "mode": "stretch",
+        "borderRadius": 10
+      }
+    },
+    {
+      "selector": "#gallery_cap_4",
+      "style": {
+        "color": "#e9edf5",
+        "fontSize": 13,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#gallery_kind_4",
+      "style": {
+        "color": "#8f98aa",
+        "fontSize": 11
+      }
+    },
+    {
+      "selector": "#gallery_hit_4",
+      "style": {
+        "color": "#00000000"
+      }
+    },
+    {
+      "selector": "#gallery_thumb_5",
+      "style": {
+        "mode": "stretch",
+        "borderRadius": 10
+      }
+    },
+    {
+      "selector": "#gallery_cap_5",
+      "style": {
+        "color": "#e9edf5",
+        "fontSize": 13,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#gallery_kind_5",
+      "style": {
+        "color": "#8f98aa",
+        "fontSize": 11
+      }
+    },
+    {
+      "selector": "#gallery_hit_5",
+      "style": {
+        "color": "#00000000"
+      }
+    },
+    {
+      "selector": "#gallery_preview_panel",
+      "style": {
+        "bgColor": "#FFFFFF08",
+        "borderRadius": 16,
+        "borderColor": "#FFFFFF12",
+        "borderWidth": 1
+      }
+    },
+    {
+      "selector": "#gallery_preview_img_0",
+      "style": {
+        "mode": "stretch",
+        "borderRadius": 14
+      }
+    },
+    {
+      "selector": "#gallery_preview_img_1",
+      "style": {
+        "mode": "stretch",
+        "borderRadius": 14
+      }
+    },
+    {
+      "selector": "#gallery_preview_img_2",
+      "style": {
+        "mode": "stretch",
+        "borderRadius": 14
+      }
+    },
+    {
+      "selector": "#gallery_preview_img_3",
+      "style": {
+        "mode": "stretch",
+        "borderRadius": 14
+      }
+    },
+    {
+      "selector": "#gallery_preview_img_4",
+      "style": {
+        "mode": "stretch",
+        "borderRadius": 14
+      }
+    },
+    {
+      "selector": "#gallery_preview_img_5",
+      "style": {
+        "mode": "stretch",
+        "borderRadius": 14
+      }
+    },
+    {
+      "selector": "#gallery_preview_title",
+      "style": {
+        "color": "#f8fafc",
+        "fontSize": 18,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#gallery_preview_meta",
+      "style": {
+        "color": "#89b4fa",
+        "fontSize": 12,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#gallery_preview_desc",
+      "style": {
+        "color": "#aeb7c6",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#gallery_prev_btn",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#dfe5f0",
+        "fontSize": 13,
+        "borderRadius": 10
+      }
+    },
+    {
+      "selector": "#gallery_next_btn",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#dfe5f0",
+        "fontSize": 13,
+        "borderRadius": 10
+      }
+    },
+    {
+      "selector": "#settings_app",
+      "style": {
+        "color": "#eef1f6",
+        "bgColor": "#0B0C13"
+      }
+    },
+    {
+      "selector": "#settings_profile_card",
+      "style": {
+        "bgColor": "#FFFFFF0A",
+        "borderRadius": 18,
+        "borderColor": "#FFFFFF12",
+        "borderWidth": 1
+      }
+    },
+    {
+      "selector": "#settings_avatar",
+      "style": {
+        "bgColor": "#89b4fa",
+        "borderRadius": 32
+      }
+    },
+    {
+      "selector": "#settings_avatar_text",
+      "style": {
+        "color": "#0b0c13",
+        "fontSize": 26,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#settings_profile_name",
+      "style": {
+        "color": "#f5f7fb",
+        "fontSize": 18,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#settings_profile_sub",
+      "style": {
+        "color": "#98a2b3",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#settings_battery_name",
+      "style": {
+        "color": "#98a2b3",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#settings_battery_value",
+      "style": {
+        "color": "#eef1f6",
+        "fontSize": 13,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#settings_battery_track",
+      "style": {
+        "bgColor": "#FFFFFF1F",
+        "borderRadius": 3
+      }
+    },
+    {
+      "selector": "#settings_battery_fill",
+      "style": {
+        "bgColor": "#a6e3a1",
+        "borderRadius": 3
+      }
+    },
+    {
+      "selector": "#settings_info_card",
+      "style": {
+        "bgColor": "#FFFFFF0A",
+        "borderRadius": 18,
+        "borderColor": "#FFFFFF12",
+        "borderWidth": 1
+      }
+    },
+    {
+      "selector": "#settings_info_system_k",
+      "style": {
+        "color": "#8f98aa",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#settings_info_system_v",
+      "style": {
+        "color": "#e6ebf3",
+        "fontSize": 13
+      }
+    },
+    {
+      "selector": "#settings_info_kernel_k",
+      "style": {
+        "color": "#8f98aa",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#settings_info_kernel_v",
+      "style": {
+        "color": "#e6ebf3",
+        "fontSize": 13
+      }
+    },
+    {
+      "selector": "#settings_info_runtime_k",
+      "style": {
+        "color": "#8f98aa",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#settings_info_runtime_v",
+      "style": {
+        "color": "#e6ebf3",
+        "fontSize": 13
+      }
+    },
+    {
+      "selector": "#settings_info_display_k",
+      "style": {
+        "color": "#8f98aa",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#settings_info_display_v",
+      "style": {
+        "color": "#e6ebf3",
+        "fontSize": 13
+      }
+    },
+    {
+      "selector": "#settings_info_network_k",
+      "style": {
+        "color": "#8f98aa",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#settings_info_network_v",
+      "style": {
+        "color": "#e6ebf3",
+        "fontSize": 13
+      }
+    },
+    {
+      "selector": "#settings_info_storage_k",
+      "style": {
+        "color": "#8f98aa",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#settings_info_storage_v",
+      "style": {
+        "color": "#e6ebf3",
+        "fontSize": 13
+      }
+    },
+    {
+      "selector": "#settings_conn_title",
+      "style": {
+        "color": "#7f8796",
+        "fontSize": 11,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#settings_conn_card",
+      "style": {
+        "bgColor": "#FFFFFF0A",
+        "borderRadius": 18,
+        "borderColor": "#FFFFFF12",
+        "borderWidth": 1
+      }
+    },
+    {
+      "selector": "#settings_wifi_icon",
+      "style": {
+        "bgColor": "#89b4fa",
+        "borderRadius": 10
+      }
+    },
+    {
+      "selector": "#settings_wifi_name",
+      "style": {
+        "color": "#f1f4fa",
+        "fontSize": 14,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#settings_wifi_state",
+      "style": {
+        "color": "#98a2b3",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#settings_conn_divider",
+      "style": {
+        "bgColor": "#FFFFFF12"
+      }
+    },
+    {
+      "selector": "#settings_bt_icon",
+      "style": {
+        "bgColor": "#89dceb",
+        "borderRadius": 10
+      }
+    },
+    {
+      "selector": "#settings_bt_name",
+      "style": {
+        "color": "#f1f4fa",
+        "fontSize": 14,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#settings_bt_state",
+      "style": {
+        "color": "#98a2b3",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#settings_sound_title",
+      "style": {
+        "color": "#7f8796",
+        "fontSize": 11,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#settings_sound_card",
+      "style": {
+        "bgColor": "#FFFFFF0A",
+        "borderRadius": 18,
+        "borderColor": "#FFFFFF12",
+        "borderWidth": 1
+      }
+    },
+    {
+      "selector": "#settings_vol_name",
+      "style": {
+        "color": "#f1f4fa",
+        "fontSize": 14,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#settings_vol_down",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#dfe5f0",
+        "fontSize": 16,
+        "borderRadius": 9
+      }
+    },
+    {
+      "selector": "#settings_vol_track",
+      "style": {
+        "bgColor": "#FFFFFF1F",
+        "borderRadius": 3
+      }
+    },
+    {
+      "selector": "#settings_vol_fill",
+      "style": {
+        "bgColor": "#89b4fa",
+        "borderRadius": 3
+      }
+    },
+    {
+      "selector": "#settings_vol_up",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#dfe5f0",
+        "fontSize": 16,
+        "borderRadius": 9
+      }
+    },
+    {
+      "selector": "#settings_vol_value",
+      "style": {
+        "color": "#eef1f6",
+        "fontSize": 14,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#settings_sound_divider",
+      "style": {
+        "bgColor": "#FFFFFF12"
+      }
+    },
+    {
+      "selector": "#settings_bright_name",
+      "style": {
+        "color": "#f1f4fa",
+        "fontSize": 14,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#settings_bright_down",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#dfe5f0",
+        "fontSize": 16,
+        "borderRadius": 9
+      }
+    },
+    {
+      "selector": "#settings_bright_track",
+      "style": {
+        "bgColor": "#FFFFFF1F",
+        "borderRadius": 3
+      }
+    },
+    {
+      "selector": "#settings_bright_fill",
+      "style": {
+        "bgColor": "#f9e2af",
+        "borderRadius": 3
+      }
+    },
+    {
+      "selector": "#settings_bright_up",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#dfe5f0",
+        "fontSize": 16,
+        "borderRadius": 9
+      }
+    },
+    {
+      "selector": "#settings_bright_value",
+      "style": {
+        "color": "#eef1f6",
+        "fontSize": 14,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#settings_system_title",
+      "style": {
+        "color": "#7f8796",
+        "fontSize": 11,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#settings_system_card",
+      "style": {
+        "bgColor": "#FFFFFF0A",
+        "borderRadius": 18,
+        "borderColor": "#FFFFFF12",
+        "borderWidth": 1
+      }
+    },
+    {
+      "selector": "#settings_status",
+      "style": {
+        "color": "#98a2b3",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#settings_about_btn",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#dfe5f0",
+        "fontSize": 13,
+        "borderRadius": 12
+      }
+    },
+    {
+      "selector": "#settings_reset_btn",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#dfe5f0",
+        "fontSize": 13,
+        "borderRadius": 12
+      }
+    },
+    {
+      "selector": "#settings_theme_btn",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "hoverColor": "#FFFFFF",
+        "color": "#dfe5f0",
+        "fontSize": 13,
+        "borderRadius": 12
+      }
+    },
+    {
+      "selector": "#store_app",
+      "style": {
+        "color": "#eef1f6",
+        "bgColor": "#0B0C13"
+      }
+    },
+    {
+      "selector": "#store_title",
+      "style": {
+        "color": "#f8fafc",
+        "fontSize": 20,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#store_summary",
+      "style": {
+        "color": "#8f98aa",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#store_installed_label",
+      "style": {
+        "color": "#89b4fa",
+        "fontSize": 14,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#store_pkg_0",
+      "style": {
+        "bgColor": "#FFFFFF0A",
+        "borderRadius": 16,
+        "borderColor": "#FFFFFF12",
+        "borderWidth": 1
+      }
+    },
+    {
+      "selector": "#store_pkg_0_iconbox",
+      "style": {
+        "bgColor": "#89b4fa",
+        "borderRadius": 16
+      }
+    },
+    {
+      "selector": "#store_pkg_0_icon",
+      "style": {
+        "color": "#0b0c13",
+        "fontSize": 24,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#store_pkg_0_title",
+      "style": {
+        "color": "#f5f7fb",
+        "fontSize": 17,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#store_pkg_0_desc",
+      "style": {
+        "color": "#98a2b3",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#store_pkg_0_meta",
+      "style": {
+        "color": "#6f7888",
+        "fontSize": 11
+      }
+    },
+    {
+      "selector": "#store_pkg_0_btn",
+      "style": {
+        "bgColor": "#89b4fa",
+        "color": "#0b0c12",
+        "fontSize": 13,
+        "borderRadius": 12,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#store_pkg_1",
+      "style": {
+        "bgColor": "#FFFFFF0A",
+        "borderRadius": 16,
+        "borderColor": "#FFFFFF12",
+        "borderWidth": 1
+      }
+    },
+    {
+      "selector": "#store_pkg_1_iconbox",
+      "style": {
+        "bgColor": "#a6e3a1",
+        "borderRadius": 16
+      }
+    },
+    {
+      "selector": "#store_pkg_1_icon",
+      "style": {
+        "color": "#0b0c13",
+        "fontSize": 24,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#store_pkg_1_title",
+      "style": {
+        "color": "#f5f7fb",
+        "fontSize": 17,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#store_pkg_1_desc",
+      "style": {
+        "color": "#98a2b3",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#store_pkg_1_meta",
+      "style": {
+        "color": "#6f7888",
+        "fontSize": 11
+      }
+    },
+    {
+      "selector": "#store_pkg_1_btn",
+      "style": {
+        "bgColor": "#89b4fa",
+        "color": "#0b0c12",
+        "fontSize": 13,
+        "borderRadius": 12,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#store_status",
+      "style": {
+        "color": "#98a2b3",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#store_info_card",
+      "style": {
+        "bgColor": "#FFFFFF08",
+        "borderRadius": 16,
+        "borderColor": "#FFFFFF12",
+        "borderWidth": 1
+      }
+    },
+    {
+      "selector": "#store_info_title",
+      "style": {
+        "color": "#7f8796",
+        "fontSize": 11,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#store_info_1",
+      "style": {
+        "color": "#b8c0cf",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#store_info_2",
+      "style": {
+        "color": "#8f98aa",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#calc_app",
+      "style": {
+        "color": "#eef1f6",
+        "bgColor": "#0B0C13"
+      }
+    },
+    {
+      "selector": "#calc_panel",
+      "style": {
+        "bgColor": "#FFFFFF08",
+        "borderRadius": 18,
+        "borderColor": "#FFFFFF12",
+        "borderWidth": 1
+      }
+    },
+    {
+      "selector": "#calc_expr",
+      "style": {
+        "color": "#8f98aa",
+        "fontSize": 15
+      }
+    },
+    {
+      "selector": "#calc_display",
+      "style": {
+        "color": "#f8fafc",
+        "fontSize": 46,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#calc_key_0",
+      "style": {
+        "bgColor": "#FFFFFF1F",
+        "color": "#eef1f6",
+        "fontSize": 20,
+        "fontWeight": "bold",
+        "borderRadius": 14
+      }
+    },
+    {
+      "selector": "#calc_key_1",
+      "style": {
+        "bgColor": "#FFFFFF1F",
+        "color": "#eef1f6",
+        "fontSize": 20,
+        "fontWeight": "bold",
+        "borderRadius": 14
+      }
+    },
+    {
+      "selector": "#calc_key_2",
+      "style": {
+        "bgColor": "#FFFFFF1F",
+        "color": "#eef1f6",
+        "fontSize": 20,
+        "fontWeight": "bold",
+        "borderRadius": 14
+      }
+    },
+    {
+      "selector": "#calc_key_3",
+      "style": {
+        "bgColor": "#FFFFFF1F",
+        "color": "#eef1f6",
+        "fontSize": 20,
+        "fontWeight": "bold",
+        "borderRadius": 14
+      }
+    },
+    {
+      "selector": "#calc_key_4",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#eef1f6",
+        "fontSize": 20,
+        "fontWeight": "bold",
+        "borderRadius": 14
+      }
+    },
+    {
+      "selector": "#calc_key_5",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#eef1f6",
+        "fontSize": 20,
+        "fontWeight": "bold",
+        "borderRadius": 14
+      }
+    },
+    {
+      "selector": "#calc_key_6",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#eef1f6",
+        "fontSize": 20,
+        "fontWeight": "bold",
+        "borderRadius": 14
+      }
+    },
+    {
+      "selector": "#calc_key_7",
+      "style": {
+        "bgColor": "#FFFFFF1F",
+        "color": "#eef1f6",
+        "fontSize": 20,
+        "fontWeight": "bold",
+        "borderRadius": 14
+      }
+    },
+    {
+      "selector": "#calc_key_8",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#eef1f6",
+        "fontSize": 20,
+        "fontWeight": "bold",
+        "borderRadius": 14
+      }
+    },
+    {
+      "selector": "#calc_key_9",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#eef1f6",
+        "fontSize": 20,
+        "fontWeight": "bold",
+        "borderRadius": 14
+      }
+    },
+    {
+      "selector": "#calc_key_10",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#eef1f6",
+        "fontSize": 20,
+        "fontWeight": "bold",
+        "borderRadius": 14
+      }
+    },
+    {
+      "selector": "#calc_key_11",
+      "style": {
+        "bgColor": "#FFFFFF1F",
+        "color": "#eef1f6",
+        "fontSize": 20,
+        "fontWeight": "bold",
+        "borderRadius": 14
+      }
+    },
+    {
+      "selector": "#calc_key_12",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#eef1f6",
+        "fontSize": 20,
+        "fontWeight": "bold",
+        "borderRadius": 14
+      }
+    },
+    {
+      "selector": "#calc_key_13",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#eef1f6",
+        "fontSize": 20,
+        "fontWeight": "bold",
+        "borderRadius": 14
+      }
+    },
+    {
+      "selector": "#calc_key_14",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#eef1f6",
+        "fontSize": 20,
+        "fontWeight": "bold",
+        "borderRadius": 14
+      }
+    },
+    {
+      "selector": "#calc_key_15",
+      "style": {
+        "bgColor": "#FFFFFF1F",
+        "color": "#eef1f6",
+        "fontSize": 20,
+        "fontWeight": "bold",
+        "borderRadius": 14
+      }
+    },
+    {
+      "selector": "#calc_key_16",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#eef1f6",
+        "fontSize": 20,
+        "fontWeight": "bold",
+        "borderRadius": 14
+      }
+    },
+    {
+      "selector": "#calc_key_17",
+      "style": {
+        "bgColor": "#FFFFFF12",
+        "color": "#eef1f6",
+        "fontSize": 20,
+        "fontWeight": "bold",
+        "borderRadius": 14
+      }
+    },
+    {
+      "selector": "#calc_key_18",
+      "style": {
+        "bgColor": "#89b4fa",
+        "color": "#0b0c12",
+        "fontSize": 20,
+        "fontWeight": "bold",
+        "borderRadius": 14
+      }
+    },
+    {
+      "selector": "#calc_info_panel",
+      "style": {
+        "bgColor": "#FFFFFF08",
+        "borderRadius": 18,
+        "borderColor": "#FFFFFF12",
+        "borderWidth": 1
+      }
+    },
+    {
+      "selector": "#calc_info_title",
+      "style": {
+        "color": "#f8fafc",
+        "fontSize": 22,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#calc_info_sub",
+      "style": {
+        "color": "#98a2b3",
+        "fontSize": 13
+      }
+    },
+    {
+      "selector": "#calc_div",
+      "style": {
+        "bgColor": "#FFFFFF12"
+      }
+    },
+    {
+      "selector": "#calc_history_title",
+      "style": {
+        "color": "#7f8796",
+        "fontSize": 11,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#calc_history",
+      "style": {
+        "bgColor": "#FFFFFF08",
+        "color": "#c7d0de",
+        "fontSize": 13,
+        "borderRadius": 12,
+        "padding": [
+          14,
+          14,
+          14,
+          14
+        ]
+      }
+    },
+    {
+      "selector": "#calc_hint",
+      "style": {
+        "color": "#6f7888",
+        "fontSize": 11
+      }
+    },
+    {
+      "selector": "#notes_app",
+      "style": {
+        "color": "#eef1f6",
+        "bgColor": "#0B0C13"
+      }
+    },
+    {
+      "selector": "#notes_sidebar",
+      "style": {
+        "bgColor": "#FFFFFF08",
+        "borderRadius": 18,
+        "borderColor": "#FFFFFF12",
+        "borderWidth": 1
+      }
+    },
+    {
+      "selector": "#notes_side_title",
+      "style": {
+        "color": "#7f8796",
+        "fontSize": 11,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#notes_side_hint",
+      "style": {
+        "color": "#6f7888",
+        "fontSize": 11
+      }
+    },
+    {
+      "selector": "#notes_doc_title",
+      "style": {
+        "color": "#f8fafc",
+        "fontSize": 18,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#notes_status",
+      "style": {
+        "color": "#8f98aa",
+        "fontSize": 12
+      }
+    },
+    {
+      "selector": "#notes_text",
+      "style": {
+        "bgColor": "#07080D",
+        "color": "#d7e0ee",
+        "fontSize": 14,
+        "cursorColor": "#89b4fa",
+        "selectionColor": "#89B4FA59",
+        "borderRadius": 14,
+        "padding": [
+          16,
+          18,
+          16,
+          18
+        ]
+      }
+    }
+  ]
+}

@@ -18,10 +18,6 @@
   ],
   "font": "/apps/yui-shell/assets/Roboto-Regular.ttf",
   "fontSize": 14,
-  "style": {
-    "color": "#eef1f6",
-    "bgColor": "#0B0C13"
-  },
   "layout": {
     "type": "absolute"
   },
@@ -44,12 +40,6 @@
         34
       ],
       "text": "Back",
-      "style": {
-        "bgColor": "#FFFFFF12",
-        "color": "#dfe5f0",
-        "fontSize": 13,
-        "borderRadius": 10
-      },
       "events": {
         "onClick": "@browserClick"
       }
@@ -66,12 +56,6 @@
         34
       ],
       "text": "Home",
-      "style": {
-        "bgColor": "#FFFFFF12",
-        "color": "#dfe5f0",
-        "fontSize": 13,
-        "borderRadius": 10
-      },
       "events": {
         "onClick": "@browserClick"
       }
@@ -88,17 +72,7 @@
         34
       ],
       "placeholder": "yui://home",
-      "maxLength": 120,
-      "style": {
-        "bgColor": "#0C0E16",
-        "textColor": "#e6edf7",
-        "color": "#e6edf7",
-        "borderColor": "#2A3144",
-        "focusBorderColor": "#89b4fa",
-        "cursorColor": "#89b4fa",
-        "fontSize": 13,
-        "borderRadius": 10
-      }
+      "maxLength": 120
     },
     {
       "id": "browser_go_btn",
@@ -112,13 +86,6 @@
         34
       ],
       "text": "Go",
-      "style": {
-        "bgColor": "#89b4fa",
-        "color": "#0b0c12",
-        "fontSize": 13,
-        "borderRadius": 10,
-        "fontWeight": "bold"
-      },
       "events": {
         "onClick": "@browserClick"
       }
@@ -135,12 +102,6 @@
         34
       ],
       "text": "Reload",
-      "style": {
-        "bgColor": "#FFFFFF12",
-        "color": "#dfe5f0",
-        "fontSize": 13,
-        "borderRadius": 10
-      },
       "events": {
         "onClick": "@browserClick"
       }
@@ -157,10 +118,6 @@
         34
       ],
       "text": "Local",
-      "style": {
-        "color": "#8f98aa",
-        "fontSize": 12
-      },
       "textAlign": "right"
     },
     {
@@ -174,12 +131,6 @@
         1152,
         430
       ],
-      "style": {
-        "bgColor": "#080910",
-        "borderRadius": 16,
-        "borderColor": "#FFFFFF14",
-        "borderWidth": 1
-      },
       "layout": {
         "type": "absolute"
       },
@@ -211,11 +162,6 @@
                 40
               ],
               "text": "YUI Web",
-              "style": {
-                "color": "#f8fafc",
-                "fontSize": 30,
-                "fontWeight": "bold"
-              },
               "textAlign": "left"
             },
             {
@@ -230,10 +176,6 @@
                 22
               ],
               "text": "Local start page · EL0 microkernel · no network required",
-              "style": {
-                "color": "#98a2b3",
-                "fontSize": 14
-              },
               "textAlign": "left"
             },
             {
@@ -247,12 +189,6 @@
                 328,
                 168
               ],
-              "style": {
-                "bgColor": "#11131D",
-                "borderRadius": 16,
-                "borderColor": "#FFFFFF12",
-                "borderWidth": 1
-              },
               "layout": {
                 "type": "absolute"
               },
@@ -268,10 +204,6 @@
                     40,
                     40
                   ],
-                  "style": {
-                    "bgColor": "#89b4fa",
-                    "borderRadius": 11
-                  },
                   "layout": {
                     "type": "absolute"
                   },
@@ -288,11 +220,6 @@
                         40
                       ],
                       "text": "D",
-                      "style": {
-                        "color": "#0b0c13",
-                        "fontSize": 18,
-                        "fontWeight": "bold"
-                      },
                       "textAlign": "center",
                       "events": {
                         "onClick": "@browserClick"
@@ -315,11 +242,6 @@
                     24
                   ],
                   "text": "Documentation",
-                  "style": {
-                    "color": "#f5f7fb",
-                    "fontSize": 18,
-                    "fontWeight": "bold"
-                  },
                   "textAlign": "left",
                   "events": {
                     "onClick": "@browserClick"
@@ -337,10 +259,6 @@
                     18
                   ],
                   "text": "Runtime overview & architecture",
-                  "style": {
-                    "color": "#8f98aa",
-                    "fontSize": 12
-                  },
                   "textAlign": "left",
                   "events": {
                     "onClick": "@browserClick"
@@ -358,11 +276,6 @@
                     20
                   ],
                   "text": "Open page >",
-                  "style": {
-                    "color": "#89b4fa",
-                    "fontSize": 12,
-                    "fontWeight": "bold"
-                  },
                   "textAlign": "left",
                   "events": {
                     "onClick": "@browserClick"
@@ -384,12 +297,6 @@
                 328,
                 168
               ],
-              "style": {
-                "bgColor": "#11131D",
-                "borderRadius": 16,
-                "borderColor": "#FFFFFF12",
-                "borderWidth": 1
-              },
               "layout": {
                 "type": "absolute"
               },
@@ -405,10 +312,6 @@
                     40,
                     40
                   ],
-                  "style": {
-                    "bgColor": "#a6e3a1",
-                    "borderRadius": 11
-                  },
                   "layout": {
                     "type": "absolute"
                   },
@@ -425,11 +328,6 @@
                         40
                       ],
                       "text": "C",
-                      "style": {
-                        "color": "#0b0c13",
-                        "fontSize": 18,
-                        "fontWeight": "bold"
-                      },
                       "textAlign": "center",
                       "events": {
                         "onClick": "@browserClick"
@@ -452,11 +350,6 @@
                     24
                   ],
                   "text": "Components",
-                  "style": {
-                    "color": "#f5f7fb",
-                    "fontSize": 18,
-                    "fontWeight": "bold"
-                  },
                   "textAlign": "left",
                   "events": {
                     "onClick": "@browserClick"
@@ -474,10 +367,6 @@
                     18
                   ],
                   "text": "26 built-in JSON UI widgets",
-                  "style": {
-                    "color": "#8f98aa",
-                    "fontSize": 12
-                  },
                   "textAlign": "left",
                   "events": {
                     "onClick": "@browserClick"
@@ -495,11 +384,6 @@
                     20
                   ],
                   "text": "Open page >",
-                  "style": {
-                    "color": "#a6e3a1",
-                    "fontSize": 12,
-                    "fontWeight": "bold"
-                  },
                   "textAlign": "left",
                   "events": {
                     "onClick": "@browserClick"
@@ -521,12 +405,6 @@
                 328,
                 168
               ],
-              "style": {
-                "bgColor": "#11131D",
-                "borderRadius": 16,
-                "borderColor": "#FFFFFF12",
-                "borderWidth": 1
-              },
               "layout": {
                 "type": "absolute"
               },
@@ -542,10 +420,6 @@
                     40,
                     40
                   ],
-                  "style": {
-                    "bgColor": "#f5c2e7",
-                    "borderRadius": 11
-                  },
                   "layout": {
                     "type": "absolute"
                   },
@@ -562,11 +436,6 @@
                         40
                       ],
                       "text": "P",
-                      "style": {
-                        "color": "#0b0c13",
-                        "fontSize": 18,
-                        "fontWeight": "bold"
-                      },
                       "textAlign": "center",
                       "events": {
                         "onClick": "@browserClick"
@@ -589,11 +458,6 @@
                     24
                   ],
                   "text": "Platform",
-                  "style": {
-                    "color": "#f5f7fb",
-                    "fontSize": 18,
-                    "fontWeight": "bold"
-                  },
                   "textAlign": "left",
                   "events": {
                     "onClick": "@browserClick"
@@ -611,10 +475,6 @@
                     18
                   ],
                   "text": "EL0 microkernel & QEMU board",
-                  "style": {
-                    "color": "#8f98aa",
-                    "fontSize": 12
-                  },
                   "textAlign": "left",
                   "events": {
                     "onClick": "@browserClick"
@@ -632,11 +492,6 @@
                     20
                   ],
                   "text": "Open page >",
-                  "style": {
-                    "color": "#f5c2e7",
-                    "fontSize": 12,
-                    "fontWeight": "bold"
-                  },
                   "textAlign": "left",
                   "events": {
                     "onClick": "@browserClick"
@@ -659,10 +514,6 @@
                 20
               ],
               "text": "Bookmarks are local pages rendered by the Browser app (mquickjs JS + JSON).",
-              "style": {
-                "color": "#6f7888",
-                "fontSize": 12
-              },
               "textAlign": "left"
             }
           ]
@@ -695,11 +546,6 @@
                 16
               ],
               "text": "DOCUMENTATION",
-              "style": {
-                "color": "#89b4fa",
-                "fontSize": 11,
-                "fontWeight": "bold"
-              },
               "textAlign": "left"
             },
             {
@@ -714,11 +560,6 @@
                 34
               ],
               "text": "YUI Runtime",
-              "style": {
-                "color": "#f8fafc",
-                "fontSize": 24,
-                "fontWeight": "bold"
-              },
               "textAlign": "left"
             },
             {
@@ -733,10 +574,6 @@
                 18
               ],
               "text": "yui://docs · local page",
-              "style": {
-                "color": "#6f7888",
-                "fontSize": 11
-              },
               "textAlign": "left"
             },
             {
@@ -753,18 +590,7 @@
               "text": "",
               "multiline": true,
               "editable": false,
-              "scrollable": 1,
-              "style": {
-                "bgColor": "#080910",
-                "color": "#cbd3e1",
-                "fontSize": 14,
-                "padding": [
-                  4,
-                  4,
-                  4,
-                  4
-                ]
-              }
+              "scrollable": 1
             }
           ]
         }

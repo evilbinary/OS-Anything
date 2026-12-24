@@ -43,20 +43,20 @@ function musicRender() {
     { target: "music_duration", change: { text: musicFormatTime(t.dur) } },
     { target: "music_progress_fill", change: { size: [progressW, 6] } },
     { target: "music_play_btn", change: { text: MusicState.playing ? "Pause" : "Play" } },
-    { target: "music_state_label", change: { text: MusicState.playing ? "Playing" : "Paused",
-                                             color: MusicState.playing ? "#a6e3a1" : "#f9e2af" } },
+    { target: "music_state_label", change: {
+        text: MusicState.playing ? "Playing" : "Paused",
+        variant: "state-label " + (MusicState.playing ? "state-playing" : "state-paused") } },
     { target: "music_shuffle_btn", change: {
-        bgColor: MusicState.shuffle ? "#89B4FA33" : "#FFFFFF12",
-        color: MusicState.shuffle ? "#dbe7ff" : "#b8c0cf" } },
+        variant: "toggle-soft" + (MusicState.shuffle ? " toggle-on" : "") } },
     { target: "music_repeat_btn", change: {
-        bgColor: MusicState.repeat ? "#89B4FA33" : "#FFFFFF12",
-        color: MusicState.repeat ? "#dbe7ff" : "#b8c0cf" } },
+        variant: "toggle-soft" + (MusicState.repeat ? " toggle-on" : "") } },
     { target: "music_volume_label", change: { text: MusicState.volume + "%" } },
     { target: "music_volume_fill", change: { size: [volumeW, 6] } }
   ];
   for (var c = 0; c < 3; c++) {
     updates.push({ target: "music_cover_" + c, change: { visible: c === i } });
-    updates.push({ target: "music_track_" + c, change: { bgColor: c === i ? "#FFFFFF1A" : "#FFFFFF0A" } });
+    updates.push({ target: "music_track_" + c, change: {
+        variant: "track-row" + (c === i ? " track-row-sel" : "") } });
   }
   YUI.update(updates);
   if (typeof Shell !== "undefined" && Shell) {

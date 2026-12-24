@@ -29,14 +29,13 @@ function galleryRender() {
     { target: "gallery_preview_desc", change: { text: item.desc } },
     { target: "gallery_fav_btn", change: {
         text: fav ? "Favorited" : "Favorite",
-        bgColor: fav ? "#89B4FA33" : "#FFFFFF12",
-        color: fav ? "#dbe7ff" : "#dfe5f0" } }
+        variant: "fav-btn" + (fav ? " fav-on" : "") } }
   ];
   for (var k = 0; k < 6; k++) {
     var selected = k === i;
     updates.push({
       target: "gallery_tile_" + k,
-      change: { bgColor: selected ? "#89B4FA2E" : "#FFFFFF0A" }
+      change: { variant: "gallery-tile" + (selected ? " gallery-tile-sel" : "") }
     });
   }
   /* Keep preview visibility updates last so the batch relayouts preview_panel. */
