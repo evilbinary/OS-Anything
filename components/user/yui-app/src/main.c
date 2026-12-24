@@ -27,6 +27,24 @@
 #define APP_W 1200
 #define APP_H 508
 
+/* Window frame/title-bar palette matching the Catppuccin Mocha YUI theme. */
+static const xclient_window_chrome_t g_window_chrome = {
+    .title_top_focus = 0xff1e1e2eU,
+    .title_bottom_focus = 0xff181825U,
+    .title_top_idle = 0xff181825U,
+    .title_bottom_idle = 0xff11111bU,
+    .border_focus = 0xff585b70U,
+    .border_idle = 0xff313244U,
+    .text_focus = 0xffcdd6f4U,
+    .text_idle = 0xff7f849cU,
+    .button_min = 0xfff9e2afU,
+    .button_max = 0xffa6e3a1U,
+    .button_close = 0xfff38ba8U,
+    .button_idle = 0xff585b70U,
+    .glyph = 0xff11111bU,
+    .shadow = 0xff05080dU,
+};
+
 static xclient_window_t g_win;
 static unsigned int g_fb_w;
 static unsigned int g_fb_h;
@@ -635,6 +653,11 @@ int main(int argc, char **argv) {
     }
     if (g_win == 0) {
         log_line("[yui-app] window create failed\n");
+        return 1;
+    }
+    if (xclient_window_set_chrome(g_win, &g_window_chrome) != 0) {
+        log_line("[yui-app] chrome theme failed\n");
+        (void)xclient_window_destroy(g_win);
         return 1;
     }
     g_fb = (unsigned int *)xclient_window_framebuffer(g_win);

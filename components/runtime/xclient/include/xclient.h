@@ -40,6 +40,15 @@
 #define XCLIENT_OP_RESTORE 11
 #define XCLIENT_OP_FULLSCREEN 12
 #define XCLIENT_OP_DISPLAY_INFO 13
+#define XCLIENT_OP_CHROME 14
+#define XCLIENT_OP_DECOR 15
+
+/* Window decoration modes.  HEADED keeps the server-drawn title bar/frame
+ * (optionally themed with xclient_window_set_chrome); HEADLESS removes
+ * all server chrome so the client surface owns the full window and draws
+ * its own top area/controls. */
+#define XCLIENT_DECOR_HEADED 0
+#define XCLIENT_DECOR_HEADLESS 1
 
 #define XCLIENT_SCREENSHOT_DEFAULT_PATH "/fat/SCREEN.PNG"
 
@@ -100,6 +109,26 @@ typedef struct {
     unsigned int bpp;
 } xclient_display_info_t;
 
+/* Colors for a server-managed window frame/title bar, supplied by the
+ * client so app windows can match the desktop theme.  Values are packed
+ * 0xAARRGGBB; the alpha byte is ignored (frame pixels are opaque). */
+typedef struct {
+    unsigned int title_top_focus;
+    unsigned int title_bottom_focus;
+    unsigned int title_top_idle;
+    unsigned int title_bottom_idle;
+    unsigned int border_focus;
+    unsigned int border_idle;
+    unsigned int text_focus;
+    unsigned int text_idle;
+    unsigned int button_min;
+    unsigned int button_max;
+    unsigned int button_close;
+    unsigned int button_idle;
+    unsigned int glyph;
+    unsigned int shadow;
+} xclient_window_chrome_t;
+
 int xclient_connect(void);
 void xclient_disconnect(void);
 int xclient_connected(void);
@@ -154,6 +183,12 @@ int xclient_window_present_rect(xclient_window_t win, int x, int y,
 int xclient_window_move(xclient_window_t win, int x, int y);
 int xclient_window_show(xclient_window_t win, int show);
 int xclient_window_set_title(xclient_window_t win, const char *title);
+/* Overrides the server-drawn title bar/frame palette for this window. */
+int xclient_window_set_chrome(xclient_window_t win,
+                              const xclient_window_chrome_t *chrome);
+/* Selects headed (server frame, themeable) or headless (no server chrome,
+ * client renders the whole window including its top area) decoration. */
+int xclient_window_set_decor(xclient_window_t win, int mode);
 /* Request a window-manager resize (clamped to screen limits); the final
  * dimensions arrive through XCLIENT_EVENT_RESIZE and update the local
  * xclient_window_width()/height() accessors. */

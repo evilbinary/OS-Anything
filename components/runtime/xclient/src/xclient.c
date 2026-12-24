@@ -494,6 +494,47 @@ int xclient_window_set_title(xclient_window_t win, const char *title) {
     return rc < 0 ? (int)rc : (int)msg.code;
 }
 
+static unsigned long pack_chrome_pair(unsigned int lo, unsigned int hi) {
+    return (unsigned long)lo | ((unsigned long)hi << 32);
+}
+
+int xclient_window_set_chrome(xclient_window_t win,
+                              const xclient_window_chrome_t *chrome) {
+    if (!find_window(win) || !chrome) {
+        return -22;
+    }
+    mk_msg_t msg;
+    memset(&msg, 0, sizeof(msg));
+    msg.label = XCLIENT_OP_CHROME;
+    msg.words[0] = win;
+    msg.words[1] = pack_chrome_pair(chrome->title_top_focus,
+                                    chrome->title_bottom_focus);
+    msg.words[2] = pack_chrome_pair(chrome->title_top_idle,
+                                    chrome->title_bottom_idle);
+    msg.words[3] = pack_chrome_pair(chrome->border_focus,
+                                    chrome->border_idle);
+    msg.words[4] = pack_chrome_pair(chrome->text_focus, chrome->text_idle);
+    msg.words[5] = pack_chrome_pair(chrome->button_min, chrome->button_max);
+    msg.words[6] = pack_chrome_pair(chrome->button_close, chrome->button_idle);
+    msg.words[7] = pack_chrome_pair(chrome->glyph, chrome->shadow);
+    long rc = xclient_call(&msg);
+    return rc < 0 ? (int)rc : (int)msg.code;
+}
+
+int xclient_window_set_decor(xclient_window_t win, int mode) {
+    if (!find_window(win) ||
+        (mode != XCLIENT_DECOR_HEADED && mode != XCLIENT_DECOR_HEADLESS)) {
+        return -22;
+    }
+    mk_msg_t msg;
+    memset(&msg, 0, sizeof(msg));
+    msg.label = XCLIENT_OP_DECOR;
+    msg.words[0] = win;
+    msg.words[1] = mode == XCLIENT_DECOR_HEADLESS ? 1UL : 0UL;
+    long rc = xclient_call(&msg);
+    return rc < 0 ? (int)rc : (int)msg.code;
+}
+
 static int xclient_window_op(xclient_window_t win, unsigned long op) {
     if (!find_window(win)) {
         return -22;
