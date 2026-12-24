@@ -30,7 +30,7 @@
 #define WIN_HEADER_H 36
 #define WIN_W APP_W
 #define WIN_H (APP_H + WIN_HEADER_H)
-#define WIN_RADIUS 18
+#define WIN_RADIUS 12
 #define HEADER_FONT "/apps/yui-shell/assets/Roboto-Bold.ttf"
 #define HEADER_FONT_SIZE 14
 #define HEADER_BTN_Y 18
@@ -162,27 +162,6 @@ static void fb_draw_circle(int cx, int cy, float radius,
     }
 }
 
-static void draw_traffic_glyph(int kind, int cx, int cy, int alpha) {
-    unsigned int dark = 0x11111bU;
-    if (kind == 0) {
-        for (int i = -2; i <= 2; i++) {
-            fb_blend_rgb(cx + i, cy + i, dark, (unsigned int)alpha);
-            fb_blend_rgb(cx + i, cy - i, dark, (unsigned int)alpha);
-        }
-    } else if (kind == 1) {
-        for (int i = -3; i <= 3; i++) {
-            fb_blend_rgb(cx + i, cy, dark, (unsigned int)alpha);
-        }
-    } else {
-        for (int i = -2; i <= 2; i++) {
-            fb_blend_rgb(cx + i, cy - 2, dark, (unsigned int)alpha);
-            fb_blend_rgb(cx + i, cy + 2, dark, (unsigned int)alpha);
-            fb_blend_rgb(cx - 2, cy + i, dark, (unsigned int)alpha);
-            fb_blend_rgb(cx + 2, cy + i, dark, (unsigned int)alpha);
-        }
-    }
-}
-
 #define CORNER_SS 8
 #define CORNER_SAMPLES (CORNER_SS * CORNER_SS)
 
@@ -267,8 +246,8 @@ static void draw_window_chrome(void *user) {
     if (!g_fb || g_fb_w != WIN_W || g_fb_h != WIN_H) {
         return;
     }
-    unsigned int top = g_focused ? 0x1e1e2eU : 0x181825U;
-    unsigned int bottom = g_focused ? 0x181825U : 0x11111bU;
+    unsigned int top = g_focused ? 0x2a2a2cU : 0x202022U;
+    unsigned int bottom = g_focused ? 0x222224U : 0x1b1b1dU;
     for (int y = 0; y < WIN_HEADER_H; y++) {
         unsigned int c =
             mix_rgb(top, bottom, y * 255 / (WIN_HEADER_H - 1));
@@ -277,29 +256,25 @@ static void draw_window_chrome(void *user) {
         }
     }
     for (int x = 1; x < WIN_W - 1; x++) {
-        fb_set_opaque(x, WIN_HEADER_H - 1, 0x313244U);
+        fb_set_opaque(x, WIN_HEADER_H - 1, 0x161618U);
     }
 
-    const int bx0 = 24;
-    const int bx1 = 50;
-    const int bx2 = 76;
-    unsigned int close_col = g_focused ? 0xf38ba8U : 0x585b70U;
-    unsigned int min_col = g_focused ? 0xf9e2afU : 0x585b70U;
-    unsigned int max_col = g_focused ? 0xa6e3a1U : 0x585b70U;
+    const int bx0 = 15;
+    const int bx1 = 34;
+    const int bx2 = 53;
+    unsigned int close_col = g_focused ? 0xfb5451U : 0x55555aU;
+    unsigned int min_col = g_focused ? 0xfdbb3dU : 0x55555aU;
+    unsigned int max_col = g_focused ? 0x32c24aU : 0x55555aU;
     fb_draw_circle(bx0, HEADER_BTN_Y, HEADER_BTN_RADIUS, close_col);
     fb_draw_circle(bx1, HEADER_BTN_Y, HEADER_BTN_RADIUS, min_col);
     fb_draw_circle(bx2, HEADER_BTN_Y, HEADER_BTN_RADIUS, max_col);
-    int glyph_alpha = g_focused ? 210 : 110;
-    draw_traffic_glyph(0, bx0, HEADER_BTN_Y, glyph_alpha);
-    draw_traffic_glyph(1, bx1, HEADER_BTN_Y, glyph_alpha);
-    draw_traffic_glyph(2, bx2, HEADER_BTN_Y, glyph_alpha);
 
-    unsigned int title_color = g_focused ? 0xcdd6f4U : 0x7f849cU;
+    unsigned int title_color = g_focused ? 0xf2f2f4U : 0x8c8c92U;
     (void)oa_yui_draw_text_centered(HEADER_FONT, HEADER_FONT_SIZE,
                                     g_window_title, WIN_W / 2,
                                     WIN_HEADER_H / 2, title_color);
 
-    unsigned int border = g_focused ? 0x585b70U : 0x313244U;
+    unsigned int border = g_focused ? 0x424247U : 0x2b2b2fU;
     for (int x = WIN_RADIUS; x < WIN_W - WIN_RADIUS; x++) {
         fb_set_opaque(x, 0, border);
         fb_set_opaque(x, WIN_H - 1, border);
@@ -318,11 +293,11 @@ static int header_button_at(int x, int y) {
     if (y < 0 || y >= WIN_HEADER_H) {
         return 0;
     }
-    const int xs[3] = {24, 50, 76};
+    const int xs[3] = {15, 34, 53};
     for (int i = 0; i < 3; i++) {
         int dx = x - xs[i];
         int dy = y - HEADER_BTN_Y;
-        if (dx * dx + dy * dy <= 11 * 11) {
+        if (dx * dx + dy * dy <= 10 * 10) {
             return i + 1;
         }
     }
