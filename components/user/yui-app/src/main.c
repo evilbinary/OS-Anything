@@ -27,14 +27,14 @@
 
 #define APP_W 1200
 #define APP_H 508
-#define WIN_HEADER_H 44
+#define WIN_HEADER_H 36
 #define WIN_W APP_W
 #define WIN_H (APP_H + WIN_HEADER_H)
 #define WIN_RADIUS 18
 #define HEADER_FONT "/apps/yui-shell/assets/Roboto-Bold.ttf"
-#define HEADER_FONT_SIZE 15
-#define HEADER_BTN_Y 22
-#define HEADER_BTN_RADIUS 6.5f
+#define HEADER_FONT_SIZE 14
+#define HEADER_BTN_Y 18
+#define HEADER_BTN_RADIUS 6.0f
 
 static xclient_window_t g_win;
 static unsigned int g_fb_w;
@@ -138,16 +138,17 @@ static void fb_blend_rgb(int x, int y, unsigned int rgb, unsigned int alpha) {
     *dst = 0xff000000U | (r << 16) | (g << 8) | b;
 }
 
-static void fb_draw_circle(float cx, float cy, float radius,
+static void fb_draw_circle(int cx, int cy, float radius,
                            unsigned int rgb) {
-    int x0 = (int)floorf(cx - radius) - 1;
-    int x1 = (int)ceilf(cx + radius) + 1;
-    int y0 = (int)floorf(cy - radius) - 1;
-    int y1 = (int)ceilf(cy + radius) + 1;
+    int x0 = (int)floorf((float)cx - radius) - 1;
+    int x1 = (int)ceilf((float)cx + radius) + 1;
+    int y0 = (int)floorf((float)cy - radius) - 1;
+    int y1 = (int)ceilf((float)cy + radius) + 1;
     for (int y = y0; y <= y1; y++) {
         for (int x = x0; x <= x1; x++) {
-            float dx = ((float)x + 0.5f) - cx;
-            float dy = ((float)y + 0.5f) - cy;
+            /* cx/cy are pixel coordinates; the center sits on that pixel. */
+            float dx = (float)(x - cx);
+            float dy = (float)(y - cy);
             float dist = sqrtf(dx * dx + dy * dy);
             float cov = radius - dist + 0.5f;
             if (cov <= 0.0f) {
@@ -240,12 +241,9 @@ static void draw_window_chrome(void *user) {
     unsigned int close_col = g_focused ? 0xf38ba8U : 0x585b70U;
     unsigned int min_col = g_focused ? 0xf9e2afU : 0x585b70U;
     unsigned int max_col = g_focused ? 0xa6e3a1U : 0x585b70U;
-    fb_draw_circle((float)bx0, (float)HEADER_BTN_Y, HEADER_BTN_RADIUS,
-                   close_col);
-    fb_draw_circle((float)bx1, (float)HEADER_BTN_Y, HEADER_BTN_RADIUS,
-                   min_col);
-    fb_draw_circle((float)bx2, (float)HEADER_BTN_Y, HEADER_BTN_RADIUS,
-                   max_col);
+    fb_draw_circle(bx0, HEADER_BTN_Y, HEADER_BTN_RADIUS, close_col);
+    fb_draw_circle(bx1, HEADER_BTN_Y, HEADER_BTN_RADIUS, min_col);
+    fb_draw_circle(bx2, HEADER_BTN_Y, HEADER_BTN_RADIUS, max_col);
     int glyph_alpha = g_focused ? 210 : 110;
     draw_traffic_glyph(0, bx0, HEADER_BTN_Y, glyph_alpha);
     draw_traffic_glyph(1, bx1, HEADER_BTN_Y, glyph_alpha);
