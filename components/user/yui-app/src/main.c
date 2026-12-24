@@ -183,34 +183,79 @@ static void draw_traffic_glyph(int kind, int cx, int cy, int alpha) {
     }
 }
 
+#define CORNER_SS 8
+#define CORNER_SAMPLES (CORNER_SS * CORNER_SS)
+
+/* Precomputed per-pixel corner coverage: outer rounded-window shape and
+ * the inner edge of the 1px border ring.  8x8 subpixel samples give smooth
+ * anti-aliasing on both the outer contour and the inner border edge. */
+static unsigned char g_corner_outer[WIN_RADIUS][WIN_RADIUS];
+static unsigned char g_corner_inner[WIN_RADIUS][WIN_RADIUS];
+static int g_corner_ready;
+
+static void corner_cache_init(void) {
+    if (g_corner_ready) {
+        return;
+    }
+    const float radius = (float)WIN_RADIUS;
+    const float border_w = 1.0f;
+    for (int yy = 0; yy < WIN_RADIUS; yy++) {
+        for (int xx = 0; xx < WIN_RADIUS; xx++) {
+            unsigned int outer = 0;
+            unsigned int inner = 0;
+            for (int sy = 0; sy < CORNER_SS; sy++) {
+                float ly = (float)yy + ((float)sy + 0.5f) / CORNER_SS;
+                float dy = radius - ly;
+                for (int sx = 0; sx < CORNER_SS; sx++) {
+                    float lx = (float)xx + ((float)sx + 0.5f) / CORNER_SS;
+                    float dx = radius - lx;
+                    float dist2 = dx * dx + dy * dy;
+                    if (dist2 <= radius * radius) {
+                        outer++;
+                        float ir = radius - border_w;
+                        if (lx >= border_w && ly >= border_w &&
+                            dist2 <= ir * ir) {
+                            inner++;
+                        }
+                    }
+                }
+            }
+            g_corner_outer[yy][xx] = (unsigned char)outer;
+            g_corner_inner[yy][xx] = (unsigned char)inner;
+        }
+    }
+    g_corner_ready = 1;
+}
+
 static void draw_corner_mask(int left, int top, unsigned int border) {
+    corner_cache_init();
+    unsigned int br = (border >> 16) & 0xFFU;
+    unsigned int bg = (border >> 8) & 0xFFU;
+    unsigned int bb = border & 0xFFU;
     for (int yy = 0; yy < WIN_RADIUS; yy++) {
         for (int xx = 0; xx < WIN_RADIUS; xx++) {
             int px = left ? xx : WIN_W - 1 - xx;
             int py = top ? yy : WIN_H - 1 - yy;
-            float dx = (float)WIN_RADIUS - ((float)xx + 0.5f);
-            float dy = (float)WIN_RADIUS - ((float)yy + 0.5f);
-            float dist = sqrtf(dx * dx + dy * dy);
-            float signed_d = (float)WIN_RADIUS - dist;
             unsigned long idx = (unsigned long)py * g_fb_w +
                                 (unsigned long)px;
-            if (signed_d <= -0.5f) {
+            unsigned int outer = g_corner_outer[yy][xx];
+            if (outer == 0) {
                 g_fb[idx] = 0;
                 continue;
             }
-            float cov = signed_d + 0.5f;
-            if (cov < 0.0f) {
-                cov = 0.0f;
-            }
-            if (cov > 1.0f) {
-                cov = 1.0f;
-            }
-            unsigned int rgb = g_fb[idx] & 0xffffffU;
-            if (signed_d < 1.25f) {
-                rgb = border & 0xffffffU;
-            }
-            unsigned int alpha = (unsigned int)(cov * 255.0f + 0.5f);
-            g_fb[idx] = alpha == 0 ? 0 : ((alpha << 24) | rgb);
+            unsigned int inner = g_corner_inner[yy][xx];
+            unsigned int edge = outer - inner;
+            unsigned int base = g_fb[idx] & 0xffffffU;
+            unsigned int r = (((base >> 16) & 0xFFU) * inner + br * edge) /
+                             outer;
+            unsigned int g = (((base >> 8) & 0xFFU) * inner + bg * edge) /
+                             outer;
+            unsigned int b = ((base & 0xFFU) * inner + bb * edge) / outer;
+            unsigned int alpha =
+                (outer * 255U + CORNER_SAMPLES / 2U) / CORNER_SAMPLES;
+            g_fb[idx] = alpha == 0 ? 0
+                                   : ((alpha << 24) | (r << 16) |
+                                      (g << 8) | b);
         }
     }
 }
