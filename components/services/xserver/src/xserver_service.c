@@ -989,6 +989,30 @@ static void draw_text(int x, int y, const char *text, unsigned int color) {
     }
 }
 
+static inline void blit_put_pixel(unsigned int *dst, unsigned int src,
+                                  int blend) {
+    if (!blend) {
+        *dst = src;
+        return;
+    }
+    unsigned int a = src >> 24;
+    if (a == 0) {
+        return;
+    }
+    if (a == 255) {
+        *dst = src;
+        return;
+    }
+    unsigned int d = *dst;
+    unsigned int inv = 255U - a;
+    unsigned int r = (((src >> 16) & 0xFFU) * a +
+                      ((d >> 16) & 0xFFU) * inv) / 255U;
+    unsigned int g = (((src >> 8) & 0xFFU) * a +
+                      ((d >> 8) & 0xFFU) * inv) / 255U;
+    unsigned int b = ((src & 0xFFU) * a + (d & 0xFFU) * inv) / 255U;
+    *dst = 0xff000000U | (r << 16) | (g << 8) | b;
+}
+
 static void blit_window(xserver_window_t *w, int dx, int dy) {
     if (!g_display_ready || !w->fb) {
         return;
@@ -1042,6 +1066,7 @@ static void blit_window(xserver_window_t *w, int dx, int dy) {
     }
     const int dst_stride_px = (int)(g_display_pitch / 4UL);
     const unsigned int *src_base = (const unsigned int *)w->fb;
+    int blend = w->client_decor ? 1 : 0;
     if (g_display_rotate == 0) {
         if (sw == pdw && sh == pdh) {
             for (int py = py0; py < py1; py++) {
@@ -1056,12 +1081,18 @@ static void blit_window(xserver_window_t *w, int dx, int dy) {
                     g_display_fb +
                     (unsigned long)py * (unsigned long)dst_stride_px;
                 if (px0 == pdx0 && px1 == pdx1) {
-                    for (int i = 0; i < pdw; i++) {
-                        dst[pdx0 + i] = src[i];
+                    if (blend) {
+                        for (int i = 0; i < pdw; i++) {
+                            blit_put_pixel(&dst[pdx0 + i], src[i], 1);
+                        }
+                    } else {
+                        for (int i = 0; i < pdw; i++) {
+                            dst[pdx0 + i] = src[i];
+                        }
                     }
                 } else {
                     for (int px = px0; px < px1; px++) {
-                        dst[px] = src[px - pdx0];
+                        blit_put_pixel(&dst[px], src[px - pdx0], blend);
                     }
                 }
             }
@@ -1085,7 +1116,7 @@ static void blit_window(xserver_window_t *w, int dx, int dy) {
             for (int px = px0; px < px1; px++) {
                 if (sx < 0) sx = 0;
                 if (sx >= sw) sx = sw - 1;
-                dst[px] = src[sx];
+                blit_put_pixel(&dst[px], src[sx], blend);
                 acc += (unsigned long long)sw;
                 while (acc >= (unsigned long long)pdw) {
                     acc -= (unsigned long long)pdw;
@@ -1163,7 +1194,8 @@ static void blit_window(xserver_window_t *w, int dx, int dy) {
                         (unsigned long)(tx + i) *
                             (unsigned long)dst_stride_px;
                     for (int jj = 0; jj < th; jj++) {
-                        dst[fx_start + jj] = g_blit_tile[th - 1 - jj][i];
+                        blit_put_pixel(&dst[fx_start + jj],
+                                       g_blit_tile[th - 1 - jj][i], blend);
                     }
                 }
             } else if (g_display_rotate == 270) {
@@ -1174,7 +1206,8 @@ static void blit_window(xserver_window_t *w, int dx, int dy) {
                         (unsigned long)((int)g_display_fb_h - 1 - (tx + i)) *
                             (unsigned long)dst_stride_px;
                     for (int j = 0; j < th; j++) {
-                        dst[ty + j] = g_blit_tile[j][i];
+                        blit_put_pixel(&dst[ty + j], g_blit_tile[j][i],
+                                       blend);
                     }
                 }
             } else {
@@ -1187,7 +1220,8 @@ static void blit_window(xserver_window_t *w, int dx, int dy) {
                             (unsigned long)dst_stride_px;
                     int ii = tw - 1 - i;
                     for (int jj = 0; jj < th; jj++) {
-                        dst[fx_start + jj] = g_blit_tile[th - 1 - jj][ii];
+                        blit_put_pixel(&dst[fx_start + jj],
+                                       g_blit_tile[th - 1 - jj][ii], blend);
                     }
                 }
             }

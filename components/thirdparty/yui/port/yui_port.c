@@ -41,6 +41,8 @@ typedef struct {
 static Layer *g_root;
 static oa_yui_click_t g_clicks[OA_YUI_MAX_CLICK_HANDLERS];
 static int g_click_count;
+static oa_yui_pre_present_fn g_pre_present;
+static void *g_pre_present_user;
 
 /* Saved backend configuration for live switching. */
 static oa_yui_backend_t g_current_backend = OA_YUI_BACKEND_NONE;
@@ -385,6 +387,62 @@ int oa_yui_poll_event(oa_yui_input_event_t *event) {
     return oa_yui_poll_events(event, 1);
 }
 
+void oa_yui_set_pre_present(oa_yui_pre_present_fn fn, void *user) {
+    g_pre_present = fn;
+    g_pre_present_user = user;
+}
+
+int oa_yui_set_root_offset(int x, int y) {
+    if (!g_root) {
+        return -22;
+    }
+    g_root->rect.x = x;
+    g_root->rect.y = y;
+    layout_layer(g_root);
+    mark_tree_dirty(g_root);
+    render_request_full_redraw(g_root);
+    return 0;
+}
+
+int oa_yui_draw_text_centered(const char *font_path, int font_size,
+                              const char *text, int cx, int cy,
+                              unsigned int rgb) {
+    if (!g_root || !font_path || !font_path[0] || !text || !text[0] ||
+        font_size <= 0) {
+        return -22;
+    }
+    DFont *font = backend_load_font((char *)font_path, font_size);
+    if (!font) {
+        return -2;
+    }
+    Color color;
+    color.r = (unsigned char)((rgb >> 16) & 0xFFU);
+    color.g = (unsigned char)((rgb >> 8) & 0xFFU);
+    color.b = (unsigned char)(rgb & 0xFFU);
+    color.a = 0xFFU;
+    Texture *tex = backend_render_texture(font, text, color);
+    if (!tex) {
+        return -5;
+    }
+    int tw = 0, th = 0;
+    (void)backend_query_texture(tex, NULL, NULL, &tw, &th);
+    if (tw <= 0 || th <= 0) {
+        backend_render_text_destroy(tex);
+        return -5;
+    }
+    Rect prev_clip;
+    backend_render_get_clip_rect(&prev_clip);
+    Rect full = {0, 0, g_window_w > 0 ? g_window_w : tw,
+                g_window_h > 0 ? g_window_h : th};
+    backend_render_set_clip_rect(&full);
+    Rect src = {0, 0, tw, th};
+    Rect dst = {cx - tw / 2, cy - th / 2, tw, th};
+    backend_render_text_copy(tex, &src, &dst);
+    backend_render_set_clip_rect(&prev_clip);
+    backend_render_text_destroy(tex);
+    return 0;
+}
+
 void oa_yui_render(void) {
     if (!g_root) {
         return;
@@ -393,6 +451,9 @@ void oa_yui_render(void) {
     render_request_full_redraw(g_root);
     render_layer(g_root);
     popup_manager_render();
+    if (g_pre_present) {
+        g_pre_present(g_pre_present_user);
+    }
     backend_render_present();
 }
 
@@ -670,6 +731,8 @@ struct Layer *oa_yui_find_layer(const char *id) {
 
 void oa_yui_shutdown(void) {
     clear_clicks();
+    g_pre_present = NULL;
+    g_pre_present_user = NULL;
     js_module_cleanup();
     if (g_root) {
         popup_manager_cleanup();

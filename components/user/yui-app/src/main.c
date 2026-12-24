@@ -22,28 +22,19 @@
 #include "focus.h"
 #include "js_module.h"
 
+#include <math.h>
 #include <string.h>
 
 #define APP_W 1200
 #define APP_H 508
-
-/* Window frame/title-bar palette matching the Catppuccin Mocha YUI theme. */
-static const xclient_window_chrome_t g_window_chrome = {
-    .title_top_focus = 0xff1e1e2eU,
-    .title_bottom_focus = 0xff181825U,
-    .title_top_idle = 0xff181825U,
-    .title_bottom_idle = 0xff11111bU,
-    .border_focus = 0xff585b70U,
-    .border_idle = 0xff313244U,
-    .text_focus = 0xffcdd6f4U,
-    .text_idle = 0xff7f849cU,
-    .button_min = 0xfff9e2afU,
-    .button_max = 0xffa6e3a1U,
-    .button_close = 0xfff38ba8U,
-    .button_idle = 0xff585b70U,
-    .glyph = 0xff11111bU,
-    .shadow = 0xff05080dU,
-};
+#define WIN_HEADER_H 44
+#define WIN_W APP_W
+#define WIN_H (APP_H + WIN_HEADER_H)
+#define WIN_RADIUS 18
+#define HEADER_FONT "/apps/yui-shell/assets/Roboto-Bold.ttf"
+#define HEADER_FONT_SIZE 15
+#define HEADER_BTN_Y 22
+#define HEADER_BTN_RADIUS 6.5f
 
 static xclient_window_t g_win;
 static unsigned int g_fb_w;
@@ -53,6 +44,12 @@ static int g_test_mode;
 static int g_dirty;
 static int g_win_x;
 static int g_win_y;
+static int g_focused = 1;
+static int g_maximized;
+static int g_drag_active;
+static int g_drag_off_x;
+static int g_drag_off_y;
+static const char *g_window_title = "YUI App";
 static const char *g_app_json_path;
 
 static void log_write_all(const char *text, unsigned long len) {
@@ -96,6 +93,246 @@ static int parse_int(const char *s) {
         s++;
     }
     return sign * v;
+}
+
+static unsigned int mix_rgb(unsigned int a, unsigned int b, int t) {
+    int ar = (int)((a >> 16) & 0xFFU);
+    int ag = (int)((a >> 8) & 0xFFU);
+    int ab = (int)(a & 0xFFU);
+    int br = (int)((b >> 16) & 0xFFU);
+    int bg = (int)((b >> 8) & 0xFFU);
+    int bb = (int)(b & 0xFFU);
+    int r = (ar * (255 - t) + br * t) / 255;
+    int g = (ag * (255 - t) + bg * t) / 255;
+    int bl = (ab * (255 - t) + bb * t) / 255;
+    return ((unsigned int)r << 16) | ((unsigned int)g << 8) |
+           (unsigned int)bl;
+}
+
+static void fb_set_opaque(int x, int y, unsigned int rgb) {
+    if (!g_fb || x < 0 || y < 0 || x >= (int)g_fb_w || y >= (int)g_fb_h) {
+        return;
+    }
+    g_fb[(unsigned long)y * g_fb_w + (unsigned long)x] =
+        0xff000000U | (rgb & 0xffffffU);
+}
+
+static void fb_blend_rgb(int x, int y, unsigned int rgb, unsigned int alpha) {
+    if (!g_fb || x < 0 || y < 0 || x >= (int)g_fb_w || y >= (int)g_fb_h ||
+        alpha == 0) {
+        return;
+    }
+    unsigned int *dst = &g_fb[(unsigned long)y * g_fb_w + (unsigned long)x];
+    if (alpha >= 255) {
+        *dst = 0xff000000U | (rgb & 0xffffffU);
+        return;
+    }
+    unsigned int d = *dst;
+    unsigned int inv = 255U - alpha;
+    unsigned int r = (((rgb >> 16) & 0xFFU) * alpha +
+                      ((d >> 16) & 0xFFU) * inv) / 255U;
+    unsigned int g = (((rgb >> 8) & 0xFFU) * alpha +
+                      ((d >> 8) & 0xFFU) * inv) / 255U;
+    unsigned int b = ((rgb & 0xFFU) * alpha +
+                      (d & 0xFFU) * inv) / 255U;
+    *dst = 0xff000000U | (r << 16) | (g << 8) | b;
+}
+
+static void fb_draw_circle(float cx, float cy, float radius,
+                           unsigned int rgb) {
+    int x0 = (int)floorf(cx - radius) - 1;
+    int x1 = (int)ceilf(cx + radius) + 1;
+    int y0 = (int)floorf(cy - radius) - 1;
+    int y1 = (int)ceilf(cy + radius) + 1;
+    for (int y = y0; y <= y1; y++) {
+        for (int x = x0; x <= x1; x++) {
+            float dx = ((float)x + 0.5f) - cx;
+            float dy = ((float)y + 0.5f) - cy;
+            float dist = sqrtf(dx * dx + dy * dy);
+            float cov = radius - dist + 0.5f;
+            if (cov <= 0.0f) {
+                continue;
+            }
+            if (cov > 1.0f) {
+                cov = 1.0f;
+            }
+            fb_blend_rgb(x, y, rgb, (unsigned int)(cov * 255.0f + 0.5f));
+        }
+    }
+}
+
+static void draw_traffic_glyph(int kind, int cx, int cy, int alpha) {
+    unsigned int dark = 0x11111bU;
+    if (kind == 0) {
+        for (int i = -2; i <= 2; i++) {
+            fb_blend_rgb(cx + i, cy + i, dark, (unsigned int)alpha);
+            fb_blend_rgb(cx + i, cy - i, dark, (unsigned int)alpha);
+        }
+    } else if (kind == 1) {
+        for (int i = -3; i <= 3; i++) {
+            fb_blend_rgb(cx + i, cy, dark, (unsigned int)alpha);
+        }
+    } else {
+        for (int i = -2; i <= 2; i++) {
+            fb_blend_rgb(cx + i, cy - 2, dark, (unsigned int)alpha);
+            fb_blend_rgb(cx + i, cy + 2, dark, (unsigned int)alpha);
+            fb_blend_rgb(cx - 2, cy + i, dark, (unsigned int)alpha);
+            fb_blend_rgb(cx + 2, cy + i, dark, (unsigned int)alpha);
+        }
+    }
+}
+
+static void draw_corner_mask(int left, int top, unsigned int border) {
+    for (int yy = 0; yy < WIN_RADIUS; yy++) {
+        for (int xx = 0; xx < WIN_RADIUS; xx++) {
+            int px = left ? xx : WIN_W - 1 - xx;
+            int py = top ? yy : WIN_H - 1 - yy;
+            float dx = (float)WIN_RADIUS - ((float)xx + 0.5f);
+            float dy = (float)WIN_RADIUS - ((float)yy + 0.5f);
+            float dist = sqrtf(dx * dx + dy * dy);
+            float signed_d = (float)WIN_RADIUS - dist;
+            unsigned long idx = (unsigned long)py * g_fb_w +
+                                (unsigned long)px;
+            if (signed_d <= -0.5f) {
+                g_fb[idx] = 0;
+                continue;
+            }
+            float cov = signed_d + 0.5f;
+            if (cov < 0.0f) {
+                cov = 0.0f;
+            }
+            if (cov > 1.0f) {
+                cov = 1.0f;
+            }
+            unsigned int rgb = g_fb[idx] & 0xffffffU;
+            if (signed_d < 1.25f) {
+                rgb = border & 0xffffffU;
+            }
+            unsigned int alpha = (unsigned int)(cov * 255.0f + 0.5f);
+            g_fb[idx] = alpha == 0 ? 0 : ((alpha << 24) | rgb);
+        }
+    }
+}
+
+/* Client-side iOS-style header + rounded window shape, drawn into the
+ * headless xclient surface just before present. */
+static void draw_window_chrome(void *user) {
+    (void)user;
+    if (!g_fb || g_fb_w != WIN_W || g_fb_h != WIN_H) {
+        return;
+    }
+    unsigned int top = g_focused ? 0x1e1e2eU : 0x181825U;
+    unsigned int bottom = g_focused ? 0x181825U : 0x11111bU;
+    for (int y = 0; y < WIN_HEADER_H; y++) {
+        unsigned int c =
+            mix_rgb(top, bottom, y * 255 / (WIN_HEADER_H - 1));
+        for (int x = 0; x < WIN_W; x++) {
+            fb_set_opaque(x, y, c);
+        }
+    }
+    for (int x = 1; x < WIN_W - 1; x++) {
+        fb_set_opaque(x, WIN_HEADER_H - 1, 0x313244U);
+    }
+
+    const int bx0 = 24;
+    const int bx1 = 50;
+    const int bx2 = 76;
+    unsigned int close_col = g_focused ? 0xf38ba8U : 0x585b70U;
+    unsigned int min_col = g_focused ? 0xf9e2afU : 0x585b70U;
+    unsigned int max_col = g_focused ? 0xa6e3a1U : 0x585b70U;
+    fb_draw_circle((float)bx0, (float)HEADER_BTN_Y, HEADER_BTN_RADIUS,
+                   close_col);
+    fb_draw_circle((float)bx1, (float)HEADER_BTN_Y, HEADER_BTN_RADIUS,
+                   min_col);
+    fb_draw_circle((float)bx2, (float)HEADER_BTN_Y, HEADER_BTN_RADIUS,
+                   max_col);
+    int glyph_alpha = g_focused ? 210 : 110;
+    draw_traffic_glyph(0, bx0, HEADER_BTN_Y, glyph_alpha);
+    draw_traffic_glyph(1, bx1, HEADER_BTN_Y, glyph_alpha);
+    draw_traffic_glyph(2, bx2, HEADER_BTN_Y, glyph_alpha);
+
+    unsigned int title_color = g_focused ? 0xcdd6f4U : 0x7f849cU;
+    (void)oa_yui_draw_text_centered(HEADER_FONT, HEADER_FONT_SIZE,
+                                    g_window_title, WIN_W / 2,
+                                    WIN_HEADER_H / 2, title_color);
+
+    unsigned int border = g_focused ? 0x585b70U : 0x313244U;
+    for (int x = WIN_RADIUS; x < WIN_W - WIN_RADIUS; x++) {
+        fb_set_opaque(x, 0, border);
+        fb_set_opaque(x, WIN_H - 1, border);
+    }
+    for (int y = WIN_RADIUS; y < WIN_H - WIN_RADIUS; y++) {
+        fb_set_opaque(0, y, border);
+        fb_set_opaque(WIN_W - 1, y, border);
+    }
+    draw_corner_mask(1, 1, border);
+    draw_corner_mask(0, 1, border);
+    draw_corner_mask(1, 0, border);
+    draw_corner_mask(0, 0, border);
+}
+
+static int header_button_at(int x, int y) {
+    if (y < 0 || y >= WIN_HEADER_H) {
+        return 0;
+    }
+    const int xs[3] = {24, 50, 76};
+    for (int i = 0; i < 3; i++) {
+        int dx = x - xs[i];
+        int dy = y - HEADER_BTN_Y;
+        if (dx * dx + dy * dy <= 11 * 11) {
+            return i + 1;
+        }
+    }
+    return 0;
+}
+
+/* Returns non-zero when the click was consumed by the client header.
+ * Returns 2 when the close button requested window exit. */
+static int handle_header_press(int x, int y) {
+    int button = header_button_at(x, y);
+    if (button == 1) {
+        return 2;
+    }
+    if (button == 2) {
+        (void)xclient_window_minimize(g_win);
+        return 1;
+    }
+    if (button == 3) {
+        if (g_maximized) {
+            (void)xclient_window_restore(g_win);
+            g_maximized = 0;
+        } else {
+            (void)xclient_window_maximize(g_win);
+            g_maximized = 1;
+        }
+        return 1;
+    }
+    if (y < WIN_HEADER_H) {
+        g_drag_active = 1;
+        g_drag_off_x = x;
+        g_drag_off_y = y;
+        return 1;
+    }
+    return 0;
+}
+
+static void dispatch_yui_event(const xclient_event_t *ev) {
+    if (!ev) {
+        return;
+    }
+    oa_yui_input_event_t iev;
+    memset(&iev, 0, sizeof(iev));
+    iev.type = ev->type;
+    iev.window_id = ev->window_id;
+    iev.x = ev->x;
+    iev.y = ev->y;
+    iev.button = ev->button;
+    iev.wheel = ev->wheel;
+    iev.keycode = ev->keycode;
+    iev.pressed = ev->pressed;
+    iev.mods = ev->mods;
+    iev.ch = ev->ch;
+    (void)oa_yui_dispatch_event(&iev);
 }
 
 static void app_present(void) {
@@ -543,25 +780,29 @@ static int run_preview(void) {
                 elapsed = 15000;
                 break;
             }
+            if (ev.type == XCLIENT_EVENT_FOCUS_IN ||
+                ev.type == XCLIENT_EVENT_FOCUS_OUT) {
+                int focused = ev.type == XCLIENT_EVENT_FOCUS_IN;
+                if (g_focused != focused) {
+                    g_focused = focused;
+                    dirty = 1;
+                }
+                continue;
+            }
+            if ((ev.type == XCLIENT_EVENT_MOUSE_MOVE ||
+                 ev.type == XCLIENT_EVENT_MOUSE_DOWN ||
+                 ev.type == XCLIENT_EVENT_MOUSE_UP ||
+                 ev.type == XCLIENT_EVENT_MOUSE_WHEEL) &&
+                ev.y < WIN_HEADER_H) {
+                continue;
+            }
             if (ev.type == XCLIENT_EVENT_MOUSE_MOVE ||
                 ev.type == XCLIENT_EVENT_MOUSE_DOWN ||
                 ev.type == XCLIENT_EVENT_MOUSE_UP ||
                 ev.type == XCLIENT_EVENT_MOUSE_WHEEL ||
                 ev.type == XCLIENT_EVENT_KEY_DOWN ||
                 ev.type == XCLIENT_EVENT_KEY_UP) {
-                oa_yui_input_event_t iev;
-                memset(&iev, 0, sizeof(iev));
-                iev.type = ev.type;
-                iev.window_id = ev.window_id;
-                iev.x = ev.x;
-                iev.y = ev.y;
-                iev.button = ev.button;
-                iev.wheel = ev.wheel;
-                iev.keycode = ev.keycode;
-                iev.pressed = ev.pressed;
-                iev.mods = ev.mods;
-                iev.ch = ev.ch;
-                (void)oa_yui_dispatch_event(&iev);
+                dispatch_yui_event(&ev);
                 dirty = 1;
             }
         }
@@ -592,25 +833,54 @@ static int run_interactive(void) {
             if (ev.type == XCLIENT_EVENT_CLOSE) {
                 return 0;
             }
+            if (ev.type == XCLIENT_EVENT_FOCUS_IN ||
+                ev.type == XCLIENT_EVENT_FOCUS_OUT) {
+                int focused = ev.type == XCLIENT_EVENT_FOCUS_IN;
+                if (g_focused != focused) {
+                    g_focused = focused;
+                    g_dirty = 1;
+                }
+                continue;
+            }
+            if (ev.type == XCLIENT_EVENT_MOUSE_DOWN) {
+                int consumed = handle_header_press(ev.x, ev.y);
+                if (consumed == 2) {
+                    return 0;
+                }
+                if (consumed) {
+                    continue;
+                }
+            }
+            if (ev.type == XCLIENT_EVENT_MOUSE_MOVE && g_drag_active) {
+                int new_x = g_win_x + (ev.x - g_drag_off_x);
+                int new_y = g_win_y + (ev.y - g_drag_off_y);
+                if (new_x != g_win_x || new_y != g_win_y) {
+                    g_win_x = new_x;
+                    g_win_y = new_y;
+                    (void)xclient_window_move(g_win, new_x, new_y);
+                }
+                continue;
+            }
+            if (ev.type == XCLIENT_EVENT_MOUSE_UP) {
+                if (g_drag_active) {
+                    g_drag_active = 0;
+                    continue;
+                }
+            }
+            if ((ev.type == XCLIENT_EVENT_MOUSE_MOVE ||
+                 ev.type == XCLIENT_EVENT_MOUSE_DOWN ||
+                 ev.type == XCLIENT_EVENT_MOUSE_UP ||
+                 ev.type == XCLIENT_EVENT_MOUSE_WHEEL) &&
+                ev.y < WIN_HEADER_H) {
+                continue;
+            }
             if (ev.type == XCLIENT_EVENT_MOUSE_MOVE ||
                 ev.type == XCLIENT_EVENT_MOUSE_DOWN ||
                 ev.type == XCLIENT_EVENT_MOUSE_UP ||
                 ev.type == XCLIENT_EVENT_MOUSE_WHEEL ||
                 ev.type == XCLIENT_EVENT_KEY_DOWN ||
                 ev.type == XCLIENT_EVENT_KEY_UP) {
-                oa_yui_input_event_t iev;
-                memset(&iev, 0, sizeof(iev));
-                iev.type = ev.type;
-                iev.window_id = ev.window_id;
-                iev.x = ev.x;
-                iev.y = ev.y;
-                iev.button = ev.button;
-                iev.wheel = ev.wheel;
-                iev.keycode = ev.keycode;
-                iev.pressed = ev.pressed;
-                iev.mods = ev.mods;
-                iev.ch = ev.ch;
-                (void)oa_yui_dispatch_event(&iev);
+                dispatch_yui_event(&ev);
                 g_dirty = 1;
             }
         }
@@ -630,6 +900,7 @@ int main(int argc, char **argv) {
     const char *test_name = (argc > 5 && argv[5]) ? argv[5] : "";
     g_test_mode = test_name[0] != 0;
     g_app_json_path = json_path;
+    g_window_title = title;
     g_win_x = x;
     g_win_y = y;
 
@@ -644,7 +915,7 @@ int main(int argc, char **argv) {
     int rc = -1;
     for (int attempt = 0; attempt < 150; attempt++) {
         if (xclient_connect() == 0) {
-            g_win = xclient_window_create(x, y, APP_W, APP_H, title);
+            g_win = xclient_window_create(x, y, WIN_W, WIN_H, title);
         }
         if (g_win != 0) {
             break;
@@ -655,15 +926,15 @@ int main(int argc, char **argv) {
         log_line("[yui-app] window create failed\n");
         return 1;
     }
-    if (xclient_window_set_chrome(g_win, &g_window_chrome) != 0) {
-        log_line("[yui-app] chrome theme failed\n");
+    if (xclient_window_set_decor(g_win, XCLIENT_DECOR_HEADLESS) != 0) {
+        log_line("[yui-app] headless decor failed\n");
         (void)xclient_window_destroy(g_win);
         return 1;
     }
     g_fb = (unsigned int *)xclient_window_framebuffer(g_win);
     g_fb_w = xclient_window_width(g_win);
     g_fb_h = xclient_window_height(g_win);
-    if (!g_fb || g_fb_w == 0 || g_fb_h == 0) {
+    if (!g_fb || g_fb_w != WIN_W || g_fb_h != WIN_H) {
         log_line("[yui-app] framebuffer failed\n");
         (void)xclient_window_destroy(g_win);
         return 1;
@@ -681,6 +952,12 @@ int main(int argc, char **argv) {
         (void)xclient_window_destroy(g_win);
         return 1;
     }
+    if (oa_yui_set_root_offset(0, WIN_HEADER_H) != 0) {
+        log_line("[yui-app] root offset failed\n");
+        (void)xclient_window_destroy(g_win);
+        return 1;
+    }
+    oa_yui_set_pre_present(draw_window_chrome, NULL);
     log_line("[yui-app] yui ready\n");
     oa_yui_render();
     app_present();

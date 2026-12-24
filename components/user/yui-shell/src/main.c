@@ -44,6 +44,7 @@ static const shell_app_t g_shell_apps[] = {
 
 static int g_test_mode = 1;
 static int g_launch_slot;
+static int g_preview_slot;
 static long g_last_pid = -1;
 static const char *g_override_test_name;
 
@@ -156,9 +157,17 @@ static int save_shot(const char *name) {
 
 static long spawn_app_process(const char *json_path, const char *title,
                               const char *test_name) {
-    int slot = g_launch_slot++ % 3;
-    int x = 40 + slot * 18;
-    int y = 54 + slot * 18;
+    int x;
+    int y;
+    if (test_name && strcmp(test_name, "preview") == 0) {
+        int slot = g_preview_slot++ % 2;
+        x = slot ? 48 : 24;
+        y = slot ? 132 : 30;
+    } else {
+        int slot = g_launch_slot++ % 3;
+        x = 40 + slot * 18;
+        y = 54 + slot * 18;
+    }
     char xbuf[16];
     char ybuf[16];
     oa_snprintf(xbuf, sizeof(xbuf), "%d", x);

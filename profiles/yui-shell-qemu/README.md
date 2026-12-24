@@ -17,9 +17,10 @@ display0 与窗口分辨率 1280×720：
   元数据动态注册应用与 Dock 槽位，并读取本地 `store/catalog.json`
 - 多窗口架构：`yui-shell` 是一个全屏无边框 xclient 桌面窗口；点击 Dock 后
   由 `fork + execve("/bin/yui-app")` 启动通用 `yui-app` 进程，后者直接调用
-  `xclient_window_create()` 创建自己的 1200×508 xserver 窗口，并用 YUI
-  memory backend 渲染到该窗口共享内存帧缓冲；xserver 负责窗口合成、
-  z-order、焦点、标题栏、拖拽/缩放/关闭等交互
+  `xclient_window_create()` 创建自己的 1200×552 headless 窗口（`XCLIENT_DECOR_HEADLESS`），
+  用 YUI memory backend 渲染应用内容，并在客户端自绘 Catppuccin Mocha
+  iOS 风格窗口顶部区域（44px 标题栏、左侧红黄绿窗口控制按钮、居中标题、圆角与描边），
+  再通过 `xclient` 提交整窗表面；xserver 负责窗口合成、z-order、焦点等交互
 - 7 个内置应用，每个独立 `app.json + app.js`，可同时在独立进程中运行：
   - **Files**：真实 `YUI.listDir`/`readFile` 文件浏览、目录进入/返回、
     选中高亮、文本内容预览
@@ -35,8 +36,8 @@ display0 与窗口分辨率 1280×720：
   - **Settings**：Wi-Fi/蓝牙开关、音量/亮度调节、设备信息、恢复默认
   - **App Store**：本地应用市场，安装 Calculator / Notes 本地包后以新的
     `yui-app` 子进程窗口打开
-- 应用窗口由 xserver 统一绘制标题栏/关闭/最小化/最大化按钮；Dock 高亮与
-  运行小圆点由桌面壳层维护；桌面截图与应用窗口截图分别输出（后者 1200×508）
+- 应用窗口由 xclient 自绘 iOS 风格顶部区域、圆角与窗口控制按钮；Dock 高亮与
+  运行小圆点由桌面壳层维护；桌面截图与应用窗口截图分别输出（后者 1200×552）
 
 ## 运行
 
@@ -56,8 +57,9 @@ PYTHONPATH=harness python -m osa run --system yui-shell-qemu -j 8 --quiet
 - `yui-shell-files.png` / `yui-shell-terminal.png` /
   `yui-shell-editor.png` / `yui-shell-browser.png` /
   `yui-shell-music.png` / `yui-shell-gallery.png` /
-  `yui-shell-settings.png`：内置应用窗口内容（1200×508）
+  `yui-shell-settings.png`：内置应用窗口内容（1200×552，含客户端自绘
+  iOS 风格顶部区域）
 - `yui-shell-store.png` / `yui-shell-calculator.png`：应用市场与独立进程
-  打开的已安装计算器窗口（1200×508）
+  打开的已安装计算器窗口（1200×552）
 
 预览：`preview.png`、`preview-panel.png`。

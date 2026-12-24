@@ -118,6 +118,12 @@ void oa_yui_tick(void);
 
 /* Apply a YUI JSON update document to the live tree (see layer_update.h). */
 int oa_yui_update_json(const char *json);
+int oa_yui_set_root_offset(int x, int y);
+typedef void (*oa_yui_pre_present_fn)(void *user);
+void oa_yui_set_pre_present(oa_yui_pre_present_fn fn, void *user);
+int oa_yui_draw_text_centered(const char *font_path, int font_size,
+                              const char *text, int cx, int cy,
+                              unsigned int rgb);
 
 /* Theme files (upstream theme_manager API). */
 int oa_yui_load_theme(const char *path);
