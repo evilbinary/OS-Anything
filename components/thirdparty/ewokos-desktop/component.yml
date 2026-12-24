@@ -23,7 +23,7 @@ architectures: [arm64]
 
 third_party:
   urls:
-    - url: https://github.com/purefactory/ewokos-desktop/archive/897c2eb8773d761480ad63b4e2a29c6570ee6005.tar.gz
+    - url: https://github.com/purefactory/ewokos-desktop/archive/5bbb9cf01fb29b56bf3bb35e3a7f4823658764ac.tar.gz
   strip: 1
   patches:
     - port/patches/0001-osa-theme-io.patch

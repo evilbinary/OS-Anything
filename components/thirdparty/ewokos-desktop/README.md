@@ -1,7 +1,7 @@
 # ewokos-desktop
 
 第三方 [purefactory/ewokos-desktop](https://github.com/purefactory/ewokos-desktop)
-（commit `897c2eb8773d761480ad63b4e2a29c6570ee6005`）的 OS-Anything 移植。
+（commit `5bbb9cf01fb29b56bf3bb35e3a7f4823658764ac`）的 OS-Anything 移植。
 
 上游是面向 EwokOS 的原生桌面环境：Desk Protocol v1.0/v1.1 合成器 `deskd`、
 多流音频混音 `audiod`、X 兼容桥 `xdeskd`、Subsurface 媒体/3D 引擎、Rust
@@ -14,13 +14,22 @@
   - 几何/显示形状裁剪参考实现 `desk_geometry.c`（矩形、圆形/圆角显示、
     safe rect、damage clip）
   - 线协议校验/版本协商/能力位/UTF-8 截断与事件环辅助 `desk_protocol.c`
+- **libdesk 协议客户端头**（`$third_party/libs/libdesk`）：
+  - `desk/client.h` 完整声明 Desk Protocol 各版本连接、surface、窗口、
+    theme/WM/IME/剪贴板与事件 API，便于应用共享协议定义（其 EwokOS
+    `/dev/desk` 传输实现本次未编译，见“限制”）
 - **libdui 绘制与主题 token 子系统**（`$third_party/libs/libdui`）：
   - SDF 抗锯齿圆角矩形、描边、圆形、阴影、毛玻璃渐变等
     `dui_draw.c` 原样保留（仅打一个可移植 `sqrt` 补丁去掉 libm 依赖）
+  - `desk_simd.h` 新增 ARM64 NEON BT.601 NV12→ARGB8888 转换与带不透明度
+    的直通 alpha blend 行内核（带标量回退）
   - CSS 变量风格主题 token 加载 `dui_theme.c`（支持 `extends` 继承链、
     `#RGB/#RRGGBB/#RRGGBBAA`、px 值、字体 token 下限和编译期内置
     macos-light 默认值）
   - `gfx.h` 的 ARGB8888 填充/渐变/8x16 点阵文字辅助
+- **协议更新**：`desk_rep_query_gpu_t.reserved` 更名为
+  `compositor_fps`（实时合成器帧率），新增
+  `DESK_WIN_SHOW_GENIE_RESTORE=2`（Dock 恢复/休眠唤醒 Genie 映射）。
 - **OS-Anything port 层**（`port/`）：
   - `desk_compat.c`：上游 `dui_theme.c` 的文件读取/环境变量适配。Host
     单测走 stdio；EL0 走 libuser `oa_open/oa_lseek/oa_read/oa_close`，
@@ -105,8 +114,9 @@ PYTHONPATH=harness python -m osa test --component ewokos-desktop
   Rust `nsh/runtime` 与 TSX 应用依赖 EwokOS vdevice `/dev/desk`、
   displayman/libgraph/g2d、FreeType/fontd 和 EwokOS ABI，本次未编译；
   后续如接入需在 OS-Anything 上另写 transport/compositor 适配。
-- 本次没有实现 `libdesk/src/client.c` 的 EwokOS `/dev/desk` 传输层，
-  但协议头与参考编解码/几何/校验 API 已全部可用。
+- 本次没有编译 `libs/libdesk/src/client.c` 的 EwokOS `/dev/desk` 传输层
+  （依赖 ewoksys vfs/shm/proto ABI），但 `desk/client.h` 协议客户端接口、
+  协议头与参考编解码/几何/校验 API 已全部可用。
 - 字体使用内置 8x16 点阵回退；上游 FreeType 抗锯齿字体与
   `/etc/desk/fonts.json` 未加载。
 - 上游仓库未声明独立许可证文件；本组件 `port/` 与测试适配代码按
