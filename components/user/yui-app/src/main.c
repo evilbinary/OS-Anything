@@ -486,6 +486,79 @@ static int is_store_app(const char *json_path) {
     return json_path && strstr(json_path, "/apps/store/app.json") != NULL;
 }
 
+static int marker_exists(const char *path) {
+    int fd = (int)oa_open(path, OA_O_RDONLY, 0);
+    if (fd >= 0) {
+        oa_close(fd);
+        return 1;
+    }
+    return 0;
+}
+
+static void marker_create(const char *path) {
+    int fd = (int)oa_open(path, OA_O_WRONLY | OA_O_CREAT | OA_O_TRUNC, 0644);
+    if (fd >= 0) {
+        (void)oa_write(fd, "ok\n", 3);
+        oa_close(fd);
+    }
+}
+
+/* Hold an initial app window for a multi-window desktop screenshot. */
+static int run_preview(void) {
+    long pid = oa_getpid();
+    char ready[64];
+    char stop[64];
+    oa_snprintf(ready, sizeof(ready), "/ext2/yui-ready-%ld.ok", pid);
+    oa_snprintf(stop, sizeof(stop), "/ext2/yui-stop-%ld.ok", pid);
+    marker_create(ready);
+    log_value("[yui-app] preview ready pid=", pid);
+    int elapsed = 0;
+    while (elapsed < 15000) {
+        if (marker_exists(stop)) {
+            break;
+        }
+        xclient_event_t ev;
+        int rc;
+        int dirty = 0;
+        while ((rc = xclient_poll_event(g_win, &ev)) > 0) {
+            if (ev.type == XCLIENT_EVENT_CLOSE) {
+                elapsed = 15000;
+                break;
+            }
+            if (ev.type == XCLIENT_EVENT_MOUSE_MOVE ||
+                ev.type == XCLIENT_EVENT_MOUSE_DOWN ||
+                ev.type == XCLIENT_EVENT_MOUSE_UP ||
+                ev.type == XCLIENT_EVENT_MOUSE_WHEEL ||
+                ev.type == XCLIENT_EVENT_KEY_DOWN ||
+                ev.type == XCLIENT_EVENT_KEY_UP) {
+                oa_yui_input_event_t iev;
+                memset(&iev, 0, sizeof(iev));
+                iev.type = ev.type;
+                iev.window_id = ev.window_id;
+                iev.x = ev.x;
+                iev.y = ev.y;
+                iev.button = ev.button;
+                iev.wheel = ev.wheel;
+                iev.keycode = ev.keycode;
+                iev.pressed = ev.pressed;
+                iev.mods = ev.mods;
+                iev.ch = ev.ch;
+                (void)oa_yui_dispatch_event(&iev);
+                dirty = 1;
+            }
+        }
+        if (dirty) {
+            oa_yui_render();
+            app_present();
+        }
+        oa_sleep_ms(20);
+        elapsed += 20;
+    }
+    oa_unlink(ready);
+    oa_unlink(stop);
+    return 0;
+}
+
 static int run_interactive(void) {
     if (is_store_app(g_app_json_path)) {
         (void)oa_yui_on_click("store_pkg_0_btn", store_button_click, NULL);
@@ -590,7 +663,9 @@ int main(int argc, char **argv) {
     app_present();
 
     int result;
-    if (g_test_mode) {
+    if (strcmp(test_name, "preview") == 0) {
+        result = run_preview();
+    } else if (g_test_mode) {
         result = run_self_test(test_name);
     } else {
         result = run_interactive();

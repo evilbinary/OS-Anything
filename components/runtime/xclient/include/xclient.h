@@ -91,13 +91,21 @@ typedef struct {
     unsigned int phys_w;
     unsigned int phys_h;
     unsigned int scale_x1000;
+    /* Scanout framebuffer geometry/physical address reported by xserver.
+     * Clients with device capability map it to capture the composited
+     * screen locally (PNG encoding stays in xclient). */
+    unsigned int fb_phys;
+    unsigned int fb_size;
+    unsigned int pitch;
+    unsigned int bpp;
 } xclient_display_info_t;
 
 int xclient_connect(void);
 void xclient_disconnect(void);
 int xclient_connected(void);
 
-/* Queries the xserver logical/physical output geometry and output scale. */
+/* Queries the xserver logical/physical output geometry, output scale and
+ * scanout framebuffer location. */
 int xclient_display_info(xclient_display_info_t *out);
 
 /* Captures the window's rendered client buffer as an uncompressed RGB PNG
@@ -106,6 +114,9 @@ int xclient_display_info(xclient_display_info_t *out);
  * mount (/fat, i.e. the SD card root); the VFS ramfs root only holds small
  * config files.  Returns 0 on success, negative on error. */
 int xclient_window_screenshot(xclient_window_t win, const char *path);
+/* Capture the xserver scanout framebuffer (all composited windows) as PNG.
+ * The client maps the display framebuffer locally and encodes it itself. */
+int xclient_screen_screenshot(const char *path);
 /* Captures only the window-local logical rectangle (x, y, w, h) of the
  * window's rendered surface.  Out-of-bounds edges are clipped; w == 0 or
  * h == 0 captures the full window. */

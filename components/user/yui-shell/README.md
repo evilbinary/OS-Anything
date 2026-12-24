@@ -40,7 +40,9 @@ JSON UI + JavaScript application on the ported YUI runtime.
 - `src/main.c`: EL0 desktop shell + verification — initializes YUI + mquickjs
   in a fullscreen borderless xclient window, attaches C dock-click hooks that
   fork/exec `/bin/yui-app`, verifies concurrent multi-window launch, and
-  captures desktop/app PNG screenshots.
+  captures desktop/app PNG screenshots. The multi-window composite screenshot
+  maps the xserver-reported scanout framebuffer from `xclient` and encodes it
+  locally (`xclient_screen_screenshot`), keeping screenshot IPC out of xserver.
 
 Run:
 

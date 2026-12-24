@@ -50,6 +50,9 @@ PYTHONPATH=harness python -m osa run --system yui-shell-qemu -j 8 --quiet
 
 - `yui-shell.png`：桌面主页
 - `yui-shell-panel.png`：打开 Control Center 面板
+- `yui-shell-multi.png`：Files 与 Terminal 两个应用窗口同时打开时的
+  合成桌面截图（1280×720；xserver 在 `XCLIENT_OP_DISPLAY_INFO` 中返回
+  display0 扫描输出帧缓冲信息，xclient 直接映射并本地编码 PNG）
 - `yui-shell-files.png` / `yui-shell-terminal.png` /
   `yui-shell-editor.png` / `yui-shell-browser.png` /
   `yui-shell-music.png` / `yui-shell-gallery.png` /

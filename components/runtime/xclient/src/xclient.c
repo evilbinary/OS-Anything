@@ -194,6 +194,41 @@ int xclient_window_screenshot_rect(xclient_window_t win, const char *path,
     return rc < 0 ? (int)rc : 0;
 }
 
+int xclient_screen_screenshot(const char *path) {
+    if (!path || !path[0]) {
+        return -22;
+    }
+    xclient_display_info_t info;
+    int rc = xclient_display_info(&info);
+    if (rc != 0) {
+        return rc;
+    }
+    if (info.fb_phys == 0 || info.fb_size == 0 || info.phys_w == 0 ||
+        info.phys_h == 0 || info.pitch < info.phys_w * 4U ||
+        info.bpp != 32U) {
+        return -5;
+    }
+    unsigned long map_pa = (unsigned long)info.fb_phys & ~0xFFFUL;
+    unsigned long map_off = (unsigned long)info.fb_phys & 0xFFFUL;
+    unsigned long map_size =
+        ((unsigned long)info.fb_size + map_off + 0xFFFUL) & ~0xFFFUL;
+    if (map_pa == 0 || map_size == 0) {
+        return -5;
+    }
+    long mapped = mk_map_noncache(map_pa, map_size);
+    if (mapped <= 0) {
+        return mapped < 0 ? (int)mapped : -12;
+    }
+    xscreenshot_image_t image;
+    image.pixels = (const unsigned int *)((unsigned long)mapped + map_off);
+    image.width = info.phys_w;
+    image.height = info.phys_h;
+    image.stride = info.pitch;
+    long shot = xscreenshot_save_png(path, &image, 0, 0, 0, 0, 0, 0);
+    (void)mk_unmap_phys((unsigned long)mapped, map_size);
+    return shot >= 0 ? 0 : (int)shot;
+}
+
 int xclient_window_screenshot(xclient_window_t win, const char *path) {
     return xclient_window_screenshot_rect(win, path, 0, 0, 0, 0);
 }
@@ -221,6 +256,10 @@ int xclient_display_info(xclient_display_info_t *out) {
     if (out->scale_x1000 == 0) {
         out->scale_x1000 = XCLIENT_SCALE_ONE;
     }
+    out->fb_phys = (unsigned int)msg.words[5];
+    out->fb_size = (unsigned int)msg.words[6];
+    out->pitch = (unsigned int)msg.words[7];
+    out->bpp = (unsigned int)msg.words[8];
     return 0;
 }
 

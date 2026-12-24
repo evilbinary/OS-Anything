@@ -23,6 +23,8 @@ verify:
       output: yui-shell.png
     - path: /ext2/yui-shell-panel.png
       output: yui-shell-panel.png
+    - path: /ext2/yui-shell-multi.png
+      output: yui-shell-multi.png
     - path: /ext2/yui-shell-files.png
       output: yui-shell-files.png
     - path: /ext2/yui-shell-terminal.png
@@ -61,6 +63,7 @@ verify:
     - '[yui-shell] wallpaper layer h=720'
     - '[yui-shell] wallpaper ok'
     - '[yui-shell] js onload=1'
+    - '[yui-shell] multi-window screenshot rc=0'
     - '[yui-shell] multi-window ok=1'
     - 'ShellAppRegistry: 8 apps registered'
     - '[yui-shell] pixels ok'
@@ -225,6 +228,9 @@ assembly:
   - { from: xserver, requires: xserver-service.v1, to: xservercore }
   - { from: xservercore, requires: display.v1, to: display0 }
   - { from: xservercore, requires: input.v1, to: usb0 }
+  # Grants yui-shell the device capability + MMIO window needed to map the
+  # scanout framebuffer reported by xserver in xclient_screen_screenshot().
+  - { from: yui-shell, requires: display.v1, to: display0, binding: direct }
 policy:
   network: deny
 build:

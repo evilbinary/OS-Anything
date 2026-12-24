@@ -11,6 +11,7 @@
 
 #include "libuser.h"
 #include "yui_port.h"
+#include "xclient.h"
 
 #include "backend.h"
 #include "focus.h"
@@ -44,6 +45,7 @@ static const shell_app_t g_shell_apps[] = {
 static int g_test_mode = 1;
 static int g_launch_slot;
 static long g_last_pid = -1;
+static const char *g_override_test_name;
 
 static void log_write_all(const char *text, unsigned long len) {
     while (len > 0) {
@@ -89,6 +91,33 @@ static int file_available(const char *path) {
     return 0;
 }
 
+static int marker_file_exists(const char *path) {
+    int fd = (int)oa_open(path, OA_O_RDONLY, 0);
+    if (fd >= 0) {
+        oa_close(fd);
+        return 1;
+    }
+    return 0;
+}
+
+static void marker_file_create(const char *path) {
+    int fd = (int)oa_open(path, OA_O_WRONLY | OA_O_CREAT | OA_O_TRUNC, 0644);
+    if (fd >= 0) {
+        (void)oa_write(fd, "ok\n", 3);
+        oa_close(fd);
+    }
+}
+
+static int wait_for_marker(const char *path, int timeout_ms) {
+    for (int waited = 0; waited < timeout_ms; waited += 20) {
+        if (marker_file_exists(path)) {
+            return 1;
+        }
+        oa_sleep_ms(20);
+    }
+    return 0;
+}
+
 static void wait_for_assets(void) {
     for (int i = 0; i < 500; i++) {
         if (file_available("/apps/yui-shell/ui.json") &&
@@ -128,8 +157,8 @@ static int save_shot(const char *name) {
 static long spawn_app_process(const char *json_path, const char *title,
                               const char *test_name) {
     int slot = g_launch_slot++ % 3;
-    int x = 40 + slot * 14;
-    int y = 54 + slot * 14;
+    int x = 40 + slot * 18;
+    int y = 54 + slot * 18;
     char xbuf[16];
     char ybuf[16];
     oa_snprintf(xbuf, sizeof(xbuf), "%d", x);
@@ -190,8 +219,10 @@ static void shell_dock_click(const char *id, void *user) {
     if (!app) {
         return;
     }
-    g_last_pid = spawn_app_process(app->json_path, app->title,
-                                   g_test_mode ? app->test_name : "");
+    const char *mode = g_override_test_name
+                           ? g_override_test_name
+                           : (g_test_mode ? app->test_name : "");
+    g_last_pid = spawn_app_process(app->json_path, app->title, mode);
     Layer *layer = oa_yui_find_layer(id);
     if (layer) {
         (void)js_module_call_event("shellDockClick", layer);
@@ -298,18 +329,48 @@ int main(void) {
         return 1;
     }
 
-    /* Two applications launched together: independent yui-app processes
-     * must hold two real xserver windows at the same time. */
+    /* Two applications launched together in preview mode: independent
+     * yui-app processes hold two real xserver windows at the same time, and
+     * xclient maps the scanout framebuffer to capture the composited screen. */
     g_test_mode = 1;
+    g_override_test_name = "preview";
     tap_layer("dock_files");
     long pid_files = g_last_pid;
     tap_layer("dock_terminal");
     long pid_term = g_last_pid;
-    int multi_ok = pid_files > 0 && pid_term > 0 &&
-                   pid_files != pid_term;
+    g_override_test_name = 0;
+    char ready_files[64];
+    char ready_term[64];
+    char stop_files[64];
+    char stop_term[64];
+    oa_snprintf(ready_files, sizeof(ready_files),
+                "/ext2/yui-ready-%ld.ok", pid_files);
+    oa_snprintf(ready_term, sizeof(ready_term),
+                "/ext2/yui-ready-%ld.ok", pid_term);
+    oa_snprintf(stop_files, sizeof(stop_files),
+                "/ext2/yui-stop-%ld.ok", pid_files);
+    oa_snprintf(stop_term, sizeof(stop_term),
+                "/ext2/yui-stop-%ld.ok", pid_term);
+    int preview_ready = pid_files > 0 && pid_term > 0 &&
+                        pid_files != pid_term &&
+                        wait_for_marker(ready_files, 15000) &&
+                        wait_for_marker(ready_term, 15000);
+    int shot_rc = -1;
+    if (preview_ready) {
+        oa_sleep_ms(120);
+        shot_rc = xclient_screen_screenshot("/ext2/yui-shell-multi.png");
+        log_value("[yui-shell] multi-window screenshot rc=", shot_rc);
+    }
+    marker_file_create(stop_files);
+    marker_file_create(stop_term);
     int files_done = wait_child_ok(pid_files);
     int term_done = wait_child_ok(pid_term);
-    multi_ok = multi_ok && files_done && term_done;
+    (void)oa_unlink(ready_files);
+    (void)oa_unlink(ready_term);
+    (void)oa_unlink(stop_files);
+    (void)oa_unlink(stop_term);
+    int multi_ok = preview_ready && shot_rc == 0 &&
+                   files_done && term_done;
     log_value("[yui-shell] multi-window ok=", multi_ok);
     if (!multi_ok) {
         log_line("[yui-shell] multi-window failed\n");
@@ -317,8 +378,8 @@ int main(void) {
     }
 
     static const char *dock_sequence[] = {
-        "dock_editor", "dock_browser", "dock_music",
-        "dock_gallery", "dock_store", "dock_settings"
+        "dock_files", "dock_terminal", "dock_editor", "dock_browser",
+        "dock_music", "dock_gallery", "dock_store", "dock_settings"
     };
     int apps_ok = 1;
     for (unsigned long i = 0;

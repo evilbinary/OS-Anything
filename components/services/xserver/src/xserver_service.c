@@ -92,6 +92,8 @@ static unsigned int g_mouse_buttons;
 static int g_display_ready;
 static int g_display_dev = -1;
 static unsigned int *g_display_fb;
+static unsigned int g_display_fb_phys;
+static unsigned int g_display_fb_size;
 /* Logical output geometry used by window management/hit testing/input. */
 static unsigned int g_display_w;
 static unsigned int g_display_h;
@@ -809,6 +811,8 @@ static void display_setup(void) {
         return;
     }
     g_display_fb = (unsigned int *)fb;
+    g_display_fb_phys = info.fb_phys;
+    g_display_fb_size = info.fb_size;
     g_display_fb_w = info.width;
     g_display_fb_h = info.height;
     g_display_w = logical_w;
@@ -1787,6 +1791,10 @@ static void handle_message(mk_msg_t *msg) {
             msg->words[2] = g_display_fb_w;
             msg->words[3] = g_display_fb_h;
             msg->words[4] = g_display_scale;
+            msg->words[5] = g_display_fb_phys;
+            msg->words[6] = g_display_fb_size;
+            msg->words[7] = g_display_pitch;
+            msg->words[8] = g_display_bpp;
             break;
         }
         case XCLIENT_OP_DESTROY:
