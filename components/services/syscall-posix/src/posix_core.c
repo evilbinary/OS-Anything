@@ -1339,7 +1339,7 @@ static long posix_wait(long pid, long a1, long a2, long a3, long a4, long a5) {
     }
     if (child == -11) {
         int current = process_current();
-        process_block(current, (int)pid);
+        process_block(current, pid > 0 ? (int)pid : (oa_pid_t)-1);
         int next = posix_pick_next(current);
         if (next > 0) {
             void *next_frame = process_switch_to(next);

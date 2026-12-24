@@ -46,6 +46,8 @@
 #define OA_EXT_DATA_L2_COUNT (OA_EXT_DATA_SIZE / OA_REGION_SIZE)
 #define OA_COW_STACK 0x1U
 #define OA_COW_DATA 0x2U
+#define OA_MMAP_SHARED 0x1U
+#define OA_MMAP_DEVICE 0x2U
 
 typedef struct oa_aspace_impl {
     int used;
@@ -584,11 +586,20 @@ oa_aspace_t aspace_clone(oa_aspace_t space) {
                 continue;
             }
             unsigned long pa = entry & 0x0000FFFFFFFFF000UL;
-            if (src->mmap_shared[index]) {
+            unsigned char kind = src->mmap_shared[index];
+            if (kind & OA_MMAP_DEVICE) {
+                /* MMIO stays Device memory in both processes; it must never
+                 * be marked read-only/COW or copied through normal memory. */
+                src_mmap[i] = entry;
+                dst_mmap[i] = entry;
+                dst->mmap_shared[index] = OA_MMAP_DEVICE;
+                continue;
+            }
+            if (kind & OA_MMAP_SHARED) {
                 unsigned long flags = page_flags(src->mmap_prot[index]);
                 src_mmap[i] = pa | flags;
                 dst_mmap[i] = src_mmap[i];
-                dst->mmap_shared[index] = 1;
+                dst->mmap_shared[index] = OA_MMAP_SHARED;
                 continue;
             }
             pmm_retain_page(pa);
@@ -724,7 +735,8 @@ int aspace_handle_fault(oa_aspace_t space, unsigned long va) {
         if (!pte) {
             return -13;
         }
-        if (!mmap_reserved(target, page_index)) {
+        if (!mmap_reserved(target, page_index) ||
+            (target->mmap_shared[page_index] & OA_MMAP_DEVICE)) {
             return -13;
         }
     } else {
@@ -809,6 +821,9 @@ int aspace_protect(oa_aspace_t space, unsigned long va, unsigned long size,
         unsigned long *pte = mmap_pte(target, index);
         if (!pte || !mmap_reserved(target, index)) {
             return -22;
+        }
+        if (target->mmap_shared[index] & OA_MMAP_DEVICE) {
+            return -13;
         }
         target->mmap_prot[index] = (unsigned char)prot;
         unsigned long entry = *pte;
@@ -990,7 +1005,7 @@ int aspace_map_device(oa_aspace_t space, unsigned long va, unsigned long pa,
          * allocations cannot overwrite the Device mapping. */
         mmap_set(target, index);
         target->mmap_prot[index] = OA_PROT_READ | OA_PROT_WRITE;
-        target->mmap_shared[index] = 0;
+        target->mmap_shared[index] = OA_MMAP_DEVICE;
         *pte = (pa + offset) | OA_PAGE_DEVICE_USER | OA_UXN | OA_PXN;
     }
     aspace_tlb_flush_asid(target->asid);

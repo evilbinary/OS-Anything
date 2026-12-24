@@ -527,7 +527,12 @@ static int wake_parent(oa_pid_t child, int code) {
     if (!parent || parent->state != 2) {
         return 0;
     }
-    if (parent->waiting_for != 0 && parent->waiting_for != child) {
+    /* waiting_for == 0 means the parent is blocked on IPC, notify, events
+     * or sleep, not waiting for a child.  Negative means wait-any. */
+    if (parent->waiting_for == 0) {
+        return 0;
+    }
+    if (parent->waiting_for > 0 && parent->waiting_for != child) {
         return 0;
     }
     parent->state = 1;
