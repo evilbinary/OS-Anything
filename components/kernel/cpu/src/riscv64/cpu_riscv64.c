@@ -85,3 +85,20 @@ unsigned long cpu_fault_addr(unsigned long syndrome) {
     __asm__ volatile("csrr %0, stval" : "=r"(stval));
     return stval;
 }
+void cpu_poweroff(void) {
+    register unsigned long a0 asm("a0") = 0;
+    register unsigned long a1 asm("a1") = 0;
+    register unsigned long a6 asm("a6") = 0;
+    register unsigned long a7 asm("a7") = 0x53525354UL; /* SBI SRST */
+    __asm__ volatile("ecall" : "+r"(a0) : "r"(a1), "r"(a6), "r"(a7) : "memory");
+    register unsigned long b0 asm("a0") = 0;
+    register unsigned long b1 asm("a1") = 0;
+    register unsigned long b6 asm("a6") = 0;
+    register unsigned long b7 asm("a7") = 8UL; /* SBI legacy shutdown */
+    __asm__ volatile("ecall" : "+r"(b0) : "r"(b1), "r"(b6), "r"(b7) : "memory");
+    cpu_halt();
+}
+
+void cpu_psci_set_smc(unsigned int smc) {
+    (void)smc;
+}

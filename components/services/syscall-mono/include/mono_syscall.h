@@ -37,6 +37,7 @@ typedef long (*mono_syscall_fn)(long, long, long, long, long, long);
 #define OA_MONO_SYS_DUP2 47
 #define OA_MONO_SYS_MPROTECT 52
 #define OA_MONO_SYS_FSTAT 54
+#define OA_MONO_SYS_POWEROFF 55
 #define OA_MONO_SYS_EXIT 60
 
 /* Monolithic threading/TLS extension numbers. */

@@ -632,5 +632,8 @@ int main(void) {
     oa_yui_shutdown();
     log_value("[yui-shell] elapsed ms=", (long)backend_get_ticks());
     log_line("[yui-shell] done\n");
+    oa_sleep_ms(50);
+    oa_poweroff();
+    oa_sleep_ms(50);
     return 0;
 }

@@ -477,7 +477,13 @@ long oa_ps(char *buf, unsigned long len) {
     return OA_DIRECT_ENOSYS;
 }
 
+void cpu_poweroff(void) __attribute__((weak));
+
 long oa_poweroff(void) {
+    if (cpu_poweroff) {
+        cpu_poweroff();
+        return 0;
+    }
     return OA_DIRECT_ENOSYS;
 }
 

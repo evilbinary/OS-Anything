@@ -99,6 +99,7 @@ long mk_console_puts(const char *text);
 long mk_console_readline(char *buf, unsigned long max);
 void mk_print_u(unsigned long value);
 long mk_clock_rpc(unsigned long op, unsigned long arg);
+long mk_poweroff(void);
 long mk_sleep_ticks(unsigned long ticks);
 void mk_sleep(unsigned long ms);
 long mk_getpid(void);

@@ -38,6 +38,7 @@ verify:
 
 components:
   kernel: unikernel@0.1.0
+  cpu: cpu@0.1.0
   sched: sched@0.1.0
   paging: paging@0.1.0
   runtimecore: runtime-core@0.1.0

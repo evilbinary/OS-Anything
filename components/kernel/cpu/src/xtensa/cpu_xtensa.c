@@ -84,3 +84,10 @@ unsigned long cpu_fault_addr(unsigned long syndrome) {
     (void)syndrome;
     return 0;
 }
+void cpu_poweroff(void) {
+    cpu_halt();
+}
+
+void cpu_psci_set_smc(unsigned int smc) {
+    (void)smc;
+}

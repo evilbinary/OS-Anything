@@ -31,4 +31,4 @@ implementations:
     source: src/kernel.c
     description: sched + paging metrics unikernel
     unikernel:
-      include: [../kernel/include]
+      include: [../kernel/include, ../cpu/include]

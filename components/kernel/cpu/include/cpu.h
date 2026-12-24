@@ -15,6 +15,10 @@ unsigned long cpu_flags_save(void);
 void cpu_flags_restore(unsigned long flags);
 void cpu_wfi(void);
 void cpu_halt(void) __attribute__((noreturn));
+/* Power off the machine; the arch/board implementation selects the method. */
+void cpu_poweroff(void);
+/* Select the ARM PSCI conduit used by cpu_poweroff(): 0=HVC, 1=SMC. */
+void cpu_psci_set_smc(unsigned int smc);
 void cpu_barrier(void);
 void cpu_icache_invalidate(void);
 void cpu_cache_clean_range(unsigned long start, unsigned long end);

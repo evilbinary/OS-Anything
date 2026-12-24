@@ -1150,6 +1150,17 @@ static long sys_reboot(long a0, long a1, long a2, long a3, long a4,
     return (long)smp_system_reset();
 }
 
+static long sys_poweroff(long a0, long a1, long a2, long a3, long a4,
+                         long a5) {
+    (void)a0;
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    return (long)smp_system_poweroff();
+}
+
 static long sys_clock_get(long a0, long a1, long a2, long a3, long a4,
                           long a5) {
     (void)a0;
@@ -1899,6 +1910,7 @@ int mk_syscall_init(void) {
         syscall_register(MK_SYS_UNMAP_PHYS, sys_unmap_phys) != 0 ||
         syscall_register(MK_SYS_CACHE_FLUSH, sys_cache_flush) != 0 ||
         syscall_register(MK_SYS_REBOOT, sys_reboot) != 0 ||
+        syscall_register(MK_SYS_POWEROFF, sys_poweroff) != 0 ||
         syscall_register(MK_SYS_PHYS, sys_phys) != 0 ||
         syscall_register(MK_SYS_EXEC_IMAGE, sys_exec_image) != 0 ||
         syscall_register(MK_SYS_KILL, sys_kill) != 0 ||

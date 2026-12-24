@@ -89,3 +89,15 @@ unsigned long cpu_fault_addr(unsigned long syndrome) {
     __asm__ volatile("mov %%cr2, %0" : "=r"(cr2));
     return cr2;
 }
+void cpu_poweroff(void) {
+    /* QEMU q35 / i440fx ACPI poweroff ports. */
+    __asm__ volatile("outw %0, %1" : : "a"((unsigned short)0x2000),
+                     "Nd"((unsigned short)0x604));
+    __asm__ volatile("outw %0, %1" : : "a"((unsigned short)0x2000),
+                     "Nd"((unsigned short)0xB004));
+    cpu_halt();
+}
+
+void cpu_psci_set_smc(unsigned int smc) {
+    (void)smc;
+}

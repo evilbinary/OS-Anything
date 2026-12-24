@@ -82,3 +82,10 @@ unsigned long cpu_fault_addr(unsigned long syndrome) {
     __asm__ volatile("csrr %0, mtval" : "=r"(mtval));
     return mtval;
 }
+void cpu_poweroff(void) {
+    cpu_halt();
+}
+
+void cpu_psci_set_smc(unsigned int smc) {
+    (void)smc;
+}

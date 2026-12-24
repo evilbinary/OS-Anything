@@ -545,7 +545,7 @@ long oa_ps(char *buf, unsigned long len) {
 }
 
 long oa_poweroff(void) {
-    return OA_IPC_ENOSYS;
+    return mk_poweroff();
 }
 
 long oa_read_line(char *buf, int max) {

@@ -12,6 +12,8 @@
 #include "kernel.h"
 #include "runtime.h"
 
+extern void cpu_poweroff(void) __attribute__((weak));
+
 #ifdef OA_HAS_USER_APP
 extern int oa_app_entry(int argc, char **argv, char **envp);
 #endif
@@ -173,6 +175,9 @@ void kernel_main(const oa_boot_info_t *boot) {
 #endif
 
     oa_serial_puts("[oa] halt\n");
+    if (cpu_poweroff) {
+        cpu_poweroff();
+    }
     for (;;) {
         __asm__ volatile("hlt");
     }

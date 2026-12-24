@@ -1322,8 +1322,7 @@ static long posix_poweroff(long a0, long a1, long a2, long a3, long a4,
     (void)a4;
     (void)a5;
     serial_puts("[oa] poweroff\n");
-    register unsigned long x0 asm("x0") = 0x84000008UL;
-    asm volatile("hvc #0" : "+r"(x0) : : "memory");
+    smp_system_poweroff();
     cpu_halt();
 }
 
