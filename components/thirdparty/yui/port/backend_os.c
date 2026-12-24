@@ -2580,17 +2580,19 @@ static int oa_png_save_fast(const char *path, int width, int height) {
             unsigned char r = (unsigned char)((px >> 16) & 0xffU);
             unsigned char g = (unsigned char)((px >> 8) & 0xffU);
             unsigned char b = (unsigned char)(px & 0xffU);
+            unsigned char a = 255;
             if (up) {
                 uint32_t ux = up[x];
                 r = (unsigned char)(r - (unsigned char)((ux >> 16) & 0xffU));
                 g = (unsigned char)(g - (unsigned char)((ux >> 8) & 0xffU));
                 b = (unsigned char)(b - (unsigned char)(ux & 0xffU));
+                a = 0; /* Up filter: 255 - 255 */
             }
             unsigned char *p = dst + 1 + (size_t)x * 4U;
             p[0] = r;
             p[1] = g;
             p[2] = b;
-            p[3] = 255;
+            p[3] = a;
         }
     }
     size_t cap = 57U + raw_len + raw_len / 8U + 4096U;
