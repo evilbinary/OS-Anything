@@ -1,9 +1,16 @@
+/* Files app — macOS Finder inspired layout and style. */
+
 var FILES_NAV = {
   assets: "/apps/yui-shell/assets",
   apps: "/apps/yui-shell/apps",
   shell: "/apps/yui-shell",
   root: "/"
 };
+
+var FILES_NAV_KEYS = ["assets", "apps", "shell", "root"];
+var FILES_ROW_COUNT = 10;
+
+var FILES_ACCENT = "#0A84FF";
 
 var FILES_FALLBACK = {
   assets: [
@@ -20,6 +27,7 @@ var FILES_FALLBACK = {
     { name: "dock_music.png", isDir: false },
     { name: "dock_settings.png", isDir: false },
     { name: "dock_store.png", isDir: false },
+    { name: "dock_tasks.png", isDir: false },
     { name: "dock_terminal.png", isDir: false },
     { name: "tray_battery.png", isDir: false },
     { name: "tray_bluetooth.png", isDir: false },
@@ -36,6 +44,7 @@ var FILES_FALLBACK = {
     { name: "music", isDir: true },
     { name: "settings", isDir: true },
     { name: "store", isDir: true },
+    { name: "tasks", isDir: true },
     { name: "terminal", isDir: true }
   ],
   shell: [
@@ -58,11 +67,21 @@ var FilesState = {
   nav: "assets",
   path: "/apps/yui-shell/assets",
   entries: [],
-  selected: -1
+  visible: [],
+  selected: -1,
+  query: "",
+  history: [],
+  historyIndex: -1,
+  sizeCache: {}
 };
 
 function filesLoad() {
   YUI.log("[files] onLoad");
+  FilesState.query = "";
+  FilesState.history = [];
+  FilesState.historyIndex = -1;
+  FilesState.sizeCache = {};
+  YUI.setText("files_search", "");
   filesNavigate("assets");
 }
 
@@ -84,13 +103,24 @@ function filesParent(path) {
   return path.substring(0, i);
 }
 
-function filesBaseName(path) {
-  var i = path.lastIndexOf("/");
-  return i >= 0 ? path.substring(i + 1) : path;
+function filesTrim(s) {
+  if (!s) {
+    return "";
+  }
+  var a = 0;
+  var b = s.length;
+  while (a < b && (s.charAt(a) === " " || s.charAt(a) === "\t")) {
+    a++;
+  }
+  while (b > a && (s.charAt(b - 1) === " " || s.charAt(b - 1) === "\t")) {
+    b--;
+  }
+  return s.substring(a, b);
 }
 
 function filesEndsWith(s, suffix) {
-  return s.length >= suffix.length && s.substring(s.length - suffix.length) === suffix;
+  return s.length >= suffix.length &&
+         s.substring(s.length - suffix.length) === suffix;
 }
 
 function filesSort(list) {
@@ -121,26 +151,26 @@ function filesSort(list) {
 
 function filesKind(name, isDir) {
   if (isDir) {
-    return { label: "Folder", letter: "D", color: "#f9e2af" };
+    return { label: "Folder", letter: "F", color: "#FF9F0A", token: "folder" };
   }
   var s = String(name).toLowerCase();
   if (filesEndsWith(s, ".json")) {
-    return { label: "JSON", letter: "J", color: "#89b4fa" };
+    return { label: "JSON", letter: "J", color: "#64D2FF", token: "json" };
   }
   if (filesEndsWith(s, ".js")) {
-    return { label: "Script", letter: "S", color: "#a6e3a1" };
+    return { label: "Script", letter: "S", color: "#30D158", token: "script" };
   }
   if (filesEndsWith(s, ".md") || filesEndsWith(s, ".txt")) {
-    return { label: "Text", letter: "M", color: "#fab387" };
+    return { label: "Text", letter: "T", color: "#FFD60A", token: "text" };
   }
   if (filesEndsWith(s, ".png") || filesEndsWith(s, ".jpg") ||
       filesEndsWith(s, ".jpeg") || filesEndsWith(s, ".gif")) {
-    return { label: "Image", letter: "I", color: "#f5c2e7" };
+    return { label: "Image", letter: "I", color: "#BF5AF2", token: "image" };
   }
   if (filesEndsWith(s, ".ttf") || filesEndsWith(s, ".otf")) {
-    return { label: "Font", letter: "F", color: "#cba6f7" };
+    return { label: "Font", letter: "A", color: "#FF375F", token: "font" };
   }
-  return { label: "File", letter: "·", color: "#94a3b8" };
+  return { label: "File", letter: "F", color: "#8E8E93", token: "file" };
 }
 
 function filesIsText(name) {
@@ -151,8 +181,114 @@ function filesIsText(name) {
          filesEndsWith(s, ".css") || filesEndsWith(s, ".html");
 }
 
+function filesFormatSize(bytes) {
+  if (bytes < 1024) {
+    return bytes + " B";
+  }
+  return (Math.round(bytes / 102.4) / 10) + " KB";
+}
+
+function filesSizeText(e, full) {
+  if (e.isDir || !filesIsText(e.name)) {
+    return "—";
+  }
+  if (typeof FilesState.sizeCache[full] === "number") {
+    return filesFormatSize(FilesState.sizeCache[full]);
+  }
+  var raw = YUI.readFile(full);
+  if (raw === null || typeof raw === "undefined") {
+    return "—";
+  }
+  var len = String(raw).length;
+  FilesState.sizeCache[full] = len;
+  return filesFormatSize(len);
+}
+
+function filesNavKeyForPath(path) {
+  for (var i = 0; i < FILES_NAV_KEYS.length; i++) {
+    var k = FILES_NAV_KEYS[i];
+    if (FILES_NAV[k] === path) {
+      return k;
+    }
+  }
+  return "";
+}
+
+function filesPathBarText(path) {
+  if (!path || path === "/") {
+    return "/";
+  }
+  var parts = path.split("/");
+  var out = "";
+  for (var i = 0; i < parts.length; i++) {
+    if (!parts[i]) {
+      continue;
+    }
+    out += (out ? " > " : "/ > ") + parts[i];
+  }
+  return out || "/";
+}
+
+function filesHistoryPush(path) {
+  if (FilesState.historyIndex >= 0 &&
+      FilesState.history[FilesState.historyIndex] === path) {
+    return;
+  }
+  FilesState.history = FilesState.history.slice(0, FilesState.historyIndex + 1);
+  FilesState.history.push(path);
+  FilesState.historyIndex = FilesState.history.length - 1;
+}
+
+function filesSetPath(path, navKey, pushHistory) {
+  FilesState.path = path || "/";
+  FilesState.nav = navKey || "";
+  FilesState.selected = -1;
+  FilesState.query = "";
+  if (pushHistory) {
+    filesHistoryPush(FilesState.path);
+  }
+  YUI.setText("files_search", "");
+  filesRefresh();
+}
+
+function filesNavigate(navKey) {
+  var path = FILES_NAV[navKey];
+  if (!path) {
+    return;
+  }
+  filesSetPath(path, navKey, true);
+}
+
+function filesNavigatePath(path) {
+  var p = path || "/";
+  filesSetPath(p, filesNavKeyForPath(p), true);
+}
+
+function filesBackClick() {
+  if (FilesState.historyIndex <= 0) {
+    return;
+  }
+  FilesState.historyIndex--;
+  var path = FilesState.history[FilesState.historyIndex];
+  filesSetPath(path, filesNavKeyForPath(path), false);
+  YUI.log("[files] back " + path);
+}
+
+function filesFwdClick() {
+  if (FilesState.historyIndex < 0 ||
+      FilesState.historyIndex >= FilesState.history.length - 1) {
+    return;
+  }
+  FilesState.historyIndex++;
+  var path = FilesState.history[FilesState.historyIndex];
+  filesSetPath(path, filesNavKeyForPath(path), false);
+  YUI.log("[files] forward " + path);
+}
+
 function filesResetPreview(text) {
   YUI.update([
+    { target: "files_preview_icon_tile", change: { variant: "preview-icon" } },
+    { target: "files_preview_icon", change: { text: "?" } },
     { target: "files_preview_name", change: { text: "Select a file" } },
     { target: "files_preview_kind", change: { text: "—" } },
     { target: "files_preview_size", change: { text: "Size: —" } },
@@ -161,20 +297,125 @@ function filesResetPreview(text) {
   ]);
 }
 
-function filesNavigate(navKey) {
-  var path = FILES_NAV[navKey];
-  if (!path) {
-    return;
+function filesRowVariant(i) {
+  if (i === FilesState.selected) {
+    return "file-row file-row-sel";
   }
-  FilesState.nav = navKey;
-  FilesState.path = path;
-  filesRefresh();
+  if (i % 2 === 0) {
+    return "file-row file-row-alt";
+  }
+  return "file-row";
 }
 
-function filesNavigatePath(path) {
-  FilesState.nav = "";
-  FilesState.path = path || "/";
-  filesRefresh();
+function filesCellVariant(base, i) {
+  return base + (i === FilesState.selected ? " file-row-sel" : "");
+}
+
+function filesUpdateNav() {
+  var updates = [];
+  for (var i = 0; i < FILES_NAV_KEYS.length; i++) {
+    var k = FILES_NAV_KEYS[i];
+    var active = k === FilesState.nav;
+    var suffix = active ? " nav-on" : "";
+    updates.push({
+      target: "files_nav_" + k,
+      change: { variant: "nav-row" + suffix }
+    });
+    updates.push({
+      target: "files_nav_" + k + "_label",
+      change: { variant: "nav-label" + suffix }
+    });
+  }
+  YUI.update(updates);
+}
+
+function filesUpdateRows() {
+  var updates = [];
+  var vis = FilesState.visible;
+  var total = FilesState.entries.length;
+  var query = FilesState.query;
+  var countText = total + (total === 1 ? " item" : " items");
+  if (query) {
+    countText = vis.length + " of " + total + (total === 1 ? " item" : " items");
+  } else if (total > FILES_ROW_COUNT) {
+    countText += " · showing " + FILES_ROW_COUNT;
+  }
+  updates.push({ target: "files_path_title", change: { text: FilesState.path } });
+  updates.push({ target: "files_count_label", change: { text: countText } });
+  updates.push({
+    target: "files_pathbar_text",
+    change: { text: filesPathBarText(FilesState.path) }
+  });
+  for (var r = 0; r < FILES_ROW_COUNT; r++) {
+    var rowId = "files_row_" + r;
+    if (r < vis.length) {
+      var e = vis[r];
+      var k = filesKind(e.name, e.isDir);
+      var full = filesJoin(FilesState.path, e.name);
+      updates.push({
+        target: rowId,
+        change: { visible: true, variant: filesRowVariant(r) }
+      });
+      updates.push({
+        target: rowId + "_tile",
+        change: { variant: "file-tile tile-" + k.token }
+      });
+      updates.push({ target: rowId + "_icon", change: { text: k.letter } });
+      updates.push({
+        target: rowId + "_name",
+        change: { text: e.name, variant: filesCellVariant("file-cell file-name", r) }
+      });
+      updates.push({
+        target: rowId + "_type",
+        change: { text: k.label, variant: filesCellVariant("file-cell file-type", r) }
+      });
+      updates.push({
+        target: rowId + "_size",
+        change: {
+          text: filesSizeText(e, full),
+          variant: filesCellVariant("file-cell file-size", r)
+        }
+      });
+      updates.push({
+        target: rowId + "_arrow",
+        change: {
+          text: e.isDir ? ">" : "",
+          variant: filesCellVariant("file-cell file-arrow", r)
+        }
+      });
+    } else {
+      updates.push({ target: rowId, change: { visible: false } });
+    }
+  }
+  var emptyText = query ? "No items match your search." :
+                  (total === 0 ? "Folder is empty." : "");
+  updates.push({
+    target: "files_empty_label",
+    change: { visible: vis.length === 0, text: emptyText || "Folder is empty." }
+  });
+  YUI.update(updates);
+}
+
+function filesApplyFilter(resetSelection) {
+  if (resetSelection) {
+    FilesState.selected = -1;
+  }
+  var q = FilesState.query;
+  var vis = [];
+  for (var i = 0; i < FilesState.entries.length; i++) {
+    var e = FilesState.entries[i];
+    if (!q) {
+      vis.push(e);
+      continue;
+    }
+    var k = filesKind(e.name, e.isDir);
+    if (String(e.name).toLowerCase().indexOf(q) >= 0 ||
+        k.label.toLowerCase().indexOf(q) >= 0) {
+      vis.push(e);
+    }
+  }
+  FilesState.visible = vis;
+  filesUpdateRows();
 }
 
 function filesRefresh() {
@@ -190,67 +431,31 @@ function filesRefresh() {
   entries = filesSort(entries);
   FilesState.entries = entries;
   FilesState.selected = -1;
-
-  var countText = entries.length + (entries.length === 1 ? " item" : " items");
-  if (entries.length > 9) {
-    countText += " · showing 9";
-  }
-  var updates = [
-    { target: "files_path_title", change: { text: FilesState.path } },
-    { target: "files_count_label", change: { text: countText } }
-  ];
-  var navKeys = ["assets", "apps", "shell", "root"];
-  for (var n = 0; n < navKeys.length; n++) {
-    var active = navKeys[n] === FilesState.nav;
-    updates.push({
-      target: "files_nav_" + navKeys[n],
-      change: {
-        bgColor: active ? "#89B4FA45" : "#FFFFFF0A",
-        color: active ? "#dbe7ff" : "#aeb7c6"
-      }
-    });
-  }
-  for (var r = 0; r < 9; r++) {
-    var rowId = "files_row_" + r;
-    if (r < entries.length) {
-      var e = entries[r];
-      var k = filesKind(e.name, e.isDir);
-      updates.push({ target: rowId, change: { visible: true, bgColor: "#FFFFFF0A" } });
-      updates.push({ target: rowId + "_tile", change: { bgColor: k.color } });
-      updates.push({ target: rowId + "_icon", change: { text: k.letter } });
-      updates.push({ target: rowId + "_name", change: { text: e.name } });
-      updates.push({ target: rowId + "_type", change: { text: k.label } });
-    } else {
-      updates.push({ target: rowId, change: { visible: false } });
-    }
-  }
-  YUI.update(updates);
-  filesResetPreview();
+  filesUpdateNav();
+  filesApplyFilter(true);
+  filesResetPreview("Choose a file from the list to inspect its content.");
   YUI.log("[files] " + FilesState.path + " items=" + entries.length);
 }
 
 function filesSelectRow(index) {
-  if (index < 0 || index >= FilesState.entries.length) {
+  if (index < 0 || index >= FilesState.visible.length) {
     return;
   }
   FilesState.selected = index;
-  var e = FilesState.entries[index];
+  var e = FilesState.visible[index];
   var full = filesJoin(FilesState.path, e.name);
   var k = filesKind(e.name, e.isDir);
-  var updates = [];
-  for (var i = 0; i < 9 && i < FilesState.entries.length; i++) {
-    updates.push({
-      target: "files_row_" + i,
-      change: { bgColor: i === index ? "#89B4FA2E" : "#FFFFFF0A" }
-    });
-  }
-  updates.push({ target: "files_preview_name", change: { text: e.name } });
-  updates.push({ target: "files_preview_kind", change: { text: k.label } });
-  updates.push({ target: "files_preview_path", change: { text: "Path: " + full } });
+  var updates = [
+    { target: "files_preview_icon_tile", change: { variant: "preview-icon preview-" + k.token } },
+    { target: "files_preview_icon", change: { text: k.letter } },
+    { target: "files_preview_name", change: { text: e.name } },
+    { target: "files_preview_kind", change: { text: k.label } },
+    { target: "files_preview_path", change: { text: "Path: " + full } }
+  ];
   var excerpt = "";
   if (e.isDir) {
-    updates.push({ target: "files_preview_size", change: { text: "Type: Directory" } });
-    excerpt = "Folder · click the row to open it.";
+    updates.push({ target: "files_preview_size", change: { text: "Size: —" } });
+    excerpt = "Folder — click the row to open it.";
   } else if (filesIsText(e.name)) {
     var raw = YUI.readFile(full);
     if (raw === null || typeof raw === "undefined") {
@@ -258,31 +463,36 @@ function filesSelectRow(index) {
       excerpt = "Cannot read file.";
     } else {
       var text = String(raw);
-      updates.push({ target: "files_preview_size", change: { text: "Size: " + text.length + " bytes" } });
+      FilesState.sizeCache[full] = text.length;
+      updates.push({
+        target: "files_preview_size",
+        change: { text: "Size: " + filesFormatSize(text.length) }
+      });
       excerpt = text.substring(0, 240);
     }
   } else {
-    updates.push({ target: "files_preview_size", change: { text: "Type: Binary asset" } });
-    excerpt = "Binary file preview is not available.";
+    updates.push({ target: "files_preview_size", change: { text: "Size: —" } });
+    excerpt = "Binary asset — no text preview.";
   }
   updates.push({ target: "files_preview_excerpt", change: { text: excerpt } });
   YUI.update(updates);
+  filesUpdateRows();
   YUI.log("[files] select " + e.name);
 }
 
 function filesRowClick(layerId) {
-  if (!layerId || layerId.length < 11) {
+  if (!layerId || layerId.indexOf("files_row_") !== 0) {
     return;
   }
   var ch = layerId.charAt(10);
-  if (ch < "0" || ch > "8") {
+  if (ch < "0" || ch > "9") {
     return;
   }
-  var index = ch - 0;
-  if (index >= FilesState.entries.length) {
+  var index = ch - "0";
+  if (index >= FilesState.visible.length) {
     return;
   }
-  var e = FilesState.entries[index];
+  var e = FilesState.visible[index];
   if (e.isDir) {
     filesNavigatePath(filesJoin(FilesState.path, e.name));
   } else {
@@ -294,7 +504,13 @@ function filesNavClick(layerId) {
   if (!layerId) {
     return;
   }
-  filesNavigate(layerId.substring("files_nav_".length));
+  for (var i = 0; i < FILES_NAV_KEYS.length; i++) {
+    var k = FILES_NAV_KEYS[i];
+    if (layerId.indexOf("files_nav_" + k) === 0) {
+      filesNavigate(k);
+      return;
+    }
+  }
 }
 
 function filesUpClick() {
@@ -303,6 +519,15 @@ function filesUpClick() {
 
 function filesRefreshClick() {
   filesRefresh();
+}
+
+function filesSearchChange() {
+  var raw = YUI.getText("files_search");
+  FilesState.query = filesTrim(String(raw || "")).toLowerCase();
+  FilesState.selected = -1;
+  filesApplyFilter(true);
+  filesResetPreview("Choose a file from the list to inspect its content.");
+  YUI.log("[files] search=" + FilesState.query);
 }
 
 function filesReadClick() {
@@ -315,11 +540,7 @@ function filesReadClick() {
 
 function filesClearClick() {
   FilesState.selected = -1;
-  var updates = [];
-  for (var i = 0; i < 9; i++) {
-    updates.push({ target: "files_row_" + i, change: { bgColor: "#FFFFFF0A" } });
-  }
-  YUI.update(updates);
+  filesUpdateRows();
   filesResetPreview("Choose a file from the list to inspect its content.");
   YUI.log("[files] clear selection");
 }
