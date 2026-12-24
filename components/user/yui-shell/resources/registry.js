@@ -110,7 +110,7 @@ var ShellAppRegistry = {
       }
     } else {
       dirNames = ["files", "terminal", "editor", "browser", "music",
-                  "gallery", "store", "settings"];
+                  "gallery", "store", "settings", "tasks"];
     }
     var count = 0;
     for (var j = 0; j < dirNames.length; j++) {

@@ -1,0 +1,2127 @@
+{
+  "id": "tasks_app",
+  "type": "View",
+  "title": "Task Manager",
+  "shellApp": {
+    "id": "tasks",
+    "dock": true,
+    "dockId": "dock_tasks",
+    "order": 75,
+    "title": "Task Manager",
+    "subtitle": "Live kernel task monitor",
+    "badge": "T",
+    "color": "#FF375F"
+  },
+  "size": [
+    1200,
+    508
+  ],
+  "font": "/apps/yui-shell/assets/Roboto-Regular.ttf",
+  "fontSize": 14,
+  "layout": {
+    "type": "absolute"
+  },
+  "js": [
+    "app.js"
+  ],
+  "events": {
+    "onLoad": "@tasksLoad"
+  },
+  "children": [
+    {
+      "id": "tasks_toolbar_line",
+      "type": "View",
+      "position": [
+        0,
+        59
+      ],
+      "size": [
+        1200,
+        1
+      ]
+    },
+    {
+      "id": "tasks_toolbar",
+      "type": "View",
+      "position": [
+        0,
+        0
+      ],
+      "size": [
+        1200,
+        58
+      ],
+      "layout": {
+        "type": "absolute"
+      },
+      "children": [
+        {
+          "id": "tasks_title",
+          "type": "Label",
+          "position": [
+            24,
+            12
+          ],
+          "size": [
+            360,
+            26
+          ],
+          "text": "Task Manager",
+          "textAlign": "left"
+        },
+        {
+          "id": "tasks_subtitle",
+          "type": "Label",
+          "position": [
+            24,
+            38
+          ],
+          "size": [
+            560,
+            16
+          ],
+          "text": "Live EL0 tasks · /proc/ps",
+          "textAlign": "left"
+        },
+        {
+          "id": "tasks_filter_pill",
+          "type": "View",
+          "position": [
+            628,
+            15
+          ],
+          "size": [
+            252,
+            32
+          ],
+          "layout": {
+            "type": "absolute"
+          },
+          "children": [
+            {
+              "id": "tasks_filter_all",
+              "type": "Button",
+              "position": [
+                4,
+                4
+              ],
+              "size": [
+                78,
+                24
+              ],
+              "text": "All",
+              "events": {
+                "onClick": "@tasksFilterClick"
+              },
+              "variant": "filter-btn filter-on"
+            },
+            {
+              "id": "tasks_filter_user",
+              "type": "Button",
+              "position": [
+                84,
+                4
+              ],
+              "size": [
+                80,
+                24
+              ],
+              "text": "User",
+              "events": {
+                "onClick": "@tasksFilterClick"
+              },
+              "variant": "filter-btn"
+            },
+            {
+              "id": "tasks_filter_kernel",
+              "type": "Button",
+              "position": [
+                166,
+                4
+              ],
+              "size": [
+                82,
+                24
+              ],
+              "text": "Kernel",
+              "events": {
+                "onClick": "@tasksFilterClick"
+              },
+              "variant": "filter-btn"
+            }
+          ]
+        },
+        {
+          "id": "tasks_refresh_btn",
+          "type": "Button",
+          "position": [
+            1076,
+            15
+          ],
+          "size": [
+            100,
+            32
+          ],
+          "text": "Refresh",
+          "events": {
+            "onClick": "@tasksRefreshClick"
+          }
+        }
+      ]
+    },
+    {
+      "id": "tasks_card_cpu",
+      "type": "View",
+      "position": [
+        24,
+        74
+      ],
+      "size": [
+        279,
+        82
+      ],
+      "layout": {
+        "type": "absolute"
+      },
+      "children": [
+        {
+          "id": "tasks_card_bar_cpu",
+          "type": "View",
+          "position": [
+            14,
+            16
+          ],
+          "size": [
+            4,
+            50
+          ]
+        },
+        {
+          "id": "tasks_cpu_title",
+          "type": "Label",
+          "position": [
+            28,
+            12
+          ],
+          "size": [
+            235,
+            14
+          ],
+          "text": "CPU",
+          "textAlign": "left"
+        },
+        {
+          "id": "tasks_cpu_value",
+          "type": "Label",
+          "position": [
+            28,
+            28
+          ],
+          "size": [
+            235,
+            30
+          ],
+          "text": "0%",
+          "textAlign": "left"
+        },
+        {
+          "id": "tasks_cpu_sub",
+          "type": "Label",
+          "position": [
+            28,
+            58
+          ],
+          "size": [
+            235,
+            14
+          ],
+          "text": "all tasks",
+          "textAlign": "left"
+        }
+      ]
+    },
+    {
+      "id": "tasks_card_mem",
+      "type": "View",
+      "position": [
+        315,
+        74
+      ],
+      "size": [
+        279,
+        82
+      ],
+      "layout": {
+        "type": "absolute"
+      },
+      "children": [
+        {
+          "id": "tasks_card_bar_mem",
+          "type": "View",
+          "position": [
+            14,
+            16
+          ],
+          "size": [
+            4,
+            50
+          ]
+        },
+        {
+          "id": "tasks_mem_title",
+          "type": "Label",
+          "position": [
+            28,
+            12
+          ],
+          "size": [
+            235,
+            14
+          ],
+          "text": "MEMORY",
+          "textAlign": "left"
+        },
+        {
+          "id": "tasks_mem_value",
+          "type": "Label",
+          "position": [
+            28,
+            28
+          ],
+          "size": [
+            235,
+            30
+          ],
+          "text": "0 KB",
+          "textAlign": "left"
+        },
+        {
+          "id": "tasks_mem_sub",
+          "type": "Label",
+          "position": [
+            28,
+            58
+          ],
+          "size": [
+            235,
+            14
+          ],
+          "text": "resident total",
+          "textAlign": "left"
+        }
+      ]
+    },
+    {
+      "id": "tasks_card_count",
+      "type": "View",
+      "position": [
+        606,
+        74
+      ],
+      "size": [
+        279,
+        82
+      ],
+      "layout": {
+        "type": "absolute"
+      },
+      "children": [
+        {
+          "id": "tasks_card_bar_count",
+          "type": "View",
+          "position": [
+            14,
+            16
+          ],
+          "size": [
+            4,
+            50
+          ]
+        },
+        {
+          "id": "tasks_count_title",
+          "type": "Label",
+          "position": [
+            28,
+            12
+          ],
+          "size": [
+            235,
+            14
+          ],
+          "text": "TASKS",
+          "textAlign": "left"
+        },
+        {
+          "id": "tasks_count_value",
+          "type": "Label",
+          "position": [
+            28,
+            28
+          ],
+          "size": [
+            235,
+            30
+          ],
+          "text": "0",
+          "textAlign": "left"
+        },
+        {
+          "id": "tasks_count_sub",
+          "type": "Label",
+          "position": [
+            28,
+            58
+          ],
+          "size": [
+            235,
+            14
+          ],
+          "text": "0 runnable",
+          "textAlign": "left"
+        }
+      ]
+    },
+    {
+      "id": "tasks_card_kernel",
+      "type": "View",
+      "position": [
+        897,
+        74
+      ],
+      "size": [
+        279,
+        82
+      ],
+      "layout": {
+        "type": "absolute"
+      },
+      "children": [
+        {
+          "id": "tasks_card_bar_kernel",
+          "type": "View",
+          "position": [
+            14,
+            16
+          ],
+          "size": [
+            4,
+            50
+          ]
+        },
+        {
+          "id": "tasks_kernel_title",
+          "type": "Label",
+          "position": [
+            28,
+            12
+          ],
+          "size": [
+            235,
+            14
+          ],
+          "text": "KERNEL",
+          "textAlign": "left"
+        },
+        {
+          "id": "tasks_kernel_value",
+          "type": "Label",
+          "position": [
+            28,
+            28
+          ],
+          "size": [
+            235,
+            30
+          ],
+          "text": "0",
+          "textAlign": "left"
+        },
+        {
+          "id": "tasks_kernel_sub",
+          "type": "Label",
+          "position": [
+            28,
+            58
+          ],
+          "size": [
+            235,
+            14
+          ],
+          "text": "of 0 tasks",
+          "textAlign": "left"
+        }
+      ]
+    },
+    {
+      "id": "tasks_table_panel",
+      "type": "View",
+      "position": [
+        24,
+        172
+      ],
+      "size": [
+        1152,
+        286
+      ],
+      "layout": {
+        "type": "absolute"
+      },
+      "children": [
+        {
+          "id": "tasks_col_name",
+          "type": "Label",
+          "position": [
+            16,
+            12
+          ],
+          "size": [
+            420,
+            16
+          ],
+          "text": "Name",
+          "textAlign": "left"
+        },
+        {
+          "id": "tasks_col_pid",
+          "type": "Label",
+          "position": [
+            448,
+            12
+          ],
+          "size": [
+            64,
+            16
+          ],
+          "text": "PID",
+          "textAlign": "left"
+        },
+        {
+          "id": "tasks_col_state",
+          "type": "Label",
+          "position": [
+            524,
+            12
+          ],
+          "size": [
+            100,
+            16
+          ],
+          "text": "State",
+          "textAlign": "left"
+        },
+        {
+          "id": "tasks_col_cpu",
+          "type": "Label",
+          "position": [
+            636,
+            12
+          ],
+          "size": [
+            72,
+            16
+          ],
+          "text": "CPU %",
+          "textAlign": "right"
+        },
+        {
+          "id": "tasks_col_mem",
+          "type": "Label",
+          "position": [
+            720,
+            12
+          ],
+          "size": [
+            100,
+            16
+          ],
+          "text": "Memory",
+          "textAlign": "right"
+        },
+        {
+          "id": "tasks_col_level",
+          "type": "Label",
+          "position": [
+            832,
+            12
+          ],
+          "size": [
+            88,
+            16
+          ],
+          "text": "Level",
+          "textAlign": "left"
+        },
+        {
+          "id": "tasks_col_core",
+          "type": "Label",
+          "position": [
+            932,
+            12
+          ],
+          "size": [
+            56,
+            16
+          ],
+          "text": "Core",
+          "textAlign": "right"
+        },
+        {
+          "id": "tasks_col_ppid",
+          "type": "Label",
+          "position": [
+            1000,
+            12
+          ],
+          "size": [
+            64,
+            16
+          ],
+          "text": "PPID",
+          "textAlign": "right"
+        },
+        {
+          "id": "tasks_col_exit",
+          "type": "Label",
+          "position": [
+            1076,
+            12
+          ],
+          "size": [
+            60,
+            16
+          ],
+          "text": "Exit",
+          "textAlign": "right"
+        },
+        {
+          "id": "tasks_header_line",
+          "type": "View",
+          "position": [
+            16,
+            38
+          ],
+          "size": [
+            1120,
+            1
+          ]
+        },
+        {
+          "id": "tasks_row_0",
+          "type": "View",
+          "position": [
+            8,
+            43
+          ],
+          "size": [
+            1136,
+            28
+          ],
+          "visible": false,
+          "layout": {
+            "type": "absolute"
+          },
+          "children": [
+            {
+              "id": "tasks_row_0_name",
+              "type": "Label",
+              "position": [
+                8,
+                0
+              ],
+              "size": [
+                420,
+                28
+              ],
+              "text": "",
+              "textAlign": "left",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell task-name"
+            },
+            {
+              "id": "tasks_row_0_pid",
+              "type": "Label",
+              "position": [
+                440,
+                0
+              ],
+              "size": [
+                64,
+                28
+              ],
+              "text": "",
+              "textAlign": "left",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_0_state",
+              "type": "Label",
+              "position": [
+                516,
+                0
+              ],
+              "size": [
+                100,
+                28
+              ],
+              "text": "",
+              "textAlign": "left",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell task-state"
+            },
+            {
+              "id": "tasks_row_0_cpu",
+              "type": "Label",
+              "position": [
+                628,
+                0
+              ],
+              "size": [
+                72,
+                28
+              ],
+              "text": "",
+              "textAlign": "right",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell task-cpu"
+            },
+            {
+              "id": "tasks_row_0_mem",
+              "type": "Label",
+              "position": [
+                712,
+                0
+              ],
+              "size": [
+                100,
+                28
+              ],
+              "text": "",
+              "textAlign": "right",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_0_level",
+              "type": "Label",
+              "position": [
+                824,
+                0
+              ],
+              "size": [
+                88,
+                28
+              ],
+              "text": "",
+              "textAlign": "left",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_0_core",
+              "type": "Label",
+              "position": [
+                924,
+                0
+              ],
+              "size": [
+                56,
+                28
+              ],
+              "text": "",
+              "textAlign": "right",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_0_ppid",
+              "type": "Label",
+              "position": [
+                992,
+                0
+              ],
+              "size": [
+                64,
+                28
+              ],
+              "text": "",
+              "textAlign": "right",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_0_exit",
+              "type": "Label",
+              "position": [
+                1068,
+                0
+              ],
+              "size": [
+                60,
+                28
+              ],
+              "text": "",
+              "textAlign": "right",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            }
+          ],
+          "events": {
+            "onClick": "@tasksRowClick"
+          },
+          "variant": "task-row"
+        },
+        {
+          "id": "tasks_row_1",
+          "type": "View",
+          "position": [
+            8,
+            72
+          ],
+          "size": [
+            1136,
+            28
+          ],
+          "visible": false,
+          "layout": {
+            "type": "absolute"
+          },
+          "children": [
+            {
+              "id": "tasks_row_1_name",
+              "type": "Label",
+              "position": [
+                8,
+                0
+              ],
+              "size": [
+                420,
+                28
+              ],
+              "text": "",
+              "textAlign": "left",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell task-name"
+            },
+            {
+              "id": "tasks_row_1_pid",
+              "type": "Label",
+              "position": [
+                440,
+                0
+              ],
+              "size": [
+                64,
+                28
+              ],
+              "text": "",
+              "textAlign": "left",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_1_state",
+              "type": "Label",
+              "position": [
+                516,
+                0
+              ],
+              "size": [
+                100,
+                28
+              ],
+              "text": "",
+              "textAlign": "left",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell task-state"
+            },
+            {
+              "id": "tasks_row_1_cpu",
+              "type": "Label",
+              "position": [
+                628,
+                0
+              ],
+              "size": [
+                72,
+                28
+              ],
+              "text": "",
+              "textAlign": "right",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell task-cpu"
+            },
+            {
+              "id": "tasks_row_1_mem",
+              "type": "Label",
+              "position": [
+                712,
+                0
+              ],
+              "size": [
+                100,
+                28
+              ],
+              "text": "",
+              "textAlign": "right",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_1_level",
+              "type": "Label",
+              "position": [
+                824,
+                0
+              ],
+              "size": [
+                88,
+                28
+              ],
+              "text": "",
+              "textAlign": "left",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_1_core",
+              "type": "Label",
+              "position": [
+                924,
+                0
+              ],
+              "size": [
+                56,
+                28
+              ],
+              "text": "",
+              "textAlign": "right",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_1_ppid",
+              "type": "Label",
+              "position": [
+                992,
+                0
+              ],
+              "size": [
+                64,
+                28
+              ],
+              "text": "",
+              "textAlign": "right",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_1_exit",
+              "type": "Label",
+              "position": [
+                1068,
+                0
+              ],
+              "size": [
+                60,
+                28
+              ],
+              "text": "",
+              "textAlign": "right",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            }
+          ],
+          "events": {
+            "onClick": "@tasksRowClick"
+          },
+          "variant": "task-row"
+        },
+        {
+          "id": "tasks_row_2",
+          "type": "View",
+          "position": [
+            8,
+            101
+          ],
+          "size": [
+            1136,
+            28
+          ],
+          "visible": false,
+          "layout": {
+            "type": "absolute"
+          },
+          "children": [
+            {
+              "id": "tasks_row_2_name",
+              "type": "Label",
+              "position": [
+                8,
+                0
+              ],
+              "size": [
+                420,
+                28
+              ],
+              "text": "",
+              "textAlign": "left",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell task-name"
+            },
+            {
+              "id": "tasks_row_2_pid",
+              "type": "Label",
+              "position": [
+                440,
+                0
+              ],
+              "size": [
+                64,
+                28
+              ],
+              "text": "",
+              "textAlign": "left",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_2_state",
+              "type": "Label",
+              "position": [
+                516,
+                0
+              ],
+              "size": [
+                100,
+                28
+              ],
+              "text": "",
+              "textAlign": "left",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell task-state"
+            },
+            {
+              "id": "tasks_row_2_cpu",
+              "type": "Label",
+              "position": [
+                628,
+                0
+              ],
+              "size": [
+                72,
+                28
+              ],
+              "text": "",
+              "textAlign": "right",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell task-cpu"
+            },
+            {
+              "id": "tasks_row_2_mem",
+              "type": "Label",
+              "position": [
+                712,
+                0
+              ],
+              "size": [
+                100,
+                28
+              ],
+              "text": "",
+              "textAlign": "right",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_2_level",
+              "type": "Label",
+              "position": [
+                824,
+                0
+              ],
+              "size": [
+                88,
+                28
+              ],
+              "text": "",
+              "textAlign": "left",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_2_core",
+              "type": "Label",
+              "position": [
+                924,
+                0
+              ],
+              "size": [
+                56,
+                28
+              ],
+              "text": "",
+              "textAlign": "right",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_2_ppid",
+              "type": "Label",
+              "position": [
+                992,
+                0
+              ],
+              "size": [
+                64,
+                28
+              ],
+              "text": "",
+              "textAlign": "right",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_2_exit",
+              "type": "Label",
+              "position": [
+                1068,
+                0
+              ],
+              "size": [
+                60,
+                28
+              ],
+              "text": "",
+              "textAlign": "right",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            }
+          ],
+          "events": {
+            "onClick": "@tasksRowClick"
+          },
+          "variant": "task-row"
+        },
+        {
+          "id": "tasks_row_3",
+          "type": "View",
+          "position": [
+            8,
+            130
+          ],
+          "size": [
+            1136,
+            28
+          ],
+          "visible": false,
+          "layout": {
+            "type": "absolute"
+          },
+          "children": [
+            {
+              "id": "tasks_row_3_name",
+              "type": "Label",
+              "position": [
+                8,
+                0
+              ],
+              "size": [
+                420,
+                28
+              ],
+              "text": "",
+              "textAlign": "left",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell task-name"
+            },
+            {
+              "id": "tasks_row_3_pid",
+              "type": "Label",
+              "position": [
+                440,
+                0
+              ],
+              "size": [
+                64,
+                28
+              ],
+              "text": "",
+              "textAlign": "left",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_3_state",
+              "type": "Label",
+              "position": [
+                516,
+                0
+              ],
+              "size": [
+                100,
+                28
+              ],
+              "text": "",
+              "textAlign": "left",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell task-state"
+            },
+            {
+              "id": "tasks_row_3_cpu",
+              "type": "Label",
+              "position": [
+                628,
+                0
+              ],
+              "size": [
+                72,
+                28
+              ],
+              "text": "",
+              "textAlign": "right",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell task-cpu"
+            },
+            {
+              "id": "tasks_row_3_mem",
+              "type": "Label",
+              "position": [
+                712,
+                0
+              ],
+              "size": [
+                100,
+                28
+              ],
+              "text": "",
+              "textAlign": "right",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_3_level",
+              "type": "Label",
+              "position": [
+                824,
+                0
+              ],
+              "size": [
+                88,
+                28
+              ],
+              "text": "",
+              "textAlign": "left",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_3_core",
+              "type": "Label",
+              "position": [
+                924,
+                0
+              ],
+              "size": [
+                56,
+                28
+              ],
+              "text": "",
+              "textAlign": "right",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_3_ppid",
+              "type": "Label",
+              "position": [
+                992,
+                0
+              ],
+              "size": [
+                64,
+                28
+              ],
+              "text": "",
+              "textAlign": "right",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_3_exit",
+              "type": "Label",
+              "position": [
+                1068,
+                0
+              ],
+              "size": [
+                60,
+                28
+              ],
+              "text": "",
+              "textAlign": "right",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            }
+          ],
+          "events": {
+            "onClick": "@tasksRowClick"
+          },
+          "variant": "task-row"
+        },
+        {
+          "id": "tasks_row_4",
+          "type": "View",
+          "position": [
+            8,
+            159
+          ],
+          "size": [
+            1136,
+            28
+          ],
+          "visible": false,
+          "layout": {
+            "type": "absolute"
+          },
+          "children": [
+            {
+              "id": "tasks_row_4_name",
+              "type": "Label",
+              "position": [
+                8,
+                0
+              ],
+              "size": [
+                420,
+                28
+              ],
+              "text": "",
+              "textAlign": "left",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell task-name"
+            },
+            {
+              "id": "tasks_row_4_pid",
+              "type": "Label",
+              "position": [
+                440,
+                0
+              ],
+              "size": [
+                64,
+                28
+              ],
+              "text": "",
+              "textAlign": "left",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_4_state",
+              "type": "Label",
+              "position": [
+                516,
+                0
+              ],
+              "size": [
+                100,
+                28
+              ],
+              "text": "",
+              "textAlign": "left",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell task-state"
+            },
+            {
+              "id": "tasks_row_4_cpu",
+              "type": "Label",
+              "position": [
+                628,
+                0
+              ],
+              "size": [
+                72,
+                28
+              ],
+              "text": "",
+              "textAlign": "right",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell task-cpu"
+            },
+            {
+              "id": "tasks_row_4_mem",
+              "type": "Label",
+              "position": [
+                712,
+                0
+              ],
+              "size": [
+                100,
+                28
+              ],
+              "text": "",
+              "textAlign": "right",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_4_level",
+              "type": "Label",
+              "position": [
+                824,
+                0
+              ],
+              "size": [
+                88,
+                28
+              ],
+              "text": "",
+              "textAlign": "left",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_4_core",
+              "type": "Label",
+              "position": [
+                924,
+                0
+              ],
+              "size": [
+                56,
+                28
+              ],
+              "text": "",
+              "textAlign": "right",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_4_ppid",
+              "type": "Label",
+              "position": [
+                992,
+                0
+              ],
+              "size": [
+                64,
+                28
+              ],
+              "text": "",
+              "textAlign": "right",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_4_exit",
+              "type": "Label",
+              "position": [
+                1068,
+                0
+              ],
+              "size": [
+                60,
+                28
+              ],
+              "text": "",
+              "textAlign": "right",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            }
+          ],
+          "events": {
+            "onClick": "@tasksRowClick"
+          },
+          "variant": "task-row"
+        },
+        {
+          "id": "tasks_row_5",
+          "type": "View",
+          "position": [
+            8,
+            188
+          ],
+          "size": [
+            1136,
+            28
+          ],
+          "visible": false,
+          "layout": {
+            "type": "absolute"
+          },
+          "children": [
+            {
+              "id": "tasks_row_5_name",
+              "type": "Label",
+              "position": [
+                8,
+                0
+              ],
+              "size": [
+                420,
+                28
+              ],
+              "text": "",
+              "textAlign": "left",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell task-name"
+            },
+            {
+              "id": "tasks_row_5_pid",
+              "type": "Label",
+              "position": [
+                440,
+                0
+              ],
+              "size": [
+                64,
+                28
+              ],
+              "text": "",
+              "textAlign": "left",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_5_state",
+              "type": "Label",
+              "position": [
+                516,
+                0
+              ],
+              "size": [
+                100,
+                28
+              ],
+              "text": "",
+              "textAlign": "left",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell task-state"
+            },
+            {
+              "id": "tasks_row_5_cpu",
+              "type": "Label",
+              "position": [
+                628,
+                0
+              ],
+              "size": [
+                72,
+                28
+              ],
+              "text": "",
+              "textAlign": "right",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell task-cpu"
+            },
+            {
+              "id": "tasks_row_5_mem",
+              "type": "Label",
+              "position": [
+                712,
+                0
+              ],
+              "size": [
+                100,
+                28
+              ],
+              "text": "",
+              "textAlign": "right",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_5_level",
+              "type": "Label",
+              "position": [
+                824,
+                0
+              ],
+              "size": [
+                88,
+                28
+              ],
+              "text": "",
+              "textAlign": "left",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_5_core",
+              "type": "Label",
+              "position": [
+                924,
+                0
+              ],
+              "size": [
+                56,
+                28
+              ],
+              "text": "",
+              "textAlign": "right",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_5_ppid",
+              "type": "Label",
+              "position": [
+                992,
+                0
+              ],
+              "size": [
+                64,
+                28
+              ],
+              "text": "",
+              "textAlign": "right",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_5_exit",
+              "type": "Label",
+              "position": [
+                1068,
+                0
+              ],
+              "size": [
+                60,
+                28
+              ],
+              "text": "",
+              "textAlign": "right",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            }
+          ],
+          "events": {
+            "onClick": "@tasksRowClick"
+          },
+          "variant": "task-row"
+        },
+        {
+          "id": "tasks_row_6",
+          "type": "View",
+          "position": [
+            8,
+            217
+          ],
+          "size": [
+            1136,
+            28
+          ],
+          "visible": false,
+          "layout": {
+            "type": "absolute"
+          },
+          "children": [
+            {
+              "id": "tasks_row_6_name",
+              "type": "Label",
+              "position": [
+                8,
+                0
+              ],
+              "size": [
+                420,
+                28
+              ],
+              "text": "",
+              "textAlign": "left",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell task-name"
+            },
+            {
+              "id": "tasks_row_6_pid",
+              "type": "Label",
+              "position": [
+                440,
+                0
+              ],
+              "size": [
+                64,
+                28
+              ],
+              "text": "",
+              "textAlign": "left",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_6_state",
+              "type": "Label",
+              "position": [
+                516,
+                0
+              ],
+              "size": [
+                100,
+                28
+              ],
+              "text": "",
+              "textAlign": "left",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell task-state"
+            },
+            {
+              "id": "tasks_row_6_cpu",
+              "type": "Label",
+              "position": [
+                628,
+                0
+              ],
+              "size": [
+                72,
+                28
+              ],
+              "text": "",
+              "textAlign": "right",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell task-cpu"
+            },
+            {
+              "id": "tasks_row_6_mem",
+              "type": "Label",
+              "position": [
+                712,
+                0
+              ],
+              "size": [
+                100,
+                28
+              ],
+              "text": "",
+              "textAlign": "right",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_6_level",
+              "type": "Label",
+              "position": [
+                824,
+                0
+              ],
+              "size": [
+                88,
+                28
+              ],
+              "text": "",
+              "textAlign": "left",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_6_core",
+              "type": "Label",
+              "position": [
+                924,
+                0
+              ],
+              "size": [
+                56,
+                28
+              ],
+              "text": "",
+              "textAlign": "right",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_6_ppid",
+              "type": "Label",
+              "position": [
+                992,
+                0
+              ],
+              "size": [
+                64,
+                28
+              ],
+              "text": "",
+              "textAlign": "right",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_6_exit",
+              "type": "Label",
+              "position": [
+                1068,
+                0
+              ],
+              "size": [
+                60,
+                28
+              ],
+              "text": "",
+              "textAlign": "right",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            }
+          ],
+          "events": {
+            "onClick": "@tasksRowClick"
+          },
+          "variant": "task-row"
+        },
+        {
+          "id": "tasks_row_7",
+          "type": "View",
+          "position": [
+            8,
+            246
+          ],
+          "size": [
+            1136,
+            28
+          ],
+          "visible": false,
+          "layout": {
+            "type": "absolute"
+          },
+          "children": [
+            {
+              "id": "tasks_row_7_name",
+              "type": "Label",
+              "position": [
+                8,
+                0
+              ],
+              "size": [
+                420,
+                28
+              ],
+              "text": "",
+              "textAlign": "left",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell task-name"
+            },
+            {
+              "id": "tasks_row_7_pid",
+              "type": "Label",
+              "position": [
+                440,
+                0
+              ],
+              "size": [
+                64,
+                28
+              ],
+              "text": "",
+              "textAlign": "left",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_7_state",
+              "type": "Label",
+              "position": [
+                516,
+                0
+              ],
+              "size": [
+                100,
+                28
+              ],
+              "text": "",
+              "textAlign": "left",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell task-state"
+            },
+            {
+              "id": "tasks_row_7_cpu",
+              "type": "Label",
+              "position": [
+                628,
+                0
+              ],
+              "size": [
+                72,
+                28
+              ],
+              "text": "",
+              "textAlign": "right",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell task-cpu"
+            },
+            {
+              "id": "tasks_row_7_mem",
+              "type": "Label",
+              "position": [
+                712,
+                0
+              ],
+              "size": [
+                100,
+                28
+              ],
+              "text": "",
+              "textAlign": "right",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_7_level",
+              "type": "Label",
+              "position": [
+                824,
+                0
+              ],
+              "size": [
+                88,
+                28
+              ],
+              "text": "",
+              "textAlign": "left",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_7_core",
+              "type": "Label",
+              "position": [
+                924,
+                0
+              ],
+              "size": [
+                56,
+                28
+              ],
+              "text": "",
+              "textAlign": "right",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_7_ppid",
+              "type": "Label",
+              "position": [
+                992,
+                0
+              ],
+              "size": [
+                64,
+                28
+              ],
+              "text": "",
+              "textAlign": "right",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_7_exit",
+              "type": "Label",
+              "position": [
+                1068,
+                0
+              ],
+              "size": [
+                60,
+                28
+              ],
+              "text": "",
+              "textAlign": "right",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            }
+          ],
+          "events": {
+            "onClick": "@tasksRowClick"
+          },
+          "variant": "task-row"
+        },
+        {
+          "id": "tasks_empty_label",
+          "type": "Label",
+          "position": [
+            16,
+            140
+          ],
+          "size": [
+            1120,
+            24
+          ],
+          "text": "No tasks reported by /proc/ps.",
+          "visible": false,
+          "textAlign": "center"
+        }
+      ]
+    },
+    {
+      "id": "tasks_detail",
+      "type": "Label",
+      "position": [
+        24,
+        468
+      ],
+      "size": [
+        860,
+        22
+      ],
+      "text": "Select a task to inspect its details",
+      "textAlign": "left"
+    },
+    {
+      "id": "tasks_page_label",
+      "type": "Label",
+      "position": [
+        900,
+        468
+      ],
+      "size": [
+        276,
+        22
+      ],
+      "text": "Showing 0 of 0 tasks",
+      "textAlign": "right"
+    }
+  ]
+}

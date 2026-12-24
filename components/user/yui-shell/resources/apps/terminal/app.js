@@ -106,7 +106,7 @@ function termExecute(raw) {
   } else if (cmd === "echo") {
     termPush(rest);
   } else if (cmd === "apps") {
-    termPush("Files · Terminal · Editor · Browser · Music · Gallery · Store · Settings");
+    termPush("Files · Task Manager · Terminal · Editor · Browser · Music · Gallery · Store · Settings");
   } else if (cmd === "pwd") {
     termPush("/");
   } else if (cmd === "about") {
