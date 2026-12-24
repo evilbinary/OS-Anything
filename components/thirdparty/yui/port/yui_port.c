@@ -572,6 +572,76 @@ static char *read_text_file(const char *path, unsigned long *out_len) {
     return buf;
 }
 
+int oa_yui_read_json_size(const char *json_path, int *width, int *height) {
+    if (!json_path || !width || !height) {
+        return -22;
+    }
+    char *json = read_text_file(json_path, NULL);
+    if (!json) {
+        return -2;
+    }
+    cJSON *doc = parse_json_string(json);
+    free(json);
+    if (!doc) {
+        return -2;
+    }
+    int rc = -2;
+    cJSON *size = cJSON_GetObjectItem(doc, "size");
+    if (size && cJSON_IsArray(size) && cJSON_GetArraySize(size) >= 2) {
+        cJSON *w = cJSON_GetArrayItem(size, 0);
+        cJSON *h = cJSON_GetArrayItem(size, 1);
+        if (w && cJSON_IsNumber(w) && h && cJSON_IsNumber(h) &&
+            w->valueint > 0 && h->valueint > 0) {
+            *width = w->valueint;
+            *height = h->valueint;
+            rc = 0;
+        }
+    }
+    cJSON_Delete(doc);
+    return rc;
+}
+
+static int read_theme_mode_file(const char *path, char *out, unsigned long cap) {
+    if (!path || !out || cap == 0) {
+        return -22;
+    }
+    char *txt = read_text_file(path, NULL);
+    if (!txt) {
+        return -2;
+    }
+    cJSON *doc = parse_json_string(txt);
+    free(txt);
+    if (!doc) {
+        return -2;
+    }
+    int rc = -2;
+    cJSON *mode = cJSON_GetObjectItem(doc, "themeMode");
+    if (mode && cJSON_IsString(mode) && mode->valuestring &&
+        (strcmp(mode->valuestring, "dark") == 0 ||
+         strcmp(mode->valuestring, "light") == 0)) {
+        copy_text(out, cap, mode->valuestring);
+        rc = 0;
+    }
+    cJSON_Delete(doc);
+    return rc;
+}
+
+int oa_yui_read_theme_mode(const char *config_path, char *out,
+                           unsigned long cap) {
+    if (!out || cap == 0) {
+        return -22;
+    }
+    out[0] = '\0';
+    if (read_theme_mode_file("/ext2/yui-shell-config.json", out, cap) == 0) {
+        return 0;
+    }
+    if (config_path && read_theme_mode_file(config_path, out, cap) == 0) {
+        return 0;
+    }
+    copy_text(out, cap, "dark");
+    return -2;
+}
+
 int oa_yui_init_file_backend(const char *json_path, oa_yui_backend_t backend,
                              int width, int height, void *framebuffer,
                              unsigned long framebuffer_bytes,
@@ -701,6 +771,11 @@ int oa_yui_set_theme(const char *name) {
         layout_layer(g_root);
     }
     return 0;
+}
+
+const char *oa_yui_theme_name(void) {
+    Theme *theme = theme_manager_get_current();
+    return theme ? theme->name : "";
 }
 
 int oa_yui_screenshot_png(const char *path) {

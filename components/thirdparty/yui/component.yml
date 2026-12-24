@@ -31,6 +31,9 @@ third_party:
   strip: 1
   patches:
     - port/patches/0001-osa-embedded-backend.patch
+    - port/patches/0002-osa-rounded-backdrop-clip.patch
+    - port/patches/0003-osa-proc-ps.patch
+    - port/patches/0004-osa-theme-style-props.patch
 
 compatibility:
   families: [baremetal, microkernel]

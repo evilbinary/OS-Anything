@@ -1573,8 +1573,51 @@ static unsigned char clamp_u8(int v) {
     return (unsigned char)v;
 }
 
-void backend_render_backdrop_filter(Rect *rect, int blur_radius,
-                                    float saturation, float brightness) {
+static float backdrop_rounded_coverage(const Rect *rect, int corner_radius,
+                                       int px, int py) {
+    if (!rect || corner_radius <= 0 || rect->w <= 0 || rect->h <= 0) {
+        return 1.0f;
+    }
+    int r = corner_radius;
+    int maxr = rect->w < rect->h ? rect->w : rect->h;
+    if (r > maxr / 2) {
+        r = maxr / 2;
+    }
+    if (r <= 0) {
+        return 1.0f;
+    }
+    float fx = (float)px + 0.5f - (float)rect->x;
+    float fy = (float)py + 0.5f - (float)rect->y;
+    float w = (float)rect->w;
+    float h = (float)rect->h;
+    if (fx < 0.0f || fy < 0.0f || fx > w || fy > h) {
+        return 0.0f;
+    }
+    if (fx >= (float)r && fx <= w - (float)r) {
+        return 1.0f;
+    }
+    if (fy >= (float)r && fy <= h - (float)r) {
+        return 1.0f;
+    }
+    float cx = fx < (float)r ? (float)r : w - (float)r;
+    float cy = fy < (float)r ? (float)r : h - (float)r;
+    float dx = fx - cx;
+    float dy = fy - cy;
+    float dist = sqrtf(dx * dx + dy * dy);
+    float cov = (float)r - dist + 0.5f;
+    if (cov <= 0.0f) {
+        return 0.0f;
+    }
+    if (cov >= 1.0f) {
+        return 1.0f;
+    }
+    return cov;
+}
+
+void backend_render_backdrop_filter_rounded(Rect *rect, int corner_radius,
+                                            int blur_radius,
+                                            float saturation,
+                                            float brightness) {
     if (!yui_backend_ready() || !rect || rect->w <= 0 || rect->h <= 0) {
         return;
     }
@@ -1603,10 +1646,18 @@ void backend_render_backdrop_filter(Rect *rect, int blur_radius,
         for (int y = y0; y < y1; y++) {
             uint32_t *row = g_fb + (unsigned long)y * g_stride;
             for (int x = x0; x < x1; x++) {
+                float cov = backdrop_rounded_coverage(rect, corner_radius,
+                                                      x, y);
+                if (cov <= 0.0f) {
+                    continue;
+                }
                 uint32_t px = row[x];
-                int r = (int)((px >> 16) & 0xffU);
-                int g = (int)((px >> 8) & 0xffU);
-                int b = (int)(px & 0xffU);
+                int old_r = (int)((px >> 16) & 0xffU);
+                int old_g = (int)((px >> 8) & 0xffU);
+                int old_b = (int)(px & 0xffU);
+                int r = old_r;
+                int g = old_g;
+                int b = old_b;
                 int gray = (r * 77 + g * 150 + b * 29) >> 8;
                 r = (int)((float)gray + ((float)(r - gray) * saturation));
                 g = (int)((float)gray + ((float)(g - gray) * saturation));
@@ -1614,6 +1665,11 @@ void backend_render_backdrop_filter(Rect *rect, int blur_radius,
                 r = (int)((float)r * brightness);
                 g = (int)((float)g * brightness);
                 b = (int)((float)b * brightness);
+                if (cov < 1.0f) {
+                    r = (int)((float)r * cov + (float)old_r * (1.0f - cov) + 0.5f);
+                    g = (int)((float)g * cov + (float)old_g * (1.0f - cov) + 0.5f);
+                    b = (int)((float)b * cov + (float)old_b * (1.0f - cov) + 0.5f);
+                }
                 row[x] = 0xff000000U | ((uint32_t)clamp_u8(r) << 16) |
                          ((uint32_t)clamp_u8(g) << 8) |
                          (uint32_t)clamp_u8(b);
@@ -1633,15 +1689,15 @@ void backend_render_backdrop_filter(Rect *rect, int blur_radius,
                g_fb + (unsigned long)(y0 + y) * g_stride + x0,
                (size_t)w * 4U);
     }
-    int radius = blur_radius;
+    int br = blur_radius;
     for (int y = 0; y < h; y++) {
         const uint32_t *srow = src + (size_t)y * (size_t)w;
         uint32_t *drow = tmp + (size_t)y * (size_t)w;
         long sum_r = 0;
         long sum_g = 0;
         long sum_b = 0;
-        int win = radius * 2 + 1;
-        for (int k = -radius; k <= radius; k++) {
+        int win = br * 2 + 1;
+        for (int k = -br; k <= br; k++) {
             int sx = k < 0 ? 0 : (k >= w ? w - 1 : k);
             uint32_t p = srow[sx];
             sum_r += (long)((p >> 16) & 0xffU);
@@ -1653,8 +1709,8 @@ void backend_render_backdrop_filter(Rect *rect, int blur_radius,
                       ((uint32_t)(sum_r / win) << 16) |
                       ((uint32_t)(sum_g / win) << 8) |
                       (uint32_t)(sum_b / win);
-            int out_x = x - radius;
-            int in_x = x + radius + 1;
+            int out_x = x - br;
+            int in_x = x + br + 1;
             if (out_x < 0) out_x = 0;
             if (out_x >= w) out_x = w - 1;
             if (in_x < 0) in_x = 0;
@@ -1670,8 +1726,8 @@ void backend_render_backdrop_filter(Rect *rect, int blur_radius,
         long sum_r = 0;
         long sum_g = 0;
         long sum_b = 0;
-        int win = radius * 2 + 1;
-        for (int k = -radius; k <= radius; k++) {
+        int win = br * 2 + 1;
+        for (int k = -br; k <= br; k++) {
             int sy = k < 0 ? 0 : (k >= h ? h - 1 : k);
             uint32_t p = tmp[(size_t)sy * (size_t)w + (size_t)x];
             sum_r += (long)((p >> 16) & 0xffU);
@@ -1689,11 +1745,25 @@ void backend_render_backdrop_filter(Rect *rect, int blur_radius,
             r = (int)((float)r * brightness);
             g = (int)((float)g * brightness);
             b = (int)((float)b * brightness);
-            g_fb[(unsigned long)(y0 + y) * g_stride + (x0 + x)] =
-                0xff000000U | ((uint32_t)clamp_u8(r) << 16) |
-                ((uint32_t)clamp_u8(g) << 8) | (uint32_t)clamp_u8(b);
-            int out_y = y - radius;
-            int in_y = y + radius + 1;
+            int gx = x0 + x;
+            int gy = y0 + y;
+            float cov = backdrop_rounded_coverage(rect, corner_radius, gx, gy);
+            if (cov > 0.0f) {
+                if (cov < 1.0f) {
+                    uint32_t old = g_fb[(unsigned long)gy * g_stride + gx];
+                    int old_r = (int)((old >> 16) & 0xffU);
+                    int old_g = (int)((old >> 8) & 0xffU);
+                    int old_b = (int)(old & 0xffU);
+                    r = (int)((float)r * cov + (float)old_r * (1.0f - cov) + 0.5f);
+                    g = (int)((float)g * cov + (float)old_g * (1.0f - cov) + 0.5f);
+                    b = (int)((float)b * cov + (float)old_b * (1.0f - cov) + 0.5f);
+                }
+                g_fb[(unsigned long)gy * g_stride + gx] =
+                    0xff000000U | ((uint32_t)clamp_u8(r) << 16) |
+                    ((uint32_t)clamp_u8(g) << 8) | (uint32_t)clamp_u8(b);
+            }
+            int out_y = y - br;
+            int in_y = y + br + 1;
             if (out_y < 0) out_y = 0;
             if (out_y >= h) out_y = h - 1;
             if (in_y < 0) in_y = 0;
@@ -1707,6 +1777,12 @@ void backend_render_backdrop_filter(Rect *rect, int blur_radius,
     }
     free(src);
     free(tmp);
+}
+
+void backend_render_backdrop_filter(Rect *rect, int blur_radius,
+                                    float saturation, float brightness) {
+    backend_render_backdrop_filter_rounded(rect, 0, blur_radius,
+                                           saturation, brightness);
 }
 
 void backend_render_bezier_cubic(int x0, int y0, int cx1, int cy1, int cx2,

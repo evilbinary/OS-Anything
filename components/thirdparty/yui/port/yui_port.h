@@ -128,6 +128,11 @@ int oa_yui_draw_text_centered(const char *font_path, int font_size,
 /* Theme files (upstream theme_manager API). */
 int oa_yui_load_theme(const char *path);
 int oa_yui_set_theme(const char *name);
+const char *oa_yui_theme_name(void);
+int oa_yui_read_theme_mode(const char *config_path, char *out, unsigned long cap);
+
+/* Read root "size": [w, h] from a JSON UI file (window startup size). */
+int oa_yui_read_json_size(const char *json_path, int *width, int *height);
 
 /* Render one full frame to the framebuffer / display / xclient window and
  * present or flush it to the active backend. */
