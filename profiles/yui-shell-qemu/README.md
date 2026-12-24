@@ -9,21 +9,31 @@ display0 与窗口分辨率 1280×720：
 - 桌面背景 `wallpaper.jpg` + 淡暗色蒙版（更明亮）
 - 黑色毛玻璃顶部菜单栏：YUI logo、当前应用名、File/Edit/View/Window/Help
 - 右侧状态区：蓝牙、音量、Wi-Fi、电池图标 + 电量百分比 + 时间
-- 底部透明毛玻璃 Dock（513×68，48px 图标，真实模糊软阴影）：
-  Files / Terminal / Editor / Browser / Music / Gallery / Store / Settings
+- 底部透明毛玻璃 Dock（571×68，48px 图标，真实模糊软阴影）：
+  Files / Terminal / Editor / Browser / Music / Gallery / Store / Task Manager / Settings
 - iOS 风格 Control Center 快捷面板：2×2 圆角磁贴（Wi-Fi / Battery /
   Volume / Bluetooth）
+- 两套主题（`themes/dark.json` + `themes/light.json`，`lib/theme.js` 提供
+  watch-os 风格 Theme API）：JSON UI（`ui.json`、`apps/*/app.json`、Store 包）
+  不再包含内联样式，全部由主题选择器 / `variant` 定义；Control Center 与
+  Settings 可实时切换暗色/亮色并写入 `config.json`，新启动的应用继承当前主题，
+  客户端自绘的窗口顶部栏也随主题变为亮色/暗色
 - `registry.js`：`ShellAppRegistry` 在 `onLoad` 扫描 `apps/*/app.json`
   元数据动态注册应用与 Dock 槽位，并读取本地 `store/catalog.json`
-- 多窗口架构：`yui-shell` 是一个全屏无边框 xclient 桌面窗口；点击 Dock 后
-  由 `fork + execve("/bin/yui-app")` 启动通用 `yui-app` 进程，后者直接调用
-  `xclient_window_create()` 创建自己的 1200×544 headless 窗口（`XCLIENT_DECOR_HEADLESS`），
-  用 YUI memory backend 渲染应用内容，并在客户端自绘 Catppuccin Mocha
-  iOS 风格窗口顶部区域（36px 标题栏、左侧红黄绿窗口控制按钮、居中标题、圆角与描边），
+- 多窗口架构：`yui-shell` 是一个全屏无边框 xclient 桌面窗口（尺寸取自
+  `ui.json` 根 `size`）；点击 Dock 后由 `fork + execve("/bin/yui-app")` 启动
+  通用 `yui-app` 进程，后者直接调用 `xclient_window_create()` 按 app.json 根
+  `size` 创建 headless 窗口（`XCLIENT_DECOR_HEADLESS`，高度另加 36px 标题栏），
+  用 YUI memory backend 渲染应用内容，并在客户端自绘随主题变化的窗口顶部区域
+  （36px 标题栏、左侧红黄绿窗口控制按钮、居中标题、圆角与描边），
   再通过 `xclient` 提交整窗表面；xserver 负责窗口合成、z-order、焦点等交互
-- 7 个内置应用，每个独立 `app.json + app.js`，可同时在独立进程中运行：
-  - **Files**：真实 `YUI.listDir`/`readFile` 文件浏览、目录进入/返回、
-    选中高亮、文本内容预览
+- 9 个内置应用，每个独立 `app.json + app.js`，可同时在独立进程中运行：
+  - **Files**：macOS Finder 风格布局与样式（统一工具栏、半透明侧边栏、
+    列表视图列头、预览检查器、底部路径栏），真实 `YUI.listDir`/`readFile`
+    浏览、前进/后退、搜索过滤、目录进入/返回与文本内容预览
+  - **Task Manager**：macOS Activity Monitor 风格任务管理器，通过
+    `YUI.readFile("/proc/ps")` 读取实时任务表（`oa_ps`），展示 CPU / 内存 /
+    任务数 / 内核任务摘要卡片、进程列表、选中详情、All/User/Kernel 过滤与刷新
   - **Terminal**：可输入命令 + 快捷命令按钮（help/ls/uname/date/echo/
     apps/about/clear）
   - **Editor**：多行 Text 编辑器、行号、JSON 语法高亮、示例切换、
@@ -49,16 +59,18 @@ PYTHONPATH=harness python -m osa run --system yui-shell-qemu -j 8 --quiet
 
 导出到 `out/yui-shell-qemu/0.1.0/qemu/image/`：
 
-- `yui-shell.png`：桌面主页
+- `yui-shell.png`：桌面主页（暗色主题）
 - `yui-shell-panel.png`：打开 Control Center 面板
+- `yui-shell-panel-light.png`：亮色主题下的 Control Center 与桌面
 - `yui-shell-multi.png`：Files 与 Terminal 两个应用窗口同时打开时的
   合成桌面截图（1280×720；xserver 在 `XCLIENT_OP_DISPLAY_INFO` 中返回
   display0 扫描输出帧缓冲信息，xclient 直接映射并本地编码 PNG）
-- `yui-shell-files.png` / `yui-shell-terminal.png` /
+- `yui-shell-files.png` / `yui-shell-tasks.png` / `yui-shell-terminal.png` /
   `yui-shell-editor.png` / `yui-shell-browser.png` /
   `yui-shell-music.png` / `yui-shell-gallery.png` /
   `yui-shell-settings.png`：内置应用窗口内容（1200×544，含客户端自绘
-  iOS 风格顶部区域）
+  随主题变化的顶部区域）
+- `yui-shell-settings-light.png`：Settings 在亮色主题下的窗口与亮色标题栏
 - `yui-shell-store.png` / `yui-shell-calculator.png`：应用市场与独立进程
   打开的已安装计算器窗口（1200×544）
 

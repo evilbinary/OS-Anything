@@ -8,7 +8,7 @@ id: yui-shell
 role: app
 version: 0.1.0
 status: experimental
-description: "YUI Shell 桌面应用：全屏无边框 xclient 桌面壳层，桌面 UI 为 JSON + JavaScript（YUI JS API / mquickjs），包含明亮壁纸、黑色毛玻璃菜单栏、状态图标、透明 Dock（含 Store）、Control Center 快捷面板；Dock 点击通过 fork/execve 启动独立 yui-app 进程，由 xclient 创建 xserver 多窗口，应用可真正并行共存；动态应用注册表（ShellAppRegistry 扫描 apps/*/app.json）与本地 App Store，内置 Files/Terminal/Editor/Browser/Music/Gallery/Settings 7 个可交互应用及 Calculator/Notes 可安装包。"
+description: "YUI Shell 桌面应用：全屏无边框 xclient 桌面壳层，桌面 UI 为 JSON + JavaScript（YUI JS API / mquickjs），包含明亮壁纸、黑色毛玻璃菜单栏、状态图标、透明 Dock（含 Store）、Control Center 快捷面板；Dock 点击通过 fork/execve 启动独立 yui-app 进程，由 xclient 创建 xserver 多窗口，应用可真正并行共存；动态应用注册表（ShellAppRegistry 扫描 apps/*/app.json）与本地 App Store，内置 Files/Task Manager/Terminal/Editor/Browser/Music/Gallery/Store/Settings 9 个可交互应用及 Calculator/Notes 可安装包；所有 UI JSON 无内联样式，样式定义于 selector 主题（dark/light 两套），支持在 Control Center/Settings 切换主题。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c

@@ -8,7 +8,7 @@ metadata:
   name: yui-shell-qemu
   version: 0.1.0
   channel: edge
-  description: "YUI Shell 桌面/QEMU 系统：ARM64 微内核 + EL0 xserver/xclient + 完整 YUI（26 组件、TTF 字体、图片加载、mquickjs JS 模块、mocha 主题、PNG 截图）在 QEMU Raspberry Pi 3B 窗口中运行 JSON+JS 编写的 YUI Shell 桌面：动态应用注册表、本地 App Store、Files/Terminal/Editor/Browser/Music/Gallery/Settings 应用与可安装 Calculator/Notes 包。"
+  description: "YUI Shell 桌面/QEMU 系统：ARM64 微内核 + EL0 xserver/xclient + 完整 YUI（26 组件、TTF 字体、图片加载、mquickjs JS 模块、mocha 主题、PNG 截图）在 QEMU Raspberry Pi 3B 窗口中运行 JSON+JS 编写的 YUI Shell 桌面：动态应用注册表、本地 App Store、Files/Task Manager/Terminal/Editor/Browser/Music/Gallery/Settings 应用与可安装 Calculator/Notes 包。"
   author: "evilbinary <rootntsd@gmail.com>"
   license: Apache-2.0
 family: microkernel@0.1
@@ -23,10 +23,14 @@ verify:
       output: yui-shell.png
     - path: /ext2/yui-shell-panel.png
       output: yui-shell-panel.png
+    - path: /ext2/yui-shell-panel-light.png
+      output: yui-shell-panel-light.png
     - path: /ext2/yui-shell-multi.png
       output: yui-shell-multi.png
     - path: /ext2/yui-shell-files.png
       output: yui-shell-files.png
+    - path: /ext2/yui-shell-tasks.png
+      output: yui-shell-tasks.png
     - path: /ext2/yui-shell-terminal.png
       output: yui-shell-terminal.png
     - path: /ext2/yui-shell-editor.png
@@ -39,6 +43,8 @@ verify:
       output: yui-shell-gallery.png
     - path: /ext2/yui-shell-settings.png
       output: yui-shell-settings.png
+    - path: /ext2/yui-shell-settings-light.png
+      output: yui-shell-settings-light.png
     - path: /ext2/yui-shell-store.png
       output: yui-shell-store.png
     - path: /ext2/yui-shell-calculator.png
@@ -57,7 +63,7 @@ verify:
     - '[yui-shell] theme set rc=0'
     - '[yui-shell] backend xclient'
     - '[yui-shell] ttf font ok'
-    - '[yui-shell] layers=39'
+    - '[yui-shell] layers=41'
     - '[yui-shell] wallpaper image=1'
     - '[yui-shell] wallpaper layer w=1280'
     - '[yui-shell] wallpaper layer h=720'
@@ -65,7 +71,7 @@ verify:
     - '[yui-shell] js onload=1'
     - '[yui-shell] multi-window screenshot rc=0'
     - '[yui-shell] multi-window ok=1'
-    - 'ShellAppRegistry: 8 apps registered'
+    - 'ShellAppRegistry: 9 apps registered'
     - '[yui-shell] pixels ok'
     - '[yui-shell] app files ok=1'
     - '[yui-shell] app terminal ok=1'
@@ -75,11 +81,13 @@ verify:
     - '[yui-shell] app gallery ok=1'
     - '[yui-shell] app settings ok=1'
     - '[yui-shell] app store ok=1'
+    - '[yui-shell] app tasks ok=1'
     - '[yui-shell] apps ok=1'
     - '[yui-shell] tray panel open=1'
     - '[yui-shell] panel screenshot rc=0'
     - '[yui-shell] tray panel closed=1'
     - '[yui-shell] tray ok'
+    - '[yui-shell] theme switch ok=1'
     - '[yui-shell] screenshot rc=0'
     - '[yui-shell] done'
     - '[xserver] present id='
@@ -260,6 +268,8 @@ build:
   - { path: apps/yui-shell/apps/settings/app.json, source: components/user/yui-shell/resources/apps/settings/app.json }
   - { path: apps/yui-shell/apps/store/app.js, source: components/user/yui-shell/resources/apps/store/app.js }
   - { path: apps/yui-shell/apps/store/app.json, source: components/user/yui-shell/resources/apps/store/app.json }
+  - { path: apps/yui-shell/apps/tasks/app.js, source: components/user/yui-shell/resources/apps/tasks/app.js }
+  - { path: apps/yui-shell/apps/tasks/app.json, source: components/user/yui-shell/resources/apps/tasks/app.json }
   - { path: apps/yui-shell/apps/terminal/app.js, source: components/user/yui-shell/resources/apps/terminal/app.js }
   - { path: apps/yui-shell/apps/terminal/app.json, source: components/user/yui-shell/resources/apps/terminal/app.json }
   - { path: apps/yui-shell/assets/dock_browser.png, source: components/user/yui-shell/resources/assets/dock_browser.png }
@@ -269,6 +279,7 @@ build:
   - { path: apps/yui-shell/assets/dock_music.png, source: components/user/yui-shell/resources/assets/dock_music.png }
   - { path: apps/yui-shell/assets/dock_settings.png, source: components/user/yui-shell/resources/assets/dock_settings.png }
   - { path: apps/yui-shell/assets/dock_store.png, source: components/user/yui-shell/resources/assets/dock_store.png }
+  - { path: apps/yui-shell/assets/dock_tasks.png, source: components/user/yui-shell/resources/assets/dock_tasks.png }
   - { path: apps/yui-shell/assets/dock_terminal.png, source: components/user/yui-shell/resources/assets/dock_terminal.png }
   - { path: apps/yui-shell/assets/gallery/gallery_1.png, source: components/user/yui-shell/resources/assets/gallery/gallery_1.png }
   - { path: apps/yui-shell/assets/gallery/gallery_2.png, source: components/user/yui-shell/resources/assets/gallery/gallery_2.png }
@@ -286,6 +297,10 @@ build:
   - { path: apps/yui-shell/assets/tray_volume.png, source: components/user/yui-shell/resources/assets/tray_volume.png }
   - { path: apps/yui-shell/assets/tray_wifi.png, source: components/user/yui-shell/resources/assets/tray_wifi.png }
   - { path: apps/yui-shell/assets/wallpaper.jpg, source: components/user/yui-shell/resources/assets/wallpaper.jpg }
+  - { path: apps/yui-shell/config.json, source: components/user/yui-shell/resources/config.json }
+  - { path: apps/yui-shell/lib/theme.js, source: components/user/yui-shell/resources/lib/theme.js }
+  - { path: apps/yui-shell/themes/dark.json, source: components/user/yui-shell/resources/themes/dark.json }
+  - { path: apps/yui-shell/themes/light.json, source: components/user/yui-shell/resources/themes/light.json }
   - { path: apps/yui-shell/assets/yui-logo.png, source: components/user/yui-shell/resources/assets/yui-logo.png }
   - { path: apps/yui-shell/mocha.json, source: components/user/yui-shell/resources/mocha.json }
   - { path: apps/yui-shell/registry.js, source: components/user/yui-shell/resources/registry.js }
