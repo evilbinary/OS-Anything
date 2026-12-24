@@ -52,16 +52,13 @@ function settingsRender() {
     { target: "settings_battery_value", change: { text: Settings.battery + "%" } },
     { target: "settings_battery_fill", change: { size: [battW, 6] } },
     { target: "settings_wifi_btn", change: { text: Settings.wifiOn ? "ON" : "OFF", bgColor: wifiStyle.bgColor, color: wifiStyle.color } },
-    { target: "settings_wifi_state", change: { text: Settings.wifiOn ? (Shell.wifi || "YUI-5G") + " · Connected" : "Off" } },
+    { target: "settings_wifi_state", change: { text: Settings.wifiOn ? "YUI-5G" + " · Connected" : "Off" } },
     { target: "settings_bt_btn", change: { text: Settings.btOn ? "ON" : "OFF", bgColor: btStyle.bgColor, color: btStyle.color } },
     { target: "settings_bt_state", change: { text: Settings.btOn ? "On · 2 devices" : "Off" } },
     { target: "settings_vol_value", change: { text: Settings.volume + "%" } },
     { target: "settings_vol_fill", change: { size: [volW, 6] } },
     { target: "settings_bright_value", change: { text: Settings.brightness + "%" } },
-    { target: "settings_bright_fill", change: { size: [brightW, 6] } },
-    { target: "quick_value_wifi", change: { text: Settings.wifiOn ? (Shell.wifi || "YUI-5G") : "Off" } },
-    { target: "quick_value_volume", change: { text: Settings.volume + "%" } },
-    { target: "quick_value_bluetooth", change: { text: Settings.btOn ? "On" : "Off" } }
+    { target: "settings_bright_fill", change: { size: [brightW, 6] } }
   ];
   YUI.update(updates);
 }

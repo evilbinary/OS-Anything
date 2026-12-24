@@ -15,8 +15,12 @@ display0 与窗口分辨率 1280×720：
   Volume / Bluetooth）
 - `registry.js`：`ShellAppRegistry` 在 `onLoad` 扫描 `apps/*/app.json`
   元数据动态注册应用与 Dock 槽位，并读取本地 `store/catalog.json`
-- 7 个内置应用，每个独立 `app.json + app.js`，通过 `YUI.renderFromJson`
-  在 `app_outlet` 中打开：
+- 多窗口架构：`yui-shell` 是一个全屏无边框 xclient 桌面窗口；点击 Dock 后
+  由 `fork + execve("/bin/yui-app")` 启动通用 `yui-app` 进程，后者直接调用
+  `xclient_window_create()` 创建自己的 1200×508 xserver 窗口，并用 YUI
+  memory backend 渲染到该窗口共享内存帧缓冲；xserver 负责窗口合成、
+  z-order、焦点、标题栏、拖拽/缩放/关闭等交互
+- 7 个内置应用，每个独立 `app.json + app.js`，可同时在独立进程中运行：
   - **Files**：真实 `YUI.listDir`/`readFile` 文件浏览、目录进入/返回、
     选中高亮、文本内容预览
   - **Terminal**：可输入命令 + 快捷命令按钮（help/ls/uname/date/echo/
@@ -29,9 +33,10 @@ display0 与窗口分辨率 1280×720：
     进度条与共享音量
   - **Gallery**：6 张本地照片网格 + 大图预览、上一张/下一张、收藏
   - **Settings**：Wi-Fi/蓝牙开关、音量/亮度调节、设备信息、恢复默认
-  - **App Store**：本地应用市场，安装 Calculator / Notes 本地包并由
-    同一窗口运行（EL0 会话内注册表）
-- 应用窗口统一标题栏、关闭按钮、活动 Dock 高亮与运行小圆点
+  - **App Store**：本地应用市场，安装 Calculator / Notes 本地包后以新的
+    `yui-app` 子进程窗口打开
+- 应用窗口由 xserver 统一绘制标题栏/关闭/最小化/最大化按钮；Dock 高亮与
+  运行小圆点由桌面壳层维护；桌面截图与应用窗口截图分别输出（后者 1200×508）
 
 ## 运行
 
@@ -48,7 +53,8 @@ PYTHONPATH=harness python -m osa run --system yui-shell-qemu -j 8 --quiet
 - `yui-shell-files.png` / `yui-shell-terminal.png` /
   `yui-shell-editor.png` / `yui-shell-browser.png` /
   `yui-shell-music.png` / `yui-shell-gallery.png` /
-  `yui-shell-settings.png`：内置应用
-- `yui-shell-store.png` / `yui-shell-calculator.png`：应用市场与已安装计算器
+  `yui-shell-settings.png`：内置应用窗口内容（1200×508）
+- `yui-shell-store.png` / `yui-shell-calculator.png`：应用市场与独立进程
+  打开的已安装计算器窗口（1200×508）
 
 预览：`preview.png`、`preview-panel.png`。

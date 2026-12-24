@@ -998,7 +998,7 @@ static long sys_phys(long va, long a1, long a2, long a3, long a4,
     return pa ? (long)pa : -22;
 }
 
-#define MK_EXEC_MAX (512UL * 1024UL)
+#define MK_EXEC_MAX (2048UL * 1024UL)
 #define MK_EXEC_ARGS_MAX 16
 #define MK_EXEC_ARG_LEN 128
 static unsigned char g_exec_image[MK_EXEC_MAX] __attribute__((aligned(16)));

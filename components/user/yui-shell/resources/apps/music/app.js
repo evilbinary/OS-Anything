@@ -52,8 +52,7 @@ function musicRender() {
         bgColor: MusicState.repeat ? "#89B4FA33" : "#FFFFFF12",
         color: MusicState.repeat ? "#dbe7ff" : "#b8c0cf" } },
     { target: "music_volume_label", change: { text: MusicState.volume + "%" } },
-    { target: "music_volume_fill", change: { size: [volumeW, 6] } },
-    { target: "quick_value_volume", change: { text: MusicState.volume + "%" } }
+    { target: "music_volume_fill", change: { size: [volumeW, 6] } }
   ];
   for (var c = 0; c < 3; c++) {
     updates.push({ target: "music_cover_" + c, change: { visible: c === i } });

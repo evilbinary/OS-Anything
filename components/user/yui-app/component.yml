@@ -1,0 +1,38 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-24
+
+apiVersion: osa/v0
+kind: Component
+id: yui-app
+role: app
+version: 0.1.0
+status: experimental
+description: "通用 YUI 应用宿主进程：由桌面或 Store 通过 fork/execve 启动，直接调用 xclient 创建独立 xserver 窗口，把 app.json + app.js 渲染到该窗口的共享内存帧缓冲，轮询鼠标/键盘/关闭事件并 present；脱离桌面进程实现真正的多应用窗口。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/main.c
+    include:
+      - ../../runtime/xclient/include
+    description: AArch64 EL0 YUI xclient window host
+    user:
+      source: src/main.c
+      include:
+        - ../../runtime/xclient/include

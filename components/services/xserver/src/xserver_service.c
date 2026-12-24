@@ -25,7 +25,7 @@
 #include "xfont.h"
 #include "xserver_service.h"
 
-#define XSERVER_MAX_WINDOWS 4
+#define XSERVER_MAX_WINDOWS 6
 #define XSERVER_TITLE_H 18
 #define XSERVER_BORDER 1
 #define XSERVER_BUTTON_SIZE 10

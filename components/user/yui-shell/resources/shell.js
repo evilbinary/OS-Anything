@@ -55,66 +55,8 @@ function shellCloseQuickPanel() {
   }
 }
 
-function shellOpenApp(appId, keepOld) {
-  if (typeof ShellAppRegistry === "undefined") {
-    return;
-  }
-  var app = ShellAppRegistry.findById(appId);
-  if (!app) {
-    YUI.log("[yui-js] unknown app " + appId);
-    return;
-  }
-  var raw = YUI.readFile(app.json);
-  if (!raw) {
-    YUI.log("[yui-js] app json missing " + app.json);
-    return;
-  }
-  shellCloseQuickPanel();
-  if (keepOld && Shell.activeAppId) {
-    var oldApp = ShellAppRegistry.findById(Shell.activeAppId);
-    if (oldApp) {
-      YUI.hide(oldApp.layerId);
-    }
-  }
-  Shell.activeApp = app.title;
-  Shell.activeAppId = app.id;
-  YUI.setText("brand_app", app.title);
-  YUI.setText("win_title", app.title);
-  YUI.setText("win_subtitle", app.subtitle);
-
-  var badgeUpdate = {
-    target: "win_badge",
-    change: { bgColor: app.color }
-  };
-  var badgeTextUpdate = {
-    target: "win_badge_text",
-    change: { text: app.badge }
-  };
-  var updates = [badgeUpdate, badgeTextUpdate];
-  var slot = SHELL_DOCK_SLOTS[app.dockId || ""];
-  if (slot) {
-    updates.push({
-      target: "dock_active_bg",
-      change: { position: [slot.x - 3, 5], visible: true }
-    });
-  } else {
-    updates.push({
-      target: "dock_active_bg",
-      change: { visible: false }
-    });
-  }
-  YUI.update(updates);
-  shellHideDots();
-  if (slot) {
-    YUI.update({ target: "dock_dot_" + slot.index, change: { visible: true } });
-  }
-
-  YUI.show("app_window");
-  YUI.show("app_outlet");
-  YUI.renderFromJson("app_outlet", raw, keepOld ? true : false, app.json);
-  YUI.show(app.layerId);
-}
-
+/* Dock clicks launch a separate yui-app process (handled by osa_click in
+ * yui-shell main.c); this JS handler only updates shell chrome state. */
 function shellDockClick(layerId) {
   if (typeof ShellAppRegistry === "undefined") {
     return;
@@ -124,27 +66,23 @@ function shellDockClick(layerId) {
     YUI.log("[yui-js] no app for " + layerId);
     return;
   }
-  if (Shell.activeAppId === app.id) {
-    shellCloseApp();
-    return;
+  Shell.activeApp = app.title;
+  Shell.activeAppId = app.id;
+  YUI.setText("brand_app", app.title);
+  var slot = SHELL_DOCK_SLOTS[layerId];
+  if (slot) {
+    YUI.update([
+      {
+        target: "dock_active_bg",
+        change: { position: [slot.x - 3, 5], visible: true }
+      },
+      {
+        target: "dock_dot_" + slot.index,
+        change: { visible: true }
+      }
+    ]);
   }
-  shellOpenApp(app.id);
   YUI.log("[yui-js] dock " + layerId + " -> " + app.title);
-}
-
-function shellCloseApp() {
-  var id = Shell.activeAppId;
-  if (!id) {
-    return;
-  }
-  YUI.update({ target: "app_outlet", change: { children: null } });
-  YUI.hide("app_window");
-  YUI.hide("dock_active_bg");
-  shellHideDots();
-  Shell.activeApp = "Desktop";
-  Shell.activeAppId = null;
-  YUI.setText("brand_app", "YUI Desktop");
-  YUI.log("[yui-js] close app " + id);
 }
 
 function shellTrayClick(layerId) {

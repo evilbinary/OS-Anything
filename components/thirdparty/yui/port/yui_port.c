@@ -341,6 +341,10 @@ int oa_yui_current_backend(void) {
     return (int)g_current_backend;
 }
 
+int oa_yui_set_fullscreen(int fullscreen) {
+    return oa_yui_backend_set_fullscreen(fullscreen ? 1 : 0);
+}
+
 const char *oa_yui_backend_name(oa_yui_backend_t backend) {
     switch (backend) {
         case OA_YUI_BACKEND_MEMORY:

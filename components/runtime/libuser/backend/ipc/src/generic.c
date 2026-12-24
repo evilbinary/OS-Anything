@@ -19,7 +19,7 @@
 #define OA_IPC_ENOSYS (-95)
 
 #define OA_IPC_FD_SLOTS 32
-#define OA_IPC_EXEC_MAX (512UL * 1024UL)
+#define OA_IPC_EXEC_MAX (2048UL * 1024UL)
 
 typedef struct {
     int used;

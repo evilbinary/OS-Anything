@@ -3,9 +3,10 @@
  * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
  * SPDX-License-Identifier: Apache-2.0
  *
- * YUI Shell desktop app: JSON + JS desktop with wallpaper, top menu bar,
- * right-side status icons, bottom dock, dynamic app registry, local App Store
- * and seven built-in apps loaded from their own JSON + JS pages.
+ * YUI Shell desktop app.  Runs as a fullscreen borderless xclient window
+ * (wallpaper, menubar, dock, quick panel).  Dock clicks fork/exec the
+ * generic /bin/yui-app host; each app creates its own xclient window so
+ * xserver composites real multi-process windows.
  */
 
 #include "libuser.h"
@@ -13,6 +14,7 @@
 
 #include "backend.h"
 #include "focus.h"
+#include "js_module.h"
 #include "layer.h"
 #include "layer_update.h"
 
@@ -20,6 +22,28 @@
 
 #define UI_W 1280
 #define UI_H 720
+
+typedef struct {
+    const char *dock_id;
+    const char *json_path;
+    const char *title;
+    const char *test_name;
+} shell_app_t;
+
+static const shell_app_t g_shell_apps[] = {
+    {"dock_files", "/apps/yui-shell/apps/files/app.json", "Files", "files"},
+    {"dock_terminal", "/apps/yui-shell/apps/terminal/app.json", "Terminal", "terminal"},
+    {"dock_editor", "/apps/yui-shell/apps/editor/app.json", "Editor", "editor"},
+    {"dock_browser", "/apps/yui-shell/apps/browser/app.json", "Browser", "browser"},
+    {"dock_music", "/apps/yui-shell/apps/music/app.json", "Music", "music"},
+    {"dock_gallery", "/apps/yui-shell/apps/gallery/app.json", "Gallery", "gallery"},
+    {"dock_store", "/apps/yui-shell/apps/store/app.json", "Store", "store"},
+    {"dock_settings", "/apps/yui-shell/apps/settings/app.json", "Settings", "settings"},
+};
+
+static int g_test_mode = 1;
+static int g_launch_slot;
+static long g_last_pid = -1;
 
 static void log_write_all(const char *text, unsigned long len) {
     while (len > 0) {
@@ -69,7 +93,8 @@ static void wait_for_assets(void) {
     for (int i = 0; i < 500; i++) {
         if (file_available("/apps/yui-shell/ui.json") &&
             file_available("/apps/yui-shell/shell.js") &&
-            file_available("/apps/yui-shell/registry.js")) {
+            file_available("/apps/yui-shell/registry.js") &&
+            file_available("/bin/yui-app")) {
             return;
         }
         oa_sleep_ms(20);
@@ -87,39 +112,6 @@ static int ui_text_equals(const char *id, const char *expect) {
     return l && l->text && strcmp(l->text, expect) == 0;
 }
 
-static int ui_text_contains(const char *id, const char *needle) {
-    Layer *l = oa_yui_find_layer(id);
-    return l && l->text && strstr(l->text, needle) != NULL;
-}
-
-static int ui_text_nonempty(const char *id) {
-    Layer *l = oa_yui_find_layer(id);
-    return l && l->text && l->text[0] != '\0';
-}
-
-static int ui_text_copy(const char *id, char *out, size_t cap) {
-    Layer *l = oa_yui_find_layer(id);
-    if (!out || cap == 0) {
-        return 0;
-    }
-    out[0] = '\0';
-    if (!l || !l->text) {
-        return 0;
-    }
-    strncpy(out, l->text, cap - 1);
-    out[cap - 1] = '\0';
-    return 1;
-}
-
-static int ui_visible(const char *id) {
-    Layer *l = oa_yui_find_layer(id);
-    return l && l->visible == VISIBLE;
-}
-
-static int ui_layer_exists(const char *id) {
-    return oa_yui_find_layer(id) != NULL;
-}
-
 static int save_shot(const char *name) {
     char path[128];
     char prefix[128];
@@ -133,11 +125,77 @@ static int save_shot(const char *name) {
     return rc;
 }
 
-static int close_app_checked(void) {
-    tap_layer("win_close");
-    Layer *win = oa_yui_find_layer("app_window");
-    return win && win->visible == IN_VISIBLE &&
-           ui_text_equals("brand_app", "YUI Desktop");
+static long spawn_app_process(const char *json_path, const char *title,
+                              const char *test_name) {
+    int slot = g_launch_slot++ % 3;
+    int x = 40 + slot * 14;
+    int y = 54 + slot * 14;
+    char xbuf[16];
+    char ybuf[16];
+    oa_snprintf(xbuf, sizeof(xbuf), "%d", x);
+    oa_snprintf(ybuf, sizeof(ybuf), "%d", y);
+    long pid = oa_fork();
+    if (pid < 0) {
+        log_value("[yui-shell] fork failed=", pid);
+        return pid;
+    }
+    if (pid == 0) {
+        char *argv[7];
+        argv[0] = "yui-app";
+        argv[1] = (char *)json_path;
+        argv[2] = (char *)title;
+        argv[3] = xbuf;
+        argv[4] = ybuf;
+        argv[5] = (char *)(test_name ? test_name : "");
+        argv[6] = 0;
+        char *envp[1] = {0};
+        long rc = oa_execve("/bin/yui-app", argv, envp);
+        char line[96];
+        int n = oa_snprintf(line, sizeof(line),
+                            "[yui-shell] execve failed=%ld\n", rc);
+        if (n > 0) {
+            oa_write(1, line, (unsigned long)n);
+        }
+        oa_exit(127);
+    }
+    log_value("[yui-shell] launch ", pid);
+    return pid;
+}
+
+static int wait_child_ok(long pid) {
+    if (pid <= 0) {
+        return 0;
+    }
+    int status = -1;
+    long rc = oa_waitpid((int)pid, &status, 0);
+    return rc == pid && (((status >> 8) & 0xff) == 0);
+}
+
+static const shell_app_t *app_for_dock(const char *id) {
+    if (!id) {
+        return 0;
+    }
+    for (unsigned long i = 0;
+         i < sizeof(g_shell_apps) / sizeof(g_shell_apps[0]); i++) {
+        if (strcmp(g_shell_apps[i].dock_id, id) == 0) {
+            return &g_shell_apps[i];
+        }
+    }
+    return 0;
+}
+
+static void shell_dock_click(const char *id, void *user) {
+    (void)user;
+    const shell_app_t *app = app_for_dock(id);
+    if (!app) {
+        return;
+    }
+    g_last_pid = spawn_app_process(app->json_path, app->title,
+                                   g_test_mode ? app->test_name : "");
+    Layer *layer = oa_yui_find_layer(id);
+    if (layer) {
+        (void)js_module_call_event("shellDockClick", layer);
+    }
 }
 
 int main(void) {
@@ -181,6 +239,8 @@ int main(void) {
         return 1;
     }
     log_line("[yui-shell] backend xclient\n");
+    rc = oa_yui_set_fullscreen(1);
+    log_value("[yui-shell] fullscreen rc=", rc);
 
     Layer *root = oa_yui_root();
     if (!root || !root->font || !root->font->default_font) {
@@ -206,6 +266,11 @@ int main(void) {
         return 1;
     }
 
+    for (unsigned long i = 0;
+         i < sizeof(g_shell_apps) / sizeof(g_shell_apps[0]); i++) {
+        (void)oa_yui_on_click(g_shell_apps[i].dock_id, shell_dock_click, NULL);
+    }
+
     oa_yui_render();
 
     Layer *wallpaper = oa_yui_find_layer("wallpaper");
@@ -225,7 +290,6 @@ int main(void) {
     }
     log_line("[yui-shell] wallpaper ok\n");
 
-    /* Verify JS registry + onLoad updated JSON initial values. */
     int js_onload = ui_text_equals("brand_app", "YUI Desktop") &&
                     ui_text_equals("tray_battery_text", "82%");
     log_value("[yui-shell] js onload=", js_onload);
@@ -234,321 +298,50 @@ int main(void) {
         return 1;
     }
 
-    /* ---------------- Files ---------------- */
+    /* Two applications launched together: independent yui-app processes
+     * must hold two real xserver windows at the same time. */
+    g_test_mode = 1;
     tap_layer("dock_files");
+    long pid_files = g_last_pid;
+    tap_layer("dock_terminal");
+    long pid_term = g_last_pid;
+    int multi_ok = pid_files > 0 && pid_term > 0 &&
+                   pid_files != pid_term;
+    int files_done = wait_child_ok(pid_files);
+    int term_done = wait_child_ok(pid_term);
+    multi_ok = multi_ok && files_done && term_done;
+    log_value("[yui-shell] multi-window ok=", multi_ok);
+    if (!multi_ok) {
+        log_line("[yui-shell] multi-window failed\n");
+        return 1;
+    }
 
-    int files_ok = ui_text_equals("brand_app", "Files") &&
-                   ui_visible("app_window") &&
-                   ui_layer_exists("files_app") &&
-                   ui_text_equals("files_path_title", "/apps/yui-shell/assets") &&
-                   ui_text_contains("files_count_label", "items") &&
-                   ui_text_nonempty("files_row_0_name");
-    if (files_ok) {
-        tap_layer("files_nav_apps");
-        files_ok = ui_text_equals("files_path_title", "/apps/yui-shell/apps");
-    }
-    if (files_ok) {
-        tap_layer("files_row_0");
-        files_ok = ui_text_equals("files_path_title", "/apps/yui-shell/apps/browser");
-    }
-    if (files_ok) {
-        tap_layer("files_up_btn");
-        files_ok = ui_text_equals("files_path_title", "/apps/yui-shell/apps");
-    }
-    if (files_ok) {
-        tap_layer("files_nav_shell");
-        files_ok = ui_text_equals("files_path_title", "/apps/yui-shell");
-    }
-    if (files_ok) {
-        tap_layer("files_row_3");
-        files_ok = ui_text_equals("files_preview_name", "mocha.json") &&
-                   ui_text_nonempty("files_preview_excerpt");
-    }
-    if (files_ok) {
-        files_ok = save_shot("files") == 0;
-    }
-    if (files_ok) {
-        unsigned long accent = oa_yui_count_color(0x89b4faU);
-        log_value("[yui-shell] accent pixels=", (long)accent);
-        if (accent < 4) {
-            log_line("[yui-shell] pixels failed\n");
-            files_ok = 0;
-        } else {
-            log_line("[yui-shell] pixels ok\n");
+    static const char *dock_sequence[] = {
+        "dock_editor", "dock_browser", "dock_music",
+        "dock_gallery", "dock_store", "dock_settings"
+    };
+    int apps_ok = 1;
+    for (unsigned long i = 0;
+         i < sizeof(dock_sequence) / sizeof(dock_sequence[0]); i++) {
+        tap_layer(dock_sequence[i]);
+        long pid = g_last_pid;
+        if (pid <= 0 || !wait_child_ok(pid)) {
+            apps_ok = 0;
+            log_value("[yui-shell] app launch failed pid=", pid);
         }
     }
-    if (files_ok) {
-        files_ok = close_app_checked() &&
-                   !ui_layer_exists("files_app");
-    }
-    log_value("[yui-shell] app files ok=", files_ok);
-    if (!files_ok) {
-        log_line("[yui-shell] files test failed\n");
+    log_value("[yui-shell] apps ok=", apps_ok);
+    if (!apps_ok) {
+        log_line("[yui-shell] apps failed\n");
         return 1;
     }
 
-    /* ---------------- Terminal ---------------- */
-    tap_layer("dock_terminal");
-    int term_ok = ui_text_equals("brand_app", "Terminal") &&
-                  ui_layer_exists("terminal_app") &&
-                  ui_text_contains("term_output", "YUI Shell Terminal 0.1.0");
-    if (term_ok) {
-        tap_layer("term_chip_ls");
-        term_ok = ui_text_contains("term_output", "shell.js");
+    /* Restore the desktop chrome after the app launches. */
+    Layer *root2 = oa_yui_root();
+    if (root2) {
+        (void)js_module_call_event("shellOnLoad", root2);
     }
-    if (term_ok) {
-        tap_layer("term_chip_uname");
-        term_ok = ui_text_contains("term_output", "aarch64");
-    }
-    if (term_ok) {
-        tap_layer("term_input");
-        oa_yui_text_input("echo hello el0");
-        tap_layer("term_run_btn");
-        term_ok = ui_text_contains("term_output", "hello el0") &&
-                  ui_text_contains("term_side_cmd", "echo hello el0");
-    }
-    if (term_ok) {
-        term_ok = save_shot("terminal") == 0;
-    }
-    if (term_ok) {
-        term_ok = close_app_checked() && !ui_layer_exists("terminal_app");
-    }
-    log_value("[yui-shell] app terminal ok=", term_ok);
-    if (!term_ok) {
-        log_line("[yui-shell] terminal test failed\n");
-        return 1;
-    }
-
-    /* ---------------- Editor ---------------- */
-    tap_layer("dock_editor");
-    int editor_ok = ui_text_equals("brand_app", "Editor") &&
-                    ui_layer_exists("editor_app") &&
-                    ui_text_contains("editor_text", "\"name\"") &&
-                    ui_text_contains("editor_stats", "lines");
-    if (editor_ok) {
-        tap_layer("editor_sample_btn");
-        editor_ok = ui_text_equals("editor_file_label", "package.json") &&
-                    ui_text_contains("editor_text", "yui-demo");
-    }
-    if (editor_ok) {
-        tap_layer("editor_format_btn");
-        editor_ok = ui_text_contains("editor_note", "Formatted");
-    }
-    if (editor_ok) {
-        editor_ok = save_shot("editor") == 0;
-    }
-    if (editor_ok) {
-        char before_stats[160];
-        ui_text_copy("editor_stats", before_stats, sizeof(before_stats));
-        tap_layer("editor_text");
-        oa_yui_text_input("x");
-            char after_stats[160];
-        ui_text_copy("editor_stats", after_stats, sizeof(after_stats));
-        editor_ok = strcmp(before_stats, after_stats) != 0 &&
-                    ui_text_contains("editor_text", "x");
-    }
-    if (editor_ok) {
-        editor_ok = close_app_checked() && !ui_layer_exists("editor_app");
-    }
-    log_value("[yui-shell] app editor ok=", editor_ok);
-    if (!editor_ok) {
-        log_line("[yui-shell] editor test failed\n");
-        return 1;
-    }
-
-    /* ---------------- Browser ---------------- */
-    tap_layer("dock_browser");
-    int browser_ok = ui_text_equals("brand_app", "Browser") &&
-                     ui_layer_exists("browser_app") &&
-                     ui_visible("browser_home_view") &&
-                     ui_text_equals("browser_url", "yui://home");
-    if (browser_ok) {
-        tap_layer("browser_card_0");
-        browser_ok = ui_visible("browser_article_view") &&
-                     ui_text_equals("browser_page_title", "YUI Runtime");
-    }
-    if (browser_ok) {
-        tap_layer("browser_back_btn");
-        browser_ok = ui_visible("browser_home_view");
-    }
-    if (browser_ok) {
-        tap_layer("browser_card_1");
-        browser_ok = ui_text_equals("browser_page_title", "Component Library");
-    }
-    if (browser_ok) {
-        tap_layer("browser_home_btn");
-            tap_layer("browser_card_0");
-        browser_ok = ui_text_equals("browser_page_title", "YUI Runtime");
-    }
-    if (browser_ok) {
-        browser_ok = save_shot("browser") == 0;
-    }
-    if (browser_ok) {
-        browser_ok = close_app_checked() && !ui_layer_exists("browser_app");
-    }
-    log_value("[yui-shell] app browser ok=", browser_ok);
-    if (!browser_ok) {
-        log_line("[yui-shell] browser test failed\n");
-        return 1;
-    }
-
-    /* ---------------- Music ---------------- */
-    tap_layer("dock_music");
-    int music_ok = ui_text_equals("brand_app", "Music") &&
-                   ui_layer_exists("music_app") &&
-                   ui_text_equals("music_title", "Midnight Glass") &&
-                   ui_text_equals("music_state_label", "Paused") &&
-                   ui_text_equals("music_play_btn", "Play");
-    if (music_ok) {
-        tap_layer("music_play_btn");
-        music_ok = ui_text_equals("music_state_label", "Playing") &&
-                   ui_text_equals("music_play_btn", "Pause");
-    }
-    if (music_ok) {
-        tap_layer("music_next_btn");
-        music_ok = ui_text_equals("music_title", "EL0 Pulse");
-    }
-    if (music_ok) {
-        tap_layer("music_track_2");
-        music_ok = ui_text_equals("music_title", "Microkernel Dreams") &&
-                   ui_text_equals("music_main_title", "Microkernel Dreams");
-    }
-    if (music_ok) {
-        tap_layer("music_vol_down");
-        music_ok = ui_text_equals("music_volume_label", "60%") &&
-                   ui_text_equals("quick_value_volume", "60%");
-    }
-    if (music_ok) {
-        music_ok = save_shot("music") == 0;
-    }
-    if (music_ok) {
-        music_ok = close_app_checked() && !ui_layer_exists("music_app");
-    }
-    log_value("[yui-shell] app music ok=", music_ok);
-    if (!music_ok) {
-        log_line("[yui-shell] music test failed\n");
-        return 1;
-    }
-
-    /* ---------------- Gallery ---------------- */
-    tap_layer("dock_gallery");
-    int gallery_ok = ui_text_equals("brand_app", "Gallery") &&
-                     ui_layer_exists("gallery_app") &&
-                     ui_text_equals("gallery_preview_title", "Aurora Fields");
-    if (gallery_ok) {
-        tap_layer("gallery_next_btn");
-        gallery_ok = ui_text_equals("gallery_preview_title", "Copper Dunes");
-    }
-    if (gallery_ok) {
-        tap_layer("gallery_tile_4");
-        gallery_ok = ui_text_equals("gallery_preview_title", "Violet Ridge");
-    }
-    if (gallery_ok) {
-        tap_layer("gallery_fav_btn");
-        gallery_ok = ui_text_equals("gallery_fav_btn", "Favorited");
-    }
-    if (gallery_ok) {
-        gallery_ok = save_shot("gallery") == 0;
-    }
-    if (gallery_ok) {
-        gallery_ok = close_app_checked() && !ui_layer_exists("gallery_app");
-    }
-    log_value("[yui-shell] app gallery ok=", gallery_ok);
-    if (!gallery_ok) {
-        log_line("[yui-shell] gallery test failed\n");
-        return 1;
-    }
-
-    /* ---------------- Settings ---------------- */
-    tap_layer("dock_settings");
-    int settings_ok = ui_text_equals("brand_app", "Settings") &&
-                      ui_layer_exists("settings_app") &&
-                      ui_text_equals("settings_vol_value", "60%") &&
-                      ui_text_contains("settings_wifi_state", "Connected");
-    if (settings_ok) {
-        tap_layer("settings_wifi_btn");
-        settings_ok = ui_text_equals("settings_wifi_state", "Off") &&
-                      ui_text_equals("quick_value_wifi", "Off");
-    }
-    if (settings_ok) {
-        tap_layer("settings_wifi_btn");
-        tap_layer("settings_vol_up");
-        settings_ok = ui_text_equals("settings_vol_value", "70%") &&
-                      ui_text_equals("quick_value_volume", "70%");
-    }
-    if (settings_ok) {
-        tap_layer("settings_bright_down");
-        settings_ok = ui_text_equals("settings_bright_value", "70%");
-    }
-    if (settings_ok) {
-        tap_layer("settings_reset_btn");
-        settings_ok = ui_text_equals("settings_vol_value", "70%") &&
-                      ui_text_equals("settings_bright_value", "80%") &&
-                      ui_text_equals("settings_status", "Defaults restored");
-    }
-    if (settings_ok) {
-        settings_ok = save_shot("settings") == 0;
-    }
-    if (settings_ok) {
-        settings_ok = close_app_checked() && !ui_layer_exists("settings_app");
-    }
-    log_value("[yui-shell] app settings ok=", settings_ok);
-    if (!settings_ok) {
-        log_line("[yui-shell] settings test failed\n");
-        return 1;
-    }
-
-    /* ---------------- App Store + installed Calculator ---------------- */
-    tap_layer("dock_store");
-    int store_ok = ui_text_equals("brand_app", "App Store") &&
-                   ui_layer_exists("store_app") &&
-                   ui_text_contains("store_summary", "2 packages") &&
-                   ui_text_equals("store_pkg_0_title", "Calculator") &&
-                   ui_text_equals("store_pkg_0_btn", "Install") &&
-                   ui_text_nonempty("store_pkg_0_icon");
-    if (store_ok) {
-        tap_layer("store_pkg_0_btn");
-        store_ok = ui_text_equals("store_pkg_0_btn", "Open") &&
-                   ui_text_contains("store_status", "installed") &&
-                   ui_text_equals("store_installed_label", "Installed: 1");
-    }
-    if (store_ok) {
-        tap_layer("store_pkg_1_btn");
-        store_ok = ui_text_equals("store_pkg_1_btn", "Open") &&
-                   ui_text_contains("store_status", "installed") &&
-                   ui_text_equals("store_installed_label", "Installed: 2");
-    }
-    if (store_ok) {
-        store_ok = save_shot("store") == 0;
-    }
-    if (store_ok) {
-        tap_layer("store_pkg_0_btn");
-        store_ok = ui_layer_exists("calc_app") &&
-                   !ui_visible("store_app") &&
-                   ui_text_equals("brand_app", "Calculator") &&
-                   ui_text_equals("calc_display", "0");
-    }
-    if (store_ok) {
-        tap_layer("calc_key_4");
-        tap_layer("calc_key_15");
-        tap_layer("calc_key_5");
-        tap_layer("calc_key_18");
-        store_ok = ui_text_equals("calc_display", "15") &&
-                   ui_text_contains("calc_expr", "15");
-    }
-    if (store_ok) {
-        store_ok = save_shot("calculator") == 0;
-    }
-    if (store_ok) {
-        store_ok = close_app_checked() && !ui_layer_exists("calc_app");
-    }
-    log_value("[yui-shell] app store ok=", store_ok);
-    if (!store_ok) {
-        log_line("[yui-shell] store test failed\n");
-        return 1;
-    }
-
-    log_value("[yui-shell] apps ok=", 1);
+    oa_yui_render();
 
     /* JS tray click toggles the quick settings panel. */
     Layer *panel = oa_yui_find_layer("quick_panel");

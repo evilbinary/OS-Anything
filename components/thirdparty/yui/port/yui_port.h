@@ -93,6 +93,8 @@ int oa_yui_set_backend(oa_yui_backend_t backend);
 /* Current backend kind / human-readable name. */
 int oa_yui_current_backend(void);
 const char *oa_yui_backend_name(oa_yui_backend_t backend);
+/* Make the active xclient window borderless/fullscreen (desktop shell). */
+int oa_yui_set_fullscreen(int fullscreen);
 
 /* Poll backend input events (mouse/keyboard delivered by xserver when the
  * xclient backend is active).  Returns the number of events stored at

@@ -20,12 +20,13 @@
   "fontSize": 14,
   "style": {
     "color": "#eef1f6",
-    "bgColor": "transparent"
+    "bgColor": "#0B0C13"
   },
   "layout": {
     "type": "absolute"
   },
   "js": [
+    "/apps/yui-shell/registry.js",
     "app.js"
   ],
   "events": {

@@ -23,6 +23,7 @@ int oa_yui_backend_set_memory(void *pixels, int width, int height,
 int oa_yui_backend_open_display(const char *name);
 int oa_yui_backend_open_xclient(int width, int height, const char *title);
 void oa_yui_backend_close(void);
+int oa_yui_backend_set_fullscreen(int fullscreen);
 int oa_yui_backend_mode(void);
 int oa_yui_backend_poll_event(oa_yui_input_event_t *out);
 int oa_yui_backend_dispatch_event(struct Layer *root,

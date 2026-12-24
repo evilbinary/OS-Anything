@@ -61,6 +61,7 @@ verify:
     - '[yui-shell] wallpaper layer h=720'
     - '[yui-shell] wallpaper ok'
     - '[yui-shell] js onload=1'
+    - '[yui-shell] multi-window ok=1'
     - 'ShellAppRegistry: 8 apps registered'
     - '[yui-shell] pixels ok'
     - '[yui-shell] app files ok=1'
@@ -212,6 +213,14 @@ assembly:
       - vfs
       - xserver
       startup: true
+    yui-app:
+      component: yui-app
+      grants:
+      - console
+      - clock
+      - service
+      - vfs
+      - xserver
   links:
   - { from: xserver, requires: xserver-service.v1, to: xservercore }
   - { from: xservercore, requires: display.v1, to: display0 }
@@ -230,6 +239,7 @@ build:
   - xclient
   - yui
   user_files:
+  - { path: bin/yui-app, app: yui-app }
   - { path: apps/yui-shell/apps/browser/app.js, source: components/user/yui-shell/resources/apps/browser/app.js }
   - { path: apps/yui-shell/apps/browser/app.json, source: components/user/yui-shell/resources/apps/browser/app.json }
   - { path: apps/yui-shell/apps/editor/app.js, source: components/user/yui-shell/resources/apps/editor/app.js }

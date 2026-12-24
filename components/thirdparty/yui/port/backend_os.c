@@ -70,6 +70,8 @@ extern oa_yui_xwin_t xclient_window_create(int x, int y, unsigned int width,
                                            unsigned int height,
                                            const char *title) OA_YUI_WEAK;
 extern int xclient_window_destroy(oa_yui_xwin_t win) OA_YUI_WEAK;
+extern int xclient_window_set_fullscreen(oa_yui_xwin_t win, int fullscreen)
+    OA_YUI_WEAK;
 extern void *xclient_window_framebuffer(oa_yui_xwin_t win) OA_YUI_WEAK;
 extern int xclient_window_present(oa_yui_xwin_t win) OA_YUI_WEAK;
 extern int xclient_poll_event(oa_yui_xwin_t win, oa_yui_xevent_t *event)
@@ -321,6 +323,13 @@ void oa_yui_backend_close(void) {
     g_map_size = 0;
     g_backend_mode = 0;
     g_clip_enabled = 0;
+}
+
+int oa_yui_backend_set_fullscreen(int fullscreen) {
+    if (g_backend_mode != 3 || g_xwin == 0 || !xclient_window_set_fullscreen) {
+        return OA_YUI_ENOSYS;
+    }
+    return xclient_window_set_fullscreen(g_xwin, fullscreen ? 1 : 0);
 }
 
 int oa_yui_backend_mode(void) {

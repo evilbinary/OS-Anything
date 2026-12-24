@@ -55,9 +55,6 @@ function storeClick(layerId) {
     StoreState.status = "Opening " + pkg.title + " ...";
     YUI.log("[store] open " + pkg.id);
     storeRender();
-    if (typeof shellOpenApp === "function") {
-      shellOpenApp(pkg.id, true);
-    }
     return;
   }
   var app = ShellAppRegistry.installPackage(pkg.source, pkg.id);

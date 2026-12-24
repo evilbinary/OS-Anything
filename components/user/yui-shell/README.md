@@ -11,11 +11,12 @@ JSON UI + JavaScript application on the ported YUI runtime.
   `/apps/yui-shell/apps/*/app.json` metadata at `onLoad`, registers apps and
   dock slots dynamically, reads the local store catalog and installs packages
   for the EL0 session (same pattern as upstream watch-os).
-- `resources/shell.js`: desktop JS logic — dock click routing through the
-  registry (`shellDockClick` / `shellOpenApp` / `shellCloseApp`), app window
-  chrome updates, quick panel toggle and menu logging.
-- `resources/apps/<id>/app.json` + `app.js`: seven built-in apps loaded on
-  demand with `YUI.renderFromJson` into `app_outlet`:
+- `resources/shell.js`: desktop JS logic — dock state/chrome updates
+  (`shellDockClick`), quick panel toggle and menu logging.
+- `resources/apps/<id>/app.json` + `app.js`: seven built-in apps. Each is
+  launched by `src/main.c` as an independent `yui-app` process with its own
+  xclient window (direct `xclient_window_create` + YUI memory backend), so
+  the desktop and multiple app windows coexist under xserver compositing:
   - **Files** — real `YUI.listDir` / `YUI.readFile` browser with navigation,
     selection, metadata and text preview.
   - **Terminal** — command engine (`help`, `ls`, `uname`, `date`, `echo`,
@@ -29,16 +30,17 @@ JSON UI + JavaScript application on the ported YUI runtime.
   - **Gallery** — six local photos, thumbnail grid, preview pane with
     prev/next, captions and favorites.
   - **Settings** — connectivity toggles, volume/brightness controls, device
-    info, reset defaults and shared state (`Shell.volume` / quick panel).
+    info and reset defaults (per-window state in multi-process mode).
   - **App Store** — local catalog with install/open flow and session registry.
 - `resources/store/catalog.json` + `resources/store/packages/*`: installable
-  Calculator and Notes packages (own `app.json` + `app.js`) opened from the
-  store via the same app registry and window outlet.
+  Calculator and Notes packages (own `app.json` + `app.js`) spawned by the
+  Store window as additional `yui-app` child processes/windows.
 - `resources/assets/`: wallpaper, tray/dock icons (including Store), gallery
   photos, music covers, YUI logo and Roboto Regular/Bold fonts.
-- `src/main.c`: thin EL0 launcher/verification — initializes YUI + mquickjs,
-  checks layers/assets/JS callbacks, exercises every app and the App Store,
-  and captures PNG screenshots.
+- `src/main.c`: EL0 desktop shell + verification — initializes YUI + mquickjs
+  in a fullscreen borderless xclient window, attaches C dock-click hooks that
+  fork/exec `/bin/yui-app`, verifies concurrent multi-window launch, and
+  captures desktop/app PNG screenshots.
 
 Run:
 
