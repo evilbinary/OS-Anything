@@ -25,7 +25,10 @@ static int failures;
 static char g_out[256];
 static unsigned long g_out_len;
 
-/* libuser core uses oa_write for puts/put_num; provide a test sink. */
+/* libuser core uses oa_write, and the active-user helpers use basic file
+ * backend entry points; provide small in-memory test stubs. */
+static const char g_active_user_file[] = "evil\n";
+
 long oa_write(int fd, const void *buf, unsigned long len) {
     (void)fd;
     if (g_out_len + len >= sizeof(g_out)) {
@@ -35,6 +38,32 @@ long oa_write(int fd, const void *buf, unsigned long len) {
     g_out_len += len;
     g_out[g_out_len] = 0;
     return (long)len;
+}
+
+long oa_open(const char *path, int flags, int mode) {
+    (void)flags;
+    (void)mode;
+    if (path && strcmp(path, "/etc/active-user") == 0) {
+        return 7;
+    }
+    return -1;
+}
+
+long oa_read(int fd, void *buf, unsigned long len) {
+    if (fd != 7 || !buf || len == 0) {
+        return -1;
+    }
+    unsigned long n = sizeof(g_active_user_file) - 1;
+    if (n > len) {
+        n = len;
+    }
+    memcpy(buf, g_active_user_file, n);
+    return (long)n;
+}
+
+long oa_close(int fd) {
+    (void)fd;
+    return 0;
 }
 
 static void reset_out(void) {
@@ -135,6 +164,17 @@ static void test_path(void) {
     CHECK(strcmp(out, "/ext2/") == 0);
 }
 
+static void test_active_user(void) {
+    char user[32];
+    CHECK(oa_active_user(user, sizeof(user)) == 4);
+    CHECK(strcmp(user, "evil") == 0);
+    char path[64];
+    CHECK(oa_user_home_path(path, sizeof(path),
+                            "yui-shell-config.json") == 0);
+    CHECK(strcmp(path, "/users/evil/yui-shell-config.json") == 0);
+    CHECK(oa_user_home_path(path, 8, "x") != 0);
+}
+
 int main(void) {
     test_string();
     test_puts();
@@ -142,6 +182,7 @@ int main(void) {
     test_printf();
     test_split();
     test_path();
+    test_active_user();
     if (failures) {
         printf("libuser core tests: %d failure(s)\n", failures);
         return 1;
