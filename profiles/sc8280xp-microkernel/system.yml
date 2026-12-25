@@ -122,7 +122,10 @@ assembly:
     wlan0:
       component: wlan-sc8280xp@0.3.0
       domain: wlan
-      interfaces: [wlan.v1]
+      interfaces: [wlan.v1, net.v1]
+    lwip:
+      component: lwip@2.2.1
+      domain: dev
     display0:
       component: display-gop@0.1.0
       domain: xserver
@@ -176,9 +179,12 @@ assembly:
       startup: true
     wlan:
       component: system/wlan
-      endpoint: 14
       grants: [1, 4, 5]
       startup: {cpu: 2}
+    dev:
+      component: system/dev
+      grants: [1, 2, 4, 5]
+      startup: true
     worker:
       component: worker
       startup: {cpu: 1}
