@@ -602,7 +602,7 @@ static int spmi_byte(unsigned apid, unsigned address, int value) {
     return -1;
 }
 
-static int spmi_find_apid_owned(uint16_t ppid) {
+static int ekey_apid(void) {
     if (map_power_registers()) {
         return -1;
     }
@@ -612,16 +612,12 @@ static int spmi_find_apid_owned(uint16_t ppid) {
     }
     for (unsigned i = 0; i < count; i++) {
         uint32_t value = rd(g_spmi_core_va + 0x900 + 4 * i);
-        if (value && ((value >> 8) & 0xfffu) == ppid &&
+        if (value && ((value >> 8) & 0xfffu) == 0x488u &&
             (rd(g_spmi_cfg_va + 0x2700 + 4 * i) & 7u) == 0) {
             return (int)i;
         }
     }
     return -1;
-}
-
-static int ekey_apid(void) {
-    return spmi_find_apid_owned(0x488u);
 }
 
 static int ekey_3v3_set(bool on) {
@@ -1305,8 +1301,7 @@ static int assign_host_resources(sc8280xp_pcie_device_t *d,
 }
 
 static void configure_endpoint_pcie(unsigned bus, unsigned device,
-                                    unsigned function, uint8_t pcie_cap,
-                                    int verbose) {
+                                    unsigned function, uint8_t pcie_cap) {
     if (!pcie_cap) {
         return;
     }
@@ -1319,12 +1314,10 @@ static void configure_endpoint_pcie(unsigned bus, unsigned device,
     uint16_t linkctl = rd16(cfg + pcie_cap + 0x10u);
     uint16_t new_linkctl = (uint16_t)(linkctl & ~3u);
     wr16(cfg + pcie_cap + 0x10u, new_linkctl);
-    if (verbose) {
-        pcie_log("pcie: ep devctl=%x->%x/%x linkctl=%x->%x/%x linksta=%x\n",
-                devctl, new_devctl, rd16(cfg + pcie_cap + 0x08u),
-                linkctl, new_linkctl, rd16(cfg + pcie_cap + 0x10u),
-                rd16(cfg + pcie_cap + 0x12u));
-    }
+    pcie_log("pcie: ep devctl=%x->%x/%x linkctl=%x->%x/%x linksta=%x\n",
+            devctl, new_devctl, rd16(cfg + pcie_cap + 0x08u),
+            linkctl, new_linkctl, rd16(cfg + pcie_cap + 0x10u),
+            rd16(cfg + pcie_cap + 0x12u));
 }
 
 static void configure_endpoint_ext(unsigned bus, unsigned device,
@@ -1408,7 +1401,7 @@ int sc8280xp_pcie_probe_wlan(sc8280xp_pcie_device_t *out) {
     if (!d.pcie_cap) {
         d.pcie_cap = (uint8_t)find_pcie_cap(cfg_addr(1, 0, 0, 0));
     }
-    configure_endpoint_pcie(d.bus, d.device, d.function, d.pcie_cap, 1);
+    configure_endpoint_pcie(d.bus, d.device, d.function, d.pcie_cap);
     configure_endpoint_ext(d.bus, d.device, d.function);
     if (d.pcie_cap) {
         uint32_t link = cfg32(d.bus, d.device, d.function,
