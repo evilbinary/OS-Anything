@@ -843,16 +843,45 @@ int main(void) {
     }
     char line[144];
     oa_snprintf(line, sizeof(line),
-                "[dev] lwip %u.%u.%u.%u/24 gw %u.%u.%u.%u port %d ready\n",
-                LWIP_PORT_IP_A, LWIP_PORT_IP_B, LWIP_PORT_IP_C,
-                LWIP_PORT_IP_D, LWIP_PORT_IP_A, LWIP_PORT_IP_B,
-                LWIP_PORT_IP_C, LWIP_PORT_GW_D, g_port);
+                "[dev] lwip dhcp port %d ready\n", g_port);
     mk_console_puts(line);
+    char last_ip[16];
+    memset(last_ip, 0, sizeof(last_ip));
+    int last_link = -1;
+    unsigned int last_status_ms = 0;
     for (;;) {
         if (tcpip_poll() != 0) {
             mk_console_puts("[dev] poll failed\n");
             mk_clock_rpc(MK_OP_CLOCK_SLEEP, 100);
             continue;
+        }
+        unsigned int now = tcpip_now_ms();
+        if (last_status_ms == 0 || now - last_status_ms >= 5000) {
+            last_status_ms = now ? now : 1;
+            oa_snprintf(line, sizeof(line), "[dev] status link=%d ip=%d\n",
+                        tcpip_link_up(), tcpip_have_ip());
+            mk_console_puts(line);
+        }
+        int link = tcpip_link_up();
+        if (link != last_link) {
+            last_link = link;
+            mk_console_puts(link ? "[dev] link up\n" : "[dev] link down\n");
+        }
+        if (tcpip_have_ip()) {
+            char ip[16];
+            tcpip_ip_string(ip, sizeof(ip));
+            if (!text_eq(ip, last_ip)) {
+                for (unsigned int i = 0; i < sizeof(last_ip); i++) {
+                    last_ip[i] = ip[i];
+                    if (!ip[i]) {
+                        break;
+                    }
+                }
+                oa_snprintf(line, sizeof(line),
+                            "[dev] dhcp ip %s/24 port %d ready\n",
+                            ip, g_port);
+                mk_console_puts(line);
+            }
         }
         for (int i = 0; i < DEV_MAX_CONNS; i++) {
             dev_conn_t *c = &g_conns[i];
