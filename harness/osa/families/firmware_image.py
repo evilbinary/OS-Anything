@@ -15,7 +15,7 @@ import zlib
 from collections.abc import Callable
 from pathlib import Path
 
-from .. import assembly, binding_plan, builder, codegen_c, compile_pool, run_config as run_config_mod, spec, util
+from .. import assembly, binding_plan, builder, codegen_c, compile_pool, image_config, run_config as run_config_mod, spec, util
 from ..uboot_script import make_script_image
 from ..ext2_image import (
     BLOCK_SIZE as EXT2_BLOCK_SIZE,
@@ -160,42 +160,6 @@ CFLAGS_RISCV32 = [
 CFLAGS_USER = CFLAGS + USER_CFLAGS
 
 OPT_LEVELS = ("0", "1", "2", "3")
-
-
-def _build_cflags(build_cfg: dict, base_cflags: list[str]) -> list[str]:
-    flags = list(base_cflags)
-
-    def _text_list(value) -> list[str]:
-        if value is None:
-            return []
-        if isinstance(value, str):
-            return [value] if value else []
-        if isinstance(value, (list, tuple)):
-            return [str(item) for item in value if str(item)]
-        return []
-
-    opt_level = build_cfg.get("opt_level")
-    if opt_level is not None:
-        level = str(opt_level).strip()
-        if level.startswith("-O"):
-            level = level[2:]
-        elif level.startswith("O") or level.startswith("o"):
-            level = level[1:]
-        if level not in OPT_LEVELS:
-            raise ValueError(
-                f"unsupported build.opt_level {opt_level!r}; "
-                f"expected one of {', '.join(OPT_LEVELS)}"
-            )
-        replacement = f"-O{level}"
-        for index, flag in enumerate(flags):
-            if flag.startswith("-O"):
-                flags[index] = replacement
-                break
-        else:
-            flags.append(replacement)
-    for flag in _text_list(build_cfg.get("cflags")):
-        flags.append(flag)
-    return flags
 
 
 EXTRA_BIN = [
@@ -838,147 +802,6 @@ def _install_user_files(
             return
 
 
-def _identity_pin_hash(pin: str, salt_hex: str,
-                       iterations: int = 1000) -> str:
-    salt = salt_hex.encode("ascii")
-    digest = hashlib.sha256(salt + pin.encode("utf-8")).digest()
-    for _ in range(1, max(1, iterations)):
-        digest = hashlib.sha256(digest + salt).digest()
-    return digest.hex()
-
-
-def _users_json_bytes(build_cfg: dict) -> bytes | None:
-    users = build_cfg.get("users")
-    if not users:
-        return None
-    if not isinstance(users, list):
-        raise RuntimeError("build.users must be a list")
-    entries: list[dict] = []
-    seen_uids: set[int] = set()
-    seen_names: set[str] = set()
-    next_uid = 1000
-    for idx, raw in enumerate(users):
-        if not isinstance(raw, dict):
-            raise RuntimeError(f"build.users[{idx}] must be a mapping")
-        name = str(raw.get("name") or "")
-        pin = str(raw.get("pin") or "")
-        if not name or len(name) >= 32:
-            raise RuntimeError(f"build.users[{idx}] invalid name")
-        if not pin or len(pin) > 64:
-            raise RuntimeError(f"build.users[{idx}] invalid pin")
-        display = str(raw.get("display") or name)
-        if len(display) >= 40:
-            raise RuntimeError(f"build.users[{idx}] display too long")
-        avatar = str(raw.get("avatar") or "")
-        if len(avatar) >= 16:
-            raise RuntimeError(f"build.users[{idx}] avatar too long")
-        role = str(raw.get("role") or "standard").lower()
-        if role in ("admin", "administrator"):
-            role = "admin"
-        elif role in ("guest", "standard"):
-            pass
-        else:
-            raise RuntimeError(f"build.users[{idx}] invalid role: {role}")
-        uid = raw.get("uid")
-        if uid is None:
-            while next_uid in seen_uids:
-                next_uid += 1
-            uid = next_uid
-        try:
-            uid = int(uid)
-        except (TypeError, ValueError) as exc:
-            raise RuntimeError(f"build.users[{idx}] invalid uid") from exc
-        if uid < 1000 or uid >= 65534:
-            raise RuntimeError(f"build.users[{idx}] uid out of user range")
-        if uid in seen_uids:
-            raise RuntimeError(f"build.users[{idx}] duplicate uid {uid}")
-        if name in seen_names:
-            raise RuntimeError(f"build.users[{idx}] duplicate name {name}")
-        seen_uids.add(uid)
-        seen_names.add(name)
-        next_uid = max(next_uid, uid + 1)
-        salt = hashlib.sha256(
-            f"osa-users:{uid}:{name}".encode("utf-8")
-        ).hexdigest()[:16]
-        entries.append({
-            "uid": uid,
-            "name": name,
-            "display": display,
-            "role": role,
-            "auto_login": bool(raw.get("auto_login", False)),
-            "disabled": bool(raw.get("disabled", False)),
-            "avatar": avatar,
-            "pin_salt": salt,
-            "pin_hash": _identity_pin_hash(pin, salt),
-            "pin_iters": 1000,
-        })
-    document = {
-        "version": 1,
-        "next_uid": max((int(u["uid"]) for u in entries), default=1000) + 1,
-        "default_uid": 1000,
-        "users": entries,
-    }
-    return (json.dumps(document, ensure_ascii=False, separators=(",", ":")) +
-            "\n").encode("utf-8")
-
-
-def _identity_store_dir(assembly_plan: dict | None) -> str:
-    default = "/etc"
-    instances = (assembly_plan or {}).get("instances") or {}
-    inst = instances.get("identity") or {}
-    cfg = inst.get("config") if isinstance(inst, dict) else {}
-    if not isinstance(cfg, dict):
-        cfg = {}
-    nested = cfg.get("config") if isinstance(cfg.get("config"), dict) else {}
-    raw = nested.get("store_dir") or cfg.get("store_dir")
-    if not isinstance(raw, str) or not raw.startswith("/") or ".." in raw:
-        return default
-    clean = raw.rstrip("/")
-    if not clean or len(clean) >= 64:
-        return default
-    return clean
-
-
-def _fstab_text(run_cfg: dict, app_layout: dict,
-                build_cfg: dict | None = None,
-                store_dir: str = "/etc") -> str | None:
-    """Render image /etc/fstab from run mounts and app mount configs."""
-    lines: list[str] = []
-    bind_lines: list[str] = []
-    for mount in run_cfg.get("mounts") or []:
-        path = str(mount.get("path") or "")
-        source = str(mount.get("source") or "")
-        if path.startswith("/") and source.startswith("/"):
-            bind_lines.append(f"{path} {source}")
-    if build_cfg and build_cfg.get("users"):
-        store = _identity_store_dir({"instances": {
-            "identity": {"config": {"config": {"store_dir": store_dir}}}
-        }})
-        if not any(line.startswith(store + " ") for line in bind_lines):
-            bind_lines.append(f"{store} /ext2{store}")
-    if bind_lines:
-        lines.append("# target source")
-        lines.extend(bind_lines)
-
-    device_lines: list[str] = []
-    for app in (app_layout.get("apps") or {}).values():
-        for mount in app.get("mounts") or []:
-            if not isinstance(mount, dict):
-                continue
-            device = str(mount.get("device") or "")
-            path = str(mount.get("path") or "")
-            fs = str(mount.get("fs") or "")
-            if device and path.startswith("/") and fs:
-                device_lines.append(f"{device} {path} {fs}")
-    if device_lines:
-        lines.append("# device mountpoint fs")
-        lines.extend(device_lines)
-
-    if not lines:
-        return None
-    return "\n".join(lines) + "\n"
-
-
 def _resolve_providers(root: Path, system: dict) -> dict[str, str]:
     """Map interface ids to the components selected by the system profile."""
     providers: dict[str, str] = {}
@@ -1162,120 +985,6 @@ def _resolve_user_app(
     }
 
 
-def _c_string(value: object) -> str:
-    text = str(value if value is not None else "")
-    text = text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ")
-    return f'"{text}"'
-
-
-def _write_assembly_header(path: Path, plan: dict) -> None:
-    domains = list((plan.get("domains") or {}).items())
-    instances = list((plan.get("instances") or {}).values())
-    links = list(plan.get("links") or [])
-    lines = [
-        "/* Generated from AssemblyPlan; do not edit. */",
-        "#ifndef OA_ASSEMBLY_GENERATED_H",
-        "#define OA_ASSEMBLY_GENERATED_H",
-        "",
-        "typedef struct {",
-        "    const char *name;",
-        "    const char *kind;",
-        "    const char *entry;",
-        "} oa_assembly_domain_t;",
-        "",
-        "typedef struct {",
-        "    const char *name;",
-        "    const char *component;",
-        "    const char *domain;",
-        "    const char *implementation;",
-        "    int endpoint;",
-        "    int device_id;",
-        "} oa_assembly_instance_t;",
-        "",
-        "typedef struct {",
-        "    const char *consumer;",
-        "    const char *interface_id;",
-        "    const char *provider;",
-        "    const char *binding;",
-        "    const char *transport;",
-        "    const char *address;",
-        "} oa_assembly_link_t;",
-        "",
-    ]
-    if domains:
-        lines.append("static const oa_assembly_domain_t g_oa_domains[] = {")
-        for name, info in domains:
-            lines.append(
-                "    {"
-                + ", ".join(
-                    [
-                        _c_string(name),
-                        _c_string(info.get("kind")),
-                        _c_string(info.get("entry") or ""),
-                    ]
-                )
-                + "},"
-            )
-        lines.append("};")
-    else:
-        lines.append(
-            "static const oa_assembly_domain_t g_oa_domains[] = {{\"\", \"\", \"\"}};"
-        )
-    lines.append(f"#define OA_ASSEMBLY_DOMAIN_COUNT {len(domains)}")
-    lines.append("")
-    if instances:
-        lines.append("static const oa_assembly_instance_t g_oa_instances[] = {")
-        for info in instances:
-            lines.append(
-                "    {"
-                + ", ".join(
-                    [
-                        _c_string(info.get("name")),
-                        _c_string(info.get("component")),
-                        _c_string(info.get("domain")),
-                        _c_string(info.get("implementation") or ""),
-                        str(int(info.get("endpoint") or 0)),
-                        str(int(info.get("device_id") or 0)),
-                    ]
-                )
-                + "},"
-            )
-        lines.append("};")
-    else:
-        lines.append(
-            "static const oa_assembly_instance_t g_oa_instances[] = "
-            "{{\"\", \"\", \"\", \"\", 0, 0}};"
-        )
-    lines.append(f"#define OA_ASSEMBLY_INSTANCE_COUNT {len(instances)}")
-    lines.append("")
-    if links:
-        lines.append("static const oa_assembly_link_t g_oa_links[] = {")
-        for link in links:
-            lines.append(
-                "    {"
-                + ", ".join(
-                    [
-                        _c_string(link.get("consumer")),
-                        _c_string(link.get("interface")),
-                        _c_string(link.get("provider")),
-                        _c_string(link.get("binding")),
-                        _c_string(link.get("transport") or ""),
-                        _c_string(link.get("address") or ""),
-                    ]
-                )
-                + "},"
-            )
-        lines.append("};")
-    else:
-        lines.append(
-            "static const oa_assembly_link_t g_oa_links[] = "
-            "{{\"\", \"\", \"\", \"\", \"\", \"\"}};"
-        )
-    lines.append(f"#define OA_ASSEMBLY_LINK_COUNT {len(links)}")
-    lines += ["", "#endif /* OA_ASSEMBLY_GENERATED_H */", ""]
-    util.write_text_if_changed(path, "\n".join(lines))
-
-
 def _embedded_app_symbol(
     name: str, embed_all: bool, embedded: set[str]
 ) -> str | None:
@@ -1376,7 +1085,7 @@ def _write_kernel_apps_header(
                 "    {"
                 + ", ".join(
                     [
-                        _c_string(name),
+                        image_config.c_string(name),
                         elf_expr,
                         size_expr,
                         str(endpoint),
@@ -1398,63 +1107,6 @@ def _write_kernel_apps_header(
         lines.append("#define OA_KERNEL_APP_COUNT 0")
     lines += ["", "#endif /* OA_KERNEL_APPS_GENERATED_H */", ""]
     util.write_text_if_changed(path, "\n".join(lines))
-
-
-def _write_build_info_header(path: Path, system: dict, platform: dict) -> None:
-    meta = system.get("metadata") or {}
-    board = platform.get("board") or {}
-    cpu = platform.get("cpu") or {}
-
-    model = str(cpu.get("model") or "unknown cpu")
-    display_names = {
-        "cortex-a76": "Cortex-A76",
-        "cortex-a55": "Cortex-A55",
-        "cortex-a53": "Cortex-A53",
-        "cortex-a35": "Cortex-A35",
-        "cortex-a9": "Cortex-A9",
-        "cortex-a8": "Cortex-A8",
-        "cortex-a7": "Cortex-A7",
-        "cortex-a15": "Cortex-A15",
-        "arm926": "ARM926EJ-S",
-        "arm926ej-s": "ARM926EJ-S",
-        "arm1176": "ARM1176EJ-S",
-        "rv64": "RV64",
-        "riscv64": "RV64",
-        "x86_64": "x86-64",
-        "qemu64": "QEMU64",
-        "x86": "x86",
-        "qemu32": "QEMU32",
-    }
-    cpu_text = display_names.get(model.lower(), model)
-    if cpu.get("cores"):
-        cpu_text += f" x{cpu['cores']}"
-    if cpu.get("clock"):
-        cpu_text += f" @ {cpu['clock']}"
-
-    board_name = str(board.get("model") or platform.get("id") or "unknown board")
-    soc = board.get("soc")
-    board_text = f"{board_name} ({soc})" if soc else board_name
-    firmware = board.get("firmware") or platform.get("firmware") or "baremetal"
-    homepage = (
-        meta.get("homepage")
-        or meta.get("repository")
-        or "https://github.com/evilbinary/OS-Anything"
-    )
-
-    lines = [
-        "#ifndef OA_BUILD_INFO_H",
-        "#define OA_BUILD_INFO_H",
-        f"#define OA_SYSTEM_NAME {_c_string(meta.get('name') or 'OS-Anything')}",
-        f"#define OA_SYSTEM_VERSION {_c_string(meta.get('version') or '0.0.0')}",
-        f"#define OA_PROJECT_URL {_c_string(homepage)}",
-        f"#define OA_PROJECT_AUTHOR {_c_string(meta.get('author') or '')}",
-        f"#define OA_BOARD_SUMMARY {_c_string(board_text)}",
-        f"#define OA_FIRMWARE_NAME {_c_string(firmware)}",
-        f"#define OA_CPU_SUMMARY {_c_string(cpu_text)}",
-        f"#define OA_PLATFORM_ID {_c_string(platform.get('id') or '')}",
-        "#endif",
-    ]
-    util.write_text_if_changed(path, "\n".join(lines) + "\n")
 
 
 def _write_user_elf_c(path: Path, symbol: str, data: bytes) -> None:
@@ -2055,7 +1707,7 @@ def build(
     try:
         flag_build_cfg = dict(family.get("build") or {})
         flag_build_cfg.update(system.get("build") or {})
-        cflags = _build_cflags(flag_build_cfg, cflags)
+        cflags = image_config.build_cflags(flag_build_cfg, cflags)
     except ValueError as exc:
         return _error(str(exc))
 
@@ -2326,11 +1978,11 @@ def build(
     build_dir = out_dir / "build"
     build_dir.mkdir(parents=True, exist_ok=True)
     info_header = build_dir / "oa_build_info.h"
-    _write_build_info_header(
+    image_config.write_build_info_header(
         info_header, system, plan.get("platform") or {}
     )
     if assembly_plan:
-        _write_assembly_header(build_dir / "oa_assembly.generated.h", assembly_plan)
+        image_config.write_assembly_header(build_dir / "oa_assembly.generated.h", assembly_plan)
     codegen_c.write_common_headers(build_dir, app_layout)
     info_flags = ["-include", str(info_header)]
     image_dir = out_dir / "image"
@@ -2871,18 +2523,11 @@ def build(
             else:
                 data = bytes(size)
             ext2_files.append({"path": file_spec["path"], "data": data})
-        users_data = _users_json_bytes(build_cfg)
-        store_dir = _identity_store_dir(assembly_plan)
-        if users_data is not None:
+        for generated in image_config.image_config_files(
+                system, assembly_plan, run_cfg, app_layout):
             ext2_files.append({
-                "path": store_dir.lstrip("/") + "/users.json",
-                "data": users_data,
-            })
-        fstab = _fstab_text(run_cfg, app_layout, build_cfg, store_dir)
-        if fstab is not None:
-            ext2_files.append({
-                "path": "etc/fstab",
-                "data": fstab.encode("utf-8"),
+                "path": generated["path"],
+                "data": generated["data"],
             })
         _install_user_files(
             image_dir,

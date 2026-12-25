@@ -8,11 +8,13 @@ from __future__ import annotations
 import json
 import unittest
 
-from osa.families.firmware_image import (
-    _fstab_text,
-    _identity_pin_hash,
-    _identity_store_dir,
-    _users_json_bytes,
+from osa.image_config import (
+    fstab_text,
+    generated_config_files,
+    identity_pin_hash,
+    identity_store_dir,
+    image_config_files,
+    users_json_bytes,
 )
 
 
@@ -42,7 +44,7 @@ def sample_users() -> dict:
 
 class UsersImageTest(unittest.TestCase):
     def test_users_json_fields_and_pin_hash(self) -> None:
-        data = _users_json_bytes(sample_users())
+        data = users_json_bytes(sample_users())
         self.assertIsNotNone(data)
         self.assertNotIn(b"1234", data)
         self.assertNotIn(b"2468", data)
@@ -59,7 +61,7 @@ class UsersImageTest(unittest.TestCase):
         self.assertEqual(len(admin["pin_salt"]), 16)
         self.assertEqual(
             admin["pin_hash"],
-            _identity_pin_hash("1234", admin["pin_salt"], 1000),
+            identity_pin_hash("1234", admin["pin_salt"], 1000),
         )
         self.assertEqual(doc["users"][1]["avatar"], "bird")
         self.assertFalse(doc["users"][1]["auto_login"])
@@ -68,19 +70,19 @@ class UsersImageTest(unittest.TestCase):
         bad = sample_users()
         bad["users"][1]["uid"] = 1000
         with self.assertRaisesRegex(RuntimeError, "duplicate uid"):
-            _users_json_bytes(bad)
+            users_json_bytes(bad)
         bad = sample_users()
         bad["users"][1]["name"] = "yui"
         with self.assertRaisesRegex(RuntimeError, "duplicate name"):
-            _users_json_bytes(bad)
+            users_json_bytes(bad)
         bad = sample_users()
         bad["users"][0]["role"] = "root"
         with self.assertRaisesRegex(RuntimeError, "invalid role"):
-            _users_json_bytes(bad)
-        self.assertIsNone(_users_json_bytes({}))
+            users_json_bytes(bad)
+        self.assertIsNone(users_json_bytes({}))
 
     def test_fstab_binds_generated_system_mount(self) -> None:
-        text = _fstab_text(
+        text = fstab_text(
             {"mounts": [{"path": "/bin", "source": "/ext2/bin"}]},
             {},
             sample_users(),
@@ -88,7 +90,7 @@ class UsersImageTest(unittest.TestCase):
         self.assertIsNotNone(text)
         self.assertIn("/bin /ext2/bin", text)
         self.assertIn("/etc /ext2/etc", text)
-        custom = _fstab_text(
+        custom = fstab_text(
             {"mounts": [{"path": "/etc", "source": "/custom/etc"}]},
             {},
             sample_users(),
@@ -100,14 +102,27 @@ class UsersImageTest(unittest.TestCase):
         plan = {"instances": {"identity": {
             "config": {"config": {"store_dir": "/data/accounts"}}
         }}}
-        self.assertEqual(_identity_store_dir(plan), "/data/accounts")
-        self.assertEqual(_identity_store_dir({"instances": {
+        self.assertEqual(identity_store_dir(plan), "/data/accounts")
+        files = generated_config_files({"build": sample_users()}, plan)
+        self.assertEqual(len(files), 1)
+        self.assertEqual(files[0]["path"], "data/accounts/users.json")
+        self.assertEqual(files[0]["mode"], 0o100600)
+        self.assertEqual(files[0]["data"], users_json_bytes(sample_users()))
+        all_files = image_config_files(
+            {"build": sample_users()}, plan, {"mounts": []}, {}
+        )
+        self.assertEqual([f["path"] for f in all_files],
+                         ["data/accounts/users.json", "etc/fstab"])
+        self.assertIn(b"/data/accounts /ext2/data/accounts",
+                      all_files[1]["data"])
+        self.assertEqual(all_files[1]["mode"], 0o100644)
+        self.assertEqual(identity_store_dir({"instances": {
             "identity": {"config": {"store_dir": "/var/accounts/"}}
         }}), "/var/accounts")
-        self.assertEqual(_identity_store_dir({"instances": {
+        self.assertEqual(identity_store_dir({"instances": {
             "identity": {"config": {"config": {"store_dir": "../bad"}}}
         }}), "/etc")
-        text = _fstab_text(
+        text = fstab_text(
             {"mounts": []}, {}, sample_users(), "/data/accounts"
         )
         self.assertIn("/data/accounts /ext2/data/accounts", text)
