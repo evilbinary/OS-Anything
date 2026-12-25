@@ -752,6 +752,17 @@ def _create_disks(image_dir: Path, run_cfg: dict,
             format_oafs2(path)
 
 
+def _expand_source_dir(source_root: Path, raw_path: str) -> list[tuple[str, bytes]]:
+    out: list[tuple[str, bytes]] = []
+    for path in sorted(source_root.rglob("*")):
+        if not path.is_file():
+            continue
+        rel = path.relative_to(source_root).as_posix()
+        dst = f"{raw_path}/{rel}" if raw_path else rel
+        out.append((dst, path.read_bytes()))
+    return out
+
+
 def _expand_user_files(
     root: Path,
     user_images: dict[str, bytes],
@@ -768,9 +779,12 @@ def _expand_user_files(
             source_path = Path(str(entry["source"]))
             if not source_path.is_absolute():
                 source_path = root / source_path
-            if not source_path.is_file():
+            if source_path.is_dir():
+                out.extend(_expand_source_dir(source_path, raw_path))
+            elif source_path.is_file():
+                out.append((raw_path, source_path.read_bytes()))
+            else:
                 raise RuntimeError(f"user_files source not found: {source_path}")
-            out.append((raw_path, source_path.read_bytes()))
             continue
         if entry.get("source_dir") is not None:
             source_root = Path(str(entry["source_dir"]))
@@ -780,12 +794,7 @@ def _expand_user_files(
                 raise RuntimeError(
                     f"user_files source_dir not found: {source_root}"
                 )
-            for path in sorted(source_root.rglob("*")):
-                if not path.is_file():
-                    continue
-                rel = path.relative_to(source_root).as_posix()
-                dst = f"{raw_path}/{rel}" if raw_path else rel
-                out.append((dst, path.read_bytes()))
+            out.extend(_expand_source_dir(source_root, raw_path))
             continue
         if not raw_path:
             continue
@@ -1851,7 +1860,16 @@ def _build_fingerprint(
             source_path = Path(str(source))
             if not source_path.is_absolute():
                 source_path = root / source_path
-            if source_path.is_file():
+            if source_path.is_dir():
+                for path in sorted(source_path.rglob("*")):
+                    if not path.is_file():
+                        continue
+                    rel = path.relative_to(source_path).as_posix()
+                    add(
+                        f"user_dir:{str(entry.get('path') or '')}/{rel}",
+                        path.read_bytes(),
+                    )
+            elif source_path.is_file():
                 add(f"user_file:{source_path.relative_to(root).as_posix()}",
                     source_path.read_bytes())
         source_dir = entry.get("source_dir")

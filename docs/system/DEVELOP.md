@@ -664,7 +664,7 @@ components:
 | `user_apps` | EL0 进程列表；字符串或 `{id, component, embed}` |
 | `user_libs` | 链接进所有用户 app 的库 |
 | `embed_all_users` | `true` 把所有用户 ELF 嵌入内核镜像；`false` 只嵌入 app 配置 `embed: true` 的 ELF（未配置时兼容旧行为：init 或首个 app） |
-| `user_files` | 安装到 ext2 的文件/程序 |
+| `user_files` | 安装到 ext2 的文件/程序：`source` 支持单文件或目录递归、`source_dir` 同目录递归、`text`/`app`/`data` 生成内容 |
 | `ext2_files` | 生成指定大小/模式的 ext2 测试文件 |
 | `reproducible` | 可复现构建标记 |
 
