@@ -1097,12 +1097,12 @@
           "id": "lock_card",
           "type": "View",
           "position": [
-            190,
-            50
+            0,
+            0
           ],
           "size": [
-            900,
-            620
+            1280,
+            720
           ],
           "layout": {
             "type": "absolute"
@@ -1113,39 +1113,146 @@
               "type": "Label",
               "position": [
                 0,
-                24
+                96
               ],
               "size": [
-                900,
-                34
+                1280,
+                22
               ],
               "text": "Session Locked",
               "textAlign": "center"
             },
             {
+              "id": "lock_hero_avatar",
+              "type": "View",
+              "variant": "lock-hero-avatar",
+              "position": [
+                560,
+                148
+              ],
+              "size": [
+                160,
+                160
+              ],
+              "layout": {
+                "type": "absolute"
+              },
+              "children": [
+                {
+                  "id": "lock_hero_initial",
+                  "type": "Label",
+                  "variant": "lock-hero-initial",
+                  "position": [
+                    0,
+                    0
+                  ],
+                  "size": [
+                    160,
+                    160
+                  ],
+                  "text": "",
+                  "textAlign": "center"
+                }
+              ]
+            },
+            {
+              "id": "lock_hero_name",
+              "type": "Label",
+              "variant": "lock-hero-name",
+              "position": [
+                0,
+                328
+              ],
+              "size": [
+                1280,
+                40
+              ],
+              "text": "",
+              "textAlign": "center"
+            },
+            {
               "id": "lock_subtitle",
+              "type": "Label",
+              "variant": "lock-subtitle",
+              "position": [
+                0,
+                372
+              ],
+              "size": [
+                1280,
+                22
+              ],
+              "text": "Administrator",
+              "textAlign": "center"
+            },
+            {
+              "id": "lock_pin",
+              "type": "Input",
+              "position": [
+                500,
+                424
+              ],
+              "size": [
+                240,
+                32
+              ],
+              "placeholder": "Enter PIN",
+              "maxLength": 16,
+              "password": true
+            },
+            {
+              "id": "lock_submit_btn",
+              "type": "Button",
+              "variant": "lock-arrow",
+              "position": [
+                748,
+                424
+              ],
+              "size": [
+                32,
+                32
+              ],
+              "text": ">",
+              "events": {}
+            },
+            {
+              "id": "lock_hint",
               "type": "Label",
               "position": [
                 0,
-                62
+                476
               ],
               "size": [
-                900,
+                1280,
                 22
               ],
-              "text": "Choose an account to unlock",
+              "text": "",
               "textAlign": "center"
+            },
+            {
+              "id": "lock_accounts_label",
+              "type": "Label",
+              "position": [
+                48,
+                614
+              ],
+              "size": [
+                240,
+                18
+              ],
+              "text": "Accounts",
+              "textAlign": "left"
             },
             {
               "id": "lock_users",
               "type": "View",
               "position": [
-                60,
-                104
+                48,
+                640
               ],
               "size": [
-                780,
-                348
+                772,
+                52
               ],
               "layout": {
                 "type": "absolute"
@@ -1160,8 +1267,8 @@
                     0
                   ],
                   "size": [
-                    180,
-                    164
+                    184,
+                    52
                   ],
                   "layout": {
                     "type": "absolute"
@@ -1172,12 +1279,12 @@
                       "type": "View",
                       "variant": "lock-avatar",
                       "position": [
-                        60,
-                        16
+                        10,
+                        8
                       ],
                       "size": [
-                        60,
-                        60
+                        36,
+                        36
                       ],
                       "layout": {
                         "type": "absolute"
@@ -1192,8 +1299,8 @@
                             0
                           ],
                           "size": [
-                            60,
-                            60
+                            36,
+                            36
                           ],
                           "text": "",
                           "textAlign": "center"
@@ -1205,30 +1312,30 @@
                       "type": "Label",
                       "variant": "lock-user-name",
                       "position": [
-                        0,
-                        86
+                        56,
+                        7
                       ],
                       "size": [
-                        180,
-                        24
+                        118,
+                        19
                       ],
                       "text": "",
-                      "textAlign": "center"
+                      "textAlign": "left"
                     },
                     {
                       "id": "lock_user_role_0",
                       "type": "Label",
                       "variant": "lock-user-role",
                       "position": [
-                        0,
-                        112
+                        56,
+                        26
                       ],
                       "size": [
-                        180,
-                        18
+                        118,
+                        16
                       ],
                       "text": "",
-                      "textAlign": "center"
+                      "textAlign": "left"
                     },
                     {
                       "id": "lock_user_btn_0",
@@ -1239,8 +1346,8 @@
                         0
                       ],
                       "size": [
-                        180,
-                        164
+                        184,
+                        52
                       ],
                       "text": "",
                       "events": {}
@@ -1252,12 +1359,12 @@
                   "type": "View",
                   "variant": "lock-tile",
                   "position": [
-                    200,
+                    0,
                     0
                   ],
                   "size": [
-                    180,
-                    164
+                    184,
+                    52
                   ],
                   "layout": {
                     "type": "absolute"
@@ -1268,12 +1375,12 @@
                       "type": "View",
                       "variant": "lock-avatar",
                       "position": [
-                        60,
-                        16
+                        10,
+                        8
                       ],
                       "size": [
-                        60,
-                        60
+                        36,
+                        36
                       ],
                       "layout": {
                         "type": "absolute"
@@ -1288,8 +1395,8 @@
                             0
                           ],
                           "size": [
-                            60,
-                            60
+                            36,
+                            36
                           ],
                           "text": "",
                           "textAlign": "center"
@@ -1301,30 +1408,30 @@
                       "type": "Label",
                       "variant": "lock-user-name",
                       "position": [
-                        0,
-                        86
+                        56,
+                        7
                       ],
                       "size": [
-                        180,
-                        24
+                        118,
+                        19
                       ],
                       "text": "",
-                      "textAlign": "center"
+                      "textAlign": "left"
                     },
                     {
                       "id": "lock_user_role_1",
                       "type": "Label",
                       "variant": "lock-user-role",
                       "position": [
-                        0,
-                        112
+                        56,
+                        26
                       ],
                       "size": [
-                        180,
-                        18
+                        118,
+                        16
                       ],
                       "text": "",
-                      "textAlign": "center"
+                      "textAlign": "left"
                     },
                     {
                       "id": "lock_user_btn_1",
@@ -1335,8 +1442,8 @@
                         0
                       ],
                       "size": [
-                        180,
-                        164
+                        184,
+                        52
                       ],
                       "text": "",
                       "events": {}
@@ -1348,12 +1455,12 @@
                   "type": "View",
                   "variant": "lock-tile",
                   "position": [
-                    400,
+                    0,
                     0
                   ],
                   "size": [
-                    180,
-                    164
+                    184,
+                    52
                   ],
                   "layout": {
                     "type": "absolute"
@@ -1364,12 +1471,12 @@
                       "type": "View",
                       "variant": "lock-avatar",
                       "position": [
-                        60,
-                        16
+                        10,
+                        8
                       ],
                       "size": [
-                        60,
-                        60
+                        36,
+                        36
                       ],
                       "layout": {
                         "type": "absolute"
@@ -1384,8 +1491,8 @@
                             0
                           ],
                           "size": [
-                            60,
-                            60
+                            36,
+                            36
                           ],
                           "text": "",
                           "textAlign": "center"
@@ -1397,30 +1504,30 @@
                       "type": "Label",
                       "variant": "lock-user-name",
                       "position": [
-                        0,
-                        86
+                        56,
+                        7
                       ],
                       "size": [
-                        180,
-                        24
+                        118,
+                        19
                       ],
                       "text": "",
-                      "textAlign": "center"
+                      "textAlign": "left"
                     },
                     {
                       "id": "lock_user_role_2",
                       "type": "Label",
                       "variant": "lock-user-role",
                       "position": [
-                        0,
-                        112
+                        56,
+                        26
                       ],
                       "size": [
-                        180,
-                        18
+                        118,
+                        16
                       ],
                       "text": "",
-                      "textAlign": "center"
+                      "textAlign": "left"
                     },
                     {
                       "id": "lock_user_btn_2",
@@ -1431,8 +1538,8 @@
                         0
                       ],
                       "size": [
-                        180,
-                        164
+                        184,
+                        52
                       ],
                       "text": "",
                       "events": {}
@@ -1444,12 +1551,12 @@
                   "type": "View",
                   "variant": "lock-tile",
                   "position": [
-                    600,
+                    0,
                     0
                   ],
                   "size": [
-                    180,
-                    164
+                    184,
+                    52
                   ],
                   "layout": {
                     "type": "absolute"
@@ -1460,12 +1567,12 @@
                       "type": "View",
                       "variant": "lock-avatar",
                       "position": [
-                        60,
-                        16
+                        10,
+                        8
                       ],
                       "size": [
-                        60,
-                        60
+                        36,
+                        36
                       ],
                       "layout": {
                         "type": "absolute"
@@ -1480,8 +1587,8 @@
                             0
                           ],
                           "size": [
-                            60,
-                            60
+                            36,
+                            36
                           ],
                           "text": "",
                           "textAlign": "center"
@@ -1493,30 +1600,30 @@
                       "type": "Label",
                       "variant": "lock-user-name",
                       "position": [
-                        0,
-                        86
+                        56,
+                        7
                       ],
                       "size": [
-                        180,
-                        24
+                        118,
+                        19
                       ],
                       "text": "",
-                      "textAlign": "center"
+                      "textAlign": "left"
                     },
                     {
                       "id": "lock_user_role_3",
                       "type": "Label",
                       "variant": "lock-user-role",
                       "position": [
-                        0,
-                        112
+                        56,
+                        26
                       ],
                       "size": [
-                        180,
-                        18
+                        118,
+                        16
                       ],
                       "text": "",
-                      "textAlign": "center"
+                      "textAlign": "left"
                     },
                     {
                       "id": "lock_user_btn_3",
@@ -1527,8 +1634,8 @@
                         0
                       ],
                       "size": [
-                        180,
-                        164
+                        184,
+                        52
                       ],
                       "text": "",
                       "events": {}
@@ -1541,11 +1648,11 @@
                   "variant": "lock-tile",
                   "position": [
                     0,
-                    176
+                    0
                   ],
                   "size": [
-                    180,
-                    164
+                    184,
+                    52
                   ],
                   "layout": {
                     "type": "absolute"
@@ -1556,12 +1663,12 @@
                       "type": "View",
                       "variant": "lock-avatar",
                       "position": [
-                        60,
-                        16
+                        10,
+                        8
                       ],
                       "size": [
-                        60,
-                        60
+                        36,
+                        36
                       ],
                       "layout": {
                         "type": "absolute"
@@ -1576,8 +1683,8 @@
                             0
                           ],
                           "size": [
-                            60,
-                            60
+                            36,
+                            36
                           ],
                           "text": "",
                           "textAlign": "center"
@@ -1589,30 +1696,30 @@
                       "type": "Label",
                       "variant": "lock-user-name",
                       "position": [
-                        0,
-                        86
+                        56,
+                        7
                       ],
                       "size": [
-                        180,
-                        24
+                        118,
+                        19
                       ],
                       "text": "",
-                      "textAlign": "center"
+                      "textAlign": "left"
                     },
                     {
                       "id": "lock_user_role_4",
                       "type": "Label",
                       "variant": "lock-user-role",
                       "position": [
-                        0,
-                        112
+                        56,
+                        26
                       ],
                       "size": [
-                        180,
-                        18
+                        118,
+                        16
                       ],
                       "text": "",
-                      "textAlign": "center"
+                      "textAlign": "left"
                     },
                     {
                       "id": "lock_user_btn_4",
@@ -1623,8 +1730,8 @@
                         0
                       ],
                       "size": [
-                        180,
-                        164
+                        184,
+                        52
                       ],
                       "text": "",
                       "events": {}
@@ -1636,12 +1743,12 @@
                   "type": "View",
                   "variant": "lock-tile",
                   "position": [
-                    200,
-                    176
+                    0,
+                    0
                   ],
                   "size": [
-                    180,
-                    164
+                    184,
+                    52
                   ],
                   "layout": {
                     "type": "absolute"
@@ -1652,12 +1759,12 @@
                       "type": "View",
                       "variant": "lock-avatar",
                       "position": [
-                        60,
-                        16
+                        10,
+                        8
                       ],
                       "size": [
-                        60,
-                        60
+                        36,
+                        36
                       ],
                       "layout": {
                         "type": "absolute"
@@ -1672,8 +1779,8 @@
                             0
                           ],
                           "size": [
-                            60,
-                            60
+                            36,
+                            36
                           ],
                           "text": "",
                           "textAlign": "center"
@@ -1685,30 +1792,30 @@
                       "type": "Label",
                       "variant": "lock-user-name",
                       "position": [
-                        0,
-                        86
+                        56,
+                        7
                       ],
                       "size": [
-                        180,
-                        24
+                        118,
+                        19
                       ],
                       "text": "",
-                      "textAlign": "center"
+                      "textAlign": "left"
                     },
                     {
                       "id": "lock_user_role_5",
                       "type": "Label",
                       "variant": "lock-user-role",
                       "position": [
-                        0,
-                        112
+                        56,
+                        26
                       ],
                       "size": [
-                        180,
-                        18
+                        118,
+                        16
                       ],
                       "text": "",
-                      "textAlign": "center"
+                      "textAlign": "left"
                     },
                     {
                       "id": "lock_user_btn_5",
@@ -1719,8 +1826,8 @@
                         0
                       ],
                       "size": [
-                        180,
-                        164
+                        184,
+                        52
                       ],
                       "text": "",
                       "events": {}
@@ -1732,12 +1839,12 @@
                   "type": "View",
                   "variant": "lock-tile",
                   "position": [
-                    400,
-                    176
+                    0,
+                    0
                   ],
                   "size": [
-                    180,
-                    164
+                    184,
+                    52
                   ],
                   "layout": {
                     "type": "absolute"
@@ -1748,12 +1855,12 @@
                       "type": "View",
                       "variant": "lock-avatar",
                       "position": [
-                        60,
-                        16
+                        10,
+                        8
                       ],
                       "size": [
-                        60,
-                        60
+                        36,
+                        36
                       ],
                       "layout": {
                         "type": "absolute"
@@ -1768,8 +1875,8 @@
                             0
                           ],
                           "size": [
-                            60,
-                            60
+                            36,
+                            36
                           ],
                           "text": "",
                           "textAlign": "center"
@@ -1781,30 +1888,30 @@
                       "type": "Label",
                       "variant": "lock-user-name",
                       "position": [
-                        0,
-                        86
+                        56,
+                        7
                       ],
                       "size": [
-                        180,
-                        24
+                        118,
+                        19
                       ],
                       "text": "",
-                      "textAlign": "center"
+                      "textAlign": "left"
                     },
                     {
                       "id": "lock_user_role_6",
                       "type": "Label",
                       "variant": "lock-user-role",
                       "position": [
-                        0,
-                        112
+                        56,
+                        26
                       ],
                       "size": [
-                        180,
-                        18
+                        118,
+                        16
                       ],
                       "text": "",
-                      "textAlign": "center"
+                      "textAlign": "left"
                     },
                     {
                       "id": "lock_user_btn_6",
@@ -1815,8 +1922,8 @@
                         0
                       ],
                       "size": [
-                        180,
-                        164
+                        184,
+                        52
                       ],
                       "text": "",
                       "events": {}
@@ -1828,12 +1935,12 @@
                   "type": "View",
                   "variant": "lock-tile",
                   "position": [
-                    600,
-                    176
+                    0,
+                    0
                   ],
                   "size": [
-                    180,
-                    164
+                    184,
+                    52
                   ],
                   "layout": {
                     "type": "absolute"
@@ -1844,12 +1951,12 @@
                       "type": "View",
                       "variant": "lock-avatar",
                       "position": [
-                        60,
-                        16
+                        10,
+                        8
                       ],
                       "size": [
-                        60,
-                        60
+                        36,
+                        36
                       ],
                       "layout": {
                         "type": "absolute"
@@ -1864,8 +1971,8 @@
                             0
                           ],
                           "size": [
-                            60,
-                            60
+                            36,
+                            36
                           ],
                           "text": "",
                           "textAlign": "center"
@@ -1877,30 +1984,30 @@
                       "type": "Label",
                       "variant": "lock-user-name",
                       "position": [
-                        0,
-                        86
+                        56,
+                        7
                       ],
                       "size": [
-                        180,
-                        24
+                        118,
+                        19
                       ],
                       "text": "",
-                      "textAlign": "center"
+                      "textAlign": "left"
                     },
                     {
                       "id": "lock_user_role_7",
                       "type": "Label",
                       "variant": "lock-user-role",
                       "position": [
-                        0,
-                        112
+                        56,
+                        26
                       ],
                       "size": [
-                        180,
-                        18
+                        118,
+                        16
                       ],
                       "text": "",
-                      "textAlign": "center"
+                      "textAlign": "left"
                     },
                     {
                       "id": "lock_user_btn_7",
@@ -1911,8 +2018,8 @@
                         0
                       ],
                       "size": [
-                        180,
-                        164
+                        184,
+                        52
                       ],
                       "text": "",
                       "events": {}
@@ -1920,65 +2027,6 @@
                   ]
                 }
               ]
-            },
-            {
-              "id": "lock_pin",
-              "type": "Input",
-              "position": [
-                330,
-                476
-              ],
-              "size": [
-                240,
-                32
-              ],
-              "placeholder": "Enter PIN",
-              "maxLength": 16,
-              "password": true
-            },
-            {
-              "id": "lock_unlock_btn",
-              "type": "Button",
-              "variant": "lock-primary",
-              "position": [
-                330,
-                528
-              ],
-              "size": [
-                112,
-                32
-              ],
-              "text": "Unlock",
-              "events": {}
-            },
-            {
-              "id": "lock_logout_btn",
-              "type": "Button",
-              "variant": "lock-secondary",
-              "position": [
-                458,
-                528
-              ],
-              "size": [
-                112,
-                32
-              ],
-              "text": "Logout",
-              "events": {}
-            },
-            {
-              "id": "lock_hint",
-              "type": "Label",
-              "position": [
-                0,
-                574
-              ],
-              "size": [
-                900,
-                22
-              ],
-              "text": "",
-              "textAlign": "center"
             }
           ]
         }

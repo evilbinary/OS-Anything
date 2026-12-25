@@ -3853,38 +3853,29 @@
     {
       "selector": "#lock_screen",
       "style": {
-        "bgColor": "#05060AF2"
+        "bgColor": "#0B0F19",
+        "bgGradient": "linear vertical #141B2B #070A11"
       }
     },
     {
       "selector": "#lock_card",
       "style": {
-        "bgColor": "#161822E6",
-        "borderRadius": 28,
-        "borderColor": "#FFFFFF2E",
-        "borderWidth": 1,
-        "shadow": {
-          "offsetX": 0,
-          "offsetY": 14,
-          "blur": 36,
-          "spread": 0,
-          "color": "#00000088"
-        }
+        "bgColor": "#00000000"
       }
     },
     {
       "selector": "#lock_title",
       "style": {
-        "color": "#F2F2F7",
-        "fontSize": 24,
+        "color": "#7E8AA3",
+        "fontSize": 13,
         "fontWeight": "bold"
       }
     },
     {
       "selector": "#lock_subtitle",
       "style": {
-        "color": "#A1A1AA",
-        "fontSize": 13
+        "color": "#A3AEC2",
+        "fontSize": 14
       }
     },
     {
@@ -3908,23 +3899,22 @@
     {
       "selector": "View.lock-tile",
       "style": {
-        "bgColor": "#FFFFFF0A",
-        "borderRadius": 18,
-        "borderColor": "#FFFFFF14",
-        "borderWidth": 1
+        "bgColor": "#00000000",
+        "borderRadius": 14,
+        "borderWidth": 0
       }
     },
     {
       "selector": "View.lock-avatar",
       "style": {
-        "borderRadius": 30
+        "borderRadius": 10
       }
     },
     {
       "selector": "Label.lock-user-initial",
       "style": {
         "color": "#FFFFFF",
-        "fontSize": 24,
+        "fontSize": 17,
         "fontWeight": "bold"
       }
     },
@@ -3944,31 +3934,52 @@
       }
     },
     {
-      "selector": "Button.lock-primary",
-      "style": {
-        "bgColor": "#0A84FF",
-        "color": "#FFFFFF",
-        "borderRadius": 10,
-        "fontSize": 13,
-        "fontWeight": "bold"
-      }
-    },
-    {
-      "selector": "Button.lock-secondary",
-      "style": {
-        "bgColor": "#FFFFFF14",
-        "color": "#F2F2F7",
-        "borderRadius": 10,
-        "fontSize": 13,
-        "fontWeight": "bold"
-      }
-    },
-    {
       "selector": "Button.lock-tile-hit",
       "style": {
         "bgColor": "#00000000",
         "borderWidth": 0,
-        "borderRadius": 18
+        "borderRadius": 14
+      }
+    },
+    {
+      "selector": "#lock_hero_avatar",
+      "style": {
+        "bgColor": "#89B4FA",
+        "borderRadius": 36
+      }
+    },
+    {
+      "selector": "#lock_hero_initial",
+      "style": {
+        "color": "#FFFFFF",
+        "fontSize": 56,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#lock_hero_name",
+      "style": {
+        "color": "#F5F7FB",
+        "fontSize": 32,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#lock_accounts_label",
+      "style": {
+        "color": "#7E8AA3",
+        "fontSize": 11,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "Button.lock-arrow",
+      "style": {
+        "bgColor": "#0A84FF",
+        "color": "#FFFFFF",
+        "borderRadius": 10,
+        "fontSize": 18,
+        "fontWeight": "bold"
       }
     }
   ]

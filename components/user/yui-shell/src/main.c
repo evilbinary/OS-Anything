@@ -474,7 +474,7 @@ static void lock_place_layer(const char *id, int x, int y, int w, int h) {
     mark_layer_dirty(layer, DIRTY_RECT | DIRTY_LAYOUT | DIRTY_COLOR);
 }
 
-static void layout_lock_card(void) {
+static void layout_lock_users(void) {
     int rows = (g_lock_user_count + 3) / 4;
     if (rows < 1) {
         rows = 1;
@@ -482,42 +482,49 @@ static void layout_lock_card(void) {
     if (rows > 2) {
         rows = 2;
     }
-    int users_h = rows * 164 + (rows - 1) * 20;
-    int pin_y = 104 + users_h + 24;
-    int btn_y = pin_y + 52;
-    int hint_y = btn_y + 46;
-    int card_h = hint_y + 22 + 24;
-    int card_y = (UI_H - card_h) / 2;
-
-    lock_place_layer("lock_card", 190, card_y, 900, card_h);
-    lock_place_layer("lock_users", 0, 104, 900, users_h);
+    int list_h = rows * 52 + (rows - 1) * 10;
+    int users_y = 692 - list_h;
+    int label_y = users_y - 26;
+    lock_place_layer("lock_accounts_label", 48, label_y, 240, 18);
+    lock_place_layer("lock_users", 48, users_y, 772, list_h);
     for (int i = 0; i < YUI_LOCK_MAX_USERS; i++) {
         char tile_id[32];
         oa_snprintf(tile_id, sizeof(tile_id), "lock_user_tile_%d", i);
         int row = i / 4;
         int col = i % 4;
-        int row_first = row * 4;
-        int row_count = g_lock_user_count - row_first;
-        if (row_count > 4) {
-            row_count = 4;
-        }
-        if (i < g_lock_user_count && row_count > 0) {
-            int row_w = row_count * 180 + (row_count - 1) * 20;
-            int x0 = (900 - row_w) / 2;
-            lock_place_layer(tile_id, x0 + col * 200, row * 184, 180, 164);
-        } else {
-            lock_place_layer(tile_id, 0, 0, 180, 164);
-        }
+        lock_place_layer(tile_id, col * 196, row * 62, 184, 52);
     }
-    lock_place_layer("lock_pin", 330, pin_y, 240, 32);
-    lock_place_layer("lock_unlock_btn", 330, btn_y, 112, 32);
-    lock_place_layer("lock_logout_btn", 458, btn_y, 112, 32);
-    lock_place_layer("lock_hint", 0, hint_y, 900, 22);
-
     Layer *screen = oa_yui_find_layer("lock_screen");
     if (screen) {
         layout_layer(screen);
     }
+}
+
+static const char *lock_user_display(const yui_lock_user_t *user) {
+    if (user && user->display[0]) {
+        return user->display;
+    }
+    return user ? user->name : "";
+}
+
+static void lock_set_initial(Layer *layer, const yui_lock_user_t *user,
+                             const char *display) {
+    if (!layer || !user) {
+        return;
+    }
+    char initial[2] = {0, 0};
+    char ch = (display && display[0]) ? display[0] : '?';
+    if (ch >= 'a' && ch <= 'z') {
+        ch = (char)(ch - 'a' + 'A');
+    }
+    initial[0] = ch;
+    unsigned int ir = (user->color >> 16) & 0xffU;
+    unsigned int ig = (user->color >> 8) & 0xffU;
+    unsigned int ib = user->color & 0xffU;
+    unsigned int lum = (ir * 299U + ig * 587U + ib * 114U) / 1000U;
+    yui_set_text(layer, initial);
+    layer->color = lock_color(lum > 185U ? 0x111827U : 0xffffffU, 0xff);
+    mark_layer_dirty(layer, DIRTY_TEXT | DIRTY_COLOR);
 }
 
 static unsigned int lock_mix_rgb(unsigned int base, unsigned int tint,
@@ -537,7 +544,46 @@ static unsigned int lock_mix_rgb(unsigned int base, unsigned int tint,
 static void render_lock_users(void) {
     const char *theme = oa_yui_theme_name();
     int light = theme && strcmp(theme, "light") == 0;
-    layout_lock_card();
+    layout_lock_users();
+
+    const yui_lock_user_t *selected_user = 0;
+    if (g_lock_user_count > 0 && g_lock_selected >= 0 &&
+        g_lock_selected < g_lock_user_count) {
+        selected_user = &g_lock_users[g_lock_selected];
+    }
+    Layer *hero_avatar = oa_yui_find_layer("lock_hero_avatar");
+    Layer *hero_initial = oa_yui_find_layer("lock_hero_initial");
+    Layer *hero_name = oa_yui_find_layer("lock_hero_name");
+    Layer *subtitle = oa_yui_find_layer("lock_subtitle");
+    if (selected_user) {
+        const char *display = lock_user_display(selected_user);
+        if (hero_avatar) {
+            hero_avatar->bg_color = lock_color(selected_user->color, 0xff);
+            mark_layer_dirty(hero_avatar, DIRTY_COLOR | DIRTY_STYLE);
+        }
+        lock_set_initial(hero_initial, selected_user, display);
+        if (hero_name) {
+            yui_set_text(hero_name, display);
+        }
+        if (subtitle) {
+            yui_set_text(subtitle, lock_role_text(selected_user->role));
+        }
+    } else {
+        if (hero_avatar) {
+            hero_avatar->bg_color = lock_color(0x4b5563U, 0xff);
+            mark_layer_dirty(hero_avatar, DIRTY_COLOR | DIRTY_STYLE);
+        }
+        if (hero_initial) {
+            yui_set_text(hero_initial, "?");
+        }
+        if (hero_name) {
+            yui_set_text(hero_name, "No accounts");
+        }
+        if (subtitle) {
+            yui_set_text(subtitle, "No accounts available");
+        }
+    }
+
     for (int i = 0; i < YUI_LOCK_MAX_USERS; i++) {
         char tile_id[32], avatar_id[32], initial_id[32];
         char name_id[32], role_id[32];
@@ -559,49 +605,28 @@ static void render_lock_users(void) {
         int selected = i == g_lock_selected;
         unsigned int tile_rgb;
         if (selected) {
-            tile_rgb = lock_mix_rgb(light ? 0xffffffU : 0x20232eU,
-                                    u->color, light ? 18 : 20);
+            tile_rgb = lock_mix_rgb(light ? 0xffffffU : 0x1b2333U,
+                                    u->color, light ? 16 : 24);
+            tile->bg_color = lock_color(tile_rgb, 0xff);
         } else {
-            tile_rgb = light ? 0xffffffU : 0x1f222cU;
+            tile->bg_color = lock_color(0, 0);
         }
-        tile->bg_color = lock_color(tile_rgb, 0xff);
-        tile->border.width = selected ? 2 : 1;
-        tile->border.color =
-            selected ? lock_color(u->color, 0xff)
-                     : lock_color(light ? 0x000000U : 0xffffffU,
-                                  light ? 0x1a : 0x1f);
-        tile->radius = 18;
+        tile->border.width = 0;
+        tile->radius = 14;
         mark_layer_dirty(tile, DIRTY_COLOR | DIRTY_STYLE);
 
         Layer *avatar = oa_yui_find_layer(avatar_id);
         if (avatar) {
-            char colorbuf[10];
-            oa_snprintf(colorbuf, sizeof(colorbuf), "#%06x",
-                        u->color & 0xffffffU);
-            yui_set_bg_color(avatar, colorbuf);
+            avatar->bg_color = lock_color(u->color, 0xff);
+            mark_layer_dirty(avatar, DIRTY_COLOR | DIRTY_STYLE);
         }
-        const char *display = u->display[0] ? u->display : u->name;
-        char initial[2] = {0, 0};
-        char ch = display[0] ? display[0] : '?';
-        if (ch >= 'a' && ch <= 'z') {
-            ch = (char)(ch - 'a' + 'A');
-        }
-        initial[0] = ch;
+        const char *display = lock_user_display(u);
         Layer *initial_layer = oa_yui_find_layer(initial_id);
-        if (initial_layer) {
-            unsigned int ir = (u->color >> 16) & 0xffU;
-            unsigned int ig = (u->color >> 8) & 0xffU;
-            unsigned int ib = u->color & 0xffU;
-            unsigned int lum = (ir * 299U + ig * 587U + ib * 114U) / 1000U;
-            yui_set_text(initial_layer, initial);
-            initial_layer->color =
-                lock_color(lum > 185U ? 0x111827U : 0xffffffU, 0xff);
-            mark_layer_dirty(initial_layer, DIRTY_TEXT | DIRTY_COLOR);
-        }
+        lock_set_initial(initial_layer, u, display);
         Layer *name_layer = oa_yui_find_layer(name_id);
         if (name_layer) {
             yui_set_text(name_layer, display);
-            name_layer->color = lock_color(light ? 0x1c1c1eU : 0xffffffU,
+            name_layer->color = lock_color(light ? 0x1c1c1eU : 0xf2f2f7U,
                                            0xff);
             mark_layer_dirty(name_layer, DIRTY_TEXT | DIRTY_COLOR);
         }
@@ -618,29 +643,9 @@ static void render_lock_users(void) {
             mark_layer_dirty(role_layer, DIRTY_TEXT | DIRTY_COLOR);
         }
     }
-    Layer *subtitle = oa_yui_find_layer("lock_subtitle");
-    if (subtitle) {
-        if (g_lock_user_count > 0 && g_lock_selected < g_lock_user_count) {
-            const yui_lock_user_t *u = &g_lock_users[g_lock_selected];
-            const char *display = u->display[0] ? u->display : u->name;
-            char sub[64];
-            oa_snprintf(sub, sizeof(sub), "%s · %s", display,
-                        lock_role_text(u->role));
-            yui_set_text(subtitle, sub);
-        } else {
-            yui_set_text(subtitle, "Choose an account to unlock");
-        }
-    }
     Layer *pin = oa_yui_find_layer("lock_pin");
     if (pin) {
         yui_set_text(pin, "");
-    }
-    Layer *unlock_btn = oa_yui_find_layer("lock_unlock_btn");
-    if (unlock_btn) {
-        int current = g_lock_user_count == 0 ||
-                      g_lock_selected >= g_lock_user_count ||
-                      g_lock_users[g_lock_selected].uid == g_login_uid;
-        yui_set_text(unlock_btn, current ? "Unlock" : "Sign In");
     }
 }
 
@@ -656,6 +661,23 @@ static int lock_avatars_ok(void) {
         Layer *initial = oa_yui_find_layer(initial_id);
         if (!avatar || avatar->bg_color.a == 0 || !initial ||
             !initial->text || !initial->text[0]) {
+            return 0;
+        }
+    }
+    Layer *hero = oa_yui_find_layer("lock_hero_avatar");
+    Layer *hero_initial = oa_yui_find_layer("lock_hero_initial");
+    Layer *hero_name = oa_yui_find_layer("lock_hero_name");
+    if (!hero || hero->bg_color.a == 0 || !hero_initial ||
+        !hero_initial->text || !hero_initial->text[0] || !hero_name ||
+        !hero_name->text || !hero_name->text[0]) {
+        return 0;
+    }
+    if (g_lock_selected >= 0 && g_lock_selected < g_lock_user_count) {
+        unsigned int color = g_lock_users[g_lock_selected].color & 0xffffffU;
+        unsigned int hero_rgb = ((unsigned int)hero->bg_color.r << 16) |
+                                ((unsigned int)hero->bg_color.g << 8) |
+                                ((unsigned int)hero->bg_color.b);
+        if (hero_rgb != color) {
             return 0;
         }
     }
@@ -746,6 +768,20 @@ static void shell_unlock_click(const char *id, void *user) {
     }
 }
 
+static int (*g_lock_pin_key_handler)(Layer *, KeyEvent *);
+
+static int lock_pin_key_event(Layer *layer, KeyEvent *event) {
+    int rc = g_lock_pin_key_handler ? g_lock_pin_key_handler(layer, event) : 0;
+    if (event && event->type == KEY_EVENT_DOWN) {
+        int key = event->data.key.key_code;
+        if (key == '\r' || key == '\n' || key == 13 || key == 1073741912) {
+            shell_unlock_click("lock_pin", 0);
+            return 1;
+        }
+    }
+    return rc;
+}
+
 static void shell_logout_click(const char *id, void *user) {
     (void)id;
     (void)user;
@@ -774,11 +810,12 @@ int main(void) {
         "win_dot_r", "win_dot_y", "win_dot_g", "win_divider",
         "shell_lock_btn", "shell_logout_btn",
         "lock_screen", "lock_card", "lock_title", "lock_subtitle",
-        "lock_users",
+        "lock_hero_avatar", "lock_hero_initial", "lock_hero_name",
+        "lock_accounts_label", "lock_users",
         "lock_user_tile_0", "lock_user_avatar_0", "lock_user_initial_0",
         "lock_user_name_0", "lock_user_role_0", "lock_user_btn_0",
         "lock_user_tile_1", "lock_user_btn_1",
-        "lock_pin", "lock_unlock_btn", "lock_logout_btn", "lock_hint"
+        "lock_pin", "lock_submit_btn", "lock_hint"
     };
 
     log_line("[yui-shell] start\n");
@@ -873,12 +910,16 @@ int main(void) {
     (void)oa_yui_on_click("shell_theme_btn", shell_theme_click, NULL);
     (void)oa_yui_on_click("shell_lock_btn", shell_lock_click, NULL);
     (void)oa_yui_on_click("shell_logout_btn", shell_logout_click, NULL);
-    (void)oa_yui_on_click("lock_unlock_btn", shell_unlock_click, NULL);
-    (void)oa_yui_on_click("lock_logout_btn", shell_logout_click, NULL);
+    (void)oa_yui_on_click("lock_submit_btn", shell_unlock_click, NULL);
     for (int i = 0; i < YUI_LOCK_MAX_USERS; i++) {
         char btn_id[32];
         oa_snprintf(btn_id, sizeof(btn_id), "lock_user_btn_%d", i);
         (void)oa_yui_on_click(btn_id, shell_lock_user_click, NULL);
+    }
+    Layer *pin_key_layer = oa_yui_find_layer("lock_pin");
+    if (pin_key_layer) {
+        g_lock_pin_key_handler = pin_key_layer->handle_key_event;
+        pin_key_layer->handle_key_event = lock_pin_key_event;
     }
     log_value("[yui-shell] login ready=", login_init());
 
@@ -1050,7 +1091,17 @@ int main(void) {
         return 1;
     }
     tap_layer("lock_user_btn_1");
+    int lock_hero_ok = ui_text_equals("lock_hero_name",
+                                      lock_user_display(&g_lock_users[1]));
     tap_layer("lock_user_btn_0");
+    lock_hero_ok = lock_hero_ok &&
+                   ui_text_equals("lock_hero_name",
+                                  lock_user_display(&g_lock_users[0]));
+    log_value("[yui-shell] lock hero ok=", lock_hero_ok);
+    if (!lock_hero_ok) {
+        log_line("[yui-shell] lock hero failed\n");
+        return 1;
+    }
     focus_clear();
     oa_yui_pointer_move(2, 2);
     oa_yui_render();
@@ -1063,7 +1114,8 @@ int main(void) {
 
     tap_layer("lock_pin");
     (void)oa_yui_text_input("0000");
-    tap_layer("lock_unlock_btn");
+    oa_yui_key_event('\r', 1, 0, 0);
+    oa_yui_key_event('\r', 0, 0, 0);
     int wrong_denied = g_locked && lock_layer &&
                        lock_layer->visible == VISIBLE;
     log_value("[yui-shell] wrong-pin locked=", wrong_denied);
@@ -1074,7 +1126,7 @@ int main(void) {
 
     tap_layer("lock_pin");
     (void)oa_yui_text_input("1234");
-    tap_layer("lock_unlock_btn");
+    tap_layer("lock_submit_btn");
     int unlocked = !g_locked && lock_layer &&
                    lock_layer->visible == IN_VISIBLE;
     log_value("[yui-shell] unlock ui ok=", unlocked);
@@ -1095,7 +1147,7 @@ int main(void) {
     tap_layer("lock_user_btn_1");
     tap_layer("lock_pin");
     (void)oa_yui_text_input("2468");
-    tap_layer("lock_unlock_btn");
+    tap_layer("lock_submit_btn");
     oa_sleep_ms(1500);
     log_line("[yui-shell] switch failed\n");
     oa_yui_shutdown();
