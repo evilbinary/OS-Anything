@@ -13,7 +13,7 @@ var Shell = {
   installedCount: 0
 };
 
-var SHELL_CONFIG_PATH = "/users/1000/yui-shell-config.json";
+var SHELL_CONFIG_PATH = "/users/evil/yui-shell-config.json";
 var SHELL_THEME_DIR = "/apps/yui-shell/themes";
 
 function loadShellConfig() {

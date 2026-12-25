@@ -34,7 +34,7 @@
 #define HEADER_BTN_Y 18
 #define HEADER_BTN_RADIUS 6.0f
 #define YUI_OUT_DIR "/ext2/uhome"
-#define YUI_CONFIG_PATH "/users/1000/yui-shell-config.json"
+#define YUI_CONFIG_PATH "/users/evil/yui-shell-config.json"
 
 static xclient_window_t g_win;
 static unsigned int g_fb_w;

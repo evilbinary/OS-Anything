@@ -237,7 +237,9 @@ static int create_user_record(uint32_t uid, const char *name,
     if (g_user_count >= OA_IDENTITY_MAX_USERS) {
         return OA_AUTH_ENOSPC;
     }
-    if (!name || !name[0] || strlen(name) >= OA_IDENTITY_NAME_MAX) {
+    if (!name || !name[0] || strlen(name) >= OA_IDENTITY_NAME_MAX ||
+        strchr(name, '/') || strchr(name, '\\') ||
+        strcmp(name, ".") == 0 || strcmp(name, "..") == 0) {
         return OA_AUTH_EINVAL;
     }
     if (!oa_auth_uid_is_user(uid) || find_user_index(uid) >= 0 ||
@@ -377,15 +379,15 @@ int identity_uid_home(uint32_t uid, char *buf, unsigned long cap) {
     if (!buf || cap == 0) {
         return OA_AUTH_EINVAL;
     }
+    const char *name = 0;
     if (uid == OA_UID_GUEST) {
-        const char *guest = "/users/guest";
-        unsigned long len = (unsigned long)strlen(guest);
-        if (len + 1 > cap) {
-            buf[0] = 0;
-            return OA_AUTH_ENOSPC;
+        name = "guest";
+    } else {
+        int index = find_user_index(uid);
+        if (index < 0) {
+            return OA_AUTH_ENOENT;
         }
-        memcpy(buf, guest, len + 1);
-        return OA_AUTH_OK;
+        name = g_users[index].name;
     }
     const char *prefix = "/users/";
     unsigned long pos = 0;
@@ -396,22 +398,12 @@ int identity_uid_home(uint32_t uid, char *buf, unsigned long cap) {
         }
         buf[pos++] = prefix[i];
     }
-    char digits[12];
-    int n = 0;
-    uint32_t value = uid;
-    if (value == 0) {
-        digits[n++] = '0';
-    }
-    while (value > 0) {
-        digits[n++] = (char)('0' + (value % 10));
-        value /= 10;
-    }
-    while (n > 0) {
+    for (unsigned long i = 0; name[i]; i++) {
         if (pos + 1 >= cap) {
             buf[0] = 0;
             return OA_AUTH_ENOSPC;
         }
-        buf[pos++] = digits[--n];
+        buf[pos++] = name[i];
     }
     buf[pos] = 0;
     return OA_AUTH_OK;

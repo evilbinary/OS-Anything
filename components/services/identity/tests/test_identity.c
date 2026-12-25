@@ -112,7 +112,7 @@ static void test_default_and_sessions(void) {
 
     char home[64];
     CHECK(identity_uid_home(1000, home, sizeof(home)) == OA_AUTH_OK);
-    CHECK(strcmp(home, "/users/1000") == 0);
+    CHECK(strcmp(home, "/users/yui") == 0);
     CHECK(identity_uid_home(OA_UID_GUEST, home, sizeof(home)) ==
           OA_AUTH_OK);
     CHECK(strcmp(home, "/users/guest") == 0);

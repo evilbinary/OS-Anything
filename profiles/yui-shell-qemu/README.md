@@ -65,21 +65,21 @@ display0 与窗口分辨率 1280×720：
 `session-launcher`：profile 的 `build.users` 在构建期生成 ext2 中的
 `/system/users.json`（version 1 紧凑 JSON，仅 16 字符 salt + 1000 次迭代
 SHA-256 PIN hash，文件权限 0600），并自动将 `/system` bind 到 `/ext2/system`；
-profile 预置两个账号：`yui`（显示 `evil`, admin, uid=1000, avatar plant）与
+profile 预置两个账号：`evil`（admin, uid=1000, avatar plant）与
 `alice`（standard, uid=1001, avatar bird），不再在运行时用 `seed_user` 写死
 创建（identity 启动后经 VFS 读取该文件并在修改时写回）。
 
 `session-launcher` 准备 `login.uid` 可写的 `/ext2/uhome` 和 root-only
 `/system/rootkey`，从 profile `config.login.{user,pin,uid,app}` 读取登录凭据
-（`yui/1234/1000/yui-shell`），经 `MK_EP_LOGIN` 认证；login manager
+（`evil/1234/1000/yui-shell`），经 `MK_EP_LOGIN` 认证；login manager
 通过 `mk_spawn_user("yui-shell", 1000)` 启动桌面，因此 `yui-shell` 以及全部
 `yui-app` 子进程都以 uid=1000 运行（日志验证 `[yui-shell] uid=1000`、
 `[yui-app] uid=1000`），且 `yui-shell` 访问 `/system/rootkey` 被 VFS DAC
 拒绝（`[yui-shell] system_deny=1`）。桌面截图/marker 输出到 `/ext2/uhome`，
-用户主题配置写入 `/users/1000/yui-shell-config.json`。
+用户主题配置写入 `/users/evil/yui-shell-config.json`。
 
 锁屏页通过 `OA_IDW_OP_USER_LIST` 拉取公开用户列表，中央显示当前选中用户
-（默认管理员 `evil`，登录名 `yui`）的 80×80 无边框圆形头像/名称/角色，
+（默认管理员 `evil`）的 80×80 无边框圆形头像/名称/角色，
 头像键来自账号文件 `users.json` 的 `avatar` 字段（evil=plant、alice=bird，
 缺省/未知回退默认 cat），对应 `assets/avatars/` 内置正方形真实照片，显示时
 按圆形裁剪；下方 PIN 输入框支持 Enter 提交或点击输入框内部右侧的

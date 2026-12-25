@@ -288,7 +288,7 @@ assembly:
       startup: true
       config:
         login:
-          user: yui
+          user: evil
           pin: "1234"
           uid: 1000
           app: yui-shell
@@ -335,7 +335,7 @@ build:
   - { path: tmp/.keep, text: "" }
   users:
   - uid: 1000
-    name: yui
+    name: evil
     display: evil
     pin: "1234"
     role: admin

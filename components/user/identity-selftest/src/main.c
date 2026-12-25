@@ -354,17 +354,17 @@ static int test_storage_file(void) {
 
 static int test_home(void) {
     fs_stat_t st;
-    if (fs_stat("/users/1001", &st) != 0 ||
+    if (fs_stat("/users/svcuser", &st) != 0 ||
         st.type != FS_TYPE_DIR || st.uid != 1001 ||
         (st.mode & 0777U) != 0700U) {
         return 0;
     }
-    if (fs_stat("/users/1001/Files", &st) != 0 ||
+    if (fs_stat("/users/svcuser/Files", &st) != 0 ||
         st.type != FS_TYPE_DIR || st.uid != 1001 ||
         (st.mode & 0777U) != 0700U) {
         return 0;
     }
-    if (fs_stat("/users/1001/config.json", &st) != 0 ||
+    if (fs_stat("/users/svcuser/config.json", &st) != 0 ||
         st.uid != 1001 || (st.mode & 0777U) != 0600U) {
         return 0;
     }
@@ -495,7 +495,7 @@ int main(void) {
     char home[32];
     default_ok = default_ok &&
                  identity_uid_home(1000, home, sizeof(home)) == OA_AUTH_OK &&
-                 strcmp(home, "/users/1000") == 0;
+                 strcmp(home, "/users/yui") == 0;
     result_line("default-admin", default_ok);
 
     oa_principal_t principal = empty_principal();

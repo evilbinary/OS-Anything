@@ -30,7 +30,7 @@
 #define UI_W 1280
 #define UI_H 720
 #define YUI_OUT_DIR "/ext2/uhome"
-#define YUI_CONFIG_PATH "/users/1000/yui-shell-config.json"
+#define YUI_CONFIG_PATH "/users/evil/yui-shell-config.json"
 
 typedef struct {
     const char *dock_id;

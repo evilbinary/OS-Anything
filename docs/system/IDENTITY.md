@@ -161,9 +161,9 @@ typedef struct {
 ```text
 /system/users.json        root:root 0600   # 账号表，仅 identity 服务可读写
 /system/auth-policy.json  root:root 0644   # 可选：PIN 长度/失败次数/自动锁屏
-/users/<uid>/             uid:uid  0700
-/users/<uid>/config.json  uid:uid  0600
-/users/<uid>/Files/       uid:uid  0700
+/users/<name>/             uid:uid  0700
+/users/<name>/config.json  uid:uid  0600
+/users/<name>/Files/       uid:uid  0700
 /users/Public/            root    0777
 /users/guest/             guest   0700   # 访客运行时创建，退出清理
 ```
@@ -245,7 +245,7 @@ int identity_user_set_pin(const oa_principal_t *actor,
 
 - identity 服务运行在 `uid=0`。
 - 账号变更 API 内部先调用 `policy_check(actor, OA_ACT_USER_ADMIN, target_uid, ...)`；拒绝则返回 `-EPERM`。
-- `identity_user_delete` 不能删除最后一个管理员；删除用户时标记/清理 `/users/<uid>`（是否清文件通过参数决定，首期保留数据仅禁用）。
+- `identity_user_delete` 不能删除最后一个管理员；删除用户时标记/清理 `/users/<name>`（是否清文件通过参数决定，首期保留数据仅禁用）。
 - PIN 不落日志、不返回、不写入 audit 事件的 raw 字段。
 
 ### 4.5 Identity 不负责什么
@@ -301,7 +301,7 @@ int policy_check(const oa_principal_t *actor,
 
 | Action | root | Admin | Standard | Guest |
 |---|---|---|---|---|
-| 读/写自己的 `/users/<uid>` | allow | allow | allow | allow(guest) |
+| 读/写自己的 `/users/<name>` | allow | allow | allow | allow(guest) |
 | 读 `/users/Public` | allow | allow | allow | allow |
 | 写 `/users/Public` | allow | allow | allow | allow(可限制) |
 | 读 `/apps` | allow | allow | allow | allow |
@@ -321,7 +321,7 @@ int policy_check(const oa_principal_t *actor,
 说明：
 
 - **文件路径权限不全部集中到 policy**：
-  - VFS 对 `/users/<uid>`、`/apps`、`/system`、`/tmp`、`/users/Public` 执行 owner/mode 检查（见第 7 节）。
+  - VFS 对 `/users/<name>`、`/apps`、`/system`、`/tmp`、`/users/Public` 执行 owner/mode 检查（见第 7 节）。
   - policy 的 `FILE_*` 动作是留给未来细粒度/动态策略的扩展位；首期 VFS 直接用 uid+mode，避免每次 read/write 都 IPC 到 policy。
 - **角色规则**内置于 policy 组件；可选 `/system/policy.json` 只允许 root 修改，且只支持简单覆盖项（首期可不落盘，编译期表即可）。
 - policy **无状态决策**：不写审计日志，不认证，不修改账号/会话。
@@ -654,7 +654,7 @@ login UI → identity_authenticate(name, pin)
 ### 9.3 文件访问
 
 ```text
-yui-app(uid=1000) write("/users/1001/config.json")
+yui-app(uid=1000) write("/users/alice/config.json")
   → VFS: caller_uid=1000, node.uid=1001, node.mode=0600
   → vfs_perm(1000, node, WRITE) == 0
   → 返回 -EACCES
@@ -700,9 +700,9 @@ policy_check → deny
    - `setuid(1000)` 后原 root caps 全部失效，不能再调用仅 root 可用的 endpoint
    - 无 VFS endpoint cap 的进程在 IPC 层被拒
 3. **文件权限**
-   - uid 1000 读 `/users/1001/config.json` 失败
+   - uid 1000 读 `/users/alice/config.json` 失败
    - uid 1000 写 `/apps/x` 失败
-   - uid 1000 写 `/users/1000/config.json`、`/users/Public/a` 成功
+   - uid 1000 写 `/users/evil/config.json`、`/users/Public/a` 成功
 4. **进程/窗口**
    - uid 1000 不能 kill uid 1001 的进程
    - uid 1000 不能关闭/截图 uid 1001 的窗口
@@ -795,18 +795,18 @@ system/shared/abi/{identity,policy,audit}.v1.yml
 
 已实现行为：
 
-- `identity`：默认管理员 `yui / 1234 (uid=1000, admin)`，显示名 `evil`，首次初始化生成；PIN 只保存 16 字符 salt + 迭代 1000 次 SHA-256 的 64 字符 hex；错误 PIN 拒绝；同一时间只允许一个 ACTIVE/LOCKED 前台 session；锁屏 `ACTIVE ↔ LOCKED`、解锁校验 PIN、注销 `ENDED`；`identity_session_switch` 在 LOCKED 会话上校验目标账号 PIN，同用户等价解锁，不同用户结束旧会话并新建目标 ACTIVE 会话（失败不改旧会话）；`USER_LIST`/`SESSION_SWITCH` 经 `MK_EP_IDENTITY` 暴露给锁屏（`USER_LIST` words[1] 低 8 位 role、bits8-31 头像颜色、bits32-39 内置头像 ID）；`policy_check(USER_ADMIN/USER_SET_PIN_SELF)` 控制账号创建/更新/删除/改 PIN；禁止降级/禁用/删除最后一个管理员；guest 固定 uid=65534；EL0 identity 服务通过 VFS 适配器读取/写回 `/system/users.json`（profile `build.users` 生成，无文件/无适配器时核心回退内置默认管理员供单测/identity-selftest 使用）；时钟可注入。
+- `identity`：默认管理员（profile 配置为 `evil / 1234 (uid=1000, admin)`；无文件时核心回退 `yui`），首次初始化生成；PIN 只保存 16 字符 salt + 迭代 1000 次 SHA-256 的 64 字符 hex；错误 PIN 拒绝；同一时间只允许一个 ACTIVE/LOCKED 前台 session；锁屏 `ACTIVE ↔ LOCKED`、解锁校验 PIN、注销 `ENDED`；`identity_session_switch` 在 LOCKED 会话上校验目标账号 PIN，同用户等价解锁，不同用户结束旧会话并新建目标 ACTIVE 会话（失败不改旧会话）；`USER_LIST`/`SESSION_SWITCH` 经 `MK_EP_IDENTITY` 暴露给锁屏（`USER_LIST` words[1] 低 8 位 role、bits8-31 头像颜色、bits32-39 内置头像 ID）；`policy_check(USER_ADMIN/USER_SET_PIN_SELF)` 控制账号创建/更新/删除/改 PIN；禁止降级/禁用/删除最后一个管理员；guest 固定 uid=65534；EL0 identity 服务通过 VFS 适配器读取/写回 `/system/users.json`（profile `build.users` 生成，无文件/无适配器时核心回退内置默认管理员供单测/identity-selftest 使用）；时钟可注入。
 - `policy`：统一 `authz` 三态（ALLOW/DENY/ABSTAIN）契约与后端注册；内置 RBAC-lite 覆盖管理员/标准/访客语义动作；DENY 优先、无适用 ALLOW 默认拒绝；后端异常/非法结果 fail-closed；FILE_* 留给 VFS DAC/ACL。
 - `audit`：64 条环形事件缓冲（满覆盖最旧）；过滤查询（level/actor/action/result/session）；仅 root/admin 可查询；可选 sink/clock；JSONL 有界格式化与转义；不阻塞调用方。
-- `identity-qemu`：ARM64 微内核 + EL0 `service`/`console`/`vfs`/`identity`/`policy`/`audit`/`login` + 嵌入式 `identity-selftest` 启动自测；串口断言 28/28（init、default-admin、login-fail、admin-login、create-user、admin-policy、alice-login、standard-denied、self-pin、pin-change-relogin、lock-unlock、guest、audit、services、storage、home、login-manager、process-uid、login-spawn、done、`identity-userprobe` 及 audit JSON `"reason":"policy_denied"`）。`services` 通过真实 EL0 IPC 验证 `MK_EP_IDENTITY` 认证/会话/账号创建与越权拒绝、`MK_EP_IDENTITY` `RELOAD` 重载持久化文件后重新认证、`MK_EP_POLICY` allow/deny、`MK_EP_AUDIT` emit/count/last，并通过 service manager 验证 `oa_service_cap_request` 的 rights/uid 授权；`/system/users.json` 通过 VFS 写入/读取，`storage` 校验 JSON `"version":1`、`"svcuser"`、`"pin_hash"`、无明文 PIN，且文件为 root:0600；`home` 校验 identity 服务创建 `/users/1001`、`Files` 为 `uid=1001 0700`，`config.json` 为 `uid=1001 0600`；`login-manager` 通过 `MK_EP_LOGIN` 验证认证→`mk_spawn_user("userprobe",1001)`→单会话占用拒绝→锁屏/错误 PIN 解锁拒绝/正确解锁→注销清理→`IDLE` 状态；`process-uid` 子进程验证 `fork` 继承 uid=0、`setuid(1000)` 成功、`getuid/geteuid=1000`、非 root `setuid(0)` 被拒、退出 root 后 endpoint cap 被清空；`login-spawn` 在身份认证成功后用 `mk_spawn_user("userprobe", 1001)` 以 uid=1001 + console/service cap 启动 `identity-userprobe`，探测进程验证 `uid=1001`、console cap 可用、`setuid(0)`/`kill(1)`/`spawn_user` 均被拒绝、service cap rights/uid 授权（identity BASIC 可/ADMIN 拒、policy 拒、audit BASIC 可/ADMIN 拒、login BASIC 可），并通过 `mk_task_info` 校验 `ps` 输出包含 UID 列与自身 `userprobe`/`1001` 行（`ps_uid=1`）；Task Manager app 解析 `ps` 第 10 列 UID，在表格与详情中显示 Owner UID。
+- `identity-qemu`：ARM64 微内核 + EL0 `service`/`console`/`vfs`/`identity`/`policy`/`audit`/`login` + 嵌入式 `identity-selftest` 启动自测；串口断言 28/28（init、default-admin、login-fail、admin-login、create-user、admin-policy、alice-login、standard-denied、self-pin、pin-change-relogin、lock-unlock、guest、audit、services、storage、home、login-manager、process-uid、login-spawn、done、`identity-userprobe` 及 audit JSON `"reason":"policy_denied"`）。`services` 通过真实 EL0 IPC 验证 `MK_EP_IDENTITY` 认证/会话/账号创建与越权拒绝、`MK_EP_IDENTITY` `RELOAD` 重载持久化文件后重新认证、`MK_EP_POLICY` allow/deny、`MK_EP_AUDIT` emit/count/last，并通过 service manager 验证 `oa_service_cap_request` 的 rights/uid 授权；`/system/users.json` 通过 VFS 写入/读取，`storage` 校验 JSON `"version":1`、`"svcuser"`、`"pin_hash"`、无明文 PIN，且文件为 root:0600；`home` 校验 identity 服务创建 `/users/alice`、`Files` 为 `uid=1001 0700`，`config.json` 为 `uid=1001 0600`；`login-manager` 通过 `MK_EP_LOGIN` 验证认证→`mk_spawn_user("userprobe",1001)`→单会话占用拒绝→锁屏/错误 PIN 解锁拒绝/正确解锁→注销清理→`IDLE` 状态；`process-uid` 子进程验证 `fork` 继承 uid=0、`setuid(1000)` 成功、`getuid/geteuid=1000`、非 root `setuid(0)` 被拒、退出 root 后 endpoint cap 被清空；`login-spawn` 在身份认证成功后用 `mk_spawn_user("userprobe", 1001)` 以 uid=1001 + console/service cap 启动 `identity-userprobe`，探测进程验证 `uid=1001`、console cap 可用、`setuid(0)`/`kill(1)`/`spawn_user` 均被拒绝、service cap rights/uid 授权（identity BASIC 可/ADMIN 拒、policy 拒、audit BASIC 可/ADMIN 拒、login BASIC 可），并通过 `mk_task_info` 校验 `ps` 输出包含 UID 列与自身 `userprobe`/`1001` 行（`ps_uid=1`）；Task Manager app 解析 `ps` 第 10 列 UID，在表格与详情中显示 Owner UID。
 - Phase 2 已实现：`oa_process_info_t.uid` 与 process 继承；`MK_SYS_GETUID/GETEUID/SETUID/GETGID/GETEGID` 与 libuser IPC/syscall/direct backend（direct/syscall 保持单用户显式语义）；`oa_ipc_msg_t/mk_msg_t.uid` 由内核在 `ipc_send_common()` 填充；VFS service 将 `msg->uid` 设置为 caller uid，VFS core 执行 owner/other DAC、路径遍历 EXEC、父目录 WRITE/EXEC、删除 owner/root、chmod owner/root、chown root-only、新建 inode 归属调用者，并新增 `vfs-perm-unit` host 测试；xserver 窗口记录 `owner_uid` 并拒绝对其他用户窗口的修改/销毁/事件读取；kill 普通进程仅允许 root 或同 uid；root-only `MK_SYS_SPAWN_USER` 经 `task_spawn_image_uid()` 在唤醒前设置 uid 并安装 app descriptor 最小 caps。
 - Phase 3 进展：新增 `components/system/{identity,policy,audit}` EL0 服务进程与 `oa_auth_wire.h` 紧凑消息协议（固定 word 字段 + 定长字符串窗口，不使用跨进程用户指针）；identity 服务以 active session + 内核 `msg.uid` 校验管理操作，policy 服务首期只接受 root 可信 PEP，audit 服务对非 root 调用者覆写 actor 为发送者 uid 并限制 LAST 查询为 root。
 - 服务 endpoint rights：`oa_auth_types.h` 定义 `OA_AUTH_RIGHT_BASIC/ADMIN`，`mk_service_register_rights()` 扩展注册消息 `words[0] low16 endpoint | high16 rights`；service manager 保存 provider rights 上限，`handle_cap_request` 先校验请求 rights 是提供者子集，再由 `authorize` hook 解析调用者进程名/uid 判定：`policy` 仅 root；`identity`/`audit`/`login` 的 ADMIN 仅 root、BASIC 开放；block provider 保持白名单；其他服务兼容 `SERVICE_RIGHTS_ALL`。`identity`/`audit` 注册 `BASIC|ADMIN`，`policy`/`login` 注册 `BASIC`；`identity-selftest` 验证 root 可请求 identity BASIC/ADMIN、policy/audit BASIC，`identity-userprobe` 以 uid=1001 验证 identity BASIC 可、ADMIN 拒，policy 拒，audit BASIC 可、ADMIN 拒，login BASIC 可（`auth=1`）。
 - `/system/users.json`：profile 的 `build.users`（uid/name/display/pin/role/auto_login/avatar）由镜像构建器在构建期生成 ext2 根盘中的 `system/users.json`（version 1 紧凑 JSON，仅 16 字符 salt + 1000 次迭代 SHA-256 的 64 字符 hex + iters，无明文 PIN；文件 mode 0600），并自动生成 `/etc/fstab` 将 `/system` bind 到 `/ext2/system`。identity 服务通过 VFS 存储适配器（`fs_open/fs_read/fs_write/fs_chmod/fs_chown`）启动时加载该文件，账号变更后写回；`identity_store_json.c` 负责编解码；`OA_IDW_OP_RELOAD` 供 root 重载（QEMU 验证重载后仍可认证持久化用户）；VFS 初始化仍提供 `/users`（0755）、`/users/Public`（0777）等路径；为容纳 VFS ramfs/snapshot BSS，VFS ELF 使用自定义 `user.ld` 将 data 放到 2 MiB 数据窗起始 `0x48400000`，loader 相应放宽 data 区下界。
-- 用户 home 与 login/session manager：identity 创建用户及启动加载时自动创建 `/users/<uid>`、`/users/<uid>/Files`（`uid:uid 0700`）与 `config.json`（`uid:uid 0600`）；新增 EL0 `components/system/login`（`MK_EP_LOGIN=18`），经 identity 服务认证后调用 root-only `mk_spawn_user` 启动用户 app，维护单前台会话状态（IDLE/ACTIVE/LOCKED），支持锁屏、PIN 解锁、注销时按 uid 清理用户进程并通知 identity/audit；首期桌面 yui-shell 登录 UI 接入待后续。
+- 用户 home 与 login/session manager：identity 创建用户及启动加载时自动创建 `/users/<name>`、`/users/<name>/Files`（`uid:uid 0700`）与 `config.json`（`uid:uid 0600`）；新增 EL0 `components/system/login`（`MK_EP_LOGIN=18`），经 identity 服务认证后调用 root-only `mk_spawn_user` 启动用户 app，维护单前台会话状态（IDLE/ACTIVE/LOCKED），支持锁屏、PIN 解锁、注销时按 uid 清理用户进程并通知 identity/audit；首期桌面 yui-shell 登录 UI 接入待后续。
 - `ps` UID：`sys_task_info` 表头/行追加 `UID`（`... CPU% UID`），shell `ps` 与 HTTP `/ps` 直接输出；`yui-shell` Task Manager 增加 `UID` 列与详情 `UID` 字段，`identity-userprobe` 在非 root 下验证 `mk_task_info` 返回自身 uid=1001。
 - VFS 磁盘 inode 元数据：`oa_ext2_stat_t` 增加 `mode/uid/gid`，`ext2_stat` 读取 inode，新增 `ext2_chmod`/`ext2_chown` 写回 inode（保留文件类型位）；`vfs_node_ops_t`/`vfs_fs_ops_t` 增加 `chmod/chown`，ramfs 原有逻辑迁到 ramfs ops，disk adapter 转发到后端；`backend_create` 在创建磁盘文件/目录后按调用者 uid 设置属主（gid=0）。新增 host 单测 `vfs-disk-meta-unit`（fake disk fs 验证 stat/DAC/chmod/chown/新建属主）；`raspi5-microkernel-devices-qemu` 新增 `ext2-meta-test`：验证既有 ext2 inode 的 mode/uid/gid、root chmod/chown 持久化、新建 inode 归属，并以 `mk_spawn_user("ext2-meta-test", 1001)` 验证非 root 可读 0644 文件、拒绝读取 0600/1002 文件、拒绝写 root 文件/chown，可在自有目录创建文件/目录并 chmod；该 profile 85/85 通过。FAT32/OAFS2 无属主元数据，stat 返回 root:0 0755/0644，chmod/chown 返回 ENOTSUP。
-- 桌面会话接入：`components/system/session-launcher` 作为 QEMU 无交互 root 登录启动器加入 `yui-shell-qemu`，等待 `vfs`/`identity`/`policy`/`audit`/`login`/`xserver`/`console` 就绪；登录凭据不再是代码常量，全部来自 profile `session-launcher.config.login.{user,pin,uid,app}`（本 profile 为 `yui/1234/uid=1000/yui-shell`）。账号表和初始密码由 profile `build.users` 在镜像构建时生成 ext2 中的 `/system/users.json`（0600，仅盐+哈希），经自动 fstab bind `/system`→`/ext2/system` 后由 identity 服务经 VFS 读取；本 profile 预置两个账号：`yui`（显示 `evil`, admin, avatar plant）与 `alice`（standard, avatar bird）——无任何启动后 seed 写死逻辑。`session-launcher` 准备 `/ext2/uhome`（profile `login.uid` 属主 0700）与 root-only `/system/rootkey`，经 `MK_EP_LOGIN` 以配置凭据登录并查询 `STATUS`；login manager 认证后 `mk_spawn_user("yui-shell", 1000)` 启动桌面（不再由 init 直接 root 启动 yui-shell）。`yui-shell` 与所有 `yui-app` 日志验证 `uid=1000`，`yui-shell` 读取 `/system/rootkey` 被 VFS DAC 拒绝（`system_deny=1`）；桌面截图/marker 输出到 `/ext2/uhome`，主题配置写入 `/users/1000/yui-shell-config.json`；`yui-shell-qemu` 68/68 通过。identity 服务启动时增加等待 VFS 服务注册，避免与 VFS 启动竞态。
+- 桌面会话接入：`components/system/session-launcher` 作为 QEMU 无交互 root 登录启动器加入 `yui-shell-qemu`，等待 `vfs`/`identity`/`policy`/`audit`/`login`/`xserver`/`console` 就绪；登录凭据不再是代码常量，全部来自 profile `session-launcher.config.login.{user,pin,uid,app}`（本 profile 为 `evil/1234/uid=1000/yui-shell`）。账号表和初始密码由 profile `build.users` 在镜像构建时生成 ext2 中的 `/system/users.json`（0600，仅盐+哈希），经自动 fstab bind `/system`→`/ext2/system` 后由 identity 服务经 VFS 读取；本 profile 预置两个账号：`evil`（admin, uid=1000, avatar plant）与 `alice`（standard, uid=1001, avatar bird）——无任何启动后 seed 写死逻辑。`session-launcher` 准备 `/ext2/uhome`（profile `login.uid` 属主 0700）与 root-only `/system/rootkey`，经 `MK_EP_LOGIN` 以配置凭据登录并查询 `STATUS`；login manager 认证后 `mk_spawn_user("yui-shell", 1000)` 启动桌面（不再由 init 直接 root 启动 yui-shell）。`yui-shell` 与所有 `yui-app` 日志验证 `uid=1000`，`yui-shell` 读取 `/system/rootkey` 被 VFS DAC 拒绝（`system_deny=1`）；桌面截图/marker 输出到 `/ext2/uhome`，主题配置写入 `/users/evil/yui-shell-config.json`；`yui-shell-qemu` 68/68 通过。identity 服务启动时增加等待 VFS 服务注册，避免与 VFS 启动竞态。
 - 锁屏/注销/多用户切换 UI：yui-shell Control Center 增加 Lock/Logout 按钮；锁屏为全屏极简页面，背景使用 `assets/lock_bg.jpg` 风景照 + 主题半透明 scrim（深色/亮色各一套，图片仍保留为底图），中央无边框圆形头像（80×80，为初版的 1/2）显示当前选中用户的显示名与角色；头像内置 13 张正方形真实照片（`assets/avatars/*.png`），由账号 `users.json` 的 `avatar` 字段经 `USER_LIST` 头像 ID 映射（profile 配置 evil=plant、alice=bird，缺省/未知回退默认 cat），通过 `backend_render_texture_rounded` 圆形裁剪显示，原图保持正方形不透明；头像容器背景透明以避免边缘色晕，图片加载失败时保留彩色底+首字母回退。下方 PIN Input（高 32）内部右侧嵌有透明背景的实体箭头图标，无其余按钮；PIN 输入框支持 Enter 提交，内部箭头/Enter 均执行解锁或切换；左下角 Accounts 列表提供最多 8 个无边框紧凑账号项（圆形小头像+显示名+角色），点击账号项切换选中用户并实时更新中央头像/名称（选中项以柔和主题色填充高亮）。Settings 页个人头像同步使用 `plant.png` 圆形显示。提示文字默认中性、错误 PIN 显示红色 `Invalid PIN`。`yui-shell` 以 `oa_service_cap_request("login"/"identity", BASIC)` 请求 `MK_EP_LOGIN`/`MK_EP_IDENTITY`；锁屏拉取 `OA_IDW_OP_USER_LIST`，同用户调用 `LOCK/UNLOCK/LOGOUT`，其他用户调用 `OA_LGW_OP_SWITCH`（`name+pin`）→ login `handle_switch` → identity `SESSION_SWITCH`；切换成功时 `mk_spawn_user` 以新 uid 启动 yui-shell，新进程输出 `[yui-shell] uid=1001`/`[yui-shell] switched uid=1001` 并自动 LOGOUT，旧进程按旧 uid 清理。`yui`/`alice` 账号与头像均来自 profile 生成文件，不再按用户名写死。`service-core` 增加 `alive` hook 与 grant 去重/失效消费者回收。`yui-shell-qemu` 验证：锁屏 `lock users=2`/`lock avatars ok=1`/`lock bg ok=1`/`lock photo ok=1`/选 alice、YUI 用户并校验中央主头像名称与图片切换（`lock select uid=1001/1000`、`lock hero ok=1`）→ Enter 提交错误 PIN `0000` 被拒 → 内部箭头提交正确 PIN `1234` 解锁 → 再次锁屏选 alice 输入 `2468` 切换（`[yui-shell] switch request uid=1001`、`[session] switch ok=1 uid=1001`、`[yui-shell] switched uid=1001`、`[session] logout ok=1`）；**68/68 expectations 通过**，锁屏截图 `yui-shell-lock.png`。
 - 进程名长度：`OA_PROCESS_NAME_MAX` 放宽为 64，`sys_spawn`/`sys_spawn_user`/`sys_app_image`/`sys_exec_image` 使用逐字节有界 `copy_user_name()` 读取调用者字符串（不再固定 `char name[16]` 截断 15 字符）；`sys_task_info` 保持 16 列 ps 排版并安全截断显示，进程内部保留完整名称。`session-launcher`（16 字符）已实际经 `mk_spawn` 启动验证。
 

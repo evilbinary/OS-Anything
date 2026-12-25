@@ -97,9 +97,9 @@ static int path_append(char *buf, unsigned long cap, unsigned long *pos,
     return OA_AUTH_OK;
 }
 
-static int home_path(char *out, unsigned long cap, uint32_t uid,
+static int home_path(char *out, unsigned long cap, const char *name,
                      const char *suffix) {
-    if (!out || cap == 0) {
+    if (!out || cap == 0 || !name || !name[0]) {
         return OA_AUTH_EINVAL;
     }
     out[0] = 0;
@@ -108,24 +108,10 @@ static int home_path(char *out, unsigned long cap, uint32_t uid,
     if (rc != OA_AUTH_OK) {
         return rc;
     }
-    char digits[12];
-    int n = 0;
-    uint32_t value = uid;
-    if (value == 0) {
-        digits[n++] = '0';
+    rc = path_append(out, cap, &pos, name);
+    if (rc != OA_AUTH_OK) {
+        return rc;
     }
-    while (value > 0) {
-        digits[n++] = (char)('0' + (value % 10));
-        value /= 10;
-    }
-    while (n > 0) {
-        if (pos + 1 >= cap) {
-            out[0] = 0;
-            return OA_AUTH_ENOSPC;
-        }
-        out[pos++] = digits[--n];
-    }
-    out[pos] = 0;
     if (suffix && suffix[0]) {
         rc = path_append(out, cap, &pos, suffix);
     }
@@ -136,12 +122,16 @@ static int provision_home(uint32_t uid) {
     if (uid < OA_UID_USER_MIN || uid >= OA_UID_GUEST) {
         return OA_AUTH_EINVAL;
     }
+    oa_user_t user;
+    if (identity_get_user(uid, &user) != OA_AUTH_OK) {
+        return OA_AUTH_ENOENT;
+    }
     char home[64];
     char files[80];
     char config[80];
-    if (home_path(home, sizeof(home), uid, "") != OA_AUTH_OK ||
-        home_path(files, sizeof(files), uid, "/Files") != OA_AUTH_OK ||
-        home_path(config, sizeof(config), uid, "/config.json") !=
+    if (home_path(home, sizeof(home), user.name, "") != OA_AUTH_OK ||
+        home_path(files, sizeof(files), user.name, "/Files") != OA_AUTH_OK ||
+        home_path(config, sizeof(config), user.name, "/config.json") !=
             OA_AUTH_OK) {
         return OA_AUTH_ENOSPC;
     }

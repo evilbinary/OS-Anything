@@ -671,7 +671,7 @@ int oa_yui_read_theme_mode(const char *config_path, char *out,
         return -22;
     }
     out[0] = '\0';
-    if (read_theme_mode_file("/users/1000/yui-shell-config.json", out, cap) == 0) {
+    if (read_theme_mode_file("/users/evil/yui-shell-config.json", out, cap) == 0) {
         return 0;
     }
     if (config_path && read_theme_mode_file(config_path, out, cap) == 0) {
