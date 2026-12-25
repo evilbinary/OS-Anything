@@ -3976,7 +3976,7 @@
     {
       "selector": "#lock_scrim",
       "style": {
-        "bgColor": "#06101CA6"
+        "bgColor": "#06101A80"
       }
     }
   ]

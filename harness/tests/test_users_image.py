@@ -86,14 +86,14 @@ class UsersImageTest(unittest.TestCase):
         )
         self.assertIsNotNone(text)
         self.assertIn("/bin /ext2/bin", text)
-        self.assertIn("/system /ext2/system", text)
+        self.assertIn("/etc /ext2/etc", text)
         custom = _fstab_text(
-            {"mounts": [{"path": "/system", "source": "/custom/system"}]},
+            {"mounts": [{"path": "/etc", "source": "/custom/etc"}]},
             {},
             sample_users(),
         )
-        self.assertIn("/system /custom/system", custom)
-        self.assertNotIn("/system /ext2/system", custom)
+        self.assertIn("/etc /custom/etc", custom)
+        self.assertNotIn("/etc /ext2/etc", custom)
 
 
 if __name__ == "__main__":

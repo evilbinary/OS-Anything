@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  * Date: 2026-12-25
  *
- * Compact JSON codec for /system/users.json (version 1).  Only salted PIN
+ * Compact JSON codec for /etc/users.json (version 1).  Only salted PIN
  * hashes are ever serialized; no plaintext PIN or session state is stored.
  */
 

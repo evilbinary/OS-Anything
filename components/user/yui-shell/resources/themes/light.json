@@ -3977,7 +3977,7 @@
     {
       "selector": "#lock_scrim",
       "style": {
-        "bgColor": "#F2F6FCD1"
+        "bgColor": "#F2F6FCC0"
       }
     }
   ]

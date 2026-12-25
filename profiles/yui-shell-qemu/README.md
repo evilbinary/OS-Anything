@@ -63,8 +63,8 @@ display0 与窗口分辨率 1280×720：
 
 `yui-shell-qemu` 启动 `identity` / `policy` / `audit` / `login` EL0 服务与 root
 `session-launcher`：profile 的 `build.users` 在构建期生成 ext2 中的
-`/system/users.json`（version 1 紧凑 JSON，仅 16 字符 salt + 1000 次迭代
-SHA-256 PIN hash，文件权限 0600），并自动将 `/system` bind 到 `/ext2/system`；
+`/etc/users.json`（version 1 紧凑 JSON，仅 16 字符 salt + 1000 次迭代
+SHA-256 PIN hash，文件权限 0600），并自动将 `/etc` bind 到 `/ext2/etc`；
 profile 预置两个账号：`evil`（admin, uid=1000, avatar plant）与
 `alice`（standard, uid=1001, avatar bird），不再在运行时用 `seed_user` 写死
 创建（identity 启动后经 VFS 读取该文件并在修改时写回）。

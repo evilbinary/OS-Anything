@@ -328,7 +328,7 @@ static int test_services(void) {
 
 static int test_storage_file(void) {
     char buf[1025];
-    long fd = fs_open("/system/users.json", FS_O_RDONLY);
+    long fd = fs_open("/etc/users.json", FS_O_RDONLY);
     if (fd < 0) {
         return 0;
     }
@@ -345,7 +345,7 @@ static int test_storage_file(void) {
         return 0;
     }
     fs_stat_t st;
-    if (fs_stat("/system/users.json", &st) != 0 || st.uid != 0 ||
+    if (fs_stat("/etc/users.json", &st) != 0 || st.uid != 0 ||
         (st.mode & 0777U) != 0600U) {
         return 0;
     }

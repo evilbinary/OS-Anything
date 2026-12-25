@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  * Date: 2026-12-25
  *
- * Host tests for compact /system/users.json format/parse helpers.
+ * Host tests for compact /etc/users.json format/parse helpers.
  */
 
 #include <stdio.h>

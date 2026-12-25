@@ -44,6 +44,10 @@ static int prepare_dir(int uid) {
 }
 
 static int prepare_canary(void) {
+    long rc = fs_mkdir("/system");
+    if (rc < 0 && rc != -17) {
+        return 0;
+    }
     long fd = fs_open("/system/rootkey",
                       FS_O_WRONLY | FS_O_CREAT | FS_O_TRUNC);
     if (fd < 0) {

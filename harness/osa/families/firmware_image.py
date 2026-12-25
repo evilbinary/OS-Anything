@@ -833,7 +833,7 @@ def _install_user_files(
                 continue
             base_lba = int(fmt.get("lba", 114688))
             for path, data in expanded:
-                mode = 0o100600 if path == "system/users.json" else None
+                mode = 0o100600 if path == "etc/users.json" else None
                 install_ext2_file(disk_path, path, data, base_lba, mode=mode)
             return
 
@@ -933,8 +933,8 @@ def _fstab_text(run_cfg: dict, app_layout: dict,
         if path.startswith("/") and source.startswith("/"):
             bind_lines.append(f"{path} {source}")
     if (build_cfg and build_cfg.get("users") and
-            not any(line.startswith("/system ") for line in bind_lines)):
-        bind_lines.append("/system /ext2/system")
+            not any(line.startswith("/etc ") for line in bind_lines)):
+        bind_lines.append("/etc /ext2/etc")
     if bind_lines:
         lines.append("# target source")
         lines.extend(bind_lines)
@@ -2853,7 +2853,7 @@ def build(
         users_data = _users_json_bytes(build_cfg)
         if users_data is not None:
             ext2_files.append({
-                "path": "system/users.json",
+                "path": "etc/users.json",
                 "data": users_data,
             })
         fstab = _fstab_text(run_cfg, app_layout, build_cfg)

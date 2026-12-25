@@ -18,7 +18,7 @@
 
 #include <string.h>
 
-#define IDENTITY_STORE_PATH "/system/users.json"
+#define IDENTITY_STORE_PATH "/etc/users.json"
 #define IDENTITY_STORE_MAX 1024
 
 static char g_store_buf[IDENTITY_STORE_MAX];
@@ -60,7 +60,7 @@ static int identity_storage_save(void *ctx, const oa_user_t *users,
     long fd = fs_open(IDENTITY_STORE_PATH,
                       FS_O_WRONLY | FS_O_CREAT | FS_O_TRUNC);
     if (fd == FS_ENOENT) {
-        (void)fs_mkdir("/system");
+        (void)fs_mkdir("/etc");
         fd = fs_open(IDENTITY_STORE_PATH,
                      FS_O_WRONLY | FS_O_CREAT | FS_O_TRUNC);
     }

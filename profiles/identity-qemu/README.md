@@ -26,7 +26,7 @@ PYTHONPATH=harness python -m osa run --system identity-qemu --quiet
 本 profile 验证身份/策略/审计核心逻辑、微内核 EL0 兼容性与进程/文件/登录会话隔离闭环：
 
 - EL0 `vfs`（ramfs/块设备）与 `identity` / `policy` / `audit` / `login` 独立服务进程（`MK_EP_IDENTITY=15`、`MK_EP_POLICY=16`、`MK_EP_AUDIT=17`、`MK_EP_LOGIN=18`），通过紧凑 `oa_auth_wire` IPC 完成认证、会话、账号管理（session 绑定内核 sender uid）、policy check、audit emit/count/last
-- `/system/users.json` VFS 持久化：identity 服务创建/更新用户后写 JSON（仅 salt/hash/iters）、chmod 0600；`RELOAD` 从 VFS 重新加载后认证持久化用户；`storage` 检查文件内容与权限；`home` 校验 `/users/<name>`、`Files`、`config.json` 的 owner/mode
+- `/etc/users.json` VFS 持久化：identity 服务创建/更新用户后写 JSON（仅 salt/hash/iters）、chmod 0600；`RELOAD` 从 VFS 重新加载后认证持久化用户；`storage` 检查文件内容与权限；`home` 校验 `/users/<name>`、`Files`、`config.json` 的 owner/mode
 - EL0 login/session manager：认证、`mk_spawn_user` 以目标 uid+最小 cap 启动用户应用、单会话占用拒绝、锁屏/解锁/注销与按 uid 进程清理、状态查询；PEP 审计事件经 audit 服务记录
 - `fork` 后 `getuid/setuid`、非 root `setuid(0)` 拒绝、`setuid` 丢弃 root caps
 - root 身份认证后通过 `mk_spawn_user` 以目标 uid + 最小 endpoint cap 拉起 `userprobe`
