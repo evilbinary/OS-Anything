@@ -49,7 +49,9 @@ static void log_file_backoff(void) {
         (void)fs_close(g_log_fd);
         g_log_fd = -1;
     }
-    g_log_len = 0;
+    /* Keep g_log_buf: early boot logs are produced before VFS has mounted
+     * /fat.  Retry the whole buffered window once the log file is available
+     * instead of discarding it. */
     g_log_written = 0;
     g_log_synced = 0;
     long now = mk_monotonic_ms();
