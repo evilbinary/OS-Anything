@@ -25,6 +25,7 @@ verify:
     - "[oa] microkernel: boot"
     - "[oa] microkernel: ipc ready, entering user mode"
     - "microkernel console online"
+    - "[vfs] microkernel vfs online"
     - "[identity-selftest] start"
     - "[identity-audit] {\"ts\":"
     - "[identity-selftest] init ok=1"
@@ -41,6 +42,7 @@ verify:
     - "[identity-selftest] guest ok=1"
     - "[identity-selftest] audit ok=1"
     - "[identity-selftest] services ok=1"
+    - "[identity-selftest] storage ok=1"
     - "[identity-selftest] process-uid ok=1"
     - "[identity-selftest] login-spawn ok=1"
     - "[identity-userprobe] uid=1001 cap=1 setuid_deny=1 kill_deny=1 spawn_deny=1 ps_uid=1 ok=1"
@@ -107,12 +109,17 @@ assembly:
     init:
       component: identity-selftest
       embed: true
-      grants: [1, 5, 15, 16, 17]
+      grants: [1, 4, 5, 15, 16, 17]
+    vfs:
+      component: system/vfs
+      embed: true
+      endpoint: 4
+      grants: [1, 5]
     identity:
       component: system/identity
       embed: true
       endpoint: 15
-      grants: [5]
+      grants: [4, 5]
     policy:
       component: system/policy
       embed: true

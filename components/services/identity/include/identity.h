@@ -110,4 +110,17 @@ int identity_user_delete(const oa_principal_t *actor, uint32_t uid);
 int identity_user_set_pin(const oa_principal_t *actor,
                           uint32_t uid, const char *new_pin);
 
+/*
+ * Stateless storage helpers used by the VFS-backed users.json service
+ * adapter.  Format writes the version-1 compact JSON document; parse
+ * validates and fills users/next_uid/out_count.  PIN plaintext is never
+ * stored (only salt/hash/iters).
+ */
+int identity_store_format(const oa_user_t *users, int user_count,
+                          uint32_t next_uid, char *buf,
+                          unsigned long cap, unsigned long *out_len);
+int identity_store_parse(const char *buf, unsigned long len,
+                         oa_user_t *users, int max_users,
+                         uint32_t *next_uid, int *out_count);
+
 #endif

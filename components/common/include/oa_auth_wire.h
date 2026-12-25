@@ -24,6 +24,7 @@
 #define OA_IDW_OP_SESSION_LOGOUT 5
 #define OA_IDW_OP_USER_CREATE 6
 #define OA_IDW_OP_USER_SET_PIN 7
+#define OA_IDW_OP_RELOAD 8
 
 /* Policy service (MK_EP_POLICY). */
 #define OA_PLW_OP_CHECK 1

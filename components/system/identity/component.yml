@@ -33,9 +33,11 @@ implementations:
       - include
       - ../../common/include
       - ../../services/policy/include
+      - ../../runtime/libuser/backend/ipc/include
     description: AArch64 EL0 identity IPC service process
     user:
       source: src/main.c
       include:
         - ../../common/include
         - ../../services/policy/include
+        - ../../runtime/libuser/backend/ipc/include

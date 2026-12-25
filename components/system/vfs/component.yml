@@ -33,3 +33,4 @@ implementations:
     description: 微内核 EL0 vfs 服务
     user:
       source: src/main.c
+      linker: user.ld

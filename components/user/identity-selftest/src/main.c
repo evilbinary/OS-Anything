@@ -11,6 +11,7 @@
  */
 
 #include "mk.h"
+#include "fs.h"
 #include "identity.h"
 #include "policy.h"
 #include "audit.h"
@@ -93,6 +94,24 @@ static int wait_service(const char *name) {
         mk_sleep_ticks(1);
     }
     return -1;
+}
+
+static int text_contains(const char *text, const char *needle) {
+    if (!text || !needle || !needle[0]) {
+        return 0;
+    }
+    for (const char *p = text; *p; p++) {
+        const char *a = p;
+        const char *b = needle;
+        while (*a && *b && *a == *b) {
+            a++;
+            b++;
+        }
+        if (!*b) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 static int service_call(int ep, mk_msg_t *msg) {
@@ -203,6 +222,27 @@ static int test_services(void) {
         return 0;
     }
 
+    /* Storage roundtrip: identity service reloads users.json from VFS and
+     * authenticates the persisted standard account. */
+    memset(&m, 0, sizeof(m));
+    m.label = OA_IDW_OP_RELOAD;
+    if (service_call(MK_EP_IDENTITY, &m) != 0) {
+        return 0;
+    }
+    service_put_auth(&m, OA_IDW_OP_AUTHENTICATE, "svcuser", "2468");
+    rc = service_call(MK_EP_IDENTITY, &m);
+    if (rc != 0 || m.words[0] != 1002 ||
+        m.words[1] != OA_ROLE_STANDARD) {
+        return 0;
+    }
+    user_sid = (uint32_t)m.words[2];
+    memset(&m, 0, sizeof(m));
+    m.label = OA_IDW_OP_SESSION_LOGOUT;
+    m.words[0] = user_sid;
+    if (service_call(MK_EP_IDENTITY, &m) != 0) {
+        return 0;
+    }
+
     /* Policy service: standard denied, admin allowed. */
     memset(&m, 0, sizeof(m));
     m.label = OA_PLW_OP_CHECK;
@@ -257,6 +297,32 @@ static int test_services(void) {
     return 1;
 }
 
+static int test_storage_file(void) {
+    char buf[1025];
+    long fd = fs_open("/system/users.json", FS_O_RDONLY);
+    if (fd < 0) {
+        return 0;
+    }
+    long n = fs_read((int)fd, buf, sizeof(buf) - 1);
+    (void)fs_close((int)fd);
+    if (n <= 0) {
+        return 0;
+    }
+    buf[n] = 0;
+    if (!text_contains(buf, "\"version\":1") ||
+        !text_contains(buf, "\"svcuser\"") ||
+        !text_contains(buf, "\"pin_hash\"") ||
+        text_contains(buf, "2468")) {
+        return 0;
+    }
+    fs_stat_t st;
+    if (fs_stat("/system/users.json", &st) != 0 || st.uid != 0 ||
+        (st.mode & 0777U) != 0600U) {
+        return 0;
+    }
+    return 1;
+}
+
 static oa_principal_t empty_principal(void) {
     oa_principal_t principal;
     memset(&principal, 0, sizeof(principal));
@@ -274,6 +340,10 @@ int main(void) {
     }
     if (wait_service("console") < 0) {
         out("[identity-selftest] console wait failed\n");
+        mk_exit(1);
+    }
+    if (mk_spawn("vfs") <= 0 || wait_service("vfs") < 0) {
+        out("[identity-selftest] vfs start failed\n");
         mk_exit(1);
     }
     if (mk_spawn("identity") <= 0 || mk_spawn("policy") <= 0 ||
@@ -521,6 +591,7 @@ int main(void) {
     }
     result_line("audit", audit_ok);
     result_line("services", test_services());
+    result_line("storage", test_storage_file());
 
     /* Kernel process uid + setuid/cap-drop probe in a forked child.  The child
      * reports through the exit code so it needs no console capability after

@@ -40,6 +40,14 @@ tests:
     include:
       - src
     timeout: 30
+  - id: identity-store-unit
+    source: tests/test_store_json.c
+    sources:
+      - src/identity_store_json.c
+    include:
+      - include
+      - ../../common/include
+    timeout: 30
 
 compatibility:
   families: [microkernel, monolithic, baremetal]
@@ -49,7 +57,7 @@ compatibility:
 implementations:
   default:
     source: src/identity.c
-    sources: [src/sha256.c]
+    sources: [src/sha256.c, src/identity_store_json.c]
     include:
       - include
       - ../policy/include
@@ -58,7 +66,7 @@ implementations:
     description: identity 账号 / PIN / session 核心
     user:
       source: src/identity.c
-      sources: [src/sha256.c]
+      sources: [src/sha256.c, src/identity_store_json.c]
       include:
         - include
         - ../policy/include

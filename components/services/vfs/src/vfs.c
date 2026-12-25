@@ -1594,6 +1594,25 @@ int vfs_init(void) {
                      "OS-Anything microkernel vfs 0.1",
                      sizeof("OS-Anything microkernel vfs 0.1") - 1);
     }
+    int sysdir = ramfs_find_child(0, "system");
+    if (sysdir < 0) {
+        sysdir = ramfs_create_node(0, "system", OA_VFS_TYPE_DIR, 0);
+        if (sysdir >= 0) {
+            g_nodes[sysdir]->mode = 0700U;
+        }
+    }
+    int users = ramfs_find_child(0, "users");
+    if (users < 0) {
+        users = ramfs_create_node(0, "users", OA_VFS_TYPE_DIR, 0);
+        if (users >= 0) {
+            g_nodes[users]->mode = 0755U;
+            int public_dir =
+                ramfs_create_node(users, "Public", OA_VFS_TYPE_DIR, 0);
+            if (public_dir >= 0) {
+                g_nodes[public_dir]->mode = 0777U;
+            }
+        }
+    }
     if (vfs_backend_store_init && vfs_backend_store_init() == 0) {
         long loaded = vfs_backend_store_load
                            ? vfs_backend_store_load(&g_snapshot, sizeof(g_snapshot))

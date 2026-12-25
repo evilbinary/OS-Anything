@@ -10,11 +10,75 @@
  */
 
 #include "mk.h"
+#include "fs.h"
 #include "identity.h"
 #include "policy.h"
 #include "oa_auth_wire.h"
 
 #include <string.h>
+
+#define IDENTITY_STORE_PATH "/system/users.json"
+#define IDENTITY_STORE_MAX 1024
+
+static char g_store_buf[IDENTITY_STORE_MAX];
+
+static int identity_storage_load(void *ctx, oa_user_t *users,
+                                 int max_users, uint32_t *next_uid) {
+    (void)ctx;
+    long fd = fs_open(IDENTITY_STORE_PATH, FS_O_RDONLY);
+    if (fd < 0) {
+        return 0; /* no file yet: identity_init creates default admin */
+    }
+    long n = fs_read((int)fd, g_store_buf, sizeof(g_store_buf) - 1);
+    (void)fs_close((int)fd);
+    if (n <= 0) {
+        return 0;
+    }
+    int count = 0;
+    uint32_t next = 0;
+    int rc = identity_store_parse(g_store_buf, (unsigned long)n, users,
+                                  max_users, &next, &count);
+    if (rc != OA_AUTH_OK) {
+        return rc;
+    }
+    if (next_uid) {
+        *next_uid = next;
+    }
+    return count;
+}
+
+static int identity_storage_save(void *ctx, const oa_user_t *users,
+                                 int user_count, uint32_t next_uid) {
+    (void)ctx;
+    unsigned long len = 0;
+    int rc = identity_store_format(users, user_count, next_uid, g_store_buf,
+                                   sizeof(g_store_buf), &len);
+    if (rc != OA_AUTH_OK) {
+        return rc;
+    }
+    long fd = fs_open(IDENTITY_STORE_PATH,
+                      FS_O_WRONLY | FS_O_CREAT | FS_O_TRUNC);
+    if (fd == FS_ENOENT) {
+        (void)fs_mkdir("/system");
+        fd = fs_open(IDENTITY_STORE_PATH,
+                     FS_O_WRONLY | FS_O_CREAT | FS_O_TRUNC);
+    }
+    if (fd < 0) {
+        return (int)fd;
+    }
+    long written = fs_write((int)fd, g_store_buf, len);
+    (void)fs_chmod(IDENTITY_STORE_PATH, 0600);
+    (void)fs_close((int)fd);
+    if (written != (long)len) {
+        return written < 0 ? (int)written : OA_AUTH_ENOSPC;
+    }
+    return OA_AUTH_OK;
+}
+
+static const oa_identity_storage_ops_t g_storage_ops = {
+    .load = identity_storage_load,
+    .save = identity_storage_save,
+};
 
 static int session_owner_ok(const mk_msg_t *msg, uint32_t session_id,
                             oa_session_t *out) {
@@ -141,13 +205,20 @@ static int handle_identity(mk_msg_t *msg) {
         oa_wire_get_text(msg->words, 2, 2, pin, sizeof(pin));
         return identity_user_set_pin(&actor, target, pin);
     }
+    case OA_IDW_OP_RELOAD:
+        if (msg->uid != 0) {
+            return OA_AUTH_EPERM;
+        }
+        return identity_init(0);
     default:
         return OA_AUTH_EINVAL;
     }
 }
 
 int main(void) {
-    if (policy_init(0) != OA_AUTH_OK || identity_init(0) != OA_AUTH_OK) {
+    if (policy_init(0) != OA_AUTH_OK ||
+        identity_set_storage(&g_storage_ops, 0) != OA_AUTH_OK ||
+        identity_init(0) != OA_AUTH_OK) {
         mk_exit(1);
     }
     if (mk_service_register("identity", 1, MK_EP_IDENTITY) < 0) {
