@@ -195,6 +195,27 @@ static int backend_rmdir(vfs_node_t *dir, const char *name) {
     return backend_remove(dir, name, 1);
 }
 
+static int backend_rename(vfs_node_t *old_parent, const char *old_name,
+                          vfs_node_t *new_parent, const char *new_name) {
+    if (!old_parent || !new_parent || !old_name || !new_name ||
+        !old_name[0] || !new_name[0]) {
+        return -22;
+    }
+    if (old_parent->type != OA_VFS_TYPE_DIR ||
+        new_parent->type != OA_VFS_TYPE_DIR) {
+        return -20;
+    }
+    if (old_parent->ctx != new_parent->ctx) {
+        return -18;
+    }
+    vfs_mount_ctx_t *ctx = (vfs_mount_ctx_t *)old_parent->ctx;
+    if (!ctx || !ctx->fs || !ctx->fs->rename) {
+        return -95;
+    }
+    return ctx->fs->rename(old_parent->id, old_name, new_parent->id,
+                           new_name);
+}
+
 static long backend_read(vfs_node_t *node, unsigned long offset, void *buf,
                          unsigned long len) {
     if (!node || node->type == OA_VFS_TYPE_DIR) {
@@ -292,6 +313,7 @@ static const vfs_node_ops_t g_disk_node_ops = {
     .create = backend_create,
     .unlink = backend_unlink,
     .rmdir = backend_rmdir,
+    .rename = backend_rename,
     .read = backend_read,
     .write = backend_write,
     .truncate = backend_truncate,

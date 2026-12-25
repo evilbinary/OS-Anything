@@ -190,14 +190,14 @@
 
   <section id="tab-help" class="panel">
     <div id="helpText">
-      <p>此页面通过设备上的 dev HTTP 服务（默认端口 <code>9004</code>）读写 VFS / 执行 /run 命令。</p>
+      <p>此页面通过设备上的 dev HTTP 服务（默认端口 <code>9004</code>）读写 VFS / 执行 /run 命令。上传时浏览器会计算本地 MD5 并通过 <code>X-Content-MD5</code> 交给设备校验，校验通过后才 rename 覆盖目标。</p>
       <h3>服务端接口</h3>
       <ul>
         <li><code>GET /</code> — 服务 banner</li>
         <li><code>GET /fatstat</code> — FAT32 状态</li>
         <li><code>GET /md5/&lt;path&gt;</code> — 查询文件 MD5 / size（例：<code>/md5/fat/kernel.elf</code>）</li>
         <li><code>GET &lt;path&gt;</code> — 下载 VFS 文件（例：<code>/fat/BOOTLOG.TXT</code>）</li>
-        <li><code>PUT &lt;path&gt;</code> — 上传覆盖文件（例：<code>PUT /fat/kernel.elf</code>）</li>
+        <li><code>PUT &lt;path&gt;</code> — 原子上传替换文件：写临时文件 → fsync → MD5 校验（回读 + 可选 <code>X-Content-MD5</code> 头）→ rename，失败不改动原文件</li>
         <li><code>POST /run</code> — 文本体：<code>ps</code>、<code>spawn &lt;app&gt;</code>、<code>kill &lt;pid&gt;</code>、<code>reboot</code></li>
         <li><code>POST /reboot</code> — 通过 PSCI 重启设备</li>
       </ul>
@@ -582,6 +582,80 @@
     }
   }
 
+  function md5Hex(buffer) {
+    const bytes = new Uint8Array(buffer);
+    const n = bytes.length;
+    const total = (((n + 8) >> 6) + 1) << 6;
+    const msg = new Uint8Array(total);
+    msg.set(bytes);
+    msg[n] |= 0x80;
+    const bits = n * 8;
+    const lo = bits >>> 0;
+    const hi = Math.floor(bits / 0x100000000) >>> 0;
+    for (let i = 0; i < 4; i++) {
+      msg[total - 8 + i] = (lo >>> (8 * i)) & 0xff;
+      msg[total - 4 + i] = (hi >>> (8 * i)) & 0xff;
+    }
+    const S = [
+      7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
+      5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
+      4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
+      6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
+    ];
+    const K = [
+      0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee,
+      0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501,
+      0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be,
+      0x6b901122, 0xfd987193, 0xa679438e, 0x49b40821,
+      0xf61e2562, 0xc040b340, 0x265e5a51, 0xe9b6c7aa,
+      0xd62f105d, 0x02441453, 0xd8a1e681, 0xe7d3fbc8,
+      0x21e1cde6, 0xc33707d6, 0xf4d50d87, 0x455a14ed,
+      0xa9e3e905, 0xfcefa3f8, 0x676f02d9, 0x8d2a4c8a,
+      0xfffa3942, 0x8771f681, 0x6d9d6122, 0xfde5380c,
+      0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70,
+      0x289b7ec6, 0xeaa127fa, 0xd4ef3085, 0x04881d05,
+      0xd9d4d039, 0xe6db99e5, 0x1fa27cf8, 0xc4ac5665,
+      0xf4292244, 0x432aff97, 0xab9423a7, 0xfc93a039,
+      0x655b59c3, 0x8f0ccc92, 0xffeff47d, 0x85845dd1,
+      0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1,
+      0xf7537e82, 0xbd3af235, 0x2ad7d2bb, 0xeb86d391,
+    ];
+    let a0 = 0x67452301, b0 = 0xefcdab89, c0 = 0x98badcfe, d0 = 0x10325476;
+    const M = new Uint32Array(16);
+    for (let off = 0; off < total; off += 64) {
+      for (let i = 0; i < 16; i++) {
+        const p = off + i * 4;
+        M[i] = (msg[p] | (msg[p + 1] << 8) | (msg[p + 2] << 16) | (msg[p + 3] << 24)) >>> 0;
+      }
+      let A = a0, B = b0, C = c0, D = d0;
+      for (let i = 0; i < 64; i++) {
+        let F, g;
+        if (i < 16) { F = (B & C) | (~B & D); g = i; }
+        else if (i < 32) { F = (D & B) | (~D & C); g = (5 * i + 1) % 16; }
+        else if (i < 48) { F = B ^ C ^ D; g = (3 * i + 5) % 16; }
+        else { F = C ^ (B | ~D); g = (7 * i) % 16; }
+        const tmp = D;
+        D = C;
+        C = B;
+        const x = (A + F + K[i] + M[g]) >>> 0;
+        const rot = ((x << S[i]) | (x >>> (32 - S[i]))) >>> 0;
+        B = (B + rot) >>> 0;
+        A = tmp;
+      }
+      a0 = (a0 + A) >>> 0;
+      b0 = (b0 + B) >>> 0;
+      c0 = (c0 + C) >>> 0;
+      d0 = (d0 + D) >>> 0;
+    }
+    let out = '';
+    for (const v of [a0, b0, c0, d0]) {
+      for (let i = 0; i < 4; i++) {
+        out += ((v >>> (8 * i)) & 0xff).toString(16).padStart(2, '0');
+      }
+    }
+    return out;
+  }
+
   function setupFiles() {
     $('btnGetText').addEventListener('click', getFileText);
     $('btnGetDownload').addEventListener('click', downloadFile);
@@ -598,7 +672,7 @@
       }
     });
 
-    $('btnPut').addEventListener('click', () => {
+    $('btnPut').addEventListener('click', async () => {
       const file = $('uploadFile').files[0];
       const info = $('fileInfo');
       const out = $('fileOut');
@@ -615,10 +689,20 @@
       }
 
       $('btnPut').disabled = true;
-      info.textContent = '上传 ' + file.name + ' -> ' + path + ' ...';
+      let expectedMd5;
+      try {
+        info.textContent = '计算本地 MD5: ' + file.name + ' ...';
+        expectedMd5 = md5Hex(await file.arrayBuffer());
+      } catch (err) {
+        $('btnPut').disabled = false;
+        info.textContent = '计算 MD5 失败: ' + explainError(err);
+        return;
+      }
+      info.textContent = '上传 ' + file.name + ' -> ' + path + ' (MD5 ' + expectedMd5 + ') ...';
       const xhr = new XMLHttpRequest();
       xhr.open('PUT', apiUrl(path), true);
       xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      xhr.setRequestHeader('X-Content-MD5', expectedMd5);
       xhr.upload.onprogress = (e) => {
         if (e.lengthComputable) {
           info.textContent = '上传 ' + file.name + ' -> ' + path + ' · ' +
@@ -630,23 +714,31 @@
         const text = xhr.responseText || '';
         out.textContent = text;
         if (xhr.status >= 200 && xhr.status < 300) {
-          info.textContent = '上传完成 ' + path + ' · ' + file.size + ' B';
-          setStatus(true, '已连接 · 上传成功');
+          const m = /md5=([0-9a-fA-F]{32})/.exec(text);
+          if (m && m[1].toLowerCase() !== expectedMd5) {
+            info.textContent = '上传响应 MD5 不一致';
+            setStatus(false, '上传校验失败');
+          } else {
+            info.textContent = '上传完成（临时文件 MD5 校验并 rename） ' + path + ' · ' + file.size + ' B';
+            setStatus(true, '已连接 · 上传成功');
+          }
         } else {
-          info.textContent = '上传失败 HTTP ' + xhr.status;
-          out.textContent = 'HTTP ' + xhr.status + ' ' + xhr.statusText + '\n' + text;
+          info.textContent = '上传失败 HTTP ' + xhr.status + '（目标文件未改动）';
+          out.textContent = 'HTTP ' + xhr.status + ' ' + xhr.statusText + '\n' + text +
+            '\n（上传失败，原目标文件保持不变）';
           setStatus(false, '上传失败 HTTP ' + xhr.status);
         }
       };
       xhr.onerror = () => {
         $('btnPut').disabled = false;
-        info.textContent = '上传失败（网络错误）';
-        out.textContent = '上传失败\n' + explainError(new Error('Failed to fetch'));
+        info.textContent = '上传失败（网络错误，目标文件未改动）';
+        out.textContent = '上传失败\n' + explainError(new Error('Failed to fetch')) +
+          '\n（上传失败，原目标文件保持不变）';
         setStatus(false, '上传失败');
       };
       xhr.onabort = () => {
         $('btnPut').disabled = false;
-        info.textContent = '上传已取消';
+        info.textContent = '上传已取消（目标文件未改动）';
       };
       xhr.send(file);
     });

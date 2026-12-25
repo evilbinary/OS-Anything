@@ -210,6 +210,8 @@ http://<设备IP>:9004/fat/dev.html
 - `/run` 命令：`ps`、`spawn <app>`、`kill <pid>`、`reboot`（含命令历史和快捷按钮）
 - `BOOTLOG.TXT` 查看、末尾行数、子串/正则过滤、2 秒自动刷新
 - VFS 文件文本预览、下载、`PUT` 上传（带进度）、`/md5/` 查询、`/fatstat`
+- 上传是原子替换：写入同目录临时文件 `UP<n>.TMP` → `fsync` → 回读 MD5 校验并与
+  `X-Content-MD5` 对比 → `rename` 覆盖目标；任何失败只删除临时文件，原目标不变
 - 设备地址可修改并保存在浏览器 localStorage
 
 在线设备也可以直接用 `dev` 更新页面文件，无需重新烧卡：

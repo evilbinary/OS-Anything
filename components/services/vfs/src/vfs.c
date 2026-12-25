@@ -2427,9 +2427,6 @@ int vfs_rename(int pid, const char *oldpath, const char *newpath) {
     if (rc < 0) {
         return rc;
     }
-    if (old_node.ops != &g_ramfs_ops) {
-        return -95;
-    }
     if (vfs_node_perm(&old_parent, OA_VFS_PERM_WRITE | OA_VFS_PERM_EXEC) <
         0) {
         return -13;
@@ -2444,15 +2441,60 @@ int vfs_rename(int pid, const char *oldpath, const char *newpath) {
     if (!new_leaf[0]) {
         return -22;
     }
-    if (new_parent.ops != &g_ramfs_ops) {
-        return -95;
-    }
     if (vfs_node_perm(&new_parent, OA_VFS_PERM_WRITE | OA_VFS_PERM_EXEC) <
         0) {
         return -13;
     }
     if (oa_streq(oldabs, newabs)) {
         return 0;
+    }
+    if (old_node.ops != &g_ramfs_ops) {
+        if (!old_parent.ops || !old_parent.ops->rename ||
+            old_parent.ops != new_parent.ops ||
+            old_parent.ctx != new_parent.ctx) {
+            return -95;
+        }
+        vfs_node_t existing;
+        int have_existing = 0;
+        rc = node_lookup(&new_parent, new_leaf, &existing);
+        if (rc == 0) {
+            if (existing.id == old_node.id) {
+                return 0;
+            }
+            if (existing.type == OA_VFS_TYPE_DIR) {
+                return -21;
+            }
+            if (!vfs_can_remove(&new_parent, &existing)) {
+                return -13;
+            }
+            rc = vfs_flush_node(existing.fs, existing.id);
+            if (rc < 0) {
+                return rc;
+            }
+            have_existing = 1;
+        } else if (rc != -2) {
+            return rc;
+        }
+        rc = vfs_flush_node(old_node.fs, old_node.id);
+        if (rc < 0) {
+            return rc;
+        }
+        vfs_cache_invalidate(old_node.fs, old_node.id);
+        if (have_existing) {
+            vfs_cache_invalidate(existing.fs, existing.id);
+        }
+        rc = old_parent.ops->rename(&old_parent, old_leaf, &new_parent,
+                                    new_leaf);
+        if (rc >= 0) {
+            vfs_cache_invalidate(old_node.fs, old_node.id);
+            if (have_existing) {
+                vfs_cache_invalidate(existing.fs, existing.id);
+            }
+        }
+        return rc;
+    }
+    if (new_parent.ops != &g_ramfs_ops) {
+        return -95;
     }
     {
         vfs_ramfs_node_t *old_entry = ramfs_get(old_node.id);

@@ -7,7 +7,8 @@
  * EL0 dev HTTP service (similar to YiYiYa's app/cmd/devd.c) built on the
  * lwIP 2.2.1 NO_SYS port and net.v1 raw Ethernet service:
  *
- *   curl -T file http://<ip>:9004/fat/<name>   PUT file (reply md5/size)
+ *   curl -T file http://<ip>:9004/fat/<name>   PUT file atomically (temp + md5 verify + rename)
+ *   curl -T file -H 'X-Content-MD5: <hex>' ... PUT with caller-supplied MD5 check
  *   curl       http://<ip>:9004/fat/<name>     GET file
  *   curl       http://<ip>:9004/md5//fat/<name> GET md5/size
  *   curl -X POST -d ps  http://<ip>:9004/run   task list
@@ -57,6 +58,10 @@ typedef struct {
     unsigned int hdr_len;
     unsigned int hdr_off;
     char path[DEV_PATH_MAX];
+    char tmp_path[DEV_PATH_MAX];
+    int slot;
+    char expected_md5[33];
+    int expected_md5_state; /* 0 absent, 1 valid, -1 malformed */
     char body[DEV_BODY_MAX];
     unsigned int body_len;
     unsigned int body_off;
@@ -155,7 +160,7 @@ static void http_begin(dev_conn_t *c, const char *status,
                         "HTTP/1.1 %s\r\nContent-Length: %u\r\n"
                         "Access-Control-Allow-Origin: *\r\n"
                         "Access-Control-Allow-Methods: GET, PUT, POST, OPTIONS\r\n"
-                        "Access-Control-Allow-Headers: Content-Type\r\n"
+                        "Access-Control-Allow-Headers: Content-Type, X-Content-MD5\r\n"
                         "Access-Control-Max-Age: 600\r\n"
                         "Connection: close\r\n\r\n",
                         status, content_len);
@@ -217,6 +222,9 @@ static void conn_finish_tcp(dev_conn_t *c) {
     c->hdr_off = 0;
     c->hdr[0] = 0;
     c->path[0] = 0;
+    c->tmp_path[0] = 0;
+    c->expected_md5[0] = 0;
+    c->expected_md5_state = 0;
     c->body_len = 0;
     c->body_off = 0;
     c->in_len = 0;
@@ -361,15 +369,127 @@ static void start_md5(dev_conn_t *c, const char *path) {
     http_begin(c, "200 OK", c->body_len);
 }
 
+static int put_md5_header(const char *value, char out[33]) {
+    while (*value == ' ' || *value == '\t') {
+        value++;
+    }
+    const char *end = value;
+    while (*end) {
+        end++;
+    }
+    while (end > value && (end[-1] == ' ' || end[-1] == '\t')) {
+        end--;
+    }
+    if ((unsigned long)(end - value) != 32) {
+        return -1;
+    }
+    for (int i = 0; i < 32; i++) {
+        char ch = value[i];
+        if (ch >= 'A' && ch <= 'F') {
+            ch = (char)(ch - 'A' + 'a');
+        }
+        if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'))) {
+            return -1;
+        }
+        out[i] = ch;
+    }
+    out[32] = 0;
+    return 0;
+}
+
+static int make_put_temp_path(const dev_conn_t *c, char *out,
+                              unsigned long cap) {
+    const char *path = c->path;
+    unsigned long len = (unsigned long)oa_strlen(path);
+    if (len == 0 || path[len - 1] == '/') {
+        return -1;
+    }
+    unsigned long slash = len;
+    while (slash > 0 && path[slash - 1] != '/') {
+        slash--;
+    }
+    if (slash == 0 || slash + 8 > cap) {
+        return -1;
+    }
+    unsigned long pos = 0;
+    for (unsigned long i = 0; i < slash; i++) {
+        out[pos++] = path[i];
+    }
+    out[pos++] = 'U';
+    out[pos++] = 'P';
+    out[pos++] = (char)('0' + (c->slot % 10));
+    out[pos++] = '.';
+    out[pos++] = 'T';
+    out[pos++] = 'M';
+    out[pos++] = 'P';
+    out[pos] = 0;
+    return 0;
+}
+
+static int verify_put_temp(const dev_conn_t *c, const unsigned char digest[16]) {
+    fs_stat_t st;
+    if (fs_stat(c->tmp_path, &st) < 0 || st.type != FS_TYPE_FILE ||
+        st.size != c->in_got) {
+        return -1;
+    }
+    long fd = fs_open(c->tmp_path, FS_O_RDONLY);
+    if (fd < 0) {
+        return -1;
+    }
+    dev_md5_t md5;
+    dev_md5_init(&md5);
+    unsigned int total = 0;
+    long n;
+    while ((n = fs_bulk_read((int)fd, g_tx_buf, sizeof(g_tx_buf))) > 0) {
+        dev_md5_update(&md5, g_tx_buf, (unsigned long)n);
+        total += (unsigned int)n;
+    }
+    (void)fs_close((int)fd);
+    if (n < 0 || total != c->in_got) {
+        return -1;
+    }
+    unsigned char actual[16];
+    dev_md5_final(&md5, actual);
+    for (int i = 0; i < 16; i++) {
+        if (actual[i] != digest[i]) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
 static void finish_put(dev_conn_t *c) {
     if (c->fd >= 0) {
-        fs_close(c->fd);
+        long sync_rc = fs_fsync(c->fd);
+        long close_rc = fs_close(c->fd);
         c->fd = -1;
+        if (sync_rc < 0 || close_rc < 0) {
+            (void)fs_unlink(c->tmp_path);
+            http_text(c, "500 Write Failed", "flush failed\n");
+            return;
+        }
     }
     unsigned char digest[16];
     char hex[33];
     dev_md5_final(&c->md5, digest);
     dev_md5_hex(digest, hex);
+    if (verify_put_temp(c, digest) != 0) {
+        (void)fs_unlink(c->tmp_path);
+        http_text(c, "500 Verify Failed", "md5 verify failed\n");
+        return;
+    }
+    if (c->expected_md5_state > 0 && !text_eq(hex, c->expected_md5)) {
+        (void)fs_unlink(c->tmp_path);
+        http_text(c, "422 MD5 Mismatch", "md5 mismatch\n");
+        return;
+    }
+    long rrc = fs_rename(c->tmp_path, c->path);
+    if (rrc < 0) {
+        (void)fs_unlink(c->tmp_path);
+        http_text(c, "500 Rename Failed", "rename failed\n");
+        return;
+    }
+    c->tmp_path[0] = 0;
     int len = oa_snprintf(c->body, sizeof(c->body), "OK\nmd5=%s\nsize=%u\n",
                           hex, c->in_got);
     if (len < 0) {
@@ -587,6 +707,8 @@ static void finish_header(dev_conn_t *c) {
     unsigned int content_length = 0;
     int has_length = 0;
     int expect_continue = 0;
+    c->expected_md5[0] = 0;
+    c->expected_md5_state = 0;
     char *h = end;
     if (h[0] == '\r' && h[1] == '\n') {
         h += 2;
@@ -609,6 +731,9 @@ static void finish_header(dev_conn_t *c) {
         } else if (ci_starts(h, "expect:") &&
                    contains_ci(h + 7, "100-continue")) {
             expect_continue = 1;
+        } else if (ci_starts(h, "x-content-md5:")) {
+            c->expected_md5_state =
+                put_md5_header(h + 14, c->expected_md5) == 0 ? 1 : -1;
         }
         *e = saved;
         if (*e == '\r' && e[1] == '\n') {
@@ -633,7 +758,16 @@ static void finish_header(dev_conn_t *c) {
             http_text(c, "400 Bad Request", "missing body\n");
             return;
         }
-        long fd = fs_open(c->path,
+        if (c->expected_md5_state < 0) {
+            http_text(c, "400 Bad Request", "bad md5 header\n");
+            return;
+        }
+        if (make_put_temp_path(c, c->tmp_path, sizeof(c->tmp_path)) != 0) {
+            http_text(c, "400 Bad Request", "path too long\n");
+            return;
+        }
+        (void)fs_unlink(c->tmp_path);
+        long fd = fs_open(c->tmp_path,
                           FS_O_WRONLY | FS_O_CREAT | FS_O_TRUNC);
         if (fd < 0) {
             http_text(c, "500 Open Failed", "open failed\n");
@@ -703,7 +837,8 @@ static void conn_feed(dev_conn_t *c, const unsigned char *data,
                 if (w != (long)n) {
                     fs_close(c->fd);
                     c->fd = -1;
-                    fs_unlink(c->path);
+                    fs_unlink(c->tmp_path);
+                    c->tmp_path[0] = 0;
                     http_text(c, "500 Write Failed", "write failed\n");
                     return;
                 }
@@ -752,7 +887,10 @@ static err_t dev_recv(void *arg, struct tcp_pcb *pcb, struct pbuf *p,
             c->fd = -1;
         }
         if (c->state == CONN_PUT && c->in_got < c->in_len) {
-            fs_unlink(c->path);
+            if (c->tmp_path[0]) {
+                fs_unlink(c->tmp_path);
+            }
+            c->tmp_path[0] = 0;
         }
         conn_finish_tcp(c);
         return ERR_OK;
@@ -784,8 +922,8 @@ static void dev_err(void *arg, err_t err) {
         fs_close(c->fd);
         c->fd = -1;
     }
-    if (c->state == CONN_PUT && c->in_got < c->in_len) {
-        fs_unlink(c->path);
+    if (c->state == CONN_PUT && c->in_got < c->in_len && c->tmp_path[0]) {
+        fs_unlink(c->tmp_path);
     }
     memset(c, 0, sizeof(*c));
     c->fd = -1;
@@ -811,6 +949,7 @@ static err_t dev_accept(void *arg, struct tcp_pcb *newpcb, err_t err) {
     }
     c->pcb = newpcb;
     c->state = CONN_HEADER;
+    c->slot = (int)(c - g_conns);
     c->fd = -1;
     tcp_arg(newpcb, c);
     tcp_recv(newpcb, dev_recv);

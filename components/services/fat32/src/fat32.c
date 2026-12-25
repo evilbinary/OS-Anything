@@ -1173,6 +1173,85 @@ static int dir_iter(int handle, unsigned long index, char *name, int *type,
                     unsigned int *size, unsigned int *cluster_out,
                     unsigned long *entry_lba, unsigned int *entry_off);
 
+/* Create a directory entry that reuses an existing cluster chain (rename). */
+static int create_entry_with_cluster(int parent, const char *name,
+                                     unsigned int attr, unsigned int cluster,
+                                     unsigned int size,
+                                     unsigned long *out_lba,
+                                     unsigned int *out_off) {
+    if (!g_ready || parent < 0 || parent >= FAT32_HANDLES ||
+        !g_handles[parent].used || !name || !name[0]) {
+        return -22;
+    }
+    if ((g_handles[parent].attr & FAT32_ATTR_DIR) == 0) {
+        return -20;
+    }
+    unsigned char short11[11];
+    int needs_lfn = make_short_name(name, short11) != 0;
+    int rc;
+    if (needs_lfn) {
+        rc = choose_short_name(parent, name, short11);
+        if (rc < 0) {
+            return rc;
+        }
+    }
+    unsigned long existing_lba = 0;
+    unsigned int existing_off = 0;
+    unsigned int existing_cluster = 0;
+    unsigned int existing_size = 0;
+    unsigned int existing_attr = 0;
+    rc = dir_find_name(parent, name, &existing_lba, &existing_off,
+                       &existing_cluster, &existing_size, &existing_attr);
+    if (rc == 0) {
+        return -17;
+    }
+    if (rc != -2) {
+        return rc;
+    }
+    int name_len = 0;
+    while (name[name_len]) {
+        name_len++;
+    }
+    int lfn_count = needs_lfn ? (name_len + 12) / 13 : 0;
+    unsigned long entry_lba = 0;
+    unsigned int entry_off = 0;
+    rc = find_free_run(parent, (unsigned int)(lfn_count + 1), &entry_lba,
+                       &entry_off);
+    if (rc < 0) {
+        return rc;
+    }
+    unsigned char entry[32];
+    for (int i = 0; i < 32; i++) {
+        entry[i] = 0;
+    }
+    for (int i = 0; i < 11; i++) {
+        entry[i] = short11[i];
+    }
+    entry[11] = (unsigned char)attr;
+    put_cluster(entry, cluster);
+    wr32(entry + 28, size);
+    unsigned long short_lba = entry_lba;
+    unsigned int short_off = entry_off;
+    if (lfn_count > 0) {
+        rc = write_lfn_entries(&short_lba, &short_off, name, lfn_count,
+                               (unsigned char)short_checksum(short11));
+        if (rc < 0) {
+            return rc;
+        }
+    }
+    rc = write_entry_bytes(short_lba, short_off, entry);
+    if (rc < 0) {
+        return rc;
+    }
+    if (out_lba) {
+        *out_lba = short_lba;
+    }
+    if (out_off) {
+        *out_off = short_off;
+    }
+    return 0;
+}
+
 static int create_node(int parent, const char *name, unsigned int attr,
                        int *handle_out) {
     if (parent < 0 || parent >= FAT32_HANDLES || !g_handles[parent].used) {
@@ -1731,6 +1810,151 @@ int fat32_unlink(int parent, const char *name) {
         }
     }
     return delete_entry_with_lfn(entry_lba, entry_off);
+}
+
+static void rename_update_handles(unsigned long old_lba, unsigned int old_off,
+                                  int keep_old, unsigned long new_lba,
+                                  unsigned int new_off, unsigned int new_cluster,
+                                  unsigned int new_size, unsigned int new_attr,
+                                  unsigned long replaced_lba,
+                                  unsigned int replaced_off,
+                                  unsigned int replaced_cluster,
+                                  unsigned int replaced_size,
+                                  unsigned int replaced_attr) {
+    for (int i = 0; i < FAT32_HANDLES; i++) {
+        fat32_handle_t *h = &g_handles[i];
+        if (!h->used) {
+            continue;
+        }
+        if (h->entry_lba == old_lba && h->entry_off == old_off) {
+            if (!keep_old) {
+                memset(h, 0, sizeof(*h));
+                continue;
+            }
+            h->entry_lba = new_lba;
+            h->entry_off = new_off;
+            h->first_cluster = new_cluster;
+            h->size = new_size;
+            h->attr = new_attr;
+            h->entry_dirty = 0;
+            h->read_cluster = 0;
+            h->read_index = 0;
+            h->write_cluster = 0;
+            h->write_index = 0;
+            h->write_valid = 0;
+            h->tail_cluster = 0;
+            h->chain_count = 0;
+            h->chain_valid = 0;
+        } else if (replaced_lba != 0 && h->entry_lba == replaced_lba &&
+                   h->entry_off == replaced_off) {
+            h->first_cluster = replaced_cluster;
+            h->size = replaced_size;
+            h->attr = replaced_attr;
+            h->entry_dirty = 0;
+            h->read_cluster = 0;
+            h->read_index = 0;
+            h->write_cluster = 0;
+            h->write_index = 0;
+            h->write_valid = 0;
+            h->tail_cluster = 0;
+            h->chain_count = 0;
+            h->chain_valid = 0;
+        }
+    }
+}
+
+int fat32_rename(int old_parent, const char *old_name, int new_parent,
+                 const char *new_name) {
+    if (!g_ready || !old_name || !new_name || !old_name[0] || !new_name[0]) {
+        return -22;
+    }
+    if (old_parent < 0 || old_parent >= FAT32_HANDLES ||
+        !g_handles[old_parent].used ||
+        (g_handles[old_parent].attr & FAT32_ATTR_DIR) == 0) {
+        return -22;
+    }
+    if (new_parent < 0 || new_parent >= FAT32_HANDLES ||
+        !g_handles[new_parent].used ||
+        (g_handles[new_parent].attr & FAT32_ATTR_DIR) == 0) {
+        return -22;
+    }
+    unsigned long old_lba = 0;
+    unsigned int old_off = 0;
+    unsigned int old_cluster = 0;
+    unsigned int old_size = 0;
+    unsigned int old_attr = 0;
+    int rc = dir_find_name(old_parent, old_name, &old_lba, &old_off,
+                           &old_cluster, &old_size, &old_attr);
+    if (rc < 0) {
+        return rc;
+    }
+    if (old_attr & FAT32_ATTR_DIR) {
+        return -21;
+    }
+    unsigned long new_lba = 0;
+    unsigned int new_off = 0;
+    unsigned int new_cluster = 0;
+    unsigned int new_size = 0;
+    unsigned int new_attr = 0;
+    rc = dir_find_name(new_parent, new_name, &new_lba, &new_off, &new_cluster,
+                       &new_size, &new_attr);
+    int replace = (rc == 0);
+    if (rc < 0 && rc != -2) {
+        return rc;
+    }
+    if (replace) {
+        if (old_lba == new_lba && old_off == new_off) {
+            return 0;
+        }
+        if (new_attr & FAT32_ATTR_DIR) {
+            return -21;
+        }
+    }
+    if (fat_cache_flush() != 0) {
+        return -5;
+    }
+    if (!replace) {
+        unsigned long created_lba = 0;
+        unsigned int created_off = 0;
+        rc = create_entry_with_cluster(new_parent, new_name, old_attr,
+                                       old_cluster, old_size, &created_lba,
+                                       &created_off);
+        if (rc < 0) {
+            return rc;
+        }
+        rc = delete_entry_with_lfn(old_lba, old_off);
+        if (rc < 0) {
+            return rc;
+        }
+        rename_update_handles(old_lba, old_off, 1, created_lba, created_off,
+                              old_cluster, old_size, old_attr, 0, 0, 0, 0,
+                              0);
+        return 0;
+    }
+    unsigned int replaced_cluster = new_cluster;
+    unsigned int replaced_size = new_size;
+    if (fat_sector_load(new_lba) != 0) {
+        return -5;
+    }
+    unsigned char *entry = g_sector + new_off;
+    put_cluster(entry, old_cluster);
+    wr32(entry + 28, old_size);
+    entry[11] = (unsigned char)old_attr;
+    if (fat_sector_store(new_lba, g_sector) != 0) {
+        return -5;
+    }
+    rc = delete_entry_with_lfn(old_lba, old_off);
+    if (rc < 0) {
+        return rc;
+    }
+    if (replaced_cluster >= 2) {
+        if (fat_free_chain(replaced_cluster) != 0) {
+            return -5;
+        }
+    }
+    rename_update_handles(old_lba, old_off, 0, 0, 0, 0, 0, 0, new_lba, new_off,
+                          old_cluster, old_size, old_attr);
+    return 0;
 }
 
 int fat32_rmdir(int parent, const char *name) {
