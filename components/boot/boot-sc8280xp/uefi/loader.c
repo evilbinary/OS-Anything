@@ -25,6 +25,25 @@
 #define MAX_KERNEL_FILE (64ULL * 1024ULL * 1024ULL)
 #define LOADER_MMAP_CAPACITY 32768u
 
+/* SC8280XP APSS watchdog (qcom,kpss-wdt): SBL/UEFI can leave it armed.
+ * Left running, it resets the whole tablet about ten seconds into the
+ * kernel boot (observed right after the WCN6855 reset).  Disable it while
+ * UEFI still identity-maps the always-on MMIO block.  Layout from
+ * drivers/watchdog/qcom-wdt.c (kpss): RST 0x04, EN 0x08. */
+#define SC8280XP_APSS_WDT_BASE 0x17C10000ULL
+
+typedef EFI_STATUS(EFIAPI *efi_set_watchdog_timer_t)(
+    UINTN Timeout, UINT64 WatchdogCode, UINTN DataSize,
+    CHAR16 *WatchdogData);
+
+static void efi_disable_apss_watchdog(void) {
+    volatile UINT32 *wdt =
+        (volatile UINT32 *)(UINTN)SC8280XP_APSS_WDT_BASE;
+    wdt[2] = 0; /* WDT_EN: disable */
+    wdt[1] = 1; /* WDT_RST: clear/pet */
+    __asm__ volatile("dsb sy" ::: "memory");
+}
+
 typedef struct {
     sc8280xp_boot_desc_t desc;
     UINT8 mmap[LOADER_MMAP_CAPACITY] __attribute__((aligned(16)));
@@ -505,16 +524,7 @@ static int collect_boot_info_and_exit(EFI_HANDLE image_handle,
         d->mmap_desc_size = (UINT32)desc_size;
         d->mmap_desc_count =
             desc_size ? (UINT32)(map_size / desc_size) : 0u;
-        /* Metal SC8280XP: keep Boot Services resident, matching YiYiYa's
-         * working real-hardware loader (YIYIYA_KEEP_BS=1).  Firmware's
-         * ExitBootServices teardown leaves hc2 (usb_2 dwc3-mp) PHYs dead:
-         * GCTL shows host mode but every hc2 root port reads CCS=0.  The
-         * microkernel jumps with its own MMU and never calls firmware
-         * again, so leaving Boot Services resident is harmless here. */
-        if (d->board_kind == SC8280XP_BOARD_METAL) {
-            *out_entry = kernel_entry;
-            return 0;
-        }
+        /* Firmware/QHEE hands over PCIe endpoint DMA at this boundary. */
         st = g_bs->ExitBootServices(image_handle, map_key);
         if (!EFI_ERROR(st)) {
             *out_entry = kernel_entry;
@@ -535,6 +545,10 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st) {
     if (!st || !g_bs) {
         return EFI_LOAD_ERROR;
     }
+    if (g_bs->SetWatchdogTimer) {
+        ((efi_set_watchdog_timer_t)g_bs->SetWatchdogTimer)(0, 0, 0, NULL);
+    }
+    efi_disable_apss_watchdog();
 
     UINT64 rsv_size = 0;
     EFI_STATUS rsv_st = reserve_kernel_window(&rsv_size);

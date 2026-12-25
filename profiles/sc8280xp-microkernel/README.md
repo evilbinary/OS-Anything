@@ -76,8 +76,11 @@ MateBook E Go 无 U-Boot/DTB，SD 卡为**单个 FAT32 分区**，通过 USB 读
    - 预留 `0xF1000000` 内核窗口（64 MiB，失败时按 32 MiB…2 MiB 递减重试）；
    - 查询 GOP，`FrameBufferBase=0` 且分辨率 2560×1600 时回退 `0xC6200000`；
    - 从启动卷读取 `/kernel.elf`（ELF64 AArch64，按 `p_vaddr` 加载全部 `PT_LOAD`）；
-   - 拷贝最终 UEFI memory map 到 loader BSS 块，`ExitBootServices` 后清 cache、
+   - 拷贝最终 UEFI memory map 到 loader BSS 块，**必须调用 `ExitBootServices`** 后清 cache、
      关 MMU/cache 跳入 EL1（`x0 = sc8280xp_boot_desc_t*`）；
+     在 SC8280XP 上跳过 EBS 会导致固件/QHEE 不交接 PCIe endpoint inbound DMA，
+     BHI doorbell 后 SBL 第一次 DMA 读固件即整机复位（详见
+     `components/drivers/wlan-sc8280xp/README.md` 的“故障根因记录”）；
    - 内核 boot glue 构造 `oa_boot_info_t`，启动 GICv3 / timer PPI 27 / PSCI SMP /
      UART17；之后 EL0 启动顺序为 `service -> console -> clock -> usb -> vfs -> worker ->
      shell -> xserver -> desktop(ewokos-nsh)`。
@@ -216,6 +219,11 @@ metal system`），真机请按上面的 SD 卡步骤启动；QEMU 验证请使�
   `touch_himax.c` 分层，TLMM/SE6/GCC 通过 `mk_map_device()` 映射；
 - `services/vfs` + `fat32`：通过块设备 IPC 挂载单 FAT32 根盘到 `/fat`，自动 bind `/apps`、
   `/etc/desk`、`/usr/system`、`/bin`；
+- 真机 `pcie-sc8280xp` + `wlan-sc8280xp`：在 loader 正确调用 `ExitBootServices`
+  的前提下，WCN6855 已完成 PCIe4 复位建链、BHI/MHI 固件加载、QMI EEPROM/BDF/M3、
+  WMI ready、country 设置与周期性 AP 扫描（真机日志 `scan complete aps=38/36/41`）；
+  WPA2 关联等待配置 `/fat/etc/wlan.ssid` 与 `/fat/etc/wlan.psk` 后验证；详见
+  `components/drivers/wlan-sc8280xp/README.md` 的故障根因与验证记录；
 - loader 传入 GOP/RSDP/UEFI memory map，boot glue 构造 `oa_boot_info_t` 与 4 GiB 以下 MMU/PMM 视图。
 
 真机 bring-up 需注意（尚未在 MateBook E Go 实机验证）：
@@ -239,7 +247,8 @@ metal system`），真机请按上面的 SD 卡步骤启动；QEMU 验证请使�
 - **UART17 只有 TX 无 RX**：shell 交互与桌面输入来自 USB HID 键盘/触摸板与 Himax 触摸屏，
   不再使用 `input-null`；真机早期诊断依赖 UART17 日志。
 - 当前内核 `OA_MK_CPUS=4`，仅启用 4 个核；SC8280XP 的另外 4 核待扩展。
-- 未接入 NVMe/PCIe、WiFi WCN6855、EC、RTC、音频、Adreno GPU 与原生 DPU/DSI。
+- WiFi WCN6855 已接入并验证到扫描；WPA2 关联待实测。NVMe、EC、RTC、音频、Adreno GPU
+  与原生 DPU/DSI 尚未接入。
 - PMM 当前只接收 UEFI memory map 中 `0x40000000..0x100000000` 的可用 RAM；16 GiB 高地址区
   尚未纳入。`aspace-arm64` 为 0xF1000000 内核补了 `0xC0000000..0x100000000` 1 GiB Normal 映射。
 - Loader 依赖 EDK2 `AllocateAddress` 在 `0xF1000000` 预留窗口（YiYiYa 真机已验证该地址可用）；

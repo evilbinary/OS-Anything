@@ -865,6 +865,40 @@ static long sys_cpu_count(long a0, long a1, long a2, long a3, long a4,
     return (long)smp_online_count();
 }
 
+/* Exact wall-clock delay executed with IRQs masked in EL1.  EL0 busy waits
+ * are preempted by the 1 ms round-robin tick (all default processes are
+ * pinned to CPU0), which stretched the WCN reset -> BHI doorbell window from
+ * ~180 ms to 500-700 ms and tripped PBL's timeout. */
+static long sys_spin_delay_us(long microseconds, long a1, long a2, long a3,
+                              long a4, long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    if (microseconds <= 0 || microseconds > 500000) {
+        return -22;
+    }
+    unsigned long long freq;
+    __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(freq));
+    if (!freq) {
+        return -1;
+    }
+    unsigned long long want =
+        (freq * (unsigned long long)microseconds + 999999ULL) / 1000000ULL;
+    if (!want) {
+        want = 1;
+    }
+    unsigned long long start, now;
+    __asm__ volatile("isb" ::: "memory");
+    __asm__ volatile("mrs %0, cntvct_el0" : "=r"(start));
+    do {
+        __asm__ volatile("isb" ::: "memory");
+        __asm__ volatile("mrs %0, cntvct_el0" : "=r"(now));
+    } while ((now - start) < want);
+    return 0;
+}
+
 static long sys_map_phys(long pa, long size, long flags, long a3, long a4,
                          long a5) {
     (void)a3;
@@ -2014,6 +2048,7 @@ int mk_syscall_init(void) {
         syscall_register(MK_SYS_GETCPU, sys_getcpu) != 0 ||
         syscall_register(MK_SYS_AFFINITY, sys_affinity) != 0 ||
         syscall_register(MK_SYS_CPU_COUNT, sys_cpu_count) != 0 ||
+        syscall_register(MK_SYS_SPIN_DELAY_US, sys_spin_delay_us) != 0 ||
         syscall_register(MK_SYS_MAP_PHYS, sys_map_phys) != 0 ||
         syscall_register(MK_SYS_UNMAP_PHYS, sys_unmap_phys) != 0 ||
         syscall_register(MK_SYS_CACHE_FLUSH, sys_cache_flush) != 0 ||

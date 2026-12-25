@@ -46,6 +46,12 @@
 #define LOW_RAM_MIN 0x40000000ULL
 #define LOW_RAM_END 0x100000000ULL
 
+/* Gaokun3 board DTS tranquil,wlan-dma window (0xa0000000..0xa7ffffff):
+ * the free low-RAM region the WCN6855 coherent DMA path is proven to reach
+ * on this tablet. */
+#define SC8280XP_WLAN_DMA_BASE 0xa0000000ULL
+#define SC8280XP_WLAN_DMA_SIZE 0x08000000ULL
+
 extern char __kernel_end[];
 
 static oa_mem_region_t g_memmap[SC8280XP_MEM_REGIONS];
@@ -280,6 +286,12 @@ static int build_maps(const sc8280xp_boot_desc_t *desc, int qemu,
             add_mmu(aligned_base, aligned_size, OA_MEM_USABLE) != 0) {
             return -1;
         }
+    }
+
+    if (!qemu &&
+        add_mem(SC8280XP_WLAN_DMA_BASE, SC8280XP_WLAN_DMA_SIZE,
+                OA_MEM_RESERVED) != 0) {
+        return -1;
     }
 
     /* Framebuffer is written by EL0 display-gop through mk_map_device().

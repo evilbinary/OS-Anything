@@ -67,12 +67,15 @@
 
 #define PARF_LTSSM             0x1b0u
 #define PARF_SYS_CTRL          0x000u
-#define PARF_DBI_BASE_ADDR     0x350u
-#define PARF_DBI_BASE_ADDR_HI  0x354u
+#define PARF_PM_CTRL           0x020u
+/* RC PARF layout (local linux-6.5.10 pcie-qcom.c and Q8B reference). */
 #define PARF_SLV_ADDR_SIZE     0x358u
 #define PARF_SLV_ADDR_SIZE_HI  0x35cu
-#define PARF_ATU_BASE_ADDR     0x634u
-#define PARF_ATU_BASE_ADDR_HI  0x638u
+#define PARF_SID_OFFSET        0x234u
+#define PARF_BDF_TRANSLATE_CFG 0x24cu
+#define PARF_BDF_TO_SID_TABLE  0x2000u
+#define PARF_BDF_TO_SID_CFG    0x2c00u
+#define PARF_BDF_TO_SID_BYPASS BIT(0)
 #define PARF_DEVICE_TYPE       0x1000u
 #define PARF_PHY_CTRL          0x40u
 #define PARF_MHI_RESET_CTRL    0x174u
@@ -98,6 +101,7 @@
 #define PCI_PRIMARY_BUS        0x18u
 #define PCI_CAP_PTR            0x34u
 #define PCI_BAR0               0x10u
+#define PCI_CAP_ID_PM          0x01u
 #define PCI_CAP_ID_VPD         0x03u
 #define PCI_CAP_ID_MSI         0x05u
 #define PCI_CAP_ID_EXP         0x10u
@@ -105,15 +109,17 @@
 #define PCI_COMMAND_MEMORY     0x0002u
 #define PCI_COMMAND_MASTER     0x0004u
 
-#define PARF_VA_FIXED          0x48600000UL /* auto-mapped provider window */
-
 #define PCIE4_MEM32_BUS        0x40000000ULL
 #define PCIE4_MEM32_PHY        0x410000000ULL
 #define PCIE4_MEM32_SIZE       0x10000000ULL
 #define PCIE4_MEM64_PHY        0x420000000ULL
 #define PCIE4_MEM64_SIZE       0x20000000ULL
 
-#define WLAN_DMA_SINK_BYTES    0x10000u
+#define PCIE_EXT_CAP_ID_AER    0x0001u
+#define PCIE_EXT_CAP_ID_L1SS   0x001eu
+#define PCIE_DEVCTL_MPS_128_MRRS_512 0x200fu
+#define PCIE_DEVCTL_128_512_MASK     0x78ffu
+#define WLAN_DMA_ARENA_PHYS    0xa0000000ULL
 
 static bool g_maps_ready;
 static bool g_power_maps_ready;
@@ -144,6 +150,17 @@ static inline uint32_t rd(uintptr_t addr) {
     return value;
 }
 
+static inline uint16_t rd16(uintptr_t addr) {
+    uint16_t value = *(volatile uint16_t *)(uint64_t)addr;
+    __asm__ volatile("dmb sy" ::: "memory");
+    return value;
+}
+
+static inline void wr16(uintptr_t addr, uint16_t value) {
+    *(volatile uint16_t *)(uint64_t)addr = value;
+    __asm__ volatile("dsb sy" ::: "memory");
+}
+
 static inline void wr(uintptr_t addr, uint32_t value) {
     *(volatile uint32_t *)(uint64_t)addr = value;
     __asm__ volatile("dsb sy" ::: "memory");
@@ -155,11 +172,38 @@ static inline void update(uintptr_t addr, uint32_t clear, uint32_t set) {
 
 #define PCIE_LOG_LINE 512u
 
+/* WLAN's deferred-log owner (same ELF on the microkernel profile).  When the
+ * WLAN boot window is timing-critical it captures these lines in RAM too so
+ * pcie logging cannot delay the BHI doorbell over USB-backed BOOTLOG. */
+extern int wcn_log_defer_active(void) __attribute__((weak));
+extern void wcn_log_append_raw(const char *s, unsigned bytes)
+    __attribute__((weak));
+
+static inline unsigned long long pcie_counter_value(void) {
+    unsigned long long value;
+    __asm__ volatile("isb" ::: "memory");
+    __asm__ volatile("mrs %0, cntvct_el0" : "=r"(value));
+    return value;
+}
+
+static inline unsigned long long pcie_counter_freq(void) {
+    unsigned long long freq;
+    __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(freq));
+    return freq;
+}
+
+static uint32_t pcie_now_ms(void) {
+    unsigned long long freq = pcie_counter_freq();
+    if (freq) {
+        return (uint32_t)((pcie_counter_value() * 1000ULL) / freq);
+    }
+    long ms = mk_monotonic_ms();
+    return ms > 0 ? (uint32_t)ms : 0u;
+}
+
 static void pcie_log(const char *format, ...) {
     char line[PCIE_LOG_LINE];
-    long ms = mk_monotonic_ms();
-    int used = snprintf(line, sizeof(line), "%u:",
-                        ms > 0 ? (unsigned)ms : 0u);
+    int used = snprintf(line, sizeof(line), "%u:", pcie_now_ms());
     va_list ap;
 
     if (used < 0) {
@@ -179,7 +223,12 @@ static void pcie_log(const char *format, ...) {
         used += add;
     }
     if (used > 0) {
-        (void)mk_console_write_async(line, (unsigned long)used);
+        if (wcn_log_defer_active && wcn_log_defer_active() &&
+            wcn_log_append_raw) {
+            wcn_log_append_raw(line, (unsigned)used);
+        } else {
+            (void)mk_console_write_async(line, (unsigned long)used);
+        }
     }
 }
 
@@ -187,15 +236,29 @@ static void pcie_delay_us(unsigned microseconds) {
     if (microseconds == 0) {
         return;
     }
-    if (microseconds >= 1000u) {
-        unsigned long ticks = (microseconds + 999u) / 1000u;
-        if (ticks == 0) {
-            ticks = 1;
-        }
-        (void)mk_sleep_ticks(ticks);
+    if (microseconds >= 4000u && microseconds <= 20000u &&
+        mk_syscall6(MK_SYS_SPIN_DELAY_US, (long)microseconds, 0, 0, 0, 0,
+                    0) == 0) {
         return;
     }
-    /* Short MMIO settle delays: ~2 GHz AArch64, conservative loop. */
+    unsigned long long freq = pcie_counter_freq();
+    if (freq) {
+        unsigned long long want =
+            (freq * (unsigned long long)microseconds + 999999ULL) / 1000000ULL;
+        if (!want) {
+            want = 1;
+        }
+        unsigned long long start = pcie_counter_value();
+        while ((pcie_counter_value() - start) < want) {
+            __asm__ volatile("nop");
+        }
+        return;
+    }
+    if (microseconds >= 1000u) {
+        uint64_t ms = (microseconds + 999u) / 1000u;
+        (void)mk_sleep_ticks((unsigned long)ms);
+        return;
+    }
     volatile unsigned int n = microseconds * 200u;
     while (n--) {
         __asm__ volatile("nop");
@@ -406,21 +469,39 @@ static int rpmh_write_owned(uint32_t address, uint32_t value) {
     uint32_t saved_msg[3] = {rd(msg), rd(msg + 4), rd(msg + 8)};
     uint32_t saved_irq = rd(irq_enable);
     uint32_t control = rd(tcs + g_rpmh_layout.control);
-    uint32_t idle_control = control & ~(BIT(16) | BIT(24));
     uint32_t status = rd(tcs + g_rpmh_layout.status);
     uint32_t cmd_enable = rd(tcs + g_rpmh_layout.cmd_enable);
     uint32_t stale_irq;
 
-    if (control & (BIT(16) | BIT(24))) {
-        pcie_log("pcie: RPMh vote busy control=%08x addr=%08x\n", control,
-                address);
-        return -1;
-    }
     if (!(status & 1u)) {
         pcie_log("pcie: RPMh vote TCS not idle status=%08x addr=%08x\n",
                 status, address);
         return -1;
     }
+    /* UEFI may hand off TCS0 with the AMC enable/trigger latch still set
+     * even though the TCS is idle (status bit 0).  Clear the two latched
+     * bits in the same order as qcom-rpmh writers before submitting. */
+    if (control & (BIT(16) | BIT(24))) {
+        pcie_log("pcie: RPMh stale control=%08x addr=%08x, normalizing\n",
+                control, address);
+        if (control & BIT(24)) {
+            control &= ~BIT(24);
+            if (rpmh_sync_reg(tcs + g_rpmh_layout.control, control)) {
+                pcie_log("pcie: RPMh cannot clear trigger control=%08x\n",
+                        rd(tcs + g_rpmh_layout.control));
+                return -1;
+            }
+        }
+        if (control & BIT(16)) {
+            control &= ~BIT(16);
+            if (rpmh_sync_reg(tcs + g_rpmh_layout.control, control)) {
+                pcie_log("pcie: RPMh cannot clear enable control=%08x\n",
+                        rd(tcs + g_rpmh_layout.control));
+                return -1;
+            }
+        }
+    }
+    uint32_t idle_control = control & ~(BIT(16) | BIT(24));
     stale_irq = rd(irq_status);
     if (stale_irq & 1u) {
         wr(irq_clear, 1u);
@@ -521,7 +602,7 @@ static int spmi_byte(unsigned apid, unsigned address, int value) {
     return -1;
 }
 
-static int ekey_apid(void) {
+static int spmi_find_apid_owned(uint16_t ppid) {
     if (map_power_registers()) {
         return -1;
     }
@@ -531,12 +612,16 @@ static int ekey_apid(void) {
     }
     for (unsigned i = 0; i < count; i++) {
         uint32_t value = rd(g_spmi_core_va + 0x900 + 4 * i);
-        if (value && ((value >> 8) & 0xfffu) == 0x488u &&
+        if (value && ((value >> 8) & 0xfffu) == ppid &&
             (rd(g_spmi_cfg_va + 0x2700 + 4 * i) & 7u) == 0) {
             return (int)i;
         }
     }
     return -1;
+}
+
+static int ekey_apid(void) {
+    return spmi_find_apid_owned(0x488u);
 }
 
 static int ekey_3v3_set(bool on) {
@@ -663,19 +748,23 @@ static uint8_t find_pcie_cap(uintptr_t cfg) {
     return find_cap(cfg, PCI_CAP_ID_EXP);
 }
 
-static uint16_t find_ext_serial_cap(uintptr_t cfg) {
+static uint16_t find_ext_cap_cfg(uintptr_t cfg, uint16_t wanted) {
     unsigned off = 0x100;
-    for (unsigned n = 0; n < 64 && off; n++) {
+    for (unsigned n = 0; n < 64 && off >= 0x100u && off < 0x1000u; n++) {
         uint32_t h = rd(cfg + off);
         if (h == 0 || h == 0xffffffffu) {
             return 0;
         }
-        if ((h & 0xffffu) == PCI_EXT_CAP_ID_SERIAL) {
+        if ((h & 0xffffu) == wanted) {
             return (uint16_t)off;
         }
         off = (h >> 20) & 0xffcu;
     }
     return 0;
+}
+
+static uint16_t find_ext_serial_cap(uintptr_t cfg) {
+    return find_ext_cap_cfg(cfg, PCI_EXT_CAP_ID_SERIAL);
 }
 
 static int root_link_up_at(uintptr_t dbi) {
@@ -693,15 +782,34 @@ static int root_link_up(void) {
 static void configure_root_at(uintptr_t parf, uintptr_t dbi,
                               uint64_t dbi_pa, unsigned generation) {
     uint8_t cap;
-    wr(parf + PARF_DBI_BASE_ADDR, (uint32_t)dbi_pa);
-    wr(parf + PARF_DBI_BASE_ADDR_HI, (uint32_t)(dbi_pa >> 32));
-    wr(parf + PARF_ATU_BASE_ADDR, (uint32_t)(dbi_pa + DBI_ATU_BASE));
-    wr(parf + PARF_ATU_BASE_ADDR_HI,
-       (uint32_t)((dbi_pa + DBI_ATU_BASE) >> 32));
+    /* Match the proven Gaokun3/q8b-pcie RC layout: DBI/ATU bases at
+     * 0x350/0x634 and the high-half slave size pair 0/0x80000000. */
+    wr(parf + 0x350u, (uint32_t)dbi_pa);
+    wr(parf + 0x354u, (uint32_t)(dbi_pa >> 32));
+    wr(parf + 0x634u, (uint32_t)(dbi_pa + DBI_ATU_BASE));
+    wr(parf + 0x638u, (uint32_t)((dbi_pa + DBI_ATU_BASE) >> 32));
     wr(parf + PARF_SLV_ADDR_SIZE, 0);
     wr(parf + PARF_SLV_ADDR_SIZE_HI, 0x80000000u);
     wr(parf + PARF_DEVICE_TYPE, 4);
     update(parf + PARF_NO_SNOOP_OVERRIDE, 0, BIT(1) | BIT(3));
+
+    /* SC8280XP is SM8450-derived: hardware defaults to BDF->SID bypass.
+     * Linux only clears bypass when an iommu-map exists; pcie4 has none,
+     * so keep bypass enabled so the endpoint uses its raw BDF as SID.  A
+     * full reset may restore bypass=0 while the QHEE-owned table reads as
+     * zero, which would make inbound DMA use SID 0. */
+    uint32_t sidcfg = rd(parf + PARF_BDF_TO_SID_CFG);
+    wr(parf + PARF_BDF_TO_SID_CFG, sidcfg | PARF_BDF_TO_SID_BYPASS);
+    pcie_log("pcie: PARF sidcfg=%x->%x sidoff=%x trans=%x nosnoop=%x\n",
+            sidcfg, rd(parf + PARF_BDF_TO_SID_CFG),
+            rd(parf + PARF_SID_OFFSET),
+            rd(parf + PARF_BDF_TRANSLATE_CFG),
+            rd(parf + PARF_NO_SNOOP_OVERRIDE));
+    pcie_log("pcie: PARF sidtab=%x/%x/%x/%x\n",
+            rd(parf + PARF_BDF_TO_SID_TABLE + 0x15u * 4u),
+            rd(parf + PARF_BDF_TO_SID_TABLE),
+            rd(parf + PARF_BDF_TO_SID_TABLE + 4u),
+            rd(parf + PARF_BDF_TO_SID_TABLE + 8u));
 
     update(dbi + DBI_RO_WR_EN, 0, 1);
     update(dbi + 0x710, 0x3f0000u | BIT(7), BIT(16) | BIT(5));
@@ -715,11 +823,35 @@ static void configure_root_at(uintptr_t parf, uintptr_t dbi,
         wr(dbi + cap + 0x30,
            (rd(dbi + cap + 0x30) & 0xffffu & ~0xfu) | generation);
     }
-    /* Disable ASPM L0s/L1 and L1 substates for the WCN6855 link. */
+    /* Disable ASPM L0s/L1 for the WCN6855 link. */
     if (cap) {
-        uint16_t link_ctl = (uint16_t)rd(dbi + cap + 0x10);
         update(dbi + cap + 0x10, 3u, 0);
-        (void)link_ctl;
+        uint16_t devctl = rd16(dbi + cap + 0x08);
+        wr16(dbi + cap + 0x08,
+             (uint16_t)((devctl & ~PCIE_DEVCTL_128_512_MASK) |
+                        PCIE_DEVCTL_MPS_128_MRRS_512));
+        pcie_log("pcie: root devctl=%x->%x linkctl=%x linksta=%x\n",
+                devctl, rd16(dbi + cap + 0x08),
+                rd16(dbi + cap + 0x10), rd16(dbi + cap + 0x12));
+        uint16_t l1ss = find_ext_cap_cfg(dbi, PCIE_EXT_CAP_ID_L1SS);
+        if (l1ss) {
+            uint32_t c1 = rd(dbi + l1ss + 0x08u);
+            wr(dbi + l1ss + 0x08u, c1 & ~0x0fu);
+            pcie_log("pcie: root l1ss cap=%x ctl1=%x->%x\n", l1ss, c1,
+                    rd(dbi + l1ss + 0x08u));
+        }
+        uint16_t aer = find_ext_cap_cfg(dbi, PCIE_EXT_CAP_ID_AER);
+        if (aer) {
+            uint32_t st = rd(dbi + aer + 0x04u);
+            pcie_log("pcie: root aer cap=%x uncor=%08x cor=%08x\n", aer, st,
+                    rd(dbi + aer + 0x10u));
+            wr(dbi + aer + 0x04u, st);
+            wr(dbi + aer + 0x08u, 0xffffffffu);
+            wr(dbi + aer + 0x10u, rd(dbi + aer + 0x10u));
+            wr(dbi + aer + 0x14u, 0xffffffffu);
+            wr(dbi + aer + 0x2cu, 0);
+            wr(dbi + aer + 0x30u, rd(dbi + aer + 0x30u));
+        }
     }
     update(dbi + DBI_RO_WR_EN, 1, 0);
 }
@@ -790,19 +922,21 @@ static int pcie4_bringup_attempt(unsigned generation) {
     if (pcie4_clear_flush()) {
         goto fail;
     }
-    wr(g_parf_va + 0x1000, 4);
+    wr(g_parf_va + PARF_DEVICE_TYPE, 4);
     update(g_parf_va + PARF_PHY_CTRL, 1, 0);
-    wr(g_parf_va + 0x350, (uint32_t)PCIE4_DBI_PHYS);
-    wr(g_parf_va + 0x354, 0);
-    wr(g_parf_va + 0x634, (uint32_t)(PCIE4_DBI_PHYS + DBI_ATU_BASE));
-    wr(g_parf_va + 0x638, 0);
-    wr(g_parf_va + 0x358, 0);
-    wr(g_parf_va + 0x35c, 0x80000000u);
-    update(g_parf_va, BIT(29), 0);
+    wr(g_parf_va + 0x350u, (uint32_t)PCIE4_DBI_PHYS);
+    wr(g_parf_va + 0x354u, (uint32_t)(PCIE4_DBI_PHYS >> 32));
+    wr(g_parf_va + 0x634u,
+       (uint32_t)(PCIE4_DBI_PHYS + DBI_ATU_BASE));
+    wr(g_parf_va + 0x638u,
+       (uint32_t)((PCIE4_DBI_PHYS + DBI_ATU_BASE) >> 32));
+    wr(g_parf_va + PARF_SLV_ADDR_SIZE, 0);
+    wr(g_parf_va + PARF_SLV_ADDR_SIZE_HI, 0x80000000u);
+    update(g_parf_va + PARF_SYS_CTRL, BIT(29), 0);
     update(g_parf_va + PARF_MHI_RESET_CTRL, 0, BIT(4));
-    update(g_parf_va + 0x20, BIT(5), 0);
-    update(g_parf_va + 0x1a8, 0, BIT(31));
-    wr(g_parf_va + 0x3d4, BIT(1) | BIT(3));
+    update(g_parf_va + PARF_PM_CTRL, BIT(5), 0);
+    update(g_parf_va + PARF_AXI_MSTR_WR_ADDR_HALT_V2, 0, BIT(31));
+    update(g_parf_va + PARF_NO_SNOOP_OVERRIDE, 0, BIT(1) | BIT(3));
 
     update(g_gcc_va + 0x6b308, 0, 1);
     update(g_gcc_va + 0x6b30c, 0, 1);
@@ -845,6 +979,12 @@ static int pcie4_bringup_attempt(unsigned generation) {
         pcie_log("pcie: outbound ATU configuration failed\n");
         goto fail;
     }
+    /* The proven Gaokun3 pcie.drv leaves all inbound iATU windows disabled
+     * after reset and relies on the PARF direct inbound path. */
+    (void)pcie_set_inbound_window(1, 0, 0, 0);
+    (void)pcie_set_inbound_window(2, 0, 0, 0);
+    (void)pcie_set_inbound_window(3, 0, 0, 0);
+    (void)pcie_set_inbound_window(4, 0, 0, 0);
     pcie_delay_us(100000);
     perst(true);
     pcie_delay_us(100000);
@@ -1164,6 +1304,52 @@ static int assign_host_resources(sc8280xp_pcie_device_t *d,
     return 0;
 }
 
+static void configure_endpoint_pcie(unsigned bus, unsigned device,
+                                    unsigned function, uint8_t pcie_cap,
+                                    int verbose) {
+    if (!pcie_cap) {
+        return;
+    }
+    uintptr_t cfg = cfg_addr(bus, device, function, 0);
+    uint16_t devctl = rd16(cfg + pcie_cap + 0x08u);
+    uint16_t new_devctl =
+        (uint16_t)((devctl & ~PCIE_DEVCTL_128_512_MASK) |
+                   PCIE_DEVCTL_MPS_128_MRRS_512);
+    wr16(cfg + pcie_cap + 0x08u, new_devctl);
+    uint16_t linkctl = rd16(cfg + pcie_cap + 0x10u);
+    uint16_t new_linkctl = (uint16_t)(linkctl & ~3u);
+    wr16(cfg + pcie_cap + 0x10u, new_linkctl);
+    if (verbose) {
+        pcie_log("pcie: ep devctl=%x->%x/%x linkctl=%x->%x/%x linksta=%x\n",
+                devctl, new_devctl, rd16(cfg + pcie_cap + 0x08u),
+                linkctl, new_linkctl, rd16(cfg + pcie_cap + 0x10u),
+                rd16(cfg + pcie_cap + 0x12u));
+    }
+}
+
+static void configure_endpoint_ext(unsigned bus, unsigned device,
+                                   unsigned function) {
+    uintptr_t cfg = cfg_addr(bus, device, function, 0);
+    uint16_t l1ss = find_ext_cap_cfg(cfg, PCIE_EXT_CAP_ID_L1SS);
+    if (l1ss) {
+        uint32_t c1 = cfg32(bus, device, function, l1ss + 0x08u);
+        cfg_write32(bus, device, function, l1ss + 0x08u, c1 & ~0x0fu);
+        pcie_log("pcie: ep l1ss cap=%x ctl1=%x->%x\n", l1ss, c1,
+                cfg32(bus, device, function, l1ss + 0x08u));
+    }
+    uint16_t aer = find_ext_cap_cfg(cfg, PCIE_EXT_CAP_ID_AER);
+    if (aer) {
+        uint32_t st = cfg32(bus, device, function, aer + 0x04u);
+        pcie_log("pcie: ep aer cap=%x uncor=%08x cor=%08x\n", aer, st,
+                cfg32(bus, device, function, aer + 0x10u));
+        cfg_write32(bus, device, function, aer + 0x04u, st);
+        cfg_write32(bus, device, function, aer + 0x08u, 0xffffffffu);
+        cfg_write32(bus, device, function, aer + 0x10u,
+                    cfg32(bus, device, function, aer + 0x10u));
+        cfg_write32(bus, device, function, aer + 0x14u, 0xffffffffu);
+    }
+}
+
 int sc8280xp_pcie_probe_wlan(sc8280xp_pcie_device_t *out) {
     if (!out) {
         return -1;
@@ -1190,6 +1376,22 @@ int sc8280xp_pcie_probe_wlan(sc8280xp_pcie_device_t *out) {
         pcie_log("pcie: endpoint not found bus1 dev0 id=%08x\n", id);
         return -1;
     }
+    /* Linux PCI core transitions the endpoint to D0 before probing. */
+    {
+        uintptr_t ecfg = cfg_addr(1, 0, 0, 0);
+        uint8_t pm = find_cap(ecfg, PCI_CAP_ID_PM);
+        if (pm) {
+            uint16_t pmcsr = cfg16(1, 0, 0, pm + 4u);
+            if (pmcsr & 3u) {
+                cfg_write16(1, 0, 0, pm + 4u,
+                            (uint16_t)(pmcsr & ~3u));
+            }
+            pcie_log("pcie: ep pm cap=%x csr=%x->%x\n", pm, pmcsr,
+                    cfg16(1, 0, 0, pm + 4u));
+        } else {
+            pcie_log("pcie: ep pm capability missing\n");
+        }
+    }
     unsigned flags = SC8280XP_PCIE_ENABLE_MEMORY |
                      SC8280XP_PCIE_ENABLE_MASTER |
                      SC8280XP_PCIE_DISABLE_ASPM |
@@ -1201,19 +1403,24 @@ int sc8280xp_pcie_probe_wlan(sc8280xp_pcie_device_t *out) {
         pcie_log("pcie: resource assignment failed\n");
         return -1;
     }
-    /* Disable ASPM in the endpoint's link control word. */
+    /* Match Linux: MPS=128, MRRS=512, error reporting on, no-snoop off,
+     * and disable ASPM L0s/L1 + L1SS while firmware is downloaded. */
+    if (!d.pcie_cap) {
+        d.pcie_cap = (uint8_t)find_pcie_cap(cfg_addr(1, 0, 0, 0));
+    }
+    configure_endpoint_pcie(d.bus, d.device, d.function, d.pcie_cap, 1);
+    configure_endpoint_ext(d.bus, d.device, d.function);
     if (d.pcie_cap) {
-        cfg_write16(d.bus, d.device, d.function, d.pcie_cap + 0x10,
-                    (uint16_t)(cfg16(d.bus, d.device, d.function,
-                                     d.pcie_cap + 0x10) & ~3u));
-        uint32_t link = cfg32(d.bus, d.device, d.function, d.pcie_cap + 0x10) >> 16;
+        uint32_t link = cfg32(d.bus, d.device, d.function,
+                              d.pcie_cap + 0x10u) >> 16;
         d.link_speed = (uint8_t)(link & 0xfu);
         d.link_width = (uint8_t)((link >> 4) & 0x3fu);
     }
-    pcie_log("pcie: %02x:%02x.%u %04x:%04x sub=%04x:%04x BAR0=%llx link=%u/%u\n",
+    pcie_log("pcie: %02x:%02x.%u %04x:%04x sub=%04x:%04x BAR0=%llx cmd=%04x link=%u/%u\n",
             d.bus, d.device, d.function, d.vendor_id, d.device_id,
             d.subsystem_vendor, d.subsystem_device,
-            (unsigned long long)d.bar_phys[0], d.link_speed, d.link_width);
+            (unsigned long long)d.bar_phys[0], d.command,
+            d.link_speed, d.link_width);
     g_wlan_device = d;
     g_device_ready = true;
     *out = d;
@@ -1254,6 +1461,8 @@ static int prepare_wlan_dma_on(const sc8280xp_pcie_device_t *d,
     if (cfg32(1, 0, 0, 0) != 0x110317cb) {
         return -1;
     }
+    /* Match the working Gaokun3 stack: only restore MSI and PCI command
+     * after SOC reset; no extra AER/L1SS/MPS config accesses are needed. */
     unsigned cap = cfg32(1, 0, 0, PCI_CAP_PTR) & 0xfc;
     for (unsigned i = 0; i < 48 && cap >= 0x40; i++) {
         uint32_t v = cfg32(1, 0, 0, cap);
@@ -1293,51 +1502,14 @@ static int prepare_wlan_dma_on(const sc8280xp_pcie_device_t *d,
 
 int sc8280xp_pcie_prepare_wlan_dma(void) {
     if (!g_device_ready) {
+        pcie_log("pcie: prepare_wlan_dma not ready\n");
         return -1;
     }
     if (!g_wlan_msi_sink) {
-        long va = mk_dma_alloc(WLAN_DMA_SINK_BYTES, 0x4000);
-        if (va <= 0) {
-            pcie_log("pcie: MSI sink DMA allocation failed %ld\n", va);
-            return -1;
-        }
-        long pa = mk_phys((const void *)(uintptr_t)va);
-        if (pa <= 0) {
-            pcie_log("pcie: MSI sink phys failed %ld\n", pa);
-            return -1;
-        }
-        g_wlan_msi_sink = (uint64_t)pa;
+        /* Polling MSI sink inside the Gaokun3 0xa0000000 WLAN DMA window. */
+        g_wlan_msi_sink = WLAN_DMA_ARENA_PHYS;
     }
     return prepare_wlan_dma_on(&g_wlan_device, g_wlan_msi_sink);
-}
-
-void sc8280xp_pcie_log_status(void) {
-    if (!g_maps_ready) {
-        pcie_log("pcie: status maps not ready\n");
-        return;
-    }
-    pcie_log("pcie: status ltssm=%08x dbi_cap=%02x gcc6b004=%08x "
-            "6b024=%08x 6b028=%08x 6b040=%08x 8c030=%08x\n",
-            rd(g_parf_va + PARF_LTSSM), find_pcie_cap(g_dbi_va),
-            rd(g_gcc_va + 0x6b004), rd(g_gcc_va + 0x6b024),
-            rd(g_gcc_va + 0x6b028), rd(g_gcc_va + 0x6b040),
-            rd(g_gcc_va + 0x8c030));
-    if (g_pcie4_up && g_dbi_va) {
-        uint8_t cap = find_pcie_cap(g_dbi_va);
-        if (cap) {
-            pcie_log("pcie: root link=%04x speed=%u width=%u\n",
-                    rd(g_dbi_va + cap + 0x10) >> 16,
-                    (rd(g_dbi_va + cap + 0x10) >> 16) & 0xfu,
-                    ((rd(g_dbi_va + cap + 0x10) >> 16) >> 4) & 0x3fu);
-        }
-    }
-    if (g_device_ready) {
-        pcie_log("pcie: wlan %04x:%04x sub=%04x:%04x cmd=%04x bar0=%llx\n",
-                g_wlan_device.vendor_id, g_wlan_device.device_id,
-                g_wlan_device.subsystem_vendor,
-                g_wlan_device.subsystem_device, g_wlan_device.command,
-                (unsigned long long)g_wlan_device.bar_phys[0]);
-    }
 }
 
 /* ---- pcie.v1 standard interface ----------------------------------------- */

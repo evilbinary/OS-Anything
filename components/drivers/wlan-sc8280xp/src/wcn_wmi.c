@@ -43,7 +43,7 @@ static char country[3];
 static int country_valid(const char *p) { return p && p[0]>='A' && p[0]<='Z' && p[1]>='A' && p[1]<='Z' && !p[2]; }
 static int country_load(void) {
     unsigned bytes = 0;
-    uint8_t *file = wcn_read_file("/etc/wlan.country", 15, &bytes);
+    uint8_t *file = wcn_read_file("/fat/etc/wlan.country", 15, &bytes);
     if (!file) return 0;
     /* Treat the file as a small text setting: accept the usual LF/CRLF and
      * harmless trailing blank lines produced by editors. */
@@ -135,7 +135,7 @@ invalid:
  * Some modules report a generated firmware fallback address on every start. */
 static int station_mac(uint8_t mac[6]) {
     unsigned n = 0;
-    uint8_t *file = wcn_read_file("/etc/wlan.mac", 19, &n);
+    uint8_t *file = wcn_read_file("/fat/etc/wlan.mac", 19, &n);
     if (!file) return 0; /* no host override; keep the WMI value */
     char text[20]={0};
     memcpy(text, file, n);
@@ -400,7 +400,7 @@ void wcn_wmi_receive(const void *packet, unsigned bytes) {
         }
         f.ready=1;
         if (country_load()) {
-            wcn_log("wcn: malformed /etc/wlan.country; fix wlan.country\n");
+            wcn_log("wcn: malformed /fat/etc/wlan.country; fix wlan.country\n");
             f.failed=1;return;
         }
         if (country[0]) f.country_state=1;
@@ -417,9 +417,9 @@ void wcn_wmi_receive(const void *packet, unsigned bytes) {
         else if (mac_override == 4)
             wcn_log("wcn: WLAN MAC source=deterministic hardware identity seed\n");
         else if (mac_override)
-            wcn_log("wcn: WLAN MAC source=/etc/wlan.mac override\n");
+            wcn_log("wcn: WLAN MAC source=/fat/etc/wlan.mac override\n");
         else if (generated_wmi_mac(f.mac))
-            wcn_log("wcn: WLAN MAC source=WMI generated fallback; provision /etc/wlan.mac\n");
+            wcn_log("wcn: WLAN MAC source=WMI generated fallback; provision /fat/etc/wlan.mac\n");
         else
             wcn_log("wcn: WLAN MAC source=WMI firmware\n");
     }
