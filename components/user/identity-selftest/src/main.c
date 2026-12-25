@@ -14,6 +14,7 @@
 #include "identity.h"
 #include "policy.h"
 #include "audit.h"
+#include "oa_auth_wire.h"
 
 #include <string.h>
 
@@ -94,6 +95,168 @@ static int wait_service(const char *name) {
     return -1;
 }
 
+static int service_call(int ep, mk_msg_t *msg) {
+    long rc = mk_ipc_call(ep, msg);
+    if (rc < 0) {
+        return (int)rc;
+    }
+    return (int)msg->code;
+}
+
+static void service_put_auth(mk_msg_t *msg, unsigned int label,
+                             const char *name, const char *pin) {
+    memset(msg, 0, sizeof(*msg));
+    msg->label = label;
+    oa_wire_put_text(msg->words, 0, 4, name);
+    oa_wire_put_text(msg->words, 4, 4, pin);
+}
+
+static int test_services(void) {
+    mk_msg_t m;
+    service_put_auth(&m, OA_IDW_OP_AUTHENTICATE, "yui", "1234");
+    int rc = service_call(MK_EP_IDENTITY, &m);
+    if (rc != 0 || m.words[0] != 1000 ||
+        m.words[1] != OA_ROLE_ADMIN || m.words[2] == 0) {
+        return 0;
+    }
+    uint32_t admin_sid = (uint32_t)m.words[2];
+
+    memset(&m, 0, sizeof(m));
+    m.label = OA_IDW_OP_SESSION_GET;
+    m.words[0] = admin_sid;
+    rc = service_call(MK_EP_IDENTITY, &m);
+    if (rc != 0 || m.words[0] != OA_SESSION_ACTIVE ||
+        m.words[1] != 1000 || m.words[2] != OA_ROLE_ADMIN) {
+        return 0;
+    }
+
+    memset(&m, 0, sizeof(m));
+    m.label = OA_IDW_OP_USER_CREATE;
+    m.words[0] = admin_sid;
+    m.words[1] = 1002;
+    m.words[2] = OA_ROLE_STANDARD;
+    oa_wire_put_text(m.words, 3, 2, "svcuser");
+    oa_wire_put_text(m.words, 5, 2, "2468");
+    if (service_call(MK_EP_IDENTITY, &m) != 0) {
+        return 0;
+    }
+
+    memset(&m, 0, sizeof(m));
+    m.label = OA_IDW_OP_SESSION_LOGOUT;
+    m.words[0] = admin_sid;
+    if (service_call(MK_EP_IDENTITY, &m) != 0) {
+        return 0;
+    }
+
+    service_put_auth(&m, OA_IDW_OP_AUTHENTICATE, "svcuser", "2468");
+    rc = service_call(MK_EP_IDENTITY, &m);
+    if (rc != 0 || m.words[0] != 1002 ||
+        m.words[1] != OA_ROLE_STANDARD || m.words[2] == 0) {
+        return 0;
+    }
+    uint32_t user_sid = (uint32_t)m.words[2];
+
+    /* Standard session cannot create accounts through identity service. */
+    memset(&m, 0, sizeof(m));
+    m.label = OA_IDW_OP_USER_CREATE;
+    m.words[0] = user_sid;
+    m.words[1] = 1003;
+    m.words[2] = OA_ROLE_ADMIN;
+    oa_wire_put_text(m.words, 3, 2, "bad");
+    oa_wire_put_text(m.words, 5, 2, "1234");
+    if (service_call(MK_EP_IDENTITY, &m) >= 0) {
+        return 0;
+    }
+
+    memset(&m, 0, sizeof(m));
+    m.label = OA_IDW_OP_SESSION_LOCK;
+    m.words[0] = user_sid;
+    if (service_call(MK_EP_IDENTITY, &m) != 0) {
+        return 0;
+    }
+    memset(&m, 0, sizeof(m));
+    m.label = OA_IDW_OP_SESSION_GET;
+    m.words[0] = user_sid;
+    if (service_call(MK_EP_IDENTITY, &m) != 0 ||
+        m.words[0] != OA_SESSION_LOCKED) {
+        return 0;
+    }
+    memset(&m, 0, sizeof(m));
+    m.label = OA_IDW_OP_SESSION_UNLOCK;
+    m.words[0] = user_sid;
+    oa_wire_put_text(m.words, 1, 2, "0000");
+    if (service_call(MK_EP_IDENTITY, &m) >= 0) {
+        return 0;
+    }
+    memset(&m, 0, sizeof(m));
+    m.label = OA_IDW_OP_SESSION_UNLOCK;
+    m.words[0] = user_sid;
+    oa_wire_put_text(m.words, 1, 2, "2468");
+    if (service_call(MK_EP_IDENTITY, &m) != 0 ||
+        m.words[0] != 1002 || m.words[2] != user_sid) {
+        return 0;
+    }
+    memset(&m, 0, sizeof(m));
+    m.label = OA_IDW_OP_SESSION_LOGOUT;
+    m.words[0] = user_sid;
+    if (service_call(MK_EP_IDENTITY, &m) != 0) {
+        return 0;
+    }
+
+    /* Policy service: standard denied, admin allowed. */
+    memset(&m, 0, sizeof(m));
+    m.label = OA_PLW_OP_CHECK;
+    m.words[1] = OA_ACT_APP_INSTALL;
+    m.words[3] = 1002;
+    m.words[4] = OA_ROLE_STANDARD;
+    rc = service_call(MK_EP_POLICY, &m);
+    if (rc != 0 || m.words[0] != OA_POLICY_DENY) {
+        return 0;
+    }
+    memset(&m, 0, sizeof(m));
+    m.label = OA_PLW_OP_CHECK;
+    m.words[1] = OA_ACT_APP_INSTALL;
+    m.words[3] = 1000;
+    m.words[4] = OA_ROLE_ADMIN;
+    rc = service_call(MK_EP_POLICY, &m);
+    if (rc != 0 || m.words[0] != OA_POLICY_ALLOW) {
+        return 0;
+    }
+
+    /* Audit service: emit one event, count and inspect it. */
+    memset(&m, 0, sizeof(m));
+    m.label = OA_AUW_OP_EMIT;
+    m.words[0] = 1002;
+    m.words[1] = OA_ROLE_STANDARD;
+    m.words[4] = (unsigned long)OA_AUDIT_SECURITY |
+                 ((unsigned long)OA_ACT_APP_INSTALL << 16);
+    m.words[5] = OA_AUDIT_RESULT_DENIED;
+    oa_wire_put_text(m.words, 6, 2, "/apps");
+    oa_wire_put_text(m.words, 8, 2, "svc_policy");
+    if (service_call(MK_EP_AUDIT, &m) != 0) {
+        return 0;
+    }
+    memset(&m, 0, sizeof(m));
+    m.label = OA_AUW_OP_COUNT;
+    if (service_call(MK_EP_AUDIT, &m) != 0 || m.words[0] != 1) {
+        return 0;
+    }
+    memset(&m, 0, sizeof(m));
+    m.label = OA_AUW_OP_LAST;
+    if (service_call(MK_EP_AUDIT, &m) != 0 || m.words[0] != 1 ||
+        m.words[1] != 1) {
+        return 0;
+    }
+    unsigned long ar = m.words[2];
+    if ((ar & 0xffffUL) != OA_ACT_APP_INSTALL ||
+        ((ar >> 16) & 0xffffUL) != OA_AUDIT_RESULT_DENIED ||
+        m.words[3] != OA_AUDIT_SECURITY || m.words[4] != 1002 ||
+        m.words[6] != 0) {
+        return 0;
+    }
+    return 1;
+}
+
 static oa_principal_t empty_principal(void) {
     oa_principal_t principal;
     memset(&principal, 0, sizeof(principal));
@@ -111,6 +274,12 @@ int main(void) {
     }
     if (wait_service("console") < 0) {
         out("[identity-selftest] console wait failed\n");
+        mk_exit(1);
+    }
+    if (mk_spawn("identity") <= 0 || mk_spawn("policy") <= 0 ||
+        mk_spawn("audit") <= 0 || wait_service("identity") < 0 ||
+        wait_service("policy") < 0 || wait_service("audit") < 0) {
+        out("[identity-selftest] auth services spawn failed\n");
         mk_exit(1);
     }
     out("[identity-selftest] start\n");
@@ -351,6 +520,7 @@ int main(void) {
                    strstr(line, "\"reason\":") != 0;
     }
     result_line("audit", audit_ok);
+    result_line("services", test_services());
 
     /* Kernel process uid + setuid/cap-drop probe in a forked child.  The child
      * reports through the exit code so it needs no console capability after

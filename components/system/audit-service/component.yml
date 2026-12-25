@@ -1,0 +1,39 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-25
+
+apiVersion: osa/v0
+kind: Component
+id: audit-service
+role: app
+version: 0.1.0
+status: experimental
+description: "EL0 audit 服务进程：通过 MK_EP_AUDIT 暴露事件追加、计数与最近事件查询的紧凑 IPC 协议；只记录，不做 allow/deny 决策。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: [audit.v1]
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/main.c
+    include:
+      - include
+      - ../../common/include
+    description: AArch64 EL0 audit IPC service process
+    user:
+      source: src/main.c
+      include:
+        - ../../common/include

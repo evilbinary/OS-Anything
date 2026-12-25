@@ -1,0 +1,41 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-25
+
+apiVersion: osa/v0
+kind: Component
+id: identity-service
+role: app
+version: 0.1.0
+status: experimental
+description: "EL0 identity 服务进程：通过 MK_EP_IDENTITY 暴露紧凑 IPC 协议，封装 identity 核心的认证、会话与受 policy 约束的账号管理；不依赖 process，不签发内核 cap。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: [identity.v1, policy.v1]
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/main.c
+    include:
+      - include
+      - ../../common/include
+      - ../../services/policy/include
+    description: AArch64 EL0 identity IPC service process
+    user:
+      source: src/main.c
+      include:
+        - ../../common/include
+        - ../../services/policy/include

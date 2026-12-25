@@ -734,7 +734,7 @@ policy_check → deny
    - VFS owner/other DAC + 新建 inode 归属调用者 + chmod/chown/parent write 检查 + host 单测
    - xserver 窗口 `owner_uid` 与跨用户窗口操作拒绝
    - root-only `MK_SYS_SPAWN_USER` / `task_spawn_image_uid` / `mk_spawn_user`：先设置 uid，再按 profile descriptor 安装最小 endpoint caps，最后唤醒；`identity-selftest` 作为 login/session launcher 原型完成“认证 → 目标 uid + 最小 cap 启动用户进程”闭环
-   - 真实 EL0 identity/policy/audit IPC 服务端点、`/system/users.json` 适配与专用 login/session manager 服务仍待 Phase 3
+   - EL0 `identity` / `policy` / `audit` 服务进程与 `oa_auth_wire` 紧凑 IPC（`MK_EP_IDENTITY/POLICY/AUDIT`，身份服务用 session + 内核 sender uid 绑定管理操作）；`/system/users.json` 持久化与专用 login/session manager 服务仍待后续
 3. **Phase 3 — 策略执行 + UI**
    - policy 接入 identity 管理操作、Store 安装、系统设置、任务/窗口控制
    - 服务管理器 `authorize` 检查 requested rights + 调用者 uid/session/role
@@ -784,8 +784,9 @@ system/shared/abi/{identity,policy,audit}.v1.yml
 - `identity`：默认管理员 `yui / 1234 (uid=1000, admin)`，首次初始化生成；PIN 只保存 16 字符 salt + 迭代 1000 次 SHA-256 的 64 字符 hex；错误 PIN 拒绝；同一时间只允许一个 ACTIVE/LOCKED 前台 session；锁屏 `ACTIVE ↔ LOCKED`、解锁校验 PIN、注销 `ENDED`；`policy_check(USER_ADMIN/USER_SET_PIN_SELF)` 控制账号创建/更新/删除/改 PIN；禁止降级/禁用/删除最后一个管理员；guest 固定 uid=65534；身份存储/时钟通过适配器注入，当前内存默认，后续接 `/system/users.json`。
 - `policy`：统一 `authz` 三态（ALLOW/DENY/ABSTAIN）契约与后端注册；内置 RBAC-lite 覆盖管理员/标准/访客语义动作；DENY 优先、无适用 ALLOW 默认拒绝；后端异常/非法结果 fail-closed；FILE_* 留给 VFS DAC/ACL。
 - `audit`：64 条环形事件缓冲（满覆盖最旧）；过滤查询（level/actor/action/result/session）；仅 root/admin 可查询；可选 sink/clock；JSONL 有界格式化与转义；不阻塞调用方。
-- `identity-qemu`：ARM64 微内核 + EL0 `service`/`console` + 嵌入式 `identity-selftest` 启动自测；串口断言 23/23（init、default-admin、login-fail、admin-login、create-user、admin-policy、alice-login、standard-denied、self-pin、pin-change-relogin、lock-unlock、guest、audit、process-uid、login-spawn、done、`identity-userprobe` 及 audit JSON `"reason":"policy_denied"`）。`process-uid` 子进程验证 `fork` 继承 uid=0、`setuid(1000)` 成功、`getuid/geteuid=1000`、非 root `setuid(0)` 被拒、退出 root 后 endpoint cap 被清空；`login-spawn` 在身份认证成功后用 `mk_spawn_user("userprobe", 1001)` 以 uid=1001 + console cap 启动 `identity-userprobe`，探测进程验证 `uid=1001`、console cap 可用、`setuid(0)`/`kill(1)`/`spawn_user` 均被拒绝。
+- `identity-qemu`：ARM64 微内核 + EL0 `service`/`console`/`identity`/`policy`/`audit` + 嵌入式 `identity-selftest` 启动自测；串口断言 24/24（init、default-admin、login-fail、admin-login、create-user、admin-policy、alice-login、standard-denied、self-pin、pin-change-relogin、lock-unlock、guest、audit、services、process-uid、login-spawn、done、`identity-userprobe` 及 audit JSON `"reason":"policy_denied"`）。`services` 通过真实 EL0 IPC 验证 `MK_EP_IDENTITY` 认证/会话/账号创建与越权拒绝、`MK_EP_POLICY` allow/deny、`MK_EP_AUDIT` emit/count/last；`process-uid` 子进程验证 `fork` 继承 uid=0、`setuid(1000)` 成功、`getuid/geteuid=1000`、非 root `setuid(0)` 被拒、退出 root 后 endpoint cap 被清空；`login-spawn` 在身份认证成功后用 `mk_spawn_user("userprobe", 1001)` 以 uid=1001 + console cap 启动 `identity-userprobe`，探测进程验证 `uid=1001`、console cap 可用、`setuid(0)`/`kill(1)`/`spawn_user` 均被拒绝。
 - Phase 2 已实现：`oa_process_info_t.uid` 与 process 继承；`MK_SYS_GETUID/GETEUID/SETUID/GETGID/GETEGID` 与 libuser IPC/syscall/direct backend（direct/syscall 保持单用户显式语义）；`oa_ipc_msg_t/mk_msg_t.uid` 由内核在 `ipc_send_common()` 填充；VFS service 将 `msg->uid` 设置为 caller uid，VFS core 执行 owner/other DAC、路径遍历 EXEC、父目录 WRITE/EXEC、删除 owner/root、chmod owner/root、chown root-only、新建 inode 归属调用者，并新增 `vfs-perm-unit` host 测试；xserver 窗口记录 `owner_uid` 并拒绝对其他用户窗口的修改/销毁/事件读取；kill 普通进程仅允许 root 或同 uid；root-only `MK_SYS_SPAWN_USER` 经 `task_spawn_image_uid()` 在唤醒前设置 uid 并安装 app descriptor 最小 caps。
+- Phase 3 已开始：新增 `components/system/{identity-service,policy-service,audit-service}` EL0 服务进程与 `oa_auth_wire.h` 紧凑消息协议（固定 word 字段 + 定长字符串窗口，不使用跨进程用户指针）；identity 服务以 active session + 内核 `msg.uid` 校验管理操作，policy 服务首期只接受 root 可信 PEP，audit 服务对非 root 调用者覆写 actor 为发送者 uid 并限制 LAST 查询为 root。
 
 验证命令：
 
@@ -796,4 +797,4 @@ PYTHONPATH=harness python -m osa test --component identity
 PYTHONPATH=harness python -m osa run --system identity-qemu --quiet
 ```
 
-当前明确尚未实现（后续 Phase 2/3）：`/system/users.json` VFS 持久化适配器、VFS ext2/disk inode uid 元数据映射、专用 EL0 login/session manager 服务（当前为 `identity-selftest` 内嵌原型）、identity/policy/audit endpoint cap rights 与 service manager `authorize` 扩展、真实 EL0 identity/policy/audit IPC 服务端点、ACL/MAC 后端；POSIX/syscall backend 仍为单用户语义（`getuid=0`、仅 `setuid(0)` 允许）。
+当前明确尚未实现（后续 Phase 3）：`/system/users.json` VFS 持久化适配器、VFS ext2/disk inode uid 元数据映射、专用 EL0 login/session manager 服务（当前为 `identity-selftest` 内嵌原型）、identity/policy/audit endpoint cap rights 细粒度与 service manager `authorize` 检查、ACL/MAC 后端；POSIX/syscall backend 仍为单用户语义（`getuid=0`、仅 `setuid(0)` 允许）；policy 服务 IPC 目前仅接受 root 可信 PEP，非 root 语义检查需经后续 identity/session 绑定路径。

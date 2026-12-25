@@ -40,6 +40,7 @@ verify:
     - "[identity-selftest] lock-unlock ok=1"
     - "[identity-selftest] guest ok=1"
     - "[identity-selftest] audit ok=1"
+    - "[identity-selftest] services ok=1"
     - "[identity-selftest] process-uid ok=1"
     - "[identity-selftest] login-spawn ok=1"
     - "[identity-userprobe] uid=1001 cap=1 setuid_deny=1 kill_deny=1 spawn_deny=1 ok=1"
@@ -106,7 +107,22 @@ assembly:
     init:
       component: identity-selftest
       embed: true
-      grants: [1, 5]
+      grants: [1, 5, 15, 16, 17]
+    identity:
+      component: system/identity-service
+      embed: true
+      endpoint: 15
+      grants: [5]
+    policy:
+      component: system/policy-service
+      embed: true
+      endpoint: 16
+      grants: [5]
+    audit:
+      component: system/audit-service
+      embed: true
+      endpoint: 17
+      grants: [5]
     userprobe:
       component: identity-userprobe
       embed: true
