@@ -21,11 +21,30 @@
 
 #define IDENTITY_STORE_DIR_DEFAULT "/etc"
 #define IDENTITY_STORE_NAME "users.json"
+#define IDENTITY_SEED_NAME "users.seed.json"
 #define IDENTITY_STORE_MAX 1024
 
 static char g_store_buf[IDENTITY_STORE_MAX];
 static char g_store_dir[64] = IDENTITY_STORE_DIR_DEFAULT;
 static char g_store_path[80] = "/etc/users.json";
+static char g_seed_path[88] = "/etc/users.seed.json";
+
+static void build_store_file_path(char *out, unsigned long cap,
+                                  const char *dir, const char *name) {
+    unsigned long pos = 0;
+    for (unsigned long i = 0; dir[i] && pos + 1 < cap; i++) {
+        out[pos++] = dir[i];
+    }
+    if (pos == 0 || out[pos - 1] != '/') {
+        if (pos + 1 < cap) {
+            out[pos++] = '/';
+        }
+    }
+    for (unsigned long i = 0; name[i] && pos + 1 < cap; i++) {
+        out[pos++] = name[i];
+    }
+    out[pos] = 0;
+}
 
 static void configure_store_path(void) {
     const char *dir = oa_instance_config_get("identity", "config.store_dir");
@@ -45,26 +64,24 @@ static void configure_store_path(void) {
         g_store_dir[i] = dir[i];
     }
     g_store_dir[len] = 0;
-    unsigned long pos = 0;
-    for (unsigned long i = 0; i < len && pos + 1 < sizeof(g_store_path); i++) {
-        g_store_path[pos++] = g_store_dir[i];
-    }
-    if (pos == 0 || g_store_path[pos - 1] != '/') {
-        if (pos + 1 < sizeof(g_store_path)) {
-            g_store_path[pos++] = '/';
-        }
-    }
-    const char *name = IDENTITY_STORE_NAME;
-    for (unsigned long i = 0; name[i] && pos + 1 < sizeof(g_store_path); i++) {
-        g_store_path[pos++] = name[i];
-    }
-    g_store_path[pos] = 0;
+    build_store_file_path(g_store_path, sizeof(g_store_path), g_store_dir,
+                          IDENTITY_STORE_NAME);
+    build_store_file_path(g_seed_path, sizeof(g_seed_path), g_store_dir,
+                          IDENTITY_SEED_NAME);
 }
+
+static int identity_storage_save(void *ctx, const oa_user_t *users,
+                                 int user_count, uint32_t next_uid);
 
 static int identity_storage_load(void *ctx, oa_user_t *users,
                                  int max_users, uint32_t *next_uid) {
     (void)ctx;
+    int from_seed = 0;
     long fd = fs_open(g_store_path, FS_O_RDONLY);
+    if (fd < 0) {
+        from_seed = 1;
+        fd = fs_open(g_seed_path, FS_O_RDONLY);
+    }
     if (fd < 0) {
         return 0; /* no file yet: identity_init creates default admin */
     }
@@ -82,6 +99,14 @@ static int identity_storage_load(void *ctx, oa_user_t *users,
     }
     if (next_uid) {
         *next_uid = next;
+    }
+    if (from_seed) {
+        mk_console_puts("[identity] users source=seed\n");
+        if (count > 0) {
+            (void)identity_storage_save(ctx, users, count, next);
+        }
+    } else {
+        mk_console_puts("[identity] users source=runtime\n");
     }
     return count;
 }
@@ -189,16 +214,24 @@ static int provision_home(uint32_t uid) {
         fs_chmod(files, 0700) < 0) {
         return OA_AUTH_EPERM;
     }
-    long fd = fs_open(config,
-                      FS_O_WRONLY | FS_O_CREAT | FS_O_TRUNC);
-    if (fd < 0) {
-        return (int)fd;
-    }
-    static const char default_config[] = "{\"version\":1}\n";
-    long n = fs_write((int)fd, default_config,
-                      sizeof(default_config) - 1);
-    (void)fs_close((int)fd);
-    if (n != (long)(sizeof(default_config) - 1)) {
+    fs_stat_t config_stat;
+    long stat_rc = fs_stat(config, &config_stat);
+    if (stat_rc == FS_ENOENT) {
+        long fd = fs_open(config,
+                          FS_O_WRONLY | FS_O_CREAT | FS_O_TRUNC);
+        if (fd < 0) {
+            return (int)fd;
+        }
+        static const char default_config[] = "{\"version\":1}\n";
+        long n = fs_write((int)fd, default_config,
+                          sizeof(default_config) - 1);
+        (void)fs_close((int)fd);
+        if (n != (long)(sizeof(default_config) - 1)) {
+            return OA_AUTH_EACCES;
+        }
+    } else if (stat_rc != 0) {
+        return (int)stat_rc;
+    } else if (config_stat.type != FS_TYPE_FILE) {
         return OA_AUTH_EACCES;
     }
     if (fs_chown(config, (int)uid, (int)uid) < 0 ||
@@ -485,6 +518,7 @@ int main(void) {
                                    OA_AUTH_RIGHT_ALL) < 0) {
         mk_exit(1);
     }
+    (void)fs_chmod("/users/Public", 0777);
     oa_user_t existing[OA_IDENTITY_MAX_USERS];
     int existing_count = identity_list_users(existing, OA_IDENTITY_MAX_USERS);
     for (int i = 0; i < existing_count; i++) {

@@ -4,8 +4,8 @@
 # Date: 2026-12-25
 #
 # Build-time image configuration generation shared by image families:
-# profile account table (users.json + PIN hashes), identity store location,
-# and /etc/fstab content for generated bind mounts.
+# profile account seed (users.seed.json with PIN hashes), identity store
+# location, login config, and /etc/fstab for generated bind mounts.
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from . import util
 
 DEFAULT_IDENTITY_STORE_DIR = "/etc"
 IDENTITY_STORE_FILENAME = "users.json"
+IDENTITY_SEED_FILENAME = "users.seed.json"
 DEFAULT_PIN_ITERS = 1000
 
 OPT_LEVELS = ("0", "1", "2", "3")
@@ -387,7 +388,7 @@ def generated_config_files(system: dict, assembly_plan: dict | None) -> list[dic
         return []
     store_dir = identity_store_dir(assembly_plan)
     files = [{
-        "path": f"{store_dir.lstrip('/')}/{IDENTITY_STORE_FILENAME}",
+        "path": f"{store_dir.lstrip('/')}/{IDENTITY_SEED_FILENAME}",
         "data": data,
         "mode": 0o100600,
     }]
@@ -418,6 +419,11 @@ def image_config_files(system: dict, assembly_plan: dict | None,
             "data": fstab.encode("utf-8"),
             "mode": 0o100644,
         })
+    if (system.get("build") or {}).get("users"):
+        # Persistent /users needs existing ext2 directories for the bind
+        # mount; this placeholder creates both /users and /users/Public.
+        files.append({"path": "users/Public/.keep", "data": b"",
+                      "mode": 0o100644})
     return files
 
 
@@ -434,8 +440,8 @@ def fstab_text(run_cfg: dict, app_layout: dict,
             bind_lines.append(f"{path} {source}")
     if build_cfg and build_cfg.get("users"):
         store = normalize_store_dir(store_dir)
-        required = ["/etc"]
-        if store != "/etc":
+        required = ["/etc", "/users"]
+        if store != "/etc" and store != "/users":
             required.append(store)
         for target in required:
             if not any(line.startswith(target + " ") for line in bind_lines):

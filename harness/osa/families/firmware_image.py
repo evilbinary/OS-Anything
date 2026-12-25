@@ -797,8 +797,11 @@ def _install_user_files(
                 continue
             base_lba = int(fmt.get("lba", 114688))
             for path, data in expanded:
-                mode = (0o100600 if (path.endswith("/users.json") or path == "users.json" or
-                                     path.endswith("/login.conf") or path == "login.conf") else None)
+                mode = (0o100600 if (
+                    path.endswith("/users.json") or path == "users.json" or
+                    path.endswith("/users.seed.json") or path == "users.seed.json" or
+                    path.endswith("/login.conf") or path == "login.conf"
+                ) else None)
                 install_ext2_file(disk_path, path, data, base_lba, mode=mode)
             return
 

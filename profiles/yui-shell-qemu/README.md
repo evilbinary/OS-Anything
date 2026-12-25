@@ -18,7 +18,7 @@ display0 与窗口分辨率 1280×720：
   显示名与角色；头像来自 `assets/avatars/` 内置 13 张正方形真实照片
   （猫/狗/翠鸟/狐狸/花/向日葵/绿植/雪山/森林/海滩/湖山/沙漠/秋林），
   原图保持正方形，YUI 通过 `backend_render_texture_rounded` 在显示时裁剪为
-  圆形（evil 使用 plant，alice 使用 bird，缺省/未知头像回退默认 cat，头像键来自 `build.users[].avatar` 生成的 `users.json`）；下方 PIN Input 高 32，输入框
+  圆形（evil 使用 plant，alice 使用 bird，缺省/未知头像回退默认 cat，头像键来自 `build.users[].avatar` 生成的账号种子 `users.seed.json` / 运行期 `users.json`）；下方 PIN Input 高 32，输入框
   内部右侧嵌有透明背景的实体箭头图标，锁屏无其他按钮，输入框支持 Enter
   提交（内部箭头/Enter 均触发解锁或切换）；左下角 Accounts 列表提供最多
   8 个无边框账号项（圆形小头像+名称+角色），点击切换选中用户并更新中央
@@ -63,11 +63,14 @@ display0 与窗口分辨率 1280×720：
 
 `yui-shell-qemu` 启动 `identity` / `policy` / `audit` / `login` EL0 服务与 root
 `session-launcher`：profile 的 `identity.config.store_dir: /etc`（可改为其他绝对目录）和 `build.users` 在构建期生成 ext2 中的
-`/etc/users.json`（version 1 紧凑 JSON，仅 16 字符 salt + 1000 次迭代
-SHA-256 PIN hash，文件权限 0600），并自动将 `/etc` bind 到 `/ext2/etc`；
-profile 预置两个账号：`evil`（admin, uid=1000, avatar plant）与
+`/etc/users.seed.json`（version 1 紧凑 JSON，仅 16 字符 salt + 1000 次迭代
+SHA-256 PIN hash，文件权限 0600），并自动将 `/etc` 与 `/users` bind 到
+`/ext2/etc`、`/ext2/users`；profile 预置两个账号：`evil`（admin, uid=1000, avatar plant）与
 `alice`（standard, uid=1001, avatar bird），不再在运行时用 `seed_user` 写死
-创建（identity 启动后经 VFS 读取该文件并在修改时写回）。
+创建。identity 首次启动读取种子并经 VFS 写出运行期 `/etc/users.json`
+（0600），之后启动优先读取运行期文件，账号/PIN 修改跨重启保留；
+`/users/<name>`、`Files`、`config.json` 与主题配置均位于持久化 `/users`，
+其中已有 `config.json` 不会被启动流程覆盖。
 
 构建器同时根据 `build.users` 的 `auto_login` 账号与
 `session-launcher.config.login.app` 生成 root-only `/etc/login.conf`

@@ -115,7 +115,7 @@ class UsersImageTest(unittest.TestCase):
         files = generated_config_files({"build": sample_users()},
                                        plan_with_app)
         self.assertEqual(len(files), 2)
-        self.assertEqual(files[0]["path"], "data/accounts/users.json")
+        self.assertEqual(files[0]["path"], "data/accounts/users.seed.json")
         self.assertEqual(files[0]["mode"], 0o100600)
         self.assertEqual(files[0]["data"], users_json_bytes(sample_users()))
         self.assertEqual(files[1]["path"], "etc/login.conf")
@@ -128,11 +128,12 @@ class UsersImageTest(unittest.TestCase):
             {"build": sample_users()}, plan_with_app, {"mounts": []}, {}
         )
         self.assertEqual([f["path"] for f in all_files],
-                         ["data/accounts/users.json", "etc/login.conf",
-                          "etc/fstab"])
+                         ["data/accounts/users.seed.json", "etc/login.conf",
+                          "etc/fstab", "users/Public/.keep"])
         self.assertIn(b"/data/accounts /ext2/data/accounts",
                       all_files[2]["data"])
         self.assertIn(b"/etc /ext2/etc", all_files[2]["data"])
+        self.assertIn(b"/users /ext2/users", all_files[2]["data"])
         self.assertEqual(all_files[2]["mode"], 0o100644)
         self.assertEqual(identity_store_dir({"instances": {
             "identity": {"config": {"store_dir": "/var/accounts/"}}
