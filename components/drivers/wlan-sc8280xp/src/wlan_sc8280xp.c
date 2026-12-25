@@ -591,3 +591,90 @@ const oa_wlan_ops_t wlan_sc8280xp_ops = {
     .disconnect = wlan_disconnect,
 };
 
+/*
+ * Raw Ethernet data path used by the WLAN service's net.v1 IPC bridge.
+ * These keep distinct names from the public net.v1 functions so that a
+ * consumer app (whose build also compiles provider sources) keeps using the
+ * libuser net.v1 IPC client instead of a second uninitialised driver copy.
+ */
+int wlan_net_open(const char *name) {
+    (void)name;
+    return 0;
+}
+
+int wlan_net_close(int dev) {
+    return dev == 0 ? 0 : -22;
+}
+
+int wlan_net_mac(int dev, unsigned char *buf) {
+    if (dev != 0 || !buf) {
+        return -22;
+    }
+    wcn_wmi_mac(buf);
+    return 0;
+}
+
+int wlan_net_link(int dev, unsigned int *speed_mbps, unsigned int *duplex) {
+    if (dev != 0) {
+        return -22;
+    }
+    if (speed_mbps) {
+        *speed_mbps = 0;
+    }
+    if (duplex) {
+        *duplex = 1;
+    }
+    return wcn_sta_link_ready() ? 1 : 0;
+}
+
+int wlan_net_read(int dev, unsigned char *buf, unsigned int len) {
+    if (dev != 0 || !buf || len == 0) {
+        return -22;
+    }
+    int rc = wcn_net_read(buf, len);
+    return rc == -11 ? 0 : rc; /* -11 is the internal "no frame yet" retry */
+}
+
+int wlan_net_write(int dev, const unsigned char *buf, unsigned int len) {
+    if (dev != 0 || !buf || len == 0) {
+        return -22;
+    }
+    return wcn_net_write_frame(buf, len);
+}
+
+int wlan_net_info(int dev, unsigned int *info, unsigned int count) {
+    if (dev != 0 || (!info && count != 0)) {
+        return -22;
+    }
+    unsigned int values[12] = {0};
+    values[9] = wcn_sta_link_ready() ? 1u : 0u;
+    values[10] = 0;
+    values[11] = 1;
+    if (count > 12) {
+        count = 12;
+    }
+    for (unsigned int i = 0; i < count; i++) {
+        info[i] = values[i];
+    }
+    return (int)count;
+}
+
+int wlan_net_stats(int dev, unsigned int *stats, unsigned int count) {
+    if (dev != 0 || (!stats && count != 0)) {
+        return -22;
+    }
+    unsigned int values[5] = {
+        wcn_net_rx_frames(),
+        wcn_net_drop_frames(),
+        wcn_net_tx_frames(),
+        0,
+        0,
+    };
+    if (count > 5) {
+        count = 5;
+    }
+    for (unsigned int i = 0; i < count; i++) {
+        stats[i] = values[i];
+    }
+    return (int)count;
+}

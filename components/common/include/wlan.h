@@ -43,4 +43,14 @@ int wlan_set_auto_scan(int enabled);
 int wlan_connect(const char *ssid, const char *password);
 int wlan_disconnect(void);
 
+/* Raw Ethernet data path exposed by the EL0 WLAN service over net.v1. */
+int wlan_net_open(const char *name);
+int wlan_net_close(int dev);
+int wlan_net_mac(int dev, unsigned char *buf);
+int wlan_net_link(int dev, unsigned int *speed_mbps, unsigned int *duplex);
+int wlan_net_read(int dev, unsigned char *buf, unsigned int len);
+int wlan_net_write(int dev, const unsigned char *buf, unsigned int len);
+int wlan_net_info(int dev, unsigned int *info, unsigned int count);
+int wlan_net_stats(int dev, unsigned int *stats, unsigned int count);
+
 #endif /* OA_WLAN_H */

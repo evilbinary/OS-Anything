@@ -70,6 +70,16 @@ int wcn_net_write(const void *buf,unsigned bytes) {
     wcn_dp_tx_batch_end();
     return pos ? (int)pos:malformed ? -1:VFS_ERR_RETRY;
 }
+int wcn_net_write_frame(const void *frame,unsigned bytes) {
+    if (!frame || bytes<14 || bytes>NET_FRAME) return -1;
+    if (!wcn_sta_link_ready() || !wcn_dp_can_transmit()) return 0;
+    if (wcn_sta_network_send(frame,bytes)<0) return 0;
+    n.transmitted++;
+    return (int)bytes;
+}
+unsigned wcn_net_rx_frames(void) { return n.received; }
+unsigned wcn_net_tx_frames(void) { return n.transmitted; }
+unsigned wcn_net_drop_frames(void) { return n.dropped; }
 void wcn_net_status(char *out,size_t size) {
     snprintf(out,size,"net_rx=%u net_tx=%u net_drop=%u net_pending=%u net_overflow=%u net_reads=%u net_batches=%u",n.received,n.transmitted,n.dropped,n.count,n.overflow,n.reads,n.batch_reads);
 }
