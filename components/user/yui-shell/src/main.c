@@ -809,7 +809,8 @@ int main(void) {
         "win_title", "win_subtitle", "win_close",
         "win_dot_r", "win_dot_y", "win_dot_g", "win_divider",
         "shell_lock_btn", "shell_logout_btn",
-        "lock_screen", "lock_card", "lock_subtitle",
+        "lock_screen", "lock_card", "lock_background", "lock_scrim",
+        "lock_subtitle",
         "lock_hero_avatar", "lock_hero_initial", "lock_hero_name",
         "lock_accounts_label", "lock_users",
         "lock_user_tile_0", "lock_user_avatar_0", "lock_user_initial_0",
@@ -1088,6 +1089,13 @@ int main(void) {
     log_value("[yui-shell] lock multi ok=", lock_multi_ok);
     if (!lock_multi_ok) {
         log_line("[yui-shell] lock multi failed\n");
+        return 1;
+    }
+    Layer *lock_bg = oa_yui_find_layer("lock_background");
+    int lock_bg_ok = lock_bg && lock_bg->texture != NULL;
+    log_value("[yui-shell] lock bg ok=", lock_bg_ok);
+    if (!lock_bg_ok) {
+        log_line("[yui-shell] lock bg failed\n");
         return 1;
     }
     tap_layer("lock_user_btn_1");

@@ -13,6 +13,7 @@ display0 与窗口分辨率 1280×720：
   Files / Terminal / Editor / Browser / Music / Gallery / Store / Task Manager / Settings
 - iOS 风格 Control Center 快捷面板：2×2 圆角磁贴（Wi-Fi / Battery /
   Volume / Bluetooth）+ Lock / Logout 会话操作；多用户锁屏为全屏极简页面，
+  使用 `assets/lock_bg.jpg` 风景照作锁屏背景并叠加深色/亮色半透明 scrim，
   中央只显示当前选中用户的一个无边框圆形头像（80×80，为初版的 1/2，
   彩色底+首字母）、显示名与角色；下方 PIN Input 高 32，输入框内部右侧
   嵌有透明背景的实体箭头图标，锁屏无其他按钮，输入框支持 Enter 提交
@@ -92,9 +93,9 @@ PYTHONPATH=harness python -m osa run --system yui-shell-qemu -j 8 --quiet
 - `yui-shell.png`：桌面主页（暗色主题）
 - `yui-shell-panel.png`：打开 Control Center 面板
 - `yui-shell-panel-light.png`：亮色主题下的 Control Center 与桌面
-- `yui-shell-lock.png`：全屏极简多用户锁屏（中央 80×80 无边框圆形头像/
-  显示名/角色、PIN 输入框+内部透明实体箭头、左下角 Accounts 无边框账号
-  列表与选中高亮）
+- `yui-shell-lock.png`：全屏极简多用户锁屏（风景照背景 + 半透明 scrim、
+  中央 80×80 无边框圆形头像/显示名/角色、PIN 输入框+内部透明实体箭头、
+  左下角 Accounts 无边框账号列表与选中高亮）
 - `yui-shell-multi.png`：Files 与 Terminal 两个应用窗口同时打开时的
   合成桌面截图（1280×720；xserver 在 `XCLIENT_OP_DISPLAY_INFO` 中返回
   display0 扫描输出帧缓冲信息，xclient 直接映射并本地编码 PNG）

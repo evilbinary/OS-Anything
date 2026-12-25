@@ -3973,6 +3973,12 @@
         "color": "#4B5563",
         "borderRadius": 14
       }
+    },
+    {
+      "selector": "#lock_scrim",
+      "style": {
+        "bgColor": "#F2F6FCD1"
+      }
     }
   ]
 }

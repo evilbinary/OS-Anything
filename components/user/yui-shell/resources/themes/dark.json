@@ -3972,6 +3972,12 @@
         "color": "#C7D0E0",
         "borderRadius": 14
       }
+    },
+    {
+      "selector": "#lock_scrim",
+      "style": {
+        "bgColor": "#06101CA6"
+      }
     }
   ]
 }
