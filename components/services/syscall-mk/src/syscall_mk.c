@@ -515,7 +515,7 @@ static long sys_task_info(long ptr, long len, long a2, long a3, long a4,
         format_mem(mem, sizeof(mem), info.mem_bytes);
         char line[160];
         int n = sprintf(line,
-                        "%-5ld%-5ld%-16s%-10s%-4d%-6s%-8s%-4ld  %3llu%% %-5u\n",
+                        "%-5ld%-5ld%-15.15s %-10s%-4d%-6s%-8s%-4ld  %3llu%% %-5u\n",
                         (long)pid, (long)info.parent, name,
                         process_state_name(info.state), cpu,
                         info.level == OA_PROCESS_LEVEL_USER ? "user"
@@ -1086,6 +1086,25 @@ static int exec_build_args(int argc, int envc, unsigned long *sp_out,
     return 0;
 }
 
+static int copy_user_name(char *out, unsigned long cap,
+                         const void *ptr) {
+    if (!out || cap < 2 || !ptr || !user_range_ok(ptr, 1)) {
+        return -22;
+    }
+    for (unsigned long i = 0; i + 1 < cap; i++) {
+        char c = 0;
+        if (copy_from_user(&c, (const char *)ptr + i, 1) != 0) {
+            return -22;
+        }
+        out[i] = c;
+        if (c == 0) {
+            return 0;
+        }
+    }
+    out[cap - 1] = 0;
+    return 0;
+}
+
 static long sys_exec_image(long elf, long size, long name_ptr, long a3,
                            long a4, long a5) {
     (void)a3;
@@ -1096,11 +1115,10 @@ static long sys_exec_image(long elf, long size, long name_ptr, long a3,
         !user_range_ok((const void *)name_ptr, 1)) {
         return -22;
     }
-    char name[16];
-    if (copy_from_user(name, (const void *)name_ptr, sizeof(name) - 1) != 0) {
+    char name[OA_PROCESS_NAME_MAX];
+    if (copy_user_name(name, sizeof(name), (const void *)name_ptr) != 0) {
         return -22;
     }
-    name[sizeof(name) - 1] = 0;
     if (copy_from_user(g_exec_image, (const void *)elf,
                        (unsigned long)size) != 0) {
         return -22;
@@ -1116,11 +1134,10 @@ static long sys_app_image(long name_ptr, long buf_ptr, long len, long a3,
     if (!user_range_ok((const void *)name_ptr, 1)) {
         return -22;
     }
-    char name[16];
-    if (copy_from_user(name, (const void *)name_ptr, sizeof(name) - 1) != 0) {
+    char name[OA_PROCESS_NAME_MAX];
+    if (copy_user_name(name, sizeof(name), (const void *)name_ptr) != 0) {
         return -22;
     }
-    name[sizeof(name) - 1] = 0;
     const unsigned char *elf = 0;
     unsigned long size = 0;
     int rc = task_image_lookup(name, &elf, &size);
@@ -1780,12 +1797,10 @@ static long sys_spawn(long name_ptr, long a1, long a2, long a3, long a4,
     (void)a3;
     (void)a4;
     (void)a5;
-    char name[16];
-    if (!user_range_ok((const void *)name_ptr, 1) ||
-        copy_from_user(name, (const void *)name_ptr, sizeof(name) - 1) != 0) {
+    char name[OA_PROCESS_NAME_MAX];
+    if (copy_user_name(name, sizeof(name), (const void *)name_ptr) != 0) {
         return -22;
     }
-    name[sizeof(name) - 1] = 0;
     return task_spawn_image(name);
 }
 
@@ -1801,12 +1816,10 @@ static long sys_spawn_user(long name_ptr, long uid, long a2, long a3,
     if (uid < 0 || uid > 65534) {
         return -22;
     }
-    char name[16];
-    if (!user_range_ok((const void *)name_ptr, 1) ||
-        copy_from_user(name, (const void *)name_ptr, sizeof(name) - 1) != 0) {
+    char name[OA_PROCESS_NAME_MAX];
+    if (copy_user_name(name, sizeof(name), (const void *)name_ptr) != 0) {
         return -22;
     }
-    name[sizeof(name) - 1] = 0;
     return task_spawn_image_uid(name, (int)uid);
 }
 

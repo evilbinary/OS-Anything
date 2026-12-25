@@ -5,11 +5,11 @@
 
 apiVersion: osa/v0
 kind: Component
-id: session-host
+id: session-launcher
 role: app
 version: 0.1.0
 status: experimental
-description: "root 会话宿主/启动器（QEMU 无交互登录辅助）：等待 vfs/identity/audit/login/xserver 就绪，准备用户输出目录与 root-only 校验文件，经 MK_EP_LOGIN 以默认管理员凭据登录并拉起 uid=1000 的 yui-shell 桌面会话。"
+description: "root 登录启动器（QEMU 无交互登录辅助）：等待 vfs/identity/audit/login/xserver 就绪，准备用户输出目录与 root-only 校验文件，经 MK_EP_LOGIN 以默认管理员凭据登录并拉起 uid=1000 的 yui-shell 桌面会话。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c

@@ -17,7 +17,7 @@ platform: raspi3-qemu
 toolchain: aarch64-none-elf
 verify:
   kind: image
-  timeout: 60
+  timeout: 120
   artifacts:
     - path: /ext2/uhome/yui-shell.png
       output: yui-shell.png
@@ -49,6 +49,8 @@ verify:
       output: yui-shell-store.png
     - path: /ext2/uhome/yui-shell-calculator.png
       output: yui-shell-calculator.png
+    - path: /ext2/uhome/yui-shell-lock.png
+      output: yui-shell-lock.png
   expect:
     - '[oa] microkernel: boot'
     - '[INFO] microkernel: ram='
@@ -64,11 +66,12 @@ verify:
     - '[yui-shell] start'
     - '[yui-shell] uid=1000'
     - '[yui-shell] system_deny=1'
+    - '[yui-shell] login ready=1'
     - '[yui-shell] theme load rc=0'
     - '[yui-shell] theme set rc=0'
     - '[yui-shell] backend xclient'
     - '[yui-shell] ttf font ok'
-    - '[yui-shell] layers=41'
+    - '[yui-shell] layers=51'
     - '[yui-shell] wallpaper image=1'
     - '[yui-shell] wallpaper layer w=1280'
     - '[yui-shell] wallpaper layer h=720'
@@ -95,7 +98,15 @@ verify:
     - '[yui-shell] tray ok'
     - '[yui-shell] theme switch ok=1'
     - '[yui-shell] screenshot rc=0'
+    - '[yui-shell] lock ok=1'
+    - '[yui-shell] lock ui ok=1'
+    - '[yui-shell] lock screenshot rc=0'
+    - '[yui-shell] unlock ok=0'
+    - '[yui-shell] wrong-pin locked=1'
+    - '[yui-shell] unlock ok=1'
+    - '[yui-shell] unlock ui ok=1'
     - '[yui-shell] done'
+    - '[session] logout ok=1'
     - '[xserver] present id='
 assembly:
   defaults:
@@ -254,8 +265,8 @@ assembly:
       - identity
       - audit
       startup: true
-    session-host:
-      component: session-host
+    session-launcher:
+      component: session-launcher
       embed: true
       grants:
       - console

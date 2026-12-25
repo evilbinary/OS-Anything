@@ -97,6 +97,22 @@ int main(void) {
                  st.words[1] == 1000;
     mk_console_puts(active ? "[session] active ok=1\n"
                            : "[session] active ok=0\n");
-    mk_exit(active ? 0 : 1);
-    return 0;
+    if (!active) {
+        mk_exit(1);
+    }
+
+    /* Stay alive as the root login layer and observe session termination
+     * after the user desktop calls LOGOUT. */
+    for (;;) {
+        mk_sleep_ticks(100);
+        mk_msg_t cur;
+        memset(&cur, 0, sizeof(cur));
+        cur.label = OA_LGW_OP_STATUS;
+        long qrc = mk_ipc_call(MK_EP_LOGIN, &cur);
+        if (qrc >= 0 && cur.code == 0 &&
+            cur.words[0] == OA_LGW_STATE_IDLE) {
+            mk_console_puts("[session] logout ok=1\n");
+            mk_exit(0);
+        }
+    }
 }

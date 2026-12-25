@@ -456,7 +456,7 @@
       ],
       "size": [
         340,
-        242
+        286
       ],
       "visible": false,
       "layout": {
@@ -710,7 +710,7 @@
           "type": "Label",
           "position": [
             22,
-            214
+            260
           ],
           "size": [
             296,
@@ -734,6 +734,34 @@
           "events": {
             "onClick": "@shellThemeClick"
           }
+        },
+        {
+          "id": "shell_lock_btn",
+          "type": "Button",
+          "position": [
+            20,
+            220
+          ],
+          "size": [
+            144,
+            32
+          ],
+          "text": "Lock",
+          "events": {}
+        },
+        {
+          "id": "shell_logout_btn",
+          "type": "Button",
+          "position": [
+            176,
+            220
+          ],
+          "size": [
+            144,
+            32
+          ],
+          "text": "Logout",
+          "events": {}
         }
       ]
     },
@@ -1046,6 +1074,126 @@
             4
           ],
           "visible": false
+        }
+      ]
+    },
+    {
+      "id": "lock_screen",
+      "type": "View",
+      "position": [
+        0,
+        0
+      ],
+      "size": [
+        1280,
+        720
+      ],
+      "visible": false,
+      "layout": {
+        "type": "absolute"
+      },
+      "children": [
+        {
+          "id": "lock_card",
+          "type": "View",
+          "position": [
+            430,
+            200
+          ],
+          "size": [
+            420,
+            320
+          ],
+          "layout": {
+            "type": "absolute"
+          },
+          "children": [
+            {
+              "id": "lock_title",
+              "type": "Label",
+              "position": [
+                0,
+                36
+              ],
+              "size": [
+                420,
+                36
+              ],
+              "text": "Session Locked",
+              "textAlign": "center"
+            },
+            {
+              "id": "lock_subtitle",
+              "type": "Label",
+              "position": [
+                0,
+                78
+              ],
+              "size": [
+                420,
+                24
+              ],
+              "text": "yui · uid 1000",
+              "textAlign": "center"
+            },
+            {
+              "id": "lock_pin",
+              "type": "Input",
+              "position": [
+                90,
+                126
+              ],
+              "size": [
+                240,
+                40
+              ],
+              "placeholder": "Enter PIN",
+              "maxLength": 16,
+              "password": true
+            },
+            {
+              "id": "lock_unlock_btn",
+              "type": "Button",
+              "position": [
+                90,
+                190
+              ],
+              "size": [
+                112,
+                36
+              ],
+              "text": "Unlock",
+              "events": {}
+            },
+            {
+              "id": "lock_logout_btn",
+              "type": "Button",
+              "position": [
+                218,
+                190
+              ],
+              "size": [
+                112,
+                36
+              ],
+              "text": "Logout",
+              "events": {}
+            },
+            {
+              "id": "lock_hint",
+              "type": "Label",
+              "position": [
+                0,
+                250
+              ],
+              "size": [
+                420,
+                24
+              ],
+              "text": "",
+              "textAlign": "center"
+            }
+          ]
         }
       ]
     }

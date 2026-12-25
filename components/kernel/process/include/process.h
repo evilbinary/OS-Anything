@@ -11,7 +11,7 @@
 typedef int oa_pid_t;
 struct oa_context;
 
-#define OA_PROCESS_NAME_MAX 16
+#define OA_PROCESS_NAME_MAX 64
 #define OA_PROCESS_NSIG 64
 
 #define OA_PROCESS_LEVEL_KERNEL 0

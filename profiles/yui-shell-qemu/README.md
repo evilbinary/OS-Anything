@@ -12,7 +12,8 @@ display0 与窗口分辨率 1280×720：
 - 底部透明毛玻璃 Dock（571×68，48px 图标，真实模糊软阴影）：
   Files / Terminal / Editor / Browser / Music / Gallery / Store / Task Manager / Settings
 - iOS 风格 Control Center 快捷面板：2×2 圆角磁贴（Wi-Fi / Battery /
-  Volume / Bluetooth）
+  Volume / Bluetooth）+ Lock / Logout 会话操作；锁屏层包含 PIN 输入与
+  Unlock / Logout，经 `MK_EP_LOGIN` 执行 LOCK/UNLOCK/LOGOUT
 - 两套主题（`themes/dark.json` + `themes/light.json`，`lib/theme.js` 提供
   watch-os 风格 Theme API）：JSON UI（`ui.json`、`apps/*/app.json`、Store 包）
   不再包含内联样式，全部由主题选择器 / `variant` 定义；Control Center 与
@@ -52,7 +53,7 @@ display0 与窗口分辨率 1280×720：
 ## 会话与非 root 桌面
 
 `yui-shell-qemu` 启动 `identity` / `policy` / `audit` / `login` EL0 服务与 root
-`session-host`：`session-host` 准备 uid=1000 可写的 `/ext2/uhome` 和
+`session-launcher`：`session-launcher` 准备 uid=1000 可写的 `/ext2/uhome` 和
 root-only `/system/rootkey`，经 `MK_EP_LOGIN` 认证默认管理员 `yui/1234`；
 login manager 通过 `mk_spawn_user("yui-shell", 1000)` 启动桌面，因此
 `yui-shell` 以及全部 `yui-app` 子进程都以 uid=1000 运行（日志验证
@@ -74,6 +75,8 @@ PYTHONPATH=harness python -m osa run --system yui-shell-qemu -j 8 --quiet
 - `yui-shell.png`：桌面主页（暗色主题）
 - `yui-shell-panel.png`：打开 Control Center 面板
 - `yui-shell-panel-light.png`：亮色主题下的 Control Center 与桌面
+- `yui-shell-lock.png`：锁屏界面（Session Locked / PIN 输入 / Unlock /
+  Logout）
 - `yui-shell-multi.png`：Files 与 Terminal 两个应用窗口同时打开时的
   合成桌面截图（1280×720；xserver 在 `XCLIENT_OP_DISPLAY_INFO` 中返回
   display0 扫描输出帧缓冲信息，xclient 直接映射并本地编码 PNG）

@@ -114,6 +114,7 @@ function shellOnLoad(layerId) {
   YUI.hide("quick_panel");
   YUI.hide("app_window");
   YUI.hide("dock_active_bg");
+  YUI.hide("lock_screen");
   shellHideDots();
   Shell.quickPanelOpen = false;
   Shell.activeApp = "Desktop";
@@ -178,4 +179,29 @@ function shellTrayClick(layerId) {
 
 function shellMenuClick(layerId) {
   YUI.log("[yui-js] menu " + layerId);
+}
+
+function shellShowLock() {
+  Shell.quickPanelOpen = false;
+  YUI.hide("quick_panel");
+  YUI.hide("app_window");
+  YUI.setText("lock_pin", "");
+  YUI.setText("lock_hint", "Enter PIN to unlock");
+  YUI.show("lock_screen");
+  YUI.log("[yui-js] lock screen shown");
+}
+
+function shellHideLock() {
+  YUI.hide("lock_screen");
+  YUI.setText("lock_hint", "");
+  if (typeof YUI.focusClear === "function") {
+    YUI.focusClear();
+  }
+  YUI.log("[yui-js] lock screen hidden");
+}
+
+function shellLockError() {
+  YUI.setText("lock_hint", "Invalid PIN");
+  YUI.setText("lock_pin", "");
+  YUI.log("[yui-js] invalid PIN");
 }

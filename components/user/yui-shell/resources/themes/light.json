@@ -3830,6 +3830,81 @@
           18
         ]
       }
+    },
+    {
+      "selector": "#shell_lock_btn",
+      "style": {
+        "bgColor": "#00000012",
+        "color": "#1C1C1E",
+        "borderRadius": 12,
+        "fontSize": 12,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#shell_logout_btn",
+      "style": {
+        "bgColor": "#FF3B3026",
+        "color": "#D70015",
+        "borderRadius": 12,
+        "fontSize": 12,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#lock_screen",
+      "style": {
+        "bgColor": "#1C1C1ECC"
+      }
+    },
+    {
+      "selector": "#lock_card",
+      "style": {
+        "bgColor": "#F7F7FAF2",
+        "borderRadius": 24,
+        "borderColor": "#0000002C",
+        "borderWidth": 1,
+        "shadow": {
+          "offsetX": 0,
+          "offsetY": 12,
+          "blur": 32,
+          "spread": 0,
+          "color": "#00000033"
+        }
+      }
+    },
+    {
+      "selector": "#lock_title",
+      "style": {
+        "color": "#1C1C1E",
+        "fontSize": 22,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "#lock_subtitle",
+      "style": {
+        "color": "#6E6E73",
+        "fontSize": 13
+      }
+    },
+    {
+      "selector": "#lock_pin",
+      "style": {
+        "bgColor": "#00000010",
+        "color": "#1C1C1E",
+        "borderColor": "#0000002C",
+        "focusBorderColor": "#007AFF",
+        "borderRadius": 10,
+        "fontSize": 14
+      }
+    },
+    {
+      "selector": "#lock_hint",
+      "style": {
+        "color": "#D70015",
+        "fontSize": 12
+      }
     }
   ]
 }

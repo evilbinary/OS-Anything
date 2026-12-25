@@ -12,6 +12,10 @@
 #include "libuser.h"
 #include "yui_port.h"
 #include "xclient.h"
+#include "mk.h"
+#include "service.h"
+#include "oa_auth_types.h"
+#include "oa_auth_wire.h"
 
 #include "backend.h"
 #include "focus.h"
@@ -50,6 +54,9 @@ static int g_launch_slot;
 static int g_preview_slot;
 static long g_last_pid = -1;
 static const char *g_override_test_name;
+static uint32_t g_login_sid;
+static int g_login_ready;
+static int g_locked;
 
 static void log_write_all(const char *text, unsigned long len) {
     while (len > 0) {
@@ -275,6 +282,93 @@ static void shell_theme_click(const char *id, void *user) {
     }
 }
 
+static int login_init(void) {
+    service_cap_handle_t handle;
+    memset(&handle, 0, sizeof(handle));
+    if (oa_service_cap_request("login", 1, OA_AUTH_RIGHT_BASIC,
+                               &handle) != 0 ||
+        handle.cap == 0) {
+        return 0;
+    }
+    mk_msg_t msg;
+    memset(&msg, 0, sizeof(msg));
+    msg.label = OA_LGW_OP_STATUS;
+    long rc = mk_ipc_call(MK_EP_LOGIN, &msg);
+    if (rc < 0 || msg.code != 0 ||
+        msg.words[0] != OA_LGW_STATE_ACTIVE || msg.words[1] != 1000) {
+        return 0;
+    }
+    g_login_sid = (uint32_t)msg.words[3];
+    g_login_ready = 1;
+    return 1;
+}
+
+static int login_request(unsigned long op, const char *pin) {
+    if (!g_login_ready) {
+        return -1;
+    }
+    mk_msg_t msg;
+    memset(&msg, 0, sizeof(msg));
+    msg.label = op;
+    msg.words[0] = g_login_sid;
+    if (pin) {
+        oa_wire_put_text(msg.words, 1, 2, pin);
+    }
+    long rc = mk_ipc_call(MK_EP_LOGIN, &msg);
+    if (rc < 0) {
+        return (int)rc;
+    }
+    return (int)msg.code;
+}
+
+static void show_lock_ui(int show) {
+    Layer *lock = oa_yui_find_layer("lock_screen");
+    (void)js_module_call_event(show ? "shellShowLock" : "shellHideLock",
+                               lock);
+    oa_yui_render();
+}
+
+static void shell_lock_click(const char *id, void *user) {
+    (void)id;
+    (void)user;
+    if (login_request(OA_LGW_OP_LOCK, 0) == 0) {
+        g_locked = 1;
+        log_line("[yui-shell] lock ok=1\n");
+        show_lock_ui(1);
+    } else {
+        log_line("[yui-shell] lock ok=0\n");
+    }
+}
+
+static void shell_unlock_click(const char *id, void *user) {
+    (void)id;
+    (void)user;
+    Layer *pin_layer = oa_yui_find_layer("lock_pin");
+    const char *pin = (pin_layer && pin_layer->text) ? pin_layer->text : "";
+    if (g_locked && login_request(OA_LGW_OP_UNLOCK, pin) == 0) {
+        g_locked = 0;
+        log_line("[yui-shell] unlock ok=1\n");
+        show_lock_ui(0);
+    } else {
+        log_line("[yui-shell] unlock ok=0\n");
+        Layer *lock = oa_yui_find_layer("lock_screen");
+        (void)js_module_call_event("shellLockError", lock);
+        oa_yui_render();
+    }
+}
+
+static void shell_logout_click(const char *id, void *user) {
+    (void)id;
+    (void)user;
+    if (!g_login_ready) {
+        log_line("[yui-shell] logout ok=0\n");
+        return;
+    }
+    log_line("[yui-shell] logout request=1\n");
+    (void)login_request(OA_LGW_OP_LOGOUT, 0);
+    log_line("[yui-shell] logout ok=0\n");
+}
+
 int main(void) {
     static const char *required_ids[] = {
         "wallpaper", "menubar", "brand_app", "tray_time",
@@ -288,7 +382,10 @@ int main(void) {
         "dock_dot_7", "dock_dot_8",
         "app_window", "app_outlet", "win_badge", "win_badge_text",
         "win_title", "win_subtitle", "win_close",
-        "win_dot_r", "win_dot_y", "win_dot_g", "win_divider"
+        "win_dot_r", "win_dot_y", "win_dot_g", "win_divider",
+        "shell_lock_btn", "shell_logout_btn",
+        "lock_screen", "lock_card", "lock_title", "lock_subtitle",
+        "lock_pin", "lock_unlock_btn", "lock_logout_btn", "lock_hint"
     };
 
     log_line("[yui-shell] start\n");
@@ -371,6 +468,11 @@ int main(void) {
         (void)oa_yui_on_click(g_shell_apps[i].dock_id, shell_dock_click, NULL);
     }
     (void)oa_yui_on_click("shell_theme_btn", shell_theme_click, NULL);
+    (void)oa_yui_on_click("shell_lock_btn", shell_lock_click, NULL);
+    (void)oa_yui_on_click("shell_logout_btn", shell_logout_click, NULL);
+    (void)oa_yui_on_click("lock_unlock_btn", shell_unlock_click, NULL);
+    (void)oa_yui_on_click("lock_logout_btn", shell_logout_click, NULL);
+    log_value("[yui-shell] login ready=", login_init());
 
     oa_yui_render();
 
@@ -522,11 +624,61 @@ int main(void) {
         return 1;
     }
 
-    oa_yui_shutdown();
+    /* Lock screen via quick panel + MK_EP_LOGIN LOCK/UNLOCK. */
+    tap_layer("tray_wifi");
+    tap_layer("shell_lock_btn");
+    Layer *lock_layer = oa_yui_find_layer("lock_screen");
+    int lock_ui_ok = g_locked && lock_layer &&
+                     lock_layer->visible == VISIBLE;
+    log_value("[yui-shell] lock ui ok=", lock_ui_ok);
+    if (!lock_ui_ok) {
+        log_line("[yui-shell] lock ui failed\n");
+        return 1;
+    }
+    focus_clear();
+    oa_yui_pointer_move(2, 2);
+    oa_yui_render();
+    rc = oa_yui_screenshot_png(YUI_OUT_DIR "/yui-shell-lock.png");
+    log_value("[yui-shell] lock screenshot rc=", rc);
+    if (rc != 0) {
+        log_line("[yui-shell] lock screenshot failed\n");
+        return 1;
+    }
+
+    tap_layer("lock_pin");
+    (void)oa_yui_text_input("0000");
+    tap_layer("lock_unlock_btn");
+    int wrong_denied = g_locked && lock_layer &&
+                       lock_layer->visible == VISIBLE;
+    log_value("[yui-shell] wrong-pin locked=", wrong_denied);
+    if (!wrong_denied) {
+        log_line("[yui-shell] wrong pin not rejected\n");
+        return 1;
+    }
+
+    tap_layer("lock_pin");
+    (void)oa_yui_text_input("1234");
+    tap_layer("lock_unlock_btn");
+    int unlocked = !g_locked && lock_layer &&
+                   lock_layer->visible == IN_VISIBLE;
+    log_value("[yui-shell] unlock ui ok=", unlocked);
+    if (!unlocked) {
+        log_line("[yui-shell] unlock ui failed\n");
+        return 1;
+    }
+
+    focus_clear();
+    oa_yui_pointer_move(2, 2);
+    oa_yui_render();
     log_value("[yui-shell] elapsed ms=", (long)backend_get_ticks());
     log_line("[yui-shell] done\n");
-    oa_sleep_ms(50);
+
+    /* Logout via quick panel: login manager kills all uid=1000 processes. */
+    tap_layer("tray_wifi");
+    tap_layer("shell_logout_btn");
+    oa_sleep_ms(800);
+    log_line("[yui-shell] logout failed\n");
+    oa_yui_shutdown();
     oa_poweroff();
-    oa_sleep_ms(50);
-    return 0;
+    return 1;
 }
