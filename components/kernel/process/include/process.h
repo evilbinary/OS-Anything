@@ -28,10 +28,13 @@ typedef struct {
     unsigned long long cpu_ticks;
     unsigned long long start_ticks;
     char name[OA_PROCESS_NAME_MAX];
+    unsigned int uid;
 } oa_process_info_t;
 
 int process_init(void);
 int process_info(oa_pid_t pid, oa_process_info_t *info);
+int process_uid(oa_pid_t pid);
+int process_set_uid(oa_pid_t pid, int uid);
 int process_set_name(oa_pid_t pid, const char *name);
 const char *process_name(oa_pid_t pid);
 oa_pid_t process_first(void);

@@ -75,22 +75,6 @@ int oa_str_eq(const char *a, const char *b) {
     return *a == 0 && *b == 0;
 }
 
-long oa_getuid(void) {
-    return 0;
-}
-
-long oa_geteuid(void) {
-    return 0;
-}
-
-long oa_getgid(void) {
-    return 0;
-}
-
-long oa_getegid(void) {
-    return 0;
-}
-
 void oa_puts(const char *s) {
     oa_write(1, s, oa_strlen(s));
 }

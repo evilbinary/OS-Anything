@@ -25,6 +25,7 @@
 typedef struct oa_process {
     oa_pid_t pid;
     int level;
+    int uid;
     int state; /* 1 runnable, 2 blocked, 3 dead, 4 stopped */
     int exit_code;
     oa_pid_t parent;
@@ -220,6 +221,7 @@ oa_pid_t process_create(void (*entry)(void *),
     }
     p->pid = alloc_pid();
     p->level = OA_PROCESS_LEVEL_KERNEL;
+    p->uid = 0;
     p->state = 1;
     p->parent = process_current();
     p->affinity = -1;
@@ -262,6 +264,7 @@ oa_pid_t process_create_user(void (*entry)(void *),
     }
     p->pid = alloc_pid();
     p->level = OA_PROCESS_LEVEL_USER;
+    p->uid = 0;
     p->state = 1;
     p->parent = process_current();
     p->affinity = -1;
@@ -341,6 +344,7 @@ oa_pid_t process_fork(oa_pid_t parent, void *aspace) {
 
     p->pid = alloc_pid();
     p->level = parent_process->level;
+    p->uid = parent_process->uid;
     p->state = 1;
     p->parent = parent;
     p->affinity = parent_process->affinity;
@@ -498,8 +502,23 @@ int process_info(oa_pid_t pid, oa_process_info_t *info) {
                           : 0;
     info->cpu_ticks = p->cpu_ticks;
     info->start_ticks = p->start_ticks;
+    info->uid = p->uid < 0 ? 0U : (unsigned int)p->uid;
     strncpy(info->name, p->name, OA_PROCESS_NAME_MAX - 1);
     info->name[OA_PROCESS_NAME_MAX - 1] = 0;
+    return 0;
+}
+
+int process_uid(oa_pid_t pid) {
+    oa_process_t *p = find_process(pid);
+    return p ? p->uid : -1;
+}
+
+int process_set_uid(oa_pid_t pid, int uid) {
+    oa_process_t *p = find_process(pid);
+    if (!p || uid < 0) {
+        return -22;
+    }
+    p->uid = uid;
     return 0;
 }
 

@@ -394,6 +394,27 @@ long oa_getppid(void) {
     return 0;
 }
 
+/* direct/unikernel has no process isolation: single-user logical mode. */
+long oa_getuid(void) {
+    return 0;
+}
+
+long oa_geteuid(void) {
+    return 0;
+}
+
+long oa_setuid(long uid) {
+    return uid == 0 ? 0 : -1;
+}
+
+long oa_getgid(void) {
+    return 0;
+}
+
+long oa_getegid(void) {
+    return 0;
+}
+
 long oa_gettid(void) {
     return OA_DIRECT_ENOSYS;
 }

@@ -30,6 +30,12 @@
 #define OA_VFS_O_TRUNC 512
 #define OA_VFS_O_APPEND 1024
 
+/* Permission bits: rwx owner/other; group is not implemented in phase 1. */
+#define OA_VFS_PERM_EXEC 1U
+#define OA_VFS_PERM_WRITE 2U
+#define OA_VFS_PERM_READ 4U
+#define OA_VFS_PERM_RWX 7U
+
 typedef struct {
     int type;
     unsigned long size;
@@ -37,6 +43,16 @@ typedef struct {
     unsigned int uid;
     unsigned int gid;
 } oa_vfs_stat_t;
+
+/*
+ * Set/query the trusted caller uid used by DAC checks.  IPC services call
+ * vfs_set_caller_uid(msg->uid) before dispatch; direct/kernel callers default
+ * to root (uid 0).  vfs_perm returns 0 when allowed, -13 (-EACCES) if denied.
+ */
+void vfs_set_caller_uid(unsigned int uid);
+unsigned int vfs_caller_uid(void);
+int vfs_perm(unsigned int caller_uid, const oa_vfs_stat_t *st,
+             unsigned int want);
 
 typedef struct {
     int type;

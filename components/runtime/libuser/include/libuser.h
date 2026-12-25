@@ -280,6 +280,7 @@ long oa_getppid(void);
 long oa_gettid(void);
 long oa_getuid(void);
 long oa_geteuid(void);
+long oa_setuid(long uid);
 long oa_getgid(void);
 long oa_getegid(void);
 long oa_exit(int code);

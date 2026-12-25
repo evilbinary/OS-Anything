@@ -477,7 +477,7 @@ static long sys_task_info(long ptr, long len, long a2, long a3, long a4,
     int max = (int)sizeof(out);
     int pos = snprintf(out, (size_t)max,
                        "PID  PPID NAME            STATE     CPU LEVEL MEM     "
-                       "EXIT  CPU%%\n");
+                       "EXIT  CPU%% UID\n");
     if (pos < 0) {
         pos = 0;
     }
@@ -515,12 +515,12 @@ static long sys_task_info(long ptr, long len, long a2, long a3, long a4,
         format_mem(mem, sizeof(mem), info.mem_bytes);
         char line[160];
         int n = sprintf(line,
-                        "%-5ld%-5ld%-16s%-10s%-4d%-6s%-8s%-4ld  %3llu%%\n",
+                        "%-5ld%-5ld%-16s%-10s%-4d%-6s%-8s%-4ld  %3llu%% %-5u\n",
                         (long)pid, (long)info.parent, name,
                         process_state_name(info.state), cpu,
                         info.level == OA_PROCESS_LEVEL_USER ? "user"
                                                             : "kernel",
-                        mem, (long)info.exit_code, pct);
+                        mem, (long)info.exit_code, pct, info.uid);
         if (n <= 0) {
             continue;
         }
@@ -1299,6 +1299,72 @@ static long sys_gettid(long a0, long a1, long a2, long a3, long a4, long a5) {
     return (long)process_current();
 }
 
+static long sys_getuid(long a0, long a1, long a2, long a3, long a4,
+                       long a5) {
+    (void)a0;
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int uid = process_uid(process_current());
+    return uid < 0 ? 0 : (long)uid;
+}
+
+static long sys_geteuid(long a0, long a1, long a2, long a3, long a4,
+                        long a5) {
+    return sys_getuid(a0, a1, a2, a3, a4, a5);
+}
+
+static long sys_setuid(long uid, long a1, long a2, long a3, long a4,
+                       long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = process_current();
+    if (pid <= 0) {
+        return -1;
+    }
+    int current_uid = process_uid(pid);
+    if (current_uid != 0) {
+        return -1;
+    }
+    if (uid < 0 || uid > 65534) {
+        return -22;
+    }
+    int rc = process_set_uid(pid, (int)uid);
+    if (rc != 0) {
+        return rc;
+    }
+    if (uid != 0) {
+        /* Leaving root drops every kernel capability; user caps must be
+         * installed explicitly by a trusted launcher/broker afterwards. */
+        rc = cap_release(pid);
+        if (rc != 0) {
+            return rc;
+        }
+    }
+    return 0;
+}
+
+static long sys_getgid(long a0, long a1, long a2, long a3, long a4,
+                       long a5) {
+    (void)a0;
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    return 0;
+}
+
+static long sys_getegid(long a0, long a1, long a2, long a3, long a4,
+                        long a5) {
+    return sys_getgid(a0, a1, a2, a3, a4, a5);
+}
+
 static long sys_mmap(long addr, long len, long prot_arg, long flags,
                      long fd, long off) {
     (void)addr;
@@ -1739,6 +1805,13 @@ static long sys_kill(long pid, long sig, long a2, long a3, long a4, long a5) {
     if (process_info((oa_pid_t)pid, &info) != 0) {
         return -3;
     }
+    int caller_uid = process_uid(process_current());
+    if (caller_uid < 0) {
+        return -1;
+    }
+    if (caller_uid != 0 && (int)info.uid != caller_uid) {
+        return -1;
+    }
     if (sig == 0) {
         return 0;
     }
@@ -1948,6 +2021,11 @@ int mk_syscall_init(void) {
         syscall_register(MK_SYS_EXIT, sys_exit) != 0 ||
         syscall_register(MK_SYS_GETPID, sys_getpid) != 0 ||
         syscall_register(MK_SYS_GETPPID, sys_getppid) != 0 ||
+        syscall_register(MK_SYS_GETUID, sys_getuid) != 0 ||
+        syscall_register(MK_SYS_GETEUID, sys_geteuid) != 0 ||
+        syscall_register(MK_SYS_SETUID, sys_setuid) != 0 ||
+        syscall_register(MK_SYS_GETGID, sys_getgid) != 0 ||
+        syscall_register(MK_SYS_GETEGID, sys_getegid) != 0 ||
         syscall_register(MK_SYS_DMA_ALLOC, sys_dma_alloc) != 0 ||
         syscall_register(MK_SYS_GETTID, sys_gettid) != 0 ||
         syscall_register(MK_SYS_EXIT_GROUP, sys_exit_group) != 0 ||

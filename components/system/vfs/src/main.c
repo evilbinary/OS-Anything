@@ -814,6 +814,7 @@ typedef struct {
 #include "fs_ipc_dispatch.generated.h"
 
 static void handle_request(mk_msg_t *msg) {
+    vfs_set_caller_uid(msg->uid);
     client_remember((int)msg->from);
     client_reap();
     msg->code = 0;

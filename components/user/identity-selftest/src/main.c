@@ -351,6 +351,45 @@ int main(void) {
                    strstr(line, "\"reason\":") != 0;
     }
     result_line("audit", audit_ok);
+
+    /* Kernel process uid + setuid/cap-drop probe in a forked child.  The child
+     * reports through the exit code so it needs no console capability after
+     * dropping to uid 1000. */
+    int process_uid_ok = 0;
+    if (mk_getuid() == 0 && mk_geteuid() == 0 && mk_getgid() == 0) {
+        long pid = mk_fork();
+        if (pid > 0) {
+            int raw = -1;
+            long waited = -11;
+            for (int i = 0; i < 10000; i++) {
+                waited = mk_wait_raw((int)pid, &raw, 0);
+                if (waited != -11) {
+                    break;
+                }
+                mk_yield();
+            }
+            process_uid_ok = waited == pid && raw == 0;
+        } else if (pid == 0) {
+            int fail = 0;
+            if (mk_getuid() != 0 || mk_geteuid() != 0) {
+                fail = 1;
+            } else if (mk_cap_token(MK_CAP_OBJ_ENDPOINT, MK_EP_CONSOLE) <=
+                       0) {
+                fail = 2;
+            } else if (mk_setuid(1000) != 0) {
+                fail = 3;
+            } else if (mk_getuid() != 1000 || mk_geteuid() != 1000) {
+                fail = 4;
+            } else if (mk_setuid(0) >= 0) {
+                fail = 5;
+            } else if (mk_cap_token(MK_CAP_OBJ_ENDPOINT, MK_EP_CONSOLE) >
+                       0) {
+                fail = 6;
+            }
+            mk_exit(fail);
+        }
+    }
+    result_line("process-uid", process_uid_ok);
     result_line("done", g_failures == 0);
 
     if (g_failures) {

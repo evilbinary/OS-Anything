@@ -475,6 +475,26 @@ long oa_getppid(void) {
     return mk_getppid();
 }
 
+long oa_getuid(void) {
+    return mk_getuid();
+}
+
+long oa_geteuid(void) {
+    return mk_geteuid();
+}
+
+long oa_setuid(long uid) {
+    return mk_setuid(uid);
+}
+
+long oa_getgid(void) {
+    return mk_getgid();
+}
+
+long oa_getegid(void) {
+    return mk_getegid();
+}
+
 long oa_gettid(void) {
     return oa_uthread_gettid();
 }

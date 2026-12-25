@@ -538,6 +538,26 @@ long mk_getppid(void) {
     return mk_syscall6(MK_SYS_GETPPID, 0, 0, 0, 0, 0, 0);
 }
 
+long mk_getuid(void) {
+    return mk_syscall6(MK_SYS_GETUID, 0, 0, 0, 0, 0, 0);
+}
+
+long mk_geteuid(void) {
+    return mk_syscall6(MK_SYS_GETEUID, 0, 0, 0, 0, 0, 0);
+}
+
+long mk_setuid(long uid) {
+    return mk_syscall6(MK_SYS_SETUID, uid, 0, 0, 0, 0, 0);
+}
+
+long mk_getgid(void) {
+    return mk_syscall6(MK_SYS_GETGID, 0, 0, 0, 0, 0, 0);
+}
+
+long mk_getegid(void) {
+    return mk_syscall6(MK_SYS_GETEGID, 0, 0, 0, 0, 0, 0);
+}
+
 long mk_gettid(void) {
     return mk_syscall6(MK_SYS_GETTID, 0, 0, 0, 0, 0, 0);
 }

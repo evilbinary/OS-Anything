@@ -40,6 +40,7 @@ verify:
     - "[identity-selftest] lock-unlock ok=1"
     - "[identity-selftest] guest ok=1"
     - "[identity-selftest] audit ok=1"
+    - "[identity-selftest] process-uid ok=1"
     - "[identity-selftest] done ok=1"
     - "\"reason\":\"policy_denied\""
 

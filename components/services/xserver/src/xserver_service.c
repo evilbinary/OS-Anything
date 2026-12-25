@@ -43,6 +43,7 @@
 typedef struct {
     unsigned int used;
     unsigned int id;
+    unsigned int owner_uid;
     unsigned int visible;
     int x;
     int y;
@@ -1776,6 +1777,7 @@ static void handle_create(mk_msg_t *msg) {
     memset(w, 0, sizeof(*w));
     w->used = 1;
     w->id = g_next_window_id++;
+    w->owner_uid = msg->uid;
     w->visible = 1;
     w->x = (int)(long)msg->words[0];
     w->y = (int)(long)msg->words[1];
@@ -1862,8 +1864,38 @@ static unsigned int chrome_hi(unsigned long v) {
     return (unsigned int)((v >> 32) & 0xFFFFFFFFUL);
 }
 
+static int window_op_authorized(const mk_msg_t *msg) {
+    switch ((unsigned int)msg->label) {
+    case XCLIENT_OP_DESTROY:
+    case XCLIENT_OP_PRESENT:
+    case XCLIENT_OP_MOVE:
+    case XCLIENT_OP_SHOW:
+    case XCLIENT_OP_TITLE:
+    case XCLIENT_OP_GET_EVENT:
+    case XCLIENT_OP_RESIZE:
+    case XCLIENT_OP_MINIMIZE:
+    case XCLIENT_OP_MAXIMIZE:
+    case XCLIENT_OP_RESTORE:
+    case XCLIENT_OP_FULLSCREEN:
+    case XCLIENT_OP_CHROME:
+    case XCLIENT_OP_DECOR:
+        break;
+    default:
+        return 1;
+    }
+    xserver_window_t *w = window_by_id((unsigned int)msg->words[0]);
+    if (!w) {
+        return 1; /* let the switch report -22 */
+    }
+    return msg->uid == 0 || w->owner_uid == msg->uid;
+}
+
 static void handle_message(mk_msg_t *msg) {
     msg->code = 0;
+    if (!window_op_authorized(msg)) {
+        msg->code = -1;
+        return;
+    }
     switch ((unsigned int)msg->label) {
         case XCLIENT_OP_CREATE:
             handle_create(msg);

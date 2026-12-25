@@ -1,7 +1,7 @@
 # Identity / Policy / Audit 最小设计
 
 - 日期：2026-12-25
-- 状态：设计稿（Phase 1 核心已实现：`identity` / `policy` / `audit` + `identity-qemu` QEMU 验证；内核 uid/VFS/xserver 强制隔离待实现）
+- 状态：设计稿（Phase 1 核心 + Phase 2 进程/文件/窗口强制隔离已实现；login/session manager 与真实 EL0 IPC 服务端点待实现）
 - 关联组件：`components/services/identity`、`components/services/policy`、`components/services/audit`、`components/kernel/cap`
 - 关联约束：进程按 uid 隔离；JSON UI 不写样式；跨微内核/POSIX/direct 形态
 
@@ -728,11 +728,12 @@ policy_check → deny
    - `policy`：动作枚举、角色表、policy_check、单测；定义 `authz_request/result` 与后端注册接口（先内置 RBAC-lite）
    - `audit`：事件结构、追加/环缓冲、查询、JSONL 序列化、单测
    - 不接 UI/内核，主机/单测可跑；已由 `identity-qemu` 在 QEMU EL0 验证（见第 13 节）
-2. **Phase 2 — 进程/文件隔离 + cap 边界（待实现）**
-   - kernel/process uid + fork/exec 继承 + getuid/setuid（丢弃 root caps）+ task_info UID + kill 限制
-   - 微内核 IPC 填 `sender_uid`；login 以目标 uid + 最小用户 cap 集启动 yui-shell（`spawn_user(uid, caps)` 或等价）
-   - VFS owner/mode 检查（DAC）+ ext2 元数据 + IPC 可信 uid
-   - identity root 服务 + identity endpoint cap rights（SELF/ADMIN）与 service manager `authorize` 扩展
+2. **Phase 2 — 进程/文件隔离 + cap 边界（核心已实现，login 编排待实现）**
+   - kernel/process uid + fork/exec 继承 + getuid/setuid（0→非0 原子丢弃 root caps）+ task_info UID + kill uid 限制
+   - 微内核 IPC 内核填 `sender_uid`（`mk_msg_t.uid`）；VFS service 每请求设置 caller uid 并执行 DAC
+   - VFS owner/other DAC + 新建 inode 归属调用者 + chmod/chown/parent write 检查 + host 单测
+   - xserver 窗口 `owner_uid` 与跨用户窗口操作拒绝
+   - 真实 EL0 identity/policy/audit IPC 服务端点、`/system/users.json` 适配与 `spawn_user(uid, caps)`/login 拉起仍待 Phase 3
 3. **Phase 3 — 策略执行 + UI**
    - policy 接入 identity 管理操作、Store 安装、系统设置、任务/窗口控制
    - 服务管理器 `authorize` 检查 requested rights + 调用者 uid/session/role
@@ -782,7 +783,8 @@ system/shared/abi/{identity,policy,audit}.v1.yml
 - `identity`：默认管理员 `yui / 1234 (uid=1000, admin)`，首次初始化生成；PIN 只保存 16 字符 salt + 迭代 1000 次 SHA-256 的 64 字符 hex；错误 PIN 拒绝；同一时间只允许一个 ACTIVE/LOCKED 前台 session；锁屏 `ACTIVE ↔ LOCKED`、解锁校验 PIN、注销 `ENDED`；`policy_check(USER_ADMIN/USER_SET_PIN_SELF)` 控制账号创建/更新/删除/改 PIN；禁止降级/禁用/删除最后一个管理员；guest 固定 uid=65534；身份存储/时钟通过适配器注入，当前内存默认，后续接 `/system/users.json`。
 - `policy`：统一 `authz` 三态（ALLOW/DENY/ABSTAIN）契约与后端注册；内置 RBAC-lite 覆盖管理员/标准/访客语义动作；DENY 优先、无适用 ALLOW 默认拒绝；后端异常/非法结果 fail-closed；FILE_* 留给 VFS DAC/ACL。
 - `audit`：64 条环形事件缓冲（满覆盖最旧）；过滤查询（level/actor/action/result/session）；仅 root/admin 可查询；可选 sink/clock；JSONL 有界格式化与转义；不阻塞调用方。
-- `identity-qemu`：ARM64 微内核 + EL0 `service`/`console` + 嵌入式 `identity-selftest` 启动自测；串口断言 20/20（init、default-admin、login-fail、admin-login、create-user、admin-policy、alice-login、standard-denied、self-pin、pin-change-relogin、lock-unlock、guest、audit、done 及 audit JSON `"reason":"policy_denied"`）。
+- `identity-qemu`：ARM64 微内核 + EL0 `service`/`console` + 嵌入式 `identity-selftest` 启动自测；串口断言 21/21（init、default-admin、login-fail、admin-login、create-user、admin-policy、alice-login、standard-denied、self-pin、pin-change-relogin、lock-unlock、guest、audit、process-uid、done 及 audit JSON `"reason":"policy_denied"`）。`process-uid` 子进程验证 `fork` 继承 uid=0、`setuid(1000)` 成功、`getuid/geteuid=1000`、非 root `setuid(0)` 被拒、退出 root 后 endpoint cap 被清空。
+- Phase 2 已实现：`oa_process_info_t.uid` 与 process 继承；`MK_SYS_GETUID/GETEUID/SETUID/GETGID/GETEGID` 与 libuser IPC/syscall/direct backend（direct/syscall 保持单用户显式语义）；`oa_ipc_msg_t/mk_msg_t.uid` 由内核在 `ipc_send_common()` 填充；VFS service 将 `msg->uid` 设置为 caller uid，VFS core 执行 owner/other DAC、路径遍历 EXEC、父目录 WRITE/EXEC、删除 owner/root、chmod owner/root、chown root-only、新建 inode 归属调用者，并新增 `vfs-perm-unit` host 测试；xserver 窗口记录 `owner_uid` 并拒绝对其他用户窗口的修改/销毁/事件读取；kill 普通进程仅允许 root 或同 uid。
 
 验证命令：
 
@@ -793,4 +795,4 @@ PYTHONPATH=harness python -m osa test --component identity
 PYTHONPATH=harness python -m osa run --system identity-qemu --quiet
 ```
 
-当前明确尚未实现（后续 Phase 2/3）：`/system/users.json` VFS 持久化适配器、内核 `process.uid` 与 `getuid/setuid`、`mk_msg_t.sender_uid`、VFS DAC 权限检查、xserver 窗口 owner、login manager 拉起用户 shell 与 root caps 丢弃、真实 EL0 identity/policy/audit IPC 服务端点。
+当前明确尚未实现（后续 Phase 2/3）：`/system/users.json` VFS 持久化适配器、VFS ext2/disk inode uid 元数据映射、login manager 按 uid 启动用户 shell 并安装最小用户 cap 集、identity/policy/audit endpoint cap rights 与 service manager `authorize` 扩展、真实 EL0 identity/policy/audit IPC 服务端点、ACL/MAC 后端；POSIX/syscall backend 仍为单用户语义（`getuid=0`、仅 `setuid(0)` 允许）。

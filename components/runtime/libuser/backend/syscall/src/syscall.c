@@ -248,6 +248,28 @@ long oa_getppid(void) {
     return oa_syscall(OA_SYS_GETPPID, 0);
 }
 
+/* The baremetal/monolithic syscall table is single-user until a process uid
+ * ABI is added there; keep the explicit single-user semantics. */
+long oa_getuid(void) {
+    return 0;
+}
+
+long oa_geteuid(void) {
+    return 0;
+}
+
+long oa_setuid(long uid) {
+    return uid == 0 ? 0 : -1;
+}
+
+long oa_getgid(void) {
+    return 0;
+}
+
+long oa_getegid(void) {
+    return 0;
+}
+
 long oa_gettid(void) {
     return oa_syscall(OA_SYS_GETTID, 0);
 }

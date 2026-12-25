@@ -332,7 +332,9 @@ static long ipc_send_common(long ep, long msg_ptr, int oneway) {
         }
         msg.cap = (unsigned int)newcap;
     }
+    int sender_uid = process_uid(pid);
     msg.from = pid;
+    msg.uid = sender_uid < 0 ? 0U : (unsigned int)sender_uid;
     msg.code = 0;
     msg.rights = rights;
     msg.reserved = token;
