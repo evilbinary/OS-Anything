@@ -258,6 +258,88 @@ typedef struct {
 #define RING_BYTES (RING_TRBS * 16)
 #define EVT_TRBS 256
 
+/* SC8280XP usb_2 multiport DWC3 + HS PHY/clock handoff.  ExitBootServices
+ * tears down the firmware USB stack; unlike the single-port controllers the
+ * multiport HS PHYs end up suspended/reset, so root ports read CCS=0. */
+#define SC_GCC_BASE            0x00100000ULL
+#define SC_GCC_SIZE            0x001f0000UL
+#define SC_USB2_HS_PHY_BASE    0x088e7000ULL
+#define SC_USB2_HS_PHY_STRIDE  0x1000UL
+#define SC_USB2_HS_PHY_COUNT   4u
+#define SC_USB2_HS_PHY_SIZE    0x1000UL
+
+#define GCC_USB30_MP_GDSCR     0xab004u
+#define GCC_USB30_MP_BCR       0xab000u
+#define GCC_USB30_MP_MASTER_CBCR 0xab010u
+#define GCC_USB30_MP_SLEEP_CBCR  0xab018u
+#define GCC_USB30_MP_MOCK_CBCR   0xab01cu
+#define GCC_USB3_MP_PHY_AUX_CBCR 0xab054u
+#define GCC_USB3_MP_PHY_COM_AUX_CBCR 0xab058u
+#define GCC_USB3_MP_PHY_PIPE0_CBCR 0xab05cu
+#define GCC_USB3_MP_PHY_PIPE1_CBCR 0xab064u
+#define GCC_AGGRE_USB3_MP_AXI_CBCR 0xab084u
+#define GCC_CFG_NOC_USB3_MP_AXI_CBCR 0xab088u
+#define GCC_USB3_MP0_CLKREF_CBCR 0x8c03cu
+#define GCC_USB3_MP1_CLKREF_CBCR 0x8c040u
+#define GCC_USB2_HS0_CLKREF_CBCR 0x8c044u
+#define GCC_USB2_HS1_CLKREF_CBCR 0x8c048u
+#define GCC_USB2_HS2_CLKREF_CBCR 0x8c04cu
+#define GCC_USB2_HS3_CLKREF_CBCR 0x8c050u
+#define GCC_SYS_NOC_USB_AXI_CBCR 0x5d000u
+#define GCC_AGGRE_USB_NOC_SOUTH_AXI_CBCR 0x5d01cu
+#define GCC_AGGRE_USB_NOC_NORTH_AXI_CBCR 0x5d020u
+#define GCC_AGGRE_USB_NOC_AXI_CBCR 0x5d024u
+#define GCC_QUSB2PHY_HS0_MP_BCR 0x12008u
+#define GCC_QUSB2PHY_HS1_MP_BCR 0x1200cu
+#define GCC_QUSB2PHY_HS2_MP_BCR 0x12010u
+#define GCC_QUSB2PHY_HS3_MP_BCR 0x12014u
+
+#define DWC3_GCTL              0xc110u
+#define DWC3_GSNPSID           0xc120u
+#define DWC3_GUSB2PHYCFG(n)    (0xc200u + (u32)(n) * 4u)
+#define DWC3_GUSB3PIPECTL(n)   (0xc2c0u + (u32)(n) * 4u)
+#define DWC3_DCTL              0xc704u
+#define DWC3_DSTS              0xc70cu
+#define DWC3_GCTL_CORESOFTRESET (1u << 11)
+#define DWC3_GCTL_PRTCAP_MASK  (3u << 12)
+#define DWC3_GCTL_PRTCAP_HOST  (1u << 12)
+#define DWC3_GUSB2PHYCFG_SUSPHY (1u << 6)
+#define DWC3_GUSB2PHYCFG_PHYSOFTRST (1u << 31)
+#define DWC3_GUSB3PIPECTL_SUSPHY (1u << 17)
+#define DWC3_GUSB3PIPECTL_PHYSOFTRST (1u << 31)
+#define DWC3_GUSB3PIPECTL_UX_EXIT_PX (1u << 27)
+#define DWC3_DCTL_RUN_STOP     (1u << 31)
+#define DWC3_DSTS_DEVCTRLHLT   (1u << 22)
+
+#define USB2_PHY_UTMI_CTRL0    0x3cu
+#define USB2_PHY_UTMI_CTRL5    0x50u
+#define USB2_PHY_HS_CTRL_COMMON0 0x54u
+#define USB2_PHY_HS_CTRL_COMMON1 0x58u
+#define USB2_PHY_HS_CTRL_COMMON2 0x5cu
+#define USB2_PHY_HS_CTRL1      0x60u
+#define USB2_PHY_HS_CTRL2      0x64u
+#define USB2_PHY_CFG0          0x94u
+#define USB2_PHY_REFCLK_CTRL   0xa0u
+
+/* RPMh power rails for the hc2 (usb_2 MP) HS/QMP PHYs.  Use the second
+ * active TCS (TCS1) so PCIe's TCS0 voter in the wlan process cannot race. */
+#define SC_CMD_DB_PHYS         0x80860000ULL
+#define SC_CMD_DB_SIZE         0x20000u
+#define SC_RSC_PHYS            0x18220000ULL
+#define SC_RSC_SIZE            0x10000u
+#define SC_RSC_TCS_OFFSET      0x0d00u
+#define SC_RSC_TCS1_OFFSET     (SC_RSC_TCS_OFFSET + 0x2a0u)
+#define SC_RSC_IRQ_ENABLE      0x00u
+#define SC_RSC_IRQ_STATUS      0x04u
+#define SC_RSC_IRQ_CLEAR       0x08u
+#define SC_RSC_IRQ_TCS1        (1u << 1)
+#define CMD_DB_MAGIC           0x0c0330dbu
+#define CMD_DB_DATA_OFFSET     144u
+#define CMD_DB_RSC_OFFSET      8u
+#define CMD_DB_RSC_SIZE        16u
+#define CMD_DB_ENTRY_SIZE      24u
+#define CMD_DB_MAX_SLAVES      8u
+
 typedef struct {
     u8 ep;
     u8 dci;
@@ -587,6 +669,386 @@ static u32 xhci_pick_page_size(u64 op) {
     return 4096;
 }
 
+static void usb_gcc_enable_branch(u64 gcc, u32 offset) {
+    u32 v = rd(gcc + offset);
+    if (!(v & 1u)) {
+        wr(gcc + offset, v | 1u);
+    }
+    for (unsigned i = 0; i < 200; i++) {
+        if (!(rd(gcc + offset) & (1u << 31))) {
+            return;
+        }
+        sc_delay_us(100);
+    }
+}
+
+static void usb_hs_phy_write_mask(u64 base, u32 offset, u32 mask, u32 val) {
+    u32 v = rd(base + offset);
+    v = (v & ~mask) | (val & mask);
+    wr(base + offset, v);
+}
+
+static u64 g_cmd_db_va;
+static u64 g_rsc_va;
+static u32 g_rpmh_control;
+static u32 g_rpmh_status;
+static u32 g_rpmh_cmd_enable;
+static u32 g_rpmh_msg;
+
+static uint16_t usb_cmd_db16(u32 offset) {
+    u32 value = rd(g_cmd_db_va + (offset & ~3u));
+    return (uint16_t)((value >> ((offset & 2u) * 8u)) & 0xffffu);
+}
+
+static u32 usb_cmd_db_resource(const char *name) {
+    unsigned name_len = 0;
+    while (name[name_len]) {
+        name_len++;
+    }
+    if (!g_cmd_db_va || name_len > 8 ||
+        rd(g_cmd_db_va + 4) != CMD_DB_MAGIC) {
+        return 0;
+    }
+    for (unsigned bank = 0; bank < CMD_DB_MAX_SLAVES; bank++) {
+        unsigned header = CMD_DB_RSC_OFFSET + bank * CMD_DB_RSC_SIZE;
+        if (!usb_cmd_db16(header)) {
+            break;
+        }
+        unsigned start = CMD_DB_DATA_OFFSET + usb_cmd_db16(header + 2);
+        unsigned count = usb_cmd_db16(header + 6);
+        if (start >= SC_CMD_DB_SIZE ||
+            count > (SC_CMD_DB_SIZE - start) / CMD_DB_ENTRY_SIZE) {
+            return 0;
+        }
+        for (unsigned i = 0; i < count; i++) {
+            unsigned entry = start + i * CMD_DB_ENTRY_SIZE;
+            unsigned j;
+            for (j = 0; j < 8; j++) {
+                u32 value = rd(g_cmd_db_va + (entry + (j & ~3u)));
+                unsigned char expected =
+                    j < name_len ? (unsigned char)name[j] : 0;
+                if (((value >> ((j & 3u) * 8u)) & 0xffu) != expected) {
+                    break;
+                }
+            }
+            if (j == 8) {
+                return rd(g_cmd_db_va + entry + 16);
+            }
+        }
+    }
+    return 0;
+}
+
+static int usb_rpmh_sync(u64 address, u32 value) {
+    wr(address, value);
+    for (unsigned i = 0; i < 1000; i++) {
+        if (rd(address) == value) {
+            return 0;
+        }
+        sc_delay_us(1000);
+    }
+    return -1;
+}
+
+static int usb_rpmh_write(u32 address, u32 value) {
+    u64 tcs = g_rsc_va + SC_RSC_TCS1_OFFSET;
+    u64 msg = tcs + g_rpmh_msg;
+    u64 irq_enable = g_rsc_va + SC_RSC_TCS_OFFSET + SC_RSC_IRQ_ENABLE;
+    u64 irq_status = g_rsc_va + SC_RSC_TCS_OFFSET + SC_RSC_IRQ_STATUS;
+    u64 irq_clear = g_rsc_va + SC_RSC_TCS_OFFSET + SC_RSC_IRQ_CLEAR;
+    u32 saved_msg[3] = {rd(msg), rd(msg + 4), rd(msg + 8)};
+    u32 control = rd(tcs + g_rpmh_control);
+    u32 status = rd(tcs + g_rpmh_status);
+    u32 cmd_enable = rd(tcs + g_rpmh_cmd_enable);
+    if (!(status & 1u)) {
+        usb_xhci_log("[usb] hc2 RPMh TCS1 busy status=%08x\n", status);
+        return -1;
+    }
+    if (control & ((1u << 16) | (1u << 24))) {
+        if (control & (1u << 24)) {
+            control &= ~(1u << 24);
+            if (usb_rpmh_sync(tcs + g_rpmh_control, control)) {
+                return -1;
+            }
+        }
+        if (control & (1u << 16)) {
+            control &= ~(1u << 16);
+            if (usb_rpmh_sync(tcs + g_rpmh_control, control)) {
+                return -1;
+            }
+        }
+    }
+    u32 idle_control = control & ~((1u << 16) | (1u << 24));
+    if (rd(irq_status) & SC_RSC_IRQ_TCS1) {
+        wr(irq_clear, SC_RSC_IRQ_TCS1);
+        for (unsigned i = 0; i < 1000 && (rd(irq_status) & SC_RSC_IRQ_TCS1);
+             i++) {
+            sc_delay_us(1000);
+        }
+        if (rd(irq_status) & SC_RSC_IRQ_TCS1) {
+            return -1;
+        }
+    }
+    if (cmd_enable && usb_rpmh_sync(tcs + g_rpmh_cmd_enable, 0)) {
+        return -1;
+    }
+    if (usb_rpmh_sync(tcs + g_rpmh_control, idle_control)) {
+        return -1;
+    }
+    wr(irq_clear, SC_RSC_IRQ_TCS1);
+    wr(irq_enable, rd(irq_enable) | SC_RSC_IRQ_TCS1);
+    wr(msg, 0x00010108u);
+    wr(msg + 4, address);
+    wr(msg + 8, value);
+    if (usb_rpmh_sync(tcs + g_rpmh_cmd_enable, 1) ||
+        usb_rpmh_sync(tcs + g_rpmh_control, idle_control | (1u << 16))) {
+        return -1;
+    }
+    wr(tcs + g_rpmh_control, idle_control | (1u << 16) | (1u << 24));
+    for (unsigned i = 0; i < 2000 && !(rd(irq_status) & SC_RSC_IRQ_TCS1);
+         i++) {
+        sc_delay_us(1000);
+    }
+    if (!(rd(irq_status) & SC_RSC_IRQ_TCS1)) {
+        usb_xhci_log("[usb] hc2 RPMh TCS1 IRQ timeout addr=%08x\n", address);
+        return -1;
+    }
+    if (usb_rpmh_sync(tcs + g_rpmh_control, idle_control | (1u << 16)) ||
+        usb_rpmh_sync(tcs + g_rpmh_control, idle_control) ||
+        usb_rpmh_sync(tcs + g_rpmh_cmd_enable, 0)) {
+        return -1;
+    }
+    wr(msg, saved_msg[0]);
+    wr(msg + 4, saved_msg[1]);
+    wr(msg + 8, saved_msg[2]);
+    wr(irq_clear, SC_RSC_IRQ_TCS1);
+    for (unsigned i = 0; i < 1000; i++) {
+        if (!(rd(irq_status) & SC_RSC_IRQ_TCS1) &&
+            (rd(tcs + g_rpmh_status) & 1u)) {
+            return 0;
+        }
+        sc_delay_us(1000);
+    }
+    return -1;
+}
+
+static void usb_rpmh_supply(const char *name, unsigned millivolts) {
+    u32 address = usb_cmd_db_resource(name);
+    if (!address || (address & 15u) || (address >> 16) != 4u) {
+        usb_xhci_log("[usb] hc2 RPMh resource %s unavailable (%08x)\n",
+                     name, address);
+        return;
+    }
+    if (usb_rpmh_write(address, millivolts) ||
+        usb_rpmh_write(address + 8, 7) ||
+        usb_rpmh_write(address + 4, 1)) {
+        usb_xhci_log("[usb] hc2 RPMh rail %s=%umV failed\n", name, millivolts);
+        return;
+    }
+    usb_xhci_log("[usb] hc2 RPMh rail %s=%umV enabled\n", name, millivolts);
+}
+
+static void usb_hc2_power_rails(void) {
+    static int done;
+    if (done) {
+        return;
+    }
+    done = 1;
+    long cmd_db = mk_map_noncache(SC_CMD_DB_PHYS, SC_CMD_DB_SIZE);
+    long rsc = mk_map_device(SC_RSC_PHYS, SC_RSC_SIZE);
+    if (cmd_db <= 0 || rsc <= 0) {
+        usb_xhci_log("[usb] hc2 RPMh map failed cmd=%ld rsc=%ld\n",
+                     cmd_db, rsc);
+        return;
+    }
+    g_cmd_db_va = (u64)(unsigned long)cmd_db;
+    g_rsc_va = (u64)(unsigned long)rsc;
+    u32 id = rd(g_rsc_va);
+    unsigned major = (id >> 16) & 0xffu;
+    if (major == 2) {
+        g_rpmh_control = 0x14;
+        g_rpmh_status = 0x18;
+        g_rpmh_cmd_enable = 0x1c;
+        g_rpmh_msg = 0x30;
+    } else if (major == 3) {
+        g_rpmh_control = 0x24;
+        g_rpmh_status = 0x28;
+        g_rpmh_cmd_enable = 0x2c;
+        g_rpmh_msg = 0x34;
+    } else {
+        usb_xhci_log("[usb] hc2 RPMh unsupported RSC id=%08x\n", id);
+        return;
+    }
+    usb_rpmh_supply("ldod6", 880);
+    usb_rpmh_supply("ldoc1", 1800);
+    usb_rpmh_supply("ldod7", 3072);
+    usb_rpmh_supply("ldoc8", 1800);
+    usb_rpmh_supply("ldod2", 3072);
+    usb_rpmh_supply("ldod4", 1200);
+    usb_rpmh_supply("ldob1", 912);
+    usb_rpmh_supply("ldod8", 912);
+    sc_delay_us(5000);
+}
+
+static void usb_hs_phy_init_one(u64 base, unsigned index) {
+    usb_hs_phy_write_mask(base, USB2_PHY_CFG0, 1u, 1u);
+    usb_hs_phy_write_mask(base, USB2_PHY_UTMI_CTRL5, 1u << 1, 1u << 1);
+    usb_hs_phy_write_mask(base, USB2_PHY_HS_CTRL_COMMON0, 0x70u, 0);
+    usb_hs_phy_write_mask(base, USB2_PHY_HS_CTRL_COMMON1,
+                          (1u << 5) | (1u << 4), (1u << 5) | (1u << 4));
+    usb_hs_phy_write_mask(base, USB2_PHY_REFCLK_CTRL, 3u, 2u);
+    usb_hs_phy_write_mask(base, USB2_PHY_HS_CTRL1, 1u, 1u);
+    usb_hs_phy_write_mask(base, USB2_PHY_HS_CTRL_COMMON2, 1u, 1u);
+    usb_hs_phy_write_mask(base, USB2_PHY_HS_CTRL2, (1u << 2) | (1u << 3),
+                          (1u << 2) | (1u << 3));
+    usb_hs_phy_write_mask(base, USB2_PHY_UTMI_CTRL0, 1u, 1u);
+    usb_hs_phy_write_mask(base, USB2_PHY_HS_CTRL_COMMON0, 1u << 2, 0);
+    usb_hs_phy_write_mask(base, USB2_PHY_UTMI_CTRL5, 1u << 1, 0);
+    usb_hs_phy_write_mask(base, USB2_PHY_HS_CTRL2, 1u << 3, 0);
+    usb_hs_phy_write_mask(base, USB2_PHY_CFG0, 1u, 0);
+    usb_xhci_log("[usb] hc2 hsphy%u ctrl=%08x common0=%08x\n", index,
+                 rd(base + USB2_PHY_UTMI_CTRL0),
+                 rd(base + USB2_PHY_HS_CTRL_COMMON0));
+}
+
+static void usb_hc2_soc_prepare(void) {
+    static int prepared;
+    static u64 gcc_va;
+    if (prepared) {
+        return;
+    }
+    prepared = 1;
+    usb_hc2_power_rails();
+    long gcc = mk_map_device(SC_GCC_BASE, SC_GCC_SIZE);
+    if (gcc <= 0) {
+        usb_xhci_log("[usb] hc2 gcc map failed %ld\n", gcc);
+        return;
+    }
+    gcc_va = (u64)(unsigned long)gcc;
+    u32 gdsc = rd(gcc_va + GCC_USB30_MP_GDSCR);
+    usb_xhci_log("[usb] hc2 gcc gdsc=%08x mpclk=%08x/%08x/%08x clkref=%08x/%08x/%08x/%08x\n",
+                 gdsc, rd(gcc_va + GCC_USB30_MP_MASTER_CBCR),
+                 rd(gcc_va + GCC_USB30_MP_MOCK_CBCR),
+                 rd(gcc_va + GCC_USB30_MP_SLEEP_CBCR),
+                 rd(gcc_va + GCC_USB2_HS0_CLKREF_CBCR),
+                 rd(gcc_va + GCC_USB2_HS1_CLKREF_CBCR),
+                 rd(gcc_va + GCC_USB2_HS2_CLKREF_CBCR),
+                 rd(gcc_va + GCC_USB2_HS3_CLKREF_CBCR));
+    if (!(gdsc & (1u << 31))) {
+        wr(gcc_va + GCC_USB30_MP_GDSCR, (gdsc & ~1u) | (1u << 11));
+        for (unsigned i = 0; i < 200; i++) {
+            if (rd(gcc_va + GCC_USB30_MP_GDSCR) & (1u << 31)) {
+                break;
+            }
+            sc_delay_us(100);
+        }
+    }
+    usb_gcc_enable_branch(gcc_va, GCC_SYS_NOC_USB_AXI_CBCR);
+    usb_gcc_enable_branch(gcc_va, GCC_AGGRE_USB_NOC_SOUTH_AXI_CBCR);
+    usb_gcc_enable_branch(gcc_va, GCC_AGGRE_USB_NOC_NORTH_AXI_CBCR);
+    usb_gcc_enable_branch(gcc_va, GCC_AGGRE_USB_NOC_AXI_CBCR);
+    usb_gcc_enable_branch(gcc_va, GCC_USB30_MP_MASTER_CBCR);
+    usb_gcc_enable_branch(gcc_va, GCC_USB30_MP_SLEEP_CBCR);
+    usb_gcc_enable_branch(gcc_va, GCC_USB30_MP_MOCK_CBCR);
+    usb_gcc_enable_branch(gcc_va, GCC_AGGRE_USB3_MP_AXI_CBCR);
+    usb_gcc_enable_branch(gcc_va, GCC_CFG_NOC_USB3_MP_AXI_CBCR);
+    usb_gcc_enable_branch(gcc_va, GCC_USB3_MP0_CLKREF_CBCR);
+    usb_gcc_enable_branch(gcc_va, GCC_USB3_MP1_CLKREF_CBCR);
+    usb_gcc_enable_branch(gcc_va, GCC_USB2_HS0_CLKREF_CBCR);
+    usb_gcc_enable_branch(gcc_va, GCC_USB2_HS1_CLKREF_CBCR);
+    usb_gcc_enable_branch(gcc_va, GCC_USB2_HS2_CLKREF_CBCR);
+    usb_gcc_enable_branch(gcc_va, GCC_USB2_HS3_CLKREF_CBCR);
+    usb_gcc_enable_branch(gcc_va, GCC_USB3_MP_PHY_AUX_CBCR);
+    usb_gcc_enable_branch(gcc_va, GCC_USB3_MP_PHY_COM_AUX_CBCR);
+    usb_gcc_enable_branch(gcc_va, GCC_USB3_MP_PHY_PIPE0_CBCR);
+    usb_gcc_enable_branch(gcc_va, GCC_USB3_MP_PHY_PIPE1_CBCR);
+
+    u32 bcr = rd(gcc_va + GCC_USB30_MP_BCR);
+    wr(gcc_va + GCC_USB30_MP_BCR, bcr | 1u);
+    sc_delay_us(1000);
+    wr(gcc_va + GCC_USB30_MP_BCR, rd(gcc_va + GCC_USB30_MP_BCR) & ~1u);
+    sc_delay_us(1000);
+    usb_xhci_log("[usb] hc2 gcc gdsc=%08x mp=%08x aux=%08x/%08x pipe=%08x/%08x\n",
+                 rd(gcc_va + GCC_USB30_MP_GDSCR),
+                 rd(gcc_va + GCC_USB30_MP_MASTER_CBCR),
+                 rd(gcc_va + GCC_USB3_MP_PHY_AUX_CBCR),
+                 rd(gcc_va + GCC_USB3_MP_PHY_COM_AUX_CBCR),
+                 rd(gcc_va + GCC_USB3_MP_PHY_PIPE0_CBCR),
+                 rd(gcc_va + GCC_USB3_MP_PHY_PIPE1_CBCR));
+
+    long phy = mk_map_device(SC_USB2_HS_PHY_BASE,
+                             SC_USB2_HS_PHY_STRIDE * SC_USB2_HS_PHY_COUNT);
+    if (phy <= 0) {
+        usb_xhci_log("[usb] hc2 hsphy map failed %ld\n", phy);
+        return;
+    }
+    u64 phy_va = (u64)(unsigned long)phy;
+    static const u32 hs_bcr[SC_USB2_HS_PHY_COUNT] = {
+        GCC_QUSB2PHY_HS0_MP_BCR, GCC_QUSB2PHY_HS1_MP_BCR,
+        GCC_QUSB2PHY_HS2_MP_BCR, GCC_QUSB2PHY_HS3_MP_BCR,
+    };
+    for (unsigned i = 0; i < SC_USB2_HS_PHY_COUNT; i++) {
+        wr(gcc_va + hs_bcr[i], rd(gcc_va + hs_bcr[i]) | 1u);
+        sc_delay_us(1000);
+        wr(gcc_va + hs_bcr[i], rd(gcc_va + hs_bcr[i]) & ~1u);
+        sc_delay_us(1000);
+        usb_hs_phy_init_one(phy_va + (u64)i * SC_USB2_HS_PHY_STRIDE, i);
+    }
+}
+
+static void usb_dwc3_host_prepare(u64 base, int id) {
+    const char *name = id == 0 ? "hc0" : (id == 1 ? "hc1" : "hc2");
+    u32 gctl = rd(base + DWC3_GCTL);
+    usb_xhci_log("[usb] %s dwc3 id=%08x gctl=%08x cfg=%08x/%08x/%08x/%08x pipe=%08x/%08x\n",
+                 name, rd(base + DWC3_GSNPSID),
+                 gctl, rd(base + DWC3_GUSB2PHYCFG(0)),
+                 rd(base + DWC3_GUSB2PHYCFG(1)),
+                 rd(base + DWC3_GUSB2PHYCFG(2)),
+                 rd(base + DWC3_GUSB2PHYCFG(3)),
+                 rd(base + DWC3_GUSB3PIPECTL(0)),
+                 rd(base + DWC3_GUSB3PIPECTL(1)));
+    if ((gctl & DWC3_GCTL_PRTCAP_MASK) != DWC3_GCTL_PRTCAP_HOST) {
+        u32 dctl = rd(base + DWC3_DCTL);
+        if (dctl & DWC3_DCTL_RUN_STOP) {
+            wr(base + DWC3_DCTL, dctl & ~DWC3_DCTL_RUN_STOP);
+            for (unsigned i = 0; i < 500; i++) {
+                if (rd(base + DWC3_DSTS) & DWC3_DSTS_DEVCTRLHLT) {
+                    break;
+                }
+                sc_delay_us(1000);
+            }
+        }
+        wr(base + DWC3_GCTL, gctl | DWC3_GCTL_CORESOFTRESET);
+        (void)rd(base + DWC3_GCTL);
+        sc_delay_us(100000);
+        wr(base + DWC3_GCTL, gctl & ~DWC3_GCTL_CORESOFTRESET);
+    }
+    unsigned usb2_ports = id == 2 ? 4u : 1u;
+    unsigned usb3_ports = id == 2 ? 2u : 1u;
+    for (unsigned i = 0; i < usb2_ports; i++) {
+        u32 v = rd(base + DWC3_GUSB2PHYCFG(i));
+        wr(base + DWC3_GUSB2PHYCFG(i),
+           v & ~(DWC3_GUSB2PHYCFG_SUSPHY | DWC3_GUSB2PHYCFG_PHYSOFTRST));
+    }
+    for (unsigned i = 0; i < usb3_ports; i++) {
+        u32 v = rd(base + DWC3_GUSB3PIPECTL(i));
+        wr(base + DWC3_GUSB3PIPECTL(i),
+           v & ~(DWC3_GUSB3PIPECTL_SUSPHY | DWC3_GUSB3PIPECTL_PHYSOFTRST |
+                 DWC3_GUSB3PIPECTL_UX_EXIT_PX));
+    }
+    wr(base + DWC3_GCTL,
+       (rd(base + DWC3_GCTL) & ~DWC3_GCTL_PRTCAP_MASK) |
+           DWC3_GCTL_PRTCAP_HOST);
+    usb_xhci_log("[usb] %s dwc3 host gctl=%08x cfg=%08x/%08x/%08x/%08x pipe=%08x/%08x\n",
+                 name, rd(base + DWC3_GCTL),
+                 rd(base + DWC3_GUSB2PHYCFG(0)),
+                 rd(base + DWC3_GUSB2PHYCFG(1)),
+                 rd(base + DWC3_GUSB2PHYCFG(2)),
+                 rd(base + DWC3_GUSB2PHYCFG(3)),
+                 rd(base + DWC3_GUSB3PIPECTL(0)),
+                 rd(base + DWC3_GUSB3PIPECTL(1)));
+}
+
 static int xhci_init(xhci_t *h, int id, u64 phys_base) {
     (void)phys_base;
     usb_xhci_memset(h, 0, sizeof(*h));
@@ -598,6 +1060,10 @@ static int xhci_init(xhci_t *h, int id, u64 phys_base) {
     u64 base = (u64)(unsigned long)mapped;
     h->id = id;
     h->mmio = base;
+    if (id == 2) {
+        usb_hc2_soc_prepare();
+    }
+    usb_dwc3_host_prepare(base, id);
     u32 cap = rd(base + CAP_CAPLENGTH);
     if (((cap >> 16) & 0xffffu) < 0x90u || ((cap >> 16) & 0xffffu) == 0xffffu) {
         usb_xhci_log("[usb] %s bad cap=%08x\n", hc_name(h), cap);
@@ -686,6 +1152,12 @@ static int xhci_init(xhci_t *h, int id, u64 phys_base) {
         u32 sc = rd(h->op + OP_PORTSC(i));
         if (!(sc & PORT_PP)) {
             wr(h->op + OP_PORTSC(i), (sc & PORT_RW) | PORT_PP);
+        }
+    }
+    if (id == 2) {
+        for (u32 i = 1; i <= h->maxports; i++) {
+            usb_xhci_log("[usb] hc2 port%u sc=%08x\n", i,
+                         rd(h->op + OP_PORTSC(i)));
         }
     }
     h->present = 1;
