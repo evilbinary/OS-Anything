@@ -119,7 +119,7 @@
 #define PCIE_EXT_CAP_ID_L1SS   0x001eu
 #define PCIE_DEVCTL_MPS_128_MRRS_512 0x200fu
 #define PCIE_DEVCTL_128_512_MASK     0x78ffu
-#define WLAN_DMA_ARENA_PHYS    0xa0000000ULL
+#define WLAN_MSI_SINK_BYTES    0x10000u
 
 static bool g_maps_ready;
 static bool g_power_maps_ready;
@@ -1499,8 +1499,17 @@ int sc8280xp_pcie_prepare_wlan_dma(void) {
         return -1;
     }
     if (!g_wlan_msi_sink) {
-        /* Polling MSI sink inside the Gaokun3 0xa0000000 WLAN DMA window. */
-        g_wlan_msi_sink = WLAN_DMA_ARENA_PHYS;
+        long va = mk_dma_alloc(WLAN_MSI_SINK_BYTES, 0x4000);
+        if (va <= 0) {
+            pcie_log("pcie: MSI sink DMA allocation failed %ld\n", va);
+            return -1;
+        }
+        long pa = mk_phys((const void *)(uintptr_t)va);
+        if (pa <= 0) {
+            pcie_log("pcie: MSI sink phys failed %ld\n", pa);
+            return -1;
+        }
+        g_wlan_msi_sink = (uint64_t)pa;
     }
     return prepare_wlan_dma_on(&g_wlan_device, g_wlan_msi_sink);
 }
