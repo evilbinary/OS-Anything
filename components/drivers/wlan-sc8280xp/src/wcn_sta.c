@@ -26,6 +26,7 @@ static const char *const names[]={"idle","configure","peer-create","peer-wait","
     "peer-assoc","vdev-up","associated-awaiting-wpa","failed"};
 static struct {
     unsigned state,config,queue,peer_mapped,peer,hw_peer,aid,seq,desc;
+    unsigned peer_assoc_conf;
     unsigned tx,tx_done,tx_errors,rx,status,power,lmac,data_rx,eapol_rx,data_tx;
     unsigned pending[FRAME_SLOTS];
     uint8_t *dma;
@@ -43,7 +44,6 @@ static unsigned le16(const uint8_t *p) { return p[0]|((unsigned)p[1]<<8); }
 static unsigned le32(const uint8_t *p) { return le16(p)|((uint32_t)le16(p+2)<<16); }
 static void put16(uint8_t *p,unsigned v) { p[0]=v; p[1]=v>>8; }
 static unsigned tlv(unsigned tag,unsigned bytes) { return tag<<16|bytes; }
-enum { WMI_VDEV_PARAM_RX_DECAP_TYPE=0x57, RX_DECAP_ETHERNET2=2 };
 static void state(unsigned value) {
     s.state=value; s.deadline=kernel_tic_ms(0)+8000;
 }
@@ -61,7 +61,13 @@ static void fail(const char *why,unsigned status) {
     wcn_dp_status(line,sizeof(line));
     wcn_log("wcn: station DP %s\n",line);
     s.error=why; s.status=status; state(FAILED);
-    wcn_log("wcn: station failure=%s status=%u; recovery required\n",why,status);
+    {
+        char msg[96];
+        snprintf(msg,sizeof(msg),
+                 "wcn: station failure=%s status=%u; recovery required",
+                 why,status);
+        wcn_log_sync(msg);
+    }
 }
 /* Negotiate WPA2-PSK/CCMP only. Reject mandatory PMF and unsupported group ciphers. */
 static int select_rsn(const uint8_t *ie,unsigned bytes) {
@@ -341,12 +347,6 @@ static int configure(void) {
     uint32_t p[]={0x5008,(95u<<16)|12,0,params[i][0],params[i][1]};
     return wcn_htc_wmi_send(p,sizeof(p));
 }
-static int configure_rx_decap(void) {
-    /* WCN6855 keeps the resource-wide default at Native Wi-Fi.  Select the
-     * Ethernet-II format only for this station vdev, matching the RX parser. */
-    uint32_t p[]={0x5008,(95u<<16)|12,0,WMI_VDEV_PARAM_RX_DECAP_TYPE,RX_DECAP_ETHERNET2};
-    return wcn_htc_wmi_send(p,sizeof(p));
-}
 static int peer_create(void) {
     struct { uint32_t command; struct wmi_peer_create_cmd cmd; } p;
     memset(&p,0,sizeof(p)); p.command=0x6001; p.cmd.tlv_header=tlv(97,sizeof(p.cmd)-4);
@@ -360,6 +360,18 @@ static int route(void) {
     p.cmd.param_id=0x13; p.cmd.param_value=3; /* RX hash enabled, REO2SW1. */
     return wcn_htc_wmi_send(&p,sizeof(p));
 }
+/* The firmware keeps its own copy of the BA window per peer/TID; it has to be
+ * told again whenever the REO queue's window changes (ath11k
+ * ath11k_peer_rx_tid_setup / ath11k_dp_rx_ampdu_stop). */
+static int reorder_queue(unsigned tid,unsigned window) {
+    struct { uint32_t command; struct wmi_peer_reorder_queue_setup_cmd cmd; } p;
+    memset(&p,0,sizeof(p)); p.command=0x6013; p.cmd.tlv_header=tlv(549,sizeof(p.cmd)-4);
+    memcpy(p.cmd.peer_macaddr.addr,s.bss.bssid,6);
+    uint64_t pa=s.pa+QUEUE_BASE+tid*512;
+    p.cmd.tid=p.cmd.queue_no=tid; p.cmd.queue_ptr_lo=pa; p.cmd.queue_ptr_hi=pa>>32;
+    p.cmd.ba_window_size_valid=1; p.cmd.ba_window_size=window;
+    return wcn_htc_wmi_send(&p,sizeof(p));
+}
 static int queue_setup(void) {
     unsigned tid=s.queue;
     uint32_t *q=(uint32_t *)(void *)(s.dma+QUEUE_BASE+tid*512);
@@ -370,13 +382,7 @@ static int queue_setup(void) {
         if (tid!=16) for (unsigned i=0;i<3;i++) q[32+i*32]=4|(9<<4);
     }
     __asm__ volatile("dsb sy" ::: "memory");
-    struct { uint32_t command; struct wmi_peer_reorder_queue_setup_cmd cmd; } p;
-    memset(&p,0,sizeof(p)); p.command=0x6013; p.cmd.tlv_header=tlv(549,sizeof(p.cmd)-4);
-    memcpy(p.cmd.peer_macaddr.addr,s.bss.bssid,6);
-    uint64_t pa=s.pa+QUEUE_BASE+tid*512;
-    p.cmd.tid=p.cmd.queue_no=tid; p.cmd.queue_ptr_lo=pa; p.cmd.queue_ptr_hi=pa>>32;
-    p.cmd.ba_window_size_valid=1; p.cmd.ba_window_size=1;
-    return wcn_htc_wmi_send(&p,sizeof(p));
+    return reorder_queue(tid,1);
 }
 static int vdev_start(void) {
     struct { uint32_t command; struct wmi_vdev_start_request_cmd cmd; struct wmi_channel ch; uint32_t noa; } p;
@@ -430,6 +436,7 @@ static int management(unsigned assoc) {
 }
 
 static int peer_assoc(void) {
+    s.peer_assoc_conf=0;
     uint8_t packet[512]; memset(packet,0,sizeof(packet));
     uint32_t command=0x6005; memcpy(packet,&command,4);
     struct wmi_peer_assoc_complete_cmd *p=(void *)(packet+4);
@@ -497,7 +504,12 @@ static void ba_poll(void) {
         int id=wcn_dp_reorder(s.pa+QUEUE_BASE+s.ba_tid*512,s.ba_window,s.ba_ssn);
         if (id>=0) { s.ba_cookie=id;s.ba_state=2; }return;
     }
-    if (s.ba_state!=3) return;
+    if (s.ba_state==3) {
+        if (!s.ba_status && reorder_queue(s.ba_tid,s.ba_window)) return;
+        if (s.ba_delete) { s.ba_delete=0;s.ba_state=0;return; }
+        s.ba_state=4;
+    }
+    if (s.ba_state!=4) return;
     unsigned slot;for (slot=0;slot<FRAME_SLOTS;slot++) if (!s.pending[slot]) break;
     if (slot==FRAME_SLOTS) return;
     uint8_t *f=s.dma+slot*FRAME_BYTES;memset(f,0,FRAME_BYTES);f[0]=0xd0;
@@ -509,7 +521,6 @@ static void ba_poll(void) {
 }
 void wcn_sta_reorder_complete(unsigned cookie,unsigned status) {
     if (s.ba_state!=2 || cookie!=s.ba_cookie) return;
-    if (s.ba_delete) { s.ba_delete=0;s.ba_state=0;return; }
     s.ba_status=status ? 37:0;s.ba_state=3;
 }
 static int vdev_up(void) {
@@ -525,6 +536,14 @@ void wcn_sta_poll(void) {
         if (s.state==FAILED) return;
         wcn_wpa_poll();
         if (wcn_wpa_failed()) { fail("WPA-failed",0); return; }
+        static uint64_t last_dp_debug;
+        uint64_t now=kernel_tic_ms(0);
+        if (!last_dp_debug || now-last_dp_debug>=1000) {
+            char dbg[384];
+            last_dp_debug=now;
+            wcn_dp_debug(dbg,sizeof(dbg));
+            wcn_log("wcn: %s\n",dbg);
+        }
         if (!s.data_tx) {
             uint8_t f[36]={8,1};
             memcpy(f+4,s.bss.bssid,6); memcpy(f+10,s.mac,6); memcpy(f+16,s.bss.bssid,6);
@@ -539,10 +558,7 @@ void wcn_sta_poll(void) {
     if (kernel_tic_ms(0)>=s.deadline) { fail("timeout",s.state); return; }
     switch (s.state) {
     case CONFIG:
-        if (!configure() && ++s.config==(s.he ? 11u:10u)) {
-            if (configure_rx_decap()) fail("rx-decap-config",0);
-            else state(PEER);
-        }
+        if (!configure() && ++s.config==(s.he ? 11u:10u)) state(PEER);
         break;
     case PEER: if (!peer_create()) state(PEER_WAIT); break;
     case PEER_WAIT: if (s.peer_mapped) state(ROUTE); break;
@@ -552,7 +568,15 @@ void wcn_sta_poll(void) {
     case AUTH: if (!management(0)) state(AUTH_WAIT); break;
     case ASSOC: if (!management(1)) state(ASSOC_WAIT); break;
     case PEER_ASSOC: if (!peer_assoc()) state(UP); break;
-    case UP: if (!vdev_up()) state(ASSOCIATED); break;
+    case UP:
+        if (s.peer_assoc_conf && !vdev_up()) {
+            char msg[64];
+            snprintf(msg,sizeof(msg),"%u:wcn: peer assoc confirmed; vdev up aid=%u",
+                     (unsigned)kernel_tic_ms(0),s.aid);
+            wcn_log_sync(msg);
+            state(ASSOCIATED);
+        }
+        break;
     default: break;
     }
 }
@@ -571,6 +595,10 @@ void wcn_sta_event(unsigned event,unsigned tag,const uint8_t *p,unsigned bytes) 
     }
     if (event==0x5003 && tag==42 && bytes>=24 && !le32(p) && !memcmp(p+4,s.bss.bssid,6))
         wcn_wpa_key_complete(le32(p+12),le32(p+16),le32(p+20));
+    if (event==0x6006 && tag==434 && bytes>=12 && !le32(p) &&
+        !memcmp(p+4,s.bss.bssid,6)) {
+        s.peer_assoc_conf=1;
+    }
     if (event==0x7006 && tag==423 && bytes>=20) {
         unsigned id=le32(p);
         for (unsigned i=0;i<FRAME_SLOTS;i++) if (id && s.pending[i]==id) {
@@ -601,7 +629,7 @@ void wcn_sta_management(const uint8_t *p,unsigned bytes,unsigned mhz) {
         s.ba_delete=0;s.ba_tid=(param>>2)&15;s.ba_token=p[26];
         s.ba_window=window && window<maximum ? window:maximum;
         s.ba_ssn=le16(p+31)>>4;s.ba_timeout=le16(p+29);s.ba_status=0;s.ba_requests++;
-        s.ba_state=(param&2) ? 1:3;if (!(param&2)) s.ba_status=37;
+        s.ba_state=(param&2) ? 1:4;if (!(param&2)) s.ba_status=37;
         s.ba_deadline=kernel_tic_ms(0)+2000;
     }
     if (s.state==ASSOCIATED && s.ht && subtype==13 && bytes>=30 && p[24]==3 && p[25]==2 && !s.ba_state) {
@@ -635,6 +663,13 @@ void wcn_sta_data(const uint8_t *frame,unsigned bytes,const struct wcn_rx_securi
     if (frame[12]==0x88 && frame[13]==0x8e) {
         if (memcmp(frame+6,s.bss.bssid,6) || memcmp(frame,s.mac,6)) return;
         s.eapol_rx++;
+        if (s.eapol_rx<=4) {
+            char msg[64];
+            snprintf(msg,sizeof(msg),"%u:wcn: EAPOL rx bytes=%u type=%u",
+                     (unsigned)kernel_tic_ms(0),bytes,
+                     bytes>15 ? frame[15] : 255);
+            wcn_log_sync(msg);
+        }
         wcn_wpa_receive(frame+14,bytes-14);
     } else if (security->valid && security->encrypted &&
                wcn_wpa_accept_msdu(security->group,security->key,security->tid,security->pn,security->amsdu,security->first,security->last,security->sequence,security->number))
@@ -677,11 +712,36 @@ int wcn_sta_install_key(unsigned index,unsigned group,const uint8_t key[16],cons
     volatile uint8_t *v=(void *)&p;for (unsigned i=0;i<sizeof(p);i++) v[i]=0;
     return ret;
 }
+/* Keep the station out of power save. The WCN firmware parks itself after a
+ * few idle seconds and the AP then holds downlink frames for a station it
+ * thinks is asleep, so isolated traffic (ssh, ping) goes missing while a busy
+ * stream keeps the radio awake. Tags/command ids follow ath11k: WMI_GRP_STA_PS
+ * commands 0x9001/0x9002, TLV tags 108/109. */
+static int sta_ps_off(void) {
+    struct { uint32_t command; struct wmi_sta_powersave_mode_cmd cmd; } p;
+    memset(&p,0,sizeof(p)); p.command=0x9001; p.cmd.tlv_header=tlv(108,sizeof(p.cmd)-4);
+    p.cmd.vdev_id=0; p.cmd.sta_ps_mode=0; /* WMI_STA_PS_MODE_DISABLED */
+    int ret=wcn_htc_wmi_send(&p,sizeof(p));
+    if (ret) wcn_log("wcn: sta-ps disable failed ret=%d\n",ret);
+    return ret;
+}
+static int sta_ps_param(unsigned param,unsigned value) {
+    struct { uint32_t command; struct wmi_sta_powersave_param_cmd cmd; } p;
+    memset(&p,0,sizeof(p)); p.command=0x9002; p.cmd.tlv_header=tlv(109,sizeof(p.cmd)-4);
+    p.cmd.vdev_id=0; p.cmd.param=param; p.cmd.value=value;
+    return wcn_htc_wmi_send(&p,sizeof(p));
+}
 int wcn_sta_authorize(void) {
     struct { uint32_t command; struct wmi_peer_set_param_cmd cmd; } p;
     memset(&p,0,sizeof(p));p.command=0x6004;p.cmd.tlv_header=tlv(100,sizeof(p.cmd)-4);
     memcpy(p.cmd.peer_macaddr.addr,s.bss.bssid,6);p.cmd.param_id=3;p.cmd.param_value=1;
-    return wcn_htc_wmi_send(&p,sizeof(p));
+    int ret=wcn_htc_wmi_send(&p,sizeof(p));
+    if (!ret) {
+        int ps=sta_ps_off();
+        sta_ps_param(4,0); /* WMI_STA_PS_PARAM_UAPSD: no wakeup scheduling */
+        wcn_log("wcn: sta-ps mode=disabled ret=%d\n",ps);
+    }
+    return ret;
 }
 /* Join a network with either a passphrase (PBKDF2) or a precomputed PMK
  * ("pmk" in network.json / a 64-hex credential). The caller must have a

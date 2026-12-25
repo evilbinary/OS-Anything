@@ -271,9 +271,17 @@ void wcn_wmi_receive(const void *packet, unsigned bytes) {
     unsigned ready_seen=0, ready_extra_count=0;
     const uint8_t *ready_extra=NULL;
     unsigned ready_extra_len=0;
+    int trace_event = (event==0x4010 || event==0x6006 || event==0x601a);
+    int trace_done = 0;
     for (pos = 4; pos < bytes;) {
         unsigned len = get16(p+pos), tag = get16(p+pos+2);
         const uint8_t *v = p + pos + 4;
+        if (trace_event && !trace_done) {
+            trace_done = 1;
+            wcn_log("wcn: wmi event=%x tag=%u len=%u v0=%08x v1=%08x\n",
+                    event, tag, len, len>=4 ? get32(v) : 0,
+                    len>=8 ? get32(v+4) : 0);
+        }
         if (event == 1 && tag == 32 && len >= 76) {
             f.chains = get32(v+36); f.memory_requests = get32(v+72);
             if (!f.chains || f.chains > 2 || f.memory_requests) { f.failed = 1; return; }

@@ -19,4 +19,5 @@ void wcn_dp_poll(void);
 void wcn_dp_release(void);
 void wcn_dp_status(char *out, size_t size);
 void wcn_dp_rings(char *out, size_t size);
+void wcn_dp_debug(char *out, size_t size);
 #endif

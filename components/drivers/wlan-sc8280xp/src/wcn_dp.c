@@ -19,7 +19,12 @@
 #define REO 0xa38000u
 #define TCL 0xa44000u
 #define LINK_COUNT 4096u
-#define RX_COUNT 1024u
+/* ath11k sizing (DP_RXDMA_BUF_RING_SIZE): the firmware drains the shared refill
+ * ring into one 1024-entry RX ring per MAC, so up to 2*1023 buffers sit in the
+ * MAC rings on top of whatever is still queued here. Every one of them has to
+ * be a distinct buffer. */
+#define RX_RING 4096u
+#define RX_COUNT (RX_RING - 1u)
 #define RX_BYTES 2048u
 #define MAX_RINGS 24u
 
@@ -33,12 +38,14 @@ static struct {
     unsigned used, active, failed, count, configured, bad, completions;
     unsigned rx_filter_sent;
     unsigned links, rx_buffers, tx_buffers;
-    unsigned rx_packets,rx_delivered,rx_dropped,refilled,tx_packets,tx_done,tx_errors,tx_generation;
+    unsigned rx_packets,rx_delivered,rx_dropped,rx_stale,refilled,tx_packets,tx_done,tx_errors,tx_generation;
     unsigned tx_batch,tx_pending;
     unsigned tx_last_source,tx_last_reason,tx_last_info,tx_last_rate,tx_last_count;
     unsigned tx_cookie[256];
     unsigned rx_rate,tx_rate,rx_ht,rx_vht,rx_he,tx_ht,tx_vht,tx_he;
-    uint8_t rx_owner[RX_COUNT];
+    uint8_t rx_owner[RX_COUNT+1u];
+    uint16_t rx_free[RX_COUNT];
+    unsigned rx_free_count;
     struct dp_ring rings[MAX_RINGS];
 } d;
 static void dp_barrier(void) { __asm__ volatile("dsb sy" ::: "memory"); }
@@ -132,7 +139,7 @@ int wcn_dp_init(void) {
         dp_local(9,REO,0x55c,0x3078,128,26,1)) return -1;
     for (unsigned i=0;i<4;i++)
         if (dp_local(i,REO,0x244+i*0x58,0x3030+i*8,512,16,1)) return -1;
-    if (dp_lmac(128,RX_COUNT,2,0,2,5,0)) return -1;
+    if (dp_lmac(128,RX_RING,2,0,2,5,0)) return -1;
     for (unsigned i=0;i<2;i++) {
         /* WCN6855 has 15 IDs per LMAC. FW fills each MAC's RX buffer ring. */
         if (dp_lmac(129+i*15,1024,2,0,1,0,i+1) ||
@@ -140,10 +147,11 @@ int wcn_dp_init(void) {
             dp_lmac(132+i*15,128,2,0,1,1,i+1)) return -1;
     }
     d.links=dp_reserve(LINK_COUNT*128);
-    d.rx_buffers=dp_reserve((RX_COUNT-1)*RX_BYTES);
+    d.rx_buffers=dp_reserve(RX_COUNT*RX_BYTES);
     d.tx_buffers=dp_reserve(256*RX_BYTES);
     if (!d.links || !d.rx_buffers || !d.tx_buffers) return -1;
-    for (unsigned i=1;i<RX_COUNT;i++) d.rx_owner[i]=2;
+    for (unsigned i=0;i<RX_COUNT;i++) { d.rx_free[i]=RX_COUNT-i; d.rx_owner[i+1]=2; }
+    d.rx_free_count=RX_COUNT;
     for (unsigned j=0;j<d.count;j++) {
         struct dp_ring *r=&d.rings[j];
         if (r->id==104) {
@@ -199,23 +207,35 @@ static unsigned dp_space(struct dp_ring *r) {
 }
 static void dp_next(struct dp_ring *r) { r->index=(r->index+1)%r->entries; }
 static uint64_t dp_address(const uint32_t *p) { return p[0]|((uint64_t)(p[1]&255)<<32); }
+/* Returns the buffer id, 0 for a completion of a buffer the host already holds
+ * (counted in rx_stale, skipped), and -1 for a descriptor that cannot belong to
+ * this pool at all. Every buffer is posted exactly once per ownership cycle, so
+ * rx_stale staying at 0 is the proof that the pool accounting matches the
+ * firmware's. */
 static int dp_rx_id(const uint32_t *p) {
     unsigned id=p[1]>>11;
-    if (!id || id>=RX_COUNT || dp_address(p)!=d.pa+d.rx_buffers+(id-1)*RX_BYTES ||
-        d.rx_owner[id]!=1) return dp_fault("RX address/cookie/owner");
+    if (!id || id>RX_COUNT || dp_address(p)!=d.pa+d.rx_buffers+(id-1)*RX_BYTES)
+        return dp_fault("RX address/cookie");
+    if (d.rx_owner[id]!=1) {
+        d.rx_stale++; d.rx_dropped++;
+        if (d.rx_stale<=4)
+            wcn_log("wcn: stale RX completion cookie=%u (buffer not posted); skipped\n",id);
+        return 0;
+    }
     return (int)id;
 }
+/* One shared refill ring feeds both MACs (as in ath11k wcn6855). Only buffers
+ * the host got back are posted again: a buffer the firmware still holds in a
+ * MAC ring must never be offered a second time. */
 static void dp_refill(void) {
     struct dp_ring *r=dp_find(128);
     unsigned space=dp_space(r),posted=0;
-    if (!space) return;
-    for (unsigned i=1;i<RX_COUNT && space;i++) if (d.rx_owner[i]==2) {
-        unsigned off=d.rx_buffers+(i-1)*RX_BYTES;
-        memset(d.dma+off,0,RX_BYTES);
-        uint64_t pa=d.pa+off;
+    while (space-- && d.rx_free_count) {
+        unsigned i=d.rx_free[--d.rx_free_count];
+        uint64_t pa=d.pa+d.rx_buffers+(i-1)*RX_BYTES;
         uint32_t *p=dp_words(r->offset+r->index*8);
-        p[0]=pa; p[1]=(pa>>32)|(4u<<8)|(i<<11);
-        d.rx_owner[i]=1; dp_next(r); space--; posted++;
+        p[0]=(uint32_t)pa; p[1]=((uint32_t)(pa>>32)&255u)|(4u<<8)|(i<<11);
+        d.rx_owner[i]=1; dp_next(r); posted++;
     }
     if (posted) { dp_publish(r); d.refilled+=posted; }
 }
@@ -250,8 +270,13 @@ static void dp_rx_buffer(unsigned id,unsigned deliver) {
         d.rx_delivered++; wcn_sta_data(b+392+pad,len,&sec);
     } else {
         d.rx_dropped++;
+        if (d.rx_dropped<=8)
+            wcn_log("wcn: RX drop len=%u pad=%u decap=%u attention=%x/%x deliver=%u\n",
+                    len,pad,decap,p[22],p[23],deliver);
     }
-    d.rx_owner[id]=2;
+    /* Cleared before reuse so a stale msdu_done can never pass for a new frame. */
+    memset(d.dma+d.rx_buffers+(id-1)*RX_BYTES,0,RX_BYTES);
+    d.rx_owner[id]=2; d.rx_free[d.rx_free_count++]=id;
 }
 /* Validate a complete bounded link chain before returning any child buffers. */
 static int dp_link_drop(const uint32_t *entry) {
@@ -268,6 +293,7 @@ static int dp_link_drop(const uint32_t *entry) {
             const uint32_t *buf=q+8+j*4;
             if (!dp_address(buf)) continue;
             int id=dp_rx_id(buf); if (id<0) return -1;
+            if (!id) continue;
             for (unsigned k=0;k<nids;k++) if (ids[k]==(unsigned)id) return dp_fault("duplicate RX link buffer");
             ids[nids++]=id;
         }
@@ -288,12 +314,14 @@ static int dp_complete(struct dp_ring *r,const uint32_t *p) {
     if (r->id<=4) {
         if (p[7]&(1u<<8)) return dp_link_drop(p);
         int id=dp_rx_id(p); if (id<0) return -1;
+        if (!id) return 0;
         dp_rx_buffer(id,((p[7]>>9)&3)==1 && !(p[4]&((1u<<2)|(1u<<22))));
     } else if (r->id==133 || r->id==148) return dp_link_drop(p);
     else if (r->id==109) {
         if (((p[2]>>6)&7)==1) return dp_link_drop(p);
         if (((p[2]>>6)&7)!=0) return dp_fault("WBM RX descriptor type");
         int id=dp_rx_id(p); if (id<0) return -1;
+        if (!id) return 0;
         dp_rx_buffer(id,0);
     } else if (r->id==106) {
         unsigned cookie=p[1]>>11,slot=cookie&255;
@@ -368,12 +396,11 @@ int wcn_dp_transmit(const void *frame,unsigned bytes,unsigned lmac) {
 }
 
 static int dp_rx_filter(unsigned ring_id, unsigned pdev) {
-    /* HTT_H2T_MSG_TYPE_RX_RING_SELECTION_CFG for the second MAC's RXDMA
-     * buffer ring. Its filter passes nothing by default, so EAPOL and data
-     * never reach the host on 2.4 GHz. The packet set is Linux ath11k's
-     * station Filter-Pass set. The TLV set must stay rich (0x7BF): the RX
-     * parser's descriptor offsets depend on it, and a compact MPDU/MSDU list
-     * silently breaks 5 GHz (HE160) receive while 2.4 GHz keeps working. */
+    /* HTT_H2T_MSG_TYPE_RX_RING_SELECTION_CFG: each MAC's RXDMA buffer-ring
+     * filter defaults to pass-nothing, so EAPOL/data never reach the host.
+     * The TLV set must stay rich (0x7BF): trimming it to the compact
+     * MPDU/MSDU list silently breaks 5G (HE160) receive while 2.4G keeps
+     * working. */
     uint32_t p[13]={0};
     p[0]=0xc | (pdev<<8) | (ring_id<<16);
     p[1]=RX_BYTES;
@@ -383,7 +410,10 @@ static int dp_rx_filter(unsigned ring_id, unsigned pdev) {
     p[5]=0x01249249; /* ctrl 10-15 FP + mcast/ucast/null data FP */
     p[6]=0x000007BF; /* MPDU/MSDU start+end, packet, attention, PPDU TLVs */
     int rc=wcn_htc_htt_send(p,sizeof(p));
-    wcn_log("wcn: DP RX filter ring=%u pdev=%u rc=%d\n",ring_id,pdev,rc);
+    char msg[80];
+    snprintf(msg,sizeof(msg),"wcn: DP RX filter ring=%u pdev=%u rc=%d",
+             ring_id,pdev,rc);
+    wcn_log_sync(msg);
     return rc;
 }
 
@@ -396,11 +426,15 @@ void wcn_dp_poll(void) {
         d.configured++;
         if (!r->reg) return;
     }
-    if (!d.rx_filter_sent) {
-        d.rx_filter_sent=1;
-        /* The second MAC's RXDMA filter is global to the firmware. Open it
-         * once every ring is configured; see dp_rx_filter(). */
-        if (dp_rx_filter(0,2)) d.rx_filter_sent=0;
+    /* Both MACs' RXDMA buffer-ring filters default to pass-nothing: MAC1
+     * carries 5G and MAC2 carries 2.4G, so both have to be opened. MAC1 goes
+     * first so MAC2 stays the last-installed one if firmware keeps a single
+     * selection slot. */
+    if ((d.rx_filter_sent & 3u) != 3u) {
+        if (!(d.rx_filter_sent & 1u) && dp_rx_filter(0,1)) return;
+        d.rx_filter_sent |= 1u;
+        if (!(d.rx_filter_sent & 2u) && dp_rx_filter(0,2)) return;
+        d.rx_filter_sent |= 2u;
         return;
     }
     unsigned budget=64;
@@ -426,6 +460,29 @@ void wcn_dp_status(char *out,size_t size) {
     snprintf(out,size,"dp=%u dp_cfg=%u/%u dp_failed=%u dp_bad=%u dp_completed=%u rx=%u/%u drop=%u refill=%u tx=%u/%u tx_errors=%u",
              d.active,d.configured,d.count,d.failed,d.bad,d.completions,
              d.rx_delivered,d.rx_packets,d.rx_dropped,d.refilled,d.tx_done,d.tx_packets,d.tx_errors);
+}
+void wcn_dp_debug(char *out,size_t size) {
+    struct dp_ring *r128=dp_find(128), *r129=dp_find(129), *r144=dp_find(144);
+    struct dp_ring *r0=dp_find(0), *r1=dp_find(1), *r2=dp_find(2), *r3=dp_find(3);
+    struct dp_ring *r106=dp_find(106), *r109=dp_find(109), *r105=dp_find(105);
+    struct dp_ring *r132=dp_find(132), *r147=dp_find(147), *r104=dp_find(104);
+    snprintf(out,size,
+             "refill: r128 idx=%u hw=%u rxfree=%u stale=%u; macbuf r129=%u/%u r144=%u/%u; "
+             "reo sw=%u/%u/%u/%u hw=%u/%u/%u/%u; wbm104=%u r105=%u/%u "
+             "r106=%u/%u r109=%u/%u; mon132=%u/%u mon147=%u/%u",
+             r128?r128->index*r128->words:0, r128?dp_hw(r128):0,
+             d.rx_free_count, d.rx_stale,
+             r129?r129->index*r129->words:0, r129?dp_hw(r129):0,
+             r144?r144->index*r144->words:0, r144?dp_hw(r144):0,
+             r0?r0->index*r0->words:0, r1?r1->index*r1->words:0,
+             r2?r2->index*r2->words:0, r3?r3->index*r3->words:0,
+             r0?dp_hw(r0):0, r1?dp_hw(r1):0, r2?dp_hw(r2):0, r3?dp_hw(r3):0,
+             r104?wcn_soc_read(r104->ptr+4):0,
+             r105?r105->index*r105->words:0, r105?dp_hw(r105):0,
+             r106?r106->index*r106->words:0, r106?dp_hw(r106):0,
+             r109?r109->index*r109->words:0, r109?dp_hw(r109):0,
+             r132?r132->index*r132->words:0, r132?dp_hw(r132):0,
+             r147?r147->index*r147->words:0, r147?dp_hw(r147):0);
 }
 void wcn_dp_rings(char *out,size_t size) {
     int n=snprintf(out,size,"DP active=%u failed=%u bytes=%u\nPHY tx_type=%u tx_bw=%u tx_mcs=%u tx_gi=%u HT=%u VHT=%u HE=%u rx_type=%u rx_bw=%u rx_mcs=%u rx_gi=%u HT=%u VHT=%u HE=%u\n",

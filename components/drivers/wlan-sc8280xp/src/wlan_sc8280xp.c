@@ -219,6 +219,9 @@ static void retry_after(uint64_t now, uint32_t delay_ms, const char *why) {
         wcn_log("wcn: controller restart from %s in %u ms: %s\n",
                 phase_names[phase], delay_ms, why);
     }
+    /* Re-apply the auto-connect profile after controller recovery so a
+     * failed handshake does not silently turn later cycles into scan-only. */
+    g_profile_loaded = 0;
     if (wcn_running()) {
         wcn_stop();
     }
@@ -409,7 +412,12 @@ static void radio_poll_locked(void) {
         if (wcn_sta_link_ready()) {
             phase = PHASE_LINK;
             status_error = 0;
-            wcn_log("wcn: link up ssid=\"%s\"\n", wcn_sta_ssid());
+            {
+                char msg[64];
+                snprintf(msg,sizeof(msg),"%u:wcn: link up ssid=\"%s\"",
+                         (unsigned)now_ms(), wcn_sta_ssid());
+                wcn_log_sync(msg);
+            }
             return;
         }
         if (wcn_sta_failed() || now >= deadline_ms) {
@@ -582,3 +590,4 @@ const oa_wlan_ops_t wlan_sc8280xp_ops = {
     .connect = wlan_connect,
     .disconnect = wlan_disconnect,
 };
+
