@@ -157,13 +157,13 @@ static void load_wlan_profile(void) {
     if (g_profile_loaded) {
         return;
     }
-    /* Only probe /etc once the VFS service is reachable. */
-    if (oa_stat("/etc", &st) != 0) {
+    /* Only probe the FAT etc directory once the VFS service is reachable. */
+    if (oa_stat("/fat/etc", &st) != 0) {
         return;
     }
     g_profile_loaded = 1;
     unsigned n = 0;
-    uint8_t *ssid_file = wcn_read_file("/etc/wlan.ssid", 64, &n);
+    uint8_t *ssid_file = wcn_read_file("/fat/etc/wlan.ssid", 64, &n);
     if (!ssid_file) {
         return;
     }
@@ -178,12 +178,12 @@ static void load_wlan_profile(void) {
         ssid[--n] = 0;
     }
     if (!wcn_ssid_is_valid(ssid)) {
-        wcn_log("wcn: invalid /etc/wlan.ssid; auto-connect skipped\n");
+        wcn_log("wcn: invalid /fat/etc/wlan.ssid; auto-connect skipped\n");
         return;
     }
-    uint8_t *psk_file = wcn_read_file("/etc/wlan.psk", 128, &n);
+    uint8_t *psk_file = wcn_read_file("/fat/etc/wlan.psk", 128, &n);
     if (!psk_file) {
-        wcn_log("wcn: /etc/wlan.psk missing for ssid=\"%s\"; auto-connect skipped\n",
+        wcn_log("wcn: /fat/etc/wlan.psk missing for ssid=\"%s\"; auto-connect skipped\n",
                 ssid);
         return;
     }
@@ -198,7 +198,7 @@ static void load_wlan_profile(void) {
         psk[--n] = 0;
     }
     if (!wcn_credential_is_valid(psk)) {
-        wcn_log("wcn: invalid /etc/wlan.psk; auto-connect skipped\n");
+        wcn_log("wcn: invalid /fat/etc/wlan.psk; auto-connect skipped\n");
         return;
     }
     clear_request();

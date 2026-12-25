@@ -30,6 +30,12 @@
 #define OA_MMAP_SIZE OA_USER_MMAP_SIZE
 #define OA_MMAP_PAGES (OA_MMAP_SIZE / 4096UL)
 #define OA_MMAP_L3_PAGES ((OA_MMAP_SIZE + OA_REGION_SIZE - 1UL) / OA_REGION_SIZE)
+/* Fixed EL0 SHM windows live inside the mmap window: block/net/fs service
+ * mappings at 0x48700000..0x48840000 and four 16 MiB xclient window slots
+ * at 0x48800000..0x4c800000.  Demand-paged mmap allocations must skip this
+ * range or a large malloc buffer collides with the fixed SHM VAs. */
+#define OA_MMAP_FIXED_LO 0x48700000UL
+#define OA_MMAP_FIXED_HI 0x4c800000UL
 #define OA_MMAP_L3_ENTRIES 512UL
 #define OA_PHYS_MAP_BASE OA_USER_PHYS_BASE
 #define OA_PHYS_MAP_SIZE OA_USER_PHYS_SIZE
@@ -162,6 +168,11 @@ static void aspace_tlb_flush_asid(unsigned int asid) {
 
 static int mmap_reserved(const oa_aspace_impl_t *space, unsigned long index) {
     return (space->mmap_bitmap[index / 8] >> (index % 8)) & 1U;
+}
+
+static int mmap_fixed_window(unsigned long index) {
+    unsigned long va = OA_MMAP_BASE + index * 4096UL;
+    return va >= OA_MMAP_FIXED_LO && va < OA_MMAP_FIXED_HI;
 }
 
 static void mmap_set(oa_aspace_impl_t *space, unsigned long index) {
@@ -872,7 +883,8 @@ unsigned long aspace_mmap_alloc(oa_aspace_t space, unsigned long pages) {
     }
     for (unsigned long start = 0; start + pages <= OA_MMAP_PAGES; start++) {
         unsigned long i = 0;
-        while (i < pages && !mmap_reserved(target, start + i)) {
+        while (i < pages && !mmap_reserved(target, start + i) &&
+               !mmap_fixed_window(start + i)) {
             i++;
         }
         if (i == pages) {

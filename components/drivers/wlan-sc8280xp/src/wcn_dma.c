@@ -14,6 +14,10 @@
 
 #define WCN_DMA_BLOCK       0x4000u
 #define WCN_DMA_ARENA_SIZE  (16u * 1024u * 1024u)
+/* Gaokun3 board DTS wlan_dma@a0000000 window (128 MiB, below 4 GiB).
+ * The first 64 KiB is the PCIe MSI sink; arenas start at 0xa1000000. */
+#define WCN_DMA_WINDOW_BASE 0xa1000000ULL
+#define WCN_DMA_WINDOW_SIZE 0x07000000ULL
 #define WCN_DMA_MAX_ARENAS  6u
 #define WCN_DMA_BLOCKS      (WCN_DMA_ARENA_SIZE / WCN_DMA_BLOCK)
 
@@ -29,6 +33,7 @@ struct wcn_dma_arena {
 };
 
 static struct wcn_dma_arena g_arenas[WCN_DMA_MAX_ARENAS];
+static uint64_t g_window_next = WCN_DMA_WINDOW_BASE;
 
 static int bit_used(const struct wcn_dma_arena *a, unsigned i) {
     return (a->used[i >> 3] >> (i & 7u)) & 1u;
@@ -52,6 +57,30 @@ static int arena_alloc(unsigned pool) {
     if (slot == WCN_DMA_MAX_ARENAS) {
         wcn_log("wcn: DMA arenas exhausted (pool=%u)\n", pool);
         return -1;
+    }
+    struct wcn_dma_arena *a = &g_arenas[slot];
+    memset(a, 0, sizeof(*a));
+    /* Prefer the Gaokun3 reserved DMA window; fall back to mk_dma_alloc(). */
+    if (g_window_next <= WCN_DMA_WINDOW_BASE + WCN_DMA_WINDOW_SIZE &&
+        WCN_DMA_ARENA_SIZE <=
+            (WCN_DMA_WINDOW_BASE + WCN_DMA_WINDOW_SIZE) - g_window_next) {
+        uint64_t pa = g_window_next;
+        long va = mk_map_noncache((unsigned long)pa, WCN_DMA_ARENA_SIZE);
+        if (va > 0) {
+            g_window_next += WCN_DMA_ARENA_SIZE;
+            a->va = (uint8_t *)(uintptr_t)va;
+            a->pa = pa;
+            a->size = WCN_DMA_ARENA_SIZE;
+            a->blocks = WCN_DMA_BLOCKS;
+            a->pool = pool;
+            a->valid = 1;
+            wcn_log("wcn: DMA arena%u window va=%lx pa=%llx size=%x\n",
+                    slot, (unsigned long)va,
+                    (unsigned long long)a->pa, a->size);
+            return (int)slot;
+        }
+        wcn_log("wcn: wlan_dma map failed pa=%llx rc=%ld\n",
+                (unsigned long long)pa, va);
     }
     /* Prefer a 16 MiB-aligned arena so any WCN6855 coherent segment
      * alignment (up to 16 MiB) can be satisfied inside the arena. */
@@ -77,7 +106,6 @@ static int arena_alloc(unsigned pool) {
                 (unsigned long long)pa);
         return -1;
     }
-    struct wcn_dma_arena *a = &g_arenas[slot];
     memset(a, 0, sizeof(*a));
     a->va = (uint8_t *)(uintptr_t)va;
     a->pa = (uint64_t)pa;

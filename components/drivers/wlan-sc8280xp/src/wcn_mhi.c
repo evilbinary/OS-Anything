@@ -72,7 +72,7 @@ const char *wcn_firmware_path(const char *name) {
     static char path[160];
     /* Gaokun3 always uses the common WCN6855 hw2.1 images. */
     snprintf(path, sizeof(path),
-            "/etc/firmware/ath11k/WCN6855/hw2.1/%s", name);
+            "/fat/etc/firmware/ath11k/WCN6855/hw2.1/%s", name);
     return path;
 }
 
@@ -237,11 +237,8 @@ int wcn_attach(void) {
 }
 
 static int software_reset(void) {
-    /* ath11k's power-on reset prevents stale hot-reset interrupts and the
-     * warm-boot entry from sending SBL down an obsolete execution path. */
-    /* A previous owner/failed attempt may have disabled PCI memory decode.
-     * Restore it through pcied before the first BAR access, not only after
-     * SOC reset. Otherwise all of the reset writes can be discarded. */
+    /* ath11k power-on reset: clear stale hot-reset interrupts and any
+     * warm-boot state before booting SBL. */
     if (sc8280xp_pcie_prepare_wlan_dma()) return -1;
     wcn_delay_us(100000);
     soc_write(0x1e081b0, 0x111);
@@ -256,9 +253,7 @@ static int software_reset(void) {
     soc_write(0x1f80504, 0);
     wcn_delay_us(10000);
     (void)soc_read(0x1f80504);
-    /* WLAON_SOC_RESET_CAUSE is read-to-clear. This is part of ath11k's
-     * reset sequence, even when debug logging is disabled: leaving it set
-     * can send Q6 down the old warm-boot path. */
+    /* WLAON_SOC_RESET_CAUSE is read-to-clear. */
     uint32_t cause = soc_read(0x1f8060c);
     wcn_log("wcn: reset cause=%08x\n", cause);
     uint32_t reset = reg(0x3008);
@@ -267,14 +262,14 @@ static int software_reset(void) {
     put(0x3008, reset & ~1u);
     wcn_delay_us(10000);
     put(0x310c, 0x40000000);
-    /* SOC reset can clear bus mastering. Restore it before asking MHI/PBL
-     * to recover from SYSERR, as in the original working reset sequence. */
+    /* SOC reset clears function configuration. Restore DMA/MSI before MHI. */
     if (sc8280xp_pcie_prepare_wlan_dma()) return -1;
     put(0x38, 2);
     wcn_delay_us(10000);
     w.bhi = reg(0x28);
-    wcn_log("wcn: reset complete ctrl=%08x status=%08x ee=%u\n",
-            reg(0x38), reg(0x48), ee());
+    w.bhie = reg(0x2c);
+    wcn_log("wcn: reset complete bhi=%08x bhie=%08x ctrl=%08x status=%08x ee=%u\n",
+            w.bhi, w.bhie, reg(0x38), reg(0x48), ee());
     return 0;
 }
 
@@ -599,52 +594,60 @@ int wcn_start(void) {
     wcn_log("wcn: firmware loaded bytes=%u\n", w.fw_size);
     w.running = 1;
     wcn_log("wcn: software reset begin\n");
+    /* Flush console output before the timing-critical reset/BHI window. */
+    wcn_log_sync("wcn: reset window");
+    wcn_log_defer_begin();
     if (software_reset()) goto fail;
-    /* Allow PBL to finish clearing its boot interface after SYSERR reset. */
     wcn_delay_us(200000);
-    /* SOC reset clears function configuration. Ask the host owner to restore
-     * DMA and its retained polling MSI sink; never map/write ECAM here. */
     if (sc8280xp_pcie_prepare_wlan_dma()) goto fail;
     if (prepare_rddm()) goto fail;
     wcn_log("wcn: RDDM prepared\n");
     w.stage = "BHI";
-    put(w.bhi + 0x20, 0); /* BHI interrupt vector; completion is polled. */
-    put(w.bhi + 0x2c, 0);
-    put64(w.bhi + 8, w.dma_phys + FW_OFFSET);
-    put(w.bhi + 0x10, SBL_BYTES);
     /* PBL can retain its last doorbell across a software reset. */
     uint32_t old_seq = reg(w.bhi + 0x18) & 0x3fffffff;
     uint32_t seq = (uint32_t)kernel_tic_ms(0) & 0x3fffffff;
     if (!seq || seq == old_seq) seq = (old_seq + 1) & 0x3fffffff;
     if (!seq) seq = 1;
+    put(w.bhi + 0x20, 0); /* BHI interrupt vector; completion is polled. */
+    put(w.bhi + 0x2c, 0);
+    put64(w.bhi + 8, w.dma_phys + FW_OFFSET);
+    put(w.bhi + 0x10, SBL_BYTES);
     put(w.bhi + 0x18, seq);
     if (wait_reg(w.bhi + 0x2c, 0xc0000000, 0x80000000, 20000)) goto fail;
     wcn_log("wcn: BHI ready\n");
+    wcn_log_flush_deferred();
     w.stage = "READY";
-    if (wait_reg(0x38, 2, 0, 10000) || wait_reg(0x48, 1, 1, 10000) || setup_contexts()) goto fail;
+    if (wait_reg(0x38, 2, 0, 10000) ||
+        wait_reg(0x48, 1, 1, 10000) ||
+        setup_contexts()) goto fail;
     wcn_log("wcn: MHI contexts ready\n");
     uint64_t until = kernel_tic_ms(0) + 10000;
     while (ee() == 0 && kernel_tic_ms(0) < until) { wcn_poll(); wcn_delay_us(1000); }
     if (ee() != 1) goto fail;
+    wcn_log("wcn: SBL running ee=%u\n", ee());
     w.stage = "BHIE";
     wcn_log("wcn: downloading AMSS\n");
     if (download_amss()) goto fail;
     until = kernel_tic_ms(0) + 20000;
     while (ee() != 2 && kernel_tic_ms(0) < until) { wcn_poll(); wcn_delay_us(1000); }
     if (ee() != 2) goto fail;
+    wcn_log("wcn: AMSS running ee=%u\n", ee());
     w.stage = "AMSS";
     w.stage = "IPCR";
     wcn_log("wcn: starting IPCR\n");
     if (start_ipcr()) goto fail;
     w.stage = "QMI-discovery";
+    wcn_log("wcn: host boot complete\n");
     return 0;
 fail:
-    wcn_log("wcn: failed stage=%s ee=%u MHI=%08x BHI=%08x err=%08x BHIE=%08x\n",
-         w.stage, ee(), reg(0x48), reg(w.bhi + 0x2c), reg(w.bhi + 0x30),
+    wcn_log("wcn: failed stage=%s ee=%u MHI=%08x ctrl=%08x BHI=%08x err=%08x BHIE=%08x\n",
+         w.stage, ee(), reg(0x48), reg(0x38), reg(w.bhi + 0x2c),
+         reg(w.bhi + 0x30),
          offset_valid(w.bhie, 0x80) ? reg(w.bhie + 0x44) : 0);
     const char *failed = w.stage;
     wcn_stop();
     w.stage = failed;
+    wcn_log_flush_deferred();
     return -1;
 }
 

@@ -100,7 +100,7 @@ static int select_rates(void) {
  * firmware and regulatory capabilities. Reload on each association/recovery. */
 static int width_limit(void) {
     unsigned n = 0;
-    uint8_t *file = wcn_read_file("/etc/wlan.width", 5, &n);
+    uint8_t *file = wcn_read_file("/fat/etc/wlan.width", 5, &n);
     if (!file) return 160;
     char value[6]={0};
     memcpy(value, file, n);
@@ -116,7 +116,7 @@ static int width_limit(void) {
 /* Prefer HE when supported; an explicit VHT preference remains available. */
 static int he_enabled(void) {
     unsigned n = 0;
-    uint8_t *file = wcn_read_file("/etc/wlan.phy", 4, &n);
+    uint8_t *file = wcn_read_file("/fat/etc/wlan.phy", 4, &n);
     if (!file) return 1;
     char value[5]={0};
     memcpy(value, file, n);

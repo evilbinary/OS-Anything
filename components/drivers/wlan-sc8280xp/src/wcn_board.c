@@ -9,7 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define FW_DIR "/etc/firmware/ath11k/WCN6855/hw2.1/"
+#define FW_DIR "/fat/etc/firmware/ath11k/WCN6855/hw2.1/"
 
 static uint16_t pci_subsystem_vendor = 0x17cb;
 static uint16_t pci_subsystem_device = 0x0108;
@@ -54,10 +54,10 @@ uint64_t wcn_board_cpu_id(void) {
     return cpu_id;
 }
 
-/* An explicit /etc/wlan.board overrides the BDF variant. */
+/* An explicit /fat/etc/wlan.board overrides the BDF variant. */
 static int board_variant(char *out, unsigned size) {
     unsigned n = 0, i;
-    uint8_t *file = wcn_read_file("/etc/wlan.board", 31, &n);
+    uint8_t *file = wcn_read_file("/fat/etc/wlan.board", 31, &n);
     char value[32];
 
     if (!file)
