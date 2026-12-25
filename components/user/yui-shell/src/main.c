@@ -809,7 +809,7 @@ int main(void) {
         "win_title", "win_subtitle", "win_close",
         "win_dot_r", "win_dot_y", "win_dot_g", "win_divider",
         "shell_lock_btn", "shell_logout_btn",
-        "lock_screen", "lock_card", "lock_title", "lock_subtitle",
+        "lock_screen", "lock_card", "lock_subtitle",
         "lock_hero_avatar", "lock_hero_initial", "lock_hero_name",
         "lock_accounts_label", "lock_users",
         "lock_user_tile_0", "lock_user_avatar_0", "lock_user_initial_0",

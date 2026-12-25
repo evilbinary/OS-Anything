@@ -3865,14 +3865,6 @@
       }
     },
     {
-      "selector": "#lock_title",
-      "style": {
-        "color": "#7A8494",
-        "fontSize": 13,
-        "fontWeight": "bold"
-      }
-    },
-    {
       "selector": "#lock_subtitle",
       "style": {
         "color": "#6E6E73",

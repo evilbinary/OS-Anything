@@ -72,7 +72,7 @@ verify:
     - '[yui-shell] theme set rc=0'
     - '[yui-shell] backend xclient'
     - '[yui-shell] ttf font ok'
-    - '[yui-shell] layers=63'
+    - '[yui-shell] layers=62'
     - '[yui-shell] wallpaper image=1'
     - '[yui-shell] wallpaper layer w=1280'
     - '[yui-shell] wallpaper layer h=720'

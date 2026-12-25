@@ -1109,20 +1109,6 @@
           },
           "children": [
             {
-              "id": "lock_title",
-              "type": "Label",
-              "position": [
-                0,
-                96
-              ],
-              "size": [
-                1280,
-                22
-              ],
-              "text": "Session Locked",
-              "textAlign": "center"
-            },
-            {
               "id": "lock_hero_avatar",
               "type": "View",
               "variant": "lock-hero-avatar",
