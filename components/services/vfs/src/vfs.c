@@ -853,6 +853,38 @@ static long ramfs_readdir(vfs_node_t *node, unsigned long index,
     return rc < 0 ? rc : 1;
 }
 
+static int ramfs_op_chmod(vfs_node_t *node, unsigned int mode) {
+    if (!node) {
+        return -22;
+    }
+    vfs_ramfs_node_t *entry = ramfs_data_entry(node->id);
+    if (!entry || !entry->used) {
+        return -2;
+    }
+    entry->mode = mode & 07777U;
+    ramfs_persist_if(entry);
+    return 0;
+}
+
+static int ramfs_op_chown(vfs_node_t *node, int uid, int gid, int follow) {
+    if (!node) {
+        return -22;
+    }
+    vfs_ramfs_node_t *entry = follow ? ramfs_data_entry(node->id)
+                                     : ramfs_get(node->id);
+    if (!entry || !entry->used) {
+        return -2;
+    }
+    if (uid != -1) {
+        entry->uid = (unsigned int)uid;
+    }
+    if (gid != -1) {
+        entry->gid = (unsigned int)gid;
+    }
+    ramfs_persist_if(entry);
+    return 0;
+}
+
 static const vfs_node_ops_t g_ramfs_ops = {
     .lookup = ramfs_lookup,
     .create = ramfs_create,
@@ -863,6 +895,8 @@ static const vfs_node_ops_t g_ramfs_ops = {
     .truncate = ramfs_truncate,
     .stat = ramfs_stat,
     .readdir = ramfs_readdir,
+    .chmod = ramfs_op_chmod,
+    .chown = ramfs_op_chown,
 };
 
 static int snapshot_node_valid(const oa_vfs_snapshot_node_t *node) {
@@ -2687,35 +2721,17 @@ int vfs_lstat(int pid, const char *path, oa_vfs_stat_t *out) {
 }
 
 static int vfs_node_chmod(vfs_node_t *node, unsigned int mode) {
-    if (!node || node->ops != &g_ramfs_ops) {
+    if (!node || !node->ops || !node->ops->chmod) {
         return -95;
     }
-    vfs_ramfs_node_t *entry = ramfs_data_entry(node->id);
-    if (!entry || !entry->used) {
-        return -2;
-    }
-    entry->mode = mode & 07777U;
-    ramfs_persist_if(entry);
-    return 0;
+    return node->ops->chmod(node, mode);
 }
 
 static int vfs_node_chown(vfs_node_t *node, int uid, int gid, int follow) {
-    if (!node || node->ops != &g_ramfs_ops) {
+    if (!node || !node->ops || !node->ops->chown) {
         return -95;
     }
-    vfs_ramfs_node_t *entry = follow ? ramfs_data_entry(node->id)
-                                     : ramfs_get(node->id);
-    if (!entry || !entry->used) {
-        return -2;
-    }
-    if (uid != -1) {
-        entry->uid = (unsigned int)uid;
-    }
-    if (gid != -1) {
-        entry->gid = (unsigned int)gid;
-    }
-    ramfs_persist_if(entry);
-    return 0;
+    return node->ops->chown(node, uid, gid, follow);
 }
 
 int vfs_chmod(int pid, const char *path, unsigned int mode) {

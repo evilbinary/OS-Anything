@@ -9,7 +9,7 @@ id: vfs
 role: service
 version: 0.1.0
 status: experimental
-description: "kernel direct 通用虚拟文件系统：vfs_node_ops_t 节点树、ramfs、挂载 OA-FS/FAT32/ext2。"
+description: "kernel direct 通用虚拟文件系统：vfs_node_ops_t 节点树、ramfs、挂载 OA-FS/FAT32/ext2；VFS DAC/chmod/chown 分发到节点 ops，ext2 持久化 inode uid/mode。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -46,6 +46,17 @@ tests:
     source: tests/test_perm.c
     sources:
       - src/vfs.c
+    include:
+      - include
+      - ../../common/include
+      - ../../runtime/runtime-core/include
+      - ../../runtime/iface/include
+    timeout: 30
+  - id: vfs-disk-meta-unit
+    source: tests/test_disk_meta.c
+    sources:
+      - src/vfs.c
+      - src/vfs_backends.c
     include:
       - include
       - ../../common/include

@@ -46,6 +46,9 @@ static int fat32_fs_stat(int node, oa_vfs_stat_t *out) {
     }
     out->type = st.type;
     out->size = st.size;
+    out->mode = st.type == OA_VFS_TYPE_DIR ? 0755U : 0644U;
+    out->uid = 0;
+    out->gid = 0;
     return 0;
 }
 

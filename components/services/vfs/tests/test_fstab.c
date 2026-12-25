@@ -141,6 +141,10 @@ int vfs_resolve_node(const char *path, vfs_node_t *out) {
     return -2;
 }
 
+unsigned int vfs_caller_uid(void) {
+    return 0;
+}
+
 int vfs_mount_node(const char *path, const vfs_node_t *root) {
     if (!path || !root) {
         return -22;

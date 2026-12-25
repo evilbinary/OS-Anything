@@ -37,6 +37,8 @@ struct vfs_node_ops {
     long (*readdir)(vfs_node_t *node, unsigned long index,
                     oa_vfs_dirent_t *out);
     int (*sync)(vfs_node_t *node);
+    int (*chmod)(vfs_node_t *node, unsigned int mode);
+    int (*chown)(vfs_node_t *node, int uid, int gid, int follow);
 };
 
 struct vfs_node {
@@ -71,6 +73,8 @@ typedef struct vfs_fs_ops {
     long (*readdir)(int node, unsigned long index, oa_vfs_dirent_t *out);
     int (*stat)(int node, oa_vfs_stat_t *out);
     int (*sync)(int node);
+    int (*chmod)(int node, unsigned int mode);
+    int (*chown)(int node, int uid, int gid);
 } vfs_fs_ops_t;
 
 #define OA_VFS_FILE_MAX 1024

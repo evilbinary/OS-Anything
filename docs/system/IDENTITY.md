@@ -1,7 +1,7 @@
 # Identity / Policy / Audit 最小设计
 
 - 日期：2026-12-25
-- 状态：设计稿（Phase 1 核心 + Phase 2 进程/文件/窗口强制隔离 + Phase 3 EL0 服务、login/session manager、用户 home、`/system/users.json` 持久化与服务 endpoint rights/service manager `authorize` 已实现；ACL/MAC 与桌面登录 UI 待实现）
+- 状态：设计稿（Phase 1 核心 + Phase 2 进程/文件/窗口强制隔离 + Phase 3 EL0 服务、login/session manager、用户 home、`/system/users.json` 持久化、服务 endpoint rights/service manager `authorize` 与 ext2 inode uid/mode/chmod/chown 已实现；ACL/MAC 与桌面登录 UI 待实现）
 - 关联组件：`components/services/identity`、`components/services/policy`、`components/services/audit`、`components/kernel/cap`
 - 关联约束：进程按 uid 隔离；JSON UI 不写样式；跨微内核/POSIX/direct 形态
 
@@ -543,7 +543,7 @@ int vfs_perm(int caller_uid, const vfs_node_t *node, int want);
 - 创建文件/目录时设置 `uid = caller_uid`（root 创建可显式指定 owner）。
 - 符号链接解析和 `..` 路径逐级检查目标权限，防止越权逃逸。
 - 微内核 IPC：VFS 使用内核/IPC 可信提供的发送方 `uid`（建议 `mk_msg_t` 增加内核填充的 `uid`，与现有 `from` 同源），不信任应用消息体里的 uid。
-- ext2 后端需保留 inode 的 `uid/gid/mode`，挂载后按节点真实元数据检查。
+- ext2 后端保留并读写 inode 的 `uid/gid/mode`（`ext2_stat`/`ext2_chmod`/`ext2_chown`），挂载后 VFS 按节点真实元数据检查；新建 inode 归属调用者；`vfs_fs_ops_t`/`vfs_node_ops_t` 提供 chmod/chown 分发。FAT32/OAFS2 无 Unix 属主元数据，stat 返回确定性的 root:0 默认权限（目录 0755、文件 0644），不支持 chmod/chown（返回 ENOTSUP）。
 
 ### 7.4 xserver 窗口
 
@@ -731,13 +731,13 @@ policy_check → deny
 2. **Phase 2 — 进程/文件隔离 + cap 边界（已实现）**
    - kernel/process uid + fork/exec 继承 + getuid/setuid（0→非0 原子丢弃 root caps）+ task_info UID + kill uid 限制
    - 微内核 IPC 内核填 `sender_uid`（`mk_msg_t.uid`）；VFS service 每请求设置 caller uid 并执行 DAC
-   - VFS owner/other DAC + 新建 inode 归属调用者 + chmod/chown/parent write 检查 + host 单测
+   - VFS owner/other DAC + 新建 inode 归属调用者 + chmod/chown/parent write 检查 + host 单测；磁盘后端接入 `vfs_fs_ops_t.chmod/chown`：ext2 读写 inode `mode/uid/gid`，FAT32/OAFS2 stat 输出默认 root:0 权限，新建磁盘 inode 由调用者 uid 拥有
    - xserver 窗口 `owner_uid` 与跨用户窗口操作拒绝
    - root-only `MK_SYS_SPAWN_USER` / `task_spawn_image_uid` / `mk_spawn_user`：先设置 uid，再按 profile descriptor 安装最小 endpoint caps，最后唤醒；`identity-selftest` 作为 login/session launcher 原型完成“认证 → 目标 uid + 最小 cap 启动用户进程”闭环
    - EL0 `identity` / `policy` / `audit` / `login` 服务进程与 `oa_auth_wire` 紧凑 IPC（`MK_EP_IDENTITY/POLICY/AUDIT/LOGIN`，身份服务用 session + 内核 sender uid 绑定管理操作）；`/system/users.json` 持久化、用户 home provision、专用 login/session manager 已实现
 3. **Phase 3 — 策略执行 + UI**
    - policy 接入 identity 管理操作、Store 安装、系统设置、任务/窗口控制
-   - 服务管理器 `authorize` 已检查注册/请求 rights 与调用者 uid（auth 服务 BASIC/ADMIN 分层）；handler 的 session/role 动态校验由 identity/policy 继续补齐
+   - 服务管理器 `authorize` 已检查注册/请求 rights 与调用者 uid（auth 服务 BASIC/ADMIN 分层）；ext2 inode uid/mode/chmod/chown 与磁盘 DAC 已实现；桌面登录/锁屏 UI 与 handler session/role 动态校验待补齐
    - xserver 窗口 owner
    - 登录/锁屏 UI、Settings 用户管理、Task Manager Owner 列
    - audit 事件接入与查询
@@ -798,6 +798,7 @@ system/shared/abi/{identity,policy,audit}.v1.yml
 - `/system/users.json`：identity 服务接入 VFS 存储适配器（`fs_open/fs_read/fs_write/fs_chmod/fs_chown`），启动时 load，账号变更后 save；`identity_store_json.c` 输出 version 1 紧凑 JSON（仅 salt/hash/iters，无明文 PIN），`OA_IDW_OP_RELOAD` 供 root 重载（QEMU 验证重载后仍可认证持久化用户）；VFS 初始化创建 `/system`（0700）、`/users`（0755）、`/users/Public`（0777）；为容纳 VFS ramfs/snapshot BSS，VFS ELF 使用自定义 `user.ld` 将 data 放到 2 MiB 数据窗起始 `0x48400000`，loader 相应放宽 data 区下界。
 - 用户 home 与 login/session manager：identity 创建用户及启动加载时自动创建 `/users/<uid>`、`/users/<uid>/Files`（`uid:uid 0700`）与 `config.json`（`uid:uid 0600`）；新增 EL0 `components/system/login`（`MK_EP_LOGIN=18`），经 identity 服务认证后调用 root-only `mk_spawn_user` 启动用户 app，维护单前台会话状态（IDLE/ACTIVE/LOCKED），支持锁屏、PIN 解锁、注销时按 uid 清理用户进程并通知 identity/audit；首期桌面 yui-shell 登录 UI 接入待后续。
 - `ps` UID：`sys_task_info` 表头/行追加 `UID`（`... CPU% UID`），shell `ps` 与 HTTP `/ps` 直接输出；`yui-shell` Task Manager 增加 `UID` 列与详情 `UID` 字段，`identity-userprobe` 在非 root 下验证 `mk_task_info` 返回自身 uid=1001。
+- VFS 磁盘 inode 元数据：`oa_ext2_stat_t` 增加 `mode/uid/gid`，`ext2_stat` 读取 inode，新增 `ext2_chmod`/`ext2_chown` 写回 inode（保留文件类型位）；`vfs_node_ops_t`/`vfs_fs_ops_t` 增加 `chmod/chown`，ramfs 原有逻辑迁到 ramfs ops，disk adapter 转发到后端；`backend_create` 在创建磁盘文件/目录后按调用者 uid 设置属主（gid=0）。新增 host 单测 `vfs-disk-meta-unit`（fake disk fs 验证 stat/DAC/chmod/chown/新建属主）；`raspi5-microkernel-devices-qemu` 新增 `ext2-meta-test`：验证既有 ext2 inode 的 mode/uid/gid、root chmod/chown 持久化、新建 inode 归属，并以 `mk_spawn_user("ext2-meta-test", 1001)` 验证非 root 可读 0644 文件、拒绝读取 0600/1002 文件、拒绝写 root 文件/chown，可在自有目录创建文件/目录并 chmod；该 profile 85/85 通过。FAT32/OAFS2 无属主元数据，stat 返回 root:0 0755/0644，chmod/chown 返回 ENOTSUP。
 
 验证命令：
 
@@ -807,7 +808,9 @@ PYTHONPATH=harness python -m osa test --component service-core
 PYTHONPATH=harness python -m osa test --component policy
 PYTHONPATH=harness python -m osa test --component audit
 PYTHONPATH=harness python -m osa test --component identity
+PYTHONPATH=harness python -m osa test --component vfs
 PYTHONPATH=harness python -m osa run --system identity-qemu --quiet
+PYTHONPATH=harness python -m osa run --system raspi5-microkernel-devices-qemu --quiet
 ```
 
-当前明确尚未实现（后续 Phase 3）：VFS ext2/disk inode uid 元数据映射、桌面登录/锁屏 UI 接入 `MK_EP_LOGIN` 与 yui-shell 多用户窗口切换、auth 服务 handler 级更细粒度操作/session/role 校验、ACL/MAC 后端；POSIX/syscall backend 仍为单用户语义（`getuid=0`、仅 `setuid(0)` 允许）；policy 服务 IPC 目前仅接受 root 可信 PEP，非 root 语义检查需经后续 identity/session 绑定路径。
+当前明确尚未实现（后续 Phase 3）：桌面登录/锁屏 UI 接入 `MK_EP_LOGIN` 与 yui-shell 多用户窗口切换、auth 服务 handler 级更细粒度操作/session/role 校验、ACL/MAC 后端；FAT32/OAFS2 的挂载级属主/权限映射策略未实现；POSIX/syscall backend 仍为单用户语义（`getuid=0`、仅 `setuid(0)` 允许）；policy 服务 IPC 目前仅接受 root 可信 PEP，非 root 语义检查需经后续 identity/session 绑定路径。

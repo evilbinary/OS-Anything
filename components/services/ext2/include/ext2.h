@@ -15,6 +15,9 @@
 typedef struct {
     int type;
     unsigned int size;
+    unsigned int mode;
+    unsigned int uid;
+    unsigned int gid;
 } oa_ext2_stat_t;
 
 typedef struct {
@@ -36,5 +39,7 @@ int ext2_unlink(int parent, const char *name);
 int ext2_rmdir(int parent, const char *name);
 long ext2_readdir(int ino, unsigned long index, oa_ext2_dirent_t *out);
 int ext2_stat(int ino, oa_ext2_stat_t *out);
+int ext2_chmod(int ino, unsigned int mode);
+int ext2_chown(int ino, int uid, int gid);
 
 #endif

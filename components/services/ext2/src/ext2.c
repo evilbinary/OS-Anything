@@ -1153,5 +1153,39 @@ int ext2_stat(int ino, oa_ext2_stat_t *out) {
     out->type = is_dir(&node) ? OA_EXT2_TYPE_DIR
                               : (is_file(&node) ? OA_EXT2_TYPE_FILE : 0);
     out->size = node.size;
+    out->mode = node.mode;
+    out->uid = node.uid;
+    out->gid = node.gid;
     return 0;
+}
+
+int ext2_chmod(int ino, unsigned int mode) {
+    if (!g_ready) {
+        return -22;
+    }
+    ext2_inode_t node;
+    int rc = read_inode(ino, &node);
+    if (rc < 0) {
+        return rc;
+    }
+    node.mode = (unsigned short)((node.mode & 0xF000U) | (mode & 07777U));
+    return write_inode(ino, &node);
+}
+
+int ext2_chown(int ino, int uid, int gid) {
+    if (!g_ready) {
+        return -22;
+    }
+    ext2_inode_t node;
+    int rc = read_inode(ino, &node);
+    if (rc < 0) {
+        return rc;
+    }
+    if (uid >= 0) {
+        node.uid = (unsigned short)((unsigned int)uid & 0xffffU);
+    }
+    if (gid >= 0) {
+        node.gid = (unsigned short)((unsigned int)gid & 0xffffU);
+    }
+    return write_inode(ino, &node);
 }
