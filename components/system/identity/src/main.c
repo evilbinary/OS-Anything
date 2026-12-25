@@ -15,18 +15,56 @@
 #include "identity.h"
 #include "policy.h"
 #include "oa_auth_wire.h"
+#include "oa_config.h"
 
 #include <string.h>
 
-#define IDENTITY_STORE_PATH "/etc/users.json"
+#define IDENTITY_STORE_DIR_DEFAULT "/etc"
+#define IDENTITY_STORE_NAME "users.json"
 #define IDENTITY_STORE_MAX 1024
 
 static char g_store_buf[IDENTITY_STORE_MAX];
+static char g_store_dir[64] = IDENTITY_STORE_DIR_DEFAULT;
+static char g_store_path[80] = "/etc/users.json";
+
+static void configure_store_path(void) {
+    const char *dir = oa_instance_config_get("identity", "config.store_dir");
+    if (!dir || !dir[0]) {
+        dir = oa_instance_config_get("identity", "store_dir");
+    }
+    unsigned long len = dir ? (unsigned long)strlen(dir) : 0;
+    if (!dir || dir[0] != '/' || len + 1 > sizeof(g_store_dir) ||
+        strstr(dir, "..") != 0) {
+        dir = IDENTITY_STORE_DIR_DEFAULT;
+        len = (unsigned long)strlen(dir);
+    }
+    while (len > 1 && dir[len - 1] == '/') {
+        len--;
+    }
+    for (unsigned long i = 0; i < len; i++) {
+        g_store_dir[i] = dir[i];
+    }
+    g_store_dir[len] = 0;
+    unsigned long pos = 0;
+    for (unsigned long i = 0; i < len && pos + 1 < sizeof(g_store_path); i++) {
+        g_store_path[pos++] = g_store_dir[i];
+    }
+    if (pos == 0 || g_store_path[pos - 1] != '/') {
+        if (pos + 1 < sizeof(g_store_path)) {
+            g_store_path[pos++] = '/';
+        }
+    }
+    const char *name = IDENTITY_STORE_NAME;
+    for (unsigned long i = 0; name[i] && pos + 1 < sizeof(g_store_path); i++) {
+        g_store_path[pos++] = name[i];
+    }
+    g_store_path[pos] = 0;
+}
 
 static int identity_storage_load(void *ctx, oa_user_t *users,
                                  int max_users, uint32_t *next_uid) {
     (void)ctx;
-    long fd = fs_open(IDENTITY_STORE_PATH, FS_O_RDONLY);
+    long fd = fs_open(g_store_path, FS_O_RDONLY);
     if (fd < 0) {
         return 0; /* no file yet: identity_init creates default admin */
     }
@@ -57,18 +95,18 @@ static int identity_storage_save(void *ctx, const oa_user_t *users,
     if (rc != OA_AUTH_OK) {
         return rc;
     }
-    long fd = fs_open(IDENTITY_STORE_PATH,
+    long fd = fs_open(g_store_path,
                       FS_O_WRONLY | FS_O_CREAT | FS_O_TRUNC);
     if (fd == FS_ENOENT) {
-        (void)fs_mkdir("/etc");
-        fd = fs_open(IDENTITY_STORE_PATH,
+        (void)fs_mkdir(g_store_dir);
+        fd = fs_open(g_store_path,
                      FS_O_WRONLY | FS_O_CREAT | FS_O_TRUNC);
     }
     if (fd < 0) {
         return (int)fd;
     }
     long written = fs_write((int)fd, g_store_buf, len);
-    (void)fs_chmod(IDENTITY_STORE_PATH, 0600);
+    (void)fs_chmod(g_store_path, 0600);
     (void)fs_close((int)fd);
     if (written != (long)len) {
         return written < 0 ? (int)written : OA_AUTH_ENOSPC;
@@ -436,6 +474,7 @@ static void wait_vfs_ready(void) {
 }
 
 int main(void) {
+    configure_store_path();
     wait_vfs_ready();
     if (policy_init(0) != OA_AUTH_OK ||
         identity_set_storage(&g_storage_ops, 0) != OA_AUTH_OK ||

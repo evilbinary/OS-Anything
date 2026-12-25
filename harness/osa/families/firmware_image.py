@@ -833,7 +833,7 @@ def _install_user_files(
                 continue
             base_lba = int(fmt.get("lba", 114688))
             for path, data in expanded:
-                mode = 0o100600 if path == "etc/users.json" else None
+                mode = 0o100600 if path.endswith("/users.json") or path == "users.json" else None
                 install_ext2_file(disk_path, path, data, base_lba, mode=mode)
             return
 
@@ -922,8 +922,26 @@ def _users_json_bytes(build_cfg: dict) -> bytes | None:
             "\n").encode("utf-8")
 
 
+def _identity_store_dir(assembly_plan: dict | None) -> str:
+    default = "/etc"
+    instances = (assembly_plan or {}).get("instances") or {}
+    inst = instances.get("identity") or {}
+    cfg = inst.get("config") if isinstance(inst, dict) else {}
+    if not isinstance(cfg, dict):
+        cfg = {}
+    nested = cfg.get("config") if isinstance(cfg.get("config"), dict) else {}
+    raw = nested.get("store_dir") or cfg.get("store_dir")
+    if not isinstance(raw, str) or not raw.startswith("/") or ".." in raw:
+        return default
+    clean = raw.rstrip("/")
+    if not clean or len(clean) >= 64:
+        return default
+    return clean
+
+
 def _fstab_text(run_cfg: dict, app_layout: dict,
-                build_cfg: dict | None = None) -> str | None:
+                build_cfg: dict | None = None,
+                store_dir: str = "/etc") -> str | None:
     """Render image /etc/fstab from run mounts and app mount configs."""
     lines: list[str] = []
     bind_lines: list[str] = []
@@ -932,9 +950,12 @@ def _fstab_text(run_cfg: dict, app_layout: dict,
         source = str(mount.get("source") or "")
         if path.startswith("/") and source.startswith("/"):
             bind_lines.append(f"{path} {source}")
-    if (build_cfg and build_cfg.get("users") and
-            not any(line.startswith("/etc ") for line in bind_lines)):
-        bind_lines.append("/etc /ext2/etc")
+    if build_cfg and build_cfg.get("users"):
+        store = _identity_store_dir({"instances": {
+            "identity": {"config": {"config": {"store_dir": store_dir}}}
+        }})
+        if not any(line.startswith(store + " ") for line in bind_lines):
+            bind_lines.append(f"{store} /ext2{store}")
     if bind_lines:
         lines.append("# target source")
         lines.extend(bind_lines)
@@ -2851,12 +2872,13 @@ def build(
                 data = bytes(size)
             ext2_files.append({"path": file_spec["path"], "data": data})
         users_data = _users_json_bytes(build_cfg)
+        store_dir = _identity_store_dir(assembly_plan)
         if users_data is not None:
             ext2_files.append({
-                "path": "etc/users.json",
+                "path": store_dir.lstrip("/") + "/users.json",
                 "data": users_data,
             })
-        fstab = _fstab_text(run_cfg, app_layout, build_cfg)
+        fstab = _fstab_text(run_cfg, app_layout, build_cfg, store_dir)
         if fstab is not None:
             ext2_files.append({
                 "path": "etc/fstab",

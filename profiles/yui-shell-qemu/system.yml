@@ -254,6 +254,8 @@ assembly:
       - vfs
       - service
       startup: true
+      config:
+        store_dir: /etc
     policy:
       component: system/policy
       embed: true

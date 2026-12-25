@@ -62,7 +62,7 @@ display0 与窗口分辨率 1280×720：
 ## 会话与非 root 桌面
 
 `yui-shell-qemu` 启动 `identity` / `policy` / `audit` / `login` EL0 服务与 root
-`session-launcher`：profile 的 `build.users` 在构建期生成 ext2 中的
+`session-launcher`：profile 的 `identity.config.store_dir: /etc`（可改为其他绝对目录）和 `build.users` 在构建期生成 ext2 中的
 `/etc/users.json`（version 1 紧凑 JSON，仅 16 字符 salt + 1000 次迭代
 SHA-256 PIN hash，文件权限 0600），并自动将 `/etc` bind 到 `/ext2/etc`；
 profile 预置两个账号：`evil`（admin, uid=1000, avatar plant）与

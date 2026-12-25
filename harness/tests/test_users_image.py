@@ -11,6 +11,7 @@ import unittest
 from osa.families.firmware_image import (
     _fstab_text,
     _identity_pin_hash,
+    _identity_store_dir,
     _users_json_bytes,
 )
 
@@ -94,6 +95,23 @@ class UsersImageTest(unittest.TestCase):
         )
         self.assertIn("/etc /custom/etc", custom)
         self.assertNotIn("/etc /ext2/etc", custom)
+
+    def test_store_dir_config(self) -> None:
+        plan = {"instances": {"identity": {
+            "config": {"config": {"store_dir": "/data/accounts"}}
+        }}}
+        self.assertEqual(_identity_store_dir(plan), "/data/accounts")
+        self.assertEqual(_identity_store_dir({"instances": {
+            "identity": {"config": {"store_dir": "/var/accounts/"}}
+        }}), "/var/accounts")
+        self.assertEqual(_identity_store_dir({"instances": {
+            "identity": {"config": {"config": {"store_dir": "../bad"}}}
+        }}), "/etc")
+        text = _fstab_text(
+            {"mounts": []}, {}, sample_users(), "/data/accounts"
+        )
+        self.assertIn("/data/accounts /ext2/data/accounts", text)
+        self.assertNotIn("/etc /ext2/etc", text)
 
 
 if __name__ == "__main__":
