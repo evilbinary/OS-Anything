@@ -3946,14 +3946,14 @@
       "selector": "#lock_hero_avatar",
       "style": {
         "bgColor": "#89B4FA",
-        "borderRadius": 80
+        "borderRadius": 40
       }
     },
     {
       "selector": "#lock_hero_initial",
       "style": {
         "color": "#FFFFFF",
-        "fontSize": 56,
+        "fontSize": 28,
         "fontWeight": "bold"
       }
     },
@@ -3976,11 +3976,10 @@
     {
       "selector": "Button.lock-arrow",
       "style": {
-        "bgColor": "#007AFF",
-        "color": "#FFFFFF",
-        "borderRadius": 10,
-        "fontSize": 18,
-        "fontWeight": "bold"
+        "bgColor": "transparent",
+        "borderWidth": 0,
+        "color": "#4B5563",
+        "borderRadius": 14
       }
     }
   ]

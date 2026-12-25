@@ -1127,12 +1127,12 @@
               "type": "View",
               "variant": "lock-hero-avatar",
               "position": [
-                560,
-                148
+                600,
+                188
               ],
               "size": [
-                160,
-                160
+                80,
+                80
               ],
               "layout": {
                 "type": "absolute"
@@ -1147,8 +1147,8 @@
                     0
                   ],
                   "size": [
-                    160,
-                    160
+                    80,
+                    80
                   ],
                   "text": "",
                   "textAlign": "center"
@@ -1161,7 +1161,7 @@
               "variant": "lock-hero-name",
               "position": [
                 0,
-                328
+                280
               ],
               "size": [
                 1280,
@@ -1176,7 +1176,7 @@
               "variant": "lock-subtitle",
               "position": [
                 0,
-                372
+                324
               ],
               "size": [
                 1280,
@@ -1190,10 +1190,10 @@
               "type": "Input",
               "position": [
                 500,
-                424
+                374
               ],
               "size": [
-                240,
+                280,
                 32
               ],
               "placeholder": "Enter PIN",
@@ -1206,21 +1206,24 @@
               "variant": "lock-arrow",
               "position": [
                 748,
-                424
+                376
               ],
               "size": [
-                32,
-                32
+                28,
+                28
               ],
-              "text": ">",
-              "events": {}
+              "text": "",
+              "events": {},
+              "icon": "/apps/yui-shell/assets/lock_arrow.png",
+              "iconSize": 18,
+              "iconAlign": "center"
             },
             {
               "id": "lock_hint",
               "type": "Label",
               "position": [
                 0,
-                476
+                424
               ],
               "size": [
                 1280,
