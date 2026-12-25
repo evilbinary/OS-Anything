@@ -526,6 +526,7 @@ static int test_tasks(void) {
     if (ok) {
         tap_layer("tasks_row_0");
         ok = ui_text_contains("tasks_detail", "PID") &&
+             ui_text_contains("tasks_detail", "UID") &&
              ui_text_contains("tasks_detail", "Memory");
     }
     if (ok) {
@@ -543,6 +544,7 @@ static int test_tasks(void) {
     if (ok) {
         tap_layer("tasks_row_0");
         ok = ui_text_contains("tasks_detail", "PID") &&
+             ui_text_contains("tasks_detail", "UID") &&
              ui_text_contains("tasks_detail", "Memory");
     }
     if (ok) {

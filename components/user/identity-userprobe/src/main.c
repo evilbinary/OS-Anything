@@ -11,6 +11,24 @@
 
 #include "mk.h"
 
+static int text_contains(const char *text, const char *needle) {
+    if (!text || !needle || !needle[0]) {
+        return 0;
+    }
+    for (const char *p = text; *p; p++) {
+        const char *a = p;
+        const char *b = needle;
+        while (*a && *b && *a == *b) {
+            a++;
+            b++;
+        }
+        if (!*b) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int main(void) {
     long uid = mk_getuid();
     long euid = mk_geteuid();
@@ -19,7 +37,13 @@ int main(void) {
     int setuid_deny = mk_setuid(0) < 0;
     int kill_deny = mk_kill(1) < 0;
     int spawn_deny = mk_spawn_user("userprobe", 0) < 0;
-    int ok = uid_ok && cap_ok && setuid_deny && kill_deny && spawn_deny;
+    char psbuf[2048];
+    long pslen = mk_task_info(psbuf, sizeof(psbuf));
+    int ps_ok = pslen > 0 && text_contains(psbuf, "UID") &&
+                text_contains(psbuf, "userprobe") &&
+                text_contains(psbuf, "1001");
+    int ok = uid_ok && cap_ok && setuid_deny && kill_deny && spawn_deny &&
+             ps_ok;
 
     mk_console_puts("[identity-userprobe] ");
     mk_console_puts(uid_ok ? "uid=1001 " : "uid=fail ");
@@ -27,6 +51,7 @@ int main(void) {
     mk_console_puts(setuid_deny ? "setuid_deny=1 " : "setuid_deny=0 ");
     mk_console_puts(kill_deny ? "kill_deny=1 " : "kill_deny=0 ");
     mk_console_puts(spawn_deny ? "spawn_deny=1 " : "spawn_deny=0 ");
+    mk_console_puts(ps_ok ? "ps_uid=1 " : "ps_uid=0 ");
     mk_console_puts(ok ? "ok=1\n" : "ok=0\n");
     mk_exit(ok ? 0 : 1);
 }

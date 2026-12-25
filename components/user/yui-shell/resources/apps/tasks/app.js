@@ -136,7 +136,8 @@ function tasksParse(raw) {
       memRaw: tok[6],
       memKb: tasksParseMemKb(tok[6]),
       exit: parseInt(tok[7], 10) || 0,
-      cpuPct: cpuPct
+      cpuPct: cpuPct,
+      uid: parseInt(tok[9], 10) || 0
     });
   }
   return out;
@@ -272,6 +273,10 @@ function tasksRender() {
         change: { text: "" + t.pid, variant: "task-cell" + selSuffix }
       });
       updates.push({
+        target: rowId + "_uid",
+        change: { text: "" + t.uid, variant: "task-cell" + selSuffix }
+      });
+      updates.push({
         target: rowId + "_state",
         change: {
           text: tasksTitleCase(t.state),
@@ -332,6 +337,7 @@ function tasksRender() {
     var d = tasks[TasksState.selected];
     detailText = "PID " + d.pid + " · " + d.name + " · " +
                  tasksTitleCase(d.state) + " · " + d.level +
+                 " · UID " + d.uid +
                  " · CPU " + d.cpuPct + "% · Memory " + d.memRaw +
                  " · PPID " + d.ppid + " · Core " + d.core +
                  " · Exit " + d.exit;

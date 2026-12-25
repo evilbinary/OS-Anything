@@ -17,7 +17,7 @@ PYTHONPATH=harness python -m osa run --system identity-qemu --quiet
 - `login-fail` / `admin-login` / `create-user` / `admin-policy`
 - `alice-login` / `standard-denied` / `self-pin` / `pin-change-relogin`
 - `lock-unlock` / `guest` / `audit` / `services` / `process-uid` / `login-spawn` / `done ok=1`
-- `[identity-userprobe] uid=1001 cap=1 setuid_deny=1 kill_deny=1 spawn_deny=1 ok=1`
+- `[identity-userprobe] uid=1001 cap=1 setuid_deny=1 kill_deny=1 spawn_deny=1 ps_uid=1 ok=1`
 - 审计 JSONL 行（`[identity-audit] {...}`）及 `"reason":"policy_denied"`
 
 ## 范围

@@ -43,7 +43,7 @@ verify:
     - "[identity-selftest] services ok=1"
     - "[identity-selftest] process-uid ok=1"
     - "[identity-selftest] login-spawn ok=1"
-    - "[identity-userprobe] uid=1001 cap=1 setuid_deny=1 kill_deny=1 spawn_deny=1 ok=1"
+    - "[identity-userprobe] uid=1001 cap=1 setuid_deny=1 kill_deny=1 spawn_deny=1 ps_uid=1 ok=1"
     - "[identity-selftest] done ok=1"
     - "\"reason\":\"policy_denied\""
 
@@ -86,9 +86,9 @@ assembly:
     fat32: fat32@0.1.0
     ext2: ext2@0.1.0
     block: ram-blk@0.1.0
-    policy-lib: policy@0.1.0
-    audit-lib: audit@0.1.0
-    identity-lib: identity@0.1.0
+    policy-lib: services/policy@0.1.0
+    audit-lib: services/audit@0.1.0
+    identity-lib: services/identity@0.1.0
     service-core:
       component: service-core@0.1.0
       domain: service
@@ -109,17 +109,17 @@ assembly:
       embed: true
       grants: [1, 5, 15, 16, 17]
     identity:
-      component: system/identity-service
+      component: system/identity
       embed: true
       endpoint: 15
       grants: [5]
     policy:
-      component: system/policy-service
+      component: system/policy
       embed: true
       endpoint: 16
       grants: [5]
     audit:
-      component: system/audit-service
+      component: system/audit
       embed: true
       endpoint: 17
       grants: [5]

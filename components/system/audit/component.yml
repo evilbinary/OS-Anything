@@ -5,7 +5,7 @@
 
 apiVersion: osa/v0
 kind: Component
-id: audit-service
+id: audit
 role: app
 version: 0.1.0
 status: experimental

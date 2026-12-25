@@ -476,7 +476,7 @@
             12
           ],
           "size": [
-            420,
+            376,
             16
           ],
           "text": "Name",
@@ -486,25 +486,39 @@
           "id": "tasks_col_pid",
           "type": "Label",
           "position": [
-            448,
+            400,
             12
           ],
           "size": [
-            64,
+            56,
             16
           ],
           "text": "PID",
           "textAlign": "left"
         },
         {
-          "id": "tasks_col_state",
+          "id": "tasks_col_uid",
           "type": "Label",
           "position": [
-            524,
+            468,
             12
           ],
           "size": [
-            100,
+            60,
+            16
+          ],
+          "text": "UID",
+          "textAlign": "left"
+        },
+        {
+          "id": "tasks_col_state",
+          "type": "Label",
+          "position": [
+            540,
+            12
+          ],
+          "size": [
+            92,
             16
           ],
           "text": "State",
@@ -514,11 +528,11 @@
           "id": "tasks_col_cpu",
           "type": "Label",
           "position": [
-            636,
+            644,
             12
           ],
           "size": [
-            72,
+            68,
             16
           ],
           "text": "CPU %",
@@ -528,11 +542,11 @@
           "id": "tasks_col_mem",
           "type": "Label",
           "position": [
-            720,
+            724,
             12
           ],
           "size": [
-            100,
+            92,
             16
           ],
           "text": "Memory",
@@ -542,11 +556,11 @@
           "id": "tasks_col_level",
           "type": "Label",
           "position": [
-            832,
+            828,
             12
           ],
           "size": [
-            88,
+            80,
             16
           ],
           "text": "Level",
@@ -556,7 +570,7 @@
           "id": "tasks_col_core",
           "type": "Label",
           "position": [
-            932,
+            920,
             12
           ],
           "size": [
@@ -570,11 +584,11 @@
           "id": "tasks_col_ppid",
           "type": "Label",
           "position": [
-            1000,
+            988,
             12
           ],
           "size": [
-            64,
+            60,
             16
           ],
           "text": "PPID",
@@ -584,11 +598,11 @@
           "id": "tasks_col_exit",
           "type": "Label",
           "position": [
-            1076,
+            1060,
             12
           ],
           "size": [
-            60,
+            56,
             16
           ],
           "text": "Exit",
@@ -630,7 +644,7 @@
                 0
               ],
               "size": [
-                420,
+                376,
                 28
               ],
               "text": "",
@@ -644,11 +658,29 @@
               "id": "tasks_row_0_pid",
               "type": "Label",
               "position": [
-                440,
+                392,
                 0
               ],
               "size": [
-                64,
+                56,
+                28
+              ],
+              "text": "",
+              "textAlign": "left",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_0_uid",
+              "type": "Label",
+              "position": [
+                460,
+                0
+              ],
+              "size": [
+                60,
                 28
               ],
               "text": "",
@@ -662,11 +694,11 @@
               "id": "tasks_row_0_state",
               "type": "Label",
               "position": [
-                516,
+                532,
                 0
               ],
               "size": [
-                100,
+                92,
                 28
               ],
               "text": "",
@@ -680,11 +712,11 @@
               "id": "tasks_row_0_cpu",
               "type": "Label",
               "position": [
-                628,
+                636,
                 0
               ],
               "size": [
-                72,
+                68,
                 28
               ],
               "text": "",
@@ -698,11 +730,11 @@
               "id": "tasks_row_0_mem",
               "type": "Label",
               "position": [
-                712,
+                716,
                 0
               ],
               "size": [
-                100,
+                92,
                 28
               ],
               "text": "",
@@ -716,11 +748,11 @@
               "id": "tasks_row_0_level",
               "type": "Label",
               "position": [
-                824,
+                820,
                 0
               ],
               "size": [
-                88,
+                80,
                 28
               ],
               "text": "",
@@ -734,7 +766,7 @@
               "id": "tasks_row_0_core",
               "type": "Label",
               "position": [
-                924,
+                912,
                 0
               ],
               "size": [
@@ -752,11 +784,11 @@
               "id": "tasks_row_0_ppid",
               "type": "Label",
               "position": [
-                992,
+                980,
                 0
               ],
               "size": [
-                64,
+                60,
                 28
               ],
               "text": "",
@@ -770,11 +802,11 @@
               "id": "tasks_row_0_exit",
               "type": "Label",
               "position": [
-                1068,
+                1052,
                 0
               ],
               "size": [
-                60,
+                56,
                 28
               ],
               "text": "",
@@ -814,7 +846,7 @@
                 0
               ],
               "size": [
-                420,
+                376,
                 28
               ],
               "text": "",
@@ -828,11 +860,29 @@
               "id": "tasks_row_1_pid",
               "type": "Label",
               "position": [
-                440,
+                392,
                 0
               ],
               "size": [
-                64,
+                56,
+                28
+              ],
+              "text": "",
+              "textAlign": "left",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_1_uid",
+              "type": "Label",
+              "position": [
+                460,
+                0
+              ],
+              "size": [
+                60,
                 28
               ],
               "text": "",
@@ -846,11 +896,11 @@
               "id": "tasks_row_1_state",
               "type": "Label",
               "position": [
-                516,
+                532,
                 0
               ],
               "size": [
-                100,
+                92,
                 28
               ],
               "text": "",
@@ -864,11 +914,11 @@
               "id": "tasks_row_1_cpu",
               "type": "Label",
               "position": [
-                628,
+                636,
                 0
               ],
               "size": [
-                72,
+                68,
                 28
               ],
               "text": "",
@@ -882,11 +932,11 @@
               "id": "tasks_row_1_mem",
               "type": "Label",
               "position": [
-                712,
+                716,
                 0
               ],
               "size": [
-                100,
+                92,
                 28
               ],
               "text": "",
@@ -900,11 +950,11 @@
               "id": "tasks_row_1_level",
               "type": "Label",
               "position": [
-                824,
+                820,
                 0
               ],
               "size": [
-                88,
+                80,
                 28
               ],
               "text": "",
@@ -918,7 +968,7 @@
               "id": "tasks_row_1_core",
               "type": "Label",
               "position": [
-                924,
+                912,
                 0
               ],
               "size": [
@@ -936,11 +986,11 @@
               "id": "tasks_row_1_ppid",
               "type": "Label",
               "position": [
-                992,
+                980,
                 0
               ],
               "size": [
-                64,
+                60,
                 28
               ],
               "text": "",
@@ -954,11 +1004,11 @@
               "id": "tasks_row_1_exit",
               "type": "Label",
               "position": [
-                1068,
+                1052,
                 0
               ],
               "size": [
-                60,
+                56,
                 28
               ],
               "text": "",
@@ -998,7 +1048,7 @@
                 0
               ],
               "size": [
-                420,
+                376,
                 28
               ],
               "text": "",
@@ -1012,11 +1062,29 @@
               "id": "tasks_row_2_pid",
               "type": "Label",
               "position": [
-                440,
+                392,
                 0
               ],
               "size": [
-                64,
+                56,
+                28
+              ],
+              "text": "",
+              "textAlign": "left",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_2_uid",
+              "type": "Label",
+              "position": [
+                460,
+                0
+              ],
+              "size": [
+                60,
                 28
               ],
               "text": "",
@@ -1030,11 +1098,11 @@
               "id": "tasks_row_2_state",
               "type": "Label",
               "position": [
-                516,
+                532,
                 0
               ],
               "size": [
-                100,
+                92,
                 28
               ],
               "text": "",
@@ -1048,11 +1116,11 @@
               "id": "tasks_row_2_cpu",
               "type": "Label",
               "position": [
-                628,
+                636,
                 0
               ],
               "size": [
-                72,
+                68,
                 28
               ],
               "text": "",
@@ -1066,11 +1134,11 @@
               "id": "tasks_row_2_mem",
               "type": "Label",
               "position": [
-                712,
+                716,
                 0
               ],
               "size": [
-                100,
+                92,
                 28
               ],
               "text": "",
@@ -1084,11 +1152,11 @@
               "id": "tasks_row_2_level",
               "type": "Label",
               "position": [
-                824,
+                820,
                 0
               ],
               "size": [
-                88,
+                80,
                 28
               ],
               "text": "",
@@ -1102,7 +1170,7 @@
               "id": "tasks_row_2_core",
               "type": "Label",
               "position": [
-                924,
+                912,
                 0
               ],
               "size": [
@@ -1120,11 +1188,11 @@
               "id": "tasks_row_2_ppid",
               "type": "Label",
               "position": [
-                992,
+                980,
                 0
               ],
               "size": [
-                64,
+                60,
                 28
               ],
               "text": "",
@@ -1138,11 +1206,11 @@
               "id": "tasks_row_2_exit",
               "type": "Label",
               "position": [
-                1068,
+                1052,
                 0
               ],
               "size": [
-                60,
+                56,
                 28
               ],
               "text": "",
@@ -1182,7 +1250,7 @@
                 0
               ],
               "size": [
-                420,
+                376,
                 28
               ],
               "text": "",
@@ -1196,11 +1264,29 @@
               "id": "tasks_row_3_pid",
               "type": "Label",
               "position": [
-                440,
+                392,
                 0
               ],
               "size": [
-                64,
+                56,
+                28
+              ],
+              "text": "",
+              "textAlign": "left",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_3_uid",
+              "type": "Label",
+              "position": [
+                460,
+                0
+              ],
+              "size": [
+                60,
                 28
               ],
               "text": "",
@@ -1214,11 +1300,11 @@
               "id": "tasks_row_3_state",
               "type": "Label",
               "position": [
-                516,
+                532,
                 0
               ],
               "size": [
-                100,
+                92,
                 28
               ],
               "text": "",
@@ -1232,11 +1318,11 @@
               "id": "tasks_row_3_cpu",
               "type": "Label",
               "position": [
-                628,
+                636,
                 0
               ],
               "size": [
-                72,
+                68,
                 28
               ],
               "text": "",
@@ -1250,11 +1336,11 @@
               "id": "tasks_row_3_mem",
               "type": "Label",
               "position": [
-                712,
+                716,
                 0
               ],
               "size": [
-                100,
+                92,
                 28
               ],
               "text": "",
@@ -1268,11 +1354,11 @@
               "id": "tasks_row_3_level",
               "type": "Label",
               "position": [
-                824,
+                820,
                 0
               ],
               "size": [
-                88,
+                80,
                 28
               ],
               "text": "",
@@ -1286,7 +1372,7 @@
               "id": "tasks_row_3_core",
               "type": "Label",
               "position": [
-                924,
+                912,
                 0
               ],
               "size": [
@@ -1304,11 +1390,11 @@
               "id": "tasks_row_3_ppid",
               "type": "Label",
               "position": [
-                992,
+                980,
                 0
               ],
               "size": [
-                64,
+                60,
                 28
               ],
               "text": "",
@@ -1322,11 +1408,11 @@
               "id": "tasks_row_3_exit",
               "type": "Label",
               "position": [
-                1068,
+                1052,
                 0
               ],
               "size": [
-                60,
+                56,
                 28
               ],
               "text": "",
@@ -1366,7 +1452,7 @@
                 0
               ],
               "size": [
-                420,
+                376,
                 28
               ],
               "text": "",
@@ -1380,11 +1466,29 @@
               "id": "tasks_row_4_pid",
               "type": "Label",
               "position": [
-                440,
+                392,
                 0
               ],
               "size": [
-                64,
+                56,
+                28
+              ],
+              "text": "",
+              "textAlign": "left",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_4_uid",
+              "type": "Label",
+              "position": [
+                460,
+                0
+              ],
+              "size": [
+                60,
                 28
               ],
               "text": "",
@@ -1398,11 +1502,11 @@
               "id": "tasks_row_4_state",
               "type": "Label",
               "position": [
-                516,
+                532,
                 0
               ],
               "size": [
-                100,
+                92,
                 28
               ],
               "text": "",
@@ -1416,11 +1520,11 @@
               "id": "tasks_row_4_cpu",
               "type": "Label",
               "position": [
-                628,
+                636,
                 0
               ],
               "size": [
-                72,
+                68,
                 28
               ],
               "text": "",
@@ -1434,11 +1538,11 @@
               "id": "tasks_row_4_mem",
               "type": "Label",
               "position": [
-                712,
+                716,
                 0
               ],
               "size": [
-                100,
+                92,
                 28
               ],
               "text": "",
@@ -1452,11 +1556,11 @@
               "id": "tasks_row_4_level",
               "type": "Label",
               "position": [
-                824,
+                820,
                 0
               ],
               "size": [
-                88,
+                80,
                 28
               ],
               "text": "",
@@ -1470,7 +1574,7 @@
               "id": "tasks_row_4_core",
               "type": "Label",
               "position": [
-                924,
+                912,
                 0
               ],
               "size": [
@@ -1488,11 +1592,11 @@
               "id": "tasks_row_4_ppid",
               "type": "Label",
               "position": [
-                992,
+                980,
                 0
               ],
               "size": [
-                64,
+                60,
                 28
               ],
               "text": "",
@@ -1506,11 +1610,11 @@
               "id": "tasks_row_4_exit",
               "type": "Label",
               "position": [
-                1068,
+                1052,
                 0
               ],
               "size": [
-                60,
+                56,
                 28
               ],
               "text": "",
@@ -1550,7 +1654,7 @@
                 0
               ],
               "size": [
-                420,
+                376,
                 28
               ],
               "text": "",
@@ -1564,11 +1668,29 @@
               "id": "tasks_row_5_pid",
               "type": "Label",
               "position": [
-                440,
+                392,
                 0
               ],
               "size": [
-                64,
+                56,
+                28
+              ],
+              "text": "",
+              "textAlign": "left",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_5_uid",
+              "type": "Label",
+              "position": [
+                460,
+                0
+              ],
+              "size": [
+                60,
                 28
               ],
               "text": "",
@@ -1582,11 +1704,11 @@
               "id": "tasks_row_5_state",
               "type": "Label",
               "position": [
-                516,
+                532,
                 0
               ],
               "size": [
-                100,
+                92,
                 28
               ],
               "text": "",
@@ -1600,11 +1722,11 @@
               "id": "tasks_row_5_cpu",
               "type": "Label",
               "position": [
-                628,
+                636,
                 0
               ],
               "size": [
-                72,
+                68,
                 28
               ],
               "text": "",
@@ -1618,11 +1740,11 @@
               "id": "tasks_row_5_mem",
               "type": "Label",
               "position": [
-                712,
+                716,
                 0
               ],
               "size": [
-                100,
+                92,
                 28
               ],
               "text": "",
@@ -1636,11 +1758,11 @@
               "id": "tasks_row_5_level",
               "type": "Label",
               "position": [
-                824,
+                820,
                 0
               ],
               "size": [
-                88,
+                80,
                 28
               ],
               "text": "",
@@ -1654,7 +1776,7 @@
               "id": "tasks_row_5_core",
               "type": "Label",
               "position": [
-                924,
+                912,
                 0
               ],
               "size": [
@@ -1672,11 +1794,11 @@
               "id": "tasks_row_5_ppid",
               "type": "Label",
               "position": [
-                992,
+                980,
                 0
               ],
               "size": [
-                64,
+                60,
                 28
               ],
               "text": "",
@@ -1690,11 +1812,11 @@
               "id": "tasks_row_5_exit",
               "type": "Label",
               "position": [
-                1068,
+                1052,
                 0
               ],
               "size": [
-                60,
+                56,
                 28
               ],
               "text": "",
@@ -1734,7 +1856,7 @@
                 0
               ],
               "size": [
-                420,
+                376,
                 28
               ],
               "text": "",
@@ -1748,11 +1870,29 @@
               "id": "tasks_row_6_pid",
               "type": "Label",
               "position": [
-                440,
+                392,
                 0
               ],
               "size": [
-                64,
+                56,
+                28
+              ],
+              "text": "",
+              "textAlign": "left",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_6_uid",
+              "type": "Label",
+              "position": [
+                460,
+                0
+              ],
+              "size": [
+                60,
                 28
               ],
               "text": "",
@@ -1766,11 +1906,11 @@
               "id": "tasks_row_6_state",
               "type": "Label",
               "position": [
-                516,
+                532,
                 0
               ],
               "size": [
-                100,
+                92,
                 28
               ],
               "text": "",
@@ -1784,11 +1924,11 @@
               "id": "tasks_row_6_cpu",
               "type": "Label",
               "position": [
-                628,
+                636,
                 0
               ],
               "size": [
-                72,
+                68,
                 28
               ],
               "text": "",
@@ -1802,11 +1942,11 @@
               "id": "tasks_row_6_mem",
               "type": "Label",
               "position": [
-                712,
+                716,
                 0
               ],
               "size": [
-                100,
+                92,
                 28
               ],
               "text": "",
@@ -1820,11 +1960,11 @@
               "id": "tasks_row_6_level",
               "type": "Label",
               "position": [
-                824,
+                820,
                 0
               ],
               "size": [
-                88,
+                80,
                 28
               ],
               "text": "",
@@ -1838,7 +1978,7 @@
               "id": "tasks_row_6_core",
               "type": "Label",
               "position": [
-                924,
+                912,
                 0
               ],
               "size": [
@@ -1856,11 +1996,11 @@
               "id": "tasks_row_6_ppid",
               "type": "Label",
               "position": [
-                992,
+                980,
                 0
               ],
               "size": [
-                64,
+                60,
                 28
               ],
               "text": "",
@@ -1874,11 +2014,11 @@
               "id": "tasks_row_6_exit",
               "type": "Label",
               "position": [
-                1068,
+                1052,
                 0
               ],
               "size": [
-                60,
+                56,
                 28
               ],
               "text": "",
@@ -1918,7 +2058,7 @@
                 0
               ],
               "size": [
-                420,
+                376,
                 28
               ],
               "text": "",
@@ -1932,11 +2072,29 @@
               "id": "tasks_row_7_pid",
               "type": "Label",
               "position": [
-                440,
+                392,
                 0
               ],
               "size": [
-                64,
+                56,
+                28
+              ],
+              "text": "",
+              "textAlign": "left",
+              "events": {
+                "onClick": "@tasksRowClick"
+              },
+              "variant": "task-cell"
+            },
+            {
+              "id": "tasks_row_7_uid",
+              "type": "Label",
+              "position": [
+                460,
+                0
+              ],
+              "size": [
+                60,
                 28
               ],
               "text": "",
@@ -1950,11 +2108,11 @@
               "id": "tasks_row_7_state",
               "type": "Label",
               "position": [
-                516,
+                532,
                 0
               ],
               "size": [
-                100,
+                92,
                 28
               ],
               "text": "",
@@ -1968,11 +2126,11 @@
               "id": "tasks_row_7_cpu",
               "type": "Label",
               "position": [
-                628,
+                636,
                 0
               ],
               "size": [
-                72,
+                68,
                 28
               ],
               "text": "",
@@ -1986,11 +2144,11 @@
               "id": "tasks_row_7_mem",
               "type": "Label",
               "position": [
-                712,
+                716,
                 0
               ],
               "size": [
-                100,
+                92,
                 28
               ],
               "text": "",
@@ -2004,11 +2162,11 @@
               "id": "tasks_row_7_level",
               "type": "Label",
               "position": [
-                824,
+                820,
                 0
               ],
               "size": [
-                88,
+                80,
                 28
               ],
               "text": "",
@@ -2022,7 +2180,7 @@
               "id": "tasks_row_7_core",
               "type": "Label",
               "position": [
-                924,
+                912,
                 0
               ],
               "size": [
@@ -2040,11 +2198,11 @@
               "id": "tasks_row_7_ppid",
               "type": "Label",
               "position": [
-                992,
+                980,
                 0
               ],
               "size": [
-                64,
+                60,
                 28
               ],
               "text": "",
@@ -2058,11 +2216,11 @@
               "id": "tasks_row_7_exit",
               "type": "Label",
               "position": [
-                1068,
+                1052,
                 0
               ],
               "size": [
-                60,
+                56,
                 28
               ],
               "text": "",
