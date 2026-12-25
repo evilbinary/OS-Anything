@@ -11,7 +11,7 @@
  
  #define THEME_MAX_TOKENS 320
  #define THEME_NAME_LEN   48
-@@ -212,7 +210,7 @@
+@@ -245,7 +243,7 @@
  }
  
  static const char* theme_dir(void) {
@@ -20,7 +20,7 @@
      if (env != NULL && env[0] != 0)
          snprintf(g_dir, sizeof(g_dir), "%s", env);
      else
-@@ -223,38 +221,7 @@
+@@ -256,38 +254,7 @@
  /* ---- file IO ------------------------------------------------------------- */
  
  static char* read_text_file(const char* path, int* len) {

@@ -56,3 +56,64 @@ const oa_block_ops_t usb_xhci_sc8280xp_ops = {
     .write = usb_xhci_write_instance,
     .flush = usb_xhci_flush_instance,
 };
+
+#ifndef OA_BLOCK_OPS_ONLY
+#define USB_BLOCK_HANDLES 2
+
+static int g_usb_block_handles[USB_BLOCK_HANDLES];
+
+static int usb_block_handle_valid(int dev) {
+    return dev >= 0 && dev < USB_BLOCK_HANDLES && g_usb_block_handles[dev];
+}
+
+int block_open(const char *name) {
+    (void)name;
+    if (usb_xhci_sc8280xp_ops.init(0) != 0) {
+        return -2;
+    }
+    for (int i = 0; i < USB_BLOCK_HANDLES; i++) {
+        if (!g_usb_block_handles[i]) {
+            g_usb_block_handles[i] = 1;
+            return i;
+        }
+    }
+    return -12;
+}
+
+int block_close(int dev) {
+    if (!usb_block_handle_valid(dev)) {
+        return -22;
+    }
+    g_usb_block_handles[dev] = 0;
+    return 0;
+}
+
+unsigned long long block_capacity(int dev) {
+    return usb_block_handle_valid(dev)
+               ? usb_xhci_sc8280xp_ops.capacity(0)
+               : 0;
+}
+
+int block_read(int dev, unsigned long long lba,
+               unsigned int count, unsigned char *buf) {
+    if (!usb_block_handle_valid(dev)) {
+        return -22;
+    }
+    return usb_xhci_sc8280xp_ops.read(0, lba, count, buf);
+}
+
+int block_write(int dev, unsigned long long lba,
+                unsigned int count, const unsigned char *buf) {
+    if (!usb_block_handle_valid(dev)) {
+        return -22;
+    }
+    return usb_xhci_sc8280xp_ops.write(0, lba, count, buf);
+}
+
+int block_flush(int dev) {
+    if (!usb_block_handle_valid(dev)) {
+        return -22;
+    }
+    return usb_xhci_sc8280xp_ops.flush(0);
+}
+#endif /* OA_BLOCK_OPS_ONLY */
