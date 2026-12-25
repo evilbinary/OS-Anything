@@ -3907,7 +3907,7 @@
     {
       "selector": "View.lock-avatar",
       "style": {
-        "borderRadius": 10
+        "borderRadius": 18
       }
     },
     {
@@ -3945,7 +3945,7 @@
       "selector": "#lock_hero_avatar",
       "style": {
         "bgColor": "#89B4FA",
-        "borderRadius": 36
+        "borderRadius": 80
       }
     },
     {

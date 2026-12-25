@@ -13,10 +13,10 @@ display0 与窗口分辨率 1280×720：
   Files / Terminal / Editor / Browser / Music / Gallery / Store / Task Manager / Settings
 - iOS 风格 Control Center 快捷面板：2×2 圆角磁贴（Wi-Fi / Battery /
   Volume / Bluetooth）+ Lock / Logout 会话操作；多用户锁屏为全屏极简页面，
-  中央只显示当前选中用户的一个无边框圆角方形大头像（彩色底+首字母）、
+  中央只显示当前选中用户的一个无边框圆形大头像（彩色底+首字母）、
   显示名与角色；下方 PIN Input 高 32，右侧只有箭头按钮，锁屏无其他按钮，
   输入框支持 Enter 提交（箭头/Enter 均触发解锁或切换）；左下角 Accounts
-  列表提供最多 8 个无边框账号项（圆角小头像+名称+角色），点击切换选中用户
+  列表提供最多 8 个无边框账号项（圆形小头像+名称+角色），点击切换选中用户
   并更新中央头像与名称，经 `MK_EP_LOGIN` 执行 LOCK/UNLOCK/LOGOUT/SWITCH
 - 两套主题（`themes/dark.json` + `themes/light.json`，`lib/theme.js` 提供
   watch-os 风格 Theme API）：JSON UI（`ui.json`、`apps/*/app.json`、Store 包）
@@ -68,9 +68,9 @@ profile 通过 `seed_user`/`seed_pin` 配置第二个标准用户 `alice/2468 (u
 用户主题配置写入 `/users/1000/yui-shell-config.json`。
 
 锁屏页通过 `OA_IDW_OP_USER_LIST` 拉取公开用户列表，中央显示当前选中用户
-（默认 `yui` 管理员）的无边框圆角大头像/名称/角色，下方 PIN 输入框支持
+（默认 `yui` 管理员）的无边框圆形大头像/名称/角色，下方 PIN 输入框支持
 Enter 提交或点击右侧箭头按钮；左下角 Accounts 列表显示 `yui` 与 `alice`
-（标准用户）的圆角小头像/名称/角色并支持点击切换选中用户（中央头像与
+（标准用户）的圆形小头像/名称/角色并支持点击切换选中用户（中央头像与
 名称同步更新）。锁屏验证：切换选中用户 & Enter 提交错误 PIN `0000` 被拒 →
 箭头按钮提交 `1234` 解锁当前用户；再次锁屏选 `alice` 输入 `2468` →
 `OA_LGW_OP_SWITCH` → identity `SESSION_SWITCH` → login manager 以 uid=1001
@@ -91,7 +91,7 @@ PYTHONPATH=harness python -m osa run --system yui-shell-qemu -j 8 --quiet
 - `yui-shell.png`：桌面主页（暗色主题）
 - `yui-shell-panel.png`：打开 Control Center 面板
 - `yui-shell-panel-light.png`：亮色主题下的 Control Center 与桌面
-- `yui-shell-lock.png`：全屏极简多用户锁屏（中央无边框圆角大头像/显示名/
+- `yui-shell-lock.png`：全屏极简多用户锁屏（中央无边框圆形大头像/显示名/
   角色、PIN 输入框+右侧箭头、左下角 Accounts 无边框账号列表与选中高亮）
 - `yui-shell-multi.png`：Files 与 Terminal 两个应用窗口同时打开时的
   合成桌面截图（1280×720；xserver 在 `XCLIENT_OP_DISPLAY_INFO` 中返回
