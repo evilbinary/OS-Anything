@@ -15,7 +15,10 @@
 #include "mk.h"
 #include "fs.h"
 #include "service.h"
+#include "oa_auth_types.h"
 #include "oa_auth_wire.h"
+#include "oa_config.h"
+#include "libuser.h"
 
 #include <string.h>
 
@@ -29,6 +32,31 @@ static int wait_service(const char *name) {
         mk_sleep_ticks(1);
     }
     return -1;
+}
+
+static int seed_user(uint32_t admin_sid) {
+    const char *name = oa_instance_config_get("session-launcher", "seed_user");
+    const char *pin = oa_instance_config_get("session-launcher", "seed_pin");
+    if (!name || !name[0]) {
+        return 1;
+    }
+    if (!pin || !pin[0]) {
+        return 0;
+    }
+    int uid = oa_instance_config_get_int("session-launcher", "seed_uid", 1001);
+    mk_msg_t msg;
+    memset(&msg, 0, sizeof(msg));
+    msg.label = OA_IDW_OP_USER_CREATE;
+    msg.words[0] = (unsigned long)admin_sid;
+    msg.words[1] = (unsigned long)uid;
+    msg.words[2] = OA_ROLE_STANDARD;
+    oa_wire_put_text(msg.words, 3, 2, name);
+    oa_wire_put_text(msg.words, 5, 2, pin);
+    long rc = mk_ipc_call(MK_EP_IDENTITY, &msg);
+    if (rc < 0) {
+        return 0;
+    }
+    return msg.code == 0 || msg.code == OA_AUTH_EBUSY;
 }
 
 static int prepare_dir(void) {
@@ -87,6 +115,11 @@ int main(void) {
     if (!login_ok) {
         mk_exit(1);
     }
+    if (oa_instance_config_get("session-launcher", "seed_user")) {
+        int seeded = seed_user((uint32_t)msg.words[0]);
+        mk_console_puts(seeded ? "[session] seed ok=1\n"
+                               : "[session] seed ok=0\n");
+    }
 
     mk_msg_t st;
     memset(&st, 0, sizeof(st));
@@ -101,18 +134,32 @@ int main(void) {
         mk_exit(1);
     }
 
-    /* Stay alive as the root login layer and observe session termination
-     * after the user desktop calls LOGOUT. */
+    /* Stay alive as the root login layer and observe session switch/logout. */
+    uint32_t last_uid = (uint32_t)st.words[1];
     for (;;) {
-        mk_sleep_ticks(100);
+        mk_sleep_ticks(10);
         mk_msg_t cur;
         memset(&cur, 0, sizeof(cur));
         cur.label = OA_LGW_OP_STATUS;
         long qrc = mk_ipc_call(MK_EP_LOGIN, &cur);
-        if (qrc >= 0 && cur.code == 0 &&
-            cur.words[0] == OA_LGW_STATE_IDLE) {
+        if (qrc < 0 || cur.code != 0) {
+            continue;
+        }
+        uint32_t state = (uint32_t)cur.words[0];
+        if (state == OA_LGW_STATE_IDLE) {
             mk_console_puts("[session] logout ok=1\n");
             mk_exit(0);
+        }
+        uint32_t uid = (uint32_t)cur.words[1];
+        if (state == OA_LGW_STATE_ACTIVE && uid != 0 && uid != last_uid) {
+            char line[64];
+            int n = oa_snprintf(line, sizeof(line),
+                                "[session] switch ok=1 uid=%u\n",
+                                (unsigned int)uid);
+            if (n > 0) {
+                mk_console_puts(line);
+            }
+            last_uid = uid;
         }
     }
 }

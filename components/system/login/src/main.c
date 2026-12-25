@@ -23,6 +23,7 @@ typedef struct {
     uint32_t uid;
     uint32_t role;
     long child_pid;
+    char app[16];
 } login_state_t;
 
 static login_state_t g_state;
@@ -185,6 +186,10 @@ static int handle_login(mk_msg_t *msg) {
     g_state.uid = uid;
     g_state.role = role;
     g_state.child_pid = child;
+    memset(g_state.app, 0, sizeof(g_state.app));
+    for (unsigned long i = 0; i + 1 < sizeof(g_state.app) && app[i]; i++) {
+        g_state.app[i] = app[i];
+    }
     audit_event(uid, role, sid, uid, OA_AUTH_EVENT_LOGIN_OK,
                 OA_AUTH_RESULT_OK, OA_AUTH_LEVEL_INFO, "session",
                 "login_ok");
@@ -279,6 +284,88 @@ static int handle_logout(mk_msg_t *msg) {
     return rc;
 }
 
+static int handle_switch(mk_msg_t *msg) {
+    if (!g_state.active || !g_state.locked) {
+        return OA_AUTH_EACCES;
+    }
+    if (msg->uid != 0 && msg->uid != (long)g_state.uid) {
+        return OA_AUTH_EPERM;
+    }
+    char name[32];
+    char pin[16];
+    oa_wire_get_text(msg->words, 0, 4, name, sizeof(name));
+    oa_wire_get_text(msg->words, 4, 2, pin, sizeof(pin));
+    if (!name[0] || !pin[0]) {
+        return OA_AUTH_EINVAL;
+    }
+    uint32_t old_uid = g_state.uid;
+    uint32_t old_role = g_state.role;
+    uint32_t old_sid = g_state.session_id;
+    mk_msg_t im;
+    memset(&im, 0, sizeof(im));
+    im.label = OA_IDW_OP_SESSION_SWITCH;
+    im.words[0] = old_sid;
+    oa_wire_put_text(im.words, 1, 4, name);
+    oa_wire_put_text(im.words, 5, 2, pin);
+    int rc = identity_request(&im);
+    if (rc != 0) {
+        audit_event(old_uid, old_role, old_sid, 0,
+                    OA_AUTH_EVENT_SESSION_SWITCH, OA_AUTH_RESULT_FAILED,
+                    OA_AUTH_LEVEL_WARN, "session", "switch_failed");
+        return rc;
+    }
+    uint32_t new_uid = (uint32_t)im.words[0];
+    uint32_t new_role = (uint32_t)im.words[1];
+    uint32_t new_sid = (uint32_t)im.words[2];
+    if (new_uid == old_uid && new_sid == old_sid) {
+        g_state.locked = 0;
+        audit_event(new_uid, new_role, new_sid, new_uid,
+                    OA_AUTH_EVENT_SESSION_SWITCH, OA_AUTH_RESULT_OK,
+                    OA_AUTH_LEVEL_INFO, "session", "unlocked");
+        msg->words[0] = new_sid;
+        msg->words[1] = new_uid;
+        msg->words[2] = new_role;
+        msg->words[3] = (unsigned long)g_state.child_pid;
+        msg->words[4] = OA_LGW_STATE_ACTIVE;
+        return 0;
+    }
+    const char *target_app = g_state.app[0] ? g_state.app : "yui-shell";
+    g_state.active = 1;
+    g_state.locked = 0;
+    g_state.session_id = new_sid;
+    g_state.uid = new_uid;
+    g_state.role = new_role;
+    g_state.child_pid = 0;
+    long child = mk_spawn_user(target_app, (long)new_uid);
+    if (child <= 0) {
+        memset(&im, 0, sizeof(im));
+        im.label = OA_IDW_OP_SESSION_LOGOUT;
+        im.words[0] = new_sid;
+        (void)identity_request(&im);
+        memset(&g_state, 0, sizeof(g_state));
+        if (old_uid != 0) {
+            kill_uid_processes((int)old_uid);
+        }
+        audit_event(old_uid, old_role, old_sid, new_uid,
+                    OA_AUTH_EVENT_SESSION_SWITCH, OA_AUTH_RESULT_FAILED,
+                    OA_AUTH_LEVEL_SECURITY, "session", "spawn_failed");
+        return child < 0 ? (int)child : OA_AUTH_EACCES;
+    }
+    g_state.child_pid = child;
+    if (old_uid != new_uid) {
+        kill_uid_processes((int)old_uid);
+    }
+    audit_event(old_uid, old_role, old_sid, new_uid,
+                OA_AUTH_EVENT_SESSION_SWITCH, OA_AUTH_RESULT_OK,
+                OA_AUTH_LEVEL_INFO, "session", "switch_user");
+    msg->words[0] = new_sid;
+    msg->words[1] = new_uid;
+    msg->words[2] = new_role;
+    msg->words[3] = (unsigned long)child;
+    msg->words[4] = OA_LGW_STATE_ACTIVE;
+    return 0;
+}
+
 static int handle_status(mk_msg_t *msg) {
     if (msg->uid != 0 && (!g_state.active || msg->uid != g_state.uid)) {
         return OA_AUTH_EPERM;
@@ -315,6 +402,8 @@ static int handle_message(mk_msg_t *msg) {
         return handle_logout(msg);
     case OA_LGW_OP_STATUS:
         return handle_status(msg);
+    case OA_LGW_OP_SWITCH:
+        return handle_switch(msg);
     default:
         return OA_AUTH_EINVAL;
     }

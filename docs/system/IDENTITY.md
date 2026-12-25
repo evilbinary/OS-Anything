@@ -1,7 +1,7 @@
 # Identity / Policy / Audit 最小设计
 
 - 日期：2026-12-25
-- 状态：设计稿（Phase 1 核心 + Phase 2 进程/文件/窗口强制隔离 + Phase 3 EL0 服务、login/session manager、用户 home、`/system/users.json` 持久化、服务 endpoint rights/service manager `authorize`、ext2 inode uid/mode/chmod/chown、yui-shell 桌面 uid=1000 会话与锁屏/解锁/注销 UI 已实现；ACL/MAC 与启动前图形登录界面待实现）
+- 状态：设计稿（Phase 1 核心 + Phase 2 进程/文件/窗口强制隔离 + Phase 3 EL0 服务、login/session manager、用户 home、`/system/users.json` 持久化、服务 endpoint rights/service manager `authorize`、ext2 inode uid/mode/chmod/chown、yui-shell 桌面 uid=1000 会话与多用户锁屏/头像/解锁/注销/切换 UI 已实现；启动前图形登录界面、ACL/MAC 与多会话保活待实现）
 - 关联组件：`components/services/identity`、`components/services/policy`、`components/services/audit`、`components/kernel/cap`
 - 关联约束：进程按 uid 隔离；JSON UI 不写样式；跨微内核/POSIX/direct 形态
 
@@ -198,8 +198,10 @@ typedef struct {
 
 - `session` 是运行时状态，**放 identity 服务内存**，不写 `/system/users.json`。
 - 重启后所有 session 失效；若有 `auto_login`，启动时重新创建 session。
-- 同一时间最多一个前台 ACTIVE 会话（首期）；锁屏是 `ACTIVE → LOCKED → ACTIVE`，不新建会话。
+- 同一时间最多一个前台 ACTIVE/LOCKED 会话（首期）；锁屏是 `ACTIVE → LOCKED → ACTIVE`，不新建会话。
+- 锁屏会话可通过 `identity_session_switch()` 校验目标账号 PIN：同用户等价解锁；不同用户先结束旧会话（`ENDED`），再为目标账号新建 `ACTIVE` 会话；失败不改动旧会话，仍保持单前台会话。
 - 会话结构只保留在 root identity 服务中；返回给用户进程的是不透明 `session_id`/ticket，用户进程不能直接读 `users.json`。
+- `OA_IDW_OP_USER_LIST` 按序号返回公开用户资料（uid/role/头像颜色/name/display），供锁屏渲染多用户卡片，不暴露 hash/salt/disabled。
 
 ### 4.4 API 契约（`identity.v1`）
 
@@ -220,6 +222,9 @@ int identity_session_create(uint32_t uid, uint8_t method,
                             uint32_t *out_session_id);
 int identity_session_lock(uint32_t session_id);
 int identity_session_unlock(uint32_t session_id, const char *pin,
+                            oa_principal_t *out_principal);
+int identity_session_switch(uint32_t old_session_id, const char *name,
+                            const char *pin,
                             oa_principal_t *out_principal);
 int identity_session_logout(uint32_t session_id);
 int identity_session_get(uint32_t session_id, oa_session_t *out);
@@ -525,8 +530,9 @@ init(uid 0)
 
 - `yui-shell` 以普通用户 uid 运行，只持有最小用户 cap 集；`fork/exec` 启动的 `yui-app` 自动继承同一个 uid 和用户 caps（见 7.5）。
 - 用户 shell 无法读取 `/system/users.json`；锁屏/解锁/切换用户需要请求 root 的 identity/login 服务验证 PIN。
-- 同一时间一个前台会话；注销/切换 = 结束旧用户进程树再回登录层。
-- 会话/快速切换二期扩展：session_id 记录在进程/窗口元数据，由 launcher/xserver 管理显示隐藏。
+- 同一时间一个前台会话；注销 = 结束旧用户进程树再回登录层；切换用户 = 校验目标账号后结束旧会话并新建目标会话，login manager 启动新 uid 桌面再清理旧 uid 进程。
+- 多用户扩展：锁屏经 `OA_IDW_OP_USER_LIST` 读取公开账号列表，`OA_LGW_OP_SWITCH` → identity `SESSION_SWITCH` 完成锁屏切换；同一用户直接解锁不重启桌面，不同用户重建目标 uid 的 yui-shell，失败保留原锁定会话。
+- 会话/快速切换二期扩展：多会话保活、session_id 记录在进程/窗口元数据，由 launcher/xserver 管理显示隐藏。
 
 ### 7.3 VFS 权限
 
@@ -675,8 +681,9 @@ policy_check → deny
 ### 9.5 锁屏 / 注销 / 切换用户
 
 - 锁屏：用户会话进入 LOCKED；root 登录层覆盖显示并校验 PIN；解锁恢复 ACTIVE。用户进程仍以自己的 uid 运行（锁屏不是进程冻结）。
+- 多用户锁屏：锁屏卡片显示 identity 公开用户列表（最多 8 个，4×2 槽位，头像圆+首字母、显示名、角色；2 用户时卡片自适应高度并居中），选中用户高亮边框；PIN Input 高度 32；同用户按钮为 Unlock、其他用户为 Sign In。错误 PIN 显示 `Invalid PIN` 并保持锁定。
 - 注销：结束该 session 关联的 yui-shell/yui-app 进程树（launcher 记录/按 uid+session 清理），identity 标记 SESSION_ENDED，audit 记录，回登录层。
-- 切换用户：首期等同注销旧用户 + 登录新用户；二期再考虑多会话保活。
+- 切换用户：锁屏选中其他用户并输入正确 PIN → login manager `OA_LGW_OP_SWITCH` 调用 identity `SESSION_SWITCH`；`mk_spawn_user` 以新 uid 启动 yui-shell，随后按旧 uid 清理旧进程；`session-launcher` 轮询 STATUS 输出 `[session] switch ok=1 uid=<new>`。首期结束旧会话，不保活旧用户进程。
 
 ---
 
@@ -788,7 +795,7 @@ system/shared/abi/{identity,policy,audit}.v1.yml
 
 已实现行为：
 
-- `identity`：默认管理员 `yui / 1234 (uid=1000, admin)`，首次初始化生成；PIN 只保存 16 字符 salt + 迭代 1000 次 SHA-256 的 64 字符 hex；错误 PIN 拒绝；同一时间只允许一个 ACTIVE/LOCKED 前台 session；锁屏 `ACTIVE ↔ LOCKED`、解锁校验 PIN、注销 `ENDED`；`policy_check(USER_ADMIN/USER_SET_PIN_SELF)` 控制账号创建/更新/删除/改 PIN；禁止降级/禁用/删除最后一个管理员；guest 固定 uid=65534；身份存储/时钟通过适配器注入，当前内存默认，后续接 `/system/users.json`。
+- `identity`：默认管理员 `yui / 1234 (uid=1000, admin)`，首次初始化生成；PIN 只保存 16 字符 salt + 迭代 1000 次 SHA-256 的 64 字符 hex；错误 PIN 拒绝；同一时间只允许一个 ACTIVE/LOCKED 前台 session；锁屏 `ACTIVE ↔ LOCKED`、解锁校验 PIN、注销 `ENDED`；`identity_session_switch` 在 LOCKED 会话上校验目标账号 PIN，同用户等价解锁，不同用户结束旧会话并新建目标 ACTIVE 会话（失败不改旧会话）；`USER_LIST`/`SESSION_SWITCH` 经 `MK_EP_IDENTITY` 暴露给锁屏；`policy_check(USER_ADMIN/USER_SET_PIN_SELF)` 控制账号创建/更新/删除/改 PIN；禁止降级/禁用/删除最后一个管理员；guest 固定 uid=65534；身份存储/时钟通过适配器注入，当前内存默认，后续接 `/system/users.json`。
 - `policy`：统一 `authz` 三态（ALLOW/DENY/ABSTAIN）契约与后端注册；内置 RBAC-lite 覆盖管理员/标准/访客语义动作；DENY 优先、无适用 ALLOW 默认拒绝；后端异常/非法结果 fail-closed；FILE_* 留给 VFS DAC/ACL。
 - `audit`：64 条环形事件缓冲（满覆盖最旧）；过滤查询（level/actor/action/result/session）；仅 root/admin 可查询；可选 sink/clock；JSONL 有界格式化与转义；不阻塞调用方。
 - `identity-qemu`：ARM64 微内核 + EL0 `service`/`console`/`vfs`/`identity`/`policy`/`audit`/`login` + 嵌入式 `identity-selftest` 启动自测；串口断言 28/28（init、default-admin、login-fail、admin-login、create-user、admin-policy、alice-login、standard-denied、self-pin、pin-change-relogin、lock-unlock、guest、audit、services、storage、home、login-manager、process-uid、login-spawn、done、`identity-userprobe` 及 audit JSON `"reason":"policy_denied"`）。`services` 通过真实 EL0 IPC 验证 `MK_EP_IDENTITY` 认证/会话/账号创建与越权拒绝、`MK_EP_IDENTITY` `RELOAD` 重载持久化文件后重新认证、`MK_EP_POLICY` allow/deny、`MK_EP_AUDIT` emit/count/last，并通过 service manager 验证 `oa_service_cap_request` 的 rights/uid 授权；`/system/users.json` 通过 VFS 写入/读取，`storage` 校验 JSON `"version":1`、`"svcuser"`、`"pin_hash"`、无明文 PIN，且文件为 root:0600；`home` 校验 identity 服务创建 `/users/1001`、`Files` 为 `uid=1001 0700`，`config.json` 为 `uid=1001 0600`；`login-manager` 通过 `MK_EP_LOGIN` 验证认证→`mk_spawn_user("userprobe",1001)`→单会话占用拒绝→锁屏/错误 PIN 解锁拒绝/正确解锁→注销清理→`IDLE` 状态；`process-uid` 子进程验证 `fork` 继承 uid=0、`setuid(1000)` 成功、`getuid/geteuid=1000`、非 root `setuid(0)` 被拒、退出 root 后 endpoint cap 被清空；`login-spawn` 在身份认证成功后用 `mk_spawn_user("userprobe", 1001)` 以 uid=1001 + console/service cap 启动 `identity-userprobe`，探测进程验证 `uid=1001`、console cap 可用、`setuid(0)`/`kill(1)`/`spawn_user` 均被拒绝、service cap rights/uid 授权（identity BASIC 可/ADMIN 拒、policy 拒、audit BASIC 可/ADMIN 拒、login BASIC 可），并通过 `mk_task_info` 校验 `ps` 输出包含 UID 列与自身 `userprobe`/`1001` 行（`ps_uid=1`）；Task Manager app 解析 `ps` 第 10 列 UID，在表格与详情中显示 Owner UID。
@@ -799,8 +806,8 @@ system/shared/abi/{identity,policy,audit}.v1.yml
 - 用户 home 与 login/session manager：identity 创建用户及启动加载时自动创建 `/users/<uid>`、`/users/<uid>/Files`（`uid:uid 0700`）与 `config.json`（`uid:uid 0600`）；新增 EL0 `components/system/login`（`MK_EP_LOGIN=18`），经 identity 服务认证后调用 root-only `mk_spawn_user` 启动用户 app，维护单前台会话状态（IDLE/ACTIVE/LOCKED），支持锁屏、PIN 解锁、注销时按 uid 清理用户进程并通知 identity/audit；首期桌面 yui-shell 登录 UI 接入待后续。
 - `ps` UID：`sys_task_info` 表头/行追加 `UID`（`... CPU% UID`），shell `ps` 与 HTTP `/ps` 直接输出；`yui-shell` Task Manager 增加 `UID` 列与详情 `UID` 字段，`identity-userprobe` 在非 root 下验证 `mk_task_info` 返回自身 uid=1001。
 - VFS 磁盘 inode 元数据：`oa_ext2_stat_t` 增加 `mode/uid/gid`，`ext2_stat` 读取 inode，新增 `ext2_chmod`/`ext2_chown` 写回 inode（保留文件类型位）；`vfs_node_ops_t`/`vfs_fs_ops_t` 增加 `chmod/chown`，ramfs 原有逻辑迁到 ramfs ops，disk adapter 转发到后端；`backend_create` 在创建磁盘文件/目录后按调用者 uid 设置属主（gid=0）。新增 host 单测 `vfs-disk-meta-unit`（fake disk fs 验证 stat/DAC/chmod/chown/新建属主）；`raspi5-microkernel-devices-qemu` 新增 `ext2-meta-test`：验证既有 ext2 inode 的 mode/uid/gid、root chmod/chown 持久化、新建 inode 归属，并以 `mk_spawn_user("ext2-meta-test", 1001)` 验证非 root 可读 0644 文件、拒绝读取 0600/1002 文件、拒绝写 root 文件/chown，可在自有目录创建文件/目录并 chmod；该 profile 85/85 通过。FAT32/OAFS2 无属主元数据，stat 返回 root:0 0755/0644，chmod/chown 返回 ENOTSUP。
-- 桌面会话接入：`components/system/session-launcher` 作为 QEMU 无交互 root 登录启动器加入 `yui-shell-qemu`，等待 `vfs`/`identity`/`policy`/`audit`/`login`/`xserver`/`console` 就绪，准备 `/ext2/uhome`（uid=1000:1000 0700）与 root-only `/system/rootkey`，经 `MK_EP_LOGIN` 登录默认管理员 `yui/1234` 并查询 `STATUS`；login manager 认证后 `mk_spawn_user("yui-shell", 1000)` 启动桌面（不再由 init 直接 root 启动 yui-shell）。`yui-shell` 与所有 `yui-app` 日志验证 `uid=1000`，`yui-shell` 读取 `/system/rootkey` 被 VFS DAC 拒绝（`system_deny=1`）；桌面截图/marker 输出到 `/ext2/uhome`，主题配置写入 `/users/1000/yui-shell-config.json`；`yui-shell-qemu` 56/56 通过。identity 服务启动时增加等待 VFS 服务注册，避免与 VFS 启动竞态。
-- 锁屏/注销 UI：yui-shell Control Center 增加 Lock/Logout 按钮，锁屏层包含密码模式 PIN Input、Unlock/Logout；yui-shell 以 `oa_service_cap_request("login", BASIC)` 获取 login endpoint cap 并调用 `MK_EP_LOGIN` 的 `STATUS/LOCK/UNLOCK/LOGOUT`。`yui-shell-qemu` 验证：点击 Lock → `LOCKED` 并显示锁屏 → 错误 PIN `0000` 解锁被拒（`unlock ok=0`, `wrong-pin locked=1`）→ PIN `1234` 解锁成功并恢复桌面 → 点击 Logout 触发 login manager 杀死全部 uid=1000 进程、login 状态回 `IDLE`（`session-launcher` 轮询 STATUS 输出 `[session] logout ok=1`）；该 profile 56/56 通过。
+- 桌面会话接入：`components/system/session-launcher` 作为 QEMU 无交互 root 登录启动器加入 `yui-shell-qemu`，等待 `vfs`/`identity`/`policy`/`audit`/`login`/`xserver`/`console` 就绪，准备 `/ext2/uhome`（uid=1000:1000 0700）与 root-only `/system/rootkey`，经 `MK_EP_LOGIN` 登录默认管理员 `yui/1234` 并查询 `STATUS`；login manager 认证后 `mk_spawn_user("yui-shell", 1000)` 启动桌面（不再由 init 直接 root 启动 yui-shell）。profile 可通过 `seed_user`/`seed_pin` 在登录后经 identity `USER_CREATE` 创建第二个标准用户（`yui-shell-qemu`：`alice / 2468 / uid=1001`，日志 `[session] seed ok=1`）。`yui-shell` 与所有 `yui-app` 日志验证 `uid=1000`，`yui-shell` 读取 `/system/rootkey` 被 VFS DAC 拒绝（`system_deny=1`）；桌面截图/marker 输出到 `/ext2/uhome`，主题配置写入 `/users/1000/yui-shell-config.json`；`yui-shell-qemu` 66/66 通过。identity 服务启动时增加等待 VFS 服务注册，避免与 VFS 启动竞态。
+- 锁屏/注销/多用户切换 UI：yui-shell Control Center 增加 Lock/Logout 按钮，锁屏层为自适应卡片（2 用户单行紧凑、最多 8 用户 4×2 槽位），用户卡片显示彩色圆形头像+首字母、显示名、角色，选中态使用账号主题色边框与高亮底色；PIN Input 高 32，Unlock/Sign In 按钮随选中用户变化，提示文字默认中性、错误 PIN 显示红色 `Invalid PIN`。`yui-shell` 以 `oa_service_cap_request("login"/"identity", BASIC)` 请求 `MK_EP_LOGIN`/`MK_EP_IDENTITY`；锁屏拉取 `OA_IDW_OP_USER_LIST`，同用户调用 `LOCK/UNLOCK/LOGOUT`，其他用户调用 `OA_LGW_OP_SWITCH`（`name+pin`）→ login `handle_switch` → identity `SESSION_SWITCH`；切换成功时 `mk_spawn_user` 以新 uid 启动 yui-shell，新进程输出 `[yui-shell] uid=1001`/`[yui-shell] switched uid=1001` 并自动 LOGOUT，旧进程按旧 uid 清理。`service-core` 增加 `alive` hook 与 grant 去重/失效消费者回收。`yui-shell-qemu` 验证：锁屏 `lock users=2`/`lock avatars ok=1`/选 alice、YUI 用户（`lock select uid=1001/1000`）→ 错误 PIN `0000` 被拒 → 正确 PIN `1234` 解锁 → 再次锁屏选 alice 输入 `2468` 切换（`[yui-shell] switch request uid=1001`、`[session] switch ok=1 uid=1001`、`[yui-shell] switched uid=1001`、`[session] logout ok=1`）；**66/66 expectations 通过**，锁屏截图 `yui-shell-lock.png`。
 - 进程名长度：`OA_PROCESS_NAME_MAX` 放宽为 64，`sys_spawn`/`sys_spawn_user`/`sys_app_image`/`sys_exec_image` 使用逐字节有界 `copy_user_name()` 读取调用者字符串（不再固定 `char name[16]` 截断 15 字符）；`sys_task_info` 保持 16 列 ps 排版并安全截断显示，进程内部保留完整名称。`session-launcher`（16 字符）已实际经 `mk_spawn` 启动验证。
 
 验证命令：
@@ -817,4 +824,4 @@ PYTHONPATH=harness python -m osa run --system raspi5-microkernel-devices-qemu --
 PYTHONPATH=harness python -m osa run --system yui-shell-qemu --quiet
 ```
 
-当前明确尚未实现（后续 Phase 3）：启动前图形登录界面与 yui-shell 多用户窗口切换（当前 QEMU profile 由 root `session-launcher` 自动登录并运行 uid=1000 桌面；桌面锁屏/解锁/注销已接入 `MK_EP_LOGIN`）、auth 服务 handler 级更细粒度操作/session/role 校验、ACL/MAC 后端；FAT32/OAFS2 的挂载级属主/权限映射策略未实现；POSIX/syscall backend 仍为单用户语义（`getuid=0`、仅 `setuid(0)` 允许）；policy 服务 IPC 目前仅接受 root 可信 PEP，非 root 语义检查需经后续 identity/session 绑定路径。
+当前明确尚未实现（后续 Phase 3）：启动前图形登录界面（当前 QEMU profile 由 root `session-launcher` 自动登录并运行 uid=1000 桌面；桌面多用户锁屏/解锁/注销/切换已接入 `MK_EP_LOGIN`/`MK_EP_IDENTITY`）、多会话保活/快速切换（当前切换结束旧会话并新建目标会话）、auth 服务 handler 级更细粒度操作/session/role 校验、ACL/MAC 后端；FAT32/OAFS2 的挂载级属主/权限映射策略未实现；POSIX/syscall backend 仍为单用户语义（`getuid=0`、仅 `setuid(0)` 允许）；policy 服务 IPC 目前仅接受 root 可信 PEP，非 root 语义检查需经后续 identity/session 绑定路径。

@@ -25,6 +25,8 @@
 #define OA_IDW_OP_USER_CREATE 6
 #define OA_IDW_OP_USER_SET_PIN 7
 #define OA_IDW_OP_RELOAD 8
+#define OA_IDW_OP_USER_LIST 9
+#define OA_IDW_OP_SESSION_SWITCH 10
 
 /* Policy service (MK_EP_POLICY). */
 #define OA_PLW_OP_CHECK 1
@@ -40,6 +42,7 @@
 #define OA_LGW_OP_UNLOCK 3
 #define OA_LGW_OP_LOGOUT 4
 #define OA_LGW_OP_STATUS 5
+#define OA_LGW_OP_SWITCH 6
 
 #define OA_LGW_STATE_IDLE 0
 #define OA_LGW_STATE_ACTIVE 1
@@ -62,6 +65,7 @@
 #define OA_AUTH_EVENT_PIN_CHANGE 106
 #define OA_AUTH_EVENT_POLICY_DENY 107
 #define OA_AUTH_EVENT_GUEST_START 108
+#define OA_AUTH_EVENT_SESSION_SWITCH 109
 
 static inline void oa_wire_put_text(unsigned long *words, unsigned int first,
                                     unsigned int nwords, const char *text) {

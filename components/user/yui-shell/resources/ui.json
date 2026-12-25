@@ -1097,12 +1097,12 @@
           "id": "lock_card",
           "type": "View",
           "position": [
-            430,
-            200
+            190,
+            50
           ],
           "size": [
-            420,
-            320
+            900,
+            620
           ],
           "layout": {
             "type": "absolute"
@@ -1113,11 +1113,11 @@
               "type": "Label",
               "position": [
                 0,
-                36
+                24
               ],
               "size": [
-                420,
-                36
+                900,
+                34
               ],
               "text": "Session Locked",
               "textAlign": "center"
@@ -1127,25 +1127,810 @@
               "type": "Label",
               "position": [
                 0,
-                78
+                62
               ],
               "size": [
-                420,
-                24
+                900,
+                22
               ],
-              "text": "yui · uid 1000",
+              "text": "Choose an account to unlock",
               "textAlign": "center"
+            },
+            {
+              "id": "lock_users",
+              "type": "View",
+              "position": [
+                60,
+                104
+              ],
+              "size": [
+                780,
+                348
+              ],
+              "layout": {
+                "type": "absolute"
+              },
+              "children": [
+                {
+                  "id": "lock_user_tile_0",
+                  "type": "View",
+                  "variant": "lock-tile",
+                  "position": [
+                    0,
+                    0
+                  ],
+                  "size": [
+                    180,
+                    164
+                  ],
+                  "layout": {
+                    "type": "absolute"
+                  },
+                  "children": [
+                    {
+                      "id": "lock_user_avatar_0",
+                      "type": "View",
+                      "variant": "lock-avatar",
+                      "position": [
+                        60,
+                        16
+                      ],
+                      "size": [
+                        60,
+                        60
+                      ],
+                      "layout": {
+                        "type": "absolute"
+                      },
+                      "children": [
+                        {
+                          "id": "lock_user_initial_0",
+                          "type": "Label",
+                          "variant": "lock-user-initial",
+                          "position": [
+                            0,
+                            0
+                          ],
+                          "size": [
+                            60,
+                            60
+                          ],
+                          "text": "",
+                          "textAlign": "center"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "lock_user_name_0",
+                      "type": "Label",
+                      "variant": "lock-user-name",
+                      "position": [
+                        0,
+                        86
+                      ],
+                      "size": [
+                        180,
+                        24
+                      ],
+                      "text": "",
+                      "textAlign": "center"
+                    },
+                    {
+                      "id": "lock_user_role_0",
+                      "type": "Label",
+                      "variant": "lock-user-role",
+                      "position": [
+                        0,
+                        112
+                      ],
+                      "size": [
+                        180,
+                        18
+                      ],
+                      "text": "",
+                      "textAlign": "center"
+                    },
+                    {
+                      "id": "lock_user_btn_0",
+                      "type": "Button",
+                      "variant": "lock-tile-hit",
+                      "position": [
+                        0,
+                        0
+                      ],
+                      "size": [
+                        180,
+                        164
+                      ],
+                      "text": "",
+                      "events": {}
+                    }
+                  ]
+                },
+                {
+                  "id": "lock_user_tile_1",
+                  "type": "View",
+                  "variant": "lock-tile",
+                  "position": [
+                    200,
+                    0
+                  ],
+                  "size": [
+                    180,
+                    164
+                  ],
+                  "layout": {
+                    "type": "absolute"
+                  },
+                  "children": [
+                    {
+                      "id": "lock_user_avatar_1",
+                      "type": "View",
+                      "variant": "lock-avatar",
+                      "position": [
+                        60,
+                        16
+                      ],
+                      "size": [
+                        60,
+                        60
+                      ],
+                      "layout": {
+                        "type": "absolute"
+                      },
+                      "children": [
+                        {
+                          "id": "lock_user_initial_1",
+                          "type": "Label",
+                          "variant": "lock-user-initial",
+                          "position": [
+                            0,
+                            0
+                          ],
+                          "size": [
+                            60,
+                            60
+                          ],
+                          "text": "",
+                          "textAlign": "center"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "lock_user_name_1",
+                      "type": "Label",
+                      "variant": "lock-user-name",
+                      "position": [
+                        0,
+                        86
+                      ],
+                      "size": [
+                        180,
+                        24
+                      ],
+                      "text": "",
+                      "textAlign": "center"
+                    },
+                    {
+                      "id": "lock_user_role_1",
+                      "type": "Label",
+                      "variant": "lock-user-role",
+                      "position": [
+                        0,
+                        112
+                      ],
+                      "size": [
+                        180,
+                        18
+                      ],
+                      "text": "",
+                      "textAlign": "center"
+                    },
+                    {
+                      "id": "lock_user_btn_1",
+                      "type": "Button",
+                      "variant": "lock-tile-hit",
+                      "position": [
+                        0,
+                        0
+                      ],
+                      "size": [
+                        180,
+                        164
+                      ],
+                      "text": "",
+                      "events": {}
+                    }
+                  ]
+                },
+                {
+                  "id": "lock_user_tile_2",
+                  "type": "View",
+                  "variant": "lock-tile",
+                  "position": [
+                    400,
+                    0
+                  ],
+                  "size": [
+                    180,
+                    164
+                  ],
+                  "layout": {
+                    "type": "absolute"
+                  },
+                  "children": [
+                    {
+                      "id": "lock_user_avatar_2",
+                      "type": "View",
+                      "variant": "lock-avatar",
+                      "position": [
+                        60,
+                        16
+                      ],
+                      "size": [
+                        60,
+                        60
+                      ],
+                      "layout": {
+                        "type": "absolute"
+                      },
+                      "children": [
+                        {
+                          "id": "lock_user_initial_2",
+                          "type": "Label",
+                          "variant": "lock-user-initial",
+                          "position": [
+                            0,
+                            0
+                          ],
+                          "size": [
+                            60,
+                            60
+                          ],
+                          "text": "",
+                          "textAlign": "center"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "lock_user_name_2",
+                      "type": "Label",
+                      "variant": "lock-user-name",
+                      "position": [
+                        0,
+                        86
+                      ],
+                      "size": [
+                        180,
+                        24
+                      ],
+                      "text": "",
+                      "textAlign": "center"
+                    },
+                    {
+                      "id": "lock_user_role_2",
+                      "type": "Label",
+                      "variant": "lock-user-role",
+                      "position": [
+                        0,
+                        112
+                      ],
+                      "size": [
+                        180,
+                        18
+                      ],
+                      "text": "",
+                      "textAlign": "center"
+                    },
+                    {
+                      "id": "lock_user_btn_2",
+                      "type": "Button",
+                      "variant": "lock-tile-hit",
+                      "position": [
+                        0,
+                        0
+                      ],
+                      "size": [
+                        180,
+                        164
+                      ],
+                      "text": "",
+                      "events": {}
+                    }
+                  ]
+                },
+                {
+                  "id": "lock_user_tile_3",
+                  "type": "View",
+                  "variant": "lock-tile",
+                  "position": [
+                    600,
+                    0
+                  ],
+                  "size": [
+                    180,
+                    164
+                  ],
+                  "layout": {
+                    "type": "absolute"
+                  },
+                  "children": [
+                    {
+                      "id": "lock_user_avatar_3",
+                      "type": "View",
+                      "variant": "lock-avatar",
+                      "position": [
+                        60,
+                        16
+                      ],
+                      "size": [
+                        60,
+                        60
+                      ],
+                      "layout": {
+                        "type": "absolute"
+                      },
+                      "children": [
+                        {
+                          "id": "lock_user_initial_3",
+                          "type": "Label",
+                          "variant": "lock-user-initial",
+                          "position": [
+                            0,
+                            0
+                          ],
+                          "size": [
+                            60,
+                            60
+                          ],
+                          "text": "",
+                          "textAlign": "center"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "lock_user_name_3",
+                      "type": "Label",
+                      "variant": "lock-user-name",
+                      "position": [
+                        0,
+                        86
+                      ],
+                      "size": [
+                        180,
+                        24
+                      ],
+                      "text": "",
+                      "textAlign": "center"
+                    },
+                    {
+                      "id": "lock_user_role_3",
+                      "type": "Label",
+                      "variant": "lock-user-role",
+                      "position": [
+                        0,
+                        112
+                      ],
+                      "size": [
+                        180,
+                        18
+                      ],
+                      "text": "",
+                      "textAlign": "center"
+                    },
+                    {
+                      "id": "lock_user_btn_3",
+                      "type": "Button",
+                      "variant": "lock-tile-hit",
+                      "position": [
+                        0,
+                        0
+                      ],
+                      "size": [
+                        180,
+                        164
+                      ],
+                      "text": "",
+                      "events": {}
+                    }
+                  ]
+                },
+                {
+                  "id": "lock_user_tile_4",
+                  "type": "View",
+                  "variant": "lock-tile",
+                  "position": [
+                    0,
+                    176
+                  ],
+                  "size": [
+                    180,
+                    164
+                  ],
+                  "layout": {
+                    "type": "absolute"
+                  },
+                  "children": [
+                    {
+                      "id": "lock_user_avatar_4",
+                      "type": "View",
+                      "variant": "lock-avatar",
+                      "position": [
+                        60,
+                        16
+                      ],
+                      "size": [
+                        60,
+                        60
+                      ],
+                      "layout": {
+                        "type": "absolute"
+                      },
+                      "children": [
+                        {
+                          "id": "lock_user_initial_4",
+                          "type": "Label",
+                          "variant": "lock-user-initial",
+                          "position": [
+                            0,
+                            0
+                          ],
+                          "size": [
+                            60,
+                            60
+                          ],
+                          "text": "",
+                          "textAlign": "center"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "lock_user_name_4",
+                      "type": "Label",
+                      "variant": "lock-user-name",
+                      "position": [
+                        0,
+                        86
+                      ],
+                      "size": [
+                        180,
+                        24
+                      ],
+                      "text": "",
+                      "textAlign": "center"
+                    },
+                    {
+                      "id": "lock_user_role_4",
+                      "type": "Label",
+                      "variant": "lock-user-role",
+                      "position": [
+                        0,
+                        112
+                      ],
+                      "size": [
+                        180,
+                        18
+                      ],
+                      "text": "",
+                      "textAlign": "center"
+                    },
+                    {
+                      "id": "lock_user_btn_4",
+                      "type": "Button",
+                      "variant": "lock-tile-hit",
+                      "position": [
+                        0,
+                        0
+                      ],
+                      "size": [
+                        180,
+                        164
+                      ],
+                      "text": "",
+                      "events": {}
+                    }
+                  ]
+                },
+                {
+                  "id": "lock_user_tile_5",
+                  "type": "View",
+                  "variant": "lock-tile",
+                  "position": [
+                    200,
+                    176
+                  ],
+                  "size": [
+                    180,
+                    164
+                  ],
+                  "layout": {
+                    "type": "absolute"
+                  },
+                  "children": [
+                    {
+                      "id": "lock_user_avatar_5",
+                      "type": "View",
+                      "variant": "lock-avatar",
+                      "position": [
+                        60,
+                        16
+                      ],
+                      "size": [
+                        60,
+                        60
+                      ],
+                      "layout": {
+                        "type": "absolute"
+                      },
+                      "children": [
+                        {
+                          "id": "lock_user_initial_5",
+                          "type": "Label",
+                          "variant": "lock-user-initial",
+                          "position": [
+                            0,
+                            0
+                          ],
+                          "size": [
+                            60,
+                            60
+                          ],
+                          "text": "",
+                          "textAlign": "center"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "lock_user_name_5",
+                      "type": "Label",
+                      "variant": "lock-user-name",
+                      "position": [
+                        0,
+                        86
+                      ],
+                      "size": [
+                        180,
+                        24
+                      ],
+                      "text": "",
+                      "textAlign": "center"
+                    },
+                    {
+                      "id": "lock_user_role_5",
+                      "type": "Label",
+                      "variant": "lock-user-role",
+                      "position": [
+                        0,
+                        112
+                      ],
+                      "size": [
+                        180,
+                        18
+                      ],
+                      "text": "",
+                      "textAlign": "center"
+                    },
+                    {
+                      "id": "lock_user_btn_5",
+                      "type": "Button",
+                      "variant": "lock-tile-hit",
+                      "position": [
+                        0,
+                        0
+                      ],
+                      "size": [
+                        180,
+                        164
+                      ],
+                      "text": "",
+                      "events": {}
+                    }
+                  ]
+                },
+                {
+                  "id": "lock_user_tile_6",
+                  "type": "View",
+                  "variant": "lock-tile",
+                  "position": [
+                    400,
+                    176
+                  ],
+                  "size": [
+                    180,
+                    164
+                  ],
+                  "layout": {
+                    "type": "absolute"
+                  },
+                  "children": [
+                    {
+                      "id": "lock_user_avatar_6",
+                      "type": "View",
+                      "variant": "lock-avatar",
+                      "position": [
+                        60,
+                        16
+                      ],
+                      "size": [
+                        60,
+                        60
+                      ],
+                      "layout": {
+                        "type": "absolute"
+                      },
+                      "children": [
+                        {
+                          "id": "lock_user_initial_6",
+                          "type": "Label",
+                          "variant": "lock-user-initial",
+                          "position": [
+                            0,
+                            0
+                          ],
+                          "size": [
+                            60,
+                            60
+                          ],
+                          "text": "",
+                          "textAlign": "center"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "lock_user_name_6",
+                      "type": "Label",
+                      "variant": "lock-user-name",
+                      "position": [
+                        0,
+                        86
+                      ],
+                      "size": [
+                        180,
+                        24
+                      ],
+                      "text": "",
+                      "textAlign": "center"
+                    },
+                    {
+                      "id": "lock_user_role_6",
+                      "type": "Label",
+                      "variant": "lock-user-role",
+                      "position": [
+                        0,
+                        112
+                      ],
+                      "size": [
+                        180,
+                        18
+                      ],
+                      "text": "",
+                      "textAlign": "center"
+                    },
+                    {
+                      "id": "lock_user_btn_6",
+                      "type": "Button",
+                      "variant": "lock-tile-hit",
+                      "position": [
+                        0,
+                        0
+                      ],
+                      "size": [
+                        180,
+                        164
+                      ],
+                      "text": "",
+                      "events": {}
+                    }
+                  ]
+                },
+                {
+                  "id": "lock_user_tile_7",
+                  "type": "View",
+                  "variant": "lock-tile",
+                  "position": [
+                    600,
+                    176
+                  ],
+                  "size": [
+                    180,
+                    164
+                  ],
+                  "layout": {
+                    "type": "absolute"
+                  },
+                  "children": [
+                    {
+                      "id": "lock_user_avatar_7",
+                      "type": "View",
+                      "variant": "lock-avatar",
+                      "position": [
+                        60,
+                        16
+                      ],
+                      "size": [
+                        60,
+                        60
+                      ],
+                      "layout": {
+                        "type": "absolute"
+                      },
+                      "children": [
+                        {
+                          "id": "lock_user_initial_7",
+                          "type": "Label",
+                          "variant": "lock-user-initial",
+                          "position": [
+                            0,
+                            0
+                          ],
+                          "size": [
+                            60,
+                            60
+                          ],
+                          "text": "",
+                          "textAlign": "center"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "lock_user_name_7",
+                      "type": "Label",
+                      "variant": "lock-user-name",
+                      "position": [
+                        0,
+                        86
+                      ],
+                      "size": [
+                        180,
+                        24
+                      ],
+                      "text": "",
+                      "textAlign": "center"
+                    },
+                    {
+                      "id": "lock_user_role_7",
+                      "type": "Label",
+                      "variant": "lock-user-role",
+                      "position": [
+                        0,
+                        112
+                      ],
+                      "size": [
+                        180,
+                        18
+                      ],
+                      "text": "",
+                      "textAlign": "center"
+                    },
+                    {
+                      "id": "lock_user_btn_7",
+                      "type": "Button",
+                      "variant": "lock-tile-hit",
+                      "position": [
+                        0,
+                        0
+                      ],
+                      "size": [
+                        180,
+                        164
+                      ],
+                      "text": "",
+                      "events": {}
+                    }
+                  ]
+                }
+              ]
             },
             {
               "id": "lock_pin",
               "type": "Input",
               "position": [
-                90,
-                126
+                330,
+                476
               ],
               "size": [
                 240,
-                40
+                32
               ],
               "placeholder": "Enter PIN",
               "maxLength": 16,
@@ -1154,13 +1939,14 @@
             {
               "id": "lock_unlock_btn",
               "type": "Button",
+              "variant": "lock-primary",
               "position": [
-                90,
-                190
+                330,
+                528
               ],
               "size": [
                 112,
-                36
+                32
               ],
               "text": "Unlock",
               "events": {}
@@ -1168,13 +1954,14 @@
             {
               "id": "lock_logout_btn",
               "type": "Button",
+              "variant": "lock-secondary",
               "position": [
-                218,
-                190
+                458,
+                528
               ],
               "size": [
                 112,
-                36
+                32
               ],
               "text": "Logout",
               "events": {}
@@ -1184,11 +1971,11 @@
               "type": "Label",
               "position": [
                 0,
-                250
+                574
               ],
               "size": [
-                420,
-                24
+                900,
+                22
               ],
               "text": "",
               "textAlign": "center"

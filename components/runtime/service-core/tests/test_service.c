@@ -74,6 +74,16 @@ static int hook_grant(void *ctx, int consumer, int endpoint,
     return g_grant_count;
 }
 
+static int g_dead_consumer[64];
+
+static int hook_alive(void *ctx, int pid) {
+    (void)ctx;
+    if (pid <= 0 || pid >= 64) {
+        return 1;
+    }
+    return !g_dead_consumer[pid];
+}
+
 static int hook_authorize(void *ctx, int consumer, const char *interface_id,
                           unsigned int rights) {
     (void)ctx;
@@ -261,6 +271,7 @@ static void test_server(void) {
         .revoke = hook_revoke,
         .revoke_endpoint = hook_revoke_endpoint,
         .authorize = hook_authorize,
+        .alive = hook_alive,
         .ctx = 0,
     };
     CHECK(service_init(&svc, SERVICE_RUNTIME_MICROKERNEL) == 0);
@@ -417,6 +428,42 @@ static void test_server(void) {
     CHECK(service_registry_lookup(&svc.registry, "reused", 2, &info) == 0);
     CHECK(info.owner == 11);
     CHECK(info.version == 2);
+
+    /* Repeated cap requests refresh one grant entry, and grants held by a
+     * dead consumer are revoked on the next dispatch. */
+    for (int pass = 0; pass < 2; pass++) {
+        memset(&msg, 0, sizeof(msg));
+        msg.label = SERVICE_OP_CAP_REQUEST;
+        msg.from = 30;
+        msg.words[0] = 1;
+        msg.words[1] = OA_RIGHT_READ;
+        put_id(&msg, 2, "reused");
+        CHECK(service_server_dispatch(&srv, &msg) == 0);
+    }
+    int held = 0;
+    for (int i = 0; i < SERVICE_GRANTS_MAX; i++) {
+        if (srv.grants[i].consumer == 30 && srv.grants[i].endpoint == 3) {
+            held++;
+            CHECK(srv.grants[i].rights == OA_RIGHT_READ);
+        }
+    }
+    CHECK(held == 1);
+    int revokes_before = g_revoke_count;
+    g_dead_consumer[30] = 1;
+    memset(&msg, 0, sizeof(msg));
+    msg.label = SERVICE_OP_LIST;
+    msg.from = 20;
+    msg.words[0] = 0;
+    CHECK(service_server_dispatch(&srv, &msg) == 0);
+    CHECK(g_revoke_count == revokes_before + 1);
+    held = 0;
+    for (int i = 0; i < SERVICE_GRANTS_MAX; i++) {
+        if (srv.grants[i].consumer == 30) {
+            held++;
+        }
+    }
+    CHECK(held == 0);
+    g_dead_consumer[30] = 0;
 }
 
 int main(void) {

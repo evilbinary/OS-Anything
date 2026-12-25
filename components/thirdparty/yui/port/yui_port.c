@@ -29,7 +29,7 @@
 #include "js_module.h"
 #include "yui_backend.h"
 
-#define OA_YUI_MAX_CLICK_HANDLERS 16
+#define OA_YUI_MAX_CLICK_HANDLERS 32
 #define OA_YUI_TEXT_MAX 32
 
 typedef struct {

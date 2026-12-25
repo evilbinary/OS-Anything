@@ -123,6 +123,13 @@ static int record_grant(service_server_t *srv, int consumer, int endpoint,
                         unsigned int rights) {
     for (int i = 0; i < SERVICE_GRANTS_MAX; i++) {
         service_grant_t *grant = &srv->grants[i];
+        if (grant->consumer == consumer && grant->endpoint == endpoint) {
+            grant->rights = rights;
+            return 0;
+        }
+    }
+    for (int i = 0; i < SERVICE_GRANTS_MAX; i++) {
+        service_grant_t *grant = &srv->grants[i];
         if (grant->consumer == 0) {
             grant->consumer = consumer;
             grant->endpoint = endpoint;
@@ -131,6 +138,26 @@ static int record_grant(service_server_t *srv, int consumer, int endpoint,
         }
     }
     return -12;
+}
+
+static void reap_grants(service_server_t *srv) {
+    if (!srv || !srv->hooks.alive) {
+        return;
+    }
+    for (int i = 0; i < SERVICE_GRANTS_MAX; i++) {
+        service_grant_t *grant = &srv->grants[i];
+        if (grant->consumer <= 0 ||
+            srv->hooks.alive(srv->hooks.ctx, grant->consumer)) {
+            continue;
+        }
+        if (srv->hooks.revoke) {
+            (void)srv->hooks.revoke(srv->hooks.ctx, grant->consumer,
+                                    grant->endpoint, grant->rights);
+        }
+        grant->consumer = 0;
+        grant->endpoint = 0;
+        grant->rights = 0;
+    }
 }
 
 static void handle_register(service_server_t *srv, service_msg_t *msg) {
@@ -355,6 +382,7 @@ void service_server_init(service_server_t *srv, service_t *svc,
         srv->hooks.grant = 0;
         srv->hooks.revoke = 0;
         srv->hooks.authorize = 0;
+        srv->hooks.alive = 0;
         srv->hooks.kill = 0;
         srv->hooks.spawn = 0;
         srv->hooks.ctx = 0;
@@ -367,6 +395,7 @@ int service_server_dispatch(service_server_t *srv, service_msg_t *msg) {
     }
     msg->code = 0;
     reap_dead(srv);
+    reap_grants(srv);
     switch (msg->label) {
     case SERVICE_OP_REGISTER:
         handle_register(srv, msg);

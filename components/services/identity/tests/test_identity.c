@@ -377,6 +377,47 @@ static void test_accounts_and_policy(void) {
     CHECK(identity_user_delete(&bob_actor, 4040) == OA_AUTH_ENOENT);
 }
 
+static void test_session_switch(void) {
+    reset_default();
+    oa_principal_t admin = actor_of(1000, OA_ROLE_ADMIN);
+    oa_user_t alice = make_user(1001, "alice", OA_ROLE_STANDARD);
+    CHECK(identity_user_create(&admin, &alice, "4321") == OA_AUTH_OK);
+
+    oa_principal_t p;
+    uint32_t sid = 0;
+    CHECK(identity_authenticate("yui", "1234", &p, &sid) == OA_AUTH_OK);
+    CHECK(identity_session_switch(sid, "alice", "4321", &p) ==
+          OA_AUTH_EACCES); /* switch requires locked session */
+    CHECK(identity_session_lock(sid) == OA_AUTH_OK);
+    CHECK(identity_session_switch(sid, "alice", "bad", &p) ==
+          OA_AUTH_EACCES);
+    oa_session_t session;
+    CHECK(identity_session_get(sid, &session) == OA_AUTH_OK);
+    CHECK(session.state == OA_SESSION_LOCKED);
+
+    oa_principal_t next;
+    CHECK(identity_session_switch(sid, "yui", "1234", &next) == OA_AUTH_OK);
+    CHECK(next.uid == 1000 && next.session_id == sid);
+    CHECK(identity_session_get(sid, &session) == OA_AUTH_OK);
+    CHECK(session.state == OA_SESSION_ACTIVE);
+    CHECK(identity_session_lock(sid) == OA_AUTH_OK);
+
+    CHECK(identity_session_switch(sid, "alice", "4321", &next) == OA_AUTH_OK);
+    CHECK(next.uid == 1001 && next.role == OA_ROLE_STANDARD);
+    CHECK(next.session_id != sid);
+    CHECK(identity_session_get(sid, &session) == OA_AUTH_OK);
+    CHECK(session.state == OA_SESSION_ENDED);
+    CHECK(identity_session_get(next.session_id, &session) == OA_AUTH_OK);
+    CHECK(session.state == OA_SESSION_ACTIVE);
+    CHECK(identity_session_lock(next.session_id) == OA_AUTH_OK);
+    CHECK(identity_session_switch(next.session_id, "yui", "0000", &p) ==
+          OA_AUTH_EACCES);
+    CHECK(identity_session_switch(next.session_id, "yui", "1234", &p) ==
+          OA_AUTH_OK);
+    CHECK(p.uid == 1000 && p.role == OA_ROLE_ADMIN);
+    CHECK(identity_session_logout(p.session_id) == OA_AUTH_OK);
+}
+
 static void test_storage_adapter(void) {
     memset(g_saved_users, 0, sizeof(g_saved_users));
     g_saved_count = 0;
@@ -427,6 +468,7 @@ int main(void) {
     test_default_and_sessions();
     test_guest_and_clock();
     test_accounts_and_policy();
+    test_session_switch();
     test_storage_adapter();
     if (failures) {
         printf("identity tests: %d failure(s)\n", failures);

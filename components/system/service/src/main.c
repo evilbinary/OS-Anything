@@ -152,6 +152,45 @@ static int task_uid(int pid, unsigned int *out) {
     return 0;
 }
 
+static int task_alive_pid(int pid) {
+    char buf[1024];
+    long n = mk_task_info(buf, sizeof(buf));
+    if (n <= 0) {
+        return 0;
+    }
+    if (n > (long)sizeof(buf)) {
+        n = (long)sizeof(buf);
+    }
+    for (long i = 0; i < n;) {
+        long start = i;
+        while (i < n && buf[i] != '\n') {
+            i++;
+        }
+        long end = i;
+        if (i < n) {
+            i++;
+        }
+        if (end <= start || buf[start] < '0' || buf[start] > '9') {
+            continue;
+        }
+        long p = start;
+        long value = 0;
+        while (p < end && buf[p] >= '0' && buf[p] <= '9') {
+            value = value * 10 + (buf[p] - '0');
+            p++;
+        }
+        if (value == pid) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int mk_alive_hook(void *ctx, int pid) {
+    (void)ctx;
+    return task_alive_pid(pid);
+}
+
 static int mk_authorize_hook(void *ctx, int consumer,
                               const char *interface_id,
                               unsigned int rights) {
@@ -179,6 +218,7 @@ int main(void) {
         .revoke = mk_revoke_hook,
         .revoke_endpoint = mk_revoke_endpoint_hook,
         .authorize = mk_authorize_hook,
+        .alive = mk_alive_hook,
         .kill = mk_kill_hook,
         .spawn = mk_spawn_hook,
         .ctx = 0,

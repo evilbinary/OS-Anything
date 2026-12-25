@@ -426,15 +426,10 @@ uint32_t identity_next_uid(void) {
 /* Sessions                                                               */
 /* ---------------------------------------------------------------------- */
 
-static int create_session_internal(uint32_t uid, uint8_t role, int guest,
-                                   uint8_t method,
-                                   oa_principal_t *out_principal,
-                                   uint32_t *out_session_id) {
-    if (has_live_session()) {
-        return OA_AUTH_EBUSY;
-    }
-    int slot = find_session_slot();
-    if (slot < 0) {
+static int fill_session(int slot, uint32_t uid, uint8_t role, int guest,
+                        uint8_t method, oa_principal_t *out_principal,
+                        uint32_t *out_session_id) {
+    if (slot < 0 || slot >= OA_IDENTITY_MAX_SESSIONS) {
         return OA_AUTH_ENOSPC;
     }
     uint32_t id = g_next_session_id++;
@@ -461,6 +456,21 @@ static int create_session_internal(uint32_t uid, uint8_t role, int guest,
         *out_session_id = id;
     }
     return OA_AUTH_OK;
+}
+
+static int create_session_internal(uint32_t uid, uint8_t role, int guest,
+                                   uint8_t method,
+                                   oa_principal_t *out_principal,
+                                   uint32_t *out_session_id) {
+    if (has_live_session()) {
+        return OA_AUTH_EBUSY;
+    }
+    int slot = find_session_slot();
+    if (slot < 0) {
+        return OA_AUTH_ENOSPC;
+    }
+    return fill_session(slot, uid, role, guest, method, out_principal,
+                        out_session_id);
 }
 
 int identity_authenticate(const char *name, const char *pin,
@@ -557,6 +567,56 @@ int identity_session_unlock(uint32_t session_id, const char *pin,
     out_principal->role = session->role;
     out_principal->session_id = session->id;
     return OA_AUTH_OK;
+}
+
+int identity_session_switch(uint32_t old_session_id, const char *name,
+                            const char *pin,
+                            oa_principal_t *out_principal) {
+    if (!name || !pin || !out_principal) {
+        return OA_AUTH_EINVAL;
+    }
+    int old_index = find_session_index(old_session_id);
+    if (old_index < 0) {
+        return OA_AUTH_ENOENT;
+    }
+    oa_session_t *old = &g_sessions[old_index].info;
+    if (old->state != OA_SESSION_LOCKED) {
+        return OA_AUTH_EACCES;
+    }
+    int user_index = find_name_index(name);
+    if (user_index < 0) {
+        return OA_AUTH_EACCES;
+    }
+    oa_user_t *user = &g_users[user_index];
+    if (user->disabled || !verify_user_pin(user, pin)) {
+        return OA_AUTH_EACCES;
+    }
+    if (user->uid == old->uid) {
+        old->state = OA_SESSION_ACTIVE;
+        old->locked_at = 0;
+        out_principal->uid = old->uid;
+        out_principal->role = old->role;
+        out_principal->session_id = old->id;
+        return OA_AUTH_OK;
+    }
+    int new_slot = -1;
+    for (int i = 0; i < OA_IDENTITY_MAX_SESSIONS; i++) {
+        if (i == old_index) {
+            continue;
+        }
+        if (!g_sessions[i].used ||
+            g_sessions[i].info.state == OA_SESSION_ENDED) {
+            new_slot = i;
+            break;
+        }
+    }
+    if (new_slot < 0) {
+        return OA_AUTH_ENOSPC;
+    }
+    old->state = OA_SESSION_ENDED;
+    old->locked_at = 0;
+    return fill_session(new_slot, user->uid, user->role, 0, OA_AUTH_PIN,
+                        out_principal, 0);
 }
 
 int identity_session_logout(uint32_t session_id) {

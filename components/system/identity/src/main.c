@@ -215,6 +215,42 @@ static int reply_principal(mk_msg_t *msg, const oa_principal_t *p) {
     return 0;
 }
 
+static int hex_digit(char c) {
+    if (c >= '0' && c <= '9') {
+        return c - '0';
+    }
+    if (c >= 'a' && c <= 'f') {
+        return c - 'a' + 10;
+    }
+    if (c >= 'A' && c <= 'F') {
+        return c - 'A' + 10;
+    }
+    return -1;
+}
+
+static unsigned long public_avatar_color(const oa_user_t *user, int ordinal) {
+    static const unsigned long palette[] = {
+        0x89b4faUL, 0xa6e3a1UL, 0xf9e2afUL,
+        0xf38ba8UL, 0xcba6f7UL, 0x94e2d5UL,
+    };
+    if (user && user->avatar[0] == '#') {
+        unsigned long rgb = 0;
+        int ok = 1;
+        for (int i = 1; i <= 6; i++) {
+            int d = hex_digit(user->avatar[i]);
+            if (d < 0) {
+                ok = 0;
+                break;
+            }
+            rgb = (rgb << 4) | (unsigned long)d;
+        }
+        if (ok) {
+            return rgb & 0xffffffUL;
+        }
+    }
+    return palette[ordinal % (int)(sizeof(palette) / sizeof(palette[0]))];
+}
+
 static int handle_identity(mk_msg_t *msg) {
     switch ((unsigned int)msg->label) {
     case OA_IDW_OP_AUTHENTICATE: {
@@ -272,6 +308,51 @@ static int handle_identity(mk_msg_t *msg) {
             return OA_AUTH_EPERM;
         }
         return identity_session_logout(sid);
+    }
+    case OA_IDW_OP_SESSION_SWITCH: {
+        uint32_t sid = (uint32_t)msg->words[0];
+        oa_session_t session;
+        if (!session_owner_ok(msg, sid, &session)) {
+            return OA_AUTH_EPERM;
+        }
+        char name[OA_IDENTITY_NAME_MAX];
+        char pin[16];
+        oa_wire_get_text(msg->words, 1, 4, name, sizeof(name));
+        oa_wire_get_text(msg->words, 5, 2, pin, sizeof(pin));
+        oa_principal_t principal;
+        int rc = identity_session_switch(sid, name, pin, &principal);
+        if (rc != OA_AUTH_OK) {
+            return rc;
+        }
+        return reply_principal(msg, &principal);
+    }
+    case OA_IDW_OP_USER_LIST: {
+        uint32_t index = (uint32_t)msg->words[0];
+        oa_user_t users[OA_IDENTITY_MAX_USERS];
+        int total = identity_list_users(users, OA_IDENTITY_MAX_USERS);
+        int count = 0;
+        oa_user_t *selected = 0;
+        int ordinal = 0;
+        for (int i = 0; i < total; i++) {
+            if (users[i].disabled) {
+                continue;
+            }
+            if (count == (int)index) {
+                selected = &users[i];
+                ordinal = count;
+            }
+            count++;
+        }
+        if (!selected) {
+            return OA_AUTH_ENOENT;
+        }
+        msg->words[0] = selected->uid;
+        msg->words[1] = (unsigned long)selected->role |
+                        (public_avatar_color(selected, ordinal) << 8);
+        msg->words[2] = (unsigned long)count;
+        oa_wire_put_text(msg->words, 3, 4, selected->name);
+        oa_wire_put_text(msg->words, 7, 3, selected->display);
+        return 0;
     }
     case OA_IDW_OP_USER_CREATE: {
         uint32_t sid = (uint32_t)msg->words[0];

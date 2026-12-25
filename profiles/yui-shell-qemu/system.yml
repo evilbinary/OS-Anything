@@ -63,6 +63,7 @@ verify:
     - '[session] prepare ok=1'
     - '[session] login ok=1 uid=1000'
     - '[session] active ok=1'
+    - '[session] seed ok=1'
     - '[yui-shell] start'
     - '[yui-shell] uid=1000'
     - '[yui-shell] system_deny=1'
@@ -71,7 +72,7 @@ verify:
     - '[yui-shell] theme set rc=0'
     - '[yui-shell] backend xclient'
     - '[yui-shell] ttf font ok'
-    - '[yui-shell] layers=51'
+    - '[yui-shell] layers=60'
     - '[yui-shell] wallpaper image=1'
     - '[yui-shell] wallpaper layer w=1280'
     - '[yui-shell] wallpaper layer h=720'
@@ -100,12 +101,21 @@ verify:
     - '[yui-shell] screenshot rc=0'
     - '[yui-shell] lock ok=1'
     - '[yui-shell] lock ui ok=1'
+    - '[yui-shell] lock users=2'
+    - '[yui-shell] lock avatars ok=1'
+    - '[yui-shell] lock multi ok=1'
+    - '[yui-shell] lock select uid=1001'
+    - '[yui-shell] lock select uid=1000'
     - '[yui-shell] lock screenshot rc=0'
     - '[yui-shell] unlock ok=0'
     - '[yui-shell] wrong-pin locked=1'
     - '[yui-shell] unlock ok=1'
     - '[yui-shell] unlock ui ok=1'
     - '[yui-shell] done'
+    - '[yui-shell] switch request uid=1001'
+    - '[session] switch ok=1 uid=1001'
+    - '[yui-shell] uid=1001'
+    - '[yui-shell] switched uid=1001'
     - '[session] logout ok=1'
     - '[xserver] present id='
 assembly:
@@ -273,7 +283,10 @@ assembly:
       - service
       - vfs
       - login
+      - identity
       startup: true
+      seed_user: alice
+      seed_pin: "2468"
     yui-shell:
       component: yui-shell
       embed: true

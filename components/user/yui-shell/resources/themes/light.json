@@ -3861,13 +3861,13 @@
       "selector": "#lock_card",
       "style": {
         "bgColor": "#F7F7FAF2",
-        "borderRadius": 24,
+        "borderRadius": 28,
         "borderColor": "#0000002C",
         "borderWidth": 1,
         "shadow": {
           "offsetX": 0,
-          "offsetY": 12,
-          "blur": 32,
+          "offsetY": 14,
+          "blur": 36,
           "spread": 0,
           "color": "#00000033"
         }
@@ -3877,7 +3877,7 @@
       "selector": "#lock_title",
       "style": {
         "color": "#1C1C1E",
-        "fontSize": 22,
+        "fontSize": 24,
         "fontWeight": "bold"
       }
     },
@@ -3896,14 +3896,80 @@
         "borderColor": "#0000002C",
         "focusBorderColor": "#007AFF",
         "borderRadius": 10,
-        "fontSize": 14
+        "fontSize": 13
       }
     },
     {
       "selector": "#lock_hint",
       "style": {
-        "color": "#D70015",
+        "color": "#6E6E73",
         "fontSize": 12
+      }
+    },
+    {
+      "selector": "View.lock-tile",
+      "style": {
+        "bgColor": "#00000008",
+        "borderRadius": 18,
+        "borderColor": "#00000014",
+        "borderWidth": 1
+      }
+    },
+    {
+      "selector": "View.lock-avatar",
+      "style": {
+        "borderRadius": 30
+      }
+    },
+    {
+      "selector": "Label.lock-user-initial",
+      "style": {
+        "color": "#FFFFFF",
+        "fontSize": 24,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "Label.lock-user-name",
+      "style": {
+        "color": "#1C1C1E",
+        "fontSize": 14,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "Label.lock-user-role",
+      "style": {
+        "color": "#6E6E73",
+        "fontSize": 11
+      }
+    },
+    {
+      "selector": "Button.lock-primary",
+      "style": {
+        "bgColor": "#007AFF",
+        "color": "#FFFFFF",
+        "borderRadius": 10,
+        "fontSize": 13,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "Button.lock-secondary",
+      "style": {
+        "bgColor": "#00000010",
+        "color": "#1C1C1E",
+        "borderRadius": 10,
+        "fontSize": 13,
+        "fontWeight": "bold"
+      }
+    },
+    {
+      "selector": "Button.lock-tile-hit",
+      "style": {
+        "bgColor": "#00000000",
+        "borderWidth": 0,
+        "borderRadius": 18
       }
     }
   ]

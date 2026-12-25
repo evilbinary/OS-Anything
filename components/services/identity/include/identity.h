@@ -96,6 +96,9 @@ int identity_session_create(uint32_t uid, uint8_t method,
 int identity_session_lock(uint32_t session_id);
 int identity_session_unlock(uint32_t session_id, const char *pin,
                             oa_principal_t *out_principal);
+int identity_session_switch(uint32_t old_session_id, const char *name,
+                            const char *pin,
+                            oa_principal_t *out_principal);
 int identity_session_logout(uint32_t session_id);
 int identity_session_get(uint32_t session_id, oa_session_t *out);
 int identity_principal_from_session(uint32_t session_id,
