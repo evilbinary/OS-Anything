@@ -31,8 +31,12 @@ implementations:
     source: src/main.c
     include:
       - ../../common/include
+      - ../../runtime/runtime-c/include
     description: EL0 WLAN control service
     user:
       source: src/main.c
+      sources:
+        - ../../runtime/runtime-c/src/json.c
       include:
         - ../../common/include
+        - ../../runtime/runtime-c/include

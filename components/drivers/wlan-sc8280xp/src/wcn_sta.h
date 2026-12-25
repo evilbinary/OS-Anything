@@ -5,6 +5,7 @@
 #include <stddef.h>
 struct wcn_rx_security;
 struct wcn_bss;
+int wcn_sta_set_config_phy(unsigned max_width, int he_allowed);
 int wcn_sta_associate(const char *ssid);
 int wcn_sta_busy(void);
 int wcn_sta_failed(void);

@@ -9,7 +9,6 @@
 #include "wcn_net.h"
 #include "wcn_htc.h"
 #include "wcn_util.h"
-#include "wcn_board.h"
 #include "wcn_dma.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -40,6 +39,18 @@ static struct {
     struct wcn_bss bss;
     const char *error;
 } s;
+static unsigned config_width_limit = 160;
+static int config_he_allowed = 1;
+
+int wcn_sta_set_config_phy(unsigned max_width, int he_allowed) {
+    if (max_width == 0) max_width = 160;
+    if (!(max_width == 20 || max_width == 40 || max_width == 80 ||
+          max_width == 160)) return -1;
+    if (he_allowed != 0 && he_allowed != 1) return -1;
+    config_width_limit = max_width;
+    config_he_allowed = he_allowed;
+    return 0;
+}
 static unsigned le16(const uint8_t *p) { return p[0]|((unsigned)p[1]<<8); }
 static unsigned le32(const uint8_t *p) { return le16(p)|((uint32_t)le16(p+2)<<16); }
 static void put16(uint8_t *p,unsigned v) { p[0]=v; p[1]=v>>8; }
@@ -103,36 +114,7 @@ static int select_rates(void) {
 }
 
 /* Optional local bandwidth cap; 160 MHz is selected only with matching AP,
- * firmware and regulatory capabilities. Reload on each association/recovery. */
-static int width_limit(void) {
-    unsigned n = 0;
-    uint8_t *file = wcn_read_file("/fat/etc/wlan.width", 5, &n);
-    if (!file) return 160;
-    char value[6]={0};
-    memcpy(value, file, n);
-    free(file);
-    if (!n) return -1;
-    if (value[n-1]=='\n') value[--n]=0;
-    if (n==2 && !memcmp(value,"20",2)) return 20;
-    if (n==2 && !memcmp(value,"40",2)) return 40;
-    if (n==2 && !memcmp(value,"80",2)) return 80;
-    if (n==3 && !memcmp(value,"160",3)) return 160;
-    return -1;
-}
-/* Prefer HE when supported; an explicit VHT preference remains available. */
-static int he_enabled(void) {
-    unsigned n = 0;
-    uint8_t *file = wcn_read_file("/fat/etc/wlan.phy", 4, &n);
-    if (!file) return 1;
-    char value[5]={0};
-    memcpy(value, file, n);
-    free(file);
-    if (!n) return -1;
-    if (value[n-1]=='\n') value[--n]=0;
-    if (n==2 && !memcmp(value,"he",2)) return 1;
-    if (n==3 && !memcmp(value,"vht",3)) return 0;
-    return -1;
-}
+ * firmware and regulatory capabilities. Configured by the WLAN service. */
 
 static unsigned he_map(unsigned local,unsigned peer,unsigned nss,unsigned ldpc) {
     unsigned out=0xffff;
@@ -264,12 +246,8 @@ int wcn_sta_associate(const char *ssid) {
         wcn_log("wcn: join refused: SSID absent from the scan cache or on a channel without regulatory power\n");
         return -1;
     }
-    limit=width_limit(); he=he_enabled();
-    if (limit<0 || he<0) {
-        wcn_log("wcn: join refused: malformed wlan.width or wlan.phy\n");
-        return -1;
-    }
-    s.max_width=limit;s.he_allowed=he;
+    limit=(int)config_width_limit; he=config_he_allowed;
+    s.max_width=(unsigned)limit;s.he_allowed=he;
     s.rates_len=s.ht_rates_len=0;
     s.ht=s.vht=s.he=s.he_len=0;memset(s.ht_ie,0,sizeof(s.ht_ie));memset(s.vht_ie,0,sizeof(s.vht_ie));
     power=wcn_wmi_channel_power(s.bss.mhz);

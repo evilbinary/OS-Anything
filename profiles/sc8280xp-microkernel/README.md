@@ -222,7 +222,7 @@ metal system`），真机请按上面的 SD 卡步骤启动；QEMU 验证请使�
 - 真机 `pcie-sc8280xp` + `wlan-sc8280xp`：在 loader 正确调用 `ExitBootServices`
   的前提下，WCN6855 已完成 PCIe4 复位建链、BHI/MHI 固件加载、QMI EEPROM/BDF/M3、
   WMI ready、country 设置与周期性 AP 扫描（真机日志 `scan complete aps=38/36/41`）；
-  WPA2 关联等待配置 `/fat/etc/wlan.ssid` 与 `/fat/etc/wlan.psk` 后验证；详见
+  WPA2 关联等待配置 `/fat/etc/wlan.json` 中的 `ssid` 与 `psk` 后验证；详见
   `components/drivers/wlan-sc8280xp/README.md` 的故障根因与验证记录；
 - loader 传入 GOP/RSDP/UEFI memory map，boot glue 构造 `oa_boot_info_t` 与 4 GiB 以下 MMU/PMM 视图。
 

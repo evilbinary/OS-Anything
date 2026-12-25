@@ -232,5 +232,5 @@ build:
     - { path: etc/firmware/ath11k/WCN6855/hw2.1/m3.bin, source: components/drivers/wlan-sc8280xp/firmware/ath11k/WCN6855/hw2.1/m3.bin }
     - { path: etc/firmware/ath11k/WCN6855/hw2.1/board-2.bin, source: components/drivers/wlan-sc8280xp/firmware/ath11k/WCN6855/hw2.1/board-2.bin }
     - { path: etc/firmware/ath11k/WCN6855/hw2.1/regdb.bin, source: components/drivers/wlan-sc8280xp/firmware/ath11k/WCN6855/hw2.1/regdb.bin }
-    - { path: etc/wlan.country, source: components/drivers/wlan-sc8280xp/firmware/etc/wlan.country }
+    - { path: etc/wlan.json, source: components/drivers/wlan-sc8280xp/firmware/etc/wlan.json }
     - { path: tmp/.keep, text: "" }

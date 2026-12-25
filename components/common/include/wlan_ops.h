@@ -13,6 +13,7 @@
 
 typedef struct oa_wlan_ops {
     int (*init)(void);
+    int (*set_config)(const wlan_config_t *config);
     void (*poll)(void);
     int (*scan_request)(void);
     int (*get_status)(wlan_status_t *out);

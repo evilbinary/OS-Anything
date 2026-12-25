@@ -54,29 +54,37 @@ uint64_t wcn_board_cpu_id(void) {
     return cpu_id;
 }
 
-/* An explicit /fat/etc/wlan.board overrides the BDF variant. */
-static int board_variant(char *out, unsigned size) {
-    unsigned n = 0, i;
-    uint8_t *file = wcn_read_file("/fat/etc/wlan.board", 31, &n);
-    char value[32];
+/* An explicit bdf variant from wlan.json overrides the default lookup. */
+static char config_variant[32];
 
-    if (!file)
+int wcn_board_set_config_variant(const char *variant) {
+    unsigned n = 0;
+    if (!variant || !variant[0]) {
+        config_variant[0] = 0;
         return 0;
-    memcpy(value, file, n);
-    free(file);
-    while (n && (value[n - 1] == '\r' || value[n - 1] == '\n' ||
-                 value[n - 1] == ' ' || value[n - 1] == '\t'))
-        n--;
-    if (!n || n >= size)
-        return -1;
-    for (i = 0; i < n; i++) {
-        char c = value[i];
-        if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+    }
+    while (variant[n]) {
+        char c = variant[n];
+        if (n >= sizeof(config_variant) - 1 ||
+            !((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
               (c >= '0' && c <= '9') || c == '_' || c == '-'))
             return -1;
+        n++;
     }
-    memcpy(out, value, n);
-    out[n] = 0;
+    memcpy(config_variant, variant, n);
+    config_variant[n] = 0;
+    return 0;
+}
+
+static int board_variant(char *out, unsigned size) {
+    unsigned n = 0;
+    if (!config_variant[0])
+        return 0;
+    while (config_variant[n])
+        n++;
+    if (!n || n >= size)
+        return -1;
+    memcpy(out, config_variant, n + 1);
     return 1;
 }
 
@@ -246,15 +254,15 @@ uint8_t *wcn_board_data(unsigned chip, unsigned board, int regdb, unsigned *size
         char variant[32];
         int selected = board_variant(variant, sizeof(variant));
         if (selected < 0) {
-            wcn_log("wcn: invalid wlan.board; using generic BDF\n");
+            wcn_log("wcn: invalid wlan.json board; using generic BDF\n");
         } else if (selected > 0) {
             variant_requested = 1;
             snprintf(name + used, sizeof(name) - used, ",variant=%s", variant);
-            wcn_log("wcn: BDF variant=%s (wlan.board)\n", variant);
+            wcn_log("wcn: BDF variant=%s (wlan.json)\n", variant);
         } else if (!WCN_BOARD_QCNFA765_BY_SUBSYSTEM && chip == 2 && board == 255) {
             /* hw2.0 parts report QMI chip-id 2. linux-firmware keys the
              * Huawei gaokun3 calibration (HW_GK3) under this identity;
-             * select it from QMI so deployment needs no wlan.board file. */
+             * select it from QMI so deployment needs no board override. */
             variant_requested = 1;
             snprintf(name + used, sizeof(name) - used, ",variant=%s", "HW_GK3");
             wcn_log("wcn: BDF variant=HW_GK3 (QMI chip=%u board=%u default)\n",

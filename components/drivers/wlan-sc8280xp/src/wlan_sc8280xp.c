@@ -24,7 +24,6 @@
 #include "wcn_util.h"
 #include "wcn_board.h"
 
-#include "libuser.h"
 #include "mk.h"
 
 #include <stdio.h>
@@ -67,6 +66,9 @@ static int status_error;
 
 static char requested_ssid[WLAN_SSID_MAX + 1];
 static char requested_password[65];
+static char config_ssid[WLAN_SSID_MAX + 1];
+static char config_password[WLAN_PASSWORD_MAX + 1];
+static int config_has_profile;
 static wlan_ap_t g_aps[WLAN_MAX_APS];
 static int g_scan_count;
 static int g_scanning;
@@ -152,61 +154,19 @@ static void log_scan_results(void) {
     }
 }
 
-static void load_wlan_profile(void) {
-    oa_stat_t st;
+static void apply_auto_profile(void) {
     if (g_profile_loaded) {
         return;
     }
-    /* Only probe the FAT etc directory once the VFS service is reachable. */
-    if (oa_stat("/fat/etc", &st) != 0) {
-        return;
-    }
     g_profile_loaded = 1;
-    unsigned n = 0;
-    uint8_t *ssid_file = wcn_read_file("/fat/etc/wlan.ssid", 64, &n);
-    if (!ssid_file) {
-        return;
-    }
-    char ssid[WLAN_SSID_MAX + 1] = {0};
-    if (n > WLAN_SSID_MAX) {
-        n = WLAN_SSID_MAX;
-    }
-    memcpy(ssid, ssid_file, n);
-    free(ssid_file);
-    while (n > 0 && (ssid[n - 1] == '\r' || ssid[n - 1] == '\n' ||
-                     ssid[n - 1] == ' ' || ssid[n - 1] == '\t')) {
-        ssid[--n] = 0;
-    }
-    if (!wcn_ssid_is_valid(ssid)) {
-        wcn_log("wcn: invalid /fat/etc/wlan.ssid; auto-connect skipped\n");
-        return;
-    }
-    uint8_t *psk_file = wcn_read_file("/fat/etc/wlan.psk", 128, &n);
-    if (!psk_file) {
-        wcn_log("wcn: /fat/etc/wlan.psk missing for ssid=\"%s\"; auto-connect skipped\n",
-                ssid);
-        return;
-    }
-    char psk[65] = {0};
-    if (n > 64) {
-        n = 64;
-    }
-    memcpy(psk, psk_file, n);
-    free(psk_file);
-    while (n > 0 && (psk[n - 1] == '\r' || psk[n - 1] == '\n' ||
-                     psk[n - 1] == ' ' || psk[n - 1] == '\t')) {
-        psk[--n] = 0;
-    }
-    if (!wcn_credential_is_valid(psk)) {
-        wcn_log("wcn: invalid /fat/etc/wlan.psk; auto-connect skipped\n");
+    if (!config_has_profile) {
         return;
     }
     clear_request();
-    strncpy(requested_ssid, ssid, WLAN_SSID_MAX);
+    strncpy(requested_ssid, config_ssid, WLAN_SSID_MAX);
     requested_ssid[WLAN_SSID_MAX] = 0;
-    strncpy(requested_password, psk, sizeof(requested_password) - 1);
+    strncpy(requested_password, config_password, sizeof(requested_password) - 1);
     requested_password[sizeof(requested_password) - 1] = 0;
-    memset(psk, 0, sizeof(psk));
     strncpy(g_selected_ssid, requested_ssid, WLAN_SSID_MAX);
     g_selected_ssid[WLAN_SSID_MAX] = 0;
     connect_requested = 1;
@@ -333,7 +293,7 @@ static void radio_poll_locked(void) {
         }
     }
     if (phase == PHASE_IDLE) {
-        load_wlan_profile();
+        apply_auto_profile();
         if (wcn_sta_link_ready()) {
             phase = PHASE_LINK;
             g_scanning = 0;
@@ -474,6 +434,83 @@ int wlan_init(void) {
     return 0;
 }
 
+static int config_text_len(const char *text, unsigned long cap,
+                           unsigned long *out_len) {
+    if (!text || !out_len) {
+        return -1;
+    }
+    for (unsigned long i = 0; i < cap; i++) {
+        if (text[i] == 0) {
+            *out_len = i;
+            return 0;
+        }
+    }
+    return -1;
+}
+
+int wlan_set_config(const wlan_config_t *config) {
+    if (!config) {
+        return -22;
+    }
+    unsigned width = config->width ? config->width : 160;
+    if (width != 20 && width != 40 && width != 80 && width != 160) {
+        return -22;
+    }
+    if (config->he_allowed != 0 && config->he_allowed != 1) {
+        return -22;
+    }
+    unsigned long len = 0;
+    if (config_text_len(config->ssid, sizeof(config->ssid), &len) != 0 ||
+        config_text_len(config->psk, sizeof(config->psk), &len) != 0 ||
+        config_text_len(config->country, sizeof(config->country), &len) != 0 ||
+        config_text_len(config->board, sizeof(config->board), &len) != 0) {
+        return -22;
+    }
+    if (config->ssid[0]) {
+        if (!config->psk[0] || !wcn_ssid_is_valid(config->ssid) ||
+            !wcn_credential_is_valid(config->psk)) {
+            return -22;
+        }
+    } else if (config->psk[0]) {
+        return -22;
+    }
+    if (wcn_sta_set_config_phy(width, config->he_allowed) != 0 ||
+        wcn_wmi_set_config_country(config->country) != 0 ||
+        wcn_wmi_set_config_mac(config->mac_valid ? config->mac : 0) != 0 ||
+        wcn_board_set_config_variant(config->board) != 0) {
+        return -22;
+    }
+    memset(config_ssid, 0, sizeof(config_ssid));
+    memset(config_password, 0, sizeof(config_password));
+    config_has_profile = 0;
+    if (config->ssid[0]) {
+        strncpy(config_ssid, config->ssid, WLAN_SSID_MAX);
+        config_ssid[WLAN_SSID_MAX] = 0;
+        strncpy(config_password, config->psk, WLAN_PASSWORD_MAX);
+        config_password[WLAN_PASSWORD_MAX] = 0;
+        config_has_profile = 1;
+    }
+    g_profile_loaded = 0;
+    if (config_has_profile) {
+        g_scan_log_details = 1;
+        if (phase == PHASE_LINK || phase == PHASE_CONNECT ||
+            wcn_sta_busy()) {
+            restart_requested = 1;
+        }
+        apply_auto_profile();
+        wcn_log("wlan: config applied ssid=\"%s\" width=%u phy=%s\n",
+                config_ssid, width, config->he_allowed ? "he" : "vht");
+    } else {
+        clear_request();
+        g_selected_ssid[0] = 0;
+        g_selected_ap = -1;
+        g_profile_loaded = 1;
+        wcn_log("wlan: config applied scan-only width=%u phy=%s\n",
+                width, config->he_allowed ? "he" : "vht");
+    }
+    return 0;
+}
+
 void wlan_poll(void) {
     radio_poll_locked();
 }
@@ -581,6 +618,7 @@ int wlan_disconnect(void) {
 
 const oa_wlan_ops_t wlan_sc8280xp_ops = {
     .init = wlan_init,
+    .set_config = wlan_set_config,
     .poll = wlan_poll,
     .scan_request = wlan_scan_request,
     .get_status = wlan_get_status,

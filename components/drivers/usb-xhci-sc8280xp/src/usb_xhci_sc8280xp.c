@@ -321,6 +321,71 @@ typedef struct {
 #define USB2_PHY_CFG0          0x94u
 #define USB2_PHY_REFCLK_CTRL   0xa0u
 
+/* usb_2 QMP USB3 UNI PHY (sc8280xp), Linux phy-qcom-qmp-usb.c v5 tables. */
+#define SC_USB2_QMP_PHY0_BASE  0x088ef000ULL
+#define SC_USB2_QMP_PHY1_BASE  0x088f1000ULL
+#define SC_USB2_QMP_PHY_SIZE   0x2000UL
+#define GCC_USB3_UNIPHY_MP0_BCR     0x50018u
+#define GCC_USB3_UNIPHY_MP1_BCR     0x5001cu
+#define GCC_USB3UNIPHY_PHY_MP0_BCR  0x50020u
+#define GCC_USB3UNIPHY_PHY_MP1_BCR  0x50024u
+#define GCC_USB3_MP_PHY_PIPE0_CBCR  0xab05cu
+#define GCC_USB3_MP_PHY_PIPE0_SRC   0xab060u
+#define GCC_USB3_MP_PHY_PIPE1_CBCR  0xab064u
+#define GCC_USB3_MP_PHY_PIPE1_SRC   0xab068u
+#define GCC_USB3_MP_PHY_AUX_SRC     0xab06cu
+
+#define QMP_USB_PCS_OFF        0x0200u
+#define QMP_USB_TX_OFF         0x0e00u
+#define QMP_USB_RX_OFF         0x1000u
+#define QMP_USB_PCS_USB_OFF    0x1200u
+#define QMP_PCS_SW_RESET       0x000u
+#define QMP_PCS_STATUS1        0x014u
+#define QMP_PCS_POWER_DOWN     0x040u
+#define QMP_PCS_START_CTRL     0x044u
+#define QMP_PCS_PHYSTATUS      (1u << 6)
+
+struct qmp_reg {
+    u32 off;
+    u32 val;
+};
+
+static const struct qmp_reg qmp_serdes_tbl[] = {
+    {0x094, 0x1a}, {0x1bc, 0x11}, {0x158, 0x01}, {0x0bc, 0x82},
+    {0x0cc, 0xab}, {0x0d0, 0xea}, {0x0d4, 0x02}, {0x1ac, 0xca},
+    {0x1b0, 0x1e}, {0x074, 0x06}, {0x07c, 0x16}, {0x084, 0x36},
+    {0x110, 0x24}, {0x0b0, 0x34}, {0x0ac, 0x14}, {0x0a4, 0x04},
+    {0x050, 0x0a}, {0x11c, 0x02}, {0x118, 0x24}, {0x16c, 0x08},
+    {0x0c4, 0x82}, {0x0d8, 0xab}, {0x0dc, 0xea}, {0x0e0, 0x02},
+    {0x0b8, 0x82}, {0x0b4, 0x34}, {0x078, 0x06}, {0x080, 0x16},
+    {0x088, 0x36}, {0x1b4, 0xca}, {0x1b8, 0x1e}, {0x010, 0x01},
+    {0x01c, 0x31}, {0x020, 0x01}, {0x030, 0xde}, {0x034, 0x07},
+    {0x024, 0xde}, {0x028, 0x07}, {0x10c, 0x02},
+};
+static const struct qmp_reg qmp_tx_tbl[] = {
+    {0x084, 0xa5}, {0x088, 0x82}, {0x08c, 0x3f}, {0x090, 0x3f},
+    {0x0e4, 0x21}, {0x03c, 0x10}, {0x040, 0x0e},
+};
+static const struct qmp_reg qmp_rx_tbl[] = {
+    {0x16c, 0xdc}, {0x168, 0xbd}, {0x164, 0xff}, {0x160, 0x7f},
+    {0x15c, 0xff}, {0x180, 0xa9}, {0x17c, 0x7b}, {0x178, 0xe4},
+    {0x174, 0x24}, {0x170, 0x64}, {0x044, 0x99}, {0x04c, 0x08},
+    {0x050, 0x08}, {0x054, 0x00}, {0x058, 0x04}, {0x030, 0x2f},
+    {0x03c, 0xff}, {0x040, 0x0f}, {0x014, 0x0a}, {0x0d4, 0x54},
+    {0x0d8, 0x0f}, {0x0ec, 0x0f}, {0x0f4, 0x0a}, {0x110, 0x47},
+    {0x114, 0x80}, {0x11c, 0x04}, {0x124, 0x0e}, {0x1a4, 0x38},
+    {0x014, 0x05}, {0x0dc, 0x00}, {0x118, 0x00},
+};
+static const struct qmp_reg qmp_pcs_tbl[] = {
+    {0x0c4, 0xd0}, {0x0c8, 0x07}, {0x0cc, 0x20}, {0x0d8, 0x13},
+    {0x190, 0xe7}, {0x194, 0x03}, {0x188, 0xaa}, {0x1d0, 0x0c},
+    {0x1b0, 0x0a}, {0x1c0, 0x88}, {0x1c4, 0x13}, {0x1dc, 0x4b},
+    {0x1ec, 0x10}, {0x0dc, 0x21},
+};
+static const struct qmp_reg qmp_pcs_usb_tbl[] = {
+    {0x03c, 0x07}, {0x018, 0xf8},
+};
+
 /* RPMh power rails for the hc2 (usb_2 MP) HS/QMP PHYs.  Use the second
  * active TCS (TCS1) so PCIe's TCS0 voter in the wlan process cannot race. */
 #define SC_CMD_DB_PHYS         0x80860000ULL
@@ -669,6 +734,26 @@ static u32 xhci_pick_page_size(u64 op) {
     return 4096;
 }
 
+static void usb_gcc_set_branch(u64 gcc, u32 offset, int on) {
+    u32 v = rd(gcc + offset);
+    if (on) {
+        v |= 1u;
+    } else {
+        v &= ~1u;
+    }
+    wr(gcc + offset, v);
+}
+
+static int usb_gcc_wait_branch(u64 gcc, u32 offset, unsigned tries) {
+    for (unsigned i = 0; i < tries; i++) {
+        if (!(rd(gcc + offset) & (1u << 31))) {
+            return 0;
+        }
+        sc_delay_us(200);
+    }
+    return -1;
+}
+
 static void usb_gcc_enable_branch(u64 gcc, u32 offset) {
     u32 v = rd(gcc + offset);
     if (!(v & 1u)) {
@@ -891,12 +976,15 @@ static void usb_hc2_power_rails(void) {
 }
 
 static void usb_hs_phy_init_one(u64 base, unsigned index) {
-    usb_hs_phy_write_mask(base, USB2_PHY_CFG0, 1u, 1u);
+    /* Linux phy-qcom-snps-femto-v2 qcom_snps_hsphy_init() sequence.  CFG0 bit1
+     * (UTMI_PHY_CMN_CTRL_OVERRIDE_EN) gates all the COMMON/REFCLK tuning
+     * writes below; writing bit0 instead left the PHY unconfigured. */
+    usb_hs_phy_write_mask(base, USB2_PHY_CFG0, 2u, 2u);
     usb_hs_phy_write_mask(base, USB2_PHY_UTMI_CTRL5, 1u << 1, 1u << 1);
     usb_hs_phy_write_mask(base, USB2_PHY_HS_CTRL_COMMON0, 0x70u, 0);
-    usb_hs_phy_write_mask(base, USB2_PHY_HS_CTRL_COMMON1,
-                          (1u << 5) | (1u << 4), (1u << 5) | (1u << 4));
+    usb_hs_phy_write_mask(base, USB2_PHY_HS_CTRL_COMMON1, 1u << 5, 1u << 5);
     usb_hs_phy_write_mask(base, USB2_PHY_REFCLK_CTRL, 3u, 2u);
+    usb_hs_phy_write_mask(base, USB2_PHY_HS_CTRL_COMMON1, 1u << 4, 1u << 4);
     usb_hs_phy_write_mask(base, USB2_PHY_HS_CTRL1, 1u, 1u);
     usb_hs_phy_write_mask(base, USB2_PHY_HS_CTRL_COMMON2, 1u, 1u);
     usb_hs_phy_write_mask(base, USB2_PHY_HS_CTRL2, (1u << 2) | (1u << 3),
@@ -905,10 +993,87 @@ static void usb_hs_phy_init_one(u64 base, unsigned index) {
     usb_hs_phy_write_mask(base, USB2_PHY_HS_CTRL_COMMON0, 1u << 2, 0);
     usb_hs_phy_write_mask(base, USB2_PHY_UTMI_CTRL5, 1u << 1, 0);
     usb_hs_phy_write_mask(base, USB2_PHY_HS_CTRL2, 1u << 3, 0);
-    usb_hs_phy_write_mask(base, USB2_PHY_CFG0, 1u, 0);
+    usb_hs_phy_write_mask(base, USB2_PHY_CFG0, 2u, 0);
     usb_xhci_log("[usb] hc2 hsphy%u ctrl=%08x common0=%08x\n", index,
                  rd(base + USB2_PHY_UTMI_CTRL0),
                  rd(base + USB2_PHY_HS_CTRL_COMMON0));
+}
+
+static void usb_qmp_write_table(u64 base, const struct qmp_reg *tbl,
+                                unsigned count) {
+    for (unsigned i = 0; i < count; i++) {
+        wr(base + tbl[i].off, tbl[i].val);
+    }
+}
+
+static int usb_qmp_phy_init_one(u64 gcc, unsigned index, u64 phys) {
+    long mapped = mk_map_device(phys, SC_USB2_QMP_PHY_SIZE);
+    if (mapped <= 0) {
+        usb_xhci_log("[usb] hc2 qmp%u map failed %ld\n", index, mapped);
+        return -1;
+    }
+    u64 base = (u64)(unsigned long)mapped;
+    u64 pcs = base + QMP_USB_PCS_OFF;
+    u32 bcr_phy = index ? GCC_USB3_UNIPHY_MP1_BCR
+                        : GCC_USB3_UNIPHY_MP0_BCR;
+    u32 bcr_phyphy = index ? GCC_USB3UNIPHY_PHY_MP1_BCR
+                           : GCC_USB3UNIPHY_PHY_MP0_BCR;
+    u32 bcr_pipe = index ? GCC_USB3_MP_PHY_PIPE1_CBCR
+                         : GCC_USB3_MP_PHY_PIPE0_CBCR;
+    u32 mux_pipe = index ? GCC_USB3_MP_PHY_PIPE1_SRC
+                         : GCC_USB3_MP_PHY_PIPE0_SRC;
+    u32 bcr_ref = index ? GCC_USB3_MP1_CLKREF_CBCR
+                        : GCC_USB3_MP0_CLKREF_CBCR;
+
+    usb_gcc_enable_branch(gcc, bcr_ref);
+    usb_gcc_enable_branch(gcc, GCC_USB3_MP_PHY_AUX_CBCR);
+    usb_gcc_enable_branch(gcc, GCC_USB3_MP_PHY_COM_AUX_CBCR);
+
+    usb_gcc_set_branch(gcc, bcr_phyphy, 1);
+    usb_gcc_set_branch(gcc, bcr_phy, 1);
+    sc_delay_us(1000);
+    usb_gcc_set_branch(gcc, bcr_phyphy, 0);
+    usb_gcc_set_branch(gcc, bcr_phy, 0);
+    sc_delay_us(1000);
+
+    /* qmp_usb_init(): bring PCS out of power-down before loading tables. */
+    wr(pcs + QMP_PCS_POWER_DOWN, rd(pcs + QMP_PCS_POWER_DOWN) | 1u);
+
+    usb_qmp_write_table(base, qmp_serdes_tbl,
+                        sizeof(qmp_serdes_tbl) / sizeof(qmp_serdes_tbl[0]));
+
+    /* Select the QMP PHY pipe clock as GCC parent and gate it to DWC3. */
+    wr(gcc + mux_pipe, rd(gcc + mux_pipe) & ~3u);
+    usb_gcc_set_branch(gcc, bcr_pipe, 1);
+
+    usb_qmp_write_table(base + QMP_USB_TX_OFF, qmp_tx_tbl,
+                        sizeof(qmp_tx_tbl) / sizeof(qmp_tx_tbl[0]));
+    usb_qmp_write_table(base + QMP_USB_RX_OFF, qmp_rx_tbl,
+                        sizeof(qmp_rx_tbl) / sizeof(qmp_rx_tbl[0]));
+    usb_qmp_write_table(pcs, qmp_pcs_tbl,
+                        sizeof(qmp_pcs_tbl) / sizeof(qmp_pcs_tbl[0]));
+    usb_qmp_write_table(base + QMP_USB_PCS_USB_OFF, qmp_pcs_usb_tbl,
+                        sizeof(qmp_pcs_usb_tbl) / sizeof(qmp_pcs_usb_tbl[0]));
+
+    wr(pcs + QMP_PCS_SW_RESET, rd(pcs + QMP_PCS_SW_RESET) & ~1u);
+    wr(pcs + QMP_PCS_START_CTRL, rd(pcs + QMP_PCS_START_CTRL) | 3u);
+
+    u32 status = 0;
+    for (unsigned i = 0; i < 100; i++) {
+        status = rd(pcs + QMP_PCS_STATUS1);
+        if (!(status & QMP_PCS_PHYSTATUS)) {
+            break;
+        }
+        sc_delay_us(200);
+    }
+    if (usb_gcc_wait_branch(gcc, bcr_pipe, 100) != 0) {
+        usb_xhci_log("[usb] hc2 qmp%u pipe clock not ready cbcr=%08x\n",
+                     index, rd(gcc + bcr_pipe));
+    }
+    usb_xhci_log("[usb] hc2 qmp%u pcs=%08x start=%08x status=%08x pipe=%08x\n",
+                 index, rd(pcs + QMP_PCS_POWER_DOWN),
+                 rd(pcs + QMP_PCS_START_CTRL), status, rd(gcc + bcr_pipe));
+    return (status & QMP_PCS_PHYSTATUS) ? -1 : 0;
 }
 
 static void usb_hc2_soc_prepare(void) {
@@ -960,8 +1125,6 @@ static void usb_hc2_soc_prepare(void) {
     usb_gcc_enable_branch(gcc_va, GCC_USB2_HS3_CLKREF_CBCR);
     usb_gcc_enable_branch(gcc_va, GCC_USB3_MP_PHY_AUX_CBCR);
     usb_gcc_enable_branch(gcc_va, GCC_USB3_MP_PHY_COM_AUX_CBCR);
-    usb_gcc_enable_branch(gcc_va, GCC_USB3_MP_PHY_PIPE0_CBCR);
-    usb_gcc_enable_branch(gcc_va, GCC_USB3_MP_PHY_PIPE1_CBCR);
 
     u32 bcr = rd(gcc_va + GCC_USB30_MP_BCR);
     wr(gcc_va + GCC_USB30_MP_BCR, bcr | 1u);
@@ -989,11 +1152,20 @@ static void usb_hc2_soc_prepare(void) {
     };
     for (unsigned i = 0; i < SC_USB2_HS_PHY_COUNT; i++) {
         wr(gcc_va + hs_bcr[i], rd(gcc_va + hs_bcr[i]) | 1u);
-        sc_delay_us(1000);
+        sc_delay_us(200);
         wr(gcc_va + hs_bcr[i], rd(gcc_va + hs_bcr[i]) & ~1u);
-        sc_delay_us(1000);
+        sc_delay_us(200);
         usb_hs_phy_init_one(phy_va + (u64)i * SC_USB2_HS_PHY_STRIDE, i);
     }
+
+    (void)usb_qmp_phy_init_one(gcc_va, 0, SC_USB2_QMP_PHY0_BASE);
+    (void)usb_qmp_phy_init_one(gcc_va, 1, SC_USB2_QMP_PHY1_BASE);
+    usb_xhci_log("[usb] hc2 qmp auxsrc=%08x/%08x pipe_mux=%08x/%08x\n",
+                 rd(gcc_va + GCC_USB3_MP_PHY_AUX_SRC),
+                 rd(gcc_va + GCC_USB3_MP_PHY_AUX_SRC + 4),
+                 rd(gcc_va + GCC_USB3_MP_PHY_PIPE0_SRC),
+                 rd(gcc_va + GCC_USB3_MP_PHY_PIPE1_SRC));
+    sc_delay_us(50000);
 }
 
 static void usb_dwc3_host_prepare(u64 base, int id) {

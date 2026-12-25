@@ -23,28 +23,41 @@ EL0 `wlan.v1` driver for the soldered Qualcomm WCN6855 on SC8280XP PCIe4.
 
 镜像通过 profile `user_files` 部署到 SD 卡 FAT 根（在 macOS 读卡器上即
 `/Volumes/OA FAT32/etc/...`）；系统内 VFS 把 FAT 分区挂载在 `/fat`，因此
-驱动实际读取 `/fat/etc/...`：
+服务与驱动实际访问 `/fat/etc/...`：
 
 ```text
 /fat/etc/firmware/ath11k/WCN6855/hw2.1/amss.bin
 /fat/etc/firmware/ath11k/WCN6855/hw2.1/m3.bin
 /fat/etc/firmware/ath11k/WCN6855/hw2.1/board-2.bin   # 仅保留 0108 子系统/regdb 条目的裁剪版
 /fat/etc/firmware/ath11k/WCN6855/hw2.1/regdb.bin
-/fat/etc/wlan.country                                # CN
+/fat/etc/wlan.json                                   # 默认仅 country，可覆盖/自动连接
 ```
 
-在 Mac 上编辑 SD 卡时对应 FAT 根目录下的 `etc/...`（也可直接读取/修改
-系统内 `/fat/etc/...`）。可选自动连接配置（任选，不需要可不存在）：
+配置由 `components/system/wlan/src/main.c` 通过 VFS 读取 `/fat/etc/wlan.json`，
+使用 `components/runtime/runtime-c` 的零堆分配 JSON 解析器解析后，把
+`wlan_config_t` 传给驱动；驱动本身不再读取配置文本文件（只读取固件/board
+二进制）。JSON 字段均可选：
 
-```text
-/fat/etc/wlan.ssid   # 单行 SSID（1..32 字节）
-/fat/etc/wlan.psk    # 单行 WPA2-PSK 口令（8..63 字符或 64 个十六进制 PMK）
+```json
+{
+  "ssid": "example",
+  "psk": "passphrase-or-64-hex-pmk",
+  "country": "CN",
+  "width": 20,
+  "phy": "he",
+  "board": "HW_GK3",
+  "mac": "02:11:22:33:44:55"
+}
 ```
 
-无线电就绪后首次进入空闲状态时读取上述两个文件并发起扫描/关联；没有文件时
-默认自动扫描并把 AP 列表写入 BOOTLOG。可选调试文件：`/fat/etc/wlan.mac`（固定
-MAC）、`/fat/etc/wlan.board`（强制 board-2 variant）、`/fat/etc/wlan.width`、
-`/fat/etc/wlan.phy`。
+- `ssid` / `psk`：同时存在时自动扫描并连接 WPA2-PSK 网络（`psk` 8..63 字符或 64 位十六进制 PMK）。
+- `country`：2 位大写国家码；省略则不额外下发 country。
+- `width`：`20` / `40` / `80` / `160` MHz 上限，省略默认 `160`。
+- `phy`：`he` 或 `vht`，省略默认 `he`。
+- `board`：强制 `board-2.bin` variant（`[A-Za-z0-9_-]`，最多 31 字节）。
+- `mac`：可选的本地单播 MAC 覆盖（仅当固件只给出生成回退地址时使用）。
+
+配置缺失或只有 `country` 时默认自动扫描并把 AP 列表写入 BOOTLOG。
 
 ## 故障根因记录：BHI doorbell 后整机复位
 
@@ -130,8 +143,8 @@ wcn: ap[0] ssid="..." ... auth=wpa2-psk cipher=ccmp
   保留 Boot Services 解决 USB hc2 键盘/触摸板问题，该问题需要在保持 EBS 的前提下
   单独修复。
 - 真机已验证到 QMI 校准、M3 加载、WMI ready、country 设置、DP 初始化和周期性
-  AP 扫描（日志中 `scan complete aps=38/36/41`）；WPA2 关联仍需配置
-  `/fat/etc/wlan.ssid` 与 `/fat/etc/wlan.psk` 后实测，不能仅凭扫描成功假定已经
+  AP 扫描（日志中 `scan complete aps=38/36/41`）；WPA2 关联需在
+  `/fat/etc/wlan.json` 配置 `ssid` 与 `psk` 后实测，不能仅凭扫描成功假定已经
   完成连接。
 
 ## 预期 BOOTLOG

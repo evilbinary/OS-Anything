@@ -15,6 +15,7 @@
 #include "wlan_ipc.h"
 #include "net_ipc.h"
 #include "net_ipc_wire.generated.h"
+#include "json.h"
 #include "libuser.h"
 #include "mk.h"
 #include "oa_app_config.generated.h"
@@ -22,10 +23,193 @@
 #include <stddef.h>
 #include <string.h>
 
+#define WLAN_CONFIG_PATH "/fat/etc/wlan.json"
+#define WLAN_CONFIG_MAX 4096u
+
+static int g_config_loaded;
+
 static void service_log(const char *text) {
     if (text) {
         (void)mk_console_write_async(text, mk_strlen(text));
     }
+}
+
+static int hex_nibble(char c) {
+    if (c >= '0' && c <= '9') {
+        return c - '0';
+    }
+    if (c >= 'a' && c <= 'f') {
+        return c - 'a' + 10;
+    }
+    if (c >= 'A' && c <= 'F') {
+        return c - 'A' + 10;
+    }
+    return -1;
+}
+
+static int parse_mac(const char *text, unsigned char mac[WLAN_MAC_LEN]) {
+    unsigned long len = strlen(text);
+    if (len != 17) {
+        return -1;
+    }
+    for (int i = 0; i < 6; i++) {
+        int hi = hex_nibble(text[i * 3]);
+        int lo = hex_nibble(text[i * 3 + 1]);
+        if (hi < 0 || lo < 0) {
+            return -1;
+        }
+        if (i < 5 && text[i * 3 + 2] != ':') {
+            return -1;
+        }
+        mac[i] = (unsigned char)((hi << 4) | lo);
+    }
+    return 0;
+}
+
+static int json_member(const oa_json_doc_t *doc, const char *key) {
+    int index = oa_json_object_get(doc, doc->root, key);
+    if (index == OA_JSON_ENOTFOUND) {
+        return -1;
+    }
+    return index;
+}
+
+static int parse_wlan_config(const char *text, unsigned long len,
+                             wlan_config_t *config) {
+    oa_json_doc_t doc;
+    oa_json_node_t nodes[64];
+    if (!config || oa_json_parse(&doc, nodes, 64, text, len) != OA_JSON_OK ||
+        !doc.count || nodes[doc.root].type != OA_JSON_OBJECT) {
+        return -1;
+    }
+    memset(config, 0, sizeof(*config));
+    config->width = 160;
+    config->he_allowed = 1;
+
+    int index;
+    unsigned long out_len = 0;
+    if ((index = json_member(&doc, "ssid")) >= 0) {
+        if (oa_json_get_string(&doc, index, config->ssid,
+                               sizeof(config->ssid), &out_len) != OA_JSON_OK ||
+            out_len > WLAN_SSID_MAX) {
+            return -1;
+        }
+    } else if (index != -1) {
+        return -1;
+    }
+    if ((index = json_member(&doc, "psk")) >= 0) {
+        if (oa_json_get_string(&doc, index, config->psk,
+                               sizeof(config->psk), &out_len) != OA_JSON_OK ||
+            out_len > WLAN_PASSWORD_MAX) {
+            return -1;
+        }
+    } else if (index != -1) {
+        return -1;
+    }
+    if ((index = json_member(&doc, "country")) >= 0) {
+        char country[8];
+        if (oa_json_get_string(&doc, index, country, sizeof(country),
+                               &out_len) != OA_JSON_OK || out_len > 2) {
+            return -1;
+        }
+        memcpy(config->country, country, out_len);
+        config->country[out_len] = 0;
+    } else if (index != -1) {
+        return -1;
+    }
+    if ((index = json_member(&doc, "width")) >= 0) {
+        long width = 0;
+        if (oa_json_get_int(&doc, index, &width) != OA_JSON_OK ||
+            (width != 20 && width != 40 && width != 80 && width != 160)) {
+            return -1;
+        }
+        config->width = (unsigned int)width;
+    } else if (index != -1) {
+        return -1;
+    }
+    if ((index = json_member(&doc, "phy")) >= 0) {
+        char phy[8];
+        if (oa_json_get_string(&doc, index, phy, sizeof(phy), &out_len) !=
+            OA_JSON_OK) {
+            return -1;
+        }
+        if (strcmp(phy, "he") == 0) {
+            config->he_allowed = 1;
+        } else if (strcmp(phy, "vht") == 0) {
+            config->he_allowed = 0;
+        } else {
+            return -1;
+        }
+    } else if (index != -1) {
+        return -1;
+    }
+    if ((index = json_member(&doc, "board")) >= 0) {
+        if (oa_json_get_string(&doc, index, config->board,
+                               sizeof(config->board), &out_len) != OA_JSON_OK ||
+            out_len > WLAN_BOARD_MAX) {
+            return -1;
+        }
+    } else if (index != -1) {
+        return -1;
+    }
+    if ((index = json_member(&doc, "mac")) >= 0) {
+        char mac[24];
+        if (oa_json_get_string(&doc, index, mac, sizeof(mac), &out_len) !=
+            OA_JSON_OK || parse_mac(mac, config->mac) != 0) {
+            return -1;
+        }
+        config->mac_valid = 1;
+    } else if (index != -1) {
+        return -1;
+    }
+    return 0;
+}
+
+static void load_wlan_config(void) {
+    oa_stat_t st;
+    if (oa_stat("/fat/etc", &st) != 0) {
+        return; /* VFS not mounted yet; retry from the main loop */
+    }
+    g_config_loaded = 1;
+    if (oa_stat(WLAN_CONFIG_PATH, &st) != 0 || st.size == 0 ||
+        st.size >= WLAN_CONFIG_MAX) {
+        service_log("[wlan] /fat/etc/wlan.json missing or too large; scan-only\n");
+        return;
+    }
+    static char text[WLAN_CONFIG_MAX];
+    unsigned long size = st.size;
+    long fd = oa_open(WLAN_CONFIG_PATH, OA_O_RDONLY, 0);
+    if (fd < 0) {
+        service_log("[wlan] open /fat/etc/wlan.json failed\n");
+        return;
+    }
+    unsigned long done = 0;
+    while (done < size) {
+        long n = oa_read((int)fd, text + done, size - done);
+        if (n <= 0) {
+            break;
+        }
+        done += (unsigned long)n;
+    }
+    (void)oa_close((int)fd);
+    if (done != size) {
+        service_log("[wlan] read /fat/etc/wlan.json failed\n");
+        return;
+    }
+    text[done] = 0;
+
+    wlan_config_t config;
+    if (parse_wlan_config(text, done, &config) != 0) {
+        service_log("[wlan] invalid /fat/etc/wlan.json\n");
+        return;
+    }
+    int rc = wlan_set_config(&config);
+    memset(config.psk, 0, sizeof(config.psk));
+    if (rc != 0) {
+        service_log("[wlan] /fat/etc/wlan.json rejected by driver\n");
+        return;
+    }
+    service_log("[wlan] config loaded /fat/etc/wlan.json\n");
 }
 
 /* ---- WLAN control IPC -------------------------------------------------- */
@@ -348,6 +532,9 @@ int main(void) {
         }
     }
     for (;;) {
+        if (!g_config_loaded) {
+            load_wlan_config();
+        }
         mk_msg_t msg;
         while (mk_ipc_try_recv(ep, &msg) == 0) {
             if (msg.label >= NET_IPC_OP_OPEN &&

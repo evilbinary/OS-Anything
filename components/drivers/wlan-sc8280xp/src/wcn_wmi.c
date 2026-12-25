@@ -8,7 +8,6 @@
 #include "wcn_dp.h"
 #include "wcn_sta.h"
 #include "wcn_util.h"
-#include "wcn_board.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -35,31 +34,35 @@ static struct {
 } f;
 static uint8_t permanent_mac[6];
 static int permanent_mac_valid;
+static uint8_t config_mac[6];
+static int config_mac_valid;
 static uint64_t hardware_seed;
 static int hardware_seed_valid;
 /* Explicit local regulatory setting survives controller recovery. Default 00
  * remains unchanged unless a country is provisioned or requested by root. */
 static char country[3];
 static int country_valid(const char *p) { return p && p[0]>='A' && p[0]<='Z' && p[1]>='A' && p[1]<='Z' && !p[2]; }
-static int country_load(void) {
-    unsigned bytes = 0;
-    uint8_t *file = wcn_read_file("/fat/etc/wlan.country", 15, &bytes);
-    if (!file) return 0;
-    /* Treat the file as a small text setting: accept the usual LF/CRLF and
-     * harmless trailing blank lines produced by editors. */
-    char value[16]={0};
-    unsigned n = bytes;
-    memcpy(value, file, n);
-    free(file);
-    unsigned begin=0,end=n;
-    while (begin<end && (value[begin]==' ' || value[begin]=='\t' ||
-                         value[begin]=='\r' || value[begin]=='\n')) begin++;
-    while (end>begin && (value[end-1]==' ' || value[end-1]=='\t' ||
-                         value[end-1]=='\r' || value[end-1]=='\n')) end--;
-    if (end-begin!=2) return -1;
-    char alpha[3]={value[begin],value[begin+1],0};
-    if (!country_valid(alpha)) return -1;
-    memcpy(country,alpha,3);return 0;
+int wcn_wmi_set_config_country(const char *alpha2) {
+    if (!alpha2 || !alpha2[0]) {
+        memset(country, 0, sizeof(country));
+        return 0;
+    }
+    if (!country_valid(alpha2)) return -1;
+    memcpy(country, alpha2, 3);
+    return 0;
+}
+int wcn_wmi_set_config_mac(const uint8_t mac[6]) {
+    if (!mac) {
+        memset(config_mac, 0, sizeof(config_mac));
+        config_mac_valid = 0;
+        return 0;
+    }
+    unsigned any = 0;
+    for (unsigned i = 0; i < 6; i++) any |= mac[i];
+    if (!any || (mac[0] & 1)) return -1;
+    memcpy(config_mac, mac, 6);
+    config_mac_valid = 1;
+    return 0;
 }
 int wcn_wmi_country(const char *alpha2) {
     if (!country_valid(alpha2) || !f.ready || f.failed || wcn_sta_busy() || f.scan_pending || f.scan_active || f.scan_cancelling || f.country_state) return -1;
@@ -129,32 +132,6 @@ int wcn_wmi_parse_he(const uint8_t *ies,unsigned bytes,struct wcn_he_caps *cap,u
     return seen==3;
 invalid:
     memset(cap,0,sizeof(*cap));memset(operation,0,6);return -1;
-}
-
-/* Optional persistent station address, provisioned outside the driver image.
- * Some modules report a generated firmware fallback address on every start. */
-static int station_mac(uint8_t mac[6]) {
-    unsigned n = 0;
-    uint8_t *file = wcn_read_file("/fat/etc/wlan.mac", 19, &n);
-    if (!file) return 0; /* no host override; keep the WMI value */
-    char text[20]={0};
-    memcpy(text, file, n);
-    free(file);
-    if (n!=17 && (n!=18 || text[17]!='\n')) return -1;
-    uint8_t value[6];unsigned any=0;
-    for (unsigned i=0;i<6;i++) {
-        unsigned v=0;
-        for (unsigned j=0;j<2;j++) {
-            char c=text[i*3+j];unsigned x;
-            if (c>='0' && c<='9') x=c-'0';else if (c>='a' && c<='f') x=c-'a'+10;
-            else if (c>='A' && c<='F') x=c-'A'+10;else return -1;
-            v=v*16+x;
-        }
-        if (i<5 && text[i*3+2]!=':') return -1;
-        value[i]=v;any|=v;
-    }
-    if (!any || (value[0]&1)) return -1;
-    memcpy(mac,value,6);return 1;
 }
 
 void wcn_wmi_set_permanent_mac(const uint8_t mac[6]) {
@@ -396,21 +373,18 @@ void wcn_wmi_receive(const void *packet, unsigned bytes) {
             /* Two boards with unprogrammed modules can derive the same
              * address. Association then succeeds, but the AP already holds
              * an authorized session for that address and does not re-run the
-             * 4-way handshake. Explicit wlan.mac provisioning therefore wins
-             * over the automatic derivation; a real module address exposed
-             * above still wins over the host file. */
-            mac_override=station_mac(f.mac);
-            if (mac_override < 0) { f.failed=1;return; }
-            if (!mac_override && hardware_seed_valid) {
+             * 4-way handshake. An explicit "mac" in wlan.json therefore wins
+             * over automatic derivation; a real module address exposed above
+             * still wins over the host override. */
+            if (config_mac_valid) {
+                memcpy(f.mac,config_mac,sizeof(f.mac));
+                mac_override=1;
+            } else if (hardware_seed_valid) {
                 mac_from_hardware_seed(hardware_seed,f.mac);
                 mac_override=4;
             }
         }
         f.ready=1;
-        if (country_load()) {
-            wcn_log("wcn: malformed /fat/etc/wlan.country; fix wlan.country\n");
-            f.failed=1;return;
-        }
         if (country[0]) f.country_state=1;
         {
             char text[18];
@@ -425,9 +399,9 @@ void wcn_wmi_receive(const void *packet, unsigned bytes) {
         else if (mac_override == 4)
             wcn_log("wcn: WLAN MAC source=deterministic hardware identity seed\n");
         else if (mac_override)
-            wcn_log("wcn: WLAN MAC source=/fat/etc/wlan.mac override\n");
+            wcn_log("wcn: WLAN MAC source=wlan.json override\n");
         else if (generated_wmi_mac(f.mac))
-            wcn_log("wcn: WLAN MAC source=WMI generated fallback; provision /fat/etc/wlan.mac\n");
+            wcn_log("wcn: WLAN MAC source=WMI generated fallback; provision \"mac\" in wlan.json\n");
         else
             wcn_log("wcn: WLAN MAC source=WMI firmware\n");
     }
