@@ -27,6 +27,12 @@
 | 07 | [product-to-os](07-product-to-os/README.md) | 产品名 → 可运行 profile：LX04 实例 | 已实现 |
 | 08 | [dts-to-os](08-dts-to-os/README.md) | `.dts/.dtb` → platform：RK3568 Z96A 实例 | 已实现 |
 
+### 规划案例
+
+| # | 示例 | 演示什么 | 状态 |
+|---|---|---|---|
+| 16 | [aios-architecture](16-aios-architecture/README.md) | AIOS 架构图 → AIOS Kernel/profile 计划：分层映射、Agent/AI 组件缺口与 P0–P4 路线 | 规划 |
+
 ### 各种内核开发
 
 | # | 示例 | 演示什么 | 状态 |
