@@ -101,7 +101,7 @@ static void test_default_and_sessions(void) {
     CHECK(identity_get_user(1000, &user) == OA_AUTH_OK);
     CHECK(user.uid == 1000);
     CHECK(strcmp(user.name, "yui") == 0);
-    CHECK(strcmp(user.display, "YUI User") == 0);
+    CHECK(strcmp(user.display, "evil") == 0);
     CHECK(user.role == OA_ROLE_ADMIN);
     CHECK(user.auto_login == 1);
     CHECK(user.disabled == 0);

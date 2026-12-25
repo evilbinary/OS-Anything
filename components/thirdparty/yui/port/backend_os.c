@@ -2188,7 +2188,8 @@ static void fm_texel(const unsigned char *src, int sw, int sh, int x, int y,
 }
 
 static void fm_blit_texture(Texture *texture, const Rect *srcrect,
-                            const Rect *dstrect, const Color *tint) {
+                            const Rect *dstrect, const Color *tint,
+                            int radius) {
     if (!texture || !dstrect || !yui_backend_ready()) {
         return;
     }
@@ -2220,6 +2221,12 @@ static void fm_blit_texture(Texture *texture, const Rect *srcrect,
     }
     int dst_w = dstrect->w > 0 ? dstrect->w : src_w;
     int dst_h = dstrect->h > 0 ? dstrect->h : src_h;
+    if (radius > dst_w / 2) {
+        radius = dst_w / 2;
+    }
+    if (radius > dst_h / 2) {
+        radius = dst_h / 2;
+    }
     int exact = (dst_w == src_w && dst_h == src_h);
     int min_x = sx0;
     int max_x = sx0 + src_w - 1;
@@ -2295,6 +2302,19 @@ static void fm_blit_texture(Texture *texture, const Rect *srcrect,
                 c.b = (unsigned char)((c.b * tint->b + 127) / 255);
                 c.a = (unsigned char)((c.a * tint->a + 127) / 255);
             }
+            if (radius > 0) {
+                float d = rrect_sdf((float)dx + 0.5f, (float)dy + 0.5f,
+                                    (float)dstrect->x, (float)dstrect->y,
+                                    (float)dst_w, (float)dst_h,
+                                    (float)radius);
+                int cov = aa_coverage(d);
+                if (cov <= 0) {
+                    continue;
+                }
+                if (cov < 255) {
+                    c.a = (unsigned char)((c.a * cov + 127) / 255);
+                }
+            }
             if (c.a == 0) {
                 continue;
             }
@@ -2305,12 +2325,17 @@ static void fm_blit_texture(Texture *texture, const Rect *srcrect,
 
 void backend_render_text_copy(Texture *texture, const Rect *srcrect,
                               const Rect *dstrect) {
-    fm_blit_texture(texture, srcrect, dstrect, NULL);
+    fm_blit_texture(texture, srcrect, dstrect, NULL, 0);
 }
 
 void backend_render_texture_tinted(Texture *texture, const Rect *srcrect,
                                    const Rect *dstrect, Color tint) {
-    fm_blit_texture(texture, srcrect, dstrect, &tint);
+    fm_blit_texture(texture, srcrect, dstrect, &tint, 0);
+}
+
+void backend_render_texture_rounded(Texture *texture, const Rect *srcrect,
+                                    const Rect *dstrect, int radius) {
+    fm_blit_texture(texture, srcrect, dstrect, NULL, radius);
 }
 
 char *backend_get_clipboard_text(void) {

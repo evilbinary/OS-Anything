@@ -329,7 +329,7 @@ int identity_init(const char *store_path) {
         }
     }
 
-    int rc = create_user_record(OA_UID_USER_MIN, "yui", "YUI User",
+    int rc = create_user_record(OA_UID_USER_MIN, "yui", "evil",
                                 OA_ROLE_ADMIN, 1, "#89b4fa", "1234");
     if (rc != OA_AUTH_OK) {
         return rc;

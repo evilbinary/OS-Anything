@@ -833,11 +833,97 @@ def _install_user_files(
                 continue
             base_lba = int(fmt.get("lba", 114688))
             for path, data in expanded:
-                install_ext2_file(disk_path, path, data, base_lba)
+                mode = 0o100600 if path == "system/users.json" else None
+                install_ext2_file(disk_path, path, data, base_lba, mode=mode)
             return
 
 
-def _fstab_text(run_cfg: dict, app_layout: dict) -> str | None:
+def _identity_pin_hash(pin: str, salt_hex: str,
+                       iterations: int = 1000) -> str:
+    salt = salt_hex.encode("ascii")
+    digest = hashlib.sha256(salt + pin.encode("utf-8")).digest()
+    for _ in range(1, max(1, iterations)):
+        digest = hashlib.sha256(digest + salt).digest()
+    return digest.hex()
+
+
+def _users_json_bytes(build_cfg: dict) -> bytes | None:
+    users = build_cfg.get("users")
+    if not users:
+        return None
+    if not isinstance(users, list):
+        raise RuntimeError("build.users must be a list")
+    entries: list[dict] = []
+    seen_uids: set[int] = set()
+    seen_names: set[str] = set()
+    next_uid = 1000
+    for idx, raw in enumerate(users):
+        if not isinstance(raw, dict):
+            raise RuntimeError(f"build.users[{idx}] must be a mapping")
+        name = str(raw.get("name") or "")
+        pin = str(raw.get("pin") or "")
+        if not name or len(name) >= 32:
+            raise RuntimeError(f"build.users[{idx}] invalid name")
+        if not pin or len(pin) > 64:
+            raise RuntimeError(f"build.users[{idx}] invalid pin")
+        display = str(raw.get("display") or name)
+        if len(display) >= 40:
+            raise RuntimeError(f"build.users[{idx}] display too long")
+        avatar = str(raw.get("avatar") or "")
+        if len(avatar) >= 16:
+            raise RuntimeError(f"build.users[{idx}] avatar too long")
+        role = str(raw.get("role") or "standard").lower()
+        if role in ("admin", "administrator"):
+            role = "admin"
+        elif role in ("guest", "standard"):
+            pass
+        else:
+            raise RuntimeError(f"build.users[{idx}] invalid role: {role}")
+        uid = raw.get("uid")
+        if uid is None:
+            while next_uid in seen_uids:
+                next_uid += 1
+            uid = next_uid
+        try:
+            uid = int(uid)
+        except (TypeError, ValueError) as exc:
+            raise RuntimeError(f"build.users[{idx}] invalid uid") from exc
+        if uid < 1000 or uid >= 65534:
+            raise RuntimeError(f"build.users[{idx}] uid out of user range")
+        if uid in seen_uids:
+            raise RuntimeError(f"build.users[{idx}] duplicate uid {uid}")
+        if name in seen_names:
+            raise RuntimeError(f"build.users[{idx}] duplicate name {name}")
+        seen_uids.add(uid)
+        seen_names.add(name)
+        next_uid = max(next_uid, uid + 1)
+        salt = hashlib.sha256(
+            f"osa-users:{uid}:{name}".encode("utf-8")
+        ).hexdigest()[:16]
+        entries.append({
+            "uid": uid,
+            "name": name,
+            "display": display,
+            "role": role,
+            "auto_login": bool(raw.get("auto_login", False)),
+            "disabled": bool(raw.get("disabled", False)),
+            "avatar": avatar,
+            "pin_salt": salt,
+            "pin_hash": _identity_pin_hash(pin, salt),
+            "pin_iters": 1000,
+        })
+    document = {
+        "version": 1,
+        "next_uid": max((int(u["uid"]) for u in entries), default=1000) + 1,
+        "default_uid": 1000,
+        "users": entries,
+    }
+    return (json.dumps(document, ensure_ascii=False, separators=(",", ":")) +
+            "\n").encode("utf-8")
+
+
+def _fstab_text(run_cfg: dict, app_layout: dict,
+                build_cfg: dict | None = None) -> str | None:
     """Render image /etc/fstab from run mounts and app mount configs."""
     lines: list[str] = []
     bind_lines: list[str] = []
@@ -846,6 +932,9 @@ def _fstab_text(run_cfg: dict, app_layout: dict) -> str | None:
         source = str(mount.get("source") or "")
         if path.startswith("/") and source.startswith("/"):
             bind_lines.append(f"{path} {source}")
+    if (build_cfg and build_cfg.get("users") and
+            not any(line.startswith("/system ") for line in bind_lines)):
+        bind_lines.append("/system /ext2/system")
     if bind_lines:
         lines.append("# target source")
         lines.extend(bind_lines)
@@ -2761,7 +2850,13 @@ def build(
             else:
                 data = bytes(size)
             ext2_files.append({"path": file_spec["path"], "data": data})
-        fstab = _fstab_text(run_cfg, app_layout)
+        users_data = _users_json_bytes(build_cfg)
+        if users_data is not None:
+            ext2_files.append({
+                "path": "system/users.json",
+                "data": users_data,
+            })
+        fstab = _fstab_text(run_cfg, app_layout, build_cfg)
         if fstab is not None:
             ext2_files.append({
                 "path": "etc/fstab",

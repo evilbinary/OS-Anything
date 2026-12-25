@@ -2920,7 +2920,7 @@
     {
       "selector": "#settings_avatar",
       "style": {
-        "bgColor": "#89B4FA",
+        "bgColor": "#00000000",
         "borderRadius": 32
       }
     },
@@ -3937,7 +3937,7 @@
     {
       "selector": "#lock_hero_avatar",
       "style": {
-        "bgColor": "#89B4FA",
+        "bgColor": "#00000000",
         "borderRadius": 40
       }
     },

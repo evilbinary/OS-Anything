@@ -251,6 +251,39 @@ static unsigned long public_avatar_color(const oa_user_t *user, int ordinal) {
     return palette[ordinal % (int)(sizeof(palette) / sizeof(palette[0]))];
 }
 
+static unsigned long public_avatar_id(const oa_user_t *user) {
+    static const char *const names[] = {
+        "cat", "dog", "bird", "fox", "flower", "sunflower", "plant",
+        "mountain", "forest", "beach", "lake", "desert", "autumn",
+    };
+    if (!user || !user->avatar[0]) {
+        return OA_AVATAR_DEFAULT;
+    }
+    const char *base = user->avatar;
+    for (const char *p = user->avatar; *p; p++) {
+        if (*p == '/') {
+            base = p + 1;
+        }
+    }
+    char key[OA_IDENTITY_AVATAR_MAX];
+    unsigned long len = 0;
+    while (base[len] && len + 1 < sizeof(key)) {
+        key[len] = base[len];
+        len++;
+    }
+    key[len] = 0;
+    if (len > 4 && strcmp(key + len - 4, ".png") == 0) {
+        key[len - 4] = 0;
+    }
+    for (unsigned long i = 0;
+         i < sizeof(names) / sizeof(names[0]); i++) {
+        if (strcmp(key, names[i]) == 0) {
+            return (unsigned long)(i + 1);
+        }
+    }
+    return OA_AVATAR_DEFAULT;
+}
+
 static int handle_identity(mk_msg_t *msg) {
     switch ((unsigned int)msg->label) {
     case OA_IDW_OP_AUTHENTICATE: {
@@ -348,7 +381,8 @@ static int handle_identity(mk_msg_t *msg) {
         }
         msg->words[0] = selected->uid;
         msg->words[1] = (unsigned long)selected->role |
-                        (public_avatar_color(selected, ordinal) << 8);
+                        (public_avatar_color(selected, ordinal) << 8) |
+                        (public_avatar_id(selected) << 32);
         msg->words[2] = (unsigned long)count;
         oa_wire_put_text(msg->words, 3, 4, selected->name);
         oa_wire_put_text(msg->words, 7, 3, selected->display);

@@ -24,6 +24,7 @@
 #include "layer_update.h"
 #include "layout.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #define UI_W 1280
@@ -62,6 +63,7 @@ typedef struct {
     uint32_t uid;
     uint32_t role;
     unsigned int color;
+    unsigned int avatar_id;
     char name[32];
     char display[24];
 } yui_lock_user_t;
@@ -392,6 +394,7 @@ static void load_lock_users(void) {
         u->uid = (uint32_t)msg.words[0];
         u->role = (uint32_t)(msg.words[1] & 0xffUL);
         u->color = (unsigned int)((msg.words[1] >> 8) & 0xffffffUL);
+        u->avatar_id = (unsigned int)((msg.words[1] >> 32) & 0xffUL);
         if (u->color == 0) {
             static const unsigned int fallback[] = {
                 0x89b4faU, 0xa6e3a1U, 0xf9e2afU,
@@ -507,6 +510,50 @@ static const char *lock_user_display(const yui_lock_user_t *user) {
     return user ? user->name : "";
 }
 
+static const char *const g_lock_avatar_images[] = {
+    "avatars/cat.png", "avatars/dog.png", "avatars/bird.png",
+    "avatars/fox.png", "avatars/flower.png", "avatars/sunflower.png",
+    "avatars/plant.png", "avatars/mountain.png", "avatars/forest.png",
+    "avatars/beach.png", "avatars/lake.png", "avatars/desert.png",
+    "avatars/autumn.png",
+};
+
+static const char *lock_avatar_for_user(const yui_lock_user_t *user) {
+    unsigned int count =
+        (unsigned int)(sizeof(g_lock_avatar_images) /
+                       sizeof(g_lock_avatar_images[0]));
+    unsigned int id = user ? user->avatar_id : 0;
+    if (id >= 1 && id <= count) {
+        return g_lock_avatar_images[id - 1];
+    }
+    return g_lock_avatar_images[0];
+}
+
+static void lock_set_photo_source(Layer *photo, const char *source) {
+    if (!photo || !source || !source[0]) {
+        return;
+    }
+    if (photo->source && strcmp(photo->source, source) == 0) {
+        return;
+    }
+    if (photo->texture) {
+        backend_render_text_destroy(photo->texture);
+        photo->texture = NULL;
+    }
+    if (photo->source) {
+        free(photo->source);
+        photo->source = NULL;
+    }
+    size_t len = strlen(source) + 1;
+    char *copy = (char *)malloc(len);
+    if (!copy) {
+        return;
+    }
+    memcpy(copy, source, len);
+    photo->source = copy;
+    mark_layer_dirty(photo, DIRTY_COLOR | DIRTY_STYLE | DIRTY_TEXT);
+}
+
 static void lock_set_initial(Layer *layer, const yui_lock_user_t *user,
                              const char *display) {
     if (!layer || !user) {
@@ -553,14 +600,16 @@ static void render_lock_users(void) {
     }
     Layer *hero_avatar = oa_yui_find_layer("lock_hero_avatar");
     Layer *hero_initial = oa_yui_find_layer("lock_hero_initial");
+    Layer *hero_photo = oa_yui_find_layer("lock_hero_photo");
     Layer *hero_name = oa_yui_find_layer("lock_hero_name");
     Layer *subtitle = oa_yui_find_layer("lock_subtitle");
     if (selected_user) {
         const char *display = lock_user_display(selected_user);
         if (hero_avatar) {
-            hero_avatar->bg_color = lock_color(selected_user->color, 0xff);
+            hero_avatar->bg_color = lock_color(0, 0);
             mark_layer_dirty(hero_avatar, DIRTY_COLOR | DIRTY_STYLE);
         }
+        lock_set_photo_source(hero_photo, lock_avatar_for_user(selected_user));
         lock_set_initial(hero_initial, selected_user, display);
         if (hero_name) {
             yui_set_text(hero_name, display);
@@ -570,9 +619,10 @@ static void render_lock_users(void) {
         }
     } else {
         if (hero_avatar) {
-            hero_avatar->bg_color = lock_color(0x4b5563U, 0xff);
+            hero_avatar->bg_color = lock_color(0, 0);
             mark_layer_dirty(hero_avatar, DIRTY_COLOR | DIRTY_STYLE);
         }
+        lock_set_photo_source(hero_photo, g_lock_avatar_images[0]);
         if (hero_initial) {
             yui_set_text(hero_initial, "?");
         }
@@ -586,10 +636,11 @@ static void render_lock_users(void) {
 
     for (int i = 0; i < YUI_LOCK_MAX_USERS; i++) {
         char tile_id[32], avatar_id[32], initial_id[32];
-        char name_id[32], role_id[32];
+        char photo_id[32], name_id[32], role_id[32];
         oa_snprintf(tile_id, sizeof(tile_id), "lock_user_tile_%d", i);
         oa_snprintf(avatar_id, sizeof(avatar_id), "lock_user_avatar_%d", i);
         oa_snprintf(initial_id, sizeof(initial_id), "lock_user_initial_%d", i);
+        oa_snprintf(photo_id, sizeof(photo_id), "lock_user_photo_%d", i);
         oa_snprintf(name_id, sizeof(name_id), "lock_user_name_%d", i);
         oa_snprintf(role_id, sizeof(role_id), "lock_user_role_%d", i);
         Layer *tile = oa_yui_find_layer(tile_id);
@@ -617,12 +668,14 @@ static void render_lock_users(void) {
 
         Layer *avatar = oa_yui_find_layer(avatar_id);
         if (avatar) {
-            avatar->bg_color = lock_color(u->color, 0xff);
+            avatar->bg_color = lock_color(0, 0);
             mark_layer_dirty(avatar, DIRTY_COLOR | DIRTY_STYLE);
         }
         const char *display = lock_user_display(u);
         Layer *initial_layer = oa_yui_find_layer(initial_id);
         lock_set_initial(initial_layer, u, display);
+        Layer *photo_layer = oa_yui_find_layer(photo_id);
+        lock_set_photo_source(photo_layer, lock_avatar_for_user(u));
         Layer *name_layer = oa_yui_find_layer(name_id);
         if (name_layer) {
             yui_set_text(name_layer, display);
@@ -654,30 +707,28 @@ static int lock_avatars_ok(void) {
         return 0;
     }
     for (int i = 0; i < g_lock_user_count; i++) {
-        char avatar_id[32], initial_id[32];
-        oa_snprintf(avatar_id, sizeof(avatar_id), "lock_user_avatar_%d", i);
+        char photo_id[32], initial_id[32];
+        oa_snprintf(photo_id, sizeof(photo_id), "lock_user_photo_%d", i);
         oa_snprintf(initial_id, sizeof(initial_id), "lock_user_initial_%d", i);
-        Layer *avatar = oa_yui_find_layer(avatar_id);
+        Layer *photo = oa_yui_find_layer(photo_id);
         Layer *initial = oa_yui_find_layer(initial_id);
-        if (!avatar || avatar->bg_color.a == 0 || !initial ||
+        if (!photo || !photo->source || !photo->source[0] || !initial ||
             !initial->text || !initial->text[0]) {
             return 0;
         }
     }
-    Layer *hero = oa_yui_find_layer("lock_hero_avatar");
+    Layer *hero_photo = oa_yui_find_layer("lock_hero_photo");
     Layer *hero_initial = oa_yui_find_layer("lock_hero_initial");
     Layer *hero_name = oa_yui_find_layer("lock_hero_name");
-    if (!hero || hero->bg_color.a == 0 || !hero_initial ||
-        !hero_initial->text || !hero_initial->text[0] || !hero_name ||
-        !hero_name->text || !hero_name->text[0]) {
+    if (!hero_photo || !hero_photo->source || !hero_photo->source[0] ||
+        !hero_initial || !hero_initial->text || !hero_initial->text[0] ||
+        !hero_name || !hero_name->text || !hero_name->text[0]) {
         return 0;
     }
     if (g_lock_selected >= 0 && g_lock_selected < g_lock_user_count) {
-        unsigned int color = g_lock_users[g_lock_selected].color & 0xffffffU;
-        unsigned int hero_rgb = ((unsigned int)hero->bg_color.r << 16) |
-                                ((unsigned int)hero->bg_color.g << 8) |
-                                ((unsigned int)hero->bg_color.b);
-        if (hero_rgb != color) {
+        const char *expect =
+            lock_avatar_for_user(&g_lock_users[g_lock_selected]);
+        if (strcmp(hero_photo->source, expect) != 0) {
             return 0;
         }
     }
@@ -811,9 +862,11 @@ int main(void) {
         "shell_lock_btn", "shell_logout_btn",
         "lock_screen", "lock_card", "lock_background", "lock_scrim",
         "lock_subtitle",
-        "lock_hero_avatar", "lock_hero_initial", "lock_hero_name",
+        "lock_hero_avatar", "lock_hero_initial", "lock_hero_photo",
+        "lock_hero_name",
         "lock_accounts_label", "lock_users",
         "lock_user_tile_0", "lock_user_avatar_0", "lock_user_initial_0",
+        "lock_user_photo_0",
         "lock_user_name_0", "lock_user_role_0", "lock_user_btn_0",
         "lock_user_tile_1", "lock_user_btn_1",
         "lock_pin", "lock_submit_btn", "lock_hint"
@@ -1098,13 +1151,30 @@ int main(void) {
         log_line("[yui-shell] lock bg failed\n");
         return 1;
     }
+    Layer *hero_photo = oa_yui_find_layer("lock_hero_photo");
+    Layer *list_photo = oa_yui_find_layer("lock_user_photo_0");
+    int lock_photo_ok = hero_photo && hero_photo->texture != NULL &&
+                        list_photo && list_photo->texture != NULL;
+    log_value("[yui-shell] lock photo ok=", lock_photo_ok);
+    if (!lock_photo_ok) {
+        log_line("[yui-shell] lock photo failed\n");
+        return 1;
+    }
     tap_layer("lock_user_btn_1");
-    int lock_hero_ok = ui_text_equals("lock_hero_name",
-                                      lock_user_display(&g_lock_users[1]));
+    int lock_hero_ok =
+        ui_text_equals("lock_hero_name", lock_user_display(&g_lock_users[1])) &&
+        hero_photo && hero_photo->texture &&
+        hero_photo->source &&
+        strcmp(hero_photo->source,
+               lock_avatar_for_user(&g_lock_users[1])) == 0;
     tap_layer("lock_user_btn_0");
-    lock_hero_ok = lock_hero_ok &&
-                   ui_text_equals("lock_hero_name",
-                                  lock_user_display(&g_lock_users[0]));
+    lock_hero_ok =
+        lock_hero_ok &&
+        ui_text_equals("lock_hero_name", lock_user_display(&g_lock_users[0])) &&
+        hero_photo && hero_photo->texture &&
+        hero_photo->source &&
+        strcmp(hero_photo->source,
+               lock_avatar_for_user(&g_lock_users[0])) == 0;
     log_value("[yui-shell] lock hero ok=", lock_hero_ok);
     if (!lock_hero_ok) {
         log_line("[yui-shell] lock hero failed\n");

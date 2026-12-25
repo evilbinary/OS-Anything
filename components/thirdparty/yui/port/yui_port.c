@@ -29,6 +29,9 @@
 #include "js_module.h"
 #include "yui_backend.h"
 
+void backend_render_texture_rounded(Texture *texture, const Rect *srcrect,
+                                    const Rect *dstrect, int radius);
+
 #define OA_YUI_MAX_CLICK_HANDLERS 32
 #define OA_YUI_TEXT_MAX 32
 
@@ -142,6 +145,41 @@ static void clear_clicks(void) {
     memset(g_clicks, 0, sizeof(g_clicks));
 }
 
+static void rounded_image_render(Layer *layer) {
+    if (!layer) {
+        return;
+    }
+    if (layer->source && layer->source[0] && !layer->texture) {
+        load_textures(layer);
+    }
+    if (!layer->texture) {
+        return;
+    }
+    if (layer->radius > 0) {
+        backend_render_texture_rounded(layer->texture, NULL, &layer->rect,
+                                       layer->radius);
+    } else {
+        backend_render_text_copy(layer->texture, NULL, &layer->rect);
+    }
+}
+
+static void install_rounded_image_renderers(Layer *layer) {
+    if (!layer) {
+        return;
+    }
+    if (layer->type == IMAGE && layer->radius > 0) {
+        layer->render = rounded_image_render;
+    }
+    if (layer->children) {
+        for (int i = 0; i < layer->child_count; i++) {
+            install_rounded_image_renderers(layer->children[i]);
+        }
+    }
+    if (layer->sub) {
+        install_rounded_image_renderers(layer->sub);
+    }
+}
+
 static int init_from_json(const char *json, int width, int height,
                           const char *json_path) {
     if (!json || width <= 0 || height <= 0) {
@@ -191,6 +229,7 @@ static int init_from_json(const char *json, int width, int height,
     }
     cJSON_Delete(doc);
     layout_layer(g_root);
+    install_rounded_image_renderers(g_root);
     backend_set_ui_root(g_root);
     return 0;
 }

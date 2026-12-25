@@ -56,10 +56,29 @@
                 64,
                 64
               ],
-              "text": "Y",
+              "text": "E",
               "textAlign": "center"
+            },
+            {
+              "id": "settings_avatar_photo",
+              "type": "Image",
+              "position": [
+                0,
+                0
+              ],
+              "size": [
+                64,
+                64
+              ],
+              "source": "/apps/yui-shell/assets/avatars/plant.png",
+              "style": {
+                "radius": 32
+              }
             }
-          ]
+          ],
+          "layout": {
+            "type": "absolute"
+          }
         },
         {
           "id": "settings_profile_name",
@@ -72,7 +91,7 @@
             210,
             24
           ],
-          "text": "YUI User"
+          "text": "evil"
         },
         {
           "id": "settings_profile_sub",

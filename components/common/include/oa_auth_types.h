@@ -41,6 +41,24 @@ typedef enum {
     OA_ROLE_GUEST = 2
 } oa_role_t;
 
+/* Built-in avatar identifiers shared by identity USER_LIST and YUI.  User
+ * avatar metadata stores either a "#RRGGBB" color fallback or one of the
+ * names below; 0 means the default avatar. */
+#define OA_AVATAR_DEFAULT   0u
+#define OA_AVATAR_CAT       1u
+#define OA_AVATAR_DOG       2u
+#define OA_AVATAR_BIRD      3u
+#define OA_AVATAR_FOX       4u
+#define OA_AVATAR_FLOWER    5u
+#define OA_AVATAR_SUNFLOWER 6u
+#define OA_AVATAR_PLANT     7u
+#define OA_AVATAR_MOUNTAIN  8u
+#define OA_AVATAR_FOREST    9u
+#define OA_AVATAR_BEACH     10u
+#define OA_AVATAR_LAKE      11u
+#define OA_AVATAR_DESERT    12u
+#define OA_AVATAR_AUTUMN    13u
+
 typedef struct {
     uint32_t uid;
     uint32_t role;

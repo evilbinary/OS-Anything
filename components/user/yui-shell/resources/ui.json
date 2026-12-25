@@ -1163,6 +1163,22 @@
                   ],
                   "text": "",
                   "textAlign": "center"
+                },
+                {
+                  "id": "lock_hero_photo",
+                  "type": "Image",
+                  "position": [
+                    0,
+                    0
+                  ],
+                  "size": [
+                    80,
+                    80
+                  ],
+                  "source": "avatars/plant.png",
+                  "style": {
+                    "radius": 40
+                  }
                 }
               ]
             },
@@ -1318,6 +1334,22 @@
                           ],
                           "text": "",
                           "textAlign": "center"
+                        },
+                        {
+                          "id": "lock_user_photo_0",
+                          "type": "Image",
+                          "position": [
+                            0,
+                            0
+                          ],
+                          "size": [
+                            36,
+                            36
+                          ],
+                          "source": "avatars/plant.png",
+                          "style": {
+                            "radius": 18
+                          }
                         }
                       ]
                     },
@@ -1414,6 +1446,22 @@
                           ],
                           "text": "",
                           "textAlign": "center"
+                        },
+                        {
+                          "id": "lock_user_photo_1",
+                          "type": "Image",
+                          "position": [
+                            0,
+                            0
+                          ],
+                          "size": [
+                            36,
+                            36
+                          ],
+                          "source": "avatars/plant.png",
+                          "style": {
+                            "radius": 18
+                          }
                         }
                       ]
                     },
@@ -1510,6 +1558,22 @@
                           ],
                           "text": "",
                           "textAlign": "center"
+                        },
+                        {
+                          "id": "lock_user_photo_2",
+                          "type": "Image",
+                          "position": [
+                            0,
+                            0
+                          ],
+                          "size": [
+                            36,
+                            36
+                          ],
+                          "source": "avatars/plant.png",
+                          "style": {
+                            "radius": 18
+                          }
                         }
                       ]
                     },
@@ -1606,6 +1670,22 @@
                           ],
                           "text": "",
                           "textAlign": "center"
+                        },
+                        {
+                          "id": "lock_user_photo_3",
+                          "type": "Image",
+                          "position": [
+                            0,
+                            0
+                          ],
+                          "size": [
+                            36,
+                            36
+                          ],
+                          "source": "avatars/plant.png",
+                          "style": {
+                            "radius": 18
+                          }
                         }
                       ]
                     },
@@ -1702,6 +1782,22 @@
                           ],
                           "text": "",
                           "textAlign": "center"
+                        },
+                        {
+                          "id": "lock_user_photo_4",
+                          "type": "Image",
+                          "position": [
+                            0,
+                            0
+                          ],
+                          "size": [
+                            36,
+                            36
+                          ],
+                          "source": "avatars/plant.png",
+                          "style": {
+                            "radius": 18
+                          }
                         }
                       ]
                     },
@@ -1798,6 +1894,22 @@
                           ],
                           "text": "",
                           "textAlign": "center"
+                        },
+                        {
+                          "id": "lock_user_photo_5",
+                          "type": "Image",
+                          "position": [
+                            0,
+                            0
+                          ],
+                          "size": [
+                            36,
+                            36
+                          ],
+                          "source": "avatars/plant.png",
+                          "style": {
+                            "radius": 18
+                          }
                         }
                       ]
                     },
@@ -1894,6 +2006,22 @@
                           ],
                           "text": "",
                           "textAlign": "center"
+                        },
+                        {
+                          "id": "lock_user_photo_6",
+                          "type": "Image",
+                          "position": [
+                            0,
+                            0
+                          ],
+                          "size": [
+                            36,
+                            36
+                          ],
+                          "source": "avatars/plant.png",
+                          "style": {
+                            "radius": 18
+                          }
                         }
                       ]
                     },
@@ -1990,6 +2118,22 @@
                           ],
                           "text": "",
                           "textAlign": "center"
+                        },
+                        {
+                          "id": "lock_user_photo_7",
+                          "type": "Image",
+                          "position": [
+                            0,
+                            0
+                          ],
+                          "size": [
+                            36,
+                            36
+                          ],
+                          "source": "avatars/plant.png",
+                          "style": {
+                            "radius": 18
+                          }
                         }
                       ]
                     },

@@ -14,12 +14,15 @@ display0 与窗口分辨率 1280×720：
 - iOS 风格 Control Center 快捷面板：2×2 圆角磁贴（Wi-Fi / Battery /
   Volume / Bluetooth）+ Lock / Logout 会话操作；多用户锁屏为全屏极简页面，
   使用 `assets/lock_bg.jpg` 风景照作锁屏背景并叠加深色/亮色半透明 scrim，
-  中央只显示当前选中用户的一个无边框圆形头像（80×80，为初版的 1/2，
-  彩色底+首字母）、显示名与角色；下方 PIN Input 高 32，输入框内部右侧
-  嵌有透明背景的实体箭头图标，锁屏无其他按钮，输入框支持 Enter 提交
-  （内部箭头/Enter 均触发解锁或切换）；左下角 Accounts 列表提供最多 8 个
-  无边框账号项（圆形小头像+名称+角色），点击切换选中用户并更新中央头像与
-  名称，经 `MK_EP_LOGIN` 执行 LOCK/UNLOCK/LOGOUT/SWITCH
+  中央只显示当前选中用户的一个无边框圆形头像（80×80，为初版的 1/2）、
+  显示名与角色；头像来自 `assets/avatars/` 内置 13 张正方形真实照片
+  （猫/狗/翠鸟/狐狸/花/向日葵/绿植/雪山/森林/海滩/湖山/沙漠/秋林），
+  原图保持正方形，YUI 通过 `backend_render_texture_rounded` 在显示时裁剪为
+  圆形（evil 使用 plant，alice 使用 bird，缺省/未知头像回退默认 cat，头像键来自 `build.users[].avatar` 生成的 `users.json`）；下方 PIN Input 高 32，输入框
+  内部右侧嵌有透明背景的实体箭头图标，锁屏无其他按钮，输入框支持 Enter
+  提交（内部箭头/Enter 均触发解锁或切换）；左下角 Accounts 列表提供最多
+  8 个无边框账号项（圆形小头像+名称+角色），点击切换选中用户并更新中央
+  头像与名称，经 `MK_EP_LOGIN` 执行 LOCK/UNLOCK/LOGOUT/SWITCH
 - 两套主题（`themes/dark.json` + `themes/light.json`，`lib/theme.js` 提供
   watch-os 风格 Theme API）：JSON UI（`ui.json`、`apps/*/app.json`、Store 包）
   不再包含内联样式，全部由主题选择器 / `variant` 定义；Control Center 与
@@ -59,10 +62,16 @@ display0 与窗口分辨率 1280×720：
 ## 会话与非 root 桌面
 
 `yui-shell-qemu` 启动 `identity` / `policy` / `audit` / `login` EL0 服务与 root
-`session-launcher`：`session-launcher` 准备 uid=1000 可写的 `/ext2/uhome` 和
-root-only `/system/rootkey`，经 `MK_EP_LOGIN` 认证默认管理员 `yui/1234`；
-profile 通过 `seed_user`/`seed_pin` 配置第二个标准用户 `alice/2468 (uid=1001)`，
-启动时经 identity 创建（日志 `[session] seed ok=1`）。login manager
+`session-launcher`：profile 的 `build.users` 在构建期生成 ext2 中的
+`/system/users.json`（version 1 紧凑 JSON，仅 16 字符 salt + 1000 次迭代
+SHA-256 PIN hash，文件权限 0600），并自动将 `/system` bind 到 `/ext2/system`；
+profile 预置两个账号：`yui`（显示 `evil`, admin, uid=1000, avatar plant）与
+`alice`（standard, uid=1001, avatar bird），不再在运行时用 `seed_user` 写死
+创建（identity 启动后经 VFS 读取该文件并在修改时写回）。
+
+`session-launcher` 准备 `login.uid` 可写的 `/ext2/uhome` 和 root-only
+`/system/rootkey`，从 profile `config.login.{user,pin,uid,app}` 读取登录凭据
+（`yui/1234/1000/yui-shell`），经 `MK_EP_LOGIN` 认证；login manager
 通过 `mk_spawn_user("yui-shell", 1000)` 启动桌面，因此 `yui-shell` 以及全部
 `yui-app` 子进程都以 uid=1000 运行（日志验证 `[yui-shell] uid=1000`、
 `[yui-app] uid=1000`），且 `yui-shell` 访问 `/system/rootkey` 被 VFS DAC
@@ -70,13 +79,16 @@ profile 通过 `seed_user`/`seed_pin` 配置第二个标准用户 `alice/2468 (u
 用户主题配置写入 `/users/1000/yui-shell-config.json`。
 
 锁屏页通过 `OA_IDW_OP_USER_LIST` 拉取公开用户列表，中央显示当前选中用户
-（默认 `yui` 管理员）的 80×80 无边框圆形头像/名称/角色，下方 PIN 输入框
-支持 Enter 提交或点击输入框内部右侧的透明背景实体箭头；左下角 Accounts
-列表显示 `yui` 与 `alice`（标准用户）的圆形小头像/名称/角色并支持点击切换
-选中用户（中央头像与名称同步更新）。锁屏验证：切换选中用户 & Enter 提交
-错误 PIN `0000` 被拒 → 内部箭头提交 `1234` 解锁当前用户；再次锁屏选
-`alice` 输入 `2468` → `OA_LGW_OP_SWITCH` → identity `SESSION_SWITCH` →
-login manager 以 uid=1001 启动新 yui-shell 并按旧 uid 清理进程，日志输出
+（默认管理员 `evil`，登录名 `yui`）的 80×80 无边框圆形头像/名称/角色，
+头像键来自账号文件 `users.json` 的 `avatar` 字段（evil=plant、alice=bird，
+缺省/未知回退默认 cat），对应 `assets/avatars/` 内置正方形真实照片，显示时
+按圆形裁剪；下方 PIN 输入框支持 Enter 提交或点击输入框内部右侧的
+透明背景实体箭头；左下角 Accounts 列表显示 `evil` 与 `alice`
+（标准用户）的圆形小头像/名称/角色并支持点击切换选中用户（中央头像与
+名称同步更新）。锁屏验证：切换选中用户 & Enter 提交错误 PIN `0000` 被拒 →
+内部箭头提交 `1234` 解锁当前用户；再次锁屏选 `alice` 输入 `2468` →
+`OA_LGW_OP_SWITCH` → identity `SESSION_SWITCH` → login manager 以 uid=1001
+启动新 yui-shell 并按旧 uid 清理进程，日志输出
 `[yui-shell] switch request uid=1001`、`[session] switch ok=1 uid=1001`、
 `[yui-shell] uid=1001`、`[yui-shell] switched uid=1001`、`[session] logout ok=1`。
 
@@ -94,7 +106,7 @@ PYTHONPATH=harness python -m osa run --system yui-shell-qemu -j 8 --quiet
 - `yui-shell-panel.png`：打开 Control Center 面板
 - `yui-shell-panel-light.png`：亮色主题下的 Control Center 与桌面
 - `yui-shell-lock.png`：全屏极简多用户锁屏（风景照背景 + 半透明 scrim、
-  中央 80×80 无边框圆形头像/显示名/角色、PIN 输入框+内部透明实体箭头、
+  中央 80×80 无边框圆形自然头像/显示名/角色、PIN 输入框+内部透明实体箭头、
   左下角 Accounts 无边框账号列表与选中高亮）
 - `yui-shell-multi.png`：Files 与 Terminal 两个应用窗口同时打开时的
   合成桌面截图（1280×720；xserver 在 `XCLIENT_OP_DISPLAY_INFO` 中返回

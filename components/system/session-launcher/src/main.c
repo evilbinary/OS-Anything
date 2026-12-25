@@ -34,37 +34,12 @@ static int wait_service(const char *name) {
     return -1;
 }
 
-static int seed_user(uint32_t admin_sid) {
-    const char *name = oa_instance_config_get("session-launcher", "seed_user");
-    const char *pin = oa_instance_config_get("session-launcher", "seed_pin");
-    if (!name || !name[0]) {
-        return 1;
-    }
-    if (!pin || !pin[0]) {
-        return 0;
-    }
-    int uid = oa_instance_config_get_int("session-launcher", "seed_uid", 1001);
-    mk_msg_t msg;
-    memset(&msg, 0, sizeof(msg));
-    msg.label = OA_IDW_OP_USER_CREATE;
-    msg.words[0] = (unsigned long)admin_sid;
-    msg.words[1] = (unsigned long)uid;
-    msg.words[2] = OA_ROLE_STANDARD;
-    oa_wire_put_text(msg.words, 3, 2, name);
-    oa_wire_put_text(msg.words, 5, 2, pin);
-    long rc = mk_ipc_call(MK_EP_IDENTITY, &msg);
-    if (rc < 0) {
-        return 0;
-    }
-    return msg.code == 0 || msg.code == OA_AUTH_EBUSY;
-}
-
-static int prepare_dir(void) {
+static int prepare_dir(int uid) {
     long rc = fs_mkdir("/ext2/uhome");
     if (rc < 0 && rc != -17) {
         return 0;
     }
-    return fs_chown("/ext2/uhome", 1000, 1000) == 0 &&
+    return fs_chown("/ext2/uhome", uid, uid) == 0 &&
            fs_chmod("/ext2/uhome", 0700) == 0;
 }
 
@@ -91,7 +66,20 @@ int main(void) {
         mk_console_puts("[session] services ok=0\n");
         mk_exit(1);
     }
-    int prepared = prepare_dir() && prepare_canary();
+    const char *login_user =
+        oa_instance_config_get("session-launcher", "config.login.user");
+    const char *login_pin =
+        oa_instance_config_get("session-launcher", "config.login.pin");
+    const char *login_app =
+        oa_instance_config_get("session-launcher", "config.login.app");
+    int login_uid =
+        oa_instance_config_get_int("session-launcher", "config.login.uid", -1);
+    if (!login_user || !login_user[0] || !login_pin || !login_pin[0] ||
+        !login_app || !login_app[0] || login_uid <= 0) {
+        mk_console_puts("[session] login config ok=0\n");
+        mk_exit(1);
+    }
+    int prepared = prepare_dir(login_uid) && prepare_canary();
     mk_console_puts(prepared ? "[session] prepare ok=1\n"
                              : "[session] prepare ok=0\n");
     if (!prepared) {
@@ -101,24 +89,26 @@ int main(void) {
     mk_msg_t msg;
     memset(&msg, 0, sizeof(msg));
     msg.label = OA_LGW_OP_LOGIN;
-    oa_wire_put_text(msg.words, 0, 4, "yui");
-    oa_wire_put_text(msg.words, 4, 4, "1234");
-    oa_wire_put_text(msg.words, 8, 2, "yui-shell");
+    oa_wire_put_text(msg.words, 0, 4, login_user);
+    oa_wire_put_text(msg.words, 4, 4, login_pin);
+    oa_wire_put_text(msg.words, 8, 2, login_app);
     long rc = mk_ipc_call(MK_EP_LOGIN, &msg);
     if (rc < 0 || msg.code != 0) {
         mk_console_puts("[session] login ok=0\n");
         mk_exit(1);
     }
-    int login_ok = msg.words[1] == 1000;
-    mk_console_puts(login_ok ? "[session] login ok=1 uid=1000\n"
-                             : "[session] login ok=0\n");
+    int login_ok = msg.words[1] == (unsigned long)login_uid;
     if (!login_ok) {
+        mk_console_puts("[session] login ok=0\n");
         mk_exit(1);
     }
-    if (oa_instance_config_get("session-launcher", "seed_user")) {
-        int seeded = seed_user((uint32_t)msg.words[0]);
-        mk_console_puts(seeded ? "[session] seed ok=1\n"
-                               : "[session] seed ok=0\n");
+    {
+        char line[48];
+        int n = oa_snprintf(line, sizeof(line),
+                            "[session] login ok=1 uid=%d\n", login_uid);
+        if (n > 0) {
+            mk_console_puts(line);
+        }
     }
 
     mk_msg_t st;
@@ -127,7 +117,7 @@ int main(void) {
     rc = mk_ipc_call(MK_EP_LOGIN, &st);
     int active = rc >= 0 && st.code == 0 &&
                  st.words[0] == OA_LGW_STATE_ACTIVE &&
-                 st.words[1] == 1000;
+                 st.words[1] == (unsigned long)login_uid;
     mk_console_puts(active ? "[session] active ok=1\n"
                            : "[session] active ok=0\n");
     if (!active) {
