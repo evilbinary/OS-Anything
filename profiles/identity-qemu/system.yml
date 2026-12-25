@@ -136,7 +136,7 @@ assembly:
       component: system/login
       embed: true
       endpoint: 18
-      grants: [5, 15, 17]
+      grants: [4, 5, 15, 17]
     userprobe:
       component: identity-userprobe
       embed: true

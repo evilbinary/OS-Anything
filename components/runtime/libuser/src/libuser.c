@@ -295,6 +295,96 @@ int oa_printf(const char *fmt, ...) {
     return n;
 }
 
+long oa_active_user(char *buf, unsigned long cap) {
+    if (!buf || cap < 2) {
+        return -1;
+    }
+    long fd = oa_open("/etc/active-user", OA_O_RDONLY, 0);
+    if (fd < 0) {
+        buf[0] = 0;
+        return -1;
+    }
+    long n = oa_read(fd, buf, cap - 1);
+    (void)oa_close(fd);
+    if (n <= 0) {
+        buf[0] = 0;
+        return -1;
+    }
+    unsigned long len = (unsigned long)n;
+    while (len > 0 && (buf[len - 1] == '\n' || buf[len - 1] == '\r' ||
+                       buf[len - 1] == ' ' || buf[len - 1] == '\t')) {
+        len--;
+    }
+    unsigned long start = 0;
+    while (start < len && (buf[start] == ' ' || buf[start] == '\t')) {
+        start++;
+    }
+    if (start > 0) {
+        unsigned long out = 0;
+        while (start < len) {
+            buf[out++] = buf[start++];
+        }
+        len = out;
+    }
+    buf[len] = 0;
+    if (len == 0) {
+        buf[0] = 0;
+        return -1;
+    }
+    for (unsigned long i = 0; i < len; i++) {
+        char c = buf[i];
+        int ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                 (c >= '0' && c <= '9') || c == '_' || c == '-' ||
+                 c == '.';
+        if (!ok) {
+            buf[0] = 0;
+            return -1;
+        }
+    }
+    return (long)len;
+}
+
+int oa_user_home_path(char *out, unsigned long cap, const char *file) {
+    if (!out || cap == 0 || !file || !file[0]) {
+        return -1;
+    }
+    char name[48];
+    if (oa_active_user(name, sizeof(name)) < 0) {
+        out[0] = 0;
+        return -1;
+    }
+    unsigned long pos = 0;
+    const char *prefix = "/users/";
+    for (unsigned long i = 0; prefix[i]; i++) {
+        if (pos + 1 >= cap) {
+            out[0] = 0;
+            return -1;
+        }
+        out[pos++] = prefix[i];
+    }
+    for (unsigned long i = 0; name[i]; i++) {
+        if (pos + 1 >= cap) {
+            out[0] = 0;
+            return -1;
+        }
+        out[pos++] = name[i];
+    }
+    if (pos + 1 >= cap) {
+        out[0] = 0;
+        return -1;
+    }
+    out[pos++] = '/';
+    for (unsigned long i = 0; file[i]; i++) {
+        if (pos + 1 >= cap) {
+            out[0] = 0;
+            return -1;
+        }
+        out[pos++] = file[i];
+    }
+    out[pos] = 0;
+    return 0;
+}
+
 void oa_make_path(char *out, unsigned long size, const char *name) {
     unsigned long i = 0;
     if (name[0] == '/') {

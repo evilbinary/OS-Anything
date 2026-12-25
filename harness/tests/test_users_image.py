@@ -14,6 +14,7 @@ from osa.image_config import (
     identity_pin_hash,
     identity_store_dir,
     image_config_files,
+    login_conf_bytes,
     users_json_bytes,
 )
 
@@ -103,19 +104,36 @@ class UsersImageTest(unittest.TestCase):
             "config": {"config": {"store_dir": "/data/accounts"}}
         }}}
         self.assertEqual(identity_store_dir(plan), "/data/accounts")
-        files = generated_config_files({"build": sample_users()}, plan)
-        self.assertEqual(len(files), 1)
+        plan_with_app = {
+            "instances": {
+                "identity": {"config": {"config": {
+                    "store_dir": "/data/accounts"}}},
+                "session-launcher": {"config": {"config": {
+                    "login": {"app": "yui-shell"}}}},
+            }
+        }
+        files = generated_config_files({"build": sample_users()},
+                                       plan_with_app)
+        self.assertEqual(len(files), 2)
         self.assertEqual(files[0]["path"], "data/accounts/users.json")
         self.assertEqual(files[0]["mode"], 0o100600)
         self.assertEqual(files[0]["data"], users_json_bytes(sample_users()))
+        self.assertEqual(files[1]["path"], "etc/login.conf")
+        self.assertEqual(files[1]["mode"], 0o100600)
+        self.assertIn(b"user=yui\npin=1234\nuid=1000\napp=yui-shell\n",
+                      files[1]["data"])
+        self.assertEqual(files[1]["data"],
+                         login_conf_bytes(sample_users(), plan_with_app))
         all_files = image_config_files(
-            {"build": sample_users()}, plan, {"mounts": []}, {}
+            {"build": sample_users()}, plan_with_app, {"mounts": []}, {}
         )
         self.assertEqual([f["path"] for f in all_files],
-                         ["data/accounts/users.json", "etc/fstab"])
+                         ["data/accounts/users.json", "etc/login.conf",
+                          "etc/fstab"])
         self.assertIn(b"/data/accounts /ext2/data/accounts",
-                      all_files[1]["data"])
-        self.assertEqual(all_files[1]["mode"], 0o100644)
+                      all_files[2]["data"])
+        self.assertIn(b"/etc /ext2/etc", all_files[2]["data"])
+        self.assertEqual(all_files[2]["mode"], 0o100644)
         self.assertEqual(identity_store_dir({"instances": {
             "identity": {"config": {"store_dir": "/var/accounts/"}}
         }}), "/var/accounts")
@@ -126,7 +144,7 @@ class UsersImageTest(unittest.TestCase):
             {"mounts": []}, {}, sample_users(), "/data/accounts"
         )
         self.assertIn("/data/accounts /ext2/data/accounts", text)
-        self.assertNotIn("/etc /ext2/etc", text)
+        self.assertIn("/etc /ext2/etc", text)
 
 
 if __name__ == "__main__":

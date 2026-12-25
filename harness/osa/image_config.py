@@ -335,6 +335,50 @@ def identity_store_dir(assembly_plan: dict | None) -> str:
     return normalize_store_dir(raw)
 
 
+def _session_login_app(assembly_plan: dict | None) -> str:
+    instances = (assembly_plan or {}).get("instances") or {}
+    inst = instances.get("session-launcher") or {}
+    cfg = inst.get("config") if isinstance(inst, dict) else {}
+    if not isinstance(cfg, dict):
+        cfg = {}
+    nested = cfg.get("config") if isinstance(cfg.get("config"), dict) else {}
+    login = nested.get("login") if isinstance(nested.get("login"), dict) else {}
+    app = login.get("app") or nested.get("app") or cfg.get("app")
+    return str(app or "yui-shell")
+
+
+def login_conf_bytes(build_cfg: dict, assembly_plan: dict | None) -> bytes | None:
+    raw_users = build_cfg.get("users") or []
+    if not isinstance(raw_users, list):
+        raise RuntimeError("build.users must be a list")
+    auto = [u for u in raw_users
+            if isinstance(u, dict) and u.get("auto_login")]
+    if not auto:
+        return None
+    if len(auto) > 1:
+        raise RuntimeError("build.users: only one auto_login account is allowed")
+    raw = auto[0]
+    name = str(raw.get("name") or "")
+    pin = str(raw.get("pin") or "")
+    if not name or not pin or "\n" in pin or "\r" in pin:
+        raise RuntimeError("build.users: invalid auto_login account")
+    users_data = users_json_bytes(build_cfg)
+    doc = json.loads(users_data) if users_data else {"users": []}
+    entry = next((u for u in doc.get("users") or []
+                  if u.get("name") == name), None)
+    if entry is None:
+        raise RuntimeError("build.users: auto_login account missing uid")
+    app = _session_login_app(assembly_plan)
+    if not app or "\n" in app or "\r" in app:
+        raise RuntimeError("session-launcher login.app is invalid")
+    return (
+        f"user={name}\n"
+        f"pin={pin}\n"
+        f"uid={entry['uid']}\n"
+        f"app={app}\n"
+    ).encode("utf-8")
+
+
 def generated_config_files(system: dict, assembly_plan: dict | None) -> list[dict]:
     """Return build-time generated image files as {path, data, mode}."""
     build_cfg = system.get("build") or {}
@@ -342,11 +386,19 @@ def generated_config_files(system: dict, assembly_plan: dict | None) -> list[dic
     if data is None:
         return []
     store_dir = identity_store_dir(assembly_plan)
-    return [{
+    files = [{
         "path": f"{store_dir.lstrip('/')}/{IDENTITY_STORE_FILENAME}",
         "data": data,
         "mode": 0o100600,
     }]
+    login_data = login_conf_bytes(build_cfg, assembly_plan)
+    if login_data is not None:
+        files.append({
+            "path": "etc/login.conf",
+            "data": login_data,
+            "mode": 0o100600,
+        })
+    return files
 
 
 def image_config_files(system: dict, assembly_plan: dict | None,
@@ -382,8 +434,12 @@ def fstab_text(run_cfg: dict, app_layout: dict,
             bind_lines.append(f"{path} {source}")
     if build_cfg and build_cfg.get("users"):
         store = normalize_store_dir(store_dir)
-        if not any(line.startswith(store + " ") for line in bind_lines):
-            bind_lines.append(f"{store} /ext2{store}")
+        required = ["/etc"]
+        if store != "/etc":
+            required.append(store)
+        for target in required:
+            if not any(line.startswith(target + " ") for line in bind_lines):
+                bind_lines.append(f"{target} /ext2{target}")
     if bind_lines:
         lines.append("# target source")
         lines.extend(bind_lines)

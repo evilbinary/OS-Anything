@@ -28,6 +28,7 @@
 #include "theme_manager.h"
 #include "js_module.h"
 #include "yui_backend.h"
+#include "libuser.h"
 
 void backend_render_texture_rounded(Texture *texture, const Rect *srcrect,
                                     const Rect *dstrect, int radius);
@@ -671,7 +672,10 @@ int oa_yui_read_theme_mode(const char *config_path, char *out,
         return -22;
     }
     out[0] = '\0';
-    if (read_theme_mode_file("/users/evil/yui-shell-config.json", out, cap) == 0) {
+    char user_cfg[96];
+    if (oa_user_home_path(user_cfg, sizeof(user_cfg),
+                          "yui-shell-config.json") == 0 &&
+        read_theme_mode_file(user_cfg, out, cap) == 0) {
         return 0;
     }
     if (config_path && read_theme_mode_file(config_path, out, cap) == 0) {

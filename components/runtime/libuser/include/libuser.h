@@ -279,6 +279,10 @@ long oa_getpid(void);
 long oa_getppid(void);
 long oa_gettid(void);
 long oa_getuid(void);
+/* Active desktop account name (world-readable /etc/active-user written by
+ * the login manager) and its per-user configuration file path. */
+long oa_active_user(char *buf, unsigned long cap);
+int oa_user_home_path(char *out, unsigned long cap, const char *file);
 long oa_geteuid(void);
 long oa_setuid(long uid);
 long oa_getgid(void);

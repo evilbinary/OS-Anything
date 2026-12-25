@@ -30,7 +30,6 @@
 #define UI_W 1280
 #define UI_H 720
 #define YUI_OUT_DIR "/ext2/uhome"
-#define YUI_CONFIG_PATH "/users/evil/yui-shell-config.json"
 
 typedef struct {
     const char *dock_id;
@@ -280,8 +279,12 @@ static void save_theme_config(const char *mode) {
     int fd = (int)oa_open("/apps/yui-shell/config.json",
                           OA_O_WRONLY | OA_O_CREAT | OA_O_TRUNC, 0644);
     if (fd < 0) {
-        fd = (int)oa_open(YUI_CONFIG_PATH,
-                          OA_O_WRONLY | OA_O_CREAT | OA_O_TRUNC, 0644);
+        char cfg_path[96];
+        if (oa_user_home_path(cfg_path, sizeof(cfg_path),
+                              "yui-shell-config.json") == 0) {
+            fd = (int)oa_open(cfg_path,
+                              OA_O_WRONLY | OA_O_CREAT | OA_O_TRUNC, 0644);
+        }
     }
     if (fd >= 0) {
         (void)oa_write(fd, buf, (unsigned long)n);
@@ -874,6 +877,14 @@ int main(void) {
 
     log_line("[yui-shell] start\n");
     log_value("[yui-shell] uid=", oa_getuid());
+    {
+        char active_user[48];
+        if (oa_active_user(active_user, sizeof(active_user)) > 0) {
+            log_line("[yui-shell] active user=");
+            log_line(active_user);
+            log_line("\n");
+        }
+    }
     int canary_fd = (int)oa_open("/system/rootkey", OA_O_RDONLY, 0);
     int system_deny = canary_fd < 0;
     if (canary_fd >= 0) {

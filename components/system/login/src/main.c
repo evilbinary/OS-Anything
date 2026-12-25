@@ -11,6 +11,7 @@
  */
 
 #include "mk.h"
+#include "fs.h"
 #include "oa_auth_types.h"
 #include "oa_auth_wire.h"
 
@@ -141,6 +142,33 @@ static void kill_uid_processes(int uid) {
     }
 }
 
+static void write_active_user(const char *name) {
+    if (!name || !name[0]) {
+        return;
+    }
+    long fd = fs_open("/etc/active-user",
+                      FS_O_WRONLY | FS_O_CREAT | FS_O_TRUNC);
+    if (fd < 0) {
+        (void)fs_mkdir("/etc");
+        fd = fs_open("/etc/active-user",
+                     FS_O_WRONLY | FS_O_CREAT | FS_O_TRUNC);
+    }
+    if (fd < 0) {
+        return;
+    }
+    unsigned long len = 0;
+    while (name[len] && len < 31) {
+        len++;
+    }
+    if (len > 0) {
+        (void)fs_write((int)fd, name, (long)len);
+    }
+    (void)fs_write((int)fd, "\n", 1);
+    (void)fs_close((int)fd);
+    (void)fs_chown("/etc/active-user", 0, 0);
+    (void)fs_chmod("/etc/active-user", 0644);
+}
+
 static int handle_login(mk_msg_t *msg) {
     char name[32];
     char pin[32];
@@ -169,6 +197,7 @@ static int handle_login(mk_msg_t *msg) {
     uint32_t uid = (uint32_t)im.words[0];
     uint32_t role = (uint32_t)im.words[1];
     uint32_t sid = (uint32_t)im.words[2];
+    write_active_user(name);
     long child = mk_spawn_user(app, (long)uid);
     if (child <= 0) {
         memset(&im, 0, sizeof(im));
@@ -336,6 +365,7 @@ static int handle_switch(mk_msg_t *msg) {
     g_state.uid = new_uid;
     g_state.role = new_role;
     g_state.child_pid = 0;
+    write_active_user(name);
     long child = mk_spawn_user(target_app, (long)new_uid);
     if (child <= 0) {
         memset(&im, 0, sizeof(im));

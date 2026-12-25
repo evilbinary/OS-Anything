@@ -34,7 +34,6 @@
 #define HEADER_BTN_Y 18
 #define HEADER_BTN_RADIUS 6.0f
 #define YUI_OUT_DIR "/ext2/uhome"
-#define YUI_CONFIG_PATH "/users/evil/yui-shell-config.json"
 
 static xclient_window_t g_win;
 static unsigned int g_fb_w;
@@ -869,8 +868,12 @@ static void save_theme_config(const char *mode) {
     int fd = (int)oa_open("/apps/yui-shell/config.json",
                           OA_O_WRONLY | OA_O_CREAT | OA_O_TRUNC, 0644);
     if (fd < 0) {
-        fd = (int)oa_open(YUI_CONFIG_PATH,
-                          OA_O_WRONLY | OA_O_CREAT | OA_O_TRUNC, 0644);
+        char cfg_path[96];
+        if (oa_user_home_path(cfg_path, sizeof(cfg_path),
+                              "yui-shell-config.json") == 0) {
+            fd = (int)oa_open(cfg_path,
+                              OA_O_WRONLY | OA_O_CREAT | OA_O_TRUNC, 0644);
+        }
     }
     if (fd >= 0) {
         (void)oa_write(fd, buf, (unsigned long)n);

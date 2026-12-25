@@ -17,7 +17,6 @@
 #include "service.h"
 #include "oa_auth_types.h"
 #include "oa_auth_wire.h"
-#include "oa_config.h"
 #include "libuser.h"
 
 #include <string.h>
@@ -32,6 +31,102 @@ static int wait_service(const char *name) {
         mk_sleep_ticks(1);
     }
     return -1;
+}
+
+static int copy_text(char *out, unsigned long cap, const char *src,
+                     unsigned long len) {
+    if (!out || cap == 0 || !src || len + 1 > cap) {
+        return 0;
+    }
+    for (unsigned long i = 0; i < len; i++) {
+        char c = src[i];
+        if (c == '\r' || c == '\n') {
+            break;
+        }
+        out[i] = c;
+    }
+    out[len] = 0;
+    return 1;
+}
+
+static int parse_u32(const char *text, unsigned long len, unsigned long *out) {
+    if (!out || len == 0 || len > 10) {
+        return 0;
+    }
+    unsigned long value = 0;
+    for (unsigned long i = 0; i < len; i++) {
+        if (text[i] < '0' || text[i] > '9') {
+            return 0;
+        }
+        value = value * 10 + (unsigned long)(text[i] - '0');
+    }
+    *out = value;
+    return 1;
+}
+
+static int read_login_conf(char *user, unsigned long user_cap,
+                           char *pin, unsigned long pin_cap,
+                           int *uid, char *app, unsigned long app_cap) {
+    long fd = fs_open("/etc/login.conf", FS_O_RDONLY);
+    if (fd < 0) {
+        return 0;
+    }
+    char buf[256];
+    long n = fs_read((int)fd, buf, sizeof(buf) - 1);
+    (void)fs_close((int)fd);
+    if (n <= 0) {
+        return 0;
+    }
+    buf[n] = 0;
+    int have_user = 0;
+    int have_pin = 0;
+    int have_uid = 0;
+    int have_app = 0;
+    long pos = 0;
+    while (pos < n) {
+        long start = pos;
+        while (pos < n && buf[pos] != '\n') {
+            pos++;
+        }
+        long end = pos;
+        if (pos < n) {
+            pos++;
+        }
+        if (end > start && buf[end - 1] == '\r') {
+            end--;
+        }
+        long eq = start;
+        while (eq < end && buf[eq] != '=') {
+            eq++;
+        }
+        if (eq <= start || eq >= end) {
+            continue;
+        }
+        const char *key = &buf[start];
+        unsigned long key_len = (unsigned long)(eq - start);
+        const char *val = &buf[eq + 1];
+        unsigned long val_len = (unsigned long)(end - eq - 1);
+        if (key_len == 4 && key[0] == 'u' && key[1] == 's' &&
+            key[2] == 'e' && key[3] == 'r') {
+            have_user = copy_text(user, user_cap, val, val_len);
+        } else if (key_len == 3 && key[0] == 'p' && key[1] == 'i' &&
+                   key[2] == 'n') {
+            have_pin = copy_text(pin, pin_cap, val, val_len);
+        } else if (key_len == 3 && key[0] == 'u' && key[1] == 'i' &&
+                   key[2] == 'd') {
+            unsigned long parsed = 0;
+            if (parse_u32(val, val_len, &parsed) && parsed > 0 &&
+                parsed < 0x7fffffffUL) {
+                *uid = (int)parsed;
+                have_uid = 1;
+            }
+        } else if (key_len == 3 && key[0] == 'a' && key[1] == 'p' &&
+                   key[2] == 'p') {
+            have_app = copy_text(app, app_cap, val, val_len);
+        }
+    }
+    return have_user && have_pin && have_uid && have_app &&
+           user[0] && pin[0] && app[0] && *uid > 0;
 }
 
 static int prepare_dir(int uid) {
@@ -70,16 +165,13 @@ int main(void) {
         mk_console_puts("[session] services ok=0\n");
         mk_exit(1);
     }
-    const char *login_user =
-        oa_instance_config_get("session-launcher", "config.login.user");
-    const char *login_pin =
-        oa_instance_config_get("session-launcher", "config.login.pin");
-    const char *login_app =
-        oa_instance_config_get("session-launcher", "config.login.app");
-    int login_uid =
-        oa_instance_config_get_int("session-launcher", "config.login.uid", -1);
-    if (!login_user || !login_user[0] || !login_pin || !login_pin[0] ||
-        !login_app || !login_app[0] || login_uid <= 0) {
+    char login_user[32];
+    char login_pin[64];
+    char login_app[32];
+    int login_uid = 0;
+    if (!read_login_conf(login_user, sizeof(login_user),
+                         login_pin, sizeof(login_pin), &login_uid,
+                         login_app, sizeof(login_app))) {
         mk_console_puts("[session] login config ok=0\n");
         mk_exit(1);
     }

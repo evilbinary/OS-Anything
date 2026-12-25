@@ -13,7 +13,18 @@ var Shell = {
   installedCount: 0
 };
 
-var SHELL_CONFIG_PATH = "/users/evil/yui-shell-config.json";
+function shellActiveUser() {
+  if (typeof YUI.readFile !== "function") {
+    return "";
+  }
+  try {
+    var name = YUI.readFile("/etc/active-user") || "";
+    return String(name).replace(/\s+/g, "");
+  } catch (e) {
+    return "";
+  }
+}
+var SHELL_CONFIG_PATH = "/users/" + shellActiveUser() + "/yui-shell-config.json";
 var SHELL_THEME_DIR = "/apps/yui-shell/themes";
 
 function loadShellConfig() {

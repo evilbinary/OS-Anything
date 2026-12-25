@@ -65,6 +65,7 @@ verify:
     - '[session] active ok=1'
     - '[yui-shell] start'
     - '[yui-shell] uid=1000'
+    - '[yui-shell] active user=evil'
     - '[yui-shell] system_deny=1'
     - '[yui-shell] login ready=1'
     - '[yui-shell] theme load rc=0'
@@ -117,6 +118,7 @@ verify:
     - '[yui-shell] switch request uid=1001'
     - '[session] switch ok=1 uid=1001'
     - '[yui-shell] uid=1001'
+    - '[yui-shell] active user=alice'
     - '[yui-shell] switched uid=1001'
     - '[session] logout ok=1'
     - '[xserver] present id='
@@ -278,6 +280,7 @@ assembly:
       - service
       - identity
       - audit
+      - vfs
       startup: true
     session-launcher:
       component: session-launcher
@@ -290,9 +293,6 @@ assembly:
       startup: true
       config:
         login:
-          user: evil
-          pin: "1234"
-          uid: 1000
           app: yui-shell
     yui-shell:
       component: yui-shell
