@@ -287,7 +287,7 @@ static int load_firmware(void) {
         if (!w.dma) { free(firmware); return -1; }
         w.dma_phys = dma_phy_addr(DMA_POOL_RETAINED, (ewokos_addr_t)w.dma);
         if (!w.dma_phys || w.dma_phys + DMA_BYTES > 0x100000000ULL) {
-            wcn_log("wcn: DMA arena %llx is outside the WCN6855 4 GiB window; reserve a wlan-dma window\n",
+            wcn_log("wcn: DMA arena %llx is outside the WCN6855 4 GiB window\n",
                     (unsigned long long)w.dma_phys);
             dma_free(DMA_POOL_RETAINED, (ewokos_addr_t)w.dma); w.dma = NULL;
             free(firmware); return -1;
