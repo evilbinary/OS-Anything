@@ -89,7 +89,8 @@ int main(void) {
     if (audit_init(0) != OA_AUTH_OK) {
         mk_exit(1);
     }
-    if (mk_service_register("audit", 1, MK_EP_AUDIT) < 0) {
+    if (mk_service_register_rights("audit", 1, MK_EP_AUDIT,
+                                   OA_AUTH_RIGHT_ALL) < 0) {
         mk_exit(1);
     }
     for (;;) {

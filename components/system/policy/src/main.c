@@ -44,7 +44,8 @@ int main(void) {
     if (policy_init(0) != OA_AUTH_OK) {
         mk_exit(1);
     }
-    if (mk_service_register("policy", 1, MK_EP_POLICY) < 0) {
+    if (mk_service_register_rights("policy", 1, MK_EP_POLICY,
+                                   OA_AUTH_RIGHT_BASIC) < 0) {
         mk_exit(1);
     }
     for (;;) {

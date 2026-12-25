@@ -26,6 +26,7 @@ tests:
     source: tests/test_auth.c
     include:
       - include
+      - ../../common/include
     timeout: 30
 
 compatibility:
@@ -38,4 +39,5 @@ implementations:
     source: src/main.c
     include:
       - include
+      - ../../common/include
     description: 用户态 service registry 进程（recv/reply + adapter hooks）

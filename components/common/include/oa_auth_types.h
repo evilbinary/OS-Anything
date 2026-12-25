@@ -28,6 +28,13 @@
 #define OA_AUTH_EINVAL     (-22)
 #define OA_AUTH_ENOSPC     (-28)
 
+/* Coarse service-capability rights (interface-specific semantics):
+ * bit 0: basic/self action; bit 1: privileged/admin action (root-only in
+ * service-manager phase 1; handler still checks session/policy). */
+#define OA_AUTH_RIGHT_BASIC (1u << 0)
+#define OA_AUTH_RIGHT_ADMIN (1u << 1)
+#define OA_AUTH_RIGHT_ALL   (OA_AUTH_RIGHT_BASIC | OA_AUTH_RIGHT_ADMIN)
+
 typedef enum {
     OA_ROLE_STANDARD = 0,
     OA_ROLE_ADMIN = 1,

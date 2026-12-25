@@ -12,6 +12,7 @@
 
 #include "mk.h"
 #include "fs.h"
+#include "service.h"
 #include "identity.h"
 #include "policy.h"
 #include "audit.h"
@@ -292,6 +293,34 @@ static int test_services(void) {
         ((ar >> 16) & 0xffffUL) != OA_AUDIT_RESULT_DENIED ||
         m.words[3] != OA_AUDIT_SECURITY || m.words[4] != 1001 ||
         m.words[6] != 0) {
+        return 0;
+    }
+
+    /* Service-manager cap lookup uses registered rights + caller uid. */
+    service_cap_handle_t handle;
+    memset(&handle, 0, sizeof(handle));
+    if (oa_service_cap_request("identity", 1, OA_AUTH_RIGHT_BASIC,
+                               &handle) != 0 ||
+        handle.cap == 0 || handle.endpoint != MK_EP_IDENTITY ||
+        (handle.rights & OA_AUTH_RIGHT_BASIC) == 0) {
+        return 0;
+    }
+    memset(&handle, 0, sizeof(handle));
+    if (oa_service_cap_request("identity", 1, OA_AUTH_RIGHT_ADMIN,
+                               &handle) != 0 ||
+        handle.cap == 0) {
+        return 0;
+    }
+    memset(&handle, 0, sizeof(handle));
+    if (oa_service_cap_request("policy", 1, OA_AUTH_RIGHT_BASIC,
+                               &handle) != 0 ||
+        handle.cap == 0 || handle.endpoint != MK_EP_POLICY) {
+        return 0;
+    }
+    memset(&handle, 0, sizeof(handle));
+    if (oa_service_cap_request("audit", 1, OA_AUTH_RIGHT_BASIC,
+                               &handle) != 0 ||
+        handle.cap == 0 || handle.endpoint != MK_EP_AUDIT) {
         return 0;
     }
     return 1;

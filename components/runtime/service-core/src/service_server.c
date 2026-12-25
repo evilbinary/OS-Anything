@@ -135,10 +135,11 @@ static int record_grant(service_server_t *srv, int consumer, int endpoint,
 
 static void handle_register(service_server_t *srv, service_msg_t *msg) {
     char interface_id[SERVICE_ID_MAX + 1];
-    int endpoint = 0;
+    unsigned long epword = msg->words[0];
+    int endpoint = (int)(epword & 0xffffUL);
+    unsigned int rights = (unsigned int)((epword >> 16) & 0xffffUL);
     int version = 0;
-    if (!word_to_int(msg->words[0], &endpoint) ||
-        !word_to_int(msg->words[1], &version) ||
+    if (!word_to_int(msg->words[1], &version) ||
         endpoint <= 0 || version <= 0) {
         msg->code = -22;
         return;
@@ -167,7 +168,7 @@ static void handle_register(service_server_t *srv, service_msg_t *msg) {
         .version = version,
         .binding = SERVICE_BINDING_IPC,
         .endpoint = endpoint,
-        .rights = SERVICE_RIGHTS_ALL,
+        .rights = rights ? rights : SERVICE_RIGHTS_ALL,
     };
     msg->code = service_register(srv->svc, owner, &provider);
 }

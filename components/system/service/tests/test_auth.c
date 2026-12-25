@@ -21,18 +21,30 @@ static int failures;
         }                                                                    \
     } while (0)
 
-static void expect_allowed(const char *consumer, const char *interface_id) {
-    if (oa_service_authorize(consumer, interface_id) != 0) {
-        printf("FAIL expected allowed: %s -> %s\n", consumer, interface_id);
+static void expect_allowed_ex(const char *consumer, const char *interface_id,
+                              unsigned int rights, unsigned int uid) {
+    if (oa_service_authorize(consumer, interface_id, rights, uid) != 0) {
+        printf("FAIL expected allowed: %s -> %s rights=%u uid=%u\n",
+               consumer, interface_id, rights, uid);
         failures++;
     }
 }
 
-static void expect_denied(const char *consumer, const char *interface_id) {
-    if (oa_service_authorize(consumer, interface_id) == 0) {
-        printf("FAIL expected denied: %s -> %s\n", consumer, interface_id);
+static void expect_denied_ex(const char *consumer, const char *interface_id,
+                             unsigned int rights, unsigned int uid) {
+    if (oa_service_authorize(consumer, interface_id, rights, uid) == 0) {
+        printf("FAIL expected denied: %s -> %s rights=%u uid=%u\n",
+               consumer, interface_id, rights, uid);
         failures++;
     }
+}
+
+static void expect_allowed(const char *consumer, const char *interface_id) {
+    expect_allowed_ex(consumer, interface_id, OA_AUTH_RIGHT_ALL, 0);
+}
+
+static void expect_denied(const char *consumer, const char *interface_id) {
+    expect_denied_ex(consumer, interface_id, OA_AUTH_RIGHT_ALL, 0);
 }
 
 int main(void) {
@@ -83,6 +95,32 @@ int main(void) {
     expect_denied("", "vfs");
     expect_denied(NULL, "vfs");
     expect_denied("svctest", NULL);
+
+    /* Rights + caller uid rules for auth services. */
+    expect_allowed_ex("shell", "policy", OA_AUTH_RIGHT_BASIC, 0);
+    expect_allowed_ex("shell", "policy.v1", OA_AUTH_RIGHT_ADMIN, 0);
+    expect_denied_ex("shell", "policy", OA_AUTH_RIGHT_BASIC, 1000);
+    expect_denied_ex("shell", "policy.v1", OA_AUTH_RIGHT_ALL, 1001);
+
+    expect_allowed_ex("shell", "identity", OA_AUTH_RIGHT_BASIC, 1000);
+    expect_allowed_ex("shell", "identity", OA_AUTH_RIGHT_ADMIN, 0);
+    expect_denied_ex("userprobe", "identity", OA_AUTH_RIGHT_ADMIN, 1001);
+    expect_denied_ex("userprobe", "identity.v1", OA_AUTH_RIGHT_ALL, 1001);
+    expect_denied_ex("userprobe", "identity.v1", 0, 1001);
+
+    expect_allowed_ex("login", "audit", OA_AUTH_RIGHT_BASIC, 0);
+    expect_allowed_ex("login", "audit", OA_AUTH_RIGHT_BASIC, 1001);
+    expect_allowed_ex("shell", "audit.v1", OA_AUTH_RIGHT_ADMIN, 0);
+    expect_denied_ex("shell", "audit.v1", OA_AUTH_RIGHT_ADMIN, 1001);
+    expect_denied_ex("shell", "audit", OA_AUTH_RIGHT_ALL, 1001);
+    expect_allowed_ex("shell", "login", OA_AUTH_RIGHT_BASIC, 1001);
+    expect_denied_ex("shell", "login", OA_AUTH_RIGHT_ADMIN, 1001);
+
+    /* Auth rights bits are validated; legacy service rights are opaque. */
+    expect_allowed_ex("shell", "vfs", 1u << 8, 0);
+    expect_allowed_ex("shell", "console", ~0u, 1000);
+    expect_denied_ex("shell", "identity", 1u << 8, 0);
+    expect_allowed("shell", "vfs");
 
     if (failures) {
         printf("service auth tests: %d failure(s)\n", failures);

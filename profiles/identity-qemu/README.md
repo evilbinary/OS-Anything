@@ -5,6 +5,7 @@ ARM64 微内核 QEMU 验证 profile：EL0 拉起 `service` / `console`，由嵌�
 ## 验证
 
 ```bash
+PYTHONPATH=harness python -m osa test --component service
 PYTHONPATH=harness python -m osa test --component policy
 PYTHONPATH=harness python -m osa test --component audit
 PYTHONPATH=harness python -m osa test --component identity
@@ -17,7 +18,7 @@ PYTHONPATH=harness python -m osa run --system identity-qemu --quiet
 - `login-fail` / `admin-login` / `create-user` / `admin-policy`
 - `alice-login` / `standard-denied` / `self-pin` / `pin-change-relogin`
 - `lock-unlock` / `guest` / `audit` / `services` / `storage` / `home` / `login-manager` / `process-uid` / `login-spawn` / `done ok=1`
-- `[identity-userprobe] uid=1001 cap=1 setuid_deny=1 kill_deny=1 spawn_deny=1 ps_uid=1 ok=1`
+- `[identity-userprobe] uid=1001 cap=1 setuid_deny=1 kill_deny=1 spawn_deny=1 ps_uid=1 auth=1 ok=1`
 - 审计 JSONL 行（`[identity-audit] {...}`）及 `"reason":"policy_denied"`
 
 ## 范围
@@ -29,6 +30,6 @@ PYTHONPATH=harness python -m osa run --system identity-qemu --quiet
 - EL0 login/session manager：认证、`mk_spawn_user` 以目标 uid+最小 cap 启动用户应用、单会话占用拒绝、锁屏/解锁/注销与按 uid 进程清理、状态查询；PEP 审计事件经 audit 服务记录
 - `fork` 后 `getuid/setuid`、非 root `setuid(0)` 拒绝、`setuid` 丢弃 root caps
 - root 身份认证后通过 `mk_spawn_user` 以目标 uid + 最小 endpoint cap 拉起 `userprobe`
-- 非 root 进程持有 console cap 可输出，但 `setuid(0)`、`kill(root)`、`spawn_user` 均被拒绝；`ps` 输出 UID 列且探测进程验证 `ps_uid=1`
+- 非 root 进程持有 console/service cap 可输出并申请 service cap，但 `setuid(0)`、`kill(root)`、`spawn_user` 均被拒绝；通过 service manager 验证 uid=1001 申请 identity BASIC 成功、ADMIN 拒绝，policy 拒绝，audit BASIC 成功、ADMIN 拒绝，login BASIC 成功（`auth=1`）；`ps` 输出 UID 列且探测进程验证 `ps_uid=1`
 
-仍待后续：VFS ext2 inode uid 映射、桌面登录/锁屏 UI 接入与多用户窗口切换、service manager `authorize` 的 rights/uid/session 检查、ACL/MAC 后端等（见 `docs/system/IDENTITY.md`）。
+仍待后续：VFS ext2 inode uid 映射、桌面登录/锁屏 UI 接入与多用户窗口切换、auth 服务 handler 级操作/session/role 校验、ACL/MAC 后端等（见 `docs/system/IDENTITY.md`）。

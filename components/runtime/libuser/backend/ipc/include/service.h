@@ -25,6 +25,8 @@
 #define MK_OP_SERVICE_RESTART 8
 
 long mk_service_register(const char *name, int version, int ep);
+long mk_service_register_rights(const char *name, int version, int ep,
+                                unsigned int rights);
 long mk_service_lookup(const char *name, int min_version, int *ep,
                        int *version);
 long mk_service_unregister(const char *name);

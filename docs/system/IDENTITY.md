@@ -1,7 +1,7 @@
 # Identity / Policy / Audit 最小设计
 
 - 日期：2026-12-25
-- 状态：设计稿（Phase 1 核心 + Phase 2 进程/文件/窗口强制隔离 + Phase 3 EL0 服务、login/session manager、用户 home 与 `/system/users.json` 持久化已实现；ACL/MAC 与桌面登录 UI 待实现）
+- 状态：设计稿（Phase 1 核心 + Phase 2 进程/文件/窗口强制隔离 + Phase 3 EL0 服务、login/session manager、用户 home、`/system/users.json` 持久化与服务 endpoint rights/service manager `authorize` 已实现；ACL/MAC 与桌面登录 UI 待实现）
 - 关联组件：`components/services/identity`、`components/services/policy`、`components/services/audit`、`components/kernel/cap`
 - 关联约束：进程按 uid 隔离；JSON UI 不写样式；跨微内核/POSIX/direct 形态
 
@@ -571,7 +571,7 @@ cap 与 uid 正交，二者同时使用：
    - identity 只能派生/转移自己拥有的 cap，不能凭空发放 VFS/xserver 或其他服务 cap；`sys_cap_grant` 仍只允许 `MK_EP_SERVICE` owner 调用。
 6. **identity endpoint 的 cap 权限**：
    - 若 identity 注册 `identity.v1` endpoint，可由 service manager/launcher 发放带 rights 的 cap（如 `SELF` / `ADMIN`），identity handler 再校验 `sender_uid` + session + 角色/策略；cap 只是第一道门。
-   - 服务管理器 `authorize` hook 目前仅按 consumer 名称和接口名判断，接入 identity 管理接口前必须扩展为检查 requested rights 与调用者 uid/session/role，避免普通调用者直接申请 ADMIN rights。
+   - 服务端点支持声明 rights 上限：`mk_service_register_rights()`（旧 `mk_service_register()` 等价 ALL，兼容既有服务）；service manager `authorize` hook 按 provider 注册 rights 子集 + requested rights + 调用者内核 uid 判定：`policy` 仅 root，`identity`/`audit`/`login` 的 `ADMIN` rights 仅 root、`BASIC` 开放（identity 注册 `BASIC|ADMIN`，policy 注册 `BASIC`，audit 注册 `BASIC|ADMIN`，login 注册 `BASIC`）；handler 仍按 sender uid + session + 角色/策略二次校验。
    - 默认不让 identity 作为全局 cap 签发者（不做 cap CA）；需要时只允许其对自己拥有的 endpoint 派生/转移。
 7. **登录时必须丢弃 root caps**：
    - 当前 `sys_fork()` 调用 `cap_inherit(pid, child)` 复制父进程全部 caps，`sys_exec_replace()` 保留 caps；root login manager 若直接 fork 用户 shell 会把 root caps 继承给 shell 和 yui-app。
@@ -728,16 +728,16 @@ policy_check → deny
    - `policy`：动作枚举、角色表、policy_check、单测；定义 `authz_request/result` 与后端注册接口（先内置 RBAC-lite）
    - `audit`：事件结构、追加/环缓冲、查询、JSONL 序列化、单测
    - 不接 UI/内核，主机/单测可跑；已由 `identity-qemu` 在 QEMU EL0 验证（见第 13 节）
-2. **Phase 2 — 进程/文件隔离 + cap 边界（核心已实现，login 编排待实现）**
+2. **Phase 2 — 进程/文件隔离 + cap 边界（已实现）**
    - kernel/process uid + fork/exec 继承 + getuid/setuid（0→非0 原子丢弃 root caps）+ task_info UID + kill uid 限制
    - 微内核 IPC 内核填 `sender_uid`（`mk_msg_t.uid`）；VFS service 每请求设置 caller uid 并执行 DAC
    - VFS owner/other DAC + 新建 inode 归属调用者 + chmod/chown/parent write 检查 + host 单测
    - xserver 窗口 `owner_uid` 与跨用户窗口操作拒绝
    - root-only `MK_SYS_SPAWN_USER` / `task_spawn_image_uid` / `mk_spawn_user`：先设置 uid，再按 profile descriptor 安装最小 endpoint caps，最后唤醒；`identity-selftest` 作为 login/session launcher 原型完成“认证 → 目标 uid + 最小 cap 启动用户进程”闭环
-   - EL0 `identity` / `policy` / `audit` 服务进程与 `oa_auth_wire` 紧凑 IPC（`MK_EP_IDENTITY/POLICY/AUDIT`，身份服务用 session + 内核 sender uid 绑定管理操作）；`/system/users.json` 持久化与专用 login/session manager 服务仍待后续
+   - EL0 `identity` / `policy` / `audit` / `login` 服务进程与 `oa_auth_wire` 紧凑 IPC（`MK_EP_IDENTITY/POLICY/AUDIT/LOGIN`，身份服务用 session + 内核 sender uid 绑定管理操作）；`/system/users.json` 持久化、用户 home provision、专用 login/session manager 已实现
 3. **Phase 3 — 策略执行 + UI**
    - policy 接入 identity 管理操作、Store 安装、系统设置、任务/窗口控制
-   - 服务管理器 `authorize` 检查 requested rights + 调用者 uid/session/role
+   - 服务管理器 `authorize` 已检查注册/请求 rights 与调用者 uid（auth 服务 BASIC/ADMIN 分层）；handler 的 session/role 动态校验由 identity/policy 继续补齐
    - xserver 窗口 owner
    - 登录/锁屏 UI、Settings 用户管理、Task Manager Owner 列
    - audit 事件接入与查询
@@ -791,9 +791,10 @@ system/shared/abi/{identity,policy,audit}.v1.yml
 - `identity`：默认管理员 `yui / 1234 (uid=1000, admin)`，首次初始化生成；PIN 只保存 16 字符 salt + 迭代 1000 次 SHA-256 的 64 字符 hex；错误 PIN 拒绝；同一时间只允许一个 ACTIVE/LOCKED 前台 session；锁屏 `ACTIVE ↔ LOCKED`、解锁校验 PIN、注销 `ENDED`；`policy_check(USER_ADMIN/USER_SET_PIN_SELF)` 控制账号创建/更新/删除/改 PIN；禁止降级/禁用/删除最后一个管理员；guest 固定 uid=65534；身份存储/时钟通过适配器注入，当前内存默认，后续接 `/system/users.json`。
 - `policy`：统一 `authz` 三态（ALLOW/DENY/ABSTAIN）契约与后端注册；内置 RBAC-lite 覆盖管理员/标准/访客语义动作；DENY 优先、无适用 ALLOW 默认拒绝；后端异常/非法结果 fail-closed；FILE_* 留给 VFS DAC/ACL。
 - `audit`：64 条环形事件缓冲（满覆盖最旧）；过滤查询（level/actor/action/result/session）；仅 root/admin 可查询；可选 sink/clock；JSONL 有界格式化与转义；不阻塞调用方。
-- `identity-qemu`：ARM64 微内核 + EL0 `service`/`console`/`vfs`/`identity`/`policy`/`audit`/`login` + 嵌入式 `identity-selftest` 启动自测；串口断言 28/28（init、default-admin、login-fail、admin-login、create-user、admin-policy、alice-login、standard-denied、self-pin、pin-change-relogin、lock-unlock、guest、audit、services、storage、home、login-manager、process-uid、login-spawn、done、`identity-userprobe` 及 audit JSON `"reason":"policy_denied"`）。`services` 通过真实 EL0 IPC 验证 `MK_EP_IDENTITY` 认证/会话/账号创建与越权拒绝、`MK_EP_IDENTITY` `RELOAD` 重载持久化文件后重新认证、`MK_EP_POLICY` allow/deny、`MK_EP_AUDIT` emit/count/last；`/system/users.json` 通过 VFS 写入/读取，`storage` 校验 JSON `"version":1`、`"svcuser"`、`"pin_hash"`、无明文 PIN，且文件为 root:0600；`home` 校验 identity 服务创建 `/users/1001`、`Files` 为 `uid=1001 0700`，`config.json` 为 `uid=1001 0600`；`login-manager` 通过 `MK_EP_LOGIN` 验证认证→`mk_spawn_user("userprobe",1001)`→单会话占用拒绝→锁屏/错误 PIN 解锁拒绝/正确解锁→注销清理→`IDLE` 状态；`process-uid` 子进程验证 `fork` 继承 uid=0、`setuid(1000)` 成功、`getuid/geteuid=1000`、非 root `setuid(0)` 被拒、退出 root 后 endpoint cap 被清空；`login-spawn` 在身份认证成功后用 `mk_spawn_user("userprobe", 1001)` 以 uid=1001 + console cap 启动 `identity-userprobe`，探测进程验证 `uid=1001`、console cap 可用、`setuid(0)`/`kill(1)`/`spawn_user` 均被拒绝，并通过 `mk_task_info` 校验 `ps` 输出包含 UID 列与自身 `userprobe`/`1001` 行（`ps_uid=1`）；Task Manager app 解析 `ps` 第 10 列 UID，在表格与详情中显示 Owner UID，`yui-shell-qemu` 41/41 通过。
+- `identity-qemu`：ARM64 微内核 + EL0 `service`/`console`/`vfs`/`identity`/`policy`/`audit`/`login` + 嵌入式 `identity-selftest` 启动自测；串口断言 28/28（init、default-admin、login-fail、admin-login、create-user、admin-policy、alice-login、standard-denied、self-pin、pin-change-relogin、lock-unlock、guest、audit、services、storage、home、login-manager、process-uid、login-spawn、done、`identity-userprobe` 及 audit JSON `"reason":"policy_denied"`）。`services` 通过真实 EL0 IPC 验证 `MK_EP_IDENTITY` 认证/会话/账号创建与越权拒绝、`MK_EP_IDENTITY` `RELOAD` 重载持久化文件后重新认证、`MK_EP_POLICY` allow/deny、`MK_EP_AUDIT` emit/count/last，并通过 service manager 验证 `oa_service_cap_request` 的 rights/uid 授权；`/system/users.json` 通过 VFS 写入/读取，`storage` 校验 JSON `"version":1`、`"svcuser"`、`"pin_hash"`、无明文 PIN，且文件为 root:0600；`home` 校验 identity 服务创建 `/users/1001`、`Files` 为 `uid=1001 0700`，`config.json` 为 `uid=1001 0600`；`login-manager` 通过 `MK_EP_LOGIN` 验证认证→`mk_spawn_user("userprobe",1001)`→单会话占用拒绝→锁屏/错误 PIN 解锁拒绝/正确解锁→注销清理→`IDLE` 状态；`process-uid` 子进程验证 `fork` 继承 uid=0、`setuid(1000)` 成功、`getuid/geteuid=1000`、非 root `setuid(0)` 被拒、退出 root 后 endpoint cap 被清空；`login-spawn` 在身份认证成功后用 `mk_spawn_user("userprobe", 1001)` 以 uid=1001 + console/service cap 启动 `identity-userprobe`，探测进程验证 `uid=1001`、console cap 可用、`setuid(0)`/`kill(1)`/`spawn_user` 均被拒绝、service cap rights/uid 授权（identity BASIC 可/ADMIN 拒、policy 拒、audit BASIC 可/ADMIN 拒、login BASIC 可），并通过 `mk_task_info` 校验 `ps` 输出包含 UID 列与自身 `userprobe`/`1001` 行（`ps_uid=1`）；Task Manager app 解析 `ps` 第 10 列 UID，在表格与详情中显示 Owner UID，`yui-shell-qemu` 41/41 通过。
 - Phase 2 已实现：`oa_process_info_t.uid` 与 process 继承；`MK_SYS_GETUID/GETEUID/SETUID/GETGID/GETEGID` 与 libuser IPC/syscall/direct backend（direct/syscall 保持单用户显式语义）；`oa_ipc_msg_t/mk_msg_t.uid` 由内核在 `ipc_send_common()` 填充；VFS service 将 `msg->uid` 设置为 caller uid，VFS core 执行 owner/other DAC、路径遍历 EXEC、父目录 WRITE/EXEC、删除 owner/root、chmod owner/root、chown root-only、新建 inode 归属调用者，并新增 `vfs-perm-unit` host 测试；xserver 窗口记录 `owner_uid` 并拒绝对其他用户窗口的修改/销毁/事件读取；kill 普通进程仅允许 root 或同 uid；root-only `MK_SYS_SPAWN_USER` 经 `task_spawn_image_uid()` 在唤醒前设置 uid 并安装 app descriptor 最小 caps。
 - Phase 3 进展：新增 `components/system/{identity,policy,audit}` EL0 服务进程与 `oa_auth_wire.h` 紧凑消息协议（固定 word 字段 + 定长字符串窗口，不使用跨进程用户指针）；identity 服务以 active session + 内核 `msg.uid` 校验管理操作，policy 服务首期只接受 root 可信 PEP，audit 服务对非 root 调用者覆写 actor 为发送者 uid 并限制 LAST 查询为 root。
+- 服务 endpoint rights：`oa_auth_types.h` 定义 `OA_AUTH_RIGHT_BASIC/ADMIN`，`mk_service_register_rights()` 扩展注册消息 `words[0] low16 endpoint | high16 rights`；service manager 保存 provider rights 上限，`handle_cap_request` 先校验请求 rights 是提供者子集，再由 `authorize` hook 解析调用者进程名/uid 判定：`policy` 仅 root；`identity`/`audit`/`login` 的 ADMIN 仅 root、BASIC 开放；block provider 保持白名单；其他服务兼容 `SERVICE_RIGHTS_ALL`。`identity`/`audit` 注册 `BASIC|ADMIN`，`policy`/`login` 注册 `BASIC`；`identity-selftest` 验证 root 可请求 identity BASIC/ADMIN、policy/audit BASIC，`identity-userprobe` 以 uid=1001 验证 identity BASIC 可、ADMIN 拒，policy 拒，audit BASIC 可、ADMIN 拒，login BASIC 可（`auth=1`）。
 - `/system/users.json`：identity 服务接入 VFS 存储适配器（`fs_open/fs_read/fs_write/fs_chmod/fs_chown`），启动时 load，账号变更后 save；`identity_store_json.c` 输出 version 1 紧凑 JSON（仅 salt/hash/iters，无明文 PIN），`OA_IDW_OP_RELOAD` 供 root 重载（QEMU 验证重载后仍可认证持久化用户）；VFS 初始化创建 `/system`（0700）、`/users`（0755）、`/users/Public`（0777）；为容纳 VFS ramfs/snapshot BSS，VFS ELF 使用自定义 `user.ld` 将 data 放到 2 MiB 数据窗起始 `0x48400000`，loader 相应放宽 data 区下界。
 - 用户 home 与 login/session manager：identity 创建用户及启动加载时自动创建 `/users/<uid>`、`/users/<uid>/Files`（`uid:uid 0700`）与 `config.json`（`uid:uid 0600`）；新增 EL0 `components/system/login`（`MK_EP_LOGIN=18`），经 identity 服务认证后调用 root-only `mk_spawn_user` 启动用户 app，维护单前台会话状态（IDLE/ACTIVE/LOCKED），支持锁屏、PIN 解锁、注销时按 uid 清理用户进程并通知 identity/audit；首期桌面 yui-shell 登录 UI 接入待后续。
 - `ps` UID：`sys_task_info` 表头/行追加 `UID`（`... CPU% UID`），shell `ps` 与 HTTP `/ps` 直接输出；`yui-shell` Task Manager 增加 `UID` 列与详情 `UID` 字段，`identity-userprobe` 在非 root 下验证 `mk_task_info` 返回自身 uid=1001。
@@ -801,10 +802,12 @@ system/shared/abi/{identity,policy,audit}.v1.yml
 验证命令：
 
 ```bash
+PYTHONPATH=harness python -m osa test --component service
+PYTHONPATH=harness python -m osa test --component service-core
 PYTHONPATH=harness python -m osa test --component policy
 PYTHONPATH=harness python -m osa test --component audit
 PYTHONPATH=harness python -m osa test --component identity
 PYTHONPATH=harness python -m osa run --system identity-qemu --quiet
 ```
 
-当前明确尚未实现（后续 Phase 3）：VFS ext2/disk inode uid 元数据映射、桌面登录/锁屏 UI 接入 `MK_EP_LOGIN` 与 yui-shell 多用户窗口切换、identity/policy/audit/login endpoint cap rights 细粒度与 service manager `authorize` 检查、ACL/MAC 后端；POSIX/syscall backend 仍为单用户语义（`getuid=0`、仅 `setuid(0)` 允许）；policy 服务 IPC 目前仅接受 root 可信 PEP，非 root 语义检查需经后续 identity/session 绑定路径。
+当前明确尚未实现（后续 Phase 3）：VFS ext2/disk inode uid 元数据映射、桌面登录/锁屏 UI 接入 `MK_EP_LOGIN` 与 yui-shell 多用户窗口切换、auth 服务 handler 级更细粒度操作/session/role 校验、ACL/MAC 后端；POSIX/syscall backend 仍为单用户语义（`getuid=0`、仅 `setuid(0)` 允许）；policy 服务 IPC 目前仅接受 root 可信 PEP，非 root 语义检查需经后续 identity/session 绑定路径。

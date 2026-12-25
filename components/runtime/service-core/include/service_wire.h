@@ -29,7 +29,7 @@
 
 /*
  * REGISTER:
- *   words[0] = endpoint
+ *   words[0] = endpoint (low 16) | rights (bits 16-31, 0 = all)
  *   words[1] = version
  *   words[2..5] = interface_id
  *

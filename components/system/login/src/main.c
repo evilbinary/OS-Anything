@@ -322,7 +322,8 @@ static int handle_message(mk_msg_t *msg) {
 
 int main(void) {
     memset(&g_state, 0, sizeof(g_state));
-    if (mk_service_register("login", 1, MK_EP_LOGIN) < 0) {
+    if (mk_service_register_rights("login", 1, MK_EP_LOGIN,
+                                   OA_AUTH_RIGHT_BASIC) < 0) {
         mk_exit(1);
     }
     for (;;) {

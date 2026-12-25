@@ -324,7 +324,8 @@ int main(void) {
         identity_init(0) != OA_AUTH_OK) {
         mk_exit(1);
     }
-    if (mk_service_register("identity", 1, MK_EP_IDENTITY) < 0) {
+    if (mk_service_register_rights("identity", 1, MK_EP_IDENTITY,
+                                   OA_AUTH_RIGHT_ALL) < 0) {
         mk_exit(1);
     }
     oa_user_t existing[OA_IDENTITY_MAX_USERS];
