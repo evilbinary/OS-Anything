@@ -1,0 +1,39 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-25
+
+apiVersion: osa/v0
+kind: Component
+id: login
+role: app
+version: 0.1.0
+status: experimental
+description: "EL0 login/session manager：认证通过 identity 服务完成，管理单前台会话/锁屏/注销，使用 root-only spawn_user 以目标 uid + 最小 cap 启动用户应用，注销时按 uid 清理用户进程并通知 identity/audit。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/main.c
+    include:
+      - include
+      - ../../common/include
+    description: AArch64 EL0 login/session manager process
+    user:
+      source: src/main.c
+      include:
+        - ../../common/include

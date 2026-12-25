@@ -80,6 +80,105 @@ static const oa_identity_storage_ops_t g_storage_ops = {
     .save = identity_storage_save,
 };
 
+static int path_append(char *buf, unsigned long cap, unsigned long *pos,
+                       const char *text) {
+    if (!buf || !text || !pos) {
+        return OA_AUTH_EINVAL;
+    }
+    while (*text) {
+        if (*pos + 1 >= cap) {
+            buf[0] = 0;
+            return OA_AUTH_ENOSPC;
+        }
+        buf[(*pos)++] = *text++;
+    }
+    buf[*pos] = 0;
+    return OA_AUTH_OK;
+}
+
+static int home_path(char *out, unsigned long cap, uint32_t uid,
+                     const char *suffix) {
+    if (!out || cap == 0) {
+        return OA_AUTH_EINVAL;
+    }
+    out[0] = 0;
+    unsigned long pos = 0;
+    int rc = path_append(out, cap, &pos, "/users/");
+    if (rc != OA_AUTH_OK) {
+        return rc;
+    }
+    char digits[12];
+    int n = 0;
+    uint32_t value = uid;
+    if (value == 0) {
+        digits[n++] = '0';
+    }
+    while (value > 0) {
+        digits[n++] = (char)('0' + (value % 10));
+        value /= 10;
+    }
+    while (n > 0) {
+        if (pos + 1 >= cap) {
+            out[0] = 0;
+            return OA_AUTH_ENOSPC;
+        }
+        out[pos++] = digits[--n];
+    }
+    out[pos] = 0;
+    if (suffix && suffix[0]) {
+        rc = path_append(out, cap, &pos, suffix);
+    }
+    return rc;
+}
+
+static int provision_home(uint32_t uid) {
+    if (uid < OA_UID_USER_MIN || uid >= OA_UID_GUEST) {
+        return OA_AUTH_EINVAL;
+    }
+    char home[64];
+    char files[80];
+    char config[80];
+    if (home_path(home, sizeof(home), uid, "") != OA_AUTH_OK ||
+        home_path(files, sizeof(files), uid, "/Files") != OA_AUTH_OK ||
+        home_path(config, sizeof(config), uid, "/config.json") !=
+            OA_AUTH_OK) {
+        return OA_AUTH_ENOSPC;
+    }
+    int rc = fs_mkdir(home);
+    if (rc < 0) {
+        return rc;
+    }
+    if (fs_chown(home, (int)uid, (int)uid) < 0 ||
+        fs_chmod(home, 0700) < 0) {
+        return OA_AUTH_EPERM;
+    }
+    rc = fs_mkdir(files);
+    if (rc < 0) {
+        return rc;
+    }
+    if (fs_chown(files, (int)uid, (int)uid) < 0 ||
+        fs_chmod(files, 0700) < 0) {
+        return OA_AUTH_EPERM;
+    }
+    long fd = fs_open(config,
+                      FS_O_WRONLY | FS_O_CREAT | FS_O_TRUNC);
+    if (fd < 0) {
+        return (int)fd;
+    }
+    static const char default_config[] = "{\"version\":1}\n";
+    long n = fs_write((int)fd, default_config,
+                      sizeof(default_config) - 1);
+    (void)fs_close((int)fd);
+    if (n != (long)(sizeof(default_config) - 1)) {
+        return OA_AUTH_EACCES;
+    }
+    if (fs_chown(config, (int)uid, (int)uid) < 0 ||
+        fs_chmod(config, 0600) < 0) {
+        return OA_AUTH_EPERM;
+    }
+    return OA_AUTH_OK;
+}
+
 static int session_owner_ok(const mk_msg_t *msg, uint32_t session_id,
                             oa_session_t *out) {
     oa_session_t session;
@@ -192,7 +291,11 @@ static int handle_identity(mk_msg_t *msg) {
         strncpy(user.display, name, sizeof(user.display) - 1);
         user.role = (uint8_t)(flags & 0xffu);
         user.auto_login = (uint8_t)((flags >> 8) & 0xffu);
-        return identity_user_create(&actor, &user, pin);
+        int rc = identity_user_create(&actor, &user, pin);
+        if (rc != OA_AUTH_OK) {
+            return rc;
+        }
+        return provision_home(new_uid);
     }
     case OA_IDW_OP_USER_SET_PIN: {
         uint32_t sid = (uint32_t)msg->words[0];
@@ -223,6 +326,11 @@ int main(void) {
     }
     if (mk_service_register("identity", 1, MK_EP_IDENTITY) < 0) {
         mk_exit(1);
+    }
+    oa_user_t existing[OA_IDENTITY_MAX_USERS];
+    int existing_count = identity_list_users(existing, OA_IDENTITY_MAX_USERS);
+    for (int i = 0; i < existing_count; i++) {
+        (void)provision_home(existing[i].uid);
     }
     for (;;) {
         mk_msg_t msg;

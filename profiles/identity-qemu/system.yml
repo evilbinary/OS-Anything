@@ -43,6 +43,8 @@ verify:
     - "[identity-selftest] audit ok=1"
     - "[identity-selftest] services ok=1"
     - "[identity-selftest] storage ok=1"
+    - "[identity-selftest] home ok=1"
+    - "[identity-selftest] login-manager ok=1"
     - "[identity-selftest] process-uid ok=1"
     - "[identity-selftest] login-spawn ok=1"
     - "[identity-userprobe] uid=1001 cap=1 setuid_deny=1 kill_deny=1 spawn_deny=1 ps_uid=1 ok=1"
@@ -109,7 +111,7 @@ assembly:
     init:
       component: identity-selftest
       embed: true
-      grants: [1, 4, 5, 15, 16, 17]
+      grants: [1, 4, 5, 15, 16, 17, 18]
     vfs:
       component: system/vfs
       embed: true
@@ -130,6 +132,11 @@ assembly:
       embed: true
       endpoint: 17
       grants: [5]
+    login:
+      component: system/login
+      embed: true
+      endpoint: 18
+      grants: [5, 15, 17]
     userprobe:
       component: identity-userprobe
       embed: true

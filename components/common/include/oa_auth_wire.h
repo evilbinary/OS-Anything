@@ -34,6 +34,35 @@
 #define OA_AUW_OP_COUNT 2
 #define OA_AUW_OP_LAST 3
 
+/* Login/session manager service (MK_EP_LOGIN). */
+#define OA_LGW_OP_LOGIN 1
+#define OA_LGW_OP_LOCK 2
+#define OA_LGW_OP_UNLOCK 3
+#define OA_LGW_OP_LOGOUT 4
+#define OA_LGW_OP_STATUS 5
+
+#define OA_LGW_STATE_IDLE 0
+#define OA_LGW_STATE_ACTIVE 1
+#define OA_LGW_STATE_LOCKED 2
+
+#define OA_AUTH_LEVEL_INFO 0
+#define OA_AUTH_LEVEL_WARN 1
+#define OA_AUTH_LEVEL_SECURITY 2
+#define OA_AUTH_RESULT_OK 0
+#define OA_AUTH_RESULT_DENIED 1
+#define OA_AUTH_RESULT_FAILED 2
+
+/* Shared audit action codes for login/session lifecycle events. */
+#define OA_AUTH_EVENT_LOGIN_OK 100
+#define OA_AUTH_EVENT_LOGIN_FAIL 101
+#define OA_AUTH_EVENT_SESSION_LOCK 102
+#define OA_AUTH_EVENT_SESSION_UNLOCK 103
+#define OA_AUTH_EVENT_SESSION_END 104
+#define OA_AUTH_EVENT_ACCOUNT_CREATE 105
+#define OA_AUTH_EVENT_PIN_CHANGE 106
+#define OA_AUTH_EVENT_POLICY_DENY 107
+#define OA_AUTH_EVENT_GUEST_START 108
+
 static inline void oa_wire_put_text(unsigned long *words, unsigned int first,
                                     unsigned int nwords, const char *text) {
     unsigned char *dst = (unsigned char *)&words[first];

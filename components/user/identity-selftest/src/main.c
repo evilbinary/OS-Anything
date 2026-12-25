@@ -152,7 +152,7 @@ static int test_services(void) {
     memset(&m, 0, sizeof(m));
     m.label = OA_IDW_OP_USER_CREATE;
     m.words[0] = admin_sid;
-    m.words[1] = 1002;
+    m.words[1] = 1001;
     m.words[2] = OA_ROLE_STANDARD;
     oa_wire_put_text(m.words, 3, 2, "svcuser");
     oa_wire_put_text(m.words, 5, 2, "2468");
@@ -169,7 +169,7 @@ static int test_services(void) {
 
     service_put_auth(&m, OA_IDW_OP_AUTHENTICATE, "svcuser", "2468");
     rc = service_call(MK_EP_IDENTITY, &m);
-    if (rc != 0 || m.words[0] != 1002 ||
+    if (rc != 0 || m.words[0] != 1001 ||
         m.words[1] != OA_ROLE_STANDARD || m.words[2] == 0) {
         return 0;
     }
@@ -212,7 +212,7 @@ static int test_services(void) {
     m.words[0] = user_sid;
     oa_wire_put_text(m.words, 1, 2, "2468");
     if (service_call(MK_EP_IDENTITY, &m) != 0 ||
-        m.words[0] != 1002 || m.words[2] != user_sid) {
+        m.words[0] != 1001 || m.words[2] != user_sid) {
         return 0;
     }
     memset(&m, 0, sizeof(m));
@@ -231,7 +231,7 @@ static int test_services(void) {
     }
     service_put_auth(&m, OA_IDW_OP_AUTHENTICATE, "svcuser", "2468");
     rc = service_call(MK_EP_IDENTITY, &m);
-    if (rc != 0 || m.words[0] != 1002 ||
+    if (rc != 0 || m.words[0] != 1001 ||
         m.words[1] != OA_ROLE_STANDARD) {
         return 0;
     }
@@ -247,7 +247,7 @@ static int test_services(void) {
     memset(&m, 0, sizeof(m));
     m.label = OA_PLW_OP_CHECK;
     m.words[1] = OA_ACT_APP_INSTALL;
-    m.words[3] = 1002;
+    m.words[3] = 1001;
     m.words[4] = OA_ROLE_STANDARD;
     rc = service_call(MK_EP_POLICY, &m);
     if (rc != 0 || m.words[0] != OA_POLICY_DENY) {
@@ -266,7 +266,7 @@ static int test_services(void) {
     /* Audit service: emit one event, count and inspect it. */
     memset(&m, 0, sizeof(m));
     m.label = OA_AUW_OP_EMIT;
-    m.words[0] = 1002;
+    m.words[0] = 1001;
     m.words[1] = OA_ROLE_STANDARD;
     m.words[4] = (unsigned long)OA_AUDIT_SECURITY |
                  ((unsigned long)OA_ACT_APP_INSTALL << 16);
@@ -290,7 +290,7 @@ static int test_services(void) {
     unsigned long ar = m.words[2];
     if ((ar & 0xffffUL) != OA_ACT_APP_INSTALL ||
         ((ar >> 16) & 0xffffUL) != OA_AUDIT_RESULT_DENIED ||
-        m.words[3] != OA_AUDIT_SECURITY || m.words[4] != 1002 ||
+        m.words[3] != OA_AUDIT_SECURITY || m.words[4] != 1001 ||
         m.words[6] != 0) {
         return 0;
     }
@@ -323,6 +323,99 @@ static int test_storage_file(void) {
     return 1;
 }
 
+static int test_home(void) {
+    fs_stat_t st;
+    if (fs_stat("/users/1001", &st) != 0 ||
+        st.type != FS_TYPE_DIR || st.uid != 1001 ||
+        (st.mode & 0777U) != 0700U) {
+        return 0;
+    }
+    if (fs_stat("/users/1001/Files", &st) != 0 ||
+        st.type != FS_TYPE_DIR || st.uid != 1001 ||
+        (st.mode & 0777U) != 0700U) {
+        return 0;
+    }
+    if (fs_stat("/users/1001/config.json", &st) != 0 ||
+        st.uid != 1001 || (st.mode & 0777U) != 0600U) {
+        return 0;
+    }
+    return 1;
+}
+
+static int test_login_manager(void) {
+    mk_msg_t m;
+    memset(&m, 0, sizeof(m));
+    m.label = OA_LGW_OP_LOGIN;
+    oa_wire_put_text(m.words, 0, 4, "svcuser");
+    oa_wire_put_text(m.words, 4, 4, "2468");
+    oa_wire_put_text(m.words, 8, 2, "userprobe");
+    int rc = service_call(MK_EP_LOGIN, &m);
+    if (rc != 0 || m.words[0] == 0 || m.words[1] != 1001 ||
+        m.words[2] != OA_ROLE_STANDARD || m.words[3] == 0) {
+        return 0;
+    }
+    uint32_t sid = (uint32_t)m.words[0];
+    mk_sleep_ticks(50);
+
+    /* Only one foreground session may be active. */
+    memset(&m, 0, sizeof(m));
+    m.label = OA_LGW_OP_LOGIN;
+    oa_wire_put_text(m.words, 0, 4, "yui");
+    oa_wire_put_text(m.words, 4, 4, "1234");
+    oa_wire_put_text(m.words, 8, 2, "userprobe");
+    if (service_call(MK_EP_LOGIN, &m) >= 0) {
+        return 0;
+    }
+
+    memset(&m, 0, sizeof(m));
+    m.label = OA_LGW_OP_STATUS;
+    rc = service_call(MK_EP_LOGIN, &m);
+    if (rc != 0 || m.words[0] != OA_LGW_STATE_ACTIVE ||
+        m.words[1] != 1001 || m.words[3] != sid) {
+        return 0;
+    }
+    memset(&m, 0, sizeof(m));
+    m.label = OA_LGW_OP_LOCK;
+    m.words[0] = sid;
+    if (service_call(MK_EP_LOGIN, &m) != 0) {
+        return 0;
+    }
+    memset(&m, 0, sizeof(m));
+    m.label = OA_LGW_OP_STATUS;
+    rc = service_call(MK_EP_LOGIN, &m);
+    if (rc != 0 || m.words[0] != OA_LGW_STATE_LOCKED) {
+        return 0;
+    }
+    memset(&m, 0, sizeof(m));
+    m.label = OA_LGW_OP_UNLOCK;
+    m.words[0] = sid;
+    oa_wire_put_text(m.words, 1, 2, "0000");
+    if (service_call(MK_EP_LOGIN, &m) >= 0) {
+        return 0;
+    }
+    memset(&m, 0, sizeof(m));
+    m.label = OA_LGW_OP_UNLOCK;
+    m.words[0] = sid;
+    oa_wire_put_text(m.words, 1, 2, "2468");
+    rc = service_call(MK_EP_LOGIN, &m);
+    if (rc != 0 || m.words[0] != 1001 || m.words[2] != sid) {
+        return 0;
+    }
+    memset(&m, 0, sizeof(m));
+    m.label = OA_LGW_OP_LOGOUT;
+    m.words[0] = sid;
+    if (service_call(MK_EP_LOGIN, &m) != 0) {
+        return 0;
+    }
+    memset(&m, 0, sizeof(m));
+    m.label = OA_LGW_OP_STATUS;
+    rc = service_call(MK_EP_LOGIN, &m);
+    if (rc != 0 || m.words[0] != OA_LGW_STATE_IDLE) {
+        return 0;
+    }
+    return 1;
+}
+
 static oa_principal_t empty_principal(void) {
     oa_principal_t principal;
     memset(&principal, 0, sizeof(principal));
@@ -347,8 +440,9 @@ int main(void) {
         mk_exit(1);
     }
     if (mk_spawn("identity") <= 0 || mk_spawn("policy") <= 0 ||
-        mk_spawn("audit") <= 0 || wait_service("identity") < 0 ||
-        wait_service("policy") < 0 || wait_service("audit") < 0) {
+        mk_spawn("audit") <= 0 || mk_spawn("login") <= 0 ||
+        wait_service("identity") < 0 || wait_service("policy") < 0 ||
+        wait_service("audit") < 0 || wait_service("login") < 0) {
         out("[identity-selftest] auth services spawn failed\n");
         mk_exit(1);
     }
@@ -592,6 +686,8 @@ int main(void) {
     result_line("audit", audit_ok);
     result_line("services", test_services());
     result_line("storage", test_storage_file());
+    result_line("home", test_home());
+    result_line("login-manager", test_login_manager());
 
     /* Kernel process uid + setuid/cap-drop probe in a forked child.  The child
      * reports through the exit code so it needs no console capability after
