@@ -1789,6 +1789,27 @@ static long sys_spawn(long name_ptr, long a1, long a2, long a3, long a4,
     return task_spawn_image(name);
 }
 
+static long sys_spawn_user(long name_ptr, long uid, long a2, long a3,
+                           long a4, long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    if (process_uid(process_current()) != 0) {
+        return -1;
+    }
+    if (uid < 0 || uid > 65534) {
+        return -22;
+    }
+    char name[16];
+    if (!user_range_ok((const void *)name_ptr, 1) ||
+        copy_from_user(name, (const void *)name_ptr, sizeof(name) - 1) != 0) {
+        return -22;
+    }
+    name[sizeof(name) - 1] = 0;
+    return task_spawn_image_uid(name, (int)uid);
+}
+
 static long sys_kill(long pid, long sig, long a2, long a3, long a4, long a5) {
     (void)a2;
     (void)a3;
@@ -1975,6 +1996,7 @@ int mk_syscall_init(void) {
         syscall_register(MK_SYS_MONOTONIC_MS, sys_monotonic_ms) != 0 ||
         syscall_register(MK_SYS_TASK_INFO, sys_task_info) != 0 ||
         syscall_register(MK_SYS_SPAWN, sys_spawn) != 0 ||
+        syscall_register(MK_SYS_SPAWN_USER, sys_spawn_user) != 0 ||
         syscall_register(MK_SYS_WAIT, sys_wait) != 0 ||
         syscall_register(MK_SYS_GETCPU, sys_getcpu) != 0 ||
         syscall_register(MK_SYS_AFFINITY, sys_affinity) != 0 ||

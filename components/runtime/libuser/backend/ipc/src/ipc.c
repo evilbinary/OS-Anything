@@ -273,6 +273,10 @@ long mk_spawn(const char *name) {
     return mk_syscall6(MK_SYS_SPAWN, (long)name, 0, 0, 0, 0, 0);
 }
 
+long mk_spawn_user(const char *name, long uid) {
+    return mk_syscall6(MK_SYS_SPAWN_USER, (long)name, uid, 0, 0, 0, 0);
+}
+
 long mk_kill_sig(int pid, int sig) {
     return mk_syscall6(MK_SYS_KILL, pid, sig, 0, 0, 0, 0);
 }

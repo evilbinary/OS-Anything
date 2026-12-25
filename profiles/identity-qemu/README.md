@@ -11,14 +11,21 @@ PYTHONPATH=harness python -m osa test --component identity
 PYTHONPATH=harness python -m osa run --system identity-qemu --quiet
 ```
 
-`verify-image` 断言 21 条串口输出，包括：
+`verify-image` 断言 23 条串口输出，包括：
 
 - `[identity-selftest] default-admin ok=1`
 - `login-fail` / `admin-login` / `create-user` / `admin-policy`
 - `alice-login` / `standard-denied` / `self-pin` / `pin-change-relogin`
-- `lock-unlock` / `guest` / `audit` / `process-uid` / `done ok=1`
+- `lock-unlock` / `guest` / `audit` / `process-uid` / `login-spawn` / `done ok=1`
+- `[identity-userprobe] uid=1001 cap=1 setuid_deny=1 kill_deny=1 spawn_deny=1 ok=1`
 - 审计 JSONL 行（`[identity-audit] {...}`）及 `"reason":"policy_denied"`
 
 ## 范围
 
-本 profile 验证身份/策略/审计核心逻辑、微内核 EL0 兼容性，以及 `fork` 后 `getuid/setuid`、非 root `setuid(0)` 拒绝、`setuid` 丢弃 root caps 的进程 uid 闭环。真实 login manager 拉起用户 shell、identity/policy/audit EL0 IPC 服务端点等仍待后续 Phase 3（见 `docs/system/IDENTITY.md`）。
+本 profile 验证身份/策略/审计核心逻辑、微内核 EL0 兼容性，以及完整的进程隔离闭环：
+
+- `fork` 后 `getuid/setuid`、非 root `setuid(0)` 拒绝、`setuid` 丢弃 root caps
+- root 身份认证后通过 `mk_spawn_user` 以目标 uid + 最小 endpoint cap 拉起 `userprobe`
+- 非 root 进程持有 console cap 可输出，但 `setuid(0)`、`kill(root)`、`spawn_user` 均被拒绝
+
+真实 EL0 identity/policy/audit IPC 服务端点、`/system/users.json` VFS 持久化、专用 login/session manager 服务等仍待后续（见 `docs/system/IDENTITY.md`）。

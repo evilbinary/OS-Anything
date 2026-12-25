@@ -41,6 +41,8 @@ verify:
     - "[identity-selftest] guest ok=1"
     - "[identity-selftest] audit ok=1"
     - "[identity-selftest] process-uid ok=1"
+    - "[identity-selftest] login-spawn ok=1"
+    - "[identity-userprobe] uid=1001 cap=1 setuid_deny=1 kill_deny=1 spawn_deny=1 ok=1"
     - "[identity-selftest] done ok=1"
     - "\"reason\":\"policy_denied\""
 
@@ -105,6 +107,10 @@ assembly:
       component: identity-selftest
       embed: true
       grants: [1, 5]
+    userprobe:
+      component: identity-userprobe
+      embed: true
+      grants: [1]
 
 policy:
   network: deny

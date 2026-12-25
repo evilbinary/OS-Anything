@@ -390,6 +390,31 @@ int main(void) {
         }
     }
     result_line("process-uid", process_uid_ok);
+
+    /* Login/session manager proof: verify credentials, then ask the root
+     * task factory to spawn a user image with uid=1001 and descriptor-granted
+     * minimal caps. */
+    oa_principal_t login_principal = empty_principal();
+    uint32_t login_sid = 0;
+    int login_spawn_ok = 0;
+    if (identity_authenticate("alice", "9999", &login_principal,
+                              &login_sid) == OA_AUTH_OK) {
+        long spawned = mk_spawn_user("userprobe",
+                                     (long)login_principal.uid);
+        if (spawned > 0) {
+            login_spawn_ok = 1;
+            mk_sleep_ticks(50);
+            emit_event(login_principal.uid, login_principal.role,
+                       login_principal.session_id, login_principal.uid,
+                       EV_LOGIN_OK, OA_AUDIT_RESULT_OK, OA_AUDIT_INFO,
+                       "spawn:userprobe", "session_start");
+        }
+        identity_session_logout(login_sid);
+        emit_event(login_principal.uid, login_principal.role, login_sid, 0,
+                   EV_SESSION_END, OA_AUDIT_RESULT_OK, OA_AUDIT_INFO,
+                   "session", "logout");
+    }
+    result_line("login-spawn", login_spawn_ok);
     result_line("done", g_failures == 0);
 
     if (g_failures) {

@@ -101,6 +101,7 @@
 #define MK_SYS_SETUID 75
 #define MK_SYS_GETGID 76
 #define MK_SYS_GETEGID 77
+#define MK_SYS_SPAWN_USER 78
 
 #define MK_CAP_OBJ_ENDPOINT 1
 #define MK_CAP_OBJ_IRQ 2
