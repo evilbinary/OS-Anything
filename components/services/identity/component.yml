@@ -1,0 +1,66 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-25
+
+apiVersion: osa/v0
+kind: Component
+id: identity
+role: service
+version: 0.1.0
+status: experimental
+description: "身份核心：账号、加盐迭代 SHA-256 PIN 哈希、角色、运行时 session 与受 policy 约束的账号管理；不依赖 process，不签发内核 cap。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [host, qemu, metal]
+toolchains: [native, aarch64-none-elf, arm-none-eabi]
+
+provides: [identity.v1]
+requires: [policy.v1]
+
+architectures: [x86_64, arm64, arm]
+
+tests:
+  - id: identity-unit
+    source: tests/test_identity.c
+    sources:
+      - src/identity.c
+      - src/sha256.c
+      - ../policy/src/policy.c
+    include:
+      - include
+      - ../policy/include
+      - ../../common/include
+    timeout: 30
+  - id: identity-sha256-unit
+    source: tests/test_sha256.c
+    sources:
+      - src/sha256.c
+    include:
+      - src
+    timeout: 30
+
+compatibility:
+  families: [microkernel, monolithic, baremetal]
+  domain: [kernel, process]
+  isa: [armv8a, armv7a, x86_64]
+
+implementations:
+  default:
+    source: src/identity.c
+    sources: [src/sha256.c]
+    include:
+      - include
+      - ../policy/include
+      - ../../common/include
+      - ../../runtime/runtime-c/include
+    description: identity 账号 / PIN / session 核心
+    user:
+      source: src/identity.c
+      sources: [src/sha256.c]
+      include:
+        - include
+        - ../policy/include
+        - ../../common/include
+        - ../../runtime/runtime-c/include

@@ -1,26 +1,52 @@
 # OS-Anything
 # Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
-# Date: 2026-12-10
+# Date: 2026-12-25
 
 apiVersion: osa/v0
 kind: Component
 id: audit
 role: service
 version: 0.1.0
-status: planned
-description: "审计服务契约：记录系统事件、策略命中和安全操作；目前 planned。"
+status: experimental
+description: "审计核心：追加式事件环、过滤查询、JSONL 序列化与可选 sink/clock 钩子；只记录事件，不做 allow/deny 决策。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
-
 language: c
-targets: [qemu, metal]
-toolchains: [native]
+targets: [host, qemu, metal]
+toolchains: [native, aarch64-none-elf, arm-none-eabi]
 
 provides: [audit.v1]
-requires: [policy.v1]
+requires: []
+
+architectures: [x86_64, arm64, arm]
+
+tests:
+  - id: audit-unit
+    source: tests/test_audit.c
+    sources:
+      - src/audit.c
+    include:
+      - include
+      - ../../common/include
+    timeout: 30
+
+compatibility:
+  families: [microkernel, monolithic, baremetal]
+  domain: [kernel, process]
+  isa: [armv8a, armv7a, x86_64]
 
 implementations:
   default:
     source: src/audit.c
-    description: 待实现
+    include:
+      - include
+      - ../../common/include
+      - ../../runtime/runtime-c/include
+    description: audit 事件环与 JSONL 序列化核心
+    user:
+      source: src/audit.c
+      include:
+        - include
+        - ../../common/include
+        - ../../runtime/runtime-c/include

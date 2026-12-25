@@ -1,0 +1,361 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: Apache-2.0
+ * Date: 2026-12-25
+ *
+ * identity-qemu EL0 launcher/selftest.  The kernel starts this embedded
+ * "init" image first; it brings up service/console, then exercises the
+ * identity, policy and audit core libraries and prints deterministic serial
+ * output for QEMU verification.
+ */
+
+#include "mk.h"
+#include "identity.h"
+#include "policy.h"
+#include "audit.h"
+
+#include <string.h>
+
+#define EV_LOGIN_OK 100
+#define EV_LOGIN_FAIL 101
+#define EV_SESSION_LOCK 102
+#define EV_SESSION_UNLOCK 103
+#define EV_SESSION_END 104
+#define EV_ACCOUNT_CREATE 105
+#define EV_PIN_CHANGE 106
+#define EV_POLICY_DENY 107
+#define EV_GUEST_START 108
+
+static int g_failures;
+static uint64_t g_clock_ms = 1000;
+
+static void out(const char *text) {
+    mk_console_puts(text);
+}
+
+static void result_line(const char *name, int ok) {
+    out("[identity-selftest] ");
+    out(name);
+    out(ok ? " ok=1\n" : " ok=0\n");
+    if (!ok) {
+        g_failures++;
+    }
+}
+
+static uint64_t selftest_clock(void *ctx) {
+    (void)ctx;
+    g_clock_ms += 1000;
+    return g_clock_ms;
+}
+
+static void audit_sink(void *ctx, const oa_audit_event_t *event) {
+    (void)ctx;
+    char line[320];
+    if (audit_format_json(event, line, sizeof(line)) <= 0) {
+        return;
+    }
+    out("[identity-audit] ");
+    out(line);
+    out("\n");
+}
+
+static void emit_event(uint32_t actor_uid, uint32_t actor_role,
+                       uint32_t session_id, uint32_t target_uid,
+                       uint16_t action, uint16_t result, uint16_t level,
+                       const char *resource, const char *reason) {
+    oa_audit_event_t event;
+    memset(&event, 0, sizeof(event));
+    event.actor_uid = actor_uid;
+    event.actor_role = actor_role;
+    event.session_id = session_id;
+    event.target_uid = target_uid;
+    event.action = action;
+    event.result = result;
+    event.level = level;
+    if (resource) {
+        strncpy(event.resource, resource, sizeof(event.resource) - 1);
+    }
+    if (reason) {
+        strncpy(event.reason, reason, sizeof(event.reason) - 1);
+    }
+    (void)audit_emit(&event);
+}
+
+static int wait_service(const char *name) {
+    for (int i = 0; i < 2000; i++) {
+        int ep = 0;
+        int version = 0;
+        if (mk_service_lookup(name, 1, &ep, &version) == 0) {
+            return ep;
+        }
+        mk_sleep_ticks(1);
+    }
+    return -1;
+}
+
+static oa_principal_t empty_principal(void) {
+    oa_principal_t principal;
+    memset(&principal, 0, sizeof(principal));
+    return principal;
+}
+
+int main(void) {
+    if (mk_spawn("service") <= 0) {
+        out("[identity-selftest] service spawn failed\n");
+        mk_exit(1);
+    }
+    if (mk_spawn("console") <= 0) {
+        out("[identity-selftest] console spawn failed\n");
+        mk_exit(1);
+    }
+    if (wait_service("console") < 0) {
+        out("[identity-selftest] console wait failed\n");
+        mk_exit(1);
+    }
+    out("[identity-selftest] start\n");
+
+    int ok_policy = policy_init(0) == OA_AUTH_OK;
+    identity_set_clock(selftest_clock, 0);
+    int ok_identity = identity_init(0) == OA_AUTH_OK;
+    int ok_audit = audit_init(0) == OA_AUTH_OK;
+    audit_set_clock(selftest_clock, 0);
+    audit_set_sink(audit_sink, 0);
+    result_line("init", ok_policy && ok_identity && ok_audit);
+
+    oa_user_t admin_user;
+    int default_ok = identity_get_user(1000, &admin_user) == OA_AUTH_OK &&
+                     strcmp(admin_user.name, "yui") == 0 &&
+                     admin_user.role == OA_ROLE_ADMIN &&
+                     strlen(admin_user.pin_hash) == OA_IDENTITY_HASH_HEX &&
+                     strcmp(admin_user.pin_hash, "1234") != 0 &&
+                     admin_user.pin_iters == OA_IDENTITY_PIN_ITERS_DEFAULT;
+    char home[32];
+    default_ok = default_ok &&
+                 identity_uid_home(1000, home, sizeof(home)) == OA_AUTH_OK &&
+                 strcmp(home, "/users/1000") == 0;
+    result_line("default-admin", default_ok);
+
+    oa_principal_t principal = empty_principal();
+    uint32_t sid = 0;
+    int fail_ok = identity_authenticate("yui", "0000", &principal, &sid) ==
+                  OA_AUTH_EACCES;
+    if (fail_ok) {
+        emit_event(1000, OA_ROLE_ADMIN, 0, 1000, EV_LOGIN_FAIL,
+                   OA_AUDIT_RESULT_FAILED, OA_AUDIT_SECURITY,
+                   "login:yui", "wrong_pin");
+    }
+    result_line("login-fail", fail_ok);
+
+    int admin_ok = identity_authenticate("yui", "1234", &principal, &sid) ==
+                       OA_AUTH_OK &&
+                   principal.uid == 1000 &&
+                   principal.role == OA_ROLE_ADMIN && sid > 0;
+    if (admin_ok) {
+        emit_event(principal.uid, principal.role, principal.session_id,
+                   1000, EV_LOGIN_OK, OA_AUDIT_RESULT_OK, OA_AUDIT_INFO,
+                   "login:yui", "pin_ok");
+    }
+    result_line("admin-login", admin_ok);
+
+    oa_principal_t admin = principal;
+    uint32_t admin_sid = sid;
+    oa_user_t alice;
+    memset(&alice, 0, sizeof(alice));
+    alice.uid = 1001;
+    strncpy(alice.name, "alice", sizeof(alice.name) - 1);
+    strncpy(alice.display, "Alice", sizeof(alice.display) - 1);
+    alice.role = OA_ROLE_STANDARD;
+    int create_ok = identity_user_create(&admin, &alice, "4321") ==
+                    OA_AUTH_OK;
+    if (create_ok) {
+        emit_event(admin.uid, admin.role, admin.session_id, 1001,
+                   EV_ACCOUNT_CREATE, OA_AUDIT_RESULT_OK, OA_AUDIT_INFO,
+                   "user:1001", "created");
+    }
+    result_line("create-user", create_ok);
+
+    oa_policy_decision_t decision = OA_POLICY_DENY;
+    char reason[32];
+    int admin_policy = policy_check(&admin, OA_ACT_USER_ADMIN, 0, 0,
+                                    &decision, reason, sizeof(reason)) ==
+                           OA_AUTH_OK &&
+                       decision == OA_POLICY_ALLOW;
+    result_line("admin-policy", admin_policy);
+
+    if (admin_ok) {
+        identity_session_logout(admin_sid);
+        emit_event(admin.uid, admin.role, admin_sid, 0, EV_SESSION_END,
+                   OA_AUDIT_RESULT_OK, OA_AUDIT_INFO, "session", "logout");
+    }
+
+    principal = empty_principal();
+    sid = 0;
+    int alice_ok = identity_authenticate("alice", "4321", &principal, &sid) ==
+                       OA_AUTH_OK &&
+                   principal.uid == 1001 &&
+                   principal.role == OA_ROLE_STANDARD;
+    if (alice_ok) {
+        emit_event(principal.uid, principal.role, principal.session_id,
+                   1001, EV_LOGIN_OK, OA_AUDIT_RESULT_OK, OA_AUDIT_INFO,
+                   "login:alice", "pin_ok");
+    }
+    result_line("alice-login", alice_ok);
+    oa_principal_t alice_principal = principal;
+
+    decision = OA_POLICY_DENY;
+    int standard_deny = policy_check(&alice_principal,
+                                     OA_ACT_APP_INSTALL, 0, 0,
+                                     &decision, reason,
+                                     sizeof(reason)) == OA_AUTH_OK &&
+                        decision == OA_POLICY_DENY;
+    int standard_admin_deny =
+        identity_user_create(&alice_principal, &admin_user, "0000") ==
+        OA_AUTH_EPERM;
+    decision = OA_POLICY_DENY;
+    int standard_self = policy_check(&alice_principal,
+                                     OA_ACT_USER_SET_PIN_SELF, 1001, 0,
+                                     &decision, reason,
+                                     sizeof(reason)) == OA_AUTH_OK &&
+                        decision == OA_POLICY_ALLOW;
+    if (standard_deny) {
+        emit_event(alice_principal.uid, alice_principal.role,
+                   alice_principal.session_id, 0, OA_ACT_APP_INSTALL,
+                   OA_AUDIT_RESULT_DENIED, OA_AUDIT_SECURITY, "/apps",
+                   "policy_denied");
+    }
+    result_line("standard-denied",
+                standard_deny && standard_admin_deny && standard_self);
+
+    int pin_ok = identity_user_set_pin(&alice_principal, 1001, "9999") ==
+                 OA_AUTH_OK;
+    if (pin_ok) {
+        emit_event(alice_principal.uid, alice_principal.role,
+                   alice_principal.session_id, 1001, EV_PIN_CHANGE,
+                   OA_AUDIT_RESULT_OK, OA_AUDIT_INFO, "user:1001",
+                   "self_pin");
+    }
+    result_line("self-pin", pin_ok);
+    if (alice_ok) {
+        identity_session_logout(alice_principal.session_id);
+        emit_event(alice_principal.uid, alice_principal.role,
+                   alice_principal.session_id, 0, EV_SESSION_END,
+                   OA_AUDIT_RESULT_OK, OA_AUDIT_INFO, "session", "logout");
+    }
+
+    oa_principal_t next_principal = empty_principal();
+    uint32_t next_sid = 0;
+    int old_pin_deny = identity_authenticate("alice", "4321",
+                                             &next_principal,
+                                             &next_sid) ==
+                       OA_AUTH_EACCES;
+    int new_pin_ok = identity_authenticate("alice", "9999",
+                                           &next_principal,
+                                           &next_sid) == OA_AUTH_OK;
+    if (old_pin_deny) {
+        emit_event(1001, OA_ROLE_STANDARD, 0, 1001, EV_LOGIN_FAIL,
+                   OA_AUDIT_RESULT_FAILED, OA_AUDIT_SECURITY,
+                   "login:alice", "old_pin");
+    }
+    if (new_pin_ok) {
+        emit_event(next_principal.uid, next_principal.role,
+                   next_principal.session_id, 1001, EV_LOGIN_OK,
+                   OA_AUDIT_RESULT_OK, OA_AUDIT_INFO,
+                   "login:alice", "new_pin");
+    }
+    result_line("pin-change-relogin", old_pin_deny && new_pin_ok);
+    alice_principal = next_principal;
+    uint32_t alice_sid = next_sid;
+
+    int lock_ok = identity_session_lock(alice_sid) == OA_AUTH_OK;
+    oa_session_t session;
+    int lock_state = identity_session_get(alice_sid, &session) ==
+                         OA_AUTH_OK &&
+                     session.state == OA_SESSION_LOCKED &&
+                     session.locked_at > 0 &&
+                     identity_principal_from_session(alice_sid,
+                                                     &next_principal) ==
+                         OA_AUTH_EACCES;
+    int bad_unlock = identity_session_unlock(alice_sid, "0000",
+                                             &next_principal) ==
+                     OA_AUTH_EACCES;
+    int good_unlock = identity_session_unlock(alice_sid, "9999",
+                                              &next_principal) ==
+                          OA_AUTH_OK &&
+                      next_principal.uid == 1001 &&
+                      next_principal.session_id == alice_sid;
+    if (lock_ok) {
+        emit_event(1001, OA_ROLE_STANDARD, alice_sid, 1001,
+                   EV_SESSION_LOCK, OA_AUDIT_RESULT_OK, OA_AUDIT_INFO,
+                   "session", "lock");
+    }
+    if (good_unlock) {
+        emit_event(1001, OA_ROLE_STANDARD, alice_sid, 1001,
+                   EV_SESSION_UNLOCK, OA_AUDIT_RESULT_OK, OA_AUDIT_INFO,
+                   "session", "unlock");
+    }
+    result_line("lock-unlock",
+                lock_ok && lock_state && bad_unlock && good_unlock);
+    if (new_pin_ok) {
+        identity_session_logout(alice_sid);
+        emit_event(1001, OA_ROLE_STANDARD, alice_sid, 0, EV_SESSION_END,
+                   OA_AUDIT_RESULT_OK, OA_AUDIT_INFO, "session", "logout");
+    }
+
+    oa_principal_t guest = empty_principal();
+    uint32_t guest_sid = 0;
+    int guest_ok = identity_session_create(OA_UID_GUEST, OA_AUTH_GUEST,
+                                           &guest, &guest_sid) ==
+                       OA_AUTH_OK &&
+                   guest.uid == OA_UID_GUEST &&
+                   guest.role == OA_ROLE_GUEST;
+    char guest_home[32];
+    guest_ok = guest_ok &&
+               identity_uid_home(OA_UID_GUEST, guest_home,
+                                 sizeof(guest_home)) == OA_AUTH_OK &&
+               strcmp(guest_home, "/users/guest") == 0;
+    guest_ok = guest_ok &&
+               identity_session_lock(guest_sid) == OA_AUTH_OK &&
+               identity_session_unlock(guest_sid, 0, &guest) == OA_AUTH_OK &&
+               guest.uid == OA_UID_GUEST;
+    if (guest_ok) {
+        emit_event(guest.uid, guest.role, guest.session_id, guest.uid,
+                   EV_GUEST_START, OA_AUDIT_RESULT_OK, OA_AUDIT_INFO,
+                   "/users/guest", "guest");
+    }
+    result_line("guest", guest_ok);
+    if (guest_ok) {
+        identity_session_logout(guest_sid);
+    }
+
+    oa_principal_t audit_admin = empty_principal();
+    audit_admin.uid = OA_UID_ROOT;
+    audit_admin.role = OA_ROLE_ADMIN;
+    oa_principal_t audit_standard = empty_principal();
+    audit_standard.uid = 1001;
+    audit_standard.role = OA_ROLE_STANDARD;
+    oa_audit_event_t events[8];
+    int q = audit_query(&audit_admin, 0, events, 8);
+    int deny_q = audit_query(&audit_standard, 0, events, 8) ==
+                 OA_AUTH_EPERM;
+    oa_audit_filter_t filter;
+    memset(&filter, 0, sizeof(filter));
+    filter.has_result = 1;
+    filter.result = OA_AUDIT_RESULT_DENIED;
+    int denied_q = audit_query(&audit_admin, &filter, events, 8);
+    int audit_ok = q >= 4 && deny_q && denied_q >= 1;
+    if (audit_ok) {
+        char line[320];
+        int n = audit_format_json(&events[0], line, sizeof(line));
+        audit_ok = n > 0 && strstr(line, "\"action\":") != 0 &&
+                   strstr(line, "\"reason\":") != 0;
+    }
+    result_line("audit", audit_ok);
+    result_line("done", g_failures == 0);
+
+    if (g_failures) {
+        mk_exit(1);
+    }
+    mk_exit(0);
+    return 0;
+}

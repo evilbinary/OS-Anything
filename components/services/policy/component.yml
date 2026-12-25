@@ -1,26 +1,52 @@
 # OS-Anything
 # Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
-# Date: 2026-12-10
+# Date: 2026-12-25
 
 apiVersion: osa/v0
 kind: Component
 id: policy
 role: service
 version: 0.1.0
-status: planned
-description: "策略服务契约：权限、资源与 AI 行为约束；目前 planned。"
+status: experimental
+description: "策略 / authz 核心：统一 allow/deny/abstain 授权契约、可插拔后端注册与内置 RBAC-lite 规则表；不读密码、不写审计、不执行进程操作。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
-
 language: c
-targets: [qemu, metal]
-toolchains: [native]
+targets: [host, qemu, metal]
+toolchains: [native, aarch64-none-elf, arm-none-eabi]
 
 provides: [policy.v1]
-requires: [init.v1]
+requires: []
+
+architectures: [x86_64, arm64, arm]
+
+tests:
+  - id: policy-unit
+    source: tests/test_policy.c
+    sources:
+      - src/policy.c
+    include:
+      - include
+      - ../../common/include
+    timeout: 30
+
+compatibility:
+  families: [microkernel, monolithic, baremetal]
+  domain: [kernel, process]
+  isa: [armv8a, armv7a, x86_64]
 
 implementations:
   default:
     source: src/policy.c
-    description: 待实现
+    include:
+      - include
+      - ../../common/include
+      - ../../runtime/runtime-c/include
+    description: policy / authz 核心与内置 RBAC-lite
+    user:
+      source: src/policy.c
+      include:
+        - include
+        - ../../common/include
+        - ../../runtime/runtime-c/include

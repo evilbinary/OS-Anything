@@ -1,0 +1,85 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-25
+
+apiVersion: osa/v0
+kind: Interface
+id: audit.v1
+version: 1.0.0
+status: draft
+summary: Audit 事件记录契约：追加式事件环、过滤查询、JSONL 序列化与可选 sink/clock 钩子；不参与 allow/deny 决策。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+types:
+  audit_event:
+    kind: struct
+    fields:
+      - { name: timestamp_ms, type: u64 }
+      - { name: actor_uid, type: u32 }
+      - { name: actor_role, type: u32 }
+      - { name: session_id, type: u32 }
+      - { name: pid, type: i32 }
+      - { name: level, type: u16 }
+      - { name: action, type: u16 }
+      - { name: result, type: u16 }
+      - { name: reserved, type: u16 }
+      - { name: target_uid, type: u32 }
+      - { name: resource, type: "char[64]" }
+      - { name: reason, type: "char[48]" }
+  audit_filter:
+    kind: struct
+    fields:
+      - { name: has_level, type: u32 }
+      - { name: level, type: u32 }
+      - { name: has_actor_uid, type: u32 }
+      - { name: actor_uid, type: u32 }
+      - { name: has_action, type: u32 }
+      - { name: action, type: u16 }
+      - { name: has_result, type: u32 }
+      - { name: result, type: u16 }
+      - { name: has_session_id, type: u32 }
+      - { name: session_id, type: u32 }
+
+methods:
+  - name: audit_init
+    summary: 清空事件环并重置 sink/clock 钩子；store_path 预留给文件存储。
+    inputs:
+      - { name: store_path, type: "const char*" }
+    output: i32
+    side_effects: none
+    errors: [OA_AUTH_EINVAL]
+
+  - name: audit_emit
+    summary: 追加一个事件；环满覆盖最旧记录，sink 失败不阻塞调用方。
+    inputs:
+      - { name: event, type: "const oa_audit_event_t*" }
+    output: i32
+    side_effects: reversible
+    errors: [OA_AUTH_EINVAL]
+
+  - name: audit_query
+    summary: 按过滤条件从旧到新返回事件；仅 root 与 admin 可读。
+    inputs:
+      - { name: actor, type: "const oa_principal_t*" }
+      - { name: filter, type: "const oa_audit_filter_t*" }
+      - { name: out, type: "oa_audit_event_t*" }
+      - { name: max, type: i32 }
+    output: i32
+    side_effects: none
+    errors: [OA_AUTH_EINVAL, OA_AUTH_EPERM]
+
+  - name: audit_format_json
+    summary: 将事件格式化为有界 JSON 行（不含换行），字符串字段正确转义。
+    inputs:
+      - { name: event, type: "const oa_audit_event_t*" }
+      - { name: buf, type: "char*" }
+      - { name: cap, type: ulong }
+    output: i32
+    side_effects: none
+    errors: [OA_AUTH_EINVAL]
+
+compatibility:
+  abi: function-call
+  languages: [c]

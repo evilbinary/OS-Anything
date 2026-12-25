@@ -1,0 +1,157 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-25
+
+apiVersion: osa/v0
+kind: Interface
+id: identity.v1
+version: 1.0.0
+status: draft
+summary: Identity 核心契约：账号、加盐迭代 PIN 哈希、运行时会话与受 policy 约束的账号管理；不依赖 process，不签发内核 cap。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+types:
+  user:
+    kind: struct
+    fields:
+      - { name: uid, type: u32 }
+      - { name: name, type: "char[32]" }
+      - { name: display, type: "char[40]" }
+      - { name: role, type: u8 }
+      - { name: auto_login, type: u8 }
+      - { name: disabled, type: u8 }
+      - { name: avatar, type: "char[16]" }
+      - { name: pin_salt, type: "char[17]" }
+      - { name: pin_hash, type: "char[65]" }
+      - { name: pin_iters, type: u64 }
+  session:
+    kind: struct
+    fields:
+      - { name: id, type: u32 }
+      - { name: uid, type: u32 }
+      - { name: role, type: u8 }
+      - { name: state, type: u8 }
+      - { name: guest, type: u8 }
+      - { name: auth_method, type: u8 }
+      - { name: created_at, type: u64 }
+      - { name: locked_at, type: u64 }
+
+methods:
+  - name: identity_init
+    summary: 初始化账号/会话状态；通过存储适配器加载账号，否则创建默认管理员 yui/1234。
+    inputs:
+      - { name: store_path, type: "const char*" }
+    output: i32
+    side_effects: none
+    errors: [OA_AUTH_EINVAL, OA_AUTH_ENOSPC]
+
+  - name: identity_authenticate
+    summary: 用名称与 PIN 验证账号；失败不泄露账号是否存在，成功建立唯一前台会话。
+    inputs:
+      - { name: name, type: "const char*" }
+      - { name: pin, type: "const char*" }
+      - { name: out_principal, type: "oa_principal_t*" }
+      - { name: out_session_id, type: "u32*" }
+    output: i32
+    side_effects: reversible
+    errors: [OA_AUTH_EINVAL, OA_AUTH_EACCES, OA_AUTH_EBUSY]
+
+  - name: identity_session_create
+    summary: 以 AUTO 或 GUEST 方式创建会话：每个 uid 会话携带角色，guest 固定为 uid 65534。
+    inputs:
+      - { name: uid, type: u32 }
+      - { name: method, type: u8 }
+      - { name: out_principal, type: "oa_principal_t*" }
+      - { name: out_session_id, type: "u32*" }
+    output: i32
+    side_effects: reversible
+    errors: [OA_AUTH_EINVAL, OA_AUTH_ENOENT, OA_AUTH_EACCES, OA_AUTH_EBUSY]
+
+  - name: identity_session_lock
+    summary: 将 ACTIVE 会话切换为 LOCKED；锁屏不结束会话也不冻结用户进程。
+    inputs:
+      - { name: session_id, type: u32 }
+    output: i32
+    side_effects: reversible
+    errors: [OA_AUTH_ENOENT, OA_AUTH_EACCES]
+
+  - name: identity_session_unlock
+    summary: 用 PIN 或 guest 空 PIN 解锁 LOCKED 会话并返回 principal。
+    inputs:
+      - { name: session_id, type: u32 }
+      - { name: pin, type: "const char*" }
+      - { name: out_principal, type: "oa_principal_t*" }
+    output: i32
+    side_effects: reversible
+    errors: [OA_AUTH_EINVAL, OA_AUTH_ENOENT, OA_AUTH_EACCES]
+
+  - name: identity_session_logout
+    summary: 将会话标记 ENDED；launcher 负责结束该会话的用户进程树。
+    inputs:
+      - { name: session_id, type: u32 }
+    output: i32
+    side_effects: irreversible
+    errors: [OA_AUTH_ENOENT]
+
+  - name: identity_session_get
+    summary: 查询会话状态与归属。
+    inputs:
+      - { name: session_id, type: u32 }
+      - { name: out, type: "oa_session_t*" }
+    output: i32
+    side_effects: none
+    errors: [OA_AUTH_EINVAL, OA_AUTH_ENOENT]
+
+  - name: identity_principal_from_session
+    summary: 仅 ACTIVE 会话可解析出 principal；LOCKED/ENDED 返回 EACCES/ENOENT。
+    inputs:
+      - { name: session_id, type: u32 }
+      - { name: out, type: "oa_principal_t*" }
+    output: i32
+    side_effects: none
+    errors: [OA_AUTH_EINVAL, OA_AUTH_ENOENT, OA_AUTH_EACCES]
+
+  - name: identity_user_create
+    summary: 受 policy USER_ADMIN 约束创建标准/管理员账号；PIN 只保存加盐哈希。
+    inputs:
+      - { name: actor, type: "const oa_principal_t*" }
+      - { name: user, type: "const oa_user_t*" }
+      - { name: pin, type: "const char*" }
+    output: i32
+    side_effects: reversible
+    errors: [OA_AUTH_EINVAL, OA_AUTH_EPERM, OA_AUTH_EBUSY, OA_AUTH_ENOSPC]
+
+  - name: identity_user_update
+    summary: 受 policy USER_ADMIN 约束更新账号元数据/角色/禁用；禁止降级或禁用最后一个管理员。
+    inputs:
+      - { name: actor, type: "const oa_principal_t*" }
+      - { name: uid, type: u32 }
+      - { name: patch, type: "const oa_user_t*" }
+    output: i32
+    side_effects: reversible
+    errors: [OA_AUTH_EINVAL, OA_AUTH_EPERM, OA_AUTH_ENOENT, OA_AUTH_EBUSY]
+
+  - name: identity_user_delete
+    summary: 受 policy USER_ADMIN 约束删除账号并结束其会话；不能删除最后一个管理员。
+    inputs:
+      - { name: actor, type: "const oa_principal_t*" }
+      - { name: uid, type: u32 }
+    output: i32
+    side_effects: irreversible
+    errors: [OA_AUTH_EINVAL, OA_AUTH_EPERM, OA_AUTH_ENOENT, OA_AUTH_EBUSY]
+
+  - name: identity_user_set_pin
+    summary: 修改 PIN；本人走 USER_SET_PIN_SELF，管理员改他人走 USER_ADMIN。
+    inputs:
+      - { name: actor, type: "const oa_principal_t*" }
+      - { name: uid, type: u32 }
+      - { name: new_pin, type: "const char*" }
+    output: i32
+    side_effects: reversible
+    errors: [OA_AUTH_EINVAL, OA_AUTH_EPERM, OA_AUTH_ENOENT, OA_AUTH_EACCES]
+
+compatibility:
+  abi: function-call
+  languages: [c]
