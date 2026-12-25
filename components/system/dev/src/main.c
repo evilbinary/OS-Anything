@@ -14,6 +14,10 @@
  *   curl -X POST -d 'spawn net-test' http://<ip>:9004/run
  *   curl -X POST -d 'kill <pid>'    http://<ip>:9004/run
  *   curl -X POST http://<ip>:9004/reboot       reboot via PSCI
+ *   OPTIONS *                                  CORS preflight for browser tools
+ *
+ * All responses carry permissive CORS headers so the HTML dev client can be
+ * opened from file:// or a local server as well as from /fat/dev.html.
  *
  * The VFS service exposes the SD card under /fat and /ext2; HTTP request
  * paths are VFS paths.  Everything runs single-threaded: main() drives
@@ -149,6 +153,10 @@ static void http_begin(dev_conn_t *c, const char *status,
                        unsigned int content_len) {
     int n = oa_snprintf(c->hdr, sizeof(c->hdr),
                         "HTTP/1.1 %s\r\nContent-Length: %u\r\n"
+                        "Access-Control-Allow-Origin: *\r\n"
+                        "Access-Control-Allow-Methods: GET, PUT, POST, OPTIONS\r\n"
+                        "Access-Control-Allow-Headers: Content-Type\r\n"
+                        "Access-Control-Max-Age: 600\r\n"
                         "Connection: close\r\n\r\n",
                         status, content_len);
     if (n < 0) {
@@ -612,6 +620,10 @@ static void finish_header(dev_conn_t *c) {
         }
     }
 
+    if (text_eq(method, "OPTIONS")) {
+        http_text(c, "200 OK", "");
+        return;
+    }
     if (text_eq(method, "GET")) {
         handle_get(c);
         return;

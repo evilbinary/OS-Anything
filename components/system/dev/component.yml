@@ -9,7 +9,7 @@ id: dev
 role: app
 version: 0.1.0
 status: experimental
-description: "开发用 HTTP 服务应用（类似 YiYiYa devd）：链接 lwIP 2.2.1 + net.v1，提供 GET/PUT 文件、GET /md5/<path>、POST /run（ps/spawn/kill/reboot）与 POST /reboot，开机自启动。"
+description: "开发用 HTTP 服务应用（类似 YiYiYa devd）：链接 lwIP 2.2.1 + net.v1，提供 GET/PUT 文件、GET /md5/<path>、POST /run（ps/spawn/kill/reboot）与 POST /reboot，支持 CORS/OPTIONS 以便 HTML dev 客户端访问，开机自启动。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c

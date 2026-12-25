@@ -195,6 +195,32 @@ sc8280xp-microkernel -i -c gui` 会被 harness 拒绝（`interactive QEMU is not
 metal system`），真机请按上面的 SD 卡步骤启动；QEMU 验证请使用带 `-qemu` 后缀的 profile
 （它没有可用的 GUI 显示设备，只提供串口终端验证，不要传 `-c gui`）。
 
+## HTML dev 客户端
+
+设备上的 `dev` HTTP 服务会在 `/fat` 提供 VFS 文件；镜像会把
+`components/system/dev/client.html` 放到 SD 卡根 `/dev.html`。设备启动并连上 WiFi 后，
+浏览器访问：
+
+```text
+http://<设备IP>:9004/fat/dev.html
+```
+
+客户端支持：
+
+- `/run` 命令：`ps`、`spawn <app>`、`kill <pid>`、`reboot`（含命令历史和快捷按钮）
+- `BOOTLOG.TXT` 查看、末尾行数、子串/正则过滤、2 秒自动刷新
+- VFS 文件文本预览、下载、`PUT` 上传（带进度）、`/md5/` 查询、`/fatstat`
+- 设备地址可修改并保存在浏览器 localStorage
+
+在线设备也可以直接用 `dev` 更新页面文件，无需重新烧卡：
+
+```bash
+curl -T components/system/dev/client.html http://192.168.0.104:9004/fat/dev.html
+```
+
+> dev 服务响应已带 CORS 头（并处理 `OPTIONS` 预检），因此直接打开本地 `client.html` 也可以用；
+> 也可以访问设备上的 `http://<设备IP>:9004/fat/dev.html`。
+
 ## 当前范围与已知限制
 
 已实现（QEMU EDK2 验证通过）：
