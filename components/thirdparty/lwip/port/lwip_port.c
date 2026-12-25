@@ -16,6 +16,7 @@
 #include "lwip/opt.h"
 #include "lwip/init.h"
 #include "lwip/netif.h"
+#include "lwip/dhcp.h"
 #include "lwip/etharp.h"
 #include "lwip/ip4_addr.h"
 #include "lwip/pbuf.h"
@@ -25,6 +26,7 @@
 
 #include "libuser.h"
 #include "net.h"
+#include <string.h>
 
 #define ETH_FRAME_MAX 1600
 #define ETH_RX_BURST 8
@@ -99,6 +101,29 @@ static err_t ethernetif_init(struct netif *netif) {
     return ERR_OK;
 }
 
+static void port_refresh_mac(void) {
+    if (g_dev < 0) {
+        return;
+    }
+    unsigned char mac[6];
+    if (net_mac(g_dev, mac) != 0) {
+        return;
+    }
+    int nonzero = 0;
+    for (int i = 0; i < 6; i++) {
+        if (mac[i]) {
+            nonzero = 1;
+        }
+    }
+    if (!nonzero || memcmp(mac, g_mac, 6) == 0) {
+        return;
+    }
+    for (int i = 0; i < 6; i++) {
+        g_mac[i] = mac[i];
+        g_netif.hwaddr[i] = mac[i];
+    }
+}
+
 static void port_poll_link(void) {
     if (g_dev < 0) {
         return;
@@ -107,6 +132,7 @@ static void port_poll_link(void) {
         return;
     }
     g_link_poll_ms = g_now_ms;
+    port_refresh_mac();
     unsigned int speed = 0;
     unsigned int duplex = 0;
     int link = net_link(g_dev, &speed, &duplex);
@@ -163,11 +189,9 @@ int tcpip_init(const char *net_name) {
     ip4_addr_t ip;
     ip4_addr_t mask;
     ip4_addr_t gw;
-    IP4_ADDR(&ip, LWIP_PORT_IP_A, LWIP_PORT_IP_B, LWIP_PORT_IP_C,
-             LWIP_PORT_IP_D);
-    IP4_ADDR(&mask, 255, 255, 255, 0);
-    IP4_ADDR(&gw, LWIP_PORT_IP_A, LWIP_PORT_IP_B, LWIP_PORT_IP_C,
-             LWIP_PORT_GW_D);
+    IP4_ADDR(&ip, 0, 0, 0, 0);
+    IP4_ADDR(&mask, 0, 0, 0, 0);
+    IP4_ADDR(&gw, 0, 0, 0, 0);
     if (!netif_add(&g_netif, &ip, &mask, &gw, 0, ethernetif_init,
                    ethernet_input)) {
         net_close(g_dev);
@@ -176,6 +200,11 @@ int tcpip_init(const char *net_name) {
     }
     netif_set_default(&g_netif);
     netif_set_up(&g_netif);
+    if (dhcp_start(&g_netif) != ERR_OK) {
+        net_close(g_dev);
+        g_dev = -1;
+        return -1;
+    }
     g_link_poll_ms = 0;
     g_link_up = 0;
     port_poll_link();
@@ -192,4 +221,25 @@ int tcpip_poll(void) {
     port_drain();
     sys_check_timeouts();
     return 0;
+}
+
+int tcpip_have_ip(void) {
+    return g_ready && dhcp_supplied_address(&g_netif) ? 1 : 0;
+}
+
+int tcpip_link_up(void) {
+    return g_ready && g_link_up ? 1 : 0;
+}
+
+void tcpip_ip_string(char *out, unsigned int len) {
+    if (!out || len == 0) {
+        return;
+    }
+    if (!g_ready || len < 8) {
+        if (len > 0) {
+            out[0] = 0;
+        }
+        return;
+    }
+    (void)ip4addr_ntoa_r(netif_ip4_addr(&g_netif), out, (int)len);
 }

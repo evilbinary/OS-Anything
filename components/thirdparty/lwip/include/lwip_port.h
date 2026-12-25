@@ -24,5 +24,8 @@ int tcpip_init(const char *net_name);
 int tcpip_poll(void);
 unsigned int tcpip_now_ms(void);
 unsigned int tcpip_rand(void);
+int tcpip_have_ip(void);
+int tcpip_link_up(void);
+void tcpip_ip_string(char *out, unsigned int len);
 
 #endif /* OA_LWIP_PORT_H */

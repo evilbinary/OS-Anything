@@ -27,7 +27,9 @@
 #define LWIP_UDP                        1
 #define LWIP_TCP                        1
 #define LWIP_DNS                        0
-#define LWIP_DHCP                       0
+#define LWIP_DHCP                       1
+#define LWIP_DHCP_DOES_ACD_CHECK        0
+#define LWIP_ACD                        0
 #define LWIP_AUTOIP                     0
 #define LWIP_IGMP                       0
 #define LWIP_SNMP                       0
