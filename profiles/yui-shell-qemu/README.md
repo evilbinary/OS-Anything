@@ -49,6 +49,18 @@ display0 与窗口分辨率 1280×720：
 - 应用窗口由 xclient 自绘 iOS 风格顶部区域、圆角与窗口控制按钮；Dock 高亮与
   运行小圆点由桌面壳层维护；桌面截图与应用窗口截图分别输出（后者 1200×544）
 
+## 会话与非 root 桌面
+
+`yui-shell-qemu` 启动 `identity` / `policy` / `audit` / `login` EL0 服务与 root
+`session-host`：`session-host` 准备 uid=1000 可写的 `/ext2/uhome` 和
+root-only `/system/rootkey`，经 `MK_EP_LOGIN` 认证默认管理员 `yui/1234`；
+login manager 通过 `mk_spawn_user("yui-shell", 1000)` 启动桌面，因此
+`yui-shell` 以及全部 `yui-app` 子进程都以 uid=1000 运行（日志验证
+`[yui-shell] uid=1000`、`[yui-app] uid=1000`），且 `yui-shell` 访问
+`/system/rootkey` 被 VFS DAC 拒绝（`[yui-shell] system_deny=1`）。桌面截图/
+marker 输出到 `/ext2/uhome`，用户主题配置写入
+`/users/1000/yui-shell-config.json`。
+
 ## 运行
 
 ```bash
@@ -57,7 +69,7 @@ PYTHONPATH=harness python -m osa run --system yui-shell-qemu -j 8 --quiet
 
 ## 截图
 
-导出到 `out/yui-shell-qemu/0.1.0/qemu/image/`：
+导出到 `out/yui-shell-qemu/0.1.0/qemu/image/`（guest 内位于 `/ext2/uhome/`）：
 
 - `yui-shell.png`：桌面主页（暗色主题）
 - `yui-shell-panel.png`：打开 Control Center 面板

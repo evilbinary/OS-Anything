@@ -11,6 +11,7 @@
 
 #include "mk.h"
 #include "fs.h"
+#include "service.h"
 #include "identity.h"
 #include "policy.h"
 #include "oa_auth_wire.h"
@@ -318,7 +319,19 @@ static int handle_identity(mk_msg_t *msg) {
     }
 }
 
+static void wait_vfs_ready(void) {
+    for (int i = 0; i < 2000; i++) {
+        int ep = 0;
+        int version = 0;
+        if (mk_service_lookup("vfs", 1, &ep, &version) == 0) {
+            return;
+        }
+        mk_sleep_ticks(1);
+    }
+}
+
 int main(void) {
+    wait_vfs_ready();
     if (policy_init(0) != OA_AUTH_OK ||
         identity_set_storage(&g_storage_ops, 0) != OA_AUTH_OK ||
         identity_init(0) != OA_AUTH_OK) {

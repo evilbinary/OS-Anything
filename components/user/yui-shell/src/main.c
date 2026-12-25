@@ -23,6 +23,8 @@
 
 #define UI_W 1280
 #define UI_H 720
+#define YUI_OUT_DIR "/ext2/uhome"
+#define YUI_CONFIG_PATH "/users/1000/yui-shell-config.json"
 
 typedef struct {
     const char *dock_id;
@@ -146,7 +148,7 @@ static int ui_text_equals(const char *id, const char *expect) {
 static int save_shot(const char *name) {
     char path[128];
     char prefix[128];
-    oa_snprintf(path, sizeof(path), "/ext2/yui-shell-%s.png", name);
+    oa_snprintf(path, sizeof(path), YUI_OUT_DIR "/yui-shell-%s.png", name);
     focus_clear();
     oa_yui_pointer_move(2, 2);
     oa_yui_render();
@@ -252,7 +254,7 @@ static void save_theme_config(const char *mode) {
     int fd = (int)oa_open("/apps/yui-shell/config.json",
                           OA_O_WRONLY | OA_O_CREAT | OA_O_TRUNC, 0644);
     if (fd < 0) {
-        fd = (int)oa_open("/ext2/yui-shell-config.json",
+        fd = (int)oa_open(YUI_CONFIG_PATH,
                           OA_O_WRONLY | OA_O_CREAT | OA_O_TRUNC, 0644);
     }
     if (fd >= 0) {
@@ -290,6 +292,13 @@ int main(void) {
     };
 
     log_line("[yui-shell] start\n");
+    log_value("[yui-shell] uid=", oa_getuid());
+    int canary_fd = (int)oa_open("/system/rootkey", OA_O_RDONLY, 0);
+    int system_deny = canary_fd < 0;
+    if (canary_fd >= 0) {
+        oa_close(canary_fd);
+    }
+    log_value("[yui-shell] system_deny=", system_deny);
     wait_for_assets();
 
     int ui_w = UI_W;
@@ -405,13 +414,13 @@ int main(void) {
     char stop_files[64];
     char stop_term[64];
     oa_snprintf(ready_files, sizeof(ready_files),
-                "/ext2/yui-ready-%ld.ok", pid_files);
+                YUI_OUT_DIR "/yui-ready-%ld.ok", pid_files);
     oa_snprintf(ready_term, sizeof(ready_term),
-                "/ext2/yui-ready-%ld.ok", pid_term);
+                YUI_OUT_DIR "/yui-ready-%ld.ok", pid_term);
     oa_snprintf(stop_files, sizeof(stop_files),
-                "/ext2/yui-stop-%ld.ok", pid_files);
+                YUI_OUT_DIR "/yui-stop-%ld.ok", pid_files);
     oa_snprintf(stop_term, sizeof(stop_term),
-                "/ext2/yui-stop-%ld.ok", pid_term);
+                YUI_OUT_DIR "/yui-stop-%ld.ok", pid_term);
     int preview_ready = pid_files > 0 && pid_term > 0 &&
                         pid_files != pid_term &&
                         wait_for_marker(ready_files, 15000) &&
@@ -419,7 +428,7 @@ int main(void) {
     int shot_rc = -1;
     if (preview_ready) {
         oa_sleep_ms(120);
-        shot_rc = xclient_screen_screenshot("/ext2/yui-shell-multi.png");
+        shot_rc = xclient_screen_screenshot(YUI_OUT_DIR "/yui-shell-multi.png");
         log_value("[yui-shell] multi-window screenshot rc=", shot_rc);
     }
     marker_file_create(stop_files);
@@ -506,7 +515,7 @@ int main(void) {
     oa_yui_pointer_move(2, 2);
     oa_yui_render();
     log_hex("[yui-shell] checksum=", oa_yui_checksum());
-    rc = oa_yui_screenshot_png("/ext2/yui-shell.png");
+    rc = oa_yui_screenshot_png(YUI_OUT_DIR "/yui-shell.png");
     log_value("[yui-shell] screenshot rc=", rc);
     if (rc != 0) {
         log_line("[yui-shell] screenshot failed\n");

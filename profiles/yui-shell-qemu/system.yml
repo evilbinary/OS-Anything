@@ -19,35 +19,35 @@ verify:
   kind: image
   timeout: 60
   artifacts:
-    - path: /ext2/yui-shell.png
+    - path: /ext2/uhome/yui-shell.png
       output: yui-shell.png
-    - path: /ext2/yui-shell-panel.png
+    - path: /ext2/uhome/yui-shell-panel.png
       output: yui-shell-panel.png
-    - path: /ext2/yui-shell-panel-light.png
+    - path: /ext2/uhome/yui-shell-panel-light.png
       output: yui-shell-panel-light.png
-    - path: /ext2/yui-shell-multi.png
+    - path: /ext2/uhome/yui-shell-multi.png
       output: yui-shell-multi.png
-    - path: /ext2/yui-shell-files.png
+    - path: /ext2/uhome/yui-shell-files.png
       output: yui-shell-files.png
-    - path: /ext2/yui-shell-tasks.png
+    - path: /ext2/uhome/yui-shell-tasks.png
       output: yui-shell-tasks.png
-    - path: /ext2/yui-shell-terminal.png
+    - path: /ext2/uhome/yui-shell-terminal.png
       output: yui-shell-terminal.png
-    - path: /ext2/yui-shell-editor.png
+    - path: /ext2/uhome/yui-shell-editor.png
       output: yui-shell-editor.png
-    - path: /ext2/yui-shell-browser.png
+    - path: /ext2/uhome/yui-shell-browser.png
       output: yui-shell-browser.png
-    - path: /ext2/yui-shell-music.png
+    - path: /ext2/uhome/yui-shell-music.png
       output: yui-shell-music.png
-    - path: /ext2/yui-shell-gallery.png
+    - path: /ext2/uhome/yui-shell-gallery.png
       output: yui-shell-gallery.png
-    - path: /ext2/yui-shell-settings.png
+    - path: /ext2/uhome/yui-shell-settings.png
       output: yui-shell-settings.png
-    - path: /ext2/yui-shell-settings-light.png
+    - path: /ext2/uhome/yui-shell-settings-light.png
       output: yui-shell-settings-light.png
-    - path: /ext2/yui-shell-store.png
+    - path: /ext2/uhome/yui-shell-store.png
       output: yui-shell-store.png
-    - path: /ext2/yui-shell-calculator.png
+    - path: /ext2/uhome/yui-shell-calculator.png
       output: yui-shell-calculator.png
   expect:
     - '[oa] microkernel: boot'
@@ -58,7 +58,12 @@ verify:
     - '[init] services ready'
     - '[shell] microkernel shell'
     - '[shell] ready'
+    - '[session] prepare ok=1'
+    - '[session] login ok=1 uid=1000'
+    - '[session] active ok=1'
     - '[yui-shell] start'
+    - '[yui-shell] uid=1000'
+    - '[yui-shell] system_deny=1'
     - '[yui-shell] theme load rc=0'
     - '[yui-shell] theme set rc=0'
     - '[yui-shell] backend xclient'
@@ -72,6 +77,7 @@ verify:
     - '[yui-shell] multi-window screenshot rc=0'
     - '[yui-shell] multi-window ok=1'
     - 'ShellAppRegistry: 9 apps registered'
+    - '[yui-app] uid=1000'
     - '[yui-shell] pixels ok'
     - '[yui-shell] app files ok=1'
     - '[yui-shell] app terminal ok=1'
@@ -135,6 +141,9 @@ assembly:
     fat32: fat32@0.1.0
     ext2: ext2@0.1.0
     block: sdhci-bcm2835@0.1.0
+    policy-lib: services/policy@0.1.0
+    audit-lib: services/audit@0.1.0
+    identity-lib: services/identity@0.1.0
     display0:
       component: display-bcm2837@0.1.0
       domain: xserver
@@ -214,6 +223,46 @@ assembly:
       - vfs
       - service
       startup: true
+    identity:
+      component: system/identity
+      embed: true
+      endpoint: identity
+      grants:
+      - vfs
+      - service
+      startup: true
+    policy:
+      component: system/policy
+      embed: true
+      endpoint: policy
+      grants:
+      - service
+      startup: true
+    audit:
+      component: system/audit
+      embed: true
+      endpoint: audit
+      grants:
+      - service
+      startup: true
+    login:
+      component: system/login
+      embed: true
+      endpoint: login
+      grants:
+      - service
+      - identity
+      - audit
+      startup: true
+    session-host:
+      component: session-host
+      embed: true
+      grants:
+      - console
+      - service
+      - vfs
+      - login
+      startup: true
     yui-shell:
       component: yui-shell
       embed: true
@@ -223,7 +272,6 @@ assembly:
       - service
       - vfs
       - xserver
-      startup: true
     yui-app:
       component: yui-app
       grants:

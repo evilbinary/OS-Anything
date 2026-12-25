@@ -33,6 +33,8 @@
 #define HEADER_FONT_SIZE 14
 #define HEADER_BTN_Y 18
 #define HEADER_BTN_RADIUS 6.0f
+#define YUI_OUT_DIR "/ext2/uhome"
+#define YUI_CONFIG_PATH "/users/1000/yui-shell-config.json"
 
 static xclient_window_t g_win;
 static unsigned int g_fb_w;
@@ -450,7 +452,7 @@ static int ui_visible(const char *id) {
 static int save_shot(const char *name) {
     char path[128];
     char prefix[128];
-    oa_snprintf(path, sizeof(path), "/ext2/yui-shell-%s.png", name);
+    oa_snprintf(path, sizeof(path), YUI_OUT_DIR "/yui-shell-%s.png", name);
     focus_clear();
     oa_yui_pointer_move(2, 2);
     oa_yui_render();
@@ -867,7 +869,7 @@ static void save_theme_config(const char *mode) {
     int fd = (int)oa_open("/apps/yui-shell/config.json",
                           OA_O_WRONLY | OA_O_CREAT | OA_O_TRUNC, 0644);
     if (fd < 0) {
-        fd = (int)oa_open("/ext2/yui-shell-config.json",
+        fd = (int)oa_open(YUI_CONFIG_PATH,
                           OA_O_WRONLY | OA_O_CREAT | OA_O_TRUNC, 0644);
     }
     if (fd >= 0) {
@@ -911,8 +913,8 @@ static int run_preview(void) {
     long pid = oa_getpid();
     char ready[64];
     char stop[64];
-    oa_snprintf(ready, sizeof(ready), "/ext2/yui-ready-%ld.ok", pid);
-    oa_snprintf(stop, sizeof(stop), "/ext2/yui-stop-%ld.ok", pid);
+    oa_snprintf(ready, sizeof(ready), YUI_OUT_DIR "/yui-ready-%ld.ok", pid);
+    oa_snprintf(stop, sizeof(stop), YUI_OUT_DIR "/yui-stop-%ld.ok", pid);
     marker_create(ready);
     log_value("[yui-app] preview ready pid=", pid);
     int elapsed = 0;
@@ -1063,6 +1065,7 @@ int main(int argc, char **argv) {
     log_line("[yui-app] start ");
     log_line(json_path);
     log_line("\n");
+    log_value("[yui-app] uid=", oa_getuid());
 
     g_app_w = APP_W;
     g_app_h = APP_H;

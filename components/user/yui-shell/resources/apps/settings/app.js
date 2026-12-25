@@ -19,7 +19,7 @@ var Settings = {
 };
 
 var SETTINGS_THEME_DIR = "/apps/yui-shell/themes";
-var SETTINGS_CONFIG_PATH = "/apps/yui-shell/config.json";
+var SETTINGS_CONFIG_PATH = "/users/1000/yui-shell-config.json";
 
 function settingsLoadThemeMode() {
   if (typeof YUI.readFile !== "function") {
