@@ -116,4 +116,42 @@ static inline void gpu_ipc_encode_info(mk_msg_t *msg, int dev) {
     msg->words[0] = (unsigned long)(long)(dev);
 }
 
+static inline void gpu_ipc_encode_comp_caps(mk_msg_t *msg, int dev) {
+    memset(msg, 0, sizeof(*msg));
+    msg->label = GPU_IPC_OP_COMP_CAPS;
+    msg->words[0] = (unsigned long)(long)(dev);
+}
+
+static inline void gpu_ipc_encode_comp_fill(mk_msg_t *msg, int dev, unsigned long long phys, unsigned long long geom, unsigned long long stride_fmt, unsigned long long rect, unsigned int color) {
+    memset(msg, 0, sizeof(*msg));
+    msg->label = GPU_IPC_OP_COMP_FILL;
+    msg->words[0] = (unsigned long)(long)(dev);
+    msg->words[1] = (unsigned long)(phys);
+    msg->words[2] = (unsigned long)(geom);
+    msg->words[3] = (unsigned long)(stride_fmt);
+    msg->words[4] = (unsigned long)(rect);
+    msg->words[5] = (unsigned long)(color);
+}
+
+static inline void gpu_ipc_encode_comp_blit(mk_msg_t *msg, int dev, unsigned long long src_phys, unsigned long long src_geom, unsigned long long src_sf, unsigned long long src_rect, unsigned long long dst_phys, unsigned long long dst_geom, unsigned long long dst_sf, unsigned long long dst_rect, unsigned int flags) {
+    memset(msg, 0, sizeof(*msg));
+    msg->label = GPU_IPC_OP_COMP_BLIT;
+    msg->words[0] = (unsigned long)(long)(dev);
+    msg->words[1] = (unsigned long)(src_phys);
+    msg->words[2] = (unsigned long)(src_geom);
+    msg->words[3] = (unsigned long)(src_sf);
+    msg->words[4] = (unsigned long)(src_rect);
+    msg->words[5] = (unsigned long)(dst_phys);
+    msg->words[6] = (unsigned long)(dst_geom);
+    msg->words[7] = (unsigned long)(dst_sf);
+    msg->words[8] = (unsigned long)(dst_rect);
+    msg->words[9] = (unsigned long)(flags);
+}
+
+static inline void gpu_ipc_encode_comp_sync(mk_msg_t *msg, int dev) {
+    memset(msg, 0, sizeof(*msg));
+    msg->label = GPU_IPC_OP_COMP_SYNC;
+    msg->words[0] = (unsigned long)(long)(dev);
+}
+
 #endif /* OA_GPU_IPC_WIRE_GENERATED_H */

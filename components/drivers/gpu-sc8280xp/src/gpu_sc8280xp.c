@@ -206,36 +206,6 @@
 #define CORE_RING_WORDS (CORE_RING_SIZE / 4u)
 #define CORE_SCRATCH_SIZE 4096u
 #define CORE_SELFTEST_OFF 64u
-#define CORE_A2D_TEST_SIZE 16384u
-#define CORE_A2D_TEST_W 64u
-#define CORE_A2D_TEST_H 64u
-#define CORE_A2D_TEST_PITCH (CORE_A2D_TEST_W * 4u)
-
-/* A2D solid-fill register indices and fields (Mesa a6xx.xml). */
-#define A2D_REG_GRAS_BLT_CNTL 0x00008400u
-#define A2D_REG_GRAS_DEST_TL 0x00008405u
-#define A2D_REG_RB_BLT_CNTL 0x00008c00u
-#define A2D_REG_RB_DEST_INFO 0x00008c17u
-#define A2D_REG_RB_CLEAR_COLOR_DW0 0x00008c2cu
-#define A2D_REG_RB_CCU_CNTL 0x00008e07u
-#define A2D_REG_SP_OUTPUT_INFO 0x0000acc0u
-#define A2D_COLOR_FMT_UNORM8 0x30u
-#define A2D_SET_MARKER_BLIT2DSCALE 0x0cu
-#define A2D_BLIT_OP_SCALE 0x3u
-#define A2D_BLT_CNTL_SOLID \
-    ((1u << 7) | (A2D_COLOR_FMT_UNORM8 << 8) | (0xfu << 20))
-#define A2D_OUTPUT_INFO \
-    ((A2D_COLOR_FMT_UNORM8 << 3) | (0xfu << 12))
-#define A2D_DEST_INFO A2D_COLOR_FMT_UNORM8
-#define A2D_CCU_CNTL_COLOR_OFFSET ((0x80000u >> 12) << 23)
-#define CORE_CP_SET_MARKER 0x65u
-#define CORE_CP_WAIT_FOR_IDLE 0x26u
-#define CORE_CP_BLIT 0x2cu
-#define CORE_EVENT_CCU_FLUSH_DEPTH_TS 0x1cu
-#define CORE_EVENT_CCU_FLUSH_COLOR_TS 0x1du
-#define CORE_EVENT_CCU_INVALIDATE_DEPTH 0x18u
-#define CORE_EVENT_CCU_INVALIDATE_COLOR 0x19u
-#define CORE_EVENT_CACHE_INVALIDATE 0x31u
 #define GMU_ICACHE_LOAD_ADDR 0x00004000u
 #define GMU_ITCM_BASE 0x00000000u
 #define GMU_DTCM_BASE 0x10004000u
@@ -326,7 +296,6 @@ static gpu_dma_buf_t g_rptr_shadow;
 static gpu_dma_buf_t g_gpu_ring;
 static gpu_dma_buf_t g_gpu_scratch;
 static gpu_dma_buf_t g_gpu_ib;
-static gpu_dma_buf_t g_gpu_a2d_test;
 static gpu_dma_buf_t g_sqe_bo;
 static uint8_t g_sqe_fw[SQE_FW_SIZE];
 static bool g_sqe_loaded;
@@ -1805,7 +1774,6 @@ static int gpu_gpu_memory_alloc(void) {
         gpu_dma_alloc(&g_gpu_ring, CORE_RING_SIZE, "ring") != 0 ||
         gpu_dma_alloc(&g_gpu_scratch, CORE_SCRATCH_SIZE, "scratch") != 0 ||
         gpu_dma_alloc(&g_gpu_ib, 16384u, "ib") != 0 ||
-        gpu_dma_alloc(&g_gpu_a2d_test, CORE_A2D_TEST_SIZE, "a2d-test") != 0 ||
         gpu_dma_alloc(&g_sqe_bo, SQE_FW_SIZE - 4u, "sqe") != 0) {
         return -1;
     }
@@ -1856,123 +1824,28 @@ static uint32_t pm4_parity(uint32_t value) {
     return (0x9669u >> fold) & 1u;
 }
 
-static uint32_t pm4_pkt7(uint32_t opcode, uint32_t count) {
+uint32_t gpu_pm4_pkt7(uint32_t opcode, uint32_t count) {
     return 0x70000000u | (count & 0x3fffu) |
            (pm4_parity(count) << 15) | ((opcode & 0x7fu) << 16) |
            (pm4_parity(opcode) << 23);
 }
 
-static uint32_t pm4_pkt4(uint32_t reg, uint32_t count) {
+uint32_t gpu_pm4_pkt4(uint32_t reg, uint32_t count) {
     return 0x40000000u | (count & 0x7fu) | (pm4_parity(count) << 7) |
            ((reg & 0x3ffffu) << 8) | (pm4_parity(reg) << 27);
 }
 
-typedef struct {
-    uint32_t words[128];
-    uint32_t count;
-} pm4_ib_t;
-
-static int gpu_submit_ib(const uint32_t *cmds, uint32_t dwords);
-
-static void ib_put(pm4_ib_t *ib, uint32_t value) {
-    if (ib->count < 128u) {
-        ib->words[ib->count] = value;
-    }
-    ib->count++;
+uint64_t gpu_scratch_pa(void) {
+    return g_gpu_scratch.pa;
 }
 
-static void ib_pkt4(pm4_ib_t *ib, uint32_t reg, uint32_t count) {
-    ib_put(ib, pm4_pkt4(reg, count));
+bool gpu_core_comp_ready(void) {
+    return g_gmu_booted && g_cp_ready;
 }
 
-static void ib_pkt7(pm4_ib_t *ib, uint32_t opcode, uint32_t count) {
-    ib_put(ib, pm4_pkt7(opcode, count));
-}
 
-static void ib_event_ts(pm4_ib_t *ib, uint32_t event) {
-    uint64_t marker = g_gpu_scratch.pa + 16u;
-    ib_pkt7(ib, CORE_CP_EVENT_WRITE, 4);
-    ib_put(ib, event | (1u << 30));
-    ib_put(ib, (uint32_t)marker);
-    ib_put(ib, (uint32_t)(marker >> 32));
-    ib_put(ib, 0);
-}
 
-static int gpu_a2d_fill_selftest(void) {
-    if (!g_gpu_a2d_test.va) {
-        return -1;
-    }
-    const uint32_t color = 0x11223344u;
-    memset(g_gpu_a2d_test.va, 0, g_gpu_a2d_test.size);
-    pm4_ib_t ib;
-    ib.count = 0;
 
-    ib_event_ts(&ib, CORE_EVENT_CCU_FLUSH_COLOR_TS);
-    ib_event_ts(&ib, CORE_EVENT_CCU_FLUSH_DEPTH_TS);
-    ib_pkt7(&ib, CORE_CP_EVENT_WRITE, 1);
-    ib_put(&ib, CORE_EVENT_CCU_INVALIDATE_COLOR);
-    ib_pkt7(&ib, CORE_CP_EVENT_WRITE, 1);
-    ib_put(&ib, CORE_EVENT_CCU_INVALIDATE_DEPTH);
-    ib_pkt7(&ib, CORE_CP_EVENT_WRITE, 1);
-    ib_put(&ib, CORE_EVENT_CACHE_INVALIDATE);
-    ib_pkt7(&ib, CORE_CP_SET_MARKER, 1);
-    ib_put(&ib, A2D_SET_MARKER_BLIT2DSCALE);
-    ib_pkt7(&ib, CORE_CP_WAIT_FOR_IDLE, 0);
-    ib_pkt4(&ib, A2D_REG_RB_CCU_CNTL, 1);
-    ib_put(&ib, A2D_CCU_CNTL_COLOR_OFFSET);
-
-    uint32_t rect_tl = 0u;
-    uint32_t rect_br = (CORE_A2D_TEST_W - 1u) |
-                       ((CORE_A2D_TEST_H - 1u) << 16);
-    ib_pkt4(&ib, A2D_REG_GRAS_DEST_TL, 2);
-    ib_put(&ib, rect_tl);
-    ib_put(&ib, rect_br);
-    ib_pkt4(&ib, A2D_REG_RB_CLEAR_COLOR_DW0, 4);
-    ib_put(&ib, color & 0xffu);
-    ib_put(&ib, (color >> 8) & 0xffu);
-    ib_put(&ib, (color >> 16) & 0xffu);
-    ib_put(&ib, (color >> 24) & 0xffu);
-    ib_pkt4(&ib, A2D_REG_RB_BLT_CNTL, 2);
-    ib_put(&ib, A2D_BLT_CNTL_SOLID);
-    ib_put(&ib, 0);
-    ib_pkt4(&ib, A2D_REG_GRAS_BLT_CNTL, 1);
-    ib_put(&ib, A2D_BLT_CNTL_SOLID);
-    ib_pkt4(&ib, A2D_REG_SP_OUTPUT_INFO, 1);
-    ib_put(&ib, A2D_OUTPUT_INFO);
-    ib_pkt4(&ib, A2D_REG_RB_DEST_INFO, 4);
-    ib_put(&ib, A2D_DEST_INFO);
-    ib_put(&ib, (uint32_t)g_gpu_a2d_test.pa);
-    ib_put(&ib, (uint32_t)(g_gpu_a2d_test.pa >> 32));
-    ib_put(&ib, CORE_A2D_TEST_PITCH >> 6);
-    ib_pkt7(&ib, CORE_CP_BLIT, 1);
-    ib_put(&ib, A2D_BLIT_OP_SCALE);
-    ib_event_ts(&ib, CORE_EVENT_CCU_FLUSH_COLOR_TS);
-    ib_pkt7(&ib, CORE_CP_WAIT_FOR_IDLE, 0);
-
-    if (ib.count > 128u) {
-        gpu_log("a2d ib overflow %u\n", ib.count);
-        return -1;
-    }
-    uint32_t words = ib.count;
-    int rc = gpu_submit_ib(ib.words, words);
-    if (rc != 0) {
-        gpu_log("a2d fill submit failed\n");
-        return -1;
-    }
-    volatile uint32_t *mem = (volatile uint32_t *)g_gpu_a2d_test.va;
-    uint32_t bad = 0;
-    for (uint32_t i = 0; i < CORE_A2D_TEST_W * CORE_A2D_TEST_H; i++) {
-        if (mem[i] != color) {
-            bad = i + 1u;
-            break;
-        }
-    }
-    gpu_log("a2d fill selftest %s words=%u px=%u/%u first=0x%08x "
-            "last=0x%08x\n",
-            bad ? "failed" : "ok", words, CORE_A2D_TEST_W * CORE_A2D_TEST_H,
-            bad, mem[0], mem[CORE_A2D_TEST_W * CORE_A2D_TEST_H - 1u]);
-    return bad ? -1 : 0;
-}
 
 static void gpu_ring_emit(uint32_t value) {
     volatile uint32_t *ring = (volatile uint32_t *)g_gpu_ring.va;
@@ -1980,7 +1853,7 @@ static void gpu_ring_emit(uint32_t value) {
     g_ring_wptr++;
 }
 
-static int gpu_submit_ib(const uint32_t *cmds, uint32_t dwords) {
+int gpu_submit_ib(const uint32_t *cmds, uint32_t dwords) {
     if (!g_gmu_booted || !g_sqe_loaded || !g_gpu_ib.va || !cmds ||
         dwords == 0 || dwords > g_gpu_ib.size / 4u) {
         return -1;
@@ -1994,11 +1867,11 @@ static int gpu_submit_ib(const uint32_t *cmds, uint32_t dwords) {
     scratch[0] = 0;
     gpu_dmb();
 
-    gpu_ring_emit(pm4_pkt7(CORE_CP_INDIRECT_BUFFER, 3));
+    gpu_ring_emit(gpu_pm4_pkt7(CORE_CP_INDIRECT_BUFFER, 3));
     gpu_ring_emit((uint32_t)g_gpu_ib.pa);
     gpu_ring_emit((uint32_t)(g_gpu_ib.pa >> 32));
     gpu_ring_emit(dwords);
-    gpu_ring_emit(pm4_pkt7(CORE_CP_EVENT_WRITE, 4));
+    gpu_ring_emit(gpu_pm4_pkt7(CORE_CP_EVENT_WRITE, 4));
     gpu_ring_emit((1u << 31) | CORE_EVENT_CACHE_FLUSH_TS);
     gpu_ring_emit((uint32_t)g_gpu_scratch.pa);
     gpu_ring_emit((uint32_t)(g_gpu_scratch.pa >> 32));
@@ -2246,7 +2119,7 @@ static int gpu_zap_secure_exit(void) {
     if (rc != 0 || res != 0) {
         return -1;
     }
-    gpu_ring_emit(pm4_pkt7(CORE_CP_SET_SECURE_MODE, 1));
+    gpu_ring_emit(gpu_pm4_pkt7(CORE_CP_SET_SECURE_MODE, 1));
     gpu_ring_emit(0u);
     gpu_dmb();
     uint32_t wptr = g_ring_wptr & (CORE_RING_WORDS - 1u);
@@ -2368,7 +2241,7 @@ static int gpu_core_init(void) {
     volatile uint32_t *ring = (volatile uint32_t *)g_gpu_ring.va;
     memset((void *)ring, 0, g_gpu_ring.size);
     uint32_t w = 0;
-    ring[w++] = pm4_pkt7(CORE_CP_ME_INIT, 8);
+    ring[w++] = gpu_pm4_pkt7(CORE_CP_ME_INIT, 8);
     ring[w++] = 0x0000002fu;
     ring[w++] = 0x00000003u;
     ring[w++] = 0x20000000u;
@@ -2412,7 +2285,7 @@ static int gpu_core_init(void) {
     uint64_t dst = g_gpu_scratch.pa + CORE_SELFTEST_OFF;
     uint32_t cmds[7];
     uint32_t n = 0;
-    cmds[n++] = pm4_pkt7(CORE_CP_MEM_WRITE, 6);
+    cmds[n++] = gpu_pm4_pkt7(CORE_CP_MEM_WRITE, 6);
     cmds[n++] = (uint32_t)dst;
     cmds[n++] = (uint32_t)(dst >> 32);
     for (uint32_t i = 0; i < 4u; i++) {
@@ -2435,7 +2308,7 @@ static int gpu_core_init(void) {
         return -1;
     }
     g_cp_ready = true;
-    (void)gpu_a2d_fill_selftest();
+    (void)gpu_a2d_selftest();
     g_core_ready = true;
     gpu_log("core cp ready\n");
     return 0;
@@ -2521,6 +2394,7 @@ static int gpu_sc8280xp_info_instance(int instance, gpu_info_t *out) {
 const oa_gpu_ops_t gpu_sc8280xp_ops = {
     .init = gpu_sc8280xp_init_instance,
     .info = gpu_sc8280xp_info_instance,
+    .comp = &gpu_sc8280xp_comp_ops,
 };
 
 #ifndef OA_GPU_OPS_ONLY
@@ -2583,6 +2457,38 @@ int gpu_info(int dev, gpu_info_t *out) {
     int instance = gpu_handle_instance(dev);
     return instance >= 0
                ? gpu_sc8280xp_ops.info(instance, out)
+               : -22;
+}
+
+int gpu_comp_caps(int dev, gpu_comp_caps_t *out) {
+    int instance = gpu_handle_instance(dev);
+    return instance >= 0 && gpu_sc8280xp_ops.comp
+               ? gpu_sc8280xp_ops.comp->caps(instance, out)
+               : -22;
+}
+
+int gpu_comp_fill(int dev, const gpu_surface_t *dst, const gpu_rect_t *rect,
+                  unsigned int color) {
+    int instance = gpu_handle_instance(dev);
+    return instance >= 0 && gpu_sc8280xp_ops.comp
+               ? gpu_sc8280xp_ops.comp->fill(instance, dst, rect, color)
+               : -22;
+}
+
+int gpu_comp_blit(int dev, const gpu_surface_t *src,
+                  const gpu_rect_t *src_rect, const gpu_surface_t *dst,
+                  const gpu_rect_t *dst_rect, unsigned int flags) {
+    int instance = gpu_handle_instance(dev);
+    return instance >= 0 && gpu_sc8280xp_ops.comp
+               ? gpu_sc8280xp_ops.comp->blit(instance, src, src_rect, dst,
+                                             dst_rect, flags)
+               : -22;
+}
+
+int gpu_comp_sync(int dev) {
+    int instance = gpu_handle_instance(dev);
+    return instance >= 0 && gpu_sc8280xp_ops.comp
+               ? gpu_sc8280xp_ops.comp->sync(instance)
                : -22;
 }
 #endif /* OA_GPU_OPS_ONLY */

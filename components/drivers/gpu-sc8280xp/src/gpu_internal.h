@@ -10,6 +10,8 @@
 #ifndef OA_GPU_SC8280XP_INTERNAL_H
 #define OA_GPU_SC8280XP_INTERNAL_H
 
+#include "gpu_ops.h"
+
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -39,6 +41,16 @@ void gpu_log(const char *format, ...);
 void gpu_delay_us(unsigned microseconds);
 void gpu_dmb(void);
 int gpu_dma_alloc(gpu_dma_buf_t *buf, uint32_t size, const char *name);
+
+/* Shared CP/PM4 and composition entry points between translation units. */
+uint32_t gpu_pm4_pkt4(uint32_t reg, uint32_t count);
+uint32_t gpu_pm4_pkt7(uint32_t opcode, uint32_t count);
+int gpu_submit_ib(const uint32_t *cmds, uint32_t dwords);
+uint64_t gpu_scratch_pa(void);
+bool gpu_core_comp_ready(void);
+
+extern const oa_gpu_comp_ops_t gpu_sc8280xp_comp_ops;
+int gpu_a2d_selftest(void);
 
 /* Program the Adreno SMMU: CB1 for GMU buffers and CB0 identity map. */
 int gpu_smmu_init(const gpu_dma_buf_t *gmu_icache,

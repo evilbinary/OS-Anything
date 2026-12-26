@@ -10,9 +10,16 @@
 #   --kind client    gpu_ipc_client.generated.h    (IPC client stubs)
 #   --kind dispatch  gpu_ipc_dispatch.generated.h  (server opcode table)
 #
-# gpu_info_t has six u32 fields which exactly fill words[0..5] of the info
-# reply; gpu.c encodes/calls/decodes it manually while the generated client
-# exposes gpu_ipc_info_status for status-only callers.
+# gpu_info_t and gpu_comp_caps_t have six u32 fields which exactly fill
+# words[0..5] of their replies; gpu.c encodes/calls/decodes them manually
+# while the generated clients expose status-only entry points.
+#
+# Composition calls pack surfaces/rectangles into 64-bit IPC words so one
+# operation fits in MK_MSG_WORDS (10 words):
+#   fill: dev, dst.phys, dst(w|h<<32), dst(stride|fmt<<32),
+#         rect(x|y<<16|w<<32|h<<48), color
+#   blit: dev, src.phys, src geom, src stride|fmt, src rect,
+#         dst.phys, dst geom, dst stride|fmt, dst rect, flags
 
 apiVersion: osa/v0
 kind: Binding
@@ -62,5 +69,64 @@ operations:
     result: { type: i32, word: 0 }
     client:
       name: gpu_ipc_info_status
+      params: [dev]
+      result: { kind: status }
+
+  - name: comp_caps
+    op: GPU_IPC_OP_COMP_CAPS
+    handler: op_comp_caps
+    args:
+      - { name: dev, type: i32, word: 0, c_type: int }
+    result: { type: i32, word: 0 }
+    client:
+      name: gpu_ipc_comp_caps_status
+      params: [dev]
+      result: { kind: status }
+
+  - name: comp_fill
+    op: GPU_IPC_OP_COMP_FILL
+    handler: op_comp_fill
+    args:
+      - { name: dev, type: i32, word: 0, c_type: int }
+      - { name: phys, type: u64, word: 1, c_type: "unsigned long long" }
+      - { name: geom, type: u64, word: 2, c_type: "unsigned long long" }
+      - { name: stride_fmt, type: u64, word: 3, c_type: "unsigned long long" }
+      - { name: rect, type: u64, word: 4, c_type: "unsigned long long" }
+      - { name: color, type: u32, word: 5, c_type: "unsigned int" }
+    result: { type: i32, word: 0 }
+    client:
+      name: gpu_ipc_comp_fill
+      params: [dev, phys, geom, stride_fmt, rect, color]
+      result: { kind: status }
+
+  - name: comp_blit
+    op: GPU_IPC_OP_COMP_BLIT
+    handler: op_comp_blit
+    args:
+      - { name: dev, type: i32, word: 0, c_type: int }
+      - { name: src_phys, type: u64, word: 1, c_type: "unsigned long long" }
+      - { name: src_geom, type: u64, word: 2, c_type: "unsigned long long" }
+      - { name: src_sf, type: u64, word: 3, c_type: "unsigned long long" }
+      - { name: src_rect, type: u64, word: 4, c_type: "unsigned long long" }
+      - { name: dst_phys, type: u64, word: 5, c_type: "unsigned long long" }
+      - { name: dst_geom, type: u64, word: 6, c_type: "unsigned long long" }
+      - { name: dst_sf, type: u64, word: 7, c_type: "unsigned long long" }
+      - { name: dst_rect, type: u64, word: 8, c_type: "unsigned long long" }
+      - { name: flags, type: u32, word: 9, c_type: "unsigned int" }
+    result: { type: i32, word: 0 }
+    client:
+      name: gpu_ipc_comp_blit
+      params: [dev, src_phys, src_geom, src_sf, src_rect, dst_phys, dst_geom,
+               dst_sf, dst_rect, flags]
+      result: { kind: status }
+
+  - name: comp_sync
+    op: GPU_IPC_OP_COMP_SYNC
+    handler: op_comp_sync
+    args:
+      - { name: dev, type: i32, word: 0, c_type: int }
+    result: { type: i32, word: 0 }
+    client:
+      name: gpu_ipc_comp_sync
       params: [dev]
       result: { kind: status }

@@ -39,8 +39,66 @@ typedef struct gpu_info {
 #define GPU_POWER_GMU_BOOT (1U << 11)
 #define GPU_POWER_CP_READY (1U << 12)
 
+/*
+ * Vendor-neutral GPU composition ABI.
+ *
+ * Surfaces are linear pixel buffers addressed by physical address so the GPU
+ * can read/write them through its IOMMU.  The generic API only describes
+ * geometry, stride and pixel format; each GPU driver maps those to its own
+ * 2D/blitter/firmware commands.  Unsupported operations return OA_ENOTSUP so
+ * callers can fall back to their software path.
+ */
+#define GPU_FMT_UNKNOWN 0U
+#define GPU_FMT_ARGB8888 1U /* 0xAARRGGBB word, little-endian bytes B,G,R,A */
+#define GPU_FMT_XRGB8888 2U
+#define GPU_FMT_RGB565 3U
+
+/* gpu_comp_caps_t.flags capability bits. */
+#define GPU_COMP_FILL (1U << 0)
+#define GPU_COMP_COPY (1U << 1)
+#define GPU_COMP_SCALE (1U << 2)
+#define GPU_COMP_BLEND (1U << 3)
+#define GPU_COMP_SYNC (1U << 4)
+
+/* gpu_comp_blit() flags. */
+#define GPU_BLIT_ALPHA (1U << 0)    /* per-pixel source-over alpha blend */
+#define GPU_BLIT_BILINEAR (1U << 1) /* bilinear filter when scaling */
+
+#define GPU_COMP_MAX_DIM 16384U
+
+typedef struct gpu_surface {
+    unsigned long long phys; /* physical base address */
+    unsigned int width;
+    unsigned int height;
+    unsigned int stride; /* bytes per row */
+    unsigned int format;
+} gpu_surface_t;
+
+typedef struct gpu_rect {
+    unsigned int x;
+    unsigned int y;
+    unsigned int width;
+    unsigned int height;
+} gpu_rect_t;
+
+typedef struct gpu_comp_caps {
+    unsigned int flags;
+    unsigned int formats; /* bitmask indexed by GPU_FMT_* */
+    unsigned int max_width;
+    unsigned int max_height;
+    unsigned int align; /* required phys/stride alignment in bytes */
+    unsigned int reserved;
+} gpu_comp_caps_t;
+
 int gpu_open(const char *name);
 int gpu_close(int dev);
 int gpu_info(int dev, gpu_info_t *out);
+int gpu_comp_caps(int dev, gpu_comp_caps_t *out);
+int gpu_comp_fill(int dev, const gpu_surface_t *dst, const gpu_rect_t *rect,
+                  unsigned int color);
+int gpu_comp_blit(int dev, const gpu_surface_t *src,
+                  const gpu_rect_t *src_rect, const gpu_surface_t *dst,
+                  const gpu_rect_t *dst_rect, unsigned int flags);
+int gpu_comp_sync(int dev);
 
 #endif /* OA_GPU_H */

@@ -14,6 +14,10 @@ static const gpu_ipc_op_t g_gpu_ipc_dispatch[] = {
     {GPU_IPC_OP_OPEN, op_open},
     {GPU_IPC_OP_CLOSE, op_close},
     {GPU_IPC_OP_INFO, op_info},
+    {GPU_IPC_OP_COMP_CAPS, op_comp_caps},
+    {GPU_IPC_OP_COMP_FILL, op_comp_fill},
+    {GPU_IPC_OP_COMP_BLIT, op_comp_blit},
+    {GPU_IPC_OP_COMP_SYNC, op_comp_sync},
 };
 
 #define GPU_IPC_DISPATCH_COUNT \

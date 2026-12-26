@@ -184,3 +184,124 @@ OA_GPU_WEAK int gpu_info(int dev, gpu_info_t *out) {
     out->cx_gdsc_hw = (unsigned int)msg.words[5];
     return 0;
 }
+
+static int gpu_pack_surface(const gpu_surface_t *s, unsigned long long *phys,
+                            unsigned long long *geom,
+                            unsigned long long *sf) {
+    if (!s || !phys || !geom || !sf || s->width == 0 || s->height == 0 ||
+        s->stride == 0 || s->phys == 0 || s->format == 0 ||
+        s->width > GPU_COMP_MAX_DIM || s->height > GPU_COMP_MAX_DIM) {
+        return -22;
+    }
+    *phys = s->phys;
+    *geom = GPU_IPC_GEOM_PACK(s->width, s->height);
+    *sf = GPU_IPC_SF_PACK(s->stride, s->format);
+    return 0;
+}
+
+static int gpu_pack_rect(const gpu_rect_t *r, unsigned long long *out) {
+    if (!r || !out || r->width == 0 || r->height == 0 ||
+        r->x > GPU_IPC_RECT_MAX || r->y > GPU_IPC_RECT_MAX ||
+        r->width > GPU_IPC_RECT_MAX || r->height > GPU_IPC_RECT_MAX) {
+        return -22;
+    }
+    *out = GPU_IPC_RECT_PACK(r->x, r->y, r->width, r->height);
+    return 0;
+}
+
+OA_GPU_WEAK int gpu_comp_caps(int dev, gpu_comp_caps_t *out) {
+    gpu_handle_t *h = gpu_handle_get(dev);
+    if (!h || !out) {
+        return -22;
+    }
+    if (h->binding == OA_GPU_BINDING_DIRECT) {
+        return h->ops && h->ops->comp && h->ops->comp->caps
+                   ? h->ops->comp->caps(h->instance, out)
+                   : -95;
+    }
+    mk_msg_t msg;
+    gpu_ipc_encode_comp_caps(&msg, h->remote_dev);
+    g_gpu_call_ep = h->endpoint;
+    long rc = gpu_call(&msg);
+    if (rc < 0) {
+        return (int)rc;
+    }
+    if (msg.code < 0) {
+        return (int)msg.code;
+    }
+    out->flags = (unsigned int)msg.words[0];
+    out->formats = (unsigned int)msg.words[1];
+    out->max_width = (unsigned int)msg.words[2];
+    out->max_height = (unsigned int)msg.words[3];
+    out->align = (unsigned int)msg.words[4];
+    out->reserved = (unsigned int)msg.words[5];
+    return 0;
+}
+
+OA_GPU_WEAK int gpu_comp_fill(int dev, const gpu_surface_t *dst,
+                              const gpu_rect_t *rect, unsigned int color) {
+    gpu_handle_t *h = gpu_handle_get(dev);
+    if (!h || !dst || !rect) {
+        return -22;
+    }
+    if (h->binding == OA_GPU_BINDING_DIRECT) {
+        return h->ops && h->ops->comp && h->ops->comp->fill
+                   ? h->ops->comp->fill(h->instance, dst, rect, color)
+                   : -95;
+    }
+    unsigned long long phys, geom, sf, r;
+    if (gpu_pack_surface(dst, &phys, &geom, &sf) != 0 ||
+        gpu_pack_rect(rect, &r) != 0) {
+        return -22;
+    }
+    g_gpu_call_ep = h->endpoint;
+    long rc = gpu_ipc_comp_fill(h->remote_dev, phys, geom, sf, r, color);
+    return rc < 0 ? (int)rc : 0;
+}
+
+OA_GPU_WEAK int gpu_comp_blit(int dev, const gpu_surface_t *src,
+                              const gpu_rect_t *src_rect,
+                              const gpu_surface_t *dst,
+                              const gpu_rect_t *dst_rect,
+                              unsigned int flags) {
+    gpu_handle_t *h = gpu_handle_get(dev);
+    if (!h || !src || !src_rect || !dst || !dst_rect) {
+        return -22;
+    }
+    if (flags & ~(GPU_BLIT_ALPHA | GPU_BLIT_BILINEAR)) {
+        return -22;
+    }
+    if (h->binding == OA_GPU_BINDING_DIRECT) {
+        return h->ops && h->ops->comp && h->ops->comp->blit
+                   ? h->ops->comp->blit(h->instance, src, src_rect, dst,
+                                        dst_rect, flags)
+                   : -95;
+    }
+    unsigned long long src_phys, src_geom, src_sf, sr;
+    unsigned long long dst_phys, dst_geom, dst_sf, dr;
+    if (gpu_pack_surface(src, &src_phys, &src_geom, &src_sf) != 0 ||
+        gpu_pack_rect(src_rect, &sr) != 0 ||
+        gpu_pack_surface(dst, &dst_phys, &dst_geom, &dst_sf) != 0 ||
+        gpu_pack_rect(dst_rect, &dr) != 0) {
+        return -22;
+    }
+    g_gpu_call_ep = h->endpoint;
+    long rc = gpu_ipc_comp_blit(h->remote_dev, src_phys, src_geom, src_sf,
+                                sr, dst_phys, dst_geom, dst_sf, dr, flags);
+    return rc < 0 ? (int)rc : 0;
+}
+
+OA_GPU_WEAK int gpu_comp_sync(int dev) {
+    gpu_handle_t *h = gpu_handle_get(dev);
+    if (!h) {
+        return -22;
+    }
+    if (h->binding == OA_GPU_BINDING_DIRECT) {
+        return h->ops && h->ops->comp && h->ops->comp->sync
+                   ? h->ops->comp->sync(h->instance)
+                   : -95;
+    }
+    g_gpu_call_ep = h->endpoint;
+    long rc = gpu_ipc_comp_sync(h->remote_dev);
+    return rc < 0 ? (int)rc : 0;
+}
