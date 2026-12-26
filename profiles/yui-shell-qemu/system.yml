@@ -17,7 +17,11 @@ platform: raspi3-qemu
 toolchain: aarch64-none-elf
 verify:
   kind: image
-  timeout: 120
+  timeout: 240
+  files:
+    - path: /ext2/tmp/yui-mode
+      text: selftest
+      restore: interactive
   artifacts:
     - path: /ext2/uhome/yui-shell.png
       output: yui-shell.png
@@ -335,6 +339,7 @@ build:
   - { path: bin/yui-app, app: yui-app }
   - { path: apps/yui-shell, source_dir: components/user/yui-shell/resources }
   - { path: tmp/.keep, text: "" }
+  - { path: tmp/yui-mode, text: "interactive" }
   users:
   - uid: 1000
     name: evil

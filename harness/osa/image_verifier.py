@@ -138,6 +138,62 @@ def _run_command(script: Path) -> list[str]:
     return ["sh", str(script)]
 
 
+def _first_ext2_disk(image_dir: Path, manifest: dict) -> tuple[Path, int]:
+    root = image_dir.resolve()
+    for disk in (manifest.get("run_config") or {}).get("disks") or []:
+        if not isinstance(disk, dict):
+            continue
+        for fmt in disk.get("formats") or []:
+            if isinstance(fmt, dict) and str(fmt.get("type")) == "ext2":
+                disk_path = (image_dir / str(disk.get("file") or "disk.img")).resolve()
+                try:
+                    disk_path.relative_to(root)
+                except ValueError as exc:
+                    raise RuntimeError(f"disk escapes image dir: {disk_path}") from exc
+                return disk_path, int(fmt.get("lba") or ext2_image.BASE_LBA)
+    raise RuntimeError("system has no ext2 disk format")
+
+
+def _ext2_rel_path(guest_path: str) -> str:
+    parts = [part for part in guest_path.replace("\\", "/").split("/") if part]
+    if parts and parts[0] == "ext2":
+        parts = parts[1:]
+    if not parts or ".." in parts:
+        raise RuntimeError(f"invalid ext2 guest path: {guest_path!r}")
+    return "/".join(parts)
+
+
+def _install_guest_text(
+    disk_path: Path, base_lba: int, guest_path: str, text: str
+) -> None:
+    ext2_image.install_file(
+        disk_path,
+        _ext2_rel_path(guest_path),
+        text.encode("utf-8"),
+        base_lba,
+    )
+
+
+def _verify_file_specs(verify: dict) -> list[dict]:
+    return [
+        item
+        for item in verify.get("files") or []
+        if isinstance(item, dict)
+        and isinstance(item.get("path"), str)
+        and isinstance(item.get("text"), str)
+    ]
+
+
+def _restore_interactive_files(image_dir: Path, manifest: dict) -> None:
+    specs = _verify_file_specs(manifest.get("verify") or {})
+    restores = [item for item in specs if isinstance(item.get("restore"), str)]
+    if not restores:
+        return
+    disk_path, base_lba = _first_ext2_disk(image_dir, manifest)
+    for item in restores:
+        _install_guest_text(disk_path, base_lba, item["path"], item["restore"])
+
+
 def run_interactive(
     image_dir: Path,
     *,
@@ -211,6 +267,15 @@ def run_interactive(
     script = (
         image_dir / str(script_name).replace("\\", "/") if script_name else None
     )
+
+    try:
+        _restore_interactive_files(image_dir, manifest)
+    except Exception as exc:
+        return util.fail(
+            "run",
+            "OA_RUN_FAILED",
+            f"failed to prepare interactive guest files: {exc}",
+        )
 
     try:
         code = subprocess.run(argv, cwd=image_dir).returncode
@@ -341,15 +406,56 @@ def verify_image(image_dir: Path) -> dict:
     input_delay = float(verify.get("input_delay") or 3.0)
     stop_on_expect = bool(verify.get("stop_on_expect", True))
     stop_grace = float(verify.get("stop_grace", 0.75))
-    output = _run_script(
-        script,
-        image_dir,
-        timeout,
-        stdin_text=stdin_text if isinstance(stdin_text, str) and stdin_text else None,
-        input_delay=input_delay,
-        stop_patterns=list(expect) if stop_on_expect else None,
-        stop_grace=stop_grace,
-    )
+    verify_files = _verify_file_specs(verify)
+    snapshots: list[tuple[dict, bytes | None]] = []
+    disk_path: Path | None = None
+    base_lba = ext2_image.BASE_LBA
+    try:
+        if verify_files:
+            disk_path, base_lba = _first_ext2_disk(image_dir, manifest)
+            for item in verify_files:
+                try:
+                    original = ext2_image.read_file(disk_path, item["path"], base_lba)
+                except Exception:
+                    original = None
+                snapshots.append((item, original))
+                _install_guest_text(disk_path, base_lba, item["path"], item["text"])
+    except Exception as exc:
+        return util.fail(
+            "verify-image",
+            "OA_RUN_FAILED",
+            f"failed to prepare verify guest files: {exc}",
+        )
+    try:
+        output = _run_script(
+            script,
+            image_dir,
+            timeout,
+            stdin_text=stdin_text if isinstance(stdin_text, str) and stdin_text else None,
+            input_delay=input_delay,
+            stop_patterns=list(expect) if stop_on_expect else None,
+            stop_grace=stop_grace,
+        )
+    finally:
+        if disk_path is not None:
+            for item, original in snapshots:
+                restore = item.get("restore")
+                data = (
+                    str(restore).encode("utf-8")
+                    if isinstance(restore, str)
+                    else original
+                )
+                if data is None:
+                    continue
+                try:
+                    ext2_image.install_file(
+                        disk_path,
+                        _ext2_rel_path(item["path"]),
+                        data,
+                        base_lba,
+                    )
+                except Exception:
+                    pass
     log_path = image_dir / "verify-image.log"
     log_path.write_text(output, encoding="utf-8")
 
