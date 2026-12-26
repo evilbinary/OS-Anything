@@ -27,6 +27,7 @@
 static oa_input_event_t g_input_queue[USB_INPUT_QUEUE];
 static unsigned int g_input_head;
 static unsigned int g_input_tail;
+static unsigned long g_input_dropped;
 
 static void input_queue_push(const oa_input_event_t *ev, void *ctx) {
     (void)ctx;
@@ -36,13 +37,15 @@ static void input_queue_push(const oa_input_event_t *ev, void *ctx) {
     unsigned int next = (g_input_head + 1u) % USB_INPUT_QUEUE;
     if (next == g_input_tail) {
         g_input_tail = (g_input_tail + 1u) % USB_INPUT_QUEUE;
+        g_input_dropped++;
     }
     g_input_queue[g_input_head] = *ev;
     g_input_head = next;
 }
 
-static int input_queue_pending(void) {
-    return g_input_head != g_input_tail;
+static unsigned int input_queue_count(void) {
+    return (g_input_head + USB_INPUT_QUEUE - g_input_tail) %
+           USB_INPUT_QUEUE;
 }
 
 static int input_queue_pop(oa_input_event_t *out) {
@@ -66,7 +69,7 @@ static void handle_input_request(mk_msg_t *msg) {
         msg->words[OA_INPUT_IPC_WORD_MOUSE_READY] =
             (unsigned long)usb_xhci_hid_mouse_ready();
         msg->words[OA_INPUT_IPC_WORD_PENDING] =
-            (unsigned long)input_queue_pending();
+            (unsigned long)input_queue_count();
         msg->words[OA_INPUT_IPC_WORD_TOUCH_READY] =
             (unsigned long)touch_ready();
         msg->code = 0;
@@ -118,9 +121,18 @@ int main(void) {
         }
     }
     usb_xhci_set_log_async(1);
+    unsigned long last_diag_ms = 0;
     for (;;) {
         mk_msg_t msg;
-        while (mk_ipc_try_recv(ep, &msg) == 0) {
+        /* Block in IPC receive so xserver input polls are handled immediately
+         * instead of waiting for a sleep(2) tick.  xserver polls at least
+         * every 5 ms, which also drives usb_xhci_poll() housekeeping. */
+        if (mk_ipc_recv(ep, &msg) < 0) {
+            mk_sleep_ticks(1);
+            continue;
+        }
+        int burst = 0;
+        do {
             if (msg.label == OA_INPUT_IPC_OP_POLL ||
                 msg.label == OA_INPUT_IPC_OP_READ) {
                 handle_input_request(&msg);
@@ -129,9 +141,36 @@ int main(void) {
             }
             msg.label = MK_OP_REPLY;
             mk_ipc_reply(&msg);
-        }
+            if (++burst >= 16) {
+                break;
+            }
+        } while (mk_ipc_try_recv(ep, &msg) == 0);
         usb_xhci_poll();
-        mk_sleep_ticks(2);
+        unsigned long now_ms = (unsigned long)oa_clock_ms();
+        if (last_diag_ms == 0) {
+            last_diag_ms = now_ms ? now_ms : 1;
+        } else if (now_ms >= last_diag_ms &&
+                   now_ms - last_diag_ms >= 5000u) {
+            last_diag_ms = now_ms;
+            unsigned long hp = 0, mr = 0, me = 0, kr = 0, rst = 0;
+            unsigned long tp = 0, tf = 0, te = 0;
+            unsigned long mep = 0, mfl = 0, mdeq = 0, mtrb = 0, mctx = 0;
+            unsigned int ti = 0;
+            usb_xhci_hid_get_stats(&hp, &mr, &me, &kr, &rst);
+            touch_get_stats(&tp, &tf, &te, &ti);
+            usb_xhci_hid_mouse_debug(&mep, &mfl, &mdeq, &mtrb, &mctx);
+            char diag[256];
+            int dn = oa_snprintf(
+                diag, sizeof(diag),
+                "[usb] diag hp=%lu mr=%lu me=%lu kr=%lu rst=%lu q=%u "
+                "drop=%lu tp=%lu tf=%lu te=%lu ti=%u mep=%02lx mfl=%lx "
+                "mdeq=%08lx mtrb=%08lx mctx=%08lx\n",
+                hp, mr, me, kr, rst, input_queue_count(), g_input_dropped,
+                tp, tf, te, ti, mep, mfl, mdeq, mtrb, mctx);
+            if (dn > 0) {
+                (void)oa_write(1, diag, (unsigned long)dn);
+            }
+        }
     }
     return 0;
 }
