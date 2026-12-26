@@ -109,12 +109,22 @@
 #define GMU_FW_PATH "/fat/etc/firmware/a660_gmu.bin"
 #define SQE_FW_SIZE 43292u
 #define SQE_FW_PATH "/fat/etc/firmware/a660_sqe.fw"
+#define ZAP_FW_PATH "/fat/etc/firmware/qcdxkmsuc8280.mbn"
+#define ZAP_FW_MAX 0x10000u
+#define ZAP_META_SIZE 0x4000u
+#define ZAP_PAYLOAD_SIZE 0x4000u
+#define GPU_PAS_ID 13u
+#define SCM_PAS_INIT_IMAGE 0x201u
+#define SCM_PAS_MEM_SETUP 0x202u
+#define SCM_PAS_AUTH_RESET 0x205u
+#define CORE_CP_SET_SECURE_MODE 0x66u
 
 /* GPU core / CP register word offsets (Mesa a6xx.xml). */
 #define CORE_RBBM_GBIF_HALT 0x00000016u
 #define CORE_RBBM_SW_RESET_CMD 0x00000043u
 #define CORE_GBIF_HALT 0x00003c45u
 #define CORE_RBBM_SECVID_TSB_CNTL 0x0000f803u
+#define CORE_RBBM_SECVID_TRUST_CNTL 0x0000f400u
 #define CORE_RBBM_SECVID_TSB_TRUSTED_BASE 0x0000f800u
 #define CORE_RBBM_SECVID_TSB_TRUSTED_SIZE 0x0000f802u
 #define CORE_RBBM_SECVID_TSB_ADDR_MODE 0x0000f810u
@@ -152,11 +162,39 @@
 #define CORE_CP_PERFCTR_CP_SEL0 0x000008d0u
 #define CORE_CP_AHB_CNTL 0x0000098du
 #define CORE_CP_LPAC_PROG_FIFO_SIZE 0x00000b34u
+#define CORE_UCHE_MODE_CNTL 0x00000e01u
 #define CORE_UCHE_CMDQ_CONFIG 0x00000e3cu
 #define CORE_PC_DBG_ECO_CNTL 0x00009e00u
+#define CORE_RB_NC_MODE_CNTL 0x00008e08u
+#define CORE_SP_NC_MODE_CNTL 0x0000ae02u
+#define CORE_TPL1_NC_MODE_CNTL 0x0000b604u
+#define CORE_SP_UNKNOWN_AAF2 0x0000aaf2u
+#define CORE_PC_MODE_CNTL 0x00009804u
+#define CORE_PC_POWER_CNTL 0x00009805u
+#define CORE_VFD_POWER_CNTL 0x0000a0f8u
+#define CORE_TPL1_DBG_ECO_CNTL 0x0000b600u
+#define CORE_GRAS_DBG_ECO_CNTL 0x00008600u
+#define CORE_SP_CHICKEN_BITS 0x0000ae03u
+#define CORE_SP_DBG_ECO_CNTL 0x0000ae00u
+#define CORE_HLSQ_DBG_ECO_CNTL 0x0000be04u
+#define CORE_VPC_DBG_ECO_CNTL 0x00009600u
+#define CORE_UCHE_UNKNOWN_0E12 0x00000e12u
+#define CORE_RB_DBG_ECO_CNTL 0x00008e04u
+#define CORE_RB_RBP_CNTL 0x00008e01u
 #define CORE_RBBM_INT_0_STATUS 0x00000201u
 #define CORE_RBBM_STATUS 0x00000210u
+#define CORE_RBBM_INT_0_MASK 0x00000038u
+#define CORE_RBBM_INTERFACE_HANG_INT_CNTL 0x0000001fu
 #define CORE_RBBM_PERFCTR_CNTL 0x00000500u
+#define CORE_RBBM_PERFCTR_GPU_BUSY_MASKED 0x0000050bu
+#define CORE_CP_APRIV_CNTL 0x00000844u
+#define CORE_UCHE_WRITE_RANGE_MAX 0x00000e05u
+#define CORE_UCHE_WRITE_THRU_BASE 0x00000e07u
+#define CORE_UCHE_TRAP_BASE 0x00000e09u
+#define CORE_UCHE_CACHE_WAYS 0x00000e17u
+#define CORE_UCHE_FILTER_CNTL 0x00000e18u
+#define CORE_UCHE_CLIENT_PF 0x00000e19u
+#define CORE_TPL1_BICUBIC_WEIGHTS0 0x0000b608u
 #define CORE_CP_RB_CNTL_DEFAULT 0x0000020cu
 #define CORE_CP_SQE_FETCHED_SIZE 0x000003c0u
 #define CORE_CP_ME_INIT 0x48u
@@ -168,6 +206,36 @@
 #define CORE_RING_WORDS (CORE_RING_SIZE / 4u)
 #define CORE_SCRATCH_SIZE 4096u
 #define CORE_SELFTEST_OFF 64u
+#define CORE_A2D_TEST_SIZE 16384u
+#define CORE_A2D_TEST_W 64u
+#define CORE_A2D_TEST_H 64u
+#define CORE_A2D_TEST_PITCH (CORE_A2D_TEST_W * 4u)
+
+/* A2D solid-fill register indices and fields (Mesa a6xx.xml). */
+#define A2D_REG_GRAS_BLT_CNTL 0x00008400u
+#define A2D_REG_GRAS_DEST_TL 0x00008405u
+#define A2D_REG_RB_BLT_CNTL 0x00008c00u
+#define A2D_REG_RB_DEST_INFO 0x00008c17u
+#define A2D_REG_RB_CLEAR_COLOR_DW0 0x00008c2cu
+#define A2D_REG_RB_CCU_CNTL 0x00008e07u
+#define A2D_REG_SP_OUTPUT_INFO 0x0000acc0u
+#define A2D_COLOR_FMT_UNORM8 0x30u
+#define A2D_SET_MARKER_BLIT2DSCALE 0x0cu
+#define A2D_BLIT_OP_SCALE 0x3u
+#define A2D_BLT_CNTL_SOLID \
+    ((1u << 7) | (A2D_COLOR_FMT_UNORM8 << 8) | (0xfu << 20))
+#define A2D_OUTPUT_INFO \
+    ((A2D_COLOR_FMT_UNORM8 << 3) | (0xfu << 12))
+#define A2D_DEST_INFO A2D_COLOR_FMT_UNORM8
+#define A2D_CCU_CNTL_COLOR_OFFSET ((0x80000u >> 12) << 23)
+#define CORE_CP_SET_MARKER 0x65u
+#define CORE_CP_WAIT_FOR_IDLE 0x26u
+#define CORE_CP_BLIT 0x2cu
+#define CORE_EVENT_CCU_FLUSH_DEPTH_TS 0x1cu
+#define CORE_EVENT_CCU_FLUSH_COLOR_TS 0x1du
+#define CORE_EVENT_CCU_INVALIDATE_DEPTH 0x18u
+#define CORE_EVENT_CCU_INVALIDATE_COLOR 0x19u
+#define CORE_EVENT_CACHE_INVALIDATE 0x31u
 #define GMU_ICACHE_LOAD_ADDR 0x00004000u
 #define GMU_ITCM_BASE 0x00000000u
 #define GMU_DTCM_BASE 0x10004000u
@@ -258,9 +326,13 @@ static gpu_dma_buf_t g_rptr_shadow;
 static gpu_dma_buf_t g_gpu_ring;
 static gpu_dma_buf_t g_gpu_scratch;
 static gpu_dma_buf_t g_gpu_ib;
+static gpu_dma_buf_t g_gpu_a2d_test;
 static gpu_dma_buf_t g_sqe_bo;
 static uint8_t g_sqe_fw[SQE_FW_SIZE];
 static bool g_sqe_loaded;
+static gpu_dma_buf_t g_zap_meta;
+static gpu_dma_buf_t g_zap_payload;
+static uint8_t g_zap_fw[ZAP_FW_MAX];
 static uint32_t g_ring_wptr;
 static uint32_t g_fence_seq;
 static uint8_t g_gmu_fw[GMU_FW_SIZE];
@@ -1733,6 +1805,7 @@ static int gpu_gpu_memory_alloc(void) {
         gpu_dma_alloc(&g_gpu_ring, CORE_RING_SIZE, "ring") != 0 ||
         gpu_dma_alloc(&g_gpu_scratch, CORE_SCRATCH_SIZE, "scratch") != 0 ||
         gpu_dma_alloc(&g_gpu_ib, 16384u, "ib") != 0 ||
+        gpu_dma_alloc(&g_gpu_a2d_test, CORE_A2D_TEST_SIZE, "a2d-test") != 0 ||
         gpu_dma_alloc(&g_sqe_bo, SQE_FW_SIZE - 4u, "sqe") != 0) {
         return -1;
     }
@@ -1789,6 +1862,118 @@ static uint32_t pm4_pkt7(uint32_t opcode, uint32_t count) {
            (pm4_parity(opcode) << 23);
 }
 
+static uint32_t pm4_pkt4(uint32_t reg, uint32_t count) {
+    return 0x40000000u | (count & 0x7fu) | (pm4_parity(count) << 7) |
+           ((reg & 0x3ffffu) << 8) | (pm4_parity(reg) << 27);
+}
+
+typedef struct {
+    uint32_t words[128];
+    uint32_t count;
+} pm4_ib_t;
+
+static int gpu_submit_ib(const uint32_t *cmds, uint32_t dwords);
+
+static void ib_put(pm4_ib_t *ib, uint32_t value) {
+    if (ib->count < 128u) {
+        ib->words[ib->count] = value;
+    }
+    ib->count++;
+}
+
+static void ib_pkt4(pm4_ib_t *ib, uint32_t reg, uint32_t count) {
+    ib_put(ib, pm4_pkt4(reg, count));
+}
+
+static void ib_pkt7(pm4_ib_t *ib, uint32_t opcode, uint32_t count) {
+    ib_put(ib, pm4_pkt7(opcode, count));
+}
+
+static void ib_event_ts(pm4_ib_t *ib, uint32_t event) {
+    uint64_t marker = g_gpu_scratch.pa + 16u;
+    ib_pkt7(ib, CORE_CP_EVENT_WRITE, 4);
+    ib_put(ib, event | (1u << 30));
+    ib_put(ib, (uint32_t)marker);
+    ib_put(ib, (uint32_t)(marker >> 32));
+    ib_put(ib, 0);
+}
+
+static int gpu_a2d_fill_selftest(void) {
+    if (!g_gpu_a2d_test.va) {
+        return -1;
+    }
+    const uint32_t color = 0x11223344u;
+    memset(g_gpu_a2d_test.va, 0, g_gpu_a2d_test.size);
+    pm4_ib_t ib;
+    ib.count = 0;
+
+    ib_event_ts(&ib, CORE_EVENT_CCU_FLUSH_COLOR_TS);
+    ib_event_ts(&ib, CORE_EVENT_CCU_FLUSH_DEPTH_TS);
+    ib_pkt7(&ib, CORE_CP_EVENT_WRITE, 1);
+    ib_put(&ib, CORE_EVENT_CCU_INVALIDATE_COLOR);
+    ib_pkt7(&ib, CORE_CP_EVENT_WRITE, 1);
+    ib_put(&ib, CORE_EVENT_CCU_INVALIDATE_DEPTH);
+    ib_pkt7(&ib, CORE_CP_EVENT_WRITE, 1);
+    ib_put(&ib, CORE_EVENT_CACHE_INVALIDATE);
+    ib_pkt7(&ib, CORE_CP_SET_MARKER, 1);
+    ib_put(&ib, A2D_SET_MARKER_BLIT2DSCALE);
+    ib_pkt7(&ib, CORE_CP_WAIT_FOR_IDLE, 0);
+    ib_pkt4(&ib, A2D_REG_RB_CCU_CNTL, 1);
+    ib_put(&ib, A2D_CCU_CNTL_COLOR_OFFSET);
+
+    uint32_t rect_tl = 0u;
+    uint32_t rect_br = (CORE_A2D_TEST_W - 1u) |
+                       ((CORE_A2D_TEST_H - 1u) << 16);
+    ib_pkt4(&ib, A2D_REG_GRAS_DEST_TL, 2);
+    ib_put(&ib, rect_tl);
+    ib_put(&ib, rect_br);
+    ib_pkt4(&ib, A2D_REG_RB_CLEAR_COLOR_DW0, 4);
+    ib_put(&ib, color & 0xffu);
+    ib_put(&ib, (color >> 8) & 0xffu);
+    ib_put(&ib, (color >> 16) & 0xffu);
+    ib_put(&ib, (color >> 24) & 0xffu);
+    ib_pkt4(&ib, A2D_REG_RB_BLT_CNTL, 2);
+    ib_put(&ib, A2D_BLT_CNTL_SOLID);
+    ib_put(&ib, 0);
+    ib_pkt4(&ib, A2D_REG_GRAS_BLT_CNTL, 1);
+    ib_put(&ib, A2D_BLT_CNTL_SOLID);
+    ib_pkt4(&ib, A2D_REG_SP_OUTPUT_INFO, 1);
+    ib_put(&ib, A2D_OUTPUT_INFO);
+    ib_pkt4(&ib, A2D_REG_RB_DEST_INFO, 4);
+    ib_put(&ib, A2D_DEST_INFO);
+    ib_put(&ib, (uint32_t)g_gpu_a2d_test.pa);
+    ib_put(&ib, (uint32_t)(g_gpu_a2d_test.pa >> 32));
+    ib_put(&ib, CORE_A2D_TEST_PITCH >> 6);
+    ib_pkt7(&ib, CORE_CP_BLIT, 1);
+    ib_put(&ib, A2D_BLIT_OP_SCALE);
+    ib_event_ts(&ib, CORE_EVENT_CCU_FLUSH_COLOR_TS);
+    ib_pkt7(&ib, CORE_CP_WAIT_FOR_IDLE, 0);
+
+    if (ib.count > 128u) {
+        gpu_log("a2d ib overflow %u\n", ib.count);
+        return -1;
+    }
+    uint32_t words = ib.count;
+    int rc = gpu_submit_ib(ib.words, words);
+    if (rc != 0) {
+        gpu_log("a2d fill submit failed\n");
+        return -1;
+    }
+    volatile uint32_t *mem = (volatile uint32_t *)g_gpu_a2d_test.va;
+    uint32_t bad = 0;
+    for (uint32_t i = 0; i < CORE_A2D_TEST_W * CORE_A2D_TEST_H; i++) {
+        if (mem[i] != color) {
+            bad = i + 1u;
+            break;
+        }
+    }
+    gpu_log("a2d fill selftest %s words=%u px=%u/%u first=0x%08x "
+            "last=0x%08x\n",
+            bad ? "failed" : "ok", words, CORE_A2D_TEST_W * CORE_A2D_TEST_H,
+            bad, mem[0], mem[CORE_A2D_TEST_W * CORE_A2D_TEST_H - 1u]);
+    return bad ? -1 : 0;
+}
+
 static void gpu_ring_emit(uint32_t value) {
     volatile uint32_t *ring = (volatile uint32_t *)g_gpu_ring.va;
     ring[g_ring_wptr & (CORE_RING_WORDS - 1u)] = value;
@@ -1833,6 +2018,254 @@ static int gpu_submit_ib(const uint32_t *cmds, uint32_t dwords) {
             core_rd(CORE_CP_RB_WPTR), core_rd(CORE_CP_INTERRUPT_STATUS),
             core_rd(CORE_CP_HW_FAULT));
     return -1;
+}
+
+static int gpu_scm_call(uint32_t fn, uint32_t info, uint64_t a, uint64_t b,
+                        uint64_t c, uint64_t *result) {
+    unsigned long out[4] = {0, 0, 0, 0};
+    unsigned long x0 = 0x42000000UL | fn;
+    long rc = 0;
+    for (int retry = 0; retry < 20; retry++) {
+        rc = mk_syscall6(MK_SYS_SECURE_CALL, (long)x0, (long)info, (long)a,
+                         (long)b, (long)c, (long)(uintptr_t)out);
+        if (rc != -12) {
+            break;
+        }
+        gpu_delay_us(30000);
+    }
+    if (rc == 0 && out[0] == 2) {
+        return 2;
+    }
+    if (rc != 0 || out[0] != 0) {
+        gpu_log("scm fn=%x rc=%ld r0=%lx r1=%lx\n", fn, rc, out[0], out[1]);
+        return -1;
+    }
+    if (result) {
+        *result = out[1];
+    }
+    return 0;
+}
+
+typedef struct {
+    uint8_t ident[16];
+    uint16_t type;
+    uint16_t machine;
+    uint32_t version;
+    uint32_t entry;
+    uint32_t phoff;
+    uint32_t shoff;
+    uint32_t flags;
+    uint16_t ehsize;
+    uint16_t phentsize;
+    uint16_t phnum;
+    uint16_t shentsize;
+    uint16_t shnum;
+    uint16_t shstrndx;
+} __attribute__((packed)) zap_ehdr_t;
+
+typedef struct {
+    uint32_t type;
+    uint32_t offset;
+    uint32_t vaddr;
+    uint32_t paddr;
+    uint32_t filesz;
+    uint32_t memsz;
+    uint32_t flags;
+    uint32_t align;
+} __attribute__((packed)) zap_phdr_t;
+
+static bool zap_phdr_valid(const zap_phdr_t *p) {
+    if (p->type != 1u || p->memsz == 0) {
+        return false;
+    }
+    if ((p->flags & 0x07000000u) == 0x02000000u) {
+        return false;
+    }
+    return true;
+}
+
+static int gpu_zap_prepare(uint32_t *meta_len, uint32_t *payload_len) {
+    if (!g_zap_meta.va) {
+        if (gpu_dma_alloc(&g_zap_meta, ZAP_META_SIZE, "zap-meta") != 0 ||
+            gpu_dma_alloc(&g_zap_payload, ZAP_PAYLOAD_SIZE,
+                          "zap-payload") != 0) {
+            return -1;
+        }
+    }
+    oa_stat_t st;
+    memset(&st, 0, sizeof(st));
+    if (oa_stat(ZAP_FW_PATH, &st) != 0 || st.size <= sizeof(zap_ehdr_t) ||
+        st.size > ZAP_FW_MAX) {
+        gpu_log("zap stat failed size=%u\n", (unsigned)st.size);
+        return -1;
+    }
+    long fd = oa_open(ZAP_FW_PATH, OA_O_RDONLY, 0);
+    if (fd < 0) {
+        gpu_log("zap open failed %ld\n", fd);
+        return -1;
+    }
+    uint32_t fwsize = (uint32_t)st.size;
+    uint32_t done = 0;
+    while (done < fwsize) {
+        long n = oa_read((int)fd, g_zap_fw + done, fwsize - done);
+        if (n <= 0) {
+            break;
+        }
+        done += (uint32_t)n;
+    }
+    (void)oa_close((int)fd);
+    if (done != fwsize) {
+        gpu_log("zap short read %u/%u\n", done, fwsize);
+        return -1;
+    }
+    const zap_ehdr_t *eh = (const zap_ehdr_t *)g_zap_fw;
+    if (eh->ident[0] != 0x7f || eh->ident[1] != 'E' || eh->ident[2] != 'L' ||
+        eh->ident[3] != 'F' || eh->ident[4] != 1 || eh->ident[5] != 1 ||
+        eh->type != 2u || eh->version != 1u || eh->ehsize != sizeof(*eh) ||
+        eh->phentsize != sizeof(zap_phdr_t) || eh->phnum < 2 ||
+        eh->phnum > 16 ||
+        (uint64_t)eh->phoff + (uint64_t)eh->phnum * sizeof(zap_phdr_t) >
+            fwsize) {
+        gpu_log("zap bad elf header\n");
+        return -1;
+    }
+    const zap_phdr_t *ph = (const zap_phdr_t *)(g_zap_fw + eh->phoff);
+    uint32_t ehdr_size = ph[0].filesz;
+    int hash_idx = -1;
+    for (unsigned i = 1; i < eh->phnum; i++) {
+        if ((ph[i].flags & 0x07000000u) == 0x02000000u) {
+            hash_idx = (int)i;
+            break;
+        }
+    }
+    if (hash_idx < 0 || ehdr_size > ZAP_META_SIZE || ehdr_size > fwsize) {
+        gpu_log("zap bad metadata\n");
+        return -1;
+    }
+    uint32_t hash_size = ph[hash_idx].filesz;
+    if (hash_size > ZAP_META_SIZE - ehdr_size) {
+        gpu_log("zap metadata too large\n");
+        return -1;
+    }
+    uint32_t hash_off = 0;
+    if (ehdr_size + hash_size == fwsize) {
+        hash_off = ehdr_size;
+    } else if ((uint64_t)ph[hash_idx].offset + hash_size <= fwsize) {
+        hash_off = ph[hash_idx].offset;
+    } else {
+        gpu_log("zap hash segment missing\n");
+        return -1;
+    }
+    memset(g_zap_meta.va, 0, g_zap_meta.size);
+    memcpy(g_zap_meta.va, g_zap_fw, ehdr_size);
+    memcpy(g_zap_meta.va + ehdr_size, g_zap_fw + hash_off, hash_size);
+    *meta_len = ehdr_size + hash_size;
+
+    uint64_t min_addr = ~0ULL;
+    uint64_t max_addr = 0;
+    bool reloc = false;
+    for (unsigned i = 0; i < eh->phnum; i++) {
+        const zap_phdr_t *p = &ph[i];
+        if (!zap_phdr_valid(p)) {
+            continue;
+        }
+        if (p->filesz > p->memsz ||
+            (uint64_t)p->offset + p->filesz > fwsize) {
+            gpu_log("zap bad segment %u\n", i);
+            return -1;
+        }
+        if (p->flags & (1u << 27)) {
+            reloc = true;
+        }
+        if ((uint64_t)p->paddr < min_addr) {
+            min_addr = p->paddr;
+        }
+        uint64_t end = (uint64_t)p->paddr + p->memsz;
+        end = (end + 4095ull) & ~4095ull;
+        if (end > max_addr) {
+            max_addr = end;
+        }
+    }
+    if (!reloc || min_addr == ~0ULL || max_addr <= min_addr) {
+        gpu_log("zap not relocatable\n");
+        return -1;
+    }
+    uint64_t total = max_addr - min_addr;
+    if (total > ZAP_PAYLOAD_SIZE) {
+        gpu_log("zap payload too large %llu\n", (unsigned long long)total);
+        return -1;
+    }
+    memset(g_zap_payload.va, 0, g_zap_payload.size);
+    for (unsigned i = 0; i < eh->phnum; i++) {
+        const zap_phdr_t *p = &ph[i];
+        if (!zap_phdr_valid(p)) {
+            continue;
+        }
+        uint64_t off = (uint64_t)p->paddr - min_addr;
+        if (off + p->memsz > total) {
+            gpu_log("zap segment %u out of range\n", i);
+            return -1;
+        }
+        if (p->filesz) {
+            memcpy(g_zap_payload.va + off, g_zap_fw + p->offset, p->filesz);
+        }
+        if (p->memsz > p->filesz) {
+            memset(g_zap_payload.va + off + p->filesz, 0,
+                   p->memsz - p->filesz);
+        }
+    }
+    gpu_dmb();
+    *payload_len = (uint32_t)total;
+    gpu_log("zap fw=%u meta=%u payload=%u base=0x%llx\n", fwsize,
+            *meta_len, *payload_len, (unsigned long long)min_addr);
+    return 0;
+}
+
+static int gpu_zap_secure_exit(void) {
+    uint32_t meta_len = 0;
+    uint32_t payload_len = 0;
+    if (gpu_zap_prepare(&meta_len, &payload_len) != 0) {
+        gpu_log("zap prepare failed\n");
+        return -1;
+    }
+    uint64_t res = 0;
+    int rc = gpu_scm_call(SCM_PAS_INIT_IMAGE, 0x82u, GPU_PAS_ID,
+                          g_zap_meta.pa, 0, &res);
+    gpu_log("pas init rc=%d res=0x%llx\n", rc, (unsigned long long)res);
+    if (rc != 0 || res != 0) {
+        return -1;
+    }
+    rc = gpu_scm_call(SCM_PAS_MEM_SETUP, 3u, GPU_PAS_ID, g_zap_payload.pa,
+                      payload_len, &res);
+    gpu_log("pas setup rc=%d res=0x%llx\n", rc, (unsigned long long)res);
+    if (rc != 0 || res != 0) {
+        return -1;
+    }
+    rc = gpu_scm_call(SCM_PAS_AUTH_RESET, 1u, GPU_PAS_ID, 0, 0, &res);
+    gpu_log("pas auth rc=%d res=0x%llx\n", rc, (unsigned long long)res);
+    if (rc != 0 || res != 0) {
+        return -1;
+    }
+    gpu_ring_emit(pm4_pkt7(CORE_CP_SET_SECURE_MODE, 1));
+    gpu_ring_emit(0u);
+    gpu_dmb();
+    uint32_t wptr = g_ring_wptr & (CORE_RING_WORDS - 1u);
+    core_wr(CORE_CP_RB_WPTR, wptr);
+    int drained = 0;
+    for (unsigned i = 0; i < 1000; i++) {
+        if ((((volatile uint32_t *)g_rptr_shadow.va)[0] &
+             (CORE_RING_WORDS - 1u)) == wptr) {
+            drained = 1;
+            break;
+        }
+        gpu_delay_us(1000);
+    }
+    gpu_log("secure exit %s rptr=0x%08x wptr=0x%08x int=0x%08x "
+            "fault=0x%08x trust=0x%08x\n",
+            drained ? "drained" : "timeout", core_rd(CORE_CP_RB_RPTR),
+            core_rd(CORE_CP_RB_WPTR), core_rd(CORE_CP_INTERRUPT_STATUS),
+            core_rd(CORE_CP_HW_FAULT), core_rd(CORE_RBBM_SECVID_TRUST_CNTL));
+    return drained ? 0 : -1;
 }
 
 static int gpu_core_init(void) {
@@ -1882,6 +2315,39 @@ static int gpu_core_init(void) {
     core_wr(CORE_CP_CHICKEN_DBG, 0x00028801u);
     core_wr(CORE_RBBM_GBIF_CLIENT_QOS_CNTL, 0u);
     core_wr(CORE_UCHE_CMDQ_CONFIG, 0x90u);
+    core_wr(CORE_RB_NC_MODE_CNTL, 0x814u);
+    core_wr(CORE_SP_NC_MODE_CNTL, 0x24u);
+    core_wr(CORE_TPL1_NC_MODE_CNTL, 0x4u);
+    core_wr(CORE_UCHE_MODE_CNTL, 0x400000u);
+    /* A690 static magic register state (Mesa freedreno a6xx_gen4). */
+    core_wr(CORE_SP_UNKNOWN_AAF2, 0x00c00000u);
+    core_wr(CORE_PC_MODE_CNTL, 0x1fu);
+    core_wr(CORE_PC_POWER_CNTL, 7u);
+    core_wr(CORE_VFD_POWER_CNTL, 7u);
+    core_wr(CORE_TPL1_DBG_ECO_CNTL, 0x04c00000u);
+    core_wr(CORE_GRAS_DBG_ECO_CNTL, 0u);
+    core_wr(CORE_SP_CHICKEN_BITS, 0x00001400u);
+    core_wr(CORE_SP_DBG_ECO_CNTL, 0x1200000u);
+    core_wr(CORE_HLSQ_DBG_ECO_CNTL, 0u);
+    core_wr(CORE_VPC_DBG_ECO_CNTL, 0x2000400u);
+    core_wr(CORE_UCHE_UNKNOWN_0E12, 1u);
+    core_wr(CORE_RB_DBG_ECO_CNTL, 0x100000u);
+    core_wr(CORE_RB_RBP_CNTL, 0u);
+    core_wr(CORE_RBBM_PERFCTR_GPU_BUSY_MASKED, 0xffffffffu);
+    core_wr64(CORE_UCHE_WRITE_RANGE_MAX, 0x0001ffffffffffc0ull);
+    core_wr64(CORE_UCHE_TRAP_BASE, 0x0001fffffffff000ull);
+    core_wr64(CORE_UCHE_WRITE_THRU_BASE, 0x0001fffffffff000ull);
+    core_wr(CORE_UCHE_FILTER_CNTL, 0x804u);
+    core_wr(CORE_UCHE_CACHE_WAYS, 0x4u);
+    core_wr(CORE_RBBM_INTERFACE_HANG_INT_CNTL, (1u << 30) | 0x4fffffu);
+    core_wr(CORE_UCHE_CLIENT_PF, (1u << 7) | 1u);
+    core_wr(CORE_TPL1_BICUBIC_WEIGHTS0, 0u);
+    core_wr(CORE_TPL1_BICUBIC_WEIGHTS0 + 1u, 0x3fe05ff4u);
+    core_wr(CORE_TPL1_BICUBIC_WEIGHTS0 + 2u, 0x3fa0ebeeu);
+    core_wr(CORE_TPL1_BICUBIC_WEIGHTS0 + 3u, 0x3f5193edu);
+    core_wr(CORE_TPL1_BICUBIC_WEIGHTS0 + 4u, 0x3f0243f0u);
+    core_wr(CORE_CP_APRIV_CNTL, 0x6eu);
+    core_wr(CORE_RBBM_INT_0_MASK, 0x03d0e242u);
 
     core_wr64(CORE_CP_SQE_INSTR_BASE, g_sqe_bo.pa);
     core_wr64(CORE_CP_RB_BASE, g_gpu_ring.pa);
@@ -1935,6 +2401,9 @@ static int gpu_core_init(void) {
         return -1;
     }
 
+    int zap_rc = gpu_zap_secure_exit();
+    gpu_log("zap secure exit rc=%d\n", zap_rc);
+
     volatile uint32_t *scratch = (volatile uint32_t *)g_gpu_scratch.va;
     memset((void *)scratch, 0, g_gpu_scratch.size);
     static const uint32_t magic[4] = {
@@ -1966,6 +2435,7 @@ static int gpu_core_init(void) {
         return -1;
     }
     g_cp_ready = true;
+    (void)gpu_a2d_fill_selftest();
     g_core_ready = true;
     gpu_log("core cp ready\n");
     return 0;
