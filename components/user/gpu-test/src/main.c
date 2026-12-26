@@ -370,6 +370,74 @@ static int large_test(int dev) {
     return pass ? 0 : -1;
 }
 
+static int bench_test(int dev) {
+    const u32 bw = 2560u, bh = 1600u, bstride = bw * 4u;
+    const unsigned long bbytes = (unsigned long)bstride * bh;
+    long src_va = mk_dma_alloc(bbytes, 4096UL);
+    long dst_va = mk_dma_alloc(bbytes, 4096UL);
+    if (src_va <= 0 || dst_va <= 0) {
+        if (src_va > 0) (void)mk_unmap_phys((unsigned long)src_va, bbytes);
+        if (dst_va > 0) (void)mk_unmap_phys((unsigned long)dst_va, bbytes);
+        log_line("bench dma alloc failed");
+        return -1;
+    }
+    u64 src_pa = (u64)(unsigned long)mk_phys((const void *)(unsigned long)src_va);
+    u64 dst_pa = (u64)(unsigned long)mk_phys((const void *)(unsigned long)dst_va);
+    gpu_surface_t ss = {src_pa, bw, bh, bstride, GPU_FMT_ARGB8888};
+    gpu_surface_t ds = {dst_pa, bw, bh, bstride, GPU_FMT_ARGB8888};
+    gpu_rect_t full = {0, 0, bw, bh};
+    gpu_rect_t win = {200, 200, 1200, 800};
+    gpu_rect_t small = {0, 0, 64, 64};
+    gpu_rect_t rot_dst = {0, 0, 800, 1200};
+    char buf[192];
+    int rc = 0;
+
+    (void)gpu_comp_fill(dev, &ss, &full, 0xff203040u);
+    (void)gpu_comp_fill(dev, &ds, &full, 0xff101010u);
+    const int n = 20;
+    long t0 = oa_clock_ms();
+    for (int i = 0; i < n && rc == 0; i++)
+        rc = gpu_comp_fill(dev, &ds, &win, 0xff12151au + (u32)i);
+    long t_fill = oa_clock_ms() - t0;
+
+    t0 = oa_clock_ms();
+    for (int i = 0; i < n && rc == 0; i++)
+        rc = gpu_comp_blit(dev, &ss, &win, &ds, &win, 0);
+    long t_blit = oa_clock_ms() - t0;
+
+    t0 = oa_clock_ms();
+    for (int i = 0; i < n && rc == 0; i++)
+        rc = gpu_comp_blit(dev, &ss, &win, &ds, &rot_dst, GPU_BLIT_ROT90);
+    long t_rot = oa_clock_ms() - t0;
+
+    t0 = oa_clock_ms();
+    for (int i = 0; i < n && rc == 0; i++)
+        rc = gpu_comp_blit(dev, &ss, &small, &ds, &small, 0);
+    long t_small = oa_clock_ms() - t0;
+
+    t0 = oa_clock_ms();
+    for (int i = 0; i < n && rc == 0; i++)
+        rc = gpu_comp_fill(dev, &ds, &full, 0xff202020u);
+    long t_full_fill = oa_clock_ms() - t0;
+
+    t0 = oa_clock_ms();
+    for (int i = 0; i < n && rc == 0; i++)
+        rc = gpu_comp_blit(dev, &ss, &full, &ds, &full, 0);
+    long t_full_blit = oa_clock_ms() - t0;
+
+    oa_snprintf(buf, sizeof(buf),
+                "bench ms/op fill=%ld blit=%ld rot90=%ld small=%ld "
+                "fullfill=%ld fullblit=%ld (x%d total us: %ld %ld %ld %ld %ld %ld) rc=%d",
+                t_fill, t_blit, t_rot, t_small, t_full_fill, t_full_blit, n,
+                t_fill * 1000 / n, t_blit * 1000 / n, t_rot * 1000 / n,
+                t_small * 1000 / n, t_full_fill * 1000 / n,
+                t_full_blit * 1000 / n, rc);
+    log_line(buf);
+    (void)mk_unmap_phys((unsigned long)src_va, bbytes);
+    (void)mk_unmap_phys((unsigned long)dst_va, bbytes);
+    return rc == 0 ? 0 : -1;
+}
+
 static int low_test(int dev) {
     char buf[192];
     gpu_low_caps_t caps;
@@ -484,6 +552,7 @@ int main(void) {
         log_line("info failed");
     }
     int high_ok = comp_test(dev) == 0 && large_test(dev) == 0;
+    (void)bench_test(dev);
     int low_ok = low_test(dev) == 0;
     oa_snprintf(buf, sizeof(buf), "result high=%s low=%s", ok_text(high_ok),
                 ok_text(low_ok));
