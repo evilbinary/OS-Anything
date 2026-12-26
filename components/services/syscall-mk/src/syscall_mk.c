@@ -57,6 +57,7 @@ typedef struct {
     void *pages[MK_SHM_MAX_PAGES];
     unsigned int pages_count;
     unsigned int maps;
+    unsigned int flags;
     int destroy;
 } mk_shm_t;
 
@@ -161,7 +162,6 @@ static void shm_unmap_pid(int pid) {
 
 static long sys_shm_create(long size, long rights, long a2, long a3, long a4,
                            long a5) {
-    (void)a2;
     (void)a3;
     (void)a4;
     (void)a5;
@@ -173,6 +173,10 @@ static long sys_shm_create(long size, long rights, long a2, long a3, long a4,
     if ((value & ~MK_SHM_RIGHTS) != 0 || value == 0) {
         return -22;
     }
+    unsigned int flags = (unsigned int)a2;
+    if (flags & ~(MK_SHM_CREATE_CONTIG | MK_SHM_CREATE_NOCACHE)) {
+        return -22;
+    }
     unsigned int pages = (unsigned int)((size + MK_SHM_PAGE - 1) / MK_SHM_PAGE);
     for (int i = 0; i < MK_SHM_MAX; i++) {
         mk_shm_t *shm = &g_shms[i];
@@ -180,30 +184,44 @@ static long sys_shm_create(long size, long rights, long a2, long a3, long a4,
             continue;
         }
         memset(shm, 0, sizeof(*shm));
-        int allocated = 0;
-        for (; allocated < (int)pages; allocated++) {
-            void *page = pmm_alloc();
-            if (!page) {
-                break;
+        if (flags & MK_SHM_CREATE_CONTIG) {
+            void *base = pmm_alloc_contiguous_aligned(pages, 1);
+            if (!base) {
+                return -12;
             }
-            memset(page, 0, MK_SHM_PAGE);
-            shm->pages[allocated] = page;
-        }
-        if (allocated != (int)pages) {
-            shm->pages_count = (unsigned int)allocated;
-            shm_release_slot(shm);
-            return -12;
+            memset(base, 0, (unsigned long)pages * MK_SHM_PAGE);
+            for (unsigned int allocated = 0; allocated < pages; allocated++) {
+                shm->pages[allocated] =
+                    (void *)((unsigned long)base +
+                             allocated * MK_SHM_PAGE);
+            }
+            shm->pages_count = pages;
+        } else {
+            int allocated = 0;
+            for (; allocated < (int)pages; allocated++) {
+                void *page = pmm_alloc();
+                if (!page) {
+                    break;
+                }
+                memset(page, 0, MK_SHM_PAGE);
+                shm->pages[allocated] = page;
+            }
+            if (allocated != (int)pages) {
+                shm->pages_count = (unsigned int)allocated;
+                shm_release_slot(shm);
+                return -12;
+            }
+            shm->pages_count = pages;
         }
         int token = cap_grant_base(pid, OA_CAP_OBJ_SHM,
                                     (unsigned int)(i + 1), value);
         if (token < 0) {
-            shm->pages_count = pages;
             shm_release_slot(shm);
             return token;
         }
         shm->used = 1;
         shm->owner = pid;
-        shm->pages_count = pages;
+        shm->flags = flags;
         return i + 1;
     }
     return -12;
@@ -280,11 +298,16 @@ static long sys_shm_map(long id, long va, long prot, long a3, long a4,
             }
             run++;
         }
+        unsigned long map_prot = value;
+        if (shm->flags & MK_SHM_CREATE_NOCACHE) {
+            map_prot |= OA_PROT_NOCACHE;
+        }
         int rc = aspace_map_shared(space,
                                    (unsigned long)va +
                                        (unsigned long)mapped * MK_SHM_PAGE,
                                    (unsigned long)shm->pages[mapped],
-                                   (unsigned long)run * MK_SHM_PAGE, value);
+                                   (unsigned long)run * MK_SHM_PAGE,
+                                   map_prot);
         if (rc != 0) {
             if (mapped > 0) {
                 (void)aspace_unmap(space, (unsigned long)va,

@@ -215,8 +215,13 @@ long mk_notify_destroy(long id) {
 }
 
 long mk_shm_create(unsigned long size, unsigned int rights) {
+    return mk_shm_create_flags(size, rights, 0);
+}
+
+long mk_shm_create_flags(unsigned long size, unsigned int rights,
+                         unsigned int flags) {
     return mk_syscall6(MK_SYS_SHM_CREATE, (long)size, (long)rights,
-                       0, 0, 0, 0);
+                       (long)flags, 0, 0, 0);
 }
 
 long mk_shm_grant(int target_pid, long id, unsigned int rights) {

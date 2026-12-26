@@ -57,6 +57,8 @@ long mk_notify_wait(long id, unsigned long mask);
 long mk_notify_revoke(long id);
 long mk_notify_destroy(long id);
 long mk_shm_create(unsigned long size, unsigned int rights);
+long mk_shm_create_flags(unsigned long size, unsigned int rights,
+                         unsigned int flags);
 long mk_shm_grant(int target_pid, long id, unsigned int rights);
 long mk_shm_map(long id, unsigned long va, unsigned int prot);
 long mk_shm_unmap(long id, unsigned long va);

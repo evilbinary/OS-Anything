@@ -25,6 +25,8 @@ void aspace_set_tlb_hook(oa_aspace_tlb_hook_t fn);
 #define OA_PROT_READ 0x1UL
 #define OA_PROT_WRITE 0x2UL
 #define OA_PROT_EXEC 0x4UL
+/* aspace_map_shared(): map normal non-cacheable (DMA/GPU coherent). */
+#define OA_PROT_NOCACHE 0x100UL
 
 oa_aspace_t aspace_create(void);
 oa_aspace_t aspace_clone(oa_aspace_t space);

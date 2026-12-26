@@ -21,6 +21,9 @@
 #define XCLIENT_MAX_WINDOW_BYTES (16UL * 1024UL * 1024UL)
 #define XCLIENT_WINDOW_SHM_VA 0x48800000UL
 #define XCLIENT_WINDOW_SHM_STRIDE 0x1000000UL
+/* Allocate a physically contiguous, non-cacheable window backing buffer so
+ * the GPU can compose directly into it (see xclient_window_phys()). */
+#define XCLIENT_WINDOW_FLAG_GPU_COMPAT (1U << 0)
 
 /* Display scale is expressed in thousandths: 1000 = 1x, 2000 = 2x. */
 #define XCLIENT_SCALE_ONE 1000U
@@ -165,8 +168,16 @@ xclient_window_t xclient_window_create_hidpi(int x, int y,
                                              unsigned int height,
                                              unsigned int buffer_scale_x1000,
                                              const char *title);
+xclient_window_t xclient_window_create_hidpi_ex(int x, int y,
+                                                unsigned int width,
+                                                unsigned int height,
+                                                unsigned int buffer_scale_x1000,
+                                                unsigned int flags,
+                                                const char *title);
 int xclient_window_destroy(xclient_window_t win);
 void *xclient_window_framebuffer(xclient_window_t win);
+/* Physical base of the window buffer, or 0 when it is not contiguous. */
+unsigned long long xclient_window_phys(xclient_window_t win);
 unsigned int xclient_window_width(xclient_window_t win);
 unsigned int xclient_window_height(xclient_window_t win);
 unsigned int xclient_window_buffer_width(xclient_window_t win);

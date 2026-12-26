@@ -130,6 +130,10 @@
 #define MK_SHM_READ (1U << 0)
 #define MK_SHM_WRITE (1U << 1)
 
+/* Optional mk_shm_create() flags (passed in the otherwise unused arg2). */
+#define MK_SHM_CREATE_CONTIG (1U << 0)
+#define MK_SHM_CREATE_NOCACHE (1U << 1)
+
 #define MK_EVENT_IPC (1UL << 0)
 #define MK_EVENT_UART (1UL << 1)
 #define MK_EVENT_IRQ (1UL << 2)

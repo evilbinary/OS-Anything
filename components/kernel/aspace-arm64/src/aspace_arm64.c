@@ -20,6 +20,7 @@
 #define OA_PAGE_KERNEL_RW (0x707UL | OA_NG)
 #define OA_PAGE_DEVICE_USER (0x743UL | OA_NG)
 #define OA_PAGE_NC_USER (0x74BUL | OA_NG)
+#define OA_PAGE_NC_USER_RO (0x7CBUL | OA_NG)
 #define OA_UXN (1UL << 54)
 #define OA_PXN (1UL << 53)
 
@@ -975,6 +976,14 @@ int aspace_map_shared(oa_aspace_t space, unsigned long va, unsigned long pa,
             return -16;
         }
     }
+    unsigned long shared_flags;
+    if (prot & OA_PROT_NOCACHE) {
+        shared_flags = (prot & OA_PROT_WRITE) ? OA_PAGE_NC_USER
+                                              : OA_PAGE_NC_USER_RO;
+        shared_flags |= OA_UXN | OA_PXN;
+    } else {
+        shared_flags = page_flags((unsigned char)prot);
+    }
     for (unsigned long offset = 0; offset < size; offset += 4096) {
         unsigned long index = (va + offset - OA_MMAP_BASE) / 4096;
         unsigned long *pte = mmap_pte(target, index);
@@ -984,7 +993,7 @@ int aspace_map_shared(oa_aspace_t space, unsigned long va, unsigned long pa,
         mmap_set(target, index);
         target->mmap_prot[index] = (unsigned char)prot;
         target->mmap_shared[index] = 1;
-        *pte = (pa + offset) | page_flags((unsigned char)prot);
+        *pte = (pa + offset) | shared_flags;
         target->resident_pages++;
     }
     aspace_tlb_flush_asid(target->asid);

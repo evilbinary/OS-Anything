@@ -19,6 +19,7 @@ typedef struct {
     unsigned long shm_va;
     unsigned long shm_size;
     unsigned char *fb;
+    unsigned long long phys;
     unsigned int width;
     unsigned int height;
     unsigned int buf_w;
@@ -263,10 +264,9 @@ int xclient_display_info(xclient_display_info_t *out) {
     return 0;
 }
 
-xclient_window_t xclient_window_create_hidpi(int x, int y, unsigned int width,
-                                             unsigned int height,
-                                             unsigned int buffer_scale_x1000,
-                                             const char *title) {
+xclient_window_t xclient_window_create_hidpi_ex(
+    int x, int y, unsigned int width, unsigned int height,
+    unsigned int buffer_scale_x1000, unsigned int flags, const char *title) {
     if (buffer_scale_x1000 == 0) {
         buffer_scale_x1000 = XCLIENT_SCALE_ONE;
     }
@@ -289,7 +289,17 @@ xclient_window_t xclient_window_create_hidpi(int x, int y, unsigned int width,
     if (slot < 0) {
         return 0;
     }
-    long shm_id = mk_shm_create(map_size, MK_SHM_READ | MK_SHM_WRITE);
+    int gpu_compat = (flags & XCLIENT_WINDOW_FLAG_GPU_COMPAT) != 0;
+    long shm_id = 0;
+    if (gpu_compat) {
+        shm_id = mk_shm_create_flags(
+            map_size, MK_SHM_READ | MK_SHM_WRITE,
+            MK_SHM_CREATE_CONTIG | MK_SHM_CREATE_NOCACHE);
+    }
+    if (shm_id <= 0) {
+        gpu_compat = 0;
+        shm_id = mk_shm_create(map_size, MK_SHM_READ | MK_SHM_WRITE);
+    }
     if (shm_id <= 0) {
         return 0;
     }
@@ -300,6 +310,13 @@ xclient_window_t xclient_window_create_hidpi(int x, int y, unsigned int width,
         return 0;
     }
     unsigned char *fb = (unsigned char *)va;
+    unsigned long long phys = 0;
+    if (gpu_compat) {
+        long pa = mk_phys((const void *)fb);
+        if (pa > 0) {
+            phys = (unsigned long long)(unsigned long)pa;
+        }
+    }
     long token = mk_cap_token(MK_CAP_OBJ_SHM, (unsigned int)shm_id);
     if (token <= 0) {
         (void)mk_shm_unmap(shm_id, va);
@@ -333,9 +350,18 @@ xclient_window_t xclient_window_create_hidpi(int x, int y, unsigned int width,
     w->shm_va = va;
     w->shm_size = map_size;
     w->fb = fb;
+    w->phys = phys;
     w->buffer_scale_x1000 = buffer_scale_x1000;
     window_set_logical_size(w, width, height);
     return w->id;
+}
+
+xclient_window_t xclient_window_create_hidpi(int x, int y, unsigned int width,
+                                             unsigned int height,
+                                             unsigned int buffer_scale_x1000,
+                                             const char *title) {
+    return xclient_window_create_hidpi_ex(
+        x, y, width, height, buffer_scale_x1000, 0, title);
 }
 
 xclient_window_t xclient_window_create(int x, int y, unsigned int width,
@@ -370,6 +396,11 @@ int xclient_window_destroy(xclient_window_t win) {
 void *xclient_window_framebuffer(xclient_window_t win) {
     xclient_local_window_t *w = find_window(win);
     return w ? (void *)w->fb : 0;
+}
+
+unsigned long long xclient_window_phys(xclient_window_t win) {
+    xclient_local_window_t *w = find_window(win);
+    return w ? w->phys : 0;
 }
 
 unsigned int xclient_window_width(xclient_window_t win) {

@@ -19,6 +19,8 @@ typedef void (*oa_aspace_tlb_hook_t)(unsigned int asid, unsigned int cpu_mask);
 #define OA_PROT_READ 0x1UL
 #define OA_PROT_WRITE 0x2UL
 #define OA_PROT_EXEC 0x4UL
+/* aspace_map_shared(): map normal non-cacheable (DMA/GPU coherent). */
+#define OA_PROT_NOCACHE 0x100UL
 
 void aspace_set_fill(oa_aspace_fill_t fn);
 void aspace_set_tlb_hook(oa_aspace_tlb_hook_t fn);
