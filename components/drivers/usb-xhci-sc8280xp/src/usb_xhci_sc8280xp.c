@@ -1737,6 +1737,9 @@ typedef struct {
     u16 ptp_tap_x;
     u16 ptp_tap_y;
     u32 ptp_tap_start_ms;
+    u8 ptp_drag_active;
+    u16 ptp_drag_x;
+    u16 ptp_drag_y;
     i64 ptp_rem_x;
     i64 ptp_rem_y;
     hid_mouse_layout_t layout;
@@ -2624,7 +2627,10 @@ static void ptp_chunk(hid_dev_t *hd, const u8 *p) {
     u8 b = hid_field_u32(p, 224, 1) ? 1u : 0u;
     u8 oldb = hd->prev_buttons;
     u8 newb = (u8)((oldb & ~1u) | b);
-    int hold_motion = ((oldb | newb) & 1u) != 0u || newb != oldb;
+    int left_old = (oldb & 1u) != 0u;
+    int left_new = (newb & 1u) != 0u;
+    int press_edge = left_new && !left_old;
+    int release_edge = !left_new && left_old;
     if (newb != oldb) {
         hd->prev_buttons = newb;
         static int button_logs;
@@ -2654,6 +2660,7 @@ static void ptp_chunk(hid_dev_t *hd, const u8 *p) {
     }
     if (chosen < 0) {
         ptp_tap_finish(hd, now);
+        hd->ptp_drag_active = 0;
         hd->ptp_have = 0;
         hd->ptp_last_ms = now;
         return;
@@ -2668,6 +2675,9 @@ static void ptp_chunk(hid_dev_t *hd, const u8 *p) {
         hd->ptp_tap_finger = (u8)chosen;
         hd->ptp_tap_contact = contact;
         hd->ptp_tap_btn = 0;
+        hd->ptp_drag_active = 0;
+        hd->ptp_drag_x = (u16)cx;
+        hd->ptp_drag_y = (u16)cy;
     } else if (hd->ptp_tap_active) {
         u32 tdx = cx > hd->ptp_tap_x ? cx - hd->ptp_tap_x
                                      : hd->ptp_tap_x - cx;
@@ -2681,6 +2691,31 @@ static void ptp_chunk(hid_dev_t *hd, const u8 *p) {
     if (hd->ptp_tap_active && b) {
         hd->ptp_tap_btn = 1;
     }
+    if (press_edge) {
+        hd->ptp_drag_active = 0;
+        hd->ptp_drag_x = (u16)cx;
+        hd->ptp_drag_y = (u16)cy;
+    }
+    int allow_move = 1;
+    if (left_new) {
+        if (!hd->ptp_drag_active) {
+            u32 ddx = cx > hd->ptp_drag_x ? cx - hd->ptp_drag_x
+                                          : hd->ptp_drag_x - cx;
+            u32 ddy = cy > hd->ptp_drag_y ? cy - hd->ptp_drag_y
+                                          : hd->ptp_drag_y - cy;
+            allow_move = 0;
+            if (ddx > 24u || ddy > 24u) {
+                /* Start dragging from here after overcoming click pressure
+                 * jitter; no initial cursor jump. */
+                hd->ptp_drag_active = 1;
+            }
+        }
+    } else {
+        if (release_edge) {
+            allow_move = 0;
+        }
+        hd->ptp_drag_active = 0;
+    }
     i32 dxr = (i32)cx - (i32)hd->ptp_last_x;
     i32 dyr = (i32)cy - (i32)hd->ptp_last_y;
     if (same && (now - hd->ptp_last_ms) > 150u) {
@@ -2689,7 +2724,7 @@ static void ptp_chunk(hid_dev_t *hd, const u8 *p) {
     if (same && (dxr > 400 || dxr < -400 || dyr > 300 || dyr < -300)) {
         same = 0; /* dropped lift report: do not teleport the cursor */
     }
-    if (same && (dxr || dyr) && !hold_motion) {
+    if (same && (dxr || dyr) && allow_move) {
         i64 ax = hd->ptp_rem_x + (i64)dxr * 2560LL;
         i32 dx = (i32)(ax / 1480LL);
         hd->ptp_rem_x = ax - (i64)dx * 1480LL;
