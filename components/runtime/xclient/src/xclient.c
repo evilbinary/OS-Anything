@@ -619,6 +619,44 @@ int xclient_window_set_fullscreen(xclient_window_t win, int fullscreen) {
     return rc < 0 ? (int)rc : (int)msg.code;
 }
 
+static void xclient_decode_event(xclient_local_window_t *lw,
+                                 const unsigned long *words,
+                                 xclient_event_t *event) {
+    memset(event, 0, sizeof(*event));
+    event->type = (unsigned int)words[0];
+    event->window_id = lw->id;
+    if (event->type == XCLIENT_EVENT_MOUSE_MOVE ||
+        event->type == XCLIENT_EVENT_MOUSE_DOWN ||
+        event->type == XCLIENT_EVENT_MOUSE_UP ||
+        event->type == XCLIENT_EVENT_MOUSE_WHEEL) {
+        event->x = (int)(long)words[1];
+        event->y = (int)(long)words[2];
+        event->button = (unsigned int)words[3];
+        event->wheel = (int)(long)words[4];
+    } else if (event->type == XCLIENT_EVENT_RESIZE ||
+               event->type == XCLIENT_EVENT_MAXIMIZE ||
+               event->type == XCLIENT_EVENT_RESTORE ||
+               event->type == XCLIENT_EVENT_MINIMIZE) {
+        event->width = (unsigned int)words[1];
+        event->height = (unsigned int)words[2];
+        event->old_width = (unsigned int)words[3];
+        event->old_height = (unsigned int)words[4];
+        if ((event->type == XCLIENT_EVENT_RESIZE ||
+             event->type == XCLIENT_EVENT_MAXIMIZE ||
+             event->type == XCLIENT_EVENT_RESTORE) &&
+            buffer_fits(event->width, event->height,
+                        lw->buffer_scale_x1000)) {
+            window_set_logical_size(lw, event->width, event->height);
+        }
+    } else {
+        event->keycode = (unsigned int)words[1];
+        event->pressed = (unsigned int)words[2];
+        event->mods = (unsigned int)words[3];
+        event->ch = (unsigned int)words[4];
+    }
+    event->scale = lw->buffer_scale_x1000;
+}
+
 int xclient_poll_event(xclient_window_t win, xclient_event_t *event) {
     xclient_local_window_t *lw = find_window(win);
     if (!event || !lw) {
@@ -638,38 +676,40 @@ int xclient_poll_event(xclient_window_t win, xclient_event_t *event) {
     if (msg.code < 0) {
         return (int)msg.code;
     }
-    memset(event, 0, sizeof(*event));
-    event->type = (unsigned int)msg.words[0];
+    xclient_decode_event(lw, &msg.words[0], event);
     event->window_id = (unsigned int)msg.words[5];
-    if (event->type == XCLIENT_EVENT_MOUSE_MOVE ||
-        event->type == XCLIENT_EVENT_MOUSE_DOWN ||
-        event->type == XCLIENT_EVENT_MOUSE_UP ||
-        event->type == XCLIENT_EVENT_MOUSE_WHEEL) {
-        event->x = (int)(long)msg.words[1];
-        event->y = (int)(long)msg.words[2];
-        event->button = (unsigned int)msg.words[3];
-        event->wheel = (int)(long)msg.words[4];
-    } else if (event->type == XCLIENT_EVENT_RESIZE ||
-               event->type == XCLIENT_EVENT_MAXIMIZE ||
-               event->type == XCLIENT_EVENT_RESTORE ||
-               event->type == XCLIENT_EVENT_MINIMIZE) {
-        event->width = (unsigned int)msg.words[1];
-        event->height = (unsigned int)msg.words[2];
-        event->old_width = (unsigned int)msg.words[3];
-        event->old_height = (unsigned int)msg.words[4];
-        if ((event->type == XCLIENT_EVENT_RESIZE ||
-             event->type == XCLIENT_EVENT_MAXIMIZE ||
-             event->type == XCLIENT_EVENT_RESTORE) &&
-            buffer_fits(event->width, event->height,
-                        lw->buffer_scale_x1000)) {
-            window_set_logical_size(lw, event->width, event->height);
-        }
-    } else {
-        event->keycode = (unsigned int)msg.words[1];
-        event->pressed = (unsigned int)msg.words[2];
-        event->mods = (unsigned int)msg.words[3];
-        event->ch = (unsigned int)msg.words[4];
-    }
-    event->scale = lw->buffer_scale_x1000;
     return 1;
+}
+
+int xclient_poll_events(xclient_window_t win, xclient_event_t *events,
+                        int max_events) {
+    xclient_local_window_t *lw = find_window(win);
+    if (!events || !lw || max_events <= 0) {
+        return -22;
+    }
+    if (max_events > 2) {
+        max_events = 2;
+    }
+    mk_msg_t msg;
+    memset(&msg, 0, sizeof(msg));
+    msg.label = XCLIENT_OP_GET_EVENTS;
+    msg.words[0] = win;
+    long rc = xclient_call(&msg);
+    if (rc < 0) {
+        return (int)rc;
+    }
+    if (msg.code <= 0) {
+        return msg.code < 0 ? (int)msg.code : 0;
+    }
+    int count = (int)msg.code;
+    if (count > 2) {
+        count = 2;
+    }
+    if (count > max_events) {
+        count = max_events;
+    }
+    for (int i = 0; i < count; i++) {
+        xclient_decode_event(lw, &msg.words[i * 5], &events[i]);
+    }
+    return count;
 }

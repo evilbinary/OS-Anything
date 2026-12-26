@@ -45,6 +45,7 @@
 #define XCLIENT_OP_DISPLAY_INFO 13
 #define XCLIENT_OP_CHROME 14
 #define XCLIENT_OP_DECOR 15
+#define XCLIENT_OP_GET_EVENTS 16
 
 /* Window decoration modes.  HEADED keeps the server-drawn title bar/frame
  * (optionally themed with xclient_window_set_chrome); HEADLESS removes
@@ -214,5 +215,9 @@ int xclient_window_set_fullscreen(xclient_window_t win, int fullscreen);
 /* Returns 1 when an event was returned, 0 when the queue is empty, <0 on
  * invalid window/IPC error. */
 int xclient_poll_event(xclient_window_t win, xclient_event_t *event);
+/* Drain up to max_events (max 2) with a single IPC round trip.  Returns the
+ * number of events filled, 0 when empty, or a negative error. */
+int xclient_poll_events(xclient_window_t win, xclient_event_t *events,
+                        int max_events);
 
 #endif /* OA_XCLIENT_H */

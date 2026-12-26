@@ -3541,13 +3541,18 @@ static void nsh_handle_xclient_event(nsh_conn_t *c, const xclient_event_t *ev) {
 
 static void nsh_poll_xclient(nsh_conn_t *c) {
     if (!c || !c->xwin_ready) return;
-    xclient_event_t ev;
-    for (int i = 0; i < 64; i++) {
+    xclient_event_t evs[2];
+    for (int i = 0; i < 64;) {
         g_perf_poll_calls++;
-        int rc = xclient_poll_event(c->xwin, &ev);
+        int rc = xclient_poll_events(c->xwin, evs, 2);
         if (rc <= 0) break;
-        g_perf_poll_events++;
-        nsh_handle_xclient_event(c, &ev);
+        for (int j = 0; j < rc && i < 64; j++, i++) {
+            g_perf_poll_events++;
+            nsh_handle_xclient_event(c, &evs[j]);
+        }
+        /* A short batch means the server queue is empty; avoid an extra
+         * synchronous IPC round trip just to confirm it. */
+        if (rc < 2) break;
     }
 }
 

@@ -2170,6 +2170,30 @@ static unsigned int chrome_hi(unsigned long v) {
     return (unsigned int)((v >> 32) & 0xFFFFFFFFUL);
 }
 
+static void xserver_pack_event_words(const xclient_event_t *ev,
+                                     unsigned long *w) {
+    w[0] = ev->type;
+    if (ev->type == XCLIENT_EVENT_MOUSE_MOVE ||
+        ev->type == XCLIENT_EVENT_MOUSE_DOWN ||
+        ev->type == XCLIENT_EVENT_MOUSE_UP ||
+        ev->type == XCLIENT_EVENT_MOUSE_WHEEL) {
+        w[1] = (unsigned long)(long)ev->x;
+        w[2] = (unsigned long)(long)ev->y;
+        w[3] = ev->button;
+        w[4] = (unsigned long)(long)ev->wheel;
+    } else if (event_is_geometry(ev->type)) {
+        w[1] = ev->width;
+        w[2] = ev->height;
+        w[3] = ev->old_width;
+        w[4] = ev->old_height;
+    } else {
+        w[1] = ev->keycode;
+        w[2] = ev->pressed;
+        w[3] = ev->mods;
+        w[4] = ev->ch;
+    }
+}
+
 static int window_op_authorized(const mk_msg_t *msg) {
     switch ((unsigned int)msg->label) {
     case XCLIENT_OP_DESTROY:
@@ -2178,6 +2202,7 @@ static int window_op_authorized(const mk_msg_t *msg) {
     case XCLIENT_OP_SHOW:
     case XCLIENT_OP_TITLE:
     case XCLIENT_OP_GET_EVENT:
+    case XCLIENT_OP_GET_EVENTS:
     case XCLIENT_OP_RESIZE:
     case XCLIENT_OP_MINIMIZE:
     case XCLIENT_OP_MAXIMIZE:
@@ -2457,28 +2482,27 @@ static void handle_message(mk_msg_t *msg) {
             xclient_event_t ev = w->events[w->ev_tail];
             w->ev_tail = (w->ev_tail + 1) % XSERVER_EVENT_QUEUE;
             msg->code = 1;
-            msg->words[0] = ev.type;
+            memset(msg->words, 0, sizeof(msg->words));
+            xserver_pack_event_words(&ev, &msg->words[0]);
             msg->words[5] = ev.window_id;
             msg->words[6] = w->buf_scale_x1000;
-            if (ev.type == XCLIENT_EVENT_MOUSE_MOVE ||
-                ev.type == XCLIENT_EVENT_MOUSE_DOWN ||
-                ev.type == XCLIENT_EVENT_MOUSE_UP ||
-                ev.type == XCLIENT_EVENT_MOUSE_WHEEL) {
-                msg->words[1] = (unsigned long)(long)ev.x;
-                msg->words[2] = (unsigned long)(long)ev.y;
-                msg->words[3] = ev.button;
-                msg->words[4] = (unsigned long)(long)ev.wheel;
-            } else if (event_is_geometry(ev.type)) {
-                msg->words[1] = ev.width;
-                msg->words[2] = ev.height;
-                msg->words[3] = ev.old_width;
-                msg->words[4] = ev.old_height;
-            } else {
-                msg->words[1] = ev.keycode;
-                msg->words[2] = ev.pressed;
-                msg->words[3] = ev.mods;
-                msg->words[4] = ev.ch;
+            break;
+        }
+        case XCLIENT_OP_GET_EVENTS: {
+            xserver_window_t *w = window_by_id((unsigned int)msg->words[0]);
+            if (!w) {
+                msg->code = -22;
+                break;
             }
+            int count = 0;
+            memset(msg->words, 0, sizeof(msg->words));
+            while (count < 2 && w->ev_tail != w->ev_head) {
+                xclient_event_t ev = w->events[w->ev_tail];
+                w->ev_tail = (w->ev_tail + 1) % XSERVER_EVENT_QUEUE;
+                xserver_pack_event_words(&ev, &msg->words[count * 5]);
+                count++;
+            }
+            msg->code = count;
             break;
         }
         default:
