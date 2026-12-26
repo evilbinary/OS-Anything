@@ -28,6 +28,19 @@ static oa_input_event_t g_input_queue[USB_INPUT_QUEUE];
 static unsigned int g_input_head;
 static unsigned int g_input_tail;
 static unsigned long g_input_dropped;
+static int g_service_ep;
+static mk_msg_t g_deferred_msgs[8];
+static int g_deferred_n;
+
+static void usb_hid_poll_due(void) {
+    static unsigned long last_ms;
+    unsigned long now = (unsigned long)oa_clock_ms();
+    if (last_ms != 0 && now >= last_ms && now - last_ms < 4UL) {
+        return;
+    }
+    last_ms = now ? now : 1;
+    usb_xhci_hid_poll();
+}
 
 static void input_queue_push(const oa_input_event_t *ev, void *ctx) {
     (void)ctx;
@@ -62,8 +75,7 @@ static void handle_input_request(mk_msg_t *msg) {
         return;
     }
     if (msg->label == OA_INPUT_IPC_OP_POLL) {
-        usb_xhci_hid_poll();
-        (void)touch_poll();
+        usb_hid_poll_due();
         msg->words[OA_INPUT_IPC_WORD_KB_READY] =
             (unsigned long)usb_xhci_hid_keyboard_ready();
         msg->words[OA_INPUT_IPC_WORD_MOUSE_READY] =
@@ -95,6 +107,41 @@ static void handle_input_request(mk_msg_t *msg) {
     msg->code = -22;
 }
 
+static void usb_service_yield(void) {
+    if (g_service_ep <= 0) {
+        return;
+    }
+    mk_msg_t msg;
+    int burst = 0;
+    while (burst < 8 && mk_ipc_try_recv(g_service_ep, &msg) == 0) {
+        if (msg.label == OA_INPUT_IPC_OP_POLL ||
+            msg.label == OA_INPUT_IPC_OP_READ) {
+            handle_input_request(&msg);
+            msg.label = MK_OP_REPLY;
+            mk_ipc_reply(&msg);
+        } else if (g_deferred_n < (int)(sizeof(g_deferred_msgs) /
+                                       sizeof(g_deferred_msgs[0]))) {
+            g_deferred_msgs[g_deferred_n++] = msg;
+        } else {
+            msg.label = MK_OP_REPLY;
+            msg.code = -11;
+            mk_ipc_reply(&msg);
+        }
+        burst++;
+    }
+}
+
+static void usb_service_dispatch(mk_msg_t *msg) {
+    if (msg->label == OA_INPUT_IPC_OP_POLL ||
+        msg->label == OA_INPUT_IPC_OP_READ) {
+        handle_input_request(msg);
+    } else {
+        msg->code = block_service_handle(msg);
+    }
+    msg->label = MK_OP_REPLY;
+    mk_ipc_reply(msg);
+}
+
 int main(void) {
     if (block_service_init() != 0) {
         mk_console_puts("[usb] block init failed\n");
@@ -104,11 +151,13 @@ int main(void) {
     }
     usb_xhci_hid_set_event_sink(input_queue_push, 0);
     touch_himax_set_event_sink(input_queue_push, 0);
+    touch_himax_set_yield(usb_service_yield);
     int touch_rc = touch_init();
     int ep = OA_APP_ENDPOINT;
     if (ep <= 0) {
         ep = MK_EP_BLOCK;
     }
+    g_service_ep = ep;
     (void)mk_service_register(OA_INPUT_IPC_SERVICE_NAME, 1, ep);
     {
         char line[96];
@@ -133,18 +182,24 @@ int main(void) {
         }
         int burst = 0;
         do {
-            if (msg.label == OA_INPUT_IPC_OP_POLL ||
-                msg.label == OA_INPUT_IPC_OP_READ) {
-                handle_input_request(&msg);
-            } else {
-                msg.code = block_service_handle(&msg);
-            }
-            msg.label = MK_OP_REPLY;
-            mk_ipc_reply(&msg);
+            usb_service_dispatch(&msg);
             if (++burst >= 16) {
                 break;
             }
         } while (mk_ipc_try_recv(ep, &msg) == 0);
+        (void)touch_poll();
+        for (int i = 0; i < g_deferred_n; i++) {
+            mk_msg_t deferred = g_deferred_msgs[i];
+            if (deferred.label == OA_INPUT_IPC_OP_POLL ||
+                deferred.label == OA_INPUT_IPC_OP_READ) {
+                handle_input_request(&deferred);
+            } else {
+                deferred.code = block_service_handle(&deferred);
+            }
+            deferred.label = MK_OP_REPLY;
+            mk_ipc_reply(&deferred);
+        }
+        g_deferred_n = 0;
         usb_xhci_poll();
         unsigned long now_ms = (unsigned long)oa_clock_ms();
         if (last_diag_ms == 0) {

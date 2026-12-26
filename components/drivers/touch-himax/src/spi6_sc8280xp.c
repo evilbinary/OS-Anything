@@ -15,6 +15,7 @@
 #include "mk.h"
 #include "tlmm_gpio_sc8280xp.h"
 #include "touch_himax_log.h"
+#include "touch_himax.h"
 
 typedef unsigned char u8;
 typedef unsigned int u32;
@@ -296,6 +297,7 @@ int spi6_sc8280xp_xfer_stream(const unsigned char *cmd, unsigned int cmd_len,
         return -1;
     }
     while (off < rx_len) {
+        touch_himax_yield();
         u32 chunk = rx_len - off;
         u32 data_off;
         u32 xlen;

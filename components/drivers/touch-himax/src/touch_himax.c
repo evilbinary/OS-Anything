@@ -91,6 +91,7 @@ typedef long long i64;
 static int g_touch_ready;
 static oa_input_emit_fn g_emit;
 static void *g_emit_ctx;
+static touch_yield_fn g_touch_yield;
 static unsigned long g_touch_polls;
 static unsigned long g_touch_frames;
 static unsigned long g_touch_events;
@@ -610,6 +611,16 @@ void touch_get_stats(unsigned long *polls, unsigned long *frames,
 void touch_himax_set_event_sink(oa_input_emit_fn sink, void *ctx) {
     g_emit = sink;
     g_emit_ctx = ctx;
+}
+
+void touch_himax_set_yield(touch_yield_fn fn) {
+    g_touch_yield = fn;
+}
+
+void touch_himax_yield(void) {
+    if (g_touch_yield) {
+        g_touch_yield();
+    }
 }
 
 int touch_init(void) {
