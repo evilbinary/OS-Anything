@@ -209,19 +209,23 @@ int main(void) {
             last_diag_ms = now_ms;
             unsigned long hp = 0, mr = 0, me = 0, kr = 0, rst = 0;
             unsigned long tp = 0, tf = 0, te = 0;
+            unsigned long edge = 0, rd = 0, fail = 0, fb = 0;
             unsigned long mep = 0, mfl = 0, mdeq = 0, mtrb = 0, mctx = 0;
             unsigned int ti = 0;
             usb_xhci_hid_get_stats(&hp, &mr, &me, &kr, &rst);
             touch_get_stats(&tp, &tf, &te, &ti);
+            touch_get_debug_stats(&edge, &rd, &fail, &fb);
             usb_xhci_hid_mouse_debug(&mep, &mfl, &mdeq, &mtrb, &mctx);
-            char diag[256];
+            char diag[320];
             int dn = oa_snprintf(
                 diag, sizeof(diag),
                 "[usb] diag hp=%lu mr=%lu me=%lu kr=%lu rst=%lu q=%u "
-                "drop=%lu tp=%lu tf=%lu te=%lu ti=%u mep=%02lx mfl=%lx "
+                "drop=%lu tp=%lu tf=%lu te=%lu ti=%u edge=%lu rd=%lu "
+                "fail=%lu fb=%lu mep=%02lx mfl=%lx "
                 "mdeq=%08lx mtrb=%08lx mctx=%08lx\n",
                 hp, mr, me, kr, rst, input_queue_count(), g_input_dropped,
-                tp, tf, te, ti, mep, mfl, mdeq, mtrb, mctx);
+                tp, tf, te, ti, edge, rd, fail, fb, mep, mfl, mdeq, mtrb,
+                mctx);
             if (dn > 0) {
                 (void)oa_write(1, diag, (unsigned long)dn);
             }

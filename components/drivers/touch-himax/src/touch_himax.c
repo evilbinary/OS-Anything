@@ -95,6 +95,10 @@ static touch_yield_fn g_touch_yield;
 static unsigned long g_touch_polls;
 static unsigned long g_touch_frames;
 static unsigned long g_touch_events;
+static unsigned long g_touch_edges;
+static unsigned long g_touch_reads;
+static unsigned long g_touch_fails;
+static unsigned long g_touch_fallbacks;
 static unsigned int g_touch_int_level;
 static unsigned long g_touch_next_ms;
 static unsigned long g_touch_fallback_ms;
@@ -107,6 +111,16 @@ static struct {
     u32 y;
     int down;
 } touch_last;
+static u32 touch_latest_x;
+static u32 touch_latest_y;
+static u32 touch_latest_pressure;
+static int touch_move_pending;
+static unsigned long touch_last_move_ms;
+
+#define TOUCH_MOVE_FLUSH_MS 10u
+#define TOUCH_QUIET_MS 8u
+#define TOUCH_IDLE_QUIET_MS 24u
+#define TOUCH_READ_TRIES 6
 
 void touch_himax_log(const char *fmt, ...) {
     char buf[256];
@@ -608,6 +622,14 @@ void touch_get_stats(unsigned long *polls, unsigned long *frames,
     }
 }
 
+void touch_get_debug_stats(unsigned long *edges, unsigned long *reads,
+                           unsigned long *fails, unsigned long *fallbacks) {
+    if (edges) *edges = g_touch_edges;
+    if (reads) *reads = g_touch_reads;
+    if (fails) *fails = g_touch_fails;
+    if (fallbacks) *fallbacks = g_touch_fallbacks;
+}
+
 void touch_himax_set_event_sink(oa_input_emit_fn sink, void *ctx) {
     g_emit = sink;
     g_emit_ctx = ctx;
@@ -678,6 +700,23 @@ int touch_init(void) {
     return 0;
 }
 
+static int touch_flush_move(unsigned long now, int force) {
+    if (!touch_last.down || !touch_move_pending) {
+        return 0;
+    }
+    if (!force &&
+        (touch_last_move_ms == 0 ||
+         now < touch_last_move_ms + TOUCH_MOVE_FLUSH_MS)) {
+        return 0;
+    }
+    touch_push_event(touch_latest_x, touch_latest_y, touch_latest_pressure, 1);
+    touch_last.x = touch_latest_x;
+    touch_last.y = touch_latest_y;
+    touch_last_move_ms = now;
+    touch_move_pending = 0;
+    return 1;
+}
+
 int touch_poll(void) {
     static int error_logged;
     static int warmup_frames = 3;
@@ -691,25 +730,37 @@ int touch_poll(void) {
     }
     g_touch_polls++;
     unsigned long now = (unsigned long)oa_clock_ms();
+    ret = touch_flush_move(now, 0);
+
     if (g_touch_next_ms != 0 && now < g_touch_next_ms) {
-        return 0;
+        return ret;
     }
     g_touch_int_level = tlmm_gpio_sc8280xp_input(TOUCH_INT_PIN);
-    int edge = tlmm_gpio_sc8280xp_irq_take(TOUCH_INT_PIN);
-    if (!edge && g_touch_int_level &&
-        g_touch_fallback_ms != 0 && now < g_touch_fallback_ms) {
-        /* No new record and still inside the fallback window. */
-        return 0;
+    g_touch_fallbacks++;
+    int read_ok = 0;
+    for (int attempt = 0; attempt < TOUCH_READ_TRIES; attempt++) {
+        g_touch_reads++;
+        if (himax_read_valid_frame() == 0) {
+            read_ok = 1;
+            break;
+        }
+        g_touch_fails++;
+        if (attempt + 1 < TOUCH_READ_TRIES) {
+            touch_himax_yield();
+        }
     }
-    if (himax_read_valid_frame() != 0) {
+    if (!read_ok) {
         if (!error_logged) {
             touch_himax_log("[touch] frame read failed\n");
             error_logged = 1;
         }
-        g_touch_next_ms = now + 8u;
-        g_touch_fallback_ms = now + 12u;
-        return 0;
+        unsigned long done = (unsigned long)oa_clock_ms();
+        g_touch_next_ms =
+            done + (touch_last.down ? TOUCH_QUIET_MS : TOUCH_IDLE_QUIET_MS);
+        g_touch_fallback_ms = g_touch_next_ms;
+        return ret;
     }
+    now = (unsigned long)oa_clock_ms();
     g_touch_frames++;
     if (warmup_frames > 0) {
         warmup_frames--;
@@ -719,18 +770,22 @@ int touch_poll(void) {
     int maxv = touch_find_peak(&mr, &mc);
     if (maxv < TOUCH_THRESHOLD) {
         if (touch_last.down) {
-            touch_push_event(touch_last.x, touch_last.y, 0, 0);
+            touch_push_event(touch_latest_x, touch_latest_y, 0, 0);
+            touch_last.x = touch_latest_x;
+            touch_last.y = touch_latest_y;
             touch_last.down = 0;
+            touch_move_pending = 0;
+            touch_last_move_ms = now;
             ret = 1;
         }
         goto schedule;
     }
     touch_centroid(mr, mc, maxv, &x, &y);
-    int dx = (int)x - (int)touch_last.x;
-    int dy = (int)y - (int)touch_last.y;
-    if (dx < 0) dx = -dx;
-    if (dy < 0) dy = -dy;
-    if (!touch_last.down || dx > 2 || dy > 2) {
+    touch_latest_x = x;
+    touch_latest_y = y;
+    touch_latest_pressure = (u32)maxv;
+    if (!touch_last.down) {
+        /* Press edges bypass movement coalescing. */
         touch_push_event(x, y, (u32)maxv, 1);
         if (event_logged < 8) {
             int lx = 0, ly = 0;
@@ -743,16 +798,30 @@ int touch_poll(void) {
         touch_last.x = x;
         touch_last.y = y;
         touch_last.down = 1;
+        touch_move_pending = 0;
+        touch_last_move_ms = now;
         ret = 1;
+    } else {
+        int dx = (int)x - (int)touch_last.x;
+        int dy = (int)y - (int)touch_last.y;
+        if (dx < 0) dx = -dx;
+        if (dy < 0) dy = -dy;
+        if (dx > 2 || dy > 2) {
+            touch_move_pending = 1;
+            if (touch_flush_move(now, 0)) {
+                ret = 1;
+            }
+        }
     }
 schedule:
     {
-        /* Raw mode streams ~125 Hz records (~2.5 ms SPI read each).  Sample
-         * slowly while idle and faster during touch, and let latched edges
-         * pick the read right after a record boundary. */
-        unsigned long period = touch_last.down ? 10u : 25u;
-        g_touch_next_ms = now + period;
-        g_touch_fallback_ms = now + period + 5u;
+        /* Quiet gap after a complete read, not from its start: a read takes
+         * ~5 ms, so starting the next one mid-transfer tears the report. */
+        unsigned long quiet =
+            touch_last.down ? TOUCH_QUIET_MS : TOUCH_IDLE_QUIET_MS;
+        unsigned long done = (unsigned long)oa_clock_ms();
+        g_touch_next_ms = done + quiet;
+        g_touch_fallback_ms = g_touch_next_ms;
     }
     return ret;
 }

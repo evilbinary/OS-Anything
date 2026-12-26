@@ -23,5 +23,7 @@ void touch_himax_yield(void);
 void touch_himax_set_event_sink(oa_input_emit_fn sink, void *ctx);
 void touch_get_stats(unsigned long *polls, unsigned long *frames,
                      unsigned long *events, unsigned int *int_level);
+void touch_get_debug_stats(unsigned long *edges, unsigned long *reads,
+                           unsigned long *fails, unsigned long *fallbacks);
 
 #endif /* OA_TOUCH_HIMAX_H */
