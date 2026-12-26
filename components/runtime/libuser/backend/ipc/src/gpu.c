@@ -114,10 +114,46 @@ static int gpu_handle_alloc(void) {
     return GPU_IPC_NO_MEMORY;
 }
 
+/* Optional service discovery for processes that did not declare gpu.v1 in
+ * their assembly bindings (for example the desktop compositor).  Profiles
+ * without a gpu service simply get GPU_IPC_NO_DEVICE and fall back. */
+static int gpu_optional_endpoint(const char *name) {
+    if (name && name[0] && !gpu_text_same(name, "gpu") &&
+        !gpu_text_same(name, "gpu0")) {
+        return 0;
+    }
+    service_cap_handle_t cap;
+    int rc = oa_service_cap_request("gpu", 1, 0, &cap);
+    if (rc == 0 && cap.binding == SERVICE_BINDING_IPC && cap.endpoint > 0 &&
+        cap.cap != 0) {
+        return cap.endpoint;
+    }
+    return 0;
+}
+
 OA_GPU_WEAK int gpu_open(const char *name) {
     const oa_gpu_device_t *device = gpu_device_by_name(name);
     if (!device) {
-        return GPU_IPC_NO_DEVICE;
+        int ep = gpu_optional_endpoint(name);
+        if (ep <= 0) {
+            return GPU_IPC_NO_DEVICE;
+        }
+        int slot = gpu_handle_alloc();
+        if (slot < 0) {
+            return slot;
+        }
+        gpu_handle_t *h = &g_handles[slot];
+        memset(h, 0, sizeof(*h));
+        h->endpoint = ep;
+        g_gpu_call_ep = ep;
+        long remote = gpu_ipc_open(name ? name : "");
+        if (remote < 0) {
+            return (int)remote;
+        }
+        h->used = 1;
+        h->binding = OA_GPU_BINDING_IPC;
+        h->remote_dev = (int)remote;
+        return slot;
     }
     int slot = gpu_handle_alloc();
     if (slot < 0) {
