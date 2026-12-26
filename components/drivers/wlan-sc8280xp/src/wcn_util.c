@@ -83,6 +83,10 @@ void wcn_delay_us(unsigned microseconds) {
 #define WCN_LOG_BYTES 4096u
 #define WCN_LOG_LINE  512u
 
+/* WLAN console output is disabled while bringing up the GPU; set to 1 to
+ * restore WCN/PCIe boot and runtime logs. */
+#define WCN_CONSOLE_LOG 0
+
 static char log_ring[WCN_LOG_BYTES];
 static unsigned log_len;
 
@@ -114,6 +118,7 @@ void wcn_log_flush_deferred(void) {
     /* Deliver line-by-line.  Async sends only fail if the console queue is
      * momentarily full; yield and retry the same line rather than dropping
      * the critical boot history. */
+#if WCN_CONSOLE_LOG
     unsigned off = 0;
     while (off < defer_len) {
         unsigned end = off;
@@ -134,6 +139,7 @@ void wcn_log_flush_deferred(void) {
         }
         off = end;
     }
+#endif
     defer_len = 0;
 }
 
@@ -160,11 +166,15 @@ void wcn_log_append_raw(const char *s, unsigned bytes) {
         return;
     }
     log_append(s, bytes);
+#if WCN_CONSOLE_LOG
     if (defer_active) {
         defer_append(s, bytes);
     } else {
         (void)mk_console_write_async(s, (unsigned long)bytes);
     }
+#else
+    (void)defer_append;
+#endif
 }
 
 void wcn_log_sync(const char *msg) {
@@ -180,11 +190,15 @@ void wcn_log_sync(const char *msg) {
     if (n >= (int)sizeof(line)) {
         n = (int)sizeof(line) - 1;
     }
+#if WCN_CONSOLE_LOG
     if (defer_active) {
         defer_append(line, (unsigned)n);
     } else {
         (void)mk_console_write(line, (unsigned long)n);
     }
+#else
+    (void)defer_append;
+#endif
     log_append(line, (unsigned)n);
 }
 
@@ -234,11 +248,15 @@ void wcn_log(const char *format, ...) {
     if (used < 1) {
         return;
     }
+#if WCN_CONSOLE_LOG
     if (defer_active) {
         defer_append(line, (unsigned)used);
     } else {
         (void)mk_console_write_async(line, (unsigned long)used);
     }
+#else
+    (void)defer_append;
+#endif
     log_append(line, (unsigned)used);
 }
 
