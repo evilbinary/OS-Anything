@@ -25,5 +25,7 @@ void tlmm_gpio_sc8280xp_config(unsigned int pin, unsigned int func);
 void tlmm_gpio_sc8280xp_pull(unsigned int pin, unsigned int pull);
 void tlmm_gpio_sc8280xp_output(unsigned int pin, unsigned int value);
 unsigned int tlmm_gpio_sc8280xp_input(unsigned int pin);
+void tlmm_gpio_sc8280xp_irq_falling(unsigned int pin);
+int tlmm_gpio_sc8280xp_irq_take(unsigned int pin);
 
 #endif /* OA_TLMM_GPIO_SC8280XP_H */

@@ -104,3 +104,30 @@ unsigned int tlmm_gpio_sc8280xp_input(unsigned int pin) {
     }
     return tlmm_rd(pin, 0x04) & 1u;
 }
+
+/* Enable falling-edge raw status latching on an input pin without routing a
+ * summary IRQ to the CPU.  The Himax touch record pulse is only ~25 us wide,
+ * so polling the GPIO level misses most frames; the latched status bit lets a
+ * 200 Hz poll observe every edge.  Matches pinctrl-msm sc8280xp intr_cfg:
+ * raw_status_en bit4, polarity bit1, falling edge detection bits2:3 = 2. */
+void tlmm_gpio_sc8280xp_irq_falling(unsigned int pin) {
+    if (!g_tlmm) {
+        return;
+    }
+    u32 cfg = tlmm_rd(pin, 0x08);
+    cfg &= ~((3u << 2) | (1u << 1) | 1u);
+    cfg |= (2u << 2) | (1u << 1) | (1u << 4);
+    tlmm_wr(pin, 0x08, cfg);
+    tlmm_wr(pin, 0x0c, 0); /* sc8280xp acks by writing 0 */
+}
+
+int tlmm_gpio_sc8280xp_irq_take(unsigned int pin) {
+    if (!g_tlmm) {
+        return 0;
+    }
+    if (tlmm_rd(pin, 0x0c) & 1u) {
+        tlmm_wr(pin, 0x0c, 0);
+        return 1;
+    }
+    return 0;
+}

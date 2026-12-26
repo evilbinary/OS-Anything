@@ -77,6 +77,11 @@ typedef long long i64;
 #define TOUCH_ROWS 40
 #define TOUCH_COLS 60
 #define TOUCH_GRID_BYTES (TOUCH_ROWS * TOUCH_COLS * 2)
+#define TOUCH_REPORT_BYTES (TOUCH_GRID_OFFSET + TOUCH_GRID_BYTES + 256)
+#define TOUCH_LEGACY_REPORT_BYTES 5132
+#define TOUCH_STREAM_MARKER 0xa55a
+#define TOUCH_SANE_LOW 0x7e00
+#define TOUCH_SANE_HIGH 0x8200
 #define TOUCH_BASELINE 0x7ffe
 #define TOUCH_THRESHOLD 800
 #define TOUCH_CMF_EXCLUSION 250
@@ -86,7 +91,14 @@ typedef long long i64;
 static int g_touch_ready;
 static oa_input_emit_fn g_emit;
 static void *g_emit_ctx;
+static unsigned long g_touch_polls;
+static unsigned long g_touch_frames;
+static unsigned long g_touch_events;
+static unsigned int g_touch_int_level;
+static unsigned long g_touch_next_ms;
+static unsigned long g_touch_fallback_ms;
 static u8 touch_stack[TOUCH_STACK_BYTES] __attribute__((aligned(16)));
+static int g_touch_report_bytes;
 static i16 touch_grid[TOUCH_ROWS][TOUCH_COLS];
 
 static struct {
@@ -154,7 +166,11 @@ static void touch_gpio_setup(void) {
     tlmm_gpio_sc8280xp_output(TOUCH_RESET_PIN, 1);
 
     tlmm_gpio_sc8280xp_config(TOUCH_INT_PIN, TLMM_GPIO_FUNC_INPUT);
-    tlmm_gpio_sc8280xp_pull(TOUCH_INT_PIN, TLMM_GPIO_PULL_NONE);
+    /* Himax IRQ is active-low/open-drain; Gaokun3 relies on pull-up so an
+     * idle line reads high.  The line pulses low for only ~25 us every ~8 ms,
+     * so latch falling edges in TLMM rather than sampling the level. */
+    tlmm_gpio_sc8280xp_pull(TOUCH_INT_PIN, TLMM_GPIO_PULL_UP);
+    tlmm_gpio_sc8280xp_irq_falling(TOUCH_INT_PIN);
 }
 
 static void touch_pin_reset(void) {
@@ -162,16 +178,6 @@ static void touch_pin_reset(void) {
     touch_delay_us(50000);
     tlmm_gpio_sc8280xp_output(TOUCH_RESET_PIN, 1);
     touch_delay_us(200000);
-}
-
-static int touch_wait_frame(void) {
-    for (int i = 0; i < 5000; i++) {
-        if (!tlmm_gpio_sc8280xp_input(TOUCH_INT_PIN)) {
-            return 1;
-        }
-        touch_delay_us(1);
-    }
-    return 0;
 }
 
 /* ---- Himax AHB over SPI -------------------------------------------------- */
@@ -330,6 +336,62 @@ static int himax_event_read(u8 *buf, int len) {
         return -1;
     }
     return spi6_sc8280xp_xfer_stream(cmd, sizeof(cmd), buf, (u32)len);
+}
+
+/* Raw frames are only 125 Hz and overlap panel updates: verify the 0xa55a
+ * marker and the full-report 16-bit zero checksum before trusting a grid.
+ * Without this a torn read produces random peaks and wild cursor jumps. */
+static int touch_report_checksum_ok(const u8 *buf, int bytes) {
+    if (!buf || bytes < TOUCH_GRID_OFFSET + TOUCH_GRID_BYTES ||
+        (bytes & 1)) {
+        return 0;
+    }
+    if ((u16)(buf[0] | ((u16)buf[1] << 8)) != TOUCH_STREAM_MARKER) {
+        return 0;
+    }
+    u32 sum = 0;
+    int nonzero = 0;
+    for (int i = 2; i < bytes; i += 2) {
+        u16 w = (u16)(buf[i] | ((u16)buf[i + 1] << 8));
+        sum += w;
+        if (w) {
+            nonzero = 1;
+        }
+    }
+    return nonzero && ((sum & 0xffffu) == 0);
+}
+
+static int touch_report_grid_sane(const u8 *buf) {
+    const u8 *raw = buf + TOUCH_GRID_OFFSET;
+    int sane = 0;
+    for (int i = 0; i < TOUCH_ROWS * TOUCH_COLS; i++) {
+        u16 v = (u16)(raw[i * 2] | ((u16)raw[i * 2 + 1] << 8));
+        if (v >= TOUCH_SANE_LOW && v <= TOUCH_SANE_HIGH) {
+            sane++;
+        }
+    }
+    return sane * 100 >= TOUCH_ROWS * TOUCH_COLS * 90;
+}
+
+static int himax_read_valid_frame(void) {
+    int first = g_touch_report_bytes ? g_touch_report_bytes
+                                     : TOUCH_REPORT_BYTES;
+    if (himax_event_read(touch_stack, first) == 0 &&
+        touch_report_checksum_ok(touch_stack, first) &&
+        touch_report_grid_sane(touch_stack)) {
+        g_touch_report_bytes = first;
+        return 0;
+    }
+    if (g_touch_report_bytes == 0) {
+        int second = TOUCH_LEGACY_REPORT_BYTES;
+        if (himax_event_read(touch_stack, second) == 0 &&
+            touch_report_checksum_ok(touch_stack, second) &&
+            touch_report_grid_sane(touch_stack)) {
+            g_touch_report_bytes = second;
+            return 0;
+        }
+    }
+    return -1;
 }
 
 static int himax_raw_ready(void) {
@@ -511,6 +573,7 @@ static void touch_push_event(u32 x, u32 y, u32 pressure, u32 down) {
     if (!g_emit) {
         return;
     }
+    g_touch_events++;
     touch_map_to_display(x, y, &lx, &ly);
     oa_input_event_t ev;
     ev.type = OA_INPUT_EVENT_TOUCH;
@@ -526,6 +589,22 @@ static void touch_push_event(u32 x, u32 y, u32 pressure, u32 down) {
 
 int touch_ready(void) {
     return g_touch_ready;
+}
+
+void touch_get_stats(unsigned long *polls, unsigned long *frames,
+                     unsigned long *events, unsigned int *int_level) {
+    if (polls) {
+        *polls = g_touch_polls;
+    }
+    if (frames) {
+        *frames = g_touch_frames;
+    }
+    if (events) {
+        *events = g_touch_events;
+    }
+    if (int_level) {
+        *int_level = g_touch_int_level;
+    }
 }
 
 void touch_himax_set_event_sink(oa_input_emit_fn sink, void *ctx) {
@@ -594,24 +673,36 @@ int touch_poll(void) {
     static int event_logged;
     u32 x = 0, y = 0;
     int mr = 0, mc = 0;
+    int ret = 0;
 
     if (!g_touch_ready) {
         return 0;
     }
-    if (!touch_wait_frame()) {
+    g_touch_polls++;
+    unsigned long now = (unsigned long)oa_clock_ms();
+    if (g_touch_next_ms != 0 && now < g_touch_next_ms) {
         return 0;
     }
-    if (himax_event_read(touch_stack, sizeof(touch_stack)) != 0) {
+    g_touch_int_level = tlmm_gpio_sc8280xp_input(TOUCH_INT_PIN);
+    int edge = tlmm_gpio_sc8280xp_irq_take(TOUCH_INT_PIN);
+    if (!edge && g_touch_int_level &&
+        g_touch_fallback_ms != 0 && now < g_touch_fallback_ms) {
+        /* No new record and still inside the fallback window. */
+        return 0;
+    }
+    if (himax_read_valid_frame() != 0) {
         if (!error_logged) {
             touch_himax_log("[touch] frame read failed\n");
             error_logged = 1;
         }
-        touch_delay_us(10000);
+        g_touch_next_ms = now + 8u;
+        g_touch_fallback_ms = now + 12u;
         return 0;
     }
+    g_touch_frames++;
     if (warmup_frames > 0) {
         warmup_frames--;
-        return 0;
+        goto schedule;
     }
     touch_preprocess_frame();
     int maxv = touch_find_peak(&mr, &mc);
@@ -619,12 +710,16 @@ int touch_poll(void) {
         if (touch_last.down) {
             touch_push_event(touch_last.x, touch_last.y, 0, 0);
             touch_last.down = 0;
-            return 1;
+            ret = 1;
         }
-        return 0;
+        goto schedule;
     }
     touch_centroid(mr, mc, maxv, &x, &y);
-    if (!touch_last.down || x != touch_last.x || y != touch_last.y) {
+    int dx = (int)x - (int)touch_last.x;
+    int dy = (int)y - (int)touch_last.y;
+    if (dx < 0) dx = -dx;
+    if (dy < 0) dy = -dy;
+    if (!touch_last.down || dx > 2 || dy > 2) {
         touch_push_event(x, y, (u32)maxv, 1);
         if (event_logged < 8) {
             int lx = 0, ly = 0;
@@ -637,7 +732,16 @@ int touch_poll(void) {
         touch_last.x = x;
         touch_last.y = y;
         touch_last.down = 1;
-        return 1;
+        ret = 1;
     }
-    return 0;
+schedule:
+    {
+        /* Raw mode streams ~125 Hz records (~2.5 ms SPI read each).  Sample
+         * slowly while idle and faster during touch, and let latched edges
+         * pick the read right after a record boundary. */
+        unsigned long period = touch_last.down ? 10u : 25u;
+        g_touch_next_ms = now + period;
+        g_touch_fallback_ms = now + period + 5u;
+    }
+    return ret;
 }
