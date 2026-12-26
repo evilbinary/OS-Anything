@@ -243,6 +243,11 @@ int task_spawn_elf(const unsigned char *elf, unsigned long size,
                           entry ? entry->mmio_size : 0);
     if (pid > 0) {
         process_set_parent(pid, 0);
+        if (entry && entry->endpoint > 0) {
+            (void)ipc_create((unsigned int)entry->endpoint, pid);
+            ipc_grant(pid, (unsigned int)entry->endpoint);
+            flush_pending_grants(entry->endpoint);
+        }
         queue_app_grants(pid, entry);
         oa_kernel_wake(pid);
     }

@@ -147,11 +147,13 @@ assembly:
   apps:
     service:
       component: service
+      embed: true
       endpoint: 5
-      grants: [1]
+      grants: [1, 4]
       startup: true
     console:
       component: console
+      embed: true
       endpoint: 1
       grants: [5]
       boot_uart: true
@@ -161,18 +163,22 @@ assembly:
         log_file: /fat/BOOTLOG.TXT
     clock:
       component: clock
+      embed: true
       endpoint: 2
       grants: [1, 5]
       startup: true
     init:
       component: init
-      grants: [1, 2, 3, 5]
+      embed: true
+      grants: [1, 2, 3, 4, 5]
     usb:
       component: system/usb
+      embed: true
       grants: [1, 2, 5]
       startup: true
     vfs:
       component: system/vfs
+      embed: true
       endpoint: 4
       root: { path: /fat, device: usbblk, fs: fat32 }
       grants: [1, 2, 5]
@@ -211,7 +217,7 @@ policy:
 
 build:
   reproducible: true
-  embed_all_users: true
+  embed_all_users: false
   user_libs:
     - iface
     - runtime-core
@@ -221,6 +227,12 @@ build:
     - xclient
     - ewokos-desktop
   user_files:
+    - { path: bin/wlan, app: wlan }
+    - { path: bin/dev, app: dev }
+    - { path: bin/worker, app: worker }
+    - { path: bin/shell, app: shell }
+    - { path: bin/xserver, app: xserver }
+    - { path: bin/desktop, app: desktop }
     - { path: etc/desk, source_dir: components/thirdparty/ewokos-desktop/resources/etc/desk }
     - { path: etc/desk/display.json, source: components/thirdparty/ewokos-desktop/resources/etc/display.json }
     - { path: etc/desk.json, source: components/thirdparty/ewokos-desktop/resources/etc/desk.json }

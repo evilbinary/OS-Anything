@@ -6,6 +6,9 @@
  */
 
 #include "mk.h"
+#include "fs.h"
+#include "fs_bulk.h"
+#include "libuser.h"
 
 #if defined(__has_include)
 #if __has_include("oa_startup.generated.h")
@@ -52,23 +55,86 @@ static int service_ready(const char *name) {
     return -1;
 }
 
+#define INIT_APP_MAX (48UL * 1024UL * 1024UL)
+
+static long spawn_app_file(const char *name) {
+    char path[64];
+    unsigned long n = 0;
+    const char prefix[] = "/bin/";
+    while (prefix[n] && n + 1 < sizeof(path)) {
+        path[n] = prefix[n];
+        n++;
+    }
+    for (unsigned long i = 0; name[i] && n + 1 < sizeof(path); i++) {
+        path[n++] = name[i];
+    }
+    path[n] = 0;
+    long fd = fs_open(path, FS_O_RDONLY);
+    if (fd < 0) {
+        return fd;
+    }
+    long buf = mk_mmap(0, (long)INIT_APP_MAX,
+                       OA_PROT_READ | OA_PROT_WRITE, 0, -1, 0);
+    if (buf <= 0) {
+        (void)fs_close((int)fd);
+        return buf < 0 ? buf : -12;
+    }
+    long total = fs_bulk_read((int)fd, (void *)buf, INIT_APP_MAX);
+    (void)fs_close((int)fd);
+    long pid = total > 0
+                   ? mk_exec_image((const void *)buf, (unsigned long)total,
+                                   name)
+                   : (total < 0 ? total : -22);
+    (void)mk_munmap(buf, (long)INIT_APP_MAX);
+    return pid;
+}
+
 int main(void) {
     long vfs_pid = -1;
     long shell_pid = -1;
     long cpu_count = mk_cpu_count();
+    unsigned long started = 0;
     for (unsigned long i = 0; i < OA_STARTUP_APP_COUNT; i++) {
         const oa_startup_app_t *app = &g_oa_startup_apps[i];
         if (!app->name || !app->name[0]) {
             continue;
         }
         long pid = mk_spawn(app->name);
-        if (pid > 0 && app->cpu >= 0 && cpu_count > 1) {
-            mk_set_affinity((int)pid, app->cpu);
+        if (pid > 0) {
+            started |= 1UL << i;
+            if (app->cpu >= 0 && cpu_count > 1) {
+                mk_set_affinity((int)pid, app->cpu);
+            }
+            if (same(app->name, "vfs")) {
+                vfs_pid = pid;
+            } else if (same(app->name, "shell")) {
+                shell_pid = pid;
+            }
         }
-        if (same(app->name, "vfs")) {
-            vfs_pid = pid;
-        } else if (same(app->name, "shell")) {
-            shell_pid = pid;
+    }
+
+    long vfs_ready = service_ready("vfs");
+    if (vfs_pid < 0 && vfs_ready > 0) {
+        vfs_pid = 0;
+    }
+    if (vfs_ready > 0) {
+        for (unsigned long i = 0; i < OA_STARTUP_APP_COUNT; i++) {
+            if (started & (1UL << i)) {
+                continue;
+            }
+            const oa_startup_app_t *app = &g_oa_startup_apps[i];
+            if (!app->name || !app->name[0]) {
+                continue;
+            }
+            long pid = spawn_app_file(app->name);
+            if (pid > 0) {
+                if (app->cpu >= 0 && cpu_count > 1) {
+                    mk_set_affinity((int)pid, app->cpu);
+                }
+                if (same(app->name, "shell")) {
+                    shell_pid = pid;
+                }
+            }
         }
     }
 
