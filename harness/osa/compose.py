@@ -5,10 +5,104 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from . import assembly, binding_plan, spec, system_builder, util
+from . import assembly, binding_plan, builder, spec, system_builder, util
+
+
+def _run_prebuild(
+    root: Path,
+    out_dir: Path,
+    plan: dict,
+    progress: Callable[[int, str], None] | None = None,
+) -> list[str]:
+    instances = (plan.get("assembly") or {}).get("instances") or {}
+    commands: list[tuple[str, str | list[str]]] = []
+    seen: set[str] = set()
+    try:
+        for name in sorted(instances):
+            component_id = instances[name].get("component_id")
+            if not component_id or component_id in seen:
+                continue
+            seen.add(component_id)
+            component = spec.load_component(root, str(component_id))
+            for entry in component.get("prebuild") or []:
+                if isinstance(entry, str) and entry.strip():
+                    commands.append((str(component_id), entry))
+                elif (
+                    isinstance(entry, list)
+                    and entry
+                    and all(isinstance(item, str) and item for item in entry)
+                ):
+                    commands.append((str(component_id), list(entry)))
+                else:
+                    raise RuntimeError(
+                        f"component {component_id} has invalid prebuild entry: {entry!r}"
+                    )
+    except Exception as exc:
+        return [str(exc)]
+
+    if not commands:
+        return []
+
+    env = builder.build_env(root)
+    replacements = {
+        "{python}": sys.executable,
+        "{root}": str(root),
+    }
+
+    def expand(value: str) -> str:
+        for key, replacement in replacements.items():
+            value = value.replace(key, replacement)
+        return value
+
+    log_path = out_dir / "build" / "prebuild.log"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    errors: list[str] = []
+    with log_path.open("a", encoding="utf-8") as log:
+        for component_id, entry in commands:
+            if progress:
+                progress(0, f"预构建 {component_id}")
+            if isinstance(entry, str):
+                command: str | list[str] = expand(entry)
+                shell = True
+                display = command
+            else:
+                command = [expand(item) for item in entry]
+                shell = False
+                display = " ".join(command)
+            log.write(f"\n$ {display}\n")
+            log.flush()
+            try:
+                proc = subprocess.run(
+                    command,
+                    cwd=root,
+                    env=env,
+                    shell=shell,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                )
+            except OSError as exc:
+                errors.append(f"prebuild failed for {component_id}: {exc}")
+                break
+            if proc.stdout:
+                log.write(proc.stdout)
+                log.flush()
+            if proc.returncode != 0:
+                tail = (proc.stdout or "")[-2000:]
+                detail = f": {tail.strip()}" if tail.strip() else ""
+                errors.append(
+                    f"prebuild failed for {component_id} ({proc.returncode}): "
+                    f"{display} (log: {log_path}){detail}"
+                )
+                break
+    return errors
 
 
 def _split_ref(ref: str):
@@ -381,17 +475,30 @@ def compose(
 
     build_result = None
     if do_build:
-        build_result = system_builder.build_system(
-            root,
-            family,
-            system,
-            plan,
-            toolchain,
-            out_dir,
-            implementation_name=implementation,
-            progress=progress,
-            jobs=jobs,
-        )
+        prebuild_errors = _run_prebuild(root, out_dir, plan, progress)
+        if prebuild_errors:
+            build_result = {
+                "ok": False,
+                "built": 0,
+                "skipped": 0,
+                "errors": prebuild_errors,
+                "manifest": {},
+                "manifest_path": None,
+                "image_dir": None,
+                "sim_dir": None,
+            }
+        else:
+            build_result = system_builder.build_system(
+                root,
+                family,
+                system,
+                plan,
+                toolchain,
+                out_dir,
+                implementation_name=implementation,
+                progress=progress,
+                jobs=jobs,
+            )
 
     if persist:
         summary = (
