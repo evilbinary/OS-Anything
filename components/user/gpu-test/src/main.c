@@ -1,0 +1,300 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: Apache-2.0
+ * Date: 2026-12-26
+ *
+ * GPU interface test: exercises both public ABIs through the GPU service.
+ *   - gpu.v1 high-level composition: caps / fill / copy / scale / blend / sync
+ *   - gpu-low.v1 low-level: caps / bo_import / bo_gpuva / submit / fence / status
+ * All test buffers are generic mk_dma_alloc() buffers whose physical address
+ * is imported into the GPU surface/BO.
+ */
+
+#include "gpu.h"
+#include "gpu_low.h"
+#include "libuser.h"
+#include "mk.h"
+
+typedef unsigned int u32;
+typedef unsigned long long u64;
+
+#define TEST_W 64U
+#define TEST_H 64U
+#define TEST_STRIDE (TEST_W * 4U)
+#define TEST_BYTES (TEST_W * TEST_H * 4U)
+#define LOW_TEST_SIZE 4096U
+#define LOW_CP_MEM_WRITE 0x3du
+
+static void log_line(const char *text) {
+    mk_console_puts("[gpu-test] ");
+    mk_console_puts(text);
+    mk_console_puts("\n");
+}
+
+static const char *ok_text(int ok) {
+    return ok ? "ok" : "failed";
+}
+
+static u32 pm4_parity(u32 value) {
+    u32 fold = 0;
+    for (unsigned i = 0; i < 8u; i++) {
+        fold ^= (value >> (i * 4u)) & 0xfu;
+    }
+    return (0x9669u >> fold) & 1u;
+}
+
+static u32 pm4_pkt7(u32 opcode, u32 count) {
+    return 0x70000000u | (count & 0x3fffu) |
+           (pm4_parity(count) << 15) | ((opcode & 0x7fu) << 16) |
+           (pm4_parity(opcode) << 23);
+}
+
+static u32 *dma_alloc_page(unsigned long size, u64 *pa_out) {
+    long va = mk_dma_alloc(size, 4096UL);
+    if (va <= 0) {
+        return 0;
+    }
+    long pa = mk_phys((const void *)(unsigned long)va);
+    if (pa <= 0) {
+        (void)mk_unmap_phys((unsigned long)va, size);
+        return 0;
+    }
+    memset((void *)(unsigned long)va, 0, size);
+    *pa_out = (u64)(unsigned long)pa;
+    return (u32 *)(unsigned long)va;
+}
+
+static int comp_test(int dev) {
+    char buf[192];
+    int ok = 1;
+    gpu_comp_caps_t caps;
+    int rc = gpu_comp_caps(dev, &caps);
+    if (rc != 0) {
+        oa_snprintf(buf, sizeof(buf), "comp caps failed rc=%d", rc);
+        log_line(buf);
+        return -1;
+    }
+    oa_snprintf(buf, sizeof(buf),
+                "comp caps flags=0x%x formats=0x%x align=%u max=%ux%u",
+                caps.flags, caps.formats, caps.align, caps.max_width,
+                caps.max_height);
+    log_line(buf);
+
+    u64 dst_pa = 0;
+    u64 src_pa = 0;
+    u32 *dst_mem = dma_alloc_page(TEST_BYTES, &dst_pa);
+    u32 *src_mem = dma_alloc_page(TEST_BYTES, &src_pa);
+    if (!dst_mem || !src_mem) {
+        log_line("comp dma alloc failed");
+        return -1;
+    }
+    gpu_surface_t dst = {
+        .phys = dst_pa,
+        .width = TEST_W,
+        .height = TEST_H,
+        .stride = TEST_STRIDE,
+        .format = GPU_FMT_ARGB8888,
+    };
+    gpu_surface_t src = dst;
+    src.phys = src_pa;
+    gpu_rect_t full = {0, 0, TEST_W, TEST_H};
+    gpu_rect_t half = {0, 0, TEST_W / 2u, TEST_H / 2u};
+
+    u32 fill_color = 0x11223344u;
+    rc = gpu_comp_fill(dev, &dst, &full, fill_color);
+    int pass = (rc == 0);
+    for (u32 i = 0; pass && i < TEST_W * TEST_H; i++) {
+        if (dst_mem[i] != fill_color) {
+            pass = 0;
+        }
+    }
+    oa_snprintf(buf, sizeof(buf), "comp fill %s rc=%d first=0x%08x px=%u",
+                ok_text(pass), rc, dst_mem[0], TEST_W * TEST_H);
+    log_line(buf);
+    ok = ok && pass;
+
+    u32 copy_color = 0x55667788u;
+    rc = gpu_comp_fill(dev, &src, &full, copy_color);
+    if (rc == 0) {
+        rc = gpu_comp_blit(dev, &src, &full, &dst, &full, 0);
+    }
+    pass = (rc == 0);
+    for (u32 i = 0; pass && i < TEST_W * TEST_H; i++) {
+        if (dst_mem[i] != copy_color) {
+            pass = 0;
+        }
+    }
+    oa_snprintf(buf, sizeof(buf), "comp copy %s rc=%d first=0x%08x",
+                ok_text(pass), rc, dst_mem[0]);
+    log_line(buf);
+    ok = ok && pass;
+
+    u32 scale_color = 0x00a1b2c3u;
+    rc = gpu_comp_fill(dev, &src, &half, scale_color);
+    if (rc == 0) {
+        rc = gpu_comp_blit(dev, &src, &half, &dst, &full, 0);
+    }
+    pass = (rc == 0);
+    for (u32 i = 0; pass && i < TEST_W * TEST_H; i++) {
+        if (dst_mem[i] != scale_color) {
+            pass = 0;
+        }
+    }
+    oa_snprintf(buf, sizeof(buf), "comp scale %s rc=%d first=0x%08x",
+                ok_text(pass), rc, dst_mem[0]);
+    log_line(buf);
+    ok = ok && pass;
+
+    rc = gpu_comp_fill(dev, &dst, &full, 0xff0000ffu);
+    if (rc == 0) {
+        rc = gpu_comp_fill(dev, &src, &full, 0x80ff0000u);
+    }
+    if (rc == 0) {
+        rc = gpu_comp_blit(dev, &src, &full, &dst, &full, GPU_BLIT_ALPHA);
+    }
+    u32 px = dst_mem[0];
+    u32 r = (px >> 16) & 0xffu;
+    u32 g = (px >> 8) & 0xffu;
+    u32 b = px & 0xffu;
+    u32 a = (px >> 24) & 0xffu;
+    pass = rc == 0 && r + 2u >= 128u && r <= 130u && g <= 3u &&
+           b + 2u >= 127u && b <= 129u && a >= 253u;
+    oa_snprintf(buf, sizeof(buf), "comp blend %s rc=%d rgba=0x%08x",
+                ok_text(pass), rc, px);
+    log_line(buf);
+    ok = ok && pass;
+
+    rc = gpu_comp_sync(dev);
+    pass = rc == 0;
+    oa_snprintf(buf, sizeof(buf), "comp sync %s rc=%d", ok_text(pass), rc);
+    log_line(buf);
+    ok = ok && pass;
+
+    (void)mk_unmap_phys((unsigned long)(uintptr_t)dst_mem, TEST_BYTES);
+    (void)mk_unmap_phys((unsigned long)(uintptr_t)src_mem, TEST_BYTES);
+    return ok ? 0 : -1;
+}
+
+static int low_test(int dev) {
+    char buf[192];
+    gpu_low_caps_t caps;
+    int rc = gpu_low_caps(dev, &caps);
+    if (rc != 0) {
+        oa_snprintf(buf, sizeof(buf), "low caps failed rc=%d", rc);
+        log_line(buf);
+        return -1;
+    }
+    oa_snprintf(buf, sizeof(buf),
+                "low caps ver=%u engines=0x%x va_bits=%u max_bo=%u",
+                caps.version, caps.engines, caps.va_bits, caps.max_bo_count);
+    log_line(buf);
+
+    u64 bo_pa = 0;
+    u32 *bo_mem = dma_alloc_page(LOW_TEST_SIZE, &bo_pa);
+    if (!bo_mem) {
+        log_line("low dma alloc failed");
+        return -1;
+    }
+    static const u32 magic[4] = {
+        0x13579bdfu, 0x2468ace0u, 0x0badc0deu, 0xfeedfaceu,
+    };
+    u64 dst_pa = bo_pa + 256u;
+    u32 *cmd = bo_mem;
+    u32 n = 0;
+    cmd[n++] = pm4_pkt7(LOW_CP_MEM_WRITE, 6);
+    cmd[n++] = (u32)dst_pa;
+    cmd[n++] = (u32)(dst_pa >> 32);
+    for (u32 i = 0; i < 4u; i++) {
+        cmd[n++] = magic[i];
+    }
+    (void)mk_cache_flush((unsigned long)(uintptr_t)bo_mem, LOW_TEST_SIZE);
+
+    gpu_bo_desc_t desc;
+    desc.phys = bo_pa;
+    desc.size = LOW_TEST_SIZE;
+    desc.flags = GPU_BO_FLAG_READ | GPU_BO_FLAG_WRITE;
+    gpu_bo_handle_t bo = GPU_BO_INVALID;
+    rc = gpu_low_bo_import(dev, &desc, &bo);
+    u64 gpu_va = 0;
+    if (rc == 0) {
+        rc = gpu_low_bo_gpuva(dev, bo, &gpu_va);
+    }
+    int import_ok = rc == 0 && bo != GPU_BO_INVALID && gpu_va == bo_pa;
+    oa_snprintf(buf, sizeof(buf),
+                "low bo %s rc=%d handle=%d gpuva=0x%llx", ok_text(import_ok),
+                rc, bo, gpu_va);
+    log_line(buf);
+
+    gpu_fence_t fence = GPU_FENCE_INVALID;
+    if (import_ok) {
+        gpu_job_t job;
+        job.engine = GPU_LOW_ENGINE_TRANSFER;
+        job.flags = 0;
+        job.cmd_bo = bo;
+        job.cmd_offset = 0;
+        job.cmd_size = n * 4u;
+        job.wait_fence = GPU_FENCE_INVALID;
+        rc = gpu_low_submit(dev, &job, &fence);
+    }
+    int poll = -1;
+    int wait = -1;
+    if (rc == 0) {
+        wait = gpu_low_fence_wait(dev, fence, 1000u);
+        poll = gpu_low_fence_poll(dev, fence);
+    }
+    volatile u32 *mem = (volatile u32 *)((unsigned char *)bo_mem + 256u);
+    int magic_ok = mem[0] == magic[0] && mem[1] == magic[1] &&
+                   mem[2] == magic[2] && mem[3] == magic[3];
+    int submit_ok = import_ok && rc == 0 && wait == 0 && poll == 1 && magic_ok;
+    oa_snprintf(buf, sizeof(buf),
+                "low submit %s rc=%d fence=%d poll=%d wait=%d",
+                ok_text(submit_ok), rc, fence, poll, wait);
+    log_line(buf);
+    oa_snprintf(buf, sizeof(buf), "low magic 0x%08x/0x%08x/0x%08x/0x%08x",
+                mem[0], mem[1], mem[2], mem[3]);
+    log_line(buf);
+
+    gpu_low_status_t st;
+    memset(&st, 0, sizeof(st));
+    rc = gpu_low_status(dev, &st);
+    oa_snprintf(buf, sizeof(buf), "low status %s ready=%u err=%u faults=%u",
+                ok_text(rc == 0), st.ready, st.last_error, st.fault_count);
+    log_line(buf);
+
+    if (fence != GPU_FENCE_INVALID) {
+        (void)gpu_low_fence_destroy(dev, fence);
+    }
+    if (bo != GPU_BO_INVALID) {
+        (void)gpu_low_bo_destroy(dev, bo);
+    }
+    (void)mk_unmap_phys((unsigned long)(uintptr_t)bo_mem, LOW_TEST_SIZE);
+    return submit_ok ? 0 : -1;
+}
+
+int main(void) {
+    char buf[160];
+    int dev = gpu_open("gpu0");
+    if (dev < 0) {
+        oa_snprintf(buf, sizeof(buf), "open failed rc=%d", dev);
+        log_line(buf);
+        mk_exit(1);
+        return 1;
+    }
+    gpu_info_t info;
+    if (gpu_info(dev, &info) == 0) {
+        oa_snprintf(buf, sizeof(buf), "open ok chip=0x%08x power=0x%x",
+                    info.chip_id, info.power_state);
+        log_line(buf);
+    } else {
+        log_line("info failed");
+    }
+    int high_ok = comp_test(dev) == 0;
+    int low_ok = low_test(dev) == 0;
+    oa_snprintf(buf, sizeof(buf), "result high=%s low=%s", ok_text(high_ok),
+                ok_text(low_ok));
+    log_line(buf);
+    (void)gpu_close(dev);
+    mk_exit(high_ok && low_ok ? 0 : 1);
+    return high_ok && low_ok ? 0 : 1;
+}

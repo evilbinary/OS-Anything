@@ -1,0 +1,32 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-26
+
+apiVersion: osa/v0
+kind: Component
+id: gpu-test
+role: app
+version: 0.1.0
+status: experimental
+description: "GPU 接口测试应用：通过 gpu.v1 IPC 测试高级合成 fill/copy/scale/blend/sync，通过 gpu-low.v1 IPC 测试 BO import/gpuva、命令提交与 fence。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: [gpu.v1, gpu-low.v1]
+
+architectures: [arm64]
+
+compatibility:
+  families: microkernel
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/main.c
+    description: AArch64 EL0 GPU high/low level IPC test
