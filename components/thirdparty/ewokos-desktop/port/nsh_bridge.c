@@ -1439,17 +1439,91 @@ static void draw_tl_glyph(int part, int32_t cx, int32_t cy, bool maximized,
     }
 }
 
-static void draw_traffic_lights(const nsh_win_t *w) {
-    bool focused = w->focused;
-    bool group_hover = focused && pointer_in_tl_group(w);
+typedef struct {
+    uint32_t enabled_mask;
+    uint32_t hover_mask;
+    uint8_t focused;
+    uint8_t group_hover;
+    uint8_t maximized;
+} nsh_tl_state_t;
+
+static void nsh_tl_state(const nsh_win_t *w, nsh_tl_state_t *st) {
+    memset(st, 0, sizeof(*st));
+    if (!w) return;
+    st->focused = w->focused ? 1 : 0;
+    st->group_hover =
+        (st->focused && pointer_in_tl_group(w)) ? 1 : 0;
+    st->maximized = (w->state == DESK_WIN_STATE_MAXIMIZED) ? 1 : 0;
+    for (int k = 0; k < 3; k++) {
+        int part = k_tl_parts[k];
+        if (button_enabled(w, part)) {
+            st->enabled_mask |= 1u << k;
+        }
+        if (st->focused) {
+            nsh_rect_t hit;
+            button_rect(w, part, &hit);
+            if (pointer_in_rect(&hit)) {
+                st->hover_mask |= 1u << k;
+            }
+        }
+    }
+}
+
+static uint32_t nsh_tl_fill_color(int part, bool hover) {
+    uint32_t fill;
+    if (part == HIT_CLOSE) {
+        fill = g_th.tl_close;
+    } else if (part == HIT_MINIMIZE) {
+        fill = g_th.tl_min;
+    } else {
+        fill = g_th.tl_max;
+    }
+    if (hover) fill = brighten(fill, g_th.tl_hover_pct);
+    return fill;
+}
+
+static void draw_traffic_lights_hover(const nsh_win_t *w,
+                                      const nsh_tl_state_t *st) {
+    if (!w || !st->focused) return;
+    if (!st->group_hover && st->hover_mask == 0) return;
+    for (int k = 0; k < 3; k++) {
+        int part = k_tl_parts[k];
+        bool hover = (st->hover_mask & (1u << k)) != 0;
+        if (!st->group_hover && !hover) continue;
+        bool enabled = (st->enabled_mask & (1u << k)) != 0;
+        int32_t cx, cy;
+        button_center(w, part, &cx, &cy);
+        if (hover && enabled) {
+            uint32_t fill = nsh_tl_fill_color(part, true);
+            uint32_t ring = part == HIT_CLOSE ? g_th.tl_close_ring
+                            : part == HIT_MINIMIZE ? g_th.tl_min_ring
+                                                   : g_th.tl_max_ring;
+            comp_draw_circle_fill(cx, cy, g_th.tl_d / 2,
+                                  0xFF000000u | (ring & 0xFFFFFFu));
+            comp_draw_circle_fill(cx, cy, g_th.tl_d / 2 - 1,
+                                  0xFF000000u | (fill & 0xFFFFFFu));
+            comp_draw_circle_fill(cx, cy - 2, 3, g_th.tl_highlight);
+        }
+        if (st->group_hover) {
+            uint32_t glyph = enabled
+                ? g_th.tl_glyph
+                : ((g_th.tl_glyph & 0x00FFFFFFu) |
+                   ((uint32_t)g_th.tl_glyph_alpha_disabled << 24));
+            draw_tl_glyph(part, cx, cy, st->maximized != 0, glyph);
+        }
+    }
+}
+
+static void draw_traffic_lights(const nsh_win_t *w,
+                                const nsh_tl_state_t *st) {
+    bool focused = st->focused != 0;
+    bool group_hover = st->group_hover != 0;
     for (int k = 0; k < 3; k++) {
         int part = k_tl_parts[k];
         int32_t cx, cy;
         button_center(w, part, &cx, &cy);
-        nsh_rect_t hit;
-        button_rect(w, part, &hit);
-        bool hover = focused && pointer_in_rect(&hit);
-        bool enabled = button_enabled(w, part);
+        bool hover = (st->hover_mask & (1u << k)) != 0;
+        bool enabled = (st->enabled_mask & (1u << k)) != 0;
 
         uint32_t fill, ring;
         if (!enabled) {
@@ -1481,8 +1555,7 @@ static void draw_traffic_lights(const nsh_win_t *w) {
                 ? g_th.tl_glyph
                 : ((g_th.tl_glyph & 0x00FFFFFFu) |
                    ((uint32_t)g_th.tl_glyph_alpha_disabled << 24));
-            draw_tl_glyph(part, cx, cy, w->state == DESK_WIN_STATE_MAXIMIZED,
-                          glyph);
+            draw_tl_glyph(part, cx, cy, st->maximized != 0, glyph);
         }
     }
 }
@@ -1673,13 +1746,14 @@ static void draw_window_frame_bg(const nsh_win_t *w) {
     g_perf_title_ns += nsh_perf_ns() - _ttl;
 }
 
-static void draw_window_frame_fg(const nsh_win_t *w) {
+static void draw_window_frame_fg(const nsh_win_t *w,
+                                 const nsh_tl_state_t *tl) {
     if (!nsh_is_decorated(w)) return;
     int32_t ox = w->x - WIN_BORDER;
     int32_t oy = w->y - TITLE_H;
     int32_t ow = w->w + 2 * WIN_BORDER;
     unsigned long long _ttlf = nsh_perf_ns();
-    draw_traffic_lights(w);
+    draw_traffic_lights(w, tl);
     g_perf_tl_ns += nsh_perf_ns() - _ttlf;
     unsigned long long _ttx = nsh_perf_ns();
     draw_title_text(w, ox, oy, ow);
@@ -1697,6 +1771,9 @@ typedef struct {
     int32_t kw, kh, kpr, kblur, kdy;
     uint32_t kcolor;
     uint32_t ktheme;
+    uint32_t kflags;
+    uint32_t kstate;
+    uint32_t ktitle;
     uint8_t kfocused, kopaque;
 } nsh_frame_cache_t;
 
@@ -1721,12 +1798,22 @@ static void nsh_frame_cache_release_all(void) {
 static nsh_frame_cache_t *nsh_frame_cache_get(
     nsh_conn_t *c, const nsh_win_t *w, int32_t pw, int32_t ph, int32_t pr,
     int32_t pblur, int32_t pdy, uint32_t color, bool opaque_content) {
+    nsh_tl_state_t tl;
+    nsh_tl_state(w, &tl);
+    /* Hover feedback is drawn as a small overlay after the cached frame so
+     * pointer movement over the titlebar never thrashes the frame texture. */
+    tl.hover_mask = 0;
+    tl.group_hover = 0;
+    uint32_t title_hash =
+        nsh_hash_bytes(w->title, (unsigned long)strlen(w->title));
     for (int i = 0; i < NSH_FRAME_CACHE_SLOTS; i++) {
         nsh_frame_cache_t *e = &g_frame_cache[i];
         if (e->used && e->kw == w->w && e->kh == w->h && e->kpr == pr &&
             e->kblur == pblur && e->kdy == pdy && e->kcolor == color &&
             e->ktheme == g_theme_hash && e->kfocused == (w->focused ? 1 : 0) &&
-            e->kopaque == (opaque_content ? 1 : 0)) {
+            e->kopaque == (opaque_content ? 1 : 0) &&
+            e->kflags == w->flags && e->kstate == w->state &&
+            e->ktitle == title_hash) {
             e->last_use = ++g_frame_use_seq;
             return e;
         }
@@ -1790,6 +1877,7 @@ static nsh_frame_cache_t *nsh_frame_cache_get(
     lw.x = pblur + WIN_BORDER;
     lw.y = (pblur - pdy) + TITLE_H + WIN_BORDER;
     draw_window_frame_bg(&lw);
+    draw_window_frame_fg(&lw, &tl);
     g_in_chrome_render = saved_inc;
     g_comp_gfx = saved_gfx;
     g_clip_x0 = saved_cx0;
@@ -1815,6 +1903,9 @@ static nsh_frame_cache_t *nsh_frame_cache_get(
     e->kdy = pdy;
     e->kcolor = color;
     e->ktheme = g_theme_hash;
+    e->kflags = w->flags;
+    e->kstate = w->state;
+    e->ktitle = title_hash;
     e->kfocused = w->focused ? 1 : 0;
     e->kopaque = opaque_content ? 1 : 0;
     (void)c;
@@ -1880,6 +1971,13 @@ static int nsh_frame_cache_apply(nsh_conn_t *c, const nsh_win_t *w) {
     if (!nsh_gpu_blit_rect(&view, x0 - dx0, y0 - dy0, x1 - x0, y1 - y0, x0,
                            y0, x1 - x0, y1 - y0, true)) {
         return 0;
+    }
+    nsh_tl_state_t tl;
+    nsh_tl_state(w, &tl);
+    if (tl.group_hover || tl.hover_mask) {
+        unsigned long long _th = nsh_perf_ns();
+        draw_traffic_lights_hover(w, &tl);
+        g_perf_tl_ns += nsh_perf_ns() - _th;
     }
     return 1;
 }
@@ -2220,8 +2318,12 @@ static void nsh_compose_region(nsh_conn_t *c, int32_t x0, int32_t y0,
         bool decorated = nsh_is_decorated(w);
         unsigned long long _tf = nsh_perf_ns();
         if (decorated) {
-            if (!nsh_frame_cache_apply(c, w)) draw_window_frame_bg(w);
-            draw_window_frame_fg(w);
+            if (!nsh_frame_cache_apply(c, w)) {
+                draw_window_frame_bg(w);
+                nsh_tl_state_t tl;
+                nsh_tl_state(w, &tl);
+                draw_window_frame_fg(w, &tl);
+            }
         }
         g_perf_chrome_ns += nsh_perf_ns() - _tf;
         if (w->w > (int32_t)s->w || w->h > (int32_t)s->h)
