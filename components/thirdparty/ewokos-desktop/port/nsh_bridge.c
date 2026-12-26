@@ -193,6 +193,7 @@ typedef struct {
     uint32_t max_subsurfaces;
     uint32_t active_subsurfaces;
     uint32_t server_version;
+    uint32_t compositor_fps;
 } nsh_gpu_info_t;
 
 typedef struct {
@@ -435,11 +436,126 @@ struct nsh_conn {
     int32_t last_title_click_x, last_title_click_y;
 
     uint64_t last_theme_check_ms;
+    uint64_t fps_window_start_ms;
+    uint64_t fps_last_present_ms;
+    uint32_t fps_frames;
+    uint32_t compositor_fps;
 };
 
 static nsh_conn_t *g_conn;
+
+static __attribute__((noinline)) unsigned long long nsh_perf_ns(void) {
+#if defined(__aarch64__)
+    unsigned long long cnt = 0, freq = 0;
+    __asm__ volatile("mrs %0, cntvct_el0" : "=r"(cnt));
+    __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(freq));
+    if (freq) {
+        return (cnt / freq) * 1000000000ULL +
+               ((cnt % freq) * 1000000000ULL) / freq;
+    }
+#else
+    long ms = oa_clock_ms();
+    if (ms > 0) return (unsigned long long)ms * 1000000ULL;
+#endif
+    return 0;
+}
+
+static unsigned long long g_perf_poll_ns, g_perf_comp_ns, g_perf_sync_ns;
+static unsigned long long g_perf_pres_ns, g_perf_frame_ns, g_perf_chrome_ns;
+static unsigned long long g_perf_blit_ns, g_perf_shadow_ns, g_perf_body_ns;
+static unsigned long long g_perf_title_ns, g_perf_tl_ns, g_perf_text_ns;
+static unsigned long long g_perf_gpu_ns, g_perf_last_log_ns;
+static uint32_t g_perf_frames, g_perf_gpu_calls, g_perf_dmg_px;
+static uint32_t g_perf_poll_calls, g_perf_poll_events;
+
+static void nsh_perf_log(void) {
+    if (g_perf_frames == 0) return;
+    unsigned long long now = nsh_perf_ns();
+    if (g_perf_frames < 10 && g_perf_last_log_ns != 0 &&
+        now - g_perf_last_log_ns < 1000000000ULL) {
+        return;
+    }
+    char line[320];
+    uint32_t f = g_perf_frames;
+    int n = snprintf(line, sizeof(line),
+        "[nsh] perf f=%u avg=%llu poll=%llu comp=%llu sync=%llu pres=%llu "
+        "chrome=%llu blit=%llu gpu=%llu/%u dmgpx=%u "
+        "shadow=%llu body=%llu title=%llu tl=%llu text=%llu pc=%u pe=%u\n",
+        f,
+        (g_perf_frame_ns / f) / 1000ULL,
+        (g_perf_poll_ns / f) / 1000ULL,
+        (g_perf_comp_ns / f) / 1000ULL,
+        (g_perf_sync_ns / f) / 1000ULL,
+        (g_perf_pres_ns / f) / 1000ULL,
+        (g_perf_chrome_ns / f) / 1000ULL,
+        (g_perf_blit_ns / f) / 1000ULL,
+        (g_perf_gpu_ns / f) / 1000ULL,
+        g_perf_gpu_calls,
+        g_perf_dmg_px / f,
+        (g_perf_shadow_ns / f) / 1000ULL,
+        (g_perf_body_ns / f) / 1000ULL,
+        (g_perf_title_ns / f) / 1000ULL,
+        (g_perf_tl_ns / f) / 1000ULL,
+        (g_perf_text_ns / f) / 1000ULL,
+        g_perf_poll_calls,
+        g_perf_poll_events);
+    if (n > 0) oa_write(1, line, (unsigned long)n);
+    g_perf_poll_ns = g_perf_comp_ns = g_perf_sync_ns = 0;
+    g_perf_pres_ns = g_perf_frame_ns = g_perf_chrome_ns = 0;
+    g_perf_blit_ns = g_perf_gpu_ns = 0;
+    g_perf_shadow_ns = g_perf_body_ns = g_perf_title_ns = 0;
+    g_perf_tl_ns = g_perf_text_ns = 0;
+    g_perf_poll_calls = g_perf_poll_events = 0;
+    g_perf_frames = 0;
+    g_perf_gpu_calls = 0;
+    g_perf_dmg_px = 0;
+    g_perf_last_log_ns = now;
+}
+
+static void nsh_fps_note_present(nsh_conn_t *c, long now_ms) {
+    if (!c || now_ms < 0) return;
+    uint64_t now = (uint64_t)now_ms;
+    if (c->fps_last_present_ms != 0 &&
+        now > c->fps_last_present_ms + 1000u) {
+        /* Idle gap: discard the stale rate so a wake-up does not alternate
+         * between the old value and 0 on the next FPS poll. */
+        c->fps_window_start_ms = now;
+        c->fps_frames = 1;
+        c->compositor_fps = 0;
+        c->fps_last_present_ms = now;
+        return;
+    }
+    if (c->fps_window_start_ms == 0) {
+        c->fps_window_start_ms = now;
+        c->fps_frames = 1;
+        c->fps_last_present_ms = now;
+        return;
+    }
+    uint64_t elapsed = now - c->fps_window_start_ms;
+    if (elapsed >= 1000u) {
+        c->compositor_fps = (uint32_t)(
+            ((uint64_t)c->fps_frames * 1000u) / elapsed);
+        c->fps_window_start_ms = now;
+        c->fps_frames = 1;
+    } else {
+        c->fps_frames++;
+    }
+    c->fps_last_present_ms = now;
+}
+
+static uint32_t nsh_fps_read(nsh_conn_t *c) {
+    if (!c) return 0;
+    long now_ms = oa_clock_ms();
+    if (now_ms < 0) return c->compositor_fps;
+    if (c->fps_last_present_ms == 0 ||
+        (uint64_t)now_ms > c->fps_last_present_ms + 1000u) {
+        return 0;
+    }
+    return c->compositor_fps;
+}
 static gfx_t g_comp_gfx;
 static int32_t g_clip_x0, g_clip_y0, g_clip_x1, g_clip_y1;
+static int g_in_chrome_render;
 
 #define NSH_GPU_DMA_MAX (16UL * 1024UL * 1024UL)
 
@@ -560,7 +676,10 @@ static int nsh_gpu_fill_rect(int32_t x, int32_t y, int32_t w, int32_t h,
     rect.y = (unsigned int)y;
     rect.width = (unsigned int)w;
     rect.height = (unsigned int)h;
+    unsigned long long _pt = nsh_perf_ns();
     int rc = gpu_comp_fill(c->gpu_dev, &dst, &rect, color);
+    g_perf_gpu_ns += nsh_perf_ns() - _pt;
+    g_perf_gpu_calls++;
     if (rc != 0) {
         nsh_gpu_fail(c, "fill", rc);
         return 0;
@@ -616,7 +735,10 @@ static int nsh_gpu_blit_rect(const nsh_surface_t *s, int32_t sx, int32_t sy,
     dr.width = (unsigned int)dw;
     dr.height = (unsigned int)dh;
     unsigned int flags = alpha ? GPU_BLIT_ALPHA : 0U;
+    unsigned long long _pt = nsh_perf_ns();
     int rc = gpu_comp_blit(c->gpu_dev, &src, &sr, &dst, &dr, flags);
+    g_perf_gpu_ns += nsh_perf_ns() - _pt;
+    g_perf_gpu_calls++;
     if (rc != 0) {
         nsh_gpu_fail(c, "blit", rc);
         return 0;
@@ -941,7 +1063,7 @@ static void fill_clipped(int32_t x, int32_t y, int32_t w, int32_t h,
     if (px1 > (int32_t)g_comp_gfx.w) px1 = (int32_t)g_comp_gfx.w;
     if (py1 > (int32_t)g_comp_gfx.h) py1 = (int32_t)g_comp_gfx.h;
     if (px0 >= px1 || py0 >= py1) return;
-    if ((color >> 24) == 255u &&
+    if (!g_in_chrome_render && (color >> 24) == 255u &&
         (uint64_t)(px1 - px0) * (uint64_t)(py1 - py0) >= 1024ULL &&
         nsh_gpu_fill_rect(px0, py0, px1 - px0, py1 - py0, color)) {
         return;
@@ -1004,19 +1126,187 @@ static void blend_hline(int32_t x0, int32_t x1, int32_t y, uint32_t color) {
     for (int32_t x = x0; x <= x1; x++) blend_px(x, y, color, 256u);
 }
 
+#define NSH_SHADOW_CACHE_SLOTS 2
+#define NSH_SHADOW_VA_BASE 0x4A800000UL
+#define NSH_SHADOW_VA_STRIDE 0x00C00000UL
+#define NSH_SHADOW_MAX_BYTES (12UL * 1024UL * 1024UL)
+#define NSH_FRAME_CACHE_SLOTS 4
+#define NSH_FRAME_VA_BASE \
+    (NSH_SHADOW_VA_BASE + NSH_SHADOW_CACHE_SLOTS * NSH_SHADOW_VA_STRIDE)
+#define NSH_FRAME_VA_STRIDE 0x00C00000UL
+
+typedef struct {
+    bool used;
+    uint32_t last_use;
+    int32_t tw, th;
+    uint32_t stride;
+    uint64_t phys;
+    long shm_id;
+    unsigned long va;
+    int32_t kw, kh, kr, kblur, kdy;
+    uint32_t kcolor;
+} nsh_shadow_cache_t;
+
+static nsh_shadow_cache_t g_shadow_cache[NSH_SHADOW_CACHE_SLOTS];
+static uint32_t g_shadow_use_seq;
+
+static void nsh_shadow_cache_release(nsh_shadow_cache_t *e) {
+    if (!e || !e->used) return;
+    if (e->shm_id > 0) {
+        (void)mk_shm_unmap(e->shm_id, e->va);
+        (void)mk_shm_destroy(e->shm_id);
+    }
+    memset(e, 0, sizeof(*e));
+}
+
+static void nsh_shadow_cache_release_all(void) {
+    for (int i = 0; i < NSH_SHADOW_CACHE_SLOTS; i++) {
+        nsh_shadow_cache_release(&g_shadow_cache[i]);
+    }
+}
+
+static void nsh_dui_clip_restore(void) {
+    int32_t px0 = nsh_scale_coord(g_clip_x0);
+    int32_t py0 = nsh_scale_coord(g_clip_y0);
+    int32_t px1 = nsh_scale_coord(g_clip_x1);
+    int32_t py1 = nsh_scale_coord(g_clip_y1);
+    dui_draw_set_clip(px0, py0, px1 - px0, py1 - py0);
+}
+
+static nsh_shadow_cache_t *nsh_shadow_cache_get(int32_t pw, int32_t ph,
+                                                int32_t pr, int32_t pblur,
+                                                int32_t pdy, uint32_t color) {
+    for (int i = 0; i < NSH_SHADOW_CACHE_SLOTS; i++) {
+        nsh_shadow_cache_t *e = &g_shadow_cache[i];
+        if (e->used && e->kw == pw && e->kh == ph && e->kr == pr &&
+            e->kblur == pblur && e->kdy == pdy && e->kcolor == color) {
+            e->last_use = ++g_shadow_use_seq;
+            return e;
+        }
+    }
+    int slot = -1;
+    uint32_t oldest = 0xffffffffu;
+    for (int i = 0; i < NSH_SHADOW_CACHE_SLOTS; i++) {
+        if (!g_shadow_cache[i].used) {
+            slot = i;
+            break;
+        }
+        if (g_shadow_cache[i].last_use < oldest) {
+            oldest = g_shadow_cache[i].last_use;
+            slot = i;
+        }
+    }
+    if (slot < 0) return NULL;
+    int32_t tw = pw + 2 * pblur;
+    int32_t th = ph + 2 * pblur;
+    if (tw <= 0 || th <= 0 || tw > GPU_COMP_MAX_DIM || th > GPU_COMP_MAX_DIM) {
+        return NULL;
+    }
+    uint32_t stride =
+        ((uint32_t)tw * 4u + 63u) & ~63u;
+    unsigned long bytes =
+        (((unsigned long)stride * (unsigned long)th) + 4095UL) & ~4095UL;
+    if (bytes == 0 || bytes > NSH_SHADOW_MAX_BYTES) return NULL;
+    nsh_shadow_cache_t *e = &g_shadow_cache[slot];
+    nsh_shadow_cache_release(e);
+    long id = mk_shm_create_flags(bytes, MK_SHM_READ | MK_SHM_WRITE,
+                                  MK_SHM_CREATE_CONTIG);
+    if (id <= 0) return NULL;
+    unsigned long va =
+        NSH_SHADOW_VA_BASE + (unsigned long)slot * NSH_SHADOW_VA_STRIDE;
+    if (mk_shm_map(id, va, MK_SHM_READ | MK_SHM_WRITE) != 0) {
+        (void)mk_shm_destroy(id);
+        return NULL;
+    }
+    long pa = mk_shm_phys(id);
+    if (pa <= 0 || ((uint64_t)(unsigned long)pa & 63ULL) != 0) {
+        (void)mk_shm_unmap(id, va);
+        (void)mk_shm_destroy(id);
+        return NULL;
+    }
+    uint32_t *pixels = (uint32_t *)va;
+    memset(pixels, 0, bytes);
+    gfx_t sg;
+    gfx_init(&sg, pixels, (uint32_t)tw, (uint32_t)th, stride);
+    dui_draw_set_clip(0, 0, tw, th);
+    dui_draw_shadow_outside_rrect(&sg, pblur, pblur - pdy, pw, ph, pr, pblur,
+                                  pdy, color);
+    nsh_dui_clip_restore();
+    (void)mk_cache_flush(va, bytes);
+    memset(e, 0, sizeof(*e));
+    e->used = true;
+    e->last_use = ++g_shadow_use_seq;
+    e->tw = tw;
+    e->th = th;
+    e->stride = stride;
+    e->phys = (uint64_t)(unsigned long)pa;
+    e->shm_id = id;
+    e->va = va;
+    e->kw = pw;
+    e->kh = ph;
+    e->kr = pr;
+    e->kblur = pblur;
+    e->kdy = pdy;
+    e->kcolor = color;
+    return e;
+}
+
+static int nsh_shadow_cache_blit(nsh_shadow_cache_t *e, int32_t px, int32_t py) {
+    nsh_conn_t *c = g_conn;
+    if (!c || !e || !c->gpu_comp || !c->fb) return 0;
+    int32_t dx0 = px - e->kblur;
+    int32_t dy0 = py - e->kblur + e->kdy;
+    int32_t cx0 = nsh_scale_coord(g_clip_x0);
+    int32_t cy0 = nsh_scale_coord(g_clip_y0);
+    int32_t cx1 = nsh_scale_coord(g_clip_x1);
+    int32_t cy1 = nsh_scale_coord(g_clip_y1);
+    if (cx0 < 0) cx0 = 0;
+    if (cy0 < 0) cy0 = 0;
+    if (cx1 > (int32_t)c->buf_w) cx1 = (int32_t)c->buf_w;
+    if (cy1 > (int32_t)c->buf_h) cy1 = (int32_t)c->buf_h;
+    int32_t x0 = dx0 > cx0 ? dx0 : cx0;
+    int32_t y0 = dy0 > cy0 ? dy0 : cy0;
+    int32_t x1 = dx0 + e->tw < cx1 ? dx0 + e->tw : cx1;
+    int32_t y1 = dy0 + e->th < cy1 ? dy0 + e->th : cy1;
+    if (x0 >= x1 || y0 >= y1) return 1;
+    nsh_surface_t view;
+    memset(&view, 0, sizeof(view));
+    view.used = true;
+    view.pixels = (uint32_t *)e->va;
+    view.phys = e->phys;
+    view.w = (uint32_t)e->tw;
+    view.h = (uint32_t)e->th;
+    view.buf_w = (uint32_t)e->tw;
+    view.buf_h = (uint32_t)e->th;
+    view.stride = e->stride;
+    return nsh_gpu_blit_rect(&view, x0 - dx0, y0 - dy0, x1 - x0, y1 - y0,
+                             x0, y0, x1 - x0, y1 - y0, true);
+}
+
 static void comp_draw_shadow_outer(int32_t x, int32_t y, int32_t w,
                                    int32_t h, int32_t r, int32_t blur,
                                    int32_t dy, uint32_t color, int32_t sx,
                                    int32_t sy, int32_t sw, int32_t sh) {
+    (void)sx;
+    (void)sy;
+    (void)sw;
+    (void)sh;
     int32_t px = nsh_scale_coord(x), py = nsh_scale_coord(y);
     int32_t pw = nsh_scale_span(x, w), ph = nsh_scale_span(y, h);
     int32_t pr = nsh_scale_coord(r);
     int32_t pblur = nsh_scale_coord(blur);
     int32_t pdy = nsh_scale_coord(y + dy) - py;
-    int32_t psx = nsh_scale_coord(sx), psy = nsh_scale_coord(sy);
-    int32_t psw = nsh_scale_span(sx, sw), psh = nsh_scale_span(sy, sh);
-    dui_draw_shadow_outer(&g_comp_gfx, px, py, pw, ph, pr, pblur, pdy, color,
-                          psx, psy, psw, psh);
+    nsh_conn_t *c = g_conn;
+    if (!g_in_chrome_render && c && c->gpu_comp &&
+        (c->gpu_flags & (GPU_COMP_COPY | GPU_COMP_BLEND)) ==
+            (GPU_COMP_COPY | GPU_COMP_BLEND) &&
+        pblur > 0 && pw > 0 && ph > 0) {
+        nsh_shadow_cache_t *e =
+            nsh_shadow_cache_get(pw, ph, pr, pblur, pdy, color);
+        if (e && nsh_shadow_cache_blit(e, px, py)) return;
+    }
+    dui_draw_shadow_outside_rrect(&g_comp_gfx, px, py, pw, ph, pr, pblur, pdy,
+                                  color);
 }
 
 static void comp_draw_rrect_fill(int32_t x, int32_t y, int32_t w, int32_t h,
@@ -1267,7 +1557,7 @@ static void draw_title_text(const nsh_win_t *w, int32_t ox, int32_t oy,
     title_text_box(f, px, x0, oy, avail, text, w->focused);
 }
 
-static void draw_window_frame(const nsh_win_t *w) {
+static void draw_window_frame_bg(const nsh_win_t *w) {
     if (!nsh_is_decorated(w)) return;
     int32_t ox = w->x - WIN_BORDER;
     int32_t oy = w->y - TITLE_H;
@@ -1283,11 +1573,13 @@ static void draw_window_frame(const nsh_win_t *w) {
     sh_a = sh_a * 2u;
     if (sh_a > 96u) sh_a = 96u;
     int32_t r = WIN_RADIUS;
+    unsigned long long _tsh = nsh_perf_ns();
     comp_draw_shadow_outer(
         ox, oy, ow, oh, r, g_th.shadow_blur, g_th.shadow_dy,
         ((sh_a & 0xFFu) << 24) | (g_th.shadow_color & 0xFFFFFFu), ox + r,
         oy + r, ow - 2 * r, oh - 2 * r);
-
+    g_perf_shadow_ns += nsh_perf_ns() - _tsh;
+    unsigned long long _tbd = nsh_perf_ns();
     nsh_surface_t *s = nsh_find_surface(w->surface_id);
     bool opaque_content = (s != NULL &&
                            (s->flags & DESK_SURFACE_FLAG_OPAQUE) != 0 &&
@@ -1327,6 +1619,8 @@ static void draw_window_frame(const nsh_win_t *w) {
         }
     }
 
+    g_perf_body_ns += nsh_perf_ns() - _tbd;
+    unsigned long long _ttl = nsh_perf_ns();
     uint32_t ttop =
         (w->focused ? g_th.title_active_top : g_th.title_inactive_top) |
         0xFF000000u;
@@ -1372,9 +1666,218 @@ static void draw_window_frame(const nsh_win_t *w) {
     int32_t line_r = ox + ow - WIN_BORDER - 1;
     if (line_l <= line_r)
         blend_hline(line_l, line_r, oy + TITLE_H - 1, g_th.title_hairline);
+    g_perf_title_ns += nsh_perf_ns() - _ttl;
+}
 
+static void draw_window_frame_fg(const nsh_win_t *w) {
+    if (!nsh_is_decorated(w)) return;
+    int32_t ox = w->x - WIN_BORDER;
+    int32_t oy = w->y - TITLE_H;
+    int32_t ow = w->w + 2 * WIN_BORDER;
+    unsigned long long _ttlf = nsh_perf_ns();
     draw_traffic_lights(w);
+    g_perf_tl_ns += nsh_perf_ns() - _ttlf;
+    unsigned long long _ttx = nsh_perf_ns();
     draw_title_text(w, ox, oy, ow);
+    g_perf_text_ns += nsh_perf_ns() - _ttx;
+}
+
+typedef struct {
+    bool used;
+    uint32_t last_use;
+    int32_t tw, th;
+    uint32_t stride;
+    uint64_t phys;
+    long shm_id;
+    unsigned long va;
+    int32_t kw, kh, kpr, kblur, kdy;
+    uint32_t kcolor;
+    uint32_t ktheme;
+    uint8_t kfocused, kopaque;
+} nsh_frame_cache_t;
+
+static nsh_frame_cache_t g_frame_cache[NSH_FRAME_CACHE_SLOTS];
+static uint32_t g_frame_use_seq;
+
+static void nsh_frame_cache_release(nsh_frame_cache_t *e) {
+    if (!e || !e->used) return;
+    if (e->shm_id > 0) {
+        (void)mk_shm_unmap(e->shm_id, e->va);
+        (void)mk_shm_destroy(e->shm_id);
+    }
+    memset(e, 0, sizeof(*e));
+}
+
+static void nsh_frame_cache_release_all(void) {
+    for (int i = 0; i < NSH_FRAME_CACHE_SLOTS; i++) {
+        nsh_frame_cache_release(&g_frame_cache[i]);
+    }
+}
+
+static nsh_frame_cache_t *nsh_frame_cache_get(
+    nsh_conn_t *c, const nsh_win_t *w, int32_t pw, int32_t ph, int32_t pr,
+    int32_t pblur, int32_t pdy, uint32_t color, bool opaque_content) {
+    for (int i = 0; i < NSH_FRAME_CACHE_SLOTS; i++) {
+        nsh_frame_cache_t *e = &g_frame_cache[i];
+        if (e->used && e->kw == w->w && e->kh == w->h && e->kpr == pr &&
+            e->kblur == pblur && e->kdy == pdy && e->kcolor == color &&
+            e->ktheme == g_theme_hash && e->kfocused == (w->focused ? 1 : 0) &&
+            e->kopaque == (opaque_content ? 1 : 0)) {
+            e->last_use = ++g_frame_use_seq;
+            return e;
+        }
+    }
+    int slot = -1;
+    uint32_t oldest = 0xffffffffu;
+    for (int i = 0; i < NSH_FRAME_CACHE_SLOTS; i++) {
+        if (!g_frame_cache[i].used) {
+            slot = i;
+            break;
+        }
+        if (g_frame_cache[i].last_use < oldest) {
+            oldest = g_frame_cache[i].last_use;
+            slot = i;
+        }
+    }
+    if (slot < 0) return NULL;
+    int32_t tw = pw + 2 * pblur;
+    int32_t th = ph + 2 * pblur;
+    if (tw <= 0 || th <= 0 || tw > GPU_COMP_MAX_DIM || th > GPU_COMP_MAX_DIM) {
+        return NULL;
+    }
+    uint32_t stride = ((uint32_t)tw * 4u + 63u) & ~63u;
+    unsigned long bytes =
+        (((unsigned long)stride * (unsigned long)th) + 4095UL) & ~4095UL;
+    if (bytes == 0 || bytes > NSH_SHADOW_MAX_BYTES) return NULL;
+    nsh_frame_cache_t *e = &g_frame_cache[slot];
+    nsh_frame_cache_release(e);
+    long id = mk_shm_create_flags(bytes, MK_SHM_READ | MK_SHM_WRITE,
+                                  MK_SHM_CREATE_CONTIG);
+    if (id <= 0) return NULL;
+    unsigned long va =
+        NSH_FRAME_VA_BASE + (unsigned long)slot * NSH_FRAME_VA_STRIDE;
+    if (mk_shm_map(id, va, MK_SHM_READ | MK_SHM_WRITE) != 0) {
+        (void)mk_shm_destroy(id);
+        return NULL;
+    }
+    long pa = mk_shm_phys(id);
+    if (pa <= 0 || ((uint64_t)(unsigned long)pa & 63ULL) != 0) {
+        (void)mk_shm_unmap(id, va);
+        (void)mk_shm_destroy(id);
+        return NULL;
+    }
+    uint32_t *pixels = (uint32_t *)va;
+    memset(pixels, 0, bytes);
+
+    gfx_t saved_gfx = g_comp_gfx;
+    int32_t saved_cx0 = g_clip_x0, saved_cy0 = g_clip_y0;
+    int32_t saved_cx1 = g_clip_x1, saved_cy1 = g_clip_y1;
+    int saved_inc = g_in_chrome_render;
+    gfx_t sg;
+    gfx_init(&sg, pixels, (uint32_t)tw, (uint32_t)th, stride);
+    g_comp_gfx = sg;
+    g_clip_x0 = 0;
+    g_clip_y0 = 0;
+    g_clip_x1 = tw;
+    g_clip_y1 = th;
+    g_in_chrome_render = 1;
+    dui_draw_set_clip(0, 0, tw, th);
+    nsh_win_t lw = *w;
+    lw.x = pblur + WIN_BORDER;
+    lw.y = (pblur - pdy) + TITLE_H + WIN_BORDER;
+    draw_window_frame_bg(&lw);
+    g_in_chrome_render = saved_inc;
+    g_comp_gfx = saved_gfx;
+    g_clip_x0 = saved_cx0;
+    g_clip_y0 = saved_cy0;
+    g_clip_x1 = saved_cx1;
+    g_clip_y1 = saved_cy1;
+    nsh_dui_clip_restore();
+    (void)mk_cache_flush(va, bytes);
+
+    memset(e, 0, sizeof(*e));
+    e->used = true;
+    e->last_use = ++g_frame_use_seq;
+    e->tw = tw;
+    e->th = th;
+    e->stride = stride;
+    e->phys = (uint64_t)(unsigned long)pa;
+    e->shm_id = id;
+    e->va = va;
+    e->kw = w->w;
+    e->kh = w->h;
+    e->kpr = pr;
+    e->kblur = pblur;
+    e->kdy = pdy;
+    e->kcolor = color;
+    e->ktheme = g_theme_hash;
+    e->kfocused = w->focused ? 1 : 0;
+    e->kopaque = opaque_content ? 1 : 0;
+    (void)c;
+    return e;
+}
+
+static int nsh_frame_cache_apply(nsh_conn_t *c, const nsh_win_t *w) {
+    if (!c || !w || !c->gpu_comp || !c->fb || !nsh_is_decorated(w)) return 0;
+    if (c->scale_x1000 != 1000u) return 0;
+    if ((c->gpu_flags & (GPU_COMP_COPY | GPU_COMP_BLEND)) !=
+        (GPU_COMP_COPY | GPU_COMP_BLEND)) {
+        return 0;
+    }
+    int32_t ox = w->x - WIN_BORDER;
+    int32_t oy = w->y - TITLE_H;
+    int32_t ow = w->w + 2 * WIN_BORDER;
+    int32_t oh = w->h + TITLE_H + WIN_BORDER;
+    int32_t px = nsh_scale_coord(ox), py = nsh_scale_coord(oy);
+    int32_t pw = nsh_scale_span(ox, ow), ph = nsh_scale_span(oy, oh);
+    int32_t pr = nsh_scale_coord(WIN_RADIUS);
+    int32_t pblur = nsh_scale_coord(g_th.shadow_blur);
+    int32_t pdy = nsh_scale_coord(oy + g_th.shadow_dy) - py;
+    if (pblur <= 0 || pw <= 0 || ph <= 0) return 0;
+    uint32_t sh_a =
+        (uint32_t)(w->focused ? g_th.shadow_alpha_active
+                              : g_th.shadow_alpha_inactive);
+    sh_a = sh_a * 2u;
+    if (sh_a > 96u) sh_a = 96u;
+    uint32_t color =
+        ((sh_a & 0xFFu) << 24) | (g_th.shadow_color & 0xFFFFFFu);
+    nsh_surface_t *s = nsh_find_surface(w->surface_id);
+    bool opaque_content = (s != NULL &&
+                           (s->flags & DESK_SURFACE_FLAG_OPAQUE) != 0 &&
+                           (int32_t)s->w >= w->w && (int32_t)s->h >= w->h);
+    nsh_frame_cache_t *e =
+        nsh_frame_cache_get(c, w, pw, ph, pr, pblur, pdy, color, opaque_content);
+    if (!e) return 0;
+    int32_t dx0 = px - pblur;
+    int32_t dy0 = py - pblur + pdy;
+    int32_t cx0 = nsh_scale_coord(g_clip_x0);
+    int32_t cy0 = nsh_scale_coord(g_clip_y0);
+    int32_t cx1 = nsh_scale_coord(g_clip_x1);
+    int32_t cy1 = nsh_scale_coord(g_clip_y1);
+    if (cx0 < 0) cx0 = 0;
+    if (cy0 < 0) cy0 = 0;
+    if (cx1 > (int32_t)c->buf_w) cx1 = (int32_t)c->buf_w;
+    if (cy1 > (int32_t)c->buf_h) cy1 = (int32_t)c->buf_h;
+    int32_t x0 = dx0 > cx0 ? dx0 : cx0;
+    int32_t y0 = dy0 > cy0 ? dy0 : cy0;
+    int32_t x1 = dx0 + e->tw < cx1 ? dx0 + e->tw : cx1;
+    int32_t y1 = dy0 + e->th < cy1 ? dy0 + e->th : cy1;
+    if (x0 >= x1 || y0 >= y1) return 1;
+    nsh_surface_t view;
+    memset(&view, 0, sizeof(view));
+    view.used = true;
+    view.pixels = (uint32_t *)e->va;
+    view.phys = e->phys;
+    view.w = (uint32_t)e->tw;
+    view.h = (uint32_t)e->th;
+    view.buf_w = (uint32_t)e->tw;
+    view.buf_h = (uint32_t)e->th;
+    view.stride = e->stride;
+    if (!nsh_gpu_blit_rect(&view, x0 - dx0, y0 - dy0, x1 - x0, y1 - y0, x0,
+                           y0, x1 - x0, y1 - y0, true)) {
+        return 0;
+    }
+    return 1;
 }
 
 static void draw_window_border(const nsh_win_t *w) {
@@ -1392,6 +1895,118 @@ static void draw_window_border(const nsh_win_t *w) {
 }
 
 /* ---- blitting and compositor --------------------------------------------- */
+
+#define NSH_RR_CPU_MAX 64
+
+/* Repaint one rounded-rectangle corner pixel box with exact SDF coverage. */
+static void nsh_cpu_blit_rr_box(const nsh_surface_t *s, int32_t pdx,
+                                int32_t pdy, int32_t spx, bool alpha,
+                                int32_t prx, int32_t pry, int32_t prw,
+                                int32_t prh, int32_t prr, int32_t bx0,
+                                int32_t by0, int32_t bx1, int32_t by1) {
+    if (!s || !s->pixels || !g_comp_gfx.px) return;
+    int32_t sbw = s->buf_w ? (int32_t)s->buf_w : (int32_t)s->w;
+    int32_t sbh = s->buf_h ? (int32_t)s->buf_h : (int32_t)s->h;
+    for (int32_t py = by0; py < by1; py++) {
+        int32_t sy = py - pdy;
+        if (sy < 0 || sy >= sbh) continue;
+        uint32_t *dst_row =
+            g_comp_gfx.px + (uint32_t)py * g_comp_gfx.stride_px;
+        const uint32_t *src_row = s->pixels + (uint32_t)sy * (uint32_t)spx;
+        for (int32_t px = bx0; px < bx1; px++) {
+            int32_t sx = px - pdx;
+            if (sx < 0 || sx >= sbw) continue;
+            uint32_t sp = src_row[sx];
+            float d = d_sdf((float)px + 0.5f, (float)py + 0.5f,
+                            (float)prx, (float)pry, (float)prw,
+                            (float)prh, (float)prr);
+            uint32_t cov =
+                (uint32_t)(d_clamp(0.5f - d, 0.0f, 1.0f) * 256.0f + 0.5f);
+            if (cov == 0u) continue;
+            if (cov != 256u) {
+                uint32_t sa = sp >> 24;
+                if (sa == 0u) continue;
+                sa = (sa * cov) >> 8;
+                if (sa == 255u) {
+                    dst_row[px] = sp | 0xFF000000u;
+                } else {
+                    dst_row[px] =
+                        d_blend(dst_row[px],
+                                (sp & 0x00FFFFFFu) | (sa << 24));
+                }
+                continue;
+            }
+            if (!alpha) {
+                dst_row[px] = sp | 0xFF000000u;
+                continue;
+            }
+            uint32_t sa = sp >> 24;
+            if (sa == 0u) continue;
+            if (sa == 255u) {
+                dst_row[px] = sp | 0xFF000000u;
+                continue;
+            }
+            dst_row[px] =
+                d_blend(dst_row[px], (sp & 0x00FFFFFFu) | (sa << 24));
+        }
+    }
+}
+
+/* GPU-composite the interior of a same-scale rounded window and let the CPU
+ * handle only the four small corner boxes. */
+static int nsh_gpu_blit_rr_fast(const nsh_surface_t *s, int32_t pdx,
+                                int32_t pdy, int32_t spx, bool alpha,
+                                int32_t prx, int32_t pry, int32_t prw,
+                                int32_t prh, int32_t prr, int32_t px0,
+                                int32_t py0, int32_t px1, int32_t py1) {
+    int32_t eff = prr;
+    if (eff < 0) eff = 0;
+    int32_t maxr = nsh_min(prw, prh) / 2;
+    if (eff > maxr) eff = maxr;
+    if (eff == 0) {
+        return nsh_gpu_blit_rect(s, px0 - pdx, py0 - pdy, px1 - px0,
+                                 py1 - py0, px0, py0, px1 - px0,
+                                 py1 - py0, alpha);
+    }
+    if (eff > NSH_RR_CPU_MAX || prw <= 2 * eff || prh <= 2 * eff) {
+        return 0;
+    }
+    int32_t ix0 = prx + eff;
+    int32_t ix1 = prx + prw - eff;
+    int32_t iy0 = pry + eff;
+    int32_t iy1 = pry + prh - eff;
+    if (ix0 >= ix1 || iy0 >= iy1) {
+        return 0;
+    }
+    const int32_t rx[3] = {ix0, prx, ix1};
+    const int32_t ry[3] = {pry, iy0, iy0};
+    const int32_t rw[3] = {ix1 - ix0, eff, eff};
+    const int32_t rh[3] = {prh, iy1 - iy0, iy1 - iy0};
+    for (int i = 0; i < 3; i++) {
+        int32_t bx0 = nsh_max(rx[i], px0);
+        int32_t by0 = nsh_max(ry[i], py0);
+        int32_t bx1 = nsh_min(rx[i] + rw[i], px1);
+        int32_t by1 = nsh_min(ry[i] + rh[i], py1);
+        if (bx0 >= bx1 || by0 >= by1) continue;
+        if (!nsh_gpu_blit_rect(s, bx0 - pdx, by0 - pdy, bx1 - bx0,
+                               by1 - by0, bx0, by0, bx1 - bx0,
+                               by1 - by0, alpha)) {
+            return 0;
+        }
+    }
+    const int32_t cx[4] = {prx, ix1, prx, ix1};
+    const int32_t cy[4] = {pry, pry, iy1, iy1};
+    for (int i = 0; i < 4; i++) {
+        int32_t bx0 = nsh_max(cx[i], px0);
+        int32_t by0 = nsh_max(cy[i], py0);
+        int32_t bx1 = nsh_min(cx[i] + eff, px1);
+        int32_t by1 = nsh_min(cy[i] + eff, py1);
+        if (bx0 >= bx1 || by0 >= by1) continue;
+        nsh_cpu_blit_rr_box(s, pdx, pdy, spx, alpha, prx, pry, prw, prh,
+                            eff, bx0, by0, bx1, by1);
+    }
+    return 1;
+}
 
 static void nsh_blit_surface(const nsh_surface_t *s, int32_t dx, int32_t dy,
                              bool alpha, const nsh_rect_t *clip_rr,
@@ -1432,9 +2047,23 @@ static void nsh_blit_surface(const nsh_surface_t *s, int32_t dx, int32_t dy,
     if (spx <= 0 || sbw <= 0 || sbh <= 0) return;
 
     bool use_rr = clip_rr != NULL;
-    if (!use_rr && g_conn && g_conn->gpu_comp && s->phys &&
-        g_conn->gpu_flags & GPU_COMP_COPY) {
-        if (sbw == pdw && sbh == pdh) {
+    int32_t prx = 0, pry = 0, prw = 0, prh = 0, prr = 0;
+    if (use_rr) {
+        prx = nsh_scale_coord(clip_rr->x);
+        pry = nsh_scale_coord(clip_rr->y);
+        prw = nsh_scale_span(clip_rr->x, clip_rr->w);
+        prh = nsh_scale_span(clip_rr->y, clip_rr->h);
+        prr = nsh_scale_coord(rr_radius);
+    }
+    if (g_conn && g_conn->gpu_comp && s->phys &&
+        (g_conn->gpu_flags & GPU_COMP_COPY) != 0) {
+        if (use_rr) {
+            if (sbw == pdw && sbh == pdh &&
+                nsh_gpu_blit_rr_fast(s, pdx, pdy, spx, alpha, prx, pry, prw,
+                                     prh, prr, px0, py0, px1, py1)) {
+                return;
+            }
+        } else if (sbw == pdw && sbh == pdh) {
             int32_t sw = px1 - px0;
             int32_t sh = py1 - py0;
             if (nsh_gpu_blit_rect(s, px0 - pdx, py0 - pdy, sw, sh, px0,
@@ -1448,14 +2077,6 @@ static void nsh_blit_surface(const nsh_surface_t *s, int32_t dx, int32_t dy,
                 return;
             }
         }
-    }
-    int32_t prx = 0, pry = 0, prw = 0, prh = 0, prr = 0;
-    if (use_rr) {
-        prx = nsh_scale_coord(clip_rr->x);
-        pry = nsh_scale_coord(clip_rr->y);
-        prw = nsh_scale_span(clip_rr->x, clip_rr->w);
-        prh = nsh_scale_span(clip_rr->y, clip_rr->h);
-        prr = nsh_scale_coord(rr_radius);
     }
 
     /* Fast path: same physical scale (e.g. NSH inner surfaces into the HiDPI
@@ -1593,10 +2214,16 @@ static void nsh_compose_region(nsh_conn_t *c, int32_t x0, int32_t y0,
         nsh_surface_t *s = nsh_find_surface(w->surface_id);
         if (!s) continue;
         bool decorated = nsh_is_decorated(w);
-        if (decorated) draw_window_frame(w);
+        unsigned long long _tf = nsh_perf_ns();
+        if (decorated) {
+            if (!nsh_frame_cache_apply(c, w)) draw_window_frame_bg(w);
+            draw_window_frame_fg(w);
+        }
+        g_perf_chrome_ns += nsh_perf_ns() - _tf;
         if (w->w > (int32_t)s->w || w->h > (int32_t)s->h)
             fill_clipped(w->x, w->y, w->w, w->h, 0xFF10141Cu);
         bool alpha = (s->flags & DESK_SURFACE_FLAG_OPAQUE) == 0;
+        unsigned long long _tb = nsh_perf_ns();
         if (decorated) {
             nsh_rect_t outer;
             nsh_win_outer_rect(w, &outer);
@@ -1605,6 +2232,7 @@ static void nsh_compose_region(nsh_conn_t *c, int32_t x0, int32_t y0,
         } else {
             nsh_blit_surface(s, w->x, w->y, alpha, NULL, 0);
         }
+        g_perf_blit_ns += nsh_perf_ns() - _tb;
     }
     dui_draw_clear_clip();
 }
@@ -1632,7 +2260,9 @@ static void nsh_emit_frame_done(nsh_conn_t *c) {
 
 static void nsh_pump(nsh_conn_t *c) {
     if (!c || !c->used) return;
+    unsigned long long _tp0 = nsh_perf_ns();
     nsh_poll_xclient(c);
+    unsigned long long _tpoll = nsh_perf_ns();
     if (c->ndamage > 0 && c->fb) {
         nsh_rect_t rects[NSH_MAX_DAMAGE];
         int n = c->ndamage;
@@ -1656,19 +2286,34 @@ static void nsh_pump(nsh_conn_t *c) {
             nsh_rect_t *r = &rects[i];
             nsh_compose_region(c, r->x, r->y, r->x + r->w, r->y + r->h);
         }
+        unsigned long long _tcomp = nsh_perf_ns();
         nsh_gpu_sync(c);
+        unsigned long long _tsync = nsh_perf_ns();
         if (c->xwin_ready) {
             int32_t bw = bx1 - bx0;
             int32_t bh = by1 - by0;
+            int presented = 0;
             if (bx0 <= 0 && by0 <= 0 &&
                 bx1 >= (int32_t)c->width && by1 >= (int32_t)c->height) {
-                (void)xclient_window_present(c->xwin);
+                presented = xclient_window_present(c->xwin) == 0;
             } else if (bw > 0 && bh > 0) {
-                (void)xclient_window_present_rect(c->xwin, bx0, by0,
-                                                  (uint32_t)bw,
-                                                  (uint32_t)bh);
+                presented = xclient_window_present_rect(
+                                c->xwin, bx0, by0, (uint32_t)bw,
+                                (uint32_t)bh) == 0;
+            }
+            if (presented) {
+                nsh_fps_note_present(c, oa_clock_ms());
             }
         }
+        unsigned long long _tpres = nsh_perf_ns();
+        g_perf_poll_ns += _tpoll - _tp0;
+        g_perf_comp_ns += _tcomp - _tpoll;
+        g_perf_sync_ns += _tsync - _tcomp;
+        g_perf_pres_ns += _tpres - _tsync;
+        g_perf_frame_ns += _tpres - _tp0;
+        g_perf_dmg_px += (uint32_t)((bx1 - bx0) * (by1 - by0));
+        g_perf_frames++;
+        nsh_perf_log();
     }
     nsh_emit_frame_done(c);
     if (c->screenshot_pending) {
@@ -2772,8 +3417,10 @@ static void nsh_poll_xclient(nsh_conn_t *c) {
     if (!c || !c->xwin_ready) return;
     xclient_event_t ev;
     for (int i = 0; i < 64; i++) {
+        g_perf_poll_calls++;
         int rc = xclient_poll_event(c->xwin, &ev);
         if (rc <= 0) break;
+        g_perf_poll_events++;
         nsh_handle_xclient_event(c, &ev);
     }
 }
@@ -2946,6 +3593,8 @@ void ewok_desk_disconnect(void *conn) {
             nsh_surface_release(&c->surfaces[i]);
         }
     }
+    nsh_shadow_cache_release_all();
+    nsh_frame_cache_release_all();
     nsh_gpu_close(c);
     if (c->xwin_ready || c->xwin) {
         (void)xclient_window_destroy(c->xwin);
@@ -2979,9 +3628,11 @@ int32_t ewok_desk_get_display(void *conn, uint32_t index,
 
 int32_t ewok_desk_query_gpu(void *conn, nsh_gpu_info_t *out) {
     if (!conn || !out) return -1;
+    nsh_conn_t *c = (nsh_conn_t *)conn;
     memset(out, 0, sizeof(*out));
     out->server_version = DESK_VERSION;
     out->caps_mask = 0;
+    out->compositor_fps = nsh_fps_read(c);
     return 0;
 }
 
@@ -3547,7 +4198,9 @@ int32_t ewok_desk_wait_event(void *conn, nsh_desk_event_t *out,
             (uint64_t)(now - start_ms) >= (uint64_t)timeout_ms)
             return 0;
         nsh_theme_check_reload_at(c, now);
-        mk_sleep(4);
+        unsigned long wait_ms =
+            (c->buttons || c->drag_win_id || c->resize_win_id) ? 1UL : 4UL;
+        mk_sleep(wait_ms);
     }
 }
 
