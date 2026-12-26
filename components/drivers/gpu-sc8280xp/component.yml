@@ -1,0 +1,48 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-26
+
+apiVersion: osa/v0
+kind: Component
+id: gpu-sc8280xp
+role: driver
+version: 0.1.0
+status: experimental
+description: "SC8280XP / Adreno 690 (A690) EL0 GPU 驱动（gpu.v1）：RPMh cx.lvl/gfx.lvl 与总线投票、GCC GPU 分支、GPUCC CX GDSC/RCG/leaf 上电、GMU SMMU CB1 映射、a660_gmu.bin 固件加载与 CM3/HFI/GX 启动，成功后报告 A690 身份与状态；PDC 读数与 SMMU 直接探测按硬件限制处理。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+language: c
+targets: [metal]
+toolchains: [aarch64-none-elf]
+
+provides: [gpu.v1]
+requires: []
+
+architectures: [arm64]
+
+protocol: platform
+matches:
+  - "mmio:0x03d00000"
+resources:
+  mmio: true
+  mmio_size: 0x100000
+  irq: 0
+  dma: true
+
+compatibility:
+  families: microkernel
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/gpu_sc8280xp.c
+    include:
+      - ../../common/include
+    description: SC8280XP Adreno 690 EL0 power/probe driver
+    user:
+      source: src/gpu_sc8280xp.c
+      include:
+        - ../../common/include

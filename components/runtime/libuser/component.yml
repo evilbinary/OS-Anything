@@ -83,6 +83,7 @@ implementations:
       - backend/ipc/src/net.c
       - backend/ipc/src/gpio.c
       - backend/ipc/src/fan.c
+      - backend/ipc/src/gpu.c
       - backend/ipc/src/service.c
       - backend/ipc/src/generic.c
       - backend/ipc/src/uthread.c

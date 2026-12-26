@@ -1,0 +1,64 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-26
+
+apiVersion: osa/v0
+kind: Interface
+id: gpu.v1
+version: 1.0.0
+status: draft
+summary: GPU 统一接口。打开 GPU handle，查询芯片身份、上电阶段与 GPUCC/GMU/GCC 探测状态。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+types:
+  gpu_id:
+    kind: alias
+    of: i32
+  gpu_info_t:
+    kind: struct
+    fields:
+      - { name: chip_id, type: u32 }
+      - { name: power_state, type: u32 }
+      - { name: gmu_rcg_cfg, type: u32 }
+      - { name: hub_rcg_cfg, type: u32 }
+      - { name: cx_gdsc, type: u32 }
+      - { name: cx_gdsc_hw, type: u32 }
+
+methods:
+  - name: gpu_open
+    summary: 按 profile 实例名打开 GPU handle；name 为空或匹配 gpu0/gpu 时打开第一个 GPU。成功返回非负本地 id。
+    inputs:
+      - { name: name, type: "const char*" }
+    output: gpu_id
+    side_effects: external
+    errors: [OA_NOT_FOUND, OA_ENODEV, OA_ENOMEM]
+    invariants:
+      - handle id 仅在当前进程本地有效
+      - 失败时驱动记录日志并降级，不阻断系统启动
+      - 底层 direct/IPC binding 对调用者不可见
+
+  - name: gpu_close
+    summary: 关闭本进程 GPU handle；重复关闭或无效 id 返回错误。
+    inputs:
+      - { name: dev, type: gpu_id }
+    output: i32
+    side_effects: reversible
+    errors: [OA_EINVAL]
+
+  - name: gpu_info
+    summary: 读取 GPU 身份与上电探测信息，写入 out。
+    inputs:
+      - { name: dev, type: gpu_id }
+      - { name: out, type: "gpu_info_t*" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_ENODEV]
+    invariants:
+      - out 非空
+      - 失败阶段在 power_state 位标志中保留可诊断状态
+
+compatibility:
+  abi: function-call
+  languages: [c]

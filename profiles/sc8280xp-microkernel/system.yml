@@ -135,6 +135,10 @@ assembly:
         scale: 1
         rotate: 90
         bpp: 32
+    gpu0:
+      component: gpu-sc8280xp@0.1.0
+      domain: gpu
+      interfaces: [gpu.v1]
     input0:
       component: input-usb-ipc@0.1.0
       domain: xserver
@@ -210,6 +214,10 @@ assembly:
       component: ewokos-nsh
       grants: [1, 2, 4, 5, 12]
       startup: true
+    gpu:
+      component: system/gpu
+      endpoint: 19
+      grants: [1, 4, 5]
 
 policy:
   network: deny
@@ -233,6 +241,7 @@ build:
     - { path: bin/shell, app: shell }
     - { path: bin/xserver, app: xserver }
     - { path: bin/desktop, app: desktop }
+    - { path: bin/gpu, app: gpu }
     - { path: etc/desk, source_dir: components/thirdparty/ewokos-desktop/resources/etc/desk }
     - { path: etc/desk/display.json, source: components/thirdparty/ewokos-desktop/resources/etc/display.json }
     - { path: etc/desk.json, source: components/thirdparty/ewokos-desktop/resources/etc/desk.json }
@@ -240,6 +249,7 @@ build:
     - { path: apps, source_dir: .cache/third_party/ewokos-nsh/resources/apps }
     - { path: usr/system/fonts/SarasaMonoSC-Regular.ttf, source: .cache/third_party/ewokos-nsh/resources/fonts/SarasaMonoSC-Regular.ttf }
     - { path: usr/system/wallpapers/starwars.jpg, source: components/thirdparty/ewokos-desktop/resources/usr/system/wallpapers/starwars.jpg }
+    - { path: etc/firmware/a660_gmu.bin, source: components/drivers/gpu-sc8280xp/firmware/a660_gmu.bin }
     - { path: etc/firmware/ath11k/WCN6855/hw2.1/amss.bin, source: components/drivers/wlan-sc8280xp/firmware/ath11k/WCN6855/hw2.1/amss.bin }
     - { path: etc/firmware/ath11k/WCN6855/hw2.1/m3.bin, source: components/drivers/wlan-sc8280xp/firmware/ath11k/WCN6855/hw2.1/m3.bin }
     - { path: etc/firmware/ath11k/WCN6855/hw2.1/board-2.bin, source: components/drivers/wlan-sc8280xp/firmware/ath11k/WCN6855/hw2.1/board-2.bin }

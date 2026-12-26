@@ -29,6 +29,7 @@
 #define MK_EP_POLICY 16
 #define MK_EP_AUDIT 17
 #define MK_EP_LOGIN 18
+#define MK_EP_GPU 19
 
 #define MK_SYS_IPC_RECV 2
 #define MK_SYS_IPC_REPLY 3

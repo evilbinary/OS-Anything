@@ -1,0 +1,2000 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: Apache-2.0
+ * Date: 2026-12-26
+ *
+ * SC8280XP / Adreno 690 (A690) EL0 GPU stage-1 driver.
+ *
+ * Bring-up:
+ *   1. RPMh vote cx.lvl / gfx.lvl;
+ *   2. GCC enable GPUCC parent clocks and GMU NoC branches;
+ *   3. GPUCC CX GDSC on, configure GMU/HUB RCGs, enable leaf branches/CB_CLK;
+ *   4. allocate GMU DMA buffers, map GMU SMMU CB1 (StreamID 5), parse
+ *      a660_gmu.bin from /fat/etc/firmware, initialize RSCC/PDC and bus
+ *      votes, cold-boot the GMU CM3, start HFI, vote initial perf and send
+ *      the GPU_SET OOB handshake to raise the GX rail.
+ * A690 identity comes from the SC8280XP platform/catalog (0x06090000) and is
+ * reported only after the GMU HFI handshake succeeds; a6xx has no readable
+ * RBBM_IDENT at core offset 0.  Failures are logged and degrade gracefully.
+ * The GMU PDC window is write-only here (reading its offset 0 triggers a
+ * warm reset before GMU init).
+ */
+
+#include "gpu_ops.h"
+#include "libuser.h"
+#include "mk.h"
+
+#include <stdarg.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+/* ---- SC8280XP physical blocks (sc8280xp.dtsi) --------------------------- */
+#define ADRENO_CORE_PHY 0x03d00000UL
+#define ADRENO_WIN_SIZE 0x00100000UL
+#define ADRENO_PDC_PHY 0x0b290000UL
+#define ADRENO_PDC_SIZE 0x00010000UL
+#define ADRENO_GCC_PHY 0x00100000UL
+#define ADRENO_GCC_SIZE 0x00100000UL
+#define ADRENO_CMD_DB_PHY 0x80860000UL
+#define ADRENO_CMD_DB_SIZE 0x00020000UL
+#define ADRENO_RSC_PHY 0x18220000UL
+#define ADRENO_RSC_SIZE 0x00010000UL
+
+/* GPU window block offsets. */
+#define ADRENO_CORE_OFF 0x00000000u
+#define ADRENO_GMU_OFF 0x0006a000u
+#define ADRENO_GPUCC_OFF 0x00090000u
+#define ADRENO_SMMU_OFF 0x000a0000u
+#define ADRENO_RSCC_OFF 0x000e0000u
+
+#define ADRENO_SMMU_GR0_ID0 0x00000020u
+#define ADRENO_SMMU_GR0_ID1 0x00000024u
+#define ADRENO_SMMU_GR0_ID2 0x00000028u
+#define ADRENO_SMMU_GR0_sCR0 0x00000000u
+#define ADRENO_SMMU_sCR0_CLIENTPD (1u << 0)
+#define ADRENO_SMMU_sCR0_USFCFG (1u << 10)
+#define ADRENO_SMMU_GR0_SMR(n) (0x00000800u + ((n) << 2))
+#define ADRENO_SMMU_GR0_S2CR(n) (0x00000c00u + ((n) << 2))
+#define ADRENO_SMMU_SMR_VALID (1u << 31)
+#define ADRENO_SMMU_SMR_SID_MASK (0xc00u << 16)
+#define ADRENO_SMMU_S2CR_TRANS 0u
+#define ADRENO_SMMU_GMU_SID 5u
+#define ADRENO_SMMU_GMU_SMR 2u
+
+#define ADRENO_SMMU_GR1_CBAR(n) (0x00000000u + ((n) << 2))
+#define ADRENO_SMMU_GR1_CBA2R(n) (0x00000800u + ((n) << 2))
+#define ADRENO_SMMU_CBAR_STAGE1 \
+    ((1u << 16) | (0xfu << 12) | (3u << 8))
+#define ADRENO_SMMU_CBA2R_VA64 (1u << 0)
+
+#define ADRENO_SMMU_CB_SCTLR 0x00000000u
+#define ADRENO_SMMU_CB_ACTLR 0x00000004u
+#define ADRENO_SMMU_CB_TCR2 0x00000010u
+#define ADRENO_SMMU_CB_TTBR0 0x00000020u
+#define ADRENO_SMMU_CB_TTBR1 0x00000028u
+#define ADRENO_SMMU_CB_TCR 0x00000030u
+#define ADRENO_SMMU_CB_S1_MAIR0 0x00000038u
+#define ADRENO_SMMU_CB_S1_MAIR1 0x0000003cu
+#define ADRENO_SMMU_CB_FSR 0x00000058u
+#define ADRENO_SMMU_CB_S1_TLBIASID 0x00000610u
+#define ADRENO_SMMU_CB_TLBSYNC 0x000007f0u
+#define ADRENO_SMMU_CB_TLBSTATUS 0x000007f4u
+#define ADRENO_SMMU_CB_TLBSTATUS_ACTIVE (1u << 0)
+#define ADRENO_SMMU_SCTLR_STAGE1 \
+    ((1u << 0) | (1u << 1) | (1u << 2) | (1u << 5) | (1u << 8) | (1u << 12))
+#define ADRENO_SMMU_ACTLR_ADRENO 0x00000303u
+#define ADRENO_SMMU_TCR_EPD1 (1u << 23)
+#define ADRENO_SMMU_TCR_SH0_OS (2u << 12)
+#define ADRENO_SMMU_TCR_T0SZ 25u
+#define ADRENO_SMMU_TCR2_STAGE1 ((7u << 15) | (1u << 4) | (1u << 0))
+#define ADRENO_LPAE_ASID 1u
+#define ADRENO_LPAE_MAIR0 0xf404ff44u
+
+#define ADRENO_LPAE_ADDR_MASK (((1ULL << 48) - 1ULL) & ~0xfffULL)
+#define ADRENO_LPAE_TYPE_TABLE 3ULL
+#define ADRENO_LPAE_AF (1ULL << 10)
+#define ADRENO_LPAE_SH_OS (2ULL << 8)
+#define ADRENO_LPAE_AP_UNPRIV (1ULL << 6)
+#define ADRENO_LPAE_nG (1ULL << 11)
+#define ADRENO_LPAE_PROT_PRIV \
+    (ADRENO_LPAE_AF | ADRENO_LPAE_nG | ADRENO_LPAE_SH_OS)
+#define ADRENO_LPAE_PROT_UNPRIV (ADRENO_LPAE_PROT_PRIV | ADRENO_LPAE_AP_UNPRIV)
+
+#define ADRENO_GMU_ICACHE_IOVA 0x00004000u
+#define ADRENO_GMU_ICACHE_SIZE (16u * 1024u * 1024u - 16u * 1024u)
+#define ADRENO_GMU_LOG_IOVA 0x60002000u
+#define ADRENO_GMU_LOG_SIZE (16u * 1024u)
+#define ADRENO_GMU_HFI_IOVA 0x60006000u
+#define ADRENO_GMU_HFI_SIZE (16u * 1024u)
+#define ADRENO_GMU_DUMMY_IOVA 0x60000000u
+#define ADRENO_GMU_DUMMY_SIZE (8u * 1024u)
+#define ADRENO_GMU_DEBUG_IOVA 0x60400000u
+#define ADRENO_GMU_DEBUG_SIZE (28u * 1024u)
+#define ADRENO_GMU_PT_POOL_SIZE (64u * 1024u)
+
+/* GMU register word indices (a6xx_gmu_regs.h). */
+#define GMU_CM3_ITCM_START 0x00000c00u
+#define GMU_CM3_DTCM_START 0x00001c00u
+#define GMU_SYS_BUS_CONFIG 0x00004c0fu
+#define GMU_ICACHE_CONFIG 0x00004c00u
+#define GMU_DCACHE_CONFIG 0x00004c01u
+#define GMU_CM3_SYSRESET 0x00005000u
+#define GMU_CM3_BOOT_CONFIG 0x00005001u
+#define GMU_CM3_FW_BUSY 0x0000501au
+#define GMU_CM3_FW_INIT_RESULT 0x0000501cu
+#define GMU_CM3_CFG 0x0000502du
+#define GMU_PWR_COL_INTER_FRAME_CTRL 0x000050c0u
+#define GMU_SPTPRAC_PWR_CLK_STATUS 0x000050d0u
+#define GMU_RPMH_CTRL 0x000050e8u
+#define GMU_RPMH_CTRL_VOTES 0x00000f11u
+#define GMU_FAL_INTF 0x000050f0u
+#define GMU_FALNEXT_INTF 0x000050f1u
+#define GMU_PWR_COL_CP_MSG 0x00005100u
+#define GMU_PWR_COL_CP_RESP 0x00005101u
+#define GMU_HFI_CTRL_STATUS 0x00005180u
+#define GMU_HFI_VERSION_INFO 0x00005181u
+#define GMU_HFI_SFR_ADDR 0x00005182u
+#define GMU_HFI_QTBL_INFO 0x00005184u
+#define GMU_HFI_QTBL_ADDR 0x00005185u
+#define GMU_HFI_CTRL_INIT 0x00005186u
+#define GMU_GMU2HOST_INTR_SET 0x00005190u
+#define GMU_GMU2HOST_INTR_CLR 0x00005191u
+#define GMU_GMU2HOST_INTR_INFO 0x00005192u
+#define GMU_GMU2HOST_INTR_MASK 0x00005193u
+#define GMU_HOST2GMU_INTR_SET 0x00005194u
+#define GMU_HOST2GMU_INTR_CLR 0x00005195u
+#define GMU_GENERAL_7 0x000051ccu
+#define GMU_CORE_FW_VERSION 0x000074feu
+#define GMU_AO_HOST_INTR_CLR 0x00009304u
+#define GMU_AO_HOST_INTR_STATUS 0x00009305u
+#define GMU_AO_HOST_INTR_MASK 0x00009306u
+#define GMU_RSCC_CONTROL_REQ 0x00009307u
+#define GMU_RSCC_CONTROL_ACK 0x00009308u
+#define GMU_AHB_FENCE_RANGE_0 0x00009311u
+#define GMU_GMU2HOST_INFO_MSGQ (1u << 0)
+
+/* GMU RSCC register word indices. */
+#define RSCC_RSC_STATUS0_DRV0 0x00000004u
+#define RSCC_PDC_SEQ_START_ADDR 0x00000008u
+#define RSCC_PDC_MATCH_VALUE_LO 0x00000009u
+#define RSCC_PDC_MATCH_VALUE_HI 0x0000000au
+#define RSCC_PDC_SLAVE_ID_DRV0 0x0000000bu
+#define RSCC_HIDDEN_TCS_CMD0_ADDR 0x0000000du
+#define RSCC_HIDDEN_TCS_CMD0_DATA 0x0000000eu
+#define RSCC_OVERRIDE_START_ADDR 0x00000100u
+#define RSCC_SEQ_BUSY_DRV0 0x00000101u
+#define RSCC_SEQ_MEM_0_DRV0 0x00000180u
+#define PDC_GPU_ENABLE_PDC_BYTE (0x1140u * 4u)
+#define PDC_GPU_SEQ_START_ADDR_BYTE (0x1148u * 4u)
+
+#define GMU_FW_SIZE 55252u
+#define GMU_FW_PATH "/fat/etc/firmware/a660_gmu.bin"
+#define GMU_ICACHE_LOAD_ADDR 0x00004000u
+#define GMU_ITCM_BASE 0x00000000u
+#define GMU_DTCM_BASE 0x10004000u
+
+#define ADRENO_A690_CHIP_ID 0x06090000u
+
+#if defined(OA_USER_MODE)
+#define ADRENO_CORE_VA 0x48600000UL
+#else
+#define ADRENO_CORE_VA ADRENO_CORE_PHY
+#endif
+
+/* ---- cmd-db ------------------------------------------------------------- */
+#define CMD_DB_MAGIC 0x0c0330dbu
+#define CMD_DB_DATA_OFFSET 144u
+#define CMD_DB_RSC_OFFSET 8u
+#define CMD_DB_RSC_SIZE 16u
+#define CMD_DB_ENTRY_SIZE 24u
+#define CMD_DB_MAX_SLAVES 8u
+#define CMD_DB_SIZE ADRENO_CMD_DB_SIZE
+
+/* ---- APPS RSC drv-2 / RPMh TCS ------------------------------------------ */
+#define RSC_TCS_OFFSET 0x0d00u
+#define RSC_IRQ_ENABLE 0x00u
+#define RSC_IRQ_STATUS 0x04u
+#define RSC_IRQ_CLEAR 0x08u
+#define RPMH_AMC_EN (1u << 16)
+#define RPMH_AMC_TRIG (1u << 24)
+#define RPMH_WRITE_RESP_MSGID 0x00010108u
+
+/* ---- GPUCC (offsets from GPUCC base = GPU + 0x90000) -------------------- */
+#define GPUCC_GMU_RCG_CMD 0x1120u
+#define GPUCC_GMU_RCG_CFG 0x1124u
+#define GPUCC_HUB_RCG_CMD 0x117cu
+#define GPUCC_HUB_RCG_CFG 0x1180u
+
+#define GPUCC_CXO_CLK 0x109cu
+#define GPUCC_AHB_CLK 0x1078u
+#define GPUCC_HUB_AON_CLK 0x1178u
+#define GPUCC_HUB_CX_INT_CLK 0x1204u
+#define GPUCC_CX_GMU_CLK 0x1098u
+#define GPUCC_SMMU_VOTE 0x5000u
+#define GPUCC_CB_CLK 0x1170u
+
+#define GPUCC_CX_GDSCR 0x106cu
+#define GPUCC_CX_GDSC_HW 0x1540u
+
+#define GDSC_SW_COLLAPSE (1u << 0)
+#define GDSC_RETAIN_FF (1u << 11)
+#define GDSC_RETAIN_PERIPH (1u << 13)
+#define GDSC_RETAIN_MEM (1u << 14)
+#define GDSC_PWR_ON (1u << 31)
+
+/* ---- GCC GPU branches --------------------------------------------------- */
+#define GCC_GPU_GPLL0 0x052000u
+#define GCC_GPU_GPLL0_EN (1u << 15)
+#define GCC_GPU_GPLL0_DIV (1u << 16)
+#define GCC_DDRSS_GPU_AXI 0x07115cu
+#define GCC_GPU_MEMNOC 0x071010u
+#define GCC_GPU_SNOC_DVM 0x071020u
+
+#define BRANCH_EN (1u << 0)
+#define BRANCH_OFF (1u << 31)
+#define FSM_SHIFT 28
+#define FSM_MASK 0x7u
+#define FSM_ON 2u
+
+#define GPU_LOG_LINE 224
+
+static uintptr_t g_gpu_va = ADRENO_CORE_VA;
+static uintptr_t g_gpucc_va;
+static uintptr_t g_gcc_va;
+static uintptr_t g_pdc_va;
+static uintptr_t g_cmd_db_va;
+static uintptr_t g_rsc_va;
+static bool g_inited;
+static uint32_t g_power_state;
+static gpu_info_t g_info;
+
+typedef struct {
+    uint8_t *va;
+    uint64_t pa;
+    uint32_t size;
+} gpu_dma_buf_t;
+
+static gpu_dma_buf_t g_pt_pool;
+static gpu_dma_buf_t g_gmu_icache;
+static gpu_dma_buf_t g_gmu_dummy;
+static gpu_dma_buf_t g_gmu_debug;
+static gpu_dma_buf_t g_gmu_log;
+static gpu_dma_buf_t g_gmu_hfi;
+static uint32_t g_pt_used;
+static bool g_smmu_ready;
+static uint8_t g_gmu_fw[GMU_FW_SIZE];
+typedef struct {
+    uint32_t addr;
+    uint32_t size;
+    const uint8_t *data;
+} gmu_fw_block_t;
+static gmu_fw_block_t g_gmu_fw_blocks[4];
+static uint32_t g_gmu_fw_block_count;
+static bool g_gmu_fw_loaded;
+static bool g_gmu_rpmh_ready;
+static bool g_gmu_booted;
+
+typedef struct {
+    uint32_t version;
+    uint32_t size;
+    uint32_t qhdr0_offset;
+    uint32_t qhdr_size;
+    uint32_t num_queues;
+    uint32_t active_queues;
+} hfi_qtbl_t;
+
+typedef struct {
+    uint32_t status;
+    uint32_t iova;
+    uint32_t type;
+    uint32_t size;
+    uint32_t msg_size;
+    uint32_t dropped;
+    uint32_t rx_watermark;
+    uint32_t tx_watermark;
+    uint32_t rx_request;
+    uint32_t tx_request;
+    uint32_t read_index;
+    uint32_t write_index;
+} hfi_qhdr_t;
+
+static volatile hfi_qhdr_t *g_hfi_cmd_hdr;
+static volatile hfi_qhdr_t *g_hfi_rsp_hdr;
+static volatile uint32_t *g_hfi_cmd_data;
+static volatile uint32_t *g_hfi_rsp_data;
+static uint32_t g_hfi_seq;
+
+typedef struct {
+    uint32_t control;
+    uint32_t status;
+    uint32_t cmd_enable;
+    uint32_t msg;
+} rpmh_layout_t;
+
+static rpmh_layout_t g_rpmh;
+
+/* ---- register / time helpers ------------------------------------------- */
+
+static inline uint32_t rd32(uintptr_t address) {
+    return *(volatile uint32_t *)address;
+}
+
+static inline void wr32(uintptr_t address, uint32_t value) {
+    *(volatile uint32_t *)address = value;
+}
+
+static inline void update32(uintptr_t address, uint32_t mask, uint32_t value) {
+    wr32(address, (rd32(address) & ~mask) | (value & mask));
+}
+
+static inline void gpu_dmb(void) {
+    __asm__ volatile("dmb sy" ::: "memory");
+}
+
+static inline uintptr_t gpu_reg(uint32_t offset) {
+    return g_gpu_va + offset;
+}
+
+static inline uintptr_t gpucc_reg(uint32_t offset) {
+    return g_gpu_va + ADRENO_GPUCC_OFF + offset;
+}
+
+static inline uintptr_t gmusmmu_reg(uint32_t offset) {
+    return g_gpu_va + ADRENO_SMMU_OFF + offset;
+}
+
+static inline uintptr_t gmu_reg(uint32_t word) {
+    return g_gpu_va + ADRENO_GMU_OFF + ((uintptr_t)word << 2);
+}
+
+static inline uintptr_t rscc_reg(uint32_t word) {
+    return g_gpu_va + ADRENO_RSCC_OFF + ((uintptr_t)word << 2);
+}
+
+static inline unsigned long long gpu_counter_value(void) {
+    unsigned long long value;
+    __asm__ volatile("isb" ::: "memory");
+    __asm__ volatile("mrs %0, cntvct_el0" : "=r"(value));
+    return value;
+}
+
+static inline unsigned long long gpu_counter_freq(void) {
+    unsigned long long freq;
+    __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(freq));
+    return freq;
+}
+
+static void gpu_delay_us(unsigned microseconds) {
+    if (microseconds == 0) {
+        return;
+    }
+    if (microseconds >= 1000u) {
+        unsigned long ticks = (microseconds + 999u) / 1000u;
+        if (mk_sleep_ticks(ticks) == 0) {
+            return;
+        }
+    }
+    unsigned long long freq = gpu_counter_freq();
+    if (freq) {
+        unsigned long long want =
+            (freq * (unsigned long long)microseconds + 999999ULL) / 1000000ULL;
+        if (!want) {
+            want = 1;
+        }
+        unsigned long long start = gpu_counter_value();
+        while ((gpu_counter_value() - start) < want) {
+            __asm__ volatile("nop");
+        }
+        return;
+    }
+    if (microseconds >= 1000u) {
+        (void)mk_sleep_ticks((unsigned long)((microseconds + 999u) / 1000u));
+    }
+}
+
+static void gpu_log(const char *format, ...) {
+    char line[GPU_LOG_LINE];
+    int used = snprintf(line, sizeof(line), "[gpu] ");
+    va_list ap;
+
+    if (used < 0) {
+        return;
+    }
+    if (used > (int)sizeof(line) - 1) {
+        used = (int)sizeof(line) - 1;
+    }
+    va_start(ap, format);
+    int add = vsnprintf(line + used, sizeof(line) - (size_t)used, format, ap);
+    va_end(ap);
+    if (add > 0) {
+        int room = (int)sizeof(line) - used - 1;
+        if (add > room) {
+            add = room;
+        }
+        used += add;
+    }
+    if (used > 0) {
+        (void)mk_console_write(line, (unsigned long)used);
+    }
+}
+
+/* ---- cmd-db ------------------------------------------------------------- */
+
+static uint32_t cmd_db_word(uint32_t offset) {
+    return rd32(g_cmd_db_va + (offset & ~3u));
+}
+
+static unsigned char cmd_db8(uint32_t offset) {
+    uint32_t value = cmd_db_word(offset);
+    return (unsigned char)((value >> ((offset & 3u) * 8u)) & 0xffu);
+}
+
+static uint16_t cmd_db16(uint32_t offset) {
+    uint32_t value = cmd_db_word(offset);
+    return (uint16_t)((value >> ((offset & 2u) * 8u)) & 0xffffu);
+}
+
+static uint32_t cmd_db32(uint32_t offset) {
+    return cmd_db_word(offset);
+}
+
+static int cmd_db_find(const char *id, uint32_t *addr, uint32_t *aux_off,
+                       uint32_t *aux_len) {
+    size_t name_len = strlen(id);
+    if (name_len > 8) {
+        return -1;
+    }
+    if (cmd_db32(4) != CMD_DB_MAGIC) {
+        return -1;
+    }
+    for (unsigned bank = 0; bank < CMD_DB_MAX_SLAVES; bank++) {
+        uint32_t rsc = CMD_DB_RSC_OFFSET + bank * CMD_DB_RSC_SIZE;
+        if (!cmd_db16(rsc)) {
+            break;
+        }
+        uint32_t hoff = cmd_db16(rsc + 2u);
+        uint32_t doff = cmd_db16(rsc + 4u);
+        uint32_t count = cmd_db16(rsc + 6u);
+        uint32_t start = CMD_DB_DATA_OFFSET + hoff;
+        if (start >= CMD_DB_SIZE ||
+            count > (CMD_DB_SIZE - start) / CMD_DB_ENTRY_SIZE) {
+            return -1;
+        }
+        for (uint32_t i = 0; i < count; i++) {
+            uint32_t entry = start + i * CMD_DB_ENTRY_SIZE;
+            unsigned j;
+            for (j = 0; j < 8; j++) {
+                unsigned char expected =
+                    j < name_len ? (unsigned char)id[j] : (unsigned char)0;
+                if (cmd_db8(entry + j) != expected) {
+                    break;
+                }
+            }
+            if (j == 8) {
+                if (addr) {
+                    *addr = cmd_db32(entry + 16u);
+                }
+                if (aux_off) {
+                    *aux_off = CMD_DB_DATA_OFFSET + doff + cmd_db16(entry + 22u);
+                }
+                if (aux_len) {
+                    *aux_len = cmd_db16(entry + 20u);
+                }
+                return 0;
+            }
+        }
+    }
+    return -1;
+}
+
+/* ---- RPMh / APPS RSC ---------------------------------------------------- */
+
+static int rpmh_init_layout(void) {
+    uint32_t id = rd32(g_rsc_va);
+    unsigned major = (id >> 16) & 0xffu;
+    unsigned minor = (id >> 8) & 0xffu;
+    if (major == 2) {
+        g_rpmh.control = 0x14;
+        g_rpmh.status = 0x18;
+        g_rpmh.cmd_enable = 0x1c;
+        g_rpmh.msg = 0x30;
+    } else if (major == 3) {
+        g_rpmh.control = 0x24;
+        g_rpmh.status = 0x28;
+        g_rpmh.cmd_enable = 0x2c;
+        g_rpmh.msg = 0x34;
+    } else {
+        gpu_log("unsupported RPMh RSC id=0x%08x\n", id);
+        return -1;
+    }
+    gpu_log("rpmh rsc id=0x%08x v%u.%u\n", id, major, minor);
+    return 0;
+}
+
+static int rpmh_sync_reg(uintptr_t address, uint32_t value) {
+    wr32(address, value);
+    for (unsigned i = 0; i < 1000; i++) {
+        if (rd32(address) == value) {
+            return 0;
+        }
+        gpu_delay_us(10);
+    }
+    return -1;
+}
+
+static int rpmh_write_owned(uint32_t address, uint32_t value) {
+    uintptr_t tcs = g_rsc_va + RSC_TCS_OFFSET;
+    uintptr_t msg = tcs + g_rpmh.msg;
+    uintptr_t irq_enable = g_rsc_va + RSC_TCS_OFFSET + RSC_IRQ_ENABLE;
+    uintptr_t irq_status = g_rsc_va + RSC_TCS_OFFSET + RSC_IRQ_STATUS;
+    uintptr_t irq_clear = g_rsc_va + RSC_TCS_OFFSET + RSC_IRQ_CLEAR;
+    uint32_t saved_msg[3] = {rd32(msg), rd32(msg + 4), rd32(msg + 8)};
+    uint32_t saved_irq = rd32(irq_enable);
+    uint32_t control = rd32(tcs + g_rpmh.control);
+    uint32_t status = rd32(tcs + g_rpmh.status);
+    uint32_t cmd_enable = rd32(tcs + g_rpmh.cmd_enable);
+    uint32_t stale_irq;
+
+    if (!(status & 1u)) {
+        gpu_log("RPMh TCS not idle status=0x%08x addr=0x%08x\n", status,
+                address);
+        return -1;
+    }
+    /* UEFI may hand off TCS0 with the AMC enable/trigger latch still set
+     * even though the TCS is idle (status bit 0).  Normalize before submit. */
+    if (control & (RPMH_AMC_EN | RPMH_AMC_TRIG)) {
+        gpu_log("RPMh stale control=0x%08x addr=0x%08x, normalizing\n",
+                control, address);
+        if (control & RPMH_AMC_TRIG) {
+            control &= ~RPMH_AMC_TRIG;
+            if (rpmh_sync_reg(tcs + g_rpmh.control, control)) {
+                gpu_log("RPMh cannot clear trigger control=0x%08x\n",
+                        rd32(tcs + g_rpmh.control));
+                return -1;
+            }
+        }
+        if (control & RPMH_AMC_EN) {
+            control &= ~RPMH_AMC_EN;
+            if (rpmh_sync_reg(tcs + g_rpmh.control, control)) {
+                gpu_log("RPMh cannot clear enable control=0x%08x\n",
+                        rd32(tcs + g_rpmh.control));
+                return -1;
+            }
+        }
+    }
+    uint32_t idle_control = control & ~(RPMH_AMC_EN | RPMH_AMC_TRIG);
+    stale_irq = rd32(irq_status);
+    if (stale_irq & 1u) {
+        wr32(irq_clear, 1u);
+        for (unsigned i = 0; i < 1000 && (rd32(irq_status) & 1u); i++) {
+            gpu_delay_us(10);
+        }
+        if (rd32(irq_status) & 1u) {
+            gpu_log("RPMh stale IRQ cannot clear status=0x%08x\n",
+                    rd32(irq_status));
+            return -1;
+        }
+    }
+    if (cmd_enable && rpmh_sync_reg(tcs + g_rpmh.cmd_enable, 0)) {
+        return -1;
+    }
+    if (rpmh_sync_reg(tcs + g_rpmh.control, idle_control)) {
+        return -1;
+    }
+    wr32(irq_clear, 1u);
+    wr32(irq_enable, saved_irq | 1u);
+    wr32(msg, RPMH_WRITE_RESP_MSGID);
+    wr32(msg + 4, address);
+    wr32(msg + 8, value);
+    gpu_dmb();
+    if (rpmh_sync_reg(tcs + g_rpmh.cmd_enable, 1) ||
+        rpmh_sync_reg(tcs + g_rpmh.control, idle_control | RPMH_AMC_EN)) {
+        gpu_log("RPMh vote command sync failed addr=0x%08x\n", address);
+        return -1;
+    }
+    wr32(tcs + g_rpmh.control, idle_control | RPMH_AMC_EN | RPMH_AMC_TRIG);
+    gpu_dmb();
+    for (unsigned i = 0; i < 2000 && !(rd32(irq_status) & 1u); i++) {
+        gpu_delay_us(1000);
+    }
+    if (!(rd32(irq_status) & 1u)) {
+        gpu_log("RPMh vote IRQ timeout addr=0x%08x value=%u irq_status=0x%08x "
+                "cmd_status=0x%08x\n",
+                address, value, rd32(irq_status), rd32(msg + 12));
+        return -1;
+    }
+    if (rpmh_sync_reg(tcs + g_rpmh.control, idle_control | RPMH_AMC_EN) ||
+        rpmh_sync_reg(tcs + g_rpmh.control, idle_control) ||
+        rpmh_sync_reg(tcs + g_rpmh.cmd_enable, 0)) {
+        gpu_log("RPMh cleanup failed addr=0x%08x\n", address);
+        return -1;
+    }
+    wr32(msg, saved_msg[0]);
+    wr32(msg + 4, saved_msg[1]);
+    wr32(msg + 8, saved_msg[2]);
+    wr32(irq_enable, saved_irq);
+    wr32(irq_clear, 1u);
+    for (unsigned i = 0; i < 1000; i++) {
+        if (!(rd32(irq_status) & 1u) && (rd32(tcs + g_rpmh.status) & 1u)) {
+            return 0;
+        }
+        gpu_delay_us(10);
+    }
+    return -1;
+}
+
+static int vote_pd(const char *id) {
+    uint32_t addr = 0, aux = 0, len = 0;
+    if (cmd_db_find(id, &addr, &aux, &len) != 0 || addr == 0 ||
+        aux >= CMD_DB_SIZE) {
+        gpu_log("rpmh %s not in cmd-db\n", id);
+        return -1;
+    }
+    if (len > CMD_DB_SIZE - aux) {
+        len = CMD_DB_SIZE - aux;
+    }
+    uint32_t n = len / 2u;
+    uint32_t count = n;
+    for (uint32_t i = 1; i < n; i++) {
+        if (cmd_db16(aux + i * 2u) == 0) {
+            count = i;
+            break;
+        }
+    }
+    if (count == 0) {
+        count = 1;
+    }
+    uint32_t corner = count - 1;
+    int rc = rpmh_write_owned(addr, corner);
+    gpu_log("rpmh %s addr=0x%08x levels=%u corner=%u %s\n", id, addr, count,
+            corner, rc == 0 ? "ok" : "FAIL");
+    return rc;
+}
+
+/* ---- GCC / GPUCC power -------------------------------------------------- */
+
+static int gcc_gpu_clocks(void) {
+    if (!g_gcc_va) {
+        return -1;
+    }
+    update32(g_gcc_va + GCC_GPU_GPLL0,
+             GCC_GPU_GPLL0_EN | GCC_GPU_GPLL0_DIV,
+             GCC_GPU_GPLL0_EN | GCC_GPU_GPLL0_DIV);
+    update32(g_gcc_va + GCC_DDRSS_GPU_AXI, BRANCH_EN, BRANCH_EN);
+    update32(g_gcc_va + GCC_GPU_MEMNOC, BRANCH_EN, BRANCH_EN);
+    update32(g_gcc_va + GCC_GPU_SNOC_DVM, BRANCH_EN, BRANCH_EN);
+    gpu_delay_us(10000);
+    uint32_t gpll0 = rd32(g_gcc_va + GCC_GPU_GPLL0);
+    gpu_log("gcc gpll0=0x%08x axi=0x%08x memnoc=0x%08x dvm=0x%08x\n", gpll0,
+            rd32(g_gcc_va + GCC_DDRSS_GPU_AXI),
+            rd32(g_gcc_va + GCC_GPU_MEMNOC),
+            rd32(g_gcc_va + GCC_GPU_SNOC_DVM));
+    if ((gpll0 & (GCC_GPU_GPLL0_EN | GCC_GPU_GPLL0_DIV)) !=
+        (GCC_GPU_GPLL0_EN | GCC_GPU_GPLL0_DIV)) {
+        return -1;
+    }
+    return 0;
+}
+
+static int branch_on(uint32_t value) {
+    if (!(value & BRANCH_OFF)) {
+        return 1;
+    }
+    return ((value >> FSM_SHIFT) & FSM_MASK) == FSM_ON;
+}
+
+static int branch_enable(uint32_t offset) {
+    uintptr_t reg = gpucc_reg(offset);
+    update32(reg, BRANCH_EN, BRANCH_EN);
+    for (unsigned i = 0; i < 1000; i++) {
+        if (branch_on(rd32(reg))) {
+            return 0;
+        }
+        gpu_delay_us(1);
+    }
+    gpu_log("gpucc branch 0x%04x not on (0x%08x)\n", offset, rd32(reg));
+    return -1;
+}
+
+static int cx_gdsc_on(void) {
+    uintptr_t gdscr = gpucc_reg(GPUCC_CX_GDSCR);
+    uintptr_t gdsc_hw = gpucc_reg(GPUCC_CX_GDSC_HW);
+
+    update32(gdscr, GDSC_SW_COLLAPSE, 0);
+    gpu_delay_us(1);
+    for (unsigned i = 0; i < 1000; i++) {
+        if (rd32(gdsc_hw) & GDSC_PWR_ON) {
+            break;
+        }
+        gpu_delay_us(1);
+    }
+    if (!(rd32(gdsc_hw) & GDSC_PWR_ON)) {
+        gpu_log("gpucc cx_gdsc not on (0x%08x)\n", rd32(gdsc_hw));
+        return -1;
+    }
+    update32(gdscr, GDSC_RETAIN_MEM | GDSC_RETAIN_PERIPH,
+             GDSC_RETAIN_MEM | GDSC_RETAIN_PERIPH);
+    gpu_delay_us(1);
+    update32(gdscr, GDSC_RETAIN_FF, GDSC_RETAIN_FF);
+    gpu_log("gpucc cx_gdsc=0x%08x hw=0x%08x\n", rd32(gdscr), rd32(gdsc_hw));
+    return 0;
+}
+
+static int rcg_enable(uint32_t cmd_off, uint32_t cfg_off, uint32_t value) {
+    uintptr_t cmd = gpucc_reg(cmd_off);
+    uintptr_t cfg = gpucc_reg(cfg_off);
+
+    update32(cmd, 1u << 1, 1u << 1); /* CMD_ROOT_EN */
+    for (unsigned i = 0; i < 1000; i++) {
+        if (!(rd32(cmd) & (1u << 31))) { /* CMD_ROOT_OFF */
+            break;
+        }
+        gpu_delay_us(1);
+    }
+    if (rd32(cmd) & (1u << 31)) {
+        gpu_log("gpucc rcg 0x%04x root off (0x%08x)\n", cmd_off, rd32(cmd));
+        return -1;
+    }
+    wr32(cfg, value);
+    update32(cmd, 1u, 1u); /* CMD_UPDATE */
+    for (unsigned i = 0; i < 1000; i++) {
+        if (!(rd32(cmd) & 1u)) {
+            break;
+        }
+        gpu_delay_us(1);
+    }
+    if (rd32(cmd) & 1u) {
+        gpu_log("gpucc rcg 0x%04x update stuck\n", cmd_off);
+        return -1;
+    }
+    return 0;
+}
+
+static uint32_t gpu_power_up(void) {
+    uint32_t state = 0;
+
+    if (g_cmd_db_va && g_rsc_va) {
+        if (rpmh_init_layout() == 0) {
+            if (vote_pd("cx.lvl") == 0) {
+                state |= GPU_POWER_RPMH_CX;
+            }
+            if (vote_pd("gfx.lvl") == 0) {
+                state |= GPU_POWER_RPMH_GFX;
+            }
+        }
+    } else {
+        gpu_log("rpmh cmd-db/RSC unavailable, skipping cx/gfx votes\n");
+    }
+    /* GPUCC/core live in the gfx power domain; touching them before both
+     * RPMh votes succeed can stall the interconnect.  Degrade to a probe
+     * that only records the failed stages. */
+    if ((state & (GPU_POWER_RPMH_CX | GPU_POWER_RPMH_GFX)) !=
+        (GPU_POWER_RPMH_CX | GPU_POWER_RPMH_GFX)) {
+        gpu_log("power: rpmh votes missing, skipping gcc/gpucc/core\n");
+        return state;
+    }
+
+    if (gcc_gpu_clocks() == 0) {
+        state |= GPU_POWER_GCC;
+    } else {
+        gpu_log("gcc GPU parents not ready, skipping gpucc\n");
+        return state;
+    }
+
+    if (cx_gdsc_on() == 0) {
+        state |= GPU_POWER_CX_GDSC;
+    } else {
+        gpu_log("cx GDSC power up failed\n");
+    }
+
+    if (rcg_enable(GPUCC_GMU_RCG_CMD, GPUCC_GMU_RCG_CFG, (6u << 8) | 2u) == 0) {
+        state |= GPU_POWER_GMU_RCG;
+    } else {
+        gpu_log("gmu rcg failed\n");
+    }
+    if (rcg_enable(GPUCC_HUB_RCG_CMD, GPUCC_HUB_RCG_CFG, (5u << 8) | 5u) == 0) {
+        state |= GPU_POWER_HUB_RCG;
+    } else {
+        gpu_log("hub rcg failed\n");
+    }
+
+    int leaves_ok = 1;
+    static const uint32_t leaves[] = {
+        GPUCC_CXO_CLK, GPUCC_AHB_CLK, GPUCC_HUB_AON_CLK,
+        GPUCC_HUB_CX_INT_CLK, GPUCC_CX_GMU_CLK, GPUCC_SMMU_VOTE,
+    };
+    for (unsigned i = 0; i < sizeof(leaves) / sizeof(leaves[0]); i++) {
+        if (branch_enable(leaves[i]) != 0) {
+            leaves_ok = 0;
+        }
+    }
+    update32(gpucc_reg(GPUCC_CB_CLK), BRANCH_EN, BRANCH_EN);
+    gpu_dmb();
+    if (leaves_ok) {
+        state |= GPU_POWER_LEAVES;
+        if (branch_on(rd32(gpucc_reg(GPUCC_CB_CLK)))) {
+            state |= GPU_POWER_CB_CLK;
+        }
+    }
+    gpu_log("pwr gmu_rcg=0x%08x/0x%08x hub_rcg=0x%08x/0x%08x "
+            "leaves cxo=0x%08x ahb=0x%08x aon=0x%08x int=0x%08x "
+            "cxgmu=0x%08x smmu=0x%08x cb=0x%08x\n",
+            rd32(gpucc_reg(GPUCC_GMU_RCG_CMD)),
+            rd32(gpucc_reg(GPUCC_GMU_RCG_CFG)),
+            rd32(gpucc_reg(GPUCC_HUB_RCG_CMD)),
+            rd32(gpucc_reg(GPUCC_HUB_RCG_CFG)),
+            rd32(gpucc_reg(GPUCC_CXO_CLK)),
+            rd32(gpucc_reg(GPUCC_AHB_CLK)),
+            rd32(gpucc_reg(GPUCC_HUB_AON_CLK)),
+            rd32(gpucc_reg(GPUCC_HUB_CX_INT_CLK)),
+            rd32(gpucc_reg(GPUCC_CX_GMU_CLK)),
+            rd32(gpucc_reg(GPUCC_SMMU_VOTE)),
+            rd32(gpucc_reg(GPUCC_CB_CLK)));
+    return state;
+}
+
+static void gpu_probe(void) {
+    memset(&g_info, 0, sizeof(g_info));
+    if ((g_power_state &
+         (GPU_POWER_RPMH_CX | GPU_POWER_RPMH_GFX | GPU_POWER_GCC |
+          GPU_POWER_CX_GDSC)) !=
+        (GPU_POWER_RPMH_CX | GPU_POWER_RPMH_GFX | GPU_POWER_GCC |
+         GPU_POWER_CX_GDSC)) {
+        g_info.power_state = g_power_state;
+        gpu_log("probe skipped: GPU power not ready\n");
+        return;
+    }
+    g_power_state |= GPU_POWER_PROBED;
+    if (g_gmu_booted) {
+        g_power_state |= GPU_POWER_GMU_BOOT | GPU_POWER_CHIP_MATCH;
+        g_info.chip_id = ADRENO_A690_CHIP_ID;
+    }
+    g_info.gmu_rcg_cfg = rd32(gpucc_reg(GPUCC_GMU_RCG_CFG));
+    g_info.hub_rcg_cfg = rd32(gpucc_reg(GPUCC_HUB_RCG_CFG));
+    g_info.cx_gdsc = rd32(gpucc_reg(GPUCC_CX_GDSCR));
+    g_info.cx_gdsc_hw = rd32(gpucc_reg(GPUCC_CX_GDSC_HW));
+    g_info.power_state = g_power_state;
+
+    uint32_t hfi_ver =
+        g_gmu_booted ? rd32(gmu_reg(GMU_HFI_VERSION_INFO)) : 0;
+    uint32_t vbif_ver =
+        g_gmu_booted ? rd32(gpu_reg(0x3000u * 4u)) : 0;
+    uint32_t gcc_gpll0 = g_gcc_va ? rd32(g_gcc_va + GCC_GPU_GPLL0) : 0;
+    uint32_t gcc_axi = g_gcc_va ? rd32(g_gcc_va + GCC_DDRSS_GPU_AXI) : 0;
+    uint32_t gcc_memnoc = g_gcc_va ? rd32(g_gcc_va + GCC_GPU_MEMNOC) : 0;
+    gpu_log("probe chip=0x%08x power=0x%03x gmu_rcg=0x%08x hub_rcg=0x%08x "
+            "cx_gdsc=0x%08x/0x%08x\n",
+            g_info.chip_id, g_info.power_state, g_info.gmu_rcg_cfg,
+            g_info.hub_rcg_cfg, g_info.cx_gdsc, g_info.cx_gdsc_hw);
+    gpu_log("state hfi_ver=0x%08x vbif_ver=0x%08x gpucc=0x%08x/0x%08x/0x%08x "
+            "gcc=0x%08x/0x%08x/0x%08x\n",
+            hfi_ver, vbif_ver, g_info.cx_gdsc, g_info.cx_gdsc_hw,
+            rd32(gpucc_reg(GPUCC_CB_CLK)), gcc_gpll0, gcc_axi, gcc_memnoc);
+    if (!g_gmu_booted) {
+        gpu_log("gmu boot incomplete; running degraded (chip_id unknown)\n");
+    }
+}
+
+/* ---- DMA / Adreno SMMU CB1 (GMU) --------------------------------------- */
+
+static int gpu_dma_alloc(gpu_dma_buf_t *buf, uint32_t size,
+                         const char *name) {
+    uint32_t rounded = (size + 4095u) & ~4095u;
+    if (rounded == 0 || rounded > 16u * 1024u * 1024u) {
+        gpu_log("dma %s bad size 0x%x\n", name, size);
+        return -1;
+    }
+    long va = mk_dma_alloc(rounded, 4096u);
+    if (va <= 0) {
+        gpu_log("dma %s alloc 0x%x failed (%ld)\n", name, rounded, va);
+        return -1;
+    }
+    long pa = mk_phys((const void *)(uintptr_t)va);
+    if (pa <= 0) {
+        gpu_log("dma %s phys failed (%ld)\n", name, pa);
+        return -1;
+    }
+    memset((void *)(uintptr_t)va, 0, rounded);
+    buf->va = (uint8_t *)(uintptr_t)va;
+    buf->pa = (uint64_t)pa;
+    buf->size = rounded;
+    gpu_log("dma %s va=0x%lx pa=0x%llx size=0x%x\n", name,
+            (unsigned long)va, (unsigned long long)buf->pa, rounded);
+    return 0;
+}
+
+static uint64_t *pt_alloc_page(void) {
+    if (!g_pt_pool.va ||
+        g_pt_used + 4096u > g_pt_pool.size) {
+        return 0;
+    }
+    uint64_t *page = (uint64_t *)(g_pt_pool.va + g_pt_used);
+    memset(page, 0, 4096u);
+    g_pt_used += 4096u;
+    return page;
+}
+
+static uint64_t pt_pa_of(const void *ptr) {
+    return g_pt_pool.pa +
+           (uint64_t)((uintptr_t)ptr - (uintptr_t)g_pt_pool.va);
+}
+
+static uint64_t *pt_va_of(uint64_t pa) {
+    if (pa < g_pt_pool.pa || pa >= g_pt_pool.pa + g_pt_pool.size) {
+        return 0;
+    }
+    return (uint64_t *)(uintptr_t)((uintptr_t)g_pt_pool.va +
+                                   (uintptr_t)(pa - g_pt_pool.pa));
+}
+
+static int lpae_map_range(uint64_t iova, uint64_t pa, uint32_t size,
+                          uint64_t prot) {
+    uint64_t *l1 = (uint64_t *)g_pt_pool.va;
+    if (!l1 || (iova & 0xfffULL) || (pa & 0xfffULL) || (size & 0xfffU)) {
+        return -1;
+    }
+    for (uint32_t off = 0; off < size; off += 4096u) {
+        uint64_t va = iova + off;
+        uint64_t phys = pa + off;
+        uint32_t i1 = (uint32_t)((va >> 30) & 0x1ffu);
+        uint32_t i2 = (uint32_t)((va >> 21) & 0x1ffu);
+        uint32_t i3 = (uint32_t)((va >> 12) & 0x1ffu);
+
+        uint64_t *l2;
+        if (!(l1[i1] & 1ULL)) {
+            l2 = pt_alloc_page();
+            if (!l2) {
+                return -2;
+            }
+            l1[i1] = (pt_pa_of(l2) & ADRENO_LPAE_ADDR_MASK) |
+                     ADRENO_LPAE_TYPE_TABLE;
+        } else {
+            l2 = pt_va_of(l1[i1] & ADRENO_LPAE_ADDR_MASK);
+            if (!l2) {
+                return -3;
+            }
+        }
+        uint64_t *l3;
+        if (!(l2[i2] & 1ULL)) {
+            l3 = pt_alloc_page();
+            if (!l3) {
+                return -4;
+            }
+            l2[i2] = (pt_pa_of(l3) & ADRENO_LPAE_ADDR_MASK) |
+                     ADRENO_LPAE_TYPE_TABLE;
+        } else {
+            l3 = pt_va_of(l2[i2] & ADRENO_LPAE_ADDR_MASK);
+            if (!l3) {
+                return -5;
+            }
+        }
+        l3[i3] = (phys & ADRENO_LPAE_ADDR_MASK) | prot |
+                 ADRENO_LPAE_TYPE_TABLE;
+    }
+    return 0;
+}
+
+static int gpu_gmu_memory_alloc(void) {
+    if (g_pt_pool.va) {
+        return 0;
+    }
+    if (gpu_dma_alloc(&g_pt_pool, ADRENO_GMU_PT_POOL_SIZE, "gmu-pt") != 0 ||
+        gpu_dma_alloc(&g_gmu_icache, ADRENO_GMU_ICACHE_SIZE, "gmu-icache") != 0 ||
+        gpu_dma_alloc(&g_gmu_dummy, ADRENO_GMU_DUMMY_SIZE, "gmu-dummy") != 0 ||
+        gpu_dma_alloc(&g_gmu_debug, ADRENO_GMU_DEBUG_SIZE, "gmu-debug") != 0 ||
+        gpu_dma_alloc(&g_gmu_log, ADRENO_GMU_LOG_SIZE, "gmu-log") != 0 ||
+        gpu_dma_alloc(&g_gmu_hfi, ADRENO_GMU_HFI_SIZE, "gmu-hfi") != 0) {
+        return -1;
+    }
+    return 0;
+}
+
+static int gpu_smmu_cb1_init(void) {
+    if (g_smmu_ready) {
+        return 0;
+    }
+    if (!g_gmu_icache.va) {
+        return -1;
+    }
+    uint32_t id0 = rd32(gmusmmu_reg(ADRENO_SMMU_GR0_ID0));
+    uint32_t id1 = rd32(gmusmmu_reg(ADRENO_SMMU_GR0_ID1));
+    uint32_t id2 = rd32(gmusmmu_reg(ADRENO_SMMU_GR0_ID2));
+    uint32_t pgshift = (id1 & (1u << 31)) ? 16u : 12u;
+    uint32_t numpage = 1u << (((id1 >> 28) & 0x7u) + 1u);
+    uint32_t numcb = id1 & 0xffu;
+    gpu_log("smmu id=%08x/%08x/%08x pgshift=%u pages=%u cb=%u\n",
+            id0, id1, id2, pgshift, numpage, numcb);
+    if (pgshift != 12u || numpage != 16u || numcb < 2u ||
+        (id2 & 0xffu) != 0x11u) {
+        gpu_log("smmu geometry unsupported\n");
+        return -1;
+    }
+    uint32_t page_size = 1u << pgshift;
+    uint32_t gr1_off = page_size;
+    uint32_t cb1_off = (numpage + 1u) * page_size;
+
+    g_pt_used = 4096u;
+    memset(g_pt_pool.va, 0, g_pt_pool.size);
+    if (lpae_map_range(ADRENO_GMU_ICACHE_IOVA, g_gmu_icache.pa,
+                       g_gmu_icache.size, ADRENO_LPAE_PROT_PRIV) != 0 ||
+        lpae_map_range(ADRENO_GMU_DUMMY_IOVA, g_gmu_dummy.pa,
+                       g_gmu_dummy.size, ADRENO_LPAE_PROT_PRIV) != 0 ||
+        lpae_map_range(ADRENO_GMU_DEBUG_IOVA, g_gmu_debug.pa,
+                       g_gmu_debug.size, ADRENO_LPAE_PROT_PRIV) != 0 ||
+        lpae_map_range(ADRENO_GMU_LOG_IOVA, g_gmu_log.pa,
+                       g_gmu_log.size, ADRENO_LPAE_PROT_UNPRIV) != 0 ||
+        lpae_map_range(ADRENO_GMU_HFI_IOVA, g_gmu_hfi.pa,
+                       g_gmu_hfi.size, ADRENO_LPAE_PROT_UNPRIV) != 0) {
+        gpu_log("smmu cb1 page table build failed\n");
+        return -1;
+    }
+    gpu_dmb();
+
+    wr32(gmusmmu_reg(ADRENO_SMMU_GR0_SMR(ADRENO_SMMU_GMU_SMR)),
+         ADRENO_SMMU_SMR_VALID | ADRENO_SMMU_SMR_SID_MASK |
+             ADRENO_SMMU_GMU_SID);
+    wr32(gmusmmu_reg(ADRENO_SMMU_GR0_S2CR(ADRENO_SMMU_GMU_SMR)),
+         ADRENO_SMMU_S2CR_TRANS | 1u);
+
+    wr32(gmusmmu_reg(cb1_off + ADRENO_SMMU_CB_SCTLR), 0);
+    wr32(gmusmmu_reg(cb1_off + ADRENO_SMMU_CB_ACTLR),
+         ADRENO_SMMU_ACTLR_ADRENO);
+    wr32(gmusmmu_reg(gr1_off + ADRENO_SMMU_GR1_CBA2R(1)),
+         ADRENO_SMMU_CBA2R_VA64);
+    wr32(gmusmmu_reg(gr1_off + ADRENO_SMMU_GR1_CBAR(1)),
+         ADRENO_SMMU_CBAR_STAGE1);
+    wr32(gmusmmu_reg(cb1_off + ADRENO_SMMU_CB_TCR2),
+         ADRENO_SMMU_TCR2_STAGE1);
+    wr32(gmusmmu_reg(cb1_off + ADRENO_SMMU_CB_TCR),
+         ADRENO_SMMU_TCR_EPD1 | ADRENO_SMMU_TCR_SH0_OS |
+             ADRENO_SMMU_TCR_T0SZ);
+    uint64_t ttbr0 = (g_pt_pool.pa & ADRENO_LPAE_ADDR_MASK) |
+                     ((uint64_t)ADRENO_LPAE_ASID << 48);
+    uint64_t ttbr1 = (uint64_t)ADRENO_LPAE_ASID << 48;
+    wr32(gmusmmu_reg(cb1_off + ADRENO_SMMU_CB_TTBR0),
+         (uint32_t)ttbr0);
+    wr32(gmusmmu_reg(cb1_off + ADRENO_SMMU_CB_TTBR0 + 4),
+         (uint32_t)(ttbr0 >> 32));
+    wr32(gmusmmu_reg(cb1_off + ADRENO_SMMU_CB_TTBR1),
+         (uint32_t)ttbr1);
+    wr32(gmusmmu_reg(cb1_off + ADRENO_SMMU_CB_TTBR1 + 4),
+         (uint32_t)(ttbr1 >> 32));
+    wr32(gmusmmu_reg(cb1_off + ADRENO_SMMU_CB_S1_MAIR0),
+         ADRENO_LPAE_MAIR0);
+    wr32(gmusmmu_reg(cb1_off + ADRENO_SMMU_CB_S1_MAIR1), 0);
+    gpu_dmb();
+
+    wr32(gmusmmu_reg(cb1_off + ADRENO_SMMU_CB_S1_TLBIASID),
+         ADRENO_LPAE_ASID);
+    wr32(gmusmmu_reg(cb1_off + ADRENO_SMMU_CB_TLBSYNC), 0);
+    for (unsigned i = 0; i < 100000; i++) {
+        if (!(rd32(gmusmmu_reg(cb1_off + ADRENO_SMMU_CB_TLBSTATUS)) &
+              ADRENO_SMMU_CB_TLBSTATUS_ACTIVE)) {
+            break;
+        }
+        gpu_delay_us(1);
+    }
+    if (rd32(gmusmmu_reg(cb1_off + ADRENO_SMMU_CB_TLBSTATUS)) &
+        ADRENO_SMMU_CB_TLBSTATUS_ACTIVE) {
+        gpu_log("smmu cb1 tlb sync timeout\n");
+        return -1;
+    }
+    wr32(gmusmmu_reg(cb1_off + ADRENO_SMMU_CB_FSR),
+         rd32(gmusmmu_reg(cb1_off + ADRENO_SMMU_CB_FSR)));
+    wr32(gmusmmu_reg(cb1_off + ADRENO_SMMU_CB_SCTLR),
+         ADRENO_SMMU_SCTLR_STAGE1);
+    gpu_dmb();
+
+    uint32_t scr0 = rd32(gmusmmu_reg(ADRENO_SMMU_GR0_sCR0));
+    scr0 &= ~(ADRENO_SMMU_sCR0_CLIENTPD | (1u << 1) | (1u << 2) |
+              (1u << 4) | (1u << 5));
+    scr0 |= ADRENO_SMMU_sCR0_USFCFG;
+    wr32(gmusmmu_reg(ADRENO_SMMU_GR0_sCR0), scr0);
+    gpu_dmb();
+
+    g_smmu_ready = true;
+    gpu_log("smmu cb1 ready ttbr0=0x%llx pages=%u cb1=0x%x "
+            "sctlr=0x%08x smr2=0x%08x s2cr2=0x%08x\n",
+            (unsigned long long)ttbr0, g_pt_used / 4096u, cb1_off,
+            rd32(gmusmmu_reg(cb1_off + ADRENO_SMMU_CB_SCTLR)),
+            rd32(gmusmmu_reg(ADRENO_SMMU_GR0_SMR(ADRENO_SMMU_GMU_SMR))),
+            rd32(gmusmmu_reg(ADRENO_SMMU_GR0_S2CR(ADRENO_SMMU_GMU_SMR))));
+    return 0;
+}
+
+static uint32_t fw_rd32(const uint8_t *p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) |
+           ((uint32_t)p[3] << 24);
+}
+
+static int gpu_gmu_fw_read(void) {
+    if (g_gmu_fw_loaded) {
+        return 0;
+    }
+    oa_stat_t st;
+    memset(&st, 0, sizeof(st));
+    if (oa_stat(GMU_FW_PATH, &st) != 0 || st.size != GMU_FW_SIZE) {
+        gpu_log("gmu fw stat failed (%s size=%u)\n", GMU_FW_PATH,
+                (unsigned)st.size);
+        return -1;
+    }
+    long fd = oa_open(GMU_FW_PATH, OA_O_RDONLY, 0);
+    if (fd < 0) {
+        gpu_log("gmu fw open failed (%ld)\n", fd);
+        return -1;
+    }
+    uint32_t done = 0;
+    while (done < GMU_FW_SIZE) {
+        long n = oa_read((int)fd, g_gmu_fw + done, GMU_FW_SIZE - done);
+        if (n <= 0) {
+            break;
+        }
+        done += (uint32_t)n;
+    }
+    (void)oa_close((int)fd);
+    if (done != GMU_FW_SIZE) {
+        gpu_log("gmu fw short read %u/%u\n", done, GMU_FW_SIZE);
+        return -1;
+    }
+    g_gmu_fw_block_count = 0;
+    uint32_t off = 0;
+    while (off + 16u <= GMU_FW_SIZE) {
+        uint32_t addr = fw_rd32(g_gmu_fw + off);
+        uint32_t size = fw_rd32(g_gmu_fw + off + 4);
+        if (size > GMU_FW_SIZE - off - 16u) {
+            break;
+        }
+        if (size != 0) {
+            if (g_gmu_fw_block_count >= 4u) {
+                gpu_log("gmu fw too many blocks\n");
+                return -1;
+            }
+            gmu_fw_block_t *b = &g_gmu_fw_blocks[g_gmu_fw_block_count++];
+            b->addr = addr;
+            b->size = size;
+            b->data = g_gmu_fw + off + 16u;
+        }
+        off += 16u + size;
+    }
+    static const uint32_t exp_addr[4] = {
+        GMU_ITCM_BASE, GMU_ICACHE_LOAD_ADDR, 0x10007f98u, 0x10007fdcu,
+    };
+    static const uint32_t exp_size[4] = {
+        0x1dcu, 0xd4c8u, 0x28u, 0x18u,
+    };
+    if (g_gmu_fw_block_count != 4u) {
+        gpu_log("gmu fw bad block count %u\n", g_gmu_fw_block_count);
+        return -1;
+    }
+    for (uint32_t i = 0; i < 4u; i++) {
+        if (g_gmu_fw_blocks[i].addr != exp_addr[i] ||
+            g_gmu_fw_blocks[i].size != exp_size[i]) {
+            gpu_log("gmu fw block %u mismatch %x/%x\n", i,
+                    g_gmu_fw_blocks[i].addr, g_gmu_fw_blocks[i].size);
+            return -1;
+        }
+    }
+    g_gmu_fw_loaded = true;
+    gpu_log("gmu fw parsed: %s size=%u blocks=4\n", GMU_FW_PATH,
+            GMU_FW_SIZE);
+    return 0;
+}
+
+static int gpu_bcm_vote_peak(const char *name, uint32_t peak_kbps,
+                             uint32_t buswidth) {
+    uint32_t addr = 0, aux = 0, len = 0;
+    if (cmd_db_find(name, &addr, &aux, &len) != 0 || addr == 0 ||
+        len < 8u || buswidth == 0) {
+        gpu_log("bcm %s missing in cmd-db\n", name);
+        return -1;
+    }
+    uint32_t unit = cmd_db32(aux);
+    uint32_t width = cmd_db16(aux + 4u);
+    if (!unit || !width) {
+        gpu_log("bcm %s invalid aux unit=%u width=%u\n", name, unit, width);
+        return -1;
+    }
+    uint64_t scaled = (uint64_t)peak_kbps * width;
+    scaled /= buswidth;
+    scaled *= 1000u;
+    scaled /= unit;
+    if (!scaled) {
+        scaled = 1;
+    }
+    uint32_t vote = scaled > 0x3fffu ? 0x3fffu : (uint32_t)scaled;
+    uint32_t data = 0x60000000u | vote;
+    int rc = rpmh_write_owned(addr, data);
+    gpu_log("bcm %s addr=0x%08x unit=%u width=%u vote=0x%x %s\n", name,
+            addr, unit, width, data, rc == 0 ? "ok" : "FAIL");
+    return rc;
+}
+
+static int gpu_bcm_vote_acv(void) {
+    uint32_t addr = 0, aux = 0, len = 0;
+    if (cmd_db_find("ACV", &addr, &aux, &len) != 0 || addr == 0) {
+        gpu_log("bcm ACV missing in cmd-db\n");
+        return -1;
+    }
+    uint32_t data = 0x60000000u | (1u << 3);
+    int rc = rpmh_write_owned(addr, data);
+    gpu_log("bcm ACV addr=0x%08x vote=0x%x %s\n", addr, data,
+            rc == 0 ? "ok" : "FAIL");
+    return rc;
+}
+
+static int gpu_rpmh_interconnect_vote(void) {
+    int rc = 0;
+    if (gpu_bcm_vote_peak("SH0", 2736000u, 16u) != 0) {
+        rc = -1;
+    }
+    if (gpu_bcm_vote_acv() != 0) {
+        rc = -1;
+    }
+    if (gpu_bcm_vote_peak("MC0", 2736000u, 4u) != 0) {
+        rc = -1;
+    }
+    return rc;
+}
+
+static int gpu_rscc_poll(uint32_t word, uint32_t mask, uint32_t want,
+                         unsigned tries) {
+    for (unsigned i = 0; i < tries; i++) {
+        if ((rd32(rscc_reg(word)) & mask) == want) {
+            return 0;
+        }
+        gpu_delay_us(10);
+    }
+    return -1;
+}
+
+static int gpu_gmu_rpmh_init(void) {
+    if (g_gmu_rpmh_ready) {
+        return 0;
+    }
+    if (!g_pdc_va) {
+        gpu_log("rscc: pdc window unavailable\n");
+        return -1;
+    }
+    wr32(rscc_reg(RSCC_RSC_STATUS0_DRV0), 1u << 24);
+    wr32(rscc_reg(RSCC_PDC_SLAVE_ID_DRV0), 1);
+    wr32(rscc_reg(RSCC_HIDDEN_TCS_CMD0_DATA), 0);
+    wr32(rscc_reg(RSCC_HIDDEN_TCS_CMD0_ADDR), 0);
+    wr32(rscc_reg(RSCC_HIDDEN_TCS_CMD0_DATA + 2u), 0);
+    wr32(rscc_reg(RSCC_HIDDEN_TCS_CMD0_ADDR + 2u), 0);
+    wr32(rscc_reg(RSCC_HIDDEN_TCS_CMD0_DATA + 4u), 0x80000000u);
+    wr32(rscc_reg(RSCC_HIDDEN_TCS_CMD0_ADDR + 4u), 0);
+    wr32(rscc_reg(RSCC_OVERRIDE_START_ADDR), 0);
+    wr32(rscc_reg(RSCC_PDC_SEQ_START_ADDR), 0x4520u);
+    wr32(rscc_reg(RSCC_PDC_MATCH_VALUE_LO), 0x4510u);
+    wr32(rscc_reg(RSCC_PDC_MATCH_VALUE_HI), 0x4514u);
+    static const uint32_t seq_mem[5] = {
+        0xeaaae5a0u, 0xe1a1ebabu, 0xa2e0a581u, 0xecac82e2u, 0x0020edadu,
+    };
+    for (uint32_t i = 0; i < 5u; i++) {
+        wr32(rscc_reg(RSCC_SEQ_MEM_0_DRV0 + i), seq_mem[i]);
+    }
+    gpu_log("rscc: write pdc\n");
+    wr32(g_pdc_va + PDC_GPU_SEQ_START_ADDR_BYTE, 0);
+    wr32(g_pdc_va + PDC_GPU_ENABLE_PDC_BYTE, 0x80000001u);
+    gpu_dmb();
+
+    wr32(gmu_reg(GMU_RSCC_CONTROL_REQ), 1);
+    gpu_dmb();
+    int parked = 0;
+    for (unsigned i = 0; i < 2000; i++) {
+        if (rd32(rscc_reg(RSCC_RSC_STATUS0_DRV0)) & (1u << 16)) {
+            parked = 1;
+            break;
+        }
+        gpu_delay_us(10);
+    }
+    wr32(gmu_reg(GMU_RSCC_CONTROL_REQ), 0);
+    gpu_dmb();
+    gpu_log("rscc init parked=%d status0=0x%08x ack=0x%08x busy=0x%08x\n",
+            parked, rd32(rscc_reg(RSCC_RSC_STATUS0_DRV0)),
+            rd32(gmu_reg(GMU_RSCC_CONTROL_ACK)),
+            rd32(rscc_reg(RSCC_SEQ_BUSY_DRV0)));
+    if (!parked) {
+        return -1;
+    }
+    if (gpu_rpmh_interconnect_vote() != 0) {
+        gpu_log("initial interconnect vote failed\n");
+        return -1;
+    }
+    g_gmu_rpmh_ready = true;
+    return 0;
+}
+
+static int gpu_gmu_poll(uint32_t word, uint32_t mask, uint32_t want,
+                        unsigned tries, unsigned delay_us) {
+    for (unsigned i = 0; i < tries; i++) {
+        if ((rd32(gmu_reg(word)) & mask) == want) {
+            return 0;
+        }
+        gpu_delay_us(delay_us);
+    }
+    return (rd32(gmu_reg(word)) & mask) == want ? 0 : -1;
+}
+
+static int gpu_rpmh_arc_vote(const char *id, uint32_t level,
+                             uint32_t *vote) {
+    uint32_t pri_off = 0, pri_len = 0, sec_off = 0, sec_len = 0;
+    if (!id || !vote) {
+        return -1;
+    }
+    if (cmd_db_find(id, 0, &pri_off, &pri_len) != 0 ||
+        cmd_db_find("mx.lvl", 0, &sec_off, &sec_len) != 0) {
+        gpu_log("arc vote %s/mx.lvl missing\n", id);
+        return -1;
+    }
+    uint32_t pri_count = pri_len / 2u;
+    uint32_t sec_count = sec_len / 2u;
+    if (!pri_count || !sec_count || pri_count > 256u || sec_count > 256u) {
+        return -1;
+    }
+    uint32_t pindex = 0, sindex = 0;
+    uint32_t i;
+    for (i = 0; i < pri_count; i++) {
+        if (cmd_db16(pri_off + i * 2u) >= level) {
+            pindex = i;
+            break;
+        }
+    }
+    if (i == pri_count) {
+        gpu_log("arc vote %s no level >= %u\n", id, level);
+        return -1;
+    }
+    for (i = 0; i < sec_count; i++) {
+        uint32_t sec_level = cmd_db16(sec_off + i * 2u);
+        if (sec_level >= level) {
+            sindex = i;
+            break;
+        }
+        if (sec_level) {
+            sindex = i;
+        }
+    }
+    uint32_t primary_level = cmd_db16(pri_off + pindex * 2u);
+    *vote = ((primary_level & 0xffffu) << 16) |
+            ((sindex & 0xffu) << 8) | (pindex & 0xffu);
+    return 0;
+}
+
+static int gpu_hfi_write_queue(const uint32_t *data, uint32_t dwords) {
+    volatile hfi_qhdr_t *h = g_hfi_cmd_hdr;
+    volatile uint32_t *q = g_hfi_cmd_data;
+    if (!h || !q) {
+        return -1;
+    }
+    uint32_t size = h->size;
+    if (!size || size > 1024u) {
+        return -1;
+    }
+    uint32_t space = (h->read_index - h->write_index - 1u) & (size - 1u);
+    if (space < dwords) {
+        h->dropped = h->dropped + 1u;
+        return -1;
+    }
+    uint32_t idx = h->write_index;
+    for (uint32_t i = 0; i < dwords; i++) {
+        q[idx] = data[i];
+        idx = (idx + 1u) % size;
+    }
+    while (idx & 3u) {
+        q[idx] = 0xfafafafau;
+        idx = (idx + 1u) % size;
+    }
+    h->write_index = idx;
+    gpu_dmb();
+    wr32(gmu_reg(GMU_HOST2GMU_INTR_SET), 0x01u);
+    return 0;
+}
+
+static int gpu_hfi_read_queue(uint32_t *out, uint32_t max_dwords) {
+    volatile hfi_qhdr_t *h = g_hfi_rsp_hdr;
+    volatile uint32_t *q = g_hfi_rsp_data;
+    if (!h || !q) {
+        return -1;
+    }
+    if (h->read_index == h->write_index) {
+        h->rx_request = 1;
+        return 0;
+    }
+    uint32_t size = h->size;
+    if (!size || size > 1024u) {
+        return -1;
+    }
+    uint32_t idx = h->read_index;
+    uint32_t hdr = q[idx];
+    uint32_t count = (hdr >> 8) & 0xffu;
+    if (count > max_dwords || count > size) {
+        return -1;
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        out[i] = q[idx];
+        idx = (idx + 1u) % size;
+    }
+    idx = ((idx + 3u) & ~3u) % size;
+    h->read_index = idx;
+    return (int)count;
+}
+
+typedef struct {
+    uint32_t header;
+    uint32_t ret_header;
+    uint32_t error;
+    uint32_t payload[16];
+} hfi_response_t;
+
+static int gpu_hfi_wait_ack(uint32_t id, uint32_t seqnum,
+                            uint32_t *payload, uint32_t payload_size) {
+    hfi_response_t resp;
+    for (int rounds = 0; rounds < 8; rounds++) {
+        if (!(rd32(gmu_reg(GMU_GMU2HOST_INTR_INFO)) &
+              GMU_GMU2HOST_INFO_MSGQ)) {
+            if (gpu_gmu_poll(GMU_GMU2HOST_INTR_INFO,
+                             GMU_GMU2HOST_INFO_MSGQ,
+                             GMU_GMU2HOST_INFO_MSGQ, 2000, 1000) != 0) {
+                gpu_log("hfi ack timeout id=%u seq=%u info=0x%08x ao=0x%08x "
+                        "init=0x%08x busy=0x%08x\n",
+                        id, seqnum,
+                        rd32(gmu_reg(GMU_GMU2HOST_INTR_INFO)),
+                        rd32(gmu_reg(GMU_AO_HOST_INTR_STATUS)),
+                        rd32(gmu_reg(GMU_CM3_FW_INIT_RESULT)),
+                        rd32(gmu_reg(GMU_CM3_FW_BUSY)));
+                return -1;
+            }
+        }
+        wr32(gmu_reg(GMU_GMU2HOST_INTR_CLR), GMU_GMU2HOST_INFO_MSGQ);
+        memset(&resp, 0, sizeof(resp));
+        int n = gpu_hfi_read_queue((uint32_t *)&resp,
+                                   (uint32_t)(sizeof(resp) / 4u));
+        if (n <= 0) {
+            continue;
+        }
+        if ((resp.header & 0xffu) == 100u) {
+            gpu_log("hfi fw error id=%u code=%u header=0x%08x\n", id,
+                    resp.ret_header, resp.header);
+            continue;
+        }
+        if (((resp.ret_header >> 20) & 0xfffu) != seqnum) {
+            gpu_log("hfi ack mismatch id=%u seq=%u header=0x%08x ret=0x%08x\n",
+                    id, seqnum, resp.header, resp.ret_header);
+            continue;
+        }
+        if (resp.error) {
+            gpu_log("hfi ack error id=%u seq=%u err=%u\n", id, seqnum,
+                    resp.error);
+            return -1;
+        }
+        if (payload && payload_size) {
+            uint32_t copy = payload_size < sizeof(resp.payload)
+                                ? payload_size
+                                : (uint32_t)sizeof(resp.payload);
+            memcpy(payload, resp.payload, copy);
+        }
+        return 0;
+    }
+    return -1;
+}
+
+static int gpu_hfi_send(uint32_t id, void *msg, uint32_t size_bytes) {
+    uint32_t *words = (uint32_t *)msg;
+    uint32_t dwords = size_bytes / 4u;
+    uint32_t seqnum = (g_hfi_seq = (g_hfi_seq + 1u) % 0xfffu);
+    words[0] = (seqnum << 20) | (dwords << 8) | (id & 0xffu);
+    if (gpu_hfi_write_queue(words, dwords) != 0) {
+        gpu_log("hfi send id=%u seq=%u queue full\n", id, seqnum);
+        return -1;
+    }
+    return gpu_hfi_wait_ack(id, seqnum, 0, 0);
+}
+
+static void gpu_hfi_init(void) {
+    uint8_t *base = g_gmu_hfi.va;
+    memset(base, 0, g_gmu_hfi.size);
+    hfi_qtbl_t *tbl = (hfi_qtbl_t *)base;
+    hfi_qhdr_t *hdrs = (hfi_qhdr_t *)(base + sizeof(*tbl));
+    g_hfi_cmd_hdr = (volatile hfi_qhdr_t *)&hdrs[0];
+    g_hfi_rsp_hdr = (volatile hfi_qhdr_t *)&hdrs[1];
+    g_hfi_cmd_data = (volatile uint32_t *)(base + 4096u);
+    g_hfi_rsp_data = (volatile uint32_t *)(base + 8192u);
+
+    tbl->version = 0;
+    tbl->size = (uint32_t)(sizeof(*tbl) + 2u * sizeof(hfi_qhdr_t));
+    tbl->qhdr0_offset = (uint32_t)(sizeof(*tbl) >> 2);
+    tbl->qhdr_size = (uint32_t)(sizeof(hfi_qhdr_t) >> 2);
+    tbl->num_queues = 2;
+    tbl->active_queues = 2;
+
+    for (uint32_t id = 0; id < 2u; id++) {
+        volatile hfi_qhdr_t *h = &hdrs[id];
+        h->iova = ADRENO_GMU_HFI_IOVA + 4096u + id * 4096u;
+        h->type = (10u << 8) | id;
+        h->status = 1;
+        h->size = 4096u >> 2;
+        h->msg_size = 0;
+        h->dropped = 0;
+        h->rx_watermark = 1;
+        h->tx_watermark = 1;
+        h->rx_request = 1;
+        h->tx_request = 0;
+        h->read_index = 0;
+        h->write_index = 0;
+    }
+    g_hfi_seq = 0;
+    gpu_dmb();
+    gpu_log("hfi table iova=0x%x size=%u qhdr=%u/%u\n",
+            ADRENO_GMU_HFI_IOVA, tbl->size, tbl->qhdr0_offset,
+            tbl->qhdr_size);
+}
+
+typedef struct {
+    uint32_t header;
+    uint32_t num_gpu_levels;
+    uint32_t num_gmu_levels;
+    struct {
+        uint32_t vote;
+        uint32_t acd;
+        uint32_t freq;
+    } gx_votes[16];
+    struct {
+        uint32_t vote;
+        uint32_t freq;
+    } cx_votes[4];
+} hfi_perf_msg_t;
+
+static int gpu_hfi_send_perf_table(void) {
+    static const uint32_t gpu_freqs[9] = {
+        0, 270000, 410000, 500000, 547000, 606000, 640000, 655000, 690000,
+    };
+    static const uint32_t gpu_levels[9] = {
+        0, 64, 128, 192, 224, 256, 320, 384, 416,
+    };
+    static const uint32_t gmu_freqs[3] = {0, 200000, 500000};
+    static const uint32_t gmu_levels[3] = {0, 48, 128};
+    hfi_perf_msg_t msg;
+    memset(&msg, 0, sizeof(msg));
+    msg.num_gpu_levels = 9;
+    msg.num_gmu_levels = 3;
+    for (uint32_t i = 0; i < 9u; i++) {
+        if (gpu_rpmh_arc_vote("gfx.lvl", gpu_levels[i],
+                              &msg.gx_votes[i].vote) != 0) {
+            return -1;
+        }
+        msg.gx_votes[i].acd = 0xffffffffu;
+        msg.gx_votes[i].freq = gpu_freqs[i];
+    }
+    for (uint32_t i = 0; i < 3u; i++) {
+        if (gpu_rpmh_arc_vote("cx.lvl", gmu_levels[i],
+                              &msg.cx_votes[i].vote) != 0) {
+            return -1;
+        }
+        msg.cx_votes[i].freq = gmu_freqs[i];
+    }
+    gpu_log("hfi perf: gx0=0x%x gx8=0x%x cx0=0x%x cx2=0x%x\n",
+            msg.gx_votes[0].vote, msg.gx_votes[8].vote,
+            msg.cx_votes[0].vote, msg.cx_votes[2].vote);
+    return gpu_hfi_send(4, &msg, sizeof(msg));
+}
+
+typedef struct {
+    uint32_t header;
+    uint32_t bw_level_num;
+    uint32_t cnoc_cmds_num;
+    uint32_t ddr_cmds_num;
+    uint32_t cnoc_wait_bitmask;
+    uint32_t ddr_wait_bitmask;
+    uint32_t cnoc_cmds_addrs[6];
+    uint32_t cnoc_cmds_data[2][6];
+    uint32_t ddr_cmds_addrs[8];
+    uint32_t ddr_cmds_data[16][8];
+} hfi_bw_msg_t;
+
+static int gpu_hfi_send_bw_table(void) {
+    hfi_bw_msg_t msg;
+    memset(&msg, 0, sizeof(msg));
+    msg.bw_level_num = 1;
+    msg.ddr_cmds_num = 3;
+    msg.ddr_wait_bitmask = 0x01;
+    msg.ddr_cmds_addrs[0] = 0x50004;
+    msg.ddr_cmds_addrs[1] = 0x50000;
+    msg.ddr_cmds_addrs[2] = 0x500ac;
+    msg.ddr_cmds_data[0][0] = 0x40000000;
+    msg.ddr_cmds_data[0][1] = 0x40000000;
+    msg.ddr_cmds_data[0][2] = 0x40000000;
+    msg.cnoc_cmds_num = 1;
+    msg.cnoc_wait_bitmask = 0x01;
+    msg.cnoc_cmds_addrs[0] = 0x5003c;
+    msg.cnoc_cmds_data[0][0] = 0x40000000;
+    msg.cnoc_cmds_data[1][0] = 0x60000001;
+    return gpu_hfi_send(3, &msg, sizeof(msg));
+}
+
+static int gpu_hfi_send_core_fw_start(void) {
+    struct {
+        uint32_t header;
+        uint32_t handle;
+    } msg;
+    memset(&msg, 0, sizeof(msg));
+    msg.handle = 0;
+    return gpu_hfi_send(14, &msg, sizeof(msg));
+}
+
+static int gpu_hfi_send_start(void) {
+    struct {
+        uint32_t header;
+    } msg;
+    memset(&msg, 0, sizeof(msg));
+    return gpu_hfi_send(10, &msg, sizeof(msg));
+}
+
+static int gpu_hfi_send_gx_bw_vote(uint32_t freq_index, uint32_t bw_index) {
+    struct {
+        uint32_t header;
+        uint32_t ack_type;
+        uint32_t freq;
+        uint32_t bw;
+    } msg;
+    memset(&msg, 0, sizeof(msg));
+    msg.ack_type = 1;
+    msg.freq = freq_index;
+    msg.bw = bw_index;
+    return gpu_hfi_send(30, &msg, sizeof(msg));
+}
+
+static int gpu_gmu_load_fw(void) {
+    for (uint32_t i = 0; i < 4u; i++) {
+        gmu_fw_block_t *b = &g_gmu_fw_blocks[i];
+        if (b->addr >= GMU_ITCM_BASE &&
+            b->addr + b->size <= GMU_ITCM_BASE + 0x4000u) {
+            uint32_t word = (b->addr - GMU_ITCM_BASE) >> 2;
+            for (uint32_t j = 0; j < b->size / 4u; j++) {
+                wr32(gmu_reg(GMU_CM3_ITCM_START + word + j),
+                     fw_rd32(b->data + j * 4u));
+            }
+        } else if (b->addr >= GMU_DTCM_BASE &&
+                   b->addr + b->size <= GMU_DTCM_BASE + 0x4000u) {
+            uint32_t word = (b->addr - GMU_DTCM_BASE) >> 2;
+            for (uint32_t j = 0; j < b->size / 4u; j++) {
+                wr32(gmu_reg(GMU_CM3_DTCM_START + word + j),
+                     fw_rd32(b->data + j * 4u));
+            }
+        } else if (b->addr >= GMU_ICACHE_LOAD_ADDR &&
+                   b->addr + b->size <=
+                       GMU_ICACHE_LOAD_ADDR + g_gmu_icache.size) {
+            memcpy(g_gmu_icache.va + (b->addr - GMU_ICACHE_LOAD_ADDR),
+                   b->data, b->size);
+        } else {
+            gpu_log("gmu fw block %u unmatched addr=0x%x size=0x%x\n", i,
+                    b->addr, b->size);
+            return -1;
+        }
+    }
+    gpu_dmb();
+    return 0;
+}
+
+static int gpu_gmu_boot(void) {
+    if (g_gmu_booted) {
+        return 0;
+    }
+    if (!g_gmu_fw_loaded || !g_gmu_rpmh_ready || !g_smmu_ready) {
+        gpu_log("gmu boot preconditions missing\n");
+        return -1;
+    }
+    gpu_hfi_init();
+    wr32(gmu_reg(GMU_AO_HOST_INTR_CLR), 0xffffffffu);
+    wr32(gmu_reg(GMU_AO_HOST_INTR_MASK), ~0x29u);
+    gpu_log("gmu pre: g7=0x%08x init=0x%08x rst=0x%08x cfg=0x%08x "
+            "busy=0x%08x qtbl=0x%08x/0x%08x\n",
+            rd32(gmu_reg(GMU_GENERAL_7)),
+            rd32(gmu_reg(GMU_CM3_FW_INIT_RESULT)),
+            rd32(gmu_reg(GMU_CM3_SYSRESET)),
+            rd32(gmu_reg(GMU_CM3_CFG)),
+            rd32(gmu_reg(GMU_CM3_FW_BUSY)),
+            rd32(gmu_reg(GMU_HFI_QTBL_INFO)),
+            rd32(gmu_reg(GMU_HFI_QTBL_ADDR)));
+
+    wr32(gmu_reg(GMU_FALNEXT_INTF), 1);
+    wr32(gmu_reg(GMU_FAL_INTF), 1);
+    wr32(gmu_reg(GMU_GENERAL_7), 1);
+
+    gpu_log("gmu rsc wake\n");
+    wr32(gmu_reg(GMU_RSCC_CONTROL_REQ), 1u << 1);
+    gpu_dmb();
+    if (gpu_gmu_poll(GMU_RSCC_CONTROL_ACK, 1u << 1, 1u << 1, 2000,
+                     10) != 0) {
+        gpu_log("gmu rsc wake ack timeout ack=0x%08x busy=0x%08x\n",
+                rd32(gmu_reg(GMU_RSCC_CONTROL_ACK)),
+                rd32(rscc_reg(RSCC_SEQ_BUSY_DRV0)));
+        return -1;
+    }
+    if (gpu_rscc_poll(RSCC_SEQ_BUSY_DRV0, 0xffffffffu, 0, 2000) != 0) {
+        gpu_log("gmu rsc wake seq timeout ack=0x%08x busy=0x%08x\n",
+                rd32(gmu_reg(GMU_RSCC_CONTROL_ACK)),
+                rd32(rscc_reg(RSCC_SEQ_BUSY_DRV0)));
+        return -1;
+    }
+    wr32(gmu_reg(GMU_RSCC_CONTROL_REQ), 0);
+    gpu_dmb();
+    gpu_log("gmu rsc awake ack=0x%08x busy=0x%08x g7=0x%08x\n",
+            rd32(gmu_reg(GMU_RSCC_CONTROL_ACK)),
+            rd32(rscc_reg(RSCC_SEQ_BUSY_DRV0)),
+            rd32(gmu_reg(GMU_GENERAL_7)));
+
+    gpu_log("gmu fw load begin\n");
+    if (gpu_gmu_load_fw() != 0) {
+        return -1;
+    }
+    gpu_log("gmu fw loaded itcm0=0x%08x dtcm_ff8=0x%08x\n",
+            rd32(gmu_reg(GMU_CM3_ITCM_START)),
+            rd32(gmu_reg(GMU_CM3_DTCM_START + 0xff8u)));
+
+    wr32(gmu_reg(GMU_CM3_FW_INIT_RESULT), 0);
+    wr32(gmu_reg(GMU_CM3_BOOT_CONFIG), 0x02);
+    wr32(gmu_reg(GMU_HFI_QTBL_ADDR), ADRENO_GMU_HFI_IOVA);
+    wr32(gmu_reg(GMU_HFI_QTBL_INFO), 1);
+    wr32(gmu_reg(GMU_AHB_FENCE_RANGE_0), (1u << 31) | (0xau << 18) | 0xa0u);
+    wr32(gmu_reg(GMU_CM3_CFG), 0x4052);
+    uint32_t chipid = (ADRENO_A690_CHIP_ID & 0xffff0000u) |
+                      ((ADRENO_A690_CHIP_ID << 4) & 0xf000u) |
+                      ((ADRENO_A690_CHIP_ID << 8) & 0x0f00u);
+    wr32(gmu_reg(GMU_HFI_SFR_ADDR), chipid);
+    wr32(gmu_reg(GMU_PWR_COL_CP_MSG), ADRENO_GMU_LOG_IOVA | 3u);
+    wr32(gmu_reg(GMU_SYS_BUS_CONFIG), 1);
+    wr32(gmu_reg(GMU_ICACHE_CONFIG), 1);
+    wr32(gmu_reg(GMU_DCACHE_CONFIG), 1);
+    wr32(gmu_reg(GMU_PWR_COL_INTER_FRAME_CTRL), 0x09c40400u);
+    wr32(gmu_reg(GMU_RPMH_CTRL),
+         rd32(gmu_reg(GMU_RPMH_CTRL)) | GMU_RPMH_CTRL_VOTES);
+    gpu_dmb();
+    gpu_log("gmu power cfg rpmh_ctrl=0x%08x chipid=0x%08x\n",
+            rd32(gmu_reg(GMU_RPMH_CTRL)), chipid);
+
+    uint32_t dtcm = rd32(gmu_reg(GMU_CM3_DTCM_START + 0xff8u));
+    uint32_t mask, want;
+    if (dtcm <= 0x20010004u) {
+        mask = 0xffffffffu;
+        want = 0xbabefaceu;
+    } else {
+        mask = 0x1ffu;
+        want = 0x100u;
+    }
+    gpu_log("gmu cm3 release dtcm_ff8=0x%08x mask=0x%x want=0x%x\n", dtcm,
+            mask, want);
+    wr32(gmu_reg(GMU_CM3_SYSRESET), 1);
+    wr32(gmu_reg(GMU_PWR_COL_CP_RESP), 0);
+    wr32(gmu_reg(GMU_CM3_SYSRESET), 0);
+    gpu_dmb();
+    if (gpu_gmu_poll(GMU_CM3_FW_INIT_RESULT, mask, want, 2000, 1000) != 0) {
+        gpu_log("gmu cm3 init timeout init=0x%08x busy=0x%08x "
+                "ao=0x%08x hfi=0x%08x\n",
+                rd32(gmu_reg(GMU_CM3_FW_INIT_RESULT)),
+                rd32(gmu_reg(GMU_CM3_FW_BUSY)),
+                rd32(gmu_reg(GMU_AO_HOST_INTR_STATUS)),
+                rd32(gmu_reg(GMU_GMU2HOST_INTR_INFO)));
+        return -1;
+    }
+    uint32_t ver = rd32(gmu_reg(GMU_CORE_FW_VERSION));
+    gpu_log("gmu cm3 up fw_init=0x%08x busy=0x%08x ver=0x%08x\n",
+            rd32(gmu_reg(GMU_CM3_FW_INIT_RESULT)),
+            rd32(gmu_reg(GMU_CM3_FW_BUSY)), ver);
+
+    wr32(gmu_reg(GMU_HFI_CTRL_INIT), 1);
+    if (gpu_gmu_poll(GMU_HFI_CTRL_STATUS, 1, 1, 1000, 1000) != 0) {
+        gpu_log("gmu hfi ctrl start timeout status=0x%08x\n",
+                rd32(gmu_reg(GMU_HFI_CTRL_STATUS)));
+        return -1;
+    }
+    gpu_log("gmu hfi ctrl started status=0x%08x\n",
+            rd32(gmu_reg(GMU_HFI_CTRL_STATUS)));
+
+    gpu_log("gmu hfi send perf\n");
+    if (gpu_hfi_send_perf_table() != 0) {
+        return -1;
+    }
+    gpu_log("gmu hfi send bw\n");
+    if (gpu_hfi_send_bw_table() != 0) {
+        return -1;
+    }
+    gpu_log("gmu hfi send core fw start\n");
+    if (gpu_hfi_send_core_fw_start() != 0) {
+        return -1;
+    }
+    gpu_log("gmu hfi send start\n");
+    if (gpu_hfi_send_start() != 0) {
+        return -1;
+    }
+    wr32(gmu_reg(GMU_GMU2HOST_INTR_CLR), 0xffffffffu);
+    wr32(gmu_reg(GMU_GMU2HOST_INTR_MASK), ~0x00800000u);
+    gpu_log("gmu hfi start done\n");
+
+    gpu_log("gmu initial perf vote\n");
+    if (gpu_hfi_send_gx_bw_vote(8, 0) != 0) {
+        return -1;
+    }
+    gpu_log("gmu initial perf vote ack\n");
+
+    gpu_log("gmu gpu_set oob\n");
+    wr32(gmu_reg(GMU_HOST2GMU_INTR_SET), 1u << 30);
+    gpu_dmb();
+    if (gpu_gmu_poll(GMU_GMU2HOST_INTR_INFO, 1u << 31, 1u << 31, 2000,
+                     1000) != 0) {
+        gpu_log("gmu gpu_set timeout info=0x%08x gxstat=0x%08x\n",
+                rd32(gmu_reg(GMU_GMU2HOST_INTR_INFO)),
+                rd32(gmu_reg(GMU_SPTPRAC_PWR_CLK_STATUS)));
+        return -1;
+    }
+    uint32_t info = rd32(gmu_reg(GMU_GMU2HOST_INTR_INFO));
+    wr32(gmu_reg(GMU_GMU2HOST_INTR_CLR), 1u << 31);
+    gpu_log("gmu gpu_set ack info=0x%08x gxstat=0x%08x\n", info,
+            rd32(gmu_reg(GMU_SPTPRAC_PWR_CLK_STATUS)));
+
+    int gx_on = 0;
+    uint32_t gxstat = 0;
+    for (unsigned i = 0; i < 2000; i++) {
+        gxstat = rd32(gmu_reg(GMU_SPTPRAC_PWR_CLK_STATUS));
+        if (!(gxstat & ((1u << 6) | (1u << 7)))) {
+            gx_on = 1;
+            break;
+        }
+        gpu_delay_us(1000);
+    }
+    gpu_log("gmu gx_power %s status=0x%08x\n", gx_on ? "on" : "timeout",
+            gxstat);
+    if (!gx_on) {
+        wr32(gmu_reg(GMU_HOST2GMU_INTR_SET), 1u << 31);
+        return -1;
+    }
+    if (branch_enable(0x1064u) != 0) {
+        gpu_log("gmu gx_gmu clock failed\n");
+        wr32(gmu_reg(GMU_HOST2GMU_INTR_SET), 1u << 31);
+        return -1;
+    }
+    gpu_log("gmu gx_gmu clock on\n");
+    gpu_log("gmu ready vbif_ver=0x%08x hfi_ver=0x%08x\n",
+            rd32(gpu_reg(0x3000u * 4u)),
+            rd32(gmu_reg(GMU_HFI_VERSION_INFO)));
+    wr32(gmu_reg(GMU_HOST2GMU_INTR_SET), 1u << 31);
+    gpu_dmb();
+    g_gmu_booted = true;
+    return 0;
+}
+
+static int map_region(unsigned long pa, unsigned long size, uintptr_t *out,
+                      const char *name) {
+    long va = mk_map_device(pa, size);
+    if (va <= 0) {
+        gpu_log("map %s 0x%08lx size 0x%lx failed (%ld)\n", name, pa, size,
+                va);
+        return -1;
+    }
+    *out = (uintptr_t)va;
+    return 0;
+}
+
+static int gpu_sc8280xp_init_instance(int instance) {
+    if (instance != 0) {
+        return -22;
+    }
+    if (g_inited) {
+        return 0;
+    }
+    g_inited = true;
+    memset(&g_info, 0, sizeof(g_info));
+    g_power_state = 0;
+
+    if (!g_gpu_va) {
+        gpu_log("GPU window unavailable\n");
+        return -2;
+    }
+    g_power_state |= GPU_POWER_MAPPED;
+
+    (void)map_region(ADRENO_GCC_PHY, ADRENO_GCC_SIZE, &g_gcc_va, "gcc");
+    (void)map_region(ADRENO_PDC_PHY, ADRENO_PDC_SIZE, &g_pdc_va, "gmu-pdc");
+    long cmd_db = mk_map_noncache(ADRENO_CMD_DB_PHY, ADRENO_CMD_DB_SIZE);
+    if (cmd_db > 0) {
+        g_cmd_db_va = (uintptr_t)cmd_db;
+    } else {
+        gpu_log("map cmd-db failed (%ld)\n", cmd_db);
+    }
+    (void)map_region(ADRENO_RSC_PHY, ADRENO_RSC_SIZE, &g_rsc_va, "apps-rsc");
+
+    g_power_state |= gpu_power_up();
+    if ((g_power_state & (GPU_POWER_RPMH_CX | GPU_POWER_RPMH_GFX |
+                          GPU_POWER_GCC | GPU_POWER_CX_GDSC)) ==
+        (GPU_POWER_RPMH_CX | GPU_POWER_RPMH_GFX | GPU_POWER_GCC |
+         GPU_POWER_CX_GDSC)) {
+        if (gpu_gmu_memory_alloc() == 0 && gpu_smmu_cb1_init() == 0) {
+            if (gpu_gmu_fw_read() == 0 && gpu_gmu_rpmh_init() == 0) {
+                (void)gpu_gmu_boot();
+            }
+        }
+    }
+    gpu_probe();
+    return 0;
+}
+
+static int gpu_sc8280xp_info_instance(int instance, gpu_info_t *out) {
+    if (instance != 0 || !out) {
+        return -22;
+    }
+    if (gpu_sc8280xp_init_instance(0) != 0) {
+        return -2;
+    }
+    *out = g_info;
+    return 0;
+}
+
+const oa_gpu_ops_t gpu_sc8280xp_ops = {
+    .init = gpu_sc8280xp_init_instance,
+    .info = gpu_sc8280xp_info_instance,
+};
+
+#ifndef OA_GPU_OPS_ONLY
+#define GPU_HANDLES 4
+static int g_handles[GPU_HANDLES] = {-1, -1, -1, -1};
+
+static int gpu_text_same(const char *a, const char *b) {
+    if (!a || !b) {
+        return a == b;
+    }
+    while (*a && *a == *b) {
+        a++;
+        b++;
+    }
+    return *a == 0 && *b == 0;
+}
+
+static int gpu_parse_name(const char *name) {
+    if (!name || !name[0] || gpu_text_same(name, "gpu0") ||
+        gpu_text_same(name, "gpu") || gpu_text_same(name, "0")) {
+
+        return 0;
+    }
+    return -1;
+}
+
+static int gpu_handle_instance(int dev) {
+    if (dev < 0 || dev >= GPU_HANDLES || g_handles[dev] < 0) {
+        return -1;
+    }
+    return g_handles[dev];
+}
+
+int gpu_open(const char *name) {
+    int instance = gpu_parse_name(name);
+    if (instance < 0) {
+        return -2;
+    }
+    if (gpu_sc8280xp_ops.init(instance) != 0) {
+        return -2;
+    }
+    for (int i = 0; i < GPU_HANDLES; i++) {
+        if (g_handles[i] < 0) {
+            g_handles[i] = instance;
+            return i;
+        }
+    }
+    return -12;
+}
+
+int gpu_close(int dev) {
+    if (gpu_handle_instance(dev) < 0) {
+        return -22;
+    }
+    g_handles[dev] = -1;
+    return 0;
+}
+
+int gpu_info(int dev, gpu_info_t *out) {
+    int instance = gpu_handle_instance(dev);
+    return instance >= 0
+               ? gpu_sc8280xp_ops.info(instance, out)
+               : -22;
+}
+#endif /* OA_GPU_OPS_ONLY */

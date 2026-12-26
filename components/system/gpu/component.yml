@@ -1,0 +1,32 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-26
+
+apiVersion: osa/v0
+kind: Component
+id: gpu
+role: app
+version: 0.1.0
+status: experimental
+description: "EL0 gpu 服务：链接 gpu-sc8280xp 用户态驱动，完成 Adreno 690 上电与身份探测，通过 gpu.v1 IPC 提供 open/close/info。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: [gpu.v1]
+
+architectures: [arm64]
+
+compatibility:
+  families: microkernel
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/main.c
+    description: AArch64 EL0 microkernel gpu IPC service
