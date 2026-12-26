@@ -510,12 +510,23 @@ typedef struct {
     u8 bout_dci;
     u16 bout_mps;
     int bulk_open;
+    u8 storage_addr;
+    u8 storage_intf;
+    u8 storage_ep_in;
+    u8 storage_ep_out;
     u8 *xbuf;
     u32 xbuf_size;
     u64 xbuf_phys;
     u8 *botbuf;
     u64 botbuf_phys;
     u32 bot_tag;
+    u32 bot_op;
+    u64 bot_lba;
+    u32 bot_blocks;
+    u32 bot_fail;
+    u32 evt_seen;
+    u32 evt_fallback;
+    u32 evt_wraps;
     u32 sector_size;
     u64 sectors;
 } xhci_t;
@@ -643,30 +654,10 @@ static void event_one(xhci_t *h, u32 d0, u32 d1, u32 d2, u32 d3) {
 
 static int event_fresh(xhci_t *h, trb_t *e) {
     dma_inval(e, sizeof(*e));
-    u32 cyc = e->d[3] & 1u;
-    if (cyc == h->evt_cycle) {
-        return 1;
-    }
-    u32 type = (e->d[3] >> 10) & 0x3fu;
-    u64 trb = (u64)e->d[0] | ((u64)e->d[1] << 32);
-    int hit = (h->xfer_trb != 0 && trb == h->xfer_trb) ||
-              (h->ctrl_data_trb != 0 && !h->ctrl_data_done &&
-               trb == h->ctrl_data_trb);
-    if (!hit && type == TRB_EVT_XFER) {
-        int i;
-        for (i = 0; i < XHCI_MAX_INT; i++) {
-            if (h->ints[i].open && h->ints[i].busy &&
-                trb == h->ints[i].trb) {
-                hit = 1;
-                break;
-            }
-        }
-    }
-    if (type == TRB_EVT_XFER && hit) {
-        h->evt_cycle = cyc;
-        return 1;
-    }
-    return 0;
+    /* Strictly honour the producer/consumer cycle bit.  Accepting a stale
+     * event just because its TRB address matches the current transfer can
+     * complete a transfer before the device has written its data. */
+    return (e->d[3] & 1u) == h->evt_cycle;
 }
 
 static void events(xhci_t *h) {
@@ -677,10 +668,12 @@ static void events(xhci_t *h) {
             break;
         }
         event_one(h, e->d[0], e->d[1], e->d[2], e->d[3]);
+        h->evt_seen++;
         h->evt_deq++;
         if (h->evt_deq == EVT_TRBS) {
             h->evt_deq = 0;
             h->evt_cycle ^= 1;
+            h->evt_wraps++;
         }
     }
     if (n > 1) {
@@ -3147,11 +3140,11 @@ static int bulk_transfer(xhci_t *h, int in, const void *buf, u32 len) {
     }
     if (!h->xfer_done) {
         usb_xhci_log("[usb] bulk timeout in=%d len=%u\n", in, len);
-        return -1;
+        return -120;
     }
     if (h->xfer_code != CC_OK && h->xfer_code != CC_SHORT) {
         usb_xhci_log("[usb] bulk err code=%u in=%d\n", h->xfer_code, in);
-        return -1;
+        return -130 - (int)h->xfer_code;
     }
     return (int)h->xfer_len;
 }
@@ -3184,6 +3177,15 @@ static void bulk_recover(xhci_t *h) {
     h->xfer_done = 0;
     events(h);
     h->xfer_done = 0;
+    int r0 = usb_control_transfer(h->storage_addr, 0, 0x21, 0xFF, 0,
+                                  h->storage_intf, 0, 0, 1000);
+    int r1 = usb_control_transfer(h->storage_addr, 0, 0x02, 0x01, 0,
+                                  h->storage_ep_in, 0, 0, 1000);
+    int r2 = usb_control_transfer(h->storage_addr, 0, 0x02, 0x01, 0,
+                                  h->storage_ep_out, 0, 0, 1000);
+    h->xfer_trb = 0;
+    h->xfer_done = 0;
+    usb_xhci_log("[usb] recover bot=%d hin=%d hout=%d\n", r0, r1, r2);
 }
 
 static int bulk_configure(xhci_t *h, usb_xhci_device_t *ud) {
@@ -3211,6 +3213,10 @@ static int bulk_configure(xhci_t *h, usb_xhci_device_t *ud) {
     h->bout_dci = (u8)((out_addr & 0x0f) * 2);
     h->bin_mps = in_mps;
     h->bout_mps = out_mps;
+    h->storage_addr = ud->address;
+    h->storage_intf = ud->num_interfaces > 0 ? ud->intf[0].number : 0;
+    h->storage_ep_in = in_addr;
+    h->storage_ep_out = out_addr;
     h->bin = dma_alloc(RING_BYTES, RING_BYTES, &h->bin_phys);
     h->bout = dma_alloc(RING_BYTES, RING_BYTES, &h->bout_phys);
     h->xbuf_size = USB_BLK_CHUNK;
@@ -3271,24 +3277,41 @@ static int bot_cmd(xhci_t *h, const u8 *cdb, u8 cdb_len, void *data, u32 len,
     usb_xhci_memcpy(cbw + 15, cdb, cdb_len);
     int r = bulk_transfer(h, 0, cbw, 31);
     if (r != 31) {
-        return -1;
+        return r < 0 ? r : -101;
     }
     if (len != 0 && data != 0) {
         r = bulk_transfer(h, in, data, len);
         if (r != (int)len) {
-            return -1;
+            return r < 0 ? r : -102;
         }
     }
     usb_xhci_memset(csw, 0, 16);
     r = bulk_transfer(h, 1, csw, 13);
     if (r != 13) {
-        return -1;
+        return r < 0 ? r : -103;
     }
     if (*(u32 *)(csw + 0) != 0x53425355u || *(u32 *)(csw + 4) != tag) {
-        return -1;
+        h->bot_fail++;
+        usb_xhci_log("[usb] bot bad op=%02x lba=%llu n=%u tag=%u sig=%08x "
+                     "got=%08x st=%u code=%u len=%u\n",
+                     h->bot_op, (unsigned long long)h->bot_lba,
+                     h->bot_blocks, tag, *(u32 *)(csw + 0),
+                     *(u32 *)(csw + 4), csw[12], h->xfer_code,
+                     h->xfer_len);
+        usb_xhci_log("[usb] csw %02x %02x %02x %02x %02x %02x %02x "
+                     "%02x %02x %02x %02x %02x %02x\n",
+                     csw[0], csw[1], csw[2], csw[3], csw[4], csw[5],
+                     csw[6], csw[7], csw[8], csw[9], csw[10], csw[11],
+                     csw[12]);
+        usb_xhci_log("[usb] ring bin=%u/%u bout=%u/%u evt=%u/%u/%u/%u "
+                     "fb=%u fail=%u\n",
+                     h->bin_enq, h->bin_cycle, h->bout_enq, h->bout_cycle,
+                     h->evt_seen, h->evt_wraps, h->evt_deq, h->evt_cycle,
+                     h->evt_fallback, h->bot_fail);
+        return -104;
     }
     if (csw[12] != 0) {
-        return -1;
+        return -105;
     }
     return 0;
 }
@@ -3342,8 +3365,12 @@ static int scsi_read10(xhci_t *h, u64 lba, u32 count, void *dst) {
     cdb[7] = (u8)(count >> 8);
     cdb[8] = (u8)count;
     cdb[9] = 0;
-    if (bot_cmd(h, cdb, sizeof(cdb), h->xbuf, bytes, 1) != 0) {
-        return -1;
+    h->bot_op = cdb[0];
+    h->bot_lba = lba;
+    h->bot_blocks = count;
+    int rc = bot_cmd(h, cdb, sizeof(cdb), h->xbuf, bytes, 1);
+    if (rc != 0) {
+        return rc;
     }
     if (dst && dst != h->xbuf) {
         usb_xhci_memcpy(dst, h->xbuf, bytes);
@@ -3355,7 +3382,7 @@ static int scsi_write10(xhci_t *h, u64 lba, u32 count, const void *src) {
     u8 cdb[10];
     u32 bytes = count * h->sector_size;
     if (bytes > h->xbuf_size) {
-        return -1;
+        return -107;
     }
     if (src && src != h->xbuf) {
         usb_xhci_memcpy(h->xbuf, src, bytes);
@@ -3370,6 +3397,9 @@ static int scsi_write10(xhci_t *h, u64 lba, u32 count, const void *src) {
     cdb[7] = (u8)(count >> 8);
     cdb[8] = (u8)count;
     cdb[9] = 0;
+    h->bot_op = cdb[0];
+    h->bot_lba = lba;
+    h->bot_blocks = count;
     return bot_cmd(h, cdb, sizeof(cdb), h->xbuf, bytes, 0);
 }
 
@@ -3470,9 +3500,12 @@ int usb_xhci_storage_read(int index, unsigned long long lba, unsigned int count,
         if (chunk > max) {
             chunk = max;
         }
-        if (scsi_read10(h, lba, chunk, h->xbuf) != 0) {
+        int rc = scsi_read10(h, lba, chunk, h->xbuf);
+        if (rc != 0) {
+            usb_xhci_log("[usb] storage read fail lba=%llu n=%u rc=%d f=%d\n",
+                         lba, chunk, rc, st->failures + 1);
             storage_mark_failed(st);
-            return -5;
+            return rc < 0 ? rc : -5;
         }
         usb_xhci_memcpy(buf, h->xbuf, chunk * 512u);
         lba += chunk;
@@ -3505,9 +3538,12 @@ int usb_xhci_storage_write(int index, unsigned long long lba,
         if (chunk > max) {
             chunk = max;
         }
-        if (scsi_write10(h, lba, chunk, buf) != 0) {
+        int rc = scsi_write10(h, lba, chunk, buf);
+        if (rc != 0) {
+            usb_xhci_log("[usb] storage write fail lba=%llu n=%u rc=%d f=%d\n",
+                         lba, chunk, rc, st->failures + 1);
             storage_mark_failed(st);
-            return -5;
+            return rc < 0 ? rc : -5;
         }
         lba += chunk;
         count -= chunk;
