@@ -368,6 +368,28 @@ static long sys_shm_revoke(long id, long a1, long a2, long a3, long a4,
     return rc;
 }
 
+static long sys_shm_phys(long id, long a1, long a2, long a3, long a4,
+                         long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = process_current();
+    mk_shm_t *shm = shm_lookup(id);
+    if (pid <= 0 || !shm) {
+        return -22;
+    }
+    if (cap_rights_any(pid, OA_CAP_OBJ_SHM, (unsigned int)id) == 0) {
+        return -1;
+    }
+    if ((shm->flags & MK_SHM_CREATE_CONTIG) == 0 ||
+        shm->pages_count == 0) {
+        return -22;
+    }
+    return (long)(unsigned long)shm->pages[0];
+}
+
 static long sys_shm_destroy(long id, long a1, long a2, long a3, long a4,
                             long a5) {
     (void)a1;
@@ -2177,6 +2199,7 @@ int mk_syscall_init(void) {
         syscall_register(MK_SYS_SHM_UNMAP, sys_shm_unmap) != 0 ||
         syscall_register(MK_SYS_SHM_REVOKE, sys_shm_revoke) != 0 ||
         syscall_register(MK_SYS_SHM_DESTROY, sys_shm_destroy) != 0 ||
+        syscall_register(MK_SYS_SHM_PHYS, sys_shm_phys) != 0 ||
         syscall_register(MK_SYS_EP_OWNER, sys_ep_owner) != 0 ||
         syscall_register(MK_SYS_YIELD, sys_yield) != 0 ||
         syscall_register(MK_SYS_EXIT, sys_exit) != 0 ||

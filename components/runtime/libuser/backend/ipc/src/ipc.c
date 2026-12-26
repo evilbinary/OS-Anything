@@ -246,6 +246,10 @@ long mk_shm_destroy(long id) {
     return mk_syscall6(MK_SYS_SHM_DESTROY, id, 0, 0, 0, 0, 0);
 }
 
+long mk_shm_phys(long id) {
+    return mk_syscall6(MK_SYS_SHM_PHYS, id, 0, 0, 0, 0, 0);
+}
+
 long mk_ipc_recv(int ep, mk_msg_t *msg) {
     return mk_syscall6(MK_SYS_IPC_RECV, ep, (long)msg, 0, 0, 0, 0);
 }

@@ -64,6 +64,7 @@ long mk_shm_map(long id, unsigned long va, unsigned int prot);
 long mk_shm_unmap(long id, unsigned long va);
 long mk_shm_revoke(long id);
 long mk_shm_destroy(long id);
+long mk_shm_phys(long id);
 long mk_ipc_recv(int ep, mk_msg_t *msg);
 long mk_ipc_try_recv(int ep, mk_msg_t *msg);
 long mk_ipc_reply(mk_msg_t *msg);
