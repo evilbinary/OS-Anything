@@ -1018,6 +1018,62 @@ static long sys_cache_flush(long va, long size, long a2, long a3, long a4,
     return 0;
 }
 
+/* Generic SMCCC 32-bit-argument/64-bit-result secure call (SMC64, SIP).
+ * Used by the GPU driver for the TrustZone PAS 13 / zap authentication
+ * sequence.  Only processes holding a device capability may call it.
+ * Continuation (x0 == 1) resumes with x0=1 and x6 from the previous reply,
+ * matching the Qualcomm SCM busy protocol.  out[4] receives x0..x3. */
+static long sys_secure_call(long a0, long a1, long a2, long a3, long a4,
+                            long a5) {
+    int pid = process_current();
+    if (pid <= 0 || a5 == 0 ||
+        !user_range_ok((const void *)a5, 4 * sizeof(unsigned long)) ||
+        cap_rights_any(pid, OA_CAP_OBJ_DEVICE, 0) == 0) {
+        return -22;
+    }
+    unsigned long in1 = (unsigned long)a1;
+    unsigned long in2 = (unsigned long)a2;
+    unsigned long in3 = (unsigned long)a3;
+    unsigned long in4 = (unsigned long)a4;
+    unsigned long out[4] = {0, 0, 0, 0};
+    unsigned long x6_cont = 0;
+    int done = 0;
+    for (int iter = 0; iter < 1024; iter++) {
+        unsigned long v0 = iter == 0 ? (unsigned long)a0 : 1UL;
+        unsigned long v6 = iter == 0 ? 0UL : x6_cont;
+        register unsigned long x0 asm("x0") = v0;
+        register unsigned long x1 asm("x1") = in1;
+        register unsigned long x2 asm("x2") = in2;
+        register unsigned long x3 asm("x3") = in3;
+        register unsigned long x4 asm("x4") = in4;
+        register unsigned long x5 asm("x5") = 0UL;
+        register unsigned long x6 asm("x6") = v6;
+        register unsigned long x7 asm("x7") = 0UL;
+        __asm__ volatile("smc #0"
+                         : "+r"(x0), "+r"(x1), "+r"(x2), "+r"(x3), "+r"(x4),
+                           "+r"(x5), "+r"(x6), "+r"(x7)
+                         :
+                         : "memory", "x8", "x9", "x10", "x11", "x12", "x13",
+                           "x14", "x15", "x16", "x17");
+        if (x0 != 1UL) {
+            out[0] = x0;
+            out[1] = x1;
+            out[2] = x2;
+            out[3] = x3;
+            done = 1;
+            break;
+        }
+        x6_cont = x6;
+    }
+    if (!done) {
+        return -5;
+    }
+    if (copy_to_user((void *)a5, out, sizeof(out)) != 0) {
+        return -14;
+    }
+    return (long)out[0];
+}
+
 static long sys_phys(long va, long a1, long a2, long a3, long a4,
                      long a5) {
     (void)a1;
@@ -2063,6 +2119,7 @@ int mk_syscall_init(void) {
         syscall_register(MK_SYS_MAP_PHYS, sys_map_phys) != 0 ||
         syscall_register(MK_SYS_UNMAP_PHYS, sys_unmap_phys) != 0 ||
         syscall_register(MK_SYS_CACHE_FLUSH, sys_cache_flush) != 0 ||
+        syscall_register(MK_SYS_SECURE_CALL, sys_secure_call) != 0 ||
         syscall_register(MK_SYS_REBOOT, sys_reboot) != 0 ||
         syscall_register(MK_SYS_POWEROFF, sys_poweroff) != 0 ||
         syscall_register(MK_SYS_PHYS, sys_phys) != 0 ||
