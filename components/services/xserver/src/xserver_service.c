@@ -18,6 +18,7 @@
 
 #include "mk.h"
 #include "display.h"
+#include "gpu.h"
 #include "libuser.h"
 #include "oa_config.h"
 #include "input.h"
@@ -69,6 +70,7 @@ typedef struct {
     unsigned long shm_va;
     unsigned int shm_mapped;
     unsigned char *fb;
+    unsigned long long fb_phys;
     char title[9];
     xclient_event_t events[XSERVER_EVENT_QUEUE];
     unsigned int ev_head;
@@ -115,6 +117,12 @@ static unsigned int g_display_scale = 1000;
 static unsigned int g_display_rotate;
 static unsigned int g_display_pitch;
 static unsigned int g_display_bpp;
+static int g_gpu_dev = -1;
+static int g_gpu_comp;
+static int g_gpu_init_done;
+static unsigned int g_gpu_align;
+static unsigned int g_gpu_flags;
+static int g_gpu_logged_present;
 static int g_dirty;
 static int g_cursor_dirty;
 static unsigned long g_input_active_until_ms;
@@ -927,6 +935,146 @@ static void fb_pixel_to_scene(int fx, int fy, int *sx, int *sy) {
     }
 }
 
+static int xserver_gpu_init(void) {
+    if (g_gpu_init_done) {
+        return g_gpu_comp;
+    }
+    g_gpu_init_done = 1;
+    g_gpu_dev = -1;
+    g_gpu_comp = 0;
+    int dev = gpu_open("gpu0");
+    if (dev < 0) {
+        return 0;
+    }
+    gpu_comp_caps_t caps;
+    memset(&caps, 0, sizeof(caps));
+    if (gpu_comp_caps(dev, &caps) != 0 ||
+        (caps.formats & (1U << GPU_FMT_ARGB8888)) == 0 ||
+        (caps.flags & (GPU_COMP_COPY | GPU_COMP_ROTATE | GPU_COMP_SYNC)) !=
+            (GPU_COMP_COPY | GPU_COMP_ROTATE | GPU_COMP_SYNC) ||
+        caps.align == 0 || (caps.align & (caps.align - 1U)) != 0) {
+        (void)gpu_close(dev);
+        return 0;
+    }
+    g_gpu_dev = dev;
+    g_gpu_align = caps.align;
+    g_gpu_flags = caps.flags;
+    g_gpu_comp = 1;
+    char line[160];
+    oa_snprintf(line, sizeof(line),
+                "[xserver] gpu present ready align=%u flags=0x%x\n",
+                caps.align, caps.flags);
+    log_line(line);
+    return 1;
+}
+
+static void xserver_gpu_fail(const char *op, int rc) {
+    if (g_gpu_comp) {
+        char line[128];
+        oa_snprintf(line, sizeof(line),
+                    "[xserver] gpu present %s failed rc=%d; using cpu\n",
+                    op ? op : "op", rc);
+        log_line(line);
+    }
+    g_gpu_comp = 0;
+    if (g_gpu_dev >= 0) {
+        (void)gpu_close(g_gpu_dev);
+        g_gpu_dev = -1;
+    }
+}
+
+/* Direct GPU presentation for a contiguous, opaque client framebuffer.
+ * Handles the clipped physical scene rectangle and the display rotation. */
+static int xserver_gpu_blit_region(const xserver_window_t *w, int sw, int sh,
+                                   int pdx0, int pdy0, int pdw, int pdh,
+                                   int px0, int py0, int px1, int py1,
+                                   int blend) {
+    if (!w || !w->fb || w->fb_phys == 0 || blend) {
+        return 0;
+    }
+    if (sw != pdw || sh != pdh) {
+        return 0;
+    }
+    if (!xserver_gpu_init()) {
+        return 0;
+    }
+    unsigned int align = g_gpu_align ? g_gpu_align : 1U;
+    if (g_display_fb_phys == 0 || g_display_fb_w == 0 ||
+        g_display_fb_h == 0 || g_display_pitch == 0 ||
+        (g_display_fb_phys & (align - 1U)) != 0 ||
+        (g_display_pitch & (align - 1U)) != 0 ||
+        (uint64_t)g_display_fb_w * 4ULL > (uint64_t)g_display_pitch ||
+        g_display_fb_w > GPU_COMP_MAX_DIM ||
+        g_display_fb_h > GPU_COMP_MAX_DIM ||
+        (w->fb_phys & (uint64_t)(align - 1U)) != 0 ||
+        w->surf_w > GPU_COMP_MAX_DIM || w->surf_h > GPU_COMP_MAX_DIM) {
+        return 0;
+    }
+    int rw = px1 - px0;
+    int rh = py1 - py0;
+    int sx = px0 - pdx0;
+    int sy = py0 - pdy0;
+    if (rw <= 0 || rh <= 0 || sx < 0 || sy < 0 ||
+        sx + rw > sw || sy + rh > sh) {
+        return 0;
+    }
+    int fx0 = 0, fy0 = 0, fx1 = 0, fy1 = 0;
+    scene_rect_to_fb(px0, py0, px1, py1, &fx0, &fy0, &fx1, &fy1);
+    if (fx0 < 0 || fy0 < 0 || fx0 >= fx1 || fy0 >= fy1 ||
+        fx1 > (int)g_display_fb_w || fy1 > (int)g_display_fb_h) {
+        return 0;
+    }
+    gpu_surface_t src;
+    memset(&src, 0, sizeof(src));
+    src.phys = w->fb_phys;
+    src.width = (unsigned int)sw;
+    src.height = (unsigned int)sh;
+    src.stride = (unsigned int)sw * 4U;
+    src.format = GPU_FMT_ARGB8888;
+    gpu_surface_t dst;
+    memset(&dst, 0, sizeof(dst));
+    dst.phys = (unsigned long long)g_display_fb_phys;
+    dst.width = g_display_fb_w;
+    dst.height = g_display_fb_h;
+    dst.stride = g_display_pitch;
+    dst.format = GPU_FMT_ARGB8888;
+    gpu_rect_t sr;
+    sr.x = (unsigned int)sx;
+    sr.y = (unsigned int)sy;
+    sr.width = (unsigned int)rw;
+    sr.height = (unsigned int)rh;
+    gpu_rect_t dr;
+    dr.x = (unsigned int)fx0;
+    dr.y = (unsigned int)fy0;
+    dr.width = (unsigned int)(fx1 - fx0);
+    dr.height = (unsigned int)(fy1 - fy0);
+    unsigned int flags = 0;
+    if (g_display_rotate == 90) {
+        flags = GPU_BLIT_ROT90;
+    } else if (g_display_rotate == 180) {
+        flags = GPU_BLIT_ROT180;
+    } else if (g_display_rotate == 270) {
+        flags = GPU_BLIT_ROT270;
+    }
+    int rc = gpu_comp_blit(g_gpu_dev, &src, &sr, &dst, &dr, flags);
+    if (rc == 0 && (g_gpu_flags & GPU_COMP_SYNC)) {
+        rc = gpu_comp_sync(g_gpu_dev);
+    }
+    if (rc != 0) {
+        xserver_gpu_fail("blit", rc);
+        return 0;
+    }
+    if (!g_gpu_logged_present) {
+        g_gpu_logged_present = 1;
+        char line[160];
+        oa_snprintf(line, sizeof(line),
+                    "[xserver] gpu present blit active rot=%u %dx%d->%dx%d\n",
+                    g_display_rotate, rw, rh, fx1 - fx0, fy1 - fy0);
+        log_line(line);
+    }
+    return 1;
+}
+
 static void fill_rect(int x, int y, int w, int h, unsigned int color) {
     if (!g_display_ready || w <= 0 || h <= 0) {
         return;
@@ -1069,6 +1217,16 @@ static void blit_window(xserver_window_t *w, int dx, int dy) {
     const int dst_stride_px = (int)(g_display_pitch / 4UL);
     const unsigned int *src_base = (const unsigned int *)w->fb;
     int blend = w->client_decor ? 1 : 0;
+    int rect_w = px1 - px0;
+    int rect_h = py1 - py0;
+    if (rect_w <= 0 || rect_h <= 0 || rect_w > XSERVER_MAX_SCENE_DIM ||
+        rect_h > XSERVER_MAX_SCENE_DIM) {
+        return;
+    }
+    if (xserver_gpu_blit_region(w, sw, sh, pdx0, pdy0, pdw, pdh, px0, py0,
+                                px1, py1, blend)) {
+        return;
+    }
     if (g_display_rotate == 0) {
         if (sw == pdw && sh == pdh) {
             for (int py = py0; py < py1; py++) {
@@ -1126,12 +1284,6 @@ static void blit_window(xserver_window_t *w, int dx, int dy) {
                 }
             }
         }
-        return;
-    }
-    int rect_w = px1 - px0;
-    int rect_h = py1 - py0;
-    if (rect_w <= 0 || rect_h <= 0 || rect_w > XSERVER_MAX_SCENE_DIM ||
-        rect_h > XSERVER_MAX_SCENE_DIM) {
         return;
     }
     int no_scale = (sw == pdw && sh == pdh);
@@ -1800,6 +1952,8 @@ static void handle_create(mk_msg_t *msg) {
     w->shm_va = va;
     w->shm_mapped = 1;
     w->fb = (unsigned char *)va;
+    long fb_pa = mk_shm_phys((long)object);
+    w->fb_phys = fb_pa > 0 ? (unsigned long long)(unsigned long)fb_pa : 0ULL;
     unsigned long t0 = msg->words[4];
     unsigned long t1 = msg->words[5];
     int tlen = 0;
@@ -2483,6 +2637,10 @@ static int poll_usb(void) {
 
 int xserver_service_init(void) {
     memset(g_windows, 0, sizeof(g_windows));
+    g_gpu_dev = -1;
+    g_gpu_comp = 0;
+    g_gpu_init_done = 0;
+    g_gpu_logged_present = 0;
     display_setup();
     if (g_display_ready) {
         g_mouse_x = (int)g_display_w / 2;
