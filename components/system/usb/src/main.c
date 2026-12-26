@@ -188,6 +188,17 @@ int main(void) {
             }
         } while (mk_ipc_try_recv(ep, &msg) == 0);
         (void)touch_poll();
+        if (!touch_ready()) {
+            static unsigned long touch_retry_ms;
+            unsigned long now_ms = (unsigned long)oa_clock_ms();
+            if (touch_retry_ms == 0 ||
+                (now_ms >= touch_retry_ms && now_ms - touch_retry_ms >= 500UL)) {
+                touch_retry_ms = now_ms ? now_ms : 1;
+                if (touch_init() == 0) {
+                    mk_console_puts("[usb] touch retry ready\n");
+                }
+            }
+        }
         for (int i = 0; i < g_deferred_n; i++) {
             mk_msg_t deferred = g_deferred_msgs[i];
             if (deferred.label == OA_INPUT_IPC_OP_POLL ||
