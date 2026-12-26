@@ -27,7 +27,8 @@ int xserver_service_init(void);
 int xserver_service_handle(void *msg);
 
 /* Poll USB HID input and composite/present dirty frames.  Call periodically
- * from the process request loop. */
-void xserver_service_poll(void);
+ * from the process request loop.  Returns non-zero while recent input is
+ * active so the caller can shorten its sleep interval. */
+int xserver_service_poll(void);
 
 #endif /* OA_XSERVER_SERVICE_H */

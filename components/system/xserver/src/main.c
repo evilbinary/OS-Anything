@@ -26,8 +26,10 @@ int main(void) {
             msg.label = MK_OP_REPLY;
             mk_ipc_reply(&msg);
         }
-        xserver_service_poll();
-        mk_sleep_ticks(5);
+        int active = xserver_service_poll();
+        /* Idle at 200 Hz; while pointer input is active poll at 500 Hz so
+         * consecutive touchpad reports are not delayed by the idle sleep. */
+        mk_sleep_ticks(active ? 2 : 5);
     }
     return 0;
 }

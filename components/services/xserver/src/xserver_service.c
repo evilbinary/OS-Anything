@@ -117,6 +117,7 @@ static unsigned int g_display_pitch;
 static unsigned int g_display_bpp;
 static int g_dirty;
 static int g_cursor_dirty;
+static unsigned long g_input_active_until_ms;
 static int g_cursor_drawn_x;
 static int g_cursor_drawn_y;
 static int g_cursor_drawn_w;
@@ -2174,6 +2175,22 @@ static void push_mouse_event(xserver_window_t *w, unsigned int type, int x,
     if (!w) {
         return;
     }
+    /* Coalesce adjacent MOUSE_MOVE events: clients only need the latest
+     * pointer position, and flooding the 32-entry window queue with every
+     * HID report delayed button events and hover updates. */
+    if (type == XCLIENT_EVENT_MOUSE_MOVE && w->ev_head != w->ev_tail) {
+        unsigned int prev =
+            (w->ev_head + XSERVER_EVENT_QUEUE - 1) % XSERVER_EVENT_QUEUE;
+        xclient_event_t *last = &w->events[prev];
+        if (last->type == XCLIENT_EVENT_MOUSE_MOVE) {
+            last->x = x;
+            last->y = y;
+            last->button = button;
+            last->wheel = wheel;
+            last->window_id = w->id;
+            return;
+        }
+    }
     xclient_event_t ev;
     memset(&ev, 0, sizeof(ev));
     ev.type = type;
@@ -2224,6 +2241,8 @@ static void handle_input(const oa_input_event_t *ev) {
         return;
     }
     unsigned int old_buttons = g_mouse_buttons;
+    int old_x = g_mouse_x;
+    int old_y = g_mouse_y;
     int moved = 0;
     if (ev->type == OA_INPUT_EVENT_TOUCH) {
         /* The touch driver reports absolute coordinates in the native
@@ -2254,7 +2273,7 @@ static void handle_input(const oa_input_event_t *ev) {
             if (nx >= (int)g_display_w) nx = (int)g_display_w - 1;
             if (ny >= (int)g_display_h) ny = (int)g_display_h - 1;
         }
-        moved = nx != g_mouse_x || ny != g_mouse_y;
+        moved = nx != old_x || ny != old_y;
         g_mouse_x = nx;
         g_mouse_y = ny;
         g_mouse_buttons = ev->value ? 1U : 0U;
@@ -2268,7 +2287,7 @@ static void handle_input(const oa_input_event_t *ev) {
             if (g_mouse_y >= (int)g_display_h) g_mouse_y = (int)g_display_h - 1;
         }
         g_mouse_buttons = (unsigned int)ev->value & 7U;
-        moved = ev->x != 0 || ev->y != 0;
+        moved = g_mouse_x != old_x || g_mouse_y != old_y;
     }
     if (ev->wheel != 0) {
         xserver_window_t *w = window_at(g_mouse_x, g_mouse_y);
@@ -2281,6 +2300,19 @@ static void handle_input(const oa_input_event_t *ev) {
     }
     unsigned int old_left = old_buttons & 1U;
     unsigned int new_left = g_mouse_buttons & 1U;
+    if (old_buttons != g_mouse_buttons) {
+        static int mouse_dbg_logs;
+        if (mouse_dbg_logs < 32) {
+            mouse_dbg_logs++;
+            xserver_window_t *dw = window_at(g_mouse_x, g_mouse_y);
+            char dbg[160];
+            oa_snprintf(dbg, sizeof(dbg),
+                        "[xs] mouse btn %u->%u x=%d y=%d win=%u\n",
+                        old_buttons, g_mouse_buttons, g_mouse_x, g_mouse_y,
+                        dw ? dw->id : 0U);
+            log_line(dbg);
+        }
+    }
     if (new_left && !old_left) {
         xserver_window_t *w = window_at(g_mouse_x, g_mouse_y);
         if (w) {
@@ -2438,12 +2470,15 @@ static void handle_input(const oa_input_event_t *ev) {
     }
 }
 
-static void poll_usb(void) {
+static int poll_usb(void) {
+    int handled = 0;
     (void)input_poll();
     oa_input_event_t ev;
     while (input_read(&ev) > 0) {
         handle_input(&ev);
+        handled++;
     }
+    return handled;
 }
 
 int xserver_service_init(void) {
@@ -2466,10 +2501,16 @@ int xserver_service_handle(void *msg_ptr) {
     return (int)msg->code;
 }
 
-void xserver_service_poll(void) {
-    poll_usb();
+int xserver_service_poll(void) {
+    int handled = poll_usb();
+    unsigned long now_ms = (unsigned long)oa_clock_ms();
+    if (handled > 0 || g_cursor_dirty || g_drag_dirty) {
+        g_input_active_until_ms = now_ms + 120u;
+    }
+    int active = g_input_active_until_ms != 0 &&
+                 now_ms < g_input_active_until_ms;
     if (!g_display_ready) {
-        return;
+        return active;
     }
     if (g_dirty) {
         render_frame(0, 0);
@@ -2521,4 +2562,5 @@ void xserver_service_poll(void) {
         update_cursor_only();
         g_cursor_dirty = 0;
     }
+    return active;
 }
