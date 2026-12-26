@@ -59,10 +59,17 @@ typedef struct gpu_info {
 #define GPU_COMP_SCALE (1U << 2)
 #define GPU_COMP_BLEND (1U << 3)
 #define GPU_COMP_SYNC (1U << 4)
+#define GPU_COMP_ROTATE (1U << 5)
 
 /* gpu_comp_blit() flags. */
 #define GPU_BLIT_ALPHA (1U << 0)    /* per-pixel source-over alpha blend */
 #define GPU_BLIT_BILINEAR (1U << 1) /* bilinear filter when scaling */
+/* Rotate the source rectangle clockwise, then scale it to dst_rect.
+ * At most one rotation bit may be set. */
+#define GPU_BLIT_ROT90 (1U << 2)
+#define GPU_BLIT_ROT180 (1U << 3)
+#define GPU_BLIT_ROT270 (1U << 4)
+#define GPU_BLIT_ROT_MASK (GPU_BLIT_ROT90 | GPU_BLIT_ROT180 | GPU_BLIT_ROT270)
 
 #define GPU_COMP_MAX_DIM 16384U
 

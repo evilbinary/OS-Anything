@@ -87,7 +87,7 @@ methods:
       - 失败阶段在 power_state 位标志中保留可诊断状态
 
   - name: gpu_comp_caps
-    summary: 查询通用 2D 合成能力：支持的操作（fill/copy/scale/blend/sync）、像素格式位图、最大宽高和物理/stride 对齐要求。
+    summary: 查询通用 2D 合成能力：支持的操作（fill/copy/scale/blend/rotate/sync）、像素格式位图、最大宽高和物理/stride 对齐要求。
     inputs:
       - { name: dev, type: gpu_id }
       - { name: out, type: "gpu_comp_caps_t*" }
@@ -113,7 +113,7 @@ methods:
       - surface.phys/stride 满足 gpu_comp_caps.align，format 在 caps.formats 支持范围内
 
   - name: gpu_comp_blit
-    summary: 将源线性表面矩形拷贝/缩放到目标表面矩形；GPU_BLIT_ALPHA 使用逐像素源 alpha 混合，GPU_BLIT_BILINEAR 在缩放时启用双线性采样。
+    summary: 将源线性表面矩形拷贝/缩放到目标表面矩形；GPU_BLIT_ALPHA 使用逐像素源 alpha 混合，GPU_BLIT_BILINEAR 在缩放时启用双线性采样，GPU_BLIT_ROT90/180/270 将源顺时针旋转后再缩放至目标矩形。
     inputs:
       - { name: dev, type: gpu_id }
       - { name: src, type: "const gpu_surface_t*" }

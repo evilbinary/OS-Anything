@@ -34,9 +34,10 @@
 #define A2D_COLOR_FMT_UNORM8 0x30u
 #define A2D_SET_MARKER_BLIT2DSCALE 0x0cu
 #define A2D_BLIT_OP_SCALE 0x3u
-#define A2D_BLT_CNTL_COPY \
+#define A2D_BLT_CNTL_BASE \
     ((A2D_COLOR_FMT_UNORM8 << 8) | (0xfu << 20))
-#define A2D_BLT_CNTL_SOLID (A2D_BLT_CNTL_COPY | (1u << 7))
+#define A2D_BLT_CNTL_ROT(rot) (A2D_BLT_CNTL_BASE | ((rot) & 0x7u))
+#define A2D_BLT_CNTL_SOLID (A2D_BLT_CNTL_BASE | (1u << 7))
 #define A2D_OUTPUT_INFO \
     ((A2D_COLOR_FMT_UNORM8 << 3) | (0xfu << 12))
 #define A2D_DEST_INFO A2D_COLOR_FMT_UNORM8
@@ -158,7 +159,7 @@ static int gpu_sc8280xp_comp_caps(int instance, gpu_comp_caps_t *out) {
         return -22;
     }
     out->flags = GPU_COMP_FILL | GPU_COMP_COPY | GPU_COMP_SCALE |
-                 GPU_COMP_BLEND | GPU_COMP_SYNC;
+                 GPU_COMP_BLEND | GPU_COMP_SYNC | GPU_COMP_ROTATE;
     out->formats = (1u << GPU_FMT_ARGB8888);
     out->max_width = GPU_COMP_MAX_DIM;
     out->max_height = GPU_COMP_MAX_DIM;
@@ -222,7 +223,12 @@ static int gpu_sc8280xp_comp_blit(int instance, const gpu_surface_t *src,
     if (!gpu_core_comp_ready()) {
         return -6;
     }
-    if (flags & ~(GPU_BLIT_ALPHA | GPU_BLIT_BILINEAR)) {
+    if (flags &
+        ~(GPU_BLIT_ALPHA | GPU_BLIT_BILINEAR | GPU_BLIT_ROT_MASK)) {
+        return -22;
+    }
+    unsigned int rot_flags = flags & GPU_BLIT_ROT_MASK;
+    if (rot_flags != 0 && (rot_flags & (rot_flags - 1u)) != 0) {
         return -22;
     }
     if (!gpu_comp_surface_ok(src) || !gpu_comp_surface_ok(dst) ||
@@ -235,11 +241,20 @@ static int gpu_sc8280xp_comp_blit(int instance, const gpu_surface_t *src,
     }
     uint32_t filter = (flags & GPU_BLIT_BILINEAR) ? 1u : 0u;
     uint32_t pixel = (flags & GPU_BLIT_ALPHA) ? A2D_PIXEL_SRC_OVER : 0u;
+    uint32_t rotate = 0;
+    if (rot_flags == GPU_BLIT_ROT90) {
+        rotate = 1;
+    } else if (rot_flags == GPU_BLIT_ROT180) {
+        rotate = 2;
+    } else if (rot_flags == GPU_BLIT_ROT270) {
+        rotate = 3;
+    }
+    uint32_t blt_cntl = A2D_BLT_CNTL_ROT(rotate);
     pm4_ib_t ib;
     ib.count = 0;
     a2d_ib_prologue(&ib);
     ib_pkt4(&ib, A2D_REG_GRAS_BLT_CNTL, 7);
-    ib_put(&ib, A2D_BLT_CNTL_COPY);
+    ib_put(&ib, blt_cntl);
     ib_put(&ib, A2D_SRC_COORD(src_rect->x));
     ib_put(&ib, A2D_SRC_COORD(src_rect->x + src_rect->width - 1u));
     ib_put(&ib, A2D_SRC_COORD(src_rect->y));
@@ -248,7 +263,7 @@ static int gpu_sc8280xp_comp_blit(int instance, const gpu_surface_t *src,
     ib_put(&ib, a2d_xy(dst_rect->x + dst_rect->width - 1u,
                        dst_rect->y + dst_rect->height - 1u));
     ib_pkt4(&ib, A2D_REG_RB_BLT_CNTL, 2);
-    ib_put(&ib, A2D_BLT_CNTL_COPY);
+    ib_put(&ib, blt_cntl);
     ib_put(&ib, pixel);
     ib_pkt4(&ib, A2D_REG_SP_OUTPUT_INFO, 1);
     ib_put(&ib, A2D_OUTPUT_INFO);

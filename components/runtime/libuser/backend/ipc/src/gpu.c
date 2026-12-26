@@ -318,7 +318,12 @@ OA_GPU_WEAK int gpu_comp_blit(int dev, const gpu_surface_t *src,
     if (!h || !src || !src_rect || !dst || !dst_rect) {
         return -22;
     }
-    if (flags & ~(GPU_BLIT_ALPHA | GPU_BLIT_BILINEAR)) {
+    if (flags &
+        ~(GPU_BLIT_ALPHA | GPU_BLIT_BILINEAR | GPU_BLIT_ROT_MASK)) {
+        return -22;
+    }
+    unsigned int rot = flags & GPU_BLIT_ROT_MASK;
+    if (rot != 0 && (rot & (rot - 1U)) != 0) {
         return -22;
     }
     if (h->binding == OA_GPU_BINDING_DIRECT) {
