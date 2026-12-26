@@ -46,11 +46,15 @@ int gpu_dma_alloc(gpu_dma_buf_t *buf, uint32_t size, const char *name);
 uint32_t gpu_pm4_pkt4(uint32_t reg, uint32_t count);
 uint32_t gpu_pm4_pkt7(uint32_t opcode, uint32_t count);
 int gpu_submit_ib(const uint32_t *cmds, uint32_t dwords);
+int gpu_submit_ib_phys(uint64_t ib_pa, uint32_t dwords);
 uint64_t gpu_scratch_pa(void);
 bool gpu_core_comp_ready(void);
+int gpu_dev_instance(int dev);
 
 extern const oa_gpu_comp_ops_t gpu_sc8280xp_comp_ops;
+extern const oa_gpu_low_ops_t gpu_sc8280xp_low_ops;
 int gpu_a2d_selftest(void);
+int gpu_low_selftest(void);
 
 /* Program the Adreno SMMU: CB1 for GMU buffers and CB0 identity map. */
 int gpu_smmu_init(const gpu_dma_buf_t *gmu_icache,

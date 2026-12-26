@@ -12,6 +12,7 @@
 
 #include "gpu.h"
 #include "gpu_ops.h"
+#include "gpu_client.h"
 #include "gpu_ipc.h"
 #include "mk.h"
 #include "oa_gpu_app.generated.h"
@@ -89,6 +90,19 @@ static gpu_handle_t *gpu_handle_get(int dev) {
         return 0;
     }
     return &g_handles[dev];
+}
+
+int gpu_client_binding_get(int dev, gpu_client_binding_t *out) {
+    gpu_handle_t *h = gpu_handle_get(dev);
+    if (!h || !out) {
+        return -22;
+    }
+    out->binding = h->binding;
+    out->ops = h->ops;
+    out->instance = h->instance;
+    out->endpoint = h->endpoint;
+    out->remote_dev = h->remote_dev;
+    return 0;
 }
 
 static int gpu_handle_alloc(void) {

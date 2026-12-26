@@ -1,0 +1,139 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-26
+#
+# gpu-low.v1 IPC binding declaration.  Shares MK_EP_GPU with gpu.v1 but uses
+# a disjoint opcode range (16..24) and its own client/dispatch namespace.
+
+apiVersion: osa/v0
+kind: Binding
+id: gpu-low.ipc
+interface: gpu-low.v1
+binding: ipc
+language: c
+toolchain: c
+endpoint: MK_EP_GPU
+prefix: gpu_low_ipc
+dispatch_type: gpu_low_ipc_op_t
+dispatch_symbol: g_gpu_low_ipc_dispatch
+dispatch_count: GPU_LOW_IPC_DISPATCH_COUNT
+include: [mk.h, gpu_low_ipc.h]
+policy:
+  wire_header: gpu_low_ipc_wire.generated.h
+  transport: gpu_low_call
+  invalid: GPU_LOW_IPC_INVALID
+operations:
+  - name: caps
+    op: GPU_LOW_IPC_OP_CAPS
+    handler: op_low_caps
+    args:
+      - { name: dev, type: i32, word: 0, c_type: int }
+    result: { type: i32, word: 0 }
+    client:
+      name: gpu_low_ipc_caps_status
+      params: [dev]
+      result: { kind: status }
+
+  - name: bo_import
+    op: GPU_LOW_IPC_OP_BO_IMPORT
+    handler: op_low_bo_import
+    args:
+      - { name: dev, type: i32, word: 0, c_type: int }
+      - { name: phys, type: u64, word: 1, c_type: "unsigned long long" }
+      - { name: size, type: u32, word: 2, c_type: "unsigned int" }
+      - { name: flags, type: u32, word: 3, c_type: "unsigned int" }
+    result: { type: i32, word: 0 }
+    client:
+      name: gpu_low_ipc_bo_import
+      params: [dev, phys, size, flags]
+      result: { kind: word, word: 0 }
+
+  - name: bo_destroy
+    op: GPU_LOW_IPC_OP_BO_DESTROY
+    handler: op_low_bo_destroy
+    args:
+      - { name: dev, type: i32, word: 0, c_type: int }
+      - { name: bo, type: i32, word: 1, c_type: int }
+    result: { type: i32, word: 0 }
+    client:
+      name: gpu_low_ipc_bo_destroy
+      params: [dev, bo]
+      result: { kind: status }
+
+  - name: bo_gpuva
+    op: GPU_LOW_IPC_OP_BO_GPUVA
+    handler: op_low_bo_gpuva
+    args:
+      - { name: dev, type: i32, word: 0, c_type: int }
+      - { name: bo, type: i32, word: 1, c_type: int }
+    result: { type: i32, word: 0 }
+    client:
+      name: gpu_low_ipc_bo_gpuva
+      params: [dev, bo]
+      result: { kind: word, word: 0 }
+
+  - name: submit
+    op: GPU_LOW_IPC_OP_SUBMIT
+    handler: op_low_submit
+    args:
+      - { name: dev, type: i32, word: 0, c_type: int }
+      - { name: engine, type: u32, word: 1, c_type: "unsigned int" }
+      - { name: flags, type: u32, word: 2, c_type: "unsigned int" }
+      - { name: cmd_bo, type: i32, word: 3, c_type: int }
+      - { name: cmd_offset, type: u32, word: 4, c_type: "unsigned int" }
+      - { name: cmd_size, type: u32, word: 5, c_type: "unsigned int" }
+      - { name: wait_fence, type: i32, word: 6, c_type: int }
+    result: { type: i32, word: 0 }
+    client:
+      name: gpu_low_ipc_submit
+      params: [dev, engine, flags, cmd_bo, cmd_offset, cmd_size, wait_fence]
+      result: { kind: word, word: 0 }
+
+  - name: fence_poll
+    op: GPU_LOW_IPC_OP_FENCE_POLL
+    handler: op_low_fence_poll
+    args:
+      - { name: dev, type: i32, word: 0, c_type: int }
+      - { name: fence, type: i32, word: 1, c_type: int }
+    result: { type: i32, word: 0 }
+    client:
+      name: gpu_low_ipc_fence_poll
+      params: [dev, fence]
+      result: { kind: word, word: 0 }
+
+  - name: fence_wait
+    op: GPU_LOW_IPC_OP_FENCE_WAIT
+    handler: op_low_fence_wait
+    args:
+      - { name: dev, type: i32, word: 0, c_type: int }
+      - { name: fence, type: i32, word: 1, c_type: int }
+      - { name: timeout_ms, type: u32, word: 2, c_type: "unsigned int" }
+    result: { type: i32, word: 0 }
+    client:
+      name: gpu_low_ipc_fence_wait
+      params: [dev, fence, timeout_ms]
+      result: { kind: status }
+
+  - name: fence_destroy
+    op: GPU_LOW_IPC_OP_FENCE_DESTROY
+    handler: op_low_fence_destroy
+    args:
+      - { name: dev, type: i32, word: 0, c_type: int }
+      - { name: fence, type: i32, word: 1, c_type: int }
+    result: { type: i32, word: 0 }
+    client:
+      name: gpu_low_ipc_fence_destroy
+      params: [dev, fence]
+      result: { kind: status }
+
+  - name: status
+    op: GPU_LOW_IPC_OP_STATUS
+    handler: op_low_status
+    args:
+      - { name: dev, type: i32, word: 0, c_type: int }
+    result: { type: i32, word: 0 }
+    client:
+      name: gpu_low_ipc_status_status
+      params: [dev]
+      result: { kind: status }

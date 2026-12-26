@@ -1853,12 +1853,11 @@ static void gpu_ring_emit(uint32_t value) {
     g_ring_wptr++;
 }
 
-int gpu_submit_ib(const uint32_t *cmds, uint32_t dwords) {
-    if (!g_gmu_booted || !g_sqe_loaded || !g_gpu_ib.va || !cmds ||
-        dwords == 0 || dwords > g_gpu_ib.size / 4u) {
+static int gpu_ring_submit_ib(uint64_t ib_pa, uint32_t dwords) {
+    if (!g_gmu_booted || !g_sqe_loaded || !g_gpu_ib.va || ib_pa == 0 ||
+        dwords == 0 || (ib_pa & 3u) != 0) {
         return -1;
     }
-    memcpy(g_gpu_ib.va, cmds, dwords * 4u);
     volatile uint32_t *scratch = (volatile uint32_t *)g_gpu_scratch.va;
     uint32_t fence = ++g_fence_seq;
     if (fence == 0) {
@@ -1868,8 +1867,8 @@ int gpu_submit_ib(const uint32_t *cmds, uint32_t dwords) {
     gpu_dmb();
 
     gpu_ring_emit(gpu_pm4_pkt7(CORE_CP_INDIRECT_BUFFER, 3));
-    gpu_ring_emit((uint32_t)g_gpu_ib.pa);
-    gpu_ring_emit((uint32_t)(g_gpu_ib.pa >> 32));
+    gpu_ring_emit((uint32_t)ib_pa);
+    gpu_ring_emit((uint32_t)(ib_pa >> 32));
     gpu_ring_emit(dwords);
     gpu_ring_emit(gpu_pm4_pkt7(CORE_CP_EVENT_WRITE, 4));
     gpu_ring_emit((1u << 31) | CORE_EVENT_CACHE_FLUSH_TS);
@@ -1891,6 +1890,23 @@ int gpu_submit_ib(const uint32_t *cmds, uint32_t dwords) {
             core_rd(CORE_CP_RB_WPTR), core_rd(CORE_CP_INTERRUPT_STATUS),
             core_rd(CORE_CP_HW_FAULT));
     return -1;
+}
+
+int gpu_submit_ib(const uint32_t *cmds, uint32_t dwords) {
+    if (!g_gmu_booted || !g_sqe_loaded || !g_gpu_ib.va || !cmds ||
+        dwords == 0 || dwords > g_gpu_ib.size / 4u) {
+        return -1;
+    }
+    memcpy(g_gpu_ib.va, cmds, dwords * 4u);
+    gpu_dmb();
+    return gpu_ring_submit_ib(g_gpu_ib.pa, dwords);
+}
+
+int gpu_submit_ib_phys(uint64_t ib_pa, uint32_t dwords) {
+    if (dwords > (1u << 19)) {
+        return -1;
+    }
+    return gpu_ring_submit_ib(ib_pa, dwords);
 }
 
 static int gpu_scm_call(uint32_t fn, uint32_t info, uint64_t a, uint64_t b,
@@ -2309,6 +2325,7 @@ static int gpu_core_init(void) {
     }
     g_cp_ready = true;
     (void)gpu_a2d_selftest();
+    (void)gpu_low_selftest();
     g_core_ready = true;
     gpu_log("core cp ready\n");
     return 0;
@@ -2395,6 +2412,7 @@ const oa_gpu_ops_t gpu_sc8280xp_ops = {
     .init = gpu_sc8280xp_init_instance,
     .info = gpu_sc8280xp_info_instance,
     .comp = &gpu_sc8280xp_comp_ops,
+    .low = &gpu_sc8280xp_low_ops,
 };
 
 #ifndef OA_GPU_OPS_ONLY
@@ -2421,7 +2439,7 @@ static int gpu_parse_name(const char *name) {
     return -1;
 }
 
-static int gpu_handle_instance(int dev) {
+int gpu_dev_instance(int dev) {
     if (dev < 0 || dev >= GPU_HANDLES || g_handles[dev] < 0) {
         return -1;
     }
@@ -2446,7 +2464,7 @@ int gpu_open(const char *name) {
 }
 
 int gpu_close(int dev) {
-    if (gpu_handle_instance(dev) < 0) {
+    if (gpu_dev_instance(dev) < 0) {
         return -22;
     }
     g_handles[dev] = -1;
@@ -2454,14 +2472,14 @@ int gpu_close(int dev) {
 }
 
 int gpu_info(int dev, gpu_info_t *out) {
-    int instance = gpu_handle_instance(dev);
+    int instance = gpu_dev_instance(dev);
     return instance >= 0
                ? gpu_sc8280xp_ops.info(instance, out)
                : -22;
 }
 
 int gpu_comp_caps(int dev, gpu_comp_caps_t *out) {
-    int instance = gpu_handle_instance(dev);
+    int instance = gpu_dev_instance(dev);
     return instance >= 0 && gpu_sc8280xp_ops.comp
                ? gpu_sc8280xp_ops.comp->caps(instance, out)
                : -22;
@@ -2469,7 +2487,7 @@ int gpu_comp_caps(int dev, gpu_comp_caps_t *out) {
 
 int gpu_comp_fill(int dev, const gpu_surface_t *dst, const gpu_rect_t *rect,
                   unsigned int color) {
-    int instance = gpu_handle_instance(dev);
+    int instance = gpu_dev_instance(dev);
     return instance >= 0 && gpu_sc8280xp_ops.comp
                ? gpu_sc8280xp_ops.comp->fill(instance, dst, rect, color)
                : -22;
@@ -2478,7 +2496,7 @@ int gpu_comp_fill(int dev, const gpu_surface_t *dst, const gpu_rect_t *rect,
 int gpu_comp_blit(int dev, const gpu_surface_t *src,
                   const gpu_rect_t *src_rect, const gpu_surface_t *dst,
                   const gpu_rect_t *dst_rect, unsigned int flags) {
-    int instance = gpu_handle_instance(dev);
+    int instance = gpu_dev_instance(dev);
     return instance >= 0 && gpu_sc8280xp_ops.comp
                ? gpu_sc8280xp_ops.comp->blit(instance, src, src_rect, dst,
                                              dst_rect, flags)
@@ -2486,7 +2504,7 @@ int gpu_comp_blit(int dev, const gpu_surface_t *src,
 }
 
 int gpu_comp_sync(int dev) {
-    int instance = gpu_handle_instance(dev);
+    int instance = gpu_dev_instance(dev);
     return instance >= 0 && gpu_sc8280xp_ops.comp
                ? gpu_sc8280xp_ops.comp->sync(instance)
                : -22;

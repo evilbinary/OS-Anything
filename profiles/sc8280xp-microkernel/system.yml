@@ -138,7 +138,7 @@ assembly:
     gpu0:
       component: gpu-sc8280xp@0.1.0
       domain: gpu
-      interfaces: [gpu.v1]
+      interfaces: [gpu.v1, gpu-low.v1]
     input0:
       component: input-usb-ipc@0.1.0
       domain: xserver
@@ -216,7 +216,6 @@ assembly:
       startup: true
     gpu:
       component: system/gpu
-      endpoint: 19
       grants: [1, 4, 5]
 
 policy:

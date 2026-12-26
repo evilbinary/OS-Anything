@@ -1,0 +1,154 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-26
+
+apiVersion: osa/v0
+kind: Interface
+id: gpu-low.v1
+version: 1.0.0
+status: draft
+summary: GPU 低级统一接口（可选）：在 gpu_open 句柄上导入物理 BO、查询 GPU VA、提交不透明命令缓冲并返回 fence。与高级合成接口 gpu.v1 分离，供未来 3D/compute UMD 使用。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+types:
+  gpu_bo_handle_t:
+    kind: alias
+    of: i32
+  gpu_fence_t:
+    kind: alias
+    of: i32
+  gpu_bo_desc_t:
+    kind: struct
+    fields:
+      - { name: phys, type: u64 }
+      - { name: size, type: u32 }
+      - { name: flags, type: u32 }
+  gpu_job_t:
+    kind: struct
+    fields:
+      - { name: engine, type: u32 }
+      - { name: flags, type: u32 }
+      - { name: cmd_bo, type: gpu_bo_handle_t }
+      - { name: cmd_offset, type: u32 }
+      - { name: cmd_size, type: u32 }
+      - { name: wait_fence, type: gpu_fence_t }
+  gpu_low_caps_t:
+    kind: struct
+    fields:
+      - { name: version, type: u32 }
+      - { name: engines, type: u32 }
+      - { name: flags, type: u32 }
+      - { name: max_bo_size, type: u32 }
+      - { name: max_bo_count, type: u32 }
+      - { name: va_bits, type: u32 }
+  gpu_low_status_t:
+    kind: struct
+    fields:
+      - { name: ready, type: u32 }
+      - { name: last_error, type: u32 }
+      - { name: fault_count, type: u32 }
+      - { name: reserved, type: u32 }
+
+methods:
+  - name: gpu_low_caps
+    summary: 查询低级接口能力：ABI 版本、支持的 engine 位图、BO 上限/数量与 GPU VA 位数。
+    inputs:
+      - { name: dev, type: i32 }
+      - { name: out, type: "gpu_low_caps_t*" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_ENODEV]
+    invariants:
+      - out 非空
+
+  - name: gpu_low_bo_import
+    summary: 导入已有物理内存为 GPU BO，返回本进程 GPU 句柄；phys/size 需要 4KiB 对齐。
+    inputs:
+      - { name: dev, type: i32 }
+      - { name: desc, type: "const gpu_bo_desc_t*" }
+      - { name: out, type: "gpu_bo_handle_t*" }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_ENODEV, OA_ENOMEM]
+    invariants:
+      - desc/out 非空，phys 与 size 非零且 4KiB 对齐
+      - 句柄仅在本进程/GPU 服务本地有效
+
+  - name: gpu_low_bo_destroy
+    summary: 销毁 gpu_low_bo_import 返回的本地 BO 句柄；重复销毁返回错误。
+    inputs:
+      - { name: dev, type: i32 }
+      - { name: bo, type: gpu_bo_handle_t }
+    output: i32
+    side_effects: reversible
+    errors: [OA_EINVAL]
+
+  - name: gpu_low_bo_gpuva
+    summary: 将 BO 句柄解析为 GPU 虚拟地址（当前 Adreno CB0 为 identity map，返回物理地址）。
+    inputs:
+      - { name: dev, type: i32 }
+      - { name: bo, type: gpu_bo_handle_t }
+      - { name: gpu_va, type: "unsigned long long*" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+    invariants:
+      - gpu_va 非空
+
+  - name: gpu_low_submit
+    summary: 提交导入 BO 内的不透明 GPU 命令缓冲；engine 选择 RENDER/COMPUTE/TRANSFER，成功返回 fence 句柄。命令编码由各 GPU 驱动与 UMD 约定。
+    inputs:
+      - { name: dev, type: i32 }
+      - { name: job, type: "const gpu_job_t*" }
+      - { name: out_fence, type: "gpu_fence_t*" }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_ENODEV, OA_ENOMEM, OA_EBUSY]
+    invariants:
+      - job/out_fence 非空
+      - cmd_bo 必须是已导入 BO，cmd_offset/cmd_size 位于 BO 范围内且按 4 字节对齐
+
+  - name: gpu_low_fence_poll
+    summary: 非阻塞查询 fence 状态：1 已完成，0 未完成，负值错误。
+    inputs:
+      - { name: dev, type: i32 }
+      - { name: fence, type: gpu_fence_t }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: gpu_low_fence_wait
+    summary: 等待 fence 完成，timeout_ms 为超时毫秒；成功返回 0，超时/错误返回负值。
+    inputs:
+      - { name: dev, type: i32 }
+      - { name: fence, type: gpu_fence_t }
+      - { name: timeout_ms, type: u32 }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_ETIMEDOUT]
+
+  - name: gpu_low_fence_destroy
+    summary: 销毁 fence 句柄。
+    inputs:
+      - { name: dev, type: i32 }
+      - { name: fence, type: gpu_fence_t }
+    output: i32
+    side_effects: reversible
+    errors: [OA_EINVAL]
+
+  - name: gpu_low_status
+    summary: 读取低级接口状态：就绪位、最近提交错误和累计错误次数。
+    inputs:
+      - { name: dev, type: i32 }
+      - { name: out, type: "gpu_low_status_t*" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_ENODEV]
+    invariants:
+      - out 非空
+
+compatibility:
+  abi: function-call
+  languages: [c]

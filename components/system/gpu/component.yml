@@ -9,7 +9,7 @@ id: gpu
 role: app
 version: 0.1.0
 status: experimental
-description: "EL0 gpu 服务：链接 gpu-sc8280xp 用户态驱动，完成 Adreno 690 上电与身份探测，通过 gpu.v1 IPC 提供 open/close/info。"
+description: "EL0 gpu 服务：链接 gpu-sc8280xp 用户态驱动，完成 Adreno 690 上电与身份探测，通过 gpu.v1 IPC 提供 open/close/info/comp，以及 gpu-low.v1 低级 BO/submit/fence。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -17,7 +17,7 @@ targets: [metal]
 toolchains: [aarch64-none-elf]
 
 provides: []
-requires: [gpu.v1]
+requires: [gpu.v1, gpu-low.v1]
 
 architectures: [arm64]
 

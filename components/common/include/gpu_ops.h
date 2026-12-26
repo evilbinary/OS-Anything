@@ -12,6 +12,7 @@
 #define OA_GPU_OPS_H
 
 #include "gpu.h"
+#include "gpu_low_ops.h"
 
 /*
  * Optional composition callback table.  Drivers expose the same vendor-neutral
@@ -31,7 +32,8 @@ typedef struct oa_gpu_comp_ops {
 typedef struct oa_gpu_ops {
     int (*init)(int instance);
     int (*info)(int instance, gpu_info_t *out);
-    const oa_gpu_comp_ops_t *comp;
+    const oa_gpu_comp_ops_t *comp; /* optional high-level composition */
+    const oa_gpu_low_ops_t *low;   /* optional low-level BO/submit */
 } oa_gpu_ops_t;
 
 #endif /* OA_GPU_OPS_H */

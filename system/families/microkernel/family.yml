@@ -62,6 +62,7 @@ interfaces:
   gpio-matrix: gpio-matrix.v1
   fan: fan.v1
   gpu: gpu.v1
+  gpu-low: gpu-low.v1
 
 toolchains: [aarch64-none-elf, arm-none-eabi]
 

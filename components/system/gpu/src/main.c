@@ -11,9 +11,12 @@
  */
 
 #include "gpu.h"
+#include "gpu_low.h"
 #include "gpu_ipc.h"
+#include "gpu_low_ipc.h"
 #include "libuser.h"
 #include "mk.h"
+#include "oa_app_config.generated.h"
 #include "gpu_ipc_wire.generated.h"
 
 static void gpu_print_info(const gpu_info_t *info) {
@@ -36,6 +39,13 @@ static void op_open(mk_msg_t *msg) {
     if (dev < 0) {
         msg->code = dev;
         return;
+    }
+    /* Clients allocate DMA/BO memory with the generic mk_* helpers and
+     * import its physical address into gpu-low / gpu surfaces. */
+    long token = mk_cap_token(MK_CAP_OBJ_DEVICE, 0);
+    if (token > 0) {
+        (void)mk_cap_transfer((int)msg->from, (unsigned int)token,
+                              0xFFFFFFFFu);
     }
     msg->words[0] = (unsigned long)dev;
     msg->code = 0;
@@ -128,18 +138,136 @@ static void op_comp_sync(mk_msg_t *msg) {
     msg->code = rc < 0 ? rc : 0;
 }
 
+static void op_low_caps(mk_msg_t *msg) {
+    gpu_low_caps_t caps;
+    int rc = gpu_low_caps((int)msg->words[0], &caps);
+    if (rc != 0) {
+        msg->code = rc;
+        return;
+    }
+    msg->words[0] = caps.version;
+    msg->words[1] = caps.engines;
+    msg->words[2] = caps.flags;
+    msg->words[3] = caps.max_bo_size;
+    msg->words[4] = caps.max_bo_count;
+    msg->words[5] = caps.va_bits;
+    msg->code = 0;
+}
+
+static void op_low_bo_import(mk_msg_t *msg) {
+    int dev = (int)msg->words[0];
+    gpu_bo_desc_t desc;
+    desc.phys = (unsigned long long)msg->words[1];
+    desc.size = (unsigned int)msg->words[2];
+    desc.flags = (unsigned int)msg->words[3];
+    gpu_bo_handle_t bo;
+    int rc = gpu_low_bo_import(dev, &desc, &bo);
+    if (rc == 0) {
+        msg->words[0] = (unsigned long)bo;
+    }
+    msg->code = rc < 0 ? rc : 0;
+}
+
+static void op_low_bo_destroy(mk_msg_t *msg) {
+    int dev = (int)msg->words[0];
+    int bo = (int)msg->words[1];
+    int rc = gpu_low_bo_destroy(dev, bo);
+    msg->code = rc < 0 ? rc : 0;
+}
+
+static void op_low_bo_gpuva(mk_msg_t *msg) {
+    int dev = (int)msg->words[0];
+    int bo = (int)msg->words[1];
+    unsigned long long va = 0;
+    int rc = gpu_low_bo_gpuva(dev, bo, &va);
+    if (rc == 0) {
+        msg->words[0] = (unsigned long)va;
+    }
+    msg->code = rc < 0 ? rc : 0;
+}
+
+static void op_low_submit(mk_msg_t *msg) {
+    int dev = (int)msg->words[0];
+    gpu_job_t job;
+    job.engine = (unsigned int)msg->words[1];
+    job.flags = (unsigned int)msg->words[2];
+    job.cmd_bo = (gpu_bo_handle_t)msg->words[3];
+    job.cmd_offset = (unsigned int)msg->words[4];
+    job.cmd_size = (unsigned int)msg->words[5];
+    job.wait_fence = (gpu_fence_t)msg->words[6];
+    gpu_fence_t fence = GPU_FENCE_INVALID;
+    int rc = gpu_low_submit(dev, &job, &fence);
+    if (rc == 0) {
+        msg->words[0] = (unsigned long)fence;
+    }
+    msg->code = rc < 0 ? rc : 0;
+}
+
+static void op_low_fence_poll(mk_msg_t *msg) {
+    int dev = (int)msg->words[0];
+    int fence = (int)msg->words[1];
+    int rc = gpu_low_fence_poll(dev, fence);
+    if (rc >= 0) {
+        msg->words[0] = (unsigned long)rc;
+        msg->code = 0;
+    } else {
+        msg->code = rc;
+    }
+}
+
+static void op_low_fence_wait(mk_msg_t *msg) {
+    int dev = (int)msg->words[0];
+    int fence = (int)msg->words[1];
+    unsigned int timeout_ms = (unsigned int)msg->words[2];
+    int rc = gpu_low_fence_wait(dev, fence, timeout_ms);
+    msg->code = rc < 0 ? rc : 0;
+}
+
+static void op_low_fence_destroy(mk_msg_t *msg) {
+    int dev = (int)msg->words[0];
+    int fence = (int)msg->words[1];
+    int rc = gpu_low_fence_destroy(dev, fence);
+    msg->code = rc < 0 ? rc : 0;
+}
+
+static void op_low_status(mk_msg_t *msg) {
+    gpu_low_status_t st;
+    int rc = gpu_low_status((int)msg->words[0], &st);
+    if (rc != 0) {
+        msg->code = rc;
+        return;
+    }
+    msg->words[0] = st.ready;
+    msg->words[1] = st.last_error;
+    msg->words[2] = st.fault_count;
+    msg->words[3] = st.reserved;
+    msg->code = 0;
+}
+
 typedef struct {
     unsigned int op;
     void (*fn)(mk_msg_t *msg);
 } gpu_ipc_op_t;
 
+typedef struct {
+    unsigned int op;
+    void (*fn)(mk_msg_t *msg);
+} gpu_low_ipc_op_t;
+
 #include "gpu_ipc_dispatch.generated.h"
+#include "gpu_low_ipc_dispatch.generated.h"
 
 static void handle_request(mk_msg_t *msg) {
     msg->code = 0;
     for (unsigned int i = 0; i < GPU_IPC_DISPATCH_COUNT; i++) {
         if (g_gpu_ipc_dispatch[i].op == (unsigned int)msg->label) {
             g_gpu_ipc_dispatch[i].fn(msg);
+            return;
+        }
+    }
+    for (unsigned int i = 0; i < GPU_LOW_IPC_DISPATCH_COUNT; i++) {
+        if (g_gpu_low_ipc_dispatch[i].op == (unsigned int)msg->label) {
+            g_gpu_low_ipc_dispatch[i].fn(msg);
             return;
         }
     }
@@ -159,12 +287,16 @@ int main(void) {
     } else {
         mk_console_puts("[gpu] info failed\n");
     }
-    if (mk_service_register("gpu", 1, MK_EP_GPU) != 0) {
+    int ep = OA_APP_ENDPOINT;
+    if (ep <= 0) {
+        ep = MK_EP_GPU;
+    }
+    if (mk_service_register("gpu", 1, ep) != 0) {
         mk_console_puts("[gpu] service register failed\n");
     }
     for (;;) {
         mk_msg_t msg;
-        if (mk_ipc_recv(MK_EP_GPU, &msg) < 0) {
+        if (mk_ipc_recv(ep, &msg) < 0) {
             break;
         }
         handle_request(&msg);
