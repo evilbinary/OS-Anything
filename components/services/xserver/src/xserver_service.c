@@ -22,9 +22,11 @@
 #include "libuser.h"
 #include "oa_config.h"
 #include "input.h"
+#include "stdio.h"
 #include "xclient.h"
 #include "xfont.h"
 #include "xserver_service.h"
+#include "runtime.h"
 
 #define XSERVER_MAX_WINDOWS 6
 #define XSERVER_TITLE_H 18
@@ -126,6 +128,12 @@ static int g_gpu_logged_present;
 static int g_dirty;
 static int g_cursor_dirty;
 static unsigned long g_input_active_until_ms;
+/* Monotonic millisecond clock resolved from the runtime.v1 TIME iface
+ * (OA_IFACE_TIME).  The EL0 process entry, kernel builds via runtime-kernel
+ * / mono-posix default, all provide the same iface, so the core never
+ * depends on libuser (oa_*) or a platform timer directly. */
+static const oa_time_ops_t *g_time_ops;
+static void *g_time_ctx;
 static int g_cursor_drawn_x;
 static int g_cursor_drawn_y;
 static int g_cursor_drawn_w;
@@ -148,6 +156,12 @@ static int g_drag_new_x1;
 static int g_drag_new_y1;
 static unsigned int g_present_count __attribute__((unused));
 static int g_display_log_present = 1;
+/* Topmost FPS overlay (OSD). */
+static int g_fps_show = 1;
+static unsigned long g_fps_win_start_ms;
+static unsigned int g_fps_frames;
+static unsigned int g_fps_value;
+static unsigned long g_fps_last_ms;
 #define XSERVER_MAX_SCENE_DIM 4096
 static int g_blit_map_x[XSERVER_MAX_SCENE_DIM];
 static int g_blit_map_y[XSERVER_MAX_SCENE_DIM];
@@ -161,6 +175,47 @@ static unsigned int g_blit_tile[XSERVER_BLIT_TILE_H][XSERVER_BLIT_TILE_W];
 
 static void log_line(const char *text) {
     oa_puts(text);
+}
+
+static __attribute__((noinline)) unsigned long long xs_perf_ns(void) {
+#if defined(__aarch64__)
+    unsigned long long cnt = 0, freq = 0;
+    __asm__ volatile("mrs %0, cntvct_el0" : "=r"(cnt));
+    __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(freq));
+    if (freq) {
+        return (cnt / freq) * 1000000000ULL +
+               ((cnt % freq) * 1000000000ULL) / freq;
+    }
+#else
+    long ms = oa_clock_ms();
+    if (ms > 0) return (unsigned long long)ms * 1000000ULL;
+#endif
+    return 0;
+}
+
+static unsigned long long g_xs_pres_ns, g_xs_gpu_ns, g_xs_last_log_ns;
+static unsigned int g_xs_pres_frames;
+
+static void xs_perf_note(unsigned long long pres_ns) {
+    g_xs_pres_ns += pres_ns;
+    g_xs_pres_frames++;
+    unsigned long long now = xs_perf_ns();
+    if (g_xs_pres_frames < 20 &&
+        (g_xs_last_log_ns == 0 ||
+         now - g_xs_last_log_ns < 1000000000ULL)) {
+        return;
+    }
+    char line[192];
+    unsigned int f = g_xs_pres_frames;
+    oa_snprintf(line, sizeof(line),
+                "[xserver] perf f=%u avg=%lluus gpu=%lluus\n", f,
+                (g_xs_pres_ns / f) / 1000ULL,
+                (g_xs_gpu_ns / f) / 1000ULL);
+    log_line(line);
+    g_xs_pres_ns = 0;
+    g_xs_gpu_ns = 0;
+    g_xs_pres_frames = 0;
+    g_xs_last_log_ns = now;
 }
 
 static unsigned int scale_dim(unsigned int logical, unsigned int scale_x1000) {
@@ -721,6 +776,12 @@ static void display_setup(void) {
         log_present = oa_instance_config_get_int("xserver", "log_present", 1);
     }
     g_display_log_present = log_present ? 1 : 0;
+    int show_fps = oa_instance_config_get_int(
+        "xserver", "config.show_fps", -1);
+    if (show_fps < 0) {
+        show_fps = oa_instance_config_get_int("xserver", "show_fps", 1);
+    }
+    g_fps_show = show_fps ? 1 : 0;
     g_display_rotate = 0;
     g_display_out_w = 0;
     g_display_out_h = 0;
@@ -1056,10 +1117,12 @@ static int xserver_gpu_blit_region(const xserver_window_t *w, int sw, int sh,
     } else if (g_display_rotate == 270) {
         flags = GPU_BLIT_ROT270;
     }
+    unsigned long long _gt0 = xs_perf_ns();
     int rc = gpu_comp_blit(g_gpu_dev, &src, &sr, &dst, &dr, flags);
     if (rc == 0 && (g_gpu_flags & GPU_COMP_SYNC)) {
         rc = gpu_comp_sync(g_gpu_dev);
     }
+    g_xs_gpu_ns += xs_perf_ns() - _gt0;
     if (rc != 0) {
         xserver_gpu_fail("blit", rc);
         return 0;
@@ -1785,6 +1848,90 @@ static void log_present_checksum(unsigned int present_id) {
     g_present_count++;
 }
 
+static void xserver_time_resolve(void) {
+    g_time_ops = 0;
+    g_time_ctx = 0;
+    oa_runtime_t *rt = runtime_default();
+    if (!rt || !rt->ops || !rt->ops->get_iface) {
+        return;
+    }
+    oa_iface_t iface;
+    if (rt->ops->get_iface(rt, OA_IFACE_TIME, 0, &iface) == OA_OK) {
+        g_time_ops = (const oa_time_ops_t *)iface.ops;
+        g_time_ctx = iface.ctx;
+    }
+}
+
+static unsigned long xserver_now_ms(void) {
+    if (g_time_ops && g_time_ops->now_ns) {
+        return (unsigned long)(g_time_ops->now_ns(g_time_ctx) / 1000000ULL);
+    }
+    return 0UL;
+}
+
+/* 1-second sliding-window FPS counter for the topmost overlay. */
+static void fps_note_frame(void) {
+    unsigned long now_ms = xserver_now_ms();
+    if (g_fps_win_start_ms == 0) {
+        g_fps_win_start_ms = now_ms;
+        g_fps_frames = 1;
+        g_fps_last_ms = now_ms;
+        return;
+    }
+    unsigned long elapsed = now_ms - g_fps_win_start_ms;
+    if (elapsed == 0) {
+        elapsed = 1;
+    }
+    g_fps_frames++;
+    if (elapsed >= 1000UL) {
+        g_fps_value = (unsigned int)((unsigned long long)g_fps_frames *
+                                     1000ULL / (unsigned long long)elapsed);
+        g_fps_win_start_ms = now_ms;
+        g_fps_frames = 1;
+    }
+    g_fps_last_ms = now_ms;
+}
+
+/* Draw the topmost FPS overlay in the top-left corner of the scene.  Painted
+ * as the very last element of every composited frame so it always sits above
+ * windows and the cursor. */
+static void fps_draw_osd(void) {
+    if (!g_fps_show || !g_display_ready || !g_display_fb) {
+        return;
+    }
+    unsigned long now_ms = xserver_now_ms();
+    unsigned int fps = g_fps_value;
+    if (g_fps_last_ms != 0 && now_ms - g_fps_last_ms > 1500UL) {
+        fps = 0; /* no recent frames */
+    }
+    char line[24];
+    int n = snprintf(line, sizeof(line), "FPS:%u", (unsigned int)fps);
+    if (n < 0) {
+        n = 0;
+    }
+    if (n > (int)sizeof(line) - 1) {
+        n = (int)sizeof(line) - 1;
+    }
+    line[n] = '\0';
+    int text_w = n * 8;
+    int bx = 6;
+    int by = 6;
+    int bw = text_w + 12;
+    int bh = 18;
+    int saved_cx0 = g_clip_x0;
+    int saved_cy0 = g_clip_y0;
+    int saved_cx1 = g_clip_x1;
+    int saved_cy1 = g_clip_y1;
+    clip_full();
+    fill_rect(bx, by, bw, bh, 0xff10141aU);
+    draw_text(bx + 6, by + 5, line, 0xff60ff78U);
+    flush_logical_rect(bx, by, bx + bw, by + bh);
+    g_clip_x0 = saved_cx0;
+    g_clip_y0 = saved_cy0;
+    g_clip_x1 = saved_cx1;
+    g_clip_y1 = saved_cy1;
+}
+
 static void render_frame(int present, unsigned int present_id) {
     if (!g_display_ready) {
         return;
@@ -1794,6 +1941,8 @@ static void render_frame(int present, unsigned int present_id) {
     draw_windows();
     g_cursor_backing_valid = 0;
     draw_cursor();
+    fps_note_frame();
+    fps_draw_osd();
     if (g_display_dev >= 0) {
         (void)display_flush(g_display_dev);
     }
@@ -1890,6 +2039,8 @@ static void render_window_present(xserver_window_t *w, int partial, int dx,
         cursor_flush_logical(old_cx, old_cy);
     }
     cursor_flush_logical(g_cursor_drawn_x, g_cursor_drawn_y);
+    fps_note_frame();
+    fps_draw_osd();
     log_present_checksum(w->id);
 }
 
@@ -2143,6 +2294,7 @@ static void handle_message(mk_msg_t *msg) {
                 dmg_h = (int)((msg->words[8] >> 16) & 0xFFFFUL);
                 partial = 1;
             }
+            unsigned long long _pt0 = xs_perf_ns();
             if (g_dirty) {
                 render_frame(1, w->id);
                 g_dirty = 0;
@@ -2150,6 +2302,7 @@ static void handle_message(mk_msg_t *msg) {
             } else {
                 render_window_present(w, partial, dmg_x, dmg_y, dmg_w, dmg_h);
             }
+            xs_perf_note(xs_perf_ns() - _pt0);
             msg->code = 0;
             break;
         }
@@ -2159,9 +2312,19 @@ static void handle_message(mk_msg_t *msg) {
                 msg->code = -22;
                 break;
             }
-            w->x = (int)(long)msg->words[1];
-            w->y = (int)(long)msg->words[2];
-            g_dirty = 1;
+            int new_x = (int)(long)msg->words[1];
+            int new_y = (int)(long)msg->words[2];
+            if (new_x != w->x || new_y != w->y) {
+                int old_x = w->x;
+                int old_y = w->y;
+                if (!g_drag_dirty) {
+                    drag_begin_window(w, old_x, old_y);
+                    g_drag_dirty = 1;
+                }
+                w->x = new_x;
+                w->y = new_y;
+                drag_update_window(w, new_x, new_y);
+            }
             break;
         }
         case XCLIENT_OP_SHOW: {
@@ -2636,6 +2799,7 @@ static int poll_usb(void) {
 }
 
 int xserver_service_init(void) {
+    xserver_time_resolve();
     memset(g_windows, 0, sizeof(g_windows));
     g_gpu_dev = -1;
     g_gpu_comp = 0;
@@ -2659,9 +2823,15 @@ int xserver_service_handle(void *msg_ptr) {
     return (int)msg->code;
 }
 
+static unsigned long long g_sp_poll_ns, g_sp_usb_ns, g_sp_cur_ns;
+static unsigned long long g_sp_last_log_ns;
+static unsigned int g_sp_n, g_sp_ev, g_sp_curf;
+
 int xserver_service_poll(void) {
+    unsigned long long _sp0 = xs_perf_ns();
     int handled = poll_usb();
-    unsigned long now_ms = (unsigned long)oa_clock_ms();
+    unsigned long long _sp1 = xs_perf_ns();
+    unsigned long now_ms = xserver_now_ms();
     if (handled > 0 || g_cursor_dirty || g_drag_dirty) {
         g_input_active_until_ms = now_ms + 120u;
     }
@@ -2690,17 +2860,12 @@ int xserver_service_poll(void) {
         xserver_window_t *dw = window_by_id(g_drag_window_id);
         cursor_restore();
         if (dw) {
-            /* Draw the new window position first so the window body is
-             * continuously present, then restore only the old strips not
-             * covered by it.  Doing the hole composite first briefly leaves
-             * the window missing its edge/content on the single-buffered
-             * framebuffer. */
-            draw_window_overlay(dw);
-            int fw = (int)dw->width + 2 * XSERVER_BORDER;
-            int fh = (int)dw->height + XSERVER_TITLE_H +
-                     2 * XSERVER_BORDER;
-            composite_region_hole(ox0, oy0, ox1, oy1, dw->x, dw->y,
-                                  dw->x + fw, dw->y + fh);
+            /* Clear the uncovered old strips, then composite the full new
+             * bounds (background below + the moved window) so translucent
+             * rounded corners never blend over stale pixels from the window's
+             * previous position. */
+            composite_region_hole(ox0, oy0, ox1, oy1, nx0, ny0, nx1, ny1);
+            composite_region(nx0, ny0, nx1, ny1);
         } else {
             composite_region(ox0, oy0, ox1, oy1);
         }
@@ -2719,6 +2884,29 @@ int xserver_service_poll(void) {
     } else if (g_cursor_dirty) {
         update_cursor_only();
         g_cursor_dirty = 0;
+        g_sp_curf++;
+    }
+    unsigned long long _sp2 = xs_perf_ns();
+    g_sp_poll_ns += _sp2 - _sp0;
+    g_sp_usb_ns += _sp1 - _sp0;
+    g_sp_cur_ns += _sp2 - _sp1;
+    g_sp_n++;
+    g_sp_ev += (unsigned int)handled;
+    if (g_sp_last_log_ns == 0) g_sp_last_log_ns = _sp2;
+    if (_sp2 - g_sp_last_log_ns >= 1000000000ULL &&
+        (g_sp_ev > 0 || g_sp_curf > 0)) {
+        char line[224];
+        oa_snprintf(line, sizeof(line),
+                    "[xs] poll n=%u ev=%u curf=%u usb=%lluus cur=%lluus "
+                    "tot=%lluus\n",
+                    g_sp_n, g_sp_ev, g_sp_curf,
+                    g_sp_n ? (g_sp_usb_ns / g_sp_n) / 1000ULL : 0ULL,
+                    g_sp_n ? (g_sp_cur_ns / g_sp_n) / 1000ULL : 0ULL,
+                    g_sp_n ? (g_sp_poll_ns / g_sp_n) / 1000ULL : 0ULL);
+        log_line(line);
+        g_sp_n = g_sp_ev = g_sp_curf = 0;
+        g_sp_poll_ns = g_sp_usb_ns = g_sp_cur_ns = 0;
+        g_sp_last_log_ns = _sp2;
     }
     return active;
 }

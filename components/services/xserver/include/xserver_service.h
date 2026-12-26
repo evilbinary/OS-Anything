@@ -16,6 +16,14 @@
 #ifndef OA_XSERVER_SERVICE_H
 #define OA_XSERVER_SERVICE_H
 
+/*
+ * Monotonic millisecond clock and FPS accounting resolve the runtime.v1
+ * TIME iface (OA_IFACE_TIME) from runtime_default(); the process entry
+ * bootstraps the runtime (runtime-user for EL0 process, runtime-kernel /
+ * mono-posix default for kernel-domain builds).  The core never calls
+ * libuser (oa_*) or a platform timer directly.
+ */
+
 /* Initialize the window manager: open/configure the display.v1 framebuffer
  * and initialize USB HID input.  Returns 0 on completion (display failures
  * are logged and leave the service able to answer IPC). */

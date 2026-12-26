@@ -35,8 +35,11 @@ implementations:
     include:
       - include
       - ../../common/include
+      - ../../runtime/runtime-c/include
       - ../../runtime/libuser/backend/ipc/include
       - ../../runtime/xclient/include
+      - ../../runtime/runtime-core/include
+      - ../../runtime/iface/include
     description: EL0 xserver 服务核心（窗口管理/渲染/IPC 处理）
     user:
       source: src/xserver_service.c
@@ -45,5 +48,8 @@ implementations:
       include:
         - include
         - ../../common/include
+        - ../../runtime/runtime-c/include
         - ../../runtime/libuser/backend/ipc/include
         - ../../runtime/xclient/include
+        - ../../runtime/runtime-core/include
+        - ../../runtime/iface/include
