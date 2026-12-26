@@ -39,10 +39,14 @@ compatibility:
 implementations:
   default:
     source: src/gpu_sc8280xp.c
+    sources:
+      - src/gpu_smmu.c
     include:
       - ../../common/include
-    description: SC8280XP Adreno 690 EL0 power/probe driver
+    description: SC8280XP Adreno 690 EL0 power/GMU/CP driver
     user:
       source: src/gpu_sc8280xp.c
+      sources:
+        - src/gpu_smmu.c
       include:
         - ../../common/include

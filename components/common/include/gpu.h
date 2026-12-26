@@ -37,6 +37,7 @@ typedef struct gpu_info {
 #define GPU_POWER_PROBED (1U << 9)
 #define GPU_POWER_CHIP_MATCH (1U << 10)
 #define GPU_POWER_GMU_BOOT (1U << 11)
+#define GPU_POWER_CP_READY (1U << 12)
 
 int gpu_open(const char *name);
 int gpu_close(int dev);

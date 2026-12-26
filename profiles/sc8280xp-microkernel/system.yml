@@ -250,6 +250,7 @@ build:
     - { path: usr/system/fonts/SarasaMonoSC-Regular.ttf, source: .cache/third_party/ewokos-nsh/resources/fonts/SarasaMonoSC-Regular.ttf }
     - { path: usr/system/wallpapers/starwars.jpg, source: components/thirdparty/ewokos-desktop/resources/usr/system/wallpapers/starwars.jpg }
     - { path: etc/firmware/a660_gmu.bin, source: components/drivers/gpu-sc8280xp/firmware/a660_gmu.bin }
+    - { path: etc/firmware/a660_sqe.fw, source: components/drivers/gpu-sc8280xp/firmware/a660_sqe.fw }
     - { path: etc/firmware/ath11k/WCN6855/hw2.1/amss.bin, source: components/drivers/wlan-sc8280xp/firmware/ath11k/WCN6855/hw2.1/amss.bin }
     - { path: etc/firmware/ath11k/WCN6855/hw2.1/m3.bin, source: components/drivers/wlan-sc8280xp/firmware/ath11k/WCN6855/hw2.1/m3.bin }
     - { path: etc/firmware/ath11k/WCN6855/hw2.1/board-2.bin, source: components/drivers/wlan-sc8280xp/firmware/ath11k/WCN6855/hw2.1/board-2.bin }
