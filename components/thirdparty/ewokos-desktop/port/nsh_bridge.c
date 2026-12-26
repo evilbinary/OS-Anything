@@ -440,7 +440,11 @@ struct nsh_conn {
     uint64_t fps_last_present_ms;
     uint32_t fps_frames;
     uint32_t compositor_fps;
+    long next_frame_ms;
 };
+
+#define NSH_FRAME_MS 16UL
+#define NSH_DRAG_FRAME_MS 8UL
 
 static nsh_conn_t *g_conn;
 
@@ -2263,7 +2267,20 @@ static void nsh_pump(nsh_conn_t *c) {
     unsigned long long _tp0 = nsh_perf_ns();
     nsh_poll_xclient(c);
     unsigned long long _tpoll = nsh_perf_ns();
-    if (c->ndamage > 0 && c->fb) {
+    int have_damage = c->ndamage > 0 && c->fb;
+    long frame_start_ms = oa_clock_ms();
+    unsigned long frame_interval =
+        (c->buttons || c->drag_win_id || c->resize_win_id)
+            ? NSH_DRAG_FRAME_MS : NSH_FRAME_MS;
+    int frame_deferred = 0;
+    if (have_damage && c->next_frame_ms > 0 && frame_start_ms >= 0 &&
+        frame_start_ms < c->next_frame_ms) {
+        /* Pace compositor/present at a fixed cadence and always render the
+         * latest accumulated damage/window state, rather than starting a
+         * fresh present for every input event. */
+        frame_deferred = 1;
+    }
+    if (have_damage && !frame_deferred) {
         nsh_rect_t rects[NSH_MAX_DAMAGE];
         int n = c->ndamage;
         if (n > NSH_MAX_DAMAGE) n = NSH_MAX_DAMAGE;
@@ -2314,6 +2331,13 @@ static void nsh_pump(nsh_conn_t *c) {
         g_perf_dmg_px += (uint32_t)((bx1 - bx0) * (by1 - by0));
         g_perf_frames++;
         nsh_perf_log();
+        if (frame_start_ms >= 0) {
+            c->next_frame_ms =
+                frame_start_ms + (long)frame_interval;
+        }
+    }
+    if (frame_deferred) {
+        return;
     }
     nsh_emit_frame_done(c);
     if (c->screenshot_pending) {
