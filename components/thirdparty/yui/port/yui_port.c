@@ -497,6 +497,18 @@ void oa_yui_render(void) {
     backend_render_present();
 }
 
+void oa_yui_render_dirty(void) {
+    if (!g_root) {
+        return;
+    }
+    render_layer(g_root);
+    popup_manager_render();
+    if (g_pre_present) {
+        g_pre_present(g_pre_present_user);
+    }
+    backend_render_present();
+}
+
 int oa_yui_on_click(const char *id, oa_yui_click_fn fn, void *user) {
     if (!g_root || !id || !id[0] || !fn) {
         return -22;

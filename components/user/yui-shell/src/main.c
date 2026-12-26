@@ -50,7 +50,7 @@ static const shell_app_t g_shell_apps[] = {
     {"dock_settings", "/apps/yui-shell/apps/settings/app.json", "Settings", "settings"},
 };
 
-static int g_test_mode = 1;
+static int g_test_mode;
 static int g_launch_slot;
 static int g_preview_slot;
 static long g_last_pid = -1;
@@ -848,6 +848,32 @@ static void shell_logout_click(const char *id, void *user) {
     log_line("[yui-shell] logout ok=0\n");
 }
 
+static int shell_selftest_mode(void) {
+    long fd = (long)oa_open("/ext2/tmp/yui-mode", OA_O_RDONLY, 0);
+    if (fd < 0) {
+        return 0;
+    }
+    char buf[16];
+    long n = oa_read((int)fd, buf, sizeof(buf) - 1);
+    (void)oa_close((int)fd);
+    if (n <= 0) {
+        return 0;
+    }
+    buf[n] = 0;
+    return strncmp(buf, "selftest", 8) == 0;
+}
+
+static int shell_run_interactive(void) {
+    for (;;) {
+        int events = oa_yui_pump_events();
+        if (events > 0) {
+            oa_yui_render_dirty();
+        }
+        oa_sleep_ms(15);
+    }
+    return 0;
+}
+
 int main(void) {
     static const char *required_ids[] = {
         "wallpaper", "menubar", "brand_app", "tray_time",
@@ -891,15 +917,19 @@ int main(void) {
         oa_close(canary_fd);
     }
     log_value("[yui-shell] system_deny=", system_deny);
+    int selftest_mode = shell_selftest_mode();
     long shell_uid = oa_getuid();
     if (shell_uid != 0 && shell_uid != 1000) {
-        (void)login_init();
+        if (selftest_mode) {
+            (void)login_init();
+            log_value("[yui-shell] switched uid=", shell_uid);
+            oa_sleep_ms(600);
+            (void)login_request(OA_LGW_OP_LOGOUT, 0);
+            oa_sleep_ms(500);
+            oa_poweroff();
+            return 0;
+        }
         log_value("[yui-shell] switched uid=", shell_uid);
-        oa_sleep_ms(600);
-        (void)login_request(OA_LGW_OP_LOGOUT, 0);
-        oa_sleep_ms(500);
-        oa_poweroff();
-        return 0;
     }
     wait_for_assets();
 
@@ -1013,6 +1043,12 @@ int main(void) {
     if (!js_onload) {
         log_line("[yui-shell] js onload failed\n");
         return 1;
+    }
+
+    if (!selftest_mode) {
+        g_test_mode = 0;
+        log_line("[yui-shell] interactive mode\n");
+        return shell_run_interactive();
     }
 
     /* Two applications launched together in preview mode: independent

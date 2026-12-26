@@ -32,8 +32,8 @@ JSON UI + JavaScript application on the ported YUI runtime.
   - **Task Manager** — macOS Activity Monitor-style live process monitor
     reading `/proc/ps` (`oa_ps`), summary cards for CPU/memory/tasks/kernel,
     sortable process table, row details, All/User/Kernel filters and refresh.
-  - **Terminal** — command engine (`help`, `ls`, `uname`, `date`, `echo`,
-    `apps`, `about`, `clear`) with editable input and quick chips.
+  - **Terminal** — command engine (`help`, `ls`, `uname`, `who`, `date`,
+    `echo`, `apps`, `about`, `clear`) with editable input and quick chips.
   - **Editor** — multiline `Text` editor with line numbers, JSON syntax
     highlighting, samples, live line/char stats and JS JSON pretty-printer.
   - **Browser** — local `yui://` pages with bookmarks, URL bar, back/home,
