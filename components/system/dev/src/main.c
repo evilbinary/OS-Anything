@@ -12,7 +12,10 @@
  *   curl       http://<ip>:9004/fat/<name>     GET file
  *   curl       http://<ip>:9004/md5//fat/<name> GET md5/size
  *   curl -X POST -d ps  http://<ip>:9004/run   task list
+ *   curl -X POST -d 'ls /fat' http://<ip>:9004/run   list a directory
+ *   curl -X POST -d 'cat /fat/BOOTLOG.TXT' http://<ip>:9004/run  read a file
  *   curl -X POST -d 'spawn net-test' http://<ip>:9004/run
+ *   curl -X POST -d 'worker a b' http://<ip>:9004/run  run /bin/worker with argv
  *   curl -X POST -d 'kill <pid>'    http://<ip>:9004/run
  *   curl -X POST http://<ip>:9004/reboot       reboot via PSCI
  *   OPTIONS *                                  CORS preflight for browser tools
@@ -42,6 +45,7 @@
 #define DEV_PATH_MAX 48
 #define DEV_BODY_MAX 768
 #define DEV_FILE_CHUNK 4096
+#define DEV_EXEC_MAX (48UL * 1024UL * 1024UL)
 
 typedef enum {
     CONN_FREE = 0,
@@ -511,6 +515,141 @@ static void begin_reboot(dev_conn_t *c) {
     g_reboot_ticks = 20;
 }
 
+static long dev_exec_path(const char *path, const fs_stat_t *st,
+                          const char *name, char *const argv[], int argc) {
+    if (!st || st->type != FS_TYPE_FILE || st->size == 0) {
+        return -22;
+    }
+    if (st->size > DEV_EXEC_MAX) {
+        return -12;
+    }
+    long fd = fs_open(path, FS_O_RDONLY);
+    if (fd < 0) {
+        return fd;
+    }
+    long size = (long)st->size;
+    long buf = mk_mmap(0, size, OA_PROT_READ | OA_PROT_WRITE, 0, -1, 0);
+    if (buf <= 0) {
+        (void)fs_close((int)fd);
+        return buf < 0 ? buf : -12;
+    }
+    long total = fs_bulk_read((int)fd, (void *)buf, (unsigned long)size);
+    (void)fs_close((int)fd);
+    long pid = total == size
+                   ? mk_exec_image_args((const void *)buf,
+                                        (unsigned long)total, name, argv)
+                   : (total < 0 ? total : -5);
+    (void)mk_munmap(buf, size);
+    return pid;
+}
+
+static void run_spawn(dev_conn_t *c, char *arg) {
+    while (*arg == ' ' || *arg == '\t') {
+        arg++;
+    }
+    char *argv[17];
+    int argc = oa_split_line(arg, argv, 17);
+    if (argc == 0 || !argv[0] || !argv[0][0]) {
+        http_text(c, "400 Bad Request", "spawn needs app name\n");
+        return;
+    }
+    if (argc > 16) {
+        http_text(c, "400 Bad Request", "too many arguments\n");
+        return;
+    }
+    const char *name = argv[0];
+    const char *base = name;
+    for (unsigned int i = 0; name[i]; i++) {
+        if (name[i] == '/') {
+            base = name + i + 1;
+        }
+    }
+    if (!*base) {
+        http_text(c, "400 Bad Request", "bad app name\n");
+        return;
+    }
+    if (oa_strlen(base) >= 48) {
+        http_text(c, "400 Bad Request", "name too long\n");
+        return;
+    }
+    char path[FS_PATH_MAX + 1];
+    int plen = name[0] == '/'
+                   ? oa_snprintf(path, sizeof(path), "%s", name)
+                   : oa_snprintf(path, sizeof(path), "/bin/%s", name);
+    if (plen < 0 || (unsigned int)plen >= sizeof(path)) {
+        http_text(c, "400 Bad Request", "path too long\n");
+        return;
+    }
+    fs_stat_t st;
+    long pid = -1;
+    if (fs_stat(path, &st) == 0) {
+        pid = dev_exec_path(path, &st, base, argv, argc);
+    } else if (name[0] != '/') {
+        long rc = mk_spawn(name);
+        if (rc > 0) {
+            pid = rc;
+        } else if (rc != -22) {
+            pid = rc;
+        }
+    }
+    char out[96];
+    if (pid > 0) {
+        oa_snprintf(out, sizeof(out), "pid=%ld\n", pid);
+        http_text(c, "200 OK", out);
+    } else if (pid == -1) {
+        oa_snprintf(out, sizeof(out), "not found: %s\n", path);
+        http_text(c, "404 Not Found", out);
+    } else {
+        oa_snprintf(out, sizeof(out), "spawn failed: %ld\n", pid);
+        http_text(c, "500 Spawn Failed", out);
+    }
+}
+
+static void run_ls(dev_conn_t *c, const char *arg) {
+    char path[DEV_PATH_MAX];
+    while (*arg == ' ' || *arg == '\t') {
+        arg++;
+    }
+    if (*arg) {
+        int n = oa_snprintf(path, sizeof(path), "%s", arg);
+        if (n < 0 || (unsigned int)n >= sizeof(path)) {
+            http_text(c, "400 Bad Request", "path too long\n");
+            return;
+        }
+    } else {
+        path[0] = '/';
+        path[1] = 0;
+    }
+    char out[DEV_BODY_MAX];
+    unsigned int len = 0;
+    out[0] = 0;
+    fs_dirent_t entry;
+    unsigned long cursor = 0;
+    int count = 0;
+    long rc = 0;
+    while ((rc = fs_readdir(path, cursor++, &entry)) > 0) {
+        int n = oa_snprintf(out + len, sizeof(out) - len, "%s%s\n",
+                            entry.name,
+                            entry.type == FS_TYPE_DIR ? "/" : "");
+        if (n < 0 || (unsigned int)n >= sizeof(out) - len) {
+            break;
+        }
+        len += (unsigned int)n;
+        count++;
+    }
+    if (count == 0 && rc < 0) {
+        char msg[64];
+        oa_snprintf(msg, sizeof(msg), "ls failed: %ld\n", rc);
+        http_text(c, "500 Ls Failed", msg);
+        return;
+    }
+    if (len == 0) {
+        http_text(c, "200 OK", "(empty)\n");
+        return;
+    }
+    http_text(c, "200 OK", out);
+}
+
 static void execute_run(dev_conn_t *c) {
     c->body[c->in_len] = 0;
     char *cmd = c->body;
@@ -542,32 +681,28 @@ static void execute_run(dev_conn_t *c) {
         http_begin(c, "200 OK", c->body_len);
         return;
     }
-    if (starts_with(cmd, "spawn ")) {
-        char app[16];
-        const char *name = cmd + 6;
-        while (*name == ' ' || *name == '\t') {
-            name++;
+    if (text_eq(cmd, "ls") || starts_with(cmd, "ls ")) {
+        run_ls(c, cmd + 2);
+        return;
+    }
+    if (starts_with(cmd, "cat ")) {
+        const char *path = cmd + 4;
+        while (*path == ' ' || *path == '\t') {
+            path++;
         }
-        unsigned int n = 0;
-        while (name[n] && name[n] != ' ' && name[n] != '\t' &&
-               name[n] != '\r' && name[n] != '\n' && n + 1 < sizeof(app)) {
-            app[n] = name[n];
-            n++;
-        }
-        app[n] = 0;
-        if (n == 0) {
-            http_text(c, "400 Bad Request", "spawn needs app name\n");
+        if (!*path) {
+            http_text(c, "400 Bad Request", "cat needs path\n");
             return;
         }
-        long pid = mk_spawn(app);
-        char out[64];
-        if (pid > 0) {
-            oa_snprintf(out, sizeof(out), "pid=%ld\n", pid);
-            http_text(c, "200 OK", out);
-        } else {
-            oa_snprintf(out, sizeof(out), "spawn failed: %ld\n", pid);
-            http_text(c, "500 Spawn Failed", out);
+        if (oa_strlen(path) >= DEV_PATH_MAX) {
+            http_text(c, "400 Bad Request", "path too long\n");
+            return;
         }
+        start_get(c, path);
+        return;
+    }
+    if (starts_with(cmd, "spawn ")) {
+        run_spawn(c, cmd + 6);
         return;
     }
     if (starts_with(cmd, "kill ")) {
@@ -595,8 +730,15 @@ static void execute_run(dev_conn_t *c) {
         begin_reboot(c);
         return;
     }
-    http_text(c, "400 Bad Request",
-              "commands: ps, spawn <app>, kill <pid>, reboot\n");
+    if (text_eq(cmd, "help")) {
+        http_text(c, "200 OK",
+                  "commands: ps, ls [path], cat <path>, spawn <app> [args], "
+                  "kill <pid>, reboot, <app|/path> [args]\n");
+        return;
+    }
+    /* Generic mode: any other command is resolved as /bin/<cmd> (or an
+     * explicit path) and executed through mk_exec_image_args with argv. */
+    run_spawn(c, cmd);
 }
 
 static void handle_get(dev_conn_t *c) {

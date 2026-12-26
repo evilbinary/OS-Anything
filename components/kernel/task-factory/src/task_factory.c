@@ -139,9 +139,48 @@ static const mk_image_t *find_image(const char *name) {
     return image;
 }
 
+static int build_user_args(int argc, const char *const *argv,
+                           unsigned long *sp_out,
+                           unsigned long *argv_out,
+                           unsigned long *envp_out) {
+    if (argc < 0 || (argc > 0 && !argv)) {
+        return -22;
+    }
+    unsigned long top = OA_USER_STACK_TOP;
+    unsigned long ptr_bytes =
+        (unsigned long)(argc + 1 + 1) * sizeof(unsigned long);
+    unsigned long str_bytes = 0;
+    for (int i = 0; i < argc; i++) {
+        str_bytes += strlen(argv[i]) + 1UL;
+    }
+    unsigned long total = ptr_bytes + str_bytes;
+    if (total + 64UL > OA_USER_REGION_SIZE) {
+        return -7;
+    }
+    unsigned long sp = (top - total) & ~15UL;
+    unsigned long *ptrs = (unsigned long *)sp;
+    unsigned long addr = sp + ptr_bytes;
+    for (int i = 0; i < argc; i++) {
+        unsigned long len = strlen(argv[i]) + 1UL;
+        ptrs[i] = addr;
+        memcpy((void *)addr, argv[i], len);
+        addr += len;
+    }
+    ptrs[argc] = 0;
+    unsigned long *envs =
+        (unsigned long *)(sp +
+                          (unsigned long)(argc + 1) * sizeof(unsigned long));
+    envs[0] = 0;
+    *sp_out = sp;
+    *argv_out = sp;
+    *envp_out = (unsigned long)envs;
+    return 0;
+}
+
 static int start_image(const unsigned char *elf, unsigned long size,
                        const char *name, unsigned long device_pa,
-                       unsigned long device_va, unsigned long device_size) {
+                       unsigned long device_va, unsigned long device_size,
+                       const char *const *argv, int argc) {
     oa_aspace_t previous = aspace_current();
     oa_aspace_t space = aspace_create();
     if (!space) {
@@ -197,12 +236,23 @@ static int start_image(const unsigned char *elf, unsigned long size,
     cpu_barrier();
     cpu_icache_invalidate();
 #endif
+    unsigned long sp = OA_USER_STACK_TOP;
+    unsigned long argv_va = 0;
+    unsigned long envp_va = 0;
+    if (argc > 0 &&
+        build_user_args(argc, argv, &sp, &argv_va, &envp_va) != 0) {
+        if (previous) {
+            aspace_switch(previous);
+        }
+        aspace_destroy(space);
+        return -7;
+    }
     if (previous) {
         aspace_switch(previous);
     }
     int pid = process_create_user((void (*)(void *))image.entry,
                                   0,
-                                  (void *)OA_USER_STACK_TOP,
+                                  (void *)sp,
                                   space);
     if (pid <= 0) {
         serial_puts("[oa] microkernel: process_create failed\n");
@@ -210,6 +260,10 @@ static int start_image(const unsigned char *elf, unsigned long size,
         return -12;
     }
     process_set_name(pid, name);
+    if (argc > 0) {
+        (void)process_set_user_args((oa_pid_t)pid, (unsigned long)argc,
+                                    argv_va, envp_va);
+    }
     if (device_pa &&
         cap_grant_base(pid, OA_CAP_OBJ_DEVICE, 0, 0xFFFFFFFFu) < 0) {
         serial_puts("[oa] microkernel: device cap failed\n");
@@ -228,11 +282,12 @@ static int start_entry_image(const mk_image_t *image) {
         cpu_halt();
     }
     return start_image(image->elf, *image->size, image->name,
-                       image->mmio_pa, image->mmio_va, image->mmio_size);
+                       image->mmio_pa, image->mmio_va, image->mmio_size,
+                       0, 0);
 }
 
 int task_spawn_elf(const unsigned char *elf, unsigned long size,
-                   const char *name) {
+                   const char *name, const char *const *argv, int argc) {
     if (!elf || size == 0 || !name || !name[0]) {
         return -22;
     }
@@ -240,7 +295,8 @@ int task_spawn_elf(const unsigned char *elf, unsigned long size,
     int pid = start_image(elf, size, name,
                           entry ? entry->mmio_pa : 0,
                           entry ? entry->mmio_va : 0,
-                          entry ? entry->mmio_size : 0);
+                          entry ? entry->mmio_size : 0,
+                          argv, argc);
     if (pid > 0) {
         process_set_parent(pid, 0);
         if (entry && entry->endpoint > 0) {
@@ -280,7 +336,7 @@ int task_spawn_image_uid(const char *name, int uid) {
     int pid = use_boot_uart
                   ? start_image(image->elf, *image->size, image->name,
                                 g_boot_uart_pa, g_boot_uart_va,
-                                g_boot_uart_size)
+                                g_boot_uart_size, 0, 0)
                   : start_entry_image(image);
     if (pid > 0) {
         process_set_parent(pid, 0);

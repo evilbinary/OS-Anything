@@ -1139,9 +1139,8 @@ static int copy_user_name(char *out, unsigned long cap,
     return 0;
 }
 
-static long sys_exec_image(long elf, long size, long name_ptr, long a3,
+static long sys_exec_image(long elf, long size, long name_ptr, long argv_ptr,
                            long a4, long a5) {
-    (void)a3;
     (void)a4;
     (void)a5;
     if (size <= 0 || (unsigned long)size > MK_EXEC_MAX ||
@@ -1153,11 +1152,23 @@ static long sys_exec_image(long elf, long size, long name_ptr, long a3,
     if (copy_user_name(name, sizeof(name), (const void *)name_ptr) != 0) {
         return -22;
     }
+    int argc = 0;
+    if (argv_ptr) {
+        argc = exec_collect_strings(argv_ptr, g_exec_argv);
+        if (argc < 0) {
+            return argc;
+        }
+    }
     if (copy_from_user(g_exec_image, (const void *)elf,
                        (unsigned long)size) != 0) {
         return -22;
     }
-    return task_spawn_elf(g_exec_image, (unsigned long)size, name);
+    const char *argv_ptrs[MK_EXEC_ARGS_MAX];
+    for (int i = 0; i < argc; i++) {
+        argv_ptrs[i] = g_exec_argv[i];
+    }
+    return task_spawn_elf(g_exec_image, (unsigned long)size, name,
+                          argv_ptrs, argc);
 }
 
 static long sys_app_image(long name_ptr, long buf_ptr, long len, long a3,

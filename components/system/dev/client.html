@@ -151,11 +151,11 @@
     </div>
     <form id="runForm" class="cmdline">
       <span class="prompt">dev&gt;</span>
-      <input id="cmdInput" placeholder="输入 /run 命令：ps | spawn net-test | kill 12 | reboot" autocomplete="off" spellcheck="false">
+      <input id="cmdInput" placeholder="输入 /run 命令：ps | ls /fat | cat /fat/BOOTLOG.TXT | spawn net-test 1 2 | kill 12 | reboot | <app> [args]" autocomplete="off" spellcheck="false">
       <button type="submit" class="primary">发送</button>
     </form>
     <pre id="consoleOut" class="terminal"></pre>
-    <div class="hint">提示：<code>/run</code> 支持 <code>ps</code>、<code>spawn &lt;app&gt;</code>、<code>kill &lt;pid&gt;</code>、<code>reboot</code>；上下方向键可翻命令历史。</div>
+    <div class="hint">提示：<code>/run</code> 支持 <code>ps</code>、<code>ls [path]</code>、<code>cat &lt;path&gt;</code>、<code>spawn &lt;app&gt; [args]</code>、<code>kill &lt;pid&gt;</code>、<code>reboot</code>；其他命令会按 <code>/bin/&lt;cmd&gt;</code> 通用执行并传参（如 <code>worker a b</code>、<code>sleep 1000</code>）；上下方向键可翻命令历史。</div>
   </section>
 
   <section id="tab-bootlog" class="panel">
@@ -198,7 +198,7 @@
         <li><code>GET /md5/&lt;path&gt;</code> — 查询文件 MD5 / size（例：<code>/md5/fat/kernel.elf</code>）</li>
         <li><code>GET &lt;path&gt;</code> — 下载 VFS 文件（例：<code>/fat/BOOTLOG.TXT</code>）</li>
         <li><code>PUT &lt;path&gt;</code> — 原子上传替换文件：写临时文件 → fsync → MD5 校验（回读 + 可选 <code>X-Content-MD5</code> 头）→ rename，失败不改动原文件</li>
-        <li><code>POST /run</code> — 文本体：<code>ps</code>、<code>spawn &lt;app&gt;</code>、<code>kill &lt;pid&gt;</code>、<code>reboot</code></li>
+        <li><code>POST /run</code> — 文本体：<code>ps</code>、<code>ls [path]</code>、<code>cat &lt;path&gt;</code>、<code>spawn &lt;app&gt; [args]</code>、<code>kill &lt;pid&gt;</code>、<code>reboot</code>，或任意 <code>/bin/&lt;cmd&gt; [args]</code>（如 <code>worker a b</code>）通用执行并传 argv</li>
         <li><code>POST /reboot</code> — 通过 PSCI 重启设备</li>
       </ul>
       <h3>使用注意</h3>
