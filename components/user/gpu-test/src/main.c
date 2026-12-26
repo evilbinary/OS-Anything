@@ -114,6 +114,28 @@ static int comp_test(int dev) {
     log_line(buf);
     ok = ok && pass;
 
+    gpu_rect_t sub = {9, 13, 15, 9};
+    u32 sub_color = 0xffa1b2c3u;
+    rc = gpu_comp_fill(dev, &dst, &sub, sub_color);
+    pass = (rc == 0);
+    for (u32 y = 0; pass && y < TEST_H; y++) {
+        for (u32 x = 0; pass && x < TEST_W; x++) {
+            u32 want = (x >= sub.x && x < sub.x + sub.width &&
+                        y >= sub.y && y < sub.y + sub.height)
+                           ? sub_color
+                           : fill_color;
+            if (dst_mem[y * TEST_W + x] != want) {
+                pass = 0;
+            }
+        }
+    }
+    oa_snprintf(buf, sizeof(buf),
+                "comp fill-subrect %s rc=%d at=%08x out=%08x",
+                ok_text(pass), rc, dst_mem[sub.y * TEST_W + sub.x],
+                dst_mem[0]);
+    log_line(buf);
+    ok = ok && pass;
+
     u32 copy_color = 0x55667788u;
     rc = gpu_comp_fill(dev, &src, &full, copy_color);
     if (rc == 0) {
@@ -127,6 +149,36 @@ static int comp_test(int dev) {
     }
     oa_snprintf(buf, sizeof(buf), "comp copy %s rc=%d first=0x%08x",
                 ok_text(pass), rc, dst_mem[0]);
+    log_line(buf);
+    ok = ok && pass;
+
+    u32 patch_color = 0xff334455u;
+    u32 dst_base = 0xff112233u;
+    gpu_rect_t src_sub = {9, 7, 15, 9};
+    gpu_rect_t dst_sub = {5, 11, 15, 9};
+    rc = gpu_comp_fill(dev, &src, &src_sub, patch_color);
+    if (rc == 0) {
+        rc = gpu_comp_fill(dev, &dst, &full, dst_base);
+    }
+    if (rc == 0) {
+        rc = gpu_comp_blit(dev, &src, &src_sub, &dst, &dst_sub, 0);
+    }
+    pass = (rc == 0);
+    for (u32 y = 0; pass && y < TEST_H; y++) {
+        for (u32 x = 0; pass && x < TEST_W; x++) {
+            u32 want = (x >= dst_sub.x && x < dst_sub.x + dst_sub.width &&
+                        y >= dst_sub.y && y < dst_sub.y + dst_sub.height)
+                           ? patch_color
+                           : dst_base;
+            if (dst_mem[y * TEST_W + x] != want) {
+                pass = 0;
+            }
+        }
+    }
+    oa_snprintf(buf, sizeof(buf),
+                "comp blit-subrect %s rc=%d at=%08x out=%08x",
+                ok_text(pass), rc, dst_mem[dst_sub.y * TEST_W + dst_sub.x],
+                dst_mem[0]);
     log_line(buf);
     ok = ok && pass;
 
@@ -174,6 +226,64 @@ static int comp_test(int dev) {
     (void)mk_unmap_phys((unsigned long)(uintptr_t)dst_mem, TEST_BYTES);
     (void)mk_unmap_phys((unsigned long)(uintptr_t)src_mem, TEST_BYTES);
     return ok ? 0 : -1;
+}
+
+static int large_test(int dev) {
+    const u32 lw = 2560u, lh = 1600u, lstride = lw * 4u;
+    const unsigned long lbytes = (unsigned long)lstride * lh;
+    u64 src_pa = 0, dst_pa = 0;
+    long src_va = mk_dma_alloc(lbytes, 4096UL);
+    long dst_va = mk_dma_alloc(lbytes, 4096UL);
+    if (src_va <= 0 || dst_va <= 0) {
+        if (src_va > 0) (void)mk_unmap_phys((unsigned long)src_va, lbytes);
+        if (dst_va > 0) (void)mk_unmap_phys((unsigned long)dst_va, lbytes);
+        log_line("large dma alloc failed");
+        return -1;
+    }
+    src_pa = (u64)(unsigned long)mk_phys((const void *)(unsigned long)src_va);
+    dst_pa = (u64)(unsigned long)mk_phys((const void *)(unsigned long)dst_va);
+    u32 *src = (u32 *)(unsigned long)src_va;
+    u32 *dst = (u32 *)(unsigned long)dst_va;
+    memset(src, 0, lbytes);
+    memset(dst, 0, lbytes);
+    gpu_surface_t ss = {src_pa, lw, lh, lstride, GPU_FMT_ARGB8888};
+    gpu_surface_t ds = {dst_pa, lw, lh, lstride, GPU_FMT_ARGB8888};
+    gpu_rect_t full = {0, 0, lw, lh};
+    gpu_rect_t r1 = {1000, 600, 300, 500};
+    gpu_rect_t r2 = {1100, 700, 200, 300};
+    gpu_rect_t r3 = {1234, 567, 200, 300};
+    const u32 sc = 0xff102030u, dc = 0xff010203u, c1 = 0xff445566u,
+              c2 = 0xff778899u;
+    int rc = gpu_comp_fill(dev, &ss, &full, sc);
+    if (rc == 0) rc = gpu_comp_fill(dev, &ds, &full, dc);
+    if (rc == 0) rc = gpu_comp_fill(dev, &ds, &r1, c1);
+    if (rc == 0) rc = gpu_comp_fill(dev, &ss, &r2, c2);
+    if (rc == 0) rc = gpu_comp_blit(dev, &ss, &r2, &ds, &r3, 0);
+    int pass = rc == 0;
+    for (u32 y = 0; pass && y < lh; y++) {
+        for (u32 x = 0; x < lw; x++) {
+            u32 want = dc;
+            if (x >= r1.x && x < r1.x + r1.width && y >= r1.y &&
+                y < r1.y + r1.height) {
+                want = c1;
+            }
+            if (x >= r3.x && x < r3.x + r3.width && y >= r3.y &&
+                y < r3.y + r3.height) {
+                want = c2;
+            }
+            if (dst[y * lw + x] != want) {
+                pass = 0;
+                break;
+            }
+        }
+    }
+    char buf[160];
+    oa_snprintf(buf, sizeof(buf), "large %ux%u rect test %s rc=%d", lw, lh,
+                ok_text(pass), rc);
+    log_line(buf);
+    (void)mk_unmap_phys((unsigned long)src_va, lbytes);
+    (void)mk_unmap_phys((unsigned long)dst_va, lbytes);
+    return pass ? 0 : -1;
 }
 
 static int low_test(int dev) {
@@ -289,7 +399,7 @@ int main(void) {
     } else {
         log_line("info failed");
     }
-    int high_ok = comp_test(dev) == 0;
+    int high_ok = comp_test(dev) == 0 && large_test(dev) == 0;
     int low_ok = low_test(dev) == 0;
     oa_snprintf(buf, sizeof(buf), "result high=%s low=%s", ok_text(high_ok),
                 ok_text(low_ok));
