@@ -947,14 +947,13 @@ static void gpu_probe(void) {
 
 /* ---- DMA buffers -------------------------------------------------------- */
 
-int gpu_dma_alloc(gpu_dma_buf_t *buf, uint32_t size,
-                  const char *name) {
-    uint32_t rounded = (size + 4095u) & ~4095u;
-    if (rounded == 0 || rounded > 16u * 1024u * 1024u) {
-        gpu_log("dma %s bad size 0x%x\n", name, size);
-        return -1;
-    }
-    long va = mk_dma_alloc(rounded, 4096u);
+#define GPU_DMA_ARENA_SIZE (16u * 1024u * 1024u)
+static gpu_dma_buf_t g_gpu_dma_arena;
+static uint32_t g_gpu_dma_arena_used;
+
+static int gpu_dma_alloc_direct(gpu_dma_buf_t *buf, uint32_t rounded,
+                                unsigned long align, const char *name) {
+    long va = mk_dma_alloc(rounded, align);
     if (va <= 0) {
         gpu_log("dma %s alloc 0x%x failed (%ld)\n", name, rounded, va);
         return -1;
@@ -971,6 +970,57 @@ int gpu_dma_alloc(gpu_dma_buf_t *buf, uint32_t size,
     gpu_log("dma %s va=0x%lx pa=0x%llx size=0x%x\n", name,
             (unsigned long)va, (unsigned long long)buf->pa, rounded);
     return 0;
+}
+
+static int gpu_dma_arena_ensure(void) {
+    if (g_gpu_dma_arena.va) {
+        return 0;
+    }
+    long va = mk_dma_alloc(GPU_DMA_ARENA_SIZE, 1024u * 1024u);
+    if (va <= 0) {
+        gpu_log("dma arena alloc failed (%ld)\n", va);
+        return -1;
+    }
+    long pa = mk_phys((const void *)(uintptr_t)va);
+    if (pa <= 0) {
+        gpu_log("dma arena phys failed (%ld)\n", pa);
+        return -1;
+    }
+    g_gpu_dma_arena.va = (uint8_t *)(uintptr_t)va;
+    g_gpu_dma_arena.pa = (uint64_t)pa;
+    g_gpu_dma_arena.size = GPU_DMA_ARENA_SIZE;
+    g_gpu_dma_arena_used = 0;
+    gpu_log("dma arena va=0x%lx pa=0x%llx size=0x%x\n",
+            (unsigned long)va, (unsigned long long)g_gpu_dma_arena.pa,
+            (unsigned)GPU_DMA_ARENA_SIZE);
+    return 0;
+}
+
+int gpu_dma_alloc(gpu_dma_buf_t *buf, uint32_t size,
+                  const char *name) {
+    uint32_t rounded = (size + 4095u) & ~4095u;
+    if (rounded == 0 || rounded > 16u * 1024u * 1024u) {
+        gpu_log("dma %s bad size 0x%x\n", name, size);
+        return -1;
+    }
+    if (name && name[0] == 'g' && name[1] == 'm' && name[2] == 'u' &&
+        name[3] == '-' && name[4] == 'i') {
+        return gpu_dma_alloc_direct(buf, rounded, 1024u * 1024u, name);
+    }
+    if (gpu_dma_arena_ensure() == 0 &&
+        rounded <= g_gpu_dma_arena.size - g_gpu_dma_arena_used) {
+        uint8_t *va = g_gpu_dma_arena.va + g_gpu_dma_arena_used;
+        uint64_t pa = g_gpu_dma_arena.pa + g_gpu_dma_arena_used;
+        g_gpu_dma_arena_used += rounded;
+        memset(va, 0, rounded);
+        buf->va = va;
+        buf->pa = pa;
+        buf->size = rounded;
+        gpu_log("dma %s va=0x%lx pa=0x%llx size=0x%x\n", name,
+                (unsigned long)(uintptr_t)va, (unsigned long long)pa, rounded);
+        return 0;
+    }
+    return gpu_dma_alloc_direct(buf, rounded, 1024u * 1024u, name);
 }
 
 static int gpu_gmu_memory_alloc(void) {
@@ -1021,6 +1071,7 @@ static int gpu_gmu_fw_read(void) {
         gpu_log("gmu fw short read %u/%u\n", done, GMU_FW_SIZE);
         return -1;
     }
+
     g_gmu_fw_block_count = 0;
     uint32_t off = 0;
     while (off + 16u <= GMU_FW_SIZE) {
@@ -1882,7 +1933,10 @@ static int gpu_ring_submit_ib(uint64_t ib_pa, uint32_t dwords) {
         if (scratch[0] == fence) {
             return 0;
         }
-        gpu_delay_us(1000);
+        /* Small GPU blits complete in tens of microseconds; poll briefly
+         * before falling back to sleep so a synchronous IB does not pay a
+         * full 1 ms tick each time. */
+        gpu_delay_us(i < 20 ? 10 : 1000);
     }
     gpu_log("ib submit fence timeout fence=%u shadow=0x%08x wptr=0x%08x "
             "int=0x%08x fault=0x%08x\n",
