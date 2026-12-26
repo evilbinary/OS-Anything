@@ -139,5 +139,12 @@ void usb_xhci_hid_set_event_sink(oa_input_emit_fn sink, void *ctx);
 void usb_xhci_hid_poll(void);
 int usb_xhci_hid_keyboard_ready(void);
 int usb_xhci_hid_mouse_ready(void);
+void usb_xhci_hid_get_stats(unsigned long *polls, unsigned long *mouse_reports,
+                            unsigned long *mouse_events,
+                            unsigned long *keyboard_reports,
+                            unsigned long *int_recovers);
+void usb_xhci_hid_mouse_debug(unsigned long *ep, unsigned long *flags,
+                              unsigned long *edeq, unsigned long *trb,
+                              unsigned long *ctx);
 
 #endif /* OA_USB_XHCI_SC8280XP_H */
