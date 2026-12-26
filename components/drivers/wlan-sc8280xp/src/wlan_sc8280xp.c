@@ -264,6 +264,12 @@ static void radio_poll_locked(void) {
         wcn_poll();
     }
     now = now_ms();
+    if (!wcn_running() && phase != PHASE_ATTACH && phase != PHASE_RETRY) {
+        /* wcn_poll() stops the MHI engine on SYSERR/firmware fault.  Recover
+         * immediately instead of waiting for the 35-45 s phase deadline. */
+        retry_after(now, 3000, "controller stopped");
+        return;
+    }
     if (phase == PHASE_BOOT) {
         uint64_t progress = wcn_qmi_progress_ms();
         if (progress && progress + WLAN_BOOT_DEADLINE_MS > deadline_ms) {
