@@ -210,13 +210,16 @@ assembly:
       startup: true
       config:
         log_present: 0
+    gpu:
+      component: system/gpu
+      grants: [1, 4, 5]
+      startup: true
     desktop:
       component: ewokos-nsh
       grants: [1, 2, 4, 5, 12]
       startup: true
-    gpu:
-      component: system/gpu
-      grants: [1, 4, 5]
+      config:
+        gpu_wait_ms: 5000
     gpu-test:
       component: gpu-test
       grants: [1, 4, 5]

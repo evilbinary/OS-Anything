@@ -33,7 +33,10 @@
 #include "dui/font.h"
 #include "dui/theme.h"
 #include "gfx.h"
+#include "gpu.h"
 #include "libuser.h"
+#include "mk.h"
+#include "oa_config.h"
 #include "xclient.h"
 
 #include "desk_compat.h"
@@ -336,6 +339,9 @@ struct nsh_surface {
     uint32_t w, h, stride, flags;
     uint32_t buf_w, buf_h;
     uint32_t *pixels;
+    uint64_t phys;
+    bool dma;
+    uint32_t dma_bytes;
     int32_t bound_win_id;
     bool pending_frame;
     uint32_t pending_frame_id;
@@ -376,6 +382,15 @@ struct nsh_conn {
     uint32_t buf_w, buf_h, stride;
     uint32_t scale_x1000;
     uint32_t *fb;
+    uint64_t fb_phys;
+    int gpu_dev;
+    int gpu_comp;
+    uint32_t gpu_align;
+    uint32_t gpu_flags;
+    int gpu_dirty;
+    int gpu_logged_fill;
+    int gpu_logged_blit;
+    int gpu_fail_logged;
     nsh_surface_t surfaces[NSH_MAX_SURFACES];
     nsh_win_t wins[NSH_MAX_WINDOWS];
     int32_t next_surface_id;
@@ -425,6 +440,225 @@ struct nsh_conn {
 static nsh_conn_t *g_conn;
 static gfx_t g_comp_gfx;
 static int32_t g_clip_x0, g_clip_y0, g_clip_x1, g_clip_y1;
+
+#define NSH_GPU_DMA_MAX (16UL * 1024UL * 1024UL)
+
+static void nsh_gpu_log(const char *text) {
+    if (!text) return;
+    size_t n = 0;
+    while (text[n]) n++;
+    if (n > 0) oa_write(1, text, (unsigned long)n);
+}
+
+static void nsh_gpu_close(nsh_conn_t *c) {
+    if (!c) return;
+    if (c->gpu_dev >= 0) {
+        (void)gpu_close(c->gpu_dev);
+        c->gpu_dev = -1;
+    }
+    c->gpu_comp = 0;
+    c->fb_phys = 0;
+    c->gpu_dirty = 0;
+}
+
+static void nsh_gpu_fail(nsh_conn_t *c, const char *op, int rc) {
+    if (!c) return;
+    if (!c->gpu_fail_logged) {
+        char line[128];
+        int n = snprintf(line, sizeof(line),
+                         "[nsh] gpu comp %s failed rc=%d; using cpu\n",
+                         op ? op : "op", rc);
+        if (n > 0) oa_write(1, line, (unsigned long)n);
+        c->gpu_fail_logged = 1;
+    }
+    c->gpu_comp = 0;
+    c->fb_phys = 0;
+    c->gpu_dirty = 0;
+}
+
+static int nsh_gpu_open(nsh_conn_t *c) {
+    if (!c) return -1;
+    c->gpu_dev = -1;
+    int wait_ms = oa_instance_config_get_int(
+        "desktop", "config.gpu_wait_ms", -1);
+    if (wait_ms < 0) {
+        wait_ms = oa_instance_config_get_int("desktop", "gpu_wait_ms", 0);
+    }
+    if (wait_ms < 0) wait_ms = 0;
+    if (wait_ms > 10000) wait_ms = 10000;
+    int attempts = wait_ms / 25 + 1;
+    int dev = -1;
+    for (int attempt = 0; attempt < attempts; attempt++) {
+        dev = gpu_open("gpu0");
+        if (dev >= 0) break;
+        if (attempt + 1 < attempts) mk_sleep(25);
+    }
+    if (dev < 0) {
+        nsh_gpu_log("[nsh] gpu comp unavailable; using cpu\n");
+        return -1;
+    }
+    gpu_comp_caps_t caps;
+    memset(&caps, 0, sizeof(caps));
+    if (gpu_comp_caps(dev, &caps) != 0 ||
+        (caps.formats & (1U << GPU_FMT_ARGB8888)) == 0 ||
+        (caps.flags & (GPU_COMP_FILL | GPU_COMP_COPY | GPU_COMP_SYNC)) !=
+            (GPU_COMP_FILL | GPU_COMP_COPY | GPU_COMP_SYNC) ||
+        caps.align == 0 || (caps.align & (caps.align - 1U)) != 0) {
+        (void)gpu_close(dev);
+        nsh_gpu_log("[nsh] gpu comp unsupported; using cpu\n");
+        return -1;
+    }
+    c->gpu_dev = dev;
+    c->gpu_align = caps.align;
+    c->gpu_flags = caps.flags;
+    return 0;
+}
+
+static int nsh_gpu_bind_fb(nsh_conn_t *c) {
+    if (!c || c->gpu_dev < 0) return -1;
+    uint64_t pa = (uint64_t)xclient_window_phys(c->xwin);
+    unsigned int align = c->gpu_align ? c->gpu_align : 1U;
+    if (pa == 0 || (pa & (align - 1U)) != 0 || c->stride == 0 ||
+        (c->stride & (align - 1U)) != 0 ||
+        (uint64_t)c->buf_w * 4ULL > (uint64_t)c->stride ||
+        c->buf_w == 0 || c->buf_h == 0 ||
+        c->buf_w > GPU_COMP_MAX_DIM || c->buf_h > GPU_COMP_MAX_DIM) {
+        nsh_gpu_log("[nsh] gpu comp fb unsupported; using cpu\n");
+        return -1;
+    }
+    c->fb_phys = pa;
+    c->gpu_comp = 1;
+    char line[160];
+    int n = snprintf(line, sizeof(line),
+                     "[nsh] gpu comp ready pa=0x%llx %ux%u stride=%u align=%u\n",
+                     (unsigned long long)pa, c->buf_w, c->buf_h, c->stride,
+                     align);
+    if (n > 0) oa_write(1, line, (unsigned long)n);
+    return 0;
+}
+
+static int nsh_gpu_fill_rect(int32_t x, int32_t y, int32_t w, int32_t h,
+                             uint32_t color) {
+    nsh_conn_t *c = g_conn;
+    if (!c || !c->gpu_comp || (c->gpu_flags & GPU_COMP_FILL) == 0 ||
+        (color >> 24) != 255U || w <= 0 || h <= 0 || x < 0 || y < 0) {
+        return 0;
+    }
+    if ((uint64_t)x + (uint64_t)w > c->buf_w ||
+        (uint64_t)y + (uint64_t)h > c->buf_h) {
+        return 0;
+    }
+    gpu_surface_t dst;
+    memset(&dst, 0, sizeof(dst));
+    dst.phys = c->fb_phys;
+    dst.width = c->buf_w;
+    dst.height = c->buf_h;
+    dst.stride = c->stride;
+    dst.format = GPU_FMT_ARGB8888;
+    gpu_rect_t rect;
+    rect.x = (unsigned int)x;
+    rect.y = (unsigned int)y;
+    rect.width = (unsigned int)w;
+    rect.height = (unsigned int)h;
+    int rc = gpu_comp_fill(c->gpu_dev, &dst, &rect, color);
+    if (rc != 0) {
+        nsh_gpu_fail(c, "fill", rc);
+        return 0;
+    }
+    c->gpu_dirty = 1;
+    if (!c->gpu_logged_fill) {
+        c->gpu_logged_fill = 1;
+        char line[128];
+        int n = snprintf(line, sizeof(line),
+                         "[nsh] gpu comp fill active rect=%d,%d %dx%d\n",
+                         x, y, w, h);
+        if (n > 0) oa_write(1, line, (unsigned long)n);
+    }
+    return 1;
+}
+
+static int nsh_gpu_blit_rect(const nsh_surface_t *s, int32_t sx, int32_t sy,
+                             int32_t sw, int32_t sh, int32_t dx, int32_t dy,
+                             int32_t dw, int32_t dh, bool alpha) {
+    nsh_conn_t *c = g_conn;
+    if (!c || !c->gpu_comp || (c->gpu_flags & GPU_COMP_COPY) == 0 || !s ||
+        s->phys == 0 || !s->pixels || s->buf_w == 0 || s->buf_h == 0 ||
+        sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0 || sx < 0 || sy < 0 ||
+        dx < 0 || dy < 0 ||
+        (uint64_t)sx + (uint64_t)sw > s->buf_w ||
+        (uint64_t)sy + (uint64_t)sh > s->buf_h ||
+        (uint64_t)dx + (uint64_t)dw > c->buf_w ||
+        (uint64_t)dy + (uint64_t)dh > c->buf_h) {
+        return 0;
+    }
+    gpu_surface_t src;
+    memset(&src, 0, sizeof(src));
+    src.phys = s->phys;
+    src.width = s->buf_w;
+    src.height = s->buf_h;
+    src.stride = s->stride;
+    src.format = GPU_FMT_ARGB8888;
+    gpu_surface_t dst;
+    memset(&dst, 0, sizeof(dst));
+    dst.phys = c->fb_phys;
+    dst.width = c->buf_w;
+    dst.height = c->buf_h;
+    dst.stride = c->stride;
+    dst.format = GPU_FMT_ARGB8888;
+    gpu_rect_t sr;
+    sr.x = (unsigned int)sx;
+    sr.y = (unsigned int)sy;
+    sr.width = (unsigned int)sw;
+    sr.height = (unsigned int)sh;
+    gpu_rect_t dr;
+    dr.x = (unsigned int)dx;
+    dr.y = (unsigned int)dy;
+    dr.width = (unsigned int)dw;
+    dr.height = (unsigned int)dh;
+    unsigned int flags = alpha ? GPU_BLIT_ALPHA : 0U;
+    int rc = gpu_comp_blit(c->gpu_dev, &src, &sr, &dst, &dr, flags);
+    if (rc != 0) {
+        nsh_gpu_fail(c, "blit", rc);
+        return 0;
+    }
+    c->gpu_dirty = 1;
+    if (!c->gpu_logged_blit) {
+        c->gpu_logged_blit = 1;
+        char line[160];
+        int n = snprintf(line, sizeof(line),
+                         "[nsh] gpu comp blit active src=%d,%d %dx%d "
+                         "dst=%d,%d %dx%d alpha=%d\n",
+                         sx, sy, sw, sh, dx, dy, dw, dh, alpha ? 1 : 0);
+        if (n > 0) oa_write(1, line, (unsigned long)n);
+    }
+    return 1;
+}
+
+static void nsh_gpu_sync(nsh_conn_t *c) {
+    if (!c || !c->gpu_comp || !c->gpu_dirty) return;
+    c->gpu_dirty = 0;
+    if ((c->gpu_flags & GPU_COMP_SYNC) == 0) return;
+    int rc = gpu_comp_sync(c->gpu_dev);
+    if (rc != 0) {
+        nsh_gpu_fail(c, "sync", rc);
+    }
+}
+
+static void nsh_surface_release(nsh_surface_t *s) {
+    if (!s) return;
+    if (s->pixels) {
+        if (s->dma) {
+            (void)mk_unmap_phys((unsigned long)(uintptr_t)s->pixels,
+                                (unsigned long)s->dma_bytes);
+        } else {
+            free(s->pixels);
+        }
+    }
+    s->pixels = NULL;
+    s->phys = 0;
+    s->dma = false;
+    s->dma_bytes = 0;
+}
 
 static bool nsh_is_decorated(const nsh_win_t *w) {
     return (w->flags & DESK_WIN_FLAG_DECORATED) != 0 &&
@@ -707,6 +941,11 @@ static void fill_clipped(int32_t x, int32_t y, int32_t w, int32_t h,
     if (px1 > (int32_t)g_comp_gfx.w) px1 = (int32_t)g_comp_gfx.w;
     if (py1 > (int32_t)g_comp_gfx.h) py1 = (int32_t)g_comp_gfx.h;
     if (px0 >= px1 || py0 >= py1) return;
+    if ((color >> 24) == 255u &&
+        (uint64_t)(px1 - px0) * (uint64_t)(py1 - py0) >= 1024ULL &&
+        nsh_gpu_fill_rect(px0, py0, px1 - px0, py1 - py0, color)) {
+        return;
+    }
     if ((color >> 24) == 255u) {
         for (int32_t py = py0; py < py1; py++) {
             uint32_t *row =
@@ -1193,6 +1432,23 @@ static void nsh_blit_surface(const nsh_surface_t *s, int32_t dx, int32_t dy,
     if (spx <= 0 || sbw <= 0 || sbh <= 0) return;
 
     bool use_rr = clip_rr != NULL;
+    if (!use_rr && g_conn && g_conn->gpu_comp && s->phys &&
+        g_conn->gpu_flags & GPU_COMP_COPY) {
+        if (sbw == pdw && sbh == pdh) {
+            int32_t sw = px1 - px0;
+            int32_t sh = py1 - py0;
+            if (nsh_gpu_blit_rect(s, px0 - pdx, py0 - pdy, sw, sh, px0,
+                                  py0, sw, sh, alpha)) {
+                return;
+            }
+        } else if (px0 == pdx && py0 == pdy && px1 == pdx + pdw &&
+                   py1 == pdy + pdh) {
+            if (nsh_gpu_blit_rect(s, 0, 0, sbw, sbh, pdx, pdy, pdw, pdh,
+                                  alpha)) {
+                return;
+            }
+        }
+    }
     int32_t prx = 0, pry = 0, prw = 0, prh = 0, prr = 0;
     if (use_rr) {
         prx = nsh_scale_coord(clip_rr->x);
@@ -1395,10 +1651,12 @@ static void nsh_pump(nsh_conn_t *c) {
             if (y1 > by1) by1 = y1;
         }
         c->ndamage = 0;
+        c->gpu_dirty = 0;
         for (int i = 0; i < n; i++) {
             nsh_rect_t *r = &rects[i];
             nsh_compose_region(c, r->x, r->y, r->x + r->w, r->y + r->h);
         }
+        nsh_gpu_sync(c);
         if (c->xwin_ready) {
             int32_t bw = bx1 - bx0;
             int32_t bh = by1 - by0;
@@ -2589,6 +2847,7 @@ void *ewok_desk_connect(const char *dev_path) {
     (void)dev_path;
     nsh_conn_t *c = (nsh_conn_t *)calloc(1, sizeof(*c));
     if (!c) return NULL;
+    c->gpu_dev = -1;
     nsh_theme_reload(true);
     if (xclient_connect() != 0) {
         free(c);
@@ -2607,14 +2866,18 @@ void *ewok_desk_connect(const char *dev_path) {
         dinfo.scale_x1000 = XCLIENT_SCALE_ONE;
     }
     g_output_scale_x1000 = dinfo.scale_x1000;
+    int gpu_ready = nsh_gpu_open(c) == 0;
+    unsigned int win_flags =
+        gpu_ready ? XCLIENT_WINDOW_FLAG_GPU_COMPAT : 0U;
     xclient_window_t win = 0;
     for (int attempt = 0; attempt < 20 && win == 0; attempt++) {
-        win = xclient_window_create_hidpi(
+        win = xclient_window_create_hidpi_ex(
             0, 0, dinfo.logical_w, dinfo.logical_h, dinfo.scale_x1000,
-            "EwokOS NSH");
+            win_flags, "EwokOS NSH");
         if (win == 0) mk_sleep(50);
     }
     if (win == 0) {
+        nsh_gpu_close(c);
         free(c);
         return NULL;
     }
@@ -2658,6 +2921,9 @@ void *ewok_desk_connect(const char *dev_path) {
     }
     c->fb = (uint32_t *)xclient_window_framebuffer(win);
     c->xwin_ready = c->fb != NULL;
+    if (gpu_ready && nsh_gpu_bind_fb(c) != 0) {
+        nsh_gpu_close(c);
+    }
     c->next_surface_id = 0;
     c->next_win_id = 0;
     c->next_z = 0;
@@ -2677,10 +2943,10 @@ void ewok_desk_disconnect(void *conn) {
     if (!c) return;
     for (int i = 0; i < NSH_MAX_SURFACES; i++) {
         if (c->surfaces[i].used) {
-            free(c->surfaces[i].pixels);
-            c->surfaces[i].pixels = NULL;
+            nsh_surface_release(&c->surfaces[i]);
         }
     }
+    nsh_gpu_close(c);
     if (c->xwin_ready || c->xwin) {
         (void)xclient_window_destroy(c->xwin);
     }
@@ -2728,7 +2994,8 @@ int32_t ewok_desk_surface_create(void *conn, uint32_t w, uint32_t h,
     uint32_t scale = c->scale_x1000 ? c->scale_x1000 : g_output_scale_x1000;
     uint32_t buf_w = nsh_buf_dim(w, scale);
     uint32_t buf_h = nsh_buf_dim(h, scale);
-    uint64_t bytes64 = (uint64_t)buf_w * (uint64_t)buf_h * 4u;
+    uint32_t stride = buf_w * 4u;
+    uint64_t bytes64 = (uint64_t)stride * (uint64_t)buf_h;
     if (bytes64 == 0 || bytes64 > (uint64_t)64 * 1024 * 1024) return -12;
     int slot = -1;
     for (int i = 0; i < NSH_MAX_SURFACES; i++) {
@@ -2740,8 +3007,42 @@ int32_t ewok_desk_surface_create(void *conn, uint32_t w, uint32_t h,
     if (slot < 0) return -12;
     nsh_surface_t *s = &c->surfaces[slot];
     memset(s, 0, sizeof(*s));
-    s->pixels = (uint32_t *)calloc(1, (size_t)bytes64);
-    if (!s->pixels) return -12;
+    if (c->gpu_comp) {
+        uint32_t align = c->gpu_align ? c->gpu_align : 1U;
+        uint64_t aligned_stride =
+            ((uint64_t)stride + (uint64_t)align - 1ULL) &
+            ~((uint64_t)align - 1ULL);
+        uint64_t aligned_bytes = aligned_stride * (uint64_t)buf_h;
+        uint64_t alloc_bytes = (aligned_bytes + 4095ULL) & ~4095ULL;
+        if (aligned_stride <= 0xffffffffULL && alloc_bytes > 0 &&
+            alloc_bytes <= NSH_GPU_DMA_MAX) {
+            long va = mk_dma_alloc((unsigned long)alloc_bytes, 4096UL);
+            if (va > 0) {
+                long pa = mk_phys((const void *)(unsigned long)va);
+                if (pa > 0 &&
+                    ((uint64_t)pa & (uint64_t)(align - 1U)) == 0) {
+                    memset((void *)(unsigned long)va, 0,
+                           (size_t)alloc_bytes);
+                    s->pixels = (uint32_t *)(unsigned long)va;
+                    s->stride = (uint32_t)aligned_stride;
+                    s->phys = (uint64_t)pa;
+                    s->dma = true;
+                    s->dma_bytes = (uint32_t)alloc_bytes;
+                } else {
+                    (void)mk_unmap_phys((unsigned long)va,
+                                        (unsigned long)alloc_bytes);
+                }
+            }
+        }
+    }
+    if (!s->pixels) {
+        s->pixels = (uint32_t *)calloc(1, (size_t)bytes64);
+        if (!s->pixels) return -12;
+        s->stride = stride;
+        s->phys = 0;
+        s->dma = false;
+        s->dma_bytes = 0;
+    }
     s->used = true;
     s->conn = c;
     s->id = ++c->next_surface_id;
@@ -2749,7 +3050,6 @@ int32_t ewok_desk_surface_create(void *conn, uint32_t w, uint32_t h,
     s->h = h;
     s->buf_w = buf_w;
     s->buf_h = buf_h;
-    s->stride = buf_w * 4u;
     s->flags = flags;
     s->bound_win_id = 0;
     s->pending_frame = false;
@@ -2805,8 +3105,7 @@ int32_t ewok_desk_surface_destroy(void *conn, void *surf_handle) {
     if (!c || !s || !s->used) return -1;
     nsh_win_t *w = nsh_find_win(s->bound_win_id);
     if (w) nsh_damage_win(c, w);
-    if (s->pixels) free(s->pixels);
-    s->pixels = NULL;
+    nsh_surface_release(s);
     s->bound_win_id = 0;
     s->used = false;
     s->pending_frame = false;
