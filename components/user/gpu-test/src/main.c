@@ -217,6 +217,90 @@ static int comp_test(int dev) {
     log_line(buf);
     ok = ok && pass;
 
+    rc = gpu_comp_fill(dev, &src, &full, 0xff101010u);
+    for (u32 y = 0; y < 8u; y++) {
+        for (u32 x = 0; x < 16u; x++) {
+            src_mem[(3u + y) * TEST_W + (4u + x)] =
+                0xff000000u | (y << 8) | x;
+        }
+    }
+    (void)mk_cache_flush((unsigned long)(uintptr_t)src_mem, TEST_BYTES);
+    gpu_rect_t rsrc = {4, 3, 16, 8};
+
+    gpu_rect_t rd180 = {20, 22, 16, 8};
+    rc = gpu_comp_fill(dev, &dst, &full, 0xff000000u);
+    if (rc == 0) {
+        rc = gpu_comp_blit(dev, &src, &rsrc, &dst, &rd180,
+                           GPU_BLIT_ROT180);
+    }
+    pass = (rc == 0);
+    for (u32 y = 0; pass && y < TEST_H; y++) {
+        for (u32 x = 0; pass && x < TEST_W; x++) {
+            u32 want = 0xff000000u;
+            if (x >= rd180.x && x < rd180.x + rd180.width &&
+                y >= rd180.y && y < rd180.y + rd180.height) {
+                u32 dx = x - rd180.x;
+                u32 dy = y - rd180.y;
+                want = src_mem[(3u + 7u - dy) * TEST_W + (4u + 15u - dx)];
+            }
+            if (dst_mem[y * TEST_W + x] != want) {
+                pass = 0;
+            }
+        }
+    }
+    oa_snprintf(buf, sizeof(buf), "comp rot180 %s rc=%d", ok_text(pass), rc);
+    log_line(buf);
+    ok = ok && pass;
+
+    gpu_rect_t rd90 = {25, 30, 8, 16};
+    rc = gpu_comp_fill(dev, &dst, &full, 0xff000000u);
+    if (rc == 0) {
+        rc = gpu_comp_blit(dev, &src, &rsrc, &dst, &rd90,
+                           GPU_BLIT_ROT90);
+    }
+    pass = (rc == 0);
+    for (u32 y = 0; pass && y < TEST_H; y++) {
+        for (u32 x = 0; pass && x < TEST_W; x++) {
+            u32 want = 0xff000000u;
+            if (x >= rd90.x && x < rd90.x + rd90.width &&
+                y >= rd90.y && y < rd90.y + rd90.height) {
+                u32 dx = x - rd90.x;
+                u32 dy = y - rd90.y;
+                want = src_mem[(3u + 7u - dx) * TEST_W + (4u + dy)];
+            }
+            if (dst_mem[y * TEST_W + x] != want) {
+                pass = 0;
+            }
+        }
+    }
+    oa_snprintf(buf, sizeof(buf), "comp rot90 %s rc=%d", ok_text(pass), rc);
+    log_line(buf);
+    ok = ok && pass;
+
+    rc = gpu_comp_fill(dev, &dst, &full, 0xff000000u);
+    if (rc == 0) {
+        rc = gpu_comp_blit(dev, &src, &rsrc, &dst, &rd90,
+                           GPU_BLIT_ROT270);
+    }
+    pass = (rc == 0);
+    for (u32 y = 0; pass && y < TEST_H; y++) {
+        for (u32 x = 0; pass && x < TEST_W; x++) {
+            u32 want = 0xff000000u;
+            if (x >= rd90.x && x < rd90.x + rd90.width &&
+                y >= rd90.y && y < rd90.y + rd90.height) {
+                u32 dx = x - rd90.x;
+                u32 dy = y - rd90.y;
+                want = src_mem[(3u + dx) * TEST_W + (4u + 15u - dy)];
+            }
+            if (dst_mem[y * TEST_W + x] != want) {
+                pass = 0;
+            }
+        }
+    }
+    oa_snprintf(buf, sizeof(buf), "comp rot270 %s rc=%d", ok_text(pass), rc);
+    log_line(buf);
+    ok = ok && pass;
+
     rc = gpu_comp_sync(dev);
     pass = rc == 0;
     oa_snprintf(buf, sizeof(buf), "comp sync %s rc=%d", ok_text(pass), rc);
