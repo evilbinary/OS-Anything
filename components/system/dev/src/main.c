@@ -464,8 +464,12 @@ static void finish_put(dev_conn_t *c) {
         long close_rc = fs_close(c->fd);
         c->fd = -1;
         if (sync_rc < 0 || close_rc < 0) {
-            (void)fs_unlink(c->tmp_path);
-            http_text(c, "500 Write Failed", "flush failed\n");
+            long urc = fs_unlink(c->tmp_path);
+            char msg[96];
+            oa_snprintf(msg, sizeof(msg),
+                        "flush failed sync=%ld close=%ld unlink=%ld\n",
+                        sync_rc, close_rc, urc);
+            http_text(c, "500 Write Failed", msg);
             return;
         }
     }
@@ -835,11 +839,17 @@ static void conn_feed(dev_conn_t *c, const unsigned char *data,
             if (n > 0) {
                 long w = fs_bulk_write(c->fd, data + i, n);
                 if (w != (long)n) {
-                    fs_close(c->fd);
+                    int keep = c->fd;
+                    long crc = fs_close(c->fd);
                     c->fd = -1;
-                    fs_unlink(c->tmp_path);
+                    long urc = fs_unlink(c->tmp_path);
                     c->tmp_path[0] = 0;
-                    http_text(c, "500 Write Failed", "write failed\n");
+                    char msg[96];
+                    oa_snprintf(msg, sizeof(msg),
+                                "write failed w=%ld n=%u got=%u close=%ld "
+                                "unlink=%ld fd=%d\n",
+                                w, n, c->in_got, crc, urc, keep);
+                    http_text(c, "500 Write Failed", msg);
                     return;
                 }
                 dev_md5_update(&c->md5, data + i, n);

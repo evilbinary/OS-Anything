@@ -1874,7 +1874,7 @@ static long vfs_write_impl(int pid, int fd, const void *buf,
              offset > file->wbuf_off + file->wbuf_len)) {
             int rc = vfs_fd_flush(file);
             if (rc < 0) {
-                return total > 0 ? (long)total : rc;
+                return rc;
             }
         }
         if (file->wbuf_len == 0) {
@@ -1883,7 +1883,7 @@ static long vfs_write_impl(int pid, int fd, const void *buf,
         if (offset < file->wbuf_off) {
             int rc = vfs_fd_flush(file);
             if (rc < 0) {
-                return total > 0 ? (long)total : rc;
+                return rc;
             }
             file->wbuf_off = offset;
         }
@@ -1891,7 +1891,7 @@ static long vfs_write_impl(int pid, int fd, const void *buf,
         if (rel >= OA_VFS_WRITEBUF_SIZE || rel > file->wbuf_len) {
             int rc = vfs_fd_flush(file);
             if (rc < 0) {
-                return total > 0 ? (long)total : rc;
+                return rc;
             }
             file->wbuf_off = offset;
             rel = 0;
@@ -1909,7 +1909,7 @@ static long vfs_write_impl(int pid, int fd, const void *buf,
         if (file->wbuf_len >= OA_VFS_WRITEBUF_SIZE) {
             int rc = vfs_fd_flush(file);
             if (rc < 0) {
-                return total > 0 ? (long)total : rc;
+                return rc;
             }
         }
     }

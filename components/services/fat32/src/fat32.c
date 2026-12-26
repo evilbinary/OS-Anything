@@ -81,9 +81,10 @@ static int fat_sector_load(unsigned long lba) {
     if (g_sector_valid && g_sector_lba == lba) {
         return 0;
     }
-    if (block_read(g_dev, lba, 1, g_sector) != 0) {
+    int brc = block_read(g_dev, lba, 1, g_sector);
+    if (brc != 0) {
         g_sector_valid = 0;
-        return -5;
+        return brc < 0 ? brc : -5;
     }
     g_sector_lba = lba;
     g_sector_valid = 1;
@@ -96,9 +97,10 @@ static int fat_sector_store(unsigned long lba, const unsigned char *data) {
         lba < g_read_cache_lba + g_read_cache_count) {
         g_read_cache_valid = 0;
     }
-    if (block_write(g_dev, lba, 1, data) != 0) {
+    int brc = block_write(g_dev, lba, 1, data);
+    if (brc != 0) {
         g_read_cache_valid = 0;
-        return -5;
+        return brc < 0 ? brc : -5;
     }
     return 0;
 }
@@ -113,8 +115,9 @@ static int fat_cache_flush(void) {
     for (unsigned int copy = 0; copy < g_num_fats; copy++) {
         unsigned long lba =
             g_fat_cache_lba + (unsigned long)copy * g_fat_size;
-        if (block_write(g_dev, lba, 1, g_fat_cache) != 0) {
-            return -5;
+        int brc = block_write(g_dev, lba, 1, g_fat_cache);
+        if (brc != 0) {
+            return brc < 0 ? brc : -5;
         }
     }
     g_fat_cache_dirty = 0;
@@ -125,13 +128,15 @@ static int fat_cache_load(unsigned long lba) {
     if (g_fat_cache_valid && g_fat_cache_lba == lba) {
         return 0;
     }
-    if (fat_cache_flush() != 0) {
+    int frc = fat_cache_flush();
+    if (frc != 0) {
         g_fat_cache_valid = 0;
-        return -5;
+        return frc < 0 ? frc : -5;
     }
-    if (block_read(g_dev, lba, 1, g_fat_cache) != 0) {
+    int brc = block_read(g_dev, lba, 1, g_fat_cache);
+    if (brc != 0) {
         g_fat_cache_valid = 0;
-        return -5;
+        return brc < 0 ? brc : -5;
     }
     g_fat_cache_lba = lba;
     g_fat_cache_valid = 1;
@@ -264,8 +269,9 @@ static int fat_set(unsigned int cluster, unsigned int value) {
     unsigned long offset = (unsigned long)cluster * 4UL;
     unsigned long lba = g_fat_start + offset / FAT32_SECTOR_SIZE;
     unsigned long within = offset % FAT32_SECTOR_SIZE;
-    if (fat_cache_load(lba) != 0) {
-        return -5;
+    int crc = fat_cache_load(lba);
+    if (crc != 0) {
+        return crc < 0 ? crc : -5;
     }
     wr32(g_fat_cache + within, value & 0x0FFFFFFFU);
     g_fat_cache_dirty = 1;
@@ -293,10 +299,12 @@ static int fat_scan_range(unsigned int start, unsigned int end,
         if (sec + chunk > g_fat_size) {
             chunk = (unsigned int)(g_fat_size - sec);
         }
-        if (chunk == 0 ||
-            block_read(g_dev, g_fat_start + sec, chunk, g_read_cache) != 0) {
+        int brc = chunk ? block_read(g_dev, g_fat_start + sec, chunk,
+                                     g_read_cache)
+                        : -5;
+        if (brc != 0) {
             g_read_cache_valid = 0;
-            return -1;
+            return brc < 0 ? brc : -5;
         }
         unsigned long bytes = (unsigned long)chunk * FAT32_SECTOR_SIZE;
         if (within >= bytes) {
@@ -349,8 +357,9 @@ static int fat_alloc_cluster(unsigned int *out) {
             unsigned long within = off % FAT32_SECTOR_SIZE;
             while (scan < limit && within + 4UL <= FAT32_SECTOR_SIZE) {
                 if ((rd32(g_fat_cache + within) & 0x0FFFFFFFU) == 0) {
-                    if (fat_set(scan, 0x0FFFFFFFU) != 0) {
-                        return -5;
+                    int src = fat_set(scan, 0x0FFFFFFFU);
+                    if (src != 0) {
+                        return src < 0 ? src : -5;
                     }
                     *out = scan;
                     g_alloc_hint = scan + 1;
@@ -365,9 +374,10 @@ static int fat_alloc_cluster(unsigned int *out) {
             start = scan < limit ? scan : 2;
         }
     }
-    if (fat_cache_flush() != 0) {
+    int frc = fat_cache_flush();
+    if (frc != 0) {
         g_fat_cache_valid = 0;
-        return -5;
+        return frc < 0 ? frc : -5;
     }
     unsigned int cluster = 0;
     int found = fat_scan_range(start, limit, &cluster);
@@ -375,13 +385,14 @@ static int fat_alloc_cluster(unsigned int *out) {
         found = fat_scan_range(2, start, &cluster);
     }
     if (found < 0) {
-        return -5;
+        return found;
     }
     if (found == 0) {
         return -28;
     }
-    if (fat_set(cluster, 0x0FFFFFFFU) != 0) {
-        return -5;
+    int src = fat_set(cluster, 0x0FFFFFFFU);
+    if (src != 0) {
+        return src < 0 ? src : -5;
     }
     *out = cluster;
     g_alloc_hint = cluster + 1;
@@ -444,10 +455,12 @@ static int fat_scan_free_run_range(unsigned int start, unsigned int end,
         if (sec + chunk > g_fat_size) {
             chunk = (unsigned int)(g_fat_size - sec);
         }
-        if (chunk == 0 ||
-            block_read(g_dev, g_fat_start + sec, chunk, g_read_cache) != 0) {
+        int brc = chunk ? block_read(g_dev, g_fat_start + sec, chunk,
+                                     g_read_cache)
+                        : -5;
+        if (brc != 0) {
             g_read_cache_valid = 0;
-            return -1;
+            return brc < 0 ? brc : -5;
         }
         unsigned long bytes = (unsigned long)chunk * FAT32_SECTOR_SIZE;
         if (within >= bytes) {
@@ -489,7 +502,7 @@ static int fat_find_run_once(unsigned int start, unsigned int count,
     unsigned int limit = g_total_clusters + 2;
     int rc = fat_scan_free_run_range(start, limit, count, out_first);
     if (rc < 0) {
-        return -5;
+        return rc;
     }
     if (rc == 0) {
         return 0;
@@ -497,7 +510,7 @@ static int fat_find_run_once(unsigned int start, unsigned int count,
     if (start > 2) {
         rc = fat_scan_free_run_range(2, start, count, out_first);
         if (rc < 0) {
-            return -5;
+            return rc;
         }
         if (rc == 0) {
             return 0;
@@ -512,9 +525,10 @@ static int fat_find_free_run(unsigned int count, unsigned int *out_first) {
     if (total == 0 || count == 0 || count > total) {
         return -28;
     }
-    if (fat_cache_flush() != 0) {
+    int frc = fat_cache_flush();
+    if (frc != 0) {
         g_fat_cache_valid = 0;
-        return -5;
+        return frc < 0 ? frc : -5;
     }
     unsigned int start = g_alloc_hint;
     if (start < 2 || start >= limit) {
@@ -564,8 +578,9 @@ static int zero_cluster(unsigned int cluster) {
     g_read_cache_valid = 0;
     while (sectors > 0) {
         unsigned int chunk = sectors > 8 ? 8 : sectors;
-        if (block_write(g_dev, lba, chunk, g_zero_sector) != 0) {
-            return -5;
+        int brc = block_write(g_dev, lba, chunk, g_zero_sector);
+        if (brc != 0) {
+            return brc < 0 ? brc : -5;
         }
         lba += chunk;
         sectors -= chunk;
@@ -1642,9 +1657,10 @@ long fat32_write(int handle, unsigned long offset, const void *buf,
                 nsec = max_sec;
             }
             if (nsec > 0) {
-                if (block_write(g_dev, lba, nsec, src) != 0) {
+                int brc = block_write(g_dev, lba, nsec, src);
+                if (brc != 0) {
                     g_read_cache_valid = 0;
-                    return -5;
+                    return brc < 0 ? brc : -5;
                 }
                 g_sector_valid = 0;
                 if (g_read_cache_valid &&
