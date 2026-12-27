@@ -70,6 +70,23 @@ typedef struct {
     uint32_t count;
 } pm4_ib_t;
 
+#define A2D_BATCH_MAX 24u
+#define A2D_BATCH_WORDS (A2D_BATCH_MAX * 128u)
+
+typedef struct {
+    bool blit;
+    gpu_surface_t src;
+    gpu_rect_t src_rect;
+    gpu_surface_t dst;
+    gpu_rect_t dst_rect;
+    unsigned int color;
+    unsigned int flags;
+} a2d_op_t;
+
+static a2d_op_t g_a2d_ops[A2D_BATCH_MAX];
+static unsigned int g_a2d_op_count;
+static uint32_t g_a2d_batch_words[A2D_BATCH_WORDS];
+
 static gpu_dma_buf_t g_a2d_test;
 
 static void ib_put(pm4_ib_t *ib, uint32_t value) {
@@ -168,6 +185,122 @@ static int gpu_sc8280xp_comp_caps(int instance, gpu_comp_caps_t *out) {
     return 0;
 }
 
+static void a2d_build_fill_ib(pm4_ib_t *ib, const gpu_surface_t *dst,
+                              const gpu_rect_t *rect, unsigned int color) {
+    ib->count = 0;
+    a2d_ib_prologue(ib);
+    ib_pkt4(ib, A2D_REG_GRAS_DEST_TL, 2);
+    ib_put(ib, a2d_xy(rect->x, rect->y));
+    ib_put(ib, a2d_xy(rect->x + rect->width - 1u,
+                      rect->y + rect->height - 1u));
+    ib_pkt4(ib, A2D_REG_RB_CLEAR_COLOR_DW0, 4);
+    ib_put(ib, color & 0xffu);
+    ib_put(ib, (color >> 8) & 0xffu);
+    ib_put(ib, (color >> 16) & 0xffu);
+    ib_put(ib, (color >> 24) & 0xffu);
+    ib_pkt4(ib, A2D_REG_RB_BLT_CNTL, 2);
+    ib_put(ib, A2D_BLT_CNTL_SOLID);
+    ib_put(ib, 0u);
+    ib_pkt4(ib, A2D_REG_GRAS_BLT_CNTL, 1);
+    ib_put(ib, A2D_BLT_CNTL_SOLID);
+    ib_pkt4(ib, A2D_REG_SP_OUTPUT_INFO, 1);
+    ib_put(ib, A2D_OUTPUT_INFO);
+    ib_pkt4(ib, A2D_REG_RB_DEST_INFO, 4);
+    ib_put(ib, A2D_DEST_INFO);
+    ib_put(ib, (uint32_t)dst->phys);
+    ib_put(ib, (uint32_t)(dst->phys >> 32));
+    ib_put(ib, A2D_DEST_PITCH(dst->stride));
+    a2d_ib_trigger(ib);
+}
+
+static void a2d_build_blit_ib(pm4_ib_t *ib, const gpu_surface_t *src,
+                              const gpu_rect_t *src_rect,
+                              const gpu_surface_t *dst,
+                              const gpu_rect_t *dst_rect,
+                              unsigned int flags) {
+    unsigned int rot_flags = flags & GPU_BLIT_ROT_MASK;
+    uint32_t filter = (flags & GPU_BLIT_BILINEAR) ? 1u : 0u;
+    uint32_t pixel = (flags & GPU_BLIT_ALPHA) ? A2D_PIXEL_SRC_OVER : 0u;
+    uint32_t rotate = 0;
+    if (rot_flags == GPU_BLIT_ROT90) {
+        rotate = 1;
+    } else if (rot_flags == GPU_BLIT_ROT180) {
+        rotate = 2;
+    } else if (rot_flags == GPU_BLIT_ROT270) {
+        rotate = 3;
+    }
+    uint32_t blt_cntl = A2D_BLT_CNTL_ROT(rotate);
+    ib->count = 0;
+    a2d_ib_prologue(ib);
+    ib_pkt4(ib, A2D_REG_GRAS_BLT_CNTL, 7);
+    ib_put(ib, blt_cntl);
+    ib_put(ib, A2D_SRC_COORD(src_rect->x));
+    ib_put(ib, A2D_SRC_COORD(src_rect->x + src_rect->width - 1u));
+    ib_put(ib, A2D_SRC_COORD(src_rect->y));
+    ib_put(ib, A2D_SRC_COORD(src_rect->y + src_rect->height - 1u));
+    ib_put(ib, a2d_xy(dst_rect->x, dst_rect->y));
+    ib_put(ib, a2d_xy(dst_rect->x + dst_rect->width - 1u,
+                      dst_rect->y + dst_rect->height - 1u));
+    ib_pkt4(ib, A2D_REG_RB_BLT_CNTL, 2);
+    ib_put(ib, blt_cntl);
+    ib_put(ib, pixel);
+    ib_pkt4(ib, A2D_REG_SP_OUTPUT_INFO, 1);
+    ib_put(ib, A2D_OUTPUT_INFO);
+    ib_pkt4(ib, A2D_REG_TPL1_SRC_INFO, 5);
+    ib_put(ib, A2D_SRC_INFO(filter));
+    ib_put(ib, A2D_SRC_SIZE(src->width, src->height));
+    ib_put(ib, (uint32_t)src->phys);
+    ib_put(ib, (uint32_t)(src->phys >> 32));
+    ib_put(ib, A2D_SRC_PITCH(src->stride));
+    ib_pkt4(ib, A2D_REG_TPL1_SRC_FLAG_BASE, 3);
+    ib_put(ib, 0u);
+    ib_put(ib, 0u);
+    ib_put(ib, 0u);
+    ib_pkt4(ib, A2D_REG_RB_DEST_INFO, 4);
+    ib_put(ib, A2D_DEST_INFO);
+    ib_put(ib, (uint32_t)dst->phys);
+    ib_put(ib, (uint32_t)(dst->phys >> 32));
+    ib_put(ib, A2D_DEST_PITCH(dst->stride));
+    a2d_ib_trigger(ib);
+}
+
+static int a2d_flush_ops(void) {
+    if (g_a2d_op_count == 0) {
+        return 0;
+    }
+    uint32_t total = 0;
+    for (unsigned int i = 0; i < g_a2d_op_count; i++) {
+        const a2d_op_t *op = &g_a2d_ops[i];
+        pm4_ib_t ib;
+        if (op->blit) {
+            a2d_build_blit_ib(&ib, &op->src, &op->src_rect, &op->dst,
+                              &op->dst_rect, op->flags);
+        } else {
+            a2d_build_fill_ib(&ib, &op->dst, &op->dst_rect, op->color);
+        }
+        if (ib.count > 128u || total + ib.count > A2D_BATCH_WORDS) {
+            g_a2d_op_count = 0;
+            return -22;
+        }
+        memcpy(g_a2d_batch_words + total, ib.words,
+               (unsigned long)ib.count * sizeof(uint32_t));
+        total += ib.count;
+    }
+    g_a2d_op_count = 0;
+    return gpu_submit_ib(g_a2d_batch_words, total) == 0 ? 0 : -1;
+}
+
+static int a2d_queue_op(const a2d_op_t *op) {
+    if (g_a2d_op_count >= A2D_BATCH_MAX) {
+        int rc = a2d_flush_ops();
+        if (rc != 0) {
+            return rc;
+        }
+    }
+    g_a2d_ops[g_a2d_op_count++] = *op;
+    return 0;
+}
+
 static int gpu_sc8280xp_comp_fill(int instance, const gpu_surface_t *dst,
                                   const gpu_rect_t *rect,
                                   unsigned int color) {
@@ -181,35 +314,13 @@ static int gpu_sc8280xp_comp_fill(int instance, const gpu_surface_t *dst,
         (dst->stride >> 6) > 0xffffu) {
         return -22;
     }
-    pm4_ib_t ib;
-    ib.count = 0;
-    a2d_ib_prologue(&ib);
-    ib_pkt4(&ib, A2D_REG_GRAS_DEST_TL, 2);
-    ib_put(&ib, a2d_xy(rect->x, rect->y));
-    ib_put(&ib, a2d_xy(rect->x + rect->width - 1u,
-                       rect->y + rect->height - 1u));
-    ib_pkt4(&ib, A2D_REG_RB_CLEAR_COLOR_DW0, 4);
-    ib_put(&ib, color & 0xffu);
-    ib_put(&ib, (color >> 8) & 0xffu);
-    ib_put(&ib, (color >> 16) & 0xffu);
-    ib_put(&ib, (color >> 24) & 0xffu);
-    ib_pkt4(&ib, A2D_REG_RB_BLT_CNTL, 2);
-    ib_put(&ib, A2D_BLT_CNTL_SOLID);
-    ib_put(&ib, 0u);
-    ib_pkt4(&ib, A2D_REG_GRAS_BLT_CNTL, 1);
-    ib_put(&ib, A2D_BLT_CNTL_SOLID);
-    ib_pkt4(&ib, A2D_REG_SP_OUTPUT_INFO, 1);
-    ib_put(&ib, A2D_OUTPUT_INFO);
-    ib_pkt4(&ib, A2D_REG_RB_DEST_INFO, 4);
-    ib_put(&ib, A2D_DEST_INFO);
-    ib_put(&ib, (uint32_t)dst->phys);
-    ib_put(&ib, (uint32_t)(dst->phys >> 32));
-    ib_put(&ib, A2D_DEST_PITCH(dst->stride));
-    a2d_ib_trigger(&ib);
-    if (ib.count > 128u) {
-        return -22;
-    }
-    return gpu_submit_ib(ib.words, ib.count) == 0 ? 0 : -1;
+    a2d_op_t op;
+    memset(&op, 0, sizeof(op));
+    op.blit = false;
+    op.dst = *dst;
+    op.dst_rect = *rect;
+    op.color = color;
+    return a2d_queue_op(&op);
 }
 
 static int gpu_sc8280xp_comp_blit(int instance, const gpu_surface_t *src,
@@ -239,54 +350,15 @@ static int gpu_sc8280xp_comp_blit(int instance, const gpu_surface_t *src,
     if ((src->stride >> 6) > 0x7fffu || (dst->stride >> 6) > 0xffffu) {
         return -22;
     }
-    uint32_t filter = (flags & GPU_BLIT_BILINEAR) ? 1u : 0u;
-    uint32_t pixel = (flags & GPU_BLIT_ALPHA) ? A2D_PIXEL_SRC_OVER : 0u;
-    uint32_t rotate = 0;
-    if (rot_flags == GPU_BLIT_ROT90) {
-        rotate = 1;
-    } else if (rot_flags == GPU_BLIT_ROT180) {
-        rotate = 2;
-    } else if (rot_flags == GPU_BLIT_ROT270) {
-        rotate = 3;
-    }
-    uint32_t blt_cntl = A2D_BLT_CNTL_ROT(rotate);
-    pm4_ib_t ib;
-    ib.count = 0;
-    a2d_ib_prologue(&ib);
-    ib_pkt4(&ib, A2D_REG_GRAS_BLT_CNTL, 7);
-    ib_put(&ib, blt_cntl);
-    ib_put(&ib, A2D_SRC_COORD(src_rect->x));
-    ib_put(&ib, A2D_SRC_COORD(src_rect->x + src_rect->width - 1u));
-    ib_put(&ib, A2D_SRC_COORD(src_rect->y));
-    ib_put(&ib, A2D_SRC_COORD(src_rect->y + src_rect->height - 1u));
-    ib_put(&ib, a2d_xy(dst_rect->x, dst_rect->y));
-    ib_put(&ib, a2d_xy(dst_rect->x + dst_rect->width - 1u,
-                       dst_rect->y + dst_rect->height - 1u));
-    ib_pkt4(&ib, A2D_REG_RB_BLT_CNTL, 2);
-    ib_put(&ib, blt_cntl);
-    ib_put(&ib, pixel);
-    ib_pkt4(&ib, A2D_REG_SP_OUTPUT_INFO, 1);
-    ib_put(&ib, A2D_OUTPUT_INFO);
-    ib_pkt4(&ib, A2D_REG_TPL1_SRC_INFO, 5);
-    ib_put(&ib, A2D_SRC_INFO(filter));
-    ib_put(&ib, A2D_SRC_SIZE(src->width, src->height));
-    ib_put(&ib, (uint32_t)src->phys);
-    ib_put(&ib, (uint32_t)(src->phys >> 32));
-    ib_put(&ib, A2D_SRC_PITCH(src->stride));
-    ib_pkt4(&ib, A2D_REG_TPL1_SRC_FLAG_BASE, 3);
-    ib_put(&ib, 0u);
-    ib_put(&ib, 0u);
-    ib_put(&ib, 0u);
-    ib_pkt4(&ib, A2D_REG_RB_DEST_INFO, 4);
-    ib_put(&ib, A2D_DEST_INFO);
-    ib_put(&ib, (uint32_t)dst->phys);
-    ib_put(&ib, (uint32_t)(dst->phys >> 32));
-    ib_put(&ib, A2D_DEST_PITCH(dst->stride));
-    a2d_ib_trigger(&ib);
-    if (ib.count > 128u) {
-        return -22;
-    }
-    return gpu_submit_ib(ib.words, ib.count) == 0 ? 0 : -1;
+    a2d_op_t op;
+    memset(&op, 0, sizeof(op));
+    op.blit = true;
+    op.src = *src;
+    op.src_rect = *src_rect;
+    op.dst = *dst;
+    op.dst_rect = *dst_rect;
+    op.flags = flags;
+    return a2d_queue_op(&op);
 }
 
 static int gpu_sc8280xp_comp_sync(int instance) {
@@ -296,7 +368,7 @@ static int gpu_sc8280xp_comp_sync(int instance) {
     if (!gpu_core_comp_ready()) {
         return -6;
     }
-    return 0;
+    return a2d_flush_ops();
 }
 
 const oa_gpu_comp_ops_t gpu_sc8280xp_comp_ops = {
@@ -333,6 +405,9 @@ int gpu_a2d_selftest(void) {
     uint32_t bad = 0;
     int rc = gpu_sc8280xp_comp_fill(0, &dst, &full, fill_color);
     if (rc == 0) {
+        rc = gpu_sc8280xp_comp_sync(0);
+    }
+    if (rc == 0) {
         for (uint32_t i = 0; i < npix; i++) {
             if (dmem[i] != fill_color) {
                 bad = i + 1u;
@@ -352,6 +427,9 @@ int gpu_a2d_selftest(void) {
     rc = gpu_sc8280xp_comp_fill(0, &src, &full, copy_color);
     if (rc == 0) {
         rc = gpu_sc8280xp_comp_blit(0, &src, &full, &dst, &full, 0);
+    }
+    if (rc == 0) {
+        rc = gpu_sc8280xp_comp_sync(0);
     }
     if (rc == 0) {
         for (uint32_t i = 0; i < npix; i++) {
@@ -376,6 +454,9 @@ int gpu_a2d_selftest(void) {
     if (rc == 0) {
         rc = gpu_sc8280xp_comp_blit(0, &src, &full, &dst, &full,
                                     GPU_BLIT_ALPHA);
+    }
+    if (rc == 0) {
+        rc = gpu_sc8280xp_comp_sync(0);
     }
     uint32_t px = dmem[0];
     uint32_t r = (px >> 16) & 0xffu;

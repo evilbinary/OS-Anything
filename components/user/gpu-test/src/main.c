@@ -36,6 +36,10 @@ static const char *ok_text(int ok) {
     return ok ? "ok" : "failed";
 }
 
+static int comp_commit(int dev, int rc) {
+    return rc == 0 ? gpu_comp_sync(dev) : rc;
+}
+
 static u32 pm4_parity(u32 value) {
     u32 fold = 0;
     for (unsigned i = 0; i < 8u; i++) {
@@ -103,6 +107,7 @@ static int comp_test(int dev) {
 
     u32 fill_color = 0x11223344u;
     rc = gpu_comp_fill(dev, &dst, &full, fill_color);
+    rc = comp_commit(dev, rc);
     int pass = (rc == 0);
     for (u32 i = 0; pass && i < TEST_W * TEST_H; i++) {
         if (dst_mem[i] != fill_color) {
@@ -117,6 +122,7 @@ static int comp_test(int dev) {
     gpu_rect_t sub = {9, 13, 15, 9};
     u32 sub_color = 0xffa1b2c3u;
     rc = gpu_comp_fill(dev, &dst, &sub, sub_color);
+    rc = comp_commit(dev, rc);
     pass = (rc == 0);
     for (u32 y = 0; pass && y < TEST_H; y++) {
         for (u32 x = 0; pass && x < TEST_W; x++) {
@@ -141,6 +147,7 @@ static int comp_test(int dev) {
     if (rc == 0) {
         rc = gpu_comp_blit(dev, &src, &full, &dst, &full, 0);
     }
+    rc = comp_commit(dev, rc);
     pass = (rc == 0);
     for (u32 i = 0; pass && i < TEST_W * TEST_H; i++) {
         if (dst_mem[i] != copy_color) {
@@ -163,6 +170,7 @@ static int comp_test(int dev) {
     if (rc == 0) {
         rc = gpu_comp_blit(dev, &src, &src_sub, &dst, &dst_sub, 0);
     }
+    rc = comp_commit(dev, rc);
     pass = (rc == 0);
     for (u32 y = 0; pass && y < TEST_H; y++) {
         for (u32 x = 0; pass && x < TEST_W; x++) {
@@ -187,6 +195,7 @@ static int comp_test(int dev) {
     if (rc == 0) {
         rc = gpu_comp_blit(dev, &src, &half, &dst, &full, 0);
     }
+    rc = comp_commit(dev, rc);
     pass = (rc == 0);
     for (u32 i = 0; pass && i < TEST_W * TEST_H; i++) {
         if (dst_mem[i] != scale_color) {
@@ -205,6 +214,7 @@ static int comp_test(int dev) {
     if (rc == 0) {
         rc = gpu_comp_blit(dev, &src, &full, &dst, &full, GPU_BLIT_ALPHA);
     }
+    rc = comp_commit(dev, rc);
     u32 px = dst_mem[0];
     u32 r = (px >> 16) & 0xffu;
     u32 g = (px >> 8) & 0xffu;
@@ -218,6 +228,7 @@ static int comp_test(int dev) {
     ok = ok && pass;
 
     rc = gpu_comp_fill(dev, &src, &full, 0xff101010u);
+    rc = comp_commit(dev, rc);
     for (u32 y = 0; y < 8u; y++) {
         for (u32 x = 0; x < 16u; x++) {
             src_mem[(3u + y) * TEST_W + (4u + x)] =
@@ -233,6 +244,7 @@ static int comp_test(int dev) {
         rc = gpu_comp_blit(dev, &src, &rsrc, &dst, &rd180,
                            GPU_BLIT_ROT180);
     }
+    rc = comp_commit(dev, rc);
     pass = (rc == 0);
     for (u32 y = 0; pass && y < TEST_H; y++) {
         for (u32 x = 0; pass && x < TEST_W; x++) {
@@ -258,6 +270,7 @@ static int comp_test(int dev) {
         rc = gpu_comp_blit(dev, &src, &rsrc, &dst, &rd90,
                            GPU_BLIT_ROT90);
     }
+    rc = comp_commit(dev, rc);
     pass = (rc == 0);
     for (u32 y = 0; pass && y < TEST_H; y++) {
         for (u32 x = 0; pass && x < TEST_W; x++) {
@@ -282,6 +295,7 @@ static int comp_test(int dev) {
         rc = gpu_comp_blit(dev, &src, &rsrc, &dst, &rd90,
                            GPU_BLIT_ROT270);
     }
+    rc = comp_commit(dev, rc);
     pass = (rc == 0);
     for (u32 y = 0; pass && y < TEST_H; y++) {
         for (u32 x = 0; pass && x < TEST_W; x++) {
@@ -343,6 +357,7 @@ static int large_test(int dev) {
     if (rc == 0) rc = gpu_comp_fill(dev, &ds, &r1, c1);
     if (rc == 0) rc = gpu_comp_fill(dev, &ss, &r2, c2);
     if (rc == 0) rc = gpu_comp_blit(dev, &ss, &r2, &ds, &r3, 0);
+    rc = comp_commit(dev, rc);
     int pass = rc == 0;
     for (u32 y = 0; pass && y < lh; y++) {
         for (u32 x = 0; x < lw; x++) {
@@ -398,31 +413,37 @@ static int bench_test(int dev) {
     long t0 = oa_clock_ms();
     for (int i = 0; i < n && rc == 0; i++)
         rc = gpu_comp_fill(dev, &ds, &win, 0xff12151au + (u32)i);
+    rc = comp_commit(dev, rc);
     long t_fill = oa_clock_ms() - t0;
 
     t0 = oa_clock_ms();
     for (int i = 0; i < n && rc == 0; i++)
         rc = gpu_comp_blit(dev, &ss, &win, &ds, &win, 0);
+    rc = comp_commit(dev, rc);
     long t_blit = oa_clock_ms() - t0;
 
     t0 = oa_clock_ms();
     for (int i = 0; i < n && rc == 0; i++)
         rc = gpu_comp_blit(dev, &ss, &win, &ds, &rot_dst, GPU_BLIT_ROT90);
+    rc = comp_commit(dev, rc);
     long t_rot = oa_clock_ms() - t0;
 
     t0 = oa_clock_ms();
     for (int i = 0; i < n && rc == 0; i++)
         rc = gpu_comp_blit(dev, &ss, &small, &ds, &small, 0);
+    rc = comp_commit(dev, rc);
     long t_small = oa_clock_ms() - t0;
 
     t0 = oa_clock_ms();
     for (int i = 0; i < n && rc == 0; i++)
         rc = gpu_comp_fill(dev, &ds, &full, 0xff202020u);
+    rc = comp_commit(dev, rc);
     long t_full_fill = oa_clock_ms() - t0;
 
     t0 = oa_clock_ms();
     for (int i = 0; i < n && rc == 0; i++)
         rc = gpu_comp_blit(dev, &ss, &full, &ds, &full, 0);
+    rc = comp_commit(dev, rc);
     long t_full_blit = oa_clock_ms() - t0;
 
     oa_snprintf(buf, sizeof(buf),
