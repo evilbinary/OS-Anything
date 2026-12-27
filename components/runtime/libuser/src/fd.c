@@ -13,12 +13,18 @@
 #include "libuser_fd.h"
 
 #define OA_FD_EBADF 9
+#define OA_FD_ENOMEM 12
 #define OA_FD_EAGAIN 11
+#define OA_FD_ENODEV 19
 #define OA_FD_EINVAL 22
 #define OA_FD_EMFILE 24
+#define OA_FD_ENOTTY 25
+#define OA_FD_ENOSPC 28
 #define OA_FD_ESPIPE 29
 #define OA_FD_EFAULT 14
+#define OA_FD_EEXIST 17
 #define OA_FD_EPERM 1
+#define OA_FD_ENOTSUP 95
 
 #define OA_EVENTFD_SEMAPHORE 1
 #define OA_TFD_TIMER_ABSTIME 1
@@ -136,6 +142,7 @@ static long oa_fd_close_slot(int fd) {
         return -OA_FD_EBADF;
     }
     long rc = f->ops->close(f);
+    oa_mmap_forget_fd(fd);
     if (fd >= OA_FD_BACKEND_MAX) {
         f->ops = 0;
         f->priv = 0;
@@ -195,6 +202,287 @@ long oa_fd_stub_fstat(oa_fd_t *f, oa_stat_t *st) {
 long oa_fd_stub_fsync(oa_fd_t *f) {
     (void)f;
     return 0;
+}
+
+/* ---- user-space device descriptors ------------------------------------ */
+
+#define OA_FD_DEVICE_MAX 8
+#define OA_FD_DEVICE_PREFIX_MAX 48
+
+typedef struct {
+    int used;
+    char prefix[OA_FD_DEVICE_PREFIX_MAX];
+    const oa_fd_device_ops_t *ops;
+} oa_fd_device_class_t;
+
+typedef struct {
+    int used;
+    int refs;
+    const oa_fd_device_ops_t *ops;
+    void *handle;
+} oa_fd_device_inst_t;
+
+typedef struct {
+    oa_fd_device_inst_t *inst;
+} oa_fd_device_priv_t;
+
+static oa_fd_device_class_t g_device_classes[OA_FD_DEVICE_MAX];
+static oa_fd_device_inst_t g_device_insts[OA_FD_MAX];
+static oa_fd_device_priv_t g_device_privs[OA_FD_MAX];
+static const oa_fd_ops_t g_device_fd_ops;
+
+static int oa_device_path_prefix(const char *path, const char *prefix) {
+    unsigned long i = 0;
+    while (prefix[i]) {
+        if (!path[i] || path[i] != prefix[i]) {
+            return 0;
+        }
+        i++;
+    }
+    return 1;
+}
+
+static int oa_device_text_equal(const char *a, const char *b) {
+    unsigned long i = 0;
+    while (a[i] && a[i] == b[i]) {
+        i++;
+    }
+    return a[i] == b[i];
+}
+
+int oa_fd_device_register(const char *path_prefix,
+                          const oa_fd_device_ops_t *ops) {
+    if (!path_prefix || !path_prefix[0] || !ops || !ops->open) {
+        return -OA_FD_EINVAL;
+    }
+    unsigned long len = 0;
+    while (path_prefix[len]) {
+        len++;
+    }
+    if (len >= OA_FD_DEVICE_PREFIX_MAX) {
+        return -OA_FD_EINVAL;
+    }
+    for (int i = 0; i < OA_FD_DEVICE_MAX; i++) {
+        if (!g_device_classes[i].used) {
+            continue;
+        }
+        if (oa_device_text_equal(g_device_classes[i].prefix, path_prefix)) {
+            return g_device_classes[i].ops == ops ? 0 : -OA_FD_EEXIST;
+        }
+    }
+    int slot = -1;
+    for (int i = 0; i < OA_FD_DEVICE_MAX; i++) {
+        if (!g_device_classes[i].used) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot < 0) {
+        return -OA_FD_ENOSPC;
+    }
+    for (unsigned long i = 0; i <= len; i++) {
+        g_device_classes[slot].prefix[i] = path_prefix[i];
+    }
+    g_device_classes[slot].ops = ops;
+    g_device_classes[slot].used = 1;
+    return 0;
+}
+
+static oa_fd_device_inst_t *oa_device_inst_alloc(
+    const oa_fd_device_ops_t *ops, void *handle) {
+    for (int i = 0; i < OA_FD_MAX; i++) {
+        if (g_device_insts[i].used) {
+            continue;
+        }
+        oa_fd_device_inst_t *inst = &g_device_insts[i];
+        inst->used = 1;
+        inst->refs = 1;
+        inst->ops = ops;
+        inst->handle = handle;
+        return inst;
+    }
+    return 0;
+}
+
+static void oa_device_inst_release(oa_fd_device_inst_t *inst) {
+    if (!inst || !inst->used) {
+        return;
+    }
+    if (inst->refs > 1) {
+        inst->refs--;
+        return;
+    }
+    if (inst->ops && inst->ops->close) {
+        inst->ops->close(inst->handle);
+    }
+    inst->used = 0;
+    inst->refs = 0;
+    inst->ops = 0;
+    inst->handle = 0;
+}
+
+static int oa_fd_device_open_path(const char *path, int flags,
+                                  long *out_fd) {
+    if (!path || !out_fd) {
+        return 0;
+    }
+    int best = -1;
+    unsigned long best_len = 0;
+    for (int i = 0; i < OA_FD_DEVICE_MAX; i++) {
+        if (!g_device_classes[i].used ||
+            !g_device_classes[i].ops ||
+            !oa_device_path_prefix(path, g_device_classes[i].prefix)) {
+            continue;
+        }
+        unsigned long len = 0;
+        while (g_device_classes[i].prefix[len]) {
+            len++;
+        }
+        if (best < 0 || len > best_len) {
+            best = i;
+            best_len = len;
+        }
+    }
+    if (best < 0) {
+        return 0;
+    }
+    const oa_fd_device_ops_t *ops = g_device_classes[best].ops;
+    void *handle = 0;
+    int rc = ops->open(path, flags, &handle);
+    if (rc < 0 || !handle) {
+        *out_fd = rc < 0 ? rc : -OA_FD_ENODEV;
+        return 1;
+    }
+    oa_fd_device_inst_t *inst = oa_device_inst_alloc(ops, handle);
+    if (!inst) {
+        if (ops->close) {
+            ops->close(handle);
+        }
+        *out_fd = -OA_FD_EMFILE;
+        return 1;
+    }
+    int fd = oa_fd_alloc_virtual(&g_device_fd_ops, 0);
+    if (fd < 0) {
+        oa_device_inst_release(inst);
+        *out_fd = fd;
+        return 1;
+    }
+    g_device_privs[fd].inst = inst;
+    g_fds[fd].priv = &g_device_privs[fd];
+    *out_fd = fd;
+    return 1;
+}
+
+static oa_fd_device_priv_t *oa_device_priv(oa_fd_t *f) {
+    if (!f || !f->priv) {
+        return 0;
+    }
+    return (oa_fd_device_priv_t *)f->priv;
+}
+
+static long oa_device_read(oa_fd_t *f, void *buf, unsigned long len) {
+    (void)f;
+    (void)buf;
+    (void)len;
+    return -OA_FD_EINVAL;
+}
+
+static long oa_device_write(oa_fd_t *f, const void *buf, unsigned long len) {
+    (void)f;
+    (void)buf;
+    (void)len;
+    return -OA_FD_EINVAL;
+}
+
+static long oa_device_ioctl(oa_fd_t *f, unsigned long request, void *arg) {
+    oa_fd_device_priv_t *dev = oa_device_priv(f);
+    if (!dev || !dev->inst || !dev->inst->ops ||
+        !dev->inst->ops->ioctl) {
+        return -OA_FD_ENOTTY;
+    }
+    return dev->inst->ops->ioctl(dev->inst->handle, request, arg);
+}
+
+static long oa_device_mmap(oa_fd_t *f, unsigned long len, int prot,
+                           int flags, long off) {
+    oa_fd_device_priv_t *dev = oa_device_priv(f);
+    if (!dev || !dev->inst || !dev->inst->ops ||
+        !dev->inst->ops->mmap) {
+        return -OA_FD_ENOTSUP;
+    }
+    if (len == 0 || off < 0) {
+        return -OA_FD_EINVAL;
+    }
+    return dev->inst->ops->mmap(dev->inst->handle, len, prot, flags, off);
+}
+
+static long oa_device_munmap(oa_fd_t *f, void *addr, unsigned long len) {
+    oa_fd_device_priv_t *dev = oa_device_priv(f);
+    if (!dev || !dev->inst || !dev->inst->ops ||
+        !dev->inst->ops->munmap) {
+        return 0;
+    }
+    return dev->inst->ops->munmap(dev->inst->handle, addr, len);
+}
+
+static long oa_device_close(oa_fd_t *f) {
+    oa_fd_device_priv_t *dev = oa_device_priv(f);
+    if (dev && dev->inst) {
+        oa_device_inst_release(dev->inst);
+        dev->inst = 0;
+    }
+    return 0;
+}
+
+static int oa_device_poll(oa_fd_t *f) {
+    (void)f;
+    return OA_POLLOUT;
+}
+
+static long oa_device_dup(oa_fd_t *f, int newfd) {
+    oa_fd_device_priv_t *dev = oa_device_priv(f);
+    if (!dev || !dev->inst) {
+        return -OA_FD_EBADF;
+    }
+    int nfd = newfd < 0 ? oa_fd_alloc_virtual(&g_device_fd_ops, 0)
+                        : oa_fd_install_virtual(newfd, &g_device_fd_ops, 0);
+    if (nfd < 0) {
+        return nfd;
+    }
+    g_device_privs[nfd].inst = dev->inst;
+    g_fds[nfd].priv = &g_device_privs[nfd];
+    dev->inst->refs++;
+    return nfd;
+}
+
+static const oa_fd_ops_t g_device_fd_ops = {
+    .read = oa_device_read,
+    .write = oa_device_write,
+    .close = oa_device_close,
+    .lseek = oa_fd_stub_lseek,
+    .fstat = oa_fd_stub_fstat,
+    .ioctl = oa_device_ioctl,
+    .mmap = oa_device_mmap,
+    .munmap = oa_device_munmap,
+    .poll = oa_device_poll,
+    .fsync = oa_fd_stub_fsync,
+    .dup = oa_device_dup,
+    .set_nonblock = 0,
+};
+
+void *oa_fd_device_handle(int fd, const oa_fd_device_ops_t *ops) {
+    if (!ops) {
+        return 0;
+    }
+    oa_fd_t *f = oa_fd_slot(fd);
+    if (!f || !f->ops || f->ops != &g_device_fd_ops) {
+        return 0;
+    }
+    oa_fd_device_priv_t *dev = oa_device_priv(f);
+    if (!dev || !dev->inst || dev->inst->ops != ops) {
+        return 0;
+    }
+    return dev->inst->handle;
 }
 
 static const oa_fd_ops_t g_eventfd_ops;
@@ -819,6 +1107,17 @@ static oa_fd_t *oa_fd_get(int fd) {
     return f && f->ops ? f : 0;
 }
 
+long oa_open(const char *path, int flags, int mode) {
+    long fd = -1;
+    if (oa_fd_device_open_path(path, flags, &fd)) {
+        return fd;
+    }
+    if (!oa_backend_fd_ops.open) {
+        return -OA_FD_ENOTSUP;
+    }
+    return oa_backend_fd_ops.open(path, flags, mode);
+}
+
 long oa_close(int fd) {
     oa_fd_t *f = oa_fd_slot(fd);
     if (!f || !f->ops) {
@@ -856,6 +1155,17 @@ long oa_lseek(int fd, long offset, int whence) {
 long oa_fstat(int fd, oa_stat_t *st) {
     oa_fd_t *f = oa_fd_get(fd);
     return f ? f->ops->fstat(f, st) : -OA_FD_EBADF;
+}
+
+long oa_ioctl(int fd, unsigned long request, void *arg) {
+    oa_fd_t *f = oa_fd_get(fd);
+    if (!f) {
+        return -OA_FD_EBADF;
+    }
+    if (!f->ops->ioctl) {
+        return -OA_FD_ENOTTY;
+    }
+    return f->ops->ioctl(f, request, arg);
 }
 
 long oa_fsync(int fd) {

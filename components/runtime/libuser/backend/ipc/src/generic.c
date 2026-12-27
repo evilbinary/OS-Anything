@@ -86,7 +86,7 @@ static void ipc_fd_track(int fd, const char *path, unsigned long cursor) {
     slot->cursor = cursor;
 }
 
-long oa_open(const char *path, int flags, int mode) {
+static long backend_open(const char *path, int flags, int mode) {
     (void)mode;
     char abs[FS_IPC_MAX_PATH];
     if (fs_abs_path(path, abs, sizeof(abs)) != 0) {
@@ -573,6 +573,7 @@ long oa_read_line(char *buf, int max) {
 }
 
 const oa_fd_ops_t oa_backend_fd_ops = {
+    .open = backend_open,
     .read = backend_read,
     .write = backend_write,
     .write_sync = backend_write_sync,
