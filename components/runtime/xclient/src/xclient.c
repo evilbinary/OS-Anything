@@ -434,7 +434,7 @@ unsigned int xclient_window_buffer_scale(xclient_window_t win) {
 }
 
 static int present_common(xclient_window_t win, int partial, int x, int y,
-                          unsigned int w, unsigned int h) {
+                          unsigned int w, unsigned int h, unsigned int flags) {
     xclient_local_window_t *wnd = find_window(win);
     if (!wnd) {
         return -22;
@@ -467,6 +467,9 @@ static int present_common(xclient_window_t win, int partial, int x, int y,
                            (((unsigned long)(unsigned int)y & 0xFFFFUL) << 16);
             msg.words[8] = ((unsigned long)w & 0xFFFFUL) |
                            (((unsigned long)h & 0xFFFFUL) << 16);
+            if ((flags & XCLIENT_PRESENT_FLAG_NO_FPS) != 0) {
+                msg.words[8] |= (1UL << 63);
+            }
         }
     }
     long rc = xclient_call(&msg);
@@ -474,12 +477,18 @@ static int present_common(xclient_window_t win, int partial, int x, int y,
 }
 
 int xclient_window_present(xclient_window_t win) {
-    return present_common(win, 0, 0, 0, 0, 0);
+    return present_common(win, 0, 0, 0, 0, 0, 0);
 }
 
 int xclient_window_present_rect(xclient_window_t win, int x, int y,
                                 unsigned int w, unsigned int h) {
-    return present_common(win, 1, x, y, w, h);
+    return present_common(win, 1, x, y, w, h, 0);
+}
+
+int xclient_window_present_rect_flags(xclient_window_t win, int x, int y,
+                                      unsigned int w, unsigned int h,
+                                      unsigned int flags) {
+    return present_common(win, 1, x, y, w, h, flags);
 }
 
 int xclient_window_move(xclient_window_t win, int x, int y) {

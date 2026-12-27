@@ -1956,7 +1956,7 @@ static void render_frame(int present, unsigned int present_id) {
  * screen.  This keeps delayed client presents from flashing during a move
  * or resize drag. */
 static void render_window_present(xserver_window_t *w, int partial, int dx,
-                                  int dy, int dw, int dh) {
+                                  int dy, int dw, int dh, int count_fps) {
     if (!g_display_ready || !w) {
         return;
     }
@@ -2039,7 +2039,9 @@ static void render_window_present(xserver_window_t *w, int partial, int dx,
         cursor_flush_logical(old_cx, old_cy);
     }
     cursor_flush_logical(g_cursor_drawn_x, g_cursor_drawn_y);
-    fps_note_frame();
+    if (count_fps) {
+        fps_note_frame();
+    }
     fps_draw_osd();
     log_present_checksum(w->id);
 }
@@ -2311,6 +2313,7 @@ static void handle_message(mk_msg_t *msg) {
             }
             int partial = 0;
             int dmg_x = 0, dmg_y = 0, dmg_w = 0, dmg_h = 0;
+            int count_fps = ((msg->words[8] >> 63) & 1UL) == 0;
             if ((msg->words[8] & 0xFFFFUL) != 0 &&
                 ((msg->words[8] >> 16) & 0xFFFFUL) != 0) {
                 dmg_x = (int)(msg->words[7] & 0xFFFFUL);
@@ -2325,7 +2328,8 @@ static void handle_message(mk_msg_t *msg) {
                 g_dirty = 0;
                 drag_reset();
             } else {
-                render_window_present(w, partial, dmg_x, dmg_y, dmg_w, dmg_h);
+                render_window_present(w, partial, dmg_x, dmg_y, dmg_w, dmg_h,
+                                      count_fps);
             }
             xs_perf_note(xs_perf_ns() - _pt0);
             msg->code = 0;

@@ -192,6 +192,10 @@ int xclient_window_present(xclient_window_t win);
  * full-window present. */
 int xclient_window_present_rect(xclient_window_t win, int x, int y,
                                 unsigned int w, unsigned int h);
+#define XCLIENT_PRESENT_FLAG_NO_FPS 1U
+int xclient_window_present_rect_flags(xclient_window_t win, int x, int y,
+                                      unsigned int w, unsigned int h,
+                                      unsigned int flags);
 int xclient_window_move(xclient_window_t win, int x, int y);
 int xclient_window_show(xclient_window_t win, int show);
 int xclient_window_set_title(xclient_window_t win, const char *title);
