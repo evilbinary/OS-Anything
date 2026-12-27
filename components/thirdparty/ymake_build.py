@@ -53,23 +53,29 @@ def main(argv: list[str] | None = None) -> int:
     if not ymake:
         print("[ymake] ymake not found in PATH", file=sys.stderr)
         return 1
-    cmd = [ymake]
-    if not _has_option(args, "-v"):
-        # ymake swallows build exceptions unless verbose is debug.
-        cmd += ["-v", "D"]
-    if not _has_option(args, "-j"):
+    ymake_args = list(args)
+    if not _has_option(ymake_args, "-j"):
         jobs = os.environ.get("OSA_JOBS") or str(min(8, os.cpu_count() or 4))
-        cmd += ["-j", jobs]
-    cmd += args
-    proc = subprocess.run(
-        cmd,
-        cwd=project_dir,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-    )
-    lines = _clean_lines((proc.stdout or "") + "\n" + (proc.stderr or ""))
+        ymake_args += ["-j", jobs]
+
+    def run(extra: list[str]):
+        return subprocess.run(
+            [ymake, *extra, *ymake_args],
+            cwd=project_dir,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+
+    proc = run([])
+    output = (proc.stdout or "") + "\n" + (proc.stderr or "")
+    if proc.returncode != 0 and not _has_option(ymake_args, "-v"):
+        # Verbose debug is expensive on success; only pay for it to surface
+        # swallowed build exceptions when the quiet run fails.
+        debug = run(["-v", "D"])
+        output = (debug.stdout or "") + "\n" + (debug.stderr or "")
+    lines = _clean_lines(output)
     if proc.returncode != 0:
         for line in lines[-80:]:
             print(line, file=sys.stderr)

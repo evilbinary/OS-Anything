@@ -10,8 +10,9 @@ import re
 from collections.abc import Callable
 from pathlib import Path
 
-import yaml
 from jsonschema import Draft202012Validator
+
+from . import util
 
 SCHEMAS = {
     "Component": "component.schema.yml",
@@ -45,8 +46,7 @@ def load_schema(root: Path, kind: str) -> dict:
     if schema is not None:
         return schema
     path = Path(root_key) / "contracts" / _schema_name(kind)
-    with path.open("r", encoding="utf-8") as f:
-        schema = yaml.safe_load(f)
+    schema = util.load_yaml(path)
     _SCHEMA_CACHE[cache_key] = schema
     return schema
 
@@ -79,8 +79,7 @@ def _load_validated_doc(root: Path, path: Path) -> dict:
     cache_key = (str(root), str(path), stat.st_mtime_ns, stat.st_size)
     doc = _DOC_CACHE.get(cache_key)
     if doc is None:
-        with path.open("r", encoding="utf-8") as f:
-            doc = yaml.safe_load(f)
+        doc = util.load_yaml(path)
         validate_doc(root, doc)
         _DOC_CACHE[cache_key] = doc
     return copy.deepcopy(doc)
@@ -206,8 +205,7 @@ def list_components(root: Path) -> list[dict]:
     for path in component_dirs(root):
         manifest = path / "component.yml"
         try:
-            with manifest.open("r", encoding="utf-8") as f:
-                doc = yaml.safe_load(f)
+            doc = util.load_yaml(manifest)
             validate_doc(root, doc)
             if path.parent != base:
                 doc["category"] = path.parent.name
@@ -319,8 +317,7 @@ def list_interfaces(root: Path) -> list[dict]:
             continue
         seen.add(path)
         try:
-            with path.open("r", encoding="utf-8") as f:
-                doc = yaml.safe_load(f)
+            doc = util.load_yaml(path)
             validate_doc(root, doc)
             items.append(doc)
         except Exception as exc:
@@ -329,9 +326,7 @@ def list_interfaces(root: Path) -> list[dict]:
 
 
 def load_system(path: Path) -> dict:
-    with Path(path).open("r", encoding="utf-8") as f:
-        doc = yaml.safe_load(f)
-    return doc
+    return util.load_yaml(Path(path))
 
 
 THIRD_PARTY_PREFIX = "$third_party/"
@@ -425,8 +420,7 @@ def _validate_binding_convention(root: Path, path: Path, doc: dict) -> None:
 def validate_file(root: Path, path: Path) -> dict:
     root = Path(root)
     path = Path(path)
-    with path.open("r", encoding="utf-8") as f:
-        doc = yaml.safe_load(f)
+    doc = util.load_yaml(path)
     validate_doc(root, doc)
     kind = doc.get("kind")
     if kind == "Interface":

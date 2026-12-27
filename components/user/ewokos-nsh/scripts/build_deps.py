@@ -86,7 +86,8 @@ def _state_hash(extra: list[Path], roots: list[Path]) -> str:
     digest.update(b"\0")
     seen: set[Path] = set()
     files: list[Path] = []
-    for root in [Path(__file__), *extra, *roots]:
+    for raw_root in [Path(__file__), *extra, *roots]:
+        root = raw_root.resolve()
         if root.is_file():
             candidates = [root]
         elif root.is_dir():
@@ -102,16 +103,15 @@ def _state_hash(extra: list[Path], roots: list[Path]) -> str:
         else:
             continue
         for path in candidates:
-            resolved = path.resolve()
-            if resolved in seen:
+            if path in seen:
                 continue
-            seen.add(resolved)
+            seen.add(path)
             files.append(path)
     for path in files:
         try:
-            rel = path.resolve().relative_to(ROOT).as_posix()
+            rel = path.relative_to(ROOT).as_posix()
         except ValueError:
-            rel = str(path.resolve())
+            rel = str(path)
         digest.update(rel.encode("utf-8"))
         digest.update(b"\0")
         with path.open("rb") as handle:
