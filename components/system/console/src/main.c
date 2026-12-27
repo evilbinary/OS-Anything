@@ -28,6 +28,7 @@ static mk_msg_t g_read_msg;
 static char g_read_line[CONSOLE_LINE_MAX];
 static unsigned long g_read_len;
 static unsigned long g_read_max;
+static int g_log_enabled = 1;
 
 static void uart_write(const char *text, unsigned long len) {
     serial_write(text, len);
@@ -51,6 +52,9 @@ static void log_forward(const char *text, unsigned long len) {
 }
 
 static void console_emit(const char *text, unsigned long len) {
+    if (!g_log_enabled) {
+        return;
+    }
     uart_write(text, len);
     fb_console_write(text, len);
     log_forward(text, len);
@@ -191,6 +195,12 @@ int main(void) {
         fb_debug = oa_instance_config_get_int("console", "fb_debug", 0);
     }
     fb_console_init(fb_debug);
+    int log_enable =
+        oa_instance_config_get_int("console", "config.log_enable", -1);
+    if (log_enable < 0) {
+        log_enable = oa_instance_config_get_int("console", "log_enable", 1);
+    }
+    g_log_enabled = log_enable != 0;
     char date[32];
     format_utc_date(oa_clock_ms_for(0), date, sizeof(date));
     char online[128];
