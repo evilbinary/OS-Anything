@@ -11,6 +11,7 @@
 
 #include "fb_console.h"
 #include "fs.h"
+#include "libuser.h"
 #include "mk.h"
 #include "oa_config.h"
 #include "serial.h"
@@ -234,7 +235,6 @@ static int console_read_begin(mk_msg_t *msg) {
 
 int main(void) {
     mk_msg_t msg;
-    static const char online[] = "[console] microkernel console online\n";
 
     serial_init_with_base(UART_BASE, 0);
     int fb_debug = oa_instance_config_get_int("console", "config.fb_debug", -1);
@@ -246,7 +246,17 @@ int main(void) {
     if (!g_log_path) {
         g_log_path = oa_instance_config_get("console", "log_file");
     }
-    console_emit(online, sizeof(online) - 1);
+    char online[96];
+    int online_len = oa_snprintf(
+        online, sizeof(online),
+        "[console] microkernel console online t=%ldms\n",
+        mk_monotonic_ms());
+    if (online_len > 0) {
+        unsigned long n = (unsigned long)online_len < sizeof(online)
+                              ? (unsigned long)online_len
+                              : sizeof(online) - 1;
+        console_emit(online, n);
+    }
     mk_service_register("console", 1, MK_EP_CONSOLE);
     uart_rx_enable();
     long irq = mk_irq_attach(MK_IRQ_ROLE_UART, MK_EVENT_UART);
