@@ -35,14 +35,32 @@ tests:
     include:
       - include
     timeout: 30
+  - id: liboa-drm-msm-unit
+    source: tests/test_oa_drm_msm.c
+    sources:
+      - src/oa_drm_core.c
+      - src/oa_drm_msm.c
+      - src/oa_drm_libdrm.c
+    include:
+      - include
+      - ../../common/include
+    timeout: 30
 
 implementations:
   default:
     source: src/oa_drm_core.c
+    sources:
+      - src/oa_drm_msm.c
+      - src/oa_drm_libdrm.c
     include:
       - include
-    description: 通用 DRM 兼容核心（无厂商 ioctl）
+      - ../../common/include
+    description: 通用 DRM 兼容核心、msm adapter 与最小 libdrm shim
     user:
       source: src/oa_drm_core.c
+      sources:
+        - src/oa_drm_msm.c
+        - src/oa_drm_libdrm.c
       include:
         - include
+        - ../../common/include

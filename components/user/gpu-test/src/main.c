@@ -14,6 +14,9 @@
 #include "fs.h"
 #include "gpu.h"
 #include "gpu_low.h"
+#include "oa_drm.h"
+#include "oa_drm_msm.h"
+#include "xf86drm.h"
 #include "libuser.h"
 #include "mk.h"
 
@@ -735,6 +738,121 @@ static int low_test(int dev) {
     return submit_ok && param_ok && func_ok && abort_ok && many_ok ? 0 : -1;
 }
 
+static int drm_test(void) {
+    char buf[192];
+    int fd = drmOpenWithType("msm", 0, DRM_NODE_RENDER);
+    if (fd < 0) {
+        oa_snprintf(buf, sizeof(buf), "drm open failed rc=%d", fd);
+        log_line(buf);
+        return -1;
+    }
+    drmVersionPtr ver = drmGetVersion(fd);
+    int ver_ok = ver && ver->name && strcmp(ver->name, "msm") == 0 &&
+                 ver->version_major == 1 && ver->version_minor >= 4;
+    if (ver) {
+        drmFreeVersion(ver);
+    }
+    struct oa_drm_msm_param p;
+    memset(&p, 0, sizeof(p));
+    p.pipe = OA_DRM_MSM_PIPE_3D0;
+    p.param = OA_DRM_MSM_PARAM_GPU_ID;
+    int rc = drmCommandWriteRead(fd, OA_DRM_MSM_GET_PARAM, &p,
+                                 sizeof(p));
+    int param_ok = rc == 0 && p.value == 690ull;
+
+    struct oa_drm_msm_gem_new gn = {
+        .size = 4096u,
+        .flags = OA_DRM_MSM_BO_WC,
+    };
+    rc = drmCommandWriteRead(fd, OA_DRM_MSM_GEM_NEW, &gn, sizeof(gn));
+    uint32_t handle = gn.handle;
+    struct oa_drm_msm_gem_info gi = {
+        .handle = handle,
+        .info = OA_DRM_MSM_INFO_GET_IOVA,
+    };
+    int info_rc = rc == 0
+                      ? drmCommandWriteRead(fd, OA_DRM_MSM_GEM_INFO, &gi,
+                                            sizeof(gi))
+                      : rc;
+    unsigned long long iova = gi.value;
+    gi.info = OA_DRM_MSM_INFO_GET_OFFSET;
+    if (info_rc == 0) {
+        info_rc = drmCommandWriteRead(fd, OA_DRM_MSM_GEM_INFO, &gi,
+                                      sizeof(gi));
+    }
+    unsigned long long offset = gi.value;
+    void *va = 0;
+    uint64_t map_size = 0;
+    if (info_rc == 0) {
+        info_rc = oa_drm_fd_map(fd, offset, &va, &map_size);
+    }
+    int submit_rc = -1;
+    int wait_rc = -1;
+    int magic_ok = 0;
+    if (info_rc == 0 && va && map_size >= 4096u) {
+        memset(va, 0, 4096u);
+        static const u32 magic[4] = {
+            0x13579bdfu, 0x2468ace0u, 0x0badc0deu, 0xfeedfaceu,
+        };
+        u32 *cmd = (u32 *)va;
+        u64 dst = iova + 256u;
+        u32 n = 0;
+        cmd[n++] = pm4_pkt7(LOW_CP_MEM_WRITE, 6);
+        cmd[n++] = (u32)dst;
+        cmd[n++] = (u32)(dst >> 32);
+        for (u32 i = 0; i < 4u; i++) {
+            cmd[n++] = magic[i];
+        }
+        (void)mk_cache_flush((unsigned long)(uintptr_t)va, 4096u);
+        struct oa_drm_msm_gem_submit_bo sb = {
+            .flags = OA_DRM_MSM_SUBMIT_BO_READ |
+                     OA_DRM_MSM_SUBMIT_BO_WRITE,
+            .handle = handle,
+        };
+        struct oa_drm_msm_gem_submit_cmd sc = {
+            .type = OA_DRM_MSM_SUBMIT_CMD_BUF,
+            .submit_idx = 0,
+            .submit_offset = 0,
+            .size = n * 4u,
+            .nr_relocs = 0,
+        };
+        struct oa_drm_msm_gem_submit sub;
+        memset(&sub, 0, sizeof(sub));
+        sub.flags = OA_DRM_MSM_PIPE_3D0;
+        sub.nr_bos = 1;
+        sub.nr_cmds = 1;
+        sub.bos = (uint64_t)(uintptr_t)&sb;
+        sub.cmds = (uint64_t)(uintptr_t)&sc;
+        submit_rc = drmCommandWriteRead(fd, OA_DRM_MSM_GEM_SUBMIT, &sub,
+                                        sizeof(sub));
+        if (submit_rc == 0) {
+            struct oa_drm_msm_wait_fence wf;
+            memset(&wf, 0, sizeof(wf));
+            wf.fence = sub.fence;
+            wf.timeout.tv_sec = 1000000;
+            wait_rc = drmCommandWrite(fd, OA_DRM_MSM_WAIT_FENCE, &wf,
+                                      sizeof(wf));
+        }
+        volatile u32 *mem =
+            (volatile u32 *)((unsigned char *)va + 256u);
+        magic_ok = mem[0] == magic[0] && mem[1] == magic[1] &&
+                   mem[2] == magic[2] && mem[3] == magic[3];
+    }
+    if (handle != 0) {
+        struct oa_drm_gem_close gc = {.handle = handle};
+        (void)drmIoctl(fd, OA_DRM_IOCTL_GEM_CLOSE, &gc);
+    }
+    (void)drmClose(fd);
+    int ok = ver_ok && param_ok && info_rc == 0 && submit_rc == 0 &&
+             wait_rc == 0 && magic_ok;
+    oa_snprintf(buf, sizeof(buf),
+                "drm %s ver=%d param=%d info=%d submit=%d wait=%d magic=%d",
+                ok_text(ok), ver_ok, param_ok, info_rc, submit_rc, wait_rc,
+                magic_ok);
+    log_line(buf);
+    return ok ? 0 : -1;
+}
+
 int main(void) {
     char buf[160];
     int dev = gpu_open("gpu0");
@@ -756,11 +874,12 @@ int main(void) {
     int high_ok = comp_test(dev) == 0 && large_test(dev) == 0;
     (void)bench_test(dev);
     int low_ok = low_test(dev) == 0;
-    oa_snprintf(buf, sizeof(buf), "result high=%s low=%s", ok_text(high_ok),
-                ok_text(low_ok));
+    int drm_ok = drm_test() == 0;
+    oa_snprintf(buf, sizeof(buf), "result high=%s low=%s drm=%s",
+                ok_text(high_ok), ok_text(low_ok), ok_text(drm_ok));
     log_line(buf);
     flush_log();
     (void)gpu_close(dev);
-    mk_exit(high_ok && low_ok ? 0 : 1);
-    return high_ok && low_ok ? 0 : 1;
+    mk_exit(high_ok && low_ok && drm_ok ? 0 : 1);
+    return high_ok && low_ok && drm_ok ? 0 : 1;
 }

@@ -39,6 +39,7 @@ typedef struct {
 
 static oa_drm_device_entry_t g_devices[OA_DRM_MAX_DEVICES];
 static oa_drm_file_t g_files[OA_DRM_MAX_FILES];
+static oa_drm_file_t *g_fds[OA_DRM_MAX_FDS];
 
 static bool oa_drm_device_valid(int index) {
     return index >= 0 && index < OA_DRM_MAX_DEVICES &&
@@ -272,4 +273,90 @@ int oa_drm_mmap_offset_lookup(const oa_drm_file_t *file, uint64_t offset,
         }
     }
     return -22;
+}
+
+static int oa_drm_fd_slot(int fd) {
+    if (fd < OA_DRM_FD_BASE || fd >= OA_DRM_FD_BASE + OA_DRM_MAX_FDS) {
+        return -1;
+    }
+    int slot = fd - OA_DRM_FD_BASE;
+    return g_fds[slot] ? slot : -1;
+}
+
+int oa_drm_fd_open(int device_index) {
+    oa_drm_file_t *file = oa_drm_file_open(device_index);
+    if (!file) {
+        return -12;
+    }
+    for (int i = 0; i < OA_DRM_MAX_FDS; i++) {
+        if (!g_fds[i]) {
+            g_fds[i] = file;
+            return OA_DRM_FD_BASE + i;
+        }
+    }
+    oa_drm_file_close(file);
+    return -12;
+}
+
+int oa_drm_fd_open_name(const char *adapter_name) {
+    int index = oa_drm_device_find(adapter_name);
+    if (index < 0) {
+        return index;
+    }
+    return oa_drm_fd_open(index);
+}
+
+int oa_drm_fd_open_path(const char *path) {
+    if (!path || strncmp(path, "/dev/dri/", 9) != 0) {
+        return -22;
+    }
+    for (int i = 0; i < OA_DRM_MAX_DEVICES; i++) {
+        if (oa_drm_device_valid(i)) {
+            return oa_drm_fd_open(i);
+        }
+    }
+    return -2;
+}
+
+int oa_drm_file_device_index(const oa_drm_file_t *file) {
+    return file && file->used ? file->device_index : -1;
+}
+
+int oa_drm_fd_close(int fd) {
+    int slot = oa_drm_fd_slot(fd);
+    if (slot < 0) {
+        return -22;
+    }
+    oa_drm_file_close(g_fds[slot]);
+    g_fds[slot] = 0;
+    return 0;
+}
+
+oa_drm_file_t *oa_drm_fd_file(int fd) {
+    int slot = oa_drm_fd_slot(fd);
+    return slot < 0 ? 0 : g_fds[slot];
+}
+
+int oa_drm_fd_ioctl(int fd, unsigned long request, void *arg) {
+    oa_drm_file_t *file = oa_drm_fd_file(fd);
+    return file ? oa_drm_file_ioctl(file, request, arg) : -22;
+}
+
+int oa_drm_fd_mmap_lookup(int fd, uint64_t offset, uint32_t *handle) {
+    oa_drm_file_t *file = oa_drm_fd_file(fd);
+    return file ? oa_drm_mmap_offset_lookup(file, offset, handle) : -22;
+}
+
+int oa_drm_fd_map(int fd, uint64_t offset, void **addr, uint64_t *size) {
+    oa_drm_file_t *file = oa_drm_fd_file(fd);
+    if (!file || !addr || !size || !file->adapter ||
+        !file->adapter->map) {
+        return -22;
+    }
+    uint32_t handle = 0;
+    int rc = oa_drm_mmap_offset_lookup(file, offset, &handle);
+    if (rc != 0) {
+        return rc;
+    }
+    return file->adapter->map(file, handle, addr, size);
 }
