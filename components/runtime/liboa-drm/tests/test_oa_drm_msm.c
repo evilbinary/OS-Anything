@@ -11,6 +11,8 @@
 #include "xf86drm.h"
 #include "gpu.h"
 #include "gpu_low.h"
+#include "libuser.h"
+#include "libuser_fd.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -269,34 +271,37 @@ static int test_params_and_bo(void) {
     memset(&p, 0, sizeof(p));
     p.pipe = OA_DRM_MSM_PIPE_3D0;
     p.param = OA_DRM_MSM_PARAM_GPU_ID;
-    CHECK(oa_drm_fd_ioctl(0, OA_DRM_IOCTL_MSM_GET_PARAM, &p) == -22);
+    CHECK(oa_drm_file_ioctl(0, OA_DRM_IOCTL_MSM_GET_PARAM, &p) == -22);
 
-    int fd = oa_drm_fd_open_name("msm");
-    CHECK(fd >= OA_DRM_FD_BASE);
+    CHECK(oa_drm_file_open(1) == 0);
+    oa_drm_file_t *file = oa_drm_file_open(0);
+    CHECK(file != 0);
     CHECK(g_gpu_opens == 1);
-    CHECK(oa_drm_fd_open_name("missing") < 0);
+    CHECK(oa_drm_file_open_path("/dev/other") == 0);
+    CHECK(g_gpu_opens == 1);
 
-    CHECK(oa_drm_fd_ioctl(fd, OA_DRM_IOCTL_MSM_GET_PARAM, &p) == 0);
+    CHECK(oa_drm_file_ioctl(file, OA_DRM_IOCTL_MSM_GET_PARAM, &p) == 0);
     CHECK(p.value == 690ull);
     p.param = OA_DRM_MSM_PARAM_CHIP_ID;
-    CHECK(oa_drm_fd_ioctl(fd, OA_DRM_IOCTL_MSM_GET_PARAM, &p) == 0);
+    CHECK(oa_drm_file_ioctl(file, OA_DRM_IOCTL_MSM_GET_PARAM, &p) == 0);
     CHECK(p.value == 0x06090000ull);
     p.param = OA_DRM_MSM_PARAM_UBWC_SWIZZLE;
-    CHECK(oa_drm_fd_ioctl(fd, OA_DRM_IOCTL_MSM_GET_PARAM, &p) == 0);
+    CHECK(oa_drm_file_ioctl(file, OA_DRM_IOCTL_MSM_GET_PARAM, &p) == 0);
     CHECK(p.value == 7);
     p.param = 0xff;
-    CHECK(oa_drm_fd_ioctl(fd, OA_DRM_IOCTL_MSM_GET_PARAM, &p) == -95);
+    CHECK(oa_drm_file_ioctl(file, OA_DRM_IOCTL_MSM_GET_PARAM, &p) == -95);
 
     struct oa_drm_msm_submitqueue sq = {0};
     sq.prio = 0;
-    CHECK(oa_drm_fd_ioctl(fd, OA_DRM_IOCTL_MSM_SUBMITQUEUE_NEW, &sq) == 0);
+    CHECK(oa_drm_file_ioctl(file, OA_DRM_IOCTL_MSM_SUBMITQUEUE_NEW, &sq) ==
+          0);
     CHECK(sq.id == 0);
 
     struct oa_drm_msm_gem_new gn = {
         .size = 4096,
         .flags = OA_DRM_MSM_BO_WC | OA_DRM_MSM_BO_SCANOUT,
     };
-    CHECK(oa_drm_fd_ioctl(fd, OA_DRM_IOCTL_MSM_GEM_NEW, &gn) == 0);
+    CHECK(oa_drm_file_ioctl(file, OA_DRM_IOCTL_MSM_GEM_NEW, &gn) == 0);
     uint32_t handle = gn.handle;
     CHECK(handle != 0);
 
@@ -304,21 +309,21 @@ static int test_params_and_bo(void) {
         .handle = handle,
         .info = OA_DRM_MSM_INFO_GET_IOVA,
     };
-    CHECK(oa_drm_fd_ioctl(fd, OA_DRM_IOCTL_MSM_GEM_INFO, &gi) == 0);
+    CHECK(oa_drm_file_ioctl(file, OA_DRM_IOCTL_MSM_GEM_INFO, &gi) == 0);
     CHECK(gi.value != 0);
     unsigned long long iova = gi.value;
     gi.info = OA_DRM_MSM_INFO_GET_OFFSET;
-    CHECK(oa_drm_fd_ioctl(fd, OA_DRM_IOCTL_MSM_GEM_INFO, &gi) == 0);
+    CHECK(oa_drm_file_ioctl(file, OA_DRM_IOCTL_MSM_GEM_INFO, &gi) == 0);
     CHECK(gi.value != 0);
     uint32_t mmap_handle = 0;
-    CHECK(oa_drm_fd_mmap_lookup(fd, gi.value, &mmap_handle) == 0);
+    CHECK(oa_drm_mmap_offset_lookup(file, gi.value, &mmap_handle) == 0);
     CHECK(mmap_handle == handle);
     void *mapped = 0;
     uint64_t mapped_size = 0;
-    CHECK(oa_drm_fd_map(fd, gi.value, &mapped, &mapped_size) == 0);
+    CHECK(oa_drm_file_map(file, gi.value, &mapped, &mapped_size) == 0);
     CHECK(mapped != 0 && mapped_size == 4096);
     gi.info = OA_DRM_MSM_INFO_GET_FLAGS;
-    CHECK(oa_drm_fd_ioctl(fd, OA_DRM_IOCTL_MSM_GEM_INFO, &gi) == 0);
+    CHECK(oa_drm_file_ioctl(file, OA_DRM_IOCTL_MSM_GEM_INFO, &gi) == 0);
     CHECK(gi.value == (OA_DRM_MSM_BO_WC | OA_DRM_MSM_BO_SCANOUT));
 
     unsigned int meta[2] = {0x12345678u, 0x9abcdef0u};
@@ -328,7 +333,7 @@ static int test_params_and_bo(void) {
         .value = (uint64_t)(uintptr_t)meta,
         .len = sizeof(meta),
     };
-    CHECK(oa_drm_fd_ioctl(fd, OA_DRM_IOCTL_MSM_GEM_INFO, &setm) == 0);
+    CHECK(oa_drm_file_ioctl(file, OA_DRM_IOCTL_MSM_GEM_INFO, &setm) == 0);
     unsigned int got[2] = {0};
     struct oa_drm_msm_gem_info getm = {
         .handle = handle,
@@ -336,7 +341,7 @@ static int test_params_and_bo(void) {
         .value = (uint64_t)(uintptr_t)got,
         .len = sizeof(got),
     };
-    CHECK(oa_drm_fd_ioctl(fd, OA_DRM_IOCTL_MSM_GEM_INFO, &getm) == 0);
+    CHECK(oa_drm_file_ioctl(file, OA_DRM_IOCTL_MSM_GEM_INFO, &getm) == 0);
     CHECK(got[0] == meta[0] && got[1] == meta[1]);
 
     struct oa_drm_msm_gem_cpu_prep prep = {
@@ -345,9 +350,14 @@ static int test_params_and_bo(void) {
               OA_DRM_MSM_PREP_BOOST,
         .timeout = {.tv_sec = 100, .tv_nsec = 500000000ll},
     };
-    CHECK(oa_drm_fd_ioctl(fd, OA_DRM_IOCTL_MSM_GEM_CPU_PREP, &prep) == 0);
+    CHECK(oa_drm_file_ioctl(file, OA_DRM_IOCTL_MSM_GEM_CPU_PREP, &prep) ==
+          0);
     CHECK(g_cpu_prep_op == (GPU_BO_PREP_READ | GPU_BO_PREP_WRITE));
     CHECK(g_cpu_prep_timeout == 500);
+    CHECK(oa_drm_file_ioctl(file, OA_DRM_IOCTL_MSM_GEM_CPU_FINI,
+                            &(struct oa_drm_msm_gem_cpu_fini){.handle =
+                                                                   handle}) ==
+          0);
 
     struct oa_drm_msm_gem_submit_bo sb = {
         .flags = OA_DRM_MSM_SUBMIT_BO_READ | OA_DRM_MSM_SUBMIT_BO_WRITE,
@@ -369,7 +379,7 @@ static int test_params_and_bo(void) {
     submit.cmds = (uint64_t)(uintptr_t)&sc;
     g_cmd_count = 0;
     g_bo_count = 0;
-    CHECK(oa_drm_fd_ioctl(fd, OA_DRM_IOCTL_MSM_GEM_SUBMIT, &submit) == 0);
+    CHECK(oa_drm_file_ioctl(file, OA_DRM_IOCTL_MSM_GEM_SUBMIT, &submit) == 0);
     CHECK(submit.fence != 0);
     CHECK(submit.fence_fd == -1);
     CHECK(sb.presumed == iova);
@@ -381,16 +391,16 @@ static int test_params_and_bo(void) {
     memset(&wf, 0, sizeof(wf));
     wf.fence = submit.fence;
     wf.timeout.tv_sec = 200;
-    CHECK(oa_drm_fd_ioctl(fd, OA_DRM_IOCTL_MSM_WAIT_FENCE, &wf) == 0);
+    CHECK(oa_drm_file_ioctl(file, OA_DRM_IOCTL_MSM_WAIT_FENCE, &wf) == 0);
     CHECK(g_fence_wait_calls == 1);
     CHECK(g_fence_destroy_calls == 1);
-    CHECK(oa_drm_fd_ioctl(fd, OA_DRM_IOCTL_MSM_WAIT_FENCE, &wf) == 0);
+    CHECK(oa_drm_file_ioctl(file, OA_DRM_IOCTL_MSM_WAIT_FENCE, &wf) == 0);
     CHECK(g_fence_wait_calls == 1);
 
     sc.nr_relocs = 1;
     submit.flags = OA_DRM_MSM_PIPE_3D0;
     unsigned long long old_fence = submit.fence;
-    CHECK(oa_drm_fd_ioctl(fd, OA_DRM_IOCTL_MSM_GEM_SUBMIT, &submit) == -95);
+    CHECK(oa_drm_file_ioctl(file, OA_DRM_IOCTL_MSM_GEM_SUBMIT, &submit) == -95);
     CHECK(g_job_aborts >= 1);
     sc.nr_relocs = 0;
     submit.fence = (uint32_t)old_fence;
@@ -399,17 +409,68 @@ static int test_params_and_bo(void) {
         .handle = handle,
         .madv = OA_DRM_MSM_MADV_WILLNEED,
     };
-    CHECK(oa_drm_fd_ioctl(fd, OA_DRM_IOCTL_MSM_GEM_MADVISE, &madv) == 0);
+    CHECK(oa_drm_file_ioctl(file, OA_DRM_IOCTL_MSM_GEM_MADVISE, &madv) == 0);
     CHECK(madv.retained == 1);
 
     struct oa_drm_gem_close gc = {.handle = handle};
-    CHECK(oa_drm_fd_ioctl(fd, OA_DRM_IOCTL_GEM_CLOSE, &gc) == 0);
+    CHECK(oa_drm_file_ioctl(file, OA_DRM_IOCTL_GEM_CLOSE, &gc) == 0);
     CHECK(g_bo_destroys == 1);
     CHECK(g_unmaps == 1);
-    CHECK(oa_drm_fd_ioctl(fd, OA_DRM_IOCTL_GEM_CLOSE, &gc) == -22);
+    CHECK(oa_drm_file_ioctl(file, OA_DRM_IOCTL_GEM_CLOSE, &gc) == -22);
 
-    CHECK(oa_drm_fd_close(fd) == 0);
+    oa_drm_file_close(file);
     CHECK(g_gpu_closes == 1);
+    return 0;
+}
+
+/* Minimal libuser host stubs so the test exercises the real virtual-fd
+ * table/device-dispatch path in libuser/src/fd.c. */
+static long backend_open(const char *path, int flags, int mode) {
+    (void)path;
+    (void)flags;
+    (void)mode;
+    return -19;
+}
+
+const oa_fd_ops_t oa_backend_fd_ops = {
+    .open = backend_open,
+    .lseek = oa_fd_stub_lseek,
+    .fstat = oa_fd_stub_fstat,
+    .fsync = oa_fd_stub_fsync,
+};
+
+void oa_mmap_forget_fd(int fd) {
+    (void)fd;
+}
+
+long oa_getpid(void) {
+    return 1;
+}
+
+long oa_kill(long pid, long sig) {
+    (void)pid;
+    (void)sig;
+    return 0;
+}
+
+long oa_sleep_ms(unsigned long ms) {
+    (void)ms;
+    return 0;
+}
+
+long long oa_clock_ms_for(int clockid) {
+    (void)clockid;
+    return 0;
+}
+
+int oa_sig_pending_for(unsigned long mask) {
+    (void)mask;
+    return 0;
+}
+
+int oa_sig_accept(unsigned long mask, oa_siginfo_t *info) {
+    (void)mask;
+    (void)info;
     return 0;
 }
 
@@ -423,8 +484,15 @@ static int test_libdrm_shim(void) {
     drmFreeDevices(devices, count);
     CHECK(devices[0] == 0);
 
+    CHECK(drmOpenWithType("missing", 0, DRM_NODE_RENDER) < 0);
     int fd = drmOpenWithType("msm", 0, DRM_NODE_RENDER);
-    CHECK(fd >= OA_DRM_FD_BASE);
+    CHECK(fd >= OA_FD_BACKEND_MAX && fd < OA_FD_MAX);
+    CHECK(oa_ioctl(0, 0, 0) < 0);
+    CHECK(drmGetNodeTypeFromFd(fd) == DRM_NODE_RENDER);
+    long dupfd = oa_dup(fd);
+    CHECK(dupfd >= OA_FD_BACKEND_MAX && dupfd < OA_FD_MAX);
+    CHECK(drmGetNodeTypeFromFd((int)dupfd) == DRM_NODE_RENDER);
+    CHECK(oa_close((int)dupfd) == 0);
     CHECK(drmGetNodeTypeFromFd(fd) == DRM_NODE_RENDER);
     drmVersionPtr version = drmGetVersion(fd);
     CHECK(version != 0);

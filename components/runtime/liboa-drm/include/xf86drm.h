@@ -14,6 +14,36 @@
 
 #include <stdint.h>
 
+#ifndef DRM_RDWR
+#ifdef O_RDWR
+#define DRM_RDWR O_RDWR
+#else
+#define DRM_RDWR 2
+#endif
+#endif
+#ifndef DRM_CLOEXEC
+#ifdef O_CLOEXEC
+#define DRM_CLOEXEC O_CLOEXEC
+#else
+#define DRM_CLOEXEC 0x80000u
+#endif
+#endif
+#ifndef DRM_IOCTL_BASE
+#define DRM_IOCTL_BASE 'd'
+#endif
+#ifndef DRM_IOWR
+#define DRM_IOWR(nr, type)                                              \
+    (((uint32_t)(1U | 2U) << 30) | ((uint32_t)sizeof(type) << 16) |    \
+     ((uint32_t)(nr) << 8) | (uint32_t)DRM_IOCTL_BASE)
+#endif
+#ifndef DRM_SYNCOBJ_WAIT_FLAGS_WAIT_AVAILABLE
+#define DRM_SYNCOBJ_WAIT_FLAGS_WAIT_AVAILABLE (1U << 2)
+#endif
+#ifndef DRM_IOCTL_SYNCOBJ_TIMELINE_WAIT
+#define DRM_IOCTL_SYNCOBJ_TIMELINE_WAIT                                 \
+    DRM_IOWR(0xCA, struct drm_syncobj_timeline_wait)
+#endif
+
 #define DRM_NODE_PRIMARY 0
 #define DRM_NODE_CONTROL 1
 #define DRM_NODE_RENDER 2
@@ -95,6 +125,17 @@ typedef struct _drmDevice {
 
 #define DRM_PRIME_CAP_IMPORT 0x1
 #define DRM_PRIME_CAP_EXPORT 0x2
+
+struct drm_syncobj_timeline_wait {
+    uint64_t handles;
+    uint64_t points;
+    int64_t timeout_nsec;
+    uint32_t count_handles;
+    uint32_t flags;
+    uint32_t first_signaled;
+    uint32_t pad;
+    uint64_t deadline_nsec;
+};
 
 int drmGetDevices2(unsigned int flags, drmDevicePtr devices[],
                    int max_devices);

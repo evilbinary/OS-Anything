@@ -16,8 +16,6 @@
 
 #define OA_DRM_MAX_DEVICES 4
 #define OA_DRM_MAX_FILES 8
-#define OA_DRM_MAX_FDS 16
-#define OA_DRM_FD_BASE 1000
 #define OA_DRM_MAX_HANDLES 512u
 #define OA_DRM_MMAP_OFFSET_BASE 0x100000000ull
 
@@ -42,8 +40,12 @@ int oa_drm_device_count(void);
 const char *oa_drm_device_name(int index);
 int oa_drm_device_find(const char *name);
 
+/* Register the default liboa-drm device + libuser /dev/dri/ handler. */
+int oa_drm_init(void);
+
 /* Per-open contexts (DRM fd equivalents). */
 oa_drm_file_t *oa_drm_file_open(int index);
+oa_drm_file_t *oa_drm_file_open_path(const char *path);
 void oa_drm_file_close(oa_drm_file_t *file);
 void *oa_drm_file_private(const oa_drm_file_t *file);
 void oa_drm_file_set_private(oa_drm_file_t *file, void *priv);
@@ -62,15 +64,9 @@ uint64_t oa_drm_mmap_offset_create(oa_drm_file_t *file, uint32_t handle);
 int oa_drm_mmap_offset_lookup(const oa_drm_file_t *file, uint64_t offset,
                               uint32_t *handle);
 
-/* Fake DRM fd layer (libdrm / Mesa see integer fds). */
-int oa_drm_fd_open(int device_index);
-int oa_drm_fd_open_name(const char *adapter_name);
-int oa_drm_fd_open_path(const char *path);
-int oa_drm_fd_close(int fd);
-oa_drm_file_t *oa_drm_fd_file(int fd);
-int oa_drm_fd_ioctl(int fd, unsigned long request, void *arg);
-int oa_drm_fd_mmap_lookup(int fd, uint64_t offset, uint32_t *handle);
-int oa_drm_fd_map(int fd, uint64_t offset, void **addr, uint64_t *size);
+/* Resolve a per-open context mmap offset through the adapter. */
+int oa_drm_file_map(oa_drm_file_t *file, uint64_t offset, void **addr,
+                    uint64_t *size);
 int oa_drm_file_device_index(const oa_drm_file_t *file);
 
 #endif /* OA_DRM_H */

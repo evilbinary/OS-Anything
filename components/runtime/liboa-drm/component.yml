@@ -41,9 +41,11 @@ tests:
       - src/oa_drm_core.c
       - src/oa_drm_msm.c
       - src/oa_drm_libdrm.c
+      - ../libuser/src/fd.c
     include:
       - include
       - ../../common/include
+      - ../libuser/include
     timeout: 30
 
 implementations:

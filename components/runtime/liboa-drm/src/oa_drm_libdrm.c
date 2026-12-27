@@ -11,6 +11,7 @@
 
 #include "oa_drm.h"
 #include "oa_drm_msm.h"
+#include "libuser.h"
 
 #include <string.h>
 
@@ -20,10 +21,91 @@ extern void free(void *ptr);
 #define DRM_RENDER_NODE "/dev/dri/renderD128"
 #define DRM_PRIMARY_NODE "/dev/dri/card0"
 
-static void oa_drm_libdrm_ensure_device(void) {
-    if (oa_drm_device_count() == 0) {
-        (void)oa_drm_device_register(0, &oa_drm_msm_adapter, 0);
+static const oa_fd_device_ops_t g_oa_drm_fd_ops;
+
+static int oa_drm_dev_open(const char *path, int flags, void **handle) {
+    (void)flags;
+    if (!path || !handle) {
+        return -22;
     }
+    oa_drm_file_t *file = oa_drm_file_open_path(path);
+    if (!file) {
+        return -19;
+    }
+    *handle = file;
+    return 0;
+}
+
+static void oa_drm_dev_close(void *handle) {
+    oa_drm_file_close((oa_drm_file_t *)handle);
+}
+
+static long oa_drm_dev_ioctl(void *handle, unsigned long request, void *arg) {
+    return oa_drm_file_ioctl((oa_drm_file_t *)handle, request, arg);
+}
+
+static long oa_drm_dev_mmap(void *handle, unsigned long len, int prot,
+                            int flags, long off) {
+    (void)prot;
+    (void)flags;
+    if (!handle || len == 0 || off <= 0) {
+        return -22;
+    }
+    void *addr = 0;
+    uint64_t size = 0;
+    int rc = oa_drm_file_map((oa_drm_file_t *)handle, (uint64_t)off, &addr,
+                             &size);
+    if (rc != 0) {
+        return rc;
+    }
+    if ((uint64_t)len > size) {
+        return -22;
+    }
+    return (long)(uintptr_t)addr;
+}
+
+static long oa_drm_dev_munmap(void *handle, void *addr, unsigned long len) {
+    (void)handle;
+    (void)addr;
+    (void)len;
+    /* BO memory is owned by the adapter and released on GEM_CLOSE. */
+    return 0;
+}
+
+static const oa_fd_device_ops_t g_oa_drm_fd_ops = {
+    .open = oa_drm_dev_open,
+    .close = oa_drm_dev_close,
+    .ioctl = oa_drm_dev_ioctl,
+    .mmap = oa_drm_dev_mmap,
+    .munmap = oa_drm_dev_munmap,
+};
+
+static int g_oa_drm_ready;
+
+int oa_drm_init(void) {
+    if (g_oa_drm_ready) {
+        return 0;
+    }
+    if (oa_drm_device_count() == 0) {
+        int rc = oa_drm_device_register(0, &oa_drm_msm_adapter, 0);
+        if (rc != 0 && rc != -16) {
+            return rc;
+        }
+    }
+    int rc = oa_fd_device_register("/dev/dri/", &g_oa_drm_fd_ops);
+    if (rc != 0) {
+        return rc;
+    }
+    g_oa_drm_ready = 1;
+    return 0;
+}
+
+static void oa_drm_libdrm_ensure_device(void) {
+    (void)oa_drm_init();
+}
+
+static oa_drm_file_t *oa_drm_file_from_fd(int fd) {
+    return (oa_drm_file_t *)oa_fd_device_handle(fd, &g_oa_drm_fd_ops);
 }
 
 static char *oa_drm_dup(const char *text) {
@@ -165,7 +247,7 @@ char *drmGetRenderDeviceNameFromFd(int fd) {
 }
 
 int drmGetNodeTypeFromFd(int fd) {
-    return oa_drm_fd_file(fd) ? DRM_NODE_RENDER : -1;
+    return oa_drm_file_from_fd(fd) ? DRM_NODE_RENDER : -1;
 }
 
 int drmGetMagic(int fd, uint32_t *magic) {
@@ -186,14 +268,13 @@ int drmAuthMagic(int fd, uint32_t magic) {
 int drmOpenWithType(const char *name, const char *busid, int type) {
     (void)busid;
     (void)type;
-    oa_drm_libdrm_ensure_device();
-    if (name && name[0]) {
-        if (strcmp(name, "msm") == 0) {
-            return oa_drm_fd_open_name("msm");
-        }
-        return oa_drm_fd_open_name(name);
+    if (oa_drm_init() != 0) {
+        return -19;
     }
-    return oa_drm_fd_open_path(DRM_RENDER_NODE);
+    if (name && name[0] && oa_drm_device_find(name) < 0) {
+        return -2;
+    }
+    return (int)oa_open(DRM_RENDER_NODE, 0, 0);
 }
 
 int drmOpen(const char *name, const char *busid) {
@@ -201,7 +282,10 @@ int drmOpen(const char *name, const char *busid) {
 }
 
 int drmClose(int fd) {
-    return oa_drm_fd_close(fd);
+    if (!oa_drm_file_from_fd(fd)) {
+        return -22;
+    }
+    return (int)oa_close(fd);
 }
 
 drmVersionPtr drmGetVersion(int fd) {
@@ -211,7 +295,7 @@ drmVersionPtr drmGetVersion(int fd) {
         return 0;
     }
     const char *name = "msm";
-    oa_drm_file_t *file = oa_drm_fd_file(fd);
+    oa_drm_file_t *file = oa_drm_file_from_fd(fd);
     if (file) {
         int index = oa_drm_file_device_index(file);
         if (index >= 0 && oa_drm_device_name(index)) {
@@ -256,29 +340,29 @@ static unsigned long oa_drm_command_request(int write_only,
 
 int drmCommandWriteRead(int fd, unsigned long drmCommandIndex, void *data,
                         unsigned long size) {
-    if (!oa_drm_fd_file(fd)) {
+    if (!oa_drm_file_from_fd(fd)) {
         return -22;
     }
     unsigned long request =
         oa_drm_command_request(0, drmCommandIndex, size);
-    return oa_drm_fd_ioctl(fd, request, data);
+    return (int)oa_ioctl(fd, request, data);
 }
 
 int drmCommandWrite(int fd, unsigned long drmCommandIndex, void *data,
                     unsigned long size) {
-    if (!oa_drm_fd_file(fd)) {
+    if (!oa_drm_file_from_fd(fd)) {
         return -22;
     }
     unsigned long request =
         oa_drm_command_request(1, drmCommandIndex, size);
-    return oa_drm_fd_ioctl(fd, request, data);
+    return (int)oa_ioctl(fd, request, data);
 }
 
 int drmIoctl(int fd, unsigned long request, void *arg) {
-    if (!oa_drm_fd_file(fd)) {
+    if (!oa_drm_file_from_fd(fd)) {
         return -22;
     }
-    return oa_drm_fd_ioctl(fd, request, arg);
+    return (int)oa_ioctl(fd, request, arg);
 }
 
 int drmGetCap(int fd, uint64_t capability, uint64_t *value) {
