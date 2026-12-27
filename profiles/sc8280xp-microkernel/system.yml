@@ -236,6 +236,9 @@ assembly:
     gpu-test:
       component: gpu-test
       grants: [1, 4, 5]
+    mesa-test:
+      component: mesa-test
+      grants: [1, 4, 5]
 
 policy:
   network: deny
@@ -245,13 +248,15 @@ build:
   reproducible: true
   embed_all_users: false
   user_libs:
+    - musl
     - iface
     - runtime-core
     - runtime-user
     - service-core
     - gpu-low-core
     - liboa-drm
-    - musl
+    - zlib
+    - mesa
     - xclient
     - ewokos-desktop
   user_files:
@@ -263,6 +268,7 @@ build:
     - { path: bin/desktop, app: desktop }
     - { path: bin/gpu, app: gpu }
     - { path: bin/gpu-test, app: gpu-test }
+    - { path: bin/mesa-test, app: mesa-test }
     - { path: etc/desk, source_dir: components/thirdparty/ewokos-desktop/resources/etc/desk }
     - { path: etc/desk/display.json, source: components/thirdparty/ewokos-desktop/resources/etc/display.json }
     - { path: etc/desk.json, source: components/thirdparty/ewokos-desktop/resources/etc/desk.json }

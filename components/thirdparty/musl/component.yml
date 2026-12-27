@@ -183,6 +183,8 @@ implementations:
       - $third_party/src/stdio/setvbuf.c
       - $third_party/src/stdio/setbuf.c
       - $third_party/src/stdio/remove.c
+      - $third_party/src/stdio/asprintf.c
+      - $third_party/src/stdio/vasprintf.c
       - $third_party/src/internal/procfdname.c
       - $third_party/src/fcntl/open.c
       - $third_party/src/fcntl/openat.c
@@ -328,6 +330,11 @@ implementations:
       - $third_party/src/unistd/_exit.c
       - $third_party/src/misc/uname.c
       - $third_party/src/misc/getrusage.c
+      - $third_party/src/misc/ioctl.c
+      - $third_party/src/misc/setpriority.c
+      - $third_party/src/temp/mkstemps.c
+      - $third_party/src/temp/mkostemps.c
+      - $third_party/src/temp/__randname.c
       - $third_party/src/thread/lock_ptc.c
       - $third_party/src/math/copysign.c
       - $third_party/src/math/scalbn.c
@@ -388,6 +395,7 @@ implementations:
       - $third_party/src/thread/pthread_attr_setscope.c
       - $third_party/src/thread/pthread_attr_setstacksize.c
       - $third_party/src/thread/pthread_attr_setstack.c
+      - $third_party/src/thread/pthread_setschedparam.c
       - $third_party/src/thread/default_attr.c
       - $third_party/src/thread/pthread_mutex_init.c
       - $third_party/src/thread/pthread_mutex_destroy.c
