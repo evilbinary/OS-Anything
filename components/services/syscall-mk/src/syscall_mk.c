@@ -910,6 +910,16 @@ static long sys_cpu_count(long a0, long a1, long a2, long a3, long a4,
     return (long)smp_online_count();
 }
 
+static long sys_smp_debug(long which, long a1, long a2, long a3, long a4,
+                          long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    return smp_debug((int)which);
+}
+
 /* Exact wall-clock delay executed with IRQs masked in EL1.  EL0 busy waits
  * are preempted by the 1 ms round-robin tick (all default processes are
  * pinned to CPU0), which stretched the WCN reset -> BHI doorbell window from
@@ -2160,6 +2170,7 @@ int mk_syscall_init(void) {
         syscall_register(MK_SYS_GETCPU, sys_getcpu) != 0 ||
         syscall_register(MK_SYS_AFFINITY, sys_affinity) != 0 ||
         syscall_register(MK_SYS_CPU_COUNT, sys_cpu_count) != 0 ||
+        syscall_register(MK_SYS_SMP_DEBUG, sys_smp_debug) != 0 ||
         syscall_register(MK_SYS_SPIN_DELAY_US, sys_spin_delay_us) != 0 ||
         syscall_register(MK_SYS_MAP_PHYS, sys_map_phys) != 0 ||
         syscall_register(MK_SYS_UNMAP_PHYS, sys_unmap_phys) != 0 ||

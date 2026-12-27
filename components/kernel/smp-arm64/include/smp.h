@@ -30,6 +30,7 @@ int smp_system_poweroff(void);
 int smp_handle_irq(unsigned int irq);
 int smp_cpu_online(unsigned int cpu);
 unsigned int smp_online_count(void);
+long smp_debug(int which);
 void smp_lock(void);
 void smp_unlock(void);
 void smp_unlock_all(void);

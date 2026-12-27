@@ -158,6 +158,48 @@ int main(void) {
         mk_exit(1);
     }
     mk_console_puts("[init] services ready\n");
+    {
+        char line[256];
+        unsigned long pos = 0;
+        const char *keys[] = {
+            "[init] online=", " start=", " on_rc=", " target=",
+            " mpidr=", " cpu=", " aff0=", " aff1=", " id1=", " on1=",
+            " st1=", " st2=", " st3=",
+        };
+        int which[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9,
+                       10, 11, 12};
+        for (unsigned long i = 0;
+             i < sizeof(which) / sizeof(which[0]); i++) {
+            const char *k = keys[i];
+            long v = mk_smp_debug(which[i]);
+            int neg = v < 0;
+            unsigned long u = neg ? (unsigned long)(-v) : (unsigned long)v;
+            char num[24];
+            int n = 0;
+            while (k[0] && pos < sizeof(line) - 1) {
+                line[pos++] = *k++;
+            }
+            if (neg && pos < sizeof(line) - 1) {
+                line[pos++] = '-';
+            }
+            if (u == 0) {
+                num[n++] = '0';
+            } else {
+                while (u > 0 && n < (int)sizeof(num)) {
+                    num[n++] = (char)('0' + u % 10);
+                    u /= 10;
+                }
+            }
+            while (n > 0 && pos < sizeof(line) - 1) {
+                line[pos++] = num[--n];
+            }
+        }
+        if (pos < sizeof(line) - 1) {
+            line[pos++] = '\n';
+        }
+        line[pos] = 0;
+        mk_console_puts(line);
+    }
     mk_console_puts("[init] starting shell\n");
     mk_msg_t msg;
     memset(&msg, 0, sizeof(msg));

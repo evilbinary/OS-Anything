@@ -80,6 +80,7 @@ long mk_sigtake(unsigned long mask);
 long mk_exec_take(void);
 long mk_getcpu(void);
 long mk_cpu_count(void);
+long mk_smp_debug(int which);
 long mk_set_affinity(int pid, int cpu);
 long mk_phys(const void *va);
 long mk_map_phys(unsigned long pa, unsigned long size);
