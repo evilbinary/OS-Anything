@@ -1,0 +1,48 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-27
+
+apiVersion: osa/v0
+kind: Component
+id: liboa-drm
+role: runtime
+version: 0.1.0
+status: experimental
+description: "通用用户态 DRM 兼容核心（liboa-drm）：设备注册、每 open 上下文、句柄表、mmap offset 和厂商 adapter 分发；具体 DRM UAPI 翻译由各厂商 adapter 提供。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+tests:
+  - id: liboa-drm-unit
+    source: tests/test_oa_drm_core.c
+    sources:
+      - src/oa_drm_core.c
+    include:
+      - include
+    timeout: 30
+
+implementations:
+  default:
+    source: src/oa_drm_core.c
+    include:
+      - include
+    description: 通用 DRM 兼容核心（无厂商 ioctl）
+    user:
+      source: src/oa_drm_core.c
+      include:
+        - include

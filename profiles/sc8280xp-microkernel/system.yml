@@ -250,6 +250,7 @@ build:
     - runtime-user
     - service-core
     - gpu-low-core
+    - liboa-drm
     - musl
     - xclient
     - ewokos-desktop
