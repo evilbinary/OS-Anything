@@ -43,7 +43,7 @@
 #define DEV_MAX_CONNS 4
 #define DEV_HDR_MAX 1024
 #define DEV_PATH_MAX 48
-#define DEV_BODY_MAX 768
+#define DEV_BODY_MAX 2048
 #define DEV_FILE_CHUNK 4096
 #define DEV_EXEC_MAX (48UL * 1024UL * 1024UL)
 
