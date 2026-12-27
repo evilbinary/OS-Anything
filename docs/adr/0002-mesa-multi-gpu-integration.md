@@ -74,6 +74,20 @@ gpu-sc8280xp       gpu-mali / gpu-v3d ...
 （GMU/CP/SMMU）    （各自上电、固件、MMU、调度）
 ```
 
+```
+Mesa / libc open/mmap/ioctl/close
+            │ musl 只翻译 syscall
+            ▼
+libuser 统一 fd 层（native fd + virtual fd）
+            │ 通过 oa_fd_ops_t 分发
+            ▼
+liboa-drm / msm adapter
+            │
+            ▼
+gpu_low -> gpu 服务
+```
+
+
 ### `liboa-drm` 的职责
 
 `liboa-drm` 是一个用户态库（建议放在 `components/runtime/liboa-drm/`），向 Mesa 提供 libdrm 兼容符号和最薄的 OS 入口适配：
