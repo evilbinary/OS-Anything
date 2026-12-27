@@ -1,0 +1,38 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-27
+
+apiVersion: osa/v0
+kind: Component
+id: touch
+role: app
+version: 0.1.0
+status: experimental
+description: "独立 Himax 触摸服务进程：独占 SPI6/GPIO/GCC 采样触摸帧并通过异步 IPC 向输入服务推送事件，避免触摸驱动卡顿影响 USB 块设备与其他服务。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: [touch.v1, runtime.v1]
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/main.c
+    include:
+      - ../../common/include
+    description: EL0 touch polling service
+    user:
+      source: src/main.c
+      include:
+        - ../../common/include

@@ -1,0 +1,32 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-27
+#
+# touch.v1 direct binding declaration.  The standalone touch service links the
+# Himax driver directly and needs the direct-device MMIO capability declared by
+# that driver component.
+
+apiVersion: osa/v0
+kind: Binding
+id: touch.direct
+interface: touch.v1
+binding: direct
+language: c
+toolchain: c
+include: [touch_himax.h]
+operations:
+  - name: touch_init
+    op: 1
+    args: []
+    result: { type: i32, word: 0 }
+
+  - name: touch_ready
+    op: 2
+    args: []
+    result: { type: i32, word: 0 }
+
+  - name: touch_poll
+    op: 3
+    args: []
+    result: { type: i32, word: 0 }

@@ -113,7 +113,7 @@ assembly:
       domain: usb
     touch0:
       component: touch-himax@0.1.0
-      domain: usb
+      domain: touch
       interfaces: [touch.v1]
     pcie4:
       component: pcie-sc8280xp@0.1.0
@@ -187,6 +187,11 @@ assembly:
       embed: true
       grants: [1, 2, 5]
       startup: true
+    touch:
+      component: system/touch
+      embed: true
+      grants: [1, 8]
+      startup: {cpu: 3}
     vfs:
       component: system/vfs
       embed: true
