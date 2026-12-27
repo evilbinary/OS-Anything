@@ -18,6 +18,9 @@ toolchains: [aarch64-none-elf]
 provides: []
 requires: []
 
+prebuild:
+  - ["{python}", "components/user/ewokos-nsh/scripts/build_deps.py"]
+
 architectures: [arm64]
 
 compatibility:

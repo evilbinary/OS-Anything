@@ -18,12 +18,15 @@
 
 #include "mk.h"
 #include "display.h"
+#include "gpu.h"
 #include "libuser.h"
 #include "oa_config.h"
 #include "input.h"
+#include "stdio.h"
 #include "xclient.h"
 #include "xfont.h"
 #include "xserver_service.h"
+#include "runtime.h"
 
 #define XSERVER_MAX_WINDOWS 6
 #define XSERVER_TITLE_H 18
@@ -69,6 +72,7 @@ typedef struct {
     unsigned long shm_va;
     unsigned int shm_mapped;
     unsigned char *fb;
+    unsigned long long fb_phys;
     char title[9];
     xclient_event_t events[XSERVER_EVENT_QUEUE];
     unsigned int ev_head;
@@ -115,8 +119,21 @@ static unsigned int g_display_scale = 1000;
 static unsigned int g_display_rotate;
 static unsigned int g_display_pitch;
 static unsigned int g_display_bpp;
+static int g_gpu_dev = -1;
+static int g_gpu_comp;
+static int g_gpu_init_done;
+static unsigned int g_gpu_align;
+static unsigned int g_gpu_flags;
+static int g_gpu_logged_present;
 static int g_dirty;
 static int g_cursor_dirty;
+static unsigned long g_input_active_until_ms;
+/* Monotonic millisecond clock resolved from the runtime.v1 TIME iface
+ * (OA_IFACE_TIME).  The EL0 process entry, kernel builds via runtime-kernel
+ * / mono-posix default, all provide the same iface, so the core never
+ * depends on libuser (oa_*) or a platform timer directly. */
+static const oa_time_ops_t *g_time_ops;
+static void *g_time_ctx;
 static int g_cursor_drawn_x;
 static int g_cursor_drawn_y;
 static int g_cursor_drawn_w;
@@ -139,6 +156,12 @@ static int g_drag_new_x1;
 static int g_drag_new_y1;
 static unsigned int g_present_count __attribute__((unused));
 static int g_display_log_present = 1;
+/* Topmost FPS overlay (OSD). */
+static int g_fps_show = 1;
+static unsigned long g_fps_win_start_ms;
+static unsigned int g_fps_frames;
+static unsigned int g_fps_value;
+static unsigned long g_fps_last_ms;
 #define XSERVER_MAX_SCENE_DIM 4096
 static int g_blit_map_x[XSERVER_MAX_SCENE_DIM];
 static int g_blit_map_y[XSERVER_MAX_SCENE_DIM];
@@ -152,6 +175,47 @@ static unsigned int g_blit_tile[XSERVER_BLIT_TILE_H][XSERVER_BLIT_TILE_W];
 
 static void log_line(const char *text) {
     oa_puts(text);
+}
+
+static __attribute__((noinline)) unsigned long long xs_perf_ns(void) {
+#if defined(__aarch64__)
+    unsigned long long cnt = 0, freq = 0;
+    __asm__ volatile("mrs %0, cntvct_el0" : "=r"(cnt));
+    __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(freq));
+    if (freq) {
+        return (cnt / freq) * 1000000000ULL +
+               ((cnt % freq) * 1000000000ULL) / freq;
+    }
+#else
+    long ms = oa_clock_ms();
+    if (ms > 0) return (unsigned long long)ms * 1000000ULL;
+#endif
+    return 0;
+}
+
+static unsigned long long g_xs_pres_ns, g_xs_gpu_ns, g_xs_last_log_ns;
+static unsigned int g_xs_pres_frames;
+
+static void xs_perf_note(unsigned long long pres_ns) {
+    g_xs_pres_ns += pres_ns;
+    g_xs_pres_frames++;
+    unsigned long long now = xs_perf_ns();
+    if (g_xs_pres_frames < 20 &&
+        (g_xs_last_log_ns == 0 ||
+         now - g_xs_last_log_ns < 1000000000ULL)) {
+        return;
+    }
+    char line[192];
+    unsigned int f = g_xs_pres_frames;
+    oa_snprintf(line, sizeof(line),
+                "[xserver] perf f=%u avg=%lluus gpu=%lluus\n", f,
+                (g_xs_pres_ns / f) / 1000ULL,
+                (g_xs_gpu_ns / f) / 1000ULL);
+    log_line(line);
+    g_xs_pres_ns = 0;
+    g_xs_gpu_ns = 0;
+    g_xs_pres_frames = 0;
+    g_xs_last_log_ns = now;
 }
 
 static unsigned int scale_dim(unsigned int logical, unsigned int scale_x1000) {
@@ -712,6 +776,12 @@ static void display_setup(void) {
         log_present = oa_instance_config_get_int("xserver", "log_present", 1);
     }
     g_display_log_present = log_present ? 1 : 0;
+    int show_fps = oa_instance_config_get_int(
+        "xserver", "config.show_fps", -1);
+    if (show_fps < 0) {
+        show_fps = oa_instance_config_get_int("xserver", "show_fps", 1);
+    }
+    g_fps_show = show_fps ? 1 : 0;
     g_display_rotate = 0;
     g_display_out_w = 0;
     g_display_out_h = 0;
@@ -926,6 +996,148 @@ static void fb_pixel_to_scene(int fx, int fy, int *sx, int *sy) {
     }
 }
 
+static int xserver_gpu_init(void) {
+    if (g_gpu_init_done) {
+        return g_gpu_comp;
+    }
+    g_gpu_init_done = 1;
+    g_gpu_dev = -1;
+    g_gpu_comp = 0;
+    int dev = gpu_open("gpu0");
+    if (dev < 0) {
+        return 0;
+    }
+    gpu_comp_caps_t caps;
+    memset(&caps, 0, sizeof(caps));
+    if (gpu_comp_caps(dev, &caps) != 0 ||
+        (caps.formats & (1U << GPU_FMT_ARGB8888)) == 0 ||
+        (caps.flags & (GPU_COMP_COPY | GPU_COMP_ROTATE | GPU_COMP_SYNC)) !=
+            (GPU_COMP_COPY | GPU_COMP_ROTATE | GPU_COMP_SYNC) ||
+        caps.align == 0 || (caps.align & (caps.align - 1U)) != 0) {
+        (void)gpu_close(dev);
+        return 0;
+    }
+    g_gpu_dev = dev;
+    g_gpu_align = caps.align;
+    g_gpu_flags = caps.flags;
+    g_gpu_comp = 1;
+    char line[160];
+    oa_snprintf(line, sizeof(line),
+                "[xserver] gpu present ready align=%u flags=0x%x\n",
+                caps.align, caps.flags);
+    log_line(line);
+    return 1;
+}
+
+static void xserver_gpu_fail(const char *op, int rc) {
+    if (g_gpu_comp) {
+        char line[128];
+        oa_snprintf(line, sizeof(line),
+                    "[xserver] gpu present %s failed rc=%d; using cpu\n",
+                    op ? op : "op", rc);
+        log_line(line);
+    }
+    g_gpu_comp = 0;
+    if (g_gpu_dev >= 0) {
+        (void)gpu_close(g_gpu_dev);
+        g_gpu_dev = -1;
+    }
+}
+
+/* Direct GPU presentation for a contiguous, opaque client framebuffer.
+ * Handles the clipped physical scene rectangle and the display rotation. */
+static int xserver_gpu_blit_region(const xserver_window_t *w, int sw, int sh,
+                                   int pdx0, int pdy0, int pdw, int pdh,
+                                   int px0, int py0, int px1, int py1,
+                                   int blend) {
+    if (!w || !w->fb || w->fb_phys == 0 || blend) {
+        return 0;
+    }
+    if (sw != pdw || sh != pdh) {
+        return 0;
+    }
+    if (!xserver_gpu_init()) {
+        return 0;
+    }
+    unsigned int align = g_gpu_align ? g_gpu_align : 1U;
+    if (g_display_fb_phys == 0 || g_display_fb_w == 0 ||
+        g_display_fb_h == 0 || g_display_pitch == 0 ||
+        (g_display_fb_phys & (align - 1U)) != 0 ||
+        (g_display_pitch & (align - 1U)) != 0 ||
+        (uint64_t)g_display_fb_w * 4ULL > (uint64_t)g_display_pitch ||
+        g_display_fb_w > GPU_COMP_MAX_DIM ||
+        g_display_fb_h > GPU_COMP_MAX_DIM ||
+        (w->fb_phys & (uint64_t)(align - 1U)) != 0 ||
+        w->surf_w > GPU_COMP_MAX_DIM || w->surf_h > GPU_COMP_MAX_DIM) {
+        return 0;
+    }
+    int rw = px1 - px0;
+    int rh = py1 - py0;
+    int sx = px0 - pdx0;
+    int sy = py0 - pdy0;
+    if (rw <= 0 || rh <= 0 || sx < 0 || sy < 0 ||
+        sx + rw > sw || sy + rh > sh) {
+        return 0;
+    }
+    int fx0 = 0, fy0 = 0, fx1 = 0, fy1 = 0;
+    scene_rect_to_fb(px0, py0, px1, py1, &fx0, &fy0, &fx1, &fy1);
+    if (fx0 < 0 || fy0 < 0 || fx0 >= fx1 || fy0 >= fy1 ||
+        fx1 > (int)g_display_fb_w || fy1 > (int)g_display_fb_h) {
+        return 0;
+    }
+    gpu_surface_t src;
+    memset(&src, 0, sizeof(src));
+    src.phys = w->fb_phys;
+    src.width = (unsigned int)sw;
+    src.height = (unsigned int)sh;
+    src.stride = (unsigned int)sw * 4U;
+    src.format = GPU_FMT_ARGB8888;
+    gpu_surface_t dst;
+    memset(&dst, 0, sizeof(dst));
+    dst.phys = (unsigned long long)g_display_fb_phys;
+    dst.width = g_display_fb_w;
+    dst.height = g_display_fb_h;
+    dst.stride = g_display_pitch;
+    dst.format = GPU_FMT_ARGB8888;
+    gpu_rect_t sr;
+    sr.x = (unsigned int)sx;
+    sr.y = (unsigned int)sy;
+    sr.width = (unsigned int)rw;
+    sr.height = (unsigned int)rh;
+    gpu_rect_t dr;
+    dr.x = (unsigned int)fx0;
+    dr.y = (unsigned int)fy0;
+    dr.width = (unsigned int)(fx1 - fx0);
+    dr.height = (unsigned int)(fy1 - fy0);
+    unsigned int flags = 0;
+    if (g_display_rotate == 90) {
+        flags = GPU_BLIT_ROT90;
+    } else if (g_display_rotate == 180) {
+        flags = GPU_BLIT_ROT180;
+    } else if (g_display_rotate == 270) {
+        flags = GPU_BLIT_ROT270;
+    }
+    unsigned long long _gt0 = xs_perf_ns();
+    int rc = gpu_comp_blit(g_gpu_dev, &src, &sr, &dst, &dr, flags);
+    if (rc == 0 && (g_gpu_flags & GPU_COMP_SYNC)) {
+        rc = gpu_comp_sync(g_gpu_dev);
+    }
+    g_xs_gpu_ns += xs_perf_ns() - _gt0;
+    if (rc != 0) {
+        xserver_gpu_fail("blit", rc);
+        return 0;
+    }
+    if (!g_gpu_logged_present) {
+        g_gpu_logged_present = 1;
+        char line[160];
+        oa_snprintf(line, sizeof(line),
+                    "[xserver] gpu present blit active rot=%u %dx%d->%dx%d\n",
+                    g_display_rotate, rw, rh, fx1 - fx0, fy1 - fy0);
+        log_line(line);
+    }
+    return 1;
+}
+
 static void fill_rect(int x, int y, int w, int h, unsigned int color) {
     if (!g_display_ready || w <= 0 || h <= 0) {
         return;
@@ -1068,6 +1280,16 @@ static void blit_window(xserver_window_t *w, int dx, int dy) {
     const int dst_stride_px = (int)(g_display_pitch / 4UL);
     const unsigned int *src_base = (const unsigned int *)w->fb;
     int blend = w->client_decor ? 1 : 0;
+    int rect_w = px1 - px0;
+    int rect_h = py1 - py0;
+    if (rect_w <= 0 || rect_h <= 0 || rect_w > XSERVER_MAX_SCENE_DIM ||
+        rect_h > XSERVER_MAX_SCENE_DIM) {
+        return;
+    }
+    if (xserver_gpu_blit_region(w, sw, sh, pdx0, pdy0, pdw, pdh, px0, py0,
+                                px1, py1, blend)) {
+        return;
+    }
     if (g_display_rotate == 0) {
         if (sw == pdw && sh == pdh) {
             for (int py = py0; py < py1; py++) {
@@ -1125,12 +1347,6 @@ static void blit_window(xserver_window_t *w, int dx, int dy) {
                 }
             }
         }
-        return;
-    }
-    int rect_w = px1 - px0;
-    int rect_h = py1 - py0;
-    if (rect_w <= 0 || rect_h <= 0 || rect_w > XSERVER_MAX_SCENE_DIM ||
-        rect_h > XSERVER_MAX_SCENE_DIM) {
         return;
     }
     int no_scale = (sw == pdw && sh == pdh);
@@ -1632,6 +1848,90 @@ static void log_present_checksum(unsigned int present_id) {
     g_present_count++;
 }
 
+static void xserver_time_resolve(void) {
+    g_time_ops = 0;
+    g_time_ctx = 0;
+    oa_runtime_t *rt = runtime_default();
+    if (!rt || !rt->ops || !rt->ops->get_iface) {
+        return;
+    }
+    oa_iface_t iface;
+    if (rt->ops->get_iface(rt, OA_IFACE_TIME, 0, &iface) == OA_OK) {
+        g_time_ops = (const oa_time_ops_t *)iface.ops;
+        g_time_ctx = iface.ctx;
+    }
+}
+
+static unsigned long xserver_now_ms(void) {
+    if (g_time_ops && g_time_ops->now_ns) {
+        return (unsigned long)(g_time_ops->now_ns(g_time_ctx) / 1000000ULL);
+    }
+    return 0UL;
+}
+
+/* 1-second sliding-window FPS counter for the topmost overlay. */
+static void fps_note_frame(void) {
+    unsigned long now_ms = xserver_now_ms();
+    if (g_fps_win_start_ms == 0) {
+        g_fps_win_start_ms = now_ms;
+        g_fps_frames = 1;
+        g_fps_last_ms = now_ms;
+        return;
+    }
+    unsigned long elapsed = now_ms - g_fps_win_start_ms;
+    if (elapsed == 0) {
+        elapsed = 1;
+    }
+    g_fps_frames++;
+    if (elapsed >= 1000UL) {
+        g_fps_value = (unsigned int)((unsigned long long)g_fps_frames *
+                                     1000ULL / (unsigned long long)elapsed);
+        g_fps_win_start_ms = now_ms;
+        g_fps_frames = 1;
+    }
+    g_fps_last_ms = now_ms;
+}
+
+/* Draw the topmost FPS overlay in the top-left corner of the scene.  Painted
+ * as the very last element of every composited frame so it always sits above
+ * windows and the cursor. */
+static void fps_draw_osd(void) {
+    if (!g_fps_show || !g_display_ready || !g_display_fb) {
+        return;
+    }
+    unsigned long now_ms = xserver_now_ms();
+    unsigned int fps = g_fps_value;
+    if (g_fps_last_ms != 0 && now_ms - g_fps_last_ms > 1500UL) {
+        fps = 0; /* no recent frames */
+    }
+    char line[24];
+    int n = snprintf(line, sizeof(line), "FPS:%u", (unsigned int)fps);
+    if (n < 0) {
+        n = 0;
+    }
+    if (n > (int)sizeof(line) - 1) {
+        n = (int)sizeof(line) - 1;
+    }
+    line[n] = '\0';
+    int text_w = n * 8;
+    int bx = 6;
+    int by = 6;
+    int bw = text_w + 12;
+    int bh = 18;
+    int saved_cx0 = g_clip_x0;
+    int saved_cy0 = g_clip_y0;
+    int saved_cx1 = g_clip_x1;
+    int saved_cy1 = g_clip_y1;
+    clip_full();
+    fill_rect(bx, by, bw, bh, 0xff10141aU);
+    draw_text(bx + 6, by + 5, line, 0xff60ff78U);
+    flush_logical_rect(bx, by, bx + bw, by + bh);
+    g_clip_x0 = saved_cx0;
+    g_clip_y0 = saved_cy0;
+    g_clip_x1 = saved_cx1;
+    g_clip_y1 = saved_cy1;
+}
+
 static void render_frame(int present, unsigned int present_id) {
     if (!g_display_ready) {
         return;
@@ -1641,6 +1941,8 @@ static void render_frame(int present, unsigned int present_id) {
     draw_windows();
     g_cursor_backing_valid = 0;
     draw_cursor();
+    fps_note_frame();
+    fps_draw_osd();
     if (g_display_dev >= 0) {
         (void)display_flush(g_display_dev);
     }
@@ -1654,7 +1956,7 @@ static void render_frame(int present, unsigned int present_id) {
  * screen.  This keeps delayed client presents from flashing during a move
  * or resize drag. */
 static void render_window_present(xserver_window_t *w, int partial, int dx,
-                                  int dy, int dw, int dh) {
+                                  int dy, int dw, int dh, int count_fps) {
     if (!g_display_ready || !w) {
         return;
     }
@@ -1737,6 +2039,10 @@ static void render_window_present(xserver_window_t *w, int partial, int dx,
         cursor_flush_logical(old_cx, old_cy);
     }
     cursor_flush_logical(g_cursor_drawn_x, g_cursor_drawn_y);
+    if (count_fps) {
+        fps_note_frame();
+    }
+    fps_draw_osd();
     log_present_checksum(w->id);
 }
 
@@ -1799,6 +2105,8 @@ static void handle_create(mk_msg_t *msg) {
     w->shm_va = va;
     w->shm_mapped = 1;
     w->fb = (unsigned char *)va;
+    long fb_pa = mk_shm_phys((long)object);
+    w->fb_phys = fb_pa > 0 ? (unsigned long long)(unsigned long)fb_pa : 0ULL;
     unsigned long t0 = msg->words[4];
     unsigned long t1 = msg->words[5];
     int tlen = 0;
@@ -1864,6 +2172,30 @@ static unsigned int chrome_hi(unsigned long v) {
     return (unsigned int)((v >> 32) & 0xFFFFFFFFUL);
 }
 
+static void xserver_pack_event_words(const xclient_event_t *ev,
+                                     unsigned long *w) {
+    w[0] = ev->type;
+    if (ev->type == XCLIENT_EVENT_MOUSE_MOVE ||
+        ev->type == XCLIENT_EVENT_MOUSE_DOWN ||
+        ev->type == XCLIENT_EVENT_MOUSE_UP ||
+        ev->type == XCLIENT_EVENT_MOUSE_WHEEL) {
+        w[1] = (unsigned long)(long)ev->x;
+        w[2] = (unsigned long)(long)ev->y;
+        w[3] = ev->button;
+        w[4] = (unsigned long)(long)ev->wheel;
+    } else if (event_is_geometry(ev->type)) {
+        w[1] = ev->width;
+        w[2] = ev->height;
+        w[3] = ev->old_width;
+        w[4] = ev->old_height;
+    } else {
+        w[1] = ev->keycode;
+        w[2] = ev->pressed;
+        w[3] = ev->mods;
+        w[4] = ev->ch;
+    }
+}
+
 static int window_op_authorized(const mk_msg_t *msg) {
     switch ((unsigned int)msg->label) {
     case XCLIENT_OP_DESTROY:
@@ -1872,6 +2204,7 @@ static int window_op_authorized(const mk_msg_t *msg) {
     case XCLIENT_OP_SHOW:
     case XCLIENT_OP_TITLE:
     case XCLIENT_OP_GET_EVENT:
+    case XCLIENT_OP_GET_EVENTS:
     case XCLIENT_OP_RESIZE:
     case XCLIENT_OP_MINIMIZE:
     case XCLIENT_OP_MAXIMIZE:
@@ -1980,6 +2313,7 @@ static void handle_message(mk_msg_t *msg) {
             }
             int partial = 0;
             int dmg_x = 0, dmg_y = 0, dmg_w = 0, dmg_h = 0;
+            int count_fps = ((msg->words[8] >> 63) & 1UL) == 0;
             if ((msg->words[8] & 0xFFFFUL) != 0 &&
                 ((msg->words[8] >> 16) & 0xFFFFUL) != 0) {
                 dmg_x = (int)(msg->words[7] & 0xFFFFUL);
@@ -1988,13 +2322,16 @@ static void handle_message(mk_msg_t *msg) {
                 dmg_h = (int)((msg->words[8] >> 16) & 0xFFFFUL);
                 partial = 1;
             }
+            unsigned long long _pt0 = xs_perf_ns();
             if (g_dirty) {
                 render_frame(1, w->id);
                 g_dirty = 0;
                 drag_reset();
             } else {
-                render_window_present(w, partial, dmg_x, dmg_y, dmg_w, dmg_h);
+                render_window_present(w, partial, dmg_x, dmg_y, dmg_w, dmg_h,
+                                      count_fps);
             }
+            xs_perf_note(xs_perf_ns() - _pt0);
             msg->code = 0;
             break;
         }
@@ -2004,9 +2341,19 @@ static void handle_message(mk_msg_t *msg) {
                 msg->code = -22;
                 break;
             }
-            w->x = (int)(long)msg->words[1];
-            w->y = (int)(long)msg->words[2];
-            g_dirty = 1;
+            int new_x = (int)(long)msg->words[1];
+            int new_y = (int)(long)msg->words[2];
+            if (new_x != w->x || new_y != w->y) {
+                int old_x = w->x;
+                int old_y = w->y;
+                if (!g_drag_dirty) {
+                    drag_begin_window(w, old_x, old_y);
+                    g_drag_dirty = 1;
+                }
+                w->x = new_x;
+                w->y = new_y;
+                drag_update_window(w, new_x, new_y);
+            }
             break;
         }
         case XCLIENT_OP_SHOW: {
@@ -2139,28 +2486,27 @@ static void handle_message(mk_msg_t *msg) {
             xclient_event_t ev = w->events[w->ev_tail];
             w->ev_tail = (w->ev_tail + 1) % XSERVER_EVENT_QUEUE;
             msg->code = 1;
-            msg->words[0] = ev.type;
+            memset(msg->words, 0, sizeof(msg->words));
+            xserver_pack_event_words(&ev, &msg->words[0]);
             msg->words[5] = ev.window_id;
             msg->words[6] = w->buf_scale_x1000;
-            if (ev.type == XCLIENT_EVENT_MOUSE_MOVE ||
-                ev.type == XCLIENT_EVENT_MOUSE_DOWN ||
-                ev.type == XCLIENT_EVENT_MOUSE_UP ||
-                ev.type == XCLIENT_EVENT_MOUSE_WHEEL) {
-                msg->words[1] = (unsigned long)(long)ev.x;
-                msg->words[2] = (unsigned long)(long)ev.y;
-                msg->words[3] = ev.button;
-                msg->words[4] = (unsigned long)(long)ev.wheel;
-            } else if (event_is_geometry(ev.type)) {
-                msg->words[1] = ev.width;
-                msg->words[2] = ev.height;
-                msg->words[3] = ev.old_width;
-                msg->words[4] = ev.old_height;
-            } else {
-                msg->words[1] = ev.keycode;
-                msg->words[2] = ev.pressed;
-                msg->words[3] = ev.mods;
-                msg->words[4] = ev.ch;
+            break;
+        }
+        case XCLIENT_OP_GET_EVENTS: {
+            xserver_window_t *w = window_by_id((unsigned int)msg->words[0]);
+            if (!w) {
+                msg->code = -22;
+                break;
             }
+            int count = 0;
+            memset(msg->words, 0, sizeof(msg->words));
+            while (count < 2 && w->ev_tail != w->ev_head) {
+                xclient_event_t ev = w->events[w->ev_tail];
+                w->ev_tail = (w->ev_tail + 1) % XSERVER_EVENT_QUEUE;
+                xserver_pack_event_words(&ev, &msg->words[count * 5]);
+                count++;
+            }
+            msg->code = count;
             break;
         }
         default:
@@ -2173,6 +2519,22 @@ static void push_mouse_event(xserver_window_t *w, unsigned int type, int x,
                              int y, unsigned int button, int wheel) {
     if (!w) {
         return;
+    }
+    /* Coalesce adjacent MOUSE_MOVE events: clients only need the latest
+     * pointer position, and flooding the 32-entry window queue with every
+     * HID report delayed button events and hover updates. */
+    if (type == XCLIENT_EVENT_MOUSE_MOVE && w->ev_head != w->ev_tail) {
+        unsigned int prev =
+            (w->ev_head + XSERVER_EVENT_QUEUE - 1) % XSERVER_EVENT_QUEUE;
+        xclient_event_t *last = &w->events[prev];
+        if (last->type == XCLIENT_EVENT_MOUSE_MOVE) {
+            last->x = x;
+            last->y = y;
+            last->button = button;
+            last->wheel = wheel;
+            last->window_id = w->id;
+            return;
+        }
     }
     xclient_event_t ev;
     memset(&ev, 0, sizeof(ev));
@@ -2224,6 +2586,8 @@ static void handle_input(const oa_input_event_t *ev) {
         return;
     }
     unsigned int old_buttons = g_mouse_buttons;
+    int old_x = g_mouse_x;
+    int old_y = g_mouse_y;
     int moved = 0;
     if (ev->type == OA_INPUT_EVENT_TOUCH) {
         /* The touch driver reports absolute coordinates in the native
@@ -2254,7 +2618,7 @@ static void handle_input(const oa_input_event_t *ev) {
             if (nx >= (int)g_display_w) nx = (int)g_display_w - 1;
             if (ny >= (int)g_display_h) ny = (int)g_display_h - 1;
         }
-        moved = nx != g_mouse_x || ny != g_mouse_y;
+        moved = nx != old_x || ny != old_y;
         g_mouse_x = nx;
         g_mouse_y = ny;
         g_mouse_buttons = ev->value ? 1U : 0U;
@@ -2268,7 +2632,7 @@ static void handle_input(const oa_input_event_t *ev) {
             if (g_mouse_y >= (int)g_display_h) g_mouse_y = (int)g_display_h - 1;
         }
         g_mouse_buttons = (unsigned int)ev->value & 7U;
-        moved = ev->x != 0 || ev->y != 0;
+        moved = g_mouse_x != old_x || g_mouse_y != old_y;
     }
     if (ev->wheel != 0) {
         xserver_window_t *w = window_at(g_mouse_x, g_mouse_y);
@@ -2281,6 +2645,19 @@ static void handle_input(const oa_input_event_t *ev) {
     }
     unsigned int old_left = old_buttons & 1U;
     unsigned int new_left = g_mouse_buttons & 1U;
+    if (old_buttons != g_mouse_buttons) {
+        static int mouse_dbg_logs;
+        if (mouse_dbg_logs < 32) {
+            mouse_dbg_logs++;
+            xserver_window_t *dw = window_at(g_mouse_x, g_mouse_y);
+            char dbg[160];
+            oa_snprintf(dbg, sizeof(dbg),
+                        "[xs] mouse btn %u->%u x=%d y=%d win=%u\n",
+                        old_buttons, g_mouse_buttons, g_mouse_x, g_mouse_y,
+                        dw ? dw->id : 0U);
+            log_line(dbg);
+        }
+    }
     if (new_left && !old_left) {
         xserver_window_t *w = window_at(g_mouse_x, g_mouse_y);
         if (w) {
@@ -2438,16 +2815,24 @@ static void handle_input(const oa_input_event_t *ev) {
     }
 }
 
-static void poll_usb(void) {
+static int poll_usb(void) {
+    int handled = 0;
     (void)input_poll();
     oa_input_event_t ev;
     while (input_read(&ev) > 0) {
         handle_input(&ev);
+        handled++;
     }
+    return handled;
 }
 
 int xserver_service_init(void) {
+    xserver_time_resolve();
     memset(g_windows, 0, sizeof(g_windows));
+    g_gpu_dev = -1;
+    g_gpu_comp = 0;
+    g_gpu_init_done = 0;
+    g_gpu_logged_present = 0;
     display_setup();
     if (g_display_ready) {
         g_mouse_x = (int)g_display_w / 2;
@@ -2466,10 +2851,22 @@ int xserver_service_handle(void *msg_ptr) {
     return (int)msg->code;
 }
 
-void xserver_service_poll(void) {
-    poll_usb();
+static unsigned long long g_sp_poll_ns, g_sp_usb_ns, g_sp_cur_ns;
+static unsigned long long g_sp_last_log_ns;
+static unsigned int g_sp_n, g_sp_ev, g_sp_curf;
+
+int xserver_service_poll(void) {
+    unsigned long long _sp0 = xs_perf_ns();
+    int handled = poll_usb();
+    unsigned long long _sp1 = xs_perf_ns();
+    unsigned long now_ms = xserver_now_ms();
+    if (handled > 0 || g_cursor_dirty || g_drag_dirty) {
+        g_input_active_until_ms = now_ms + 120u;
+    }
+    int active = g_input_active_until_ms != 0 &&
+                 now_ms < g_input_active_until_ms;
     if (!g_display_ready) {
-        return;
+        return active;
     }
     if (g_dirty) {
         render_frame(0, 0);
@@ -2491,17 +2888,12 @@ void xserver_service_poll(void) {
         xserver_window_t *dw = window_by_id(g_drag_window_id);
         cursor_restore();
         if (dw) {
-            /* Draw the new window position first so the window body is
-             * continuously present, then restore only the old strips not
-             * covered by it.  Doing the hole composite first briefly leaves
-             * the window missing its edge/content on the single-buffered
-             * framebuffer. */
-            draw_window_overlay(dw);
-            int fw = (int)dw->width + 2 * XSERVER_BORDER;
-            int fh = (int)dw->height + XSERVER_TITLE_H +
-                     2 * XSERVER_BORDER;
-            composite_region_hole(ox0, oy0, ox1, oy1, dw->x, dw->y,
-                                  dw->x + fw, dw->y + fh);
+            /* Clear the uncovered old strips, then composite the full new
+             * bounds (background below + the moved window) so translucent
+             * rounded corners never blend over stale pixels from the window's
+             * previous position. */
+            composite_region_hole(ox0, oy0, ox1, oy1, nx0, ny0, nx1, ny1);
+            composite_region(nx0, ny0, nx1, ny1);
         } else {
             composite_region(ox0, oy0, ox1, oy1);
         }
@@ -2520,5 +2912,29 @@ void xserver_service_poll(void) {
     } else if (g_cursor_dirty) {
         update_cursor_only();
         g_cursor_dirty = 0;
+        g_sp_curf++;
     }
+    unsigned long long _sp2 = xs_perf_ns();
+    g_sp_poll_ns += _sp2 - _sp0;
+    g_sp_usb_ns += _sp1 - _sp0;
+    g_sp_cur_ns += _sp2 - _sp1;
+    g_sp_n++;
+    g_sp_ev += (unsigned int)handled;
+    if (g_sp_last_log_ns == 0) g_sp_last_log_ns = _sp2;
+    if (_sp2 - g_sp_last_log_ns >= 1000000000ULL &&
+        (g_sp_ev > 0 || g_sp_curf > 0)) {
+        char line[224];
+        oa_snprintf(line, sizeof(line),
+                    "[xs] poll n=%u ev=%u curf=%u usb=%lluus cur=%lluus "
+                    "tot=%lluus\n",
+                    g_sp_n, g_sp_ev, g_sp_curf,
+                    g_sp_n ? (g_sp_usb_ns / g_sp_n) / 1000ULL : 0ULL,
+                    g_sp_n ? (g_sp_cur_ns / g_sp_n) / 1000ULL : 0ULL,
+                    g_sp_n ? (g_sp_poll_ns / g_sp_n) / 1000ULL : 0ULL);
+        log_line(line);
+        g_sp_n = g_sp_ev = g_sp_curf = 0;
+        g_sp_poll_ns = g_sp_usb_ns = g_sp_cur_ns = 0;
+        g_sp_last_log_ns = _sp2;
+    }
+    return active;
 }

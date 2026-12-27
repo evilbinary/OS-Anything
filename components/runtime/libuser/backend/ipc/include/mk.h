@@ -57,11 +57,14 @@ long mk_notify_wait(long id, unsigned long mask);
 long mk_notify_revoke(long id);
 long mk_notify_destroy(long id);
 long mk_shm_create(unsigned long size, unsigned int rights);
+long mk_shm_create_flags(unsigned long size, unsigned int rights,
+                         unsigned int flags);
 long mk_shm_grant(int target_pid, long id, unsigned int rights);
 long mk_shm_map(long id, unsigned long va, unsigned int prot);
 long mk_shm_unmap(long id, unsigned long va);
 long mk_shm_revoke(long id);
 long mk_shm_destroy(long id);
+long mk_shm_phys(long id);
 long mk_ipc_recv(int ep, mk_msg_t *msg);
 long mk_ipc_try_recv(int ep, mk_msg_t *msg);
 long mk_ipc_reply(mk_msg_t *msg);
@@ -77,6 +80,7 @@ long mk_sigtake(unsigned long mask);
 long mk_exec_take(void);
 long mk_getcpu(void);
 long mk_cpu_count(void);
+long mk_smp_debug(int which);
 long mk_set_affinity(int pid, int cpu);
 long mk_phys(const void *va);
 long mk_map_phys(unsigned long pa, unsigned long size);
@@ -87,6 +91,8 @@ long mk_unmap_phys(unsigned long va, unsigned long size);
 long mk_cache_flush(unsigned long va, unsigned long size);
 long mk_reboot(void);
 long mk_exec_image(const void *elf, unsigned long size, const char *name);
+long mk_exec_image_args(const void *elf, unsigned long size,
+                        const char *name, char *const argv[]);
 void mk_yield(void);
 void mk_exit(int code) __attribute__((noreturn));
 

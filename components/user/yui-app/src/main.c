@@ -566,6 +566,13 @@ static int test_terminal(void) {
     }
     if (ok) {
         tap_layer("term_input");
+        oa_yui_text_input("who");
+        tap_layer("term_run_btn");
+        ok = ui_text_contains("term_output", "evil") &&
+             ui_text_contains("term_output", "tty0");
+    }
+    if (ok) {
+        tap_layer("term_input");
         oa_yui_text_input("echo hello el0");
         tap_layer("term_run_btn");
         ok = ui_text_contains("term_output", "hello el0") &&
@@ -980,8 +987,6 @@ static int run_interactive(void) {
         strstr(g_app_json_path, "apps/settings/app.json") != NULL) {
         (void)oa_yui_on_click("settings_theme_btn", settings_theme_click, NULL);
     }
-    oa_yui_render();
-    app_present();
     for (;;) {
         xclient_event_t ev;
         int rc;
@@ -1042,7 +1047,7 @@ static int run_interactive(void) {
             }
         }
         if (g_dirty) {
-            oa_yui_render();
+            oa_yui_render_dirty();
             app_present();
         }
         oa_sleep_ms(15);

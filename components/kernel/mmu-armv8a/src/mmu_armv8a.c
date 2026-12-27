@@ -19,6 +19,7 @@
 
 #define MMU_BLOCK_DEVICE 0x401UL
 #define MMU_BLOCK_NORMAL 0x705UL
+#define MMU_BLOCK_NORMAL_NC 0x709UL
 #define MMU_TABLE_DESC 0x3UL
 #define MMU_BLOCK_USER 0x745UL
 
@@ -112,10 +113,14 @@ static int build_from_map(const oa_mem_map_t *map) {
         if (end < start) {
             continue;
         }
-        unsigned long flags =
-            regions[r].type == OA_MEM_MMIO
-                ? (MMU_BLOCK_DEVICE | MMU_UXN | MMU_PXN)
-                : (MMU_BLOCK_NORMAL | MMU_UXN);
+        unsigned long flags;
+        if (regions[r].type == OA_MEM_MMIO) {
+            flags = MMU_BLOCK_DEVICE | MMU_UXN | MMU_PXN;
+        } else if (regions[r].type == OA_MEM_BUFFER) {
+            flags = MMU_BLOCK_NORMAL_NC | MMU_UXN | MMU_PXN;
+        } else {
+            flags = MMU_BLOCK_NORMAL | MMU_UXN;
+        }
 
         for (unsigned long chunk = start & ~(MMU_BLOCK_1G - 1UL);
              chunk < end && chunk < (MMU_L1_ENTRIES * MMU_BLOCK_1G);

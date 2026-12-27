@@ -21,6 +21,9 @@
 #define XCLIENT_MAX_WINDOW_BYTES (16UL * 1024UL * 1024UL)
 #define XCLIENT_WINDOW_SHM_VA 0x48800000UL
 #define XCLIENT_WINDOW_SHM_STRIDE 0x1000000UL
+/* Allocate a physically contiguous, non-cacheable window backing buffer so
+ * the GPU can compose directly into it (see xclient_window_phys()). */
+#define XCLIENT_WINDOW_FLAG_GPU_COMPAT (1U << 0)
 
 /* Display scale is expressed in thousandths: 1000 = 1x, 2000 = 2x. */
 #define XCLIENT_SCALE_ONE 1000U
@@ -42,6 +45,7 @@
 #define XCLIENT_OP_DISPLAY_INFO 13
 #define XCLIENT_OP_CHROME 14
 #define XCLIENT_OP_DECOR 15
+#define XCLIENT_OP_GET_EVENTS 16
 
 /* Window decoration modes.  HEADED keeps the server-drawn title bar/frame
  * (optionally themed with xclient_window_set_chrome); HEADLESS removes
@@ -165,8 +169,16 @@ xclient_window_t xclient_window_create_hidpi(int x, int y,
                                              unsigned int height,
                                              unsigned int buffer_scale_x1000,
                                              const char *title);
+xclient_window_t xclient_window_create_hidpi_ex(int x, int y,
+                                                unsigned int width,
+                                                unsigned int height,
+                                                unsigned int buffer_scale_x1000,
+                                                unsigned int flags,
+                                                const char *title);
 int xclient_window_destroy(xclient_window_t win);
 void *xclient_window_framebuffer(xclient_window_t win);
+/* Physical base of the window buffer, or 0 when it is not contiguous. */
+unsigned long long xclient_window_phys(xclient_window_t win);
 unsigned int xclient_window_width(xclient_window_t win);
 unsigned int xclient_window_height(xclient_window_t win);
 unsigned int xclient_window_buffer_width(xclient_window_t win);
@@ -180,6 +192,10 @@ int xclient_window_present(xclient_window_t win);
  * full-window present. */
 int xclient_window_present_rect(xclient_window_t win, int x, int y,
                                 unsigned int w, unsigned int h);
+#define XCLIENT_PRESENT_FLAG_NO_FPS 1U
+int xclient_window_present_rect_flags(xclient_window_t win, int x, int y,
+                                      unsigned int w, unsigned int h,
+                                      unsigned int flags);
 int xclient_window_move(xclient_window_t win, int x, int y);
 int xclient_window_show(xclient_window_t win, int show);
 int xclient_window_set_title(xclient_window_t win, const char *title);
@@ -203,5 +219,9 @@ int xclient_window_set_fullscreen(xclient_window_t win, int fullscreen);
 /* Returns 1 when an event was returned, 0 when the queue is empty, <0 on
  * invalid window/IPC error. */
 int xclient_poll_event(xclient_window_t win, xclient_event_t *event);
+/* Drain up to max_events (max 2) with a single IPC round trip.  Returns the
+ * number of events filled, 0 when empty, or a negative error. */
+int xclient_poll_events(xclient_window_t win, xclient_event_t *events,
+                        int max_events);
 
 #endif /* OA_XCLIENT_H */

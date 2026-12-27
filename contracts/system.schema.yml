@@ -88,6 +88,22 @@ properties:
         type: number
         minimum: 0
         description: 所有 expect 命中后等待进程自行退出的宽限秒数（默认 0.75）。
+      files:
+        type: array
+        description: 验证启动前写入 guest ext2 的临时文件（例如切换自测/交互模式标记）。
+        items:
+          type: object
+          additionalProperties: false
+          required: [path, text]
+          properties:
+            path:
+              type: string
+              description: guest 路径，例如 /ext2/tmp/yui-mode。
+            text:
+              type: string
+            restore:
+              type: string
+              description: 验证结束后（或交互运行前）恢复写入的文本；省略时恢复验证前内容。
       artifacts:
         type: array
         description: 无头 QEMU 验证后从 ext2 磁盘镜像自动导出的 guest 文件（如 PNG/PPM 截图）。

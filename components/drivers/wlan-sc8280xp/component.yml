@@ -16,7 +16,7 @@ language: c
 targets: [metal]
 toolchains: [aarch64-none-elf]
 
-provides: [wlan.v1]
+provides: [wlan.v1, net.v1]
 requires: [pcie.v1, runtime.v1]
 
 protocol: net

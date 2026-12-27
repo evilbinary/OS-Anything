@@ -185,9 +185,27 @@ static void client_reap(void) {
                     g_pending_paths[k].first[0] = 0;
                 }
             }
-            mk_console_puts("[vfs] client gone pid=");
-            mk_print_u((unsigned long)pid);
-            mk_console_puts("\n");
+            char line[48];
+            unsigned long n = 0;
+            static const char prefix[] = "[vfs] client gone pid=";
+            for (unsigned long i = 0; prefix[i] && n + 2 < sizeof(line); i++) {
+                line[n++] = prefix[i];
+            }
+            char digits[16];
+            unsigned long d = 0;
+            unsigned long value = (unsigned long)pid;
+            if (value == 0) {
+                digits[d++] = '0';
+            }
+            while (value > 0 && d < sizeof(digits)) {
+                digits[d++] = (char)('0' + value % 10);
+                value /= 10;
+            }
+            while (d > 0 && n + 2 < sizeof(line)) {
+                line[n++] = digits[--d];
+            }
+            line[n++] = '\n';
+            (void)mk_console_write_async(line, n);
             for (int j = i; j + 1 < g_client_count; j++) {
                 g_clients[j] = g_clients[j + 1];
             }
@@ -829,7 +847,7 @@ static void handle_request(mk_msg_t *msg) {
 
 static void vfs_log(void *ctx, const oa_u8_t *data, oa_u64_t len) {
     (void)ctx;
-    mk_console_write((const char *)data, (unsigned long)len);
+    (void)mk_console_write_async((const char *)data, (unsigned long)len);
 }
 
 static oa_u64_t vfs_now_ns(void *ctx) {
@@ -844,7 +862,7 @@ static oa_u64_t vfs_now_ns(void *ctx) {
 static void vfs_terminate(void *ctx, const oa_u8_t *msg, oa_u64_t len) {
     (void)ctx;
     if (msg && len) {
-        mk_console_write((const char *)msg, (unsigned long)len);
+        (void)mk_console_write_async((const char *)msg, (unsigned long)len);
     }
     mk_exit(1);
 }

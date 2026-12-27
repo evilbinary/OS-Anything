@@ -1,0 +1,55 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-27
+
+apiVersion: osa/v0
+kind: Component
+id: mesa
+role: runtime
+version: 26.2.6
+status: experimental
+description: "Mesa 26.2.6 用户态图形栈（freedreno/msm 最小接入）：由 prebuild 脚本按需生成 freedreno 寄存器/设备头并编译链接进应用，winsys 通过 liboa-drm 访问 OSA GPU 服务。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
+language: cpp
+targets: [metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+third_party:
+  urls:
+    # Prefer the local Mesa checkout when present.
+    - /Users/evil/dev/c/YiYiYa/eggs/libmesa
+
+implementations:
+  default:
+    source: port/mesa_port.cc
+    include:
+      - port/include
+    description: Mesa freedreno/msm minimal integration archive
+    user:
+      source: port/mesa_port.cc
+      include:
+        - port/include
+        - $third_party/include
+        - $third_party/src
+        - $third_party/src/gallium/include
+        - $third_party/src/gallium/auxiliary
+        - $third_party/src/compiler
+        - $third_party/src/compiler/nir
+        - $third_party/src/compiler/nir/gen
+        - $third_party/src/freedreno
+        - $third_party/src/freedreno/drm
+        - $third_party/src/freedreno/common
+        - $third_party/src/freedreno/registers
+        - $cache/thirdparty/mesa/osa-build/include

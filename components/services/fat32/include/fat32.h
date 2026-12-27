@@ -36,6 +36,8 @@ int fat32_create_file(int parent, const char *name);
 int fat32_mkdir(int parent, const char *name);
 int fat32_unlink(int parent, const char *name);
 int fat32_rmdir(int parent, const char *name);
+int fat32_rename(int old_parent, const char *old_name, int new_parent,
+                 const char *new_name);
 long fat32_readdir(int handle, unsigned long index, oa_fat32_dirent_t *out);
 int fat32_stat(int handle, oa_fat32_stat_t *out);
 

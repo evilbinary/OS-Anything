@@ -28,6 +28,8 @@ struct vfs_node_ops {
                   vfs_node_t *out);
     int (*unlink)(vfs_node_t *dir, const char *name);
     int (*rmdir)(vfs_node_t *dir, const char *name);
+    int (*rename)(vfs_node_t *old_parent, const char *old_name,
+                  vfs_node_t *new_parent, const char *new_name);
     long (*read)(vfs_node_t *node, unsigned long offset, void *buf,
                  unsigned long len);
     long (*write)(vfs_node_t *node, unsigned long offset, const void *buf,
@@ -70,6 +72,8 @@ typedef struct vfs_fs_ops {
     int (*mkdir)(int parent, const char *name);
     int (*unlink)(int parent, const char *name);
     int (*rmdir)(int parent, const char *name);
+    int (*rename)(int old_parent, const char *old_name,
+                  int new_parent, const char *new_name);
     long (*readdir)(int node, unsigned long index, oa_vfs_dirent_t *out);
     int (*stat)(int node, oa_vfs_stat_t *out);
     int (*sync)(int node);

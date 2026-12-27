@@ -1494,7 +1494,8 @@ long musl_sys_fs(long nr, long a0, long a1, long a2, long a3,
             }
             return 0;
         }
-        return -ENOTTY;
+        return oa_ioctl(fd, (unsigned long)a1,
+                        (void *)(uintptr_t)a2);
     }
     case SYS_flock:
         if (!musl_fd_valid((int)a0)) {

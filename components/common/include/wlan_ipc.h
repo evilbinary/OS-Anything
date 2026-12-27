@@ -12,10 +12,12 @@
 #define OA_WLAN_IPC_H
 
 #define WLAN_IPC_SERVICE_NAME "wlan"
-#define WLAN_IPC_OP_STATUS 1
-#define WLAN_IPC_OP_SCAN 2
-#define WLAN_IPC_OP_DISCONNECT 3
-#define WLAN_IPC_OP_AP 4
+/* Keep the WLAN control labels clear of the net.v1 IPC opcodes (1..9) that
+ * share the same WLAN service endpoint. */
+#define WLAN_IPC_OP_STATUS 0x100
+#define WLAN_IPC_OP_SCAN 0x101
+#define WLAN_IPC_OP_DISCONNECT 0x102
+#define WLAN_IPC_OP_AP 0x103
 
 #define WLAN_IPC_INVALID (-22)
 

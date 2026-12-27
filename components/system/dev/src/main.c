@@ -7,13 +7,21 @@
  * EL0 dev HTTP service (similar to YiYiYa's app/cmd/devd.c) built on the
  * lwIP 2.2.1 NO_SYS port and net.v1 raw Ethernet service:
  *
- *   curl -T file http://<ip>:9004/fat/<name>   PUT file (reply md5/size)
+ *   curl -T file http://<ip>:9004/fat/<name>   PUT file atomically (temp + md5 verify + rename)
+ *   curl -T file -H 'X-Content-MD5: <hex>' ... PUT with caller-supplied MD5 check
  *   curl       http://<ip>:9004/fat/<name>     GET file
  *   curl       http://<ip>:9004/md5//fat/<name> GET md5/size
  *   curl -X POST -d ps  http://<ip>:9004/run   task list
+ *   curl -X POST -d 'ls /fat' http://<ip>:9004/run   list a directory
+ *   curl -X POST -d 'cat /fat/BOOTLOG.TXT' http://<ip>:9004/run  read a file
  *   curl -X POST -d 'spawn net-test' http://<ip>:9004/run
+ *   curl -X POST -d 'worker a b' http://<ip>:9004/run  run /bin/worker with argv
  *   curl -X POST -d 'kill <pid>'    http://<ip>:9004/run
  *   curl -X POST http://<ip>:9004/reboot       reboot via PSCI
+ *   OPTIONS *                                  CORS preflight for browser tools
+ *
+ * All responses carry permissive CORS headers so the HTML dev client can be
+ * opened from file:// or a local server as well as from /fat/dev.html.
  *
  * The VFS service exposes the SD card under /fat and /ext2; HTTP request
  * paths are VFS paths.  Everything runs single-threaded: main() drives
@@ -35,8 +43,9 @@
 #define DEV_MAX_CONNS 4
 #define DEV_HDR_MAX 1024
 #define DEV_PATH_MAX 48
-#define DEV_BODY_MAX 768
+#define DEV_BODY_MAX 2048
 #define DEV_FILE_CHUNK 4096
+#define DEV_EXEC_MAX (48UL * 1024UL * 1024UL)
 
 typedef enum {
     CONN_FREE = 0,
@@ -53,6 +62,10 @@ typedef struct {
     unsigned int hdr_len;
     unsigned int hdr_off;
     char path[DEV_PATH_MAX];
+    char tmp_path[DEV_PATH_MAX];
+    int slot;
+    char expected_md5[33];
+    int expected_md5_state; /* 0 absent, 1 valid, -1 malformed */
     char body[DEV_BODY_MAX];
     unsigned int body_len;
     unsigned int body_off;
@@ -149,6 +162,10 @@ static void http_begin(dev_conn_t *c, const char *status,
                        unsigned int content_len) {
     int n = oa_snprintf(c->hdr, sizeof(c->hdr),
                         "HTTP/1.1 %s\r\nContent-Length: %u\r\n"
+                        "Access-Control-Allow-Origin: *\r\n"
+                        "Access-Control-Allow-Methods: GET, PUT, POST, OPTIONS\r\n"
+                        "Access-Control-Allow-Headers: Content-Type, X-Content-MD5\r\n"
+                        "Access-Control-Max-Age: 600\r\n"
                         "Connection: close\r\n\r\n",
                         status, content_len);
     if (n < 0) {
@@ -209,6 +226,9 @@ static void conn_finish_tcp(dev_conn_t *c) {
     c->hdr_off = 0;
     c->hdr[0] = 0;
     c->path[0] = 0;
+    c->tmp_path[0] = 0;
+    c->expected_md5[0] = 0;
+    c->expected_md5_state = 0;
     c->body_len = 0;
     c->body_off = 0;
     c->in_len = 0;
@@ -353,15 +373,131 @@ static void start_md5(dev_conn_t *c, const char *path) {
     http_begin(c, "200 OK", c->body_len);
 }
 
+static int put_md5_header(const char *value, char out[33]) {
+    while (*value == ' ' || *value == '\t') {
+        value++;
+    }
+    const char *end = value;
+    while (*end) {
+        end++;
+    }
+    while (end > value && (end[-1] == ' ' || end[-1] == '\t')) {
+        end--;
+    }
+    if ((unsigned long)(end - value) != 32) {
+        return -1;
+    }
+    for (int i = 0; i < 32; i++) {
+        char ch = value[i];
+        if (ch >= 'A' && ch <= 'F') {
+            ch = (char)(ch - 'A' + 'a');
+        }
+        if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'))) {
+            return -1;
+        }
+        out[i] = ch;
+    }
+    out[32] = 0;
+    return 0;
+}
+
+static int make_put_temp_path(const dev_conn_t *c, char *out,
+                              unsigned long cap) {
+    const char *path = c->path;
+    unsigned long len = (unsigned long)oa_strlen(path);
+    if (len == 0 || path[len - 1] == '/') {
+        return -1;
+    }
+    unsigned long slash = len;
+    while (slash > 0 && path[slash - 1] != '/') {
+        slash--;
+    }
+    if (slash == 0 || slash + 8 > cap) {
+        return -1;
+    }
+    unsigned long pos = 0;
+    for (unsigned long i = 0; i < slash; i++) {
+        out[pos++] = path[i];
+    }
+    out[pos++] = 'U';
+    out[pos++] = 'P';
+    out[pos++] = (char)('0' + (c->slot % 10));
+    out[pos++] = '.';
+    out[pos++] = 'T';
+    out[pos++] = 'M';
+    out[pos++] = 'P';
+    out[pos] = 0;
+    return 0;
+}
+
+static int verify_put_temp(const dev_conn_t *c, const unsigned char digest[16]) {
+    fs_stat_t st;
+    if (fs_stat(c->tmp_path, &st) < 0 || st.type != FS_TYPE_FILE ||
+        st.size != c->in_got) {
+        return -1;
+    }
+    long fd = fs_open(c->tmp_path, FS_O_RDONLY);
+    if (fd < 0) {
+        return -1;
+    }
+    dev_md5_t md5;
+    dev_md5_init(&md5);
+    unsigned int total = 0;
+    long n;
+    while ((n = fs_bulk_read((int)fd, g_tx_buf, sizeof(g_tx_buf))) > 0) {
+        dev_md5_update(&md5, g_tx_buf, (unsigned long)n);
+        total += (unsigned int)n;
+    }
+    (void)fs_close((int)fd);
+    if (n < 0 || total != c->in_got) {
+        return -1;
+    }
+    unsigned char actual[16];
+    dev_md5_final(&md5, actual);
+    for (int i = 0; i < 16; i++) {
+        if (actual[i] != digest[i]) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
 static void finish_put(dev_conn_t *c) {
     if (c->fd >= 0) {
-        fs_close(c->fd);
+        long sync_rc = fs_fsync(c->fd);
+        long close_rc = fs_close(c->fd);
         c->fd = -1;
+        if (sync_rc < 0 || close_rc < 0) {
+            long urc = fs_unlink(c->tmp_path);
+            char msg[96];
+            oa_snprintf(msg, sizeof(msg),
+                        "flush failed sync=%ld close=%ld unlink=%ld\n",
+                        sync_rc, close_rc, urc);
+            http_text(c, "500 Write Failed", msg);
+            return;
+        }
     }
     unsigned char digest[16];
     char hex[33];
     dev_md5_final(&c->md5, digest);
     dev_md5_hex(digest, hex);
+    if (verify_put_temp(c, digest) != 0) {
+        (void)fs_unlink(c->tmp_path);
+        http_text(c, "500 Verify Failed", "md5 verify failed\n");
+        return;
+    }
+    if (c->expected_md5_state > 0 && !text_eq(hex, c->expected_md5)) {
+        (void)fs_unlink(c->tmp_path);
+        http_text(c, "422 MD5 Mismatch", "md5 mismatch\n");
+        return;
+    }
+    long rrc = fs_rename(c->tmp_path, c->path);
+    if (rrc < 0) {
+        (void)fs_unlink(c->tmp_path);
+        http_text(c, "500 Rename Failed", "rename failed\n");
+        return;
+    }
+    c->tmp_path[0] = 0;
     int len = oa_snprintf(c->body, sizeof(c->body), "OK\nmd5=%s\nsize=%u\n",
                           hex, c->in_got);
     if (len < 0) {
@@ -377,6 +513,141 @@ static void finish_put(dev_conn_t *c) {
 static void begin_reboot(dev_conn_t *c) {
     http_text(c, "200 OK", "rebooting\n");
     g_reboot_ticks = 20;
+}
+
+static long dev_exec_path(const char *path, const fs_stat_t *st,
+                          const char *name, char *const argv[], int argc) {
+    if (!st || st->type != FS_TYPE_FILE || st->size == 0) {
+        return -22;
+    }
+    if (st->size > DEV_EXEC_MAX) {
+        return -12;
+    }
+    long fd = fs_open(path, FS_O_RDONLY);
+    if (fd < 0) {
+        return fd;
+    }
+    long size = (long)st->size;
+    long buf = mk_mmap(0, size, OA_PROT_READ | OA_PROT_WRITE, 0, -1, 0);
+    if (buf <= 0) {
+        (void)fs_close((int)fd);
+        return buf < 0 ? buf : -12;
+    }
+    long total = fs_bulk_read((int)fd, (void *)buf, (unsigned long)size);
+    (void)fs_close((int)fd);
+    long pid = total == size
+                   ? mk_exec_image_args((const void *)buf,
+                                        (unsigned long)total, name, argv)
+                   : (total < 0 ? total : -5);
+    (void)mk_munmap(buf, size);
+    return pid;
+}
+
+static void run_spawn(dev_conn_t *c, char *arg) {
+    while (*arg == ' ' || *arg == '\t') {
+        arg++;
+    }
+    char *argv[17];
+    int argc = oa_split_line(arg, argv, 17);
+    if (argc == 0 || !argv[0] || !argv[0][0]) {
+        http_text(c, "400 Bad Request", "spawn needs app name\n");
+        return;
+    }
+    if (argc > 16) {
+        http_text(c, "400 Bad Request", "too many arguments\n");
+        return;
+    }
+    const char *name = argv[0];
+    const char *base = name;
+    for (unsigned int i = 0; name[i]; i++) {
+        if (name[i] == '/') {
+            base = name + i + 1;
+        }
+    }
+    if (!*base) {
+        http_text(c, "400 Bad Request", "bad app name\n");
+        return;
+    }
+    if (oa_strlen(base) >= 48) {
+        http_text(c, "400 Bad Request", "name too long\n");
+        return;
+    }
+    char path[FS_PATH_MAX + 1];
+    int plen = name[0] == '/'
+                   ? oa_snprintf(path, sizeof(path), "%s", name)
+                   : oa_snprintf(path, sizeof(path), "/bin/%s", name);
+    if (plen < 0 || (unsigned int)plen >= sizeof(path)) {
+        http_text(c, "400 Bad Request", "path too long\n");
+        return;
+    }
+    fs_stat_t st;
+    long pid = -1;
+    if (fs_stat(path, &st) == 0) {
+        pid = dev_exec_path(path, &st, base, argv, argc);
+    } else if (name[0] != '/') {
+        long rc = mk_spawn(name);
+        if (rc > 0) {
+            pid = rc;
+        } else if (rc != -22) {
+            pid = rc;
+        }
+    }
+    char out[96];
+    if (pid > 0) {
+        oa_snprintf(out, sizeof(out), "pid=%ld\n", pid);
+        http_text(c, "200 OK", out);
+    } else if (pid == -1) {
+        oa_snprintf(out, sizeof(out), "not found: %s\n", path);
+        http_text(c, "404 Not Found", out);
+    } else {
+        oa_snprintf(out, sizeof(out), "spawn failed: %ld\n", pid);
+        http_text(c, "500 Spawn Failed", out);
+    }
+}
+
+static void run_ls(dev_conn_t *c, const char *arg) {
+    char path[DEV_PATH_MAX];
+    while (*arg == ' ' || *arg == '\t') {
+        arg++;
+    }
+    if (*arg) {
+        int n = oa_snprintf(path, sizeof(path), "%s", arg);
+        if (n < 0 || (unsigned int)n >= sizeof(path)) {
+            http_text(c, "400 Bad Request", "path too long\n");
+            return;
+        }
+    } else {
+        path[0] = '/';
+        path[1] = 0;
+    }
+    char out[DEV_BODY_MAX];
+    unsigned int len = 0;
+    out[0] = 0;
+    fs_dirent_t entry;
+    unsigned long cursor = 0;
+    int count = 0;
+    long rc = 0;
+    while ((rc = fs_readdir(path, cursor++, &entry)) > 0) {
+        int n = oa_snprintf(out + len, sizeof(out) - len, "%s%s\n",
+                            entry.name,
+                            entry.type == FS_TYPE_DIR ? "/" : "");
+        if (n < 0 || (unsigned int)n >= sizeof(out) - len) {
+            break;
+        }
+        len += (unsigned int)n;
+        count++;
+    }
+    if (count == 0 && rc < 0) {
+        char msg[64];
+        oa_snprintf(msg, sizeof(msg), "ls failed: %ld\n", rc);
+        http_text(c, "500 Ls Failed", msg);
+        return;
+    }
+    if (len == 0) {
+        http_text(c, "200 OK", "(empty)\n");
+        return;
+    }
+    http_text(c, "200 OK", out);
 }
 
 static void execute_run(dev_conn_t *c) {
@@ -410,32 +681,28 @@ static void execute_run(dev_conn_t *c) {
         http_begin(c, "200 OK", c->body_len);
         return;
     }
-    if (starts_with(cmd, "spawn ")) {
-        char app[16];
-        const char *name = cmd + 6;
-        while (*name == ' ' || *name == '\t') {
-            name++;
+    if (text_eq(cmd, "ls") || starts_with(cmd, "ls ")) {
+        run_ls(c, cmd + 2);
+        return;
+    }
+    if (starts_with(cmd, "cat ")) {
+        const char *path = cmd + 4;
+        while (*path == ' ' || *path == '\t') {
+            path++;
         }
-        unsigned int n = 0;
-        while (name[n] && name[n] != ' ' && name[n] != '\t' &&
-               name[n] != '\r' && name[n] != '\n' && n + 1 < sizeof(app)) {
-            app[n] = name[n];
-            n++;
-        }
-        app[n] = 0;
-        if (n == 0) {
-            http_text(c, "400 Bad Request", "spawn needs app name\n");
+        if (!*path) {
+            http_text(c, "400 Bad Request", "cat needs path\n");
             return;
         }
-        long pid = mk_spawn(app);
-        char out[64];
-        if (pid > 0) {
-            oa_snprintf(out, sizeof(out), "pid=%ld\n", pid);
-            http_text(c, "200 OK", out);
-        } else {
-            oa_snprintf(out, sizeof(out), "spawn failed: %ld\n", pid);
-            http_text(c, "500 Spawn Failed", out);
+        if (oa_strlen(path) >= DEV_PATH_MAX) {
+            http_text(c, "400 Bad Request", "path too long\n");
+            return;
         }
+        start_get(c, path);
+        return;
+    }
+    if (starts_with(cmd, "spawn ")) {
+        run_spawn(c, cmd + 6);
         return;
     }
     if (starts_with(cmd, "kill ")) {
@@ -463,8 +730,27 @@ static void execute_run(dev_conn_t *c) {
         begin_reboot(c);
         return;
     }
-    http_text(c, "400 Bad Request",
-              "commands: ps, spawn <app>, kill <pid>, reboot\n");
+    if (text_eq(cmd, "screenshot")) {
+        long fd = fs_open("/fat/.screenshot",
+                          FS_O_WRONLY | FS_O_CREAT | FS_O_TRUNC);
+        if (fd < 0) {
+            http_text(c, "500 Screenshot Failed", "open failed\n");
+            return;
+        }
+        (void)fs_write(fd, "1\n", 2);
+        (void)fs_close(fd);
+        http_text(c, "200 OK", "requested\n");
+        return;
+    }
+    if (text_eq(cmd, "help")) {
+        http_text(c, "200 OK",
+                  "commands: ps, ls [path], cat <path>, spawn <app> [args], "
+                  "kill <pid>, screenshot, reboot, <app|/path> [args]\n");
+        return;
+    }
+    /* Generic mode: any other command is resolved as /bin/<cmd> (or an
+     * explicit path) and executed through mk_exec_image_args with argv. */
+    run_spawn(c, cmd);
 }
 
 static void handle_get(dev_conn_t *c) {
@@ -507,6 +793,38 @@ static void handle_get(dev_conn_t *c) {
             return;
         }
         start_md5(c, file);
+        return;
+    }
+    if (text_eq(c->path, "/netstat")) {
+        unsigned int st[27] = {0};
+        int n = tcpip_net_stats(st, 27);
+        if (n < 0) {
+            http_text(c, "500 NetStat Failed", "net stats failed\n");
+            return;
+        }
+        int m = oa_snprintf(c->body, sizeof(c->body),
+                            "net_rx=%u net_drop=%u net_tx=%u\n"
+                            "dp_tx=%u dp_tx_done=%u dp_tx_err=%u "
+                            "dp_rx=%u dp_rx_deliver=%u dp_rx_drop=%u "
+                            "dp_refill=%u dp_complete=%u dp_active=%u "
+                            "dp_failed=%u dp_tx_rate=0x%x dp_rx_rate=0x%x\n"
+                            "sta_tx=%u sta_done=%u sta_err=%u sta_rx=%u "
+                            "sta_data_tx=%u sta_data_rx=%u ba_ok=%u "
+                            "ba_req=%u ba_window=%u width=%u nss=%u "
+                            "link=%u\n",
+                            st[0], st[1], st[2], st[3], st[4], st[5],
+                            st[6], st[7], st[8], st[9], st[10], st[11],
+                            st[12], st[13], st[14], st[15], st[16], st[17],
+                            st[18], st[19], st[20], st[21], st[22], st[23],
+                            st[24], st[25], st[26]);
+        if (m < 0) {
+            m = 0;
+        }
+        if ((unsigned int)m > sizeof(c->body)) {
+            m = (int)sizeof(c->body);
+        }
+        c->body_len = (unsigned int)m;
+        http_begin(c, "200 OK", c->body_len);
         return;
     }
     start_get(c, c->path);
@@ -579,6 +897,8 @@ static void finish_header(dev_conn_t *c) {
     unsigned int content_length = 0;
     int has_length = 0;
     int expect_continue = 0;
+    c->expected_md5[0] = 0;
+    c->expected_md5_state = 0;
     char *h = end;
     if (h[0] == '\r' && h[1] == '\n') {
         h += 2;
@@ -601,6 +921,9 @@ static void finish_header(dev_conn_t *c) {
         } else if (ci_starts(h, "expect:") &&
                    contains_ci(h + 7, "100-continue")) {
             expect_continue = 1;
+        } else if (ci_starts(h, "x-content-md5:")) {
+            c->expected_md5_state =
+                put_md5_header(h + 14, c->expected_md5) == 0 ? 1 : -1;
         }
         *e = saved;
         if (*e == '\r' && e[1] == '\n') {
@@ -612,6 +935,10 @@ static void finish_header(dev_conn_t *c) {
         }
     }
 
+    if (text_eq(method, "OPTIONS")) {
+        http_text(c, "200 OK", "");
+        return;
+    }
     if (text_eq(method, "GET")) {
         handle_get(c);
         return;
@@ -621,7 +948,16 @@ static void finish_header(dev_conn_t *c) {
             http_text(c, "400 Bad Request", "missing body\n");
             return;
         }
-        long fd = fs_open(c->path,
+        if (c->expected_md5_state < 0) {
+            http_text(c, "400 Bad Request", "bad md5 header\n");
+            return;
+        }
+        if (make_put_temp_path(c, c->tmp_path, sizeof(c->tmp_path)) != 0) {
+            http_text(c, "400 Bad Request", "path too long\n");
+            return;
+        }
+        (void)fs_unlink(c->tmp_path);
+        long fd = fs_open(c->tmp_path,
                           FS_O_WRONLY | FS_O_CREAT | FS_O_TRUNC);
         if (fd < 0) {
             http_text(c, "500 Open Failed", "open failed\n");
@@ -689,10 +1025,17 @@ static void conn_feed(dev_conn_t *c, const unsigned char *data,
             if (n > 0) {
                 long w = fs_bulk_write(c->fd, data + i, n);
                 if (w != (long)n) {
-                    fs_close(c->fd);
+                    int keep = c->fd;
+                    long crc = fs_close(c->fd);
                     c->fd = -1;
-                    fs_unlink(c->path);
-                    http_text(c, "500 Write Failed", "write failed\n");
+                    long urc = fs_unlink(c->tmp_path);
+                    c->tmp_path[0] = 0;
+                    char msg[96];
+                    oa_snprintf(msg, sizeof(msg),
+                                "write failed w=%ld n=%u got=%u close=%ld "
+                                "unlink=%ld fd=%d\n",
+                                w, n, c->in_got, crc, urc, keep);
+                    http_text(c, "500 Write Failed", msg);
                     return;
                 }
                 dev_md5_update(&c->md5, data + i, n);
@@ -740,7 +1083,10 @@ static err_t dev_recv(void *arg, struct tcp_pcb *pcb, struct pbuf *p,
             c->fd = -1;
         }
         if (c->state == CONN_PUT && c->in_got < c->in_len) {
-            fs_unlink(c->path);
+            if (c->tmp_path[0]) {
+                fs_unlink(c->tmp_path);
+            }
+            c->tmp_path[0] = 0;
         }
         conn_finish_tcp(c);
         return ERR_OK;
@@ -772,8 +1118,8 @@ static void dev_err(void *arg, err_t err) {
         fs_close(c->fd);
         c->fd = -1;
     }
-    if (c->state == CONN_PUT && c->in_got < c->in_len) {
-        fs_unlink(c->path);
+    if (c->state == CONN_PUT && c->in_got < c->in_len && c->tmp_path[0]) {
+        fs_unlink(c->tmp_path);
     }
     memset(c, 0, sizeof(*c));
     c->fd = -1;
@@ -799,6 +1145,7 @@ static err_t dev_accept(void *arg, struct tcp_pcb *newpcb, err_t err) {
     }
     c->pcb = newpcb;
     c->state = CONN_HEADER;
+    c->slot = (int)(c - g_conns);
     c->fd = -1;
     tcp_arg(newpcb, c);
     tcp_recv(newpcb, dev_recv);
@@ -843,16 +1190,45 @@ int main(void) {
     }
     char line[144];
     oa_snprintf(line, sizeof(line),
-                "[dev] lwip %u.%u.%u.%u/24 gw %u.%u.%u.%u port %d ready\n",
-                LWIP_PORT_IP_A, LWIP_PORT_IP_B, LWIP_PORT_IP_C,
-                LWIP_PORT_IP_D, LWIP_PORT_IP_A, LWIP_PORT_IP_B,
-                LWIP_PORT_IP_C, LWIP_PORT_GW_D, g_port);
+                "[dev] lwip dhcp port %d ready\n", g_port);
     mk_console_puts(line);
+    char last_ip[16];
+    memset(last_ip, 0, sizeof(last_ip));
+    int last_link = -1;
+    unsigned int last_status_ms = 0;
     for (;;) {
         if (tcpip_poll() != 0) {
             mk_console_puts("[dev] poll failed\n");
             mk_clock_rpc(MK_OP_CLOCK_SLEEP, 100);
             continue;
+        }
+        unsigned int now = tcpip_now_ms();
+        if (last_status_ms == 0 || now - last_status_ms >= 5000) {
+            last_status_ms = now ? now : 1;
+            oa_snprintf(line, sizeof(line), "[dev] status link=%d ip=%d\n",
+                        tcpip_link_up(), tcpip_have_ip());
+            mk_console_puts(line);
+        }
+        int link = tcpip_link_up();
+        if (link != last_link) {
+            last_link = link;
+            mk_console_puts(link ? "[dev] link up\n" : "[dev] link down\n");
+        }
+        if (tcpip_have_ip()) {
+            char ip[16];
+            tcpip_ip_string(ip, sizeof(ip));
+            if (!text_eq(ip, last_ip)) {
+                for (unsigned int i = 0; i < sizeof(last_ip); i++) {
+                    last_ip[i] = ip[i];
+                    if (!ip[i]) {
+                        break;
+                    }
+                }
+                oa_snprintf(line, sizeof(line),
+                            "[dev] dhcp ip %s/24 port %d ready\n",
+                            ip, g_port);
+                mk_console_puts(line);
+            }
         }
         for (int i = 0; i < DEV_MAX_CONNS; i++) {
             dev_conn_t *c = &g_conns[i];

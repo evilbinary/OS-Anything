@@ -19,12 +19,20 @@ typedef void (*oa_aspace_tlb_hook_t)(unsigned int asid,
                                      unsigned int cpu_mask);
 void aspace_set_tlb_hook(oa_aspace_tlb_hook_t fn);
 
+/* Boot-provided platform map (same one used by mmu_init).  Kept by pointer:
+ * aspace overrides only MMIO ranges on top of the default kernel identity
+ * mapping, so framebuffer/device pages keep Device attributes. */
+struct oa_mem_map;
+void aspace_set_platform_map(const struct oa_mem_map *map);
+
 #define OA_SIGNAL_TRAMPOLINE_VA 0x481FF000UL
 #define OA_SIGNAL_SIGRETURN 50
 
 #define OA_PROT_READ 0x1UL
 #define OA_PROT_WRITE 0x2UL
 #define OA_PROT_EXEC 0x4UL
+/* aspace_map_shared(): map normal non-cacheable (DMA/GPU coherent). */
+#define OA_PROT_NOCACHE 0x100UL
 
 oa_aspace_t aspace_create(void);
 oa_aspace_t aspace_clone(oa_aspace_t space);

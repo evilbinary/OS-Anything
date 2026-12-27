@@ -42,7 +42,7 @@ long oa_syscall6(long nr, long a0, long a1, long a2, long a3, long a4, long a5) 
 }
 
 
-long oa_open(const char *path, int flags, int mode) {
+static long backend_open(const char *path, int flags, int mode) {
     long rc = oa_syscall3(OA_SYS_OPEN, (long)path, flags, mode);
     if (rc >= 0) {
         oa_fd_bind_native((int)rc);
@@ -386,6 +386,7 @@ long oa_read_line(char *buf, int max) {
 }
 
 const oa_fd_ops_t oa_backend_fd_ops = {
+    .open = backend_open,
     .read = backend_read,
     .write = backend_write,
     .close = backend_close,

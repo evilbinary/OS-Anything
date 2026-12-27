@@ -37,6 +37,22 @@ static volatile unsigned long g_cpu_ids[OA_SMP_MAX_CPUS];
 static volatile unsigned long g_online_count;
 static volatile unsigned long g_ipi_count;
 static volatile unsigned long g_timer_count;
+static volatile long g_dbg_cpu_on_rc;
+static volatile unsigned long g_dbg_target;
+static volatile unsigned long g_dbg_mpidr;
+static volatile unsigned long g_dbg_cpu;
+static volatile long g_dbg_aff_l0;
+static volatile long g_dbg_aff_l1;
+static volatile unsigned long g_dbg_stage[OA_SMP_MAX_CPUS];
+
+extern unsigned long oa_smccc_smc(unsigned long a0, unsigned long a1,
+                                  unsigned long a2, unsigned long a3,
+                                  unsigned long a4, unsigned long a5,
+                                  unsigned long a6, unsigned long a7);
+extern unsigned long oa_smccc_hvc(unsigned long a0, unsigned long a1,
+                                  unsigned long a2, unsigned long a3,
+                                  unsigned long a4, unsigned long a5,
+                                  unsigned long a6, unsigned long a7);
 
 static spinlock_t g_test_lock = SPINLOCK_INIT;
 static volatile unsigned long g_test_counter;
@@ -107,33 +123,25 @@ static void smp_cpu_halt(void) {
     }
 }
 
+static unsigned long psci_call(unsigned long fn, unsigned long a1,
+                               unsigned long a2, unsigned long a3) {
+    if (g_psci_smc) {
+        return oa_smccc_smc(fn, a1, a2, a3, 0, 0, 0, 0);
+    }
+    return oa_smccc_hvc(fn, a1, a2, a3, 0, 0, 0, 0);
+}
+
 static unsigned long psci_cpu_on(unsigned long target, unsigned long entry,
                                  unsigned long context) {
-    register unsigned long x0 asm("x0") = 0xC4000003UL;
-    register unsigned long x1 asm("x1") = target;
-    register unsigned long x2 asm("x2") = entry;
-    register unsigned long x3 asm("x3") = context;
-    if (g_psci_smc) {
-        asm volatile("smc #0"
-                     : "+r"(x0)
-                     : "r"(x1), "r"(x2), "r"(x3)
-                     : "memory");
-    } else {
-        asm volatile("hvc #0"
-                     : "+r"(x0)
-                     : "r"(x1), "r"(x2), "r"(x3)
-                     : "memory");
-    }
-    return x0;
+    return psci_call(0xC4000003UL, target, entry, context);
+}
+
+static long psci_affinity_info(unsigned long target, unsigned long level) {
+    return (long)psci_call(0xC4000004UL, target, level, 0);
 }
 
 int smp_system_reset(void) {
-    register unsigned long x0 asm("x0") = 0x84000009UL; /* PSCI SYSTEM_RESET */
-    if (g_psci_smc) {
-        asm volatile("smc #0" : "+r"(x0) : : "memory");
-    } else {
-        asm volatile("hvc #0" : "+r"(x0) : : "memory");
-    }
+    psci_call(0x84000009UL, 0, 0, 0); /* PSCI SYSTEM_RESET */
     return 0;
 }
 
@@ -157,7 +165,8 @@ static void smp_timer_rearm(void) {
 
 static void smp_secondary_main(unsigned long cpu) __attribute__((used));
 
-__attribute__((naked)) static void smp_secondary_entry(unsigned long cpu) {
+__attribute__((naked, aligned(4096)))
+static void smp_secondary_entry(unsigned long cpu) {
     __asm__ volatile(
         /* Generic ARM64 PSCI CPU_ON entry: non-secure firmware may enter at
          * EL2 or EL1; drop to EL1h before touching *_el1 registers.  x0
@@ -180,6 +189,13 @@ __attribute__((naked)) static void smp_secondary_entry(unsigned long cpu) {
         "isb\n"
         "eret\n"
         "1:\n"
+        /* PSCI enters the target at EL1 with UNKNOWN SCTLR_EL1 bits.  Use the
+         * same clean EL1 state as the primary startup.S (MMU/cache off,
+         * PSTATE controls reset) before any C code or user copy runs. */
+        "mov x9, #0x0800\n"
+        "movk x9, #0x30d0, lsl #16\n"
+        "msr sctlr_el1, x9\n"
+        "isb\n"
         "msr spsel, #1\n"
         "adrp x1, g_stacks\n"
         "add x1, x1, :lo12:g_stacks\n"
@@ -194,29 +210,40 @@ static void smp_secondary_main(unsigned long cpu) {
     if (cpu >= g_cpus) {
         smp_cpu_halt();
     }
+    g_dbg_stage[cpu] = 1;
     __asm__ volatile("msr daifset, #0xf");
+    {
+        unsigned long actlr;
+        __asm__ volatile("mrs %0, actlr_el1" : "=r"(actlr));
+        actlr |= (1UL << 6);
+        __asm__ volatile("msr actlr_el1, %0\nisb" :: "r"(actlr) : "memory");
+    }
     __asm__ volatile("mov x9, #(3 << 20); msr cpacr_el1, x9; isb"
                      ::: "x9", "memory");
     __asm__ volatile("msr vbar_el1, %0" :: "r"((unsigned long)g_vector));
     /* Allow EL0 counters on this core too (CNTKCTL_EL1 is per-CPU). */
     cpu_counter_user_enable();
     smp_barrier();
+    __asm__ volatile("dsb sy\nic iallu\ntlbi vmalle1\ndsb sy\nisb"
+                     ::: "memory");
     if (mmu_init(0) != 0 || mmu_enable() != 0) {
         smp_cpu_halt();
     }
+    g_dbg_stage[cpu] = 2;
     if (g_secondary) {
         g_secondary((unsigned int)cpu);
     }
-    smp_log(" mmu ok\n");
+    g_dbg_stage[cpu] = 3;
 
     intc_cpu_init();
     intc_enable(g_timer_irq);
     intc_enable(g_ipi_irq);
     smp_timer_rearm();
-    smp_log(" gic ok\n");
+    g_dbg_stage[cpu] = 4;
 
     g_cpu_ids[cpu] = (unsigned long)cpu_id();
     g_online[cpu] = 1;
+    g_dbg_stage[cpu] = 4;
     __sync_fetch_and_add(&g_online_count, 1);
     smp_barrier();
     __asm__ volatile("msr daifclr, #2" ::: "memory");
@@ -297,6 +324,20 @@ int smp_start(void) {
 
     unsigned long mpidr;
     __asm__ volatile("mrs %0, mpidr_el1" : "=r"(mpidr));
+    g_dbg_mpidr = mpidr;
+    {
+        unsigned long actlr;
+        __asm__ volatile("mrs %0, actlr_el1" : "=r"(actlr));
+        actlr |= (1UL << 6);
+        __asm__ volatile("msr actlr_el1, %0\nisb" :: "r"(actlr) : "memory");
+    }
+    {
+        unsigned long field_mask = 0xFFUL << g_mpidr_shift;
+        unsigned long target1 = (mpidr & 0x00FFFFFFUL & ~field_mask) |
+                                (1UL << g_mpidr_shift);
+        g_dbg_aff_l0 = psci_affinity_info(target1, 0);
+        g_dbg_aff_l1 = psci_affinity_info(target1, 1);
+    }
     /* Optional platform hook: publish cache/power state before CPU_ON. */
     if (oa_smp_platform_prepare) {
         oa_smp_platform_prepare();
@@ -306,9 +347,12 @@ int smp_start(void) {
         unsigned long field_mask = 0xFFUL << g_mpidr_shift;
         unsigned long target = (mpidr & 0x00FFFFFFUL & ~field_mask) |
                                (cpu << g_mpidr_shift);
+        g_dbg_target = target;
+        g_dbg_cpu = cpu;
         unsigned long rc =
             psci_cpu_on(target, (unsigned long)&smp_secondary_entry, cpu);
-        if (rc != 0) {
+        g_dbg_cpu_on_rc = (long)rc;
+        if (rc != 0 && (long)rc != -5) {
             char line[80];
             char *p = smp_put(line, g_tag);
             p = smp_put(p, " cpu_on failed ");
@@ -444,6 +488,25 @@ int smp_cpu_online(unsigned int cpu) {
 
 unsigned int smp_online_count(void) {
     return (unsigned int)g_online_count;
+}
+
+long smp_debug(int which) {
+    switch (which) {
+    case 0: return (long)g_online_count;
+    case 1: return (long)g_start_cpus;
+    case 2: return g_dbg_cpu_on_rc;
+    case 3: return (long)g_dbg_target;
+    case 4: return (long)g_dbg_mpidr;
+    case 5: return (long)g_dbg_cpu;
+    case 6: return g_dbg_aff_l0;
+    case 7: return g_dbg_aff_l1;
+    case 8: return (long)g_cpu_ids[1];
+    case 9: return (long)g_online[1];
+    case 10: return (long)g_dbg_stage[1];
+    case 11: return (long)g_dbg_stage[2];
+    case 12: return (long)g_dbg_stage[3];
+    default: return -1;
+    }
 }
 
 void smp_lock(void) {

@@ -63,7 +63,7 @@ extern int vfs_fchown(int pid, int fd, int uid, int gid)
 #define OA_DIRECT_ENOSYS (-95)
 #define OA_DIRECT_EBADF (-9)
 
-long oa_open(const char *path, int flags, int mode) {
+static long backend_open(const char *path, int flags, int mode) {
     (void)mode;
     if (direct_vfs_ensure() != 0 || !vfs_open) {
         return OA_DIRECT_ENOSYS;
@@ -515,6 +515,7 @@ long oa_read_line(char *buf, int max) {
 }
 
 const oa_fd_ops_t oa_backend_fd_ops = {
+    .open = backend_open,
     .read = backend_read,
     .write = backend_write,
     .close = backend_close,

@@ -181,7 +181,25 @@ unsigned long oa_strlen(const char *s);
 int oa_str_eq(const char *a, const char *b);
 long oa_open(const char *path, int flags, int mode);
 long oa_close(int fd);
+long oa_ioctl(int fd, unsigned long request, void *arg);
 long oa_lseek(int fd, long offset, int whence);
+
+/* User-space device descriptors (e.g. DRM render nodes).  A registered
+ * path-prefix handler opens an opaque context; libuser owns the virtual fd
+ * and routes ioctl/mmap/munmap/close through the provider without touching
+ * the native VFS or kernel. */
+typedef struct oa_fd_device_ops {
+    int (*open)(const char *path, int flags, void **handle);
+    void (*close)(void *handle);
+    long (*ioctl)(void *handle, unsigned long request, void *arg);
+    long (*mmap)(void *handle, unsigned long len, int prot, int flags,
+                 long off);
+    long (*munmap)(void *handle, void *addr, unsigned long len);
+} oa_fd_device_ops_t;
+
+int oa_fd_device_register(const char *path_prefix,
+                          const oa_fd_device_ops_t *ops);
+void *oa_fd_device_handle(int fd, const oa_fd_device_ops_t *ops);
 long oa_stat(const char *path, oa_stat_t *st);
 long oa_mkdir(const char *path);
 long oa_unlink(const char *path);

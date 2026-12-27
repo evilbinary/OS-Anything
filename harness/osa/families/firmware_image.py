@@ -49,6 +49,7 @@ USER_CFLAGS = [
     "-DOA_DISPLAY_OPS_ONLY",
     "-DOA_GPIO_OPS_ONLY",
     "-DOA_FAN_OPS_ONLY",
+    "-DOA_GPU_OPS_ONLY",
     "-DOA_USER_MODE",
 ]
 
@@ -1650,6 +1651,51 @@ def _build_fingerprint(
                     rel = path.relative_to(source_root).as_posix()
                     add(f"user_dir:{str(entry.get('path') or '')}/{rel}",
                         path.read_bytes())
+
+    # Prebuilt archives are produced by component prebuild hooks outside the
+    # repository tree; track their metadata so refreshed libs relink the image.
+    instances = (plan.get("assembly") or {}).get("instances") or {}
+    seen_components: set[str] = set()
+    archive_paths: set[Path] = set()
+
+    def collect_archives(node) -> None:
+        if isinstance(node, dict):
+            archives = node.get("archives")
+            if isinstance(archives, list):
+                for value in archives:
+                    path = spec.resolve_component_path(
+                        root, component_dir, component, value
+                    )
+                    archive_paths.add(Path(path).resolve())
+            for child in node.values():
+                collect_archives(child)
+        elif isinstance(node, list):
+            for child in node:
+                collect_archives(child)
+
+    for name in sorted(instances):
+        instance = instances[name]
+        component_id = instance.get("component_id")
+        if not component_id or component_id in seen_components:
+            continue
+        seen_components.add(str(component_id))
+        try:
+            component = spec.load_component(root, str(component_id))
+        except Exception:
+            continue
+        impl_name = instance.get("implementation") or implementation_name
+        impl = (component.get("implementations") or {}).get(str(impl_name))
+        if not isinstance(impl, dict):
+            continue
+        component_dir = spec.component_dir(root, str(component_id))
+        collect_archives(impl)
+    for archive in sorted(archive_paths):
+        rel = archive.relative_to(root).as_posix() if archive.is_relative_to(root) else str(archive)
+        if archive.is_file():
+            stat = archive.stat()
+            add(f"archive:{rel}", f"{stat.st_size}:{stat.st_mtime_ns}".encode())
+        else:
+            add(f"archive-missing:{rel}", b"missing")
     return digest.hexdigest()
 
 

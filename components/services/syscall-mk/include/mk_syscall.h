@@ -29,6 +29,8 @@
 #define MK_EP_POLICY 16
 #define MK_EP_AUDIT 17
 #define MK_EP_LOGIN 18
+#define MK_EP_GPU 19
+#define MK_EP_LOG 20
 
 #define MK_SYS_IPC_RECV 2
 #define MK_SYS_IPC_REPLY 3
@@ -106,6 +108,10 @@
 #define MK_SYS_GETGID 76
 #define MK_SYS_GETEGID 77
 #define MK_SYS_SPAWN_USER 78
+#define MK_SYS_SPIN_DELAY_US 79
+#define MK_SYS_SECURE_CALL 80
+#define MK_SYS_SHM_PHYS 81
+#define MK_SYS_SMP_DEBUG 82
 
 #define MK_CAP_OBJ_ENDPOINT 1
 #define MK_CAP_OBJ_IRQ 2
@@ -127,6 +133,10 @@
 #define MK_SHM_READ (1U << 0)
 #define MK_SHM_WRITE (1U << 1)
 
+/* Optional mk_shm_create() flags (passed in the otherwise unused arg2). */
+#define MK_SHM_CREATE_CONTIG (1U << 0)
+#define MK_SHM_CREATE_NOCACHE (1U << 1)
+
 #define MK_EVENT_IPC (1UL << 0)
 #define MK_EVENT_UART (1UL << 1)
 #define MK_EVENT_IRQ (1UL << 2)
@@ -134,6 +144,7 @@
 #define MK_OP_CONSOLE_WRITE 1
 #define MK_OP_CONSOLE_READ 2
 #define MK_OP_CONSOLE_WRITE_ASYNC 3
+#define MK_OP_LOG_WRITE 1
 #define MK_OP_CLOCK_GET 1
 #define MK_OP_CLOCK_SLEEP 2
 #define MK_OP_SHELL_START 1

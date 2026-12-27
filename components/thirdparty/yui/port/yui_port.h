@@ -137,6 +137,8 @@ int oa_yui_read_json_size(const char *json_path, int *width, int *height);
 /* Render one full frame to the framebuffer / display / xclient window and
  * present or flush it to the active backend. */
 void oa_yui_render(void);
+/* Render only layers marked dirty (for interactive event loops) and present. */
+void oa_yui_render_dirty(void);
 
 /* Dispatch pointer down/up at surface coordinates; returns non-zero when the
  * UI tree consumed the click. */

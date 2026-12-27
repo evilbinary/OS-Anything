@@ -31,4 +31,5 @@ implementations:
     source: src/smp_arm64.c
     description: AArch64 PSCI 从核启动与核间同步
     arm64:
+      sources: [src/psci_arm64.S]
       include: [include, ../cpu/include]

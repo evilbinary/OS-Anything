@@ -19,4 +19,9 @@ void wcn_dp_poll(void);
 void wcn_dp_release(void);
 void wcn_dp_status(char *out, size_t size);
 void wcn_dp_rings(char *out, size_t size);
+void wcn_dp_debug(char *out, size_t size);
+/* Fill a numeric snapshot for status reporting: tx_packets, tx_done,
+ * tx_errors, rx_packets, rx_delivered, rx_dropped, refilled, completions,
+ * active, failed, tx_rate, rx_rate. Returns fields filled. */
+unsigned wcn_dp_counters(unsigned *out, unsigned max);
 #endif

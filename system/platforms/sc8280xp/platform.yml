@@ -47,3 +47,6 @@ devices:
   - match: mmio:0xc6200000
     driver: display-gop
     note: "UEFI GOP 报 2560×1600 但线性 framebuffer 回退窗口 0xc6200000 实际按 mainline chosen/framebuffer0 为 1600×2560 stride 6400 ARGB8888"
+  - match: mmio:0x03d00000
+    driver: gpu-sc8280xp
+    note: "Adreno 690 (A690) GPU 1MB 窗口 @ 0x03d00000（core/GMU/GPUCC/SMMU）；首阶段仅上电与 RBBM_IDENT 探测"

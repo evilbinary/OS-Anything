@@ -173,12 +173,6 @@ int fcntl64(int fd, int cmd, ...) {
     va_end(ap);
     return fcntl(fd, cmd, arg);
 }
-int ioctl(int fd, int req, ...) {
-    (void)fd;
-    (void)req;
-    errno = ENOTTY;
-    return -1;
-}
 char *realpath(const char *path, char *resolved) {
     if (!path) return NULL;
     char tmp[256];

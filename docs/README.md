@@ -20,6 +20,7 @@
 | `system/IDENTITY.md` | Identity / Policy / Audit 最小设计：账号登录、统一 authz 策略、审计日志、进程 uid 与微内核 cap 边界 |
 | `system/DEVELOP.md` | service 组件与 system 组件开发指南：manifest、依赖自动解析、profile、磁盘与验证 |
 | `adr/0001-function-call-bindings.md` | 函数调用 ABI + 可替换 binding（B′） |
+| `adr/0002-mesa-multi-gpu-integration.md` | Mesa 多 GPU 接入：用户态 DRM 兼容层 + 统一 GPU ABI（含 Plan B） |
 | `archive/` | 旧版设计，保留不删 |
 
 | 目录 | 内容 |

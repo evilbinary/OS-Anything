@@ -13,7 +13,7 @@
 int task_spawn_image(const char *name);
 int task_spawn_image_uid(const char *name, int uid);
 int task_spawn_elf(const unsigned char *elf, unsigned long size,
-                   const char *name);
+                   const char *name, const char *const *argv, int argc);
 int task_image_lookup(const char *name, const unsigned char **elf,
                       unsigned long *size);
 int task_kill(int pid);

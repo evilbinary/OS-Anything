@@ -11,6 +11,9 @@
 #define OA_MEM_USABLE 1
 #define OA_MEM_RESERVED 2
 #define OA_MEM_MMIO 3
+/* Device shared buffer memory (framebuffer/DMA/GPU/NPU): Normal
+ * non-cacheable, reserved from the PMM. */
+#define OA_MEM_BUFFER 4
 
 typedef struct oa_mem_region {
     unsigned long base;

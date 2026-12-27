@@ -9,7 +9,7 @@ id: runtime-c
 role: runtime
 version: 0.1.0
 status: experimental
-description: "freestanding C runtime 实现：遵循 system/shared/libs/libc/libc.v1.yml 的 mem/string 与最小 snprintf/sprintf 标准，供裸机内核和 firmware 链接。"
+description: "freestanding C runtime 实现：遵循 system/shared/libs/libc/libc.v1.yml 的 mem/string 与最小 snprintf/sprintf 标准，并提供零堆分配 JSON 解析（json.h），供内核、firmware 与用户服务共享。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -19,14 +19,24 @@ toolchains: [native, arm-none-eabi, aarch64-none-elf, riscv64-none-elf, riscv32-
 provides: [runtime.c.v1]
 requires: []
 
+tests:
+  - id: runtime-c-json-unit
+    source: tests/test_json.c
+    sources:
+      - src/json.c
+    include:
+      - include
+    timeout: 30
+
 implementations:
   default:
     source: src/memory.c
-    description: freestanding libc memory/string implementation
+    description: freestanding libc memory/string implementation and JSON parser
     runtime:
       sources:
         - src/string.c
         - src/stdio.c
+        - src/json.c
         - src/arm_rt.c
       include:
         - include

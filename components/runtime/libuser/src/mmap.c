@@ -10,8 +10,10 @@
  */
 
 #include "libuser.h"
+#include "libuser_fd.h"
 
 #define OA_FILE_MAP_MAX 8
+#define OA_DEVICE_MAP_MAX 64
 #define OA_PAGE_SIZE 4096UL
 #define OA_MAP_SHARED_BIT 1
 
@@ -25,7 +27,74 @@ typedef struct {
     int shared;
 } oa_file_map_t;
 
+typedef struct {
+    int used;
+    int fd;
+    const oa_fd_ops_t *ops;
+    void *priv;
+    void *addr;
+    unsigned long len;
+} oa_device_map_t;
+
 static oa_file_map_t g_file_maps[OA_FILE_MAP_MAX];
+static oa_device_map_t g_device_maps[OA_DEVICE_MAP_MAX];
+
+static int oa_device_map_add(oa_fd_t *f, int fd, void *addr,
+                             unsigned long len) {
+    for (int i = 0; i < OA_DEVICE_MAP_MAX; i++) {
+        if (g_device_maps[i].used) {
+            continue;
+        }
+        oa_device_map_t *m = &g_device_maps[i];
+        m->used = 1;
+        m->fd = fd;
+        m->ops = f->ops;
+        m->priv = f->priv;
+        m->addr = addr;
+        m->len = len;
+        return 1;
+    }
+    return 0;
+}
+
+void oa_mmap_forget_fd(int fd) {
+    for (int i = 0; i < OA_DEVICE_MAP_MAX; i++) {
+        if (g_device_maps[i].used && g_device_maps[i].fd == fd) {
+            g_device_maps[i].used = 0;
+        }
+    }
+}
+
+static int oa_device_map_remove(void *addr, unsigned long len,
+                                long *out_rc) {
+    if (!addr || len == 0 || !out_rc) {
+        return 0;
+    }
+    unsigned long start = (unsigned long)addr;
+    for (int i = 0; i < OA_DEVICE_MAP_MAX; i++) {
+        oa_device_map_t *m = &g_device_maps[i];
+        if (!m->used) {
+            continue;
+        }
+        unsigned long base = (unsigned long)m->addr;
+        unsigned long end = base + m->len;
+        if (start < base || start >= end) {
+            continue;
+        }
+        long rc = 0;
+        oa_fd_t *f = oa_fd_slot(m->fd);
+        if (f && f->ops == m->ops && f->priv == m->priv &&
+            f->ops && f->ops->munmap) {
+            rc = f->ops->munmap(f, addr, len);
+        }
+        if (start == base && len >= m->len) {
+            m->used = 0;
+        }
+        *out_rc = rc < 0 ? rc : 0;
+        return 1;
+    }
+    return 0;
+}
 
 static int oa_file_map_flush(oa_file_map_t *m) {
     if (!m || !m->used || !m->shared || m->write_len == 0) {
@@ -80,6 +149,20 @@ long oa_mmap_ex(void *addr, unsigned long len, int prot, int flags,
         return addr ? -95 : -22;
     }
     if (fd >= 0) {
+        oa_fd_t *f = oa_fd_slot(fd);
+        if (f && f->ops && f->ops->mmap) {
+            long vaddr = f->ops->mmap(f, len, prot, flags, off);
+            if (vaddr <= 0) {
+                return vaddr < 0 ? vaddr : -12;
+            }
+            if (!oa_device_map_add(f, fd, (void *)vaddr, len)) {
+                if (f->ops->munmap) {
+                    (void)f->ops->munmap(f, (void *)vaddr, len);
+                }
+                return -12;
+            }
+            return vaddr;
+        }
         if (off < 0 || ((unsigned long)off & (OA_PAGE_SIZE - 1UL)) != 0) {
             return -22;
         }
@@ -154,6 +237,10 @@ long oa_mmap_ex(void *addr, unsigned long len, int prot, int flags,
 long oa_munmap_ex(void *addr, unsigned long len) {
     if (!addr || len == 0) {
         return -22;
+    }
+    long vrc = 0;
+    if (oa_device_map_remove(addr, len, &vrc)) {
+        return vrc;
     }
     oa_file_map_remove(addr, len);
     long rc = oa_munmap(addr, len);

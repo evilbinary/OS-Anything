@@ -81,9 +81,10 @@ static int fat_sector_load(unsigned long lba) {
     if (g_sector_valid && g_sector_lba == lba) {
         return 0;
     }
-    if (block_read(g_dev, lba, 1, g_sector) != 0) {
+    int brc = block_read(g_dev, lba, 1, g_sector);
+    if (brc != 0) {
         g_sector_valid = 0;
-        return -5;
+        return brc < 0 ? brc : -5;
     }
     g_sector_lba = lba;
     g_sector_valid = 1;
@@ -96,9 +97,10 @@ static int fat_sector_store(unsigned long lba, const unsigned char *data) {
         lba < g_read_cache_lba + g_read_cache_count) {
         g_read_cache_valid = 0;
     }
-    if (block_write(g_dev, lba, 1, data) != 0) {
+    int brc = block_write(g_dev, lba, 1, data);
+    if (brc != 0) {
         g_read_cache_valid = 0;
-        return -5;
+        return brc < 0 ? brc : -5;
     }
     return 0;
 }
@@ -113,8 +115,9 @@ static int fat_cache_flush(void) {
     for (unsigned int copy = 0; copy < g_num_fats; copy++) {
         unsigned long lba =
             g_fat_cache_lba + (unsigned long)copy * g_fat_size;
-        if (block_write(g_dev, lba, 1, g_fat_cache) != 0) {
-            return -5;
+        int brc = block_write(g_dev, lba, 1, g_fat_cache);
+        if (brc != 0) {
+            return brc < 0 ? brc : -5;
         }
     }
     g_fat_cache_dirty = 0;
@@ -125,13 +128,15 @@ static int fat_cache_load(unsigned long lba) {
     if (g_fat_cache_valid && g_fat_cache_lba == lba) {
         return 0;
     }
-    if (fat_cache_flush() != 0) {
+    int frc = fat_cache_flush();
+    if (frc != 0) {
         g_fat_cache_valid = 0;
-        return -5;
+        return frc < 0 ? frc : -5;
     }
-    if (block_read(g_dev, lba, 1, g_fat_cache) != 0) {
+    int brc = block_read(g_dev, lba, 1, g_fat_cache);
+    if (brc != 0) {
         g_fat_cache_valid = 0;
-        return -5;
+        return brc < 0 ? brc : -5;
     }
     g_fat_cache_lba = lba;
     g_fat_cache_valid = 1;
@@ -264,8 +269,9 @@ static int fat_set(unsigned int cluster, unsigned int value) {
     unsigned long offset = (unsigned long)cluster * 4UL;
     unsigned long lba = g_fat_start + offset / FAT32_SECTOR_SIZE;
     unsigned long within = offset % FAT32_SECTOR_SIZE;
-    if (fat_cache_load(lba) != 0) {
-        return -5;
+    int crc = fat_cache_load(lba);
+    if (crc != 0) {
+        return crc < 0 ? crc : -5;
     }
     wr32(g_fat_cache + within, value & 0x0FFFFFFFU);
     g_fat_cache_dirty = 1;
@@ -293,10 +299,12 @@ static int fat_scan_range(unsigned int start, unsigned int end,
         if (sec + chunk > g_fat_size) {
             chunk = (unsigned int)(g_fat_size - sec);
         }
-        if (chunk == 0 ||
-            block_read(g_dev, g_fat_start + sec, chunk, g_read_cache) != 0) {
+        int brc = chunk ? block_read(g_dev, g_fat_start + sec, chunk,
+                                     g_read_cache)
+                        : -5;
+        if (brc != 0) {
             g_read_cache_valid = 0;
-            return -1;
+            return brc < 0 ? brc : -5;
         }
         unsigned long bytes = (unsigned long)chunk * FAT32_SECTOR_SIZE;
         if (within >= bytes) {
@@ -349,8 +357,9 @@ static int fat_alloc_cluster(unsigned int *out) {
             unsigned long within = off % FAT32_SECTOR_SIZE;
             while (scan < limit && within + 4UL <= FAT32_SECTOR_SIZE) {
                 if ((rd32(g_fat_cache + within) & 0x0FFFFFFFU) == 0) {
-                    if (fat_set(scan, 0x0FFFFFFFU) != 0) {
-                        return -5;
+                    int src = fat_set(scan, 0x0FFFFFFFU);
+                    if (src != 0) {
+                        return src < 0 ? src : -5;
                     }
                     *out = scan;
                     g_alloc_hint = scan + 1;
@@ -365,9 +374,10 @@ static int fat_alloc_cluster(unsigned int *out) {
             start = scan < limit ? scan : 2;
         }
     }
-    if (fat_cache_flush() != 0) {
+    int frc = fat_cache_flush();
+    if (frc != 0) {
         g_fat_cache_valid = 0;
-        return -5;
+        return frc < 0 ? frc : -5;
     }
     unsigned int cluster = 0;
     int found = fat_scan_range(start, limit, &cluster);
@@ -375,13 +385,14 @@ static int fat_alloc_cluster(unsigned int *out) {
         found = fat_scan_range(2, start, &cluster);
     }
     if (found < 0) {
-        return -5;
+        return found;
     }
     if (found == 0) {
         return -28;
     }
-    if (fat_set(cluster, 0x0FFFFFFFU) != 0) {
-        return -5;
+    int src = fat_set(cluster, 0x0FFFFFFFU);
+    if (src != 0) {
+        return src < 0 ? src : -5;
     }
     *out = cluster;
     g_alloc_hint = cluster + 1;
@@ -444,10 +455,12 @@ static int fat_scan_free_run_range(unsigned int start, unsigned int end,
         if (sec + chunk > g_fat_size) {
             chunk = (unsigned int)(g_fat_size - sec);
         }
-        if (chunk == 0 ||
-            block_read(g_dev, g_fat_start + sec, chunk, g_read_cache) != 0) {
+        int brc = chunk ? block_read(g_dev, g_fat_start + sec, chunk,
+                                     g_read_cache)
+                        : -5;
+        if (brc != 0) {
             g_read_cache_valid = 0;
-            return -1;
+            return brc < 0 ? brc : -5;
         }
         unsigned long bytes = (unsigned long)chunk * FAT32_SECTOR_SIZE;
         if (within >= bytes) {
@@ -489,7 +502,7 @@ static int fat_find_run_once(unsigned int start, unsigned int count,
     unsigned int limit = g_total_clusters + 2;
     int rc = fat_scan_free_run_range(start, limit, count, out_first);
     if (rc < 0) {
-        return -5;
+        return rc;
     }
     if (rc == 0) {
         return 0;
@@ -497,7 +510,7 @@ static int fat_find_run_once(unsigned int start, unsigned int count,
     if (start > 2) {
         rc = fat_scan_free_run_range(2, start, count, out_first);
         if (rc < 0) {
-            return -5;
+            return rc;
         }
         if (rc == 0) {
             return 0;
@@ -512,9 +525,10 @@ static int fat_find_free_run(unsigned int count, unsigned int *out_first) {
     if (total == 0 || count == 0 || count > total) {
         return -28;
     }
-    if (fat_cache_flush() != 0) {
+    int frc = fat_cache_flush();
+    if (frc != 0) {
         g_fat_cache_valid = 0;
-        return -5;
+        return frc < 0 ? frc : -5;
     }
     unsigned int start = g_alloc_hint;
     if (start < 2 || start >= limit) {
@@ -564,8 +578,9 @@ static int zero_cluster(unsigned int cluster) {
     g_read_cache_valid = 0;
     while (sectors > 0) {
         unsigned int chunk = sectors > 8 ? 8 : sectors;
-        if (block_write(g_dev, lba, chunk, g_zero_sector) != 0) {
-            return -5;
+        int brc = block_write(g_dev, lba, chunk, g_zero_sector);
+        if (brc != 0) {
+            return brc < 0 ? brc : -5;
         }
         lba += chunk;
         sectors -= chunk;
@@ -1173,6 +1188,85 @@ static int dir_iter(int handle, unsigned long index, char *name, int *type,
                     unsigned int *size, unsigned int *cluster_out,
                     unsigned long *entry_lba, unsigned int *entry_off);
 
+/* Create a directory entry that reuses an existing cluster chain (rename). */
+static int create_entry_with_cluster(int parent, const char *name,
+                                     unsigned int attr, unsigned int cluster,
+                                     unsigned int size,
+                                     unsigned long *out_lba,
+                                     unsigned int *out_off) {
+    if (!g_ready || parent < 0 || parent >= FAT32_HANDLES ||
+        !g_handles[parent].used || !name || !name[0]) {
+        return -22;
+    }
+    if ((g_handles[parent].attr & FAT32_ATTR_DIR) == 0) {
+        return -20;
+    }
+    unsigned char short11[11];
+    int needs_lfn = make_short_name(name, short11) != 0;
+    int rc;
+    if (needs_lfn) {
+        rc = choose_short_name(parent, name, short11);
+        if (rc < 0) {
+            return rc;
+        }
+    }
+    unsigned long existing_lba = 0;
+    unsigned int existing_off = 0;
+    unsigned int existing_cluster = 0;
+    unsigned int existing_size = 0;
+    unsigned int existing_attr = 0;
+    rc = dir_find_name(parent, name, &existing_lba, &existing_off,
+                       &existing_cluster, &existing_size, &existing_attr);
+    if (rc == 0) {
+        return -17;
+    }
+    if (rc != -2) {
+        return rc;
+    }
+    int name_len = 0;
+    while (name[name_len]) {
+        name_len++;
+    }
+    int lfn_count = needs_lfn ? (name_len + 12) / 13 : 0;
+    unsigned long entry_lba = 0;
+    unsigned int entry_off = 0;
+    rc = find_free_run(parent, (unsigned int)(lfn_count + 1), &entry_lba,
+                       &entry_off);
+    if (rc < 0) {
+        return rc;
+    }
+    unsigned char entry[32];
+    for (int i = 0; i < 32; i++) {
+        entry[i] = 0;
+    }
+    for (int i = 0; i < 11; i++) {
+        entry[i] = short11[i];
+    }
+    entry[11] = (unsigned char)attr;
+    put_cluster(entry, cluster);
+    wr32(entry + 28, size);
+    unsigned long short_lba = entry_lba;
+    unsigned int short_off = entry_off;
+    if (lfn_count > 0) {
+        rc = write_lfn_entries(&short_lba, &short_off, name, lfn_count,
+                               (unsigned char)short_checksum(short11));
+        if (rc < 0) {
+            return rc;
+        }
+    }
+    rc = write_entry_bytes(short_lba, short_off, entry);
+    if (rc < 0) {
+        return rc;
+    }
+    if (out_lba) {
+        *out_lba = short_lba;
+    }
+    if (out_off) {
+        *out_off = short_off;
+    }
+    return 0;
+}
+
 static int create_node(int parent, const char *name, unsigned int attr,
                        int *handle_out) {
     if (parent < 0 || parent >= FAT32_HANDLES || !g_handles[parent].used) {
@@ -1563,9 +1657,10 @@ long fat32_write(int handle, unsigned long offset, const void *buf,
                 nsec = max_sec;
             }
             if (nsec > 0) {
-                if (block_write(g_dev, lba, nsec, src) != 0) {
+                int brc = block_write(g_dev, lba, nsec, src);
+                if (brc != 0) {
                     g_read_cache_valid = 0;
-                    return -5;
+                    return brc < 0 ? brc : -5;
                 }
                 g_sector_valid = 0;
                 if (g_read_cache_valid &&
@@ -1731,6 +1826,151 @@ int fat32_unlink(int parent, const char *name) {
         }
     }
     return delete_entry_with_lfn(entry_lba, entry_off);
+}
+
+static void rename_update_handles(unsigned long old_lba, unsigned int old_off,
+                                  int keep_old, unsigned long new_lba,
+                                  unsigned int new_off, unsigned int new_cluster,
+                                  unsigned int new_size, unsigned int new_attr,
+                                  unsigned long replaced_lba,
+                                  unsigned int replaced_off,
+                                  unsigned int replaced_cluster,
+                                  unsigned int replaced_size,
+                                  unsigned int replaced_attr) {
+    for (int i = 0; i < FAT32_HANDLES; i++) {
+        fat32_handle_t *h = &g_handles[i];
+        if (!h->used) {
+            continue;
+        }
+        if (h->entry_lba == old_lba && h->entry_off == old_off) {
+            if (!keep_old) {
+                memset(h, 0, sizeof(*h));
+                continue;
+            }
+            h->entry_lba = new_lba;
+            h->entry_off = new_off;
+            h->first_cluster = new_cluster;
+            h->size = new_size;
+            h->attr = new_attr;
+            h->entry_dirty = 0;
+            h->read_cluster = 0;
+            h->read_index = 0;
+            h->write_cluster = 0;
+            h->write_index = 0;
+            h->write_valid = 0;
+            h->tail_cluster = 0;
+            h->chain_count = 0;
+            h->chain_valid = 0;
+        } else if (replaced_lba != 0 && h->entry_lba == replaced_lba &&
+                   h->entry_off == replaced_off) {
+            h->first_cluster = replaced_cluster;
+            h->size = replaced_size;
+            h->attr = replaced_attr;
+            h->entry_dirty = 0;
+            h->read_cluster = 0;
+            h->read_index = 0;
+            h->write_cluster = 0;
+            h->write_index = 0;
+            h->write_valid = 0;
+            h->tail_cluster = 0;
+            h->chain_count = 0;
+            h->chain_valid = 0;
+        }
+    }
+}
+
+int fat32_rename(int old_parent, const char *old_name, int new_parent,
+                 const char *new_name) {
+    if (!g_ready || !old_name || !new_name || !old_name[0] || !new_name[0]) {
+        return -22;
+    }
+    if (old_parent < 0 || old_parent >= FAT32_HANDLES ||
+        !g_handles[old_parent].used ||
+        (g_handles[old_parent].attr & FAT32_ATTR_DIR) == 0) {
+        return -22;
+    }
+    if (new_parent < 0 || new_parent >= FAT32_HANDLES ||
+        !g_handles[new_parent].used ||
+        (g_handles[new_parent].attr & FAT32_ATTR_DIR) == 0) {
+        return -22;
+    }
+    unsigned long old_lba = 0;
+    unsigned int old_off = 0;
+    unsigned int old_cluster = 0;
+    unsigned int old_size = 0;
+    unsigned int old_attr = 0;
+    int rc = dir_find_name(old_parent, old_name, &old_lba, &old_off,
+                           &old_cluster, &old_size, &old_attr);
+    if (rc < 0) {
+        return rc;
+    }
+    if (old_attr & FAT32_ATTR_DIR) {
+        return -21;
+    }
+    unsigned long new_lba = 0;
+    unsigned int new_off = 0;
+    unsigned int new_cluster = 0;
+    unsigned int new_size = 0;
+    unsigned int new_attr = 0;
+    rc = dir_find_name(new_parent, new_name, &new_lba, &new_off, &new_cluster,
+                       &new_size, &new_attr);
+    int replace = (rc == 0);
+    if (rc < 0 && rc != -2) {
+        return rc;
+    }
+    if (replace) {
+        if (old_lba == new_lba && old_off == new_off) {
+            return 0;
+        }
+        if (new_attr & FAT32_ATTR_DIR) {
+            return -21;
+        }
+    }
+    if (fat_cache_flush() != 0) {
+        return -5;
+    }
+    if (!replace) {
+        unsigned long created_lba = 0;
+        unsigned int created_off = 0;
+        rc = create_entry_with_cluster(new_parent, new_name, old_attr,
+                                       old_cluster, old_size, &created_lba,
+                                       &created_off);
+        if (rc < 0) {
+            return rc;
+        }
+        rc = delete_entry_with_lfn(old_lba, old_off);
+        if (rc < 0) {
+            return rc;
+        }
+        rename_update_handles(old_lba, old_off, 1, created_lba, created_off,
+                              old_cluster, old_size, old_attr, 0, 0, 0, 0,
+                              0);
+        return 0;
+    }
+    unsigned int replaced_cluster = new_cluster;
+    unsigned int replaced_size = new_size;
+    if (fat_sector_load(new_lba) != 0) {
+        return -5;
+    }
+    unsigned char *entry = g_sector + new_off;
+    put_cluster(entry, old_cluster);
+    wr32(entry + 28, old_size);
+    entry[11] = (unsigned char)old_attr;
+    if (fat_sector_store(new_lba, g_sector) != 0) {
+        return -5;
+    }
+    rc = delete_entry_with_lfn(old_lba, old_off);
+    if (rc < 0) {
+        return rc;
+    }
+    if (replaced_cluster >= 2) {
+        if (fat_free_chain(replaced_cluster) != 0) {
+            return -5;
+        }
+    }
+    rename_update_handles(old_lba, old_off, 0, 0, 0, 0, 0, 0, new_lba, new_off,
+                          old_cluster, old_size, old_attr);
+    return 0;
 }
 
 int fat32_rmdir(int parent, const char *name) {

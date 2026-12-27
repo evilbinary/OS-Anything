@@ -22,6 +22,14 @@ void wcn_log(const char *format, ...);
 /* Copy of the in-process log ring (caller frees); may be unused by EL0. */
 char *wcn_log_get(void);
 
+/* Hold console delivery while the WCN boot window is timing-critical. */
+void wcn_log_defer_begin(void);
+int wcn_log_defer_active(void);
+void wcn_log_append_raw(const char *s, unsigned bytes);
+void wcn_log_flush_deferred(void);
+/* Blocking log line: flushes the console queue before the reset window. */
+void wcn_log_sync(const char *msg);
+
 /* Monotonic milliseconds, matching the reference kernel_tic_ms(0). */
 uint64_t kernel_tic_ms(uint64_t unused);
 

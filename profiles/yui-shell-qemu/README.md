@@ -44,7 +44,7 @@ display0 与窗口分辨率 1280×720：
   - **Task Manager**：macOS Activity Monitor 风格任务管理器，通过
     `YUI.readFile("/proc/ps")` 读取实时任务表（`oa_ps`），展示 CPU / 内存 /
     任务数 / 内核任务摘要卡片、进程列表、选中详情、All/User/Kernel 过滤与刷新
-  - **Terminal**：可输入命令 + 快捷命令按钮（help/ls/uname/date/echo/
+  - **Terminal**：可输入命令 + 快捷命令按钮（help/ls/uname/who/date/echo/
     apps/about/clear）
   - **Editor**：多行 Text 编辑器、行号、JSON 语法高亮、示例切换、
     实时行数/字符统计与 JSON 格式化
@@ -102,7 +102,11 @@ SHA-256 PIN hash，文件权限 0600），并自动将 `/etc` 与 `/users` bind 
 ## 运行
 
 ```bash
+# 自动自测/截图验证（无头）
 PYTHONPATH=harness python -m osa run --system yui-shell-qemu -j 8 --quiet
+
+# GUI 交互桌面（可点击 Dock 并使用 Terminal 输入）
+PYTHONPATH=harness python -m osa run --system yui-shell-qemu --interactive -c gui
 ```
 
 ## 截图

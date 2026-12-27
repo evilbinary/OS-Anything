@@ -60,9 +60,6 @@ int sc8280xp_pcie_map_bar(const sc8280xp_pcie_device_t *device, unsigned bar,
  * WCN6855 SOC reset (which clears function configuration). */
 int sc8280xp_pcie_prepare_wlan_dma(void);
 
-/* Diagnostic status helper. */
-void sc8280xp_pcie_log_status(void);
-
 /* Internal WCN helper: request the one-time PCIe4 bringup. */
 int sc8280xp_pcie_power_on(unsigned max_generation);
 int sc8280xp_pcie_probe_wlan(sc8280xp_pcie_device_t *out);

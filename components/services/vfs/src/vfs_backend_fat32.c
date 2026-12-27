@@ -68,6 +68,7 @@ const vfs_fs_ops_t g_vfs_fat32_ops = {
     .mkdir = fat32_mkdir,
     .unlink = fat32_unlink,
     .rmdir = fat32_rmdir,
+    .rename = fat32_rename,
     .readdir = fat32_fs_readdir,
     .stat = fat32_fs_stat,
     .sync = fat32_fs_sync,

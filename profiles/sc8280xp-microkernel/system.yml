@@ -113,7 +113,7 @@ assembly:
       domain: usb
     touch0:
       component: touch-himax@0.1.0
-      domain: usb
+      domain: touch
       interfaces: [touch.v1]
     pcie4:
       component: pcie-sc8280xp@0.1.0
@@ -122,7 +122,10 @@ assembly:
     wlan0:
       component: wlan-sc8280xp@0.3.0
       domain: wlan
-      interfaces: [wlan.v1]
+      interfaces: [wlan.v1, net.v1]
+    lwip:
+      component: lwip@2.2.1
+      domain: dev
     display0:
       component: display-gop@0.1.0
       domain: xserver
@@ -132,6 +135,10 @@ assembly:
         scale: 1
         rotate: 90
         bpp: 32
+    gpu0:
+      component: gpu-sc8280xp@0.1.0
+      domain: gpu
+      interfaces: [gpu.v1, gpu-low.v1]
     input0:
       component: input-usb-ipc@0.1.0
       domain: xserver
@@ -144,41 +151,63 @@ assembly:
   apps:
     service:
       component: service
+      embed: true
       endpoint: 5
-      grants: [1]
+      grants: [1, 4]
       startup: true
+    log:
+      component: system/log
+      embed: true
+      endpoint: 20
+      grants: [4, 5]
+      startup: true
+      config:
+        log_file: /fat/BOOTLOG.TXT
     console:
       component: console
+      embed: true
       endpoint: 1
-      grants: [5]
+      grants: [5, 20]
       boot_uart: true
       startup: true
       config:
         fb_debug: 0
-        log_file: /fat/BOOTLOG.TXT
+        log_enable: 0
     clock:
       component: clock
+      embed: true
       endpoint: 2
       grants: [1, 5]
       startup: true
     init:
       component: init
-      grants: [1, 2, 3, 5]
+      embed: true
+      grants: [1, 2, 3, 4, 5]
     usb:
       component: system/usb
+      embed: true
       grants: [1, 2, 5]
       startup: true
+    touch:
+      component: system/touch
+      embed: true
+      grants: [1, 8]
+      startup: {cpu: 3}
     vfs:
       component: system/vfs
+      embed: true
       endpoint: 4
       root: { path: /fat, device: usbblk, fs: fat32 }
       grants: [1, 2, 5]
       startup: true
     wlan:
       component: system/wlan
-      endpoint: 14
       grants: [1, 4, 5]
       startup: {cpu: 2}
+    dev:
+      component: system/dev
+      grants: [1, 2, 4, 5]
+      startup: true
     worker:
       component: worker
       startup: {cpu: 1}
@@ -194,10 +223,22 @@ assembly:
       startup: true
       config:
         log_present: 0
+    gpu:
+      component: system/gpu
+      grants: [1, 4, 5]
+      startup: true
     desktop:
       component: ewokos-nsh
       grants: [1, 2, 4, 5, 12]
       startup: true
+      config:
+        gpu_wait_ms: 5000
+    gpu-test:
+      component: gpu-test
+      grants: [1, 4, 5]
+    mesa-test:
+      component: mesa-test
+      grants: [1, 4, 5]
 
 policy:
   network: deny
@@ -205,16 +246,29 @@ policy:
 
 build:
   reproducible: true
-  embed_all_users: true
+  embed_all_users: false
   user_libs:
+    - musl
     - iface
     - runtime-core
     - runtime-user
     - service-core
-    - musl
+    - gpu-low-core
+    - liboa-drm
+    - zlib
+    - mesa
     - xclient
     - ewokos-desktop
   user_files:
+    - { path: bin/wlan, app: wlan }
+    - { path: bin/dev, app: dev }
+    - { path: bin/worker, app: worker }
+    - { path: bin/shell, app: shell }
+    - { path: bin/xserver, app: xserver }
+    - { path: bin/desktop, app: desktop }
+    - { path: bin/gpu, app: gpu }
+    - { path: bin/gpu-test, app: gpu-test }
+    - { path: bin/mesa-test, app: mesa-test }
     - { path: etc/desk, source_dir: components/thirdparty/ewokos-desktop/resources/etc/desk }
     - { path: etc/desk/display.json, source: components/thirdparty/ewokos-desktop/resources/etc/display.json }
     - { path: etc/desk.json, source: components/thirdparty/ewokos-desktop/resources/etc/desk.json }
@@ -222,9 +276,13 @@ build:
     - { path: apps, source_dir: .cache/third_party/ewokos-nsh/resources/apps }
     - { path: usr/system/fonts/SarasaMonoSC-Regular.ttf, source: .cache/third_party/ewokos-nsh/resources/fonts/SarasaMonoSC-Regular.ttf }
     - { path: usr/system/wallpapers/starwars.jpg, source: components/thirdparty/ewokos-desktop/resources/usr/system/wallpapers/starwars.jpg }
+    - { path: etc/firmware/a660_gmu.bin, source: components/drivers/gpu-sc8280xp/firmware/a660_gmu.bin }
+    - { path: etc/firmware/a660_sqe.fw, source: components/drivers/gpu-sc8280xp/firmware/a660_sqe.fw }
+    - { path: etc/firmware/qcdxkmsuc8280.mbn, source: components/drivers/gpu-sc8280xp/firmware/qcdxkmsuc8280.mbn }
     - { path: etc/firmware/ath11k/WCN6855/hw2.1/amss.bin, source: components/drivers/wlan-sc8280xp/firmware/ath11k/WCN6855/hw2.1/amss.bin }
     - { path: etc/firmware/ath11k/WCN6855/hw2.1/m3.bin, source: components/drivers/wlan-sc8280xp/firmware/ath11k/WCN6855/hw2.1/m3.bin }
     - { path: etc/firmware/ath11k/WCN6855/hw2.1/board-2.bin, source: components/drivers/wlan-sc8280xp/firmware/ath11k/WCN6855/hw2.1/board-2.bin }
     - { path: etc/firmware/ath11k/WCN6855/hw2.1/regdb.bin, source: components/drivers/wlan-sc8280xp/firmware/ath11k/WCN6855/hw2.1/regdb.bin }
-    - { path: etc/wlan.country, source: components/drivers/wlan-sc8280xp/firmware/etc/wlan.country }
+    - { path: etc/wlan.json, source: components/drivers/wlan-sc8280xp/firmware/etc/wlan.json }
+    - { path: dev.html, source: components/system/dev/client.html }
     - { path: tmp/.keep, text: "" }

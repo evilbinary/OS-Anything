@@ -49,9 +49,16 @@ typedef struct oa_process {
     struct oa_process *next;
 } oa_process_t;
 
+#define OA_RETIRED_STACKS_PER_CPU 64
+
 static oa_process_t *g_head;
 static oa_process_t *g_free_procs;
 static void *g_free_stacks;
+/* Kernel stacks of reaped tasks are held per CPU until that CPU has entered
+ * the kernel on another stack (or switched to its idle stack), so the stack
+ * is never recycled while the exiting CPU is still returning through it. */
+static void *g_retired_stacks[OA_PROCESS_CPUS][OA_RETIRED_STACKS_PER_CPU];
+static unsigned int g_retired_stack_counts[OA_PROCESS_CPUS];
 static oa_process_t *g_current[OA_PROCESS_CPUS];
 static oa_context_t g_pending_contexts[OA_PROCESS_PENDING_CONTEXTS];
 static int g_pending_context_count;
@@ -120,6 +127,33 @@ static void free_stack(void *stack) {
     g_free_stacks = stack;
 }
 
+static void retire_stack(void *stack, int last_cpu) {
+    if (!stack) {
+        return;
+    }
+    if (last_cpu < 0 || last_cpu >= OA_PROCESS_CPUS) {
+        free_stack(stack);
+        return;
+    }
+    unsigned int count = g_retired_stack_counts[last_cpu];
+    if (count >= OA_RETIRED_STACKS_PER_CPU) {
+        return;
+    }
+    g_retired_stacks[last_cpu][count] = stack;
+    g_retired_stack_counts[last_cpu] = count + 1;
+}
+
+static void flush_retired_stacks(void) {
+    unsigned int cpu = current_slot();
+    unsigned int count = g_retired_stack_counts[cpu];
+    g_retired_stack_counts[cpu] = 0;
+    for (unsigned int i = 0; i < count; i++) {
+        void *stack = g_retired_stacks[cpu][i];
+        g_retired_stacks[cpu][i] = 0;
+        free_stack(stack);
+    }
+}
+
 static oa_process_t *alloc_process(void) {
     oa_process_t *p = g_free_procs;
     if (p) {
@@ -173,6 +207,10 @@ static void reap_process(oa_process_t *p) {
     if (p->context) {
         defer_context_destroy(p->context);
         p->context = 0;
+    }
+    if (p->kernel_stack) {
+        retire_stack(p->kernel_stack, p->last_cpu);
+        p->kernel_stack = 0;
     }
     p->affinity = -1;
     p->cpu = -1;
@@ -900,6 +938,7 @@ int process_wake_expired(unsigned long long now_ticks) {
 }
 
 int process_reap_orphans(void) {
+    flush_retired_stacks();
     int count = 0;
     oa_process_t *p = g_head;
     while (p) {

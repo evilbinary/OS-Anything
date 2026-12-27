@@ -30,6 +30,15 @@ tests:
       - include
     timeout: 30
 
+  - id: libuser-fd-device-unit
+    source: tests/test_fd_device.c
+    sources:
+      - src/fd.c
+      - src/mmap.c
+    include:
+      - include
+    timeout: 30
+
   - id: libuser-ipc-fs-unit
     source: tests/test_ipc_fs.c
     sources:
@@ -83,6 +92,8 @@ implementations:
       - backend/ipc/src/net.c
       - backend/ipc/src/gpio.c
       - backend/ipc/src/fan.c
+      - backend/ipc/src/gpu.c
+      - backend/ipc/src/gpu_low.c
       - backend/ipc/src/service.c
       - backend/ipc/src/generic.c
       - backend/ipc/src/uthread.c

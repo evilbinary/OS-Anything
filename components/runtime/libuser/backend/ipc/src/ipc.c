@@ -215,8 +215,13 @@ long mk_notify_destroy(long id) {
 }
 
 long mk_shm_create(unsigned long size, unsigned int rights) {
+    return mk_shm_create_flags(size, rights, 0);
+}
+
+long mk_shm_create_flags(unsigned long size, unsigned int rights,
+                         unsigned int flags) {
     return mk_syscall6(MK_SYS_SHM_CREATE, (long)size, (long)rights,
-                       0, 0, 0, 0);
+                       (long)flags, 0, 0, 0);
 }
 
 long mk_shm_grant(int target_pid, long id, unsigned int rights) {
@@ -239,6 +244,10 @@ long mk_shm_revoke(long id) {
 
 long mk_shm_destroy(long id) {
     return mk_syscall6(MK_SYS_SHM_DESTROY, id, 0, 0, 0, 0, 0);
+}
+
+long mk_shm_phys(long id) {
+    return mk_syscall6(MK_SYS_SHM_PHYS, id, 0, 0, 0, 0, 0);
 }
 
 long mk_ipc_recv(int ep, mk_msg_t *msg) {
@@ -301,6 +310,10 @@ long mk_cpu_count(void) {
     return mk_syscall6(MK_SYS_CPU_COUNT, 0, 0, 0, 0, 0, 0);
 }
 
+long mk_smp_debug(int which) {
+    return mk_syscall6(MK_SYS_SMP_DEBUG, which, 0, 0, 0, 0, 0);
+}
+
 long mk_set_affinity(int pid, int cpu) {
     return mk_syscall6(MK_SYS_AFFINITY, pid, cpu, 0, 0, 0, 0);
 }
@@ -342,8 +355,13 @@ long mk_poweroff(void) {
 }
 
 long mk_exec_image(const void *elf, unsigned long size, const char *name) {
+    return mk_exec_image_args(elf, size, name, 0);
+}
+
+long mk_exec_image_args(const void *elf, unsigned long size,
+                        const char *name, char *const argv[]) {
     return mk_syscall6(MK_SYS_EXEC_IMAGE, (long)elf, (long)size,
-                       (long)name, 0, 0, 0);
+                       (long)name, (long)argv, 0, 0);
 }
 
 void mk_yield(void) {
@@ -402,15 +420,9 @@ static long console_write_ep(int ep, const char *text, unsigned long len) {
         unsigned long chunk = len > MK_CHUNK ? MK_CHUNK : len;
         mk_msg_t msg;
         memset(&msg, 0, sizeof(msg));
-        msg.label = MK_OP_CONSOLE_WRITE;
+        msg.label = MK_OP_CONSOLE_WRITE_ASYNC;
         mk_msg_set(&msg, text, chunk);
-        long rc = mk_ipc_call(ep, &msg);
-        if (rc == MK_EAGAIN) {
-            /* Console queue is temporarily full of async log chunks; wait for
-             * it to drain instead of silently dropping a sync checkpoint. */
-            mk_yield();
-            continue;
-        }
+        long rc = mk_ipc_send(ep, &msg);
         if ((rc == MK_EINVAL || rc == MK_EPIPE) && !retried) {
             retried = 1;
             if (reopen_console() == 0 && g_console_ep > 0) {
@@ -419,7 +431,9 @@ static long console_write_ep(int ep, const char *text, unsigned long len) {
             }
         }
         if (rc < 0) {
-            return rc;
+            /* Console output is best-effort diagnostics; never block or
+             * stall the caller on a full/slow console. */
+            return 0;
         }
         text += chunk;
         len -= chunk;

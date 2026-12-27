@@ -1,0 +1,34 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-27
+
+apiVersion: osa/v0
+kind: Component
+id: log
+role: app
+version: 0.1.0
+status: experimental
+description: "后台日志落盘服务：异步接收各服务的日志记录并批量写入日志文件，慢盘或文件系统阻塞时丢弃/滚动缓冲，不阻塞日志发送方。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64, arm]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: [armv8a, armv7a]
+
+implementations:
+  default:
+    source: src/main.c
+    include:
+      - ../../common/include
+    description: AArch64 EL0 asynchronous log writer service

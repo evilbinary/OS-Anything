@@ -42,6 +42,61 @@ function termPad2(n) {
   return n < 10 ? "0" + n : "" + n;
 }
 
+function termTokens(line) {
+  var out = [];
+  var cur = "";
+  for (var i = 0; i < line.length; i++) {
+    var c = line.charAt(i);
+    if (c === " " || c === "\t" || c === "\r") {
+      if (cur.length) {
+        out.push(cur);
+        cur = "";
+      }
+    } else {
+      cur += c;
+    }
+  }
+  if (cur.length) {
+    out.push(cur);
+  }
+  return out;
+}
+
+function termActiveUser() {
+  if (typeof YUI.readFile !== "function") {
+    return "";
+  }
+  try {
+    var name = YUI.readFile("/etc/active-user") || "";
+    return String(name).replace(/\s+/g, "");
+  } catch (e) {
+    return "";
+  }
+}
+
+function termActiveUid() {
+  if (typeof YUI.readFile !== "function") {
+    return "";
+  }
+  var raw = "";
+  try {
+    raw = YUI.readFile("/proc/ps") || "";
+  } catch (e) {
+    return "";
+  }
+  if (!raw) {
+    return "";
+  }
+  var lines = String(raw).split("\n");
+  for (var i = 0; i < lines.length; i++) {
+    var tok = termTokens(lines[i]);
+    if (tok.length >= 10 && tok[5] === "user" && tok[9] && tok[9] !== "0") {
+      return tok[9];
+    }
+  }
+  return "";
+}
+
 function termExecute(raw) {
   var cmdline = termTrim(raw);
   if (!cmdline) {
@@ -67,6 +122,7 @@ function termExecute(raw) {
     termPush("  help          show this help");
     termPush("  ls [path]     list a directory (default /apps/yui-shell)");
     termPush("  uname         system and runtime info");
+    termPush("  who           show active session user");
     termPush("  date          epoch milliseconds from Date.now()");
     termPush("  echo <text>   print text");
     termPush("  apps          installed YUI apps");
@@ -101,6 +157,16 @@ function termExecute(raw) {
   } else if (cmd === "uname") {
     termPush("YUI Shell 0.1.0 aarch64 EL0 microkernel");
     termPush("runtime: mquickjs · backend: xclient · display: 1280x720");
+  } else if (cmd === "who") {
+    var whoName = termActiveUser();
+    var whoUid = termActiveUid();
+    if (!whoName && !whoUid) {
+      termPush("who: no active session");
+    } else if (whoName) {
+      termPush(whoName + "   tty0   " + (whoUid ? "uid=" + whoUid : "active"));
+    } else {
+      termPush("uid=" + whoUid + "   tty0   active");
+    }
   } else if (cmd === "date") {
     termPush("epoch-ms: " + Date.now());
   } else if (cmd === "echo") {

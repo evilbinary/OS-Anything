@@ -15,6 +15,7 @@
 #include "mk.h"
 #include "tlmm_gpio_sc8280xp.h"
 #include "touch_himax_log.h"
+#include "touch_himax.h"
 
 typedef unsigned char u8;
 typedef unsigned int u32;
@@ -202,7 +203,7 @@ static int spi_cs_cmd(u32 opcode) {
             se_wr(GENI_M_IRQ_CLEAR, st);
             return -1;
         }
-        if (++spin > 20000) {
+        if (++spin > 1000) {
             se_wr(GENI_M_IRQ_CLEAR, st);
             return -2;
         }
@@ -240,7 +241,7 @@ static int se6_xfer_cs(const u8 *tx, u8 *rx, u32 len) {
             se_wr(GENI_M_IRQ_CLEAR, st);
             return -2;
         }
-        if (++spin > 200000) {
+        if (++spin > 4000) {
             se_wr(GENI_M_IRQ_CLEAR, st);
             return -3;
         }
@@ -296,6 +297,7 @@ int spi6_sc8280xp_xfer_stream(const unsigned char *cmd, unsigned int cmd_len,
         return -1;
     }
     while (off < rx_len) {
+        touch_himax_yield();
         u32 chunk = rx_len - off;
         u32 data_off;
         u32 xlen;

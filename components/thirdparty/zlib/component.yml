@@ -1,0 +1,75 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-27
+
+apiVersion: osa/v0
+kind: Component
+id: zlib
+role: runtime
+version: 1.2.12
+status: experimental
+description: "第三方 zlib 1.2.12 压缩库 EL0 移植（deflate/inflate/gzip/crc32/adler32），供 Mesa 等运行时使用。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Zlib
+language: c
+targets: [metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+third_party:
+  urls:
+    # Prefer the local zlib checkout when present.
+    - /Users/evil/dev/c/YiYiYa/eggs/libzlib
+
+implementations:
+  default:
+    source: port/zlib_port.c
+    sources:
+      - $third_party/adler32.c
+      - $third_party/compress.c
+      - $third_party/crc32.c
+      - $third_party/deflate.c
+      - $third_party/gzclose.c
+      - $third_party/gzlib.c
+      - $third_party/gzread.c
+      - $third_party/gzwrite.c
+      - $third_party/infback.c
+      - $third_party/inffast.c
+      - $third_party/inflate.c
+      - $third_party/inftrees.c
+      - $third_party/trees.c
+      - $third_party/uncompr.c
+      - $third_party/zutil.c
+    include:
+      - $third_party/
+    description: zlib 1.2.12 static C library port
+    user:
+      source: port/zlib_port.c
+      sources:
+        - $third_party/adler32.c
+        - $third_party/compress.c
+        - $third_party/crc32.c
+        - $third_party/deflate.c
+        - $third_party/gzclose.c
+        - $third_party/gzlib.c
+        - $third_party/gzread.c
+        - $third_party/gzwrite.c
+        - $third_party/infback.c
+        - $third_party/inffast.c
+        - $third_party/inflate.c
+        - $third_party/inftrees.c
+        - $third_party/trees.c
+        - $third_party/uncompr.c
+        - $third_party/zutil.c
+      include:
+        - $third_party/

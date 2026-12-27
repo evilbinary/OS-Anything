@@ -1,0 +1,48 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-27
+
+apiVersion: osa/v0
+kind: Component
+id: gpu-low-core
+role: runtime
+version: 0.1.0
+status: experimental
+description: "通用 gpu-low 状态管理库：管理 BO/fence/job builder 句柄、参数校验和依赖序列，硬件驱动只实现 gpu_low_backend_t 回调。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+tests:
+  - id: gpu-low-core-unit
+    source: tests/test_gpu_low_core.c
+    sources:
+      - src/gpu_low_core.c
+    include:
+      - ../../common/include
+    timeout: 30
+
+implementations:
+  default:
+    source: src/gpu_low_core.c
+    include:
+      - ../../common/include
+    description: 通用 gpu-low 状态管理（无硬件依赖）
+    user:
+      source: src/gpu_low_core.c
+      include:
+        - ../../common/include

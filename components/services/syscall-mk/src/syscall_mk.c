@@ -57,6 +57,7 @@ typedef struct {
     void *pages[MK_SHM_MAX_PAGES];
     unsigned int pages_count;
     unsigned int maps;
+    unsigned int flags;
     int destroy;
 } mk_shm_t;
 
@@ -161,7 +162,6 @@ static void shm_unmap_pid(int pid) {
 
 static long sys_shm_create(long size, long rights, long a2, long a3, long a4,
                            long a5) {
-    (void)a2;
     (void)a3;
     (void)a4;
     (void)a5;
@@ -173,6 +173,10 @@ static long sys_shm_create(long size, long rights, long a2, long a3, long a4,
     if ((value & ~MK_SHM_RIGHTS) != 0 || value == 0) {
         return -22;
     }
+    unsigned int flags = (unsigned int)a2;
+    if (flags & ~(MK_SHM_CREATE_CONTIG | MK_SHM_CREATE_NOCACHE)) {
+        return -22;
+    }
     unsigned int pages = (unsigned int)((size + MK_SHM_PAGE - 1) / MK_SHM_PAGE);
     for (int i = 0; i < MK_SHM_MAX; i++) {
         mk_shm_t *shm = &g_shms[i];
@@ -180,30 +184,44 @@ static long sys_shm_create(long size, long rights, long a2, long a3, long a4,
             continue;
         }
         memset(shm, 0, sizeof(*shm));
-        int allocated = 0;
-        for (; allocated < (int)pages; allocated++) {
-            void *page = pmm_alloc();
-            if (!page) {
-                break;
+        if (flags & MK_SHM_CREATE_CONTIG) {
+            void *base = pmm_alloc_contiguous_aligned(pages, 1);
+            if (!base) {
+                return -12;
             }
-            memset(page, 0, MK_SHM_PAGE);
-            shm->pages[allocated] = page;
-        }
-        if (allocated != (int)pages) {
-            shm->pages_count = (unsigned int)allocated;
-            shm_release_slot(shm);
-            return -12;
+            memset(base, 0, (unsigned long)pages * MK_SHM_PAGE);
+            for (unsigned int allocated = 0; allocated < pages; allocated++) {
+                shm->pages[allocated] =
+                    (void *)((unsigned long)base +
+                             allocated * MK_SHM_PAGE);
+            }
+            shm->pages_count = pages;
+        } else {
+            int allocated = 0;
+            for (; allocated < (int)pages; allocated++) {
+                void *page = pmm_alloc();
+                if (!page) {
+                    break;
+                }
+                memset(page, 0, MK_SHM_PAGE);
+                shm->pages[allocated] = page;
+            }
+            if (allocated != (int)pages) {
+                shm->pages_count = (unsigned int)allocated;
+                shm_release_slot(shm);
+                return -12;
+            }
+            shm->pages_count = pages;
         }
         int token = cap_grant_base(pid, OA_CAP_OBJ_SHM,
                                     (unsigned int)(i + 1), value);
         if (token < 0) {
-            shm->pages_count = pages;
             shm_release_slot(shm);
             return token;
         }
         shm->used = 1;
         shm->owner = pid;
-        shm->pages_count = pages;
+        shm->flags = flags;
         return i + 1;
     }
     return -12;
@@ -280,11 +298,16 @@ static long sys_shm_map(long id, long va, long prot, long a3, long a4,
             }
             run++;
         }
+        unsigned long map_prot = value;
+        if (shm->flags & MK_SHM_CREATE_NOCACHE) {
+            map_prot |= OA_PROT_NOCACHE;
+        }
         int rc = aspace_map_shared(space,
                                    (unsigned long)va +
                                        (unsigned long)mapped * MK_SHM_PAGE,
                                    (unsigned long)shm->pages[mapped],
-                                   (unsigned long)run * MK_SHM_PAGE, value);
+                                   (unsigned long)run * MK_SHM_PAGE,
+                                   map_prot);
         if (rc != 0) {
             if (mapped > 0) {
                 (void)aspace_unmap(space, (unsigned long)va,
@@ -343,6 +366,28 @@ static long sys_shm_revoke(long id, long a1, long a2, long a3, long a4,
     int rc = cap_revoke_object(OA_CAP_OBJ_SHM, (unsigned int)id);
     shm_unmap_all(id);
     return rc;
+}
+
+static long sys_shm_phys(long id, long a1, long a2, long a3, long a4,
+                         long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = process_current();
+    mk_shm_t *shm = shm_lookup(id);
+    if (pid <= 0 || !shm) {
+        return -22;
+    }
+    if (cap_rights_any(pid, OA_CAP_OBJ_SHM, (unsigned int)id) == 0) {
+        return -1;
+    }
+    if ((shm->flags & MK_SHM_CREATE_CONTIG) == 0 ||
+        shm->pages_count == 0) {
+        return -22;
+    }
+    return (long)(unsigned long)shm->pages[0];
 }
 
 static long sys_shm_destroy(long id, long a1, long a2, long a3, long a4,
@@ -425,7 +470,6 @@ void *mk_exit_current(int code) {
     if (space) {
         aspace_destroy(space);
     }
-    process_reap_orphans();
     return next_frame;
 }
 
@@ -865,6 +909,55 @@ static long sys_cpu_count(long a0, long a1, long a2, long a3, long a4,
     return (long)smp_online_count();
 }
 
+static long sys_smp_debug(long which, long a1, long a2, long a3, long a4,
+                          long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    return smp_debug((int)which);
+}
+
+/* Exact wall-clock delay executed with IRQs masked in EL1.  EL0 busy waits
+ * are preempted by the 1 ms round-robin tick (all default processes are
+ * pinned to CPU0), which stretched the WCN reset -> BHI doorbell window from
+ * ~180 ms to 500-700 ms and tripped PBL's timeout. */
+static long sys_spin_delay_us(long microseconds, long a1, long a2, long a3,
+                              long a4, long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    if (microseconds <= 0 || microseconds > 500000) {
+        return -22;
+    }
+    unsigned long long freq;
+    __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(freq));
+    if (!freq) {
+        return -1;
+    }
+    unsigned long long want =
+        (freq * (unsigned long long)microseconds + 999999ULL) / 1000000ULL;
+    if (!want) {
+        want = 1;
+    }
+    unsigned long long start, now;
+    /* Keep this CPU in EL1 for the timing-critical window, but drop the
+     * BKL while spinning so other CPUs and their timer IRQs are not stalled
+     * waiting for this delay syscall to return. */
+    smp_unlock();
+    __asm__ volatile("isb" ::: "memory");
+    __asm__ volatile("mrs %0, cntvct_el0" : "=r"(start));
+    do {
+        __asm__ volatile("isb" ::: "memory");
+        __asm__ volatile("mrs %0, cntvct_el0" : "=r"(now));
+    } while ((now - start) < want);
+    smp_lock();
+    return 0;
+}
+
 static long sys_map_phys(long pa, long size, long flags, long a3, long a4,
                          long a5) {
     (void)a3;
@@ -984,6 +1077,62 @@ static long sys_cache_flush(long va, long size, long a2, long a3, long a4,
     return 0;
 }
 
+/* Generic SMCCC 32-bit-argument/64-bit-result secure call (SMC64, SIP).
+ * Used by the GPU driver for the TrustZone PAS 13 / zap authentication
+ * sequence.  Only processes holding a device capability may call it.
+ * Continuation (x0 == 1) resumes with x0=1 and x6 from the previous reply,
+ * matching the Qualcomm SCM busy protocol.  out[4] receives x0..x3. */
+static long sys_secure_call(long a0, long a1, long a2, long a3, long a4,
+                            long a5) {
+    int pid = process_current();
+    if (pid <= 0 || a5 == 0 ||
+        !user_range_ok((const void *)a5, 4 * sizeof(unsigned long)) ||
+        cap_rights_any(pid, OA_CAP_OBJ_DEVICE, 0) == 0) {
+        return -22;
+    }
+    unsigned long in1 = (unsigned long)a1;
+    unsigned long in2 = (unsigned long)a2;
+    unsigned long in3 = (unsigned long)a3;
+    unsigned long in4 = (unsigned long)a4;
+    unsigned long out[4] = {0, 0, 0, 0};
+    unsigned long x6_cont = 0;
+    int done = 0;
+    for (int iter = 0; iter < 1024; iter++) {
+        unsigned long v0 = iter == 0 ? (unsigned long)a0 : 1UL;
+        unsigned long v6 = iter == 0 ? 0UL : x6_cont;
+        register unsigned long x0 asm("x0") = v0;
+        register unsigned long x1 asm("x1") = in1;
+        register unsigned long x2 asm("x2") = in2;
+        register unsigned long x3 asm("x3") = in3;
+        register unsigned long x4 asm("x4") = in4;
+        register unsigned long x5 asm("x5") = 0UL;
+        register unsigned long x6 asm("x6") = v6;
+        register unsigned long x7 asm("x7") = 0UL;
+        __asm__ volatile("smc #0"
+                         : "+r"(x0), "+r"(x1), "+r"(x2), "+r"(x3), "+r"(x4),
+                           "+r"(x5), "+r"(x6), "+r"(x7)
+                         :
+                         : "memory", "x8", "x9", "x10", "x11", "x12", "x13",
+                           "x14", "x15", "x16", "x17");
+        if (x0 != 1UL) {
+            out[0] = x0;
+            out[1] = x1;
+            out[2] = x2;
+            out[3] = x3;
+            done = 1;
+            break;
+        }
+        x6_cont = x6;
+    }
+    if (!done) {
+        return -5;
+    }
+    if (copy_to_user((void *)a5, out, sizeof(out)) != 0) {
+        return -14;
+    }
+    return (long)out[0];
+}
+
 static long sys_phys(long va, long a1, long a2, long a3, long a4,
                      long a5) {
     (void)a1;
@@ -998,7 +1147,7 @@ static long sys_phys(long va, long a1, long a2, long a3, long a4,
     return pa ? (long)pa : -22;
 }
 
-#define MK_EXEC_MAX (2048UL * 1024UL)
+#define MK_EXEC_MAX (48UL * 1024UL * 1024UL)
 #define MK_EXEC_ARGS_MAX 16
 #define MK_EXEC_ARG_LEN 128
 static unsigned char g_exec_image[MK_EXEC_MAX] __attribute__((aligned(16)));
@@ -1105,9 +1254,8 @@ static int copy_user_name(char *out, unsigned long cap,
     return 0;
 }
 
-static long sys_exec_image(long elf, long size, long name_ptr, long a3,
+static long sys_exec_image(long elf, long size, long name_ptr, long argv_ptr,
                            long a4, long a5) {
-    (void)a3;
     (void)a4;
     (void)a5;
     if (size <= 0 || (unsigned long)size > MK_EXEC_MAX ||
@@ -1119,11 +1267,23 @@ static long sys_exec_image(long elf, long size, long name_ptr, long a3,
     if (copy_user_name(name, sizeof(name), (const void *)name_ptr) != 0) {
         return -22;
     }
+    int argc = 0;
+    if (argv_ptr) {
+        argc = exec_collect_strings(argv_ptr, g_exec_argv);
+        if (argc < 0) {
+            return argc;
+        }
+    }
     if (copy_from_user(g_exec_image, (const void *)elf,
                        (unsigned long)size) != 0) {
         return -22;
     }
-    return task_spawn_elf(g_exec_image, (unsigned long)size, name);
+    const char *argv_ptrs[MK_EXEC_ARGS_MAX];
+    for (int i = 0; i < argc; i++) {
+        argv_ptrs[i] = g_exec_argv[i];
+    }
+    return task_spawn_elf(g_exec_image, (unsigned long)size, name,
+                          argv_ptrs, argc);
 }
 
 static long sys_app_image(long name_ptr, long buf_ptr, long len, long a3,
@@ -2014,9 +2174,12 @@ int mk_syscall_init(void) {
         syscall_register(MK_SYS_GETCPU, sys_getcpu) != 0 ||
         syscall_register(MK_SYS_AFFINITY, sys_affinity) != 0 ||
         syscall_register(MK_SYS_CPU_COUNT, sys_cpu_count) != 0 ||
+        syscall_register(MK_SYS_SMP_DEBUG, sys_smp_debug) != 0 ||
+        syscall_register(MK_SYS_SPIN_DELAY_US, sys_spin_delay_us) != 0 ||
         syscall_register(MK_SYS_MAP_PHYS, sys_map_phys) != 0 ||
         syscall_register(MK_SYS_UNMAP_PHYS, sys_unmap_phys) != 0 ||
         syscall_register(MK_SYS_CACHE_FLUSH, sys_cache_flush) != 0 ||
+        syscall_register(MK_SYS_SECURE_CALL, sys_secure_call) != 0 ||
         syscall_register(MK_SYS_REBOOT, sys_reboot) != 0 ||
         syscall_register(MK_SYS_POWEROFF, sys_poweroff) != 0 ||
         syscall_register(MK_SYS_PHYS, sys_phys) != 0 ||
@@ -2051,6 +2214,7 @@ int mk_syscall_init(void) {
         syscall_register(MK_SYS_SHM_UNMAP, sys_shm_unmap) != 0 ||
         syscall_register(MK_SYS_SHM_REVOKE, sys_shm_revoke) != 0 ||
         syscall_register(MK_SYS_SHM_DESTROY, sys_shm_destroy) != 0 ||
+        syscall_register(MK_SYS_SHM_PHYS, sys_shm_phys) != 0 ||
         syscall_register(MK_SYS_EP_OWNER, sys_ep_owner) != 0 ||
         syscall_register(MK_SYS_YIELD, sys_yield) != 0 ||
         syscall_register(MK_SYS_EXIT, sys_exit) != 0 ||

@@ -60,6 +60,7 @@ implementations:
       - $third_party/src/core/tcp_out.c
       - $third_party/src/core/timeouts.c
       - $third_party/src/core/udp.c
+      - $third_party/src/core/ipv4/dhcp.c
       - $third_party/src/core/ipv4/etharp.c
       - $third_party/src/core/ipv4/icmp.c
       - $third_party/src/core/ipv4/ip4.c

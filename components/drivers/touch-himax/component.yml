@@ -22,6 +22,15 @@ requires: [runtime.v1]
 
 architectures: [arm64]
 
+protocol: input
+matches:
+  - "mmio:0x08884000"
+resources:
+  mmio: true
+  mmio_size: 0x4000
+  irq: 0
+  dma: false
+
 compatibility:
   families: [microkernel]
   domain: process

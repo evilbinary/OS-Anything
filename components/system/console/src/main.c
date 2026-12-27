@@ -10,7 +10,7 @@
  */
 
 #include "fb_console.h"
-#include "fs.h"
+#include "libuser.h"
 #include "mk.h"
 #include "oa_config.h"
 #include "serial.h"
@@ -28,106 +28,36 @@ static mk_msg_t g_read_msg;
 static char g_read_line[CONSOLE_LINE_MAX];
 static unsigned long g_read_len;
 static unsigned long g_read_max;
-
-#define LOG_BUF_SIZE 65536UL
-static char g_log_buf[LOG_BUF_SIZE];
-static unsigned long g_log_len;
-static unsigned long g_log_written;
-static unsigned long g_log_synced;
-static int g_log_fd = -1;
-static const char *g_log_path;
-static long g_log_retry_ms;
-#define LOG_SYNC_CHUNK 4096UL
-#define LOG_RETRY_BACKOFF_MS 2000L
+static int g_log_enabled = 1;
 
 static void uart_write(const char *text, unsigned long len) {
     serial_write(text, len);
 }
 
-static void log_file_backoff(void) {
-    if (g_log_fd >= 0) {
-        (void)fs_close(g_log_fd);
-        g_log_fd = -1;
-    }
-    g_log_len = 0;
-    g_log_written = 0;
-    g_log_synced = 0;
-    long now = mk_monotonic_ms();
-    g_log_retry_ms = now > 0 ? now + LOG_RETRY_BACKOFF_MS : 0;
-}
-
-static void log_file_flush(int force) {
-    if (!g_log_path || !g_log_path[0] || g_log_len == 0) {
-        return;
-    }
-    long now = mk_monotonic_ms();
-    if (g_log_retry_ms != 0 && now > 0) {
-        if (now < g_log_retry_ms) {
+static void log_forward(const char *text, unsigned long len) {
+    unsigned long max = (MK_MSG_WORDS - 1) * sizeof(unsigned long);
+    while (len > 0) {
+        unsigned long chunk = len > max ? max : len;
+        mk_msg_t msg;
+        memset(&msg, 0, sizeof(msg));
+        msg.label = MK_OP_LOG_WRITE;
+        mk_msg_set(&msg, text, chunk);
+        long rc = mk_ipc_send(MK_EP_LOG, &msg);
+        if (rc < 0) {
             return;
         }
-        g_log_retry_ms = 0;
-    }
-    if (g_log_fd < 0) {
-        /* The ESP image ships a preallocated zero-filled BOOTLOG.TXT.  Keep
-         * its size fixed and overwrite from offset 0 so FAT metadata does not
-         * need rewriting for every 128-byte log chunk; fsync then only has to
-         * push the already-allocated data sectors. */
-        long fd = fs_open(g_log_path, FS_O_WRONLY | FS_O_CREAT);
-        if (fd < 0) {
-            log_file_backoff();
-            return;
-        }
-        (void)fs_lseek(fd, 0, FS_SEEK_SET);
-        g_log_fd = (int)fd;
-        g_log_written = 0;
-        g_log_synced = 0;
-    }
-    if (g_log_written < g_log_len) {
-        long n = fs_write(g_log_fd, g_log_buf + g_log_written,
-                          g_log_len - g_log_written);
-        if (n < 0) {
-            log_file_backoff();
-            return;
-        }
-        g_log_written += (unsigned long)n;
-    }
-    if (g_log_written != g_log_synced &&
-        (force || g_log_written - g_log_synced >= LOG_SYNC_CHUNK)) {
-        if (fs_fsync(g_log_fd) < 0) {
-            log_file_backoff();
-            return;
-        }
-        g_log_synced = g_log_written;
-    }
-    if (g_log_written == g_log_len && g_log_synced == g_log_len) {
-        g_log_len = 0;
-        g_log_written = 0;
-        g_log_synced = 0;
+        text += chunk;
+        len -= chunk;
     }
 }
 
 static void console_emit(const char *text, unsigned long len) {
-    uart_write(text, len);
-    fb_console_write(text, len);
-    if (!g_log_path || !g_log_path[0] || len == 0) {
+    if (!g_log_enabled) {
         return;
     }
-    if (g_log_len >= LOG_BUF_SIZE) {
-        log_file_flush(0);
-        if (g_log_len >= LOG_BUF_SIZE) {
-            return;
-        }
-    }
-    if (len > LOG_BUF_SIZE - g_log_len) {
-        len = LOG_BUF_SIZE - g_log_len;
-    }
-    memcpy(g_log_buf + g_log_len, text, len);
-    g_log_len += len;
-    /* Async console bursts (WCN boot) are drained with cheap memcpy; flush
-     * in small batches so the console keeps up without blocking the sender. */
-    if (g_log_len >= 128UL) {
-        log_file_flush(0);
-    }
+    uart_write(text, len);
+    fb_console_write(text, len);
+    log_forward(text, len);
 }
 
 static void uart_drain(void) {
@@ -230,9 +160,34 @@ static int console_read_begin(mk_msg_t *msg) {
     return 0;
 }
 
+static void format_utc_date(long long ms, char *out, unsigned long cap) {
+    if (ms < 0) {
+        ms = 0;
+    }
+    long long sec = ms / 1000;
+    int ss = (int)(sec % 60);
+    long long min = sec / 60;
+    int mi = (int)(min % 60);
+    long long hr = min / 60;
+    int hh = (int)(hr % 24);
+    long long days = hr / 24;
+    long long z = days + 719468;
+    long long era = (z >= 0 ? z : z - 146096) / 146097;
+    unsigned int doe = (unsigned int)(z - era * 146097);
+    unsigned int yoe =
+        (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    long long year = (long long)yoe + era * 400;
+    unsigned int doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    unsigned int mp = (5 * doy + 2) / 153;
+    unsigned int day = doy - (153 * mp + 2) / 5 + 1;
+    unsigned int month = mp + (mp < 10 ? 3 : -9);
+    year += month <= 2;
+    (void)oa_snprintf(out, cap, "%04d-%02d-%02d %02d:%02d:%02d UTC",
+                      (int)year, (int)month, (int)day, hh, mi, ss);
+}
+
 int main(void) {
     mk_msg_t msg;
-    static const char online[] = "[console] microkernel console online\n";
 
     serial_init_with_base(UART_BASE, 0);
     int fb_debug = oa_instance_config_get_int("console", "config.fb_debug", -1);
@@ -240,11 +195,25 @@ int main(void) {
         fb_debug = oa_instance_config_get_int("console", "fb_debug", 0);
     }
     fb_console_init(fb_debug);
-    g_log_path = oa_instance_config_get("console", "config.log_file");
-    if (!g_log_path) {
-        g_log_path = oa_instance_config_get("console", "log_file");
+    int log_enable =
+        oa_instance_config_get_int("console", "config.log_enable", -1);
+    if (log_enable < 0) {
+        log_enable = oa_instance_config_get_int("console", "log_enable", 1);
     }
-    console_emit(online, sizeof(online) - 1);
+    g_log_enabled = log_enable != 0;
+    char date[32];
+    format_utc_date(oa_clock_ms_for(0), date, sizeof(date));
+    char online[128];
+    int online_len = oa_snprintf(
+        online, sizeof(online),
+        "[console] microkernel console online t=%ldms date=%s\n",
+        mk_monotonic_ms(), date);
+    if (online_len > 0) {
+        unsigned long n = (unsigned long)online_len < sizeof(online)
+                              ? (unsigned long)online_len
+                              : sizeof(online) - 1;
+        console_emit(online, n);
+    }
     mk_service_register("console", 1, MK_EP_CONSOLE);
     uart_rx_enable();
     long irq = mk_irq_attach(MK_IRQ_ROLE_UART, MK_EVENT_UART);
@@ -264,7 +233,6 @@ int main(void) {
         while (mk_ipc_try_recv(MK_EP_CONSOLE, &msg) == 0) {
             if (msg.label == MK_OP_CONSOLE_WRITE) {
                 console_write(&msg);
-                log_file_flush(1);
                 mk_ipc_reply(&msg);
             } else if (msg.label == MK_OP_CONSOLE_WRITE_ASYNC) {
                 console_write(&msg);
