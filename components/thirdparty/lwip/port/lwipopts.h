@@ -48,23 +48,23 @@
 #define LWIP_PROVIDE_ERRNO              1
 
 #define MEM_ALIGNMENT                   8
-#define MEM_SIZE                        (256 * 1024)
-#define MEMP_NUM_PBUF                   32
+#define MEM_SIZE                        (512 * 1024)
+#define MEMP_NUM_PBUF                   64
 #define MEMP_NUM_UDP_PCB                4
 #define MEMP_NUM_TCP_PCB                64
 #define MEMP_NUM_TCP_PCB_LISTEN         4
-#define MEMP_NUM_TCP_SEG                64
+#define MEMP_NUM_TCP_SEG                256
 #define MEMP_NUM_ARP_QUEUE              8
 #define MEMP_NUM_REASSDATA              4
-#define PBUF_POOL_SIZE                  64
+#define PBUF_POOL_SIZE                  128
 #define IP_REASSEMBLY                   1
 #define IP_FRAG                         1
 #define MEMP_NUM_SYS_TIMEOUT            16
 
 #define TCP_MSS                         1460
-#define TCP_WND                         (4 * TCP_MSS)
-#define TCP_SND_BUF                     (4 * TCP_MSS)
-#define TCP_SND_QUEUELEN                16
+#define TCP_WND                         (64 * TCP_MSS)
+#define TCP_SND_BUF                     (64 * TCP_MSS)
+#define TCP_SND_QUEUELEN                64
 #define TCP_LISTEN_BACKLOG              1
 #define TCP_DEFAULT_LISTEN_BACKLOG      4
 #define TCP_MSL                         10000
