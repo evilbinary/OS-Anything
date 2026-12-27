@@ -186,23 +186,6 @@ static void op_low_bo_gpuva(mk_msg_t *msg) {
     msg->code = rc < 0 ? rc : 0;
 }
 
-static void op_low_submit(mk_msg_t *msg) {
-    int dev = (int)msg->words[0];
-    gpu_job_t job;
-    job.engine = (unsigned int)msg->words[1];
-    job.flags = (unsigned int)msg->words[2];
-    job.cmd_bo = (gpu_bo_handle_t)msg->words[3];
-    job.cmd_offset = (unsigned int)msg->words[4];
-    job.cmd_size = (unsigned int)msg->words[5];
-    job.wait_fence = (gpu_fence_t)msg->words[6];
-    gpu_fence_t fence = GPU_FENCE_INVALID;
-    int rc = gpu_low_submit(dev, &job, &fence);
-    if (rc == 0) {
-        msg->words[0] = (unsigned long)fence;
-    }
-    msg->code = rc < 0 ? rc : 0;
-}
-
 static void op_low_fence_poll(mk_msg_t *msg) {
     int dev = (int)msg->words[0];
     int fence = (int)msg->words[1];
@@ -242,6 +225,83 @@ static void op_low_status(mk_msg_t *msg) {
     msg->words[2] = st.fault_count;
     msg->words[3] = st.reserved;
     msg->code = 0;
+}
+
+static void op_low_param(mk_msg_t *msg) {
+    unsigned long long value = 0;
+    int rc = gpu_low_get_param((int)msg->words[0],
+                               (unsigned int)msg->words[1], &value);
+    if (rc == 0) {
+        msg->words[0] = (unsigned long)value;
+    }
+    msg->code = rc < 0 ? rc : 0;
+}
+
+static void op_low_bo_cpu_prep(mk_msg_t *msg) {
+    int dev = (int)msg->words[0];
+    int bo = (int)msg->words[1];
+    unsigned int op = (unsigned int)msg->words[2];
+    unsigned int timeout_ms = (unsigned int)msg->words[3];
+    int rc = gpu_low_bo_cpu_prep(dev, bo, op, timeout_ms);
+    msg->code = rc < 0 ? rc : 0;
+}
+
+static void op_low_bo_cpu_finish(mk_msg_t *msg) {
+    int dev = (int)msg->words[0];
+    int bo = (int)msg->words[1];
+    unsigned int op = (unsigned int)msg->words[2];
+    int rc = gpu_low_bo_cpu_finish(dev, bo, op);
+    msg->code = rc < 0 ? rc : 0;
+}
+
+static void op_low_job_begin(mk_msg_t *msg) {
+    int dev = (int)msg->words[0];
+    unsigned int engine = (unsigned int)msg->words[1];
+    unsigned int flags = (unsigned int)msg->words[2];
+    int wait_fence = (int)msg->words[3];
+    gpu_job_builder_t job = GPU_JOB_INVALID;
+    int rc = gpu_low_job_begin(dev, engine, flags, wait_fence, &job);
+    if (rc == 0) {
+        msg->words[0] = (unsigned long)job;
+    }
+    msg->code = rc < 0 ? rc : 0;
+}
+
+static void op_low_job_add_cmd(mk_msg_t *msg) {
+    int dev = (int)msg->words[0];
+    int job = (int)msg->words[1];
+    int cmd_bo = (int)msg->words[2];
+    unsigned int cmd_offset = (unsigned int)msg->words[3];
+    unsigned int cmd_size = (unsigned int)msg->words[4];
+    int rc = gpu_low_job_add_cmd(dev, job, cmd_bo, cmd_offset, cmd_size);
+    msg->code = rc < 0 ? rc : 0;
+}
+
+static void op_low_job_add_bo(mk_msg_t *msg) {
+    int dev = (int)msg->words[0];
+    int job = (int)msg->words[1];
+    int bo = (int)msg->words[2];
+    unsigned int flags = (unsigned int)msg->words[3];
+    int rc = gpu_low_job_add_bo(dev, job, bo, flags);
+    msg->code = rc < 0 ? rc : 0;
+}
+
+static void op_low_job_commit(mk_msg_t *msg) {
+    int dev = (int)msg->words[0];
+    int job = (int)msg->words[1];
+    gpu_fence_t fence = GPU_FENCE_INVALID;
+    int rc = gpu_low_job_commit(dev, job, &fence);
+    if (rc == 0) {
+        msg->words[0] = (unsigned long)fence;
+    }
+    msg->code = rc < 0 ? rc : 0;
+}
+
+static void op_low_job_abort(mk_msg_t *msg) {
+    int dev = (int)msg->words[0];
+    int job = (int)msg->words[1];
+    int rc = gpu_low_job_abort(dev, job);
+    msg->code = rc < 0 ? rc : 0;
 }
 
 typedef struct {

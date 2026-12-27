@@ -11,6 +11,7 @@
  * is imported into the GPU surface/BO.
  */
 
+#include "fs.h"
 #include "gpu.h"
 #include "gpu_low.h"
 #include "libuser.h"
@@ -26,10 +27,40 @@ typedef unsigned long long u64;
 #define LOW_TEST_SIZE 4096U
 #define LOW_CP_MEM_WRITE 0x3du
 
+static char g_log_buf[8192];
+static unsigned long g_log_len;
+
 static void log_line(const char *text) {
     mk_console_puts("[gpu-test] ");
     mk_console_puts(text);
     mk_console_puts("\n");
+    static const char prefix[] = "[gpu-test] ";
+    for (unsigned long i = 0; i + 1 < sizeof(prefix); i++) {
+        if (g_log_len + 1 < sizeof(g_log_buf)) {
+            g_log_buf[g_log_len++] = prefix[i];
+        }
+    }
+    if (text) {
+        while (*text && g_log_len + 1 < sizeof(g_log_buf)) {
+            g_log_buf[g_log_len++] = *text++;
+        }
+    }
+    if (g_log_len + 1 < sizeof(g_log_buf)) {
+        g_log_buf[g_log_len++] = '\n';
+    }
+    g_log_buf[g_log_len] = 0;
+}
+
+static void flush_log(void) {
+    if (g_log_len == 0) {
+        return;
+    }
+    long fd = fs_open("/fat/GPU.TXT",
+                      FS_O_WRONLY | FS_O_CREAT | FS_O_TRUNC);
+    if (fd >= 0) {
+        (void)fs_write(fd, g_log_buf, g_log_len);
+        (void)fs_close(fd);
+    }
 }
 
 static const char *ok_text(int ok) {
@@ -473,6 +504,27 @@ static int low_test(int dev) {
                 caps.version, caps.engines, caps.va_bits, caps.max_bo_count);
     log_line(buf);
 
+    u64 p_chip = 0;
+    u64 p_gpu = 0;
+    u64 p_gmem = 0;
+    u64 p_va = 0;
+    int param_rc = gpu_low_get_param(dev, GPU_LOW_PARAM_CHIP_ID, &p_chip);
+    if (param_rc == 0) {
+        param_rc = gpu_low_get_param(dev, GPU_LOW_PARAM_GPU_ID, &p_gpu);
+    }
+    if (param_rc == 0) {
+        param_rc = gpu_low_get_param(dev, GPU_LOW_PARAM_GMEM_SIZE, &p_gmem);
+    }
+    if (param_rc == 0) {
+        param_rc = gpu_low_get_param(dev, GPU_LOW_PARAM_VA_SIZE, &p_va);
+    }
+    int param_ok = param_rc == 0 && p_chip != 0 && p_gpu != 0 &&
+                   p_gmem != 0 && p_va != 0;
+    oa_snprintf(buf, sizeof(buf),
+                "low param %s rc=%d chip=0x%llx gpu=%llu gmem=0x%llx va=0x%llx",
+                ok_text(param_ok), param_rc, p_chip, p_gpu, p_gmem, p_va);
+    log_line(buf);
+
     u64 bo_pa = 0;
     u32 *bo_mem = dma_alloc_page(LOW_TEST_SIZE, &bo_pa);
     if (!bo_mem) {
@@ -511,14 +563,8 @@ static int low_test(int dev) {
 
     gpu_fence_t fence = GPU_FENCE_INVALID;
     if (import_ok) {
-        gpu_job_t job;
-        job.engine = GPU_LOW_ENGINE_TRANSFER;
-        job.flags = 0;
-        job.cmd_bo = bo;
-        job.cmd_offset = 0;
-        job.cmd_size = n * 4u;
-        job.wait_fence = GPU_FENCE_INVALID;
-        rc = gpu_low_submit(dev, &job, &fence);
+        rc = gpu_low_submit_one(dev, GPU_LOW_ENGINE_TRANSFER, bo, 0,
+                                n * 4u, GPU_FENCE_INVALID, &fence);
     }
     int poll = -1;
     int wait = -1;
@@ -538,6 +584,134 @@ static int low_test(int dev) {
                 mem[0], mem[1], mem[2], mem[3]);
     log_line(buf);
 
+    static const u32 magic2[4] = {
+        0x11223344u, 0x55667788u, 0x99aabbccu, 0xddeeff00u,
+    };
+    static const u32 magic3[4] = {
+        0xa5a5a5a5u, 0x5a5a5a5au, 0x0f0f0f0fu, 0xf0f0f0f0u,
+    };
+    u32 *cmd2 = bo_mem + 16u;
+    u32 *cmd3 = bo_mem + 32u;
+    u64 dst2_pa = bo_pa + 288u;
+    u64 dst3_pa = bo_pa + 320u;
+    u32 n2 = 0;
+    cmd2[n2++] = pm4_pkt7(LOW_CP_MEM_WRITE, 6);
+    cmd2[n2++] = (u32)dst2_pa;
+    cmd2[n2++] = (u32)(dst2_pa >> 32);
+    for (u32 i = 0; i < 4u; i++) {
+        cmd2[n2++] = magic2[i];
+    }
+    u32 n3 = 0;
+    cmd3[n3++] = pm4_pkt7(LOW_CP_MEM_WRITE, 6);
+    cmd3[n3++] = (u32)dst3_pa;
+    cmd3[n3++] = (u32)(dst3_pa >> 32);
+    for (u32 i = 0; i < 4u; i++) {
+        cmd3[n3++] = magic3[i];
+    }
+    (void)mk_cache_flush((unsigned long)(uintptr_t)bo_mem, LOW_TEST_SIZE);
+
+    gpu_fence_t f1 = GPU_FENCE_INVALID;
+    gpu_fence_t f2 = GPU_FENCE_INVALID;
+    gpu_job_builder_t jb = GPU_JOB_INVALID;
+    int multi_rc = gpu_low_job_begin(dev, GPU_LOW_ENGINE_TRANSFER, 0,
+                                     GPU_FENCE_INVALID, &jb);
+    if (multi_rc == 0) {
+        multi_rc = gpu_low_job_add_cmd(dev, jb, bo, 0, n * 4u);
+    }
+    if (multi_rc == 0) {
+        multi_rc = gpu_low_job_add_cmd(dev, jb, bo, 64u, n2 * 4u);
+    }
+    if (multi_rc == 0) {
+        multi_rc = gpu_low_job_add_bo(dev, jb, bo,
+                                      GPU_BO_FLAG_READ | GPU_BO_FLAG_WRITE);
+    }
+    if (multi_rc == 0) {
+        multi_rc = gpu_low_job_commit(dev, jb, &f1);
+    }
+    int submit2_rc = -1;
+    if (multi_rc == 0 && import_ok) {
+        gpu_job_builder_t job2 = GPU_JOB_INVALID;
+        submit2_rc = gpu_low_job_begin(dev, GPU_LOW_ENGINE_TRANSFER, 0,
+                                       GPU_FENCE_INVALID, &job2);
+        if (submit2_rc == 0) {
+            submit2_rc = gpu_low_job_add_cmd(dev, job2, bo, 128u, n3 * 4u);
+        }
+        if (submit2_rc == 0) {
+            submit2_rc = gpu_low_job_commit(dev, job2, &f2);
+        }
+    }
+    int prep_rc = -1;
+    int finish_rc = -1;
+    int w1 = -1;
+    int w2 = -1;
+    if (multi_rc == 0 && submit2_rc == 0) {
+        prep_rc = gpu_low_bo_cpu_prep(dev, bo,
+                                      GPU_BO_PREP_READ | GPU_BO_PREP_WRITE,
+                                      1000u);
+        finish_rc = gpu_low_bo_cpu_finish(dev, bo, GPU_BO_PREP_READ);
+        w1 = gpu_low_fence_wait(dev, f1, 1000u);
+        w2 = gpu_low_fence_wait(dev, f2, 1000u);
+    }
+    volatile u32 *mem2 = (volatile u32 *)((unsigned char *)bo_mem + 288u);
+    volatile u32 *mem3 = (volatile u32 *)((unsigned char *)bo_mem + 320u);
+    int mem2_ok = mem2[0] == magic2[0] && mem2[1] == magic2[1] &&
+                  mem2[2] == magic2[2] && mem2[3] == magic2[3];
+    int mem3_ok = mem3[0] == magic3[0] && mem3[1] == magic3[1] &&
+                  mem3[2] == magic3[2] && mem3[3] == magic3[3];
+    int func_ok = import_ok && multi_rc == 0 && submit2_rc == 0 &&
+                  prep_rc == 0 && finish_rc == 0 && w1 == 0 && w2 == 0 &&
+                  mem2_ok && mem3_ok;
+    oa_snprintf(buf, sizeof(buf),
+                "low async-job %s multi=%d submit2=%d prep=%d finish=%d "
+                "f1=%d f2=%d w1=%d w2=%d mem2=%d mem3=%d",
+                ok_text(func_ok), multi_rc, submit2_rc, prep_rc, finish_rc,
+                f1, f2, w1, w2, mem2_ok, mem3_ok);
+    log_line(buf);
+
+    gpu_job_builder_t ab = GPU_JOB_INVALID;
+    int abort_rc = gpu_low_job_begin(dev, GPU_LOW_ENGINE_TRANSFER, 0,
+                                     GPU_FENCE_INVALID, &ab);
+    if (abort_rc == 0) {
+        abort_rc = gpu_low_job_add_cmd(dev, ab, bo, 0, n * 4u);
+    }
+    if (abort_rc == 0) {
+        abort_rc = gpu_low_job_abort(dev, ab);
+    }
+    gpu_fence_t bad_fence = GPU_FENCE_INVALID;
+    int abort_commit = gpu_low_job_commit(dev, ab, &bad_fence);
+    int abort_ok = abort_rc == 0 && abort_commit < 0;
+    oa_snprintf(buf, sizeof(buf), "low abort %s abort=%d commit=%d",
+                ok_text(abort_ok), abort_rc, abort_commit);
+    log_line(buf);
+
+    int many_ok = 0;
+    int many_count = 0;
+    u64 many_pa = 0;
+    u32 *many_mem = dma_alloc_page(48u * 4096u, &many_pa);
+    if (many_mem) {
+        gpu_bo_handle_t many[48];
+        for (u32 i = 0; i < 48u; i++) {
+            gpu_bo_desc_t d;
+            d.phys = many_pa + i * 4096ull;
+            d.size = 4096u;
+            d.flags = GPU_BO_FLAG_READ;
+            int mrc = gpu_low_bo_import(dev, &d, &many[i]);
+            if (mrc != 0) {
+                break;
+            }
+            many_count++;
+        }
+        many_ok = many_count == 48;
+        for (int i = 0; i < many_count; i++) {
+            (void)gpu_low_bo_destroy(dev, many[i]);
+        }
+        (void)mk_unmap_phys((unsigned long)(uintptr_t)many_mem,
+                            48u * 4096u);
+    }
+    oa_snprintf(buf, sizeof(buf), "low many-bo %s count=%d",
+                ok_text(many_ok), many_count);
+    log_line(buf);
+
     gpu_low_status_t st;
     memset(&st, 0, sizeof(st));
     rc = gpu_low_status(dev, &st);
@@ -545,6 +719,12 @@ static int low_test(int dev) {
                 ok_text(rc == 0), st.ready, st.last_error, st.fault_count);
     log_line(buf);
 
+    if (f2 != GPU_FENCE_INVALID) {
+        (void)gpu_low_fence_destroy(dev, f2);
+    }
+    if (f1 != GPU_FENCE_INVALID) {
+        (void)gpu_low_fence_destroy(dev, f1);
+    }
     if (fence != GPU_FENCE_INVALID) {
         (void)gpu_low_fence_destroy(dev, fence);
     }
@@ -552,7 +732,7 @@ static int low_test(int dev) {
         (void)gpu_low_bo_destroy(dev, bo);
     }
     (void)mk_unmap_phys((unsigned long)(uintptr_t)bo_mem, LOW_TEST_SIZE);
-    return submit_ok ? 0 : -1;
+    return submit_ok && param_ok && func_ok && abort_ok && many_ok ? 0 : -1;
 }
 
 int main(void) {
@@ -561,6 +741,7 @@ int main(void) {
     if (dev < 0) {
         oa_snprintf(buf, sizeof(buf), "open failed rc=%d", dev);
         log_line(buf);
+        flush_log();
         mk_exit(1);
         return 1;
     }
@@ -578,6 +759,7 @@ int main(void) {
     oa_snprintf(buf, sizeof(buf), "result high=%s low=%s", ok_text(high_ok),
                 ok_text(low_ok));
     log_line(buf);
+    flush_log();
     (void)gpu_close(dev);
     mk_exit(high_ok && low_ok ? 0 : 1);
     return high_ok && low_ok ? 0 : 1;

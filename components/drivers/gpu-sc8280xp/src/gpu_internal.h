@@ -11,6 +11,7 @@
 #define OA_GPU_SC8280XP_INTERNAL_H
 
 #include "gpu_ops.h"
+#include "gpu_low_core.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -45,14 +46,24 @@ int gpu_dma_alloc(gpu_dma_buf_t *buf, uint32_t size, const char *name);
 /* Shared CP/PM4 and composition entry points between translation units. */
 uint32_t gpu_pm4_pkt4(uint32_t reg, uint32_t count);
 uint32_t gpu_pm4_pkt7(uint32_t opcode, uint32_t count);
+typedef struct gpu_ring_ib {
+    uint64_t pa;
+    uint32_t dwords;
+} gpu_ring_ib_t;
+
 int gpu_submit_ib(const uint32_t *cmds, uint32_t dwords);
 int gpu_submit_ib_phys(uint64_t ib_pa, uint32_t dwords);
+int gpu_ring_submit_ibs(const gpu_ring_ib_t *ibs, uint32_t count,
+                        uint32_t *out_seq);
+int gpu_ring_poll_seq(uint32_t seq);
+int gpu_ring_wait_seq(uint32_t seq, uint32_t timeout_ms);
 uint64_t gpu_scratch_pa(void);
 bool gpu_core_comp_ready(void);
 int gpu_dev_instance(int dev);
+int gpu_core_get_param(uint32_t param, uint64_t *out);
 
 extern const oa_gpu_comp_ops_t gpu_sc8280xp_comp_ops;
-extern const oa_gpu_low_ops_t gpu_sc8280xp_low_ops;
+extern const oa_gpu_low_backend_t gpu_sc8280xp_low_backend;
 int gpu_a2d_selftest(void);
 int gpu_low_selftest(void);
 

@@ -123,18 +123,6 @@ static inline void gpu_low_ipc_encode_bo_gpuva(mk_msg_t *msg, int dev, int bo) {
     msg->words[1] = (unsigned long)(long)(bo);
 }
 
-static inline void gpu_low_ipc_encode_submit(mk_msg_t *msg, int dev, unsigned int engine, unsigned int flags, int cmd_bo, unsigned int cmd_offset, unsigned int cmd_size, int wait_fence) {
-    memset(msg, 0, sizeof(*msg));
-    msg->label = GPU_LOW_IPC_OP_SUBMIT;
-    msg->words[0] = (unsigned long)(long)(dev);
-    msg->words[1] = (unsigned long)(engine);
-    msg->words[2] = (unsigned long)(flags);
-    msg->words[3] = (unsigned long)(long)(cmd_bo);
-    msg->words[4] = (unsigned long)(cmd_offset);
-    msg->words[5] = (unsigned long)(cmd_size);
-    msg->words[6] = (unsigned long)(long)(wait_fence);
-}
-
 static inline void gpu_low_ipc_encode_fence_poll(mk_msg_t *msg, int dev, int fence) {
     memset(msg, 0, sizeof(*msg));
     msg->label = GPU_LOW_IPC_OP_FENCE_POLL;
@@ -161,6 +149,72 @@ static inline void gpu_low_ipc_encode_status(mk_msg_t *msg, int dev) {
     memset(msg, 0, sizeof(*msg));
     msg->label = GPU_LOW_IPC_OP_STATUS;
     msg->words[0] = (unsigned long)(long)(dev);
+}
+
+static inline void gpu_low_ipc_encode_param(mk_msg_t *msg, int dev, unsigned int param) {
+    memset(msg, 0, sizeof(*msg));
+    msg->label = GPU_LOW_IPC_OP_PARAM;
+    msg->words[0] = (unsigned long)(long)(dev);
+    msg->words[1] = (unsigned long)(param);
+}
+
+static inline void gpu_low_ipc_encode_bo_cpu_prep(mk_msg_t *msg, int dev, int bo, unsigned int op, unsigned int timeout_ms) {
+    memset(msg, 0, sizeof(*msg));
+    msg->label = GPU_LOW_IPC_OP_BO_CPU_PREP;
+    msg->words[0] = (unsigned long)(long)(dev);
+    msg->words[1] = (unsigned long)(long)(bo);
+    msg->words[2] = (unsigned long)(op);
+    msg->words[3] = (unsigned long)(timeout_ms);
+}
+
+static inline void gpu_low_ipc_encode_bo_cpu_finish(mk_msg_t *msg, int dev, int bo, unsigned int op) {
+    memset(msg, 0, sizeof(*msg));
+    msg->label = GPU_LOW_IPC_OP_BO_CPU_FINISH;
+    msg->words[0] = (unsigned long)(long)(dev);
+    msg->words[1] = (unsigned long)(long)(bo);
+    msg->words[2] = (unsigned long)(op);
+}
+
+static inline void gpu_low_ipc_encode_job_begin(mk_msg_t *msg, int dev, unsigned int engine, unsigned int flags, int wait_fence) {
+    memset(msg, 0, sizeof(*msg));
+    msg->label = GPU_LOW_IPC_OP_JOB_BEGIN;
+    msg->words[0] = (unsigned long)(long)(dev);
+    msg->words[1] = (unsigned long)(engine);
+    msg->words[2] = (unsigned long)(flags);
+    msg->words[3] = (unsigned long)(long)(wait_fence);
+}
+
+static inline void gpu_low_ipc_encode_job_add_cmd(mk_msg_t *msg, int dev, int job, int cmd_bo, unsigned int cmd_offset, unsigned int cmd_size) {
+    memset(msg, 0, sizeof(*msg));
+    msg->label = GPU_LOW_IPC_OP_JOB_ADD_CMD;
+    msg->words[0] = (unsigned long)(long)(dev);
+    msg->words[1] = (unsigned long)(long)(job);
+    msg->words[2] = (unsigned long)(long)(cmd_bo);
+    msg->words[3] = (unsigned long)(cmd_offset);
+    msg->words[4] = (unsigned long)(cmd_size);
+}
+
+static inline void gpu_low_ipc_encode_job_add_bo(mk_msg_t *msg, int dev, int job, int bo, unsigned int flags) {
+    memset(msg, 0, sizeof(*msg));
+    msg->label = GPU_LOW_IPC_OP_JOB_ADD_BO;
+    msg->words[0] = (unsigned long)(long)(dev);
+    msg->words[1] = (unsigned long)(long)(job);
+    msg->words[2] = (unsigned long)(long)(bo);
+    msg->words[3] = (unsigned long)(flags);
+}
+
+static inline void gpu_low_ipc_encode_job_commit(mk_msg_t *msg, int dev, int job) {
+    memset(msg, 0, sizeof(*msg));
+    msg->label = GPU_LOW_IPC_OP_JOB_COMMIT;
+    msg->words[0] = (unsigned long)(long)(dev);
+    msg->words[1] = (unsigned long)(long)(job);
+}
+
+static inline void gpu_low_ipc_encode_job_abort(mk_msg_t *msg, int dev, int job) {
+    memset(msg, 0, sizeof(*msg));
+    msg->label = GPU_LOW_IPC_OP_JOB_ABORT;
+    msg->words[0] = (unsigned long)(long)(dev);
+    msg->words[1] = (unsigned long)(long)(job);
 }
 
 #endif /* OA_GPU_LOW_IPC_WIRE_GENERATED_H */

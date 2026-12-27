@@ -198,6 +198,7 @@
 #define CORE_CP_RB_CNTL_DEFAULT 0x0000020cu
 #define CORE_CP_SQE_FETCHED_SIZE 0x000003c0u
 #define CORE_CP_ME_INIT 0x48u
+#define CORE_CP_NOP 0x10u
 #define CORE_CP_INDIRECT_BUFFER 0x3fu
 #define CORE_CP_MEM_WRITE 0x3du
 #define CORE_CP_EVENT_WRITE 0x46u
@@ -1904,23 +1905,143 @@ static void gpu_ring_emit(uint32_t value) {
     g_ring_wptr++;
 }
 
-static int gpu_ring_submit_ib(uint64_t ib_pa, uint32_t dwords) {
-    if (!g_gmu_booted || !g_sqe_loaded || !g_gpu_ib.va || ib_pa == 0 ||
-        dwords == 0 || (ib_pa & 3u) != 0) {
+static bool gpu_ring_seq_done(uint32_t seq) {
+    if (seq == 0) {
+        return true;
+    }
+    if (!g_gpu_scratch.va) {
+        return false;
+    }
+    uint32_t value = *(volatile uint32_t *)g_gpu_scratch.va;
+    return (int32_t)(value - seq) >= 0;
+}
+
+int gpu_ring_poll_seq(uint32_t seq) {
+    if (!g_gmu_booted) {
+        return -6;
+    }
+    if (seq == 0) {
+        return 1;
+    }
+    if (!g_gpu_scratch.va) {
+        return -6;
+    }
+    return gpu_ring_seq_done(seq) ? 1 : 0;
+}
+
+int gpu_ring_wait_seq(uint32_t seq, uint32_t timeout_ms) {
+    if (seq == 0) {
+        return 0;
+    }
+    if (!g_gmu_booted || !g_sqe_loaded || !g_gpu_scratch.va) {
+        return -6;
+    }
+    if (timeout_ms == 0) {
+        return gpu_ring_seq_done(seq) ? 0 : -11;
+    }
+    uint64_t start = (uint64_t)mk_monotonic_ms();
+    uint64_t deadline = 0;
+    if (timeout_ms != 0xffffffffu) {
+        deadline = start + timeout_ms;
+    }
+    unsigned wait_us = 10;
+    for (;;) {
+        if (gpu_ring_seq_done(seq)) {
+            return 0;
+        }
+        if (deadline != 0) {
+            uint64_t now = (uint64_t)mk_monotonic_ms();
+            if (now >= deadline) {
+                gpu_log("ring wait timeout seq=%u scratch=0x%08x rptr=0x%08x "
+                        "wptr=0x%08x int=0x%08x fault=0x%08x\n",
+                        seq, ((volatile uint32_t *)g_gpu_scratch.va)[0],
+                        ((volatile uint32_t *)g_rptr_shadow.va)[0],
+                        core_rd(CORE_CP_RB_WPTR),
+                        core_rd(CORE_CP_INTERRUPT_STATUS),
+                        core_rd(CORE_CP_HW_FAULT));
+                return -11;
+            }
+        }
+        /* Small GPU jobs finish in tens of microseconds; poll briefly before
+         * sleeping so synchronous A2D flushes do not each pay a full tick. */
+        gpu_delay_us(wait_us < 1000 ? wait_us : 1000);
+        if (wait_us < 1000) {
+            wait_us *= 2;
+        }
+    }
+}
+
+static int gpu_ring_reserve(uint32_t needed, unsigned int timeout_ms) {
+    if (!g_gpu_ring.va || !g_rptr_shadow.va ||
+        needed >= CORE_RING_WORDS / 2u) {
         return -1;
     }
-    volatile uint32_t *scratch = (volatile uint32_t *)g_gpu_scratch.va;
+    uint64_t start = (uint64_t)mk_monotonic_ms();
+    uint64_t deadline = start + timeout_ms;
+    for (;;) {
+        uint32_t wptr = g_ring_wptr & (CORE_RING_WORDS - 1u);
+        uint32_t rptr = ((volatile uint32_t *)g_rptr_shadow.va)[0] &
+                        (CORE_RING_WORDS - 1u);
+        uint32_t used = (wptr - rptr) & (CORE_RING_WORDS - 1u);
+        uint32_t free_words = (CORE_RING_WORDS - 1u) - used;
+        uint32_t pad = 0;
+        if (wptr + needed > CORE_RING_WORDS) {
+            pad = CORE_RING_WORDS - wptr;
+        }
+        if (free_words >= needed + pad) {
+            if (pad != 0) {
+                /* Pad the tail with a CP_NOP packet so the next packet starts
+                 * at ring index 0. */
+                gpu_ring_emit(gpu_pm4_pkt7(CORE_CP_NOP, pad - 1u));
+                for (uint32_t i = 1; i < pad; i++) {
+                    gpu_ring_emit(0u);
+                }
+            }
+            return 0;
+        }
+        if ((uint64_t)mk_monotonic_ms() >= deadline) {
+            gpu_log("ring reserve timeout needed=%u used=%u rptr=0x%08x "
+                    "wptr=0x%08x int=0x%08x fault=0x%08x\n",
+                    needed, used, rptr, core_rd(CORE_CP_RB_WPTR),
+                    core_rd(CORE_CP_INTERRUPT_STATUS),
+                    core_rd(CORE_CP_HW_FAULT));
+            return -1;
+        }
+        gpu_delay_us(100);
+    }
+}
+
+int gpu_ring_submit_ibs(const gpu_ring_ib_t *ibs, uint32_t count,
+                        uint32_t *out_seq) {
+    if (!g_gmu_booted || !g_sqe_loaded || !g_gpu_ring.va ||
+        !g_gpu_scratch.va || !g_rptr_shadow.va || !ibs || count == 0 ||
+        !out_seq) {
+        return -1;
+    }
+    uint32_t total = count * 4u + 5u;
+    if (total >= CORE_RING_WORDS / 2u) {
+        return -1;
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        if (ibs[i].pa == 0 || (ibs[i].pa & 3u) != 0 || ibs[i].dwords == 0 ||
+            ibs[i].dwords > (1u << 19)) {
+            return -1;
+        }
+    }
+    if (gpu_ring_reserve(total, 1000u) != 0) {
+        return -1;
+    }
     uint32_t fence = ++g_fence_seq;
     if (fence == 0) {
         fence = ++g_fence_seq;
     }
-    scratch[0] = 0;
     gpu_dmb();
-
-    gpu_ring_emit(gpu_pm4_pkt7(CORE_CP_INDIRECT_BUFFER, 3));
-    gpu_ring_emit((uint32_t)ib_pa);
-    gpu_ring_emit((uint32_t)(ib_pa >> 32));
-    gpu_ring_emit(dwords);
+    for (uint32_t i = 0; i < count; i++) {
+        gpu_ring_emit(gpu_pm4_pkt7(CORE_CP_INDIRECT_BUFFER, 3));
+        gpu_ring_emit((uint32_t)ibs[i].pa);
+        gpu_ring_emit((uint32_t)(ibs[i].pa >> 32));
+        gpu_ring_emit(ibs[i].dwords);
+    }
     gpu_ring_emit(gpu_pm4_pkt7(CORE_CP_EVENT_WRITE, 4));
     gpu_ring_emit((1u << 31) | CORE_EVENT_CACHE_FLUSH_TS);
     gpu_ring_emit((uint32_t)g_gpu_scratch.pa);
@@ -1928,22 +2049,8 @@ static int gpu_ring_submit_ib(uint64_t ib_pa, uint32_t dwords) {
     gpu_ring_emit(fence);
     gpu_dmb();
     core_wr(CORE_CP_RB_WPTR, g_ring_wptr & (CORE_RING_WORDS - 1u));
-
-    for (unsigned i = 0; i < 1000; i++) {
-        if (scratch[0] == fence) {
-            return 0;
-        }
-        /* Small GPU blits complete in tens of microseconds; poll briefly
-         * before falling back to sleep so a synchronous IB does not pay a
-         * full 1 ms tick each time. */
-        gpu_delay_us(i < 20 ? 10 : 1000);
-    }
-    gpu_log("ib submit fence timeout fence=%u shadow=0x%08x wptr=0x%08x "
-            "int=0x%08x fault=0x%08x\n",
-            fence, ((volatile uint32_t *)g_rptr_shadow.va)[0],
-            core_rd(CORE_CP_RB_WPTR), core_rd(CORE_CP_INTERRUPT_STATUS),
-            core_rd(CORE_CP_HW_FAULT));
-    return -1;
+    *out_seq = fence;
+    return 0;
 }
 
 int gpu_submit_ib(const uint32_t *cmds, uint32_t dwords) {
@@ -1953,14 +2060,74 @@ int gpu_submit_ib(const uint32_t *cmds, uint32_t dwords) {
     }
     memcpy(g_gpu_ib.va, cmds, dwords * 4u);
     gpu_dmb();
-    return gpu_ring_submit_ib(g_gpu_ib.pa, dwords);
+    gpu_ring_ib_t ib = {
+        .pa = g_gpu_ib.pa,
+        .dwords = dwords,
+    };
+    uint32_t seq = 0;
+    if (gpu_ring_submit_ibs(&ib, 1, &seq) != 0) {
+        return -1;
+    }
+    return gpu_ring_wait_seq(seq, 1000u) == 0 ? 0 : -1;
 }
 
 int gpu_submit_ib_phys(uint64_t ib_pa, uint32_t dwords) {
     if (dwords > (1u << 19)) {
         return -1;
     }
-    return gpu_ring_submit_ib(ib_pa, dwords);
+    gpu_ring_ib_t ib = {
+        .pa = ib_pa,
+        .dwords = dwords,
+    };
+    uint32_t seq = 0;
+    if (gpu_ring_submit_ibs(&ib, 1, &seq) != 0) {
+        return -1;
+    }
+    return gpu_ring_wait_seq(seq, 1000u) == 0 ? 0 : -1;
+}
+
+int gpu_core_get_param(uint32_t param, uint64_t *out) {
+    if (!out) {
+        return -22;
+    }
+    if (!g_core_ready) {
+        return -6;
+    }
+    uint64_t value = 0;
+    switch (param) {
+    case GPU_LOW_PARAM_CHIP_ID:
+        value = g_info.chip_id ? g_info.chip_id : ADRENO_A690_CHIP_ID;
+        break;
+    case GPU_LOW_PARAM_GPU_ID:
+        value = 690u;
+        break;
+    case GPU_LOW_PARAM_GMEM_SIZE:
+        value = 0x100000ull;
+        break;
+    case GPU_LOW_PARAM_GMEM_BASE:
+        value = 0x100000ull;
+        break;
+    case GPU_LOW_PARAM_MAX_FREQ:
+        value = 0;
+        break;
+    case GPU_LOW_PARAM_TIMESTAMP:
+        value = 0;
+        break;
+    case GPU_LOW_PARAM_NR_PRIORITIES:
+        value = 1;
+        break;
+    case GPU_LOW_PARAM_FAULTS:
+    case GPU_LOW_PARAM_SUSPENDS:
+        value = 0;
+        break;
+    case GPU_LOW_PARAM_VA_SIZE:
+        value = 1ull << 36;
+        break;
+    default:
+        return -95;
+    }
+    *out = value;
+    return 0;
 }
 
 static int gpu_scm_call(uint32_t fn, uint32_t info, uint64_t a, uint64_t b,
@@ -2401,6 +2568,9 @@ static int gpu_sc8280xp_init_instance(int instance) {
     if (instance != 0) {
         return -22;
     }
+    if (gpu_low_core_register(instance, &gpu_sc8280xp_low_backend) != 0) {
+        return -12;
+    }
     if (g_inited) {
         return 0;
     }
@@ -2466,7 +2636,7 @@ const oa_gpu_ops_t gpu_sc8280xp_ops = {
     .init = gpu_sc8280xp_init_instance,
     .info = gpu_sc8280xp_info_instance,
     .comp = &gpu_sc8280xp_comp_ops,
-    .low = &gpu_sc8280xp_low_ops,
+    .low = &gpu_low_core_ops,
 };
 
 #ifndef OA_GPU_OPS_ONLY

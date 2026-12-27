@@ -249,6 +249,7 @@ build:
     - runtime-core
     - runtime-user
     - service-core
+    - gpu-low-core
     - musl
     - xclient
     - ewokos-desktop
