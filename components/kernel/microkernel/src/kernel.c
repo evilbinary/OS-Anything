@@ -117,6 +117,11 @@ static oa_aspace_t g_idle_space;
 static volatile int g_smp_sched;
 static volatile unsigned long g_smp_user_sched;
 static void *g_page_pool[OA_MK_PAGING_FRAMES];
+/* Per-CPU idle stacks.  A CPU must never idle on a process's kernel stack:
+ * another CPU may reap/reuse that process's stack after it exits or is
+ * migrated. */
+static unsigned char g_idle_stacks[OA_MK_CPUS][16384]
+    __attribute__((used, aligned(16)));
 
 void *oa_paging_alloc(unsigned long owner, unsigned long va, int write) {
     oa_fault_t fault = {owner, va, write, (int)timer_ticks()};
@@ -179,10 +184,23 @@ static void idle_common(void) {
     }
 }
 
-void oa_kernel_idle(void) __attribute__((noreturn));
+static unsigned long idle_stack_top(unsigned int cpu) {
+    if (cpu >= OA_MK_CPUS) {
+        cpu = 0;
+    }
+    return (unsigned long)&g_idle_stacks[cpu][0] + sizeof(g_idle_stacks[0]);
+}
 
-void oa_kernel_idle(void) {
+void oa_kernel_idle_body(oa_aspace_t old_space) __attribute__((noreturn, used));
+
+void oa_kernel_idle_body(oa_aspace_t old_space) {
     idle_common();
+    if (old_space) {
+        aspace_destroy(old_space);
+    }
+    /* We are off the process kernel stack now, so it is safe to recycle any
+     * retired stack and reap exited tasks on this CPU. */
+    process_reap_orphans();
     smp_unlock_all();
     cpu_irq_enable();
     for (;;) {
@@ -190,19 +208,26 @@ void oa_kernel_idle(void) {
     }
 }
 
+/* Switch SP to the per-CPU idle stack before entering the idle loop.  x0 is
+ * the new stack top and x1 the aspace to destroy (0 to keep all spaces). */
+__attribute__((naked, noreturn))
+static void oa_kernel_idle_switch(unsigned long stack_top, oa_aspace_t old_space) {
+    __asm__ volatile(
+        "mov sp, x0\n"
+        "mov x0, x1\n"
+        "b oa_kernel_idle_body\n");
+}
+
+void oa_kernel_idle(void) __attribute__((noreturn));
+
+void oa_kernel_idle(void) {
+    oa_kernel_idle_switch(idle_stack_top(cpu_id()), 0);
+}
+
 void oa_kernel_idle_release(oa_aspace_t old_space) __attribute__((noreturn));
 
 void oa_kernel_idle_release(oa_aspace_t old_space) {
-    idle_common();
-    if (old_space) {
-        aspace_destroy(old_space);
-    }
-    process_reap_orphans();
-    smp_unlock_all();
-    cpu_irq_enable();
-    for (;;) {
-        cpu_wfi();
-    }
+    oa_kernel_idle_switch(idle_stack_top(cpu_id()), old_space);
 }
 
 void oa_kernel_wake(int pid) {
@@ -241,6 +266,7 @@ static int current_pending_kill(void) {
 
 static void *svc_entry(void *frame) {
     smp_lock();
+    process_reap_orphans();
     if (current_pending_kill()) {
         void *next = mk_exit_current(-9);
         smp_unlock_all();
@@ -365,6 +391,7 @@ static void *mk_schedule_cpu1(void *frame) {
 
 void *irq_entry(void *frame) {
     smp_lock();
+    process_reap_orphans();
     /* Logical CPU 0 vs AP must use cpu_id(): SC8280XP/DynamIQ encodes the
      * core number in MPIDR Aff1 while Aff0 stays 0 on every core. */
     int is_ap = cpu_id() != 0;

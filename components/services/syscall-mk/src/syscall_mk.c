@@ -470,7 +470,6 @@ void *mk_exit_current(int code) {
     if (space) {
         aspace_destroy(space);
     }
-    process_reap_orphans();
     return next_frame;
 }
 
