@@ -730,10 +730,22 @@ static void execute_run(dev_conn_t *c) {
         begin_reboot(c);
         return;
     }
+    if (text_eq(cmd, "screenshot")) {
+        long fd = fs_open("/fat/.screenshot",
+                          FS_O_WRONLY | FS_O_CREAT | FS_O_TRUNC);
+        if (fd < 0) {
+            http_text(c, "500 Screenshot Failed", "open failed\n");
+            return;
+        }
+        (void)fs_write(fd, "1\n", 2);
+        (void)fs_close(fd);
+        http_text(c, "200 OK", "requested\n");
+        return;
+    }
     if (text_eq(cmd, "help")) {
         http_text(c, "200 OK",
                   "commands: ps, ls [path], cat <path>, spawn <app> [args], "
-                  "kill <pid>, reboot, <app|/path> [args]\n");
+                  "kill <pid>, screenshot, reboot, <app|/path> [args]\n");
         return;
     }
     /* Generic mode: any other command is resolved as /bin/<cmd> (or an
