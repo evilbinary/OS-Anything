@@ -24,6 +24,7 @@ YMAKE_OUT = OUT_DIR / "ymake"
 OBJ_DIR = YMAKE_OUT / "obj"
 YMAKE_CACHE = YMAKE_OUT / "cache"
 STAMP_FILE = YMAKE_OUT / "stamp"
+GEN_STAMP_FILE = YMAKE_OUT / "gen.stamp"
 ARCHIVE = CACHE / "osa-libs" / "liboa_mesa.a"
 DEFAULT_TARGET = "oa_mesa"
 
@@ -49,6 +50,7 @@ CFLAGS = [
     "-fno-pic",
     "-fno-asynchronous-unwind-tables",
     "-O2",
+    "-DNDEBUG",
     "-ffunction-sections",
     "-fdata-sections",
     "-D_GNU_SOURCE",
@@ -737,13 +739,131 @@ def _generate_headers(mesa_src: Path) -> None:
     )
 
 
+_GENERATED_OUTPUTS = [
+    "a6xx.py",
+    "freedreno_devices.h",
+    "a2xx.xml.h",
+    "a3xx.xml.h",
+    "a4xx.xml.h",
+    "a5xx.xml.h",
+    "a6xx.xml.h",
+    "a6xx_enums.xml.h",
+    "a6xx_descriptors.xml.h",
+    "a7xx_enums.xml.h",
+    "a8xx_enums.xml.h",
+    "a8xx_descriptors.xml.h",
+    "a6xx_gmu.xml.h",
+    "ocmem.xml.h",
+    "adreno_control_regs.xml.h",
+    "adreno_pipe_regs.xml.h",
+    "adreno_common.xml.h",
+    "adreno_pm4.xml.h",
+    "a6xx_perfcntrs.xml.h",
+    "a7xx_perfcntrs.xml.h",
+    "a8xx_perfcntrs.xml.h",
+    "a6xx-pack.xml.h",
+    "adreno-pm4-pack.xml.h",
+    "a2xx_perfcntrs.json.h",
+    "a5xx_perfcntrs.json.h",
+    "a6xx_perfcntrs.json.h",
+    "a7xx_perfcntrs.json.h",
+    "a8xx_perfcntrs.json.h",
+    "git_sha1.h",
+    "nir_builder_opcodes.h",
+    "nir_opcodes.h",
+    "nir_opcodes.c",
+    "nir_constant_expressions.c",
+    "nir_intrinsics.h",
+    "nir_intrinsics_indices.h",
+    "nir_intrinsics.c",
+    "nir_opt_algebraic.c",
+    "builtin_types.h",
+    "builtin_types.c",
+    "util/format/u_format_gen.h",
+    "util/format/u_format_pack.h",
+    "util/format/u_format_table.c",
+    "draw_nir_lower_opcodes.c",
+    "u_indices_gen.c",
+    "u_unfilled_gen.c",
+    "u_tracepoints.c",
+    "u_tracepoints.h",
+    "freedreno_tracepoints.c",
+    "freedreno_tracepoints.h",
+    "ir3/ir3_nir_trig.c",
+    "ir3/ir3_nir_imul.c",
+    "ir3/ir3_nir_branch_and_or_not.c",
+    "ir3/ir3_nir_triop_bitwise.c",
+    "ir3/ir3_parser.h",
+    "ir3/ir3_parser.c",
+    "ir3/ir3_lexer.c",
+    "freedreno/isa/encode.h",
+    "freedreno/isa/ir3-isa.c",
+    "freedreno/isa/ir3-isa.h",
+]
+
+_GENERATION_INPUT_DIRS = [
+    "src/freedreno/registers",
+    "src/freedreno/common",
+    "src/freedreno/ir3",
+    "src/freedreno/isa",
+    "src/compiler",
+    "src/compiler/nir",
+    "src/compiler/isaspec",
+    "src/util/format",
+    "src/gallium/auxiliary",
+    "src/gallium/drivers/freedreno",
+]
+_GENERATION_SUFFIXES = (".py", ".xml", ".y", ".l", ".yaml", ".json")
+
+
+def _generation_inputs_stamp(mesa_src: Path) -> str:
+    digest = hashlib.sha256()
+    seen = set()
+    for rel in _GENERATION_INPUT_DIRS:
+        root_dir = mesa_src / rel
+        if not root_dir.is_dir():
+            continue
+        for path in sorted(root_dir.rglob("*")):
+            if not path.is_file():
+                continue
+            if path.suffix not in _GENERATION_SUFFIXES:
+                continue
+            resolved = path.resolve()
+            if resolved in seen:
+                continue
+            seen.add(resolved)
+            stat = path.stat()
+            digest.update(
+                f"{path.relative_to(mesa_src)}:{stat.st_mtime_ns}:{stat.st_size}\n".encode()
+            )
+    return digest.hexdigest()
+
+
+def _ensure_generated(mesa_src: Path) -> None:
+    inputs = _generation_inputs_stamp(mesa_src)
+    previous = (
+        GEN_STAMP_FILE.read_text(encoding="utf-8").strip()
+        if GEN_STAMP_FILE.is_file()
+        else ""
+    )
+    outputs_ok = all((INC_DIR / rel).is_file() for rel in _GENERATED_OUTPUTS)
+    if outputs_ok and inputs == previous:
+        return
+    _generate_headers(mesa_src)
+    GEN_STAMP_FILE.parent.mkdir(parents=True, exist_ok=True)
+    GEN_STAMP_FILE.write_text(inputs + "\n", encoding="utf-8")
+
+
 def _compute_stamp() -> str:
     digest = hashlib.sha256()
     roots = [
-        MESA_COMPONENT / "port",
+        MESA_COMPONENT / "port" / "include",
         INC_DIR,
     ]
-    files = [MESA_COMPONENT / "ya.py"]
+    files = [
+        MESA_COMPONENT / "ya.py",
+        ROOT / "components" / "thirdparty" / "thirdparty_toolchain.py",
+    ]
     for root_dir in roots:
         if root_dir.is_dir():
             files.extend(
@@ -785,7 +905,7 @@ def prepare() -> None:
     ZLIB_SRC = _ensure_source("zlib")
     for directory in (INC_DIR, YMAKE_OUT, OBJ_DIR, ARCHIVE.parent):
         directory.mkdir(parents=True, exist_ok=True)
-    _generate_headers(MESA_SRC)
+    _ensure_generated(MESA_SRC)
     _clean_if_stamp_changed()
 
 

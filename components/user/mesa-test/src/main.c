@@ -14,7 +14,7 @@
 #include "fs.h"
 #include "libuser.h"
 
-static char g_log[1024];
+static char g_log[8192];
 static unsigned long g_log_len;
 
 static void log_line(const char *text) {
@@ -42,6 +42,7 @@ static const char *ok_text(int ok) {
 
 int main(void) {
     char buf[256];
+
     oa_mesa_winsys_probe_t probe;
     int rc = oa_mesa_winsys_probe(&probe);
     int winsys_ok = rc == 0 && probe.dev_ok && probe.pipe_ok && probe.param_ok &&
@@ -56,7 +57,7 @@ int main(void) {
     log_line(buf);
 
     oa_mesa_offscreen_result_t off;
-    int off_rc = oa_mesa_offscreen_clear(&off);
+    int off_rc = oa_mesa_offscreen_clear(&off, NULL);
     int off_ok = off_rc == 0 && off.screen_ok && off.context_ok &&
                  off.resource_ok && off.clear_ok && off.read_ok &&
                  off.pixel[0] >= 62 && off.pixel[0] <= 66 &&

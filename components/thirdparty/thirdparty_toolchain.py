@@ -103,7 +103,10 @@ def build(tool, target, opt=None) -> None:
         builder.call_hook_event(target, "after_build")
         return
 
-    includedirs = builder.get_target_include(target)
+    import function
+
+    # Keep include order stable (get_target_include() deduplicates via set()).
+    includedirs = function.get_include(target)
     cxx_includedirs = [
         f"-I{path}" for path in (tool.get("cxx-includedirs") or [])
     ] + includedirs

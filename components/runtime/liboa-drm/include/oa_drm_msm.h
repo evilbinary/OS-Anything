@@ -283,8 +283,8 @@ struct oa_drm_msm_submitqueue_query {
     OA_DRM_IOW(OA_DRM_COMMAND_BASE + OA_DRM_MSM_SUBMITQUEUE_CLOSE,       \
                uint32_t)
 #define OA_DRM_IOCTL_MSM_SUBMITQUEUE_QUERY                               \
-    OA_DRM_IOW(OA_DRM_COMMAND_BASE + OA_DRM_MSM_SUBMITQUEUE_QUERY,       \
-               struct oa_drm_msm_submitqueue_query)
+    OA_DRM_IOWR(OA_DRM_COMMAND_BASE + OA_DRM_MSM_SUBMITQUEUE_QUERY,      \
+                struct oa_drm_msm_submitqueue_query)
 
 extern const oa_drm_adapter_t oa_drm_msm_adapter;
 

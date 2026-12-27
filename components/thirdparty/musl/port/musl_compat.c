@@ -152,10 +152,10 @@ extern int __init_tp(void *);
 extern void *__pthread_tsd_main[];
 extern volatile int __thread_list_lock;
 
-static union {
+static struct {
     char c;
     struct pthread pt;
-    void *space[16];
+    unsigned char tls_space[1024] __attribute__((aligned(16)));
 } g_oa_main_tls __attribute__((aligned(16)));
 
 extern char **__environ;
@@ -172,7 +172,7 @@ void __oa_musl_init(long argc, char **argv, char **envp) {
     libc.tls_cnt = 0;
     libc.tls_head = 0;
     libc.tls_align = 16;
-    libc.tls_size = ((sizeof(struct pthread) + 15UL) & ~15UL) + 32UL;
+    libc.tls_size = sizeof(g_oa_main_tls) - sizeof(struct pthread);
     (void)__init_tp(&g_oa_main_tls.pt);
     g_oa_main_tls.pt.tsd = (void **)__pthread_tsd_main;
     (void)oa_set_tls((unsigned long)TP_ADJ(&g_oa_main_tls.pt));

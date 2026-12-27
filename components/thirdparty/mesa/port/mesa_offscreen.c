@@ -10,6 +10,7 @@
 #include <linux/types.h>
 
 #include "util/u_inlines.h"
+#include "compiler/glsl_types.h"
 #include "freedreno_screen.h"
 #include "oa_drm.h"
 #include "oa_mesa.h"
@@ -33,15 +34,19 @@ static const driOptionDescription oa_dri_options[] = {
 
 #define OA_TEST_SIZE 4
 
-int oa_mesa_offscreen_clear(oa_mesa_offscreen_result_t *out) {
+int oa_mesa_offscreen_clear(oa_mesa_offscreen_result_t *out,
+                            void (*progress)(int)) {
     if (!out) {
         return -22;
     }
     memset(out, 0, sizeof(*out));
     out->fd = -1;
+    glsl_type_singleton_init_or_ref();
 
     int rc = oa_drm_init();
     out->init_rc = rc;
+    if (progress)
+        progress(1);
     if (rc != 0) {
         return rc;
     }
@@ -50,6 +55,8 @@ int oa_mesa_offscreen_clear(oa_mesa_offscreen_result_t *out) {
     int fd = drmOpenWithType("msm", 0, DRM_NODE_RENDER);
     out->fd = fd;
     out->open_errno = errno;
+    if (progress)
+        progress(2);
     if (fd < 0) {
         return -19;
     }
@@ -67,8 +74,12 @@ int oa_mesa_offscreen_clear(oa_mesa_offscreen_result_t *out) {
         .options_info = &option_info,
     };
 
+    if (progress)
+        progress(3);
     struct pipe_screen *screen = fd_screen_create(fd, &config, NULL);
     out->screen_ok = screen != NULL;
+    if (progress)
+        progress(4);
     if (!screen) {
         driDestroyOptionCache(&option_cache);
         driDestroyOptionInfo(&option_info);
@@ -77,6 +88,8 @@ int oa_mesa_offscreen_clear(oa_mesa_offscreen_result_t *out) {
     }
     struct pipe_context *ctx = screen->context_create(screen, NULL, 0);
     out->context_ok = ctx != NULL;
+    if (progress)
+        progress(5);
     if (!ctx) {
         screen->destroy(screen);
         driDestroyOptionCache(&option_cache);
@@ -99,6 +112,8 @@ int oa_mesa_offscreen_clear(oa_mesa_offscreen_result_t *out) {
 
     struct pipe_resource *texture = screen->resource_create(screen, &tmpl);
     out->resource_ok = texture != NULL;
+    if (progress)
+        progress(6);
     if (!texture) {
         ctx->destroy(ctx);
         screen->destroy(screen);
@@ -127,7 +142,11 @@ int oa_mesa_offscreen_clear(oa_mesa_offscreen_result_t *out) {
     color.f[3] = 1.00f;
     ctx->clear(ctx, PIPE_CLEAR_COLOR, 0xf, 0, NULL, &color, 0.0, 0);
     out->clear_ok = 1;
+    if (progress)
+        progress(7);
     ctx->flush(ctx, NULL, 0);
+    if (progress)
+        progress(8);
 
     struct pipe_box box;
     memset(&box, 0, sizeof(box));
@@ -146,13 +165,23 @@ int oa_mesa_offscreen_clear(oa_mesa_offscreen_result_t *out) {
         out->stride = transfer->stride;
         ctx->texture_unmap(ctx, transfer);
     }
+    if (progress)
+        progress(9);
 
-    pipe_surface_reset(ctx, &surface, NULL, 0, 0);
+    pipe_resource_reference(&surface.texture, NULL);
     pipe_resource_reference(&texture, NULL);
+    if (progress)
+        progress(10);
     ctx->destroy(ctx);
+    if (progress)
+        progress(11);
     screen->destroy(screen);
+    if (progress)
+        progress(12);
     driDestroyOptionCache(&option_cache);
     driDestroyOptionInfo(&option_info);
     (void)close(fd);
+    if (progress)
+        progress(13);
     return out->read_ok ? 0 : -1;
 }

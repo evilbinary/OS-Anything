@@ -50,7 +50,8 @@ typedef struct {
     unsigned char pixel[4];
 } oa_mesa_offscreen_result_t;
 
-int oa_mesa_offscreen_clear(oa_mesa_offscreen_result_t *out);
+int oa_mesa_offscreen_clear(oa_mesa_offscreen_result_t *out,
+                            void (*progress)(int));
 
 #ifdef __cplusplus
 }
