@@ -203,7 +203,7 @@ static int spi_cs_cmd(u32 opcode) {
             se_wr(GENI_M_IRQ_CLEAR, st);
             return -1;
         }
-        if (++spin > 20000) {
+        if (++spin > 1000) {
             se_wr(GENI_M_IRQ_CLEAR, st);
             return -2;
         }
@@ -241,7 +241,7 @@ static int se6_xfer_cs(const u8 *tx, u8 *rx, u32 len) {
             se_wr(GENI_M_IRQ_CLEAR, st);
             return -2;
         }
-        if (++spin > 200000) {
+        if (++spin > 4000) {
             se_wr(GENI_M_IRQ_CLEAR, st);
             return -3;
         }
@@ -273,112 +273,70 @@ int spi6_sc8280xp_xfer(const unsigned char *tx, unsigned char *rx,
     return ret;
 }
 
-static int se6_stream_rx(u8 *rx, u32 cmd_len, u32 rx_len, u32 total,
-                         u32 *rx_pos) {
-    u32 st = se_rd(GENI_RX_FIFO_STATUS);
-    u32 words = st & 0x1ffffffu;
-    u32 tail = 4;
-    if (words > g_spi_rx_fifo_depth) {
-        return -1;
-    }
-    if ((st & (1u << 31)) && words) {
-        u32 valid = (st >> 28) & 7u;
-        if (valid && valid < 4) {
-            tail = valid;
-        }
-    }
-    while (words) {
-        u32 v = se_rd(GENI_RX_FIFO);
-        u32 take = (words == 1) ? tail : 4u;
-        for (u32 j = 0; j < take && *rx_pos < total; j++) {
-            u32 idx = *rx_pos + j;
-            if (rx && idx >= cmd_len && idx < cmd_len + rx_len) {
-                rx[idx - cmd_len] = (u8)(v >> (8u * j));
-            }
-        }
-        *rx_pos += take;
-        if (*rx_pos > total) {
-            *rx_pos = total;
-        }
-        words--;
-    }
-    return 0;
-}
-
-/* One SPI command spans the whole report so the engine streams the 5 KiB
- * FIFO continuously instead of paying a command setup and IPC yield per 56
- * bytes.  Keeping the clock running also avoids gluing torn records together
- * from many CS-separated chunks. */
-static int se6_xfer_stream_cs(const u8 *cmd, u32 cmd_len, u8 *rx,
-                              u32 rx_len) {
-    u32 total = cmd_len + rx_len;
-    u32 total_words = (total + 3u) / 4u;
-    u32 tx_words = 0;
-    u32 rx_pos = 0;
-    u32 spin = 0;
-
-    if (!g_spi_ready || !cmd || !rx || cmd_len == 0 || rx_len == 0 ||
-        total > 16384u) {
-        return -1;
-    }
-    se_wr(GENI_M_IRQ_CLEAR, 0xffffffffu);
-    se_wr(SPI_TX_TRANS_LEN, total);
-    se_wr(SPI_RX_TRANS_LEN, total);
-    se_wr(GENI_M_CMD0, SPI_FULL_DUPLEX);
-    for (;;) {
-        u32 used = se_rd(GENI_TX_FIFO_STATUS) & 0xfffffffu;
-        if (used > g_spi_fifo_depth) {
-            se_wr(GENI_M_IRQ_CLEAR, 0xffffffffu);
-            return -2;
-        }
-        u32 room = g_spi_fifo_depth - used;
-        while (room > 0 && tx_words < total_words) {
-            u32 v = 0;
-            for (u32 j = 0; j < 4; j++) {
-                u32 idx = tx_words * 4u + j;
-                if (idx < cmd_len) {
-                    v |= (u32)cmd[idx] << (8u * j);
-                }
-            }
-            se_wr(GENI_TX_FIFO, v);
-            tx_words++;
-            room--;
-        }
-        if (se6_stream_rx(rx, cmd_len, rx_len, total, &rx_pos) != 0) {
-            se_wr(GENI_M_IRQ_CLEAR, 0xffffffffu);
-            return -4;
-        }
-        u32 irq = se_rd(GENI_M_IRQ_STATUS);
-        if (irq & M_IRQ_ERRORS) {
-            se_wr(GENI_M_IRQ_CLEAR, irq);
-            return -3;
-        }
-        if (irq & M_IRQ_DONE) {
-            se_wr(GENI_M_IRQ_CLEAR, irq);
-            break;
-        }
-        if (++spin > 2000000u) {
-            se_wr(GENI_M_IRQ_CLEAR, 0xffffffffu);
-            return -5;
-        }
-    }
-    for (u32 settle = 0; settle < 2000u && rx_pos < total; settle++) {
-        if (se6_stream_rx(rx, cmd_len, rx_len, total, &rx_pos) != 0) {
-            return -4;
-        }
-        if (rx_pos < total) {
-            spi_delay_us(1);
-        }
-    }
-    return rx_pos >= total ? 0 : -6;
-}
-
 int spi6_sc8280xp_xfer_stream(const unsigned char *cmd, unsigned int cmd_len,
                               unsigned char *rx, unsigned int rx_len) {
+    u8 tx[SPI_STREAM_CHUNK_MAX + 16];
+    u8 rxb[SPI_STREAM_CHUNK_MAX + 16];
+    u32 fifo_len;
+    u32 chunk_max;
+    u32 off = 0;
+    int ret = 0;
+
+    if (!g_spi_ready || !cmd || cmd_len == 0) {
+        return -1;
+    }
+    fifo_len = (g_spi_fifo_depth - 1) * 4;
+    chunk_max = fifo_len;
+    if (chunk_max > SPI_STREAM_CHUNK_MAX) {
+        chunk_max = SPI_STREAM_CHUNK_MAX;
+    }
+    if (cmd_len >= fifo_len || cmd_len + chunk_max > sizeof(tx)) {
+        return -1;
+    }
     if (spi_cs_cmd(SPI_CS_ASSERT) != 0) {
         return -1;
     }
-    int ret = se6_xfer_stream_cs(cmd, cmd_len, rx, rx_len);
+    while (off < rx_len) {
+        touch_himax_yield();
+        u32 chunk = rx_len - off;
+        u32 data_off;
+        u32 xlen;
+        if (off == 0) {
+            u32 first_max = fifo_len - cmd_len;
+            if (first_max > chunk_max) {
+                first_max = chunk_max;
+            }
+            if (chunk > first_max) {
+                chunk = first_max;
+            }
+            data_off = cmd_len;
+            xlen = cmd_len + chunk;
+        } else {
+            if (chunk > chunk_max) {
+                chunk = chunk_max;
+            }
+            data_off = 0;
+            xlen = chunk;
+        }
+        for (u32 i = 0; i < xlen; i++) {
+            tx[i] = 0;
+        }
+        if (off == 0) {
+            for (u32 i = 0; i < cmd_len; i++) {
+                tx[i] = cmd[i];
+            }
+        }
+        ret = se6_xfer_cs(tx, rxb, xlen);
+        if (ret != 0) {
+            break;
+        }
+        if (rx) {
+            for (u32 i = 0; i < chunk; i++) {
+                rx[off + i] = rxb[data_off + i];
+            }
+        }
+        off += chunk;
+    }
     (void)spi_cs_cmd(SPI_CS_DEASSERT);
     return ret;
 }

@@ -120,7 +120,7 @@ static unsigned long touch_last_move_ms;
 #define TOUCH_MOVE_FLUSH_MS 10u
 #define TOUCH_QUIET_MS 8u
 #define TOUCH_IDLE_QUIET_MS 24u
-#define TOUCH_READ_TRIES 6
+#define TOUCH_READ_TRIES 3
 
 void touch_himax_log(const char *fmt, ...) {
     char buf[256];
