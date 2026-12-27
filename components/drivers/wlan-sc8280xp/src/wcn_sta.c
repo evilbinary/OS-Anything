@@ -665,6 +665,21 @@ void wcn_sta_status(char *out,size_t size) {
     size_t n=strlen(out);
     if (n<size) wcn_wpa_status(out+n,size-n);
 }
+unsigned wcn_sta_counters(unsigned *out, unsigned max) {
+    unsigned values[] = {
+        s.tx, s.tx_done, s.tx_errors, s.rx, s.data_tx, s.data_rx,
+        s.ba_accepted, s.ba_requests, s.ba_window, s.width, s.nss,
+        wcn_sta_link_ready() ? 1u : 0u,
+    };
+    unsigned n = (unsigned)(sizeof(values) / sizeof(values[0]));
+    if (n > max) {
+        n = max;
+    }
+    for (unsigned i = 0; i < n; i++) {
+        out[i] = values[i];
+    }
+    return n;
+}
 
 int wcn_sta_eapol_send(const uint8_t *packet,unsigned bytes) {
     if (s.state!=ASSOCIATED || bytes>1536) return -1;

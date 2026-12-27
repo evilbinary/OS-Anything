@@ -243,3 +243,13 @@ void tcpip_ip_string(char *out, unsigned int len) {
     }
     (void)ip4addr_ntoa_r(netif_ip4_addr(&g_netif), out, (int)len);
 }
+
+int tcpip_net_stats(unsigned int *stats, unsigned int count) {
+    if (g_dev < 0) {
+        return -1;
+    }
+    if (!stats || count == 0) {
+        return -22;
+    }
+    return net_stats(g_dev, stats, count);
+}

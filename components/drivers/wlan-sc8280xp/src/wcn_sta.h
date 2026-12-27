@@ -25,6 +25,10 @@ void wcn_sta_poll(void);
 void wcn_sta_data(const uint8_t *frame,unsigned bytes,const struct wcn_rx_security *security);
 void wcn_sta_release(void); /* Only after the endpoint DMA engine is stopped. */
 void wcn_sta_status(char *out,size_t size);
+/* Fill a numeric snapshot for status reporting: tx, tx_done, tx_errors, rx,
+ * data_tx, data_rx, ba_accepted, ba_requests, ba_window, width, nss,
+ * link_ready. Returns fields filled. */
+unsigned wcn_sta_counters(unsigned *out, unsigned max);
 void wcn_sta_event(unsigned event,unsigned tag,const uint8_t *data,unsigned bytes);
 void wcn_sta_reorder_complete(unsigned cookie,unsigned status);
 void wcn_sta_peer(unsigned vdev,const uint8_t *mac,unsigned peer,unsigned hw_peer);

@@ -19,7 +19,7 @@
 /* Keep clear of system/net's RP1 MMIO window at 0x48600000..0x48710000. */
 #define NET_IPC_SHM_VA 0x48720000UL
 #define NET_IPC_INFO_MAX 12U
-#define NET_IPC_STATS_MAX 5U
+#define NET_IPC_STATS_MAX 27U
 
 #define NET_IPC_OP_OPEN 1
 #define NET_IPC_OP_CLOSE 2

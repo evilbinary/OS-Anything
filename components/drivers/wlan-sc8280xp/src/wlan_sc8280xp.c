@@ -707,15 +707,14 @@ int wlan_net_stats(int dev, unsigned int *stats, unsigned int count) {
     if (dev != 0 || (!stats && count != 0)) {
         return -22;
     }
-    unsigned int values[5] = {
-        wcn_net_rx_frames(),
-        wcn_net_drop_frames(),
-        wcn_net_tx_frames(),
-        0,
-        0,
-    };
-    if (count > 5) {
-        count = 5;
+    unsigned int values[27] = {0};
+    values[0] = wcn_net_rx_frames();
+    values[1] = wcn_net_drop_frames();
+    values[2] = wcn_net_tx_frames();
+    (void)wcn_dp_counters(&values[3], 12);
+    (void)wcn_sta_counters(&values[15], 12);
+    if (count > 27) {
+        count = 27;
     }
     for (unsigned int i = 0; i < count; i++) {
         stats[i] = values[i];

@@ -64,8 +64,8 @@
 #define TCP_MSS                         1460
 #define LWIP_WND_SCALE                  1
 #define TCP_RCV_SCALE                   4
-#define TCP_WND                         ((64 * TCP_MSS) >> TCP_RCV_SCALE)
-#define TCP_SND_BUF                     (64 * TCP_MSS)
+#define TCP_WND                         (16 * TCP_MSS)
+#define TCP_SND_BUF                     (16 * TCP_MSS)
 #define TCP_SND_QUEUELEN                128
 #define TCP_LISTEN_BACKLOG              1
 #define TCP_DEFAULT_LISTEN_BACKLOG      4

@@ -795,6 +795,38 @@ static void handle_get(dev_conn_t *c) {
         start_md5(c, file);
         return;
     }
+    if (text_eq(c->path, "/netstat")) {
+        unsigned int st[27] = {0};
+        int n = tcpip_net_stats(st, 27);
+        if (n < 0) {
+            http_text(c, "500 NetStat Failed", "net stats failed\n");
+            return;
+        }
+        int m = oa_snprintf(c->body, sizeof(c->body),
+                            "net_rx=%u net_drop=%u net_tx=%u\n"
+                            "dp_tx=%u dp_tx_done=%u dp_tx_err=%u "
+                            "dp_rx=%u dp_rx_deliver=%u dp_rx_drop=%u "
+                            "dp_refill=%u dp_complete=%u dp_active=%u "
+                            "dp_failed=%u dp_tx_rate=0x%x dp_rx_rate=0x%x\n"
+                            "sta_tx=%u sta_done=%u sta_err=%u sta_rx=%u "
+                            "sta_data_tx=%u sta_data_rx=%u ba_ok=%u "
+                            "ba_req=%u ba_window=%u width=%u nss=%u "
+                            "link=%u\n",
+                            st[0], st[1], st[2], st[3], st[4], st[5],
+                            st[6], st[7], st[8], st[9], st[10], st[11],
+                            st[12], st[13], st[14], st[15], st[16], st[17],
+                            st[18], st[19], st[20], st[21], st[22], st[23],
+                            st[24], st[25], st[26]);
+        if (m < 0) {
+            m = 0;
+        }
+        if ((unsigned int)m > sizeof(c->body)) {
+            m = (int)sizeof(c->body);
+        }
+        c->body_len = (unsigned int)m;
+        http_begin(c, "200 OK", c->body_len);
+        return;
+    }
     start_get(c, c->path);
 }
 

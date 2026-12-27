@@ -461,6 +461,22 @@ void wcn_dp_status(char *out,size_t size) {
              d.active,d.configured,d.count,d.failed,d.bad,d.completions,
              d.rx_delivered,d.rx_packets,d.rx_dropped,d.refilled,d.tx_done,d.tx_packets,d.tx_errors);
 }
+unsigned wcn_dp_counters(unsigned *out, unsigned max) {
+    unsigned values[] = {
+        d.tx_packets, d.tx_done, d.tx_errors,
+        d.rx_packets, d.rx_delivered, d.rx_dropped, d.refilled,
+        d.completions, d.active, d.failed,
+        d.tx_rate, d.rx_rate,
+    };
+    unsigned n = (unsigned)(sizeof(values) / sizeof(values[0]));
+    if (n > max) {
+        n = max;
+    }
+    for (unsigned i = 0; i < n; i++) {
+        out[i] = values[i];
+    }
+    return n;
+}
 void wcn_dp_debug(char *out,size_t size) {
     struct dp_ring *r128=dp_find(128), *r129=dp_find(129), *r144=dp_find(144);
     struct dp_ring *r0=dp_find(0), *r1=dp_find(1), *r2=dp_find(2), *r3=dp_find(3);

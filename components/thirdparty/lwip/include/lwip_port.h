@@ -27,5 +27,6 @@ unsigned int tcpip_rand(void);
 int tcpip_have_ip(void);
 int tcpip_link_up(void);
 void tcpip_ip_string(char *out, unsigned int len);
+int tcpip_net_stats(unsigned int *stats, unsigned int count);
 
 #endif /* OA_LWIP_PORT_H */
