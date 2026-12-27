@@ -487,6 +487,7 @@ void kernel_main(const oa_boot_info_t *boot) {
     serial_puthex(context_caps());
     serial_putc('\n');
     aspace_set_tlb_hook(oa_kernel_tlb_shootdown);
+    aspace_set_platform_map(&boot->mmu_map);
     g_idle_space = aspace_create();
     if (!g_idle_space || aspace_switch(g_idle_space) != 0) {
         serial_puts("[oa] microkernel: idle aspace failed\n");

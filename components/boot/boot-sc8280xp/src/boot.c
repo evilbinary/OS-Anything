@@ -284,10 +284,10 @@ static int build_maps(const sc8280xp_boot_desc_t *desc, int qemu,
 
     /* Framebuffer is written by EL0 display-gop through mk_map_device().
      * Reserve it out of PMM (also on the QEMU smoke test where the fixed
-     * fallback address falls inside low RAM) and map it Device in the boot
-     * page tables. */
+     * fallback address falls inside low RAM) and map it as device buffer
+     * memory in the boot page tables. */
     if (add_mem(SC8280XP_FB_ADDR, SC8280XP_FB_SIZE, OA_MEM_RESERVED) != 0 ||
-        add_mmu(SC8280XP_FB_ADDR, SC8280XP_FB_SIZE, OA_MEM_MMIO) != 0) {
+        add_mmu(SC8280XP_FB_ADDR, SC8280XP_FB_SIZE, OA_MEM_BUFFER) != 0) {
         return -1;
     }
 

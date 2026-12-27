@@ -6,6 +6,7 @@
  */
 
 #include "aspace.h"
+#include "kernel.h"
 #include "pmm.h"
 #include "cpu.h"
 #include "string.h"
@@ -55,12 +56,17 @@
 #define OA_COW_DATA 0x2U
 #define OA_MMAP_SHARED 0x1U
 #define OA_MMAP_DEVICE 0x2U
+#define OA_MMIO_BLOCK_FLAGS (0x401UL | OA_UXN | OA_PXN)
+#define OA_BUFFER_BLOCK_FLAGS (0x709UL | OA_UXN | OA_PXN)
+#define OA_SPLIT_L2_MAX 8
 
 typedef struct oa_aspace_impl {
     int used;
     unsigned int asid;
     unsigned long l1_pa;
     unsigned long l2_pa;
+    unsigned long split_l2_pa[OA_SPLIT_L2_MAX];
+    unsigned int split_l2_count;
     unsigned long code_l3_pa;
     unsigned long stack_l3_pa;
     unsigned long data_l3_pa;
@@ -85,6 +91,89 @@ static oa_aspace_fill_t g_fill;
 static oa_aspace_tlb_hook_t g_tlb_hook;
 static unsigned char g_asid_used[256];
 static unsigned char g_asid_cpus[256];
+static const oa_mem_region_t *g_platform_regions;
+static unsigned long g_platform_region_count;
+
+void aspace_set_platform_map(const struct oa_mem_map *map) {
+    if (map && map->regions) {
+        g_platform_regions = map->regions;
+        g_platform_region_count = map->count;
+    } else {
+        g_platform_regions = 0;
+        g_platform_region_count = 0;
+    }
+}
+
+/* Override platform MMIO/buffer ranges in a freshly built kernel identity
+ * map.  A 1 GiB block with conflicting attributes is split into 2 MiB
+ * entries in a private L2 table; already-matching blocks are left untouched. */
+static void aspace_apply_platform_mmio(oa_aspace_impl_t *space,
+                                       unsigned long *l1p) {
+    if (!g_platform_regions) {
+        return;
+    }
+    for (unsigned long r = 0; r < g_platform_region_count; r++) {
+        const oa_mem_region_t *region = &g_platform_regions[r];
+        unsigned long target_flags;
+        if (region->type == OA_MEM_MMIO) {
+            target_flags = OA_MMIO_BLOCK_FLAGS;
+        } else if (region->type == OA_MEM_BUFFER) {
+            target_flags = OA_BUFFER_BLOCK_FLAGS;
+        } else {
+            continue;
+        }
+        if (region->size == 0 ||
+            region->base + region->size < region->base) {
+            continue;
+        }
+        unsigned long start = region->base & ~(OA_REGION_SIZE - 1UL);
+        unsigned long end = region->base + region->size;
+        end = (end + OA_REGION_SIZE - 1UL) & ~(OA_REGION_SIZE - 1UL);
+        for (unsigned long addr = start; addr < end;
+             addr += OA_REGION_SIZE) {
+            unsigned int l1_index = (unsigned int)((addr >> 30) & 511UL);
+            unsigned long entry = l1p[l1_index];
+            unsigned long *table = 0;
+            if ((entry & 3UL) == 0) {
+                if (space->split_l2_count >= OA_SPLIT_L2_MAX) {
+                    continue;
+                }
+                table = pmm_alloc();
+                if (!table) {
+                    continue;
+                }
+                memset(table, 0, 4096);
+                space->split_l2_pa[space->split_l2_count++] =
+                    (unsigned long)table;
+                l1p[l1_index] = (unsigned long)table | 3UL;
+            } else if ((entry & 3UL) == 3UL) {
+                table = (unsigned long *)(entry & ~0xFFFUL);
+            } else {
+                unsigned long attrs = (entry & 0xFFFUL) |
+                                      (entry & (OA_UXN | OA_PXN));
+                if (attrs == target_flags) {
+                    continue;
+                }
+                if (space->split_l2_count >= OA_SPLIT_L2_MAX) {
+                    continue;
+                }
+                table = pmm_alloc();
+                if (!table) {
+                    continue;
+                }
+                unsigned long base = (unsigned long)l1_index * 0x40000000UL;
+                for (int i = 0; i < 512; i++) {
+                    table[i] = (base + (unsigned long)i * OA_REGION_SIZE) |
+                               attrs;
+                }
+                space->split_l2_pa[space->split_l2_count++] =
+                    (unsigned long)table;
+                l1p[l1_index] = (unsigned long)table | 3UL;
+            }
+            table[(addr >> 21) & 511UL] = addr | target_flags;
+        }
+    }
+}
 
 extern char _start[];
 
@@ -548,6 +637,7 @@ oa_aspace_t aspace_create(void) {
     space->asid = asid;
     space->l1_pa = (unsigned long)l1;
     space->l2_pa = (unsigned long)l2;
+    aspace_apply_platform_mmio(space, l1p);
     space->code_l3_pa = (unsigned long)code;
     space->stack_l3_pa = (unsigned long)stack;
     space->data_l3_pa = (unsigned long)data;
@@ -1349,6 +1439,11 @@ int aspace_destroy(oa_aspace_t space) {
     }
     pmm_free((void *)target->l1_pa);
     pmm_free((void *)target->l2_pa);
+    for (unsigned int i = 0; i < target->split_l2_count; i++) {
+        if (target->split_l2_pa[i]) {
+            pmm_free((void *)target->split_l2_pa[i]);
+        }
+    }
     pmm_free((void *)target->code_l3_pa);
     pmm_free((void *)target->stack_l3_pa);
     pmm_free((void *)target->data_l3_pa);
