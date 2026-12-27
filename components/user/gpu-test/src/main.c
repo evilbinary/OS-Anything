@@ -11,6 +11,11 @@
  * is imported into the GPU surface/BO.
  */
 
+#include <fcntl.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
 #include "fs.h"
 #include "gpu.h"
 #include "gpu_low.h"
@@ -740,7 +745,13 @@ static int low_test(int dev) {
 
 static int drm_test(void) {
     char buf[192];
-    int fd = drmOpenWithType("msm", 0, DRM_NODE_RENDER);
+    int init_rc = oa_drm_init();
+    if (init_rc != 0) {
+        oa_snprintf(buf, sizeof(buf), "drm init failed rc=%d", init_rc);
+        log_line(buf);
+        return -1;
+    }
+    int fd = open("/dev/dri/renderD128", O_RDONLY);
     if (fd < 0) {
         oa_snprintf(buf, sizeof(buf), "drm open failed rc=%d", fd);
         log_line(buf);
@@ -751,6 +762,12 @@ static int drm_test(void) {
                  ver->version_major == 1 && ver->version_minor >= 4;
     if (ver) {
         drmFreeVersion(ver);
+    }
+    int dup_fd = fcntl(fd, F_DUPFD_CLOEXEC, 3);
+    int dup_ok = dup_fd >= 0 &&
+                 drmGetNodeTypeFromFd(dup_fd) == DRM_NODE_RENDER;
+    if (dup_fd >= 0) {
+        (void)close(dup_fd);
     }
     struct oa_drm_msm_param p;
     memset(&p, 0, sizeof(p));
@@ -781,15 +798,18 @@ static int drm_test(void) {
                                       sizeof(gi));
     }
     unsigned long long offset = gi.value;
-    void *va = 0;
-    uint64_t map_size = 0;
+    void *va = MAP_FAILED;
     if (info_rc == 0) {
-        info_rc = oa_drm_fd_map(fd, offset, &va, &map_size);
+        va = mmap(0, 4096u, PROT_READ | PROT_WRITE, MAP_SHARED, fd,
+                  (off_t)offset);
+        if (va == MAP_FAILED) {
+            info_rc = -1;
+        }
     }
     int submit_rc = -1;
     int wait_rc = -1;
     int magic_ok = 0;
-    if (info_rc == 0 && va && map_size >= 4096u) {
+    if (info_rc == 0 && va && va != MAP_FAILED) {
         memset(va, 0, 4096u);
         static const u32 magic[4] = {
             0x13579bdfu, 0x2468ace0u, 0x0badc0deu, 0xfeedfaceu,
@@ -837,18 +857,22 @@ static int drm_test(void) {
             (volatile u32 *)((unsigned char *)va + 256u);
         magic_ok = mem[0] == magic[0] && mem[1] == magic[1] &&
                    mem[2] == magic[2] && mem[3] == magic[3];
+        if (va != MAP_FAILED) {
+            (void)munmap(va, 4096u);
+        }
     }
     if (handle != 0) {
         struct oa_drm_gem_close gc = {.handle = handle};
         (void)drmIoctl(fd, OA_DRM_IOCTL_GEM_CLOSE, &gc);
     }
-    (void)drmClose(fd);
-    int ok = ver_ok && param_ok && info_rc == 0 && submit_rc == 0 &&
-             wait_rc == 0 && magic_ok;
+    (void)close(fd);
+    int ok = ver_ok && dup_ok && param_ok && info_rc == 0 &&
+             submit_rc == 0 && wait_rc == 0 && magic_ok;
     oa_snprintf(buf, sizeof(buf),
-                "drm %s ver=%d param=%d info=%d submit=%d wait=%d magic=%d",
-                ok_text(ok), ver_ok, param_ok, info_rc, submit_rc, wait_rc,
-                magic_ok);
+                "drm %s ver=%d dup=%d param=%d info=%d submit=%d wait=%d "
+                "magic=%d",
+                ok_text(ok), ver_ok, dup_ok, param_ok, info_rc, submit_rc,
+                wait_rc, magic_ok);
     log_line(buf);
     return ok ? 0 : -1;
 }
