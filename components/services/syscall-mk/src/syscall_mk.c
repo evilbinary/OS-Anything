@@ -944,12 +944,17 @@ static long sys_spin_delay_us(long microseconds, long a1, long a2, long a3,
         want = 1;
     }
     unsigned long long start, now;
+    /* Keep this CPU in EL1 for the timing-critical window, but drop the
+     * BKL while spinning so other CPUs and their timer IRQs are not stalled
+     * waiting for this delay syscall to return. */
+    smp_unlock();
     __asm__ volatile("isb" ::: "memory");
     __asm__ volatile("mrs %0, cntvct_el0" : "=r"(start));
     do {
         __asm__ volatile("isb" ::: "memory");
         __asm__ volatile("mrs %0, cntvct_el0" : "=r"(now));
     } while ((now - start) < want);
+    smp_lock();
     return 0;
 }
 
