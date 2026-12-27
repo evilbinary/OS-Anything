@@ -6,8 +6,9 @@
  *
  * Shared clock helpers for libc runtimes.  EL0 images have no RTC, so the
  * realtime clock pairs the monotonic backend tick source with the build
- * timestamp.  Adjustments made through clock_settime/settimeofday/adjtimex
- * are kept here so libuser anonymous timerfds and the musl port agree.
+ * timestamp (refreshed whenever this file is compiled).  Adjustments made
+ * through clock_settime/settimeofday/adjtimex are kept here so libuser
+ * anonymous timerfds and the musl port agree.
  */
 
 #include "libuser.h"

@@ -30,6 +30,7 @@
 #define MK_EP_AUDIT 17
 #define MK_EP_LOGIN 18
 #define MK_EP_GPU 19
+#define MK_EP_LOG 20
 
 #define MK_SYS_IPC_RECV 2
 #define MK_SYS_IPC_REPLY 3
@@ -143,6 +144,7 @@
 #define MK_OP_CONSOLE_WRITE 1
 #define MK_OP_CONSOLE_READ 2
 #define MK_OP_CONSOLE_WRITE_ASYNC 3
+#define MK_OP_LOG_WRITE 1
 #define MK_OP_CLOCK_GET 1
 #define MK_OP_CLOCK_SLEEP 2
 #define MK_OP_SHELL_START 1

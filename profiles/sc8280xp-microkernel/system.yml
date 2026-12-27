@@ -155,16 +155,23 @@ assembly:
       endpoint: 5
       grants: [1, 4]
       startup: true
+    log:
+      component: system/log
+      embed: true
+      endpoint: 20
+      grants: [4, 5]
+      startup: true
+      config:
+        log_file: /fat/BOOTLOG.TXT
     console:
       component: console
       embed: true
       endpoint: 1
-      grants: [5]
+      grants: [5, 20]
       boot_uart: true
       startup: true
       config:
         fb_debug: 0
-        log_file: /fat/BOOTLOG.TXT
     clock:
       component: clock
       embed: true

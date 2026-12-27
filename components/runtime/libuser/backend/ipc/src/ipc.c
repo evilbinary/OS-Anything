@@ -420,15 +420,9 @@ static long console_write_ep(int ep, const char *text, unsigned long len) {
         unsigned long chunk = len > MK_CHUNK ? MK_CHUNK : len;
         mk_msg_t msg;
         memset(&msg, 0, sizeof(msg));
-        msg.label = MK_OP_CONSOLE_WRITE;
+        msg.label = MK_OP_CONSOLE_WRITE_ASYNC;
         mk_msg_set(&msg, text, chunk);
-        long rc = mk_ipc_call(ep, &msg);
-        if (rc == MK_EAGAIN) {
-            /* Console queue is temporarily full of async log chunks; wait for
-             * it to drain instead of silently dropping a sync checkpoint. */
-            mk_yield();
-            continue;
-        }
+        long rc = mk_ipc_send(ep, &msg);
         if ((rc == MK_EINVAL || rc == MK_EPIPE) && !retried) {
             retried = 1;
             if (reopen_console() == 0 && g_console_ep > 0) {
@@ -437,7 +431,9 @@ static long console_write_ep(int ep, const char *text, unsigned long len) {
             }
         }
         if (rc < 0) {
-            return rc;
+            /* Console output is best-effort diagnostics; never block or
+             * stall the caller on a full/slow console. */
+            return 0;
         }
         text += chunk;
         len -= chunk;
