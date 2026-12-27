@@ -27,7 +27,7 @@ compatibility:
   isa: armv8a
 
 prebuild:
-  - ["{python}", "components/thirdparty/mesa/scripts/build.py"]
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/mesa"]
 
 implementations:
   default:
