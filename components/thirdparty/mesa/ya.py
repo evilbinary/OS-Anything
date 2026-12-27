@@ -200,6 +200,8 @@ UTIL_SOURCES = [
     "src/util/blake3/blake3_portable.c",
     "src/util/blake3/blake3_neon.c",
     "src/util/mesa-blake3.c",
+    "src/compiler/glsl_types.c",
+    "src/compiler/shader_enums.c",
 ]
 
 FREEDRENO_SOURCES = [
@@ -282,6 +284,11 @@ GALLIUM_AUX_SOURCES = [
     "src/gallium/auxiliary/tgsi/tgsi_ureg.c",
     "src/gallium/auxiliary/tgsi/tgsi_util.c",
     "src/gallium/auxiliary/nir/tgsi_to_nir.c",
+    "src/gallium/auxiliary/util/u_dump_defines.c",
+    "src/gallium/auxiliary/util/u_dump_state.c",
+    "src/gallium/auxiliary/util/u_threaded_context.c",
+    "src/gallium/auxiliary/util/u_sample_positions.c",
+    "src/gallium/auxiliary/renderonly/renderonly.c",
 ]
 
 FREEDRENO_GALLIUM_C_SOURCES = [
@@ -835,7 +842,12 @@ def source_lists():
     fdl_cc_files = sorted(glob.glob(str(mesal / "src" / "freedreno" / "fdl" / "*.cc")))
     port_files = [
         str(MESA_COMPONENT / "port" / name)
-        for name in ("mesa_winsys.c", "posix_shims.c", "mesa_stubs.c")
+        for name in (
+            "mesa_winsys.c",
+            "mesa_offscreen.c",
+            "posix_shims.c",
+            "mesa_stubs.c",
+        )
     ]
     sources = [
         str(mesal / rel)

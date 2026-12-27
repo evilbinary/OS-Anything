@@ -109,6 +109,36 @@ implementations:
       - $third_party/src/stdlib/atoll.c
       - $third_party/src/stdlib/atof.c
       - $third_party/src/stdlib/strtod.c
+      - $third_party/src/math/ceil.c
+      - $third_party/src/math/ceilf.c
+      - $third_party/src/math/copysignf.c
+      - $third_party/src/math/cos.c
+      - $third_party/src/math/exp2f.c
+      - $third_party/src/math/exp_data.c
+      - $third_party/src/math/fma.c
+      - $third_party/src/math/fmaf.c
+      - $third_party/src/math/fmax.c
+      - $third_party/src/math/fmin.c
+      - $third_party/src/math/fminf.c
+      - $third_party/src/math/frexp.c
+      - $third_party/src/math/frexpf.c
+      - $third_party/src/math/ldexpf.c
+      - $third_party/src/math/llrint.c
+      - $third_party/src/math/log10.c
+      - $third_party/src/math/log2f.c
+      - $third_party/src/math/log2f_data.c
+      - $third_party/src/math/lrint.c
+      - $third_party/src/math/pow.c
+      - $third_party/src/math/pow_data.c
+      - $third_party/src/math/rint.c
+      - $third_party/src/math/sin.c
+      - $third_party/src/math/sqrt.c
+      - $third_party/src/math/trunc.c
+      - $third_party/src/math/truncf.c
+      - $third_party/src/math/__sin.c
+      - $third_party/src/math/__cos.c
+      - $third_party/src/math/__rem_pio2.c
+      - $third_party/src/fenv/fenv.c
       - $third_party/src/stdlib/strtol.c
       - $third_party/src/stdlib/bsearch.c
       - $third_party/src/stdlib/qsort.c
@@ -338,6 +368,7 @@ implementations:
       - $third_party/src/thread/lock_ptc.c
       - $third_party/src/math/copysign.c
       - $third_party/src/math/scalbn.c
+      - $third_party/src/math/scalbnf.c
       - $third_party/src/math/fmod.c
       - $third_party/src/math/modf.c
       - $third_party/src/math/ldexp.c
@@ -364,9 +395,16 @@ implementations:
       - $third_party/src/math/__rem_pio2_large.c
       - $third_party/src/math/rintf.c
       - $third_party/src/math/lrintf.c
+      - $third_party/src/math/__math_divzero.c
+      - $third_party/src/math/__math_divzerof.c
+      - $third_party/src/math/__math_invalid.c
       - $third_party/src/math/__math_invalidf.c
+      - $third_party/src/math/__math_invalidl.c
+      - $third_party/src/math/__math_oflow.c
       - $third_party/src/math/__math_oflowf.c
+      - $third_party/src/math/__math_uflow.c
       - $third_party/src/math/__math_uflowf.c
+      - $third_party/src/math/__math_xflow.c
       - $third_party/src/math/__math_xflowf.c
       - $third_party/src/errno/__errno_location.c
       - $third_party/src/internal/defsysinfo.c
@@ -492,6 +530,30 @@ implementations:
       - $third_party/src/multibyte/wcrtomb.c
       - $third_party/src/multibyte/wctomb.c
       - $third_party/src/locale/c_locale.c
+      - $third_party/src/locale/newlocale.c
+      - $third_party/src/locale/freelocale.c
+      - $third_party/src/locale/strtod_l.c
+      - $third_party/src/stdio/getline.c
+      - $third_party/src/stdio/getdelim.c
+      - $third_party/src/stdio/open_memstream.c
+      - $third_party/src/regex/regcomp.c
+      - $third_party/src/regex/regexec.c
+      - $third_party/src/regex/regerror.c
+      - $third_party/src/regex/tre-mem.c
+      - $third_party/src/ctype/iswalnum.c
+      - $third_party/src/ctype/iswalpha.c
+      - $third_party/src/ctype/iswblank.c
+      - $third_party/src/ctype/iswcntrl.c
+      - $third_party/src/ctype/iswctype.c
+      - $third_party/src/ctype/iswdigit.c
+      - $third_party/src/ctype/iswgraph.c
+      - $third_party/src/ctype/iswprint.c
+      - $third_party/src/ctype/iswpunct.c
+      - $third_party/src/ctype/iswspace.c
+      - $third_party/src/ctype/iswxdigit.c
+      - $third_party/src/ctype/iswlower.c
+      - $third_party/src/ctype/iswupper.c
+      - $third_party/src/ctype/towctrans.c
       - $third_party/src/locale/langinfo.c
       - $third_party/src/locale/localeconv.c
       - $third_party/src/locale/setlocale.c

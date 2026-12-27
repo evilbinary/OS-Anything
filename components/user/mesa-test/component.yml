@@ -35,5 +35,6 @@ implementations:
     description: Mesa freedreno winsys smoke test
     user:
       source: src/main.c
+      linker: ../../thirdparty/mesa/port/mesa_user.ld
       archives:
         - $cache/thirdparty/mesa/osa-libs/liboa_mesa.a

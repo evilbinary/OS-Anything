@@ -37,6 +37,21 @@ typedef struct {
 
 int oa_mesa_winsys_probe(oa_mesa_winsys_probe_t *out);
 
+typedef struct {
+    int init_rc;
+    int fd;
+    int open_errno;
+    int screen_ok;
+    int context_ok;
+    int resource_ok;
+    int clear_ok;
+    int read_ok;
+    unsigned int stride;
+    unsigned char pixel[4];
+} oa_mesa_offscreen_result_t;
+
+int oa_mesa_offscreen_clear(oa_mesa_offscreen_result_t *out);
+
 #ifdef __cplusplus
 }
 #endif
