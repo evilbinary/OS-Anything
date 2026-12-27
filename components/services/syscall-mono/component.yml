@@ -33,6 +33,7 @@ tests:
       - ../../common/include
       - ../../kernel/timer/include
       - ../../drivers/uart-pl011/include
+      - ../../kernel/cpu/include
     timeout: 30
 
 architectures: [arm64, riscv32, xtensa]
@@ -52,4 +53,5 @@ implementations:
       - ../../kernel/futex/include
       - ../../kernel/usercopy/include
       - ../../common/include
+      - ../../kernel/cpu/include
     description: monolithic core syscall 表与内置 handler（EL0 用户指针经 usercopy 校验/拷贝）

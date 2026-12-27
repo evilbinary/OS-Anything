@@ -1,0 +1,382 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+
+apiVersion: osa/v0
+kind: System
+metadata:
+  name: yui-shell-qemu
+  version: 0.1.0
+  channel: edge
+  description: "YUI Shell 桌面/QEMU 系统：ARM64 微内核 + EL0 xserver/xclient + 完整 YUI（26 组件、TTF 字体、图片加载、mquickjs JS 模块、mocha 主题、PNG 截图）在 QEMU Raspberry Pi 3B 窗口中运行 JSON+JS 编写的 YUI Shell 桌面：动态应用注册表、本地 App Store、Files/Task Manager/Terminal/Editor/Browser/Music/Gallery/Settings 应用与可安装 Calculator/Notes 包。"
+  author: "evilbinary <rootntsd@gmail.com>"
+  license: Apache-2.0
+family: microkernel@0.1
+target: qemu
+platform: raspi3-qemu
+toolchain: aarch64-none-elf
+verify:
+  kind: image
+  timeout: 120
+  artifacts:
+    - path: /ext2/uhome/yui-shell.png
+      output: yui-shell.png
+    - path: /ext2/uhome/yui-shell-panel.png
+      output: yui-shell-panel.png
+    - path: /ext2/uhome/yui-shell-panel-light.png
+      output: yui-shell-panel-light.png
+    - path: /ext2/uhome/yui-shell-multi.png
+      output: yui-shell-multi.png
+    - path: /ext2/uhome/yui-shell-files.png
+      output: yui-shell-files.png
+    - path: /ext2/uhome/yui-shell-tasks.png
+      output: yui-shell-tasks.png
+    - path: /ext2/uhome/yui-shell-terminal.png
+      output: yui-shell-terminal.png
+    - path: /ext2/uhome/yui-shell-editor.png
+      output: yui-shell-editor.png
+    - path: /ext2/uhome/yui-shell-browser.png
+      output: yui-shell-browser.png
+    - path: /ext2/uhome/yui-shell-music.png
+      output: yui-shell-music.png
+    - path: /ext2/uhome/yui-shell-gallery.png
+      output: yui-shell-gallery.png
+    - path: /ext2/uhome/yui-shell-settings.png
+      output: yui-shell-settings.png
+    - path: /ext2/uhome/yui-shell-settings-light.png
+      output: yui-shell-settings-light.png
+    - path: /ext2/uhome/yui-shell-store.png
+      output: yui-shell-store.png
+    - path: /ext2/uhome/yui-shell-calculator.png
+      output: yui-shell-calculator.png
+    - path: /ext2/uhome/yui-shell-lock.png
+      output: yui-shell-lock.png
+  expect:
+    - '[oa] microkernel: boot'
+    - '[INFO] microkernel: ram='
+    - '[oa] microkernel: ipc ready, entering user mode'
+    - '[init] console ipc online'
+    - '[vfs] microkernel vfs online'
+    - '[init] services ready'
+    - '[shell] microkernel shell'
+    - '[shell] ready'
+    - '[session] prepare ok=1'
+    - '[session] login ok=1 uid=1000'
+    - '[session] active ok=1'
+    - '[yui-shell] start'
+    - '[yui-shell] uid=1000'
+    - '[yui-shell] active user=evil'
+    - '[yui-shell] system_deny=1'
+    - '[yui-shell] login ready=1'
+    - '[yui-shell] theme load rc=0'
+    - '[yui-shell] theme set rc=0'
+    - '[yui-shell] backend xclient'
+    - '[yui-shell] ttf font ok'
+    - '[yui-shell] layers=66'
+    - '[yui-shell] wallpaper image=1'
+    - '[yui-shell] wallpaper layer w=1280'
+    - '[yui-shell] wallpaper layer h=720'
+    - '[yui-shell] wallpaper ok'
+    - '[yui-shell] js onload=1'
+    - '[yui-shell] multi-window screenshot rc=0'
+    - '[yui-shell] multi-window ok=1'
+    - 'ShellAppRegistry: 9 apps registered'
+    - '[yui-app] uid=1000'
+    - '[yui-shell] pixels ok'
+    - '[yui-shell] app files ok=1'
+    - '[yui-shell] app terminal ok=1'
+    - '[yui-shell] app editor ok=1'
+    - '[yui-shell] app browser ok=1'
+    - '[yui-shell] app music ok=1'
+    - '[yui-shell] app gallery ok=1'
+    - '[yui-shell] app settings ok=1'
+    - '[yui-shell] app store ok=1'
+    - '[yui-shell] app tasks ok=1'
+    - '[yui-shell] apps ok=1'
+    - '[yui-shell] tray panel open=1'
+    - '[yui-shell] panel screenshot rc=0'
+    - '[yui-shell] tray panel closed=1'
+    - '[yui-shell] tray ok'
+    - '[yui-shell] theme switch ok=1'
+    - '[yui-shell] screenshot rc=0'
+    - '[yui-shell] lock ok=1'
+    - '[yui-shell] lock ui ok=1'
+    - '[yui-shell] lock users=2'
+    - '[yui-shell] lock avatars ok=1'
+    - '[yui-shell] lock multi ok=1'
+    - '[yui-shell] lock bg ok=1'
+    - '[yui-shell] lock photo ok=1'
+    - '[yui-shell] lock hero ok=1'
+    - '[yui-shell] lock select uid=1001'
+    - '[yui-shell] lock select uid=1000'
+    - '[yui-shell] lock screenshot rc=0'
+    - '[yui-shell] unlock ok=0'
+    - '[yui-shell] wrong-pin locked=1'
+    - '[yui-shell] unlock ok=1'
+    - '[yui-shell] unlock ui ok=1'
+    - '[yui-shell] done'
+    - '[yui-shell] switch request uid=1001'
+    - '[session] switch ok=1 uid=1001'
+    - '[yui-shell] uid=1001'
+    - '[yui-shell] active user=alice'
+    - '[yui-shell] switched uid=1001'
+    - '[session] logout ok=1'
+    - '[xserver] present id='
+assembly:
+  defaults:
+    app_grants:
+    - console
+    - vfs
+    - service
+  domains:
+    kernel:
+      kind: kernel
+      entry: microkernel
+  instances:
+    kernel: microkernel@0.1.0
+    klog: klog@0.1.0
+    taskfactory: task-factory@0.1.0
+    syscallmk: syscall-mk@0.1.0
+    ipc: ipc@0.1.0
+    usercopy: usercopy@0.1.0
+    cpu: cpu@0.1.0
+    serial: uart-pl011@0.1.0
+    pmm: pmm@0.1.0
+    mmu: mmu-armv8a@0.1.0
+    aspace: aspace-arm64@0.1.0
+    loader: loader-elf@0.1.0
+    process: process@0.1.0
+    sched: sched@0.1.0
+    cap: cap@0.1.0
+    iface: iface@0.1.0
+    notify: notify@0.1.0
+    runtimecore: runtime-core@0.1.0
+    runtimekernel: runtime-kernel@0.1.0
+    syscall: syscall@0.1.0
+    exception: exception-arm64@0.1.0
+    context: context-arm64@0.1.0
+    irq: irq@0.1.0
+    intc: bcm2836-intc@0.1.0
+    timer: timer@0.1.0
+    smp: smp-arm64@0.1.0
+    paging: paging@0.1.0
+    timerh: timer-bcm2836@0.1.0
+    vfs-core: services/vfs@0.1.0
+    oafs: oafs@0.1.0
+    fat32: fat32@0.1.0
+    ext2: ext2@0.1.0
+    block: sdhci-bcm2835@0.1.0
+    policy-lib: services/policy@0.1.0
+    audit-lib: services/audit@0.1.0
+    identity-lib: services/identity@0.1.0
+    display0:
+      component: display-bcm2837@0.1.0
+      domain: xserver
+      config:
+        width: 1280
+        height: 720
+        scale: 1
+        bpp: 32
+    usb0:
+      component: usb-hid@0.1.0
+      domain: xserver
+    xservercore:
+      component: services/xserver@0.1.0
+      domain: xserver
+    service-core:
+      component: service-core@0.1.0
+      domain: service
+  apps:
+    service:
+      component: service
+      embed: true
+      endpoint: service
+      grants:
+      - console
+      startup: true
+    console:
+      component: console
+      embed: true
+      endpoint: console
+      grants:
+      - service
+      boot_uart: true
+      startup: true
+    clock:
+      component: clock
+      embed: true
+      endpoint: clock
+      grants:
+      - console
+      - service
+      startup: true
+    init:
+      component: init
+      embed: true
+      grants:
+      - console
+      - clock
+      - shell
+      - service
+    vfs:
+      component: system/vfs
+      embed: true
+      endpoint: vfs
+      grants:
+      - console
+      - clock
+      - service
+      startup: true
+    worker:
+      component: worker
+      embed: true
+      startup: true
+    xserver:
+      component: system/xserver
+      embed: true
+      endpoint: xserver
+      grants:
+      - console
+      - service
+      startup: true
+    shell:
+      component: shell
+      embed: true
+      endpoint: shell
+      grants:
+      - console
+      - vfs
+      - service
+      startup: true
+    identity:
+      component: system/identity
+      embed: true
+      endpoint: identity
+      grants:
+      - vfs
+      - service
+      startup: true
+      config:
+        store_dir: /etc
+    policy:
+      component: system/policy
+      embed: true
+      endpoint: policy
+      grants:
+      - service
+      startup: true
+    audit:
+      component: system/audit
+      embed: true
+      endpoint: audit
+      grants:
+      - service
+      startup: true
+    login:
+      component: system/login
+      embed: true
+      endpoint: login
+      grants:
+      - service
+      - identity
+      - audit
+      - vfs
+      startup: true
+    session-launcher:
+      component: session-launcher
+      embed: true
+      grants:
+      - console
+      - service
+      - vfs
+      - login
+      startup: true
+      config:
+        login:
+          app: yui-shell
+    yui-shell:
+      component: yui-shell
+      embed: true
+      grants:
+      - console
+      - clock
+      - service
+      - vfs
+      - xserver
+    yui-app:
+      component: yui-app
+      grants:
+      - console
+      - clock
+      - service
+      - vfs
+      - xserver
+  links:
+  - { from: xserver, requires: xserver-service.v1, to: xservercore }
+  - { from: xservercore, requires: display.v1, to: display0 }
+  - { from: xservercore, requires: input.v1, to: usb0 }
+  # Grants yui-shell the device capability + MMIO window needed to map the
+  # scanout framebuffer reported by xserver in xclient_screen_screenshot().
+  - { from: yui-shell, requires: display.v1, to: display0, binding: direct }
+policy:
+  network: deny
+build:
+  reproducible: true
+  embed_all_users: false
+  user_libs:
+  - iface
+  - runtime-core
+  - runtime-user
+  - service-core
+  - musl
+  - xclient
+  - yui
+  user_files:
+  - { path: bin/yui-app, app: yui-app }
+  - { path: apps/yui-shell, source_dir: components/user/yui-shell/resources }
+  - { path: tmp/.keep, text: "" }
+  users:
+  - uid: 1000
+    name: evil
+    display: evil
+    pin: "1234"
+    role: admin
+    auto_login: true
+    avatar: plant
+  - uid: 1001
+    name: alice
+    display: alice
+    pin: "2468"
+    role: standard
+    avatar: bird
+
+run:
+  mounts:
+  - { path: /bin, source: /ext2/bin }
+  - { path: /apps, source: /ext2/apps }
+  machine: raspi3b
+  cpu: cortex-a53
+  memory: 1G
+  kernel: firmware.elf
+  serial: stdio
+  display: none
+  configs:
+    serial:
+      display: none
+    gui:
+      display: cocoa
+  disks:
+  - id: root
+    file: root.img
+    size: 160M
+    interface: sd
+    cache: writeback
+    formats:
+    - { type: ext2, lba: 114688 }
+  extra_args:
+  - "-device"
+  - "usb-hub"
+  - "-device"
+  - "usb-kbd"
+  - "-device"
+  - "usb-mouse"

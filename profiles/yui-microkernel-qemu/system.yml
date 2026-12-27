@@ -1,0 +1,248 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+
+apiVersion: osa/v0
+kind: System
+metadata:
+  name: yui-microkernel-qemu
+  version: 0.1.0
+  channel: edge
+  description: "YUI 桌面/QEMU 测试系统：ARM64 微内核 + EL0 xserver/xclient + 完整 YUI（26 组件、TTF 字体、图片加载、上游 mocha 主题、PNG 截图）在 QEMU Raspberry Pi 3B 窗口中运行 yui-demo 桌面验证程序。"
+  author: "evilbinary <rootntsd@gmail.com>"
+  license: Apache-2.0
+family: microkernel@0.1
+target: qemu
+platform: raspi3-qemu
+toolchain: aarch64-none-elf
+verify:
+  kind: image
+  timeout: 60
+  artifacts:
+    - path: /ext2/yui-demo.png
+      output: yui-demo.png
+    - path: /ext2/yui-demo-dialog.png
+      output: yui-demo-dialog.png
+    - path: /ext2/yui-demo-editor.png
+      output: yui-demo-editor.png
+    - path: /ext2/yui-demo-table.png
+      output: yui-demo-table.png
+    - path: /ext2/yui-demo-terminal.png
+      output: yui-demo-terminal.png
+    - path: /ext2/yui-demo-diagram.png
+      output: yui-demo-diagram.png
+  expect:
+    - '[oa] microkernel: boot'
+    - '[INFO] microkernel: ram='
+    - '[oa] microkernel: ipc ready, entering user mode'
+    - '[init] console ipc online'
+    - '[vfs] microkernel vfs online'
+    - '[init] services ready'
+    - '[shell] microkernel shell'
+    - '[shell] ready'
+    - '[yui-demo] start'
+    - '[yui-demo] theme load rc=0'
+    - '[yui-demo] theme set rc=0'
+    - '[yui-demo] backend xclient'
+    - '[yui-demo] ttf font ok'
+    - '[yui-demo] theme color=cdd6f4'
+    - '[yui-demo] components=26'
+    - '[yui-demo] logo tex w=64'
+    - '[yui-demo] terminal output ok'
+    - '[yui-demo] pixels ok'
+    - '[yui-demo] run button ok'
+    - '[yui-demo] list scroll after='
+    - '[yui-demo] tab screenshot rc=0'
+    - '[yui-demo] dialog opened=1'
+    - '[yui-demo] dialog screenshot rc=0'
+    - '[yui-demo] screenshot rc=0'
+    - '[yui-demo] done'
+    - '[xserver] present id='
+assembly:
+  defaults:
+    app_grants:
+    - console
+    - vfs
+    - service
+  domains:
+    kernel:
+      kind: kernel
+      entry: microkernel
+  instances:
+    kernel: microkernel@0.1.0
+    klog: klog@0.1.0
+    taskfactory: task-factory@0.1.0
+    syscallmk: syscall-mk@0.1.0
+    ipc: ipc@0.1.0
+    usercopy: usercopy@0.1.0
+    cpu: cpu@0.1.0
+    serial: uart-pl011@0.1.0
+    pmm: pmm@0.1.0
+    mmu: mmu-armv8a@0.1.0
+    aspace: aspace-arm64@0.1.0
+    loader: loader-elf@0.1.0
+    process: process@0.1.0
+    sched: sched@0.1.0
+    cap: cap@0.1.0
+    iface: iface@0.1.0
+    notify: notify@0.1.0
+    runtimecore: runtime-core@0.1.0
+    runtimekernel: runtime-kernel@0.1.0
+    syscall: syscall@0.1.0
+    exception: exception-arm64@0.1.0
+    context: context-arm64@0.1.0
+    irq: irq@0.1.0
+    intc: bcm2836-intc@0.1.0
+    timer: timer@0.1.0
+    smp: smp-arm64@0.1.0
+    paging: paging@0.1.0
+    timerh: timer-bcm2836@0.1.0
+    vfs-core: services/vfs@0.1.0
+    oafs: oafs@0.1.0
+    fat32: fat32@0.1.0
+    ext2: ext2@0.1.0
+    block: sdhci-bcm2835@0.1.0
+    display0:
+      component: display-bcm2837@0.1.0
+      domain: xserver
+      config:
+        width: 1280
+        height: 720
+        scale: 1
+        bpp: 32
+    usb0:
+      component: usb-hid@0.1.0
+      domain: xserver
+    xservercore:
+      component: services/xserver@0.1.0
+      domain: xserver
+    service-core:
+      component: service-core@0.1.0
+      domain: service
+  apps:
+    service:
+      component: service
+      embed: true
+      endpoint: service
+      grants:
+      - console
+      startup: true
+    console:
+      component: console
+      embed: true
+      endpoint: console
+      grants:
+      - service
+      boot_uart: true
+      startup: true
+    clock:
+      component: clock
+      embed: true
+      endpoint: clock
+      grants:
+      - console
+      - service
+      startup: true
+    init:
+      component: init
+      embed: true
+      grants:
+      - console
+      - clock
+      - shell
+      - service
+    vfs:
+      component: system/vfs
+      embed: true
+      endpoint: vfs
+      grants:
+      - console
+      - clock
+      - service
+      startup: true
+    worker:
+      component: worker
+      embed: true
+      startup: true
+    xserver:
+      component: system/xserver
+      embed: true
+      endpoint: xserver
+      grants:
+      - console
+      - service
+      startup: true
+    shell:
+      component: shell
+      embed: true
+      endpoint: shell
+      grants:
+      - console
+      - vfs
+      - service
+      startup: true
+    yui-demo:
+      component: yui-demo
+      embed: true
+      grants:
+      - console
+      - clock
+      - service
+      - vfs
+      - xserver
+      startup: true
+  links:
+  - { from: xserver, requires: xserver-service.v1, to: xservercore }
+  - { from: xservercore, requires: display.v1, to: display0 }
+  - { from: xservercore, requires: input.v1, to: usb0 }
+policy:
+  network: deny
+build:
+  reproducible: true
+  embed_all_users: false
+  user_libs:
+  - iface
+  - runtime-core
+  - runtime-user
+  - service-core
+  - musl
+  - xclient
+  - yui
+  user_files:
+  - { path: apps/yui-demo/ui.json, source: components/user/yui-demo/resources/ui.json }
+  - { path: apps/yui-demo/mocha.json, source: components/user/yui-demo/resources/mocha.json }
+  - { path: apps/yui-demo/assets/yui-logo.png, source: components/user/yui-demo/resources/assets/yui-logo.png }
+  - { path: apps/yui-demo/assets/Roboto-Regular.ttf, source: components/user/yui-demo/resources/assets/Roboto-Regular.ttf }
+  - { path: apps/yui-demo/assets/Roboto-Bold.ttf, source: components/user/yui-demo/resources/assets/Roboto-Bold.ttf }
+  - { path: apps/yui-demo/assets/JetBrainsMono-Regular.ttf, source: components/user/yui-demo/resources/assets/JetBrainsMono-Regular.ttf }
+  - { path: tmp/.keep, text: "" }
+run:
+  mounts:
+  - { path: /bin, source: /ext2/bin }
+  - { path: /apps, source: /ext2/apps }
+  machine: raspi3b
+  cpu: cortex-a53
+  memory: 1G
+  kernel: firmware.elf
+  serial: stdio
+  display: none
+  configs:
+    serial:
+      display: none
+    gui:
+      display: cocoa
+  disks:
+  - id: root
+    file: root.img
+    size: 160M
+    interface: sd
+    cache: writethrough
+    formats:
+    - { type: ext2, lba: 114688 }
+  extra_args:
+  - "-device"
+  - "usb-hub"
+  - "-device"
+  - "usb-kbd"
+  - "-device"
+  - "usb-mouse"

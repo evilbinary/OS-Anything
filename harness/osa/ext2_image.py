@@ -122,7 +122,7 @@ def _build_dir_data(entries: list[tuple[int, str, int]]) -> bytes:
 
 
 def _install_file(handle, base_lba: int, name: str, data: bytes,
-                  parent: str = "") -> None:
+                  parent: str = "", mode: int | None = None) -> None:
     """Install a file at an arbitrary nested path inside the ext2 image.
 
     Intermediate directories are created on demand; existing files are
@@ -288,6 +288,8 @@ def _install_file(handle, base_lba: int, name: str, data: bytes,
     if existing_ino:
         ino = existing_ino
         inode = read_inode(ino)
+        if mode is not None:
+            struct.pack_into("<H", inode, 0, mode)
         for index in range(12):
             block = struct.unpack_from("<I", inode, 40 + index * 4)[0]
             if block:
@@ -323,7 +325,8 @@ def _install_file(handle, base_lba: int, name: str, data: bytes,
     else:
         ino = alloc_inode()
         inode = bytearray(inode_size)
-        struct.pack_into("<H", inode, 0, 0x81A4)
+        struct.pack_into("<H", inode, 0,
+                         0x81A4 if mode is None else mode)
         struct.pack_into("<H", inode, 26, 1)
 
     blocks = [data[i:i + block_size] for i in range(0, len(data), block_size)]
@@ -399,10 +402,11 @@ def _install_file(handle, base_lba: int, name: str, data: bytes,
     _write_at(handle, super_off, bytes(superblock))
 
 
-def install_file(path: Path, name: str, data: bytes, base_lba: int = BASE_LBA) -> None:
+def install_file(path: Path, name: str, data: bytes,
+                 base_lba: int = BASE_LBA, mode: int | None = None) -> None:
     path = Path(path)
     with path.open("r+b") as handle:
-        _install_file(handle, base_lba, name, data, "")
+        _install_file(handle, base_lba, name, data, "", mode=mode)
 
 
 def _root_dir() -> bytes:

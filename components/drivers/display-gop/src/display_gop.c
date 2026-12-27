@@ -178,3 +178,81 @@ const oa_display_ops_t display_gop_ops = {
     .flush = gop_flush,
     .flush_rect = gop_flush_rect,
 };
+
+#ifndef OA_DISPLAY_OPS_ONLY
+static int g_display_gop_open;
+
+int display_open(const char *name) {
+    (void)name;
+    if (display_gop_ops.init(0) != 0) {
+        return -2;
+    }
+    if (g_display_gop_open) {
+        return -12;
+    }
+    g_display_gop_open = 1;
+    return 0;
+}
+
+int display_close(int dev) {
+    if (dev != 0 || !g_display_gop_open) {
+        return -22;
+    }
+    g_display_gop_open = 0;
+    return 0;
+}
+
+int display_info(int dev, display_info_t *out) {
+    return dev == 0 && g_display_gop_open
+               ? display_gop_ops.info(0, out)
+               : -22;
+}
+
+void *display_map(int dev, unsigned long *size) {
+    if (dev != 0 || !g_display_gop_open || !g_display.fb) {
+        return 0;
+    }
+    if (size) {
+        *size = g_display.fb_size;
+    }
+    return g_display.fb;
+}
+
+int display_unmap(int dev) {
+    return dev == 0 && g_display_gop_open ? 0 : -22;
+}
+
+int display_set_mode(int dev, unsigned int width, unsigned int height,
+                     unsigned int bpp) {
+    return dev == 0 && g_display_gop_open
+               ? display_gop_ops.set_mode(0, width, height, bpp)
+               : -22;
+}
+
+int display_fill(int dev, unsigned int rgb888) {
+    return dev == 0 && g_display_gop_open
+               ? display_gop_ops.fill(0, rgb888)
+               : -22;
+}
+
+int display_fill_rect(int dev, unsigned int x, unsigned int y,
+                      unsigned int width, unsigned int height,
+                      unsigned int rgb888) {
+    return dev == 0 && g_display_gop_open
+               ? display_gop_ops.fill_rect(0, x, y, width, height, rgb888)
+               : -22;
+}
+
+int display_flush(int dev) {
+    return dev == 0 && g_display_gop_open
+               ? display_gop_ops.flush(0)
+               : -22;
+}
+
+int display_flush_rect(int dev, unsigned int x, unsigned int y,
+                       unsigned int width, unsigned int height) {
+    return dev == 0 && g_display_gop_open
+               ? display_gop_ops.flush_rect(0, x, y, width, height)
+               : -22;
+}
+#endif /* OA_DISPLAY_OPS_ONLY */

@@ -1,0 +1,468 @@
+{
+  "id": "terminal_app",
+  "type": "View",
+  "title": "Terminal",
+  "shellApp": {
+    "id": "terminal",
+    "dock": true,
+    "dockId": "dock_terminal",
+    "order": 20,
+    "title": "Terminal",
+    "subtitle": "Shell commands powered by mquickjs",
+    "badge": "T",
+    "color": "#a6e3a1"
+  },
+  "size": [
+    1200,
+    508
+  ],
+  "font": "/apps/yui-shell/assets/Roboto-Regular.ttf",
+  "fontSize": 14,
+  "layout": {
+    "type": "absolute"
+  },
+  "js": [
+    "app.js"
+  ],
+  "events": {
+    "onLoad": "@termLoad"
+  },
+  "children": [
+    {
+      "id": "term_panel",
+      "type": "View",
+      "position": [
+        20,
+        14
+      ],
+      "size": [
+        830,
+        480
+      ],
+      "layout": {
+        "type": "absolute"
+      },
+      "children": [
+        {
+          "id": "term_title",
+          "type": "Label",
+          "position": [
+            20,
+            14
+          ],
+          "size": [
+            300,
+            18
+          ],
+          "text": "yui-shell — tty0",
+          "textAlign": "left"
+        },
+        {
+          "id": "term_env",
+          "type": "Label",
+          "position": [
+            540,
+            14
+          ],
+          "size": [
+            270,
+            18
+          ],
+          "text": "EL0 · aarch64 · mquickjs",
+          "textAlign": "right"
+        },
+        {
+          "id": "term_header_line",
+          "type": "View",
+          "position": [
+            20,
+            40
+          ],
+          "size": [
+            790,
+            1
+          ]
+        },
+        {
+          "id": "term_output",
+          "type": "Text",
+          "position": [
+            16,
+            50
+          ],
+          "size": [
+            798,
+            296
+          ],
+          "text": "",
+          "multiline": true,
+          "editable": false,
+          "scrollable": 1
+        },
+        {
+          "id": "term_chip_help",
+          "type": "Button",
+          "position": [
+            20,
+            360
+          ],
+          "size": [
+            62,
+            28
+          ],
+          "text": "help",
+          "events": {
+            "onClick": "@termChipClick"
+          }
+        },
+        {
+          "id": "term_chip_ls",
+          "type": "Button",
+          "position": [
+            90,
+            360
+          ],
+          "size": [
+            46,
+            28
+          ],
+          "text": "ls",
+          "events": {
+            "onClick": "@termChipClick"
+          }
+        },
+        {
+          "id": "term_chip_uname",
+          "type": "Button",
+          "position": [
+            144,
+            360
+          ],
+          "size": [
+            74,
+            28
+          ],
+          "text": "uname",
+          "events": {
+            "onClick": "@termChipClick"
+          }
+        },
+        {
+          "id": "term_chip_date",
+          "type": "Button",
+          "position": [
+            226,
+            360
+          ],
+          "size": [
+            62,
+            28
+          ],
+          "text": "date",
+          "events": {
+            "onClick": "@termChipClick"
+          }
+        },
+        {
+          "id": "term_chip_clear",
+          "type": "Button",
+          "position": [
+            296,
+            360
+          ],
+          "size": [
+            62,
+            28
+          ],
+          "text": "clear",
+          "events": {
+            "onClick": "@termChipClick"
+          }
+        },
+        {
+          "id": "term_prompt",
+          "type": "Label",
+          "position": [
+            20,
+            402
+          ],
+          "size": [
+            16,
+            32
+          ],
+          "text": "$",
+          "textAlign": "left"
+        },
+        {
+          "id": "term_input",
+          "type": "Input",
+          "position": [
+            42,
+            402
+          ],
+          "size": [
+            700,
+            32
+          ],
+          "placeholder": "Type a command...",
+          "maxLength": 120
+        },
+        {
+          "id": "term_run_btn",
+          "type": "Button",
+          "position": [
+            752,
+            402
+          ],
+          "size": [
+            84,
+            32
+          ],
+          "text": "Run",
+          "events": {
+            "onClick": "@termRunClick"
+          }
+        },
+        {
+          "id": "term_hint",
+          "type": "Label",
+          "position": [
+            20,
+            448
+          ],
+          "size": [
+            790,
+            16
+          ],
+          "text": "Quick chips run common commands · Type and press Run",
+          "textAlign": "left"
+        }
+      ]
+    },
+    {
+      "id": "term_side_panel",
+      "type": "View",
+      "position": [
+        866,
+        14
+      ],
+      "size": [
+        314,
+        480
+      ],
+      "layout": {
+        "type": "absolute"
+      },
+      "children": [
+        {
+          "id": "term_side_title",
+          "type": "Label",
+          "position": [
+            20,
+            18
+          ],
+          "size": [
+            274,
+            16
+          ],
+          "text": "SESSION",
+          "textAlign": "left"
+        },
+        {
+          "id": "term_side_os",
+          "type": "Label",
+          "position": [
+            20,
+            44
+          ],
+          "size": [
+            274,
+            20
+          ],
+          "text": "System  ·  OS-Anything EL0",
+          "textAlign": "left"
+        },
+        {
+          "id": "term_side_shell",
+          "type": "Label",
+          "position": [
+            20,
+            72
+          ],
+          "size": [
+            274,
+            20
+          ],
+          "text": "Runtime  ·  mquickjs",
+          "textAlign": "left"
+        },
+        {
+          "id": "term_side_cmd",
+          "type": "Label",
+          "position": [
+            20,
+            100
+          ],
+          "size": [
+            274,
+            20
+          ],
+          "text": "Last  ·  —",
+          "textAlign": "left"
+        },
+        {
+          "id": "term_side_count",
+          "type": "Label",
+          "position": [
+            20,
+            128
+          ],
+          "size": [
+            274,
+            20
+          ],
+          "text": "Commands  ·  0",
+          "textAlign": "left"
+        },
+        {
+          "id": "term_side_div",
+          "type": "View",
+          "position": [
+            20,
+            164
+          ],
+          "size": [
+            274,
+            1
+          ]
+        },
+        {
+          "id": "term_side_help_title",
+          "type": "Label",
+          "position": [
+            20,
+            180
+          ],
+          "size": [
+            274,
+            16
+          ],
+          "text": "COMMANDS",
+          "textAlign": "left"
+        },
+        {
+          "id": "term_side_h1",
+          "type": "Label",
+          "position": [
+            20,
+            206
+          ],
+          "size": [
+            274,
+            18
+          ],
+          "text": "help · show commands",
+          "textAlign": "left"
+        },
+        {
+          "id": "term_side_h2",
+          "type": "Label",
+          "position": [
+            20,
+            230
+          ],
+          "size": [
+            274,
+            18
+          ],
+          "text": "ls [path] · list files",
+          "textAlign": "left"
+        },
+        {
+          "id": "term_side_h3",
+          "type": "Label",
+          "position": [
+            20,
+            254
+          ],
+          "size": [
+            274,
+            18
+          ],
+          "text": "uname · system info",
+          "textAlign": "left"
+        },
+        {
+          "id": "term_side_h4",
+          "type": "Label",
+          "position": [
+            20,
+            278
+          ],
+          "size": [
+            274,
+            18
+          ],
+          "text": "date · epoch time",
+          "textAlign": "left"
+        },
+        {
+          "id": "term_side_h5",
+          "type": "Label",
+          "position": [
+            20,
+            302
+          ],
+          "size": [
+            274,
+            18
+          ],
+          "text": "echo <text> · print text",
+          "textAlign": "left"
+        },
+        {
+          "id": "term_side_h6",
+          "type": "Label",
+          "position": [
+            20,
+            326
+          ],
+          "size": [
+            274,
+            18
+          ],
+          "text": "apps · installed apps",
+          "textAlign": "left"
+        },
+        {
+          "id": "term_side_h7",
+          "type": "Label",
+          "position": [
+            20,
+            350
+          ],
+          "size": [
+            274,
+            18
+          ],
+          "text": "clear · clear screen",
+          "textAlign": "left"
+        },
+        {
+          "id": "term_side_note",
+          "type": "Label",
+          "position": [
+            20,
+            404
+          ],
+          "size": [
+            274,
+            44
+          ],
+          "text": "Commands run in JavaScript via YUI.listDir / YUI.readFile / YUI.update.",
+          "textAlign": "left"
+        }
+      ]
+    }
+  ]
+}

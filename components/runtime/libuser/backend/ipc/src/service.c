@@ -25,13 +25,20 @@ static void service_put_name(mk_msg_t *msg, int first, const char *name) {
 }
 
 long mk_service_register(const char *name, int version, int ep) {
-    if (!name || version <= 0 || ep <= 0) {
+    return mk_service_register_rights(name, version, ep, 0);
+}
+
+long mk_service_register_rights(const char *name, int version, int ep,
+                                unsigned int rights) {
+    if (!name || version <= 0 || ep <= 0 || (ep & ~0xffff) != 0 ||
+        (rights & ~0xffffu) != 0) {
         return MK_EINVAL;
     }
     mk_msg_t msg;
     memset(&msg, 0, sizeof(msg));
     msg.label = MK_OP_SERVICE_REGISTER;
-    msg.words[0] = (unsigned long)ep;
+    msg.words[0] = (unsigned long)(ep & 0xffff) |
+                   ((unsigned long)(rights & 0xffffu) << 16);
     msg.words[1] = (unsigned long)version;
     service_put_name(&msg, 2, name);
     long rc = mk_ipc_call(MK_EP_SERVICE, &msg);

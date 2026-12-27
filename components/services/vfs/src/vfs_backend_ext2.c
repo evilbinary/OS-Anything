@@ -46,7 +46,18 @@ static int ext2_fs_stat(int node, oa_vfs_stat_t *out) {
     }
     out->type = st.type;
     out->size = st.size;
+    out->mode = st.mode & 07777U;
+    out->uid = st.uid;
+    out->gid = st.gid;
     return 0;
+}
+
+static int ext2_fs_chmod(int node, unsigned int mode) {
+    return ext2_chmod(node, mode);
+}
+
+static int ext2_fs_chown(int node, int uid, int gid) {
+    return ext2_chown(node, uid, gid);
 }
 
 const vfs_fs_ops_t g_vfs_ext2_ops = {
@@ -63,4 +74,6 @@ const vfs_fs_ops_t g_vfs_ext2_ops = {
     .rmdir = ext2_rmdir,
     .readdir = ext2_fs_readdir,
     .stat = ext2_fs_stat,
+    .chmod = ext2_fs_chmod,
+    .chown = ext2_fs_chown,
 };

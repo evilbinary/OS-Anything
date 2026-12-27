@@ -164,3 +164,28 @@ unsigned long cpu_fault_addr(unsigned long syndrome) {
     return 0;
 #endif
 }
+
+static unsigned int g_cpu_psci_smc;
+
+void cpu_psci_set_smc(unsigned int smc) {
+    g_cpu_psci_smc = smc ? 1U : 0U;
+}
+
+extern int oa_board_poweroff(void) __attribute__((weak));
+
+void cpu_poweroff(void) {
+    if (oa_board_poweroff && oa_board_poweroff()) {
+        cpu_halt();
+    }
+    unsigned int smc = g_cpu_psci_smc;
+    (void)smc;
+#if defined(__ARM_ARCH_7A__)
+    register unsigned long r0 asm("r0") = 0x84000008UL; /* PSCI SYSTEM_OFF */
+    if (smc) {
+        __asm__ volatile(".word 0xe1600070" : "+r"(r0) : : "memory");
+    } else {
+        __asm__ volatile(".word 0xe1400070" : "+r"(r0) : : "memory");
+    }
+#endif
+    cpu_halt();
+}

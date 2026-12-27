@@ -146,6 +146,11 @@ int smp_system_reset(void) {
     return 0;
 }
 
+int smp_system_poweroff(void) {
+    cpu_poweroff();
+    return 0;
+}
+
 static void smp_timer_rearm(void) {
     unsigned long long freq = cpu_counter_freq();
     if (freq == 0) {
@@ -236,6 +241,7 @@ int smp_configure(unsigned int timer_irq, unsigned int mpidr_shift,
     }
     g_mpidr_shift = mpidr_shift;
     g_psci_smc = psci_smc;
+    cpu_psci_set_smc(psci_smc);
     return 0;
 }
 

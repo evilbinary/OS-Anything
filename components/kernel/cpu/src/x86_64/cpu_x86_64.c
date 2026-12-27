@@ -28,13 +28,14 @@ unsigned int cpu_id(void) {
 }
 
 unsigned long cpu_flags_save(void) {
-    unsigned long flags;
+    unsigned long long flags;
     __asm__ volatile("pushfq\n\tpopq %0" : "=r"(flags) : : "memory");
-    return flags;
+    return (unsigned long)flags;
 }
 
 void cpu_flags_restore(unsigned long flags) {
-    __asm__ volatile("pushq %0\n\tpopfq" :: "r"(flags) : "memory", "cc");
+    unsigned long long value = (unsigned long long)flags;
+    __asm__ volatile("pushq %0\n\tpopfq" :: "r"(value) : "memory", "cc");
 }
 
 void cpu_wfi(void) {
@@ -84,7 +85,20 @@ unsigned long long cpu_counter_read(void) {
 
 unsigned long cpu_fault_addr(unsigned long syndrome) {
     (void)syndrome;
-    unsigned long cr2;
+    unsigned long long cr2;
     __asm__ volatile("mov %%cr2, %0" : "=r"(cr2));
-    return cr2;
+    return (unsigned long)cr2;
+}
+
+void cpu_poweroff(void) {
+    /* QEMU q35 / i440fx ACPI poweroff ports. */
+    __asm__ volatile("outw %0, %1" : : "a"((unsigned short)0x2000),
+                     "Nd"((unsigned short)0x604));
+    __asm__ volatile("outw %0, %1" : : "a"((unsigned short)0x2000),
+                     "Nd"((unsigned short)0xB004));
+    cpu_halt();
+}
+
+void cpu_psci_set_smc(unsigned int smc) {
+    (void)smc;
 }

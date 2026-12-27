@@ -263,7 +263,10 @@ int task_image_lookup(const char *name, const unsigned char **elf,
     return 0;
 }
 
-int task_spawn_image(const char *name) {
+int task_spawn_image_uid(const char *name, int uid) {
+    if (uid < 0 || uid > 65534) {
+        return -22;
+    }
     const mk_image_t *image = find_image(name);
     if (!image) {
         return -22;
@@ -276,6 +279,13 @@ int task_spawn_image(const char *name) {
                   : start_entry_image(image);
     if (pid > 0) {
         process_set_parent(pid, 0);
+        /* Set the target uid before the task is woken or granted caps.  The
+         * launcher must already have authenticated the user (root-only
+         * syscall); endpoint grants below become the user's minimal cap set. */
+        if (process_set_uid((oa_pid_t)pid, uid) != 0) {
+            (void)task_kill(pid);
+            return -22;
+        }
         if (image->endpoint > 0) {
             (void)ipc_create((unsigned int)image->endpoint, pid);
             ipc_grant(pid, (unsigned int)image->endpoint);
@@ -289,6 +299,10 @@ int task_spawn_image(const char *name) {
         oa_kernel_wake(pid);
     }
     return pid;
+}
+
+int task_spawn_image(const char *name) {
+    return task_spawn_image_uid(name, 0);
 }
 
 static void release_shm(int pid) {

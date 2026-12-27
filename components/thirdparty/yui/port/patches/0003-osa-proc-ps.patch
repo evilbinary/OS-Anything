@@ -1,0 +1,35 @@
+--- a/lib/jsmodule/js_common.c
++++ b/lib/jsmodule/js_common.c
+@@ -13,6 +13,8 @@
+ #include <ctype.h>
+ #include <time.h>
+ #include <sys/stat.h>
++
++#include "libuser.h"
+ 
+ // 全局 UI 根图层
+ struct Layer* g_layer_root = NULL;
+@@ -1359,6 +1361,23 @@
+ 
+     if (!file_path) return NULL;
+ 
++    /* OS-Anything: expose the live task table as a read-only proc file so
++     * YUI apps (Task Manager) can inspect processes with YUI.readFile. */
++    if (strcmp(file_path, "/proc/ps") == 0 ||
++        strcmp(file_path, "/proc/taskinfo") == 0) {
++        unsigned long cap = 2048;
++        char *proc_buf = malloc(cap + 1);
++        if (!proc_buf) return NULL;
++        long proc_len = oa_ps(proc_buf, cap);
++        if (proc_len <= 0) {
++            free(proc_buf);
++            return NULL;
++        }
++        if ((unsigned long)proc_len > cap) proc_len = (long)cap;
++        proc_buf[proc_len] = '\0';
++        return proc_buf;
++    }
++
+     f = js_try_fopen(file_path, &open_path);
+     if (!f && file_path[0] != '/') {
+         if (g_js_page_dir[0]) {

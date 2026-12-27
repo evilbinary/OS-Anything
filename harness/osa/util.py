@@ -199,3 +199,16 @@ def find_binary(project: Path, target: str) -> Path | None:
         found.sort(key=lambda p: p.stat().st_mtime, reverse=True)
         return found[0]
     return None
+
+
+def write_text_if_changed(path: Path, text: str, encoding: str = "utf-8") -> bool:
+    """Write *text* only when it differs from the existing file contents."""
+    path = Path(path)
+    try:
+        if path.is_file() and path.read_text(encoding=encoding) == text:
+            return False
+    except OSError:
+        pass
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding=encoding)
+    return True

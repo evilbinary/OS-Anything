@@ -25,7 +25,7 @@
 #include "xfont.h"
 #include "xserver_service.h"
 
-#define XSERVER_MAX_WINDOWS 4
+#define XSERVER_MAX_WINDOWS 6
 #define XSERVER_TITLE_H 18
 #define XSERVER_BORDER 1
 #define XSERVER_BUTTON_SIZE 10
@@ -43,6 +43,7 @@
 typedef struct {
     unsigned int used;
     unsigned int id;
+    unsigned int owner_uid;
     unsigned int visible;
     int x;
     int y;
@@ -56,6 +57,9 @@ typedef struct {
     unsigned int maximized;
     unsigned int minimized;
     unsigned int borderless;
+    unsigned int client_decor;
+    unsigned int chrome_custom;
+    xclient_window_chrome_t chrome;
     int restore_x;
     int restore_y;
     unsigned int restore_w;
@@ -92,6 +96,8 @@ static unsigned int g_mouse_buttons;
 static int g_display_ready;
 static int g_display_dev = -1;
 static unsigned int *g_display_fb;
+static unsigned int g_display_fb_phys;
+static unsigned int g_display_fb_size;
 /* Logical output geometry used by window management/hit testing/input. */
 static unsigned int g_display_w;
 static unsigned int g_display_h;
@@ -219,10 +225,17 @@ static xserver_window_t *window_alloc(void) {
     return 0;
 }
 
+/* Fullscreen and client-decorated windows have no server title bar/border. */
+static int window_frameless(const xserver_window_t *w) {
+    return w && (w->borderless || w->client_decor);
+}
+
 static void window_content_coord(const xserver_window_t *w, int mx, int my,
                                  int *cx, int *cy) {
-    int bx = w->borderless ? 0 : XSERVER_BORDER;
-    int by = w->borderless ? 0 : XSERVER_TITLE_H + XSERVER_BORDER;
+    int bx = window_frameless(w) ? 0 : XSERVER_BORDER;
+    int by = window_frameless(w)
+                 ? 0
+                 : XSERVER_TITLE_H + XSERVER_BORDER;
     int x = mx - w->x - bx;
     int y = my - w->y - by;
     if (x < 0) x = 0;
@@ -237,7 +250,7 @@ static void window_content_coord(const xserver_window_t *w, int mx, int my,
 
 static void window_bounds(const xserver_window_t *w, int x, int y,
                           int *x0, int *y0, int *x1, int *y1) {
-    if (w->borderless) {
+    if (window_frameless(w)) {
         *x0 = x;
         *y0 = y;
         *x1 = x + (int)w->width;
@@ -275,7 +288,7 @@ static void window_button_layout(const xserver_window_t *w, int *min_x,
 }
 
 static int window_button_at(const xserver_window_t *w, int mx, int my) {
-    if (w->borderless) {
+    if (window_frameless(w)) {
         return XSERVER_BTN_NONE;
     }
     int min_x, max_x, close_x, by;
@@ -304,11 +317,13 @@ static xserver_window_t *window_at(int x, int y) {
         }
         int fx = w->x;
         int fy = w->y;
-        int fw = w->borderless ? (int)w->width
-                               : (int)w->width + 2 * XSERVER_BORDER;
-        int fh = w->borderless
+        int fw = window_frameless(w)
+                     ? (int)w->width
+                     : (int)w->width + 2 * XSERVER_BORDER;
+        int fh = window_frameless(w)
                      ? (int)w->height
-                     : (int)w->height + XSERVER_TITLE_H + 2 * XSERVER_BORDER;
+                     : (int)w->height + XSERVER_TITLE_H +
+                           2 * XSERVER_BORDER;
         if (x < fx || y < fy || x >= fx + fw || y >= fy + fh) {
             continue;
         }
@@ -809,6 +824,8 @@ static void display_setup(void) {
         return;
     }
     g_display_fb = (unsigned int *)fb;
+    g_display_fb_phys = info.fb_phys;
+    g_display_fb_size = info.fb_size;
     g_display_fb_w = info.width;
     g_display_fb_h = info.height;
     g_display_w = logical_w;
@@ -973,6 +990,30 @@ static void draw_text(int x, int y, const char *text, unsigned int color) {
     }
 }
 
+static inline void blit_put_pixel(unsigned int *dst, unsigned int src,
+                                  int blend) {
+    if (!blend) {
+        *dst = src;
+        return;
+    }
+    unsigned int a = src >> 24;
+    if (a == 0) {
+        return;
+    }
+    if (a == 255) {
+        *dst = src;
+        return;
+    }
+    unsigned int d = *dst;
+    unsigned int inv = 255U - a;
+    unsigned int r = (((src >> 16) & 0xFFU) * a +
+                      ((d >> 16) & 0xFFU) * inv) / 255U;
+    unsigned int g = (((src >> 8) & 0xFFU) * a +
+                      ((d >> 8) & 0xFFU) * inv) / 255U;
+    unsigned int b = ((src & 0xFFU) * a + (d & 0xFFU) * inv) / 255U;
+    *dst = 0xff000000U | (r << 16) | (g << 8) | b;
+}
+
 static void blit_window(xserver_window_t *w, int dx, int dy) {
     if (!g_display_ready || !w->fb) {
         return;
@@ -1026,6 +1067,7 @@ static void blit_window(xserver_window_t *w, int dx, int dy) {
     }
     const int dst_stride_px = (int)(g_display_pitch / 4UL);
     const unsigned int *src_base = (const unsigned int *)w->fb;
+    int blend = w->client_decor ? 1 : 0;
     if (g_display_rotate == 0) {
         if (sw == pdw && sh == pdh) {
             for (int py = py0; py < py1; py++) {
@@ -1040,12 +1082,18 @@ static void blit_window(xserver_window_t *w, int dx, int dy) {
                     g_display_fb +
                     (unsigned long)py * (unsigned long)dst_stride_px;
                 if (px0 == pdx0 && px1 == pdx1) {
-                    for (int i = 0; i < pdw; i++) {
-                        dst[pdx0 + i] = src[i];
+                    if (blend) {
+                        for (int i = 0; i < pdw; i++) {
+                            blit_put_pixel(&dst[pdx0 + i], src[i], 1);
+                        }
+                    } else {
+                        for (int i = 0; i < pdw; i++) {
+                            dst[pdx0 + i] = src[i];
+                        }
                     }
                 } else {
                     for (int px = px0; px < px1; px++) {
-                        dst[px] = src[px - pdx0];
+                        blit_put_pixel(&dst[px], src[px - pdx0], blend);
                     }
                 }
             }
@@ -1069,7 +1117,7 @@ static void blit_window(xserver_window_t *w, int dx, int dy) {
             for (int px = px0; px < px1; px++) {
                 if (sx < 0) sx = 0;
                 if (sx >= sw) sx = sw - 1;
-                dst[px] = src[sx];
+                blit_put_pixel(&dst[px], src[sx], blend);
                 acc += (unsigned long long)sw;
                 while (acc >= (unsigned long long)pdw) {
                     acc -= (unsigned long long)pdw;
@@ -1147,7 +1195,8 @@ static void blit_window(xserver_window_t *w, int dx, int dy) {
                         (unsigned long)(tx + i) *
                             (unsigned long)dst_stride_px;
                     for (int jj = 0; jj < th; jj++) {
-                        dst[fx_start + jj] = g_blit_tile[th - 1 - jj][i];
+                        blit_put_pixel(&dst[fx_start + jj],
+                                       g_blit_tile[th - 1 - jj][i], blend);
                     }
                 }
             } else if (g_display_rotate == 270) {
@@ -1158,7 +1207,8 @@ static void blit_window(xserver_window_t *w, int dx, int dy) {
                         (unsigned long)((int)g_display_fb_h - 1 - (tx + i)) *
                             (unsigned long)dst_stride_px;
                     for (int j = 0; j < th; j++) {
-                        dst[ty + j] = g_blit_tile[j][i];
+                        blit_put_pixel(&dst[ty + j], g_blit_tile[j][i],
+                                       blend);
                     }
                 }
             } else {
@@ -1171,7 +1221,8 @@ static void blit_window(xserver_window_t *w, int dx, int dy) {
                             (unsigned long)dst_stride_px;
                     int ii = tw - 1 - i;
                     for (int jj = 0; jj < th; jj++) {
-                        dst[fx_start + jj] = g_blit_tile[th - 1 - jj][ii];
+                        blit_put_pixel(&dst[fx_start + jj],
+                                       g_blit_tile[th - 1 - jj][ii], blend);
                     }
                 }
             }
@@ -1338,7 +1389,7 @@ static void update_cursor_only(void) {
 }
 
 static void draw_window(xserver_window_t *w, int focused) {
-    if (w->borderless) {
+    if (window_frameless(w)) {
         blit_window(w, w->x, w->y);
         return;
     }
@@ -1346,12 +1397,40 @@ static void draw_window(xserver_window_t *w, int focused) {
     int fy = w->y;
     int fw = (int)w->width + 2 * XSERVER_BORDER;
     int fh = (int)w->height + XSERVER_TITLE_H + 2 * XSERVER_BORDER;
+    unsigned int shadow;
+    unsigned int border;
+    unsigned int title_top;
+    unsigned int title_bottom;
+    unsigned int text_color;
+    unsigned int min_color;
+    unsigned int max_color;
+    unsigned int close_color;
+    unsigned int glyph;
+    if (w->chrome_custom) {
+        const xclient_window_chrome_t *c = &w->chrome;
+        shadow = c->shadow;
+        border = focused ? c->border_focus : c->border_idle;
+        title_top = focused ? c->title_top_focus : c->title_top_idle;
+        title_bottom =
+            focused ? c->title_bottom_focus : c->title_bottom_idle;
+        text_color = focused ? c->text_focus : c->text_idle;
+        min_color = focused ? c->button_min : c->button_idle;
+        max_color = focused ? c->button_max : c->button_idle;
+        close_color = focused ? c->button_close : c->button_idle;
+        glyph = c->glyph;
+    } else {
+        shadow = 0xff05080dU;
+        border = focused ? 0xff4a7bd0U : 0xff263244U;
+        title_top = focused ? 0xff2d568fU : 0xff1e2938U;
+        title_bottom = focused ? 0xff1d355cU : 0xff151d29U;
+        text_color = focused ? 0xfff3f7ffU : 0xffaeb9ccU;
+        min_color = focused ? 0xffb08a2eU : 0xff4a5568U;
+        max_color = focused ? 0xff2f855aU : 0xff4a5568U;
+        close_color = focused ? 0xffb84a4aU : 0xff4a5568U;
+        glyph = 0xffffffffU;
+    }
     /* shadow */
-    fill_rect(fx + 3, fy + 4, fw, fh, 0xff05080dU);
-    unsigned int border = focused ? 0xff4a7bd0U : 0xff263244U;
-    unsigned int title_top = focused ? 0xff2d568fU : 0xff1e2938U;
-    unsigned int title_bottom = focused ? 0xff1d355cU : 0xff151d29U;
-    unsigned int text_color = focused ? 0xfff3f7ffU : 0xffaeb9ccU;
+    fill_rect(fx + 3, fy + 4, fw, fh, shadow);
     fill_rect(fx, fy, fw, fh, border);
     for (int row = 0; row < XSERVER_TITLE_H; row++) {
         unsigned int c = row < XSERVER_TITLE_H / 2 ? title_top : title_bottom;
@@ -1363,12 +1442,11 @@ static void draw_window(xserver_window_t *w, int focused) {
     int min_x, max_x, close_x, by;
     window_button_layout(w, &min_x, &max_x, &close_x, &by);
     int bs = XSERVER_BUTTON_SIZE;
-    unsigned int glyph = 0xffffffffU;
     /* minimize */
-    fill_rect(min_x, by, bs, bs, focused ? 0xffb08a2eU : 0xff4a5568U);
+    fill_rect(min_x, by, bs, bs, min_color);
     fill_rect(min_x + 2, by + 5, 6, 2, glyph);
     /* maximize / restore */
-    fill_rect(max_x, by, bs, bs, focused ? 0xff2f855aU : 0xff4a5568U);
+    fill_rect(max_x, by, bs, bs, max_color);
     if (!w->maximized) {
         fill_rect(max_x + 2, by + 2, 6, 1, glyph);
         fill_rect(max_x + 2, by + 7, 6, 1, glyph);
@@ -1385,7 +1463,7 @@ static void draw_window(xserver_window_t *w, int focused) {
         fill_rect(max_x + 4, by + 8, 5, 1, glyph);
     }
     /* close */
-    fill_rect(close_x, by, bs, bs, focused ? 0xffb84a4aU : 0xff4a5568U);
+    fill_rect(close_x, by, bs, bs, close_color);
     for (int i = 0; i < 6; i++) {
         fill_rect(close_x + 2 + i, by + 2 + i, 1, 1, glyph);
         fill_rect(close_x + 7 - i, by + 2 + i, 1, 1, glyph);
@@ -1436,7 +1514,8 @@ static void draw_windows(void) {
         xserver_window_t *next = 0;
         for (int i = 0; i < XSERVER_MAX_WINDOWS; i++) {
             xserver_window_t *w = &g_windows[i];
-            if (!w->used || !w->visible || w->z == 0) {
+            if (!w->used || !w->visible || w->z == 0 ||
+                (w->z & 0x80000000U) != 0) {
                 continue;
             }
             if (!next || w->z < next->z) {
@@ -1601,8 +1680,10 @@ static void render_window_present(xserver_window_t *w, int partial, int dx,
         if (dw > 0 && dh > 0 &&
             !(dx == 0 && dy == 0 && dw == (int)w->width &&
               dh == (int)w->height)) {
-            int ox = w->borderless ? 0 : XSERVER_BORDER;
-            int oy = w->borderless ? 0 : XSERVER_TITLE_H + XSERVER_BORDER;
+            int ox = window_frameless(w) ? 0 : XSERVER_BORDER;
+            int oy = window_frameless(w)
+                         ? 0
+                         : XSERVER_TITLE_H + XSERVER_BORDER;
             x0 = w->x + ox + dx;
             y0 = w->y + oy + dy;
             x1 = x0 + dw;
@@ -1696,6 +1777,7 @@ static void handle_create(mk_msg_t *msg) {
     memset(w, 0, sizeof(*w));
     w->used = 1;
     w->id = g_next_window_id++;
+    w->owner_uid = msg->uid;
     w->visible = 1;
     w->x = (int)(long)msg->words[0];
     w->y = (int)(long)msg->words[1];
@@ -1774,8 +1856,46 @@ static void handle_destroy(mk_msg_t *msg) {
     msg->code = 0;
 }
 
+static unsigned int chrome_lo(unsigned long v) {
+    return (unsigned int)(v & 0xFFFFFFFFUL);
+}
+
+static unsigned int chrome_hi(unsigned long v) {
+    return (unsigned int)((v >> 32) & 0xFFFFFFFFUL);
+}
+
+static int window_op_authorized(const mk_msg_t *msg) {
+    switch ((unsigned int)msg->label) {
+    case XCLIENT_OP_DESTROY:
+    case XCLIENT_OP_PRESENT:
+    case XCLIENT_OP_MOVE:
+    case XCLIENT_OP_SHOW:
+    case XCLIENT_OP_TITLE:
+    case XCLIENT_OP_GET_EVENT:
+    case XCLIENT_OP_RESIZE:
+    case XCLIENT_OP_MINIMIZE:
+    case XCLIENT_OP_MAXIMIZE:
+    case XCLIENT_OP_RESTORE:
+    case XCLIENT_OP_FULLSCREEN:
+    case XCLIENT_OP_CHROME:
+    case XCLIENT_OP_DECOR:
+        break;
+    default:
+        return 1;
+    }
+    xserver_window_t *w = window_by_id((unsigned int)msg->words[0]);
+    if (!w) {
+        return 1; /* let the switch report -22 */
+    }
+    return msg->uid == 0 || w->owner_uid == msg->uid;
+}
+
 static void handle_message(mk_msg_t *msg) {
     msg->code = 0;
+    if (!window_op_authorized(msg)) {
+        msg->code = -1;
+        return;
+    }
     switch ((unsigned int)msg->label) {
         case XCLIENT_OP_CREATE:
             handle_create(msg);
@@ -1787,6 +1907,45 @@ static void handle_message(mk_msg_t *msg) {
             msg->words[2] = g_display_fb_w;
             msg->words[3] = g_display_fb_h;
             msg->words[4] = g_display_scale;
+            msg->words[5] = g_display_fb_phys;
+            msg->words[6] = g_display_fb_size;
+            msg->words[7] = g_display_pitch;
+            msg->words[8] = g_display_bpp;
+            break;
+        }
+        case XCLIENT_OP_CHROME: {
+            xserver_window_t *w = window_by_id((unsigned int)msg->words[0]);
+            if (!w) {
+                msg->code = -22;
+                break;
+            }
+            xclient_window_chrome_t *c = &w->chrome;
+            c->title_top_focus = chrome_lo(msg->words[1]);
+            c->title_bottom_focus = chrome_hi(msg->words[1]);
+            c->title_top_idle = chrome_lo(msg->words[2]);
+            c->title_bottom_idle = chrome_hi(msg->words[2]);
+            c->border_focus = chrome_lo(msg->words[3]);
+            c->border_idle = chrome_hi(msg->words[3]);
+            c->text_focus = chrome_lo(msg->words[4]);
+            c->text_idle = chrome_hi(msg->words[4]);
+            c->button_min = chrome_lo(msg->words[5]);
+            c->button_max = chrome_hi(msg->words[5]);
+            c->button_close = chrome_lo(msg->words[6]);
+            c->button_idle = chrome_hi(msg->words[6]);
+            c->glyph = chrome_lo(msg->words[7]);
+            c->shadow = chrome_hi(msg->words[7]);
+            w->chrome_custom = 1;
+            g_dirty = 1;
+            break;
+        }
+        case XCLIENT_OP_DECOR: {
+            xserver_window_t *w = window_by_id((unsigned int)msg->words[0]);
+            if (!w) {
+                msg->code = -22;
+                break;
+            }
+            w->client_decor = msg->words[1] ? 1U : 0U;
+            g_dirty = 1;
             break;
         }
         case XCLIENT_OP_DESTROY:
@@ -2128,13 +2287,13 @@ static void handle_input(const oa_input_event_t *ev) {
             window_focus(w);
             int button = window_button_at(w, g_mouse_x, g_mouse_y);
             int in_title =
-                !w->borderless &&
+                !window_frameless(w) &&
                 g_mouse_y < w->y + XSERVER_BORDER + XSERVER_TITLE_H;
             int fw = (int)w->width + 2 * XSERVER_BORDER;
             int fh = (int)w->height + XSERVER_TITLE_H +
                      2 * XSERVER_BORDER;
             int in_corner =
-                !w->borderless &&
+                !window_frameless(w) &&
                 g_mouse_x >= w->x + fw - XSERVER_RESIZE_CORNER &&
                 g_mouse_y >= w->y + fh - XSERVER_RESIZE_CORNER;
             if (button == XSERVER_BTN_CLOSE) {

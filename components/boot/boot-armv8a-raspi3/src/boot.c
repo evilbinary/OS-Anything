@@ -20,6 +20,7 @@ extern char __kernel_end[];
 #define RASPI3_LOCAL_BASE 0x40000000UL
 #define RASPI3_LOCAL_SIZE 0x00100000UL
 
+#define RASPI3_PM_BASE (RASPI3_PERIPH_BASE + 0x00100000UL)
 #define RASPI3_UART0_BASE 0x3F201000UL
 #define RASPI3_UART_CLOCK 48000000UL
 #define RASPI3_LEGACY_IC_BASE 0x3F00B200UL
@@ -78,4 +79,12 @@ void boot_main(void) {
     oa_boot_banner(info.ram_size, freq);
     serial_puts("platform raspi3-qemu\n");
     kernel_main(&info);
+}
+
+int oa_board_poweroff(void) {
+    /* BCM2835/2837 PM watchdog: RSTS=halt partition 63, RSTC=full reset. */
+    volatile unsigned int *pm = (volatile unsigned int *)RASPI3_PM_BASE;
+    pm[0x20 / 4] = 0x5A000555U; /* PM_RSTS: halt */
+    pm[0x1C / 4] = 0x5A000020U; /* PM_RSTC: full reset */
+    return 1;
 }

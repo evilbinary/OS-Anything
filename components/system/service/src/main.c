@@ -89,7 +89,7 @@ static int task_line_field(const char *line, long len, int index,
     return 0;
 }
 
-static int task_name(int pid, char *out, unsigned long max) {
+static int task_field(int pid, int index, char *out, unsigned long max) {
     char buf[1024];
     long n = mk_task_info(buf, sizeof(buf));
     if (n <= 0) {
@@ -119,21 +119,89 @@ static int task_name(int pid, char *out, unsigned long max) {
         if (value != pid) {
             continue;
         }
-        return task_line_field(buf + start, end - start, 2, out, max);
+        return task_line_field(buf + start, end - start, index, out, max);
     }
     return -1;
+}
+
+static int task_name(int pid, char *out, unsigned long max) {
+    return task_field(pid, 2, out, max);
+}
+
+static int task_uid(int pid, unsigned int *out) {
+    char field[16];
+    if (!out || task_field(pid, 9, field, sizeof(field)) != 0) {
+        return -1;
+    }
+    unsigned long value = 0;
+    int any = 0;
+    for (int i = 0; field[i]; i++) {
+        if (field[i] < '0' || field[i] > '9') {
+            return -1;
+        }
+        value = value * 10 + (unsigned long)(field[i] - '0');
+        any = 1;
+        if (value > 0xffffffffUL) {
+            return -1;
+        }
+    }
+    if (!any) {
+        return -1;
+    }
+    *out = (unsigned int)value;
+    return 0;
+}
+
+static int task_alive_pid(int pid) {
+    char buf[1024];
+    long n = mk_task_info(buf, sizeof(buf));
+    if (n <= 0) {
+        return 0;
+    }
+    if (n > (long)sizeof(buf)) {
+        n = (long)sizeof(buf);
+    }
+    for (long i = 0; i < n;) {
+        long start = i;
+        while (i < n && buf[i] != '\n') {
+            i++;
+        }
+        long end = i;
+        if (i < n) {
+            i++;
+        }
+        if (end <= start || buf[start] < '0' || buf[start] > '9') {
+            continue;
+        }
+        long p = start;
+        long value = 0;
+        while (p < end && buf[p] >= '0' && buf[p] <= '9') {
+            value = value * 10 + (buf[p] - '0');
+            p++;
+        }
+        if (value == pid) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int mk_alive_hook(void *ctx, int pid) {
+    (void)ctx;
+    return task_alive_pid(pid);
 }
 
 static int mk_authorize_hook(void *ctx, int consumer,
                               const char *interface_id,
                               unsigned int rights) {
     (void)ctx;
-    (void)rights;
     char name[16];
-    if (task_name(consumer, name, sizeof(name)) != 0) {
+    unsigned int uid = 0;
+    if (task_name(consumer, name, sizeof(name)) != 0 ||
+        task_uid(consumer, &uid) != 0) {
         return -1;
     }
-    return oa_service_authorize(name, interface_id);
+    return oa_service_authorize(name, interface_id, rights, uid);
 }
 
 int main(void) {
@@ -150,6 +218,7 @@ int main(void) {
         .revoke = mk_revoke_hook,
         .revoke_endpoint = mk_revoke_endpoint_hook,
         .authorize = mk_authorize_hook,
+        .alive = mk_alive_hook,
         .kill = mk_kill_hook,
         .spawn = mk_spawn_hook,
         .ctx = 0,

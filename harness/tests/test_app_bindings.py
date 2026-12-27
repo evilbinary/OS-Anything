@@ -211,12 +211,12 @@ class AppBindingsTest(unittest.TestCase):
         )
 
     def test_fstab_contains_bind_and_device_mounts(self) -> None:
-        from osa.families import firmware_image
+        from osa import image_config
 
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(lambda: shutil.rmtree(tmp, ignore_errors=True))
         layout = _layout("raspi5-microkernel-devices-qemu")
-        text = firmware_image._fstab_text(
+        text = image_config.fstab_text(
             {"mounts": [{"path": "/bin", "source": "/ext2/bin"}]}, layout
         )
         self.assertIsNotNone(text)

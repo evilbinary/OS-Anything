@@ -11,6 +11,7 @@
 #define OA_TASK_FACTORY_H
 
 int task_spawn_image(const char *name);
+int task_spawn_image_uid(const char *name, int uid);
 int task_spawn_elf(const unsigned char *elf, unsigned long size,
                    const char *name);
 int task_image_lookup(const char *name, const unsigned char **elf,

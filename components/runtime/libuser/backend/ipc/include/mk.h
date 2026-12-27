@@ -28,6 +28,7 @@ typedef struct {
     unsigned int rights;
     unsigned int reserved;
     unsigned int cap;
+    unsigned int uid;   /* kernel-filled sender uid */
 } mk_msg_t;
 
 long mk_syscall6(long nr, long a0, long a1, long a2, long a3, long a4,
@@ -69,6 +70,7 @@ long mk_clock_get(void);
 long mk_monotonic_ms(void);
 long mk_task_info(char *buf, unsigned long len);
 long mk_spawn(const char *name);
+long mk_spawn_user(const char *name, long uid);
 long mk_kill(int pid);
 long mk_kill_sig(int pid, int sig);
 long mk_sigtake(unsigned long mask);
@@ -99,10 +101,16 @@ long mk_console_puts(const char *text);
 long mk_console_readline(char *buf, unsigned long max);
 void mk_print_u(unsigned long value);
 long mk_clock_rpc(unsigned long op, unsigned long arg);
+long mk_poweroff(void);
 long mk_sleep_ticks(unsigned long ticks);
 void mk_sleep(unsigned long ms);
 long mk_getpid(void);
 long mk_getppid(void);
+long mk_getuid(void);
+long mk_geteuid(void);
+long mk_setuid(long uid);
+long mk_getgid(void);
+long mk_getegid(void);
 long mk_gettid(void);
 void mk_exit_group(int code) __attribute__((noreturn));
 long mk_mmap(long addr, long len, long prot, long flags, long fd, long off);

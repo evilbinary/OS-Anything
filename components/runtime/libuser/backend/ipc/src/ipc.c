@@ -273,6 +273,10 @@ long mk_spawn(const char *name) {
     return mk_syscall6(MK_SYS_SPAWN, (long)name, 0, 0, 0, 0, 0);
 }
 
+long mk_spawn_user(const char *name, long uid) {
+    return mk_syscall6(MK_SYS_SPAWN_USER, (long)name, uid, 0, 0, 0, 0);
+}
+
 long mk_kill_sig(int pid, int sig) {
     return mk_syscall6(MK_SYS_KILL, pid, sig, 0, 0, 0, 0);
 }
@@ -331,6 +335,10 @@ long mk_cache_flush(unsigned long va, unsigned long size) {
 
 long mk_reboot(void) {
     return mk_syscall6(MK_SYS_REBOOT, 0, 0, 0, 0, 0, 0);
+}
+
+long mk_poweroff(void) {
+    return mk_syscall6(MK_SYS_POWEROFF, 0, 0, 0, 0, 0, 0);
 }
 
 long mk_exec_image(const void *elf, unsigned long size, const char *name) {
@@ -538,6 +546,26 @@ long mk_getpid(void) {
 
 long mk_getppid(void) {
     return mk_syscall6(MK_SYS_GETPPID, 0, 0, 0, 0, 0, 0);
+}
+
+long mk_getuid(void) {
+    return mk_syscall6(MK_SYS_GETUID, 0, 0, 0, 0, 0, 0);
+}
+
+long mk_geteuid(void) {
+    return mk_syscall6(MK_SYS_GETEUID, 0, 0, 0, 0, 0, 0);
+}
+
+long mk_setuid(long uid) {
+    return mk_syscall6(MK_SYS_SETUID, uid, 0, 0, 0, 0, 0);
+}
+
+long mk_getgid(void) {
+    return mk_syscall6(MK_SYS_GETGID, 0, 0, 0, 0, 0, 0);
+}
+
+long mk_getegid(void) {
+    return mk_syscall6(MK_SYS_GETEGID, 0, 0, 0, 0, 0, 0);
 }
 
 long mk_gettid(void) {

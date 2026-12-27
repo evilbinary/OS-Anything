@@ -16,6 +16,9 @@
 #include "user_layout.h"
 #include "timer.h"
 #include "serial.h"
+#include "cpu.h"
+
+void cpu_poweroff(void) __attribute__((weak));
 
 #define OA_MONO_ENOSYS (-38)
 #define OA_MONO_EAGAIN (-11)
@@ -116,6 +119,20 @@ static long mono_sys_ticks(long unused, long a1, long a2,
     (void)a4;
     (void)a5;
     return (long)timer_ticks();
+}
+
+static long mono_sys_poweroff(long a0, long a1, long a2,
+                              long a3, long a4, long a5) {
+    (void)a0;
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    if (cpu_poweroff) {
+        cpu_poweroff();
+    }
+    return 0;
 }
 
 static long mono_sys_getpid(long a0, long a1, long a2,
@@ -321,6 +338,7 @@ int mono_syscall_init(void) {
     if (mono_syscall_register(OA_MONO_SYS_WRITE, mono_sys_write) != 0 ||
         mono_syscall_register(OA_MONO_SYS_TICKS, mono_sys_ticks) != 0 ||
         mono_syscall_register(OA_MONO_SYS_GETPID, mono_sys_getpid) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_POWEROFF, mono_sys_poweroff) != 0 ||
         mono_syscall_register(OA_MONO_SYS_EXIT, mono_sys_exit) != 0 ||
         mono_syscall_register(OA_MONO_SYS_GETTID, mono_sys_gettid) != 0 ||
         mono_syscall_register(OA_MONO_SYS_EXIT_GROUP,

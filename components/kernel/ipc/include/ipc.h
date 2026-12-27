@@ -28,6 +28,7 @@ typedef struct {
     unsigned int rights;
     unsigned int reserved;
     unsigned int cap;
+    unsigned int uid;   /* kernel-filled sender uid */
 } oa_ipc_msg_t;
 
 int ipc_init(void);

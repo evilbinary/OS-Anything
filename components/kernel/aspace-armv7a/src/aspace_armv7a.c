@@ -710,7 +710,9 @@ int aspace_map_device(oa_aspace_t space, unsigned long va, unsigned long pa,
         unsigned long index = (va + offset - OA_MMAP_BASE) / 4096UL;
         mmap_set(target, index);
         target->mmap_prot[index] = OA_PROT_READ | OA_PROT_WRITE;
-        target->mmap_shared[index] = 0;
+        /* Non-zero keeps clone() sharing this PTE and destroy() skipping
+         * normal-page release; value 2 marks a device mapping. */
+        target->mmap_shared[index] = 2;
         *pte = (pa + offset) | OA_PAGE_DEVICE_USER;
     }
     aspace_tlb_flush_asid(target->asid);

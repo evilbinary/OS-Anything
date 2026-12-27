@@ -104,3 +104,24 @@ unsigned long cpu_fault_addr(unsigned long syndrome) {
     __asm__ volatile("mrs %0, far_el1" : "=r"(far));
     return far;
 }
+
+static unsigned int g_cpu_psci_smc;
+
+void cpu_psci_set_smc(unsigned int smc) {
+    g_cpu_psci_smc = smc ? 1U : 0U;
+}
+
+extern int oa_board_poweroff(void) __attribute__((weak));
+
+void cpu_poweroff(void) {
+    if (oa_board_poweroff && oa_board_poweroff()) {
+        cpu_halt();
+    }
+    register unsigned long x0 asm("x0") = 0x84000008UL; /* PSCI SYSTEM_OFF */
+    if (g_cpu_psci_smc) {
+        __asm__ volatile("smc #0" : "+r"(x0) : : "memory");
+    } else {
+        __asm__ volatile("hvc #0" : "+r"(x0) : : "memory");
+    }
+    cpu_halt();
+}

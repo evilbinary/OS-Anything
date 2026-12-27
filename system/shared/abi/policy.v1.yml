@@ -1,0 +1,107 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-25
+
+apiVersion: osa/v0
+kind: Interface
+id: policy.v1
+version: 1.0.0
+status: draft
+summary: Policy / authz 决策契约：统一 allow/deny/abstain 结果与可插拔后端；内置 RBAC-lite 处理语义动作，DAC/ACL 在对象服务，cap 在内核。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+types:
+  principal:
+    kind: struct
+    fields:
+      - { name: uid, type: u32 }
+      - { name: role, type: u32 }
+      - { name: session_id, type: u32 }
+  policy_action:
+    kind: enum
+    values:
+      - OA_ACT_NONE
+      - OA_ACT_USER_ADMIN
+      - OA_ACT_USER_SET_PIN_SELF
+      - OA_ACT_SYSTEM_SETTINGS
+      - OA_ACT_APP_INSTALL
+      - OA_ACT_TASK_KILL_OTHER
+      - OA_ACT_WINDOW_CONTROL_OTHER
+      - OA_ACT_SCREENSHOT_OTHER
+      - OA_ACT_AUDIT_READ
+      - OA_ACT_GUEST_START
+      - OA_ACT_FILE_READ
+      - OA_ACT_FILE_WRITE
+      - OA_ACT_FILE_EXEC
+      - OA_ACT_FILE_DELETE
+      - OA_ACT_MAX
+  authz_result:
+    kind: enum
+    values:
+      - OA_AUTHZ_ABSTAIN
+      - OA_AUTHZ_ALLOW
+      - OA_AUTHZ_DENY
+  authz_request:
+    kind: struct
+    fields:
+      - { name: subject_uid, type: u32 }
+      - { name: subject_role, type: u32 }
+      - { name: session_id, type: u32 }
+      - { name: target_uid, type: u32 }
+      - { name: action, type: u32 }
+      - { name: resource_type, type: u32 }
+      - { name: resource, type: "const char*" }
+      - { name: flags, type: u32 }
+  authz_backend_ops:
+    kind: struct
+    fields:
+      - { name: id, type: "const char*" }
+      - { name: check, type: "int (*)(const oa_authz_request_t*, oa_authz_result_t*, char*, unsigned long)" }
+
+methods:
+  - name: policy_init
+    summary: 重置策略状态并注册内置 RBAC-lite 后端；store_path 预留给后续策略文件。
+    inputs:
+      - { name: store_path, type: "const char*" }
+    output: i32
+    side_effects: none
+    errors: [OA_AUTH_EINVAL]
+
+  - name: policy_check
+    summary: 可信 PEP 调用内置策略检查；返回 allow/deny 并附带原因。
+    inputs:
+      - { name: actor, type: "const oa_principal_t*" }
+      - { name: action, type: u32 }
+      - { name: resource_uid, type: u32 }
+      - { name: flags, type: u32 }
+      - { name: decision, type: "oa_policy_decision_t*" }
+      - { name: reason, type: "char*" }
+      - { name: reason_cap, type: ulong }
+    output: i32
+    side_effects: none
+    errors: [OA_AUTH_EINVAL]
+
+  - name: authz_register_backend
+    summary: 注册统一 authz 契约后端；拒绝重复 id、空操作和容量溢出。
+    inputs:
+      - { name: ops, type: "const oa_authz_backend_ops_t*" }
+    output: i32
+    side_effects: reversible
+    errors: [OA_AUTH_EINVAL, OA_AUTH_EBUSY, OA_AUTH_ENOSPC]
+
+  - name: authz_check
+    summary: 按 DENY 优先、无 applicable allow 默认拒绝的组合语义评估所有后端。
+    inputs:
+      - { name: req, type: "const oa_authz_request_t*" }
+      - { name: result, type: "oa_authz_result_t*" }
+      - { name: reason, type: "char*" }
+      - { name: reason_cap, type: ulong }
+    output: i32
+    side_effects: none
+    errors: [OA_AUTH_EINVAL]
+
+compatibility:
+  abi: function-call
+  languages: [c]

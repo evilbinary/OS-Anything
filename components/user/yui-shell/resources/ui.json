@@ -1,0 +1,2194 @@
+{
+  "id": "shell_root",
+  "type": "View",
+  "size": [
+    1280,
+    720
+  ],
+  "assets": "/apps/yui-shell/assets",
+  "font": "/apps/yui-shell/assets/Roboto-Regular.ttf",
+  "fontSize": 14,
+  "layout": {
+    "type": "absolute"
+  },
+  "js": [
+    "lib/theme.js",
+    "registry.js",
+    "shell.js"
+  ],
+  "events": {
+    "onLoad": "@shellOnLoad"
+  },
+  "children": [
+    {
+      "id": "wallpaper",
+      "type": "Image",
+      "position": [
+        0,
+        0
+      ],
+      "size": [
+        1280,
+        720
+      ],
+      "source": "wallpaper.jpg"
+    },
+    {
+      "id": "wallpaper_tint",
+      "type": "View",
+      "position": [
+        0,
+        0
+      ],
+      "size": [
+        1280,
+        720
+      ]
+    },
+    {
+      "id": "app_window",
+      "type": "View",
+      "position": [
+        40,
+        54
+      ],
+      "size": [
+        1200,
+        560
+      ],
+      "visible": false,
+      "layout": {
+        "type": "absolute"
+      },
+      "children": [
+        {
+          "id": "win_dot_r",
+          "type": "View",
+          "position": [
+            22,
+            20
+          ],
+          "size": [
+            12,
+            12
+          ]
+        },
+        {
+          "id": "win_dot_y",
+          "type": "View",
+          "position": [
+            40,
+            20
+          ],
+          "size": [
+            12,
+            12
+          ]
+        },
+        {
+          "id": "win_dot_g",
+          "type": "View",
+          "position": [
+            58,
+            20
+          ],
+          "size": [
+            12,
+            12
+          ]
+        },
+        {
+          "id": "win_badge",
+          "type": "View",
+          "position": [
+            86,
+            12
+          ],
+          "size": [
+            28,
+            28
+          ],
+          "layout": {
+            "type": "absolute"
+          },
+          "children": [
+            {
+              "id": "win_badge_text",
+              "type": "Label",
+              "position": [
+                0,
+                0
+              ],
+              "size": [
+                28,
+                28
+              ],
+              "text": "F",
+              "textAlign": "center"
+            }
+          ]
+        },
+        {
+          "id": "win_title",
+          "type": "Label",
+          "position": [
+            128,
+            0
+          ],
+          "size": [
+            360,
+            52
+          ],
+          "text": "App",
+          "textAlign": "left"
+        },
+        {
+          "id": "win_subtitle",
+          "type": "Label",
+          "position": [
+            500,
+            0
+          ],
+          "size": [
+            580,
+            52
+          ],
+          "text": "",
+          "textAlign": "left"
+        },
+        {
+          "id": "win_close",
+          "type": "Button",
+          "position": [
+            1112,
+            10
+          ],
+          "size": [
+            68,
+            32
+          ],
+          "text": "Close",
+          "events": {
+            "onClick": "@shellCloseApp"
+          }
+        },
+        {
+          "id": "win_divider",
+          "type": "View",
+          "position": [
+            0,
+            52
+          ],
+          "size": [
+            1200,
+            1
+          ]
+        },
+        {
+          "id": "app_outlet",
+          "type": "View",
+          "position": [
+            0,
+            52
+          ],
+          "size": [
+            1200,
+            508
+          ],
+          "layout": {
+            "type": "absolute"
+          },
+          "children": []
+        }
+      ],
+      "events": {}
+    },
+    {
+      "id": "menubar",
+      "type": "View",
+      "position": [
+        0,
+        0
+      ],
+      "size": [
+        1280,
+        44
+      ],
+      "layout": {
+        "type": "absolute"
+      },
+      "children": [
+        {
+          "id": "bar_logo",
+          "type": "Image",
+          "position": [
+            16,
+            9
+          ],
+          "size": [
+            26,
+            26
+          ],
+          "source": "yui-logo.png"
+        },
+        {
+          "id": "brand_app",
+          "type": "Label",
+          "position": [
+            52,
+            0
+          ],
+          "size": [
+            150,
+            44
+          ],
+          "text": "YUI Shell",
+          "textAlign": "left"
+        },
+        {
+          "id": "bar_divider",
+          "type": "View",
+          "position": [
+            212,
+            12
+          ],
+          "size": [
+            1,
+            20
+          ]
+        },
+        {
+          "id": "menu_file",
+          "type": "Button",
+          "position": [
+            228,
+            5
+          ],
+          "size": [
+            64,
+            34
+          ],
+          "text": "File",
+          "events": {
+            "onClick": "@shellMenuClick"
+          }
+        },
+        {
+          "id": "menu_edit",
+          "type": "Button",
+          "position": [
+            298,
+            5
+          ],
+          "size": [
+            64,
+            34
+          ],
+          "text": "Edit",
+          "events": {
+            "onClick": "@shellMenuClick"
+          }
+        },
+        {
+          "id": "menu_view",
+          "type": "Button",
+          "position": [
+            368,
+            5
+          ],
+          "size": [
+            68,
+            34
+          ],
+          "text": "View",
+          "events": {
+            "onClick": "@shellMenuClick"
+          }
+        },
+        {
+          "id": "menu_window",
+          "type": "Button",
+          "position": [
+            442,
+            5
+          ],
+          "size": [
+            92,
+            34
+          ],
+          "text": "Window",
+          "events": {
+            "onClick": "@shellMenuClick"
+          }
+        },
+        {
+          "id": "menu_help",
+          "type": "Button",
+          "position": [
+            540,
+            5
+          ],
+          "size": [
+            70,
+            34
+          ],
+          "text": "Help",
+          "events": {
+            "onClick": "@shellMenuClick"
+          }
+        },
+        {
+          "id": "tray_bluetooth",
+          "type": "Button",
+          "position": [
+            1032,
+            5
+          ],
+          "size": [
+            28,
+            34
+          ],
+          "icon": "/apps/yui-shell/assets/tray_bluetooth.png",
+          "iconSize": 22,
+          "events": {
+            "onClick": "@shellTrayClick"
+          }
+        },
+        {
+          "id": "tray_volume",
+          "type": "Button",
+          "position": [
+            1062,
+            5
+          ],
+          "size": [
+            28,
+            34
+          ],
+          "icon": "/apps/yui-shell/assets/tray_volume.png",
+          "iconSize": 22,
+          "events": {
+            "onClick": "@shellTrayClick"
+          }
+        },
+        {
+          "id": "tray_wifi",
+          "type": "Button",
+          "position": [
+            1092,
+            5
+          ],
+          "size": [
+            28,
+            34
+          ],
+          "icon": "/apps/yui-shell/assets/tray_wifi.png",
+          "iconSize": 22,
+          "events": {
+            "onClick": "@shellTrayClick"
+          }
+        },
+        {
+          "id": "tray_battery_text",
+          "type": "Label",
+          "position": [
+            1124,
+            0
+          ],
+          "size": [
+            36,
+            44
+          ],
+          "text": "--%",
+          "textAlign": "center"
+        },
+        {
+          "id": "tray_battery",
+          "type": "Button",
+          "position": [
+            1164,
+            5
+          ],
+          "size": [
+            28,
+            34
+          ],
+          "icon": "/apps/yui-shell/assets/tray_battery.png",
+          "iconSize": 24,
+          "events": {
+            "onClick": "@shellTrayClick"
+          }
+        },
+        {
+          "id": "tray_time",
+          "type": "Label",
+          "position": [
+            1196,
+            0
+          ],
+          "size": [
+            68,
+            44
+          ],
+          "text": "15:42",
+          "textAlign": "center"
+        },
+        {
+          "id": "menubar_bottom",
+          "type": "View",
+          "position": [
+            0,
+            43
+          ],
+          "size": [
+            1280,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "id": "quick_panel",
+      "type": "View",
+      "position": [
+        916,
+        56
+      ],
+      "size": [
+        340,
+        286
+      ],
+      "visible": false,
+      "layout": {
+        "type": "absolute"
+      },
+      "children": [
+        {
+          "id": "quick_title",
+          "type": "Label",
+          "position": [
+            22,
+            16
+          ],
+          "size": [
+            164,
+            20
+          ],
+          "text": "CONTROL CENTER",
+          "textAlign": "left"
+        },
+        {
+          "id": "quick_tile_wifi",
+          "type": "View",
+          "position": [
+            20,
+            46
+          ],
+          "size": [
+            144,
+            74
+          ],
+          "layout": {
+            "type": "absolute"
+          },
+          "children": [
+            {
+              "id": "quick_name_wifi",
+              "type": "Label",
+              "position": [
+                16,
+                14
+              ],
+              "size": [
+                104,
+                18
+              ],
+              "text": "Wi-Fi",
+              "textAlign": "left"
+            },
+            {
+              "id": "quick_value_wifi",
+              "type": "Label",
+              "position": [
+                16,
+                34
+              ],
+              "size": [
+                118,
+                26
+              ],
+              "text": "YUI-5G",
+              "textAlign": "left"
+            },
+            {
+              "id": "quick_accent_wifi",
+              "type": "View",
+              "position": [
+                116,
+                16
+              ],
+              "size": [
+                10,
+                10
+              ]
+            }
+          ]
+        },
+        {
+          "id": "quick_tile_battery",
+          "type": "View",
+          "position": [
+            176,
+            46
+          ],
+          "size": [
+            144,
+            74
+          ],
+          "layout": {
+            "type": "absolute"
+          },
+          "children": [
+            {
+              "id": "quick_name_battery",
+              "type": "Label",
+              "position": [
+                16,
+                14
+              ],
+              "size": [
+                104,
+                18
+              ],
+              "text": "Battery",
+              "textAlign": "left"
+            },
+            {
+              "id": "quick_value_battery",
+              "type": "Label",
+              "position": [
+                16,
+                34
+              ],
+              "size": [
+                118,
+                26
+              ],
+              "text": "82%",
+              "textAlign": "left"
+            },
+            {
+              "id": "quick_accent_battery",
+              "type": "View",
+              "position": [
+                116,
+                16
+              ],
+              "size": [
+                10,
+                10
+              ]
+            }
+          ]
+        },
+        {
+          "id": "quick_tile_volume",
+          "type": "View",
+          "position": [
+            20,
+            132
+          ],
+          "size": [
+            144,
+            74
+          ],
+          "layout": {
+            "type": "absolute"
+          },
+          "children": [
+            {
+              "id": "quick_name_volume",
+              "type": "Label",
+              "position": [
+                16,
+                14
+              ],
+              "size": [
+                104,
+                18
+              ],
+              "text": "Volume",
+              "textAlign": "left"
+            },
+            {
+              "id": "quick_value_volume",
+              "type": "Label",
+              "position": [
+                16,
+                34
+              ],
+              "size": [
+                118,
+                26
+              ],
+              "text": "70%",
+              "textAlign": "left"
+            },
+            {
+              "id": "quick_accent_volume",
+              "type": "View",
+              "position": [
+                116,
+                16
+              ],
+              "size": [
+                10,
+                10
+              ]
+            }
+          ]
+        },
+        {
+          "id": "quick_tile_bluetooth",
+          "type": "View",
+          "position": [
+            176,
+            132
+          ],
+          "size": [
+            144,
+            74
+          ],
+          "layout": {
+            "type": "absolute"
+          },
+          "children": [
+            {
+              "id": "quick_name_bluetooth",
+              "type": "Label",
+              "position": [
+                16,
+                14
+              ],
+              "size": [
+                104,
+                18
+              ],
+              "text": "Bluetooth",
+              "textAlign": "left"
+            },
+            {
+              "id": "quick_value_bluetooth",
+              "type": "Label",
+              "position": [
+                16,
+                34
+              ],
+              "size": [
+                118,
+                26
+              ],
+              "text": "On",
+              "textAlign": "left"
+            },
+            {
+              "id": "quick_accent_bluetooth",
+              "type": "View",
+              "position": [
+                116,
+                16
+              ],
+              "size": [
+                10,
+                10
+              ]
+            }
+          ]
+        },
+        {
+          "id": "quick_hint",
+          "type": "Label",
+          "position": [
+            22,
+            260
+          ],
+          "size": [
+            296,
+            16
+          ],
+          "text": "YUI mquickjs · JSON + JS",
+          "textAlign": "left"
+        },
+        {
+          "id": "shell_theme_btn",
+          "type": "Button",
+          "position": [
+            198,
+            10
+          ],
+          "size": [
+            122,
+            26
+          ],
+          "text": "Theme: Dark",
+          "events": {
+            "onClick": "@shellThemeClick"
+          }
+        },
+        {
+          "id": "shell_lock_btn",
+          "type": "Button",
+          "position": [
+            20,
+            220
+          ],
+          "size": [
+            144,
+            32
+          ],
+          "text": "Lock",
+          "events": {}
+        },
+        {
+          "id": "shell_logout_btn",
+          "type": "Button",
+          "position": [
+            176,
+            220
+          ],
+          "size": [
+            144,
+            32
+          ],
+          "text": "Logout",
+          "events": {}
+        }
+      ]
+    },
+    {
+      "id": "dock",
+      "type": "View",
+      "position": [
+        354,
+        634
+      ],
+      "size": [
+        571,
+        68
+      ],
+      "layout": {
+        "type": "absolute"
+      },
+      "children": [
+        {
+          "id": "dock_active_bg",
+          "type": "View",
+          "position": [
+            21,
+            5
+          ],
+          "size": [
+            54,
+            54
+          ],
+          "visible": false
+        },
+        {
+          "id": "dock_files",
+          "type": "Button",
+          "position": [
+            24,
+            8
+          ],
+          "size": [
+            48,
+            48
+          ],
+          "icon": "/apps/yui-shell/assets/dock_files.png",
+          "iconSize": 48,
+          "events": {
+            "onClick": "@shellDockClick"
+          }
+        },
+        {
+          "id": "dock_terminal",
+          "type": "Button",
+          "position": [
+            82,
+            8
+          ],
+          "size": [
+            48,
+            48
+          ],
+          "icon": "/apps/yui-shell/assets/dock_terminal.png",
+          "iconSize": 48,
+          "events": {
+            "onClick": "@shellDockClick"
+          }
+        },
+        {
+          "id": "dock_editor",
+          "type": "Button",
+          "position": [
+            140,
+            8
+          ],
+          "size": [
+            48,
+            48
+          ],
+          "icon": "/apps/yui-shell/assets/dock_editor.png",
+          "iconSize": 48,
+          "events": {
+            "onClick": "@shellDockClick"
+          }
+        },
+        {
+          "id": "dock_browser",
+          "type": "Button",
+          "position": [
+            198,
+            8
+          ],
+          "size": [
+            48,
+            48
+          ],
+          "icon": "/apps/yui-shell/assets/dock_browser.png",
+          "iconSize": 48,
+          "events": {
+            "onClick": "@shellDockClick"
+          }
+        },
+        {
+          "id": "dock_music",
+          "type": "Button",
+          "position": [
+            256,
+            8
+          ],
+          "size": [
+            48,
+            48
+          ],
+          "icon": "/apps/yui-shell/assets/dock_music.png",
+          "iconSize": 48,
+          "events": {
+            "onClick": "@shellDockClick"
+          }
+        },
+        {
+          "id": "dock_gallery",
+          "type": "Button",
+          "position": [
+            314,
+            8
+          ],
+          "size": [
+            48,
+            48
+          ],
+          "icon": "/apps/yui-shell/assets/dock_gallery.png",
+          "iconSize": 48,
+          "events": {
+            "onClick": "@shellDockClick"
+          }
+        },
+        {
+          "id": "dock_store",
+          "type": "Button",
+          "position": [
+            372,
+            8
+          ],
+          "size": [
+            48,
+            48
+          ],
+          "icon": "/apps/yui-shell/assets/dock_store.png",
+          "iconSize": 48,
+          "events": {
+            "onClick": "@shellDockClick"
+          }
+        },
+        {
+          "id": "dock_tasks",
+          "type": "Button",
+          "position": [
+            430,
+            8
+          ],
+          "size": [
+            48,
+            48
+          ],
+          "icon": "/apps/yui-shell/assets/dock_tasks.png",
+          "iconSize": 48,
+          "events": {
+            "onClick": "@shellDockClick"
+          }
+        },
+        {
+          "id": "dock_settings",
+          "type": "Button",
+          "position": [
+            499,
+            8
+          ],
+          "size": [
+            48,
+            48
+          ],
+          "icon": "/apps/yui-shell/assets/dock_settings.png",
+          "iconSize": 48,
+          "events": {
+            "onClick": "@shellDockClick"
+          }
+        },
+        {
+          "id": "dock_separator",
+          "type": "View",
+          "position": [
+            488,
+            15
+          ],
+          "size": [
+            1,
+            38
+          ]
+        },
+        {
+          "id": "dock_dot_0",
+          "type": "View",
+          "position": [
+            45,
+            58
+          ],
+          "size": [
+            6,
+            4
+          ],
+          "visible": false
+        },
+        {
+          "id": "dock_dot_1",
+          "type": "View",
+          "position": [
+            103,
+            58
+          ],
+          "size": [
+            6,
+            4
+          ],
+          "visible": false
+        },
+        {
+          "id": "dock_dot_2",
+          "type": "View",
+          "position": [
+            161,
+            58
+          ],
+          "size": [
+            6,
+            4
+          ],
+          "visible": false
+        },
+        {
+          "id": "dock_dot_3",
+          "type": "View",
+          "position": [
+            219,
+            58
+          ],
+          "size": [
+            6,
+            4
+          ],
+          "visible": false
+        },
+        {
+          "id": "dock_dot_4",
+          "type": "View",
+          "position": [
+            277,
+            58
+          ],
+          "size": [
+            6,
+            4
+          ],
+          "visible": false
+        },
+        {
+          "id": "dock_dot_5",
+          "type": "View",
+          "position": [
+            335,
+            58
+          ],
+          "size": [
+            6,
+            4
+          ],
+          "visible": false
+        },
+        {
+          "id": "dock_dot_6",
+          "type": "View",
+          "position": [
+            393,
+            58
+          ],
+          "size": [
+            6,
+            4
+          ],
+          "visible": false
+        },
+        {
+          "id": "dock_dot_7",
+          "type": "View",
+          "position": [
+            451,
+            58
+          ],
+          "size": [
+            6,
+            4
+          ],
+          "visible": false
+        },
+        {
+          "id": "dock_dot_8",
+          "type": "View",
+          "position": [
+            520,
+            58
+          ],
+          "size": [
+            6,
+            4
+          ],
+          "visible": false
+        }
+      ]
+    },
+    {
+      "id": "lock_screen",
+      "type": "View",
+      "position": [
+        0,
+        0
+      ],
+      "size": [
+        1280,
+        720
+      ],
+      "visible": false,
+      "layout": {
+        "type": "absolute"
+      },
+      "children": [
+        {
+          "id": "lock_card",
+          "type": "View",
+          "position": [
+            0,
+            0
+          ],
+          "size": [
+            1280,
+            720
+          ],
+          "layout": {
+            "type": "absolute"
+          },
+          "children": [
+            {
+              "id": "lock_background",
+              "type": "Image",
+              "position": [
+                0,
+                0
+              ],
+              "size": [
+                1280,
+                720
+              ],
+              "source": "lock_bg.jpg"
+            },
+            {
+              "id": "lock_scrim",
+              "type": "View",
+              "position": [
+                0,
+                0
+              ],
+              "size": [
+                1280,
+                720
+              ]
+            },
+            {
+              "id": "lock_hero_avatar",
+              "type": "View",
+              "variant": "lock-hero-avatar",
+              "position": [
+                600,
+                188
+              ],
+              "size": [
+                80,
+                80
+              ],
+              "layout": {
+                "type": "absolute"
+              },
+              "children": [
+                {
+                  "id": "lock_hero_initial",
+                  "type": "Label",
+                  "variant": "lock-hero-initial",
+                  "position": [
+                    0,
+                    0
+                  ],
+                  "size": [
+                    80,
+                    80
+                  ],
+                  "text": "",
+                  "textAlign": "center"
+                },
+                {
+                  "id": "lock_hero_photo",
+                  "type": "Image",
+                  "position": [
+                    0,
+                    0
+                  ],
+                  "size": [
+                    80,
+                    80
+                  ],
+                  "source": "avatars/plant.png",
+                  "style": {
+                    "radius": 40
+                  }
+                }
+              ]
+            },
+            {
+              "id": "lock_hero_name",
+              "type": "Label",
+              "variant": "lock-hero-name",
+              "position": [
+                0,
+                280
+              ],
+              "size": [
+                1280,
+                40
+              ],
+              "text": "",
+              "textAlign": "center"
+            },
+            {
+              "id": "lock_subtitle",
+              "type": "Label",
+              "variant": "lock-subtitle",
+              "position": [
+                0,
+                324
+              ],
+              "size": [
+                1280,
+                22
+              ],
+              "text": "Administrator",
+              "textAlign": "center"
+            },
+            {
+              "id": "lock_pin",
+              "type": "Input",
+              "position": [
+                500,
+                374
+              ],
+              "size": [
+                280,
+                32
+              ],
+              "placeholder": "Enter PIN",
+              "maxLength": 16,
+              "password": true
+            },
+            {
+              "id": "lock_submit_btn",
+              "type": "Button",
+              "variant": "lock-arrow",
+              "position": [
+                748,
+                376
+              ],
+              "size": [
+                28,
+                28
+              ],
+              "text": "",
+              "events": {},
+              "icon": "/apps/yui-shell/assets/lock_arrow.png",
+              "iconSize": 18,
+              "iconAlign": "center"
+            },
+            {
+              "id": "lock_hint",
+              "type": "Label",
+              "position": [
+                0,
+                424
+              ],
+              "size": [
+                1280,
+                22
+              ],
+              "text": "",
+              "textAlign": "center"
+            },
+            {
+              "id": "lock_accounts_label",
+              "type": "Label",
+              "position": [
+                48,
+                614
+              ],
+              "size": [
+                240,
+                18
+              ],
+              "text": "Accounts",
+              "textAlign": "left"
+            },
+            {
+              "id": "lock_users",
+              "type": "View",
+              "position": [
+                48,
+                640
+              ],
+              "size": [
+                772,
+                52
+              ],
+              "layout": {
+                "type": "absolute"
+              },
+              "children": [
+                {
+                  "id": "lock_user_tile_0",
+                  "type": "View",
+                  "variant": "lock-tile",
+                  "position": [
+                    0,
+                    0
+                  ],
+                  "size": [
+                    184,
+                    52
+                  ],
+                  "layout": {
+                    "type": "absolute"
+                  },
+                  "children": [
+                    {
+                      "id": "lock_user_avatar_0",
+                      "type": "View",
+                      "variant": "lock-avatar",
+                      "position": [
+                        10,
+                        8
+                      ],
+                      "size": [
+                        36,
+                        36
+                      ],
+                      "layout": {
+                        "type": "absolute"
+                      },
+                      "children": [
+                        {
+                          "id": "lock_user_initial_0",
+                          "type": "Label",
+                          "variant": "lock-user-initial",
+                          "position": [
+                            0,
+                            0
+                          ],
+                          "size": [
+                            36,
+                            36
+                          ],
+                          "text": "",
+                          "textAlign": "center"
+                        },
+                        {
+                          "id": "lock_user_photo_0",
+                          "type": "Image",
+                          "position": [
+                            0,
+                            0
+                          ],
+                          "size": [
+                            36,
+                            36
+                          ],
+                          "source": "avatars/plant.png",
+                          "style": {
+                            "radius": 18
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "lock_user_name_0",
+                      "type": "Label",
+                      "variant": "lock-user-name",
+                      "position": [
+                        56,
+                        7
+                      ],
+                      "size": [
+                        118,
+                        19
+                      ],
+                      "text": "",
+                      "textAlign": "left"
+                    },
+                    {
+                      "id": "lock_user_role_0",
+                      "type": "Label",
+                      "variant": "lock-user-role",
+                      "position": [
+                        56,
+                        26
+                      ],
+                      "size": [
+                        118,
+                        16
+                      ],
+                      "text": "",
+                      "textAlign": "left"
+                    },
+                    {
+                      "id": "lock_user_btn_0",
+                      "type": "Button",
+                      "variant": "lock-tile-hit",
+                      "position": [
+                        0,
+                        0
+                      ],
+                      "size": [
+                        184,
+                        52
+                      ],
+                      "text": "",
+                      "events": {}
+                    }
+                  ]
+                },
+                {
+                  "id": "lock_user_tile_1",
+                  "type": "View",
+                  "variant": "lock-tile",
+                  "position": [
+                    0,
+                    0
+                  ],
+                  "size": [
+                    184,
+                    52
+                  ],
+                  "layout": {
+                    "type": "absolute"
+                  },
+                  "children": [
+                    {
+                      "id": "lock_user_avatar_1",
+                      "type": "View",
+                      "variant": "lock-avatar",
+                      "position": [
+                        10,
+                        8
+                      ],
+                      "size": [
+                        36,
+                        36
+                      ],
+                      "layout": {
+                        "type": "absolute"
+                      },
+                      "children": [
+                        {
+                          "id": "lock_user_initial_1",
+                          "type": "Label",
+                          "variant": "lock-user-initial",
+                          "position": [
+                            0,
+                            0
+                          ],
+                          "size": [
+                            36,
+                            36
+                          ],
+                          "text": "",
+                          "textAlign": "center"
+                        },
+                        {
+                          "id": "lock_user_photo_1",
+                          "type": "Image",
+                          "position": [
+                            0,
+                            0
+                          ],
+                          "size": [
+                            36,
+                            36
+                          ],
+                          "source": "avatars/plant.png",
+                          "style": {
+                            "radius": 18
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "lock_user_name_1",
+                      "type": "Label",
+                      "variant": "lock-user-name",
+                      "position": [
+                        56,
+                        7
+                      ],
+                      "size": [
+                        118,
+                        19
+                      ],
+                      "text": "",
+                      "textAlign": "left"
+                    },
+                    {
+                      "id": "lock_user_role_1",
+                      "type": "Label",
+                      "variant": "lock-user-role",
+                      "position": [
+                        56,
+                        26
+                      ],
+                      "size": [
+                        118,
+                        16
+                      ],
+                      "text": "",
+                      "textAlign": "left"
+                    },
+                    {
+                      "id": "lock_user_btn_1",
+                      "type": "Button",
+                      "variant": "lock-tile-hit",
+                      "position": [
+                        0,
+                        0
+                      ],
+                      "size": [
+                        184,
+                        52
+                      ],
+                      "text": "",
+                      "events": {}
+                    }
+                  ]
+                },
+                {
+                  "id": "lock_user_tile_2",
+                  "type": "View",
+                  "variant": "lock-tile",
+                  "position": [
+                    0,
+                    0
+                  ],
+                  "size": [
+                    184,
+                    52
+                  ],
+                  "layout": {
+                    "type": "absolute"
+                  },
+                  "children": [
+                    {
+                      "id": "lock_user_avatar_2",
+                      "type": "View",
+                      "variant": "lock-avatar",
+                      "position": [
+                        10,
+                        8
+                      ],
+                      "size": [
+                        36,
+                        36
+                      ],
+                      "layout": {
+                        "type": "absolute"
+                      },
+                      "children": [
+                        {
+                          "id": "lock_user_initial_2",
+                          "type": "Label",
+                          "variant": "lock-user-initial",
+                          "position": [
+                            0,
+                            0
+                          ],
+                          "size": [
+                            36,
+                            36
+                          ],
+                          "text": "",
+                          "textAlign": "center"
+                        },
+                        {
+                          "id": "lock_user_photo_2",
+                          "type": "Image",
+                          "position": [
+                            0,
+                            0
+                          ],
+                          "size": [
+                            36,
+                            36
+                          ],
+                          "source": "avatars/plant.png",
+                          "style": {
+                            "radius": 18
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "lock_user_name_2",
+                      "type": "Label",
+                      "variant": "lock-user-name",
+                      "position": [
+                        56,
+                        7
+                      ],
+                      "size": [
+                        118,
+                        19
+                      ],
+                      "text": "",
+                      "textAlign": "left"
+                    },
+                    {
+                      "id": "lock_user_role_2",
+                      "type": "Label",
+                      "variant": "lock-user-role",
+                      "position": [
+                        56,
+                        26
+                      ],
+                      "size": [
+                        118,
+                        16
+                      ],
+                      "text": "",
+                      "textAlign": "left"
+                    },
+                    {
+                      "id": "lock_user_btn_2",
+                      "type": "Button",
+                      "variant": "lock-tile-hit",
+                      "position": [
+                        0,
+                        0
+                      ],
+                      "size": [
+                        184,
+                        52
+                      ],
+                      "text": "",
+                      "events": {}
+                    }
+                  ]
+                },
+                {
+                  "id": "lock_user_tile_3",
+                  "type": "View",
+                  "variant": "lock-tile",
+                  "position": [
+                    0,
+                    0
+                  ],
+                  "size": [
+                    184,
+                    52
+                  ],
+                  "layout": {
+                    "type": "absolute"
+                  },
+                  "children": [
+                    {
+                      "id": "lock_user_avatar_3",
+                      "type": "View",
+                      "variant": "lock-avatar",
+                      "position": [
+                        10,
+                        8
+                      ],
+                      "size": [
+                        36,
+                        36
+                      ],
+                      "layout": {
+                        "type": "absolute"
+                      },
+                      "children": [
+                        {
+                          "id": "lock_user_initial_3",
+                          "type": "Label",
+                          "variant": "lock-user-initial",
+                          "position": [
+                            0,
+                            0
+                          ],
+                          "size": [
+                            36,
+                            36
+                          ],
+                          "text": "",
+                          "textAlign": "center"
+                        },
+                        {
+                          "id": "lock_user_photo_3",
+                          "type": "Image",
+                          "position": [
+                            0,
+                            0
+                          ],
+                          "size": [
+                            36,
+                            36
+                          ],
+                          "source": "avatars/plant.png",
+                          "style": {
+                            "radius": 18
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "lock_user_name_3",
+                      "type": "Label",
+                      "variant": "lock-user-name",
+                      "position": [
+                        56,
+                        7
+                      ],
+                      "size": [
+                        118,
+                        19
+                      ],
+                      "text": "",
+                      "textAlign": "left"
+                    },
+                    {
+                      "id": "lock_user_role_3",
+                      "type": "Label",
+                      "variant": "lock-user-role",
+                      "position": [
+                        56,
+                        26
+                      ],
+                      "size": [
+                        118,
+                        16
+                      ],
+                      "text": "",
+                      "textAlign": "left"
+                    },
+                    {
+                      "id": "lock_user_btn_3",
+                      "type": "Button",
+                      "variant": "lock-tile-hit",
+                      "position": [
+                        0,
+                        0
+                      ],
+                      "size": [
+                        184,
+                        52
+                      ],
+                      "text": "",
+                      "events": {}
+                    }
+                  ]
+                },
+                {
+                  "id": "lock_user_tile_4",
+                  "type": "View",
+                  "variant": "lock-tile",
+                  "position": [
+                    0,
+                    0
+                  ],
+                  "size": [
+                    184,
+                    52
+                  ],
+                  "layout": {
+                    "type": "absolute"
+                  },
+                  "children": [
+                    {
+                      "id": "lock_user_avatar_4",
+                      "type": "View",
+                      "variant": "lock-avatar",
+                      "position": [
+                        10,
+                        8
+                      ],
+                      "size": [
+                        36,
+                        36
+                      ],
+                      "layout": {
+                        "type": "absolute"
+                      },
+                      "children": [
+                        {
+                          "id": "lock_user_initial_4",
+                          "type": "Label",
+                          "variant": "lock-user-initial",
+                          "position": [
+                            0,
+                            0
+                          ],
+                          "size": [
+                            36,
+                            36
+                          ],
+                          "text": "",
+                          "textAlign": "center"
+                        },
+                        {
+                          "id": "lock_user_photo_4",
+                          "type": "Image",
+                          "position": [
+                            0,
+                            0
+                          ],
+                          "size": [
+                            36,
+                            36
+                          ],
+                          "source": "avatars/plant.png",
+                          "style": {
+                            "radius": 18
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "lock_user_name_4",
+                      "type": "Label",
+                      "variant": "lock-user-name",
+                      "position": [
+                        56,
+                        7
+                      ],
+                      "size": [
+                        118,
+                        19
+                      ],
+                      "text": "",
+                      "textAlign": "left"
+                    },
+                    {
+                      "id": "lock_user_role_4",
+                      "type": "Label",
+                      "variant": "lock-user-role",
+                      "position": [
+                        56,
+                        26
+                      ],
+                      "size": [
+                        118,
+                        16
+                      ],
+                      "text": "",
+                      "textAlign": "left"
+                    },
+                    {
+                      "id": "lock_user_btn_4",
+                      "type": "Button",
+                      "variant": "lock-tile-hit",
+                      "position": [
+                        0,
+                        0
+                      ],
+                      "size": [
+                        184,
+                        52
+                      ],
+                      "text": "",
+                      "events": {}
+                    }
+                  ]
+                },
+                {
+                  "id": "lock_user_tile_5",
+                  "type": "View",
+                  "variant": "lock-tile",
+                  "position": [
+                    0,
+                    0
+                  ],
+                  "size": [
+                    184,
+                    52
+                  ],
+                  "layout": {
+                    "type": "absolute"
+                  },
+                  "children": [
+                    {
+                      "id": "lock_user_avatar_5",
+                      "type": "View",
+                      "variant": "lock-avatar",
+                      "position": [
+                        10,
+                        8
+                      ],
+                      "size": [
+                        36,
+                        36
+                      ],
+                      "layout": {
+                        "type": "absolute"
+                      },
+                      "children": [
+                        {
+                          "id": "lock_user_initial_5",
+                          "type": "Label",
+                          "variant": "lock-user-initial",
+                          "position": [
+                            0,
+                            0
+                          ],
+                          "size": [
+                            36,
+                            36
+                          ],
+                          "text": "",
+                          "textAlign": "center"
+                        },
+                        {
+                          "id": "lock_user_photo_5",
+                          "type": "Image",
+                          "position": [
+                            0,
+                            0
+                          ],
+                          "size": [
+                            36,
+                            36
+                          ],
+                          "source": "avatars/plant.png",
+                          "style": {
+                            "radius": 18
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "lock_user_name_5",
+                      "type": "Label",
+                      "variant": "lock-user-name",
+                      "position": [
+                        56,
+                        7
+                      ],
+                      "size": [
+                        118,
+                        19
+                      ],
+                      "text": "",
+                      "textAlign": "left"
+                    },
+                    {
+                      "id": "lock_user_role_5",
+                      "type": "Label",
+                      "variant": "lock-user-role",
+                      "position": [
+                        56,
+                        26
+                      ],
+                      "size": [
+                        118,
+                        16
+                      ],
+                      "text": "",
+                      "textAlign": "left"
+                    },
+                    {
+                      "id": "lock_user_btn_5",
+                      "type": "Button",
+                      "variant": "lock-tile-hit",
+                      "position": [
+                        0,
+                        0
+                      ],
+                      "size": [
+                        184,
+                        52
+                      ],
+                      "text": "",
+                      "events": {}
+                    }
+                  ]
+                },
+                {
+                  "id": "lock_user_tile_6",
+                  "type": "View",
+                  "variant": "lock-tile",
+                  "position": [
+                    0,
+                    0
+                  ],
+                  "size": [
+                    184,
+                    52
+                  ],
+                  "layout": {
+                    "type": "absolute"
+                  },
+                  "children": [
+                    {
+                      "id": "lock_user_avatar_6",
+                      "type": "View",
+                      "variant": "lock-avatar",
+                      "position": [
+                        10,
+                        8
+                      ],
+                      "size": [
+                        36,
+                        36
+                      ],
+                      "layout": {
+                        "type": "absolute"
+                      },
+                      "children": [
+                        {
+                          "id": "lock_user_initial_6",
+                          "type": "Label",
+                          "variant": "lock-user-initial",
+                          "position": [
+                            0,
+                            0
+                          ],
+                          "size": [
+                            36,
+                            36
+                          ],
+                          "text": "",
+                          "textAlign": "center"
+                        },
+                        {
+                          "id": "lock_user_photo_6",
+                          "type": "Image",
+                          "position": [
+                            0,
+                            0
+                          ],
+                          "size": [
+                            36,
+                            36
+                          ],
+                          "source": "avatars/plant.png",
+                          "style": {
+                            "radius": 18
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "lock_user_name_6",
+                      "type": "Label",
+                      "variant": "lock-user-name",
+                      "position": [
+                        56,
+                        7
+                      ],
+                      "size": [
+                        118,
+                        19
+                      ],
+                      "text": "",
+                      "textAlign": "left"
+                    },
+                    {
+                      "id": "lock_user_role_6",
+                      "type": "Label",
+                      "variant": "lock-user-role",
+                      "position": [
+                        56,
+                        26
+                      ],
+                      "size": [
+                        118,
+                        16
+                      ],
+                      "text": "",
+                      "textAlign": "left"
+                    },
+                    {
+                      "id": "lock_user_btn_6",
+                      "type": "Button",
+                      "variant": "lock-tile-hit",
+                      "position": [
+                        0,
+                        0
+                      ],
+                      "size": [
+                        184,
+                        52
+                      ],
+                      "text": "",
+                      "events": {}
+                    }
+                  ]
+                },
+                {
+                  "id": "lock_user_tile_7",
+                  "type": "View",
+                  "variant": "lock-tile",
+                  "position": [
+                    0,
+                    0
+                  ],
+                  "size": [
+                    184,
+                    52
+                  ],
+                  "layout": {
+                    "type": "absolute"
+                  },
+                  "children": [
+                    {
+                      "id": "lock_user_avatar_7",
+                      "type": "View",
+                      "variant": "lock-avatar",
+                      "position": [
+                        10,
+                        8
+                      ],
+                      "size": [
+                        36,
+                        36
+                      ],
+                      "layout": {
+                        "type": "absolute"
+                      },
+                      "children": [
+                        {
+                          "id": "lock_user_initial_7",
+                          "type": "Label",
+                          "variant": "lock-user-initial",
+                          "position": [
+                            0,
+                            0
+                          ],
+                          "size": [
+                            36,
+                            36
+                          ],
+                          "text": "",
+                          "textAlign": "center"
+                        },
+                        {
+                          "id": "lock_user_photo_7",
+                          "type": "Image",
+                          "position": [
+                            0,
+                            0
+                          ],
+                          "size": [
+                            36,
+                            36
+                          ],
+                          "source": "avatars/plant.png",
+                          "style": {
+                            "radius": 18
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "lock_user_name_7",
+                      "type": "Label",
+                      "variant": "lock-user-name",
+                      "position": [
+                        56,
+                        7
+                      ],
+                      "size": [
+                        118,
+                        19
+                      ],
+                      "text": "",
+                      "textAlign": "left"
+                    },
+                    {
+                      "id": "lock_user_role_7",
+                      "type": "Label",
+                      "variant": "lock-user-role",
+                      "position": [
+                        56,
+                        26
+                      ],
+                      "size": [
+                        118,
+                        16
+                      ],
+                      "text": "",
+                      "textAlign": "left"
+                    },
+                    {
+                      "id": "lock_user_btn_7",
+                      "type": "Button",
+                      "variant": "lock-tile-hit",
+                      "position": [
+                        0,
+                        0
+                      ],
+                      "size": [
+                        184,
+                        52
+                      ],
+                      "text": "",
+                      "events": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

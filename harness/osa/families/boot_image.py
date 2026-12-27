@@ -13,8 +13,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from .. import assembly, builder, compile_pool, spec, util
-from .firmware_image import _build_cflags, _write_build_info_header
+from .. import assembly, builder, compile_pool, image_config, spec, util
 from .stub import not_implemented
 
 CFLAGS = [
@@ -341,7 +340,7 @@ def build(
     user_backend = spec.resolve_user_backend(family)
     cflags = list(CFLAGS)
     try:
-        cflags = _build_cflags(build_cfg, cflags)
+        cflags = image_config.build_cflags(build_cfg, cflags)
     except ValueError as exc:
         return {
             "ok": False,
@@ -355,7 +354,7 @@ def build(
     info_dir = out_dir / "build"
     info_dir.mkdir(parents=True, exist_ok=True)
     info_header = info_dir / "oa_build_info.h"
-    _write_build_info_header(
+    image_config.write_build_info_header(
         info_header, system, plan.get("platform") or {}
     )
     cflags += ["-include", str(info_header)]

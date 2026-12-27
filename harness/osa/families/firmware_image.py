@@ -15,7 +15,7 @@ import zlib
 from collections.abc import Callable
 from pathlib import Path
 
-from .. import assembly, binding_plan, builder, codegen_c, compile_pool, run_config as run_config_mod, spec, util
+from .. import assembly, binding_plan, builder, codegen_c, compile_pool, image_config, run_config as run_config_mod, spec, util
 from ..uboot_script import make_script_image
 from ..ext2_image import (
     BLOCK_SIZE as EXT2_BLOCK_SIZE,
@@ -162,42 +162,6 @@ CFLAGS_USER = CFLAGS + USER_CFLAGS
 OPT_LEVELS = ("0", "1", "2", "3")
 
 
-def _build_cflags(build_cfg: dict, base_cflags: list[str]) -> list[str]:
-    flags = list(base_cflags)
-
-    def _text_list(value) -> list[str]:
-        if value is None:
-            return []
-        if isinstance(value, str):
-            return [value] if value else []
-        if isinstance(value, (list, tuple)):
-            return [str(item) for item in value if str(item)]
-        return []
-
-    opt_level = build_cfg.get("opt_level")
-    if opt_level is not None:
-        level = str(opt_level).strip()
-        if level.startswith("-O"):
-            level = level[2:]
-        elif level.startswith("O") or level.startswith("o"):
-            level = level[1:]
-        if level not in OPT_LEVELS:
-            raise ValueError(
-                f"unsupported build.opt_level {opt_level!r}; "
-                f"expected one of {', '.join(OPT_LEVELS)}"
-            )
-        replacement = f"-O{level}"
-        for index, flag in enumerate(flags):
-            if flag.startswith("-O"):
-                flags[index] = replacement
-                break
-        else:
-            flags.append(replacement)
-    for flag in _text_list(build_cfg.get("cflags")):
-        flags.append(flag)
-    return flags
-
-
 EXTRA_BIN = [
     Path(r"E:\soft\msys2\ucrt64\bin"),
     Path(r"C:\msys64\ucrt64\bin"),
@@ -315,7 +279,7 @@ def _with_response_file(command: list[str], rsp_path: Path) -> list[str]:
     for arg in command[prefix:]:
         text = str(arg)
         lines.append('"' + text.replace('"', '\\"') + '"' if " " in text else text)
-    rsp_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    util.write_text_if_changed(rsp_path, "\n".join(lines) + "\n")
     return [*command[:prefix], "@" + str(rsp_path)]
 
 
@@ -752,6 +716,17 @@ def _create_disks(image_dir: Path, run_cfg: dict,
             format_oafs2(path)
 
 
+def _expand_source_dir(source_root: Path, raw_path: str) -> list[tuple[str, bytes]]:
+    out: list[tuple[str, bytes]] = []
+    for path in sorted(source_root.rglob("*")):
+        if not path.is_file():
+            continue
+        rel = path.relative_to(source_root).as_posix()
+        dst = f"{raw_path}/{rel}" if raw_path else rel
+        out.append((dst, path.read_bytes()))
+    return out
+
+
 def _expand_user_files(
     root: Path,
     user_images: dict[str, bytes],
@@ -768,9 +743,12 @@ def _expand_user_files(
             source_path = Path(str(entry["source"]))
             if not source_path.is_absolute():
                 source_path = root / source_path
-            if not source_path.is_file():
+            if source_path.is_dir():
+                out.extend(_expand_source_dir(source_path, raw_path))
+            elif source_path.is_file():
+                out.append((raw_path, source_path.read_bytes()))
+            else:
                 raise RuntimeError(f"user_files source not found: {source_path}")
-            out.append((raw_path, source_path.read_bytes()))
             continue
         if entry.get("source_dir") is not None:
             source_root = Path(str(entry["source_dir"]))
@@ -780,12 +758,7 @@ def _expand_user_files(
                 raise RuntimeError(
                     f"user_files source_dir not found: {source_root}"
                 )
-            for path in sorted(source_root.rglob("*")):
-                if not path.is_file():
-                    continue
-                rel = path.relative_to(source_root).as_posix()
-                dst = f"{raw_path}/{rel}" if raw_path else rel
-                out.append((dst, path.read_bytes()))
+            out.extend(_expand_source_dir(source_root, raw_path))
             continue
         if not raw_path:
             continue
@@ -824,40 +797,13 @@ def _install_user_files(
                 continue
             base_lba = int(fmt.get("lba", 114688))
             for path, data in expanded:
-                install_ext2_file(disk_path, path, data, base_lba)
+                mode = (0o100600 if (
+                    path.endswith("/users.json") or path == "users.json" or
+                    path.endswith("/users.seed.json") or path == "users.seed.json" or
+                    path.endswith("/login.conf") or path == "login.conf"
+                ) else None)
+                install_ext2_file(disk_path, path, data, base_lba, mode=mode)
             return
-
-
-def _fstab_text(run_cfg: dict, app_layout: dict) -> str | None:
-    """Render image /etc/fstab from run mounts and app mount configs."""
-    lines: list[str] = []
-    bind_lines: list[str] = []
-    for mount in run_cfg.get("mounts") or []:
-        path = str(mount.get("path") or "")
-        source = str(mount.get("source") or "")
-        if path.startswith("/") and source.startswith("/"):
-            bind_lines.append(f"{path} {source}")
-    if bind_lines:
-        lines.append("# target source")
-        lines.extend(bind_lines)
-
-    device_lines: list[str] = []
-    for app in (app_layout.get("apps") or {}).values():
-        for mount in app.get("mounts") or []:
-            if not isinstance(mount, dict):
-                continue
-            device = str(mount.get("device") or "")
-            path = str(mount.get("path") or "")
-            fs = str(mount.get("fs") or "")
-            if device and path.startswith("/") and fs:
-                device_lines.append(f"{device} {path} {fs}")
-    if device_lines:
-        lines.append("# device mountpoint fs")
-        lines.extend(device_lines)
-
-    if not lines:
-        return None
-    return "\n".join(lines) + "\n"
 
 
 def _resolve_providers(root: Path, system: dict) -> dict[str, str]:
@@ -1043,120 +989,6 @@ def _resolve_user_app(
     }
 
 
-def _c_string(value: object) -> str:
-    text = str(value if value is not None else "")
-    text = text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ")
-    return f'"{text}"'
-
-
-def _write_assembly_header(path: Path, plan: dict) -> None:
-    domains = list((plan.get("domains") or {}).items())
-    instances = list((plan.get("instances") or {}).values())
-    links = list(plan.get("links") or [])
-    lines = [
-        "/* Generated from AssemblyPlan; do not edit. */",
-        "#ifndef OA_ASSEMBLY_GENERATED_H",
-        "#define OA_ASSEMBLY_GENERATED_H",
-        "",
-        "typedef struct {",
-        "    const char *name;",
-        "    const char *kind;",
-        "    const char *entry;",
-        "} oa_assembly_domain_t;",
-        "",
-        "typedef struct {",
-        "    const char *name;",
-        "    const char *component;",
-        "    const char *domain;",
-        "    const char *implementation;",
-        "    int endpoint;",
-        "    int device_id;",
-        "} oa_assembly_instance_t;",
-        "",
-        "typedef struct {",
-        "    const char *consumer;",
-        "    const char *interface_id;",
-        "    const char *provider;",
-        "    const char *binding;",
-        "    const char *transport;",
-        "    const char *address;",
-        "} oa_assembly_link_t;",
-        "",
-    ]
-    if domains:
-        lines.append("static const oa_assembly_domain_t g_oa_domains[] = {")
-        for name, info in domains:
-            lines.append(
-                "    {"
-                + ", ".join(
-                    [
-                        _c_string(name),
-                        _c_string(info.get("kind")),
-                        _c_string(info.get("entry") or ""),
-                    ]
-                )
-                + "},"
-            )
-        lines.append("};")
-    else:
-        lines.append(
-            "static const oa_assembly_domain_t g_oa_domains[] = {{\"\", \"\", \"\"}};"
-        )
-    lines.append(f"#define OA_ASSEMBLY_DOMAIN_COUNT {len(domains)}")
-    lines.append("")
-    if instances:
-        lines.append("static const oa_assembly_instance_t g_oa_instances[] = {")
-        for info in instances:
-            lines.append(
-                "    {"
-                + ", ".join(
-                    [
-                        _c_string(info.get("name")),
-                        _c_string(info.get("component")),
-                        _c_string(info.get("domain")),
-                        _c_string(info.get("implementation") or ""),
-                        str(int(info.get("endpoint") or 0)),
-                        str(int(info.get("device_id") or 0)),
-                    ]
-                )
-                + "},"
-            )
-        lines.append("};")
-    else:
-        lines.append(
-            "static const oa_assembly_instance_t g_oa_instances[] = "
-            "{{\"\", \"\", \"\", \"\", 0, 0}};"
-        )
-    lines.append(f"#define OA_ASSEMBLY_INSTANCE_COUNT {len(instances)}")
-    lines.append("")
-    if links:
-        lines.append("static const oa_assembly_link_t g_oa_links[] = {")
-        for link in links:
-            lines.append(
-                "    {"
-                + ", ".join(
-                    [
-                        _c_string(link.get("consumer")),
-                        _c_string(link.get("interface")),
-                        _c_string(link.get("provider")),
-                        _c_string(link.get("binding")),
-                        _c_string(link.get("transport") or ""),
-                        _c_string(link.get("address") or ""),
-                    ]
-                )
-                + "},"
-            )
-        lines.append("};")
-    else:
-        lines.append(
-            "static const oa_assembly_link_t g_oa_links[] = "
-            "{{\"\", \"\", \"\", \"\", \"\", \"\"}};"
-        )
-    lines.append(f"#define OA_ASSEMBLY_LINK_COUNT {len(links)}")
-    lines += ["", "#endif /* OA_ASSEMBLY_GENERATED_H */", ""]
-    path.write_text("\n".join(lines), encoding="utf-8")
-
-
 def _embedded_app_symbol(
     name: str, embed_all: bool, embedded: set[str]
 ) -> str | None:
@@ -1257,7 +1089,7 @@ def _write_kernel_apps_header(
                 "    {"
                 + ", ".join(
                     [
-                        _c_string(name),
+                        image_config.c_string(name),
                         elf_expr,
                         size_expr,
                         str(endpoint),
@@ -1278,64 +1110,7 @@ def _write_kernel_apps_header(
         )
         lines.append("#define OA_KERNEL_APP_COUNT 0")
     lines += ["", "#endif /* OA_KERNEL_APPS_GENERATED_H */", ""]
-    path.write_text("\n".join(lines), encoding="utf-8")
-
-
-def _write_build_info_header(path: Path, system: dict, platform: dict) -> None:
-    meta = system.get("metadata") or {}
-    board = platform.get("board") or {}
-    cpu = platform.get("cpu") or {}
-
-    model = str(cpu.get("model") or "unknown cpu")
-    display_names = {
-        "cortex-a76": "Cortex-A76",
-        "cortex-a55": "Cortex-A55",
-        "cortex-a53": "Cortex-A53",
-        "cortex-a35": "Cortex-A35",
-        "cortex-a9": "Cortex-A9",
-        "cortex-a8": "Cortex-A8",
-        "cortex-a7": "Cortex-A7",
-        "cortex-a15": "Cortex-A15",
-        "arm926": "ARM926EJ-S",
-        "arm926ej-s": "ARM926EJ-S",
-        "arm1176": "ARM1176EJ-S",
-        "rv64": "RV64",
-        "riscv64": "RV64",
-        "x86_64": "x86-64",
-        "qemu64": "QEMU64",
-        "x86": "x86",
-        "qemu32": "QEMU32",
-    }
-    cpu_text = display_names.get(model.lower(), model)
-    if cpu.get("cores"):
-        cpu_text += f" x{cpu['cores']}"
-    if cpu.get("clock"):
-        cpu_text += f" @ {cpu['clock']}"
-
-    board_name = str(board.get("model") or platform.get("id") or "unknown board")
-    soc = board.get("soc")
-    board_text = f"{board_name} ({soc})" if soc else board_name
-    firmware = board.get("firmware") or platform.get("firmware") or "baremetal"
-    homepage = (
-        meta.get("homepage")
-        or meta.get("repository")
-        or "https://github.com/evilbinary/OS-Anything"
-    )
-
-    lines = [
-        "#ifndef OA_BUILD_INFO_H",
-        "#define OA_BUILD_INFO_H",
-        f"#define OA_SYSTEM_NAME {_c_string(meta.get('name') or 'OS-Anything')}",
-        f"#define OA_SYSTEM_VERSION {_c_string(meta.get('version') or '0.0.0')}",
-        f"#define OA_PROJECT_URL {_c_string(homepage)}",
-        f"#define OA_PROJECT_AUTHOR {_c_string(meta.get('author') or '')}",
-        f"#define OA_BOARD_SUMMARY {_c_string(board_text)}",
-        f"#define OA_FIRMWARE_NAME {_c_string(firmware)}",
-        f"#define OA_CPU_SUMMARY {_c_string(cpu_text)}",
-        f"#define OA_PLATFORM_ID {_c_string(platform.get('id') or '')}",
-        "#endif",
-    ]
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    util.write_text_if_changed(path, "\n".join(lines))
 
 
 def _write_user_elf_c(path: Path, symbol: str, data: bytes) -> None:
@@ -1345,7 +1120,7 @@ def _write_user_elf_c(path: Path, symbol: str, data: bytes) -> None:
         lines.append("    " + ", ".join(f"0x{byte:02x}" for byte in chunk) + ",")
     lines.append("};")
     lines.append(f"const unsigned long {symbol}_size = {len(data)};")
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    util.write_text_if_changed(path, "\n".join(lines) + "\n")
 
 
 def _disk_args(run_cfg: dict, prefix: str) -> str:
@@ -1851,7 +1626,16 @@ def _build_fingerprint(
             source_path = Path(str(source))
             if not source_path.is_absolute():
                 source_path = root / source_path
-            if source_path.is_file():
+            if source_path.is_dir():
+                for path in sorted(source_path.rglob("*")):
+                    if not path.is_file():
+                        continue
+                    rel = path.relative_to(source_path).as_posix()
+                    add(
+                        f"user_dir:{str(entry.get('path') or '')}/{rel}",
+                        path.read_bytes(),
+                    )
+            elif source_path.is_file():
                 add(f"user_file:{source_path.relative_to(root).as_posix()}",
                     source_path.read_bytes())
         source_dir = entry.get("source_dir")
@@ -1927,7 +1711,7 @@ def build(
     try:
         flag_build_cfg = dict(family.get("build") or {})
         flag_build_cfg.update(system.get("build") or {})
-        cflags = _build_cflags(flag_build_cfg, cflags)
+        cflags = image_config.build_cflags(flag_build_cfg, cflags)
     except ValueError as exc:
         return _error(str(exc))
 
@@ -2198,11 +1982,11 @@ def build(
     build_dir = out_dir / "build"
     build_dir.mkdir(parents=True, exist_ok=True)
     info_header = build_dir / "oa_build_info.h"
-    _write_build_info_header(
+    image_config.write_build_info_header(
         info_header, system, plan.get("platform") or {}
     )
     if assembly_plan:
-        _write_assembly_header(build_dir / "oa_assembly.generated.h", assembly_plan)
+        image_config.write_assembly_header(build_dir / "oa_assembly.generated.h", assembly_plan)
     codegen_c.write_common_headers(build_dir, app_layout)
     info_flags = ["-include", str(info_header)]
     image_dir = out_dir / "image"
@@ -2743,11 +2527,11 @@ def build(
             else:
                 data = bytes(size)
             ext2_files.append({"path": file_spec["path"], "data": data})
-        fstab = _fstab_text(run_cfg, app_layout)
-        if fstab is not None:
+        for generated in image_config.image_config_files(
+                system, assembly_plan, run_cfg, app_layout):
             ext2_files.append({
-                "path": "etc/fstab",
-                "data": fstab.encode("utf-8"),
+                "path": generated["path"],
+                "data": generated["data"],
             })
         _install_user_files(
             image_dir,

@@ -1,0 +1,32 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-25
+
+apiVersion: osa/v0
+kind: Component
+id: identity-selftest
+role: app
+version: 0.1.0
+status: experimental
+description: "identity-qemu 启动与自测应用：拉起 service/console，在 EL0 运行 identity/policy/audit 核心闭环（默认管理员、PIN 登录、会话锁屏/解锁、账号管理与 RBAC 拒绝、访客、审计查询与 JSONL），输出 [identity-selftest]/[identity-audit] 序列日志。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: [identity.v1, policy.v1, audit.v1]
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/main.c
+    description: AArch64 EL0 identity/policy/audit selftest and boot launcher

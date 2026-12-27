@@ -155,6 +155,12 @@ static int backend_create(vfs_node_t *dir, const char *name, int type,
     if (id < 0) {
         return id;
     }
+    if (ctx->fs->chown) {
+        int orc = ctx->fs->chown(id, (int)vfs_caller_uid(), 0);
+        if (orc < 0) {
+            return orc;
+        }
+    }
     return backend_fill(out, ctx, id, path);
 }
 
@@ -235,6 +241,29 @@ static int backend_stat(vfs_node_t *node, oa_vfs_stat_t *out) {
     return ctx->fs->stat(node->id, out);
 }
 
+static int backend_chmod(vfs_node_t *node, unsigned int mode) {
+    if (!node) {
+        return -22;
+    }
+    vfs_mount_ctx_t *ctx = (vfs_mount_ctx_t *)node->ctx;
+    if (!ctx || !ctx->fs || !ctx->fs->chmod) {
+        return -95;
+    }
+    return ctx->fs->chmod(node->id, mode);
+}
+
+static int backend_chown(vfs_node_t *node, int uid, int gid, int follow) {
+    (void)follow;
+    if (!node) {
+        return -22;
+    }
+    vfs_mount_ctx_t *ctx = (vfs_mount_ctx_t *)node->ctx;
+    if (!ctx || !ctx->fs || !ctx->fs->chown) {
+        return -95;
+    }
+    return ctx->fs->chown(node->id, uid, gid);
+}
+
 static long backend_readdir(vfs_node_t *node, unsigned long index,
                             oa_vfs_dirent_t *out) {
     if (!node || !out) {
@@ -269,6 +298,8 @@ static const vfs_node_ops_t g_disk_node_ops = {
     .stat = backend_stat,
     .readdir = backend_readdir,
     .sync = backend_sync,
+    .chmod = backend_chmod,
+    .chown = backend_chown,
 };
 
 static vfs_mount_ctx_t g_oafs2_mount;

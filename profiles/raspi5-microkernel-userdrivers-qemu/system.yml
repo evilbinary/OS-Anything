@@ -99,7 +99,7 @@ verify:
     - "[shell] echo: microkernel shell"
     - "[shell] ticks:"
     - "[shell] ps:"
-    - "PID  PPID NAME      STATE     CPU LEVEL MEM     EXIT"
+    - "PID  PPID NAME            STATE     CPU LEVEL MEM     EXIT  CPU% UID"
     - "console   "
     - "shell     "
     - "vfs       "

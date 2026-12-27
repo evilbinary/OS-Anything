@@ -1,0 +1,20 @@
+{
+  "packages": [
+    {
+      "id": "calculator",
+      "title": "Calculator",
+      "badge": "C",
+      "description": "Arithmetic calculator built with JSON UI + JavaScript.",
+      "meta": "v1.0.0 · calculator app package · local",
+      "source": "/apps/yui-shell/store/packages/calculator"
+    },
+    {
+      "id": "notes",
+      "title": "Notes",
+      "badge": "N",
+      "description": "Quick notes with editable document and live char count.",
+      "meta": "v1.0.0 · notes app package · local",
+      "source": "/apps/yui-shell/store/packages/notes"
+    }
+  ]
+}

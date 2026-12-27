@@ -18,6 +18,7 @@
 #define RASPI2_LOCAL_BASE 0x40000000UL
 #define RASPI2_LOCAL_SIZE 0x00100000UL
 
+#define RASPI2_PM_BASE (RASPI2_PERIPH_BASE + 0x00100000UL)
 #define RASPI2_UART0_BASE 0x3F201000UL
 #define RASPI2_UART_CLOCK 48000000UL
 #define RASPI2_LEGACY_IC_BASE 0x3F00B200UL
@@ -76,4 +77,12 @@ void boot_main(void) {
     oa_boot_banner(info.ram_size, freq);
     serial_puts("platform raspi2-qemu\n");
     kernel_main(&info);
+}
+
+int oa_board_poweroff(void) {
+    /* BCM2836 PM watchdog: RSTS=halt partition 63, RSTC=full reset. */
+    volatile unsigned int *pm = (volatile unsigned int *)RASPI2_PM_BASE;
+    pm[0x20 / 4] = 0x5A000555U; /* PM_RSTS: halt */
+    pm[0x1C / 4] = 0x5A000020U; /* PM_RSTC: full reset */
+    return 1;
 }

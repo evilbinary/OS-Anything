@@ -1,0 +1,126 @@
+--- a/src/layer_properties.c
++++ b/src/layer_properties.c
+@@ -507,6 +507,60 @@
+     return 1;
+ }
+ 
++static int handle_backdrop_filter(Layer* layer, cJSON* value, int is_creating) {
++    (void)is_creating;
++    if (!layer || !value) return 0;
++    layer->backdrop_filter = cJSON_IsTrue(value) ? 1 : 0;
++    if (layer->backdrop_filter) {
++        if (layer->blur_radius <= 0) layer->blur_radius = 10;
++        if (layer->saturation <= 0.0f) layer->saturation = 1.0f;
++        if (layer->brightness <= 0.0f) layer->brightness = 1.0f;
++    }
++    mark_layer_dirty(layer, DIRTY_STYLE | DIRTY_COLOR);
++    return 1;
++}
++
++static int handle_blur_radius(Layer* layer, cJSON* value, int is_creating) {
++    (void)is_creating;
++    if (!layer || !cJSON_IsNumber(value)) return 0;
++    layer->blur_radius = value->valueint;
++    mark_layer_dirty(layer, DIRTY_STYLE | DIRTY_COLOR);
++    return 1;
++}
++
++static int handle_saturation(Layer* layer, cJSON* value, int is_creating) {
++    (void)is_creating;
++    if (!layer || !cJSON_IsNumber(value)) return 0;
++    layer->saturation = (float)value->valuedouble;
++    mark_layer_dirty(layer, DIRTY_STYLE | DIRTY_COLOR);
++    return 1;
++}
++
++static int handle_brightness(Layer* layer, cJSON* value, int is_creating) {
++    (void)is_creating;
++    if (!layer || !cJSON_IsNumber(value)) return 0;
++    layer->brightness = (float)value->valuedouble;
++    mark_layer_dirty(layer, DIRTY_STYLE | DIRTY_COLOR);
++    return 1;
++}
++
++static int handle_image_mode(Layer* layer, cJSON* value, int is_creating) {
++    (void)is_creating;
++    if (!layer || !cJSON_IsString(value)) return 0;
++    const char* mode = value->valuestring;
++    if (strcmp(mode, "fit") == 0) {
++        layer->image_mode = IMAGE_MODE_ASPECT_FIT;
++    } else if (strcmp(mode, "fill") == 0) {
++        layer->image_mode = IMAGE_MODE_ASPECT_FILL;
++    } else if (strcmp(mode, "stretch") == 0) {
++        layer->image_mode = IMAGE_MODE_STRETCH;
++    } else {
++        return 0;
++    }
++    mark_layer_dirty(layer, DIRTY_STYLE);
++    return 1;
++}
++
+ static int handle_source(Layer* layer, cJSON* value, int is_creating) {
+     if (!cJSON_IsString(value)) return 0;
+     if (layer->source) {
+@@ -569,6 +623,11 @@
+     {"opacity", handle_opacity},
+     {"shadow", handle_shadow},
+     {"bgGradient", handle_bg_gradient},
++    {"backdropFilter", handle_backdrop_filter},
++    {"blurRadius", handle_blur_radius},
++    {"saturation", handle_saturation},
++    {"brightness", handle_brightness},
++    {"mode", handle_image_mode},
+     
+     // 字体属性
+     {"font", handle_font},
+--- a/src/theme.c
++++ b/src/theme.c
+@@ -584,9 +584,9 @@
+         return;
+     }
+ 
+-    ThemeRule* ordered[256];
++    ThemeRule* ordered[1024];
+     int rule_count = 0;
+-    for (ThemeRule* current = theme->rules; current && rule_count < 256; current = current->next) {
++    for (ThemeRule* current = theme->rules; current && rule_count < 1024; current = current->next) {
+         ordered[rule_count++] = current;
+     }
+ 
+@@ -609,15 +609,19 @@
+     memset(&layer->shadow, 0, sizeof(layer->shadow));
+     memset(&layer->bg_gradient, 0, sizeof(layer->bg_gradient));
+     memset(&layer->border, 0, sizeof(layer->border));
++    layer->backdrop_filter = 0;
++    layer->blur_radius = 0;
++    layer->saturation = 1.0f;
++    layer->brightness = 1.0f;
+ 
+     printf("[Theme] Applying theme to layer id='%s', type='%s', specificity=%d\n",
+            id, type, max_specificity);
+ 
+-    ThemeRule* matching[256];
+-    int matching_spec[256];
++    ThemeRule* matching[1024];
++    int matching_spec[1024];
+     int matching_count = 0;
+     /* JSON 顺序（低下标先写入）：同 specificity 时后写的覆盖先写的 */
+-    for (int i = rule_count - 1; i >= 0 && matching_count < 256; i--) {
++    for (int i = rule_count - 1; i >= 0 && matching_count < 1024; i--) {
+         ThemeRule* current = ordered[i];
+         if (!theme_rule_matches(current, layer, id, type)) {
+             continue;
+--- a/lib/jsmodule-mquickjs/yui_stdlib.c
++++ b/lib/jsmodule-mquickjs/yui_stdlib.c
+@@ -1392,7 +1392,11 @@
+     Theme* current = theme_manager_get_current();
+     
+     if (current && g_layer_root) {
++        extern void render_request_full_redraw(Layer *root);
++        extern void layout_layer(Layer *layer);
+         theme_manager_apply_to_tree(g_layer_root);
++        render_request_full_redraw(g_layer_root);
++        layout_layer(g_layer_root);
+         return JS_NewBool( 1);
+     }
+     

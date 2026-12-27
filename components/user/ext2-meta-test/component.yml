@@ -1,0 +1,32 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-25
+
+apiVersion: osa/v0
+kind: Component
+id: ext2-meta-test
+role: app
+version: 0.1.0
+status: experimental
+description: "ext2 元数据/权限验证应用：root 阶段验证 inode mode/uid/gid 映射、chmod/chown 与新建 inode 属主；随后以 spawn_user(uid=1001) 拉起自身探测分支验证非 root 磁盘 DAC。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: [armv8a]
+
+implementations:
+  default:
+    source: src/main.c
+    description: AArch64 EL0 ext2 uid/mode/DAC probe (root setup + uid=1001 child)

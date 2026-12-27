@@ -1,0 +1,33 @@
+--- a/src/backend.h
++++ b/src/backend.h
+@@ -121,6 +121,8 @@
+ // 抗锯齿圆弧渲染函数
+ void backend_render_arc(int center_x, int center_y, int radius, float start_angle, float end_angle, Color color, int line_width);
+ // 毛玻璃效果渲染函数
++void backend_render_backdrop_filter_rounded(Rect* rect, int radius,
++                                            int blur_radius, float saturation, float brightness);
+ void backend_render_backdrop_filter(Rect* rect, int blur_radius, float saturation, float brightness);
+ // 剪贴板操作
+ char* backend_get_clipboard_text();
+--- a/src/render.c
++++ b/src/render.c
+@@ -455,7 +455,7 @@
+         layer->render(layer);
+     } else if (layer->type == VIEW) {
+         if (layer->backdrop_filter) {
+-            backend_render_backdrop_filter(&layer->rect, layer->blur_radius, layer->saturation, layer->brightness);
++            backend_render_backdrop_filter_rounded(&layer->rect, layer->radius, layer->blur_radius, layer->saturation, layer->brightness);
+         }
+         /* 不透明 View 背景：只在几何/结构/自身颜色变化时重画。
+          * 子孙 DIRTY_TEXT 会传播到本层，但不能因此把整块底再 SPI 一遍。
+--- a/src/components/button_component.c
++++ b/src/components/button_component.c
+@@ -494,7 +494,7 @@
+         render_layer_background(layer, layer->bg_gradient.enabled ? NULL : &bg_color);
+ 
+         if (layer->backdrop_filter) {
+-            backend_render_backdrop_filter(&layer->rect, layer->blur_radius, layer->saturation, layer->brightness);
++            backend_render_backdrop_filter_rounded(&layer->rect, layer->radius, layer->blur_radius, layer->saturation, layer->brightness);
+         }
+     }
+     

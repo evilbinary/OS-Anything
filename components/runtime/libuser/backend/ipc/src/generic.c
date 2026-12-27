@@ -19,7 +19,7 @@
 #define OA_IPC_ENOSYS (-95)
 
 #define OA_IPC_FD_SLOTS 32
-#define OA_IPC_EXEC_MAX (512UL * 1024UL)
+#define OA_IPC_EXEC_MAX (2048UL * 1024UL)
 
 typedef struct {
     int used;
@@ -475,6 +475,26 @@ long oa_getppid(void) {
     return mk_getppid();
 }
 
+long oa_getuid(void) {
+    return mk_getuid();
+}
+
+long oa_geteuid(void) {
+    return mk_geteuid();
+}
+
+long oa_setuid(long uid) {
+    return mk_setuid(uid);
+}
+
+long oa_getgid(void) {
+    return mk_getgid();
+}
+
+long oa_getegid(void) {
+    return mk_getegid();
+}
+
 long oa_gettid(void) {
     return oa_uthread_gettid();
 }
@@ -545,7 +565,7 @@ long oa_ps(char *buf, unsigned long len) {
 }
 
 long oa_poweroff(void) {
-    return OA_IPC_ENOSYS;
+    return mk_poweroff();
 }
 
 long oa_read_line(char *buf, int max) {

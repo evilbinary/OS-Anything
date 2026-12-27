@@ -48,6 +48,8 @@ verify:
     cat /fat/b.txt
     spawn blk-test
     sleep 200
+    spawn ext2-meta-test
+    sleep 1500
   expect:
     - "[oa] microkernel: boot"
     - "[oa] context ok capacity="
@@ -70,7 +72,7 @@ verify:
     - "[shell] services online"
     - "[shell] microkernel shell"
     - "[shell] ps:"
-    - "PID  PPID NAME      STATE     CPU LEVEL MEM     EXIT"
+    - "PID  PPID NAME            STATE     CPU LEVEL MEM     EXIT  CPU% UID"
     - "block     "
     - "block2    "
     - "[shell] ready"
@@ -129,6 +131,11 @@ verify:
     - "[blk-test] raw0 rw ok"
     - "[blk-test] handles ok"
     - "[blk-test] done"
+    - "[ext2-meta] stat ok=1"
+    - "[ext2-meta] root ok=1"
+    - "[ext2-meta-probe] uid=1001 read=1 secret_deny=1 write_deny=1 chown_deny=1 create=1 chmod=1 ok=1"
+    - "[ext2-meta] child-owner ok=1"
+    - "[ext2-meta] done"
 
 assembly:
   defaults:
@@ -263,6 +270,10 @@ assembly:
       grants: [1, 4, 5]
     blk-test:
       component: blk-test
+    ext2-meta-test:
+      component: ext2-meta-test
+      embed: true
+      grants: [1, 4, 5]
   links:
     - { from: vfs, requires: block.v1, to: root }
     - { from: vfs, requires: block.v1, to: data0 }
@@ -300,6 +311,7 @@ build:
     - { path: bin/shm-peer, app: shm-peer }
     - { path: bin/shell, app: shell }
     - { path: bin/blk-test, app: blk-test }
+    - { path: bin/ext2-meta-test, app: ext2-meta-test }
 
 run:
   machine: "virt,gic-version=2"

@@ -1,6 +1,6 @@
 --- a/libs/libdui/src/dui_draw.c
 +++ b/libs/libdui/src/dui_draw.c
-@@ -11,6 +11,20 @@
+@@ -12,6 +12,20 @@
  static inline float f_max(float a, float b) { return a > b ? a : b; }
  static inline float f_clamp(float v, float lo, float hi) {
      return v < lo ? lo : (v > hi ? hi : v);
@@ -21,7 +21,7 @@
  }
  
  /* Signed distance to a rounded rect (x..x+w, y..y+h) with radius r.
-@@ -23,7 +37,7 @@
+@@ -24,7 +38,7 @@
      float qy = f_abs(py - cy) - (hh - rr);
      float ox = f_max(qx, 0.0f), oy = f_max(qy, 0.0f);
      float outside = (ox * ox + oy * oy);
