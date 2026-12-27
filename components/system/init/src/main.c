@@ -43,6 +43,66 @@ static int same(const char *a, const char *b) {
     return *a == 0 && *b == 0;
 }
 
+#define INIT_MAX_CPUS 64
+
+typedef struct {
+    int count;
+    int cursor;
+    unsigned int load[INIT_MAX_CPUS];
+} startup_balance_t;
+
+static void startup_balance_init(startup_balance_t *b, long cpu_count) {
+    b->count = cpu_count > INIT_MAX_CPUS ? INIT_MAX_CPUS : (int)cpu_count;
+    if (b->count < 1) {
+        b->count = 1;
+    }
+    b->cursor = 0;
+    for (int i = 0; i < INIT_MAX_CPUS; i++) {
+        b->load[i] = 0;
+    }
+    /* Reserve explicitly pinned apps first so automatic placement sees the
+     * real per-CPU load caused by CPU3 touch, CPU2 wlan, etc. */
+    for (unsigned long i = 0; i < OA_STARTUP_APP_COUNT; i++) {
+        const oa_startup_app_t *app = &g_oa_startup_apps[i];
+        if (!app->name || !app->name[0]) {
+            continue;
+        }
+        if (app->cpu >= 0 && app->cpu < b->count) {
+            b->load[app->cpu]++;
+        }
+    }
+}
+
+static int startup_pick_cpu(startup_balance_t *b,
+                            const oa_startup_app_t *app) {
+    if (app->cpu >= 0) {
+        return app->cpu < b->count ? app->cpu : 0;
+    }
+    int best = 0;
+    unsigned int best_load = ~0u;
+    for (int i = 0; i < b->count; i++) {
+        int cpu = (b->cursor + i) % b->count;
+        if (b->load[cpu] < best_load) {
+            best_load = b->load[cpu];
+            best = cpu;
+        }
+    }
+    b->load[best]++;
+    b->cursor = (best + 1) % b->count;
+    return best;
+}
+
+static void startup_bind_cpu(long pid, const oa_startup_app_t *app,
+                             startup_balance_t *balance, long cpu_count) {
+    if (pid <= 0 || cpu_count <= 1) {
+        return;
+    }
+    int cpu = startup_pick_cpu(balance, app);
+    if (cpu >= 0 && cpu < cpu_count) {
+        (void)mk_set_affinity((int)pid, cpu);
+    }
+}
+
 static int service_ready(const char *name) {
     for (int i = 0; i < 500; i++) {
         int ep = 0;
@@ -93,6 +153,8 @@ int main(void) {
     long vfs_pid = -1;
     long shell_pid = -1;
     long cpu_count = mk_cpu_count();
+    startup_balance_t balance;
+    startup_balance_init(&balance, cpu_count);
     unsigned long started = 0;
     for (unsigned long i = 0; i < OA_STARTUP_APP_COUNT; i++) {
         const oa_startup_app_t *app = &g_oa_startup_apps[i];
@@ -102,9 +164,7 @@ int main(void) {
         long pid = mk_spawn(app->name);
         if (pid > 0) {
             started |= 1UL << i;
-            if (app->cpu >= 0 && cpu_count > 1) {
-                mk_set_affinity((int)pid, app->cpu);
-            }
+            startup_bind_cpu(pid, app, &balance, cpu_count);
             if (same(app->name, "vfs")) {
                 vfs_pid = pid;
             } else if (same(app->name, "shell")) {
@@ -128,9 +188,7 @@ int main(void) {
             }
             long pid = spawn_app_file(app->name);
             if (pid > 0) {
-                if (app->cpu >= 0 && cpu_count > 1) {
-                    mk_set_affinity((int)pid, app->cpu);
-                }
+                startup_bind_cpu(pid, app, &balance, cpu_count);
                 if (same(app->name, "shell")) {
                     shell_pid = pid;
                 }
