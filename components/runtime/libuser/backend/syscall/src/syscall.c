@@ -10,6 +10,7 @@
 #include "libuser.h"
 #include "libuser_fd.h"
 
+#ifndef OA_SYSCALL_BACKEND_EXTERNAL
 long oa_syscall(long nr, long arg) {
     register long x0 asm("x0") = nr;
     register long x1 asm("x1") = arg;
@@ -40,6 +41,7 @@ long oa_syscall6(long nr, long a0, long a1, long a2, long a3, long a4, long a5) 
                  : "memory");
     return x0;
 }
+#endif
 
 /* Prefer kernel pipes when the kernel provides SYS_PIPE (cross-process
  * shell redirection); monolithic kernels without SYS_PIPE return -ENOSYS

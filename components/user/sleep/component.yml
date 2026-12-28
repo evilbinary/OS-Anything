@@ -13,18 +13,18 @@ description: "用户态测试程序：按 timer tick 睡眠指定数量后退出
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [qemu]
-toolchains: [aarch64-none-elf]
+targets: [host, qemu]
+toolchains: [native, aarch64-none-elf]
 
 provides: []
 requires: []
 
-architectures: [arm64]
+architectures: [arm64, x86_64]
 
 compatibility:
-  families: baremetal
+  families: [sim, baremetal]
   domain: process
-  isa: armv8a
+  isa: [x86_64, armv8a]
 
 implementations:
   default:
