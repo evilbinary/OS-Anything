@@ -16,6 +16,10 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#if defined(_WIN32)
+#include <direct.h>
+#include <io.h>
+#endif
 
 #include "desk/desk.h"
 #include "desk/theme.h"
@@ -190,6 +194,54 @@ static void test_protocol(void) {
     CHECK(desk_evt_ring_pending(hdr) == 0);
 }
 
+/* ---- host filesystem helpers ------------------------------------------- */
+
+#if defined(_WIN32)
+static int test_mkdir(const char *path) {
+    return _mkdir(path);
+}
+
+static int test_rmdir(const char *path) {
+    return _rmdir(path);
+}
+
+static int test_setenv(const char *name, const char *value) {
+    return _putenv_s(name, value);
+}
+
+static void test_unsetenv(const char *name) {
+    (void)_putenv_s(name, "");
+}
+
+static const char *test_temp_root(void) {
+    const char *tmp = getenv("TEMP");
+    if (!tmp || !tmp[0]) {
+        tmp = getenv("TMP");
+    }
+    return (tmp && tmp[0]) ? tmp : ".";
+}
+#else
+static int test_mkdir(const char *path) {
+    return mkdir(path, 0700);
+}
+
+static int test_rmdir(const char *path) {
+    return rmdir(path);
+}
+
+static int test_setenv(const char *name, const char *value) {
+    return setenv(name, value, 1);
+}
+
+static void test_unsetenv(const char *name) {
+    unsetenv(name);
+}
+
+static const char *test_temp_root(void) {
+    return "/tmp";
+}
+#endif
+
 /* ---- theme/file/draw/font checks ---------------------------------------- */
 
 static void test_theme_and_draw(void) {
@@ -204,10 +256,11 @@ static void test_theme_and_draw(void) {
     /* Exercise the patched host file loader + DUI_THEME_DIR override. */
     char dir[160];
     char path[220];
-    snprintf(dir, sizeof(dir), "/tmp/osa_edesk_%ld", (long)getpid());
-    (void)mkdir(dir, 0700);
+    snprintf(dir, sizeof(dir), "%s/osa_edesk_%ld", test_temp_root(),
+             (long)getpid());
+    (void)test_mkdir(dir);
     snprintf(path, sizeof(path), "%s/themes", dir);
-    (void)mkdir(path, 0700);
+    (void)test_mkdir(path);
     snprintf(path, sizeof(path), "%s/themes/custom.json", dir);
     FILE *fp = fopen(path, "wb");
     CHECK(fp != NULL);
@@ -217,19 +270,19 @@ static void test_theme_and_draw(void) {
               fp);
         fclose(fp);
     }
-    setenv("DUI_THEME_DIR", dir, 1);
+    test_setenv("DUI_THEME_DIR", dir);
     CHECK(dui_theme_load("custom"));
     CHECK(strcmp(dui_theme_name(), "custom") == 0);
     CHECK(dui_theme_px(T_TOK_WIN_RADIUS) == 14);
     CHECK(dui_theme_color(T_TOK_ACCENT) == 0xFF123456U);
-    unsetenv("DUI_THEME_DIR");
+    test_unsetenv("DUI_THEME_DIR");
     dui_theme_load_default();
     CHECK(strcmp(dui_theme_name(), "macos-light") == 0);
     CHECK(dui_theme_px(T_TOK_WIN_RADIUS) == 10);
-    (void)unlink(path);
+    (void)remove(path);
     snprintf(path, sizeof(path), "%s/themes", dir);
-    (void)rmdir(path);
-    (void)rmdir(dir);
+    (void)test_rmdir(path);
+    (void)test_rmdir(dir);
 
     /* Upstream libdui SDF drawing primitives. */
     static uint32_t buf[40 * 40];
@@ -331,7 +384,7 @@ int main(void) {
     if (!out_path || !out_path[0]) {
         out_path = "out/ewokos-desktop-preview.ppm";
     }
-    (void)mkdir("out", 0777);
+    (void)test_mkdir("out");
     FILE *fp = fopen(out_path, "wb");
     CHECK(fp != NULL);
     if (fp) {

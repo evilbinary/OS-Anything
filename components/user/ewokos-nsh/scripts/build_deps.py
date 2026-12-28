@@ -225,19 +225,55 @@ def _build_runtime() -> None:
         _info(f"{RUNTIME_ARCH.relative_to(ROOT)} is up to date; skipping cargo")
         return
 
-    cc = _tool("aarch64-none-elf-gcc", "CC_aarch64_unknown_linux_musl")
-    ar = _tool("aarch64-none-elf-ar", "AR_aarch64_unknown_linux_musl")
+    cc_override = os.environ.get("CC_aarch64_unknown_linux_musl")
+    if cc_override:
+        cc = cc_override
+    else:
+        cc = None
+        for name in ("aarch64-none-elf-gcc", "aarch64-linux-gnu-gcc",
+                     "aarch64-linux-musl-gcc", "clang"):
+            cc = shutil.which(name)
+            if cc:
+                break
+        if not cc:
+            raise RuntimeError(
+                "required tool not found: aarch64-none-elf-gcc or clang"
+            )
+    ar_override = os.environ.get("AR_aarch64_unknown_linux_musl")
+    if ar_override:
+        ar = ar_override
+    else:
+        ar = None
+        for name in ("aarch64-none-elf-ar", "llvm-ar", "ar"):
+            ar = shutil.which(name)
+            if ar:
+                break
+        if not ar:
+            raise RuntimeError(
+                "required tool not found: aarch64-none-elf-ar or llvm-ar"
+            )
     cargo = _tool("cargo")
-    sysroot = subprocess.check_output(
-        [cc, "-print-sysroot"], text=True, encoding="utf-8"
-    ).strip()
+    cc_is_clang = "clang" in Path(cc).name.lower()
+    cc_cmd = [cc]
+    if cc_is_clang:
+        cc_cmd.append("--target=aarch64-unknown-linux-musl")
+    if cc_is_clang:
+        sysroot = ""
+    else:
+        sysroot = subprocess.check_output(
+            [cc, "-print-sysroot"], text=True, encoding="utf-8"
+        ).strip()
     gcc_include = subprocess.check_output(
-        [cc, "-print-file-name=include"], text=True, encoding="utf-8"
+        [*cc_cmd, "-print-file-name=include"],
+        text=True, encoding="utf-8"
     ).strip()
-    include_dirs = [Path(gcc_include)]
-    sysroot_include = Path(sysroot).resolve() / "include"
-    if (sysroot_include / "stdio.h").is_file():
-        include_dirs.append(sysroot_include)
+    include_dirs = []
+    if gcc_include:
+        include_dirs.append(Path(gcc_include))
+    if sysroot:
+        sysroot_include = Path(sysroot).resolve() / "include"
+        if (sysroot_include / "stdio.h").is_file():
+            include_dirs.append(sysroot_include)
 
     def clang_include(path: Path) -> str:
         return f'-isystem "{path}"' if " " in str(path) else f"-isystem {path}"
@@ -248,7 +284,10 @@ def _build_runtime() -> None:
     env = os.environ.copy()
     env["CC_aarch64_unknown_linux_musl"] = cc
     env["AR_aarch64_unknown_linux_musl"] = ar
-    env["CFLAGS_aarch64_unknown_linux_musl"] = CFLAGS
+    cflags = CFLAGS
+    if cc_is_clang:
+        cflags += " --target=aarch64-unknown-linux-musl"
+    env["CFLAGS_aarch64_unknown_linux_musl"] = cflags
     env["BINDGEN_EXTRA_CLANG_ARGS"] = " ".join(bindgen_args)
     env["CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER"] = str(
         _linker_wrapper(sys.executable, linker_script)

@@ -100,7 +100,7 @@ static int g_last_flags;
 static unsigned long g_last_request;
 static void *g_last_arg;
 static unsigned long g_last_len;
-static long g_last_off;
+static long long g_last_off;
 
 static int mock_open(const char *path, int flags, void **handle) {
     if (!path || !handle || strcmp(path, "/dev/other") == 0) {
@@ -130,11 +130,11 @@ static long mock_ioctl(void *handle, unsigned long request, void *arg) {
 }
 
 static long mock_mmap(void *handle, unsigned long len, int prot, int flags,
-                      long off) {
+                      long long off) {
     (void)handle;
     (void)prot;
     (void)flags;
-    if (len != 4096ul || off != 0x100000000l) {
+    if (len != 4096ul || off != 0x100000000LL) {
         return -22;
     }
     g_mmaps++;
@@ -196,10 +196,10 @@ static int test_device_fd(void) {
     CHECK(g_ioctls == 2);
 
     long addr = oa_mmap_ex(0, 4096ul, OA_PROT_READ | OA_PROT_WRITE,
-                           OA_MAP_SHARED, fd, 0x100000000l);
+                           OA_MAP_SHARED, fd, 0x100000000LL);
     CHECK(addr == 0x40000000l);
     CHECK(g_mmaps == 1 && g_last_len == 4096ul &&
-          g_last_off == 0x100000000l);
+          g_last_off == 0x100000000LL);
     CHECK(oa_mmap_ex(0, 4096ul, 0, 0, fd, 0) == -22);
 
     CHECK(oa_munmap_ex((void *)0x40000000l, 4096ul) == 0);
@@ -207,7 +207,7 @@ static int test_device_fd(void) {
     CHECK(oa_munmap_ex((void *)0x40000000l, 4096ul) == -22);
 
     CHECK(oa_mmap_ex(0, 4096ul, OA_PROT_READ | OA_PROT_WRITE,
-                     OA_MAP_SHARED, fd, 0x100000000l) == 0x40000000l);
+                     OA_MAP_SHARED, fd, 0x100000000LL) == 0x40000000l);
     long dupfd = oa_dup(fd);
     CHECK(dupfd >= OA_FD_BACKEND_MAX && dupfd < OA_FD_MAX);
     CHECK(g_opens == 1);

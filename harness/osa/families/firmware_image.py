@@ -305,6 +305,125 @@ def _find_arm_libgcc(env: dict) -> str | None:
     return None
 
 
+def _find_clang_builtins(env: dict, clang: str | None,
+                         arch: str) -> str | None:
+    """Locate compiler-rt builtins when no cross libgcc is installed.
+
+    Clang desktop installations often carry only the host builtins, while
+    Android NDK ships bare-metal/Android archives that are also usable as
+    pure compiler helper libraries (division/modulo, atomics, ...).
+    """
+    if not clang:
+        return None
+    targets = {
+        "arm": "arm-none-eabi",
+        "aarch64": "aarch64-none-elf",
+        "x86": "i386-none-elf",
+        "x86_64": "x86_64-none-elf",
+        "riscv64": "riscv64-none-elf",
+        "riscv32": "riscv32-none-elf",
+    }
+    target = targets.get(arch)
+    if not target:
+        return None
+    try:
+        proc = subprocess.run(
+            [clang, f"--target={target}", "--rtlib=compiler-rt",
+             "--print-libgcc-file-name"],
+            cwd=Path.cwd(),
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        candidate = proc.stdout.strip()
+        if proc.returncode == 0 and candidate and Path(candidate).is_file():
+            return candidate
+    except OSError:
+        pass
+
+    patterns = {
+        "arm": (
+            "linux/libclang_rt.builtins-arm-android.a",
+            "arm-unknown-linux-musleabihf/libclang_rt.builtins.a",
+        ),
+        "aarch64": (
+            "linux/libclang_rt.builtins-aarch64-android.a",
+            "aarch64-unknown-linux-musl/libclang_rt.builtins.a",
+        ),
+        "x86": (
+            "linux/libclang_rt.builtins-i686-android.a",
+            "i686-unknown-linux-musl/libclang_rt.builtins.a",
+        ),
+        "x86_64": (
+            "linux/libclang_rt.builtins-x86_64-android.a",
+            "x86_64-unknown-linux-gnu/libclang_rt.builtins.a",
+        ),
+        "riscv64": (
+            "linux/libclang_rt.builtins-riscv64-android.a",
+        ),
+    }.get(arch, ())
+    roots: list[Path] = []
+    for key in ("OSA_COMPILER_RT", "ANDROID_NDK_HOME", "ANDROID_NDK_ROOT",
+                "ANDROID_SDK_ROOT", "ANDROID_HOME"):
+        value = env.get(key) or os.environ.get(key)
+        if value:
+            roots.append(Path(value))
+    home = Path.home()
+    candidates_roots = [
+        home / "AppData/Local/Android/Sdk/ndk",
+        home / "Android/Sdk/ndk",
+        Path(r"E:\soft\Android\Sdk\ndk"),
+        Path(r"D:\soft\Android\Sdk\ndk"),
+        Path(r"C:\Android\Sdk\ndk"),
+    ]
+    ndk_dirs: list[Path] = []
+    for root in roots:
+        if not root.is_dir():
+            continue
+        if (root / "toolchains").is_dir():
+            ndk_dirs.append(root)
+        elif root.name == "ndk":
+            ndk_dirs.extend(p for p in sorted(root.iterdir()) if p.is_dir())
+        else:
+            ndk_dirs.append(root)
+            sdk_ndk = root / "ndk"
+            if sdk_ndk.is_dir():
+                ndk_dirs.extend(p for p in sorted(sdk_ndk.iterdir())
+                                if p.is_dir())
+    for root in candidates_roots:
+        if root.is_dir():
+            ndk_dirs.extend(p for p in sorted(root.iterdir()) if p.is_dir())
+    seen: set[Path] = set()
+    for ndk in ndk_dirs:
+        if not ndk.is_dir():
+            continue
+        for prebuilt in ndk.glob("toolchains/llvm/prebuilt/*"):
+            lib_root = prebuilt / "lib" / "clang"
+            if not lib_root.is_dir():
+                continue
+            for version in sorted(lib_root.iterdir(), reverse=True):
+                lib_dir = version / "lib"
+                if not lib_dir.is_dir():
+                    continue
+                for pattern in patterns:
+                    candidate = lib_dir / pattern
+                    if candidate.is_file():
+                        resolved = candidate.resolve()
+                        if resolved not in seen:
+                            seen.add(resolved)
+                            return str(candidate)
+    return None
+
+
+def _find_compiler_builtins(env: dict, clang: str | None,
+                            arch: str) -> str | None:
+    if arch == "arm":
+        found = _find_arm_libgcc(env)
+        if found:
+            return found
+    return _find_clang_builtins(env, clang, arch)
+
+
 def _find_rust_lld(env: dict) -> str | None:
     found = shutil.which("rust-lld", path=env.get("PATH", ""))
     if found:
@@ -1993,7 +2112,8 @@ def build(
     clang = _which(env, "clang")
     lld = _which(env, "ld.lld")
     rust_lld = _find_rust_lld(env)
-    arm_libgcc = _find_arm_libgcc(env) if arch == "arm" else None
+    builtins = (None if gcc_mode
+                else _find_compiler_builtins(env, clang, arch))
     gcc = None
     if gcc_mode:
         gcc = _find_cross_gcc(env, arch)
@@ -2322,8 +2442,8 @@ def build(
             if not archive_path.is_file():
                 return _error(f"user app archive not found: {archive_path}")
             user_link.append(str(archive_path))
-        if arm_libgcc:
-            user_link.append(arm_libgcc)
+        if builtins:
+            user_link.append(builtins)
         user_link += ["-o", str(user_elf)]
         log.append("$ " + " ".join(user_link))
         user_link = _with_response_file(
@@ -2418,12 +2538,12 @@ def build(
             str(elf),
             *[str(o) for o in objects],
         ]
-        if arm_libgcc:
-            link_command.append(arm_libgcc)
+        if builtins:
+            link_command.append(builtins)
     else:
         link_command = [lld, "-T", str(linker), "-o", str(elf), *[str(o) for o in objects]]
-        if arm_libgcc:
-            link_command.append(arm_libgcc)
+        if builtins:
+            link_command.append(builtins)
     log.append("$ " + " ".join(link_command))
     link_command = _with_response_file(
         link_command, build_dir / "kernel-link.rsp")

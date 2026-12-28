@@ -208,7 +208,12 @@ class MonoSyscallContractTest(unittest.TestCase):
         self.assertIn("usercopy.v1", requires)
         self.assertIn("serial.v1", requires)
         impl = (doc.get("implementations") or {}).get("default") or {}
-        self.assertIn("../vfs/src/vfs.c", impl.get("sources") or [])
+        self.assertIn("runtime.v1", doc.get("provides") or [])
+        tests = doc.get("tests") or []
+        self.assertTrue(tests)
+        self.assertIn("../vfs/src/vfs.c", tests[0].get("sources") or [])
+        impl = (doc.get("implementations") or {}).get("default") or {}
+        self.assertNotIn("../vfs/src/vfs.c", impl.get("sources") or [])
         source = (spec.component_dir(ROOT, "syscall-mono-posix") /
                   impl["source"])
         self.assertTrue(source.is_file())

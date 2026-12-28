@@ -193,7 +193,7 @@ typedef struct oa_fd_device_ops {
     void (*close)(void *handle);
     long (*ioctl)(void *handle, unsigned long request, void *arg);
     long (*mmap)(void *handle, unsigned long len, int prot, int flags,
-                 long off);
+                 long long off);
     long (*munmap)(void *handle, void *addr, unsigned long len);
 } oa_fd_device_ops_t;
 
@@ -250,7 +250,7 @@ long oa_mmap(unsigned long len);
 long oa_mmap_file(int fd, unsigned long len, unsigned long off, int prot);
 long oa_mmap_shared(int fd, unsigned long len, unsigned long off, int prot);
 long oa_mmap_ex(void *addr, unsigned long len, int prot, int flags,
-                int fd, long off);
+                int fd, long long off);
 long oa_munmap_ex(void *addr, unsigned long len);
 long oa_mprotect_ex(void *addr, unsigned long len, int prot);
 long oa_msync_ex(void *addr, unsigned long len, int flags);

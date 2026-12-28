@@ -7,6 +7,9 @@ MEMORY
 
 SECTIONS
 {
+    __ram_base = 0x3ffb0000;
+    __ram_size = 0x2c000;
+
     .vectors 0x40080000 :
     {
         KEEP(*(.vectors))

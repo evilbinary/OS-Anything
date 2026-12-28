@@ -212,10 +212,22 @@ void oa_kernel_idle_body(oa_aspace_t old_space) {
  * the new stack top and x1 the aspace to destroy (0 to keep all spaces). */
 __attribute__((naked, noreturn))
 static void oa_kernel_idle_switch(unsigned long stack_top, oa_aspace_t old_space) {
+#if defined(__aarch64__)
     __asm__ volatile(
         "mov sp, x0\n"
         "mov x0, x1\n"
         "b oa_kernel_idle_body\n");
+#elif defined(__arm__)
+    __asm__ volatile(
+        "mov sp, r0\n"
+        "mov r0, r1\n"
+        "b oa_kernel_idle_body\n");
+#else
+    (void)stack_top;
+    (void)old_space;
+    for (;;) {
+    }
+#endif
 }
 
 void oa_kernel_idle(void) __attribute__((noreturn));
@@ -514,7 +526,9 @@ void kernel_main(const oa_boot_info_t *boot) {
     serial_puthex(context_caps());
     serial_putc('\n');
     aspace_set_tlb_hook(oa_kernel_tlb_shootdown);
+#if defined(__aarch64__)
     aspace_set_platform_map(&boot->mmu_map);
+#endif
     g_idle_space = aspace_create();
     if (!g_idle_space || aspace_switch(g_idle_space) != 0) {
         serial_puts("[oa] microkernel: idle aspace failed\n");

@@ -916,7 +916,12 @@ static long sys_smp_debug(long which, long a1, long a2, long a3, long a4,
     (void)a3;
     (void)a4;
     (void)a5;
+#if defined(__aarch64__)
     return smp_debug((int)which);
+#else
+    (void)which;
+    return -95;
+#endif
 }
 
 /* Exact wall-clock delay executed with IRQs masked in EL1.  EL0 busy waits
@@ -933,6 +938,7 @@ static long sys_spin_delay_us(long microseconds, long a1, long a2, long a3,
     if (microseconds <= 0 || microseconds > 500000) {
         return -22;
     }
+#if defined(__aarch64__)
     unsigned long long freq;
     __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(freq));
     if (!freq) {
@@ -956,6 +962,10 @@ static long sys_spin_delay_us(long microseconds, long a1, long a2, long a3,
     } while ((now - start) < want);
     smp_lock();
     return 0;
+#else
+    (void)microseconds;
+    return -95;
+#endif
 }
 
 static long sys_map_phys(long pa, long size, long flags, long a3, long a4,
@@ -1084,6 +1094,15 @@ static long sys_cache_flush(long va, long size, long a2, long a3, long a4,
  * matching the Qualcomm SCM busy protocol.  out[4] receives x0..x3. */
 static long sys_secure_call(long a0, long a1, long a2, long a3, long a4,
                             long a5) {
+#if !defined(__aarch64__)
+    (void)a0;
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    return -95;
+#else
     int pid = process_current();
     if (pid <= 0 || a5 == 0 ||
         !user_range_ok((const void *)a5, 4 * sizeof(unsigned long)) ||
@@ -1131,6 +1150,7 @@ static long sys_secure_call(long a0, long a1, long a2, long a3, long a4,
         return -14;
     }
     return (long)out[0];
+#endif
 }
 
 static long sys_phys(long va, long a1, long a2, long a3, long a4,

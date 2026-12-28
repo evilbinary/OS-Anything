@@ -22,7 +22,7 @@ typedef struct {
     void *addr;
     unsigned long len;
     int fd;
-    long off;
+    long long off;
     unsigned long write_len;
     int shared;
 } oa_file_map_t;
@@ -104,7 +104,7 @@ static int oa_file_map_flush(oa_file_map_t *m) {
     if (saved < 0) {
         return (int)saved;
     }
-    long pos = oa_lseek(m->fd, m->off, 0);
+    long pos = oa_lseek(m->fd, (long)m->off, 0);
     if (pos < 0) {
         (void)oa_lseek(m->fd, saved, 0);
         return (int)pos;
@@ -144,7 +144,7 @@ static void oa_file_map_remove(void *addr, unsigned long len) {
 }
 
 long oa_mmap_ex(void *addr, unsigned long len, int prot, int flags,
-                int fd, long off) {
+                int fd, long long off) {
     if (len == 0 || addr) {
         return addr ? -95 : -22;
     }
@@ -181,7 +181,7 @@ long oa_mmap_ex(void *addr, unsigned long len, int prot, int flags,
         if (oa_fstat(fd, &st) >= 0) {
             fsize = st.size;
         }
-        long pos = oa_lseek(fd, off, 0);
+        long pos = oa_lseek(fd, (long)off, 0);
         if (pos < 0) {
             (void)oa_lseek(fd, saved, 0);
             (void)oa_munmap((void *)va, len);
