@@ -31,8 +31,8 @@ tests:
 architectures: [x86_64, x86, arm64, riscv64, riscv32, xtensa, arm]
 
 compatibility:
-  families: [baremetal, monolithic, microkernel]
-  domain: kernel
+  families: [sim, baremetal, monolithic, microkernel]
+  domain: [host, kernel]
   isa: [armv5, armv7a, armv8a, rv64gc, rv32imc, esp32, i686, x86_64]
 
 implementations:

@@ -13,18 +13,18 @@ description: "用户态交互 shell：执行 /ext2/boot.sh，支持内建命令�
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [qemu]
-toolchains: [aarch64-none-elf]
+targets: [host, qemu]
+toolchains: [native, aarch64-none-elf]
 
 provides: []
 requires: []
 
-architectures: [arm64]
+architectures: [arm64, x86_64]
 
 compatibility:
-  families: baremetal
+  families: [sim, baremetal]
   domain: process
-  isa: armv8a
+  isa: [x86_64, armv8a]
 
 implementations:
   default:

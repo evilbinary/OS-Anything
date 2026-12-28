@@ -1,0 +1,114 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-28
+
+apiVersion: osa/v0
+kind: Interface
+id: posix.net.v1
+version: 1.0.0
+status: experimental
+summary: POSIX raw net.v1 syscall handler 接口。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+methods:
+  - name: posix_net_open
+    summary: 打开 net.v1 设备并返回 handle。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+  - name: posix_net_close
+    summary: 关闭 net handle。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+  - name: posix_net_mac
+    summary: 读取 MAC。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+  - name: posix_net_link
+    summary: 查询链路状态。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+  - name: posix_net_info
+    summary: 读取诊断信息。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+  - name: posix_net_read
+    summary: 读取原始帧。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+  - name: posix_net_write
+    summary: 发送原始帧。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+  - name: posix_net_stats
+    summary: 读取统计。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+compatibility:
+  abi: function-call
+  languages: [c]

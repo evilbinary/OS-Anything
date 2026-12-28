@@ -1,0 +1,34 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-28
+
+apiVersion: osa/v0
+kind: Component
+id: pmm-sim
+role: kernel
+version: 0.1.0
+status: experimental
+description: "host 模拟物理页分配器：从宿主虚拟内存预留低地址页池，提供 pmm.v1 页分配/释放/连续页/引用计数。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [host]
+toolchains: [native]
+
+provides: [pmm.v1]
+requires: []
+
+architectures: [x86_64, arm64]
+
+compatibility:
+  families: [sim]
+  domain: host
+  isa: [x86_64, armv8a]
+
+implementations:
+  default:
+    source: src/pmm_sim.c
+    include:
+      - include
+    description: host 页池分配器

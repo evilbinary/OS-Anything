@@ -13,8 +13,8 @@ description: "内核态 runtime：pmm 内存、spin 同步、timer 时间、seri
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [qemu, metal]
-toolchains: [aarch64-none-elf, arm-none-eabi]
+targets: [host, qemu, metal]
+toolchains: [native, aarch64-none-elf, arm-none-eabi]
 
 provides: []
 requires:
@@ -26,12 +26,12 @@ requires:
   - cpu.v1
   - process.v1
 
-architectures: [arm64, arm]
+architectures: [x86_64, arm64, arm]
 
 compatibility:
-  families: [baremetal, microkernel]
-  domain: kernel
-  isa: [armv8a, armv7a]
+  families: [sim, baremetal, microkernel]
+  domain: [host, kernel]
+  isa: [x86_64, armv8a, armv7a]
 
 implementations:
   default:

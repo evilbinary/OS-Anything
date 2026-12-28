@@ -40,6 +40,8 @@ static oa_pipe_t g_oa_pipes[OA_PIPE_MAX];
 static oa_pipe_fd_t g_oa_pipe_fds[OA_PIPE_ENDS];
 static const oa_fd_ops_t pipe_ops;
 
+extern long oa_syscall_pipe(int fds[2]) __attribute__((weak));
+
 static oa_pipe_fd_t *oa_pipe_end(oa_fd_t *f) {
     return f ? (oa_pipe_fd_t *)f->priv : 0;
 }
@@ -227,6 +229,12 @@ static const oa_fd_ops_t pipe_ops = {
 long oa_pipe(int fds[2]) {
     if (!fds) {
         return -OA_PIPE_EINVAL;
+    }
+    if (oa_syscall_pipe) {
+        long rc = oa_syscall_pipe(fds);
+        if (rc == 0 || (rc != -38 && rc != -95)) {
+            return rc;
+        }
     }
     int pipe_idx = -1;
     for (int i = 0; i < OA_PIPE_MAX; i++) {

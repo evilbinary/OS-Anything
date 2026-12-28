@@ -13,13 +13,13 @@ description: "kernel direct 通用虚拟文件系统：vfs_node_ops_t 节点树�
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [qemu, metal]
-toolchains: [aarch64-none-elf, arm-none-eabi]
+targets: [host, qemu, metal]
+toolchains: [native, aarch64-none-elf, arm-none-eabi]
 
 provides: [vfs.v1]
 requires: [runtime.v1, oafs.v1, oafs2.v1, fat32.v1, ext2.v1]
 
-architectures: [arm64, arm]
+architectures: [x86_64, arm64, arm]
 
 tests:
   - id: vfs-fstab-unit
@@ -65,9 +65,9 @@ tests:
     timeout: 30
 
 compatibility:
-  families: [baremetal, monolithic, microkernel]
-  domain: [kernel, process]
-  isa: [armv8a, armv7a]
+  families: [sim, baremetal, monolithic, microkernel]
+  domain: [kernel, process, host]
+  isa: [x86_64, armv8a, armv7a]
 
 implementations:
   default:

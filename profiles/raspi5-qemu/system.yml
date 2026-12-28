@@ -135,6 +135,12 @@ verify:
     - "[yui-test] checksum="
     - "[yui-test] screenshot /ext2/yui-ui.ppm bytes="
     - "[yui-test] done"
+    - "[net-test] mac "
+    - "[net-test] link up"
+    - "[net-test] tx 4 0 0"
+    - "[net-test] rx frames"
+    - "[net-test] stats "
+    - "[net-test] done"
     - "oa>"
 
 components:
@@ -156,6 +162,14 @@ components:
   runtimekernel: runtime-kernel@0.1.0
   oafs: oafs@0.1.0
   block: virtio-blk@0.1.0
+  net: virtio-net@0.1.0
+  posix-core: posix-core@0.1.0
+  posix-fs: posix-fs@0.1.0
+  posix-pipe: posix-pipe@0.1.0
+  posix-mmap: posix-mmap@0.1.0
+  posix-signal: posix-signal@0.1.0
+  posix-proc: posix-proc@0.1.0
+  posix-net: posix-net@0.1.0
   fat32: fat32@0.1.0
   ext2: ext2@0.1.0
   sched: sched@0.1.0
@@ -168,7 +182,7 @@ components:
   timerh: timer-arm-generic@0.1.0
 
 policy:
-  network: deny
+  network: allow
 
 build:
   reproducible: true
@@ -184,6 +198,7 @@ build:
     - musl-test
     - lvgl-test
     - yui-test
+    - net-test
   ext2_files:
     - { path: HUGE.BIN, size: 5243003, pattern: "0123456789abcdef" }
   user_files:
@@ -197,6 +212,7 @@ build:
     - { path: musl-test, app: musl-test }
     - { path: lvgl-test, app: lvgl-test }
     - { path: yui-test, app: yui-test }
+    - { path: net-test, app: net-test }
     - path: BAD.ELF
       text: "this is not an elf\n"
     - path: boot.sh
@@ -223,6 +239,7 @@ build:
         musl-test
         lvgl-test
         yui-test
+        net-test
         sleep 4 &
         jobs
         stop 1
@@ -255,5 +272,9 @@ run:
   extra_args:
     - "-global"
     - "virtio-mmio.force-legacy=false"
+    - "-netdev"
+    - "user,id=net0"
+    - "-device"
+    - "virtio-net-device,netdev=net0"
     - "-smp"
     - "2"

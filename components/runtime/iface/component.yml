@@ -22,9 +22,9 @@ requires: []
 architectures: [x86_64, arm64, riscv64, arm]
 
 compatibility:
-  families: [baremetal, microkernel, unikernel]
-  domain: kernel
-  isa: [armv8a, x86_64, armv7a]
+  families: [sim, baremetal, microkernel, unikernel]
+  domain: [host, kernel]
+  isa: [x86_64, armv8a, armv7a]
 
 implementations:
   default:

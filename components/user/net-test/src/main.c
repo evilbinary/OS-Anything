@@ -4,14 +4,18 @@
  * SPDX-License-Identifier: Apache-2.0
  * Date: 2026-12-17
  *
- * Network test app.  It talks to the EL0 net service through the net.v1 IPC
- * client: reads MAC/link/info/stats, transmits a few raw broadcast test frames
- * over rp1-gem and polls for received Ethernet frames.
+ * Network test app.  It talks to the active net.v1 binding (microkernel IPC
+ * service or baremetal syscall-backed virtio-net driver): reads MAC/link/info
+ * and stats, transmits broadcast Ethernet test frames and polls for received
+ * frames.
  */
 
 #include "libuser.h"
-#include "mk.h"
 #include "net.h"
+
+static void log_line(const char *text) {
+    (void)oa_write(1, text, oa_strlen(text));
+}
 
 static void log_mac(const unsigned char mac[6]) {
     char buf[64];
@@ -20,7 +24,7 @@ static void log_mac(const unsigned char mac[6]) {
                 (unsigned int)mac[0], (unsigned int)mac[1],
                 (unsigned int)mac[2], (unsigned int)mac[3],
                 (unsigned int)mac[4], (unsigned int)mac[5]);
-    mk_console_puts(buf);
+    log_line(buf);
 }
 
 static void log_link(int link, unsigned int speed, unsigned int duplex) {
@@ -31,14 +35,14 @@ static void log_link(int link, unsigned int speed, unsigned int duplex) {
     } else {
         oa_snprintf(buf, sizeof(buf), "[net-test] link down\n");
     }
-    mk_console_puts(buf);
+    log_line(buf);
 }
 
 static void log_counts(const char *prefix, unsigned int a, unsigned int b,
                        unsigned int c) {
     char buf[80];
     oa_snprintf(buf, sizeof(buf), "[net-test] %s %u %u %u\n", prefix, a, b, c);
-    mk_console_puts(buf);
+    log_line(buf);
 }
 
 static void build_test_frame(unsigned char *frame, unsigned int len,
@@ -66,15 +70,15 @@ static void build_test_frame(unsigned char *frame, unsigned int len,
 int main(void) {
     int dev = net_open(0);
     if (dev < 0) {
-        mk_console_puts("[net-test] open failed\n");
-        mk_exit(1);
+        log_line("[net-test] open failed\n");
+        oa_exit(1);
         return 1;
     }
     unsigned char mac[6] = {0, 0, 0, 0, 0, 0};
     if (net_mac(dev, mac) != 0) {
-        mk_console_puts("[net-test] mac failed\n");
+        log_line("[net-test] mac failed\n");
         net_close(dev);
-        mk_exit(1);
+        oa_exit(1);
         return 1;
     }
     log_mac(mac);
@@ -83,9 +87,9 @@ int main(void) {
     unsigned int duplex = 0;
     int link = net_link(dev, &speed, &duplex);
     if (link < 0) {
-        mk_console_puts("[net-test] link failed\n");
+        log_line("[net-test] link failed\n");
         net_close(dev);
-        mk_exit(1);
+        oa_exit(1);
         return 1;
     }
     log_link(link, speed, duplex);
@@ -93,17 +97,17 @@ int main(void) {
     unsigned int info[12];
     int info_count = net_info(dev, info, 12);
     if (info_count < 0) {
-        mk_console_puts("[net-test] info failed\n");
+        log_line("[net-test] info failed\n");
         net_close(dev);
-        mk_exit(1);
+        oa_exit(1);
         return 1;
     }
 
     unsigned int stats[5] = {0, 0, 0, 0, 0};
     if (net_stats(dev, stats, 5) < 0) {
-        mk_console_puts("[net-test] stats failed\n");
+        log_line("[net-test] stats failed\n");
         net_close(dev);
-        mk_exit(1);
+        oa_exit(1);
         return 1;
     }
 
@@ -118,12 +122,12 @@ int main(void) {
         } else if (rc == 0) {
             busy++;
         } else if (rc < 0) {
-            mk_console_puts("[net-test] write failed\n");
+            log_line("[net-test] write failed\n");
             net_close(dev);
-            mk_exit(1);
+            oa_exit(1);
             return 1;
         }
-        mk_clock_rpc(MK_OP_CLOCK_SLEEP, 20);
+        (void)oa_sleep_ms(20);
     }
     log_counts("tx", (unsigned int)sent, (unsigned int)busy, 0);
 
@@ -141,23 +145,23 @@ int main(void) {
                 rx_logged++;
             }
         } else if (n < 0) {
-            mk_console_puts("[net-test] read failed\n");
+            log_line("[net-test] read failed\n");
             net_close(dev);
-            mk_exit(1);
+            oa_exit(1);
             return 1;
         }
-        mk_clock_rpc(MK_OP_CLOCK_SLEEP, 10);
+        (void)oa_sleep_ms(10);
     }
     char rx_line[48];
     oa_snprintf(rx_line, sizeof(rx_line), "[net-test] rx frames %u\n",
                 rx_count);
-    mk_console_puts(rx_line);
+    log_line(rx_line);
 
     if (net_stats(dev, stats, 5) >= 5) {
         log_counts("stats", stats[0], stats[2], stats[4]);
     }
-    mk_console_puts("[net-test] done\n");
+    log_line("[net-test] done\n");
     net_close(dev);
-    mk_exit(0);
+    oa_exit(0);
     return 0;
 }

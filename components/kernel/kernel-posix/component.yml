@@ -9,12 +9,12 @@ id: kernel-posix
 role: kernel
 version: 0.1.0
 status: experimental
-description: "QEMU ARM64 POSIX/shell 内核（legacy 路径）：在通用 kernel.v1 上组合 process/aspace/posix/vfs/shell；不含板级 MMIO 地址。"
+description: "POSIX/shell 内核：组合 process/aspace/posix/vfs/shell；QEMU ARM64 与 host 模拟共用同一份 kernel.c，板级/CPU 差异由底层 sim 组件提供。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [qemu]
-toolchains: [aarch64-none-elf]
+targets: [host, qemu, metal]
+toolchains: [native, aarch64-none-elf]
 
 provides: [kernel.v1]
 requires:
@@ -38,16 +38,15 @@ requires:
   - timer.v1
   - smp.v1
 
-architectures: [arm64]
+architectures: [x86_64, arm64]
 
 compatibility:
-  families: baremetal
-  domain: kernel
-  isa: armv8a
+  families: [sim, baremetal]
+  domain: [host, kernel]
+  isa: [x86_64, armv8a]
 
 implementations:
   default:
     source: src/kernel.c
-    description: arm64 QEMU POSIX/shell 内核
-    arm64:
-      include: [../kernel/include, ../../common/include]
+    include: [../kernel/include, ../../common/include]
+    description: POSIX/shell 内核（QEMU ARM64 与 host sim 共用）

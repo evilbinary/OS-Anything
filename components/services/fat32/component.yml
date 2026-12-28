@@ -13,18 +13,18 @@ description: "FAT32 文件系统：BPB、FAT 簇链、8.3/LFN 长文件名创建
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [qemu, metal]
-toolchains: [aarch64-none-elf, xtensa-esp32-elf, arm-none-eabi]
+targets: [host, qemu, metal]
+toolchains: [native, aarch64-none-elf, xtensa-esp32-elf, arm-none-eabi]
 
 provides: [fat32.v1]
 requires: [block.v1]
 
-architectures: [arm64, xtensa, arm]
+architectures: [x86_64, arm64, xtensa, arm]
 
 compatibility:
-  families: [baremetal, monolithic, microkernel]
-  domain: [kernel, process]
-  isa: [armv8a, esp32, armv7a]
+  families: [sim, baremetal, monolithic, microkernel]
+  domain: [kernel, process, host]
+  isa: [x86_64, armv8a, esp32, armv7a]
 
 implementations:
   default:

@@ -6,12 +6,15 @@
 from __future__ import annotations
 
 import json
+import os
+import platform
+import shlex
 import shutil
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
-from .. import builder, glue, spec, util
+from .. import assembly, builder, glue, spec, util
 
 IGNORE = shutil.ignore_patterns(
     ".osa", "build", "runs", "__pycache__", ".cache", "*.o", "*.obj", "*.exe"
@@ -86,6 +89,21 @@ def build(
     sim_dir = out_dir / ("sim" if implementation_name == "default" else f"sim-{implementation_name}")
     build_root = out_dir / "build"
     sim_dir.mkdir(parents=True, exist_ok=True)
+
+    if (plan.get("family_build") or {}).get("user_backend") == "host":
+        from . import host_os
+
+        return host_os.build(
+            root,
+            family,
+            system,
+            plan,
+            toolchain,
+            out_dir,
+            implementation_name=implementation_name,
+            progress=progress,
+            jobs=jobs,
+        )
 
     def report(percent: int, label: str) -> None:
         if progress:

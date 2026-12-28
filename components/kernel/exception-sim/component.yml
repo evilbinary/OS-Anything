@@ -1,0 +1,34 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-28
+
+apiVersion: osa/v0
+kind: Component
+id: exception-sim
+role: kernel
+version: 0.1.0
+status: experimental
+description: "host 模拟异常/系统调用入口：提供 exception.v1 及 sim_syscall_enter，将用户 SVC 包装请求送入 syscall_dispatch 并驱动协作式上下文切换。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [host]
+toolchains: [native]
+
+provides: [exception.v1]
+requires: [cpu.v1, context.v1, syscall.v1, process.v1, posix.v1, smp.v1]
+
+architectures: [x86_64, arm64]
+
+compatibility:
+  families: [sim]
+  domain: host
+  isa: [x86_64, armv8a]
+
+implementations:
+  default:
+    source: src/exception_sim.c
+    include:
+      - include
+    description: host 系统调用/异常分发

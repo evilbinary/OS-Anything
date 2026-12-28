@@ -1,0 +1,32 @@
+/*
+ * OS-Anything
+ * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+ * SPDX-License-Identifier: Apache-2.0
+ * Date: 2026-12-28
+ *
+ * libuser host backend: user ELF images call the fixed low-address syscall
+ * bridge mapped by the simulator kernel.  The remaining POSIX wrappers are
+ * shared with backend/syscall/src/syscall.c.
+ */
+
+#include "libuser.h"
+#include "libuser_fd.h"
+
+extern long sim_syscall_trap(unsigned int nr, long a0, long a1, long a2,
+                             long a3, long a4, long a5);
+
+long oa_syscall(long nr, long arg) {
+    return sim_syscall_trap((unsigned int)nr, arg, 0, 0, 0, 0, 0);
+}
+
+long oa_syscall3(long nr, long a0, long a1, long a2) {
+    return sim_syscall_trap((unsigned int)nr, a0, a1, a2, 0, 0, 0);
+}
+
+long oa_syscall6(long nr, long a0, long a1, long a2, long a3, long a4,
+                 long a5) {
+    return sim_syscall_trap((unsigned int)nr, a0, a1, a2, a3, a4, a5);
+}
+
+#define OA_SYSCALL_BACKEND_EXTERNAL 1
+#include "../../syscall/src/syscall.c"
