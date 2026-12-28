@@ -38,15 +38,39 @@ def _info(message: str) -> None:
     print(f"[osa] {message}", file=sys.stderr, flush=True)
 
 
-def _tool(name: str, env_key: str | None = None) -> str:
+def _find_tool(names: tuple[str, ...], env_key: str | None = None) -> str | None:
     if env_key:
         value = os.environ.get(env_key)
         if value:
             return value
-    path = shutil.which(name)
-    if not path:
+    for name in names:
+        found = shutil.which(name)
+        if found:
+            return found
+    tool_dirs = [
+        Path(os.environ.get("OSA_TOOLCHAIN_DIR", "")) if os.environ.get(
+            "OSA_TOOLCHAIN_DIR") else None,
+        Path(r"E:\soft\msys2\ucrt64\bin"),
+        Path(r"C:\msys64\ucrt64\bin"),
+        Path(r"E:\soft\msys2\mingw64\bin"),
+        Path(r"C:\msys64\mingw64\bin"),
+    ]
+    for directory in tool_dirs:
+        if not directory or not directory.is_dir():
+            continue
+        for name in names:
+            for suffix in ("", ".exe", ".EXE"):
+                candidate = directory / f"{name}{suffix}"
+                if candidate.is_file():
+                    return str(candidate)
+    return None
+
+
+def _tool(name: str, env_key: str | None = None) -> str:
+    found = _find_tool((name,), env_key)
+    if not found:
         raise RuntimeError(f"required tool not found: {name}")
-    return path
+    return found
 
 
 def _cargo_args() -> list[str]:
@@ -229,12 +253,12 @@ def _build_runtime() -> None:
     if cc_override:
         cc = cc_override
     else:
-        cc = None
-        for name in ("aarch64-none-elf-gcc", "aarch64-linux-gnu-gcc",
-                     "aarch64-linux-musl-gcc", "clang"):
-            cc = shutil.which(name)
-            if cc:
-                break
+        cc = _find_tool((
+            "aarch64-none-elf-gcc",
+            "aarch64-linux-gnu-gcc",
+            "aarch64-linux-musl-gcc",
+            "clang",
+        ))
         if not cc:
             raise RuntimeError(
                 "required tool not found: aarch64-none-elf-gcc or clang"
@@ -243,11 +267,7 @@ def _build_runtime() -> None:
     if ar_override:
         ar = ar_override
     else:
-        ar = None
-        for name in ("aarch64-none-elf-ar", "llvm-ar", "ar"):
-            ar = shutil.which(name)
-            if ar:
-                break
+        ar = _find_tool(("aarch64-none-elf-ar", "llvm-ar", "ar"))
         if not ar:
             raise RuntimeError(
                 "required tool not found: aarch64-none-elf-ar or llvm-ar"
