@@ -37,6 +37,8 @@ extern int oa_kernel_pick_next(int current);
 static int g_init_pid;
 static unsigned int g_platform_irqs[MK_IRQ_ROLE_MAX];
 
+static void brk_reset_pid(int pid);
+
 void mk_syscall_set_irq(unsigned int role, unsigned int irq) {
     if (role > 0 && role < MK_IRQ_ROLE_MAX) {
         g_platform_irqs[role] = irq;
@@ -146,6 +148,7 @@ void shm_release(int pid) {
         }
         shm_maybe_free(shm);
     }
+    brk_reset_pid(pid);
 }
 
 static void shm_unmap_pid(int pid) {
