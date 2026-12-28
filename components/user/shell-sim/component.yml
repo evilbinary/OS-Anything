@@ -1,0 +1,44 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-28
+
+apiVersion: osa/v0
+kind: Component
+id: shell-sim
+role: app
+version: 0.1.0
+status: experimental
+description: "Host native shell simulator：标准 C 实现的可交互 shell（echo/ls/cat/mkdir/write/rm/cd/pwd/ps/help），可构建为 Windows/Linux/macOS 的 shell-sim 可执行文件。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [host]
+toolchains: [native, mainstream]
+
+architectures: [x86_64, arm64]
+
+provides: []
+requires: []
+
+compatibility:
+  families: [sim]
+  domain: host
+  isa: [x86_64, armv8a]
+
+teaching:
+  concepts:
+    - id: shell
+      name: Host Shell
+  blank:
+    file: src/main.c
+  verify:
+    seeds: [1]
+    suites:
+      - id: smoke
+        workload: shell-smoke
+
+implementations:
+  default:
+    source: src/main.c
+    description: host shell simulator
