@@ -366,7 +366,7 @@ void kernel_main(const oa_boot_info_t *boot) {
 
     exception_set_dispatch(irq_entry);
     if (smp_init(OA_KERNEL_CPUS, OA_KERNEL_START_CPUS, vector_table,
-                 OA_KERNEL_TIMER_HZ, OA_KERNEL_IPI, "[oa] smp", 0) != 0) {
+                 OA_KERNEL_TIMER_HZ, OA_KERNEL_IPI, 0, "[oa] smp", 0) != 0) {
         serial_puts("[oa] smp init failed\n");
         cpu_halt();
     }

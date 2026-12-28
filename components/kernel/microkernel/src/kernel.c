@@ -78,6 +78,7 @@ static void tlb_flush_pending(unsigned int cpu) {
     if (cpu >= OA_MK_CPUS) {
         return;
     }
+    __asm__ volatile("dsb ish" ::: "memory");
     for (unsigned int word = 0; word < 4; word++) {
         unsigned long bits = g_tlb_pending[cpu][word];
         g_tlb_pending[cpu][word] = 0;
@@ -564,7 +565,8 @@ void kernel_main(const oa_boot_info_t *boot) {
     if (smp_configure(boot->timer_irq, boot->mpidr_shift,
                       boot->psci_smc) != 0 ||
         smp_init(OA_MK_CPUS, g_start_cpus, vector_table, OA_MK_TIMER_HZ,
-                 OA_MK_IPI, "[oa] mk smp", mk_secondary_init) != 0) {
+                 OA_MK_IPI, OA_MK_IPI_TLB, "[oa] mk smp",
+                 mk_secondary_init) != 0) {
         serial_puts("[oa] microkernel: smp init failed\n");
         cpu_halt();
     }

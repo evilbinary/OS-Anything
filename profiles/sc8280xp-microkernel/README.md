@@ -275,8 +275,10 @@ curl -T components/system/dev/client.html http://192.168.0.104:9004/fat/dev.html
 - **UART17 只有 TX 无 RX**：shell 交互与桌面输入来自 USB HID 键盘/触摸板与 Himax 触摸屏，
   不再使用 `input-null`；真机早期诊断依赖 UART17 日志。
 - 当前内核 `OA_MK_CPUS=4`，仅启用 4 个核；SC8280XP 的另外 4 核待扩展。
-- WiFi WCN6855 已接入并验证到扫描；WPA2 关联待实测。NVMe、EC、RTC、音频、Adreno GPU
-  与原生 DPU/DSI 尚未接入。
+- WiFi WCN6855 已接入并验证到扫描；WPA2 关联待实测。NVMe、EC、RTC、音频与原生
+  DPU/DSI 尚未接入；Adreno 690 已通过 `gpu` 服务 + `liboa-drm` + Mesa freedreno
+  跑通离屏 3D，上屏与 EGL 窗口渲染尚未接入，踩坑记录见
+  `components/drivers/gpu-sc8280xp/README.md`。
 - PMM 当前只接收 UEFI memory map 中 `0x40000000..0x100000000` 的可用 RAM；16 GiB 高地址区
   尚未纳入。`aspace-arm64` 为 0xF1000000 内核补了 `0xC0000000..0x100000000` 1 GiB Normal 映射。
 - Loader 依赖 EDK2 `AllocateAddress` 在 `0xF1000000` 预留窗口（YiYiYa 真机已验证该地址可用）；

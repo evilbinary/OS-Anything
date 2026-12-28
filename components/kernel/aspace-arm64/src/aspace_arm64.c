@@ -235,10 +235,11 @@ static void aspace_free_asid(unsigned int asid) {
  * ASID without flushing unrelated address spaces. */
 static void aspace_tlb_flush_asid(unsigned int asid) {
     if (asid == 0) {
-        __asm__ volatile("tlbi vmalle1is" ::: "memory");
+        __asm__ volatile("dsb ishst\ntlbi vmalle1is" ::: "memory");
         cpu_barrier();
         return;
     }
+    __asm__ volatile("dsb ishst" ::: "memory");
     unsigned int self = aspace_cpu_slot();
     unsigned int remote = 0;
     for (unsigned int cpu = 0; cpu < OA_ASPACE_CPUS; cpu++) {
