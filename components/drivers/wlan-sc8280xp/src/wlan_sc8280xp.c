@@ -721,3 +721,37 @@ int wlan_net_stats(int dev, unsigned int *stats, unsigned int count) {
     }
     return (int)count;
 }
+
+#if !defined(OA_USER_MODE)
+int net_open(const char *name) {
+    return wlan_net_open(name);
+}
+
+int net_close(int dev) {
+    return wlan_net_close(dev);
+}
+
+int net_mac(int dev, unsigned char *buf) {
+    return wlan_net_mac(dev, buf);
+}
+
+int net_link(int dev, unsigned int *speed_mbps, unsigned int *duplex) {
+    return wlan_net_link(dev, speed_mbps, duplex);
+}
+
+int net_read(int dev, unsigned char *buf, unsigned int len) {
+    return wlan_net_read(dev, buf, len);
+}
+
+int net_write(int dev, const unsigned char *buf, unsigned int len) {
+    return wlan_net_write(dev, buf, len);
+}
+
+int net_info(int dev, unsigned int *info, unsigned int count) {
+    return wlan_net_info(dev, info, count);
+}
+
+int net_stats(int dev, unsigned int *stats, unsigned int count) {
+    return wlan_net_stats(dev, stats, count);
+}
+#endif /* !OA_USER_MODE */

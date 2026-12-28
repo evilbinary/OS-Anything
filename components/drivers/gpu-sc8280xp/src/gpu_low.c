@@ -125,6 +125,134 @@ const oa_gpu_low_backend_t gpu_sc8280xp_low_backend = {
     .ready = sc8280xp_low_ready,
 };
 
+#ifndef OA_GPU_OPS_ONLY
+int gpu_low_caps(int dev, gpu_low_caps_t *out) {
+    int instance = gpu_dev_instance(dev);
+    return instance >= 0 && out
+               ? gpu_low_core_ops.device.caps(instance, out)
+               : -22;
+}
+
+int gpu_low_bo_import(int dev, const gpu_bo_desc_t *desc,
+                      gpu_bo_handle_t *out) {
+    int instance = gpu_dev_instance(dev);
+    return instance >= 0
+               ? gpu_low_core_ops.memory.bo_import(instance, desc, out)
+               : -22;
+}
+
+int gpu_low_bo_destroy(int dev, gpu_bo_handle_t bo) {
+    int instance = gpu_dev_instance(dev);
+    return instance >= 0
+               ? gpu_low_core_ops.memory.bo_destroy(instance, bo)
+               : -22;
+}
+
+int gpu_low_bo_gpuva(int dev, gpu_bo_handle_t bo,
+                     unsigned long long *gpu_va) {
+    int instance = gpu_dev_instance(dev);
+    return instance >= 0
+               ? gpu_low_core_ops.memory.bo_gpuva(instance, bo, gpu_va)
+               : -22;
+}
+
+int gpu_low_fence_poll(int dev, gpu_fence_t fence) {
+    int instance = gpu_dev_instance(dev);
+    return instance >= 0
+               ? gpu_low_core_ops.sync.fence_poll(instance, fence)
+               : -22;
+}
+
+int gpu_low_fence_wait(int dev, gpu_fence_t fence,
+                       unsigned int timeout_ms) {
+    int instance = gpu_dev_instance(dev);
+    return instance >= 0
+               ? gpu_low_core_ops.sync.fence_wait(instance, fence,
+                                                  timeout_ms)
+               : -22;
+}
+
+int gpu_low_fence_destroy(int dev, gpu_fence_t fence) {
+    int instance = gpu_dev_instance(dev);
+    return instance >= 0
+               ? gpu_low_core_ops.sync.fence_destroy(instance, fence)
+               : -22;
+}
+
+int gpu_low_status(int dev, gpu_low_status_t *out) {
+    int instance = gpu_dev_instance(dev);
+    return instance >= 0 && out
+               ? gpu_low_core_ops.device.status(instance, out)
+               : -22;
+}
+
+int gpu_low_get_param(int dev, unsigned int param,
+                      unsigned long long *value) {
+    int instance = gpu_dev_instance(dev);
+    return instance >= 0
+               ? gpu_low_core_ops.device.get_param(instance, param, value)
+               : -22;
+}
+
+int gpu_low_bo_cpu_prep(int dev, gpu_bo_handle_t bo, unsigned int op,
+                        unsigned int timeout_ms) {
+    int instance = gpu_dev_instance(dev);
+    return instance >= 0
+               ? gpu_low_core_ops.memory.bo_cpu_prep(instance, bo, op,
+                                                     timeout_ms)
+               : -22;
+}
+
+int gpu_low_bo_cpu_finish(int dev, gpu_bo_handle_t bo, unsigned int op) {
+    int instance = gpu_dev_instance(dev);
+    return instance >= 0
+               ? gpu_low_core_ops.memory.bo_cpu_finish(instance, bo, op)
+               : -22;
+}
+
+int gpu_low_job_begin(int dev, unsigned int engine, unsigned int flags,
+                      gpu_fence_t wait_fence, gpu_job_builder_t *out_job) {
+    int instance = gpu_dev_instance(dev);
+    return instance >= 0
+               ? gpu_low_core_ops.submit.job_begin(instance, engine, flags,
+                                                   wait_fence, out_job)
+               : -22;
+}
+
+int gpu_low_job_add_cmd(int dev, gpu_job_builder_t job,
+                        gpu_bo_handle_t cmd_bo, unsigned int cmd_offset,
+                        unsigned int cmd_size) {
+    int instance = gpu_dev_instance(dev);
+    return instance >= 0
+               ? gpu_low_core_ops.submit.job_add_cmd(instance, job, cmd_bo,
+                                                     cmd_offset, cmd_size)
+               : -22;
+}
+
+int gpu_low_job_add_bo(int dev, gpu_job_builder_t job, gpu_bo_handle_t bo,
+                       unsigned int flags) {
+    int instance = gpu_dev_instance(dev);
+    return instance >= 0
+               ? gpu_low_core_ops.submit.job_add_bo(instance, job, bo, flags)
+               : -22;
+}
+
+int gpu_low_job_commit(int dev, gpu_job_builder_t job,
+                       gpu_fence_t *out_fence) {
+    int instance = gpu_dev_instance(dev);
+    return instance >= 0
+               ? gpu_low_core_ops.submit.job_commit(instance, job, out_fence)
+               : -22;
+}
+
+int gpu_low_job_abort(int dev, gpu_job_builder_t job) {
+    int instance = gpu_dev_instance(dev);
+    return instance >= 0
+               ? gpu_low_core_ops.submit.job_abort(instance, job)
+               : -22;
+}
+#endif /* OA_GPU_OPS_ONLY */
+
 int gpu_low_selftest(void) {
     if (!g_low_test.va &&
         gpu_dma_alloc(&g_low_test, LOW_TEST_SIZE, "low-test") != 0) {
