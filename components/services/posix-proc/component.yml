@@ -13,18 +13,18 @@ description: "POSIX 进程类：fork/execve/spawn/wait/exit、ps、ticks、getpi
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [qemu, metal]
-toolchains: [aarch64-none-elf]
+targets: [host, qemu, metal]
+toolchains: [native, aarch64-none-elf]
 
 provides: [posix.proc.v1]
 requires: [posix.core.v1, posix.pipe.v1, posix.mmap.v1, posix.signal.v1, process.v1, loader.v1, aspace.v1, vfs.v1, timer.v1, serial.v1, cpu.v1, smp.v1, context.v1, usercopy.v1]
 
-architectures: [arm64]
+architectures: [x86_64, arm64]
 
 compatibility:
-  families: baremetal
-  domain: kernel
-  isa: armv8a
+  families: [sim, baremetal]
+  domain: [host, kernel]
+  isa: [x86_64, armv8a]
 
 implementations:
   default:

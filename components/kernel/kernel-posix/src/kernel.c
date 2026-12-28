@@ -126,7 +126,9 @@ void *sync_entry(void *frame) {
     smp_lock();
     if (ec == 0x24 || ec == 0x25) {
         unsigned long far;
+#if defined(__aarch64__)
         __asm__ volatile("mrs %0, far_el1" : "=r"(far));
+#endif
         if (aspace_handle_fault(aspace_current(), far) == 0) {
             smp_unlock();
             return frame;
@@ -266,10 +268,10 @@ void kernel_main(const oa_boot_info_t *boot) {
         serial_puts("[oa] pmm_alloc failed\n");
         cpu_halt();
     }
-    *(volatile unsigned long *)p0 = 0x1122334455667788UL;
-    *(volatile unsigned long *)p1 = 0x8877665544332211UL;
-    if (*(volatile unsigned long *)p0 != 0x1122334455667788UL ||
-        *(volatile unsigned long *)p1 != 0x8877665544332211UL) {
+    *(volatile unsigned long long *)p0 = 0x1122334455667788ULL;
+    *(volatile unsigned long long *)p1 = 0x8877665544332211ULL;
+    if (*(volatile unsigned long long *)p0 != 0x1122334455667788ULL ||
+        *(volatile unsigned long long *)p1 != 0x8877665544332211ULL) {
         serial_puts("[oa] pmm readback failed\n");
         cpu_halt();
     }
@@ -320,7 +322,9 @@ void kernel_main(const oa_boot_info_t *boot) {
         cpu_halt();
     }
     aspace_protect_code(space);
+#if defined(__aarch64__)
     __asm__ volatile("dsb sy; ic iallu; isb" ::: "memory");
+#endif
     serial_puts("[oa] ELF entry=");
     serial_putu(image.entry);
     serial_puts(", segments=");

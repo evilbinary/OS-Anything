@@ -19,7 +19,13 @@ typedef unsigned long long u64;
 #define ELFCLASS64 2
 #define ELFDATA2LSB 1
 #define EM_ARM 40
+#define EM_X86_64 62
 #define EM_AARCH64 183
+#if defined(__x86_64__) || defined(_M_X64)
+#define OA_ELF64_HOST_MACHINE EM_X86_64
+#else
+#define OA_ELF64_HOST_MACHINE EM_AARCH64
+#endif
 #define PT_LOAD 1
 
 #define OA_USER_CODE_LO 0x48000000UL
@@ -69,7 +75,7 @@ static int check_header(const unsigned char *p, unsigned long size) {
     unsigned char cls = p[4];
     u16 machine = rd16(p + 18);
     if (cls == ELFCLASS64) {
-        if (size < 64 || machine != EM_AARCH64) {
+        if (size < 64 || machine != OA_ELF64_HOST_MACHINE) {
             return -22;
         }
         if (rd16(p + 54) != 56 || rd16(p + 56) == 0) {

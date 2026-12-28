@@ -24,6 +24,12 @@
 void *memset(void *dst, int c, unsigned long n);
 void *memcpy(void *dst, const void *src, unsigned long n);
 
+static void posix_code_sync(void) {
+#if defined(__aarch64__)
+    __asm__ volatile("dsb sy; ic iallu; isb" ::: "memory");
+#endif
+}
+
 #define OA_USER_STACK_LO 0x48200000UL
 #define OA_USER_STACK_HI 0x48400000UL
 #define OA_USER_STACK_TOP OA_USER_STACK_HI
@@ -398,7 +404,7 @@ static int posix_spawn_elf(const char *path, const char *const argv[],
     }
     oa_loaded_image_t image;
     int rc = loader_load(g_exec_buf, total, &image);
-    __asm__ volatile("dsb sy; ic iallu; isb" ::: "memory");
+    posix_code_sync();
     if (rc != 0) {
         if (prev) {
             aspace_switch(prev);
@@ -484,7 +490,7 @@ static int posix_exec_elf(const char *path, const char *const argv[],
     }
     oa_loaded_image_t image;
     int rc = loader_load(g_exec_buf, total, &image);
-    __asm__ volatile("dsb sy; ic iallu; isb" ::: "memory");
+    posix_code_sync();
     if (rc != 0) {
         if (old) {
             aspace_switch(old);

@@ -13,18 +13,18 @@ description: "SVC syscall 分发表：64 个槽位、注册/分发和 switch fra
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [qemu, metal]
-toolchains: [aarch64-none-elf, arm-none-eabi]
+targets: [host, qemu, metal]
+toolchains: [native, aarch64-none-elf, arm-none-eabi]
 
 provides: [syscall.v1]
 requires: []
 
-architectures: [arm64, arm]
+architectures: [x86_64, arm64, arm]
 
 compatibility:
-  families: [baremetal, microkernel]
-  domain: kernel
-  isa: [armv8a, armv7a]
+  families: [sim, baremetal, microkernel]
+  domain: [host, kernel]
+  isa: [x86_64, armv8a, armv7a]
 
 implementations:
   default:

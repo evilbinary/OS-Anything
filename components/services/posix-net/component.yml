@@ -13,13 +13,13 @@ description: "POSIX 网络扩展模块：提供 raw net 系统调用 handler，�
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [qemu, metal]
-toolchains: [aarch64-none-elf]
+targets: [host, qemu, metal]
+toolchains: [native, aarch64-none-elf]
 
 provides: [posix.net.v1]
 requires: [usercopy.v1]
 
-architectures: [arm64]
+architectures: [x86_64, arm64]
 
 tests:
   - id: posix-net-unit
@@ -32,9 +32,9 @@ tests:
     timeout: 30
 
 compatibility:
-  families: [baremetal, monolithic]
-  domain: kernel
-  isa: armv8a
+  families: [sim, baremetal, monolithic]
+  domain: [host, kernel]
+  isa: [x86_64, armv8a]
 
 implementations:
   default:
