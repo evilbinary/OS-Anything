@@ -41,6 +41,21 @@ long oa_syscall6(long nr, long a0, long a1, long a2, long a3, long a4, long a5) 
     return x0;
 }
 
+/* Prefer kernel pipes when the kernel provides SYS_PIPE (cross-process
+ * shell redirection); monolithic kernels without SYS_PIPE return -ENOSYS
+ * and src/pipe.c falls back to in-process virtual pipes. */
+long oa_syscall_pipe(int fds[2]) {
+    if (!fds) {
+        return -22;
+    }
+    long rc = oa_syscall(OA_SYS_PIPE, (long)fds);
+    if (rc == 0) {
+        oa_fd_bind_native(fds[0]);
+        oa_fd_bind_native(fds[1]);
+    }
+    return rc;
+}
+
 
 static long backend_open(const char *path, int flags, int mode) {
     long rc = oa_syscall3(OA_SYS_OPEN, (long)path, flags, mode);
