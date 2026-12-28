@@ -1,0 +1,49 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-28
+
+apiVersion: osa/v0
+kind: Component
+id: boot-sim
+role: boot
+version: 0.1.0
+status: experimental
+description: "host 模拟启动入口：映射模拟用户/ELF 窗口、安装 syscall 桥、挂载真实镜像文件系统并调用原 kernel-posix kernel_main；不包含 POSIX/进程初始化逻辑。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [host]
+toolchains: [native]
+
+provides: []
+requires: [kernel.v1, serial.v1, exception.v1, block.v1]
+
+architectures: [x86_64, arm64]
+
+compatibility:
+  families: [sim]
+  domain: host
+  isa: [x86_64, armv8a]
+
+teaching:
+  concepts:
+    - id: host-os
+      name: Host OS Simulation
+  blank:
+    file: src/boot_sim.c
+  verify:
+    seeds: [1]
+    suites:
+      - id: smoke
+        workload: shell-smoke
+
+implementations:
+  default:
+    source: src/boot_sim.c
+    include:
+      - ../../common/include
+      - ../common/include
+      - ../../kernel/kernel/include
+      - ../../drivers/serial-sim/include
+    description: host 启动、镜像挂载与指标输出

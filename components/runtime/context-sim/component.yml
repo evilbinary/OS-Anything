@@ -1,0 +1,36 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-28
+
+apiVersion: osa/v0
+kind: Component
+id: context-sim
+role: runtime
+version: 0.1.0
+status: experimental
+description: "host 模拟任务上下文：trap frame 寄存器角色、user/kernel context、每进程宿主线程与协作式令牌调度，提供 context.v1；替换 ARM64/ARMv7 context 组件。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [host]
+toolchains: [native]
+
+provides: [context.v1]
+requires: [cpu.v1]
+
+architectures: [x86_64, arm64]
+
+compatibility:
+  families: [sim]
+  domain: host
+  isa: [x86_64, armv8a]
+
+implementations:
+  default:
+    source: src/context_sim.c
+    include:
+      - include
+    description: host 协作式任务上下文
+    x86_64:
+      sources: [src/stack_win64.S]
