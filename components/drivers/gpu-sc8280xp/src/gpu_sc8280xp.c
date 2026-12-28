@@ -23,6 +23,7 @@
 
 #include "gpu_ops.h"
 #include "gpu_internal.h"
+#include "fs.h"
 #include "libuser.h"
 #include "mk.h"
 
@@ -51,6 +52,7 @@
 #define ADRENO_RSCC_OFF 0x000e0000u
 
 /* GMU register word indices (a6xx_gmu_regs.h). */
+#define GMU_GPU_GMU_GX_SPTPRAC_CLOCK_CONTROL 0x00000080u
 #define GMU_CM3_ITCM_START 0x00000c00u
 #define GMU_CM3_DTCM_START 0x00001c00u
 #define GMU_SYS_BUS_CONFIG 0x00004c0fu
@@ -61,6 +63,8 @@
 #define GMU_CM3_FW_BUSY 0x0000501au
 #define GMU_CM3_FW_INIT_RESULT 0x0000501cu
 #define GMU_CM3_CFG 0x0000502du
+#define GMU_CX_GMU_POWER_COUNTER_ENABLE 0x00005040u
+#define GMU_CX_GMU_POWER_COUNTER_SELECT_0 0x00005041u
 #define GMU_PWR_COL_INTER_FRAME_CTRL 0x000050c0u
 #define GMU_SPTPRAC_PWR_CLK_STATUS 0x000050d0u
 #define GMU_RPMH_CTRL 0x000050e8u
@@ -88,6 +92,10 @@
 #define GMU_AO_HOST_INTR_MASK 0x00009306u
 #define GMU_RSCC_CONTROL_REQ 0x00009307u
 #define GMU_RSCC_CONTROL_ACK 0x00009308u
+#define GMU_GPU_GMU_AO_GMU_CGC_MODE_CNTL 0x00009309u
+#define GMU_GPU_GMU_AO_GMU_CGC_DELAY_CNTL 0x0000930au
+#define GMU_GPU_GMU_AO_GMU_CGC_HYST_CNTL 0x0000930bu
+#define GMU_GPU_GMU_AO_GPU_CX_BUSY_MASK 0x0000930eu
 #define GMU_AHB_FENCE_RANGE_0 0x00009311u
 #define GMU_GMU2HOST_INFO_MSGQ (1u << 0)
 
@@ -153,6 +161,8 @@
 #define CORE_CP_INTERRUPT_STATUS 0x00000823u
 #define CORE_CP_PROTECT_STATUS 0x00000824u
 #define CORE_CP_STATUS_1 0x00000825u
+#define CORE_CP_PROTECT_CNTL 0x0000084fu
+#define CORE_CP_PROTECT 0x00000850u
 #define CORE_CP_SQE_INSTR_BASE 0x00000830u
 #define CORE_CP_SQE_INSTR_BASE_HI 0x00000831u
 #define CORE_CP_CHICKEN_DBG 0x00000841u
@@ -183,6 +193,56 @@
 #define CORE_RB_RBP_CNTL 0x00008e01u
 #define CORE_RBBM_INT_0_STATUS 0x00000201u
 #define CORE_RBBM_STATUS 0x00000210u
+#define CORE_RBBM_CLOCK_CNTL 0x000000aeu
+#define CORE_RBBM_CLOCK_CNTL_SP0 0x000000b0u
+#define CORE_RBBM_CLOCK_CNTL2_SP0 0x000000b4u
+#define CORE_RBBM_CLOCK_DELAY_SP0 0x000000b8u
+#define CORE_RBBM_CLOCK_HYST_SP0 0x000000bcu
+#define CORE_RBBM_CLOCK_CNTL_TP0 0x000000c0u
+#define CORE_RBBM_CLOCK_CNTL2_TP0 0x000000c4u
+#define CORE_RBBM_CLOCK_CNTL3_TP0 0x000000c8u
+#define CORE_RBBM_CLOCK_CNTL4_TP0 0x000000ccu
+#define CORE_RBBM_CLOCK_DELAY_TP0 0x000000d0u
+#define CORE_RBBM_CLOCK_DELAY2_TP0 0x000000d4u
+#define CORE_RBBM_CLOCK_DELAY3_TP0 0x000000d8u
+#define CORE_RBBM_CLOCK_DELAY4_TP0 0x000000dcu
+#define CORE_RBBM_CLOCK_HYST_TP0 0x000000e0u
+#define CORE_RBBM_CLOCK_HYST2_TP0 0x000000e4u
+#define CORE_RBBM_CLOCK_HYST3_TP0 0x000000e8u
+#define CORE_RBBM_CLOCK_HYST4_TP0 0x000000ecu
+#define CORE_RBBM_CLOCK_CNTL_RB0 0x000000f0u
+#define CORE_RBBM_CLOCK_CNTL2_RB0 0x000000f4u
+#define CORE_RBBM_CLOCK_CNTL_CCU0 0x000000f8u
+#define CORE_RBBM_CLOCK_HYST_RB_CCU0 0x00000100u
+#define CORE_RBBM_CLOCK_CNTL_RAC 0x00000104u
+#define CORE_RBBM_CLOCK_CNTL2_RAC 0x00000105u
+#define CORE_RBBM_CLOCK_DELAY_RAC 0x00000106u
+#define CORE_RBBM_CLOCK_HYST_RAC 0x00000107u
+#define CORE_RBBM_CLOCK_CNTL_TSE_RAS_RBBM 0x00000108u
+#define CORE_RBBM_CLOCK_DELAY_TSE_RAS_RBBM 0x00000109u
+#define CORE_RBBM_CLOCK_HYST_TSE_RAS_RBBM 0x0000010au
+#define CORE_RBBM_CLOCK_CNTL_UCHE 0x0000010bu
+#define CORE_RBBM_CLOCK_DELAY_UCHE 0x0000010fu
+#define CORE_RBBM_CLOCK_HYST_UCHE 0x00000110u
+#define CORE_RBBM_CLOCK_MODE_VFD 0x00000111u
+#define CORE_RBBM_CLOCK_DELAY_VFD 0x00000112u
+#define CORE_RBBM_CLOCK_HYST_VFD 0x00000113u
+#define CORE_RBBM_CLOCK_MODE_GPC 0x00000114u
+#define CORE_RBBM_CLOCK_DELAY_GPC 0x00000115u
+#define CORE_RBBM_CLOCK_HYST_GPC 0x00000116u
+#define CORE_RBBM_CLOCK_DELAY_HLSQ_2 0x00000117u
+#define CORE_RBBM_CLOCK_CNTL_GMU_GX 0x00000118u
+#define CORE_RBBM_CLOCK_DELAY_GMU_GX 0x00000119u
+#define CORE_RBBM_CLOCK_HYST_GMU_GX 0x0000011au
+#define CORE_RBBM_CLOCK_MODE_HLSQ 0x0000011bu
+#define CORE_RBBM_CLOCK_DELAY_HLSQ 0x0000011cu
+#define CORE_RBBM_CLOCK_HYST_HLSQ 0x0000011du
+#define CORE_RBBM_CLOCK_CNTL_TEX_FCHE 0x00000120u
+#define CORE_RBBM_CLOCK_DELAY_TEX_FCHE 0x00000121u
+#define CORE_RBBM_CLOCK_HYST_TEX_FCHE 0x00000122u
+#define CORE_RBBM_ISDB_CNT 0x00000533u
+#define CORE_RBBM_RAC_THRESHOLD_CNT 0x00000044u
+#define CORE_RBBM_SP_HYST_CNT 0x00000042u
 #define CORE_RBBM_INT_0_MASK 0x00000038u
 #define CORE_RBBM_INTERFACE_HANG_INT_CNTL 0x0000001fu
 #define CORE_RBBM_PERFCTR_CNTL 0x00000500u
@@ -460,6 +520,14 @@ void gpu_delay_us(unsigned microseconds) {
     }
 }
 
+static char g_log_buf[16384];
+static unsigned long g_log_len;
+static int g_log_dirty;
+
+void gpu_log_flush(void) {
+    /* Logs are delivered through console; no direct filesystem writes. */
+}
+
 void gpu_log(const char *format, ...) {
     char line[GPU_LOG_LINE];
     int used = snprintf(line, sizeof(line), "[gpu] ");
@@ -483,6 +551,10 @@ void gpu_log(const char *format, ...) {
     }
     if (used > 0) {
         (void)mk_console_write(line, (unsigned long)used);
+        for (int i = 0; i < used && g_log_len < sizeof(g_log_buf); i++) {
+            g_log_buf[g_log_len++] = line[i];
+        }
+        g_log_dirty = 1;
     }
 }
 
@@ -1619,15 +1691,37 @@ static bool gpu_gmu_running(void) {
 }
 
 static int gpu_gmu_oob_set(void) {
-    gpu_log("gmu gpu_set oob\n");
+    gpu_log("gmu gpu_set oob pre init=0x%08x hfi=0x%08x info=0x%08x "
+            "ao=0x%08x busy=0x%08x rpmh=0x%08x\n",
+            rd32(gmu_reg(GMU_CM3_FW_INIT_RESULT)),
+            rd32(gmu_reg(GMU_HFI_VERSION_INFO)),
+            rd32(gmu_reg(GMU_GMU2HOST_INTR_INFO)),
+            rd32(gmu_reg(GMU_AO_HOST_INTR_STATUS)),
+            rd32(gmu_reg(GMU_CM3_FW_BUSY)),
+            rd32(gmu_reg(GMU_RPMH_CTRL)));
     wr32(gmu_reg(GMU_HOST2GMU_INTR_SET), 1u << 30);
     gpu_dmb();
     if (gpu_gmu_poll(GMU_GMU2HOST_INTR_INFO, 1u << 31, 1u << 31, 2000,
                      1000) != 0) {
-        gpu_log("gmu gpu_set timeout info=0x%08x gxstat=0x%08x\n",
+        gpu_log("gmu gpu_set timeout info=0x%08x gxstat=0x%08x g7=0x%08x "
+                "rst=0x%08x cfg=0x%08x\n",
                 rd32(gmu_reg(GMU_GMU2HOST_INTR_INFO)),
-                rd32(gmu_reg(GMU_SPTPRAC_PWR_CLK_STATUS)));
-        return -1;
+                rd32(gmu_reg(GMU_SPTPRAC_PWR_CLK_STATUS)),
+                rd32(gmu_reg(GMU_GENERAL_7)),
+                rd32(gmu_reg(GMU_CM3_SYSRESET)),
+                rd32(gmu_reg(GMU_CM3_CFG)));
+        gpu_log("gmu gpu_set retry after clear\n");
+        wr32(gmu_reg(GMU_HOST2GMU_INTR_SET), 1u << 31);
+        gpu_delay_us(2000);
+        wr32(gmu_reg(GMU_HOST2GMU_INTR_SET), 1u << 30);
+        gpu_dmb();
+        if (gpu_gmu_poll(GMU_GMU2HOST_INTR_INFO, 1u << 31, 1u << 31, 2000,
+                         1000) != 0) {
+            gpu_log("gmu gpu_set retry timeout info=0x%08x gxstat=0x%08x\n",
+                    rd32(gmu_reg(GMU_GMU2HOST_INTR_INFO)),
+                    rd32(gmu_reg(GMU_SPTPRAC_PWR_CLK_STATUS)));
+            return -1;
+        }
     }
     uint32_t info = rd32(gmu_reg(GMU_GMU2HOST_INTR_INFO));
     wr32(gmu_reg(GMU_GMU2HOST_INTR_CLR), 1u << 31);
@@ -1656,6 +1750,21 @@ static int gpu_gmu_oob_set(void) {
         return -1;
     }
     gpu_log("gmu gx_gmu clock on\n");
+    return 0;
+}
+
+static int gpu_gmu_restore_icache(void) {
+    for (uint32_t i = 0; i < g_gmu_fw_block_count; i++) {
+        gmu_fw_block_t *b = &g_gmu_fw_blocks[i];
+        if (b->addr >= GMU_ICACHE_LOAD_ADDR &&
+            b->addr + b->size <=
+                GMU_ICACHE_LOAD_ADDR + g_gmu_icache.size) {
+            memcpy(g_gmu_icache.va +
+                       (b->addr - GMU_ICACHE_LOAD_ADDR),
+                   b->data, b->size);
+        }
+    }
+    gpu_dmb();
     return 0;
 }
 
@@ -2102,10 +2211,10 @@ int gpu_core_get_param(uint32_t param, uint64_t *out) {
         value = 690u;
         break;
     case GPU_LOW_PARAM_GMEM_SIZE:
-        value = 0x100000ull;
+        value = 0x400000ull;
         break;
     case GPU_LOW_PARAM_GMEM_BASE:
-        value = 0x100000ull;
+        value = 0;
         break;
     case GPU_LOW_PARAM_MAX_FREQ:
         value = 0;
@@ -2124,6 +2233,96 @@ int gpu_core_get_param(uint32_t param, uint64_t *out) {
         value = 1ull << 36;
         break;
     default:
+        if (param >= GPU_LOW_PARAM_DEBUG_BASE &&
+            param < GPU_LOW_PARAM_DEBUG_BASE + 64u) {
+            uint32_t dbg = 0;
+            uint32_t dbg_idx = param - GPU_LOW_PARAM_DEBUG_BASE;
+            if (dbg_idx >= 32u) {
+                gpu_log("dbg idx=%u\n", dbg_idx);
+            }
+            switch (dbg_idx) {
+            case 0: dbg = core_rd(CORE_CP_HW_FAULT); break;
+            case 1: dbg = core_rd(CORE_CP_INTERRUPT_STATUS); break;
+            case 2: dbg = core_rd(CORE_CP_PROTECT_STATUS); break;
+            case 3: dbg = core_rd(CORE_CP_PROTECT_STATUS + 0x2bu); break;
+            case 4: dbg = core_rd(CORE_CP_STATUS_1); break;
+            case 5: dbg = core_rd(CORE_RBBM_STATUS); break;
+            case 6: dbg = core_rd(0x00000213u); break;
+            case 7: dbg = core_rd(CORE_RBBM_INT_0_STATUS); break;
+            case 8: dbg = core_rd(CORE_RBBM_INT_0_MASK); break;
+            case 9: dbg = core_rd(CORE_CP_RB_RPTR); break;
+            case 10: dbg = core_rd(CORE_CP_RB_WPTR); break;
+            case 11: dbg = core_rd(CORE_CP_SQE_CNTL); break;
+            case 12: dbg = rd32(g_gpu_va + 0x000b0058u); break;
+            case 13: dbg = rd32(g_gpu_va + 0x000b0060u); break;
+            case 14: dbg = rd32(g_gpu_va + 0x000b0068u); break;
+            case 15: dbg = rd32(g_gpu_va + 0x000b0000u); break;
+            case 16: dbg = rd32(gpucc_reg(0x1060u)); break;
+            case 17: dbg = rd32(gpucc_reg(0x1064u)); break;
+            case 18: dbg = rd32(gpucc_reg(GPUCC_CX_GDSC_HW)); break;
+            case 19: dbg = rd32(gmu_reg(GMU_SPTPRAC_PWR_CLK_STATUS)); break;
+            case 20: dbg = rd32(gpucc_reg(0x1068u)); break;
+            case 21: dbg = rd32(gpucc_reg(GPUCC_CX_GDSCR)); break;
+            case 22: dbg = rd32(gpucc_reg(0x1080u)); break;
+            case 23: dbg = rd32(gpucc_reg(0x1084u)); break;
+            case 24: dbg = core_rd(CORE_RBBM_CLOCK_CNTL); break;
+            case 25:
+                dbg = rd32(gmu_reg(GMU_GPU_GMU_GX_SPTPRAC_CLOCK_CONTROL));
+                break;
+            case 26:
+                dbg = rd32(gmu_reg(GMU_GPU_GMU_AO_GMU_CGC_MODE_CNTL));
+                break;
+            case 27:
+                dbg = rd32(gmu_reg(GMU_GPU_GMU_AO_GMU_CGC_DELAY_CNTL));
+                break;
+            case 28:
+                dbg = rd32(gmu_reg(GMU_GPU_GMU_AO_GMU_CGC_HYST_CNTL));
+                break;
+            case 29:
+                dbg = rd32(gmu_reg(GMU_GPU_GMU_AO_GPU_CX_BUSY_MASK));
+                break;
+            case 30:
+                dbg = rd32(gmu_reg(GMU_CX_GMU_POWER_COUNTER_ENABLE));
+                break;
+            case 31:
+                dbg = rd32(gmu_reg(GMU_CX_GMU_POWER_COUNTER_SELECT_0));
+                break;
+            case 32: dbg = core_rd(0x0000a81cu); break;
+            case 33: dbg = core_rd(0x0000a81du); break;
+            case 34: dbg = core_rd(0x0000a983u); break;
+            case 35: dbg = core_rd(0x0000a984u); break;
+            case 36: dbg = core_rd(0x0000a800u); break;
+            case 37: dbg = core_rd(0x0000a980u); break;
+            case 38: dbg = core_rd(0x0000a824u); break;
+            case 39: dbg = core_rd(0x0000ab05u); break;
+            case 40: dbg = core_rd(0x0000a823u); break;
+            case 41: dbg = core_rd(0x0000ab04u); break;
+            case 42: dbg = core_rd(0x0000a000u); break;
+            case 43: dbg = core_rd(0x0000a010u); break;
+            case 44: dbg = core_rd(0x00009301u); break;
+            case 45: dbg = core_rd(0x00009b01u); break;
+            case 46: dbg = rd32(g_gpu_va + 0x000b0064u); break;
+            case 47: dbg = rd32(g_gpu_va + 0x000a0048u); break;
+            case 48: dbg = core_rd(0x0000ab00u); break;
+            case 49: dbg = core_rd(0x0000b309u); break;
+            case 50: dbg = core_rd(0x0000bb08u); break;
+            case 51: dbg = core_rd(0x00008e07u); break;
+            case 52: dbg = core_rd(0x000080a0u); break;
+            case 53: dbg = core_rd(0x00008825u); break;
+            case 54: dbg = core_rd(0x00008826u); break;
+            case 55: dbg = core_rd(0x0000b302u); break;
+            case 56: dbg = core_rd(0x0000a090u); break;
+            case 57: dbg = core_rd(0x0000a091u); break;
+            case 58: dbg = core_rd(0x0000a092u); break;
+            case 59: dbg = core_rd(0x0000a012u); break;
+            case 60: dbg = core_rd(0x0000a013u); break;
+            case 61: dbg = core_rd(0x00009b00u); break;
+            case 62: dbg = core_rd(0x00008000u); break;
+            case 63: dbg = core_rd(0x00008090u); break;
+            }
+            value = (uint64_t)dbg;
+            break;
+        }
         return -95;
     }
     *out = value;
@@ -2378,6 +2577,143 @@ static int gpu_zap_secure_exit(void) {
     return drained ? 0 : -1;
 }
 
+typedef struct {
+    uint32_t reg;
+    uint32_t value;
+} gpu_reg_value_t;
+
+/* A690 hardware clock-gating state (a6xx_gen4). */
+static const gpu_reg_value_t gpu_a690_hwcg_regs[] = {
+    {CORE_RBBM_CLOCK_CNTL_SP0, 0x02222222u},
+    {CORE_RBBM_CLOCK_CNTL2_SP0, 0x02222220u},
+    {CORE_RBBM_CLOCK_DELAY_SP0, 0x00000080u},
+    {CORE_RBBM_CLOCK_HYST_SP0, 0x0000f3cfu},
+    {CORE_RBBM_CLOCK_CNTL_TP0, 0x22222222u},
+    {CORE_RBBM_CLOCK_CNTL2_TP0, 0x22222222u},
+    {CORE_RBBM_CLOCK_CNTL3_TP0, 0x22222222u},
+    {CORE_RBBM_CLOCK_CNTL4_TP0, 0x00022222u},
+    {CORE_RBBM_CLOCK_DELAY_TP0, 0x11111111u},
+    {CORE_RBBM_CLOCK_DELAY2_TP0, 0x11111111u},
+    {CORE_RBBM_CLOCK_DELAY3_TP0, 0x11111111u},
+    {CORE_RBBM_CLOCK_DELAY4_TP0, 0x00011111u},
+    {CORE_RBBM_CLOCK_HYST_TP0, 0x77777777u},
+    {CORE_RBBM_CLOCK_HYST2_TP0, 0x77777777u},
+    {CORE_RBBM_CLOCK_HYST3_TP0, 0x77777777u},
+    {CORE_RBBM_CLOCK_HYST4_TP0, 0x00077777u},
+    {CORE_RBBM_CLOCK_CNTL_RB0, 0x22222222u},
+    {CORE_RBBM_CLOCK_CNTL2_RB0, 0x01002222u},
+    {CORE_RBBM_CLOCK_CNTL_CCU0, 0x00002220u},
+    {CORE_RBBM_CLOCK_HYST_RB_CCU0, 0x00040f00u},
+    {CORE_RBBM_CLOCK_CNTL_RAC, 0x25222022u},
+    {CORE_RBBM_CLOCK_CNTL2_RAC, 0x00005555u},
+    {CORE_RBBM_CLOCK_DELAY_RAC, 0x00000011u},
+    {CORE_RBBM_CLOCK_HYST_RAC, 0x00445044u},
+    {CORE_RBBM_CLOCK_CNTL_TSE_RAS_RBBM, 0x04222222u},
+    {CORE_RBBM_CLOCK_MODE_VFD, 0x00002222u},
+    {CORE_RBBM_CLOCK_MODE_GPC, 0x00222222u},
+    {CORE_RBBM_CLOCK_DELAY_HLSQ_2, 0x00000002u},
+    {CORE_RBBM_CLOCK_MODE_HLSQ, 0x00002222u},
+    {CORE_RBBM_CLOCK_DELAY_TSE_RAS_RBBM, 0x00004000u},
+    {CORE_RBBM_CLOCK_DELAY_VFD, 0x00002222u},
+    {CORE_RBBM_CLOCK_DELAY_GPC, 0x00000200u},
+    {CORE_RBBM_CLOCK_DELAY_HLSQ, 0x00000000u},
+    {CORE_RBBM_CLOCK_HYST_TSE_RAS_RBBM, 0x00000000u},
+    {CORE_RBBM_CLOCK_HYST_VFD, 0x00000000u},
+    {CORE_RBBM_CLOCK_HYST_GPC, 0x04104004u},
+    {CORE_RBBM_CLOCK_HYST_HLSQ, 0x00000000u},
+    {CORE_RBBM_CLOCK_CNTL_TEX_FCHE, 0x00000222u},
+    {CORE_RBBM_CLOCK_DELAY_TEX_FCHE, 0x00000111u},
+    {CORE_RBBM_CLOCK_HYST_TEX_FCHE, 0x00000000u},
+    {CORE_RBBM_CLOCK_CNTL_UCHE, 0x22222222u},
+    {CORE_RBBM_CLOCK_HYST_UCHE, 0x00000004u},
+    {CORE_RBBM_CLOCK_DELAY_UCHE, 0x00000002u},
+    {CORE_RBBM_ISDB_CNT, 0x00000182u},
+    {CORE_RBBM_RAC_THRESHOLD_CNT, 0x00000000u},
+    {CORE_RBBM_SP_HYST_CNT, 0x00000000u},
+    {CORE_RBBM_CLOCK_CNTL_GMU_GX, 0x00000222u},
+    {CORE_RBBM_CLOCK_DELAY_GMU_GX, 0x00000111u},
+    {CORE_RBBM_CLOCK_HYST_GMU_GX, 0x00000555u},
+};
+
+#define GPU_HWCG_CLOCK_CNTL_ON 0x8aa8aa82u
+
+static void gpu_core_enable_hwcg(void) {
+    update32(gmu_reg(GMU_GPU_GMU_GX_SPTPRAC_CLOCK_CONTROL), 1u, 0u);
+    for (size_t i = 0; i < sizeof(gpu_a690_hwcg_regs) /
+                               sizeof(gpu_a690_hwcg_regs[0]); i++) {
+        core_wr(gpu_a690_hwcg_regs[i].reg, gpu_a690_hwcg_regs[i].value);
+    }
+    wr32(gmu_reg(GMU_GPU_GMU_AO_GMU_CGC_MODE_CNTL), 0x00020200u);
+    wr32(gmu_reg(GMU_GPU_GMU_AO_GMU_CGC_DELAY_CNTL), 0x00010111u);
+    wr32(gmu_reg(GMU_GPU_GMU_AO_GMU_CGC_HYST_CNTL), 0x00005555u);
+    update32(gmu_reg(GMU_GPU_GMU_GX_SPTPRAC_CLOCK_CONTROL), 1u, 1u);
+    core_wr(CORE_RBBM_CLOCK_CNTL, GPU_HWCG_CLOCK_CNTL_ON);
+    gpu_dmb();
+    gpu_log("core hwcg on cntl=0x%08x sp_clk=0x%08x sptprac=0x%08x\n",
+            core_rd(CORE_RBBM_CLOCK_CNTL),
+            rd32(gmu_reg(GMU_GPU_GMU_GX_SPTPRAC_CLOCK_CONTROL)),
+            rd32(gmu_reg(GMU_SPTPRAC_PWR_CLK_STATUS)));
+}
+
+#define GPU_PROTECT_RDONLY(start, len) \
+    ((((uint32_t)(len) & 0x3fffu) << 18) | ((uint32_t)(start) & 0x3ffffu))
+#define GPU_PROTECT_NORDWR(start, len) \
+    ((1u << 31) | (((uint32_t)(len) & 0x3fffu) << 18) | \
+     ((uint32_t)(start) & 0x3ffffu))
+
+/* A690 CP access protection spans (word offsets). */
+static const uint32_t gpu_a690_cp_protect[] = {
+    GPU_PROTECT_RDONLY(0x00000, 0x004ff),
+    GPU_PROTECT_RDONLY(0x00501, 0x00001),
+    GPU_PROTECT_RDONLY(0x0050b, 0x002f4),
+    GPU_PROTECT_NORDWR(0x0050e, 0x00000),
+    GPU_PROTECT_NORDWR(0x00510, 0x00000),
+    GPU_PROTECT_NORDWR(0x00534, 0x00000),
+    GPU_PROTECT_NORDWR(0x00800, 0x00082),
+    GPU_PROTECT_NORDWR(0x008a0, 0x00008),
+    GPU_PROTECT_NORDWR(0x008ab, 0x00024),
+    GPU_PROTECT_RDONLY(0x008de, 0x000ae),
+    GPU_PROTECT_NORDWR(0x00900, 0x0004d),
+    GPU_PROTECT_NORDWR(0x0098d, 0x00272),
+    GPU_PROTECT_NORDWR(0x00e00, 0x00001),
+    GPU_PROTECT_NORDWR(0x00e03, 0x0000c),
+    GPU_PROTECT_NORDWR(0x03c00, 0x000c3),
+    GPU_PROTECT_RDONLY(0x03cc4, 0x01fff),
+    GPU_PROTECT_NORDWR(0x08630, 0x001cf),
+    GPU_PROTECT_NORDWR(0x08e00, 0x00000),
+    GPU_PROTECT_NORDWR(0x08e08, 0x00007),
+    GPU_PROTECT_NORDWR(0x08e50, 0x0001f),
+    GPU_PROTECT_NORDWR(0x08e80, 0x0027f),
+    GPU_PROTECT_NORDWR(0x09624, 0x001db),
+    GPU_PROTECT_NORDWR(0x09e60, 0x00011),
+    GPU_PROTECT_NORDWR(0x09e78, 0x00187),
+    GPU_PROTECT_NORDWR(0x0a630, 0x001cf),
+    GPU_PROTECT_NORDWR(0x0ae02, 0x00000),
+    GPU_PROTECT_NORDWR(0x0ae50, 0x0012f),
+    GPU_PROTECT_NORDWR(0x0b604, 0x00000),
+    GPU_PROTECT_NORDWR(0x0b608, 0x00006),
+    GPU_PROTECT_NORDWR(0x0be02, 0x00001),
+    GPU_PROTECT_NORDWR(0x0be20, 0x0015f),
+    GPU_PROTECT_NORDWR(0x0d000, 0x005ff),
+    GPU_PROTECT_NORDWR(0x0f000, 0x00bff),
+    GPU_PROTECT_RDONLY(0x0fc00, 0x01fff),
+    GPU_PROTECT_NORDWR(0x11c00, 0x00000),
+};
+
+#define GPU_CP_PROTECT_SLOTS_MAX 48u
+
+static void gpu_core_set_cp_protect(void) {
+    uint32_t count =
+        (uint32_t)(sizeof(gpu_a690_cp_protect) /
+                   sizeof(gpu_a690_cp_protect[0]));
+    core_wr(CORE_CP_PROTECT_CNTL, 0xbu);
+    for (uint32_t i = 0; i + 1u < count; i++) {
+        core_wr(CORE_CP_PROTECT + i, gpu_a690_cp_protect[i]);
+    }
+    core_wr(CORE_CP_PROTECT + GPU_CP_PROTECT_SLOTS_MAX - 1u,
+            gpu_a690_cp_protect[count - 1u]);
+}
+
 static int gpu_core_init(void) {
     if (g_core_ready) {
         return 0;
@@ -2410,6 +2746,7 @@ static int gpu_core_init(void) {
     core_wr(CORE_SP_ADDR_MODE_CNTL, 1);
     core_wr(CORE_TPL1_ADDR_MODE_CNTL, 1);
     core_wr(CORE_HLSQ_ADDR_MODE_CNTL, 1);
+    gpu_core_enable_hwcg();
     for (uint32_t i = 0; i < 4u; i++) {
         core_wr(CORE_GBIF_QSB_SIDE0 + i, 0x00071620u);
     }
@@ -2456,6 +2793,10 @@ static int gpu_core_init(void) {
     core_wr(CORE_TPL1_BICUBIC_WEIGHTS0 + 2u, 0x3fa0ebeeu);
     core_wr(CORE_TPL1_BICUBIC_WEIGHTS0 + 3u, 0x3f5193edu);
     core_wr(CORE_TPL1_BICUBIC_WEIGHTS0 + 4u, 0x3f0243f0u);
+    wr32(gmu_reg(GMU_GPU_GMU_AO_GPU_CX_BUSY_MASK), 0xff000000u);
+    update32(gmu_reg(GMU_CX_GMU_POWER_COUNTER_SELECT_0), 0xffu, 0x20u);
+    wr32(gmu_reg(GMU_CX_GMU_POWER_COUNTER_ENABLE), 1u);
+    gpu_core_set_cp_protect();
     core_wr(CORE_CP_APRIV_CNTL, 0x6eu);
     core_wr(CORE_RBBM_INT_0_MASK, 0x03d0e242u);
 
@@ -2547,6 +2888,7 @@ static int gpu_core_init(void) {
     g_cp_ready = true;
     (void)gpu_a2d_selftest();
     (void)gpu_low_selftest();
+    gpu_gmu_oob_clear();
     g_core_ready = true;
     gpu_log("core cp ready\n");
     return 0;
@@ -2599,21 +2941,31 @@ static int gpu_sc8280xp_init_instance(int instance) {
                           GPU_POWER_GCC | GPU_POWER_CX_GDSC)) ==
         (GPU_POWER_RPMH_CX | GPU_POWER_RPMH_GFX | GPU_POWER_GCC |
          GPU_POWER_CX_GDSC)) {
+        bool gmu_was_running = gpu_gmu_running();
+        if (gmu_was_running && gpu_gmu_memory_alloc() == 0 &&
+            gpu_gmu_fw_read() == 0) {
+            (void)gpu_gmu_restore_icache();
+            gpu_hfi_init();
+        }
         if (gpu_gmu_memory_alloc() == 0 && gpu_gpu_memory_alloc() == 0 &&
             gpu_smmu_init(&g_gmu_icache, &g_gmu_dummy, &g_gmu_debug,
                           &g_gmu_log, &g_gmu_hfi) == 0) {
             (void)gpu_sqe_load();
-            if (gpu_gmu_running()) {
+            if (gmu_was_running) {
                 gpu_log("gmu already running; warm reuse\n");
                 if (gpu_gmu_oob_set() == 0) {
                     g_gmu_booted = true;
                     (void)gpu_core_init();
-                    gpu_gmu_oob_clear();
+                } else {
+                    gpu_log("warm reuse failed; cold reboot gmu\n");
+                    if (gpu_gmu_fw_read() == 0 &&
+                        gpu_gmu_rpmh_init() == 0 && gpu_gmu_boot() == 0) {
+                        (void)gpu_core_init();
+                    }
                 }
             } else if (gpu_gmu_fw_read() == 0 && gpu_gmu_rpmh_init() == 0 &&
                        gpu_gmu_boot() == 0) {
                 (void)gpu_core_init();
-                gpu_gmu_oob_clear();
             }
         }
     }

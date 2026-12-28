@@ -172,7 +172,7 @@ assembly:
       startup: true
       config:
         fb_debug: 0
-        log_enable: 0
+        log_enable: 1
     clock:
       component: clock
       embed: true

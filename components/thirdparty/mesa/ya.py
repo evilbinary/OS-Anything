@@ -50,6 +50,7 @@ CFLAGS = [
     "-fno-pic",
     "-fno-asynchronous-unwind-tables",
     "-O2",
+    "-fno-strict-aliasing",
     "-DNDEBUG",
     "-ffunction-sections",
     "-fdata-sections",

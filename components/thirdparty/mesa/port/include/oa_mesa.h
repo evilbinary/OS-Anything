@@ -46,12 +46,27 @@ typedef struct {
     int resource_ok;
     int clear_ok;
     int read_ok;
+    int draw_ok;
     unsigned int stride;
     unsigned char pixel[4];
+    unsigned char tri_pixel[4];
+    unsigned char tri_corner[4];
+    unsigned long long fault_pre;
+    unsigned long long fault_post;
+    unsigned long long status_pre;
+    unsigned long long status_post;
+    unsigned long long dbg_pre[64];
+    unsigned long long dbg_post[64];
 } oa_mesa_offscreen_result_t;
 
 int oa_mesa_offscreen_clear(oa_mesa_offscreen_result_t *out,
                             void (*progress)(int));
+
+/* Copy the last offscreen 64x64 RGBA readback (row-major, 4 bytes/px). */
+int oa_mesa_last_image(unsigned char *dst, unsigned long bytes);
+
+void oa_mesa_set_trace(void (*progress)(int));
+void oa_mesa_trace(int stage);
 
 #ifdef __cplusplus
 }

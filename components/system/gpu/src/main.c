@@ -317,7 +317,10 @@ typedef struct {
 #include "gpu_ipc_dispatch.generated.h"
 #include "gpu_low_ipc_dispatch.generated.h"
 
+extern void gpu_log_flush(void);
+
 static void handle_request(mk_msg_t *msg) {
+    gpu_log_flush();
     msg->code = 0;
     for (unsigned int i = 0; i < GPU_IPC_DISPATCH_COUNT; i++) {
         if (g_gpu_ipc_dispatch[i].op == (unsigned int)msg->label) {

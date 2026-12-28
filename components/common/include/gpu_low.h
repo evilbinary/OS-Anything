@@ -67,6 +67,7 @@
 #define GPU_LOW_PARAM_FAULTS 7U
 #define GPU_LOW_PARAM_SUSPENDS 8U
 #define GPU_LOW_PARAM_VA_SIZE 9U
+#define GPU_LOW_PARAM_DEBUG_BASE 0x100U
 
 typedef int gpu_bo_handle_t;
 typedef int gpu_fence_t;
