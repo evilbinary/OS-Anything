@@ -7,7 +7,7 @@ apiVersion: osa/v0
 kind: Platform
 id: raspi5-qemu
 version: 0.1.0
-description: "Raspberry Pi 5 风格的 QEMU virt ARM64 平台：PL011、GICv2、generic timer 和 virtio-blk。"
+description: "Raspberry Pi 5 风格的 QEMU virt ARM64 平台：PL011、GICv2、generic timer、virtio-blk 和 virtio-net。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 arch: arm64
@@ -42,6 +42,9 @@ devices:
   - match: mmio:0x0a000000
     driver: virtio-blk
     note: QEMU virtio-mmio block device
+  - match: dt:virtio,mmio
+    driver: virtio-net
+    note: QEMU virtio-mmio network device
   - match: dt:mmc
     driver: mmc
     note: SD/eMMC

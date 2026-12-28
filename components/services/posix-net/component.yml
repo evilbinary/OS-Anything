@@ -1,0 +1,44 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-28
+
+apiVersion: osa/v0
+kind: Component
+id: posix-net
+role: service
+version: 0.1.0
+status: experimental
+description: "POSIX 网络扩展模块：提供 raw net 系统调用 handler，不注册 syscall；有 net.v1 provider 时转发，无网络时返回 ENOSYS。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: [posix.net.v1]
+requires: [usercopy.v1]
+
+architectures: [arm64]
+
+tests:
+  - id: posix-net-unit
+    source: tests/test_posix_net.c
+    sources:
+      - src/posix_net.c
+    include:
+      - ../../common/include
+      - ../../kernel/usercopy/include
+    timeout: 30
+
+compatibility:
+  families: [baremetal, monolithic]
+  domain: kernel
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/posix_net.c
+    include:
+      - ../../common/include
+    description: net.v1 -> posix.net.v1 handler 模块

@@ -1,0 +1,34 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-28
+
+apiVersion: osa/v0
+kind: Component
+id: posix-mmap
+role: service
+version: 0.1.0
+status: experimental
+description: "POSIX mmap/munmap/mprotect/msync 实现；提供 posix.mmap.v1 接口，不注册 syscall。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: [posix.mmap.v1]
+requires: [posix.core.v1, posix.pipe.v1, aspace.v1, pmm.v1, process.v1, vfs.v1, usercopy.v1]
+
+architectures: [arm64]
+
+compatibility:
+  families: baremetal
+  domain: kernel
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/posix_mmap.c
+    include:
+      - include
+    description: POSIX mmap/munmap/mprotect/msync

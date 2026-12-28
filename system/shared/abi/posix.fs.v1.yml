@@ -1,0 +1,211 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-28
+
+apiVersion: osa/v0
+kind: Interface
+id: posix.fs.v1
+version: 1.0.0
+status: experimental
+summary: POSIX 文件/fd 操作接口（handler 由 syscall-posix 注册）。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+methods:
+  - name: posix_fs_init
+    summary: 初始化该 POSIX 子系统。
+    inputs: []
+    output: int
+    side_effects: none
+
+  - name: posix_fs_cleanup
+    summary: 清理指定进程的该子系统状态。
+    inputs:
+      - { name: pid, type: int }
+    output: void
+    side_effects: none
+
+  - name: posix_fs_open
+    summary: 打开路径。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+  - name: posix_fs_read
+    summary: 读 fd。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+  - name: posix_fs_write
+    summary: 写 fd。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+  - name: posix_fs_close
+    summary: 关闭 fd。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+  - name: posix_fs_lseek
+    summary: 调整 fd 偏移。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+  - name: posix_fs_unlink
+    summary: 删除路径。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+  - name: posix_fs_mkdir
+    summary: 创建目录。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+  - name: posix_fs_stat
+    summary: 查询路径。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+  - name: posix_fs_getdents
+    summary: 读取目录项。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+  - name: posix_fs_rmdir
+    summary: 删除空目录。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+  - name: posix_fs_chdir
+    summary: 切换 cwd。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+  - name: posix_fs_getcwd
+    summary: 读取 cwd。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+  - name: posix_fs_dup
+    summary: 复制 fd。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+  - name: posix_fs_dup2
+    summary: 复制到指定 fd。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+  - name: posix_fs_fstat
+    summary: 查询已打开 fd。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+compatibility:
+  abi: function-call
+  languages: [c]

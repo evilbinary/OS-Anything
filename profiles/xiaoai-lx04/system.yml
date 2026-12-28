@@ -66,6 +66,13 @@ components:
   process: process@0.1.0
   syscall: syscall@0.1.0
   usercopy: usercopy@0.1.0
+  posix-core: posix-core@0.1.0
+  posix-fs: posix-fs@0.1.0
+  posix-pipe: posix-pipe@0.1.0
+  posix-mmap: posix-mmap@0.1.0
+  posix-signal: posix-signal@0.1.0
+  posix-proc: posix-proc@0.1.0
+  posix-net: posix-net@0.1.0
   posix: syscall-posix@0.1.0
   vfs: services/vfs@0.1.0
   cap: cap@0.1.0

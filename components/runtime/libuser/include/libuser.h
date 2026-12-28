@@ -69,6 +69,14 @@
 #define OA_SYS_FSYNC 81
 #define OA_SYS_SIGNAL_TAKE 82
 #define OA_SYS_EXEC_TAKE 83
+#define OA_SYS_NET_OPEN 84
+#define OA_SYS_NET_CLOSE 85
+#define OA_SYS_NET_MAC 86
+#define OA_SYS_NET_LINK 87
+#define OA_SYS_NET_INFO 88
+#define OA_SYS_NET_READ 89
+#define OA_SYS_NET_WRITE 90
+#define OA_SYS_NET_STATS 91
 
 #define OA_MAP_SHARED 1
 

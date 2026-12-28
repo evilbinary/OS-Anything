@@ -1,0 +1,98 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-28
+
+apiVersion: osa/v0
+kind: Interface
+id: posix.core.v1
+version: 1.0.0
+status: experimental
+summary: POSIX 共享 per-pid 状态、调度 glue 与模块回调接口。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+methods:
+  - name: posix_core_init
+    summary: 初始化 POSIX 共享状态表与回调。
+    inputs: []
+    output: int
+    side_effects: none
+
+  - name: posix_core_state
+    summary: 按 pid 取得或创建 POSIX 进程状态。
+    inputs:
+      - { name: pid, type: int }
+      - { name: create, type: int }
+    output: oa_posix_proc_t *
+    side_effects: none
+
+  - name: posix_core_pid_valid
+    summary: 检查 pid 并确保其 POSIX 状态存在。
+    inputs:
+      - { name: pid, type: int }
+    output: int
+    side_effects: none
+
+  - name: posix_core_copy_path
+    summary: 从用户指针复制路径到内核缓冲区。
+    inputs:
+      - { name: dst, type: char * }
+      - { name: size, type: unsigned long }
+      - { name: ptr, type: long }
+    output: int
+    side_effects: none
+
+  - name: posix_core_set_idle_space
+    summary: 记录 idle 地址空间。
+    inputs:
+      - { name: space, type: oa_aspace_t }
+    output: void
+    side_effects: none
+
+  - name: posix_core_pick_next
+    summary: 按调度器选择下一个可运行 pid。
+    inputs:
+      - { name: current, type: int }
+    output: int
+    side_effects: none
+
+  - name: posix_core_idle_release
+    summary: 释放旧地址空间并进入 idle。
+    inputs:
+      - { name: old_space, type: oa_aspace_t }
+    output: void
+    side_effects: none
+
+  - name: posix_core_deliver_signal
+    summary: 调用已绑定的信号投递回调。
+    inputs:
+      - { name: frame, type: unsigned long * }
+    output: void
+    side_effects: none
+
+  - name: posix_core_switch_frame
+    summary: 投递信号并设置切换 frame。
+    inputs:
+      - { name: frame, type: void * }
+    output: void
+    side_effects: none
+
+  - name: posix_core_terminate
+    summary: 调用已绑定的当前进程终止回调。
+    inputs:
+      - { name: status, type: int }
+      - { name: reason, type: const char * }
+    output: void
+    side_effects: none
+
+  - name: posix_core_cleanup_process
+    summary: 调用已绑定的进程清理回调。
+    inputs:
+      - { name: pid, type: int }
+    output: void
+    side_effects: none
+
+compatibility:
+  abi: function-call
+  languages: [c]

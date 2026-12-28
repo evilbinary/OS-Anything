@@ -1,0 +1,87 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-28
+
+apiVersion: osa/v0
+kind: Interface
+id: posix.mmap.v1
+version: 1.0.0
+status: experimental
+summary: POSIX mmap/munmap/mprotect/msync 接口。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+methods:
+  - name: posix_mmap_init
+    summary: 注册 mmap 缺页填充回调。
+    inputs: []
+    output: int
+    side_effects: none
+
+  - name: posix_mmap_cleanup
+    summary: 清理进程的 mmap 元数据。
+    inputs:
+      - { name: pid, type: int }
+    output: void
+    side_effects: none
+
+  - name: posix_mmap_fork
+    summary: 复制父进程 mmap 元数据到子进程。
+    inputs:
+      - { name: parent, type: int }
+      - { name: child, type: int }
+    output: void
+    side_effects: none
+
+  - name: posix_mmap_map
+    summary: 建立 mmap 映射。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+  - name: posix_mmap_munmap
+    summary: 解除映射。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+  - name: posix_mmap_mprotect
+    summary: 修改映射权限。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+  - name: posix_mmap_msync
+    summary: 写回共享映射。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+compatibility:
+  abi: function-call
+  languages: [c]

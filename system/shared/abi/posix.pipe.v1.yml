@@ -1,0 +1,131 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-28
+
+apiVersion: osa/v0
+kind: Interface
+id: posix.pipe.v1
+version: 1.0.0
+status: experimental
+summary: POSIX pipe 内核对象与阻塞操作接口。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+methods:
+  - name: posix_pipe_init
+    summary: 初始化 pipe 表。
+    inputs: []
+    output: int
+    side_effects: none
+
+  - name: posix_pipe_create
+    summary: 创建 pipe 并写回两个 fd。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+  - name: posix_pipe_is_fd
+    summary: 判断 fd 是否在 pipe fd 范围。
+    inputs:
+      - { name: fd, type: int }
+    output: int
+    side_effects: none
+
+  - name: posix_pipe_is_open
+    summary: 判断指定进程中 pipe fd 是否打开。
+    inputs:
+      - { name: pid, type: int }
+      - { name: fd, type: int }
+    output: int
+    side_effects: none
+
+  - name: posix_pipe_dup
+    summary: 在目标进程复制 pipe fd。
+    inputs:
+      - { name: dst_pid, type: int }
+      - { name: src_pid, type: int }
+      - { name: src, type: int }
+    output: int
+    side_effects: none
+
+  - name: posix_pipe_dup2
+    summary: 在进程内复制 pipe fd 到指定 fd。
+    inputs:
+      - { name: pid, type: int }
+      - { name: src, type: int }
+      - { name: dst, type: int }
+    output: int
+    side_effects: none
+
+  - name: posix_pipe_read
+    summary: 从 pipe 读数据。
+    inputs:
+      - { name: pid, type: int }
+      - { name: fd, type: int }
+      - { name: buf, type: void * }
+      - { name: len, type: unsigned long }
+    output: long
+    side_effects: external
+
+  - name: posix_pipe_write
+    summary: 向 pipe 写数据。
+    inputs:
+      - { name: pid, type: int }
+      - { name: fd, type: int }
+      - { name: buf, type: const void * }
+      - { name: len, type: unsigned long }
+    output: long
+    side_effects: external
+
+  - name: posix_pipe_block_read
+    summary: 阻塞读 pipe。
+    inputs:
+      - { name: pid, type: int }
+      - { name: fd, type: int }
+      - { name: user_buf, type: long }
+      - { name: len, type: unsigned long }
+    output: long
+    side_effects: external
+
+  - name: posix_pipe_block_write
+    summary: 阻塞写 pipe。
+    inputs:
+      - { name: pid, type: int }
+      - { name: fd, type: int }
+      - { name: buf, type: const void * }
+      - { name: len, type: unsigned long }
+    output: long
+    side_effects: external
+
+  - name: posix_pipe_close
+    summary: 关闭 pipe fd。
+    inputs:
+      - { name: pid, type: int }
+      - { name: fd, type: int }
+    output: void
+    side_effects: none
+
+  - name: posix_pipe_cleanup
+    summary: 清理进程全部 pipe fd。
+    inputs:
+      - { name: pid, type: int }
+    output: void
+    side_effects: none
+
+  - name: posix_pipe_cancel_wait
+    summary: 取消进程 pipe 等待。
+    inputs:
+      - { name: pid, type: int }
+    output: void
+    side_effects: none
+
+compatibility:
+  abi: function-call
+  languages: [c]

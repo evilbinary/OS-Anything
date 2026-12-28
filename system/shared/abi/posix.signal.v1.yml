@@ -1,0 +1,101 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-28
+
+apiVersion: osa/v0
+kind: Interface
+id: posix.signal.v1
+version: 1.0.0
+status: experimental
+summary: POSIX 信号接口。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+methods:
+  - name: posix_signal_init
+    summary: 绑定信号投递回调。
+    inputs: []
+    output: int
+    side_effects: none
+
+  - name: posix_signal_cleanup
+    summary: 清理进程信号状态。
+    inputs:
+      - { name: pid, type: int }
+    output: void
+    side_effects: none
+
+  - name: posix_signal_deliver
+    summary: 在返回用户态前投递 pending 信号。
+    inputs:
+      - { name: frame, type: unsigned long * }
+    output: void
+    side_effects: none
+
+  - name: posix_signal_reset_exec
+    summary: exec/spawn 后重置信号状态。
+    inputs:
+      - { name: pid, type: int }
+    output: void
+    side_effects: none
+
+  - name: posix_signal_fork
+    summary: 复制父进程信号状态到子进程。
+    inputs:
+      - { name: parent, type: int }
+      - { name: child, type: int }
+    output: void
+    side_effects: none
+
+  - name: posix_signal_sigaction
+    summary: 安装信号处理器。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+  - name: posix_signal_sigreturn
+    summary: 从信号帧返回。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+  - name: posix_signal_sigprocmask
+    summary: 设置信号屏蔽字。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+  - name: posix_signal_kill
+    summary: 向进程发送信号。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+compatibility:
+  abi: function-call
+  languages: [c]
