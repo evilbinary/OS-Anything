@@ -12,6 +12,10 @@
 
 #include "aspace.h"
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 #define SIM_ASPACE_MAX 64
 #define SIM_MMAP_BASE 0x48600000UL
 #define SIM_MMAP_END 0x48800000UL
@@ -96,6 +100,12 @@ int aspace_handle_fault(oa_aspace_t space, unsigned long va) {
 
 int aspace_protect_code(oa_aspace_t space) {
     (void)space;
+#if defined(_WIN32) && (defined(__aarch64__) || defined(_M_ARM64))
+    FlushInstructionCache(GetCurrentProcess(), NULL, 0);
+#elif defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__))
+    __builtin___clear_cache((char *)(unsigned long)0x51000000UL,
+                            (char *)(unsigned long)0x54000000UL);
+#endif
     return 0;
 }
 

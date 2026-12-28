@@ -102,8 +102,8 @@ static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_cpu_cv[SIM_CPUS];
 #endif
 
-extern void sim_win64_call_on_stack(void *stack_top, void (*fn)(void *),
-                                    void *arg) __attribute__((noreturn));
+extern void sim_win_call_on_stack(void *stack_top, void (*fn)(void *),
+                                  void *arg) __attribute__((noreturn));
 
 static void sim_lock(void) {
 #ifdef _WIN32
@@ -219,8 +219,8 @@ static void sim_thread_body(sim_context_t *ctx) {
 #ifdef _WIN32
     if (ctx->low_stack) {
         void *top = (unsigned char *)ctx->low_stack + SIM_CTX_STACK_SIZE - 0x1000;
-        sim_win64_call_on_stack(top, (void (*)(void *))context_sim_thread_entry,
-                                ctx);
+        sim_win_call_on_stack(top, (void (*)(void *))context_sim_thread_entry,
+                              ctx);
     }
 #endif
     context_sim_thread_entry(ctx);

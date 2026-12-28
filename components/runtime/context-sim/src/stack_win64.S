@@ -13,9 +13,9 @@
 #if defined(_WIN32) && defined(__x86_64__)
 
     .text
-    .globl sim_win64_call_on_stack
-    .def sim_win64_call_on_stack; .scl 2; .type 32; .endef
-sim_win64_call_on_stack:
+    .globl sim_win_call_on_stack
+    .def sim_win_call_on_stack; .scl 2; .type 32; .endef
+sim_win_call_on_stack:
     /* rcx = stack_top, rdx = fn, r8 = arg */
     and $-16, %rsp
     mov %rcx, %rsp

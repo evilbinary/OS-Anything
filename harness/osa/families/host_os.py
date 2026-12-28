@@ -37,8 +37,15 @@ EXTRA_BIN_DIRS = [
     Path(r"C:\msys64\ucrt64\bin"),
     Path(r"E:\soft\msys2\mingw64\bin"),
     Path(r"C:\msys64\mingw64\bin"),
+    Path(r"E:\soft\msys2\clangarm64\bin"),
+    Path(r"C:\msys64\clangarm64\bin"),
     Path(r"E:\soft\msys2\usr\bin"),
     Path(r"C:\msys64\usr\bin"),
+]
+
+ARM64_BIN_DIRS = [
+    Path(r"E:\soft\msys2\clangarm64\bin"),
+    Path(r"C:\msys64\clangarm64\bin"),
 ]
 
 BOOT_SCRIPT = (
@@ -196,7 +203,10 @@ def _find_program(env: dict, names: list[str], extra_dirs: list[Path] | None = N
         found = shutil.which(name, path=path)
         if found:
             return found
-    dirs = list(EXTRA_BIN_DIRS)
+    dirs: list[Path] = []
+    if _host_arch() == "arm64":
+        dirs.extend(ARM64_BIN_DIRS)
+    dirs.extend(EXTRA_BIN_DIRS)
     if extra_dirs:
         dirs.extend(extra_dirs)
     for directory in dirs:
@@ -295,12 +305,18 @@ def _elf_module_tools(env: dict) -> dict:
     if os.name == "nt":
         if not clang or not lld:
             raise RuntimeError("host ELF module build needs clang and ld.lld")
+        if arch == "arm64":
+            elf_target = "aarch64-pc-windows-elf"
+            lld_machine = "aarch64elf"
+        else:
+            elf_target = "x86_64-pc-windows-elf"
+            lld_machine = "elf_x86_64"
         return {
             "mode": "lld",
             "cc": clang,
             "ld": lld,
-            "compile": ["--target=x86_64-pc-windows-elf", *flags],
-            "link": [lld, "-m", "elf_x86_64", "--strip-all"],
+            "compile": [f"--target={elf_target}", *flags],
+            "link": [lld, "-m", lld_machine, "--strip-all"],
         }
     if sys.platform == "darwin":
         if clang and lld:

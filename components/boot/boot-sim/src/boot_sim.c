@@ -100,6 +100,11 @@ static int install_syscall_bridge(void) {
 #else
 #error "unsupported host architecture for syscall bridge"
 #endif
+#if defined(_WIN32) && (defined(__aarch64__) || defined(_M_ARM64))
+    FlushInstructionCache(GetCurrentProcess(), NULL, 0);
+#elif defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__))
+    __builtin___clear_cache((char *)code, (char *)code + 4096);
+#endif
     return 0;
 }
 

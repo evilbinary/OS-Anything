@@ -34,3 +34,5 @@ implementations:
     description: host 协作式任务上下文
     x86_64:
       sources: [src/stack_win64.S]
+    arm64:
+      sources: [src/stack_winarm64.S]

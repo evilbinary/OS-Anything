@@ -53,7 +53,7 @@ static inline void spin_unlock_irqrestore(spinlock_t *lock,
     __asm__ volatile("msr cpsr_c, %0" :: "r"(flags) : "memory", "cc");
 }
 
-#elif defined(__aarch64__)
+#elif defined(__aarch64__) && !defined(_WIN32) && !defined(__linux__) && !defined(__APPLE__)
 
 static inline void spin_lock(spinlock_t *lock) {
     unsigned int tmp;

@@ -125,8 +125,8 @@ void *sync_entry(void *frame) {
     }
     smp_lock();
     if (ec == 0x24 || ec == 0x25) {
-        unsigned long far;
-#if defined(__aarch64__)
+        unsigned long far = 0;
+#if defined(__aarch64__) && !defined(_WIN32) && !defined(__linux__) && !defined(__APPLE__)
         __asm__ volatile("mrs %0, far_el1" : "=r"(far));
 #endif
         if (aspace_handle_fault(aspace_current(), far) == 0) {
@@ -322,7 +322,7 @@ void kernel_main(const oa_boot_info_t *boot) {
         cpu_halt();
     }
     aspace_protect_code(space);
-#if defined(__aarch64__)
+#if defined(__aarch64__) && !defined(_WIN32) && !defined(__linux__) && !defined(__APPLE__)
     __asm__ volatile("dsb sy; ic iallu; isb" ::: "memory");
 #endif
     serial_puts("[oa] ELF entry=");

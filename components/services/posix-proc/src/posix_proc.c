@@ -25,7 +25,7 @@ void *memset(void *dst, int c, unsigned long n);
 void *memcpy(void *dst, const void *src, unsigned long n);
 
 static void posix_code_sync(void) {
-#if defined(__aarch64__)
+#if defined(__aarch64__) && !defined(_WIN32) && !defined(__linux__) && !defined(__APPLE__)
     __asm__ volatile("dsb sy; ic iallu; isb" ::: "memory");
 #endif
 }
