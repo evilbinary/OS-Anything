@@ -724,13 +724,9 @@ def build(
             link_cmd += ["-T", str(script), "-o", str(elf_path)]
         else:
             link_cmd += [f"-Wl,-T,{script}", "-o", str(elf_path)]
-        link_inputs = [
-            *common_objs,
-            *info["app_objs"],
-            info["entry_obj"],
-            script,
-        ]
-        link_cmd += [str(path) for path in link_inputs]
+        link_objects = [*common_objs, *info["app_objs"], info["entry_obj"]]
+        link_inputs = [*link_objects, script]
+        link_cmd += [str(path) for path in link_objects]
         signature = _command_signature(link_cmd, link_tool)
         marker = elf_path.with_suffix(".link.cmd")
         if not _link_cache_hit(elf_path, marker, signature, link_inputs):
