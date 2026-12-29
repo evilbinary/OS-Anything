@@ -19,6 +19,8 @@
 #include "posix.h"
 #include "smp.h"
 
+#include <stdint.h>
+
 extern int posix_take_exec_pending(void);
 
 static exception_dispatch_t g_dispatch;
@@ -88,8 +90,8 @@ void *exception_entry(void *frame) {
     return frame;
 }
 
-long sim_syscall_enter(unsigned int nr, long a0, long a1, long a2, long a3,
-                       long a4, long a5) {
+static long sim_syscall_enter_impl(unsigned int nr, long a0, long a1, long a2,
+                                   long a3, long a4, long a5) {
     oa_context_t self = context_current();
     if (!self) {
         return syscall_dispatch(nr, a0, a1, a2, a3, a4, a5);
@@ -130,5 +132,46 @@ long sim_syscall_enter(unsigned int nr, long a0, long a1, long a2, long a3,
         return (long)value;
     }
     smp_unlock();
+    return ret;
+}
+
+long sim_syscall_entry_c(void *raw_ptr) {
+    sim_syscall_regs_t *raw = (sim_syscall_regs_t *)raw_ptr;
+    unsigned int nr = 0;
+    long args[6] = {0, 0, 0, 0, 0, 0};
+#if defined(__x86_64__) || defined(_M_X64)
+#if defined(_WIN32)
+    nr = (unsigned int)raw->rcx;
+    args[0] = (long)raw->rdx;
+    args[1] = (long)raw->r8;
+    args[2] = (long)raw->r9;
+    const unsigned long long *sp =
+        (const unsigned long long *)(uintptr_t)raw->rsp;
+    args[3] = (long)sp[5];
+    args[4] = (long)sp[6];
+    args[5] = (long)sp[7];
+#else
+    nr = (unsigned int)raw->rdi;
+    args[0] = (long)raw->rsi;
+    args[1] = (long)raw->rdx;
+    args[2] = (long)raw->rcx;
+    args[3] = (long)raw->r8;
+    args[4] = (long)raw->r9;
+    const unsigned long long *sp =
+        (const unsigned long long *)(uintptr_t)raw->rsp;
+    args[5] = (long)sp[1];
+#endif
+#elif defined(__aarch64__) || defined(_M_ARM64)
+    nr = (unsigned int)raw->x[0];
+    for (int i = 0; i < 6; i++) {
+        args[i] = (long)raw->x[1 + i];
+    }
+#else
+#error "unsupported host architecture for syscall entry"
+#endif
+    context_sim_note_syscall(raw_ptr);
+    long ret = sim_syscall_enter_impl(nr, args[0], args[1], args[2],
+                                      args[3], args[4], args[5]);
+    context_sim_clear_syscall();
     return ret;
 }

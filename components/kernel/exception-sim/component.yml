@@ -32,3 +32,7 @@ implementations:
     include:
       - include
     description: host 系统调用/异常分发
+    x86_64:
+      sources: [src/syscall_x86_64.S]
+    arm64:
+      sources: [src/syscall_aarch64.S]

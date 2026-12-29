@@ -17,6 +17,7 @@
 #include "cpu.h"
 
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 #ifdef _WIN32
@@ -29,6 +30,12 @@
 #include <sys/mman.h>
 #endif
 
+#ifndef MAP_ANONYMOUS
+#ifdef MAP_ANON
+#define MAP_ANONYMOUS MAP_ANON
+#endif
+#endif
+
 #define SIM_CONTEXT_MAX 64
 #define SIM_CPUS 4
 #define SIM_ARG_MAX 8
@@ -36,6 +43,18 @@
 #define SIM_CTX_STACK_SIZE 0x200000UL
 #define SIM_WIN_STACK_BASE 0x54000000UL
 #define SIM_POSIX_STACK_BASE 0x54000000UL
+#define SIM_ELF_SNAP_SIZE 0x400000UL
+#define SIM_MMAP_SNAP_BASE 0x48600000UL
+#define SIM_MMAP_SNAP_SIZE 0x200000UL
+#define SIM_ELF_SLOT_MASK ~0x3FFFFFUL
+
+typedef struct sim_mem_group {
+    int used;
+    int members;
+    struct oa_context *resident;
+    unsigned long elf_base;
+    unsigned long elf_size;
+} sim_mem_group_t;
 
 enum {
     CTX_FREE = 0,
@@ -82,9 +101,17 @@ typedef struct oa_context {
     int cond_ready;
     int thread_started;
     int thread_done;
+    int syscall_valid;
+    sim_syscall_regs_t syscall_regs;
+    int resume_valid;
+    sim_syscall_regs_t resume_regs;
+    sim_mem_group_t *mem_group;
+    unsigned char *shadow_elf;
+    unsigned char *shadow_mmap;
 } sim_context_t;
 
 static sim_context_t g_pool[SIM_CONTEXT_MAX];
+static sim_mem_group_t g_mem_groups[SIM_CONTEXT_MAX];
 static void *g_stack_map[SIM_CONTEXT_MAX];
 static oa_context_t g_current_ctx[SIM_CPUS];
 static oa_context_t g_cpu_active[SIM_CPUS];
@@ -104,6 +131,8 @@ static pthread_cond_t g_cpu_cv[SIM_CPUS];
 
 extern void sim_win_call_on_stack(void *stack_top, void (*fn)(void *),
                                   void *arg) __attribute__((noreturn));
+extern void sim_user_resume(const sim_syscall_regs_t *regs)
+    __attribute__((noreturn));
 
 static void sim_lock(void) {
 #ifdef _WIN32
@@ -217,7 +246,7 @@ static void context_sim_thread_entry(sim_context_t *ctx);
 
 static void sim_thread_body(sim_context_t *ctx) {
 #ifdef _WIN32
-    if (ctx->low_stack) {
+    if (ctx->low_stack && !ctx->resume_valid) {
         void *top = (unsigned char *)ctx->low_stack + SIM_CTX_STACK_SIZE - 0x1000;
         sim_win_call_on_stack(top, (void (*)(void *))context_sim_thread_entry,
                               ctx);
@@ -238,21 +267,44 @@ static void *sim_thread_proc(void *arg) {
 }
 #endif
 
+static void *low_stack_for_slot(unsigned long slot) {
+    if (slot >= SIM_CONTEXT_MAX) {
+        return 0;
+    }
+    if (g_stack_map[slot]) {
+        return g_stack_map[slot];
+    }
+#ifdef _WIN32
+    void *stack = VirtualAlloc(
+        (void *)(SIM_WIN_STACK_BASE + slot * SIM_CTX_STACK_SIZE),
+        SIM_CTX_STACK_SIZE, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+#else
+    void *stack = mmap(
+        (void *)(unsigned long)(SIM_POSIX_STACK_BASE +
+                                slot * SIM_CTX_STACK_SIZE),
+        SIM_CTX_STACK_SIZE, PROT_READ | PROT_WRITE,
+        MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
+    if (stack == MAP_FAILED) {
+        stack = 0;
+    }
+#endif
+    if (stack) {
+        g_stack_map[slot] = stack;
+    }
+    return stack;
+}
+
 static int ensure_thread(sim_context_t *ctx) {
     if (ctx->thread_started) {
         return 0;
     }
     sim_cond_init(ctx);
     unsigned long slot = (unsigned long)(ctx - g_pool);
-    ctx->low_stack = g_stack_map[slot];
-#ifdef _WIN32
+    ctx->low_stack = low_stack_for_slot(slot);
     if (!ctx->low_stack) {
-        ctx->low_stack = VirtualAlloc(
-            (void *)(SIM_WIN_STACK_BASE +
-                     slot * SIM_CTX_STACK_SIZE),
-            SIM_CTX_STACK_SIZE, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-        g_stack_map[slot] = ctx->low_stack;
+        return -12;
     }
+#ifdef _WIN32
     ctx->thread = CreateThread(NULL, 0, sim_thread_proc, ctx, 0, NULL);
     if (!ctx->thread) {
         return -12;
@@ -260,32 +312,22 @@ static int ensure_thread(sim_context_t *ctx) {
     CloseHandle(ctx->thread);
     ctx->thread = 0;
 #else
-    unsigned long stack_va = SIM_POSIX_STACK_BASE +
-                             slot * SIM_CTX_STACK_SIZE;
-#ifndef MAP_ANONYMOUS
-#ifdef MAP_ANON
-#define MAP_ANONYMOUS MAP_ANON
-#endif
-#endif
     void *stack = ctx->low_stack;
-    if (!stack) {
-        stack = mmap((void *)(unsigned long)stack_va, SIM_CTX_STACK_SIZE,
-                     PROT_READ | PROT_WRITE,
-                     MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
-        if (stack == MAP_FAILED) {
-            return -12;
-        }
-        g_stack_map[slot] = stack;
-    }
-    ctx->low_stack = stack;
     pthread_attr_t attr;
     pthread_attr_init(&attr);
     pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-    pthread_attr_setstack(&attr, stack, SIM_CTX_STACK_SIZE);
+    if (!ctx->resume_valid) {
+        pthread_attr_setstack(&attr, stack, SIM_CTX_STACK_SIZE);
+    }
     if (pthread_create(&ctx->thread, &attr, sim_thread_proc, ctx) != 0) {
         pthread_attr_destroy(&attr);
-        munmap(stack, SIM_CTX_STACK_SIZE);
-        ctx->low_stack = 0;
+        if (!ctx->resume_valid) {
+            if (g_stack_map[slot] == stack) {
+                g_stack_map[slot] = 0;
+            }
+            munmap(stack, SIM_CTX_STACK_SIZE);
+            ctx->low_stack = 0;
+        }
         return -12;
     }
     pthread_attr_destroy(&attr);
@@ -515,6 +557,7 @@ int context_init(void) {
     }
     g_active_threads = 0;
     g_aspace_switch = 0;
+    memset(g_mem_groups, 0, sizeof(g_mem_groups));
 #ifdef _WIN32
     if (!g_mu_ready) {
         InitializeCriticalSection(&g_mu);
@@ -596,18 +639,300 @@ int context_create_user(oa_context_entry_t entry,
     return OA_CONTEXT_OK;
 }
 
-int context_clone(oa_context_t parent,
+static int mem_alloc_shadows_locked(sim_context_t *ctx) {
+    if (!ctx->shadow_elf) {
+        ctx->shadow_elf = (unsigned char *)malloc(SIM_ELF_SNAP_SIZE);
+    }
+    if (!ctx->shadow_mmap) {
+        ctx->shadow_mmap = (unsigned char *)malloc(SIM_MMAP_SNAP_SIZE);
+    }
+    return (ctx->shadow_elf && ctx->shadow_mmap) ? 0 : -12;
+}
+
+static void mem_detach_locked(sim_context_t *ctx) {
+    if (!ctx) {
+        return;
+    }
+    free(ctx->shadow_elf);
+    free(ctx->shadow_mmap);
+    ctx->shadow_elf = 0;
+    ctx->shadow_mmap = 0;
+    sim_mem_group_t *g = ctx->mem_group;
+    ctx->mem_group = 0;
+    if (!g) {
+        return;
+    }
+    if ((sim_context_t *)g->resident == ctx) {
+        g->resident = 0;
+    }
+    if (g->members > 0) {
+        g->members--;
+    }
+    if (g->members == 0) {
+        memset(g, 0, sizeof(*g));
+    }
+}
+
+static sim_mem_group_t *mem_group_get_locked(unsigned long elf_base) {
+    sim_mem_group_t *free_slot = 0;
+    for (int i = 0; i < SIM_CONTEXT_MAX; i++) {
+        if (g_mem_groups[i].used) {
+            if (g_mem_groups[i].elf_base == elf_base) {
+                return &g_mem_groups[i];
+            }
+            continue;
+        }
+        if (!free_slot) {
+            free_slot = &g_mem_groups[i];
+        }
+    }
+    if (!free_slot) {
+        return 0;
+    }
+    memset(free_slot, 0, sizeof(*free_slot));
+    free_slot->used = 1;
+    free_slot->elf_base = elf_base;
+    free_slot->elf_size = SIM_ELF_SNAP_SIZE;
+    return free_slot;
+}
+
+static void mem_swap_in_locked(sim_context_t *ctx) {
+    if (!ctx || !ctx->mem_group) {
+        return;
+    }
+    sim_mem_group_t *g = ctx->mem_group;
+    if (g->resident == (struct oa_context *)ctx) {
+        return;
+    }
+    sim_context_t *old = (sim_context_t *)g->resident;
+    if (old && old->shadow_elf && old->shadow_mmap) {
+        memcpy(old->shadow_elf, (const void *)(uintptr_t)g->elf_base,
+               g->elf_size);
+        memcpy(old->shadow_mmap, (const void *)(uintptr_t)SIM_MMAP_SNAP_BASE,
+               SIM_MMAP_SNAP_SIZE);
+    }
+    if (ctx->shadow_elf && ctx->shadow_mmap) {
+        memcpy((void *)(uintptr_t)g->elf_base, ctx->shadow_elf, g->elf_size);
+        memcpy((void *)(uintptr_t)SIM_MMAP_SNAP_BASE, ctx->shadow_mmap,
+               SIM_MMAP_SNAP_SIZE);
+    }
+    g->resident = (struct oa_context *)ctx;
+}
+
+static unsigned long long relocate_stack_value(unsigned long long value,
+                                               unsigned long old_lo,
+                                               unsigned long old_hi,
+                                               unsigned long delta) {
+    if (value >= (unsigned long long)old_lo &&
+        value < (unsigned long long)old_hi) {
+        return value + (unsigned long long)delta;
+    }
+    return value;
+}
+
+static void relocate_stack_words(unsigned long dst, unsigned long len,
+                                 unsigned long old_lo, unsigned long old_hi,
+                                 unsigned long delta) {
+    for (unsigned long off = 0; off + 8 <= len; off += 8) {
+        unsigned long long *slot =
+            (unsigned long long *)(uintptr_t)(dst + off);
+        *slot = relocate_stack_value(*slot, old_lo, old_hi, delta);
+    }
+}
+
+static void clone_arg_ptrs(sim_context_t *dst, const sim_context_t *src) {
+    memcpy(dst->arg_storage, src->arg_storage, sizeof(dst->arg_storage));
+    uintptr_t src_lo = (uintptr_t)&src->arg_storage[0];
+    uintptr_t src_hi = (uintptr_t)&src->arg_storage[sizeof(src->arg_storage)];
+    for (int i = 0; i <= SIM_ARG_MAX; i++) {
+        uintptr_t v = (uintptr_t)src->argv_ptrs[i];
+        if (v >= src_lo && v < src_hi) {
+            dst->argv_ptrs[i] =
+                (char *)((uintptr_t)&dst->arg_storage[0] + (v - src_lo));
+        } else {
+            dst->argv_ptrs[i] = 0;
+        }
+        v = (uintptr_t)src->envp_ptrs[i];
+        if (v >= src_lo && v < src_hi) {
+            dst->envp_ptrs[i] =
+                (char *)((uintptr_t)&dst->arg_storage[0] + (v - src_lo));
+        } else {
+            dst->envp_ptrs[i] = 0;
+        }
+    }
+    dst->argv = dst->argv_ptrs;
+    dst->envp = dst->envp_ptrs;
+}
+
+void context_sim_note_syscall(const void *raw_regs) {
+    if (!raw_regs) {
+        return;
+    }
+    sim_context_t *ctx = (sim_context_t *)tls_self;
+    if (!ctx || !ctx->used) {
+        ctx = (sim_context_t *)context_current();
+    }
+    if (!ctx || !ctx->used) {
+        return;
+    }
+    memcpy(&ctx->syscall_regs, raw_regs, sizeof(ctx->syscall_regs));
+    ctx->syscall_valid = 1;
+}
+
+void context_sim_clear_syscall(void) {
+    sim_context_t *ctx = (sim_context_t *)tls_self;
+    if (!ctx || !ctx->used) {
+        ctx = (sim_context_t *)context_current();
+    }
+    if (ctx && ctx->used) {
+        ctx->syscall_valid = 0;
+    }
+}
+
+int context_clone(oa_context_t parent_arg,
                   void *kernel_stack,
                   unsigned long kernel_stack_size,
                   void *aspace,
                   oa_context_t *out) {
-    (void)parent;
     (void)kernel_stack;
     (void)kernel_stack_size;
-    (void)aspace;
-    (void)out;
-    /* Host threads cannot duplicate an in-flight C stack safely. */
-    return OA_CONTEXT_ENOTSUP;
+    if (!g_initialized || !parent_arg || !valid_slot(parent_arg) ||
+        !aspace || !out) {
+        return OA_CONTEXT_EINVAL;
+    }
+    sim_context_t *parent = (sim_context_t *)parent_arg;
+    if (!parent->used || !parent->user_mode || !parent->syscall_valid) {
+        return OA_CONTEXT_ENOTSUP;
+    }
+    sim_lock();
+    sim_context_t *child =
+        alloc_context(CTX_KIND_TRAP, parent->flags, aspace);
+    if (!child) {
+        sim_unlock();
+        return OA_CONTEXT_ENOSPC;
+    }
+    unsigned long slot = (unsigned long)(child - g_pool);
+    void *stack = low_stack_for_slot(slot);
+    if (!stack) {
+        memset(child, 0, sizeof(*child));
+        child->state = CTX_FREE;
+        sim_unlock();
+        return -12;
+    }
+    child->low_stack = stack;
+    child->entry = parent->entry;
+    child->arg = parent->arg;
+    child->user_mode = parent->user_mode;
+    memcpy(child->frame_words, parent->frame_words, sizeof(child->frame_words));
+    child->frame = child->frame_words;
+    child->tls = parent->tls;
+    child->stack_peak = parent->stack_peak;
+    child->argc = parent->argc;
+    clone_arg_ptrs(child, parent);
+
+    sim_syscall_regs_t raw = parent->syscall_regs;
+    unsigned long pbase = (unsigned long)(uintptr_t)parent->low_stack;
+    unsigned long ptop = pbase + SIM_CTX_STACK_SIZE;
+#ifdef _WIN32
+    ptop -= 0x1000;
+#endif
+    unsigned long cbase = (unsigned long)(uintptr_t)stack;
+    unsigned long delta = cbase - pbase;
+#if defined(__x86_64__) || defined(_M_X64)
+    unsigned long sp = (unsigned long)raw.rsp;
+#elif defined(__aarch64__) || defined(_M_ARM64)
+    unsigned long sp = (unsigned long)raw.sp;
+#else
+#error "unsupported host architecture"
+#endif
+    if (sp < pbase || sp >= ptop) {
+        memset(child, 0, sizeof(*child));
+        child->state = CTX_FREE;
+        sim_unlock();
+        return OA_CONTEXT_EINVAL;
+    }
+    unsigned long len = ptop - sp;
+    unsigned long csp = cbase + (sp - pbase);
+    memcpy((void *)(uintptr_t)csp, (const void *)(uintptr_t)sp, len);
+    relocate_stack_words(csp, len, pbase, ptop, delta);
+
+#if defined(__x86_64__) || defined(_M_X64)
+    raw.rax = relocate_stack_value(raw.rax, pbase, ptop, delta);
+    raw.rbx = relocate_stack_value(raw.rbx, pbase, ptop, delta);
+    raw.rcx = relocate_stack_value(raw.rcx, pbase, ptop, delta);
+    raw.rdx = relocate_stack_value(raw.rdx, pbase, ptop, delta);
+    raw.rsi = relocate_stack_value(raw.rsi, pbase, ptop, delta);
+    raw.rdi = relocate_stack_value(raw.rdi, pbase, ptop, delta);
+    raw.rbp = relocate_stack_value(raw.rbp, pbase, ptop, delta);
+    raw.r8 = relocate_stack_value(raw.r8, pbase, ptop, delta);
+    raw.r9 = relocate_stack_value(raw.r9, pbase, ptop, delta);
+    raw.r10 = relocate_stack_value(raw.r10, pbase, ptop, delta);
+    raw.r11 = relocate_stack_value(raw.r11, pbase, ptop, delta);
+    raw.r12 = relocate_stack_value(raw.r12, pbase, ptop, delta);
+    raw.r13 = relocate_stack_value(raw.r13, pbase, ptop, delta);
+    raw.r14 = relocate_stack_value(raw.r14, pbase, ptop, delta);
+    raw.r15 = relocate_stack_value(raw.r15, pbase, ptop, delta);
+    unsigned long pc = (unsigned long)raw.rip;
+    raw.rax = 0;
+    raw.rsp = csp;
+#elif defined(__aarch64__) || defined(_M_ARM64)
+    for (int i = 1; i <= 29; i++) {
+        raw.x[i] = relocate_stack_value(raw.x[i], pbase, ptop, delta);
+    }
+    unsigned long pc = (unsigned long)raw.x[30];
+    raw.x[0] = 0;
+    raw.sp = csp;
+#endif
+    child->resume_regs = raw;
+    child->resume_valid = 1;
+    context_frame_set(child->frame, OA_CONTEXT_REG_RETURN, 0);
+
+    unsigned long elf_base =
+        (unsigned long)((unsigned long long)pc &
+                        ~(unsigned long long)0x3FFFFFULL);
+    sim_mem_group_t *group = parent->mem_group;
+    if (!group) {
+        group = mem_group_get_locked(elf_base);
+        if (!group) {
+            memset(child, 0, sizeof(*child));
+            child->state = CTX_FREE;
+            sim_unlock();
+            return OA_CONTEXT_ENOSPC;
+        }
+        group->resident = (struct oa_context *)parent;
+        parent->mem_group = group;
+        group->members++;
+    } else if (group->elf_base != elf_base) {
+        memset(child, 0, sizeof(*child));
+        child->state = CTX_FREE;
+        sim_unlock();
+        return OA_CONTEXT_EINVAL;
+    }
+    if (mem_alloc_shadows_locked(parent) != 0) {
+        if (parent->mem_group == group && group->members == 1) {
+            mem_detach_locked(parent);
+        }
+        memset(child, 0, sizeof(*child));
+        child->state = CTX_FREE;
+        sim_unlock();
+        return -12;
+    }
+    child->mem_group = group;
+    group->members++;
+    if (mem_alloc_shadows_locked(child) != 0) {
+        mem_detach_locked(child);
+        memset(child, 0, sizeof(*child));
+        child->state = CTX_FREE;
+        sim_unlock();
+        return -12;
+    }
+    memcpy(child->shadow_elf, (const void *)(uintptr_t)group->elf_base,
+           group->elf_size);
+    memcpy(child->shadow_mmap, (const void *)(uintptr_t)SIM_MMAP_SNAP_BASE,
+           SIM_MMAP_SNAP_SIZE);
+    *out = child;
+    sim_unlock();
+    return OA_CONTEXT_OK;
 }
 
 void context_switch(oa_context_t next) {
@@ -679,19 +1004,25 @@ int context_destroy(oa_context_t ctx_arg) {
         return OA_CONTEXT_EINVAL;
     }
     sim_context_t *ctx = (sim_context_t *)ctx_arg;
+    sim_lock();
     if (!ctx->used) {
+        sim_unlock();
         return OA_CONTEXT_EINVAL;
     }
     for (int i = 0; i < SIM_CPUS; i++) {
         if (g_current_ctx[i] == ctx_arg || g_cpu_active[i] == ctx_arg) {
+            sim_unlock();
             return OA_CONTEXT_EBUSY;
         }
     }
     if (ctx->thread_started && !ctx->thread_done) {
+        sim_unlock();
         return OA_CONTEXT_EBUSY;
     }
+    mem_detach_locked(ctx);
     memset(ctx, 0, sizeof(*ctx));
     ctx->state = CTX_FREE;
+    sim_unlock();
     return OA_CONTEXT_OK;
 }
 
@@ -837,6 +1168,10 @@ static void context_sim_thread_entry(sim_context_t *ctx) {
     int run_cpu = ctx->assigned_cpu;
     sim_unlock();
     cpu_sim_set_id((unsigned int)(run_cpu >= 0 ? run_cpu : 0));
+    if (ctx->resume_valid) {
+        ctx->resume_valid = 0;
+        sim_user_resume(&ctx->resume_regs);
+    }
     app_entry_call(ctx);
     /* Application returned without calling oa_exit: report exit 0. */
     sim_syscall_enter(60, 0, 0, 0, 0, 0, 0);
@@ -863,6 +1198,7 @@ void context_sim_cpu_run(oa_context_t ctx_arg, unsigned int cpu) {
         return;
     }
     sim_lock();
+    mem_swap_in_locked(ctx);
     ctx->assigned_cpu = (int)cpu;
     g_cpu_active[cpu] = ctx_arg;
     sim_cond_signal(ctx);
@@ -946,6 +1282,10 @@ static void copy_args_from_frame(sim_context_t *ctx) {
 void context_sim_prepare_exec(oa_context_t self_arg) {
     sim_context_t *ctx = (sim_context_t *)self_arg;
     if (ctx) {
+        sim_lock();
+        mem_detach_locked(ctx);
+        sim_unlock();
+        ctx->resume_valid = 0;
         copy_args_from_frame(ctx);
     }
 }

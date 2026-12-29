@@ -8,6 +8,35 @@
 #ifndef OA_CONTEXT_H
 #define OA_CONTEXT_H
 
+#if defined(__x86_64__) || defined(_M_X64)
+typedef struct sim_syscall_regs {
+    unsigned long long rsp;
+    unsigned long long rip;
+    unsigned long long rax;
+    unsigned long long rbx;
+    unsigned long long rcx;
+    unsigned long long rdx;
+    unsigned long long rsi;
+    unsigned long long rdi;
+    unsigned long long rbp;
+    unsigned long long r8;
+    unsigned long long r9;
+    unsigned long long r10;
+    unsigned long long r11;
+    unsigned long long r12;
+    unsigned long long r13;
+    unsigned long long r14;
+    unsigned long long r15;
+} sim_syscall_regs_t;
+#elif defined(__aarch64__) || defined(_M_ARM64)
+typedef struct sim_syscall_regs {
+    unsigned long long x[31];
+    unsigned long long sp;
+} sim_syscall_regs_t;
+#else
+#error "unsupported host architecture for sim_syscall_regs_t"
+#endif
+
 typedef struct oa_context *oa_context_t;
 typedef void (*oa_context_entry_t)(void *);
 typedef int (*oa_context_aspace_switch_t)(void *space);
@@ -121,5 +150,7 @@ void context_sim_prepare_exec(oa_context_t self);
 int context_sim_run_exec(oa_context_t self);
 int context_sim_is_user(oa_context_t ctx);
 unsigned long context_sim_entry(oa_context_t ctx);
+void context_sim_note_syscall(const void *raw_regs);
+void context_sim_clear_syscall(void);
 
 #endif
