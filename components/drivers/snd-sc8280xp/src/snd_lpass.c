@@ -544,7 +544,7 @@ static swr_stream_journal_t g_stream;
 static unsigned g_stream_open;
 
 static int stream_master_write(swr_stream_journal_t *j, uint32_t reg,
-                               uint32_t value) {
+                               uint32_t value, int verify) {
     if (j->masters == sizeof(j->master) / sizeof(j->master[0])) {
         return -1;
     }
@@ -552,10 +552,15 @@ static int stream_master_write(swr_stream_journal_t *j, uint32_t reg,
     j->master[j->masters].old = j->bus->read(j->bus->context, reg);
     j->masters++;
     j->bus->write(j->bus->context, reg, value);
-    if (j->bus->read(j->bus->context, reg) == value) {
+    if (!verify) {
         return 0;
     }
-    snd_log("[snd] SWR master mismatch reg=%x want=%x\n", reg, value);
+    uint32_t actual = j->bus->read(j->bus->context, reg);
+    if (actual == value) {
+        return 0;
+    }
+    snd_log("[snd] SWR master mismatch reg=%x want=%x got=%x\n", reg, value,
+            actual);
     return -1;
 }
 
@@ -640,18 +645,38 @@ static int stream_configure(snd_swr_bus_t *bus, uint8_t left, uint8_t right) {
         (uint8_t)(bus->read(bus->context, 0x101c + 0x40 * j.original_bank) & 255u);
     uint8_t devices[2] = {left, right};
     int result = -1;
+    int resync = 0;
     for (unsigned side = 0; side < 2u; side++) {
         uint8_t pa = 0, status = 0;
         if (snd_swr_read8(bus, devices[side], 0x3410, &pa) || (pa & 1u) ||
-            snd_swr_read8(bus, devices[side], 0x44, &status) ||
-            ((status >> 6) & 1u) != j.original_bank) {
+            snd_swr_read8(bus, devices[side], 0x44, &status)) {
             goto out;
+        }
+        if (((status >> 6) & 1u) != j.original_bank) {
+            resync = 1;
+        }
+    }
+    if (resync) {
+        /* A previous stream may have left the slave ports on the other
+         * SoundWire bank; resynchronize them with the master before
+         * programming the next bank. */
+        if (snd_swr_switch_bank(bus, (uint8_t)j.original_bank,
+                                j.frame_control)) {
+            goto out;
+        }
+        for (unsigned side = 0; side < 2u; side++) {
+            uint8_t status = 0;
+            if (snd_swr_read8(bus, devices[side], 0x44, &status) ||
+                ((status >> 6) & 1u) != j.original_bank) {
+                goto out;
+            }
         }
     }
     uint32_t frame_reg = 0x101c + 0x40 * bank;
     if (stream_master_write(&j, frame_reg,
                             (bus->read(bus->context, frame_reg) & ~255u) |
-                                j.frame_control)) {
+                                j.frame_control,
+                            1)) {
         goto out;
     }
     for (unsigned n = 0; n < 6u; n++) {
@@ -665,14 +690,17 @@ static int stream_configure(snd_swr_bus_t *bus, uint8_t left, uint8_t right) {
             stream_slave_write(&j, device, b + 0x22, 255, interval[n]) ||
             stream_slave_write(&j, device, b + 0x24, 255, offset1[n]) ||
             stream_slave_write(&j, device, b + 0x20, 255, (uint8_t)ch) ||
-            stream_master_write(&j, 0x112c + 0x100u * n, 0) ||
-            stream_master_write(&j, 0x1134 + m, 0xf0) ||
-            (n % 3u == 2u && stream_master_write(&j, 0x1138 + m, 1)) ||
+            stream_master_write(&j, 0x112c + 0x100u * n, 0, 1) ||
+            /* HCTRL is write-only on this controller and reads back as 0. */
+            stream_master_write(&j, 0x1134 + m, 0xf0, 0) ||
+            (n % 3u == 2u &&
+             stream_master_write(&j, 0x1138 + m, 1, 1)) ||
             stream_master_write(&j, 0x1124 + m,
                                 ((uint32_t)ch << 24) |
                                     ((uint32_t)offset2[n] << 16) |
                                     ((uint32_t)offset1[n] << 8) |
-                                    (uint32_t)interval[n])) {
+                                    (uint32_t)interval[n],
+                                1)) {
             goto out;
         }
     }
@@ -804,9 +832,8 @@ static int lpass_hardware_start(void) {
     uint32_t params = lp_rd(g_lp.swr + 0x100);
     snd_log("[snd] SWR version=%x params=%x\n", version, params);
     if (version < 0x01030000u || version >= 0x01070000u ||
-        (params & 31u) < 6u || ((params >> 5) & 31u) < 2u ||
-        (lp_rd(g_lp.swr + 4) & 1u)) {
-        snd_log("[snd] unsupported or active SoundWire controller\n");
+        (params & 31u) < 6u || ((params >> 5) & 31u) < 2u) {
+        snd_log("[snd] unsupported SoundWire controller\n");
         return -1;
     }
     lp_update(g_lp.wsa + 8, 2, 2);

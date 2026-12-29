@@ -89,6 +89,13 @@ int audio_poll(void) {
         }
     }
     if (g_stage == ST_PLAYBACK || g_stage == ST_READY) {
+        snd_adsp_poll();
+        if (snd_adsp_failed()) {
+            g_stage = ST_FAILED;
+            snd_set_stage(ST_FAILED, "failed-adsp");
+            snd_set_error("ADSP transport failed");
+            return -1;
+        }
         if (snd_playback_poll() < 0) {
             g_stage = ST_FAILED;
             snd_set_stage(ST_FAILED, "failed-playback");

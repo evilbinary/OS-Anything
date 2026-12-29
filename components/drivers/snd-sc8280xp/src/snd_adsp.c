@@ -575,6 +575,7 @@ static int adsp_power_on(void) {
 #define SCM_PAS_INIT_IMAGE 0x201u
 #define SCM_PAS_MEM_SETUP 0x202u
 #define SCM_PAS_AUTH_RESET 0x205u
+#define SCM_PAS_SHUTDOWN 0x206u
 #define LPASS_CARVEOUT_PA SND_CARVEOUT_PA
 #define LPASS_CARVEOUT_VA 0x10000000UL
 
@@ -664,22 +665,18 @@ static int boot_adsp_firmware(void) {
         snd_log("[snd] invalid ADSP ELF bytes=%u\n", total);
         return -1;
     }
+    /* The PMM can hand us physical pages that still have dirty cache lines
+     * from a previous owner.  Clean/invalidate those stale lines before
+     * writing the metadata through the non-cacheable DMA mapping, otherwise
+     * a later writeback can overwrite the metadata with old contents. */
+    (void)mk_cache_flush((unsigned long)meta_va, SND_METADATA_BYTES);
     uint32_t meta_len = 0;
     if (snd_fw_build_metadata(SND_FW_PATH, &info, (uint8_t *)(uintptr_t)meta_va,
                               &meta_len) != 0) {
         return -1;
     }
-    (void)mk_cache_flush((unsigned long)meta_va, SND_METADATA_BYTES);
-    const uint32_t *mw = (const uint32_t *)(uintptr_t)meta_va;
-    snd_log("[snd] ADSP fw bytes=%u min=%x span=%x meta=%u pa=%llx "
-            "mw=%x/%x/%x/%x h=%x/%x\n",
-            total, info.min_address, info.span, meta_len,
-            (unsigned long long)meta_pa, mw[0], mw[1], mw[188], mw[189],
-            mw[189], mw[190]);
-    uint64_t probe13 = 0;
-    int probe13_rc = scm_call(0x207u, 1u, 13u, 0, 0, &probe13);
-    snd_log("[snd] pas13 supported rc=%d val=%llx\n", probe13_rc,
-            (unsigned long long)probe13);
+    snd_log("[snd] ADSP fw bytes=%u min=%x span=%x meta=%u\n", total,
+            info.min_address, info.span, meta_len);
 
     uint64_t res = 0;
     /* PAS_INIT_IMAGE takes two arguments (arginfo 0x82): PAS id and the
@@ -740,9 +737,8 @@ static uintptr_t g_lock;
 static uint8_t *g_smp_out;
 static snd_glink_t g_link;
 static int g_phase;
-static bool g_attached;
 static uint64_t g_deadline;
-static uint32_t g_spf_token = 1;
+static uint32_t g_spf_token;
 static uint32_t g_spf_state;
 static int g_spf_response;
 static uint64_t g_spf_probe_at;
@@ -904,6 +900,18 @@ static int smp_state(uint32_t *state) {
     return rc;
 }
 
+static int reset_glink_desc(void) {
+    uint8_t *desc = 0;
+    uint32_t bytes = 0;
+    int rc = snd_smem_find(&g_part, SMEM_ITEM_GLINK_DESC, &desc, &bytes);
+    if (rc || bytes != 32u) {
+        return rc ? rc : -1;
+    }
+    memset(desc, 0, bytes);
+    snd_barrier();
+    return 0;
+}
+
 static int start_glink(void) {
     uint8_t *desc = 0;
     uint8_t *tx = 0;
@@ -929,12 +937,10 @@ static int start_glink(void) {
     g_link.kick = glink_kick;
     g_link.receive = adsp_receive;
     g_link.channel = glink_channel;
-    if (!g_attached) {
-        /* Only AP-owned indices are reset; the DSP owns indices 0 and 3. */
-        g_link.desc[1] = 0;
-        g_link.desc[2] = 0;
-        snd_barrier();
-    }
+    /* Only AP-owned indices are reset; the DSP owns indices 0 and 3. */
+    g_link.desc[1] = 0;
+    g_link.desc[2] = 0;
+    snd_barrier();
     return snd_glink_start(&g_link);
 }
 
@@ -1010,18 +1016,27 @@ void snd_adsp_poll(void) {
     }
     uint32_t state = 0;
     int rc = smp_state(&state);
-    if (!rc && (state & 1u)) {
+    if (g_phase >= 2 && !rc && (state & 1u)) {
         fail("ADSP fatal signal");
         return;
     }
     uint64_t now = snd_now_ms();
     if (g_phase == 1) {
-        if (!rc && (state & 2u)) {
-            g_attached = true;
-            snd_log("[snd] attached running ADSP state=%x\n", state);
-            g_phase = 3;
-            g_deadline = now + 5000u;
-        } else if (now >= g_deadline) {
+        if (now >= g_deadline || (!rc && state)) {
+            if (!rc && state) {
+                uint64_t res = 0;
+                snd_log("[snd] resetting ADSP state=%x\n", state);
+                if (scm_call(SCM_PAS_SHUTDOWN, 1u, ADSP_PAS_ID, 0, 0,
+                             &res) != 0 ||
+                    res != 0) {
+                    snd_log("[snd] PAS shutdown failed res=%llx\n",
+                            (unsigned long long)res);
+                }
+                if (reset_glink_desc() != 0) {
+                    fail("GLINK reset failed");
+                    return;
+                }
+            }
             if (boot_adsp_firmware() != 0) {
                 fail("ADSP firmware boot failed");
                 return;
@@ -1068,7 +1083,7 @@ void snd_adsp_poll(void) {
             g_deadline = now + 5000u;
             g_spf_response = 0;
             g_spf_probe_at = 0;
-            g_spf_token = 1;
+            g_spf_token = 0;
             g_spf_state = 0;
         } else if (now >= g_deadline) {
             fail("adsp_apps handshake timeout");
@@ -1076,26 +1091,20 @@ void snd_adsp_poll(void) {
         return;
     }
     if (g_phase == 5) {
-        if (g_spf_response < 0) {
-            fail("AudioReach rejected SPF query");
+        if (g_spf_response > 0 && g_spf_state) {
+            snd_log("[snd] AudioReach SPF online state=%u\n", g_spf_state);
+            g_phase = 6;
+            g_ready = true;
             return;
         }
-        if (g_spf_response > 0) {
-            if (g_spf_state) {
-                snd_log("[snd] AudioReach SPF online state=%u\n", g_spf_state);
-                g_phase = 6;
-                g_ready = true;
-                return;
-            }
-            if (now >= g_deadline) {
-                fail("AudioReach SPF not ready");
-                return;
-            }
-            if (now - g_spf_probe_at >= 250u) {
-                g_spf_response = 0;
-                g_spf_probe_at = 0;
-                g_spf_token++;
-            }
+        if (now >= g_deadline) {
+            fail("AudioReach SPF response timeout");
+            return;
+        }
+        if (g_spf_response != 0 && now - g_spf_probe_at >= 250u) {
+            g_spf_response = 0;
+            g_spf_probe_at = 0;
+            g_spf_token++;
         }
         if (!g_spf_response && !g_spf_probe_at) {
             uint8_t packet[40];
@@ -1108,9 +1117,6 @@ void snd_adsp_poll(void) {
             if (!src) {
                 g_spf_probe_at = now;
             }
-        }
-        if (now >= g_deadline) {
-            fail("AudioReach SPF response timeout");
         }
         return;
     }

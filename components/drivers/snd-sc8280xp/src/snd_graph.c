@@ -506,6 +506,30 @@ static int dma_acquire(void) {
     uint8_t reserved[256];
     memset(reserved, 0, sizeof(reserved));
     g_dma.smr = routes;
+    /* A previous process may have exited while its SMMU translation for the
+     * audio SID was still installed.  Reclaim matching entries and quiesce
+     * the old context bank before allocating a fresh mapping. */
+    for (unsigned i = 0; i < routes; i++) {
+        uint32_t smr = smmu_rd(0x800 + 4 * i);
+        if (!(smr & SND_SMR_VALID) ||
+            ((smr ^ SND_DMA_SID) & ~((smr >> 16) & 0x7fffu) & 0x7fffu)) {
+            continue;
+        }
+        uint32_t s2cr = smmu_rd(0xc00 + 4 * i);
+        snd_log("[snd] reclaiming stale audio SMR=%u S2CR=%x\n", i, s2cr);
+        smmu_wr(0x800 + 4 * i, 0);
+        smmu_wr(0xc00 + 4 * i, 0);
+        if (((s2cr >> 16) & 3u) == 0) {
+            unsigned old_cb = s2cr & 255u;
+            if (old_cb >= first_bank && old_cb < banks) {
+                g_dma.cb = old_cb;
+                g_dma.cb_base = (pages + old_cb) << shift;
+                smmu_wr(g_dma.cb_base, 0);
+                (void)smmu_sync();
+            }
+        }
+    }
+    snd_barrier();
     for (unsigned i = 0; i < routes; i++) {
         uint32_t smr = smmu_rd(0x800 + 4 * i);
         uint32_t s2cr = smmu_rd(0xc00 + 4 * i);
