@@ -16,11 +16,11 @@ static void sig_handler(int sig) {
 }
 
 static void deep_stack_probe(void) {
-    volatile unsigned long buf[1024];
-    buf[0] = 0x1111222233334444UL;
-    buf[1023] = 0x5555666677778888UL;
-    if (buf[0] != 0x1111222233334444UL ||
-        buf[1023] != 0x5555666677778888UL) {
+    volatile unsigned long long buf[1024];
+    buf[0] = 0x1111222233334444ULL;
+    buf[1023] = 0x5555666677778888ULL;
+    if (buf[0] != 0x1111222233334444ULL ||
+        buf[1023] != 0x5555666677778888ULL) {
         oa_puts("fork deep stack bad\n");
         return;
     }

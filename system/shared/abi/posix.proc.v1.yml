@@ -1,0 +1,186 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-28
+
+apiVersion: osa/v0
+kind: Interface
+id: posix.proc.v1
+version: 1.0.0
+status: experimental
+summary: POSIX 进程类接口。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+methods:
+  - name: posix_proc_init
+    summary: 注册进程退出回调。
+    inputs: []
+    output: int
+    side_effects: none
+
+  - name: posix_proc_take_exec_pending
+    summary: 取出并清除 exec 切换标志。
+    inputs: []
+    output: int
+    side_effects: none
+
+  - name: posix_proc_wait
+    summary: 等待子进程。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+  - name: posix_proc_wait_nohang
+    summary: 非阻塞等待子进程。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+  - name: posix_proc_spawn
+    summary: 创建子进程执行 ELF。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+  - name: posix_proc_execve
+    summary: 替换当前进程镜像。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+  - name: posix_proc_fork
+    summary: 复制当前进程。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+  - name: posix_proc_exit
+    summary: 结束当前进程。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+  - name: posix_proc_getpid
+    summary: 返回当前 pid。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+  - name: posix_proc_getcpu
+    summary: 返回当前 cpu id。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+  - name: posix_proc_setaffinity
+    summary: 设置进程亲和性。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+  - name: posix_proc_pid
+    summary: pid 调试入口。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+  - name: posix_proc_ticks
+    summary: 返回 timer ticks。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+  - name: posix_proc_ps
+    summary: 输出进程表。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+  - name: posix_proc_poweroff
+    summary: 关机。
+    inputs:
+      - { name: a0, type: long }
+      - { name: a1, type: long }
+      - { name: a2, type: long }
+      - { name: a3, type: long }
+      - { name: a4, type: long }
+      - { name: a5, type: long }
+    output: long
+    side_effects: external
+
+compatibility:
+  abi: function-call
+  languages: [c]

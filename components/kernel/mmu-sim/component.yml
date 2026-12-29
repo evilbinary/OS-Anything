@@ -1,0 +1,34 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-28
+
+apiVersion: osa/v0
+kind: Component
+id: mmu-sim
+role: kernel
+version: 0.1.0
+status: experimental
+description: "host 模拟 MMU：identity 映射、enable/disable/translate 为 no-op，提供 mmu.v1，供复用的通用 kernel/地址空间路径使用。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [host]
+toolchains: [native]
+
+provides: [mmu.v1]
+requires: [cpu.v1]
+
+architectures: [x86_64, arm64]
+
+compatibility:
+  families: [sim]
+  domain: host
+  isa: [x86_64, armv8a]
+
+implementations:
+  default:
+    source: src/mmu_sim.c
+    include:
+      - include
+    description: host identity mmu

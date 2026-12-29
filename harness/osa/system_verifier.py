@@ -8,13 +8,61 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from . import builder, spec, system_runner, util, verifier
+from . import builder, oafs2_image, spec, system_runner, util, verifier
+
+
+def _export_sim_artifacts(
+    sim_dir: Path, disk_path: Path, specs: list
+) -> list[dict]:
+    exported: list[dict] = []
+    root = sim_dir.resolve()
+    for item in specs or []:
+        if not isinstance(item, dict):
+            continue
+        guest_path = str(item.get("path") or "")
+        output = str(item.get("output") or "")
+        if not guest_path or not output:
+            continue
+        rel = Path(output.replace("\\", "/"))
+        if rel.is_absolute() or ".." in rel.parts:
+            raise RuntimeError(f"artifact output path is unsafe: {output}")
+        out_path = (sim_dir / rel).resolve()
+        try:
+            out_path.relative_to(root)
+        except ValueError as exc:
+            raise RuntimeError(f"artifact output escapes sim dir: {output}") from exc
+        data = oafs2_image.read_file(disk_path, guest_path)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_bytes(data)
+        exported.append(
+            {
+                "path": guest_path,
+                "output": rel.as_posix(),
+                "file": str(out_path),
+                "bytes": len(data),
+            }
+        )
+    return exported
 
 
 def verify_system(sim_path: Path, component: str | None = None) -> dict:
     sim_dir = system_runner._resolve_sim(Path(sim_path))
     manifest = util.load_yaml(sim_dir / "manifest.yml")
     root = util.repo_root(sim_dir)
+    profile_verify: dict = {}
+    profile_path = root / "profiles" / str(manifest.get("system") or "") / "system.yml"
+    if profile_path.is_file():
+        try:
+            profile_verify = (util.load_yaml(profile_path).get("verify") or {})
+        except Exception:
+            profile_verify = {}
+    artifact_specs = profile_verify.get("artifacts") or []
+    launcher = manifest.get("launcher") or {}
+    disk_dump_supported = (
+        manifest.get("target") == "host"
+        and launcher.get("kind") == "host-os"
+        and bool(artifact_specs)
+    )
 
     entries = manifest.get("components") or {}
     if component and component not in entries:
@@ -26,6 +74,7 @@ def verify_system(sim_path: Path, component: str | None = None) -> dict:
         )
 
     results = {}
+    artifacts: list[dict] = []
     ok = True
     total_suites = 0
     passed_suites = 0
@@ -76,15 +125,25 @@ def verify_system(sim_path: Path, component: str | None = None) -> dict:
             last_metrics = None
 
             for s in seeds:
+                disk_path = (
+                    sim_dir
+                    / "verify"
+                    / "disks"
+                    / f"{component_id}-{suite['id']}-seed{s}.img"
+                )
+                command = [
+                    str(binary),
+                    "--workload",
+                    suite["workload"],
+                    "--seed",
+                    str(s),
+                    "--json",
+                ]
+                if disk_dump_supported:
+                    disk_path.parent.mkdir(parents=True, exist_ok=True)
+                    command += ["--disk-out", str(disk_path)]
                 proc = subprocess.run(
-                    [
-                        str(binary),
-                        "--workload",
-                        suite["workload"],
-                        "--seed",
-                        str(s),
-                        "--json",
-                    ],
+                    command,
                     cwd=sim_dir,
                     capture_output=True,
                     text=True,
@@ -141,6 +200,39 @@ def verify_system(sim_path: Path, component: str | None = None) -> dict:
                             }
                         )
 
+                if suite_ok and disk_dump_supported:
+                    try:
+                        exported = _export_sim_artifacts(
+                            sim_dir, disk_path, artifact_specs
+                        )
+                        artifacts.extend(exported)
+                        artifacts_ok = len(exported) >= len(artifact_specs)
+                        if not artifacts_ok:
+                            suite_ok = False
+                        checks.append(
+                            {
+                                "metric": "artifacts",
+                                "actual": len(exported),
+                                "expect": f">= {len(artifact_specs)}",
+                                "ok": artifacts_ok,
+                            }
+                        )
+                        if artifacts_ok:
+                            try:
+                                disk_path.unlink()
+                            except OSError:
+                                pass
+                    except Exception as exc:
+                        suite_ok = False
+                        checks.append(
+                            {
+                                "metric": "artifacts",
+                                "actual": str(exc),
+                                "expect": "export ok",
+                                "ok": False,
+                            }
+                        )
+
                 suite_runs.append(
                     {
                         "seed": s,
@@ -185,6 +277,7 @@ def verify_system(sim_path: Path, component: str | None = None) -> dict:
         "target": manifest.get("target"),
         "ok": ok,
         "components": results,
+        "artifacts": artifacts,
     }
     verify_path = sim_dir / "verify.json"
     util.save_yaml(verify_path, doc)
@@ -197,6 +290,7 @@ def verify_system(sim_path: Path, component: str | None = None) -> dict:
         "summary": summary,
         "ok": ok,
         "components": results,
+        "artifacts": artifacts,
         "verify_path": str(verify_path),
     }
 

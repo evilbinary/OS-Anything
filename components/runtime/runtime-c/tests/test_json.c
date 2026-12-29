@@ -23,7 +23,7 @@ int main(void) {
     oa_json_node_t nodes[48];
     char buf[64];
     unsigned long len = 0;
-    long ival = 0;
+    long long ival = 0;
     int bval = 0;
 
     CHECK(parse(&doc, nodes, 48, "{\"ssid\":\"test\",\"psk\":\"pass\\nword\","
@@ -50,7 +50,7 @@ int main(void) {
           ival == -42);
     idx = oa_json_object_get(&doc, doc.root, "big");
     CHECK(idx >= 0 && oa_json_get_int(&doc, idx, &ival) == OA_JSON_OK &&
-          ival == 9223372036854775807L);
+          ival == 9223372036854775807LL);
     idx = oa_json_object_get(&doc, doc.root, "arr");
     CHECK(idx >= 0);
     int elem = oa_json_array_get(&doc, idx, 2);

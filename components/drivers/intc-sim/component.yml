@@ -1,0 +1,34 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-28
+
+apiVersion: osa/v0
+kind: Component
+id: intc-sim
+role: driver
+version: 0.1.0
+status: experimental
+description: "host 模拟中断控制器：无外部硬件 IRQ，ack 返回 spurious 1020，使能/EOI/IPI 为记录式 no-op，提供 irq-controller.v1。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [host]
+toolchains: [native]
+
+provides: [irq-controller.v1]
+requires: [cpu.v1]
+
+architectures: [x86_64, arm64]
+
+compatibility:
+  families: [sim]
+  domain: host
+  isa: [x86_64, armv8a]
+
+implementations:
+  default:
+    source: src/intc_sim.c
+    include:
+      - include
+    description: host interrupt controller sim

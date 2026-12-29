@@ -524,11 +524,39 @@ static long mono_posix_read(long fd, long buf, long len,
     if (pid <= 0) {
         return OA_POSIX_EINVAL;
     }
-    if (mono_posix_from_user() &&
-        !user_range_ok((const void *)(unsigned long)buf, (unsigned long)len)) {
-        return OA_POSIX_EFAULT;
+    if (mono_posix_from_user()) {
+        if (!user_range_ok((const void *)(unsigned long)buf,
+                           (unsigned long)len)) {
+            return OA_POSIX_EFAULT;
+        }
+        char kbuf[256];
+        long total = 0;
+        while (total < len) {
+            unsigned long chunk = (unsigned long)(len - total);
+            if (chunk > sizeof(kbuf)) {
+                chunk = sizeof(kbuf);
+            }
+            long n = vfs_read(pid, (int)fd, kbuf, chunk);
+            if (n < 0) {
+                return total > 0 ? total : n;
+            }
+            if (n == 0) {
+                break;
+            }
+            int crc = mono_posix_copy_out(buf + total, kbuf,
+                                          (unsigned long)n);
+            if (crc != 0) {
+                return total > 0 ? total : crc;
+            }
+            total += n;
+            if ((unsigned long)n < chunk) {
+                break;
+            }
+        }
+        return total;
     }
-    return vfs_read(pid, (int)fd, (void *)(unsigned long)buf, (unsigned long)len);
+    return vfs_read(pid, (int)fd, (void *)(unsigned long)buf,
+                    (unsigned long)len);
 }
 
 static long mono_posix_write(long fd, long buf, long len,

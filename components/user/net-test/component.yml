@@ -9,11 +9,11 @@ id: net-test
 role: app
 version: 0.1.0
 status: experimental
-description: "网络测试应用：通过 net.v1 IPC 客户端查询 MAC/链路/信息/统计，发送广播以太测试帧并轮询接收帧。"
+description: "网络测试应用：通过 net.v1 客户端查询 MAC/链路/信息/统计，发送广播以太测试帧并轮询接收帧（microkernel IPC 与 baremetal syscall 通用）。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [metal]
+targets: [qemu, metal]
 toolchains: [aarch64-none-elf]
 
 provides: []
@@ -22,11 +22,11 @@ requires: [net.v1]
 architectures: [arm64]
 
 compatibility:
-  families: microkernel
+  families: [baremetal, microkernel]
   domain: process
   isa: armv8a
 
 implementations:
   default:
     source: src/main.c
-    description: AArch64 EL0 net IPC probe
+    description: AArch64 EL0 net.v1 probe

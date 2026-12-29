@@ -118,7 +118,7 @@ static int parse_wlan_config(const char *text, unsigned long len,
         return -1;
     }
     if ((index = json_member(&doc, "width")) >= 0) {
-        long width = 0;
+        long long width = 0;
         if (oa_json_get_int(&doc, index, &width) != OA_JSON_OK ||
             (width != 20 && width != 40 && width != 80 && width != 160)) {
             return -1;

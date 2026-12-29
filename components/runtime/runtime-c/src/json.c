@@ -215,26 +215,26 @@ static int json_parse_number(json_parser_t *ps) {
     node->len = (unsigned long)(ps->cur - start);
     if (!has_frac && !has_exp) {
         const char *p = start + (negative ? 1 : 0);
-        unsigned long limit = negative
-            ? (unsigned long)LONG_MAX + 1UL
-            : (unsigned long)LONG_MAX;
-        unsigned long value = 0;
+        unsigned long long limit = negative
+            ? (unsigned long long)LLONG_MAX + 1ULL
+            : (unsigned long long)LLONG_MAX;
+        unsigned long long value = 0;
         int overflow = 0;
         while (p < ps->cur) {
             unsigned digit = (unsigned)(*p++ - '0');
-            if (value > (limit - digit) / 10UL) {
+            if (value > (limit - digit) / 10ULL) {
                 overflow = 1;
                 break;
             }
-            value = value * 10UL + digit;
+            value = value * 10ULL + digit;
         }
         if (!overflow) {
             node->is_integer = 1;
             if (negative) {
-                node->integer = value == (unsigned long)LONG_MAX + 1UL
-                    ? LONG_MIN : -(long)value;
+                node->integer = value == (unsigned long long)LLONG_MAX + 1ULL
+                    ? LLONG_MIN : -(long long)value;
             } else {
-                node->integer = (long)value;
+                node->integer = (long long)value;
             }
         }
     }
@@ -654,7 +654,8 @@ int oa_json_get_string(const oa_json_doc_t *doc, int node_index, char *out,
     return OA_JSON_OK;
 }
 
-int oa_json_get_int(const oa_json_doc_t *doc, int node_index, long *out) {
+int oa_json_get_int(const oa_json_doc_t *doc, int node_index,
+                    long long *out) {
     const oa_json_node_t *node = json_node(doc, node_index);
     if (!node || !out) {
         return OA_JSON_EINVAL;

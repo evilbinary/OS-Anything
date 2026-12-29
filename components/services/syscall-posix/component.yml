@@ -9,24 +9,40 @@ id: syscall-posix
 role: service
 version: 0.1.0
 status: experimental
-description: "最小 POSIX personality：open/read/write/lseek/mkdir/unlink/rmdir/stat/getdents/chdir/getcwd/wait/mmap/getpid/spawn/execve/pipe/fork/exit/pid/ticks/poweroff/ps。"
+description: "最小 POSIX personality 聚合器：只负责 syscall 编号、注册和对 posix.* 接口的薄转发；实现拆分在 posix-core/fs/pipe/mmap/signal/proc/net 组件中。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [qemu, metal]
-toolchains: [aarch64-none-elf]
+targets: [host, qemu, metal]
+toolchains: [native, aarch64-none-elf]
 
 provides: [posix.v1]
-requires: [syscall.v1, process.v1, context.v1, aspace.v1, pmm.v1, serial.v1, cpu.v1, timer.v1, vfs.v1, sched.v1, loader.v1, smp.v1, usercopy.v1]
+requires:
+  - syscall.v1
+  - posix.core.v1
+  - posix.fs.v1
+  - posix.pipe.v1
+  - posix.mmap.v1
+  - posix.signal.v1
+  - posix.proc.v1
+  - posix.net.v1
 
-architectures: [arm64]
+architectures: [x86_64, arm64]
 
 compatibility:
-  families: baremetal
-  domain: kernel
-  isa: armv8a
+  families: [sim, baremetal]
+  domain: [host, kernel]
+  isa: [x86_64, armv8a]
 
 implementations:
   default:
     source: src/posix_core.c
-    description: 最小 POSIX open/read/close/write/lseek/mkdir/unlink/rmdir/stat/getdents/chdir/getcwd/wait/mmap/getpid/spawn/execve/pipe/fork/exit（ramfs）
+    include:
+      - ../../common/include
+      - ../posix-core/include
+      - ../posix-fs/include
+      - ../posix-pipe/include
+      - ../posix-mmap/include
+      - ../posix-signal/include
+      - ../posix-proc/include
+    description: POSIX syscall 注册与 posix.v1 facade

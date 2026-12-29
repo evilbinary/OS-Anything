@@ -1,0 +1,34 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-28
+
+apiVersion: osa/v0
+kind: Component
+id: timer-sim
+role: kernel
+version: 0.1.0
+status: experimental
+description: "host 模拟 tick 定时器：基于宿主单调时钟计算 tick，提供 timer.v1；不注入抢占中断，由协作式模拟调度器使用。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [host]
+toolchains: [native]
+
+provides: [timer.v1]
+requires: []
+
+architectures: [x86_64, arm64]
+
+compatibility:
+  families: [sim]
+  domain: host
+  isa: [x86_64, armv8a]
+
+implementations:
+  default:
+    source: src/timer_sim.c
+    include:
+      - include
+    description: host 单调时钟 tick 定时器

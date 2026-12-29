@@ -404,7 +404,7 @@ static long oa_device_ioctl(oa_fd_t *f, unsigned long request, void *arg) {
 }
 
 static long oa_device_mmap(oa_fd_t *f, unsigned long len, int prot,
-                           int flags, long off) {
+                           int flags, long long off) {
     oa_fd_device_priv_t *dev = oa_device_priv(f);
     if (!dev || !dev->inst || !dev->inst->ops ||
         !dev->inst->ops->mmap) {

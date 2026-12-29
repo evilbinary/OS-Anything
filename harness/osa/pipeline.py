@@ -5,10 +5,11 @@
 
 from __future__ import annotations
 
+import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
-from . import compose as compose_mod, image_verifier, interface_verifier, screenshot as screenshot_mod, spec, system_verifier, util
+from . import builder, compose as compose_mod, image_verifier, interface_verifier, screenshot as screenshot_mod, spec, system_verifier, util
 
 RUNNABLE_TARGETS = {"host", "qemu"}
 
@@ -279,6 +280,72 @@ def run_profile(
                 },
             )
         kind, path = artifact
+        if kind == "sim" and target == "host":
+            manifest_path = path / "manifest.yml"
+            manifest = util.load_yaml(manifest_path) if manifest_path.is_file() else {}
+            launcher = manifest.get("launcher") or {}
+            binary_name = launcher.get("binary")
+            if not binary_name:
+                entries = manifest.get("components") or {}
+                for entry in entries.values():
+                    if entry.get("binary"):
+                        binary_name = entry.get("binary")
+                        break
+            binary = path / str(binary_name) if binary_name else None
+            if binary is None or not binary.is_file():
+                message = f"interactive run found no host simulator binary under {path}"
+                checks.append({"id": "interactive", "ok": False, "message": message})
+                return _result(
+                    name,
+                    system_path,
+                    target,
+                    checks,
+                    stages,
+                    {
+                        "code": "OA_NOT_BUILT",
+                        "message": message,
+                        "fix": "build the host sim system first",
+                    },
+                )
+            _notify(progress, f"[osa] 启动 host 模拟 OS：{binary.name}（exit/EOF 退出）")
+            proc = subprocess.run(
+                [str(binary)],
+                cwd=path,
+                env=builder.build_env(path),
+            )
+            run_result = {
+                "ok": proc.returncode == 0,
+                "data": {
+                    "summary": f"host sim exited with code {proc.returncode}",
+                    "binary": str(binary),
+                },
+                "error": None
+                if proc.returncode == 0
+                else {
+                    "code": "OA_RUN_FAILED",
+                    "message": f"host sim exited with code {proc.returncode}",
+                },
+            }
+            stages["interactive"] = run_result
+            run_data = run_result.get("data") or {}
+            checks.append(
+                {
+                    "id": "interactive",
+                    "ok": bool(run_result.get("ok")),
+                    "message": run_data.get("summary", ""),
+                    "artifact": str(binary),
+                }
+            )
+            if not run_result.get("ok"):
+                return _result(
+                    name,
+                    system_path,
+                    target,
+                    checks,
+                    stages,
+                    run_result.get("error"),
+                )
+            return _result(name, system_path, target, checks, stages, None)
         if kind != "image":
             message = f"interactive run currently supports image systems only; {name} built a {kind} bundle"
             checks.append({"id": "interactive", "ok": False, "message": message})

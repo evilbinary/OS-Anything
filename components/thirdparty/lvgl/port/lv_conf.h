@@ -24,6 +24,7 @@ void watch_lv_assert_hook(void);
 #define LV_USE_STDLIB_MALLOC LV_STDLIB_BUILTIN
 #define LV_USE_STDLIB_STRING LV_STDLIB_BUILTIN
 #define LV_USE_STDLIB_SPRINTF LV_STDLIB_BUILTIN
+#define LV_INTTYPES_INCLUDE "lvgl_inttypes.h"
 #if defined(__riscv) && __riscv_xlen == 32
 #define LV_MEM_SIZE (128U * 1024U)
 #else

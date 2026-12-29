@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import copy
+import os
 import shutil
 import tempfile
 import unittest
@@ -105,10 +106,10 @@ class RunConfigTest(unittest.TestCase):
             ["-global", "virtio-mmio.force-legacy=false", "-d", "int"],
         )
         drive = argv[argv.index("-drive") + 1]
-        self.assertIn("file=/tmp/image/disk.img", drive)
+        self.assertIn("file=/tmp/image/disk.img", drive.replace("\\", "/"))
         self.assertIn("cache=writethrough", drive)
         self.assertEqual(
-            argv[argv.index("-kernel") + 1],
+            argv[argv.index("-kernel") + 1].replace("\\", "/"),
             "/tmp/image/firmware.elf",
         )
         _, debug = run_config.select_run_config(configs, "debug")
@@ -156,7 +157,8 @@ class RunConfigTest(unittest.TestCase):
         default, scripts, configs = firmware_image._write_run_scripts(
             tmp, "qemu-system-arm", run, arch="arm"
         )
-        self.assertEqual(default, "run-qemu.sh")
+        expected_script = "run-qemu.cmd" if os.name == "nt" else "run-qemu.sh"
+        self.assertEqual(default, expected_script)
         self.assertEqual(
             set(scripts), {"default", "serial", "gui"}
         )

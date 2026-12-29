@@ -64,6 +64,7 @@ static unsigned long long g_device_sectors;
 
 int strcmp(const char *a, const char *b);
 void *memcpy(void *dst, const void *src, unsigned long n);
+void *memset(void *dst, int c, unsigned long n);
 
 static unsigned int rd16(const unsigned char *p) {
     return (unsigned int)p[0] | ((unsigned int)p[1] << 8);

@@ -13,18 +13,18 @@ description: "用户指针安全层：地址范围校验与 copy_from_user/copy_
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [qemu, metal]
-toolchains: [aarch64-none-elf, arm-none-eabi, riscv32-esp-elf, xtensa-esp32-elf]
+targets: [host, qemu, metal]
+toolchains: [native, aarch64-none-elf, arm-none-eabi, riscv32-esp-elf, xtensa-esp32-elf]
 
 provides: [usercopy.v1]
 requires: []
 
-architectures: [arm64, arm, riscv32, xtensa]
+architectures: [x86_64, arm64, arm, riscv32, xtensa]
 
 compatibility:
-  families: [baremetal, monolithic, microkernel]
-  domain: kernel
-  isa: [armv8a, armv7a, rv32imc, esp32]
+  families: [sim, baremetal, monolithic, microkernel]
+  domain: [host, kernel]
+  isa: [x86_64, armv8a, armv7a, rv32imc, esp32]
 
 implementations:
   default:

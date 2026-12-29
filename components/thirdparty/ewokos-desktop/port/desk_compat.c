@@ -13,7 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#if defined(__APPLE__) || defined(__linux__)
+#if defined(__APPLE__) || defined(__linux__) || defined(_WIN32)
 #include <dirent.h>
 #include <stdio.h>
 #include <sys/stat.h>
@@ -29,7 +29,7 @@ char *desk_read_text_file(const char *path, int *len) {
     if (!path || !path[0]) {
         return NULL;
     }
-#if defined(__APPLE__) || defined(__linux__)
+#if defined(__APPLE__) || defined(__linux__) || defined(_WIN32)
     FILE *f = fopen(path, "rb");
     if (!f) {
         return NULL;
@@ -93,7 +93,7 @@ char *desk_read_text_file(const char *path, int *len) {
 }
 
 const char *desk_getenv(const char *name) {
-#if defined(__APPLE__) || defined(__linux__)
+#if defined(__APPLE__) || defined(__linux__) || defined(_WIN32)
     return name ? getenv(name) : NULL;
 #else
     (void)name;
@@ -105,7 +105,7 @@ int desk_write_text_file(const char *path, const char *text, unsigned long len) 
     if (!path || !path[0] || (!text && len != 0)) {
         return -22;
     }
-#if defined(__APPLE__) || defined(__linux__)
+#if defined(__APPLE__) || defined(__linux__) || defined(_WIN32)
     FILE *f = fopen(path, "wb");
     if (!f) {
         return -5;
@@ -137,7 +137,7 @@ int desk_list_dir(const char *path, desk_dirent_t *out, int max) {
         return -22;
     }
     int count = 0;
-#if defined(__APPLE__) || defined(__linux__)
+#if defined(__APPLE__) || defined(__linux__) || defined(_WIN32)
     DIR *dir = opendir(path);
     if (!dir) {
         return -2;
@@ -164,7 +164,11 @@ int desk_list_dir(const char *path, desk_dirent_t *out, int max) {
             }
         }
         if (slot->type == 0) {
+#if defined(_WIN32)
+            slot->type = 1;
+#else
             slot->type = de->d_type == DT_DIR ? 2 : 1;
+#endif
         }
         count++;
     }
@@ -202,7 +206,7 @@ int desk_list_dir(const char *path, desk_dirent_t *out, int max) {
 }
 
 long desk_ps(char *buf, unsigned long len) {
-#if defined(__APPLE__) || defined(__linux__)
+#if defined(__APPLE__) || defined(__linux__) || defined(_WIN32)
     if (!buf || len == 0) {
         return -22;
     }
@@ -226,7 +230,7 @@ long desk_ps(char *buf, unsigned long len) {
 }
 
 long desk_clock_ms(void) {
-#if defined(__APPLE__) || defined(__linux__)
+#if defined(__APPLE__) || defined(__linux__) || defined(_WIN32)
     static long fake;
     fake += 16;
     return fake;
@@ -236,7 +240,7 @@ long desk_clock_ms(void) {
 }
 
 long desk_kill(long pid) {
-#if defined(__APPLE__) || defined(__linux__)
+#if defined(__APPLE__) || defined(__linux__) || defined(_WIN32)
     (void)pid;
     return -95;
 #else

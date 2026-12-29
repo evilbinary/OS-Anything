@@ -1,0 +1,34 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-28
+
+apiVersion: osa/v0
+kind: Component
+id: posix-core
+role: service
+version: 0.1.0
+status: experimental
+description: "POSIX 共享内核态：per-pid 状态表、路径拷贝、idle/pick_next、信号/退出/清理回调 glue；不注册 syscall。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [host, qemu, metal]
+toolchains: [native, aarch64-none-elf]
+
+provides: [posix.core.v1]
+requires: [process.v1, aspace.v1, sched.v1, pmm.v1, cpu.v1, smp.v1, usercopy.v1, syscall.v1]
+
+architectures: [x86_64, arm64]
+
+compatibility:
+  families: [sim, baremetal]
+  domain: [host, kernel]
+  isa: [x86_64, armv8a]
+
+implementations:
+  default:
+    source: src/posix_core.c
+    include:
+      - include
+    description: POSIX 共享状态与调度 glue

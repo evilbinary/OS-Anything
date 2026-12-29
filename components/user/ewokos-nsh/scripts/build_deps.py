@@ -38,15 +38,39 @@ def _info(message: str) -> None:
     print(f"[osa] {message}", file=sys.stderr, flush=True)
 
 
-def _tool(name: str, env_key: str | None = None) -> str:
+def _find_tool(names: tuple[str, ...], env_key: str | None = None) -> str | None:
     if env_key:
         value = os.environ.get(env_key)
         if value:
             return value
-    path = shutil.which(name)
-    if not path:
+    for name in names:
+        found = shutil.which(name)
+        if found:
+            return found
+    tool_dirs = [
+        Path(os.environ.get("OSA_TOOLCHAIN_DIR", "")) if os.environ.get(
+            "OSA_TOOLCHAIN_DIR") else None,
+        Path(r"E:\soft\msys2\ucrt64\bin"),
+        Path(r"C:\msys64\ucrt64\bin"),
+        Path(r"E:\soft\msys2\mingw64\bin"),
+        Path(r"C:\msys64\mingw64\bin"),
+    ]
+    for directory in tool_dirs:
+        if not directory or not directory.is_dir():
+            continue
+        for name in names:
+            for suffix in ("", ".exe", ".EXE"):
+                candidate = directory / f"{name}{suffix}"
+                if candidate.is_file():
+                    return str(candidate)
+    return None
+
+
+def _tool(name: str, env_key: str | None = None) -> str:
+    found = _find_tool((name,), env_key)
+    if not found:
         raise RuntimeError(f"required tool not found: {name}")
-    return path
+    return found
 
 
 def _cargo_args() -> list[str]:
@@ -225,19 +249,51 @@ def _build_runtime() -> None:
         _info(f"{RUNTIME_ARCH.relative_to(ROOT)} is up to date; skipping cargo")
         return
 
-    cc = _tool("aarch64-none-elf-gcc", "CC_aarch64_unknown_linux_musl")
-    ar = _tool("aarch64-none-elf-ar", "AR_aarch64_unknown_linux_musl")
+    cc_override = os.environ.get("CC_aarch64_unknown_linux_musl")
+    if cc_override:
+        cc = cc_override
+    else:
+        cc = _find_tool((
+            "aarch64-none-elf-gcc",
+            "aarch64-linux-gnu-gcc",
+            "aarch64-linux-musl-gcc",
+            "clang",
+        ))
+        if not cc:
+            raise RuntimeError(
+                "required tool not found: aarch64-none-elf-gcc or clang"
+            )
+    ar_override = os.environ.get("AR_aarch64_unknown_linux_musl")
+    if ar_override:
+        ar = ar_override
+    else:
+        ar = _find_tool(("aarch64-none-elf-ar", "llvm-ar", "ar"))
+        if not ar:
+            raise RuntimeError(
+                "required tool not found: aarch64-none-elf-ar or llvm-ar"
+            )
     cargo = _tool("cargo")
-    sysroot = subprocess.check_output(
-        [cc, "-print-sysroot"], text=True, encoding="utf-8"
-    ).strip()
+    cc_is_clang = "clang" in Path(cc).name.lower()
+    cc_cmd = [cc]
+    if cc_is_clang:
+        cc_cmd.append("--target=aarch64-unknown-linux-musl")
+    if cc_is_clang:
+        sysroot = ""
+    else:
+        sysroot = subprocess.check_output(
+            [cc, "-print-sysroot"], text=True, encoding="utf-8"
+        ).strip()
     gcc_include = subprocess.check_output(
-        [cc, "-print-file-name=include"], text=True, encoding="utf-8"
+        [*cc_cmd, "-print-file-name=include"],
+        text=True, encoding="utf-8"
     ).strip()
-    include_dirs = [Path(gcc_include)]
-    sysroot_include = Path(sysroot).resolve() / "include"
-    if (sysroot_include / "stdio.h").is_file():
-        include_dirs.append(sysroot_include)
+    include_dirs = []
+    if gcc_include:
+        include_dirs.append(Path(gcc_include))
+    if sysroot:
+        sysroot_include = Path(sysroot).resolve() / "include"
+        if (sysroot_include / "stdio.h").is_file():
+            include_dirs.append(sysroot_include)
 
     def clang_include(path: Path) -> str:
         return f'-isystem "{path}"' if " " in str(path) else f"-isystem {path}"
@@ -248,7 +304,10 @@ def _build_runtime() -> None:
     env = os.environ.copy()
     env["CC_aarch64_unknown_linux_musl"] = cc
     env["AR_aarch64_unknown_linux_musl"] = ar
-    env["CFLAGS_aarch64_unknown_linux_musl"] = CFLAGS
+    cflags = CFLAGS
+    if cc_is_clang:
+        cflags += " --target=aarch64-unknown-linux-musl"
+    env["CFLAGS_aarch64_unknown_linux_musl"] = cflags
     env["BINDGEN_EXTRA_CLANG_ARGS"] = " ".join(bindgen_args)
     env["CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER"] = str(
         _linker_wrapper(sys.executable, linker_script)

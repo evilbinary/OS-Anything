@@ -45,6 +45,13 @@ interfaces:
   exception: exception.v1
   irq: irq.v1
   irq-controller: irq-controller.v1
+  posix-core: posix.core.v1
+  posix-fs: posix.fs.v1
+  posix-pipe: posix.pipe.v1
+  posix-mmap: posix.mmap.v1
+  posix-signal: posix.signal.v1
+  posix-proc: posix.proc.v1
+  posix-net: posix.net.v1
   net: net.v1
   wlan: wlan.v1
   gpio: gpio.v1

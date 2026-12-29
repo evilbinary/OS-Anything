@@ -62,6 +62,21 @@ long oa_clock_ms(void) {
     return 1234;
 }
 
+int oa_user_home_path(char *out, unsigned long cap, const char *file) {
+    (void)file;
+    if (out && cap) {
+        out[0] = '\0';
+    }
+    return -1;
+}
+
+long oa_ps(char *buf, unsigned long len) {
+    if (buf && len) {
+        buf[0] = '\0';
+    }
+    return 0;
+}
+
 int display_open(const char *name) {
     (void)name;
     return -95;

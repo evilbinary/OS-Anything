@@ -1,0 +1,89 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-29
+
+apiVersion: osa/v0
+kind: System
+metadata:
+  name: lvgl-sim
+  version: 0.1.0
+  channel: edge
+  description: "Host 原生 LVGL 模拟 OS：在完整复用 kernel-posix/process/posix/vfs/syscall/usercopy/libuser 的 host 模拟器上运行原 lvgl-test 与真实 LVGL 9.6.1 用户库，渲染 320x180 界面并输出 PNG 截图。"
+  author: "evilbinary <rootntsd@gmail.com>"
+  license: Apache-2.0
+
+family: sim@0.1
+target: host
+toolchain: native
+
+verify:
+  kind: sim
+  expect:
+    - "[lvgl-test] backend display.v1"
+    - "[lvgl-test] display 320x180 flushes="
+    - "[lvgl-test] checksum="
+    - "[lvgl-test] pixels ok"
+    - "[lvgl-test] screenshot /ext2/lvgl-ui.png bytes="
+    - "[lvgl-test] done"
+  artifacts:
+    - path: /ext2/lvgl-ui.png
+      output: lvgl-preview.png
+
+assembly:
+  domains:
+    host:
+      kind: host
+      entry: boot
+  instances:
+    boot: { component: boot-sim@0.1.0, domain: host }
+    loader: { component: loader-elf@0.1.0, domain: host }
+    kernel: { component: kernel-posix@0.1.0, domain: host }
+    cpu: { component: cpu-sim@0.1.0, domain: host }
+    serial: { component: serial-sim@0.1.0, domain: host }
+    display: { component: display-sim@0.1.0, domain: host }
+    exception: { component: exception-sim@0.1.0, domain: host }
+    context: { component: context-sim@0.1.0, domain: host }
+    pmm: { component: pmm-sim@0.1.0, domain: host }
+    aspace: { component: aspace-sim@0.1.0, domain: host }
+    mmu: { component: mmu-sim@0.1.0, domain: host }
+    intc: { component: intc-sim@0.1.0, domain: host }
+    smp: { component: smp-sim@0.1.0, domain: host }
+    timer: { component: timer-sim@0.1.0, domain: host }
+    usercopy: { component: usercopy@0.1.0, domain: host }
+    irq: { component: irq@0.1.0, domain: host }
+    cap: { component: cap@0.1.0, domain: host }
+    syscall: { component: syscall@0.1.0, domain: host }
+    process: { component: process@0.1.0, domain: host }
+    sched: { component: sched@0.1.0, domain: host }
+    posix-core: { component: posix-core@0.1.0, domain: host }
+    posix-fs: { component: posix-fs@0.1.0, domain: host }
+    posix-pipe: { component: posix-pipe@0.1.0, domain: host }
+    posix-mmap: { component: posix-mmap@0.1.0, domain: host }
+    posix-signal: { component: posix-signal@0.1.0, domain: host }
+    posix-proc: { component: posix-proc@0.1.0, domain: host }
+    posix-net: { component: posix-net@0.1.0, domain: host }
+    posix: { component: syscall-posix@0.1.0, domain: host }
+    vfs: { component: services/vfs@0.1.0, domain: host }
+    oafs: { component: oafs@0.1.0, domain: host }
+    fat32: { component: fat32@0.1.0, domain: host }
+    ext2: { component: ext2@0.1.0, domain: host }
+    block: { component: block-sim@0.1.0, domain: host }
+    runtime-core: { component: runtime-core@0.1.0, domain: host }
+    iface: { component: iface@0.1.0, domain: host }
+    runtime-kernel: { component: runtime-kernel@0.1.0, domain: host }
+  apps:
+    sh: { component: sh@0.1.0, embed: true }
+    lvgl-test: lvgl-test@0.1.0
+
+policy:
+  network: deny
+  files: []
+
+build:
+  user_backend: host
+  reproducible: true
+  user_libs: [lvgl, display-sim]
+  boot_script: |
+    lvgl-test
+    poweroff

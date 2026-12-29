@@ -13,8 +13,8 @@ description: "用户态 echo：把 argv[1..] 写到 stdout，支持管道重定�
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [qemu]
-toolchains: [aarch64-none-elf]
+targets: [host, qemu]
+toolchains: [native, aarch64-none-elf]
 
 provides: []
 requires: []
@@ -22,7 +22,7 @@ requires: []
 architectures: [arm64, x86_64]
 
 compatibility:
-  families: [baremetal, unikernel]
+  families: [sim, baremetal, unikernel]
   domain: process
   isa: [armv8a, x86_64]
 

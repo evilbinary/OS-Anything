@@ -1,0 +1,35 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-28
+
+apiVersion: osa/v0
+kind: Component
+id: aspace-sim
+role: kernel
+version: 0.1.0
+status: experimental
+description: "host 模拟地址空间：复用 0x48000000 用户窗口做栈/参数/mmap 区，按页登记匿名与文件映射并保存每个进程的逻辑 aspace，提供 aspace.v1。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [host]
+toolchains: [native]
+
+provides: [aspace.v1]
+requires: [pmm.v1, cpu.v1]
+
+architectures: [x86_64, arm64]
+
+compatibility:
+  families: [sim]
+  domain: host
+  isa: [x86_64, armv8a]
+
+implementations:
+  default:
+    source: src/aspace_sim.c
+    include:
+      - include
+      - ../../common/include
+    description: host 逻辑地址空间与 mmap 窗口

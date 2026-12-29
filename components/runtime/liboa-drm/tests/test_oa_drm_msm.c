@@ -53,8 +53,7 @@ typedef struct {
 } mock_alloc_t;
 
 static mock_alloc_t g_allocs[4];
-static unsigned char g_alloc_mem[4][16384];
-static unsigned long long g_next_phys = 0x80000000ull;
+static unsigned long long g_next_phys = 0x10000000ull;
 
 int gpu_open(const char *name) {
     if (!name || strcmp(name, "gpu0") != 0) {
@@ -230,12 +229,12 @@ long mk_dma_alloc(unsigned long size, unsigned long align) {
     for (int i = 0; i < 4; i++) {
         if (!g_allocs[i].used) {
             g_allocs[i].used = 1;
-            g_allocs[i].va = g_alloc_mem[i];
+            unsigned long long va = 0x40000000ull + (unsigned long long)i * 0x10000ull;
+            g_allocs[i].va = (void *)(uintptr_t)va;
             g_allocs[i].pa = g_next_phys;
             g_allocs[i].size = size;
             g_next_phys += 65536ull;
-            memset(g_alloc_mem[i], 0, sizeof(g_alloc_mem[i]));
-            return (long)(uintptr_t)g_alloc_mem[i];
+            return (long)va;
         }
     }
     return -12;

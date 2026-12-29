@@ -1,0 +1,34 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-28
+
+apiVersion: osa/v0
+kind: Component
+id: cpu-sim
+role: kernel
+version: 0.1.0
+status: experimental
+description: "host 模拟 CPU 原语：单 CPU、无中断、TLS/屏障/计数与宿主退出，替换 baremetal cpu 组件。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [host]
+toolchains: [native]
+
+provides: [cpu.v1]
+requires: []
+
+architectures: [x86_64, arm64]
+
+compatibility:
+  families: [sim]
+  domain: host
+  isa: [x86_64, armv8a]
+
+implementations:
+  default:
+    source: src/cpu_sim.c
+    include:
+      - include
+    description: host 单核 CPU 模拟

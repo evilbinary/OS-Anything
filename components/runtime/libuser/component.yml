@@ -13,7 +13,7 @@ description: "用户态 C 库：core + syscall/IPC/direct backend；提供 oa_* 
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [qemu, metal]
+targets: [host, qemu, metal]
 toolchains: [aarch64-none-elf, native, arm-none-eabi]
 
 provides: [block.v1]
@@ -107,6 +107,27 @@ implementations:
         - ../../services/syscall-mk/include
         - ../../runtime/iface/include
         - ../../runtime/service-core/include
+        - ../../common/include
+
+  host:
+    source: src/libuser.c
+    sources:
+      - src/clock.c
+      - src/fd.c
+      - src/pipe.c
+      - src/poll.c
+      - src/signal.c
+      - src/epoll.c
+      - src/process.c
+      - src/mmap.c
+      - backend/host/src/syscall.c
+      - backend/syscall/src/net.c
+      - backend/syscall/src/display.c
+    description: host sim syscall backend（模拟内核直接分发）
+    user:
+      include:
+        - include
+        - backend/host/include
         - ../../common/include
 
   direct:

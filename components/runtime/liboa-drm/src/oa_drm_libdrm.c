@@ -45,7 +45,7 @@ static long oa_drm_dev_ioctl(void *handle, unsigned long request, void *arg) {
 }
 
 static long oa_drm_dev_mmap(void *handle, unsigned long len, int prot,
-                            int flags, long off) {
+                            int flags, long long off) {
     (void)prot;
     (void)flags;
     if (!handle || len == 0 || off <= 0) {

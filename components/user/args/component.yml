@@ -13,8 +13,8 @@ description: "用户态测试程序：打印 argc/argv/envp，用于验证 spawn
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [qemu]
-toolchains: [aarch64-none-elf]
+targets: [host, qemu]
+toolchains: [native, aarch64-none-elf]
 
 provides: []
 requires: []
@@ -22,7 +22,7 @@ requires: []
 architectures: [arm64, x86_64]
 
 compatibility:
-  families: [baremetal, unikernel]
+  families: [sim, baremetal, unikernel]
   domain: process
   isa: [armv8a, x86_64]
 

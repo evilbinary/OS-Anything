@@ -240,7 +240,11 @@ def compose(
         )
 
     family_build_cfg = family.get("build") or {}
-    user_backend = spec.resolve_user_backend(family)
+    profile_build_cfg = system.get("build") or {}
+    user_backend = str(
+        profile_build_cfg.get("user_backend")
+        or spec.resolve_user_backend(family)
+    )
     allowed = {
         "firmware-image": {"ipc", "syscall"},
         "boot-image": {"direct", "ipc"},

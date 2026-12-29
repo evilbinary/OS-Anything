@@ -17,6 +17,8 @@ from . import spec, util
 MSYS_CANDIDATES = [
     Path(r"E:\soft\msys2\mingw64\bin"),
     Path(r"C:\msys64\mingw64\bin"),
+    Path(r"E:\soft\msys2\clangarm64\bin"),
+    Path(r"C:\msys64\clangarm64\bin"),
 ]
 
 
@@ -24,10 +26,18 @@ def build_env(project: Path) -> dict:
     env = os.environ.copy()
     path = env.get("PATH", "")
     if shutil.which("gcc", path=path) is None:
+        chosen = None
         for cand in MSYS_CANDIDATES:
             if (cand / "gcc.exe").exists():
-                env["PATH"] = str(cand) + os.pathsep + path
+                chosen = cand
                 break
+        if chosen is None and shutil.which("clang", path=path) is None:
+            for cand in MSYS_CANDIDATES:
+                if (cand / "clang.exe").exists():
+                    chosen = cand
+                    break
+        if chosen is not None:
+            env["PATH"] = str(chosen) + os.pathsep + path
 
     # MSYS2 make clears TMP/TEMP; give the compiler a writable temp dir.
     tmp = Path(project) / ".osa" / "tmp"

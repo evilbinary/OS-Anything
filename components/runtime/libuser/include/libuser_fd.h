@@ -30,7 +30,7 @@ typedef struct oa_fd_ops {
     long (*fstat)(oa_fd_t *f, oa_stat_t *st);
     long (*ioctl)(oa_fd_t *f, unsigned long request, void *arg);
     long (*mmap)(oa_fd_t *f, unsigned long len, int prot, int flags,
-                 long off);
+                 long long off);
     long (*munmap)(oa_fd_t *f, void *addr, unsigned long len);
     int (*poll)(oa_fd_t *f);
     long (*fsync)(oa_fd_t *f);

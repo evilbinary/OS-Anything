@@ -40,7 +40,7 @@ typedef struct oa_json_node {
     oa_json_type_t type;
     const char *ptr;       /* string contents or raw number literal */
     unsigned long len;     /* length of ptr span */
-    long integer;          /* exact integer value when is_integer != 0 */
+    long long integer;     /* exact integer value when is_integer != 0 */
     int boolean;           /* 0/1 for OA_JSON_BOOL */
     int is_integer;        /* 1 when number has no fraction/exponent and fits */
     int first;             /* first child index, or -1 */
@@ -77,7 +77,7 @@ int oa_json_array_get(const oa_json_doc_t *doc, int array, int index);
  */
 int oa_json_get_string(const oa_json_doc_t *doc, int node, char *out,
                        unsigned long cap, unsigned long *out_len);
-int oa_json_get_int(const oa_json_doc_t *doc, int node, long *out);
+int oa_json_get_int(const oa_json_doc_t *doc, int node, long long *out);
 int oa_json_get_bool(const oa_json_doc_t *doc, int node, int *out);
 
 #endif /* OA_JSON_H */

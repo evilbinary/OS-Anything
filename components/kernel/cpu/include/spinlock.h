@@ -53,7 +53,7 @@ static inline void spin_unlock_irqrestore(spinlock_t *lock,
     __asm__ volatile("msr cpsr_c, %0" :: "r"(flags) : "memory", "cc");
 }
 
-#else
+#elif defined(__aarch64__) && !defined(_WIN32) && !defined(__linux__) && !defined(__APPLE__)
 
 static inline void spin_lock(spinlock_t *lock) {
     unsigned int tmp;
@@ -87,6 +87,28 @@ static inline void spin_unlock_irqrestore(spinlock_t *lock,
                                           unsigned long flags) {
     spin_unlock(lock);
     __asm__ volatile("msr daif, %0" :: "r"(flags) : "memory");
+}
+
+#else
+
+static inline void spin_lock(spinlock_t *lock) {
+    while (__atomic_exchange_n(&lock->locked, 1U, __ATOMIC_ACQUIRE) != 0) {
+    }
+}
+
+static inline void spin_unlock(spinlock_t *lock) {
+    __atomic_store_n(&lock->locked, 0U, __ATOMIC_RELEASE);
+}
+
+static inline unsigned long spin_lock_irqsave(spinlock_t *lock) {
+    spin_lock(lock);
+    return 0;
+}
+
+static inline void spin_unlock_irqrestore(spinlock_t *lock,
+                                          unsigned long flags) {
+    (void)flags;
+    spin_unlock(lock);
 }
 
 #endif

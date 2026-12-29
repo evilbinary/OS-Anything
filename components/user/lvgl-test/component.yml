@@ -13,20 +13,20 @@ description: "LVGL 9.6.1 端口验证程序：通过 libuser 创建 LVGL 显示�
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [qemu, metal]
-toolchains: [aarch64-none-elf]
+targets: [host, qemu, metal]
+toolchains: [native, aarch64-none-elf]
 
 provides: []
 requires: []
 
-architectures: [arm64]
+architectures: [x86_64, arm64]
 
 compatibility:
-  families: [baremetal, microkernel]
+  families: [sim, baremetal, microkernel]
   domain: process
-  isa: armv8a
+  isa: [x86_64, armv8a]
 
 implementations:
   default:
     source: src/main.c
-    description: AArch64 EL0 LVGL demo render + PNG screenshot app
+    description: EL0/host LVGL demo render + PNG screenshot app
