@@ -23,6 +23,22 @@ PCIe4 PARF/DBI/QMP v5、PMR735a 3.9V、RPMh 电源投票、GCC/TLMM 引脚和 AT
 并新增 `pcie.v1` 标准方法封装（配置空间访问、能力链表、BAR 分配、inbound/
 outbound 窗口和下游总线使能）。
 
+## 移植问题与修复
+
+- **GPIO 迁移到 `gpio.v1`**：原先驱动直接映射 `0x0f180000` 的 TLMM 窗口并
+  使用私有 `gpio_reg()`；现改用 `gpio-sc8280xp` 的 `gpio.v1` 与
+  `gpio_sc8280xp_*` 扩展，删除本地 GPIO 映射。
+- **保留 PCIe 引脚精确配置**：
+  - PCIe4：PERST GPIO141、WAKE GPIO139（输入上拉）、CLKREQ GPIO140
+    （`func=1` + 上拉）、radio 控制 GPIO132..134；使能输出前先锁存电平，
+    状态检查读取输出锁存位 `IO[1]`，使用 `gpio_sc8280xp_output_level()`；
+  - PCIe2A：PERST GPIO143、NVMe 电源使能 GPIO135、CLKREQ GPIO142
+    （`func=1`）、WAKE GPIO145；需要保留 `drive=2`、对应 pull 值和 OE
+    配置，使用 `gpio_sc8280xp_config_mux()`。
+- PCIe2A 继续依赖固件交接保持链路，供 `nvme-sc8280xp` 完成 NVMe 初始化；
+  PCIe4 继续服务板载 WCN6855，启动日志依次出现 `pcie: PCIe4 link up` 和
+  `[wlan] service online ep=9 net.v1`。
+
 ## 说明
 
 - `pcie_status()` 在 SC8280XP 上返回 PARF_LTSSM 原始寄存器值；`pcie_link_up()`
@@ -35,3 +51,9 @@ outbound 窗口和下游总线使能）。
   WCN SBL 第一次 DMA 读固件会触发整机复位。该根因与完整验证记录见
   `components/drivers/wlan-sc8280xp/README.md` 的“故障根因记录”。不要在保留
   Boot Services 的状态下继续调试 ATU、DMA 地址或固件参数。
+
+## 验证
+
+GPIO 迁移后真机重启，PCIe4 建链与 WCN6855/网络服务正常（`pcie: PCIe4 link up`、
+`[wlan] service online ep=9 net.v1`）；PCIe2A 经固件交接保持链路，NVMe 初始化
+成功。

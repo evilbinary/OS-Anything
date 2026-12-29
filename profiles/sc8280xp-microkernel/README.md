@@ -243,8 +243,9 @@ curl -T components/system/dev/client.html http://192.168.0.104:9004/fat/dev.html
   （hc2/hc0/hc1）、内置 hub、HID Boot/Report 键盘与触摸板、BOT/SCSI USB 读卡器、
   block.v1 IPC + 输入轮询 IPC；
 - 真机 `touch-himax` 驱动组件：Himax HX83121A SPI6 原始电容帧解析、40×60 基线/
-  CMF/去孤点/质心坐标、触摸事件回调；`tlmm_gpio_sc8280xp.c`/`spi6_sc8280xp.c`/
-  `touch_himax.c` 分层，TLMM/SE6/GCC 通过 `mk_map_device()` 映射；
+  CMF/去孤点/质心坐标、触摸事件回调；`spi6_sc8280xp.c`/`touch_himax.c` 分层，
+  GPIO 使用 `gpio-sc8280xp`（`gpio.v1` + 下降沿 IRQ 锁存扩展），SPI6/GCC 通过
+  `mk_map_device()` 映射；详见 `components/drivers/touch-himax/README.md`；
 - `services/vfs` + `fat32`：通过块设备 IPC 挂载单 FAT32 根盘到 `/fat`，自动 bind `/apps`、
   `/etc/desk`、`/usr/system`、`/bin`；
 - 真机 `pcie-sc8280xp` + `wlan-sc8280xp`：在 loader 正确调用 `ExitBootServices`
@@ -275,10 +276,11 @@ curl -T components/system/dev/client.html http://192.168.0.104:9004/fat/dev.html
 - **UART17 只有 TX 无 RX**：shell 交互与桌面输入来自 USB HID 键盘/触摸板与 Himax 触摸屏，
   不再使用 `input-null`；真机早期诊断依赖 UART17 日志。
 - 当前内核 `OA_MK_CPUS=4`，仅启用 4 个核；SC8280XP 的另外 4 核待扩展。
-- WiFi WCN6855 已接入并验证到扫描；WPA2 关联待实测。NVMe、EC、RTC、音频与原生
-  DPU/DSI 尚未接入；Adreno 690 已通过 `gpu` 服务 + `liboa-drm` + Mesa freedreno
-  跑通离屏 3D，上屏与 EGL 窗口渲染尚未接入，踩坑记录见
-  `components/drivers/gpu-sc8280xp/README.md`。
+- WiFi WCN6855、PCIe4/PCIe2A、NVMe、EC 电源、蓝牙、摄像头、音频与 Himax
+  触摸屏均已接入并在真机验证，移植问题与验证记录见各自驱动目录的
+  `README.md`；RTC（PMK8350/SDAM6）、VADC/thermal 与原生 DPU/DSI 尚未移植。
+  Adreno 690 已通过 `gpu` 服务 + `liboa-drm` + Mesa freedreno 跑通离屏 3D、
+  EGL/GLES 与窗口茶壶，踩坑记录见 `components/drivers/gpu-sc8280xp/README.md`。
 - PMM 当前只接收 UEFI memory map 中 `0x40000000..0x100000000` 的可用 RAM；16 GiB 高地址区
   尚未纳入。`aspace-arm64` 为 0xF1000000 内核补了 `0xC0000000..0x100000000` 1 GiB Normal 映射。
 - Loader 依赖 EDK2 `AllocateAddress` 在 `0xF1000000` 预留窗口（YiYiYa 真机已验证该地址可用）；
