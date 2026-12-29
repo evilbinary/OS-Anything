@@ -1,0 +1,55 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+#
+# audio.v1 direct binding.  The sound test/service links the SC8280XP audio
+# driver directly, which also grants the process device MMIO/DMA capability.
+
+apiVersion: osa/v0
+kind: Binding
+id: audio.direct
+interface: audio.v1
+binding: direct
+language: c
+toolchain: c
+ops_type: oa_audio_ops_t
+include: [audio.h]
+operations:
+  - name: audio_init
+    op: 1
+    args: []
+    result: { type: i32, word: 0 }
+
+  - name: audio_poll
+    op: 2
+    args: []
+    result: { type: i32, word: 0 }
+
+  - name: audio_write
+    op: 3
+    args:
+      - { name: pcm, type: ptr, word: 0, c_type: "const void *" }
+      - { name: bytes, type: u32, word: 1, c_type: unsigned int }
+    result: { type: i32, word: 0 }
+
+  - name: audio_set_volume
+    op: 4
+    args:
+      - { name: percent, type: u32, word: 0, c_type: unsigned int }
+    result: { type: i32, word: 0 }
+
+  - name: audio_drain
+    op: 5
+    args: []
+    result: { type: i32, word: 0 }
+
+  - name: audio_stop
+    op: 6
+    args: []
+    result: { type: i32, word: 0 }
+
+  - name: audio_get_status
+    op: 7
+    args:
+      - { name: out, type: ptr, word: 0, c_type: "audio_status_t *" }
+    result: { type: i32, word: 0 }

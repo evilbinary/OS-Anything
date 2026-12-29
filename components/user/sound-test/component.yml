@@ -1,0 +1,38 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-29
+
+apiVersion: osa/v0
+kind: Component
+id: sound-test
+role: app
+version: 0.1.0
+status: experimental
+description: "SC8280XP 扬声器测试：直接链接 snd-sc8280xp 驱动，启动 ADSP/LPASS/SoundWire/WSA8835，播放 1 秒 440 Hz 立体声测试音并写入 /fat/SOUND_TEST.TXT。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: [audio.v1, runtime.v1]
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/main.c
+    include:
+      - ../../common/include
+    description: 440 Hz stereo 48 kHz speaker test
+    user:
+      source: src/main.c
+      include:
+        - ../../common/include

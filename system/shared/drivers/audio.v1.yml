@@ -1,0 +1,104 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+
+apiVersion: osa/v0
+kind: Interface
+id: audio.v1
+version: 1.0.0
+status: draft
+summary: 通用 PCM 音频播放接口。驱动负责硬件上电/固件/图配置，暴露 48 kHz 立体声 S16_LE 周期写入、音量、排空和停止。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+types:
+  audio_status_t:
+    kind: struct
+    fields:
+      - { name: stage, type: u32 }
+      - { name: ready, type: u32 }
+      - { name: failed, type: u32 }
+      - { name: sample_rate, type: u32 }
+      - { name: channels, type: u32 }
+      - { name: bits, type: u32 }
+      - { name: period_bytes, type: u32 }
+      - { name: buffer_bytes, type: u32 }
+      - { name: submitted, type: u32 }
+      - { name: completed, type: u32 }
+      - { name: queued, type: u32 }
+      - { name: volume, type: u32 }
+      - { name: error, type: i32 }
+      - { name: stage_name, type: "char[40]" }
+      - { name: last_error, type: "char[48]" }
+
+methods:
+  - name: audio_init
+    summary: 初始化播放驱动状态机；重复调用幂等。
+    inputs: []
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_ENODEV]
+    invariants:
+      - 成功后可由 audio_poll 推进上电和固件加载
+
+  - name: audio_poll
+    summary: 推进初始化/图配置/播放状态机；初始化中返回 1，就绪返回 0，失败返回负值。
+    inputs: []
+    output: i32
+    side_effects: external
+    errors: [OA_ENODEV, OA_EPIPE]
+    invariants:
+      - 非阻塞，单次调用推进有限工作并轮询 ADSP GLINK
+
+  - name: audio_write
+    summary: 写入一个 PCM 周期（48 kHz 立体声 S16_LE，最多 8192 字节）；返回接受字节数或负错误码。
+    inputs:
+      - { name: pcm, type: "const void*" }
+      - { name: bytes, type: u32 }
+    output: i32
+    side_effects: reversible
+    errors: [OA_EINVAL, OA_ENOSPC, OA_ENODEV]
+    invariants:
+      - 长度必须是 4 字节对齐且不超过一个周期
+      - 环形缓冲满或未就绪时返回 0
+
+  - name: audio_set_volume
+    summary: 设置软件音量（0..100）。
+    inputs:
+      - { name: percent, type: u32 }
+    output: i32
+    side_effects: reversible
+    errors: [OA_EINVAL]
+    invariants:
+      - 超出范围返回错误且不改变音量
+
+  - name: audio_drain
+    summary: 查询已入队周期是否全部完成并排空。
+    inputs: []
+    output: i32
+    side_effects: none
+    invariants:
+      - 返回 1 表示已排空，2 表示仍有在途数据，3 表示失败或未就绪
+
+  - name: audio_stop
+    summary: 静音扬声器并停止数据流。
+    inputs: []
+    output: i32
+    side_effects: external
+    errors: [OA_ENODEV]
+    invariants:
+      - 幂等；失败时保留 DSP 所有权直到复位
+
+  - name: audio_get_status
+    summary: 读取当前驱动状态快照。
+    inputs:
+      - { name: out, type: "audio_status_t*" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+    invariants:
+      - out 非空
+
+compatibility:
+  abi: function-call
+  languages: [c]

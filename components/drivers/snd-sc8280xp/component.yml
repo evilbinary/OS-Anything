@@ -1,0 +1,57 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-29
+
+apiVersion: osa/v0
+kind: Component
+id: snd-sc8280xp
+role: driver
+version: 0.1.0
+status: experimental
+description: "SC8280XP / Huawei MateBook E Go (gaokun3) EL0 音频驱动（audio.v1）：PAS 1 启动 ADSP，GLINK/AudioReach 配置 48 kHz 立体声 S16_LE 播放图，LPASS SoundWire + WSA8835-v2 扬声器，APPS SMMU PCM DMA 环形缓冲。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [metal]
+toolchains: [aarch64-none-elf]
+
+provides: [audio.v1]
+requires: [runtime.v1]
+
+protocol: audio
+matches:
+  - "mmio:0x03370000"
+  - "mmio:0x03250000"
+resources:
+  mmio: true
+  irq: 0
+  dma: true
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/snd_sc8280xp.c
+    sources:
+      - src/snd_adsp.c
+      - src/snd_proto.c
+      - src/snd_lpass.c
+      - src/snd_graph.c
+    include:
+      - ../../common/include
+    description: SC8280XP ADSP/LPASS/SoundWire/WSA8835 EL0 playback driver
+    user:
+      source: src/snd_sc8280xp.c
+      sources:
+        - src/snd_adsp.c
+        - src/snd_proto.c
+        - src/snd_lpass.c
+        - src/snd_graph.c
+      include:
+        - ../../common/include
