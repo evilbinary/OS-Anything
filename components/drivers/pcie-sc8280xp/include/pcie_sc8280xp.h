@@ -52,6 +52,11 @@ typedef struct {
  * Returns 0 when the link is up and the endpoint was enumerated. */
 int sc8280xp_pcie_wlan_probe(sc8280xp_pcie_device_t *out);
 
+/* Bring up PCIe2A once and return the immutable NVMe endpoint snapshot.
+ * Prefers a firmware-trained link and falls back to the SC8280XP cold
+ * clock/PHY/reset sequence. Returns 0 on success. */
+int sc8280xp_pcie_nvme_probe(sc8280xp_pcie_device_t *out);
+
 /* Map one assigned BAR into the calling process. */
 int sc8280xp_pcie_map_bar(const sc8280xp_pcie_device_t *device, unsigned bar,
                           uint32_t size, uintptr_t *out_va);

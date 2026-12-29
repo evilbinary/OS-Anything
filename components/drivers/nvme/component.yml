@@ -1,34 +1,50 @@
 # OS-Anything
 # Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
-# Date: 2026-12-10
+# Date: 2026-12-29
 
 apiVersion: osa/v0
 kind: Component
 id: nvme
 role: driver
-version: 0.1.0
-status: planned
-description: "NVMe 块设备驱动，提供 block.v1；目前只有契约。"
+version: 0.2.0
+status: experimental
+description: "NVMe 块设备驱动（SC8280XP PCIe2A M.2）：通过 pcie.v1 完成 PCIe2A 探测与 BAR 映射，轮询 admin/IO 队列，提供 512 字节扇区 block.v1（支持 4Kn 读改写与 flush）。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
 language: c
-targets: [qemu, metal]
-toolchains: [native]
+targets: [metal]
+toolchains: [aarch64-none-elf]
 
 provides: [block.v1]
-requires: []
+requires: [pcie.v1, runtime.v1]
 
 protocol: block
 matches:
   - "pci:class:0108"
+  - "mmio:0x01c20000"
 resources:
   mmio: true
-  irq: 1
+  irq: 0
   dma: true
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
 
 implementations:
   default:
     source: src/nvme.c
-    description: 待实现
+    include:
+      - ../../common/include
+      - ../pcie-sc8280xp/include
+    description: SC8280XP PCIe2A 轮询 NVMe + block.v1 适配
+    user:
+      source: src/nvme.c
+      include:
+        - ../../common/include
+        - ../pcie-sc8280xp/include
