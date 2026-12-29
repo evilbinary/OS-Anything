@@ -20,7 +20,7 @@ toolchain: native
 verify:
   kind: sim
   expect:
-    - "[lvgl-test] backend memory"
+    - "[lvgl-test] backend display.v1"
     - "[lvgl-test] display 320x180 flushes="
     - "[lvgl-test] checksum="
     - "[lvgl-test] pixels ok"
@@ -41,6 +41,7 @@ assembly:
     kernel: { component: kernel-posix@0.1.0, domain: host }
     cpu: { component: cpu-sim@0.1.0, domain: host }
     serial: { component: serial-sim@0.1.0, domain: host }
+    display: { component: display-sim@0.1.0, domain: host }
     exception: { component: exception-sim@0.1.0, domain: host }
     context: { component: context-sim@0.1.0, domain: host }
     pmm: { component: pmm-sim@0.1.0, domain: host }
@@ -82,7 +83,7 @@ policy:
 build:
   user_backend: host
   reproducible: true
-  user_libs: [lvgl]
+  user_libs: [lvgl, display-sim]
   boot_script: |
     lvgl-test
     poweroff

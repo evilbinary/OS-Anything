@@ -13,25 +13,26 @@
 
 #ifndef OA_DISPLAY_ENOSYS
 #define OA_DISPLAY_ENOSYS (-95)
+#define OA_DISPLAY_WEAK __attribute__((weak))
 #endif
 
-int display_open(const char *name) {
+OA_DISPLAY_WEAK int display_open(const char *name) {
     (void)name;
     return OA_DISPLAY_ENOSYS;
 }
 
-int display_close(int dev) {
+OA_DISPLAY_WEAK int display_close(int dev) {
     (void)dev;
     return OA_DISPLAY_ENOSYS;
 }
 
-int display_info(int dev, display_info_t *out) {
+OA_DISPLAY_WEAK int display_info(int dev, display_info_t *out) {
     (void)dev;
     (void)out;
     return OA_DISPLAY_ENOSYS;
 }
 
-void *display_map(int dev, unsigned long *size) {
+OA_DISPLAY_WEAK void *display_map(int dev, unsigned long *size) {
     (void)dev;
     if (size) {
         *size = 0;
@@ -39,12 +40,12 @@ void *display_map(int dev, unsigned long *size) {
     return 0;
 }
 
-int display_unmap(int dev) {
+OA_DISPLAY_WEAK int display_unmap(int dev) {
     (void)dev;
     return OA_DISPLAY_ENOSYS;
 }
 
-int display_set_mode(int dev, unsigned int width, unsigned int height,
+OA_DISPLAY_WEAK int display_set_mode(int dev, unsigned int width, unsigned int height,
                      unsigned int bpp) {
     (void)dev;
     (void)width;
@@ -53,13 +54,13 @@ int display_set_mode(int dev, unsigned int width, unsigned int height,
     return OA_DISPLAY_ENOSYS;
 }
 
-int display_fill(int dev, unsigned int rgb888) {
+OA_DISPLAY_WEAK int display_fill(int dev, unsigned int rgb888) {
     (void)dev;
     (void)rgb888;
     return OA_DISPLAY_ENOSYS;
 }
 
-int display_fill_rect(int dev, unsigned int x, unsigned int y,
+OA_DISPLAY_WEAK int display_fill_rect(int dev, unsigned int x, unsigned int y,
                       unsigned int width, unsigned int height,
                       unsigned int rgb888) {
     (void)dev;
@@ -71,12 +72,12 @@ int display_fill_rect(int dev, unsigned int x, unsigned int y,
     return OA_DISPLAY_ENOSYS;
 }
 
-int display_flush(int dev) {
+OA_DISPLAY_WEAK int display_flush(int dev) {
     (void)dev;
     return OA_DISPLAY_ENOSYS;
 }
 
-int display_flush_rect(int dev, unsigned int x, unsigned int y,
+OA_DISPLAY_WEAK int display_flush_rect(int dev, unsigned int x, unsigned int y,
                        unsigned int width, unsigned int height) {
     (void)dev;
     (void)x;

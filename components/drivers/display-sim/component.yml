@@ -1,0 +1,40 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-29
+
+apiVersion: osa/v0
+kind: Component
+id: display-sim
+role: driver
+version: 0.1.0
+status: experimental
+description: "host 模拟显示器：宿主侧映射共享帧缓冲并按需弹出本地窗口，用户态提供 display.v1 驱动接口（320x180 ARGB8888 帧缓冲与 fill/flush），由 host 应用通过 user_libs 直接链接。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [host]
+toolchains: [native]
+
+provides: [display.v1]
+requires: []
+
+architectures: [x86_64, arm64]
+
+compatibility:
+  families: [sim]
+  domain: [process, host]
+  isa: [x86_64, armv8a]
+
+implementations:
+  default:
+    source: src/display_sim_host.c
+    include:
+      - include
+      - ../../common/include
+    description: host 共享帧缓冲映射与本地窗口显示
+    user:
+      source: src/display_sim.c
+      include:
+        - include
+        - ../../common/include

@@ -1012,6 +1012,8 @@ def build(
             "-Wl,--image-base,0x50000000",
             "-Wl,--disable-dynamicbase",
             "-Wl,--disable-high-entropy-va",
+            "-lgdi32",
+            "-luser32",
         ]
     else:
         link_cmd += ["-pthread"]
@@ -1019,6 +1021,8 @@ def build(
             link_cmd += ["-Wl,-no_pie", "-Wl,-image_base,0x50000000"]
         else:
             link_cmd += ["-no-pie", "-Wl,-Ttext-segment=0x50000000"]
+            if sys.platform.startswith("linux"):
+                link_cmd += ["-ldl"]
     link_signature = _command_signature(link_cmd, host_cc)
     link_marker = build_dir / "sim.link.cmd"
     if not _link_cache_hit(binary, link_marker, link_signature, objects):
