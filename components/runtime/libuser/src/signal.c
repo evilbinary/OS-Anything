@@ -32,6 +32,8 @@ static unsigned long oa_sig_bit(int sig) {
 
 static int oa_sig_deliver_one(int sig, int sender);
 
+static int g_sig_busy;
+
 static int oa_sig_drain_pending(void) {
     int delivered = 0;
     for (;;) {
@@ -82,7 +84,7 @@ static int oa_sig_deliver_one(int sig, int sender) {
         case 28: /* SIGWINCH */
             return 0;
         default:
-            (void)oa_exit(128 + sig);
+            (void)oa_exit(-sig);
             return 0;
         }
     }
@@ -201,7 +203,7 @@ static void oa_sig_fill_info(int sig, int sender, oa_siginfo_t *info) {
     info->uid = 0;
 }
 
-static void oa_sig_fetch_remote(void) {
+static void oa_sig_fetch_remote_raw(void) {
     for (int i = 0; i < OA_SIGMAX; i++) {
         int sender = 0;
         long sig = oa_sig_remote_take(~0UL, &sender);
@@ -214,6 +216,15 @@ static void oa_sig_fetch_remote(void) {
         g_sig_pending |= oa_sig_bit((int)sig);
         g_sig_sender[sig] = sender;
     }
+}
+
+static void oa_sig_fetch_remote(void) {
+    if (g_sig_busy) {
+        return;
+    }
+    g_sig_busy = 1;
+    oa_sig_fetch_remote_raw();
+    g_sig_busy = 0;
 }
 
 int oa_sig_pending_for(unsigned long mask) {
@@ -373,8 +384,14 @@ long oa_kill(long pid, long sig) {
 }
 
 int oa_sig_remote_check(void) {
-    oa_sig_fetch_remote();
-    return oa_sig_drain_pending();
+    if (g_sig_busy) {
+        return 0;
+    }
+    g_sig_busy = 1;
+    oa_sig_fetch_remote_raw();
+    int delivered = oa_sig_drain_pending();
+    g_sig_busy = 0;
+    return delivered;
 }
 
 void oa_sig_reset_pending(void) {

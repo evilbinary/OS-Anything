@@ -67,6 +67,7 @@ assembly:
     cat: cat@0.1.0
     args: args@0.1.0
     sleep: sleep@0.1.0
+    forktest: forktest@0.1.0
 
 policy:
   network: deny

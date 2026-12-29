@@ -64,6 +64,7 @@
 #define SYS_NET_READ 89
 #define SYS_NET_WRITE 90
 #define SYS_NET_STATS 91
+#define SYS_SIGNAL_TAKE 82
 
 long posix_open(long path, long flags, long a2, long a3, long a4, long a5) {
     return posix_fs_open(path, flags, a2, a3, a4, a5);
@@ -154,6 +155,16 @@ long posix_wait_nohang(long pid, long a1, long a2, long a3, long a4,
 
 long posix_kill(long pid, long sig, long a2, long a3, long a4, long a5) {
     return posix_signal_kill(pid, sig, a2, a3, a4, a5);
+}
+
+long posix_signal_take_syscall(long mask, long a1, long a2, long a3,
+                               long a4, long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    return posix_signal_take((unsigned long)mask);
 }
 
 long posix_sigaction(long sig, long handler, long a2, long a3, long a4,
@@ -311,5 +322,6 @@ int posix_init(void) {
     syscall_register(SYS_NET_READ, posix_net_read);
     syscall_register(SYS_NET_WRITE, posix_net_write);
     syscall_register(SYS_NET_STATS, posix_net_stats);
+    syscall_register(SYS_SIGNAL_TAKE, posix_signal_take_syscall);
     return 0;
 }

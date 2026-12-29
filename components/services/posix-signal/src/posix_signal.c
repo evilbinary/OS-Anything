@@ -45,6 +45,28 @@ void posix_signal_cleanup(int pid) {
 
 void posix_signal_reset_exec(int pid) {
     signal_reset_state(pid);
+    (void)process_signal_clear((oa_pid_t)pid);
+}
+
+int posix_signal_send(int pid, int sig) {
+    if (pid <= 0 || sig <= 0) {
+        return -22;
+    }
+    return process_signal_send((oa_pid_t)pid, sig, process_current());
+}
+
+long posix_signal_take(unsigned long mask) {
+    int pid = process_current();
+    if (pid <= 0) {
+        return 0;
+    }
+    int sig = 0;
+    int sender = 0;
+    if (process_signal_take((oa_pid_t)pid, mask, &sig, &sender) != 0 ||
+        sig <= 0) {
+        return 0;
+    }
+    return ((long)(unsigned int)sender << 8) | (long)(sig & 0xff);
 }
 
 void posix_signal_fork(int parent, int child) {
@@ -194,72 +216,55 @@ void posix_signal_deliver(unsigned long *frame) {
     }
 }
 
-long posix_signal_kill(long pid, long sig, long a2, long a3, long a4, long a5) {
+long posix_signal_kill(long pid, long sig, long a2, long a3, long a4,
+                       long a5) {
     (void)a2;
     (void)a3;
     (void)a4;
     (void)a5;
-    oa_process_info_t info;
-    if (pid <= 0 || sig <= 0 || sig > 31 ||
-        process_info((oa_pid_t)pid, &info) != 0) {
+    if (pid <= 0 || sig < 0 || sig > 31) {
         return -22;
     }
+    oa_process_info_t info;
+    if (process_info((oa_pid_t)pid, &info) != 0) {
+        return -22;
+    }
+    if (sig == 0) {
+        return 0;
+    }
     int current = (int)pid == process_current();
-    int runnable = process_is_runnable((oa_pid_t)pid);
-    int blocked = process_is_blocked((oa_pid_t)pid);
-    int stopped = process_is_stopped((oa_pid_t)pid);
     if (sig == 19) {
         if (current) {
             return -22;
         }
-        if (runnable) {
+        if (process_is_runnable((oa_pid_t)pid)) {
             return process_stop((oa_pid_t)pid);
         }
-        return stopped ? 0 : -22;
+        return process_is_stopped((oa_pid_t)pid) ? 0 : -22;
     }
     if (sig == 18) {
         if (current) {
             return 0;
         }
-        if (stopped) {
+        if (process_is_stopped((oa_pid_t)pid)) {
             return process_continue((oa_pid_t)pid);
         }
-        return (runnable || blocked) ? 0 : -22;
+        return (process_is_runnable((oa_pid_t)pid) ||
+                process_is_blocked((oa_pid_t)pid))
+                   ? 0
+                   : -22;
     }
-    if (!current && !runnable && !blocked && !stopped) {
-        return -22;
+    if (sig == 9 && process_is_stopped((oa_pid_t)pid)) {
+        (void)process_continue((oa_pid_t)pid);
     }
-    unsigned int bit = 1U << (sig - 1);
-    unsigned long handler = P_SIG_HANDLERS((int)pid)[(int)sig];
-    if (sig != 9 && handler > 1) {
-        P_SIG_PENDING((int)pid) |= bit;
-        if (current) {
-            return 0;
-        }
-        if (blocked && !(P_SIG_BLOCKED((int)pid) & bit)) {
-            posix_pipe_cancel_wait((int)pid);
-            process_set_result((oa_pid_t)pid, (unsigned long)-4);
-            process_wake((oa_pid_t)pid);
-        }
-        return 0;
+    int rc = posix_signal_send((int)pid, (int)sig);
+    if (rc != 0) {
+        return rc;
     }
-    if (sig != 9 && handler == 1) {
-        return 0;
+    if (!current && process_is_blocked((oa_pid_t)pid)) {
+        posix_pipe_cancel_wait((int)pid);
+        (void)process_set_result((oa_pid_t)pid, (unsigned long)-4);
+        (void)process_wake((oa_pid_t)pid);
     }
-    if (current) {
-        posix_core_terminate((int)-sig, "self-kill");
-        return 0;
-    }
-    oa_aspace_t space = process_aspace((oa_pid_t)pid);
-    if (!space) {
-        return -22;
-    }
-    serial_puts("[pid ");
-    serial_putu((unsigned long long)pid);
-    serial_puts("] killed\n");
-    posix_core_cleanup_process((oa_pid_t)pid);
-    process_exit((oa_pid_t)pid, (int)-sig);
-    aspace_destroy(space);
-    process_reap_orphans();
     return 0;
 }

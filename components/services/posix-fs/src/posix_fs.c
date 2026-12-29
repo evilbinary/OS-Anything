@@ -7,6 +7,7 @@
 
 #include "posix_fs.h"
 #include "posix_core.h"
+#include "posix_signal.h"
 #include "posix_pipe.h"
 #include "process.h"
 #include "vfs.h"
@@ -276,16 +277,8 @@ long posix_fs_write(long fd, long buf, long len, long a3, long a4, long a5) {
         long written = posix_pipe_write(pid, (int)fd, kbuf, n);
         if (written == -32) {
             if (posix_core_pid_valid(pid)) {
-                unsigned long handler = P_SIG_HANDLERS(pid)[13];
-                if (handler > 1) {
-                    P_SIG_PENDING(pid) |= 1U << 12;
-                    return -32;
-                }
-                if (handler == 1) {
-                    return -32;
-                }
+                (void)posix_signal_send(pid, 13);
             }
-            posix_core_terminate(-13, "sigpipe");
             return -32;
         }
         if (written == -11) {

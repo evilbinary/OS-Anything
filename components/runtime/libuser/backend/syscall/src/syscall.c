@@ -15,7 +15,9 @@ long oa_syscall(long nr, long arg) {
     register long x0 asm("x0") = nr;
     register long x1 asm("x1") = arg;
     asm volatile("svc #0" : "+r"(x0) : "r"(x1) : "memory");
-    return x0;
+    long rc = x0;
+    (void)oa_sig_remote_check();
+    return rc;
 }
 
 long oa_syscall3(long nr, long a0, long a1, long a2) {
@@ -24,7 +26,9 @@ long oa_syscall3(long nr, long a0, long a1, long a2) {
     register long x2 asm("x2") = a1;
     register long x3 asm("x3") = a2;
     asm volatile("svc #0" : "+r"(x0) : "r"(x1), "r"(x2), "r"(x3) : "memory");
-    return x0;
+    long rc = x0;
+    (void)oa_sig_remote_check();
+    return rc;
 }
 
 long oa_syscall6(long nr, long a0, long a1, long a2, long a3, long a4, long a5) {
@@ -39,7 +43,9 @@ long oa_syscall6(long nr, long a0, long a1, long a2, long a3, long a4, long a5) 
                  : "+r"(x0)
                  : "r"(x1), "r"(x2), "r"(x3), "r"(x4), "r"(x5), "r"(x6)
                  : "memory");
-    return x0;
+    long rc = x0;
+    (void)oa_sig_remote_check();
+    return rc;
 }
 #endif
 

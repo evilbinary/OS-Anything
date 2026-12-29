@@ -113,6 +113,17 @@ static long sim_syscall_enter_impl(unsigned int nr, long a0, long a1, long a2,
         return ret;
     }
 
+    if (nr == 6 && pid > 0) {
+        oa_process_info_t self_info;
+        if (process_info((oa_pid_t)pid, &self_info) == 0 &&
+            self_info.state == 1) {
+            int next_pid = posix_pick_next(pid);
+            if (next_pid > 0 && next_pid != pid) {
+                (void)process_set_current((oa_pid_t)next_pid);
+            }
+        }
+    }
+
     oa_context_t next = context_current();
     if (next && next != self) {
         oa_process_info_t info;

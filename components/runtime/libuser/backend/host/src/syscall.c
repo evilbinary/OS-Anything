@@ -16,16 +16,22 @@ extern long sim_syscall_trap(unsigned int nr, long a0, long a1, long a2,
                              long a3, long a4, long a5);
 
 long oa_syscall(long nr, long arg) {
-    return sim_syscall_trap((unsigned int)nr, arg, 0, 0, 0, 0, 0);
+    long rc = sim_syscall_trap((unsigned int)nr, arg, 0, 0, 0, 0, 0);
+    (void)oa_sig_remote_check();
+    return rc;
 }
 
 long oa_syscall3(long nr, long a0, long a1, long a2) {
-    return sim_syscall_trap((unsigned int)nr, a0, a1, a2, 0, 0, 0);
+    long rc = sim_syscall_trap((unsigned int)nr, a0, a1, a2, 0, 0, 0);
+    (void)oa_sig_remote_check();
+    return rc;
 }
 
 long oa_syscall6(long nr, long a0, long a1, long a2, long a3, long a4,
                  long a5) {
-    return sim_syscall_trap((unsigned int)nr, a0, a1, a2, a3, a4, a5);
+    long rc = sim_syscall_trap((unsigned int)nr, a0, a1, a2, a3, a4, a5);
+    (void)oa_sig_remote_check();
+    return rc;
 }
 
 #define OA_SYSCALL_BACKEND_EXTERNAL 1

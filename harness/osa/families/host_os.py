@@ -305,17 +305,19 @@ def _elf_module_tools(env: dict) -> dict:
     if os.name == "nt":
         if not clang or not lld:
             raise RuntimeError("host ELF module build needs clang and ld.lld")
+        compile_flags = list(flags)
         if arch == "arm64":
             elf_target = "aarch64-pc-windows-elf"
             lld_machine = "aarch64elf"
         else:
             elf_target = "x86_64-pc-windows-elf"
             lld_machine = "elf_x86_64"
+            compile_flags.append("-mno-stack-arg-probe")
         return {
             "mode": "lld",
             "cc": clang,
             "ld": lld,
-            "compile": [f"--target={elf_target}", *flags],
+            "compile": [f"--target={elf_target}", *compile_flags],
             "link": [lld, "-m", lld_machine, "--strip-all"],
         }
     if sys.platform == "darwin":
