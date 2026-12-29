@@ -266,6 +266,11 @@ static int nvme_dma_setup(void) {
     g_nvme.ctrl_pa = (uint64_t)ctrl_pa;
     g_nvme.bounce = (uint8_t *)(uintptr_t)bounce_va;
     g_nvme.bounce_pa = (uint64_t)bounce_pa;
+    /* Clean stale cache lines from PMM-reused pages before initializing the
+     * non-cacheable DMA buffers; otherwise a later writeback can clobber the
+     * admin/IO queues with old contents. */
+    (void)mk_cache_flush((unsigned long)g_nvme.ctrl, NVME_CTRL_SIZE);
+    (void)mk_cache_flush((unsigned long)g_nvme.bounce, NVME_BOUNCE_SIZE);
     memset(g_nvme.ctrl, 0, NVME_CTRL_SIZE);
     memset(g_nvme.bounce, 0, NVME_BOUNCE_SIZE);
     nvme_dsb();
