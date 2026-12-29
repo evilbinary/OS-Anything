@@ -1,0 +1,65 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+
+apiVersion: osa/v0
+kind: Interface
+id: power.v1
+version: 1.0.0
+status: draft
+summary: 通用电源/电池状态接口。驱动采样电池百分比、电压、电流、AC 与充电状态，提供缓存状态快照。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+types:
+  power_status_t:
+    kind: struct
+    fields:
+      - { name: ready, type: u32 }
+      - { name: battery_present, type: u32 }
+      - { name: ac_online, type: u32 }
+      - { name: charging, type: u32 }
+      - { name: charge_state, type: u32 }
+      - { name: capacity_percent, type: u32 }
+      - { name: voltage_mv, type: u32 }
+      - { name: current_ma, type: i32 }
+      - { name: sys_status, type: u32 }
+      - { name: charge_status_raw, type: u32 }
+      - { name: polls, type: u32 }
+      - { name: failures, type: u32 }
+      - { name: error, type: i32 }
+      - { name: state_name, type: "char[16]" }
+      - { name: last_error, type: "char[48]" }
+
+methods:
+  - name: power_init
+    summary: 初始化电源驱动引脚与 I2C 总线；重复调用幂等。
+    inputs: []
+    output: i32
+    side_effects: external
+    errors: [OA_ENODEV]
+    invariants:
+      - 保持 GPIO173 为高使能 EC，不脉冲低
+
+  - name: power_poll
+    summary: 执行一次 EC 电池采样并更新缓存快照；成功返回 0，失败返回负值并清除 ready。
+    inputs: []
+    output: i32
+    side_effects: external
+    errors: [OA_ENODEV, OA_EPIPE, OA_ETIMEDOUT]
+    invariants:
+      - 采样中途适配器/状态变化时拒绝该次样本
+
+  - name: power_get_status
+    summary: 读取最近一次采样状态快照。
+    inputs:
+      - { name: out, type: "power_status_t*" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+    invariants:
+      - out 非空
+
+compatibility:
+  abi: function-call
+  languages: [c]
