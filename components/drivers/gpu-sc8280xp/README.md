@@ -168,8 +168,9 @@ mesa offscreen ok rc=0 screen=1 ctx=1 tex=1 clear=1 read=1 pixel=4080bfff stride
 
 ## 相邻外设驱动（2026-12-29 新增，已真机验证）
 
-- `components/drivers/nvme`：SC8280XP PCIe2A（NVMe M.2）轮询块驱动，提供
-  `block.v1`；PCIe2A 主机控制器复用 `pcie-sc8280xp`（支持 PCIe4 + PCIe2A）。
+- `components/drivers/nvme-sc8280xp`：SC8280XP PCIe2A（NVMe M.2）轮询块
+  驱动，提供 `block.v1`；PCIe2A 主机控制器复用 `pcie-sc8280xp`（支持
+  PCIe4 + PCIe2A）。
   真机 `[nvme-test] ok dev=0 capacity=2000409264 read=0 sig=aa55 first=00000000`。
   根因：Create I/O CQ 的 admin opcode 误用 `0x04`（Delete I/O CQ），修正为 `0x05`。
 - `components/drivers/snd-sc8280xp`：ADSP PAS 1 固件启动、GLINK/AudioReach

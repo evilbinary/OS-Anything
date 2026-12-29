@@ -5,11 +5,11 @@
 
 apiVersion: osa/v0
 kind: Component
-id: nvme
+id: nvme-sc8280xp
 role: driver
 version: 0.2.0
 status: experimental
-description: "NVMe 块设备驱动（SC8280XP PCIe2A M.2）：通过 pcie.v1 完成 PCIe2A 探测与 BAR 映射，轮询 admin/IO 队列，提供 512 字节扇区 block.v1（支持 4Kn 读改写与 flush）。"
+description: "SC8280XP / Huawei MateBook E Go (gaokun3) NVMe 块设备驱动（PCIe2A M.2）：通过 pcie-sc8280xp 完成 PCIe2A 探测与 BAR 映射，轮询 admin/IO 队列，提供 512 字节扇区 block.v1（支持 4Kn 读改写与 flush）。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
@@ -38,13 +38,13 @@ compatibility:
 
 implementations:
   default:
-    source: src/nvme.c
+    source: src/nvme_sc8280xp.c
     include:
       - ../../common/include
       - ../pcie-sc8280xp/include
     description: SC8280XP PCIe2A 轮询 NVMe + block.v1 适配
     user:
-      source: src/nvme.c
+      source: src/nvme_sc8280xp.c
       include:
         - ../../common/include
         - ../pcie-sc8280xp/include

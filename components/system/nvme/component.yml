@@ -9,7 +9,7 @@ id: nvme-service
 role: app
 version: 0.1.0
 status: experimental
-description: "SC8280XP EL0 NVMe block 服务进程：链接 nvme/pcie2a 驱动，注册 block.v1 IPC 服务并循环处理读写请求。"
+description: "SC8280XP EL0 NVMe block 服务进程：链接 nvme-sc8280xp/pcie2a 驱动，注册 block.v1 IPC 服务并循环处理读写请求。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c

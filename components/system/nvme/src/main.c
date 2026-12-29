@@ -3,7 +3,8 @@
  * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
  * SPDX-License-Identifier: Apache-2.0
  *
- * EL0 NVMe block service process.  The driver lives in components/drivers/nvme
+ * EL0 NVMe block service process.  The driver lives in
+ * components/drivers/nvme-sc8280xp
  * and is linked into this process with the PCIe2A host; services/block owns
  * the generated device table and the per-client SHM request protocol.
  */

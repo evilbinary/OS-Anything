@@ -128,7 +128,7 @@ assembly:
       domain: nvme
       interfaces: [pcie.v1]
     nvme0:
-      component: drivers/nvme@0.2.0
+      component: nvme-sc8280xp@0.2.0
       domain: nvme
       interfaces: [block.v1]
     blocksvc_nvme:

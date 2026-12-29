@@ -892,7 +892,7 @@ static int nvme_ops_flush(int instance) {
     return nvme_flush_driver() == 0 ? 0 : -5;
 }
 
-const oa_block_ops_t drivers_nvme_ops = {
+const oa_block_ops_t nvme_sc8280xp_ops = {
     .init = nvme_ops_init,
     .capacity = nvme_ops_capacity,
     .read = nvme_ops_read,
