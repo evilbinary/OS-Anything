@@ -33,7 +33,9 @@ static void posix_code_sync(void) {
 #define OA_USER_STACK_LO 0x48200000UL
 #define OA_USER_STACK_HI 0x48400000UL
 #define OA_USER_STACK_TOP OA_USER_STACK_HI
+#ifndef OA_EXEC_BUF_SIZE
 #define OA_EXEC_BUF_SIZE (512UL * 1024UL)
+#endif
 #define OA_ARG_MAX 8
 #define OA_ARG_LEN 96
 

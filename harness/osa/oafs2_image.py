@@ -126,6 +126,93 @@ def format_disk(path: Path, files=None) -> None:
         handle.write(superblock)
 
 
+def read_file(path: Path, name: str) -> bytes:
+    """Read a file from an OAFS2 image root directory.
+
+    Accepts guest mount paths such as "/ext2/lvgl-ui.png" (the OAFS2 root is
+    mounted at guest /ext2) or plain relative names.
+    """
+    path = Path(path)
+    parts = [p for p in str(name).replace("\\", "/").split("/") if p and p != "."]
+    if parts and parts[0] == "ext2":
+        parts = parts[1:]
+    if not parts or ".." in parts:
+        raise RuntimeError(f"invalid OAFS2 path: {name!r}")
+    with path.open("rb") as handle:
+        handle.seek(BASE_LBA * SECTOR)
+        raw_super = handle.read(SUPER.size)
+        if len(raw_super) < SUPER.size:
+            raise RuntimeError("OAFS2 superblock missing")
+        (
+            magic,
+            version,
+            block_size,
+            inode_count,
+            inode_table_lba,
+            inode_table_blocks,
+            _bitmap_lba,
+            _bitmap_blocks,
+            data_start_lba,
+            root_inode,
+            _reserved,
+        ) = SUPER.unpack(raw_super)
+        if magic != MAGIC or version != VERSION or block_size != SECTOR:
+            raise RuntimeError("OAFS2 superblock invalid")
+
+        def read_inode(ino: int):
+            if ino < 0 or ino >= inode_count:
+                raise RuntimeError(f"OAFS2 invalid inode: {ino}")
+            offset = inode_table_lba * SECTOR + ino * INODE_SIZE
+            handle.seek(offset)
+            raw = handle.read(INODE_SIZE)
+            if len(raw) < INODE_SIZE:
+                raise RuntimeError(f"OAFS2 inode unreadable: {ino}")
+            used, ftype, _parent, first_block, blocks, size, _rest = INODE.unpack(raw)
+            if not used:
+                raise RuntimeError(f"OAFS2 inode unused: {ino}")
+            return ftype, first_block, blocks, size
+
+        ino = int(root_inode)
+        for part in parts:
+            ftype, first_block, blocks, _size = read_inode(ino)
+            if ftype != TYPE_DIR:
+                raise RuntimeError(f"OAFS2 not a directory: {part!r}")
+            found = None
+            for block in range(blocks):
+                handle.seek((first_block + block) * SECTOR)
+                raw_dir = handle.read(SECTOR)
+                if len(raw_dir) < SECTOR:
+                    break
+                for slot in range(DIRENTS_PER_BLOCK):
+                    start = slot * DIRENT_SIZE
+                    raw_entry = raw_dir[start:start + DIRENT_SIZE]
+                    if len(raw_entry) < DIRENT_SIZE:
+                        break
+                    raw_name, entry_ino, entry_type, _r1, _r2 = DIRENT.unpack(raw_entry)
+                    if not raw_name.strip(b"\0"):
+                        continue
+                    entry_name = raw_name.split(b"\0", 1)[0].decode("utf-8", "replace")
+                    if entry_name == part:
+                        found = (entry_ino, entry_type)
+                        break
+                if found is not None:
+                    break
+            if found is None:
+                raise RuntimeError(f"OAFS2 path not found: {name!r}")
+            ino = int(found[0])
+
+        ftype, first_block, _blocks, size = read_inode(ino)
+        if ftype != TYPE_FILE:
+            raise RuntimeError(f"OAFS2 not a file: {name!r}")
+        if first_block < data_start_lba:
+            raise RuntimeError(f"OAFS2 invalid file block: {first_block}")
+        handle.seek(first_block * SECTOR)
+        data = handle.read(size)
+        if len(data) != size:
+            raise RuntimeError(f"OAFS2 truncated file: {name!r}")
+        return data
+
+
 def format_disk_sources(path: Path, files) -> int:
     """Rewrite an OA-FS2 image with large source files using streaming I/O.
 

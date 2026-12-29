@@ -508,6 +508,31 @@ def build(
     info_header = build_dir / "oa_build_info.h"
     image_config.write_build_info_header(info_header, system, host_platform)
 
+    verify_markers = [
+        str(item)
+        for item in ((system.get("verify") or {}).get("expect") or [])
+        if str(item)
+    ]
+    verify_header = build_dir / "oa_sim_verify.h"
+    if verify_markers:
+        marker_list = ", ".join(
+            image_config.c_string(item) for item in verify_markers
+        )
+        util.write_text_if_changed(
+            verify_header,
+            "/* Generated host-sim verify markers from the profile. */\n"
+            "#ifndef OA_SIM_VERIFY_H\n"
+            "#define OA_SIM_VERIFY_H\n"
+            f"#define OA_SIM_VERIFY_MARKERS {{ {marker_list} }}\n"
+            f"#define OA_SIM_VERIFY_MARKER_COUNT {len(verify_markers)}\n"
+            "#endif\n",
+        )
+    elif verify_header.exists():
+        verify_header.unlink()
+    build_cfg = dict(family.get("build") or {})
+    build_cfg.update(system.get("build") or {})
+    boot_script = str(build_cfg.get("boot_script") or BOOT_SCRIPT)
+
     # The simulated OAFS2 image is mounted at /ext2 by the reused VFS.
     config_header = build_dir / "oa_app_config.generated.h"
     util.write_text_if_changed(
@@ -622,6 +647,94 @@ def build(
             )
         )
 
+    def resolve_download(message: str) -> None:
+        log.append(message)
+        report(3, message)
+
+    user_lib_objs: list[Path] = []
+    for lib_id in spec.resolve_user_libs(build_cfg):
+        lib_id = str(lib_id)
+        if lib_id == "libuser":
+            continue
+        lib_dir = spec.component_dir(root, lib_id)
+        lib_doc = spec.load_component(root, lib_id)
+        lib_impls = lib_doc.get("implementations") or {}
+        lib_impl = (
+            lib_impls.get(implementation_name)
+            or lib_impls.get("default")
+            or {}
+        )
+        if not lib_impl:
+            return finish_error(f"user lib {lib_id} has no implementation")
+        lib_user = lib_impl.get("user") or {}
+        lib_rel_sources: list[str] = []
+        lib_main = lib_user.get("source") or lib_impl.get("source")
+        if lib_main:
+            lib_rel_sources.append(str(lib_main))
+        lib_rel_sources.extend(
+            str(item)
+            for item in (lib_impl.get("sources") or lib_user.get("sources") or [])
+        )
+        lib_rel_sources = list(dict.fromkeys(lib_rel_sources))
+        if not lib_rel_sources:
+            return finish_error(f"user lib {lib_id} has no source")
+        public_includes: list[Path] = []
+        for rel in lib_user.get("include") or []:
+            public_includes.append(
+                spec.resolve_component_path(
+                    root,
+                    lib_dir,
+                    lib_doc,
+                    rel,
+                    progress=resolve_download,
+                ).resolve()
+            )
+        if (lib_dir / "include").is_dir():
+            public_includes.append((lib_dir / "include").resolve())
+        private_includes: list[Path] = []
+        for rel in lib_impl.get("include") or []:
+            private_includes.append(
+                spec.resolve_component_path(
+                    root,
+                    lib_dir,
+                    lib_doc,
+                    rel,
+                    progress=resolve_download,
+                ).resolve()
+            )
+        for inc in public_includes:
+            if inc not in module_includes:
+                module_includes.append(inc)
+        lib_compile_includes = list(
+            dict.fromkeys([*module_includes, *private_includes])
+        )
+        lib_ident = _host_ident(lib_id)
+        for idx, rel in enumerate(lib_rel_sources):
+            src = spec.resolve_component_path(
+                root,
+                lib_dir,
+                lib_doc,
+                rel,
+                progress=resolve_download,
+            ).resolve()
+            if not src.is_file():
+                return finish_error(f"user lib {lib_id}: source not found: {src}")
+            obj = modules_dir / f"lib-{lib_ident}-{idx:03d}-{src.stem}.o"
+            user_lib_objs.append(obj)
+            module_jobs.append(
+                make_compile_job(
+                    src,
+                    obj,
+                    [],
+                    module_tools["compile"],
+                    lib_compile_includes,
+                    f"{lib_id}:{src.name}",
+                    f"user lib {lib_id} compile failed: {src.name}",
+                )
+            )
+
+    module_includes = list(dict.fromkeys(module_includes))
+
     apps = assembly.user_apps(plan.get("assembly") or {})
     if not apps:
         return finish_error("host-os profile has no user apps")
@@ -726,7 +839,12 @@ def build(
             link_cmd += ["-T", str(script), "-o", str(elf_path)]
         else:
             link_cmd += [f"-Wl,-T,{script}", "-o", str(elf_path)]
-        link_objects = [*common_objs, *info["app_objs"], info["entry_obj"]]
+        link_objects = [
+            *common_objs,
+            *user_lib_objs,
+            *info["app_objs"],
+            info["entry_obj"],
+        ]
         link_inputs = [*link_objects, script]
         link_cmd += [str(path) for path in link_objects]
         signature = _command_signature(link_cmd, link_tool)
@@ -756,9 +874,9 @@ def build(
                 )
             marker.write_text(signature + "\n", encoding="utf-8")
         elf_bytes = elf_path.read_bytes()
-        if len(elf_bytes) > 500 * 1024:
+        if len(elf_bytes) > 2 * 1024 * 1024:
             return finish_error(
-                f"user ELF {app_id} too large ({len(elf_bytes)} bytes, limit 500 KiB)"
+                f"user ELF {app_id} too large ({len(elf_bytes)} bytes, limit 2 MiB)"
             )
         modules.append(
             {
@@ -779,7 +897,7 @@ def build(
     try:
         _write_image_if_changed(
             work_img,
-            [*app_files, ("boot.sh", BOOT_SCRIPT.encode("utf-8"))],
+            [*app_files, ("boot.sh", boot_script.encode("utf-8"))],
         )
         _write_image_if_changed(
             inter_img,
@@ -858,6 +976,7 @@ def build(
         "-std=gnu11",
         "-O2",
         "-fno-strict-aliasing",
+        "-DOA_EXEC_BUF_SIZE=(2UL*1024UL*1024UL)",
         "-include",
         str(info_header),
     ]

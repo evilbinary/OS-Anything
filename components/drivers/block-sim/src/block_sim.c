@@ -11,6 +11,8 @@
 
 #include "block.h"
 
+#include <stdio.h>
+
 #define SIM_BLOCK_SECTORS 8192UL
 #define SIM_BLOCK_COUNT 1
 
@@ -29,14 +31,17 @@ void block_sim_attach(const unsigned char *image, unsigned long size) {
     for (unsigned long i = 0; i < copy; i++) {
         g_disk[i] = image[i];
     }
-    unsigned long sectors = (copy + OA_BLOCK_SECTOR_SIZE - 1) / OA_BLOCK_SECTOR_SIZE;
-    if (sectors < 4096UL) {
-        sectors = 4096UL;
+    unsigned long used_sectors =
+        (copy + OA_BLOCK_SECTOR_SIZE - 1) / OA_BLOCK_SECTOR_SIZE;
+    if (used_sectors > SIM_BLOCK_SECTORS) {
+        return;
     }
-    if (sectors > SIM_BLOCK_SECTORS) {
-        sectors = SIM_BLOCK_SECTORS;
+    for (unsigned long i = copy; i < sizeof(g_disk); i++) {
+        g_disk[i] = 0;
     }
-    g_sectors = sectors;
+    /* Expose the full zero-backed in-memory disk so writable OAFS2/ext2
+     * images have free blocks after the packed build-time payloads. */
+    g_sectors = SIM_BLOCK_SECTORS;
 }
 
 int block_open(const char *name) {
@@ -100,4 +105,18 @@ int block_flush(int dev) {
         return -22;
     }
     return 0;
+}
+
+int block_sim_dump(const char *path) {
+    if (!path || !path[0]) {
+        return -22;
+    }
+    FILE *fp = fopen(path, "wb");
+    if (!fp) {
+        return -5;
+    }
+    size_t total = (size_t)g_sectors * OA_BLOCK_SECTOR_SIZE;
+    size_t written = fwrite(g_disk, 1, total, fp);
+    int close_rc = fclose(fp);
+    return (written == total && close_rc == 0) ? 0 : -5;
 }

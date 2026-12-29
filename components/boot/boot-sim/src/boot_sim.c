@@ -37,14 +37,26 @@ extern const unsigned char sim_disk_work_image_end[];
 extern const unsigned char sim_disk_interactive_image[];
 extern const unsigned char sim_disk_interactive_image_end[];
 extern void block_sim_attach(const unsigned char *image, unsigned long size);
+extern int block_sim_dump(const char *path);
 extern long sim_syscall_enter(unsigned int nr, long a0, long a1, long a2,
                               long a3, long a4, long a5);
 
 char vector_table[64];
 
 static const char *g_workload;
+static const char *g_disk_out;
 static int g_interactive;
 
+#if defined(__has_include)
+#if __has_include("oa_sim_verify.h")
+#include "oa_sim_verify.h"
+#endif
+#endif
+
+#ifdef OA_SIM_VERIFY_MARKERS
+static const char *const g_smoke_markers[] = OA_SIM_VERIFY_MARKERS;
+#define SMOKE_MARKER_COUNT OA_SIM_VERIFY_MARKER_COUNT
+#else
 static const char *const g_smoke_markers[] = {
     "shell-sim ok",
     "from-shell",
@@ -54,8 +66,8 @@ static const char *const g_smoke_markers[] = {
     "d demo",
     "shell-smoke done",
 };
-#define SMOKE_MARKER_COUNT \
-    ((int)(sizeof(g_smoke_markers) / sizeof(g_smoke_markers[0])))
+#define SMOKE_MARKER_COUNT ((int)(sizeof(g_smoke_markers) / sizeof(g_smoke_markers[0])))
+#endif
 
 static int map_fixed(void *addr, unsigned long size) {
 #ifdef _WIN32
@@ -155,6 +167,15 @@ static void boot_exit_report(void) {
     fflush(stdout);
 }
 
+static void boot_disk_dump(void) {
+    if (!g_disk_out) {
+        return;
+    }
+    if (block_sim_dump(g_disk_out) != 0) {
+        fprintf(stderr, "[boot-sim] disk dump failed: %s\n", g_disk_out);
+    }
+}
+
 void sim_kernel_quit(void) {
     exit(0);
 }
@@ -163,6 +184,8 @@ int main(int argc, char **argv) {
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--workload") == 0 && i + 1 < argc) {
             g_workload = argv[++i];
+        } else if (strcmp(argv[i], "--disk-out") == 0 && i + 1 < argc) {
+            g_disk_out = argv[++i];
         } else if (strcmp(argv[i], "--seed") == 0 && i + 1 < argc) {
             i++;
         } else if (strcmp(argv[i], "--json") == 0) {
@@ -172,7 +195,7 @@ int main(int argc, char **argv) {
             g_interactive = 1;
         } else if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
             printf("usage: sim [--interactive] [--workload shell-smoke] "
-                   "[--seed N] [--json]\n");
+                   "[--seed N] [--json] [--disk-out FILE]\n");
             return 0;
         } else {
             fprintf(stderr, "unknown argument: %s\n", argv[i]);
@@ -189,6 +212,7 @@ int main(int argc, char **argv) {
     }
 
     atexit(boot_exit_report);
+    atexit(boot_disk_dump);
     serial_sim_capture_reset();
     if (map_fixed((void *)(unsigned long)SIM_USER_WINDOW_BASE,
                   SIM_USER_WINDOW_SIZE) != 0) {

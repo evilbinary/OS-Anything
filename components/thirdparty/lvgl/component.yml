@@ -13,14 +13,14 @@ description: "第三方 LVGL 9.6.1 嵌入式 UI 库 EL0 移植（通过 libuser 
 author: "evilbinary <rootntsd@gmail.com>"
 license: MIT
 language: c
-targets: [qemu, metal]
-toolchains: [aarch64-none-elf, riscv32-esp-elf]
+targets: [host, qemu, metal]
+toolchains: [native, aarch64-none-elf, riscv32-esp-elf]
 preview: preview.png
 
 provides: []
 requires: []
 
-architectures: [arm64, riscv32]
+architectures: [x86_64, arm64, riscv32]
 
 third_party:
   urls:
@@ -34,9 +34,9 @@ third_party:
   strip: 1
 
 compatibility:
-  families: [baremetal, microkernel]
+  families: [sim, baremetal, microkernel]
   domain: [process, kernel]
-  isa: [armv8a, rv32imc]
+  isa: [x86_64, armv8a, rv32imc]
 
 implementations:
   default:
