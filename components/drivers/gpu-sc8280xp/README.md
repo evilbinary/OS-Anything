@@ -135,8 +135,7 @@ BO/fence/job 状态、DRM 兼容层和 Mesa 适配分别在 `system/gpu`、
   桌面窗口，并保留 `/fat/TEAPOT.PPM` 与截图 dump。
 - **注意**：`FD_MESA_DEBUG=notile` 仍用于当前未验证的 tiled/staging 路径
   规避；teapot 读回纹理使用 `PIPE_BIND_LINEAR`；`liboa-drm` 提交前回收已完成
-  GPU fence（`msm_fences_reap`）。新构建二进制需在真机重新验证 EGL/GLES 与
-  窗口茶壶。
+  GPU fence（`msm_fences_reap`）。真机已重新验证 EGL/GLES 与窗口茶壶。
 
 ### 7. 红线与调试约定
 
@@ -163,23 +162,44 @@ mesa offscreen ok rc=0 screen=1 ctx=1 tex=1 clear=1 read=1 pixel=4080bfff stride
 
 - 已跑通 A690 上电/GMU/CP、`gpu.v1` 桌面合成、`gpu-low.v1` BO/提交/fence，
   Mesa freedreno 离屏 3D，以及 Gallium 茶壶连续帧渲染和 xclient 窗口上屏；
-- 真实 Mesa EGL surfaceless / GBM+EGL+GLES 前端已链接成功，但需要重新在
-  真机验证新构建二进制；xclient 直接 EGL 渲染尚未接入；
+- 真实 Mesa EGL surfaceless / GBM+EGL+GLES 前端与 Gallium 茶壶窗口已在真机
+  重新验证通过；xclient 直接 EGL 渲染尚未接入；
 - 调试用临时诊断代码（内核/用户态）不要留在最终镜像中。
 
-## 相邻外设驱动（2026-12-29 新增，待真机验证）
+## 相邻外设驱动（2026-12-29 新增，已真机验证）
 
 - `components/drivers/nvme`：SC8280XP PCIe2A（NVMe M.2）轮询块驱动，提供
   `block.v1`；PCIe2A 主机控制器复用 `pcie-sc8280xp`（支持 PCIe4 + PCIe2A）。
+  真机 `[nvme-test] ok dev=0 capacity=2000409264 read=0 sig=aa55 first=00000000`。
+  根因：Create I/O CQ 的 admin opcode 误用 `0x04`（Delete I/O CQ），修正为 `0x05`。
 - `components/drivers/snd-sc8280xp`：ADSP PAS 1 固件启动、GLINK/AudioReach
   48 kHz 立体声 S16_LE 播放图、LPASS SoundWire + WSA8835-v2、APPS SMMU PCM
-  DMA；`audio.v1`，测试应用 `sound-test`。
+  DMA；`audio.v1`，测试应用 `sound-test`。真机
+  `[sound-test] ok ready=1 failed=0 stage=3/active sent=24 submitted=24
+  completed=24 queued=0 polls=343 error=0`，同一次启动内连续重复运行均通过，
+  WSA8835 双扬使能状态 `ctrl=1 state=d err=0`。关键修复：
+  - PAS metadata 经非缓存 DMA 映射写入前先 `mk_cache_flush()`，清除 PMM 复用
+    物理页残留的脏 cache line，避免写回覆盖 metadata；SCM PAS 1/2/5 认证成功。
+  - AudioReach SPF 查询 token 从 0 开始，250 ms 重试并消费首个
+    `GPR_BASIC_RSP_RESULT` 错误；播放阶段 `audio_poll()` 继续泵 GLINK 接收。
+  - SoundWire v1.6 DP `HCTRL` 为只写寄存器（读回恒为 0），跳过读回校验；
+    重复运行时把 slave port bank 与 master 同步后再切到下一 bank。
+  - 进程退出残留的音频 SMMU SMR/S2CR 与旧 context bank 按音频 SID 回收；
+    ADSP 已在运行时用 SCM PAS shutdown（`0x206`）后重新认证加载。
 - `components/drivers/bt-sc8280xp`：WCN6855 GENI UART2 115200 RTS/CTS、
   QCA H4/HPS UART patch/NVM 下载与 HCI 命令/事件；`bluetooth.v1`，测试应用
-  `bt-test`。
+  `bt-test`。真机
+  `[bt-test] ok ready=1 ... cmds=33 events=33 fw=wcnhpbtfw21.tlv nvm=wcnhpnv21g.bin err=`。
+  根因：QCA NVM 文件头长度偏移由 `buf + pos_off` 修正为 `buf + pos_off - 3`。
 - `components/drivers/camera-sc8280xp`：HI846（CCI2 位模拟 I2C）+ CAMCC +
   CSIPHY3/CSID3/VFE3 RDI0 + APPS SMMU RAW10 1280x720；`camera.v1`，测试应用
-  `camera-test`。
+  `camera-test`。真机
+  `[camera-test] ok ready=1 sensor=1 capture=1 chip=0846 stage=7/streaming
+  cap_rc=1152000 ... bytes=1152000 err=`，`/fat/CAMERA_TEST.PPM` md5
+  `bd4593e017e042de88ba2e9db318b440`。
 - `components/drivers/power-gaokun3`：GPIO36/37 位模拟 I2C15 访问 0x38 EC，
   采样电池容量/电压/电流/AC/充电状态；`power.v1`，测试应用 `power-test`。
-  RTC（PMK8350/SDAM6）与 VADC/thermal 尚未移植。
+  真机
+  `[power-test] ok ready=1 present=1 ac=0 charging=0 state=1/discharging
+  cap=32% 7387mV -1055mA rc=0/0 polls=2 err=`。RTC（PMK8350/SDAM6）与
+  VADC/thermal 尚未移植。
