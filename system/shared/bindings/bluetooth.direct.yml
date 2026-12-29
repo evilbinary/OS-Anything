@@ -1,0 +1,47 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+
+apiVersion: osa/v0
+kind: Binding
+id: bluetooth.direct
+interface: bluetooth.v1
+binding: direct
+language: c
+toolchain: c
+ops_type: oa_bluetooth_ops_t
+include: [bluetooth.h]
+operations:
+  - name: bt_init
+    op: 1
+    args: []
+    result: { type: i32, word: 0 }
+
+  - name: bt_get_status
+    op: 2
+    args:
+      - { name: out, type: ptr, word: 0, c_type: "bt_status_t *" }
+    result: { type: i32, word: 0 }
+
+  - name: bt_command
+    op: 3
+    args:
+      - { name: opcode, type: u16, word: 0, c_type: "unsigned short" }
+      - { name: params, type: ptr, word: 1, c_type: "const unsigned char *" }
+      - { name: length, type: u32, word: 2, c_type: "unsigned int" }
+      - { name: event, type: ptr, word: 3, c_type: "unsigned char *" }
+      - { name: cap, type: u32, word: 4, c_type: "unsigned int" }
+    result: { type: i32, word: 0 }
+
+  - name: bt_read_event
+    op: 4
+    args:
+      - { name: event, type: ptr, word: 0, c_type: "unsigned char *" }
+      - { name: cap, type: u32, word: 1, c_type: "unsigned int" }
+    result: { type: i32, word: 0 }
+
+  - name: bt_reset
+    op: 5
+    args:
+      - { name: enable, type: u32, word: 0, c_type: "unsigned int" }
+    result: { type: i32, word: 0 }

@@ -1,0 +1,46 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-29
+
+apiVersion: osa/v0
+kind: Component
+id: bt-sc8280xp
+role: driver
+version: 0.1.0
+status: experimental
+description: "SC8280XP / Huawei MateBook E Go (gaokun3) WCN6855 蓝牙 EL0 驱动（bluetooth.v1）：GENI UART2 115200 RTS/CTS + TLMM 引脚 + BT_EN，按 QCA H4/HPS 协议下载 UART patch/NVM 并完成 HCI Reset。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [metal]
+toolchains: [aarch64-none-elf]
+
+provides: [bluetooth.v1]
+requires: [runtime.v1]
+
+protocol: platform
+matches:
+  - "mmio:0x00988000"
+resources:
+  mmio: true
+  irq: 0
+  dma: false
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/bt_sc8280xp.c
+    include:
+      - ../../common/include
+    description: WCN6855 GENI UART2 + QCA firmware + HCI driver
+    user:
+      source: src/bt_sc8280xp.c
+      include:
+        - ../../common/include
