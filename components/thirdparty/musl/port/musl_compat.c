@@ -160,6 +160,30 @@ static struct {
 
 extern char **__environ;
 
+extern void (*__preinit_array_start[])(void) __attribute__((__weak__));
+extern void (*__preinit_array_end[])(void) __attribute__((__weak__));
+extern void (*__init_array_start[])(void) __attribute__((__weak__));
+extern void (*__init_array_end[])(void) __attribute__((__weak__));
+
+static void oa_run_init_array(void) {
+    if (__preinit_array_start && __preinit_array_end) {
+        for (void (**p)(void) = __preinit_array_start;
+             p < __preinit_array_end; p++) {
+            if (*p) {
+                (*p)();
+            }
+        }
+    }
+    if (__init_array_start && __init_array_end) {
+        for (void (**p)(void) = __init_array_start; p < __init_array_end;
+             p++) {
+            if (*p) {
+                (*p)();
+            }
+        }
+    }
+}
+
 void __oa_musl_init(long argc, char **argv, char **envp) {
     (void)argc;
     (void)argv;
@@ -179,6 +203,7 @@ void __oa_musl_init(long argc, char **argv, char **envp) {
     if (oa_exec_restore_pending() > 0) {
         musl_exec_restore();
     }
+    oa_run_init_array();
 }
 
 unsigned long __oa_musl_tcb_size(void) {

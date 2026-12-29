@@ -196,6 +196,18 @@ int oa_drm_file_ioctl(oa_drm_file_t *file, unsigned long request, void *arg) {
     return file->adapter->ioctl(file, request, arg);
 }
 
+int oa_drm_file_get_cap(oa_drm_file_t *file, uint64_t capability,
+                        uint64_t *value) {
+    if (!file || !file->used || !file->adapter || !value) {
+        return -22;
+    }
+    if (!file->adapter->get_cap) {
+        *value = 0;
+        return 0;
+    }
+    return file->adapter->get_cap(file, capability, value);
+}
+
 uint32_t oa_drm_handle_add(oa_drm_file_t *file, void *object,
                            oa_drm_release_fn release, void *owner) {
     if (!file || !file->used || !object) {

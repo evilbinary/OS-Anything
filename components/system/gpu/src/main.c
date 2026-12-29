@@ -19,6 +19,82 @@
 #include "oa_app_config.generated.h"
 #include "gpu_ipc_wire.generated.h"
 
+#define GPU_SVC_DEV_MAX 32
+#define GPU_SVC_JOB_MAX 32
+
+typedef struct {
+    unsigned char used;
+    int pid;
+} gpu_svc_dev_t;
+
+typedef struct {
+    unsigned char used;
+    int pid;
+    int dev;
+} gpu_svc_res_t;
+
+static gpu_svc_dev_t g_svc_devs[GPU_SVC_DEV_MAX];
+static gpu_svc_res_t g_svc_bos[GPU_LOW_MAX_BO];
+static gpu_svc_res_t g_svc_fences[GPU_LOW_MAX_FENCE];
+static gpu_svc_res_t g_svc_jobs[GPU_SVC_JOB_MAX];
+static unsigned int g_svc_reap_tick;
+
+static void gpu_svc_track(gpu_svc_res_t *table, int cap, int handle,
+                          int pid, int dev) {
+    if (handle < 0 || handle >= cap) {
+        return;
+    }
+    table[handle].used = 1;
+    table[handle].pid = pid;
+    table[handle].dev = dev;
+}
+
+static void gpu_svc_untrack(gpu_svc_res_t *table, int cap, int handle) {
+    if (handle < 0 || handle >= cap) {
+        return;
+    }
+    table[handle].used = 0;
+    table[handle].pid = 0;
+    table[handle].dev = 0;
+}
+
+static int gpu_svc_close_dev(int dev) {
+    for (int i = 0; i < GPU_SVC_JOB_MAX; i++) {
+        if (g_svc_jobs[i].used && g_svc_jobs[i].dev == dev) {
+            (void)gpu_low_job_abort(dev, i);
+            gpu_svc_untrack(g_svc_jobs, GPU_SVC_JOB_MAX, i);
+        }
+    }
+    for (int i = 0; i < (int)GPU_LOW_MAX_FENCE; i++) {
+        if (g_svc_fences[i].used && g_svc_fences[i].dev == dev) {
+            (void)gpu_low_fence_destroy(dev, i);
+            gpu_svc_untrack(g_svc_fences, (int)GPU_LOW_MAX_FENCE, i);
+        }
+    }
+    for (int i = 0; i < (int)GPU_LOW_MAX_BO; i++) {
+        if (g_svc_bos[i].used && g_svc_bos[i].dev == dev) {
+            (void)gpu_low_bo_destroy(dev, i);
+            gpu_svc_untrack(g_svc_bos, (int)GPU_LOW_MAX_BO, i);
+        }
+    }
+    if (dev >= 0 && dev < GPU_SVC_DEV_MAX) {
+        g_svc_devs[dev].used = 0;
+        g_svc_devs[dev].pid = 0;
+    }
+    return gpu_close(dev);
+}
+
+static void gpu_svc_reap_dead(void) {
+    for (int i = 0; i < GPU_SVC_DEV_MAX; i++) {
+        if (!g_svc_devs[i].used || g_svc_devs[i].pid <= 0) {
+            continue;
+        }
+        if (mk_kill_sig(g_svc_devs[i].pid, 0) < 0) {
+            (void)gpu_svc_close_dev(i);
+        }
+    }
+}
+
 static void gpu_print_info(const gpu_info_t *info) {
     char buf[200];
     oa_snprintf(buf, sizeof(buf),
@@ -35,10 +111,15 @@ static void op_open(mk_msg_t *msg) {
         msg->code = GPU_IPC_INVALID;
         return;
     }
+    gpu_svc_reap_dead();
     int dev = gpu_open(name);
     if (dev < 0) {
         msg->code = dev;
         return;
+    }
+    if (dev < GPU_SVC_DEV_MAX) {
+        g_svc_devs[dev].used = 1;
+        g_svc_devs[dev].pid = (int)msg->from;
     }
     /* Clients allocate DMA/BO memory with the generic mk_* helpers and
      * import its physical address into gpu-low / gpu surfaces. */
@@ -52,7 +133,7 @@ static void op_open(mk_msg_t *msg) {
 }
 
 static void op_close(mk_msg_t *msg) {
-    int rc = gpu_close((int)msg->words[0]);
+    int rc = gpu_svc_close_dev((int)msg->words[0]);
     msg->code = rc < 0 ? rc : 0;
 }
 
@@ -163,6 +244,8 @@ static void op_low_bo_import(mk_msg_t *msg) {
     gpu_bo_handle_t bo;
     int rc = gpu_low_bo_import(dev, &desc, &bo);
     if (rc == 0) {
+        gpu_svc_track(g_svc_bos, (int)GPU_LOW_MAX_BO, bo,
+                      (int)msg->from, dev);
         msg->words[0] = (unsigned long)bo;
     }
     msg->code = rc < 0 ? rc : 0;
@@ -172,6 +255,9 @@ static void op_low_bo_destroy(mk_msg_t *msg) {
     int dev = (int)msg->words[0];
     int bo = (int)msg->words[1];
     int rc = gpu_low_bo_destroy(dev, bo);
+    if (rc >= 0) {
+        gpu_svc_untrack(g_svc_bos, (int)GPU_LOW_MAX_BO, bo);
+    }
     msg->code = rc < 0 ? rc : 0;
 }
 
@@ -210,6 +296,9 @@ static void op_low_fence_destroy(mk_msg_t *msg) {
     int dev = (int)msg->words[0];
     int fence = (int)msg->words[1];
     int rc = gpu_low_fence_destroy(dev, fence);
+    if (rc >= 0) {
+        gpu_svc_untrack(g_svc_fences, (int)GPU_LOW_MAX_FENCE, fence);
+    }
     msg->code = rc < 0 ? rc : 0;
 }
 
@@ -262,6 +351,8 @@ static void op_low_job_begin(mk_msg_t *msg) {
     gpu_job_builder_t job = GPU_JOB_INVALID;
     int rc = gpu_low_job_begin(dev, engine, flags, wait_fence, &job);
     if (rc == 0) {
+        gpu_svc_track(g_svc_jobs, GPU_SVC_JOB_MAX, job,
+                      (int)msg->from, dev);
         msg->words[0] = (unsigned long)job;
     }
     msg->code = rc < 0 ? rc : 0;
@@ -292,6 +383,9 @@ static void op_low_job_commit(mk_msg_t *msg) {
     gpu_fence_t fence = GPU_FENCE_INVALID;
     int rc = gpu_low_job_commit(dev, job, &fence);
     if (rc == 0) {
+        gpu_svc_untrack(g_svc_jobs, GPU_SVC_JOB_MAX, job);
+        gpu_svc_track(g_svc_fences, (int)GPU_LOW_MAX_FENCE, fence,
+                      (int)msg->from, dev);
         msg->words[0] = (unsigned long)fence;
     }
     msg->code = rc < 0 ? rc : 0;
@@ -301,6 +395,9 @@ static void op_low_job_abort(mk_msg_t *msg) {
     int dev = (int)msg->words[0];
     int job = (int)msg->words[1];
     int rc = gpu_low_job_abort(dev, job);
+    if (rc >= 0) {
+        gpu_svc_untrack(g_svc_jobs, GPU_SVC_JOB_MAX, job);
+    }
     msg->code = rc < 0 ? rc : 0;
 }
 
@@ -321,6 +418,9 @@ extern void gpu_log_flush(void);
 
 static void handle_request(mk_msg_t *msg) {
     gpu_log_flush();
+    if ((++g_svc_reap_tick & 127u) == 0) {
+        gpu_svc_reap_dead();
+    }
     msg->code = 0;
     for (unsigned int i = 0; i < GPU_IPC_DISPATCH_COUNT; i++) {
         if (g_gpu_ipc_dispatch[i].op == (unsigned int)msg->label) {

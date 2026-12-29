@@ -2992,8 +2992,22 @@ const oa_gpu_ops_t gpu_sc8280xp_ops = {
 };
 
 #ifndef OA_GPU_OPS_ONLY
-#define GPU_HANDLES 4
-static int g_handles[GPU_HANDLES] = {-1, -1, -1, -1};
+/* Plenty of headroom for concurrent and short-lived clients.  Processes
+ * that exit without closing their DRM descriptor cannot currently be
+ * reaped by the service, so a small fixed table exhausts quickly. */
+#define GPU_HANDLES 32
+static int g_handles[GPU_HANDLES];
+static bool g_handles_ready;
+
+static void gpu_handles_init(void) {
+    if (g_handles_ready) {
+        return;
+    }
+    for (int i = 0; i < GPU_HANDLES; i++) {
+        g_handles[i] = -1;
+    }
+    g_handles_ready = true;
+}
 
 static int gpu_text_same(const char *a, const char *b) {
     if (!a || !b) {
@@ -3016,7 +3030,8 @@ static int gpu_parse_name(const char *name) {
 }
 
 int gpu_dev_instance(int dev) {
-    if (dev < 0 || dev >= GPU_HANDLES || g_handles[dev] < 0) {
+    if (!g_handles_ready || dev < 0 || dev >= GPU_HANDLES ||
+        g_handles[dev] < 0) {
         return -1;
     }
     return g_handles[dev];
@@ -3030,6 +3045,7 @@ int gpu_open(const char *name) {
     if (gpu_sc8280xp_ops.init(instance) != 0) {
         return -2;
     }
+    gpu_handles_init();
     for (int i = 0; i < GPU_HANDLES; i++) {
         if (g_handles[i] < 0) {
             g_handles[i] = instance;

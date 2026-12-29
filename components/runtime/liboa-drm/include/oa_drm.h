@@ -30,6 +30,8 @@ typedef struct oa_drm_adapter {
     /* Optional CPU mapping lookup for mmap offset -> handle. */
     int (*map)(oa_drm_file_t *file, uint32_t handle, void **addr,
                uint64_t *size);
+    /* Optional generic DRM capability query (DRM_CAP_*). */
+    int (*get_cap)(oa_drm_file_t *file, uint64_t capability, uint64_t *value);
 } oa_drm_adapter_t;
 
 /* Device registry (one adapter per logical GPU device). */
@@ -51,6 +53,8 @@ void *oa_drm_file_private(const oa_drm_file_t *file);
 void oa_drm_file_set_private(oa_drm_file_t *file, void *priv);
 void *oa_drm_file_device_data(const oa_drm_file_t *file);
 int oa_drm_file_ioctl(oa_drm_file_t *file, unsigned long request, void *arg);
+int oa_drm_file_get_cap(oa_drm_file_t *file, uint64_t capability,
+                        uint64_t *value);
 
 /* Per-context GEM-style handle table.  Handle 0 is invalid. */
 uint32_t oa_drm_handle_add(oa_drm_file_t *file, void *object,

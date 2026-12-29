@@ -30,6 +30,9 @@ third_party:
   urls:
     # Prefer the local Mesa checkout when present.
     - /Users/evil/dev/c/YiYiYa/eggs/libmesa
+  patches:
+    - port/patches/0001-osa-static-gbm-backend.patch
+    - port/patches/0002-osa-handle-missing-build-id.patch
 
 implementations:
   default:
@@ -45,9 +48,16 @@ implementations:
         - $third_party/src
         - $third_party/src/gallium/include
         - $third_party/src/gallium/auxiliary
+        - $third_party/src/gbm/main
         - $third_party/src/compiler
         - $third_party/src/compiler/nir
         - $third_party/src/compiler/nir/gen
+        - $third_party/src/compiler/glsl
+        - $third_party/src/compiler/glsl/glcpp
+        - $third_party/src/compiler/spirv
+        - $third_party/src/mesa
+        - $third_party/src/mesa/main
+        - $third_party/src/mesa/state_tracker
         - $third_party/src/freedreno
         - $third_party/src/freedreno/drm
         - $third_party/src/freedreno/common

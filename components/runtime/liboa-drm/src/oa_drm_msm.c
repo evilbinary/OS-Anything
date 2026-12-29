@@ -11,6 +11,7 @@
  */
 
 #include "oa_drm_msm.h"
+#include "xf86drm.h"
 #include "gpu.h"
 #include "gpu_low.h"
 
@@ -697,6 +698,24 @@ static int msm_gem_madvise(oa_drm_file_t *file,
     return 0;
 }
 
+static void msm_fences_reap(msm_file_t *ctx) {
+    for (unsigned int i = 0; i < MSM_MAX_FENCES; i++) {
+        msm_fence_t *f = &ctx->fences[i];
+        if (!f->used || f->done) {
+            continue;
+        }
+        if (f->handle == GPU_FENCE_INVALID) {
+            f->done = true;
+            continue;
+        }
+        if (gpu_low_fence_poll(ctx->gpu_dev, f->handle) == 1) {
+            (void)gpu_low_fence_destroy(ctx->gpu_dev, f->handle);
+            f->handle = GPU_FENCE_INVALID;
+            f->done = true;
+        }
+    }
+}
+
 static msm_fence_t *msm_fence_alloc(msm_file_t *ctx, gpu_fence_t handle,
                                     uint32_t *out_id) {
     for (unsigned int i = 0; i < MSM_MAX_FENCES; i++) {
@@ -704,7 +723,7 @@ static msm_fence_t *msm_fence_alloc(msm_file_t *ctx, gpu_fence_t handle,
         if (f->used && !f->done) {
             continue;
         }
-        if (f->used && f->done && f->handle != GPU_FENCE_INVALID) {
+        if (f->used && f->handle != GPU_FENCE_INVALID) {
             (void)gpu_low_fence_destroy(ctx->gpu_dev, f->handle);
         }
         uint32_t id = ctx->next_fence_id++;
@@ -824,6 +843,7 @@ static int msm_gem_submit_impl(oa_drm_file_t *file, msm_file_t *ctx,
         ((struct oa_drm_msm_gem_submit_bo *)(uintptr_t)req->bos)[i]
             .presumed = bo->gpu_va;
     }
+    msm_fences_reap(ctx);
     gpu_fence_t fence = GPU_FENCE_INVALID;
     rc = gpu_low_job_commit(ctx->gpu_dev, job, &fence);
     if (rc != 0) {
@@ -869,7 +889,10 @@ static int msm_wait_fence(msm_file_t *ctx,
     }
     msm_fence_t *f = msm_fence_find(ctx, req->fence);
     if (!f) {
-        return -MSM_ERR_INVAL;
+        /* Reaped completed fence IDs are no longer in the active table. */
+        return req->fence != 0 && req->fence < ctx->next_fence_id
+                   ? 0
+                   : -MSM_ERR_INVAL;
     }
     if (f->done) {
         return 0;
@@ -935,6 +958,24 @@ static int msm_map(oa_drm_file_t *file, uint32_t handle, void **addr,
     return 0;
 }
 
+static int msm_get_cap(oa_drm_file_t *file, uint64_t capability,
+                       uint64_t *value) {
+    (void)file;
+    if (!value) {
+        return -MSM_ERR_INVAL;
+    }
+    switch (capability) {
+    case DRM_CAP_PRIME:
+        /* Virtual GEM handles are shareable through the in-process DRI
+         * image path; dmabuf fd export is not implemented here. */
+        *value = DRM_PRIME_CAP_IMPORT | DRM_PRIME_CAP_EXPORT;
+        return 0;
+    default:
+        *value = 0;
+        return 0;
+    }
+}
+
 static int msm_ioctl(oa_drm_file_t *file, unsigned long request, void *arg) {
     msm_file_t *ctx = msm_ctx(file);
     if (!ctx) {
@@ -987,4 +1028,5 @@ const oa_drm_adapter_t oa_drm_msm_adapter = {
     .close = msm_close,
     .ioctl = msm_ioctl,
     .map = msm_map,
+    .get_cap = msm_get_cap,
 };

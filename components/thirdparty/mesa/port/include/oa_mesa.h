@@ -65,6 +65,15 @@ int oa_mesa_offscreen_clear(oa_mesa_offscreen_result_t *out,
 /* Copy the last offscreen 64x64 RGBA readback (row-major, 4 bytes/px). */
 int oa_mesa_last_image(unsigned char *dst, unsigned long bytes);
 
+/* Reusable 3D teapot renderer: draws a lit, depth-tested Utah teapot into an
+ * offscreen RGBA texture and reads it back row-major for presentation. */
+typedef struct oa_mesa_teapot oa_mesa_teapot_t;
+oa_mesa_teapot_t *oa_mesa_teapot_create(unsigned int width,
+                                         unsigned int height);
+int oa_mesa_teapot_render(oa_mesa_teapot_t *r, float yaw_degrees,
+                          unsigned char *rgba, unsigned long bytes);
+void oa_mesa_teapot_destroy(oa_mesa_teapot_t *r);
+
 void oa_mesa_set_trace(void (*progress)(int));
 void oa_mesa_trace(int stage);
 

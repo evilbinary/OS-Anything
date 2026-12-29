@@ -382,15 +382,9 @@ int prctl(int option, ...) {
     (void)option;
     return 0;
 }
-int dl_iterate_phdr(int (*cb)(void *, size_t, void *), void *data) {
-    (void)cb;
-    (void)data;
-    return 0;
-}
-
 int gethostname(char *name, size_t len) {
     if (!name || len == 0) return -1;
-    const char *h = "ewokos";
+    const char *h = "osa";
     size_t n = strlen(h);
     if (n >= len) n = len - 1;
     memcpy(name, h, n);
@@ -1442,8 +1436,4 @@ int waitid(idtype_t idtype, id_t id, siginfo_t *infop, int options) {
     errno = ECHILD;
     return -1;
 }
-void *dlsym(void *handle, const char *symbol) {
-    (void)handle;
-    (void)symbol;
-    return NULL;
-}
+

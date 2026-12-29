@@ -317,6 +317,14 @@ implementations:
       - $third_party/src/unistd/sleep.c
       - $third_party/src/unistd/usleep.c
       - $third_party/src/sched/sched_yield.c
+      - $third_party/src/sched/sched_getcpu.c
+      - $third_party/src/ldso/dlopen.c
+      - $third_party/src/ldso/__dlsym.c
+      - $third_party/src/ldso/dlsym.c
+      - $third_party/src/ldso/dlclose.c
+      - $third_party/src/ldso/dlerror.c
+      - $third_party/src/ldso/dladdr.c
+      - $third_party/src/ldso/dl_iterate_phdr.c
       - $third_party/src/mman/mmap.c
       - $third_party/src/mman/munmap.c
       - $third_party/src/mman/mprotect.c
@@ -377,6 +385,20 @@ implementations:
       - $third_party/src/math/floor.c
       - $third_party/src/math/floorf.c
       - $third_party/src/math/roundf.c
+      - $third_party/src/math/round.c
+      - $third_party/src/math/lround.c
+      - $third_party/src/math/lroundf.c
+      - $third_party/src/math/llround.c
+      - $third_party/src/math/llroundf.c
+      - $third_party/src/math/acosf.c
+      - $third_party/src/math/asinf.c
+      - $third_party/src/math/atanf.c
+      - $third_party/src/math/atan2f.c
+      - $third_party/src/math/logf.c
+      - $third_party/src/math/logf_data.c
+      - $third_party/src/math/log.c
+      - $third_party/src/math/log_data.c
+      - $third_party/src/math/__invtrigl.c
       - $third_party/src/math/fmaxf.c
       - $third_party/src/math/sqrtf.c
       - $third_party/src/math/sqrt_data.c
@@ -410,6 +432,7 @@ implementations:
       - $third_party/src/internal/defsysinfo.c
       - $third_party/src/env/__init_tls.c
       - $third_party/src/thread/__lock.c
+      - $third_party/src/thread/__tls_get_addr.c
       - $third_party/src/thread/__wait.c
       - $third_party/src/thread/__timedwait.c
       - $third_party/src/thread/pthread_create.c

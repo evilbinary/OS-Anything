@@ -48,6 +48,8 @@ static long stat_from_oa(struct stat *st, const oa_stat_t *oa) {
         type_mode = S_IFLNK;
     } else if (oa->type == 4) {
         type_mode = S_IFIFO;
+    } else if (oa->type == 5) {
+        type_mode = S_IFCHR;
     }
     st->st_mode = type_mode | (mode & 07777U);
     st->st_dev = 1;
@@ -780,6 +782,8 @@ long musl_sys_fs(long nr, long a0, long a1, long a2, long a3,
             type_mode = S_IFLNK;
         } else if (st.type == 4) {
             type_mode = S_IFIFO;
+        } else if (st.type == 5) {
+            type_mode = S_IFCHR;
         }
         stx.mode = (unsigned short)(type_mode | (mode & 07777U));
         stx.uid = st.uid;
