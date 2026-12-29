@@ -1,0 +1,80 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+
+apiVersion: osa/v0
+kind: Interface
+id: camera.v1
+version: 1.0.0
+status: draft
+summary: 通用原始相机传感器接口。驱动完成上电、时钟、传感器/CSI 配置并提供 RAW10 帧采集与参数控制。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+types:
+  camera_status_t:
+    kind: struct
+    fields:
+      - { name: ready, type: u32 }
+      - { name: sensor_ok, type: u32 }
+      - { name: capture_ok, type: u32 }
+      - { name: stage, type: u32 }
+      - { name: chip_id, type: u32 }
+      - { name: width, type: u32 }
+      - { name: height, type: u32 }
+      - { name: stride, type: u32 }
+      - { name: frame_bytes, type: u32 }
+      - { name: mean_y, type: u32 }
+      - { name: bayer_order, type: u32 }
+      - { name: frames, type: u32 }
+      - { name: error, type: i32 }
+      - { name: stage_name, type: "char[40]" }
+      - { name: last_error, type: "char[48]" }
+
+methods:
+  - name: camera_init
+    summary: 初始化相机供电、时钟、传感器与 CSI/VFE 数据通路。
+    inputs: []
+    output: i32
+    side_effects: external
+    errors: [OA_ENODEV, OA_EPIPE, OA_ETIMEDOUT]
+    invariants:
+      - 失败时记录 stage/last_error 供状态查询
+
+  - name: camera_get_status
+    summary: 读取相机状态快照。
+    inputs:
+      - { name: out, type: "camera_status_t*" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: camera_set_streaming
+    summary: 开/关传感器流输出。
+    inputs:
+      - { name: enable, type: u32 }
+    output: i32
+    side_effects: external
+    errors: [OA_ENODEV, OA_EINVAL]
+
+  - name: camera_capture_raw10
+    summary: 采集一帧 1280x720 packed RAW10 到 dst。
+    inputs:
+      - { name: dst, type: "void*" }
+      - { name: cap, type: u32 }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_ENOSPC, OA_ETIMEDOUT, OA_ENODEV]
+
+  - name: camera_set_param
+    summary: 设置曝光行数、模拟增益或测试图开关。
+    inputs:
+      - { name: param, type: u32 }
+      - { name: value, type: u32 }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL]
+
+compatibility:
+  abi: function-call
+  languages: [c]
