@@ -49,7 +49,6 @@ extern uintptr_t g_csiphy_va;
 extern uintptr_t g_csid_va;
 extern uintptr_t g_vfe_va;
 extern uintptr_t g_gcc_va;
-extern uintptr_t g_tlmm_va;
 extern uintptr_t g_rsc_va;
 extern uintptr_t g_cmddb_va;
 extern uintptr_t g_smmu_va;
@@ -58,12 +57,9 @@ uint32_t cam_rd(uintptr_t base, uint32_t off);
 void cam_wr(uintptr_t base, uint32_t off, uint32_t value);
 void cam_mb(void);
 
-/* TLMM GPIO helpers. */
+/* GPIO helpers using gpio.v1. */
 void cam_gpio_input(unsigned pin, unsigned pull);
 void cam_gpio_output(unsigned pin, int high);
-void cam_gpio_release(unsigned pin, int released);
-void cam_gpio_func(unsigned pin, unsigned func);
-int cam_gpio_level(unsigned pin);
 
 /* CAMCC / clocks / rails. */
 int cam_rails_init(void);

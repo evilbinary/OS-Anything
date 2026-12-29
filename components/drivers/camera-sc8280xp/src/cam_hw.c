@@ -7,6 +7,7 @@
  */
 
 #include "cam_internal.h"
+#include "gpio.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -22,8 +23,6 @@
 #define VFE3_SIZE 0x4000u
 #define GCC_PA 0x00100000ULL
 #define GCC_SIZE 0x00100000u
-#define TLMM_PA 0x0f100000ULL
-#define TLMM_SIZE 0x00300000u
 #define RSC_PA 0x18220000ULL
 #define RSC_SIZE 0x00010000u
 #define CMDDB_PA 0x80860000ULL
@@ -36,7 +35,6 @@ uintptr_t g_csiphy_va;
 uintptr_t g_csid_va;
 uintptr_t g_vfe_va;
 uintptr_t g_gcc_va;
-uintptr_t g_tlmm_va;
 uintptr_t g_rsc_va;
 uintptr_t g_cmddb_va;
 uintptr_t g_smmu_va;
@@ -127,63 +125,25 @@ int cam_hw_map(void) {
     g_csid_va = (uintptr_t)map_dev(CSID3_PA, CSID3_SIZE);
     g_vfe_va = (uintptr_t)map_dev(VFE3_PA, VFE3_SIZE);
     g_gcc_va = (uintptr_t)map_dev(GCC_PA, GCC_SIZE);
-    g_tlmm_va = (uintptr_t)map_dev(TLMM_PA, TLMM_SIZE);
     g_rsc_va = (uintptr_t)map_dev(RSC_PA, RSC_SIZE);
     g_cmddb_va = (uintptr_t)map_dev(CMDDB_PA, CMDDB_SIZE);
     g_smmu_va = (uintptr_t)map_dev(SMMU_PA, SMMU_SIZE);
     if (!g_camcc_va || !g_csiphy_va || !g_csid_va || !g_vfe_va ||
-        !g_gcc_va || !g_tlmm_va || !g_rsc_va || !g_cmddb_va ||
-        !g_smmu_va) {
+        !g_gcc_va || !g_rsc_va || !g_cmddb_va || !g_smmu_va) {
         cam_log("[camera] MMIO map failed\n");
         return -1;
     }
     return 0;
 }
 
-static uintptr_t tlmm_reg(unsigned pin) {
-    return g_tlmm_va + (uintptr_t)pin * 0x1000u;
-}
-
 void cam_gpio_input(unsigned pin, unsigned pull) {
-    uintptr_t base = tlmm_reg(pin);
-    uint32_t ctl = cam_rd(base, 0);
-    ctl &= ~((0x0fu << 2) | (7u << 6) | 3u);
-    ctl |= pull & 3u;
-    cam_wr(base, 0, ctl);
-}
-
-void cam_gpio_func(unsigned pin, unsigned func) {
-    uintptr_t base = tlmm_reg(pin);
-    uint32_t ctl = cam_rd(base, 0);
-    ctl &= ~(0x0fu << 2);
-    ctl |= (func & 0x0fu) << 2;
-    cam_wr(base, 0, ctl);
+    gpio_config(0, pin, GPIO_FUNC_INPUT);
+    gpio_pull(0, pin, pull == 3u ? GPIO_PULL_UP
+                               : pull == 1u ? GPIO_PULL_DOWN
+                                            : GPIO_PULL_NONE);
 }
 
 void cam_gpio_output(unsigned pin, int high) {
-    uintptr_t base = tlmm_reg(pin);
-    uint32_t io = cam_rd(base, 4);
-    if (high) {
-        io |= 2u;
-    } else {
-        io &= ~2u;
-    }
-    cam_wr(base, 4, io);
-    uint32_t ctl = cam_rd(base, 0);
-    ctl &= ~(0x0fu << 2);
-    cam_wr(base, 0, ctl | (1u << 9));
-}
-
-void cam_gpio_release(unsigned pin, int released) {
-    uintptr_t base = tlmm_reg(pin);
-    if (released) {
-        cam_wr(base, 0, cam_rd(base, 0) & ~(1u << 9));
-    } else {
-        cam_wr(base, 4, cam_rd(base, 4) & ~2u);
-        cam_wr(base, 0, cam_rd(base, 0) | (1u << 9));
-    }
-}
-
-int cam_gpio_level(unsigned pin) {
-    return (cam_rd(tlmm_reg(pin), 4) & 1u) != 0;
+    gpio_output(0, pin, high ? 1u : 0u);
+    gpio_config(0, pin, GPIO_FUNC_OUTPUT);
 }

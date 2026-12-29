@@ -8,6 +8,7 @@
  */
 
 #include "cam_internal.h"
+#include "gpio_sc8280xp.h"
 
 #include <string.h>
 
@@ -305,9 +306,5 @@ int cam_rails_sensor_supplies(void) {
 }
 
 void cam_rails_mclk_pin(void) {
-    uintptr_t base = g_tlmm_va + 17u * 0x1000u;
-    uint32_t ctl = cam_rd(base, 0);
-    ctl &= ~((0x0fu << 2) | (7u << 6) | 3u);
-    ctl |= (1u << 2) | (2u << 6);
-    cam_wr(base, 0, ctl);
+    gpio_sc8280xp_config_mux(17u, 1u, 0u, 2u, 0);
 }

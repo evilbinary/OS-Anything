@@ -16,6 +16,8 @@
 #include "pcie.h"
 #include "pcie_sc8280xp.h"
 
+#include "gpio.h"
+#include "gpio_sc8280xp.h"
 #include "pcie-qmp-v5.h"
 #include "mk.h"
 
@@ -33,7 +35,6 @@
 #define PCIE4_PHY_PHYS         0x01c06000ULL
 #define PCIE4_DBI_PHYS         0x30000000ULL
 #define PCIE4_ECAM_PHYS        0x400000000ULL /* controller AXI/ATU window */
-#define PCIE4_GPIO_PHYS        0x0f180000ULL  /* TLMM GPIO128.. */
 #define GCC_PHYS               0x00100000ULL
 #define PCIE4_CMD_DB_PHYS      0x80860000ULL
 #define PCIE4_RSC_PHYS         0x18220000ULL
@@ -62,7 +63,6 @@
 #define PCIE4_PHY_SIZE         0x2000u
 #define PCIE4_DBI_SIZE         0x4000u
 #define PCIE4_ECAM_SIZE        0x00800000u /* buses 0..7 */
-#define PCIE4_GPIO_SIZE        0x20000u    /* GPIO128..159 */
 #define GCC_SIZE               0x100000u
 #define CMD_DB_SIZE            0x00020000u
 #define RSC_SIZE               0x00010000u
@@ -176,7 +176,6 @@ static uintptr_t g_phy2a_va;
 static uintptr_t g_dbi2a_va;
 static uintptr_t g_ecam2a_va;
 static uintptr_t g_tcsr4ln_va;
-static uintptr_t g_gpio_va;
 static uintptr_t g_gcc_va;
 static uintptr_t g_cmd_db_va;
 static uintptr_t g_rsc_va;
@@ -326,8 +325,7 @@ static int map_common_registers(void) {
     if (g_common_maps_ready) {
         return 0;
     }
-    if (map_window(GCC_PHYS, GCC_SIZE, 0, &g_gcc_va) ||
-        map_window(PCIE4_GPIO_PHYS, PCIE4_GPIO_SIZE, 0, &g_gpio_va)) {
+    if (map_window(GCC_PHYS, GCC_SIZE, 0, &g_gcc_va)) {
         return -1;
     }
     g_common_maps_ready = true;
@@ -384,39 +382,27 @@ static int map_power_registers(void) {
     return 0;
 }
 
-/* ---- TLMM GPIO helpers -------------------------------------------------- */
-
-static inline uintptr_t gpio_reg(unsigned global_gpio) {
-    if (global_gpio < 128u) {
-        return g_gpio_va + (uintptr_t)global_gpio * 0x1000u;
-    }
-    return g_gpio_va + (uintptr_t)(global_gpio - 128u) * 0x1000u;
-}
+/* ---- GPIO helpers ------------------------------------------------------- */
 
 static void perst(bool deassert) {
-    uintptr_t gpio = gpio_reg(141);
-    update(gpio + 4, BIT(1), deassert ? BIT(1) : 0);
-    /* Pull disable, GPIO mode, output enable. */
-    update(gpio, 0x3fu | BIT(9), 0x200u);
+    gpio_output(0, 141, deassert ? 1u : 0u);
+    gpio_pull(0, 141, GPIO_PULL_NONE);
+    gpio_config(0, 141, GPIO_FUNC_OUTPUT);
 }
 
 static void configure_link_pins(void) {
-    uintptr_t wake = gpio_reg(139);
-    uintptr_t clkreq = gpio_reg(140);
     /* GPIO139 WAKE#: GPIO input, pull-up. */
-    update(wake, 0x3fu | BIT(9), 0x3u);
+    gpio_config(0, 139, GPIO_FUNC_INPUT);
+    gpio_pull(0, 139, GPIO_PULL_UP);
     /* GPIO140 CLKREQ#: pcie4_clkreq mux (1), pull-up, input. */
-    update(clkreq, 0x3fu | BIT(9), 0x7u);
+    gpio_config(0, 140, GPIO_FUNC_ALTF1);
+    gpio_pull(0, 140, GPIO_PULL_UP);
 }
 
 static void radio_set(unsigned pin, bool on) {
-    uintptr_t gpio = gpio_reg(pin);
-    if (on) {
-        update(gpio + 4, 0, BIT(1));
-    } else {
-        update(gpio + 4, BIT(1), 0);
-    }
-    update(gpio, 0x3fu | BIT(9), 0x200u);
+    gpio_output(0, pin, on ? 1u : 0u);
+    gpio_pull(0, pin, GPIO_PULL_NONE);
+    gpio_config(0, pin, GPIO_FUNC_OUTPUT);
 }
 
 static int radio_disable(void) {
@@ -434,7 +420,7 @@ static int radio_enable(void) {
     radio_set(134, true);
     pcie_delay_us(100000);
     for (unsigned pin = 133; pin <= 134; pin++) {
-        if (!(rd(gpio_reg(pin) + 4) & BIT(1))) {
+        if (!gpio_sc8280xp_output_level(pin)) {
             return -1;
         }
     }
@@ -1111,9 +1097,11 @@ static int pcie4_bringup_attempt(unsigned generation) {
                     "perst=%08x radios=%08x/%08x/%08x\n",
                     rd(g_parf_va + PARF_LTSSM), rd(g_dbi_va + 0x728),
                     rd(g_dbi_va + 0x72c), rd(pcs + 0x14), rd(phy + 0x11e4),
-                    rd(gpio_reg(140) + 4), rd(gpio_reg(139) + 4),
-                    rd(gpio_reg(141) + 4), rd(gpio_reg(132) + 4),
-                    rd(gpio_reg(133) + 4), rd(gpio_reg(134) + 4));
+                    gpio_sc8280xp_output_level(140),
+                    gpio_input(0, 139), gpio_sc8280xp_output_level(141),
+                    gpio_sc8280xp_output_level(132),
+                    gpio_sc8280xp_output_level(133),
+                    gpio_sc8280xp_output_level(134));
             goto fail;
         }
     }
@@ -1163,22 +1151,18 @@ int sc8280xp_pcie_power_on(unsigned max_generation) {
 /* ---- PCIe2A (NVMe M.2 slot) bring-up ------------------------------------ */
 
 static void pcie2a_perst(bool deassert) {
-    uintptr_t gpio = gpio_reg(143);
-    update(gpio + 4, BIT(1), deassert ? BIT(1) : 0);
-    update(gpio, 0x3fu | (7u << 6) | BIT(9), 0x80u | 0x200u);
+    gpio_output(0, 143, deassert ? 1u : 0u);
+    gpio_sc8280xp_config_mux(143, 0, 0, 2, 1);
 }
 
 static void pcie2a_configure_pins(void) {
-    uintptr_t clkreq = gpio_reg(142);
-    uintptr_t wake = gpio_reg(145);
-    update(clkreq, 0x3fu | (7u << 6) | BIT(9), 0x80u | 0x6u);
-    update(wake, 0x3fu | (7u << 6) | BIT(9), 0x80u | 0x2u);
+    gpio_sc8280xp_config_mux(142, 1, 2, 2, 0);
+    gpio_sc8280xp_config_mux(145, 0, 2, 2, 0);
 }
 
 static void pcie2a_nvme_regulator(bool on) {
-    uintptr_t gpio = gpio_reg(135);
-    update(gpio + 4, BIT(1), on ? BIT(1) : 0);
-    update(gpio, 0x3fu | (7u << 6) | BIT(9), 0x80u | 0x200u);
+    gpio_output(0, 135, on ? 1u : 0u);
+    gpio_sc8280xp_config_mux(135, 0, 0, 2, 1);
 }
 
 static bool pcie2a_four_lane(void) {
@@ -1368,8 +1352,8 @@ static int pcie2a_bringup(unsigned generation) {
         pcie_log("pcie: PCIe2A link timeout ltssm=%08x phy=%08x "
                  "gpio135/142/143/145=%08x/%08x/%08x/%08x\n",
                  rd(g_parf2a_va + PARF_LTSSM), rd(pcs + 0x14),
-                 rd(gpio_reg(135) + 4), rd(gpio_reg(142)),
-                 rd(gpio_reg(143) + 4), rd(gpio_reg(145) + 4));
+                 gpio_sc8280xp_output_level(135), gpio_input(0, 142),
+                 gpio_sc8280xp_output_level(143), gpio_input(0, 145));
         goto fail;
     }
     g_pcie2a_up = true;

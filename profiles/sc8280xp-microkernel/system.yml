@@ -162,6 +162,14 @@ assembly:
       component: camera-sc8280xp@0.1.0
       domain: camera-test
       interfaces: [camera.v1]
+    gpio0:
+      component: gpio-sc8280xp@0.1.0
+      domain: camera-test
+      interfaces: [gpio.v1]
+    i2c0:
+      component: i2c-sc8280xp@0.1.0
+      domain: camera-test
+      interfaces: [i2c.v1]
     pwr0:
       component: power-gaokun3@0.1.0
       domain: power-test
@@ -308,6 +316,14 @@ assembly:
     - { from: bt-test, requires: bluetooth.v1, to: bt0, binding: direct }
     - { from: camera-test, requires: camera.v1, to: cam0, binding: direct }
     - { from: power-test, requires: power.v1, to: pwr0, binding: direct }
+    - { from: cam0, requires: gpio.v1, to: gpio0, binding: direct }
+    - { from: cam0, requires: i2c.v1, to: i2c0, binding: direct }
+    - { from: pwr0, requires: gpio.v1, to: gpio0, binding: direct }
+    - { from: pwr0, requires: i2c.v1, to: i2c0, binding: direct }
+    - { from: bt0, requires: gpio.v1, to: gpio0, binding: direct }
+    - { from: touch0, requires: gpio.v1, to: gpio0, binding: direct }
+    - { from: pcie4, requires: gpio.v1, to: gpio0, binding: direct }
+    - { from: pcie2a, requires: gpio.v1, to: gpio0, binding: direct }
 
 policy:
   network: deny

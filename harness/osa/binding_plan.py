@@ -357,6 +357,21 @@ def collect_layout(root: Path, plan: dict) -> dict:
             for name, instance in instances.items()
             if instance.get("domain") == app_id
         ]
+        # A driver compiled into this app may itself require another
+        # interface (for example camera -> gpio/i2c).  Follow the link graph
+        # from the app entry so those direct providers are described in the
+        # generated per-app binding table too.
+        reachable_names: set[str] = {entry_name}
+        changed = True
+        while changed:
+            changed = False
+            for link in links:
+                if str(link.get("consumer") or "") not in reachable_names:
+                    continue
+                provider_name = str(link.get("provider") or "")
+                if provider_name and provider_name not in reachable_names:
+                    reachable_names.add(provider_name)
+                    changed = True
 
         all_devices: list[dict] = []
         grants: list[int] = []
@@ -395,7 +410,7 @@ def collect_layout(root: Path, plan: dict) -> dict:
                 )
 
             for link in links:
-                if link.get("consumer") != entry_name:
+                if link.get("consumer") not in reachable_names:
                     continue
                 if link.get("interface") != interface_id:
                     continue

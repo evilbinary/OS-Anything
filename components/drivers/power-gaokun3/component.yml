@@ -9,7 +9,7 @@ id: power-gaokun3
 role: driver
 version: 0.1.0
 status: experimental
-description: "SC8280XP / Huawei MateBook E Go (gaokun3) 电源驱动（power.v1）：TLMM GPIO36/37 开漏位模拟 I2C15 访问 0x38 EC，采样电池容量/电压/电流/AC/充电状态并校验采样一致性。"
+description: "SC8280XP / Huawei MateBook E Go (gaokun3) 电源驱动（power.v1）：基于 gpio.v1 控制 GPIO173/41，通过 i2c.v1 访问 GPIO36/37 上的 0x38 EC，采样电池容量/电压/电流/AC/充电状态并校验采样一致性。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -17,7 +17,7 @@ targets: [metal]
 toolchains: [aarch64-none-elf]
 
 provides: [power.v1]
-requires: [runtime.v1]
+requires: [runtime.v1, gpio.v1, i2c.v1]
 
 protocol: platform
 matches:

@@ -17,7 +17,7 @@ targets: [metal]
 toolchains: [aarch64-none-elf]
 
 provides: [bluetooth.v1]
-requires: [runtime.v1]
+requires: [runtime.v1, gpio.v1]
 
 protocol: platform
 matches:

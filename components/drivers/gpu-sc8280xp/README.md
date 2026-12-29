@@ -168,6 +168,12 @@ mesa offscreen ok rc=0 screen=1 ctx=1 tex=1 clear=1 read=1 pixel=4080bfff stride
 
 ## 相邻外设驱动（2026-12-29 新增，已真机验证）
 
+- `components/drivers/gpio-sc8280xp`：SC8280XP TLMM GPIO 驱动，提供
+  `gpio.v1`，集中承载 camera/power/bt/pcie/touch 的引脚配置、上下拉和输入
+  输出，并导出触摸屏所需的边沿锁存扩展接口。
+- `components/drivers/i2c-sc8280xp`：SC8280XP 开漏 GPIO bit-bang I2C 主控制器
+  驱动，基于 `gpio.v1` 提供 `i2c.v1`，扩展 `i2c_transfer` 组合写读供 HI846
+  16-bit 寄存器访问与 EC 帧协议使用。
 - `components/drivers/nvme-sc8280xp`：SC8280XP PCIe2A（NVMe M.2）轮询块
   驱动，提供 `block.v1`；PCIe2A 主机控制器复用 `pcie-sc8280xp`（支持
   PCIe4 + PCIe2A）。

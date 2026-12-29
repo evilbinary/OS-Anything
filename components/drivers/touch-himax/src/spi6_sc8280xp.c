@@ -13,7 +13,7 @@
 #include "spi6_sc8280xp.h"
 
 #include "mk.h"
-#include "tlmm_gpio_sc8280xp.h"
+#include "gpio.h"
 #include "touch_himax_log.h"
 #include "touch_himax.h"
 
@@ -125,14 +125,14 @@ static int spi_clocks_on(void) {
 
 static void spi_pins_init(void) {
     /* MISO 154 / MOSI 155 / CLK 156 / CS 157 -> qup6 (func 1). */
-    tlmm_gpio_sc8280xp_config(154, TLMM_GPIO_FUNC_ALTF1);
-    tlmm_gpio_sc8280xp_config(155, TLMM_GPIO_FUNC_ALTF1);
-    tlmm_gpio_sc8280xp_config(156, TLMM_GPIO_FUNC_ALTF1);
-    tlmm_gpio_sc8280xp_config(157, TLMM_GPIO_FUNC_ALTF1);
-    tlmm_gpio_sc8280xp_pull(154, TLMM_GPIO_PULL_DOWN);
-    tlmm_gpio_sc8280xp_pull(155, TLMM_GPIO_PULL_NONE);
-    tlmm_gpio_sc8280xp_pull(156, TLMM_GPIO_PULL_NONE);
-    tlmm_gpio_sc8280xp_pull(157, TLMM_GPIO_PULL_NONE);
+    gpio_config(0, 154, GPIO_FUNC_ALTF1);
+    gpio_config(0, 155, GPIO_FUNC_ALTF1);
+    gpio_config(0, 156, GPIO_FUNC_ALTF1);
+    gpio_config(0, 157, GPIO_FUNC_ALTF1);
+    gpio_pull(0, 154, GPIO_PULL_DOWN);
+    gpio_pull(0, 155, GPIO_PULL_NONE);
+    gpio_pull(0, 156, GPIO_PULL_NONE);
+    gpio_pull(0, 157, GPIO_PULL_NONE);
 }
 
 static int spi_engine_init(void) {

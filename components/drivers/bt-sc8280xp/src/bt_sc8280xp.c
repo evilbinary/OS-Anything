@@ -13,6 +13,8 @@
 
 #include "bluetooth.h"
 #include "bluetooth_ops.h"
+#include "gpio.h"
+#include "gpio_sc8280xp.h"
 #include "libuser.h"
 #include "mk.h"
 
@@ -26,8 +28,6 @@
 #define BT_UART_SIZE 0x4000u
 #define BT_GCC_PA 0x00100000ULL
 #define BT_GCC_SIZE 0x100000u
-#define BT_TLMM_PA 0x0f100000ULL
-#define BT_TLMM_SIZE 0x100000u
 #define BT_QUP_PA 0x009c0000ULL
 #define BT_QUP_SIZE 0x4000u
 #define BT_FUSE_PA 0x00784000ULL
@@ -57,7 +57,6 @@
 typedef struct {
     uintptr_t uart;
     uintptr_t gcc;
-    uintptr_t tlmm;
     uintptr_t qup;
     unsigned tx_fifo;
     unsigned rx_fifo;
@@ -170,10 +169,6 @@ static void reg_mask(uintptr_t base, uint32_t off, uint32_t clear,
     reg_write(base, off, (reg_read(base, off) & ~clear) | set);
 }
 
-static uintptr_t tlmm_pin(unsigned pin) {
-    return g_bt.hw.tlmm + (uintptr_t)pin * 0x1000u;
-}
-
 static int reg_poll_clear(uintptr_t base, uint32_t off, uint32_t mask,
                           unsigned timeout_ms) {
     uint64_t end = bt_ms() + timeout_ms;
@@ -197,9 +192,8 @@ static int bt_hw_map(void) {
     }
     g_bt.hw.uart = (uintptr_t)map_region(BT_UART_PA, BT_UART_SIZE);
     g_bt.hw.gcc = (uintptr_t)map_region(BT_GCC_PA, BT_GCC_SIZE);
-    g_bt.hw.tlmm = (uintptr_t)map_region(BT_TLMM_PA, BT_TLMM_SIZE);
     g_bt.hw.qup = (uintptr_t)map_region(BT_QUP_PA, BT_QUP_SIZE);
-    if (!g_bt.hw.uart || !g_bt.hw.gcc || !g_bt.hw.tlmm || !g_bt.hw.qup) {
+    if (!g_bt.hw.uart || !g_bt.hw.gcc || !g_bt.hw.qup) {
         bt_note_error("MMIO map failed");
         return -1;
     }
@@ -211,10 +205,10 @@ int bt_reset(unsigned int enable) {
     if (bt_hw_map() != 0) {
         return -1;
     }
-    uintptr_t pin = tlmm_pin(BT_GPIO_EN);
-    uint32_t io = reg_read(pin, 4);
-    reg_write(pin, 4, enable ? (io | 2u) : (io & ~2u));
-    reg_write(pin, 0, (reg_read(pin, 0) & ~0x3ffu) | (7u << 6) | (1u << 9));
+    gpio_output(0, BT_GPIO_EN, enable ? 1u : 0u);
+    gpio_pull(0, BT_GPIO_EN, GPIO_PULL_NONE);
+    gpio_config(0, BT_GPIO_EN, GPIO_FUNC_OUTPUT);
+    gpio_sc8280xp_set_drive(BT_GPIO_EN, 7u);
     return 0;
 }
 
@@ -823,9 +817,7 @@ static int uart_open_transport(void) {
         unsigned pull = pin == BT_GPIO_CTS ? 2u
                         : pin == BT_GPIO_RX ? 3u
                                             : 0u;
-        uint32_t off = pin * 0x1000u;
-        reg_write(g_bt.hw.tlmm, off,
-                  (reg_read(g_bt.hw.tlmm, off) & ~0x3ffu) | 4u | pull);
+        gpio_sc8280xp_config_mux(pin, 1u, pull, 0u, 0);
     }
     if (reg_read(g_bt.hw.uart, 0x40) & 1u) {
         reg_write(g_bt.hw.uart, 0x604, 2);
