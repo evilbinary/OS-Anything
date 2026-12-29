@@ -103,7 +103,42 @@ BO/fence/job 状态、DRM 兼容层和 Mesa 适配分别在 `system/gpu`、
 - 所有芯片参数/固件/寄存器都在 `gpu-sc8280xp` 后端；`gpu` 服务不包含板级
   地址或厂商 UAPI。
 
-### 6. 红线与调试约定
+### 6. 真实 Mesa EGL/GBM/GLES 前端与茶壶窗口链路
+
+- **目标**：应用不再直接调用 Gallium 内部结构，而是链接 Mesa 自带的
+  EGL/GLESv2/GBM + GLAPI/GLSL/NIR/state tracker/freedreno 静态库
+  （`liboa_mesa.a`），通过 `liboa-drm` 的 msm 薄 ioctl adapter 进入
+  `gpu-low.v1`。
+- **构建**：`components/thirdparty/mesa/ya.py` 生成 freedreno 头文件并
+  编译完整 Mesa 前端；必须保留 `-fno-strict-aliasing` 与 `-DNDEBUG`；
+  A690 通过 `FD_GPU_ID=690`/`GPUId(690)` 识别；应用使用
+  `port/mesa_user.ld` 链接。
+- **GBM 静态后端**：OSA 不使用动态库加载。`component.yml` 通过
+  `third_party.patches` 应用 `port/patches/0001-osa-static-gbm-backend.patch`，
+  使 `load_backend_by_name("dri")` 直接调用进程内 `gbmint_get_backend()`，
+  不再 `dlopen("dri_gbm.so")`。
+- **musl `dlopen/dlsym/dlerror/dl_iterate_phdr`**：使用 musl 自带
+  `src/ldso` 的静态 stub（真实符号，无自定义兼容层）；删除
+  `nsh_os_shim.c` 中重复的 `dlsym/dl_iterate_phdr` 定义；补齐 musl
+  `thread/__tls_get_addr.c` 与 `math/log_data.c`。
+- **`fstat` 字符设备**：`gbm_create_device()` 要求
+  `S_ISCHR(st_mode)`；libuser 虚拟 fd 的 `oa_fd_stub_fstat()` 返回
+  `type=5`，musl `stat_from_oa()`/`statx` 将 `type==5` 映射为 `S_IFCHR`。
+- **测试路径**：`mesa-egl-test` 使用
+  `eglGetPlatformDisplay(EGL_PLATFORM_SURFACELESS_MESA, ...)` + pbuffer +
+  GLES2 clear/readback；`mesa-gles-test` 使用真实
+  `gbm_create_device()` + `GBM_FORMAT_XRGB8888` + `eglGetPlatformDisplay(
+  EGL_PLATFORM_GBM_MESA, ...)` + `eglCreateWindowSurface()` + shader/VBO
+  三角形并校验 `gbm_surface_lock_front_buffer()` 元数据；
+  `mesa-teapot` 用真实 Gallium 管线渲染 Utah 茶壶（512x512 离屏 RGBA，
+  VS MVP/法线旋转、FS 逐像素光照、深度缓冲），读回后通过 xclient 显示在
+  桌面窗口，并保留 `/fat/TEAPOT.PPM` 与截图 dump。
+- **注意**：`FD_MESA_DEBUG=notile` 仍用于当前未验证的 tiled/staging 路径
+  规避；teapot 读回纹理使用 `PIPE_BIND_LINEAR`；`liboa-drm` 提交前回收已完成
+  GPU fence（`msm_fences_reap`）。新构建二进制需在真机重新验证 EGL/GLES 与
+  窗口茶壶。
+
+### 7. 红线与调试约定
 
 - Q8B 驱动只作为硬件行为和寄存器参考，不搬运其实现代码。
 - 不要读取 3D block 寄存器 `idx >= 32`：会锁死 SoC 总线并触发整机复位。
@@ -127,6 +162,24 @@ mesa offscreen ok rc=0 screen=1 ctx=1 tex=1 clear=1 read=1 pixel=4080bfff stride
 ## 当前边界
 
 - 已跑通 A690 上电/GMU/CP、`gpu.v1` 桌面合成、`gpu-low.v1` BO/提交/fence，
-  以及 Mesa freedreno 64×64 离屏 3D clear + 全屏红三角形读回；
-- 尚未接入 xclient 窗口上屏、连续帧渲染与 EGL surfaceless/xclient 直接渲染；
+  Mesa freedreno 离屏 3D，以及 Gallium 茶壶连续帧渲染和 xclient 窗口上屏；
+- 真实 Mesa EGL surfaceless / GBM+EGL+GLES 前端已链接成功，但需要重新在
+  真机验证新构建二进制；xclient 直接 EGL 渲染尚未接入；
 - 调试用临时诊断代码（内核/用户态）不要留在最终镜像中。
+
+## 相邻外设驱动（2026-12-29 新增，待真机验证）
+
+- `components/drivers/nvme`：SC8280XP PCIe2A（NVMe M.2）轮询块驱动，提供
+  `block.v1`；PCIe2A 主机控制器复用 `pcie-sc8280xp`（支持 PCIe4 + PCIe2A）。
+- `components/drivers/snd-sc8280xp`：ADSP PAS 1 固件启动、GLINK/AudioReach
+  48 kHz 立体声 S16_LE 播放图、LPASS SoundWire + WSA8835-v2、APPS SMMU PCM
+  DMA；`audio.v1`，测试应用 `sound-test`。
+- `components/drivers/bt-sc8280xp`：WCN6855 GENI UART2 115200 RTS/CTS、
+  QCA H4/HPS UART patch/NVM 下载与 HCI 命令/事件；`bluetooth.v1`，测试应用
+  `bt-test`。
+- `components/drivers/camera-sc8280xp`：HI846（CCI2 位模拟 I2C）+ CAMCC +
+  CSIPHY3/CSID3/VFE3 RDI0 + APPS SMMU RAW10 1280x720；`camera.v1`，测试应用
+  `camera-test`。
+- `components/drivers/power-gaokun3`：GPIO36/37 位模拟 I2C15 访问 0x38 EC，
+  采样电池容量/电压/电流/AC/充电状态；`power.v1`，测试应用 `power-test`。
+  RTC（PMK8350/SDAM6）与 VADC/thermal 尚未移植。
