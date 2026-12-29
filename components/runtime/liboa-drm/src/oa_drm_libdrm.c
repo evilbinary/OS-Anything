@@ -366,14 +366,14 @@ int drmIoctl(int fd, unsigned long request, void *arg) {
 }
 
 int drmGetCap(int fd, uint64_t capability, uint64_t *value) {
-    (void)fd;
-    (void)capability;
     if (!value) {
         return -22;
     }
-    /* No syncobj/timeline/dumb-buffer features advertised for now. */
-    *value = 0;
-    return 0;
+    oa_drm_file_t *file = oa_drm_file_from_fd(fd);
+    if (!file) {
+        return -22;
+    }
+    return oa_drm_file_get_cap(file, capability, value);
 }
 
 int drmPrimeFDToHandle(int fd, int prime_fd, unsigned int *handle) {

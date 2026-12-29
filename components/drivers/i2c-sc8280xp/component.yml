@@ -1,0 +1,47 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-29
+
+apiVersion: osa/v0
+kind: Component
+id: i2c-sc8280xp
+role: driver
+version: 0.1.0
+status: experimental
+description: "SC8280XP 开漏 GPIO bit-bang I2C 主控制器驱动（i2c.v1）：基于 gpio.v1，支持 7-bit 地址原始读写、寄存器读写和 write→repeated-start→read 组合传输。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+language: c
+targets: [metal]
+toolchains: [aarch64-none-elf]
+
+provides: [i2c.v1]
+requires: [runtime.v1, gpio.v1]
+
+architectures: [arm64]
+
+protocol: platform
+matches:
+  - "gpio:i2c-bitbang"
+resources:
+  mmio: false
+  irq: 0
+  dma: false
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/i2c_sc8280xp.c
+    include:
+      - ../../common/include
+    description: SC8280XP GPIO bit-banged I2C master driver
+    user:
+      source: src/i2c_sc8280xp.c
+      include:
+        - ../../common/include

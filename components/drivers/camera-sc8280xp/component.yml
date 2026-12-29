@@ -1,0 +1,63 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-29
+
+apiVersion: osa/v0
+kind: Component
+id: camera-sc8280xp
+role: driver
+version: 0.1.0
+status: experimental
+description: "SC8280XP / Huawei MateBook E Go (gaokun3) HI846 摄像头 EL0 驱动（camera.v1）：CAMCC PLL/GDSC/时钟、RPMh 电源/BCM/传感器 LDO、CCI2 位模拟 I2C、HI846 1280x720 RAW10、CSIPHY3->CSID3->VFE3 RDI0 和 APPS SMMU DMA。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [metal]
+toolchains: [aarch64-none-elf]
+
+provides: [camera.v1]
+requires: [runtime.v1, gpio.v1, i2c.v1]
+
+protocol: platform
+matches:
+  - "mmio:0x0ad00000"
+  - "mmio:0x0ac5c000"
+resources:
+  mmio: true
+  irq: 0
+  dma: true
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/camera_sc8280xp.c
+    sources:
+      - src/cam_hw.c
+      - src/cam_cc.c
+      - src/cam_rails.c
+      - src/cam_sensor.c
+      - src/cam_csi.c
+      - src/cam_smmu.c
+    include:
+      - ../../common/include
+      - src
+    description: SC8280XP HI846 + CAMSS camera driver
+    user:
+      source: src/camera_sc8280xp.c
+      sources:
+        - src/cam_hw.c
+        - src/cam_cc.c
+        - src/cam_rails.c
+        - src/cam_sensor.c
+        - src/cam_csi.c
+        - src/cam_smmu.c
+      include:
+        - ../../common/include
+        - src

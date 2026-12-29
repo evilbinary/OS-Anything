@@ -329,11 +329,23 @@ def _add_bin_paths(env: dict) -> dict:
     return env
 
 
+_RESOLVED_PATHS: dict[str, Path] = {}
+
+
+def _resolve_path(path: Path) -> Path:
+    text = str(path)
+    resolved = _RESOLVED_PATHS.get(text)
+    if resolved is None:
+        resolved = path.resolve()
+        _RESOLVED_PATHS[text] = resolved
+    return resolved
+
+
 def _unique(paths: list[Path]) -> list[Path]:
     seen = set()
     out = []
     for path in paths:
-        key = path.resolve()
+        key = _resolve_path(path)
         if key in seen:
             continue
         seen.add(key)
@@ -1115,6 +1127,18 @@ def _write_kernel_apps_header(
 
 
 def _write_user_elf_c(path: Path, symbol: str, data: bytes) -> None:
+    digest = hashlib.sha256()
+    digest.update(symbol.encode("utf-8"))
+    digest.update(b"\0")
+    digest.update(data)
+    signature = f"{symbol} {len(data)} {digest.hexdigest()}\n"
+    stamp = Path(str(path) + ".sha256")
+    if path.is_file():
+        try:
+            if stamp.read_text(encoding="utf-8") == signature:
+                return
+        except OSError:
+            pass
     lines = [f"const unsigned char {symbol}[] = {{"]
     for offset in range(0, len(data), 16):
         chunk = data[offset:offset + 16]
@@ -1122,6 +1146,10 @@ def _write_user_elf_c(path: Path, symbol: str, data: bytes) -> None:
     lines.append("};")
     lines.append(f"const unsigned long {symbol}_size = {len(data)};")
     util.write_text_if_changed(path, "\n".join(lines) + "\n")
+    try:
+        stamp.write_text(signature, encoding="utf-8")
+    except OSError:
+        pass
 
 
 def _disk_args(run_cfg: dict, prefix: str) -> str:
@@ -1699,6 +1727,89 @@ def _build_fingerprint(
     return digest.hexdigest()
 
 
+def _probe_build_cache(
+    root: Path,
+    family: dict,
+    system: dict,
+    plan: dict,
+    toolchain: dict,
+    out_dir: Path,
+    implementation_name: str,
+) -> tuple[str, dict | None]:
+    fingerprint = _build_fingerprint(
+        root, family, system, plan, toolchain, implementation_name
+    )
+    image_dir = out_dir / "image"
+    manifest_path = image_dir / "manifest.yml"
+    fingerprint_path = out_dir / "build" / "fingerprint.txt"
+    if not fingerprint_path.is_file() or not manifest_path.is_file():
+        return fingerprint, None
+    try:
+        if fingerprint_path.read_text(encoding="utf-8").strip() != fingerprint:
+            return fingerprint, None
+    except OSError:
+        return fingerprint, None
+    try:
+        manifest = util.load_yaml(manifest_path)
+    except Exception:
+        manifest = None
+    if not isinstance(manifest, dict):
+        return fingerprint, None
+    image_name = manifest.get("image")
+    binary_name = manifest.get("binary")
+    load_name = (manifest.get("load") or {}).get("binary")
+    required = [
+        image_dir / str(name)
+        for name in (
+            image_name,
+            binary_name,
+            load_name,
+            manifest.get("loader"),
+            manifest.get("kernel"),
+        )
+        if name
+    ]
+    if manifest.get("run"):
+        required.append(image_dir / str(manifest["run"]))
+    for disk in (manifest.get("run_config") or {}).get("disks") or []:
+        if disk.get("file"):
+            required.append(image_dir / str(disk["file"]))
+    if not required or not all(path.is_file() for path in required):
+        return fingerprint, None
+    return fingerprint, {
+        "ok": True,
+        "built": int(manifest.get("built") or 0),
+        "skipped": 0,
+        "cached": True,
+        "errors": [],
+        "manifest": manifest,
+        "manifest_path": str(manifest_path),
+        "image_dir": str(image_dir),
+        "launcher": None,
+    }
+
+
+def get_cached_build_result(
+    root: Path,
+    family: dict,
+    system: dict,
+    plan: dict,
+    toolchain: dict,
+    out_dir: Path,
+    implementation_name: str = "default",
+) -> dict | None:
+    _, cached = _probe_build_cache(
+        Path(root),
+        family,
+        system,
+        plan,
+        toolchain,
+        Path(out_dir),
+        implementation_name,
+    )
+    return cached
+
+
 def build(
     root: Path,
     family: dict,
@@ -1772,55 +1883,12 @@ def build(
         "-fdata-sections",
     ]
 
-    fingerprint = _build_fingerprint(
-        root, family, system, plan, toolchain, implementation_name
+    fingerprint, cached_result = _probe_build_cache(
+        root, family, system, plan, toolchain, out_dir, implementation_name
     )
-    image_dir = out_dir / "image"
-    manifest_path = image_dir / "manifest.yml"
-    fingerprint_path = out_dir / "build" / "fingerprint.txt"
-    if fingerprint_path.is_file() and manifest_path.is_file():
-        try:
-            cached = fingerprint_path.read_text(encoding="utf-8").strip() == fingerprint
-        except OSError:
-            cached = False
-        if cached:
-            try:
-                manifest = util.load_yaml(manifest_path)
-            except Exception:
-                manifest = None
-            if isinstance(manifest, dict):
-                image_name = manifest.get("image")
-                binary_name = manifest.get("binary")
-                load_name = (manifest.get("load") or {}).get("binary")
-                required = [
-                    image_dir / str(name)
-                    for name in (
-                        image_name,
-                        binary_name,
-                        load_name,
-                        manifest.get("loader"),
-                        manifest.get("kernel"),
-                    )
-                    if name
-                ]
-                if manifest.get("run"):
-                    required.append(image_dir / str(manifest["run"]))
-                for disk in (manifest.get("run_config") or {}).get("disks") or []:
-                    if disk.get("file"):
-                        required.append(image_dir / str(disk["file"]))
-                if required and all(path.is_file() for path in required):
-                    report(100, "缓存命中")
-                    return {
-                        "ok": True,
-                        "built": int(manifest.get("built") or 0),
-                        "skipped": 0,
-                        "cached": True,
-                        "errors": [],
-                        "manifest": manifest,
-                        "manifest_path": str(manifest_path),
-                        "image_dir": str(image_dir),
-                        "launcher": None,
-                    }
+    if cached_result is not None:
+        report(100, "缓存命中")
+        return cached_result
 
     boot_ref = (
         (family.get("build") or {}).get("boot")
@@ -2124,11 +2192,12 @@ def build(
             spec.resolve_component_path(root, lib_dir, lib, src, progress=report_download)
             for src in (impl.get("sources") or lib_user.get("sources") or [])
         )
+        lib_command_includes = _unique(lib_includes + user_includes)
         for lib_source_index, lib_src in enumerate(lib_sources):
             suffix = "" if len(lib_sources) == 1 else f"-{lib_source_index}"
             lib_obj = build_dir / f"libuser-{lib_id}{suffix}.o"
             command = [compiler, *user_gc_cflags, *info_flags]
-            for include in _unique(lib_includes + user_includes):
+            for include in lib_command_includes:
                 command += ["-I", str(include)]
             command += ["-c", str(lib_src), "-o", str(lib_obj)]
             lib_jobs.append(
@@ -2162,9 +2231,16 @@ def build(
     user_specs: list[dict] = []
     if assembly_plan:
         try:
-            providers = assembly.providers(assembly_plan)
             user_specs = [
-                _resolve_user_app(root, entry, providers, arch, progress=report_download)
+                _resolve_user_app(
+                    root,
+                    entry,
+                    assembly.providers_for(
+                        assembly_plan, str(entry.get("id") or "")
+                    ),
+                    arch,
+                    progress=report_download,
+                )
                 for entry in app_entries
             ]
         except Exception as exc:
@@ -2935,6 +3011,7 @@ def build(
         (image_dir / "LOAD.txt").write_text("\n".join(load_lines) + "\n", encoding="utf-8")
     manifest_path = image_dir / "manifest.yml"
     util.save_yaml(manifest_path, manifest)
+    fingerprint_path = out_dir / "build" / "fingerprint.txt"
     fingerprint_path.parent.mkdir(parents=True, exist_ok=True)
     fingerprint_path.write_text(fingerprint + "\n", encoding="utf-8")
 

@@ -26,6 +26,7 @@ static unsigned int g_start_cpus;
 static unsigned int g_timer_hz;
 static unsigned int g_timer_irq = 30;
 static unsigned int g_ipi_irq;
+static unsigned int g_tlb_ipi_irq;
 static unsigned int g_mpidr_shift;
 static unsigned int g_psci_smc;
 static void *g_vector;
@@ -238,6 +239,9 @@ static void smp_secondary_main(unsigned long cpu) {
     intc_cpu_init();
     intc_enable(g_timer_irq);
     intc_enable(g_ipi_irq);
+    if (g_tlb_ipi_irq) {
+        intc_enable(g_tlb_ipi_irq);
+    }
     smp_timer_rearm();
     g_dbg_stage[cpu] = 4;
 
@@ -278,18 +282,19 @@ int smp_configure(unsigned int timer_irq, unsigned int mpidr_shift,
 }
 
 int smp_init(unsigned int cpus, unsigned int start_cpus, void *vector,
-             unsigned int timer_hz, unsigned int ipi_irq, const char *tag,
+             unsigned int timer_hz, unsigned int ipi_irq,
+             unsigned int tlb_ipi_irq, const char *tag,
              smp_secondary_fn secondary) {
     if (cpus == 0 || cpus > OA_SMP_MAX_CPUS || start_cpus == 0 ||
         start_cpus > cpus || !vector || timer_hz == 0 || ipi_irq >= 1020 ||
-        !tag) {
+        (tlb_ipi_irq && tlb_ipi_irq >= 1020) || !tag) {
         return -22;
     }
     if (g_cpus != 0) {
         if (g_cpus != cpus || g_start_cpus != start_cpus ||
             g_vector != vector || g_timer_hz != timer_hz ||
-            g_ipi_irq != ipi_irq || g_tag != tag ||
-            g_secondary != secondary) {
+            g_ipi_irq != ipi_irq || g_tlb_ipi_irq != tlb_ipi_irq ||
+            g_tag != tag || g_secondary != secondary) {
             return -16;
         }
         return 0;
@@ -298,6 +303,7 @@ int smp_init(unsigned int cpus, unsigned int start_cpus, void *vector,
     g_start_cpus = start_cpus;
     g_timer_hz = timer_hz;
     g_ipi_irq = ipi_irq;
+    g_tlb_ipi_irq = tlb_ipi_irq;
     g_vector = vector;
     g_tag = tag;
     g_secondary = secondary;
@@ -373,6 +379,9 @@ int smp_start(void) {
     for (unsigned int cpu = 1; cpu < g_start_cpus; cpu++) {
         smp_log_cpu(cpu, " ready", 0);
         smp_log_cpu(cpu, " id", (unsigned long)g_cpu_ids[cpu]);
+    }
+    if (g_tlb_ipi_irq) {
+        intc_enable(g_tlb_ipi_irq);
     }
     return 0;
 }

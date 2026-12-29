@@ -1,0 +1,88 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+
+apiVersion: osa/v0
+kind: Interface
+id: bluetooth.v1
+version: 1.0.0
+status: draft
+summary: 通用 HCI 蓝牙控制器接口。驱动负责传输层、固件加载和初始化，提供状态查询、原始 HCI 命令与事件读取。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+types:
+  bt_status_t:
+    kind: struct
+    fields:
+      - { name: ready, type: u32 }
+      - { name: board, type: u32 }
+      - { name: product, type: u32 }
+      - { name: soc, type: u32 }
+      - { name: rom, type: u32 }
+      - { name: patch, type: u32 }
+      - { name: commands, type: u32 }
+      - { name: events, type: u32 }
+      - { name: address, type: "u8[6]" }
+      - { name: firmware, type: "char[32]" }
+      - { name: nvm, type: "char[32]" }
+      - { name: last_error, type: "char[48]" }
+
+methods:
+  - name: bt_init
+    summary: 初始化传输与控制器固件（下载 patch/NVM、禁用日志、HCI Reset）。
+    inputs: []
+    output: i32
+    side_effects: external
+    errors: [OA_ENODEV, OA_EPIPE, OA_ETIMEDOUT]
+    invariants:
+      - 只切换 BT_EN，不关闭共享射频供电轨
+
+  - name: bt_get_status
+    summary: 读取控制器与驱动状态快照。
+    inputs:
+      - { name: out, type: "bt_status_t*" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+    invariants:
+      - out 非空
+
+  - name: bt_command
+    summary: 发送一条原始 HCI 命令并等待 Command Complete。
+    inputs:
+      - { name: opcode, type: u16 }
+      - { name: params, type: "const void*" }
+      - { name: length, type: u32 }
+      - { name: event, type: "void*" }
+      - { name: cap, type: u32 }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_ETIMEDOUT, OA_EPIPE]
+    invariants:
+      - 返回值为写入 event 的事件长度，缓冲区不足返回 0
+
+  - name: bt_read_event
+    summary: 非阻塞读取一条待处理 HCI 事件。
+    inputs:
+      - { name: event, type: "void*" }
+      - { name: cap, type: u32 }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_ENOSPC]
+    invariants:
+      - 无事件时返回 0
+
+  - name: bt_reset
+    summary: 仅切换 BT_EN 引脚。
+    inputs:
+      - { name: enable, type: u32 }
+    output: i32
+    side_effects: external
+    errors: [OA_ENODEV]
+    invariants:
+      - enable=0 拉低 BT_EN，enable=1 释放为高
+
+compatibility:
+  abi: function-call
+  languages: [c]

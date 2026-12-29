@@ -50,6 +50,7 @@ CFLAGS = [
     "-fno-pic",
     "-fno-asynchronous-unwind-tables",
     "-O2",
+    "-fno-strict-aliasing",
     "-DNDEBUG",
     "-ffunction-sections",
     "-fdata-sections",
@@ -84,6 +85,17 @@ CFLAGS = [
     "-DFD_BO_NO_HARDPIN=1",
     "-DHAVE_DL_ITERATE_PHDR=1",
     "-DHAVE_DLFCN_H=1",
+    "-DHAVE_OPENGL=0",
+    "-DHAVE_OPENGL_ES_1=0",
+    "-DHAVE_OPENGL_ES_2=1",
+    "-DHAVE_LINUX_FUTEX_H=1",
+    "-DHAVE_DRM_PLATFORM",
+    "-DUSE_LIBGLVND=0",
+    "-D_EGL_NATIVE_PLATFORM=_EGL_PLATFORM_SURFACELESS",
+    "-DHAVE_MALLOC_USABLE_SIZE=1",
+    "-D__unix__",
+    '-DDEFAULT_BACKENDS_PATH="/lib"',
+    '-DPACKAGE_BUGREPORT="https://gitlab.freedesktop.org/mesa/mesa/-/issues"',
 ]
 
 CXXFLAGS = [
@@ -98,6 +110,7 @@ CXXFLAGS = [
     "-D_LIBCXXABI_HAS_NO_THREADS",
     "-D_LIBCPP_HAS_NO_VENDOR_AVAILABILITY_ANNOTATIONS",
     "-D_LIBCPP_DISABLE_VISIBILITY_ANNOTATIONS",
+    "-D_LIBCPP_BUILDING_LIBRARY",
     "-Wno-c++11-narrowing",
     "-Wno-c99-designator",
     "-Wno-address-of-packed-member",
@@ -115,6 +128,9 @@ UTIL_SOURCES = [
     "src/util/anon_file.c",
     "src/util/bitscan.c",
     "src/util/blob.c",
+    "src/util/build_id.c",
+    "src/util/mesa_cache_db.c",
+    "src/util/mesa_cache_db_multipart.c",
     "src/util/cnd_monotonic.c",
     "src/util/compress.c",
     "src/util/thread_sched.c",
@@ -236,6 +252,7 @@ FREEDRENO_SOURCES = [
     "src/freedreno/perfcntrs/freedreno_perfcntr.c",
     "src/freedreno/isa/encode.c",
     "src/compiler/isaspec/isaspec.c",
+    "src/gallium/winsys/freedreno/drm/freedreno_drm_winsys.c",
 ]
 
 GALLIUM_AUX_SOURCES = [
@@ -738,6 +755,228 @@ def _generate_headers(mesa_src: Path) -> None:
         isa_src,
     )
 
+    # Mesa GLES2/EGL/GBM frontend generated files.
+    mesa_dir = mesa_src / "src" / "mesa"
+    mesa_main = mesa_dir / "main"
+    gen_main = INC_DIR / "mesa" / "main"
+    gen_glapi = INC_DIR / "mesa" / "glapi" / "glapi" / "gen"
+    gen_program = INC_DIR / "mesa" / "program"
+    gen_glsl = INC_DIR / "compiler" / "glsl"
+    gen_glsl_glcpp = gen_glsl / "glcpp"
+    gen_spirv = INC_DIR / "compiler" / "spirv"
+    for directory in (gen_main, gen_glapi, gen_program, gen_glsl,
+                      gen_glsl_glcpp, gen_spirv):
+        directory.mkdir(parents=True, exist_ok=True)
+
+    _write_if_changed(
+        gen_main / "get_hash.h",
+        _run_capture(
+            [sys.executable, "get_hash_generator.py", "-f",
+             "../glapi/glapi/gen/gl_and_es_API.xml"],
+            mesa_main,
+        ),
+    )
+    _write_if_changed(
+        gen_main / "format_info.h",
+        _run_capture([sys.executable, "format_info.py", "formats.csv"],
+                     mesa_main),
+    )
+    _run_checked(
+        [sys.executable, "format_fallback.py", "formats.csv",
+         str(gen_main / "format_fallback.c")],
+        mesa_main,
+    )
+
+    ggen_src = mesa_dir / "glapi" / "glapi" / "gen"
+    glapi_outputs = [
+        ("gl_enums.py", ["-f", "../registry/gl.xml"], "enums.c"),
+        ("api_exec_init.py", ["-f", "gl_and_es_API.xml"],
+         "api_exec_init.c"),
+        ("api_exec_decl_h.py", ["-f", "gl_and_es_API.xml"],
+         "api_exec_decl.h"),
+        ("api_save_init_h.py", ["-f", "gl_and_es_API.xml"],
+         "api_save_init.h"),
+        ("api_save_h.py", ["-f", "gl_and_es_API.xml"], "api_save.h"),
+        ("api_beginend_init_h.py", ["-f", "gl_and_es_API.xml"],
+         "api_beginend_init.h"),
+        ("api_hw_select_init_h.py", ["-f", "gl_API.xml"],
+         "api_hw_select_init.h"),
+        ("gl_table.py", ["-f", "gl_and_es_API.xml", "-m", "dispatch"],
+         "dispatch.h"),
+        ("marshal_generated_h.py", ["gl_and_es_API.xml", "8"],
+         "marshal_generated.h"),
+        ("unmarshal_table_c.py", ["gl_and_es_API.xml", "8"],
+         "unmarshal_table.c"),
+        ("api_trace_c.py", ["-f", "gl_and_es_API.xml"], "api_trace.c"),
+    ]
+    for script, extra, out_name in glapi_outputs:
+        _write_if_changed(
+            gen_glapi / out_name,
+            _run_capture([sys.executable, script, *extra], ggen_src),
+        )
+    for index in range(8):
+        _write_if_changed(
+            gen_glapi / f"marshal_generated{index}.c",
+            _run_capture(
+                [sys.executable, "marshal_generated_c.py",
+                 "gl_and_es_API.xml", str(index), "8", "8"],
+                ggen_src,
+            ),
+        )
+    _write_if_changed(
+        gen_glapi / "shared_glapi_mapi_tmp.h",
+        _run_capture(
+            [sys.executable, "../../mapi_abi.py", "--printer",
+             "shared-glapi", "--gl_symbols",
+             "../../../../glx/libgl-symbols.txt", "gl_and_es_API.xml"],
+            ggen_src,
+        ),
+    )
+    _write_if_changed(
+        gen_glapi / "es2_glapi_mapi_tmp.h",
+        _run_capture(
+            [sys.executable, "../../new/gen_gldispatch_mapi.py", "glesv2",
+             "../registry/gl.xml"],
+            ggen_src,
+        ),
+    )
+
+    glsl_src = mesa_src / "src" / "compiler" / "glsl"
+    _run_checked(
+        [
+            bison,
+            "-Wno-deprecated",
+            "-o",
+            str(gen_glsl / "glsl_parser.cpp"),
+            "-p",
+            "_mesa_glsl_",
+            f"--defines={gen_glsl / 'glsl_parser.h'}",
+            "glsl_parser.yy",
+        ],
+        glsl_src,
+    )
+    _run_checked(
+        [
+            flex,
+            "-DYY_USE_CONST=",
+            "-o",
+            str(gen_glsl / "glsl_lexer.cpp"),
+            "glsl_lexer.ll",
+        ],
+        glsl_src,
+    )
+    for mode, out_name in [
+        ("enum", "ir_expression_operation.h"),
+        ("strings", "ir_expression_operation_strings.h"),
+        ("constant", "ir_expression_operation_constant.h"),
+    ]:
+        _write_if_changed(
+            gen_glsl / out_name,
+            _run_capture([sys.executable, "ir_expression_operation.py", mode],
+                         glsl_src),
+        )
+    for src_name, symbol, out_name in [
+        ("float64.glsl", "float64_source", "float64_glsl.h"),
+        ("CrossPlatformSettings_piece_all.glsl",
+         "cross_platform_settings_piece_all_header",
+         "cross_platform_settings_piece_all.h"),
+        ("bc1.glsl", "bc1_source", "bc1_glsl.h"),
+        ("bc4.glsl", "bc4_source", "bc4_glsl.h"),
+        ("etc2_rgba_stitch.glsl", "etc2_rgba_stitch_source",
+         "etc2_rgba_stitch_glsl.h"),
+        ("astc_decoder.glsl", "astc_source", "astc_glsl.h"),
+    ]:
+        _run_checked(
+            [
+                sys.executable,
+                str(mesa_src / "src" / "util" / "xxd.py"),
+                src_name,
+                str(gen_glsl / out_name),
+                "-n",
+                symbol,
+            ],
+            glsl_src,
+        )
+    glcpp_src = glsl_src / "glcpp"
+    _run_checked(
+        [
+            bison,
+            "-Wno-deprecated",
+            "-o",
+            str(gen_glsl_glcpp / "glcpp-parse.c"),
+            "-p",
+            "glcpp_parser_",
+            f"--defines={gen_glsl_glcpp / 'glcpp-parse.h'}",
+            "glcpp-parse.y",
+        ],
+        glcpp_src,
+    )
+    _run_checked(
+        [
+            flex,
+            "-DYY_USE_CONST=",
+            "-o",
+            str(gen_glsl_glcpp / "glcpp-lex.c"),
+            "glcpp-lex.l",
+        ],
+        glcpp_src,
+    )
+    program_src = mesa_src / "src" / "mesa" / "program"
+    _run_checked(
+        [
+            flex,
+            "-DYY_USE_CONST=",
+            "-o",
+            str(gen_program / "lex.yy.c"),
+            "program_lexer.l",
+        ],
+        program_src,
+    )
+    _run_checked(
+        [
+            bison,
+            "-Wno-deprecated",
+            "-o",
+            str(gen_program / "program_parse.tab.c"),
+            f"--defines={gen_program / 'program_parse.tab.h'}",
+            "program_parse.y",
+        ],
+        program_src,
+    )
+
+    spirv_src = mesa_src / "src" / "compiler" / "spirv"
+    _run_checked(
+        [
+            sys.executable,
+            "spirv_info_gen.py",
+            "--json",
+            "spirv.core.grammar.json",
+            "--out-h",
+            str(gen_spirv / "spirv_info.h"),
+            "--out-c",
+            str(gen_spirv / "spirv_info.c"),
+        ],
+        spirv_src,
+    )
+    _run_checked(
+        [
+            sys.executable,
+            "vtn_gather_types_c.py",
+            "spirv.core.grammar.json",
+            str(gen_spirv / "vtn_gather_types.c"),
+        ],
+        spirv_src,
+    )
+    _run_checked(
+        [
+            sys.executable,
+            "vtn_generator_ids_h.py",
+            "spir-v.xml",
+            str(gen_spirv / "vtn_generator_ids.h"),
+        ],
+        spirv_src,
+    )
+
 
 _GENERATED_OUTPUTS = [
     "a6xx.py",
@@ -799,6 +1038,52 @@ _GENERATED_OUTPUTS = [
     "freedreno/isa/encode.h",
     "freedreno/isa/ir3-isa.c",
     "freedreno/isa/ir3-isa.h",
+    "mesa/main/get_hash.h",
+    "mesa/main/format_info.h",
+    "mesa/main/format_fallback.c",
+    "mesa/glapi/glapi/gen/enums.c",
+    "mesa/glapi/glapi/gen/api_exec_init.c",
+    "mesa/glapi/glapi/gen/api_exec_decl.h",
+    "mesa/glapi/glapi/gen/api_save_init.h",
+    "mesa/glapi/glapi/gen/api_save.h",
+    "mesa/glapi/glapi/gen/api_beginend_init.h",
+    "mesa/glapi/glapi/gen/api_hw_select_init.h",
+    "mesa/glapi/glapi/gen/dispatch.h",
+    "mesa/glapi/glapi/gen/marshal_generated.h",
+    "mesa/glapi/glapi/gen/unmarshal_table.c",
+    "mesa/glapi/glapi/gen/api_trace.c",
+    "mesa/glapi/glapi/gen/marshal_generated0.c",
+    "mesa/glapi/glapi/gen/marshal_generated1.c",
+    "mesa/glapi/glapi/gen/marshal_generated2.c",
+    "mesa/glapi/glapi/gen/marshal_generated3.c",
+    "mesa/glapi/glapi/gen/marshal_generated4.c",
+    "mesa/glapi/glapi/gen/marshal_generated5.c",
+    "mesa/glapi/glapi/gen/marshal_generated6.c",
+    "mesa/glapi/glapi/gen/marshal_generated7.c",
+    "mesa/glapi/glapi/gen/shared_glapi_mapi_tmp.h",
+    "mesa/glapi/glapi/gen/es2_glapi_mapi_tmp.h",
+    "compiler/glsl/glsl_parser.cpp",
+    "compiler/glsl/glsl_parser.h",
+    "compiler/glsl/glsl_lexer.cpp",
+    "compiler/glsl/ir_expression_operation.h",
+    "compiler/glsl/ir_expression_operation_strings.h",
+    "compiler/glsl/ir_expression_operation_constant.h",
+    "compiler/glsl/float64_glsl.h",
+    "compiler/glsl/cross_platform_settings_piece_all.h",
+    "compiler/glsl/bc1_glsl.h",
+    "compiler/glsl/bc4_glsl.h",
+    "compiler/glsl/etc2_rgba_stitch_glsl.h",
+    "compiler/glsl/astc_glsl.h",
+    "compiler/glsl/glcpp/glcpp-parse.c",
+    "compiler/glsl/glcpp/glcpp-parse.h",
+    "compiler/glsl/glcpp/glcpp-lex.c",
+    "mesa/program/lex.yy.c",
+    "mesa/program/program_parse.tab.c",
+    "mesa/program/program_parse.tab.h",
+    "compiler/spirv/spirv_info.h",
+    "compiler/spirv/spirv_info.c",
+    "compiler/spirv/vtn_gather_types.c",
+    "compiler/spirv/vtn_generator_ids.h",
 ]
 
 _GENERATION_INPUT_DIRS = [
@@ -809,9 +1094,16 @@ _GENERATION_INPUT_DIRS = [
     "src/compiler",
     "src/compiler/nir",
     "src/compiler/isaspec",
+    "src/compiler/glsl",
+    "src/compiler/spirv",
+    "src/mesa/main",
+    "src/mesa/program",
+    "src/mesa/glapi",
     "src/util/format",
     "src/gallium/auxiliary",
     "src/gallium/drivers/freedreno",
+    "src/gbm",
+    "src/egl",
 ]
 _GENERATION_SUFFIXES = (".py", ".xml", ".y", ".l", ".yaml", ".json")
 
@@ -916,17 +1208,47 @@ def source_lists():
     include_dirs = [
         INC_DIR,
         INC_DIR / "util" / "format",
+        INC_DIR / "mesa",
+        INC_DIR / "mesa" / "main",
+        INC_DIR / "mesa" / "glapi" / "glapi" / "gen",
+        INC_DIR / "mesa" / "program",
+        INC_DIR / "compiler" / "glsl",
+        INC_DIR / "compiler" / "glsl" / "glcpp",
+        INC_DIR / "compiler" / "spirv",
         MESA_COMPONENT / "port" / "include",
         mesal / "src",
         mesal / "include",
         mesal / "include" / "drm-uapi",
+        mesal / "src" / "mesa",
+        mesal / "src" / "mesa" / "main",
+        mesal / "src" / "mesa" / "state_tracker",
+        mesal / "src" / "mesa" / "program",
+        mesal / "src" / "mesa" / "vbo",
+        mesal / "src" / "mesa" / "math",
+        mesal / "src" / "mesa" / "glapi",
+        mesal / "src" / "mesa" / "glapi" / "glapi",
+        mesal / "src" / "mesa" / "glapi" / "glapi" / "gen",
+        mesal / "src" / "mesa" / "glapi" / "shared-glapi",
+        mesal / "src" / "mesa" / "glapi" / "es2api",
         mesal / "src" / "gallium" / "include",
         mesal / "src" / "gallium" / "auxiliary",
+        mesal / "src" / "gallium" / "auxiliary" / "pipe-loader",
+        mesal / "src" / "gallium" / "drivers",
+        mesal / "src" / "gallium" / "winsys",
         mesal / "src" / "gallium" / "drivers" / "freedreno",
         mesal / "src" / "gallium" / "drivers" / "freedreno" / "ir3",
+        mesal / "src" / "gallium" / "frontends" / "dri",
+        mesal / "src" / "loader",
+        mesal / "src" / "gbm" / "main",
+        mesal / "src" / "gbm" / "backends" / "dri",
+        mesal / "src" / "egl",
+        mesal / "src" / "egl" / "main",
         mesal / "src" / "compiler",
         mesal / "src" / "compiler" / "nir",
         mesal / "src" / "compiler" / "isaspec",
+        mesal / "src" / "compiler" / "glsl",
+        mesal / "src" / "compiler" / "glsl" / "glcpp",
+        mesal / "src" / "compiler" / "spirv",
         mesal / "src" / "freedreno",
         mesal / "src" / "freedreno" / "drm",
         mesal / "src" / "freedreno" / "common",
@@ -965,6 +1287,7 @@ def source_lists():
         for name in (
             "mesa_winsys.c",
             "mesa_offscreen.c",
+            "mesa_teapot.c",
             "posix_shims.c",
             "mesa_stubs.c",
         )
@@ -981,6 +1304,110 @@ def source_lists():
     ]
     sources += [str(INC_DIR / rel) for rel in GENERATED_SOURCES]
     sources += nir_files + a6xx_files + fdl_cc_files + port_files
+
+    # Full Mesa GLES2/EGL/GBM frontend (Mesa core + state tracker + GLSL +
+    # GLAPI + DRI frontend + EGL DRI2 + GBM DRI backend).
+    frontend_sources: list[str] = []
+
+    def _add_frontend(pattern: str, exclude: tuple[str, ...] = ()) -> None:
+        for path in sorted(glob.glob(str(mesal / pattern))):
+            if os.path.basename(path) in exclude:
+                continue
+            frontend_sources.append(path)
+
+    _add_frontend("src/gallium/auxiliary/draw/*.c")
+    frontend_sources[:] = [
+        path
+        for path in frontend_sources
+        if "llvm" not in os.path.basename(path)
+    ]
+    _add_frontend("src/mesa/main/*.c", ("sse_minmax.c",))
+    _add_frontend("src/mesa/main/*.cpp")
+    _add_frontend("src/mesa/state_tracker/*.c")
+    _add_frontend("src/mesa/state_tracker/*.cpp")
+    _add_frontend("src/mesa/program/*.c")
+    _add_frontend("src/mesa/vbo/*.c")
+    _add_frontend("src/mesa/math/*.c")
+    _add_frontend("src/gallium/frontends/dri/*.c",
+                  ("kopper.c", "loader_dri3_helper.c", "drisw.c"))
+    _add_frontend("src/loader/*.c", ("loader_wayland_helper.c",))
+    _add_frontend("src/compiler/spirv/vtn_*.c", ("vtn_bindgen2.c",))
+    _add_frontend("src/compiler/glsl/*.cpp",
+                  ("main.cpp", "standalone.cpp",
+                   "standalone_scaffolding.cpp"))
+    _add_frontend("src/compiler/glsl/*.c")
+    _add_frontend("src/compiler/glsl/glcpp/*.c")
+    _add_frontend("src/egl/main/*.c",
+                  ("eglglvnd.c", "egldispatchstubs.c"))
+
+    generated_frontend = [
+        "mesa/main/format_fallback.c",
+        "compiler/spirv/spirv_info.c",
+        "compiler/spirv/vtn_gather_types.c",
+        "mesa/glapi/glapi/gen/enums.c",
+        "mesa/glapi/glapi/gen/api_exec_init.c",
+        "mesa/glapi/glapi/gen/api_trace.c",
+        "mesa/glapi/glapi/gen/unmarshal_table.c",
+        "mesa/glapi/glapi/gen/marshal_generated0.c",
+        "mesa/glapi/glapi/gen/marshal_generated1.c",
+        "mesa/glapi/glapi/gen/marshal_generated2.c",
+        "mesa/glapi/glapi/gen/marshal_generated3.c",
+        "mesa/glapi/glapi/gen/marshal_generated4.c",
+        "mesa/glapi/glapi/gen/marshal_generated5.c",
+        "mesa/glapi/glapi/gen/marshal_generated6.c",
+        "mesa/glapi/glapi/gen/marshal_generated7.c",
+        "compiler/glsl/glsl_parser.cpp",
+        "compiler/glsl/glsl_lexer.cpp",
+        "compiler/glsl/glcpp/glcpp-lex.c",
+        "compiler/glsl/glcpp/glcpp-parse.c",
+        "mesa/program/lex.yy.c",
+        "mesa/program/program_parse.tab.c",
+    ]
+    frontend_sources += [str(INC_DIR / rel) for rel in generated_frontend]
+    frontend_sources += [
+        str(mesal / rel)
+        for rel in (
+            "src/mesa/glapi/shared-glapi/core.c",
+            "src/mesa/glapi/es2api/libgles2_public.c",
+            "src/compiler/spirv/gl_spirv.c",
+            "src/compiler/spirv/spirv_to_nir.c",
+            "src/gallium/targets/dri/dri_target.c",
+            "src/gallium/auxiliary/pipe-loader/pipe_loader.c",
+            "src/gallium/auxiliary/pipe-loader/pipe_loader_drm.c",
+            "src/egl/drivers/dri2/egl_dri2.c",
+            "src/egl/drivers/dri2/platform_device.c",
+            "src/egl/drivers/dri2/platform_surfaceless.c",
+            "src/egl/drivers/dri2/platform_drm.c",
+            "src/gbm/main/backend.c",
+            "src/gbm/main/gbm.c",
+            "src/gbm/backends/dri/gbm_dri.c",
+        )
+    ]
+    sources += frontend_sources
+
+    # Minimal libc++/libc++abi subset needed by Mesa's C++ GLSL/NIR frontend.
+    libcxx_root = Path("/Users/evil/dev/c/YiYiYa/eggs/libcxx")
+    libcxxabi_root = Path("/Users/evil/dev/c/YiYiYa/eggs/libcxxabi")
+    skip_libcxx = {
+        "chrono.cpp", "ios.cpp", "ios.instantiations.cpp", "iostream.cpp",
+        "locale.cpp", "regex.cpp", "strstream.cpp",
+    }
+    skip_libcxxabi = {
+        "cxa_guard.cpp", "cxa_personality.cpp", "cxa_thread_atexit.cpp",
+        "private_typeinfo.cpp",
+    }
+    if libcxx_root.is_dir():
+        sources += [
+            str(path)
+            for path in sorted((libcxx_root / "src").glob("*.cpp"))
+            if path.name not in skip_libcxx
+        ]
+    if libcxxabi_root.is_dir():
+        sources += [
+            str(path)
+            for path in sorted((libcxxabi_root / "src").glob("*.cpp"))
+            if path.name not in skip_libcxxabi
+        ]
     missing = [path for path in sources if not os.path.isfile(path)]
     if missing:
         raise RuntimeError("missing Mesa source: " + ", ".join(missing[:3]))

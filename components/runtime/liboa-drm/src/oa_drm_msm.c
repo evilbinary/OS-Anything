@@ -11,6 +11,7 @@
  */
 
 #include "oa_drm_msm.h"
+#include "xf86drm.h"
 #include "gpu.h"
 #include "gpu_low.h"
 
@@ -26,6 +27,29 @@ extern long mk_dma_alloc(unsigned long size, unsigned long align);
 extern long mk_phys(const void *va);
 extern long mk_unmap_phys(unsigned long va, unsigned long size);
 extern long mk_monotonic_ms(void);
+char oa_drm_msm_dump_buf[131072];
+unsigned int oa_drm_msm_dump_len;
+
+static void dump_puts(const char *text) {
+    while (*text && oa_drm_msm_dump_len < sizeof(oa_drm_msm_dump_buf)) {
+        oa_drm_msm_dump_buf[oa_drm_msm_dump_len++] = *text++;
+    }
+}
+
+static void dump_hex(uint32_t value, int digits) {
+    static const char hex[] = "0123456789abcdef";
+    for (int i = digits - 1; i >= 0; i--) {
+        if (oa_drm_msm_dump_len < sizeof(oa_drm_msm_dump_buf)) {
+            oa_drm_msm_dump_buf[oa_drm_msm_dump_len++] =
+                hex[(value >> (i * 4)) & 0xfu];
+        }
+    }
+}
+
+static void dump_hex64(uint64_t value) {
+    dump_hex((uint32_t)(value >> 32), 8);
+    dump_hex((uint32_t)value, 8);
+}
 
 #define MSM_MAX_FENCES 256u
 #define MSM_METADATA_MAX 128u
@@ -60,6 +84,16 @@ typedef struct {
     int gpu_dev;
     uint32_t next_fence_id;
     msm_fence_t fences[MSM_MAX_FENCES];
+    unsigned int submit_count;
+    int last_submit_rc;
+    unsigned int last_nr_cmds;
+    unsigned int last_nr_bos;
+    unsigned int last_cmd_bytes;
+    uint32_t last_fence_id;
+    int last_wait_rc;
+    unsigned int last_wait_timeout_ms;
+    int last_fence_poll_before;
+    int last_fence_poll_after;
 } msm_file_t;
 
 static int msm_err(int rc) {
@@ -89,6 +123,209 @@ static msm_file_t *msm_ctx(oa_drm_file_t *file) {
 
 static msm_bo_t *msm_bo_get(oa_drm_file_t *file, uint32_t handle) {
     return (msm_bo_t *)oa_drm_handle_get(file, handle);
+}
+
+static msm_bo_t *msm_dump_find_bo(oa_drm_file_t *file,
+                                  const struct oa_drm_msm_gem_submit *req,
+                                  const struct oa_drm_msm_gem_submit_bo *bos,
+                                  uint64_t addr, uint32_t bytes) {
+    for (uint32_t i = 0; i < req->nr_bos; i++) {
+        msm_bo_t *bo = msm_bo_get(file, bos[i].handle);
+        if (!bo || !bo->va || addr < bo->gpu_va ||
+            addr + bytes > bo->gpu_va + bo->size) {
+            continue;
+        }
+        return bo;
+    }
+    return 0;
+}
+
+static void msm_dump_va(oa_drm_file_t *file,
+                        const struct oa_drm_msm_gem_submit *req,
+                        const struct oa_drm_msm_gem_submit_bo *bos,
+                        uint64_t addr, uint32_t bytes, unsigned int depth,
+                        int scan_pm4);
+
+static void msm_dump_scan_ibs(oa_drm_file_t *file,
+                              const struct oa_drm_msm_gem_submit *req,
+                              const struct oa_drm_msm_gem_submit_bo *bos,
+                              const uint8_t *data, uint32_t bytes,
+                              unsigned int depth) {
+    uint32_t ndw = bytes / 4u;
+    uint32_t i = 0;
+    while (i < ndw && oa_drm_msm_dump_len + 256 < sizeof(oa_drm_msm_dump_buf)) {
+        uint32_t w = 0;
+        memcpy(&w, data + i * 4u, 4);
+        unsigned int type = (w >> 28) & 0xfu;
+        if (type == 7u) {
+            uint32_t cnt = w & 0x3fffu;
+            uint32_t op = (w >> 16) & 0x7fu;
+            if (op == 0x3fu && cnt == 3u && i + 4u <= ndw) {
+                uint32_t lo = 0, hi = 0, dwords = 0;
+                memcpy(&lo, data + (i + 1u) * 4u, 4);
+                memcpy(&hi, data + (i + 2u) * 4u, 4);
+                memcpy(&dwords, data + (i + 3u) * 4u, 4);
+                uint64_t sub = (uint64_t)lo | ((uint64_t)hi << 32);
+                if (depth < 4u && dwords > 0 && dwords <= 4096u) {
+                    msm_dump_va(file, req, bos, sub, dwords * 4u, depth + 1u,
+                                1);
+                }
+            } else if (op == 0x43u && cnt >= 3u && i + 1u + cnt <= ndw) {
+                for (uint32_t g = 0; g + 2u < cnt; g += 3u) {
+                    uint32_t h = 0, lo = 0, hi = 0;
+                    memcpy(&h, data + (i + 1u + g) * 4u, 4);
+                    memcpy(&lo, data + (i + 2u + g) * 4u, 4);
+                    memcpy(&hi, data + (i + 3u + g) * 4u, 4);
+                    uint32_t count = h & 0xffffu;
+                    uint32_t disable = (h >> 17) & 1u;
+                    uint64_t sub = (uint64_t)lo | ((uint64_t)hi << 32);
+                    if (!disable && count > 0 && count <= 1024u &&
+                        depth < 4u) {
+                        msm_dump_va(file, req, bos, sub, count * 4u,
+                                    depth + 1u, 1);
+                    }
+                }
+            } else if ((op == 0x32u || op == 0x34u || op == 0x36u) &&
+                       cnt >= 3u && i + 1u + cnt <= ndw) {
+                uint32_t cfg = 0, lo = 0, hi = 0;
+                memcpy(&cfg, data + (i + 1u) * 4u, 4);
+                memcpy(&lo, data + (i + 2u) * 4u, 4);
+                memcpy(&hi, data + (i + 3u) * 4u, 4);
+                uint32_t state_type = (cfg >> 14) & 3u;
+                uint32_t state_src = (cfg >> 16) & 3u;
+                uint32_t num_unit = (cfg >> 22) & 0x3ffu;
+                uint64_t sub = (uint64_t)lo | ((uint64_t)hi << 32);
+                if (state_src == 2u &&
+                    (state_type == 0u || state_type == 1u) &&
+                    num_unit > 0 && depth < 4u) {
+                    uint32_t dwords = num_unit * (state_type == 0u ? 32u : 4u);
+                    if (dwords > 1024u) {
+                        dwords = 1024u;
+                    }
+                    msm_dump_va(file, req, bos, sub, dwords * 4u,
+                                depth + 1u, 0);
+                }
+            }
+            i += 1u + cnt;
+        } else if (type == 4u) {
+            uint32_t cnt = w & 0x7fu;
+            i += 1u + cnt;
+        } else if (type == 0u) {
+            i += 1u + ((w >> 16) & 0x3fffu);
+        } else {
+            i++;
+        }
+    }
+}
+
+static void msm_dump_va(oa_drm_file_t *file,
+                        const struct oa_drm_msm_gem_submit *req,
+                        const struct oa_drm_msm_gem_submit_bo *bos,
+                        uint64_t addr, uint32_t bytes, unsigned int depth,
+                        int scan_pm4) {
+    if (oa_drm_msm_dump_len + 512 >= sizeof(oa_drm_msm_dump_buf)) {
+        return;
+    }
+    msm_bo_t *bo = msm_dump_find_bo(file, req, bos, addr, bytes);
+    if (!bo) {
+        dump_puts("subib MISSING addr=");
+        dump_hex64(addr);
+        dump_puts(" bytes=");
+        dump_hex(bytes, 6);
+        dump_puts("\n");
+        return;
+    }
+    uint32_t rel = (uint32_t)(addr - bo->gpu_va);
+    dump_puts("subib addr=");
+    dump_hex64(addr);
+    dump_puts(" bytes=");
+    dump_hex(bytes, 6);
+    dump_puts(" bo_va=");
+    dump_hex64(bo->gpu_va);
+    dump_puts(" rel=");
+    dump_hex(rel, 6);
+    dump_puts("\n");
+    const uint8_t *data = (const uint8_t *)bo->va + rel;
+    for (uint32_t off = 0;
+         off < bytes && oa_drm_msm_dump_len + 16 < sizeof(oa_drm_msm_dump_buf);
+         off += 4) {
+        uint32_t word = 0;
+        if (off + 4 <= bytes) {
+            memcpy(&word, data + off, 4);
+        }
+        dump_hex(off, 5);
+        dump_puts(": ");
+        dump_hex(word, 8);
+        dump_puts("\n");
+    }
+    if (scan_pm4) {
+        msm_dump_scan_ibs(file, req, bos, data, bytes, depth);
+    }
+}
+
+static void msm_dump_submit(oa_drm_file_t *file, msm_file_t *ctx,
+                            const struct oa_drm_msm_gem_submit *req,
+                            const struct oa_drm_msm_gem_submit_bo *bos,
+                            const struct oa_drm_msm_gem_submit_cmd *cmds) {
+    oa_drm_msm_dump_len = 0;
+    dump_puts("submit ");
+    dump_hex(ctx->submit_count, 4);
+    dump_puts(" cmds ");
+    dump_hex(req->nr_cmds, 4);
+    dump_puts(" bos ");
+    dump_hex(req->nr_bos, 4);
+    dump_puts("\n");
+    for (uint32_t i = 0; i < req->nr_bos && oa_drm_msm_dump_len < 16000; i++) {
+        msm_bo_t *bo = msm_bo_get(file, bos[i].handle);
+        dump_puts("bo[");
+        dump_hex(i, 3);
+        dump_puts("] h=");
+        dump_hex(bos[i].handle, 4);
+        dump_puts(" flags=");
+        dump_hex(bos[i].flags, 4);
+        dump_puts(" va=");
+        dump_hex64(bo ? bo->gpu_va : 0);
+        dump_puts(" size=");
+        dump_hex(bo ? bo->size : 0, 6);
+        dump_puts("\n");
+    }
+    for (uint32_t i = 0; i < req->nr_cmds && oa_drm_msm_dump_len < 32000; i++) {
+        const struct oa_drm_msm_gem_submit_cmd *c = &cmds[i];
+        dump_puts("cmd[");
+        dump_hex(i, 3);
+        dump_puts("] type=");
+        dump_hex(c->type, 4);
+        dump_puts(" idx=");
+        dump_hex(c->submit_idx, 4);
+        dump_puts(" off=");
+        dump_hex(c->submit_offset, 6);
+        dump_puts(" size=");
+        dump_hex(c->size, 6);
+        dump_puts("\n");
+        msm_bo_t *bo = c->submit_idx < req->nr_bos
+                           ? msm_bo_get(file, bos[c->submit_idx].handle)
+                           : 0;
+        if (!bo || !bo->va || c->submit_offset >= bo->size) {
+            continue;
+        }
+        uint32_t avail = bo->size - c->submit_offset;
+        uint32_t bytes = c->size < avail ? c->size : avail;
+        const uint8_t *data = (const uint8_t *)bo->va + c->submit_offset;
+        for (uint32_t off = 0;
+             off < bytes && oa_drm_msm_dump_len + 16 < 32000; off += 4) {
+            uint32_t word = 0;
+            if (off + 4 <= bytes) {
+                memcpy(&word, data + off, 4);
+            }
+            dump_hex(off, 5);
+            dump_puts(": ");
+            dump_hex(word, 8);
+            dump_puts("\n");
+        }
+        if (c->type == OA_DRM_MSM_SUBMIT_CMD_BUF) {
+            msm_dump_scan_ibs(file, req, bos, data, bytes, 0);
+        }
+    }
 }
 
 static unsigned int msm_timeout_ms(const struct oa_drm_msm_timespec *t) {
@@ -174,6 +411,51 @@ static int msm_get_param(msm_file_t *ctx, struct oa_drm_msm_param *req) {
     unsigned long long value = 0;
     int rc = 0;
     switch (req->param) {
+    case 0x100:
+        value = (uint64_t)ctx->submit_count |
+                ((uint64_t)(uint32_t)ctx->last_submit_rc << 32);
+        req->value = value;
+        return 0;
+    case 0x101:
+        value = (uint64_t)(ctx->last_nr_cmds & 0xffu) |
+                ((uint64_t)(ctx->last_nr_bos & 0xffu) << 8) |
+                ((uint64_t)ctx->last_cmd_bytes << 32);
+        req->value = value;
+        return 0;
+    case 0x102:
+        value = (uint64_t)(uint32_t)ctx->last_wait_rc |
+                ((uint64_t)ctx->last_wait_timeout_ms << 32);
+        req->value = value;
+        return 0;
+    case 0x103:
+        value = (uint64_t)(uint32_t)ctx->last_fence_poll_before |
+                ((uint64_t)(uint32_t)ctx->last_fence_poll_after << 32);
+        req->value = value;
+        return 0;
+    case 0x104: {
+        gpu_low_status_t st;
+        memset(&st, 0, sizeof(st));
+        if (gpu_low_status(ctx->gpu_dev, &st) == 0) {
+            value = (uint64_t)st.last_error |
+                    ((uint64_t)st.fault_count << 32);
+        }
+        req->value = value;
+        return 0;
+    }
+    case 0x105:
+        value = (uint64_t)ctx->last_fence_id;
+        req->value = value;
+        return 0;
+    case 0x110 ... 0x14f:
+        rc = gpu_low_get_param(ctx->gpu_dev,
+                               GPU_LOW_PARAM_DEBUG_BASE +
+                                   (req->param - 0x110),
+                               &value);
+        if (rc != 0) {
+            return msm_err(rc);
+        }
+        req->value = value;
+        return 0;
     case OA_DRM_MSM_PARAM_GPU_ID:
         rc = gpu_low_get_param(ctx->gpu_dev, GPU_LOW_PARAM_GPU_ID, &value);
         break;
@@ -216,10 +498,10 @@ static int msm_get_param(msm_file_t *ctx, struct oa_drm_msm_param *req) {
         value = 16;
         break;
     case OA_DRM_MSM_PARAM_UBWC_SWIZZLE:
-        value = 7;
+        value = 6;
         break;
     case OA_DRM_MSM_PARAM_MACROTILE_MODE:
-        value = 0;
+        value = 1;
         break;
     case OA_DRM_MSM_PARAM_UCHE_TRAP_BASE:
         value = 0x0001fffffffff000ull;
@@ -416,6 +698,24 @@ static int msm_gem_madvise(oa_drm_file_t *file,
     return 0;
 }
 
+static void msm_fences_reap(msm_file_t *ctx) {
+    for (unsigned int i = 0; i < MSM_MAX_FENCES; i++) {
+        msm_fence_t *f = &ctx->fences[i];
+        if (!f->used || f->done) {
+            continue;
+        }
+        if (f->handle == GPU_FENCE_INVALID) {
+            f->done = true;
+            continue;
+        }
+        if (gpu_low_fence_poll(ctx->gpu_dev, f->handle) == 1) {
+            (void)gpu_low_fence_destroy(ctx->gpu_dev, f->handle);
+            f->handle = GPU_FENCE_INVALID;
+            f->done = true;
+        }
+    }
+}
+
 static msm_fence_t *msm_fence_alloc(msm_file_t *ctx, gpu_fence_t handle,
                                     uint32_t *out_id) {
     for (unsigned int i = 0; i < MSM_MAX_FENCES; i++) {
@@ -423,7 +723,7 @@ static msm_fence_t *msm_fence_alloc(msm_file_t *ctx, gpu_fence_t handle,
         if (f->used && !f->done) {
             continue;
         }
-        if (f->used && f->done && f->handle != GPU_FENCE_INVALID) {
+        if (f->used && f->handle != GPU_FENCE_INVALID) {
             (void)gpu_low_fence_destroy(ctx->gpu_dev, f->handle);
         }
         uint32_t id = ctx->next_fence_id++;
@@ -452,8 +752,8 @@ static msm_fence_t *msm_fence_find(msm_file_t *ctx, uint32_t id) {
     return 0;
 }
 
-static int msm_gem_submit(oa_drm_file_t *file, msm_file_t *ctx,
-                          struct oa_drm_msm_gem_submit *req) {
+static int msm_gem_submit_impl(oa_drm_file_t *file, msm_file_t *ctx,
+                               struct oa_drm_msm_gem_submit *req) {
     if (!req || req->nr_bos == 0 || req->nr_cmds == 0 ||
         req->nr_bos > GPU_LOW_MAX_JOB_BOS ||
         req->nr_cmds > GPU_LOW_MAX_JOB_CMDS) {
@@ -543,6 +843,7 @@ static int msm_gem_submit(oa_drm_file_t *file, msm_file_t *ctx,
         ((struct oa_drm_msm_gem_submit_bo *)(uintptr_t)req->bos)[i]
             .presumed = bo->gpu_va;
     }
+    msm_fences_reap(ctx);
     gpu_fence_t fence = GPU_FENCE_INVALID;
     rc = gpu_low_job_commit(ctx->gpu_dev, job, &fence);
     if (rc != 0) {
@@ -554,9 +855,31 @@ static int msm_gem_submit(oa_drm_file_t *file, msm_file_t *ctx,
         (void)gpu_low_fence_destroy(ctx->gpu_dev, fence);
         return -MSM_ERR_BUSY;
     }
+    ctx->last_fence_id = fence_id;
     req->fence = fence_id;
     req->fence_fd = -1;
+    msm_dump_submit(file, ctx, req, bos, cmds);
     return 0;
+}
+
+static int msm_gem_submit(oa_drm_file_t *file, msm_file_t *ctx,
+                          struct oa_drm_msm_gem_submit *req) {
+    ctx->submit_count++;
+    if (req) {
+        ctx->last_nr_cmds = req->nr_cmds;
+        ctx->last_nr_bos = req->nr_bos;
+        ctx->last_cmd_bytes = 0;
+        const struct oa_drm_msm_gem_submit_cmd *cmds =
+            (const struct oa_drm_msm_gem_submit_cmd *)(uintptr_t)req->cmds;
+        if (cmds) {
+            for (uint32_t i = 0; i < req->nr_cmds; i++) {
+                ctx->last_cmd_bytes += cmds[i].size;
+            }
+        }
+    }
+    int rc = msm_gem_submit_impl(file, ctx, req);
+    ctx->last_submit_rc = rc;
+    return rc;
 }
 
 static int msm_wait_fence(msm_file_t *ctx,
@@ -566,13 +889,27 @@ static int msm_wait_fence(msm_file_t *ctx,
     }
     msm_fence_t *f = msm_fence_find(ctx, req->fence);
     if (!f) {
-        return -MSM_ERR_INVAL;
+        /* Reaped completed fence IDs are no longer in the active table. */
+        return req->fence != 0 && req->fence < ctx->next_fence_id
+                   ? 0
+                   : -MSM_ERR_INVAL;
     }
     if (f->done) {
         return 0;
     }
+    msm_fence_t *last = msm_fence_find(ctx, ctx->last_fence_id);
+    if (last && !last->done) {
+        ctx->last_fence_poll_before =
+            gpu_low_fence_poll(ctx->gpu_dev, last->handle);
+    }
+    ctx->last_wait_timeout_ms = msm_timeout_ms(&req->timeout);
     int rc = gpu_low_fence_wait(ctx->gpu_dev, f->handle,
-                                msm_timeout_ms(&req->timeout));
+                                ctx->last_wait_timeout_ms);
+    ctx->last_wait_rc = rc;
+    if (last && !last->done) {
+        ctx->last_fence_poll_after =
+            gpu_low_fence_poll(ctx->gpu_dev, last->handle);
+    }
     if (rc != 0) {
         return msm_err(rc);
     }
@@ -619,6 +956,24 @@ static int msm_map(oa_drm_file_t *file, uint32_t handle, void **addr,
     *addr = bo->va;
     *size = bo->size;
     return 0;
+}
+
+static int msm_get_cap(oa_drm_file_t *file, uint64_t capability,
+                       uint64_t *value) {
+    (void)file;
+    if (!value) {
+        return -MSM_ERR_INVAL;
+    }
+    switch (capability) {
+    case DRM_CAP_PRIME:
+        /* Virtual GEM handles are shareable through the in-process DRI
+         * image path; dmabuf fd export is not implemented here. */
+        *value = DRM_PRIME_CAP_IMPORT | DRM_PRIME_CAP_EXPORT;
+        return 0;
+    default:
+        *value = 0;
+        return 0;
+    }
 }
 
 static int msm_ioctl(oa_drm_file_t *file, unsigned long request, void *arg) {
@@ -673,4 +1028,5 @@ const oa_drm_adapter_t oa_drm_msm_adapter = {
     .close = msm_close,
     .ioctl = msm_ioctl,
     .map = msm_map,
+    .get_cap = msm_get_cap,
 };

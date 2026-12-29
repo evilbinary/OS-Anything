@@ -1,0 +1,44 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+
+apiVersion: osa/v0
+kind: Binding
+id: camera.direct
+interface: camera.v1
+binding: direct
+language: c
+toolchain: c
+ops_type: oa_camera_ops_t
+include: [camera.h]
+operations:
+  - name: camera_init
+    op: 1
+    args: []
+    result: { type: i32, word: 0 }
+
+  - name: camera_get_status
+    op: 2
+    args:
+      - { name: out, type: ptr, word: 0, c_type: "camera_status_t *" }
+    result: { type: i32, word: 0 }
+
+  - name: camera_set_streaming
+    op: 3
+    args:
+      - { name: enable, type: u32, word: 0, c_type: "unsigned int" }
+    result: { type: i32, word: 0 }
+
+  - name: camera_capture_raw10
+    op: 4
+    args:
+      - { name: dst, type: ptr, word: 0, c_type: "unsigned char *" }
+      - { name: cap, type: u32, word: 1, c_type: "unsigned int" }
+    result: { type: i32, word: 0 }
+
+  - name: camera_set_param
+    op: 5
+    args:
+      - { name: param, type: u32, word: 0, c_type: "unsigned int" }
+      - { name: value, type: u32, word: 1, c_type: "unsigned int" }
+    result: { type: i32, word: 0 }

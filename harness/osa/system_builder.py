@@ -11,6 +11,36 @@ from pathlib import Path
 from .families import get_builder
 
 
+def cached_build_system(
+    root: Path,
+    family: dict,
+    system: dict,
+    plan: dict,
+    toolchain: dict,
+    out_dir: Path,
+    implementation_name: str = "default",
+) -> dict | None:
+    kind = (family.get("build") or {}).get("kind")
+    if not kind:
+        return None
+    try:
+        adapter = get_builder(kind)
+    except Exception:
+        return None
+    probe = getattr(adapter, "get_cached_build_result", None)
+    if probe is None:
+        return None
+    return probe(
+        Path(root),
+        family,
+        system,
+        plan,
+        toolchain,
+        Path(out_dir),
+        implementation_name=implementation_name,
+    )
+
+
 def build_system(
     root: Path,
     family: dict,

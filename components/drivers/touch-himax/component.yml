@@ -18,7 +18,7 @@ targets: [metal]
 toolchains: [aarch64-none-elf]
 
 provides: [touch.v1]
-requires: [runtime.v1]
+requires: [runtime.v1, gpio.v1]
 
 architectures: [arm64]
 
@@ -41,16 +41,14 @@ implementations:
     source: src/touch_himax.c
     sources:
       - src/spi6_sc8280xp.c
-      - src/tlmm_gpio_sc8280xp.c
     include:
       - include
       - ../../common/include
-    description: Himax HX83121A + SC8280XP SPI6/TLMM/GCC EL0 driver
+    description: Himax HX83121A + SC8280XP SPI6/GCC EL0 driver
     user:
       source: src/touch_himax.c
       sources:
         - src/spi6_sc8280xp.c
-        - src/tlmm_gpio_sc8280xp.c
       include:
         - include
         - ../../common/include

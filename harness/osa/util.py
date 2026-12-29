@@ -15,6 +15,11 @@ from pathlib import Path
 
 import yaml
 
+try:
+    from yaml import CSafeDumper as _YamlDumper, CSafeLoader as _YamlLoader
+except ImportError:  # PyYAML built without libyaml
+    from yaml import SafeDumper as _YamlDumper, SafeLoader as _YamlLoader
+
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
@@ -28,14 +33,20 @@ def new_run_id() -> str:
 
 def load_yaml(path: Path):
     with Path(path).open("r", encoding="utf-8") as f:
-        return yaml.safe_load(f)
+        return yaml.load(f, Loader=_YamlLoader)
 
 
 def save_yaml(path: Path, data) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8", newline="\n") as f:
-        yaml.safe_dump(data, f, sort_keys=False, allow_unicode=True)
+        yaml.dump(
+            data,
+            f,
+            Dumper=_YamlDumper,
+            sort_keys=False,
+            allow_unicode=True,
+        )
 
 
 def find_project(start: Path | None = None) -> Path | None:

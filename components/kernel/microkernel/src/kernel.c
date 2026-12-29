@@ -78,6 +78,7 @@ static void tlb_flush_pending(unsigned int cpu) {
     if (cpu >= OA_MK_CPUS) {
         return;
     }
+    __asm__ volatile("dsb ish" ::: "memory");
     for (unsigned int word = 0; word < 4; word++) {
         unsigned long bits = g_tlb_pending[cpu][word];
         g_tlb_pending[cpu][word] = 0;
@@ -301,7 +302,7 @@ static void *svc_entry(void *frame) {
 }
 
 static void report_fault(int pid, unsigned long esr, unsigned long far,
-                         unsigned long elr) {
+                         unsigned long elr, unsigned long lr) {
     serial_puts("[oa] fault pid=");
     serial_putu((unsigned long long)pid);
     serial_puts(" esr=");
@@ -312,11 +313,15 @@ static void report_fault(int pid, unsigned long esr, unsigned long far,
         serial_puts(" elr=");
         serial_puthex((unsigned long long)elr);
     }
+    if (lr != 0) {
+        serial_puts(" lr=");
+        serial_puthex((unsigned long long)lr);
+    }
     serial_putc('\n');
-    char line[96];
+    char line[128];
     int n = snprintf(line, sizeof(line),
-                     "[oa] fault pid=%d esr=%lx far=%lx elr=%lx\n",
-                     pid, esr, far, elr);
+                     "[oa] fault pid=%d esr=%lx far=%lx elr=%lx lr=%lx\n",
+                     pid, esr, far, elr, lr);
     if (n > 0) {
         mk_klog_text(line, (unsigned long)n);
     }
@@ -329,7 +334,9 @@ void *sync_entry(void *frame) {
         return svc_entry(frame);
     }
     unsigned long fault_pc = 0;
+    unsigned long fault_lr = 0;
     (void)context_frame_get(frame, OA_CONTEXT_REG_PC, &fault_pc);
+    (void)context_frame_get(frame, OA_CONTEXT_REG_LR, &fault_lr);
     smp_lock();
     if (current_pending_kill()) {
         void *next = mk_exit_current(-9);
@@ -343,7 +350,7 @@ void *sync_entry(void *frame) {
             smp_unlock();
             return frame;
         }
-        report_fault(process_current(), esr, far, fault_pc);
+        report_fault(process_current(), esr, far, fault_pc, fault_lr);
         void *next = mk_exit_current(-1);
         smp_unlock_all();
         return next;
@@ -355,13 +362,14 @@ void *sync_entry(void *frame) {
             smp_unlock();
             return frame;
         }
-        report_fault(process_current(), esr, far, fault_pc);
+        report_fault(process_current(), esr, far, fault_pc, fault_lr);
         void *next = mk_exit_current(-1);
         smp_unlock_all();
         return next;
     }
 #endif
-    report_fault(process_current(), esr, cpu_fault_addr(esr), fault_pc);
+    report_fault(process_current(), esr, cpu_fault_addr(esr), fault_pc,
+                 fault_lr);
     void *next = mk_exit_current(-1);
     smp_unlock_all();
     return next;
@@ -564,7 +572,8 @@ void kernel_main(const oa_boot_info_t *boot) {
     if (smp_configure(boot->timer_irq, boot->mpidr_shift,
                       boot->psci_smc) != 0 ||
         smp_init(OA_MK_CPUS, g_start_cpus, vector_table, OA_MK_TIMER_HZ,
-                 OA_MK_IPI, "[oa] mk smp", mk_secondary_init) != 0) {
+                 OA_MK_IPI, OA_MK_IPI_TLB, "[oa] mk smp",
+                 mk_secondary_init) != 0) {
         serial_puts("[oa] microkernel: smp init failed\n");
         cpu_halt();
     }

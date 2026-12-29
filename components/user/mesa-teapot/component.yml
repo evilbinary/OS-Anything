@@ -1,0 +1,44 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-29
+
+apiVersion: osa/v0
+kind: Component
+id: mesa-teapot
+role: app
+version: 0.1.0
+status: experimental
+description: "Mesa freedreno 3D 茶壶演示窗口：在 xclient 窗口中显示由 GPU 渲染并带深度测试和光照的旋转犹他茶壶。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+prebuild:
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/mesa"]
+
+implementations:
+  default:
+    source: src/main.c
+    include:
+      - ../../runtime/xclient/include
+    description: AArch64 EL0 Mesa 3D teapot xclient window demo
+    user:
+      source: src/main.c
+      include:
+        - ../../runtime/xclient/include
+      linker: ../../thirdparty/mesa/port/mesa_user.ld
+      archives:
+        - $cache/thirdparty/mesa/osa-libs/liboa_mesa.a

@@ -931,6 +931,58 @@ def providers(plan: dict) -> dict[str, str]:
     return out
 
 
+def providers_for(plan: dict, entry_name: str) -> dict[str, str]:
+    """Resolve interface providers reachable from one app entry.
+
+    Multiple components may provide the same interface (for example USB
+    storage and NVMe both provide block.v1).  The global first-provider map
+    is therefore only a fallback; explicit plan links and same-domain local
+    providers determine which implementation must be compiled into an app.
+    """
+    instances = plan.get("instances") or {}
+    link_map: dict[tuple[str, str], str] = {}
+    for link in plan.get("links") or []:
+        consumer = str(link.get("consumer") or "")
+        interface_id = str(link.get("interface") or "")
+        provider = str(link.get("provider") or "")
+        if consumer and interface_id and provider:
+            link_map[(consumer, interface_id)] = provider
+    out: dict[str, str] = {}
+    seen: set[str] = set()
+
+    def walk(name: str) -> None:
+        if name in seen or name not in instances:
+            return
+        seen.add(name)
+        instance = instances[name]
+        domain = instance.get("domain")
+        for interface_id in instance.get("requires") or []:
+            interface_id = str(interface_id)
+            provider_name = link_map.get((name, interface_id))
+            if provider_name is None:
+                candidates = [
+                    other_name
+                    for other_name, other in instances.items()
+                    if other_name != name
+                    and other.get("domain") == domain
+                    and interface_id in (other.get("interfaces") or [])
+                ]
+                if len(candidates) == 1:
+                    provider_name = candidates[0]
+            if not provider_name or provider_name not in instances:
+                continue
+            provider = instances[provider_name]
+            component_id = str(provider.get("component_id") or "")
+            if component_id:
+                out.setdefault(interface_id, component_id)
+            walk(provider_name)
+
+    walk(str(entry_name))
+    for interface_id, component_id in providers(plan).items():
+        out.setdefault(interface_id, component_id)
+    return out
+
+
 def user_apps(plan: dict) -> list[dict]:
     """Return process-domain entry apps in assembly order."""
     domains = plan.get("domains") or {}

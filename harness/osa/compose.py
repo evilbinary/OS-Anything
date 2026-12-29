@@ -475,30 +475,44 @@ def compose(
 
     build_result = None
     if do_build:
-        prebuild_errors = _run_prebuild(root, out_dir, plan, progress)
-        if prebuild_errors:
-            build_result = {
-                "ok": False,
-                "built": 0,
-                "skipped": 0,
-                "errors": prebuild_errors,
-                "manifest": {},
-                "manifest_path": None,
-                "image_dir": None,
-                "sim_dir": None,
-            }
+        cached_build = system_builder.cached_build_system(
+            root,
+            family,
+            system,
+            plan,
+            toolchain,
+            out_dir,
+            implementation_name=implementation,
+        )
+        if cached_build is not None:
+            if progress:
+                progress(100, "缓存命中")
+            build_result = cached_build
         else:
-            build_result = system_builder.build_system(
-                root,
-                family,
-                system,
-                plan,
-                toolchain,
-                out_dir,
-                implementation_name=implementation,
-                progress=progress,
-                jobs=jobs,
-            )
+            prebuild_errors = _run_prebuild(root, out_dir, plan, progress)
+            if prebuild_errors:
+                build_result = {
+                    "ok": False,
+                    "built": 0,
+                    "skipped": 0,
+                    "errors": prebuild_errors,
+                    "manifest": {},
+                    "manifest_path": None,
+                    "image_dir": None,
+                    "sim_dir": None,
+                }
+            else:
+                build_result = system_builder.build_system(
+                    root,
+                    family,
+                    system,
+                    plan,
+                    toolchain,
+                    out_dir,
+                    implementation_name=implementation,
+                    progress=progress,
+                    jobs=jobs,
+                )
 
     if persist:
         summary = (

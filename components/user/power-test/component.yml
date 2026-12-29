@@ -1,0 +1,38 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-29
+
+apiVersion: osa/v0
+kind: Component
+id: power-test
+role: app
+version: 0.1.0
+status: experimental
+description: "Gaokun3 电源测试：链接 power-gaokun3，采样 EC 电池/AC 状态两次并写入 /fat/POWER_TEST.TXT。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: [power.v1, runtime.v1]
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/main.c
+    include:
+      - ../../common/include
+    description: EC battery status smoke test
+    user:
+      source: src/main.c
+      include:
+        - ../../common/include

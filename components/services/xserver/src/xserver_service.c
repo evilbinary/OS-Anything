@@ -121,10 +121,11 @@ static unsigned int g_display_pitch;
 static unsigned int g_display_bpp;
 static int g_gpu_dev = -1;
 static int g_gpu_comp;
-static int g_gpu_init_done;
+static unsigned long long g_gpu_retry_ms;
 static unsigned int g_gpu_align;
 static unsigned int g_gpu_flags;
 static int g_gpu_logged_present;
+#define XSERVER_GPU_RETRY_MS 250ULL
 static int g_dirty;
 static int g_cursor_dirty;
 static unsigned long g_input_active_until_ms;
@@ -997,14 +998,18 @@ static void fb_pixel_to_scene(int fx, int fy, int *sx, int *sy) {
 }
 
 static int xserver_gpu_init(void) {
-    if (g_gpu_init_done) {
-        return g_gpu_comp;
+    if (g_gpu_comp) {
+        return 1;
     }
-    g_gpu_init_done = 1;
+    unsigned long long now_ms = xs_perf_ns() / 1000000ULL;
+    if (g_gpu_retry_ms != 0 && now_ms < g_gpu_retry_ms) {
+        return 0;
+    }
+    g_gpu_retry_ms = 0;
     g_gpu_dev = -1;
-    g_gpu_comp = 0;
     int dev = gpu_open("gpu0");
     if (dev < 0) {
+        g_gpu_retry_ms = now_ms + XSERVER_GPU_RETRY_MS;
         return 0;
     }
     gpu_comp_caps_t caps;
@@ -1015,6 +1020,7 @@ static int xserver_gpu_init(void) {
             (GPU_COMP_COPY | GPU_COMP_ROTATE | GPU_COMP_SYNC) ||
         caps.align == 0 || (caps.align & (caps.align - 1U)) != 0) {
         (void)gpu_close(dev);
+        g_gpu_retry_ms = now_ms + XSERVER_GPU_RETRY_MS;
         return 0;
     }
     g_gpu_dev = dev;
@@ -1042,6 +1048,8 @@ static void xserver_gpu_fail(const char *op, int rc) {
         (void)gpu_close(g_gpu_dev);
         g_gpu_dev = -1;
     }
+    g_gpu_logged_present = 0;
+    g_gpu_retry_ms = xs_perf_ns() / 1000000ULL + XSERVER_GPU_RETRY_MS;
 }
 
 /* Direct GPU presentation for a contiguous, opaque client framebuffer.
@@ -2831,7 +2839,7 @@ int xserver_service_init(void) {
     memset(g_windows, 0, sizeof(g_windows));
     g_gpu_dev = -1;
     g_gpu_comp = 0;
-    g_gpu_init_done = 0;
+    g_gpu_retry_ms = 0;
     g_gpu_logged_present = 0;
     display_setup();
     if (g_display_ready) {
@@ -2867,6 +2875,9 @@ int xserver_service_poll(void) {
                  now_ms < g_input_active_until_ms;
     if (!g_display_ready) {
         return active;
+    }
+    if (!g_gpu_comp) {
+        (void)xserver_gpu_init();
     }
     if (g_dirty) {
         render_frame(0, 0);

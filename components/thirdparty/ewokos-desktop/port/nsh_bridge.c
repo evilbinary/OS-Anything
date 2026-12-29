@@ -392,6 +392,8 @@ struct nsh_conn {
     int gpu_logged_fill;
     int gpu_logged_blit;
     int gpu_fail_logged;
+    int gpu_retry;
+    uint64_t gpu_retry_ms;
     nsh_surface_t surfaces[NSH_MAX_SURFACES];
     nsh_win_t wins[NSH_MAX_WINDOWS];
     int32_t next_surface_id;
@@ -563,6 +565,7 @@ static int32_t g_clip_x0, g_clip_y0, g_clip_x1, g_clip_y1;
 static int g_in_chrome_render;
 
 #define NSH_GPU_DMA_MAX (16UL * 1024UL * 1024UL)
+#define NSH_GPU_RETRY_MS 250u
 
 static void nsh_gpu_log(const char *text) {
     if (!text) return;
@@ -590,6 +593,8 @@ static void nsh_gpu_fail(nsh_conn_t *c, const char *op, int rc) {
         /* Flush any queued asynchronous ops before falling back to CPU so
          * stale GPU writes cannot land after software composition. */
         (void)gpu_comp_sync(c->gpu_dev);
+        (void)gpu_close(c->gpu_dev);
+        c->gpu_dev = -1;
     }
     if (!c->gpu_fail_logged) {
         char line[128];
@@ -602,16 +607,13 @@ static void nsh_gpu_fail(nsh_conn_t *c, const char *op, int rc) {
     c->gpu_comp = 0;
     c->fb_phys = 0;
     c->gpu_dirty = 0;
+    long now = oa_clock_ms();
+    c->gpu_retry_ms = now >= 0 ? (uint64_t)now + NSH_GPU_RETRY_MS : 0;
 }
 
-static int nsh_gpu_open(nsh_conn_t *c) {
+static int nsh_gpu_open_wait(nsh_conn_t *c, int wait_ms) {
     if (!c) return -1;
     c->gpu_dev = -1;
-    int wait_ms = oa_instance_config_get_int(
-        "desktop", "config.gpu_wait_ms", -1);
-    if (wait_ms < 0) {
-        wait_ms = oa_instance_config_get_int("desktop", "gpu_wait_ms", 0);
-    }
     if (wait_ms < 0) wait_ms = 0;
     if (wait_ms > 10000) wait_ms = 10000;
     int attempts = wait_ms / 25 + 1;
@@ -622,7 +624,10 @@ static int nsh_gpu_open(nsh_conn_t *c) {
         if (attempt + 1 < attempts) mk_sleep(25);
     }
     if (dev < 0) {
-        nsh_gpu_log("[nsh] gpu comp unavailable; using cpu\n");
+        if (!c->gpu_fail_logged) {
+            nsh_gpu_log("[nsh] gpu comp unavailable; using cpu\n");
+            c->gpu_fail_logged = 1;
+        }
         return -1;
     }
     gpu_comp_caps_t caps;
@@ -633,13 +638,26 @@ static int nsh_gpu_open(nsh_conn_t *c) {
             (GPU_COMP_FILL | GPU_COMP_COPY | GPU_COMP_SYNC) ||
         caps.align == 0 || (caps.align & (caps.align - 1U)) != 0) {
         (void)gpu_close(dev);
-        nsh_gpu_log("[nsh] gpu comp unsupported; using cpu\n");
+        if (!c->gpu_fail_logged) {
+            nsh_gpu_log("[nsh] gpu comp unsupported; using cpu\n");
+            c->gpu_fail_logged = 1;
+        }
         return -1;
     }
     c->gpu_dev = dev;
     c->gpu_align = caps.align;
     c->gpu_flags = caps.flags;
     return 0;
+}
+
+static int nsh_gpu_open(nsh_conn_t *c) {
+    if (!c) return -1;
+    int wait_ms = oa_instance_config_get_int(
+        "desktop", "config.gpu_wait_ms", -1);
+    if (wait_ms < 0) {
+        wait_ms = oa_instance_config_get_int("desktop", "gpu_wait_ms", 0);
+    }
+    return nsh_gpu_open_wait(c, wait_ms);
 }
 
 static int nsh_gpu_bind_fb(nsh_conn_t *c) {
@@ -651,7 +669,10 @@ static int nsh_gpu_bind_fb(nsh_conn_t *c) {
         (uint64_t)c->buf_w * 4ULL > (uint64_t)c->stride ||
         c->buf_w == 0 || c->buf_h == 0 ||
         c->buf_w > GPU_COMP_MAX_DIM || c->buf_h > GPU_COMP_MAX_DIM) {
-        nsh_gpu_log("[nsh] gpu comp fb unsupported; using cpu\n");
+        if (!c->gpu_fail_logged) {
+            nsh_gpu_log("[nsh] gpu comp fb unsupported; using cpu\n");
+            c->gpu_fail_logged = 1;
+        }
         return -1;
     }
     c->fb_phys = pa;
@@ -663,6 +684,34 @@ static int nsh_gpu_bind_fb(nsh_conn_t *c) {
                      align);
     if (n > 0) oa_write(1, line, (unsigned long)n);
     return 0;
+}
+
+static int nsh_gpu_try_recover(nsh_conn_t *c) {
+    if (!c || c->gpu_comp || !c->gpu_retry) return 0;
+    long now = oa_clock_ms();
+    if (now >= 0 && c->gpu_retry_ms != 0 &&
+        (uint64_t)now < c->gpu_retry_ms) {
+        return 0;
+    }
+    if (xclient_window_phys(c->xwin) == 0) {
+        c->gpu_retry = 0;
+        return 0;
+    }
+    if (nsh_gpu_open_wait(c, 0) != 0) {
+        if (now >= 0) c->gpu_retry_ms = (uint64_t)now + NSH_GPU_RETRY_MS;
+        return 0;
+    }
+    if (nsh_gpu_bind_fb(c) != 0) {
+        nsh_gpu_close(c);
+        if (now >= 0) c->gpu_retry_ms = (uint64_t)now + NSH_GPU_RETRY_MS;
+        return 0;
+    }
+    c->gpu_retry_ms = 0;
+    c->gpu_fail_logged = 0;
+    c->gpu_logged_fill = 0;
+    c->gpu_logged_blit = 0;
+    nsh_gpu_log("[nsh] gpu comp recovered\n");
+    return 1;
 }
 
 static int nsh_gpu_fill_rect(int32_t x, int32_t y, int32_t w, int32_t h,
@@ -2452,6 +2501,7 @@ static void nsh_pump(nsh_conn_t *c) {
     nsh_screenshot_poll_request(c, oa_clock_ms());
     unsigned long long _tp0 = nsh_perf_ns();
     nsh_poll_xclient(c);
+    (void)nsh_gpu_try_recover(c);
     unsigned long long _tpoll = nsh_perf_ns();
     int have_damage = c->ndamage > 0 && c->fb;
     long frame_start_ms = oa_clock_ms();
@@ -3777,8 +3827,12 @@ void *ewok_desk_connect(const char *dev_path) {
     }
     c->fb = (uint32_t *)xclient_window_framebuffer(win);
     c->xwin_ready = c->fb != NULL;
-    if (gpu_ready && nsh_gpu_bind_fb(c) != 0) {
-        nsh_gpu_close(c);
+    if (gpu_ready) {
+        if (nsh_gpu_bind_fb(c) != 0) {
+            nsh_gpu_close(c);
+        } else {
+            c->gpu_retry = 1;
+        }
     }
     c->next_surface_id = 0;
     c->next_win_id = 0;

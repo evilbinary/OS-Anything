@@ -1,0 +1,29 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+
+apiVersion: osa/v0
+kind: Binding
+id: power.direct
+interface: power.v1
+binding: direct
+language: c
+toolchain: c
+ops_type: oa_power_ops_t
+include: [power.h]
+operations:
+  - name: power_init
+    op: 1
+    args: []
+    result: { type: i32, word: 0 }
+
+  - name: power_poll
+    op: 2
+    args: []
+    result: { type: i32, word: 0 }
+
+  - name: power_get_status
+    op: 3
+    args:
+      - { name: out, type: ptr, word: 0, c_type: "power_status_t *" }
+    result: { type: i32, word: 0 }

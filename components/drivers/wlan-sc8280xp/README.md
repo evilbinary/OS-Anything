@@ -178,6 +178,7 @@ wcn: ap[0] ssid="..." ... mhz=... rssi=... auth=... cipher=...
 ## 已知边界
 
 - 仅支持 WPA2-PSK/CCMP；开放网络、WPA3/SAE、企业网未实现（沿用 Q8B 栈）。
-- 驱动提供原始 802.11 转换后的以太帧队列（`wcn_net_*`）；DHCP/IP 由上层
-  网络栈负责，本驱动目前未接 `net.v1` 服务。
+- 驱动通过 `system/wlan` 服务注册 `wlan.v1`/`net.v1`（真机日志
+  `[wlan] service online ep=9 net.v1`），原始 802.11 帧转换为以太帧队列
+  （`wcn_net_*`）；DHCP/IP 由上层网络栈负责，重启后网络恢复可访问 dev 服务。
 - 不支持热拔插（板载模块），失败时按 5 秒退避重启控制器。

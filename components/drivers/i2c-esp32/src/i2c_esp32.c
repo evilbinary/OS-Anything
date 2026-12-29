@@ -245,3 +245,40 @@ int i2c_read_reg(unsigned int bus, unsigned int addr, unsigned char reg,
     i2c_stop(bus);
     return 0;
 }
+
+int i2c_transfer(unsigned int bus, unsigned int addr, const unsigned char *tx,
+                 unsigned int tx_len, unsigned char *rx,
+                 unsigned int rx_len) {
+    if (!bus_ok(bus) || addr > 0x7fU || (!tx && tx_len > 0) ||
+        (!rx && rx_len > 0)) {
+        return -22;
+    }
+    if (i2c_start(bus) != 0) {
+        return -16;
+    }
+    if (i2c_write_byte(bus, (unsigned char)(addr << 1)) != 0) {
+        i2c_stop(bus);
+        return -5;
+    }
+    for (unsigned int i = 0; i < tx_len; i++) {
+        if (i2c_write_byte(bus, tx[i]) != 0) {
+            i2c_stop(bus);
+            return -5;
+        }
+    }
+    if (rx_len > 0) {
+        if (i2c_start(bus) != 0) {
+            i2c_stop(bus);
+            return -16;
+        }
+        if (i2c_write_byte(bus, (unsigned char)((addr << 1) | 1U)) != 0) {
+            i2c_stop(bus);
+            return -5;
+        }
+        for (unsigned int i = 0; i < rx_len; i++) {
+            rx[i] = i2c_read_byte(bus, i + 1U < rx_len);
+        }
+    }
+    i2c_stop(bus);
+    return 0;
+}

@@ -5,12 +5,14 @@
 
 from __future__ import annotations
 
+import copy
 import re
 from collections.abc import Callable
 from pathlib import Path
 
-import yaml
 from jsonschema import Draft202012Validator
+
+from . import util
 
 SCHEMAS = {
     "Component": "component.schema.yml",
@@ -25,20 +27,42 @@ SCHEMAS = {
 }
 
 
-def load_schema(root: Path, kind: str) -> dict:
+_SCHEMA_CACHE: dict[tuple[str, str], dict] = {}
+_VALIDATOR_CACHE: dict[tuple[str, str], Draft202012Validator] = {}
+_DOC_CACHE: dict[tuple[str, str, int, int], dict] = {}
+
+
+def _schema_name(kind: str) -> str:
     name = SCHEMAS.get(kind)
     if not name:
         raise RuntimeError(f"no schema for kind={kind!r}; known: {sorted(SCHEMAS)}")
-    path = Path(root) / "contracts" / name
-    with path.open("r", encoding="utf-8") as f:
-        schema = yaml.safe_load(f)
+    return name
+
+
+def load_schema(root: Path, kind: str) -> dict:
+    root_key = str(Path(root).resolve())
+    cache_key = (root_key, kind)
+    schema = _SCHEMA_CACHE.get(cache_key)
+    if schema is not None:
+        return schema
+    path = Path(root_key) / "contracts" / _schema_name(kind)
+    schema = util.load_yaml(path)
+    _SCHEMA_CACHE[cache_key] = schema
     return schema
+
+
+def _validator(root: Path, kind: str) -> Draft202012Validator:
+    cache_key = (str(Path(root).resolve()), kind)
+    validator = _VALIDATOR_CACHE.get(cache_key)
+    if validator is None:
+        validator = Draft202012Validator(load_schema(root, kind))
+        _VALIDATOR_CACHE[cache_key] = validator
+    return validator
 
 
 def validate_doc(root: Path, doc: dict) -> None:
     kind = doc.get("kind")
-    schema = load_schema(root, kind)
-    validator = Draft202012Validator(schema)
+    validator = _validator(root, kind)
     errors = sorted(validator.iter_errors(doc), key=lambda e: list(e.path))
     if errors:
         lines = []
@@ -46,6 +70,19 @@ def validate_doc(root: Path, doc: dict) -> None:
             where = ".".join(str(x) for x in e.path) or "<root>"
             lines.append(f"{where}: {e.message}")
         raise RuntimeError("schema validation failed:\n" + "\n".join(lines))
+
+
+def _load_validated_doc(root: Path, path: Path) -> dict:
+    root = Path(root).resolve()
+    path = Path(path).resolve()
+    stat = path.stat()
+    cache_key = (str(root), str(path), stat.st_mtime_ns, stat.st_size)
+    doc = _DOC_CACHE.get(cache_key)
+    if doc is None:
+        doc = util.load_yaml(path)
+        validate_doc(root, doc)
+        _DOC_CACHE[cache_key] = doc
+    return copy.deepcopy(doc)
 
 
 def component_dirs(root: Path) -> list[Path]:
@@ -151,10 +188,7 @@ def compatibility_matches(patterns: list[str], value: str) -> bool:
 
 def load_component(root: Path, component_id: str) -> dict:
     path = component_dir(root, component_id) / "component.yml"
-    with path.open("r", encoding="utf-8") as f:
-        doc = yaml.safe_load(f)
-    validate_doc(root, doc)
-    return doc
+    return _load_validated_doc(root, path)
 
 
 def load_teaching(root: Path, component_id: str) -> tuple[dict, dict]:
@@ -171,8 +205,7 @@ def list_components(root: Path) -> list[dict]:
     for path in component_dirs(root):
         manifest = path / "component.yml"
         try:
-            with manifest.open("r", encoding="utf-8") as f:
-                doc = yaml.safe_load(f)
+            doc = util.load_yaml(manifest)
             validate_doc(root, doc)
             if path.parent != base:
                 doc["category"] = path.parent.name
@@ -190,10 +223,7 @@ def load_toolchain(root: Path, toolchain_id: str) -> dict:
     path = Path(root) / "toolchains" / toolchain_id / "toolchain.yml"
     if not path.exists():
         raise RuntimeError(f"toolchain not found: {toolchain_id} ({path})")
-    with path.open("r", encoding="utf-8") as f:
-        doc = yaml.safe_load(f)
-    validate_doc(root, doc)
-    return doc
+    return _load_validated_doc(root, path)
 
 
 def resolve_user_backend(family: dict) -> str:
@@ -244,10 +274,7 @@ def load_family(root: Path, family_id: str) -> dict:
     path = Path(root) / "system" / "families" / family_id / "family.yml"
     if not path.exists():
         raise RuntimeError(f"family not found: {family_id} ({path})")
-    with path.open("r", encoding="utf-8") as f:
-        doc = yaml.safe_load(f)
-    validate_doc(root, doc)
-    return doc
+    return _load_validated_doc(root, path)
 
 
 def _interface_candidates(root: Path, interface_id: str) -> list[Path]:
@@ -268,20 +295,14 @@ def load_interface(root: Path, interface_id: str) -> dict:
             f"interface not found: {interface_id} "
             f"({', '.join(str(candidate) for candidate in candidates)})"
         )
-    with path.open("r", encoding="utf-8") as f:
-        doc = yaml.safe_load(f)
-    validate_doc(root, doc)
-    return doc
+    return _load_validated_doc(root, path)
 
 
 def load_platform(root: Path, platform_id: str) -> dict:
     path = Path(root) / "system" / "platforms" / platform_id / "platform.yml"
     if not path.exists():
         raise RuntimeError(f"platform not found: {platform_id} ({path})")
-    with path.open("r", encoding="utf-8") as f:
-        doc = yaml.safe_load(f)
-    validate_doc(root, doc)
-    return doc
+    return _load_validated_doc(root, path)
 
 
 def list_interfaces(root: Path) -> list[dict]:
@@ -296,8 +317,7 @@ def list_interfaces(root: Path) -> list[dict]:
             continue
         seen.add(path)
         try:
-            with path.open("r", encoding="utf-8") as f:
-                doc = yaml.safe_load(f)
+            doc = util.load_yaml(path)
             validate_doc(root, doc)
             items.append(doc)
         except Exception as exc:
@@ -306,9 +326,7 @@ def list_interfaces(root: Path) -> list[dict]:
 
 
 def load_system(path: Path) -> dict:
-    with Path(path).open("r", encoding="utf-8") as f:
-        doc = yaml.safe_load(f)
-    return doc
+    return util.load_yaml(Path(path))
 
 
 THIRD_PARTY_PREFIX = "$third_party/"
@@ -402,8 +420,7 @@ def _validate_binding_convention(root: Path, path: Path, doc: dict) -> None:
 def validate_file(root: Path, path: Path) -> dict:
     root = Path(root)
     path = Path(path)
-    with path.open("r", encoding="utf-8") as f:
-        doc = yaml.safe_load(f)
+    doc = util.load_yaml(path)
     validate_doc(root, doc)
     kind = doc.get("kind")
     if kind == "Interface":

@@ -4,9 +4,9 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * SC8280XP / MateBook E Go (gaokun3) Himax HX83121A touchscreen driver.
- * Ported from YiYiYa duck/modules/touch/sc8280xp.c to EL0: the SPI6/GCC,
- * TLMM GPIO and Himax AHB protocol helpers live in spi6_sc8280xp.c,
- * tlmm_gpio_sc8280xp.c and this file respectively.
+ * Ported from YiYiYa duck/modules/touch/sc8280xp.c to EL0: the SPI6/GCC and
+ * Himax AHB protocol helpers live in spi6_sc8280xp.c and this file
+ * respectively; GPIO uses gpio-sc8280xp (gpio.v1 + TLMM IRQ latch helper).
  */
 
 #include "touch_himax.h"
@@ -14,7 +14,8 @@
 #include "libuser.h"
 #include "mk.h"
 #include "spi6_sc8280xp.h"
-#include "tlmm_gpio_sc8280xp.h"
+#include "gpio.h"
+#include "gpio_sc8280xp.h"
 #include "touch_himax_log.h"
 
 #include <stdarg.h>
@@ -173,25 +174,25 @@ static int touch_clamp(int v, int lo, int hi) {
 
 static void touch_gpio_setup(void) {
     /* GPIO174 low selects SPI instead of I2C-HID. */
-    tlmm_gpio_sc8280xp_config(TOUCH_MODE_PIN, TLMM_GPIO_FUNC_OUTPUT);
-    tlmm_gpio_sc8280xp_pull(TOUCH_MODE_PIN, TLMM_GPIO_PULL_NONE);
-    tlmm_gpio_sc8280xp_output(TOUCH_MODE_PIN, 0);
+    gpio_config(0, TOUCH_MODE_PIN, GPIO_FUNC_OUTPUT);
+    gpio_pull(0, TOUCH_MODE_PIN, GPIO_PULL_NONE);
+    gpio_output(0, TOUCH_MODE_PIN, 0);
 
-    tlmm_gpio_sc8280xp_config(TOUCH_RESET_PIN, TLMM_GPIO_FUNC_OUTPUT);
-    tlmm_gpio_sc8280xp_output(TOUCH_RESET_PIN, 1);
+    gpio_config(0, TOUCH_RESET_PIN, GPIO_FUNC_OUTPUT);
+    gpio_output(0, TOUCH_RESET_PIN, 1);
 
-    tlmm_gpio_sc8280xp_config(TOUCH_INT_PIN, TLMM_GPIO_FUNC_INPUT);
+    gpio_config(0, TOUCH_INT_PIN, GPIO_FUNC_INPUT);
     /* Himax IRQ is active-low/open-drain; Gaokun3 relies on pull-up so an
      * idle line reads high.  The line pulses low for only ~25 us every ~8 ms,
      * so latch falling edges in TLMM rather than sampling the level. */
-    tlmm_gpio_sc8280xp_pull(TOUCH_INT_PIN, TLMM_GPIO_PULL_UP);
-    tlmm_gpio_sc8280xp_irq_falling(TOUCH_INT_PIN);
+    gpio_pull(0, TOUCH_INT_PIN, GPIO_PULL_UP);
+    gpio_sc8280xp_irq_falling(TOUCH_INT_PIN);
 }
 
 static void touch_pin_reset(void) {
-    tlmm_gpio_sc8280xp_output(TOUCH_RESET_PIN, 0);
+    gpio_output(0, TOUCH_RESET_PIN, 0);
     touch_delay_us(50000);
-    tlmm_gpio_sc8280xp_output(TOUCH_RESET_PIN, 1);
+    gpio_output(0, TOUCH_RESET_PIN, 1);
     touch_delay_us(200000);
 }
 
@@ -650,10 +651,6 @@ int touch_init(void) {
     if (g_touch_ready) {
         return 0;
     }
-    if (tlmm_gpio_sc8280xp_init() != 0) {
-        touch_himax_log("[touch] tlmm unavailable\n");
-        return -1;
-    }
     if (spi6_sc8280xp_init() != 0) {
         touch_himax_log("[touch] spi6 unavailable\n");
         return -1;
@@ -735,7 +732,7 @@ int touch_poll(void) {
     if (g_touch_next_ms != 0 && now < g_touch_next_ms) {
         return ret;
     }
-    g_touch_int_level = tlmm_gpio_sc8280xp_input(TOUCH_INT_PIN);
+    g_touch_int_level = gpio_input(0, TOUCH_INT_PIN);
     g_touch_fallbacks++;
     int read_ok = 0;
     for (int attempt = 0; attempt < TOUCH_READ_TRIES; attempt++) {

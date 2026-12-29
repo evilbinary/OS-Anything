@@ -1,0 +1,42 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-29
+
+apiVersion: osa/v0
+kind: Component
+id: mesa-gles-test
+role: app
+version: 0.1.0
+status: experimental
+description: "OSA GBM + GLES 测试：gbm_surface 作为 EGL window surface，GLES2 着色器/VBO/三角形绘制，eglSwapBuffers 后 gbm_bo_map 校验像素。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: [gpu.v1, gpu-low.v1]
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+prebuild:
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/mesa"]
+
+implementations:
+  default:
+    source: src/main.c
+    description: OSA GBM + EGL window surface + GLES2 draw test
+    user:
+      source: src/main.c
+      include:
+        - ../../thirdparty/mesa/port/include
+      linker: ../../thirdparty/mesa/port/mesa_user.ld
+      archives:
+        - $cache/thirdparty/mesa/osa-libs/liboa_mesa.a

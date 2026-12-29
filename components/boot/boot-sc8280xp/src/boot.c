@@ -18,7 +18,7 @@
 #include "serial.h"
 #include "boot_desc.h"
 
-#define SC8280XP_MEM_REGIONS 64
+#define SC8280XP_MEM_REGIONS 72
 #define SC8280XP_MMU_REGIONS 96
 
 #define UEFI_MEM_LOADER_CODE 1u
@@ -289,6 +289,17 @@ static int build_maps(const sc8280xp_boot_desc_t *desc, int qemu,
     if (add_mem(SC8280XP_FB_ADDR, SC8280XP_FB_SIZE, OA_MEM_RESERVED) != 0 ||
         add_mmu(SC8280XP_FB_ADDR, SC8280XP_FB_SIZE, OA_MEM_BUFFER) != 0) {
         return -1;
+    }
+
+    /* Qualcomm shared memory and the ADSP PAS 1 firmware carveout are
+     * accessed through fixed physical addresses by the EL0 audio driver.
+     * Keep them out of the PMM pool even if UEFI reported the surrounding
+     * RAM as conventional memory. */
+    if (!qemu) {
+        if (add_mem(0x80900000ULL, 0x00200000ULL, OA_MEM_RESERVED) != 0 ||
+            add_mem(0x86c00000ULL, 0x02000000ULL, OA_MEM_RESERVED) != 0) {
+            return -1;
+        }
     }
 
     /* Device windows last so their 2 MiB/1 GiB mappings override RAM entries

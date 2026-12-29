@@ -6,7 +6,7 @@
 apiVersion: osa/v0
 kind: Interface
 id: i2c.v1
-version: 1.0.0
+version: 1.1.0
 status: draft
 summary: 通用 I2C 主控制器接口。按总线号初始化引脚，支持 7-bit 地址的原始读写以及寄存器读写。
 author: "evilbinary <rootntsd@gmail.com>"
@@ -65,6 +65,19 @@ methods:
       - { name: reg, type: u8 }
       - { name: data, type: "u8*" }
       - { name: len, type: u32 }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_EBUSY, OA_EIO]
+
+  - name: i2c_transfer
+    summary: 执行可选 write 字节序列后 repeated-start 读取 rx 字节的 7-bit 地址组合传输。
+    inputs:
+      - { name: bus, type: u32 }
+      - { name: addr, type: u32 }
+      - { name: tx, type: "const u8*" }
+      - { name: tx_len, type: u32 }
+      - { name: rx, type: "u8*" }
+      - { name: rx_len, type: u32 }
     output: i32
     side_effects: external
     errors: [OA_EINVAL, OA_EBUSY, OA_EIO]

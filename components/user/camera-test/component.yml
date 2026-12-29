@@ -1,0 +1,38 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-29
+
+apiVersion: osa/v0
+kind: Component
+id: camera-test
+role: app
+version: 0.1.0
+status: experimental
+description: "SC8280XP HI846 摄像头测试：直接链接 camera-sc8280xp，采集一帧 1280x720 RAW10，生成 /fat/CAMERA_TEST.PPM 与 /fat/CAMERA_TEST.TXT。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: [camera.v1, runtime.v1]
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/main.c
+    include:
+      - ../../common/include
+    description: HI846 RAW10 capture and PPM preview
+    user:
+      source: src/main.c
+      include:
+        - ../../common/include

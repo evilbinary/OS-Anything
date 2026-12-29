@@ -71,9 +71,6 @@ static int gpu_device_endpoint(const oa_gpu_device_t *device) {
     if (!device) {
         return GPU_IPC_NO_DEVICE;
     }
-    if (device->endpoint > 0) {
-        return device->endpoint;
-    }
     if (device->service) {
         service_cap_handle_t cap;
         int rc = oa_service_cap_request(device->service, 1, 0, &cap);
@@ -81,6 +78,9 @@ static int gpu_device_endpoint(const oa_gpu_device_t *device) {
             cap.endpoint > 0 && cap.cap != 0) {
             return cap.endpoint;
         }
+    }
+    if (device->endpoint > 0) {
+        return device->endpoint;
     }
     return GPU_IPC_NO_DEVICE;
 }
@@ -197,15 +197,18 @@ OA_GPU_WEAK int gpu_close(int dev) {
     if (!h) {
         return -22;
     }
+    int rc = 0;
     if (h->binding == OA_GPU_BINDING_IPC) {
         g_gpu_call_ep = h->endpoint;
-        long rc = gpu_ipc_close(h->remote_dev);
-        if (rc < 0) {
-            return (int)rc;
+        long close_rc = gpu_ipc_close(h->remote_dev);
+        if (close_rc < 0) {
+            rc = (int)close_rc;
         }
     }
+    /* The local slot must be reusable even when the service is gone or its
+     * endpoint capability has been revoked. */
     memset(h, 0, sizeof(*h));
-    return 0;
+    return rc;
 }
 
 OA_GPU_WEAK int gpu_info(int dev, gpu_info_t *out) {

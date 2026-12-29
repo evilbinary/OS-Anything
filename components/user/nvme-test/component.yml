@@ -1,0 +1,38 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-29
+
+apiVersion: osa/v0
+kind: Component
+id: nvme-test
+role: app
+version: 0.1.0
+status: experimental
+description: "NVMe block.v1 测试：通过 nvme 服务打开 nvme0，读取容量与首扇区，不主动写盘。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: [block.v1, runtime.v1]
+
+architectures: [arm64]
+
+compatibility:
+  families: microkernel
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/main.c
+    include:
+      - ../../common/include
+    description: NVMe block.v1 读测试
+    user:
+      source: src/main.c
+      include:
+        - ../../common/include

@@ -16,6 +16,8 @@
 #include "pcie.h"
 #include "pcie_sc8280xp.h"
 
+#include "gpio.h"
+#include "gpio_sc8280xp.h"
 #include "pcie-qmp-v5.h"
 #include "mk.h"
 
@@ -33,7 +35,6 @@
 #define PCIE4_PHY_PHYS         0x01c06000ULL
 #define PCIE4_DBI_PHYS         0x30000000ULL
 #define PCIE4_ECAM_PHYS        0x400000000ULL /* controller AXI/ATU window */
-#define PCIE4_GPIO_PHYS        0x0f180000ULL  /* TLMM GPIO128.. */
 #define GCC_PHYS               0x00100000ULL
 #define PCIE4_CMD_DB_PHYS      0x80860000ULL
 #define PCIE4_RSC_PHYS         0x18220000ULL
@@ -42,11 +43,26 @@
 #define PCIE4_SPMI_OBS_PHYS    0x0e600000ULL
 #define PCIE4_SPMI_RW_BASE     0x0c600000ULL
 
+/* SC8280XP PCIe2A register blocks (M.2 NVMe slot). */
+#define PCIE2A_PARF_PHYS       0x01c20000ULL
+#define PCIE2A_PHY_PHYS        0x01c24000ULL
+#define PCIE2A_DBI_PHYS        0x3c000000ULL
+#define PCIE2A_ECAM_PHYS       0x3c100000ULL
+#define PCIE2A_ECAM_SIZE       0x00100000u
+#define PCIE2A_CFG_TARGET      0x00100000ULL /* CFG0 -> downstream bus 1 */
+#define PCIE2A_MEM32_BUS       0x3c300000ULL
+#define PCIE2A_MEM32_PHYS      0x3c300000ULL
+#define PCIE2A_MEM32_SIZE      0x01d00000ULL
+#define PCIE2A_TCSR_PHYS       0x01fc8000ULL
+#define PCIE2A_TCSR_SIZE       0x4000u
+#define PCIE2A_TCSR_CONFIG_SEL 0x2044u
+#define PCIE2A_PHY_SIZE        0x4000u
+#define PCIE2A_PORT_B_OFFSET   0x2000u
+
 #define PCIE4_PARF_SIZE        0x4000u
 #define PCIE4_PHY_SIZE         0x2000u
 #define PCIE4_DBI_SIZE         0x4000u
 #define PCIE4_ECAM_SIZE        0x00800000u /* buses 0..7 */
-#define PCIE4_GPIO_SIZE        0x10000u    /* GPIO128..143 */
 #define GCC_SIZE               0x100000u
 #define CMD_DB_SIZE            0x00020000u
 #define RSC_SIZE               0x00010000u
@@ -80,7 +96,22 @@
 #define PARF_PHY_CTRL          0x40u
 #define PARF_MHI_RESET_CTRL    0x174u
 #define PARF_AXI_MSTR_WR_ADDR_HALT_V2 0x1a8u
+#define PARF_Q2A_FLUSH         0x1acu
 #define PARF_NO_SNOOP_OVERRIDE 0x3d4u
+
+#define GEN3_RELATED_OFF                   0x890u
+#define GEN3_RELATED_OFF_ZRXDC_NONCOMPL    BIT(0)
+#define GEN3_RELATED_OFF_RATE_SHADOW_MASK  (3u << 24)
+#define GEN3_EQ_CONTROL_OFF                0x8a8u
+#define GEN3_EQ_CONTROL_FB_MODE            0x0fu
+#define GEN3_EQ_CONTROL_PHASE23_EXIT       BIT(4)
+#define GEN3_EQ_CONTROL_PSET_REQ_VEC       (0xffffu << 8)
+#define GEN3_EQ_CONTROL_FOM_INC_INITIAL    BIT(24)
+#define GEN3_EQ_FB_MODE_DIR_CHANGE_OFF     0x8acu
+#define GEN3_EQ_FB_T_MIN_PHASE23           (3u << 0)
+#define GEN3_EQ_FB_N_EVALS                 (0xffu << 8)
+#define GEN3_EQ_FB_MAX_PRE_CURSOR_DELTA    (0x1fu << 16)
+#define GEN3_EQ_FB_MAX_POST_CURSOR_DELTA   (0x1fu << 24)
 
 #define LTSSM_ENABLE           BIT(8)
 #define LINK_DLL_ACTIVE        BIT(13)
@@ -121,21 +152,30 @@
 #define PCIE_DEVCTL_128_512_MASK     0x78ffu
 #define WLAN_MSI_SINK_BYTES    0x10000u
 
+static bool g_common_maps_ready;
 static bool g_maps_ready;
+static bool g_pcie2a_maps_ready;
 static bool g_power_maps_ready;
 static bool g_spmi_rw_mapped;
 static bool g_pcie4_up;
 static bool g_pcie4_wifi_powered;
+static bool g_pcie2a_up;
 static bool g_device_ready;
+static bool g_nvme_device_ready;
 static bool g_initialized;
 static sc8280xp_pcie_device_t g_wlan_device;
+static sc8280xp_pcie_device_t g_nvme_device;
 static uint64_t g_wlan_msi_sink;
 
 static uintptr_t g_parf_va;
 static uintptr_t g_phy_va;
 static uintptr_t g_dbi_va;
 static uintptr_t g_ecam_va;
-static uintptr_t g_gpio_va;
+static uintptr_t g_parf2a_va;
+static uintptr_t g_phy2a_va;
+static uintptr_t g_dbi2a_va;
+static uintptr_t g_ecam2a_va;
+static uintptr_t g_tcsr4ln_va;
 static uintptr_t g_gcc_va;
 static uintptr_t g_cmd_db_va;
 static uintptr_t g_rsc_va;
@@ -281,14 +321,24 @@ static int map_window(uint64_t pa, uint32_t size, int noncache,
     return 0;
 }
 
+static int map_common_registers(void) {
+    if (g_common_maps_ready) {
+        return 0;
+    }
+    if (map_window(GCC_PHYS, GCC_SIZE, 0, &g_gcc_va)) {
+        return -1;
+    }
+    g_common_maps_ready = true;
+    return 0;
+}
+
 static int map_controller_registers(void) {
     if (g_maps_ready) {
         return 0;
     }
-    if (map_window(GCC_PHYS, GCC_SIZE, 0, &g_gcc_va) ||
+    if (map_common_registers() ||
         map_window(PCIE4_PARF_PHYS, PCIE4_PARF_SIZE, 0, &g_parf_va) ||
         map_window(PCIE4_PHY_PHYS, PCIE4_PHY_SIZE, 0, &g_phy_va) ||
-        map_window(PCIE4_GPIO_PHYS, PCIE4_GPIO_SIZE, 0, &g_gpio_va) ||
         map_window(PCIE4_DBI_PHYS, PCIE4_DBI_SIZE, 0, &g_dbi_va)) {
         return -1;
     }
@@ -296,6 +346,24 @@ static int map_controller_registers(void) {
     pcie_log("pcie: controller windows mapped parf=%lx phy=%lx dbi=%lx\n",
             (unsigned long)g_parf_va, (unsigned long)g_phy_va,
             (unsigned long)g_dbi_va);
+    return 0;
+}
+
+static int map_pcie2a_registers(void) {
+    if (g_pcie2a_maps_ready) {
+        return 0;
+    }
+    if (map_common_registers() ||
+        map_window(PCIE2A_PARF_PHYS, PCIE4_PARF_SIZE, 0, &g_parf2a_va) ||
+        map_window(PCIE2A_PHY_PHYS, PCIE2A_PHY_SIZE, 0, &g_phy2a_va) ||
+        map_window(PCIE2A_DBI_PHYS, PCIE4_DBI_SIZE, 0, &g_dbi2a_va) ||
+        map_window(PCIE2A_TCSR_PHYS, PCIE2A_TCSR_SIZE, 0, &g_tcsr4ln_va)) {
+        return -1;
+    }
+    g_pcie2a_maps_ready = true;
+    pcie_log("pcie: PCIe2A windows mapped parf=%lx phy=%lx dbi=%lx\n",
+            (unsigned long)g_parf2a_va, (unsigned long)g_phy2a_va,
+            (unsigned long)g_dbi2a_va);
     return 0;
 }
 
@@ -314,39 +382,27 @@ static int map_power_registers(void) {
     return 0;
 }
 
-/* ---- TLMM GPIO helpers -------------------------------------------------- */
-
-static inline uintptr_t gpio_reg(unsigned global_gpio) {
-    if (global_gpio < 128u) {
-        return g_gpio_va + (uintptr_t)global_gpio * 0x1000u;
-    }
-    return g_gpio_va + (uintptr_t)(global_gpio - 128u) * 0x1000u;
-}
+/* ---- GPIO helpers ------------------------------------------------------- */
 
 static void perst(bool deassert) {
-    uintptr_t gpio = gpio_reg(141);
-    update(gpio + 4, BIT(1), deassert ? BIT(1) : 0);
-    /* Pull disable, GPIO mode, output enable. */
-    update(gpio, 0x3fu | BIT(9), 0x200u);
+    gpio_output(0, 141, deassert ? 1u : 0u);
+    gpio_pull(0, 141, GPIO_PULL_NONE);
+    gpio_config(0, 141, GPIO_FUNC_OUTPUT);
 }
 
 static void configure_link_pins(void) {
-    uintptr_t wake = gpio_reg(139);
-    uintptr_t clkreq = gpio_reg(140);
     /* GPIO139 WAKE#: GPIO input, pull-up. */
-    update(wake, 0x3fu | BIT(9), 0x3u);
+    gpio_config(0, 139, GPIO_FUNC_INPUT);
+    gpio_pull(0, 139, GPIO_PULL_UP);
     /* GPIO140 CLKREQ#: pcie4_clkreq mux (1), pull-up, input. */
-    update(clkreq, 0x3fu | BIT(9), 0x7u);
+    gpio_config(0, 140, GPIO_FUNC_ALTF1);
+    gpio_pull(0, 140, GPIO_PULL_UP);
 }
 
 static void radio_set(unsigned pin, bool on) {
-    uintptr_t gpio = gpio_reg(pin);
-    if (on) {
-        update(gpio + 4, 0, BIT(1));
-    } else {
-        update(gpio + 4, BIT(1), 0);
-    }
-    update(gpio, 0x3fu | BIT(9), 0x200u);
+    gpio_output(0, pin, on ? 1u : 0u);
+    gpio_pull(0, pin, GPIO_PULL_NONE);
+    gpio_config(0, pin, GPIO_FUNC_OUTPUT);
 }
 
 static int radio_disable(void) {
@@ -364,7 +420,7 @@ static int radio_enable(void) {
     radio_set(134, true);
     pcie_delay_us(100000);
     for (unsigned pin = 133; pin <= 134; pin++) {
-        if (!(rd(gpio_reg(pin) + 4) & BIT(1))) {
+        if (!gpio_sc8280xp_output_level(pin)) {
             return -1;
         }
     }
@@ -713,9 +769,10 @@ static int rcg(unsigned offset, uint32_t config) {
     return wait_bits(g_gcc_va + offset, BIT(0), 0, 100);
 }
 
-static int configure_outbound_atu(unsigned index, uint64_t cpu, uint64_t pci,
-                                  uint64_t size, uint32_t type) {
-    uintptr_t atu = g_dbi_va + DBI_ATU_BASE + index * 0x200u;
+static int configure_outbound_atu_at(uintptr_t dbi, unsigned index,
+                                     uint64_t cpu, uint64_t pci,
+                                     uint64_t size, uint32_t type) {
+    uintptr_t atu = dbi + DBI_ATU_BASE + index * 0x200u;
     uint64_t limit = cpu + size - 1;
     wr(atu + 0x08, (uint32_t)cpu);
     wr(atu + 0x0c, (uint32_t)(cpu >> 32));
@@ -726,6 +783,11 @@ static int configure_outbound_atu(unsigned index, uint64_t cpu, uint64_t pci,
     wr(atu + 0x00, type | ((limit >> 32) != (cpu >> 32) ? BIT(13) : 0));
     wr(atu + 0x04, BIT(31) | ((type == 4u || type == 5u) ? BIT(28) : 0));
     return wait_bits(atu + 0x04, BIT(31), BIT(31), 100);
+}
+
+static int configure_outbound_atu(unsigned index, uint64_t cpu, uint64_t pci,
+                                  uint64_t size, uint32_t type) {
+    return configure_outbound_atu_at(g_dbi_va, index, cpu, pci, size, type);
 }
 
 static uint8_t find_cap(uintptr_t cfg, uint8_t wanted) {
@@ -776,7 +838,8 @@ static int root_link_up(void) {
 }
 
 static void configure_root_at(uintptr_t parf, uintptr_t dbi,
-                              uint64_t dbi_pa, unsigned generation) {
+                              uint64_t dbi_pa, unsigned generation,
+                              unsigned subordinate, unsigned max_width) {
     uint8_t cap;
     /* Match the proven Gaokun3/q8b-pcie RC layout: DBI/ATU bases at
      * 0x350/0x634 and the high-half slave size pair 0/0x80000000. */
@@ -808,13 +871,17 @@ static void configure_root_at(uintptr_t parf, uintptr_t dbi,
             rd(parf + PARF_BDF_TO_SID_TABLE + 8u));
 
     update(dbi + DBI_RO_WR_EN, 0, 1);
-    update(dbi + 0x710, 0x3f0000u | BIT(7), BIT(16) | BIT(5));
+    update(dbi + 0x710, 0x3f0000u | BIT(7),
+           ((max_width ? 2u * max_width - 1u : 1u) << 16) | BIT(5));
     update(dbi + 0x80c, 0x1f00u, BIT(8) | BIT(17));
     update(dbi + 0x8, 0xffffff00u, 0x06040000u);
-    wr(dbi + 0x18, 0x00010100u);
+    wr(dbi + 0x18, subordinate > 1 ? 0x00ff0100u : 0x00010100u);
     cap = find_pcie_cap(dbi);
     if (cap) {
         update(dbi + cap + 0x0c, 0xfu | BIT(10), generation);
+        if (max_width) {
+            update(dbi + cap + 0x0c, 0x3fu << 4, max_width << 4);
+        }
         wr(dbi + cap + 0x10, (rd(dbi + cap + 0x10) & 0xffffu) & ~3u);
         wr(dbi + cap + 0x30,
            (rd(dbi + cap + 0x30) & 0xffffu & ~0xfu) | generation);
@@ -848,6 +915,37 @@ static void configure_root_at(uintptr_t parf, uintptr_t dbi,
             wr(dbi + aer + 0x2cu, 0);
             wr(dbi + aer + 0x30u, rd(dbi + aer + 0x30u));
         }
+    }
+    update(dbi + DBI_RO_WR_EN, 1, 0);
+}
+
+static void configure_equalization(uintptr_t dbi, unsigned generation) {
+    uint32_t reg;
+
+    if (generation < 3) {
+        return;
+    }
+    update(dbi + DBI_RO_WR_EN, 0, 1);
+    for (unsigned rate = 0; rate <= 2; rate++) {
+        reg = rd(dbi + GEN3_RELATED_OFF);
+        reg &= ~GEN3_RELATED_OFF_ZRXDC_NONCOMPL;
+        reg &= ~GEN3_RELATED_OFF_RATE_SHADOW_MASK;
+        reg |= rate << 24;
+        wr(dbi + GEN3_RELATED_OFF, reg);
+
+        reg = rd(dbi + GEN3_EQ_FB_MODE_DIR_CHANGE_OFF);
+        reg &= ~(GEN3_EQ_FB_T_MIN_PHASE23 | GEN3_EQ_FB_N_EVALS |
+                 GEN3_EQ_FB_MAX_PRE_CURSOR_DELTA |
+                 GEN3_EQ_FB_MAX_POST_CURSOR_DELTA);
+        reg |= 1u | (0xdu << 8) | (5u << 16) | (5u << 24);
+        wr(dbi + GEN3_EQ_FB_MODE_DIR_CHANGE_OFF, reg);
+
+        reg = rd(dbi + GEN3_EQ_CONTROL_OFF);
+        reg &= ~(GEN3_EQ_CONTROL_FB_MODE |
+                 GEN3_EQ_CONTROL_PHASE23_EXIT |
+                 GEN3_EQ_CONTROL_FOM_INC_INITIAL |
+                 GEN3_EQ_CONTROL_PSET_REQ_VEC);
+        wr(dbi + GEN3_EQ_CONTROL_OFF, reg);
     }
     update(dbi + DBI_RO_WR_EN, 1, 0);
 }
@@ -965,7 +1063,7 @@ static int pcie4_bringup_attempt(unsigned generation) {
         pcie_log("pcie: DBI capability missing\n");
         goto fail;
     }
-    configure_root_at(g_parf_va, g_dbi_va, PCIE4_DBI_PHYS, generation);
+    configure_root_at(g_parf_va, g_dbi_va, PCIE4_DBI_PHYS, generation, 1, 0);
     if (configure_outbound_atu(0, 0x400100000ULL, 0, 0x100000, 4) ||
         configure_outbound_atu(1, 0x400200000ULL, 0, 0x600000, 5) ||
         configure_outbound_atu(2, PCIE4_MEM32_PHY, PCIE4_MEM32_BUS,
@@ -999,9 +1097,11 @@ static int pcie4_bringup_attempt(unsigned generation) {
                     "perst=%08x radios=%08x/%08x/%08x\n",
                     rd(g_parf_va + PARF_LTSSM), rd(g_dbi_va + 0x728),
                     rd(g_dbi_va + 0x72c), rd(pcs + 0x14), rd(phy + 0x11e4),
-                    rd(gpio_reg(140) + 4), rd(gpio_reg(139) + 4),
-                    rd(gpio_reg(141) + 4), rd(gpio_reg(132) + 4),
-                    rd(gpio_reg(133) + 4), rd(gpio_reg(134) + 4));
+                    gpio_sc8280xp_output_level(140),
+                    gpio_input(0, 139), gpio_sc8280xp_output_level(141),
+                    gpio_sc8280xp_output_level(132),
+                    gpio_sc8280xp_output_level(133),
+                    gpio_sc8280xp_output_level(134));
             goto fail;
         }
     }
@@ -1048,6 +1148,225 @@ int sc8280xp_pcie_power_on(unsigned max_generation) {
     return start_pcie4(max_generation);
 }
 
+/* ---- PCIe2A (NVMe M.2 slot) bring-up ------------------------------------ */
+
+static void pcie2a_perst(bool deassert) {
+    gpio_output(0, 143, deassert ? 1u : 0u);
+    gpio_sc8280xp_config_mux(143, 0, 0, 2, 1);
+}
+
+static void pcie2a_configure_pins(void) {
+    gpio_sc8280xp_config_mux(142, 1, 2, 2, 0);
+    gpio_sc8280xp_config_mux(145, 0, 2, 2, 0);
+}
+
+static void pcie2a_nvme_regulator(bool on) {
+    gpio_output(0, 135, on ? 1u : 0u);
+    gpio_sc8280xp_config_mux(135, 0, 0, 2, 1);
+}
+
+static bool pcie2a_four_lane(void) {
+    if (!g_tcsr4ln_va) {
+        return false;
+    }
+    return (rd(g_tcsr4ln_va + PCIE2A_TCSR_CONFIG_SEL) & BIT(0)) != 0;
+}
+
+static void pcie2a_phy_port_init(uintptr_t phy, bool four_lane) {
+    for (size_t i = 0; i < ARRAY_SIZE(q8b_pcie3a_serdes_values); i++) {
+        wr(phy + q8b_pcie3a_serdes_values[i].offset,
+           q8b_pcie3a_serdes_values[i].value);
+    }
+    for (size_t i = 0; i < ARRAY_SIZE(q8b_pcie3a_tx_values); i++) {
+        wr(phy + q8b_pcie3a_tx_values[i].offset,
+           q8b_pcie3a_tx_values[i].value);
+        wr(phy + 0x800 + q8b_pcie3a_tx2_values[i].offset,
+           q8b_pcie3a_tx2_values[i].value);
+    }
+    for (size_t i = 0; i < ARRAY_SIZE(q8b_pcie3a_rx_values); i++) {
+        wr(phy + q8b_pcie3a_rx_values[i].offset,
+           q8b_pcie3a_rx_values[i].value);
+        wr(phy + 0x800 + q8b_pcie3a_rx_values[i].offset,
+           q8b_pcie3a_rx_values[i].value);
+    }
+    for (size_t i = 0; i < ARRAY_SIZE(q8b_pcie3a_pcs_values); i++) {
+        wr(phy + q8b_pcie3a_pcs_values[i].offset,
+           q8b_pcie3a_pcs_values[i].value);
+    }
+    for (size_t i = 0; i < ARRAY_SIZE(q8b_pcie3a_pcs_misc_values); i++) {
+        wr(phy + q8b_pcie3a_pcs_misc_values[i].offset,
+           q8b_pcie3a_pcs_misc_values[i].value);
+    }
+    if (four_lane) {
+        wr(phy + 0x0044, 0x1c);
+    }
+}
+
+static int ecam_map_pcie2a(void) {
+    if (!g_ecam2a_va &&
+        map_window(PCIE2A_ECAM_PHYS, PCIE2A_ECAM_SIZE, 0, &g_ecam2a_va)) {
+        return -1;
+    }
+    return 0;
+}
+
+static int configure_pcie2a_windows(void) {
+    if (configure_outbound_atu_at(g_dbi2a_va, 0, PCIE2A_ECAM_PHYS,
+                                  PCIE2A_CFG_TARGET, PCIE2A_ECAM_SIZE, 4) ||
+        configure_outbound_atu_at(g_dbi2a_va, 2, PCIE2A_MEM32_BUS,
+                                  PCIE2A_MEM32_PHYS, PCIE2A_MEM32_SIZE, 0)) {
+        pcie_log("pcie: PCIe2A outbound ATU configuration failed\n");
+        return -1;
+    }
+    return 0;
+}
+
+static int pcie2a_link_ready(void) {
+    uint8_t cap = find_pcie_cap(g_dbi2a_va);
+    if (!cap) {
+        return -1;
+    }
+    return wait_bits(g_dbi2a_va + cap + 0x10, LINK_DLL_ACTIVE << 16,
+                     LINK_DLL_ACTIVE << 16, PCIE_LINK_TIMEOUT_MS);
+}
+
+static int pcie2a_bringup(unsigned generation) {
+    uintptr_t pcs;
+    bool four_lane;
+
+    if (map_pcie2a_registers()) {
+        return -1;
+    }
+    if (g_pcie2a_up) {
+        return 0;
+    }
+
+    /* UEFI normally leaves the NVMe slot trained and powered.  Keep that
+     * live link whenever the firmware CFG0 aperture answers; a cold reset
+     * here can drop an endpoint that is still servicing firmware state. */
+    if (find_pcie_cap(g_dbi2a_va) && root_link_up_at(g_dbi2a_va)) {
+        uint32_t id = 0xffffffffu;
+        if (ecam_map_pcie2a() == 0) {
+            id = rd(g_ecam2a_va);
+        }
+        if ((id & 0xffffu) == 0u || (id & 0xffffu) == 0xffffu) {
+            if (configure_pcie2a_windows() == 0 && ecam_map_pcie2a() == 0) {
+                id = rd(g_ecam2a_va);
+            }
+        }
+        if ((id & 0xffffu) != 0u && (id & 0xffffu) != 0xffffu) {
+            g_pcie2a_up = true;
+            pcie_log("pcie: PCIe2A firmware handoff kept link up id=%08x\n",
+                     id);
+            return 0;
+        }
+    }
+
+    pcie_log("pcie: PCIe2A NVMe power-on begin\n");
+    pcie2a_configure_pins();
+    pcie2a_perst(false);
+    pcie2a_nvme_regulator(false);
+    pcie_delay_us(10000);
+    pcie2a_nvme_regulator(true);
+    pcie_delay_us(5000);
+
+    update(g_gcc_va + 0x52128, BIT(2), 0);
+    if (wait_bits(g_gcc_va + 0x9d004, BIT(31), BIT(31), 100)) {
+        goto fail;
+    }
+    update(g_gcc_va + 0x9d004, 0, BIT(11));
+    if (rcg(0x9d064, 1) || rcg(0x9d044, 0x605)) {
+        goto fail;
+    }
+    update(g_gcc_va + 0x52010, 0,
+           BIT(10) | BIT(11) | BIT(12) | BIT(13) | BIT(14) | BIT(15));
+    update(g_gcc_va + 0x52018, 0, BIT(12) | BIT(22));
+    update(g_gcc_va + 0x8c034, 0, BIT(0));
+    if (wait_bits(g_gcc_va + 0x9d024, BIT(31), 0, 100) ||
+        wait_bits(g_gcc_va + 0x9d028, BIT(31), 0, 100) ||
+        wait_bits(g_gcc_va + 0x9d014, BIT(31), 0, 100) ||
+        wait_bits(g_gcc_va + 0x9d030, BIT(31), 0, 100) ||
+        wait_bits(g_gcc_va + 0x9d038, BIT(31), 0, 100) ||
+        wait_bits(g_gcc_va + 0x9d040, BIT(31), 0, 100) ||
+        wait_bits(g_gcc_va + 0x8c034, BIT(31), 0, 100)) {
+        goto fail;
+    }
+
+    wr(g_gcc_va + 0x9d000, 1);
+    wr(g_gcc_va + 0x9d13c, 1);
+    wr(g_gcc_va + 0x9d144, 1);
+    wr(g_gcc_va + 0x9d14c, 1);
+    pcie_delay_us(1000);
+    wr(g_gcc_va + 0x9d000, 0);
+    wr(g_gcc_va + 0x9d13c, 0);
+    wr(g_gcc_va + 0x9d144, 0);
+    pcie_delay_us(1000);
+
+    wr(g_parf2a_va + PARF_DEVICE_TYPE, 4);
+    update(g_parf2a_va + PARF_PHY_CTRL, 1, 0);
+    update(g_parf2a_va + PARF_SYS_CTRL, 0,
+           BIT(13) | BIT(12) | BIT(10) | BIT(9) | BIT(6) | BIT(4) |
+               BIT(2) | BIT(1));
+    update(g_parf2a_va + PARF_MHI_RESET_CTRL, 0, BIT(4));
+    update(g_parf2a_va + PARF_AXI_MSTR_WR_ADDR_HALT_V2, 0, BIT(31));
+    wr(g_parf2a_va + PARF_Q2A_FLUSH, 0);
+
+    four_lane = pcie2a_four_lane();
+    pcs = g_phy2a_va + 0x200;
+    update(pcs + 0x40, 0, BIT(0) | BIT(1));
+    pcie2a_phy_port_init(g_phy2a_va, four_lane);
+    if (four_lane) {
+        pcie2a_phy_port_init(g_phy2a_va + PCIE2A_PORT_B_OFFSET, true);
+    }
+    update(g_gcc_va + 0x9d05c, BIT(0) | BIT(1), 0);
+    update(g_gcc_va + 0x52010, 0, BIT(14));
+    update(g_gcc_va + 0x52018, 0, BIT(22));
+    wr(g_gcc_va + 0x9d14c, 0);
+    update(pcs + 0x00, BIT(0), 0);
+    update(pcs + 0x44, 0, BIT(0) | BIT(1));
+    pcie_delay_us(1000);
+    if (wait_bits(pcs + 0x14, BIT(6), 0, 10000)) {
+        pcie_log("pcie: PCIe2A PHY ready timeout status=%08x\n",
+                 rd(pcs + 0x14));
+        goto fail;
+    }
+
+    if (!find_pcie_cap(g_dbi2a_va)) {
+        pcie_log("pcie: PCIe2A DBI capability missing\n");
+        goto fail;
+    }
+    configure_root_at(g_parf2a_va, g_dbi2a_va, PCIE2A_DBI_PHYS, generation,
+                      1, four_lane ? 4 : 2);
+    configure_equalization(g_dbi2a_va, generation);
+    if (configure_pcie2a_windows()) {
+        goto fail;
+    }
+
+    pcie_delay_us(100000);
+    pcie2a_perst(true);
+    pcie_delay_us(100000);
+    update(g_parf2a_va + PARF_LTSSM, 0, LTSSM_ENABLE);
+    pcie_log("pcie: PCIe2A LTSSM enabled on %u lanes\n",
+             four_lane ? 4u : 2u);
+    if (pcie2a_link_ready() != 0) {
+        pcie_log("pcie: PCIe2A link timeout ltssm=%08x phy=%08x "
+                 "gpio135/142/143/145=%08x/%08x/%08x/%08x\n",
+                 rd(g_parf2a_va + PARF_LTSSM), rd(pcs + 0x14),
+                 gpio_sc8280xp_output_level(135), gpio_input(0, 142),
+                 gpio_sc8280xp_output_level(143), gpio_input(0, 145));
+        goto fail;
+    }
+    g_pcie2a_up = true;
+    pcie_log("pcie: PCIe2A link up\n");
+    return 0;
+
+fail:
+    g_pcie2a_up = false;
+    pcie2a_perst(false);
+    pcie_log("pcie: PCIe2A link training failed\n");
+    return -4;
+}
+
 /* ---- ECAM / PCI configuration space / enumeration ----------------------- */
 
 static int ecam_map(void) {
@@ -1060,38 +1379,86 @@ static int ecam_map(void) {
     return 0;
 }
 
-static inline uintptr_t cfg_addr(unsigned bus, unsigned device,
-                                 unsigned function, unsigned reg) {
+#define PCIE_CTRL_PCIE2A 0u
+#define PCIE_CTRL_PCIE4  3u
+
+static inline uintptr_t cfg_addr_ctrl(unsigned controller, unsigned bus,
+                                      unsigned device, unsigned function,
+                                      unsigned reg) {
+    if (controller == PCIE_CTRL_PCIE2A) {
+        if (bus == 0) {
+            return g_dbi2a_va + (reg & ~3u);
+        }
+        /* CFG0 target base already selects downstream bus 1. */
+        return g_ecam2a_va + ((uintptr_t)device << 15) +
+               ((uintptr_t)function << 12) + (reg & ~3u);
+    }
     return g_ecam_va + ((uintptr_t)bus << 20) +
            ((uintptr_t)device << 15) + ((uintptr_t)function << 12) +
            (reg & ~3u);
 }
 
-static uint32_t cfg32(unsigned bus, unsigned device, unsigned function,
-                      unsigned reg) {
-    return rd(cfg_addr(bus, device, function, reg));
+static uint32_t cfg32_ctrl(unsigned controller, unsigned bus,
+                           unsigned device, unsigned function,
+                           unsigned reg) {
+    return rd(cfg_addr_ctrl(controller, bus, device, function, reg));
 }
 
-static uint16_t cfg16(unsigned bus, unsigned device, unsigned function,
-                      unsigned reg) {
-    uint32_t value = cfg32(bus, device, function, reg);
+static uint16_t cfg16_ctrl(unsigned controller, unsigned bus,
+                           unsigned device, unsigned function,
+                           unsigned reg) {
+    uint32_t value = cfg32_ctrl(controller, bus, device, function, reg);
     return (uint16_t)(value >> ((reg & 2u) * 8u));
 }
 
-static void cfg_write16(unsigned bus, unsigned device, unsigned function,
-                        unsigned reg, uint16_t value) {
+static void cfg_write16_ctrl(unsigned controller, unsigned bus,
+                             unsigned device, unsigned function,
+                             unsigned reg, uint16_t value) {
     uintptr_t addr =
-        cfg_addr(bus, device, function, reg) + (reg & 2u);
+        cfg_addr_ctrl(controller, bus, device, function, reg) + (reg & 2u);
     *(volatile uint16_t *)(uint64_t)addr = value;
     __asm__ volatile("dsb sy" ::: "memory");
 }
 
-static void cfg_write32(unsigned bus, unsigned device, unsigned function,
-                        unsigned reg, uint32_t value) {
-    wr(cfg_addr(bus, device, function, reg), value);
+static void cfg_write32_ctrl(unsigned controller, unsigned bus,
+                             unsigned device, unsigned function,
+                             unsigned reg, uint32_t value) {
+    wr(cfg_addr_ctrl(controller, bus, device, function, reg), value);
 }
 
-static uint64_t bar_to_phys(uint64_t bar) {
+static inline uintptr_t cfg_addr(unsigned bus, unsigned device,
+                                 unsigned function, unsigned reg) {
+    return cfg_addr_ctrl(PCIE_CTRL_PCIE4, bus, device, function, reg);
+}
+
+static uint32_t cfg32(unsigned bus, unsigned device, unsigned function,
+                      unsigned reg) {
+    return cfg32_ctrl(PCIE_CTRL_PCIE4, bus, device, function, reg);
+}
+
+static uint16_t cfg16(unsigned bus, unsigned device, unsigned function,
+                      unsigned reg) {
+    return cfg16_ctrl(PCIE_CTRL_PCIE4, bus, device, function, reg);
+}
+
+static void cfg_write16(unsigned bus, unsigned device, unsigned function,
+                        unsigned reg, uint16_t value) {
+    cfg_write16_ctrl(PCIE_CTRL_PCIE4, bus, device, function, reg, value);
+}
+
+static void cfg_write32(unsigned bus, unsigned device, unsigned function,
+                        unsigned reg, uint32_t value) {
+    cfg_write32_ctrl(PCIE_CTRL_PCIE4, bus, device, function, reg, value);
+}
+
+static uint64_t bar_to_phys_ctrl(unsigned controller, uint64_t bar) {
+    if (controller == PCIE_CTRL_PCIE2A) {
+        if (bar >= PCIE2A_MEM32_BUS &&
+            bar < PCIE2A_MEM32_BUS + PCIE2A_MEM32_SIZE) {
+            return PCIE2A_MEM32_PHYS + (bar - PCIE2A_MEM32_BUS);
+        }
+        return 0;
+    }
     if (bar >= PCIE4_MEM32_BUS && bar < PCIE4_MEM32_BUS + PCIE4_MEM32_SIZE) {
         return PCIE4_MEM32_PHY + (bar - PCIE4_MEM32_BUS);
     }
@@ -1102,13 +1469,21 @@ static uint64_t bar_to_phys(uint64_t bar) {
     return 0;
 }
 
-static void fill_device(unsigned bus, unsigned device, unsigned function,
-                        sc8280xp_pcie_device_t *out, unsigned flags) {
+static uint64_t bar_to_phys(uint64_t bar) {
+    return bar_to_phys_ctrl(PCIE_CTRL_PCIE4, bar);
+}
+
+static void fill_device_ctrl(unsigned controller, unsigned bus,
+                             unsigned device, unsigned function,
+                             sc8280xp_pcie_device_t *out, unsigned flags) {
     memset(out, 0, sizeof(*out));
-    out->controller = 3;
-    uint32_t id = cfg32(bus, device, function, PCI_VENDOR_ID);
-    uint32_t class_rev = cfg32(bus, device, function, PCI_CLASS_REVISION);
-    uint32_t hdr = cfg32(bus, device, function, PCI_HEADER_TYPE);
+    out->controller = (uint8_t)controller;
+    uint32_t id =
+        cfg32_ctrl(controller, bus, device, function, PCI_VENDOR_ID);
+    uint32_t class_rev =
+        cfg32_ctrl(controller, bus, device, function, PCI_CLASS_REVISION);
+    uint32_t hdr =
+        cfg32_ctrl(controller, bus, device, function, PCI_HEADER_TYPE);
     out->bus = (uint8_t)bus;
     out->device = (uint8_t)device;
     out->function = (uint8_t)function;
@@ -1117,37 +1492,39 @@ static void fill_device(unsigned bus, unsigned device, unsigned function,
     out->class_code = class_rev >> 8;
     out->revision = (uint8_t)class_rev;
     out->header_type = (uint8_t)(hdr >> 16);
-    out->subsystem_vendor = cfg16(bus, device, function, 0x2c);
-    out->subsystem_device = cfg16(bus, device, function, 0x2e);
-    out->command = cfg16(bus, device, function, PCI_COMMAND);
+    out->subsystem_vendor = cfg16_ctrl(controller, bus, device, function, 0x2c);
+    out->subsystem_device = cfg16_ctrl(controller, bus, device, function, 0x2e);
+    out->command = cfg16_ctrl(controller, bus, device, function, PCI_COMMAND);
     if (flags & SC8280XP_PCIE_ENABLE_MEMORY) {
         out->command |= PCI_COMMAND_MEMORY;
     }
     if (flags & SC8280XP_PCIE_ENABLE_MASTER) {
         out->command |= PCI_COMMAND_MASTER;
     }
-    if (out->command != cfg16(bus, device, function, PCI_COMMAND)) {
-        cfg_write16(bus, device, function, PCI_COMMAND, out->command);
+    if (out->command !=
+        cfg16_ctrl(controller, bus, device, function, PCI_COMMAND)) {
+        cfg_write16_ctrl(controller, bus, device, function, PCI_COMMAND,
+                         out->command);
     }
     unsigned bars = (out->header_type & 0x7fu) == 1 ? 2 : 6;
     for (unsigned i = 0; i < bars; i++) {
         unsigned bar_index = i;
         uint32_t low =
-            cfg32(bus, device, function, PCI_BAR0 + 4 * i);
+            cfg32_ctrl(controller, bus, device, function, PCI_BAR0 + 4 * i);
         if (!low || low == 0xffffffffu) {
             continue;
         }
         uint64_t bar = low & ~0xfULL;
         if ((low & 7u) == 4 && i + 1 < bars) {
-            bar |= (uint64_t)cfg32(bus, device, function,
-                                   PCI_BAR0 + 4 * (i + 1))
+            bar |= (uint64_t)cfg32_ctrl(controller, bus, device, function,
+                                        PCI_BAR0 + 4 * (i + 1))
                    << 32;
             i++;
         }
         out->bar[bar_index] = bar;
-        out->bar_phys[bar_index] = bar_to_phys(bar);
+        out->bar_phys[bar_index] = bar_to_phys_ctrl(controller, bar);
     }
-    uintptr_t cfg = cfg_addr(bus, device, function, 0);
+    uintptr_t cfg = cfg_addr_ctrl(controller, bus, device, function, 0);
     uint8_t cap = find_pcie_cap(cfg);
     out->pcie_cap = cap;
     out->vpd_cap = find_cap(cfg, PCI_CAP_ID_VPD);
@@ -1156,50 +1533,65 @@ static void fill_device(unsigned bus, unsigned device, unsigned function,
         uint16_t serial_cap = find_ext_serial_cap(cfg);
         if (serial_cap) {
             uint32_t lo =
-                cfg32(bus, device, function, serial_cap + 4);
+                cfg32_ctrl(controller, bus, device, function, serial_cap + 4);
             uint32_t hi =
-                cfg32(bus, device, function, serial_cap + 8);
+                cfg32_ctrl(controller, bus, device, function, serial_cap + 8);
             out->serial_number = lo | ((uint64_t)hi << 32);
             out->serial_valid = out->serial_number != 0 &&
                                 out->serial_number != UINT64_MAX;
         }
     }
     if (cap) {
-        uint32_t link = cfg32(bus, device, function, cap + 0x10) >> 16;
+        uint32_t link =
+            cfg32_ctrl(controller, bus, device, function, cap + 0x10) >> 16;
         out->link_speed = (uint8_t)(link & 0xfu);
         out->link_width = (uint8_t)((link >> 4) & 0x3fu);
     }
 }
 
-static int size_function_bars(sc8280xp_pcie_device_t *d, uint32_t attr[6]) {
+static void fill_device(unsigned bus, unsigned device, unsigned function,
+                        sc8280xp_pcie_device_t *out, unsigned flags) {
+    fill_device_ctrl(PCIE_CTRL_PCIE4, bus, device, function, out, flags);
+}
+
+static int size_function_bars(unsigned controller,
+                              sc8280xp_pcie_device_t *d,
+                              uint32_t attr[6]) {
     unsigned bars = (d->header_type & 0x7f) == 1 ? 2 : 6;
+    uint64_t mem32_size =
+        controller == PCIE_CTRL_PCIE2A ? PCIE2A_MEM32_SIZE : PCIE4_MEM32_SIZE;
     memset(d->bar, 0, sizeof(d->bar));
     memset(d->bar_phys, 0, sizeof(d->bar_phys));
     memset(d->bar_size, 0, sizeof(d->bar_size));
     for (unsigned i = 0; i < bars; i++) {
         unsigned reg = PCI_BAR0 + i * 4;
-        uint32_t low = cfg32(d->bus, d->device, d->function, reg);
+        uint32_t low = cfg32_ctrl(controller, d->bus, d->device, d->function,
+                                  reg);
         bool wide = !(low & 1) && (low & 6) == 4;
         uint32_t high = 0, mask_high = 0;
         if (wide && i + 1 >= bars) {
             return -1;
         }
         if (wide) {
-            high = cfg32(d->bus, d->device, d->function, reg + 4);
+            high = cfg32_ctrl(controller, d->bus, d->device, d->function,
+                              reg + 4);
         }
-        cfg_write32(d->bus, d->device, d->function, reg, 0xffffffffu);
+        cfg_write32_ctrl(controller, d->bus, d->device, d->function, reg,
+                         0xffffffffu);
         if (wide) {
-            cfg_write32(d->bus, d->device, d->function, reg + 4,
-                        0xffffffffu);
+            cfg_write32_ctrl(controller, d->bus, d->device, d->function,
+                             reg + 4, 0xffffffffu);
         }
-        uint32_t mask = cfg32(d->bus, d->device, d->function, reg);
+        uint32_t mask =
+            cfg32_ctrl(controller, d->bus, d->device, d->function, reg);
         if (wide) {
-            mask_high =
-                cfg32(d->bus, d->device, d->function, reg + 4);
+            mask_high = cfg32_ctrl(controller, d->bus, d->device, d->function,
+                                   reg + 4);
         }
-        cfg_write32(d->bus, d->device, d->function, reg, low);
+        cfg_write32_ctrl(controller, d->bus, d->device, d->function, reg, low);
         if (wide) {
-            cfg_write32(d->bus, d->device, d->function, reg + 4, high);
+            cfg_write32_ctrl(controller, d->bus, d->device, d->function,
+                             reg + 4, high);
         }
         if (low & 1) {
             continue;
@@ -1216,13 +1608,13 @@ static int size_function_bars(sc8280xp_pcie_device_t *d, uint32_t attr[6]) {
             if ((low & 6) != 0 && !wide) {
                 return -1;
             }
-            if (size > PCIE4_MEM32_SIZE || (size & (size - 1))) {
+            if (size > mem32_size || (size & (size - 1))) {
                 return -1;
             }
             d->bar_size[i] = (uint32_t)size;
             attr[i] = low & 0xf;
             pcie_log("pcie: BAR%u size=%x flags=%x\n", i, d->bar_size[i],
-                    attr[i]);
+                     attr[i]);
         }
         if (wide) {
             i++;
@@ -1231,13 +1623,19 @@ static int size_function_bars(sc8280xp_pcie_device_t *d, uint32_t attr[6]) {
     return 0;
 }
 
-static int assign_host_resources(sc8280xp_pcie_device_t *d,
+static int assign_host_resources(unsigned controller, uintptr_t dbi,
+                                 sc8280xp_pcie_device_t *d,
                                  unsigned flags) {
     uint32_t attr[6] = {0};
-    uint64_t next = PCIE4_MEM32_BUS;
+    uint64_t mem32_bus =
+        controller == PCIE_CTRL_PCIE2A ? PCIE2A_MEM32_BUS : PCIE4_MEM32_BUS;
+    uint64_t mem32_size =
+        controller == PCIE_CTRL_PCIE2A ? PCIE2A_MEM32_SIZE : PCIE4_MEM32_SIZE;
+    uint64_t next = mem32_bus;
     d->command &= ~7u;
-    cfg_write16(d->bus, d->device, d->function, PCI_COMMAND, d->command);
-    if (size_function_bars(d, attr)) {
+    cfg_write16_ctrl(controller, d->bus, d->device, d->function, PCI_COMMAND,
+                     d->command);
+    if (size_function_bars(controller, d, attr)) {
         return -1;
     }
     for (unsigned bar = 0; bar < 6; bar++) {
@@ -1247,11 +1645,11 @@ static int assign_host_resources(sc8280xp_pcie_device_t *d,
         }
         uint64_t align = size;
         uint64_t addr = (next + align - 1) & ~(align - 1);
-        if (addr + size > PCIE4_MEM32_BUS + PCIE4_MEM32_SIZE) {
+        if (addr + size > mem32_bus + mem32_size) {
             return -1;
         }
         d->bar[bar] = addr;
-        d->bar_phys[bar] = bar_to_phys(addr);
+        d->bar_phys[bar] = bar_to_phys_ctrl(controller, addr);
         next = addr + size;
     }
     for (unsigned bar = 0; bar < 6; bar++) {
@@ -1263,24 +1661,28 @@ static int assign_host_resources(sc8280xp_pcie_device_t *d,
         }
         unsigned reg = PCI_BAR0 + bar * 4;
         uint32_t value = (uint32_t)d->bar[bar] | attr[bar];
-        cfg_write32(d->bus, d->device, d->function, reg, value);
+        cfg_write32_ctrl(controller, d->bus, d->device, d->function, reg,
+                         value);
         if ((attr[bar] & 6) == 4) {
-            cfg_write32(d->bus, d->device, d->function, reg + 4, 0);
-            if (cfg32(d->bus, d->device, d->function, reg + 4)) {
+            cfg_write32_ctrl(controller, d->bus, d->device, d->function,
+                             reg + 4, 0);
+            if (cfg32_ctrl(controller, d->bus, d->device, d->function,
+                           reg + 4)) {
                 return -1;
             }
         }
-        if (cfg32(d->bus, d->device, d->function, reg) != value) {
+        if (cfg32_ctrl(controller, d->bus, d->device, d->function, reg) !=
+            value) {
             return -1;
         }
         pcie_log("pcie: BAR%u=%08x cpu=%llx\n", bar, value,
-                (unsigned long long)d->bar_phys[bar]);
+                 (unsigned long long)d->bar_phys[bar]);
     }
     /* Root port memory window covers the assigned 32-bit aperture. */
-    uintptr_t dbi = g_dbi_va;
+    uint32_t base_field = (uint32_t)((mem32_bus >> 16) & 0xfff0u);
     wr(dbi + 0x20,
-       next > PCIE4_MEM32_BUS
-           ? 0x4000u | ((uint32_t)(next - 1) & 0xfff00000u)
+       next > mem32_bus
+           ? (((uint32_t)(next - 1) & 0xfff00000u) | base_field)
            : 0x0000fff0u);
     wr(dbi + 0x24, 0x0000fff0u);
     wr(dbi + 0x28, 0);
@@ -1295,17 +1697,20 @@ static int assign_host_resources(sc8280xp_pcie_device_t *d,
     if (flags & SC8280XP_PCIE_ENABLE_MASTER) {
         d->command |= PCI_COMMAND_MASTER;
     }
-    cfg_write16(d->bus, d->device, d->function, PCI_COMMAND, d->command);
-    d->command = cfg16(d->bus, d->device, d->function, PCI_COMMAND);
+    cfg_write16_ctrl(controller, d->bus, d->device, d->function, PCI_COMMAND,
+                     d->command);
+    d->command =
+        cfg16_ctrl(controller, d->bus, d->device, d->function, PCI_COMMAND);
     return 0;
 }
 
-static void configure_endpoint_pcie(unsigned bus, unsigned device,
-                                    unsigned function, uint8_t pcie_cap) {
+static void configure_endpoint_pcie(unsigned controller, unsigned bus,
+                                    unsigned device, unsigned function,
+                                    uint8_t pcie_cap) {
     if (!pcie_cap) {
         return;
     }
-    uintptr_t cfg = cfg_addr(bus, device, function, 0);
+    uintptr_t cfg = cfg_addr_ctrl(controller, bus, device, function, 0);
     uint16_t devctl = rd16(cfg + pcie_cap + 0x08u);
     uint16_t new_devctl =
         (uint16_t)((devctl & ~PCIE_DEVCTL_128_512_MASK) |
@@ -1320,26 +1725,49 @@ static void configure_endpoint_pcie(unsigned bus, unsigned device,
             rd16(cfg + pcie_cap + 0x12u));
 }
 
-static void configure_endpoint_ext(unsigned bus, unsigned device,
-                                   unsigned function) {
-    uintptr_t cfg = cfg_addr(bus, device, function, 0);
+static void configure_endpoint_ext(unsigned controller, unsigned bus,
+                                   unsigned device, unsigned function) {
+    uintptr_t cfg = cfg_addr_ctrl(controller, bus, device, function, 0);
     uint16_t l1ss = find_ext_cap_cfg(cfg, PCIE_EXT_CAP_ID_L1SS);
     if (l1ss) {
-        uint32_t c1 = cfg32(bus, device, function, l1ss + 0x08u);
-        cfg_write32(bus, device, function, l1ss + 0x08u, c1 & ~0x0fu);
+        uint32_t c1 =
+            cfg32_ctrl(controller, bus, device, function, l1ss + 0x08u);
+        cfg_write32_ctrl(controller, bus, device, function, l1ss + 0x08u,
+                         c1 & ~0x0fu);
         pcie_log("pcie: ep l1ss cap=%x ctl1=%x->%x\n", l1ss, c1,
-                cfg32(bus, device, function, l1ss + 0x08u));
+                cfg32_ctrl(controller, bus, device, function, l1ss + 0x08u));
     }
     uint16_t aer = find_ext_cap_cfg(cfg, PCIE_EXT_CAP_ID_AER);
     if (aer) {
-        uint32_t st = cfg32(bus, device, function, aer + 0x04u);
+        uint32_t st =
+            cfg32_ctrl(controller, bus, device, function, aer + 0x04u);
         pcie_log("pcie: ep aer cap=%x uncor=%08x cor=%08x\n", aer, st,
-                cfg32(bus, device, function, aer + 0x10u));
-        cfg_write32(bus, device, function, aer + 0x04u, st);
-        cfg_write32(bus, device, function, aer + 0x08u, 0xffffffffu);
-        cfg_write32(bus, device, function, aer + 0x10u,
-                    cfg32(bus, device, function, aer + 0x10u));
-        cfg_write32(bus, device, function, aer + 0x14u, 0xffffffffu);
+                cfg32_ctrl(controller, bus, device, function, aer + 0x10u));
+        cfg_write32_ctrl(controller, bus, device, function, aer + 0x04u, st);
+        cfg_write32_ctrl(controller, bus, device, function, aer + 0x08u,
+                         0xffffffffu);
+        cfg_write32_ctrl(controller, bus, device, function, aer + 0x10u,
+                    cfg32_ctrl(controller, bus, device, function, aer + 0x10u));
+        cfg_write32_ctrl(controller, bus, device, function, aer + 0x14u,
+                         0xffffffffu);
+    }
+}
+
+static void put_endpoint_d0(unsigned controller, unsigned bus,
+                            unsigned device, unsigned function) {
+    uintptr_t ecfg = cfg_addr_ctrl(controller, bus, device, function, 0);
+    uint8_t pm = find_cap(ecfg, PCI_CAP_ID_PM);
+    if (pm) {
+        uint16_t pmcsr =
+            cfg16_ctrl(controller, bus, device, function, pm + 4u);
+        if (pmcsr & 3u) {
+            cfg_write16_ctrl(controller, bus, device, function, pm + 4u,
+                             (uint16_t)(pmcsr & ~3u));
+        }
+        pcie_log("pcie: ep pm cap=%x csr=%x->%x\n", pm, pmcsr,
+                cfg16_ctrl(controller, bus, device, function, pm + 4u));
+    } else {
+        pcie_log("pcie: ep pm capability missing\n");
     }
 }
 
@@ -1370,21 +1798,7 @@ int sc8280xp_pcie_probe_wlan(sc8280xp_pcie_device_t *out) {
         return -1;
     }
     /* Linux PCI core transitions the endpoint to D0 before probing. */
-    {
-        uintptr_t ecfg = cfg_addr(1, 0, 0, 0);
-        uint8_t pm = find_cap(ecfg, PCI_CAP_ID_PM);
-        if (pm) {
-            uint16_t pmcsr = cfg16(1, 0, 0, pm + 4u);
-            if (pmcsr & 3u) {
-                cfg_write16(1, 0, 0, pm + 4u,
-                            (uint16_t)(pmcsr & ~3u));
-            }
-            pcie_log("pcie: ep pm cap=%x csr=%x->%x\n", pm, pmcsr,
-                    cfg16(1, 0, 0, pm + 4u));
-        } else {
-            pcie_log("pcie: ep pm capability missing\n");
-        }
-    }
+    put_endpoint_d0(PCIE_CTRL_PCIE4, 1, 0, 0);
     unsigned flags = SC8280XP_PCIE_ENABLE_MEMORY |
                      SC8280XP_PCIE_ENABLE_MASTER |
                      SC8280XP_PCIE_DISABLE_ASPM |
@@ -1392,7 +1806,7 @@ int sc8280xp_pcie_probe_wlan(sc8280xp_pcie_device_t *out) {
     sc8280xp_pcie_device_t d;
     fill_device(1, 0, 0, &d, flags & ~(SC8280XP_PCIE_ENABLE_MEMORY |
                                        SC8280XP_PCIE_ENABLE_MASTER));
-    if (assign_host_resources(&d, flags)) {
+    if (assign_host_resources(PCIE_CTRL_PCIE4, g_dbi_va, &d, flags)) {
         pcie_log("pcie: resource assignment failed\n");
         return -1;
     }
@@ -1401,8 +1815,9 @@ int sc8280xp_pcie_probe_wlan(sc8280xp_pcie_device_t *out) {
     if (!d.pcie_cap) {
         d.pcie_cap = (uint8_t)find_pcie_cap(cfg_addr(1, 0, 0, 0));
     }
-    configure_endpoint_pcie(d.bus, d.device, d.function, d.pcie_cap);
-    configure_endpoint_ext(d.bus, d.device, d.function);
+    configure_endpoint_pcie(PCIE_CTRL_PCIE4, d.bus, d.device, d.function,
+                            d.pcie_cap);
+    configure_endpoint_ext(PCIE_CTRL_PCIE4, d.bus, d.device, d.function);
     if (d.pcie_cap) {
         uint32_t link = cfg32(d.bus, d.device, d.function,
                               d.pcie_cap + 0x10u) >> 16;
@@ -1429,6 +1844,72 @@ int sc8280xp_pcie_wlan_probe(sc8280xp_pcie_device_t *out) {
         return 0;
     }
     return sc8280xp_pcie_probe_wlan(out);
+}
+
+int sc8280xp_pcie_nvme_probe(sc8280xp_pcie_device_t *out) {
+    if (!out) {
+        return -1;
+    }
+    if (g_nvme_device_ready) {
+        *out = g_nvme_device;
+        return 0;
+    }
+    if (pcie2a_bringup(3) != 0) {
+        return -1;
+    }
+    if (ecam_map_pcie2a() != 0) {
+        return -1;
+    }
+    if (!root_link_up_at(g_dbi2a_va)) {
+        pcie_log("pcie: PCIe2A root link not active\n");
+        return -1;
+    }
+    uint32_t id =
+        cfg32_ctrl(PCIE_CTRL_PCIE2A, 1, 0, 0, PCI_VENDOR_ID);
+    uint32_t class_rev =
+        cfg32_ctrl(PCIE_CTRL_PCIE2A, 1, 0, 0, PCI_CLASS_REVISION);
+    if ((id & 0xffffu) == 0u || (id & 0xffffu) == 0xffffu ||
+        ((class_rev >> 8) & 0xffffffu) != 0x010802u) {
+        pcie_log("pcie: PCIe2A endpoint is not NVMe id=%08x class=%06x\n",
+                 id, class_rev >> 8);
+        return -1;
+    }
+    put_endpoint_d0(PCIE_CTRL_PCIE2A, 1, 0, 0);
+    unsigned flags = SC8280XP_PCIE_ENABLE_MEMORY |
+                     SC8280XP_PCIE_ENABLE_MASTER |
+                     SC8280XP_PCIE_DISABLE_ASPM |
+                     SC8280XP_PCIE_ASSIGN_RESOURCES;
+    sc8280xp_pcie_device_t d;
+    fill_device_ctrl(PCIE_CTRL_PCIE2A, 1, 0, 0, &d,
+                     flags & ~(SC8280XP_PCIE_ENABLE_MEMORY |
+                               SC8280XP_PCIE_ENABLE_MASTER));
+    if (assign_host_resources(PCIE_CTRL_PCIE2A, g_dbi2a_va, &d, flags)) {
+        pcie_log("pcie: PCIe2A resource assignment failed\n");
+        return -1;
+    }
+    if (!d.pcie_cap) {
+        d.pcie_cap =
+            (uint8_t)find_pcie_cap(cfg_addr_ctrl(PCIE_CTRL_PCIE2A, 1, 0, 0, 0));
+    }
+    configure_endpoint_pcie(PCIE_CTRL_PCIE2A, d.bus, d.device, d.function,
+                            d.pcie_cap);
+    configure_endpoint_ext(PCIE_CTRL_PCIE2A, d.bus, d.device, d.function);
+    if (d.pcie_cap) {
+        uint32_t link =
+            cfg32_ctrl(PCIE_CTRL_PCIE2A, d.bus, d.device, d.function,
+                       d.pcie_cap + 0x10u) >> 16;
+        d.link_speed = (uint8_t)(link & 0xfu);
+        d.link_width = (uint8_t)((link >> 4) & 0x3fu);
+    }
+    pcie_log("pcie: NVMe %02x:%02x.%u %04x:%04x class=%06x "
+             "BAR0=%llx size=%x cmd=%04x link=%u/%u\n",
+             d.bus, d.device, d.function, d.vendor_id, d.device_id,
+             d.class_code, (unsigned long long)d.bar_phys[0],
+             d.bar_size[0], d.command, d.link_speed, d.link_width);
+    g_nvme_device = d;
+    g_nvme_device_ready = true;
+    *out = d;
+    return 0;
 }
 
 int sc8280xp_pcie_map_bar(const sc8280xp_pcie_device_t *device, unsigned bar,

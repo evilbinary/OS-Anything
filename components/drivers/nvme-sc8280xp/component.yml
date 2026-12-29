@@ -1,0 +1,50 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-29
+
+apiVersion: osa/v0
+kind: Component
+id: nvme-sc8280xp
+role: driver
+version: 0.2.0
+status: experimental
+description: "SC8280XP / Huawei MateBook E Go (gaokun3) NVMe 块设备驱动（PCIe2A M.2）：通过 pcie-sc8280xp 完成 PCIe2A 探测与 BAR 映射，轮询 admin/IO 队列，提供 512 字节扇区 block.v1（支持 4Kn 读改写与 flush）。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+language: c
+targets: [metal]
+toolchains: [aarch64-none-elf]
+
+provides: [block.v1]
+requires: [pcie.v1, runtime.v1]
+
+protocol: block
+matches:
+  - "pci:class:0108"
+  - "mmio:0x01c20000"
+resources:
+  mmio: true
+  irq: 0
+  dma: true
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/nvme_sc8280xp.c
+    include:
+      - ../../common/include
+      - ../pcie-sc8280xp/include
+    description: SC8280XP PCIe2A 轮询 NVMe + block.v1 适配
+    user:
+      source: src/nvme_sc8280xp.c
+      include:
+        - ../../common/include
+        - ../pcie-sc8280xp/include

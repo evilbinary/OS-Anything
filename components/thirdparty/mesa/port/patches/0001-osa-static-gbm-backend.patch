@@ -1,0 +1,58 @@
+--- a/src/gbm/main/backend.c
++++ b/src/gbm/main/backend.c
+@@ -107,13 +107,26 @@
+ static struct gbm_device *
+ load_backend_by_name(const char *name, int fd, bool warn_on_fail)
+ {
++   (void)warn_on_fail;
++   if (name && strcmp(name, "dri") == 0) {
++      extern struct gbm_backend *gbmint_get_backend(const struct gbm_core *);
++      const struct gbm_backend *gbm_backend = gbmint_get_backend(&gbm_core);
++      if (!gbm_backend)
++         return NULL;
++      struct gbm_backend_desc *backend_desc =
++         create_backend_desc(name, gbm_backend, (void *)1);
++      if (!backend_desc)
++         return NULL;
++      struct gbm_device *dev = backend_create_device(backend_desc, fd);
++      if (!dev)
++         free_backend_desc(backend_desc);
++      return dev;
++   }
++
+    void *lib = loader_open_driver_lib(name, BACKEND_LIB_SUFFIX,
+                                       backend_search_path_vars,
+                                       DEFAULT_BACKENDS_PATH,
+                                       warn_on_fail);
+-
+-   printf("gbm: backend '%s' lib=%p path=%s\n", name, lib,
+-          DEFAULT_BACKENDS_PATH);
+    if (!lib)
+       return NULL;
+ 
+@@ -123,25 +136,17 @@
+    GBM_GET_BACKEND_PROC_PTR get_backend;
+ 
+    get_backend = dlsym(lib, GBM_GET_BACKEND_PROC_NAME);
+-
+    if (!get_backend)
+       goto fail;
+ 
+    gbm_backend = get_backend(&gbm_core);
+-   printf("gbm: backend '%s' sym=%p backend=%p ver=%u\n",
+-          name, (void*)get_backend, (void*)gbm_backend,
+-          gbm_backend ? gbm_backend->v0.backend_version : 0);
+    backend_desc = create_backend_desc(name, gbm_backend, lib);
+-
+    if (!backend_desc)
+       goto fail;
+ 
+    dev = backend_create_device(backend_desc, fd);
+-
+-   printf("gbm: backend '%s' create_device=%p\n", name, (void*)dev);
+    if (!dev)
+       free_backend_desc(backend_desc);
+-
+    return dev;
+ 
+ fail:

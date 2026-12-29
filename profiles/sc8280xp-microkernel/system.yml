@@ -123,6 +123,17 @@ assembly:
       component: wlan-sc8280xp@0.3.0
       domain: wlan
       interfaces: [wlan.v1, net.v1]
+    pcie2a:
+      component: pcie-sc8280xp@0.1.0
+      domain: nvme
+      interfaces: [pcie.v1]
+    nvme0:
+      component: nvme-sc8280xp@0.2.0
+      domain: nvme
+      interfaces: [block.v1]
+    blocksvc_nvme:
+      component: services/block@0.1.0
+      domain: nvme
     lwip:
       component: lwip@2.2.1
       domain: dev
@@ -139,6 +150,30 @@ assembly:
       component: gpu-sc8280xp@0.1.0
       domain: gpu
       interfaces: [gpu.v1, gpu-low.v1]
+    snd0:
+      component: snd-sc8280xp@0.1.0
+      domain: sound-test
+      interfaces: [audio.v1]
+    bt0:
+      component: bt-sc8280xp@0.1.0
+      domain: bt-test
+      interfaces: [bluetooth.v1]
+    cam0:
+      component: camera-sc8280xp@0.1.0
+      domain: camera-test
+      interfaces: [camera.v1]
+    gpio0:
+      component: gpio-sc8280xp@0.1.0
+      domain: camera-test
+      interfaces: [gpio.v1]
+    i2c0:
+      component: i2c-sc8280xp@0.1.0
+      domain: camera-test
+      interfaces: [i2c.v1]
+    pwr0:
+      component: power-gaokun3@0.1.0
+      domain: power-test
+      interfaces: [power.v1]
     input0:
       component: input-usb-ipc@0.1.0
       domain: xserver
@@ -172,7 +207,7 @@ assembly:
       startup: true
       config:
         fb_debug: 0
-        log_enable: 0
+        log_enable: 1
     clock:
       component: clock
       embed: true
@@ -204,6 +239,24 @@ assembly:
       component: system/wlan
       grants: [1, 4, 5]
       startup: {cpu: 2}
+    nvme:
+      component: system/nvme
+      embed: true
+      grants: [1, 4, 5]
+    nvme-test:
+      component: nvme-test
+    sound-test:
+      component: sound-test
+      grants: [1, 4, 5]
+    bt-test:
+      component: bt-test
+      grants: [1, 4, 5]
+    camera-test:
+      component: camera-test
+      grants: [1, 4, 5]
+    power-test:
+      component: power-test
+      grants: [1, 4, 5]
     dev:
       component: system/dev
       grants: [1, 2, 4, 5]
@@ -239,6 +292,38 @@ assembly:
     mesa-test:
       component: mesa-test
       grants: [1, 4, 5]
+    mesa-teapot:
+      component: mesa-teapot
+      grants: [1, 4, 5, 12]
+    mesa-egl-test:
+      component: mesa-egl-test
+    mesa-gles-test:
+      component: mesa-gles-test
+  links:
+    - { from: syscallmk, requires: block.v1, to: usbblk }
+    - { from: oafs, requires: block.v1, to: usbblk }
+    - { from: fat32, requires: block.v1, to: usbblk }
+    - { from: ext2, requires: block.v1, to: usbblk }
+    - { from: usb, requires: block.v1, to: usbblk }
+    - { from: usb, requires: block-service.v1, to: blocksvc }
+    - { from: vfs, requires: block.v1, to: usbblk }
+    - { from: wlan0, requires: pcie.v1, to: pcie4 }
+    - { from: nvme0, requires: pcie.v1, to: pcie2a }
+    - { from: nvme, requires: block.v1, to: nvme0 }
+    - { from: nvme, requires: block-service.v1, to: blocksvc_nvme }
+    - { from: nvme-test, requires: block.v1, to: nvme0 }
+    - { from: sound-test, requires: audio.v1, to: snd0, binding: direct }
+    - { from: bt-test, requires: bluetooth.v1, to: bt0, binding: direct }
+    - { from: camera-test, requires: camera.v1, to: cam0, binding: direct }
+    - { from: power-test, requires: power.v1, to: pwr0, binding: direct }
+    - { from: cam0, requires: gpio.v1, to: gpio0, binding: direct }
+    - { from: cam0, requires: i2c.v1, to: i2c0, binding: direct }
+    - { from: pwr0, requires: gpio.v1, to: gpio0, binding: direct }
+    - { from: pwr0, requires: i2c.v1, to: i2c0, binding: direct }
+    - { from: bt0, requires: gpio.v1, to: gpio0, binding: direct }
+    - { from: touch0, requires: gpio.v1, to: gpio0, binding: direct }
+    - { from: pcie4, requires: gpio.v1, to: gpio0, binding: direct }
+    - { from: pcie2a, requires: gpio.v1, to: gpio0, binding: direct }
 
 policy:
   network: deny
@@ -269,6 +354,19 @@ build:
     - { path: bin/gpu, app: gpu }
     - { path: bin/gpu-test, app: gpu-test }
     - { path: bin/mesa-test, app: mesa-test }
+    - { path: bin/mesa-teapot, app: mesa-teapot }
+    - { path: bin/mesa-egl-test, app: mesa-egl-test }
+    - { path: bin/mesa-gles-test, app: mesa-gles-test }
+    - { path: bin/nvme, app: nvme }
+    - { path: bin/nvme-test, app: nvme-test }
+    - { path: bin/sound-test, app: sound-test }
+    - { path: bin/bt-test, app: bt-test }
+    - { path: bin/camera-test, app: camera-test }
+    - { path: bin/power-test, app: power-test }
+    - { path: etc/firmware/qcadsp8280.mbn, source: components/drivers/snd-sc8280xp/firmware/adsp/qcadsp8280.mbn }
+    - { path: etc/firmware/wcnhpbtfw21.tlv, source: components/drivers/bt-sc8280xp/firmware/qca/wcnhpbtfw21.tlv }
+    - { path: etc/firmware/wcnhpnv21g.bin, source: components/drivers/bt-sc8280xp/firmware/qca/wcnhpnv21g.bin }
+    - { path: etc/firmware/wcnhpnv21.bin, source: components/drivers/bt-sc8280xp/firmware/qca/wcnhpnv21.bin }
     - { path: etc/desk, source_dir: components/thirdparty/ewokos-desktop/resources/etc/desk }
     - { path: etc/desk/display.json, source: components/thirdparty/ewokos-desktop/resources/etc/display.json }
     - { path: etc/desk.json, source: components/thirdparty/ewokos-desktop/resources/etc/desk.json }
