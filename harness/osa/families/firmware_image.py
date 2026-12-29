@@ -2231,9 +2231,16 @@ def build(
     user_specs: list[dict] = []
     if assembly_plan:
         try:
-            providers = assembly.providers(assembly_plan)
             user_specs = [
-                _resolve_user_app(root, entry, providers, arch, progress=report_download)
+                _resolve_user_app(
+                    root,
+                    entry,
+                    assembly.providers_for(
+                        assembly_plan, str(entry.get("id") or "")
+                    ),
+                    arch,
+                    progress=report_download,
+                )
                 for entry in app_entries
             ]
         except Exception as exc:
