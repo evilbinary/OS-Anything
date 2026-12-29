@@ -9,11 +9,17 @@
 
 #if defined(__aarch64__) || defined(_M_ARM64)
 
+#if defined(__APPLE__)
+#define SIM_SYM(name) _##name
+#else
+#define SIM_SYM(name) name
+#endif
+
     .text
 
-    .globl sim_syscall_enter
+    .globl SIM_SYM(sim_syscall_enter)
     .p2align 2
-sim_syscall_enter:
+SIM_SYM(sim_syscall_enter):
     sub sp, sp, #256
     stp x0, x1, [sp, #0]
     stp x2, x3, [sp, #16]
@@ -34,7 +40,7 @@ sim_syscall_enter:
     add x9, sp, #256
     str x9, [sp, #248]
     mov x0, sp
-    bl sim_syscall_entry_c
+    bl SIM_SYM(sim_syscall_entry_c)
     mov x16, x0
     ldr x18, [sp, #144]
     ldr x19, [sp, #152]
@@ -54,9 +60,9 @@ sim_syscall_enter:
     mov x0, x16
     ret
 
-    .globl sim_user_resume
+    .globl SIM_SYM(sim_user_resume)
     .p2align 2
-sim_user_resume:
+SIM_SYM(sim_user_resume):
     mov x16, x0
     ldr x17, [x16, #248]
     ldr x1, [x16, #8]

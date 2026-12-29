@@ -160,13 +160,15 @@ static void *vcpu_thread_proc(void *arg) {
 #endif
 
 int smp_init(unsigned int cpus, unsigned int start_cpus, void *vector,
-             unsigned int timer_hz, unsigned int ipi_irq, const char *tag,
+             unsigned int timer_hz, unsigned int ipi_irq,
+             unsigned int tlb_ipi_irq, const char *tag,
              smp_secondary_fn secondary) {
     (void)cpus;
     (void)start_cpus;
     (void)vector;
     (void)timer_hz;
     (void)ipi_irq;
+    (void)tlb_ipi_irq;
     (void)tag;
     (void)secondary;
     bkl_init();

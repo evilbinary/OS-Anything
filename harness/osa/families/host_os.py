@@ -277,20 +277,41 @@ def _blob_section() -> str:
 
 
 def _blob_labels(asm_name: str, c_symbol: str) -> str:
+    # Mach-O C symbols carry a leading underscore; the asm labels must match.
+    prefix = "_" if sys.platform == "darwin" else ""
+    symbol = f"{prefix}{c_symbol}"
+    end_symbol = f"{symbol}_end"
     return (
         f"{_blob_section()}\n"
-        f".globl {c_symbol}\n"
-        f"{c_symbol}:\n"
+        f".globl {symbol}\n"
+        f"{symbol}:\n"
         f'.incbin "{asm_name}"\n'
-        f".globl {c_symbol}_end\n"
-        f"{c_symbol}_end:\n"
+        f".globl {end_symbol}\n"
+        f"{end_symbol}:\n"
         ".text\n"
     )
 
 
+def _darwin_lld_dirs() -> list[Path]:
+    dirs = [
+        Path("/opt/homebrew/opt/llvm/bin"),
+        Path("/usr/local/opt/llvm/bin"),
+        Path("/opt/local/libexec/llvm/bin"),
+    ]
+    rustup = Path.home() / ".rustup" / "toolchains"
+    if rustup.is_dir():
+        for gcc_ld in sorted(rustup.glob("*/lib/rustlib/*/bin/gcc-ld")):
+            dirs.append(gcc_ld)
+    return dirs
+
+
 def _elf_module_tools(env: dict) -> dict:
     clang = _find_program(env, ["clang"])
-    lld = _find_program(env, ["ld.lld", "lld"])
+    lld = _find_program(
+        env,
+        ["ld.lld", "lld"],
+        _darwin_lld_dirs() if sys.platform == "darwin" else None,
+    )
     arch = _host_arch()
     flags = [
         "-ffreestanding",
@@ -1018,7 +1039,27 @@ def build(
     else:
         link_cmd += ["-pthread"]
         if sys.platform == "darwin":
-            link_cmd += ["-Wl,-no_pie", "-Wl,-image_base,0x50000000"]
+            # Keep the host image at 0x50000000 so runtime argument storage
+            # falls inside the simulator's accepted low user address window.
+            # Shrink __PAGEZERO so MAP_FIXED can map 0x48000000..0x54000000.
+            link_cmd += [
+                "-Wl,-no_pie",
+                "-Wl,-pagezero_size,0x4000",
+                "-Wl,-image_base,0x50000000",
+            ]
+            # ELF linkers resolve undefined weak net.v1 hooks to NULL; Mach-O
+            # ld needs each optional hook marked as an allowed weak import.
+            for symbol in (
+                "net_open",
+                "net_close",
+                "net_mac",
+                "net_link",
+                "net_info",
+                "net_read",
+                "net_write",
+                "net_stats",
+            ):
+                link_cmd += [f"-Wl,-U,_{symbol}"]
         else:
             link_cmd += ["-no-pie", "-Wl,-Ttext-segment=0x50000000"]
             if sys.platform.startswith("linux"):

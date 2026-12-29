@@ -19,7 +19,8 @@ typedef void (*smp_secondary_fn)(unsigned int cpu);
 int smp_configure(unsigned int timer_irq, unsigned int mpidr_shift,
                   unsigned int psci_smc);
 int smp_init(unsigned int cpus, unsigned int start_cpus, void *vector,
-             unsigned int timer_hz, unsigned int ipi_irq, const char *tag,
+             unsigned int timer_hz, unsigned int ipi_irq,
+             unsigned int tlb_ipi_irq, const char *tag,
              smp_secondary_fn secondary);
 int smp_start(void);
 int smp_start_primary(void);

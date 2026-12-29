@@ -9,14 +9,20 @@
 
 #if defined(__x86_64__) || defined(_M_X64)
 
+#if defined(__APPLE__)
+#define SIM_SYM(name) _##name
+#else
+#define SIM_SYM(name) name
+#endif
+
     .text
 
 #if defined(_WIN32)
     .def sim_syscall_enter; .scl 2; .type 32; .endef
 #endif
-    .globl sim_syscall_enter
+    .globl SIM_SYM(sim_syscall_enter)
     .p2align 4
-sim_syscall_enter:
+SIM_SYM(sim_syscall_enter):
     push %r15
     push %r14
     push %r13
@@ -43,7 +49,7 @@ sim_syscall_enter:
 #else
     lea 32(%rsp), %rdi
 #endif
-    call sim_syscall_entry_c
+    call SIM_SYM(sim_syscall_entry_c)
     add $32, %rsp
     mov %rsp, %r10
     mov %rax, %r11
@@ -62,9 +68,9 @@ sim_syscall_enter:
 #if defined(_WIN32)
     .def sim_user_resume; .scl 2; .type 32; .endef
 #endif
-    .globl sim_user_resume
+    .globl SIM_SYM(sim_user_resume)
     .p2align 4
-sim_user_resume:
+SIM_SYM(sim_user_resume):
 #if defined(_WIN32)
     mov %rcx, %r10
 #else
