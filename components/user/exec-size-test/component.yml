@@ -1,0 +1,35 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: exec-size-test
+role: app
+version: 0.1.0
+status: experimental
+description: "EL0 exec 动态分配验证：构造大于旧 2 MiB 上限的 ELF，通过 musl execve 自替换验证 oa_execve 按文件大小 mmap 读取与内核 exec 加载。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: [runtime.v1]
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/main.c
+    description: EL0 exec >2MiB dynamic allocation test
+    user:
+      source: src/main.c
+      linker: user-ext.ld

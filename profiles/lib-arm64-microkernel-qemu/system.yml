@@ -106,6 +106,8 @@ verify:
     sleep 500
     spawn openssl-test
     sleep 1000
+    spawn exec-size-test
+    sleep 1500
 
   artifacts:
     - path: /ext2/lvgl-ui.png
@@ -360,6 +362,9 @@ verify:
     - "[openssl-test] sha256 ok"
     - "[openssl-test] aes-gcm ok"
     - "[openssl-test] ok"
+    - "oa> spawn exec-size-test"
+    - "[exec-size-test] parent execve"
+    - "[exec-size-test] child ok size=2560000 sample=0"
 
 assembly:
   defaults:
@@ -513,6 +518,10 @@ assembly:
     openssl-test:
       component: openssl-test
       grants: [1, 4, 5]
+      grants: [1, 4, 5]
+    exec-size-test:
+      component: exec-size-test
+      grants: [1, 4, 5]
   links:
     - { from: sound, requires: audio-service.v1, to: audiosvc }
     - { from: sound-test, requires: audio.v1, to: snd0 }
@@ -558,6 +567,8 @@ build:
     - { path: bin/mbedtls-test, app: mbedtls-test }
     - { path: bin/wolfssl-test, app: wolfssl-test }
     - { path: bin/openssl-test, app: openssl-test }
+    - { path: bin/libdynsample.so, source: .cache/thirdparty/libdynsample/osa-libs/libdynsample.so }
+    - { path: bin/exec-size-test, app: exec-size-test }
     - { path: notelf, text: "not an OS-Anything ELF\n" }
 
 

@@ -11,22 +11,72 @@
 #include "libuser.h"
 
 #define SHELL_BIN_DEFAULT "/bin"
-#define SHELL_EXEC_MAX (2048UL * 1024UL)
+#define SHELL_EXEC_MAX (48UL * 1024UL * 1024UL)
+#define SHELL_PAGE_SIZE 4096UL
 #define SHELL_LINE_MAX 96
 
-static unsigned char *g_exec_buf;
+typedef struct {
+    unsigned char *buf;
+    unsigned long map_size;
+    long total;
+} shell_image_t;
+
 static char g_bin_path[FS_PATH_MAX + 1] = SHELL_BIN_DEFAULT;
 
-static unsigned char *shell_exec_buf(void) {
-    if (!g_exec_buf) {
-        long va = mk_mmap(0, (long)SHELL_EXEC_MAX,
-                          OA_PROT_READ | OA_PROT_WRITE, 0, -1, 0);
-        if (va <= 0) {
-            return 0;
-        }
-        g_exec_buf = (unsigned char *)(unsigned long)va;
+static int shell_read_image(const char *path, shell_image_t *img) {
+    img->buf = 0;
+    img->map_size = 0;
+    img->total = 0;
+    long fd = fs_open(path, FS_O_RDONLY);
+    if (fd < 0) {
+        return (int)fd;
     }
-    return g_exec_buf;
+    fs_stat_t st;
+    long rc = fs_stat(path, &st);
+    if (rc < 0) {
+        fs_close((int)fd);
+        return (int)rc;
+    }
+    if (st.type != FS_TYPE_FILE) {
+        fs_close((int)fd);
+        return -22;
+    }
+    if (st.size == 0) {
+        fs_close((int)fd);
+        return 0;
+    }
+    if (st.size > SHELL_EXEC_MAX) {
+        fs_close((int)fd);
+        return -12;
+    }
+    unsigned long map_size =
+        (st.size + SHELL_PAGE_SIZE - 1UL) & ~(SHELL_PAGE_SIZE - 1UL);
+    long va = mk_mmap(0, (long)map_size, OA_PROT_READ | OA_PROT_WRITE,
+                      0, -1, 0);
+    if (va <= 0) {
+        fs_close((int)fd);
+        return va < 0 ? (int)va : -12;
+    }
+    long total = fs_bulk_read((int)fd, (void *)va, st.size);
+    fs_close((int)fd);
+    if (total <= 0) {
+        (void)mk_munmap(va, (long)map_size);
+        return total < 0 ? (int)total : -22;
+    }
+    img->buf = (unsigned char *)(unsigned long)va;
+    img->map_size = map_size;
+    img->total = total;
+    return 0;
+}
+
+static void shell_free_image(shell_image_t *img) {
+    if (img->buf) {
+        (void)mk_munmap((long)(unsigned long)img->buf,
+                        (long)img->map_size);
+        img->buf = 0;
+        img->map_size = 0;
+        img->total = 0;
+    }
 }
 
 static int same(const char *a, const char *b) {
@@ -167,31 +217,22 @@ static void cmd_spawn(const char *arg) {
         }
     }
 
-    unsigned char *buf = shell_exec_buf();
-    if (!buf) {
-        cmd_error("spawn", -12);
+    shell_image_t image;
+    long rc = shell_read_image(path, &image);
+    if (rc < 0) {
+        cmd_error("spawn", rc);
         return;
     }
-    long fd = fs_open(path, FS_O_RDONLY);
-    if (fd < 0) {
-        cmd_error("spawn", fd);
-        return;
-    }
-    long total = fs_bulk_read((int)fd, buf, SHELL_EXEC_MAX);
-    fs_close(fd);
-    if (total < 0) {
-        cmd_error("spawn", total);
-        return;
-    }
-    if (total == 0) {
+    if (image.total == 0) {
         mk_console_puts("[shell] spawn: empty file\n");
         return;
     }
     mk_console_puts("[shell] spawn ");
     mk_console_puts(path);
     mk_console_puts(" pid=");
-    long pid = mk_exec_image(buf, (unsigned long)total,
+    long pid = mk_exec_image(image.buf, (unsigned long)image.total,
                              base_name(path));
+    shell_free_image(&image);
     if (pid < 0) {
         cmd_error("spawn", pid);
         return;
@@ -260,33 +301,23 @@ static void cmd_exec(const char *arg) {
         }
     }
 
-    unsigned char *buf = shell_exec_buf();
-    if (!buf) {
-        cmd_error("exec", -12);
-        return;
-    }
-    long fd = fs_open(path, FS_O_RDONLY);
-    if (fd < 0) {
-        cmd_error("exec", fd);
+    shell_image_t image;
+    long rc = shell_read_image(path, &image);
+    if (rc < 0) {
+        cmd_error("exec", rc);
         return;
     }
 
-    long total = fs_bulk_read((int)fd, buf, SHELL_EXEC_MAX);
-    fs_close(fd);
-    if (total < 0) {
-        cmd_error("exec", total);
-        return;
-    }
-
-    if (total == 0) {
+    if (image.total == 0) {
         mk_console_puts("[shell] exec: empty file\n");
         return;
     }
     mk_console_puts("[shell] exec ");
     mk_console_puts(path);
     mk_console_puts("\n");
-    long pid = mk_exec_image(buf, (unsigned long)total,
+    long pid = mk_exec_image(image.buf, (unsigned long)image.total,
                              base_name(path));
+    shell_free_image(&image);
     if (pid < 0) {
         cmd_error("exec", pid);
     }

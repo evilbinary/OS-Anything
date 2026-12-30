@@ -19,7 +19,7 @@
 #define OA_IPC_ENOSYS (-95)
 
 #define OA_IPC_FD_SLOTS 32
-#define OA_IPC_EXEC_MAX (2048UL * 1024UL)
+#define OA_IPC_PAGE_SIZE 4096UL
 
 typedef struct {
     int used;
@@ -242,26 +242,42 @@ long oa_execve(const char *path, char *const argv[], char *const envp[]) {
     if (!path || !path[0]) {
         return -22;
     }
+    fs_stat_t st;
+    long rc = fs_stat(path, &st);
+    if (rc < 0) {
+        return rc;
+    }
+    if (st.type != FS_TYPE_FILE || st.size == 0) {
+        return -22;
+    }
+    if (st.size > (unsigned long)(~0UL >> 1)) {
+        return -12;
+    }
+    unsigned long size = (unsigned long)st.size;
+    if (size > ~0UL - (OA_IPC_PAGE_SIZE - 1UL)) {
+        return -12;
+    }
+    unsigned long map_size =
+        (size + OA_IPC_PAGE_SIZE - 1UL) & ~(OA_IPC_PAGE_SIZE - 1UL);
     long fd = fs_open(path, FS_O_RDONLY);
     if (fd < 0) {
         return fd;
     }
-    long buf = mk_mmap(0, (long)OA_IPC_EXEC_MAX,
+    long buf = mk_mmap(0, (long)map_size,
                        OA_PROT_READ | OA_PROT_WRITE, 0, -1, 0);
     if (buf <= 0) {
         (void)fs_close((int)fd);
         return buf < 0 ? buf : -12;
     }
-    long total = fs_bulk_read((int)fd, (void *)buf, OA_IPC_EXEC_MAX);
+    long total = fs_bulk_read((int)fd, (void *)buf, size);
     (void)fs_close((int)fd);
     if (total <= 0) {
-        (void)mk_munmap(buf, OA_IPC_EXEC_MAX);
+        (void)mk_munmap(buf, (long)map_size);
         return total < 0 ? total : -22;
     }
-    long rc = mk_exec_replace((const void *)buf, (unsigned long)total,
-                              argv, envp);
+    rc = mk_exec_replace((const void *)buf, (unsigned long)total, argv, envp);
     if (rc < 0) {
-        (void)mk_munmap(buf, OA_IPC_EXEC_MAX);
+        (void)mk_munmap(buf, (long)map_size);
     }
     return rc;
 }
