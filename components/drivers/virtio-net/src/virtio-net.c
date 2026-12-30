@@ -548,14 +548,9 @@ static int vnet_read_instance(int instance, unsigned char *buf,
         }
         vnet_dma_invalidate(g_rx_buf[id], VNET_HDR_SIZE + frame_len);
         vnet_barrier();
-        unsigned int num_buffers =
-            (unsigned int)g_rx_buf[id][10] |
-            ((unsigned int)g_rx_buf[id][11] << 8);
-        if (num_buffers != 1) {
-            g_vnet.rx_errors++;
-            vnet_rx_post(id, 0);
-            continue;
-        }
+        /* VIRTIO_NET_F_MRG_RXBUF is not negotiated, so each used descriptor
+         * holds the complete frame and virtio_net_hdr.num_buffers is not
+         * meaningful (QEMU may leave it zero). */
         unsigned int copy_len = frame_len < len ? frame_len : len;
         memcpy(buf, g_rx_buf[id] + VNET_HDR_SIZE, copy_len);
         g_vnet.rx_frames++;

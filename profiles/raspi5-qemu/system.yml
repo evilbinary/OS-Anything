@@ -141,6 +141,10 @@ verify:
     - "[net-test] rx frames"
     - "[net-test] stats "
     - "[net-test] done"
+    - "[ping] local 10.0.2.15"
+    - "[ping] 40 bytes from 10.0.2.2: icmp_seq=1"
+    - "[ping] 1 packets transmitted, 1 received, 0% packet loss"
+    - "[ping] done"
     - "oa>"
 
 components:
@@ -163,6 +167,7 @@ components:
   oafs: oafs@0.1.0
   block: virtio-blk@0.1.0
   net: virtio-net@0.1.0
+  lwip: lwip@2.2.1
   posix-core: posix-core@0.1.0
   posix-fs: posix-fs@0.1.0
   posix-pipe: posix-pipe@0.1.0
@@ -186,6 +191,7 @@ policy:
 
 build:
   reproducible: true
+  kernel_exclude: [lwip]
   user_libs: [musl, lvgl, yui]
   user_apps:
     - fs-demo
@@ -199,6 +205,7 @@ build:
     - lvgl-test
     - yui-test
     - net-test
+    - ping
   ext2_files:
     - { path: HUGE.BIN, size: 5243003, pattern: "0123456789abcdef" }
   user_files:
@@ -213,6 +220,7 @@ build:
     - { path: lvgl-test, app: lvgl-test }
     - { path: yui-test, app: yui-test }
     - { path: net-test, app: net-test }
+    - { path: ping, app: ping }
     - path: BAD.ELF
       text: "this is not an elf\n"
     - path: boot.sh
@@ -240,6 +248,7 @@ build:
         lvgl-test
         yui-test
         net-test
+        ping -c 1 10.0.2.2
         sleep 4 &
         jobs
         stop 1
