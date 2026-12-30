@@ -9,7 +9,7 @@
 
 | 项目 | 数量 / 状态 |
 |---|---|
-| components | 309（drivers 74 / user 56 / kernel 49 / services 44 / system 28 / boot 21 / runtime 19 / thirdparty 9 / core 5 / platform 4） |
+| components | 327（drivers 75 / user 59 / kernel 49 / services 44 / system 28 / boot 21 / runtime 19 / thirdparty 23 / core 5 / platform 4） |
 | interfaces | 79（`system/shared/abi` + `system/shared/drivers`） |
 | profiles | 41（host / qemu / metal） |
 | platforms | 24 |
@@ -65,12 +65,21 @@
 - 验证：
   - `osa test --component minimp3` 通过；
   - `osa test --component virtio-snd` 通过：fake virtio-mmio 传输覆盖 probe 失败/重试、四队列初始化、control 命令序列（PCM_INFO/SET_PARAMS/PREPARE/START/STOP）、8 槽背压、TX 完成回收、软件音量缩放、drain 宽限与 stop/重启；
-  - `arm64-microkernel-qemu` 的 `osa verify-image` 以 171/171 条断言通过，串口日志包含 `[vsnd] virtio-snd ready 48000Hz S16_LE stereo`、`[sound-test] ok ... submitted=24 completed=24`、`[mp3-player] ok ... submitted=94 completed=94`、`[png-test] encoded bytes=79 decoded=2x2` 与 `[png-test] ok`，QEMU `wav` 输出写入镜像目录 `qemu-sound.wav`；
+  - `arm64-microkernel-qemu` 的 `osa verify-image` 以 187/187 条断言通过，串口日志包含 `[vsnd] virtio-snd ready 48000Hz S16_LE stereo`、`[sound-test] ok ... submitted=24 completed=24`、`[mp3-player] ok ... submitted=94 completed=94`、`[png-test] encoded bytes=79 decoded=2x2` 与 `[png-test] ok`、`[thirdparty-test] cjson/lz4/lua/ffi/pixman/uuid/cmocka/jpeg/webp/xml2 ok` 与 `[thirdparty-gfx-test] freetype/cairo ok`，QEMU `wav` 输出写入镜像目录 `qemu-sound.wav`；
   - 真实 minimp3 测试向量（48 kHz 立体声）解码输出与上游 `.pcm` sha256 完全一致；
   - 带 ID3v2 的 MP3、WAV、无头 PCM 经 `mp3-player` 主机侧端到端逻辑输出均与参考 PCM 一致，44.1 kHz 单声道 MP3 重采样正常；
   - AArch64 EL0 交叉编译 `minimp3_port.c` 与 `mp3-player` 通过。
 - 限制：Intel `hda` 与 USB Audio 仍只有计划；QEMU `virtio-snd` 当前只覆盖 48 kHz 立体声 S16_LE 播放输出（未实现 capture、control elements、jack/chmap 与中断通知），且自动化验证以串口日志为准，直接终止 QEMU 时 WAV 头部可能未最终回填。
-- 第三方库构建：`components/thirdparty/libpng`（1.6.37）与 `components/thirdparty/zlib`（1.2.12）使用 ymake 静态库构建并接入 `build.user_libs`；`ya.py` 保持 YiYiYa `eggs/` 的目标脚本写法（`target`/`set_kind`/`add_packages`/`add_deps`/`add_files`/`add_cflags`/`add_includedirs`），由 `ymake_build.py` 自动准备第三方源码、`default_libc=musl`、工具链与依赖目标；`png-test` 在 `arm64-microkernel-qemu` 上完成内存 PNG 编码/解码与像素校验。
+
+### 第三方库（2026-12-30 更新）
+
+- ymake 构建的 EL0 第三方静态库（`ya.py` 直接参考/兼容 YiYiYa `eggs/` 目标脚本）：
+  - `zlib` 1.2.12、`libpng` 1.6.37；
+  - `cjson` 1.7.19、`lz4` 1.8.3、`lua` 5.4.3、`quickjs` 2021-03-27、`libjpeg` 6b、`libwebp` 1.0.2、`libffi` 3.8.0、`libpixman` 0.42.2、`libcmocka` 1.1.5、`libuuid`（e2fsprogs 1.47.2）、`libfreetype` 2.14.3、`libxml2` 2.15.4、`libcairo` 1.18.6。
+- `ymake_build.py` 自动拉取固定 sha256 的上游源码、生成 project wrapper、复制 `eggs` 风格 `ya.py` 为 `osa_targets.py`；简单 `add_deps(...)` 头文件依赖由同级组件 manifest 自动生成，不再需要逐库手写 `deps.py`。`third_party.patches` 保留 eggs 里的 CVE/兼容补丁（如 libjpeg `jdmarker.c`、cmocka aarch64 头修复、QuickJS `hasOwn`/弱终端路径）。
+- 为支撑这些库，musl 组件补齐 `clock`/`difftime`/`mktime`/`strcoll`/`tmpfile`/`tmpnam`/`freopen` 与 `atan/atan2/asin/acos/tan/hypot/rand` 等源码；shell 的 `spawn`/`exec` 改用 `fs_bulk_read` 读取 ELF（避免 40 字节 IPC 逐包读取大程序）。
+- 验证：`arm64-microkernel-qemu` 的 `osa verify-image` 以 187/187 条断言通过；`png-test` 验证 libpng，`thirdparty-test` 验证 cJSON/LZ4/Lua/libffi/pixman/libuuid/cmocka/libjpeg/libwebp/libxml2，`thirdparty-gfx-test` 验证 FreeType/Cairo；`osa test --component minimp3` 与 `virtio-snd` 通过；`pytest harness/tests` 146 passed、78 subtests passed。
+- 限制：QuickJS 单独构建成功，但 YUI 内嵌 mquickjs 共用 `JS_*`/`cutils` 符号，暂不能与 YUI 链接进同一个 EL0 程序，因此未加入 `arm64-microkernel-qemu` 的 `user_libs`；Cairo 在无 compiler-rt 的 EL0 上关闭 `HAVE_UINT128_T` 走 64 位软件实现；ncurses、SDL/SDL2、Wayland/Weston、OpenSSL、FFmpeg、libxcrypt 等更重的 eggs 栈尚未移植。
 
 ### 板级与 metal 镜像
 
