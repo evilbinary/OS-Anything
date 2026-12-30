@@ -81,8 +81,8 @@ class ContextContractTest(unittest.TestCase):
         self.assertNotIn("exception_frame_create_user", process)
         self.assertNotIn("OA_EXCEPTION_FRAME_SIZE", process)
         for name in (
-            "raspi5-qemu",
-            "raspi5-microkernel-qemu",
+            "arm64-qemu",
+            "arm64-microkernel-qemu",
             "basic-os-qemu",
             "riscv-virt-qemu",
             "x86-64-qemu",

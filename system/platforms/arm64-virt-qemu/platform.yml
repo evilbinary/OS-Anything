@@ -5,9 +5,9 @@
 
 apiVersion: osa/v0
 kind: Platform
-id: raspi5-qemu
+id: arm64-virt-qemu
 version: 0.1.0
-description: "Raspberry Pi 5 风格的 QEMU virt ARM64 平台：PL011、GICv2、generic timer、virtio-blk 和 virtio-net。"
+description: "ARM64 QEMU virt 通用虚拟平台：PL011、GICv2、generic timer、virtio-blk/net/snd；不是 Raspberry Pi 5/BCM2712 硬件平台（真实 Pi 5 见 rpi5 平台）。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 arch: arm64
@@ -18,17 +18,17 @@ dtb: true
 homepage: https://github.com/evilbinary/OS-Anything
 board:
   vendor: QEMU
-  model: Raspberry Pi 5
+  model: virt ARM64
   soc: QEMU virt
   firmware: QEMU
 cpu:
-  model: cortex-a76
+  model: cortex-a53
   isa: armv8a
   cores: 2
   clock: virtual
   smp: true
 memory:
-  default: 8GiB
+  default: 1GiB
 devices:
   - match: mmio:0x09000000
     driver: uart-pl011
@@ -45,6 +45,9 @@ devices:
   - match: dt:virtio,mmio
     driver: virtio-net
     note: QEMU virtio-mmio network device
+  - match: mmio:0x0a000000
+    driver: virtio-snd
+    note: QEMU virtio-mmio sound device (virtio-snd)
   - match: dt:mmc
     driver: mmc
     note: SD/eMMC

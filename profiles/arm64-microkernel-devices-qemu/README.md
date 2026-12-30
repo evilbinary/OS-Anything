@@ -1,4 +1,4 @@
-# raspi5-microkernel-devices
+# arm64-microkernel-devices-qemu
 
 ARM64 微内核多 block 设备 profile：`root` 直连在 VFS 进程里，
 `block` 进程通过同一个 endpoint 托管 `data0`/`raw0` 两个设备，
@@ -21,12 +21,12 @@ VFS 挂载：`/ext2` -> `root`，`/mnt` -> `data0`(oafs2)，
 以 `mk_spawn_user("ext2-meta-test", 1001)` 拉起自身非 root 分支，验证
 uid=1001 对磁盘文件的 DAC（读 0644、拒绝读 0600/他人文件、拒绝写 root
 文件/chown、在自有 0700 目录创建文件/目录并 chmod），并校验子进程创建
-inode 的属主/权限。`osa run --system raspi5-microkernel-devices-qemu`
+inode 的属主/权限。`osa run --system arm64-microkernel-devices-qemu`
 断言 85 条串口输出。
 
 构建与验证：
 
 ```bash
-PYTHONPATH=harness python3 -m osa compose profiles/raspi5-microkernel-devices-qemu/system.yml --build
-PYTHONPATH=harness python3 -m osa verify-image out/raspi5-microkernel-devices/0.1.0/qemu/image
+PYTHONPATH=harness python3 -m osa compose profiles/arm64-microkernel-devices-qemu/system.yml --build
+PYTHONPATH=harness python3 -m osa verify-image out/arm64-microkernel-devices-qemu/0.1.0/qemu/image
 ```

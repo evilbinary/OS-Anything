@@ -17,7 +17,7 @@ metadata:
 
 family: baremetal@0.1
 target: qemu
-platform: raspi5-qemu
+platform: arm64-virt-qemu
 toolchain: aarch64-none-elf
 
 verify:

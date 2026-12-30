@@ -22,7 +22,7 @@ class MicrokernelMuslContractTest(unittest.TestCase):
         self.assertTrue(result["ok"], result.get("error"))
         plan = result["data"]["plan"]
         self.assertEqual(plan["family"].split("@", 1)[0], "microkernel")
-        self.assertEqual(plan["platform"]["id"], "raspi5-qemu")
+        self.assertEqual(plan["platform"]["id"], "arm64-virt-qemu")
         self.assertEqual(plan["toolchain"].split("@", 1)[0],
                          "aarch64-none-elf")
         instances = plan["assembly"]["instances"]

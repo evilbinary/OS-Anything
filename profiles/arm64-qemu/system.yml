@@ -6,16 +6,16 @@
 apiVersion: osa/v0
 kind: System
 metadata:
-  name: raspi5-qemu
+  name: arm64-qemu
   version: 0.1.0
   channel: edge
-  description: Raspberry Pi 5 class ARM64 QEMU 组合：shell + ext2 程序加载，timer tick + sched + 独立地址空间。
+  description: ARM64 QEMU virt 通用组合（非 Raspberry Pi 5 硬件）：shell + ext2 程序加载，timer tick + sched + 独立地址空间。
   author: "evilbinary <rootntsd@gmail.com>"
   license: Apache-2.0
 
 family: baremetal@0.1
 target: qemu
-platform: raspi5-qemu
+platform: arm64-virt-qemu
 toolchain: aarch64-none-elf
 
 verify:

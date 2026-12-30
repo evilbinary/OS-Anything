@@ -816,7 +816,7 @@ class PackagerTest(unittest.TestCase):
                 ROOT,
                 ROOT
                 / "profiles"
-                / "raspi5-microkernel-userdrivers-qemu"
+                / "arm64-microkernel-userdrivers-qemu"
                 / "system.yml",
                 bundle,
             )
@@ -838,7 +838,7 @@ class PackagerTest(unittest.TestCase):
             self.assertNotIn("user/args", components)
             self.assertTrue((bundle / "components" / "common" / "include").is_dir())
             self.assertTrue((bundle / "components" / "boot" / "common" / "include").is_dir())
-            self.assertTrue((bundle / "system" / "platforms" / "raspi5-qemu" / "platform.yml").is_file())
+            self.assertTrue((bundle / "system" / "platforms" / "arm64-virt-qemu" / "platform.yml").is_file())
             self.assertTrue((bundle / "toolchains" / "aarch64-none-elf" / "toolchain.yml").is_file())
             self.assertFalse((bundle / "package.yml").exists())
 

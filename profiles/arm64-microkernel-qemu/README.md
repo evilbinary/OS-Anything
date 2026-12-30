@@ -1,25 +1,25 @@
-# raspi5-microkernel
+# arm64-microkernel-qemu
 
-在 `raspi5-qemu` 平台上运行的最小 ARM64 微内核。它和 `raspi5-qemu` 共用平台、UART、GICv2、timer 和 QEMU virt 启动链，但 family 是 `microkernel`，控制台/时钟/init/vfs/shell 都在 EL0。QEMU 以 `-smp 2` 启动：console/clock/init/vfs 在 CPU0，worker/shell pin 在 CPU1，跨核 IPC 通过共享端点完成。
+在 `arm64-virt-qemu` 平台上运行的最小 ARM64 微内核。它和 `arm64-qemu` 共用平台、UART、GICv2、timer 和 QEMU virt 启动链，但 family 是 `microkernel`，控制台/时钟/init/vfs/shell 都在 EL0。QEMU 以 `-smp 2` 启动：console/clock/init/vfs 在 CPU0，worker/shell pin 在 CPU1，跨核 IPC 通过共享端点完成。
 
-> 用户态驱动变体见 `profiles/raspi5-microkernel-userdrivers/`：VFS 不再内嵌 virtio-blk，而是通过 `libuser` IPC backend 的 weak `block.v1` 客户端访问独立 EL0 `block` 服务（核心在 `services/block`，进程入口在 `system/block`）。
+> 用户态驱动变体见 `profiles/arm64-microkernel-userdrivers-qemu/`：VFS 不再内嵌 virtio-blk，而是通过 `libuser` IPC backend 的 weak `block.v1` 客户端访问独立 EL0 `block` 服务（核心在 `services/block`，进程入口在 `system/block`）。
 
 ## 跑起来
 
 ```bash
-osa run --system raspi5-microkernel
+osa run --system arm64-microkernel-qemu
 ```
 
 交互式进入 shell：
 
 ```bash
-osa run --system raspi5-microkernel --interactive
+osa run --system arm64-microkernel-qemu --interactive
 ```
 
 或直接运行生成的脚本：
 
 ```bash
-sh out/raspi5-microkernel/0.1.0/qemu/image/run-qemu.sh
+sh out/arm64-microkernel-qemu/0.1.0/qemu/image/run-qemu.sh
 ```
 
 shell 支持：
@@ -43,7 +43,7 @@ spawn <name|path>
 exit
 ```
 
-`osa run --system raspi5-microkernel` 会自动向串口输入
+`osa run --system arm64-microkernel-qemu` 会自动向串口输入
 `help / echo shell input ok / ticks / cpu / ps / services / ls / / cat /hello.txt /
 mkdir /tmp/oa-test / write /tmp/oa-test/note.txt hi-vfs / cat /tmp/oa-test/note.txt / cd /etc / pwd /
 cat version / cd / / spawn hello / services stop vfs / services check vfs /
@@ -54,9 +54,9 @@ spawn rofs`，并断言对应的 shell 输出、VFS 读写结果、
 产物：
 
 ```text
-out/raspi5-microkernel/0.1.0/qemu/image/firmware.elf
-out/raspi5-microkernel/0.1.0/qemu/image/firmware.bin
-out/raspi5-microkernel/0.1.0/qemu/image/run-qemu.sh
+out/arm64-microkernel-qemu/0.1.0/qemu/image/firmware.elf
+out/arm64-microkernel-qemu/0.1.0/qemu/image/firmware.bin
+out/arm64-microkernel-qemu/0.1.0/qemu/image/run-qemu.sh
 ```
 
 预期串口：
@@ -228,7 +228,7 @@ v0.1 是 bring-up 版本，能力表是内核启动时写死的 bootstrap 策略
 
 ## 文件系统独立应用示例
 
-`profiles/raspi5-microkernel/system.yml` 使用 `build.embed_all_users: false`：
+`profiles/arm64-microkernel-qemu/system.yml` 使用 `build.embed_all_users: false`：
 
 - 启动所需服务在 assembly `apps` 里显式标注 `embed: true`：`console`、`clock`、`init`、`vfs`、`worker`、`service`、`shell`、`captest`、`shm-peer`
 - `hello`、`leak`、`rofs`、`shm` 不嵌入内核，只通过 `build.user_files` 安装到 ext2 文件系统 `/bin`

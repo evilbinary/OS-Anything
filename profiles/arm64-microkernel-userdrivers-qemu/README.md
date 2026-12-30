@@ -1,18 +1,18 @@
-# raspi5-microkernel-userdrivers-qemu
+# arm64-microkernel-userdrivers-qemu
 
-在 `raspi5-qemu` 平台上运行的用户态驱动变体：内核和 `raspi5-microkernel`
+在 `arm64-virt-qemu` 平台上运行的用户态驱动变体：内核和 `arm64-microkernel-qemu`
 相同，但 `virtio-blk` 从 VFS 进程里拆出来，变成独立的 EL0 `block` 服务。
 
-## 和 raspi5-microkernel 的区别
+## 和 arm64-microkernel-qemu 的区别
 
 ```text
-raspi5-microkernel
+arm64-microkernel-qemu
   VFS ELF
     ├─ system/vfs
     ├─ services/vfs / oafs / fat32 / ext2
     └─ virtio-blk.c          # 驱动和文件系统同进程
 
-raspi5-microkernel-userdrivers
+arm64-microkernel-userdrivers-qemu
   VFS ELF
     ├─ system/vfs
     ├─ services/vfs / oafs / fat32 / ext2
@@ -61,13 +61,13 @@ EL0 的组件放在 process domain，不再需要 `build.kernel_exclude`；
 ## 跑起来
 
 ```bash
-osa run --system raspi5-microkernel-userdrivers
+osa run --system arm64-microkernel-userdrivers-qemu
 ```
 
 交互式进入 shell：
 
 ```bash
-osa run --system raspi5-microkernel-userdrivers --interactive
+osa run --system arm64-microkernel-userdrivers-qemu --interactive
 ```
 
 ## 验证内容
@@ -121,9 +121,9 @@ microkernel (EL1)
 ## 产物
 
 ```text
-out/raspi5-microkernel-userdrivers/0.1.0/qemu/image/firmware.elf
-out/raspi5-microkernel-userdrivers/0.1.0/qemu/image/firmware.bin
-out/raspi5-microkernel-userdrivers/0.1.0/qemu/image/run-qemu.sh
+out/arm64-microkernel-userdrivers-qemu/0.1.0/qemu/image/firmware.elf
+out/arm64-microkernel-userdrivers-qemu/0.1.0/qemu/image/firmware.bin
+out/arm64-microkernel-userdrivers-qemu/0.1.0/qemu/image/run-qemu.sh
 ```
 
 ## 预期串口片段

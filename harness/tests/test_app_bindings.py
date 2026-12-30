@@ -47,7 +47,7 @@ def _layout(profile: str) -> dict:
 class AppBindingsTest(unittest.TestCase):
 
     def test_multi_device_profile_layout(self) -> None:
-        layout = _layout("raspi5-microkernel-devices-qemu")
+        layout = _layout("arm64-microkernel-devices-qemu")
         apps = layout["apps"]
         iface_id = "block.v1"
 
@@ -116,7 +116,7 @@ class AppBindingsTest(unittest.TestCase):
 
     def test_single_device_layouts(self) -> None:
         iface_id = "block.v1"
-        direct = _layout("raspi5-microkernel-qemu")["apps"]
+        direct = _layout("arm64-microkernel-qemu")["apps"]
         self.assertEqual(
             [(d["name"], d["binding"], d["instance"])
              for d in direct["vfs"]["interfaces"][iface_id]["devices"]],
@@ -124,7 +124,7 @@ class AppBindingsTest(unittest.TestCase):
         )
         self.assertTrue(direct["vfs"]["needs_mmio"])
 
-        ipc = _layout("raspi5-microkernel-userdrivers-qemu")["apps"]
+        ipc = _layout("arm64-microkernel-userdrivers-qemu")["apps"]
         self.assertEqual(
             [(d["name"], d["binding"], d["endpoint"], d["device_id"],
               d["service"])
@@ -149,7 +149,7 @@ class AppBindingsTest(unittest.TestCase):
         self.assertEqual(ipc["block"]["grants"], [1, 5])
 
     def test_generated_app_tables(self) -> None:
-        layout = _layout("raspi5-microkernel-devices-qemu")
+        layout = _layout("arm64-microkernel-devices-qemu")
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(lambda: shutil.rmtree(tmp, ignore_errors=True))
         files = codegen_c.write_apps(tmp, layout)
@@ -190,7 +190,7 @@ class AppBindingsTest(unittest.TestCase):
     def test_kernel_app_descriptor_fields(self) -> None:
         from osa.families import firmware_image
 
-        layout = _layout("raspi5-microkernel-devices-qemu")
+        layout = _layout("arm64-microkernel-devices-qemu")
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(lambda: shutil.rmtree(tmp, ignore_errors=True))
         path = tmp / "oa_kernel_apps.generated.h"
@@ -215,7 +215,7 @@ class AppBindingsTest(unittest.TestCase):
 
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(lambda: shutil.rmtree(tmp, ignore_errors=True))
-        layout = _layout("raspi5-microkernel-devices-qemu")
+        layout = _layout("arm64-microkernel-devices-qemu")
         text = image_config.fstab_text(
             {"mounts": [{"path": "/bin", "source": "/ext2/bin"}]}, layout
         )
@@ -228,7 +228,7 @@ class AppBindingsTest(unittest.TestCase):
     def test_app_descriptor_validation(self) -> None:
         from osa import binding_plan
 
-        plan = _plan("raspi5-microkernel-devices-qemu")
+        plan = _plan("arm64-microkernel-devices-qemu")
 
         plan_dup = copy.deepcopy(plan)
         plan_dup["instances"]["clock"]["config"]["endpoint"] = 1
@@ -270,7 +270,7 @@ class AppBindingsTest(unittest.TestCase):
             binding_plan.collect_layout(ROOT, plan_mount)
 
     def test_default_grants_come_from_assembly_plan(self) -> None:
-        plan = _plan("raspi5-microkernel-userdrivers-qemu")
+        plan = _plan("arm64-microkernel-userdrivers-qemu")
         layout = binding_plan.collect_layout(ROOT, plan)
         self.assertEqual(layout["apps"]["worker"]["grants"], [1, 4, 5])
         plan = copy.deepcopy(plan)
@@ -279,7 +279,7 @@ class AppBindingsTest(unittest.TestCase):
         self.assertEqual(layout["apps"]["worker"]["grants"], [4, 5])
 
     def test_startup_table_rejects_unknown_app(self) -> None:
-        layout = _layout("raspi5-microkernel-devices-qemu")
+        layout = _layout("arm64-microkernel-devices-qemu")
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(lambda: shutil.rmtree(tmp, ignore_errors=True))
         layout["apps"]["vfs"]["config"]["startup"] = True
@@ -288,7 +288,7 @@ class AppBindingsTest(unittest.TestCase):
             codegen_c.write_startup_header(tmp, layout, order)
 
     def test_startup_table_default_and_config(self) -> None:
-        layout = _layout("raspi5-microkernel-devices-qemu")
+        layout = _layout("arm64-microkernel-devices-qemu")
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(lambda: shutil.rmtree(tmp, ignore_errors=True))
         order = list(layout["apps"].keys())

@@ -6,16 +6,16 @@
 apiVersion: osa/v0
 kind: System
 metadata:
-  name: raspi5-microkernel
+  name: arm64-microkernel-qemu
   version: 0.1.0
   channel: edge
-  description: Raspberry Pi 5 风格 QEMU virt 上的 ARM64 微内核：特权内核只做任务/地址空间/IPC/定时抢占，console/clock/init 是 EL0 服务。
+  description: ARM64 QEMU virt 通用微内核（非 Raspberry Pi 5 硬件）：特权内核只做任务/地址空间/IPC/定时抢占，console/clock/init 是 EL0 服务。
   author: "evilbinary <rootntsd@gmail.com>"
   license: Apache-2.0
 
 family: microkernel@0.1
 target: qemu
-platform: raspi5-qemu
+platform: arm64-virt-qemu
 toolchain: aarch64-none-elf
 
 verify:

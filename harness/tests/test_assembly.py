@@ -47,11 +47,11 @@ class AssemblyTest(unittest.TestCase):
 
     def test_legacy_profiles_have_assembly_plan(self) -> None:
         cases = {
-            "raspi5-microkernel-userdrivers-qemu": "declared",
+            "arm64-microkernel-userdrivers-qemu": "declared",
             "xiaoai-lx04": "legacy",
             "learning-os-host": "declared",
             "basic-os-qemu": "declared",
-            "raspi5-microkernel-qemu": "declared",
+            "arm64-microkernel-qemu": "declared",
             "rpi5": "declared",
         }
         for name, source in cases.items():
@@ -95,7 +95,7 @@ class AssemblyTest(unittest.TestCase):
     def test_userdrivers_profile_colocates_components_and_uses_ipc(self) -> None:
         result = compose.compose(
             ROOT,
-            ROOT / "profiles" / "raspi5-microkernel-userdrivers-qemu" / "system.yml",
+            ROOT / "profiles" / "arm64-microkernel-userdrivers-qemu" / "system.yml",
             persist=False,
         )
         self.assertTrue(result["ok"], result.get("error"))
@@ -300,7 +300,7 @@ class AssemblyTest(unittest.TestCase):
     def test_multiple_explicit_links_for_same_interface(self) -> None:
         result = compose.compose(
             ROOT,
-            ROOT / "profiles" / "raspi5-microkernel-devices-qemu" / "system.yml",
+            ROOT / "profiles" / "arm64-microkernel-devices-qemu" / "system.yml",
             persist=False,
         )
         self.assertTrue(result["ok"], result.get("error"))
