@@ -78,6 +78,8 @@ verify:
     sleep 4000
     spawn mp3-player
     sleep 6000
+    spawn png-test
+    sleep 500
 
   artifacts:
     - path: /ext2/lvgl-ui.png
@@ -253,6 +255,10 @@ verify:
     - "oa> spawn mp3-player"
     - "[mp3-player] sink ready, playing test tone"
     - "[mp3-player] ok ready=1 stage=2/ready submitted=94 completed=94 error=0"
+    - "oa> spawn png-test"
+    - "[png-test] libpng 1.6.37"
+    - "[png-test] encoded bytes="
+    - "[png-test] ok"
 
 assembly:
   defaults:
@@ -364,6 +370,9 @@ assembly:
     mp3-player:
       component: mp3-player
       grants: [1, 4, 5]
+    png-test:
+      component: png-test
+      grants: [1, 4, 5]
   links:
     - { from: sound, requires: audio-service.v1, to: audiosvc }
     - { from: sound-test, requires: audio.v1, to: snd0 }
@@ -375,7 +384,7 @@ policy:
 build:
   reproducible: true
   embed_all_users: false
-  user_libs: [iface, runtime-core, runtime-user, service-core, musl, lvgl, yui, minimp3]
+  user_libs: [iface, runtime-core, runtime-user, service-core, musl, zlib, libpng, lvgl, yui, minimp3]
   user_files:
     - { path: bin/console, app: console }
     - { path: bin/clock, app: clock }
@@ -395,6 +404,7 @@ build:
     - { path: bin/sound, app: sound }
     - { path: bin/sound-test, app: sound-test }
     - { path: bin/mp3-player, app: mp3-player }
+    - { path: bin/png-test, app: png-test }
     - { path: notelf, text: "not an OS-Anything ELF\n" }
 
 

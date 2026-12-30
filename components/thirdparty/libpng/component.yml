@@ -1,0 +1,51 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: libpng
+role: runtime
+version: 1.6.37
+status: experimental
+description: "第三方 libpng 1.6.37 PNG 图像库 EL0 移植：固定上游源码，通过 ymake 构建静态库，支持 PNG 编解码并依赖 zlib。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Libpng
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+third_party:
+  urls:
+    - url: https://github.com/pnggroup/libpng/archive/refs/tags/v1.6.37.tar.gz
+      sha256: ca74a0dace179a8422187671aee97dd3892b53e168627145271cad5b5ac81307
+  strip: 1
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: process
+  isa: armv8a
+
+prebuild:
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/libpng"]
+
+implementations:
+  default:
+    source: port/libpng_port.c
+    include:
+      - port
+      - $third_party/
+    description: libpng 1.6.37 ymake-built static archive
+    user:
+      source: port/libpng_port.c
+      include:
+        - port
+        - $third_party/
+      archives:
+        - $cache/thirdparty/libpng/osa-libs/libpng.a

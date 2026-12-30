@@ -13,7 +13,7 @@ description: "第三方 zlib 1.2.12 压缩库 EL0 移植（deflate/inflate/gzip/
 author: "evilbinary <rootntsd@gmail.com>"
 license: Zlib
 language: c
-targets: [metal]
+targets: [qemu, metal]
 toolchains: [aarch64-none-elf]
 
 provides: []
@@ -28,48 +28,22 @@ compatibility:
 
 third_party:
   urls:
-    # Prefer the local zlib checkout when present.
-    - /Users/evil/dev/c/YiYiYa/eggs/libzlib
+    - url: https://github.com/madler/zlib/archive/refs/tags/v1.2.12.tar.gz
+      sha256: d8688496ea40fb61787500e863cc63c9afcbc524468cedeb478068924eb54932
+  strip: 1
+
+prebuild:
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/zlib"]
 
 implementations:
   default:
     source: port/zlib_port.c
-    sources:
-      - $third_party/adler32.c
-      - $third_party/compress.c
-      - $third_party/crc32.c
-      - $third_party/deflate.c
-      - $third_party/gzclose.c
-      - $third_party/gzlib.c
-      - $third_party/gzread.c
-      - $third_party/gzwrite.c
-      - $third_party/infback.c
-      - $third_party/inffast.c
-      - $third_party/inflate.c
-      - $third_party/inftrees.c
-      - $third_party/trees.c
-      - $third_party/uncompr.c
-      - $third_party/zutil.c
     include:
       - $third_party/
-    description: zlib 1.2.12 static C library port
+    description: zlib 1.2.12 ymake-built static archive
     user:
       source: port/zlib_port.c
-      sources:
-        - $third_party/adler32.c
-        - $third_party/compress.c
-        - $third_party/crc32.c
-        - $third_party/deflate.c
-        - $third_party/gzclose.c
-        - $third_party/gzlib.c
-        - $third_party/gzread.c
-        - $third_party/gzwrite.c
-        - $third_party/infback.c
-        - $third_party/inffast.c
-        - $third_party/inflate.c
-        - $third_party/inftrees.c
-        - $third_party/trees.c
-        - $third_party/uncompr.c
-        - $third_party/zutil.c
       include:
         - $third_party/
+      archives:
+        - $cache/thirdparty/zlib/osa-libs/libzlib.a
