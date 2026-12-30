@@ -57,7 +57,7 @@ uint64_t cam_now_ms(void) {
     if (freq) {
         return (counter_value() * 1000ULL) / freq;
     }
-    long ms = mk_monotonic_ms();
+    long ms = rt_monotonic_ms();
     return ms > 0 ? (uint64_t)ms : 0;
 }
 
@@ -66,7 +66,7 @@ void cam_delay_us(uint32_t us) {
         return;
     }
     if (us >= 1000u) {
-        (void)mk_sleep_ticks((unsigned long)((us + 999u) / 1000u));
+        (void)rt_sleep_ticks((unsigned long)((us + 999u) / 1000u));
         return;
     }
     uint64_t freq = counter_freq();
@@ -92,7 +92,7 @@ void cam_log(const char *format, ...) {
         if ((unsigned)n >= sizeof(line)) {
             n = (int)sizeof(line) - 1;
         }
-        (void)mk_console_write_async(line, (unsigned long)n);
+        (void)rt_console_write_async(line, (unsigned long)n);
     }
 }
 
@@ -112,7 +112,7 @@ void cam_mb(void) {
 }
 
 static void *map_dev(uintptr_t pa, uint32_t size) {
-    long va = mk_map_device((unsigned long)pa, (unsigned long)size);
+    long va = rt_map_device((unsigned long)pa, (unsigned long)size);
     return va > 0 ? (void *)(uintptr_t)va : 0;
 }
 

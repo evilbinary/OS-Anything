@@ -11,50 +11,50 @@
  * loop.  The registry/cap/dispatcher stay transport-neutral.
  */
 
-#include "mk.h"
+#include "runtime.h"
 #include "service_auth.h"
 #include "service_core.h"
 #include "service_server.h"
 #include "service_wire.h"
 
 typedef char service_msg_size_check[
-    (MK_MSG_WORDS == SERVICE_MSG_WORDS) ? 1 : -1];
+    (OA_IPC_MSG_WORDS == SERVICE_MSG_WORDS) ? 1 : -1];
 
-static int mk_endpoint_owner_hook(void *ctx, int endpoint) {
+static int service_endpoint_owner_hook(void *ctx, int endpoint) {
     (void)ctx;
-    return (int)mk_endpoint_owner(endpoint);
+    return (int)rt_endpoint_owner(endpoint);
 }
 
-static int mk_grant_hook(void *ctx, int consumer, int endpoint,
-                         unsigned int rights) {
+static int service_grant_hook(void *ctx, int consumer, int endpoint,
+                              unsigned int rights) {
     (void)ctx;
-    long rc = mk_cap_grant(consumer, endpoint, rights);
+    long rc = rt_cap_grant(consumer, endpoint, rights);
     return (int)rc;
 }
 
-static int mk_revoke_hook(void *ctx, int consumer, int endpoint,
-                          unsigned int rights) {
+static int service_revoke_hook(void *ctx, int consumer, int endpoint,
+                               unsigned int rights) {
     (void)ctx;
     (void)rights;
-    long rc = mk_cap_revoke(consumer, endpoint);
+    long rc = rt_cap_revoke(consumer, endpoint);
     return rc < 0 ? (int)rc : 0;
 }
 
-static int mk_revoke_endpoint_hook(void *ctx, int endpoint) {
+static int service_revoke_endpoint_hook(void *ctx, int endpoint) {
     (void)ctx;
-    long rc = mk_cap_revoke_endpoint(endpoint);
+    long rc = rt_cap_revoke_endpoint(endpoint);
     return rc < 0 ? (int)rc : 0;
 }
 
-static int mk_kill_hook(void *ctx, int pid) {
+static int service_kill_hook(void *ctx, int pid) {
     (void)ctx;
-    long rc = mk_kill(pid);
+    long rc = rt_kill(pid);
     return rc < 0 ? (int)rc : 0;
 }
 
-static int mk_spawn_hook(void *ctx, const char *image) {
+static int service_spawn_hook(void *ctx, const char *image) {
     (void)ctx;
-    long pid = mk_spawn(image);
+    long pid = rt_spawn(image);
     return (int)pid;
 }
 
@@ -91,7 +91,7 @@ static int task_line_field(const char *line, long len, int index,
 
 static int task_field(int pid, int index, char *out, unsigned long max) {
     char buf[1024];
-    long n = mk_task_info(buf, sizeof(buf));
+    long n = rt_task_info(buf, sizeof(buf));
     if (n <= 0) {
         return -1;
     }
@@ -154,7 +154,7 @@ static int task_uid(int pid, unsigned int *out) {
 
 static int task_alive_pid(int pid) {
     char buf[1024];
-    long n = mk_task_info(buf, sizeof(buf));
+    long n = rt_task_info(buf, sizeof(buf));
     if (n <= 0) {
         return 0;
     }
@@ -186,14 +186,14 @@ static int task_alive_pid(int pid) {
     return 0;
 }
 
-static int mk_alive_hook(void *ctx, int pid) {
+static int service_alive_hook(void *ctx, int pid) {
     (void)ctx;
     return task_alive_pid(pid);
 }
 
-static int mk_authorize_hook(void *ctx, int consumer,
-                              const char *interface_id,
-                              unsigned int rights) {
+static int service_authorize_hook(void *ctx, int consumer,
+                                  const char *interface_id,
+                                  unsigned int rights) {
     (void)ctx;
     char name[16];
     unsigned int uid = 0;
@@ -209,25 +209,25 @@ int main(void) {
     static service_server_t server;
 
     if (service_init(&svc, SERVICE_RUNTIME_MICROKERNEL) < 0) {
-        mk_exit(1);
+        rt_exit(1);
     }
 
     service_server_hooks_t hooks = {
-        .endpoint_owner = mk_endpoint_owner_hook,
-        .grant = mk_grant_hook,
-        .revoke = mk_revoke_hook,
-        .revoke_endpoint = mk_revoke_endpoint_hook,
-        .authorize = mk_authorize_hook,
-        .alive = mk_alive_hook,
-        .kill = mk_kill_hook,
-        .spawn = mk_spawn_hook,
+        .endpoint_owner = service_endpoint_owner_hook,
+        .grant = service_grant_hook,
+        .revoke = service_revoke_hook,
+        .revoke_endpoint = service_revoke_endpoint_hook,
+        .authorize = service_authorize_hook,
+        .alive = service_alive_hook,
+        .kill = service_kill_hook,
+        .spawn = service_spawn_hook,
         .ctx = 0,
     };
     service_server_init(&server, &svc, &hooks);
 
     for (;;) {
-        mk_msg_t msg;
-        if (mk_ipc_recv(MK_EP_SERVICE, &msg) < 0) {
+        oa_ipc_msg_t msg;
+        if (rt_ipc_recv(OA_EP_SERVICE, &msg) < 0) {
             break;
         }
 
@@ -245,10 +245,10 @@ int main(void) {
         for (int i = 0; i < SERVICE_MSG_WORDS; i++) {
             msg.words[i] = smsg.words[i];
         }
-        msg.label = MK_OP_REPLY;
-        mk_ipc_reply(&msg);
+        msg.label = OA_IPC_OP_REPLY;
+        rt_ipc_reply(&msg);
     }
 
-    mk_exit(1);
+    rt_exit(1);
     return 0;
 }

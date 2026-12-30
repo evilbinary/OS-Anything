@@ -8,7 +8,7 @@
  *
  * The arm64 microkernel aspace reserves four 2 MiB regions for code, stack,
  * data and mmap/MMIO, plus a high borrowed-physical mapping window used by
- * mk_map_phys() for firmware framebuffers and other external DMA memory.
+ * rt_map_phys() for firmware framebuffers and other external DMA memory.
  * usercopy validates pointers against the same ranges; keep all layout
  * constants here instead of duplicating them across kernel components.
  */
@@ -44,7 +44,7 @@
 #define OA_USER_MIN OA_USER_CODE_BASE
 #define OA_USER_MAX (OA_USER_MMAP_BASE + OA_USER_MMAP_SIZE)
 
-/* Borrowed physical-memory window used by mk_map_phys()/mk_map_device().
+/* Borrowed physical-memory window used by rt_map_phys()/rt_map_device().
  * 32-bit targets have no address space above 4 GiB, so they use a 32 MiB
  * window above the user regions; AArch64 keeps the high window. */
 #if defined(__aarch64__)

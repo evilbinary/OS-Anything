@@ -15,7 +15,7 @@
 
 #include "camera.h"
 #include "libuser.h"
-#include "mk.h"
+#include "runtime.h"
 
 #define CAM_SID 0x2060u
 #define CAM_SMR_MASK 0x4e0u

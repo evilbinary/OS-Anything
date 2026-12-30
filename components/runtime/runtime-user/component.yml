@@ -25,6 +25,13 @@ implementations:
   default:
     source: src/runtime_user.c
     description: 用户态 runtime iface provider
+    include:
+      - include
+      - ../iface/include
+      - ../runtime-core/include
+      - ../service-core/include
+      - ../libuser/backend/ipc/include
+      - ../../services/syscall-mk/include
     user:
       include:
         - include

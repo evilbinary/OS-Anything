@@ -7,13 +7,13 @@
  *
  * Adapted from YiYiYa duck/modules/usb (sc8280xp.c, usb.c, hub.c, hid.c,
  * usb_keyboard.c, usb_mouse.c).  The EL0 build maps the xHCI MMIO pages with
- * mk_map_device() and allocates one physically contiguous non-cacheable DMA
- * pool with mk_dma_alloc(); no kernel allocator/device registry is used.
+ * rt_map_device() and allocates one physically contiguous non-cacheable DMA
+ * pool with rt_dma_alloc(); no kernel allocator/device registry is used.
  */
 
 #include "usb_xhci_sc8280xp.h"
 
-#include "mk.h"
+#include "runtime.h"
 #include "libuser.h"
 
 #include <stdarg.h>
@@ -90,8 +90,8 @@ static void usb_xhci_log(const char *fmt, ...) {
     }
 }
 
-/* oa_clock_ms() uses the directly callable MK_SYS_MONOTONIC_MS syscall, not
- * an IPC round-trip to the single-threaded clock service. */
+/* oa_clock_ms() uses the direct monotonic-time syscall, not an IPC
+ * round-trip to the single-threaded clock service. */
 static u32 sc_now_ms(void) {
     long ms = oa_clock_ms();
     return ms > 0 ? (u32)ms : 0;
@@ -117,7 +117,7 @@ static void sc_delay_us(u32 us) {
         if (ticks == 0) {
             ticks = 1;
         }
-        mk_sleep_ticks(ticks);
+        rt_sleep_ticks(ticks);
         return;
     }
     volatile u32 n = us * 100u;
@@ -144,12 +144,12 @@ static int dma_init(void) {
     if (g_dma_ready) {
         return 0;
     }
-    long va = mk_dma_alloc(SC_DMA_SIZE, SC_DMA_ALIGN);
+    long va = rt_dma_alloc(SC_DMA_SIZE, SC_DMA_ALIGN);
     if (va <= 0) {
         usb_xhci_log("[usb] dma alloc failed (%ld)\n", va);
         return -1;
     }
-    long pa = mk_phys((const void *)va);
+    long pa = rt_phys((const void *)va);
     if (pa <= 0) {
         usb_xhci_log("[usb] dma phys failed (%ld)\n", pa);
         return -1;
@@ -950,8 +950,8 @@ static void usb_hc2_power_rails(void) {
         return;
     }
     done = 1;
-    long cmd_db = mk_map_noncache(SC_CMD_DB_PHYS, SC_CMD_DB_SIZE);
-    long rsc = mk_map_device(SC_RSC_PHYS, SC_RSC_SIZE);
+    long cmd_db = rt_map_noncache(SC_CMD_DB_PHYS, SC_CMD_DB_SIZE);
+    long rsc = rt_map_device(SC_RSC_PHYS, SC_RSC_SIZE);
     if (cmd_db <= 0 || rsc <= 0) {
         usb_xhci_log("[usb] hc2 RPMh map failed cmd=%ld rsc=%ld\n",
                      cmd_db, rsc);
@@ -1018,7 +1018,7 @@ static void usb_qmp_write_table(u64 base, const struct qmp_reg *tbl,
 }
 
 static int usb_qmp_phy_init_one(u64 gcc, unsigned index, u64 phys) {
-    long mapped = mk_map_device(phys, SC_USB2_QMP_PHY_SIZE);
+    long mapped = rt_map_device(phys, SC_USB2_QMP_PHY_SIZE);
     if (mapped <= 0) {
         usb_xhci_log("[usb] hc2 qmp%u map failed %ld\n", index, mapped);
         return -1;
@@ -1095,7 +1095,7 @@ static void usb_hc2_soc_prepare(void) {
     }
     prepared = 1;
     usb_hc2_power_rails();
-    long gcc = mk_map_device(SC_GCC_BASE, SC_GCC_SIZE);
+    long gcc = rt_map_device(SC_GCC_BASE, SC_GCC_SIZE);
     if (gcc <= 0) {
         usb_xhci_log("[usb] hc2 gcc map failed %ld\n", gcc);
         return;
@@ -1150,7 +1150,7 @@ static void usb_hc2_soc_prepare(void) {
                  rd(gcc_va + GCC_USB3_MP_PHY_PIPE0_CBCR),
                  rd(gcc_va + GCC_USB3_MP_PHY_PIPE1_CBCR));
 
-    long phy = mk_map_device(SC_USB2_HS_PHY_BASE,
+    long phy = rt_map_device(SC_USB2_HS_PHY_BASE,
                              SC_USB2_HS_PHY_STRIDE * SC_USB2_HS_PHY_COUNT);
     if (phy <= 0) {
         usb_xhci_log("[usb] hc2 hsphy map failed %ld\n", phy);
@@ -1235,7 +1235,7 @@ static void usb_dwc3_host_prepare(u64 base, int id) {
 static int xhci_init(xhci_t *h, int id, u64 phys_base) {
     (void)phys_base;
     usb_xhci_memset(h, 0, sizeof(*h));
-    long mapped = mk_map_device(g_hc_base[id], 0x20000u);
+    long mapped = rt_map_device(g_hc_base[id], 0x20000u);
     if (mapped <= 0) {
         usb_xhci_log("[usb] %d map failed %ld\n", id, mapped);
         return -1;

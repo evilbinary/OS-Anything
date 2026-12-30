@@ -10,7 +10,7 @@ binding: ipc
 language: c
 toolchain: c
 endpoint: MK_EP_PING
-include: [mk.h]
+include: [oa_ipc.h]
 operations:
   - name: ping
     op: 1

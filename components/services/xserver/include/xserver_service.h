@@ -29,8 +29,8 @@
  * are logged and leave the service able to answer IPC). */
 int xserver_service_init(void);
 
-/* Handle one mk_msg_t xserver IPC request.  Fills reply words/code and
- * returns the reply code.  `msg` is a void* to avoid exposing mk_msg_t in
+/* Handle one oa_ipc_msg_t xserver IPC request.  Fills reply words/code and
+ * returns the reply code.  `msg` is a void* to avoid exposing oa_ipc_msg_t in
  * this header. */
 int xserver_service_handle(void *msg);
 

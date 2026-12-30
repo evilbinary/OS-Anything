@@ -791,13 +791,13 @@ static int lpass_map(void) {
     if (g_lp.va) {
         return 0;
     }
-    long va = mk_map_device(LP_VA_PA, 0x1000);
-    long wsa = mk_map_device(LP_WSA_PA, 0x1000);
-    long swr = mk_map_device(LP_SWR_PA, 0x2000);
-    long cgcr = mk_map_device(LP_CGCR_PA, 0x1000);
-    long pins = mk_map_device(LP_PINS_PA, 0x2000);
-    long slew = mk_map_device(LP_SLEW_PA, 0x1000);
-    long amp = mk_map_device(LP_AMP_PA, 0x2000);
+    long va = rt_map_device(LP_VA_PA, 0x1000);
+    long wsa = rt_map_device(LP_WSA_PA, 0x1000);
+    long swr = rt_map_device(LP_SWR_PA, 0x2000);
+    long cgcr = rt_map_device(LP_CGCR_PA, 0x1000);
+    long pins = rt_map_device(LP_PINS_PA, 0x2000);
+    long slew = rt_map_device(LP_SLEW_PA, 0x1000);
+    long amp = rt_map_device(LP_AMP_PA, 0x2000);
     if (va <= 0 || wsa <= 0 || swr <= 0 || cgcr <= 0 || pins <= 0 ||
         slew <= 0 || amp <= 0) {
         snd_log("[snd] LPASS map failed\n");

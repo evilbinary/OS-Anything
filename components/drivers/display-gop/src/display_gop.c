@@ -18,11 +18,11 @@
  * GOP landscape geometry/wrong stride makes rows land 1.6 panel rows apart
  * (visible as striped green squares), so the EL0 driver uses the actual
  * chosen/framebuffer0 geometry.  The framebuffer is mapped Device-nGnRnE via
- * mk_map_device() so EL0 stores bypass the CPU D-cache.
+ * rt_map_device() so EL0 stores bypass the CPU D-cache.
  */
 
 #include "display_ops.h"
-#include "mk.h"
+#include "runtime.h"
 
 typedef unsigned char u8;
 typedef unsigned int u32;
@@ -66,9 +66,9 @@ static int gop_init(int instance) {
      * compiler-vectorized pixel loops legitimately issue 16-byte stores at
      * 4-byte-aligned scanline offsets (e.g. fill_rect at x=3), which would
      * otherwise raise an alignment fault. */
-    long mapped = mk_map_noncache(GOP_FB_ADDR, map_size);
+    long mapped = rt_map_noncache(GOP_FB_ADDR, map_size);
     if (mapped <= 0) {
-        mapped = mk_map_device(GOP_FB_ADDR, map_size);
+        mapped = rt_map_device(GOP_FB_ADDR, map_size);
     }
     if (mapped <= 0) {
         return -12;

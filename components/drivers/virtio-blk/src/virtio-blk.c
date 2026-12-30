@@ -109,7 +109,7 @@ static unsigned char g_queue_pages[VIRTIO_BLK_MAX_DEVICES][4096]
 static unsigned char g_io_pages[VIRTIO_BLK_MAX_DEVICES][4096]
     __attribute__((aligned(4096)));
 
-unsigned long mk_phys(const void *ptr);
+unsigned long rt_phys(const void *ptr);
 
 static void virtio_barrier(void) {
 #if defined(__arm__) && !defined(__aarch64__)
@@ -167,8 +167,8 @@ static int queue_setup(int instance) {
 
     memset(queue_page, 0, 4096);
     memset(io_page, 0, 4096);
-    dev->queue_pa = mk_phys(queue_page);
-    dev->io_pa = mk_phys(io_page);
+    dev->queue_pa = rt_phys(queue_page);
+    dev->io_pa = rt_phys(io_page);
     if (!dev->queue_pa || !dev->io_pa) {
         return -12;
     }

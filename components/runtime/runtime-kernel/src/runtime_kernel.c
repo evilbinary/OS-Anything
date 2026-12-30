@@ -202,17 +202,47 @@ static const oa_fatal_ops_t g_kernel_fatal_ops = {
     .terminate = kernel_terminate,
 };
 
-static oa_status_t kernel_add_iface(oa_runtime_t *rt, oa_u32_t id,
-                                  const void *ops) {
-    oa_iface_t iface;
-    oa_status_t rc = iface_init(&iface, id, 1, OA_IFACE_KIND_RUNTIME,
-                              OA_BINDING_DIRECT, ops, 0,
-                              OA_RIGHT_READ | OA_RIGHT_WRITE |
-                                  OA_RIGHT_EXEC | OA_RIGHT_CONTROL);
-    if (rc != OA_OK) {
-        return rc;
+static long kernel_console_write(const char *text, unsigned long len) {
+    if (text && len) {
+        serial_write(text, len);
     }
-    return runtime_add_iface(rt, &iface);
+    return (long)len;
+}
+
+static long kernel_console_puts(const char *text) {
+    unsigned long len = 0;
+    if (text) {
+        while (text[len]) {
+            len++;
+        }
+        serial_write(text, len);
+    }
+    return (long)len;
+}
+
+static long kernel_monotonic_ms(void) {
+    unsigned int freq = timer_freq();
+    if (freq == 0) {
+        return 0;
+    }
+    return (long)((timer_ticks() * 1000ULL) / freq);
+}
+
+static const oa_runtime_backend_t g_kernel_backend = {
+    .size = sizeof(oa_runtime_backend_t),
+    .console_puts = kernel_console_puts,
+    .console_write = kernel_console_write,
+    .console_write_async = kernel_console_write,
+    .monotonic_ms = kernel_monotonic_ms,
+    .clock_get = kernel_monotonic_ms,
+};
+
+const oa_runtime_backend_t *runtime_backend_provider(void) {
+    return &g_kernel_backend;
+}
+
+void runtime_bootstrap(void) {
+    /* Kernel runtime is initialized explicitly by runtime_kernel_init(). */
 }
 
 oa_status_t runtime_kernel_init(oa_runtime_t *rt, oa_runtime_table_t *table) {
@@ -228,12 +258,18 @@ oa_status_t runtime_kernel_init(oa_runtime_t *rt, oa_runtime_table_t *table) {
     if (rc != OA_OK) {
         return rc;
     }
-    if ((rc = kernel_add_iface(rt, OA_IFACE_MEM, &g_kernel_mem_ops)) != OA_OK ||
-        (rc = kernel_add_iface(rt, OA_IFACE_SYNC, &g_kernel_sync_ops)) != OA_OK ||
-        (rc = kernel_add_iface(rt, OA_IFACE_TIME, &g_kernel_time_ops)) != OA_OK ||
-        (rc = kernel_add_iface(rt, OA_IFACE_LOG, &g_kernel_log_ops)) != OA_OK ||
-        (rc = kernel_add_iface(rt, OA_IFACE_TASK, &g_kernel_task_ops)) != OA_OK ||
-        (rc = kernel_add_iface(rt, OA_IFACE_FATAL, &g_kernel_fatal_ops)) != OA_OK) {
+    if ((rc = runtime_register_iface(rt, OA_IFACE_MEM, 1,
+                                     &g_kernel_mem_ops)) != OA_OK ||
+        (rc = runtime_register_iface(rt, OA_IFACE_SYNC, 1,
+                                     &g_kernel_sync_ops)) != OA_OK ||
+        (rc = runtime_register_iface(rt, OA_IFACE_TIME, 1,
+                                     &g_kernel_time_ops)) != OA_OK ||
+        (rc = runtime_register_iface(rt, OA_IFACE_LOG, 1,
+                                     &g_kernel_log_ops)) != OA_OK ||
+        (rc = runtime_register_iface(rt, OA_IFACE_TASK, 1,
+                                     &g_kernel_task_ops)) != OA_OK ||
+        (rc = runtime_register_iface(rt, OA_IFACE_FATAL, 1,
+                                     &g_kernel_fatal_ops)) != OA_OK) {
         return rc;
     }
     return OA_OK;

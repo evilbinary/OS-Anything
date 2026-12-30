@@ -17,7 +17,8 @@
 #include "net_ipc_wire.generated.h"
 #include "json.h"
 #include "libuser.h"
-#include "mk.h"
+#include "runtime.h"
+#include "service_client.h"
 #include "oa_app_config.generated.h"
 
 #include <stddef.h>
@@ -30,7 +31,7 @@ static int g_config_loaded;
 
 static void service_log(const char *text) {
     if (text) {
-        (void)mk_console_write_async(text, mk_strlen(text));
+        (void)rt_console_write_async(text, oa_strlen(text));
     }
 }
 
@@ -214,7 +215,7 @@ static void load_wlan_config(void) {
 
 /* ---- WLAN control IPC -------------------------------------------------- */
 
-static void handle_wlan_request(mk_msg_t *msg) {
+static void handle_wlan_request(oa_ipc_msg_t *msg) {
     msg->code = 0;
     switch (msg->label) {
     case WLAN_IPC_OP_STATUS: {
@@ -304,7 +305,7 @@ static net_session_t *session_alloc(long pid) {
     return 0;
 }
 
-static void op_open(mk_msg_t *msg) {
+static void op_open(oa_ipc_msg_t *msg) {
     char name[NET_IPC_NAME_MAX];
     if (net_ipc_decode_open_name(msg, name, sizeof(name)) < 0) {
         msg->code = NET_IPC_INVALID;
@@ -319,12 +320,12 @@ static void op_open(mk_msg_t *msg) {
     msg->code = 0;
 }
 
-static void op_close(mk_msg_t *msg) {
+static void op_close(oa_ipc_msg_t *msg) {
     int rc = wlan_net_close((int)msg->words[0]);
     msg->code = rc < 0 ? rc : 0;
 }
 
-static void op_attach(mk_msg_t *msg) {
+static void op_attach(oa_ipc_msg_t *msg) {
     if (msg->words[0] != NET_IPC_MAGIC ||
         msg->words[1] != NET_IPC_VERSION || msg->cap == 0) {
         msg->code = NET_IPC_INVALID;
@@ -333,8 +334,8 @@ static void op_attach(mk_msg_t *msg) {
     unsigned int kind = 0;
     unsigned int object = 0;
     unsigned int rights = 0;
-    if (mk_cap_inspect(msg->cap, &kind, &object, &rights) != 0 ||
-        kind != MK_CAP_OBJ_SHM) {
+    if (rt_cap_inspect(msg->cap, &kind, &object, &rights) != 0 ||
+        kind != OA_CAP_OBJ_SHM) {
         msg->code = NET_IPC_INVALID;
         return;
     }
@@ -345,12 +346,12 @@ static void op_attach(mk_msg_t *msg) {
     }
     int slot = (int)(session - g_sessions);
     if (session->shm_id > 0 && session->va != 0) {
-        (void)mk_shm_unmap(session->shm_id, session->va);
+        (void)rt_shm_unmap(session->shm_id, session->va);
     }
     memset(session, 0, sizeof(*session));
     unsigned int va = NET_IPC_SHM_VA +
                       (unsigned int)slot * NET_IPC_SHM_SIZE;
-    if (mk_shm_map(object, va, MK_SHM_READ | MK_SHM_WRITE) != 0) {
+    if (rt_shm_map(object, va, OA_SHM_READ | OA_SHM_WRITE) != 0) {
         msg->code = NET_IPC_NO_MEMORY;
         return;
     }
@@ -363,7 +364,7 @@ static void op_attach(mk_msg_t *msg) {
     msg->code = 0;
 }
 
-static void op_mac(mk_msg_t *msg) {
+static void op_mac(oa_ipc_msg_t *msg) {
     unsigned char mac[6] = {0, 0, 0, 0, 0, 0};
     int rc = wlan_net_mac((int)msg->words[0], mac);
     if (rc != 0) {
@@ -378,7 +379,7 @@ static void op_mac(mk_msg_t *msg) {
     msg->code = 0;
 }
 
-static void op_link(mk_msg_t *msg) {
+static void op_link(oa_ipc_msg_t *msg) {
     unsigned int speed = 0;
     unsigned int duplex = 0;
     int rc = wlan_net_link((int)msg->words[0], &speed, &duplex);
@@ -392,7 +393,7 @@ static void op_link(mk_msg_t *msg) {
     msg->code = 0;
 }
 
-static void op_info(mk_msg_t *msg) {
+static void op_info(oa_ipc_msg_t *msg) {
     net_session_t *session = session_find(msg->from);
     if (!session || !session->page) {
         msg->code = NET_IPC_NO_CLIENT;
@@ -412,7 +413,7 @@ static void op_info(mk_msg_t *msg) {
     msg->code = 0;
 }
 
-static void op_stats(mk_msg_t *msg) {
+static void op_stats(oa_ipc_msg_t *msg) {
     net_session_t *session = session_find(msg->from);
     if (!session || !session->page) {
         msg->code = NET_IPC_NO_CLIENT;
@@ -432,7 +433,7 @@ static void op_stats(mk_msg_t *msg) {
     msg->code = 0;
 }
 
-static void op_read(mk_msg_t *msg) {
+static void op_read(oa_ipc_msg_t *msg) {
     net_session_t *session = session_find(msg->from);
     if (!session || !session->page) {
         msg->code = NET_IPC_NO_CLIENT;
@@ -453,7 +454,7 @@ static void op_read(mk_msg_t *msg) {
     msg->code = 0;
 }
 
-static void op_write(mk_msg_t *msg) {
+static void op_write(oa_ipc_msg_t *msg) {
     net_session_t *session = session_find(msg->from);
     if (!session || !session->page) {
         msg->code = NET_IPC_NO_CLIENT;
@@ -474,7 +475,7 @@ static void op_write(mk_msg_t *msg) {
     msg->code = 0;
 }
 
-static void handle_net_request(mk_msg_t *msg) {
+static void handle_net_request(oa_ipc_msg_t *msg) {
     msg->code = 0;
     switch (msg->label) {
     case NET_IPC_OP_OPEN:
@@ -514,40 +515,40 @@ int main(void) {
     if (wlan_init() != 0) {
         service_log("[wlan] init failed\n");
         for (;;) {
-            mk_sleep_ticks(1000);
+            rt_sleep_ticks(1000);
         }
     }
     int ep = OA_APP_ENDPOINT;
     if (ep <= 0) {
-        ep = MK_EP_NET;
+        ep = OA_EP_NET;
     }
-    (void)mk_service_register(WLAN_IPC_SERVICE_NAME, 1, ep);
-    (void)mk_service_register("net", 1, ep);
+    (void)oa_service_register(WLAN_IPC_SERVICE_NAME, 1, ep);
+    (void)oa_service_register("net", 1, ep);
     {
         char line[96];
         int n = oa_snprintf(line, sizeof(line),
                             "[wlan] service online ep=%d net.v1\n", ep);
         if (n > 0) {
-            (void)mk_console_write_async(line, (unsigned long)n);
+            (void)rt_console_write_async(line, (unsigned long)n);
         }
     }
     for (;;) {
         if (!g_config_loaded) {
             load_wlan_config();
         }
-        mk_msg_t msg;
-        while (mk_ipc_try_recv(ep, &msg) == 0) {
+        oa_ipc_msg_t msg;
+        while (rt_ipc_try_recv(ep, &msg) == 0) {
             if (msg.label >= NET_IPC_OP_OPEN &&
                 msg.label <= NET_IPC_OP_WRITE) {
                 handle_net_request(&msg);
             } else {
                 handle_wlan_request(&msg);
             }
-            msg.label = MK_OP_REPLY;
-            mk_ipc_reply(&msg);
+            msg.label = OA_IPC_OP_REPLY;
+            rt_ipc_reply(&msg);
         }
         wlan_poll();
-        mk_sleep_ticks(2);
+        rt_sleep_ticks(2);
     }
     return 0;
 }

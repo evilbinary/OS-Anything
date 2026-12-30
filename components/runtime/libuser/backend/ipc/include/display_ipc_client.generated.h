@@ -7,13 +7,13 @@
  * Generated from display.ipc; do not edit.
  */
 
-#include "mk.h"
+#include "oa_ipc.h"
 #include "display_ipc.h"
 
 #include "display_ipc_wire.generated.h"
 
 long display_ipc_open(const char *name) {
-    mk_msg_t msg;
+    oa_ipc_msg_t msg;
     display_ipc_encode_open(&msg, name);
     long rc = display_call(&msg);
     if (rc < 0) {
@@ -26,7 +26,7 @@ long display_ipc_open(const char *name) {
 }
 
 long display_ipc_close(int dev) {
-    mk_msg_t msg;
+    oa_ipc_msg_t msg;
     display_ipc_encode_close(&msg, dev);
     long rc = display_call(&msg);
     if (rc < 0) {
@@ -36,7 +36,7 @@ long display_ipc_close(int dev) {
 }
 
 long display_ipc_info_status(int dev) {
-    mk_msg_t msg;
+    oa_ipc_msg_t msg;
     display_ipc_encode_info(&msg, dev);
     long rc = display_call(&msg);
     if (rc < 0) {
@@ -46,7 +46,7 @@ long display_ipc_info_status(int dev) {
 }
 
 long display_ipc_set_mode(int dev, unsigned int width, unsigned int height, unsigned int bpp) {
-    mk_msg_t msg;
+    oa_ipc_msg_t msg;
     display_ipc_encode_set_mode(&msg, dev, width, height, bpp);
     long rc = display_call(&msg);
     if (rc < 0) {
@@ -56,7 +56,7 @@ long display_ipc_set_mode(int dev, unsigned int width, unsigned int height, unsi
 }
 
 long display_ipc_fill(int dev, unsigned int rgb888) {
-    mk_msg_t msg;
+    oa_ipc_msg_t msg;
     display_ipc_encode_fill(&msg, dev, rgb888);
     long rc = display_call(&msg);
     if (rc < 0) {
@@ -66,7 +66,7 @@ long display_ipc_fill(int dev, unsigned int rgb888) {
 }
 
 long display_ipc_flush(int dev) {
-    mk_msg_t msg;
+    oa_ipc_msg_t msg;
     display_ipc_encode_flush(&msg, dev);
     long rc = display_call(&msg);
     if (rc < 0) {
@@ -76,7 +76,7 @@ long display_ipc_flush(int dev) {
 }
 
 long display_ipc_fill_rect(int dev, unsigned int x, unsigned int y, unsigned int width, unsigned int height, unsigned int rgb888) {
-    mk_msg_t msg;
+    oa_ipc_msg_t msg;
     display_ipc_encode_fill_rect(&msg, dev, x, y, width, height, rgb888);
     long rc = display_call(&msg);
     if (rc < 0) {
@@ -86,7 +86,7 @@ long display_ipc_fill_rect(int dev, unsigned int x, unsigned int y, unsigned int
 }
 
 long display_ipc_flush_rect(int dev, unsigned int x, unsigned int y, unsigned int width, unsigned int height) {
-    mk_msg_t msg;
+    oa_ipc_msg_t msg;
     display_ipc_encode_flush_rect(&msg, dev, x, y, width, height);
     long rc = display_call(&msg);
     if (rc < 0) {

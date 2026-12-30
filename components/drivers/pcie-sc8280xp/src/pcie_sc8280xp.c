@@ -10,7 +10,7 @@
  * qcom-qmp-pcie QMP v5 tables.  The Linux/Gaokun3 DTS confirms the same
  * PCIe4 controller, QMP PHY, PERST/WAKE/CLKREQ pins, PMR735a 3.9V rail and
  * RPMh PMIC rails used by the Q8B board.  All MMIO is mapped with
- * mk_map_device()/mk_map_noncache(); interrupt handling is polled.
+ * rt_map_device()/rt_map_noncache(); interrupt handling is polled.
  */
 
 #include "pcie.h"
@@ -19,7 +19,7 @@
 #include "gpio.h"
 #include "gpio_sc8280xp.h"
 #include "pcie-qmp-v5.h"
-#include "mk.h"
+#include "runtime.h"
 
 #include <stdarg.h>
 #include <stdbool.h>
@@ -237,7 +237,7 @@ static uint32_t pcie_now_ms(void) {
     if (freq) {
         return (uint32_t)((pcie_counter_value() * 1000ULL) / freq);
     }
-    long ms = mk_monotonic_ms();
+    long ms = rt_monotonic_ms();
     return ms > 0 ? (uint32_t)ms : 0u;
 }
 
@@ -267,7 +267,7 @@ static void pcie_log(const char *format, ...) {
             wcn_log_append_raw) {
             wcn_log_append_raw(line, (unsigned)used);
         } else {
-            (void)mk_console_write_async(line, (unsigned long)used);
+            (void)rt_console_write_async(line, (unsigned long)used);
         }
     }
 }
@@ -277,8 +277,7 @@ static void pcie_delay_us(unsigned microseconds) {
         return;
     }
     if (microseconds >= 4000u && microseconds <= 20000u &&
-        mk_syscall6(MK_SYS_SPIN_DELAY_US, (long)microseconds, 0, 0, 0, 0,
-                    0) == 0) {
+        rt_spin_delay_us(microseconds) == 0) {
         return;
     }
     unsigned long long freq = pcie_counter_freq();
@@ -296,7 +295,7 @@ static void pcie_delay_us(unsigned microseconds) {
     }
     if (microseconds >= 1000u) {
         uint64_t ms = (microseconds + 999u) / 1000u;
-        (void)mk_sleep_ticks((unsigned long)ms);
+        (void)rt_sleep_ticks((unsigned long)ms);
         return;
     }
     volatile unsigned int n = microseconds * 200u;
@@ -311,7 +310,7 @@ static int map_window(uint64_t pa, uint32_t size, int noncache,
     if (!pa || !size || (pa & 0xfffULL) || (size & 0xfffu)) {
         return -1;
     }
-    va = noncache ? mk_map_noncache(pa, size) : mk_map_device(pa, size);
+    va = noncache ? rt_map_noncache(pa, size) : rt_map_device(pa, size);
     if (va <= 0) {
         pcie_log("pcie: map failed pa=%llx size=%x rc=%ld\n",
                 (unsigned long long)pa, size, va);
@@ -750,12 +749,12 @@ static int prepare_ekey_power(void) {
 
 static int wait_bits(uintptr_t addr, uint32_t mask, uint32_t wanted,
                      unsigned timeout_ms) {
-    uint64_t end = (uint64_t)mk_monotonic_ms() + timeout_ms;
+    uint64_t end = (uint64_t)rt_monotonic_ms() + timeout_ms;
     for (;;) {
         if ((rd(addr) & mask) == wanted) {
             return 0;
         }
-        if ((uint64_t)mk_monotonic_ms() >= end) {
+        if ((uint64_t)rt_monotonic_ms() >= end) {
             return -1;
         }
         pcie_delay_us(1000);
@@ -1980,12 +1979,12 @@ int sc8280xp_pcie_prepare_wlan_dma(void) {
         return -1;
     }
     if (!g_wlan_msi_sink) {
-        long va = mk_dma_alloc(WLAN_MSI_SINK_BYTES, 0x4000);
+        long va = rt_dma_alloc(WLAN_MSI_SINK_BYTES, 0x4000);
         if (va <= 0) {
             pcie_log("pcie: MSI sink DMA allocation failed %ld\n", va);
             return -1;
         }
-        long pa = mk_phys((const void *)(uintptr_t)va);
+        long pa = rt_phys((const void *)(uintptr_t)va);
         if (pa <= 0) {
             pcie_log("pcie: MSI sink phys failed %ld\n", pa);
             return -1;

@@ -21,7 +21,7 @@
 
 #include "net_ops.h"
 #if defined(OA_USER_MODE)
-#include "mk.h"
+#include "runtime.h"
 #else
 #include "cpu.h"
 #endif
@@ -156,7 +156,7 @@ typedef struct {
 } gem_state_t;
 
 static gem_state_t g_gem;
-/* Keep each DMA object inside one 4 KiB page: user-mode mk_phys() returns a
+/* Keep each DMA object inside one 4 KiB page: user-mode rt_phys() returns a
  * page-contiguous physical range for each descriptor array/buffer row. */
 static gem_desc_t g_rx_desc[RX_NUM] __attribute__((aligned(4096)));
 static gem_desc_t g_tx_desc[TX_NUM] __attribute__((aligned(4096)));
@@ -252,7 +252,7 @@ static void gem_udelay(u32 us) {
 
 static void gem_dcache_clean(void *ptr, u32 len) {
 #if defined(OA_USER_MODE)
-    (void)mk_cache_flush((unsigned long)ptr, (unsigned long)len);
+    (void)rt_cache_flush((unsigned long)ptr, (unsigned long)len);
 #else
     cpu_cache_clean_range((unsigned long)ptr, (unsigned long)ptr + len);
 #endif
@@ -260,7 +260,7 @@ static void gem_dcache_clean(void *ptr, u32 len) {
 
 static void gem_dcache_invalidate(void *ptr, u32 len) {
 #if defined(OA_USER_MODE)
-    (void)mk_cache_flush((unsigned long)ptr, (unsigned long)len);
+    (void)rt_cache_flush((unsigned long)ptr, (unsigned long)len);
 #else
     cpu_cache_invalidate_range((unsigned long)ptr, (unsigned long)ptr + len);
 #endif
@@ -457,7 +457,7 @@ static void gem_apply_link(void) {
 
 static u64 gem_dma_addr(const void *ptr) {
 #if defined(OA_USER_MODE)
-    long pa = mk_phys(ptr);
+    long pa = rt_phys(ptr);
     if (pa <= 0) {
         return 0;
     }

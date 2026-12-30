@@ -7,17 +7,17 @@
  * Generated from display.ipc; do not edit.
  */
 
-#include "mk.h"
+#include "oa_ipc.h"
 #include "display_ipc.h"
 
 #ifndef OA_DISPLAY_IPC_WIRE_GENERATED_H
 #define OA_DISPLAY_IPC_WIRE_GENERATED_H
 
-static inline void display_ipc_put_string(mk_msg_t *msg, unsigned int word,
+static inline void display_ipc_put_string(oa_ipc_msg_t *msg, unsigned int word,
                                           const char *text, unsigned long max) {
     unsigned char *dst = (unsigned char *)&msg->words[word];
     unsigned long cap =
-        (unsigned long)(MK_MSG_WORDS - word) * sizeof(unsigned long);
+        (unsigned long)(OA_IPC_MSG_WORDS - word) * sizeof(unsigned long);
     if (max < cap) {
         cap = max;
     }
@@ -31,13 +31,13 @@ static inline void display_ipc_put_string(mk_msg_t *msg, unsigned int word,
     dst[i] = 0;
 }
 
-static inline int display_ipc_get_string(const mk_msg_t *msg,
+static inline int display_ipc_get_string(const oa_ipc_msg_t *msg,
                                          unsigned int word, char *out,
                                          unsigned long max) {
     const unsigned char *src =
         (const unsigned char *)&msg->words[word];
     unsigned long cap =
-        (unsigned long)(MK_MSG_WORDS - word) * sizeof(unsigned long);
+        (unsigned long)(OA_IPC_MSG_WORDS - word) * sizeof(unsigned long);
     unsigned long i = 0;
     if (!out || max == 0) {
         return -1;
@@ -50,12 +50,12 @@ static inline int display_ipc_get_string(const mk_msg_t *msg,
     return (int)i;
 }
 
-static inline void display_ipc_put_bytes(mk_msg_t *msg, unsigned int word,
+static inline void display_ipc_put_bytes(oa_ipc_msg_t *msg, unsigned int word,
                                          const void *data, unsigned long len,
                                          unsigned long max) {
     unsigned char *dst = (unsigned char *)&msg->words[word];
     unsigned long cap =
-        (unsigned long)(MK_MSG_WORDS - word) * sizeof(unsigned long);
+        (unsigned long)(OA_IPC_MSG_WORDS - word) * sizeof(unsigned long);
     const unsigned char *src = (const unsigned char *)data;
     if (!src) {
         return;
@@ -71,13 +71,13 @@ static inline void display_ipc_put_bytes(mk_msg_t *msg, unsigned int word,
     }
 }
 
-static inline unsigned long display_ipc_get_bytes(const mk_msg_t *msg,
+static inline unsigned long display_ipc_get_bytes(const oa_ipc_msg_t *msg,
                                                   unsigned int word, void *out,
                                                   unsigned long len, unsigned long max) {
     const unsigned char *src =
         (const unsigned char *)&msg->words[word];
     unsigned long cap =
-        (unsigned long)(MK_MSG_WORDS - word) * sizeof(unsigned long);
+        (unsigned long)(OA_IPC_MSG_WORDS - word) * sizeof(unsigned long);
     unsigned char *dst = (unsigned char *)out;
     if (!dst) {
         return 0;
@@ -94,30 +94,30 @@ static inline unsigned long display_ipc_get_bytes(const mk_msg_t *msg,
     return len;
 }
 
-static inline void display_ipc_encode_open(mk_msg_t *msg, const char *name) {
-    memset(msg, 0, sizeof(*msg));
+static inline void display_ipc_encode_open(oa_ipc_msg_t *msg, const char *name) {
+    __builtin_memset(msg, 0, sizeof(*msg));
     msg->label = DISPLAY_IPC_OP_OPEN;
     display_ipc_put_string(msg, 0, name, 16UL);
 }
 
-static inline int display_ipc_decode_open_name(const mk_msg_t *msg, char *out, unsigned long max) {
+static inline int display_ipc_decode_open_name(const oa_ipc_msg_t *msg, char *out, unsigned long max) {
     return display_ipc_get_string(msg, 0, out, max);
 }
 
-static inline void display_ipc_encode_close(mk_msg_t *msg, int dev) {
-    memset(msg, 0, sizeof(*msg));
+static inline void display_ipc_encode_close(oa_ipc_msg_t *msg, int dev) {
+    __builtin_memset(msg, 0, sizeof(*msg));
     msg->label = DISPLAY_IPC_OP_CLOSE;
     msg->words[0] = (unsigned long)(long)(dev);
 }
 
-static inline void display_ipc_encode_info(mk_msg_t *msg, int dev) {
-    memset(msg, 0, sizeof(*msg));
+static inline void display_ipc_encode_info(oa_ipc_msg_t *msg, int dev) {
+    __builtin_memset(msg, 0, sizeof(*msg));
     msg->label = DISPLAY_IPC_OP_INFO;
     msg->words[0] = (unsigned long)(long)(dev);
 }
 
-static inline void display_ipc_encode_set_mode(mk_msg_t *msg, int dev, unsigned int width, unsigned int height, unsigned int bpp) {
-    memset(msg, 0, sizeof(*msg));
+static inline void display_ipc_encode_set_mode(oa_ipc_msg_t *msg, int dev, unsigned int width, unsigned int height, unsigned int bpp) {
+    __builtin_memset(msg, 0, sizeof(*msg));
     msg->label = DISPLAY_IPC_OP_SET_MODE;
     msg->words[0] = (unsigned long)(long)(dev);
     msg->words[1] = (unsigned long)(width);
@@ -125,21 +125,21 @@ static inline void display_ipc_encode_set_mode(mk_msg_t *msg, int dev, unsigned 
     msg->words[3] = (unsigned long)(bpp);
 }
 
-static inline void display_ipc_encode_fill(mk_msg_t *msg, int dev, unsigned int rgb888) {
-    memset(msg, 0, sizeof(*msg));
+static inline void display_ipc_encode_fill(oa_ipc_msg_t *msg, int dev, unsigned int rgb888) {
+    __builtin_memset(msg, 0, sizeof(*msg));
     msg->label = DISPLAY_IPC_OP_FILL;
     msg->words[0] = (unsigned long)(long)(dev);
     msg->words[1] = (unsigned long)(rgb888);
 }
 
-static inline void display_ipc_encode_flush(mk_msg_t *msg, int dev) {
-    memset(msg, 0, sizeof(*msg));
+static inline void display_ipc_encode_flush(oa_ipc_msg_t *msg, int dev) {
+    __builtin_memset(msg, 0, sizeof(*msg));
     msg->label = DISPLAY_IPC_OP_FLUSH;
     msg->words[0] = (unsigned long)(long)(dev);
 }
 
-static inline void display_ipc_encode_fill_rect(mk_msg_t *msg, int dev, unsigned int x, unsigned int y, unsigned int width, unsigned int height, unsigned int rgb888) {
-    memset(msg, 0, sizeof(*msg));
+static inline void display_ipc_encode_fill_rect(oa_ipc_msg_t *msg, int dev, unsigned int x, unsigned int y, unsigned int width, unsigned int height, unsigned int rgb888) {
+    __builtin_memset(msg, 0, sizeof(*msg));
     msg->label = DISPLAY_IPC_OP_FILL_RECT;
     msg->words[0] = (unsigned long)(long)(dev);
     msg->words[1] = (unsigned long)(x);
@@ -149,8 +149,8 @@ static inline void display_ipc_encode_fill_rect(mk_msg_t *msg, int dev, unsigned
     msg->words[5] = (unsigned long)(rgb888);
 }
 
-static inline void display_ipc_encode_flush_rect(mk_msg_t *msg, int dev, unsigned int x, unsigned int y, unsigned int width, unsigned int height) {
-    memset(msg, 0, sizeof(*msg));
+static inline void display_ipc_encode_flush_rect(oa_ipc_msg_t *msg, int dev, unsigned int x, unsigned int y, unsigned int width, unsigned int height) {
+    __builtin_memset(msg, 0, sizeof(*msg));
     msg->label = DISPLAY_IPC_OP_FLUSH_RECT;
     msg->words[0] = (unsigned long)(long)(dev);
     msg->words[1] = (unsigned long)(x);

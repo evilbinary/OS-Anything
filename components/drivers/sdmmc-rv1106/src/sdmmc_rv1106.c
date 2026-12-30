@@ -24,11 +24,11 @@
 #include "string.h"
 
 #if defined(OA_USER_MODE)
-#include "mk.h"
+#include "runtime.h"
 #define SDMMC_BASE 0x48600000UL
 #else
 #define SDMMC_BASE 0xFFAA0000UL
-unsigned long mk_phys(const void *ptr);
+unsigned long rt_phys(const void *ptr);
 #endif
 
 #define SD_SECTOR_SIZE 512UL
@@ -142,7 +142,7 @@ unsigned long mk_phys(const void *ptr);
 #define SD_POLL_SPIN 5000000U
 #define SD_DATA_SPIN 20000000U
 
-/* One 4 KiB-aligned page each keeps mk_phys() single-page/contiguous. */
+/* One 4 KiB-aligned page each keeps rt_phys() single-page/contiguous. */
 static unsigned int g_dma_buf[128] __attribute__((aligned(4096)));
 static unsigned int g_dma_desc[8] __attribute__((aligned(4096)));
 
@@ -179,7 +179,7 @@ static void sd_spin(unsigned int loops) {
 static void sd_delay_ms(unsigned int ms) {
 #if defined(OA_USER_MODE)
     for (unsigned int i = 0; i < ms; i++) {
-        (void)mk_sleep_ticks(1);
+        (void)rt_sleep_ticks(1);
     }
 #else
     while (ms--) {
@@ -482,7 +482,7 @@ static int sd_prepare_dma(unsigned long buf_pa, unsigned int desc_pa,
 }
 
 static int sd_transfer(unsigned int lba, unsigned int *sector, int write) {
-    /* Touch pages so demand paging installs them before mk_phys().  The
+    /* Touch pages so demand paging installs them before rt_phys().  The
      * volatile accesses keep the compiler from eliding these faults. */
     *(volatile unsigned int *)g_dma_desc =
         *(volatile unsigned int *)g_dma_desc;
@@ -492,8 +492,8 @@ static int sd_transfer(unsigned int lba, unsigned int *sector, int write) {
     } else {
         *(volatile unsigned int *)g_dma_buf = 0;
     }
-    long buf_pa = mk_phys((const void *)g_dma_buf);
-    long desc_pa = mk_phys((const void *)g_dma_desc);
+    long buf_pa = rt_phys((const void *)g_dma_buf);
+    long desc_pa = rt_phys((const void *)g_dma_desc);
     if (buf_pa <= 0 || desc_pa <= 0) {
         return -5;
     }

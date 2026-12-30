@@ -8,13 +8,14 @@
  * directly, owns the display endpoint, paints an initial frame and answers
  * IPC commands for info/fill/flush/set_mode.  No display-specific syscalls are
  * used: the mailbox MMIO page comes from the app MMIO resource mapping, and
- * framebuffer/DMA memory uses the generic mk_map_phys/mk_cache_flush helpers.
+ * framebuffer/DMA memory uses the generic rt_map_phys/rt_cache_flush helpers.
  */
 
 #include "display.h"
 #include "display_ipc.h"
 #include "libuser.h"
-#include "mk.h"
+#include "runtime.h"
+#include "service_client.h"
 #include "display_ipc_wire.generated.h"
 
 static void display_print_info(const display_info_t *info) {
@@ -24,10 +25,10 @@ static void display_print_info(const display_info_t *info) {
                 "fb 0x%x size 0x%x\n",
                 info->width, info->height, info->bpp, info->pitch,
                 info->format, info->fb_phys, info->fb_size);
-    mk_console_puts(buf);
+    rt_console_puts(buf);
 }
 
-static void op_open(mk_msg_t *msg) {
+static void op_open(oa_ipc_msg_t *msg) {
     char name[DISPLAY_IPC_NAME_MAX];
     if (display_ipc_decode_open_name(msg, name, sizeof(name)) < 0) {
         msg->code = DISPLAY_IPC_INVALID;
@@ -39,22 +40,22 @@ static void op_open(mk_msg_t *msg) {
         return;
     }
     /* Allow the client to map the framebuffer through the generic
-     * mk_map_phys() capability; it is scoped to this process lifetime. */
-    long token = mk_cap_token(MK_CAP_OBJ_DEVICE, 0);
+     * rt_map_phys() capability; it is scoped to this process lifetime. */
+    long token = rt_cap_token(OA_CAP_OBJ_DEVICE, 0);
     if (token > 0) {
-        (void)mk_cap_transfer((int)msg->from, (unsigned int)token,
+        (void)rt_cap_transfer((int)msg->from, (unsigned int)token,
                               0xFFFFFFFFu);
     }
     msg->words[0] = (unsigned long)dev;
     msg->code = 0;
 }
 
-static void op_close(mk_msg_t *msg) {
+static void op_close(oa_ipc_msg_t *msg) {
     int rc = display_close((int)msg->words[0]);
     msg->code = rc < 0 ? rc : 0;
 }
 
-static void op_info(mk_msg_t *msg) {
+static void op_info(oa_ipc_msg_t *msg) {
     display_info_t cur;
     int dev = (int)msg->words[0];
     int rc = display_info(dev, &cur);
@@ -71,7 +72,7 @@ static void op_info(mk_msg_t *msg) {
     msg->code = 0;
 }
 
-static void op_set_mode(mk_msg_t *msg) {
+static void op_set_mode(oa_ipc_msg_t *msg) {
     int rc = display_set_mode((int)msg->words[0],
                               (unsigned int)msg->words[1],
                               (unsigned int)msg->words[2],
@@ -79,18 +80,18 @@ static void op_set_mode(mk_msg_t *msg) {
     msg->code = rc < 0 ? rc : 0;
 }
 
-static void op_fill(mk_msg_t *msg) {
+static void op_fill(oa_ipc_msg_t *msg) {
     int rc = display_fill((int)msg->words[0],
                           (unsigned int)msg->words[1]);
     msg->code = rc < 0 ? rc : 0;
 }
 
-static void op_flush(mk_msg_t *msg) {
+static void op_flush(oa_ipc_msg_t *msg) {
     int rc = display_flush((int)msg->words[0]);
     msg->code = rc < 0 ? rc : 0;
 }
 
-static void op_fill_rect(mk_msg_t *msg) {
+static void op_fill_rect(oa_ipc_msg_t *msg) {
     int rc = display_fill_rect((int)msg->words[0],
                                (unsigned int)msg->words[1],
                                (unsigned int)msg->words[2],
@@ -100,7 +101,7 @@ static void op_fill_rect(mk_msg_t *msg) {
     msg->code = rc < 0 ? rc : 0;
 }
 
-static void op_flush_rect(mk_msg_t *msg) {
+static void op_flush_rect(oa_ipc_msg_t *msg) {
     int rc = display_flush_rect((int)msg->words[0],
                                 (unsigned int)msg->words[1],
                                 (unsigned int)msg->words[2],
@@ -111,12 +112,12 @@ static void op_flush_rect(mk_msg_t *msg) {
 
 typedef struct {
     unsigned int op;
-    void (*fn)(mk_msg_t *msg);
+    void (*fn)(oa_ipc_msg_t *msg);
 } display_ipc_op_t;
 
 #include "display_ipc_dispatch.generated.h"
 
-static void handle_request(mk_msg_t *msg) {
+static void handle_request(oa_ipc_msg_t *msg) {
     msg->code = 0;
     for (unsigned int i = 0; i < DISPLAY_IPC_DISPATCH_COUNT; i++) {
         if (g_display_ipc_dispatch[i].op == (unsigned int)msg->label) {
@@ -134,26 +135,26 @@ int main(void) {
     if (dev >= 0 && display_info(dev, &info) == 0) {
         display_print_info(&info);
         if (display_fill(dev, 0x002060a0U) == 0 && display_flush(dev) == 0) {
-            mk_console_puts("[display] bcm2712 fill ok\n");
+            rt_console_puts("[display] bcm2712 fill ok\n");
         } else {
-            mk_console_puts("[display] bcm2712 fill failed\n");
+            rt_console_puts("[display] bcm2712 fill failed\n");
         }
-        mk_console_puts("[display] microkernel display online\n");
+        rt_console_puts("[display] microkernel display online\n");
     } else {
-        mk_console_puts("[display] microkernel display unavailable\n");
+        rt_console_puts("[display] microkernel display unavailable\n");
     }
-    if (mk_service_register("display", 1, MK_EP_DISPLAY) != 0) {
-        mk_console_puts("[display] service register failed\n");
+    if (oa_service_register("display", 1, OA_EP_DISPLAY) != 0) {
+        rt_console_puts("[display] service register failed\n");
     }
     for (;;) {
-        mk_msg_t msg;
-        if (mk_ipc_recv(MK_EP_DISPLAY, &msg) < 0) {
+        oa_ipc_msg_t msg;
+        if (rt_ipc_recv(OA_EP_DISPLAY, &msg) < 0) {
             break;
         }
         handle_request(&msg);
-        msg.label = MK_OP_REPLY;
-        mk_ipc_reply(&msg);
+        msg.label = OA_IPC_OP_REPLY;
+        rt_ipc_reply(&msg);
     }
-    mk_exit(0);
+    rt_exit(0);
     return 0;
 }

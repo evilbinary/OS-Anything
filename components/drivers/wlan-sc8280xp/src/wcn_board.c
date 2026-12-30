@@ -3,7 +3,7 @@
  * board-2 container entry chosen from the PCI and QMI identity. */
 #include "wcn_board.h"
 #include "wcn_util.h"
-#include "mk.h"
+#include "runtime.h"
 #include "libuser.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -38,7 +38,7 @@ uint64_t wcn_board_cpu_id(void) {
     if (probed)
         return cpu_id;
     probed = 1;
-    va = mk_map_device(QFPROM_PHYS, 0x1000u);
+    va = rt_map_device(QFPROM_PHYS, 0x1000u);
     if (va <= 0) {
         wcn_log("wcn: QFPROM map failed rc=%ld; SoC serial unavailable\n", va);
         return 0;

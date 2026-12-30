@@ -4,13 +4,14 @@
  * SPDX-License-Identifier: Apache-2.0
  * Date: 2026-12-25
  *
- * EL0 login/session manager.  Authenticates through MK_EP_IDENTITY, launches
- * the user app with root-only mk_spawn_user(uid), tracks the single active
+ * EL0 login/session manager.  Authenticates through OA_EP_IDENTITY, launches
+ * the user app with root-only rt_spawn_user(uid), tracks the single active
  * foreground session, supports lock/unlock/logout, kills the user's processes
- * by uid on logout, and emits audit events via MK_EP_AUDIT.
+ * by uid on logout, and emits audit events via OA_EP_AUDIT.
  */
 
-#include "mk.h"
+#include "runtime.h"
+#include "service_client.h"
 #include "fs.h"
 #include "oa_auth_types.h"
 #include "oa_auth_wire.h"
@@ -29,8 +30,8 @@ typedef struct {
 
 static login_state_t g_state;
 
-static int identity_request(mk_msg_t *msg) {
-    long rc = mk_ipc_call(MK_EP_IDENTITY, msg);
+static int identity_request(oa_ipc_msg_t *msg) {
+    long rc = rt_ipc_call(OA_EP_IDENTITY, msg);
     if (rc < 0) {
         return (int)rc;
     }
@@ -41,7 +42,7 @@ static void audit_event(uint32_t actor_uid, uint32_t actor_role,
                         uint32_t session_id, uint32_t target_uid,
                         uint16_t action, uint16_t result, uint16_t level,
                         const char *resource, const char *reason) {
-    mk_msg_t msg;
+    oa_ipc_msg_t msg;
     memset(&msg, 0, sizeof(msg));
     msg.label = OA_AUW_OP_EMIT;
     msg.words[0] = actor_uid;
@@ -53,7 +54,7 @@ static void audit_event(uint32_t actor_uid, uint32_t actor_role,
     msg.words[5] = result;
     oa_wire_put_text(msg.words, 6, 2, resource);
     oa_wire_put_text(msg.words, 8, 2, reason);
-    (void)mk_ipc_call(MK_EP_AUDIT, &msg);
+    (void)rt_ipc_call(OA_EP_AUDIT, &msg);
 }
 
 static int parse_task_line(const char *line, int *out_pid, int *out_uid) {
@@ -101,7 +102,7 @@ static void kill_uid_processes(int uid) {
     }
     char buf[2048];
     for (int pass = 0; pass < 8; pass++) {
-        long n = mk_task_info(buf, sizeof(buf));
+        long n = rt_task_info(buf, sizeof(buf));
         if (n <= 0) {
             return;
         }
@@ -130,7 +131,7 @@ static void kill_uid_processes(int uid) {
             int task_uid = -1;
             if (parse_task_line(line, &pid, &task_uid) &&
                 task_uid == uid && pid > 0) {
-                if (mk_kill(pid) == 0) {
+                if (rt_kill(pid) == 0) {
                     killed++;
                 }
             }
@@ -138,7 +139,7 @@ static void kill_uid_processes(int uid) {
         if (!killed) {
             return;
         }
-        mk_sleep_ticks(1);
+        rt_sleep_ticks(1);
     }
 }
 
@@ -169,7 +170,7 @@ static void write_active_user(const char *name) {
     (void)fs_chmod("/etc/active-user", 0644);
 }
 
-static int handle_login(mk_msg_t *msg) {
+static int handle_login(oa_ipc_msg_t *msg) {
     char name[32];
     char pin[32];
     char app[16];
@@ -182,7 +183,7 @@ static int handle_login(mk_msg_t *msg) {
     if (g_state.active) {
         return OA_AUTH_EBUSY;
     }
-    mk_msg_t im;
+    oa_ipc_msg_t im;
     memset(&im, 0, sizeof(im));
     im.label = OA_IDW_OP_AUTHENTICATE;
     oa_wire_put_text(im.words, 0, 4, name);
@@ -198,7 +199,7 @@ static int handle_login(mk_msg_t *msg) {
     uint32_t role = (uint32_t)im.words[1];
     uint32_t sid = (uint32_t)im.words[2];
     write_active_user(name);
-    long child = mk_spawn_user(app, (long)uid);
+    long child = rt_spawn_user(app, (long)uid);
     if (child <= 0) {
         memset(&im, 0, sizeof(im));
         im.label = OA_IDW_OP_SESSION_LOGOUT;
@@ -230,7 +231,7 @@ static int handle_login(mk_msg_t *msg) {
     return 0;
 }
 
-static int handle_lock(mk_msg_t *msg) {
+static int handle_lock(oa_ipc_msg_t *msg) {
     uint32_t sid = (uint32_t)msg->words[0];
     if (!g_state.active || g_state.locked ||
         sid != g_state.session_id) {
@@ -239,7 +240,7 @@ static int handle_lock(mk_msg_t *msg) {
     if (msg->uid != 0 && msg->uid != g_state.uid) {
         return OA_AUTH_EPERM;
     }
-    mk_msg_t im;
+    oa_ipc_msg_t im;
     memset(&im, 0, sizeof(im));
     im.label = OA_IDW_OP_SESSION_LOCK;
     im.words[0] = sid;
@@ -254,7 +255,7 @@ static int handle_lock(mk_msg_t *msg) {
     return 0;
 }
 
-static int handle_unlock(mk_msg_t *msg) {
+static int handle_unlock(oa_ipc_msg_t *msg) {
     uint32_t sid = (uint32_t)msg->words[0];
     if (!g_state.active || !g_state.locked ||
         sid != g_state.session_id) {
@@ -265,7 +266,7 @@ static int handle_unlock(mk_msg_t *msg) {
     }
     char pin[16];
     oa_wire_get_text(msg->words, 1, 2, pin, sizeof(pin));
-    mk_msg_t im;
+    oa_ipc_msg_t im;
     memset(&im, 0, sizeof(im));
     im.label = OA_IDW_OP_SESSION_UNLOCK;
     im.words[0] = sid;
@@ -289,7 +290,7 @@ static int handle_unlock(mk_msg_t *msg) {
     return 0;
 }
 
-static int handle_logout(mk_msg_t *msg) {
+static int handle_logout(oa_ipc_msg_t *msg) {
     uint32_t sid = (uint32_t)msg->words[0];
     if (!g_state.active || sid != g_state.session_id) {
         return OA_AUTH_EACCES;
@@ -300,7 +301,7 @@ static int handle_logout(mk_msg_t *msg) {
     uint32_t uid = g_state.uid;
     uint32_t role = g_state.role;
     kill_uid_processes((int)uid);
-    mk_msg_t im;
+    oa_ipc_msg_t im;
     memset(&im, 0, sizeof(im));
     im.label = OA_IDW_OP_SESSION_LOGOUT;
     im.words[0] = sid;
@@ -313,7 +314,7 @@ static int handle_logout(mk_msg_t *msg) {
     return rc;
 }
 
-static int handle_switch(mk_msg_t *msg) {
+static int handle_switch(oa_ipc_msg_t *msg) {
     if (!g_state.active || !g_state.locked) {
         return OA_AUTH_EACCES;
     }
@@ -330,7 +331,7 @@ static int handle_switch(mk_msg_t *msg) {
     uint32_t old_uid = g_state.uid;
     uint32_t old_role = g_state.role;
     uint32_t old_sid = g_state.session_id;
-    mk_msg_t im;
+    oa_ipc_msg_t im;
     memset(&im, 0, sizeof(im));
     im.label = OA_IDW_OP_SESSION_SWITCH;
     im.words[0] = old_sid;
@@ -366,7 +367,7 @@ static int handle_switch(mk_msg_t *msg) {
     g_state.role = new_role;
     g_state.child_pid = 0;
     write_active_user(name);
-    long child = mk_spawn_user(target_app, (long)new_uid);
+    long child = rt_spawn_user(target_app, (long)new_uid);
     if (child <= 0) {
         memset(&im, 0, sizeof(im));
         im.label = OA_IDW_OP_SESSION_LOGOUT;
@@ -396,7 +397,7 @@ static int handle_switch(mk_msg_t *msg) {
     return 0;
 }
 
-static int handle_status(mk_msg_t *msg) {
+static int handle_status(oa_ipc_msg_t *msg) {
     if (msg->uid != 0 && (!g_state.active || msg->uid != g_state.uid)) {
         return OA_AUTH_EPERM;
     }
@@ -417,7 +418,7 @@ static int handle_status(mk_msg_t *msg) {
     return 0;
 }
 
-static int handle_message(mk_msg_t *msg) {
+static int handle_message(oa_ipc_msg_t *msg) {
     switch ((unsigned int)msg->label) {
     case OA_LGW_OP_LOGIN:
         if (msg->uid != 0) {
@@ -441,19 +442,19 @@ static int handle_message(mk_msg_t *msg) {
 
 int main(void) {
     memset(&g_state, 0, sizeof(g_state));
-    if (mk_service_register_rights("login", 1, MK_EP_LOGIN,
+    if (oa_service_register_rights("login", 1, OA_EP_LOGIN,
                                    OA_AUTH_RIGHT_BASIC) < 0) {
-        mk_exit(1);
+        rt_exit(1);
     }
     for (;;) {
-        mk_msg_t msg;
-        if (mk_ipc_recv(MK_EP_LOGIN, &msg) < 0) {
+        oa_ipc_msg_t msg;
+        if (rt_ipc_recv(OA_EP_LOGIN, &msg) < 0) {
             break;
         }
         msg.code = handle_message(&msg);
-        msg.label = MK_OP_REPLY;
-        mk_ipc_reply(&msg);
+        msg.label = OA_IPC_OP_REPLY;
+        rt_ipc_reply(&msg);
     }
-    mk_exit(0);
+    rt_exit(0);
     return 0;
 }

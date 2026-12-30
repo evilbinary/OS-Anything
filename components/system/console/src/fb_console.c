@@ -13,7 +13,7 @@
 #include "fb_console.h"
 
 #include "ascii_font8x16.h"
-#include "mk.h"
+#include "runtime.h"
 
 #define FB_PHYS 0xC6200000UL
 #define FB_SIZE 0x02400000UL
@@ -116,7 +116,7 @@ int fb_console_init(int enable) {
     if (g_ready) {
         return 0;
     }
-    long mapped = mk_map_device(FB_PHYS, FB_SIZE);
+    long mapped = rt_map_device(FB_PHYS, FB_SIZE);
     if (mapped <= 0) {
         return -1;
     }

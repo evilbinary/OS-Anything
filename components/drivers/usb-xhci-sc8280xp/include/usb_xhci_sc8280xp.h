@@ -9,8 +9,8 @@
  * Ported from YiYiYa duck/modules/usb (sc8280xp.c, usb.c, hub.c, hid.c):
  * the controller register/TRB sequences, hub enumeration, HID report parsing
  * and BOT/SCSI mass storage path are preserved, replacing the EwokOS kernel
- * allocator/page mapping/device registry with EL0 mk_dma_alloc() /
- * mk_map_device() and static pools.  HID events are delivered through an
+ * allocator/page mapping/device registry with EL0 rt_dma_alloc() /
+ * rt_map_device() and static pools.  HID events are delivered through an
  * event sink registered by the usb process.
  */
 

@@ -13,7 +13,7 @@
 #include "gpio.h"
 #include "i2c.h"
 #include "libuser.h"
-#include "mk.h"
+#include "runtime.h"
 
 #include <stdarg.h>
 #include <stdint.h>
@@ -41,7 +41,7 @@ static void pwr_log(const char *format, ...) {
         if ((unsigned)n >= sizeof(line)) {
             n = (int)sizeof(line) - 1;
         }
-        (void)mk_console_write_async(line, (unsigned long)n);
+        (void)rt_console_write_async(line, (unsigned long)n);
     }
 }
 
@@ -71,7 +71,7 @@ static void delay_us(uint32_t us) {
         return;
     }
     if (us >= 1000u) {
-        (void)mk_sleep_ticks((unsigned long)((us + 999u) / 1000u));
+        (void)rt_sleep_ticks((unsigned long)((us + 999u) / 1000u));
         return;
     }
     uint64_t freq = cnt_frq();

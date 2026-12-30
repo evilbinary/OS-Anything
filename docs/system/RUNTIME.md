@@ -1,7 +1,7 @@
 # Runtime 与 Capability 模型设计
 
 状态：draft
-日期：2026-12-13
+日期：2026-12-13（2026-12-30 更新统一 runtime 收敛决策，见第 17 节）
 相关：`docs/adr/0001-function-call-bindings.md`、`docs/system/ASSEMBLY.md`、`docs/system/COMPOSITION.md`、`docs/system/VFS.md`
 
 ## 1. 目标
@@ -29,7 +29,8 @@ component
 
 - 让所有内核共享同一个二进制内核
 - 用一个中心服务转发所有调用
-- 让 runtime 承担 IPC、VFS、服务发现或设备模型
+- 让 runtime 承担 VFS、文件系统、网络、服务发现或具体设备业务模型
+  （runtime 提供 IPC/cap/shm/irq/process/mmio/dma 等系统机制模块）
 - 一次支持所有 family
 
 ## 2. 术语
@@ -110,32 +111,34 @@ register / lookup / bind / start / stop
 
 ### 4.1 定位
 
-runtime.v1 提供：
+runtime.v1 是组件层统一的运行时门面，按分组提供 OS 机制能力：
 
 ```text
-内存
-同步
-时间
-日志
-调度提示
-任务/CPU 身份
-fatal / terminate
-capability 查询
+core:
+  mem / sync / time / log / sched / task / fatal
+system:
+  ipc / cap / shm / notify / irq / process
+resource:
+  mmio / dma
 ```
 
 不提供：
 
 ```text
-IPC
-VFS
-文件系统
-网络
-MMIO/IRQ/DMA
-服务发现
-调度策略
+VFS / 文件系统 / 网络 / 显示 / GPIO 等业务服务协议
+服务注册、发现和生命周期
+具体设备模型和驱动策略
 ```
 
-硬件能力使用独立接口：`mmio.v1`、`irq.v1`、`dma.v1`、`block.v1`。
+VFS、文件系统、网络、GPIO 等服务使用独立协议接口，通过
+`oa_iface_t` + direct/ipc binding 调用；`service.v1` 负责控制平面的
+service 注册/发现。runtime 只负责执行环境机制，不替代服务协议，
+也不替代内核安全 capability 检查。硬件资源访问经 runtime 的
+`resource.mmio` / `resource.dma` / `system.irq` 模块提交，实际权限
+仍由内核 `cap.v1` 校验。
+
+> 2026-12-30 起，`runtime.v1` 的范围、`runtime-user`/`runtime-kernel`
+> 与 `libuser` 的职责边界以第 17 节为准。
 
 ### 4.2 cap 句柄与 base ops
 
@@ -647,7 +650,9 @@ fs->open(fs_cap.ctx, path, flags);
 | sched | 内核调度 | syscall | RTOS 调度 | sched_yield | no-op |
 | fatal | halt | abort/halt | halt/reset | abort | trap |
 
-同一个 cap 接口，不同实现。
+同一个 cap 接口，不同实现。统一后的 runtime backend 还需实现
+`system`（ipc/cap/shm/notify/irq/process）和 `resource`（mmio/dma）模块；
+具体分组和职责见第 17 节。
 
 ## 9. service manager 形态
 
@@ -780,16 +785,15 @@ user
 
 ## 14. 未决问题
 
-1. `alloc/sync/time/log` 是否都属于 base required？
-2. kernel runtime 的 `lock_create` 是否允许动态分配？
-3. `sleep_ns` 放 runtime 还是 sched/clock 接口？
-4. `fatal/terminate` 是否必须属于 runtime？
-5. `task_id/cpu_id` 是否进入 v1？
-6. 是否接受 `size/version` 的 ABI 演进方式？
-7. `mmio/irq/dma` 是否全部拆成独立接口？
-8. runtime iface 与 security cap 的命名边界？
-9. service-manager 在 microkernel 中是否独立服务？
-10. RTOS 是否需要 `runtime-rtos` 专用 cap 集？
+> 其中 `alloc/sync/time/log/sched/task/fatal` 的归属、`sleep_ns`、
+> `mmio/irq/dma` 归属和 `runtime`/`libuser` 边界已由第 17 节收敛；
+> 以下保留仍需单独讨论的问题。
+
+1. kernel runtime 的 `lock_create` 是否允许动态分配？
+2. 是否接受 ops 结构 `size/version` 的 ABI 演进方式？
+3. runtime iface 与 security cap 的命名边界如何固定？
+4. service-manager 在 microkernel 中是否长期独立为进程？
+5. RTOS 是否需要 `runtime-rtos` 专用 backend/cap 集？
 
 ## 15. 分阶段路线
 
@@ -825,6 +829,8 @@ user
 - runtime-wasm
 - hypervisor/multikernel
 
+> 2026-12-30 起，统一 runtime 收敛和 `mk_*` 直接替换按第 17.5 节执行。
+
 ## 16. 结论
 
 这套模型的核心是：
@@ -844,3 +850,190 @@ family skeleton 保留内核差异
 正确的目标是：
 
 > **统一组件模型和契约，复用非特权逻辑，按内核实现 runtime，按边界选择 binding。**
+
+2026-12-30 补充：runtime 对组件收敛为唯一运行时门面，
+`runtime-user`/`runtime-kernel` 是同一契约的两个执行环境 backend，
+`libuser` 收缩为 app/POSIX 库和用户态底层 transport；不再保留
+`mk_*` 公共入口，也不提供 `mk_*` 兼容 wrapper，按第 17.5 节直接替换。
+
+## 17. 统一 runtime 收敛方案（2026-12-30 决策）
+
+### 17.1 核心决策
+
+1. **统一的是组件看到的 runtime 契约和 backend 选择规则**，不是让所有
+   执行环境共享同一份 runtime 实现，也不是让所有调用经过一个远程
+   runtime 服务进程。
+2. `driver` / `services` / `system` 组件核心只依赖：
+   - 统一 runtime API（`runtime.h` / `runtime.v1`）；
+   - 服务协议接口（`fs.v1`、`block.v1`、`gpio.v1` 等 `oa_iface_t` binding）。
+   组件不再直接 include `mk.h` 或依赖 `libuser.h` 访问系统机制。
+3. `runtime-core` 负责公共契约、分组 ops、默认 runtime 生命周期、iface
+   注册 helper 和统一 wrapper；不包含具体执行环境实现。
+4. `runtime-user` 是**唯一 EL0 runtime backend**；`runtime-kernel` 是
+   **唯一内核态/unikernel runtime backend**。两者实现同一套 runtime 契约，
+   不允许混用（EL0 不得链接 `runtime-kernel`，内核不得链接 `runtime-user`）。
+5. `libuser` 不再是 runtime 的替代入口；它收缩为应用/POSIX 库和 EL0
+   底层 transport 内部实现。
+6. **不提供 `mk_*` 兼容 wrapper**：不增加 `runtime.h` 到 `mk_*` 的宏映射、
+   静态内联垫片或兼容函数；driver/services/system 中的 `mk_*` 调用点直接
+   替换为 runtime API 或协议 binding。
+7. **runtime 不是中心进程**：每个 EL0 进程有本地 `runtime-user` 实例；
+   跨进程组件通过 `oa_iface_t` + `binding=ipc/syscall` 的本地 client stub
+   调用，provider 的 `ops` 指针不得跨地址空间传递。
+8. **runtime 门面走分组 ops，不在热路径反复查表**：`runtime-core` 暴露类型
+   明确的分组 wrapper，backend ops 在初始化时绑定一次并缓存；`oa_iface_t`
+   继续用于服务协议和可替换能力，不代替 runtime 机制接口。
+
+### 17.2 runtime 能力分组与旧接口归属
+
+| 分组 | 能力 |
+|---|---|
+| `core.mem` | alloc/free/retain/release、mmap/munmap/mprotect/brk 等内存能力 |
+| `core.sync` | spin/blocking lock、trylock |
+| `core.time` | monotonic clock、clock_get、sleep/超时时间源 |
+| `core.log` | log/console write 输出能力 |
+| `core.sched` | yield、sleep_ns/调度让出提示 |
+| `core.task` | task/cpu 身份、cpu_count、affinity |
+| `core.fatal` | terminate/exit |
+| `system.ipc` | ipc call/send/recv/try_recv/reply、endpoint cap 绑定 |
+| `system.cap` | cap token/inspect/transfer/grant/revoke/derive/endpoint_owner |
+| `system.shm` | shm create/grant/map/unmap/revoke/destroy/phys |
+| `system.notify` | notify create/grant/signal/wait/try_wait/revoke/destroy |
+| `system.irq` | irq attach/detach/revoke/platform_irq、事件等待 |
+| `system.process` | spawn/exec/kill/fork/wait/exit/uid/tls/task_info/signal |
+| `resource.mmio` | map_device/map_noncache/map_phys/phys/unmap_phys |
+| `resource.dma` | dma_alloc/cache_flush |
+
+现有 `mk_*` 按以下方向直接替换，不保留兼容层：
+
+| 现有入口类别 | 统一后归属 |
+|---|---|
+| `mk_ipc_*` | `system.ipc` |
+| `mk_cap_*`、`mk_endpoint_owner` | `system.cap` |
+| `mk_shm_*` | `system.shm` |
+| `mk_notify_*` | `system.notify` |
+| `mk_irq_*`、`mk_wait` | `system.irq` |
+| `mk_spawn*`、`mk_exec_*`、`mk_kill*`、`mk_fork`、`mk_wait_raw`、`mk_getpid/getppid/gettid/getuid/geteuid/getgid/getegid/setuid`、`mk_task_info`、`mk_set_tls/get_tls`、`mk_sigtake`、`mk_app_image` | `system.process` |
+| `mk_exit`、`mk_exit_group` | `core.fatal` |
+| `mk_mmap`、`mk_munmap`、`mk_mprotect`、`mk_brk` | `core.mem` |
+| `mk_map_device`、`mk_map_noncache`、`mk_map_phys`、`mk_phys`、`mk_unmap_phys` | `resource.mmio` |
+| `mk_dma_alloc`、`mk_cache_flush` | `resource.dma` |
+| `mk_clock_get`、`mk_monotonic_ms`、`mk_sleep_ticks`、`mk_sleep` | `core.time` / `core.sched` |
+| `mk_yield`、`mk_set_affinity` | `core.sched` |
+| `mk_cpu_count`、`mk_getcpu` | `core.task` |
+| `mk_console_puts/write/write_async` | `core.log` |
+| `mk_service_*` | `service.v1` 控制平面 binding，不进入 runtime 核心 |
+| `mk_clock_rpc` | clock 服务 binding（或由 `core.time` 实现默认时钟） |
+| `mk_console_readline`、`mk_console_set_endpoint`、`mk_clock_set_endpoint` | console/clock 服务或 app/POSIX 层 |
+| `mk_console_write_raw` | 若仅用于底层同步输出则归 `core.log` 内部实现，否则归 console 服务 |
+| `mk_strlen`、`mk_msg_set`、`mk_print_u` | libuser/libc 工具函数 |
+| `mk_syscall6` | `runtime-user` transport 内部原始 syscall 入口，不对组件公开 |
+
+### 17.3 分层与依赖方向
+
+```text
+driver / service / system / component core
+        │
+        ├── runtime.h（runtime-core 统一门面）
+        │      ├── core.*
+        │      ├── system.*
+        │      └── resource.*
+        │
+        └── protocol iface clients
+               fs.v1 / block.v1 / gpio.v1 / net.v1 ...
+               oa_iface_t + direct/ipc binding
+
+runtime-core
+        ├── runtime-kernel（内核态/unikernel backend）
+        │      └── pmm / aspace / timer / serial / process / ipc / cap
+        └── runtime-user（EL0 backend，每进程本地实例）
+               ├── micro transport -> mk_syscall6 / syscall-mk
+               ├── mono transport  -> OA_SYS_* / syscall-mono
+               └── host transport  -> host syscall
+```
+
+`libuser` 位于应用/POSIX 层和 `runtime-user` 的 transport 内部：
+
+- 应用保留 `libuser.h`/POSIX/musl/stdio/fd/pipe/signal/argv/crt0；
+- `libuser` 内部通过 runtime/service binding 完成系统调用和服务访问；
+- 现有服务客户端代码从 `libuser/backend/ipc` 按协议迁到对应 binding/client；
+- `driver/services/system` 不得直接调用 `libuser` 的 `mk_*` 作为 OS runtime 入口；
+- `libuser` 不得成为 `runtime-user` 的公共依赖；`runtime-user` 的原始
+  SVC/IPC transport 由自身私有 transport 层或独立低层 transport 模块提供。
+
+### 17.4 runtime 初始化与去重
+
+1. `runtime-core` 提供公共的 ops 注册、默认 runtime 管理、版本/大小检查和
+   分组 wrapper；`runtime-user`/`runtime-kernel` 不再各自复制注册逻辑。
+2. `runtime-user` 在 EL0 进程入口（`crt0`/process entry）自动建立进程默认
+   runtime：
+   - 默认 time 走 transport 时钟；
+   - 默认 log 走 console/log 服务或 syscall；
+   - 默认 fatal 走 exit；
+   - 默认 mem/sync 使用进程级 runtime 实现；
+   - 测试/host 可通过显式配置覆盖默认 provider。
+3. 删除 `system/vfs`、`system/xserver` 等入口手写的 `runtime_user_init()`
+   静态 arena 和回调拼装；服务核心只通过默认 runtime 访问能力。
+4. 删除 `services/syscall-mono-posix/src/mono_posix.c` 和
+   `components/kernel/unikernel/src/kernel.c` 中的本地 `runtime_default()`
+   覆盖；由 `runtime-user(mono)` / `runtime-kernel`/`runtime-user(host)`
+   backend 提供统一初始化。
+5. `services/syscall-mk` 是微内核内核侧 syscall personality，不是 runtime
+   消费者；其内部 `mk_syscall_*`/`mk_exit_current`/`mk_klog_text` 可以保留为
+   内部符号或后续重命名，但不得被 driver/services/system 当作公共 API 调用。
+
+### 17.5 直接替换迁移路线（无兼容 wrapper）
+
+迁移规则：
+
+- 不添加 `#define mk_*`、`static inline mk_*` 或旧函数兼容垫片；
+- 每批迁移直接删除对应 `mk_*` 调用并替换为 runtime 模块或协议 binding；
+- 同一批内更新调用点、头文件、组件 manifest 和测试，保持构建通过；
+- 禁止新增 `#include "mk.h"` 的 driver/services/system 组件；
+- `mk_*` 仅可作为 `runtime-user` transport 内部实现，不再出现在公共头文件中。
+
+阶段：
+
+1. **契约与 core backend**
+   - 扩充 `runtime.v1.yml`/`runtime.h` 分组 ops；
+   - `runtime-core` 统一注册、默认 runtime 和 wrapper；
+   - `runtime-user` 自动初始化，`runtime-kernel` 与它共享公共 helper；
+   - 移除 vfs/xserver 手工 `runtime_user_init` 及 mono/unikernel 的重复
+     `runtime_default` 实现。
+2. **system 层直接替换**
+   - `system/init/dev/console/clock/service/login/...` 的 `mk_*` 直接替换；
+   - `mk_service_*` 迁到 `service.v1` binding；
+   - `mk_console_*` 的运行时输出迁到 `core.log`，完整 console 协议保留
+     console 服务接口。
+3. **services 层直接替换**
+   - `services/vfs`、`services/xserver`、`services/block` 等迁到 runtime
+     分组和协议 binding；
+   - 删除 `libuser/backend/ipc` 中对应服务客户端重复实现，归并到协议 client。
+4. **drivers 层直接替换**
+   - MMIO/DMA/IRQ/cache/sleep/log 直接替换为
+     `resource.mmio`/`resource.dma`/`system.irq`/`core.time`/`core.log`；
+   - 驱动间协议（gpio.v1、i2c.v1、camera.v1 等）继续走生成的 binding；
+   - 删除驱动中的 `mk.h` include 和直接 `mk_syscall6` 调用（特殊 secure call/
+     spin delay 必须先进入 runtime 明确模块，不再绕过 runtime）。
+5. **清理与验收**
+   - 移除公共 `mk.h` 暴露；若底层 wire 仍需 `mk_syscall6`，仅保留在
+     `runtime-user` transport 私有头中；
+   - 删除 `runtime.v1` 中未实现的空 iface id 或补齐实现；
+   - 同一组 runtime 一致性测试运行在 `runtime-kernel`、
+     `runtime-user(ipc)`、`runtime-user(mono)`、`runtime-host`；
+   - 验收时 driver/services/system 目录（`services/syscall-mk` 内核内部实现
+     除外）不得再出现 `mk_*` 调用或 `mk.h` include；
+   - 不得存在 `runtime-core`/`runtime-user`/`runtime-kernel` 之外的
+     本地 `runtime_default()` 覆盖。
+
+### 17.6 进程边界约束
+
+- runtime client 是**本地 iface**，不是跨进程对象；跨进程服务调用必须由
+  目标进程本地生成 `binding=ipc/syscall` 的 client stub，并通过 capability/
+  endpoint 授权；
+- `runtime-user` 在每个 EL0 进程中独立实例化，不能共享进程内的 arena、
+  锁对象或 `oa_iface_t.ops` 指针给另一个进程；
+- 跨进程同步使用共享内存 + futex/notify/IPC 等机制，不跨地址空间传递
+  `oa_lock_t *`；
+- 不引入中心 runtime 服务进程；runtime 的 bootstrap、调度、IPC、时间、
+  异常、fatal 路径仍由内核/本地 backend 提供，避免循环依赖和性能退化。

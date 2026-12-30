@@ -33,7 +33,7 @@ prefix: gpu_ipc
 dispatch_type: gpu_ipc_op_t
 dispatch_symbol: g_gpu_ipc_dispatch
 dispatch_count: GPU_IPC_DISPATCH_COUNT
-include: [mk.h, gpu_ipc.h]
+include: [oa_ipc.h, gpu_ipc.h]
 policy:
   wire_header: gpu_ipc_wire.generated.h
   transport: gpu_call

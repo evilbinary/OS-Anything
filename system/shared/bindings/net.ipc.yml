@@ -25,7 +25,7 @@ prefix: net_ipc
 dispatch_type: net_ipc_op_t
 dispatch_symbol: g_net_ipc_dispatch
 dispatch_count: NET_IPC_DISPATCH_COUNT
-include: [mk.h, net_ipc.h]
+include: [oa_ipc.h, net_ipc.h]
 policy:
   wire_header: net_ipc_wire.generated.h
   transport: net_call

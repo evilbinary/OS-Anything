@@ -16,7 +16,7 @@
 #include "gpio.h"
 #include "gpio_sc8280xp.h"
 #include "libuser.h"
-#include "mk.h"
+#include "runtime.h"
 
 #include <stdarg.h>
 #include <stdint.h>
@@ -112,12 +112,12 @@ static inline uint64_t bt_counter_hz(void) {
 
 static uint64_t bt_ms(void) {
     uint64_t hz = bt_counter_hz();
-    return hz ? (bt_counter() * 1000ULL) / hz : (uint64_t)mk_monotonic_ms();
+    return hz ? (bt_counter() * 1000ULL) / hz : (uint64_t)rt_monotonic_ms();
 }
 
 static void bt_delay_us(unsigned us) {
     if (us >= 1000u) {
-        (void)mk_sleep_ticks((us + 999u) / 1000u);
+        (void)rt_sleep_ticks((us + 999u) / 1000u);
         return;
     }
     uint64_t hz = bt_counter_hz();
@@ -138,7 +138,7 @@ static void bt_msg(const char *fmt, ...) {
     int n = vsnprintf(text, sizeof(text), fmt, ap);
     va_end(ap);
     if (n > 0) {
-        (void)mk_console_write_async(
+        (void)rt_console_write_async(
             text, (unsigned long)((unsigned)n < sizeof(text)
                                       ? (unsigned)n
                                       : sizeof(text) - 1u));
@@ -182,7 +182,7 @@ static int reg_poll_clear(uintptr_t base, uint32_t off, uint32_t mask,
 }
 
 static void *map_region(uintptr_t pa, uint32_t size) {
-    long va = mk_map_device((unsigned long)pa, size);
+    long va = rt_map_device((unsigned long)pa, size);
     return va > 0 ? (void *)(uintptr_t)va : 0;
 }
 

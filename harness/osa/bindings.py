@@ -382,11 +382,11 @@ def _wire_helpers(doc: dict) -> list[str]:
     put_bytes_pad = " " * len(f"static inline void {prefix}_put_bytes(")
     get_bytes_pad = " " * len(f"static inline unsigned long {prefix}_get_bytes(")
     return [
-        f"static inline void {prefix}_put_string(mk_msg_t *msg, unsigned int word,",
+        f"static inline void {prefix}_put_string(oa_ipc_msg_t *msg, unsigned int word,",
         f"{put_string_pad}const char *text, unsigned long max) {{",
         "    unsigned char *dst = (unsigned char *)&msg->words[word];",
         "    unsigned long cap =",
-        "        (unsigned long)(MK_MSG_WORDS - word) * sizeof(unsigned long);",
+        "        (unsigned long)(OA_IPC_MSG_WORDS - word) * sizeof(unsigned long);",
         "    if (max < cap) {",
         "        cap = max;",
         "    }",
@@ -400,13 +400,13 @@ def _wire_helpers(doc: dict) -> list[str]:
         "    dst[i] = 0;",
         "}",
         "",
-        f"static inline int {prefix}_get_string(const mk_msg_t *msg,",
+        f"static inline int {prefix}_get_string(const oa_ipc_msg_t *msg,",
         f"{get_string_pad}unsigned int word, char *out,",
         f"{get_string_pad}unsigned long max) {{",
         "    const unsigned char *src =",
         "        (const unsigned char *)&msg->words[word];",
         "    unsigned long cap =",
-        "        (unsigned long)(MK_MSG_WORDS - word) * sizeof(unsigned long);",
+        "        (unsigned long)(OA_IPC_MSG_WORDS - word) * sizeof(unsigned long);",
         "    unsigned long i = 0;",
         "    if (!out || max == 0) {",
         "        return -1;",
@@ -419,12 +419,12 @@ def _wire_helpers(doc: dict) -> list[str]:
         "    return (int)i;",
         "}",
         "",
-        f"static inline void {prefix}_put_bytes(mk_msg_t *msg, unsigned int word,",
+        f"static inline void {prefix}_put_bytes(oa_ipc_msg_t *msg, unsigned int word,",
         f"{put_bytes_pad}const void *data, unsigned long len,",
         f"{put_bytes_pad}unsigned long max) {{",
         "    unsigned char *dst = (unsigned char *)&msg->words[word];",
         "    unsigned long cap =",
-        "        (unsigned long)(MK_MSG_WORDS - word) * sizeof(unsigned long);",
+        "        (unsigned long)(OA_IPC_MSG_WORDS - word) * sizeof(unsigned long);",
         "    const unsigned char *src = (const unsigned char *)data;",
         "    if (!src) {",
         "        return;",
@@ -440,13 +440,13 @@ def _wire_helpers(doc: dict) -> list[str]:
         "    }",
         "}",
         "",
-        f"static inline unsigned long {prefix}_get_bytes(const mk_msg_t *msg,",
+        f"static inline unsigned long {prefix}_get_bytes(const oa_ipc_msg_t *msg,",
         f"{get_bytes_pad}unsigned int word, void *out,",
         f"{get_bytes_pad}unsigned long len, unsigned long max) {{",
         "    const unsigned char *src =",
         "        (const unsigned char *)&msg->words[word];",
         "    unsigned long cap =",
-        "        (unsigned long)(MK_MSG_WORDS - word) * sizeof(unsigned long);",
+        "        (unsigned long)(OA_IPC_MSG_WORDS - word) * sizeof(unsigned long);",
         "    unsigned char *dst = (unsigned char *)out;",
         "    if (!dst) {",
         "        return 0;",
@@ -676,7 +676,7 @@ def _emit_result(doc: dict, op: dict, result: dict) -> list[str]:
         lines.append(f"        n = {result['name_max']};")
         lines.append("    }")
         lines.append(
-            f"    memcpy({out}->name, &msg.words[{int(result['name_word'])}], n);"
+            f"    __builtin_memcpy({out}->name, &msg.words[{int(result['name_word'])}], n);"
         )
         lines.append(f"    {out}->name[n] = 0;")
         lines.append("    return 1;")
@@ -698,7 +698,7 @@ def _emit_result(doc: dict, op: dict, result: dict) -> list[str]:
         lines.append(f"        n = {int(result['max'])};")
         lines.append("    }")
         lines.append(
-            f"    memcpy({out}, &msg.words[{int(result.get('data_word', 1))}], n);"
+            f"    __builtin_memcpy({out}, &msg.words[{int(result.get('data_word', 1))}], n);"
         )
         lines.append(f"    {out}[n] = 0;")
         lines.append("    return (long)n;")
@@ -720,7 +720,7 @@ def _emit_transfer(doc: dict, op: dict, result: dict,
         f"        if (want > {chunk}) {{",
         f"            want = {chunk};",
         "        }",
-        "        mk_msg_t msg;",
+        "        oa_ipc_msg_t msg;",
     ]
     call_overrides = dict(overrides)
     call_overrides[length] = "want"
@@ -745,7 +745,7 @@ def _emit_transfer(doc: dict, op: dict, result: dict,
     lines.append("        }")
     if kind == "read":
         lines.append(
-            f"        memcpy((unsigned char *){result['buffer']} + total,"
+            f"        __builtin_memcpy((unsigned char *){result['buffer']} + total,"
         )
         lines.append(
             f"               &msg.words[{int(result['reply_data_word'])}], n);"
@@ -793,7 +793,7 @@ def _emit_client_function(doc: dict, op: dict) -> list[str]:
         lines.append("}")
         lines.append("")
         return lines
-    lines.append("    mk_msg_t msg;")
+    lines.append("    oa_ipc_msg_t msg;")
     lines.append(f"    {_encode_call(doc, op, overrides)};")
     lines.append(f"    long rc = {policy['transport']}(&msg);")
     lines.append("    if (rc < 0) {")
@@ -1400,11 +1400,11 @@ def generate_codec(doc: dict) -> str:
     lines += _wire_helpers(doc)
     for op in doc["operations"]:
         params = _arg_params(op)
-        signature = ", ".join(["mk_msg_t *msg"] + params)
+        signature = ", ".join(["oa_ipc_msg_t *msg"] + params)
         lines.append(
             f"static inline void {prefix}_encode_{op['name']}({signature}) {{"
         )
-        lines.append("    memset(msg, 0, sizeof(*msg));")
+        lines.append("    __builtin_memset(msg, 0, sizeof(*msg));")
         lines.append(f"    msg->label = {op['op']};")
         lines += _encode_args(doc, op)
         lines.append("}")
@@ -1415,7 +1415,7 @@ def generate_codec(doc: dict) -> str:
             name = _decode_arg_name(doc, op, arg)
             if arg["type"] in STRING_TYPES:
                 lines.append(
-                    f"static inline int {name}(const mk_msg_t *msg, "
+                    f"static inline int {name}(const oa_ipc_msg_t *msg, "
                     f"char *out, unsigned long max) {{"
                 )
                 lines.append(
@@ -1435,7 +1435,7 @@ def generate_codec(doc: dict) -> str:
                         f"needs len_arg"
                     )
                 lines.append(
-                    f"static inline unsigned long {name}(const mk_msg_t *msg, "
+                    f"static inline unsigned long {name}(const oa_ipc_msg_t *msg, "
                     f"void *out, unsigned long max) {{"
                 )
                 lines.append(
@@ -1493,8 +1493,8 @@ def generate_client(doc: dict) -> str:
             lines.append(
                 f"{ret} {op['name']}({', '.join(params) if params else 'void'}) {{"
             )
-            lines.append("    mk_msg_t msg;")
-            lines.append("    memset(&msg, 0, sizeof(msg));")
+            lines.append("    oa_ipc_msg_t msg;")
+            lines.append("    __builtin_memset(&msg, 0, sizeof(msg));")
             lines.append(f"    msg.label = {op['op']};")
             lines += _encode_args(doc, op)
             if kind == "void":

@@ -7,13 +7,13 @@
  * Generated from net.ipc; do not edit.
  */
 
-#include "mk.h"
+#include "oa_ipc.h"
 #include "net_ipc.h"
 
 #include "net_ipc_wire.generated.h"
 
 long net_ipc_open(const char *name) {
-    mk_msg_t msg;
+    oa_ipc_msg_t msg;
     net_ipc_encode_open(&msg, name);
     long rc = net_call(&msg);
     if (rc < 0) {
@@ -26,7 +26,7 @@ long net_ipc_open(const char *name) {
 }
 
 long net_ipc_close(int dev) {
-    mk_msg_t msg;
+    oa_ipc_msg_t msg;
     net_ipc_encode_close(&msg, dev);
     long rc = net_call(&msg);
     if (rc < 0) {
@@ -36,7 +36,7 @@ long net_ipc_close(int dev) {
 }
 
 long net_ipc_attach(unsigned long magic, unsigned long version, unsigned int cap) {
-    mk_msg_t msg;
+    oa_ipc_msg_t msg;
     net_ipc_encode_attach(&msg, magic, version, cap);
     long rc = net_call(&msg);
     if (rc < 0) {
@@ -46,7 +46,7 @@ long net_ipc_attach(unsigned long magic, unsigned long version, unsigned int cap
 }
 
 long net_ipc_mac(int dev) {
-    mk_msg_t msg;
+    oa_ipc_msg_t msg;
     net_ipc_encode_mac(&msg, dev);
     long rc = net_call(&msg);
     if (rc < 0) {
@@ -59,7 +59,7 @@ long net_ipc_mac(int dev) {
 }
 
 long net_ipc_link_status(int dev) {
-    mk_msg_t msg;
+    oa_ipc_msg_t msg;
     net_ipc_encode_link(&msg, dev);
     long rc = net_call(&msg);
     if (rc < 0) {
@@ -69,7 +69,7 @@ long net_ipc_link_status(int dev) {
 }
 
 long net_ipc_info_status(int dev, unsigned long count) {
-    mk_msg_t msg;
+    oa_ipc_msg_t msg;
     net_ipc_encode_info(&msg, dev, count);
     long rc = net_call(&msg);
     if (rc < 0) {
@@ -79,7 +79,7 @@ long net_ipc_info_status(int dev, unsigned long count) {
 }
 
 long net_ipc_stats_status(int dev, unsigned long count) {
-    mk_msg_t msg;
+    oa_ipc_msg_t msg;
     net_ipc_encode_stats(&msg, dev, count);
     long rc = net_call(&msg);
     if (rc < 0) {
@@ -89,7 +89,7 @@ long net_ipc_stats_status(int dev, unsigned long count) {
 }
 
 long net_ipc_read_status(int dev, unsigned long len) {
-    mk_msg_t msg;
+    oa_ipc_msg_t msg;
     net_ipc_encode_read(&msg, dev, len);
     long rc = net_call(&msg);
     if (rc < 0) {
@@ -99,7 +99,7 @@ long net_ipc_read_status(int dev, unsigned long len) {
 }
 
 long net_ipc_write_status(int dev, unsigned long len) {
-    mk_msg_t msg;
+    oa_ipc_msg_t msg;
     net_ipc_encode_write(&msg, dev, len);
     long rc = net_call(&msg);
     if (rc < 0) {

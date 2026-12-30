@@ -223,8 +223,8 @@ static int smmu_acquire(uint32_t frame_bytes) {
     g_smmu.old_s2cr = sm_rd(0xc00 + 4 * g_smmu.smr);
     for (unsigned i = 0; i < PAGE_COUNT; i++) {
         uint32_t size = i == PAGE_FRAME ? g_smmu.frame_pages * 4096u : 4096u;
-        long va = mk_dma_alloc(size, 4096u);
-        long pa = va > 0 ? mk_phys((const void *)(uintptr_t)va) : -1;
+        long va = rt_dma_alloc(size, 4096u);
+        long pa = va > 0 ? rt_phys((const void *)(uintptr_t)va) : -1;
         if (va <= 0 || pa <= 0 || ((uint64_t)pa & 4095u) ||
             (uint64_t)pa >= (1ULL << g_smmu.bits) ||
             size > (1ULL << g_smmu.bits) - (uint64_t)pa) {

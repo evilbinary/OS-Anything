@@ -7,14 +7,14 @@
  * Root session launcher for headless desktop profiles.  It waits for the
  * auth/vfs/xserver services, prepares the desktop user's writable output
  * directory plus a root-only canary, then authenticates the default admin
- * through MK_EP_LOGIN.  The login manager performs the privileged
- * mk_spawn_user("yui-shell", uid=1000), so the desktop and every yui-app
+ * through OA_EP_LOGIN.  The login manager performs the privileged
+ * rt_spawn_user("yui-shell", uid=1000), so the desktop and every yui-app
  * child run under the target uid instead of root.
  */
 
-#include "mk.h"
+#include "runtime.h"
+#include "service_client.h"
 #include "fs.h"
-#include "service.h"
 #include "oa_auth_types.h"
 #include "oa_auth_wire.h"
 #include "libuser.h"
@@ -25,10 +25,10 @@ static int wait_service(const char *name) {
     for (int i = 0; i < 2000; i++) {
         int ep = 0;
         int version = 0;
-        if (mk_service_lookup(name, 1, &ep, &version) == 0) {
+        if (oa_service_lookup(name, 1, &ep, &version) == 0) {
             return ep;
         }
-        mk_sleep_ticks(1);
+        rt_sleep_ticks(1);
     }
     return -1;
 }
@@ -155,15 +155,15 @@ static int prepare_canary(void) {
 }
 
 int main(void) {
-    if (mk_getuid() != 0) {
-        mk_exit(1);
+    if (rt_getuid() != 0) {
+        rt_exit(1);
     }
     if (wait_service("vfs") < 0 || wait_service("identity") < 0 ||
         wait_service("policy") < 0 || wait_service("audit") < 0 ||
         wait_service("login") < 0 || wait_service("xserver") < 0 ||
         wait_service("console") < 0) {
-        mk_console_puts("[session] services ok=0\n");
-        mk_exit(1);
+        rt_console_puts("[session] services ok=0\n");
+        rt_exit(1);
     }
     char login_user[32];
     char login_pin[64];
@@ -172,69 +172,69 @@ int main(void) {
     if (!read_login_conf(login_user, sizeof(login_user),
                          login_pin, sizeof(login_pin), &login_uid,
                          login_app, sizeof(login_app))) {
-        mk_console_puts("[session] login config ok=0\n");
-        mk_exit(1);
+        rt_console_puts("[session] login config ok=0\n");
+        rt_exit(1);
     }
     int prepared = prepare_dir(login_uid) && prepare_canary();
-    mk_console_puts(prepared ? "[session] prepare ok=1\n"
+    rt_console_puts(prepared ? "[session] prepare ok=1\n"
                              : "[session] prepare ok=0\n");
     if (!prepared) {
-        mk_exit(1);
+        rt_exit(1);
     }
 
-    mk_msg_t msg;
+    oa_ipc_msg_t msg;
     memset(&msg, 0, sizeof(msg));
     msg.label = OA_LGW_OP_LOGIN;
     oa_wire_put_text(msg.words, 0, 4, login_user);
     oa_wire_put_text(msg.words, 4, 4, login_pin);
     oa_wire_put_text(msg.words, 8, 2, login_app);
-    long rc = mk_ipc_call(MK_EP_LOGIN, &msg);
+    long rc = rt_ipc_call(OA_EP_LOGIN, &msg);
     if (rc < 0 || msg.code != 0) {
-        mk_console_puts("[session] login ok=0\n");
-        mk_exit(1);
+        rt_console_puts("[session] login ok=0\n");
+        rt_exit(1);
     }
     int login_ok = msg.words[1] == (unsigned long)login_uid;
     if (!login_ok) {
-        mk_console_puts("[session] login ok=0\n");
-        mk_exit(1);
+        rt_console_puts("[session] login ok=0\n");
+        rt_exit(1);
     }
     {
         char line[48];
         int n = oa_snprintf(line, sizeof(line),
                             "[session] login ok=1 uid=%d\n", login_uid);
         if (n > 0) {
-            mk_console_puts(line);
+            rt_console_puts(line);
         }
     }
 
-    mk_msg_t st;
+    oa_ipc_msg_t st;
     memset(&st, 0, sizeof(st));
     st.label = OA_LGW_OP_STATUS;
-    rc = mk_ipc_call(MK_EP_LOGIN, &st);
+    rc = rt_ipc_call(OA_EP_LOGIN, &st);
     int active = rc >= 0 && st.code == 0 &&
                  st.words[0] == OA_LGW_STATE_ACTIVE &&
                  st.words[1] == (unsigned long)login_uid;
-    mk_console_puts(active ? "[session] active ok=1\n"
+    rt_console_puts(active ? "[session] active ok=1\n"
                            : "[session] active ok=0\n");
     if (!active) {
-        mk_exit(1);
+        rt_exit(1);
     }
 
     /* Stay alive as the root login layer and observe session switch/logout. */
     uint32_t last_uid = (uint32_t)st.words[1];
     for (;;) {
-        mk_sleep_ticks(10);
-        mk_msg_t cur;
+        rt_sleep_ticks(10);
+        oa_ipc_msg_t cur;
         memset(&cur, 0, sizeof(cur));
         cur.label = OA_LGW_OP_STATUS;
-        long qrc = mk_ipc_call(MK_EP_LOGIN, &cur);
+        long qrc = rt_ipc_call(OA_EP_LOGIN, &cur);
         if (qrc < 0 || cur.code != 0) {
             continue;
         }
         uint32_t state = (uint32_t)cur.words[0];
         if (state == OA_LGW_STATE_IDLE) {
-            mk_console_puts("[session] logout ok=1\n");
-            mk_exit(0);
+            rt_console_puts("[session] logout ok=1\n");
+            rt_exit(0);
         }
         uint32_t uid = (uint32_t)cur.words[1];
         if (state == OA_LGW_STATE_ACTIVE && uid != 0 && uid != last_uid) {
@@ -243,7 +243,7 @@ int main(void) {
                                 "[session] switch ok=1 uid=%u\n",
                                 (unsigned int)uid);
             if (n > 0) {
-                mk_console_puts(line);
+                rt_console_puts(line);
             }
             last_uid = uid;
         }

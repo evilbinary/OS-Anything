@@ -24,7 +24,7 @@
 #include "wcn_util.h"
 #include "wcn_board.h"
 
-#include "mk.h"
+#include "runtime.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -82,7 +82,7 @@ static int g_scan_log_details;
 static int g_ready_logged;
 
 static uint64_t now_ms(void) {
-    return (uint64_t)mk_monotonic_ms();
+    return (uint64_t)rt_monotonic_ms();
 }
 
 static void clear_request(void) {

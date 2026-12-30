@@ -27,7 +27,7 @@ prefix: display_ipc
 dispatch_type: display_ipc_op_t
 dispatch_symbol: g_display_ipc_dispatch
 dispatch_count: DISPLAY_IPC_DISPATCH_COUNT
-include: [mk.h, display_ipc.h]
+include: [oa_ipc.h, display_ipc.h]
 policy:
   wire_header: display_ipc_wire.generated.h
   transport: display_call

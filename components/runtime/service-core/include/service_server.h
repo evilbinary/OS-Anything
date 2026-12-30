@@ -6,7 +6,7 @@
  *
  * Transport-neutral service dispatcher.
  *
- * A microkernel entry feeds mk_msg_t through this dispatcher; a unikernel
+ * A microkernel entry feeds oa_ipc_msg_t through this dispatcher; a unikernel
  * calls the registry/cap API directly.  The dispatcher never calls IPC.
  */
 

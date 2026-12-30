@@ -9,7 +9,7 @@
 
 #include "i2c.h"
 #include "gpio.h"
-#include "mk.h"
+#include "runtime.h"
 
 #include <stdint.h>
 
@@ -52,7 +52,7 @@ static uint64_t i2c_now_us(void) {
     if (freq) {
         return (i2c_counter() * 1000000ULL) / freq;
     }
-    long ms = mk_monotonic_ms();
+    long ms = rt_monotonic_ms();
     return ms > 0 ? (uint64_t)ms * 1000ULL : 0;
 }
 
@@ -61,7 +61,7 @@ static void i2c_delay_us(uint32_t us) {
         return;
     }
     if (us >= 1000u) {
-        (void)mk_sleep_ticks((unsigned long)((us + 999u) / 1000u));
+        (void)rt_sleep_ticks((unsigned long)((us + 999u) / 1000u));
         return;
     }
     uint64_t freq = i2c_counter_freq();

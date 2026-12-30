@@ -78,22 +78,12 @@ static oa_runtime_t g_runtime;
 static oa_runtime_table_t g_runtime_caps;
 
 static int runtime_boot(void) {
-    if (runtime_init(&g_runtime, &g_runtime_caps) != OA_OK) {
+    if (runtime_init(&g_runtime, &g_runtime_caps) != OA_OK ||
+        runtime_register_iface(&g_runtime, OA_IFACE_MEM, 1,
+                               &g_runtime_mem_ops) != OA_OK) {
         return -1;
     }
     runtime_register_default(&g_runtime);
-
-    oa_iface_t mem;
-    memset(&mem, 0, sizeof(mem));
-    mem.id = OA_IFACE_MEM;
-    mem.version = 1;
-    mem.kind = OA_IFACE_KIND_RUNTIME;
-    mem.binding = OA_BINDING_DIRECT;
-    mem.ops = &g_runtime_mem_ops;
-    mem.rights = OA_RIGHT_READ | OA_RIGHT_WRITE;
-    if (runtime_add_iface(&g_runtime, &mem) != OA_OK) {
-        return -1;
-    }
     return 0;
 }
 

@@ -7,17 +7,17 @@
  * Generated from gpu.ipc; do not edit.
  */
 
-#include "mk.h"
+#include "oa_ipc.h"
 #include "gpu_ipc.h"
 
 #ifndef OA_GPU_IPC_WIRE_GENERATED_H
 #define OA_GPU_IPC_WIRE_GENERATED_H
 
-static inline void gpu_ipc_put_string(mk_msg_t *msg, unsigned int word,
+static inline void gpu_ipc_put_string(oa_ipc_msg_t *msg, unsigned int word,
                                       const char *text, unsigned long max) {
     unsigned char *dst = (unsigned char *)&msg->words[word];
     unsigned long cap =
-        (unsigned long)(MK_MSG_WORDS - word) * sizeof(unsigned long);
+        (unsigned long)(OA_IPC_MSG_WORDS - word) * sizeof(unsigned long);
     if (max < cap) {
         cap = max;
     }
@@ -31,13 +31,13 @@ static inline void gpu_ipc_put_string(mk_msg_t *msg, unsigned int word,
     dst[i] = 0;
 }
 
-static inline int gpu_ipc_get_string(const mk_msg_t *msg,
+static inline int gpu_ipc_get_string(const oa_ipc_msg_t *msg,
                                      unsigned int word, char *out,
                                      unsigned long max) {
     const unsigned char *src =
         (const unsigned char *)&msg->words[word];
     unsigned long cap =
-        (unsigned long)(MK_MSG_WORDS - word) * sizeof(unsigned long);
+        (unsigned long)(OA_IPC_MSG_WORDS - word) * sizeof(unsigned long);
     unsigned long i = 0;
     if (!out || max == 0) {
         return -1;
@@ -50,12 +50,12 @@ static inline int gpu_ipc_get_string(const mk_msg_t *msg,
     return (int)i;
 }
 
-static inline void gpu_ipc_put_bytes(mk_msg_t *msg, unsigned int word,
+static inline void gpu_ipc_put_bytes(oa_ipc_msg_t *msg, unsigned int word,
                                      const void *data, unsigned long len,
                                      unsigned long max) {
     unsigned char *dst = (unsigned char *)&msg->words[word];
     unsigned long cap =
-        (unsigned long)(MK_MSG_WORDS - word) * sizeof(unsigned long);
+        (unsigned long)(OA_IPC_MSG_WORDS - word) * sizeof(unsigned long);
     const unsigned char *src = (const unsigned char *)data;
     if (!src) {
         return;
@@ -71,13 +71,13 @@ static inline void gpu_ipc_put_bytes(mk_msg_t *msg, unsigned int word,
     }
 }
 
-static inline unsigned long gpu_ipc_get_bytes(const mk_msg_t *msg,
+static inline unsigned long gpu_ipc_get_bytes(const oa_ipc_msg_t *msg,
                                               unsigned int word, void *out,
                                               unsigned long len, unsigned long max) {
     const unsigned char *src =
         (const unsigned char *)&msg->words[word];
     unsigned long cap =
-        (unsigned long)(MK_MSG_WORDS - word) * sizeof(unsigned long);
+        (unsigned long)(OA_IPC_MSG_WORDS - word) * sizeof(unsigned long);
     unsigned char *dst = (unsigned char *)out;
     if (!dst) {
         return 0;
@@ -94,36 +94,36 @@ static inline unsigned long gpu_ipc_get_bytes(const mk_msg_t *msg,
     return len;
 }
 
-static inline void gpu_ipc_encode_open(mk_msg_t *msg, const char *name) {
-    memset(msg, 0, sizeof(*msg));
+static inline void gpu_ipc_encode_open(oa_ipc_msg_t *msg, const char *name) {
+    __builtin_memset(msg, 0, sizeof(*msg));
     msg->label = GPU_IPC_OP_OPEN;
     gpu_ipc_put_string(msg, 0, name, 16UL);
 }
 
-static inline int gpu_ipc_decode_open_name(const mk_msg_t *msg, char *out, unsigned long max) {
+static inline int gpu_ipc_decode_open_name(const oa_ipc_msg_t *msg, char *out, unsigned long max) {
     return gpu_ipc_get_string(msg, 0, out, max);
 }
 
-static inline void gpu_ipc_encode_close(mk_msg_t *msg, int dev) {
-    memset(msg, 0, sizeof(*msg));
+static inline void gpu_ipc_encode_close(oa_ipc_msg_t *msg, int dev) {
+    __builtin_memset(msg, 0, sizeof(*msg));
     msg->label = GPU_IPC_OP_CLOSE;
     msg->words[0] = (unsigned long)(long)(dev);
 }
 
-static inline void gpu_ipc_encode_info(mk_msg_t *msg, int dev) {
-    memset(msg, 0, sizeof(*msg));
+static inline void gpu_ipc_encode_info(oa_ipc_msg_t *msg, int dev) {
+    __builtin_memset(msg, 0, sizeof(*msg));
     msg->label = GPU_IPC_OP_INFO;
     msg->words[0] = (unsigned long)(long)(dev);
 }
 
-static inline void gpu_ipc_encode_comp_caps(mk_msg_t *msg, int dev) {
-    memset(msg, 0, sizeof(*msg));
+static inline void gpu_ipc_encode_comp_caps(oa_ipc_msg_t *msg, int dev) {
+    __builtin_memset(msg, 0, sizeof(*msg));
     msg->label = GPU_IPC_OP_COMP_CAPS;
     msg->words[0] = (unsigned long)(long)(dev);
 }
 
-static inline void gpu_ipc_encode_comp_fill(mk_msg_t *msg, int dev, unsigned long long phys, unsigned long long geom, unsigned long long stride_fmt, unsigned long long rect, unsigned int color) {
-    memset(msg, 0, sizeof(*msg));
+static inline void gpu_ipc_encode_comp_fill(oa_ipc_msg_t *msg, int dev, unsigned long long phys, unsigned long long geom, unsigned long long stride_fmt, unsigned long long rect, unsigned int color) {
+    __builtin_memset(msg, 0, sizeof(*msg));
     msg->label = GPU_IPC_OP_COMP_FILL;
     msg->words[0] = (unsigned long)(long)(dev);
     msg->words[1] = (unsigned long)(phys);
@@ -133,8 +133,8 @@ static inline void gpu_ipc_encode_comp_fill(mk_msg_t *msg, int dev, unsigned lon
     msg->words[5] = (unsigned long)(color);
 }
 
-static inline void gpu_ipc_encode_comp_blit(mk_msg_t *msg, int dev, unsigned long long src_phys, unsigned long long src_geom, unsigned long long src_sf, unsigned long long src_rect, unsigned long long dst_phys, unsigned long long dst_geom, unsigned long long dst_sf, unsigned long long dst_rect, unsigned int flags) {
-    memset(msg, 0, sizeof(*msg));
+static inline void gpu_ipc_encode_comp_blit(oa_ipc_msg_t *msg, int dev, unsigned long long src_phys, unsigned long long src_geom, unsigned long long src_sf, unsigned long long src_rect, unsigned long long dst_phys, unsigned long long dst_geom, unsigned long long dst_sf, unsigned long long dst_rect, unsigned int flags) {
+    __builtin_memset(msg, 0, sizeof(*msg));
     msg->label = GPU_IPC_OP_COMP_BLIT;
     msg->words[0] = (unsigned long)(long)(dev);
     msg->words[1] = (unsigned long)(src_phys);
@@ -148,8 +148,8 @@ static inline void gpu_ipc_encode_comp_blit(mk_msg_t *msg, int dev, unsigned lon
     msg->words[9] = (unsigned long)(flags);
 }
 
-static inline void gpu_ipc_encode_comp_sync(mk_msg_t *msg, int dev) {
-    memset(msg, 0, sizeof(*msg));
+static inline void gpu_ipc_encode_comp_sync(oa_ipc_msg_t *msg, int dev) {
+    __builtin_memset(msg, 0, sizeof(*msg));
     msg->label = GPU_IPC_OP_COMP_SYNC;
     msg->words[0] = (unsigned long)(long)(dev);
 }

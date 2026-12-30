@@ -12,7 +12,7 @@
  * negotiated, so every packet fits in one descriptor.
  *
  * The same source builds into a baremetal kernel (identity/MMU phys mapping)
- * and into an EL0 user-mode direct driver (mk_phys/mk_cache_flush).  A host
+ * and into an EL0 user-mode direct driver (rt_phys/rt_cache_flush).  A host
  * unit test can replace the MMIO/DMA hooks through OA_VIRTIO_NET_TEST.
  */
 
@@ -140,7 +140,7 @@ void *memcpy(void *dst, const void *src, unsigned long n);
 void *memset(void *dst, int c, unsigned long n);
 
 #if defined(OA_USER_MODE)
-#include "mk.h"
+#include "runtime.h"
 static void vnet_barrier(void) {
     __asm__ volatile("dsb sy; isb" ::: "memory");
 }
@@ -155,18 +155,18 @@ static unsigned int vnet_mmio_read8(unsigned long long addr) {
     return *(volatile unsigned char *)(unsigned long)addr;
 }
 static unsigned long long vnet_phys(const void *ptr) {
-    long pa = mk_phys(ptr);
+    long pa = rt_phys(ptr);
     return pa > 0 ? (unsigned long long)pa : 0;
 }
 static void vnet_dma_clean(void *ptr, unsigned int len) {
-    (void)mk_cache_flush((unsigned long)ptr, (unsigned long)len);
+    (void)rt_cache_flush((unsigned long)ptr, (unsigned long)len);
 }
 static void vnet_dma_invalidate(void *ptr, unsigned int len) {
-    (void)mk_cache_flush((unsigned long)ptr, (unsigned long)len);
+    (void)rt_cache_flush((unsigned long)ptr, (unsigned long)len);
 }
 #else
 #include "cpu.h"
-unsigned long long mk_phys(void *ptr);
+unsigned long long rt_phys(void *ptr);
 static void vnet_barrier(void) {
     cpu_barrier();
 }
@@ -181,7 +181,7 @@ static unsigned int vnet_mmio_read8(unsigned long long addr) {
     return *(volatile unsigned char *)(unsigned long)addr;
 }
 static unsigned long long vnet_phys(const void *ptr) {
-    return mk_phys((void *)ptr);
+    return rt_phys((void *)ptr);
 }
 static void vnet_dma_clean(void *ptr, unsigned int len) {
     cpu_cache_clean_range((unsigned long)ptr,

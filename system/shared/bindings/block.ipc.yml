@@ -28,7 +28,7 @@ prefix: block_ipc
 dispatch_type: block_ipc_op_t
 dispatch_symbol: g_block_ipc_dispatch
 dispatch_count: BLOCK_IPC_DISPATCH_COUNT
-include: [mk.h]
+include: [oa_ipc.h]
 policy:
   wire_header: block_ipc_wire.generated.h
   transport: block_call

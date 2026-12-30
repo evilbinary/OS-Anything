@@ -8,28 +8,19 @@
 #ifndef OA_MK_H
 #define OA_MK_H
 
+#include "oa_ipc.h"
 #include "mk_syscall.h"
 #include "service.h"
 
-/* Must match oa_ipc_msg_t / service_msg_t (10 words on all targets). */
-#define MK_MSG_WORDS 10
-#define MK_TIMER_HZ 1000
+/* Private libuser transport names; not exposed to component cores. */
+typedef oa_ipc_msg_t mk_msg_t;
+#define MK_MSG_WORDS OA_IPC_MSG_WORDS
+#define MK_TIMER_HZ OA_IPC_TIMER_HZ
 
 #define MK_EAGAIN (-11)
 #define MK_EBUSY (-16)
 #define MK_EINVAL (-22)
 #define MK_EPIPE (-32)
-
-typedef struct {
-    unsigned long label;
-    unsigned long words[MK_MSG_WORDS];
-    long from;
-    long code;
-    unsigned int rights;
-    unsigned int reserved;
-    unsigned int cap;
-    unsigned int uid;   /* kernel-filled sender uid */
-} mk_msg_t;
 
 long mk_syscall6(long nr, long a0, long a1, long a2, long a3, long a4,
                  long a5);

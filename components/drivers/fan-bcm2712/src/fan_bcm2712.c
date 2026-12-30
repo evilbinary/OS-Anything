@@ -16,13 +16,13 @@
  * The RP1 register window is mapped at 0x48600000 by the app MMIO resource.
  * CPU temperature comes from the BCM2712 VideoCore firmware mailbox property
  * channel GET_TEMPERATURE (0x00030006) on the mailbox device page, mapped
- * through mk_map_device() at runtime because an app has a single app-MMIO
+ * through rt_map_device() at runtime because an app has a single app-MMIO
  * resource window.
  */
 
 #include "fan_ops.h"
 #include "gpio.h"
-#include "mk.h"
+#include "runtime.h"
 
 typedef unsigned char u8;
 typedef unsigned int u32;
@@ -178,7 +178,7 @@ static int fan_mbox_ensure(void) {
         return -1;
     }
     g_mbox_state = -1;
-    long va = mk_map_device(FAN_MBX_PHYS, FAN_MBX_PAGE_SIZE);
+    long va = rt_map_device(FAN_MBX_PHYS, FAN_MBX_PAGE_SIZE);
     if (va <= 0) {
         return -1;
     }
@@ -239,18 +239,18 @@ static int fan_read_temp(int *milli_celsius) {
     msg.dev_id = 0;
     msg.value = 0;
     msg.end = 0;
-    long phys = mk_phys(&msg);
+    long phys = rt_phys(&msg);
     if (phys <= 0 || (unsigned long)phys > 0xFFFFFFFFUL ||
         ((unsigned long)phys & 0x0fUL) != 0) {
         return -5;
     }
-    if (mk_cache_flush((unsigned long)&msg, sizeof(msg)) < 0) {
+    if (rt_cache_flush((unsigned long)&msg, sizeof(msg)) < 0) {
         return -5;
     }
     if (fan_mbox_post((u32)phys) != 0) {
         return -5;
     }
-    if (mk_cache_flush((unsigned long)&msg, sizeof(msg)) < 0) {
+    if (rt_cache_flush((unsigned long)&msg, sizeof(msg)) < 0) {
         return -5;
     }
     if (msg.req_code != VC_SUCCESS || (msg.data_size & 0x80000000U) == 0) {

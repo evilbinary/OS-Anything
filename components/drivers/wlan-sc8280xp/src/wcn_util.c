@@ -7,7 +7,7 @@
  */
 
 #include "wcn_util.h"
-#include "mk.h"
+#include "runtime.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -17,7 +17,7 @@
 extern uint64_t wcn_board_cpu_id(void);
 
 /* Read the architected counter directly in EL0.  The previous busy wait
- * called mk_monotonic_ms() in a tight loop; on this SMP microkernel each
+ * called rt_monotonic_ms() in a tight loop; on this SMP microkernel each
  * syscall takes the global kernel lock and starves the timer IRQ, so the
  * tick-derived clock lagged real time badly and stretched the reset ->
  * BHI doorbell window.  cpu_counter_user_enable() grants EL0 access to
@@ -41,7 +41,7 @@ uint64_t kernel_tic_ms(uint64_t unused) {
     if (freq) {
         return (wcn_counter_value() * 1000ULL) / freq;
     }
-    long ms = mk_monotonic_ms();
+    long ms = rt_monotonic_ms();
     return ms > 0 ? (uint64_t)ms : 0;
 }
 
@@ -52,8 +52,7 @@ void wcn_delay_us(unsigned microseconds) {
     /* Long reset-window delays must not be preempted by CPU0's 1 ms
      * round-robin scheduler; run those in EL1 with IRQs masked. */
     if (microseconds >= 4000u && microseconds <= 20000u &&
-        mk_syscall6(MK_SYS_SPIN_DELAY_US, (long)microseconds, 0, 0, 0, 0,
-                    0) == 0) {
+        rt_spin_delay_us(microseconds) == 0) {
         return;
     }
     unsigned long long freq = wcn_counter_freq();
@@ -71,7 +70,7 @@ void wcn_delay_us(unsigned microseconds) {
     }
     if (microseconds >= 1000u) {
         uint64_t ms = (microseconds + 999u) / 1000u;
-        (void)mk_sleep_ticks((unsigned long)ms);
+        (void)rt_sleep_ticks((unsigned long)ms);
         return;
     }
     volatile unsigned int n = microseconds * 200u;
@@ -130,12 +129,12 @@ void wcn_log_flush_deferred(void) {
         }
         unsigned len = end - off;
         int tries = 0;
-        while (mk_console_write_async(defer_buf + off,
+        while (rt_console_write_async(defer_buf + off,
                                       (unsigned long)len) < 0) {
             if (++tries > 1000) {
                 break;
             }
-            mk_yield();
+            rt_yield();
         }
         off = end;
     }
@@ -170,7 +169,7 @@ void wcn_log_append_raw(const char *s, unsigned bytes) {
     if (defer_active) {
         defer_append(s, bytes);
     } else {
-        (void)mk_console_write_async(s, (unsigned long)bytes);
+        (void)rt_console_write_async(s, (unsigned long)bytes);
     }
 #else
     (void)defer_append;
@@ -194,7 +193,7 @@ void wcn_log_sync(const char *msg) {
     if (defer_active) {
         defer_append(line, (unsigned)n);
     } else {
-        (void)mk_console_write(line, (unsigned long)n);
+        (void)rt_console_write(line, (unsigned long)n);
     }
 #else
     (void)defer_append;
@@ -252,7 +251,7 @@ void wcn_log(const char *format, ...) {
     if (defer_active) {
         defer_append(line, (unsigned)used);
     } else {
-        (void)mk_console_write_async(line, (unsigned long)used);
+        (void)rt_console_write_async(line, (unsigned long)used);
     }
 #else
     (void)defer_append;
@@ -287,7 +286,7 @@ int wcn_random_bytes(uint8_t *out, unsigned bytes) {
     if (!random_state) {
         uint64_t seed = (uint64_t)kernel_tic_ms(0);
         seed ^= (uint64_t)(uintptr_t)&seed;
-        seed ^= (uint64_t)mk_getpid() << 32;
+        seed ^= (uint64_t)rt_getpid() << 32;
         seed ^= wcn_board_cpu_id() * 0x9e3779b97f4a7c15ULL;
         random_state = splitmix64(seed ? seed : 1u);
     }

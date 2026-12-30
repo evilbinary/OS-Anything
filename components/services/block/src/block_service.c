@@ -14,7 +14,7 @@
 #include "block_service.h"
 #include "block.h"
 #include "block_ipc.h"
-#include "mk.h"
+#include "runtime.h"
 #include "oa_block_app.generated.h"
 
 #define BLOCK_SERVICE_MAX_DEVICES 4
@@ -81,7 +81,7 @@ static int task_line_field(const char *line, long len, int index,
 
 static int task_alive(long pid) {
     char buf[1024];
-    long n = mk_task_info(buf, sizeof(buf));
+    long n = rt_task_info(buf, sizeof(buf));
     if (n <= 0) {
         return 0;
     }
@@ -127,7 +127,7 @@ static void reap_dead_sessions(void) {
             continue;
         }
         if (session->shm_id > 0 && session->va != 0) {
-            (void)mk_shm_unmap(session->shm_id, session->va);
+            (void)rt_shm_unmap(session->shm_id, session->va);
         }
         /* The client's transferred cap was already cascaded away by
          * cap_release(client); its old slot may now back a new cap. */
@@ -152,7 +152,7 @@ static int session_slot(block_session_t *session) {
     return (int)(session - g_sessions);
 }
 
-static void op_attach(mk_msg_t *msg) {
+static void op_attach(oa_ipc_msg_t *msg) {
     reap_dead_sessions();
     int device_id = (int)msg->words[2];
     if (msg->words[0] != BLOCK_IPC_MAGIC ||
@@ -164,8 +164,8 @@ static void op_attach(mk_msg_t *msg) {
     unsigned int kind = 0;
     unsigned int object = 0;
     unsigned int rights = 0;
-    if (mk_cap_inspect(msg->cap, &kind, &object, &rights) != 0 ||
-        kind != MK_CAP_OBJ_SHM) {
+    if (rt_cap_inspect(msg->cap, &kind, &object, &rights) != 0 ||
+        kind != OA_CAP_OBJ_SHM) {
         msg->code = BLOCK_IPC_INVALID;
         return;
     }
@@ -186,18 +186,18 @@ static void op_attach(mk_msg_t *msg) {
     session->page = 0;
     session->va = 0;
     if (old_shm_id > 0 && old_va != 0) {
-        (void)mk_shm_unmap(old_shm_id, old_va);
+        (void)rt_shm_unmap(old_shm_id, old_va);
     }
     /* The old cap may already have been freed when its owner exited and the
      * kernel reused the same CNode slot for this new cap.  Never revoke the
      * cap we are about to install. */
     if (old_shm_token != 0 && old_shm_token != msg->cap) {
-        (void)mk_cap_revoke_token(old_shm_token);
+        (void)rt_cap_revoke_token(old_shm_token);
     }
 
     unsigned int va = BLOCK_SERVICE_SHM_VA +
                       (unsigned int)slot * BLOCK_IPC_SHM_SIZE;
-    if (mk_shm_map(object, va, MK_SHM_READ | MK_SHM_WRITE) != 0) {
+    if (rt_shm_map(object, va, OA_SHM_READ | OA_SHM_WRITE) != 0) {
         msg->code = BLOCK_IPC_NO_MEMORY;
         return;
     }
@@ -211,7 +211,7 @@ static void op_attach(mk_msg_t *msg) {
     msg->code = BLOCK_IPC_OK;
 }
 
-static void op_capacity(mk_msg_t *msg) {
+static void op_capacity(oa_ipc_msg_t *msg) {
     int device_id = (int)msg->words[0];
     if (!device_valid(device_id) || !session_find(msg->from)) {
         msg->code = BLOCK_IPC_NO_CLIENT;
@@ -221,7 +221,7 @@ static void op_capacity(mk_msg_t *msg) {
     msg->code = BLOCK_IPC_OK;
 }
 
-static void op_read(mk_msg_t *msg) {
+static void op_read(oa_ipc_msg_t *msg) {
     int device_id = (int)msg->words[2];
     block_session_t *session = session_find(msg->from);
     if (!device_valid(device_id) || !session || !session->page) {
@@ -239,7 +239,7 @@ static void op_read(mk_msg_t *msg) {
                            session->page);
 }
 
-static void op_write(mk_msg_t *msg) {
+static void op_write(oa_ipc_msg_t *msg) {
     int device_id = (int)msg->words[2];
     block_session_t *session = session_find(msg->from);
     if (!device_valid(device_id) || !session || !session->page) {
@@ -257,7 +257,7 @@ static void op_write(mk_msg_t *msg) {
                             session->page);
 }
 
-static void op_flush(mk_msg_t *msg) {
+static void op_flush(oa_ipc_msg_t *msg) {
     int device_id = (int)msg->words[0];
     if (!device_valid(device_id) || !session_find(msg->from)) {
         msg->code = BLOCK_IPC_NO_CLIENT;
@@ -268,7 +268,7 @@ static void op_flush(mk_msg_t *msg) {
 
 typedef struct {
     unsigned int op;
-    void (*fn)(mk_msg_t *msg);
+    void (*fn)(oa_ipc_msg_t *msg);
 } block_ipc_op_t;
 
 #include "block_ipc_dispatch.generated.h"
@@ -330,7 +330,7 @@ int block_service_handle(void *raw) {
     if (!raw) {
         return BLOCK_IPC_INVALID;
     }
-    mk_msg_t *msg = (mk_msg_t *)raw;
+    oa_ipc_msg_t *msg = (oa_ipc_msg_t *)raw;
     msg->code = 0;
     for (unsigned int i = 0; i < BLOCK_IPC_DISPATCH_COUNT; i++) {
         if (g_block_ipc_dispatch[i].op == (unsigned int)msg->label) {

@@ -12,7 +12,7 @@
 
 #include "spi6_sc8280xp.h"
 
-#include "mk.h"
+#include "runtime.h"
 #include "gpio.h"
 #include "touch_himax_log.h"
 #include "touch_himax.h"
@@ -93,7 +93,7 @@ static void spi_delay_us(u32 us) {
         if (ms == 0) {
             ms = 1;
         }
-        (void)mk_sleep_ticks(ms);
+        (void)rt_sleep_ticks(ms);
         return;
     }
     volatile u32 n = us * 100u;
@@ -345,8 +345,8 @@ int spi6_sc8280xp_init(void) {
     if (g_spi_ready) {
         return 0;
     }
-    long se6 = mk_map_device(SE6_BASE, SE6_SIZE);
-    long gcc = mk_map_device(GCC_BASE, GCC_SIZE);
+    long se6 = rt_map_device(SE6_BASE, SE6_SIZE);
+    long gcc = rt_map_device(GCC_BASE, GCC_SIZE);
     if (se6 <= 0 || gcc <= 0) {
         touch_himax_log("[touch] mmio map failed se6=%ld gcc=%ld\n", se6, gcc);
         return -1;

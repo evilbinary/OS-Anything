@@ -13,7 +13,8 @@
 #include "net.h"
 #include "net_ipc.h"
 #include "libuser.h"
-#include "mk.h"
+#include "runtime.h"
+#include "service_client.h"
 #include "net_ipc_wire.generated.h"
 
 static void log_hw(int dev) {
@@ -30,7 +31,7 @@ static void log_hw(int dev) {
                 (unsigned int)mac[2], (unsigned int)mac[3],
                 (unsigned int)mac[4], (unsigned int)mac[5],
                 link > 0 ? 1U : 0U, speed, duplex);
-    mk_console_puts(buf);
+    rt_console_puts(buf);
 
     unsigned int info[12];
     int count = net_info(dev, info, 12);
@@ -46,9 +47,9 @@ static void log_hw(int dev) {
                     "[net] rp1-gem mid 0x%x phy %u addr %s id 0x%x "
                     "bmsr 0x%x stat19 0x%x\n",
                     info[0], info[6], addr, info[5], info[7], info[8]);
-        mk_console_puts(buf);
+        rt_console_puts(buf);
     }
-    mk_console_puts("[net] rp1-gem online\n");
+    rt_console_puts("[net] rp1-gem online\n");
 }
 
 #define NET_SESSIONS 8
@@ -86,7 +87,7 @@ static net_session_t *session_alloc(long pid) {
     return 0;
 }
 
-static void op_open(mk_msg_t *msg) {
+static void op_open(oa_ipc_msg_t *msg) {
     char name[NET_IPC_NAME_MAX];
     if (net_ipc_decode_open_name(msg, name, sizeof(name)) < 0) {
         msg->code = NET_IPC_INVALID;
@@ -101,12 +102,12 @@ static void op_open(mk_msg_t *msg) {
     msg->code = 0;
 }
 
-static void op_close(mk_msg_t *msg) {
+static void op_close(oa_ipc_msg_t *msg) {
     int rc = net_close((int)msg->words[0]);
     msg->code = rc < 0 ? rc : 0;
 }
 
-static void op_attach(mk_msg_t *msg) {
+static void op_attach(oa_ipc_msg_t *msg) {
     if (msg->words[0] != NET_IPC_MAGIC ||
         msg->words[1] != NET_IPC_VERSION || msg->cap == 0) {
         msg->code = NET_IPC_INVALID;
@@ -115,8 +116,8 @@ static void op_attach(mk_msg_t *msg) {
     unsigned int kind = 0;
     unsigned int object = 0;
     unsigned int rights = 0;
-    if (mk_cap_inspect(msg->cap, &kind, &object, &rights) != 0 ||
-        kind != MK_CAP_OBJ_SHM) {
+    if (rt_cap_inspect(msg->cap, &kind, &object, &rights) != 0 ||
+        kind != OA_CAP_OBJ_SHM) {
         msg->code = NET_IPC_INVALID;
         return;
     }
@@ -127,12 +128,12 @@ static void op_attach(mk_msg_t *msg) {
     }
     int slot = (int)(session - g_sessions);
     if (session->shm_id > 0 && session->va != 0) {
-        (void)mk_shm_unmap(session->shm_id, session->va);
+        (void)rt_shm_unmap(session->shm_id, session->va);
     }
     memset(session, 0, sizeof(*session));
     unsigned int va = NET_IPC_SHM_VA +
                       (unsigned int)slot * NET_IPC_SHM_SIZE;
-    if (mk_shm_map(object, va, MK_SHM_READ | MK_SHM_WRITE) != 0) {
+    if (rt_shm_map(object, va, OA_SHM_READ | OA_SHM_WRITE) != 0) {
         msg->code = NET_IPC_NO_MEMORY;
         return;
     }
@@ -145,7 +146,7 @@ static void op_attach(mk_msg_t *msg) {
     msg->code = 0;
 }
 
-static void op_mac(mk_msg_t *msg) {
+static void op_mac(oa_ipc_msg_t *msg) {
     unsigned char mac[6] = {0, 0, 0, 0, 0, 0};
     int rc = net_mac((int)msg->words[0], mac);
     if (rc != 0) {
@@ -160,7 +161,7 @@ static void op_mac(mk_msg_t *msg) {
     msg->code = 0;
 }
 
-static void op_link(mk_msg_t *msg) {
+static void op_link(oa_ipc_msg_t *msg) {
     unsigned int speed = 0;
     unsigned int duplex = 0;
     int rc = net_link((int)msg->words[0], &speed, &duplex);
@@ -174,7 +175,7 @@ static void op_link(mk_msg_t *msg) {
     msg->code = 0;
 }
 
-static void op_info(mk_msg_t *msg) {
+static void op_info(oa_ipc_msg_t *msg) {
     net_session_t *session = session_find(msg->from);
     if (!session || !session->page) {
         msg->code = NET_IPC_NO_CLIENT;
@@ -194,7 +195,7 @@ static void op_info(mk_msg_t *msg) {
     msg->code = 0;
 }
 
-static void op_stats(mk_msg_t *msg) {
+static void op_stats(oa_ipc_msg_t *msg) {
     net_session_t *session = session_find(msg->from);
     if (!session || !session->page) {
         msg->code = NET_IPC_NO_CLIENT;
@@ -214,7 +215,7 @@ static void op_stats(mk_msg_t *msg) {
     msg->code = 0;
 }
 
-static void op_read(mk_msg_t *msg) {
+static void op_read(oa_ipc_msg_t *msg) {
     net_session_t *session = session_find(msg->from);
     if (!session || !session->page) {
         msg->code = NET_IPC_NO_CLIENT;
@@ -235,7 +236,7 @@ static void op_read(mk_msg_t *msg) {
     msg->code = 0;
 }
 
-static void op_write(mk_msg_t *msg) {
+static void op_write(oa_ipc_msg_t *msg) {
     net_session_t *session = session_find(msg->from);
     if (!session || !session->page) {
         msg->code = NET_IPC_NO_CLIENT;
@@ -258,12 +259,12 @@ static void op_write(mk_msg_t *msg) {
 
 typedef struct {
     unsigned int op;
-    void (*fn)(mk_msg_t *msg);
+    void (*fn)(oa_ipc_msg_t *msg);
 } net_ipc_op_t;
 
 #include "net_ipc_dispatch.generated.h"
 
-static void handle_request(mk_msg_t *msg) {
+static void handle_request(oa_ipc_msg_t *msg) {
     msg->code = 0;
     for (unsigned int i = 0; i < NET_IPC_DISPATCH_COUNT; i++) {
         if (g_net_ipc_dispatch[i].op == (unsigned int)msg->label) {
@@ -277,22 +278,22 @@ static void handle_request(mk_msg_t *msg) {
 int main(void) {
     int dev = net_open(0);
     if (dev < 0) {
-        mk_console_puts("[net] rp1-gem not ready\n");
+        rt_console_puts("[net] rp1-gem not ready\n");
     } else {
         log_hw(dev);
     }
-    if (mk_service_register("net", 1, MK_EP_NET) != 0) {
-        mk_console_puts("[net] service register failed\n");
+    if (oa_service_register("net", 1, OA_EP_NET) != 0) {
+        rt_console_puts("[net] service register failed\n");
     }
     for (;;) {
-        mk_msg_t msg;
-        if (mk_ipc_recv(MK_EP_NET, &msg) < 0) {
+        oa_ipc_msg_t msg;
+        if (rt_ipc_recv(OA_EP_NET, &msg) < 0) {
             break;
         }
         handle_request(&msg);
-        msg.label = MK_OP_REPLY;
-        mk_ipc_reply(&msg);
+        msg.label = OA_IPC_OP_REPLY;
+        rt_ipc_reply(&msg);
     }
-    mk_exit(0);
+    rt_exit(0);
     return 0;
 }

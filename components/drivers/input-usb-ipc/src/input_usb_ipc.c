@@ -11,8 +11,8 @@
 #include "input.h"
 #include "input_ipc.h"
 
-#include "mk.h"
-#include "service.h"
+#include "runtime.h"
+#include "service_client.h"
 
 static int g_bound;
 static int g_endpoint;
@@ -21,11 +21,11 @@ static int g_mouse_ready;
 static unsigned long g_pending;
 
 static int bind_endpoint(int endpoint) {
-    long token = mk_cap_token(MK_CAP_OBJ_ENDPOINT, (unsigned int)endpoint);
+    long token = rt_cap_token(OA_CAP_OBJ_ENDPOINT, (unsigned int)endpoint);
     if (token <= 0) {
         return -2;
     }
-    mk_ipc_bind_cap((unsigned int)endpoint, (unsigned int)token);
+    rt_ipc_bind_cap((unsigned int)endpoint, (unsigned int)token);
     g_endpoint = endpoint;
     g_bound = 1;
     return 0;
@@ -47,7 +47,7 @@ static int ensure_bound(void) {
     return bind_endpoint(OA_INPUT_IPC_DEFAULT_ENDPOINT);
 }
 
-static long input_call(mk_msg_t *msg) {
+static long input_call(oa_ipc_msg_t *msg) {
     if (ensure_bound() != 0) {
         return -2;
     }
@@ -56,11 +56,11 @@ static long input_call(mk_msg_t *msg) {
      * seconds waiting for an input reply.  Fail this poll quickly and retry
      * on the next xserver loop tick. */
     for (int i = 0; i < 8; i++) {
-        rc = mk_ipc_call(g_endpoint, msg);
+        rc = rt_ipc_call(g_endpoint, msg);
         if (rc != -11 && rc != -32) {
             return rc;
         }
-        mk_sleep_ticks(1);
+        rt_sleep_ticks(1);
     }
     return rc;
 }
@@ -70,7 +70,7 @@ int input_init(void) {
 }
 
 int input_poll(void) {
-    mk_msg_t msg;
+    oa_ipc_msg_t msg;
     memset(&msg, 0, sizeof(msg));
     msg.label = OA_INPUT_IPC_OP_POLL;
     long rc = input_call(&msg);
@@ -87,7 +87,7 @@ int input_read(input_event_t *out) {
     if (!out || g_pending == 0) {
         return 0;
     }
-    mk_msg_t msg;
+    oa_ipc_msg_t msg;
     memset(&msg, 0, sizeof(msg));
     msg.label = OA_INPUT_IPC_OP_READ;
     long rc = input_call(&msg);

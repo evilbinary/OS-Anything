@@ -5,7 +5,7 @@
  * Date: 2026-12-25
  *
  * Compact wire protocol shared by EL0 identity/policy/audit services and
- * their clients.  Requests/responses stay inside mk_msg_t.words[10]; strings
+ * their clients.  Requests/responses stay inside oa_ipc_msg_t.words[10]; strings
  * are packed as fixed byte windows (NUL terminated) instead of user pointers.
  */
 
@@ -16,7 +16,7 @@
 
 #define OA_WIRE_WORDS 10
 
-/* Identity service (MK_EP_IDENTITY). */
+/* Identity service (OA_EP_IDENTITY). */
 #define OA_IDW_OP_AUTHENTICATE 1
 #define OA_IDW_OP_SESSION_GET 2
 #define OA_IDW_OP_SESSION_LOCK 3
@@ -28,15 +28,15 @@
 #define OA_IDW_OP_USER_LIST 9
 #define OA_IDW_OP_SESSION_SWITCH 10
 
-/* Policy service (MK_EP_POLICY). */
+/* Policy service (OA_EP_POLICY). */
 #define OA_PLW_OP_CHECK 1
 
-/* Audit service (MK_EP_AUDIT). */
+/* Audit service (OA_EP_AUDIT). */
 #define OA_AUW_OP_EMIT 1
 #define OA_AUW_OP_COUNT 2
 #define OA_AUW_OP_LAST 3
 
-/* Login/session manager service (MK_EP_LOGIN). */
+/* Login/session manager service (OA_EP_LOGIN). */
 #define OA_LGW_OP_LOGIN 1
 #define OA_LGW_OP_LOCK 2
 #define OA_LGW_OP_UNLOCK 3

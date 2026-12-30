@@ -24,6 +24,13 @@ static void service_put_name(mk_msg_t *msg, int first, const char *name) {
     dst[i] = 0;
 }
 
+long oa_service_register(const char *name, int version, int ep) {
+    return oa_service_register_rights(name, version, ep, 0);
+}
+
+long oa_service_register_rights(const char *name, int version, int ep,
+                                unsigned int rights);
+
 long mk_service_register(const char *name, int version, int ep) {
     return mk_service_register_rights(name, version, ep, 0);
 }
@@ -46,6 +53,16 @@ long mk_service_register_rights(const char *name, int version, int ep,
         return rc;
     }
     return (long)msg.code;
+}
+
+long oa_service_register_rights(const char *name, int version, int ep,
+                                unsigned int rights) {
+    return mk_service_register_rights(name, version, ep, rights);
+}
+
+long oa_service_lookup(const char *name, int min_version, int *ep,
+                       int *version) {
+    return mk_service_lookup(name, min_version, ep, version);
 }
 
 long mk_service_lookup(const char *name, int min_version, int *ep,

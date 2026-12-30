@@ -23,7 +23,7 @@ prefix: fs_ipc
 dispatch_type: fs_ipc_op_t
 dispatch_symbol: g_fs_ipc_dispatch
 dispatch_count: FS_IPC_DISPATCH_COUNT
-include: [mk.h]
+include: [oa_ipc.h]
 policy:
   wire_header: fs_ipc_wire.generated.h
   transport: fs_call

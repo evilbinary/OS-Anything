@@ -3,12 +3,12 @@
  * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
  * SPDX-License-Identifier: Apache-2.0
  *
- * WCN6855 endpoint DMA allocator backed by mk_dma_alloc().
+ * WCN6855 endpoint DMA allocator backed by rt_dma_alloc().
  */
 
 #include "wcn_dma.h"
 #include "wcn_util.h"
-#include "mk.h"
+#include "runtime.h"
 
 #include <string.h>
 
@@ -55,21 +55,21 @@ static int arena_alloc(unsigned pool) {
     }
     /* Prefer a 16 MiB-aligned arena so any WCN6855 coherent segment
      * alignment (up to 16 MiB) can be satisfied inside the arena. */
-    long va = mk_dma_alloc(WCN_DMA_ARENA_SIZE, WCN_DMA_ARENA_SIZE);
+    long va = rt_dma_alloc(WCN_DMA_ARENA_SIZE, WCN_DMA_ARENA_SIZE);
     if (va <= 0) {
-        va = mk_dma_alloc(WCN_DMA_ARENA_SIZE, 8u * 1024u * 1024u);
+        va = rt_dma_alloc(WCN_DMA_ARENA_SIZE, 8u * 1024u * 1024u);
     }
     if (va <= 0) {
-        va = mk_dma_alloc(WCN_DMA_ARENA_SIZE, WCN_DMA_BLOCK);
+        va = rt_dma_alloc(WCN_DMA_ARENA_SIZE, WCN_DMA_BLOCK);
     }
     if (va <= 0) {
-        wcn_log("wcn: mk_dma_alloc(%x, align) failed rc=%ld\n",
+        wcn_log("wcn: rt_dma_alloc(%x, align) failed rc=%ld\n",
                 WCN_DMA_ARENA_SIZE, va);
         return -1;
     }
-    long pa = mk_phys((const void *)(uintptr_t)va);
+    long pa = rt_phys((const void *)(uintptr_t)va);
     if (pa <= 0) {
-        wcn_log("wcn: mk_phys failed rc=%ld\n", pa);
+        wcn_log("wcn: rt_phys failed rc=%ld\n", pa);
         return -1;
     }
     if ((uint64_t)pa + WCN_DMA_ARENA_SIZE > 0x100000000ULL) {

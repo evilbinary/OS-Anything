@@ -18,7 +18,7 @@ prefix: gpu_low_ipc
 dispatch_type: gpu_low_ipc_op_t
 dispatch_symbol: g_gpu_low_ipc_dispatch
 dispatch_count: GPU_LOW_IPC_DISPATCH_COUNT
-include: [mk.h, gpu_low_ipc.h]
+include: [oa_ipc.h, gpu_low_ipc.h]
 policy:
   wire_header: gpu_low_ipc_wire.generated.h
   transport: gpu_low_call

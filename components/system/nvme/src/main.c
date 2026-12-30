@@ -11,7 +11,8 @@
 
 #include "block_service.h"
 #include "libuser.h"
-#include "mk.h"
+#include "runtime.h"
+#include "service_client.h"
 #include "oa_app_config.generated.h"
 
 #include <string.h>
@@ -25,7 +26,7 @@
 
 static void nvme_service_log(const char *text) {
     if (text && text[0]) {
-        (void)mk_console_write_async(text, strlen(text));
+        (void)rt_console_write_async(text, strlen(text));
     }
 }
 
@@ -33,12 +34,12 @@ int main(void) {
     char line[160];
     if (block_service_init() != 0) {
         nvme_service_log("[nvme] block init failed\n");
-        mk_exit(1);
+        rt_exit(1);
     }
     int count = block_service_device_count();
     if (count <= 0) {
         nvme_service_log("[nvme] no namespace\n");
-        mk_exit(1);
+        rt_exit(1);
     }
     int has_capacity = 0;
     for (int i = 0; i < count; i++) {
@@ -55,22 +56,22 @@ int main(void) {
     }
     if (!has_capacity) {
         nvme_service_log("[nvme] zero capacity\n");
-        mk_exit(1);
+        rt_exit(1);
     }
-    int ep = OA_APP_ENDPOINT > 0 ? OA_APP_ENDPOINT : MK_EP_BLOCK;
-    if (mk_service_register(OA_APP_NAME, 1, ep) != 0) {
+    int ep = OA_APP_ENDPOINT > 0 ? OA_APP_ENDPOINT : OA_EP_BLOCK;
+    if (oa_service_register(OA_APP_NAME, 1, ep) != 0) {
         nvme_service_log("[nvme] service register failed\n");
     }
     nvme_service_log("[nvme] block service online\n");
     for (;;) {
-        mk_msg_t msg;
-        if (mk_ipc_recv(ep, &msg) < 0) {
+        oa_ipc_msg_t msg;
+        if (rt_ipc_recv(ep, &msg) < 0) {
             break;
         }
         msg.code = block_service_handle(&msg);
-        msg.label = MK_OP_REPLY;
-        mk_ipc_reply(&msg);
+        msg.label = OA_IPC_OP_REPLY;
+        rt_ipc_reply(&msg);
     }
-    mk_exit(0);
+    rt_exit(0);
     return 0;
 }

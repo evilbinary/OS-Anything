@@ -6,6 +6,7 @@
  */
 
 #include "runtime_user.h"
+#include "mk.h"
 
 /* Small free-list/Bitmap allocator over a static EL0 arena.  The VFS keeps
  * per-open OFD records in its runtime-user arena; a bump-only allocator with
@@ -275,18 +276,23 @@ static const oa_fatal_ops_t g_user_fatal_ops = {
     .terminate = user_terminate,
 };
 
-static oa_status_t user_add_iface(oa_runtime_t *rt, oa_u32_t id,
-                                const void *ops) {
-    oa_iface_t iface;
-    oa_status_t rc = iface_init(&iface, id, 1, OA_IFACE_KIND_RUNTIME,
-                              OA_BINDING_DIRECT, ops, 0,
-                              OA_RIGHT_READ | OA_RIGHT_WRITE |
-                                  OA_RIGHT_EXEC | OA_RIGHT_CONTROL);
-    if (rc != OA_OK) {
-        return rc;
-    }
-    return runtime_add_iface(rt, &iface);
+static oa_u64_t user_task_id(void *ctx) {
+    (void)ctx;
+    long pid = mk_getpid();
+    return pid > 0 ? (oa_u64_t)pid : 0;
 }
+
+static oa_u32_t user_cpu_id(void *ctx) {
+    (void)ctx;
+    long cpu = mk_getcpu();
+    return cpu >= 0 && cpu < 0xffffffffL ? (oa_u32_t)cpu : 0;
+}
+
+static const oa_task_ops_t g_user_task_ops = {
+    .size = sizeof(oa_task_ops_t),
+    .task_id = user_task_id,
+    .cpu_id = user_cpu_id,
+};
 
 oa_status_t runtime_user_init(oa_runtime_t *rt, oa_runtime_table_t *table,
                               const runtime_user_config_t *config) {
@@ -316,21 +322,151 @@ oa_status_t runtime_user_init(oa_runtime_t *rt, oa_runtime_table_t *table,
     if (rc != OA_OK) {
         return rc;
     }
-    if ((rc = user_add_iface(rt, OA_IFACE_MEM, &g_user_mem_ops)) != OA_OK ||
-        (rc = user_add_iface(rt, OA_IFACE_SYNC, &g_user_sync_ops)) != OA_OK) {
+    if ((rc = runtime_register_iface(rt, OA_IFACE_MEM, 1,
+                                     &g_user_mem_ops)) != OA_OK ||
+        (rc = runtime_register_iface(rt, OA_IFACE_SYNC, 1,
+                                     &g_user_sync_ops)) != OA_OK ||
+        (rc = runtime_register_iface(rt, OA_IFACE_TASK, 1,
+                                     &g_user_task_ops)) != OA_OK) {
         return rc;
     }
     if (config->now_ns &&
-        (rc = user_add_iface(rt, OA_IFACE_TIME, &g_user_time_ops)) != OA_OK) {
+        (rc = runtime_register_iface(rt, OA_IFACE_TIME, 1,
+                                     &g_user_time_ops)) != OA_OK) {
         return rc;
     }
     if (config->log &&
-        (rc = user_add_iface(rt, OA_IFACE_LOG, &g_user_log_ops)) != OA_OK) {
+        (rc = runtime_register_iface(rt, OA_IFACE_LOG, 1,
+                                     &g_user_log_ops)) != OA_OK) {
         return rc;
     }
     if (config->terminate &&
-        (rc = user_add_iface(rt, OA_IFACE_FATAL, &g_user_fatal_ops)) != OA_OK) {
+        (rc = runtime_register_iface(rt, OA_IFACE_FATAL, 1,
+                                     &g_user_fatal_ops)) != OA_OK) {
         return rc;
     }
     return OA_OK;
+}
+
+static long user_secure_call(unsigned long call, unsigned long info,
+                             unsigned long a, unsigned long b,
+                             unsigned long c, unsigned long *out) {
+    return mk_syscall6(MK_SYS_SECURE_CALL, (long)call, (long)info, (long)a,
+                       (long)b, (long)c, (long)(uintptr_t)out);
+}
+
+static long user_spin_delay_us(unsigned long microseconds) {
+    return mk_syscall6(MK_SYS_SPIN_DELAY_US, (long)microseconds, 0, 0, 0, 0,
+                       0);
+}
+
+static const oa_runtime_backend_t g_user_backend = {
+    .size = sizeof(oa_runtime_backend_t),
+    .console_puts = mk_console_puts,
+    .console_write = mk_console_write,
+    .console_write_async = mk_console_write_async,
+    .monotonic_ms = mk_monotonic_ms,
+    .clock_get = mk_clock_get,
+    .clock_rpc = mk_clock_rpc,
+    .sleep_ticks = mk_sleep_ticks,
+    .sleep = mk_sleep,
+    .yield = mk_yield,
+    .getpid = mk_getpid,
+    .getuid = mk_getuid,
+    .cpu_count = mk_cpu_count,
+    .task_info = mk_task_info,
+    .set_affinity = mk_set_affinity,
+    .smp_debug = mk_smp_debug,
+    .reboot = mk_reboot,
+    .kill = mk_kill,
+    .kill_sig = mk_kill_sig,
+    .spawn = mk_spawn,
+    .spawn_user = mk_spawn_user,
+    .exec_image = mk_exec_image,
+    .exec_image_args = mk_exec_image_args,
+    .exit = mk_exit,
+    .mmap = mk_mmap,
+    .munmap = mk_munmap,
+    .map_device = mk_map_device,
+    .map_noncache = mk_map_noncache,
+    .map_phys = mk_map_phys,
+    .phys = mk_phys,
+    .dma_alloc = mk_dma_alloc,
+    .unmap_phys = mk_unmap_phys,
+    .cache_flush = mk_cache_flush,
+    .ipc_call = mk_ipc_call,
+    .ipc_send = mk_ipc_send,
+    .ipc_recv = mk_ipc_recv,
+    .ipc_try_recv = mk_ipc_try_recv,
+    .ipc_reply = mk_ipc_reply,
+    .ipc_bind_cap = mk_ipc_bind_cap,
+    .cap_token = mk_cap_token,
+    .cap_inspect = mk_cap_inspect,
+    .cap_transfer = mk_cap_transfer,
+    .cap_grant = mk_cap_grant,
+    .cap_revoke = mk_cap_revoke,
+    .cap_revoke_endpoint = mk_cap_revoke_endpoint,
+    .cap_revoke_token = mk_cap_revoke_token,
+    .endpoint_owner = mk_endpoint_owner,
+    .shm_map = mk_shm_map,
+    .shm_unmap = mk_shm_unmap,
+    .shm_phys = mk_shm_phys,
+    .irq_attach = mk_irq_attach,
+    .wait = mk_wait,
+    .secure_call = user_secure_call,
+    .spin_delay_us = user_spin_delay_us,
+};
+
+#define RUNTIME_USER_DEFAULT_ARENA (1024UL * 1024UL)
+
+static oa_runtime_t g_default_rt;
+static oa_runtime_table_t g_default_caps;
+static int g_default_ready;
+
+static oa_u64_t user_default_now_ns(void *ctx) {
+    (void)ctx;
+    long ms = mk_monotonic_ms();
+    return ms > 0 ? (oa_u64_t)(unsigned long)ms * 1000000ULL : 0;
+}
+
+static void user_default_log(void *ctx, const oa_u8_t *data, oa_u64_t len) {
+    (void)ctx;
+    if (data && len) {
+        (void)mk_console_write_async((const char *)data, (unsigned long)len);
+    }
+}
+
+static void user_default_terminate(void *ctx, const oa_u8_t *msg,
+                                   oa_u64_t len) {
+    (void)ctx;
+    if (msg && len) {
+        (void)mk_console_write_async((const char *)msg, (unsigned long)len);
+    }
+    mk_exit(1);
+}
+
+void runtime_bootstrap(void) {
+    if (g_default_ready) {
+        return;
+    }
+    g_default_ready = 1;
+    long arena = mk_mmap(0, (long)RUNTIME_USER_DEFAULT_ARENA, 1 | 2, 0, -1, 0);
+    if (arena <= 0) {
+        return;
+    }
+    runtime_user_config_t config = {
+        .arena = (void *)(unsigned long)arena,
+        .arena_size = RUNTIME_USER_DEFAULT_ARENA,
+        .log = user_default_log,
+        .now_ns = user_default_now_ns,
+        .terminate = user_default_terminate,
+    };
+    if (runtime_user_init(&g_default_rt, &g_default_caps, &config) == OA_OK) {
+        (void)runtime_register_default(&g_default_rt);
+    }
+}
+
+const oa_runtime_backend_t *runtime_backend_provider(void) {
+    runtime_bootstrap();
+    return &g_user_backend;
 }

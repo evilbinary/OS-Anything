@@ -25,7 +25,7 @@ prefix: gpio_ipc
 dispatch_type: gpio_ipc_op_t
 dispatch_symbol: g_gpio_ipc_dispatch
 dispatch_count: GPIO_IPC_DISPATCH_COUNT
-include: [mk.h, gpio_ipc.h]
+include: [oa_ipc.h, gpio_ipc.h]
 policy:
   wire_header: gpio_ipc_wire.generated.h
   transport: gpio_call

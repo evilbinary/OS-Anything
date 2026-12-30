@@ -25,7 +25,7 @@
 #include "gpu_internal.h"
 #include "fs.h"
 #include "libuser.h"
-#include "mk.h"
+#include "runtime.h"
 
 #include <stdarg.h>
 #include <stdbool.h>
@@ -498,7 +498,7 @@ void gpu_delay_us(unsigned microseconds) {
     }
     if (microseconds >= 1000u) {
         unsigned long ticks = (microseconds + 999u) / 1000u;
-        if (mk_sleep_ticks(ticks) == 0) {
+        if (rt_sleep_ticks(ticks) == 0) {
             return;
         }
     }
@@ -516,7 +516,7 @@ void gpu_delay_us(unsigned microseconds) {
         return;
     }
     if (microseconds >= 1000u) {
-        (void)mk_sleep_ticks((unsigned long)((microseconds + 999u) / 1000u));
+        (void)rt_sleep_ticks((unsigned long)((microseconds + 999u) / 1000u));
     }
 }
 
@@ -550,7 +550,7 @@ void gpu_log(const char *format, ...) {
         used += add;
     }
     if (used > 0) {
-        (void)mk_console_write(line, (unsigned long)used);
+        (void)rt_console_write(line, (unsigned long)used);
         for (int i = 0; i < used && g_log_len < sizeof(g_log_buf); i++) {
             g_log_buf[g_log_len++] = line[i];
         }
@@ -1026,12 +1026,12 @@ static uint32_t g_gpu_dma_arena_used;
 
 static int gpu_dma_alloc_direct(gpu_dma_buf_t *buf, uint32_t rounded,
                                 unsigned long align, const char *name) {
-    long va = mk_dma_alloc(rounded, align);
+    long va = rt_dma_alloc(rounded, align);
     if (va <= 0) {
         gpu_log("dma %s alloc 0x%x failed (%ld)\n", name, rounded, va);
         return -1;
     }
-    long pa = mk_phys((const void *)(uintptr_t)va);
+    long pa = rt_phys((const void *)(uintptr_t)va);
     if (pa <= 0) {
         gpu_log("dma %s phys failed (%ld)\n", name, pa);
         return -1;
@@ -1049,12 +1049,12 @@ static int gpu_dma_arena_ensure(void) {
     if (g_gpu_dma_arena.va) {
         return 0;
     }
-    long va = mk_dma_alloc(GPU_DMA_ARENA_SIZE, 1024u * 1024u);
+    long va = rt_dma_alloc(GPU_DMA_ARENA_SIZE, 1024u * 1024u);
     if (va <= 0) {
         gpu_log("dma arena alloc failed (%ld)\n", va);
         return -1;
     }
-    long pa = mk_phys((const void *)(uintptr_t)va);
+    long pa = rt_phys((const void *)(uintptr_t)va);
     if (pa <= 0) {
         gpu_log("dma arena phys failed (%ld)\n", pa);
         return -1;
@@ -2048,7 +2048,7 @@ int gpu_ring_wait_seq(uint32_t seq, uint32_t timeout_ms) {
     if (timeout_ms == 0) {
         return gpu_ring_seq_done(seq) ? 0 : -11;
     }
-    uint64_t start = (uint64_t)mk_monotonic_ms();
+    uint64_t start = (uint64_t)rt_monotonic_ms();
     uint64_t deadline = 0;
     if (timeout_ms != 0xffffffffu) {
         deadline = start + timeout_ms;
@@ -2059,7 +2059,7 @@ int gpu_ring_wait_seq(uint32_t seq, uint32_t timeout_ms) {
             return 0;
         }
         if (deadline != 0) {
-            uint64_t now = (uint64_t)mk_monotonic_ms();
+            uint64_t now = (uint64_t)rt_monotonic_ms();
             if (now >= deadline) {
                 gpu_log("ring wait timeout seq=%u scratch=0x%08x rptr=0x%08x "
                         "wptr=0x%08x int=0x%08x fault=0x%08x\n",
@@ -2085,7 +2085,7 @@ static int gpu_ring_reserve(uint32_t needed, unsigned int timeout_ms) {
         needed >= CORE_RING_WORDS / 2u) {
         return -1;
     }
-    uint64_t start = (uint64_t)mk_monotonic_ms();
+    uint64_t start = (uint64_t)rt_monotonic_ms();
     uint64_t deadline = start + timeout_ms;
     for (;;) {
         uint32_t wptr = g_ring_wptr & (CORE_RING_WORDS - 1u);
@@ -2108,7 +2108,7 @@ static int gpu_ring_reserve(uint32_t needed, unsigned int timeout_ms) {
             }
             return 0;
         }
-        if ((uint64_t)mk_monotonic_ms() >= deadline) {
+        if ((uint64_t)rt_monotonic_ms() >= deadline) {
             gpu_log("ring reserve timeout needed=%u used=%u rptr=0x%08x "
                     "wptr=0x%08x int=0x%08x fault=0x%08x\n",
                     needed, used, rptr, core_rd(CORE_CP_RB_WPTR),
@@ -2335,8 +2335,7 @@ static int gpu_scm_call(uint32_t fn, uint32_t info, uint64_t a, uint64_t b,
     unsigned long x0 = 0x42000000UL | fn;
     long rc = 0;
     for (int retry = 0; retry < 20; retry++) {
-        rc = mk_syscall6(MK_SYS_SECURE_CALL, (long)x0, (long)info, (long)a,
-                         (long)b, (long)c, (long)(uintptr_t)out);
+        rc = rt_secure_call(x0, info, a, b, c, out);
         if (rc != -12) {
             break;
         }
@@ -2896,7 +2895,7 @@ static int gpu_core_init(void) {
 
 static int map_region(unsigned long pa, unsigned long size, uintptr_t *out,
                       const char *name) {
-    long va = mk_map_device(pa, size);
+    long va = rt_map_device(pa, size);
     if (va <= 0) {
         gpu_log("map %s 0x%08lx size 0x%lx failed (%ld)\n", name, pa, size,
                 va);
@@ -2928,7 +2927,7 @@ static int gpu_sc8280xp_init_instance(int instance) {
 
     (void)map_region(ADRENO_GCC_PHY, ADRENO_GCC_SIZE, &g_gcc_va, "gcc");
     (void)map_region(ADRENO_PDC_PHY, ADRENO_PDC_SIZE, &g_pdc_va, "gmu-pdc");
-    long cmd_db = mk_map_noncache(ADRENO_CMD_DB_PHY, ADRENO_CMD_DB_SIZE);
+    long cmd_db = rt_map_noncache(ADRENO_CMD_DB_PHY, ADRENO_CMD_DB_SIZE);
     if (cmd_db > 0) {
         g_cmd_db_va = (uintptr_t)cmd_db;
     } else {

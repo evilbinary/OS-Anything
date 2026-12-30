@@ -20,7 +20,8 @@
 #include "fan.h"
 #include "fan_ipc.h"
 #include "libuser.h"
-#include "mk.h"
+#include "runtime.h"
+#include "service_client.h"
 #include "fan_ipc_wire.generated.h"
 
 #define FAN_TEMP_STEPS 4
@@ -72,7 +73,7 @@ static void fan_log_state(int force) {
     } else {
         return;
     }
-    mk_console_puts(buf);
+    rt_console_puts(buf);
 }
 
 static void fan_control_step(int log_always) {
@@ -106,7 +107,7 @@ static void fan_control_step(int log_always) {
     }
 }
 
-static void op_open(mk_msg_t *msg) {
+static void op_open(oa_ipc_msg_t *msg) {
     char name[FAN_IPC_NAME_MAX];
     if (fan_ipc_decode_open_name(msg, name, sizeof(name)) < 0) {
         msg->code = FAN_IPC_INVALID;
@@ -121,12 +122,12 @@ static void op_open(mk_msg_t *msg) {
     msg->code = 0;
 }
 
-static void op_close(mk_msg_t *msg) {
+static void op_close(oa_ipc_msg_t *msg) {
     int rc = fan_close((int)msg->words[0]);
     msg->code = rc < 0 ? rc : 0;
 }
 
-static void op_set_level(mk_msg_t *msg) {
+static void op_set_level(oa_ipc_msg_t *msg) {
     int dev = (int)msg->words[0];
     unsigned int level = (unsigned int)msg->words[1];
     int rc = fan_set_level(dev, level);
@@ -136,7 +137,7 @@ static void op_set_level(mk_msg_t *msg) {
     msg->code = rc < 0 ? rc : 0;
 }
 
-static void op_get_level(mk_msg_t *msg) {
+static void op_get_level(oa_ipc_msg_t *msg) {
     unsigned int level = 0;
     int rc = fan_get_level((int)msg->words[0], &level);
     if (rc < 0) {
@@ -147,7 +148,7 @@ static void op_get_level(mk_msg_t *msg) {
     msg->code = 0;
 }
 
-static void op_get_temp(mk_msg_t *msg) {
+static void op_get_temp(oa_ipc_msg_t *msg) {
     int mc = 0;
     int rc = fan_get_temp((int)msg->words[0], &mc);
     if (rc < 0) {
@@ -160,12 +161,12 @@ static void op_get_temp(mk_msg_t *msg) {
 
 typedef struct {
     unsigned int op;
-    void (*fn)(mk_msg_t *msg);
+    void (*fn)(oa_ipc_msg_t *msg);
 } fan_ipc_op_t;
 
 #include "fan_ipc_dispatch.generated.h"
 
-static void handle_request(mk_msg_t *msg) {
+static void handle_request(oa_ipc_msg_t *msg) {
     msg->code = 0;
     for (unsigned int i = 0; i < FAN_IPC_DISPATCH_COUNT; i++) {
         if (g_fan_ipc_dispatch[i].op == (unsigned int)msg->label) {
@@ -179,24 +180,24 @@ static void handle_request(mk_msg_t *msg) {
 int main(void) {
     g_fan_dev = fan_open(0);
     if (g_fan_dev < 0) {
-        mk_console_puts("[fan] open failed\n");
-        mk_exit(1);
+        rt_console_puts("[fan] open failed\n");
+        rt_exit(1);
         return 1;
     }
     fan_control_step(1);
-    if (mk_service_register("fan", 1, MK_EP_FAN) != 0) {
-        mk_console_puts("[fan] service register failed\n");
+    if (oa_service_register("fan", 1, OA_EP_FAN) != 0) {
+        rt_console_puts("[fan] service register failed\n");
     }
     unsigned long elapsed = 0;
     for (;;) {
-        mk_msg_t msg;
-        while (mk_ipc_try_recv(MK_EP_FAN, &msg) == 0) {
+        oa_ipc_msg_t msg;
+        while (rt_ipc_try_recv(OA_EP_FAN, &msg) == 0) {
             handle_request(&msg);
-            msg.label = MK_OP_REPLY;
-            mk_ipc_reply(&msg);
+            msg.label = OA_IPC_OP_REPLY;
+            rt_ipc_reply(&msg);
         }
-        if (mk_sleep_ticks(FAN_SLEEP_SLICE_TICKS) < 0) {
-            mk_yield();
+        if (rt_sleep_ticks(FAN_SLEEP_SLICE_TICKS) < 0) {
+            rt_yield();
         }
         elapsed += FAN_SLEEP_SLICE_TICKS;
         if (elapsed >= FAN_CTRL_TICKS) {
@@ -204,6 +205,6 @@ int main(void) {
             fan_control_step(0);
         }
     }
-    mk_exit(0);
+    rt_exit(0);
     return 0;
 }

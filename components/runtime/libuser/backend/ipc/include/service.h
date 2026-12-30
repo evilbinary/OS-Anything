@@ -11,6 +11,7 @@
 #define OA_LIBUSER_SERVICE_H
 
 #include "service_cap.h"
+#include "service_client.h"
 
 #define MK_SERVICE_NAME_MAX 23
 #define MK_SERVICE_MAX 8
@@ -36,11 +37,6 @@ long mk_service_restart(const char *name);
 long mk_service_list(int index, char *name, unsigned long max,
                      int *version, int *ep);
 long mk_service_list_info(int index, service_info_t *out);
-
-int oa_service_cap_request(const char *name, int min_version,
-                           unsigned int rights, service_cap_handle_t *out);
-int oa_service_open(const char *name, int min_version, unsigned int rights,
-                    oa_iface_t *out);
 
 typedef struct {
     long (*write)(void *ctx, const char *text, unsigned long len);

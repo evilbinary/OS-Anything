@@ -231,39 +231,12 @@ static const oa_mem_ops_t g_mono_posix_mem_ops = {
     .free = mono_posix_mem_free,
 };
 
-static oa_status_t mono_posix_rt_get_iface(oa_runtime_t *rt, oa_u32_t id,
-                                           oa_u32_t index, oa_iface_t *out) {
-    (void)rt;
-    if (!out || id != OA_IFACE_MEM || index != 0) {
-        return OA_ENOENT;
-    }
-    memset(out, 0, sizeof(*out));
-    out->id = OA_IFACE_MEM;
-    out->ops = &g_mono_posix_mem_ops;
-    out->ctx = 0;
-    return OA_OK;
-}
-
-static const oa_runtime_ops_t g_mono_posix_rt_ops = {
-    .size = sizeof(oa_runtime_ops_t),
-    .abi_version = 1,
-    .get_iface = mono_posix_rt_get_iface,
-    .count_iface = 0,
-};
-
-static oa_runtime_t g_mono_posix_runtime = {
-    .ops = &g_mono_posix_rt_ops,
-    .ctx = 0,
-    .ifaces = 0,
-};
-
 /* VFS core resolves its node/fd-table allocator from runtime.v1's memory
  * iface.  monolithic kernel-pro does not instantiate runtime-kernel (it
- * depends on the legacy process.v1), so the POSIX personality supplies a
- * minimal pmm-backed runtime default for the linked VFS core. */
-oa_runtime_t *runtime_default(void) {
-    return &g_mono_posix_runtime;
-}
+ * depends on the legacy process.v1), so mono_posix_init() registers a
+ * pmm-backed memory iface with runtime-core before vfs_init(). */
+static oa_runtime_t g_mono_posix_runtime;
+static oa_runtime_table_t g_mono_posix_caps;
 
 static int mono_posix_align_len(long len, unsigned long *out) {
     if (len <= 0) {
@@ -1482,6 +1455,11 @@ static void mono_posix_seed_user_elf(void) {
 }
 
 int mono_posix_init(void) {
+    if (runtime_init(&g_mono_posix_runtime, &g_mono_posix_caps) != OA_OK ||
+        runtime_register_iface(&g_mono_posix_runtime, OA_IFACE_MEM, 1,
+                               &g_mono_posix_mem_ops) != OA_OK) {
+        return OA_POSIX_EINVAL;
+    }
     if (vfs_init() != 0) {
         return OA_POSIX_EINVAL;
     }

@@ -13,28 +13,29 @@
 #include "gpio.h"
 #include "gpio_ipc.h"
 #include "libuser.h"
-#include "mk.h"
+#include "runtime.h"
+#include "service_client.h"
 #include "gpio_ipc_wire.generated.h"
 
-static void op_config(mk_msg_t *msg) {
+static void op_config(oa_ipc_msg_t *msg) {
     gpio_config((unsigned int)msg->words[0], (unsigned int)msg->words[1],
                 (unsigned int)msg->words[2]);
     msg->code = 0;
 }
 
-static void op_pull(mk_msg_t *msg) {
+static void op_pull(oa_ipc_msg_t *msg) {
     gpio_pull((unsigned int)msg->words[0], (unsigned int)msg->words[1],
               (unsigned int)msg->words[2]);
     msg->code = 0;
 }
 
-static void op_output(mk_msg_t *msg) {
+static void op_output(oa_ipc_msg_t *msg) {
     gpio_output((unsigned int)msg->words[0], (unsigned int)msg->words[1],
                 (unsigned int)msg->words[2]);
     msg->code = 0;
 }
 
-static void op_input(mk_msg_t *msg) {
+static void op_input(oa_ipc_msg_t *msg) {
     msg->words[0] = gpio_input((unsigned int)msg->words[0],
                                (unsigned int)msg->words[1]);
     msg->code = 0;
@@ -42,12 +43,12 @@ static void op_input(mk_msg_t *msg) {
 
 typedef struct {
     unsigned int op;
-    void (*fn)(mk_msg_t *msg);
+    void (*fn)(oa_ipc_msg_t *msg);
 } gpio_ipc_op_t;
 
 #include "gpio_ipc_dispatch.generated.h"
 
-static void handle_request(mk_msg_t *msg) {
+static void handle_request(oa_ipc_msg_t *msg) {
     msg->code = 0;
     for (unsigned int i = 0; i < GPIO_IPC_DISPATCH_COUNT; i++) {
         if (g_gpio_ipc_dispatch[i].op == (unsigned int)msg->label) {
@@ -65,19 +66,19 @@ int main(void) {
     oa_snprintf(line, sizeof(line),
                 "[gpio] rp1 online pins 0-53 (gpio14=%u gpio15=%u)\n", pin14,
                 pin15);
-    mk_console_puts(line);
-    if (mk_service_register("gpio", 1, MK_EP_GPIO) != 0) {
-        mk_console_puts("[gpio] service register failed\n");
+    rt_console_puts(line);
+    if (oa_service_register("gpio", 1, OA_EP_GPIO) != 0) {
+        rt_console_puts("[gpio] service register failed\n");
     }
     for (;;) {
-        mk_msg_t msg;
-        if (mk_ipc_recv(MK_EP_GPIO, &msg) < 0) {
+        oa_ipc_msg_t msg;
+        if (rt_ipc_recv(OA_EP_GPIO, &msg) < 0) {
             break;
         }
         handle_request(&msg);
-        msg.label = MK_OP_REPLY;
-        mk_ipc_reply(&msg);
+        msg.label = OA_IPC_OP_REPLY;
+        rt_ipc_reply(&msg);
     }
-    mk_exit(0);
+    rt_exit(0);
     return 0;
 }

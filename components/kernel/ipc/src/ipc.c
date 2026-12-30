@@ -346,7 +346,7 @@ static long ipc_send_common(long ep, long msg_ptr, int oneway) {
     if (endpoint->recv_wait > 0) {
         deliver_waiter(endpoint);
     } else {
-        process_raise_event(owner, OA_IPC_EVENT);
+        process_raise_event(owner, OA_EVENT_IPC);
     }
     return 0;
 }
@@ -360,7 +360,7 @@ long ipc_call(long ep, long msg_ptr) {
 }
 
 /* One-way asynchronous send: queue the message and wake the endpoint owner
- * via OA_IPC_EVENT instead of blocking the sender for a reply. */
+ * via OA_EVENT_IPC instead of blocking the sender for a reply. */
 long ipc_send(long ep, long msg_ptr) {
     return ipc_send_common(ep, msg_ptr, 1);
 }
@@ -391,7 +391,7 @@ int ipc_kernel_post_async(unsigned int ep, unsigned long label,
         if (endpoint->recv_wait > 0) {
             deliver_waiter(endpoint);
         } else {
-            process_raise_event(endpoint->owner, OA_IPC_EVENT);
+            process_raise_event(endpoint->owner, OA_EVENT_IPC);
         }
     }
     return rc;
@@ -421,7 +421,7 @@ static long ipc_recv_common(long ep, long msg_ptr, int block) {
         if (!entry.oneway) {
             reply_push(endpoint, entry.sender, entry.sender_va);
         }
-        process_take_events(pid, OA_IPC_EVENT);
+        process_take_events(pid, OA_EVENT_IPC);
         return 0;
     }
     if (!block) {

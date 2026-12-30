@@ -25,7 +25,7 @@ prefix: fan_ipc
 dispatch_type: fan_ipc_op_t
 dispatch_symbol: g_fan_ipc_dispatch
 dispatch_count: FAN_IPC_DISPATCH_COUNT
-include: [mk.h, fan_ipc.h]
+include: [oa_ipc.h, fan_ipc.h]
 policy:
   wire_header: fan_ipc_wire.generated.h
   transport: fan_call

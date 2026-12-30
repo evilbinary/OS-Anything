@@ -11,7 +11,7 @@
 
 #include "fs.h"
 #include "libuser.h"
-#include "mk.h"
+#include "runtime.h"
 #include "oa_config.h"
 
 #define LOG_BUF_SIZE 65536UL
@@ -122,22 +122,22 @@ int main(void) {
     if (!g_path) {
         g_path = oa_instance_config_get("log", "log_file");
     }
-    long last_flush_ms = mk_monotonic_ms();
+    long last_flush_ms = rt_monotonic_ms();
     for (;;) {
-        mk_msg_t msg;
+        oa_ipc_msg_t msg;
         int got = 0;
-        while (got < 64 && mk_ipc_try_recv(MK_EP_LOG, &msg) == 0) {
+        while (got < 64 && rt_ipc_try_recv(OA_EP_LOG, &msg) == 0) {
             got++;
-            if (msg.label == MK_OP_LOG_WRITE) {
+            if (msg.label == OA_IPC_OP_LOG_WRITE) {
                 unsigned long len = msg.words[0];
-                unsigned long max = (MK_MSG_WORDS - 1) * sizeof(unsigned long);
+                unsigned long max = (OA_IPC_MSG_WORDS - 1) * sizeof(unsigned long);
                 if (len > max) {
                     len = max;
                 }
                 log_append((const char *)&msg.words[1], len);
             }
         }
-        long now = mk_monotonic_ms();
+        long now = rt_monotonic_ms();
         if (g_len >= LOG_FLUSH_BYTES ||
             (g_len > 0 && now > 0 && last_flush_ms > 0 &&
              now - last_flush_ms >= LOG_SYNC_MS) ||
@@ -148,7 +148,7 @@ int main(void) {
             }
         }
         if (got == 0) {
-            mk_sleep_ticks(20);
+            rt_sleep_ticks(20);
         }
     }
     return 0;

@@ -14,7 +14,7 @@
 
 #include "gpio_ops.h"
 #include "gpio_sc8280xp.h"
-#include "mk.h"
+#include "runtime.h"
 
 #include <stdint.h>
 
@@ -40,7 +40,7 @@ static int tlmm_ensure(void) {
     if (g_tlmm) {
         return 0;
     }
-    long mapped = mk_map_device(GPIO_SC8280XP_BASE, GPIO_SC8280XP_SIZE);
+    long mapped = rt_map_device(GPIO_SC8280XP_BASE, GPIO_SC8280XP_SIZE);
     if (mapped <= 0) {
         return -1;
     }

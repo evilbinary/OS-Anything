@@ -5,31 +5,10 @@
  * Date: 2026-12-12
  */
 
-#ifndef OA_IPC_H
-#define OA_IPC_H
+#ifndef OA_KERNEL_IPC_H
+#define OA_KERNEL_IPC_H
 
-/* 10 words gives fs.v1 paths up to 72/80 bytes on both 32-bit and 64-bit
- * targets without changing the per-op word layout. */
-#define OA_IPC_MSG_WORDS 10
-#define OA_IPC_MAX_ENDPOINTS 32
-
-#define OA_IPC_EPIPE (-32)
-#define OA_IPC_EAGAIN (-11)
-#define OA_IPC_EBUSY (-16)
-#define OA_IPC_EINVAL (-22)
-
-#define OA_IPC_EVENT (1UL << 0)
-
-typedef struct {
-    unsigned long label;
-    unsigned long words[OA_IPC_MSG_WORDS];
-    long from;
-    long code;
-    unsigned int rights;
-    unsigned int reserved;
-    unsigned int cap;
-    unsigned int uid;   /* kernel-filled sender uid */
-} oa_ipc_msg_t;
+#include "oa_ipc.h"
 
 int ipc_init(void);
 int ipc_create(unsigned int ep, int owner);

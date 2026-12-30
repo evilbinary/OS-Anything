@@ -5,26 +5,27 @@
  * Date: 2026-12-12
  *
  * User-space console built on serial.v1.  The kernel maps the UART MMIO page
- * at 0x48600000, routes the UART IRQ and raises MK_EVENT_UART for this owner;
+ * at 0x48600000, routes the UART IRQ and raises OA_EVENT_UART for this owner;
  * the PL011 register access itself comes from the uart-pl011 user driver.
  */
 
 #include "fb_console.h"
 #include "libuser.h"
-#include "mk.h"
+#include "runtime.h"
+#include "service_client.h"
 #include "oa_config.h"
 #include "serial.h"
 
 #define UART_BASE 0x48600000UL
 #define UART_RX_SIZE 2048
-#define CONSOLE_LINE_MAX ((MK_MSG_WORDS - 1) * sizeof(unsigned long))
+#define CONSOLE_LINE_MAX ((OA_IPC_MSG_WORDS - 1) * sizeof(unsigned long))
 
 static unsigned char g_rx[UART_RX_SIZE];
 static unsigned int g_rx_head;
 static unsigned int g_rx_tail;
 
 static int g_read_pending;
-static mk_msg_t g_read_msg;
+static oa_ipc_msg_t g_read_msg;
 static char g_read_line[CONSOLE_LINE_MAX];
 static unsigned long g_read_len;
 static unsigned long g_read_max;
@@ -35,14 +36,14 @@ static void uart_write(const char *text, unsigned long len) {
 }
 
 static void log_forward(const char *text, unsigned long len) {
-    unsigned long max = (MK_MSG_WORDS - 1) * sizeof(unsigned long);
+    unsigned long max = (OA_IPC_MSG_WORDS - 1) * sizeof(unsigned long);
     while (len > 0) {
         unsigned long chunk = len > max ? max : len;
-        mk_msg_t msg;
+        oa_ipc_msg_t msg;
         memset(&msg, 0, sizeof(msg));
-        msg.label = MK_OP_LOG_WRITE;
-        mk_msg_set(&msg, text, chunk);
-        long rc = mk_ipc_send(MK_EP_LOG, &msg);
+        msg.label = OA_IPC_OP_LOG_WRITE;
+        oa_ipc_msg_set(&msg, text, chunk);
+        long rc = rt_ipc_send(OA_EP_LOG, &msg);
         if (rc < 0) {
             return;
         }
@@ -89,13 +90,13 @@ static void uart_rx_disable(void) {
     serial_rx_irq_disable();
 }
 
-static void console_write(mk_msg_t *msg) {
+static void console_write(oa_ipc_msg_t *msg) {
     unsigned long len = msg->words[0];
-    if (len > (MK_MSG_WORDS - 1) * sizeof(unsigned long)) {
-        len = (MK_MSG_WORDS - 1) * sizeof(unsigned long);
+    if (len > (OA_IPC_MSG_WORDS - 1) * sizeof(unsigned long)) {
+        len = (OA_IPC_MSG_WORDS - 1) * sizeof(unsigned long);
     }
     console_emit((const char *)&msg->words[1], len);
-    msg->label = MK_OP_REPLY;
+    msg->label = OA_IPC_OP_REPLY;
     msg->words[0] = len;
 }
 
@@ -103,13 +104,13 @@ static void console_finish_read(void) {
     if (!g_read_pending) {
         return;
     }
-    g_read_msg.label = MK_OP_REPLY;
+    g_read_msg.label = OA_IPC_OP_REPLY;
     g_read_msg.words[0] = g_read_len;
     if (g_read_len > 0) {
         memcpy(&g_read_msg.words[1], g_read_line, g_read_len);
     }
     g_read_pending = 0;
-    mk_ipc_reply(&g_read_msg);
+    rt_ipc_reply(&g_read_msg);
 }
 
 static void console_process_input(void) {
@@ -141,9 +142,9 @@ static void console_process_input(void) {
     }
 }
 
-static int console_read_begin(mk_msg_t *msg) {
+static int console_read_begin(oa_ipc_msg_t *msg) {
     if (g_read_pending) {
-        msg->label = MK_OP_REPLY;
+        msg->label = OA_IPC_OP_REPLY;
         msg->words[0] = 0;
         return 1;
     }
@@ -187,7 +188,7 @@ static void format_utc_date(long long ms, char *out, unsigned long cap) {
 }
 
 int main(void) {
-    mk_msg_t msg;
+    oa_ipc_msg_t msg;
 
     serial_init_with_base(UART_BASE, 0);
     int fb_debug = oa_instance_config_get_int("console", "config.fb_debug", -1);
@@ -207,47 +208,47 @@ int main(void) {
     int online_len = oa_snprintf(
         online, sizeof(online),
         "[console] microkernel console online t=%ldms date=%s\n",
-        mk_monotonic_ms(), date);
+        rt_monotonic_ms(), date);
     if (online_len > 0) {
         unsigned long n = (unsigned long)online_len < sizeof(online)
                               ? (unsigned long)online_len
                               : sizeof(online) - 1;
         console_emit(online, n);
     }
-    mk_service_register("console", 1, MK_EP_CONSOLE);
+    oa_service_register("console", 1, OA_EP_CONSOLE);
     uart_rx_enable();
-    long irq = mk_irq_attach(MK_IRQ_ROLE_UART, MK_EVENT_UART);
+    long irq = rt_irq_attach(OA_IRQ_ROLE_UART, OA_EVENT_UART);
     if (irq < 0) {
         static const char no_irq[] = "[console] irq attach failed\n";
         console_emit(no_irq, sizeof(no_irq) - 1);
     }
     for (;;) {
-        unsigned long events = mk_wait(MK_EVENT_IPC | MK_EVENT_UART);
-        if (events & MK_EVENT_UART) {
+        unsigned long events = rt_wait(OA_EVENT_IPC | OA_EVENT_UART);
+        if (events & OA_EVENT_UART) {
             uart_drain();
             console_process_input();
         }
-        if ((events & MK_EVENT_IPC) == 0) {
+        if ((events & OA_EVENT_IPC) == 0) {
             continue;
         }
-        while (mk_ipc_try_recv(MK_EP_CONSOLE, &msg) == 0) {
-            if (msg.label == MK_OP_CONSOLE_WRITE) {
+        while (rt_ipc_try_recv(OA_EP_CONSOLE, &msg) == 0) {
+            if (msg.label == OA_IPC_OP_CONSOLE_WRITE) {
                 console_write(&msg);
-                mk_ipc_reply(&msg);
-            } else if (msg.label == MK_OP_CONSOLE_WRITE_ASYNC) {
+                rt_ipc_reply(&msg);
+            } else if (msg.label == OA_IPC_OP_CONSOLE_WRITE_ASYNC) {
                 console_write(&msg);
                 /* one-way send: no reply slot exists */
-            } else if (msg.label == MK_OP_CONSOLE_READ) {
+            } else if (msg.label == OA_IPC_OP_CONSOLE_READ) {
                 if (console_read_begin(&msg)) {
-                    mk_ipc_reply(&msg);
+                    rt_ipc_reply(&msg);
                 }
             } else {
-                msg.label = MK_OP_REPLY;
+                msg.label = OA_IPC_OP_REPLY;
                 msg.words[0] = (unsigned long)-1;
-                mk_ipc_reply(&msg);
+                rt_ipc_reply(&msg);
             }
         }
     }
-    mk_exit(0);
+    rt_exit(0);
     return 0;
 }

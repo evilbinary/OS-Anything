@@ -12,15 +12,12 @@
 #include "fs_ipc.h"
 #include "fs_ipc_wire.generated.h"
 #include "fat32.h"
-#include "mk.h"
-#include "runtime_user.h"
+#include "runtime.h"
+#include "service_client.h"
 #include "vfs.h"
 
 #define VFS_CLIENT_MAX 16
 
-static unsigned char g_vfs_arena[768 * 1024];
-static oa_runtime_t g_vfs_runtime;
-static oa_runtime_table_t g_vfs_caps;
 static int g_clients[VFS_CLIENT_MAX];
 static int g_client_count;
 
@@ -76,7 +73,7 @@ static int task_line_field(const char *line, long len, int index,
 
 static int task_alive(int pid) {
     char buf[1024];
-    long n = mk_task_info(buf, sizeof(buf));
+    long n = rt_task_info(buf, sizeof(buf));
     if (n <= 0) {
         return 0;
     }
@@ -114,7 +111,7 @@ static int task_alive(int pid) {
 
 static int task_parent(int pid) {
     char buf[1024];
-    long n = mk_task_info(buf, sizeof(buf));
+    long n = rt_task_info(buf, sizeof(buf));
     if (n <= 0) {
         return -1;
     }
@@ -205,7 +202,7 @@ static void client_reap(void) {
                 line[n++] = digits[--d];
             }
             line[n++] = '\n';
-            (void)mk_console_write_async(line, n);
+            (void)rt_console_write_async(line, n);
             for (int j = i; j + 1 < g_client_count; j++) {
                 g_clients[j] = g_clients[j + 1];
             }
@@ -216,7 +213,7 @@ static void client_reap(void) {
     }
 }
 
-static int rights_have(const mk_msg_t *msg, unsigned int need) {
+static int rights_have(const oa_ipc_msg_t *msg, unsigned int need) {
     return (msg->rights & need) == need;
 }
 
@@ -236,7 +233,7 @@ static int open_rights(unsigned long flags) {
     return (int)need;
 }
 
-static void op_open(mk_msg_t *msg) {
+static void op_open(oa_ipc_msg_t *msg) {
     if (!rights_have(msg, (unsigned int)open_rights(msg->words[0]))) {
         msg->code = -13;
         return;
@@ -251,7 +248,7 @@ static void op_open(mk_msg_t *msg) {
     msg->words[0] = (unsigned long)fd;
 }
 
-static void op_read(mk_msg_t *msg) {
+static void op_read(oa_ipc_msg_t *msg) {
     if (!rights_have(msg, FS_RIGHT_READ)) {
         msg->code = -13;
         return;
@@ -269,7 +266,7 @@ static void op_read(mk_msg_t *msg) {
     msg->words[0] = (unsigned long)n;
 }
 
-static void op_write(mk_msg_t *msg) {
+static void op_write(oa_ipc_msg_t *msg) {
     if (!rights_have(msg, FS_RIGHT_WRITE)) {
         msg->code = -13;
         return;
@@ -287,7 +284,7 @@ static void op_write(mk_msg_t *msg) {
     msg->words[0] = (unsigned long)n;
 }
 
-static void op_lseek(mk_msg_t *msg) {
+static void op_lseek(oa_ipc_msg_t *msg) {
     if (!(msg->rights & (FS_RIGHT_READ | FS_RIGHT_WRITE))) {
         msg->code = -13;
         return;
@@ -301,14 +298,14 @@ static void op_lseek(mk_msg_t *msg) {
     msg->words[0] = (unsigned long)rc;
 }
 
-static void op_close(mk_msg_t *msg) {
+static void op_close(oa_ipc_msg_t *msg) {
     long rc = vfs_close((int)msg->from, (int)msg->words[0]);
     if (rc < 0) {
         msg->code = rc;
     }
 }
 
-static void op_stat(mk_msg_t *msg) {
+static void op_stat(oa_ipc_msg_t *msg) {
     if (!rights_have(msg, FS_RIGHT_READ)) {
         msg->code = -13;
         return;
@@ -328,7 +325,7 @@ static void op_stat(mk_msg_t *msg) {
     msg->words[4] = (unsigned long)st.gid;
 }
 
-static void op_readdir(mk_msg_t *msg) {
+static void op_readdir(oa_ipc_msg_t *msg) {
     if (!rights_have(msg, FS_RIGHT_READ)) {
         msg->code = -13;
         return;
@@ -367,7 +364,7 @@ static void op_readdir(mk_msg_t *msg) {
     fs_ipc_put_string(msg, 2, entry.name, 32);
 }
 
-static void op_mkdir(mk_msg_t *msg) {
+static void op_mkdir(oa_ipc_msg_t *msg) {
     if (!rights_have(msg, FS_RIGHT_META)) {
         msg->code = -13;
         return;
@@ -380,7 +377,7 @@ static void op_mkdir(mk_msg_t *msg) {
     }
 }
 
-static void op_unlink(mk_msg_t *msg) {
+static void op_unlink(oa_ipc_msg_t *msg) {
     if (!rights_have(msg, FS_RIGHT_META)) {
         msg->code = -13;
         return;
@@ -393,7 +390,7 @@ static void op_unlink(mk_msg_t *msg) {
     }
 }
 
-static void op_rmdir(mk_msg_t *msg) {
+static void op_rmdir(oa_ipc_msg_t *msg) {
     if (!rights_have(msg, FS_RIGHT_META)) {
         msg->code = -13;
         return;
@@ -406,7 +403,7 @@ static void op_rmdir(mk_msg_t *msg) {
     }
 }
 
-static void op_dup(mk_msg_t *msg) {
+static void op_dup(oa_ipc_msg_t *msg) {
     if (!(msg->rights & (FS_RIGHT_READ | FS_RIGHT_WRITE))) {
         msg->code = -13;
         return;
@@ -419,7 +416,7 @@ static void op_dup(mk_msg_t *msg) {
     msg->words[0] = (unsigned long)rc;
 }
 
-static void op_dup2(mk_msg_t *msg) {
+static void op_dup2(oa_ipc_msg_t *msg) {
     if (!(msg->rights & (FS_RIGHT_READ | FS_RIGHT_WRITE))) {
         msg->code = -13;
         return;
@@ -433,7 +430,7 @@ static void op_dup2(mk_msg_t *msg) {
     msg->words[0] = (unsigned long)rc;
 }
 
-static void op_clone_proc(mk_msg_t *msg) {
+static void op_clone_proc(oa_ipc_msg_t *msg) {
     if (!(msg->rights & (FS_RIGHT_READ | FS_RIGHT_WRITE))) {
         msg->code = -13;
         return;
@@ -451,7 +448,7 @@ static void op_clone_proc(mk_msg_t *msg) {
     }
 }
 
-static void op_ftruncate(mk_msg_t *msg) {
+static void op_ftruncate(oa_ipc_msg_t *msg) {
     if (!rights_have(msg, FS_RIGHT_WRITE)) {
         msg->code = -13;
         return;
@@ -480,7 +477,7 @@ static vfs_pending_path_t *pending_path_for(int pid) {
     return 0;
 }
 
-static void op_rename_begin(mk_msg_t *msg) {
+static void op_rename_begin(oa_ipc_msg_t *msg) {
     if (!rights_have(msg, FS_RIGHT_META)) {
         msg->code = -13;
         return;
@@ -495,7 +492,7 @@ static void op_rename_begin(mk_msg_t *msg) {
     msg->code = 0;
 }
 
-static void op_rename_commit(mk_msg_t *msg) {
+static void op_rename_commit(oa_ipc_msg_t *msg) {
     if (!rights_have(msg, FS_RIGHT_META)) {
         msg->code = -13;
         return;
@@ -514,7 +511,7 @@ static void op_rename_commit(mk_msg_t *msg) {
     }
 }
 
-static void op_symlink_target(mk_msg_t *msg) {
+static void op_symlink_target(oa_ipc_msg_t *msg) {
     vfs_pending_path_t *pending = pending_path_for((int)msg->from);
     if (!pending) {
         msg->code = -12;
@@ -525,7 +522,7 @@ static void op_symlink_target(mk_msg_t *msg) {
     msg->code = 0;
 }
 
-static void op_symlink_create(mk_msg_t *msg) {
+static void op_symlink_create(oa_ipc_msg_t *msg) {
     if (!rights_have(msg, FS_RIGHT_META)) {
         msg->code = -13;
         return;
@@ -544,7 +541,7 @@ static void op_symlink_create(mk_msg_t *msg) {
     }
 }
 
-static void op_link_old(mk_msg_t *msg) {
+static void op_link_old(oa_ipc_msg_t *msg) {
     vfs_pending_path_t *pending = pending_path_for((int)msg->from);
     if (!pending) {
         msg->code = -12;
@@ -554,7 +551,7 @@ static void op_link_old(mk_msg_t *msg) {
     msg->code = 0;
 }
 
-static void op_link_new(mk_msg_t *msg) {
+static void op_link_new(oa_ipc_msg_t *msg) {
     if (!rights_have(msg, FS_RIGHT_META)) {
         msg->code = -13;
         return;
@@ -573,7 +570,7 @@ static void op_link_new(mk_msg_t *msg) {
     }
 }
 
-static void op_readlink(mk_msg_t *msg) {
+static void op_readlink(oa_ipc_msg_t *msg) {
     if (!rights_have(msg, FS_RIGHT_READ)) {
         msg->code = -13;
         return;
@@ -594,7 +591,7 @@ static void op_readlink(mk_msg_t *msg) {
     fs_ipc_put_string(msg, 1, target, 72);
 }
 
-static void op_lstat(mk_msg_t *msg) {
+static void op_lstat(oa_ipc_msg_t *msg) {
     if (!rights_have(msg, FS_RIGHT_READ)) {
         msg->code = -13;
         return;
@@ -614,7 +611,7 @@ static void op_lstat(mk_msg_t *msg) {
     msg->words[4] = (unsigned long)st.gid;
 }
 
-static void op_chmod(mk_msg_t *msg) {
+static void op_chmod(oa_ipc_msg_t *msg) {
     if (!rights_have(msg, FS_RIGHT_META)) {
         msg->code = -13;
         return;
@@ -628,7 +625,7 @@ static void op_chmod(mk_msg_t *msg) {
     }
 }
 
-static void op_fchmod(mk_msg_t *msg) {
+static void op_fchmod(oa_ipc_msg_t *msg) {
     if (!rights_have(msg, FS_RIGHT_META)) {
         msg->code = -13;
         return;
@@ -640,7 +637,7 @@ static void op_fchmod(mk_msg_t *msg) {
     }
 }
 
-static void op_chown(mk_msg_t *msg) {
+static void op_chown(oa_ipc_msg_t *msg) {
     if (!rights_have(msg, FS_RIGHT_META)) {
         msg->code = -13;
         return;
@@ -654,7 +651,7 @@ static void op_chown(mk_msg_t *msg) {
     }
 }
 
-static void op_lchown(mk_msg_t *msg) {
+static void op_lchown(oa_ipc_msg_t *msg) {
     if (!rights_have(msg, FS_RIGHT_META)) {
         msg->code = -13;
         return;
@@ -668,7 +665,7 @@ static void op_lchown(mk_msg_t *msg) {
     }
 }
 
-static void op_fchown(mk_msg_t *msg) {
+static void op_fchown(oa_ipc_msg_t *msg) {
     if (!rights_have(msg, FS_RIGHT_META)) {
         msg->code = -13;
         return;
@@ -680,7 +677,7 @@ static void op_fchown(mk_msg_t *msg) {
     }
 }
 
-static void op_fsync(mk_msg_t *msg) {
+static void op_fsync(oa_ipc_msg_t *msg) {
     if (!(msg->rights & (FS_RIGHT_READ | FS_RIGHT_WRITE))) {
         msg->code = -13;
         return;
@@ -717,12 +714,12 @@ static void bulk_session_release(long pid) {
         return;
     }
     if (s->shm_id > 0 && s->va != 0) {
-        (void)mk_shm_unmap(s->shm_id, s->va);
+        (void)rt_shm_unmap(s->shm_id, s->va);
     }
     memset(s, 0, sizeof(*s));
 }
 
-static void op_bulk_attach(mk_msg_t *msg) {
+static void op_bulk_attach(oa_ipc_msg_t *msg) {
     if (msg->words[0] != FS_IPC_BULK_MAGIC ||
         msg->words[1] != FS_IPC_BULK_VERSION || msg->cap == 0) {
         msg->code = -FS_EINVAL;
@@ -731,8 +728,8 @@ static void op_bulk_attach(mk_msg_t *msg) {
     unsigned int kind = 0;
     unsigned int object = 0;
     unsigned int rights = 0;
-    if (mk_cap_inspect(msg->cap, &kind, &object, &rights) != 0 ||
-        kind != MK_CAP_OBJ_SHM) {
+    if (rt_cap_inspect(msg->cap, &kind, &object, &rights) != 0 ||
+        kind != OA_CAP_OBJ_SHM) {
         msg->code = -FS_EINVAL;
         return;
     }
@@ -751,12 +748,12 @@ static void op_bulk_attach(mk_msg_t *msg) {
     }
     int slot = (int)(s - g_bulk_sessions);
     if (s->used && s->shm_id > 0 && s->va != 0) {
-        (void)mk_shm_unmap(s->shm_id, s->va);
+        (void)rt_shm_unmap(s->shm_id, s->va);
     }
     memset(s, 0, sizeof(*s));
     unsigned int va = FS_IPC_BULK_SHM_VA +
                       (unsigned int)slot * FS_IPC_BULK_SHM_SIZE;
-    if (mk_shm_map(object, va, MK_SHM_READ | MK_SHM_WRITE) != 0) {
+    if (rt_shm_map(object, va, OA_SHM_READ | OA_SHM_WRITE) != 0) {
         msg->code = -12;
         return;
     }
@@ -769,7 +766,7 @@ static void op_bulk_attach(mk_msg_t *msg) {
     msg->code = 0;
 }
 
-static void op_bulk_write(mk_msg_t *msg) {
+static void op_bulk_write(oa_ipc_msg_t *msg) {
     fs_bulk_session_t *s = bulk_session_find(msg->from);
     if (!s || !s->page) {
         msg->code = -2;
@@ -789,7 +786,7 @@ static void op_bulk_write(mk_msg_t *msg) {
     msg->words[0] = (unsigned long)n;
 }
 
-static void op_bulk_read(mk_msg_t *msg) {
+static void op_bulk_read(oa_ipc_msg_t *msg) {
     fs_bulk_session_t *s = bulk_session_find(msg->from);
     if (!s || !s->page) {
         msg->code = -2;
@@ -809,7 +806,7 @@ static void op_bulk_read(mk_msg_t *msg) {
     msg->words[0] = (unsigned long)n;
 }
 
-static void op_bulk_info(mk_msg_t *msg) {
+static void op_bulk_info(oa_ipc_msg_t *msg) {
     fs_bulk_session_t *s = bulk_session_find(msg->from);
     if (!s || !s->page) {
         msg->code = -2;
@@ -826,12 +823,12 @@ static void op_bulk_info(mk_msg_t *msg) {
 
 typedef struct {
     unsigned int op;
-    void (*fn)(mk_msg_t *msg);
+    void (*fn)(oa_ipc_msg_t *msg);
 } fs_ipc_op_t;
 
 #include "fs_ipc_dispatch.generated.h"
 
-static void handle_request(mk_msg_t *msg) {
+static void handle_request(oa_ipc_msg_t *msg) {
     vfs_set_caller_uid(msg->uid);
     client_remember((int)msg->from);
     client_reap();
@@ -845,59 +842,24 @@ static void handle_request(mk_msg_t *msg) {
     msg->code = -FS_EINVAL;
 }
 
-static void vfs_log(void *ctx, const oa_u8_t *data, oa_u64_t len) {
-    (void)ctx;
-    (void)mk_console_write_async((const char *)data, (unsigned long)len);
-}
-
-static oa_u64_t vfs_now_ns(void *ctx) {
-    (void)ctx;
-    long ms = mk_monotonic_ms();
-    if (ms < 0) {
-        return 0;
-    }
-    return (oa_u64_t)(unsigned long long)ms * 1000000ULL;
-}
-
-static void vfs_terminate(void *ctx, const oa_u8_t *msg, oa_u64_t len) {
-    (void)ctx;
-    if (msg && len) {
-        (void)mk_console_write_async((const char *)msg, (unsigned long)len);
-    }
-    mk_exit(1);
-}
-
 int main(void) {
-    runtime_user_config_t config = {
-        .arena = g_vfs_arena,
-        .arena_size = sizeof(g_vfs_arena),
-        .log = vfs_log,
-        .log_ctx = 0,
-        .now_ns = vfs_now_ns,
-        .time_ctx = 0,
-        .terminate = vfs_terminate,
-        .fatal_ctx = 0,
-    };
-    if (runtime_user_init(&g_vfs_runtime, &g_vfs_caps, &config) != OA_OK) {
-        mk_exit(1);
-    }
     if (vfs_init() != 0) {
-        mk_console_puts("[vfs] init failed\n");
-        mk_exit(1);
+        rt_console_puts("[vfs] init failed\n");
+        rt_exit(1);
     }
 
-    mk_console_puts("[vfs] microkernel vfs online\n");
-    mk_service_register("vfs", 1, MK_EP_VFS);
+    rt_console_puts("[vfs] microkernel vfs online\n");
+    oa_service_register("vfs", 1, OA_EP_VFS);
 
-    mk_msg_t msg;
+    oa_ipc_msg_t msg;
     for (;;) {
-        if (mk_ipc_recv(MK_EP_VFS, &msg) < 0) {
+        if (rt_ipc_recv(OA_EP_VFS, &msg) < 0) {
             break;
         }
         handle_request(&msg);
-        msg.label = MK_OP_REPLY;
-        mk_ipc_reply(&msg);
+        msg.label = OA_IPC_OP_REPLY;
+        rt_ipc_reply(&msg);
     }
-    mk_exit(1);
+    rt_exit(1);
     return 0;
 }

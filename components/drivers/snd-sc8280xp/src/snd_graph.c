@@ -479,7 +479,7 @@ static int dma_acquire(void) {
         return -1;
     }
     g_dma.attempted = 1;
-    long smmu = mk_map_device(APPS_SMMU_PA, APPS_SMMU_SIZE);
+    long smmu = rt_map_device(APPS_SMMU_PA, APPS_SMMU_SIZE);
     if (smmu <= 0) {
         snd_log("[snd] APPS SMMU map failed\n");
         return -1;
@@ -566,8 +566,8 @@ static int dma_acquire(void) {
     g_dma.old_s2cr = smmu_rd(0xc00 + 4 * g_dma.smr);
     for (unsigned i = 0; i < SND_DMA_PAGES; i++) {
         uint32_t size = i == 3 ? SND_BUFFER_BYTES : 4096u;
-        long va = mk_dma_alloc(size, 4096u);
-        long pa = va > 0 ? mk_phys((const void *)(uintptr_t)va) : -1;
+        long va = rt_dma_alloc(size, 4096u);
+        long pa = va > 0 ? rt_phys((const void *)(uintptr_t)va) : -1;
         if (va <= 0 || pa <= 0 || ((uint64_t)pa & 4095u) ||
             (uint64_t)pa >= (1ULL << g_dma.bits) ||
             size > (1ULL << g_dma.bits) - (uint64_t)pa) {

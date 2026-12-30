@@ -9,23 +9,10 @@
  * service endpoint and runs the receive/reply + poll loop.
  */
 
-#include "mk.h"
+#include "runtime.h"
 #include "libuser.h"
-#include "runtime_user.h"
+#include "service_client.h"
 #include "xserver_service.h"
-
-static unsigned char g_xserver_arena[512 * 1024];
-static oa_runtime_t g_xserver_runtime;
-static oa_runtime_table_t g_xserver_caps;
-
-static oa_u64_t xserver_now_ns(void *ctx) {
-    (void)ctx;
-    long ms = oa_clock_ms();
-    if (ms < 0) {
-        ms = 0;
-    }
-    return (oa_u64_t)(unsigned long long)ms * 1000000ULL;
-}
 
 static __attribute__((noinline)) unsigned long long xs_main_ns(void) {
 #if defined(__aarch64__)
@@ -41,39 +28,29 @@ static __attribute__((noinline)) unsigned long long xs_main_ns(void) {
 }
 
 int main(void) {
-    runtime_user_config_t config = {
-        .arena = g_xserver_arena,
-        .arena_size = sizeof(g_xserver_arena),
-        .now_ns = xserver_now_ns,
-        .time_ctx = 0,
-    };
-    if (runtime_user_init(&g_xserver_runtime, &g_xserver_caps, &config) != OA_OK) {
-        mk_console_puts("[xserver] runtime init failed\n");
-        return 1;
-    }
     (void)xserver_service_init();
-    if (mk_service_register("xserver", 1, MK_EP_XSERVER) < 0) {
+    if (oa_service_register("xserver", 1, OA_EP_XSERVER) < 0) {
         /* Clients call the granted endpoint directly; registry failure is
          * non-fatal on a profile without a service manager. */
     }
-    mk_console_puts("[xserver] xserver online\n");
+    rt_console_puts("[xserver] xserver online\n");
     unsigned long long p_loops = 0, p_msgs = 0, p_recv = 0, p_poll = 0;
     unsigned long long p_sleep = 0, p_last = xs_main_ns();
     for (;;) {
         unsigned long long t0 = xs_main_ns();
         unsigned int got = 0;
-        mk_msg_t msg;
-        while (mk_ipc_try_recv(MK_EP_XSERVER, &msg) == 0) {
+        oa_ipc_msg_t msg;
+        while (rt_ipc_try_recv(OA_EP_XSERVER, &msg) == 0) {
             (void)xserver_service_handle(&msg);
-            msg.label = MK_OP_REPLY;
-            mk_ipc_reply(&msg);
+            msg.label = OA_IPC_OP_REPLY;
+            rt_ipc_reply(&msg);
             got++;
         }
         unsigned long long t1 = xs_main_ns();
         int active = xserver_service_poll();
         unsigned long long t2 = xs_main_ns();
         /* Idle at 200 Hz; while pointer input is active poll at 1000 Hz. */
-        mk_sleep_ticks(active ? 1 : 5);
+        rt_sleep_ticks(active ? 1 : 5);
         unsigned long long t3 = xs_main_ns();
         p_loops++;
         p_msgs += got;

@@ -18,12 +18,27 @@
 #include "runtime.h"
 #include "string.h"
 
-extern int vfs_backend_store_init(void) __attribute__((weak));
-extern long vfs_backend_store_load(void *buf, unsigned long len)
-    __attribute__((weak));
-extern int vfs_backend_store_save(const void *buf, unsigned long len)
-    __attribute__((weak));
-extern int vfs_backend_mount_all(void) __attribute__((weak));
+__attribute__((weak)) int vfs_backend_store_init(void) {
+    return -1;
+}
+
+__attribute__((weak)) long vfs_backend_store_load(void *buf,
+                                                   unsigned long len) {
+    (void)buf;
+    (void)len;
+    return -1;
+}
+
+__attribute__((weak)) int vfs_backend_store_save(const void *buf,
+                                                  unsigned long len) {
+    (void)buf;
+    (void)len;
+    return -1;
+}
+
+__attribute__((weak)) int vfs_backend_mount_all(void) {
+    return 0;
+}
 static int vfs_streq(const char *a, const char *b) {
     while (*a && *a == *b) {
         a++;

@@ -17,7 +17,8 @@
 #include "input.h"
 #include "input_ipc.h"
 #include "libuser.h"
-#include "mk.h"
+#include "runtime.h"
+#include "service_client.h"
 #include "oa_app_config.generated.h"
 #include "usb_xhci_sc8280xp.h"
 
@@ -66,7 +67,7 @@ static int input_queue_pop(oa_input_event_t *out) {
     return 1;
 }
 
-static void handle_input_request(mk_msg_t *msg) {
+static void handle_input_request(oa_ipc_msg_t *msg) {
     if (!msg) {
         return;
     }
@@ -102,7 +103,7 @@ static void handle_input_request(mk_msg_t *msg) {
     msg->code = -22;
 }
 
-static void handle_input_push(mk_msg_t *msg) {
+static void handle_input_push(oa_ipc_msg_t *msg) {
     oa_input_event_t ev;
     ev.type = (unsigned int)msg->words[OA_INPUT_IPC_WORD_TYPE];
     ev.code = (unsigned int)msg->words[OA_INPUT_IPC_WORD_CODE];
@@ -113,7 +114,7 @@ static void handle_input_push(mk_msg_t *msg) {
     input_queue_push(&ev, 0);
 }
 
-static void usb_service_dispatch(mk_msg_t *msg) {
+static void usb_service_dispatch(oa_ipc_msg_t *msg) {
     if (msg->label == OA_INPUT_IPC_OP_PUSH) {
         handle_input_push(msg);
         return;
@@ -124,23 +125,23 @@ static void usb_service_dispatch(mk_msg_t *msg) {
     } else {
         msg->code = block_service_handle(msg);
     }
-    msg->label = MK_OP_REPLY;
-    mk_ipc_reply(msg);
+    msg->label = OA_IPC_OP_REPLY;
+    rt_ipc_reply(msg);
 }
 
 int main(void) {
     if (block_service_init() != 0) {
-        mk_console_puts("[usb] block init failed\n");
+        rt_console_puts("[usb] block init failed\n");
         for (;;) {
-            mk_sleep_ticks(100);
+            rt_sleep_ticks(100);
         }
     }
     usb_xhci_hid_set_event_sink(input_queue_push, 0);
     int ep = OA_APP_ENDPOINT;
     if (ep <= 0) {
-        ep = MK_EP_BLOCK;
+        ep = OA_EP_BLOCK;
     }
-    (void)mk_service_register(OA_INPUT_IPC_SERVICE_NAME, 1, ep);
+    (void)oa_service_register(OA_INPUT_IPC_SERVICE_NAME, 1, ep);
     {
         char line[96];
         int n = oa_snprintf(line, sizeof(line),
@@ -153,12 +154,12 @@ int main(void) {
     usb_xhci_set_log_async(1);
     unsigned long last_diag_ms = 0;
     for (;;) {
-        mk_msg_t msg;
+        oa_ipc_msg_t msg;
         /* Block in IPC receive so xserver input polls are handled immediately
          * instead of waiting for a sleep(2) tick.  xserver polls at least
          * every 5 ms, which also drives usb_xhci_poll() housekeeping. */
-        if (mk_ipc_recv(ep, &msg) < 0) {
-            mk_sleep_ticks(1);
+        if (rt_ipc_recv(ep, &msg) < 0) {
+            rt_sleep_ticks(1);
             continue;
         }
         int burst = 0;
@@ -167,7 +168,7 @@ int main(void) {
             if (++burst >= 16) {
                 break;
             }
-        } while (mk_ipc_try_recv(ep, &msg) == 0);
+        } while (rt_ipc_try_recv(ep, &msg) == 0);
         usb_xhci_poll();
         unsigned long now_ms = (unsigned long)oa_clock_ms();
         if (last_diag_ms == 0) {

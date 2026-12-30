@@ -9,12 +9,12 @@
  * pcie-sc8280xp host component.  This driver maps BAR0, runs one admin
  * queue pair and one I/O queue pair with synchronous polling, and exposes
  * the namespace through block.v1.  Queues, PRP lists and the bounce buffer
- * are non-cacheable identity-mapped DMA memory from mk_dma_alloc().
+ * are non-cacheable identity-mapped DMA memory from rt_dma_alloc().
  */
 
 #include "block_ops.h"
 #include "pcie_sc8280xp.h"
-#include "mk.h"
+#include "runtime.h"
 
 #include <stdarg.h>
 #include <stdbool.h>
@@ -152,7 +152,7 @@ static nvme_state_t g_nvme;
 
 static void nvme_log(const char *text) {
     if (text && text[0]) {
-        (void)mk_console_write_async(text, strlen(text));
+        (void)rt_console_write_async(text, strlen(text));
     }
 }
 
@@ -193,13 +193,13 @@ static uint64_t nvme_now_ms(void) {
     if (freq) {
         return (uint64_t)((nvme_counter_value() * 1000ULL) / freq);
     }
-    long ms = mk_monotonic_ms();
+    long ms = rt_monotonic_ms();
     return ms > 0 ? (uint64_t)ms : 0u;
 }
 
 static void nvme_delay_ms(uint32_t ms) {
     if (ms) {
-        (void)mk_sleep_ticks(ms);
+        (void)rt_sleep_ticks(ms);
     }
 }
 
@@ -237,28 +237,28 @@ static bool nvme_dma_valid(const char *name, const void *va, uint64_t pa,
 }
 
 static int nvme_dma_setup(void) {
-    long ctrl_va = mk_dma_alloc(NVME_CTRL_SIZE, 4096u);
+    long ctrl_va = rt_dma_alloc(NVME_CTRL_SIZE, 4096u);
     if (ctrl_va <= 0) {
         nvme_logf("[nvme] ctrl dma alloc failed rc=%ld\n", ctrl_va);
         return -1;
     }
-    long ctrl_pa = mk_phys((const void *)(uintptr_t)ctrl_va);
+    long ctrl_pa = rt_phys((const void *)(uintptr_t)ctrl_va);
     if (!nvme_dma_valid("ctrl", (void *)(uintptr_t)ctrl_va,
                         (uint64_t)ctrl_pa, NVME_CTRL_SIZE)) {
-        (void)mk_unmap_phys((unsigned long)ctrl_va, NVME_CTRL_SIZE);
+        (void)rt_unmap_phys((unsigned long)ctrl_va, NVME_CTRL_SIZE);
         return -1;
     }
-    long bounce_va = mk_dma_alloc(NVME_BOUNCE_SIZE, 4096u);
+    long bounce_va = rt_dma_alloc(NVME_BOUNCE_SIZE, 4096u);
     if (bounce_va <= 0) {
         nvme_logf("[nvme] bounce dma alloc failed rc=%ld\n", bounce_va);
-        (void)mk_unmap_phys((unsigned long)ctrl_va, NVME_CTRL_SIZE);
+        (void)rt_unmap_phys((unsigned long)ctrl_va, NVME_CTRL_SIZE);
         return -1;
     }
-    long bounce_pa = mk_phys((const void *)(uintptr_t)bounce_va);
+    long bounce_pa = rt_phys((const void *)(uintptr_t)bounce_va);
     if (!nvme_dma_valid("bounce", (void *)(uintptr_t)bounce_va,
                         (uint64_t)bounce_pa, NVME_BOUNCE_SIZE)) {
-        (void)mk_unmap_phys((unsigned long)bounce_va, NVME_BOUNCE_SIZE);
-        (void)mk_unmap_phys((unsigned long)ctrl_va, NVME_CTRL_SIZE);
+        (void)rt_unmap_phys((unsigned long)bounce_va, NVME_BOUNCE_SIZE);
+        (void)rt_unmap_phys((unsigned long)ctrl_va, NVME_CTRL_SIZE);
         return -1;
     }
 
@@ -269,8 +269,8 @@ static int nvme_dma_setup(void) {
     /* Clean stale cache lines from PMM-reused pages before initializing the
      * non-cacheable DMA buffers; otherwise a later writeback can clobber the
      * admin/IO queues with old contents. */
-    (void)mk_cache_flush((unsigned long)g_nvme.ctrl, NVME_CTRL_SIZE);
-    (void)mk_cache_flush((unsigned long)g_nvme.bounce, NVME_BOUNCE_SIZE);
+    (void)rt_cache_flush((unsigned long)g_nvme.ctrl, NVME_CTRL_SIZE);
+    (void)rt_cache_flush((unsigned long)g_nvme.bounce, NVME_BOUNCE_SIZE);
     memset(g_nvme.ctrl, 0, NVME_CTRL_SIZE);
     memset(g_nvme.bounce, 0, NVME_BOUNCE_SIZE);
     nvme_dsb();

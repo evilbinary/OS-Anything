@@ -5,7 +5,8 @@
  * Date: 2026-12-12
  */
 
-#include "mk.h"
+#include "runtime.h"
+#include "service_client.h"
 #include "fs.h"
 #include "fs_bulk.h"
 #include "libuser.h"
@@ -99,7 +100,7 @@ static void startup_bind_cpu(long pid, const oa_startup_app_t *app,
     }
     int cpu = startup_pick_cpu(balance, app);
     if (cpu >= 0 && cpu < cpu_count) {
-        (void)mk_set_affinity((int)pid, cpu);
+        (void)rt_set_affinity((int)pid, cpu);
     }
 }
 
@@ -107,10 +108,10 @@ static int service_ready(const char *name) {
     for (int i = 0; i < 500; i++) {
         int ep = 0;
         int version = 0;
-        if (mk_service_lookup(name, 1, &ep, &version) == 0) {
+        if (oa_service_lookup(name, 1, &ep, &version) == 0) {
             return ep;
         }
-        mk_sleep(20);
+        rt_sleep(20);
     }
     return -1;
 }
@@ -133,7 +134,7 @@ static long spawn_app_file(const char *name) {
     if (fd < 0) {
         return fd;
     }
-    long buf = mk_mmap(0, (long)INIT_APP_MAX,
+    long buf = rt_mmap(0, (long)INIT_APP_MAX,
                        OA_PROT_READ | OA_PROT_WRITE, 0, -1, 0);
     if (buf <= 0) {
         (void)fs_close((int)fd);
@@ -142,17 +143,17 @@ static long spawn_app_file(const char *name) {
     long total = fs_bulk_read((int)fd, (void *)buf, INIT_APP_MAX);
     (void)fs_close((int)fd);
     long pid = total > 0
-                   ? mk_exec_image((const void *)buf, (unsigned long)total,
+                   ? rt_exec_image((const void *)buf, (unsigned long)total,
                                    name)
                    : (total < 0 ? total : -22);
-    (void)mk_munmap(buf, (long)INIT_APP_MAX);
+    (void)rt_munmap(buf, (long)INIT_APP_MAX);
     return pid;
 }
 
 int main(void) {
     long vfs_pid = -1;
     long shell_pid = -1;
-    long cpu_count = mk_cpu_count();
+    long cpu_count = rt_cpu_count();
     startup_balance_t balance;
     startup_balance_init(&balance, cpu_count);
     unsigned long started = 0;
@@ -161,7 +162,7 @@ int main(void) {
         if (!app->name || !app->name[0]) {
             continue;
         }
-        long pid = mk_spawn(app->name);
+        long pid = rt_spawn(app->name);
         if (pid > 0) {
             started |= 1UL << i;
             startup_bind_cpu(pid, app, &balance, cpu_count);
@@ -196,26 +197,26 @@ int main(void) {
         }
     }
 
-    mk_console_puts("[init] microkernel service manager\n");
-    mk_console_puts("[init] console ipc online\n");
+    rt_console_puts("[init] microkernel service manager\n");
+    rt_console_puts("[init] console ipc online\n");
 
-    long ticks = mk_clock_rpc(MK_OP_CLOCK_GET, 0);
-    mk_console_puts("[init] clock ticks ");
-    mk_print_u((unsigned long)ticks);
-    mk_console_puts("\n");
+    long ticks = rt_clock_rpc(OA_IPC_OP_CLOCK_GET, 0);
+    rt_console_puts("[init] clock ticks ");
+    oa_put_num((unsigned long)ticks);
+    rt_console_puts("\n");
 
-    mk_sleep(100);
-    mk_console_puts("[init] clock sleep ok\n");
+    rt_sleep(100);
+    rt_console_puts("[init] clock sleep ok\n");
 
-    mk_console_puts("[init] ipc call/reply ok\n");
+    rt_console_puts("[init] ipc call/reply ok\n");
 
     if (vfs_pid < 0 || shell_pid < 0 ||
         service_ready("console") < 0 || service_ready("clock") < 0 ||
         service_ready("vfs") < 0) {
-        mk_console_puts("[init] service wait failed\n");
-        mk_exit(1);
+        rt_console_puts("[init] service wait failed\n");
+        rt_exit(1);
     }
-    mk_console_puts("[init] services ready\n");
+    rt_console_puts("[init] services ready\n");
     {
         char line[256];
         unsigned long pos = 0;
@@ -229,7 +230,7 @@ int main(void) {
         for (unsigned long i = 0;
              i < sizeof(which) / sizeof(which[0]); i++) {
             const char *k = keys[i];
-            long v = mk_smp_debug(which[i]);
+            long v = rt_smp_debug(which[i]);
             int neg = v < 0;
             unsigned long u = neg ? (unsigned long)(-v) : (unsigned long)v;
             char num[24];
@@ -256,13 +257,13 @@ int main(void) {
             line[pos++] = '\n';
         }
         line[pos] = 0;
-        mk_console_puts(line);
+        rt_console_puts(line);
     }
-    mk_console_puts("[init] starting shell\n");
-    mk_msg_t msg;
+    rt_console_puts("[init] starting shell\n");
+    oa_ipc_msg_t msg;
     memset(&msg, 0, sizeof(msg));
-    msg.label = MK_OP_SHELL_START;
-    mk_ipc_call(MK_EP_SHELL, &msg);
-    mk_exit(0);
+    msg.label = OA_IPC_OP_SHELL_START;
+    rt_ipc_call(OA_EP_SHELL, &msg);
+    rt_exit(0);
     return 0;
 }

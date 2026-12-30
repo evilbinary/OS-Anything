@@ -12,11 +12,8 @@
 #ifndef OA_CAP_H
 #define OA_CAP_H
 
-#define OA_CAP_OBJ_ENDPOINT 1U
-#define OA_CAP_OBJ_IRQ 2U
-#define OA_CAP_OBJ_SHM 3U
-#define OA_CAP_OBJ_DEVICE 4U
-#define OA_CAP_OBJ_NOTIFY 5U
+#include "oa_ipc.h"
+
 #define OA_CAP_MAX 128
 #define OA_CAP_SLOTS 32
 

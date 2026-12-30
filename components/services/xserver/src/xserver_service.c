@@ -16,7 +16,7 @@
  * system/xserver.
  */
 
-#include "mk.h"
+#include "runtime.h"
 #include "display.h"
 #include "gpu.h"
 #include "libuser.h"
@@ -2054,7 +2054,7 @@ static void render_window_present(xserver_window_t *w, int partial, int dx,
     log_present_checksum(w->id);
 }
 
-static void handle_create(mk_msg_t *msg) {
+static void handle_create(oa_ipc_msg_t *msg) {
     xserver_window_t *w = window_alloc();
     if (!w) {
         msg->code = -12;
@@ -2076,15 +2076,15 @@ static void handle_create(mk_msg_t *msg) {
         return;
     }
     unsigned int kind = 0, object = 0, rights = 0;
-    if (mk_cap_inspect(msg->cap, &kind, &object, &rights) != 0 ||
-        kind != MK_CAP_OBJ_SHM) {
+    if (rt_cap_inspect(msg->cap, &kind, &object, &rights) != 0 ||
+        kind != OA_CAP_OBJ_SHM) {
         msg->code = -22;
         return;
     }
     int slot = (int)(w - g_windows);
     unsigned long va = XSERVER_WINDOW_SLOT_VA +
                        (unsigned long)slot * XSERVER_WINDOW_SLOT_SIZE;
-    if (mk_shm_map((long)object, va, MK_SHM_READ | MK_SHM_WRITE) != 0) {
+    if (rt_shm_map((long)object, va, OA_SHM_READ | OA_SHM_WRITE) != 0) {
         msg->code = -12;
         return;
     }
@@ -2113,7 +2113,7 @@ static void handle_create(mk_msg_t *msg) {
     w->shm_va = va;
     w->shm_mapped = 1;
     w->fb = (unsigned char *)va;
-    long fb_pa = mk_shm_phys((long)object);
+    long fb_pa = rt_shm_phys((long)object);
     w->fb_phys = fb_pa > 0 ? (unsigned long long)(unsigned long)fb_pa : 0ULL;
     unsigned long t0 = msg->words[4];
     unsigned long t1 = msg->words[5];
@@ -2145,7 +2145,7 @@ static void handle_create(mk_msg_t *msg) {
     g_dirty = 1;
 }
 
-static void handle_destroy(mk_msg_t *msg) {
+static void handle_destroy(oa_ipc_msg_t *msg) {
     unsigned int id = (unsigned int)msg->words[0];
     xserver_window_t *w = window_by_id(id);
     if (!w) {
@@ -2153,7 +2153,7 @@ static void handle_destroy(mk_msg_t *msg) {
         return;
     }
     if (w->shm_mapped) {
-        (void)mk_shm_unmap((long)w->shm_id, w->shm_va);
+        (void)rt_shm_unmap((long)w->shm_id, w->shm_va);
     }
     if (g_focus_id == id) {
         g_focus_id = 0;
@@ -2204,7 +2204,7 @@ static void xserver_pack_event_words(const xclient_event_t *ev,
     }
 }
 
-static int window_op_authorized(const mk_msg_t *msg) {
+static int window_op_authorized(const oa_ipc_msg_t *msg) {
     switch ((unsigned int)msg->label) {
     case XCLIENT_OP_DESTROY:
     case XCLIENT_OP_PRESENT:
@@ -2231,7 +2231,7 @@ static int window_op_authorized(const mk_msg_t *msg) {
     return msg->uid == 0 || w->owner_uid == msg->uid;
 }
 
-static void handle_message(mk_msg_t *msg) {
+static void handle_message(oa_ipc_msg_t *msg) {
     msg->code = 0;
     if (!window_op_authorized(msg)) {
         msg->code = -1;
@@ -2851,7 +2851,7 @@ int xserver_service_init(void) {
 }
 
 int xserver_service_handle(void *msg_ptr) {
-    mk_msg_t *msg = (mk_msg_t *)msg_ptr;
+    oa_ipc_msg_t *msg = (oa_ipc_msg_t *)msg_ptr;
     if (!msg) {
         return -22;
     }

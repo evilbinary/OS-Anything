@@ -106,6 +106,7 @@ implementations:
         - backend/ipc/include
         - ../../services/syscall-mk/include
         - ../../runtime/iface/include
+        - ../../runtime/runtime-core/include
         - ../../runtime/service-core/include
         - ../../common/include
 

@@ -10,9 +10,9 @@
  * display.v1 direct user implementation.  The kernel only provides generic
  * mechanisms:
  *   - the app MMIO window maps mailbox page 0x107c013000 at 0x48600000;
- *   - mk_phys() converts the low mailbox property buffer to its bus address;
- *   - mk_map_phys() maps the firmware-allocated framebuffer into the process;
- *   - mk_cache_flush() cleans/invalidates CPU cache lines for DMA coherence.
+ *   - rt_phys() converts the low mailbox property buffer to its bus address;
+ *   - rt_map_phys() maps the firmware-allocated framebuffer into the process;
+ *   - rt_cache_flush() cleans/invalidates CPU cache lines for DMA coherence.
  * There are no display-specific syscalls.
  *
  * BCM2712 has two HDMI outputs in the SoC (HDMI0/HDMI1) with PixelValve/MOP
@@ -21,7 +21,7 @@
  * property mailbox at CPU 0x107c013880 to query the native mode, allocate a
  * framebuffer and pan it to offset 0.  The returned framebuffer lives in the
  * low 32-bit RAM window; boot-rpi5 maps that identity Normal cacheable and
- * mk_map_phys() reserves its pages in the PMM so later allocations cannot
+ * rt_map_phys() reserves its pages in the PMM so later allocations cannot
  * overwrite the scanout buffer.
  *
  * The mailbox property sequence, BCM54213-independent HDMI quirks (Pi5
@@ -30,7 +30,7 @@
  */
 
 #include "display_ops.h"
-#include "mk.h"
+#include "runtime.h"
 
 typedef unsigned char u8;
 typedef unsigned int u32;
@@ -86,7 +86,7 @@ typedef struct {
 /* The mailbox property buffer must live below 4 GiB and be 16-byte aligned.
  * 256-byte alignment keeps the 160-byte buffer inside one 4 KiB data page so
  * its physical pages are contiguous; the data page is mapped from low PMM
- * memory, so mk_phys() yields a usable 32-bit bus address. */
+ * memory, so rt_phys() yields a usable 32-bit bus address. */
 static volatile u32 g_mbox[MBOX_WORDS] __attribute__((aligned(256)));
 static display_state_t g_displays[BCM2712_HDMI_COUNT];
 static int g_mailbox_ready;
@@ -143,19 +143,19 @@ static u32 mailbox_call(void) {
         return 0;
     }
     unsigned long va = (unsigned long)&g_mbox[0];
-    long phys = mk_phys((const void *)va);
+    long phys = rt_phys((const void *)va);
     if (phys <= 0 || (unsigned long)phys > 0xffffffffUL ||
         ((unsigned long)phys & 0x0fUL) != 0) {
         return 0;
     }
-    if (mk_cache_flush(va, len) != 0) {
+    if (rt_cache_flush(va, len) != 0) {
         return 0;
     }
     u32 reply = 0;
     if (mailbox_post((u32)phys, &reply) != 0) {
         return 0;
     }
-    if (mk_cache_flush(va, len) != 0) {
+    if (rt_cache_flush(va, len) != 0) {
         return 0;
     }
     return g_mbox[1];
@@ -294,7 +294,7 @@ static int display_alloc(int instance, u32 width, u32 height, u32 req_bpp) {
     if (map_pa == 0 || map_size == 0) {
         return -1;
     }
-    long mapped = mk_map_phys(map_pa, map_size);
+    long mapped = rt_map_phys(map_pa, map_size);
     if (mapped <= 0) {
         return -12;
     }
@@ -328,7 +328,7 @@ static int display_alloc(int instance, u32 width, u32 height, u32 req_bpp) {
     next.fb_va = (unsigned long)mapped + map_off;
     g_displays[instance] = next;
     if (old_map_va != 0 && old_map_va != next.map_va) {
-        (void)mk_unmap_phys(old_map_va, old_map_size);
+        (void)rt_unmap_phys(old_map_va, old_map_size);
     }
     return 0;
 }
@@ -480,7 +480,7 @@ static int display_flush_instance(int instance) {
         bytes = st->fb_size;
     }
     if (bytes != 0) {
-        long rc = mk_cache_flush(st->fb_va, (unsigned long)bytes);
+        long rc = rt_cache_flush(st->fb_va, (unsigned long)bytes);
         if (rc < 0) {
             return (int)rc;
         }
@@ -517,7 +517,7 @@ static int display_flush_rect_instance(int instance, u32 x, u32 y,
     if (end_off <= start_off) {
         return 0;
     }
-    long rc = mk_cache_flush(st->fb_va + (unsigned long)start_off,
+    long rc = rt_cache_flush(st->fb_va + (unsigned long)start_off,
                              (unsigned long)(end_off - start_off));
     return rc < 0 ? (int)rc : 0;
 }

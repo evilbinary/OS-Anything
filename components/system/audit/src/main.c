@@ -9,7 +9,8 @@
  * for QEMU verification.
  */
 
-#include "mk.h"
+#include "runtime.h"
+#include "service_client.h"
 #include "audit.h"
 #include "oa_auth_wire.h"
 
@@ -24,7 +25,7 @@ static uint64_t next_tick(void) {
     return g_tick;
 }
 
-static int handle_audit(mk_msg_t *msg) {
+static int handle_audit(oa_ipc_msg_t *msg) {
     switch ((unsigned int)msg->label) {
     case OA_AUW_OP_EMIT: {
         oa_audit_event_t event;
@@ -87,21 +88,21 @@ static int handle_audit(mk_msg_t *msg) {
 
 int main(void) {
     if (audit_init(0) != OA_AUTH_OK) {
-        mk_exit(1);
+        rt_exit(1);
     }
-    if (mk_service_register_rights("audit", 1, MK_EP_AUDIT,
+    if (oa_service_register_rights("audit", 1, OA_EP_AUDIT,
                                    OA_AUTH_RIGHT_ALL) < 0) {
-        mk_exit(1);
+        rt_exit(1);
     }
     for (;;) {
-        mk_msg_t msg;
-        if (mk_ipc_recv(MK_EP_AUDIT, &msg) < 0) {
+        oa_ipc_msg_t msg;
+        if (rt_ipc_recv(OA_EP_AUDIT, &msg) < 0) {
             break;
         }
         msg.code = handle_audit(&msg);
-        msg.label = MK_OP_REPLY;
-        mk_ipc_reply(&msg);
+        msg.label = OA_IPC_OP_REPLY;
+        rt_ipc_reply(&msg);
     }
-    mk_exit(0);
+    rt_exit(0);
     return 0;
 }

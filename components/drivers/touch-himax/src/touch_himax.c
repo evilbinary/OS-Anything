@@ -12,7 +12,7 @@
 #include "touch_himax.h"
 
 #include "libuser.h"
-#include "mk.h"
+#include "runtime.h"
 #include "spi6_sc8280xp.h"
 #include "gpio.h"
 #include "gpio_sc8280xp.h"
@@ -146,7 +146,7 @@ static void touch_delay_us(u32 us) {
         if (ms == 0) {
             ms = 1;
         }
-        (void)mk_sleep_ticks(ms);
+        (void)rt_sleep_ticks(ms);
         return;
     }
     volatile u32 n = us * 100u;

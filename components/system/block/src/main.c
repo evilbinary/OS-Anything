@@ -11,7 +11,8 @@
 
 #include "block_service.h"
 #include "libuser.h"
-#include "mk.h"
+#include "runtime.h"
+#include "service_client.h"
 #include "oa_app_config.generated.h"
 
 #ifndef OA_APP_NAME
@@ -28,23 +29,23 @@ static void log_capacity(unsigned long long capacity) {
     oa_snprintf(line, sizeof(line),
                 BLOCK_APP_PREFIX "capacity %lu sectors\n",
                 (unsigned long)capacity);
-    mk_console_puts(line);
+    rt_console_puts(line);
 }
 
 int main(void) {
     if (OA_APP_ENDPOINT == 0) {
-        mk_console_puts(BLOCK_APP_PREFIX "microkernel block service online\n");
+        rt_console_puts(BLOCK_APP_PREFIX "microkernel block service online\n");
     } else {
-        mk_console_puts(BLOCK_APP_PREFIX "block service online\n");
+        rt_console_puts(BLOCK_APP_PREFIX "block service online\n");
     }
     if (block_service_init() != 0) {
-        mk_console_puts(BLOCK_APP_PREFIX "virtio-blk init failed\n");
-        mk_exit(1);
+        rt_console_puts(BLOCK_APP_PREFIX "virtio-blk init failed\n");
+        rt_exit(1);
     }
     int count = block_service_device_count();
     if (count <= 0) {
-        mk_console_puts(BLOCK_APP_PREFIX "no block device\n");
-        mk_exit(1);
+        rt_console_puts(BLOCK_APP_PREFIX "no block device\n");
+        rt_exit(1);
     }
     int has_capacity = 0;
     for (int i = 0; i < count; i++) {
@@ -55,23 +56,23 @@ int main(void) {
         }
     }
     if (!has_capacity) {
-        mk_console_puts(BLOCK_APP_PREFIX "no block device\n");
-        mk_exit(1);
+        rt_console_puts(BLOCK_APP_PREFIX "no block device\n");
+        rt_exit(1);
     }
-    int ep = OA_APP_ENDPOINT > 0 ? OA_APP_ENDPOINT : MK_EP_BLOCK;
-    if (mk_service_register(OA_APP_NAME, 1, ep) != 0) {
-        mk_console_puts(BLOCK_APP_PREFIX "service register failed\n");
+    int ep = OA_APP_ENDPOINT > 0 ? OA_APP_ENDPOINT : OA_EP_BLOCK;
+    if (oa_service_register(OA_APP_NAME, 1, ep) != 0) {
+        rt_console_puts(BLOCK_APP_PREFIX "service register failed\n");
     }
 
     for (;;) {
-        mk_msg_t msg;
-        if (mk_ipc_recv(ep, &msg) < 0) {
+        oa_ipc_msg_t msg;
+        if (rt_ipc_recv(ep, &msg) < 0) {
             break;
         }
         msg.code = block_service_handle(&msg);
-        msg.label = MK_OP_REPLY;
-        mk_ipc_reply(&msg);
+        msg.label = OA_IPC_OP_REPLY;
+        rt_ipc_reply(&msg);
     }
-    mk_exit(0);
+    rt_exit(0);
     return 0;
 }

@@ -5,7 +5,7 @@
  *
  * WCN6855 endpoint DMA allocator for the EL0 driver.
  *
- * All memory is mapped Normal non-cacheable through mk_dma_alloc() and lies
+ * All memory is mapped Normal non-cacheable through rt_dma_alloc() and lies
  * below 4 GiB (the kernel PMM only manages low RAM on sc8280xp).  A small
  * block allocator sub-allocates 16 KiB-aligned blocks from 16 MiB arenas so
  * controller restarts reuse the same mapping window.

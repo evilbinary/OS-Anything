@@ -9,9 +9,9 @@
  * session (bound to kernel-filled msg->uid), never from self-declared roles.
  */
 
-#include "mk.h"
+#include "runtime.h"
+#include "service_client.h"
 #include "fs.h"
-#include "service.h"
 #include "identity.h"
 #include "policy.h"
 #include "oa_auth_wire.h"
@@ -101,12 +101,12 @@ static int identity_storage_load(void *ctx, oa_user_t *users,
         *next_uid = next;
     }
     if (from_seed) {
-        mk_console_puts("[identity] users source=seed\n");
+        rt_console_puts("[identity] users source=seed\n");
         if (count > 0) {
             (void)identity_storage_save(ctx, users, count, next);
         }
     } else {
-        mk_console_puts("[identity] users source=runtime\n");
+        rt_console_puts("[identity] users source=runtime\n");
     }
     return count;
 }
@@ -241,7 +241,7 @@ static int provision_home(uint32_t uid) {
     return OA_AUTH_OK;
 }
 
-static int session_owner_ok(const mk_msg_t *msg, uint32_t session_id,
+static int session_owner_ok(const oa_ipc_msg_t *msg, uint32_t session_id,
                             oa_session_t *out) {
     oa_session_t session;
     if (identity_session_get(session_id, &session) != OA_AUTH_OK ||
@@ -257,7 +257,7 @@ static int session_owner_ok(const mk_msg_t *msg, uint32_t session_id,
     return 1;
 }
 
-static int active_actor(const mk_msg_t *msg, uint32_t session_id,
+static int active_actor(const oa_ipc_msg_t *msg, uint32_t session_id,
                         oa_principal_t *actor) {
     oa_session_t session;
     if (!session_owner_ok(msg, session_id, &session) ||
@@ -269,7 +269,7 @@ static int active_actor(const mk_msg_t *msg, uint32_t session_id,
                : -1;
 }
 
-static int reply_principal(mk_msg_t *msg, const oa_principal_t *p) {
+static int reply_principal(oa_ipc_msg_t *msg, const oa_principal_t *p) {
     msg->words[0] = p->uid;
     msg->words[1] = p->role;
     msg->words[2] = p->session_id;
@@ -345,7 +345,7 @@ static unsigned long public_avatar_id(const oa_user_t *user) {
     return OA_AVATAR_DEFAULT;
 }
 
-static int handle_identity(mk_msg_t *msg) {
+static int handle_identity(oa_ipc_msg_t *msg) {
     switch ((unsigned int)msg->label) {
     case OA_IDW_OP_AUTHENTICATE: {
         char name[OA_IDENTITY_NAME_MAX];
@@ -499,10 +499,10 @@ static void wait_vfs_ready(void) {
     for (int i = 0; i < 2000; i++) {
         int ep = 0;
         int version = 0;
-        if (mk_service_lookup("vfs", 1, &ep, &version) == 0) {
+        if (oa_service_lookup("vfs", 1, &ep, &version) == 0) {
             return;
         }
-        mk_sleep_ticks(1);
+        rt_sleep_ticks(1);
     }
 }
 
@@ -512,11 +512,11 @@ int main(void) {
     if (policy_init(0) != OA_AUTH_OK ||
         identity_set_storage(&g_storage_ops, 0) != OA_AUTH_OK ||
         identity_init(0) != OA_AUTH_OK) {
-        mk_exit(1);
+        rt_exit(1);
     }
-    if (mk_service_register_rights("identity", 1, MK_EP_IDENTITY,
+    if (oa_service_register_rights("identity", 1, OA_EP_IDENTITY,
                                    OA_AUTH_RIGHT_ALL) < 0) {
-        mk_exit(1);
+        rt_exit(1);
     }
     (void)fs_chmod("/users/Public", 0777);
     oa_user_t existing[OA_IDENTITY_MAX_USERS];
@@ -525,14 +525,14 @@ int main(void) {
         (void)provision_home(existing[i].uid);
     }
     for (;;) {
-        mk_msg_t msg;
-        if (mk_ipc_recv(MK_EP_IDENTITY, &msg) < 0) {
+        oa_ipc_msg_t msg;
+        if (rt_ipc_recv(OA_EP_IDENTITY, &msg) < 0) {
             break;
         }
         msg.code = handle_identity(&msg);
-        msg.label = MK_OP_REPLY;
-        mk_ipc_reply(&msg);
+        msg.label = OA_IPC_OP_REPLY;
+        rt_ipc_reply(&msg);
     }
-    mk_exit(0);
+    rt_exit(0);
     return 0;
 }

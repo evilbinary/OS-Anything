@@ -11,7 +11,7 @@
  * 0x02001830 (M/N divider, OSC24M source); during card identification the
  * driver selects 400 kHz and then switches to 24 MHz.  The VFS EL0 process
  * maps the controller page at 0x48600000 through aspace_map_device() and
- * maps the CCU page on demand with mk_map_device().
+ * maps the CCU page on demand with rt_map_device().
  *
  * Register/clock sequence follows the tested T113 MangoPi bring-up code:
  *   - GCTL soft/fifo/dma reset, HWRST card reset, RINT clear;
@@ -26,7 +26,7 @@
 #include "string.h"
 
 #if defined(OA_USER_MODE)
-#include "mk.h"
+#include "runtime.h"
 #define SDMMC_BASE 0x48600000UL
 #define CCU_BASE_PA 0x02001000UL
 #else
@@ -182,7 +182,7 @@ static void sd_delay_us(unsigned int us) {
 static int sd_map_ccu(void) {
 #if defined(OA_USER_MODE)
     if (!g_ccu_mapped) {
-        long mapped = mk_map_device(CCU_BASE_PA, SD_CCU_PAGE_SIZE);
+        long mapped = rt_map_device(CCU_BASE_PA, SD_CCU_PAGE_SIZE);
         if (mapped <= 0) {
             return -1;
         }

@@ -10,7 +10,7 @@
  * usb_keyboard.c, usb_mouse.c): the DWC2 control/bulk/interrupt transfer
  * sequence, hub class requests and Boot HID report parsing are preserved,
  * while kernel kmalloc/device calls are replaced by static EL0 storage,
- * mk_map_device(), mk_phys() and cache maintenance syscalls.
+ * rt_map_device(), rt_phys() and cache maintenance syscalls.
  *
  * The driver is linked into the xserver process through the input.v1 direct
  * binding.  It polls the root port, enumerates the QEMU usb-hub and its
@@ -19,7 +19,7 @@
 
 #include "input.h"
 
-#include "mk.h"
+#include "runtime.h"
 
 typedef unsigned char u8;
 typedef unsigned short u16;
@@ -203,7 +203,7 @@ static void wr(u32 off, u32 value) {
 }
 
 static void log_text(const char *text) {
-    mk_console_puts(text);
+    rt_console_puts(text);
 }
 
 static void log_u32(const char *prefix, u32 value) {
@@ -228,7 +228,7 @@ static void log_u32(const char *prefix, u32 value) {
     }
     buf[n++] = '\n';
     buf[n] = 0;
-    mk_console_puts(buf);
+    rt_console_puts(buf);
 }
 
 static void event_push(const oa_input_event_t *ev) {
@@ -254,7 +254,7 @@ static int dma_setup(const void *src, u32 len) {
     if (pad > sizeof(g_dma)) {
         pad = sizeof(g_dma);
     }
-    return mk_cache_flush((unsigned long)g_dma, pad) == 0 ? 0 : -1;
+    return rt_cache_flush((unsigned long)g_dma, pad) == 0 ? 0 : -1;
 }
 
 static void dma_finish(void *dst, u32 len) {
@@ -265,7 +265,7 @@ static void dma_finish(void *dst, u32 len) {
     if (pad > sizeof(g_dma)) {
         pad = sizeof(g_dma);
     }
-    (void)mk_cache_flush((unsigned long)g_dma, pad);
+    (void)rt_cache_flush((unsigned long)g_dma, pad);
     if (dst && len > 0) {
         memcpy(dst, g_dma, len);
     }
@@ -858,19 +858,19 @@ static int usb_enumerate_root(usb_dev_t *dev) {
 }
 
 static int dwc2_init(void) {
-    long va = mk_map_device(DWC2_BASE_PA, DWC2_MMIO_SIZE);
+    long va = rt_map_device(DWC2_BASE_PA, DWC2_MMIO_SIZE);
     if (va <= 0) {
         return -1;
     }
     g_regs = (volatile u32 *)(unsigned long)va;
     g_dma[0] = 0;
-    long pa = mk_phys(g_dma);
+    long pa = rt_phys(g_dma);
     if (pa <= 0) {
         return -1;
     }
     g_dma_pa = (u32)pa;
     g_dma_bus = DWC2_DMA_ALIAS | (g_dma_pa & 0x3FFFFFFFU);
-    (void)mk_cache_flush((unsigned long)g_dma, sizeof(g_dma));
+    (void)rt_cache_flush((unsigned long)g_dma, sizeof(g_dma));
 
     wr(GAHBCFG, 0);
     u32 gusb = rr(GUSBCFG);

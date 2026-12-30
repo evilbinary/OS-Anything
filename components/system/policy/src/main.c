@@ -8,13 +8,14 @@
  * trusted PEP callers; user-facing role resolution stays in identity/session.
  */
 
-#include "mk.h"
+#include "runtime.h"
+#include "service_client.h"
 #include "policy.h"
 #include "oa_auth_wire.h"
 
 #include <string.h>
 
-static int handle_policy(mk_msg_t *msg) {
+static int handle_policy(oa_ipc_msg_t *msg) {
     if (msg->label != OA_PLW_OP_CHECK) {
         return OA_AUTH_EINVAL;
     }
@@ -42,21 +43,21 @@ static int handle_policy(mk_msg_t *msg) {
 
 int main(void) {
     if (policy_init(0) != OA_AUTH_OK) {
-        mk_exit(1);
+        rt_exit(1);
     }
-    if (mk_service_register_rights("policy", 1, MK_EP_POLICY,
+    if (oa_service_register_rights("policy", 1, OA_EP_POLICY,
                                    OA_AUTH_RIGHT_BASIC) < 0) {
-        mk_exit(1);
+        rt_exit(1);
     }
     for (;;) {
-        mk_msg_t msg;
-        if (mk_ipc_recv(MK_EP_POLICY, &msg) < 0) {
+        oa_ipc_msg_t msg;
+        if (rt_ipc_recv(OA_EP_POLICY, &msg) < 0) {
             break;
         }
         msg.code = handle_policy(&msg);
-        msg.label = MK_OP_REPLY;
-        mk_ipc_reply(&msg);
+        msg.label = OA_IPC_OP_REPLY;
+        rt_ipc_reply(&msg);
     }
-    mk_exit(0);
+    rt_exit(0);
     return 0;
 }

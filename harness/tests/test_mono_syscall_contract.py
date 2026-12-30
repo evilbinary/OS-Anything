@@ -208,7 +208,7 @@ class MonoSyscallContractTest(unittest.TestCase):
         self.assertIn("usercopy.v1", requires)
         self.assertIn("serial.v1", requires)
         impl = (doc.get("implementations") or {}).get("default") or {}
-        self.assertIn("runtime.v1", doc.get("provides") or [])
+        self.assertIn("runtime.v1", requires)
         tests = doc.get("tests") or []
         self.assertTrue(tests)
         self.assertIn("../vfs/src/vfs.c", tests[0].get("sources") or [])
@@ -250,7 +250,8 @@ class MonoSyscallContractTest(unittest.TestCase):
             "vfs_getcwd",
             "vfs_ftruncate",
             "vfs_rename",
-            "runtime_default",
+            "runtime_init",
+            "runtime_register_iface",
             "OA_IFACE_MEM",
         ):
             self.assertIn(symbol, text)

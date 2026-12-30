@@ -23,12 +23,18 @@ _start:
     .text
     .global _start
     .weak __oa_musl_init
+    .weak runtime_bootstrap
 _start:
     mov x29, #0
     mov x30, #0
     mov x19, x0
     mov x20, x1
     mov x21, x2
+    adrp x16, :got:runtime_bootstrap
+    ldr x16, [x16, :got_lo12:runtime_bootstrap]
+    cbz x16, 2f
+    blr x16
+2:
     adrp x16, :got:__oa_musl_init
     ldr x16, [x16, :got_lo12:__oa_musl_init]
     cbz x16, 1f

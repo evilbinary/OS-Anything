@@ -5,7 +5,7 @@
  *
  * SC8280XP ADSP boot (PAS 1), SMEM/SMP2P mailbox, RPMh votes and GLINK
  * transport.  All hardware accesses are performed from EL0 through the
- * generic mk_map_* / mk_dma_alloc / mk_syscall6 interfaces.
+ * generic runtime resource mapping / DMA interfaces.
  */
 
 #include "snd_internal.h"
@@ -34,7 +34,7 @@ uint64_t snd_now_ms(void) {
     if (freq) {
         return (counter_value() * 1000ULL) / freq;
     }
-    long ms = mk_monotonic_ms();
+    long ms = rt_monotonic_ms();
     return ms > 0 ? (uint64_t)ms : 0;
 }
 
@@ -51,7 +51,7 @@ void snd_delay_us(uint32_t us) {
         return;
     }
     if (us >= 1000u) {
-        (void)mk_sleep_ticks((unsigned long)((us + 999u) / 1000u));
+        (void)rt_sleep_ticks((unsigned long)((us + 999u) / 1000u));
         return;
     }
     uint64_t freq = counter_freq();
@@ -78,7 +78,7 @@ void snd_delay_ms(uint32_t ms) {
 
 static void log_append(const char *text, unsigned bytes) {
     if (text && bytes) {
-        (void)mk_console_write_async(text, bytes);
+        (void)rt_console_write_async(text, bytes);
     }
 }
 
@@ -398,8 +398,8 @@ static int rpmh_map(void) {
     if (g_rsc) {
         return 0;
     }
-    long cdb = mk_map_noncache(CMD_DB_PA, CMD_DB_SIZE);
-    long rsc = mk_map_device(RSC_PA, RSC_SIZE);
+    long cdb = rt_map_noncache(CMD_DB_PA, CMD_DB_SIZE);
+    long rsc = rt_map_device(RSC_PA, RSC_SIZE);
     if (cdb <= 0 || rsc <= 0) {
         snd_log("[snd] rpmh map failed cmd=%ld rsc=%ld\n", cdb, rsc);
         return -1;
@@ -585,8 +585,7 @@ static int scm_call(uint32_t fn, uint32_t info, uint64_t a, uint64_t b,
     unsigned long call = (fn == 0x601u ? 0xc2000000UL : 0x42000000UL) | fn;
     long rc = -1;
     for (int retry = 0; retry < 20; retry++) {
-        rc = mk_syscall6(MK_SYS_SECURE_CALL, (long)call, (long)info, (long)a,
-                         (long)b, (long)c, (long)(uintptr_t)out);
+        rc = rt_secure_call(call, info, a, b, c, out);
         if (rc != -12) {
             break;
         }
@@ -632,12 +631,12 @@ static int boot_adsp_firmware(void) {
         return -1;
     }
 
-    long meta_va = mk_dma_alloc(SND_METADATA_BYTES, 4096u);
+    long meta_va = rt_dma_alloc(SND_METADATA_BYTES, 4096u);
     if (meta_va <= 0) {
         snd_log("[snd] metadata dma alloc failed rc=%ld\n", meta_va);
         return -1;
     }
-    long meta_pa = mk_phys((const void *)(uintptr_t)meta_va);
+    long meta_pa = rt_phys((const void *)(uintptr_t)meta_va);
     if (meta_pa <= 0) {
         snd_log("[snd] metadata phys failed rc=%ld\n", meta_pa);
         return -1;
@@ -669,7 +668,7 @@ static int boot_adsp_firmware(void) {
      * from a previous owner.  Clean/invalidate those stale lines before
      * writing the metadata through the non-cacheable DMA mapping, otherwise
      * a later writeback can overwrite the metadata with old contents. */
-    (void)mk_cache_flush((unsigned long)meta_va, SND_METADATA_BYTES);
+    (void)rt_cache_flush((unsigned long)meta_va, SND_METADATA_BYTES);
     uint32_t meta_len = 0;
     if (snd_fw_build_metadata(SND_FW_PATH, &info, (uint8_t *)(uintptr_t)meta_va,
                               &meta_len) != 0) {
@@ -692,7 +691,7 @@ static int boot_adsp_firmware(void) {
                 (unsigned long long)res);
         return -1;
     }
-    long carve = mk_map_noncache(LPASS_CARVEOUT_PA, SND_CARVEOUT_BYTES);
+    long carve = rt_map_noncache(LPASS_CARVEOUT_PA, SND_CARVEOUT_BYTES);
     if (carve <= 0) {
         snd_log("[snd] carveout map failed rc=%ld\n", carve);
         return -1;
@@ -996,9 +995,9 @@ void snd_adsp_poll(void) {
             fail("checkpoint");
             return;
         }
-        long smem = mk_map_noncache(SMEM_PA, SMEM_BYTES);
-        long ipcc = mk_map_device(IPCC_PA, IPCC_SIZE);
-        long lock = mk_map_device(HW_LOCK_PA, HW_LOCK_SIZE);
+        long smem = rt_map_noncache(SMEM_PA, SMEM_BYTES);
+        long ipcc = rt_map_device(IPCC_PA, IPCC_SIZE);
+        long lock = rt_map_device(HW_LOCK_PA, HW_LOCK_SIZE);
         if (smem <= 0 || ipcc <= 0 || lock <= 0) {
             fail("mapping failed");
             return;

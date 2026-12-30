@@ -36,7 +36,7 @@
 #include "lwip/pbuf.h"
 #include "lwip/tcp.h"
 #include "lwip_port.h"
-#include "mk.h"
+#include "runtime.h"
 
 #define DEV_PORT_BASE 9004
 #define DEV_PORT_TRIES 16
@@ -528,7 +528,7 @@ static long dev_exec_path(const char *path, const fs_stat_t *st,
         return fd;
     }
     long size = (long)st->size;
-    long buf = mk_mmap(0, size, OA_PROT_READ | OA_PROT_WRITE, 0, -1, 0);
+    long buf = rt_mmap(0, size, OA_PROT_READ | OA_PROT_WRITE, 0, -1, 0);
     if (buf <= 0) {
         (void)fs_close((int)fd);
         return buf < 0 ? buf : -12;
@@ -536,10 +536,10 @@ static long dev_exec_path(const char *path, const fs_stat_t *st,
     long total = fs_bulk_read((int)fd, (void *)buf, (unsigned long)size);
     (void)fs_close((int)fd);
     long pid = total == size
-                   ? mk_exec_image_args((const void *)buf,
+                   ? rt_exec_image_args((const void *)buf,
                                         (unsigned long)total, name, argv)
                    : (total < 0 ? total : -5);
-    (void)mk_munmap(buf, size);
+    (void)rt_munmap(buf, size);
     return pid;
 }
 
@@ -585,7 +585,7 @@ static void run_spawn(dev_conn_t *c, char *arg) {
     if (fs_stat(path, &st) == 0) {
         pid = dev_exec_path(path, &st, base, argv, argc);
     } else if (name[0] != '/') {
-        long rc = mk_spawn(name);
+        long rc = rt_spawn(name);
         if (rc > 0) {
             pid = rc;
         } else if (rc != -22) {
@@ -669,7 +669,7 @@ static void execute_run(dev_conn_t *c) {
         return;
     }
     if (text_eq(cmd, "ps")) {
-        long n = mk_task_info(c->body, sizeof(c->body));
+        long n = rt_task_info(c->body, sizeof(c->body));
         if (n < 0) {
             http_text(c, "500 Run Failed", "ps failed\n");
             return;
@@ -715,7 +715,7 @@ static void execute_run(dev_conn_t *c) {
             http_text(c, "400 Bad Request", "kill needs pid\n");
             return;
         }
-        long rc = mk_kill((int)pid);
+        long rc = rt_kill((int)pid);
         char out[64];
         if (rc >= 0) {
             oa_snprintf(out, sizeof(out), "killed %u\n", pid);
@@ -749,7 +749,7 @@ static void execute_run(dev_conn_t *c) {
         return;
     }
     /* Generic mode: any other command is resolved as /bin/<cmd> (or an
-     * explicit path) and executed through mk_exec_image_args with argv. */
+     * explicit path) and executed through rt_exec_image_args with argv. */
     run_spawn(c, cmd);
 }
 
@@ -1177,29 +1177,29 @@ static int http_listen(void) {
 }
 
 int main(void) {
-    mk_console_puts("[dev] starting\n");
+    rt_console_puts("[dev] starting\n");
     if (tcpip_init("net0") != 0) {
-        mk_console_puts("[dev] lwip init failed\n");
-        mk_exit(1);
+        rt_console_puts("[dev] lwip init failed\n");
+        rt_exit(1);
         return 1;
     }
     if (http_listen() != 0) {
-        mk_console_puts("[dev] listen failed\n");
-        mk_exit(1);
+        rt_console_puts("[dev] listen failed\n");
+        rt_exit(1);
         return 1;
     }
     char line[144];
     oa_snprintf(line, sizeof(line),
                 "[dev] lwip dhcp port %d ready\n", g_port);
-    mk_console_puts(line);
+    rt_console_puts(line);
     char last_ip[16];
     memset(last_ip, 0, sizeof(last_ip));
     int last_link = -1;
     unsigned int last_status_ms = 0;
     for (;;) {
         if (tcpip_poll() != 0) {
-            mk_console_puts("[dev] poll failed\n");
-            mk_clock_rpc(MK_OP_CLOCK_SLEEP, 100);
+            rt_console_puts("[dev] poll failed\n");
+            rt_clock_rpc(OA_IPC_OP_CLOCK_SLEEP, 100);
             continue;
         }
         unsigned int now = tcpip_now_ms();
@@ -1207,12 +1207,12 @@ int main(void) {
             last_status_ms = now ? now : 1;
             oa_snprintf(line, sizeof(line), "[dev] status link=%d ip=%d\n",
                         tcpip_link_up(), tcpip_have_ip());
-            mk_console_puts(line);
+            rt_console_puts(line);
         }
         int link = tcpip_link_up();
         if (link != last_link) {
             last_link = link;
-            mk_console_puts(link ? "[dev] link up\n" : "[dev] link down\n");
+            rt_console_puts(link ? "[dev] link up\n" : "[dev] link down\n");
         }
         if (tcpip_have_ip()) {
             char ip[16];
@@ -1227,7 +1227,7 @@ int main(void) {
                 oa_snprintf(line, sizeof(line),
                             "[dev] dhcp ip %s/24 port %d ready\n",
                             ip, g_port);
-                mk_console_puts(line);
+                rt_console_puts(line);
             }
         }
         for (int i = 0; i < DEV_MAX_CONNS; i++) {
@@ -1239,11 +1239,11 @@ int main(void) {
         if (g_reboot_ticks > 0) {
             g_reboot_ticks--;
             if (g_reboot_ticks == 0) {
-                mk_console_puts("[dev] rebooting\n");
-                mk_reboot();
+                rt_console_puts("[dev] rebooting\n");
+                rt_reboot();
             }
         }
-        mk_clock_rpc(MK_OP_CLOCK_SLEEP, 1);
+        rt_clock_rpc(OA_IPC_OP_CLOCK_SLEEP, 1);
     }
     return 0;
 }
