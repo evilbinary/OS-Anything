@@ -9,7 +9,7 @@
 #include "intc.h"
 #include "cap.h"
 
-#define OA_IRQ_MAX 256
+#define OA_IRQ_MAX 1024
 
 static oa_irq_handler_t g_handlers[OA_IRQ_MAX];
 static void *g_args[OA_IRQ_MAX];
