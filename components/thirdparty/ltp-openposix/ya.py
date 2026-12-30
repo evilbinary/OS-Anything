@@ -128,6 +128,13 @@ def _generate() -> dict:
     source = _source()
     root = _prepare(source)
     runnable, buildonly, helpers = _discover(root)
+    flt = os.environ.get("LTP_OPENPOSIX_FILTER", "")
+    if flt:
+        runnable = [
+            item for item in runnable
+            if flt in str(item[0].relative_to(root))
+        ]
+    timeout_ms = int(os.environ.get("LTP_OPENPOSIX_TIMEOUT_MS", "10000"))
     GEN.mkdir(parents=True, exist_ok=True)
     entries = []
     wrappers = []
@@ -188,10 +195,10 @@ def _generate() -> dict:
         "  for(unsigned i=0;i<total;i++){",
         "    fflush(stdout);",
         "    pid_t pid=fork();",
-        "    if(pid==0){ char *av[]={\"ltp\",0}; int rc=g_tests[i].f(1,av); fflush(NULL); _exit(rc&0xff); }",
+        "    if(pid==0){ (void)setpgid(0,0); char *av[]={\"ltp\",0}; int rc=g_tests[i].f(1,av); fflush(NULL); _exit(rc&0xff); }",
         "    if(pid<0){ err++; ws(\"[ltp-openposix] RUN \"); ws(g_tests[i].n); ws(\" ERROR\\n\"); continue; }",
-        "    int st=0; int wr=wait_ms((int)pid,&st,10000);",
-        "    if(wr==0){ (void)kill(pid,SIGKILL); (void)waitpid(pid,&st,0); timeout++;",
+        f"    int st=0; int wr=wait_ms((int)pid,&st,{timeout_ms});",
+        "    if(wr==0){ (void)kill(pid,SIGKILL); int st2=0; (void)wait_ms((int)pid,&st2,1000); timeout++;",
         "      ws(\"[ltp-openposix] RUN \"); ws(g_tests[i].n); ws(\" TIMEOUT\\n\"); continue; }",
         "    if(wr<0){ err++; ws(\"[ltp-openposix] RUN \"); ws(g_tests[i].n); ws(\" ERROR\\n\"); continue; }",
         "    if(WIFSIGNALED(st)){ sigc++; ws(\"[ltp-openposix] RUN \"); ws(g_tests[i].n); ws(\" SIGNAL(\"); wu((unsigned)WTERMSIG(st)); ws(\")\\n\"); continue; }",

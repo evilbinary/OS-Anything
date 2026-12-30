@@ -44,7 +44,9 @@ long musl_sys_thread(long nr, long a0, long a1, long a2, long a3,
             memset(&act, 0, sizeof(act));
             act.flags = (int)(ksa->flags &
                               (OA_SA_SIGINFO | OA_SA_NODEFER |
-                               OA_SA_RESETHAND | OA_SA_RESTART));
+                               OA_SA_RESETHAND | OA_SA_RESTART |
+                               OA_SA_NOCLDSTOP | OA_SA_NOCLDWAIT |
+                               OA_SA_ONSTACK));
             act.mask = (unsigned long)ksa->mask[0] |
                        ((unsigned long)ksa->mask[1] << 32);
             if (ksa->flags & OA_SA_SIGINFO) {

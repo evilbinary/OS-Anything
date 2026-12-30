@@ -701,7 +701,13 @@ long musl_sys_proc(long nr, long a0, long a1, long a2, long a3,
     }
     case SYS_clone:
         if (a1 == 0) {
-            return oa_fork();
+            long rc = oa_fork();
+            if (rc == 0) {
+                memset(g_musl_itimer, 0, sizeof(g_musl_itimer));
+                g_times_pid = 0;
+                g_times_child_ticks = 0;
+            }
+            return rc;
         }
         return -ENOSYS;
     case SYS_wait4: {

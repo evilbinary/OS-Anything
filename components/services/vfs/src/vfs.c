@@ -477,6 +477,29 @@ static vfs_ramfs_node_t *ramfs_data_entry(int index) {
     return entry;
 }
 
+static int ramfs_data_index(int index) {
+    vfs_ramfs_node_t *entry = ramfs_get(index);
+    int cur = index;
+    for (int depth = 0; entry && entry->used && entry->link_target >= 0 &&
+                        depth < 8;
+         depth++) {
+        vfs_ramfs_node_t *target = ramfs_get(entry->link_target);
+        if (!target || !target->used) {
+            break;
+        }
+        cur = entry->link_target;
+        entry = target;
+    }
+    return cur;
+}
+
+static int vfs_cache_node_id(int fs, int node) {
+    if (fs == OA_VFS_FS_RAMFS) {
+        return ramfs_data_index(node);
+    }
+    return node;
+}
+
 static int ramfs_abspath(int index, char *out, unsigned long len) {
     vfs_ramfs_node_t *entry = ramfs_get(index);
     if (!entry || !entry->used || !out || len < 2) {
@@ -2031,8 +2054,10 @@ long vfs_write(int pid, int fd, const void *buf, unsigned long len) {
 }
 
 void vfs_cache_invalidate(int fs, int node) {
+    int canonical = vfs_cache_node_id(fs, node);
     for (int i = 0; i < OA_VFS_CACHE_PAGES; i++) {
-        if (g_cache[i].used && g_cache[i].fs == fs && g_cache[i].node == node) {
+        if (g_cache[i].used && g_cache[i].fs == fs &&
+            g_cache[i].node == canonical) {
             if (g_mem_ops && g_mem_ops->release) {
                 g_mem_ops->release(g_mem_ctx, (void *)g_cache[i].pa);
             }
@@ -2051,9 +2076,10 @@ unsigned long vfs_cache_get(int pid, int fd, unsigned long offset) {
         return 0;
     }
     unsigned long page_index = offset / 4096UL;
+    int cache_node = vfs_cache_node_id(file->node.fs, file->node.id);
     for (int i = 0; i < OA_VFS_CACHE_PAGES; i++) {
         if (g_cache[i].used && g_cache[i].fs == file->node.fs &&
-            g_cache[i].node == file->node.id &&
+            g_cache[i].node == cache_node &&
             g_cache[i].page == page_index) {
             g_cache[i].age = ++g_cache_age;
             if (g_mem_ops && g_mem_ops->retain) {
@@ -2105,7 +2131,7 @@ unsigned long vfs_cache_get(int pid, int fd, unsigned long offset) {
     }
     g_cache[slot].used = 1;
     g_cache[slot].fs = file->node.fs;
-    g_cache[slot].node = file->node.id;
+    g_cache[slot].node = cache_node;
     g_cache[slot].page = page_index;
     g_cache[slot].pa = (unsigned long)page;
     g_cache[slot].age = ++g_cache_age;
