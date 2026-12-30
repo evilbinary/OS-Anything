@@ -289,6 +289,10 @@ static int try_reap_process(process_mt_t *p) {
         }
     }
     unlink_process(p);
+    if (p->aspace) {
+        (void)aspace_destroy((oa_aspace_t)p->aspace);
+        p->aspace = 0;
+    }
     free_process(p);
     return 0;
 }

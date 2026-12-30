@@ -39,7 +39,10 @@ def _resolve_tools():
     if not ar:
         sibling = Path(cc).with_name("llvm-ar" + Path(cc).suffix)
         ar = str(sibling) if sibling.is_file() else (
-            shutil.which("llvm-ar") or shutil.which("ar") or "ar"
+            shutil.which("llvm-ar")
+            or shutil.which("aarch64-none-elf-ar")
+            or shutil.which("ar")
+            or "ar"
         )
     return cc, cxx, ar
 

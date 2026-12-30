@@ -48,7 +48,7 @@ static void halt(const char *message) {
     cpu_halt();
 }
 
-#define OA_THREAD_TICK_HZ 4U
+#define OA_THREAD_TICK_HZ 100U
 #define OA_THREAD_SCHED_MAX 32
 
 static volatile int g_bootstrap_tick;

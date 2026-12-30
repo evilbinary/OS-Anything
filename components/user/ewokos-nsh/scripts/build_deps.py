@@ -166,6 +166,24 @@ def _write_stamp(stamp: Path, archive: Path, expected: str) -> None:
     )
 
 
+def _musl_include_dirs() -> list[Path]:
+    harness = str(ROOT / "harness")
+    if harness not in sys.path:
+        sys.path.insert(0, harness)
+    from osa import spec, thirdparty
+
+    component = spec.load_component(ROOT, "musl")
+    component_dir = spec.component_dir(ROOT, "musl")
+    source = thirdparty.ensure_component_source(ROOT, component, component_dir)
+    port = component_dir / "port"
+    return [
+        port / "include",
+        source / "arch" / "aarch64",
+        source / "arch" / "generic",
+        source / "include",
+    ]
+
+
 def _find_runtime_root() -> Path | None:
     candidates = [
         path
@@ -234,6 +252,7 @@ def _build_runtime() -> None:
     _patch_runtime(runtime_root)
 
     linker_script = ROOT / "components" / "user" / "ewokos-nsh" / "scripts" / "rust_lld_linker.py"
+    musl_includes = _musl_include_dirs()
     runtime_inputs = [
         runtime_root / "Cargo.toml",
         runtime_root / "Cargo.lock",
@@ -243,7 +262,7 @@ def _build_runtime() -> None:
         runtime_root / "nsh" / "platform",
         CACHE_ROOT / "ewokos-nsh" / "crates",
     ]
-    runtime_state = _state_hash([linker_script], runtime_inputs)
+    runtime_state = _state_hash([linker_script, *musl_includes], runtime_inputs)
     runtime_stamp = OUT_DIR / ".libnsh_ewokos_runtime.stamp"
     if _up_to_date(RUNTIME_ARCH, runtime_stamp, runtime_state):
         _info(f"{RUNTIME_ARCH.relative_to(ROOT)} is up to date; skipping cargo")
@@ -287,13 +306,13 @@ def _build_runtime() -> None:
         [*cc_cmd, "-print-file-name=include"],
         text=True, encoding="utf-8"
     ).strip()
-    include_dirs = []
+    include_dirs = list(musl_includes)
     if gcc_include:
         include_dirs.append(Path(gcc_include))
-    if sysroot:
-        sysroot_include = Path(sysroot).resolve() / "include"
-        if (sysroot_include / "stdio.h").is_file():
-            include_dirs.append(sysroot_include)
+
+    def include_flag(path: Path) -> str:
+        text = str(path)
+        return f'-I"{text}"' if " " in text else f"-I{text}"
 
     def clang_include(path: Path) -> str:
         return f'-isystem "{path}"' if " " in str(path) else f"-isystem {path}"
@@ -304,7 +323,7 @@ def _build_runtime() -> None:
     env = os.environ.copy()
     env["CC_aarch64_unknown_linux_musl"] = cc
     env["AR_aarch64_unknown_linux_musl"] = ar
-    cflags = CFLAGS
+    cflags = CFLAGS + " " + " ".join(include_flag(path) for path in musl_includes)
     if cc_is_clang:
         cflags += " --target=aarch64-unknown-linux-musl"
     env["CFLAGS_aarch64_unknown_linux_musl"] = cflags

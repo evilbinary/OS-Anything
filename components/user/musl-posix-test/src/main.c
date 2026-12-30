@@ -40,6 +40,7 @@
 #include <wchar.h>
 
 extern void musl_run_pthread_tests(void);
+extern void musl_run_ltp_posix_time_tests(void);
 
 static long long timespec_ms(const struct timespec *ts) {
     return (long long)ts->tv_sec * 1000LL + ts->tv_nsec / 1000000L;
@@ -843,7 +844,8 @@ static int test_cross_signals(void) {
         }
     }
     int status = 0;
-    if (waitpid(pid, &status, 0) != pid || !WIFEXITED(status) ||
+    pid_t wp = waitpid(pid, &status, 0);
+    if (wp != pid || !WIFEXITED(status) ||
         WEXITSTATUS(status) != 7) {
         ok = 0;
     }
@@ -859,7 +861,9 @@ static int test_cross_signals(void) {
         return 0;
     }
     if (pid == 0) {
-        if (!signal_mark_ready(ready2)) {
+        sigset_t old;
+        if (sigprocmask(SIG_BLOCK, &usr1, &old) != 0 ||
+            !signal_mark_ready(ready2)) {
             _exit(9);
         }
         sigset_t empty;
@@ -1606,6 +1610,11 @@ static int test_memory(void) {
     return ok;
 }
 
+static int time_fail(int line) {
+    printf("[musl-posix-test] time check failed at line %d\n", line);
+    return 0;
+}
+
 static int test_time(void) {
     struct timespec t1;
     struct timespec t2;
@@ -1619,7 +1628,134 @@ static int test_time(void) {
         clock_gettime(CLOCK_MONOTONIC, &t2) != 0) {
         return 0;
     }
-    return timespec_ms(&t2) >= timespec_ms(&t1) + 200;
+    if (timespec_ms(&t2) < timespec_ms(&t1) + 200) {
+        return time_fail(__LINE__);
+    }
+
+    /* Exercise the full musl struct tm layout and mktime/localtime_r path
+     * that QuickJS uses in the NSH desktop.  Canaries catch callers that
+     * allocate the smaller newlib struct tm while linking musl time code. */
+    if (setenv("TZ", "UTC0", 1) != 0) {
+        return time_fail(__LINE__);
+    }
+    tzset();
+    time_t epoch = 0;
+    struct tm tm;
+    memset(&tm, 0xa5, sizeof(tm));
+    if (!localtime_r(&epoch, &tm) || tm.tm_year != 70 || tm.tm_mon != 0 ||
+        tm.tm_mday != 1 || tm.tm_hour != 0 || tm.tm_min != 0 ||
+        tm.tm_sec != 0 || tm.tm_wday != 4 || tm.tm_yday != 0 ||
+        tm.tm_isdst != 0 || tm.tm_gmtoff != 0 || !tm.tm_zone) {
+        printf("localtime utc: year=%d mon=%d mday=%d h=%d m=%d s=%d "
+               "wday=%d yday=%d isdst=%d off=%ld zone=%p\n",
+               tm.tm_year, tm.tm_mon, tm.tm_mday, tm.tm_hour, tm.tm_min,
+               tm.tm_sec, tm.tm_wday, tm.tm_yday, tm.tm_isdst,
+               (long)tm.tm_gmtoff, (void *)tm.tm_zone);
+        return time_fail(__LINE__);
+    }
+
+    struct {
+        unsigned char pre[16];
+        struct tm value;
+        unsigned char post[16];
+    } guarded;
+    memset(&guarded, 0xa5, sizeof(guarded));
+    guarded.value.tm_year = 2001 - 1900;
+    guarded.value.tm_mon = 7 - 1;
+    guarded.value.tm_mday = 4;
+    guarded.value.tm_hour = 0;
+    guarded.value.tm_min = 0;
+    guarded.value.tm_sec = 1;
+    guarded.value.tm_isdst = -1;
+    if (mktime(&guarded.value) != 994204801 ||
+        guarded.value.tm_gmtoff != 0 || !guarded.value.tm_zone) {
+        printf("mktime utc: t=%ld off=%ld zone=%p\n",
+               (long)mktime(&guarded.value), (long)guarded.value.tm_gmtoff,
+               (void *)guarded.value.tm_zone);
+        return time_fail(__LINE__);
+    }
+    for (size_t i = 0; i < sizeof(guarded.pre); i++) {
+        if (guarded.pre[i] != 0xa5 || guarded.post[i] != 0xa5) {
+            return time_fail(__LINE__);
+        }
+    }
+
+    if (setenv("TZ", "EST5", 1) != 0) {
+        return time_fail(__LINE__);
+    }
+    tzset();
+    memset(&tm, 0xa5, sizeof(tm));
+    if (!localtime_r(&epoch, &tm) || tm.tm_year != 69 || tm.tm_mon != 11 ||
+        tm.tm_mday != 31 || tm.tm_hour != 19 || tm.tm_min != 0 ||
+        tm.tm_sec != 0 || tm.tm_isdst != 0 || tm.tm_gmtoff != -18000 ||
+        !tm.tm_zone) {
+        printf("localtime est: year=%d mon=%d mday=%d h=%d m=%d s=%d "
+               "wday=%d yday=%d isdst=%d off=%ld zone=%p\n",
+               tm.tm_year, tm.tm_mon, tm.tm_mday, tm.tm_hour, tm.tm_min,
+               tm.tm_sec, tm.tm_wday, tm.tm_yday, tm.tm_isdst,
+               (long)tm.tm_gmtoff, (void *)tm.tm_zone);
+        return time_fail(__LINE__);
+    }
+    struct tm local = {0};
+    local.tm_year = 2001 - 1900;
+    local.tm_mon = 7 - 1;
+    local.tm_mday = 4;
+    local.tm_hour = 0;
+    local.tm_min = 0;
+    local.tm_sec = 1;
+    local.tm_isdst = -1;
+    time_t local_result = mktime(&local);
+    if (local_result != 994204801 + 5 * 3600 ||
+        local.tm_gmtoff != -18000 || !local.tm_zone) {
+        printf("mktime est: t=%ld off=%ld zone=%p\n", (long)local_result,
+               (long)local.tm_gmtoff, (void *)local.tm_zone);
+        return time_fail(__LINE__);
+    }
+    struct tm utc = {0};
+    utc.tm_year = 2001 - 1900;
+    utc.tm_mon = 7 - 1;
+    utc.tm_mday = 4;
+    utc.tm_hour = 0;
+    utc.tm_min = 0;
+    utc.tm_sec = 1;
+    utc.tm_isdst = -1;
+    time_t timegm_result = timegm(&utc);
+    if (timegm_result != 994204801 || utc.tm_gmtoff != 0 ||
+        !utc.tm_zone) {
+        printf("timegm: t=%ld off=%ld zone=%p\n", (long)timegm_result,
+               (long)utc.tm_gmtoff, (void *)utc.tm_zone);
+        return time_fail(__LINE__);
+    }
+    time_t fixed = 994204801;
+    struct tm g;
+    memset(&g, 0xa5, sizeof(g));
+    if (!gmtime_r(&fixed, &g) || g.tm_year != 101 || g.tm_mon != 6 ||
+        g.tm_mday != 4 || g.tm_hour != 0 || g.tm_min != 0 ||
+        g.tm_sec != 1 || g.tm_wday != 3 || g.tm_yday != 184 ||
+        g.tm_gmtoff != 0) {
+        printf("gmtime: year=%d mon=%d mday=%d h=%d m=%d s=%d wday=%d "
+               "yday=%d off=%ld\n", g.tm_year, g.tm_mon, g.tm_mday,
+               g.tm_hour, g.tm_min, g.tm_sec, g.tm_wday, g.tm_yday,
+               (long)g.tm_gmtoff);
+        return time_fail(__LINE__);
+    }
+    char text[32];
+    if (!asctime_r(&g, text) ||
+        strcmp(text, "Wed Jul  4 00:00:01 2001\n") != 0) {
+        printf("asctime_r: '%s'\n", text);
+        return time_fail(__LINE__);
+    }
+    if (difftime(10, 4) != 6.0) {
+        return time_fail(__LINE__);
+    }
+    clock_t clk = clock();
+    if (clk == (clock_t)-1) {
+        printf("clock() returned -1\n");
+        return time_fail(__LINE__);
+    }
+    (void)unsetenv("TZ");
+    tzset();
+    return 1;
 }
 
 int main(int argc, char **argv, char **envp) {
@@ -1752,6 +1888,7 @@ int main(int argc, char **argv, char **envp) {
     int signal_ok = test_signals();
     printf("[musl-posix-test] signals %s\n", signal_ok ? "ok" : "fail");
 
+    musl_run_ltp_posix_time_tests();
     musl_run_pthread_tests();
 
     (void)atexit(atexit_report);

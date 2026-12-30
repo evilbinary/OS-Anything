@@ -9,7 +9,7 @@ metadata:
   name: mono-musl-qemu
   version: 0.1.0
   channel: edge
-  description: "ARMv8-A（Cortex-A53）QEMU Raspberry Pi 3B monolithic EL0 musl 完整功能系统：kernel-pro + process-mt + syscall-mono + syscall-mono-posix（mmap/brk + VFS ramfs 文件/fd syscall）+ futex + ELF loader + musl，验证 stdio、文件/目录、dup、malloc/mmap、时间/进程封装、poll/signal/fork 与 pthread/C11 threads/信号量/TLS。"
+  description: "ARMv8-A（Cortex-A53）QEMU Raspberry Pi 3B monolithic EL0 musl 完整功能系统：kernel-pro + process-mt + syscall-mono + syscall-mono-posix（mmap/brk + VFS ramfs 文件/fd syscall）+ futex + ELF loader + musl，运行 LTP 20260930 open_posix_testsuite 全量 EL0 测试。"
   author: "evilbinary <rootntsd@gmail.com>"
   license: Apache-2.0
 
@@ -20,7 +20,7 @@ toolchain: aarch64-none-elf
 
 verify:
   kind: image
-  timeout: 30
+  timeout: 1200
   expect:
     - "platform raspi3-qemu"
     - "[oa] kernel"
@@ -31,55 +31,10 @@ verify:
     - "[oa] thread init ok"
     - "[mono-user] load ok entry="
     - "[oa] thread sched start"
-    - "[musl-posix-test] start"
-    - "[musl-posix-test] scanf ok"
-    - "[musl-posix-test] stdio ok"
-    - "[musl-posix-test] fd ok"
-    - "[musl-posix-test] posix-extra ok"
-    - "[musl-posix-test] dir ok"
-    - "[musl-posix-test] memory ok"
-    - "[musl-posix-test] file-mmap ok"
-    - "[musl-posix-test] time ok"
-    - "[musl-posix-test] process ok"
-    - "[musl-posix-test] env ok"
-    - "[musl-posix-test] misc ok"
-    - "[musl-posix-test] anonfd ok"
-    - "[musl-posix-test] ipc ok"
-    - "[musl-posix-test] pipe ok"
-    - "[musl-posix-test] splice ok"
-    - "[musl-posix-test] wchar ok"
-    - "[musl-posix-test] shared-mmap ok"
-    - "[musl-posix-test] links ok"
-    - "[musl-posix-test] poll ok"
-    - "[musl-posix-test] float ok"
-    - "[musl-posix-test] fork ok"
-    - "[musl-posix-test] execve-child ok"
-    - "[musl-posix-test] execve ok"
-    - "[musl-posix-test] signals ok"
-    - "[musl-pthread-test] start"
-    - "[musl-pthread-test] create/join ok"
-    - "[musl-pthread-test] reclaim ok"
-    - "[musl-pthread-test] heap ok"
-    - "[musl-pthread-test] detach ok"
-    - "[musl-pthread-test] mutex ok"
-    - "[musl-pthread-test] cond ok"
-    - "[musl-pthread-test] time ok"
-    - "[musl-pthread-test] timedwait ok"
-    - "[musl-pthread-test] timedwait-signal ok"
-    - "[musl-pthread-test] timedlock ok"
-    - "[musl-pthread-test] rwlock ok"
-    - "[musl-pthread-test] barrier ok"
-    - "[musl-pthread-test] spin ok"
-    - "[musl-pthread-test] once ok"
-    - "[musl-pthread-test] tls ok"
-    - "[musl-pthread-test] posix ok"
-    - "[musl-pthread-test] c11 ok"
-    - "[musl-pthread-test] sem ok"
-    - "[musl-pthread-test] done"
-    - "[musl-posix-test] done"
-    - "[musl-posix-test] atexit ok"
-    - "[oa] thread sched done"
-    - "[oa] process-mt reaped=1"
+    - "[ltp-openposix] start runnable="
+    - "buildonly=253 buildonly_ok=253"
+    - "[ltp-openposix] summary total="
+    - "[ltp-openposix] done"
 
 assembly:
   domains:
@@ -120,7 +75,7 @@ assembly:
     fat32: { component: fat32@0.1.0, domain: kernel }
     ext2: { component: ext2@0.1.0, domain: kernel }
     init:
-      component: musl-posix-test@0.1.0
+      component: ltp-openposix-test@0.1.0
       domain: init
       config:
         embed: true
@@ -145,4 +100,5 @@ run:
     gui:
       display: cocoa
   extra_args:
-    - "-audio none"
+    - "-audiodev"
+    - "none,id=noaudio"

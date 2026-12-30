@@ -53,6 +53,16 @@ verify:
     - "[musl-posix-test] fork ok"
     - "[musl-posix-test] execve-child ok"
     - "[musl-posix-test] execve ok"
+    - "[ltp-posix-time] start"
+    - "[ltp-posix-time] time/1-1 ok"
+    - "[ltp-posix-time] difftime/1-1 ok"
+    - "[ltp-posix-time] gmtime/1-1 ok"
+    - "[ltp-posix-time] gmtime/2-1 ok"
+    - "[ltp-posix-time] localtime/1-1 ok"
+    - "[ltp-posix-time] mktime/1-1 ok"
+    - "[ltp-posix-time] asctime/1-1 ok"
+    - "[ltp-posix-time] ctime/1-1 ok"
+    - "[ltp-posix-time] done"
     - "[musl-pthread-test] start"
     - "[musl-pthread-test] create/join ok"
     - "[musl-pthread-test] reclaim ok"
@@ -170,7 +180,7 @@ run:
     gui:
       display: cocoa
   extra_args:
-    - "-audio"
-    - "none"
+    - "-audiodev"
+    - "none,id=noaudio"
     - "-smp"
     - "2"

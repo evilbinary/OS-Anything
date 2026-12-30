@@ -435,13 +435,38 @@ def _find_clang_builtins(env: dict, clang: str | None,
     return None
 
 
+def _find_cross_gcc_libgcc(env: dict, gcc_name: str) -> str | None:
+    gcc = _which(env, gcc_name)
+    if not gcc:
+        return None
+    try:
+        proc = subprocess.run(
+            [gcc, "-print-libgcc-file-name"],
+            cwd=Path.cwd(),
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+    except OSError:
+        return None
+    candidate = proc.stdout.strip()
+    if proc.returncode == 0 and candidate and Path(candidate).is_file():
+        return candidate
+    return None
+
+
 def _find_compiler_builtins(env: dict, clang: str | None,
                             arch: str) -> str | None:
     if arch == "arm":
         found = _find_arm_libgcc(env)
         if found:
             return found
-    return _find_clang_builtins(env, clang, arch)
+    found = _find_clang_builtins(env, clang, arch)
+    if found:
+        return found
+    if arch in ("arm64", "aarch64"):
+        return _find_cross_gcc_libgcc(env, "aarch64-none-elf-gcc")
+    return None
 
 
 def _find_rust_lld(env: dict) -> str | None:

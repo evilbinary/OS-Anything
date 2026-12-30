@@ -1,0 +1,40 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: ltp-openposix
+role: runtime
+version: 0.1.0
+status: experimental
+description: "LTP 20260930 open_posix_testsuite 完整测试源码资产：用于在 mono-musl-qemu / microkernel-musl-qemu 上构建并执行全部 Open POSIX 一致性用例。"
+author: "Linux Test Project"
+license: GPL-2.0-or-later
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [monolithic, microkernel]
+  domain: process
+  isa: armv8a
+
+third_party:
+  urls:
+    - url: components/thirdparty/ltp-openposix/vendor/ltp-openposix-20260930.tar.gz
+      sha256: a6b48e7978b35d60901a2e0ec4b52189c0489c812720602bcc31fb9ec48b096d
+  strip: 0
+
+implementations:
+  default:
+    source: port/ltp_openposix_assets.c
+    description: LTP open_posix_testsuite source archive asset
+    user:
+      source: port/ltp_openposix_assets.c

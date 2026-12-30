@@ -235,6 +235,11 @@ void context_set_aspace_switch(oa_context_aspace_switch_t fn) {
 }
 
 /* ---- fake aspace / cpu / timer ------------------------------------------ */
+int aspace_destroy(oa_aspace_t space) {
+    (void)space;
+    return 0;
+}
+
 int aspace_switch(oa_aspace_t space) {
     g_switched_aspace = space;
     return 0;

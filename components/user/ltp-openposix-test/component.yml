@@ -1,0 +1,39 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: ltp-openposix-test
+role: app
+version: 0.1.0
+status: experimental
+description: "LTP 20260930 open_posix_testsuite 全量 EL0 测试运行器：ymake 预构建全部 1663 个可执行用例和 253 个 buildonly 定义检查，在 mono-musl-qemu 中逐例 fork 隔离执行并输出 PASS/FAIL/UNSUPPORTED/TIMEOUT 明细。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: GPL-2.0-or-later
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+prebuild:
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/ltp-openposix"]
+
+architectures: [arm64]
+
+compatibility:
+  families: [monolithic]
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/main.c
+    user:
+      source: src/main.c
+      archives:
+        - $cache/thirdparty/ltp-openposix/osa-libs/libltp_openposix.a
+    description: LTP open_posix_testsuite full EL0 runner

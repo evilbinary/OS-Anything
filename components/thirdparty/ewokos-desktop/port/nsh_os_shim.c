@@ -160,7 +160,7 @@ off_t lseek64(int fd, off_t off, int whence) {
 
 int ftruncate64(int fd, off_t len) { return ftruncate(fd, len); }
 int truncate64(const char *path, off_t len) { return truncate(path, len); }
-int fdatasync(int fd) {
+__attribute__((__weak__)) int fdatasync(int fd) {
     (void)fd;
     return 0;
 }
@@ -172,24 +172,6 @@ int fcntl64(int fd, int cmd, ...) {
     intptr_t arg = va_arg(ap, intptr_t);
     va_end(ap);
     return fcntl(fd, cmd, arg);
-}
-__attribute__((__weak__)) char *realpath(const char *path, char *resolved) {
-    if (!path) return NULL;
-    char tmp[256];
-    if (path[0] == '/') {
-        snprintf(tmp, sizeof(tmp), "%s", path);
-    } else {
-        char cwd[128];
-        if (oa_getcwd(cwd, sizeof(cwd)) < 0) return NULL;
-        snprintf(tmp, sizeof(tmp), "%s/%s", cwd, path);
-    }
-    if (resolved) {
-        snprintf(resolved, PATH_MAX, "%s", tmp);
-        return resolved;
-    }
-    char *out = (char *)malloc(strlen(tmp) + 1);
-    if (out) strcpy(out, tmp);
-    return out;
 }
 /* ---- stat ---------------------------------------------------------------- */
 
@@ -250,7 +232,7 @@ void seekdir(DIR *dirp, long loc) {
     if (d && loc >= 0) d->cursor = (unsigned long)loc;
 }
 
-DIR *fdopendir(int fd) {
+__attribute__((__weak__)) DIR *fdopendir(int fd) {
     (void)fd;
     errno = ENOSYS;
     return NULL;
@@ -268,24 +250,11 @@ int getdents64(int fd, struct dirent *dirp, size_t count) {
     return getdents(fd, dirp, count);
 }
 
-/* ---- time ---------------------------------------------------------------- */
-
-int clock_settime(clockid_t clk, const struct timespec *ts) {
-    (void)clk;
-    (void)ts;
-    return 0;
-}
-
-__attribute__((__weak__)) clock_t clock(void) {
-    long ms = oa_clock_ms();
-    return ms < 0 ? 0 : (clock_t)((uint64_t)ms * (CLOCKS_PER_SEC / 1000ULL));
-}
-
 /* ---- process/env/signal -------------------------------------------------- */
 
-pid_t getpgrp(void) { return 1; }
-pid_t setsid(void) { return 1; }
-int setpgid(pid_t pid, pid_t pgid) {
+__attribute__((__weak__)) pid_t getpgrp(void) { return 1; }
+__attribute__((__weak__)) pid_t setsid(void) { return 1; }
+__attribute__((__weak__)) int setpgid(pid_t pid, pid_t pgid) {
     (void)pid;
     (void)pgid;
     return 0;
@@ -296,7 +265,7 @@ void __stack_chk_fail(void) { abort(); }
 /* ---- pprocess stubs ------------------------------------------------------ */
 
 pid_t vfork(void) { return fork(); }
-int execv(const char *path, char *const argv[]) {
+__attribute__((__weak__)) int execv(const char *path, char *const argv[]) {
     return execve(path, argv, NULL);
 }
 int execl(const char *path, const char *arg, ...) {
@@ -306,14 +275,16 @@ int execl(const char *path, const char *arg, ...) {
     return -1;
 }
 #include <sys/resource.h>
-pid_t wait4(pid_t pid, int *status, int options, struct rusage *rusage) {
+__attribute__((__weak__)) pid_t wait4(pid_t pid, int *status, int options,
+                                      struct rusage *rusage) {
     (void)rusage;
     return waitpid(pid, status, options);
 }
 
 /* ---- scheduler, random, misc --------------------------------------------- */
 
-int sched_getaffinity(pid_t pid, size_t cpusetsize, cpu_set_t *mask) {
+__attribute__((__weak__)) int sched_getaffinity(pid_t pid, size_t cpusetsize,
+                                                cpu_set_t *mask) {
     (void)pid;
     if (mask && cpusetsize > 0) {
         memset(mask, 0, cpusetsize);
@@ -322,23 +293,25 @@ int sched_getaffinity(pid_t pid, size_t cpusetsize, cpu_set_t *mask) {
     }
     return 0;
 }
-int sched_setaffinity(pid_t pid, size_t cpusetsize, const cpu_set_t *mask) {
+__attribute__((__weak__)) int sched_setaffinity(pid_t pid, size_t cpusetsize,
+                                                const cpu_set_t *mask) {
     (void)pid;
     (void)cpusetsize;
     (void)mask;
     return 0;
 }
-int sched_getparam(pid_t pid, struct sched_param *param) {
+__attribute__((__weak__)) int sched_getparam(pid_t pid,
+                                             struct sched_param *param) {
     (void)pid;
     if (param) param->sched_priority = 0;
     return 0;
 }
-int sched_getscheduler(pid_t pid) {
+__attribute__((__weak__)) int sched_getscheduler(pid_t pid) {
     (void)pid;
     return SCHED_OTHER;
 }
-int sched_setscheduler(pid_t pid, int policy,
-                       const struct sched_param *param) {
+__attribute__((__weak__)) int sched_setscheduler(
+    pid_t pid, int policy, const struct sched_param *param) {
     (void)pid;
     (void)policy;
     (void)param;
@@ -356,7 +329,8 @@ static uint64_t next_rand(void) {
     return x;
 }
 
-ssize_t getrandom(void *buf, size_t buflen, unsigned int flags) {
+__attribute__((__weak__)) ssize_t getrandom(void *buf, size_t buflen,
+                                            unsigned int flags) {
     (void)flags;
     unsigned char *p = (unsigned char *)buf;
     size_t done = 0;
@@ -369,7 +343,7 @@ ssize_t getrandom(void *buf, size_t buflen, unsigned int flags) {
     }
     return (ssize_t)buflen;
 }
-int getentropy(void *buf, size_t buflen) {
+__attribute__((__weak__)) int getentropy(void *buf, size_t buflen) {
     if (buflen > 256) {
         errno = EIO;
         return -1;
@@ -1080,88 +1054,6 @@ __attribute__((__weak__)) float scalbnf(float x, int n) {
     return (float)scalbn((double)x, n);
 }
 
-/* ---- UTC time helpers ---------------------------------------------------- */
-
-static int64_t nsh_days_from_civil(int y, unsigned m, unsigned d) {
-    y -= m <= 2;
-    const int era = (y >= 0 ? y : y - 399) / 400;
-    const unsigned yoe = (unsigned)(y - era * 400);
-    const unsigned doy =
-        (153 * (m + (m > 2 ? (unsigned)-3 : 9)) + 2) / 5 + d - 1;
-    const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    return (int64_t)era * 146097 + (int64_t)doe - 719468;
-}
-
-static void nsh_civil_from_days(int64_t z, int *y, unsigned *m,
-                                unsigned *d) {
-    z += 719468;
-    const int64_t era = (z >= 0 ? z : z - 146096) / 146097;
-    const unsigned doe = (unsigned)(z - era * 146097);
-    const unsigned yoe =
-        (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    const int64_t yy = (int64_t)yoe + era * 400;
-    const unsigned doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    const unsigned mp = (5 * doy + 2) / 153;
-    *d = doy - (153 * mp + 2) / 5 + 1;
-    *m = (unsigned)(mp < 10 ? mp + 3 : mp - 9);
-    *y = (int)(yy + (*m <= 2));
-}
-
-struct tm *gmtime_r(const time_t *timep, struct tm *result) {
-    if (!timep || !result) return NULL;
-    int64_t t = (int64_t)*timep;
-    int64_t days = t / 86400;
-    int64_t rem = t % 86400;
-    if (rem < 0) {
-        rem += 86400;
-        days--;
-    }
-    int y = 1970;
-    unsigned m = 1, d = 1;
-    nsh_civil_from_days(days, &y, &m, &d);
-    /* Only write the nine POSIX fields shared with newlib's smaller
-     * struct tm; QuickJS allocates it with newlib headers while this shim
-     * is compiled with musl headers (which append __tm_gmtoff/__tm_zone). */
-    result->tm_sec = (int)(rem % 60);
-    result->tm_min = (int)((rem % 3600) / 60);
-    result->tm_hour = (int)(rem / 3600);
-    result->tm_mday = (int)d;
-    result->tm_mon = (int)m - 1;
-    result->tm_year = y - 1900;
-    int wday = (int)((days + 4) % 7);
-    if (wday < 0) wday += 7;
-    result->tm_wday = wday;
-    result->tm_yday = (int)(days - nsh_days_from_civil(y, 1, 1));
-    result->tm_isdst = 0;
-    return result;
-}
-
-struct tm *localtime_r(const time_t *timep, struct tm *result) {
-    return gmtime_r(timep, result);
-}
-
-__attribute__((__weak__)) time_t mktime(struct tm *tm) {
-    if (!tm) return -1;
-    int y = tm->tm_year + 1900;
-    int mon = tm->tm_mon;
-    y += mon / 12;
-    mon %= 12;
-    if (mon < 0) {
-        mon += 12;
-        y--;
-    }
-    int64_t days =
-        nsh_days_from_civil(y, (unsigned)mon + 1, (unsigned)tm->tm_mday);
-    return (time_t)(days * 86400 + tm->tm_hour * 3600 + tm->tm_min * 60 +
-                    tm->tm_sec);
-}
-
-__attribute__((__weak__)) double difftime(time_t a, time_t b) {
-    return (double)a - (double)b;
-}
-
-void tzset(void) {}
-
 /* ---- mmap wrappers (arena-backed) ---------------------------------------- */
 
 extern int __madvise(void *addr, size_t len, int advice);
@@ -1405,7 +1297,8 @@ int execvp(const char *file, char *const argv[]) {
     errno = ENOSYS;
     return -1;
 }
-int futimens(int fd, const struct timespec times[2]) {
+__attribute__((__weak__)) int futimens(int fd,
+                                       const struct timespec times[2]) {
     (void)fd;
     (void)times;
     return 0;
@@ -1415,23 +1308,24 @@ int chroot(const char *path) {
     errno = ENOSYS;
     return -1;
 }
-int setuid(uid_t uid) {
+__attribute__((__weak__)) int setuid(uid_t uid) {
     (void)uid;
     return 0;
 }
-int setgid(gid_t gid) {
+__attribute__((__weak__)) int setgid(gid_t gid) {
     (void)gid;
     return 0;
 }
-int setgroups(size_t n, const gid_t *list) {
+__attribute__((__weak__)) int setgroups(size_t n, const gid_t *list) {
     (void)n;
     (void)list;
     return 0;
 }
-int pause(void) {
+__attribute__((__weak__)) int pause(void) {
     for (;;) mk_sleep(1000);
 }
-int waitid(idtype_t idtype, id_t id, siginfo_t *infop, int options) {
+__attribute__((__weak__)) int waitid(idtype_t idtype, id_t id,
+                                     siginfo_t *infop, int options) {
     (void)idtype;
     (void)id;
     (void)infop;

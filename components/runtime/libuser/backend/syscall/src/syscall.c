@@ -352,8 +352,8 @@ long oa_clock_ms(void) {
     if (ticks < 0) {
         return ticks;
     }
-    /* kernel-posix timer runs at 4 Hz (250 ms per tick). */
-    return ticks * 250L;
+    /* kernel-pro timer runs at 100 Hz (10 ms per tick). */
+    return ticks * 10L;
 }
 
 long oa_getcpu(void) {

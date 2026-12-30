@@ -51,6 +51,7 @@ implementations:
       - port/musl_sys_ipc.c
       - port/musl_sys_thread.c
       - port/musl_dl_glue.c
+      - port/musl_posix_ext.c
       - $third_party/src/string/bcmp.c
       - $third_party/src/string/bcopy.c
       - $third_party/src/string/bzero.c
@@ -304,6 +305,7 @@ implementations:
       - $third_party/src/exit/abort_lock.c
       - $third_party/src/time/clock_gettime.c
       - $third_party/src/time/clock_getres.c
+      - $third_party/src/time/clock_settime.c
       - $third_party/src/time/clock_nanosleep.c
       - $third_party/src/time/nanosleep.c
       - $third_party/src/time/time.c
@@ -312,6 +314,11 @@ implementations:
       - $third_party/src/time/localtime.c
       - $third_party/src/time/gmtime.c
       - $third_party/src/time/gmtime_r.c
+      - $third_party/src/time/asctime.c
+      - $third_party/src/time/asctime_r.c
+      - $third_party/src/time/ctime.c
+      - $third_party/src/time/ctime_r.c
+      - $third_party/src/time/timegm.c
       - $third_party/src/time/strftime.c
       - $third_party/src/time/__tz.c
       - $third_party/src/time/__tm_to_secs.c
@@ -745,6 +752,66 @@ implementations:
       - $third_party/src/network/ntohl.c
       - $third_party/src/network/ntohs.c
       - $third_party/src/stdio/tempnam.c
+      - $third_party/src/temp/mkstemp.c
+      - $third_party/src/mq/mq_close.c
+      - $third_party/src/mq/mq_getattr.c
+      - $third_party/src/mq/mq_notify.c
+      - $third_party/src/mq/mq_open.c
+      - $third_party/src/mq/mq_receive.c
+      - $third_party/src/mq/mq_send.c
+      - $third_party/src/mq/mq_setattr.c
+      - $third_party/src/mq/mq_timedreceive.c
+      - $third_party/src/mq/mq_timedsend.c
+      - $third_party/src/mq/mq_unlink.c
+      - $third_party/src/aio/aio.c
+      - $third_party/src/aio/aio_suspend.c
+      - $third_party/src/aio/lio_listio.c
+      - $third_party/src/time/clock_getcpuclockid.c
+      - $third_party/src/time/timer_create.c
+      - $third_party/src/time/timer_delete.c
+      - $third_party/src/time/timer_getoverrun.c
+      - $third_party/src/time/timer_gettime.c
+      - $third_party/src/time/timer_settime.c
+      - $third_party/src/thread/pthread_atfork.c
+      - $third_party/src/thread/pthread_attr_setinheritsched.c
+      - $third_party/src/thread/pthread_attr_setschedparam.c
+      - $third_party/src/thread/pthread_attr_setschedpolicy.c
+      - $third_party/src/thread/pthread_getattr_np.c
+      - $third_party/src/thread/pthread_getcpuclockid.c
+      - $third_party/src/thread/pthread_mutex_getprioceiling.c
+      - $third_party/src/thread/pthread_mutex_setprioceiling.c
+      - $third_party/src/thread/pthread_setschedprio.c
+      - $third_party/src/thread/sem_open.c
+      - $third_party/src/thread/sem_unlink.c
+      - $third_party/src/mman/munlock.c
+      - $third_party/src/mman/munlockall.c
+      - $third_party/src/mman/mlockall.c
+      - $third_party/src/mman/shm_open.c
+      - $third_party/src/passwd/getpwent.c
+      - $third_party/src/passwd/getpwent_a.c
+      - $third_party/src/passwd/getpw_a.c
+      - $third_party/src/network/socketpair.c
+      - $third_party/src/network/getsockopt.c
+      - $third_party/src/process/execl.c
+      - $third_party/src/process/execvp.c
+      - $third_party/src/conf/pathconf.c
+      - $third_party/src/ipc/ftok.c
+      - $third_party/src/locale/catopen.c
+      - $third_party/src/locale/catgets.c
+      - $third_party/src/locale/catclose.c
+      - $third_party/src/search/lsearch.c
+      - $third_party/src/math/expl.c
+      - $third_party/src/math/logl.c
+      - $third_party/src/math/powl.c
+      - $third_party/src/network/socket.c
+      - $third_party/src/network/recv.c
+      - $third_party/src/network/recvfrom.c
+      - $third_party/src/network/connect.c
+      - $third_party/src/network/sendmsg.c
+      - $third_party/src/misc/getauxval.c
+      - $third_party/src/env/__reset_tls.c
+      - $third_party/src/passwd/nscd_query.c
+      - $third_party/src/conf/fpathconf.c
     include: &musl_private_include
       - ../../runtime/libuser/include
       - port/arch

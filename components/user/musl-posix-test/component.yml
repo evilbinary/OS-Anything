@@ -33,4 +33,5 @@ implementations:
       source: src/main.c
       sources:
         - src/pthread_test.c
+        - src/ltp/runner.c
     description: AArch64 EL0 musl POSIX + pthread feature test
