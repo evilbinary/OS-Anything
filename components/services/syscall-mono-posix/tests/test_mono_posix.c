@@ -242,6 +242,16 @@ unsigned long aspace_mmap_alloc(oa_aspace_t space, unsigned long pages) {
     return g_mmap_va;
 }
 
+int aspace_map_page(oa_aspace_t space, unsigned long va,
+                    unsigned long pa, unsigned long prot, int shared) {
+    (void)space;
+    (void)va;
+    (void)pa;
+    (void)prot;
+    (void)shared;
+    return 0;
+}
+
 int aspace_mmap_private(oa_aspace_t space, unsigned long va,
                         unsigned long size) {
     (void)space;

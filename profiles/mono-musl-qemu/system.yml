@@ -59,6 +59,7 @@ assembly:
     iface: { component: iface@0.1.0, domain: kernel }
     runtimecore: { component: runtime-core@0.1.0, domain: kernel }
     posix: { component: syscall-mono-posix@0.1.0, domain: kernel }
+    posix-mmap: { component: posix-mmap@0.1.0, domain: kernel }
     futex: { component: futex@0.1.0, domain: kernel }
     usercopy: { component: usercopy@0.1.0, domain: kernel }
     sched-thread: { component: sched-thread@0.1.0, domain: kernel }

@@ -41,6 +41,8 @@ struct vfs_node_ops {
     int (*sync)(vfs_node_t *node);
     int (*chmod)(vfs_node_t *node, unsigned int mode);
     int (*chown)(vfs_node_t *node, int uid, int gid, int follow);
+    /* Last open descriptor referencing this node has been closed. */
+    int (*closed)(vfs_node_t *node);
 };
 
 struct vfs_node {
@@ -97,6 +99,9 @@ int vfs_resolve_node(const char *path, vfs_node_t *out);
 /* Read from a resolved node without going through a pid/fd. */
 long vfs_node_read(vfs_node_t *node, unsigned long offset, void *buf,
                    unsigned long len);
+
+/* True while any process fd still references the same filesystem node. */
+int vfs_node_has_open_refs(const vfs_node_t *node);
 
 /* Create or truncate a ramfs file for boot-time configuration. */
 int vfs_write_file(const char *path, const void *data, unsigned long len);

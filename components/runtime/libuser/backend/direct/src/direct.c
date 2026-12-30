@@ -229,6 +229,26 @@ long oa_kill_remote(long pid, long sig) {
     return OA_DIRECT_ENOSYS;
 }
 
+long oa_setpgid(long pid, long pgid) {
+    (void)pid;
+    (void)pgid;
+    return 0;
+}
+
+long oa_getpgid(long pid) {
+    (void)pid;
+    return oa_getpid();
+}
+
+long oa_setsid(void) {
+    return oa_getpid();
+}
+
+long oa_getsid(long pid) {
+    (void)pid;
+    return oa_getpid();
+}
+
 long oa_exec_restore_pending(void) {
     return 0;
 }

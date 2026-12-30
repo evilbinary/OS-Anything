@@ -126,6 +126,18 @@ int aspace_mmap_private(oa_aspace_t space, unsigned long va,
     return 0;
 }
 
+int aspace_map_page(oa_aspace_t space, unsigned long va,
+                    unsigned long pa, unsigned long prot, int shared) {
+    (void)space;
+    (void)prot;
+    (void)shared;
+    if (va < SIM_MMAP_BASE || va + SIM_PAGE_SIZE > SIM_MMAP_END || !pa) {
+        return -22;
+    }
+    copy_range((void *)va, (const void *)pa, SIM_PAGE_SIZE);
+    return 0;
+}
+
 unsigned long aspace_mmap_alloc(oa_aspace_t space, unsigned long pages) {
     if (!space || pages == 0 || pages > SIM_MMAP_PAGES) {
         return 0;

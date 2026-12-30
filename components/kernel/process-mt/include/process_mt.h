@@ -25,6 +25,8 @@ struct oa_context;
 #define OA_PROCESS_MT_EAGAIN (-11)
 #define OA_PROCESS_MT_ECHILD (-10)
 #define OA_PROCESS_MT_EBUSY (-16)
+#define OA_PROCESS_MT_EPERM (-1)
+#define OA_PROCESS_MT_ESRCH (-3)
 
 #define OA_PROCESS_MT_THREAD_FLAG_NONE 0u
 #define OA_PROCESS_MT_THREAD_FLAG_DETACHED (1u << 0)
@@ -88,6 +90,10 @@ int process_mt_signal_send(process_mt_pid_t pid, int sig, int sender);
 int process_mt_signal_take(process_mt_pid_t pid, unsigned long mask,
                            int *sig, int *sender);
 int process_mt_signal_clear(process_mt_pid_t pid);
+int process_mt_setpgid(process_mt_pid_t pid, process_mt_pid_t pgid);
+int process_mt_getpgid(process_mt_pid_t pid);
+int process_mt_setsid(process_mt_pid_t pid);
+int process_mt_getsid(process_mt_pid_t pid);
 int process_mt_mark_exec(process_mt_pid_t pid);
 int process_mt_take_exec(process_mt_pid_t pid);
 int process_mt_running_cpu(process_mt_pid_t pid);
@@ -124,5 +130,7 @@ unsigned long process_mt_thread_tls(process_mt_tid_t tid);
 process_mt_tid_t process_mt_thread_current(void);
 process_mt_pid_t process_mt_wait_block(process_mt_pid_t pid, int *code);
 int process_mt_reap_orphans(void);
+typedef void (*process_mt_cleanup_hook_t)(process_mt_pid_t pid);
+int process_mt_set_cleanup_hook(process_mt_cleanup_hook_t fn);
 
 #endif

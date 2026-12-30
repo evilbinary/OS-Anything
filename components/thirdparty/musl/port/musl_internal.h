@@ -23,6 +23,7 @@ void musl_exec_restore(void);
 long musl_resolve_at(int dirfd, const char *path, char *out,
                      unsigned long cap);
 long musl_fd_path_for_exec(int fd, char *out, unsigned long cap);
+int musl_fd_open_flags(int fd, int *out);
 
 #ifndef MREMAP_MAYMOVE
 #define MREMAP_MAYMOVE 1

@@ -17,11 +17,13 @@
 #include "loader.h"
 #include "process_mt.h"
 #include "thread.h"
+#include "futex.h"
 #include "usercopy.h"
 #include "serial.h"
 #include "string.h"
 #include "runtime.h"
 #include "vfs.h"
+#include "posix_mmap.h"
 
 #define OA_POSIX_EACCES (-13)
 #define OA_POSIX_EBADF (-9)
@@ -33,6 +35,16 @@
 #define OA_POSIX_ENOTSUP (-95)
 #define OA_POSIX_EAGAIN (-11)
 #define OA_POSIX_ENAMETOOLONG (-36)
+#define OA_POSIX_EPERM (-1)
+#define OA_POSIX_ESRCH (-3)
+#define OA_POSIX_EINTR (-4)
+#define OA_POSIX_ENOMEM_FD (-24)
+
+#define OA_POSIX_MAP_SHARED 0x01
+#define OA_POSIX_MAP_PRIVATE 0x02
+#define OA_POSIX_MAP_FIXED 0x10
+#define OA_POSIX_MAP_ANONYMOUS 0x20
+#define OA_POSIX_MAP_MAX 16
 
 #define OA_POSIX_PAGE_SIZE 4096UL
 #define OA_POSIX_BRK_BYTES (1024UL * 1024UL)
@@ -66,6 +78,8 @@ typedef struct {
 } mono_posix_brk_t;
 
 static mono_posix_brk_t g_brk_slots[OA_POSIX_BRK_SLOTS];
+
+static int mono_posix_pid(void);
 
 static int mono_posix_from_user(void) {
     oa_thread_info_t info;
@@ -225,10 +239,18 @@ static void mono_posix_mem_free(void *ctx, void *ptr) {
     pmm_free(ptr);
 }
 
+static void mono_posix_mem_release(void *ctx, void *ptr) {
+    (void)ctx;
+    if (ptr) {
+        pmm_release_page((unsigned long)ptr);
+    }
+}
+
 static const oa_mem_ops_t g_mono_posix_mem_ops = {
     .size = sizeof(oa_mem_ops_t),
     .alloc = mono_posix_mem_alloc,
     .free = mono_posix_mem_free,
+    .release = mono_posix_mem_release,
 };
 
 /* VFS core resolves its node/fd-table allocator from runtime.v1's memory
@@ -257,112 +279,33 @@ static int mono_posix_align_len(long len, unsigned long *out) {
     return 0;
 }
 
-static int mono_posix_check_prot(long raw, int default_rw,
-                                 unsigned long *out) {
-    unsigned long prot = (unsigned long)raw;
-    if (default_rw && prot == 0) {
-        prot = OA_PROT_READ | OA_PROT_WRITE;
-    }
-    if (prot & ~(OA_PROT_READ | OA_PROT_WRITE | OA_PROT_EXEC)) {
-        return OA_POSIX_EINVAL;
-    }
-    if (!(prot & OA_PROT_READ)) {
-        return OA_POSIX_EACCES;
-    }
-    if ((prot & (OA_PROT_WRITE | OA_PROT_EXEC)) ==
-        (OA_PROT_WRITE | OA_PROT_EXEC)) {
-        return OA_POSIX_EACCES;
-    }
-    *out = prot;
-    return 0;
+/* mmap semantics live in components/services/posix-mmap. */
+
+
+static void mono_posix_cleanup_process(process_mt_pid_t pid) {
+    int target = (int)pid;
+    posix_mmap_cleanup(target);
+    (void)vfs_process_cleanup(target);
 }
 
 static long mono_posix_mmap(long addr, long len, long prot_arg, long flags,
                             long fd, long off) {
-    (void)addr;
-    (void)flags;
-    (void)off;
-    if (fd >= 0) {
-        return OA_POSIX_ENOTSUP;
-    }
-    unsigned long size = 0;
-    int rc = mono_posix_align_len(len, &size);
-    if (rc != 0) {
-        return rc;
-    }
-    unsigned long prot = 0;
-    rc = mono_posix_check_prot(prot_arg, 1, &prot);
-    if (rc != 0) {
-        return rc;
-    }
-    oa_aspace_t space = aspace_current();
-    if (!space) {
-        return OA_POSIX_EINVAL;
-    }
-    unsigned long pages = size / OA_POSIX_PAGE_SIZE;
-    unsigned long va = aspace_mmap_alloc(space, pages);
-    if (!va) {
-        return OA_POSIX_ENOMEM;
-    }
-    int arc = aspace_mmap_private(space, va, size);
-    if (arc != 0) {
-        (void)aspace_unmap(space, va, size);
-        return (long)arc;
-    }
-    if (prot != (OA_PROT_READ | OA_PROT_WRITE)) {
-        arc = aspace_protect(space, va, size, prot);
-        if (arc != 0) {
-            (void)aspace_unmap(space, va, size);
-            return (long)arc;
-        }
-    }
-    return (long)va;
+    return posix_mmap_map(addr, len, prot_arg, flags, fd, off);
 }
 
 static long mono_posix_munmap(long addr, long len, long a2,
                               long a3, long a4, long a5) {
-    (void)a2;
-    (void)a3;
-    (void)a4;
-    (void)a5;
-    if (addr <= 0 || (((unsigned long)addr) & (OA_POSIX_PAGE_SIZE - 1UL))) {
-        return OA_POSIX_EINVAL;
-    }
-    unsigned long size = 0;
-    int rc = mono_posix_align_len(len, &size);
-    if (rc != 0) {
-        return rc;
-    }
-    oa_aspace_t space = aspace_current();
-    if (!space) {
-        return OA_POSIX_EINVAL;
-    }
-    return (long)aspace_unmap(space, (unsigned long)addr, size);
+    return posix_mmap_munmap(addr, len, a2, a3, a4, a5);
+}
+
+static long mono_posix_msync(long addr, long len, long a2,
+                             long a3, long a4, long a5) {
+    return posix_mmap_msync(addr, len, a2, a3, a4, a5);
 }
 
 static long mono_posix_mprotect(long addr, long len, long prot_arg,
                                 long a3, long a4, long a5) {
-    (void)a3;
-    (void)a4;
-    (void)a5;
-    if (addr <= 0 || (((unsigned long)addr) & (OA_POSIX_PAGE_SIZE - 1UL))) {
-        return OA_POSIX_EINVAL;
-    }
-    unsigned long size = 0;
-    int rc = mono_posix_align_len(len, &size);
-    if (rc != 0) {
-        return rc;
-    }
-    unsigned long prot = 0;
-    rc = mono_posix_check_prot(prot_arg, 0, &prot);
-    if (rc != 0) {
-        return rc;
-    }
-    oa_aspace_t space = aspace_current();
-    if (!space) {
-        return OA_POSIX_EINVAL;
-    }
-    return (long)aspace_protect(space, (unsigned long)addr, size, prot);
+    return posix_mmap_mprotect(addr, len, prot_arg, a3, a4, a5);
 }
 
 static long mono_posix_brk(long addr, long a1, long a2,
@@ -1095,6 +1038,7 @@ static long mono_posix_execve(long path, long argv, long envp, long a3,
     (void)context_frame_set(frame, OA_CONTEXT_REG_PSR, 0);
     (void)context_frame_set(frame, OA_CONTEXT_REG_SP, sp);
     if (old) {
+        posix_mmap_cleanup(pid);
         (void)aspace_destroy(old);
     }
     (void)process_mt_mark_exec((process_mt_pid_t)pid);
@@ -1138,12 +1082,31 @@ static long mono_posix_fork(long a0, long a1, long a2, long a3,
         (void)aspace_destroy(space);
         return child;
     }
+    int fd_map[OA_VFS_MAX_FDS];
+    for (int i = 0; i < OA_VFS_MAX_FDS; i++) {
+        fd_map[i] = -1;
+    }
     for (int fd = OA_VFS_FD_FIRST; fd < OA_VFS_MAX_FDS; fd++) {
-        (void)vfs_dup(pid, child, fd);
+        if (!vfs_fd_valid(pid, fd)) {
+            continue;
+        }
+        long cfd = vfs_dup(pid, child, fd);
+        if (cfd >= OA_VFS_FD_FIRST && cfd < OA_VFS_MAX_FDS) {
+            fd_map[fd] = (int)cfd;
+        }
     }
     (void)vfs_copy_cwd(pid, child);
+    posix_mmap_fork_map(pid, (int)child, fd_map);
     (void)process_mt_set_result(child, 0);
     return (long)child;
+}
+
+static void mono_posix_force_kill(int target) {
+    if (target <= 0) {
+        return;
+    }
+    (void)futex_remove_pid(target);
+    (void)process_mt_exit((process_mt_pid_t)target, -9);
 }
 
 static long mono_posix_kill(long pid, long sig, long a2, long a3,
@@ -1152,25 +1115,103 @@ static long mono_posix_kill(long pid, long sig, long a2, long a3,
     (void)a3;
     (void)a4;
     (void)a5;
-    if (pid <= 0 || sig < 0 || sig > 31) {
+    if (sig < 0 || sig > 64) {
         return OA_POSIX_EINVAL;
     }
-    if (sig == 0) {
+    int sender = mono_posix_pid();
+    if (pid > 0) {
         process_mt_info_t info;
-        return process_mt_info((process_mt_pid_t)pid, &info) == 0 ? 0
-                                                                   : -3;
+        if (process_mt_info((process_mt_pid_t)pid, &info) != 0) {
+            return OA_POSIX_ESRCH;
+        }
+        if (sig == 0) {
+            return 0;
+        }
+        if (sig == 9) {
+            mono_posix_force_kill((int)pid);
+            return 0;
+        }
+        (void)futex_interrupt_pid((int)pid);
+        return process_mt_signal_send((process_mt_pid_t)pid, (int)sig,
+                                      sender);
     }
-    process_mt_info_t info;
-    if (process_mt_info((process_mt_pid_t)pid, &info) != 0) {
-        return -3;
+    int caller_pgid = process_mt_getpgid(sender > 0 ? sender : 0);
+    process_mt_pid_t targets[64];
+    int count = 0;
+    for (process_mt_pid_t p = process_mt_first(); p > 0;
+         p = process_mt_next(p)) {
+        if (p == 1 && pid == -1) {
+            continue;
+        }
+        int match = 0;
+        if (pid == -1) {
+            match = p != sender;
+        } else {
+            int want = pid == 0 ? caller_pgid : (int)(-pid);
+            match = process_mt_getpgid(p) == want;
+        }
+        if (match && count < (int)(sizeof(targets) / sizeof(targets[0]))) {
+            targets[count++] = p;
+        }
     }
-    if (sig == 9 || sig == 15 || sig == 2 || sig == 6) {
-        (void)vfs_process_cleanup((int)pid);
-        (void)process_mt_exit((process_mt_pid_t)pid, -(int)sig);
+    if (count == 0) {
+        return OA_POSIX_ESRCH;
+    }
+    if (sig == 0) {
         return 0;
     }
-    int sender = mono_posix_pid();
-    return process_mt_signal_send((process_mt_pid_t)pid, (int)sig, sender);
+    for (int i = 0; i < count; i++) {
+        if (targets[i] == sender) {
+            (void)process_mt_signal_send(targets[i], (int)sig, sender);
+        } else if (sig == 9) {
+            mono_posix_force_kill(targets[i]);
+        } else {
+            (void)futex_interrupt_pid(targets[i]);
+            (void)process_mt_signal_send(targets[i], (int)sig, sender);
+        }
+    }
+    return 0;
+}
+
+static long mono_posix_setpgid(long pid, long pgid, long a2,
+                               long a3, long a4, long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    return (long)process_mt_setpgid((process_mt_pid_t)pid,
+                                    (process_mt_pid_t)pgid);
+}
+
+static long mono_posix_getpgid(long pid, long a1, long a2,
+                               long a3, long a4, long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    return (long)process_mt_getpgid((process_mt_pid_t)pid);
+}
+
+static long mono_posix_setsid(long a0, long a1, long a2,
+                              long a3, long a4, long a5) {
+    (void)a0;
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    return (long)process_mt_setsid(process_mt_current());
+}
+
+static long mono_posix_getsid(long pid, long a1, long a2,
+                              long a3, long a4, long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    return (long)process_mt_getsid((process_mt_pid_t)pid);
 }
 
 static long mono_posix_signal_take(long mask, long a1, long a2, long a3,
@@ -1464,11 +1505,18 @@ int mono_posix_init(void) {
         return OA_POSIX_EINVAL;
     }
     mono_posix_seed_user_elf();
+    posix_mmap_init();
+    (void)process_mt_set_cleanup_hook(mono_posix_cleanup_process);
     if (mono_syscall_register(OA_MONO_SYS_EXECVE, mono_posix_execve) != 0 ||
         mono_syscall_register(OA_MONO_SYS_MMAP, mono_posix_mmap) != 0 ||
         mono_syscall_register(OA_MONO_SYS_MUNMAP, mono_posix_munmap) != 0 ||
         mono_syscall_register(OA_MONO_SYS_MPROTECT,
                               mono_posix_mprotect) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_MSYNC, mono_posix_msync) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_SETPGID, mono_posix_setpgid) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_GETPGID, mono_posix_getpgid) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_SETSID, mono_posix_setsid) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_GETSID, mono_posix_getsid) != 0 ||
         mono_syscall_register(OA_MONO_SYS_BRK, mono_posix_brk) != 0 ||
         mono_syscall_register(OA_MONO_SYS_WRITE, mono_posix_write) != 0 ||
         mono_syscall_register(OA_MONO_SYS_READ, mono_posix_read) != 0 ||

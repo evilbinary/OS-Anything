@@ -189,11 +189,29 @@ long musl_sys_mm(long nr, long a0, long a1, long a2, long a3,
                  long a4, long a5) {
     switch (nr) {
     case SYS_mmap: {
+        int fd = (int)a4;
+        int flags = (int)a3;
+        int prot = (int)a2;
+        if (fd >= 0 && !(flags & MAP_ANONYMOUS)) {
+            int oflags = 0;
+            int frc = musl_fd_open_flags(fd, &oflags);
+            if (frc < 0) {
+                return frc;
+            }
+            int acc = oflags & O_ACCMODE;
+            if ((prot & PROT_READ) && acc == O_WRONLY) {
+                return -EACCES;
+            }
+            if ((prot & PROT_WRITE) && (flags & MAP_SHARED) &&
+                acc == O_RDONLY) {
+                return -EACCES;
+            }
+        }
         long rc = oa_mmap_ex((void *)(unsigned long)a0,
-                             (unsigned long)a1, (int)a2, (int)a3,
-                             (int)a4, (long)a5);
-        if (rc <= 0 && a0 == 0 && (int)a4 < 0 && a5 == 0 &&
-            ((int)a3 & MAP_FIXED) == 0) {
+                             (unsigned long)a1, prot, flags, fd, (long)a5);
+        if ((rc == -ENOMEM || rc == -ENOSYS || rc == -ENOTSUP) &&
+            a0 == 0 && fd < 0 && a5 == 0 &&
+            (flags & MAP_FIXED) == 0) {
             void *fb = musl_arena_mmap(0, (size_t)a1);
             if (fb != MAP_FAILED) {
                 return (long)fb;

@@ -190,10 +190,10 @@ static void *thread_fault(void *frame) {
     serial_puts("\n");
     if (pid > 0) {
         (void)futex_remove_pid((int)pid);
-        (void)process_mt_exit(pid, -1);
+        (void)process_mt_exit(pid, -11);
     } else if (tid > 0) {
         (void)futex_remove_tid((int)tid);
-        (void)thread_exit(tid, -1);
+        (void)thread_exit(tid, -11);
     }
     return thread_reschedule(frame);
 }

@@ -11,6 +11,7 @@
 int posix_mmap_init(void);
 void posix_mmap_cleanup(int pid);
 void posix_mmap_fork(int parent, int child);
+void posix_mmap_fork_map(int parent, int child, const int *fd_map);
 long posix_mmap_map(long addr, long len, long prot, long flags, long fd,
                     long off);
 long posix_mmap_munmap(long addr, long len, long a2, long a3, long a4,

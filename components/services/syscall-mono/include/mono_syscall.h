@@ -36,6 +36,7 @@ typedef long (*mono_syscall_fn)(long, long, long, long, long, long);
 #define OA_MONO_SYS_DUP 46
 #define OA_MONO_SYS_DUP2 47
 #define OA_MONO_SYS_MPROTECT 52
+#define OA_MONO_SYS_MSYNC 53
 #define OA_MONO_SYS_FSTAT 54
 #define OA_MONO_SYS_POWEROFF 55
 #define OA_MONO_SYS_EXIT 60
@@ -66,6 +67,12 @@ typedef long (*mono_syscall_fn)(long, long, long, long, long, long);
 #define OA_MONO_SYS_FSYNC 81
 #define OA_MONO_SYS_SIGNAL_TAKE 82
 #define OA_MONO_SYS_EXEC_TAKE 83
+#define OA_MONO_SYS_CLOCK_OFFSET 92
+#define OA_MONO_SYS_CLOCK_ADJUST 93
+#define OA_MONO_SYS_SETPGID 94
+#define OA_MONO_SYS_GETPGID 95
+#define OA_MONO_SYS_SETSID 96
+#define OA_MONO_SYS_GETSID 97
 
 #define OA_MONO_FUTEX_WAIT 0
 #define OA_MONO_FUTEX_WAKE 1

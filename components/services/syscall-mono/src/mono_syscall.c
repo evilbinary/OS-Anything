@@ -25,7 +25,7 @@ void cpu_poweroff(void) __attribute__((weak));
 #define OA_MONO_EFAULT (-14)
 #define OA_MONO_EINVAL (-22)
 
-extern int vfs_process_cleanup(int pid) __attribute__((weak));
+static long long g_mono_clock_offset_ms;
 
 static mono_syscall_fn g_table[OA_MONO_SYSCALL_MAX];
 
@@ -197,11 +197,30 @@ static long mono_sys_exit_group(long code, long a1, long a2,
     (void)a4;
     (void)a5;
     process_mt_pid_t pid = process_mt_current();
-    if (pid > 0 && vfs_process_cleanup) {
-        (void)vfs_process_cleanup((int)pid);
-    }
     (void)futex_remove_pid((int)pid);
     (void)process_mt_exit(pid, (int)code);
+    return 0;
+}
+
+static long mono_sys_clock_offset(long a0, long a1, long a2,
+                                  long a3, long a4, long a5) {
+    (void)a0;
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    return (long)g_mono_clock_offset_ms;
+}
+
+static long mono_sys_clock_adjust(long delta, long a1, long a2,
+                                  long a3, long a4, long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    g_mono_clock_offset_ms += (long long)delta;
     return 0;
 }
 
@@ -347,7 +366,11 @@ int mono_syscall_init(void) {
         mono_syscall_register(OA_MONO_SYS_GET_TLS, mono_sys_get_tls) != 0 ||
         mono_syscall_register(OA_MONO_SYS_CLONE, mono_sys_clone) != 0 ||
         mono_syscall_register(OA_MONO_SYS_FUTEX, mono_sys_futex) != 0 ||
-        mono_syscall_register(OA_MONO_SYS_GETPPID, mono_sys_getppid) != 0) {
+        mono_syscall_register(OA_MONO_SYS_GETPPID, mono_sys_getppid) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_CLOCK_OFFSET,
+                              mono_sys_clock_offset) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_CLOCK_ADJUST,
+                              mono_sys_clock_adjust) != 0) {
         return OA_MONO_EINVAL;
     }
     return 0;

@@ -143,6 +143,23 @@ int futex_remove_tid(int tid) {
     return removed;
 }
 
+int futex_interrupt_pid(int pid) {
+    int interrupted = 0;
+    for (int i = 0; i < OA_FUTEX_WAITERS; i++) {
+        if (!g_waiters[i].used || g_waiters[i].pid != pid) {
+            continue;
+        }
+        oa_tid_t tid = g_waiters[i].tid;
+        g_waiters[i].used = 0;
+        g_waiters[i].deadline = 0;
+        (void)thread_set_result(tid, (unsigned long)(long)-4);
+        if (thread_wake(tid) == OA_THREAD_OK) {
+            interrupted++;
+        }
+    }
+    return interrupted;
+}
+
 int futex_remove_pid(int pid) {
     int removed = 0;
     for (int i = 0; i < OA_FUTEX_WAITERS; i++) {

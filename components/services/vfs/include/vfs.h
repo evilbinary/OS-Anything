@@ -69,6 +69,7 @@ long vfs_write(int pid, int fd, const void *buf, unsigned long len);
 long vfs_seek(int pid, int fd, long offset, int whence);
 unsigned long vfs_cache_get(int pid, int fd, unsigned long offset);
 void vfs_cache_invalidate(int fs, int node);
+int vfs_fd_flags(int pid, int fd, int *out_flags);
 int vfs_close(int pid, int fd);
 int vfs_dup(int src_pid, int dst_pid, int fd);
 int vfs_dup2(int pid, int src, int dst);

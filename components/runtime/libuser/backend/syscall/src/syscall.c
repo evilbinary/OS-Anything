@@ -144,6 +144,36 @@ long oa_mmap_shared(int fd, unsigned long len, unsigned long off, int prot) {
                        fd, (long)off);
 }
 
+long oa_mmap_native(void *addr, unsigned long len, int prot, int flags,
+                    int fd, long long off) {
+    return oa_syscall6(OA_SYS_MMAP, (long)addr, (long)len, prot, flags,
+                       fd, (long)off);
+}
+
+long oa_setpgid(long pid, long pgid) {
+    return oa_syscall3(OA_SYS_SETPGID, pid, pgid, 0);
+}
+
+long oa_getpgid(long pid) {
+    return oa_syscall(OA_SYS_GETPGID, pid);
+}
+
+long oa_setsid(void) {
+    return oa_syscall(OA_SYS_SETSID, 0);
+}
+
+long oa_getsid(long pid) {
+    return oa_syscall(OA_SYS_GETSID, pid);
+}
+
+long long oa_clock_offset_get(void) {
+    return (long long)oa_syscall(OA_SYS_CLOCK_OFFSET, 0);
+}
+
+void oa_clock_offset_add(long long delta) {
+    (void)oa_syscall(OA_SYS_CLOCK_ADJUST, (long)delta);
+}
+
 long oa_munmap(void *addr, unsigned long len) {
     return oa_syscall3(OA_SYS_MUNMAP, (long)addr, (long)len, 0);
 }

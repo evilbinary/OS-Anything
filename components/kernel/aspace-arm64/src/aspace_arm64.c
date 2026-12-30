@@ -54,6 +54,7 @@
 #define OA_COW_DATA 0x2U
 #define OA_MMAP_SHARED 0x1U
 #define OA_MMAP_DEVICE 0x2U
+#define OA_MMAP_OWNED 0x4U
 #define OA_MMIO_BLOCK_FLAGS (0x401UL | OA_UXN | OA_PXN)
 #define OA_BUFFER_BLOCK_FLAGS (0x709UL | OA_UXN | OA_PXN)
 #define OA_SPLIT_L2_MAX 8
@@ -355,7 +356,12 @@ static int phys_pte_mapped(oa_aspace_impl_t *space, unsigned long va) {
 }
 
 static unsigned long page_flags(unsigned char prot) {
-    unsigned long flags = (prot & OA_PROT_WRITE) ? OA_PAGE_USER : OA_PAGE_USER_RO;
+    unsigned long flags;
+    if (prot == 0) {
+        flags = OA_PAGE_KERNEL_RW;
+    } else {
+        flags = (prot & OA_PROT_WRITE) ? OA_PAGE_USER : OA_PAGE_USER_RO;
+    }
     if (!(prot & OA_PROT_EXEC)) {
         flags |= OA_UXN | OA_PXN;
     }
@@ -693,9 +699,12 @@ oa_aspace_t aspace_clone(oa_aspace_t space) {
             }
             if (kind & OA_MMAP_SHARED) {
                 unsigned long flags = page_flags(src->mmap_prot[index]);
+                if (kind & OA_MMAP_OWNED) {
+                    pmm_retain_page(pa);
+                }
                 src_mmap[i] = pa | flags;
                 dst_mmap[i] = src_mmap[i];
-                dst->mmap_shared[index] = OA_MMAP_SHARED;
+                dst->mmap_shared[index] = kind;
                 continue;
             }
             pmm_retain_page(pa);
@@ -907,10 +916,8 @@ int aspace_protect(oa_aspace_t space, unsigned long va, unsigned long size,
     if (va < OA_MMAP_BASE || va + size > OA_MMAP_BASE + OA_MMAP_SIZE) {
         return -22;
     }
-    if (!(prot & OA_PROT_READ) ||
-        ((prot & (OA_PROT_WRITE | OA_PROT_EXEC)) ==
-         (OA_PROT_WRITE | OA_PROT_EXEC))) {
-        return -13;
+    if (prot & ~(OA_PROT_READ | OA_PROT_WRITE | OA_PROT_EXEC | OA_PROT_NOCACHE)) {
+        return -22;
     }
     for (unsigned long offset = 0; offset < size; offset += 4096) {
         unsigned long index = (va + offset - OA_MMAP_BASE) / 4096;
@@ -927,7 +934,7 @@ int aspace_protect(oa_aspace_t space, unsigned long va, unsigned long size,
             continue;
         }
         unsigned long old = entry & 0x0000FFFFFFFFF000UL;
-        unsigned long flags = page_flags(prot);
+        unsigned long flags = page_flags((unsigned char)prot);
         if ((prot & OA_PROT_WRITE) && (entry & (1UL << 7))) {
             void *fresh = pmm_alloc();
             if (!fresh) {
@@ -973,6 +980,39 @@ int aspace_mmap_private(oa_aspace_t space, unsigned long va,
     }
     target->mmap_cow = 1;
     aspace_tlb_flush_asid(target->asid);
+    return 0;
+}
+
+int aspace_map_page(oa_aspace_t space, unsigned long va,
+                    unsigned long pa, unsigned long prot, int shared) {
+    oa_aspace_impl_t *target = (oa_aspace_impl_t *)space;
+    if (!target || !target->used || !pa || (va & 0xFFFUL) ||
+        pa < 4096UL) {
+        return -22;
+    }
+    if (va < OA_MMAP_BASE || va >= OA_MMAP_BASE + OA_MMAP_SIZE) {
+        return -22;
+    }
+    if (prot & ~(OA_PROT_READ | OA_PROT_WRITE | OA_PROT_EXEC | OA_PROT_NOCACHE)) {
+        return -22;
+    }
+    unsigned long index = (va - OA_MMAP_BASE) / 4096UL;
+    unsigned long *pte = mmap_pte(target, index);
+    if (!pte || !mmap_reserved(target, index)) {
+        return -22;
+    }
+    if ((*pte & 1UL) != 0) {
+        return -16;
+    }
+    target->mmap_prot[index] = (unsigned char)prot;
+    target->mmap_shared[index] =
+        shared ? (unsigned char)(OA_MMAP_SHARED | OA_MMAP_OWNED) : 0;
+    *pte = (pa & 0x0000FFFFFFFFF000UL) | page_flags((unsigned char)prot);
+    target->resident_pages++;
+    aspace_tlb_flush_asid(target->asid);
+    if (prot & OA_PROT_EXEC) {
+        __asm__ volatile("dsb sy; ic iallu; isb" ::: "memory");
+    }
     return 0;
 }
 
@@ -1216,7 +1256,14 @@ int aspace_unmap(oa_aspace_t space, unsigned long va, unsigned long size) {
         unsigned long entry = *pte;
         if ((entry & 1UL) != 0) {
             unsigned long old = entry & 0x0000FFFFFFFFF000UL;
-            if (!target->mmap_shared[index]) {
+            unsigned char kind = target->mmap_shared[index];
+            int release = 0;
+            if (!(kind & OA_MMAP_SHARED) && !(kind & OA_MMAP_DEVICE)) {
+                release = 1;
+            } else if (kind & OA_MMAP_OWNED) {
+                release = 1;
+            }
+            if (release) {
                 aspace_release_page(old);
             }
             if (memory_page_entry(entry) && target->resident_pages > 0) {
@@ -1376,6 +1423,26 @@ static void release_region(unsigned long *l3,
     }
 }
 
+static void release_mmap_region(unsigned long *l3,
+                                const unsigned char *shared) {
+    for (int i = 0; i < 512; i++) {
+        unsigned long entry = l3[i];
+        if ((entry & 1UL) == 0) {
+            continue;
+        }
+        unsigned char kind = shared ? shared[i] : 0;
+        int release = 0;
+        if (!(kind & OA_MMAP_SHARED) && !(kind & OA_MMAP_DEVICE)) {
+            release = 1;
+        } else if (kind & OA_MMAP_OWNED) {
+            release = 1;
+        }
+        if (release) {
+            aspace_release_page(entry & 0x0000FFFFFFFFF000UL);
+        }
+    }
+}
+
 static void release_ext_region(oa_aspace_impl_t *target,
                                unsigned long first, unsigned long count) {
     unsigned long *l2 = (unsigned long *)target->l2_pa;
@@ -1417,8 +1484,8 @@ int aspace_destroy(oa_aspace_t space) {
         if (!target->mmap_l3_pa[t]) {
             continue;
         }
-        release_region((unsigned long *)target->mmap_l3_pa[t],
-                       target->mmap_shared + t * OA_MMAP_L3_ENTRIES);
+        release_mmap_region((unsigned long *)target->mmap_l3_pa[t],
+                            target->mmap_shared + t * OA_MMAP_L3_ENTRIES);
         pmm_free((void *)target->mmap_l3_pa[t]);
         target->mmap_l3_pa[t] = 0;
     }

@@ -23,5 +23,6 @@ int futex_wake(void *uaddr, int count);
 int futex_wake_expired(unsigned long long now_ticks);
 int futex_remove_tid(int tid);
 int futex_remove_pid(int pid);
+int futex_interrupt_pid(int pid);
 
 #endif

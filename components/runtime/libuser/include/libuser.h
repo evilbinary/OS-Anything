@@ -77,6 +77,12 @@
 #define OA_SYS_NET_READ 89
 #define OA_SYS_NET_WRITE 90
 #define OA_SYS_NET_STATS 91
+#define OA_SYS_CLOCK_OFFSET 92
+#define OA_SYS_CLOCK_ADJUST 93
+#define OA_SYS_SETPGID 94
+#define OA_SYS_GETPGID 95
+#define OA_SYS_SETSID 96
+#define OA_SYS_GETSID 97
 
 #define OA_MAP_SHARED 1
 
@@ -222,6 +228,10 @@ long oa_write_sync(int fd, const void *buf, unsigned long len);
 long oa_clock_ms(void);
 long long oa_clock_ms_for(int clockid);
 void oa_clock_adjust_realtime_ms(long long delta_ms);
+long long oa_clock_offset_get(void);
+void oa_clock_offset_add(long long delta_ms);
+long oa_mmap_native(void *addr, unsigned long len, int prot, int flags,
+                    int fd, long long off);
 long oa_eventfd2(unsigned int initval, int flags);
 long oa_timerfd_create(int clockid, int flags);
 typedef struct {
@@ -264,6 +274,10 @@ long oa_mprotect_ex(void *addr, unsigned long len, int prot);
 long oa_msync_ex(void *addr, unsigned long len, int flags);
 long oa_munmap(void *addr, unsigned long len);
 long oa_kill(long pid, long sig);
+long oa_setpgid(long pid, long pgid);
+long oa_getpgid(long pid);
+long oa_setsid(void);
+long oa_getsid(long pid);
 long oa_dup2(int oldfd, int newfd);
 long oa_wait_nohang(long pid);
 long oa_waitpid(long pid, int *status, int nohang);

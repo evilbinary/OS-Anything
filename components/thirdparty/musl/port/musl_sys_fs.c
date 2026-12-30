@@ -145,6 +145,20 @@ static void musl_fd_meta_clear(int fd) {
     }
 }
 
+int musl_fd_open_flags(int fd, int *out) {
+    musl_fd_meta_init();
+    if (fd < 0 || fd >= OA_MUSL_MAX_FD) {
+        return -EBADF;
+    }
+    if (!g_musl_fd_meta[fd].used) {
+        return -EBADF;
+    }
+    if (out) {
+        *out = (int)g_musl_fd_meta[fd].flags;
+    }
+    return 0;
+}
+
 static int musl_fd_valid(int fd) {
     if (fd < 0) {
         return 0;

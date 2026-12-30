@@ -325,6 +325,26 @@ long oa_kill_remote(long pid, long sig) {
     return mk_kill_sig((int)pid, (int)sig);
 }
 
+long oa_setpgid(long pid, long pgid) {
+    (void)pid;
+    (void)pgid;
+    return 0;
+}
+
+long oa_getpgid(long pid) {
+    (void)pid;
+    return oa_getpid();
+}
+
+long oa_setsid(void) {
+    return oa_getpid();
+}
+
+long oa_getsid(long pid) {
+    (void)pid;
+    return oa_getpid();
+}
+
 long oa_sig_remote_take(unsigned long mask, int *sender) {
     long packed = mk_sigtake(mask);
     if (packed <= 0) {

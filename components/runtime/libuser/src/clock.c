@@ -65,6 +65,14 @@ static int clock_is_realtime(int clk) {
 
 static long long g_clock_realtime_offset_ms;
 
+__attribute__((weak)) long long oa_clock_offset_get(void) {
+    return g_clock_realtime_offset_ms;
+}
+
+__attribute__((weak)) void oa_clock_offset_add(long long delta_ms) {
+    g_clock_realtime_offset_ms += delta_ms;
+}
+
 long long oa_clock_ms_for(int clk) {
     long ms = oa_clock_ms();
     if (ms < 0) {
@@ -73,11 +81,11 @@ long long oa_clock_ms_for(int clk) {
     long long total = (long long)ms;
     if (clock_is_realtime(clk)) {
         total += clock_realtime_base_sec() * 1000LL +
-                 g_clock_realtime_offset_ms;
+                 oa_clock_offset_get();
     }
     return total;
 }
 
 void oa_clock_adjust_realtime_ms(long long delta_ms) {
-    g_clock_realtime_offset_ms += delta_ms;
+    oa_clock_offset_add(delta_ms);
 }

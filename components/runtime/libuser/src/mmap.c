@@ -203,6 +203,18 @@ static long oa_mmap_fixed(void *addr, unsigned long len, int prot, int flags,
     return (long)(unsigned long)addr;
 }
 
+__attribute__((weak)) long oa_mmap_native(void *addr, unsigned long len,
+                                          int prot, int flags, int fd,
+                                          long long off) {
+    (void)addr;
+    (void)len;
+    (void)prot;
+    (void)flags;
+    (void)fd;
+    (void)off;
+    return -95;
+}
+
 long oa_mmap_ex(void *addr, unsigned long len, int prot, int flags,
                 int fd, long long off) {
     if (len == 0) {
@@ -229,6 +241,12 @@ long oa_mmap_ex(void *addr, unsigned long len, int prot, int flags,
             }
             return vaddr;
         }
+    }
+    long native = oa_mmap_native(addr, len, prot, flags, fd, off);
+    if (native != -95 && native != -38) {
+        return native;
+    }
+    if (fd >= 0) {
         if (off < 0 || ((unsigned long)off & (OA_PAGE_SIZE - 1UL)) != 0) {
             return -22;
         }
@@ -333,6 +351,10 @@ long oa_msync_ex(void *addr, unsigned long len, int flags) {
         return -22;
     }
     int rc = 0;
+    long krc = oa_msync(addr, len);
+    if (krc < 0 && krc != -95 && krc != -38) {
+        rc = (int)krc;
+    }
     unsigned long qbase = (unsigned long)addr;
     unsigned long qend = qbase + len;
     for (int i = 0; i < OA_FILE_MAP_MAX; i++) {

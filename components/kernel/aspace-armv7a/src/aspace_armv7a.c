@@ -594,6 +594,16 @@ int aspace_mmap_private(oa_aspace_t space, unsigned long va,
     return 0;
 }
 
+int aspace_map_page(oa_aspace_t space, unsigned long va,
+                    unsigned long pa, unsigned long prot, int shared) {
+    (void)space;
+    (void)va;
+    (void)pa;
+    (void)prot;
+    (void)shared;
+    return -95;
+}
+
 unsigned long aspace_mmap_alloc(oa_aspace_t space, unsigned long pages) {
     oa_aspace_impl_t *target = (oa_aspace_impl_t *)space;
     if (!target || !target->used || pages == 0 || pages > OA_MMAP_PAGES) {

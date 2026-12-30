@@ -463,6 +463,53 @@ static long musl_process_madvise_impl(int pidfd, const struct iovec *iov,
 }
 
 
+static int musl_clock_valid(int clk) {
+    switch (clk) {
+    case CLOCK_REALTIME:
+    case CLOCK_MONOTONIC:
+#ifdef CLOCK_PROCESS_CPUTIME_ID
+    case CLOCK_PROCESS_CPUTIME_ID:
+#endif
+#ifdef CLOCK_THREAD_CPUTIME_ID
+    case CLOCK_THREAD_CPUTIME_ID:
+#endif
+    case CLOCK_MONOTONIC_RAW:
+#ifdef CLOCK_REALTIME_COARSE
+    case CLOCK_REALTIME_COARSE:
+#endif
+#ifdef CLOCK_MONOTONIC_COARSE
+    case CLOCK_MONOTONIC_COARSE:
+#endif
+    case CLOCK_BOOTTIME:
+#ifdef CLOCK_REALTIME_ALARM
+    case CLOCK_REALTIME_ALARM:
+#endif
+#ifdef CLOCK_BOOTTIME_ALARM
+    case CLOCK_BOOTTIME_ALARM:
+#endif
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+static int musl_sleep_clock_valid(int clk) {
+    return musl_clock_valid(clk) && clk != CLOCK_PROCESS_CPUTIME_ID &&
+           clk != CLOCK_THREAD_CPUTIME_ID;
+}
+
+static int g_times_pid;
+static long long g_times_start_ms;
+static unsigned long g_times_child_ticks;
+
+static void musl_times_reset_if_needed(int pid) {
+    if (pid != g_times_pid) {
+        g_times_pid = pid;
+        g_times_start_ms = oa_clock_ms();
+        g_times_child_ticks = 0;
+    }
+}
+
 long musl_sys_proc(long nr, long a0, long a1, long a2, long a3,
                    long a4, long a5) {
     switch (nr) {
@@ -470,6 +517,9 @@ long musl_sys_proc(long nr, long a0, long a1, long a2, long a3,
         struct timespec *ts = (struct timespec *)(unsigned long)a1;
         if (!ts) {
             return -EFAULT;
+        }
+        if (!musl_clock_valid((int)a0)) {
+            return -EINVAL;
         }
         long long ms = musl_clock_ms_for((int)a0);
         if (ms < 0) {
@@ -481,9 +531,12 @@ long musl_sys_proc(long nr, long a0, long a1, long a2, long a3,
     }
     case SYS_clock_getres: {
         struct timespec *ts = (struct timespec *)(unsigned long)a1;
+        if (!musl_clock_valid((int)a0)) {
+            return -EINVAL;
+        }
         if (ts) {
             ts->tv_sec = 0;
-            ts->tv_nsec = 1000000L;
+            ts->tv_nsec = 10000000L;
         }
         return 0;
     }
@@ -500,23 +553,51 @@ long musl_sys_proc(long nr, long a0, long a1, long a2, long a3,
         }
         long long ms = (long long)req->tv_sec * 1000LL +
                        (req->tv_nsec + 999999L) / 1000000L;
+        if (ms <= 0) {
+            if (rem) {
+                rem->tv_sec = 0;
+                rem->tv_nsec = 0;
+            }
+            return 0;
+        }
+        long long start = musl_clock_ms_for(CLOCK_MONOTONIC);
+        long rc = oa_sleep_ms((unsigned long)ms);
+        if (rc == -EINTR) {
+            if (rem) {
+                long long now = musl_clock_ms_for(CLOCK_MONOTONIC);
+                long long elapsed = (start >= 0 && now >= start)
+                                        ? now - start
+                                        : 0;
+                long long left = ms - elapsed;
+                if (left < 0) {
+                    left = 0;
+                }
+                rem->tv_sec = (long)(left / 1000LL);
+                rem->tv_nsec = (long)(left % 1000LL) * 1000000L;
+            }
+            return -EINTR;
+        }
+        if (rc < 0 && rc != -95 && rc != -38) {
+            return rc;
+        }
         if (rem) {
             rem->tv_sec = 0;
             rem->tv_nsec = 0;
         }
-        if (ms > 0) {
-            long rc = oa_sleep_ms((unsigned long)ms);
-            if (rc < 0 && rc != -95 && rc != -38) {
-                return rc;
-            }
-        }
         return 0;
     }
     case SYS_clock_nanosleep: {
+        int clk = (int)a0;
         int flags = (int)a1;
         const struct timespec *req =
             (const struct timespec *)(unsigned long)a2;
         struct timespec *rem = (struct timespec *)(unsigned long)a3;
+        if (!musl_sleep_clock_valid(clk)) {
+            return -EINVAL;
+        }
+        if (flags & ~1) {
+            return -EINVAL;
+        }
         if (!req) {
             return -EFAULT;
         }
@@ -526,23 +607,53 @@ long musl_sys_proc(long nr, long a0, long a1, long a2, long a3,
         }
         long long target = (long long)req->tv_sec * 1000LL +
                            (req->tv_nsec + 999999L) / 1000000L;
-        long long ms = target;
         if (flags & 1) {
-            long long now = musl_clock_ms_for((int)a0);
-            if (now < 0) {
-                return now;
+            for (;;) {
+                long long now = musl_clock_ms_for(clk);
+                if (now < 0) {
+                    return now;
+                }
+                long long remain = target - now;
+                if (remain <= 0) {
+                    return 0;
+                }
+                unsigned long slice =
+                    remain > 50 ? 50UL : (unsigned long)remain;
+                long rc = oa_sleep_ms(slice);
+                if (rc == -EINTR) {
+                    return -EINTR;
+                }
+                if (rc < 0 && rc != -95 && rc != -38) {
+                    return rc;
+                }
             }
-            ms = target - now;
         }
-        if (rem) {
-            rem->tv_sec = 0;
-            rem->tv_nsec = 0;
-        }
-        if (ms > 0) {
-            long rc = oa_sleep_ms((unsigned long)ms);
-            if (rc < 0 && rc != -95 && rc != -38) {
-                return rc;
+        if (target <= 0) {
+            if (rem) {
+                rem->tv_sec = 0;
+                rem->tv_nsec = 0;
             }
+            return 0;
+        }
+        long long start = musl_clock_ms_for(clk);
+        long rc = oa_sleep_ms((unsigned long)target);
+        if (rc == -EINTR) {
+            if (rem) {
+                long long now = musl_clock_ms_for(clk);
+                long long elapsed = (start >= 0 && now >= start)
+                                        ? now - start
+                                        : 0;
+                long long left = target - elapsed;
+                if (left < 0) {
+                    left = 0;
+                }
+                rem->tv_sec = (long)(left / 1000LL);
+                rem->tv_nsec = (long)(left % 1000LL) * 1000000L;
+            }
+            return -EINTR;
+        }
+        if (rc < 0 && rc != -95 && rc != -38) {
+            return rc;
         }
         return 0;
     }
@@ -595,8 +706,13 @@ long musl_sys_proc(long nr, long a0, long a1, long a2, long a3,
         return -ENOSYS;
     case SYS_wait4: {
         int options = (int)a2;
-        return oa_waitpid((long)a0, (int *)(unsigned long)a1,
-                          (options & 1) != 0);
+        long rc = oa_waitpid((long)a0, (int *)(unsigned long)a1,
+                             (options & 1) != 0);
+        if (rc > 0) {
+            musl_times_reset_if_needed((int)oa_getpid());
+            g_times_child_ticks += 10;
+        }
+        return rc;
     }
     case SYS_execve: {
         return musl_exec_call((const char *)(unsigned long)a0,
@@ -694,11 +810,13 @@ long musl_sys_proc(long nr, long a0, long a1, long a2, long a3,
     case SYS_setgroups:
         return (int)a0 < 0 ? -EINVAL : 0;
     case SYS_setpgid:
-        return 0;
+        return oa_setpgid((long)a0, (long)a1);
     case SYS_getpgid:
-    case SYS_getsid:
+        return oa_getpgid((long)a0);
     case SYS_setsid:
-        return (long)oa_getpid();
+        return oa_setsid();
+    case SYS_getsid:
+        return oa_getsid((long)a0);
     case SYS_getcpu: {
         unsigned int *cpu = (unsigned int *)(unsigned long)a0;
         unsigned int *node = (unsigned int *)(unsigned long)a1;
@@ -774,11 +892,24 @@ long musl_sys_proc(long nr, long a0, long a1, long a2, long a3,
     }
     case SYS_times: {
         struct tms *t = (struct tms *)(unsigned long)a0;
-        if (t) {
-            memset(t, 0, sizeof(*t));
-        }
         long ms = oa_clock_ms();
-        return ms > 0 ? ms : 0;
+        if (ms < 0) {
+            ms = 0;
+        }
+        int pid = (int)oa_getpid();
+        musl_times_reset_if_needed(pid);
+        if (t) {
+            long elapsed = ms - (long)g_times_start_ms;
+            if (elapsed < 0) {
+                elapsed = 0;
+            }
+            memset(t, 0, sizeof(*t));
+            t->tms_utime = (clock_t)(elapsed / 10);
+            t->tms_stime = 0;
+            t->tms_cutime = (clock_t)g_times_child_ticks;
+            t->tms_cstime = 0;
+        }
+        return ms / 10;
     }
     case SYS_sysinfo: {
         struct sysinfo *si = (struct sysinfo *)(unsigned long)a0;
@@ -827,7 +958,13 @@ long musl_sys_proc(long nr, long a0, long a1, long a2, long a3,
         int clk = (int)a0;
         const struct timespec *ts =
             (const struct timespec *)(unsigned long)a1;
-        if (!ts || ts->tv_sec < 0 || ts->tv_nsec < 0 ||
+        if (!ts) {
+            return -EFAULT;
+        }
+        if (!musl_clock_valid(clk) || clk != CLOCK_REALTIME) {
+            return -EINVAL;
+        }
+        if (ts->tv_sec < 0 || ts->tv_nsec < 0 ||
             ts->tv_nsec >= 1000000000L) {
             return -EINVAL;
         }

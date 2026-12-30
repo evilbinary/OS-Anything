@@ -19,8 +19,6 @@
 #include "string.h"
 #include "timer.h"
 
-extern int vfs_process_cleanup(int pid) __attribute__((weak));
-
 #define OA_PAGE_SIZE 4096UL
 #define OA_PROCESS_MT_CPUS 8
 
@@ -50,6 +48,8 @@ typedef struct oa_process {
     process_mt_pid_t pid;
     oa_tid_t main_tid;
     process_mt_pid_t parent;
+    process_mt_pid_t pgid;
+    process_mt_pid_t sid;
     int level;
     int state;
     int exit_code;
@@ -57,6 +57,7 @@ typedef struct oa_process {
     int affinity;
     int kill_pending;
     int exec_restore_pending;
+    int cleanup_done;
     unsigned long signal_pending;
     int signal_sender[OA_PROCESS_MT_NSIG];
     unsigned long long cpu_ticks;
@@ -73,6 +74,22 @@ static process_mt_t *g_head;
 static process_mt_t *g_free_processes;
 static int g_count;
 static oa_process_mt_waiter_t g_waiters[OA_PROCESS_MT_WAITERS];
+static process_mt_cleanup_hook_t g_cleanup_hook;
+
+int process_mt_set_cleanup_hook(process_mt_cleanup_hook_t fn) {
+    g_cleanup_hook = fn;
+    return 0;
+}
+
+static void notify_cleanup(process_mt_t *p) {
+    if (!p || p->cleanup_done) {
+        return;
+    }
+    p->cleanup_done = 1;
+    if (g_cleanup_hook) {
+        g_cleanup_hook(p->pid);
+    }
+}
 
 static process_mt_t *find_process(process_mt_pid_t pid) {
     for (process_mt_t *p = g_head; p; p = p->next) {
@@ -440,6 +457,7 @@ int process_mt_init(void) {
     g_free_processes = 0;
     g_count = 0;
     memset(g_waiters, 0, sizeof(g_waiters));
+    g_cleanup_hook = 0;
     return 0;
 }
 
@@ -471,6 +489,8 @@ process_mt_pid_t process_mt_create(process_mt_entry_t entry,
     p->pid = pid;
     p->main_tid = tid;
     p->parent = process_mt_current();
+    p->pgid = pid;
+    p->sid = pid;
     p->level = OA_PROCESS_MT_LEVEL_KERNEL;
     p->state = OA_PROCESS_MT_STATE_RUNNABLE;
     p->affinity = -1;
@@ -506,6 +526,8 @@ process_mt_pid_t process_mt_create_user(process_mt_entry_t entry,
     p->pid = pid;
     p->main_tid = tid;
     p->parent = process_mt_current();
+    p->pgid = pid;
+    p->sid = pid;
     p->level = OA_PROCESS_MT_LEVEL_USER;
     p->state = OA_PROCESS_MT_STATE_RUNNABLE;
     p->affinity = -1;
@@ -567,6 +589,8 @@ process_mt_pid_t process_mt_fork(process_mt_pid_t parent, void *aspace) {
     p->pid = pid;
     p->main_tid = tid;
     p->parent = parent;
+    p->pgid = parent_process->pgid;
+    p->sid = parent_process->sid;
     p->level = parent_process->level;
     p->state = OA_PROCESS_MT_STATE_RUNNABLE;
     p->affinity = parent_process->affinity;
@@ -705,6 +729,7 @@ int process_mt_exit(process_mt_pid_t pid, int code) {
     p->exit_code = code;
     p->signal_pending = 0;
     p->exec_restore_pending = 0;
+    notify_cleanup(p);
     (void)thread_exit_group(pid, code);
     wake_process_thread_waiters(pid);
     wake_process_waiters(pid, parent);
@@ -806,7 +831,87 @@ int process_mt_signal_send(process_mt_pid_t pid, int sig, int sender) {
     unsigned long bit = 1UL << (sig - 1);
     p->signal_sender[sig - 1] = sender;
     p->signal_pending |= bit;
+    for (oa_tid_t tid = thread_first(); tid > 0; tid = thread_next(tid)) {
+        oa_thread_info_t info;
+        if (thread_info(tid, &info) == OA_THREAD_OK &&
+            info.tgid == pid && info.state == OA_THREAD_STATE_BLOCKED) {
+            (void)thread_wake(tid);
+        }
+    }
     return 0;
+}
+
+int process_mt_getpgid(process_mt_pid_t pid) {
+    if (pid == 0) {
+        pid = process_mt_current();
+    }
+    process_mt_t *p = find_process(pid);
+    return p ? p->pgid : OA_PROCESS_MT_ESRCH;
+}
+
+int process_mt_setpgid(process_mt_pid_t pid, process_mt_pid_t pgid) {
+    int caller = process_mt_current();
+    if (pid == 0) {
+        pid = caller;
+    }
+    if (pid <= 0 || pgid < 0) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    process_mt_t *p = find_process(pid);
+    if (!p) {
+        return OA_PROCESS_MT_ESRCH;
+    }
+    if (caller > 0 && pid != caller && p->parent != caller) {
+        return OA_PROCESS_MT_EPERM;
+    }
+    process_mt_t *c = caller > 0 ? find_process(caller) : 0;
+    if (p->sid == p->pid) {
+        return OA_PROCESS_MT_EPERM;
+    }
+    if (c && p->sid != c->sid) {
+        return OA_PROCESS_MT_EPERM;
+    }
+    if (pgid == 0) {
+        pgid = pid;
+    }
+    if (pgid != pid) {
+        int found = 0;
+        for (process_mt_t *q = g_head; q; q = q->next) {
+            if (q->pgid == pgid && q->sid == p->sid) {
+                found = 1;
+                break;
+            }
+        }
+        if (!found) {
+            return OA_PROCESS_MT_EPERM;
+        }
+    }
+    p->pgid = pgid;
+    return 0;
+}
+
+int process_mt_setsid(process_mt_pid_t pid) {
+    if (pid == 0) {
+        pid = process_mt_current();
+    }
+    process_mt_t *p = find_process(pid);
+    if (!p) {
+        return OA_PROCESS_MT_ESRCH;
+    }
+    if (p->pgid == p->pid) {
+        return OA_PROCESS_MT_EPERM;
+    }
+    p->sid = p->pid;
+    p->pgid = p->pid;
+    return p->pid;
+}
+
+int process_mt_getsid(process_mt_pid_t pid) {
+    if (pid == 0) {
+        pid = process_mt_current();
+    }
+    process_mt_t *p = find_process(pid);
+    return p ? p->sid : OA_PROCESS_MT_ESRCH;
 }
 
 int process_mt_signal_take(process_mt_pid_t pid, unsigned long mask,
@@ -1169,9 +1274,7 @@ int process_mt_thread_exit(process_mt_tid_t tid_arg, int code) {
         int live = 0;
         scan_threads(pid, &live, 0, 0);
         if (live == 0) {
-            if (vfs_process_cleanup) {
-                (void)vfs_process_cleanup((int)pid);
-            }
+            notify_cleanup(p);
             wake_process_waiters(pid, p->parent);
         }
     }

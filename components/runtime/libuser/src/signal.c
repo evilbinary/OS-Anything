@@ -84,7 +84,7 @@ static int oa_sig_deliver_one(int sig, int sender) {
         case 28: /* SIGWINCH */
             return 0;
         default:
-            (void)oa_exit(-sig);
+            (void)oa_exit_group(-sig);
             return 0;
         }
     }
@@ -292,6 +292,9 @@ long oa_sigtimedwait_mask(unsigned long mask, oa_siginfo_t *info,
             }
         }
         long rc = oa_sleep_ms(step);
+        if (rc == -4) {
+            continue;
+        }
         if (rc < 0 && rc != -95 && rc != -38) {
             return rc;
         }
@@ -350,6 +353,9 @@ long oa_sigsuspend_mask(unsigned long mask) {
             break;
         }
         long rc = oa_sleep_ms(1);
+        if (rc == -4) {
+            continue;
+        }
         if (rc < 0 && rc != -95 && rc != -38) {
             g_sig_blocked = saved;
             return rc;
@@ -364,23 +370,24 @@ long oa_kill(long pid, long sig) {
     if (sig < 0 || sig >= OA_SIGMAX) {
         return -22;
     }
-    if (pid <= 0) {
-        if (pid == 0 || pid == -1) {
+    if (pid > 0) {
+        long self = oa_getpid();
+        if (self > 0 && pid == self) {
             if (sig == 0) {
                 return 0;
             }
             return oa_raise((int)sig);
         }
-        return -22;
+        return oa_kill_remote(pid, sig);
     }
-    long self = oa_getpid();
-    if (self > 0 && pid == self) {
+    long rc = oa_kill_remote(pid, sig);
+    if (rc == -22 && (pid == 0 || pid == -1)) {
         if (sig == 0) {
             return 0;
         }
         return oa_raise((int)sig);
     }
-    return oa_kill_remote(pid, sig);
+    return rc;
 }
 
 int oa_sig_remote_check(void) {
