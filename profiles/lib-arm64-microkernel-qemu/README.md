@@ -17,6 +17,9 @@
 - `libxcrypt-test`：libxcrypt 4.5.2 `crypt_gensalt_rn($6$)` 生成 SHA-512 setting，`crypt()` 校验正确口令一致、错误口令不匹配。
 - `mbedtls-test` / `wolfssl-test`：Mbed TLS 3.6.8 与 wolfSSL 5.9.6 版本号、SHA-256 已知向量及 AES-GCM 加解密自检。
 - `openssl-test`：OpenSSL 3.5.9 libcrypto 版本号、EVP SHA-256 与 AES-256-GCM 加解密自检。
+- `dynlib-test`：musl 上游 `ldso/dynlink.c` 动态加载 `/bin/libdynsample.so`（AArch64 ET_DYN），验证 RELATIVE/GLOB_DAT/JUMP_SLOT 重定位、外部 `strlen` 从主程序 `.dynsym` 解析、`init_array` 构造、`dlsym`/`dlerror` 与 `dlclose`。
+- `exec-size-test`：约 2.67 MiB 的 ELF（扩展代码区 0x50000000）自替换执行，验证 `oa_execve`/shell 按文件大小动态 mmap 读取而不受旧 2 MiB 缓冲限制。
+- `libcxx-test`：LLVM libc++ 12 + libc++abi 12 + libunwind 12 基础 C++ 运行时，验证 `std::string`、`std::vector`/`sort`、`std::map`、虚函数分派与 `new/delete`。
 
 ## 构建与验证
 
@@ -26,4 +29,4 @@ CC="E:/soft/msys2/ucrt64/bin/clang.exe" python -m osa build --system profiles/li
 python -m osa verify-image out/lib-arm64-microkernel-qemu/0.1.0/qemu/image
 ```
 
-当前 `osa verify-image` 为 **246/246** 条断言通过，其中基础 QEMU 音视频/桌面链路断言与 `arm64-microkernel-qemu` 相同，另外包含上述库验证程序的串口输出。SDL2 栈作为全局 `user_libs` 提供给 `sdl2-test`；SDL1 栈不加入全局 `user_libs`，仅由 `sdl-test` 在组件 `user` 段声明 `prebuild`、`include_from` 与 `archives` 单独链接。QuickJS 已作为独立静态库组件移植并通过构建，但因与 YUI 内嵌 mquickjs 共用 `JS_*`/`cutils` 符号，暂未加入该 profile 的 `user_libs`。
+当前 `osa verify-image` 为 **268/268** 条断言通过，其中基础 QEMU 音视频/桌面链路断言与 `arm64-microkernel-qemu` 相同，另外包含上述库验证程序的串口输出。SDL2 栈作为全局 `user_libs` 提供给 `sdl2-test`；SDL1 栈不加入全局 `user_libs`，仅由 `sdl-test` 在组件 `user` 段声明 `prebuild`、`include_from` 与 `archives` 单独链接。`libcxx-test` 同样只按 app 级 `include_from`/`archives` 链接 `libcxx.a`、`libcxxabi.a`、`libunwind.a`，不加入全局 `user_libs`。QuickJS 已作为独立静态库组件移植并通过构建，但因与 YUI 内嵌 mquickjs 共用 `JS_*`/`cutils` 符号，暂未加入该 profile 的 `user_libs`。
