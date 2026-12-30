@@ -9,7 +9,7 @@ metadata:
   name: lib-arm64-microkernel-qemu
   version: 0.1.0
   channel: edge
-  description: ARM64 QEMU virt 微内核第三方库验证 profile：在 arm64-microkernel-qemu 基础上运行 png-test、thirdparty-test、thirdparty-gfx-test、thirdparty-input-test、thirdparty-term-test、sdl2-test、sdl-test、libdrm-test、wayland-protocols-test、etk-test 与 libxcrypt-test，验证 ymake 构建的 YiYiYa eggs 第三方静态库。
+  description: ARM64 QEMU virt 微内核第三方库验证 profile：在 arm64-microkernel-qemu 基础上运行 png-test、thirdparty-test、thirdparty-gfx-test、thirdparty-input-test、thirdparty-term-test、sdl2-test、sdl-test、libdrm-test、wayland-protocols-test、etk-test、libxcrypt-test、mbedtls-test 与 wolfssl-test，验证 ymake 构建的 YiYiYa eggs 第三方静态库。
   author: "evilbinary <rootntsd@gmail.com>"
   license: Apache-2.0
 
@@ -99,6 +99,10 @@ verify:
     spawn etk-test
     sleep 500
     spawn libxcrypt-test
+    sleep 500
+    spawn mbedtls-test
+    sleep 500
+    spawn wolfssl-test
     sleep 500
 
   artifacts:
@@ -339,6 +343,16 @@ verify:
     - "[libxcrypt-test] gensalt $6$"
     - "[libxcrypt-test] crypt ok"
     - "[libxcrypt-test] ok"
+    - "oa> spawn mbedtls-test"
+    - "[mbedtls-test] version 3.6.8"
+    - "[mbedtls-test] sha256 ok"
+    - "[mbedtls-test] aes-gcm ok"
+    - "[mbedtls-test] ok"
+    - "oa> spawn wolfssl-test"
+    - "[wolfssl-test] version 5.9.6"
+    - "[wolfssl-test] sha256 ok"
+    - "[wolfssl-test] aes-gcm ok"
+    - "[wolfssl-test] ok"
 
 assembly:
   defaults:
@@ -483,6 +497,12 @@ assembly:
     libxcrypt-test:
       component: libxcrypt-test
       grants: [1, 4, 5]
+    mbedtls-test:
+      component: mbedtls-test
+      grants: [1, 4, 5]
+    wolfssl-test:
+      component: wolfssl-test
+      grants: [1, 4, 5]
   links:
     - { from: sound, requires: audio-service.v1, to: audiosvc }
     - { from: sound-test, requires: audio.v1, to: snd0 }
@@ -525,6 +545,8 @@ build:
     - { path: bin/wayland-protocols-test, app: wayland-protocols-test }
     - { path: bin/etk-test, app: etk-test }
     - { path: bin/libxcrypt-test, app: libxcrypt-test }
+    - { path: bin/mbedtls-test, app: mbedtls-test }
+    - { path: bin/wolfssl-test, app: wolfssl-test }
     - { path: notelf, text: "not an OS-Anything ELF\n" }
 
 
