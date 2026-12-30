@@ -131,6 +131,7 @@ static const char msg_ext2_grow_done[] = "[worker] ext2 dir done ";
 static const char msg_ext2_huge[] = "[worker] ext2 huge: ";
 static const char msg_ext2_huge_write[] = "[worker] ext2 huge write: ";
 static const char msg_ext2_huge_size[] = "[worker] ext2 huge size ";
+static const char msg_large_io[] = "[worker] large io ";
 static const char msg_mnt_mkdir[] = "[worker] mnt mkdir ";
 static const char msg_mnt_dirtype[] = " type ";
 static const char msg_mnt_rmdir[] = " rmdir ";
@@ -841,6 +842,39 @@ int main(int argc, char **argv, char **envp) {
             oa_syscall3(1, 1, (long)"\n", 1);
         }
         oa_syscall(5, hfd);
+    }
+
+    static char large_wbuf[783];
+    for (unsigned long i = 0; i < sizeof(large_wbuf); i++) {
+        large_wbuf[i] = (char)('A' + (i % 26));
+    }
+    long lio = oa_syscall3(3, (long)"/tmp/large-io.bin", 2 | 64 | 512, 0);
+    if (lio >= 3) {
+        long lw = oa_syscall3(1, lio, (long)large_wbuf,
+                              (long)sizeof(large_wbuf));
+        oa_syscall3(8, lio, 0, 0);
+        static char large_rbuf[1024];
+        long lr = oa_syscall3(4, lio, (long)large_rbuf,
+                              (long)sizeof(large_rbuf));
+        int lok = lw == (long)sizeof(large_wbuf) &&
+                  lr == (long)sizeof(large_wbuf);
+        if (lok) {
+            for (unsigned long i = 0; i < sizeof(large_wbuf); i++) {
+                if (large_rbuf[i] != large_wbuf[i]) {
+                    lok = 0;
+                    break;
+                }
+            }
+        }
+        oa_syscall3(1, 1, (long)msg_large_io, sizeof(msg_large_io) - 1);
+        print_num(lw);
+        oa_syscall3(1, 1, (long)" ", 1);
+        print_num(lr);
+        oa_syscall3(1, 1, (long)" ", 1);
+        print_num(lok);
+        oa_syscall3(1, 1, (long)"\n", 1);
+        oa_syscall(5, lio);
+        oa_syscall(10, (long)"/tmp/large-io.bin");
     }
 
     long va = oa_mmap(4096);

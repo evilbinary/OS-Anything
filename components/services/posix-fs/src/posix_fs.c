@@ -14,6 +14,10 @@
 #include "serial.h"
 #include "usercopy.h"
 
+#define POSIX_FS_IO_CHUNK 256
+#define POSIX_FS_SERIAL_CHUNK 128
+#define POSIX_FS_PIPE_CHUNK 128
+
 int posix_fs_init(void) {
     vfs_init();
     return 0;
@@ -46,19 +50,23 @@ long posix_fs_read(long fd, long buf, long len, long a3, long a4, long a5) {
     (void)a3;
     (void)a4;
     (void)a5;
-    int pid = process_current();
-    char kbuf[128];
-    unsigned long n = (unsigned long)len;
-    if (n > sizeof(kbuf)) {
-        n = sizeof(kbuf);
+    if (len < 0) {
+        return -22;
     }
-    if (n == 0) {
+    int pid = process_current();
+    unsigned long want = (unsigned long)len;
+    if (want == 0) {
         return 0;
     }
     if (posix_core_pid_valid(pid) && fd == 0 && P_REDIRECT(pid)[0] >= 0) {
         fd = P_REDIRECT(pid)[0];
     }
+    char kbuf[POSIX_FS_IO_CHUNK];
     if (posix_pipe_is_fd((int)fd)) {
+        unsigned long n = want;
+        if (n > POSIX_FS_PIPE_CHUNK) {
+            n = POSIX_FS_PIPE_CHUNK;
+        }
         long read = posix_pipe_read(pid, (int)fd, kbuf, n);
         if (read == -11) {
             return posix_pipe_block_read(pid, (int)fd, buf, n);
@@ -69,6 +77,10 @@ long posix_fs_read(long fd, long buf, long len, long a3, long a4, long a5) {
         return read;
     }
     if (fd == 0) {
+        unsigned long n = want;
+        if (n > POSIX_FS_SERIAL_CHUNK) {
+            n = POSIX_FS_SERIAL_CHUNK;
+        }
         unsigned long i = 0;
         while (i < n) {
             int c = serial_getc();
@@ -88,14 +100,29 @@ long posix_fs_read(long fd, long buf, long len, long a3, long a4, long a5) {
         }
         return (long)i;
     }
-    long read = vfs_read(pid, (int)fd, kbuf, n);
-    if (read < 0) {
-        return read;
+    unsigned long total = 0;
+    while (total < want) {
+        unsigned long chunk = want - total;
+        if (chunk > sizeof(kbuf)) {
+            chunk = sizeof(kbuf);
+        }
+        long read = vfs_read(pid, (int)fd, kbuf, chunk);
+        if (read < 0) {
+            return total > 0 ? (long)total : read;
+        }
+        if (read == 0) {
+            break;
+        }
+        if (copy_to_user((void *)(buf + (long)total), kbuf,
+                         (unsigned long)read) != 0) {
+            return total > 0 ? (long)total : -14;
+        }
+        total += (unsigned long)read;
+        if ((unsigned long)read < chunk) {
+            break;
+        }
     }
-    if (copy_to_user((void *)buf, kbuf, (unsigned long)read) != 0) {
-        return -14;
-    }
-    return read;
+    return (long)total;
 }
 
 long posix_fs_close(long fd, long a1, long a2, long a3, long a4, long a5) {
@@ -258,22 +285,29 @@ long posix_fs_write(long fd, long buf, long len, long a3, long a4, long a5) {
     (void)a3;
     (void)a4;
     (void)a5;
+    if (len < 0) {
+        return -22;
+    }
     int pid = process_current();
     if ((fd == 1 || fd == 2) && posix_core_pid_valid(pid) && P_REDIRECT(pid)[fd] >= 0) {
         fd = P_REDIRECT(pid)[fd];
     }
-    char kbuf[128];
     if (!buf) {
         return -22;
     }
-    unsigned long n = (unsigned long)len;
-    if (n > sizeof(kbuf)) {
-        n = sizeof(kbuf);
+    unsigned long want = (unsigned long)len;
+    if (want == 0) {
+        return 0;
     }
-    if (copy_from_user(kbuf, (const void *)buf, n) != 0) {
-        return -14;
-    }
+    char kbuf[POSIX_FS_IO_CHUNK];
     if (posix_pipe_is_fd((int)fd)) {
+        unsigned long n = want;
+        if (n > POSIX_FS_PIPE_CHUNK) {
+            n = POSIX_FS_PIPE_CHUNK;
+        }
+        if (copy_from_user(kbuf, (const void *)buf, n) != 0) {
+            return -14;
+        }
         long written = posix_pipe_write(pid, (int)fd, kbuf, n);
         if (written == -32) {
             if (posix_core_pid_valid(pid)) {
@@ -287,12 +321,46 @@ long posix_fs_write(long fd, long buf, long len, long a3, long a4, long a5) {
         return written;
     }
     if (fd == 1 || fd == 2) {
-        for (unsigned long i = 0; i < n; i++) {
-            serial_putc(kbuf[i]);
+        unsigned long total = 0;
+        while (total < want) {
+            unsigned long chunk = want - total;
+            if (chunk > sizeof(kbuf)) {
+                chunk = sizeof(kbuf);
+            }
+            if (copy_from_user(kbuf, (const void *)(buf + (long)total),
+                               chunk) != 0) {
+                return total > 0 ? (long)total : -14;
+            }
+            for (unsigned long i = 0; i < chunk; i++) {
+                serial_putc(kbuf[i]);
+            }
+            total += chunk;
         }
-        return (long)n;
+        return (long)total;
     }
-    return vfs_write(pid, (int)fd, kbuf, n);
+    unsigned long total = 0;
+    while (total < want) {
+        unsigned long chunk = want - total;
+        if (chunk > sizeof(kbuf)) {
+            chunk = sizeof(kbuf);
+        }
+        if (copy_from_user(kbuf, (const void *)(buf + (long)total),
+                           chunk) != 0) {
+            return total > 0 ? (long)total : -14;
+        }
+        long written = vfs_write(pid, (int)fd, kbuf, chunk);
+        if (written < 0) {
+            return total > 0 ? (long)total : written;
+        }
+        if (written == 0) {
+            break;
+        }
+        total += (unsigned long)written;
+        if ((unsigned long)written < chunk) {
+            break;
+        }
+    }
+    return (long)total;
 }
 
 long posix_fs_dup(long oldfd, long a1, long a2, long a3, long a4, long a5) {

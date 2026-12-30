@@ -62,6 +62,7 @@ verify:
     - "ext2 huge: bcdef0123456789a"
     - "ext2 huge write: double-write"
     - "ext2 huge size 5243003"
+    - "large io 783 783 1"
     - "fat lfn: fat lfn writable"
     - "fat dir entries 40"
     - "fat dir done 0"
