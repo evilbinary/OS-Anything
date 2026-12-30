@@ -1,0 +1,53 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: libxkbcommon
+role: runtime
+version: 1.7.0
+status: experimental
+description: "libxkbcommon 1.7.0 keyboard keymap compiler/state library ported from YiYiYa eggs via ymake."
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: process
+  isa: armv8a
+
+third_party:
+  urls:
+    - url: https://xkbcommon.org/download/libxkbcommon-1.7.0.tar.xz
+      sha256: 65782f0a10a4b455af9c6baab7040e2f537520caa2ec2092805cdfd36863b247
+  strip: 1
+  overlay:
+    - port/overlay
+
+prebuild:
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/libxkbcommon"]
+
+implementations:
+  default:
+    source: port/libxkbcommon_port.c
+    include:
+      - $third_party/include/
+      - $third_party/src/
+    description: libxkbcommon 1.7.0 keyboard keymap compiler/state library ported from YiYiYa eggs via ymake.
+    user:
+      source: port/libxkbcommon_port.c
+      include:
+      - $third_party/include/
+      - $third_party/src/
+      archives:
+        - $cache/thirdparty/libxkbcommon/osa-libs/libxkbcommon.a

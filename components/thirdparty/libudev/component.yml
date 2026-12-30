@@ -1,0 +1,53 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: libudev
+role: runtime
+version: 1.0.4
+status: experimental
+description: "libudev-zero 1.0.4 libudev API port with sysfs input capability properties."
+author: "evilbinary <rootntsd@gmail.com>"
+license: ISC
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: process
+  isa: armv8a
+
+third_party:
+  urls:
+    - url: https://github.com/illiliti/libudev-zero/archive/refs/tags/1.0.4.tar.gz
+      sha256: 10148cfd6047d387bf71eca72cd19c177084224d96434a118d8def6e0a3d6316
+  strip: 1
+  patches:
+    - port/patches/0001-input-capability-props.patch
+
+prebuild:
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/libudev"]
+
+implementations:
+  default:
+    source: port/libudev_port.c
+    include:
+      - include
+      - $third_party/
+    description: libudev-zero 1.0.4 libudev API port with sysfs input capability properties.
+    user:
+      source: port/libudev_port.c
+      include:
+      - include
+      - $third_party/
+      archives:
+        - $cache/thirdparty/libudev/osa-libs/libudev.a

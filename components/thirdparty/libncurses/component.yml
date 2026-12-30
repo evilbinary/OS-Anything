@@ -1,0 +1,51 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: libncurses
+role: runtime
+version: "5.7.0"
+status: experimental
+description: "ncurses 5.7 terminal UI library (generated headers/C from YiYiYa eggs) built as an EL0 static archive via ymake."
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: process
+  isa: armv8a
+
+third_party:
+  urls:
+    - url: https://ftp.gnu.org/gnu/ncurses/ncurses-5.7.tar.gz
+      sha256: 0a9bdea5c7de8ded5c9327ed642915f2cc380753f12d4ad120ef7da3ea3498f4
+  strip: 1
+  overlay:
+    - port/overlay
+
+prebuild:
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/libncurses"]
+
+implementations:
+  default:
+    source: port/libncurses_port.c
+    include:
+      - $third_party/include/
+    description: ncurses 5.7 static archive from YiYiYa eggs
+    user:
+      source: port/libncurses_port.c
+      include:
+        - $third_party/include/
+      archives:
+        - $cache/thirdparty/libncurses/osa-libs/libncurses.a

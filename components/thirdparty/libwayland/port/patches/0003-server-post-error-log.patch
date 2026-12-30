@@ -1,0 +1,10 @@
+--- a/src/wayland-server.c
++++ b/src/wayland-server.c
+@@ -290,6 +290,7 @@
+ 	char buffer[128];
+ 
+ 	vsnprintf(buffer, sizeof buffer, msg, argp);
++	wl_log("protocol error: %s\n", buffer);
+ 
+ 	/*
+ 	 * When a client aborts, its resources are destroyed in id order,
