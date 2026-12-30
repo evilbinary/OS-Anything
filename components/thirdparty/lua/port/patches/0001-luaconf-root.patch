@@ -1,0 +1,21 @@
+--- a/src/luaconf.h
++++ b/src/luaconf.h
+@@ -116,6 +116,9 @@
+ /*
+ @@ LUA_32BITS enables Lua with 32-bit integers and 32-bit floats.
+ */
++/* YiYiYa: 保持默认的 64 位整数 + double。fceux 的 Lua 位运算库
++   （lua-engine.cpp 的 barg()/BitNum）依赖 double 位技巧，float 会让
++   32 位地址上的 bit.* 运算算错；本工程调用 lua 的只有 app/fceux 和 app/lua。 */
+ #define LUA_32BITS	0
+ 
+ 
+@@ -217,7 +220,7 @@
+ 
+ #else			/* }{ */
+ 
+-#define LUA_ROOT	"/usr/local/"
++#define LUA_ROOT	"/"
+ #define LUA_LDIR	LUA_ROOT "share/lua/" LUA_VDIR "/"
+ #define LUA_CDIR	LUA_ROOT "lib/lua/" LUA_VDIR "/"
+ 

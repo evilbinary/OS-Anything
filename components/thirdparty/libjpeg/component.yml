@@ -1,0 +1,53 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: libjpeg
+role: runtime
+version: "6.0.0"
+status: experimental
+description: "Independent JPEG Group libjpeg 6b (6.0.0 compat version) codec ported from YiYiYa eggs via ymake."
+author: "evilbinary <rootntsd@gmail.com>"
+license: IJG
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: process
+  isa: armv8a
+
+third_party:
+  urls:
+    - url: https://www.ijg.org/files/jpegsrc.v6b.tar.gz
+      sha256: 75c3ec241e9996504fe02a9ed4d12f16b74ade713972f3db9e65ce95cd27e35d
+  strip: 1
+  patches:
+    - port/patches/0001-jdmarker-cve-2013-6630.patch
+
+prebuild:
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/libjpeg"]
+
+implementations:
+  default:
+    source: port/libjpeg_port.c
+    include:
+      - include
+      - $third_party/
+    description: Independent JPEG Group libjpeg 6b (6.0.0 compat version) codec ported from YiYiYa eggs via ymake.
+    user:
+      source: port/libjpeg_port.c
+      include:
+      - include
+      - $third_party/
+      archives:
+        - $cache/thirdparty/libjpeg/osa-libs/libjpeg.a

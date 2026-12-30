@@ -1,0 +1,49 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: cjson
+role: runtime
+version: 1.7.19
+status: experimental
+description: "cJSON 1.7.19 JSON parser/builder ported from YiYiYa eggs via ymake."
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: process
+  isa: armv8a
+
+third_party:
+  urls:
+    - url: https://github.com/DaveGamble/cJSON/archive/refs/tags/v1.7.19.tar.gz
+      sha256: 7fa616e3046edfa7a28a32d5f9eacfd23f92900fe1f8ccd988c1662f30454562
+  strip: 1
+
+prebuild:
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/cjson"]
+
+implementations:
+  default:
+    source: port/cjson_port.c
+    include:
+      - $third_party/
+    description: cJSON 1.7.19 JSON parser/builder ported from YiYiYa eggs via ymake.
+    user:
+      source: port/cjson_port.c
+      include:
+      - $third_party/
+      archives:
+        - $cache/thirdparty/cjson/osa-libs/libcjson.a

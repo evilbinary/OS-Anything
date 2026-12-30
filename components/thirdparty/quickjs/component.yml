@@ -1,0 +1,52 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: quickjs
+role: runtime
+version: "2021.3.27"
+status: experimental
+description: "QuickJS 2021-03-27 JavaScript engine ported from YiYiYa eggs via ymake."
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: process
+  isa: armv8a
+
+third_party:
+  urls:
+    - url: https://bellard.org/quickjs/quickjs-2021-03-27.tar.xz
+      sha256: a45bface4c3379538dea8533878d694e289330488ea7028b105f72572fe7fe1a
+  strip: 1
+  patches:
+    - port/patches/0001-quickjs-osa.patch
+    - port/patches/0002-quickjs-libc-osa.patch
+
+prebuild:
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/quickjs"]
+
+implementations:
+  default:
+    source: port/quickjs_port.c
+    include:
+      - $third_party/
+    description: QuickJS 2021-03-27 JavaScript engine ported from YiYiYa eggs via ymake.
+    user:
+      source: port/quickjs_port.c
+      include:
+      - $third_party/
+      archives:
+        - $cache/thirdparty/quickjs/osa-libs/libquickjs.a

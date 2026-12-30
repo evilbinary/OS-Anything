@@ -1,0 +1,100 @@
+--- a/quickjs-libc.c
++++ b/quickjs-libc.c
+@@ -46,6 +46,7 @@
+ #include <termios.h>
+ #include <sys/ioctl.h>
+ #include <sys/wait.h>
++#include "config.h"
+ 
+ #if defined(__APPLE__)
+ typedef sig_t sighandler_t;
+@@ -59,7 +60,7 @@
+ 
+ #if !defined(_WIN32)
+ /* enable the os.Worker API. IT relies on POSIX threads */
+-#define USE_WORKER
++// #define USE_WORKER
+ #endif
+ 
+ #ifdef USE_WORKER
+@@ -1715,29 +1716,30 @@
+                                    int argc, JSValueConst *argv)
+ {
+     int fd;
+-    struct winsize ws;
+-    JSValue obj;
+-    
+-    if (JS_ToInt32(ctx, &fd, argv[0]))
+-        return JS_EXCEPTION;
+-    if (ioctl(fd, TIOCGWINSZ, &ws) == 0 &&
+-        ws.ws_col >= 4 && ws.ws_row >= 4) {
+-        obj = JS_NewArray(ctx);
+-        if (JS_IsException(obj))
+-            return obj;
+-        JS_DefinePropertyValueUint32(ctx, obj, 0, JS_NewInt32(ctx, ws.ws_col), JS_PROP_C_W_E);
+-        JS_DefinePropertyValueUint32(ctx, obj, 1, JS_NewInt32(ctx, ws.ws_row), JS_PROP_C_W_E);
+-        return obj;
+-    } else {
+-        return JS_NULL;
+-    }
++    // struct winsize ws;
++    // JSValue obj;
++    
++    // if (JS_ToInt32(ctx, &fd, argv[0]))
++    //     return JS_EXCEPTION;
++    // if (ioctl(fd, TIOCGWINSZ, &ws) == 0 &&
++    //     ws.ws_col >= 4 && ws.ws_row >= 4) {
++    //     obj = JS_NewArray(ctx);
++    //     if (JS_IsException(obj))
++    //         return obj;
++    //     JS_DefinePropertyValueUint32(ctx, obj, 0, JS_NewInt32(ctx, ws.ws_col), JS_PROP_C_W_E);
++    //     JS_DefinePropertyValueUint32(ctx, obj, 1, JS_NewInt32(ctx, ws.ws_row), JS_PROP_C_W_E);
++    //     return obj;
++    // } else {
++    //     return JS_NULL;
++    // }
++    return JS_NULL;
+ }
+ 
+ static struct termios oldtty;
+ 
+ static void term_exit(void)
+ {
+-    tcsetattr(0, TCSANOW, &oldtty);
++    // tcsetattr(0, TCSANOW, &oldtty);
+ }
+ 
+ /* XXX: should add a way to go back to normal mode */
+@@ -1751,19 +1753,19 @@
+         return JS_EXCEPTION;
+     
+     memset(&tty, 0, sizeof(tty));
+-    tcgetattr(fd, &tty);
+-    oldtty = tty;
+-
+-    tty.c_iflag &= ~(IGNBRK|BRKINT|PARMRK|ISTRIP
+-                          |INLCR|IGNCR|ICRNL|IXON);
+-    tty.c_oflag |= OPOST;
+-    tty.c_lflag &= ~(ECHO|ECHONL|ICANON|IEXTEN);
+-    tty.c_cflag &= ~(CSIZE|PARENB);
+-    tty.c_cflag |= CS8;
+-    tty.c_cc[VMIN] = 1;
+-    tty.c_cc[VTIME] = 0;
+-
+-    tcsetattr(fd, TCSANOW, &tty);
++    // tcgetattr(fd, &tty);
++    // oldtty = tty;
++
++    // tty.c_iflag &= ~(IGNBRK|BRKINT|PARMRK|ISTRIP
++    //                       |INLCR|IGNCR|ICRNL|IXON);
++    // tty.c_oflag |= OPOST;
++    // tty.c_lflag &= ~(ECHO|ECHONL|ICANON|IEXTEN);
++    // tty.c_cflag &= ~(CSIZE|PARENB);
++    // tty.c_cflag |= CS8;
++    // tty.c_cc[VMIN] = 1;
++    // tty.c_cc[VTIME] = 0;
++
++    // tcsetattr(fd, TCSANOW, &tty);
+ 
+     atexit(term_exit);
+     return JS_UNDEFINED;

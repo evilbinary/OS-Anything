@@ -1,0 +1,49 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: libwebp
+role: runtime
+version: 1.0.2
+status: experimental
+description: "libwebp 1.0.2 WebP decoder/encoder/demux/mux ported from YiYiYa eggs via ymake."
+author: "evilbinary <rootntsd@gmail.com>"
+license: BSD-3-Clause
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: process
+  isa: armv8a
+
+third_party:
+  urls:
+    - url: https://github.com/webmproject/libwebp/archive/refs/tags/v1.0.2.tar.gz
+      sha256: 347cf85ddc3497832b5fa9eee62164a37b249c83adae0ba583093e039bf4881f
+  strip: 1
+
+prebuild:
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/libwebp"]
+
+implementations:
+  default:
+    source: port/libwebp_port.c
+    include:
+      - $third_party/src
+    description: libwebp 1.0.2 WebP decoder/encoder/demux/mux ported from YiYiYa eggs via ymake.
+    user:
+      source: port/libwebp_port.c
+      include:
+      - $third_party/src
+      archives:
+        - $cache/thirdparty/libwebp/osa-libs/libwebp.a

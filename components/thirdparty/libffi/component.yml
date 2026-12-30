@@ -1,0 +1,51 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: libffi
+role: runtime
+version: 3.8.0
+status: experimental
+description: "libffi 3.8.0 foreign function interface (AArch64) ported from YiYiYa eggs via ymake."
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: process
+  isa: armv8a
+
+third_party:
+  urls:
+    - url: https://github.com/libffi/libffi/archive/refs/tags/v3.8.0.tar.gz
+      sha256: bf40d752d8f5fd4505bcd1c7d4208ea87fd12c91f087e359651c776748352dc0
+  strip: 1
+
+prebuild:
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/libffi"]
+
+implementations:
+  default:
+    source: port/libffi_port.c
+    include:
+      - include
+      - $third_party/src/aarch64
+    description: libffi 3.8.0 foreign function interface (AArch64) ported from YiYiYa eggs via ymake.
+    user:
+      source: port/libffi_port.c
+      include:
+      - include
+      - $third_party/src/aarch64
+      archives:
+        - $cache/thirdparty/libffi/osa-libs/libffi.a

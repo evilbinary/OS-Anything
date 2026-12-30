@@ -1,0 +1,51 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: libfreetype
+role: runtime
+version: 2.14.3
+status: experimental
+description: "FreeType 2.14.3 font rasterizer ported from YiYiYa eggs via ymake (zlib/libpng deps)."
+author: "evilbinary <rootntsd@gmail.com>"
+license: FTL
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: process
+  isa: armv8a
+
+third_party:
+  urls:
+    - url: https://github.com/freetype/freetype/archive/refs/tags/VER-2-14-3.tar.gz
+      sha256: dc49de6b01a266eef4876a4dd34d9842c475d3e28ff2eff63bd2fb760ab56261
+  strip: 1
+
+prebuild:
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/libfreetype"]
+
+implementations:
+  default:
+    source: port/libfreetype_port.c
+    include:
+      - include
+      - $third_party/include
+    description: FreeType 2.14.3 font rasterizer ported from YiYiYa eggs via ymake (zlib/libpng deps).
+    user:
+      source: port/libfreetype_port.c
+      include:
+      - include
+      - $third_party/include
+      archives:
+        - $cache/thirdparty/libfreetype/osa-libs/libfreetype.a

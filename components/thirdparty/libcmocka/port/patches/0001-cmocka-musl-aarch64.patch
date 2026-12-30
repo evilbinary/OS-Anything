@@ -1,0 +1,17 @@
+--- a/include/cmocka.h
++++ b/include/cmocka.h
+@@ -116,11 +116,13 @@
+     ((LargestIntegralType)(value))
+ 
+ /* Smallest integral type capable of holding a pointer. */
+-#if !defined(_UINTPTR_T) && !defined(_UINTPTR_T_DEFINED)
++#if !defined(_UINTPTR_T) && !defined(_UINTPTR_T_DEFINED) && !defined(__DEFINED_uintptr_t)
+ # if defined(_WIN32)
+     /* WIN32 is an ILP32 platform */
+     typedef unsigned int uintptr_t;
+ # elif defined(_WIN64)
++    typedef unsigned long int uintptr_t;
++# elif defined(__aarch64__) || defined(ARM64)
+     typedef unsigned long int uintptr_t;
+ # else /* _WIN32 */
+ 

@@ -1,0 +1,51 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: libcmocka
+role: runtime
+version: 1.1.5
+status: experimental
+description: "cmocka 1.1.5 unit-testing framework ported from YiYiYa eggs via ymake."
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: process
+  isa: armv8a
+
+third_party:
+  urls:
+    - url: https://cmocka.org/files/1.1/cmocka-1.1.5.tar.xz
+      sha256: f0ccd8242d55e2fd74b16ba518359151f6f8383ff8aef4976e48393f77bba8b6
+  strip: 1
+  patches:
+    - port/patches/0001-cmocka-musl-aarch64.patch
+
+prebuild:
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/libcmocka"]
+
+implementations:
+  default:
+    source: port/libcmocka_port.c
+    include:
+      - $third_party/include
+    description: cmocka 1.1.5 unit-testing framework ported from YiYiYa eggs via ymake.
+    user:
+      source: port/libcmocka_port.c
+      include:
+      - $third_party/include
+      archives:
+        - $cache/thirdparty/libcmocka/osa-libs/libcmocka.a

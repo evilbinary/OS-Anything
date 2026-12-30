@@ -1,0 +1,49 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: libpixman
+role: runtime
+version: 0.42.2
+status: experimental
+description: "Pixman 0.42.2 2D pixel manipulation library ported from YiYiYa eggs via ymake."
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: process
+  isa: armv8a
+
+third_party:
+  urls:
+    - url: https://www.cairographics.org/releases/pixman-0.42.2.tar.gz
+      sha256: ea1480efada2fd948bc75366f7c349e1c96d3297d09a3fe62626e38e234a625e
+  strip: 1
+
+prebuild:
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/libpixman"]
+
+implementations:
+  default:
+    source: port/libpixman_port.c
+    include:
+      - $third_party/pixman
+    description: Pixman 0.42.2 2D pixel manipulation library ported from YiYiYa eggs via ymake.
+    user:
+      source: port/libpixman_port.c
+      include:
+      - $third_party/pixman
+      archives:
+        - $cache/thirdparty/libpixman/osa-libs/libpixman.a
