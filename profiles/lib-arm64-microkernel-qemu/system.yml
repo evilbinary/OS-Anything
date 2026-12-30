@@ -9,7 +9,7 @@ metadata:
   name: lib-arm64-microkernel-qemu
   version: 0.1.0
   channel: edge
-  description: ARM64 QEMU virt 微内核第三方库验证 profile：在 arm64-microkernel-qemu 基础上运行 png-test、thirdparty-test、thirdparty-gfx-test、thirdparty-input-test、thirdparty-term-test、sdl2-test、sdl-test、libdrm-test、wayland-protocols-test、etk-test、libxcrypt-test、mbedtls-test 与 wolfssl-test，验证 ymake 构建的 YiYiYa eggs 第三方静态库。
+  description: ARM64 QEMU virt 微内核第三方库验证 profile：在 arm64-microkernel-qemu 基础上运行 png-test、thirdparty-test、thirdparty-gfx-test、thirdparty-input-test、thirdparty-term-test、sdl2-test、sdl-test、libdrm-test、wayland-protocols-test、etk-test、libxcrypt-test、mbedtls-test、wolfssl-test 与 openssl-test，验证 ymake 构建的 YiYiYa eggs 第三方静态库。
   author: "evilbinary <rootntsd@gmail.com>"
   license: Apache-2.0
 
@@ -104,6 +104,8 @@ verify:
     sleep 500
     spawn wolfssl-test
     sleep 500
+    spawn openssl-test
+    sleep 1000
 
   artifacts:
     - path: /ext2/lvgl-ui.png
@@ -353,6 +355,11 @@ verify:
     - "[wolfssl-test] sha256 ok"
     - "[wolfssl-test] aes-gcm ok"
     - "[wolfssl-test] ok"
+    - "oa> spawn openssl-test"
+    - "[openssl-test] version 3.5.9"
+    - "[openssl-test] sha256 ok"
+    - "[openssl-test] aes-gcm ok"
+    - "[openssl-test] ok"
 
 assembly:
   defaults:
@@ -503,6 +510,9 @@ assembly:
     wolfssl-test:
       component: wolfssl-test
       grants: [1, 4, 5]
+    openssl-test:
+      component: openssl-test
+      grants: [1, 4, 5]
   links:
     - { from: sound, requires: audio-service.v1, to: audiosvc }
     - { from: sound-test, requires: audio.v1, to: snd0 }
@@ -547,6 +557,7 @@ build:
     - { path: bin/libxcrypt-test, app: libxcrypt-test }
     - { path: bin/mbedtls-test, app: mbedtls-test }
     - { path: bin/wolfssl-test, app: wolfssl-test }
+    - { path: bin/openssl-test, app: openssl-test }
     - { path: notelf, text: "not an OS-Anything ELF\n" }
 
 
