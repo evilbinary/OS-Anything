@@ -1,0 +1,53 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: libsdl
+role: runtime
+version: 1.2.15
+status: experimental
+description: "SDL 1.2.15 (software video/audio/joystick/timer yiyiya backends) ported from YiYiYa eggs via ymake."
+author: "evilbinary <rootntsd@gmail.com>"
+license: LGPL-2.1-or-later
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: process
+  isa: armv8a
+
+third_party:
+  urls:
+    - url: https://github.com/libsdl-org/SDL-1.2/archive/refs/tags/release-1.2.15.tar.gz
+      sha256: 5172f97606100080603a48e5279a2b90213905c77e17953ce2a13cff03e10bef
+  strip: 1
+  patches:
+    - port/patches/0001-yiyiya-sdl-1.2.15.patch
+  overlay:
+    - port/overlay
+
+prebuild:
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/libsdl"]
+
+implementations:
+  default:
+    source: port/libsdl_port.c
+    include:
+      - $third_party/include/
+    description: SDL 1.2.15 static archive from YiYiYa eggs
+    user:
+      source: port/libsdl_port.c
+      include:
+        - $third_party/include/
+      archives:
+        - $cache/thirdparty/libsdl/osa-libs/libsdl.a
