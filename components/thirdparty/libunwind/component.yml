@@ -1,0 +1,49 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: libunwind
+role: runtime
+version: 12.0.0
+status: experimental
+description: "LLVM libunwind 12.0.0 基础展开运行时（AArch64 baremetal DWARF unwinder，_Unwind_* / unw_* API）EL0 静态库，通过 ymake 编译并作为 libc++abi 的展开依赖。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0 WITH LLVM-exception
+language: cpp
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: process
+  isa: armv8a
+
+third_party:
+  urls:
+    - url: https://github.com/llvm/llvm-project/releases/download/llvmorg-12.0.0/libunwind-12.0.0.src.tar.xz
+      sha256: 9ed2a5b28853f7f58be9d04836ff43d6e4132df5a2c058b690dc3e9d75bd1cf5
+  strip: 1
+
+prebuild:
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/libunwind"]
+
+implementations:
+  default:
+    source: src/libunwind_port.cpp
+    include:
+      - $third_party/include
+    description: libunwind 12 static archive built by ymake
+    user:
+      source: src/libunwind_port.cpp
+      include:
+        - $third_party/include
+      archives:
+        - $cache/thirdparty/libunwind/osa-libs/libunwind.a

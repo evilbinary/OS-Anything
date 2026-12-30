@@ -260,14 +260,28 @@ def build(tool, target, opt=None) -> None:
     # source-tree header ahead of a component's port/include override.  Put
     # the target's own include directories back in declaration order first.
     raw_includes = builder.get_target_include(target)
-    own_includes = []
+
+    def _include_key(flag: str) -> str:
+        path = flag[2:] if flag.startswith("-I") else flag
+        return os.path.normcase(os.path.abspath(path))
+
+    # Preserve declaration order for the target's own include dirs and drop
+    # duplicate paths that differ only in spelling (often target-relative vs
+    # project-relative).  Duplicate -I entries break libc++'s #include_next
+    # wrappers from reaching the libc headers behind them.
+    includedirs = []
+    _seen_includes: set[str] = set()
     for item in target.get("file-includedirs") or []:
-        flag = "-I" + os.path.join("", str(item))
-        if flag in raw_includes and flag not in own_includes:
-            own_includes.append(flag)
-    includedirs = own_includes + [
-        item for item in raw_includes if item not in own_includes
-    ]
+        flag = "-I" + str(item)
+        key = _include_key(flag)
+        if key not in _seen_includes:
+            _seen_includes.add(key)
+            includedirs.append(flag)
+    for item in raw_includes:
+        key = _include_key(item)
+        if key not in _seen_includes:
+            _seen_includes.add(key)
+            includedirs.append(item)
     cxx_includedirs = [
         f"-I{path}" for path in (tool.get("cxx-includedirs") or [])
     ] + includedirs

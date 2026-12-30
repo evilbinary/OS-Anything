@@ -1,0 +1,50 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: libcxx
+role: runtime
+version: 12.0.0
+status: experimental
+description: "LLVM libc++ 12 基础 C++ 标准库头文件与静态运行库（string/vector/map/new/exception/filesystem 等）EL0 移植，通过 ymake 编译并配合 musl、libc++abi 使用。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0 WITH LLVM-exception
+language: cpp
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: process
+  isa: armv8a
+
+third_party:
+  urls:
+    - url: https://github.com/llvm/llvm-project/releases/download/llvmorg-12.0.0/libcxx-12.0.0.src.tar.xz
+      sha256: 7dcb75ca4f6aae2c677d128460c48a57398c8b6791b77b74bea7cf9e04e7c3f1
+  strip: 1
+
+prebuild:
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/libcxxabi"]
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/libcxx"]
+
+implementations:
+  default:
+    source: src/libcxx_port.cpp
+    include:
+      - $third_party/include
+    description: libc++ 12 headers and static archive built by ymake
+    user:
+      source: src/libcxx_port.cpp
+      include:
+        - $third_party/include
+      archives:
+        - $cache/thirdparty/libcxx/osa-libs/libcxx.a

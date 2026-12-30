@@ -605,6 +605,12 @@ def resolve(
     platform_cpu = (platform or {}).get("cpu") or {}
     platform_isa = str(platform_cpu.get("isa") or "")
     toolchain_language = (toolchain or {}).get("language")
+    toolchain_languages = [
+        str(item)
+        for item in ((toolchain or {}).get("languages") or [])
+    ]
+    if toolchain_language and toolchain_language not in toolchain_languages:
+        toolchain_languages.insert(0, str(toolchain_language))
 
     instances: dict[str, dict] = {}
     component_docs: dict[str, dict] = {}
@@ -633,11 +639,14 @@ def resolve(
             )
         legacy_app = legacy and bool(instance_raw.get("_legacy_app"))
         if not legacy_app:
-            if toolchain_language and toolchain_language != component.get("language"):
+            if (
+                toolchain_languages
+                and component.get("language") not in toolchain_languages
+            ):
                 raise AssemblyError(
                     f"language mismatch: toolchain {(toolchain_id or '')}="
-                    f"{toolchain_language}, component {component_id}="
-                    f"{component.get('language')}"
+                    f"{'/'.join(toolchain_languages)}, component "
+                    f"{component_id}={component.get('language')}"
                 )
             if (
                 toolchain_id

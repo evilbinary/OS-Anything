@@ -57,6 +57,20 @@ USER_CFLAGS = [
     "-DOA_USER_MODE",
 ]
 
+USER_CXXFLAGS = [
+    "-std=c++17",
+    "-fno-exceptions",
+    "-fno-rtti",
+    "-fno-use-cxa-atexit",
+    "-fno-threadsafe-statics",
+    "-D_LIBCPP_HAS_MUSL_LIBC",
+    "-D_LIBCPP_HAS_NO_LIBRARY_ALIGNED_ALLOCATION",
+    "-D_LIBCPP_HAS_NO_THREADS",
+    "-D_LIBCPP_HAS_NO_MONOTONIC_CLOCK",
+    "-D_LIBCXXABI_HAS_NO_THREADS",
+    "-D_LIBCPP_HAS_NO_VENDOR_AVAILABILITY_ANNOTATIONS",
+]
+
 CFLAGS = [
     "--target=aarch64-none-elf",
     "-march=armv8-a",
@@ -1573,7 +1587,8 @@ def _write_run_scripts(
     return default_script, script_names, configs
 
 FINGERPRINT_SUFFIXES = {
-    ".c", ".h", ".S", ".s", ".ld", ".rs", ".toml", ".yml", ".yaml", ".py",
+    ".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp",
+    ".S", ".s", ".ld", ".rs", ".toml", ".yml", ".yaml", ".py",
     ".csv", ".bin", ".img", ".patch",
 }
 
@@ -2532,7 +2547,12 @@ def build(
 
             suffix = "" if len(app_sources) == 1 else f"-{source_index}"
             user_obj = build_dir / f"user-{name}{suffix}.o"
-            command = [compiler, *user_gc_cflags, *USER_CFLAGS, *info_flags]
+            is_cxx = user_src.suffix.lower() in (".cpp", ".cc", ".cxx")
+            lang_flags = [
+                *(USER_CXXFLAGS if is_cxx else []),
+                *USER_CFLAGS,
+            ]
+            command = [compiler, *user_gc_cflags, *lang_flags, *info_flags]
             for include in app_includes:
                 command += ["-I", str(include)]
             command += ["-c", str(user_src), "-o", str(user_obj)]
@@ -2547,7 +2567,7 @@ def build(
             if app_export_dynamic:
                 pic_obj = build_dir / f"user-{name}-pic{suffix}.o"
                 pic_command = [compiler, *user_gc_cflags, "-fPIC",
-                               *USER_CFLAGS, *info_flags]
+                               *lang_flags, *info_flags]
                 for include in app_includes:
                     pic_command += ["-I", str(include)]
                 pic_command += ["-c", str(user_src), "-o", str(pic_obj)]

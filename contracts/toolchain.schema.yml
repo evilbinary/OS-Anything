@@ -42,6 +42,11 @@ properties:
     pattern: ^\d+\.\d+\.\d+$
   language:
     enum: [c, rust, cpp]
+  languages:
+    type: array
+    description: 可选的多语言能力列表；未声明时仅使用 language 字段。
+    items:
+      enum: [c, rust, cpp]
   build:
     type: object
     additionalProperties: false

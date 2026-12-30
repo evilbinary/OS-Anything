@@ -110,6 +110,8 @@ verify:
     sleep 1000
     spawn exec-size-test
     sleep 1500
+    spawn libcxx-test
+    sleep 1000
 
   artifacts:
     - path: /ext2/lvgl-ui.png
@@ -378,6 +380,14 @@ verify:
     - "oa> spawn exec-size-test"
     - "[exec-size-test] parent execve"
     - "[exec-size-test] child ok size=2560000 sample=0"
+    - "oa> spawn libcxx-test"
+    - "[libcxx-test] start"
+    - "[libcxx-test] string ok"
+    - "[libcxx-test] vector ok"
+    - "[libcxx-test] map ok"
+    - "[libcxx-test] virtual ok"
+    - "[libcxx-test] pair ok"
+    - "[libcxx-test] ok"
 
 assembly:
   defaults:
@@ -537,6 +547,9 @@ assembly:
     exec-size-test:
       component: exec-size-test
       grants: [1, 4, 5]
+    libcxx-test:
+      component: libcxx-test
+      grants: [1, 4, 5]
   links:
     - { from: sound, requires: audio-service.v1, to: audiosvc }
     - { from: sound-test, requires: audio.v1, to: snd0 }
@@ -585,6 +598,7 @@ build:
     - { path: bin/dynlib-test, app: dynlib-test }
     - { path: bin/libdynsample.so, source: .cache/thirdparty/libdynsample/osa-libs/libdynsample.so }
     - { path: bin/exec-size-test, app: exec-size-test }
+    - { path: bin/libcxx-test, app: libcxx-test }
     - { path: notelf, text: "not an OS-Anything ELF\n" }
 
 

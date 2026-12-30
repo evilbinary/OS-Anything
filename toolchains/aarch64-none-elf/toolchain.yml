@@ -12,6 +12,7 @@ author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
 language: c
+languages: [c, cpp]
 
 build:
   system: make

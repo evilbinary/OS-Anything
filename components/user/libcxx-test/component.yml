@@ -1,0 +1,48 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: libcxx-test
+role: app
+version: 0.1.0
+status: experimental
+description: "EL0 libc++ 12 / libc++abi 12 基础 C++ 运行时冒烟测试：std::string、std::vector/sort、std::map、虚函数与 new/delete。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: cpp
+targets: [qemu]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: [runtime.v1]
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+prebuild:
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/libunwind"]
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/libcxxabi"]
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/libcxx"]
+
+implementations:
+  default:
+    source: src/main.cpp
+    description: EL0 libc++ basic C++ runtime smoke test
+    user:
+      source: src/main.cpp
+      include_from:
+        - libcxx
+        - libcxxabi
+        - libunwind
+      include_first: true
+      archives:
+        - $cache/thirdparty/libcxx/osa-libs/libcxx.a
+        - $cache/thirdparty/libcxxabi/osa-libs/libcxxabi.a
+        - $cache/thirdparty/libunwind/osa-libs/libunwind.a

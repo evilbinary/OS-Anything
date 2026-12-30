@@ -15,6 +15,13 @@ SECTIONS
     {
         *(.text*)
         *(.rodata*)
+        . = ALIGN(4);
+        __eh_frame_start = .;
+        KEEP(*(.eh_frame))
+        __eh_frame_end = .;
+        __eh_frame_hdr_start = .;
+        KEEP(*(.eh_frame_hdr))
+        __eh_frame_hdr_end = .;
     }
 
     . = 0x48500000;

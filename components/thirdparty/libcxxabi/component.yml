@@ -1,0 +1,51 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: libcxxabi
+role: runtime
+version: 12.0.0
+status: experimental
+description: "LLVM libc++abi 12 基础 C++ ABI 运行时（new/typeinfo/exception/cxa_guard/cxa_demangle 等）EL0 静态库，通过 ymake 编译并配合 musl、libcxx 使用。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0 WITH LLVM-exception
+language: cpp
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: process
+  isa: armv8a
+
+third_party:
+  urls:
+    - url: https://github.com/llvm/llvm-project/releases/download/llvmorg-12.0.0/libcxxabi-12.0.0.src.tar.xz
+      sha256: 6ab8e8cd148a7d5103067e05c36e36ef36e27634fc8e73b5712853c9affe75b1
+  strip: 1
+  patches:
+    - port/patches/0001-fix-stdexcept-refstring-include.patch
+
+prebuild:
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/libcxxabi"]
+
+implementations:
+  default:
+    source: src/libcxxabi_port.cpp
+    include:
+      - $third_party/include
+    description: libc++abi 12 static archive built by ymake
+    user:
+      source: src/libcxxabi_port.cpp
+      include:
+        - $third_party/include
+      archives:
+        - $cache/thirdparty/libcxxabi/osa-libs/libcxxabi.a
