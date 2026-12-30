@@ -1,0 +1,21 @@
+# lib-arm64-microkernel-qemu
+
+在 `arm64-microkernel-qemu` 的 ARM64 QEMU 微内核环境上专门验证 ymake 构建的 YiYiYa eggs 第三方静态库，避免把不断增加的库测试塞进基础 profile。
+
+## 覆盖的库与测试程序
+
+- `png-test`：libpng 1.6.37 内存 PNG 编解码（zlib 1.2.12）。
+- `thirdparty-test`：cJSON 1.7.19、LZ4 1.8.3、Lua 5.4.3、libffi 3.8.0、Pixman 0.42.2、libuuid、cmocka 1.1.5、libjpeg 6b、libwebp 1.0.2、libxml2 2.15.4。
+- `thirdparty-gfx-test`：FreeType 2.14.3、Cairo 1.18.6。
+- `thirdparty-input-test`：libevdev 1.14.0、mtdev 1.1.6、libudev-zero 1.0.4、libxkbcommon 1.7.0、Wayland 1.22.0、libinput 1.19.4。
+- `thirdparty-term-test`：ncurses 5.7（`curses_version()`/生成头与源码 overlay）。
+
+## 构建与验证
+
+```bash
+export PYTHONPATH=harness
+CC="E:/soft/msys2/ucrt64/bin/clang.exe" python -m osa build --system profiles/lib-arm64-microkernel-qemu/system.yml
+python -m osa verify-image out/lib-arm64-microkernel-qemu/0.1.0/qemu/image
+```
+
+当前 `osa verify-image` 为 **198/198** 条断言通过，其中基础 QEMU 音视频/桌面链路断言与 `arm64-microkernel-qemu` 相同，另外包含上述五个库验证程序的串口输出。QuickJS 已作为独立静态库组件移植并通过构建，但因与 YUI 内嵌 mquickjs 共用 `JS_*`/`cutils` 符号，暂未加入该 profile 的 `user_libs`。

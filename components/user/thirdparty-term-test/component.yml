@@ -1,0 +1,34 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: thirdparty-term-test
+role: app
+version: 0.1.0
+status: experimental
+description: "EL0 ncurses 5.7 冒烟测试：调用 curses_version() 验证 ymake 构建的 ncurses 静态库链接与运行。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: [runtime.v1]
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/main.c
+    description: EL0 ncurses version smoke test
+    user:
+      source: src/main.c

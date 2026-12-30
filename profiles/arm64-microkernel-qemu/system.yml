@@ -78,12 +78,6 @@ verify:
     sleep 4000
     spawn mp3-player
     sleep 6000
-    spawn png-test
-    sleep 500
-    spawn thirdparty-test
-    sleep 1000
-    spawn thirdparty-gfx-test
-    sleep 1000
 
   artifacts:
     - path: /ext2/lvgl-ui.png
@@ -259,26 +253,6 @@ verify:
     - "oa> spawn mp3-player"
     - "[mp3-player] sink ready, playing test tone"
     - "[mp3-player] ok ready=1 stage=2/ready submitted=94 completed=94 error=0"
-    - "oa> spawn png-test"
-    - "[png-test] libpng 1.6.37"
-    - "[png-test] encoded bytes="
-    - "[png-test] ok"
-    - "oa> spawn thirdparty-test"
-    - "[thirdparty-test] cjson ok"
-    - "[thirdparty-test] lz4 ok"
-    - "[thirdparty-test] lua ok"
-    - "[thirdparty-test] ffi ok"
-    - "[thirdparty-test] pixman ok"
-    - "[thirdparty-test] uuid ok"
-    - "[thirdparty-test] cmocka ok"
-    - "[thirdparty-test] jpeg ok"
-    - "[thirdparty-test] webp ok"
-    - "[thirdparty-test] xml2 ok"
-    - "[thirdparty-test] ok"
-    - "oa> spawn thirdparty-gfx-test"
-    - "[thirdparty-gfx-test] freetype ok"
-    - "[thirdparty-gfx-test] cairo ok"
-    - "[thirdparty-gfx-test] ok"
 
 assembly:
   defaults:
@@ -390,15 +364,6 @@ assembly:
     mp3-player:
       component: mp3-player
       grants: [1, 4, 5]
-    png-test:
-      component: png-test
-      grants: [1, 4, 5]
-    thirdparty-test:
-      component: thirdparty-test
-      grants: [1, 4, 5]
-    thirdparty-gfx-test:
-      component: thirdparty-gfx-test
-      grants: [1, 4, 5]
   links:
     - { from: sound, requires: audio-service.v1, to: audiosvc }
     - { from: sound-test, requires: audio.v1, to: snd0 }
@@ -410,7 +375,7 @@ policy:
 build:
   reproducible: true
   embed_all_users: false
-  user_libs: [iface, runtime-core, runtime-user, service-core, musl, libcairo, libfreetype, libpixman, libxml2, libpng, zlib, libwebp, libjpeg, cjson, lz4, lua, libffi, libcmocka, libuuid, lvgl, yui, minimp3]
+  user_libs: [iface, runtime-core, runtime-user, service-core, musl, lvgl, yui, minimp3]
   user_files:
     - { path: bin/console, app: console }
     - { path: bin/clock, app: clock }
@@ -430,9 +395,6 @@ build:
     - { path: bin/sound, app: sound }
     - { path: bin/sound-test, app: sound-test }
     - { path: bin/mp3-player, app: mp3-player }
-    - { path: bin/png-test, app: png-test }
-    - { path: bin/thirdparty-test, app: thirdparty-test }
-    - { path: bin/thirdparty-gfx-test, app: thirdparty-gfx-test }
     - { path: notelf, text: "not an OS-Anything ELF\n" }
 
 
