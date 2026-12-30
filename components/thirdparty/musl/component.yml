@@ -38,6 +38,7 @@ third_party:
   patches:
     - port/patches/0001-double-float-io.patch
     - port/patches/0002-weak-ioctl.patch
+    - port/patches/0003-static-dynlink.patch
 
 implementations:
   default:
@@ -49,6 +50,7 @@ implementations:
       - port/musl_sys_proc.c
       - port/musl_sys_ipc.c
       - port/musl_sys_thread.c
+      - port/musl_dl_glue.c
       - $third_party/src/string/bcmp.c
       - $third_party/src/string/bcopy.c
       - $third_party/src/string/bzero.c
@@ -154,6 +156,8 @@ implementations:
       - $third_party/src/internal/intscan.c
       - $third_party/src/internal/shgetc.c
       - $third_party/src/stdio/printf.c
+      - $third_party/src/stdio/dprintf.c
+      - $third_party/src/stdio/vdprintf.c
       - $third_party/src/stdio/fprintf.c
       - $third_party/src/stdio/sprintf.c
       - $third_party/src/stdio/snprintf.c
@@ -319,13 +323,12 @@ implementations:
       - $third_party/src/unistd/usleep.c
       - $third_party/src/sched/sched_yield.c
       - $third_party/src/sched/sched_getcpu.c
-      - $third_party/src/ldso/dlopen.c
-      - $third_party/src/ldso/__dlsym.c
+      - $third_party/ldso/dynlink.c
+      - $third_party/src/ldso/aarch64/tlsdesc.s
       - $third_party/src/ldso/dlsym.c
       - $third_party/src/ldso/dlclose.c
       - $third_party/src/ldso/dlerror.c
-      - $third_party/src/ldso/dladdr.c
-      - $third_party/src/ldso/dl_iterate_phdr.c
+      - $third_party/src/ldso/dlinfo.c
       - $third_party/src/mman/mmap.c
       - $third_party/src/mman/munmap.c
       - $third_party/src/mman/mprotect.c

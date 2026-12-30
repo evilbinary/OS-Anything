@@ -1,0 +1,124 @@
+--- a/ldso/dynlink.c
++++ b/ldso/dynlink.c
+@@ -317,6 +317,8 @@
+ 	struct dso **deps = use_deps ? dso->deps : 0;
+ 	for (; dso; dso=use_deps ? *deps++ : dso->syms_next) {
+ 		Sym *sym;
++		if (!dso->syms || (!dso->ghashtab && !dso->hashtab))
++			continue;
+ 		if ((ght = dso->ghashtab)) {
+ 			sym = gnu_lookup_filtered(gh, ght, dso, s, gho, ghm);
+ 		} else {
+@@ -993,6 +995,63 @@
+ 		p->versym = laddr(p, *dyn);
+ }
+ 
++static struct dso oa_static_main;
++static size_t oa_static_empty_dyn[2] = { DT_NULL, 0 };
++static Phdr oa_static_main_phdr[2] = {
++	{ .p_type = PT_LOAD, .p_flags = PF_R|PF_X,
++	  .p_vaddr = 0x48000000UL, .p_memsz = 0x200000UL },
++	{ .p_type = PT_LOAD, .p_flags = PF_R|PF_W,
++	  .p_vaddr = 0x48500000UL, .p_memsz = 0x100000UL },
++};
++static int oa_static_ready;
++extern const Elf64_Dyn __oa_dynamic_start[] __attribute__((__weak__));
++extern const Elf64_Dyn __oa_dynamic_end[] __attribute__((__weak__));
++
++void __oa_dl_static_init(void)
++{
++	if (oa_static_ready) return;
++	oa_static_ready = 1;
++	ldso_page_size = 4096;
++	libc.page_size = 4096;
++	runtime = 1;
++	error = error_impl;
++
++	const Elf64_Dyn *dyn_start = __oa_dynamic_start;
++	const Elf64_Dyn *dyn_end = __oa_dynamic_end;
++	memset(&oa_static_main, 0, sizeof oa_static_main);
++	memset(&ldso, 0, sizeof ldso);
++	if (dyn_start && dyn_end && dyn_end > dyn_start)
++		oa_static_main.dynv = (size_t *)dyn_start;
++	else
++		oa_static_main.dynv = oa_static_empty_dyn;
++	oa_static_main.base = 0;
++	oa_static_main.name = "/proc/self/exe";
++	oa_static_main.shortname = "exe";
++	oa_static_main.phdr = oa_static_main_phdr;
++	oa_static_main.phnum = 2;
++	oa_static_main.phentsize = sizeof(Phdr);
++	oa_static_main.map = (unsigned char *)0x48000000UL;
++	oa_static_main.map_len = 0x600000UL;
++	oa_static_main.kernel_mapped = 1;
++	oa_static_main.relocated = 1;
++	oa_static_main.constructed = 1;
++	oa_static_main.deps = (struct dso **)no_deps;
++	decode_dyn(&oa_static_main);
++	head = tail = syms_tail = &oa_static_main;
++
++	ldso.base = 0;
++	ldso.name = "libc.so";
++	ldso.shortname = "libc.so";
++	ldso.dynv = oa_static_main.dynv;
++	ldso.map = oa_static_main.map;
++	ldso.map_len = oa_static_main.map_len;
++	ldso.kernel_mapped = 1;
++	ldso.relocated = 1;
++	ldso.constructed = 1;
++	ldso.deps = (struct dso **)no_deps;
++	decode_dyn(&ldso);
++}
++
+ static size_t count_syms(struct dso *p)
+ {
+ 	if (p->hashtab) return p->hashtab[1];
+@@ -1170,7 +1229,7 @@
+ 		return 0;
+ 	}
+ 	for (p=head->next; p; p=p->next) {
+-		if (p->dev == st.st_dev && p->ino == st.st_ino) {
++		if (st.st_ino > 1 && p->dev == st.st_dev && p->ino == st.st_ino) {
+ 			/* If this library was previously loaded with a
+ 			 * pathname but a search found the same inode,
+ 			 * setup its shortname so it can be found by name. */
+@@ -2108,6 +2167,7 @@
+ 	jmp_buf jb;
+ 	struct dso **volatile ctor_queue = 0;
+ 
++	__oa_dl_static_init();
+ 	if (!file) return head;
+ 
+ 	pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &cs);
+@@ -2228,6 +2288,7 @@
+ hidden int __dl_invalid_handle(void *h)
+ {
+ 	struct dso *p;
++	__oa_dl_static_init();
+ 	for (p=head; p; p=p->next) if (h==p) return 0;
+ 	error("Invalid library handle %p", (void *)h);
+ 	return 1;
+@@ -2293,6 +2354,7 @@
+ 
+ int dladdr(const void *addr_arg, Dl_info *info)
+ {
++	__oa_dl_static_init();
+ 	size_t addr = (size_t)addr_arg;
+ 	struct dso *p;
+ 	Sym *sym, *bestsym;
+@@ -2361,6 +2423,7 @@
+ hidden void *__dlsym(void *restrict p, const char *restrict s, void *restrict ra)
+ {
+ 	void *res;
++	__oa_dl_static_init();
+ 	pthread_rwlock_rdlock(&lock);
+ 	res = do_dlsym(p, s, ra);
+ 	pthread_rwlock_unlock(&lock);
+@@ -2396,6 +2459,7 @@
+ 
+ int dl_iterate_phdr(int(*callback)(struct dl_phdr_info *info, size_t size, void *data), void *data)
+ {
++	__oa_dl_static_init();
+ 	struct dso *current;
+ 	struct dl_phdr_info info;
+ 	int ret = 0;

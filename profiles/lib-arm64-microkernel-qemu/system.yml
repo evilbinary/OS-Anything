@@ -106,6 +106,8 @@ verify:
     sleep 500
     spawn openssl-test
     sleep 1000
+    spawn dynlib-test
+    sleep 1000
     spawn exec-size-test
     sleep 1500
 
@@ -362,6 +364,17 @@ verify:
     - "[openssl-test] sha256 ok"
     - "[openssl-test] aes-gcm ok"
     - "[openssl-test] ok"
+    - "oa> spawn dynlib-test"
+    - "[dynlib-test] start"
+    - "[dynlib-test] dlopen ok"
+    - "[dynlib-test] compute ok"
+    - "[dynlib-test] external ok"
+    - "[dynlib-test] ctor ok"
+    - "[dynlib-test] data ok"
+    - "[dynlib-test] dlerror ok"
+    - "[dynlib-test] badopen ok"
+    - "[dynlib-test] close ok"
+    - "[dynlib-test] ok"
     - "oa> spawn exec-size-test"
     - "[exec-size-test] parent execve"
     - "[exec-size-test] child ok size=2560000 sample=0"
@@ -518,6 +531,8 @@ assembly:
     openssl-test:
       component: openssl-test
       grants: [1, 4, 5]
+    dynlib-test:
+      component: dynlib-test
       grants: [1, 4, 5]
     exec-size-test:
       component: exec-size-test
@@ -567,6 +582,7 @@ build:
     - { path: bin/mbedtls-test, app: mbedtls-test }
     - { path: bin/wolfssl-test, app: wolfssl-test }
     - { path: bin/openssl-test, app: openssl-test }
+    - { path: bin/dynlib-test, app: dynlib-test }
     - { path: bin/libdynsample.so, source: .cache/thirdparty/libdynsample/osa-libs/libdynsample.so }
     - { path: bin/exec-size-test, app: exec-size-test }
     - { path: notelf, text: "not an OS-Anything ELF\n" }

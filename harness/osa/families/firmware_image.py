@@ -1109,7 +1109,22 @@ def _resolve_user_app(
 
     app_linker = None
     app_archives: list[str] = []
+    export_dynamic = False
+    export_symbols: list[str] = []
     if not source:
+        export_symbols = [
+            str(item)
+            for item in (
+                user_impl.get("export_symbols")
+                or impl.get("export_symbols")
+                or []
+            )
+        ]
+        export_dynamic = bool(
+            user_impl.get("export_dynamic")
+            or impl.get("export_dynamic")
+            or export_symbols
+        )
         linker_value = user_impl.get("linker") or impl.get("linker")
         if linker_value:
             app_linker = spec.resolve_component_path(
@@ -1135,6 +1150,8 @@ def _resolve_user_app(
         "embed": embed,
         "linker": str(app_linker) if app_linker else None,
         "archives": app_archives,
+        "export_dynamic": export_dynamic,
+        "export_symbols": export_symbols,
     }
 
 
@@ -2296,8 +2313,46 @@ def build(
     if build_cfg.get("user_ld"):
         user_ld_path = root / build_cfg["user_ld"]
     lib_objects: list[Path] = []
+    lib_pic_objects: list[Path] = []
     lib_archives: list[Path] = []
     lib_jobs: list[compile_pool.CompileJob] = []
+    user_specs: list[dict] = []
+    if assembly_plan:
+        try:
+            user_specs = [
+                _resolve_user_app(
+                    root,
+                    entry,
+                    assembly.providers_for(
+                        assembly_plan, str(entry.get("id") or "")
+                    ),
+                    arch,
+                    progress=report_download,
+                )
+                for entry in app_entries
+            ]
+        except Exception as exc:
+            return _error(str(exc))
+    raw_apps = build_cfg.get("user_apps")
+    if not assembly_plan and raw_apps:
+        try:
+            providers = _resolve_providers(root, system)
+            user_specs = [_resolve_user_app(root, entry, providers, arch, progress=report_download)
+                          for entry in raw_apps]
+        except Exception as exc:
+            return _error(str(exc))
+    elif not user_specs and not (assembly_plan and assembly_plan.get("source") == "declared"):
+        if build_cfg.get("user_app"):
+            user_specs.append(
+                {"id": "hello", "source": build_cfg["user_app"], "embed": False}
+            )
+        if build_cfg.get("user_init"):
+            user_specs.append(
+                {"id": "init", "source": build_cfg["user_init"], "embed": True}
+            )
+    need_pic_libs = any(
+        bool(app.get("export_dynamic")) for app in user_specs
+    )
     report(2, "编译用户态库")
     user_libs = spec.resolve_user_libs(build_cfg)
     if app_entries and "libuser" not in user_libs:
@@ -2368,6 +2423,20 @@ def build(
                 )
             )
             lib_objects.append(lib_obj)
+            if need_pic_libs:
+                pic_obj = build_dir / f"libuser-{lib_id}-pic{suffix}.o"
+                pic_command = [compiler, *user_gc_cflags, "-fPIC", *info_flags]
+                for include in lib_command_includes:
+                    pic_command += ["-I", str(include)]
+                pic_command += ["-c", str(lib_src), "-o", str(pic_obj)]
+                lib_jobs.append(
+                    compile_pool.CompileJob(
+                        command=pic_command,
+                        label=f"编译 {lib_id} (PIC)",
+                        error=f"user lib PIC compile failed: {lib_id}",
+                    )
+                )
+                lib_pic_objects.append(pic_obj)
 
     def _lib_progress(result: compile_pool.CompileResult, completed: int) -> None:
         report(
@@ -2388,40 +2457,6 @@ def build(
         log_path.write_text("\n".join(log), encoding="utf-8")
         return _error(lib_failure.job.error, log_path=str(log_path))
     user_includes = _unique(user_includes)
-    user_specs: list[dict] = []
-    if assembly_plan:
-        try:
-            user_specs = [
-                _resolve_user_app(
-                    root,
-                    entry,
-                    assembly.providers_for(
-                        assembly_plan, str(entry.get("id") or "")
-                    ),
-                    arch,
-                    progress=report_download,
-                )
-                for entry in app_entries
-            ]
-        except Exception as exc:
-            return _error(str(exc))
-    raw_apps = build_cfg.get("user_apps")
-    if not assembly_plan and raw_apps:
-        try:
-            providers = _resolve_providers(root, system)
-            user_specs = [_resolve_user_app(root, entry, providers, arch, progress=report_download)
-                          for entry in raw_apps]
-        except Exception as exc:
-            return _error(str(exc))
-    elif not user_specs and not (assembly_plan and assembly_plan.get("source") == "declared"):
-        if build_cfg.get("user_app"):
-            user_specs.append(
-                {"id": "hello", "source": build_cfg["user_app"], "embed": False}
-            )
-        if build_cfg.get("user_init"):
-            user_specs.append(
-                {"id": "init", "source": build_cfg["user_init"], "embed": True}
-            )
 
     codegen_c.write_startup_header(
         build_dir,
@@ -2442,6 +2477,7 @@ def build(
             )
 
     crt0_obj = None
+    crt0_pic_obj = None
     app_jobs: list[compile_pool.CompileJob] = []
     app_builds: list[dict] = []
     if user_crt0_path is not None:
@@ -2458,6 +2494,17 @@ def build(
                 error="user crt0 compile failed",
             )
         )
+        if need_pic_libs:
+            crt0_pic_obj = build_dir / "user-crt0-pic.o"
+            pic_command = [compiler, *user_gc_cflags, "-fPIC", *info_flags,
+                           "-c", str(crt0_src), "-o", str(crt0_pic_obj)]
+            app_jobs.append(
+                compile_pool.CompileJob(
+                    command=pic_command,
+                    label="编译用户态 crt0 (PIC)",
+                    error="user crt0 PIC compile failed",
+                )
+            )
 
     for app in user_specs:
         name = app["id"]
@@ -2474,6 +2521,8 @@ def build(
             app_includes.extend(user_includes)
             app_includes.extend(app_extra_includes)
         user_objs: list[Path] = []
+        pic_objs: list[Path] = []
+        app_export_dynamic = bool(app.get("export_dynamic"))
         for source_index, user_app in enumerate(app_sources):
             user_src = Path(user_app)
             if not user_src.is_absolute():
@@ -2495,6 +2544,21 @@ def build(
                 )
             )
             user_objs.append(user_obj)
+            if app_export_dynamic:
+                pic_obj = build_dir / f"user-{name}-pic{suffix}.o"
+                pic_command = [compiler, *user_gc_cflags, "-fPIC",
+                               *USER_CFLAGS, *info_flags]
+                for include in app_includes:
+                    pic_command += ["-I", str(include)]
+                pic_command += ["-c", str(user_src), "-o", str(pic_obj)]
+                app_jobs.append(
+                    compile_pool.CompileJob(
+                        command=pic_command,
+                        label=f"编译用户态 {name} (PIC)",
+                        error=f"user app PIC compile failed: {name}",
+                    )
+                )
+                pic_objs.append(pic_obj)
 
         for cfg_index, cfg_source in enumerate(app_generated.get("sources") or []):
             cfg_obj = build_dir / f"user-{name}-config-{cfg_index}.o"
@@ -2510,9 +2574,27 @@ def build(
                 )
             )
             user_objs.append(cfg_obj)
+            if app_export_dynamic:
+                pic_obj = build_dir / f"user-{name}-config-{cfg_index}-pic.o"
+                pic_command = [compiler, *user_gc_cflags, "-fPIC",
+                               *USER_CFLAGS, *info_flags]
+                for include in app_includes:
+                    pic_command += ["-I", str(include)]
+                pic_command += ["-c", str(cfg_source), "-o", str(pic_obj)]
+                app_jobs.append(
+                    compile_pool.CompileJob(
+                        command=pic_command,
+                        label=f"编译用户态 {name} (PIC)",
+                        error=f"user app binding config PIC compile failed: {name}",
+                    )
+                )
+                pic_objs.append(pic_obj)
         app_builds.append({
             "id": name,
             "objects": user_objs,
+            "pic_objects": pic_objs,
+            "export_dynamic": app_export_dynamic,
+            "export_symbols": app.get("export_symbols") or [],
             "linker": app.get("linker"),
             "archives": app.get("archives") or [],
         })
@@ -2538,16 +2620,41 @@ def build(
 
     for app_build in app_builds:
         name = app_build["id"]
-        user_objs = app_build["objects"]
+        export_dynamic = bool(app_build.get("export_dynamic"))
+        export_symbols = app_build.get("export_symbols") or []
+        user_objs = (
+            app_build.get("pic_objects") if export_dynamic
+            else app_build["objects"]
+        )
+        link_lib_objects = lib_pic_objects if export_dynamic else lib_objects
+        link_crt0 = crt0_pic_obj if export_dynamic else crt0_obj
         user_elf = build_dir / f"user-{name}.elf"
         if gcc_mode:
             user_link = [compiler, *cflags, "-nostdlib", "-Wl,--gc-sections"]
+            if export_dynamic:
+                user_link += ["-pie"]
+                if export_symbols:
+                    user_link += [
+                        f"-Wl,--export-dynamic-symbol={sym}"
+                        for sym in export_symbols
+                    ]
+                else:
+                    user_link += ["-Wl,--export-dynamic"]
         elif rust_lld:
             user_link = [rust_lld, "-flavor", "gnu"]
         else:
             user_link = [lld]
         if not gcc_mode:
             user_link += ["--gc-sections", "--strip-all"]
+            if export_dynamic:
+                user_link += ["-pie"]
+                if export_symbols:
+                    user_link += [
+                        f"--export-dynamic-symbol={sym}"
+                        for sym in export_symbols
+                    ]
+                else:
+                    user_link += ["--export-dynamic"]
         app_linker = app_build.get("linker")
         chosen_ld = Path(app_linker) if app_linker else user_ld_path
         if app_linker and not chosen_ld.is_file():
@@ -2556,9 +2663,9 @@ def build(
             user_link += ["-z", "max-page-size=4096", "-T", str(chosen_ld)]
         else:
             user_link += ["-Ttext=0x48000000", "-e", "_start"]
-        if crt0_obj:
-            user_link.append(str(crt0_obj))
-        user_link += [str(obj) for obj in lib_objects]
+        if link_crt0:
+            user_link.append(str(link_crt0))
+        user_link += [str(obj) for obj in link_lib_objects]
         user_link += [str(obj) for obj in user_objs]
         for archive in app_build.get("archives") or []:
             archive_path = Path(archive)

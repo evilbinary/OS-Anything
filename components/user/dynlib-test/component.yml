@@ -1,0 +1,38 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: dynlib-test
+role: app
+version: 0.1.0
+status: experimental
+description: "EL0 musl 动态库冒烟测试：dlopen /bin/libdynsample.so，验证 RELATIVE/外部符号重定位、构造函数、dlsym 与 dlerror。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: [runtime.v1]
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+prebuild:
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/libdynsample"]
+
+implementations:
+  default:
+    source: src/main.c
+    description: EL0 musl dlopen/dlsym smoke test
+    user:
+      source: src/main.c
+      export_symbols: [strlen]

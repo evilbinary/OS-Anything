@@ -12,10 +12,14 @@
 #include "libuser.h"
 #include "libuser_fd.h"
 
+void *memcpy(void *dst, const void *src, unsigned long n);
+void *memset(void *dst, int c, unsigned long n);
+
 #define OA_FILE_MAP_MAX 8
 #define OA_DEVICE_MAP_MAX 64
 #define OA_PAGE_SIZE 4096UL
 #define OA_MAP_SHARED_BIT 1
+#define OA_MAP_FIXED_BIT 0x10
 
 typedef struct {
     int used;
@@ -143,10 +147,72 @@ static void oa_file_map_remove(void *addr, unsigned long len) {
     }
 }
 
+static long oa_mmap_fixed(void *addr, unsigned long len, int prot, int flags,
+                          int fd, long long off) {
+    if (((unsigned long)addr & (OA_PAGE_SIZE - 1UL)) != 0 || off < 0) {
+        return -22;
+    }
+    unsigned long map_len =
+        (len + OA_PAGE_SIZE - 1UL) & ~(OA_PAGE_SIZE - 1UL);
+    if (map_len < len || map_len == 0) {
+        return -12;
+    }
+    /* The EL0 mmap window only supports in-place remapping of a range that
+     * is already reserved by an earlier anonymous/file emulation mapping. */
+    long prc = oa_mprotect(addr, map_len, OA_PROT_READ | OA_PROT_WRITE);
+    if (prc < 0) {
+        return prc;
+    }
+    unsigned char *dst = (unsigned char *)addr;
+    unsigned long done = 0;
+    long saved = -1;
+    (void)flags;
+    if (fd >= 0) {
+        saved = oa_lseek(fd, 0, 1);
+        if (saved < 0) {
+            return saved;
+        }
+        long pos = oa_lseek(fd, (long)off, 0);
+        if (pos < 0) {
+            (void)oa_lseek(fd, saved, 0);
+            return pos;
+        }
+        while (done < len) {
+            long n = oa_read(fd, dst + done, len - done);
+            if (n < 0) {
+                (void)oa_lseek(fd, saved, 0);
+                return n;
+            }
+            if (n == 0) {
+                break;
+            }
+            done += (unsigned long)n;
+        }
+        (void)oa_lseek(fd, saved, 0);
+    }
+    if (done < len) {
+        memset(dst + done, 0, len - done);
+    }
+    int target_prot = prot ? prot : (OA_PROT_READ | OA_PROT_WRITE);
+    if (target_prot != (OA_PROT_READ | OA_PROT_WRITE)) {
+        prc = oa_mprotect(addr, map_len, target_prot);
+        if (prc < 0) {
+            return prc;
+        }
+    }
+    return (long)(unsigned long)addr;
+}
+
 long oa_mmap_ex(void *addr, unsigned long len, int prot, int flags,
                 int fd, long long off) {
-    if (len == 0 || addr) {
-        return addr ? -95 : -22;
+    if (len == 0) {
+        return -22;
+    }
+    if (addr) {
+        if ((flags & OA_MAP_FIXED_BIT) == 0) {
+            return -95;
+        }
+        return oa_mmap_fixed(addr, len, prot, flags, fd, off);
     }
     if (fd >= 0) {
         oa_fd_t *f = oa_fd_slot(fd);

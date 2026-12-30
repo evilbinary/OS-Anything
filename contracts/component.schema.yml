@@ -54,6 +54,14 @@ $defs:
       include_first:
         type: boolean
         description: 该用户态库的头文件路径在编译用户库和用户程序时优先于 runtime include。
+      export_dynamic:
+        type: boolean
+        description: 以 PIE + --export-dynamic 链接 EL0 用户程序，导出 .dynsym 供 musl dlopen/dlsym 解析 libc 与全局符号。
+      export_symbols:
+        type: array
+        description: 以 PIE + --export-dynamic-symbol 选择性导出给动态库解析的符号名；比全量导出更精简。
+        items:
+          type: string
       bindings:
         type: array
         items:

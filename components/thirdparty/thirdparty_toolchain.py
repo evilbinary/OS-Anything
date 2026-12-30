@@ -43,7 +43,21 @@ def _resolve_tools():
     return cc, cxx, ar
 
 
+def _resolve_lld():
+    ld = _env_tool("LD")
+    if ld:
+        return ld
+    cc = _env_tool("CC") or shutil.which("clang") or "/usr/bin/clang"
+    cc_path = Path(cc)
+    for name in ("ld.lld" + cc_path.suffix, "ld.lld", "ld.lld.exe"):
+        candidate = cc_path.with_name(name)
+        if candidate.is_file():
+            return str(candidate)
+    return shutil.which("ld.lld") or shutil.which("ld.lld.exe")
+
+
 CC, CXX, AR = _resolve_tools()
+LLD = _resolve_lld()
 DEFAULT_TOOLCHAIN = "osa-clang"
 ARCH_CFLAGS = [
     "--target=aarch64-none-elf",
@@ -259,6 +273,12 @@ def build(tool, target, opt=None) -> None:
     ] + includedirs
     cflags = builder.get_target_cflags(target)
     cxxflags = builder.get_target_cxxflags(target)
+    target_kind = target.get("kind")
+    if target_kind == "shared":
+        # ARCH_CFLAGS carries -fno-pic for freestanding static libraries;
+        # shared objects must override it after the project flags.
+        cflags = [*cflags, "-fPIC"]
+        cxxflags = [*cxxflags, "-fPIC"]
 
     build_commands = []
     for item in modify_objs:
@@ -315,16 +335,43 @@ def build(tool, target, opt=None) -> None:
         builder.cmd(tool.get("ar"), args)
     elif kind == "shared":
         ldflags = builder.get_target_ldflags(target)
-        builder.cmd(
-            tool.get("ld"),
-            [
-                *[item.get("obj") for item in file_objs],
-                "-o",
-                build_target,
-                "-shared",
-                *ldflags,
-            ],
-        )
+        objs = [item.get("obj") for item in file_objs]
+        if LLD:
+            # Drive ld.lld directly: the bare-metal clang driver drops
+            # -shared for aarch64-none-elf.
+            builder.cmd(
+                LLD,
+                [
+                    "-m",
+                    "aarch64elf",
+                    "-EL",
+                    "-shared",
+                    "-z",
+                    "max-page-size=4096",
+                    "-z",
+                    "undefs",
+                    *objs,
+                    "-o",
+                    build_target,
+                    *ldflags,
+                ],
+            )
+        else:
+            builder.cmd(
+                tool.get("ld"),
+                [
+                    "--target=aarch64-none-elf",
+                    "-nostdlib",
+                    "-fuse-ld=lld",
+                    "-shared",
+                    "-Wl,-z,max-page-size=4096",
+                    "-Wl,-z,undefs",
+                    *objs,
+                    "-o",
+                    build_target,
+                    *ldflags,
+                ],
+            )
     elif kind == "binary":
         ldflags = builder.get_target_ldflags(target)
         builder.cmd(

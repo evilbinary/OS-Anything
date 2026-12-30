@@ -1,0 +1,35 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: libdynsample
+role: runtime
+version: 0.1.0
+status: experimental
+description: "最小 EL0 动态共享库样例：通过 ymake kind=shared 构建 AArch64 ET_DYN 共享对象，供 musl dlopen/dlsym 归位与符号解析测试使用。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: process
+  isa: armv8a
+
+prebuild:
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/libdynsample"]
+
+implementations:
+  default:
+    source: src/dynsample.c
+    description: AArch64 shared object built by ymake (musl dynamic loader test fixture)

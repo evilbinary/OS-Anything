@@ -19,6 +19,13 @@ SECTIONS
 
     . = 0x48500000;
 
+    .dynamic :
+    {
+        __oa_dynamic_start = .;
+        KEEP(*(.dynamic))
+        __oa_dynamic_end = .;
+    }
+
     .data :
     {
         *(.data*)
