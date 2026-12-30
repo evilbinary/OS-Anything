@@ -155,11 +155,3 @@ void js_run_timers(JSContext *ctx)
 {
     (void)ctx;
 }
-
-/* mquickjs.c uses libc log2() only for internal hash sizing diagnostics.
- * The EL0 musl profile does not ship log2.c, so route it to mquickjs's own
- * high-quality implementation from libm.c. */
-double log2(double x)
-{
-    return js_log2(x);
-}

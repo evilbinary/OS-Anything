@@ -1,0 +1,51 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: libffmpeg
+role: runtime
+version: 4.4.3
+status: experimental
+description: "FFmpeg 4.4.3 完整静态库 EL0 移植（参考 YiYiYa eggs libffmpeg）：固定上游 tarball + SHA256，保留默认全部内置 codec/demuxer/muxer/parser/bsf/protocol，禁用 avdevice/avfilter/postproc/avresample 与 programs/doc/asm/pthreads，预生成 configure 配置头与组件表经 overlay 注入，build.py 交叉编译并合并 libavformat/swscale/avcodec/swresample/avutil 为 libffmpeg.a。网络协议代码保留编入，EL0 socket 后端暂以 ENOSYS stub 返回不可用。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: LGPL-2.1-or-later
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: process
+  isa: armv8a
+
+third_party:
+  urls:
+    - url: https://ffmpeg.org/releases/ffmpeg-4.4.3.tar.xz
+      sha256: 6c5b6c195e61534766a0b5fe16acc919170c883362612816d0a1c7f4f947006e
+  strip: 1
+  overlay:
+    - port/overlay
+
+prebuild:
+  - ["{python}", "components/thirdparty/libffmpeg/build.py", "components/thirdparty/libffmpeg"]
+
+implementations:
+  default:
+    source: port/ffmpeg_port.c
+    include:
+      - $third_party/
+    description: FFmpeg 4.4.3 full static libraries built for AArch64 EL0
+    user:
+      source: port/ffmpeg_port.c
+      include:
+        - $third_party/
+      archives:
+        - $cache/thirdparty/libffmpeg/osa-libs/libffmpeg.a

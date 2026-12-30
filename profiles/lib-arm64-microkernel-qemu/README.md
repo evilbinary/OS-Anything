@@ -20,6 +20,8 @@
 - `dynlib-test`：musl 上游 `ldso/dynlink.c` 动态加载 `/bin/libdynsample.so`（AArch64 ET_DYN），验证 RELATIVE/GLOB_DAT/JUMP_SLOT 重定位、外部 `strlen` 从主程序 `.dynsym` 解析、`init_array` 构造、`dlsym`/`dlerror`/`dlclose`，并通过 `$ORIGIN`/`DT_NEEDED` 加载依赖库 `libdyndep.so` 验证依赖解析与动态 TLS。
 - `exec-size-test`：约 2.67 MiB 的 ELF（扩展代码区 0x50000000）自替换执行，验证 `oa_execve`/shell 按文件大小动态 mmap 读取而不受旧 2 MiB 缓冲限制。
 - `libcxx-test`：LLVM libc++ 12 + libc++abi 12 + libunwind 12 基础 C++ 运行时，验证 `std::string`、`std::vector`/`sort`、`std::map`、虚函数分派与 `new/delete`。
+- `python-test`：CPython 3.11.9 最小静态嵌入运行时（`libpython311.a`，冻结 bootstrap/io/encodings 模块），验证解释器初始化、表达式/列表/字典脚本执行与 stdout 文本流；使用扩展代码/数据窗口和 96 MiB demand-paged heap arena。
+- `ffmpeg-test`：完整 FFmpeg 4.4.3 静态运行时（`libavformat`/`libswscale`/`libavcodec`/`libswresample`/`libavutil` 合并为 `libffmpeg.a`），验证版本、604 个 codec、324 个 demuxer、168 个 muxer、27 个 protocol（含 http/tcp/udp/rtmp/rtp 网络协议表）、WAV 解封装与 PCM_S16LE 解码、swresample 单声道 8 kHz→立体声 16 kHz 重采样和 swscale RGB24→YUV420P 转换；EL0 暂以 `ENOSYS` 网络 stub 满足链接。
 
 ## 构建与验证
 
@@ -29,4 +31,4 @@ CC="E:/soft/msys2/ucrt64/bin/clang.exe" python -m osa build --system profiles/li
 python -m osa verify-image out/lib-arm64-microkernel-qemu/0.1.0/qemu/image
 ```
 
-当前 `osa verify-image` 为 **270/270** 条断言通过，其中基础 QEMU 音视频/桌面链路断言与 `arm64-microkernel-qemu` 相同，另外包含上述库验证程序的串口输出。SDL2 栈作为全局 `user_libs` 提供给 `sdl2-test`；SDL1 栈不加入全局 `user_libs`，仅由 `sdl-test` 在组件 `user` 段声明 `prebuild`、`include_from` 与 `archives` 单独链接。`libcxx-test` 同样只按 app 级 `include_from`/`archives` 链接 `libcxx.a`、`libcxxabi.a`、`libunwind.a`，不加入全局 `user_libs`。QuickJS 已作为独立静态库组件移植并通过构建，但因与 YUI 内嵌 mquickjs 共用 `JS_*`/`cutils` 符号，暂未加入该 profile 的 `user_libs`。
+当前 `osa verify-image` 为 **285/285** 条断言通过，其中基础 QEMU 音视频/桌面链路断言与 `arm64-microkernel-qemu` 相同，另外包含上述库验证程序的串口输出。SDL2 栈作为全局 `user_libs` 提供给 `sdl2-test`；SDL1 栈不加入全局 `user_libs`，仅由 `sdl-test` 在组件 `user` 段声明 `prebuild`、`include_from` 与 `archives` 单独链接。`libcxx-test` 同样只按 app 级 `include_from`/`archives` 链接 `libcxx.a`、`libcxxabi.a`、`libunwind.a`，不加入全局 `user_libs`。`ffmpeg-test` 通过 app 级 `prebuild` 运行 `components/thirdparty/libffmpeg/build.py`、以 `include_from` 引入 FFmpeg 头文件并单独链接完整 `libffmpeg.a`，同样不加入全局 `user_libs`；FFmpeg 的 configure 产物（`config.h`/组件表）由 `port/overlay` 提供，网络协议符号由 ENOSYS stub 补齐。QuickJS 已作为独立静态库组件移植并通过构建，但因与 YUI 内嵌 mquickjs 共用 `JS_*`/`cutils` 符号，暂未加入该 profile 的 `user_libs`。
