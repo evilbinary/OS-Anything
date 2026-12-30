@@ -1,0 +1,52 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: libsdl-image
+role: runtime
+version: 1.2.12
+status: experimental
+description: "SDL_image 1.2.12 image loading library ported from YiYiYa eggs via ymake."
+author: "evilbinary <rootntsd@gmail.com>"
+license: LGPL-2.1-or-later
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: process
+  isa: armv8a
+
+third_party:
+  urls:
+    - url: https://github.com/libsdl-org/SDL_image/archive/refs/tags/release-1.2.12.tar.gz
+      sha256: 4fa390d02e4f804094630b28283c6c722a54677dcc0ef63beb9f345211f8cc4c
+  strip: 1
+  patches:
+    - port/patches/0001-libpng16-const-signatures.patch
+    - port/patches/0002-libwebp-size-types.patch
+
+prebuild:
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/libsdl-image"]
+
+implementations:
+  default:
+    source: port/libsdl-image_port.c
+    include:
+      - $third_party/
+    description: SDL_image 1.2.12 image loading library ported from YiYiYa eggs via ymake.
+    user:
+      source: port/libsdl-image_port.c
+      include:
+      - $third_party/
+      archives:
+        - $cache/thirdparty/libsdl-image/osa-libs/libsdl-image.a
