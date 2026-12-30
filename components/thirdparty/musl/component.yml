@@ -624,6 +624,14 @@ implementations:
       - $third_party/src/math/__tan.c
       - $third_party/src/math/tan.c
       - $third_party/src/prng/rand.c
+      - $third_party/src/legacy/euidaccess.c
+      - $third_party/src/env/secure_getenv.c
+      - $third_party/src/dirent/versionsort.c
+      - $third_party/src/dirent/scandir.c
+      - $third_party/src/misc/basename.c
+      - $third_party/src/regex/fnmatch.c
+      - $third_party/src/misc/realpath.c
+      - $third_party/src/misc/ffs.c
     include: &musl_private_include
       - ../../runtime/libuser/include
       - port/arch
