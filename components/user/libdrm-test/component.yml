@@ -1,0 +1,46 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: libdrm-test
+role: app
+version: 0.1.0
+status: experimental
+description: "EL0 libdrm/libfoot/libgpu 冒烟测试：验证 DRM 设备枚举、设备名/版本/能力查询与 driver adapter 选择，并确认 GPU client 归档可链接。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: [runtime.v1]
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+prebuild:
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/libfoot"]
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/libgpu"]
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/libdrm"]
+
+implementations:
+  default:
+    source: src/main.c
+    description: EL0 libdrm enumeration/version/capability smoke test
+    user:
+      source: src/main.c
+      include_from:
+        - libdrm
+        - libgpu
+      archives:
+        - $cache/thirdparty/libdrm/osa-libs/libdrm.a
+        - $cache/thirdparty/libgpu/osa-libs/libgpuclient.a
+        - $cache/thirdparty/libfoot/osa-libs/libfoot.a

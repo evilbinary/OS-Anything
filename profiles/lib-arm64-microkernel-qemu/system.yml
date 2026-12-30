@@ -9,7 +9,7 @@ metadata:
   name: lib-arm64-microkernel-qemu
   version: 0.1.0
   channel: edge
-  description: ARM64 QEMU virt 微内核第三方库验证 profile：在 arm64-microkernel-qemu 基础上运行 png-test、thirdparty-test、thirdparty-gfx-test、thirdparty-input-test、thirdparty-term-test、sdl2-test 与 sdl-test，验证 ymake 构建的 YiYiYa eggs 第三方静态库。
+  description: ARM64 QEMU virt 微内核第三方库验证 profile：在 arm64-microkernel-qemu 基础上运行 png-test、thirdparty-test、thirdparty-gfx-test、thirdparty-input-test、thirdparty-term-test、sdl2-test、sdl-test 与 libdrm-test，验证 ymake 构建的 YiYiYa eggs 第三方静态库。
   author: "evilbinary <rootntsd@gmail.com>"
   license: Apache-2.0
 
@@ -92,6 +92,8 @@ verify:
     sleep 1000
     spawn sdl-test
     sleep 1000
+    spawn libdrm-test
+    sleep 500
 
   artifacts:
     - path: /ext2/lvgl-ui.png
@@ -312,6 +314,12 @@ verify:
     - "[sdl-test] ttf ok"
     - "[sdl-test] gfx ok"
     - "[sdl-test] ok"
+    - "oa> spawn libdrm-test"
+    - "[libdrm-test] devices 1"
+    - "[libdrm-test] version 1.0.0 v3d"
+    - "[libdrm-test] driver panfrost"
+    - "[libdrm-test] cap prime=3"
+    - "[libdrm-test] ok"
 
 assembly:
   defaults:
@@ -444,6 +452,9 @@ assembly:
     sdl-test:
       component: sdl-test
       grants: [1, 4, 5]
+    libdrm-test:
+      component: libdrm-test
+      grants: [1, 4, 5]
   links:
     - { from: sound, requires: audio-service.v1, to: audiosvc }
     - { from: sound-test, requires: audio.v1, to: snd0 }
@@ -482,6 +493,7 @@ build:
     - { path: bin/thirdparty-term-test, app: thirdparty-term-test }
     - { path: bin/sdl2-test, app: sdl2-test }
     - { path: bin/sdl-test, app: sdl-test }
+    - { path: bin/libdrm-test, app: libdrm-test }
     - { path: notelf, text: "not an OS-Anything ELF\n" }
 
 
