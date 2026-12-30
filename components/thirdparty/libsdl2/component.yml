@@ -1,0 +1,53 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: libsdl2
+role: runtime
+version: 2.0.20
+status: experimental
+description: "SDL2 2.0.20 (software renderer + yiyiya video/audio/joystick backends) ported from YiYiYa eggs via ymake."
+author: "evilbinary <rootntsd@gmail.com>"
+license: Zlib
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: process
+  isa: armv8a
+
+third_party:
+  urls:
+    - url: https://github.com/libsdl-org/SDL/archive/refs/tags/release-2.0.20.tar.gz
+      sha256: 2a026753af9b03fca043824bca8341f74921a836d28729e0c31aa262202a83c6
+  strip: 1
+  patches:
+    - port/patches/0001-yiyiya-sdl2-0.20.patch
+  overlay:
+    - port/overlay
+
+prebuild:
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/libsdl2"]
+
+implementations:
+  default:
+    source: port/libsdl2_port.c
+    include:
+      - $third_party/include/
+    description: SDL2 2.0.20 static archive from YiYiYa eggs
+    user:
+      source: port/libsdl2_port.c
+      include:
+        - $third_party/include/
+      archives:
+        - $cache/thirdparty/libsdl2/osa-libs/libsdl2.a

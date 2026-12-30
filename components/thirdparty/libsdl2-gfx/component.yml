@@ -1,0 +1,49 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: libsdl2-gfx
+role: runtime
+version: 1.0.4
+status: experimental
+description: "SDL2_gfx 1.0.4 rotozoom/software surface helper library over SDL2 ported from YiYiYa eggs via ymake."
+author: "evilbinary <rootntsd@gmail.com>"
+license: Zlib
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: process
+  isa: armv8a
+
+third_party:
+  urls:
+    - url: https://sourceforge.net/projects/sdl2gfx/files/SDL2_gfx-1.0.4.tar.gz/download
+      sha256: 63e0e01addedc9df2f85b93a248f06e8a04affa014a835c2ea34bfe34e576262
+  strip: 1
+
+prebuild:
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/libsdl2-gfx"]
+
+implementations:
+  default:
+    source: port/libsdl2-gfx_port.c
+    include:
+      - $third_party/
+    description: SDL2_gfx 1.0.4 rotozoom/software surface helper library over SDL2 ported from YiYiYa eggs via ymake.
+    user:
+      source: port/libsdl2-gfx_port.c
+      include:
+      - $third_party/
+      archives:
+        - $cache/thirdparty/libsdl2-gfx/osa-libs/libsdl2-gfx.a

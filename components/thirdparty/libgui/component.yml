@@ -1,0 +1,42 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: libgui
+role: runtime
+version: 0.1.0
+status: experimental
+description: "libgui compatibility shim for the YiYiYa SDL yiyiya backend: provides screen.h/event.h and a headless memory framebuffer (320x180 ARGB8888) without YiYiYa xwin syscalls."
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/screen.c
+    sources:
+      - src/event.c
+    include:
+      - include
+    description: headless libgui compatibility layer for SDL
+    user:
+      source: src/screen.c
+      sources:
+        - src/event.c
+      include:
+        - include

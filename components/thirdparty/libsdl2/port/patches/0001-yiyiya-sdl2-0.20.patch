@@ -1,0 +1,241 @@
+--- a/include/SDL_atomic.h
++++ b/include/SDL_atomic.h
+@@ -206,10 +206,19 @@
+ #define SDL_MemoryBarrierRelease()   __cpu_membarrier()
+ #define SDL_MemoryBarrierAcquire()   __cpu_membarrier()
+ #else
+-#if defined(__ARM_ARCH_7__) || defined(__ARM_ARCH_7A__) || defined(__ARM_ARCH_7EM__) || defined(__ARM_ARCH_7R__) || defined(__ARM_ARCH_7M__) || defined(__ARM_ARCH_7S__) || defined(__ARM_ARCH_8A__)
++#if defined(__ARM_ARCH_5TE__) || defined(__ARM_ARCH_5__)
++/* 【YiYiYa/裸机 ARMv5】ARM926 既没有 DMB 指令，用户态也不能访问 CP15：
++ * 原定义 `mcr p15, 0, %0, c7, c10, 5` 是 ARM Linux 用户态靠 kuser 辅助页
++ * （0xffff0fa0）才成立的写法，裸机下会触发 UNDEF（实测 ymain 崩在
++ * SDL_AtomicUnlock 前的这条屏障，cpsr=user、pc 指向该 mcr）。
++ * 单核场景下编译器屏障即足够；__sync_synchronize() 在 armv5 由
++ * eggs/libatomic 提供（非 armv5 架构由 GCC 内联成真屏障）。 */
++#define SDL_MemoryBarrierRelease()   __sync_synchronize()
++#define SDL_MemoryBarrierAcquire()   __sync_synchronize()
++#elif defined(__ARM_ARCH_7__) || defined(__ARM_ARCH_7A__) || defined(__ARM_ARCH_7EM__) || defined(__ARM_ARCH_7R__) || defined(__ARM_ARCH_7M__) || defined(__ARM_ARCH_7S__) || defined(__ARM_ARCH_8A__)
+ #define SDL_MemoryBarrierRelease()   __asm__ __volatile__ ("dmb ish" : : : "memory")
+ #define SDL_MemoryBarrierAcquire()   __asm__ __volatile__ ("dmb ish" : : : "memory")
+-#elif defined(__ARM_ARCH_6__) || defined(__ARM_ARCH_6J__) || defined(__ARM_ARCH_6K__) || defined(__ARM_ARCH_6T2__) || defined(__ARM_ARCH_6Z__) || defined(__ARM_ARCH_6ZK__) || defined(__ARM_ARCH_5TE__)
++#elif defined(__ARM_ARCH_6__) || defined(__ARM_ARCH_6J__) || defined(__ARM_ARCH_6K__) || defined(__ARM_ARCH_6T2__) || defined(__ARM_ARCH_6Z__) || defined(__ARM_ARCH_6ZK__)
+ #ifdef __thumb__
+ /* The mcr instruction isn't available in thumb mode, use real functions */
+ #define SDL_MEMORY_BARRIER_USES_FUNCTION
+--- a/include/SDL_config.h
++++ b/include/SDL_config.h
+@@ -43,6 +43,8 @@
+ #include "SDL_config_psp.h"
+ #elif defined(__OS2__)
+ #include "SDL_config_os2.h"
++#elif defined(__YIYIYA__)
++#include "SDL_config_yiyiya.h"
+ #elif defined(__EMSCRIPTEN__)
+ #include "SDL_config_emscripten.h"
+ #else
+--- a/include/SDL_revision.h
++++ b/include/SDL_revision.h
+@@ -1,2 +1,2 @@
+-#define SDL_REVISION ""
++#define SDL_REVISION "https://github.com/libsdl-org/SDL.git@b424665e0899769b200231ba943353a5fee1b6b6"
+ #define SDL_REVISION_NUMBER 0
+--- a/include/SDL_stdinc.h
++++ b/include/SDL_stdinc.h
+@@ -94,7 +94,7 @@
+ #endif
+ #if defined(HAVE_ALLOCA) && !defined(alloca)
+ # if defined(HAVE_ALLOCA_H)
+-#  include <alloca.h>
++// #  include <alloca.h>
+ # elif defined(__GNUC__)
+ #  define alloca __builtin_alloca
+ # elif defined(_MSC_VER)
+@@ -354,8 +354,9 @@
+ #endif
+ #endif /* SDL_DISABLE_ANALYZE_MACROS */
+ 
+-#define SDL_COMPILE_TIME_ASSERT(name, x)               \
+-       typedef int SDL_compile_time_assert_ ## name[(x) * 2 - 1]
++// #define SDL_COMPILE_TIME_ASSERT(name, x)               \
++//        typedef int SDL_compile_time_assert_ ## name[(x) * 2 - 1]
++#define SDL_COMPILE_TIME_ASSERT(name, x) 
+ /** \cond */
+ #ifndef DOXYGEN_SHOULD_IGNORE_THIS
+ SDL_COMPILE_TIME_ASSERT(uint8, sizeof(Uint8) == 1);
+--- a/src/atomic/SDL_atomic.c
++++ b/src/atomic/SDL_atomic.c
+@@ -46,7 +46,12 @@
+ #  endif
+ #elif defined(__GNUC__)
+ #   if (__GNUC__ >= 5)
+-#     define HAVE_ATOMIC_LOAD_N 1
++    #ifdef ARMV5
++
++    #else
++    #     define HAVE_ATOMIC_LOAD_N 1
++    #endif
++
+ #   endif
+ #endif
+ 
+--- a/src/audio/SDL_audio.c
++++ b/src/audio/SDL_audio.c
+@@ -111,6 +111,9 @@
+     &PIPEWIRE_bootstrap,
+ #endif
+ #if SDL_AUDIO_DRIVER_OSS
++    &DSP_bootstrap,
++#endif
++#if SDL_AUDIO_DRIVER_YIYIYA
+     &DSP_bootstrap,
+ #endif
+ #if SDL_AUDIO_DRIVER_OS2
+--- a/src/audio/SDL_audiodev.c
++++ b/src/audio/SDL_audiodev.c
+@@ -22,7 +22,7 @@
+ 
+ /* Get the name of the audio device we use for output */
+ 
+-#if SDL_AUDIO_DRIVER_NETBSD || SDL_AUDIO_DRIVER_OSS || SDL_AUDIO_DRIVER_SUNAUDIO
++#if SDL_AUDIO_DRIVER_NETBSD || SDL_AUDIO_DRIVER_OSS || SDL_AUDIO_DRIVER_SUNAUDIO ||SDL_AUDIO_DRIVER_YIYIYA
+ 
+ #include <fcntl.h>
+ #include <sys/types.h>
+@@ -107,6 +107,10 @@
+     }
+     test_device(iscapture, audiodev, flags, test);
+ 
++#if defined(__YIYIYA__) || defined(SDL_AUDIO_DRIVER_YIYIYA)
++    /* YiYiYa 只有 /dev/dsp，不必扫 dsp0..dsp64（每次 open 失败刷屏且极慢） */
++    (void)audiopath;
++#else
+     if (SDL_strlen(audiodev) < (sizeof(audiopath) - 3)) {
+         int instance = 0;
+         while (instance <= 64) {
+@@ -116,6 +120,7 @@
+             test_device(iscapture, audiopath, flags, test);
+         }
+     }
++#endif
+ }
+ 
+ void
+--- a/src/dynapi/SDL_dynapi.h
++++ b/src/dynapi/SDL_dynapi.h
+@@ -61,6 +61,8 @@
+ #define SDL_DYNAMIC_API 0  /* vitasdk doesn't support dynamic linking */
+ #elif defined(DYNAPI_NEEDS_DLOPEN) && !defined(HAVE_DLOPEN)
+ #define SDL_DYNAMIC_API 0  /* we need dlopen(), but don't have it.... */
++#elif defined(__YIYIYA__)
++#define SDL_DYNAMIC_API 0  /* vitasdk doesn't support dynamic linking */
+ #endif
+ 
+ /* everyone else. This is where we turn on the API if nothing forced it off. */
+--- a/src/joystick/SDL_joystick.c
++++ b/src/joystick/SDL_joystick.c
+@@ -97,6 +97,9 @@
+ #endif
+ #ifdef SDL_JOYSTICK_VITA
+     &SDL_VITA_JoystickDriver,
++#endif
++#ifdef SDL_JOYSTICK_YIYIYA
++    &SDL_YIYIYA_JoystickDriver,
+ #endif
+ #if defined(SDL_JOYSTICK_DUMMY) || defined(SDL_JOYSTICK_DISABLED)
+     &SDL_DUMMY_JoystickDriver
+--- a/src/joystick/SDL_sysjoystick.h
++++ b/src/joystick/SDL_sysjoystick.h
+@@ -222,6 +222,7 @@
+ extern SDL_JoystickDriver SDL_OS2_JoystickDriver;
+ extern SDL_JoystickDriver SDL_PSP_JoystickDriver;
+ extern SDL_JoystickDriver SDL_VITA_JoystickDriver;
++extern SDL_JoystickDriver SDL_YIYIYA_JoystickDriver;
+ 
+ #endif /* SDL_sysjoystick_h_ */
+ 
+--- a/src/stdlib/SDL_malloc.c
++++ b/src/stdlib/SDL_malloc.c
+@@ -37,7 +37,7 @@
+ #define LACKS_STRING_H
+ #define LACKS_STDLIB_H
+ #define ABORT
+-#define USE_LOCKS 1
++#define USE_LOCKS 0
+ #define USE_DL_PREFIX
+ 
+ /*
+@@ -518,6 +518,11 @@
+ #define HAVE_MMAP 1
+ #endif /* HAVE_MORECORE */
+ #endif /* DARWIN */
++
++#ifdef __YIYIYA__
++#define HAVE_MORECORE 0
++#endif  /* __OS2__ */
++
+ 
+ #ifndef LACKS_SYS_TYPES_H
+ #include <sys/types.h>          /* For size_t */
+--- a/src/timer/dummy/SDL_systimer.c
++++ b/src/timer/dummy/SDL_systimer.c
+@@ -24,6 +24,14 @@
+ 
+ #include "SDL_timer.h"
+ 
++#ifdef __YIYIYA__
++#include <time.h>
++#include <sys/time.h>
++
++static struct timespec yiyiya_start_ts;
++static int yiyiya_ticks_inited = 0;
++#endif
++
+ static SDL_bool ticks_started = SDL_FALSE;
+ 
+ void
+@@ -33,6 +41,11 @@
+         return;
+     }
+     ticks_started = SDL_TRUE;
++
++#ifdef __YIYIYA__
++    clock_gettime(CLOCK_MONOTONIC, &yiyiya_start_ts);
++    yiyiya_ticks_inited = 1;
++#endif
+ }
+ 
+ void
+@@ -47,6 +60,16 @@
+     if (!ticks_started) {
+         SDL_TicksInit();
+     }
++
++#ifdef __YIYIYA__
++    if (yiyiya_ticks_inited) {
++        struct timespec now;
++        clock_gettime(CLOCK_MONOTONIC, &now);
++        Uint64 elapsed_ms = (Uint64)(now.tv_sec - yiyiya_start_ts.tv_sec) * 1000ULL
++                          + (Uint64)(now.tv_nsec - yiyiya_start_ts.tv_nsec) / 1000000ULL;
++        return elapsed_ms;
++    }
++#endif
+ 
+     SDL_Unsupported();
+     return 0;
+@@ -67,7 +90,16 @@
+ void
+ SDL_Delay(Uint32 ms)
+ {
++#ifdef __YIYIYA__
++    if (ms > 0) {
++        struct timespec req;
++        req.tv_sec = ms / 1000U;
++        req.tv_nsec = (long)(ms % 1000U) * 1000000L;
++        nanosleep(&req, NULL);
++    }
++#else
+     SDL_Unsupported();
++#endif
+ }
+ 
+ #endif /* SDL_TIMER_DUMMY || SDL_TIMERS_DISABLED */

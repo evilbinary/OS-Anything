@@ -1,0 +1,49 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: libsdl2-ttf
+role: runtime
+version: 2.0.15
+status: experimental
+description: "SDL_ttf 2.0.15 TrueType font rendering library over SDL2 and FreeType ported from YiYiYa eggs via ymake."
+author: "evilbinary <rootntsd@gmail.com>"
+license: Zlib
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: process
+  isa: armv8a
+
+third_party:
+  urls:
+    - url: https://github.com/libsdl-org/SDL_ttf/archive/refs/tags/release-2.0.15.tar.gz
+      sha256: 02e887b560faf398cbd60f56ce0a1cbaf96012dd4ddaa455f8307cb4911c86cc
+  strip: 1
+
+prebuild:
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/libsdl2-ttf"]
+
+implementations:
+  default:
+    source: port/libsdl2-ttf_port.c
+    include:
+      - $third_party/
+    description: SDL_ttf 2.0.15 TrueType font rendering library over SDL2 and FreeType ported from YiYiYa eggs via ymake.
+    user:
+      source: port/libsdl2-ttf_port.c
+      include:
+      - $third_party/
+      archives:
+        - $cache/thirdparty/libsdl2-ttf/osa-libs/libsdl2-ttf.a
