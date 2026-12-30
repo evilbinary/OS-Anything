@@ -11,6 +11,7 @@
 - `thirdparty-term-test`：ncurses 5.7（`curses_version()`/生成头与源码 overlay）。
 - `sdl2-test`：SDL2 2.0.20 软件窗口/ARGB8888 填充，SDL_image 2.0.5 PNG 内存解码，SDL_ttf 2.0.15，SDL2_gfx 1.0.4 缩放；底层由 `libgui` 320x180 内存 framebuffer 兼容 shim 提供 screen/event API。
 - `sdl-test`：SDL 1.2.15 软件窗口/ARGB8888 填充，SDL_image 1.2.12 PNG 内存解码，SDL_ttf 2.0.11，SDL_gfx 2.0.25 缩放；通过 app 级 `include_from`/`include_first` 与独立 `archives` 链接，避免与 SDL2 的同名 `SDL_*` 符号冲突。
+- `libdrm-test`：libdrm 设备枚举（`drmGetDevices2`/`drmDevicesEqual`/`drmGetDeviceNameFromFd2`）、`drmGetVersion`（v3d/panfrost adapter 切换）与 `drmGetCap(DRM_CAP_PRIME)`；同时链接 `libgpu`/`libfoot` 归档验证 GPU 客户端栈。
 
 ## 构建与验证
 
@@ -20,4 +21,4 @@ CC="E:/soft/msys2/ucrt64/bin/clang.exe" python -m osa build --system profiles/li
 python -m osa verify-image out/lib-arm64-microkernel-qemu/0.1.0/qemu/image
 ```
 
-当前 `osa verify-image` 为 **212/212** 条断言通过，其中基础 QEMU 音视频/桌面链路断言与 `arm64-microkernel-qemu` 相同，另外包含上述库验证程序的串口输出。SDL2 栈作为全局 `user_libs` 提供给 `sdl2-test`；SDL1 栈不加入全局 `user_libs`，仅由 `sdl-test` 在组件 `user` 段声明 `prebuild`、`include_from` 与 `archives` 单独链接。QuickJS 已作为独立静态库组件移植并通过构建，但因与 YUI 内嵌 mquickjs 共用 `JS_*`/`cutils` 符号，暂未加入该 profile 的 `user_libs`。
+当前 `osa verify-image` 为 **218/218** 条断言通过，其中基础 QEMU 音视频/桌面链路断言与 `arm64-microkernel-qemu` 相同，另外包含上述库验证程序的串口输出。SDL2 栈作为全局 `user_libs` 提供给 `sdl2-test`；SDL1 栈不加入全局 `user_libs`，仅由 `sdl-test` 在组件 `user` 段声明 `prebuild`、`include_from` 与 `archives` 单独链接。QuickJS 已作为独立静态库组件移植并通过构建，但因与 YUI 内嵌 mquickjs 共用 `JS_*`/`cutils` 符号，暂未加入该 profile 的 `user_libs`。
