@@ -201,7 +201,7 @@ static int bt_hw_map(void) {
     return 0;
 }
 
-int bt_reset(unsigned int enable) {
+static int bt_reset_impl(unsigned int enable) {
     if (bt_hw_map() != 0) {
         return -1;
     }
@@ -812,7 +812,7 @@ static int uart_open_transport(void) {
         bt_note_error("SE2 is not a UART");
         return -1;
     }
-    (void)bt_reset(0);
+    (void)bt_reset_impl(0);
     for (unsigned pin = BT_GPIO_CTS; pin <= BT_GPIO_RX; pin++) {
         unsigned pull = pin == BT_GPIO_CTS ? 2u
                         : pin == BT_GPIO_RX ? 3u
@@ -877,7 +877,7 @@ static int uart_open_transport(void) {
     g_bt.hw.rx_avail = 0;
     reg_write(g_bt.hw.uart, 0x630, 1u << 27);
     bt_delay_us(100000);
-    (void)bt_reset(1);
+    (void)bt_reset_impl(1);
     bt_delay_us(150000);
     g_bt.hw.transport_up = 1;
     return 0;
@@ -1000,7 +1000,7 @@ static int controller_setup(void) {
     return 0;
 }
 
-int bt_init(void) {
+static int bt_init_impl(void) {
     if (g_bt.controller_up) {
         return 0;
     }
@@ -1008,7 +1008,7 @@ int bt_init(void) {
     g_bt.controller_up = 0;
     if (controller_setup() != 0) {
         bt_msg("[bt] setup failed: %s\n", g_bt.status.last_error);
-        (void)bt_reset(0);
+        (void)bt_reset_impl(0);
         return -1;
     }
     g_bt.controller_up = 1;
@@ -1016,7 +1016,7 @@ int bt_init(void) {
     return 0;
 }
 
-int bt_get_status(bt_status_t *out) {
+static int bt_get_status_impl(bt_status_t *out) {
     if (!out) {
         return -22;
     }
@@ -1025,15 +1025,16 @@ int bt_get_status(bt_status_t *out) {
     return 0;
 }
 
-int bt_command(unsigned short opcode, const unsigned char *params,
-               unsigned int length, unsigned char *event, unsigned int cap) {
+static int bt_command_impl(unsigned short opcode, const unsigned char *params,
+                           unsigned int length, unsigned char *event,
+                           unsigned int cap) {
     if (!g_bt.controller_up) {
         return -19;
     }
     return hci_xact(opcode, params, length, event, cap);
 }
 
-int bt_read_event(unsigned char *event, unsigned int cap) {
+static int bt_read_event_impl(unsigned char *event, unsigned int cap) {
     if (!g_bt.controller_up) {
         return -19;
     }
@@ -1041,9 +1042,22 @@ int bt_read_event(unsigned char *event, unsigned int cap) {
 }
 
 const oa_bluetooth_ops_t bt_sc8280xp_ops = {
-    .init = bt_init,
-    .get_status = bt_get_status,
-    .command = bt_command,
-    .read_event = bt_read_event,
-    .reset = bt_reset,
+    .init = bt_init_impl,
+    .get_status = bt_get_status_impl,
+    .command = bt_command_impl,
+    .read_event = bt_read_event_impl,
+    .reset = bt_reset_impl,
 };
+
+#ifndef OA_BLUETOOTH_OPS_ONLY
+int bt_init(void) { return bt_init_impl(); }
+int bt_get_status(bt_status_t *out) { return bt_get_status_impl(out); }
+int bt_command(unsigned short opcode, const unsigned char *params,
+               unsigned int length, unsigned char *event, unsigned int cap) {
+    return bt_command_impl(opcode, params, length, event, cap);
+}
+int bt_read_event(unsigned char *event, unsigned int cap) {
+    return bt_read_event_impl(event, cap);
+}
+int bt_reset(unsigned int enable) { return bt_reset_impl(enable); }
+#endif /* OA_BLUETOOTH_OPS_ONLY */

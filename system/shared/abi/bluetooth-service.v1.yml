@@ -1,0 +1,32 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+
+apiVersion: osa/v0
+kind: Interface
+id: bluetooth-service.v1
+version: 1.0.0
+status: draft
+summary: EL0 蓝牙服务核心接口：管理每客户端 SHM 会话并通过 IPC 消息分发 bluetooth.v1 初始化、状态、HCI 命令、事件读取与复位。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+methods:
+  - name: bluetooth_service_init
+    summary: 初始化蓝牙服务会话表。
+    inputs: []
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: bluetooth_service_handle
+    summary: 处理一条 bluetooth.v1 IPC 请求消息并填充回复码/结果字。
+    inputs:
+      - { name: msg, type: "void *" }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_ENOMEM]
+
+compatibility:
+  abi: function-call
+  languages: [c]

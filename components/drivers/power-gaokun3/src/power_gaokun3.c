@@ -233,7 +233,7 @@ static int ec_hw_open(void) {
     return 0;
 }
 
-int power_init(void) {
+static int power_init_impl(void) {
     memset(&g_status, 0, sizeof(g_status));
     set_error("");
     g_opened = 0;
@@ -244,7 +244,7 @@ int power_init(void) {
     return 0;
 }
 
-int power_poll(void) {
+static int power_poll_impl(void) {
     if (ec_hw_open() != 0) {
         g_status.ready = 0;
         g_status.error = -1;
@@ -298,7 +298,7 @@ int power_poll(void) {
     return 0;
 }
 
-int power_get_status(power_status_t *out) {
+static int power_get_status_impl(power_status_t *out) {
     if (!out) {
         return -22;
     }
@@ -307,7 +307,15 @@ int power_get_status(power_status_t *out) {
 }
 
 const oa_power_ops_t power_gaokun3_ops = {
-    .init = power_init,
-    .poll = power_poll,
-    .get_status = power_get_status,
+    .init = power_init_impl,
+    .poll = power_poll_impl,
+    .get_status = power_get_status_impl,
 };
+
+#ifndef OA_POWER_OPS_ONLY
+int power_init(void) { return power_init_impl(); }
+int power_poll(void) { return power_poll_impl(); }
+int power_get_status(power_status_t *out) {
+    return power_get_status_impl(out);
+}
+#endif /* OA_POWER_OPS_ONLY */

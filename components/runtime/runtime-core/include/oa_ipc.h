@@ -52,6 +52,10 @@ typedef struct {
 #define OA_EP_LOGIN 18
 #define OA_EP_GPU 19
 #define OA_EP_LOG 20
+#define OA_EP_AUDIO 21
+#define OA_EP_BT 22
+#define OA_EP_CAMERA 23
+#define OA_EP_POWER 24
 
 #define OA_CAP_OBJ_ENDPOINT 1
 #define OA_CAP_OBJ_IRQ 2

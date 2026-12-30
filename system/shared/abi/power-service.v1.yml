@@ -1,0 +1,39 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+
+apiVersion: osa/v0
+kind: Interface
+id: power-service.v1
+version: 1.0.0
+status: draft
+summary: EL0 电源服务核心接口：管理每客户端 SHM 会话并通过 IPC 消息分发 power.v1 初始化、采样与状态查询。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+methods:
+  - name: power_service_init
+    summary: 初始化电源服务会话并启动 power.v1 驱动。
+    inputs: []
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_ENODEV]
+
+  - name: power_service_poll
+    summary: 执行一次电源驱动采样并更新状态缓存。
+    inputs: []
+    output: i32
+    side_effects: external
+    errors: [OA_ENODEV, OA_EPIPE]
+
+  - name: power_service_handle
+    summary: 处理一条 power.v1 IPC 请求消息并填充回复码/结果字。
+    inputs:
+      - { name: msg, type: "void *" }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_ENOMEM]
+
+compatibility:
+  abi: function-call
+  languages: [c]

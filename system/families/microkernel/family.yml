@@ -49,6 +49,14 @@ interfaces:
   ext2: ext2.v1
   block: block.v1
   block-service: block-service.v1
+  audio: audio.v1
+  audio-service: audio-service.v1
+  bluetooth: bluetooth.v1
+  bluetooth-service: bluetooth-service.v1
+  camera: camera.v1
+  camera-service: camera-service.v1
+  power: power.v1
+  power-service: power-service.v1
   pcie: pcie.v1
   rp1: rp1.v1
   net: net.v1

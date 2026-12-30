@@ -52,9 +52,9 @@ methods:
     summary: 发送一条原始 HCI 命令并等待 Command Complete。
     inputs:
       - { name: opcode, type: u16 }
-      - { name: params, type: "const void*" }
+      - { name: params, type: "const u8*" }
       - { name: length, type: u32 }
-      - { name: event, type: "void*" }
+      - { name: event, type: "u8*" }
       - { name: cap, type: u32 }
     output: i32
     side_effects: external
@@ -65,7 +65,7 @@ methods:
   - name: bt_read_event
     summary: 非阻塞读取一条待处理 HCI 事件。
     inputs:
-      - { name: event, type: "void*" }
+      - { name: event, type: "u8*" }
       - { name: cap, type: u32 }
     output: i32
     side_effects: external

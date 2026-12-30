@@ -197,6 +197,11 @@ properties:
                   type: string
                 domain:
                   type: string
+                endpoint:
+                  type: integer
+                  minimum: 1
+                  maximum: 31
+                  description: 固定 IPC endpoint（不指定时由 AssemblyPlan 自动分配）。
                 interfaces:
                   type: array
                   items:

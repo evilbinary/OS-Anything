@@ -1,0 +1,42 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: power
+role: service
+version: 0.1.0
+status: experimental
+description: "EL0 电源服务核心：按生成的服务设备表绑定 power.v1 驱动，按客户端维护 4 KiB SHM 会话并分发初始化/采样/状态请求；提供 power-service.v1，不含 main，进程入口在 system/power。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: [power-service.v1]
+requires: [runtime.v1, power.v1]
+
+architectures: [arm64]
+
+compatibility:
+  families: microkernel
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/power_service.c
+    include:
+      - include
+      - ../../common/include
+      - ../../runtime/libuser/backend/ipc/include
+    description: power 服务协议与电源驱动适配
+    user:
+      source: src/power_service.c
+      include:
+        - include
+        - ../../common/include
+        - ../../runtime/libuser/backend/ipc/include

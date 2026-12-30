@@ -44,18 +44,25 @@ def _int_list(value: object, context: str) -> list[int]:
 
 
 def _endpoint_names(root: Path) -> dict[str, int]:
-    """Read MK_EP_* endpoint names from the syscall-mk ABI header."""
-    path = root / "components/services/syscall-mk/include/mk_syscall.h"
+    """Read OA_EP_* names and MK_EP_* aliases from the public IPC headers."""
     names: dict[str, int] = {}
-    try:
-        text = path.read_text(encoding="utf-8")
-    except OSError:
-        return names
-    for line in text.splitlines():
-        match = re.match(r"^\s*#define\s+MK_EP_([A-Z0-9_]+)\s+(\d+)\s*$", line)
-        if not match:
+    paths = [
+        root / "components/runtime/runtime-core/include/oa_ipc.h",
+        root / "components/services/syscall-mk/include/mk_syscall.h",
+    ]
+    for path in paths:
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError:
             continue
-        names[match.group(1).lower()] = int(match.group(2))
+        for line in text.splitlines():
+            match = re.match(
+                r"^\s*#define\s+(OA|MK)_EP_([A-Z0-9_]+)\s+(\d+)\s*$",
+                line,
+            )
+            if not match:
+                continue
+            names[match.group(2).lower()] = int(match.group(3))
     return names
 
 
@@ -73,6 +80,8 @@ def _endpoint_id(
     if isinstance(value, str):
         key = value.strip().lower()
         if key.startswith("mk_ep_"):
+            key = key[6:]
+        elif key.startswith("oa_ep_"):
             key = key[6:]
         if key in names:
             return names[key]

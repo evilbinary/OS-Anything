@@ -1,0 +1,42 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: bluetooth
+role: service
+version: 0.1.0
+status: experimental
+description: "EL0 蓝牙服务核心：按生成的服务设备表绑定 bluetooth.v1 驱动，按客户端维护 4 KiB SHM 会话并分发初始化/状态/HCI 命令/事件/复位请求；提供 bluetooth-service.v1，不含 main，进程入口在 system/bt。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: [bluetooth-service.v1]
+requires: [runtime.v1, bluetooth.v1]
+
+architectures: [arm64]
+
+compatibility:
+  families: microkernel
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/bluetooth_service.c
+    include:
+      - include
+      - ../../common/include
+      - ../../runtime/libuser/backend/ipc/include
+    description: bluetooth 服务协议与蓝牙驱动适配
+    user:
+      source: src/bluetooth_service.c
+      include:
+        - include
+        - ../../common/include
+        - ../../runtime/libuser/backend/ipc/include

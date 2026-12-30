@@ -26,7 +26,7 @@ operations:
   - name: bt_command
     op: 3
     args:
-      - { name: opcode, type: u16, word: 0, c_type: "unsigned short" }
+      - { name: opcode, type: u32, word: 0, c_type: "unsigned short" }
       - { name: params, type: ptr, word: 1, c_type: "const unsigned char *" }
       - { name: length, type: u32, word: 2, c_type: "unsigned int" }
       - { name: event, type: ptr, word: 3, c_type: "unsigned char *" }

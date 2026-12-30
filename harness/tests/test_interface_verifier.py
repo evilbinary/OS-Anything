@@ -86,8 +86,8 @@ class InterfaceVerifierTest(unittest.TestCase):
         )
         names = {item["component"] for item in data["providers"]}
         self.assertTrue({"virtio-blk", "sdhci-rk3568", "libuser"} <= names)
-        self.assertEqual(data["planned"], ["ahci", "mmc", "nvme"])
-        self.assertEqual(len(data["planned"]), 3)
+        self.assertEqual(data["planned"], ["ahci", "mmc"])
+        self.assertEqual(len(data["planned"]), 2)
 
     def test_matching_c_function_passes(self) -> None:
         tmp = _temp_repo("int foo_add(int a, int b) { return a + b; }\n")

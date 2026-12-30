@@ -1,0 +1,73 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+#
+# power.v1 IPC binding declaration.
+#
+# Wire source of truth for:
+#   --kind codec     power_ipc_wire.generated.h      (request encoders)
+#   --kind client    power_ipc_client.generated.h    (IPC client stubs)
+#   --kind dispatch  power_ipc_dispatch.generated.h  (server opcode table)
+#
+# Each client attaches one 4 KiB SHM page holding power_status_t at offset 0.
+
+apiVersion: osa/v0
+kind: Binding
+id: power.ipc
+interface: power.v1
+binding: ipc
+language: c
+toolchain: c
+endpoint: OA_EP_POWER
+prefix: power_ipc
+dispatch_type: power_ipc_op_t
+dispatch_symbol: g_power_ipc_dispatch
+dispatch_count: POWER_IPC_DISPATCH_COUNT
+include: [oa_ipc.h, power_ipc.h]
+policy:
+  wire_header: power_ipc_wire.generated.h
+  transport: power_call
+  invalid: POWER_IPC_INVALID
+operations:
+  - name: attach
+    op: POWER_IPC_OP_ATTACH
+    handler: op_attach
+    args:
+      - { name: magic, type: u32, word: 0, c_type: unsigned long }
+      - { name: version, type: u32, word: 1, c_type: unsigned long }
+      - { name: cap, type: cap, c_type: unsigned int }
+    result: { type: i32, word: 0 }
+    client:
+      name: power_ipc_attach
+      params: [magic, version, cap]
+      result: { kind: status }
+
+  - name: init
+    op: POWER_IPC_OP_INIT
+    handler: op_init
+    args: []
+    result: { type: i32, word: 0 }
+    client:
+      name: power_ipc_init
+      params: []
+      result: { kind: word, word: 0 }
+
+  - name: poll
+    op: POWER_IPC_OP_POLL
+    handler: op_poll
+    args: []
+    result: { type: i32, word: 0 }
+    client:
+      name: power_ipc_poll
+      params: []
+      result: { kind: word, word: 0 }
+
+  - name: get_status
+    op: POWER_IPC_OP_GET_STATUS
+    handler: op_get_status
+    args: []
+    result: { type: i32, word: 0 }
+    client:
+      name: power_ipc_get_status
+      params: []
+      result: { kind: status }

@@ -64,7 +64,7 @@ static void cam_fail(unsigned stage, const char *name, const char *error) {
     cam_log("[camera] failed at %s: %s\n", name, error);
 }
 
-int camera_init(void) {
+static int camera_init_impl(void) {
     memset(&g_cam, 0, sizeof(g_cam));
     cam_stage(CAM_STAGE_BOOT, "boot");
     if (cam_hw_map() != 0) {
@@ -135,7 +135,7 @@ int camera_init(void) {
     return 0;
 }
 
-int camera_set_streaming(unsigned int enable) {
+static int camera_set_streaming_impl(unsigned int enable) {
     if (!g_cam.ready) {
         return -1;
     }
@@ -164,7 +164,7 @@ static uint32_t raw10_mean(const uint8_t *raw) {
     return n ? (uint32_t)(sum / n) : 0;
 }
 
-int camera_capture_raw10(unsigned char *dst, unsigned int cap) {
+static int camera_capture_raw10_impl(unsigned char *dst, unsigned int cap) {
     if (!g_cam.ready || !dst || cap < CAMERA_FRAME_BYTES) {
         return -22;
     }
@@ -191,7 +191,7 @@ int camera_capture_raw10(unsigned char *dst, unsigned int cap) {
     return (int)CAMERA_FRAME_BYTES;
 }
 
-int camera_set_param(unsigned int param, unsigned int value) {
+static int camera_set_param_impl(unsigned int param, unsigned int value) {
     if (!g_cam.ready) {
         return -19;
     }
@@ -207,7 +207,7 @@ int camera_set_param(unsigned int param, unsigned int value) {
     }
 }
 
-int camera_get_status(camera_status_t *out) {
+static int camera_get_status_impl(camera_status_t *out) {
     if (!out) {
         return -22;
     }
@@ -231,9 +231,25 @@ int camera_get_status(camera_status_t *out) {
 }
 
 const oa_camera_ops_t camera_sc8280xp_ops = {
-    .init = camera_init,
-    .get_status = camera_get_status,
-    .set_streaming = camera_set_streaming,
-    .capture_raw10 = camera_capture_raw10,
-    .set_param = camera_set_param,
+    .init = camera_init_impl,
+    .get_status = camera_get_status_impl,
+    .set_streaming = camera_set_streaming_impl,
+    .capture_raw10 = camera_capture_raw10_impl,
+    .set_param = camera_set_param_impl,
 };
+
+#ifndef OA_CAMERA_OPS_ONLY
+int camera_init(void) { return camera_init_impl(); }
+int camera_get_status(camera_status_t *out) {
+    return camera_get_status_impl(out);
+}
+int camera_set_streaming(unsigned int enable) {
+    return camera_set_streaming_impl(enable);
+}
+int camera_capture_raw10(unsigned char *dst, unsigned int cap) {
+    return camera_capture_raw10_impl(dst, cap);
+}
+int camera_set_param(unsigned int param, unsigned int value) {
+    return camera_set_param_impl(param, value);
+}
+#endif /* OA_CAMERA_OPS_ONLY */

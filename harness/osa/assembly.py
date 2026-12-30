@@ -520,6 +520,11 @@ def _assign_endpoints(domains: dict, instances: dict, links: list[dict]) -> None
     }
     if not targets:
         return
+    reserved = {
+        int(instance["endpoint"])
+        for instance in instances.values()
+        if instance.get("endpoint")
+    }
     next_endpoint = ENDPOINT_BASE
     for domain_name, domain in domains.items():
         if domain["kind"] not in ("process", "remote"):
@@ -532,10 +537,17 @@ def _assign_endpoints(domains: dict, instances: dict, links: list[dict]) -> None
         providers = [inst for inst in members if inst["name"] in targets]
         if not providers:
             continue
-        endpoint = next_endpoint
-        next_endpoint += 1
+        explicit = [inst for inst in providers if inst.get("endpoint")]
+        if explicit:
+            endpoint = int(explicit[0]["endpoint"])
+        else:
+            while next_endpoint in reserved:
+                next_endpoint += 1
+            endpoint = next_endpoint
+            next_endpoint += 1
         for device_id, instance in enumerate(providers):
-            instance["endpoint"] = endpoint
+            if not instance.get("endpoint"):
+                instance["endpoint"] = endpoint
             instance["device_id"] = device_id
 
 
@@ -724,7 +736,7 @@ def resolve(
         if not isinstance(resources, list):
             raise AssemblyError(f"instance {name} resources must be a list")
 
-        instances[str(name)] = {
+        instance_entry = {
             "name": str(name),
             "component": f"{component_id}@{component.get('version', '0.0.0')}",
             "component_id": component_id,
@@ -739,6 +751,19 @@ def resolve(
             "implementation": impl_name,
             "path": (impl or {}).get("source"),
         }
+        if instance_raw.get("endpoint") is not None:
+            endpoint = instance_raw.get("endpoint")
+            if (
+                isinstance(endpoint, bool)
+                or not isinstance(endpoint, int)
+                or endpoint <= 0
+                or endpoint >= 32
+            ):
+                raise AssemblyError(
+                    f"instance {name}: endpoint must be an integer in 1..31"
+                )
+            instance_entry["endpoint"] = int(endpoint)
+        instances[str(name)] = instance_entry
         component_docs[str(name)] = component
 
     for name, instance in instances.items():

@@ -1,0 +1,116 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+#
+# audio.v1 IPC binding declaration.
+#
+# Wire source of truth for:
+#   --kind codec     audio_ipc_wire.generated.h      (request encoders)
+#   --kind client    audio_ipc_client.generated.h    (IPC client stubs)
+#   --kind dispatch  audio_ipc_dispatch.generated.h  (server opcode table)
+#
+# PCM periods and audio_status_t snapshots use the per-client 16 KiB SHM page
+# established by attach; scalar operations use the IPC message words.
+
+apiVersion: osa/v0
+kind: Binding
+id: audio.ipc
+interface: audio.v1
+binding: ipc
+language: c
+toolchain: c
+endpoint: OA_EP_AUDIO
+prefix: audio_ipc
+dispatch_type: audio_ipc_op_t
+dispatch_symbol: g_audio_ipc_dispatch
+dispatch_count: AUDIO_IPC_DISPATCH_COUNT
+include: [oa_ipc.h, audio_ipc.h]
+policy:
+  wire_header: audio_ipc_wire.generated.h
+  transport: audio_call
+  invalid: AUDIO_IPC_INVALID
+operations:
+  - name: attach
+    op: AUDIO_IPC_OP_ATTACH
+    handler: op_attach
+    args:
+      - { name: magic, type: u32, word: 0, c_type: unsigned long }
+      - { name: version, type: u32, word: 1, c_type: unsigned long }
+      - { name: cap, type: cap, c_type: unsigned int }
+    result: { type: i32, word: 0 }
+    client:
+      name: audio_ipc_attach
+      params: [magic, version, cap]
+      result: { kind: status }
+
+  - name: init
+    op: AUDIO_IPC_OP_INIT
+    handler: op_init
+    args: []
+    result: { type: i32, word: 0 }
+    client:
+      name: audio_ipc_init
+      params: []
+      result: { kind: word, word: 0 }
+
+  - name: poll
+    op: AUDIO_IPC_OP_POLL
+    handler: op_poll
+    args: []
+    result: { type: i32, word: 0 }
+    client:
+      name: audio_ipc_poll
+      params: []
+      result: { kind: word, word: 0 }
+
+  - name: write
+    op: AUDIO_IPC_OP_WRITE
+    handler: op_write
+    args:
+      - { name: bytes, type: u32, word: 0, c_type: unsigned int }
+    result: { type: i32, word: 0 }
+    client:
+      name: audio_ipc_write
+      params: [bytes]
+      result: { kind: word, word: 0 }
+
+  - name: set_volume
+    op: AUDIO_IPC_OP_SET_VOLUME
+    handler: op_set_volume
+    args:
+      - { name: percent, type: u32, word: 0, c_type: unsigned int }
+    result: { type: i32, word: 0 }
+    client:
+      name: audio_ipc_set_volume
+      params: [percent]
+      result: { kind: word, word: 0 }
+
+  - name: drain
+    op: AUDIO_IPC_OP_DRAIN
+    handler: op_drain
+    args: []
+    result: { type: i32, word: 0 }
+    client:
+      name: audio_ipc_drain
+      params: []
+      result: { kind: word, word: 0 }
+
+  - name: stop
+    op: AUDIO_IPC_OP_STOP
+    handler: op_stop
+    args: []
+    result: { type: i32, word: 0 }
+    client:
+      name: audio_ipc_stop
+      params: []
+      result: { kind: word, word: 0 }
+
+  - name: get_status
+    op: AUDIO_IPC_OP_GET_STATUS
+    handler: op_get_status
+    args: []
+    result: { type: i32, word: 0 }
+    client:
+      name: audio_ipc_get_status
+      params: []
+      result: { kind: status }

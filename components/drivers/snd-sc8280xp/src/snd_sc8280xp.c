@@ -48,7 +48,7 @@ static void gpr_receive(void *context, const uint8_t *data, uint32_t bytes) {
     snd_playback_receive(data, bytes);
 }
 
-int audio_init(void) {
+static int audio_init_impl(void) {
     if (g_started) {
         return 0;
     }
@@ -61,7 +61,7 @@ int audio_init(void) {
     return 0;
 }
 
-int audio_poll(void) {
+static int audio_poll_impl(void) {
     if (!g_started) {
         return -1;
     }
@@ -123,7 +123,7 @@ int audio_poll(void) {
     return 0;
 }
 
-int audio_write(const void *pcm, unsigned int bytes) {
+static int audio_write_impl(const void *pcm, unsigned int bytes) {
     if (!g_started) {
         return 0;
     }
@@ -133,21 +133,21 @@ int audio_write(const void *pcm, unsigned int bytes) {
     return snd_playback_write(pcm, bytes);
 }
 
-int audio_set_volume(unsigned int percent) {
+static int audio_set_volume_impl(unsigned int percent) {
     if (!g_started || g_stage == ST_FAILED) {
         return -1;
     }
     return snd_playback_volume(percent);
 }
 
-int audio_drain(void) {
+static int audio_drain_impl(void) {
     if (!g_started) {
         return 3;
     }
     return snd_playback_drain();
 }
 
-int audio_stop(void) {
+static int audio_stop_impl(void) {
     if (!g_started) {
         return 0;
     }
@@ -157,7 +157,7 @@ int audio_stop(void) {
     return snd_playback_stop();
 }
 
-int audio_get_status(audio_status_t *out) {
+static int audio_get_status_impl(audio_status_t *out) {
     if (!out) {
         return -22;
     }
@@ -180,11 +180,25 @@ int audio_get_status(audio_status_t *out) {
 }
 
 const oa_audio_ops_t snd_sc8280xp_ops = {
-    .init = audio_init,
-    .poll = audio_poll,
-    .write = audio_write,
-    .set_volume = audio_set_volume,
-    .drain = audio_drain,
-    .stop = audio_stop,
-    .get_status = audio_get_status,
+    .init = audio_init_impl,
+    .poll = audio_poll_impl,
+    .write = audio_write_impl,
+    .set_volume = audio_set_volume_impl,
+    .drain = audio_drain_impl,
+    .stop = audio_stop_impl,
+    .get_status = audio_get_status_impl,
 };
+
+#ifndef OA_AUDIO_OPS_ONLY
+int audio_init(void) { return audio_init_impl(); }
+int audio_poll(void) { return audio_poll_impl(); }
+int audio_write(const void *pcm, unsigned int bytes) {
+    return audio_write_impl(pcm, bytes);
+}
+int audio_set_volume(unsigned int percent) {
+    return audio_set_volume_impl(percent);
+}
+int audio_drain(void) { return audio_drain_impl(); }
+int audio_stop(void) { return audio_stop_impl(); }
+int audio_get_status(audio_status_t *out) { return audio_get_status_impl(out); }
+#endif /* OA_AUDIO_OPS_ONLY */

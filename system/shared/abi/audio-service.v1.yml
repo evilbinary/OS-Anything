@@ -1,0 +1,39 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+
+apiVersion: osa/v0
+kind: Interface
+id: audio-service.v1
+version: 1.0.0
+status: draft
+summary: EL0 audio 服务核心接口：初始化播放驱动、推进状态机并通过 IPC 消息处理 PCM 写入、音量、排空、停止和状态查询。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+methods:
+  - name: audio_service_init
+    summary: 初始化音频服务会话表；驱动状态机由首个客户端 audio_init 请求启动。
+    inputs: []
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_ENODEV]
+
+  - name: audio_service_poll
+    summary: 推进一次音频驱动状态机，返回 1 初始化中、0 就绪、负值失败。
+    inputs: []
+    output: i32
+    side_effects: external
+    errors: [OA_ENODEV, OA_EPIPE]
+
+  - name: audio_service_handle
+    summary: 处理一条 audio.v1 IPC 请求消息并填充回复码/结果字。
+    inputs:
+      - { name: msg, type: "void *" }
+    output: i32
+    side_effects: external
+    errors: [OA_EINVAL, OA_ENOMEM]
+
+compatibility:
+  abi: function-call
+  languages: [c]

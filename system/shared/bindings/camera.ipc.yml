@@ -1,0 +1,98 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+#
+# camera.v1 IPC binding declaration.
+#
+# Wire source of truth for:
+#   --kind codec     camera_ipc_wire.generated.h      (request encoders)
+#   --kind client    camera_ipc_client.generated.h    (IPC client stubs)
+#   --kind dispatch  camera_ipc_dispatch.generated.h  (server opcode table)
+#
+# Each client attaches one 2 MiB SHM page: camera_status_t at offset 0 and the
+# packed 1280x720 RAW10 frame at offset 4096.
+
+apiVersion: osa/v0
+kind: Binding
+id: camera.ipc
+interface: camera.v1
+binding: ipc
+language: c
+toolchain: c
+endpoint: OA_EP_CAMERA
+prefix: camera_ipc
+dispatch_type: camera_ipc_op_t
+dispatch_symbol: g_camera_ipc_dispatch
+dispatch_count: CAMERA_IPC_DISPATCH_COUNT
+include: [oa_ipc.h, camera_ipc.h]
+policy:
+  wire_header: camera_ipc_wire.generated.h
+  transport: camera_call
+  invalid: CAMERA_IPC_INVALID
+operations:
+  - name: attach
+    op: CAMERA_IPC_OP_ATTACH
+    handler: op_attach
+    args:
+      - { name: magic, type: u32, word: 0, c_type: unsigned long }
+      - { name: version, type: u32, word: 1, c_type: unsigned long }
+      - { name: cap, type: cap, c_type: unsigned int }
+    result: { type: i32, word: 0 }
+    client:
+      name: camera_ipc_attach
+      params: [magic, version, cap]
+      result: { kind: status }
+
+  - name: init
+    op: CAMERA_IPC_OP_INIT
+    handler: op_init
+    args: []
+    result: { type: i32, word: 0 }
+    client:
+      name: camera_ipc_init
+      params: []
+      result: { kind: word, word: 0 }
+
+  - name: get_status
+    op: CAMERA_IPC_OP_GET_STATUS
+    handler: op_get_status
+    args: []
+    result: { type: i32, word: 0 }
+    client:
+      name: camera_ipc_get_status
+      params: []
+      result: { kind: status }
+
+  - name: set_streaming
+    op: CAMERA_IPC_OP_SET_STREAMING
+    handler: op_set_streaming
+    args:
+      - { name: enable, type: u32, word: 0, c_type: unsigned int }
+    result: { type: i32, word: 0 }
+    client:
+      name: camera_ipc_set_streaming
+      params: [enable]
+      result: { kind: word, word: 0 }
+
+  - name: capture_raw10
+    op: CAMERA_IPC_OP_CAPTURE_RAW10
+    handler: op_capture_raw10
+    args:
+      - { name: cap, type: u32, word: 0, c_type: unsigned int }
+    result: { type: i32, word: 0 }
+    client:
+      name: camera_ipc_capture_raw10
+      params: [cap]
+      result: { kind: word, word: 0 }
+
+  - name: set_param
+    op: CAMERA_IPC_OP_SET_PARAM
+    handler: op_set_param
+    args:
+      - { name: param, type: u32, word: 0, c_type: unsigned int }
+      - { name: value, type: u32, word: 1, c_type: unsigned int }
+    result: { type: i32, word: 0 }
+    client:
+      name: camera_ipc_set_param
+      params: [param, value]
+      result: { kind: word, word: 0 }

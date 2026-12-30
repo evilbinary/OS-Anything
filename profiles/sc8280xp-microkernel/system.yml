@@ -41,6 +41,10 @@ verify:
     - "[oa] mk smp user cpu1"
     - "[console] microkernel console online"
     - "[clock] microkernel clock online"
+    - "[sound] service online"
+    - "[bt] service online"
+    - "[camera] service online"
+    - "[power] service online"
     - "[vfs] microkernel vfs online"
     - "[init] microkernel service manager"
     - "[init] services ready"
@@ -152,28 +156,44 @@ assembly:
       interfaces: [gpu.v1, gpu-low.v1]
     snd0:
       component: snd-sc8280xp@0.1.0
-      domain: sound-test
+      domain: sound
+      endpoint: 21
       interfaces: [audio.v1]
+    audiosvc:
+      component: services/audio@0.1.0
+      domain: sound
     bt0:
       component: bt-sc8280xp@0.1.0
-      domain: bt-test
+      domain: bt
+      endpoint: 22
       interfaces: [bluetooth.v1]
+    btsvc:
+      component: services/bluetooth@0.1.0
+      domain: bt
     cam0:
       component: camera-sc8280xp@0.1.0
-      domain: camera-test
+      domain: camera
+      endpoint: 23
       interfaces: [camera.v1]
+    camsvc:
+      component: services/camera@0.1.0
+      domain: camera
     gpio0:
       component: gpio-sc8280xp@0.1.0
-      domain: camera-test
+      domain: camera
       interfaces: [gpio.v1]
     i2c0:
       component: i2c-sc8280xp@0.1.0
-      domain: camera-test
+      domain: camera
       interfaces: [i2c.v1]
     pwr0:
       component: power-gaokun3@0.1.0
-      domain: power-test
+      domain: power
+      endpoint: 24
       interfaces: [power.v1]
+    pwrsvc:
+      component: services/power@0.1.0
+      domain: power
     input0:
       component: input-usb-ipc@0.1.0
       domain: xserver
@@ -213,6 +233,26 @@ assembly:
       embed: true
       endpoint: 2
       grants: [1, 5]
+      startup: true
+    sound:
+      component: system/sound
+      embed: true
+      grants: [1, 2, 4, 5]
+      startup: true
+    bt:
+      component: system/bt
+      embed: true
+      grants: [1, 2, 4, 5]
+      startup: true
+    camera:
+      component: system/camera
+      embed: true
+      grants: [1, 2, 4, 5]
+      startup: true
+    power:
+      component: system/power
+      embed: true
+      grants: [1, 2, 4, 5]
       startup: true
     init:
       component: init
@@ -256,6 +296,9 @@ assembly:
       grants: [1, 4, 5]
     power-test:
       component: power-test
+      grants: [1, 4, 5]
+    mp3-player:
+      component: mp3-player
       grants: [1, 4, 5]
     dev:
       component: system/dev
@@ -312,10 +355,15 @@ assembly:
     - { from: nvme, requires: block.v1, to: nvme0 }
     - { from: nvme, requires: block-service.v1, to: blocksvc_nvme }
     - { from: nvme-test, requires: block.v1, to: nvme0 }
-    - { from: sound-test, requires: audio.v1, to: snd0, binding: direct }
-    - { from: bt-test, requires: bluetooth.v1, to: bt0, binding: direct }
-    - { from: camera-test, requires: camera.v1, to: cam0, binding: direct }
-    - { from: power-test, requires: power.v1, to: pwr0, binding: direct }
+    - { from: sound, requires: audio-service.v1, to: audiosvc }
+    - { from: bt, requires: bluetooth-service.v1, to: btsvc }
+    - { from: camera, requires: camera-service.v1, to: camsvc }
+    - { from: power, requires: power-service.v1, to: pwrsvc }
+    - { from: sound-test, requires: audio.v1, to: snd0 }
+    - { from: bt-test, requires: bluetooth.v1, to: bt0 }
+    - { from: camera-test, requires: camera.v1, to: cam0 }
+    - { from: power-test, requires: power.v1, to: pwr0 }
+    - { from: mp3-player, requires: audio.v1, to: snd0 }
     - { from: cam0, requires: gpio.v1, to: gpio0, binding: direct }
     - { from: cam0, requires: i2c.v1, to: i2c0, binding: direct }
     - { from: pwr0, requires: gpio.v1, to: gpio0, binding: direct }
@@ -363,6 +411,7 @@ build:
     - { path: bin/bt-test, app: bt-test }
     - { path: bin/camera-test, app: camera-test }
     - { path: bin/power-test, app: power-test }
+    - { path: bin/mp3-player, app: mp3-player }
     - { path: etc/firmware/qcadsp8280.mbn, source: components/drivers/snd-sc8280xp/firmware/adsp/qcadsp8280.mbn }
     - { path: etc/firmware/wcnhpbtfw21.tlv, source: components/drivers/bt-sc8280xp/firmware/qca/wcnhpbtfw21.tlv }
     - { path: etc/firmware/wcnhpnv21g.bin, source: components/drivers/bt-sc8280xp/firmware/qca/wcnhpnv21g.bin }

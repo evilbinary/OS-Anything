@@ -228,6 +228,100 @@ static long kernel_monotonic_ms(void) {
     return (long)((timer_ticks() * 1000ULL) / freq);
 }
 
+static long kernel_phys(const void *va) {
+    return (long)(unsigned long)va;
+}
+
+static long kernel_map_identity(unsigned long pa, unsigned long size) {
+    if (pa == 0 || size == 0) {
+        return OA_EINVAL;
+    }
+    return (long)pa;
+}
+
+static long kernel_unmap_phys(unsigned long va, unsigned long size) {
+    (void)va;
+    (void)size;
+    return 0;
+}
+
+static long kernel_dma_alloc(unsigned long size, unsigned long align) {
+    if (size == 0) {
+        return OA_EINVAL;
+    }
+    unsigned long page = pmm_page_size();
+    if (page == 0) {
+        page = 4096UL;
+    }
+    if (align == 0) {
+        align = page;
+    }
+    if ((align & (align - 1UL)) != 0) {
+        return OA_EINVAL;
+    }
+    unsigned long pages = (size + page - 1UL) / page;
+    unsigned long align_pages = (align + page - 1UL) / page;
+    if (align_pages == 0) {
+        align_pages = 1;
+    }
+    void *mem = pmm_alloc_contiguous_aligned(pages, align_pages);
+    if (!mem) {
+        return OA_ENOMEM;
+    }
+    memset(mem, 0, pages * page);
+    return (long)(unsigned long)mem;
+}
+
+static long kernel_cache_flush(unsigned long va, unsigned long size) {
+    if (va == 0 || size == 0) {
+        return OA_EINVAL;
+    }
+    cpu_cache_clean_range(va, va + size);
+    cpu_cache_invalidate_range(va, va + size);
+    cpu_barrier();
+    return 0;
+}
+
+static void kernel_delay_us(unsigned long microseconds) {
+    unsigned long long freq = cpu_counter_freq();
+    if (freq == 0) {
+        for (volatile unsigned long i = 0; i < microseconds * 16UL; i++) {
+        }
+        return;
+    }
+    unsigned long long ticks =
+        (freq * (unsigned long long)microseconds + 999999ULL) / 1000000ULL;
+    unsigned long long start = cpu_counter_read();
+    while ((unsigned long long)(cpu_counter_read() - start) < ticks) {
+        cpu_barrier();
+    }
+}
+
+static long kernel_sleep_ticks(unsigned long ticks) {
+    if (ticks == 0) {
+        return 0;
+    }
+    kernel_delay_us(ticks * 1000UL);
+    return 0;
+}
+
+static long kernel_spin_delay_us(unsigned long microseconds) {
+    kernel_delay_us(microseconds);
+    return 0;
+}
+
+static long kernel_secure_call(unsigned long call, unsigned long info,
+                               unsigned long a, unsigned long b,
+                               unsigned long c, unsigned long *out) {
+    (void)call;
+    (void)info;
+    (void)a;
+    (void)b;
+    (void)c;
+    (void)out;
+    return OA_ENOTSUP;
+}
+
 static const oa_runtime_backend_t g_kernel_backend = {
     .size = sizeof(oa_runtime_backend_t),
     .console_puts = kernel_console_puts,
@@ -235,6 +329,16 @@ static const oa_runtime_backend_t g_kernel_backend = {
     .console_write_async = kernel_console_write,
     .monotonic_ms = kernel_monotonic_ms,
     .clock_get = kernel_monotonic_ms,
+    .sleep_ticks = kernel_sleep_ticks,
+    .phys = kernel_phys,
+    .map_device = kernel_map_identity,
+    .map_noncache = kernel_map_identity,
+    .map_phys = kernel_map_identity,
+    .dma_alloc = kernel_dma_alloc,
+    .unmap_phys = kernel_unmap_phys,
+    .cache_flush = kernel_cache_flush,
+    .secure_call = kernel_secure_call,
+    .spin_delay_us = kernel_spin_delay_us,
 };
 
 const oa_runtime_backend_t *runtime_backend_provider(void) {

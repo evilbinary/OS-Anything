@@ -92,6 +92,10 @@ implementations:
       - backend/ipc/src/net.c
       - backend/ipc/src/gpio.c
       - backend/ipc/src/fan.c
+      - backend/ipc/src/audio.c
+      - backend/ipc/src/bluetooth.c
+      - backend/ipc/src/camera.c
+      - backend/ipc/src/power.c
       - backend/ipc/src/gpu.c
       - backend/ipc/src/gpu_low.c
       - backend/ipc/src/service.c

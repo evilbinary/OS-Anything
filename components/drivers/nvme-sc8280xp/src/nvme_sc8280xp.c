@@ -904,3 +904,62 @@ const oa_block_ops_t nvme_sc8280xp_ops = {
     .write = nvme_ops_write,
     .flush = nvme_ops_flush,
 };
+
+#ifndef OA_BLOCK_OPS_ONLY
+#define NVME_BLOCK_HANDLES 2
+
+static int g_nvme_block_handles[NVME_BLOCK_HANDLES];
+
+static int nvme_block_handle_valid(int dev) {
+    return dev >= 0 && dev < NVME_BLOCK_HANDLES && g_nvme_block_handles[dev];
+}
+
+int block_open(const char *name) {
+    (void)name;
+    if (nvme_ops_init(0) != 0) {
+        return -2;
+    }
+    for (int i = 0; i < NVME_BLOCK_HANDLES; i++) {
+        if (!g_nvme_block_handles[i]) {
+            g_nvme_block_handles[i] = 1;
+            return i;
+        }
+    }
+    return -12;
+}
+
+int block_close(int dev) {
+    if (!nvme_block_handle_valid(dev)) {
+        return -22;
+    }
+    g_nvme_block_handles[dev] = 0;
+    return 0;
+}
+
+unsigned long long block_capacity(int dev) {
+    return nvme_block_handle_valid(dev) ? nvme_ops_capacity(0) : 0;
+}
+
+int block_read(int dev, unsigned long long lba, unsigned int count,
+               unsigned char *buf) {
+    if (!nvme_block_handle_valid(dev)) {
+        return -22;
+    }
+    return nvme_ops_read(0, lba, count, buf);
+}
+
+int block_write(int dev, unsigned long long lba, unsigned int count,
+                const unsigned char *buf) {
+    if (!nvme_block_handle_valid(dev)) {
+        return -22;
+    }
+    return nvme_ops_write(0, lba, count, buf);
+}
+
+int block_flush(int dev) {
+    if (!nvme_block_handle_valid(dev)) {
+        return -22;
+    }
+    return nvme_ops_flush(0);
+}
+#endif /* OA_BLOCK_OPS_ONLY */

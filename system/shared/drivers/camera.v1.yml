@@ -60,7 +60,7 @@ methods:
   - name: camera_capture_raw10
     summary: 采集一帧 1280x720 packed RAW10 到 dst。
     inputs:
-      - { name: dst, type: "void*" }
+      - { name: dst, type: "u8*" }
       - { name: cap, type: u32 }
     output: i32
     side_effects: external

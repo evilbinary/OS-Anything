@@ -1,0 +1,35 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: bt
+role: app
+version: 0.1.0
+status: experimental
+description: "EL0 蓝牙服务进程入口：链接 services/bluetooth 核心与 bt-sc8280xp 驱动，注册 bt 服务并循环处理 bluetooth.v1 IPC 请求。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: [bluetooth-service.v1, runtime.v1]
+
+architectures: [arm64]
+
+compatibility:
+  families: microkernel
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/main.c
+    bindings: [ipc]
+    description: 微内核 EL0 蓝牙服务进程
+    user:
+      source: src/main.c
