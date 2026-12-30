@@ -370,6 +370,9 @@ implementations:
       - $third_party/src/misc/uname.c
       - $third_party/src/misc/getrusage.c
       - $third_party/src/misc/ioctl.c
+      - $third_party/src/mman/mlock.c
+      - $third_party/src/termios/tcgetattr.c
+      - $third_party/src/termios/tcsetattr.c
       - $third_party/src/misc/setpriority.c
       - $third_party/src/temp/mkstemps.c
       - $third_party/src/temp/mkostemps.c

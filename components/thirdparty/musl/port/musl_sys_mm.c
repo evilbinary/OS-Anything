@@ -171,6 +171,10 @@ int __madvise(void *addr, size_t len, int advice) {
     return 0;
 }
 
+__attribute__((__weak__)) int madvise(void *addr, size_t len, int advice) {
+    return __madvise(addr, len, advice);
+}
+
 void __vm_wait(void) {
 }
 
