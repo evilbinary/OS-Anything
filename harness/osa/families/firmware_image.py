@@ -333,6 +333,8 @@ def _find_clang_builtins(env: dict, clang: str | None,
     """
     if not clang:
         return None
+    if arch == "arm64":
+        arch = "aarch64"
     targets = {
         "arm": "arm-none-eabi",
         "aarch64": "aarch64-none-elf",
