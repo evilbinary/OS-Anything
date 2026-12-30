@@ -1,0 +1,59 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: virtio-snd
+role: driver
+version: 0.1.0
+status: experimental
+description: "QEMU virtio-mmio modern 声卡驱动（audio.v1）：扫描 virtio-snd 槽位，初始化 control/event/tx/rx 队列，查询并配置 48 kHz 立体声 S16_LE PCM 流，轮询 TX 队列完成并支持软件音量与 drain/stop。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu]
+toolchains: [aarch64-none-elf]
+
+provides: [audio.v1]
+requires: [runtime.v1]
+
+protocol: audio
+matches:
+  - "mmio:0x0a000000"
+resources:
+  mmio: true
+  mmio_size: 0x4000
+  irq: 0
+  dma: true
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+tests:
+  - id: virtio-snd-unit
+    source: tests/test_virtio_snd.c
+    sources:
+      - src/virtio-snd.c
+    include:
+      - ../../common/include
+    defines:
+      - OA_VIRTIO_SND_TEST
+      - OA_AUDIO_OPS_ONLY
+    timeout: 30
+
+implementations:
+  default:
+    source: src/virtio-snd.c
+    include:
+      - ../../common/include
+    description: QEMU virtio-snd audio.v1 playback driver
+    user:
+      source: src/virtio-snd.c
+      include:
+        - ../../common/include

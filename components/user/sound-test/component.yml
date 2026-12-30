@@ -9,11 +9,11 @@ id: sound-test
 role: app
 version: 0.1.0
 status: experimental
-description: "SC8280XP 扬声器测试：直接链接 snd-sc8280xp 驱动，启动 ADSP/LPASS/SoundWire/WSA8835，播放 1 秒 440 Hz 立体声测试音并写入 /fat/SOUND_TEST.TXT。"
+description: "audio.v1 扬声器测试：通过 audio 服务/驱动播放 1 秒 440 Hz 立体声 48 kHz 测试音并写入 /fat/SOUND_TEST.TXT（QEMU virtio-snd 与 SC8280XP 通用）。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [metal]
+targets: [qemu, metal]
 toolchains: [aarch64-none-elf]
 
 provides: []

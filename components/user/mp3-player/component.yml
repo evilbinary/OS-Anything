@@ -13,7 +13,7 @@ description: "EL0 音频播放器：通过 audio.v1 播放 48 kHz 立体声 S16_
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [metal]
+targets: [qemu, metal]
 toolchains: [aarch64-none-elf]
 
 provides: []

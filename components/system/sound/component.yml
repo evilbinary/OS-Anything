@@ -9,11 +9,11 @@ id: sound
 role: app
 version: 0.1.0
 status: experimental
-description: "EL0 sound 服务进程入口：链接 services/audio 核心与 snd-sc8280xp 驱动，注册 sound 服务并循环处理 audio.v1 IPC 请求，同时持续推进音频状态机。"
+description: "EL0 sound 服务进程入口：链接 services/audio 核心与 audio.v1 驱动，注册 sound 服务并循环处理 audio.v1 IPC 请求，同时持续推进音频状态机。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [metal]
+targets: [qemu, metal]
 toolchains: [aarch64-none-elf]
 
 provides: []
