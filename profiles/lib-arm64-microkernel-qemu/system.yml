@@ -88,6 +88,8 @@ verify:
     sleep 1000
     spawn thirdparty-term-test
     sleep 500
+    spawn sdl2-test
+    sleep 1000
 
   artifacts:
     - path: /ext2/lvgl-ui.png
@@ -294,6 +296,13 @@ verify:
     - "oa> spawn thirdparty-term-test"
     - "[thirdparty-term-test] ncurses 5.7.20081102"
     - "[thirdparty-term-test] ok"
+    - "oa> spawn sdl2-test"
+    - "[sdl2-test] version 2.0.20"
+    - "[sdl2-test] window 320x180"
+    - "[sdl2-test] image ok"
+    - "[sdl2-test] ttf ok"
+    - "[sdl2-test] gfx ok"
+    - "[sdl2-test] ok"
 
 assembly:
   defaults:
@@ -420,6 +429,9 @@ assembly:
     thirdparty-term-test:
       component: thirdparty-term-test
       grants: [1, 4, 5]
+    sdl2-test:
+      component: sdl2-test
+      grants: [1, 4, 5]
   links:
     - { from: sound, requires: audio-service.v1, to: audiosvc }
     - { from: sound-test, requires: audio.v1, to: snd0 }
@@ -431,7 +443,7 @@ policy:
 build:
   reproducible: true
   embed_all_users: false
-  user_libs: [iface, runtime-core, runtime-user, service-core, musl, libcairo, libfreetype, libpixman, libxml2, libpng, zlib, libwebp, libjpeg, cjson, lz4, lua, libffi, libcmocka, libuuid, libevdev, libmtdev, libudev, libxkbcommon, libwayland, libinput, libncurses, lvgl, yui, minimp3]
+  user_libs: [iface, runtime-core, runtime-user, service-core, musl, libcairo, libfreetype, libpixman, libxml2, libpng, zlib, libwebp, libjpeg, cjson, lz4, lua, libffi, libcmocka, libuuid, libevdev, libmtdev, libudev, libxkbcommon, libwayland, libinput, libncurses, libgui, libsdl2, libsdl2-image, libsdl2-ttf, libsdl2-gfx, lvgl, yui, minimp3]
   user_files:
     - { path: bin/console, app: console }
     - { path: bin/clock, app: clock }
@@ -456,6 +468,7 @@ build:
     - { path: bin/thirdparty-gfx-test, app: thirdparty-gfx-test }
     - { path: bin/thirdparty-input-test, app: thirdparty-input-test }
     - { path: bin/thirdparty-term-test, app: thirdparty-term-test }
+    - { path: bin/sdl2-test, app: sdl2-test }
     - { path: notelf, text: "not an OS-Anything ELF\n" }
 
 
