@@ -256,6 +256,9 @@ third_party:
 - 支持 `.zip` / `.tar` / `.tar.gz` / `.tgz` / `.tar.xz`，`strip` 表示解压时去掉的顶层目录数；tar 包里的符号链接/特殊条目会被安全忽略。
 - 可选 `patches` 列出 unified diff 文件路径（相对组件目录），解压后按顺序
   用纯 Python 应用补丁；补丁内容参与缓存键。
+- 可选 `overlay` 列出 overlay 目录（相对组件目录），目录内容在解压/补丁后
+  按相对路径合并进源码根，适合提交生成的配置头、协议代码或 bison/gperf 产物；
+  overlay 内容同样参与缓存键。
 - 组件实现的 `source` / `sources` / `include` 可以用 `$third_party/<relpath>`
   引用解压后的文件，例如 `$third_party/src/core/init.c` 和
   `$third_party/src/include`。
@@ -289,7 +292,7 @@ fake virtio-mmio 传输与 DMA 钩子，覆盖队列初始化、control 命令�
 把 `sound` 服务与 `system/sound` 编译进 EL0 进程，并由 `sound-test`、`mp3-player`
 经 `audio-service.v1` IPC 播放验证。
 
-`components/thirdparty/libpng/` 与 `zlib/`、`cjson/`、`lz4/`、`lua/`、`libjpeg/`、`libwebp/`、`libffi/`、`libpixman/`、`libcmocka/`、`libuuid/`、`libfreetype/`、`libxml2/`、`libcairo/` 等展示了 ymake 第三方库接入：`ya.py` 保持 YiYiYa `eggs/` 兼容的普通目标脚本（`target`/`set_kind`/`add_packages(get_config('default_libc'))`/`add_deps("zlib")`/`add_files`/`add_cflags`/`add_includedirs`），不写项目脚手架；`components/thirdparty/ymake_build.py <component-dir>` 自动从 `component.yml` 的 `third_party` 获取源码、在提取源码根生成 project wrapper（工具链、`ARCH_CFLAGS`、`default_libc=musl`、依赖目标），并把组件 `ya.py` 原样复制为 `osa_targets.py` 执行。组件 `prebuild` 调用该入口，产出的 `$cache/thirdparty/<id>/osa-libs/lib<target>.a` 通过 `build.user_libs` 的 `user.archives` 自动链接到所有用户程序。依赖库若已有 `components/thirdparty/<dep>/deps.py` 就复用（如 `musl`、`zlib`）；其余 `add_deps("png")`/`add_deps("freetype")` 等由 `ymake_build.py` 扫描同级组件的 `ya.py` target 和 `component.yml` 公开 include，自动生成头文件依赖 target，不需要为每个库重复写源文件清单；`port/` 放私有配置头，`include/` 放生成的公开头。QuickJS 2021-03-27 也已作为组件移植并成功构建 `libquickjs.a`，但它与当前 YUI 内嵌的 mquickjs 共用 `JS_*`/`cutils` 符号，暂未加入同时链接 YUI 的 profile 的 `user_libs`。
+`components/thirdparty/libpng/` 与 `zlib/`、`cjson/`、`lz4/`、`lua/`、`libjpeg/`、`libwebp/`、`libffi/`、`libpixman/`、`libcmocka/`、`libuuid/`、`libfreetype/`、`libxml2/`、`libcairo/`、`libevdev/`、`libmtdev/`、`libudev/`、`libxkbcommon/`、`libwayland/`、`libinput/`、`libncurses/` 等展示了 ymake 第三方库接入：`ya.py` 保持 YiYiYa `eggs/` 兼容的普通目标脚本（`target`/`set_kind`/`add_packages(get_config('default_libc'))`/`add_deps("zlib")`/`add_files`/`add_cflags`/`add_includedirs`），不写项目脚手架；`components/thirdparty/ymake_build.py <component-dir>` 自动从 `component.yml` 的 `third_party` 获取源码、在提取源码根生成 project wrapper（工具链、`ARCH_CFLAGS`、`default_libc=musl`、依赖目标），并把组件 `ya.py` 原样复制为 `osa_targets.py` 执行。组件 `prebuild` 调用该入口，产出的 `$cache/thirdparty/<id>/osa-libs/lib<target>.a` 通过 `build.user_libs` 的 `user.archives` 自动链接到所有用户程序。依赖库若已有 `components/thirdparty/<dep>/deps.py` 就复用（如 `musl`、`zlib`）；其余 `add_deps("png")`/`add_deps("freetype")` 等由 `ymake_build.py` 扫描同级组件的 `ya.py` target 和 `component.yml` 公开 include，自动生成头文件依赖 target，不需要为每个库重复写源文件清单；`port/` 放私有配置头，`include/` 放生成的公开头。QuickJS 2021-03-27 也已作为组件移植并成功构建 `libquickjs.a`，但它与当前 YUI 内嵌的 mquickjs 共用 `JS_*`/`cutils` 符号，暂未加入同时链接 YUI 的 profile 的 `user_libs`。
 
 `third_party.urls` 的条目可以是镜像 URL，也可以是本地目录路径（或
 `file://` 目录 URI）；本地目录会直接复制到 `.cache/third_party` 并跳过
