@@ -193,6 +193,10 @@ RT_LONG(exec_image_args,
         (const void *elf, unsigned long size, const char *name,
          char *const argv[]),
         (elf, size, name, argv))
+RT_LONG(exec_image_begin, (unsigned long max_size, const char *name),
+        (max_size, name))
+RT_LONG(exec_image_write, (const void *data, unsigned long len), (data, len))
+RT_LONG(exec_image_commit, (void), ())
 void rt_exit(int code) {
     const oa_runtime_backend_t *rt_b = rt_backend();
     if (rt_b && rt_b->exit) {

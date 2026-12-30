@@ -358,6 +358,19 @@ long mk_exec_image(const void *elf, unsigned long size, const char *name) {
     return mk_exec_image_args(elf, size, name, 0);
 }
 
+long mk_exec_image_begin(unsigned long max_size, const char *name) {
+    return mk_syscall6(MK_SYS_EXEC_BEGIN, (long)max_size, (long)name, 0, 0,
+                       0, 0);
+}
+
+long mk_exec_image_write(const void *data, unsigned long len) {
+    return mk_syscall6(MK_SYS_EXEC_WRITE, (long)data, (long)len, 0, 0, 0, 0);
+}
+
+long mk_exec_image_commit(void) {
+    return mk_syscall6(MK_SYS_EXEC_COMMIT, 0, 0, 0, 0, 0, 0);
+}
+
 long mk_exec_image_args(const void *elf, unsigned long size,
                         const char *name, char *const argv[]) {
     return mk_syscall6(MK_SYS_EXEC_IMAGE, (long)elf, (long)size,

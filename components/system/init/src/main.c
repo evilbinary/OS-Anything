@@ -117,6 +117,9 @@ static int service_ready(const char *name) {
 }
 
 #define INIT_APP_MAX (48UL * 1024UL * 1024UL)
+#define INIT_APP_CHUNK (64UL * 1024UL)
+
+static unsigned char g_app_chunk[INIT_APP_CHUNK];
 
 static long spawn_app_file(const char *name) {
     char path[64];
@@ -134,20 +137,41 @@ static long spawn_app_file(const char *name) {
     if (fd < 0) {
         return fd;
     }
-    long buf = rt_mmap(0, (long)INIT_APP_MAX,
-                       OA_PROT_READ | OA_PROT_WRITE, 0, -1, 0);
-    if (buf <= 0) {
+    long rc = rt_exec_image_begin(INIT_APP_MAX, name);
+    if (rc < 0) {
         (void)fs_close((int)fd);
-        return buf < 0 ? buf : -12;
+        return rc;
     }
-    long total = fs_bulk_read((int)fd, (void *)buf, INIT_APP_MAX);
+    unsigned long total = 0;
+    while (total < INIT_APP_MAX) {
+        unsigned long want = INIT_APP_MAX - total;
+        if (want > INIT_APP_CHUNK) {
+            want = INIT_APP_CHUNK;
+        }
+        long got = fs_bulk_read((int)fd, g_app_chunk, want);
+        if (got < 0) {
+            rc = got;
+            break;
+        }
+        if (got == 0) {
+            break;
+        }
+        long written =
+            rt_exec_image_write(g_app_chunk, (unsigned long)got);
+        if (written < 0) {
+            rc = written;
+            break;
+        }
+        total += (unsigned long)got;
+    }
     (void)fs_close((int)fd);
-    long pid = total > 0
-                   ? rt_exec_image((const void *)buf, (unsigned long)total,
-                                   name)
-                   : (total < 0 ? total : -22);
-    (void)rt_munmap(buf, (long)INIT_APP_MAX);
-    return pid;
+    if (rc < 0) {
+        return rc;
+    }
+    if (total == 0) {
+        return -22;
+    }
+    return rt_exec_image_commit();
 }
 
 int main(void) {

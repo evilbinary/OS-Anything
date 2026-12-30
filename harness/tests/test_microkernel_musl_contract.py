@@ -56,7 +56,7 @@ class MicrokernelMuslContractTest(unittest.TestCase):
 
     def test_microkernel_syscall_contract(self) -> None:
         iface = spec.load_interface(ROOT, "mk.syscall.v1")
-        self.assertEqual(iface.get("version"), "1.1.0")
+        self.assertEqual(iface.get("version"), "1.2.0")
         methods = {m["name"] for m in iface.get("methods") or []}
         self.assertEqual(methods, {"mk_syscall_init", "mk_exit_current"})
         header = (spec.component_dir(ROOT, "syscall-mk") / "include" /
@@ -71,6 +71,9 @@ class MicrokernelMuslContractTest(unittest.TestCase):
             "MK_SYS_BRK",
             "MK_SYS_SIGTAKE",
             "MK_SYS_EXEC_TAKE",
+            "MK_SYS_EXEC_BEGIN",
+            "MK_SYS_EXEC_WRITE",
+            "MK_SYS_EXEC_COMMIT",
         ):
             self.assertIn(symbol, header)
         impl = (spec.load_component(ROOT, "syscall-mk").get("implementations")
@@ -90,6 +93,9 @@ class MicrokernelMuslContractTest(unittest.TestCase):
             "aspace_mmap_private",
             "aspace_protect",
             "aspace_unmap",
+            "sys_exec_stream_begin",
+            "sys_exec_stream_write",
+            "sys_exec_stream_commit",
         ):
             self.assertIn(symbol, src)
 

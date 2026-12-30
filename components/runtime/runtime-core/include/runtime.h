@@ -150,6 +150,9 @@ typedef struct oa_runtime_backend {
     long (*exec_image)(const void *elf, unsigned long size, const char *name);
     long (*exec_image_args)(const void *elf, unsigned long size,
                             const char *name, char *const argv[]);
+    long (*exec_image_begin)(unsigned long max_size, const char *name);
+    long (*exec_image_write)(const void *data, unsigned long len);
+    long (*exec_image_commit)(void);
     void (*exit)(int code);
 
     /* core.mem */
@@ -226,6 +229,11 @@ long rt_spawn_user(const char *name, long uid);
 long rt_exec_image(const void *elf, unsigned long size, const char *name);
 long rt_exec_image_args(const void *elf, unsigned long size,
                         const char *name, char *const argv[]);
+/* Stream a file-backed ELF into the kernel without one large contiguous
+ * userspace buffer; begin sets the maximum accepted size. */
+long rt_exec_image_begin(unsigned long max_size, const char *name);
+long rt_exec_image_write(const void *data, unsigned long len);
+long rt_exec_image_commit(void);
 void rt_exit(int code) __attribute__((noreturn));
 long rt_mmap(long addr, long len, long prot, long flags, long fd, long off);
 long rt_munmap(long addr, long len);

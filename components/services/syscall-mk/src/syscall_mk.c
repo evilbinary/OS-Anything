@@ -1187,6 +1187,17 @@ static unsigned char g_exec_image[MK_EXEC_MAX] __attribute__((aligned(16)));
 static char g_exec_argv[MK_EXEC_ARGS_MAX][MK_EXEC_ARG_LEN];
 static char g_exec_envp[MK_EXEC_ARGS_MAX][MK_EXEC_ARG_LEN];
 static int g_exec_pending;
+static int g_exec_stream_owner;
+static unsigned long g_exec_stream_limit;
+static unsigned long g_exec_stream_written;
+static char g_exec_stream_name[OA_PROCESS_NAME_MAX];
+
+static void exec_stream_reset(void) {
+    g_exec_stream_owner = 0;
+    g_exec_stream_limit = 0;
+    g_exec_stream_written = 0;
+    g_exec_stream_name[0] = 0;
+}
 
 int mk_syscall_take_exec_pending(void) {
     int pending = g_exec_pending;
@@ -1317,6 +1328,80 @@ static long sys_exec_image(long elf, long size, long name_ptr, long argv_ptr,
     }
     return task_spawn_elf(g_exec_image, (unsigned long)size, name,
                           argv_ptrs, argc);
+}
+
+static long sys_exec_stream_begin(long max_size, long name_ptr, long a2,
+                                  long a3, long a4, long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = process_current();
+    if (pid <= 0 || max_size <= 0 ||
+        (unsigned long)max_size > MK_EXEC_MAX ||
+        !user_range_ok((const void *)name_ptr, 1)) {
+        return -22;
+    }
+    if (g_exec_stream_owner != 0 && g_exec_stream_owner != pid) {
+        return -16;
+    }
+    char name[OA_PROCESS_NAME_MAX];
+    if (copy_user_name(name, sizeof(name), (const void *)name_ptr) != 0) {
+        return -22;
+    }
+    exec_stream_reset();
+    g_exec_stream_owner = pid;
+    g_exec_stream_limit = (unsigned long)max_size;
+    memcpy(g_exec_stream_name, name, sizeof(g_exec_stream_name));
+    g_exec_stream_name[sizeof(g_exec_stream_name) - 1] = 0;
+    return 0;
+}
+
+static long sys_exec_stream_write(long data, long len, long a2, long a3,
+                                  long a4, long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = process_current();
+    if (pid <= 0 || g_exec_stream_owner != pid || len <= 0) {
+        return -22;
+    }
+    unsigned long n = (unsigned long)len;
+    if (g_exec_stream_written > g_exec_stream_limit ||
+        n > g_exec_stream_limit - g_exec_stream_written) {
+        return -12;
+    }
+    if (!user_range_ok((const void *)data, n)) {
+        return -14;
+    }
+    if (copy_from_user(g_exec_image + g_exec_stream_written,
+                       (const void *)data, n) != 0) {
+        return -14;
+    }
+    g_exec_stream_written += n;
+    return (long)n;
+}
+
+static long sys_exec_stream_commit(long a0, long a1, long a2, long a3,
+                                   long a4, long a5) {
+    (void)a0;
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = process_current();
+    if (pid <= 0 || g_exec_stream_owner != pid ||
+        g_exec_stream_written == 0) {
+        return -22;
+    }
+    unsigned long size = g_exec_stream_written;
+    char name[OA_PROCESS_NAME_MAX];
+    memcpy(name, g_exec_stream_name, sizeof(name));
+    name[sizeof(name) - 1] = 0;
+    exec_stream_reset();
+    return task_spawn_elf(g_exec_image, size, name, 0, 0);
 }
 
 static long sys_app_image(long name_ptr, long buf_ptr, long len, long a3,
@@ -2217,6 +2302,9 @@ int mk_syscall_init(void) {
         syscall_register(MK_SYS_POWEROFF, sys_poweroff) != 0 ||
         syscall_register(MK_SYS_PHYS, sys_phys) != 0 ||
         syscall_register(MK_SYS_EXEC_IMAGE, sys_exec_image) != 0 ||
+        syscall_register(MK_SYS_EXEC_BEGIN, sys_exec_stream_begin) != 0 ||
+        syscall_register(MK_SYS_EXEC_WRITE, sys_exec_stream_write) != 0 ||
+        syscall_register(MK_SYS_EXEC_COMMIT, sys_exec_stream_commit) != 0 ||
         syscall_register(MK_SYS_KILL, sys_kill) != 0 ||
         syscall_register(MK_SYS_CAP_GRANT, sys_cap_grant) != 0 ||
         syscall_register(MK_SYS_CAP_REVOKE, sys_cap_revoke) != 0 ||

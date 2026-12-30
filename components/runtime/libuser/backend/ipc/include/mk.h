@@ -87,6 +87,11 @@ long mk_reboot(void);
 long mk_exec_image(const void *elf, unsigned long size, const char *name);
 long mk_exec_image_args(const void *elf, unsigned long size,
                         const char *name, char *const argv[]);
+/* Stream an ELF image into the kernel in chunks; max_size bounds the total
+ * bytes accepted by write and commit spawns from the collected image. */
+long mk_exec_image_begin(unsigned long max_size, const char *name);
+long mk_exec_image_write(const void *data, unsigned long len);
+long mk_exec_image_commit(void);
 void mk_yield(void);
 void mk_exit(int code) __attribute__((noreturn));
 

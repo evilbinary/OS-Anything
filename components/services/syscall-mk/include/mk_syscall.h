@@ -153,6 +153,9 @@
 #define MK_SYS_SECURE_CALL 80
 #define MK_SYS_SHM_PHYS 81
 #define MK_SYS_SMP_DEBUG 82
+#define MK_SYS_EXEC_BEGIN 83
+#define MK_SYS_EXEC_WRITE 84
+#define MK_SYS_EXEC_COMMIT 85
 
 void mk_klog_text(const char *text, unsigned long len);
 
