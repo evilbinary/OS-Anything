@@ -608,6 +608,22 @@ implementations:
       - $third_party/src/malloc/replaced.c
       - $third_party/src/setjmp/aarch64/setjmp.s
       - $third_party/src/setjmp/aarch64/longjmp.s
+      - $third_party/src/time/clock.c
+      - $third_party/src/time/difftime.c
+      - $third_party/src/time/mktime.c
+      - $third_party/src/locale/strcoll.c
+      - $third_party/src/locale/strxfrm.c
+      - $third_party/src/stdio/tmpfile.c
+      - $third_party/src/stdio/tmpnam.c
+      - $third_party/src/stdio/freopen.c
+      - $third_party/src/math/acos.c
+      - $third_party/src/math/asin.c
+      - $third_party/src/math/atan.c
+      - $third_party/src/math/atan2.c
+      - $third_party/src/math/hypot.c
+      - $third_party/src/math/__tan.c
+      - $third_party/src/math/tan.c
+      - $third_party/src/prng/rand.c
     include: &musl_private_include
       - ../../runtime/libuser/include
       - port/arch
