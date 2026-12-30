@@ -6,8 +6,10 @@
  *
  * Host-side display-sim presenter.  The engine maps the shared framebuffer
  * at DISPLAY_SIM_FB_BASE and starts a local window once an application draws
- * into it.  Windows uses Win32 GDI directly; Linux/macOS load Xlib lazily via
- * dlopen and fall back to headless operation when no X display is available.
+ * into it.  Windows uses Win32 GDI directly; Linux loads Xlib lazily via
+ * dlopen and falls back to headless operation when no X display is available;
+ * macOS uses the Cocoa presenter in display_sim_host_macos.m on the process
+ * main thread.
  */
 
 #include "display_sim_abi.h"
@@ -27,7 +29,7 @@
 
 static void *g_host_fb;
 
-static int display_sim_fb_active(void) {
+int display_sim_host_fb_active(void) {
     volatile const unsigned int *fb =
         (volatile const unsigned int *)(uintptr_t)DISPLAY_SIM_FB_BASE;
     for (unsigned int i = 0; i < DISPLAY_SIM_MAX_WIDTH * DISPLAY_SIM_MAX_HEIGHT;
@@ -227,7 +229,7 @@ static int display_sim_x11_load(x11_api_t *api) {
 
 static void *display_sim_x11_thread(void *arg) {
     (void)arg;
-    while (!display_sim_fb_active()) {
+    while (!display_sim_host_fb_active()) {
         usleep(16000);
     }
     x11_api_t api;
@@ -282,7 +284,7 @@ static void *display_sim_x11_thread(void *arg) {
     return 0;
 }
 
-__attribute__((constructor)) static void display_sim_host_init(void) {
+static void display_sim_map_host_fb(void) {
 #ifndef MAP_ANONYMOUS
 #ifdef MAP_ANON
 #define MAP_ANONYMOUS MAP_ANON
@@ -295,6 +297,11 @@ __attribute__((constructor)) static void display_sim_host_init(void) {
         return;
     }
     g_host_fb = mem;
+}
+
+__attribute__((constructor)) static void display_sim_host_init(void) {
+    display_sim_map_host_fb();
+#if !defined(__APPLE__)
     const char *display = getenv("DISPLAY");
     if (!display || !display[0]) {
         return;
@@ -303,6 +310,7 @@ __attribute__((constructor)) static void display_sim_host_init(void) {
     if (pthread_create(&thread, 0, display_sim_x11_thread, 0) == 0) {
         pthread_detach(thread);
     }
+#endif
 }
 
 #endif /* _WIN32 */

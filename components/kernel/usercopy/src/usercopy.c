@@ -33,7 +33,11 @@ int user_range_ok(const void *ptr, unsigned long len) {
                     OA_USER_EXT_CODE_MAX) ||
            range_ok(start, len, OA_USER_EXT_DATA_BASE,
                     OA_USER_EXT_DATA_MAX) ||
-           range_ok(start, len, OA_USER_PHYS_BASE, OA_USER_PHYS_MAX);
+           range_ok(start, len, OA_USER_PHYS_BASE, OA_USER_PHYS_MAX)
+#if defined(OA_HOST_SIM)
+           || range_ok(start, len, OA_HOST_MAIN_BASE, OA_HOST_MAIN_MAX)
+#endif
+        ;
 }
 
 int copy_from_user(void *dst, const void *src, unsigned long len) {

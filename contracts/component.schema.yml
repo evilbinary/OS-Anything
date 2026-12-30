@@ -20,6 +20,13 @@ $defs:
         type: array
         items:
           type: string
+      platform_sources:
+        type: object
+        description: 按宿主平台附加的源文件（darwin/linux/win32），用于 host 模拟器组件。
+        additionalProperties:
+          type: array
+          items:
+            type: string
       include:
         type: array
         items:
@@ -273,6 +280,13 @@ properties:
           type: array
           items:
             type: string
+        platform_sources:
+          type: object
+          description: 按宿主平台附加的源文件（darwin/linux/win32），用于 host 模拟器组件。
+          additionalProperties:
+            type: array
+            items:
+              type: string
         include:
           type: array
           items:

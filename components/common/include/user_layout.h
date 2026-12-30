@@ -57,4 +57,15 @@
 #endif
 #define OA_USER_PHYS_MAX (OA_USER_PHYS_BASE + OA_USER_PHYS_SIZE)
 
+#if defined(OA_HOST_SIM)
+/* Host-simulator executable image/static data (linked at 0x10000000 so
+ * macOS dyld ASLR stays below the fixed user windows).  Simulated processes
+ * receive argument strings from simulator context storage there, so usercopy
+ * must accept pointers into the host image just like the old 0x50000000 base
+ * which happened to sit inside the extended code window. */
+#define OA_HOST_MAIN_BASE 0x10000000UL
+#define OA_HOST_MAIN_SIZE 0x04000000UL
+#define OA_HOST_MAIN_MAX (OA_HOST_MAIN_BASE + OA_HOST_MAIN_SIZE)
+#endif
+
 #endif /* OA_USER_LAYOUT_H */

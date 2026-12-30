@@ -21,6 +21,7 @@
 #ifdef _WIN32
 #include <windows.h>
 #else
+#include <pthread.h>
 #include <sys/mman.h>
 #endif
 
@@ -40,6 +41,9 @@ extern void block_sim_attach(const unsigned char *image, unsigned long size);
 extern int block_sim_dump(const char *path);
 extern long sim_syscall_enter(unsigned int nr, long a0, long a1, long a2,
                               long a3, long a4, long a5);
+#if defined(__APPLE__)
+extern int display_sim_host_run(void) __attribute__((weak));
+#endif
 
 char vector_table[64];
 
@@ -180,6 +184,13 @@ void sim_kernel_quit(void) {
     exit(0);
 }
 
+#if defined(__APPLE__)
+static void *sim_kernel_thread(void *arg) {
+    kernel_main((const oa_boot_info_t *)arg);
+    return 0;
+}
+#endif
+
 int main(int argc, char **argv) {
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--workload") == 0 && i + 1 < argc) {
@@ -259,6 +270,28 @@ int main(int argc, char **argv) {
     info.mmu_map.count = 1;
     info.smp_start_cpus = 1;
     oa_boot_banner(info.ram_size, 0);
+#if defined(__APPLE__)
+    /* AppKit requires its window/event loop on the process main thread.
+     * In interactive runs, let display-sim own the main thread while the
+     * simulated kernel executes on a worker thread. */
+    if (!g_workload && display_sim_host_run) {
+        pthread_t thread;
+        pthread_attr_t attr;
+        int have_attr = pthread_attr_init(&attr) == 0;
+        if (have_attr) {
+            (void)pthread_attr_setstacksize(&attr, 4UL * 1024UL * 1024UL);
+        }
+        int rc = pthread_create(&thread, have_attr ? &attr : 0,
+                                sim_kernel_thread, &info);
+        if (have_attr) {
+            pthread_attr_destroy(&attr);
+        }
+        if (rc == 0) {
+            (void)display_sim_host_run();
+            return 0;
+        }
+    }
+#endif
     kernel_main(&info);
     return 0;
 }

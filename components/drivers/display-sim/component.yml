@@ -29,10 +29,13 @@ compatibility:
 implementations:
   default:
     source: src/display_sim_host.c
+    platform_sources:
+      darwin:
+        - src/display_sim_host_macos.m
     include:
       - include
       - ../../common/include
-    description: host 共享帧缓冲映射与本地窗口显示
+    description: host 共享帧缓冲映射与本地窗口显示（Windows Win32、Linux X11、macOS Cocoa）
     user:
       source: src/display_sim.c
       include:

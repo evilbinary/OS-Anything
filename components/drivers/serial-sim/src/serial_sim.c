@@ -13,6 +13,7 @@
 #include "serial.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 
 #ifdef _WIN32
 #include <conio.h>
@@ -20,6 +21,7 @@
 #include <windows.h>
 #else
 #include <poll.h>
+#include <termios.h>
 #include <unistd.h>
 #endif
 
@@ -28,13 +30,54 @@
 static char g_capture[SERIAL_CAPTURE_MAX];
 static unsigned long g_capture_len;
 
+#ifndef _WIN32
+static struct termios g_saved_tty;
+static int g_tty_raw;
+
+static void serial_sim_tty_restore(void) {
+    if (g_tty_raw) {
+        (void)tcsetattr(STDIN_FILENO, TCSANOW, &g_saved_tty);
+        g_tty_raw = 0;
+    }
+}
+
+static void serial_sim_tty_init(void) {
+    if (g_tty_raw || !isatty(STDIN_FILENO)) {
+        return;
+    }
+    if (tcgetattr(STDIN_FILENO, &g_saved_tty) != 0) {
+        return;
+    }
+    struct termios raw = g_saved_tty;
+    /* The shell implements its own line editing and echoes input through
+     * serial_putc(); keep the terminal out of canonical/echo mode so the host
+     * tty does not echo a second copy or translate keystrokes line-wise.
+     * Keep OPOST/ONLCR so '\n' still advances to column zero. */
+    raw.c_lflag &= ~(tcflag_t)(ICANON | ECHO | ECHOE | ECHOK | ECHONL |
+                               IEXTEN | ISIG);
+    raw.c_iflag &= ~(tcflag_t)(IXON | ISTRIP);
+    raw.c_cc[VMIN] = 1;
+    raw.c_cc[VTIME] = 0;
+    if (tcsetattr(STDIN_FILENO, TCSANOW, &raw) == 0) {
+        g_tty_raw = 1;
+        atexit(serial_sim_tty_restore);
+    }
+}
+#endif
+
 int serial_init_with_base(unsigned long base, unsigned long clock) {
     (void)base;
     (void)clock;
+#ifndef _WIN32
+    serial_sim_tty_init();
+#endif
     return 0;
 }
 
 int serial_init(void) {
+#ifndef _WIN32
+    serial_sim_tty_init();
+#endif
     return 0;
 }
 
@@ -63,9 +106,15 @@ static void capture_char(char c) {
 void serial_putc(char c) {
     capture_char(c);
     fputc((unsigned char)c, stdout);
+#ifndef _WIN32
+    if (c == '\n' || g_tty_raw) {
+        fflush(stdout);
+    }
+#else
     if (c == '\n') {
         fflush(stdout);
     }
+#endif
 }
 
 void serial_write(const char *s, unsigned long len) {

@@ -64,8 +64,8 @@ BOOT_SCRIPT = (
 
 
 FINGERPRINT_SUFFIXES = {
-    ".c", ".h", ".S", ".s", ".ld", ".rs", ".toml", ".yml", ".yaml",
-    ".py", ".csv", ".bin", ".img", ".patch", ".inc",
+    ".c", ".h", ".m", ".mm", ".S", ".s", ".ld", ".rs", ".toml", ".yml",
+    ".yaml", ".py", ".csv", ".bin", ".img", ".patch", ".inc",
 }
 
 
@@ -236,6 +236,19 @@ def _host_component_sources(
     source_list = arch_impl.get("sources")
     if source_list is None:
         source_list = impl.get("sources") or []
+    source_list = list(source_list)
+    platform_sources = impl.get("platform_sources") or {}
+    arch_platform_sources = arch_impl.get("platform_sources") or {}
+    if isinstance(platform_sources, dict):
+        if sys.platform == "darwin":
+            platform_key = "darwin"
+        elif os.name == "nt":
+            platform_key = "win32"
+        else:
+            platform_key = "linux"
+        source_list.extend(platform_sources.get(platform_key) or [])
+        if isinstance(arch_platform_sources, dict):
+            source_list.extend(arch_platform_sources.get(platform_key) or [])
     for rel in source_list:
         sources.append((comp_dir / rel).resolve())
     includes: list[Path] = []
@@ -998,6 +1011,7 @@ def build(
         "-O2",
         "-fno-strict-aliasing",
         "-DOA_EXEC_BUF_SIZE=(2UL*1024UL*1024UL)",
+        "-DOA_HOST_SIM=1",
         "-include",
         str(info_header),
     ]
@@ -1039,13 +1053,21 @@ def build(
     else:
         link_cmd += ["-pthread"]
         if sys.platform == "darwin":
-            # Keep the host image at 0x50000000 so runtime argument storage
-            # falls inside the simulator's accepted low user address window.
-            # Shrink __PAGEZERO so MAP_FIXED can map 0x48000000..0x54000000.
+            # Keep the host image below the simulator's fixed user windows.
+            # macOS places dyld just above a non-PIE main image; putting the
+            # image at 0x10000000 moves dyld ASLR away from the fixed
+            # 0x48000000 / 0x50000000+ mappings so MAP_FIXED cannot clobber
+            # dyld (which otherwise crashes later lazy binding randomly).
+            # Shrink __PAGEZERO so MAP_FIXED can map the user windows.
             link_cmd += [
                 "-Wl,-no_pie",
                 "-Wl,-pagezero_size,0x4000",
-                "-Wl,-image_base,0x50000000",
+                "-Wl,-image_base,0x10000000",
+                "-framework",
+                "AppKit",
+                "-framework",
+                "Foundation",
+                "-lobjc",
             ]
             # ELF linkers resolve undefined weak net.v1 hooks to NULL; Mach-O
             # ld needs each optional hook marked as an allowed weak import.
@@ -1058,6 +1080,7 @@ def build(
                 "net_read",
                 "net_write",
                 "net_stats",
+                "display_sim_host_run",
             ):
                 link_cmd += [f"-Wl,-U,_{symbol}"]
         else:
