@@ -249,10 +249,11 @@ def _archive_members(path: Path) -> tuple[str, list[tuple[str, bool]]]:
         with tarfile.open(path, "r:*") as archive:
             members = []
             for info in archive.getmembers():
+                # Ignore symlinks/special entries (some upstream release
+                # archives ship documentation symlinks such as RELEASE-NOTES)
+                # while only ever extracting regular files and directories.
                 if not info.isfile() and not info.isdir():
-                    raise RuntimeError(
-                        f"unsupported archive member type: {info.name}"
-                    )
+                    continue
                 members.append((info.name, info.isdir()))
         return "tar", members
     raise RuntimeError("downloaded file is not a zip or tar archive")

@@ -205,6 +205,25 @@ class ThirdPartyTest(unittest.TestCase):
         )
         self.assertTrue((extracted / "src/core/a.c").is_file())
 
+    def test_fetch_tar_ignores_symlink_members(self) -> None:
+        archive = self.tmp / "symlink.tar.gz"
+        with tarfile.open(archive, "w:gz") as tf:
+            data = b"int ok(void) { return 1; }\n"
+            info = tarfile.TarInfo("demo-1.0/src/ok.c")
+            info.size = len(data)
+            info.mode = 0o644
+            tf.addfile(info, io.BytesIO(data))
+            link = tarfile.TarInfo("demo-1.0/RELEASE-NOTES")
+            link.type = tarfile.SYMTYPE
+            link.linkname = "README"
+            tf.addfile(link)
+        comp = _component([archive.as_uri()], sha256=_sha256(archive))
+        extracted = thirdparty.ensure_component_source(
+            self.tmp, comp, self.component_dir
+        )
+        self.assertTrue((extracted / "src" / "ok.c").is_file())
+        self.assertFalse((extracted / "RELEASE-NOTES").exists())
+
     def test_fetch_over_http(self) -> None:
         archive = self.tmp / "http-demo.zip"
         _make_zip(archive, "http-demo", {"data.txt": b"via http\n"})
