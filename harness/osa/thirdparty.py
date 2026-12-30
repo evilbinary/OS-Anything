@@ -468,7 +468,14 @@ def ensure_component_source(
             expected_sha = entry["sha256"]
             strip = entry["strip"]
             archive = tmp_root / f"archive-{index}"
-            extract_dir = tmp_root / f"extract-{index}"
+            # Extract directly into the final cache directory: renaming a
+            # freshly extracted directory can fail with EACCES on Windows
+            # (Defender/indexer holds a transient handle on large trees).
+            # The marker file is written last, so an interrupted extraction is
+            # never treated as a cache hit and is cleaned up on failure.
+            extract_dir = final_dir
+            if final_dir.exists():
+                shutil.rmtree(final_dir, ignore_errors=True)
             local_dir = _local_directory(url)
             try:
                 actual_sha: str | None = None
@@ -532,13 +539,11 @@ def ensure_component_source(
                     json.dumps(record, ensure_ascii=False, indent=2) + "\n",
                     encoding="utf-8",
                 )
-                if final_dir.exists():
-                    shutil.rmtree(final_dir)
-                os.replace(extract_dir, final_dir)
                 if local_dir is None and _local_path(url) is None:
                     _notify(progress, f"已下载 {label}")
                 return final_dir
             except Exception as exc:  # try the next mirror
+                shutil.rmtree(final_dir, ignore_errors=True)
                 errors.append(f"{url}: {exc}")
         raise RuntimeError(
             f"third_party fetch failed for component "
