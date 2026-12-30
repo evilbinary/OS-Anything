@@ -181,6 +181,15 @@ def _local_directory(url: str) -> Path | None:
     return None
 
 
+def _rooted_local_url(url: str, root: Path) -> str:
+    if urllib.parse.urlparse(url).scheme == "file":
+        return url
+    path = _local_path(url)
+    if path is not None and not path.is_absolute():
+        return str(Path(root) / path)
+    return url
+
+
 _LOCAL_DIRECTORY_IGNORE = frozenset(
     {
         ".git",
@@ -465,6 +474,7 @@ def ensure_component_source(
         entries = _url_entries(component)
         for index, entry in enumerate(entries):
             url = entry["url"]
+            source_url = _rooted_local_url(url, root)
             expected_sha = entry["sha256"]
             strip = entry["strip"]
             archive = tmp_root / f"archive-{index}"
@@ -476,7 +486,7 @@ def ensure_component_source(
             extract_dir = final_dir
             if final_dir.exists():
                 shutil.rmtree(final_dir, ignore_errors=True)
-            local_dir = _local_directory(url)
+            local_dir = _local_directory(source_url)
             try:
                 actual_sha: str | None = None
                 if local_dir is not None:
@@ -487,8 +497,8 @@ def ensure_component_source(
                         )
                     _copy_local_directory(local_dir, extract_dir)
                 else:
-                    filename = _url_filename(url)
-                    remote = _local_path(url) is None
+                    filename = _url_filename(source_url)
+                    remote = _local_path(source_url) is None
                     if remote:
                         _notify(progress, f"正在下载 {label}: {filename}")
 
@@ -508,10 +518,10 @@ def ensure_component_source(
                                     f"{_format_bytes(done)}",
                                 )
 
-                        _download(url, archive, timeout, _download_progress)
+                        _download(source_url, archive, timeout, _download_progress)
                         _notify(progress, f"正在解压 {label}: {filename}")
                     else:
-                        _download(url, archive, timeout)
+                        _download(source_url, archive, timeout)
                     actual_sha = _sha256_file(archive)
                     if expected_sha and actual_sha.lower() != expected_sha:
                         raise RuntimeError(
@@ -539,7 +549,7 @@ def ensure_component_source(
                     json.dumps(record, ensure_ascii=False, indent=2) + "\n",
                     encoding="utf-8",
                 )
-                if local_dir is None and _local_path(url) is None:
+                if local_dir is None and _local_path(source_url) is None:
                     _notify(progress, f"已下载 {label}")
                 return final_dir
             except Exception as exc:  # try the next mirror

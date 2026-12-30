@@ -313,6 +313,19 @@ class ThirdPartyTest(unittest.TestCase):
         )
         self.assertEqual(again, extracted)
 
+    def test_relative_local_directory_resolves_against_root(self) -> None:
+        source = self.tmp / "components" / "thirdparty" / "demo" / "source"
+        source.mkdir(parents=True)
+        (source / "hello.txt").write_text("relative local dir\n", encoding="utf-8")
+        comp = _component(["components/thirdparty/demo/source"], strip=0)
+        extracted = thirdparty.ensure_component_source(
+            self.tmp, comp, self.component_dir
+        )
+        self.assertEqual(
+            (extracted / "hello.txt").read_text(encoding="utf-8"),
+            "relative local dir\n",
+        )
+
     def test_local_directory_missing_falls_back_to_archive(self) -> None:
         archive = self.tmp / "fallback.zip"
         _make_zip(archive, "fallback-1.0", {"data.txt": b"archive\n"})
