@@ -10,11 +10,23 @@
 #include "libuser.h"
 
 #define SHELL_BIN_DEFAULT "/bin"
-#define SHELL_EXEC_MAX (512UL * 1024UL)
+#define SHELL_EXEC_MAX (2048UL * 1024UL)
 #define SHELL_LINE_MAX 96
 
-static unsigned char g_exec_buf[SHELL_EXEC_MAX] __attribute__((aligned(16)));
+static unsigned char *g_exec_buf;
 static char g_bin_path[FS_PATH_MAX + 1] = SHELL_BIN_DEFAULT;
+
+static unsigned char *shell_exec_buf(void) {
+    if (!g_exec_buf) {
+        long va = mk_mmap(0, (long)SHELL_EXEC_MAX,
+                          OA_PROT_READ | OA_PROT_WRITE, 0, -1, 0);
+        if (va <= 0) {
+            return 0;
+        }
+        g_exec_buf = (unsigned char *)(unsigned long)va;
+    }
+    return g_exec_buf;
+}
 
 static int same(const char *a, const char *b) {
     while (*a && *a == *b) {
@@ -154,15 +166,19 @@ static void cmd_spawn(const char *arg) {
         }
     }
 
+    unsigned char *buf = shell_exec_buf();
+    if (!buf) {
+        cmd_error("spawn", -12);
+        return;
+    }
     long fd = fs_open(path, FS_O_RDONLY);
     if (fd < 0) {
         cmd_error("spawn", fd);
         return;
     }
     long total = 0;
-    while (total < (long)sizeof(g_exec_buf)) {
-        long n = fs_read(fd, g_exec_buf + total,
-                         sizeof(g_exec_buf) - (unsigned long)total);
+    while (total < (long)SHELL_EXEC_MAX) {
+        long n = fs_read(fd, buf + total, SHELL_EXEC_MAX - (unsigned long)total);
         if (n < 0) {
             fs_close(fd);
             cmd_error("spawn", n);
@@ -181,7 +197,7 @@ static void cmd_spawn(const char *arg) {
     mk_console_puts("[shell] spawn ");
     mk_console_puts(path);
     mk_console_puts(" pid=");
-    long pid = mk_exec_image(g_exec_buf, (unsigned long)total,
+    long pid = mk_exec_image(buf, (unsigned long)total,
                              base_name(path));
     if (pid < 0) {
         cmd_error("spawn", pid);
@@ -251,6 +267,11 @@ static void cmd_exec(const char *arg) {
         }
     }
 
+    unsigned char *buf = shell_exec_buf();
+    if (!buf) {
+        cmd_error("exec", -12);
+        return;
+    }
     long fd = fs_open(path, FS_O_RDONLY);
     if (fd < 0) {
         cmd_error("exec", fd);
@@ -258,9 +279,8 @@ static void cmd_exec(const char *arg) {
     }
 
     long total = 0;
-    while (total < (long)sizeof(g_exec_buf)) {
-        long n = fs_read(fd, g_exec_buf + total,
-                         sizeof(g_exec_buf) - (unsigned long)total);
+    while (total < (long)SHELL_EXEC_MAX) {
+        long n = fs_read(fd, buf + total, SHELL_EXEC_MAX - (unsigned long)total);
         if (n < 0) {
             fs_close(fd);
             cmd_error("exec", n);
@@ -280,7 +300,7 @@ static void cmd_exec(const char *arg) {
     mk_console_puts("[shell] exec ");
     mk_console_puts(path);
     mk_console_puts("\n");
-    long pid = mk_exec_image(g_exec_buf, (unsigned long)total,
+    long pid = mk_exec_image(buf, (unsigned long)total,
                              base_name(path));
     if (pid < 0) {
         cmd_error("exec", pid);

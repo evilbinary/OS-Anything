@@ -72,7 +72,7 @@ static int task_line_field(const char *line, long len, int index,
 }
 
 static int task_alive(int pid) {
-    char buf[1024];
+    char buf[2048];
     long n = rt_task_info(buf, sizeof(buf));
     if (n <= 0) {
         return 0;
@@ -110,7 +110,7 @@ static int task_alive(int pid) {
 }
 
 static int task_parent(int pid) {
-    char buf[1024];
+    char buf[2048];
     long n = rt_task_info(buf, sizeof(buf));
     if (n <= 0) {
         return -1;

@@ -80,7 +80,7 @@ static int task_line_field(const char *line, long len, int index,
 }
 
 static int task_alive(long pid) {
-    char buf[1024];
+    char buf[2048];
     long n = rt_task_info(buf, sizeof(buf));
     if (n <= 0) {
         return 0;

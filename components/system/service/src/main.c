@@ -90,7 +90,7 @@ static int task_line_field(const char *line, long len, int index,
 }
 
 static int task_field(int pid, int index, char *out, unsigned long max) {
-    char buf[1024];
+    char buf[2048];
     long n = rt_task_info(buf, sizeof(buf));
     if (n <= 0) {
         return -1;
@@ -153,7 +153,7 @@ static int task_uid(int pid, unsigned int *out) {
 }
 
 static int task_alive_pid(int pid) {
-    char buf[1024];
+    char buf[2048];
     long n = rt_task_info(buf, sizeof(buf));
     if (n <= 0) {
         return 0;
