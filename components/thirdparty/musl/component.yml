@@ -37,6 +37,7 @@ third_party:
   strip: 1
   patches:
     - port/patches/0001-double-float-io.patch
+    - port/patches/0002-weak-ioctl.patch
 
 implementations:
   default:

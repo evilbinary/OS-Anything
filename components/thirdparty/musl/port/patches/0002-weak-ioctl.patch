@@ -1,0 +1,11 @@
+--- a/src/misc/ioctl.c
++++ b/src/misc/ioctl.c
+@@ -125,7 +125,7 @@
+ 	else memcpy(new+new_offset, old+old_offset, old_size-old_offset);
+ }
+ 
+-int ioctl(int fd, int req, ...)
++__attribute__((__weak__)) int ioctl(int fd, int req, ...)
+ {
+ 	void *arg;
+ 	va_list ap;
