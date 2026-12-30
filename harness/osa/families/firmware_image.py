@@ -1840,6 +1840,24 @@ def _build_fingerprint(
             continue
         component_dir = spec.component_dir(root, str(component_id))
         collect_archives(impl)
+    fingerprint_build = dict(family.get("build") or {})
+    fingerprint_build.update(system.get("build") or {})
+    for lib_id in spec.resolve_user_libs(fingerprint_build):
+        if lib_id in seen_components:
+            continue
+        seen_components.add(str(lib_id))
+        try:
+            component = spec.load_component(root, str(lib_id))
+        except Exception:
+            continue
+        impl_name = implementation_name
+        impl = (component.get("implementations") or {}).get(str(impl_name)) or (
+            (component.get("implementations") or {}).get("default")
+        )
+        if not isinstance(impl, dict):
+            continue
+        component_dir = spec.component_dir(root, str(lib_id))
+        collect_archives(impl)
     for archive in sorted(archive_paths):
         rel = archive.relative_to(root).as_posix() if archive.is_relative_to(root) else str(archive)
         if archive.is_file():
@@ -2265,6 +2283,7 @@ def build(
     if build_cfg.get("user_ld"):
         user_ld_path = root / build_cfg["user_ld"]
     lib_objects: list[Path] = []
+    lib_archives: list[Path] = []
     lib_jobs: list[compile_pool.CompileJob] = []
     report(2, "编译用户态库")
     user_libs = spec.resolve_user_libs(build_cfg)
@@ -2285,6 +2304,10 @@ def build(
         if lib_id == "libuser" and backend and backend not in implementations:
             return _error(f"user lib {lib_id} has no backend={backend}")
         lib_user = impl.get("user") or {}
+        for archive in lib_user.get("archives") or impl.get("archives") or []:
+            lib_archives.append(Path(spec.resolve_component_path(
+                root, lib_dir, lib, archive, progress=report_download
+            )))
         if user_crt0_path is None and lib_user.get("crt0"):
             user_crt0_path = lib_dir / lib_user["crt0"]
         if user_ld_path is None and lib_user.get("linker"):
@@ -2521,6 +2544,10 @@ def build(
             archive_path = Path(archive)
             if not archive_path.is_file():
                 return _error(f"user app archive not found: {archive_path}")
+            user_link.append(str(archive_path))
+        for archive_path in lib_archives:
+            if not archive_path.is_file():
+                return _error(f"user library archive not found: {archive_path}")
             user_link.append(str(archive_path))
         if builtins:
             user_link.append(builtins)

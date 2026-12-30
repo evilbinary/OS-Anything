@@ -12,11 +12,148 @@ from __future__ import annotations
 
 import os
 import shutil
+from dataclasses import dataclass
+from pathlib import Path
 
-CC = shutil.which("clang") or "/usr/bin/clang"
-CXX = CC
-AR = shutil.which("llvm-ar") or shutil.which("ar") or "ar"
+
+def _env_tool(name: str):
+    value = os.environ.get(name)
+    if value:
+        path = Path(value)
+        if path.is_file():
+            return str(path)
+        found = shutil.which(value)
+        if found:
+            return found
+    return None
+
+
+def _resolve_tools():
+    cc = _env_tool("CC") or shutil.which("clang") or "/usr/bin/clang"
+    cxx = _env_tool("CXX")
+    if not cxx:
+        sibling = Path(cc).with_name("clang++" + Path(cc).suffix)
+        cxx = str(sibling) if sibling.is_file() else cc
+    ar = _env_tool("AR")
+    if not ar:
+        sibling = Path(cc).with_name("llvm-ar" + Path(cc).suffix)
+        ar = str(sibling) if sibling.is_file() else (
+            shutil.which("llvm-ar") or shutil.which("ar") or "ar"
+        )
+    return cc, cxx, ar
+
+
+CC, CXX, AR = _resolve_tools()
 DEFAULT_TOOLCHAIN = "osa-clang"
+ARCH_CFLAGS = [
+    "--target=aarch64-none-elf",
+    "-march=armv8-a",
+    "-ffreestanding",
+    "-fno-stack-protector",
+    "-fno-builtin",
+    "-fno-pic",
+    "-fno-asynchronous-unwind-tables",
+    "-O2",
+    "-D_GNU_SOURCE",
+]
+
+
+@dataclass
+class ThirdPartyPaths:
+    """Uniform third-party component build layout.
+
+    All ymake-based thirdparty components put their extracted sources under
+    .cache/third_party/<hash>, generated headers under
+    .cache/thirdparty/<id>/osa-build/include, ymake scratch files under
+    .cache/thirdparty/<id>/osa-build/ymake and archives under
+    .cache/thirdparty/<id>/osa-libs/lib<target>.a.
+    """
+
+    component_id: str
+    component_dir: Path
+    root: Path
+    target: str
+    cache_dir: Path
+    out_dir: Path
+    include_dir: Path
+    ymake_dir: Path
+    obj_dir: Path
+    ymake_cache_dir: Path
+    lib_dir: Path
+
+    @property
+    def archive(self) -> Path:
+        return self.lib_dir / f"lib{self.target}.a"
+
+    def ensure_layout(self) -> None:
+        for directory in (
+            self.include_dir,
+            self.ymake_dir,
+            self.obj_dir,
+            self.ymake_cache_dir,
+            self.lib_dir,
+        ):
+            directory.mkdir(parents=True, exist_ok=True)
+
+    def layout(self, cwd: Path | str | None = None) -> dict:
+        """Return the build-dir/build-obj-dir/cache-dir mapping for ymake.
+
+        Paths are relative to the ymake project working directory (the
+        extracted third_party source root for generic builds).
+        """
+        base = Path(cwd) if cwd is not None else self.component_dir
+        builder_rel = os.path.relpath(self.lib_dir, base)
+        obj_rel = os.path.relpath(self.obj_dir, base)
+        cache_rel = os.path.relpath(self.ymake_cache_dir, base)
+        depth = len(Path(os.path.relpath(self.root, base)).parts)
+        obj_pad = os.path.join(*[f"_pad{i}" for i in range(depth)])
+        return {
+            "build-dir": builder_rel,
+            "build-obj-dir": os.path.join(obj_rel, obj_pad),
+            "cache-dir": cache_rel,
+        }
+
+    def source(self, component_id: str | None = None) -> Path:
+        """Fetch and return the pinned third_party source root for a component."""
+        from osa import spec, thirdparty
+
+        cid = component_id or self.component_id
+        component = spec.load_component(self.root, cid)
+        component_dir = spec.component_dir(self.root, cid)
+        return thirdparty.ensure_component_source(
+            self.root, component, component_dir
+        )
+
+
+def paths(
+    component_id: str,
+    component_dir: Path | str | None = None,
+    target: str | None = None,
+    root: Path | str | None = None,
+) -> ThirdPartyPaths:
+    """Initialise standard third-party build paths for one component."""
+    root_path = Path(root) if root is not None else Path(__file__).resolve().parents[2]
+    comp_dir = (
+        Path(component_dir)
+        if component_dir is not None
+        else Path(__file__).resolve().parent / component_id
+    )
+    target_name = target or component_id
+    cache = root_path / ".cache" / "thirdparty" / component_id
+    out_dir = cache / "osa-build"
+    return ThirdPartyPaths(
+        component_id=component_id,
+        component_dir=comp_dir,
+        root=root_path,
+        target=target_name,
+        cache_dir=cache,
+        out_dir=out_dir,
+        include_dir=out_dir / "include",
+        ymake_dir=out_dir / "ymake",
+        obj_dir=out_dir / "ymake" / "obj",
+        ymake_cache_dir=out_dir / "ymake" / "cache",
+        lib_dir=cache / "osa-libs",
+    )
 
 
 def _object_name(path: str) -> str:
@@ -106,7 +243,7 @@ def build(tool, target, opt=None) -> None:
     import function
 
     # Keep include order stable (get_target_include() deduplicates via set()).
-    includedirs = function.get_include(target)
+    includedirs = builder.get_target_include(target)
     cxx_includedirs = [
         f"-I{path}" for path in (tool.get("cxx-includedirs") or [])
     ] + includedirs

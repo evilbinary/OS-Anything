@@ -22,10 +22,29 @@ MSYS_CANDIDATES = [
 ]
 
 
+def _compiler_parent(env: dict) -> Path | None:
+    value = str(env.get("CC") or "").strip()
+    if not value:
+        return None
+    resolved = value if os.path.isfile(value) else shutil.which(
+        value, path=env.get("PATH", "")
+    )
+    if not resolved:
+        return None
+    candidate = Path(resolved)
+    return candidate.parent if candidate.is_file() else None
+
+
 def build_env(project: Path) -> dict:
     env = os.environ.copy()
     path = env.get("PATH", "")
-    if shutil.which("gcc", path=path) is None:
+    compiler_parent = _compiler_parent(env)
+    if compiler_parent is not None:
+        # Honor an explicit CC (e.g. MSYS2 ucrt64 clang): put its tool directory
+        # first so clang/lld and the right toolchain helpers win over any
+        # fallback GCC/ymake copies elsewhere in PATH.
+        env["PATH"] = str(compiler_parent) + os.pathsep + path
+    elif shutil.which("gcc", path=path) is None:
         chosen = None
         for cand in MSYS_CANDIDATES:
             if (cand / "gcc.exe").exists():

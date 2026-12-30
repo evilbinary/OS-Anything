@@ -18,17 +18,24 @@ def _run_prebuild(
     out_dir: Path,
     plan: dict,
     progress: Callable[[int, str], None] | None = None,
+    user_libs: list[str] | None = None,
 ) -> list[str]:
     instances = (plan.get("assembly") or {}).get("instances") or {}
     commands: list[tuple[str, str | list[str]]] = []
     seen: set[str] = set()
+    component_ids: list[str] = []
+    for name in sorted(instances):
+        component_id = instances[name].get("component_id")
+        if component_id:
+            component_ids.append(str(component_id))
+    for lib_id in user_libs or []:
+        component_ids.append(str(lib_id).split("@", 1)[0])
     try:
-        for name in sorted(instances):
-            component_id = instances[name].get("component_id")
-            if not component_id or component_id in seen:
+        for component_id in component_ids:
+            if component_id in seen:
                 continue
             seen.add(component_id)
-            component = spec.load_component(root, str(component_id))
+            component = spec.load_component(root, component_id)
             for entry in component.get("prebuild") or []:
                 if isinstance(entry, str) and entry.strip():
                     commands.append((str(component_id), entry))
@@ -493,7 +500,15 @@ def compose(
                 progress(100, "缓存命中")
             build_result = cached_build
         else:
-            prebuild_errors = _run_prebuild(root, out_dir, plan, progress)
+            effective_build = dict(family.get("build") or {})
+            effective_build.update(system.get("build") or {})
+            prebuild_errors = _run_prebuild(
+                root,
+                out_dir,
+                plan,
+                progress,
+                user_libs=spec.resolve_user_libs(effective_build),
+            )
             if prebuild_errors:
                 build_result = {
                     "ok": False,
