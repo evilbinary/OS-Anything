@@ -6,6 +6,7 @@
 
 #include "gui_types.h"
 #include "event.h"
+#include "image.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -71,6 +72,8 @@ void screen_init_buffer(void);
 screen_info_t *screen_info(void);
 void screen_flush(void);
 void screen_set_title(const char *title);
+void screen_fill_rect(i32 x, i32 y, i32 w, i32 h, u32 color);
+void screen_show_bitmap(i32 x, i32 y, i32 width, i32 height, bitmap_t *bitmap);
 void screen_set_size(u32 width, u32 height);
 screen_mode_t screen_get_mode(void);
 void screen_init_with_mode(screen_mode_t mode);

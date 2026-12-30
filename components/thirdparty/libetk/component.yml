@@ -1,0 +1,50 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: libetk
+role: runtime
+version: 0.1.0
+status: experimental
+description: "YiYiYa libetk embedded UI toolkit (window/widget/canvas/menu/entry) ported from eggs via ymake."
+author: "evilbinary <rootntsd@gmail.com>"
+license: GPL-2.0-only
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: process
+  isa: armv8a
+
+third_party:
+  urls:
+    - components/thirdparty/libetk/source
+  strip: 0
+  patches:
+    - port/patches/0001-missing-prototypes.patch
+
+prebuild:
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/libetk"]
+
+implementations:
+  default:
+    source: port/libetk_port.c
+    include:
+      - $third_party/
+    description: YiYiYa libetk embedded UI toolkit static archive
+    user:
+      source: port/libetk_port.c
+      include:
+        - $third_party/
+      archives:
+        - $cache/thirdparty/libetk/osa-libs/libetk.a
