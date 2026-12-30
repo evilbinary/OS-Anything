@@ -136,7 +136,12 @@ def _target_declares(text: str, name: str) -> bool:
 
 
 def _find_target_component(name: str) -> tuple[Path, str] | None:
-    """Find a sibling component whose ya.py defines the given target."""
+    """Find a sibling component whose ya.py defines the given target.
+
+    Falls back to a regular component directory (for example libgui for
+    add_deps("gui")) that exposes headers through component.yml without a
+    ymake build target.
+    """
     for ya_path in sorted(THIRDPARTY.glob("*/ya.py")):
         try:
             text = ya_path.read_text(encoding="utf-8")
@@ -144,6 +149,9 @@ def _find_target_component(name: str) -> tuple[Path, str] | None:
             continue
         if _target_declares(text, name):
             return ya_path.parent, text
+    for candidate in (THIRDPARTY / f"lib{name}", THIRDPARTY / name):
+        if (candidate / "component.yml").is_file():
+            return candidate, ""
     return None
 
 
