@@ -1,0 +1,43 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: ffmpeg-test
+role: app
+version: 0.1.0
+status: experimental
+description: "EL0 FFmpeg 4.4.3 完整静态运行时冒烟测试：校验版本、全部内置 codec/容器/协议表、WAV 解封装+解码、swresample 重采样与 swscale 像素格式转换。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: [runtime.v1]
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+prebuild:
+  - ["{python}", "components/thirdparty/libffmpeg/build.py", "components/thirdparty/libffmpeg"]
+
+implementations:
+  default:
+    source: src/main.c
+    description: EL0 FFmpeg 4.4.3 decode/convert smoke test
+    user:
+      source: src/main.c
+      include_from:
+        - libffmpeg
+      include_first: true
+      linker: ffmpeg.ld
+      archives:
+        - $cache/thirdparty/libffmpeg/osa-libs/libffmpeg.a
