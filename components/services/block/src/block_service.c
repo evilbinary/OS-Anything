@@ -17,6 +17,8 @@
 #include "runtime.h"
 #include "oa_block_app.generated.h"
 
+#include <string.h>
+
 #define BLOCK_SERVICE_MAX_DEVICES 4
 #define BLOCK_SERVICE_MAX_CLIENTS 8
 
