@@ -7,6 +7,7 @@
 
 #include "mk.h"
 #include "fs.h"
+#include "fs_bulk.h"
 #include "libuser.h"
 
 #define SHELL_BIN_DEFAULT "/bin"
@@ -176,21 +177,13 @@ static void cmd_spawn(const char *arg) {
         cmd_error("spawn", fd);
         return;
     }
-    long total = 0;
-    while (total < (long)SHELL_EXEC_MAX) {
-        long n = fs_read(fd, buf + total, SHELL_EXEC_MAX - (unsigned long)total);
-        if (n < 0) {
-            fs_close(fd);
-            cmd_error("spawn", n);
-            return;
-        }
-        if (n == 0) {
-            break;
-        }
-        total += n;
-    }
+    long total = fs_bulk_read((int)fd, buf, SHELL_EXEC_MAX);
     fs_close(fd);
-    if (total <= 0) {
+    if (total < 0) {
+        cmd_error("spawn", total);
+        return;
+    }
+    if (total == 0) {
         mk_console_puts("[shell] spawn: empty file\n");
         return;
     }
@@ -278,22 +271,14 @@ static void cmd_exec(const char *arg) {
         return;
     }
 
-    long total = 0;
-    while (total < (long)SHELL_EXEC_MAX) {
-        long n = fs_read(fd, buf + total, SHELL_EXEC_MAX - (unsigned long)total);
-        if (n < 0) {
-            fs_close(fd);
-            cmd_error("exec", n);
-            return;
-        }
-        if (n == 0) {
-            break;
-        }
-        total += n;
-    }
+    long total = fs_bulk_read((int)fd, buf, SHELL_EXEC_MAX);
     fs_close(fd);
+    if (total < 0) {
+        cmd_error("exec", total);
+        return;
+    }
 
-    if (total <= 0) {
+    if (total == 0) {
         mk_console_puts("[shell] exec: empty file\n");
         return;
     }
