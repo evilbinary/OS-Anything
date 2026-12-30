@@ -1041,7 +1041,7 @@ void snd_adsp_poll(void) {
                 return;
             }
             g_phase = 2;
-            g_deadline = now + 5000u;
+            g_deadline = now + 15000u;
             ipcc_notify(IPCC_SMP2P);
         }
         return;
@@ -1079,7 +1079,7 @@ void snd_adsp_poll(void) {
         if (snd_glink_ready(&g_link)) {
             snd_log("[snd] adsp_apps open cid=%u\n", g_link.remote_cid);
             g_phase = 5;
-            g_deadline = now + 5000u;
+            g_deadline = now + 15000u;
             g_spf_response = 0;
             g_spf_probe_at = 0;
             g_spf_token = 0;
@@ -1100,7 +1100,10 @@ void snd_adsp_poll(void) {
             fail("AudioReach SPF response timeout");
             return;
         }
-        if (g_spf_response != 0 && now - g_spf_probe_at >= 250u) {
+        /* AudioReach may still be registering its GPR service when
+         * adsp_apps first opens.  Retry timed-out probes as well as
+         * responses with state 0 so a dropped early query is recovered. */
+        if (g_spf_probe_at && now - g_spf_probe_at >= 250u) {
             g_spf_response = 0;
             g_spf_probe_at = 0;
             g_spf_token++;
