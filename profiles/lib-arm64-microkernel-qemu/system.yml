@@ -9,7 +9,7 @@ metadata:
   name: lib-arm64-microkernel-qemu
   version: 0.1.0
   channel: edge
-  description: ARM64 QEMU virt 微内核第三方库验证 profile：在 arm64-microkernel-qemu 基础上运行 png-test、thirdparty-test、thirdparty-gfx-test、thirdparty-input-test、thirdparty-term-test、sdl2-test、sdl-test、libdrm-test、wayland-protocols-test 与 etk-test，验证 ymake 构建的 YiYiYa eggs 第三方静态库。
+  description: ARM64 QEMU virt 微内核第三方库验证 profile：在 arm64-microkernel-qemu 基础上运行 png-test、thirdparty-test、thirdparty-gfx-test、thirdparty-input-test、thirdparty-term-test、sdl2-test、sdl-test、libdrm-test、wayland-protocols-test、etk-test 与 libxcrypt-test，验证 ymake 构建的 YiYiYa eggs 第三方静态库。
   author: "evilbinary <rootntsd@gmail.com>"
   license: Apache-2.0
 
@@ -97,6 +97,8 @@ verify:
     spawn wayland-protocols-test
     sleep 500
     spawn etk-test
+    sleep 500
+    spawn libxcrypt-test
     sleep 500
 
   artifacts:
@@ -332,6 +334,11 @@ verify:
     - "[etk-test] canvas 16x16 ok"
     - "[etk-test] widget button ok"
     - "[etk-test] ok"
+    - "oa> spawn libxcrypt-test"
+    - "[libxcrypt-test] version 4.5.2"
+    - "[libxcrypt-test] gensalt $6$"
+    - "[libxcrypt-test] crypt ok"
+    - "[libxcrypt-test] ok"
 
 assembly:
   defaults:
@@ -473,6 +480,9 @@ assembly:
     etk-test:
       component: etk-test
       grants: [1, 4, 5]
+    libxcrypt-test:
+      component: libxcrypt-test
+      grants: [1, 4, 5]
   links:
     - { from: sound, requires: audio-service.v1, to: audiosvc }
     - { from: sound-test, requires: audio.v1, to: snd0 }
@@ -514,6 +524,7 @@ build:
     - { path: bin/libdrm-test, app: libdrm-test }
     - { path: bin/wayland-protocols-test, app: wayland-protocols-test }
     - { path: bin/etk-test, app: etk-test }
+    - { path: bin/libxcrypt-test, app: libxcrypt-test }
     - { path: notelf, text: "not an OS-Anything ELF\n" }
 
 

@@ -1,0 +1,42 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: libxcrypt-test
+role: app
+version: 0.1.0
+status: experimental
+description: "EL0 libxcrypt 4.5.2 冒烟测试：crypt_gensalt_rn($6$) 生成 SHA-512 crypt setting，crypt() 校验正确/错误口令。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: [runtime.v1]
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+prebuild:
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/libxcrypt"]
+
+implementations:
+  default:
+    source: src/main.c
+    description: EL0 libxcrypt SHA-512 crypt smoke test
+    user:
+      source: src/main.c
+      include_from:
+        - libxcrypt
+      include_first: true
+      archives:
+        - $cache/thirdparty/libxcrypt/osa-libs/libcrypt.a
