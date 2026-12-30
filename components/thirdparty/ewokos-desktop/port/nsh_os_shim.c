@@ -173,7 +173,7 @@ int fcntl64(int fd, int cmd, ...) {
     va_end(ap);
     return fcntl(fd, cmd, arg);
 }
-char *realpath(const char *path, char *resolved) {
+__attribute__((__weak__)) char *realpath(const char *path, char *resolved) {
     if (!path) return NULL;
     char tmp[256];
     if (path[0] == '/') {
@@ -276,7 +276,7 @@ int clock_settime(clockid_t clk, const struct timespec *ts) {
     return 0;
 }
 
-clock_t clock(void) {
+__attribute__((__weak__)) clock_t clock(void) {
     long ms = oa_clock_ms();
     return ms < 0 ? 0 : (clock_t)((uint64_t)ms * (CLOCKS_PER_SEC / 1000ULL));
 }
@@ -1140,7 +1140,7 @@ struct tm *localtime_r(const time_t *timep, struct tm *result) {
     return gmtime_r(timep, result);
 }
 
-time_t mktime(struct tm *tm) {
+__attribute__((__weak__)) time_t mktime(struct tm *tm) {
     if (!tm) return -1;
     int y = tm->tm_year + 1900;
     int mon = tm->tm_mon;
@@ -1156,7 +1156,9 @@ time_t mktime(struct tm *tm) {
                     tm->tm_sec);
 }
 
-double difftime(time_t a, time_t b) { return (double)a - (double)b; }
+__attribute__((__weak__)) double difftime(time_t a, time_t b) {
+    return (double)a - (double)b;
+}
 
 void tzset(void) {}
 
