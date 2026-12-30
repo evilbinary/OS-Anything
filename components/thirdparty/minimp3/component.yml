@@ -1,0 +1,54 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: minimp3
+role: runtime
+version: 0.0.1
+status: experimental
+description: "第三方 minimp3（lieff/minimp3，commit 928adbca79502dbeb4cd6dc8194c31c36228e221）单头文件 MP3 解码器 EL0 移植：解码 MPEG Layer III 为 S16 PCM，并提供带 48 kHz 立体声重采样的流式读取适配，供 mp3-player 等音频应用链接。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: CC0-1.0
+language: c
+targets: [host, qemu, metal]
+toolchains: [native, aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [x86_64, arm64]
+
+third_party:
+  urls:
+    - url: https://github.com/lieff/minimp3/archive/928adbca79502dbeb4cd6dc8194c31c36228e221.tar.gz
+      sha256: 913ebeb9973b9e38402061d9ca805044c7ef259a6a87d25cb93b0e78d6ea5273
+  strip: 1
+
+compatibility:
+  families: [sim, baremetal, microkernel]
+  domain: process
+  isa: [x86_64, armv8a]
+
+implementations:
+  default:
+    source: port/minimp3_port.c
+    include: &minimp3_include
+      - port
+      - $third_party/
+    description: minimp3 MP3 decoder and streaming/resampling port
+    user:
+      source: port/minimp3_port.c
+      include: *minimp3_include
+
+tests:
+  - id: minimp3-decode-unit
+    source: tests/test_minimp3.c
+    sources:
+      - port/minimp3_port.c
+    include:
+      - port
+      - $third_party/
+    timeout: 30

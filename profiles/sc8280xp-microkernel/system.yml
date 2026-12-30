@@ -389,6 +389,7 @@ build:
     - gpu-low-core
     - liboa-drm
     - zlib
+    - minimp3
     - mesa
     - xclient
     - ewokos-desktop

@@ -9,7 +9,7 @@ id: mp3-player
 role: app
 version: 0.1.0
 status: experimental
-description: "EL0 音频播放器：通过 audio.v1 播放 48 kHz 立体声 S16_LE PCM/WAV 流，无参数时播放内置 440 Hz 测试音并输出状态日志；压缩 MP3 帧当前只提示需要解码器。"
+description: "EL0 音频播放器：通过 audio.v1 播放 48 kHz 立体声 S16_LE PCM 流，支持 48 kHz 立体声 S16_LE WAV、无头 PCM 与 minimp3 解码的 MP3（含 44.1/48 kHz 等采样率重采样与单声道转立体声）；无参数时播放内置 440 Hz 测试音并输出状态日志。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -31,7 +31,7 @@ implementations:
     source: src/main.c
     include:
       - ../../common/include
-    description: EL0 audio.v1 WAV/PCM player and test tone source
+    description: EL0 audio.v1 WAV/PCM/MP3 (minimp3) player and test tone source
     user:
       source: src/main.c
       include:
