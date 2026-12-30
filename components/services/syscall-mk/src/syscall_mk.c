@@ -423,8 +423,7 @@ void mk_klog_text(const char *text, unsigned long len) {
     if (len > max) {
         len = max;
     }
-    (void)ipc_kernel_post_async(MK_EP_CONSOLE, MK_OP_CONSOLE_WRITE_ASYNC,
-                                text, len);
+    (void)ipc_kernel_post_async(OA_EP_LOG, OA_IPC_OP_LOG_WRITE, text, len);
 }
 
 void *mk_exit_current(int code) {
@@ -434,19 +433,16 @@ void *mk_exit_current(int code) {
     if (!name || !name[0]) {
         name = "?";
     }
-    serial_puts("[oa] task exit pid=");
-    serial_putu((unsigned long long)pid);
-    serial_puts(" name=");
-    serial_puts(name);
-    serial_puts(" code=");
-    serial_putu((unsigned long long)(unsigned int)code);
-    serial_putc('\n');
     {
         char line[96];
         int n = snprintf(line, sizeof(line),
                          "[oa] task exit pid=%d name=%s code=%d\n",
                          pid, name, code);
         if (n > 0) {
+            if ((unsigned long)n > sizeof(line) - 1) {
+                n = (int)(sizeof(line) - 1);
+            }
+            serial_write(line, (unsigned long)n);
             mk_klog_text(line, (unsigned long)n);
         }
     }
