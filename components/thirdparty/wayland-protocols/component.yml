@@ -1,0 +1,51 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: wayland-protocols
+role: runtime
+version: 1.48.0
+status: experimental
+description: "Wayland protocols 1.48 XML specifications with generated client/server headers and protocol C sources ported from YiYiYa eggs via ymake."
+author: "evilbinary <rootntsd@gmail.com>"
+license: MIT
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: process
+  isa: armv8a
+
+third_party:
+  urls:
+    - url: https://gitlab.freedesktop.org/wayland/wayland-protocols/-/archive/1.48/wayland-protocols-1.48.tar.gz
+      sha256: c563af8e2e784f9599fe23819a3fc5e7d946e76db9f90a2e3ba6c9a869a52911
+  strip: 1
+  overlay:
+    - port/overlay
+
+prebuild:
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/wayland-protocols"]
+
+implementations:
+  default:
+    source: port/wayland-protocols_port.c
+    include:
+      - $third_party/gen/
+    description: Wayland protocols 1.48 generated protocol implementation archive
+    user:
+      source: port/wayland-protocols_port.c
+      include:
+        - $third_party/gen/
+      archives:
+        - $cache/thirdparty/wayland-protocols/osa-libs/libwayland-protocols.a
