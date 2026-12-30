@@ -38,6 +38,10 @@
  * range or a large malloc buffer collides with the fixed SHM VAs. */
 #define OA_MMAP_FIXED_LO 0x48700000UL
 #define OA_MMAP_FIXED_HI 0x4c800000UL
+/* Media service SHM windows (camera 4 x 2 MiB) live above the xclient slots
+ * so large RAW10 frames do not collide with demand-paged mmap allocations. */
+#define OA_MMAP_MEDIA_LO 0x4f800000UL
+#define OA_MMAP_MEDIA_HI 0x50000000UL
 #define OA_MMAP_L3_ENTRIES 512UL
 #define OA_PHYS_MAP_BASE OA_USER_PHYS_BASE
 #define OA_PHYS_MAP_SIZE OA_USER_PHYS_SIZE
@@ -265,7 +269,8 @@ static int mmap_reserved(const oa_aspace_impl_t *space, unsigned long index) {
 
 static int mmap_fixed_window(unsigned long index) {
     unsigned long va = OA_MMAP_BASE + index * 4096UL;
-    return va >= OA_MMAP_FIXED_LO && va < OA_MMAP_FIXED_HI;
+    return (va >= OA_MMAP_FIXED_LO && va < OA_MMAP_FIXED_HI) ||
+           (va >= OA_MMAP_MEDIA_LO && va < OA_MMAP_MEDIA_HI);
 }
 
 static void mmap_set(oa_aspace_impl_t *space, unsigned long index) {

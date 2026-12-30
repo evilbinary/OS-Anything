@@ -38,7 +38,7 @@
 /* Fixed link/load address used by boot-sc8280xp/linker.ld.  YiYiYa verified
  * this window is conventional RAM on the gaokun3 UEFI firmware. */
 #define SC8280XP_KERNEL_LOAD_ADDR 0xF1000000ULL
-#define SC8280XP_KERNEL_RESERVE 0x04000000ULL
+#define SC8280XP_KERNEL_RESERVE 0x08000000ULL
 
 /* Layout shared with UEFI EFI_MEMORY_DESCRIPTOR (40 bytes, UEFI 2.10). */
 typedef struct {
