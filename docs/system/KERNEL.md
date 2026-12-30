@@ -10,8 +10,8 @@
 > 当前可运行实现：ARM64（QEMU virt、SC8280XP UEFI）与 ARMv7-A（QEMU virt、T113-S3 / RV1103）
 > 的 `microkernel` + 独立 `ipc.v1` 组件 + `syscall-mk`，EL0 `console`/`clock`/`init`/`vfs`/
 > `service`/`shell` 与用户态 `block`/输入/显示服务运行在多个 profile 中，例如
-> `profiles/raspi5-microkernel-qemu`、`raspi5-microkernel-userdrivers-qemu`、
-> `raspi5-microkernel-devices-qemu`、`armv7a-microkernel-qemu`、
+> `profiles/arm64-microkernel-qemu`、`arm64-microkernel-userdrivers-qemu`、
+> `arm64-microkernel-devices-qemu`、`armv7a-microkernel-qemu`、
 > `sc8280xp-microkernel-qemu`、`identity-qemu`、`yui-microkernel-qemu`。
 > 当前实现已包含：独立 `ipc.v1` 端点/消息队列/notification、统一 `cap.v1` 能力表
 > （endpoint/IRQ/SHM/notification，派生/转移/递归撤销）、SMP 双核与 SGI reschedule

@@ -12,8 +12,8 @@
 ## 3. 一条复现命令
 
 ```bash
-osa run --system raspi5-qemu
-osa run --system raspi5-microkernel
+osa run --system arm64-qemu
+osa run --system arm64-microkernel-qemu
 ```
 
 ## 4. 预期输出

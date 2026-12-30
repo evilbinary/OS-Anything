@@ -8,7 +8,7 @@
 | `mainstream` | C11 | GNU Make | LVGL | 主流 C/嵌入式栈，便于外部贡献 |
 | `rust` | Rust | Cargo | Slint | 语言轴的第二选择，内存安全 |
 | `arm-none-eabi` | C11 | GNU Make | console | Cortex-M 裸机；目前只接通契约和 plan，构建待实现 |
-| `aarch64-none-elf` | C11 | clang + rust-lld | console | ARM64 裸机；`raspi3-qemu` / `raspi5-qemu` 已在 QEMU 验证 |
+| `aarch64-none-elf` | C11 | clang + rust-lld | console | ARM64 裸机；`raspi3-qemu` / `arm64-qemu` 已在 QEMU 验证 |
 | `riscv64-none-elf` | C11 | clang + rust-lld | console | RISC-V 64 裸机；`riscv-virt-qemu` 已在 QEMU virt 验证 |
 | `x86-64-none-elf` | C11 | clang + rust-lld | console | x86-64 裸机；`x86-64-qemu` 已在 QEMU q35 验证 |
 | `x86-none-elf` | C11 | clang + rust-lld | console | x86（i686）裸机；`x86-qemu` 已在 QEMU pc 验证 |

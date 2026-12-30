@@ -343,7 +343,7 @@ OVMF + FAT(vvfat) + -serial stdio
 - `distributed`：组件跨节点，RPC 组合。
 - unikernel 的组件不能带自己的 `main()`；必须暴露可链接的 `run()` / 接口函数。
 
-`firmware-image` 已支持多架构 QEMU 与 metal 构建（clang + rust-lld / 交叉 GCC → ELF、UEFI、SD 卡镜像、裸机固件），覆盖 `raspi5-qemu`、`raspi5-microkernel-qemu`、`sc8280xp-microkernel-qemu`、`mono-*`、`yllm-mono-qemu`、`luckfox-pico-mini-microkernel`、`t113-s3-microkernel` 等 profile；具体板级验证程度见各 profile README 与 `docs/BOARD_BRINGUP.md`。
+`firmware-image` 已支持多架构 QEMU 与 metal 构建（clang + rust-lld / 交叉 GCC → ELF、UEFI、SD 卡镜像、裸机固件），覆盖 `arm64-qemu`、`arm64-microkernel-qemu`、`sc8280xp-microkernel-qemu`、`mono-*`、`yllm-mono-qemu`、`luckfox-pico-mini-microkernel`、`t113-s3-microkernel` 等 profile；具体板级验证程度见各 profile README 与 `docs/BOARD_BRINGUP.md`。
 `vm-image`、`wasm-bundle`、`cluster-bundle` 目前还是占位 adapter，返回“未实现”。
 未移植的 boot / platform 组件仍是 planned 契约；STM32 等目标需要对应交叉工具链和板级验证，不能仅凭契约视为已支持。
 

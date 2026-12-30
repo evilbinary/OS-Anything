@@ -89,7 +89,7 @@ OS-Anything 要证明的是：
 已经具备、可直接作为 AIOS 底座的部分：
 
 - **内核/服务框架**：`microkernel`、`cap`、`service-core`、`service`、`ipc`、
-  EL0 服务注册与 endpoint cap 授权；已有 `raspi5-qemu` / `identity-qemu` /
+  EL0 服务注册与 endpoint cap 授权；已有 `arm64-qemu` / `identity-qemu` /
   `yui-shell-qemu` 等多组可运行 profile。
 - **基础 OS 服务**：`sched`/`process`、`pmm`/`mmu`/`aspace`、`vfs`、
   `ext2`/`fat32`/`oafs`、块设备与 virtio、console/xserver/display/input 子集。
@@ -207,7 +207,7 @@ OS Kernel: sched/process + pmm/mmu/aspace + vfs + drivers + syscall      [已有
 
 ### P1 · `aios-qemu` 最小闭环（Mock LLM + 串口验证）
 
-- 新增 `profiles/aios-qemu/system.yml`：ARM64 QEMU（复用 `raspi5-qemu`
+- 新增 `profiles/aios-qemu/system.yml`：ARM64 QEMU（复用 `arm64-virt-qemu`
   / `identity-qemu` 底座）+ console/串口日志，不先接图形界面。
 - 实现最小组件集合（控制在 5–7 个新组件/服务）：
   - `system/aios` 网关 + `services/aios`
@@ -264,7 +264,7 @@ metadata:
   description: "AIOS 最小案例：OS Kernel + EL0 AIOS managers + mock/yllm LLM"
 family: microkernel@0.1
 target: qemu
-platform: raspi5-qemu
+platform: arm64-virt-qemu
 toolchain: aarch64-none-elf
 
 verify:

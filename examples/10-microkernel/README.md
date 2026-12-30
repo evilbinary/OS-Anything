@@ -12,13 +12,13 @@
 ## 3. 一条复现命令
 
 ```bash
-osa run --system raspi5-microkernel
+osa run --system arm64-microkernel-qemu
 ```
 
 交互 shell：
 
 ```bash
-osa run --system raspi5-microkernel -i
+osa run --system arm64-microkernel-qemu -i
 ```
 
 ## 4. 预期输出

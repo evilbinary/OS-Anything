@@ -69,7 +69,7 @@ monitor `screendump`）。host 单测会把同一界面写到 `out/lvgl-preview.
 PYTHONPATH=harness python -m osa test --component lvgl
 # lvgl/lvgl-render-unit ok
 
-PYTHONPATH=harness python -m osa run --system raspi5-qemu
+PYTHONPATH=harness python -m osa run --system arm64-qemu
 # [lvgl-test] ... 106/106 expectations，并导出 lvgl-preview.png / yui-preview.ppm
 ```
 

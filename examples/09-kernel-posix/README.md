@@ -13,13 +13,13 @@
 ## 3. 一条复现命令
 
 ```bash
-osa run --system raspi5-qemu
+osa run --system arm64-qemu
 ```
 
 交互运行：
 
 ```bash
-osa run --system raspi5-qemu -i
+osa run --system arm64-qemu -i
 ```
 
 ## 4. 预期输出

@@ -771,11 +771,11 @@ libuser block.c    # handle 客户端 + direct/IPC dispatch
 
 - 增加 `harness/osa/assembly/` 的 schema、normalize、resolver、planner 骨架；
 - 现有 `components:` / `build.user_apps` / `devices:` / `block.mounts` 全部归一化为 `AssemblyPlan`；
-- 生成现有行为等价的配置，跑通全部现有 profile（`raspi5-qemu`、`raspi5-microkernel`、`raspi5-microkernel-userdrivers`、`raspi5-microkernel-devices`、`rpi5`、`rk3568-z96a`、sim/unikernel profiles）。
+- 生成现有行为等价的配置，跑通全部现有 profile（`arm64-qemu`、`arm64-microkernel-qemu`、`arm64-microkernel-userdrivers-qemu`、`arm64-microkernel-devices-qemu`、`rpi5`、`rk3568-z96a`、sim/unikernel profiles）。
 
 **阶段 2：新语法验证 microkernel / baremetal（核心 profile 已迁移）**
 
-- 将 `raspi5-microkernel-devices` 与 `rpi5` 改写为 `assembly:` 形式；
+- 将 `arm64-microkernel-devices-qemu` 与 `rpi5` 改写为 `assembly:` 形式；
 - kernel/user ELF 源码、资源表、mount 配置全部由 `AssemblyPlan` 驱动；
 - 设备专属 glue 移到 `block` adapter；
 - 删除 kernel 硬编码服务名/端点表（保留兼容层直到所有 profile 迁移）。

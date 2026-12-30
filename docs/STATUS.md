@@ -23,8 +23,8 @@
 | family | status | build.kind | 已验证的典型 profile |
 |---|---|---|---|
 | `sim` | stable | `sim-bundle` | `learning-os-host`、`learning-os-rust-host`、`lvgl-sim`、`shell-sim` |
-| `baremetal` | experimental | `firmware-image` | `raspi5-qemu`、`basic-os-qemu`、`raspi2/3-qemu`、`versatilepb-qemu`、`riscv-virt-qemu`、`x86-qemu`、`x86-64-qemu`、`esp32-qemu`、`esp32-c3-qemu`、`esp32-c3-watch`、`esp32-camera`、`rk3568-z96a` |
-| `microkernel` | experimental | `firmware-image` | `raspi5-microkernel-qemu`、`raspi5-microkernel-userdrivers-qemu`、`raspi5-microkernel-devices-qemu`、`armv7a-microkernel-qemu`、`sc8280xp-microkernel-qemu`、`identity-qemu`、`yui-microkernel-qemu`、`yui-shell-qemu`；metal：`sc8280xp-microkernel`、`rpi5`、`luckfox-pico-mini-microkernel`、`t113-s3-microkernel` |
+| `baremetal` | experimental | `firmware-image` | `arm64-qemu`、`basic-os-qemu`、`raspi2/3-qemu`、`versatilepb-qemu`、`riscv-virt-qemu`、`x86-qemu`、`x86-64-qemu`、`esp32-qemu`、`esp32-c3-qemu`、`esp32-c3-watch`、`esp32-camera`、`rk3568-z96a` |
+| `microkernel` | experimental | `firmware-image` | `arm64-microkernel-qemu`、`arm64-microkernel-userdrivers-qemu`、`arm64-microkernel-devices-qemu`、`armv7a-microkernel-qemu`、`sc8280xp-microkernel-qemu`、`identity-qemu`、`yui-microkernel-qemu`、`yui-shell-qemu`；metal：`sc8280xp-microkernel`、`rpi5`、`luckfox-pico-mini-microkernel`、`t113-s3-microkernel` |
 | `monolithic` | experimental | `firmware-image` | `mono-user-qemu`、`mono-posix-qemu`、`mono-musl-qemu`、`process-mt-qemu`、`thread-qemu`、`yllm-mono-qemu` |
 | `unikernel` | experimental | `boot-image` | `learning-os-qemu`（x86_64 UEFI combined） |
 | `exokernel` / `rtos` / `multikernel` / `hypervisor` / `wasm` / `distributed` | planned | 各自契约 | 仅契约与 `osa plan`（`vm-image` / `wasm-bundle` / `cluster-bundle` adapter 为占位） |
@@ -33,8 +33,8 @@
 
 ### QEMU 与内核
 
-- `raspi5-qemu`：ARM64 baremetal + POSIX/shell + ramfs/OAFS2/FAT32/ext2 + virtio-blk；117/117 串口断言，含 lwIP `ping`（DHCP + ICMP echo）。
-- `raspi5-microkernel-qemu` / `-userdrivers-qemu` / `-devices-qemu`：独立 `ipc` 组件、EL0 console/clock/init/vfs/service/shell、用户态 block 服务、多块设备、SHM/notification/cap、服务停止/重启与持久化；`raspi5-microkernel-qemu` 还接入 EL0 `audio.v1` / `audio-service.v1` 服务栈与 `virtio-snd` 驱动，串口验证 `sound-test` 与 `mp3-player` 播放。
+- `arm64-qemu`：ARM64 baremetal + POSIX/shell + ramfs/OAFS2/FAT32/ext2 + virtio-blk；117/117 串口断言，含 lwIP `ping`（DHCP + ICMP echo）。
+- `arm64-microkernel-qemu` / `-userdrivers-qemu` / `-devices-qemu`：独立 `ipc` 组件、EL0 console/clock/init/vfs/service/shell、用户态 block 服务、多块设备、SHM/notification/cap、服务停止/重启与持久化；`arm64-microkernel-qemu` 还接入 EL0 `audio.v1` / `audio-service.v1` 服务栈与 `virtio-snd` 驱动，串口验证 `sound-test` 与 `mp3-player` 播放。
 - `sc8280xp-microkernel-qemu`：EDK2 AArch64 UEFI 启动 `BOOTAA64.EFI` + `/kernel.elf`，GICv3、PSCI SMP、xserver + ewokos-nsh 桌面；25/25 串口断言。
 - `mono-*` / `process-mt-qemu` / `thread-qemu`：monolithic `kernel-pro` + process-mt + syscall-mono(-posix) + ELF loader + musl；`mono-musl-qemu` 覆盖 stdio/文件/fd/mmap/fork/signal/pthread/C11 threads/TLS。
 - `yllm-mono-qemu`：monolithic QEMU 上加载 OAFS2 模型盘中的 TinyLlama `.llf`，完成真实 prefill 与 token 采样。
@@ -50,13 +50,13 @@
 
 ### 网络
 
-- `virtio-net`（virtio-mmio modern）+ lwIP 2.2.1 NO_SYS 端口：`raspi5-qemu` 验证 DHCP、ICMP `ping`；`system/dev` HTTP 服务在 SC8280XP 使用 lwIP + RP1 GEM。
+- `virtio-net`（virtio-mmio modern）+ lwIP 2.2.1 NO_SYS 端口：`arm64-qemu` 验证 DHCP、ICMP `ping`；`system/dev` HTTP 服务在 SC8280XP 使用 lwIP + RP1 GEM。
 - `services/tcpip` 等通用网络服务契约仍有 planned 占位；不要把 `lwip` 端口等同于完整 POSIX socket/TLS 栈。
 
 ### 音频与多媒体（2026-12-30 更新）
 
 - 音频服务栈：`audio.v1`（驱动 ABI）+ `audio-service.v1`（IPC 服务）、`components/services/audio`、`components/system/sound`、`components/user/sound-test`；驱动侧包括 SC8280XP `components/drivers/snd-sc8280xp` 与 QEMU `components/drivers/virtio-snd`。
-- QEMU `virtio-snd`：virtio-mmio modern 驱动（device id 25），初始化 control/event/TX/RX 四个队列，选择首个支持 `S16` + 48000 Hz + 双声道的输出 PCM 流，8×8192 B 周期环，轮询 TX used ring 回收；支持软件音量缩放、drain 静默宽限、stop 后按需重启流。`raspi5-microkernel-qemu` 通过 `-audiodev wav,id=aud0,path=qemu-sound.wav` + `-device virtio-sound-device,audiodev=aud0` 接入，`sound` 服务 boot 自启，`sound-test` 与 `mp3-player` 均通过同一 IPC 服务链播放成功。
+- QEMU `virtio-snd`：virtio-mmio modern 驱动（device id 25），初始化 control/event/TX/RX 四个队列，选择首个支持 `S16` + 48000 Hz + 双声道的输出 PCM 流，8×8192 B 周期环，轮询 TX used ring 回收；支持软件音量缩放、drain 静默宽限、stop 后按需重启流。`arm64-microkernel-qemu` 通过 `-audiodev wav,id=aud0,path=qemu-sound.wav` + `-device virtio-sound-device,audiodev=aud0` 接入，`sound` 服务 boot 自启，`sound-test` 与 `mp3-player` 均通过同一 IPC 服务链播放成功。
 - `components/user/mp3-player`：
   - 播放 48 kHz 立体声 S16_LE WAV、无头 PCM 与内置 440 Hz 测试音；
   - 接入 `components/thirdparty/minimp3`（固定 commit `928adbca79502dbeb4cd6dc8194c31c36228e221`）；
@@ -65,7 +65,7 @@
 - 验证：
   - `osa test --component minimp3` 通过；
   - `osa test --component virtio-snd` 通过：fake virtio-mmio 传输覆盖 probe 失败/重试、四队列初始化、control 命令序列（PCM_INFO/SET_PARAMS/PREPARE/START/STOP）、8 槽背压、TX 完成回收、软件音量缩放、drain 宽限与 stop/重启；
-  - `raspi5-microkernel-qemu` 的 `osa verify-image` 以 167/167 条断言通过，串口日志包含 `[vsnd] virtio-snd ready 48000Hz S16_LE stereo`、`[sound-test] ok ... submitted=24 completed=24`、`[mp3-player] ok ... submitted=94 completed=94`，QEMU `wav` 输出写入镜像目录 `qemu-sound.wav`；
+  - `arm64-microkernel-qemu` 的 `osa verify-image` 以 167/167 条断言通过，串口日志包含 `[vsnd] virtio-snd ready 48000Hz S16_LE stereo`、`[sound-test] ok ... submitted=24 completed=24`、`[mp3-player] ok ... submitted=94 completed=94`，QEMU `wav` 输出写入镜像目录 `qemu-sound.wav`；
   - 真实 minimp3 测试向量（48 kHz 立体声）解码输出与上游 `.pcm` sha256 完全一致；
   - 带 ID3v2 的 MP3、WAV、无头 PCM 经 `mp3-player` 主机侧端到端逻辑输出均与参考 PCM 一致，44.1 kHz 单声道 MP3 重采样正常；
   - AArch64 EL0 交叉编译 `minimp3_port.c` 与 `mp3-player` 通过。
@@ -114,8 +114,8 @@ python -m osa test --component virtio-snd
 python -m osa component minimp3
 
 # QEMU 链路
-python -m osa run --system raspi5-qemu -j 8
-python -m osa run --system raspi5-microkernel-qemu -j 8
+python -m osa run --system arm64-qemu -j 8
+python -m osa run --system arm64-microkernel-qemu -j 8
 python -m osa run --system sc8280xp-microkernel-qemu -j 8
 python -m osa run --system mono-musl-qemu -j 8
 python -m osa run --system learning-os-qemu -j 8

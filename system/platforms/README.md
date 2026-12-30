@@ -39,10 +39,10 @@ profile.platform = qemu-q35
 | `qemu-q35` | x86_64 | UEFI | `boot-uefi` | virtio-blk/net/gpu/input |
 | `qemu-virt` | arm64 | UEFI | `boot-uefi` | virtio-blk/net/gpu/input |
 | `thinkpad-x1` | x86_64 | UEFI | `boot-uefi` | NVMe / e1000 / HDA / xHCI / PS2 |
-| `rpi5` | arm64 | U-Boot | `boot-uboot` | MMC / USB HID |
+| `rpi5` | arm64 | Pi firmware + BL31 | `boot-rpi5` | 真实 Raspberry Pi 5/BCM2712：PL011 UART10 / GIC-400 / generic timer / PCIe2 + RP1 / SDHCI / RP1 GEM / mailbox HDMI / RP1 GPIO/PWM |
 | `visionfive2` | riscv64 | OpenSBI | `boot-opensbi` | MMC / USB HID |
 | `stm32f407` | arm | baremetal | `boot-stm32` | USART2 / GPIOA |
-| `raspi5-qemu` | arm64 | baremetal | `boot-arm64-virt` | PL011 / GICv2 / ARM generic timer / MMC / USB HID（QEMU 无 raspi5 机器模型，用 `-M virt,gic-version=2`） |
+| `arm64-virt-qemu` | arm64 | baremetal | `boot-arm64-virt` | PL011 / GICv2 / ARM generic timer / MMC / USB HID（QEMU 无 Pi 5/BCM2712 机器模型，用 `-M virt,gic-version=2`） |
 | `rk3568-z96a` | arm64 | U-Boot | `boot-rk3568` | Sunniwell Z96A：UART2 / GICv3 / timer PPI 27 / eMMC SDHCI 可构建；SDIO WiFi / eDP / RK817 驱动待接入 |
 | `sc8280xp` | arm64 | UEFI | `boot-sc8280xp` | Huawei MateBook E Go (gaokun3)：UEFI BOOTAA64.EFI + `/kernel.elf`、GOP 2560×1600、GICv3、timer PPI 27、PSCI SMC、GENI UART17 TX、`display-gop` |
 | `sc8280xp-qemu` | arm64 | UEFI | `boot-sc8280xp` | QEMU virt + EDK2 验证平台：PL011、GICv3 `0x08000000/0x080a0000`、3 GiB RAM、`display-gop` 保留帧缓冲窗口 |

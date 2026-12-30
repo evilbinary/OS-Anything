@@ -268,8 +268,8 @@ exception RESTORE_FRAME              (context 提供的帧恢复宏)
 | `riscv-virt-qemu` | 通用 kernel A/B 协作式上下文自测（含 FP 切换） | QEMU RISC-V 通过 |
 | `x86-64-qemu` | 通用 kernel A/B 协作式上下文自测 | QEMU x86-64 通过 |
 | `esp32-qemu` / `esp32-c3-qemu` | 通用 kernel A/B 协作式上下文自测 + TIMG0 4 Hz 中断抢占 A/B/C 轮转调度 | QEMU esp32 / esp32c3 通过 |
-| `kernel-posix`（`raspi5-qemu` / `moss-550w` / `xiaoai-lx04`） | `process` 使用 `context_create_user/clone`；调度切换走 `process_switch_to -> context_activate`；SVC/信号/exec 使用角色寄存器访问器 | raspi5-qemu 107/107、moss-550w 8/8、xiaoai-lx04 20/20 |
-| `microkernel`（三个 raspi5 微内核 profile） | 同上；任务创建/退出/阻塞切换全部经过 context；aspace hook 完成地址空间切换 | raspi5-microkernel-qemu 158/158、userdrivers 144/144、devices 80/80 |
+| `kernel-posix`（`arm64-qemu` / `moss-550w` / `xiaoai-lx04`） | `process` 使用 `context_create_user/clone`；调度切换走 `process_switch_to -> context_activate`；SVC/信号/exec 使用角色寄存器访问器 | arm64-qemu 107/107、moss-550w 8/8、xiaoai-lx04 20/20 |
+| `microkernel`（三个 arm64 微内核 profile） | 同上；任务创建/退出/阻塞切换全部经过 context；aspace hook 完成地址空间切换 | arm64-microkernel-qemu 158/158、arm64-microkernel-userdrivers-qemu 144/144、arm64-microkernel-devices-qemu 80/80 |
 | `context-armv7m` | 组件源码可编译；无 Cortex-M 内核/boot 集成 | 仅编译检查 |
 
 ## 9. 验证用例

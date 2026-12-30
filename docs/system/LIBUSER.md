@@ -612,7 +612,7 @@ build:
 profile 仍然只写应用：
 
 ```yaml
-# raspi5-microkernel
+# arm64-microkernel-qemu
 build:
   user_apps: [console, clock, init, vfs-ramfs, worker, service, hello, shell]
 ```
@@ -756,7 +756,7 @@ implementations:
    implementation 读取。
 7. **迁移应用**：先让 `hello` 在 microkernel 和 unikernel 两边编译通过，
    再迁移 `cat` / `echo` / `shell`。
-8. **回归**：microkernel 57 条断言、raspi5-qemu shell、unikernel metrics。
+8. **回归**：microkernel 57 条断言、arm64-qemu shell、unikernel metrics。
 
 ## 10. 测试方案
 

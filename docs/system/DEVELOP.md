@@ -284,7 +284,7 @@ QEMU 音频驱动 `components/drivers/virtio-snd/` 展示了同一份 EL0 `audio
 `rt_dma_alloc`/`rt_phys`/`rt_cache_flush` 访问设备并通过 `OA_AUDIO_OPS_ONLY` 导出
 `virtio_snd_ops`；定义 `OA_VIRTIO_SND_TEST` 时改由 `tests/test_virtio_snd.c` 提供
 fake virtio-mmio 传输与 DMA 钩子，覆盖队列初始化、control 命令、TX used ring
-回收、背压、音量、drain 与 stop 重启。`raspi5-microkernel-qemu` 使用
+回收、背压、音量、drain 与 stop 重启。`arm64-microkernel-qemu` 使用
 `-audiodev wav,id=aud0,path=qemu-sound.wav -device virtio-sound-device,audiodev=aud0`
 把 `sound` 服务与 `system/sound` 编译进 EL0 进程，并由 `sound-test`、`mp3-player`
 经 `audio-service.v1` IPC 播放验证。
@@ -515,7 +515,7 @@ requires: [block.v1, runtime.v1]
 ```
 
 ```yaml
-# profiles/raspi5-microkernel/system.yml
+# profiles/arm64-microkernel-qemu/system.yml
 components:
   block: virtio-blk@0.1.0
 ```
@@ -610,7 +610,7 @@ metadata:
 
 family: microkernel@0.1
 target: qemu
-platform: raspi5-qemu
+platform: arm64-virt-qemu
 toolchain: aarch64-none-elf
 
 components:
@@ -767,10 +767,10 @@ PYTHONPATH=harness python3 -m osa test
 
 ## 6. 一个完整例子：VFS + virtio-blk
 
-当前 `raspi5-microkernel` 的链路：
+当前 `arm64-microkernel-qemu` 的链路：
 
 ```text
-profiles/raspi5-microkernel/system.yml
+profiles/arm64-microkernel-qemu/system.yml
   components:
     block: virtio-blk@0.1.0
   build:
@@ -856,7 +856,7 @@ rm -f out/<id>/<version>/<target>/image/disk.img
 PYTHONPATH=harness python3 -m osa run --system <id>
 
 # 4. 回归
-PYTHONPATH=harness python3 -m osa run --system raspi5-qemu
+PYTHONPATH=harness python3 -m osa run --system arm64-qemu
 PYTHONPATH=harness python3 -m osa test
 ```
 

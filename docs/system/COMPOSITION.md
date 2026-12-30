@@ -216,7 +216,7 @@ sequenceDiagram
 
 ## 7. 当前微内核：启动、注册与授权
 
-当前 `raspi5-microkernel` 有一个 EL0 `service` 注册表。kernel 仍然负责创建任务和
+当前 `arm64-microkernel-qemu` 有一个 EL0 `service` 注册表。kernel 仍然负责创建任务和
 endpoint，但 consumer 的 console/clock/vfs endpoint cap 通过 lookup 动态授予。
 
 ```mermaid

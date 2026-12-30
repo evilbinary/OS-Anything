@@ -16,7 +16,7 @@
 | `kernel-mini` | bring-up / 自测内核 | 新平台最小启动、context/timer/demo selftest | 只做 bring-up 和测试，不承载业务 |
 | `kernel` | baremetal 传统进程内核（legacy 路径） | `process.v1 + sched.v1`，现有 ESP32 watch/camera 等 profile | 保持稳定，不再增加新能力 |
 | `kernel-pro` | **monolithic 主线内核** | `process-mt/thread + syscall-mono + sched-thread + context/pmm/mmu/irq/timer`，已在 RISCV32/ARM64/Xtensa 验证 | monolithic 新功能优先落在这里 |
-| `kernel-posix` | 旧 ARM64 POSIX/shell 内核（legacy 路径） | 现有 `raspi5-qemu`、`xiaoai-lx04`、`moss-550w` 等 POSIX 栈 | 保留兼容，不再扩展；后续逐步迁移到 `kernel-pro` 组合 |
+| `kernel-posix` | 旧 ARM64 POSIX/shell 内核（legacy 路径） | 现有 `arm64-qemu`、`xiaoai-lx04`、`moss-550w` 等 POSIX 栈 | 保留兼容，不再扩展；后续逐步迁移到 `kernel-pro` 组合 |
 | `microkernel` | microkernel family 入口 | 用户态任务/服务 + IPC 微内核 | 独立路线，不与 monolithic 混用 |
 | `unikernel` | unikernel family 入口 | UEFI unikernel 镜像 | 独立路线 |
 

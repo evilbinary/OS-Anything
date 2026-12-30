@@ -15,7 +15,7 @@
 osa run --system basic-os-qemu
 ```
 
-profile 在 `profiles/basic-os-qemu/system.yml`。它使用 `raspi5-qemu` 平台（baremetal `boot-arm64-virt`）；`qemu-virt` 是 UEFI 平台，需要另外的 boot 适配。
+profile 在 `profiles/basic-os-qemu/system.yml`。它使用 `arm64-virt-qemu` 平台（baremetal `boot-arm64-virt`）；`qemu-virt` 是 UEFI 平台，需要另外的 boot 适配。
 
 ## 4. 预期输出
 

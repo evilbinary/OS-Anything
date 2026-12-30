@@ -146,7 +146,7 @@ metal 镜像只构建、没有本机运行日志，会标记为跳过。截图�
 `package.yml`）：
 
 ```bash
-osa package --system raspi5-microkernel-userdrivers-qemu
+osa package --system arm64-microkernel-userdrivers-qemu
 osa package --component hello-service
 osa package --component services/vfs --output hub/vfs-custom.tar.gz
 osa package --all
@@ -244,7 +244,7 @@ osa verify-system out/learning-os/0.1.0/host/sim --json
 osa run --system xiaoai-lx04 --json
 osa run --system xiaoai-lx04 --interactive
 osa run --system armv7a-microkernel-qemu --interactive -c gui --display cocoa
-osa build --system raspi5-microkernel-qemu -j 8 --json
+osa build --system arm64-microkernel-qemu -j 8 --json
 osa dts /path/to/board.dts --json
 osa dts /path/to/board.dtb --json
 osa run --system rk3568-z96a --json

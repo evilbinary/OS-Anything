@@ -24,7 +24,7 @@ OS-Anything 现有的 ARM64 baremetal 栈上，在 QEMU `virt` 上跑一个可�
 | 网络 | Wi-Fi 2.4/5 GHz + 蓝牙 | `policy.network: planned` |
 | 启动 | LX04 原厂引导链 | `boot-arm64-virt`（QEMU 专用） |
 
-QEMU 没有 LX04 机器模型，所以平台 id 是 `xiaoai-lx04-qemu`，与 `raspi5-qemu` 一样用
+QEMU 没有 LX04 机器模型，所以平台 id 是 `xiaoai-lx04-qemu`，与 `arm64-virt-qemu` 一样用
 `-M virt,gic-version=2` 模拟。
 
 ## 运行
@@ -68,7 +68,7 @@ oa> xiaoai
 - 语音识别、TTS、音频编解码没有真实驱动；`xiaoai` 的回复是用户态演示数据。
 - 触摸屏、Wi-Fi/蓝牙、电源管理和真机启动链都还没有实现。
 - 不修改、不刷写真实 LX04；真机固件需要反向工程硬件并补齐驱动/引导链后才能讨论。
-- 组件集与 `raspi5-qemu` 共用同一套 ARM64 baremetal 内核、POSIX 最小实现和 ext2。
+- 组件集与 `arm64-qemu` 共用同一套 ARM64 baremetal 内核、POSIX 最小实现和 ext2。
 
 ## 相关文件
 

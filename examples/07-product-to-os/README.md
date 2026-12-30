@@ -114,7 +114,7 @@ devices:
 ## 4. 选 components
 
 最稳的起点是复制一个已经验证过的同类 profile，而不是从“最小集合”猜。
-LX04 直接沿用了 `raspi5-qemu` 的 ARM64 baremetal 组件集：
+LX04 直接沿用了 `arm64-qemu` 的 ARM64 baremetal 组件集：
 
 ```text
 kernel-posix, cpu-arm64, uart-pl011, pmm, mmu-armv8a, aspace-arm64, loader-elf,

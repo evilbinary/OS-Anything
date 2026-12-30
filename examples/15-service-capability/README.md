@@ -12,13 +12,13 @@ capability 不只是元数据：VFS 按 `FS_RIGHT_READ/WRITE/META` 校验请求�
 ## 3. 一条复现命令
 
 ```bash
-osa run --system raspi5-microkernel
+osa run --system arm64-microkernel-qemu
 ```
 
 交互 shell：
 
 ```bash
-osa run --system raspi5-microkernel -i
+osa run --system arm64-microkernel-qemu -i
 ```
 
 在 shell 里执行：

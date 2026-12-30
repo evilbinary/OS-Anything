@@ -86,7 +86,7 @@
 
 ## 任务切换组合
 
-抢占式（`raspi5-qemu`，ARM64）：
+抢占式（`arm64-qemu`，ARM64）：
 
 ```
 timer-arm-generic (IRQ 30)
