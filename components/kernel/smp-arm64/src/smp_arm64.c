@@ -230,6 +230,7 @@ static void smp_secondary_main(unsigned long cpu) {
     if (mmu_init(0) != 0 || mmu_enable() != 0) {
         smp_cpu_halt();
     }
+    smp_log(" mmu ok\n");
     g_dbg_stage[cpu] = 2;
     if (g_secondary) {
         g_secondary((unsigned int)cpu);
@@ -243,6 +244,7 @@ static void smp_secondary_main(unsigned long cpu) {
         intc_enable(g_tlb_ipi_irq);
     }
     smp_timer_rearm();
+    smp_log(" gic ok\n");
     g_dbg_stage[cpu] = 4;
 
     g_cpu_ids[cpu] = (unsigned long)cpu_id();
