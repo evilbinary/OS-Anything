@@ -16,6 +16,7 @@
 - `etk-test`：libetk 初始化、16x16 canvas 矩形绘制像素校验，以及按钮控件创建/绘制路径。
 - `libxcrypt-test`：libxcrypt 4.5.2 `crypt_gensalt_rn($6$)` 生成 SHA-512 setting，`crypt()` 校验正确口令一致、错误口令不匹配。
 - `mbedtls-test` / `wolfssl-test`：Mbed TLS 3.6.8 与 wolfSSL 5.9.6 版本号、SHA-256 已知向量及 AES-GCM 加解密自检。
+- `openssl-test`：OpenSSL 3.5.9 libcrypto 版本号、EVP SHA-256 与 AES-256-GCM 加解密自检。
 
 ## 构建与验证
 
@@ -25,4 +26,4 @@ CC="E:/soft/msys2/ucrt64/bin/clang.exe" python -m osa build --system profiles/li
 python -m osa verify-image out/lib-arm64-microkernel-qemu/0.1.0/qemu/image
 ```
 
-当前 `osa verify-image` 为 **241/241** 条断言通过，其中基础 QEMU 音视频/桌面链路断言与 `arm64-microkernel-qemu` 相同，另外包含上述库验证程序的串口输出。SDL2 栈作为全局 `user_libs` 提供给 `sdl2-test`；SDL1 栈不加入全局 `user_libs`，仅由 `sdl-test` 在组件 `user` 段声明 `prebuild`、`include_from` 与 `archives` 单独链接。QuickJS 已作为独立静态库组件移植并通过构建，但因与 YUI 内嵌 mquickjs 共用 `JS_*`/`cutils` 符号，暂未加入该 profile 的 `user_libs`。
+当前 `osa verify-image` 为 **246/246** 条断言通过，其中基础 QEMU 音视频/桌面链路断言与 `arm64-microkernel-qemu` 相同，另外包含上述库验证程序的串口输出。SDL2 栈作为全局 `user_libs` 提供给 `sdl2-test`；SDL1 栈不加入全局 `user_libs`，仅由 `sdl-test` 在组件 `user` 段声明 `prebuild`、`include_from` 与 `archives` 单独链接。QuickJS 已作为独立静态库组件移植并通过构建，但因与 YUI 内嵌 mquickjs 共用 `JS_*`/`cutils` 符号，暂未加入该 profile 的 `user_libs`。
