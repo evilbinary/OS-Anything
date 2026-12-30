@@ -48,3 +48,5 @@ implementations:
         - $third_party/include
       archives:
         - $cache/thirdparty/libcxx/osa-libs/libcxx.a
+        - $cache/thirdparty/libcxxabi/osa-libs/libcxxabi.a
+        - $cache/thirdparty/libunwind/osa-libs/libunwind.a

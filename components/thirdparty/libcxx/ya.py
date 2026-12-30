@@ -22,6 +22,7 @@ target("cxx")
 set_kind("static")
 
 add_packages(get_config('default_libc'))
+add_deps("cxxabi")
 
 add_files(
     'src/*.cpp',

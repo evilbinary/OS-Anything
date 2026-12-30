@@ -23,6 +23,7 @@ target("cxxabi")
 set_kind("static")
 
 add_packages(get_config('default_libc'))
+add_deps("unwind")
 
 add_files('src/*.cpp')
 

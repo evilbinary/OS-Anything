@@ -35,6 +35,7 @@ third_party:
     - port/patches/0001-fix-stdexcept-refstring-include.patch
 
 prebuild:
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/libunwind"]
   - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/libcxxabi"]
 
 implementations:
@@ -49,3 +50,4 @@ implementations:
         - $third_party/include
       archives:
         - $cache/thirdparty/libcxxabi/osa-libs/libcxxabi.a
+        - $cache/thirdparty/libunwind/osa-libs/libunwind.a
