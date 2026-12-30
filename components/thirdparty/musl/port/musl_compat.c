@@ -54,6 +54,11 @@ __attribute__((__weak__)) int strcmp(const char *a, const char *b) {
     return (unsigned char)*a - (unsigned char)*b;
 }
 
+__attribute__((__weak__)) int pthread_cancel(pthread_t thread) {
+    (void)thread;
+    return ENOSYS;
+}
+
 int getpagesize(void) {
     return 4096;
 }
