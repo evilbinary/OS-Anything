@@ -18,9 +18,10 @@
 #include FT_FREETYPE_H
 
 static void report_step(const char *name, int ok) {
-    oa_puts("[thirdparty-gfx-test] ");
-    oa_puts(name);
-    oa_puts(ok ? " ok\n" : " fail\n");
+    char line[128];
+    oa_snprintf(line, sizeof(line), "[thirdparty-gfx-test] %s %s\n", name,
+                ok ? "ok" : "fail");
+    oa_puts(line);
 }
 
 static int test_freetype(void) {

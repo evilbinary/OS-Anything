@@ -12,9 +12,10 @@
 
 int main(void) {
     const char *version = curses_version();
-    oa_puts("[thirdparty-term-test] ");
-    oa_puts(version ? version : "missing");
-    oa_puts("\n");
+    char line[96];
+    oa_snprintf(line, sizeof(line), "[thirdparty-term-test] %s\n",
+                version ? version : "missing");
+    oa_puts(line);
     int ok = version && strncmp(version, "ncurses 5.7", 11) == 0;
     if (ok) {
         oa_puts("[thirdparty-term-test] ok\n");

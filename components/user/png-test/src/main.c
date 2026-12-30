@@ -108,9 +108,10 @@ static int decode_png(const unsigned char *data, unsigned long len) {
 int main(void) {
     static unsigned char png_data[PNG_TEST_CAP];
     unsigned long len = 0;
-    oa_puts("[png-test] libpng ");
-    oa_puts(PNG_LIBPNG_VER_STRING);
-    oa_puts("\n");
+    char line[96];
+    oa_snprintf(line, sizeof(line), "[png-test] libpng %s\n",
+                PNG_LIBPNG_VER_STRING);
+    oa_puts(line);
     if (encode_png(png_data, sizeof(png_data), &len) != 0) {
         oa_puts("[png-test] encode failed\n");
         return 1;
@@ -119,9 +120,9 @@ int main(void) {
         oa_puts("[png-test] decode failed\n");
         return 1;
     }
-    oa_puts("[png-test] encoded bytes=");
-    oa_put_num((long)len);
-    oa_puts(" decoded=2x2\n");
+    oa_snprintf(line, sizeof(line), "[png-test] encoded bytes=%d decoded=2x2\n",
+                (int)len);
+    oa_puts(line);
     oa_puts("[png-test] ok\n");
     return 0;
 }

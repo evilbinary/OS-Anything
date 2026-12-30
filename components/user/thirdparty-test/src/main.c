@@ -33,9 +33,10 @@
 #include <webp/encode.h>
 
 static void report_step(const char *name, int ok) {
-    oa_puts("[thirdparty-test] ");
-    oa_puts(name);
-    oa_puts(ok ? " ok\n" : " fail\n");
+    char line[128];
+    oa_snprintf(line, sizeof(line), "[thirdparty-test] %s %s\n", name,
+                ok ? "ok" : "fail");
+    oa_puts(line);
 }
 
 static int test_cjson(void) {
