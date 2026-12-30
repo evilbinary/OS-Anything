@@ -747,7 +747,7 @@ Linux 为 `/dev/sdX`。镜像布局、校验方式和预期串口输出见
 
 - `out/luckfox-pico-mini-microkernel/0.1.0/metal/image/sdcard.img`
 - sha256 `f511da21c19b475870329cfda506a4a05c5f95ebafb24dbc62b55d460d589316`
-- QEMU 验证 125/125；`hub verify` 全通过（229 个包）。
+- QEMU 验证 125/125；`hub verify` 全通过（包数量随 `hub/` 更新，可用 `osa hub` 查看）。
 - 烧录注意：USB-TTL 的 VCC 会给板子反供电，仅拔 USB-C 无法真正断电；进 Maskrom
   需断开 USB-TTL/Hub 供电（或仅用 USB-C 供电），按住 BOOT 上电约 2 秒后再松开。
 

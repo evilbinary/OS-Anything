@@ -1,8 +1,8 @@
 # 组件装配、内核与运行形态设计
 
-版本：v0.3（设计稿）  
-状态：阶段 1/2 最小实现已落地（`harness/osa/assembly.py`、schema、compose、firmware/boot image 消费 `AssemblyPlan`）；RPC binding backend 与 loopback transport 已实现；旧 profile 继续归一化。迁移路线见第 9 节
-适用范围：所有 family、component 与 profile  
+版本：v0.3（实现态，持续同步）
+状态：统一 AssemblyPlan（`domain/instance/link`、默认 binding 推导、多 provider 显式 link、代码生成）已在 `harness/osa/assembly.py`、`binding_plan.py`、`codegen_c.py` 落地，并被子内核/单体内核/裸机、sim 与 boot/firmware image 构建消费；RPC binding 与 loopback transport 已实现；旧 `components:` / `build.user_apps` / `devices:` profile 继续归一化兼容。迁移记录见第 9 节
+适用范围：所有 family、component 与 profile
 相关：[COMPOSITION.md](COMPOSITION.md) · [KERNEL.md](KERNEL.md) · [SERVICE.md](SERVICE.md) · [RUNTIME.md](RUNTIME.md) · [VFS.md](VFS.md) · [HARDWARE.md](HARDWARE.md)
 
 ---
@@ -761,26 +761,26 @@ libuser block.c    # handle 客户端 + direct/IPC dispatch
 
 ### 9.2 迁移阶段
 
-**阶段 0：文档与契约（当前）**
+**阶段 0：文档与契约（已完成）**
 
 - 以 `docs/system/ASSEMBLY.md` 替代 `DEVICES.md`；
 - 固定 `domain/instance/link` 术语、默认 binding 推导、旧字段映射；
 - 暂不删除旧 profile 字段。
 
-**阶段 1：统一 IR 与 normalize**
+**阶段 1：统一 IR 与 normalize（已落地，旧 profile 兼容归一化继续保留）**
 
 - 增加 `harness/osa/assembly/` 的 schema、normalize、resolver、planner 骨架；
 - 现有 `components:` / `build.user_apps` / `devices:` / `block.mounts` 全部归一化为 `AssemblyPlan`；
 - 生成现有行为等价的配置，跑通全部现有 profile（`raspi5-qemu`、`raspi5-microkernel`、`raspi5-microkernel-userdrivers`、`raspi5-microkernel-devices`、`rpi5`、`rk3568-z96a`、sim/unikernel profiles）。
 
-**阶段 2：新语法验证 microkernel / baremetal**
+**阶段 2：新语法验证 microkernel / baremetal（核心 profile 已迁移）**
 
 - 将 `raspi5-microkernel-devices` 与 `rpi5` 改写为 `assembly:` 形式；
 - kernel/user ELF 源码、资源表、mount 配置全部由 `AssemblyPlan` 驱动；
 - 设备专属 glue 移到 `block` adapter；
 - 删除 kernel 硬编码服务名/端点表（保留兼容层直到所有 profile 迁移）。
 
-**阶段 3：family/domain 模板与资源系统**
+**阶段 3：family/domain 模板与资源系统（部分落地：RPC binding/loopback 与资源声明已实现；通用 kernel binding 继续补齐）**
 
 - family 定义默认 domain 模板与约束（microkernel/baremetal/unikernel/sim）；
 - 实现 kernel binding（early UART/timer/GIC/PCIe/pmm 等已有组件的资源表）；
@@ -788,7 +788,7 @@ libuser block.c    # handle 客户端 + direct/IPC dispatch
 - 实现 rpc binding backend：`bindings.py` 将 `rpc` 从 reserved 提升为 supported，支持 `*.rpc.yml` codec/client/dispatch、transport 接口和 loopback transport；
 - 多 provider 显式绑定/端口语法落地。
 
-**阶段 4：移除 legacy 与扩展异步/动态**
+**阶段 4：移除 legacy 与扩展异步/动态（后续）**
 
 - 删除或冻结旧 `devices:`、`block.mounts` 语法；
 - 接入 net/usb/wifi/display/input 的异步 SHM ring + event；

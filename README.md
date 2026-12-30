@@ -14,7 +14,7 @@ OS-Anything 不是“一个 OS”，而是一套 **OS 定义与教学平台**：
 | **Profile** | 一个具体系统的定义：选 family + components + apps + policy + target。 |
 | **Harness** | `osa`：build / run / verify / hint / compose / compare。 |
 | **Contract** | YAML schema + conformance tests。所有 family/component/seed/profile 必须遵守。 |
-| **Hub** | 组件、课程、系统定义的注册与分发（v0.5）。 |
+| **Hub** | 组件/系统源码包的打包、sha256 校验、目录索引、搜索与本地安装（本地 Hub 已落地；远程生态持续演进）。 |
 
 ---
 
@@ -139,6 +139,16 @@ osa run --system yllm-mono-qemu -j 8 --quiet
 - prompt 为 `Once upon a time`（4 token），连续采样 10 个 token，输出 `", there was a young woman named Lily."` 来自真实 TinyLlama 权重；
 - 剩余目标：模型仍在宿主依赖路径 `../yllm/models/...`，真实 Pi 5 部署、GPU 后端与 `serve/` 网络服务尚未接入；SD 卡路径保留用于普通文件系统。
 
+## 当前实现快照（2026-12-30 同步）
+
+- **规模**：309 components / 79 interfaces / 41 profiles / 24 platforms / 10 toolchains / 11 families（其中 6 个带 teaching seed）。
+- **Family**：`sim`、`baremetal`、`microkernel`、`monolithic`、`unikernel` 均已落到可构建 profile；`sim` 为 stable，其余 4 个为 experimental；`exokernel`、`rtos`、`multikernel`、`hypervisor`、`wasm`、`distributed` 仍是 planned 契约。
+- **QEMU 已验证链路**：`raspi5-qemu`（baremetal + POSIX shell，含 lwIP DHCP/ICMP ping）、`raspi5-microkernel-qemu`、`sc8280xp-microkernel-qemu`（EDK2/UEFI 引导 + 完整桌面）、`mono-musl-qemu` / `mono-posix-qemu` / `mono-user-qemu` / `process-mt-qemu` / `thread-qemu`、`yllm-mono-qemu`（monolithic 跑真实 TinyLlama）、`learning-os-qemu`（unikernel UEFI）。
+- **metal / 固件镜像**：`firmware-image` 构建器已支持多架构 QEMU 与 metal 镜像（UEFI PE/COFF、SD 卡镜像、裸机固件等）；`sc8280xp-microkernel` 产出 `BOOTAA64.EFI + kernel.elf`，`luckfox-pico-mini-microkernel` 与 `t113-s3-microkernel` 已通过 `osa flash` 实机烧录/串口验证，另有 `rpi5`、`rk3568-z96a`、`esp32-c3-watch`、`esp32-camera` 等板级 profile。各板验证程度见对应 README 与 `docs/BOARD_BRINGUP.md`。
+- **音频与媒体**：SC8280XP 已接入 `audio.v1` / `audio-service.v1` 服务栈与 `snd-sc8280xp`；`mp3-player` 支持 48 kHz 立体声 S16_LE WAV、无头 PCM 与基于 minimp3 的 MP3 解码播放（ID3v2 跳过、44.1/48 kHz 等采样率重采样、单声道转立体声）；QEMU `virtio-snd` 驱动仍待接入。
+- **显示/UI**：`display-sim` 用户态 `display.v1` 驱动 + host 窗口 presenter；`lvgl` / `yui` / `ewokos-desktop` 已接入 host/QEMU 验证；SC8280XP 上跑通 xserver + ewokos-nsh 桌面。
+- **Hub 分发**：`osa package` / `osa hub` / `osa hub verify` / `osa hub index` / `osa install` 已实现本地源码包打包、sha256 校验、目录搜索与安装；`hub/` 子模块托管 250+ 源码包和静态目录站点。远程市场、签名与评分生态仍在演进。
+
 ---
 
 ## 为什么是 family matrix，不是一棵最小树
@@ -159,7 +169,7 @@ osa run --system yllm-mono-qemu -j 8 --quiet
 ```yaml
 target: host     # 确定性模拟器，5 分钟闭环
 target: qemu     # 虚拟硬件，真实感
-target: metal    # 真机，跑 microkernel family
+target: metal    # 真机/固件镜像：UEFI、SD 卡镜像、裸机固件
 ```
 
 三个可选择的轴：**语言、构建、应用框架**。教学提供两个预设：
@@ -298,7 +308,23 @@ osa compare out/learning-os/0.1.0/host/sim out/learning-os-rust/0.1.0/host/sim \
 
 > `--build` 默认用 `implementations.default`；`--implementation baseline` 构建教学起点。
 > `sim/sim.exe` 是单入口 launcher，按组件名分发；不是单地址空间链接。
-> `compare` 可以对比 baseline/default，也可以对比 C/Rust。单体内核链接和 qemu/metal 镜像还没实现。
+> `compare` 可以对比 baseline/default，也可以对比 C/Rust。
+> `compose --build` 已按 `family.build.kind` 分发：`sim-bundle`（host 模拟）、`boot-image`（x86_64 UEFI unikernel）、`firmware-image`（QEMU 与真机固件镜像：baremetal / monolithic / microkernel）。`vm-image`、`wasm-bundle`、`cluster-bundle` 仍是占位 adapter。
+
+### 打包与 Hub 分发
+
+```bash
+osa package --system raspi5-microkernel-userdrivers-qemu
+osa package --component hello-service
+osa package --all                       # 批量打包 profile/component 到 hub/
+osa hub verify                          # 校验所有包的 sha256 侧车
+osa hub search paging                   # 搜索 hub/ 中的包
+osa hub info hello-service
+osa install hello-service               # 校验后安装到 components/
+osa hub index                           # 刷新静态目录 index.json
+```
+
+`hub/` 是独立子模块（`osa-hub`），同时托管源码包、`.sha256` 侧车和静态检索页面（`index.html` + `index.json`）。详见 [hub/README.md](hub/README.md)。
 
 ---
 
@@ -310,6 +336,9 @@ osa compare out/learning-os/0.1.0/host/sim out/learning-os-rust/0.1.0/host/sim \
 - [AIOS 架构 → OS 示例（规划）](examples/16-aios-architecture/README.md)
 - [架构](docs/ARCHITECTURE.md)
 - [端到端流程](docs/FLOW.md)
+- [当前实现状态与已知限制](docs/STATUS.md)
+- [板级开发与 bring-up](docs/BOARD_BRINGUP.md)
+- [Hub 打包/分发](hub/README.md)
 - [同类项目对照](docs/RELATED.md)
 - [内核设计（microkernel family）](docs/system/KERNEL.md)
 - [硬件适配（microkernel family）](docs/system/HARDWARE.md)

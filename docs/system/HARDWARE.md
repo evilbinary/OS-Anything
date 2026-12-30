@@ -1,7 +1,7 @@
 # 硬件适配与可移植性
 
-版本：v0.1
-适用：**microkernel family** 的硬件层。profile/harness 负责把系统映射到目标硬件；
+版本：v0.1（2026-12-30 同步实现状态）
+适用：**microkernel family** 及其他固件镜像 family 的硬件层。profile/harness 负责把系统映射到目标硬件；
 本文定义“适配任何硬件”在 microkernel family 里的真实含义、接口、顺序与验收标准。
 
 ---
@@ -202,11 +202,12 @@ Wi-Fi 是“任何硬件”的最大缺口之一。策略：
 
 ### 5.5 音频
 
-| 阶段 | 驱动 | 说明 |
+| 阶段 / 状态 | 驱动 / 服务 | 说明 |
 |---|---|---|
-| v2 | Intel HDA | 大多数笔记本 |
-| v2 | virtio-snd | QEMU |
-| v3 | USB Audio | 外置声卡 |
+| 已实现（SC8280XP） | `snd-sc8280xp` + `services/audio` + `system/sound` | EL0 `audio.v1` 驱动（ADSP firmware + SoundWire/扬声器）与 `audio-service.v1` IPC；`sound-test`、`mp3-player` 验证。`mp3-player` 支持 WAV/无头 PCM 与 minimp3 解码 MP3（48 kHz 立体声输出）。 |
+| planned | Intel HDA | 当前 `components/drivers/hda` 只有契约 |
+| planned | virtio-snd | QEMU 音频设备驱动尚未实现，QEMU profile 暂无 `audio.v1` provider |
+| planned | USB Audio | 外置声卡 |
 
 ### 5.6 电源与平台
 
@@ -313,9 +314,9 @@ Wi-Fi 是“任何硬件”的最大缺口之一。策略：
 
 | 设备 | 架构 | 显示 | 输入 | 存储 | 网络 | 音频 | 电源 | 级别 |
 |---|---|---|---|---|---|---|---|---|
-| QEMU q35 | x86_64 | virtio-gpu | virtio | virtio-blk | virtio-net | virtio-snd | 关机 | T0 |
-| QEMU virt | arm64 | virtio-gpu | virtio | virtio-blk | virtio-net | virtio-snd | PSCI | T0 |
-| QEMU virt | riscv64 | virtio-gpu | virtio | virtio-blk | virtio-net | virtio-snd | SBI | T0 |
+| QEMU q35 | x86_64 | - | - | virtio-blk | - | planned | 关机 | T0（最小裸机已验证） |
+| QEMU virt | arm64 | display-virt/内存渲染 | virtio/input-null | virtio-blk | virtio-net + lwIP | planned | PSCI | T0 |
+| QEMU virt | riscv64 | - | - | virtio-blk | - | planned | SBI | T0（最小裸机已验证） |
 | 参考笔记本 | x86_64 | GOP/i915? | USB HID | NVMe | e1000e? | HDA? | ACPI | T1 目标 |
 | 参考 ARM 板 | arm64 | DPU/HDMI | USB/GPIO | MMC | GMAC | - | PSCI | T1 目标 |
 | 参考 RISC-V 板 | riscv64 | HDMI | USB | MMC | GMAC | - | SBI | T1 目标 |

@@ -248,6 +248,11 @@ curl -T components/system/dev/client.html http://192.168.0.104:9004/fat/dev.html
   `mk_map_device()` 映射；详见 `components/drivers/touch-himax/README.md`；
 - `services/vfs` + `fat32`：通过块设备 IPC 挂载单 FAT32 根盘到 `/fat`，自动 bind `/apps`、
   `/etc/desk`、`/usr/system`、`/bin`；
+- 音频服务栈：`audio.v1` / `audio-service.v1` + `services/audio` + `system/sound` +
+  `snd-sc8280xp`（ADSP firmware）+ `sound-test`；`mp3-player <file>` 支持 48 kHz 立体声
+  S16_LE WAV、无头 PCM 与基于 `minimp3` 的 MP3（ID3v2 跳过、44.1/48 kHz 等采样率重采样、
+  单声道转立体声），无参数时播放内置 440 Hz 测试音；`minimp3` 通过 profile `user_libs`
+  链接，流式适配与 host 单测位于 `components/thirdparty/minimp3/`；
 - 真机 `pcie-sc8280xp` + `wlan-sc8280xp`：在 loader 正确调用 `ExitBootServices`
   的前提下，WCN6855 已完成 PCIe4 复位建链、BHI/MHI 固件加载、QMI EEPROM/BDF/M3、
   WMI ready、country 设置与周期性 AP 扫描（真机日志 `scan complete aps=38/36/41`）；

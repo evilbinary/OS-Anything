@@ -5,7 +5,7 @@
 | `ARCHITECTURE.md` | 总体架构：contract / family / seed / profile / harness |
 | `BOARD_BRINGUP.md` | 通用板级开发文档：从 USB 接入、硬件识别、驱动拆解/实现到应用与发布 |
 | `FLOW.md` | 端到端流程：从用户意图到镜像、验证、教学 |
-| `STATUS.md` | v0.1 已跑通的命令、结果与已知限制 |
+| `STATUS.md` | 当前实现状态、已验证链路、音频/minimp3、Hub 与已知限制（2026-12-30 同步） |
 | `RELATED.md` | 同类项目对照 |
 | `CONTEXT.md` | `context.v1`：执行上下文/切换接口设计 |
 | `system/KERNEL.md` | microkernel family 的内核设计 |

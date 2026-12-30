@@ -1,7 +1,7 @@
 # 组件装配与调用时序
 
-状态：draft  
-日期：2026-12-13  
+状态：实现说明（2026-12-30 同步；目标模型章节保留）
+日期：2026-12-13（2026-12-30 更新“当前状态”）
 相关：`docs/system/ASSEMBLY.md`、`docs/system/RUNTIME.md`、`docs/system/VFS.md`、`docs/adr/0001-function-call-bindings.md`
 
 > 组件放在哪个 domain、instance 如何配置、binding 如何由 domain 关系推导，见
@@ -382,19 +382,18 @@ family skeleton 提供 boot/trap/MMU/timer/SMP
 
 已实现：
 
-- `cap` 库：`oa_iface_t`、rights、derive/drop
-- `runtime-core`：静态 cap 表、get_iface/count_iface
-- `runtime-kernel` / `runtime-user` 实例
-- `service` 注册表：register / lookup / endpoint cap grant
-- `fs.v1` + `vfs` IPC binding
-- shell 通过 service 查找 console/clock/vfs
+- `cap` 库与内核 `cap.v1`：`oa_iface_t`、rights、derive/drop，endpoint/IRQ/SHM/notification 能力及父 token 递归撤销
+- `runtime-core` / `runtime-kernel` / `runtime-user` 实例
+- `service` 注册表：register / unregister / lookup / endpoint cap grant / authorize；服务 stop/restart 由 `init` 与 profile 驱动并验证
+- Binding：`fs.v1`、`block.v1`、`display.v1`、`audio.v1` 等的 direct/IPC client/server/dispatch 生成与运行时绑定
+- `libuser` IPC backend：`fs.v1`、`block.v1`、`display.v1`、`net.v1`、`audio.v1` 等客户端与 per-app device table
+- microkernel EL0 服务栈：console/clock/init/vfs/service/block/xserver/audio/identity 等；`sc8280xp-microkernel-qemu` 的 xserver + ewokos-nsh 桌面与 `identity-qemu` 的账号/会话/授权链路
+- `libuser` syscall/direct backend 供 monolithic / baremetal / unikernel profile 复用
 
-未实现：
+仍待完善：
 
-- 服务生命周期（stop/restart/lease）
-- 动态 cap broker / revoke
-- 通用 cap 跨进程转移
-- service 高可用和集群注册
-- 通用 binding 自动选择（`fs.v1` direct 已可用）
+- 动态 cap broker、服务高可用/集群注册、租约与远程 RPC 生态
+- 通用 wasm binding 与全新 family 的 adapter
+- 更细粒度服务生命周期策略（当前由 profile/init 管理）
 
 这些是后续阶段。

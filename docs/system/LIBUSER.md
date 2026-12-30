@@ -537,8 +537,8 @@ build: {}        # libuser 自动加入
 | `microkernel` | experimental | firmware-image | ipc | `ipc` | `libuser`（backend=ipc） | crt0 | 支持 |
 | `unikernel` | experimental | boot-image | direct | `direct` | `libuser`（backend=direct） | kernel run | 支持（单 app） |
 | `baremetal` | experimental | firmware-image | direct | `syscall` | `libuser`（backend=syscall） | crt0 | 支持 |
+| `monolithic` | experimental | firmware-image | direct | `syscall` | `libuser`（backend=syscall） | crt0 | 支持 |
 | `sim` | stable | sim-bundle | host | `none` | 不需要 | host main | 不需要 |
-| `monolithic` | planned | boot-image | direct | `direct` | `libuser`（backend=direct） | kernel run | planned |
 | `exokernel` | planned | boot-image | direct | `direct` | `libuser`（backend=direct） | kernel run | planned |
 | `rtos` | planned | boot-image | direct | `direct` | `libuser`（backend=direct） | kernel run | planned |
 | `multikernel` | planned | boot-image | message-passing | `ipc` | `libuser`（backend=ipc） | crt0 | planned |
@@ -548,8 +548,9 @@ build: {}        # libuser 自动加入
 
 关键点：
 
-- `baremetal` 的 `binding: direct` 推导出 `user_backend: syscall`，这是
-  family 层最重要的区分。
+- `baremetal` / `monolithic` 的 `binding: direct` 且 interfaces 包含 `posix`
+  时推导出 `user_backend: syscall`，这是 family 层最重要的区分；两者都产出
+  `firmware-image`，并在 EL0 运行用户镜像（loader + crt0）。
 - `microkernel` 的 `binding: ipc` 推导出 `user_backend: ipc`；如果以后改
   binding，需要显式写 `user_backend` 防止误伤 user ABI。
 - `unikernel` 没有 EL0、没有 crt0；`user_backend: direct` 不是“另一种

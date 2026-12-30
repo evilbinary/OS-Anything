@@ -49,7 +49,7 @@ osa component sched
 # 查看单个组件的描述、实现、接口与教学概念
 ```
 
-`osa seeds` 只读 `components/*/component.yml` 里有 `teaching` 的组件；`osa list` / `osa components` 列出完整目录。v0.5 以后也会读 Hub。
+`osa seeds` 只读 `components/*/component.yml` 里有 `teaching` 的组件；`osa list` / `osa components` 列出完整目录。本地 Hub 已支持 `osa hub` / `osa install`（远程生态仍在演进），但仍不会替代 `osa seeds` 的教学索引。
 
 ### 1.2 初始化
 
@@ -224,16 +224,14 @@ osa compose profiles/learning-os/system.yml --build
    - `sim`：模块链接进一个进程，直接调 vtable；
    - `microkernel`：每个 component 变成服务，生成 IPC 端点与能力授予。
 8. **写 lock**：`out/learning-os/0.1.0/host/system.lock.yml`
-9. **`--build`（sim）**：按 `family.build.kind` 选 adapter（当前 `sim-bundle`）：
-   - `--implementation default`（默认）或 `--implementation baseline`
-   - 复制到 `out/.../build/<component>-<impl>/`
-   - 用选中实现覆盖 `baseline`
-   - 按 toolchain 构建
-   - 复制二进制到 `out/.../sim*/<component>/`
-   - 跑一次 smoke（第一个 verify suite）
-10. **输出**：`plan.yml`、`system.lock.yml`、`sim*/manifest.yml`、`sim*/<component>/<binary>`
-11. **单入口 launcher**：生成 `sim*/sim.exe`，支持 `list` 和 `sim <component> ...`
-12. **没有该实现的组件**明确 skip，不拿别的实现充数。
+9. **`--build`**：按 `family.build.kind` 选 adapter：
+   - `sim-bundle`：生成 host 组件二进制 + `sim.exe` 单入口 launcher（`--implementation default|baseline`）；
+   - `boot-image`：生成 x86_64 UEFI unikernel（`learning-os-qemu`）；
+   - `firmware-image`：生成多架构 QEMU/metal 镜像（baremetal / monolithic / microkernel；ELF、UEFI PE/COFF、SD 卡镜像等）；
+   - `vm-image` / `wasm-bundle` / `cluster-bundle` 仍为占位 adapter。
+10. **输出**：`plan.yml`、`system.lock.yml`、目标产物目录（`sim/`、`qemu/image/`、`metal/image/` 等）
+11. **sim launcher**：生成 `sim*/sim.exe`，支持 `list` 和 `sim <component> ...`
+12. **没有该实现的组件**明确 skip，不拿别的实现充数；官方组件包可通过 `osa install` 从本地 Hub 安装。
 
 ### 2.3 跑起来
 
@@ -410,6 +408,11 @@ out/learning-os/0.1.0/host/
 ├─ trace.json
 └─ verify.json
 ```
+
+QEMU/metal 镜像会额外包含可运行的 QEMU 脚本、磁盘/固件镜像和验证清单；例如
+`out/sc8280xp-microkernel-qemu/0.1.0/qemu/image/` 与
+`out/sc8280xp-microkernel/0.1.0/metal/image/`。本地 Hub 包位于
+`hub/<name>-<version>-src.tar.gz` 及同名 `.sha256` 侧车。
 
 ---
 

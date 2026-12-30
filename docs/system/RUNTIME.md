@@ -1,6 +1,6 @@
 # Runtime 与 Capability 模型设计
 
-状态：draft
+状态：experimental（核心 runtime/binding/syscall 已实现；设计目标章节保留）
 日期：2026-12-13（2026-12-30 更新统一 runtime 收敛决策，见第 17 节）
 相关：`docs/adr/0001-function-call-bindings.md`、`docs/system/ASSEMBLY.md`、`docs/system/COMPOSITION.md`、`docs/system/VFS.md`
 

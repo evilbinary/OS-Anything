@@ -1,7 +1,7 @@
 # Interface 与 Binding 规范约定
 
-状态：draft  
-日期：2026-12-16  
+状态：实现约定（生成器与校验已落地，持续同步）
+日期：2026-12-16（2026-12-30 同步）
 相关：[ASSEMBLY.md](ASSEMBLY.md) · [DEVELOP.md](DEVELOP.md) · `contracts/README.md` · `system/shared/abi/README.md` · `system/shared/bindings/README.md`
 
 本文固定 OS-Anything 中 **interface 标准、具体实现、binding 规范与生成器** 的边界。新增 `wlan.v1`、`display.v1` 等接口时遵循同一约定，不再增加按设备类命名的 Python 生成器。

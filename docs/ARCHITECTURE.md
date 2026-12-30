@@ -1,8 +1,8 @@
 # OS-Anything 架构
 
 版本：v0.4（contract + family + seed + profile + harness）
-状态：设计稿
-关联：[FLOW](FLOW.md) · [COMPONENT](../components/README.md) · [HARNESS](../HARNESS.md)
+状态：实现态（2026-12-30 与当前仓库同步；设计目标与已落地能力分别标注）
+关联：[FLOW](FLOW.md) · [STATUS](STATUS.md) · [COMPONENT](../components/README.md) · [HARNESS](../HARNESS.md)
 
 ---
 
@@ -19,7 +19,7 @@ component   一个可运行实现（provides/requires + implementations）
 seed        组件里的可选教学段（blank/hints/verify）
 profile     一次具体的系统选择（family + components + apps + policy + target）
 harness    osa：build / run / verify / compose / compare / teach
-hub        组件与课程的注册分发（v0.5）
+hub        组件/系统源码包的打包、校验、索引与本地安装（本地 v0.5 已落地）
 ```
 
 核心主张：
@@ -29,6 +29,8 @@ hub        组件与课程的注册分发（v0.5）
 3. **验证必须有证据。** 没有 metrics/trace/diff 的 pass 不算学会。
 4. **Agent 是一等用户。** CLI/JSON 是 API，REPL/MCP 是皮肤。
 5. **本地优先。** Hub 可选，断网也能 build/run/verify。
+
+> 当前落地快照（2026-12-30）：仓库有 309 个组件、79 个接口、41 个 profile、24 个平台、11 个 family；`sim` / `baremetal` / `microkernel` / `monolithic` / `unikernel` 均有可构建与验证的 profile（见 [STATUS.md](STATUS.md)）；`hub/` 中是 250+ 个源码包与静态检索站点。
 
 ---
 
@@ -68,7 +70,7 @@ hub        组件与课程的注册分发（v0.5）
 | **Seed** | 组件里的可选 `teaching` 段：空白、概念、提示、验证 | 作者/社区 | 快 |
 | **Profile** | 一个具体系统的选择：family + components + apps + policy | 用户 | 快 |
 | **Harness** | `osa` 的命令、后端、教学引擎 | 核心 | 中 |
-| **Hub** | 组件/课程的注册与分发 | 社区 | 快 |
+| **Hub** | 组件/系统源码包的打包、校验、索引与本地安装 | 社区 | 快 |
 
 > **Contract 是宪法，Family 是政体，Component 是零件，Seed 是习题，Profile 是这一届政府。**
 
@@ -78,7 +80,7 @@ hub        组件与课程的注册分发（v0.5）
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
-│ hub/        OSHub：发现、安装、签名、评分（v0.5）              │
+│ hub/        OSHub：源码包、校验、索引、搜索与本地安装           │
 ├──────────────────────────────────────────────────────────────┤
 │ harness/    osa：validate / resolve / build / run / verify    │
 │             compose / compare / hint / explain / status       │
@@ -165,12 +167,12 @@ compatibility:
 | family | 组合方式 | build.kind | binding | delivery | 状态 |
 |---|---|---|---|---|---|
 | `sim` | 进程级 | `sim-bundle` | n/a | `process` | stable |
-| `unikernel` | 链接级 | `boot-image` | `direct` | `library` | stable |
-| `microkernel` | 服务级 | `firmware-image` | `ipc` | `service` | stable |
-| `monolithic` | 内核内 | `boot-image` | `direct` | `library` | planned |
+| `unikernel` | 链接级 | `boot-image` | `direct` | `library` | experimental（x86_64 UEFI QEMU 已跑通） |
+| `microkernel` | 服务级 | `firmware-image` | `ipc` | `service` | experimental（QEMU 多架构与 metal UEFI 已跑通） |
+| `monolithic` | 内核内 | `firmware-image` | `direct` | `library` | experimental（QEMU ARM64/RISC-V 已跑通） |
+| `baremetal` | 单地址空间 | `firmware-image` | `direct` | `library` | experimental（QEMU 多架构与 metal 固件已跑通） |
 | `exokernel` | 库级 | `boot-image` | `direct` | `library` | planned |
 | `rtos` | 静态任务 | `boot-image` | `direct` | `library` | planned |
-| `baremetal` | 单地址空间 | `firmware-image` | `direct` | `library` | stable |
 | `multikernel` | 多核消息 | `boot-image` | `message-passing` | `service` | planned |
 | `hypervisor` | VM | `vm-image` | `vm` | `module` | planned |
 | `wasm` | WASM 模块 | `wasm-bundle` | `wasm-import` | `module` | planned |
@@ -202,24 +204,26 @@ build:
 ```yaml
 # microkernel
 build:
-  kind: boot-image
-  boot: uefi
+  kind: firmware-image
+  runtime: runtime-c
   binding: ipc
   delivery: service
 ```
 
 harness 不硬编码某个 family 的构建逻辑，而是按 `build.kind` 分发：
 
-| kind | adapter | 产物 |
+| kind | adapter | 产物与状态 |
 |---|---|---|
-| `sim-bundle` | `harness/osa/families/sim.py` | 组件二进制 + `sim.exe` dispatcher |
-| `boot-image` | `harness/osa/families/boot_image.py` | unikernel/UEFI 已实现；monolithic 等占位 |
-| `firmware-image` | `harness/osa/families/firmware_image.py` | ARM64 QEMU virt 已实现（ELF）；STM32 仍占位 |
+| `sim-bundle` | `harness/osa/families/sim.py` | host 组件二进制 + `sim.exe` dispatcher |
+| `boot-image` | `harness/osa/families/boot_image.py` | x86_64 UEFI unikernel（`learning-os-qemu`）；其他 topology/架构待实现 |
+| `firmware-image` | `harness/osa/families/firmware_image.py` | 多架构 QEMU 与 metal 镜像（arm64 / arm / riscv32 / riscv64 / xtensa / x86 / x86_64；ELF / UEFI PE-COFF / SD 卡镜像 / 裸机固件） |
+| `vm-image` / `wasm-bundle` / `cluster-bundle` | 占位 adapter | 返回未实现 |
 
 所以：
 
 - `sim` family 的 dispatcher/launcher 是 **family 语义**，不是 harness 特例；
-- `microkernel` family 将来产出的是 boot image，由 `init` + service manager 接管；
+- `microkernel` family 产出 firmware image（内核 + 嵌入 EL0 服务），由 `init` + service manager 接管；
+- `monolithic` / `baremetal` 也产出 firmware image：内核与组件直接链接，EL0 用户镜像按 profile 嵌入；
 - 新增 family 时，写 `family.yml` + 对应 adapter，而不是改 `system_builder.py`。
 
 ### 5.2 Boot：role: boot 的 component
@@ -288,10 +292,10 @@ build:
 | `sim` | 进程级 | `sim.exe` | 组件二进制 + manifest |
 | `unikernel` | 链接级 | entry + generated main | 单镜像 |
 | `microkernel` | 服务级 | `init` + service manager | boot image + services |
-| `monolithic` | 内核内 | kernel entry | boot image |
+| `monolithic` | 内核内 | kernel entry + embedded EL0 images | firmware image |
 | `exokernel` | 库级 | libOS | boot image + libOS |
 | `rtos` | 静态任务 | scheduler | firmware image |
-| `baremetal` | 单地址空间 | boot-stm32 | firmware image |
+| `baremetal` | 单地址空间 | boot component + linked kernel | firmware image |
 | `multikernel` | 多核消息 | per-core kernels | boot image |
 | `hypervisor` | VM | hypervisor | VM image |
 | `wasm` | WASM 模块 | wasm runtime | `.wasm` bundle |
@@ -339,9 +343,9 @@ OVMF + FAT(vvfat) + -serial stdio
 - `distributed`：组件跨节点，RPC 组合。
 - unikernel 的组件不能带自己的 `main()`；必须暴露可链接的 `run()` / 接口函数。
 
-`firmware-image` 已支持 ARM64 QEMU virt（clang + rust-lld → ELF）；STM32 和其他 topology 仍是占位。
-`vm-image`、`wasm-bundle`、`cluster-bundle` 目前也是占位 adapter，返回“未实现”。
-STM32 当前只完成 platform / boot / driver / family / toolchain 契约和 `osa plan` 解析。
+`firmware-image` 已支持多架构 QEMU 与 metal 构建（clang + rust-lld / 交叉 GCC → ELF、UEFI、SD 卡镜像、裸机固件），覆盖 `raspi5-qemu`、`raspi5-microkernel-qemu`、`sc8280xp-microkernel-qemu`、`mono-*`、`yllm-mono-qemu`、`luckfox-pico-mini-microkernel`、`t113-s3-microkernel` 等 profile；具体板级验证程度见各 profile README 与 `docs/BOARD_BRINGUP.md`。
+`vm-image`、`wasm-bundle`、`cluster-bundle` 目前还是占位 adapter，返回“未实现”。
+未移植的 boot / platform 组件仍是 planned 契约；STM32 等目标需要对应交叉工具链和板级验证，不能仅凭契约视为已支持。
 
 组件按 `role` 分目录：`components/kernel/`、`boot/`、`runtime/`、`core/`、`services/`、`drivers/`。
 目录只用于组织，引用仍写组件 id（`sched` / `sched@0.1.0`），harness 按 id 解析实际路径。
@@ -471,10 +475,11 @@ policy:
 5. `requires` 是否都有 provider；
 6. ABI major 是否一致；
 7. 一个接口是否只有一个 provider（v0.1）；
-8. 写 lock；`--build` 为 sim family 生成 component bundle。
+8. 写 lock；`--build` 按 `family.build.kind` 生成 sim bundle / boot image / firmware image。
 
-> v0.1 的 `--build` 是 **sim bundle**：按 `--implementation`（default/baseline）构建每个组件的实现并跑 smoke，
-> 再生成 `sim.exe` 单入口 dispatcher；没有该实现的组件明确 skip；单体内核链接和 qemu/metal 镜像还没实现。
+> `--build` 按 `family.build.kind` 分发：`sim-bundle` 生成 component bundle 与 `sim.exe` dispatcher；
+> `boot-image` 生成 x86_64 UEFI unikernel；`firmware-image` 生成多架构 QEMU 或 metal 固件镜像
+> （baremetal / monolithic / microkernel）。`vm-image`、`wasm-bundle`、`cluster-bundle` 仍返回未实现。
 
 失败时不静默替换；给出冲突双方与替代方案。
 
@@ -486,16 +491,17 @@ policy:
 
 | 组 | 命令 | 后端 |
 |---|---|---|
-| 发现 | `list` / `components` / `info` / `toolchains` / `interfaces` | 本地组件 + toolchains + ABI + 以后 hub |
+| 发现 | `list` / `components` / `info` / `toolchains` / `interfaces` / `hub` / `hub search` / `hub info` | 本地组件 + toolchains + ABI + 本地 Hub 源码包 |
 | 初始化 | `init` | 复制可教学组件、写 `.osa/` |
 | 循环 | `build` / `run` / `verify` | builder / runner / verifier |
 | 教学 | `status` / `hint` / `explain` | teach |
 | 变更 | `diff` | 文件对比 |
-| 组装 | `compose` | 校验 + plan + lock；`--build --implementation default\|baseline` → sim bundle + `sim.exe` |
+| 组装 | `compose` | 校验 + plan + lock；`--build --implementation default\|baseline` 按 `build.kind` 构建 sim/boot/firmware image |
 | 系统 | `run-system` / `verify-system` | 运行/验证 sim bundle |
+| 镜像 | `verify-image` / `flash` | 校验 QEMU 断言 / 烧录 metal 镜像（板级后端） |
 | 教学 | `tutor` | 把 baseline/default 差异变成问题 |
 | 比较 | `compare` | 同 workload 对比两个 bundle |
-| 分发 | `publish` / `install` | hub（v0.5） |
+| 分发 | `package` / `install` / `uninstall` / `hub verify` / `hub index` | 本地 Hub：源码包、sha256 校验、静态目录索引与安装 |
 
 原则：
 
@@ -577,15 +583,18 @@ build / run / verify / hint / diff / explain
 | 接口漂移 | 先冻结 ABI，再并行开发 |
 | 验证太脆 | sim 优先；逻辑时间；多 seed 输入 |
 | 教学变装饰 | 事件驱动 mastery；explain 门槛 |
-| 生态过早 | Hub v0.5；先本地 components |
+| 生态过早 | 本地 Hub 打包/校验/索引/安装已实现；远程市场、签名与评分生态继续演进 |
 | 多版本地狱 | 一条 system 主线；profiles 分化；lock + CI 矩阵 |
 
 ---
 
 ## 13. 文档
 
+- [当前实现状态与已知限制](STATUS.md)
 - [端到端流程](FLOW.md)
+- [板级开发与 bring-up](BOARD_BRINGUP.md)
 - [Harness 契约](../HARNESS.md)
+- [Hub 打包与分发](../hub/README.md)
 - [Agent 技能](../SKILL.md)
 - [同类项目](RELATED.md)
 - [microkernel 内核](system/KERNEL.md)

@@ -1,16 +1,23 @@
 # OA Kernel 设计
 
-版本：v0.1（设计稿）
+版本：v0.1（已实现并持续同步）
+状态：`microkernel family` 当前实现说明 + 设计目标
 定位：能力制微内核，**microkernel family** 的唯一特权代码
 说明：个人系统由 profile 组合 components 生成；本文只描述 microkernel 的内核。
-目标架构：x86_64 → arm64 → riscv64
+目标架构：ARM64 / ARMv7-A（已实现）→ x86_64 / riscv64（后续）
 语言：C11 + 少量汇编
 
-> 当前可运行实现：ARM64 QEMU virt 的 `microkernel` + 独立 `ipc` 组件 +
-> EL0 console/clock/init/vfs-ramfs/worker/shell，profile 见 `profiles/raspi5-microkernel/`。
-> 内核只做任务/地址空间/定时抢占，IPC 由 `ipc.v1` 的 provider 提供，后续可以替换；
-> `vfs-ramfs` 通过 `fs.v1` 的 IPC binding 提供内存 ramfs；能力表是启动时写死的 bootstrap 策略；
-> IPC cap 已有派生、单 token 撤销和递归撤销；用户态块驱动、VFS 持久化、共享内存和 TLB shootdown 仍在后续阶段；ARM64 QEMU 已完成 CPU0/CPU1 双核 bring-up 和跨核 IPC。
+> 当前可运行实现：ARM64（QEMU virt、SC8280XP UEFI）与 ARMv7-A（QEMU virt、T113-S3 / RV1103）
+> 的 `microkernel` + 独立 `ipc.v1` 组件 + `syscall-mk`，EL0 `console`/`clock`/`init`/`vfs`/
+> `service`/`shell` 与用户态 `block`/输入/显示服务运行在多个 profile 中，例如
+> `profiles/raspi5-microkernel-qemu`、`raspi5-microkernel-userdrivers-qemu`、
+> `raspi5-microkernel-devices-qemu`、`armv7a-microkernel-qemu`、
+> `sc8280xp-microkernel-qemu`、`identity-qemu`、`yui-microkernel-qemu`。
+> 当前实现已包含：独立 `ipc.v1` 端点/消息队列/notification、统一 `cap.v1` 能力表
+> （endpoint/IRQ/SHM/notification，派生/转移/递归撤销）、SMP 双核与 SGI reschedule
+> IPI、ASID 定向 TLB shootdown、完整 EL0/EL1 FP/SIMD trap frame、W^X 与页级 COW、
+> 用户态 virtio-block 服务与 OAFS/FAT32/ext2 持久化，以及 SC8280XP 音频/触摸/网络等
+> 平台驱动服务。x86_64/riscv64 微内核、实时调度和 lockdep 等仍属后续目标。
 
 ---
 
@@ -366,7 +373,7 @@ struct oa_msg {
 - IPI：reschedule、TLB shootdown、halt。
 - 锁：自旋锁 + 中断禁用；锁顺序文档化；开启 lockdep（调试构建）。
 
-当前 ARM64 QEMU 实现：PSCI HVC 启动 CPU1，CPU1 启用 MMU、GIC CPU 接口和独立 CNTP timer；per-CPU current/aspace，SVC/IRQ/缺页入口使用递归 BKL；microkernel 已让 console/clock/init 与 worker/shell 分居 CPU0/CPU1，IPC wake 通过 SGI 1 reschedule IPI 立即投递。TLB shootdown、远端 halt IPI 和 lockdep 还未实现。
+当前实现：ARM64 QEMU 通过 PSCI HVC 启动 CPU1，CPU1 启用 MMU、GIC CPU 接口和独立 CNTP timer；per-CPU current/aspace，SVC/IRQ/缺页入口使用递归 BKL；microkernel 已让 console/clock/init 与 worker/shell 分居 CPU0/CPU1，IPC wake 通过 SGI 1 reschedule IPI 立即投递。ARM64/ARMv7-A 均实现了按 ASID 与目标 CPU mask 的定向 TLB shootdown（`OA_MK_IPI_TLB`）。远端 halt IPI、lockdep 等仍待完善。
 
 ---
 
@@ -445,7 +452,7 @@ resources = { mmio = true, irq = 1, dma = true }
 | `net` | `tx(frame)`、`rx() -> frame`、`mac`、`link` |
 | `input` | `event() -> {type, code, value}` |
 | `display` | `create_surface(w,h,format)`、`flip(surface)`、`set_mode` |
-| `audio` | `open(rate,ch)`、`write(pcm)`、`close` |
+| `audio` | `audio.v1`：`init/poll/write/set_volume/drain/stop/get_status`（48 kHz 立体声 S16_LE） |
 
 ### 10.3 为什么驱动放用户态
 
@@ -468,7 +475,7 @@ init
  ├─ net            lwIP 或原生协议栈 + TLS
  ├─ display        帧缓冲/合成器后端
  ├─ input          键盘/鼠标/触摸
- ├─ audio          HDA/ virtio-snd
+ ├─ audio          snd-sc8280xp / virtio-snd（QEMU 规划中）
  ├─ ai             yyllm + embedding + vision
  ├─ know           图存储 + FTS + 向量索引 + 证据
  ├─ agent          规划器 + 工具调用 + 租约

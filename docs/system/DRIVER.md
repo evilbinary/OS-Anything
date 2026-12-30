@@ -1,8 +1,8 @@
 # 驱动开发 skill：microkernel EL0 用户态驱动
 
-状态：draft  
-日期：2026-12-19  
-相关：`docs/system/DEVELOP.md`、`docs/system/BINDING.md`、`docs/system/SERVICE.md`、`docs/system/ASSEMBLY.md`、`docs/system/HARDWARE.md`  
+状态：实现指南（持续同步）
+日期：2026-12-19
+相关：`docs/system/DEVELOP.md`、`docs/system/BINDING.md`、`docs/system/SERVICE.md`、`docs/system/ASSEMBLY.md`、`docs/system/HARDWARE.md`
 参考实现：`gpio.v1`（`gpio-rp1` + `system/gpio`）、`fan.v1`（`fan-bcm2712` + `system/fan`）
 
 本文回答：给 microkernel family 新增一个硬件驱动时，从接口到真机要改哪些文件、

@@ -1,8 +1,8 @@
 # 如何开发 service 组件和 system 组件
 
-状态：draft  
-日期：2026-12-14  
-相关：`docs/system/ASSEMBLY.md`、`docs/system/SERVICE.md`、`docs/system/COMPOSITION.md`、`docs/ARCHITECTURE.md`、`docs/FLOW.md`
+状态：实现指南（2026-12-30 同步）
+日期：2026-12-14（2026-12-30 更新第三方组件与音频/MP3 示例）
+相关：`docs/system/ASSEMBLY.md`、`docs/system/SERVICE.md`、`docs/system/COMPOSITION.md`、`docs/ARCHITECTURE.md`、`docs/FLOW.md`、`docs/STATUS.md`
 
 本文是一篇开发指南，回答两个问题：
 
@@ -267,7 +267,17 @@ third_party:
 
 仓库中的 `components/thirdparty/lwip/component.yml` 是完整示例：它把 lwIP
 2.2.1 官方归档当作第三方源码下载，本地 `port/` 提供 `lwipopts.h`、`arch/cc.h`、
-net.v1 netif 与 NO_SYS 适配。
+net.v1 netif 与 NO_SYS 适配；`components/user/ping` 通过 lwIP raw ICMP API 验证
+DHCP 与 ICMP Echo。
+
+`components/thirdparty/minimp3/` 是单头文件第三方库移植示例：下载固定 commit
+`lieff/minimp3` 归档（sha256 校验），`port/minimp3_port.c` 定义
+`MINIMP3_IMPLEMENTATION` / `MINIMP3_ONLY_MP3`，并在 `port/minimp3_port.h` 暴露
+流式解码 + 重采样适配（24 KiB 输入缓冲、16 KiB lookahead、ID3v1 尾标签剥离、
+输出 48 kHz 立体声 S16_LE、单声道自动复制）。`components/user/mp3-player`
+通过 `requires: [audio.v1]` 播放 WAV/无头 PCM，并链接 minimp3 解码 MP3；组件的
+`tests/test_minimp3.c` 是可运行 host 单测示例（`osa test --component minimp3`），
+覆盖直接帧解码、流式跨缓冲读取、单声道重采样和非法输入。
 
 `third_party.urls` 的条目可以是镜像 URL，也可以是本地目录路径（或
 `file://` 目录 URI）；本地目录会直接复制到 `.cache/third_party` 并跳过
@@ -294,6 +304,10 @@ QEMU 验证；无显示 backend 的 `display_*` 接口返回 `-ENOSYS`，便于�
 `display.v1`/内存渲染 backend、桌面 Shell 演示和 PPM 截图；EL0 验证程序在
 `components/user/ewokos-desktop-test`，同时保留上游 `test_geometry`/
 `test_protocol` 作为 host 单测。
+
+第三方库若带 `tests:` 段，也可以用 `osa test --component <id>` 直接运行 host 单测；
+`components/thirdparty/minimp3` 同时支持 `targets: [host, qemu, metal]`，方便宿主验证
+与 EL0 构建共用同一份源码。
 
 ---
 

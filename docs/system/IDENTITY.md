@@ -1,7 +1,7 @@
 # Identity / Policy / Audit 最小设计
 
 - 日期：2026-12-25
-- 状态：设计稿（Phase 1 核心 + Phase 2 进程/文件/窗口强制隔离 + Phase 3 EL0 服务、login/session manager、用户 home `/users` 磁盘持久化、账号种子/运行期 `/etc/users.json` 分离、服务 endpoint rights/service manager `authorize`、ext2 inode uid/mode/chmod/chown、yui-shell 桌面 uid=1000 会话与多用户锁屏/头像/解锁/注销/切换 UI 已实现；启动前图形登录界面、ACL/MAC 与多会话保活待实现）
+- 状态：Phase 1–3 核心已实现（Phase 1 核心 + Phase 2 进程/文件/窗口强制隔离 + Phase 3 EL0 identity/policy/audit 服务、login/session manager、用户 home `/users` 磁盘持久化、账号种子/运行期 `/etc/users.json` 分离、服务 endpoint rights/service manager `authorize`、ext2 inode uid/mode/chmod/chown、yui-shell 桌面 uid=1000 会话与多用户锁屏/头像/解锁/注销/切换 UI；QEMU `identity-qemu` 验证。待实现：启动前图形登录界面、ACL/MAC 与多会话保活）
 - 关联组件：`components/services/identity`、`components/services/policy`、`components/services/audit`、`components/kernel/cap`
 - 关联约束：进程按 uid 隔离；JSON UI 不写样式；跨微内核/POSIX/direct 形态
 
@@ -633,7 +633,7 @@ components/services/audit/
   tests/test_audit.c
 ```
 
-> 现有 `policy/component.yml`、`audit/component.yml` 是 `planned` 占位；实现时把 `audit.requires` 从 `policy.v1` 调整为仅依赖运行/存储能力，保持 audit 为汇点，避免依赖环。
+> 当前 `identity`、`policy`、`audit` 组件已实现并通过 `identity-qemu` 验证（`policy/component.yml`、`audit/component.yml` 为 experimental）；`audit` 保持为汇点，避免与 `policy` 形成依赖环。
 
 ---
 
