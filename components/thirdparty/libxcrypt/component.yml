@@ -1,0 +1,52 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: libxcrypt
+role: runtime
+version: 4.5.2
+status: experimental
+description: "libxcrypt 4.5.2 password hashing library (strong hashes: yescrypt/bcrypt/scrypt/sha512crypt) ported via ymake with musl config overlay."
+author: "evilbinary <rootntsd@gmail.com>"
+license: LGPL-2.1-or-later
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: process
+  isa: armv8a
+
+third_party:
+  urls:
+    - url: https://github.com/besser82/libxcrypt/releases/download/v4.5.2/libxcrypt-4.5.2.tar.xz
+      sha256: 71513a31c01a428bccd5367a32fd95f115d6dac50fb5b60c779d5c7942aec071
+  strip: 1
+  overlay:
+    - port/overlay
+
+prebuild:
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/libxcrypt"]
+
+implementations:
+  default:
+    source: port/libxcrypt_port.c
+    include:
+      - $third_party/
+    description: libxcrypt 4.5.2 static archive with strong password hashes
+    user:
+      source: port/libxcrypt_port.c
+      include:
+        - $third_party/
+      include_first: true
+      archives:
+        - $cache/thirdparty/libxcrypt/osa-libs/libcrypt.a
