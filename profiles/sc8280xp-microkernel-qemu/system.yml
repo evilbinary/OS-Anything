@@ -150,25 +150,30 @@ assembly:
   apps:
     service:
       component: service
+      embed: true
       endpoint: 5
       grants: [1]
       startup: true
     console:
       component: console
+      embed: true
       endpoint: 1
       grants: [5]
       boot_uart: true
       startup: true
     clock:
       component: clock
+      embed: true
       endpoint: 2
       grants: [1, 5]
       startup: true
     init:
       component: init
+      embed: true
       grants: [1, 2, 3, 5]
     vfs:
       component: system/vfs
+      embed: true
       endpoint: 4
       root: { path: /ext2, device: block, fs: ext2 }
       grants: [1, 2, 5]
@@ -185,6 +190,7 @@ assembly:
       startup: true
     desktop:
       component: ewokos-nsh
+      embed: true
       grants: [1, 2, 4, 5, 12]
       startup: true
 
@@ -194,7 +200,7 @@ policy:
 
 build:
   reproducible: true
-  embed_all_users: true
+  embed_all_users: false
   user_libs:
     - iface
     - runtime-core
@@ -204,6 +210,8 @@ build:
     - xclient
     - ewokos-desktop
   user_files:
+    - { path: bin/shell, app: shell }
+    - { path: bin/xserver, app: xserver }
     - { path: etc/desk, source_dir: components/thirdparty/ewokos-desktop/resources/etc/desk }
     - { path: etc/desk/display.json, source: components/thirdparty/ewokos-desktop/resources/etc/display.json }
     - { path: etc/desk.json, source: components/thirdparty/ewokos-desktop/resources/etc/desk.json }
