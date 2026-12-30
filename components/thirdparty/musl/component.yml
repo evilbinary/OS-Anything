@@ -623,6 +623,12 @@ implementations:
       - $third_party/src/math/hypot.c
       - $third_party/src/math/__tan.c
       - $third_party/src/math/tan.c
+      - $third_party/src/math/fmodf.c
+      - $third_party/src/math/log10f.c
+      - $third_party/src/math/__tandf.c
+      - $third_party/src/math/tanf.c
+      - $third_party/src/thread/pthread_getschedparam.c
+      - $third_party/src/sched/sched_get_priority_max.c
       - $third_party/src/prng/rand.c
       - $third_party/src/legacy/euidaccess.c
       - $third_party/src/env/secure_getenv.c
