@@ -1,0 +1,50 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: cpython
+role: runtime
+version: 3.11.9
+status: experimental
+description: "CPython 3.11.9 最小 EL0 静态运行时（minimal static CPython runtime）：固定上游 tarball + SHA256，通过独立交叉构建脚本生成 libpython311.a，内置精简 pyconfig.h、冻结 bootstrap/io/encodings 模块和 AArch64 musl 适配，供 EL0 python-test 嵌入使用。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: PSF-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: process
+  isa: armv8a
+
+third_party:
+  urls:
+    - url: https://www.python.org/ftp/python/3.11.9/Python-3.11.9.tar.xz
+      sha256: 9b1e896523fc510691126c864406d9360a3d1e986acbda59cda57b5abda45b87
+  strip: 1
+  patches:
+    - port/patches/0001-freeze-encodings.patch
+
+implementations:
+  default:
+    source: port/cpython_port.c
+    include:
+      - $cache/thirdparty/cpython/osa-build/include
+      - $third_party/Include
+    description: CPython 3.11.9 minimal static EL0 runtime built from pinned upstream source
+    user:
+      source: port/cpython_port.c
+      include:
+        - $cache/thirdparty/cpython/osa-build/include
+        - $third_party/Include
+      archives:
+        - $cache/thirdparty/cpython/osa-libs/libpython311.a

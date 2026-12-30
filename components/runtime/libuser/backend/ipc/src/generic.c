@@ -402,6 +402,14 @@ static long backend_fstat(oa_fd_t *f, oa_stat_t *st) {
     if (!st) {
         return OA_IPC_EBADF;
     }
+    if (fd >= 0 && fd <= 2) {
+        st->type = 5;
+        st->size = 0;
+        st->mode = 0600;
+        st->uid = 0;
+        st->gid = 0;
+        return 0;
+    }
     oa_ipc_fd_t *slot = ipc_fd_find(fd);
     if (!slot || slot->path[0] == 0) {
         return OA_IPC_EBADF;

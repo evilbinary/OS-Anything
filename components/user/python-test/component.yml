@@ -1,0 +1,43 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: python-test
+role: app
+version: 0.1.0
+status: experimental
+description: "EL0 CPython 3.11.9 静态运行时冒烟测试：初始化宿主嵌入解释器、执行表达式/容器脚本并验证 stdout 文本流。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: [runtime.v1]
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+prebuild:
+  - ["{python}", "components/thirdparty/cpython/build.py", "components/thirdparty/cpython"]
+
+implementations:
+  default:
+    source: src/main.c
+    description: EL0 CPython embedded interpreter smoke test
+    user:
+      source: src/main.c
+      include_from:
+        - cpython
+      include_first: true
+      linker: python.ld
+      archives:
+        - $cache/thirdparty/cpython/osa-libs/libpython311.a

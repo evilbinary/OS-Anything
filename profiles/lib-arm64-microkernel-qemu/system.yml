@@ -9,7 +9,7 @@ metadata:
   name: lib-arm64-microkernel-qemu
   version: 0.1.0
   channel: edge
-  description: ARM64 QEMU virt 微内核第三方库验证 profile：在 arm64-microkernel-qemu 基础上运行 png-test、thirdparty-test、thirdparty-gfx-test、thirdparty-input-test、thirdparty-term-test、sdl2-test、sdl-test、libdrm-test、wayland-protocols-test、etk-test、libxcrypt-test、mbedtls-test、wolfssl-test 与 openssl-test，验证 ymake 构建的 YiYiYa eggs 第三方静态库。
+  description: ARM64 QEMU virt 微内核第三方库验证 profile：在 arm64-microkernel-qemu 基础上运行 png-test、thirdparty-test、thirdparty-gfx-test、thirdparty-input-test、thirdparty-term-test、sdl2-test、sdl-test、libdrm-test、wayland-protocols-test、etk-test、libxcrypt-test、mbedtls-test、wolfssl-test、openssl-test、libcxx-test 与 python-test，验证 ymake 构建的 YiYiYa eggs 第三方静态库及最小静态 CPython 运行时。
   author: "evilbinary <rootntsd@gmail.com>"
   license: Apache-2.0
 
@@ -112,6 +112,8 @@ verify:
     sleep 1500
     spawn libcxx-test
     sleep 1000
+    spawn python-test
+    sleep 3000
 
   artifacts:
     - path: /ext2/lvgl-ui.png
@@ -390,6 +392,12 @@ verify:
     - "[libcxx-test] virtual ok"
     - "[libcxx-test] pair ok"
     - "[libcxx-test] ok"
+    - "oa> spawn python-test"
+    - "[python-test] start"
+    - "[python-test] init ok"
+    - "[python-test] exec 55 6 python 3.11"
+    - "[python-test] run ok"
+    - "[python-test] ok"
 
 assembly:
   defaults:
@@ -552,6 +560,9 @@ assembly:
     libcxx-test:
       component: libcxx-test
       grants: [1, 4, 5]
+    python-test:
+      component: python-test
+      grants: [1, 4, 5]
   links:
     - { from: sound, requires: audio-service.v1, to: audiosvc }
     - { from: sound-test, requires: audio.v1, to: snd0 }
@@ -602,6 +613,7 @@ build:
     - { path: bin/libdynsample.so, source: .cache/thirdparty/libdynsample/osa-libs/libdynsample.so }
     - { path: bin/exec-size-test, app: exec-size-test }
     - { path: bin/libcxx-test, app: libcxx-test }
+    - { path: bin/python-test, app: python-test }
     - { path: notelf, text: "not an OS-Anything ELF\n" }
 
 

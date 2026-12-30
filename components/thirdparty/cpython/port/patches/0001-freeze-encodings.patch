@@ -1,0 +1,26 @@
+--- a/Python/frozen.c
++++ b/Python/frozen.c
+@@ -46,6 +46,11 @@
+ #define GET_CODE(name) _Py_get_##name##_toplevel
+ 
+ /* Start extern declarations */
++extern PyObject *_Py_get_encodings_toplevel(void);
++extern PyObject *_Py_get_encodings_aliases_toplevel(void);
++extern PyObject *_Py_get_encodings_utf_8_toplevel(void);
++extern PyObject *_Py_get_encodings_ascii_toplevel(void);
++extern PyObject *_Py_get_encodings_latin_1_toplevel(void);
+ extern PyObject *_Py_get_importlib__bootstrap_toplevel(void);
+ extern PyObject *_Py_get_importlib__bootstrap_external_toplevel(void);
+ extern PyObject *_Py_get_zipimport_toplevel(void);
+@@ -99,6 +104,11 @@
+     {"os", NULL, 0, false, GET_CODE(os)},
+     {"site", NULL, 0, false, GET_CODE(site)},
+     {"stat", NULL, 0, false, GET_CODE(stat)},
++    {"encodings", NULL, 0, true, GET_CODE(encodings)},
++    {"encodings.aliases", NULL, 0, false, GET_CODE(encodings_aliases)},
++    {"encodings.utf_8", NULL, 0, false, GET_CODE(encodings_utf_8)},
++    {"encodings.ascii", NULL, 0, false, GET_CODE(encodings_ascii)},
++    {"encodings.latin_1", NULL, 0, false, GET_CODE(encodings_latin_1)},
+ 
+     /* runpy - run module with -m */
+     {"importlib.util", NULL, 0, false, GET_CODE(importlib_util)},
