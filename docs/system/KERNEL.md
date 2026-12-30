@@ -475,7 +475,7 @@ init
  ├─ net            lwIP 或原生协议栈 + TLS
  ├─ display        帧缓冲/合成器后端
  ├─ input          键盘/鼠标/触摸
- ├─ audio          snd-sc8280xp / virtio-snd（QEMU 规划中）
+ ├─ audio          snd-sc8280xp / virtio-snd（QEMU virt）
  ├─ ai             yyllm + embedding + vision
  ├─ know           图存储 + FTS + 向量索引 + 证据
  ├─ agent          规划器 + 工具调用 + 租约

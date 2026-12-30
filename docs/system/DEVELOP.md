@@ -279,6 +279,16 @@ DHCP 与 ICMP Echo。
 `tests/test_minimp3.c` 是可运行 host 单测示例（`osa test --component minimp3`），
 覆盖直接帧解码、流式跨缓冲读取、单声道重采样和非法输入。
 
+QEMU 音频驱动 `components/drivers/virtio-snd/` 展示了同一份 EL0 `audio.v1`
+驱动如何兼顾真实 virtio-mmio 与 host 单测：`src/virtio-snd.c` 在用户态构建时使用
+`rt_dma_alloc`/`rt_phys`/`rt_cache_flush` 访问设备并通过 `OA_AUDIO_OPS_ONLY` 导出
+`virtio_snd_ops`；定义 `OA_VIRTIO_SND_TEST` 时改由 `tests/test_virtio_snd.c` 提供
+fake virtio-mmio 传输与 DMA 钩子，覆盖队列初始化、control 命令、TX used ring
+回收、背压、音量、drain 与 stop 重启。`raspi5-microkernel-qemu` 使用
+`-audiodev wav,id=aud0,path=qemu-sound.wav -device virtio-sound-device,audiodev=aud0`
+把 `sound` 服务与 `system/sound` 编译进 EL0 进程，并由 `sound-test`、`mp3-player`
+经 `audio-service.v1` IPC 播放验证。
+
 `third_party.urls` 的条目可以是镜像 URL，也可以是本地目录路径（或
 `file://` 目录 URI）；本地目录会直接复制到 `.cache/third_party` 并跳过
 `sha256`（配置了 `sha256` 时需改用压缩包），适合离线开发或本地已有源码树。

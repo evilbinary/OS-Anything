@@ -235,3 +235,30 @@ v0.1 是 bring-up 版本，能力表是内核启动时写死的 bootstrap 策略
 - shell 的 `hello` / `spawn hello` / `spawn leak` / `spawn rofs` / `spawn shm` 从 VFS 读取 ELF，经 `mk_exec_image` 动态启动
 
 因此 `oa_kernel_apps.generated.h` 中这些 app 的 `elf/size` 为 `0`，内核镜像不再包含它们的副本。
+
+## QEMU 音频验证
+
+该 profile 还接入 EL0 音频栈：`snd0`（`virtio-snd`）与 `audiosvc`（`services/audio`）
+编译进 `sound` 服务进程，`snd0` 以 endpoint 21 暴露 `audio.v1`；QEMU 启动参数追加：
+
+```text
+-audiodev wav,id=aud0,path=qemu-sound.wav
+-device virtio-sound-device,audiodev=aud0
+```
+
+`verify.input` 在 shell 启动 `sound` 后执行：
+
+```text
+services check sound
+spawn sound-test
+sleep 4000
+spawn mp3-player
+sleep 6000
+```
+
+预期串口出现 `[vsnd] virtio-snd ready 48000Hz S16_LE stereo`、
+`[sound-test] ok ... submitted=24 completed=24` 与
+`[mp3-player] ok ... submitted=94 completed=94`；`mp3-player` 播放内置约 3 秒
+440 Hz 测试音，QEMU `wav` 输出写到镜像目录下 `qemu-sound.wav`（直接终止 QEMU 时
+WAV 头可能尚未回填，自动化断言以串口日志为准）。`sound` 进程由默认启动表在 boot
+时自动启动，不需要在 shell 再 `spawn sound`。

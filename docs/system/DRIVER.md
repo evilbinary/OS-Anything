@@ -3,7 +3,7 @@
 状态：实现指南（持续同步）
 日期：2026-12-19
 相关：`docs/system/DEVELOP.md`、`docs/system/BINDING.md`、`docs/system/SERVICE.md`、`docs/system/ASSEMBLY.md`、`docs/system/HARDWARE.md`
-参考实现：`gpio.v1`（`gpio-rp1` + `system/gpio`）、`fan.v1`（`fan-bcm2712` + `system/fan`）
+参考实现：`gpio.v1`（`gpio-rp1` + `system/gpio`）、`fan.v1`（`fan-bcm2712` + `system/fan`）、`audio.v1`（`virtio-snd` + `services/audio` + `system/sound`，同一驱动源码支持 `OA_VIRTIO_SND_TEST` fake virtio-mmio host 单测）
 
 本文回答：给 microkernel family 新增一个硬件驱动时，从接口到真机要改哪些文件、
 按什么顺序改、如何验证，以及已经踩过的坑。

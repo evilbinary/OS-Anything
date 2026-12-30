@@ -205,8 +205,8 @@ Wi-Fi 是“任何硬件”的最大缺口之一。策略：
 | 阶段 / 状态 | 驱动 / 服务 | 说明 |
 |---|---|---|
 | 已实现（SC8280XP） | `snd-sc8280xp` + `services/audio` + `system/sound` | EL0 `audio.v1` 驱动（ADSP firmware + SoundWire/扬声器）与 `audio-service.v1` IPC；`sound-test`、`mp3-player` 验证。`mp3-player` 支持 WAV/无头 PCM 与 minimp3 解码 MP3（48 kHz 立体声输出）。 |
+| 已实现（QEMU virt） | `virtio-snd` + `services/audio` + `system/sound` | EL0 virtio-mmio modern 声卡驱动（device id 25）：control/event/TX/RX 队列、48 kHz 立体声 S16_LE PCM 输出、软件音量、drain/stop；`raspi5-microkernel-qemu` 通过有头/无头 `audiodev wav` 后端验证 `sound-test` 与 `mp3-player`。 |
 | planned | Intel HDA | 当前 `components/drivers/hda` 只有契约 |
-| planned | virtio-snd | QEMU 音频设备驱动尚未实现，QEMU profile 暂无 `audio.v1` provider |
 | planned | USB Audio | 外置声卡 |
 
 ### 5.6 电源与平台
@@ -315,7 +315,7 @@ Wi-Fi 是“任何硬件”的最大缺口之一。策略：
 | 设备 | 架构 | 显示 | 输入 | 存储 | 网络 | 音频 | 电源 | 级别 |
 |---|---|---|---|---|---|---|---|---|
 | QEMU q35 | x86_64 | - | - | virtio-blk | - | planned | 关机 | T0（最小裸机已验证） |
-| QEMU virt | arm64 | display-virt/内存渲染 | virtio/input-null | virtio-blk | virtio-net + lwIP | planned | PSCI | T0 |
+| QEMU virt | arm64 | display-virt/内存渲染 | virtio/input-null | virtio-blk | virtio-net + lwIP | virtio-snd | PSCI | T0 |
 | QEMU virt | riscv64 | - | - | virtio-blk | - | planned | SBI | T0（最小裸机已验证） |
 | 参考笔记本 | x86_64 | GOP/i915? | USB HID | NVMe | e1000e? | HDA? | ACPI | T1 目标 |
 | 参考 ARM 板 | arm64 | DPU/HDMI | USB/GPIO | MMC | GMAC | - | PSCI | T1 目标 |

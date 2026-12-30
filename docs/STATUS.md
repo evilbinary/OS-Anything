@@ -34,7 +34,7 @@
 ### QEMU 与内核
 
 - `raspi5-qemu`：ARM64 baremetal + POSIX/shell + ramfs/OAFS2/FAT32/ext2 + virtio-blk；117/117 串口断言，含 lwIP `ping`（DHCP + ICMP echo）。
-- `raspi5-microkernel-qemu` / `-userdrivers-qemu` / `-devices-qemu`：独立 `ipc` 组件、EL0 console/clock/init/vfs/service/shell、用户态 block 服务、多块设备、SHM/notification/cap、服务停止/重启与持久化。
+- `raspi5-microkernel-qemu` / `-userdrivers-qemu` / `-devices-qemu`：独立 `ipc` 组件、EL0 console/clock/init/vfs/service/shell、用户态 block 服务、多块设备、SHM/notification/cap、服务停止/重启与持久化；`raspi5-microkernel-qemu` 还接入 EL0 `audio.v1` / `audio-service.v1` 服务栈与 `virtio-snd` 驱动，串口验证 `sound-test` 与 `mp3-player` 播放。
 - `sc8280xp-microkernel-qemu`：EDK2 AArch64 UEFI 启动 `BOOTAA64.EFI` + `/kernel.elf`，GICv3、PSCI SMP、xserver + ewokos-nsh 桌面；25/25 串口断言。
 - `mono-*` / `process-mt-qemu` / `thread-qemu`：monolithic `kernel-pro` + process-mt + syscall-mono(-posix) + ELF loader + musl；`mono-musl-qemu` 覆盖 stdio/文件/fd/mmap/fork/signal/pthread/C11 threads/TLS。
 - `yllm-mono-qemu`：monolithic QEMU 上加载 OAFS2 模型盘中的 TinyLlama `.llf`，完成真实 prefill 与 token 采样。
@@ -55,7 +55,8 @@
 
 ### 音频与多媒体（2026-12-30 更新）
 
-- SC8280XP 音频服务栈：`audio.v1`（驱动 ABI）+ `audio-service.v1`（IPC 服务）、`components/services/audio`、`components/system/sound`、`components/drivers/snd-sc8280xp`、`components/user/sound-test`。
+- 音频服务栈：`audio.v1`（驱动 ABI）+ `audio-service.v1`（IPC 服务）、`components/services/audio`、`components/system/sound`、`components/user/sound-test`；驱动侧包括 SC8280XP `components/drivers/snd-sc8280xp` 与 QEMU `components/drivers/virtio-snd`。
+- QEMU `virtio-snd`：virtio-mmio modern 驱动（device id 25），初始化 control/event/TX/RX 四个队列，选择首个支持 `S16` + 48000 Hz + 双声道的输出 PCM 流，8×8192 B 周期环，轮询 TX used ring 回收；支持软件音量缩放、drain 静默宽限、stop 后按需重启流。`raspi5-microkernel-qemu` 通过 `-audiodev wav,id=aud0,path=qemu-sound.wav` + `-device virtio-sound-device,audiodev=aud0` 接入，`sound` 服务 boot 自启，`sound-test` 与 `mp3-player` 均通过同一 IPC 服务链播放成功。
 - `components/user/mp3-player`：
   - 播放 48 kHz 立体声 S16_LE WAV、无头 PCM 与内置 440 Hz 测试音；
   - 接入 `components/thirdparty/minimp3`（固定 commit `928adbca79502dbeb4cd6dc8194c31c36228e221`）；
@@ -63,10 +64,12 @@
   - `components/thirdparty/minimp3/port/minimp3_port.c` 提供流式解码 + 重采样适配，`tests/test_minimp3.c` 覆盖直接帧解码、流式读取、单声道重采样和非法输入。
 - 验证：
   - `osa test --component minimp3` 通过；
+  - `osa test --component virtio-snd` 通过：fake virtio-mmio 传输覆盖 probe 失败/重试、四队列初始化、control 命令序列（PCM_INFO/SET_PARAMS/PREPARE/START/STOP）、8 槽背压、TX 完成回收、软件音量缩放、drain 宽限与 stop/重启；
+  - `raspi5-microkernel-qemu` 的 `osa verify-image` 以 167/167 条断言通过，串口日志包含 `[vsnd] virtio-snd ready 48000Hz S16_LE stereo`、`[sound-test] ok ... submitted=24 completed=24`、`[mp3-player] ok ... submitted=94 completed=94`，QEMU `wav` 输出写入镜像目录 `qemu-sound.wav`；
   - 真实 minimp3 测试向量（48 kHz 立体声）解码输出与上游 `.pcm` sha256 完全一致；
   - 带 ID3v2 的 MP3、WAV、无头 PCM 经 `mp3-player` 主机侧端到端逻辑输出均与参考 PCM 一致，44.1 kHz 单声道 MP3 重采样正常；
   - AArch64 EL0 交叉编译 `minimp3_port.c` 与 `mp3-player` 通过。
-- 限制：QEMU `virtio-snd` 驱动和 Intel `hda` 仍只有契约 / 待实现；QEMU profile 目前没有可用的 `audio.v1` provider，因此 `mp3-player` 的真机/ QEMU 端到端播放依赖 `snd-sc8280xp` 或后续 `virtio-snd` 驱动。
+- 限制：Intel `hda` 与 USB Audio 仍只有计划；QEMU `virtio-snd` 当前只覆盖 48 kHz 立体声 S16_LE 播放输出（未实现 capture、control elements、jack/chmap 与中断通知），且自动化验证以串口日志为准，直接终止 QEMU 时 WAV 头部可能未最终回填。
 
 ### 板级与 metal 镜像
 
@@ -85,14 +88,14 @@
 ## 4. 工具链与测试
 
 - `osa doctor` 检查 Python / clang / lld / 可选交叉 GCC / libusb；Windows 下推荐 MSYS2 clang/ld.lld 与 Python 3.11。
-- `osa test` 运行组件 `tests:` host 单元测试；本次新增 `minimp3` host 测试通过。部分既有测试依赖本地编译器/运行环境，单次全量结果以具体机器环境为准。
+- `osa test` 运行组件 `tests:` host 单元测试；本次新增 `minimp3`、`virtio-snd` host 测试通过。部分既有测试依赖本地编译器/运行环境，单次全量结果以具体机器环境为准。
 - `osa verify-image <out/.../image>` 按 profile `verify.expect` 验证 QEMU 镜像串口输出；`osa run --system <profile>` 一条命令完成 compose + build + run + verify。
 
 ## 5. 已知限制
 
 - 6 个 planned family（`exokernel`、`rtos`、`multikernel`、`hypervisor`、`wasm`、`distributed`）仍只有契约；`vm-image`、`wasm-bundle`、`cluster-bundle` adapter 未实现。
 - `boot-image` 目前只实现 x86_64 UEFI unikernel；其他 family/topology 用 `firmware-image`。
-- QEMU 音频设备驱动（`virtio-snd`）与 Intel `hda` 未实现；音频播放目前只有 SC8280XP `snd-sc8280xp` 链路与 `mp3-player` 的软件解码/重采样侧验证。
+- Intel `hda` 与 USB Audio 尚未实现；QEMU 音频已通过 `virtio-snd` 播放链路（48 kHz 立体声 S16_LE 输出）端到端验证，SC8280XP 音频继续由 `snd-sc8280xp` 提供。
 - `virtio-gpu` / `virtio-input` / `services/tcpip` 等部分契约仍是 planned 占位；QEMU 图形桌面主要使用 `display-sim`/内存渲染或平台专用驱动。
 - metal 镜像能力已打通构建与部分板级烧录（Luckfox/T113 等），但并非所有板子完成实机验证；SC8280XP 的 WiFi/音频/蓝牙/摄像头等仅覆盖已记录的 bring-up 范围（例如 WPA2 需配置 `/fat/etc/wlan.json`）。
 - Identity/Policy/Audit Phase 1–3 核心与 QEMU 验证已实现，但启动前图形登录、ACL/MAC 后端、多会话保活仍未完成（见 `docs/system/IDENTITY.md`）。
@@ -107,6 +110,7 @@ export PYTHONPATH=harness
 # 语言/规则与组件
 python -m osa validate profiles/sc8280xp-microkernel/system.yml
 python -m osa test --component minimp3
+python -m osa test --component virtio-snd
 python -m osa component minimp3
 
 # QEMU 链路

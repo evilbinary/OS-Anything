@@ -141,11 +141,11 @@ osa run --system yllm-mono-qemu -j 8 --quiet
 
 ## 当前实现快照（2026-12-30 同步）
 
-- **规模**：309 components / 79 interfaces / 41 profiles / 24 platforms / 10 toolchains / 11 families（其中 6 个带 teaching seed）。
+- **规模**：310 components / 79 interfaces / 41 profiles / 24 platforms / 10 toolchains / 11 families（其中 6 个带 teaching seed）。
 - **Family**：`sim`、`baremetal`、`microkernel`、`monolithic`、`unikernel` 均已落到可构建 profile；`sim` 为 stable，其余 4 个为 experimental；`exokernel`、`rtos`、`multikernel`、`hypervisor`、`wasm`、`distributed` 仍是 planned 契约。
 - **QEMU 已验证链路**：`raspi5-qemu`（baremetal + POSIX shell，含 lwIP DHCP/ICMP ping）、`raspi5-microkernel-qemu`、`sc8280xp-microkernel-qemu`（EDK2/UEFI 引导 + 完整桌面）、`mono-musl-qemu` / `mono-posix-qemu` / `mono-user-qemu` / `process-mt-qemu` / `thread-qemu`、`yllm-mono-qemu`（monolithic 跑真实 TinyLlama）、`learning-os-qemu`（unikernel UEFI）。
 - **metal / 固件镜像**：`firmware-image` 构建器已支持多架构 QEMU 与 metal 镜像（UEFI PE/COFF、SD 卡镜像、裸机固件等）；`sc8280xp-microkernel` 产出 `BOOTAA64.EFI + kernel.elf`，`luckfox-pico-mini-microkernel` 与 `t113-s3-microkernel` 已通过 `osa flash` 实机烧录/串口验证，另有 `rpi5`、`rk3568-z96a`、`esp32-c3-watch`、`esp32-camera` 等板级 profile。各板验证程度见对应 README 与 `docs/BOARD_BRINGUP.md`。
-- **音频与媒体**：SC8280XP 已接入 `audio.v1` / `audio-service.v1` 服务栈与 `snd-sc8280xp`；`mp3-player` 支持 48 kHz 立体声 S16_LE WAV、无头 PCM 与基于 minimp3 的 MP3 解码播放（ID3v2 跳过、44.1/48 kHz 等采样率重采样、单声道转立体声）；QEMU `virtio-snd` 驱动仍待接入。
+- **音频与媒体**：SC8280XP 已接入 `audio.v1` / `audio-service.v1` 服务栈与 `snd-sc8280xp`；QEMU 微内核 profile 通过 `virtio-snd`（virtio-mmio modern，control/event/TX/RX 队列、48 kHz 立体声 S16_LE、软件音量、drain/stop）接入同一服务栈，并在 `raspi5-microkernel-qemu` 上以 QEMU `wav` 后端验证 `sound-test` 与 `mp3-player` 串口播放链路；`mp3-player` 支持 48 kHz 立体声 S16_LE WAV、无头 PCM 与基于 minimp3 的 MP3 解码播放（ID3v2 跳过、44.1/48 kHz 等采样率重采样、单声道转立体声）。
 - **显示/UI**：`display-sim` 用户态 `display.v1` 驱动 + host 窗口 presenter；`lvgl` / `yui` / `ewokos-desktop` 已接入 host/QEMU 验证；SC8280XP 上跑通 xserver + ewokos-nsh 桌面。
 - **Hub 分发**：`osa package` / `osa hub` / `osa hub verify` / `osa hub index` / `osa install` 已实现本地源码包打包、sha256 校验、目录搜索与安装；`hub/` 子模块托管 250+ 源码包和静态目录站点。远程市场、签名与评分生态仍在演进。
 
