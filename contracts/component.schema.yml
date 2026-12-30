@@ -231,6 +231,12 @@ properties:
         items:
           type: string
           minLength: 1
+      overlay:
+        type: array
+        description: 解压并应用补丁后合并到源码根的 overlay 目录（相对组件目录，用于生成的配置头/源码）。
+        items:
+          type: string
+          minLength: 1
   implementations:
     type: object
     minProperties: 1

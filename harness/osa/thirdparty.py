@@ -104,6 +104,36 @@ def _patch_paths(component_dir: Path, component: dict) -> list[Path]:
     return paths
 
 
+def _overlay_dirs(component_dir: Path, component: dict) -> list[Path]:
+    doc = component.get("third_party") or {}
+    paths: list[Path] = []
+    for rel in doc.get("overlay") or []:
+        path = (Path(component_dir) / str(rel)).resolve()
+        if not path.is_dir():
+            raise RuntimeError(f"third_party overlay directory not found: {rel}")
+        paths.append(path)
+    return paths
+
+
+def _overlay_fingerprint(component_dir: Path, component: dict) -> list[dict]:
+    result: list[dict] = []
+    component_root = Path(component_dir).resolve()
+    for directory in _overlay_dirs(component_dir, component):
+        files = []
+        for path in sorted(directory.rglob("*")):
+            if not path.is_file():
+                continue
+            files.append({
+                "path": path.relative_to(directory).as_posix(),
+                "sha256": _sha256_file(path),
+            })
+        result.append({
+            "path": directory.relative_to(component_root).as_posix(),
+            "files": files,
+        })
+    return result
+
+
 def _cache_dir(root: Path, component_dir: Path, component: dict) -> Path:
     doc = component.get("third_party") or {}
     normalized = {
@@ -116,6 +146,7 @@ def _cache_dir(root: Path, component_dir: Path, component: dict) -> Path:
             }
             for path in _patch_paths(component_dir, component)
         ],
+        "overlay": _overlay_fingerprint(component_dir, component),
     }
     digest = hashlib.sha256(
         json.dumps(normalized, sort_keys=True).encode("utf-8")
@@ -483,6 +514,13 @@ def ensure_component_source(
                     _extract_archive(archive, extract_dir, strip)
                 for patch_path in _patch_paths(component_dir, component):
                     _apply_unified_patch(patch_path, extract_dir)
+                for overlay_dir in _overlay_dirs(component_dir, component):
+                    for source in sorted(overlay_dir.rglob("*")):
+                        if not source.is_file():
+                            continue
+                        target = extract_dir / source.relative_to(overlay_dir)
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copyfile(source, target)
                 record = {
                     "url": url,
                     "sha256": actual_sha,

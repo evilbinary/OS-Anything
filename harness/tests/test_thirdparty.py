@@ -224,6 +224,25 @@ class ThirdPartyTest(unittest.TestCase):
         self.assertTrue((extracted / "src" / "ok.c").is_file())
         self.assertFalse((extracted / "RELEASE-NOTES").exists())
 
+    def test_fetch_overlay_merges_generated_files(self) -> None:
+        archive = self.tmp / "overlay.tar.gz"
+        _make_tar_gz(archive, "demo-1.0", {"src/keep.c": b"int keep;\n"})
+        overlay = self.component_dir / "port" / "overlay"
+        (overlay / "src" / "gen").mkdir(parents=True)
+        (overlay / "src" / "gen" / "parser.c").write_text(
+            "int generated;\n", encoding="utf-8"
+        )
+        comp = _component([archive.as_uri()], sha256=_sha256(archive))
+        comp["third_party"]["overlay"] = ["port/overlay"]
+        extracted = thirdparty.ensure_component_source(
+            self.tmp, comp, self.component_dir
+        )
+        self.assertTrue((extracted / "src" / "keep.c").is_file())
+        self.assertEqual(
+            (extracted / "src" / "gen" / "parser.c").read_text(encoding="utf-8"),
+            "int generated;\n",
+        )
+
     def test_fetch_over_http(self) -> None:
         archive = self.tmp / "http-demo.zip"
         _make_zip(archive, "http-demo", {"data.txt": b"via http\n"})
