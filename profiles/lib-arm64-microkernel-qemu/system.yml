@@ -373,6 +373,8 @@ verify:
     - "[dynlib-test] external ok"
     - "[dynlib-test] ctor ok"
     - "[dynlib-test] data ok"
+    - "[dynlib-test] dep ok"
+    - "[dynlib-test] tls ok"
     - "[dynlib-test] dlerror ok"
     - "[dynlib-test] badopen ok"
     - "[dynlib-test] close ok"
@@ -596,6 +598,7 @@ build:
     - { path: bin/wolfssl-test, app: wolfssl-test }
     - { path: bin/openssl-test, app: openssl-test }
     - { path: bin/dynlib-test, app: dynlib-test }
+    - { path: bin/libdyndep.so, source: .cache/thirdparty/libdynsample/osa-libs/libdyndep.so }
     - { path: bin/libdynsample.so, source: .cache/thirdparty/libdynsample/osa-libs/libdynsample.so }
     - { path: bin/exec-size-test, app: exec-size-test }
     - { path: bin/libcxx-test, app: libcxx-test }

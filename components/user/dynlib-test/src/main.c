@@ -27,7 +27,10 @@ int main(void) {
     strlen_fn_t dyn_strlen = (strlen_fn_t)dlsym(handle, "dyn_strlen");
     ctor_fn_t ctor_ok = (ctor_fn_t)dlsym(handle, "dyn_ctor_ok");
     int *dyn_global = (int *)dlsym(handle, "dyn_global");
-    if (!compute || !dyn_strlen || !ctor_ok || !dyn_global) {
+    ctor_fn_t need_dep = (ctor_fn_t)dlsym(handle, "dyn_need_dep");
+    ctor_fn_t use_tls = (ctor_fn_t)dlsym(handle, "dyn_use_tls");
+    if (!compute || !dyn_strlen || !ctor_ok || !dyn_global ||
+        !need_dep || !use_tls) {
         char *err = dlerror();
         printf("[dynlib-test] dlsym fail: %s\n", err ? err : "?");
         dlclose(handle);
@@ -37,10 +40,14 @@ int main(void) {
     int external_ok = dyn_strlen("dynamic") == 7;
     int ctor_state = ctor_ok();
     int global_ok = *dyn_global == 40;
+    int dep_ok = need_dep() == 100;
+    int tls_ok = use_tls() == 1 && use_tls() == 1;
     printf("[dynlib-test] compute %s\n", compute_ok ? "ok" : "fail");
     printf("[dynlib-test] external %s\n", external_ok ? "ok" : "fail");
     printf("[dynlib-test] ctor %s\n", ctor_state == 1 ? "ok" : "fail");
     printf("[dynlib-test] data %s\n", global_ok ? "ok" : "fail");
+    printf("[dynlib-test] dep %s\n", dep_ok ? "ok" : "fail");
+    printf("[dynlib-test] tls %s\n", tls_ok ? "ok" : "fail");
 
     void *missing = dlsym(handle, "no_such_symbol");
     char *err = dlerror();
@@ -56,7 +63,8 @@ int main(void) {
     printf("[dynlib-test] close %s\n", close_ok ? "ok" : "fail");
 
     int all = compute_ok && external_ok && ctor_state == 1 && global_ok &&
-              close_ok && !missing && err && !bad && bad_err;
+              dep_ok && tls_ok && close_ok && !missing && err && !bad &&
+              bad_err;
     printf("[dynlib-test] %s\n", all ? "ok" : "fail");
     return all ? 0 : 1;
 }

@@ -10,6 +10,9 @@
  */
 
 extern unsigned long strlen(const char *s);
+extern int dyn_dep_value(void);
+extern int dyn_tls_bump(void);
+extern int dyn_tls_get(void);
 
 int dyn_global = 40;
 
@@ -50,4 +53,14 @@ int dyn_strlen(const char *s) {
 
 int dyn_ctor_ok(void) {
     return dyn_ctor_state;
+}
+
+int dyn_need_dep(void) {
+    return dyn_dep_value();
+}
+
+int dyn_use_tls(void) {
+    int next = dyn_tls_bump();
+    int now = dyn_tls_get();
+    return next == now ? 1 : 0;
 }

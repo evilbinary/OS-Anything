@@ -163,6 +163,10 @@ static struct {
     unsigned char tls_space[1024] __attribute__((aligned(16)));
 } g_oa_main_tls __attribute__((aligned(16)));
 
+/* Minimal initial DTV (module count 0) so the dynamic linker can install
+ * TLS modules at dlopen() time via install_new_tls(). */
+static uintptr_t g_oa_main_dtv[1];
+
 extern char **__environ;
 
 extern void (*__preinit_array_start[])(void) __attribute__((__weak__));
@@ -202,6 +206,8 @@ void __oa_musl_init(long argc, char **argv, char **envp) {
     libc.tls_head = 0;
     libc.tls_align = 16;
     libc.tls_size = sizeof(g_oa_main_tls) - sizeof(struct pthread);
+    g_oa_main_dtv[0] = 0;
+    g_oa_main_tls.pt.dtv = g_oa_main_dtv;
     (void)__init_tp(&g_oa_main_tls.pt);
     g_oa_main_tls.pt.tsd = (void **)__pthread_tsd_main;
     (void)oa_set_tls((unsigned long)TP_ADJ(&g_oa_main_tls.pt));
