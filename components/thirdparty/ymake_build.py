@@ -171,11 +171,12 @@ def _component_public_includes(component_dir: Path) -> list[str]:
     includes: list[str] = []
     for value in values:
         text = str(value)
-        if text.startswith("$third_party/"):
+        if text == "$third_party" or text.startswith("$third_party/"):
             base = thirdparty.ensure_component_source(
                 ROOT, doc, component_dir
             )
-            path = base / text[len("$third_party/"):]
+            suffix = text[len("$third_party"):].lstrip("/")
+            path = base / suffix if suffix else base
         elif text.startswith("$cache/"):
             path = ROOT / ".cache" / text[len("$cache/"):]
         else:

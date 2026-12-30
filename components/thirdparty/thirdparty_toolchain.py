@@ -242,8 +242,18 @@ def build(tool, target, opt=None) -> None:
 
     import function
 
-    # Keep include order stable (get_target_include() deduplicates via set()).
-    includedirs = builder.get_target_include(target)
+    # ymake's get_target_include() deduplicates via set(), which can put a
+    # source-tree header ahead of a component's port/include override.  Put
+    # the target's own include directories back in declaration order first.
+    raw_includes = builder.get_target_include(target)
+    own_includes = []
+    for item in target.get("file-includedirs") or []:
+        flag = "-I" + os.path.join("", str(item))
+        if flag in raw_includes and flag not in own_includes:
+            own_includes.append(flag)
+    includedirs = own_includes + [
+        item for item in raw_includes if item not in own_includes
+    ]
     cxx_includedirs = [
         f"-I{path}" for path in (tool.get("cxx-includedirs") or [])
     ] + includedirs
