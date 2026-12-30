@@ -1,0 +1,11 @@
+--- a/src/drm.c
++++ b/src/drm.c
+@@ -55,7 +55,7 @@
+   /* gpud 的 BO_CREATE 会逐页写 GPU 页表并做一次 4MB 页表 cache clean；
+    * 1MB 以上的 BO 在真机上可能超过 5 秒，原来的 5s 超时会留下 busy
+    * slot，连续几次就 “no free slot”。给足 60s。 */
+-  return client_call_ex(c, (void*)(uintptr_t)fn, args, size, 60000);
++  return (long)(intptr_t)client_call_ex(c, (void*)(uintptr_t)fn, args, size, 60000);
+ }
+ 
+ extern const drm_driver_ops_t v3d_drm_ops;

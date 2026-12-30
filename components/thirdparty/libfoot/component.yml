@@ -1,0 +1,50 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: libfoot
+role: runtime
+version: 0.1.0
+status: experimental
+description: "YiYiYa libfoot client/capability IPC library ported from eggs via ymake."
+author: "evilbinary <rootntsd@gmail.com>"
+license: GPL-2.0-only
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: process
+  isa: armv8a
+
+third_party:
+  urls:
+    - components/thirdparty/libfoot/source
+  strip: 0
+  patches:
+    - port/patches/0001-include-sys-ioctl.patch
+
+prebuild:
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/libfoot"]
+
+implementations:
+  default:
+    source: port/libfoot_port.c
+    include:
+      - $third_party/
+    description: YiYiYa libfoot client/capability IPC library ported from eggs via ymake.
+    user:
+      source: port/libfoot_port.c
+      include:
+      - $third_party/
+      archives:
+        - $cache/thirdparty/libfoot/osa-libs/libfoot.a
