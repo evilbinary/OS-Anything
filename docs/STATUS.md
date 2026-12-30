@@ -9,7 +9,7 @@
 
 | 项目 | 数量 / 状态 |
 |---|---|
-| components | 336（drivers 75 / user 61 / kernel 49 / services 44 / system 28 / boot 21 / runtime 19 / thirdparty 30 / core 5 / platform 4） |
+| components | 343（drivers 75 / user 62 / kernel 49 / services 44 / system 28 / boot 21 / runtime 19 / thirdparty 36 / core 5 / platform 4） |
 | interfaces | 79（`system/shared/abi` + `system/shared/drivers`） |
 | profiles | 42（host / qemu / metal） |
 | platforms | 24 |
@@ -76,11 +76,12 @@
 - ymake 构建的 EL0 第三方静态库（`ya.py` 直接参考/兼容 YiYiYa `eggs/` 目标脚本）：
   - `zlib` 1.2.12、`libpng` 1.6.37；
   - `cjson` 1.7.19、`lz4` 1.8.3、`lua` 5.4.3、`quickjs` 2021-03-27、`libjpeg` 6b、`libwebp` 1.0.2、`libffi` 3.8.0、`libpixman` 0.42.2、`libcmocka` 1.1.5、`libuuid`（e2fsprogs 1.47.2）、`libfreetype` 2.14.3、`libxml2` 2.15.4、`libcairo` 1.18.6；
-  - `libevdev` 1.14.0、`libmtdev` 1.1.6、`libudev`（libudev-zero 1.0.4）、`libxkbcommon` 1.7.0、`libwayland` 1.22.0、`libinput` 1.19.4、`libncurses` 5.7。
+  - `libevdev` 1.14.0、`libmtdev` 1.1.6、`libudev`（libudev-zero 1.0.4）、`libxkbcommon` 1.7.0、`libwayland` 1.22.0、`libinput` 1.19.4、`libncurses` 5.7；
+  - SDL2 栈：`libsdl2` 2.0.20、`libsdl2-image` 2.0.5、`libsdl2-ttf` 2.0.15、`libsdl2-gfx` 1.0.4（配 `libgui` 兼容 shim）；另移植 `libsdl` 1.2.15（独立构建，不与 SDL2 同链接）。
 - `ymake_build.py` 自动拉取固定 sha256 的上游源码、生成 project wrapper、复制 `eggs` 风格 `ya.py` 为 `osa_targets.py`；简单 `add_deps(...)` 头文件依赖由同级组件 manifest 自动生成，不再需要逐库手写 `deps.py`。`third_party.patches` 保留 eggs 里的 CVE/兼容补丁（如 libjpeg `jdmarker.c`、cmocka aarch64 头修复、QuickJS `hasOwn`/弱终端路径、libmtdev/libwayland/libudev 的 EL0 适配）；新增 `third_party.overlay` 把生成的配置头/源码（libxkbcommon `parser.c/.h`、Wayland `gen/*`、libevdev `event-names.h`）合并进解压后的源码根。
 - 为支撑这些库，musl 组件补齐 `clock`/`difftime`/`mktime`/`strcoll`/`tmpfile`/`tmpnam`/`freopen` 与 `atan/atan2/asin/acos/tan/hypot/rand` 等源码；shell 的 `spawn`/`exec` 改用 `fs_bulk_read` 读取 ELF（避免 40 字节 IPC 逐包读取大程序）。
-- 验证：专门的 `lib-arm64-microkernel-qemu` profile 的 `osa verify-image` 以 198/198 条断言通过；`png-test` 验证 libpng，`thirdparty-test` 验证 cJSON/LZ4/Lua/libffi/pixman/libuuid/cmocka/libjpeg/libwebp/libxml2，`thirdparty-gfx-test` 验证 FreeType/Cairo，`thirdparty-input-test` 验证 libevdev/mtdev/libudev/libxkbcommon/Wayland/libinput，`thirdparty-term-test` 验证 libncurses；基础 `arm64-microkernel-qemu` 保持 167/167 通过；`osa test --component minimp3` 与 `virtio-snd` 通过；`pytest harness/tests` 146 passed、78 subtests passed。
-- 限制：QuickJS 单独构建成功，但 YUI 内嵌 mquickjs 共用 `JS_*`/`cutils` 符号，暂不能与 YUI 链接进同一个 EL0 程序，因此未加入 `lib-arm64-microkernel-qemu` 的 `user_libs`；Cairo 在无 compiler-rt 的 EL0 上关闭 `HAVE_UINT128_T` 走 64 位软件实现；SDL/SDL2、Weston、OpenSSL、FFmpeg、libxcrypt、libgui/libetk/libfoot/libchez 等更重的 eggs 栈尚未移植。
+- 验证：专门的 `lib-arm64-microkernel-qemu` profile 的 `osa verify-image` 以 205/205 条断言通过；`png-test` 验证 libpng，`thirdparty-test` 验证 cJSON/LZ4/Lua/libffi/pixman/libuuid/cmocka/libjpeg/libwebp/libxml2，`thirdparty-gfx-test` 验证 FreeType/Cairo，`thirdparty-input-test` 验证 libevdev/mtdev/libudev/libxkbcommon/Wayland/libinput，`thirdparty-term-test` 验证 libncurses，`sdl2-test` 验证 SDL2 窗口/软件 framebuffer、SDL_image PNG 解码、SDL_ttf 版本与 SDL2_gfx 缩放；基础 `arm64-microkernel-qemu` 保持 167/167 通过；`osa test --component minimp3` 与 `virtio-snd` 通过；`pytest harness/tests` 148 passed、78 subtests passed。
+- 限制：QuickJS 单独构建成功，但 YUI 内嵌 mquickjs 共用 `JS_*`/`cutils` 符号，暂不能与 YUI 链接进同一个 EL0 程序，因此未加入 `lib-arm64-microkernel-qemu` 的 `user_libs`；Cairo 在无 compiler-rt 的 EL0 上关闭 `HAVE_UINT128_T` 走 64 位软件实现；SDL2/SDL1 的图像/字体/gfx 配套仅完成 SDL2 侧，SDL1 配套与 Weston、OpenSSL、FFmpeg、libxcrypt、libetk/libfoot/libchez 等更重的 eggs 栈尚未移植；libgui 目前为 320x180 内存 framebuffer 兼容 shim，尚未接 OS-Anything display.v1。
 
 ### 板级与 metal 镜像
 
