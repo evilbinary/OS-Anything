@@ -31,6 +31,11 @@ $defs:
         type: array
         items:
           type: string
+      include_from:
+        type: array
+        description: 将指定组件声明的 public include 路径加入当前用户构建。
+        items:
+          type: string
       linker:
         type: string
       archives:

@@ -1090,6 +1090,16 @@ def _resolve_user_app(
                     root, provider_id, providers or {}, arch,
                     sources, includes, seen, progress=progress,
                 )
+        for ref in user_impl.get("include_from") or []:
+            ref_id = str(ref).split("@", 1)[0]
+            ref_component = spec.load_component(root, ref_id)
+            ref_dir = spec.component_dir(root, ref_id)
+            ref_impl = (ref_component.get("implementations") or {}).get("default") or {}
+            ref_user = ref_impl.get("user") or {}
+            for inc in ref_user.get("include") or ref_impl.get("include") or []:
+                includes.append(spec.resolve_component_path(
+                    root, ref_dir, ref_component, inc, progress=progress
+                ))
         sources = _unique(sources)
         includes = _unique(includes)
         if app_id is None:
@@ -1119,6 +1129,9 @@ def _resolve_user_app(
         "source": str(sources[0]),
         "sources": [str(path) for path in sources],
         "include": [str(path) for path in includes],
+        "include_first": bool(
+            user_impl.get("include_first") or impl.get("include_first")
+        ),
         "embed": embed,
         "linker": str(app_linker) if app_linker else None,
         "archives": app_archives,
@@ -2451,8 +2464,15 @@ def build(
         app_generated = codegen_c.write_app(build_dir, name, app_layout)
         app_sources = app.get("sources") or [app["source"]]
         app_includes = [app_generated["include_dir"]]
-        app_includes.extend(user_includes)
-        app_includes.extend(Path(inc) for inc in app.get("include") or [])
+        app_extra_includes = [
+            Path(inc) for inc in app.get("include") or []
+        ]
+        if app.get("include_first"):
+            app_includes.extend(app_extra_includes)
+            app_includes.extend(user_includes)
+        else:
+            app_includes.extend(user_includes)
+            app_includes.extend(app_extra_includes)
         user_objs: list[Path] = []
         for source_index, user_app in enumerate(app_sources):
             user_src = Path(user_app)
