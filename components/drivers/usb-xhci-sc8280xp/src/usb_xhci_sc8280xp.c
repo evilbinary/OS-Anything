@@ -1505,6 +1505,7 @@ typedef struct {
     xhci_t *h;
     u32 retry_at;
     u32 cooldown_ms;
+    u32 probe_at;
     int failures;
 } usb_blk_t;
 static usb_blk_t g_storage[USB_XHCI_MAX_STORAGE];
@@ -3349,6 +3350,30 @@ static int scsi_read_capacity(xhci_t *h) {
     return 0;
 }
 
+static int scsi_request_sense(xhci_t *h, u8 *out, u32 len) {
+    u8 cdb[6] = {0x03, 0, 0, 0, (u8)len, 0};
+    if (!h || !out || len == 0 || len > h->xbuf_size) {
+        return -1;
+    }
+    h->bot_op = cdb[0];
+    h->bot_lba = 0;
+    h->bot_blocks = 0;
+    int rc = bot_cmd(h, cdb, sizeof(cdb), h->xbuf, len, 1);
+    if (rc != 0) {
+        return rc;
+    }
+    usb_xhci_memcpy(out, h->xbuf, len);
+    return 0;
+}
+
+static int scsi_test_unit_ready(xhci_t *h) {
+    u8 cdb[6] = {0x00, 0, 0, 0, 0, 0};
+    h->bot_op = cdb[0];
+    h->bot_lba = 0;
+    h->bot_blocks = 0;
+    return bot_cmd(h, cdb, sizeof(cdb), 0, 0, 0);
+}
+
 static int scsi_read10(xhci_t *h, u64 lba, u32 count, void *dst) {
     u8 cdb[10];
     u32 bytes = count * h->sector_size;
@@ -3437,7 +3462,53 @@ static void storage_mark_ok(usb_blk_t *st) {
         st->failures = 0;
         st->cooldown_ms = 0;
         st->retry_at = 0;
+        st->probe_at = 0;
     }
+}
+
+static int storage_recover_media(usb_blk_t *st) {
+    if (!st || !st->h || !st->h->bulk_open) {
+        return -1;
+    }
+    xhci_t *h = st->h;
+    u8 sense[18];
+    u8 key = 0;
+    u8 asc = 0;
+    u8 ascq = 0;
+    /* A freshly inserted card commonly reports UNIT ATTENTION on the first
+     * command.  TUR consumes it; REQUEST SENSE retrieves the reason and
+     * clears the pending sense data so the retry can succeed. */
+    int rc = scsi_test_unit_ready(h);
+    if (rc != 0) {
+        int src = scsi_request_sense(h, sense, sizeof(sense));
+        if (src == 0 && sense[0] == 0x70u) {
+            key = sense[2] & 0x0fu;
+            asc = sense[12];
+            ascq = sense[13];
+        }
+        rc = src == 0 ? scsi_test_unit_ready(h) : src;
+        /* A stalled removed-card endpoint must be recovered before the
+         * retry can observe the newly inserted media. */
+        if (rc != 0 && rc != -105) {
+            bulk_recover(h);
+            (void)scsi_request_sense(h, sense, sizeof(sense));
+            rc = scsi_test_unit_ready(h);
+        }
+        if (rc != 0) {
+            return -1;
+        }
+    }
+    if (scsi_read_capacity(h) != 0) {
+        (void)scsi_request_sense(h, sense, sizeof(sense));
+        if (scsi_read_capacity(h) != 0) {
+            return -1;
+        }
+    }
+    if (key || asc || ascq) {
+        usb_xhci_log("[usb] storage media recovered sense=%u/%02x/%02x\n",
+                     key, asc, ascq);
+    }
+    return 0;
 }
 
 static void storage_mark_failed(usb_blk_t *st) {
@@ -3457,7 +3528,24 @@ static void storage_mark_failed(usb_blk_t *st) {
     if (st->failures == 1) {
         usb_xhci_log("[usb] storage I/O failed, backing off\n");
     }
-    bulk_recover(st->h);
+}
+
+static void usb_storage_poll(void) {
+    u32 now = sc_now_ms();
+    for (int i = 0; i < g_storage_count; i++) {
+        usb_blk_t *st = &g_storage[i];
+        if (st->failures == 0) {
+            continue;
+        }
+        if (st->probe_at != 0 && !sc_elapsed_ms(st->probe_at, 1000u)) {
+            continue;
+        }
+        st->probe_at = now ? now : 1u;
+        if (storage_recover_media(st) == 0) {
+            storage_mark_ok(st);
+            usb_xhci_log("[usb] storage online\n");
+        }
+    }
 }
 
 int usb_xhci_storage_count(void) {
@@ -3504,8 +3592,19 @@ int usb_xhci_storage_read(int index, unsigned long long lba, unsigned int count,
         if (rc != 0) {
             usb_xhci_log("[usb] storage read fail lba=%llu n=%u rc=%d f=%d\n",
                          lba, chunk, rc, st->failures + 1);
-            storage_mark_failed(st);
-            return rc < 0 ? rc : -5;
+            if (storage_recover_media(st) == 0 &&
+                h->sector_size == 512 && lba < h->sectors &&
+                chunk <= h->sectors - lba) {
+                rc = scsi_read10(h, lba, chunk, h->xbuf);
+                if (rc == 0) {
+                    usb_xhci_log("[usb] storage read recovered lba=%llu n=%u\n",
+                                 lba, chunk);
+                }
+            }
+            if (rc != 0) {
+                storage_mark_failed(st);
+                return rc < 0 ? rc : -5;
+            }
         }
         usb_xhci_memcpy(buf, h->xbuf, chunk * 512u);
         lba += chunk;
@@ -3542,8 +3641,19 @@ int usb_xhci_storage_write(int index, unsigned long long lba,
         if (rc != 0) {
             usb_xhci_log("[usb] storage write fail lba=%llu n=%u rc=%d f=%d\n",
                          lba, chunk, rc, st->failures + 1);
-            storage_mark_failed(st);
-            return rc < 0 ? rc : -5;
+            if (storage_recover_media(st) == 0 &&
+                h->sector_size == 512 && lba < h->sectors &&
+                chunk <= h->sectors - lba) {
+                rc = scsi_write10(h, lba, chunk, buf);
+                if (rc == 0) {
+                    usb_xhci_log("[usb] storage write recovered lba=%llu n=%u\n",
+                                 lba, chunk);
+                }
+            }
+            if (rc != 0) {
+                storage_mark_failed(st);
+                return rc < 0 ? rc : -5;
+            }
         }
         lba += chunk;
         count -= chunk;
@@ -4491,4 +4601,5 @@ void usb_xhci_poll(void) {
         }
         scan_controller(&g_hcs[id]);
     }
+    usb_storage_poll();
 }

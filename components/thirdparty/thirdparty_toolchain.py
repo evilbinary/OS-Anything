@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -59,6 +60,22 @@ def _resolve_lld():
 CC, CXX, AR = _resolve_tools()
 LLD = _resolve_lld()
 DEFAULT_TOOLCHAIN = "osa-clang"
+
+
+def _ar_supports_response_file(ar: str) -> bool:
+    """Return whether ar accepts @file response arguments.
+
+    GNU ar and llvm-ar support them; BSD/Apple ar does not and treats the
+    argument as a missing input file.
+    """
+    try:
+        proc = subprocess.run(
+            [ar, "--version"], capture_output=True, text=True, timeout=5
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    text = ((proc.stdout or "") + (proc.stderr or "")).lower()
+    return proc.returncode == 0 and ("gnu ar" in text or "llvm" in text)
 ARCH_CFLAGS = [
     "--target=aarch64-none-elf",
     "-march=armv8-a",
@@ -337,7 +354,11 @@ def build(tool, target, opt=None) -> None:
             os.remove(build_target)
         objs = [item.get("obj") for item in file_objs]
         args = ["rcs", build_target]
-        if sum(len(str(item)) + 1 for item in objs) > 24000:
+        ar_tool = tool.get("ar")
+        if (
+            sum(len(str(item)) + 1 for item in objs) > 24000
+            and _ar_supports_response_file(ar_tool)
+        ):
             rsp_path = build_target + ".rsp"
             os.makedirs(os.path.dirname(rsp_path) or ".", exist_ok=True)
             with open(rsp_path, "w", encoding="utf-8") as rsp:
@@ -346,7 +367,7 @@ def build(tool, target, opt=None) -> None:
             args.append("@" + os.path.abspath(rsp_path))
         else:
             args.extend(objs)
-        builder.cmd(tool.get("ar"), args)
+        builder.cmd(ar_tool, args)
     elif kind == "shared":
         ldflags = builder.get_target_ldflags(target)
         objs = [item.get("obj") for item in file_objs]
