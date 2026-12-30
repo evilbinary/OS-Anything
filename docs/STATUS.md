@@ -65,11 +65,12 @@
 - 验证：
   - `osa test --component minimp3` 通过；
   - `osa test --component virtio-snd` 通过：fake virtio-mmio 传输覆盖 probe 失败/重试、四队列初始化、control 命令序列（PCM_INFO/SET_PARAMS/PREPARE/START/STOP）、8 槽背压、TX 完成回收、软件音量缩放、drain 宽限与 stop/重启；
-  - `arm64-microkernel-qemu` 的 `osa verify-image` 以 167/167 条断言通过，串口日志包含 `[vsnd] virtio-snd ready 48000Hz S16_LE stereo`、`[sound-test] ok ... submitted=24 completed=24`、`[mp3-player] ok ... submitted=94 completed=94`，QEMU `wav` 输出写入镜像目录 `qemu-sound.wav`；
+  - `arm64-microkernel-qemu` 的 `osa verify-image` 以 171/171 条断言通过，串口日志包含 `[vsnd] virtio-snd ready 48000Hz S16_LE stereo`、`[sound-test] ok ... submitted=24 completed=24`、`[mp3-player] ok ... submitted=94 completed=94`、`[png-test] encoded bytes=79 decoded=2x2` 与 `[png-test] ok`，QEMU `wav` 输出写入镜像目录 `qemu-sound.wav`；
   - 真实 minimp3 测试向量（48 kHz 立体声）解码输出与上游 `.pcm` sha256 完全一致；
   - 带 ID3v2 的 MP3、WAV、无头 PCM 经 `mp3-player` 主机侧端到端逻辑输出均与参考 PCM 一致，44.1 kHz 单声道 MP3 重采样正常；
   - AArch64 EL0 交叉编译 `minimp3_port.c` 与 `mp3-player` 通过。
 - 限制：Intel `hda` 与 USB Audio 仍只有计划；QEMU `virtio-snd` 当前只覆盖 48 kHz 立体声 S16_LE 播放输出（未实现 capture、control elements、jack/chmap 与中断通知），且自动化验证以串口日志为准，直接终止 QEMU 时 WAV 头部可能未最终回填。
+- 第三方库构建：`components/thirdparty/libpng`（1.6.37）与 `components/thirdparty/zlib`（1.2.12）使用 ymake 静态库构建并接入 `build.user_libs`；`ya.py` 保持 YiYiYa `eggs/` 的目标脚本写法（`target`/`set_kind`/`add_packages`/`add_deps`/`add_files`/`add_cflags`/`add_includedirs`），由 `ymake_build.py` 自动准备第三方源码、`default_libc=musl`、工具链与依赖目标；`png-test` 在 `arm64-microkernel-qemu` 上完成内存 PNG 编码/解码与像素校验。
 
 ### 板级与 metal 镜像
 

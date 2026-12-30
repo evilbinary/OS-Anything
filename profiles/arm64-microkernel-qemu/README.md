@@ -257,8 +257,9 @@ sleep 6000
 ```
 
 预期串口出现 `[vsnd] virtio-snd ready 48000Hz S16_LE stereo`、
-`[sound-test] ok ... submitted=24 completed=24` 与
-`[mp3-player] ok ... submitted=94 completed=94`；`mp3-player` 播放内置约 3 秒
+`[sound-test] ok ... submitted=24 completed=24`、
+`[mp3-player] ok ... submitted=94 completed=94`；随后 `spawn png-test` 验证
+libpng 1.6.37 的 EL0 内存 PNG 编解码并输出 `[png-test] ok`；`mp3-player` 播放内置约 3 秒
 440 Hz 测试音，QEMU `wav` 输出写到镜像目录下 `qemu-sound.wav`（直接终止 QEMU 时
 WAV 头可能尚未回填，自动化断言以串口日志为准）。`sound` 进程由默认启动表在 boot
 时自动启动，不需要在 shell 再 `spawn sound`。

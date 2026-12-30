@@ -289,6 +289,8 @@ fake virtio-mmio 传输与 DMA 钩子，覆盖队列初始化、control 命令�
 把 `sound` 服务与 `system/sound` 编译进 EL0 进程，并由 `sound-test`、`mp3-player`
 经 `audio-service.v1` IPC 播放验证。
 
+`components/thirdparty/libpng/` 与 `zlib/` 展示了 ymake 第三方库接入：`ya.py` 保持 YiYiYa `eggs/` 兼容的普通目标脚本（`target`/`set_kind`/`add_packages(get_config('default_libc'))`/`add_deps("zlib")`/`add_files`/`add_cflags`/`add_includedirs`），不写项目脚手架；`components/thirdparty/ymake_build.py <component-dir>` 自动从 `component.yml` 的 `third_party` 获取源码、在提取源码根生成 project wrapper（工具链、`ARCH_CFLAGS`、`default_libc=musl`、依赖目标），并把组件 `ya.py` 原样复制为 `osa_targets.py` 执行。组件 `prebuild` 调用该入口，产出的 `$cache/thirdparty/<id>/osa-libs/lib<target>.a` 通过 `build.user_libs` 的 `user.archives` 自动链接到所有用户程序；依赖库通过 `components/thirdparty/<dep>/deps.py` 定义可由 ymake `add_deps` 解析的目标。
+
 `third_party.urls` 的条目可以是镜像 URL，也可以是本地目录路径（或
 `file://` 目录 URI）；本地目录会直接复制到 `.cache/third_party` 并跳过
 `sha256`（配置了 `sha256` 时需改用压缩包），适合离线开发或本地已有源码树。

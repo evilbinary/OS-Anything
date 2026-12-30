@@ -30,7 +30,7 @@ hub        组件/系统源码包的打包、校验、索引与本地安装（�
 4. **Agent 是一等用户。** CLI/JSON 是 API，REPL/MCP 是皮肤。
 5. **本地优先。** Hub 可选，断网也能 build/run/verify。
 
-> 当前落地快照（2026-12-30）：仓库有 310 个组件、79 个接口、41 个 profile、24 个平台、11 个 family；`sim` / `baremetal` / `microkernel` / `monolithic` / `unikernel` 均有可构建与验证的 profile（见 [STATUS.md](STATUS.md)）；`hub/` 中是 250+ 个源码包与静态检索站点。
+> 当前落地快照（2026-12-30）：仓库有 312 个组件、79 个接口、41 个 profile、24 个平台、11 个 family；`sim` / `baremetal` / `microkernel` / `monolithic` / `unikernel` 均有可构建与验证的 profile（见 [STATUS.md](STATUS.md)）；`hub/` 中是 250+ 个源码包与静态检索站点。
 
 ---
 
