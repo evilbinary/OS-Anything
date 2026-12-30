@@ -1,0 +1,51 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: sdl-test
+role: app
+version: 0.1.0
+status: experimental
+description: "EL0 SDL 1.2.15 冒烟测试：窗口/软件 framebuffer、SDL_image PNG 解码、SDL_ttf 版本与 SDL_gfx 缩放。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: [runtime.v1]
+
+architectures: [arm64]
+
+compatibility:
+  families: [microkernel]
+  domain: process
+  isa: armv8a
+
+prebuild:
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/libsdl"]
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/libsdl-image"]
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/libsdl-ttf"]
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/libsdl-gfx"]
+
+implementations:
+  default:
+    source: src/main.c
+    description: EL0 SDL 1.2.15 software framebuffer and add-on smoke test
+    user:
+      source: src/main.c
+      include_from:
+        - libsdl
+        - libsdl-image
+        - libsdl-ttf
+        - libsdl-gfx
+      include_first: true
+      archives:
+        - $cache/thirdparty/libsdl-image/osa-libs/libsdl-image.a
+        - $cache/thirdparty/libsdl-ttf/osa-libs/libsdl-ttf.a
+        - $cache/thirdparty/libsdl-gfx/osa-libs/libsdl-gfx.a
+        - $cache/thirdparty/libsdl/osa-libs/libsdl.a
