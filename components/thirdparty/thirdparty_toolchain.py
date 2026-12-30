@@ -301,10 +301,18 @@ def build(tool, target, opt=None) -> None:
     if kind == "static":
         if os.path.exists(build_target):
             os.remove(build_target)
-        builder.cmd(
-            tool.get("ar"),
-            ["rcs", build_target, *[item.get("obj") for item in file_objs]],
-        )
+        objs = [item.get("obj") for item in file_objs]
+        args = ["rcs", build_target]
+        if sum(len(str(item)) + 1 for item in objs) > 24000:
+            rsp_path = build_target + ".rsp"
+            os.makedirs(os.path.dirname(rsp_path) or ".", exist_ok=True)
+            with open(rsp_path, "w", encoding="utf-8") as rsp:
+                for item in objs:
+                    rsp.write(str(item) + "\n")
+            args.append("@" + os.path.abspath(rsp_path))
+        else:
+            args.extend(objs)
+        builder.cmd(tool.get("ar"), args)
     elif kind == "shared":
         ldflags = builder.get_target_ldflags(target)
         builder.cmd(
