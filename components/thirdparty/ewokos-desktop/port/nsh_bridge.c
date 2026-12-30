@@ -1191,13 +1191,8 @@ static void blend_hline(int32_t x0, int32_t x1, int32_t y, uint32_t color) {
 }
 
 #define NSH_SHADOW_CACHE_SLOTS 2
-#define NSH_SHADOW_VA_BASE 0x4A800000UL
-#define NSH_SHADOW_VA_STRIDE 0x00C00000UL
 #define NSH_SHADOW_MAX_BYTES (12UL * 1024UL * 1024UL)
 #define NSH_FRAME_CACHE_SLOTS 4
-#define NSH_FRAME_VA_BASE \
-    (NSH_SHADOW_VA_BASE + NSH_SHADOW_CACHE_SLOTS * NSH_SHADOW_VA_STRIDE)
-#define NSH_FRAME_VA_STRIDE 0x00C00000UL
 
 typedef struct {
     bool used;
@@ -1276,19 +1271,19 @@ static nsh_shadow_cache_t *nsh_shadow_cache_get(int32_t pw, int32_t ph,
     long id = mk_shm_create_flags(bytes, MK_SHM_READ | MK_SHM_WRITE,
                                   MK_SHM_CREATE_CONTIG);
     if (id <= 0) return NULL;
-    unsigned long va =
-        NSH_SHADOW_VA_BASE + (unsigned long)slot * NSH_SHADOW_VA_STRIDE;
-    if (mk_shm_map(id, va, MK_SHM_READ | MK_SHM_WRITE) != 0) {
+    long mapped = mk_shm_map(id, 0, MK_SHM_READ | MK_SHM_WRITE);
+    if (mapped <= 0) {
         (void)mk_shm_destroy(id);
         return NULL;
     }
+    unsigned long va = (unsigned long)mapped;
     long pa = mk_shm_phys(id);
     if (pa <= 0 || ((uint64_t)(unsigned long)pa & 63ULL) != 0) {
         (void)mk_shm_unmap(id, va);
         (void)mk_shm_destroy(id);
         return NULL;
     }
-    uint32_t *pixels = (uint32_t *)va;
+    uint32_t *pixels = (uint32_t *)(unsigned long)va;
     memset(pixels, 0, bytes);
     gfx_t sg;
     gfx_init(&sg, pixels, (uint32_t)tw, (uint32_t)th, stride);
@@ -1908,19 +1903,19 @@ static nsh_frame_cache_t *nsh_frame_cache_get(
     long id = mk_shm_create_flags(bytes, MK_SHM_READ | MK_SHM_WRITE,
                                   MK_SHM_CREATE_CONTIG);
     if (id <= 0) return NULL;
-    unsigned long va =
-        NSH_FRAME_VA_BASE + (unsigned long)slot * NSH_FRAME_VA_STRIDE;
-    if (mk_shm_map(id, va, MK_SHM_READ | MK_SHM_WRITE) != 0) {
+    long mapped = mk_shm_map(id, 0, MK_SHM_READ | MK_SHM_WRITE);
+    if (mapped <= 0) {
         (void)mk_shm_destroy(id);
         return NULL;
     }
+    unsigned long va = (unsigned long)mapped;
     long pa = mk_shm_phys(id);
     if (pa <= 0 || ((uint64_t)(unsigned long)pa & 63ULL) != 0) {
         (void)mk_shm_unmap(id, va);
         (void)mk_shm_destroy(id);
         return NULL;
     }
-    uint32_t *pixels = (uint32_t *)va;
+    uint32_t *pixels = (uint32_t *)(unsigned long)va;
     memset(pixels, 0, bytes);
 
     gfx_t saved_gfx = g_comp_gfx;

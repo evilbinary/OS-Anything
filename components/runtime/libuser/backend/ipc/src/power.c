@@ -76,11 +76,12 @@ static int power_remote_ensure(const oa_power_device_t *device) {
         if (g_power_shm_id <= 0) {
             return POWER_IPC_NO_MEMORY;
         }
-        if (mk_shm_map(g_power_shm_id, POWER_IPC_SHM_VA,
-                       MK_SHM_READ | MK_SHM_WRITE) != 0) {
+        long mapped = mk_shm_map(g_power_shm_id, 0,
+                                 MK_SHM_READ | MK_SHM_WRITE);
+        if (mapped <= 0) {
             return POWER_IPC_NO_MEMORY;
         }
-        g_power_shm = (unsigned char *)POWER_IPC_SHM_VA;
+        g_power_shm = (unsigned char *)(unsigned long)mapped;
     }
     if (g_power_shm_token == 0) {
         long token = mk_cap_token(MK_CAP_OBJ_SHM, (unsigned int)g_power_shm_id);

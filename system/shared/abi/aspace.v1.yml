@@ -92,17 +92,18 @@ methods:
       - 写已封存代码页始终返回 OA_EACCES
 
   - name: aspace_mmap_alloc
-    summary: 在 0x48600000–0x48800000 内保留一段连续的 4 KiB 页；物理页在首次访问时按需分配。
+    summary: 在 EL0 mmap arena 内保留一段连续的 4 KiB 页；物理页在首次访问时按需分配，区域不预留固定 VA 空洞。
     inputs:
       - { name: space, type: aspace }
       - { name: pages, type: "unsigned long" }
     output: "unsigned long"
     side_effects: none
     invariants:
-      - pages > 0 且不超过 512
+      - pages > 0 且不超过 mmap arena 页数
       - 返回页对齐 VA，失败返回 0
       - 保留位在 fork 时复制到子地址空间
       - munmap 清除保留位后 VA 可被复用
+      - SHM 自动映射（va=0）复用该分配器，不引入新的固定窗口
 
   - name: aspace_mmap_private
     summary: 把 mmap 页标记为私有 COW：保留目标权限，但 PTE 先设为只读。

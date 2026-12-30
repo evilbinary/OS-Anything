@@ -263,7 +263,8 @@ static long sys_shm_map(long id, long va, long prot, long a3, long a4,
     (void)a5;
     int pid = process_current();
     mk_shm_t *shm = shm_lookup(id);
-    if (pid <= 0 || !shm || va <= 0 || (va & (MK_SHM_PAGE - 1)) != 0) {
+    if (pid <= 0 || !shm || va < 0 ||
+        (va != 0 && (va & (MK_SHM_PAGE - 1)) != 0)) {
         return -22;
     }
     unsigned int have = cap_rights_any(pid, OA_CAP_OBJ_SHM,
@@ -287,6 +288,14 @@ static long sys_shm_map(long id, long va, long prot, long a3, long a4,
     if (!rec) {
         return -12;
     }
+    unsigned long map_va = (unsigned long)va;
+    int auto_va = va == 0;
+    if (auto_va) {
+        map_va = aspace_mmap_alloc(space, shm->pages_count);
+        if (!map_va) {
+            return -12;
+        }
+    }
     unsigned int mapped = 0;
     while (mapped < shm->pages_count) {
         /* pmm_alloc() usually hands out consecutive pages; map contiguous
@@ -306,15 +315,20 @@ static long sys_shm_map(long id, long va, long prot, long a3, long a4,
             map_prot |= OA_PROT_NOCACHE;
         }
         int rc = aspace_map_shared(space,
-                                   (unsigned long)va +
+                                   map_va +
                                        (unsigned long)mapped * MK_SHM_PAGE,
                                    (unsigned long)shm->pages[mapped],
                                    (unsigned long)run * MK_SHM_PAGE,
                                    map_prot);
         if (rc != 0) {
-            if (mapped > 0) {
-                (void)aspace_unmap(space, (unsigned long)va,
-                                   (unsigned long)mapped * MK_SHM_PAGE);
+            if (auto_va) {
+                (void)aspace_unmap(
+                    space, map_va,
+                    (unsigned long)shm->pages_count * MK_SHM_PAGE);
+            } else if (mapped > 0) {
+                (void)aspace_unmap(
+                    space, map_va,
+                    (unsigned long)mapped * MK_SHM_PAGE);
             }
             return rc;
         }
@@ -323,10 +337,10 @@ static long sys_shm_map(long id, long va, long prot, long a3, long a4,
     rec->used = 1;
     rec->pid = pid;
     rec->id = (int)id;
-    rec->va = (unsigned long)va;
+    rec->va = map_va;
     rec->pages = shm->pages_count;
     shm->maps++;
-    return 0;
+    return (long)map_va;
 }
 
 static long sys_shm_unmap(long id, long va, long a2, long a3, long a4,

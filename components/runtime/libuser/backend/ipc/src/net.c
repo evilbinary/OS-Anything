@@ -111,11 +111,11 @@ static int net_ensure_shm(int ep) {
     if (g_shm_id <= 0) {
         return NET_IPC_NO_MEMORY;
     }
-    if (mk_shm_map(g_shm_id, NET_IPC_SHM_VA,
-                   MK_SHM_READ | MK_SHM_WRITE) != 0) {
+    long mapped = mk_shm_map(g_shm_id, 0, MK_SHM_READ | MK_SHM_WRITE);
+    if (mapped <= 0) {
         return NET_IPC_NO_MEMORY;
     }
-    g_shm_page = (unsigned char *)NET_IPC_SHM_VA;
+    g_shm_page = (unsigned char *)(unsigned long)mapped;
     long token = mk_cap_token(MK_CAP_OBJ_SHM, (unsigned int)g_shm_id);
     if (token <= 0) {
         return NET_IPC_NO_MEMORY;

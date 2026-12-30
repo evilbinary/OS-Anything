@@ -19,7 +19,6 @@
 
 #define BLOCK_SERVICE_MAX_DEVICES 4
 #define BLOCK_SERVICE_MAX_CLIENTS 8
-#define BLOCK_SERVICE_SHM_VA 0x48700000UL
 
 typedef struct {
     int used;
@@ -27,7 +26,7 @@ typedef struct {
     long shm_id;
     unsigned int shm_token;
     unsigned char *page;
-    unsigned int va;
+    unsigned long va;
 } block_session_t;
 
 static int g_devs[BLOCK_SERVICE_MAX_DEVICES];
@@ -148,10 +147,6 @@ static block_session_t *session_alloc(long pid) {
     return 0;
 }
 
-static int session_slot(block_session_t *session) {
-    return (int)(session - g_sessions);
-}
-
 static void op_attach(oa_ipc_msg_t *msg) {
     reap_dead_sessions();
     int device_id = (int)msg->words[2];
@@ -175,10 +170,9 @@ static void op_attach(oa_ipc_msg_t *msg) {
         msg->code = BLOCK_IPC_NO_MEMORY;
         return;
     }
-    int slot = session_slot(session);
     long old_shm_id = session->shm_id;
     unsigned int old_shm_token = session->shm_token;
-    unsigned int old_va = session->va;
+    unsigned long old_va = session->va;
     session->used = 0;
     session->pid = 0;
     session->shm_id = 0;
@@ -195,17 +189,17 @@ static void op_attach(oa_ipc_msg_t *msg) {
         (void)rt_cap_revoke_token(old_shm_token);
     }
 
-    unsigned int va = BLOCK_SERVICE_SHM_VA +
-                      (unsigned int)slot * BLOCK_IPC_SHM_SIZE;
-    if (rt_shm_map(object, va, OA_SHM_READ | OA_SHM_WRITE) != 0) {
+    long mapped = rt_shm_map(object, 0, OA_SHM_READ | OA_SHM_WRITE);
+    if (mapped <= 0) {
         msg->code = BLOCK_IPC_NO_MEMORY;
         return;
     }
+    unsigned long va = (unsigned long)mapped;
     session->used = 1;
     session->pid = msg->from;
     session->shm_id = (long)object;
     session->shm_token = msg->cap;
-    session->page = (unsigned char *)va;
+    session->page = (unsigned char *)(unsigned long)va;
     session->va = va;
     msg->words[4] = (unsigned long)g_caps[device_id];
     msg->code = BLOCK_IPC_OK;

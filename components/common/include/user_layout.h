@@ -21,10 +21,10 @@
 #define OA_USER_DATA_BASE 0x48400000UL
 #define OA_USER_MMAP_BASE 0x48600000UL
 #define OA_USER_REGION_SIZE 0x200000UL
-/* AArch64 reserves 122 MiB for mmap/shm: legacy service window, four
- * 16 MiB xclient window framebuffer slots, and a bounded large-file window
- * for EL0 runtimes that cannot reuse a whole-file mmap copy.  Ends at
- * 0x50000000, immediately below the extended code region. */
+/* AArch64 keeps one contiguous 122 MiB demand-paged mmap/SHM/MMIO arena
+ * (0x48600000..0x50000000).  SHM mappings are placed dynamically inside this
+ * range (va=0 in rt_shm_map()/mk_shm_map()), so no fixed service window may
+ * fragment the arena.  The non-AArch64 targets keep the legacy 2 MiB window. */
 #if defined(__aarch64__)
 #define OA_USER_MMAP_SIZE 0x7a00000UL
 #else
@@ -66,6 +66,30 @@
 #define OA_HOST_MAIN_BASE 0x10000000UL
 #define OA_HOST_MAIN_SIZE 0x04000000UL
 #define OA_HOST_MAIN_MAX (OA_HOST_MAIN_BASE + OA_HOST_MAIN_SIZE)
+#endif
+
+/* Keep the shared EL0 layout internally consistent: every region is page
+ * aligned and the legacy code/stack/data/mmap/extended regions do not
+ * overlap.  Add compile-time assertions here instead of relying on each
+ * architecture backend to notice a bad layout constant at runtime. */
+#if ((OA_USER_CODE_BASE & 0xFFFUL) != 0) || \
+    ((OA_USER_STACK_BASE & 0xFFFUL) != 0) || \
+    ((OA_USER_DATA_BASE & 0xFFFUL) != 0) || \
+    ((OA_USER_MMAP_BASE & 0xFFFUL) != 0) || \
+    ((OA_USER_MMAP_SIZE & 0xFFFUL) != 0) || \
+    ((OA_USER_EXT_CODE_BASE & 0xFFFUL) != 0) || \
+    ((OA_USER_EXT_DATA_BASE & 0xFFFUL) != 0)
+#error "OA user layout regions must be page aligned"
+#endif
+#if (OA_USER_STACK_BASE < OA_USER_CODE_BASE + OA_USER_REGION_SIZE) || \
+    (OA_USER_DATA_BASE < OA_USER_STACK_BASE + OA_USER_REGION_SIZE) || \
+    (OA_USER_MMAP_BASE < OA_USER_DATA_BASE + OA_USER_REGION_SIZE) || \
+    (OA_USER_MMAP_BASE + OA_USER_MMAP_SIZE > OA_USER_EXT_CODE_BASE)
+#error "OA user layout regions overlap or are out of order"
+#endif
+#if (OA_USER_EXT_DATA_BASE < OA_USER_EXT_CODE_BASE + OA_USER_EXT_CODE_SIZE) || \
+    (OA_USER_EXT_DATA_BASE + OA_USER_EXT_DATA_SIZE > OA_USER_PHYS_BASE)
+#error "OA extended user layout regions overlap or exceed physical window"
 #endif
 
 #endif /* OA_USER_LAYOUT_H */

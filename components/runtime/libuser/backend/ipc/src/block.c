@@ -43,7 +43,7 @@ typedef struct {
     unsigned char *page;
     long shm_id;
     unsigned int shm_token;
-    unsigned int va;
+    unsigned long va;
     int attached;
 } block_conn_t;
 
@@ -81,8 +81,6 @@ static block_conn_t *conn_for(int endpoint, const char *service) {
             c->used = 1;
             c->endpoint_hint = endpoint;
             c->service = service;
-            c->va = BLOCK_IPC_SHM_VA +
-                    (unsigned int)i * BLOCK_IPC_SHM_SIZE;
             return c;
         }
     }
@@ -155,11 +153,13 @@ static int block_attach(block_conn_t *conn, int device_id) {
         if (conn->shm_id <= 0) {
             return BLOCK_IPC_NO_MEMORY;
         }
-        if (mk_shm_map(conn->shm_id, conn->va,
-                       MK_SHM_READ | MK_SHM_WRITE) != 0) {
+        long mapped = mk_shm_map(conn->shm_id, 0,
+                                 MK_SHM_READ | MK_SHM_WRITE);
+        if (mapped <= 0) {
             return BLOCK_IPC_NO_MEMORY;
         }
-        conn->page = (unsigned char *)conn->va;
+        conn->va = (unsigned long)mapped;
+        conn->page = (unsigned char *)(unsigned long)mapped;
     }
     if (conn->shm_token == 0) {
         long token = mk_cap_token(MK_CAP_OBJ_SHM, (unsigned int)conn->shm_id);

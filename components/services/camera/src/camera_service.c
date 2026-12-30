@@ -16,7 +16,6 @@
 
 #include <string.h>
 
-/* Four 2 MiB slots live in the aspace media window 0x4f800000..0x50000000. */
 #define CAMERA_SERVICE_MAX_CLIENTS 4
 
 typedef struct {
@@ -66,10 +65,6 @@ static camera_session_t *session_alloc(long pid) {
     return 0;
 }
 
-static int session_slot(camera_session_t *session) {
-    return (int)(session - g_sessions);
-}
-
 static void op_attach(oa_ipc_msg_t *msg) {
     if (msg->words[0] != CAMERA_IPC_MAGIC ||
         msg->words[1] != CAMERA_IPC_VERSION || msg->cap == 0) {
@@ -90,7 +85,6 @@ static void op_attach(oa_ipc_msg_t *msg) {
         msg->code = CAMERA_IPC_NO_MEMORY;
         return;
     }
-    int slot = session_slot(session);
     long old_shm_id = session->shm_id;
     unsigned int old_shm_token = session->shm_token;
     unsigned long old_va = session->va;
@@ -101,17 +95,18 @@ static void op_attach(oa_ipc_msg_t *msg) {
     if (old_shm_token != 0 && old_shm_token != msg->cap) {
         (void)rt_cap_revoke_token(old_shm_token);
     }
-    unsigned long va =
-        CAMERA_IPC_SHM_VA + (unsigned long)slot * CAMERA_IPC_SHM_SIZE;
-    if (rt_shm_map((long)object, va, OA_SHM_READ | OA_SHM_WRITE) != 0) {
+    long mapped =
+        rt_shm_map((long)object, 0, OA_SHM_READ | OA_SHM_WRITE);
+    if (mapped <= 0) {
         msg->code = CAMERA_IPC_NO_MEMORY;
         return;
     }
+    unsigned long va = (unsigned long)mapped;
     session->used = 1;
     session->pid = msg->from;
     session->shm_id = (long)object;
     session->shm_token = msg->cap;
-    session->page = (unsigned char *)va;
+    session->page = (unsigned char *)(unsigned long)va;
     session->va = va;
     msg->code = 0;
     msg->words[0] = 0;

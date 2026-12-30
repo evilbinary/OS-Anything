@@ -694,7 +694,7 @@ typedef struct {
     long shm_id;
     unsigned int shm_token;
     unsigned char *page;
-    unsigned int va;
+    unsigned long va;
 } fs_bulk_session_t;
 
 static fs_bulk_session_t g_bulk_sessions[VFS_CLIENT_MAX];
@@ -746,17 +746,16 @@ static void op_bulk_attach(oa_ipc_msg_t *msg) {
         msg->code = -12;
         return;
     }
-    int slot = (int)(s - g_bulk_sessions);
     if (s->used && s->shm_id > 0 && s->va != 0) {
         (void)rt_shm_unmap(s->shm_id, s->va);
     }
     memset(s, 0, sizeof(*s));
-    unsigned int va = FS_IPC_BULK_SHM_VA +
-                      (unsigned int)slot * FS_IPC_BULK_SHM_SIZE;
-    if (rt_shm_map(object, va, OA_SHM_READ | OA_SHM_WRITE) != 0) {
+    long mapped = rt_shm_map(object, 0, OA_SHM_READ | OA_SHM_WRITE);
+    if (mapped <= 0) {
         msg->code = -12;
         return;
     }
+    unsigned long va = (unsigned long)mapped;
     s->used = 1;
     s->pid = msg->from;
     s->shm_id = (long)object;

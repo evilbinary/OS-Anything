@@ -66,10 +66,6 @@ static audio_session_t *session_alloc(long pid) {
     return 0;
 }
 
-static int session_slot(audio_session_t *session) {
-    return (int)(session - g_sessions);
-}
-
 static void op_attach(oa_ipc_msg_t *msg) {
     if (msg->words[0] != AUDIO_IPC_MAGIC ||
         msg->words[1] != AUDIO_IPC_VERSION || msg->cap == 0) {
@@ -90,7 +86,6 @@ static void op_attach(oa_ipc_msg_t *msg) {
         msg->code = AUDIO_IPC_NO_MEMORY;
         return;
     }
-    int slot = session_slot(session);
     long old_shm_id = session->shm_id;
     unsigned int old_shm_token = session->shm_token;
     unsigned long old_va = session->va;
@@ -101,17 +96,18 @@ static void op_attach(oa_ipc_msg_t *msg) {
     if (old_shm_token != 0 && old_shm_token != msg->cap) {
         (void)rt_cap_revoke_token(old_shm_token);
     }
-    unsigned long va =
-        AUDIO_IPC_SHM_VA + (unsigned long)slot * AUDIO_IPC_SHM_SIZE;
-    if (rt_shm_map((long)object, va, OA_SHM_READ | OA_SHM_WRITE) != 0) {
+    long mapped =
+        rt_shm_map((long)object, 0, OA_SHM_READ | OA_SHM_WRITE);
+    if (mapped <= 0) {
         msg->code = AUDIO_IPC_NO_MEMORY;
         return;
     }
+    unsigned long va = (unsigned long)mapped;
     session->used = 1;
     session->pid = msg->from;
     session->shm_id = (long)object;
     session->shm_token = msg->cap;
-    session->page = (unsigned char *)va;
+    session->page = (unsigned char *)(unsigned long)va;
     session->va = va;
     msg->code = 0;
     msg->words[0] = 0;

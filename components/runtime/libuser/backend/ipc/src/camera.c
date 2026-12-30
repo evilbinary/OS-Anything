@@ -76,11 +76,12 @@ static int camera_remote_ensure(const oa_camera_device_t *device) {
         if (g_camera_shm_id <= 0) {
             return CAMERA_IPC_NO_MEMORY;
         }
-        if (mk_shm_map(g_camera_shm_id, CAMERA_IPC_SHM_VA,
-                       MK_SHM_READ | MK_SHM_WRITE) != 0) {
+        long mapped = mk_shm_map(g_camera_shm_id, 0,
+                                 MK_SHM_READ | MK_SHM_WRITE);
+        if (mapped <= 0) {
             return CAMERA_IPC_NO_MEMORY;
         }
-        g_camera_shm = (unsigned char *)CAMERA_IPC_SHM_VA;
+        g_camera_shm = (unsigned char *)(unsigned long)mapped;
     }
     if (g_camera_shm_token == 0) {
         long token =

@@ -77,11 +77,12 @@ static int audio_remote_ensure(const oa_audio_device_t *device) {
         if (g_audio_shm_id <= 0) {
             return AUDIO_IPC_NO_MEMORY;
         }
-        if (mk_shm_map(g_audio_shm_id, AUDIO_IPC_SHM_VA,
-                       MK_SHM_READ | MK_SHM_WRITE) != 0) {
+        long mapped = mk_shm_map(g_audio_shm_id, 0,
+                                 MK_SHM_READ | MK_SHM_WRITE);
+        if (mapped <= 0) {
             return AUDIO_IPC_NO_MEMORY;
         }
-        g_audio_shm = (unsigned char *)AUDIO_IPC_SHM_VA;
+        g_audio_shm = (unsigned char *)(unsigned long)mapped;
     }
     if (g_audio_shm_token == 0) {
         long token = mk_cap_token(MK_CAP_OBJ_SHM, (unsigned int)g_audio_shm_id);

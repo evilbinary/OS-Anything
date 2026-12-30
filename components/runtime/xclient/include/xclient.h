@@ -19,8 +19,6 @@
  * window manager can resize/maximize a 2048x1536x4 physical HiDPI surface
  * (12 MiB) without reallocating shared memory. */
 #define XCLIENT_MAX_WINDOW_BYTES (16UL * 1024UL * 1024UL)
-#define XCLIENT_WINDOW_SHM_VA 0x48800000UL
-#define XCLIENT_WINDOW_SHM_STRIDE 0x1000000UL
 /* Allocate a physically contiguous, non-cacheable window backing buffer so
  * the GPU can compose directly into it (see xclient_window_phys()). */
 #define XCLIENT_WINDOW_FLAG_GPU_COMPAT (1U << 0)

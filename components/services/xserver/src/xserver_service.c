@@ -37,8 +37,6 @@
 #define XSERVER_MIN_WINDOW_W 64
 #define XSERVER_MIN_WINDOW_H 64
 #define XSERVER_RESIZE_CORNER 16
-#define XSERVER_WINDOW_SLOT_VA 0x48800000UL
-#define XSERVER_WINDOW_SLOT_SIZE 0x1000000UL
 #define XSERVER_EVENT_QUEUE 32
 #define XSERVER_CURSOR_SIZE 16
 #define XSERVER_CURSOR_MAX_PX 64
@@ -2081,13 +2079,13 @@ static void handle_create(oa_ipc_msg_t *msg) {
         msg->code = -22;
         return;
     }
-    int slot = (int)(w - g_windows);
-    unsigned long va = XSERVER_WINDOW_SLOT_VA +
-                       (unsigned long)slot * XSERVER_WINDOW_SLOT_SIZE;
-    if (rt_shm_map((long)object, va, OA_SHM_READ | OA_SHM_WRITE) != 0) {
+    long mapped =
+        rt_shm_map((long)object, 0, OA_SHM_READ | OA_SHM_WRITE);
+    if (mapped <= 0) {
         msg->code = -12;
         return;
     }
+    unsigned long va = (unsigned long)mapped;
     memset(w, 0, sizeof(*w));
     w->used = 1;
     w->id = g_next_window_id++;

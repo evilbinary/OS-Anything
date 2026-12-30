@@ -76,11 +76,12 @@ static int bluetooth_remote_ensure(const oa_bluetooth_device_t *device) {
         if (g_bluetooth_shm_id <= 0) {
             return BLUETOOTH_IPC_NO_MEMORY;
         }
-        if (mk_shm_map(g_bluetooth_shm_id, BT_IPC_SHM_VA,
-                       MK_SHM_READ | MK_SHM_WRITE) != 0) {
+        long mapped = mk_shm_map(g_bluetooth_shm_id, 0,
+                                 MK_SHM_READ | MK_SHM_WRITE);
+        if (mapped <= 0) {
             return BLUETOOTH_IPC_NO_MEMORY;
         }
-        g_bluetooth_shm = (unsigned char *)BT_IPC_SHM_VA;
+        g_bluetooth_shm = (unsigned char *)(unsigned long)mapped;
     }
     if (g_bluetooth_shm_token == 0) {
         long token =

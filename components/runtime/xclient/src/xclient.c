@@ -303,13 +303,13 @@ xclient_window_t xclient_window_create_hidpi_ex(
     if (shm_id <= 0) {
         return 0;
     }
-    unsigned long va = XCLIENT_WINDOW_SHM_VA +
-                       (unsigned long)slot * XCLIENT_WINDOW_SHM_STRIDE;
-    if (mk_shm_map(shm_id, va, MK_SHM_READ | MK_SHM_WRITE) != 0) {
+    long mapped = mk_shm_map(shm_id, 0, MK_SHM_READ | MK_SHM_WRITE);
+    if (mapped <= 0) {
         (void)mk_shm_destroy(shm_id);
         return 0;
     }
-    unsigned char *fb = (unsigned char *)va;
+    unsigned long va = (unsigned long)mapped;
+    unsigned char *fb = (unsigned char *)(unsigned long)mapped;
     unsigned long long phys = 0;
     if (gpu_compat) {
         long pa = mk_phys((const void *)fb);

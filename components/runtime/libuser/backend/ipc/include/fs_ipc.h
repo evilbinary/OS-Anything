@@ -55,8 +55,6 @@
 #define FS_IPC_BULK_MAGIC 0x4653424BUL
 #define FS_IPC_BULK_VERSION 1UL
 #define FS_IPC_BULK_SHM_SIZE 65536UL
-/* Keep clear of system/net and block client SHM windows. */
-#define FS_IPC_BULK_SHM_VA 0x48740000UL
 
 #define FS_RIGHT_READ (1U << 0)
 #define FS_RIGHT_WRITE (1U << 1)

@@ -60,7 +60,7 @@ typedef struct {
     long shm_id;
     unsigned int shm_token;
     unsigned char *page;
-    unsigned int va;
+    unsigned long va;
 } net_session_t;
 
 static net_session_t g_sessions[NET_SESSIONS];
@@ -126,17 +126,16 @@ static void op_attach(oa_ipc_msg_t *msg) {
         msg->code = NET_IPC_NO_MEMORY;
         return;
     }
-    int slot = (int)(session - g_sessions);
     if (session->shm_id > 0 && session->va != 0) {
         (void)rt_shm_unmap(session->shm_id, session->va);
     }
     memset(session, 0, sizeof(*session));
-    unsigned int va = NET_IPC_SHM_VA +
-                      (unsigned int)slot * NET_IPC_SHM_SIZE;
-    if (rt_shm_map(object, va, OA_SHM_READ | OA_SHM_WRITE) != 0) {
+    long mapped = rt_shm_map(object, 0, OA_SHM_READ | OA_SHM_WRITE);
+    if (mapped <= 0) {
         msg->code = NET_IPC_NO_MEMORY;
         return;
     }
+    unsigned long va = (unsigned long)mapped;
     session->used = 1;
     session->pid = msg->from;
     session->shm_id = (long)object;

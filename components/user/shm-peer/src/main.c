@@ -7,9 +7,7 @@
 
 #include "mk.h"
 
-#define SHM_ID 1
-#define NOTIFY_ID 1
-#define SHM_VA 0x48710000UL
+#define SHM_ID_MAX 16
 #define SHM_MAGIC 0x53484D31UL
 #define SHM_PEER 0x50454552UL
 #define SHM_PAGE2 0x50414732UL
@@ -34,21 +32,28 @@ static long send_console(const char *text, unsigned long len) {
 }
 
 int main(void) {
-    long rc = -1;
-    for (int i = 0; i < 200000; i++) {
-        rc = mk_shm_map(SHM_ID, SHM_VA, MK_SHM_READ | MK_SHM_WRITE);
-        if (rc == 0) {
-            break;
+    long mapped = -1;
+    for (int i = 0; i < 200000 && mapped <= 0; i++) {
+        /* The parent grants its dynamically allocated SHM object; do not
+         * assume the object id is 1 because services also allocate SHM. */
+        for (long id = 1; id <= SHM_ID_MAX; id++) {
+            mapped = mk_shm_map(id, 0, MK_SHM_READ | MK_SHM_WRITE);
+            if (mapped > 0) {
+                break;
+            }
         }
-        mk_yield();
+        if (mapped <= 0) {
+            mk_yield();
+        }
     }
-    if (rc < 0) {
+    if (mapped <= 0) {
         mk_console_puts("[shm-peer] map failed\n");
         mk_exit(1);
         return 1;
     }
 
-    volatile unsigned long *page = (volatile unsigned long *)SHM_VA;
+    volatile unsigned long *page =
+        (volatile unsigned long *)(unsigned long)mapped;
     if (page[0] != SHM_MAGIC) {
         mk_console_puts("[shm-peer] bad magic\n");
         mk_exit(1);
@@ -61,12 +66,16 @@ int main(void) {
     __asm__ volatile("dmb ish" ::: "memory");
 
     long nrc = -1;
-    for (int i = 0; i < 200000; i++) {
-        nrc = mk_notify_signal(NOTIFY_ID, 1UL);
-        if (nrc == 0) {
-            break;
+    for (int i = 0; i < 200000 && nrc < 0; i++) {
+        for (long id = 1; id <= SHM_ID_MAX; id++) {
+            nrc = mk_notify_signal(id, 1UL);
+            if (nrc == 0) {
+                break;
+            }
         }
-        mk_yield();
+        if (nrc < 0) {
+            mk_yield();
+        }
     }
     if (nrc < 0) {
         mk_console_puts("[shm-peer] notify failed\n");

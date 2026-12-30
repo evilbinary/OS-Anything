@@ -51,6 +51,9 @@ long mk_shm_create(unsigned long size, unsigned int rights);
 long mk_shm_create_flags(unsigned long size, unsigned int rights,
                          unsigned int flags);
 long mk_shm_grant(int target_pid, long id, unsigned int rights);
+/* va == 0 asks the kernel to allocate a free VA from the mmap arena and
+ * returns that mapped VA; explicit va must be page aligned.  Both forms
+ * return the mapped VA on success or a negative error code. */
 long mk_shm_map(long id, unsigned long va, unsigned int prot);
 long mk_shm_unmap(long id, unsigned long va);
 long mk_shm_revoke(long id);

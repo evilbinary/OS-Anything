@@ -157,8 +157,8 @@ static long fs_bulk_ensure(void) {
         g_fs_bulk_state = -1;
         return -1;
     }
-    if (mk_shm_map(id, FS_IPC_BULK_SHM_VA,
-                   MK_SHM_READ | MK_SHM_WRITE) != 0) {
+    long mapped = mk_shm_map(id, 0, MK_SHM_READ | MK_SHM_WRITE);
+    if (mapped <= 0) {
         g_fs_bulk_state = -1;
         return -1;
     }
@@ -168,7 +168,7 @@ static long fs_bulk_ensure(void) {
         return -1;
     }
     g_fs_bulk_id = id;
-    g_fs_bulk_page = (unsigned char *)FS_IPC_BULK_SHM_VA;
+    g_fs_bulk_page = (unsigned char *)(unsigned long)mapped;
     long rc = fs_ipc_bulk_attach(FS_IPC_BULK_MAGIC, FS_IPC_BULK_VERSION,
                                  (unsigned int)token);
     if (rc < 0) {
@@ -178,6 +178,19 @@ static long fs_bulk_ensure(void) {
     }
     g_fs_bulk_state = 1;
     return 0;
+}
+
+static int fs_bulk_stale(long rc) {
+    return rc == -2 || rc == MK_EPIPE;
+}
+
+static long fs_bulk_reconnect(void) {
+    long old_id = g_fs_bulk_id;
+    fs_bulk_reset();
+    if (old_id > 0) {
+        (void)mk_shm_destroy(old_id);
+    }
+    return fs_bulk_ensure();
 }
 
 long fs_bulk_write(int fd, const void *buf, unsigned long len) {
@@ -196,6 +209,10 @@ long fs_bulk_write(int fd, const void *buf, unsigned long len) {
         }
         memcpy(g_fs_bulk_page, src + total, chunk);
         long n = fs_ipc_bulk_write(fd, chunk);
+        if (fs_bulk_stale(n) && fs_bulk_reconnect() == 0) {
+            memcpy(g_fs_bulk_page, src + total, chunk);
+            n = fs_ipc_bulk_write(fd, chunk);
+        }
         if (n <= 0) {
             return total > 0 ? (long)total : n;
         }
@@ -247,6 +264,9 @@ long fs_bulk_read(int fd, void *buf, unsigned long len) {
             chunk = FS_IPC_BULK_SHM_SIZE;
         }
         long n = fs_ipc_bulk_read(fd, chunk);
+        if (fs_bulk_stale(n) && fs_bulk_reconnect() == 0) {
+            n = fs_ipc_bulk_read(fd, chunk);
+        }
         if (n <= 0) {
             return total > 0 ? (long)total : n;
         }

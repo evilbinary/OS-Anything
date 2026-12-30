@@ -186,7 +186,7 @@ typedef struct oa_runtime_backend {
     long (*cap_revoke_token)(unsigned int token);
     long (*endpoint_owner)(int ep);
 
-    /* system.shm */
+    /* system.shm; va == 0 auto-allocates and returns the mapped VA */
     long (*shm_map)(long id, unsigned long va, unsigned int prot);
     long (*shm_unmap)(long id, unsigned long va);
     long (*shm_phys)(long id);
@@ -251,6 +251,7 @@ long rt_cap_revoke(int target_pid, int ep);
 long rt_cap_revoke_endpoint(int ep);
 long rt_cap_revoke_token(unsigned int token);
 long rt_endpoint_owner(int ep);
+/* va == 0 allocates a free VA from the mmap arena; returns mapped VA or <0 */
 long rt_shm_map(long id, unsigned long va, unsigned int prot);
 long rt_shm_unmap(long id, unsigned long va);
 long rt_shm_phys(long id);
