@@ -1,0 +1,53 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: libopenssl
+role: runtime
+version: 3.5.9
+status: experimental
+description: "OpenSSL 3.5.9 libcrypto static library for aarch64/musl (linux-aarch64 trimmed config: no-shared/no-dso/no-async/no-comp/no-afalgeng/no-apps/no-legacy/no-sock/no-asm, threads enabled) ported via ymake."
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: process
+  isa: armv8a
+
+third_party:
+  urls:
+    - url: https://github.com/openssl/openssl/releases/download/openssl-3.5.9/openssl-3.5.9.tar.gz
+      sha256: 603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a
+  strip: 1
+  patches:
+    - port/patches/0001-musl-strerror-r.patch
+  overlay:
+    - port/overlay
+
+prebuild:
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/libopenssl"]
+
+implementations:
+  default:
+    source: port/libopenssl_port.c
+    include:
+      - $third_party/include/
+    description: OpenSSL 3.5.9 libcrypto static archive
+    user:
+      source: port/libopenssl_port.c
+      include:
+        - $third_party/include/
+      archives:
+        - $cache/thirdparty/libopenssl/osa-libs/libcrypto.a

@@ -1,0 +1,11 @@
+--- a/crypto/o_str.c
++++ b/crypto/o_str.c
+@@ -374,7 +374,7 @@
+ {
+ #if defined(_MSC_VER) && _MSC_VER >= 1400 && !defined(_WIN32_WCE)
+     return !strerror_s(buf, buflen, errnum);
+-#elif defined(_GNU_SOURCE)
++#elif defined(_GNU_SOURCE) && defined(__GLIBC__)
+     char *err;
+ 
+     /*
