@@ -214,7 +214,6 @@ int ipc_release(int pid) {
             continue;
         }
         if (endpoint->count > 0) {
-            ipc_msg_t kept[OA_IPC_QUEUE];
             int kept_count = 0;
             for (int i = 0; i < endpoint->count; i++) {
                 ipc_msg_t entry =
@@ -222,14 +221,12 @@ int ipc_release(int pid) {
                 if (!entry.oneway && entry.sender == pid) {
                     continue;
                 }
-                kept[kept_count++] = entry;
+                endpoint->queue[(endpoint->head + kept_count) %
+                                OA_IPC_QUEUE] = entry;
+                kept_count++;
             }
-            endpoint->head = 0;
-            endpoint->tail = kept_count % OA_IPC_QUEUE;
+            endpoint->tail = (endpoint->head + kept_count) % OA_IPC_QUEUE;
             endpoint->count = kept_count;
-            for (int i = 0; i < kept_count; i++) {
-                endpoint->queue[i] = kept[i];
-            }
         }
         reply_drop_sender(endpoint, pid);
         if (endpoint->recv_wait == pid) {
