@@ -16,6 +16,8 @@
 #include "service_client.h"
 #include "vfs.h"
 
+#include <string.h>
+
 #define VFS_CLIENT_MAX 16
 
 static int g_clients[VFS_CLIENT_MAX];

@@ -16,6 +16,8 @@
 #include "oa_config.h"
 #include "serial.h"
 
+#include <string.h>
+
 #define UART_BASE 0x48600000UL
 #define UART_RX_SIZE 2048
 #define CONSOLE_LINE_MAX ((OA_IPC_MSG_WORDS - 1) * sizeof(unsigned long))

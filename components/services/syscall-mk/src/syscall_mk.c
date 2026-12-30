@@ -456,7 +456,11 @@ void *mk_exit_current(int code) {
             if ((unsigned long)n > sizeof(line) - 1) {
                 n = (int)(sizeof(line) - 1);
             }
-            serial_write(line, (unsigned long)n);
+            if (ipc_kernel_post_async(OA_EP_CONSOLE,
+                                      OA_IPC_OP_CONSOLE_WRITE_ASYNC, line,
+                                      (unsigned long)n) != 0) {
+                serial_write(line, (unsigned long)n);
+            }
             mk_klog_text(line, (unsigned long)n);
         }
     }

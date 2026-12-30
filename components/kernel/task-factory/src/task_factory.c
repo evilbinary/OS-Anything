@@ -24,6 +24,7 @@
 #include "oa_kernel_apps.generated.h"
 #include "process.h"
 #include "serial.h"
+#include "stdio.h"
 #include "string.h"
 
 #define OA_USER_STACK_TOP 0x48400000UL
@@ -43,6 +44,20 @@ extern void shm_release(int pid) __attribute__((weak));
 
 static pending_grant_t g_pending[TASK_MAX_PENDING_GRANTS];
 static unsigned long g_boot_uart_pa;
+
+/* Serialize kernel diagnostics through the EL0 console endpoint when it is
+ * available; direct UART writes from another CPU can split concurrent user
+ * console output like late task-exit logs used to do. */
+static void kdiag_write(const char *text, unsigned long len) {
+    if (!text || len == 0) {
+        return;
+    }
+    if (ipc_kernel_post_async(OA_EP_CONSOLE, OA_IPC_OP_CONSOLE_WRITE_ASYNC,
+                              text, len) != 0) {
+        serial_write(text, len);
+    }
+}
+
 static unsigned long g_boot_uart_va;
 static unsigned long g_boot_uart_size;
 static unsigned int g_boot_uart_irq;
@@ -268,11 +283,17 @@ static int start_image(const unsigned char *elf, unsigned long size,
         cap_grant_base(pid, OA_CAP_OBJ_DEVICE, 0, 0xFFFFFFFFu) < 0) {
         serial_puts("[oa] microkernel: device cap failed\n");
     }
-    serial_puts("[oa] microkernel: task ");
-    serial_puts(name);
-    serial_puts(" pid=");
-    serial_putu((unsigned long long)pid);
-    serial_putc('\n');
+    {
+        char line[96];
+        int n = snprintf(line, sizeof(line),
+                         "[oa] microkernel: task %s pid=%d\n", name, pid);
+        if (n > 0) {
+            if ((unsigned long)n > sizeof(line) - 1) {
+                n = (int)(sizeof(line) - 1);
+            }
+            kdiag_write(line, (unsigned long)n);
+        }
+    }
     return pid;
 }
 
