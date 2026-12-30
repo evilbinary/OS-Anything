@@ -1,0 +1,51 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-30
+
+apiVersion: osa/v0
+kind: Component
+id: libmbedtls
+role: runtime
+version: 3.6.8
+status: experimental
+description: "Mbed TLS 3.6.8 embedded TLS/crypto library ported via ymake."
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: process
+  isa: armv8a
+
+third_party:
+  urls:
+    - url: https://github.com/Mbed-TLS/mbedtls/archive/refs/tags/mbedtls-3.6.8.tar.gz
+      sha256: 245c192db137c25224b02f72c06f77144d1f2f29823648a022e20fc159b45260
+  strip: 1
+  overlay:
+    - port/overlay
+
+prebuild:
+  - ["{python}", "components/thirdparty/ymake_build.py", "components/thirdparty/libmbedtls"]
+
+implementations:
+  default:
+    source: port/libmbedtls_port.c
+    include:
+      - $third_party/include/
+    description: Mbed TLS 3.6.8 static archive
+    user:
+      source: port/libmbedtls_port.c
+      include:
+        - $third_party/include/
+      archives:
+        - $cache/thirdparty/libmbedtls/osa-libs/libmbedtls.a
