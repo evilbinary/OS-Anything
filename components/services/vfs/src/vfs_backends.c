@@ -772,7 +772,16 @@ static int backend_fs_ops(const char *name, const vfs_fs_ops_t **ops,
     return -22;
 }
 
+static int g_mount_ready;
+
+int vfs_backend_mount_ready(void) {
+    return g_mount_ready ? 1 : 0;
+}
+
 int vfs_backend_mount_all(void) {
+    if (g_mount_ready) {
+        return 0;
+    }
     int changed = 0;
 #ifdef OA_VFS_HAS_MOUNT_CONFIG
     if (OA_APP_ROOT_FS[0] != 0 && OA_APP_ROOT_PATH[0] != 0) {
@@ -781,21 +790,23 @@ int vfs_backend_mount_all(void) {
         vfs_mount_ctx_t *ctx = 0;
         if (backend_fs_ops(OA_APP_ROOT_FS, &ops, &fs_id, &ctx) != 0) {
             vfs_warn_msg("[vfs] root: unsupported filesystem\n");
-        } else {
-            int dev = OA_APP_ROOT_DEVICE[0] != 0
-                          ? block_open(OA_APP_ROOT_DEVICE)
-                          : block_open(0);
-            if (dev < 0) {
-                vfs_warn_msg("[vfs] root: device not found\n");
-            } else {
-                int rc = backend_mount_one(OA_APP_ROOT_PATH, ops, fs_id,
-                                           ctx, dev);
-                if (rc < 0) {
-                    vfs_warn_msg("[vfs] root: mount failed\n");
-                } else if (rc > 0) {
-                    changed = 1;
-                }
-            }
+            return 0;
+        }
+        int dev = OA_APP_ROOT_DEVICE[0] != 0
+                      ? block_open(OA_APP_ROOT_DEVICE)
+                      : block_open(0);
+        if (dev < 0) {
+            vfs_warn_msg("[vfs] root: device not found\n");
+            return 0;
+        }
+        int rc = backend_mount_one(OA_APP_ROOT_PATH, ops, fs_id, ctx, dev);
+        if (rc < 0 && rc != -16) {
+            (void)block_close(dev);
+            vfs_warn_msg("[vfs] root: mount failed\n");
+            return 0;
+        }
+        if (rc > 0) {
+            changed = 1;
         }
         if (backend_apply_fstab(OA_APP_ROOT_PATH) > 0) {
             changed = 1;
@@ -803,6 +814,7 @@ int vfs_backend_mount_all(void) {
         if (backend_bind_default_mounts(OA_APP_ROOT_PATH) > 0) {
             changed = 1;
         }
+        g_mount_ready = 1;
         return changed ? 1 : 0;
     }
 #endif
@@ -825,5 +837,6 @@ int vfs_backend_mount_all(void) {
     if (backend_apply_fstab("/ext2") > 0) {
         changed = 1;
     }
+    g_mount_ready = 1;
     return changed ? 1 : 0;
 }

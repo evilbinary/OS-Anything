@@ -33,5 +33,7 @@
 #define BLOCK_IPC_NO_MEMORY (-12)
 #define BLOCK_IPC_INVALID (-22)
 #define BLOCK_IPC_NO_DEVICE (-6)
+/* Service answered attach but the media is not ready yet (capacity 0). */
+#define BLOCK_IPC_NOT_READY (-115)
 
 #endif

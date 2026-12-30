@@ -60,6 +60,9 @@ typedef struct {
 } oa_vfs_dirent_t;
 
 int vfs_init(void);
+/* Retry the configured root mount until it succeeds; safe to call repeatedly. */
+int vfs_mount_retry(void);
+int vfs_mount_ready(void);
 int vfs_open(int pid, const char *path, int flags);
 long vfs_read(int pid, int fd, void *buf, unsigned long len);
 long vfs_write(int pid, int fd, const void *buf, unsigned long len);

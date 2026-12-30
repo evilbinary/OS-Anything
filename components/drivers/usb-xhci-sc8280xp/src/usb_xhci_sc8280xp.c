@@ -3710,8 +3710,26 @@ static void storage_port_lost(xhci_t *h) {
     }
 }
 
+static int storage_slot_online(const usb_blk_t *st) {
+    if (!st || !st->h || st->failures != 0) {
+        return 0;
+    }
+    const xhci_t *h = st->h;
+    return h->bulk_open && h->sector_size == 512 && h->sectors > 0;
+}
+
+static int storage_online_count(void) {
+    int count = 0;
+    for (int i = 0; i < g_storage_count; i++) {
+        if (storage_slot_online(&g_storage[i])) {
+            count++;
+        }
+    }
+    return count;
+}
+
 int usb_xhci_storage_count(void) {
-    return g_storage_count;
+    return storage_online_count();
 }
 
 unsigned long long usb_xhci_storage_capacity(int index) {
@@ -4694,7 +4712,7 @@ int usb_xhci_init(unsigned int controller_mask) {
             scan_controller(&g_hcs[id]);
         }
         int storage_mask = (controller_mask & (USB_XHCI_HC0_BIT | USB_XHCI_HC1_BIT));
-        if (storage_mask && g_storage_count > 0 &&
+        if (storage_mask && storage_online_count() > 0 &&
             (!(controller_mask & USB_XHCI_HC2_BIT) ||
              (g_hcs[2].dev && g_keyboard_ready + g_mouse_ready > 0))) {
             break;
@@ -4711,7 +4729,7 @@ int usb_xhci_init(unsigned int controller_mask) {
         sc_delay_us(50000);
     }
     usb_xhci_log("[usb] init done storage=%d kbd=%d mouse=%d\n",
-           g_storage_count, g_keyboard_ready, g_mouse_ready);
+           storage_online_count(), g_keyboard_ready, g_mouse_ready);
     return 0;
 }
 

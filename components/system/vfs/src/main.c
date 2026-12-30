@@ -843,10 +843,30 @@ static void handle_request(oa_ipc_msg_t *msg) {
     msg->code = -FS_EINVAL;
 }
 
+#define VFS_MOUNT_RETRY_MS 100
+#define VFS_MOUNT_RETRY_DEADLINE_MS 7000
+
 int main(void) {
+    long start_ms = rt_monotonic_ms();
     if (vfs_init() != 0) {
         rt_console_puts("[vfs] init failed\n");
         rt_exit(1);
+    }
+
+    /* The USB card reader may still be enumerating when VFS starts.  Keep the
+     * VFS endpoint unpublished until the configured root is mounted so init
+     * does not try to load /bin from an empty namespace. */
+    for (int attempt = 0; attempt < 80 && !vfs_mount_ready(); attempt++) {
+        long now_ms = rt_monotonic_ms();
+        if (start_ms > 0 && now_ms > 0 &&
+            now_ms - start_ms >= VFS_MOUNT_RETRY_DEADLINE_MS) {
+            break;
+        }
+        rt_sleep(VFS_MOUNT_RETRY_MS);
+        (void)vfs_mount_retry();
+    }
+    if (!vfs_mount_ready()) {
+        rt_console_puts("[vfs] root mount wait timeout\n");
     }
 
     rt_console_puts("[vfs] microkernel vfs online\n");

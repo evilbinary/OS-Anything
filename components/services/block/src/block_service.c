@@ -40,6 +40,17 @@ static int device_valid(int device_id) {
     return device_id >= 0 && device_id < g_device_count;
 }
 
+static unsigned long long refresh_capacity(int device_id) {
+    if (!device_valid(device_id)) {
+        return 0;
+    }
+    unsigned long long cap = block_capacity(g_devs[device_id]);
+    if (cap > 0) {
+        g_caps[device_id] = cap;
+    }
+    return g_caps[device_id];
+}
+
 static block_session_t *session_find(long pid) {
     for (int i = 0; i < BLOCK_SERVICE_MAX_CLIENTS; i++) {
         if (g_sessions[i].used && g_sessions[i].pid == pid) {
@@ -203,7 +214,7 @@ static void op_attach(oa_ipc_msg_t *msg) {
     session->shm_token = msg->cap;
     session->page = (unsigned char *)(unsigned long)va;
     session->va = va;
-    msg->words[4] = (unsigned long)g_caps[device_id];
+    msg->words[4] = (unsigned long)refresh_capacity(device_id);
     msg->code = BLOCK_IPC_OK;
 }
 
@@ -213,7 +224,7 @@ static void op_capacity(oa_ipc_msg_t *msg) {
         msg->code = BLOCK_IPC_NO_CLIENT;
         return;
     }
-    msg->words[1] = (unsigned long)g_caps[device_id];
+    msg->words[1] = (unsigned long)refresh_capacity(device_id);
     msg->code = BLOCK_IPC_OK;
 }
 
@@ -226,8 +237,9 @@ static void op_read(oa_ipc_msg_t *msg) {
     }
     unsigned long long lba = msg->words[0];
     unsigned long count = msg->words[1];
+    unsigned long long cap = refresh_capacity(device_id);
     if (count == 0 || count > BLOCK_IPC_MAX_SECTORS ||
-        lba + count > g_caps[device_id]) {
+        lba + count > cap) {
         msg->code = BLOCK_IPC_INVALID;
         return;
     }
@@ -244,8 +256,9 @@ static void op_write(oa_ipc_msg_t *msg) {
     }
     unsigned long long lba = msg->words[0];
     unsigned long count = msg->words[1];
+    unsigned long long cap = refresh_capacity(device_id);
     if (count == 0 || count > BLOCK_IPC_MAX_SECTORS ||
-        lba + count > g_caps[device_id]) {
+        lba + count > cap) {
         msg->code = BLOCK_IPC_INVALID;
         return;
     }
@@ -312,10 +325,7 @@ int block_service_device_count(void) {
 }
 
 unsigned long long block_service_capacity_at(int device_id) {
-    if (!device_valid(device_id)) {
-        return 0;
-    }
-    return g_caps[device_id];
+    return refresh_capacity(device_id);
 }
 
 unsigned long long block_service_capacity(void) {

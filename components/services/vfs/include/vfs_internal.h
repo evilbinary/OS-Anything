@@ -108,6 +108,7 @@ int vfs_backend_store_save(const void *buf, unsigned long len);
 
 /* Probe and mount all disk filesystems; returns 1 if the ramfs changed. */
 int vfs_backend_mount_all(void);
+int vfs_backend_mount_ready(void);
 
 /* Page-cache reference accounting; allocation itself uses OA_IFACE_MEM. */
 void vfs_page_retain(unsigned long pa);

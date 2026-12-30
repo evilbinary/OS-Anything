@@ -39,6 +39,11 @@ __attribute__((weak)) int vfs_backend_store_save(const void *buf,
 __attribute__((weak)) int vfs_backend_mount_all(void) {
     return 0;
 }
+
+__attribute__((weak)) int vfs_backend_mount_ready(void) {
+    return 1;
+}
+
 static int vfs_streq(const char *a, const char *b) {
     while (*a && *a == *b) {
         a++;
@@ -1595,6 +1600,21 @@ int vfs_mount_node(const char *path, const vfs_node_t *root) {
         return rc;
     }
     return created ? 1 : 0;
+}
+
+int vfs_mount_ready(void) {
+    return vfs_backend_mount_ready ? vfs_backend_mount_ready() : 1;
+}
+
+int vfs_mount_retry(void) {
+    if (vfs_mount_ready()) {
+        return 0;
+    }
+    int changed = vfs_backend_mount_all ? vfs_backend_mount_all() : 0;
+    if (changed > 0 && g_persist) {
+        vfs_persist();
+    }
+    return changed > 0 ? 1 : 0;
 }
 
 int vfs_init(void) {

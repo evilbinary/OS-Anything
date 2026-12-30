@@ -172,8 +172,11 @@ static int block_attach(block_conn_t *conn, int device_id) {
     long capacity = block_ipc_attach(BLOCK_IPC_MAGIC, BLOCK_IPC_VERSION,
                                      (unsigned int)device_id,
                                      conn->shm_token);
-    if (capacity <= 0) {
-        return capacity < 0 ? (int)capacity : BLOCK_IPC_INVALID;
+    if (capacity < 0) {
+        return (int)capacity;
+    }
+    if (capacity == 0) {
+        return BLOCK_IPC_NOT_READY;
     }
     conn->attached = 1;
     return 0;
@@ -198,7 +201,7 @@ static int block_wait_service_n(block_conn_t *conn, int device_id,
 }
 
 static int block_wait_service(block_conn_t *conn, int device_id) {
-    return block_wait_service_n(conn, device_id, 1000);
+    return block_wait_service_n(conn, device_id, 300);
 }
 
 static int block_ipc_transient(long rc) {
@@ -369,7 +372,11 @@ OA_BLOCK_WEAK unsigned long long block_capacity(int dev) {
             if (!h->ops || !h->ops->capacity) {
                 return 0;
             }
-            h->capacity = h->ops->capacity(h->instance);
+            unsigned long long cap = h->ops->capacity(h->instance);
+            if (cap == 0) {
+                return 0;
+            }
+            h->capacity = cap;
             h->capacity_ready = 1;
         } else {
             if (h->conn < 0 || h->conn >= BLOCK_CLIENT_CONNS) {
