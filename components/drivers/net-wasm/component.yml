@@ -1,0 +1,31 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-31
+
+apiVersion: osa/v0
+kind: Component
+id: net-wasm
+role: driver
+version: 0.1.0
+status: experimental
+description: "WebAssembly 运行时以太网设备：提供 net.v1，由 wasm-bundle 的 JS host imports 实现（浏览器无法直接访问宿主原始套接字，lwIP 在 wasm 内使用自带 loopback netif 完成 127.0.0.1 验证）。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [host]
+toolchains: [native]
+
+provides: [net.v1]
+requires: []
+
+compatibility:
+  families: [wasm]
+  domain: host
+
+implementations:
+  default:
+    source: src/net_wasm.c
+    include:
+      - ../../common/include
+    description: wasm 运行时 net.v1 适配（JS host imports）

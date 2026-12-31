@@ -22,7 +22,7 @@ requires: [tcpip.v1]
 architectures: [x86_64, arm64]
 
 compatibility:
-  families: [sim, baremetal, microkernel]
+  families: [sim, baremetal, microkernel, wasm]
   domain: process
   isa: [x86_64, armv8a]
 

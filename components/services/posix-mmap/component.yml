@@ -22,7 +22,7 @@ requires: [aspace.v1, pmm.v1, vfs.v1]
 architectures: [x86_64, arm64]
 
 compatibility:
-  families: [sim, baremetal, monolithic]
+  families: [sim, baremetal, monolithic, wasm]
   domain: [host, kernel]
   isa: [x86_64, armv8a]
 

@@ -1,0 +1,32 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-31
+
+apiVersion: osa/v0
+kind: Component
+id: smp-wasm
+role: kernel
+version: 0.1.0
+status: experimental
+description: "WebAssembly 单核 SMP 适配：无宿主线程，递归 BKL 为单线程深度计数，提供 smp.v1。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [host]
+toolchains: [native]
+
+provides: [smp.v1]
+requires: [cpu.v1, process.v1, sched.v1, context.v1]
+
+compatibility:
+  families: [wasm]
+  domain: host
+  isa: [wasm32]
+
+implementations:
+  default:
+    source: src/smp_wasm.c
+    include:
+      - include
+    description: wasm 单核 SMP 适配

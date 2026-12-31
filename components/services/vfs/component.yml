@@ -65,7 +65,7 @@ tests:
     timeout: 30
 
 compatibility:
-  families: [sim, baremetal, monolithic, microkernel]
+  families: [sim, baremetal, monolithic, microkernel, wasm]
   domain: [kernel, process, host]
   isa: [x86_64, armv8a, armv7a]
 

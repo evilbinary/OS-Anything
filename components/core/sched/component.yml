@@ -32,7 +32,7 @@ tests:
     timeout: 30
 
 compatibility:
-  families: [baremetal, microkernel, sim, unikernel]
+  families: [baremetal, microkernel, sim, unikernel, wasm]
   domain: [kernel, host]
   isa: [armv8a, x86_64, rv32imc, esp32, armv7a]
 

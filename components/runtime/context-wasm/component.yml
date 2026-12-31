@@ -1,0 +1,32 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-31
+
+apiVersion: osa/v0
+kind: Component
+id: context-wasm
+role: kernel
+version: 0.1.0
+status: experimental
+description: "WebAssembly 任务上下文：800 字节寄存器帧、用户参数拷贝与逻辑 aspace 绑定；wasm 单栈协作式嵌套执行，提供 context.v1 与 exception-wasm 调度辅助。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [host]
+toolchains: [native]
+
+provides: [context.v1]
+requires: [cpu.v1]
+
+compatibility:
+  families: [wasm]
+  domain: host
+  isa: [wasm32]
+
+implementations:
+  default:
+    source: src/context_wasm.c
+    include:
+      - include
+    description: wasm 上下文与寄存器帧

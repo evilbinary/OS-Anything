@@ -1,0 +1,32 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-31
+
+apiVersion: osa/v0
+kind: Component
+id: pmm-wasm
+role: kernel
+version: 0.1.0
+status: experimental
+description: "WebAssembly 物理页分配器：在 wasm 线性内存固定页池中分配/释放页，提供 pmm.v1 页分配/释放/连续页/引用计数。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [host]
+toolchains: [native]
+
+provides: [pmm.v1]
+requires: []
+
+compatibility:
+  families: [wasm]
+  domain: host
+  isa: [wasm32]
+
+implementations:
+  default:
+    source: src/pmm_wasm.c
+    include:
+      - include
+    description: wasm 线性内存页池分配器

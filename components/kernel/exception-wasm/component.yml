@@ -1,0 +1,34 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-31
+
+apiVersion: osa/v0
+kind: Component
+id: exception-wasm
+role: kernel
+version: 0.1.0
+status: experimental
+description: "WebAssembly 异常/系统调用入口：标准 syscall_dispatch 客户端通过 oa_wasm_syscall_trap 进入内核，使用 wasm EH 在单栈上嵌套运行子进程并在 exit/exec 时展开用户栈，提供 exception.v1。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [host]
+toolchains: [native]
+
+provides: [exception.v1]
+requires: [cpu.v1, context.v1, syscall.v1, process.v1, posix.v1, smp.v1, sched.v1]
+
+compatibility:
+  families: [wasm]
+  domain: host
+  isa: [wasm32]
+
+implementations:
+  default:
+    source: src/exception_wasm.c
+    sources:
+      - src/exception_wasm_eh.cpp
+    include:
+      - include
+    description: wasm 系统调用/异常分发

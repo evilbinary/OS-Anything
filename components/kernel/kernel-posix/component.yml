@@ -41,7 +41,7 @@ requires:
 architectures: [x86_64, arm64]
 
 compatibility:
-  families: [sim, baremetal]
+  families: [sim, baremetal, wasm]
   domain: [host, kernel]
   isa: [x86_64, armv8a]
 

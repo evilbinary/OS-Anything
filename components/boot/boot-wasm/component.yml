@@ -1,0 +1,37 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-31
+
+apiVersion: osa/v0
+kind: Component
+id: boot-wasm
+role: boot
+version: 0.1.0
+status: experimental
+description: "WebAssembly 启动入口：把嵌入的 OAFS2 工作镜像挂到 block-wasm、填充 oa_boot_info、按组件 banner 输出并调用原 kernel-posix kernel_main；导出 oa_wasm_main 供浏览器/Node 调用。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [host]
+toolchains: [native]
+
+provides: []
+requires: [kernel.v1, serial.v1, exception.v1, block.v1, loader.v1]
+
+compatibility:
+  families: [wasm]
+  domain: host
+  isa: [wasm32]
+
+implementations:
+  default:
+    source: src/boot_wasm.c
+    include:
+      - include
+      - ../../common/include
+      - ../common/include
+      - ../../kernel/kernel/include
+      - ../../drivers/serial-wasm/include
+      - ../../drivers/block-wasm/include
+    description: wasm 启动入口与镜像挂载

@@ -22,7 +22,7 @@ requires: [cpu.v1, context.v1, aspace.v1, pmm.v1, timer.v1]
 architectures: [x86_64, arm64, riscv32, xtensa, arm]
 
 compatibility:
-  families: [sim, baremetal, microkernel]
+  families: [sim, baremetal, microkernel, wasm]
   domain: [host, kernel]
   isa: [x86_64, armv8a, rv32imc, esp32, armv7a]
 

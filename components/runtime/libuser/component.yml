@@ -139,6 +139,28 @@ implementations:
         - backend/host/include
         - ../../common/include
 
+  wasm:
+    source: src/libuser.c
+    sources:
+      - src/clock.c
+      - src/fd.c
+      - src/pipe.c
+      - src/poll.c
+      - src/signal.c
+      - src/epoll.c
+      - src/process.c
+      - src/mmap.c
+      - src/mqueue.c
+      - src/socket.c
+      - backend/wasm/src/syscall.c
+      - backend/syscall/src/net.c
+      - backend/syscall/src/display.c
+    description: wasm32 syscall 客户端（标准 oa_syscall* 分发到 exception-wasm）
+    user:
+      include:
+        - include
+        - ../../common/include
+
   direct:
     source: src/libuser.c
     sources:

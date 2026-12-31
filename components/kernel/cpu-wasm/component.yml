@@ -1,0 +1,32 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-31
+
+apiVersion: osa/v0
+kind: Component
+id: cpu-wasm
+role: kernel
+version: 0.1.0
+status: experimental
+description: "WebAssembly 单核 CPU 原语：TLS/屏障/计数与 wasm 退出（由宿主时钟提供 counter），替换 baremetal cpu 组件。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [host]
+toolchains: [native]
+
+provides: [cpu.v1]
+requires: []
+
+compatibility:
+  families: [wasm]
+  domain: host
+  isa: [wasm32]
+
+implementations:
+  default:
+    source: src/cpu_wasm.c
+    include:
+      - include
+    description: wasm 单核 CPU 原语

@@ -22,7 +22,7 @@ requires: [iface.v1]
 architectures: [x86_64, arm64, riscv64, arm]
 
 compatibility:
-  families: [sim, baremetal, monolithic, microkernel, unikernel]
+  families: [sim, baremetal, monolithic, microkernel, unikernel, wasm]
   domain: [host, kernel]
   isa: [x86_64, armv8a, armv7a]
 

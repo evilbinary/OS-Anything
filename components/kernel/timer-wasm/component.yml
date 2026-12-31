@@ -1,0 +1,32 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-31
+
+apiVersion: osa/v0
+kind: Component
+id: timer-wasm
+role: kernel
+version: 0.1.0
+status: experimental
+description: "WebAssembly tick 定时器：通过低层 host 时钟 import 计算 tick，提供 timer.v1；不注入抢占中断。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [host]
+toolchains: [native]
+
+provides: [timer.v1]
+requires: []
+
+compatibility:
+  families: [wasm]
+  domain: host
+  isa: [wasm32]
+
+implementations:
+  default:
+    source: src/timer_wasm.c
+    include:
+      - include
+    description: wasm host 单调时钟 tick 定时器

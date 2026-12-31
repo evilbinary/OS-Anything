@@ -22,7 +22,7 @@ requires: []
 architectures: [arm64, x86_64]
 
 compatibility:
-  families: [sim, baremetal]
+  families: [sim, baremetal, wasm]
   domain: process
   isa: [x86_64, armv8a]
 

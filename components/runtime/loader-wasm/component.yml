@@ -1,0 +1,32 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-31
+
+apiVersion: osa/v0
+kind: Component
+id: loader-wasm
+role: runtime
+version: 0.1.0
+status: experimental
+description: "WebAssembly 用户镜像装载器：解析 OAFS2 中 WASMAPP:<name> 清单并把入口映射到静态链接进同一 wasm 模块的应用入口函数（复用 loader.v1 接口）。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [host]
+toolchains: [native]
+
+provides: [loader.v1]
+requires: []
+
+compatibility:
+  families: [wasm]
+  domain: host
+  isa: [wasm32]
+
+implementations:
+  default:
+    source: src/loader_wasm.c
+    include:
+      - include
+    description: wasm 应用入口表装载器

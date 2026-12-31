@@ -1,0 +1,32 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-31
+
+apiVersion: osa/v0
+kind: Component
+id: serial-wasm
+role: driver
+version: 0.1.0
+status: experimental
+description: "WebAssembly 串口：通过 wasm host imports 控制台输出，提供 serial.v1，供 wasm boot/用户程序使用。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [host]
+toolchains: [native]
+
+provides: [serial.v1]
+requires: []
+
+compatibility:
+  families: [wasm]
+  domain: host
+
+implementations:
+  default:
+    source: src/serial_wasm.c
+    include:
+      - include
+      - ../../common/include
+    description: wasm host console 串口

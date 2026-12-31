@@ -111,6 +111,8 @@ int oa_uname(oa_utsname_t *out) {
     const char *machine = "armv7l";
 #elif defined(__i386__) || defined(_M_IX86)
     const char *machine = "i686";
+#elif defined(__wasm32__) || defined(__wasm__)
+    const char *machine = "wasm32";
 #elif defined(__riscv) && __riscv_xlen == 64
     const char *machine = "riscv64";
 #elif defined(__xtensa__)
