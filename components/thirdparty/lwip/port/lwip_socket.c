@@ -127,6 +127,17 @@ static u8_t oa_lwip_raw_recv(void *arg, struct raw_pcb *pcb, struct pbuf *p,
     if (!s || !s->used || !p) {
         return 0;
     }
+    /* On a loopback netif our own ICMP echo request comes back into
+     * ip4_input().  Let lwIP's icmp_input() consume it and generate the
+     * echo reply instead of queueing the request to the raw socket. */
+    if (p->len >= 29 && p->payload) {
+        const unsigned char *raw = (const unsigned char *)p->payload;
+        unsigned int ihl = (unsigned int)(raw[0] & 0x0fU) * 4U;
+        if ((raw[0] >> 4) == 4 && raw[9] == OA_LWIP_IPPROTO_ICMP &&
+            ihl >= 20 && p->len >= ihl + 1 && raw[ihl] == 8) {
+            return 0;
+        }
+    }
     if (s->qcount >= OA_LWIP_QUEUE_LEN || p->tot_len > OA_LWIP_PKT_MAX) {
         return 0;
     }

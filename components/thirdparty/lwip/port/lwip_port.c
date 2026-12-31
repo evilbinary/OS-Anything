@@ -176,6 +176,14 @@ int tcpip_init(const char *net_name) {
         return 0;
     }
     port_update_now();
+#if defined(__wasm32__)
+    (void)net_name;
+    lwip_init();
+    g_dev = -1;
+    g_link_up = 1;
+    g_ready = 1;
+    return 0;
+#endif
     g_dev = net_open(net_name && net_name[0] ? net_name : 0);
     if (g_dev < 0) {
         return g_dev;
@@ -217,21 +225,33 @@ int tcpip_poll(void) {
         return -1;
     }
     port_update_now();
+#if defined(__wasm32__) && LWIP_NETIF_LOOPBACK
+    netif_poll_all();
+#else
     port_poll_link();
     port_drain();
+#endif
     sys_check_timeouts();
     return 0;
 }
 
 int tcpip_have_ip(void) {
+#if defined(__wasm32__)
+    return g_ready ? 1 : 0;
+#else
     return g_ready && dhcp_supplied_address(&g_netif) ? 1 : 0;
+#endif
 }
 
 unsigned int tcpip_local_ipv4(void) {
     if (!g_ready) {
         return 0;
     }
+#if defined(__wasm32__)
+    return 0x0100007FUL; /* 127.0.0.1 in network byte order */
+#else
     return ip4_addr_get_u32(netif_ip4_addr(&g_netif));
+#endif
 }
 
 int tcpip_link_up(void) {
@@ -248,7 +268,17 @@ void tcpip_ip_string(char *out, unsigned int len) {
         }
         return;
     }
+#if defined(__wasm32__)
+    const char *loopback = "127.0.0.1";
+    unsigned int i = 0;
+    while (loopback[i] && i + 1 < len) {
+        out[i] = loopback[i];
+        i++;
+    }
+    out[i] = 0;
+#else
     (void)ip4addr_ntoa_r(netif_ip4_addr(&g_netif), out, (int)len);
+#endif
 }
 
 int tcpip_net_stats(unsigned int *stats, unsigned int count) {

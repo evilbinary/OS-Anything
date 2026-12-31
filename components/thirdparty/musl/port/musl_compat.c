@@ -358,7 +358,7 @@ int __oa_musl_bind_main_tls(void *tcb) {
     return 0;
 }
 
-#if defined(__x86_64__) || defined(_M_X64)
+#if defined(__x86_64__) || defined(_M_X64) || defined(__wasm32__)
 uintptr_t __oa_musl_tp;
 
 int __set_thread_area(void *p) {
@@ -414,7 +414,7 @@ void __unmapself_finish(void *base, unsigned long size) {
     }
 }
 
-#if defined(__x86_64__) || defined(_M_X64)
+#if defined(__x86_64__) || defined(_M_X64) || defined(__wasm32__)
 void __unmapself(void *base, size_t size) {
     (void)base;
     (void)size;

@@ -42,7 +42,14 @@
 #define LWIP_SOCKET_POLL                0
 #define LWIP_SOCKET_SELECT              0
 #define LWIP_NETIF_HOSTNAME             0
+#if defined(__wasm32__)
+/* The browser has no raw host NIC.  Enable lwIP's own loopback netif so
+ * 127.0.0.1 packets are processed by the real in-process lwIP stack. */
+#define LWIP_NETIF_LOOPBACK             1
+#define LWIP_NETIF_LOOPBACK_MULTITHREADING 0
+#else
 #define LWIP_NETIF_LOOPBACK             0
+#endif
 #define LWIP_STATS                      0
 #define LWIP_DEBUG                      0
 #define LWIP_PROVIDE_ERRNO              1
