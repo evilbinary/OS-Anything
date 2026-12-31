@@ -21,6 +21,7 @@
 | `system/DEVELOP.md` | service 组件与 system 组件开发指南：manifest、依赖自动解析、profile、磁盘与验证 |
 | `adr/0001-function-call-bindings.md` | 函数调用 ABI + 可替换 binding（B′） |
 | `adr/0002-mesa-multi-gpu-integration.md` | Mesa 多 GPU 接入：用户态 DRM 兼容层 + 统一 GPU ABI（含 Plan B） |
+| `adr/0003-kernel-hook-decoupling.md` | 内核与 personality 的钩子解耦：DIP + IoC + Hook 注册 |
 | `archive/` | 旧版设计，保留不删 |
 
 | 目录 | 内容 |

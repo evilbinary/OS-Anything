@@ -44,6 +44,53 @@
   `process-mt` 只在创建/fork/退出等生命周期事件中调用 `signal-mt.v1`。
 - `baremetal` 不引入线程；`monolithic` 的线程路径使用 `thread + sched-thread`。
 
+## 内核解耦与扩展原则
+
+`kernel-pro` 的核心职责是启动、trap/IRQ 分发、调度和基础内存/地址空间管理。
+具体 syscall personality、POSIX 语义、futex 等待队列等属于可替换的上层服务，
+不能反向渗入内核入口。设计遵循：
+
+- **依赖倒置（DIP）**：内核只面向稳定通用接口编程，不依赖 `mono.syscall.v1`、
+  `mono.posix.v1`、`futex.v1` 或任何具体 service 的私有头文件/符号。
+- **控制反转（IoC）**：内核只负责在正确时机触发通用 hook；具体行为由服务在初始化
+  时注册回调实现，符合“不要调用我们，我们调用你”的好莱坞原则。
+- **禁止 weak personality 符号**：不再用 `__attribute__((weak))` 让内核隐式调用
+  `mono_posix_*`、`mono_syscall_*` 等具体组件符号；新增扩展应通过 hook/注册接口。
+- **机制与策略分离**：内核提供机制（SVC 分发表、IRQ/Timer 生命周期、进程清理点），
+  策略由 `syscall-mono`、`syscall-mono-posix`、`futex` 等组件实现。
+- **单向依赖**：依赖方向只能是服务依赖内核通用接口；内核不反向依赖服务。
+
+当前通用扩展点：
+
+| 场景 | 通用接口/机制 | 注册方 |
+|---|---|---|
+| SVC 系统调用 | `syscall.v1`：`syscall_init/register/dispatch/set_switch_frame/take_switch_frame` | `syscall-mono` 提供实现并注册 handler |
+| 子系统初始化 | `kernel.h` 的 `oa_subsystem_init()` weak 默认 + strong 实现 | `syscall-mono-posix` 等 personality |
+| IRQ 返回 frame | `irq_dispatch_end(irq, frame)` + `irq_set_end_hook()` | `syscall-mono-posix` 注册异步信号帧注入 |
+| 定时器 tick | `timer_set_handler()`（兼容单槽位）+ `timer_add_handler()` / `timer_remove_handler()` | POSIX timer、futex 超时等 |
+| 进程退出清理 | `process_mt_set_cleanup_hook()`（兼容单槽位）+ `process_mt_add_cleanup_hook()` | futex、POSIX 资源清理等 |
+
+组件职责边界：
+
+- `kernel-pro` 只依赖通用接口：`kernel.v1`、`syscall.v1`、`process-mt.v1`、
+  `thread.v1`、`sched-thread.v1`、`context.v1`、`pmm.v1`、`mmu.v1`、`irq.v1`、
+  `timer.v1`、`exception.v1`、`aspace.v1`、`cpu.v1`、`serial.v1` 等。
+- `syscall-mono` 负责通用 syscall 表和核心 handler，同时通过通用 syscall/timer/
+  cleanup hook 管理 futex 初始化、超时唤醒和进程清理；内核不直接调用 futex API。
+- `syscall-mono-posix` 负责 POSIX personality：注册 syscall handler、timer tick
+  handler、IRQ end hook 和子系统初始化；内核不出现任何 `mono_posix_*` 引用。
+- `signal-mt` 只维护 pending/blocked/sigqueue/siginfo 状态，不处理 trap frame、
+  trampoline 或用户态异步投递策略。
+- `futex` 只维护等待队列，不依赖内核入口；初始化、超时和退出清理由使用它的上层
+  服务通过通用 hook 接入。
+
+新增 personality 或子系统时应遵循：
+
+1. 在组件初始化函数内向已有通用 hook/接口注册回调或 handler；
+2. 不在 `kernel-pro` 中增加具体子系统符号、weak 声明或 include；
+3. 需要多个消费者时优先扩展现有 hook 的多槽位 API，同时保留旧单槽位接口兼容；
+4. 用源码契约测试保证 `kernel-pro` 不出现 `mono_*`、`futex_*` 等具体组件依赖。
+
 ## 内核基础服务
 
 - 内存：`pmm`
