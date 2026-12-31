@@ -230,7 +230,10 @@ long posix_mmap_map(long addr, long len, long prot_arg, long flags,
     int shared = (flags & OA_MMAP_MAP_SHARED) != 0;
     int private = (flags & OA_MMAP_MAP_PRIVATE) != 0;
     if (shared == private) {
-        return OA_MMAP_EINVAL;
+        if (flags != 0) {
+            return OA_MMAP_EINVAL;
+        }
+        private = 1;
     }
     unsigned long prot = 0;
     rc = check_prot(prot_arg, &prot);

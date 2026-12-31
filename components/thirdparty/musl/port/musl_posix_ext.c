@@ -7,6 +7,10 @@
  * that the upstream musl 1.2.5 source tree does not provide on its own.
  */
 
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
