@@ -14,6 +14,7 @@
 #include "signal_mt.h"
 #include "thread.h"
 #include "futex.h"
+#include "timer.h"
 #include "usercopy.h"
 
 static int failures;
@@ -217,6 +218,15 @@ int futex_wake_priv(void *uaddr, int count, int priv) {
     return futex_wake(uaddr, count);
 }
 
+int futex_init(void) {
+    return 0;
+}
+
+int futex_wake_expired(unsigned long long now_ticks) {
+    (void)now_ticks;
+    return 0;
+}
+
 int futex_remove_tid(int tid) {
     g_removed_tid = tid;
     return 0;
@@ -224,6 +234,17 @@ int futex_remove_tid(int tid) {
 
 int futex_remove_pid(int pid) {
     g_removed_pid = pid;
+    return 0;
+}
+
+int timer_add_handler(oa_timer_handler_t handler, void *arg) {
+    (void)handler;
+    (void)arg;
+    return 0;
+}
+
+int process_mt_add_cleanup_hook(process_mt_cleanup_hook_t fn) {
+    (void)fn;
     return 0;
 }
 

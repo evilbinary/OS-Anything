@@ -132,7 +132,7 @@ class MonoSyscallContractTest(unittest.TestCase):
         self.assertNotIn("mono_syscall", text)
         self.assertNotIn("mono_posix", text)
         self.assertIn("sync_entry", text)
-        self.assertIn("futex_wake_expired", text)
+        self.assertNotIn("futex", text)
         futex_iface = spec.load_interface(ROOT, "futex.v1")
         self.assertEqual(futex_iface.get("version"), "1.1.0")
         futex_methods = {m["name"] for m in futex_iface.get("methods") or []}

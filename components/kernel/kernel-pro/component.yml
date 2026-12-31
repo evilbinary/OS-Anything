@@ -31,7 +31,6 @@ requires:
   - sched-thread.v1
   - process-mt.v1
   - syscall.v1
-  - futex.v1
   - aspace.v1
 
 architectures: [arm64, riscv32, xtensa]
@@ -48,7 +47,6 @@ implementations:
       - ../kernel/include
       - ../thread/include
       - ../process-mt/include
-      - ../futex/include
       - ../aspace-arm64/include
       - ../../common/include
       - ../../core/sched-thread/include

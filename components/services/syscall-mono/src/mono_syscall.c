@@ -447,8 +447,30 @@ long mono_syscall_dispatch(unsigned int nr,
     return mono_syscall_dispatch_frame(nr, a0, a1, a2, a3, a4, a5, 0);
 }
 
+static void syscall_futex_timeout(void *arg) {
+    (void)arg;
+    (void)futex_wake_expired(timer_ticks());
+}
+
+static void syscall_futex_cleanup(process_mt_pid_t pid) {
+    (void)futex_remove_pid((int)pid);
+}
+
 int syscall_init(void) {
-    return mono_syscall_init();
+    int rc = futex_init();
+    if (rc != 0) {
+        return rc;
+    }
+    rc = mono_syscall_init();
+    if (rc != 0) {
+        return rc;
+    }
+    rc = timer_add_handler(syscall_futex_timeout, 0);
+    if (rc != 0) {
+        return rc;
+    }
+    (void)process_mt_add_cleanup_hook(syscall_futex_cleanup);
+    return 0;
 }
 
 int syscall_register(unsigned int nr, oa_syscall_fn fn) {

@@ -78,11 +78,32 @@ static process_mt_t *g_head;
 static process_mt_t *g_free_processes;
 static int g_count;
 static oa_process_mt_waiter_t g_waiters[OA_PROCESS_MT_WAITERS];
+#define OA_PROCESS_MT_CLEANUP_HOOKS 8
 static process_mt_cleanup_hook_t g_cleanup_hook;
+static process_mt_cleanup_hook_t
+    g_cleanup_hooks[OA_PROCESS_MT_CLEANUP_HOOKS];
 
 int process_mt_set_cleanup_hook(process_mt_cleanup_hook_t fn) {
     g_cleanup_hook = fn;
     return 0;
+}
+
+int process_mt_add_cleanup_hook(process_mt_cleanup_hook_t fn) {
+    if (!fn) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    for (int i = 0; i < OA_PROCESS_MT_CLEANUP_HOOKS; i++) {
+        if (g_cleanup_hooks[i] == fn) {
+            return 0;
+        }
+    }
+    for (int i = 0; i < OA_PROCESS_MT_CLEANUP_HOOKS; i++) {
+        if (!g_cleanup_hooks[i]) {
+            g_cleanup_hooks[i] = fn;
+            return 0;
+        }
+    }
+    return OA_PROCESS_MT_EAGAIN;
 }
 
 static void notify_cleanup(process_mt_t *p) {
@@ -92,6 +113,11 @@ static void notify_cleanup(process_mt_t *p) {
     p->cleanup_done = 1;
     if (g_cleanup_hook) {
         g_cleanup_hook(p->pid);
+    }
+    for (int i = 0; i < OA_PROCESS_MT_CLEANUP_HOOKS; i++) {
+        if (g_cleanup_hooks[i]) {
+            g_cleanup_hooks[i](p->pid);
+        }
     }
 }
 
@@ -465,6 +491,7 @@ int process_mt_init(void) {
     g_count = 0;
     memset(g_waiters, 0, sizeof(g_waiters));
     g_cleanup_hook = 0;
+    memset(g_cleanup_hooks, 0, sizeof(g_cleanup_hooks));
     return 0;
 }
 

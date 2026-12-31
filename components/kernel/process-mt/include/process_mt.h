@@ -133,5 +133,6 @@ process_mt_pid_t process_mt_wait_block(process_mt_pid_t pid, int *code);
 int process_mt_reap_orphans(void);
 typedef void (*process_mt_cleanup_hook_t)(process_mt_pid_t pid);
 int process_mt_set_cleanup_hook(process_mt_cleanup_hook_t fn);
+int process_mt_add_cleanup_hook(process_mt_cleanup_hook_t fn);
 
 #endif

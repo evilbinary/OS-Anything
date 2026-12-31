@@ -19,6 +19,8 @@ int timer_stop(void);
 unsigned int timer_freq(void);
 unsigned long long timer_ticks(void);
 int timer_set_handler(oa_timer_handler_t handler, void *arg);
+int timer_add_handler(oa_timer_handler_t handler, void *arg);
+int timer_remove_handler(oa_timer_handler_t handler, void *arg);
 void timer_tick(void);
 
 /* Optional hardware backend selected by the profile (PPI/timer driver). */

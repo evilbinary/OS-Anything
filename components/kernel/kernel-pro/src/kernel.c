@@ -13,7 +13,6 @@
 #include "kernel.h"
 #include "process_mt.h"
 #include "thread.h"
-#include "futex.h"
 #include "aspace.h"
 #include "sched_thread.h"
 #include "syscall.h"
@@ -205,10 +204,8 @@ static void *thread_fault(void *frame) {
     serial_puthex(fault_pc);
     serial_puts("\n");
     if (pid > 0) {
-        (void)futex_remove_pid((int)pid);
         (void)process_mt_exit(pid, -11);
     } else if (tid > 0) {
-        (void)futex_remove_tid((int)tid);
         (void)thread_exit(tid, -11);
     }
     return thread_reschedule(frame);
@@ -219,8 +216,6 @@ static void *thread_trap(void *frame) {
     if (irq < 1020) {
         irq_dispatch(irq);
         intc_eoi(irq);
-        unsigned long long ticks = timer_ticks();
-        (void)futex_wake_expired(ticks);
         if (g_bootstrap_tick) {
             g_bootstrap_tick = 0;
             process_mt_pid_t pid = process_mt_current();
@@ -285,15 +280,11 @@ static int thread_runtime_init(unsigned int timer_irq) {
     if (rc != 0) {
         return rc;
     }
-    rc = futex_init();
+    rc = timer_init(OA_THREAD_TICK_HZ);
     if (rc != 0) {
         return rc;
     }
     rc = syscall_init();
-    if (rc != 0) {
-        return rc;
-    }
-    rc = timer_init(OA_THREAD_TICK_HZ);
     if (rc != 0) {
         return rc;
     }
