@@ -293,6 +293,45 @@ void oa_fd_set_nonblock(int fd, int on);
 long oa_read(int fd, void *buf, unsigned long len);
 long oa_pipe(int fds[2]);
 long oa_tee(int src_fd, int dst_fd, unsigned long len, int nonblock);
+long oa_socket(int domain, int type, int protocol);
+long oa_socketpair(int domain, int type, int protocol, int fds[2]);
+long oa_socket_getsockopt(int fd, int level, int optname, void *optval,
+                          unsigned int *optlen);
+long oa_socket_setsockopt(int fd, int level, int optname,
+                          const void *optval, unsigned int optlen);
+long oa_socket_shutdown(int fd, int how);
+long oa_socket_connect(int fd, const void *addr, int addrlen);
+long oa_socket_bind(int fd, const void *addr, int addrlen);
+long oa_socket_listen(int fd, int backlog);
+long oa_socket_accept(int fd, void *addr, unsigned int *addrlen, int flags);
+long oa_socket_getsockname(int fd, void *addr, unsigned int *addrlen);
+long oa_socket_getpeername(int fd, void *addr, unsigned int *addrlen);
+long oa_socket_sendto(int fd, const void *buf, unsigned long len,
+                      int flags, const void *addr, int addrlen);
+long oa_socket_recvfrom(int fd, void *buf, unsigned long len,
+                        int flags, void *addr, unsigned int *addrlen);
+
+typedef struct oa_net_socket_provider {
+    long (*open)(int domain, int type, int protocol);
+    long (*sendto)(int fd, const void *buf, unsigned long len, int flags,
+                   const void *addr, int addrlen);
+    long (*recvfrom)(int fd, void *buf, unsigned long len, int flags,
+                     void *addr, unsigned int *addrlen);
+    long (*getsockopt)(int fd, int level, int optname, void *optval,
+                       unsigned int *optlen);
+    long (*setsockopt)(int fd, int level, int optname,
+                       const void *optval, unsigned int optlen);
+    long (*shutdown)(int fd, int how);
+    long (*connect)(int fd, const void *addr, int addrlen);
+    long (*bind)(int fd, const void *addr, int addrlen);
+    long (*listen)(int fd, int backlog);
+    long (*accept)(int fd, void *addr, unsigned int *addrlen, int flags);
+    long (*getsockname)(int fd, void *addr, unsigned int *addrlen);
+    long (*getpeername)(int fd, void *addr, unsigned int *addrlen);
+} oa_net_socket_provider_t;
+
+extern const oa_net_socket_provider_t *oa_net_socket_provider
+    __attribute__((__weak__));
 long oa_mq_open(const char *name, int flags, int mode,
                 const oa_mq_attr_t *attr);
 long oa_mq_unlink(const char *name);

@@ -41,6 +41,7 @@ implementations:
     source: port/lwip_port.c
     sources: &lwip_sources
       - port/lwip_compat.c
+      - port/lwip_socket.c
       - $third_party/src/core/altcp.c
       - $third_party/src/core/altcp_alloc.c
       - $third_party/src/core/altcp_tcp.c

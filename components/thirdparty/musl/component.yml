@@ -49,6 +49,7 @@ implementations:
       - port/musl_sys_mm.c
       - port/musl_sys_proc.c
       - port/musl_sys_ipc.c
+      - port/musl_sys_net.c
       - port/musl_sys_thread.c
       - port/musl_dl_glue.c
       - port/musl_posix_ext.c
@@ -792,6 +793,8 @@ implementations:
       - $third_party/src/passwd/getpw_a.c
       - $third_party/src/network/socketpair.c
       - $third_party/src/network/getsockopt.c
+      - $third_party/src/network/setsockopt.c
+      - $third_party/src/network/getsockname.c
       - $third_party/src/process/execl.c
       - $third_party/src/process/execvp.c
       - $third_party/src/conf/pathconf.c
@@ -807,6 +810,8 @@ implementations:
       - $third_party/src/network/recv.c
       - $third_party/src/network/recvfrom.c
       - $third_party/src/network/connect.c
+      - $third_party/src/network/sendto.c
+      - $third_party/src/network/inet_ntop.c
       - $third_party/src/network/sendmsg.c
       - $third_party/src/misc/getauxval.c
       - $third_party/src/env/__reset_tls.c

@@ -78,6 +78,10 @@ long __oa_musl_syscall(long nr, long a0, long a1, long a2, long a3,
     if (rc != OA_MUSL_SYSCALL_UNHANDLED) {
         return rc;
     }
+    rc = musl_sys_net(nr, a0, a1, a2, a3, a4, a5);
+    if (rc != OA_MUSL_SYSCALL_UNHANDLED) {
+        return rc;
+    }
     rc = musl_sys_thread(nr, a0, a1, a2, a3, a4, a5);
     if (rc != OA_MUSL_SYSCALL_UNHANDLED) {
         return rc;

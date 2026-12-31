@@ -183,7 +183,8 @@ def _generate() -> dict:
         terms = [term for term in flt.split(",") if term]
         runnable = [
             item for item in runnable
-            if any(term in str(item[0].relative_to(root)) for term in terms)
+            if any(term in item[0].relative_to(root).as_posix()
+                   for term in terms)
         ]
     timeout_ms = int(os.environ.get("LTP_OPENPOSIX_TIMEOUT_MS", "10000"))
     GEN.mkdir(parents=True, exist_ok=True)

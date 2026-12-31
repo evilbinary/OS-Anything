@@ -36,9 +36,16 @@ long __oa_musl_cancel_check(long nr) {
         return __cancel();
     }
     if (self->canceldisable == PTHREAD_CANCEL_MASKED) {
+        self->canceldisable = PTHREAD_CANCEL_DISABLE;
         return -ECANCELED;
     }
     return 0;
+}
+
+static void musl_sigcancel_noop(int sig, oa_siginfo_t *info, void *ctx) {
+    (void)sig;
+    (void)info;
+    (void)ctx;
 }
 
 long musl_sys_thread(long nr, long a0, long a1, long a2, long a3,
@@ -73,6 +80,16 @@ long musl_sys_thread(long nr, long a0, long a1, long a2, long a3,
                     (void (*)(int, oa_siginfo_t *, void *))ksa->handler;
             } else {
                 act.handler = ksa->handler;
+            }
+            if ((int)a0 == SIGCANCEL) {
+                /* libuser delivers SA_SIGINFO handlers without a machine
+                 * ucontext frame, so musl's cancel_handler cannot patch the
+                 * interrupted PC.  The signal is only used to interrupt the
+                 * blocking syscall; __oa_musl_cancel_check() performs the
+                 * actual deferred cancellation. */
+                memset(&act, 0, sizeof(act));
+                act.flags = OA_SA_SIGINFO;
+                act.sigaction_fn = musl_sigcancel_noop;
             }
         }
         long rc = oa_sigaction((int)a0, ksa ? &act : 0,

@@ -227,6 +227,13 @@ int tcpip_have_ip(void) {
     return g_ready && dhcp_supplied_address(&g_netif) ? 1 : 0;
 }
 
+unsigned int tcpip_local_ipv4(void) {
+    if (!g_ready) {
+        return 0;
+    }
+    return ip4_addr_get_u32(netif_ip4_addr(&g_netif));
+}
+
 int tcpip_link_up(void) {
     return g_ready && g_link_up ? 1 : 0;
 }

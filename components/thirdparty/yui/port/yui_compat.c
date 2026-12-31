@@ -22,6 +22,7 @@
 #define YUI_PI 3.14159265358979323846
 #define YUI_LN2 0.69314718055994530942
 
+__attribute__((__weak__))
 int system(const char *command) {
     (void)command;
     return -1;

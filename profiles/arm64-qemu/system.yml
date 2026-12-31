@@ -146,6 +146,10 @@ verify:
     - "[ping] 40 bytes from 10.0.2.2: icmp_seq=1"
     - "[ping] 1 packets transmitted, 1 received, 0% packet loss"
     - "[ping] done"
+    - "[ping-musl] local 10.0.2.15"
+    - "[ping-musl] 40 bytes from 10.0.2.2: icmp_seq=1"
+    - "[ping-musl] 1 packets transmitted, 1 received, 0% packet loss"
+    - "[ping-musl] done"
     - "oa>"
 
 components:
@@ -207,6 +211,7 @@ build:
     - yui-test
     - net-test
     - ping
+    - ping-musl
   ext2_files:
     - { path: HUGE.BIN, size: 5243003, pattern: "0123456789abcdef" }
   user_files:
@@ -222,6 +227,7 @@ build:
     - { path: yui-test, app: yui-test }
     - { path: net-test, app: net-test }
     - { path: ping, app: ping }
+    - { path: ping-musl, app: ping-musl }
     - path: BAD.ELF
       text: "this is not an elf\n"
     - path: boot.sh
@@ -250,6 +256,7 @@ build:
         yui-test
         net-test
         ping -c 1 10.0.2.2
+        ping-musl -c 1 10.0.2.2
         sleep 4 &
         jobs
         stop 1

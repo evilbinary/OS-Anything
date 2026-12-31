@@ -1,0 +1,32 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-31
+
+apiVersion: osa/v0
+kind: Component
+id: ping-musl
+role: app
+version: 0.1.0
+status: experimental
+description: "musl libc + POSIX socket 版本的 ICMP echo ping 命令：使用标准 socket(AF_INET, SOCK_RAW, IPPROTO_ICMP)/sendto/recvfrom/poll 与 lwIP socket provider，验证 musl 网络调用链路；用法 ping-musl [-c count] <ipv4>。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: [tcpip.v1]
+
+architectures: [arm64]
+
+compatibility:
+  families: [baremetal, microkernel]
+  domain: process
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/main.c
+    description: AArch64 musl POSIX socket ICMP ping command

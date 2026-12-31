@@ -25,6 +25,7 @@ int tcpip_poll(void);
 unsigned int tcpip_now_ms(void);
 unsigned int tcpip_rand(void);
 int tcpip_have_ip(void);
+unsigned int tcpip_local_ipv4(void);
 int tcpip_link_up(void);
 void tcpip_ip_string(char *out, unsigned int len);
 int tcpip_net_stats(unsigned int *stats, unsigned int count);
