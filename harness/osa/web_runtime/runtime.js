@@ -181,9 +181,30 @@
       }
     }
 
+    function sendPointer(kind, x, y, pressed) {
+      if (!instance || typeof instance.exports.oa_wasm_pointer_event !== "function") {
+        return { ok: false, waiting: waiting, stopped: !waiting };
+      }
+      try {
+        var code = instance.exports.oa_wasm_pointer_event(
+          kind | 0, x | 0, y | 0, pressed ? 1 : 0
+        );
+        var tail = decoder.decode();
+        if (tail) emit(tail);
+        if (code === 2 || code === 0) {
+          waiting = false;
+        }
+        return { ok: true, code: code, waiting: waiting, stopped: !waiting };
+      } catch (err) {
+        emit("\n[web-runtime] " + (err && err.message ? err.message : String(err)) + "\n");
+        return { ok: false, waiting: waiting, stopped: !waiting };
+      }
+    }
+
     return {
       runBoot: runBoot,
       sendLine: sendLine,
+      sendPointer: sendPointer,
       isStopped: function () { return started; },
       isWaiting: function () { return waiting; }
     };

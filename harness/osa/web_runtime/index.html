@@ -26,11 +26,11 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 22px;
+      padding: 12px;
     }
     .os-window {
       width: min(1080px, 100%);
-      height: min(820px, calc(100vh - 44px));
+      height: min(960px, calc(100vh - 24px));
       min-height: 360px;
       display: flex;
       flex-direction: column;
@@ -42,8 +42,11 @@
     }
     #display-panel {
       display: none;
+      flex: 1 1 auto;
+      min-height: 0;
+      align-items: center;
       justify-content: center;
-      padding: 12px 16px 0;
+      padding: 10px 16px 6px;
       background: linear-gradient(180deg, rgba(17, 24, 33, 0.85), rgba(11, 15, 20, 0.25));
     }
     #display-panel.visible {
@@ -51,15 +54,118 @@
     }
     #display-canvas {
       display: block;
-      width: min(640px, 100%);
-      max-height: 36vh;
-      height: auto;
+      width: 100%;
+      height: 100%;
+      max-width: 100%;
+      max-height: 100%;
       object-fit: contain;
       image-rendering: auto;
       border: 1px solid var(--border);
       border-radius: 8px;
       background: #000;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+      cursor: pointer;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    #terminal-bar {
+      display: none;
+      align-items: center;
+      justify-content: flex-end;
+      padding: 4px 12px;
+      background: var(--panel-2);
+      border-top: 1px solid var(--border);
+    }
+    .os-window.has-display #terminal-bar {
+      display: flex;
+    }
+    #terminal-bar {
+      gap: 6px;
+    }
+    .badges button,
+    #terminal-bar button,
+    #display-fullscreen-exit {
+      border: 1px solid var(--border);
+      background: #0a1017;
+      color: var(--muted);
+      border-radius: 5px;
+      padding: 2px 9px;
+      font: inherit;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .badges button:hover,
+    #terminal-bar button:hover,
+    #display-fullscreen-exit:hover {
+      color: var(--text);
+      border-color: var(--accent-dim);
+    }
+    body.os-fullscreen {
+      padding: 0;
+      overflow: hidden;
+    }
+    body.os-fullscreen .os-window,
+    .os-window:fullscreen {
+      width: 100vw;
+      height: 100vh;
+      max-width: none;
+      min-height: 0;
+      border: 0;
+      border-radius: 0;
+      box-shadow: none;
+    }
+    body.display-fullscreen {
+      padding: 0;
+      overflow: hidden;
+    }
+    body.display-fullscreen .os-window {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      min-height: 0;
+      border: 0;
+      border-radius: 0;
+      box-shadow: none;
+    }
+    body.display-fullscreen .top-bar,
+    body.display-fullscreen #terminal-bar,
+    body.display-fullscreen section#terminal,
+    body.display-fullscreen footer.hint {
+      display: none !important;
+    }
+    body.display-fullscreen #display-panel {
+      display: flex;
+      position: fixed;
+      inset: 0;
+      padding: 0;
+      background: #000;
+      z-index: 20;
+    }
+    body.display-fullscreen #display-canvas {
+      width: 100vw;
+      height: 100vh;
+      border: 0;
+      border-radius: 0;
+      box-shadow: none;
+    }
+    #display-fullscreen-exit {
+      display: none;
+      position: fixed;
+      top: 10px;
+      right: 12px;
+      z-index: 40;
+      opacity: 0.35;
+      transition: opacity 0.15s ease;
+    }
+    body.display-fullscreen #display-fullscreen-exit {
+      display: inline-flex;
+      align-items: center;
+    }
+    #display-fullscreen-exit:hover,
+    #display-fullscreen-exit:focus {
+      opacity: 1;
     }
     header.top-bar {
       display: flex;
@@ -94,10 +200,19 @@
     .chip.ok { color: var(--accent); border-color: var(--accent-dim); }
     .chip.failed { color: var(--error); border-color: #703b37; }
     section#terminal {
-      flex: 1;
+      flex: 1 1 auto;
+      min-height: 0;
       overflow: auto;
       padding: 14px 16px;
       background: linear-gradient(180deg, rgba(17, 24, 33, 0.65), rgba(11, 15, 20, 0.35));
+    }
+    .os-window.has-display:not(.terminal-expanded) section#terminal {
+      flex: 0 0 96px;
+      padding: 8px 16px;
+    }
+    .os-window.has-display.terminal-expanded section#terminal {
+      flex: 0 0 42%;
+      padding: 10px 16px;
     }
     pre#screen {
       margin: 0;
@@ -146,17 +261,23 @@
       <span class="badges">
         <span class="chip">wasm32</span>
         <span class="chip" id="status">booting</span>
+        <button id="fullscreen-toggle" type="button" title="浏览器全屏运行" aria-pressed="false">全屏</button>
       </span>
     </header>
     <section id="display-panel" aria-label="OS-Anything display">
-      <canvas id="display-canvas" width="480" height="270"></canvas>
+      <canvas id="display-canvas" width="1280" height="800"></canvas>
     </section>
+    <div id="terminal-bar">
+      <button id="display-fullscreen-toggle" type="button" title="仅显示桌面（Esc 退出）" aria-pressed="false">桌面全屏</button>
+      <button id="terminal-toggle" type="button" aria-expanded="false">终端</button>
+    </div>
     <section id="terminal" aria-label="OS-Anything terminal">
       <pre id="screen"><span id="output"></span><input id="command" type="text"
         spellcheck="false" autocomplete="off" aria-label="命令输入" disabled></pre>
     </section>
     <footer class="hint">单一 wasm 系统模块：复用 kernel-posix/process/posix/vfs 与 musl 1.2.5；boot script 由系统内 sh 从 OAFS2 镜像读取执行，结束后进入交互 shell（oa&gt;）；display.v1 输出可呈现在 canvas 上。</footer>
   </main>
+  <button id="display-fullscreen-exit" type="button" title="退出桌面全屏 (Esc)">退出全屏</button>
   <script src="./config.js"></script>
   <script src="./runtime.js"></script>
   <script>
@@ -168,9 +289,83 @@
       var status = document.getElementById("status");
       var title = document.getElementById("title");
       var input = document.getElementById("command");
+      var osWindow = document.querySelector(".os-window");
       var displayPanel = document.getElementById("display-panel");
       var displayCanvas = document.getElementById("display-canvas");
       var displayCtx = displayCanvas ? displayCanvas.getContext("2d") : null;
+      var terminalToggle = document.getElementById("terminal-toggle");
+      var fullscreenToggle = document.getElementById("fullscreen-toggle");
+      var displayFullscreenToggle = document.getElementById("display-fullscreen-toggle");
+      var displayFullscreenExit = document.getElementById("display-fullscreen-exit");
+      var body = document.body;
+      var webFullscreenFallback = false;
+      var pointerDown = false;
+      var lastPointerMove = 0;
+
+      function canvasPoint(event) {
+        var rect = displayCanvas.getBoundingClientRect();
+        var imgRatio = displayCanvas.width / displayCanvas.height;
+        var boxRatio = rect.height > 0 ? rect.width / rect.height : imgRatio;
+        var dw = rect.width;
+        var dh = rect.height;
+        var ox = 0;
+        var oy = 0;
+        if (boxRatio > imgRatio) {
+          dw = rect.height * imgRatio;
+          ox = (rect.width - dw) / 2;
+        } else {
+          dh = rect.width / imgRatio;
+          oy = (rect.height - dh) / 2;
+        }
+        var sx = dw > 0 ? displayCanvas.width / dw : 1;
+        var sy = dh > 0 ? displayCanvas.height / dh : 1;
+        var x = Math.floor((event.clientX - rect.left - ox) * sx);
+        var y = Math.floor((event.clientY - rect.top - oy) * sy);
+        if (x < 0) x = 0;
+        if (y < 0) y = 0;
+        if (x >= displayCanvas.width) x = displayCanvas.width - 1;
+        if (y >= displayCanvas.height) y = displayCanvas.height - 1;
+        return { x: x, y: y };
+      }
+
+      function sendPointer(kind, event) {
+        if (!displayCanvas || !session || typeof session.sendPointer !== "function") return;
+        var now = Date.now();
+        if (kind === 2 && now - lastPointerMove < 16) return;
+        if (kind === 2) lastPointerMove = now;
+        var pt = canvasPoint(event);
+        session.sendPointer(kind, pt.x, pt.y, pointerDown ? 1 : 0);
+      }
+
+      function installDisplayInput() {
+        if (!displayCanvas) return;
+        displayCanvas.addEventListener("pointerdown", function (event) {
+          if (event.button !== undefined && event.button !== 0) return;
+          pointerDown = true;
+          if (displayCanvas.setPointerCapture) {
+            try { displayCanvas.setPointerCapture(event.pointerId); } catch (e) {}
+          }
+          sendPointer(0, event);
+          event.preventDefault();
+        });
+        displayCanvas.addEventListener("pointermove", function (event) {
+          sendPointer(2, event);
+        });
+        displayCanvas.addEventListener("pointerup", function (event) {
+          if (!pointerDown) return;
+          pointerDown = false;
+          sendPointer(1, event);
+          event.preventDefault();
+        });
+        displayCanvas.addEventListener("pointercancel", function (event) {
+          if (!pointerDown) return;
+          pointerDown = false;
+          sendPointer(1, event);
+        });
+        displayCanvas.addEventListener("contextmenu", function (event) {
+          event.preventDefault();
+        });
+      }
 
       function append(text) {
         if (!text) return;
@@ -186,7 +381,95 @@
         var image = new ImageData(frame.pixels, frame.width, frame.height);
         displayCtx.putImageData(image, 0, 0);
         displayPanel.classList.add("visible");
+        osWindow.classList.add("has-display");
       }
+      if (terminalToggle) {
+        terminalToggle.addEventListener("click", function () {
+          var expanded = osWindow.classList.toggle("terminal-expanded");
+          terminalToggle.textContent = expanded ? "收起终端" : "终端";
+          terminalToggle.setAttribute("aria-expanded", expanded ? "true" : "false");
+          if (expanded) terminal.scrollTop = terminal.scrollHeight;
+        });
+      }
+      function nativeFullscreenElement() {
+        return document.fullscreenElement || document.webkitFullscreenElement || null;
+      }
+      function updateWebFullscreenUi() {
+        var active = !!nativeFullscreenElement() || webFullscreenFallback;
+        body.classList.toggle("os-fullscreen", active);
+        if (fullscreenToggle) {
+          fullscreenToggle.textContent = active ? "退出全屏" : "全屏";
+          fullscreenToggle.setAttribute("aria-pressed", active ? "true" : "false");
+        }
+      }
+      function setWebFullscreen(on) {
+        if (on) {
+          var root = document.documentElement;
+          var request = root.requestFullscreen || root.webkitRequestFullscreen;
+          if (request) {
+            try {
+              var pending = request.call(root);
+              if (pending && typeof pending.catch === "function") {
+                pending.catch(function () {
+                  webFullscreenFallback = true;
+                  updateWebFullscreenUi();
+                });
+              }
+            } catch (err) {
+              webFullscreenFallback = true;
+            }
+          } else {
+            webFullscreenFallback = true;
+          }
+        } else {
+          webFullscreenFallback = false;
+          if (nativeFullscreenElement()) {
+            var exit = document.exitFullscreen || document.webkitExitFullscreen;
+            if (exit) {
+              try {
+                var done = exit.call(document);
+                if (done && typeof done.catch === "function") done.catch(function () {});
+              } catch (err) {}
+            }
+          }
+        }
+        updateWebFullscreenUi();
+      }
+      function setDisplayFullscreen(on) {
+        if (on && !osWindow.classList.contains("has-display")) return;
+        body.classList.toggle("display-fullscreen", on);
+        if (on) pointerDown = false;
+        if (displayFullscreenToggle) {
+          displayFullscreenToggle.textContent = on ? "退出桌面全屏" : "桌面全屏";
+          displayFullscreenToggle.setAttribute("aria-pressed", on ? "true" : "false");
+        }
+      }
+      if (fullscreenToggle) {
+        fullscreenToggle.addEventListener("click", function () {
+          setWebFullscreen(!body.classList.contains("os-fullscreen"));
+        });
+      }
+      if (displayFullscreenToggle) {
+        displayFullscreenToggle.addEventListener("click", function () {
+          setDisplayFullscreen(!body.classList.contains("display-fullscreen"));
+        });
+      }
+      if (displayFullscreenExit) {
+        displayFullscreenExit.addEventListener("click", function () {
+          setDisplayFullscreen(false);
+        });
+      }
+      document.addEventListener("fullscreenchange", updateWebFullscreenUi);
+      document.addEventListener("webkitfullscreenchange", updateWebFullscreenUi);
+      document.addEventListener("keydown", function (event) {
+        if (event.key !== "Escape") return;
+        if (body.classList.contains("display-fullscreen")) {
+          setDisplayFullscreen(false);
+          event.preventDefault();
+        } else if (webFullscreenFallback) {
+          setWebFullscreen(false);
+        }
+      });
       function resizeInput() {
         input.style.width = Math.max(1, input.value.length + 1) + "ch";
       }
@@ -209,6 +492,7 @@
         onOutput: append,
         onDisplay: drawDisplay
       });
+      installDisplayInput();
 
       async function boot() {
         setStatus("booting", "");

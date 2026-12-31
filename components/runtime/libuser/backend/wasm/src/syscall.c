@@ -48,6 +48,15 @@ void oa_backend_console_wait(void) {
     oa_wasm_unwind(3);
 }
 
+/* Resident wasm app hook: park the current process in the process table and
+ * unwind its stack back to the waiting parent / host boundary. */
+extern int posix_proc_park_current(void);
+
+void oa_wasm_park(void) {
+    (void)posix_proc_park_current();
+    oa_wasm_unwind(0);
+}
+
 /* Signal delivery uses the raw entry to avoid re-entering signal checks. */
 static long oa_syscall3_raw(long nr, long a0, long a1, long a2) {
     return oa_wasm_syscall_trap((unsigned int)nr, a0, a1, a2, 0, 0, 0);

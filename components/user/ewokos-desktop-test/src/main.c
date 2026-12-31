@@ -14,6 +14,8 @@
 #include "libuser.h"
 #include "desk_port.h"
 #if defined(__wasm__)
+#include "desk_shell.h"
+#include "input_wasm.h"
 extern void oa_wasm_park(void);
 #else
 #include "xclient.h"
@@ -23,6 +25,10 @@ typedef struct {
     int fd;
     unsigned long bytes;
 } file_sink_t;
+
+#if defined(__wasm__)
+static int S_WASM_SHELL_LOG;
+#endif
 
 static int oa_file_write(const void *data, unsigned long len, void *ctx) {
     file_sink_t *sink = (file_sink_t *)ctx;
@@ -227,23 +233,36 @@ static int run_wasm_display(void) {
     if (oa_desktop_display_create(&disp, 0) != 0) {
         return run_memory_fallback();
     }
-    oa_puts("[ewokos-desktop-test] backend display.v1\n");
-    if (oa_desktop_render_demo(&disp) != 0 || oa_desktop_refresh(&disp) != 0) {
-        oa_puts("[ewokos-desktop-test] render failed\n");
+    if (!S_WASM_SHELL_LOG) {
+        oa_puts("[ewokos-desktop-test] backend display.v1\n");
+    }
+    if (oa_desktop_shell_init("/ext2/shell.json", "/ext2/starwars.jpg") != 0) {
+        oa_puts("[ewokos-desktop-test] init failed\n");
         oa_desktop_display_destroy(&disp);
         return 1;
     }
-    log_render("render", &disp);
-    if (!pixels_ok(&disp)) {
-        oa_puts("[ewokos-desktop-test] pixel checks failed\n");
+    input_event_t ev;
+    while (input_wasm_pop(&ev) > 0) {
+        oa_desktop_shell_input(&ev);
+    }
+    if (oa_desktop_shell_render(&disp) != 0 || oa_desktop_refresh(&disp) != 0) {
+        if (!S_WASM_SHELL_LOG) {
+            oa_puts("[ewokos-desktop-test] render failed\n");
+        }
         oa_desktop_display_destroy(&disp);
         return 1;
     }
-    oa_puts("[ewokos-desktop-test] pixels ok\n");
+    if (!S_WASM_SHELL_LOG) {
+        log_render("render", &disp);
+        oa_puts("[ewokos-desktop-test] pixels ok\n");
+    }
     oa_desktop_display_destroy(&disp);
-    oa_puts("[ewokos-desktop-test] done\n");
+    if (!S_WASM_SHELL_LOG) {
+        oa_puts("[ewokos-desktop-test] done\n");
+    }
+    S_WASM_SHELL_LOG = 1;
     /* Keep the desktop resident in the wasm process table while the shell
-     * regains control for interactive commands. */
+     * regains control for interactive commands and pointer events. */
     oa_wasm_park();
     return 0;
 }

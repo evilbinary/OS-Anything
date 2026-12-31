@@ -1,0 +1,38 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-31
+
+apiVersion: osa/v0
+kind: Component
+id: input-wasm
+role: driver
+version: 0.1.0
+status: experimental
+description: "WebAssembly 输入驱动：接收浏览器 canvas 指针事件并写入 wasm 内存事件队列，提供 input.v1 与绝对坐标触摸事件，供桌面应用轮询点击/移动。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [host]
+toolchains: [native]
+
+provides: [input.v1]
+requires: []
+
+compatibility:
+  families: [wasm]
+  domain: [process, host]
+  isa: [wasm32]
+
+implementations:
+  default:
+    source: src/input_wasm.c
+    include:
+      - include
+      - ../../common/include
+    description: wasm 指针事件队列与 input.v1 适配
+    user:
+      source: src/input_wasm.c
+      include:
+        - include
+        - ../../common/include

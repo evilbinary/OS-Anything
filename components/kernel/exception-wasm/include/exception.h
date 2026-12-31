@@ -51,8 +51,4 @@ int oa_wasm_boot_guard(void (*fn)(void *), void *arg);
 void oa_wasm_record_console_wait(void);
 int oa_wasm_resume_console(void);
 
-/* Park the current foreground child as a resident blocked process while the
- * waiting parent resumes (used by persistent desktop apps in wasm). */
-void oa_wasm_park(void);
-
 #endif

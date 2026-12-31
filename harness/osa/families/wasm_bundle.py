@@ -766,6 +766,26 @@ def build(
         image_files.append((app_id, f"WASMAPP:{app_id}\n".encode()))
     boot_text = boot_script if boot_script.endswith("\n") else boot_script + "\n"
     image_files.append(("boot.sh", boot_text.encode()))
+    for entry in build_cfg.get("user_files") or []:
+        if not isinstance(entry, dict):
+            continue
+        raw_path = str(entry.get("path") or "").replace("\\", "/").strip("/")
+        if not raw_path or "/" in raw_path:
+            return finish_error(
+                f"wasm-bundle user_files must use flat root paths: {raw_path!r}"
+            )
+        if entry.get("source") is not None:
+            source = Path(str(entry["source"]))
+            if not source.is_absolute():
+                source = root / source
+            if not source.is_file():
+                return finish_error(f"wasm-bundle user_files source not found: {source}")
+            data = source.read_bytes()
+        elif entry.get("text") is not None:
+            data = str(entry["text"]).encode("utf-8")
+        else:
+            continue
+        image_files.append((raw_path, data))
     image_path = build_dir / "sim_disk_work.img"
     if image_path.exists():
         image_path.unlink()
@@ -1015,6 +1035,8 @@ def build(
         str(out_wasm),
         "@" + str(rsp),
     ]
+    if "input-wasm" in user_lib_ids:
+        link_cmd.insert(4, "--export=oa_wasm_pointer_event")
     if compiler_rt:
         link_cmd.append(compiler_rt)
     link_cmd.extend(eh_libs)

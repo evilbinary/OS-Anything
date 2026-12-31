@@ -40,6 +40,7 @@ implementations:
     sources: &edesk_sources
       - port/desk_compat.c
       - port/desk_demo.c
+      - port/desk_shell.c
       - port/dui_font_osa.c
       - $third_party/libs/protocol/src/desk_geometry.c
       - $third_party/libs/protocol/src/desk_protocol.c
