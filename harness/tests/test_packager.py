@@ -784,6 +784,120 @@ class PackagerTest(unittest.TestCase):
                 ROOT / "hub" / "services-hello-service-0.1.0-src.tar.gz",
             )
 
+    def test_binary_system_package_and_hub_index(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            repo = tmp / "repo"
+            profile_dir = repo / "profiles" / "demo"
+            profile_dir.mkdir(parents=True)
+            system_yml = (
+                "apiVersion: osa/v0\n"
+                "kind: System\n"
+                "metadata:\n"
+                "  name: demo\n"
+                "  version: 0.1.0\n"
+                "  description: binary demo\n"
+                "  author: test\n"
+                "  license: Apache-2.0\n"
+                "family: sim@0.1\n"
+                "target: host\n"
+                "toolchain: native\n"
+            )
+            profile = profile_dir / "system.yml"
+            profile.write_text(system_yml, encoding="utf-8")
+            sim_dir = tmp / "out" / "sim"
+            (sim_dir / "glue").mkdir(parents=True)
+            (sim_dir / "sim.exe").write_bytes(b"MZ-sim")
+            (sim_dir / "glue" / "sim_launcher.c").write_text("int main(){}")
+            (sim_dir / "verify.json").write_text("{}")
+            (sim_dir / "manifest.yml").write_text(
+                "apiVersion: osa/v0\n"
+                "kind: SimBundle\n"
+                "system: demo\n"
+                "version: 0.1.0\n"
+                "target: host\n"
+                "family: sim@0.1.0\n"
+                "toolchain: native@0.1.0\n"
+                "components:\n"
+                "  boot:\n"
+                "    binary: sim.exe\n"
+                "launcher:\n"
+                "  ok: true\n"
+                "  binary: sim.exe\n",
+                encoding="utf-8",
+            )
+            fake = {
+                "ok": True,
+                "data": {
+                    "plan": {
+                        "family": "sim@0.1.0",
+                        "toolchain": "native@0.1.0",
+                        "platform": None,
+                    },
+                    "build": {"ok": True, "sim_dir": str(sim_dir)},
+                },
+            }
+            archive = tmp / "hub" / "binaries" / "demo-0.1.0-host-x86_64-bin.tar.gz"
+            with mock.patch.object(
+                packager.compose, "compose", return_value=fake
+            ):
+                packaged = packager.package_system(
+                    repo, profile, archive, binary=True
+                )
+            self.assertTrue(packaged["binary"])
+            self.assertEqual(packaged["artifact"], "sim")
+            self.assertEqual(packaged["entrypoint"], "sim.exe")
+            self.assertIn("binary.yml", packaged["files"])
+            self.assertNotIn("glue/sim_launcher.c", packaged["files"])
+            self.assertNotIn("verify.json", packaged["files"])
+            with tarfile.open(archive, "r:gz") as tar:
+                names = tar.getnames()
+                modes = {member.name: member.mode for member in tar.getmembers()}
+            root_name = "demo-0.1.0-host-x86_64-bin"
+            self.assertIn(f"{root_name}/manifest.yml", names)
+            self.assertIn(f"{root_name}/sim.exe", names)
+            self.assertIn(f"{root_name}/binary.yml", names)
+            self.assertFalse(any(name.endswith(".c") for name in names))
+            self.assertEqual(modes[f"{root_name}/sim.exe"], 0o755)
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            self.assertEqual(packaged["sha256"], digest)
+            self.assertTrue(Path(str(archive) + ".sha256").is_file())
+
+            # Hub index attaches the binary archive to the matching source
+            # package entry.
+            src_archive = tmp / "hub" / "demo-0.1.0-src.tar.gz"
+            with tarfile.open(src_archive, "w:gz") as tar:
+                data = system_yml.encode("utf-8")
+                info = tarfile.TarInfo(
+                    "demo-0.1.0-src/profiles/demo/system.yml"
+                )
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
+            src_digest = hashlib.sha256(src_archive.read_bytes()).hexdigest()
+            (tmp / "hub" / "demo-0.1.0-src.tar.gz.sha256").write_text(
+                f"{src_digest}  {src_archive.name}\n", encoding="utf-8"
+            )
+            index = hub.build_index(tmp, hub_dir=tmp / "hub")
+            by_package = {item["package"]: item for item in index["packages"]}
+            source = by_package["demo-0.1.0-src.tar.gz"]
+            self.assertEqual(len(source["binaries"]), 1)
+            binary = source["binaries"][0]
+            self.assertTrue(binary["checksum_ok"])
+            self.assertEqual(
+                binary["download"],
+                "binaries/demo-0.1.0-host-x86_64-bin.tar.gz",
+            )
+            self.assertEqual(binary["target"], "host")
+            self.assertEqual(binary["arch"], "x86_64")
+
+            # Binary-only hub still yields a system entry.
+            (tmp / "hub" / "demo-0.1.0-src.tar.gz").unlink()
+            (tmp / "hub" / "demo-0.1.0-src.tar.gz.sha256").unlink()
+            only = hub.build_index(tmp, hub_dir=tmp / "hub")
+            self.assertEqual(only["counts"], {"total": 1, "system": 1, "component": 0})
+            self.assertEqual(only["packages"][0]["name"], "demo")
+            self.assertEqual(len(only["packages"][0]["binaries"]), 1)
+
     def test_reproducible_archives_and_checksum(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
             tmp = Path(raw)

@@ -397,6 +397,38 @@ def list_packages(root: Path, hub_dir: Path | None = None) -> list[dict]:
         item = describe_package(entry, hub_dir)
         if item is not None:
             items.append(item)
+    for path, meta in _binary_sources(hub_dir):
+        is_file = path.is_file()
+        items.append({
+            "package": _package_name(path, hub_dir),
+            "path": str(path),
+            "format": _archive_kind(path) or "directory",
+            "kind": "System",
+            "id": meta.get("system") or meta.get("name"),
+            "system": meta.get("system") or meta.get("name"),
+            "name": meta.get("name") or meta.get("system"),
+            "version": meta.get("version") or "0.0.0",
+            "description": meta.get("description") or "",
+            "preview": "",
+            "previews": [],
+            "result": _result_meta(path, hub_dir),
+            "author": meta.get("author") or "",
+            "license": meta.get("license") or "",
+            "target": meta.get("target") or "",
+            "family": meta.get("family") or "",
+            "platform": meta.get("platform") or "",
+            "toolchain": meta.get("toolchain") or "",
+            "profile": meta.get("profile") or "",
+            "source_path": meta.get("source_path") or "",
+            "arch": meta.get("arch") or "",
+            "artifact": meta.get("artifact") or "",
+            "entrypoint": meta.get("entrypoint") or "",
+            "size": path.stat().st_size if is_file else sum(
+                p.stat().st_size for p in path.rglob("*") if p.is_file()
+            ),
+            "binary_only": True,
+            "ok": True,
+        })
     return items
 
 
@@ -625,6 +657,179 @@ def _archive_member_names(path: Path, kind: str | None) -> list[str]:
     return []
 
 
+def _read_archive_member(path: Path, kind: str, filename: str) -> bytes | None:
+    if kind in ("tar.gz", "tgz", "tar"):
+        mode = "r:gz" if kind in ("tar.gz", "tgz") else "r"
+        try:
+            with tarfile.open(path, mode) as archive:
+                candidates = [
+                    (len(_parts(m.name)), m.name)
+                    for m in archive.getmembers()
+                    if m.isfile() and _parts(m.name) and _parts(m.name)[-1] == filename
+                ]
+                candidates.sort()
+                if not candidates:
+                    return None
+                stream = archive.extractfile(candidates[0][1])
+                return stream.read() if stream is not None else None
+        except Exception:
+            return None
+    if kind == "zip":
+        try:
+            with zipfile.ZipFile(path, "r") as archive:
+                candidates = sorted(
+                    (len(_parts(name)), name)
+                    for name in archive.namelist()
+                    if _parts(name) and _parts(name)[-1] == filename
+                )
+                if not candidates:
+                    return None
+                return archive.read(candidates[0][1])
+        except Exception:
+            return None
+    return None
+
+
+def _read_binary_doc(path: Path) -> dict | None:
+    path = Path(path)
+    raw: bytes | None = None
+    if path.is_dir():
+        candidates = [path / "binary.yml", path / "manifest.yml"]
+        candidates.extend(sorted(path.glob("*/binary.yml")))
+        candidates.extend(sorted(path.glob("*/manifest.yml")))
+        for candidate in candidates:
+            if candidate.is_file():
+                try:
+                    raw = candidate.read_bytes()
+                    break
+                except OSError:
+                    continue
+    else:
+        kind = _archive_kind(path)
+        if not kind:
+            return None
+        for filename in ("binary.yml", "manifest.yml"):
+            raw = _read_archive_member(path, kind, filename)
+            if raw is not None:
+                break
+    if raw is None:
+        return None
+    try:
+        doc = yaml.safe_load(raw.decode("utf-8"))
+    except Exception:
+        return None
+    if not isinstance(doc, dict):
+        return None
+    system = str(doc.get("system") or doc.get("name") or "").strip()
+    version = str(doc.get("version") or "").strip()
+    if not system and doc.get("kind") in ("SimBundle", "FirmwareImage"):
+        system = str(doc.get("system") or "").strip()
+    if not system:
+        return None
+    if not version:
+        version = "0.0.0"
+    is_binary_manifest = doc.get("kind") in ("BinaryPackage", "SimBundle", "FirmwareImage")
+    if not is_binary_manifest and not doc.get("artifact"):
+        return None
+    if doc.get("kind") == "FirmwareImage":
+        artifact = "image"
+        launcher = ""
+        entrypoint = str(
+            doc.get("run") or doc.get("image") or doc.get("binary") or ""
+        )
+    elif doc.get("kind") == "SimBundle":
+        artifact = "sim"
+        launcher = doc.get("launcher") or {}
+        if not isinstance(launcher, dict):
+            launcher = {}
+        entrypoint = str(
+            doc.get("entrypoint")
+            or launcher.get("binary")
+            or launcher.get("path")
+            or ""
+        )
+        if not entrypoint:
+            for entry in (doc.get("components") or {}).values():
+                if isinstance(entry, dict) and entry.get("binary"):
+                    entrypoint = str(entry["binary"])
+                    break
+    else:
+        artifact = str(doc.get("artifact") or "")
+        entrypoint = str(doc.get("entrypoint") or doc.get("run") or "")
+    return {
+        "system": system,
+        "name": system,
+        "version": version,
+        "description": str(doc.get("description") or ""),
+        "author": str(doc.get("author") or ""),
+        "license": str(doc.get("license") or ""),
+        "target": str(doc.get("target") or ""),
+        "arch": str(doc.get("arch") or ""),
+        "platform": str(doc.get("platform") or ""),
+        "family": str(doc.get("family") or "").split("@", 1)[0],
+        "toolchain": str(doc.get("toolchain") or "").split("@", 1)[0],
+        "artifact": artifact,
+        "entrypoint": entrypoint,
+        "run": str(doc.get("run") or entrypoint),
+        "profile": str(doc.get("profile") or ""),
+        "source_path": str(doc.get("source_path") or ""),
+    }
+
+
+def _binary_sources(hub_dir: Path) -> list[tuple[Path, dict]]:
+    binaries_dir = Path(hub_dir) / "binaries"
+    if not binaries_dir.is_dir():
+        return []
+    out: list[tuple[Path, dict]] = []
+    for entry in sorted(binaries_dir.iterdir()):
+        if entry.name.startswith("."):
+            continue
+        if entry.is_file() and _archive_kind(entry) is None:
+            continue
+        meta = _read_binary_doc(entry)
+        if meta:
+            out.append((entry, meta))
+    return out
+
+
+def _binary_index_entry(path: Path, hub_dir: Path, meta: dict) -> dict:
+    package = _package_name(path, hub_dir)
+    is_file = path.is_file()
+    check = verify_package_checksum(path)
+    size = path.stat().st_size if is_file else sum(
+        p.stat().st_size for p in path.rglob("*") if p.is_file()
+    )
+    return {
+        "package": package,
+        "file": path.name,
+        "download": package if is_file else None,
+        "checksum": f"{package}.sha256" if is_file else None,
+        "format": _archive_kind(path) or "directory",
+        "kind": "Binary",
+        "id": meta.get("system") or meta.get("name") or path.stem,
+        "name": meta.get("name") or meta.get("system") or path.stem,
+        "system": meta.get("system") or meta.get("name") or path.stem,
+        "version": meta.get("version") or "0.0.0",
+        "description": meta.get("description") or "",
+        "author": meta.get("author") or "",
+        "license": meta.get("license") or "",
+        "target": meta.get("target") or "",
+        "arch": meta.get("arch") or "",
+        "platform": meta.get("platform") or "",
+        "family": meta.get("family") or "",
+        "toolchain": meta.get("toolchain") or "",
+        "artifact": meta.get("artifact") or "",
+        "entrypoint": meta.get("entrypoint") or "",
+        "run": meta.get("run") or meta.get("entrypoint") or "",
+        "profile": meta.get("profile") or "",
+        "source_path": meta.get("source_path") or "",
+        "size": size,
+        "sha256": check.get("actual") or check.get("expected"),
+        "checksum_ok": bool(check.get("ok")),
+        "result": _result_meta(path, hub_dir),
+    }
+
+
 def _auto_preview_names_in_relative(rel_names: list[str]) -> list[str]:
     found: list[str] = []
     for rel in rel_names:
@@ -833,6 +1038,8 @@ def build_index(
     packages = []
     referenced_previews: set[str] = set()
     for item in list_packages(root, hub_dir=hub_dir):
+        if item.get("binary_only"):
+            continue
         path = Path(str(item.get("path") or ""))
         check = verify_package_checksum(path)
         entry = _index_entry(item, check)
@@ -849,6 +1056,55 @@ def build_index(
             entry["previews"] = previews
             entry["preview"] = previews[0] if previews else None
         packages.append(entry)
+    binary_entries: list[dict] = []
+    for path, meta in _binary_sources(hub_dir):
+        binary_entries.append(_binary_index_entry(path, hub_dir, meta))
+    matched: set[str] = set()
+    for entry in packages:
+        if entry.get("kind") != "System":
+            continue
+        matches = []
+        for binary in binary_entries:
+            if (
+                binary.get("system") == entry.get("name")
+                and binary.get("version") == entry.get("version")
+            ):
+                matches.append(binary)
+                matched.add(str(binary.get("package") or ""))
+        matches.sort(key=lambda item: str(item.get("package") or ""))
+        entry["binaries"] = matches
+    for binary in binary_entries:
+        if str(binary.get("package") or "") in matched:
+            continue
+        packages.append({
+            "package": binary.get("package"),
+            "download": binary.get("download"),
+            "checksum": binary.get("checksum"),
+            "format": binary.get("format"),
+            "kind": "System",
+            "id": binary.get("id"),
+            "name": binary.get("name"),
+            "system": binary.get("system"),
+            "version": binary.get("version"),
+            "description": binary.get("description") or "",
+            "author": binary.get("author") or "",
+            "license": binary.get("license") or "",
+            "size": binary.get("size") or 0,
+            "sha256": binary.get("sha256"),
+            "checksum_ok": bool(binary.get("checksum_ok")),
+            "preview": None,
+            "previews": [],
+            "result": binary.get("result"),
+            "binaries": [binary],
+            "binary_only": True,
+            "ok": bool(binary.get("checksum_ok")),
+            "target": binary.get("target") or "",
+            "family": binary.get("family") or "",
+            "platform": binary.get("platform") or "",
+            "toolchain": binary.get("toolchain") or "",
+            "profile": binary.get("profile") or "",
+            "source_path": binary.get("source_path") or "",
+        })
     previews_dir = hub_dir / "previews"
     if previews_dir.is_dir():
         for child in previews_dir.iterdir():

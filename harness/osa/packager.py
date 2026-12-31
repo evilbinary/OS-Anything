@@ -18,6 +18,7 @@ import fnmatch
 import gzip
 import hashlib
 import json
+import platform
 import shutil
 import tarfile
 import tempfile
@@ -262,12 +263,13 @@ def _archive_kind(output: Path) -> str | None:
 
 
 def _tar_add_files(archive: tarfile.TarFile, staging: Path,
-                   files: list[Path], arcroot: str) -> None:
+                   files: list[Path], arcroot: str,
+                   executable: set[Path] | None = None) -> None:
     for path in files:
         arcname = f"{arcroot}/{path.relative_to(staging).as_posix()}"
         info = archive.gettarinfo(str(path), arcname=arcname)
         info.mtime = 0
-        info.mode = 0o644
+        info.mode = 0o755 if executable and path in executable else 0o644
         info.uid = 0
         info.gid = 0
         info.uname = ""
@@ -277,7 +279,8 @@ def _tar_add_files(archive: tarfile.TarFile, staging: Path,
             archive.addfile(info, handle)
 
 
-def _write_archive(staging: Path, output: Path, arcroot: str, kind: str) -> None:
+def _write_archive(staging: Path, output: Path, arcroot: str, kind: str,
+                   executable: set[Path] | None = None) -> None:
     output.parent.mkdir(parents=True, exist_ok=True)
     if output.exists():
         output.unlink()
@@ -292,11 +295,13 @@ def _write_archive(staging: Path, output: Path, arcroot: str, kind: str) -> None
                 with tarfile.open(
                     fileobj=gz, mode="w", format=tarfile.GNU_FORMAT
                 ) as archive:
-                    _tar_add_files(archive, staging, files, arcroot)
+                    _tar_add_files(
+                        archive, staging, files, arcroot, executable
+                    )
         return
     if kind == "tar":
         with tarfile.open(output, "w", format=tarfile.GNU_FORMAT) as archive:
-            _tar_add_files(archive, staging, files, arcroot)
+            _tar_add_files(archive, staging, files, arcroot, executable)
         return
     if kind == "zip":
         with zipfile.ZipFile(
@@ -307,7 +312,8 @@ def _write_archive(staging: Path, output: Path, arcroot: str, kind: str) -> None
                 info = zipfile.ZipInfo(arcname, date_time=(1980, 1, 1, 0, 0, 0))
                 info.compress_type = zipfile.ZIP_DEFLATED
                 info.create_system = 3
-                info.external_attr = 0o100644 << 16
+                mode = 0o100755 if executable and path in executable else 0o100644
+                info.external_attr = mode << 16
                 archive.writestr(info, path.read_bytes())
         return
     raise RuntimeError(f"unsupported package archive format: {kind}")
@@ -561,6 +567,146 @@ def default_output_path(root: Path, system_path: Path) -> Path:
     return root / "hub" / f"{name}-{version}-src.tar.gz"
 
 
+def _system_arch(root: Path, system: dict, plan: dict | None = None) -> str:
+    platform_obj = (plan or {}).get("platform") or {}
+    if not platform_obj and system.get("platform"):
+        try:
+            platform_obj = spec.load_platform(root, str(system["platform"]))
+        except Exception:
+            platform_obj = {}
+    arch = str(platform_obj.get("arch") or "").strip()
+    if arch:
+        return arch
+    machine = platform.machine().lower()
+    return {
+        "amd64": "x86_64",
+        "x64": "x86_64",
+        "x86_64": "x86_64",
+        "aarch64": "arm64",
+        "arm64": "arm64",
+        "armv7l": "arm",
+        "i386": "x86",
+        "i686": "x86",
+    }.get(machine, machine or "unknown")
+
+
+def default_binary_output_path(root: Path, system_path: Path) -> Path:
+    root = Path(root).resolve()
+    system = util.load_yaml(Path(system_path))
+    meta = system.get("metadata") or {}
+    name = str(meta.get("name") or Path(system_path).parent.name)
+    version = str(meta.get("version") or "0.0.0")
+    target = str(system.get("target") or "unknown")
+    arch = _system_arch(root, system)
+    return (
+        root
+        / "hub"
+        / "binaries"
+        / f"{name}-{version}-{target}-{arch}-bin.tar.gz"
+    )
+
+
+_BINARY_IGNORE_DIRS = {
+    ".git",
+    ".cache",
+    "__pycache__",
+    "build",
+    "runs",
+    "glue",
+    "verify",
+}
+_BINARY_IGNORE_SUFFIXES = (
+    ".log",
+    ".tmp",
+    ".pyc",
+    ".o",
+    ".obj",
+    ".c",
+    ".h",
+)
+_BINARY_IGNORE_NAMES = {
+    "verify.json",
+    "verify-image.json",
+    "verify-system.json",
+    "build.log",
+}
+
+
+def _binary_file_ignored(rel: Path) -> bool:
+    parts = [part.lower() for part in rel.parts]
+    if any(part in _BINARY_IGNORE_DIRS for part in parts[:-1]):
+        return True
+    name = parts[-1]
+    if name in _BINARY_IGNORE_NAMES:
+        return True
+    if name.endswith((".result.json", ".result.log")):
+        return True
+    if name.endswith((".pyc", ".o", ".obj", ".tmp")):
+        return True
+    if any(name.endswith(suffix) for suffix in _BINARY_IGNORE_SUFFIXES):
+        return True
+    if name.endswith("-preview.png") or name.endswith("-preview.ppm"):
+        return True
+    return False
+
+
+def _binary_executable(rel: Path) -> bool:
+    name = rel.name.lower()
+    return name in ("sim", "sim.exe") or rel.suffix.lower() in (".exe", ".sh")
+
+
+def _copy_binary_artifact(
+    artifact_kind: str,
+    artifact_dir: Path,
+    bundle_root: Path,
+    manifest: dict,
+) -> tuple[list[str], set[Path], str]:
+    copied: list[str] = []
+    executable: set[Path] = set()
+    for src in sorted(artifact_dir.rglob("*")):
+        if not src.is_file():
+            continue
+        try:
+            rel = src.relative_to(artifact_dir)
+        except ValueError:
+            continue
+        if _binary_file_ignored(rel):
+            continue
+        dest = bundle_root / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dest)
+        copied.append(rel.as_posix())
+        if _binary_executable(rel):
+            executable.add(dest)
+    if "manifest.yml" not in copied:
+        manifest_src = artifact_dir / "manifest.yml"
+        if manifest_src.is_file():
+            shutil.copy2(manifest_src, bundle_root / "manifest.yml")
+            copied.append("manifest.yml")
+    entrypoint = ""
+    if artifact_kind == "sim":
+        launcher = manifest.get("launcher") or {}
+        entrypoint = str(launcher.get("binary") or launcher.get("path") or "")
+        if not entrypoint:
+            for entry in (manifest.get("components") or {}).values():
+                if isinstance(entry, dict) and entry.get("binary"):
+                    entrypoint = str(entry["binary"])
+                    break
+        if not entrypoint:
+            for rel in copied:
+                if Path(rel).name.lower() in ("sim", "sim.exe"):
+                    entrypoint = rel
+                    break
+    else:
+        entrypoint = str(
+            manifest.get("run")
+            or manifest.get("image")
+            or manifest.get("binary")
+            or "manifest.yml"
+        )
+    return sorted(copied), executable, entrypoint
+
+
 def _split_component_ref(component_ref: str) -> tuple[str, str | None]:
     text = str(component_ref).strip()
     if "@" in text:
@@ -697,7 +843,7 @@ def package_component(
     }
 
 
-def package_system(
+def _package_system_binary(
     root: Path,
     system_path: Path,
     output: Path,
@@ -706,6 +852,220 @@ def package_system(
 ) -> dict:
     root = Path(root).resolve()
     system_path = Path(system_path).resolve()
+    output = Path(output)
+    if not system_path.is_file():
+        raise RuntimeError(f"system profile not found: {system_path}")
+    system = util.load_yaml(system_path)
+    meta = system.get("metadata") or {}
+    name = str(meta.get("name") or system_path.parent.name)
+    version = str(meta.get("version") or "0.0.0")
+    target = str(system.get("target") or "unknown")
+
+    result = compose.compose(
+        root, system_path, do_build=True, persist=True
+    )
+    if not result.get("ok"):
+        error = result.get("error") or {}
+        raise RuntimeError(
+            "cannot build binary package: "
+            + str(error.get("message") or "compose/build failed")
+        )
+    data = result.get("data") or {}
+    plan = data.get("plan") or {}
+    build = data.get("build") or {}
+    if not isinstance(build, dict) or not build.get("ok"):
+        raise RuntimeError("cannot build binary package: build failed")
+    if build.get("image_dir"):
+        artifact_kind = "image"
+        artifact_dir = Path(str(build["image_dir"])).resolve()
+    elif build.get("sim_dir"):
+        artifact_kind = "sim"
+        artifact_dir = Path(str(build["sim_dir"])).resolve()
+    else:
+        raise RuntimeError("build produced no image or sim artifact")
+    if not artifact_dir.is_dir():
+        raise RuntimeError(f"build artifact directory not found: {artifact_dir}")
+
+    manifest_path = artifact_dir / "manifest.yml"
+    artifact_manifest = (
+        util.load_yaml(manifest_path) if manifest_path.is_file() else {}
+    )
+    family_id = str(plan.get("family") or system.get("family") or "").split("@", 1)[0]
+    toolchain_id = str(
+        plan.get("toolchain") or system.get("toolchain") or ""
+    ).split("@", 1)[0]
+    platform_obj = plan.get("platform") or {}
+    platform_id = str(
+        system.get("platform")
+        or platform_obj.get("id")
+        or artifact_manifest.get("platform")
+        or ""
+    )
+    arch = str(
+        platform_obj.get("arch")
+        or artifact_manifest.get("arch")
+        or _system_arch(root, system, plan)
+    )
+    profile_rel, _ = _profile_layout(root, system_path, system)
+    profile_posix = profile_rel.as_posix()
+
+    verify_record = None
+    preview_generated = False
+    if verify_run:
+        verify_record = _verify_system_package(root, system_path, system)
+        preview_generated = _maybe_generate_system_preview(
+            system_path, system, verify_record, force=screenshot
+        )
+        verify_record["preview_generated"] = preview_generated
+
+    kind = _archive_kind(output)
+    staging_parent: tempfile.TemporaryDirectory | None = None
+    if kind:
+        staging_parent = tempfile.TemporaryDirectory(prefix="osa-binary-")
+        arcroot = output.name
+        for suffix in (".tar.gz", ".tgz", ".tar", ".zip"):
+            if arcroot.lower().endswith(suffix):
+                arcroot = arcroot[: -len(suffix)]
+                break
+        bundle_root = Path(staging_parent.name) / arcroot
+        bundle_root.mkdir(parents=True, exist_ok=True)
+    else:
+        output = output.resolve()
+        if output.exists():
+            if not output.is_dir():
+                raise RuntimeError(
+                    f"package output exists and is not a directory: {output}"
+                )
+            if any(output.iterdir()):
+                raise RuntimeError(
+                    f"package output directory is not empty: {output}"
+                )
+        else:
+            output.mkdir(parents=True, exist_ok=True)
+        bundle_root = output
+
+    digest = ""
+    checksum_path = None
+    try:
+        payload_files, executable, entrypoint = _copy_binary_artifact(
+            artifact_kind, artifact_dir, bundle_root, artifact_manifest
+        )
+        if artifact_kind == "sim":
+            run_hint = (
+                f"{entrypoint} --interactive" if entrypoint else "./sim --interactive"
+            )
+        else:
+            run_hint = entrypoint or "manifest.yml"
+        binary_doc = {
+            "apiVersion": "osa/v0",
+            "kind": "BinaryPackage",
+            "system": name,
+            "version": version,
+            "description": meta.get("description") or "",
+            "author": meta.get("author") or "",
+            "license": meta.get("license") or "",
+            "target": target,
+            "arch": arch,
+            "platform": platform_id,
+            "family": family_id,
+            "toolchain": toolchain_id,
+            "artifact": artifact_kind,
+            "entrypoint": entrypoint,
+            "run": run_hint,
+            "manifest": "manifest.yml",
+            "profile": profile_posix,
+            "source_path": (
+                Path(profile_posix).parent.as_posix()
+                if profile_posix
+                else ""
+            ),
+            "files": payload_files,
+        }
+        util.save_yaml(bundle_root / "binary.yml", binary_doc)
+        all_files = sorted([*payload_files, "binary.yml"])
+        file_count = len(all_files)
+        if kind:
+            _write_archive(
+                bundle_root, output, arcroot, kind, executable=executable
+            )
+            digest, checksum_path = _write_checksum(output)
+            package_size = output.stat().st_size
+        else:
+            package_size = sum(
+                p.stat().st_size
+                for p in bundle_root.rglob("*")
+                if p.is_file()
+            )
+        package_path = output.resolve()
+    except Exception:
+        if kind and output.exists():
+            try:
+                output.unlink()
+            except OSError:
+                pass
+        raise
+    finally:
+        if staging_parent is not None:
+            staging_parent.cleanup()
+
+    verify_meta = None
+    if verify_run and verify_record is not None:
+        verify_meta = _write_result_sidecar(package_path, verify_record)
+    fmt = kind or "directory"
+    return {
+        "summary": (
+            f"packaged binary {name}@{version} ({target}/{arch}) -> {package_path} "
+            f"({file_count} files)\nrun: {run_hint}"
+        ),
+        "package": str(package_path),
+        "binary": True,
+        "format": fmt,
+        "kind": "System",
+        "system": name,
+        "version": version,
+        "target": target,
+        "arch": arch,
+        "platform": platform_id,
+        "family": family_id,
+        "toolchain": toolchain_id,
+        "artifact": artifact_kind,
+        "entrypoint": entrypoint,
+        "run": run_hint,
+        "profile": profile_posix,
+        "source_path": (
+            Path(profile_posix).parent.as_posix() if profile_posix else ""
+        ),
+        "files": all_files,
+        "file_count": file_count,
+        "size": package_size,
+        "sha256": digest or None,
+        "checksum_file": str(checksum_path) if checksum_path else None,
+        "verify": verify_meta,
+    }
+
+
+def package_system(
+    root: Path,
+    system_path: Path,
+    output: Path | None = None,
+    verify_run: bool = False,
+    screenshot: bool = False,
+    binary: bool = False,
+) -> dict:
+    root = Path(root).resolve()
+    system_path = Path(system_path).resolve()
+    if binary:
+        if output is None:
+            output = default_binary_output_path(root, system_path)
+        return _package_system_binary(
+            root,
+            system_path,
+            Path(output),
+            verify_run=verify_run,
+            screenshot=screenshot,
+        )
+    if output is None:
+        output = default_output_path(root, system_path)
     output = Path(output)
     if not system_path.is_file():
         raise RuntimeError(f"system profile not found: {system_path}")
@@ -861,24 +1221,35 @@ def package_all(
     output_dir: Path | None = None,
     verify_run: bool = False,
     screenshot: bool = False,
+    binary: bool = False,
 ) -> dict:
     root = Path(root).resolve()
     hub_dir = Path(output_dir).resolve() if output_dir else root / "hub"
     if kind not in ("all", "system", "component"):
         raise RuntimeError("package --kind must be system, component, or all")
+    if binary and kind == "component":
+        raise RuntimeError("--binary is only supported for system packages")
     results: list[dict] = []
     errors: list[dict] = []
     verify_failed: list[dict] = []
+    binary_dir = hub_dir / "binaries"
     if kind in ("all", "system"):
         for system_path in sorted((root / "profiles").glob("*/system.yml")):
             try:
-                output = hub_dir / default_output_path(root, system_path).name
+                if binary:
+                    output = (
+                        binary_dir
+                        / default_binary_output_path(root, system_path).name
+                    )
+                else:
+                    output = hub_dir / default_output_path(root, system_path).name
                 item = package_system(
                     root,
                     system_path,
                     output,
                     verify_run=verify_run,
                     screenshot=screenshot,
+                    binary=binary,
                 )
                 item["kind"] = "System"
                 results.append(item)
@@ -899,7 +1270,7 @@ def package_all(
                     "path": str(system_path),
                     "error": str(exc),
                 })
-    if kind in ("all", "component"):
+    if kind in ("all", "component") and not binary:
         base = root / "components"
         for component_dir in spec.component_dirs(root):
             try:
@@ -924,7 +1295,9 @@ def package_all(
                     "path": str(component_dir),
                     "error": str(exc),
                 })
-    summary = f"packaged {len(results)} package(s) into {hub_dir}"
+    what = "binary package(s)" if binary else "package(s)"
+    summary = f"packaged {len(results)} {what}"
+    summary += f" into {binary_dir}" if binary else f" into {hub_dir}"
     if errors:
         summary += f", {len(errors)} failed"
     if verify_run:
@@ -936,6 +1309,7 @@ def package_all(
     return {
         "summary": summary,
         "kind": kind,
+        "binary": binary,
         "packages": results,
         "count": len(results),
         "errors": errors,

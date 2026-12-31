@@ -724,20 +724,22 @@ def flash_cmd(
         _finish(util.fail("flash", "OA_RUN_FAILED", str(exc)), as_json)
 
 
-@main.command("package", help="Package a system profile or component source for hub distribution.")
+@main.command("package", help="Package a system profile or component source, or built system binaries, for hub distribution.")
 @click.option("--system", "system_target", default=None, help="profile name/path to package")
 @click.option("--component", "component_target", default=None, help="component id (or category/id) to package")
+@click.option("--binary", "binary", is_flag=True, help="package built system binaries (simulator or firmware image) instead of source")
 @click.option("--all", "all_targets", is_flag=True, help="package all profiles/components into hub/")
 @click.option("--kind", "all_kind", type=click.Choice(["all", "system", "component"]), default="all", show_default=True, help="selection for --all")
 @click.option("--verify", "--run", "verify_run", is_flag=True, help="run verification after packaging and write .result.json/.result.log sidecars")
 @click.option("--screenshot", is_flag=True, help="generate a QEMU runtime terminal preview from verify output (implies --verify; forces replacing existing preview)")
 @click.option("--output", "-o", type=click.Path(path_type=Path), default=None,
-              help="output directory or .tar.gz/.tgz/.tar/.zip archive (default: hub/<name>-<version>-src.tar.gz)")
+              help="output directory or .tar.gz/.tgz/.tar/.zip archive (default: hub/<name>-<version>-src.tar.gz or hub/binaries/<name>-<version>-<target>-<arch>-bin.tar.gz for --binary)")
 @click.option("--json", "as_json", is_flag=True)
 @click.argument("target", required=False)
 def package_cmd(
     system_target: str | None,
     component_target: str | None,
+    binary: bool,
     all_targets: bool,
     all_kind: str,
     verify_run: bool,
@@ -758,6 +760,7 @@ def package_cmd(
                 all_kind,
                 verify_run=verify_run,
                 screenshot=screenshot,
+                binary=binary,
             )
             if not result["ok"]:
                 _finish(
@@ -779,6 +782,10 @@ def package_cmd(
             if target != (system_target or component_target):
                 raise RuntimeError("specify the target once (option or positional)")
         if component_target:
+            if binary:
+                raise RuntimeError(
+                    "--binary is only supported for system packages"
+                )
             if screenshot:
                 raise RuntimeError(
                     "--screenshot is only supported for system packages"
@@ -798,6 +805,10 @@ def package_cmd(
             except Exception:
                 if system_target:
                     raise
+                if binary:
+                    raise RuntimeError(
+                        f"binary packaging requires a system profile: {profile_target}"
+                    )
                 if screenshot:
                     raise RuntimeError(
                         "--screenshot is only supported for system packages"
@@ -810,13 +821,17 @@ def package_cmd(
                 )
             else:
                 if output is None:
-                    output = packager.default_output_path(root, profile)
+                    if binary:
+                        output = packager.default_binary_output_path(root, profile)
+                    else:
+                        output = packager.default_output_path(root, profile)
                 result = packager.package_system(
                     root,
                     profile,
                     output,
                     verify_run=verify_run,
                     screenshot=screenshot,
+                    binary=binary,
                 )
         verify = result.get("verify") if isinstance(result, dict) else None
         if (
