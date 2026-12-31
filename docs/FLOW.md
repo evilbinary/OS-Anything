@@ -228,7 +228,8 @@ osa compose profiles/learning-os/system.yml --build
    - `sim-bundle`：生成 host 组件二进制 + `sim.exe` 单入口 launcher（`--implementation default|baseline`）；
    - `boot-image`：生成 x86_64 UEFI unikernel（`learning-os-qemu`）；
    - `firmware-image`：生成多架构 QEMU/metal 镜像（baremetal / monolithic / microkernel；ELF、UEFI PE/COFF、SD 卡镜像等）；
-   - `vm-image` / `wasm-bundle` / `cluster-bundle` 仍为占位 adapter。
+   - `wasm-bundle`：生成浏览器/Node 运行的 WebAssembly bundle（`musl-sim-web` 输出 `web/` + `os.wasm` + `index.html` + `run.cjs`）；
+   - `vm-image` / `cluster-bundle` 仍为占位 adapter。
 10. **输出**：`plan.yml`、`system.lock.yml`、目标产物目录（`sim/`、`qemu/image/`、`metal/image/` 等）
 11. **sim launcher**：生成 `sim*/sim.exe`，支持 `list` 和 `sim <component> ...`
 12. **没有该实现的组件**明确 skip，不拿别的实现充数；官方组件包可通过 `osa install` 从本地 Hub 安装。

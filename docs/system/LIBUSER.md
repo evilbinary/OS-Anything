@@ -544,7 +544,7 @@ build: {}        # libuser 自动加入
 | `multikernel` | planned | boot-image | message-passing | `ipc` | `libuser`（backend=ipc） | crt0 | planned |
 | `hypervisor` | planned | vm-image | vm | `none` | 不需要 | guest | planned |
 | `distributed` | planned | cluster-bundle | rpc | `rpc` | `libuser`（backend=rpc） | process main | planned |
-| `wasm` | planned | wasm-bundle | wasm-import | `wasm` | `libuser`（backend=wasm） | wasm start | planned |
+| `wasm` | experimental | wasm-bundle | wasm-import | `wasm` | `libuser`（backend=wasm） | wasm start | 支持（`musl-sim-web`） |
 
 关键点：
 

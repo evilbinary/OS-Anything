@@ -175,7 +175,7 @@ compatibility:
 | `rtos` | 静态任务 | `boot-image` | `direct` | `library` | planned |
 | `multikernel` | 多核消息 | `boot-image` | `message-passing` | `service` | planned |
 | `hypervisor` | VM | `vm-image` | `vm` | `module` | planned |
-| `wasm` | WASM 模块 | `wasm-bundle` | `wasm-import` | `module` | planned |
+| `wasm` | WASM 模块 | `wasm-bundle` | `wasm-import` | `module` | experimental（`musl-sim-web`） |
 | `distributed` | 多节点 RPC | `cluster-bundle` | `rpc` | `process` | planned |
 
 每个 family 提供：
@@ -217,7 +217,8 @@ harness 不硬编码某个 family 的构建逻辑，而是按 `build.kind` 分�
 | `sim-bundle` | `harness/osa/families/sim.py` | host 组件二进制 + `sim.exe` dispatcher |
 | `boot-image` | `harness/osa/families/boot_image.py` | x86_64 UEFI unikernel（`learning-os-qemu`）；其他 topology/架构待实现 |
 | `firmware-image` | `harness/osa/families/firmware_image.py` | 多架构 QEMU 与 metal 镜像（arm64 / arm / riscv32 / riscv64 / xtensa / x86 / x86_64；ELF / UEFI PE-COFF / SD 卡镜像 / 裸机固件） |
-| `vm-image` / `wasm-bundle` / `cluster-bundle` | 占位 adapter | 返回未实现 |
+| `wasm-bundle` | `harness/osa/families/wasm_bundle.py` | WebAssembly 浏览器/Node bundle（真实 musl 1.2.5 wasm32 移植 + `libuser/backend/wasm`，当前 `musl-sim-web`） |
+| `vm-image` / `cluster-bundle` | 占位 adapter | 返回未实现 |
 
 所以：
 
@@ -344,7 +345,7 @@ OVMF + FAT(vvfat) + -serial stdio
 - unikernel 的组件不能带自己的 `main()`；必须暴露可链接的 `run()` / 接口函数。
 
 `firmware-image` 已支持多架构 QEMU 与 metal 构建（clang + rust-lld / 交叉 GCC → ELF、UEFI、SD 卡镜像、裸机固件），覆盖 `arm64-qemu`、`arm64-microkernel-qemu`、`sc8280xp-microkernel-qemu`、`mono-*`、`yllm-mono-qemu`、`luckfox-pico-mini-microkernel`、`t113-s3-microkernel` 等 profile；具体板级验证程度见各 profile README 与 `docs/BOARD_BRINGUP.md`。
-`vm-image`、`wasm-bundle`、`cluster-bundle` 目前还是占位 adapter，返回“未实现”。
+`vm-image`、`cluster-bundle` 目前还是占位 adapter，返回“未实现”；`wasm-bundle` 已支持 `musl-sim-web`。
 未移植的 boot / platform 组件仍是 planned 契约；STM32 等目标需要对应交叉工具链和板级验证，不能仅凭契约视为已支持。
 
 组件按 `role` 分目录：`components/kernel/`、`boot/`、`runtime/`、`core/`、`services/`、`drivers/`。
@@ -479,7 +480,7 @@ policy:
 
 > `--build` 按 `family.build.kind` 分发：`sim-bundle` 生成 component bundle 与 `sim.exe` dispatcher；
 > `boot-image` 生成 x86_64 UEFI unikernel；`firmware-image` 生成多架构 QEMU 或 metal 固件镜像
-> （baremetal / monolithic / microkernel）。`vm-image`、`wasm-bundle`、`cluster-bundle` 仍返回未实现。
+> （baremetal / monolithic / microkernel）。`vm-image`、`cluster-bundle` 仍返回未实现；`wasm-bundle` 已支持 `musl-sim-web`。
 
 失败时不静默替换；给出冲突双方与替代方案。
 

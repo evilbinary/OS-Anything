@@ -27,7 +27,8 @@
 | `microkernel` | experimental | `firmware-image` | `arm64-microkernel-qemu`、`arm64-microkernel-userdrivers-qemu`、`arm64-microkernel-devices-qemu`、`armv7a-microkernel-qemu`、`sc8280xp-microkernel-qemu`、`identity-qemu`、`yui-microkernel-qemu`、`yui-shell-qemu`；metal：`sc8280xp-microkernel`、`rpi5`、`luckfox-pico-mini-microkernel`、`t113-s3-microkernel` |
 | `monolithic` | experimental | `firmware-image` | `mono-user-qemu`、`mono-posix-qemu`、`mono-musl-qemu`、`process-mt-qemu`、`thread-qemu`、`yllm-mono-qemu` |
 | `unikernel` | experimental | `boot-image` | `learning-os-qemu`（x86_64 UEFI combined） |
-| `exokernel` / `rtos` / `multikernel` / `hypervisor` / `wasm` / `distributed` | planned | 各自契约 | 仅契约与 `osa plan`（`vm-image` / `wasm-bundle` / `cluster-bundle` adapter 为占位） |
+| `wasm` | experimental | `wasm-bundle` | `musl-sim-web`（浏览器/Node wasm bundle，真实 musl + libuser/backend/wasm + lwIP loopback） |
+| `exokernel` / `rtos` / `multikernel` / `hypervisor` / `distributed` | planned | 各自契约 | 仅契约与 `osa plan`（`vm-image` / `cluster-bundle` adapter 为占位） |
 
 ## 3. 已落地的关键链路
 
@@ -38,6 +39,7 @@
 - `sc8280xp-microkernel-qemu`：EDK2 AArch64 UEFI 启动 `BOOTAA64.EFI` + `/kernel.elf`，GICv3、PSCI SMP、xserver + ewokos-nsh 桌面；25/25 串口断言。
 - `mono-*` / `process-mt-qemu` / `thread-qemu`：monolithic `kernel-pro` + process-mt + syscall-mono(-posix) + ELF loader + musl；`mono-musl-qemu` 覆盖 stdio/文件/fd/mmap/fork/signal/pthread/C11 threads/TLS。
 - `yllm-mono-qemu`：monolithic QEMU 上加载 OAFS2 模型盘中的 TinyLlama `.llf`，完成真实 prefill 与 token 采样。
+- `musl-sim-web`：真实 musl 1.2.5 + libuser/backend/wasm 编译为 wasm32 模块，浏览器/Node 运行 `musl-test` 与 lwIP loopback `ping-musl 127.0.0.1`；`osa run --system musl-sim-web` 与 `osa package --system musl-sim-web --binary` 可用。
 - `learning-os-qemu`：x86_64 UEFI unikernel，sched/paging + 用户 app + direct `fs.v1`。
 - 多架构 baremetal：ARM64 / ARMv7-A / ARMv5TE / RISC-V 64 / RISC-V 32 / Xtensa / x86 / x86_64 的 QEMU 启动、PMM/MMU(或 nommu)/timer/exception/context 闭环。
 
@@ -106,7 +108,7 @@
 
 ## 5. 已知限制
 
-- 6 个 planned family（`exokernel`、`rtos`、`multikernel`、`hypervisor`、`wasm`、`distributed`）仍只有契约；`vm-image`、`wasm-bundle`、`cluster-bundle` adapter 未实现。
+- 5 个 planned family（`exokernel`、`rtos`、`multikernel`、`hypervisor`、`distributed`）仍只有契约；`vm-image`、`cluster-bundle` adapter 未实现。`wasm` 已提供 `wasm-bundle`（`musl-sim-web`）；浏览器无原始宿主网卡，web 构建的 `ping-musl` 走 lwIP loopback，原生 `musl-sim` 的 `net-sim` 仍走真实宿主网络。
 - `boot-image` 目前只实现 x86_64 UEFI unikernel；其他 family/topology 用 `firmware-image`。
 - Intel `hda` 与 USB Audio 尚未实现；QEMU 音频已通过 `virtio-snd` 播放链路（48 kHz 立体声 S16_LE 输出）端到端验证，SC8280XP 音频继续由 `snd-sc8280xp` 提供。
 - `virtio-gpu` / `virtio-input` / `services/tcpip` 等部分契约仍是 planned 占位；QEMU 图形桌面主要使用 `display-sim`/内存渲染或平台专用驱动。
