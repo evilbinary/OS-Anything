@@ -39,7 +39,6 @@ __attribute__((weak)) int oa_app_start(void) {
 __attribute__((weak)) int mono_posix_init(void) {
     return 0;
 }
-__attribute__((weak)) void mono_posix_timer_tick(unsigned long long ticks);
 __attribute__((weak)) void mono_posix_async_signal_tick(void *frame, int tid);
 __attribute__((weak)) void mono_posix_async_signal_return(void *frame);
 
@@ -235,9 +234,6 @@ static void *thread_trap(void *frame) {
         intc_eoi(irq);
         unsigned long long ticks = timer_ticks();
         (void)futex_wake_expired(ticks);
-        if (mono_posix_timer_tick) {
-            mono_posix_timer_tick(ticks);
-        }
         if (g_bootstrap_tick) {
             g_bootstrap_tick = 0;
             process_mt_pid_t pid = process_mt_current();
@@ -312,16 +308,16 @@ static int thread_runtime_init(unsigned int timer_irq) {
     if (rc != 0) {
         return rc;
     }
+    rc = timer_init(OA_THREAD_TICK_HZ);
+    if (rc != 0) {
+        return rc;
+    }
     rc = mono_posix_init();
     if (rc != 0) {
         return rc;
     }
     sched_thread_reset();
     exception_set_dispatch(thread_trap);
-    rc = timer_init(OA_THREAD_TICK_HZ);
-    if (rc != 0) {
-        return rc;
-    }
     rc = timer_start();
     if (rc != 0) {
         return rc;

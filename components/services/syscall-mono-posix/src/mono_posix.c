@@ -745,6 +745,13 @@ void mono_posix_timer_adjust_clock(long long delta_ms) {
     }
 }
 
+void mono_posix_timer_tick(unsigned long long ticks);
+
+static void mono_posix_timer_tick_handler(void *arg) {
+    (void)arg;
+    mono_posix_timer_tick(timer_ticks());
+}
+
 void mono_posix_timer_tick(unsigned long long ticks) {
     if (ticks == g_timer_last_tick) {
         return;
@@ -2284,6 +2291,9 @@ int mono_posix_init(void) {
     mono_posix_seed_user_elf();
     posix_mmap_init();
     (void)process_mt_set_cleanup_hook(mono_posix_cleanup_process);
+    if (timer_set_handler(mono_posix_timer_tick_handler, 0) != 0) {
+        return OA_POSIX_EINVAL;
+    }
     if (mono_syscall_register(OA_MONO_SYS_EXECVE, mono_posix_execve) != 0 ||
         mono_syscall_register(OA_MONO_SYS_MMAP, mono_posix_mmap) != 0 ||
         mono_syscall_register(OA_MONO_SYS_MUNMAP, mono_posix_munmap) != 0 ||

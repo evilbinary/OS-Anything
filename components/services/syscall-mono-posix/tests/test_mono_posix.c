@@ -19,6 +19,7 @@
 #include "process_mt.h"
 #include "signal_mt.h"
 #include "thread.h"
+#include "timer.h"
 #include "usercopy.h"
 #include "serial.h"
 
@@ -134,6 +135,15 @@ unsigned int timer_freq(void) {
 }
 
 unsigned long long timer_ticks(void) {
+    return 0;
+}
+
+static oa_timer_handler_t g_timer_handler;
+static void *g_timer_arg;
+
+int timer_set_handler(oa_timer_handler_t handler, void *arg) {
+    g_timer_handler = handler;
+    g_timer_arg = arg;
     return 0;
 }
 
@@ -802,6 +812,7 @@ static void test_file_handlers(void) {
 
 int main(void) {
     CHECK(mono_posix_init() == 0);
+    CHECK(g_timer_handler != 0);
     CHECK(g_handlers[OA_MONO_SYS_MMAP] != 0);
     CHECK(g_handlers[OA_MONO_SYS_MUNMAP] != 0);
     CHECK(g_handlers[OA_MONO_SYS_MPROTECT] != 0);
