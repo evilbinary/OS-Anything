@@ -123,10 +123,7 @@ long oa_getdents(int fd, oa_dirent_t *out) {
     if (!out || direct_vfs_ensure() != 0 || !vfs_readdir) {
         return OA_DIRECT_ENOSYS;
     }
-    struct {
-        int type;
-        char name[32];
-    } entry;
+    oa_dirent_t entry;
     long rc = vfs_readdir(VFS_DIRECT_OWNER, fd, (void *)&entry);
     if (rc <= 0) {
         return rc;

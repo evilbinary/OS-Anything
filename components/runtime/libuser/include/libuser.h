@@ -165,9 +165,10 @@ typedef struct {
     unsigned long ctime;
 } oa_stat_t;
 
+/* Must stay layout-compatible with oa_vfs_dirent_t (vfs.h). */
 typedef struct {
     int type;
-    char name[32];
+    char name[512];
 } oa_dirent_t;
 
 typedef struct {
