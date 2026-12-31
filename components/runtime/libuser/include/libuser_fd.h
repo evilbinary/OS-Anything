@@ -36,6 +36,8 @@ typedef struct oa_fd_ops {
     long (*fsync)(oa_fd_t *f);
     long (*dup)(oa_fd_t *f, int newfd);
     void (*set_nonblock)(oa_fd_t *f, int on);
+    void (*fork_child)(oa_fd_t *f);
+    void (*fork_abort)(oa_fd_t *f);
 } oa_fd_ops_t;
 
 struct oa_fd {
@@ -51,6 +53,9 @@ int oa_fd_install_virtual(int fd, const oa_fd_ops_t *ops, void *priv);
 void oa_fd_bind_native(int fd);
 long oa_fd_dup_shared(oa_fd_t *f, int newfd, const oa_fd_ops_t *ops,
                       int *refs);
+void oa_virtual_fds_fork(void);
+void oa_virtual_fds_fork_abort(void);
+void oa_virtual_fds_close_all(void);
 
 long oa_fd_stub_lseek(oa_fd_t *f, long offset, int whence);
 long oa_fd_stub_fstat(oa_fd_t *f, oa_stat_t *st);

@@ -53,10 +53,10 @@ static int vfs_streq(const char *a, const char *b) {
 }
 
 #define OA_VFS_PERSIST_NODES 24
-#define OA_VFS_MAX_NODES 128
+#define OA_VFS_MAX_NODES 1024
 #define OA_VFS_PID_BUCKETS 64
 #define OA_VFS_CACHE_PAGES 32
-#define OA_VFS_VOLATILE_FILE_MAX (256UL * 1024UL)
+#define OA_VFS_VOLATILE_FILE_MAX (4UL * 1024UL * 1024UL)
 
 #define OA_VFS_SNAPSHOT_MAGIC 0x31534656U
 #define OA_VFS_SNAPSHOT_VERSION 4U
@@ -138,10 +138,25 @@ typedef struct {
     char name[OA_VFS_NAME_MAX + 1];
     unsigned char *data;
     unsigned long data_cap;
+    unsigned long atime;
+    unsigned long mtime;
+    unsigned long ctime;
     int volatile_node;
     int unlinked;
     vfs_node_t node;
 } vfs_ramfs_node_t;
+
+__attribute__((weak)) unsigned long long timer_ticks(void);
+__attribute__((weak)) unsigned int timer_freq(void);
+
+static unsigned long vfs_now_sec(void) {
+    unsigned long long ticks = timer_ticks ? timer_ticks() : 0;
+    unsigned int freq = timer_freq ? timer_freq() : 0;
+    if (freq == 0) {
+        freq = 100;
+    }
+    return (unsigned long)(ticks / freq);
+}
 
 static oa_runtime_t *g_rt;
 static const oa_mem_ops_t *g_mem_ops;
@@ -583,6 +598,13 @@ static int ramfs_alloc_node(int volatile_node) {
             return i;
         }
     }
+    if (!volatile_node) {
+        for (int i = OA_VFS_PERSIST_NODES; i < OA_VFS_MAX_NODES; i++) {
+            if (!g_nodes[i]->used) {
+                return i;
+            }
+        }
+    }
     return -28;
 }
 
@@ -616,6 +638,9 @@ static int ramfs_create_node(int parent, const char *name, int type,
                                                      : OA_VFS_MODE_FILE);
     entry->uid = g_caller_uid;
     entry->gid = 0;
+    entry->atime = vfs_now_sec();
+    entry->mtime = entry->atime;
+    entry->ctime = entry->atime;
     entry->volatile_node = dir->volatile_node;
     ramfs_node_handle(node, &entry->node);
     dir->first_child = node;
@@ -840,6 +865,7 @@ static long ramfs_read(vfs_node_t *node, unsigned long offset, void *buf,
         return -5;
     }
     memcpy(buf, entry->data + offset, len);
+    entry->atime = vfs_now_sec();
     return (long)len;
 }
 
@@ -874,6 +900,9 @@ static long ramfs_write(vfs_node_t *node, unsigned long offset, const void *buf,
     if (offset + len > entry->size) {
         entry->size = offset + len;
     }
+    unsigned long now = vfs_now_sec();
+    entry->mtime = now;
+    entry->ctime = now;
     ramfs_persist_if(entry);
     return (long)len;
 }
@@ -900,6 +929,9 @@ static int ramfs_truncate(vfs_node_t *node, unsigned long size) {
         }
     }
     entry->size = size;
+    unsigned long now = vfs_now_sec();
+    entry->mtime = now;
+    entry->ctime = now;
     ramfs_persist_if(entry);
     return 0;
 }
@@ -921,6 +953,10 @@ static int ramfs_stat(vfs_node_t *node, oa_vfs_stat_t *out) {
     out->mode = meta->mode;
     out->uid = meta->uid;
     out->gid = meta->gid;
+    out->ino = (unsigned long)vfs_cache_node_id(OA_VFS_FS_RAMFS, node->id) + 1UL;
+    out->atime = meta->atime;
+    out->mtime = meta->mtime;
+    out->ctime = meta->ctime;
     return 0;
 }
 
@@ -1752,6 +1788,11 @@ int vfs_init(void) {
         make_file_at(etc, "version",
                      "OS-Anything microkernel vfs 0.1",
                      sizeof("OS-Anything microkernel vfs 0.1") - 1);
+        make_file_at(etc, "passwd",
+                     "root:x:0:0:root:/root:/bin/sh\n"
+                     "nobody:x:65534:65534:nobody:/:/bin/false\n",
+                     sizeof("root:x:0:0:root:/root:/bin/sh\n"
+                            "nobody:x:65534:65534:nobody:/:/bin/false\n") - 1);
     }
     int sysdir = ramfs_find_child(0, "system");
     if (sysdir < 0) {
@@ -1800,6 +1841,23 @@ int vfs_init(void) {
         g_nodes[tmp]->first_child = -1;
     }
 
+    int dev = ramfs_find_child(0, "dev");
+    if (dev < 0) {
+        dev = ramfs_create_node(0, "dev", OA_VFS_TYPE_DIR, 0);
+    }
+    if (dev >= 0) {
+        g_nodes[dev]->mode = 0755U;
+        int shm = ramfs_find_child(dev, "shm");
+        if (shm < 0) {
+            shm = ramfs_create_node(dev, "shm", OA_VFS_TYPE_DIR, 0);
+        }
+        if (shm >= 0) {
+            g_nodes[shm]->volatile_node = 1;
+            g_nodes[shm]->mode = 0777U;
+            g_nodes[shm]->first_child = -1;
+        }
+    }
+
     int changed = vfs_backend_mount_all ? vfs_backend_mount_all() : 0;
     if (changed > 0 && g_persist) {
         vfs_persist();
@@ -1807,7 +1865,8 @@ int vfs_init(void) {
     return 0;
 }
 
-int vfs_open(int pid, const char *path, int flags) {
+static int vfs_open_common(int pid, const char *path, int flags,
+                           unsigned int mode) {
     if (!valid_pid(pid)) {
         return -22;
     }
@@ -1848,6 +1907,12 @@ int vfs_open(int pid, const char *path, int flags) {
             rc = node_create(&parent, leaf, OA_VFS_TYPE_FILE, &node);
             if (rc < 0) {
                 return rc;
+            }
+            if (mode != 0 && node.fs == OA_VFS_FS_RAMFS) {
+                vfs_ramfs_node_t *created = ramfs_get(node.id);
+                if (created) {
+                    created->mode = mode & 07777U;
+                }
             }
         } else if (rc < 0) {
             return rc;
@@ -1911,6 +1976,14 @@ int vfs_open(int pid, const char *path, int flags) {
         }
     }
     return -24;
+}
+
+int vfs_open(int pid, const char *path, int flags) {
+    return vfs_open_common(pid, path, flags, 0);
+}
+
+int vfs_open_mode(int pid, const char *path, int flags, unsigned int mode) {
+    return vfs_open_common(pid, path, flags, mode);
 }
 
 long vfs_read(int pid, int fd, void *buf, unsigned long len) {
@@ -2476,7 +2549,12 @@ int vfs_stat(int pid, const char *path, oa_vfs_stat_t *out) {
     if (frc < 0) {
         return frc;
     }
-    return node_stat(&node, out);
+    memset(out, 0, sizeof(*out));
+    int src = node_stat(&node, out);
+    if (src == 0 && out->ino == 0) {
+        out->ino = 1;
+    }
+    return src;
 }
 
 int vfs_fstat(int pid, int fd, oa_vfs_stat_t *out) {
@@ -2489,7 +2567,12 @@ int vfs_fstat(int pid, int fd, oa_vfs_stat_t *out) {
     if (frc < 0) {
         return frc;
     }
-    return node_stat(&file->node, out);
+    memset(out, 0, sizeof(*out));
+    int src = node_stat(&file->node, out);
+    if (src == 0 && out->ino == 0) {
+        out->ino = 1;
+    }
+    return src;
 }
 
 int vfs_fsync(int pid, int fd) {
@@ -2515,7 +2598,7 @@ int vfs_ftruncate(int pid, int fd, unsigned long size) {
         return -21;
     }
     if ((file->flags & OA_VFS_O_ACCMODE) == OA_VFS_O_RDONLY) {
-        return -9;
+        return -22;
     }
     int frc = vfs_flush_node(file->node.fs, file->node.id);
     if (frc < 0) {

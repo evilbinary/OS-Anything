@@ -596,6 +596,7 @@
 #define SYS_fspick		433
 #define SYS_pidfd_open		434
 #define SYS_clone3		435
+#define SYS_oa_thread_setscheduler 450
 #define SYS_close_range	436
 #define SYS_openat2		437
 #define SYS_pidfd_getfd	438

@@ -58,6 +58,35 @@ int thread_wake(oa_tid_t tid) {
     return OA_THREAD_OK;
 }
 
+int thread_priority(oa_tid_t tid) {
+    (void)tid;
+    return 0;
+}
+
+int thread_set_result(oa_tid_t tid, unsigned long value) {
+    (void)tid;
+    (void)value;
+    return OA_THREAD_OK;
+}
+
+void *aspace_current(void) {
+    return 0;
+}
+
+unsigned long aspace_translate(void *space, unsigned long va) {
+    (void)space;
+    (void)va;
+    return 0;
+}
+
+unsigned long cpu_flags_save(void) {
+    return 0;
+}
+
+void cpu_flags_restore(unsigned long flags) {
+    (void)flags;
+}
+
 static void reset_state(void) {
     g_current = 0;
     for (int i = 0; i < MAX_TIDS; i++) {
@@ -118,7 +147,7 @@ int main(void) {
 
     /* Queue capacity. */
     futex_init();
-    for (int i = 0; i < 64; i++) {
+    for (int i = 0; i < 512; i++) {
         g_current = 1;
         g_state[1] = 1;
         CHECK(futex_wait(&word, 5) == OA_FUTEX_OK);

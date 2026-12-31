@@ -88,7 +88,18 @@ long __oa_musl_syscall(long nr, long a0, long a1, long a2, long a3,
 
 long __syscall_cp(long n, long a0, long a1, long a2, long a3,
                   long a4, long a5) {
-    return __oa_musl_syscall(n, a0, a1, a2, a3, a4, a5);
+    long c = __oa_musl_cancel_check(n);
+    if (c != 0) {
+        return c;
+    }
+    long r = __oa_musl_syscall(n, a0, a1, a2, a3, a4, a5);
+    if (r == -EINTR) {
+        c = __oa_musl_cancel_check(n);
+        if (c != 0) {
+            return c;
+        }
+    }
+    return r;
 }
 
 long __syscall_ret(unsigned long r) {

@@ -154,7 +154,8 @@ static long oa_mmap_fixed(void *addr, unsigned long len, int prot, int flags,
     }
     unsigned long map_len =
         (len + OA_PAGE_SIZE - 1UL) & ~(OA_PAGE_SIZE - 1UL);
-    if (map_len < len || map_len == 0) {
+    if (map_len < len || map_len == 0 ||
+        map_len > 64UL * 1024UL * 1024UL) {
         return -12;
     }
     /* The EL0 mmap window only supports in-place remapping of a range that
@@ -177,8 +178,8 @@ static long oa_mmap_fixed(void *addr, unsigned long len, int prot, int flags,
             (void)oa_lseek(fd, saved, 0);
             return pos;
         }
-        while (done < len) {
-            long n = oa_read(fd, dst + done, len - done);
+        while (done < map_len) {
+            long n = oa_read(fd, dst + done, map_len - done);
             if (n < 0) {
                 (void)oa_lseek(fd, saved, 0);
                 return n;
@@ -190,8 +191,8 @@ static long oa_mmap_fixed(void *addr, unsigned long len, int prot, int flags,
         }
         (void)oa_lseek(fd, saved, 0);
     }
-    if (done < len) {
-        memset(dst + done, 0, len - done);
+    if (done < map_len) {
+        memset(dst + done, 0, map_len - done);
     }
     int target_prot = prot ? prot : (OA_PROT_READ | OA_PROT_WRITE);
     if (target_prot != (OA_PROT_READ | OA_PROT_WRITE)) {
@@ -212,7 +213,7 @@ __attribute__((weak)) long oa_mmap_native(void *addr, unsigned long len,
     (void)flags;
     (void)fd;
     (void)off;
-    return -95;
+    return -38;
 }
 
 long oa_mmap_ex(void *addr, unsigned long len, int prot, int flags,
@@ -243,7 +244,7 @@ long oa_mmap_ex(void *addr, unsigned long len, int prot, int flags,
         }
     }
     long native = oa_mmap_native(addr, len, prot, flags, fd, off);
-    if (native != -95 && native != -38) {
+    if (native != -38) {
         return native;
     }
     if (fd >= 0) {

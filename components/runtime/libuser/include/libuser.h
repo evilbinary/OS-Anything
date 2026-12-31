@@ -83,8 +83,25 @@
 #define OA_SYS_GETPGID 95
 #define OA_SYS_SETSID 96
 #define OA_SYS_GETSID 97
+#define OA_SYS_SIGMASK 98
+#define OA_SYS_TIMER_CREATE 99
+#define OA_SYS_TIMER_SETTIME 100
+#define OA_SYS_TIMER_GETTIME 101
+#define OA_SYS_TIMER_GETOVERRUN 102
+#define OA_SYS_TIMER_DELETE 103
+#define OA_SYS_THREAD_INTERRUPT 104
+#define OA_SYS_TKILL 105
+#define OA_SYS_SIG_TRAMPOLINE 107
+#define OA_SYS_SIGQUEUE 108
+#define OA_SYS_SIGNAL_TAKE_INFO 109
+#define OA_SYS_SET_EUID 110
+#define OA_SYS_SET_PRIORITY 111
+#define OA_SYS_SET_NOCLDWAIT 112
+#define OA_SYS_YIELD 113
 
 #define OA_MAP_SHARED 1
+#define OA_MAP_PRIVATE 2
+#define OA_MAP_ANONYMOUS 0x20
 
 #define OA_PROT_READ 1
 #define OA_PROT_WRITE 2
@@ -111,6 +128,8 @@
 #define OA_FUTEX_WAIT 0
 #define OA_FUTEX_WAKE 1
 #define OA_FUTEX_WAIT_TIMEOUT 2
+#define OA_FUTEX_PRIVATE 0x100
+#define OA_FUTEX_CANCELED (-125)
 
 #define OA_SIG_DFL 0
 #define OA_SIG_IGN 1
@@ -140,6 +159,10 @@ typedef struct {
     unsigned int mode;
     unsigned int uid;
     unsigned int gid;
+    unsigned long ino;
+    unsigned long atime;
+    unsigned long mtime;
+    unsigned long ctime;
 } oa_stat_t;
 
 typedef struct {
@@ -245,6 +268,18 @@ typedef struct {
     oa_timespec_t it_interval;
     oa_timespec_t it_value;
 } oa_itimerspec_t;
+typedef struct {
+    long mq_flags;
+    long mq_maxmsg;
+    long mq_msgsize;
+    long mq_curmsgs;
+    long __unused[4];
+} oa_mq_attr_t;
+typedef struct {
+    int notify;
+    int signo;
+    int tid;
+} oa_mq_notify_t;
 long oa_timerfd_settime(int fd, int flags, const oa_itimerspec_t *newv,
                         oa_itimerspec_t *oldv);
 long oa_timerfd_gettime(int fd, oa_itimerspec_t *cur);
@@ -258,6 +293,17 @@ void oa_fd_set_nonblock(int fd, int on);
 long oa_read(int fd, void *buf, unsigned long len);
 long oa_pipe(int fds[2]);
 long oa_tee(int src_fd, int dst_fd, unsigned long len, int nonblock);
+long oa_mq_open(const char *name, int flags, int mode,
+                const oa_mq_attr_t *attr);
+long oa_mq_unlink(const char *name);
+long oa_mq_timedsend(int fd, const void *msg, unsigned long len,
+                     unsigned int prio, const oa_timespec_t *abs_timeout);
+long oa_mq_timedreceive(int fd, void *msg, unsigned long len,
+                        unsigned int *prio, const oa_timespec_t *abs_timeout);
+long oa_mq_getattr(int fd, oa_mq_attr_t *attr);
+long oa_mq_setattr(int fd, const oa_mq_attr_t *newattr,
+                   oa_mq_attr_t *oldattr);
+long oa_mq_notify(int fd, const oa_mq_notify_t *sev);
 int oa_fd_poll(int fd);
 long oa_poll(oa_pollfd_t *fds, unsigned long nfds, long timeout_ms);
 long oa_epoll_create1(int flags);
@@ -298,8 +344,16 @@ long oa_raise(int sig);
 long oa_sigsuspend_mask(unsigned long mask);
 long oa_kill_remote(long pid, long sig);
 long oa_sig_remote_take(unsigned long mask, int *sender);
+long oa_sig_remote_take_info(unsigned long mask, oa_siginfo_t *info)
+    __attribute__((__weak__));
+long oa_sigqueue(long pid, long sig, long value);
+long oa_set_euid_sync(long uid);
+long oa_set_sched_priority(long target, long priority);
 int oa_sig_remote_check(void);
 void oa_sig_reset_pending(void);
+unsigned long oa_sig_interrupt_count(void);
+void oa_sig_mask_sync(unsigned long mask) __attribute__((__weak__));
+void oa_nocldwait_sync(int on) __attribute__((__weak__));
 long oa_exec_restore_pending(void);
 unsigned long oa_exec_fd_cursor(int fd);
 void oa_exec_fd_restore(int fd, const char *path, unsigned long cursor);
@@ -336,10 +390,19 @@ long oa_set_tls(unsigned long tls);
 unsigned long oa_get_tls(void);
 long oa_clone(int flags, void (*entry)(void *), void *arg,
               void *stack_top, unsigned long tls);
-long oa_futex_wait(void *uaddr, unsigned int value);
+long oa_clone_tid(int flags, void (*entry)(void *), void *arg,
+                  void *stack_top, unsigned long tls, int *ptid);
+long oa_thread_interrupt(long tid);
+long oa_tkill(long tid, long sig);
+void oa_sig_register_trampoline(unsigned long addr);
+long oa_current_tid(void) __attribute__((__weak__));
+long oa_yield(void);
+int oa_sig_fork_prepare(void);
+void oa_sig_fork_child(int parent_tid);
+long oa_futex_wait(void *uaddr, unsigned int value, int priv);
 long oa_futex_wait_timeout(void *uaddr, unsigned int value,
-                           unsigned long timeout_ms);
-long oa_futex_wake(void *uaddr, int count);
+                           unsigned long timeout_ms, int priv);
+long oa_futex_wake(void *uaddr, int count, int priv);
 long oa_brk(unsigned long addr);
 long oa_sleep_ms(unsigned long ms);
 long oa_getcpu(void);

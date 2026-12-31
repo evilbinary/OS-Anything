@@ -14,8 +14,8 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdarg.h>
-#include <stddef.h>
-#include <stdint.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "libuser.h"
@@ -54,11 +54,6 @@ __attribute__((__weak__)) int strcmp(const char *a, const char *b) {
     return (unsigned char)*a - (unsigned char)*b;
 }
 
-__attribute__((__weak__)) int pthread_cancel(pthread_t thread) {
-    (void)thread;
-    return ENOSYS;
-}
-
 int getpagesize(void) {
     return 4096;
 }
@@ -71,7 +66,7 @@ long sysconf(int name) {
 #endif
 #ifdef _SC_CLK_TCK
     case _SC_CLK_TCK:
-        return 1000;
+        return 100;
 #endif
 #ifdef _SC_NPROCESSORS_ONLN
     case _SC_NPROCESSORS_ONLN:
@@ -95,6 +90,106 @@ long sysconf(int name) {
 #ifdef _SC_PHYS_PAGES
     case _SC_PHYS_PAGES:
         return 65536;
+#endif
+#ifdef _SC_MONOTONIC_CLOCK
+    case _SC_MONOTONIC_CLOCK:
+        return 200809L;
+#endif
+#ifdef _SC_CPUTIME
+    case _SC_CPUTIME:
+        return 200809L;
+#endif
+#ifdef _SC_THREAD_CPUTIME
+    case _SC_THREAD_CPUTIME:
+        return 200809L;
+#endif
+#ifdef _SC_TIMERS
+    case _SC_TIMERS:
+        return 200809L;
+#endif
+#ifdef _SC_REALTIME_SIGNALS
+    case _SC_REALTIME_SIGNALS:
+        return 200809L;
+#endif
+#ifdef _SC_MESSAGE_PASSING
+    case _SC_MESSAGE_PASSING:
+        return 200809L;
+#endif
+#ifdef _SC_SEMAPHORES
+    case _SC_SEMAPHORES:
+        return 200809L;
+#endif
+#ifdef _SC_SHARED_MEMORY_OBJECTS
+    case _SC_SHARED_MEMORY_OBJECTS:
+        return 200809L;
+#endif
+#ifdef _SC_MQ_OPEN_MAX
+    case _SC_MQ_OPEN_MAX:
+        return 8;
+#endif
+#ifdef _SC_MQ_PRIO_MAX
+    case _SC_MQ_PRIO_MAX:
+        return 32768;
+#endif
+#ifdef _SC_ASYNCHRONOUS_IO
+    case _SC_ASYNCHRONOUS_IO:
+        return 200112L;
+#endif
+#ifdef _SC_PRIORITIZED_IO
+    case _SC_PRIORITIZED_IO:
+        return 200112L;
+#endif
+#ifdef _SC_THREAD_PROCESS_SHARED
+    case _SC_THREAD_PROCESS_SHARED:
+        return 200809L;
+#endif
+#ifdef _SC_CLOCK_SELECTION
+    case _SC_CLOCK_SELECTION:
+        return 200809L;
+#endif
+#ifdef _SC_MAPPED_FILES
+    case _SC_MAPPED_FILES:
+        return 200809L;
+#endif
+#ifdef _SC_THREAD_STACK_MIN
+    case _SC_THREAD_STACK_MIN:
+        return 16384;
+#endif
+#ifdef _SC_PRIORITY_SCHEDULING
+    case _SC_PRIORITY_SCHEDULING:
+        return 200809L;
+#endif
+#ifdef _SC_THREAD_PRIORITY_SCHEDULING
+    case _SC_THREAD_PRIORITY_SCHEDULING:
+        return 200809L;
+#endif
+#ifdef _SC_THREAD_ATTR_STACKSIZE
+    case _SC_THREAD_ATTR_STACKSIZE:
+        return 200809L;
+#endif
+#ifdef _SC_THREAD_ATTR_STACKADDR
+    case _SC_THREAD_ATTR_STACKADDR:
+        return 200809L;
+#endif
+#ifdef _SC_SEM_NSEMS_MAX
+    case _SC_SEM_NSEMS_MAX:
+        return 256;
+#endif
+#ifdef _SC_SIGQUEUE_MAX
+    case _SC_SIGQUEUE_MAX:
+        return 128;
+#endif
+#ifdef _SC_MEMLOCK
+    case _SC_MEMLOCK:
+        return 200809L;
+#endif
+#ifdef _SC_TIMER_MAX
+    case _SC_TIMER_MAX:
+        return 32;
+#endif
+#ifdef _SC_VERSION
+    case _SC_VERSION:
+        return 200809L;
 #endif
     default:
         errno = EINVAL;
@@ -147,9 +242,25 @@ void __oa_musl_syscall_stub(const char *name, long nr, long a0, long a1,
 }
 
 const unsigned char *__map_file(const char *pathname, size_t *size) {
-    (void)pathname;
-    (void)size;
-    return 0;
+    if (!pathname || !size) {
+        return 0;
+    }
+    int fd = open(pathname, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+        return 0;
+    }
+    struct stat st;
+    if (fstat(fd, &st) < 0 || !S_ISREG(st.st_mode) || st.st_size <= 0) {
+        close(fd);
+        return 0;
+    }
+    void *map = mmap(0, (size_t)st.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
+    close(fd);
+    if (map == MAP_FAILED) {
+        return 0;
+    }
+    *size = (size_t)st.st_size;
+    return (const unsigned char *)map;
 }
 
 
@@ -166,6 +277,7 @@ static struct {
 /* Minimal initial DTV (module count 0) so the dynamic linker can install
  * TLS modules at dlopen() time via install_new_tls(). */
 static uintptr_t g_oa_main_dtv[1];
+static size_t g_oa_auxv[2];
 
 extern char **__environ;
 
@@ -206,9 +318,14 @@ void __oa_musl_init(long argc, char **argv, char **envp) {
     libc.tls_head = 0;
     libc.tls_align = 16;
     libc.tls_size = sizeof(g_oa_main_tls) - sizeof(struct pthread);
+    g_oa_auxv[0] = 0;
+    g_oa_auxv[1] = 0;
+    libc.auxv = g_oa_auxv;
     g_oa_main_dtv[0] = 0;
     g_oa_main_tls.pt.dtv = g_oa_main_dtv;
     (void)__init_tp(&g_oa_main_tls.pt);
+    extern void oa_sig_async_trampoline(void);
+    oa_sig_register_trampoline((unsigned long)&oa_sig_async_trampoline);
     g_oa_main_tls.pt.tsd = (void **)__pthread_tsd_main;
     (void)oa_set_tls((unsigned long)TP_ADJ(&g_oa_main_tls.pt));
     if (oa_exec_restore_pending() > 0) {
@@ -255,14 +372,15 @@ int __clone(int (*func)(void *), void *stack, int flags, void *arg, ...) {
     int *ctid = va_arg(ap, int *);
     (void)ctid;
     va_end(ap);
-    long tid = oa_clone(OA_CLONE_DETACHED, (void (*)(void *))func, arg,
-                        stack, (unsigned long)tls);
+    long tid = oa_clone_tid(OA_CLONE_DETACHED, (void (*)(void *))func, arg,
+                            stack, (unsigned long)tls, ptid);
     if (tid <= 0) {
         return tid < 0 ? (int)tid : -11;
     }
-    if (ptid) {
+    if (ptid && *ptid == 0) {
         *ptid = (int)tid;
     }
+    __oa_musl_thread_register((int)tid);
     return (int)tid;
 }
 
@@ -272,10 +390,15 @@ void __unmapself_finish(void *base, unsigned long size)
     __attribute__((noreturn, visibility("hidden")));
 void __oa_musl_clear_child_tid(void) {
     __thread_list_lock = 0;
+    (void)oa_futex_wake((void *)&__thread_list_lock, 1, 1);
 }
 
 void __unmapself_finish(void *base, unsigned long size) {
-    (void)oa_munmap(base, size);
+    /* Keep the top page (TCB) mapped so stale pthread_t checks can
+     * report EINVAL instead of faulting on unmapped memory. */
+    if (size > 4096UL) {
+        (void)oa_munmap(base, size - 4096UL);
+    }
     __oa_musl_clear_child_tid();
     for (;;) {
         (void)oa_exit(0);
@@ -294,4 +417,43 @@ __asm__(
     "    and x2, x2, #-16\n"
     "    mov sp, x2\n"
     "    b __unmapself_finish\n"
+);
+
+extern void oa_sig_async_dispatch(void);
+
+__asm__(
+    ".text\n"
+    ".global oa_sig_async_trampoline\n"
+    ".type oa_sig_async_trampoline,%function\n"
+    "oa_sig_async_trampoline:\n"
+    "    sub sp, sp, #176\n"
+    "    stp x0, x1, [sp, #0]\n"
+    "    stp x2, x3, [sp, #16]\n"
+    "    stp x4, x5, [sp, #32]\n"
+    "    stp x6, x7, [sp, #48]\n"
+    "    stp x8, x9, [sp, #64]\n"
+    "    stp x10, x11, [sp, #80]\n"
+    "    stp x12, x13, [sp, #96]\n"
+    "    stp x14, x15, [sp, #112]\n"
+    "    stp x16, x17, [sp, #128]\n"
+    "    stp x18, x29, [sp, #144]\n"
+    "    str x30, [sp, #160]\n"
+    "    bl oa_sig_async_dispatch\n"
+    "    ldr x30, [sp, #160]\n"
+    "    ldp x18, x29, [sp, #144]\n"
+    "    ldp x16, x17, [sp, #128]\n"
+    "    ldp x14, x15, [sp, #112]\n"
+    "    ldp x12, x13, [sp, #96]\n"
+    "    ldp x10, x11, [sp, #80]\n"
+    "    ldp x8, x9, [sp, #64]\n"
+    "    ldp x6, x7, [sp, #48]\n"
+    "    ldp x4, x5, [sp, #32]\n"
+    "    ldp x2, x3, [sp, #16]\n"
+    "    ldp x0, x1, [sp, #0]\n"
+    "    add sp, sp, #176\n"
+    "    mov x0, #106\n"
+    "    mov x1, #0\n"
+    "    svc #0\n"
+    "    b .\n"
+    ".size oa_sig_async_trampoline, .-oa_sig_async_trampoline\n"
 );

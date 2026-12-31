@@ -26,6 +26,7 @@
 |---|---|---|
 | `process` | `process.v1` | 旧单线程进程表；baremetal/microkernel 既有路径，保持不变 |
 | `process-mt` | `process-mt.v1` | 基于 `thread.v1` 的多线程进程层；PID 同时作为 TGID，管理进程资源、线程组创建/join/TLS、阻塞 wait、事件/休眠 |
+| `signal-mt` | `signal-mt.v1` | 多线程信号状态层：按进程/线程维护 pending/blocked/sigqueue、send/take/deliverable 与 create/fork/exec/exit 生命周期接口 |
 | `thread` | `thread.v1` | 线程表：TID/TGID、context、内核栈、TLS、detach/join/reap、clone |
 | `sched` (`components/core/sched`) | `sched.v1` | 旧 PID 级调度策略（教学 FIFO/RR + per-CPU PID 轮转），供 baremetal/microkernel 使用 |
 | `sched-thread` (`components/core/sched-thread`) | `sched-thread.v1` | TID 级 per-CPU 轮转策略，供 `kernel-pro` 使用 |
@@ -39,7 +40,8 @@
   提供 `process.v1` 和 `process-mt.v1` 两个进程模型（除非只是并存做测试）。
 - `thread` 只管理执行状态，不管理文件描述符、信号等进程资源。
 - `process-mt` 依赖 `thread.v1`，不直接操作 `context.v1` 创建执行流；进程退出通过
-  `thread_exit_group(tgid)` 标记同组线程。
+  `thread_exit_group(tgid)` 标记同组线程。信号状态与队列由独立 `signal-mt` 管理，
+  `process-mt` 只在创建/fork/退出等生命周期事件中调用 `signal-mt.v1`。
 - `baremetal` 不引入线程；`monolithic` 的线程路径使用 `thread + sched-thread`。
 
 ## 内核基础服务

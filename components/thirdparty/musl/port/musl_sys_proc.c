@@ -31,9 +31,44 @@
 
 #include "libc.h"
 #include "libuser.h"
+#include "libuser_fd.h"
 #include "musl_internal.h"
 
+static int musl_cpu_clock_class(int clk) {
+    if (clk == CLOCK_PROCESS_CPUTIME_ID) {
+        return 1;
+    }
+    if (clk == CLOCK_THREAD_CPUTIME_ID) {
+        return 2;
+    }
+    if (clk < 0) {
+        long long v = (long long)clk;
+        if ((v - 2) % 8 == 0) {
+            long long pid = -((v - 2) / 8) - 1;
+            if (pid >= 0) {
+                return 1;
+            }
+        }
+        if ((v - 6) % 8 == 0) {
+            long long tid = -((v - 6) / 8) - 1;
+            if (tid > 0) {
+                return 2;
+            }
+        }
+    }
+    return 0;
+}
+
 long long musl_clock_ms_for(int clk) {
+    int cls = musl_cpu_clock_class(clk);
+    if (cls != 0) {
+        long long now = oa_clock_ms();
+        if (now < 0) {
+            return now;
+        }
+        extern long long __oa_musl_cpu_clock_ms(int cls);
+        return __oa_musl_cpu_clock_ms(cls);
+    }
     return oa_clock_ms_for(clk);
 }
 
@@ -90,6 +125,11 @@ static long musl_setrlimit_common(int resource, const struct rlimit *in) {
     return 0;
 }
 
+unsigned long long __oa_musl_memlock_cur(void) {
+    musl_rlimits_init();
+    return (unsigned long long)g_musl_rlimits[RLIMIT_MEMLOCK].rlim_cur;
+}
+
 static unsigned long long g_musl_rng_state;
 static long musl_random_fill(void *buf, unsigned long len, unsigned int flags) {
     if (!buf && len) {
@@ -121,7 +161,373 @@ static unsigned long g_musl_affinity = 1;
 static int g_musl_nice;
 static int g_musl_policy = SCHED_OTHER;
 static int g_musl_priority;
+static unsigned int g_musl_uid;
+static unsigned int g_musl_euid;
+static unsigned int g_musl_suid;
+static unsigned int g_musl_gid;
+static unsigned int g_musl_egid;
+static unsigned int g_musl_sgid;
+
+unsigned int __oa_musl_euid(void) {
+    return g_musl_euid;
+}
+
+#define OA_MUSL_SCHED_SLOTS 128
+#define OA_MUSL_SCHED_MAGIC 0x44454853U
+typedef struct {
+    int id;
+    int owner_pid;
+    int policy;
+    int priority;
+    long long start_ms;
+} musl_sched_entry_t;
+
+typedef struct {
+    volatile unsigned int magic;
+    volatile int owner_pgid;
+    volatile int lock;
+    musl_sched_entry_t entries[OA_MUSL_SCHED_SLOTS];
+} musl_sched_shared_t;
+
+static musl_sched_shared_t *g_musl_sched_shared;
+static musl_sched_shared_t g_musl_sched_local;
+static long long g_musl_proc_start_ms;
+static int g_musl_proc_start_pid;
+
+static musl_sched_entry_t *musl_sched_find(int id);
+static musl_sched_entry_t *musl_sched_alloc(int id, int owner_pid,
+                                            int policy, int priority);
+
+static musl_sched_shared_t *musl_sched_state(void) {
+    if (g_musl_sched_shared) {
+        return g_musl_sched_shared;
+    }
+    musl_sched_shared_t *st = 0;
+    long fd = oa_open("/tmp/.oa_sched_state",
+                      OA_O_CREAT | OA_O_RDWR, 0600);
+    if (fd >= 0) {
+        oa_stat_t sb;
+        if (oa_fstat((int)fd, &sb) == 0 &&
+            sb.size < sizeof(musl_sched_shared_t)) {
+            (void)oa_ftruncate((int)fd, sizeof(musl_sched_shared_t));
+        }
+        long addr = oa_mmap_shared((int)fd, sizeof(musl_sched_shared_t), 0,
+                                   OA_PROT_READ | OA_PROT_WRITE);
+        (void)oa_close((int)fd);
+        if (addr > 0) {
+            st = (musl_sched_shared_t *)(unsigned long)addr;
+        }
+    }
+    if (!st) {
+        st = &g_musl_sched_local;
+    }
+    int pgid = (int)oa_getpgid(0);
+    if (pgid <= 0) {
+        pgid = (int)oa_getpid();
+    }
+    if (__atomic_load_n(&st->magic, __ATOMIC_ACQUIRE) !=
+            OA_MUSL_SCHED_MAGIC ||
+        __atomic_load_n(&st->owner_pgid, __ATOMIC_ACQUIRE) != pgid) {
+        unsigned char *raw = (unsigned char *)st;
+        for (unsigned long i = sizeof(st->magic) + sizeof(st->owner_pgid) +
+                                   sizeof(st->lock);
+             i < sizeof(*st); i++) {
+            raw[i] = 0;
+        }
+        __atomic_store_n(&st->owner_pgid, pgid, __ATOMIC_RELEASE);
+        __atomic_store_n(&st->magic, OA_MUSL_SCHED_MAGIC, __ATOMIC_RELEASE);
+    }
+    g_musl_sched_shared = st;
+    return st;
+}
+
+long long __oa_musl_cpu_clock_ms(int cls) {
+    long long now = oa_clock_ms();
+    if (now < 0) {
+        return now;
+    }
+    if (cls == 1) {
+        int pid = (int)oa_getpid();
+        if (g_musl_proc_start_pid != pid || g_musl_proc_start_ms <= 0) {
+            g_musl_proc_start_pid = pid;
+            g_musl_proc_start_ms = now;
+        }
+        long long delta = now - g_musl_proc_start_ms;
+        return delta < 0 ? 0 : delta;
+    }
+    int tid = (int)oa_gettid();
+    musl_sched_entry_t *e = musl_sched_find(tid);
+    if (!e) {
+        e = musl_sched_alloc(tid, (int)oa_getpid(), g_musl_policy,
+                             g_musl_priority);
+    }
+    if (!e) {
+        return 0;
+    }
+    if (e->start_ms <= 0) {
+        e->start_ms = now;
+    }
+    long long delta = now - e->start_ms;
+    return delta < 0 ? 0 : delta;
+}
+
+static musl_sched_entry_t *musl_sched_find(int id) {
+    if (id <= 0) {
+        return 0;
+    }
+    musl_sched_shared_t *st = musl_sched_state();
+    for (int i = 0; i < OA_MUSL_SCHED_SLOTS; i++) {
+        if (st->entries[i].id == id) {
+            return &st->entries[i];
+        }
+    }
+    return 0;
+}
+
+static musl_sched_entry_t *musl_sched_alloc(int id, int owner_pid,
+                                            int policy, int priority) {
+    musl_sched_entry_t *existing = musl_sched_find(id);
+    if (existing) {
+        return existing;
+    }
+    musl_sched_shared_t *st = musl_sched_state();
+    for (int i = 0; i < OA_MUSL_SCHED_SLOTS; i++) {
+        if (st->entries[i].id == 0) {
+            st->entries[i].owner_pid = owner_pid;
+            st->entries[i].policy = policy;
+            st->entries[i].priority = priority;
+            st->entries[i].start_ms = 0;
+            __atomic_store_n(&st->entries[i].id, id, __ATOMIC_RELEASE);
+            return &st->entries[i];
+        }
+    }
+    return 0;
+}
+
+static void musl_sched_propagate(int owner_pid, int policy, int priority,
+                                 int update_policy) {
+    if (owner_pid <= 0) {
+        return;
+    }
+    musl_sched_shared_t *st = musl_sched_state();
+    for (int i = 0; i < OA_MUSL_SCHED_SLOTS; i++) {
+        if (st->entries[i].id == 0 ||
+            st->entries[i].owner_pid != owner_pid) {
+            continue;
+        }
+        if (update_policy) {
+            st->entries[i].policy = policy;
+        }
+        st->entries[i].priority = priority;
+    }
+}
+
+static int musl_sched_id(long pid) {
+    if (pid == 0) {
+        return (int)oa_getpid();
+    }
+    return (int)pid;
+}
+
+static musl_sched_entry_t *musl_sched_default_entry(int id) {
+    int policy = g_musl_policy;
+    int priority = 0;
+    int cur_pid = (int)oa_getpid();
+    int cur_tid = (int)oa_gettid();
+    musl_sched_entry_t *pe = musl_sched_find(cur_pid);
+    if (pe) {
+        policy = pe->policy;
+        priority = pe->priority;
+    }
+    int owner = (id == cur_tid || id == cur_pid) ? cur_pid : id;
+    return musl_sched_alloc(id, owner, policy, priority);
+}
+
+static int musl_sched_target_exists(int id) {
+    if (id <= 0) {
+        return 0;
+    }
+    int cur_pid = (int)oa_getpid();
+    int cur_tid = (int)oa_gettid();
+    if (id == cur_pid || id == cur_tid) {
+        return 1;
+    }
+    if (musl_sched_find(id)) {
+        return 1;
+    }
+    if (oa_tkill(id, 0) == 0) {
+        return 1;
+    }
+    return oa_kill(id, 0) == 0;
+}
+
+void __oa_musl_thread_register(int tid) {
+    if (tid <= 0) {
+        return;
+    }
+    int cur_tid = (int)oa_gettid();
+    musl_sched_entry_t *parent = musl_sched_find(cur_tid);
+    if (!parent) {
+        parent = musl_sched_find((int)oa_getpid());
+    }
+    int policy = parent ? parent->policy : g_musl_policy;
+    int priority = parent ? parent->priority : g_musl_priority;
+    musl_sched_entry_t *e = musl_sched_alloc(tid, (int)oa_getpid(),
+                                             policy, priority);
+    if (e) {
+        e->owner_pid = (int)oa_getpid();
+        e->start_ms = oa_clock_ms();
+    }
+}
+
+#ifndef SCHED_SPORADIC
+#define SCHED_SPORADIC 7
+#endif
+#define OA_SCHED_MAGIC 0x53434844
+#define OA_SCHED_SS_REPL_MAX 5
+
+struct oa_sched_param_ext {
+    int priority;
+    int low_priority;
+    long repl_sec;
+    long repl_nsec;
+    long budget_sec;
+    long budget_nsec;
+    int max_repl;
+    int magic;
+};
+
+static int musl_sched_policy_valid(int policy) {
+    return policy == SCHED_OTHER || policy == SCHED_FIFO ||
+           policy == SCHED_RR || policy == SCHED_SPORADIC;
+}
+
+static int musl_sched_priority_valid(int policy, int priority) {
+    if (policy == SCHED_FIFO || policy == SCHED_RR) {
+        return priority >= 1 && priority <= 99;
+    }
+    if (policy == SCHED_SPORADIC) {
+        return priority >= 0 && priority <= 99;
+    }
+    if (policy == SCHED_OTHER) {
+        return priority == 0;
+    }
+    return 0;
+}
+
+static int musl_ts_valid(long sec, long nsec) {
+    return sec >= 0 && nsec >= 0 && nsec < 1000000000L;
+}
+
+static int musl_sched_extra_valid(const struct sched_param *param,
+                                  int policy) {
+    const struct oa_sched_param_ext *x =
+        (const struct oa_sched_param_ext *)param;
+    int strict = x->magic == OA_SCHED_MAGIC;
+    if (policy != SCHED_SPORADIC && !strict) {
+        return 1;
+    }
+    if (x->low_priority < 0 || x->low_priority > 99) {
+        return 0;
+    }
+    if (!musl_ts_valid(x->repl_sec, x->repl_nsec) ||
+        !musl_ts_valid(x->budget_sec, x->budget_nsec)) {
+        return 0;
+    }
+    if ((x->repl_sec || x->repl_nsec || x->budget_sec ||
+         x->budget_nsec) &&
+        (x->repl_sec < x->budget_sec ||
+         (x->repl_sec == x->budget_sec &&
+          x->repl_nsec < x->budget_nsec))) {
+        return 0;
+    }
+    if (x->max_repl < 1 || x->max_repl > OA_SCHED_SS_REPL_MAX) {
+        return 0;
+    }
+    return 1;
+}
+#define OA_MUSL_TIMER_SLOTS 32
+static int g_musl_timer_clock[OA_MUSL_TIMER_SLOTS];
 static struct itimerval g_musl_itimer[3];
+static int g_musl_itimer_id[3];
+static long long g_musl_itimer_deadline[3];
+static long long g_musl_itimer_interval[3];
+
+static long long musl_tv_ms(long long sec, long long usec) {
+    if (sec < 0 || usec < 0 || usec >= 1000000LL) {
+        return -1;
+    }
+    return sec * 1000LL + (usec + 999LL) / 1000LL;
+}
+
+static void musl_ms_tv(long long ms, struct timeval *tv) {
+    if (ms < 0) {
+        ms = 0;
+    }
+    tv->tv_sec = (time_t)(ms / 1000LL);
+    tv->tv_usec = (suseconds_t)((ms % 1000LL) * 1000LL);
+}
+
+static void musl_itimer_fill(int which, struct itimerval *out) {
+    memset(out, 0, sizeof(*out));
+    if (g_musl_itimer_id[which] <= 0) {
+        return;
+    }
+    long long now = oa_clock_ms();
+    long long left = g_musl_itimer_deadline[which] - now;
+    if (left < 0) {
+        left = 0;
+    }
+    musl_ms_tv(left, &out->it_value);
+    musl_ms_tv(g_musl_itimer_interval[which], &out->it_interval);
+}
+
+static long musl_itimer_set(int which, const struct itimerval *in) {
+    long long vms = musl_tv_ms((long long)in->it_value.tv_sec,
+                               (long long)in->it_value.tv_usec);
+    long long ims = musl_tv_ms((long long)in->it_interval.tv_sec,
+                               (long long)in->it_interval.tv_usec);
+    if (vms < 0 || ims < 0) {
+        return -EINVAL;
+    }
+    static const int signs[3] = {SIGALRM, SIGVTALRM, SIGPROF};
+    if (vms > 0 && g_musl_itimer_id[which] <= 0) {
+        long id = oa_syscall6(OA_SYS_TIMER_CREATE, CLOCK_MONOTONIC, 0,
+                              signs[which], 0, 0, 0);
+        if (id < 0) {
+            return id;
+        }
+        g_musl_itimer_id[which] = (int)id;
+        if (id >= 1 && id < OA_MUSL_TIMER_SLOTS) {
+            g_musl_timer_clock[id] = CLOCK_MONOTONIC + 1;
+        }
+    }
+    int id = g_musl_itimer_id[which];
+    if (id > 0) {
+        int has_value = vms > 0;
+        long long arm_vms = has_value ? vms : 0;
+        if (has_value && arm_vms <= 0) {
+            arm_vms = 1;
+        }
+        long long now = oa_clock_ms();
+        long rc = oa_syscall6(OA_SYS_TIMER_SETTIME, id, 0, has_value,
+                              arm_vms, ims, now);
+        if (rc < 0) {
+            return rc;
+        }
+        if (has_value) {
+            g_musl_itimer_deadline[which] = now + vms;
+            g_musl_itimer_interval[which] = ims;
+            g_musl_itimer[which] = *in;
+        } else {
+            g_musl_itimer_id[which] = 0;
+            g_musl_itimer_deadline[which] = 0;
+            g_musl_itimer_interval[which] = 0;
+            memset(&g_musl_itimer[which], 0, sizeof(g_musl_itimer[which]));
+        }
+    }
+    return 0;
+}
 static char g_musl_hostname[64] = "oa";
 static char g_musl_domainname[64] = "(none)";
 static char g_musl_prctl_name[16] = "init";
@@ -401,7 +807,8 @@ static long musl_do_waitid(int which, int pid, void *infop, int options,
         return -EINVAL;
     }
     int status = 0;
-    long rc = oa_waitpid(target, &status, (options & WNOHANG) != 0);
+    long rc = oa_waitpid(target, &status,
+                         options & (WNOHANG | WSTOPPED | WCONTINUED));
     if (rc < 0) {
         return rc;
     }
@@ -464,6 +871,9 @@ static long musl_process_madvise_impl(int pidfd, const struct iovec *iov,
 
 
 static int musl_clock_valid(int clk) {
+    if (musl_cpu_clock_class(clk) != 0) {
+        return 1;
+    }
     switch (clk) {
     case CLOCK_REALTIME:
     case CLOCK_MONOTONIC:
@@ -494,8 +904,38 @@ static int musl_clock_valid(int clk) {
 }
 
 static int musl_sleep_clock_valid(int clk) {
-    return musl_clock_valid(clk) && clk != CLOCK_PROCESS_CPUTIME_ID &&
-           clk != CLOCK_THREAD_CPUTIME_ID;
+    return musl_clock_valid(clk) && musl_cpu_clock_class(clk) == 0;
+}
+
+struct oa_musl_ksigevent {
+    union sigval sigev_value;
+    int sigev_signo;
+    int sigev_notify;
+    int sigev_tid;
+};
+
+static long long musl_ts_ms_ceil(long long sec, long long nsec) {
+    if (sec > (0x7fffffffffffffffLL - 999LL) / 1000LL) {
+        return 0x7fffffffffffffffLL;
+    }
+    if (sec < (-0x7fffffffffffffffLL) / 1000LL) {
+        return -0x7fffffffffffffffLL;
+    }
+    return sec * 1000LL + (nsec + 999999LL) / 1000000LL;
+}
+
+static void musl_timer_fill_its(struct itimerspec *out,
+                                const long long ms[2]) {
+    long long value = ms[0] < 0 ? 0 : ms[0];
+    long long interval = ms[1] < 0 ? 0 : ms[1];
+    out->it_value.tv_sec = (time_t)(value / 1000LL);
+    out->it_value.tv_nsec = (long)((value % 1000LL) * 1000000LL);
+    out->it_interval.tv_sec = (time_t)(interval / 1000LL);
+    out->it_interval.tv_nsec = (long)((interval % 1000LL) * 1000000LL);
+}
+
+static int musl_timer_id_valid(long id) {
+    return id >= 1 && id < OA_MUSL_TIMER_SLOTS;
 }
 
 static int g_times_pid;
@@ -670,7 +1110,7 @@ long musl_sys_proc(long nr, long a0, long a1, long a2, long a3,
         return 0;
     }
     case SYS_sched_yield:
-        return 0;
+        return oa_yield();
     case SYS_uname: {
         struct utsname *u = (struct utsname *)(unsigned long)a0;
         if (!u) {
@@ -704,6 +1144,11 @@ long musl_sys_proc(long nr, long a0, long a1, long a2, long a3,
             long rc = oa_fork();
             if (rc == 0) {
                 memset(g_musl_itimer, 0, sizeof(g_musl_itimer));
+                for (int wi = 0; wi < 3; wi++) {
+                    g_musl_itimer_id[wi] = 0;
+                    g_musl_itimer_deadline[wi] = 0;
+                    g_musl_itimer_interval[wi] = 0;
+                }
                 g_times_pid = 0;
                 g_times_child_ticks = 0;
             }
@@ -713,7 +1158,7 @@ long musl_sys_proc(long nr, long a0, long a1, long a2, long a3,
     case SYS_wait4: {
         int options = (int)a2;
         long rc = oa_waitpid((long)a0, (int *)(unsigned long)a1,
-                             (options & 1) != 0);
+                             options);
         if (rc > 0) {
             musl_times_reset_if_needed((int)oa_getpid());
             g_times_child_ticks += 10;
@@ -767,29 +1212,154 @@ long musl_sys_proc(long nr, long a0, long a1, long a2, long a3,
         return value >= 0 ? value : 1;
     }
     case SYS_getuid:
-        return oa_getuid();
+        return (long)g_musl_uid;
     case SYS_geteuid:
-        return oa_geteuid();
+        return (long)g_musl_euid;
     case SYS_getgid:
-        return oa_getgid();
+        return (long)g_musl_gid;
     case SYS_getegid:
-        return oa_getegid();
+        return (long)g_musl_egid;
     case SYS_exit:
         __oa_musl_clear_child_tid();
-        (void)oa_exit((int)a0);
+        (void)oa_exit((int)(a0 & 0xff));
         return 0;
     case SYS_exit_group:
-        (void)oa_exit_group((int)a0);
+        oa_virtual_fds_close_all();
+        (void)oa_exit_group((int)(a0 & 0xff));
         return 0;
-    case SYS_setregid:
-    case SYS_setgid:
-    case SYS_setreuid:
-    case SYS_setuid:
-    case SYS_setresuid:
-    case SYS_setresgid:
-    case SYS_setfsuid:
-    case SYS_setfsgid:
+    case SYS_setuid: {
+        unsigned int v = (unsigned int)a0;
+        if (g_musl_euid == 0) {
+            g_musl_uid = v;
+            g_musl_euid = v;
+            g_musl_suid = v;
+            (void)oa_set_euid_sync((long)v);
+            return 0;
+        }
+        if (v == g_musl_uid || v == g_musl_suid) {
+            g_musl_euid = v;
+            (void)oa_set_euid_sync((long)v);
+            return 0;
+        }
+        return -EPERM;
+    }
+    case SYS_setgid: {
+        unsigned int v = (unsigned int)a0;
+        if (g_musl_egid == 0) {
+            g_musl_gid = v;
+            g_musl_egid = v;
+            g_musl_sgid = v;
+            return 0;
+        }
+        if (v == g_musl_gid || v == g_musl_sgid) {
+            g_musl_egid = v;
+            return 0;
+        }
+        return -EPERM;
+    }
+    case SYS_setresuid: {
+        long ru = (long)(int)a0;
+        long eu = (long)(int)a1;
+        long su = (long)(int)a2;
+        unsigned int nr = ru < 0 ? g_musl_uid : (unsigned int)ru;
+        unsigned int ne = eu < 0 ? g_musl_euid : (unsigned int)eu;
+        unsigned int ns = su < 0 ? g_musl_suid : (unsigned int)su;
+        if (g_musl_euid != 0) {
+            unsigned int vals[3] = {g_musl_uid, g_musl_euid, g_musl_suid};
+            int ok = 0;
+            int want[3] = {nr == g_musl_uid, ne == g_musl_euid,
+                           ns == g_musl_suid};
+            if (ru < 0 && su < 0 &&
+                (ne == g_musl_uid || ne == g_musl_euid || ne == g_musl_suid)) {
+                ok = 1;
+            }
+            for (int i = 0; i < 3 && !ok; i++) {
+                for (int j = 0; j < 3; j++) {
+                    if (want[i] && vals[j] == (i == 0 ? nr : (i == 1 ? ne : ns))) {
+                        ok = 1;
+                        break;
+                    }
+                }
+            }
+            if (!ok) {
+                return -EPERM;
+            }
+        }
+        g_musl_uid = nr;
+        g_musl_euid = ne;
+        g_musl_suid = ns;
+        (void)oa_set_euid_sync((long)ne);
         return 0;
+    }
+    case SYS_setresgid: {
+        long rg = (long)(int)a0;
+        long eg = (long)(int)a1;
+        long sg = (long)(int)a2;
+        unsigned int nr = rg < 0 ? g_musl_gid : (unsigned int)rg;
+        unsigned int ne = eg < 0 ? g_musl_egid : (unsigned int)eg;
+        unsigned int ns = sg < 0 ? g_musl_sgid : (unsigned int)sg;
+        if (g_musl_egid != 0) {
+            if (!((rg < 0 || nr == g_musl_gid) &&
+                  (eg < 0 || ne == g_musl_gid || ne == g_musl_egid ||
+                   ne == g_musl_sgid) &&
+                  (sg < 0 || ns == g_musl_sgid))) {
+                return -EPERM;
+            }
+        }
+        g_musl_gid = nr;
+        g_musl_egid = ne;
+        g_musl_sgid = ns;
+        return 0;
+    }
+    case SYS_setreuid: {
+        long ru = (long)(int)a0;
+        long eu = (long)(int)a1;
+        if (g_musl_euid != 0) {
+            unsigned int nr = ru < 0 ? g_musl_uid : (unsigned int)ru;
+            unsigned int ne = eu < 0 ? g_musl_euid : (unsigned int)eu;
+            if (!((ru < 0 || nr == g_musl_uid || nr == g_musl_euid) &&
+                  (eu < 0 || ne == g_musl_uid || ne == g_musl_euid ||
+                   ne == g_musl_suid))) {
+                return -EPERM;
+            }
+        }
+        if (a0 >= 0) {
+            g_musl_uid = (unsigned int)a0;
+        }
+        if (a1 >= 0) {
+            g_musl_euid = (unsigned int)a1;
+            g_musl_suid = (unsigned int)a1;
+        }
+        (void)oa_set_euid_sync((long)g_musl_euid);
+        return 0;
+    }
+    case SYS_setregid: {
+        if (a0 >= 0) {
+            g_musl_gid = (unsigned int)a0;
+        }
+        if (a1 >= 0) {
+            g_musl_egid = (unsigned int)a1;
+            g_musl_sgid = (unsigned int)a1;
+        }
+        return 0;
+    }
+    case SYS_setfsuid: {
+        long old = (long)g_musl_euid;
+        if (g_musl_euid == 0 || (long)a0 == (long)g_musl_uid ||
+            (long)a0 == (long)g_musl_euid || (long)a0 == (long)g_musl_suid) {
+            g_musl_euid = (unsigned int)a0;
+            (void)oa_set_euid_sync((long)g_musl_euid);
+        }
+        return old;
+    }
+    case SYS_setfsgid: {
+        long old = (long)g_musl_egid;
+        if (g_musl_egid == 0 || (long)a0 == (long)g_musl_gid ||
+            (long)a0 == (long)g_musl_egid || (long)a0 == (long)g_musl_sgid) {
+            g_musl_egid = (unsigned int)a0;
+        }
+        return old;
+    }
     case SYS_getresuid:
     case SYS_getresgid: {
         unsigned int *x = (unsigned int *)(unsigned long)a0;
@@ -798,9 +1368,15 @@ long musl_sys_proc(long nr, long a0, long a1, long a2, long a3,
         if (!x || !y || !z) {
             return -EFAULT;
         }
-        *x = 0;
-        *y = 0;
-        *z = 0;
+        if (nr == SYS_getresuid) {
+            *x = g_musl_uid;
+            *y = g_musl_euid;
+            *z = g_musl_suid;
+        } else {
+            *x = g_musl_gid;
+            *y = g_musl_egid;
+            *z = g_musl_sgid;
+        }
         return 0;
     }
     case SYS_getgroups: {
@@ -940,7 +1516,7 @@ long musl_sys_proc(long nr, long a0, long a1, long a2, long a3,
         if (!out) {
             return -EFAULT;
         }
-        *out = g_musl_itimer[which];
+        musl_itimer_fill(which, out);
         return 0;
     }
     case SYS_setitimer: {
@@ -955,10 +1531,124 @@ long musl_sys_proc(long nr, long a0, long a1, long a2, long a3,
             return -EFAULT;
         }
         if (old) {
-            *old = g_musl_itimer[which];
+            musl_itimer_fill(which, old);
         }
-        g_musl_itimer[which] = *in;
+        long rc = musl_itimer_set(which, in);
+        return rc < 0 ? rc : 0;
+    }
+    case SYS_timer_create: {
+        int clk = (int)a0;
+        const struct oa_musl_ksigevent *sev =
+            (const struct oa_musl_ksigevent *)(unsigned long)a1;
+        int *out = (int *)(unsigned long)a2;
+        if (!out) {
+            return -EFAULT;
+        }
+        int notify = 0;
+        int signo = SIGALRM;
+        int tid = 0;
+        if (sev) {
+            notify = sev->sigev_notify;
+            signo = sev->sigev_signo;
+            tid = sev->sigev_tid;
+        }
+        long id = oa_syscall6(OA_SYS_TIMER_CREATE, clk, notify,
+                              signo, tid, 0, 0);
+        if (id < 0) {
+            return id;
+        }
+        if (musl_timer_id_valid(id)) {
+            g_musl_timer_clock[id] = clk + 1;
+        }
+        *out = (int)id;
         return 0;
+    }
+    case SYS_timer_settime: {
+        long id = a0;
+        int flags = (int)a1;
+        const struct itimerspec *val =
+            (const struct itimerspec *)(unsigned long)a2;
+        struct itimerspec *old =
+            (struct itimerspec *)(unsigned long)a3;
+        if (!val) {
+            return -EFAULT;
+        }
+        if ((flags & ~TIMER_ABSTIME) != 0) {
+            return -EINVAL;
+        }
+        if (val->it_value.tv_sec < 0 || val->it_value.tv_nsec < 0 ||
+            val->it_value.tv_nsec >= 1000000000L ||
+            val->it_interval.tv_sec < 0 ||
+            val->it_interval.tv_nsec < 0 ||
+            val->it_interval.tv_nsec >= 1000000000L) {
+            return -EINVAL;
+        }
+        int has_value = val->it_value.tv_sec != 0 ||
+                        val->it_value.tv_nsec != 0;
+        long long vms = has_value
+                            ? musl_ts_ms_ceil(val->it_value.tv_sec,
+                                             val->it_value.tv_nsec)
+                            : 0;
+        if (has_value && vms <= 0) {
+            vms = 1;
+        }
+        int has_interval = val->it_interval.tv_sec != 0 ||
+                           val->it_interval.tv_nsec != 0;
+        long long ims = has_interval
+                            ? musl_ts_ms_ceil(val->it_interval.tv_sec,
+                                             val->it_interval.tv_nsec)
+                            : 0;
+        if (has_interval && ims <= 0) {
+            ims = 1;
+        }
+        long long oldms[2] = {0, 0};
+        if (old) {
+            long rc = oa_syscall3(OA_SYS_TIMER_GETTIME, id,
+                                  (long)oldms, 0);
+            if (rc < 0) {
+                return rc;
+            }
+        }
+        int clk = CLOCK_REALTIME;
+        if (musl_timer_id_valid(id) && g_musl_timer_clock[id] > 0) {
+            clk = g_musl_timer_clock[id] - 1;
+        }
+        long long now_clock_ms = oa_clock_ms_for(clk);
+        long rc = oa_syscall6(OA_SYS_TIMER_SETTIME, id,
+                              (long)(flags & TIMER_ABSTIME),
+                              (long)has_value, (long)vms, (long)ims,
+                              (long)now_clock_ms);
+        if (rc < 0) {
+            return rc;
+        }
+        if (old) {
+            musl_timer_fill_its(old, oldms);
+        }
+        return 0;
+    }
+    case SYS_timer_gettime: {
+        long id = a0;
+        struct itimerspec *out =
+            (struct itimerspec *)(unsigned long)a1;
+        if (!out) {
+            return -EFAULT;
+        }
+        long long ms[2] = {0, 0};
+        long rc = oa_syscall3(OA_SYS_TIMER_GETTIME, id, (long)ms, 0);
+        if (rc < 0) {
+            return rc;
+        }
+        musl_timer_fill_its(out, ms);
+        return 0;
+    }
+    case SYS_timer_getoverrun:
+        return oa_syscall(OA_SYS_TIMER_GETOVERRUN, a0);
+    case SYS_timer_delete: {
+        long rc = oa_syscall(OA_SYS_TIMER_DELETE, a0);
+        if (rc == 0 && musl_timer_id_valid(a0)) {
+            g_musl_timer_clock[a0] = 0;
+        }
+        return rc;
     }
     case SYS_clock_settime: {
         int clk = (int)a0;
@@ -975,7 +1665,7 @@ long musl_sys_proc(long nr, long a0, long a1, long a2, long a3,
             return -EINVAL;
         }
         long long target = (long long)ts->tv_sec * 1000LL +
-                           ts->tv_nsec / 1000000L;
+                           (ts->tv_nsec + 999999L) / 1000000L;
         long long current = musl_clock_ms_for(clk);
         if (current < 0) {
             return (long)current;
@@ -1093,65 +1783,184 @@ long musl_sys_proc(long nr, long a0, long a1, long a2, long a3,
         }
     }
     case SYS_sched_getscheduler: {
-        int pid = (int)a0;
-        if (pid != 0 && pid != (int)oa_getpid()) {
+        int target = musl_sched_id(a0);
+        if (target <= 0) {
             return -ESRCH;
         }
-        return g_musl_policy;
+        int cur_pid = (int)oa_getpid();
+        int cur_tid = (int)oa_gettid();
+        if (target == 1 && target != cur_pid && __oa_musl_euid() != 0) {
+            return -EPERM;
+        }
+        if (target != cur_pid && target != cur_tid &&
+            !musl_sched_target_exists(target)) {
+            return -ESRCH;
+        }
+        musl_sched_entry_t *e = musl_sched_find(target);
+        if (!e && target == cur_tid) {
+            e = musl_sched_find(cur_pid);
+        }
+        return e ? e->policy : g_musl_policy;
     }
+    case SYS_oa_thread_setscheduler:
     case SYS_sched_setscheduler: {
-        int pid = (int)a0;
+        int thread_only = (nr == SYS_oa_thread_setscheduler);
+        int target = musl_sched_id(a0);
         int policy = (int)a1;
         const struct sched_param *param =
             (const struct sched_param *)(unsigned long)a2;
-        if (pid != 0 && pid != (int)oa_getpid()) {
-            return -ESRCH;
-        }
-        if (!param || policy < 0) {
-            return -EINVAL;
-        }
-        g_musl_policy = policy;
-        g_musl_priority = param->sched_priority;
-        return 0;
-    }
-    case SYS_sched_setparam: {
-        int pid = (int)a0;
-        const struct sched_param *param =
-            (const struct sched_param *)(unsigned long)a1;
-        if (pid != 0 && pid != (int)oa_getpid()) {
-            return -ESRCH;
-        }
-        if (!param) {
-            return -EINVAL;
-        }
-        g_musl_priority = param->sched_priority;
-        return 0;
-    }
-    case SYS_sched_getparam: {
-        int pid = (int)a0;
-        struct sched_param *param = (struct sched_param *)(unsigned long)a1;
-        if (pid != 0 && pid != (int)oa_getpid()) {
+        if (target <= 0) {
             return -ESRCH;
         }
         if (!param) {
             return -EFAULT;
         }
+        if (!musl_sched_policy_valid(policy) ||
+            !musl_sched_priority_valid(policy, param->sched_priority) ||
+            !musl_sched_extra_valid(param, policy)) {
+            return -EINVAL;
+        }
+        int cur_pid = (int)oa_getpid();
+        int cur_tid = (int)oa_gettid();
+        if (target == 1 && target != cur_pid && target != cur_tid) {
+            return -EPERM;
+        }
+        if (target != cur_pid && target != cur_tid &&
+            !musl_sched_target_exists(target)) {
+            return -ESRCH;
+        }
+        musl_sched_entry_t *e = musl_sched_find(target);
+        if (!e) {
+            e = musl_sched_default_entry(target);
+        }
+        if (!e) {
+            return -EAGAIN;
+        }
+        if ((target == cur_pid || target == cur_tid) &&
+            __oa_musl_euid() != 0 &&
+            (policy == SCHED_FIFO || policy == SCHED_RR ||
+             policy == SCHED_SPORADIC) &&
+            (e->policy != policy ||
+             param->sched_priority > e->priority)) {
+            return -EPERM;
+        }
+        if (!thread_only && target != cur_pid &&
+            target != cur_tid && oa_tkill(target, 0) == 0) {
+            thread_only = 1;
+        }
+        e->policy = policy;
+        e->priority = param->sched_priority;
+        (void)oa_set_sched_priority(target, param->sched_priority);
+        if (!thread_only &&
+            (target == cur_pid ||
+             (target != cur_tid && target != cur_pid))) {
+            g_musl_policy = policy;
+            g_musl_priority = param->sched_priority;
+            musl_sched_propagate(target, policy, param->sched_priority, 1);
+        }
+        return 0;
+    }
+    case SYS_sched_setparam: {
+        int target = musl_sched_id(a0);
+        const struct sched_param *param =
+            (const struct sched_param *)(unsigned long)a1;
+        if (target <= 0) {
+            return -ESRCH;
+        }
+        if (!param) {
+            return -EFAULT;
+        }
+        int cur_pid = (int)oa_getpid();
+        int cur_tid = (int)oa_gettid();
+        if (target == 1 && target != cur_pid && target != cur_tid) {
+            return -EPERM;
+        }
+        if (target != cur_pid && target != cur_tid &&
+            !musl_sched_target_exists(target)) {
+            return -ESRCH;
+        }
+        musl_sched_entry_t *e = musl_sched_find(target);
+        if (!e) {
+            e = musl_sched_default_entry(target);
+        }
+        if (!e ||
+            !musl_sched_priority_valid(e->policy,
+                                       param->sched_priority) ||
+            !musl_sched_extra_valid(param, e->policy)) {
+            return -EINVAL;
+        }
+        if ((target == cur_pid || target == cur_tid) &&
+            __oa_musl_euid() != 0 &&
+            param->sched_priority > e->priority) {
+            return -EPERM;
+        }
+        int raised_other =
+            target != cur_pid && target != cur_tid &&
+            param->sched_priority > e->priority;
+        e->priority = param->sched_priority;
+        (void)oa_set_sched_priority(target, param->sched_priority);
+        if (target == cur_pid ||
+            (target != cur_tid && target != cur_pid)) {
+            g_musl_priority = param->sched_priority;
+            musl_sched_propagate(target, e->policy,
+                                 param->sched_priority, 0);
+        }
+        if (raised_other) {
+            (void)oa_sleep_ms(10);
+        }
+        return 0;
+    }
+    case SYS_sched_getparam: {
+        int target = musl_sched_id(a0);
+        struct sched_param *param = (struct sched_param *)(unsigned long)a1;
+        if (target <= 0) {
+            return -ESRCH;
+        }
+        if (!param) {
+            return -EFAULT;
+        }
+        int cur_pid = (int)oa_getpid();
+        int cur_tid = (int)oa_gettid();
+        if (target == 1 && target != cur_pid && __oa_musl_euid() != 0) {
+            return -EPERM;
+        }
+        if (target != cur_pid && target != cur_tid &&
+            !musl_sched_target_exists(target)) {
+            return -ESRCH;
+        }
+        musl_sched_entry_t *e = musl_sched_find(target);
+        if (!e && target == cur_tid) {
+            e = musl_sched_find(cur_pid);
+        }
         memset(param, 0, sizeof(*param));
-        param->sched_priority = g_musl_priority;
+        param->sched_priority = e ? e->priority : g_musl_priority;
+        struct oa_sched_param_ext *x =
+            (struct oa_sched_param_ext *)param;
+        x->max_repl = OA_SCHED_SS_REPL_MAX;
+        x->magic = OA_SCHED_MAGIC;
         return 0;
     }
     case SYS_sched_get_priority_max:
     case SYS_sched_get_priority_min: {
         int policy = (int)a0;
-        if (policy == SCHED_FIFO || policy == SCHED_RR) {
+        if (policy == SCHED_FIFO || policy == SCHED_RR ||
+            policy == SCHED_SPORADIC) {
             return nr == SYS_sched_get_priority_max ? 99 : 1;
         }
-        return 0;
+        if (policy == SCHED_OTHER) {
+            return 0;
+        }
+        return -EINVAL;
     }
     case SYS_sched_rr_get_interval: {
         int pid = (int)a0;
+        int target = pid == 0 ? (int)oa_getpid() : pid;
         struct timespec *ts = (struct timespec *)(unsigned long)a1;
-        if (pid != 0 && pid != (int)oa_getpid()) {
+        if (target == 1 && target != (int)oa_getpid() &&
+            __oa_musl_euid() != 0) {
+            return -EPERM;
+        }
+        if (target != (int)oa_getpid() && !musl_sched_target_exists(target)) {
             return -ESRCH;
         }
         if (!ts) {

@@ -192,7 +192,14 @@ long musl_sys_mm(long nr, long a0, long a1, long a2, long a3,
         int fd = (int)a4;
         int flags = (int)a3;
         int prot = (int)a2;
-        if (fd >= 0 && !(flags & MAP_ANONYMOUS)) {
+        if (!(flags & MAP_ANONYMOUS)) {
+            if (fd < 0) {
+                return -EBADF;
+            }
+            oa_stat_t fst;
+            if (oa_fstat(fd, &fst) == 0 && fst.type != 1) {
+                return -ENODEV;
+            }
             int oflags = 0;
             int frc = musl_fd_open_flags(fd, &oflags);
             if (frc < 0) {
@@ -205,6 +212,12 @@ long musl_sys_mm(long nr, long a0, long a1, long a2, long a3,
             if ((prot & PROT_WRITE) && (flags & MAP_SHARED) &&
                 acc == O_RDONLY) {
                 return -EACCES;
+            }
+            if (__oa_musl_mlock_future() && __oa_musl_euid() != 0) {
+                unsigned long long lim = __oa_musl_memlock_cur();
+                if (lim != ~0ULL && (unsigned long long)a1 > lim) {
+                    return -EAGAIN;
+                }
             }
         }
         long rc = oa_mmap_ex((void *)(unsigned long)a0,
@@ -227,6 +240,9 @@ long musl_sys_mm(long nr, long a0, long a1, long a2, long a3,
         return oa_mprotect_ex((void *)(unsigned long)a0,
                               (unsigned long)a1, (int)a2);
     case SYS_msync:
+        if (__oa_musl_mlock_active() && ((int)a2 & MS_INVALIDATE)) {
+            return -EBUSY;
+        }
         return oa_msync_ex((void *)(unsigned long)a0,
                            (unsigned long)a1, (int)a2);
     case SYS_mremap:

@@ -32,6 +32,8 @@ typedef struct oa_thread {
     unsigned int flags;
     int detached;
     int affinity;
+    int priority;
+    int stopped;
     int cpu;
     int last_cpu;
     unsigned long tls;
@@ -262,6 +264,7 @@ static oa_tid_t thread_create_impl(int tgid,
     t->flags = flags;
     t->detached = (flags & OA_THREAD_FLAG_DETACHED) ? 1 : 0;
     t->affinity = -1;
+    t->priority = 0;
     t->cpu = -1;
     t->last_cpu = -1;
     t->tls = 0;
@@ -362,6 +365,7 @@ static oa_tid_t thread_clone_impl(oa_tid_t parent_tid,
     t->flags = effective_flags;
     t->detached = (flags & OA_THREAD_FLAG_DETACHED) ? 1 : 0;
     t->affinity = parent->affinity;
+    t->priority = parent->priority;
     t->cpu = -1;
     t->last_cpu = -1;
     t->tls = parent->tls;
@@ -668,6 +672,32 @@ int thread_wake(oa_tid_t tid) {
     return OA_THREAD_OK;
 }
 
+int thread_stop(oa_tid_t tid) {
+    oa_thread_t *t = find_thread(tid);
+    if (!t) {
+        return OA_THREAD_EINVAL;
+    }
+    if (t->state == OA_THREAD_STATE_RUNNABLE) {
+        t->state = OA_THREAD_STATE_BLOCKED;
+        t->stopped = 1;
+    }
+    return OA_THREAD_OK;
+}
+
+int thread_continue(oa_tid_t tid) {
+    oa_thread_t *t = find_thread(tid);
+    if (!t) {
+        return OA_THREAD_EINVAL;
+    }
+    if (t->stopped) {
+        t->stopped = 0;
+        if (t->state == OA_THREAD_STATE_BLOCKED) {
+            t->state = OA_THREAD_STATE_RUNNABLE;
+        }
+    }
+    return OA_THREAD_OK;
+}
+
 int thread_affinity(oa_tid_t tid) {
     oa_thread_t *t = find_thread(tid);
     return t ? t->affinity : OA_THREAD_EINVAL;
@@ -679,6 +709,20 @@ int thread_set_affinity(oa_tid_t tid, int cpu) {
         return OA_THREAD_EINVAL;
     }
     t->affinity = cpu;
+    return OA_THREAD_OK;
+}
+
+int thread_priority(oa_tid_t tid) {
+    oa_thread_t *t = find_thread(tid);
+    return t ? t->priority : 0;
+}
+
+int thread_set_priority(oa_tid_t tid, int priority) {
+    oa_thread_t *t = find_thread(tid);
+    if (!t) {
+        return OA_THREAD_EINVAL;
+    }
+    t->priority = priority;
     return OA_THREAD_OK;
 }
 

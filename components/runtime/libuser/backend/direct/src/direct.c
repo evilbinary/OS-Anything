@@ -468,23 +468,41 @@ long oa_clone(int flags, void (*entry)(void *), void *arg,
     return OA_DIRECT_ENOSYS;
 }
 
-long oa_futex_wait(void *uaddr, unsigned int value) {
+long oa_clone_tid(int flags, void (*entry)(void *), void *arg,
+                  void *stack_top, unsigned long tls, int *ptid) {
+    (void)ptid;
+    return oa_clone(flags, entry, arg, stack_top, tls);
+}
+
+long oa_yield(void) {
+    return 0;
+}
+
+long oa_thread_interrupt(long tid) {
+    (void)tid;
+    return OA_DIRECT_ENOSYS;
+}
+
+long oa_futex_wait(void *uaddr, unsigned int value, int priv) {
     (void)uaddr;
     (void)value;
+    (void)priv;
     return OA_DIRECT_ENOSYS;
 }
 
 long oa_futex_wait_timeout(void *uaddr, unsigned int value,
-                           unsigned long timeout_ms) {
+                           unsigned long timeout_ms, int priv) {
     (void)uaddr;
     (void)value;
     (void)timeout_ms;
+    (void)priv;
     return OA_DIRECT_ENOSYS;
 }
 
-long oa_futex_wake(void *uaddr, int count) {
+long oa_futex_wake(void *uaddr, int count, int priv) {
     (void)uaddr;
     (void)count;
+    (void)priv;
     return OA_DIRECT_ENOSYS;
 }
 
@@ -546,3 +564,18 @@ const oa_fd_ops_t oa_backend_fd_ops = {
     .dup = backend_dup,
     .set_nonblock = 0,
 };
+
+long oa_set_euid_sync(long uid) {
+    (void)uid;
+    return 0;
+}
+
+long oa_set_sched_priority(long target, long priority) {
+    (void)target;
+    (void)priority;
+    return 0;
+}
+
+void oa_nocldwait_sync(int on) {
+    (void)on;
+}

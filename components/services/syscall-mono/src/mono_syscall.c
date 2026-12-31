@@ -10,6 +10,7 @@
 
 #include "mono_syscall.h"
 #include "process_mt.h"
+#include "signal_mt.h"
 #include "thread.h"
 #include "futex.h"
 #include "usercopy.h"
@@ -213,6 +214,9 @@ static long mono_sys_clock_offset(long a0, long a1, long a2,
     return (long)g_mono_clock_offset_ms;
 }
 
+extern void mono_posix_timer_adjust_clock(long long delta_ms)
+    __attribute__((weak));
+
 static long mono_sys_clock_adjust(long delta, long a1, long a2,
                                   long a3, long a4, long a5) {
     (void)a1;
@@ -221,6 +225,9 @@ static long mono_sys_clock_adjust(long delta, long a1, long a2,
     (void)a4;
     (void)a5;
     g_mono_clock_offset_ms += (long long)delta;
+    if (mono_posix_timer_adjust_clock) {
+        mono_posix_timer_adjust_clock((long long)delta);
+    }
     return 0;
 }
 
@@ -249,7 +256,6 @@ static long mono_sys_get_tls(long a0, long a1, long a2,
 
 static long mono_sys_clone(long flags, long entry, long arg,
                            long stack_top, long tls, long a5) {
-    (void)a5;
     process_mt_pid_t pid = process_mt_current();
     if (pid <= 0 || !entry || !stack_top) {
         return OA_MONO_EINVAL;
@@ -265,10 +271,18 @@ static long mono_sys_clone(long flags, long entry, long arg,
     if (tid <= 0) {
         return (long)tid;
     }
+    (void)signal_mt_thread_copy(
+        (signal_mt_tid_t)process_mt_thread_current(), (signal_mt_tid_t)tid);
     if (tls != 0 &&
         process_mt_thread_set_tls(tid, (unsigned long)tls) != 0) {
         (void)process_mt_thread_exit(tid, OA_MONO_EINVAL);
         return OA_MONO_EINVAL;
+    }
+    if (a5 != 0) {
+        int out = (int)tid;
+        if (copy_to_user((void *)(unsigned long)a5, &out, sizeof(out)) != 0) {
+            return OA_MONO_EFAULT;
+        }
     }
     return (long)tid;
 }
@@ -279,6 +293,8 @@ static long mono_sys_futex(long op, long uaddr, long value, long timeout_ms,
     (void)a5;
     void *ptr = mono_syscall_uptr(uaddr);
     int from_user = mono_syscall_from_user();
+    int priv = (op & OA_MONO_FUTEX_PRIVATE) != 0;
+    op &= ~OA_MONO_FUTEX_PRIVATE;
     if (op == OA_MONO_FUTEX_WAIT) {
         if (from_user) {
             if (!ptr || (((unsigned long)ptr) & 3UL) != 0) {
@@ -295,7 +311,7 @@ static long mono_sys_futex(long op, long uaddr, long value, long timeout_ms,
                 return OA_MONO_EAGAIN;
             }
         }
-        return (long)futex_wait(ptr, (unsigned int)value);
+        return (long)futex_wait_priv(ptr, (unsigned int)value, priv);
     }
     if (op == OA_MONO_FUTEX_WAKE) {
         if (from_user) {
@@ -306,7 +322,7 @@ static long mono_sys_futex(long op, long uaddr, long value, long timeout_ms,
                 return OA_MONO_EFAULT;
             }
         }
-        return (long)futex_wake(ptr, (int)value);
+        return (long)futex_wake_priv(ptr, (int)value, priv);
     }
     if (op == OA_MONO_FUTEX_WAIT_TIMEOUT) {
         if (timeout_ms <= 0) {
@@ -345,9 +361,21 @@ static long mono_sys_futex(long op, long uaddr, long value, long timeout_ms,
         if (ticks > ~0ULL - now) {
             ticks = ~0ULL - now;
         }
-        return (long)futex_wait_until(ptr, (unsigned int)value, now + ticks);
+        return (long)futex_wait_until_priv(ptr, (unsigned int)value,
+                                          now + ticks, priv);
     }
     return OA_MONO_EINVAL;
+}
+
+static long mono_sys_yield(long a0, long a1, long a2, long a3,
+                           long a4, long a5) {
+    (void)a0;
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    return 0;
 }
 
 int mono_syscall_init(void) {
@@ -370,7 +398,8 @@ int mono_syscall_init(void) {
         mono_syscall_register(OA_MONO_SYS_CLOCK_OFFSET,
                               mono_sys_clock_offset) != 0 ||
         mono_syscall_register(OA_MONO_SYS_CLOCK_ADJUST,
-                              mono_sys_clock_adjust) != 0) {
+                              mono_sys_clock_adjust) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_YIELD, mono_sys_yield) != 0) {
         return OA_MONO_EINVAL;
     }
     return 0;
@@ -384,11 +413,16 @@ int mono_syscall_register(unsigned int nr, mono_syscall_fn fn) {
     return 0;
 }
 
+__attribute__((weak)) void mono_posix_prepare_call(void);
+
 long mono_syscall_dispatch(unsigned int nr,
                            long a0, long a1, long a2,
                            long a3, long a4, long a5) {
     if (nr >= OA_MONO_SYSCALL_MAX || !g_table[nr]) {
         return OA_MONO_ENOSYS;
+    }
+    if (mono_posix_prepare_call) {
+        mono_posix_prepare_call();
     }
     return g_table[nr](a0, a1, a2, a3, a4, a5);
 }

@@ -61,7 +61,8 @@ long oa_poll(oa_pollfd_t *fds, unsigned long nfds, long timeout_ms) {
     if (!fds && nfds > 0) {
         return -14;
     }
-    long elapsed = 0;
+    long long start_ms = timeout_ms > 0 ? oa_clock_ms() : 0;
+    long long elapsed = 0;
     for (;;) {
         if (oa_sig_remote_check() > 0) {
             return -4;
@@ -83,8 +84,14 @@ long oa_poll(oa_pollfd_t *fds, unsigned long nfds, long timeout_ms) {
         if (ready > 0 || timeout_ms == 0) {
             return ready;
         }
-        if (timeout_ms > 0 && elapsed >= timeout_ms) {
-            return 0;
+        if (timeout_ms > 0) {
+            long long now = oa_clock_ms();
+            if (start_ms >= 0 && now >= start_ms) {
+                elapsed = now - start_ms;
+            }
+            if (elapsed >= timeout_ms) {
+                return 0;
+            }
         }
         long step = 1;
         if (timeout_ms > 0 && timeout_ms - elapsed < step) {
@@ -94,6 +101,5 @@ long oa_poll(oa_pollfd_t *fds, unsigned long nfds, long timeout_ms) {
         if (rc < 0 && rc != -95 && rc != -38) {
             return rc;
         }
-        elapsed += step;
     }
 }

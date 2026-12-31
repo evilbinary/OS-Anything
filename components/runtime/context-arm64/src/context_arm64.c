@@ -22,7 +22,7 @@
 #include "spinlock.h"
 #include "string.h"
 
-#define OA_CONTEXT_MAX 128
+#define OA_CONTEXT_MAX 256
 #define OA_CONTEXT_CPUS 8
 #define OA_CONTEXT_COOP_FRAME_SIZE 240UL
 
@@ -256,7 +256,7 @@ int context_create_user(oa_context_entry_t entry,
         (flags & OA_CONTEXT_FLAG_KERNEL)) {
         return OA_CONTEXT_EINVAL;
     }
-    if (((unsigned long)user_stack_top & 15UL) != 0 ||
+    if (((unsigned long)user_stack_top & 7UL) != 0 ||
         !stack_valid(kernel_stack, kernel_stack_size) ||
         kernel_stack_size < OA_CONTEXT_FRAME_SIZE) {
         return OA_CONTEXT_EINVAL;

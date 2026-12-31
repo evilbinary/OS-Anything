@@ -9,6 +9,7 @@
 
 #include <errno.h>
 #include <limits.h>
+#include <signal.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
@@ -110,16 +111,45 @@ long musl_sys_thread(long nr, long a0, long a1, long a2, long a3,
         return oa_sigsuspend_mask(mask);
     }
     case SYS_tkill:
-        return oa_raise((int)a1);
+        return oa_tkill(a0, a1);
     case SYS_tgkill:
-        if (a0 == a1) {
-            return oa_raise((int)a2);
+        if (a0 != 0 && a0 != oa_getpid()) {
+            return -ESRCH;
         }
-        return oa_kill((long)a0, (long)a2);
-    case SYS_kill:
-        return oa_kill((long)a0, (long)a1);
-    case SYS_rt_sigqueueinfo:
-        return oa_kill((long)a0, (long)a1);
+        return oa_tkill(a1, a2);
+    case SYS_kill: {
+        long pid = (long)a0;
+        long sig = (long)a1;
+        extern unsigned int __oa_musl_euid(void);
+        if (pid > 0 && pid != oa_getpid()) {
+            if (sig == 0) {
+                long chk = oa_kill(pid, 0);
+                if (chk < 0) {
+                    return chk;
+                }
+            }
+            if (pid == 1 && __oa_musl_euid() != 0) {
+                return -EPERM;
+            }
+        }
+        return oa_kill(pid, sig);
+    }
+    case SYS_rt_sigqueueinfo: {
+        const siginfo_t *si = (const siginfo_t *)(unsigned long)a2;
+        long value = 0;
+        if (si) {
+            value = (long)si->si_value.sival_ptr;
+        }
+        long pid = (long)a0;
+        long sig = (long)a1;
+        if (pid == 1 && pid != oa_getpid()) {
+            extern unsigned int __oa_musl_euid(void);
+            if (__oa_musl_euid() != 0) {
+                return -EPERM;
+            }
+        }
+        return oa_sigqueue(pid, sig, value);
+    }
     case SYS_sigaltstack: {
         const oa_stack_t *ss =
             (const oa_stack_t *)(unsigned long)a0;
@@ -130,6 +160,7 @@ long musl_sys_thread(long nr, long a0, long a1, long a2, long a3,
         void *uaddr = (void *)(unsigned long)a0;
         int op = (int)a1;
         int base = op & 0x7f;
+        int priv = (op & 0x80) != 0;
         int val = (int)a2;
         const struct timespec *ts =
             (const struct timespec *)(unsigned long)a3;
@@ -171,8 +202,12 @@ long musl_sys_thread(long nr, long a0, long a1, long a2, long a3,
             long rc = has_timeout
                           ? oa_futex_wait_timeout(uaddr,
                                                   (unsigned int)val,
-                                                  (unsigned long)timeout_ms)
-                          : oa_futex_wait(uaddr, (unsigned int)val);
+                                                  (unsigned long)timeout_ms,
+                                                  priv)
+                          : oa_futex_wait(uaddr, (unsigned int)val, priv);
+            if (rc == OA_FUTEX_CANCELED) {
+                return -EINTR;
+            }
             if (rc == 0 && has_timeout) {
                 unsigned int word = __atomic_load_n(
                     (unsigned int *)uaddr, __ATOMIC_ACQUIRE);
@@ -186,13 +221,13 @@ long musl_sys_thread(long nr, long a0, long a1, long a2, long a3,
             if (base == 10 && a5 == 0) {
                 return -EINVAL;
             }
-            return oa_futex_wake(uaddr, val);
+            return oa_futex_wake(uaddr, val, priv);
         }
         if (base == 3 || base == 4) {
-            (void)oa_futex_wake(uaddr, 0x7fffffff);
+            (void)oa_futex_wake(uaddr, 0x7fffffff, priv);
             void *uaddr2 = (void *)(unsigned long)a4;
             if (uaddr2) {
-                (void)oa_futex_wake(uaddr2, 0x7fffffff);
+                (void)oa_futex_wake(uaddr2, 0x7fffffff, priv);
             }
             return 0;
         }

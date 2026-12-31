@@ -11,6 +11,7 @@
 
 #include "mono_syscall.h"
 #include "process_mt.h"
+#include "signal_mt.h"
 #include "thread.h"
 #include "futex.h"
 #include "usercopy.h"
@@ -139,6 +140,12 @@ int process_mt_thread_set_tls(process_mt_tid_t tid, unsigned long tls) {
     return 0;
 }
 
+int signal_mt_thread_copy(signal_mt_tid_t from_tid, signal_mt_tid_t to_tid) {
+    (void)from_tid;
+    (void)to_tid;
+    return 0;
+}
+
 process_mt_tid_t process_mt_thread_create_user(process_mt_pid_t pid,
                                                process_mt_entry_t entry,
                                                void *arg,
@@ -150,6 +157,23 @@ process_mt_tid_t process_mt_thread_create_user(process_mt_pid_t pid,
     g_new_stack = user_stack_top;
     g_new_flags = flags;
     return g_new_tid;
+}
+
+void cpu_poweroff(void) {
+}
+
+void mono_posix_prepare_call(void) {
+}
+
+void mono_posix_timer_adjust_clock(long long delta_ms) {
+    (void)delta_ms;
+}
+
+int copy_to_user(void *dst, const void *src, unsigned long len) {
+    (void)dst;
+    (void)src;
+    (void)len;
+    return 0;
 }
 
 int futex_wait(void *uaddr, unsigned int expected) {
@@ -170,6 +194,22 @@ int futex_wake(void *uaddr, int count) {
     g_futex_uaddr = uaddr;
     g_futex_count = count;
     return g_futex_wake_result;
+}
+
+int futex_wait_priv(void *uaddr, unsigned int expected, int priv) {
+    (void)priv;
+    return futex_wait(uaddr, expected);
+}
+
+int futex_wait_until_priv(void *uaddr, unsigned int expected,
+                          unsigned long long deadline_ticks, int priv) {
+    (void)priv;
+    return futex_wait_until(uaddr, expected, deadline_ticks);
+}
+
+int futex_wake_priv(void *uaddr, int count, int priv) {
+    (void)priv;
+    return futex_wake(uaddr, count);
 }
 
 int futex_remove_tid(int tid) {

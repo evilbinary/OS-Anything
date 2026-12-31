@@ -52,6 +52,7 @@ implementations:
       - port/musl_sys_thread.c
       - port/musl_dl_glue.c
       - port/musl_posix_ext.c
+      - port/musl_gencat.c
       - $third_party/src/string/bcmp.c
       - $third_party/src/string/bcopy.c
       - $third_party/src/string/bzero.c
@@ -285,7 +286,7 @@ implementations:
       - $third_party/src/signal/sigfillset.c
       - $third_party/src/signal/sigaddset.c
       - $third_party/src/signal/sigdelset.c
-      - $third_party/src/signal/sigismember.c
+      - port/replace/sigismember.c
       - $third_party/src/signal/sigisemptyset.c
       - $third_party/src/signal/sigandset.c
       - $third_party/src/signal/sigorset.c
@@ -295,7 +296,7 @@ implementations:
       - $third_party/src/signal/sigrelse.c
       - $third_party/src/signal/sigset.c
       - $third_party/src/signal/sigignore.c
-      - $third_party/src/signal/sigpause.c
+      - port/replace/sigpause.c
       - $third_party/src/signal/sigqueue.c
       - $third_party/src/signal/sigtimedwait.c
       - $third_party/src/signal/sigwaitinfo.c
@@ -450,8 +451,9 @@ implementations:
       - $third_party/src/thread/__wait.c
       - $third_party/src/thread/__timedwait.c
       - $third_party/src/thread/pthread_create.c
-      - $third_party/src/thread/pthread_join.c
-      - $third_party/src/thread/pthread_detach.c
+      - port/replace/pthread_join.c
+      - port/replace/pthread_cancel.c
+      - port/replace/pthread_detach.c
       - $third_party/src/thread/pthread_self.c
       - $third_party/src/thread/pthread_equal.c
       - $third_party/src/thread/pthread_once.c
@@ -464,10 +466,10 @@ implementations:
       - $third_party/src/thread/pthread_testcancel.c
       - $third_party/src/thread/pthread_attr_init.c
       - $third_party/src/thread/pthread_attr_destroy.c
-      - $third_party/src/thread/pthread_attr_get.c
+      - port/replace/pthread_attr_get.c
       - $third_party/src/thread/pthread_attr_setdetachstate.c
       - $third_party/src/thread/pthread_attr_setguardsize.c
-      - $third_party/src/thread/pthread_attr_setscope.c
+      - port/replace/pthread_attr_setscope.c
       - $third_party/src/thread/pthread_attr_setstacksize.c
       - $third_party/src/thread/pthread_attr_setstack.c
       - $third_party/src/thread/pthread_setschedparam.c
@@ -483,7 +485,7 @@ implementations:
       - $third_party/src/thread/pthread_mutexattr_settype.c
       - $third_party/src/thread/pthread_mutexattr_setpshared.c
       - $third_party/src/thread/pthread_mutexattr_setrobust.c
-      - $third_party/src/thread/pthread_mutexattr_setprotocol.c
+      - port/replace/pthread_mutexattr_setprotocol.c
       - $third_party/src/thread/pthread_cond_init.c
       - $third_party/src/thread/pthread_cond_destroy.c
       - $third_party/src/thread/pthread_cond_wait.c
@@ -652,6 +654,7 @@ implementations:
       - $third_party/src/regex/fnmatch.c
       - $third_party/src/misc/realpath.c
       - $third_party/src/misc/ffs.c
+      - $third_party/src/misc/mntent.c
       - $third_party/src/stdio/flockfile.c
       - $third_party/src/stdio/funlockfile.c
       - $third_party/src/stdio/ftrylockfile.c
@@ -759,9 +762,9 @@ implementations:
       - $third_party/src/mq/mq_timedreceive.c
       - $third_party/src/mq/mq_timedsend.c
       - $third_party/src/mq/mq_unlink.c
-      - $third_party/src/aio/aio.c
+      - port/replace/aio.c
       - $third_party/src/aio/aio_suspend.c
-      - $third_party/src/aio/lio_listio.c
+      - port/replace/lio_listio.c
       - $third_party/src/time/clock_getcpuclockid.c
       - $third_party/src/time/timer_create.c
       - $third_party/src/time/timer_delete.c
@@ -770,12 +773,12 @@ implementations:
       - $third_party/src/time/timer_settime.c
       - $third_party/src/thread/pthread_atfork.c
       - $third_party/src/thread/pthread_attr_setinheritsched.c
-      - $third_party/src/thread/pthread_attr_setschedparam.c
-      - $third_party/src/thread/pthread_attr_setschedpolicy.c
+      - port/replace/pthread_attr_setschedparam.c
+      - port/replace/pthread_attr_setschedpolicy.c
       - $third_party/src/thread/pthread_getattr_np.c
       - $third_party/src/thread/pthread_getcpuclockid.c
-      - $third_party/src/thread/pthread_mutex_getprioceiling.c
-      - $third_party/src/thread/pthread_mutex_setprioceiling.c
+      - port/replace/pthread_mutex_getprioceiling.c
+      - port/replace/pthread_mutex_setprioceiling.c
       - $third_party/src/thread/pthread_setschedprio.c
       - $third_party/src/thread/sem_open.c
       - $third_party/src/thread/sem_unlink.c

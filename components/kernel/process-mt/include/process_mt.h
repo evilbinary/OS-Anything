@@ -14,7 +14,6 @@ typedef void (*process_mt_entry_t)(void *);
 struct oa_context;
 
 #define OA_PROCESS_MT_NAME_MAX 16
-#define OA_PROCESS_MT_NSIG 64
 
 #define OA_PROCESS_MT_LEVEL_KERNEL 0
 #define OA_PROCESS_MT_LEVEL_USER 1
@@ -84,12 +83,11 @@ int process_mt_exit_code(process_mt_pid_t pid);
 int process_mt_is_runnable(process_mt_pid_t pid);
 int process_mt_is_available(process_mt_pid_t pid);
 int process_mt_affinity(process_mt_pid_t pid);
+int process_mt_set_uid(process_mt_pid_t pid, unsigned int uid);
+unsigned int process_mt_uid(process_mt_pid_t pid);
+int process_mt_set_sched_priority(int target, int priority);
 int process_mt_mark_kill(process_mt_pid_t pid);
 int process_mt_kill_pending(process_mt_pid_t pid);
-int process_mt_signal_send(process_mt_pid_t pid, int sig, int sender);
-int process_mt_signal_take(process_mt_pid_t pid, unsigned long mask,
-                           int *sig, int *sender);
-int process_mt_signal_clear(process_mt_pid_t pid);
 int process_mt_setpgid(process_mt_pid_t pid, process_mt_pid_t pgid);
 int process_mt_getpgid(process_mt_pid_t pid);
 int process_mt_setsid(process_mt_pid_t pid);
@@ -101,10 +99,13 @@ int process_mt_set_affinity(process_mt_pid_t pid, int cpu);
 int process_mt_is_blocked(process_mt_pid_t pid);
 int process_mt_is_stopped(process_mt_pid_t pid);
 int process_mt_stop(process_mt_pid_t pid);
+int process_mt_stop_with_signal(process_mt_pid_t pid, int sig);
 int process_mt_continue(process_mt_pid_t pid);
+int process_mt_set_nocldwait(process_mt_pid_t pid, int on);
 process_mt_pid_t process_mt_wait(process_mt_pid_t pid, int *code);
 int process_mt_set_parent(process_mt_pid_t pid, process_mt_pid_t parent);
 int process_mt_try_wait(process_mt_pid_t pid, int *code);
+int process_mt_try_wait_opts(process_mt_pid_t pid, int *code, int options);
 int process_mt_block(process_mt_pid_t pid, process_mt_pid_t waiting_for);
 int process_mt_wake(process_mt_pid_t pid);
 int process_mt_sleep_ticks(process_mt_pid_t pid, unsigned long long ticks);

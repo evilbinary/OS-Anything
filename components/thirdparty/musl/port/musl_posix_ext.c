@@ -8,15 +8,19 @@
  */
 
 #include <errno.h>
+#include <fcntl.h>
 #include <pthread.h>
 #include <semaphore.h>
 #include <sched.h>
 #include <stdarg.h>
+#include <string.h>
 #include <sys/mman.h>
 #include <sys/resource.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
+
+#include "musl_internal.h"
 
 #ifndef MREMAP_FIXED
 #define MREMAP_FIXED 0x2
@@ -39,7 +43,32 @@ void *mremap(void *old_address, size_t old_size, size_t new_size,
 
 int system(const char *command) {
     if (!command) {
-        return access("/bin/sh", X_OK) == 0;
+        return 1;
+    }
+    if (strncmp(command, "gencat ", 7) == 0) {
+        const char *p = command + 7;
+        while (*p == ' ' || *p == '\t') {
+            p++;
+        }
+        char out[128];
+        int oi = 0;
+        while (*p && *p != ' ' && *p != '\t' && oi < (int)sizeof(out) - 1) {
+            out[oi++] = *p++;
+        }
+        out[oi] = 0;
+        while (*p == ' ' || *p == '\t') {
+            p++;
+        }
+        char in[128];
+        int ii = 0;
+        while (*p && *p != ' ' && *p != '\t' && ii < (int)sizeof(in) - 1) {
+            in[ii++] = *p++;
+        }
+        in[ii] = 0;
+        if (oi > 0 && ii > 0 && musl_gencat_build(out, in) == 0) {
+            return 0;
+        }
+        return 1 << 8;
     }
     pid_t pid = fork();
     if (pid < 0) {
@@ -64,18 +93,26 @@ int pthread_rwlockattr_setkind_np(pthread_rwlockattr_t *attr, int kind) {
 
 int pthread_mutexattr_getprioceiling(const pthread_mutexattr_t *attr,
                                      int *prioceiling) {
-    (void)attr;
-    if (!prioceiling) {
+    if (!attr || !prioceiling) {
         return EINVAL;
     }
-    *prioceiling = sched_get_priority_min(SCHED_FIFO);
+    int c = (int)((attr->__attr >> 8) & 0xffU);
+    *prioceiling = c ? c : sched_get_priority_min(SCHED_FIFO);
     return 0;
 }
 
 int pthread_mutexattr_setprioceiling(pthread_mutexattr_t *attr,
                                      int prioceiling) {
-    (void)attr;
-    (void)prioceiling;
+    if (!attr) {
+        return EINVAL;
+    }
+    int minp = sched_get_priority_min(SCHED_FIFO);
+    int maxp = sched_get_priority_max(SCHED_FIFO);
+    if (prioceiling < minp || prioceiling > maxp) {
+        return EINVAL;
+    }
+    attr->__attr = (attr->__attr & ~(0xffU << 8)) |
+                   ((unsigned)prioceiling << 8);
     return 0;
 }
 

@@ -12,8 +12,8 @@
 #define OA_VFS_TYPE_DIR 2
 #define OA_VFS_TYPE_SYMLINK 3
 
-#define OA_VFS_NAME_MAX 31
-#define OA_VFS_PATH_MAX 160
+#define OA_VFS_NAME_MAX 255
+#define OA_VFS_PATH_MAX 320
 #define OA_VFS_FD_FIRST 3
 #define OA_VFS_MAX_FDS 16
 
@@ -42,6 +42,10 @@ typedef struct {
     unsigned int mode;
     unsigned int uid;
     unsigned int gid;
+    unsigned long ino;
+    unsigned long atime;
+    unsigned long mtime;
+    unsigned long ctime;
 } oa_vfs_stat_t;
 
 /*
@@ -64,6 +68,7 @@ int vfs_init(void);
 int vfs_mount_retry(void);
 int vfs_mount_ready(void);
 int vfs_open(int pid, const char *path, int flags);
+int vfs_open_mode(int pid, const char *path, int flags, unsigned int mode);
 long vfs_read(int pid, int fd, void *buf, unsigned long len);
 long vfs_write(int pid, int fd, const void *buf, unsigned long len);
 long vfs_seek(int pid, int fd, long offset, int whence);

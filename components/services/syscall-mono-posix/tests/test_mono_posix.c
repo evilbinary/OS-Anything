@@ -17,6 +17,7 @@
 #include "loader.h"
 #include "pmm.h"
 #include "process_mt.h"
+#include "signal_mt.h"
 #include "thread.h"
 #include "usercopy.h"
 #include "serial.h"
@@ -27,12 +28,19 @@ typedef struct {
     unsigned int mode;
     unsigned int uid;
     unsigned int gid;
+    unsigned long ino;
+    unsigned long atime;
+    unsigned long mtime;
+    unsigned long ctime;
 } test_stat_t;
 
 typedef struct {
     int type;
-    char name[32];
+    char name[256];
 } test_dirent_t;
+
+#define TEST_MAP_PRIVATE 0x02
+#define TEST_MAP_ANONYMOUS 0x20
 
 static int failures;
 
@@ -63,30 +71,70 @@ static long dispatch(unsigned int nr, long a0, long a1, long a2,
 }
 
 /* ---- pmm / thread / usercopy / serial stubs ---------------------------- */
-static unsigned char g_pmm_pool[512][4096] __attribute__((aligned(4096)));
+static unsigned char g_pmm_pool[2048][4096] __attribute__((aligned(4096)));
 static int g_pmm_next;
 
 void *pmm_alloc(void) {
-    if (g_pmm_next >= 512) {
+    if (g_pmm_next >= 2048) {
         return 0;
     }
     return g_pmm_pool[g_pmm_next++];
 }
 
 void *pmm_alloc_contiguous(unsigned long pages) {
-    (void)pages;
-    return 0;
+    if (pages == 0 || g_pmm_next + (int)pages > 2048) {
+        return 0;
+    }
+    void *base = g_pmm_pool[g_pmm_next];
+    g_pmm_next += (int)pages;
+    return base;
 }
 
 void *pmm_alloc_contiguous_aligned(unsigned long pages,
                                    unsigned long align_pages) {
-    (void)pages;
     (void)align_pages;
-    return 0;
+    return pmm_alloc_contiguous(pages);
 }
 
 void pmm_free(void *page) {
     (void)page;
+}
+
+void pmm_retain_page(unsigned long page) {
+    (void)page;
+}
+
+void pmm_release_page(unsigned long page) {
+    (void)page;
+}
+
+unsigned long aspace_translate(oa_aspace_t space, unsigned long va) {
+    (void)space;
+    (void)va;
+    return 0;
+}
+
+int futex_cancel_tid(int tid) {
+    (void)tid;
+    return 0;
+}
+
+int futex_interrupt_tid(int tid) {
+    (void)tid;
+    return 0;
+}
+
+int futex_remove_pid(int pid) {
+    (void)pid;
+    return 0;
+}
+
+unsigned int timer_freq(void) {
+    return 100;
+}
+
+unsigned long long timer_ticks(void) {
+    return 0;
 }
 
 unsigned long pmm_page_size(void) {
@@ -135,6 +183,15 @@ int process_mt_set_aspace(process_mt_pid_t pid, void *space) {
 
 oa_tid_t thread_current(void) {
     return 1;
+}
+
+oa_tid_t thread_first(void) {
+    return 1;
+}
+
+oa_tid_t thread_next(oa_tid_t tid) {
+    (void)tid;
+    return 0;
 }
 
 int thread_info(oa_tid_t tid, oa_thread_info_t *info) {
@@ -234,7 +291,8 @@ oa_aspace_t aspace_current(void) {
 }
 
 unsigned long aspace_mmap_alloc(oa_aspace_t space, unsigned long pages) {
-    if (space != &g_space_token) {
+    if (space != &g_space_token || pages == 0 ||
+        pages > OA_USER_MMAP_SIZE / 4096UL) {
         return 0;
     }
     g_alloc_calls++;
@@ -337,7 +395,188 @@ int process_mt_info(process_mt_pid_t pid, process_mt_info_t *info) {
 }
 
 static unsigned long g_test_signal_pending;
-static int g_test_signal_sender[OA_PROCESS_MT_NSIG];
+static int g_test_signal_sender[OA_SIGNAL_MT_NSIG];
+
+int signal_mt_init(void) {
+    return 0;
+}
+
+int signal_mt_process_create(signal_mt_pid_t pid) {
+    (void)pid;
+    return 0;
+}
+
+int signal_mt_process_fork(signal_mt_pid_t parent_pid,
+                           signal_mt_pid_t child_pid) {
+    (void)parent_pid;
+    (void)child_pid;
+    return 0;
+}
+
+int signal_mt_process_remove(signal_mt_pid_t pid) {
+    (void)pid;
+    return 0;
+}
+
+int signal_mt_process_send_info(signal_mt_pid_t pid, int sig, int sender,
+                                int code, long long value) {
+    (void)pid;
+    (void)code;
+    (void)value;
+    if (sig <= 0 || sig > OA_SIGNAL_MT_NSIG) {
+        return OA_SIGNAL_MT_EINVAL;
+    }
+    g_test_signal_pending |= 1UL << (sig - 1);
+    g_test_signal_sender[sig - 1] = sender;
+    return 0;
+}
+
+int signal_mt_process_send(signal_mt_pid_t pid, int sig, int sender) {
+    return signal_mt_process_send_info(pid, sig, sender, 0, 0);
+}
+
+int signal_mt_process_send_sigqueue(signal_mt_pid_t pid, int sig, int sender,
+                                    long long value) {
+    return signal_mt_process_send_info(pid, sig, sender, -1, value);
+}
+
+int signal_mt_process_take_info(signal_mt_pid_t pid, unsigned long mask,
+                                int *sig, int *sender, int *code,
+                                long long *value) {
+    (void)pid;
+    if (sig) {
+        *sig = 0;
+    }
+    if (sender) {
+        *sender = 0;
+    }
+    if (code) {
+        *code = 0;
+    }
+    if (value) {
+        *value = 0;
+    }
+    for (int i = 0; i < OA_SIGNAL_MT_NSIG; i++) {
+        unsigned long bit = 1UL << i;
+        if ((g_test_signal_pending & mask & bit) == 0) {
+            continue;
+        }
+        g_test_signal_pending &= ~bit;
+        if (sig) {
+            *sig = i + 1;
+        }
+        if (sender) {
+            *sender = g_test_signal_sender[i];
+        }
+        g_test_signal_sender[i] = 0;
+        return 0;
+    }
+    return 0;
+}
+
+int signal_mt_process_take(signal_mt_pid_t pid, unsigned long mask, int *sig,
+                           int *sender) {
+    return signal_mt_process_take_info(pid, mask, sig, sender, 0, 0);
+}
+
+int signal_mt_process_clear(signal_mt_pid_t pid) {
+    (void)pid;
+    g_test_signal_pending = 0;
+    memset(g_test_signal_sender, 0, sizeof(g_test_signal_sender));
+    return 0;
+}
+
+int signal_mt_process_set_blocked(signal_mt_pid_t pid, unsigned long mask) {
+    (void)pid;
+    (void)mask;
+    return 0;
+}
+
+int signal_mt_process_is_blocked(signal_mt_pid_t pid, int sig) {
+    (void)pid;
+    (void)sig;
+    return 0;
+}
+
+int signal_mt_process_deliverable(signal_mt_pid_t pid, int sig) {
+    (void)pid;
+    return sig > 0 && sig <= OA_SIGNAL_MT_NSIG;
+}
+
+int signal_mt_thread_set_blocked(signal_mt_tid_t tid, unsigned long mask) {
+    (void)tid;
+    (void)mask;
+    return 0;
+}
+
+int signal_mt_thread_is_blocked(signal_mt_tid_t tid, int sig) {
+    (void)tid;
+    (void)sig;
+    return 0;
+}
+
+int signal_mt_thread_send(signal_mt_tid_t tid, int sig, int sender) {
+    (void)tid;
+    (void)sig;
+    (void)sender;
+    return 0;
+}
+
+int signal_mt_thread_send_info(signal_mt_tid_t tid, int sig, int sender,
+                               int code, long long value) {
+    (void)tid;
+    (void)sig;
+    (void)sender;
+    (void)code;
+    (void)value;
+    return 0;
+}
+
+int signal_mt_thread_take(signal_mt_tid_t tid, int *sig, int *sender) {
+    (void)tid;
+    if (sig) {
+        *sig = 0;
+    }
+    if (sender) {
+        *sender = 0;
+    }
+    return 0;
+}
+
+int signal_mt_thread_take_info(signal_mt_tid_t tid, int *sig, int *sender,
+                               int *code, long long *value) {
+    (void)tid;
+    if (sig) {
+        *sig = 0;
+    }
+    if (sender) {
+        *sender = 0;
+    }
+    if (code) {
+        *code = 0;
+    }
+    if (value) {
+        *value = 0;
+    }
+    return 0;
+}
+
+int signal_mt_thread_clear(signal_mt_tid_t tid) {
+    (void)tid;
+    return 0;
+}
+
+int signal_mt_thread_copy(signal_mt_tid_t from_tid, signal_mt_tid_t to_tid) {
+    (void)from_tid;
+    (void)to_tid;
+    return 0;
+}
+
+int signal_mt_thread_deliverable(signal_mt_tid_t tid) {
+    (void)tid;
+    return 0;
+}
+
 static int g_test_exec_pending;
 
 int process_mt_mark_exec(process_mt_pid_t pid) {
@@ -353,47 +592,100 @@ int process_mt_take_exec(process_mt_pid_t pid) {
     return pending;
 }
 
-int process_mt_signal_send(process_mt_pid_t pid, int sig, int sender) {
+int process_mt_continue(process_mt_pid_t pid) {
     (void)pid;
-    if (sig <= 0 || sig > OA_PROCESS_MT_NSIG) {
-        return OA_PROCESS_MT_EINVAL;
-    }
-    g_test_signal_pending |= 1UL << (sig - 1);
-    g_test_signal_sender[sig - 1] = sender;
     return 0;
 }
 
-int process_mt_signal_take(process_mt_pid_t pid, unsigned long mask,
-                           int *sig, int *sender) {
-    (void)pid;
-    for (int i = 0; i < OA_PROCESS_MT_NSIG; i++) {
-        unsigned long bit = 1UL << i;
-        if ((g_test_signal_pending & mask & bit) == 0) {
-            continue;
-        }
-        g_test_signal_pending &= ~bit;
-        if (sig) {
-            *sig = i + 1;
-        }
-        if (sender) {
-            *sender = g_test_signal_sender[i];
-        }
-        g_test_signal_sender[i] = 0;
-        return 0;
-    }
-    if (sig) {
-        *sig = 0;
-    }
-    if (sender) {
-        *sender = 0;
-    }
+process_mt_pid_t process_mt_first(void) {
     return 0;
 }
 
-int process_mt_signal_clear(process_mt_pid_t pid) {
+process_mt_pid_t process_mt_next(process_mt_pid_t pid) {
     (void)pid;
-    g_test_signal_pending = 0;
-    memset(g_test_signal_sender, 0, sizeof(g_test_signal_sender));
+    return 0;
+}
+
+int process_mt_getpgid(process_mt_pid_t pid) {
+    (void)pid;
+    return 1;
+}
+
+int process_mt_getsid(process_mt_pid_t pid) {
+    (void)pid;
+    return 1;
+}
+
+int process_mt_reap_orphans(void) {
+    return 0;
+}
+
+int process_mt_set_cleanup_hook(process_mt_cleanup_hook_t fn) {
+    (void)fn;
+    return 0;
+}
+
+int process_mt_set_nocldwait(process_mt_pid_t pid, int on) {
+    (void)pid;
+    (void)on;
+    return 0;
+}
+
+int process_mt_set_sched_priority(int target, int priority) {
+    (void)target;
+    (void)priority;
+    return 0;
+}
+
+int process_mt_set_uid(process_mt_pid_t pid, unsigned int uid) {
+    (void)pid;
+    (void)uid;
+    return 0;
+}
+
+int process_mt_setpgid(process_mt_pid_t pid, process_mt_pid_t pgid) {
+    (void)pid;
+    (void)pgid;
+    return 0;
+}
+
+int process_mt_setsid(process_mt_pid_t pid) {
+    (void)pid;
+    return 1;
+}
+
+int process_mt_stop_with_signal(process_mt_pid_t pid, int sig) {
+    (void)pid;
+    (void)sig;
+    return 0;
+}
+
+process_mt_tid_t process_mt_thread_current(void) {
+    return 1;
+}
+
+int process_mt_try_wait_opts(process_mt_pid_t pid, int *code, int options) {
+    (void)options;
+    if (pid <= 0) {
+        return -22;
+    }
+    if (code) {
+        *code = 0;
+    }
+    return pid;
+}
+
+unsigned int process_mt_uid(process_mt_pid_t pid) {
+    (void)pid;
+    return 0;
+}
+
+int process_current(void) {
+    return 0;
+}
+
+void *process_aspace(int pid) {
+    (void)pid;
     return 0;
 }
 
@@ -513,50 +805,60 @@ int main(void) {
     CHECK(g_handlers[OA_MONO_SYS_MMAP] != 0);
     CHECK(g_handlers[OA_MONO_SYS_MUNMAP] != 0);
     CHECK(g_handlers[OA_MONO_SYS_MPROTECT] != 0);
-    CHECK(dispatch(99, 0, 0, 0, 0, 0, 0) == -38);
+    CHECK(dispatch(127, 0, 0, 0, 0, 0, 0) == -38);
 
     /* Anonymous RW mmap allocates pages and backs them demand-paged. */
     reset_stubs();
-    CHECK(dispatch(OA_MONO_SYS_MMAP, 0, 8192, 0, 0, -1, 0) ==
+    CHECK(dispatch(OA_MONO_SYS_MMAP, 0, 8192, OA_PROT_READ | OA_PROT_WRITE,
+                   TEST_MAP_PRIVATE | TEST_MAP_ANONYMOUS, -1, 0) ==
           (long)g_mmap_va);
     CHECK(g_alloc_calls == 1);
     CHECK(g_alloc_pages == 2);
     CHECK(g_private_calls == 1);
     CHECK(g_private_size == 8192);
-    CHECK(g_protect_calls == 0);
+    CHECK(g_protect_calls == 1);
+    CHECK(g_protect_size == 8192);
+    CHECK(g_protect_prot == (OA_PROT_READ | OA_PROT_WRITE));
 
     /* Read-only mmap applies protection after reserving the range. */
     reset_stubs();
-    CHECK(dispatch(OA_MONO_SYS_MMAP, 0, 4096, OA_PROT_READ, 0, -1, 0) ==
+    CHECK(dispatch(OA_MONO_SYS_MMAP, 0, 4096, OA_PROT_READ,
+                   TEST_MAP_PRIVATE | TEST_MAP_ANONYMOUS, -1, 0) ==
           (long)g_mmap_va);
     CHECK(g_protect_calls == 1);
     CHECK(g_protect_size == 4096);
     CHECK(g_protect_prot == OA_PROT_READ);
 
     reset_stubs();
-    CHECK(dispatch(OA_MONO_SYS_MMAP, 0, 0, 0, 0, -1, 0) == -22);
-    CHECK(dispatch(OA_MONO_SYS_MMAP, 0, -1, 0, 0, -1, 0) == -22);
+    CHECK(dispatch(OA_MONO_SYS_MMAP, 0, 0, 0,
+                   TEST_MAP_PRIVATE | TEST_MAP_ANONYMOUS, -1, 0) == -22);
+    CHECK(dispatch(OA_MONO_SYS_MMAP, 0, -1, 0,
+                   TEST_MAP_PRIVATE | TEST_MAP_ANONYMOUS, -1, 0) == -22);
     CHECK(dispatch(OA_MONO_SYS_MMAP, 0, 8192,
                    OA_PROT_READ | OA_PROT_WRITE | OA_PROT_EXEC,
-                   0, -1, 0) == -13);
-    CHECK(dispatch(OA_MONO_SYS_MMAP, 0, 8192, 0, 0, 3, 0) == -95);
+                   TEST_MAP_PRIVATE | TEST_MAP_ANONYMOUS, -1, 0) == -95);
+    CHECK(dispatch(OA_MONO_SYS_MMAP, 0, 8192, 0,
+                   TEST_MAP_PRIVATE, 3, 0) == -9);
     CHECK(dispatch(OA_MONO_SYS_MMAP, 0, (long)OA_USER_MMAP_SIZE + 1,
-                   0, 0, -1, 0) == -12);
+                   0, TEST_MAP_PRIVATE | TEST_MAP_ANONYMOUS, -1, 0) == -12);
     g_mmap_va = 0;
-    CHECK(dispatch(OA_MONO_SYS_MMAP, 0, 4096, 0, 0, -1, 0) == -12);
+    CHECK(dispatch(OA_MONO_SYS_MMAP, 0, 4096, 0,
+                   TEST_MAP_PRIVATE | TEST_MAP_ANONYMOUS, -1, 0) == -12);
     g_space_valid = 0;
-    CHECK(dispatch(OA_MONO_SYS_MMAP, 0, 4096, 0, 0, -1, 0) == -22);
+    CHECK(dispatch(OA_MONO_SYS_MMAP, 0, 4096, 0,
+                   TEST_MAP_PRIVATE | TEST_MAP_ANONYMOUS, -1, 0) == -22);
 
     /* Failures roll back a reserved range. */
     reset_stubs();
     g_private_rc = -12;
-    CHECK(dispatch(OA_MONO_SYS_MMAP, 0, 4096, 0, 0, -1, 0) == -12);
+    CHECK(dispatch(OA_MONO_SYS_MMAP, 0, 4096, 0,
+                   TEST_MAP_PRIVATE | TEST_MAP_ANONYMOUS, -1, 0) == -12);
     CHECK(g_unmap_calls == 1);
     CHECK(g_unmap_size == 4096);
     reset_stubs();
     g_protect_rc = -13;
-    CHECK(dispatch(OA_MONO_SYS_MMAP, 0, 4096, OA_PROT_READ, 0, -1, 0) ==
-          -13);
+    CHECK(dispatch(OA_MONO_SYS_MMAP, 0, 4096, OA_PROT_READ,
+                   TEST_MAP_PRIVATE | TEST_MAP_ANONYMOUS, -1, 0) == -13);
     CHECK(g_unmap_calls == 1);
     CHECK(g_unmap_size == 4096);
 
@@ -574,18 +876,18 @@ int main(void) {
     CHECK(dispatch(OA_MONO_SYS_MUNMAP, 0x48600000, 4096, 0, 0, 0, 0) ==
           -13);
 
-    /* mprotect delegates to aspace_protect with optional RWX checks. */
+    /* mprotect delegates to aspace_protect with W^X checks. */
     reset_stubs();
     CHECK(dispatch(OA_MONO_SYS_MPROTECT, 0x48600001, 4096, OA_PROT_READ,
                    0, 0, 0) == -22);
     CHECK(dispatch(OA_MONO_SYS_MPROTECT, 0x48600000, 0, OA_PROT_READ,
                    0, 0, 0) == -22);
     CHECK(dispatch(OA_MONO_SYS_MPROTECT, 0x48600000, 4096, 0,
-                   0, 0, 0) == -13);
+                   0, 0, 0) == 0);
     CHECK(dispatch(OA_MONO_SYS_MPROTECT, 0x48600000, 4096,
                    OA_PROT_READ | OA_PROT_WRITE | OA_PROT_EXEC,
-                   0, 0, 0) == -13);
-    CHECK(g_protect_calls == 0);
+                   0, 0, 0) == -95);
+    CHECK(g_protect_calls == 1);
     CHECK(g_handlers[OA_MONO_SYS_BRK] != 0);
     CHECK(dispatch(OA_MONO_SYS_FORK, 0, 0, 0, 0, 0, 0) == 2);
     CHECK(g_handlers[OA_MONO_SYS_CHMOD] != 0);
@@ -599,7 +901,7 @@ int main(void) {
     CHECK(dispatch(OA_MONO_SYS_WAIT_PID, 2, p_wait_code, 0,
                    0, 0, 0) == 2);
     CHECK(wait_code == 0);
-    CHECK(dispatch(OA_MONO_SYS_KILL, 0, 0, 0, 0, 0, 0) == -22);
+    CHECK(dispatch(OA_MONO_SYS_KILL, 0, 0, 0, 0, 0, 0) == -3);
     CHECK(g_handlers[OA_MONO_SYS_SIGNAL_TAKE] != 0);
     CHECK(g_handlers[OA_MONO_SYS_EXEC_TAKE] != 0);
     CHECK(dispatch(OA_MONO_SYS_KILL, 2, 10, 0, 0, 0, 0) == 0);

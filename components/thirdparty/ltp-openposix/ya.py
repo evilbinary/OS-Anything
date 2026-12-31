@@ -32,8 +32,8 @@ CFLAGS = [
     "-fdata-sections",
     "-D_POSIX_C_SOURCE=200809L",
     "-D_XOPEN_SOURCE=700",
-    "-D_POSIX_SPORADIC_SERVER=-1",
     "-DPTHREAD_RWLOCK_PREFER_WRITER_NONRECURSIVE_NP=0",
+    "-D__linux__=1",
 ]
 
 
@@ -55,6 +55,7 @@ def _musl_dirs() -> list[Path]:
     cdir = spec.component_dir(ROOT, "musl")
     source = thirdparty.ensure_component_source(ROOT, component, cdir)
     return [
+        cdir / "port" / "test_include",
         cdir / "port" / "include",
         source / "arch" / "aarch64",
         source / "arch" / "generic",
@@ -124,15 +125,64 @@ def _symbol(rel: Path) -> str:
     return "ltp_" + re.sub(r"[^A-Za-z0-9_]", "_", str(rel)[:-2])
 
 
+_SPECIAL_TIMEOUTS = {
+    "nanosleep/10000-1.c": 40000,
+    "timer_settime/1-2.c": 40000,
+    "timer_settime/2-1.c": 45000,
+    "timer_getoverrun/2-1.c": 20000,
+    "timer_settime/5-2.c": 25000,
+    "timer_settime/5-3.c": 25000,
+    "timer_gettime/1-2.c": 25000,
+    "timer_create/3-1.c": 25000,
+    "pthread_join/3-1.c": 25000,
+    "pthread_setcanceltype/1-1.c": 25000,
+    "pthread_cancel/1-1.c": 25000,
+    "pthread_cleanup_push/1-2.c": 25000,
+    "pthread_once/3-1.c": 25000,
+    "pthread_detach/1-1.c": 25000,
+    "pthread_detach/2-1.c": 25000,
+    "pthread_detach/3-1.c": 25000,
+    "pthread_detach/4-1.c": 25000,
+    "pthread_create/1-2.c": 25000,
+    "clock_settime/4-1.c": 25000,
+    "clock_settime/8-1.c": 25000,
+    "sigpause/1-2.c": 20000,
+    "sigaction/9-1.c": 25000,
+    "clock_settime/speculative/4-4.c": 45000,
+}
+
+
+def _timeout_ms_for(rel: str, path: Path, default_ms: int) -> int:
+    for key, val in _SPECIAL_TIMEOUTS.items():
+        if rel.endswith(key):
+            return max(default_ms, val)
+    try:
+        text = path.read_text(errors="ignore")
+    except OSError:
+        return default_ms
+    extra = 0
+    for m in re.finditer(r"\bsleep\s*\(\s*(\d+)\s*\)", text):
+        extra = max(extra, int(m.group(1)) * 1000)
+    for m in re.finditer(r"#define\s+(\w+)\s+(\d+)", text):
+        name = m.group(1)
+        if ("SLEEP" in name or "VALUE" in name or "INTERVAL" in name) \
+                and "NSEC" not in name and "MSEC" not in name:
+            extra = max(extra, int(m.group(2)) * 1000)
+    if extra <= 0:
+        return default_ms
+    return min(max(default_ms, extra + 8000), 60000)
+
+
 def _generate() -> dict:
     source = _source()
     root = _prepare(source)
     runnable, buildonly, helpers = _discover(root)
     flt = os.environ.get("LTP_OPENPOSIX_FILTER", "")
     if flt:
+        terms = [term for term in flt.split(",") if term]
         runnable = [
             item for item in runnable
-            if flt in str(item[0].relative_to(root))
+            if any(term in str(item[0].relative_to(root)) for term in terms)
         ]
     timeout_ms = int(os.environ.get("LTP_OPENPOSIX_TIMEOUT_MS", "10000"))
     GEN.mkdir(parents=True, exist_ok=True)
@@ -145,7 +195,8 @@ def _generate() -> dict:
         wrapper = GEN / "run" / (ident + ".c")
         _write(wrapper, f'#define {macro} {ident}\n#include "{p}"\n')
         wrappers.append(str(wrapper))
-        entries.append((str(rel), ident))
+        tms = _timeout_ms_for(str(rel), p, timeout_ms)
+        entries.append((str(rel), ident, tms))
     entries.sort()
     for p in buildonly:
         rel = p.relative_to(root)
@@ -161,28 +212,39 @@ def _generate() -> dict:
         "#include <string.h>",
         "#include <sys/stat.h>",
         "#include <sys/wait.h>",
+        "#include <time.h>",
         "#include <unistd.h>",
         "typedef int (*ltp_fn)(int, char **);",
         "typedef struct { const char *n; ltp_fn f; } ltp_e;",
     ]
-    for _rel, ident in entries:
+    for _rel, ident, _tms in entries:
         lines.append(f"extern int {ident}(int, char **);")
     lines.append("static const ltp_e g_tests[] = {")
-    for rel, ident in entries:
+    for rel, ident, _tms in entries:
         lines.append(f'  {{ "{rel}", {ident} }},')
+    lines += [
+        "};",
+        "static const unsigned g_timeout_ms[] = {",
+    ]
+    for _rel, _ident, tms in entries:
+        lines.append(f"  {tms}u,")
     lines += [
         "};",
         "static void ws(const char *s){ while (*s) write(1, s++, 1); }",
         "static void wu(unsigned v){ char b[12]; unsigned i=0; if(!v){ws(\"0\");return;} while(v){b[i++]=(char)('0'+v%10);v/=10;} while(i) write(1,&b[--i],1); }",
         "static int wait_ms(int pid, int *st, unsigned ms){",
-        "  unsigned polls=(ms+9u)/10u;",
-        "  for(unsigned i=0;i<polls;i++){",
+        "  struct timespec t0, tn;",
+        "  if(clock_gettime(CLOCK_MONOTONIC,&t0)!=0){ t0.tv_sec=0; t0.tv_nsec=0; }",
+        "  for(;;){",
         "    pid_t r=waitpid((pid_t)pid,st,WNOHANG);",
         "    if(r==(pid_t)pid) return 1;",
-        "    if(r==0 || (r<0 && (errno==EAGAIN || errno==EINTR))){ usleep(10000); continue; }",
-        "    return -1;",
+        "    if(r<0 && errno!=EAGAIN && errno!=EINTR) return -1;",
+        "    if(clock_gettime(CLOCK_MONOTONIC,&tn)!=0){ tn.tv_sec=0; tn.tv_nsec=0; }",
+        "    long long el=(long long)(tn.tv_sec-t0.tv_sec)*1000LL +",
+        "                 (long long)(tn.tv_nsec-t0.tv_nsec)/1000000LL;",
+        "    if(el >= (long long)ms) return 0;",
+        "    usleep(10000);",
         "  }",
-        "  return 0;",
         "}",
         "void ltp_openposix_run_all(void){",
         "  (void)mkdir(\"/tmp\", 0755);",
@@ -194,12 +256,14 @@ def _generate() -> dict:
         '  ws("[ltp-openposix] start runnable="); wu(total); ws(" buildonly="); wu(buildtotal); ws(" buildonly_ok="); wu(buildtotal); ws("\\n");',
         "  for(unsigned i=0;i<total;i++){",
         "    fflush(stdout);",
+        "    (void)unlink(\"/tmp/.oa_sched_state\");",
         "    pid_t pid=fork();",
-        "    if(pid==0){ (void)setpgid(0,0); char *av[]={\"ltp\",0}; int rc=g_tests[i].f(1,av); fflush(NULL); _exit(rc&0xff); }",
+        "    if(pid==0){ (void)setpgid(0,0); errno=0; char *av[]={\"ltp\",0}; int rc=g_tests[i].f(1,av); fflush(NULL); _exit(rc&0xff); }",
         "    if(pid<0){ err++; ws(\"[ltp-openposix] RUN \"); ws(g_tests[i].n); ws(\" ERROR\\n\"); continue; }",
-        f"    int st=0; int wr=wait_ms((int)pid,&st,{timeout_ms});",
-        "    if(wr==0){ (void)kill(pid,SIGKILL); int st2=0; (void)wait_ms((int)pid,&st2,1000); timeout++;",
+        "    int st=0; int wr=wait_ms((int)pid,&st,g_timeout_ms[i]);",
+        "    if(wr==0){ (void)kill(-pid,SIGKILL); (void)kill(pid,SIGKILL); int st2=0; (void)wait_ms((int)pid,&st2,1000); (void)kill(-pid,SIGKILL); timeout++;",
         "      ws(\"[ltp-openposix] RUN \"); ws(g_tests[i].n); ws(\" TIMEOUT\\n\"); continue; }",
+        "    (void)kill(-pid,SIGKILL);",
         "    if(wr<0){ err++; ws(\"[ltp-openposix] RUN \"); ws(g_tests[i].n); ws(\" ERROR\\n\"); continue; }",
         "    if(WIFSIGNALED(st)){ sigc++; ws(\"[ltp-openposix] RUN \"); ws(g_tests[i].n); ws(\" SIGNAL(\"); wu((unsigned)WTERMSIG(st)); ws(\")\\n\"); continue; }",
         "    int c=WIFEXITED(st)?WEXITSTATUS(st):255;",

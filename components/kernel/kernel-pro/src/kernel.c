@@ -39,6 +39,9 @@ __attribute__((weak)) int oa_app_start(void) {
 __attribute__((weak)) int mono_posix_init(void) {
     return 0;
 }
+__attribute__((weak)) void mono_posix_timer_tick(unsigned long long ticks);
+__attribute__((weak)) void mono_posix_async_signal_tick(void *frame, int tid);
+__attribute__((weak)) void mono_posix_async_signal_return(void *frame);
 
 static void halt(const char *message) {
     serial_puts("[oa] ");
@@ -49,7 +52,7 @@ static void halt(const char *message) {
 }
 
 #define OA_THREAD_TICK_HZ 100U
-#define OA_THREAD_SCHED_MAX 32
+#define OA_THREAD_SCHED_MAX 256
 
 static volatile int g_bootstrap_tick;
 
@@ -66,11 +69,28 @@ static void thread_idle_entry(void *arg) {
 static oa_tid_t thread_pick_next(oa_tid_t current) {
     int tids[OA_THREAD_SCHED_MAX];
     int count = 0;
-    for (oa_tid_t tid = thread_first();
-         tid > 0 && count < OA_THREAD_SCHED_MAX;
-         tid = thread_next(tid)) {
-        if (thread_is_available(tid)) {
-            tids[count++] = (int)tid;
+    int best_prio = 0;
+    int have = 0;
+    for (int pass = 0; pass < 2; pass++) {
+        count = 0;
+        for (oa_tid_t tid = thread_first();
+             tid > 0 && count < OA_THREAD_SCHED_MAX;
+             tid = thread_next(tid)) {
+            if (!thread_is_available(tid)) {
+                continue;
+            }
+            int prio = thread_priority(tid);
+            if (pass == 0) {
+                if (!have || prio > best_prio) {
+                    best_prio = prio;
+                    have = 1;
+                }
+            } else if (prio == best_prio) {
+                tids[count++] = (int)tid;
+            }
+        }
+        if (pass == 0 && !have) {
+            return 0;
         }
     }
     int next = sched_thread_pick((int)cpu_id(), (int)current, tids, count);
@@ -198,12 +218,26 @@ static void *thread_fault(void *frame) {
     return thread_reschedule(frame);
 }
 
+static void *maybe_async_signal(void *frame) {
+    if (frame && mono_posix_async_signal_tick) {
+        oa_tid_t tid = thread_current();
+        if (tid > 0) {
+            mono_posix_async_signal_tick(frame, (int)tid);
+        }
+    }
+    return frame;
+}
+
 static void *thread_trap(void *frame) {
     unsigned int irq = intc_ack();
     if (irq < 1020) {
         irq_dispatch(irq);
         intc_eoi(irq);
-        (void)futex_wake_expired(timer_ticks());
+        unsigned long long ticks = timer_ticks();
+        (void)futex_wake_expired(ticks);
+        if (mono_posix_timer_tick) {
+            mono_posix_timer_tick(ticks);
+        }
         if (g_bootstrap_tick) {
             g_bootstrap_tick = 0;
             process_mt_pid_t pid = process_mt_current();
@@ -212,7 +246,7 @@ static void *thread_trap(void *frame) {
             }
             return thread_frame(thread_current());
         }
-        return thread_reschedule(frame);
+        return maybe_async_signal(thread_reschedule(frame));
     }
     return thread_fault(frame);
 }
@@ -228,6 +262,12 @@ static void *thread_svc(void *frame) {
     (void)context_frame_get(frame, OA_CONTEXT_REG_SYSCALL_ARG3, &a3);
     (void)context_frame_get(frame, OA_CONTEXT_REG_SYSCALL_ARG4, &a4);
     (void)context_frame_get(frame, OA_CONTEXT_REG_SYSCALL_ARG5, &a5);
+    if (nr == OA_MONO_SYS_SIG_ASYNC_RETURN) {
+        if (mono_posix_async_signal_return) {
+            mono_posix_async_signal_return(frame);
+        }
+        return frame;
+    }
     unsigned long old_pc = 0;
     (void)context_frame_get(frame, OA_CONTEXT_REG_PC, &old_pc);
     long ret = mono_syscall_dispatch((unsigned int)nr,
@@ -238,6 +278,9 @@ static void *thread_svc(void *frame) {
     if (new_pc == old_pc) {
         (void)context_frame_set(frame, OA_CONTEXT_REG_RETURN,
                                 (unsigned long)ret);
+    }
+    if (nr == OA_MONO_SYS_YIELD) {
+        return thread_reschedule(frame);
     }
     oa_tid_t current = thread_current();
     if (current > 0 && !thread_is_runnable(current)) {

@@ -16,6 +16,7 @@
 #include "pmm.h"
 #include "loader.h"
 #include "process_mt.h"
+#include "signal_mt.h"
 #include "thread.h"
 #include "futex.h"
 #include "usercopy.h"
@@ -24,6 +25,7 @@
 #include "runtime.h"
 #include "vfs.h"
 #include "posix_mmap.h"
+#include "timer.h"
 
 #define OA_POSIX_EACCES (-13)
 #define OA_POSIX_EBADF (-9)
@@ -48,12 +50,12 @@
 
 #define OA_POSIX_PAGE_SIZE 4096UL
 #define OA_POSIX_BRK_BYTES (1024UL * 1024UL)
-#define OA_POSIX_BRK_SLOTS 4
-#define OA_POSIX_PATH_MAX 160
-#define OA_POSIX_BIG_ALLOCS 16
+#define OA_POSIX_BRK_SLOTS 16
+#define OA_POSIX_PATH_MAX 320
+#define OA_POSIX_BIG_ALLOCS 48
 #define OA_POSIX_EXEC_ARGS_MAX 8
 #define OA_POSIX_EXEC_STR_MAX 96
-#define OA_POSIX_EXEC_ELF_MAX (512UL * 1024UL)
+#define OA_POSIX_EXEC_ELF_MAX (4UL * 1024UL * 1024UL)
 
 typedef struct {
     void *ptr;
@@ -71,7 +73,7 @@ extern const unsigned long oa_init_elf_size __attribute__((weak));
 int vfs_write_file(const char *path, const void *data, unsigned long len);
 
 typedef struct {
-    oa_aspace_t space;
+    int pid;
     unsigned long base;
     unsigned long current;
     unsigned long limit;
@@ -282,8 +284,538 @@ static int mono_posix_align_len(long len, unsigned long *out) {
 /* mmap semantics live in components/services/posix-mmap. */
 
 
+#define OA_POSIX_TIMER_MAX 32
+
+typedef struct {
+    int used;
+    int owner_pid;
+    int clockid;
+    int notify;
+    int signo;
+    int target_tid;
+    int armed;
+    int abs_realtime;
+    int fired_once;
+    int overrun;
+    long long deadline_ms;
+    long long interval_ms;
+} mono_posix_timer_t;
+
+static mono_posix_timer_t g_posix_timers[OA_POSIX_TIMER_MAX];
+static unsigned long long g_timer_last_tick;
+
+#define OA_POSIX_TRAMP_MAX 16
+typedef struct {
+    int used;
+    int pid;
+    unsigned long addr;
+} mono_posix_tramp_t;
+
+static mono_posix_tramp_t g_posix_tramps[OA_POSIX_TRAMP_MAX];
+
+#define OA_POSIX_ASYNC_SLOTS 64
+typedef struct {
+    int used;
+    int pid;
+    int tid;
+    unsigned char frame[OA_CONTEXT_FRAME_SIZE];
+} mono_posix_async_saved_t;
+
+static mono_posix_async_saved_t g_posix_async_saved[OA_POSIX_ASYNC_SLOTS];
+
+static unsigned long mono_posix_tramp_for_pid(int pid) {
+    for (int i = 0; i < OA_POSIX_TRAMP_MAX; i++) {
+        if (g_posix_tramps[i].used && g_posix_tramps[i].pid == pid) {
+            return g_posix_tramps[i].addr;
+        }
+    }
+    return 0;
+}
+
+static void mono_posix_tramp_clear_pid(int pid) {
+    for (int i = 0; i < OA_POSIX_TRAMP_MAX; i++) {
+        if (g_posix_tramps[i].used && g_posix_tramps[i].pid == pid) {
+            g_posix_tramps[i].used = 0;
+            g_posix_tramps[i].pid = 0;
+            g_posix_tramps[i].addr = 0;
+        }
+    }
+    for (int i = 0; i < OA_POSIX_ASYNC_SLOTS; i++) {
+        if (g_posix_async_saved[i].used &&
+            g_posix_async_saved[i].pid == pid) {
+            g_posix_async_saved[i].used = 0;
+        }
+    }
+}
+
+static void mono_posix_tramp_copy(int parent, int child) {
+    unsigned long addr = mono_posix_tramp_for_pid(parent);
+    if (!addr) {
+        return;
+    }
+    for (int i = 0; i < OA_POSIX_TRAMP_MAX; i++) {
+        if (!g_posix_tramps[i].used) {
+            g_posix_tramps[i].used = 1;
+            g_posix_tramps[i].pid = child;
+            g_posix_tramps[i].addr = addr;
+            return;
+        }
+    }
+}
+
+static long mono_posix_sig_trampoline(long addr, long a1, long a2,
+                                      long a3, long a4, long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = mono_posix_pid();
+    if (pid <= 0 || addr == 0) {
+        return OA_POSIX_EINVAL;
+    }
+    for (int i = 0; i < OA_POSIX_TRAMP_MAX; i++) {
+        if (g_posix_tramps[i].used &&
+            g_posix_tramps[i].pid == pid) {
+            g_posix_tramps[i].addr = (unsigned long)addr;
+            return 0;
+        }
+    }
+    for (int i = 0; i < OA_POSIX_TRAMP_MAX; i++) {
+        if (!g_posix_tramps[i].used) {
+            g_posix_tramps[i].used = 1;
+            g_posix_tramps[i].pid = pid;
+            g_posix_tramps[i].addr = (unsigned long)addr;
+            return 0;
+        }
+    }
+    return OA_POSIX_ENOMEM;
+}
+
+static void mono_posix_try_all_inject(int skip_tid);
+
+void mono_posix_async_signal_tick(void *frame, int tid) {
+    if (!frame || tid <= 0) {
+        return;
+    }
+    mono_posix_try_all_inject(tid);
+    int pid = mono_posix_pid();
+    if (pid <= 0) {
+        return;
+    }
+    unsigned long addr = mono_posix_tramp_for_pid(pid);
+    if (!addr) {
+        return;
+    }
+    unsigned long *words = (unsigned long *)frame;
+    unsigned long psr = words[32];
+    if ((psr & 0xfUL) != 0) {
+        return;
+    }
+    for (int i = 0; i < OA_POSIX_ASYNC_SLOTS; i++) {
+        if (g_posix_async_saved[i].used &&
+            g_posix_async_saved[i].tid == tid) {
+            return;
+        }
+    }
+    if (!signal_mt_thread_deliverable((signal_mt_tid_t)tid)) {
+        return;
+    }
+    int slot = -1;
+    for (int i = 0; i < OA_POSIX_ASYNC_SLOTS; i++) {
+        if (!g_posix_async_saved[i].used) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot < 0) {
+        return;
+    }
+    mono_posix_async_saved_t *s = &g_posix_async_saved[slot];
+    const unsigned char *src = (const unsigned char *)frame;
+    for (unsigned long i = 0; i < OA_CONTEXT_FRAME_SIZE; i++) {
+        s->frame[i] = src[i];
+    }
+    s->used = 1;
+    s->pid = pid;
+    s->tid = tid;
+    words = (unsigned long *)frame;
+    words[31] = addr;
+}
+
+static void mono_posix_try_inject_saved(int pid, int skip_tid) {
+    if (pid <= 0) {
+        return;
+    }
+    unsigned long addr = mono_posix_tramp_for_pid(pid);
+    if (!addr) {
+        return;
+    }
+    for (oa_tid_t tid = thread_first(); tid > 0; tid = thread_next(tid)) {
+        oa_thread_info_t info;
+        if (thread_info(tid, &info) != OA_THREAD_OK ||
+            (int)info.tgid != pid ||
+            info.state != OA_THREAD_STATE_RUNNABLE ||
+            (int)tid == skip_tid) {
+            continue;
+        }
+        int already = 0;
+        for (int i = 0; i < OA_POSIX_ASYNC_SLOTS; i++) {
+            if (g_posix_async_saved[i].used &&
+                g_posix_async_saved[i].tid == (int)tid) {
+                already = 1;
+                break;
+            }
+        }
+        if (already) {
+            continue;
+        }
+        if (!signal_mt_thread_deliverable((signal_mt_tid_t)tid)) {
+            continue;
+        }
+        void *frame = thread_frame(tid);
+        if (!frame) {
+            continue;
+        }
+        unsigned long *words = (unsigned long *)frame;
+        if ((words[32] & 0xfUL) != 0) {
+            continue;
+        }
+        int slot = -1;
+        for (int i = 0; i < OA_POSIX_ASYNC_SLOTS; i++) {
+            if (!g_posix_async_saved[i].used) {
+                slot = i;
+                break;
+            }
+        }
+        if (slot < 0) {
+            return;
+        }
+        mono_posix_async_saved_t *s = &g_posix_async_saved[slot];
+        const unsigned char *src = (const unsigned char *)frame;
+        for (unsigned long i = 0; i < OA_CONTEXT_FRAME_SIZE; i++) {
+            s->frame[i] = src[i];
+        }
+        s->used = 1;
+        s->pid = pid;
+        s->tid = (int)tid;
+        words[31] = addr;
+    }
+}
+
+static void mono_posix_try_all_inject(int skip_tid) {
+    for (process_mt_pid_t p = process_mt_first(); p > 0;
+         p = process_mt_next(p)) {
+        mono_posix_try_inject_saved((int)p, skip_tid);
+    }
+}
+
+void mono_posix_async_signal_return(void *frame) {
+    if (!frame) {
+        return;
+    }
+    int tid = (int)process_mt_thread_current();
+    if (tid <= 0) {
+        return;
+    }
+    for (int i = 0; i < OA_POSIX_ASYNC_SLOTS; i++) {
+        mono_posix_async_saved_t *s = &g_posix_async_saved[i];
+        if (!s->used || s->tid != tid) {
+            continue;
+        }
+        unsigned char *dst = (unsigned char *)frame;
+        for (unsigned long k = 0; k < OA_CONTEXT_FRAME_SIZE; k++) {
+            dst[k] = s->frame[k];
+        }
+        s->used = 0;
+        return;
+    }
+}
+
+static long long mono_posix_timer_now_ms(unsigned long long ticks) {
+    unsigned int freq = timer_freq();
+    if (freq == 0) {
+        freq = 100;
+    }
+    return (long long)((ticks * 1000ULL) / freq);
+}
+
+static int mono_posix_timer_clock_valid(int clockid) {
+    return clockid >= 0 && clockid <= 9;
+}
+
+static mono_posix_timer_t *mono_posix_timer_lookup(long id, int pid) {
+    if (id <= 0 || id > OA_POSIX_TIMER_MAX) {
+        return 0;
+    }
+    mono_posix_timer_t *t = &g_posix_timers[id - 1];
+    if (!t->used || t->owner_pid != pid) {
+        return 0;
+    }
+    return t;
+}
+
+static void mono_posix_wake_signal_threads(int pid, int sig) {
+    for (oa_tid_t tid = thread_first(); tid > 0; tid = thread_next(tid)) {
+        oa_thread_info_t info;
+        if (thread_info(tid, &info) != OA_THREAD_OK ||
+            (int)info.tgid != pid) {
+            continue;
+        }
+        if (signal_mt_thread_is_blocked((signal_mt_tid_t)tid, sig)) {
+            continue;
+        }
+        (void)futex_interrupt_tid((int)tid);
+    }
+}
+
+static void mono_posix_timer_remove_pid(int pid) {
+    for (int i = 0; i < OA_POSIX_TIMER_MAX; i++) {
+        if (g_posix_timers[i].used &&
+            g_posix_timers[i].owner_pid == pid) {
+            g_posix_timers[i].used = 0;
+        }
+    }
+}
+
+static long mono_posix_timer_create(long clockid, long notify,
+                                    long signo, long tid,
+                                    long a4, long a5) {
+    (void)a4;
+    (void)a5;
+    int pid = mono_posix_pid();
+    if (pid <= 0 || !mono_posix_timer_clock_valid((int)clockid)) {
+        return OA_POSIX_EINVAL;
+    }
+    if (notify != 0 && notify != 1 && notify != 4) {
+        return OA_POSIX_EINVAL;
+    }
+    if ((notify == 0 || notify == 4) &&
+        (signo <= 0 || signo >= 65)) {
+        return OA_POSIX_EINVAL;
+    }
+    for (int i = 0; i < OA_POSIX_TIMER_MAX; i++) {
+        mono_posix_timer_t *t = &g_posix_timers[i];
+        if (t->used) {
+            continue;
+        }
+        memset(&g_posix_timers[i], 0, sizeof(g_posix_timers[i]));
+        t->used = 1;
+        t->owner_pid = pid;
+        t->clockid = (int)clockid;
+        t->notify = (int)notify;
+        t->signo = (int)signo;
+        t->target_tid = (int)tid;
+        return (long)(i + 1);
+    }
+    return OA_POSIX_EAGAIN;
+}
+
+static long mono_posix_timer_settime(long id, long flags, long has_value,
+                                     long value_ms, long interval_ms,
+                                     long now_clock_ms) {
+    int pid = mono_posix_pid();
+    mono_posix_timer_t *t = mono_posix_timer_lookup(id, pid);
+    if (!t) {
+        return OA_POSIX_EINVAL;
+    }
+    long long now_mono = mono_posix_timer_now_ms(timer_ticks());
+    long long delay = (long long)value_ms;
+    int abs_rt = 0;
+    if ((flags & 1) != 0) {
+        delay = (long long)value_ms - (long long)now_clock_ms;
+        if (t->clockid == 0 || t->clockid == 5) {
+            abs_rt = 1;
+        }
+    }
+    t->interval_ms = (long long)interval_ms;
+    t->abs_realtime = abs_rt;
+    t->overrun = 0;
+    t->fired_once = 0;
+    if (!has_value) {
+        t->armed = 0;
+        t->deadline_ms = 0;
+        return 0;
+    }
+    if (delay < 0) {
+        delay = 0;
+    }
+    t->deadline_ms = now_mono + delay;
+    t->armed = 1;
+    return 0;
+}
+
+static long mono_posix_timer_gettime(long id, long out_ptr, long a2,
+                                     long a3, long a4, long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    if (!out_ptr) {
+        return OA_POSIX_EFAULT;
+    }
+    int pid = mono_posix_pid();
+    mono_posix_timer_t *t = mono_posix_timer_lookup(id, pid);
+    if (!t) {
+        return OA_POSIX_EINVAL;
+    }
+    long long out[2];
+    out[0] = 0;
+    out[1] = t->interval_ms;
+    if (t->armed) {
+        long long now = mono_posix_timer_now_ms(timer_ticks());
+        if (t->deadline_ms > now) {
+            out[0] = t->deadline_ms - now;
+        }
+    }
+    int rc = mono_posix_copy_out(out_ptr, out, sizeof(out));
+    return rc != 0 ? rc : 0;
+}
+
+static long mono_posix_timer_getoverrun(long id, long a1, long a2,
+                                        long a3, long a4, long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = mono_posix_pid();
+    mono_posix_timer_t *t = mono_posix_timer_lookup(id, pid);
+    if (!t) {
+        return OA_POSIX_EINVAL;
+    }
+    return (long)t->overrun;
+}
+
+static long mono_posix_timer_delete(long id, long a1, long a2,
+                                    long a3, long a4, long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = mono_posix_pid();
+    mono_posix_timer_t *t = mono_posix_timer_lookup(id, pid);
+    if (!t) {
+        return OA_POSIX_EINVAL;
+    }
+    memset(t, 0, sizeof(*t));
+    return 0;
+}
+
+static long mono_posix_thread_interrupt(long tid, long a1, long a2,
+                                        long a3, long a4, long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    if (tid <= 0) {
+        return OA_POSIX_EINVAL;
+    }
+    oa_thread_info_t info;
+    if (thread_info((oa_tid_t)tid, &info) != OA_THREAD_OK) {
+        return OA_POSIX_ESRCH;
+    }
+    (void)futex_cancel_tid((int)tid);
+    return 0;
+}
+
+static long mono_posix_sigmask(long mask, long a1, long a2,
+                               long a3, long a4, long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = mono_posix_pid();
+    if (pid <= 0) {
+        return OA_POSIX_EINVAL;
+    }
+    return signal_mt_process_set_blocked((signal_mt_pid_t)pid,
+                                         (unsigned long)mask);
+}
+
+void mono_posix_timer_adjust_clock(long long delta_ms) {
+    for (int i = 0; i < OA_POSIX_TIMER_MAX; i++) {
+        mono_posix_timer_t *t = &g_posix_timers[i];
+        if (t->used && t->armed && t->abs_realtime) {
+            t->deadline_ms -= delta_ms;
+        }
+    }
+}
+
+void mono_posix_timer_tick(unsigned long long ticks) {
+    if (ticks == g_timer_last_tick) {
+        return;
+    }
+    g_timer_last_tick = ticks;
+    long long now = mono_posix_timer_now_ms(ticks);
+    for (int i = 0; i < OA_POSIX_TIMER_MAX; i++) {
+        mono_posix_timer_t *t = &g_posix_timers[i];
+        if (!t->used || !t->armed || t->deadline_ms > now) {
+            continue;
+        }
+        long long n = 1;
+        if (t->interval_ms > 0) {
+            long long behind = now - t->deadline_ms;
+            n = 1 + behind / t->interval_ms;
+            if (n < 1) {
+                n = 1;
+            }
+            if (n > 1000000) {
+                n = 1000000;
+            }
+            t->deadline_ms += n * t->interval_ms;
+        } else {
+            t->armed = 0;
+        }
+        if (!t->fired_once) {
+            t->fired_once = 1;
+            if (n > 1) {
+                t->overrun += (int)(n - 1);
+            }
+        } else if (n <= 1000000) {
+            t->overrun += (int)n;
+        }
+        if ((t->notify == 0 || t->notify == 4) && t->signo > 0) {
+            if (t->notify == 4 && t->target_tid > 0) {
+                oa_thread_info_t ti;
+                if (thread_info((oa_tid_t)t->target_tid, &ti) ==
+                        OA_THREAD_OK &&
+                    (int)ti.tgid == t->owner_pid) {
+                    if (!signal_mt_thread_is_blocked(
+                            (signal_mt_tid_t)t->target_tid, t->signo)) {
+                        (void)futex_interrupt_tid(t->target_tid);
+                    }
+                    (void)signal_mt_thread_send_info(
+                        (signal_mt_tid_t)t->target_tid, t->signo, 0, -2, 0);
+                    mono_posix_try_inject_saved(t->owner_pid, -1);
+                }
+            } else {
+                if (signal_mt_process_deliverable(
+                        (signal_mt_pid_t)t->owner_pid, t->signo)) {
+                    mono_posix_wake_signal_threads(t->owner_pid, t->signo);
+                }
+                (void)signal_mt_process_send(
+                    (signal_mt_pid_t)t->owner_pid, t->signo, 0);
+            }
+        }
+    }
+}
+
 static void mono_posix_cleanup_process(process_mt_pid_t pid) {
     int target = (int)pid;
+    mono_posix_timer_remove_pid(target);
+    mono_posix_tramp_clear_pid(target);
+    for (int i = 0; i < OA_POSIX_BRK_SLOTS; i++) {
+        if (g_brk_slots[i].pid == target) {
+            g_brk_slots[i].pid = 0;
+            g_brk_slots[i].base = 0;
+            g_brk_slots[i].current = 0;
+            g_brk_slots[i].limit = 0;
+        }
+    }
     posix_mmap_cleanup(target);
     (void)vfs_process_cleanup(target);
 }
@@ -319,20 +851,24 @@ static long mono_posix_brk(long addr, long a1, long a2,
     if (!space) {
         return OA_POSIX_EINVAL;
     }
+    int pid = mono_posix_pid();
+    if (pid <= 0) {
+        return OA_POSIX_EINVAL;
+    }
     mono_posix_brk_t *slot = 0;
     for (int i = 0; i < OA_POSIX_BRK_SLOTS; i++) {
-        if (g_brk_slots[i].space == space) {
+        if (g_brk_slots[i].pid == pid) {
             slot = &g_brk_slots[i];
             break;
         }
-        if (!g_brk_slots[i].space && !slot) {
+        if (g_brk_slots[i].pid == 0 && !slot) {
             slot = &g_brk_slots[i];
         }
     }
     if (!slot) {
         return OA_POSIX_EAGAIN;
     }
-    if (!slot->space) {
+    if (slot->pid == 0) {
         unsigned long bytes = OA_POSIX_BRK_BYTES;
         if (bytes > OA_USER_MMAP_SIZE) {
             bytes = OA_USER_MMAP_SIZE;
@@ -351,7 +887,7 @@ static long mono_posix_brk(long addr, long a1, long a2,
             (void)aspace_unmap(space, va, bytes);
             return (long)rc;
         }
-        slot->space = space;
+        slot->pid = pid;
         slot->base = va;
         slot->current = va;
         slot->limit = va + bytes;
@@ -373,7 +909,6 @@ static int mono_posix_pid(void) {
 
 static long mono_posix_open(long path, long flags, long mode,
                             long a3, long a4, long a5) {
-    (void)mode;
     (void)a3;
     (void)a4;
     (void)a5;
@@ -386,7 +921,7 @@ static long mono_posix_open(long path, long flags, long mode,
     if (pid <= 0) {
         return OA_POSIX_EINVAL;
     }
-    return vfs_open(pid, kpath, (int)flags);
+    return vfs_open_mode(pid, kpath, (int)flags, (unsigned int)mode);
 }
 
 static long mono_posix_console_read(long buf, long len) {
@@ -1020,7 +1555,8 @@ static long mono_posix_execve(long path, long argv, long envp, long a3,
         (void)aspace_destroy(space);
         return OA_POSIX_ENOMEM;
     }
-    (void)process_mt_signal_clear((process_mt_pid_t)pid);
+    mono_posix_timer_remove_pid(pid);
+    (void)signal_mt_process_clear((signal_mt_pid_t)pid);
     if (process_mt_set_aspace(pid, space) != 0) {
         if (old) {
             (void)aspace_switch(old);
@@ -1082,6 +1618,20 @@ static long mono_posix_fork(long a0, long a1, long a2, long a3,
         (void)aspace_destroy(space);
         return child;
     }
+    mono_posix_tramp_copy(pid, (int)child);
+    for (int i = 0; i < OA_POSIX_BRK_SLOTS; i++) {
+        if (g_brk_slots[i].pid != pid) {
+            continue;
+        }
+        for (int k = 0; k < OA_POSIX_BRK_SLOTS; k++) {
+            if (g_brk_slots[k].pid == 0) {
+                g_brk_slots[k] = g_brk_slots[i];
+                g_brk_slots[k].pid = (int)child;
+                break;
+            }
+        }
+        break;
+    }
     int fd_map[OA_VFS_MAX_FDS];
     for (int i = 0; i < OA_VFS_MAX_FDS; i++) {
         fd_map[i] = -1;
@@ -1124,6 +1674,9 @@ static long mono_posix_kill(long pid, long sig, long a2, long a3,
         if (process_mt_info((process_mt_pid_t)pid, &info) != 0) {
             return OA_POSIX_ESRCH;
         }
+        if (info.state == 3) {
+            return OA_POSIX_ESRCH;
+        }
         if (sig == 0) {
             return 0;
         }
@@ -1131,12 +1684,27 @@ static long mono_posix_kill(long pid, long sig, long a2, long a3,
             mono_posix_force_kill((int)pid);
             return 0;
         }
-        (void)futex_interrupt_pid((int)pid);
-        return process_mt_signal_send((process_mt_pid_t)pid, (int)sig,
-                                      sender);
+        if (sig == 19) {
+            return process_mt_stop_with_signal((process_mt_pid_t)pid,
+                                               (int)sig) == 0
+                       ? 0
+                       : OA_POSIX_EINVAL;
+        }
+        if (sig == 18) {
+            (void)process_mt_continue((process_mt_pid_t)pid);
+        }
+        if (signal_mt_process_deliverable((signal_mt_pid_t)pid, (int)sig)) {
+            mono_posix_wake_signal_threads((int)pid, (int)sig);
+        }
+        int rc = signal_mt_process_send((signal_mt_pid_t)pid, (int)sig,
+                                        sender);
+        if (rc == 0) {
+            mono_posix_try_inject_saved((int)pid, sender);
+        }
+        return rc;
     }
     int caller_pgid = process_mt_getpgid(sender > 0 ? sender : 0);
-    process_mt_pid_t targets[64];
+    process_mt_pid_t targets[256];
     int count = 0;
     for (process_mt_pid_t p = process_mt_first(); p > 0;
          p = process_mt_next(p)) {
@@ -1161,14 +1729,29 @@ static long mono_posix_kill(long pid, long sig, long a2, long a3,
         return 0;
     }
     for (int i = 0; i < count; i++) {
-        if (targets[i] == sender) {
-            (void)process_mt_signal_send(targets[i], (int)sig, sender);
-        } else if (sig == 9) {
+        if (sig == 9) {
             mono_posix_force_kill(targets[i]);
+        } else if (sig == 19) {
+            (void)process_mt_stop_with_signal(targets[i], (int)sig);
+        } else if (sig == 18) {
+            (void)process_mt_continue(targets[i]);
+            if (signal_mt_process_deliverable(targets[i], (int)sig)) {
+                mono_posix_wake_signal_threads(targets[i], (int)sig);
+            }
+            (void)signal_mt_process_send(targets[i], (int)sig, sender);
+            mono_posix_try_inject_saved(targets[i], sender);
+        } else if (targets[i] == sender) {
+            (void)signal_mt_process_send(targets[i], (int)sig, sender);
         } else {
-            (void)futex_interrupt_pid(targets[i]);
-            (void)process_mt_signal_send(targets[i], (int)sig, sender);
+            if (signal_mt_process_deliverable(targets[i], (int)sig)) {
+                mono_posix_wake_signal_threads(targets[i], (int)sig);
+            }
+            (void)signal_mt_process_send(targets[i], (int)sig, sender);
+            mono_posix_try_inject_saved(targets[i], sender);
         }
+    }
+    if (sig == 9) {
+        (void)process_mt_reap_orphans();
     }
     return 0;
 }
@@ -1227,22 +1810,216 @@ static long mono_posix_signal_take(long mask, long a1, long a2, long a3,
     }
     int sig = 0;
     int sender = 0;
-    if (process_mt_signal_take((process_mt_pid_t)pid,
-                               (unsigned long)mask, &sig, &sender) != 0 ||
-        sig <= 0) {
+    int code = 0;
+    long long value = 0;
+    process_mt_tid_t tid = process_mt_thread_current();
+    if (tid > 0) {
+        (void)signal_mt_thread_take((signal_mt_tid_t)tid, &sig, &sender);
+    }
+    if (sig <= 0 &&
+        (signal_mt_process_take_info((signal_mt_pid_t)pid,
+                                     (unsigned long)mask, &sig, &sender,
+                                     &code, &value) != 0 ||
+         sig <= 0)) {
         return 0;
     }
     return ((long)(unsigned int)sender << 8) | (long)(sig & 0xff);
 }
 
-static long mono_posix_wait_pid(long pid, long status, long nohang,
+typedef struct {
+    int signo;
+    int err;
+    int code;
+    int reserved0;
+    int pid;
+    unsigned int uid;
+    void *value;
+    unsigned char reserved[96];
+} mono_siginfo_t;
+
+static long mono_posix_signal_take_info(long mask, long out_ptr, long a2,
+                                        long a3, long a4, long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    if (!out_ptr) {
+        return OA_POSIX_EFAULT;
+    }
+    int pid = mono_posix_pid();
+    if (pid <= 0) {
+        return 0;
+    }
+    int sig = 0;
+    int sender = 0;
+    int code = 0;
+    long long value = 0;
+    process_mt_tid_t tid = process_mt_thread_current();
+    if (tid > 0) {
+        (void)signal_mt_thread_take_info((signal_mt_tid_t)tid, &sig, &sender,
+                                                 &code, &value);
+    }
+    if (sig <= 0) {
+        if (signal_mt_process_take_info((signal_mt_pid_t)pid,
+                                        (unsigned long)mask, &sig, &sender,
+                                        &code, &value) != 0 ||
+            sig <= 0) {
+            return 0;
+        }
+    }
+    mono_siginfo_t info;
+    memset(&info, 0, sizeof(info));
+    info.signo = sig;
+    info.err = 0;
+    info.code = code;
+    info.pid = sender;
+    info.uid = 0;
+    info.value = (void *)(unsigned long)value;
+    int rc = mono_posix_copy_out(out_ptr, &info, sizeof(info));
+    return rc != 0 ? rc : sig;
+}
+
+void mono_posix_prepare_call(void) {
+    int pid = mono_posix_pid();
+    if (pid > 0) {
+        vfs_set_caller_uid(process_mt_uid((process_mt_pid_t)pid));
+    }
+}
+
+static long mono_posix_set_euid(long uid, long a1, long a2, long a3,
+                                long a4, long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = mono_posix_pid();
+    if (pid <= 0) {
+        return OA_POSIX_EINVAL;
+    }
+    (void)process_mt_set_uid((process_mt_pid_t)pid, (unsigned int)uid);
+    vfs_set_caller_uid((unsigned int)uid);
+    return 0;
+}
+
+static long mono_posix_set_priority(long target, long priority, long a2,
+                                    long a3, long a4, long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    return (long)process_mt_set_sched_priority((int)target, (int)priority);
+}
+
+static long mono_posix_set_nocldwait(long on, long a1, long a2,
+                                     long a3, long a4, long a5) {
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    int pid = mono_posix_pid();
+    if (pid <= 0) {
+        return OA_POSIX_EINVAL;
+    }
+    return process_mt_set_nocldwait((process_mt_pid_t)pid, on != 0) == 0
+               ? 0
+               : OA_POSIX_EINVAL;
+}
+
+static long mono_posix_sigqueue(long pid, long sig, long value,
+                                long a3, long a4, long a5) {
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    if (pid <= 0) {
+        return OA_POSIX_EINVAL;
+    }
+    process_mt_info_t info;
+    if (process_mt_info((process_mt_pid_t)pid, &info) != 0 ||
+        info.state == 3) {
+        return OA_POSIX_ESRCH;
+    }
+    if (sig == 0) {
+        return 0;
+    }
+    if (sig < 0 || sig > 64) {
+        return OA_POSIX_EINVAL;
+    }
+    int sender = mono_posix_pid();
+    if (sig == 9) {
+        mono_posix_force_kill((int)pid);
+        return 0;
+    }
+    if (signal_mt_process_deliverable((signal_mt_pid_t)pid, (int)sig)) {
+        mono_posix_wake_signal_threads((int)pid, (int)sig);
+    }
+    int rc = signal_mt_process_send_sigqueue((signal_mt_pid_t)pid,
+                                             (int)sig, sender,
+                                             (long long)value);
+    if (rc == 0) {
+        mono_posix_try_inject_saved((int)pid, sender);
+    }
+    return rc;
+}
+
+static long mono_posix_tkill(long tid, long sig, long a2, long a3,
+                             long a4, long a5) {
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    if (tid <= 0) {
+        return OA_POSIX_EINVAL;
+    }
+    if (sig < 0 || sig > 64) {
+        return OA_POSIX_EINVAL;
+    }
+    oa_thread_info_t info;
+    if (thread_info((oa_tid_t)tid, &info) != OA_THREAD_OK) {
+        return OA_POSIX_ESRCH;
+    }
+    int pid = mono_posix_pid();
+    if (pid <= 0 || info.tgid != pid) {
+        return OA_POSIX_ESRCH;
+    }
+    if (sig == 0) {
+        return 0;
+    }
+    if (sig == 9) {
+        mono_posix_force_kill(pid);
+        return 0;
+    }
+    if (sig == 19) {
+        return process_mt_stop_with_signal((process_mt_pid_t)info.tgid,
+                                           (int)sig) == 0
+                   ? 0
+                   : OA_POSIX_EINVAL;
+    }
+    if (sig == 18) {
+        (void)process_mt_continue((process_mt_pid_t)info.tgid);
+    }
+    if (!signal_mt_thread_is_blocked((signal_mt_tid_t)tid,
+                                             (int)sig)) {
+        (void)futex_interrupt_tid((int)tid);
+    }
+    int rc = signal_mt_thread_send_info((signal_mt_tid_t)tid,
+                                                (int)sig, pid, 0, 0);
+    if (rc == 0) {
+        mono_posix_try_inject_saved(pid, (int)process_mt_thread_current());
+    }
+    return rc;
+}
+
+static long mono_posix_wait_pid(long pid, long status, long options,
                                 long a3, long a4, long a5) {
     (void)a3;
     (void)a4;
     (void)a5;
     int code = 0;
     process_mt_pid_t child =
-        process_mt_try_wait((process_mt_pid_t)pid, &code);
+        process_mt_try_wait_opts((process_mt_pid_t)pid, &code,
+                                 (int)options);
     if (child < 0) {
         return (long)child;
     }
@@ -1553,7 +2330,34 @@ int mono_posix_init(void) {
         mono_syscall_register(OA_MONO_SYS_SIGNAL_TAKE,
                               mono_posix_signal_take) != 0 ||
         mono_syscall_register(OA_MONO_SYS_EXEC_TAKE,
-                              mono_posix_exec_take) != 0) {
+                              mono_posix_exec_take) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_SIGMASK,
+                              mono_posix_sigmask) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_TIMER_CREATE,
+                              mono_posix_timer_create) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_TIMER_SETTIME,
+                              mono_posix_timer_settime) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_TIMER_GETTIME,
+                              mono_posix_timer_gettime) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_TIMER_GETOVERRUN,
+                              mono_posix_timer_getoverrun) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_TIMER_DELETE,
+                              mono_posix_timer_delete) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_THREAD_INTERRUPT,
+                              mono_posix_thread_interrupt) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_TKILL, mono_posix_tkill) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_SIG_TRAMPOLINE,
+                              mono_posix_sig_trampoline) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_SIGQUEUE,
+                              mono_posix_sigqueue) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_SIGNAL_TAKE_INFO,
+                              mono_posix_signal_take_info) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_SET_EUID,
+                              mono_posix_set_euid) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_SET_PRIORITY,
+                              mono_posix_set_priority) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_SET_NOCLDWAIT,
+                              mono_posix_set_nocldwait) != 0) {
         return OA_POSIX_EINVAL;
     }
     return 0;

@@ -1,0 +1,49 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-31
+
+apiVersion: osa/v0
+kind: Component
+id: signal-mt
+role: kernel
+version: 0.1.0
+status: experimental
+description: "monolithic 多线程信号状态层：按进程保存 pending/blocked/sigqueue，按线程保存 blocked/pending 与 siginfo，并提供 send/take/deliverable 与 fork/exec/exit 生命周期接口；不管理进程或线程生命周期。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [host, qemu, metal]
+toolchains: [native, mainstream, aarch64-none-elf, riscv32-esp-elf, xtensa-esp32-elf, arm-none-eabi]
+
+provides: [signal-mt.v1]
+requires: [thread.v1, pmm.v1]
+
+tests:
+  - id: signal-mt-unit
+    source: tests/test_signal_mt.c
+    sources:
+      - src/signal_mt.c
+    include:
+      - include
+      - ../thread/include
+      - ../pmm/include
+      - ../../common/include
+    timeout: 30
+
+architectures: [arm64, riscv32, xtensa, arm]
+
+compatibility:
+  families: [monolithic]
+  domain: kernel
+  isa: [armv8a, rv32imc, esp32, armv7a]
+
+implementations:
+  default:
+    source: src/signal_mt.c
+    include:
+      - include
+      - ../thread/include
+      - ../pmm/include
+      - ../../common/include
+    description: process/thread 信号队列与屏蔽字状态（PMM 页分配槽位）

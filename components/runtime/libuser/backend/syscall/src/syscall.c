@@ -47,6 +47,26 @@ long oa_syscall6(long nr, long a0, long a1, long a2, long a3, long a4, long a5) 
     (void)oa_sig_remote_check();
     return rc;
 }
+
+long oa_current_tid(void) {
+    register long x0 asm("x0") = OA_SYS_GETTID;
+    register long x1 asm("x1") = 0;
+    asm volatile("svc #0" : "+r"(x0) : "r"(x1) : "memory");
+    return x0;
+}
+
+long oa_yield(void) {
+    return oa_syscall3(OA_SYS_YIELD, 0, 0, 0);
+}
+
+static long oa_syscall3_raw(long nr, long a0, long a1, long a2) {
+    register long x0 asm("x0") = nr;
+    register long x1 asm("x1") = a0;
+    register long x2 asm("x2") = a1;
+    register long x3 asm("x3") = a2;
+    asm volatile("svc #0" : "+r"(x0) : "r"(x1), "r"(x2), "r"(x3) : "memory");
+    return x0;
+}
 #endif
 
 /* Prefer kernel pipes when the kernel provides SYS_PIPE (cross-process
@@ -120,9 +140,13 @@ static long backend_read(oa_fd_t *f, void *buf, unsigned long len) {
 }
 
 long oa_fork(void) {
+    int sig_parent = oa_sig_fork_prepare();
+    oa_virtual_fds_fork();
     long rc = oa_syscall(OA_SYS_FORK, 0);
-    if (rc == 0) {
-        oa_sig_reset_pending();
+    if (rc < 0) {
+        oa_virtual_fds_fork_abort();
+    } else if (rc == 0) {
+        oa_sig_fork_child(sig_parent);
     }
     return rc;
 }
@@ -182,6 +206,10 @@ long oa_kill_remote(long pid, long sig) {
     return oa_syscall3(OA_SYS_KILL, pid, sig, 0);
 }
 
+void oa_sig_mask_sync(unsigned long mask) {
+    (void)oa_syscall(OA_SYS_SIGMASK, (long)mask);
+}
+
 long oa_exec_restore_pending(void) {
     return oa_syscall(OA_SYS_EXEC_TAKE, 0);
 }
@@ -200,7 +228,7 @@ void oa_exec_fd_restore(int fd, const char *path, unsigned long cursor) {
 }
 
 long oa_sig_remote_take(unsigned long mask, int *sender) {
-    long packed = oa_syscall(OA_SYS_SIGNAL_TAKE, (long)mask);
+    long packed = oa_syscall3_raw(OA_SYS_SIGNAL_TAKE, (long)mask, 0, 0);
     if (packed <= 0) {
         return 0;
     }
@@ -212,6 +240,29 @@ long oa_sig_remote_take(unsigned long mask, int *sender) {
         *sender = (int)((unsigned long)packed >> 8);
     }
     return sig;
+}
+
+long oa_sig_remote_take_info(unsigned long mask, oa_siginfo_t *info) {
+    if (!info) {
+        return -14;
+    }
+    return oa_syscall3_raw(OA_SYS_SIGNAL_TAKE_INFO, (long)mask, (long)info, 0);
+}
+
+long oa_sigqueue(long pid, long sig, long value) {
+    return oa_syscall3(OA_SYS_SIGQUEUE, pid, sig, value);
+}
+
+long oa_set_euid_sync(long uid) {
+    return oa_syscall(OA_SYS_SET_EUID, uid);
+}
+
+long oa_set_sched_priority(long target, long priority) {
+    return oa_syscall3(OA_SYS_SET_PRIORITY, target, priority, 0);
+}
+
+void oa_nocldwait_sync(int on) {
+    (void)oa_syscall(OA_SYS_SET_NOCLDWAIT, on ? 1 : 0);
 }
 
 static long backend_dup(oa_fd_t *f, int newfd) {
@@ -349,20 +400,41 @@ long oa_clone(int flags, void (*entry)(void *), void *arg,
                        (long)stack_top, (long)tls, 0);
 }
 
-long oa_futex_wait(void *uaddr, unsigned int value) {
-    return oa_syscall6(OA_SYS_FUTEX, OA_FUTEX_WAIT, (long)uaddr,
-                       (long)value, 0, 0, 0);
+long oa_clone_tid(int flags, void (*entry)(void *), void *arg,
+                  void *stack_top, unsigned long tls, int *ptid) {
+    return oa_syscall6(OA_SYS_CLONE, flags, (long)entry, (long)arg,
+                       (long)stack_top, (long)tls, (long)ptid);
+}
+
+long oa_thread_interrupt(long tid) {
+    return oa_syscall(OA_SYS_THREAD_INTERRUPT, tid);
+}
+
+long oa_tkill(long tid, long sig) {
+    return oa_syscall3(OA_SYS_TKILL, tid, sig, 0);
+}
+
+void oa_sig_register_trampoline(unsigned long addr) {
+    (void)oa_syscall(OA_SYS_SIG_TRAMPOLINE, (long)addr);
+}
+
+long oa_futex_wait(void *uaddr, unsigned int value, int priv) {
+    return oa_syscall6(OA_SYS_FUTEX,
+                       OA_FUTEX_WAIT | (priv ? OA_FUTEX_PRIVATE : 0),
+                       (long)uaddr, (long)value, 0, 0, 0);
 }
 
 long oa_futex_wait_timeout(void *uaddr, unsigned int value,
-                           unsigned long timeout_ms) {
-    return oa_syscall6(OA_SYS_FUTEX, OA_FUTEX_WAIT_TIMEOUT, (long)uaddr,
-                       (long)value, (long)timeout_ms, 0, 0);
+                           unsigned long timeout_ms, int priv) {
+    return oa_syscall6(OA_SYS_FUTEX,
+                       OA_FUTEX_WAIT_TIMEOUT | (priv ? OA_FUTEX_PRIVATE : 0),
+                       (long)uaddr, (long)value, (long)timeout_ms, 0, 0);
 }
 
-long oa_futex_wake(void *uaddr, int count) {
-    return oa_syscall6(OA_SYS_FUTEX, OA_FUTEX_WAKE, (long)uaddr,
-                       (long)count, 0, 0, 0);
+long oa_futex_wake(void *uaddr, int count, int priv) {
+    return oa_syscall6(OA_SYS_FUTEX,
+                       OA_FUTEX_WAKE | (priv ? OA_FUTEX_PRIVATE : 0),
+                       (long)uaddr, (long)count, 0, 0, 0);
 }
 
 long oa_brk(unsigned long addr) {
@@ -374,7 +446,38 @@ long oa_sleep_ms(unsigned long ms) {
         return 0;
     }
     static int sleep_word;
-    return oa_futex_wait_timeout(&sleep_word, 0, ms);
+    unsigned long long remaining = (unsigned long long)ms;
+    for (;;) {
+        unsigned long seq = oa_sig_interrupt_count();
+        long long before = oa_clock_ms();
+        unsigned long wait = remaining > 0x7fffffffULL
+                                 ? 0x7fffffffUL
+                                 : (unsigned long)remaining;
+        long rc = oa_futex_wait_timeout(&sleep_word, 0, wait, 1);
+        if (rc == OA_FUTEX_CANCELED) {
+            return -4;
+        }
+        int delivered = oa_sig_remote_check();
+        if (rc == -4 && delivered == 0) {
+            rc = 0;
+        }
+        if (oa_sig_interrupt_count() != seq || rc == -4) {
+            return -4;
+        }
+        if (rc < 0 && rc != -11 && rc != -95 && rc != -38) {
+            return rc;
+        }
+        long long now = oa_clock_ms();
+        long long elapsed =
+            (before >= 0 && now >= before) ? now - before : 1;
+        if (elapsed <= 0) {
+            elapsed = 1;
+        }
+        if ((unsigned long long)elapsed >= remaining) {
+            return 0;
+        }
+        remaining -= (unsigned long long)elapsed;
+    }
 }
 
 long oa_clock_ms(void) {

@@ -96,8 +96,12 @@ int thread_is_blocked(oa_tid_t tid);
 int thread_is_available(oa_tid_t tid);
 int thread_block(oa_tid_t tid);
 int thread_wake(oa_tid_t tid);
+int thread_stop(oa_tid_t tid);
+int thread_continue(oa_tid_t tid);
 int thread_affinity(oa_tid_t tid);
 int thread_set_affinity(oa_tid_t tid, int cpu);
+int thread_priority(oa_tid_t tid);
+int thread_set_priority(oa_tid_t tid, int priority);
 oa_tid_t thread_next_runnable(oa_tid_t current);
 
 #endif

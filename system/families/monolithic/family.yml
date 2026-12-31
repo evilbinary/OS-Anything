@@ -27,6 +27,7 @@ interfaces:
   loader: loader.v1
   process: process.v1
   process-mt: process-mt.v1
+  signal-mt: signal-mt.v1
   mono-syscall: mono.syscall.v1
   mono-posix: mono.posix.v1
   futex: futex.v1

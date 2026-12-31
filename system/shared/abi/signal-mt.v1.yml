@@ -1,0 +1,229 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-31
+
+apiVersion: osa/v0
+kind: Interface
+id: signal-mt.v1
+version: 1.0.0
+status: experimental
+summary: 多线程进程信号状态层。按进程维护 pending/blocked/sigqueue 与 sender，按线程维护 blocked/pending 与 siginfo，并提供 send/take/deliverable 及 create/fork/clear/remove 生命周期接口；不管理进程与线程生命周期。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+types:
+  signal_mt_pid_t:
+    kind: alias
+    of: i32
+  signal_mt_tid_t:
+    kind: alias
+    of: i32
+
+methods:
+  - name: signal_mt_init
+    summary: 清空进程/线程信号状态表。
+    inputs: []
+    output: i32
+    side_effects: none
+
+  - name: signal_mt_process_create
+    summary: 为新进程创建信号状态槽位（初始无 pending、无 blocked）。
+    inputs:
+      - { name: pid, type: signal_mt_pid_t }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_ENOMEM]
+
+  - name: signal_mt_process_fork
+    summary: 为 fork 子进程创建信号状态，复制父进程 blocked 掩码并清空 pending。
+    inputs:
+      - { name: parent_pid, type: signal_mt_pid_t }
+      - { name: child_pid, type: signal_mt_pid_t }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_ENOMEM]
+
+  - name: signal_mt_process_remove
+    summary: 释放进程信号状态以及该进程所有线程信号状态。
+    inputs:
+      - { name: pid, type: signal_mt_pid_t }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: signal_mt_process_clear
+    summary: 清空进程 pending 信号队列与 sender，保留 blocked 掩码（用于 exec）。
+    inputs:
+      - { name: pid, type: signal_mt_pid_t }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL]
+
+  - name: signal_mt_process_send
+    summary: 向进程发送信号（标准信号合并，实时信号入队），deliverable 时唤醒未屏蔽该信号的阻塞线程。
+    inputs:
+      - { name: pid, type: signal_mt_pid_t }
+      - { name: sig, type: i32 }
+      - { name: sender, type: i32 }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_ESRCH, OA_EAGAIN]
+
+  - name: signal_mt_process_send_info
+    summary: 向进程发送带 siginfo code/value 的信号。
+    inputs:
+      - { name: pid, type: signal_mt_pid_t }
+      - { name: sig, type: i32 }
+      - { name: sender, type: i32 }
+      - { name: code, type: i32 }
+      - { name: value, type: "long long" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_ESRCH, OA_EAGAIN]
+
+  - name: signal_mt_process_send_sigqueue
+    summary: 向进程发送带 value 的 sigqueue 信号（code 固定为 -1）。
+    inputs:
+      - { name: pid, type: signal_mt_pid_t }
+      - { name: sig, type: i32 }
+      - { name: sender, type: i32 }
+      - { name: value, type: "long long" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_ESRCH, OA_EAGAIN]
+
+  - name: signal_mt_process_take
+    summary: 取出进程 pending 中 mask 允许的最低编号信号，返回 sender。
+    inputs:
+      - { name: pid, type: signal_mt_pid_t }
+      - { name: mask, type: "unsigned long" }
+      - { name: sig, type: "int *" }
+      - { name: sender, type: "int *" }
+    output: i32
+    side_effects: none
+    errors: [OA_ESRCH]
+
+  - name: signal_mt_process_take_info
+    summary: 取出进程 pending 中 mask 允许的最低编号信号及其 siginfo。
+    inputs:
+      - { name: pid, type: signal_mt_pid_t }
+      - { name: mask, type: "unsigned long" }
+      - { name: sig, type: "int *" }
+      - { name: sender, type: "int *" }
+      - { name: code, type: "int *" }
+      - { name: value, type: "long long *" }
+    output: i32
+    side_effects: none
+    errors: [OA_ESRCH]
+
+  - name: signal_mt_process_set_blocked
+    summary: 设置进程信号屏蔽字并同步当前线程屏蔽字；pid=0 表示当前进程。
+    inputs:
+      - { name: pid, type: signal_mt_pid_t }
+      - { name: mask, type: "unsigned long" }
+    output: i32
+    side_effects: none
+    errors: [OA_ESRCH]
+
+  - name: signal_mt_process_is_blocked
+    summary: 判断进程是否有未屏蔽的线程可以接收该信号；pid=0 表示当前进程。
+    inputs:
+      - { name: pid, type: signal_mt_pid_t }
+      - { name: sig, type: i32 }
+    output: i32
+    side_effects: none
+
+  - name: signal_mt_process_deliverable
+    summary: 判断进程是否存在未屏蔽该信号的活动线程（无活动线程时使用进程 blocked 掩码）。
+    inputs:
+      - { name: pid, type: signal_mt_pid_t }
+      - { name: sig, type: i32 }
+    output: i32
+    side_effects: none
+
+  - name: signal_mt_thread_set_blocked
+    summary: 设置指定线程的信号屏蔽字。
+    inputs:
+      - { name: tid, type: signal_mt_tid_t }
+      - { name: mask, type: "unsigned long" }
+    output: i32
+    side_effects: none
+    errors: [OA_ESRCH]
+
+  - name: signal_mt_thread_is_blocked
+    summary: 判断指定线程是否屏蔽某信号。
+    inputs:
+      - { name: tid, type: signal_mt_tid_t }
+      - { name: sig, type: i32 }
+    output: i32
+    side_effects: none
+
+  - name: signal_mt_thread_send
+    summary: 向指定线程发送信号。
+    inputs:
+      - { name: tid, type: signal_mt_tid_t }
+      - { name: sig, type: i32 }
+      - { name: sender, type: i32 }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_ESRCH]
+
+  - name: signal_mt_thread_send_info
+    summary: 向指定线程发送带 siginfo code/value 的信号。
+    inputs:
+      - { name: tid, type: signal_mt_tid_t }
+      - { name: sig, type: i32 }
+      - { name: sender, type: i32 }
+      - { name: code, type: i32 }
+      - { name: value, type: "long long" }
+    output: i32
+    side_effects: none
+    errors: [OA_EINVAL, OA_ESRCH]
+
+  - name: signal_mt_thread_take
+    summary: 取出指定线程 pending 中最低编号信号及 sender。
+    inputs:
+      - { name: tid, type: signal_mt_tid_t }
+      - { name: sig, type: "int *" }
+      - { name: sender, type: "int *" }
+    output: i32
+    side_effects: none
+
+  - name: signal_mt_thread_take_info
+    summary: 取出指定线程 pending 中最低编号信号及其 siginfo。
+    inputs:
+      - { name: tid, type: signal_mt_tid_t }
+      - { name: sig, type: "int *" }
+      - { name: sender, type: "int *" }
+      - { name: code, type: "int *" }
+      - { name: value, type: "long long *" }
+    output: i32
+    side_effects: none
+
+  - name: signal_mt_thread_clear
+    summary: 释放指定线程的信号状态。
+    inputs:
+      - { name: tid, type: signal_mt_tid_t }
+    output: i32
+    side_effects: none
+
+  - name: signal_mt_thread_copy
+    summary: 克隆线程时复制 blocked 掩码并清空目标 pending 与 siginfo。
+    inputs:
+      - { name: from_tid, type: signal_mt_tid_t }
+      - { name: to_tid, type: signal_mt_tid_t }
+    output: i32
+    side_effects: none
+    errors: [OA_ESRCH]
+
+  - name: signal_mt_thread_deliverable
+    summary: 判断指定线程是否存在未屏蔽的线程信号或进程信号。
+    inputs:
+      - { name: tid, type: signal_mt_tid_t }
+    output: i32
+    side_effects: none
+
+compatibility:
+  abi: function-call
+  languages: [c]

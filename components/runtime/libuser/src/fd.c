@@ -180,6 +180,50 @@ long oa_fd_dup_shared(oa_fd_t *f, int newfd, const oa_fd_ops_t *ops,
     return nfd;
 }
 
+void oa_virtual_fds_fork(void) {
+    if (!g_fds_ready) {
+        oa_fd_init_table();
+    }
+    for (int i = OA_FD_BACKEND_MAX; i < OA_FD_MAX; i++) {
+        oa_fd_t *f = &g_fds[i];
+        if (f->ops && f->ops != &oa_backend_fd_ops &&
+            f->ops->fork_child) {
+            f->ops->fork_child(f);
+        }
+    }
+}
+
+void oa_virtual_fds_fork_abort(void) {
+    if (!g_fds_ready) {
+        oa_fd_init_table();
+    }
+    for (int i = OA_FD_BACKEND_MAX; i < OA_FD_MAX; i++) {
+        oa_fd_t *f = &g_fds[i];
+        if (f->ops && f->ops != &oa_backend_fd_ops &&
+            f->ops->fork_abort) {
+            f->ops->fork_abort(f);
+        }
+    }
+}
+
+void oa_virtual_fds_close_all(void) {
+    if (!g_fds_ready) {
+        oa_fd_init_table();
+    }
+    for (int i = OA_FD_BACKEND_MAX; i < OA_FD_MAX; i++) {
+        oa_fd_t *f = &g_fds[i];
+        if (!f->ops || f->ops == &oa_backend_fd_ops) {
+            continue;
+        }
+        if (f->ops->close) {
+            (void)f->ops->close(f);
+        }
+        oa_mmap_forget_fd(i);
+        f->ops = 0;
+        f->priv = 0;
+    }
+}
+
 long oa_fd_stub_lseek(oa_fd_t *f, long offset, int whence) {
     (void)f;
     (void)offset;
@@ -1100,6 +1144,179 @@ long oa_pidfd_getfd(int pidfd, int targetfd, int flags) {
     return oa_dup(targetfd);
 }
 
+/* ---- /proc/<pid>/stat read-only helper -------------------------------- */
+
+#define OA_PROC_MAX 4
+typedef struct {
+    int used;
+    int offset;
+    int len;
+    char buf[64];
+} oa_proc_file_t;
+
+static oa_proc_file_t g_proc_files[OA_PROC_MAX];
+static const oa_fd_ops_t g_proc_ops;
+
+static long oa_proc_read(oa_fd_t *f, void *buf, unsigned long len) {
+    oa_proc_file_t *p = (oa_proc_file_t *)f->priv;
+    if (!p || !p->used || !buf) {
+        return -OA_FD_EBADF;
+    }
+    if (p->offset >= p->len) {
+        return 0;
+    }
+    unsigned long avail = (unsigned long)(p->len - p->offset);
+    unsigned long n = len < avail ? len : avail;
+    unsigned char *out = (unsigned char *)buf;
+    for (unsigned long i = 0; i < n; i++) {
+        out[i] = (unsigned char)p->buf[p->offset + (int)i];
+    }
+    p->offset += (int)n;
+    return (long)n;
+}
+
+static long oa_proc_write(oa_fd_t *f, const void *buf, unsigned long len) {
+    (void)f;
+    (void)buf;
+    (void)len;
+    return -OA_FD_EBADF;
+}
+
+static long oa_proc_close(oa_fd_t *f) {
+    oa_proc_file_t *p = (oa_proc_file_t *)f->priv;
+    if (p) {
+        p->used = 0;
+    }
+    return 0;
+}
+
+static long oa_proc_lseek(oa_fd_t *f, long offset, int whence) {
+    oa_proc_file_t *p = (oa_proc_file_t *)f->priv;
+    if (!p || !p->used) {
+        return -OA_FD_EBADF;
+    }
+    long base = 0;
+    if (whence == 0) {
+        base = 0;
+    } else if (whence == 1) {
+        base = p->offset;
+    } else if (whence == 2) {
+        base = p->len;
+    } else {
+        return -OA_FD_EINVAL;
+    }
+    long next = base + offset;
+    if (next < 0) {
+        return -OA_FD_EINVAL;
+    }
+    if (next > p->len) {
+        next = p->len;
+    }
+    p->offset = (int)next;
+    return next;
+}
+
+static long oa_proc_fstat(oa_fd_t *f, oa_stat_t *st) {
+    oa_proc_file_t *p = (oa_proc_file_t *)f->priv;
+    if (!p || !p->used) {
+        return -OA_FD_EBADF;
+    }
+    if (!st) {
+        return -OA_FD_EFAULT;
+    }
+    oa_zero(st, sizeof(*st));
+    st->type = 1;
+    st->size = (unsigned long)p->len;
+    st->mode = 0444U;
+    return 0;
+}
+
+static int oa_proc_poll(oa_fd_t *f) {
+    (void)f;
+    return OA_POLLIN;
+}
+
+static const oa_fd_ops_t g_proc_ops = {
+    .read = oa_proc_read,
+    .write = oa_proc_write,
+    .close = oa_proc_close,
+    .lseek = oa_proc_lseek,
+    .fstat = oa_proc_fstat,
+    .poll = oa_proc_poll,
+    .fsync = oa_fd_stub_fsync,
+};
+
+static int oa_proc_match_stat(const char *path, int *out_pid) {
+    if (!path || path[0] != '/' || path[1] != 'p' || path[2] != 'r' ||
+        path[3] != 'o' || path[4] != 'c' || path[5] != '/') {
+        return 0;
+    }
+    const char *p = path + 6;
+    int pid = 0;
+    int digits = 0;
+    while (*p >= '0' && *p <= '9') {
+        pid = pid * 10 + (*p - '0');
+        digits++;
+        p++;
+        if (digits > 6) {
+            return 0;
+        }
+    }
+    if (digits == 0 || p[0] != '/' || p[1] != 's' || p[2] != 't' ||
+        p[3] != 'a' || p[4] != 't' || p[5] != 0) {
+        return 0;
+    }
+    *out_pid = pid;
+    return 1;
+}
+
+static long oa_proc_open_stat(int pid, int flags) {
+    (void)flags;
+    int slot = -1;
+    for (int i = 0; i < OA_PROC_MAX; i++) {
+        if (!g_proc_files[i].used) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot < 0) {
+        return -OA_FD_EMFILE;
+    }
+    oa_proc_file_t *p = &g_proc_files[slot];
+    oa_zero(p, sizeof(*p));
+    int pos = 0;
+    int v = pid;
+    char digits[12];
+    int dn = 0;
+    if (v == 0) {
+        digits[dn++] = '0';
+    } else {
+        while (v > 0 && dn < (int)sizeof(digits)) {
+            digits[dn++] = (char)('0' + (v % 10));
+            v /= 10;
+        }
+    }
+    while (dn > 0 && pos < (int)sizeof(p->buf) - 1) {
+        p->buf[pos++] = digits[--dn];
+    }
+    static const char tail[] =
+        " (oa) R 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n";
+    for (unsigned long i = 0; tail[i] && pos < (int)sizeof(p->buf) - 1;
+         i++) {
+        p->buf[pos++] = tail[i];
+    }
+    p->buf[pos] = 0;
+    p->len = pos;
+    p->offset = 0;
+    p->used = 1;
+    int fd = oa_fd_alloc_virtual(&g_proc_ops, p);
+    if (fd < 0) {
+        p->used = 0;
+        return fd;
+    }
+    return fd;
+}
+
 /* ---- generic fd entry points ------------------------------------------ */
 
 static oa_fd_t *oa_fd_get(int fd) {
@@ -1109,6 +1326,10 @@ static oa_fd_t *oa_fd_get(int fd) {
 
 long oa_open(const char *path, int flags, int mode) {
     long fd = -1;
+    int proc_pid = 0;
+    if (oa_proc_match_stat(path, &proc_pid)) {
+        return oa_proc_open_stat(proc_pid, flags);
+    }
     if (oa_fd_device_open_path(path, flags, &fd)) {
         return fd;
     }

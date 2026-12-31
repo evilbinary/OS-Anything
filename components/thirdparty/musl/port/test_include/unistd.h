@@ -1,0 +1,13 @@
+#ifndef OA_MUSL_UNISTD_OVERRIDE_H
+#define OA_MUSL_UNISTD_OVERRIDE_H
+#include_next <unistd.h>
+#ifndef _POSIX_PRIORITY_SCHEDULING
+#define _POSIX_PRIORITY_SCHEDULING 200809L
+#endif
+#ifndef _POSIX_SPORADIC_SERVER
+#define _POSIX_SPORADIC_SERVER 200809L
+#endif
+#ifndef _POSIX_SS_REPL_MAX
+#define _POSIX_SS_REPL_MAX 4
+#endif
+#endif

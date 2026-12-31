@@ -32,6 +32,91 @@
 #include "musl_internal.h"
 
 static unsigned int g_musl_pkey_next = 1;
+static unsigned int g_musl_umask = 022;
+static int g_musl_mlock_flags;
+
+int __oa_musl_mlock_future(void) {
+    return (g_musl_mlock_flags & MCL_FUTURE) != 0;
+}
+
+int __oa_musl_mlock_active(void) {
+    return g_musl_mlock_flags != 0;
+}
+
+static int musl_mlock_range_check(unsigned long addr, unsigned long len) {
+    if (!addr || len == 0) {
+        return -EINVAL;
+    }
+    if (addr + len < addr) {
+        return -ENOMEM;
+    }
+    if (addr >= (1UL << 47)) {
+        return -ENOMEM;
+    }
+    return 0;
+}
+
+#define OA_MUSL_FLOCK_MAX 16
+typedef struct {
+    int used;
+    int pid;
+    int fd;
+    int type;
+    long long start;
+    long long len;
+} oa_musl_flock_t;
+
+static oa_musl_flock_t g_musl_locks[OA_MUSL_FLOCK_MAX];
+
+static int musl_flock_conflict(int pid, int fd, int type, long long start,
+                               long long len, oa_musl_flock_t *out) {
+    long long end = len == 0 ? 0x7fffffffffffffffLL : start + len;
+    for (int i = 0; i < OA_MUSL_FLOCK_MAX; i++) {
+        oa_musl_flock_t *l = &g_musl_locks[i];
+        if (!l->used || l->fd != fd || l->pid == pid ||
+            l->type == F_UNLCK) {
+            continue;
+        }
+        long long lend = l->len == 0 ? 0x7fffffffffffffffLL
+                                     : l->start + l->len;
+        if (start >= lend || end <= l->start) {
+            continue;
+        }
+        if (l->type == F_WRLCK || type == F_WRLCK) {
+            if (out) {
+                *out = *l;
+            }
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int musl_flock_apply(int pid, int fd, int type, long long start,
+                            long long len) {
+    for (int i = 0; i < OA_MUSL_FLOCK_MAX; i++) {
+        oa_musl_flock_t *l = &g_musl_locks[i];
+        if (l->used && l->pid == pid && l->fd == fd) {
+            l->used = 0;
+        }
+    }
+    if (type == F_UNLCK) {
+        return 0;
+    }
+    for (int i = 0; i < OA_MUSL_FLOCK_MAX; i++) {
+        oa_musl_flock_t *l = &g_musl_locks[i];
+        if (!l->used) {
+            l->used = 1;
+            l->pid = pid;
+            l->fd = fd;
+            l->type = type;
+            l->start = start;
+            l->len = len;
+            return 0;
+        }
+    }
+    return -ENOLCK;
+}
 
 static long stat_from_oa(struct stat *st, const oa_stat_t *oa) {
     if (!st || !oa) {
@@ -53,11 +138,14 @@ static long stat_from_oa(struct stat *st, const oa_stat_t *oa) {
     }
     st->st_mode = type_mode | (mode & 07777U);
     st->st_dev = 1;
-    st->st_ino = 1;
+    st->st_ino = oa->ino ? (ino_t)oa->ino : 1;
     st->st_nlink = oa->type == 2 ? 2 : 1;
     st->st_uid = oa->uid;
     st->st_gid = oa->gid;
     st->st_size = (off_t)oa->size;
+    st->st_atime = (time_t)oa->atime;
+    st->st_mtime = (time_t)oa->mtime;
+    st->st_ctime = (time_t)oa->ctime;
     st->st_blksize = 4096;
     st->st_blocks = (blkcnt_t)((oa->size + 511UL) / 512UL);
     return 0;
@@ -483,6 +571,9 @@ static long musl_do_openat(int dirfd, const char *path, int flags, int mode) {
     if (rc != 0) {
         return rc;
     }
+    if (flags & O_CREAT) {
+        mode = (int)((unsigned int)mode & ~g_musl_umask);
+    }
     long fd = oa_open(abs, flags, mode);
     if (fd >= 0) {
         musl_fd_meta_set((int)fd, flags, (flags & O_CLOEXEC) != 0, abs);
@@ -783,7 +874,7 @@ long musl_sys_fs(long nr, long a0, long a1, long a2, long a3,
         stx.mask = 0x7ffU;
         stx.blksize = 4096U;
         stx.nlink = 1U;
-        stx.ino = 1ULL;
+        stx.ino = st.ino ? (unsigned long long)st.ino : 1ULL;
         stx.size = st.size;
         stx.blocks = (st.size + 511UL) / 512UL;
         unsigned int default_mode =
@@ -955,7 +1046,19 @@ long musl_sys_fs(long nr, long a0, long a1, long a2, long a3,
             if (!fl) {
                 return -EFAULT;
             }
-            fl->l_type = F_UNLCK;
+            long long start = (long long)fl->l_start;
+            long long len = (long long)fl->l_len;
+            oa_musl_flock_t hit;
+            if (musl_flock_conflict((int)oa_getpid(), fd, fl->l_type,
+                                    start, len, &hit)) {
+                fl->l_type = (short)hit.type;
+                fl->l_whence = SEEK_SET;
+                fl->l_start = (off_t)hit.start;
+                fl->l_len = (off_t)hit.len;
+                fl->l_pid = (pid_t)hit.pid;
+            } else {
+                fl->l_type = F_UNLCK;
+            }
             return 0;
         }
 #endif
@@ -965,7 +1068,21 @@ long musl_sys_fs(long nr, long a0, long a1, long a2, long a3,
 #ifdef F_SETLKW
         case F_SETLKW:
 #endif
-            return 0;
+        {
+            struct flock *fl = (struct flock *)(unsigned long)arg;
+            if (!fl) {
+                return -EFAULT;
+            }
+            int cur_pid = (int)oa_getpid();
+            long long start = (long long)fl->l_start;
+            long long len = (long long)fl->l_len;
+            if (fl->l_type != F_UNLCK &&
+                musl_flock_conflict(cur_pid, fd, fl->l_type, start, len,
+                                    0)) {
+                return -EAGAIN;
+            }
+            return musl_flock_apply(cur_pid, fd, fl->l_type, start, len);
+        }
 #ifdef F_GETOWN
         case F_GETOWN:
             return 0;
@@ -1419,9 +1536,8 @@ long musl_sys_fs(long nr, long a0, long a1, long a2, long a3,
         return rc < 0 ? rc : 0;
     }
     case SYS_umask: {
-        static unsigned long g_umask = 022;
-        unsigned long old = g_umask;
-        g_umask = (unsigned long)a0 & 0777UL;
+        unsigned long old = g_musl_umask;
+        g_musl_umask = (unsigned long)a0 & 0777UL;
         return (long)old;
     }
     case SYS_fchmod:
@@ -1502,6 +1618,10 @@ long musl_sys_fs(long nr, long a0, long a1, long a2, long a3,
                          ((int)a1 & O_CLOEXEC) != 0, 0);
         musl_fd_meta_set(fds[1], 1 | ((int)a1 & O_NONBLOCK),
                          ((int)a1 & O_CLOEXEC) != 0, 0);
+        if ((int)a1 & O_NONBLOCK) {
+            oa_fd_set_nonblock(fds[0], 1);
+            oa_fd_set_nonblock(fds[1], 1);
+        }
         return 0;
     }
     case SYS_ioctl: {
@@ -1801,18 +1921,38 @@ long musl_sys_fs(long nr, long a0, long a1, long a2, long a3,
         return rc < 0 ? rc : 0;
     }
     case SYS_mlock:
-    case SYS_munlock:
-        if (!a0 || a1 == 0) {
+    case SYS_mlock2: {
+        if (nr == SYS_mlock2 && (a2 & ~1L) != 0) {
             return -EINVAL;
         }
+        int vrc = musl_mlock_range_check((unsigned long)a0,
+                                         (unsigned long)a1);
+        if (vrc != 0) {
+            return vrc;
+        }
+        if (__oa_musl_euid() != 0 && __oa_musl_memlock_cur() == 0) {
+            return -EPERM;
+        }
         return 0;
-    case SYS_mlockall:
+    }
+    case SYS_munlock: {
+        int vrc = musl_mlock_range_check((unsigned long)a0,
+                                         (unsigned long)a1);
+        return vrc != 0 ? vrc : 0;
+    }
+    case SYS_mlockall: {
+        unsigned long flags = (unsigned long)a0;
+        if (flags == 0 || (flags & ~(MCL_CURRENT | MCL_FUTURE)) != 0) {
+            return -EINVAL;
+        }
+        if (__oa_musl_euid() != 0 && __oa_musl_memlock_cur() == 0) {
+            return -EPERM;
+        }
+        g_musl_mlock_flags |= (int)flags;
+        return 0;
+    }
     case SYS_munlockall:
-        return 0;
-    case SYS_mlock2:
-        if (!a0 || a1 == 0 || (a2 & ~1L) != 0) {
-            return -EINVAL;
-        }
+        g_musl_mlock_flags = 0;
         return 0;
     case SYS_mincore: {
         unsigned long addr = (unsigned long)a0;

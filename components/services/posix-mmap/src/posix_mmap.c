@@ -186,6 +186,9 @@ void posix_mmap_fork_map(int parent, int child, const int *fd_map) {
         if (!src->used || src->pid != parent) {
             continue;
         }
+        if (src->prot & OA_PROT_WRITE) {
+            (void)flush_meta(src, src->va, src->len);
+        }
         int slot = -1;
         for (int j = 0; j < OA_MMAP_META_MAX; j++) {
             if (!g_maps[j].used) {
@@ -366,7 +369,7 @@ long posix_mmap_map(long addr, long len, long prot_arg, long flags,
     int hfd = vfs_dup(pid, pid, (int)fd);
     if (hfd < 0) {
         (void)aspace_unmap(space, va, size);
-        return hfd;
+        return hfd == -24 ? OA_MMAP_ENOMEM : hfd;
     }
     int slot = -1;
     for (int i = 0; i < OA_MMAP_META_MAX; i++) {

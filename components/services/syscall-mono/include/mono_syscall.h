@@ -73,10 +73,27 @@ typedef long (*mono_syscall_fn)(long, long, long, long, long, long);
 #define OA_MONO_SYS_GETPGID 95
 #define OA_MONO_SYS_SETSID 96
 #define OA_MONO_SYS_GETSID 97
+#define OA_MONO_SYS_SIGMASK 98
+#define OA_MONO_SYS_TIMER_CREATE 99
+#define OA_MONO_SYS_TIMER_SETTIME 100
+#define OA_MONO_SYS_TIMER_GETTIME 101
+#define OA_MONO_SYS_TIMER_GETOVERRUN 102
+#define OA_MONO_SYS_TIMER_DELETE 103
+#define OA_MONO_SYS_THREAD_INTERRUPT 104
+#define OA_MONO_SYS_TKILL 105
+#define OA_MONO_SYS_SIG_ASYNC_RETURN 106
+#define OA_MONO_SYS_SIG_TRAMPOLINE 107
+#define OA_MONO_SYS_SIGQUEUE 108
+#define OA_MONO_SYS_SIGNAL_TAKE_INFO 109
+#define OA_MONO_SYS_SET_EUID 110
+#define OA_MONO_SYS_SET_PRIORITY 111
+#define OA_MONO_SYS_SET_NOCLDWAIT 112
+#define OA_MONO_SYS_YIELD 113
 
 #define OA_MONO_FUTEX_WAIT 0
 #define OA_MONO_FUTEX_WAKE 1
 #define OA_MONO_FUTEX_WAIT_TIMEOUT 2
+#define OA_MONO_FUTEX_PRIVATE 0x100
 
 int mono_syscall_init(void);
 int mono_syscall_register(unsigned int nr, mono_syscall_fn fn);

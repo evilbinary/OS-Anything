@@ -20,6 +20,9 @@
 #include <sys/sem.h>
 #include <sys/shm.h>
 #include <sys/syscall.h>
+#include <fcntl.h>
+#include <mqueue.h>
+#include <signal.h>
 
 #include "libc.h"
 #include "libuser.h"
@@ -384,7 +387,8 @@ static long musl_shmget(long a0, long a1, long a2) {
     if (size == 0) {
         return -EINVAL;
     }
-    long addr = oa_mmap_ex(0, size, OA_PROT_READ | OA_PROT_WRITE, 0, -1, 0);
+    long addr = oa_mmap_ex(0, size, OA_PROT_READ | OA_PROT_WRITE,
+                           OA_MAP_SHARED | OA_MAP_ANONYMOUS, -1, 0);
     if (addr < 0) {
         return addr;
     }
@@ -748,9 +752,118 @@ static long musl_msgctl(long a0, long a1, long a2) {
     return -EINVAL;
 }
 
+static long musl_mq_open(long name, long flags, long mode, long attr) {
+    if (!name) {
+        return -EFAULT;
+    }
+    oa_mq_attr_t oa_attr;
+    const oa_mq_attr_t *attrp = 0;
+    if (attr) {
+        const struct mq_attr *src = (const struct mq_attr *)(unsigned long)attr;
+        oa_attr.mq_flags = src->mq_flags;
+        oa_attr.mq_maxmsg = src->mq_maxmsg;
+        oa_attr.mq_msgsize = src->mq_msgsize;
+        oa_attr.mq_curmsgs = src->mq_curmsgs;
+        for (int i = 0; i < 4; i++) {
+            oa_attr.__unused[i] = 0;
+        }
+        attrp = &oa_attr;
+    }
+    return oa_mq_open((const char *)(unsigned long)name, (int)flags,
+                      (int)mode, attrp);
+}
+
+static int musl_mq_timespec(long ptr, oa_timespec_t *out) {
+    if (!ptr) {
+        return 0;
+    }
+    const struct timespec *ts =
+        (const struct timespec *)(unsigned long)ptr;
+    out->tv_sec = (long long)ts->tv_sec;
+    out->tv_nsec = (long long)ts->tv_nsec;
+    return 1;
+}
+
+static long musl_mq_notify(long mqd, long sev) {
+    if (!sev) {
+        return oa_mq_notify((int)mqd, 0);
+    }
+    const struct sigevent *ev =
+        (const struct sigevent *)(unsigned long)sev;
+    oa_mq_notify_t n;
+    n.notify = (int)ev->sigev_notify;
+    n.signo = (int)ev->sigev_signo;
+    n.tid = 0;
+#ifdef SIGEV_THREAD_ID
+    if (n.notify == SIGEV_THREAD_ID) {
+        n.tid = (int)ev->sigev_notify_thread_id;
+    }
+#endif
+    return oa_mq_notify((int)mqd, &n);
+}
+
+static long musl_mq_getsetattr(long mqd, long newattr, long oldattr) {
+    oa_mq_attr_t na;
+    oa_mq_attr_t oa;
+    const oa_mq_attr_t *np = 0;
+    oa_mq_attr_t *op = 0;
+    if (newattr) {
+        const struct mq_attr *src =
+            (const struct mq_attr *)(unsigned long)newattr;
+        na.mq_flags = src->mq_flags;
+        na.mq_maxmsg = src->mq_maxmsg;
+        na.mq_msgsize = src->mq_msgsize;
+        na.mq_curmsgs = src->mq_curmsgs;
+        np = &na;
+    }
+    if (oldattr) {
+        op = &oa;
+    }
+    long rc = oa_mq_setattr((int)mqd, np, op);
+    if (rc < 0) {
+        return rc;
+    }
+    if (oldattr) {
+        struct mq_attr *dst = (struct mq_attr *)(unsigned long)oldattr;
+        dst->mq_flags = oa.mq_flags;
+        dst->mq_maxmsg = oa.mq_maxmsg;
+        dst->mq_msgsize = oa.mq_msgsize;
+        dst->mq_curmsgs = oa.mq_curmsgs;
+        for (int i = 0; i < 4; i++) {
+            dst->__unused[i] = 0;
+        }
+    }
+    return 0;
+}
+
 long musl_sys_ipc(long nr, long a0, long a1, long a2, long a3,
                   long a4, long a5) {
     switch (nr) {
+    case SYS_mq_open:
+        return musl_mq_open(a0, a1, a2, a3);
+    case SYS_mq_unlink:
+        return a0 ? oa_mq_unlink((const char *)(unsigned long)a0)
+                  : -EFAULT;
+    case SYS_mq_timedsend: {
+        oa_timespec_t ts;
+        const oa_timespec_t *tsp = musl_mq_timespec(a4, &ts) ? &ts : 0;
+        return oa_mq_timedsend((int)a0,
+                               (const void *)(unsigned long)a1,
+                               (unsigned long)a2,
+                               (unsigned int)a3, tsp);
+    }
+    case SYS_mq_timedreceive: {
+        oa_timespec_t ts;
+        const oa_timespec_t *tsp = musl_mq_timespec(a4, &ts) ? &ts : 0;
+        return oa_mq_timedreceive((int)a0,
+                                  (void *)(unsigned long)a1,
+                                  (unsigned long)a2,
+                                  (unsigned int *)(unsigned long)a3, tsp);
+    }
+    case SYS_mq_notify:
+        return musl_mq_notify(a0, a1);
+    case SYS_mq_getsetattr:
+        return musl_mq_getsetattr(a0, a1, a2);
     case SYS_semget:
         return musl_semget(a0, a1, a2);
     case SYS_semctl:

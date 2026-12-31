@@ -23,6 +23,7 @@ mmu.v1.yml
 loader.v1.yml
 process.v1.yml
 process-mt.v1.yml
+signal-mt.v1.yml
 mono.syscall.v1.yml
 mono.posix.v1.yml
 futex.v1.yml

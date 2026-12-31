@@ -62,6 +62,7 @@ assembly:
     context: { component: context-arm64@0.1.0, domain: kernel }
     thread: { component: thread@0.1.0, domain: kernel }
     process-mt: { component: process-mt@0.1.0, domain: kernel }
+    signal-mt: { component: signal-mt@0.1.0, domain: kernel }
     syscall-mono: { component: syscall-mono@0.1.0, domain: kernel }
     iface: { component: iface@0.1.0, domain: kernel }
     runtimecore: { component: runtime-core@0.1.0, domain: kernel }
