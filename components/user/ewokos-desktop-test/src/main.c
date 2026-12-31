@@ -13,7 +13,11 @@
 
 #include "libuser.h"
 #include "desk_port.h"
+#if defined(__wasm__)
+extern void oa_wasm_park(void);
+#else
 #include "xclient.h"
+#endif
 
 typedef struct {
     int fd;
@@ -80,6 +84,7 @@ static void log_render(const char *kind, const oa_desktop_display_t *disp) {
     }
 }
 
+#if !defined(__wasm__)
 static int render_xclient(xclient_window_t win, oa_desktop_display_t *disp) {
     unsigned int w = xclient_window_width(win);
     unsigned int h = xclient_window_height(win);
@@ -166,6 +171,7 @@ static int run_xclient(xclient_window_t win) {
     }
     return 0;
 }
+#endif
 
 static int run_memory_fallback(void) {
     static uint32_t fb[OA_DESKTOP_DEMO_WIDTH * OA_DESKTOP_DEMO_HEIGHT];
@@ -215,11 +221,42 @@ static int run_memory_fallback(void) {
     return 0;
 }
 
+#if defined(__wasm__)
+static int run_wasm_display(void) {
+    oa_desktop_display_t disp;
+    if (oa_desktop_display_create(&disp, 0) != 0) {
+        return run_memory_fallback();
+    }
+    oa_puts("[ewokos-desktop-test] backend display.v1\n");
+    if (oa_desktop_render_demo(&disp) != 0 || oa_desktop_refresh(&disp) != 0) {
+        oa_puts("[ewokos-desktop-test] render failed\n");
+        oa_desktop_display_destroy(&disp);
+        return 1;
+    }
+    log_render("render", &disp);
+    if (!pixels_ok(&disp)) {
+        oa_puts("[ewokos-desktop-test] pixel checks failed\n");
+        oa_desktop_display_destroy(&disp);
+        return 1;
+    }
+    oa_puts("[ewokos-desktop-test] pixels ok\n");
+    oa_desktop_display_destroy(&disp);
+    oa_puts("[ewokos-desktop-test] done\n");
+    /* Keep the desktop resident in the wasm process table while the shell
+     * regains control for interactive commands. */
+    oa_wasm_park();
+    return 0;
+}
+#endif
+
 int main(void) {
     if (oa_desktop_port_init() != 0) {
         oa_puts("[ewokos-desktop-test] init failed\n");
         return 1;
     }
+#if defined(__wasm__)
+    return run_wasm_display();
+#else
     xclient_window_t win = 0;
     for (int attempt = 0; attempt < 200 && win == 0; attempt++) {
         if (xclient_connect() == 0) {
@@ -233,4 +270,5 @@ int main(void) {
         return run_xclient(win);
     }
     return run_memory_fallback();
+#endif
 }

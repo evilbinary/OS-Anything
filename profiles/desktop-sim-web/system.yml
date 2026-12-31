@@ -1,0 +1,91 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-31
+
+apiVersion: osa/v0
+kind: System
+metadata:
+  name: desktop-sim-web
+  version: 0.1.0
+  channel: edge
+  description: "ewokos-desktop 的 WebAssembly/浏览器桌面演示：复用 kernel-posix/process/posix/vfs 与 musl 1.2.5，集成 ewokos-desktop 桌面渲染与 display-wasm canvas 输出，启动后显示 EwokOS 桌面并提供交互 shell（help、echo、ls、cat、uname、ps、poweroff 等简单命令，desktop 可重新渲染桌面）。"
+  author: "evilbinary <rootntsd@gmail.com>"
+  license: Apache-2.0
+
+family: wasm@0.1
+target: host
+toolchain: native
+
+verify:
+  kind: sim
+  expect:
+    - "[ewokos-desktop-test] backend display.v1"
+    - "[ewokos-desktop-test] render 480x270 checksum="
+    - "[ewokos-desktop-test] pixels ok"
+    - "[ewokos-desktop-test] done"
+    - "EwokOS Desktop ready"
+
+assembly:
+  domains:
+    host:
+      kind: host
+      entry: boot
+    sh:
+      kind: process
+      entry: sh
+    desktop:
+      kind: process
+      entry: desktop
+  instances:
+    boot: { component: boot-wasm@0.1.0, domain: host }
+    loader: { component: loader-wasm@0.1.0, domain: host }
+    kernel: { component: kernel-posix@0.1.0, domain: host }
+    cpu: { component: cpu-wasm@0.1.0, domain: host }
+    serial: { component: serial-wasm@0.1.0, domain: host }
+    exception: { component: exception-wasm@0.1.0, domain: host }
+    context: { component: context-wasm@0.1.0, domain: host }
+    pmm: { component: pmm-wasm@0.1.0, domain: host }
+    aspace: { component: aspace-wasm@0.1.0, domain: host }
+    mmu: { component: mmu-wasm@0.1.0, domain: host }
+    intc: { component: intc-wasm@0.1.0, domain: host }
+    smp: { component: smp-wasm@0.1.0, domain: host }
+    timer: { component: timer-wasm@0.1.0, domain: host }
+    usercopy: { component: usercopy@0.1.0, domain: host }
+    irq: { component: irq@0.1.0, domain: host }
+    cap: { component: cap@0.1.0, domain: host }
+    syscall: { component: syscall@0.1.0, domain: host }
+    process: { component: process@0.1.0, domain: host }
+    sched: { component: sched@0.1.0, domain: host }
+    posix-core: { component: posix-core@0.1.0, domain: host }
+    posix-fs: { component: posix-fs@0.1.0, domain: host }
+    posix-pipe: { component: posix-pipe@0.1.0, domain: host }
+    posix-mmap: { component: posix-mmap@0.1.0, domain: host }
+    posix-signal: { component: posix-signal@0.1.0, domain: host }
+    posix-proc: { component: posix-proc@0.1.0, domain: host }
+    posix-net: { component: posix-net@0.1.0, domain: host }
+    posix: { component: syscall-posix@0.1.0, domain: host }
+    vfs: { component: services/vfs@0.1.0, domain: host }
+    oafs: { component: oafs@0.1.0, domain: host }
+    fat32: { component: fat32@0.1.0, domain: host }
+    ext2: { component: ext2@0.1.0, domain: host }
+    block: { component: block-wasm@0.1.0, domain: host }
+    net: { component: net-wasm@0.1.0, domain: host }
+    runtime-core: { component: runtime-core@0.1.0, domain: host }
+    iface: { component: iface@0.1.0, domain: host }
+    runtime-kernel: { component: runtime-kernel@0.1.0, domain: host }
+    sh: { component: sh@0.1.0, domain: sh, config: { embed: true } }
+    desktop: { component: ewokos-desktop-test@0.1.0, domain: desktop }
+
+policy:
+  network: deny
+  files: []
+
+build:
+  user_backend: wasm
+  user_libs: [musl, display-wasm, ewokos-desktop]
+  boot_script: |
+    desktop
+    echo EwokOS Desktop ready
+    echo Commands: desktop help ls cat
+    echo More: echo uname ps poweroff

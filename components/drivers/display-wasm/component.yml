@@ -1,0 +1,36 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-31
+
+apiVersion: osa/v0
+kind: Component
+id: display-wasm
+role: driver
+version: 0.1.0
+status: experimental
+description: "WebAssembly 显示器：在 wasm 线性内存固定区域提供 480x270 ARGB8888 display.v1 帧缓冲，flush 时通过 oa.display_present host import 通知 Web 运行时绘制到 canvas。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [host]
+toolchains: [native]
+
+provides: [display.v1]
+requires: []
+
+compatibility:
+  families: [wasm]
+  domain: [process, host]
+  isa: [wasm32]
+
+implementations:
+  default:
+    source: src/display_wasm.c
+    include:
+      - ../../common/include
+    description: wasm 线性内存帧缓冲与 host canvas 呈现 (display.v1)
+    user:
+      source: src/display_wasm.c
+      include:
+        - ../../common/include

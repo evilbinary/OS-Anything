@@ -179,7 +179,7 @@ long posix_proc_ps(long buf, long len, long a2, long a3, long a4, long a5) {
     }
     char kbuf[512];
     int max = (int)sizeof(kbuf);
-    int pos = ps_append(kbuf, 0, max, "PID PPID STATE    EXIT\n");
+    int pos = ps_append(kbuf, 0, max, "PID PPID STATE    NAME       EXIT\n");
     int current = process_current();
     for (oa_pid_t pid = process_first(); pid > 0; pid = process_next(pid)) {
         oa_process_info_t info;
@@ -191,6 +191,8 @@ long posix_proc_ps(long buf, long len, long a2, long a3, long a4, long a5) {
         pos = ps_number(kbuf, pos, max, info.parent);
         pos = ps_append(kbuf, pos, max, " ");
         pos = ps_append(kbuf, pos, max, ps_state(info.state));
+        pos = ps_append(kbuf, pos, max, " ");
+        pos = ps_append(kbuf, pos, max, info.name[0] ? info.name : "-");
         pos = ps_append(kbuf, pos, max, " ");
         pos = ps_number(kbuf, pos, max, info.exit_code);
         if (pid == current) {
@@ -258,6 +260,19 @@ long posix_proc_wait_nohang(long pid, long a1, long a2, long a3, long a4, long a
         return code;
     }
     return child;
+}
+
+static const char *proc_basename(const char *path) {
+    const char *base = path;
+    if (!path) {
+        return "";
+    }
+    for (const char *p = path; *p; p++) {
+        if (*p == '/') {
+            base = p + 1;
+        }
+    }
+    return base;
 }
 
 static int spawn_dup_fd(int child, int parent, int fd) {
@@ -435,6 +450,7 @@ static int posix_spawn_elf(const char *path, const char *const argv[],
         aspace_destroy(space);
         return child;
     }
+    process_set_name((oa_pid_t)child, proc_basename(path));
     process_set_user_args(child, (unsigned long)argc, argv_va, envp_va);
     oa_aspace_t parent = aspace_current();
     if (aspace_switch(space) == 0) {
@@ -600,6 +616,7 @@ long posix_proc_execve(long path, long argv, long envp, long a3, long a4, long a
                                 (const char *const *)argv,
                                 (const char *const *)envp);
     if (code == 0 && posix_core_pid_valid(pid)) {
+        process_set_name((oa_pid_t)pid, proc_basename(pathbuf));
         posix_mmap_cleanup(pid);
         posix_signal_reset_exec(pid);
     }

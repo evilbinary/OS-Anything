@@ -84,6 +84,28 @@
         console_has_input: function () {
           return pendingInput.length > 0 || inputLines.length > 0 ? 1 : 0;
         },
+        display_present: function (ptr, width, height, pitch) {
+          if (!instance || !ptr || !width || !height || !pitch) return 0;
+          if (typeof opts.onDisplay !== "function") return 0;
+          var memory = instance.exports.memory.buffer;
+          var need = pitch * (height - 1) + width * 4;
+          if (ptr < 0 || need < 0 || ptr + need > memory.byteLength) return -22;
+          var src = new Uint8Array(memory, ptr, need);
+          var pixels = new Uint8ClampedArray(width * height * 4);
+          for (var y = 0; y < height; y++) {
+            var row = y * pitch;
+            for (var x = 0; x < width; x++) {
+              var si = row + x * 4;
+              var di = (y * width + x) * 4;
+              pixels[di] = src[si + 2];
+              pixels[di + 1] = src[si + 1];
+              pixels[di + 2] = src[si];
+              pixels[di + 3] = src[si + 3] || 255;
+            }
+          }
+          opts.onDisplay({ width: width, height: height, pixels: pixels });
+          return 0;
+        },
         clock_ms: function () {
           return BigInt(Math.floor(nowMs()));
         },

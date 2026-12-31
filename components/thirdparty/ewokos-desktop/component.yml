@@ -12,8 +12,8 @@ description: "第三方 purefactory/ewokos-desktop 移植（Desk Protocol v1.3 �
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [qemu, metal]
-toolchains: [aarch64-none-elf]
+targets: [host, qemu, metal]
+toolchains: [native, aarch64-none-elf]
 preview: preview.png
 
 provides: []
@@ -30,9 +30,9 @@ third_party:
     - port/patches/0002-osa-portable-sqrt.patch
 
 compatibility:
-  families: [baremetal, microkernel]
+  families: [baremetal, microkernel, wasm]
   domain: process
-  isa: armv8a
+  isa: [armv8a, wasm32]
 
 implementations:
   default:

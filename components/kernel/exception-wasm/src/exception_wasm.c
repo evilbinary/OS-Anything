@@ -28,6 +28,8 @@ extern int posix_take_exec_pending(void);
 
 static exception_dispatch_t g_dispatch;
 static int g_console_wait_pid;
+static unsigned long g_child_result;
+static int g_child_result_valid;
 
 int exception_init(void) {
     g_dispatch = 0;
@@ -84,6 +86,32 @@ int oa_wasm_resume_console(void) {
     g_console_wait_pid = 0;
     oa_wasm_run_pid(pid);
     return 0;
+}
+
+/* Keep a resident wasm process in the process table without exiting.  The
+ * foreground parent is waiting on this child; wake it with status 0 and
+ * unwind back so the shell can continue while ps still lists the desktop. */
+void oa_wasm_park(void) {
+    int pid = process_current();
+    if (pid <= 0) {
+        return;
+    }
+    oa_process_info_t info;
+    int parent = 0;
+    if (process_info((oa_pid_t)pid, &info) == 0) {
+        parent = info.parent;
+    }
+    if (process_block((oa_pid_t)pid, 0) != 0) {
+        return;
+    }
+    if (parent > 0) {
+        (void)process_set_result((oa_pid_t)parent, 0);
+        (void)process_wake((oa_pid_t)parent);
+        (void)process_switch_to((oa_pid_t)parent);
+        g_child_result = 0;
+        g_child_result_valid = 1;
+    }
+    oa_wasm_unwind(0);
 }
 
 int exception_irq_enable(void) {
@@ -181,10 +209,21 @@ long oa_wasm_syscall_trap(unsigned int nr, long a0, long a1, long a2,
         }
         smp_unlock();
         if (exiting) {
+            /* The C++ unwind runtime may issue libc syscalls after the
+             * scheduler switched back to the parent; preserve the parent's
+             * waiter result across that unwind. */
+            unsigned long result = 0;
+            context_get_reg(next, OA_CONTEXT_REG_RETURN, &result);
+            g_child_result = result;
+            g_child_result_valid = 1;
             oa_wasm_unwind(0);
         }
         int next_pid = process_current();
         oa_wasm_run_pid(next_pid);
+        if (g_child_result_valid) {
+            context_set_reg(self, OA_CONTEXT_REG_RETURN, g_child_result);
+            g_child_result_valid = 0;
+        }
         unsigned long value = 0;
         context_get_reg(self, OA_CONTEXT_REG_RETURN, &value);
         return (long)value;
