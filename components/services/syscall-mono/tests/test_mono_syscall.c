@@ -80,6 +80,11 @@ oa_tid_t thread_current(void) {
     return (oa_tid_t)g_tid;
 }
 
+void *thread_frame(oa_tid_t tid) {
+    (void)tid;
+    return 0;
+}
+
 int thread_info(oa_tid_t tid, oa_thread_info_t *info) {
     if (!info || tid != (oa_tid_t)g_tid) {
         return OA_THREAD_EINVAL;

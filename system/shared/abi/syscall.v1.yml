@@ -32,7 +32,7 @@ methods:
     output: i32
     side_effects: none
     invariants:
-      - nr < 64
+      - nr < 128
       - 后注册覆盖先前的 handler
     errors: [OA_EINVAL]
 

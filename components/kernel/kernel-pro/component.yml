@@ -9,7 +9,7 @@ id: kernel-pro
 role: kernel
 version: 0.1.0
 status: experimental
-description: "线程调度 monolithic 内核：初始化 serial/irq/pmm/mmu/timer 后调用 process_mt_init 初始化进程/线程层，通过 mono.syscall.v1 提供核心 syscall，并按需调用 mono_posix_init 启用 POSIX personality；用 thread.v1 管理线程并以 sched-thread.v1 做 per-CPU 抢占轮转；不依赖旧 process.v1/sched.v1。"
+description: "线程调度 monolithic 内核：初始化 serial/irq/pmm/mmu/timer 后调用 process_mt_init 初始化进程/线程层，通过通用 syscall.v1 与 oa_subsystem_init hook 接入 syscall 与 personality；用 thread.v1 管理线程并以 sched-thread.v1 做 per-CPU 抢占轮转；不依赖旧 process.v1/sched.v1。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -30,7 +30,7 @@ requires:
   - thread.v1
   - sched-thread.v1
   - process-mt.v1
-  - mono.syscall.v1
+  - syscall.v1
   - futex.v1
   - aspace.v1
 
@@ -52,5 +52,5 @@ implementations:
       - ../aspace-arm64/include
       - ../../common/include
       - ../../core/sched-thread/include
-      - ../../services/syscall-mono/include
-    description: process-mt.v1 + thread.v1 + sched-thread.v1 + mono.syscall.v1 的抢占式线程调度内核，含 EL0 用户缺页处理
+      - ../syscall/include
+    description: process-mt.v1 + thread.v1 + sched-thread.v1 + syscall.v1 的抢占式线程调度内核，含 EL0 用户缺页处理

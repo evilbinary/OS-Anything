@@ -16,7 +16,7 @@
 #include "futex.h"
 #include "aspace.h"
 #include "sched_thread.h"
-#include "mono_syscall.h"
+#include "syscall.h"
 #include "serial.h"
 #include "exception.h"
 #include "irq.h"
@@ -35,8 +35,7 @@ __attribute__((weak)) int oa_app_start(void) {
     return 0;
 }
 
-/* Provided strongly by syscall-mono-posix when the profile selects it. */
-__attribute__((weak)) int mono_posix_init(void) {
+__attribute__((weak)) int oa_subsystem_init(void) {
     return 0;
 }
 
@@ -237,7 +236,6 @@ static void *thread_trap(void *frame) {
     return thread_fault(frame);
 }
 
-#if defined(__aarch64__)
 static void *thread_svc(void *frame) {
     unsigned long nr = 0, a0 = 0, a1 = 0, a2 = 0;
     unsigned long a3 = 0, a4 = 0, a5 = 0;
@@ -250,18 +248,21 @@ static void *thread_svc(void *frame) {
     (void)context_frame_get(frame, OA_CONTEXT_REG_SYSCALL_ARG5, &a5);
     unsigned long old_pc = 0;
     (void)context_frame_get(frame, OA_CONTEXT_REG_PC, &old_pc);
-    long ret = mono_syscall_dispatch_frame((unsigned int)nr,
-                                           (long)a0, (long)a1, (long)a2,
-                                           (long)a3, (long)a4, (long)a5,
-                                           frame);
+    long ret = syscall_dispatch((unsigned int)nr,
+                                (long)a0, (long)a1, (long)a2,
+                                (long)a3, (long)a4, (long)a5);
+    void *next = syscall_take_switch_frame();
+    if (next) {
+        if (next == frame) {
+            return thread_reschedule(frame);
+        }
+        return next;
+    }
     unsigned long new_pc = old_pc;
     (void)context_frame_get(frame, OA_CONTEXT_REG_PC, &new_pc);
     if (new_pc == old_pc) {
         (void)context_frame_set(frame, OA_CONTEXT_REG_RETURN,
                                 (unsigned long)ret);
-    }
-    if (nr == OA_MONO_SYS_YIELD) {
-        return thread_reschedule(frame);
     }
     oa_tid_t current = thread_current();
     if (current > 0 && !thread_is_runnable(current)) {
@@ -278,7 +279,6 @@ void *sync_entry(void *frame) {
     }
     return thread_fault(frame);
 }
-#endif
 
 static int thread_runtime_init(unsigned int timer_irq) {
     int rc = process_mt_init();
@@ -289,7 +289,7 @@ static int thread_runtime_init(unsigned int timer_irq) {
     if (rc != 0) {
         return rc;
     }
-    rc = mono_syscall_init();
+    rc = syscall_init();
     if (rc != 0) {
         return rc;
     }
@@ -297,7 +297,7 @@ static int thread_runtime_init(unsigned int timer_irq) {
     if (rc != 0) {
         return rc;
     }
-    rc = mono_posix_init();
+    rc = oa_subsystem_init();
     if (rc != 0) {
         return rc;
     }

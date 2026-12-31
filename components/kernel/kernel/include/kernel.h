@@ -53,7 +53,8 @@ void kernel_main(const oa_boot_info_t *boot) __attribute__((noreturn));
 int oa_board_init(void);
 int oa_app_start(void);
 
-int oa_process_spawn(const char *name, void (*entry)(void *), void *arg,
-                     void *stack, unsigned long stack_size);
+/* Optional subsystem init hook implemented by selected personality
+ * components.  The kernel provides a weak no-op default. */
+int oa_subsystem_init(void);
 
 #endif

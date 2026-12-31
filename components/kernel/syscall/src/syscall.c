@@ -7,7 +7,7 @@
 
 #include "syscall.h"
 
-#define OA_SYSCALL_MAX 96
+#define OA_SYSCALL_MAX 128
 
 static oa_syscall_fn g_table[OA_SYSCALL_MAX];
 static void *g_switch_frame;

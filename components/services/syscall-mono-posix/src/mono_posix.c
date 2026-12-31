@@ -10,6 +10,7 @@
  */
 
 #include "mono_posix.h"
+#include "kernel.h"
 #include "mono_syscall.h"
 #include "aspace.h"
 #include "context.h"
@@ -550,7 +551,7 @@ static long mono_posix_async_signal_return_syscall(long a0, long a1,
     (void)a3;
     (void)a4;
     (void)a5;
-    mono_posix_async_signal_return(mono_syscall_current_frame());
+    mono_posix_async_signal_return(thread_frame(thread_current()));
     return 0;
 }
 
@@ -2299,6 +2300,10 @@ static void mono_posix_seed_user_elf(void) {
     }
     (void)vfs_write_file("/tmp/init.elf", oa_init_elf, size);
 #endif
+}
+
+int oa_subsystem_init(void) {
+    return mono_posix_init();
 }
 
 int mono_posix_init(void) {

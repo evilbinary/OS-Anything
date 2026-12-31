@@ -21,6 +21,8 @@ class MonoSyscallContractTest(unittest.TestCase):
             "mono_syscall_init",
             "mono_syscall_register",
             "mono_syscall_dispatch",
+            "mono_syscall_dispatch_frame",
+            "mono_syscall_current_frame",
         })
         numbers = ((iface.get("types") or {}).get("mono_syscall_number")
                    or {}).get("values") or []
@@ -71,6 +73,7 @@ class MonoSyscallContractTest(unittest.TestCase):
     def test_syscall_mono_component_matches_abi(self) -> None:
         doc = spec.load_component(ROOT, "syscall-mono")
         self.assertIn("mono.syscall.v1", doc.get("provides") or [])
+        self.assertIn("syscall.v1", doc.get("provides") or [])
         self.assertNotEqual(doc.get("status"), "planned")
         requires = set(doc.get("requires") or [])
         self.assertIn("process-mt.v1", requires)
@@ -100,23 +103,34 @@ class MonoSyscallContractTest(unittest.TestCase):
             "user_range_ok",
             "copy_from_user",
             "thread_info",
+            "syscall_init",
+            "syscall_register",
+            "syscall_dispatch",
+            "syscall_set_switch_frame",
+            "syscall_take_switch_frame",
         ):
             self.assertIn(symbol, text)
         result = interface_verifier.verify_interface(ROOT, "mono.syscall.v1")
         self.assertTrue(result["ok"], result.get("error"))
         data = result["data"]
-        self.assertIn("3/3 methods", data["summary"])
+        self.assertIn("5/5 methods", data["summary"])
         self.assertIn("1/1 providers", data["summary"])
 
-    def test_kernel_pro_uses_syscall_mono(self) -> None:
+    def test_kernel_pro_uses_generic_syscall_hooks(self) -> None:
         doc = spec.load_component(ROOT, "kernel-pro")
-        self.assertIn("mono.syscall.v1", doc.get("requires") or [])
+        requires = doc.get("requires") or []
+        self.assertIn("syscall.v1", requires)
+        self.assertNotIn("mono.syscall.v1", requires)
+        self.assertNotIn("mono.posix.v1", requires)
         impl = (doc.get("implementations") or {}).get("default") or {}
         source = spec.component_dir(ROOT, "kernel-pro") / impl["source"]
         text = source.read_text(encoding="utf-8")
-        self.assertIn("mono_syscall_init", text)
-        self.assertIn("mono_syscall_dispatch", text)
-        self.assertIn("mono_posix_init", text)
+        self.assertIn("syscall_init", text)
+        self.assertIn("syscall_dispatch", text)
+        self.assertIn("syscall_take_switch_frame", text)
+        self.assertIn("oa_subsystem_init", text)
+        self.assertNotIn("mono_syscall", text)
+        self.assertNotIn("mono_posix", text)
         self.assertIn("sync_entry", text)
         self.assertIn("futex_wake_expired", text)
         futex_iface = spec.load_interface(ROOT, "futex.v1")

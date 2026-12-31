@@ -54,7 +54,7 @@ class KernelCatalogTest(unittest.TestCase):
         kernel_pro = spec.load_component(ROOT, "kernel-pro")
         self.assertIn("monolithic", kernel_pro.get("description", ""))
         self.assertIn("process-mt.v1", kernel_pro.get("requires") or [])
-        self.assertIn("mono.syscall.v1", kernel_pro.get("requires") or [])
+        self.assertNotIn("mono.syscall.v1", kernel_pro.get("requires") or [])
         self.assertIn("futex.v1", kernel_pro.get("requires") or [])
         self.assertIn("aarch64-none-elf",
                       kernel_pro.get("toolchains") or [])

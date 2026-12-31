@@ -9,6 +9,7 @@
  */
 
 #include "mono_syscall.h"
+#include "syscall.h"
 #include "process_mt.h"
 #include "signal_mt.h"
 #include "thread.h"
@@ -30,6 +31,7 @@ static long long g_mono_clock_offset_ms;
 
 static mono_syscall_fn g_table[OA_MONO_SYSCALL_MAX];
 static void *g_dispatch_frame;
+static void *g_switch_frame;
 
 void *mono_syscall_current_frame(void) {
     return g_dispatch_frame;
@@ -380,6 +382,7 @@ static long mono_sys_yield(long a0, long a1, long a2, long a3,
     (void)a3;
     (void)a4;
     (void)a5;
+    syscall_set_switch_frame(thread_frame(thread_current()));
     return 0;
 }
 
@@ -387,6 +390,7 @@ int mono_syscall_init(void) {
     for (int i = 0; i < OA_MONO_SYSCALL_MAX; i++) {
         g_table[i] = 0;
     }
+    g_switch_frame = 0;
     if (mono_syscall_register(OA_MONO_SYS_WRITE, mono_sys_write) != 0 ||
         mono_syscall_register(OA_MONO_SYS_TICKS, mono_sys_ticks) != 0 ||
         mono_syscall_register(OA_MONO_SYS_GETPID, mono_sys_getpid) != 0 ||
@@ -441,4 +445,27 @@ long mono_syscall_dispatch(unsigned int nr,
                            long a0, long a1, long a2,
                            long a3, long a4, long a5) {
     return mono_syscall_dispatch_frame(nr, a0, a1, a2, a3, a4, a5, 0);
+}
+
+int syscall_init(void) {
+    return mono_syscall_init();
+}
+
+int syscall_register(unsigned int nr, oa_syscall_fn fn) {
+    return mono_syscall_register(nr, (mono_syscall_fn)fn);
+}
+
+long syscall_dispatch(unsigned int nr, long a0, long a1, long a2,
+                      long a3, long a4, long a5) {
+    return mono_syscall_dispatch(nr, a0, a1, a2, a3, a4, a5);
+}
+
+void syscall_set_switch_frame(void *frame) {
+    g_switch_frame = frame;
+}
+
+void *syscall_take_switch_frame(void) {
+    void *frame = g_switch_frame;
+    g_switch_frame = 0;
+    return frame;
 }
