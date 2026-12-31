@@ -16,6 +16,8 @@ static void *g_args[OA_IRQ_MAX];
 static int g_owner[OA_IRQ_MAX];
 static unsigned long g_events[OA_IRQ_MAX];
 static int (*g_event_hook)(int pid, unsigned long bits);
+static oa_irq_end_hook_t g_end_hook;
+static void *g_end_hook_arg;
 
 int irq_init(void) {
     for (int i = 0; i < OA_IRQ_MAX; i++) {
@@ -25,7 +27,24 @@ int irq_init(void) {
         g_events[i] = 0;
     }
     g_event_hook = 0;
+    g_end_hook = 0;
+    g_end_hook_arg = 0;
     return intc_init();
+}
+
+int irq_set_end_hook(oa_irq_end_hook_t fn, void *arg) {
+    g_end_hook = fn;
+    g_end_hook_arg = arg;
+    return 0;
+}
+
+void irq_dispatch_end(unsigned int irq, void *frame) {
+    if (irq >= OA_IRQ_MAX) {
+        return;
+    }
+    if (g_end_hook && frame) {
+        g_end_hook(irq, frame, g_end_hook_arg);
+    }
 }
 
 int irq_register(unsigned int irq, oa_irq_handler_t handler, void *arg) {

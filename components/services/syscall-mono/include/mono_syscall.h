@@ -100,5 +100,10 @@ int mono_syscall_register(unsigned int nr, mono_syscall_fn fn);
 long mono_syscall_dispatch(unsigned int nr,
                            long a0, long a1, long a2,
                            long a3, long a4, long a5);
+long mono_syscall_dispatch_frame(unsigned int nr,
+                                 long a0, long a1, long a2,
+                                 long a3, long a4, long a5,
+                                 void *frame);
+void *mono_syscall_current_frame(void);
 
 #endif

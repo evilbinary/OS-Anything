@@ -23,6 +23,7 @@ methods:
       - 注册失败返回 -EINVAL
       - 重复调用会覆盖之前的 POSIX handler 注册
       - 使用 VFS 共享 ramfs 核心，通过 pmm 页分配器提供节点/进程 fd 表存储并保留每进程独立 cwd/fd 状态
+      - 通过 timer.v1 注册 POSIX timer tick handler，通过 irq.v1 注册 IRQ 分发结束 hook 以注入异步信号帧，并注册 SIG_ASYNC_RETURN 等信号相关 syscall handler
 
 compatibility:
   abi: function-call

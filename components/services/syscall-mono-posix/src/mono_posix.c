@@ -26,6 +26,7 @@
 #include "vfs.h"
 #include "posix_mmap.h"
 #include "timer.h"
+#include "irq.h"
 
 #define OA_POSIX_EACCES (-13)
 #define OA_POSIX_EBADF (-9)
@@ -394,7 +395,7 @@ static long mono_posix_sig_trampoline(long addr, long a1, long a2,
 
 static void mono_posix_try_all_inject(int skip_tid);
 
-void mono_posix_async_signal_tick(void *frame, int tid) {
+static void mono_posix_async_signal_tick(void *frame, int tid) {
     if (!frame || tid <= 0) {
         return;
     }
@@ -441,6 +442,14 @@ void mono_posix_async_signal_tick(void *frame, int tid) {
     s->tid = tid;
     words = (unsigned long *)frame;
     words[31] = addr;
+}
+
+static void mono_posix_async_signal_frame(unsigned int irq, void *frame,
+                                          void *arg) {
+    (void)irq;
+    (void)arg;
+    int tid = (int)process_mt_thread_current();
+    mono_posix_async_signal_tick(frame, tid);
 }
 
 static void mono_posix_try_inject_saved(int pid, int skip_tid) {
@@ -510,7 +519,7 @@ static void mono_posix_try_all_inject(int skip_tid) {
     }
 }
 
-void mono_posix_async_signal_return(void *frame) {
+static void mono_posix_async_signal_return(void *frame) {
     if (!frame) {
         return;
     }
@@ -530,6 +539,19 @@ void mono_posix_async_signal_return(void *frame) {
         s->used = 0;
         return;
     }
+}
+
+static long mono_posix_async_signal_return_syscall(long a0, long a1,
+                                                   long a2, long a3,
+                                                   long a4, long a5) {
+    (void)a0;
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    mono_posix_async_signal_return(mono_syscall_current_frame());
+    return 0;
 }
 
 static long long mono_posix_timer_now_ms(unsigned long long ticks) {
@@ -2294,6 +2316,9 @@ int mono_posix_init(void) {
     if (timer_set_handler(mono_posix_timer_tick_handler, 0) != 0) {
         return OA_POSIX_EINVAL;
     }
+    if (irq_set_end_hook(mono_posix_async_signal_frame, 0) != 0) {
+        return OA_POSIX_EINVAL;
+    }
     if (mono_syscall_register(OA_MONO_SYS_EXECVE, mono_posix_execve) != 0 ||
         mono_syscall_register(OA_MONO_SYS_MMAP, mono_posix_mmap) != 0 ||
         mono_syscall_register(OA_MONO_SYS_MUNMAP, mono_posix_munmap) != 0 ||
@@ -2356,6 +2381,8 @@ int mono_posix_init(void) {
         mono_syscall_register(OA_MONO_SYS_THREAD_INTERRUPT,
                               mono_posix_thread_interrupt) != 0 ||
         mono_syscall_register(OA_MONO_SYS_TKILL, mono_posix_tkill) != 0 ||
+        mono_syscall_register(OA_MONO_SYS_SIG_ASYNC_RETURN,
+                              mono_posix_async_signal_return_syscall) != 0 ||
         mono_syscall_register(OA_MONO_SYS_SIG_TRAMPOLINE,
                               mono_posix_sig_trampoline) != 0 ||
         mono_syscall_register(OA_MONO_SYS_SIGQUEUE,

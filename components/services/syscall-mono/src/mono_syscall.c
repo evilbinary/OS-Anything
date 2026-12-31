@@ -29,6 +29,11 @@ void cpu_poweroff(void) __attribute__((weak));
 static long long g_mono_clock_offset_ms;
 
 static mono_syscall_fn g_table[OA_MONO_SYSCALL_MAX];
+static void *g_dispatch_frame;
+
+void *mono_syscall_current_frame(void) {
+    return g_dispatch_frame;
+}
 
 static const char *mono_syscall_ptr(long value) {
     union {
@@ -415,14 +420,25 @@ int mono_syscall_register(unsigned int nr, mono_syscall_fn fn) {
 
 __attribute__((weak)) void mono_posix_prepare_call(void);
 
-long mono_syscall_dispatch(unsigned int nr,
-                           long a0, long a1, long a2,
-                           long a3, long a4, long a5) {
+long mono_syscall_dispatch_frame(unsigned int nr,
+                                 long a0, long a1, long a2,
+                                 long a3, long a4, long a5,
+                                 void *frame) {
     if (nr >= OA_MONO_SYSCALL_MAX || !g_table[nr]) {
         return OA_MONO_ENOSYS;
     }
+    void *previous_frame = g_dispatch_frame;
+    g_dispatch_frame = frame;
     if (mono_posix_prepare_call) {
         mono_posix_prepare_call();
     }
-    return g_table[nr](a0, a1, a2, a3, a4, a5);
+    long ret = g_table[nr](a0, a1, a2, a3, a4, a5);
+    g_dispatch_frame = previous_frame;
+    return ret;
+}
+
+long mono_syscall_dispatch(unsigned int nr,
+                           long a0, long a1, long a2,
+                           long a3, long a4, long a5) {
+    return mono_syscall_dispatch_frame(nr, a0, a1, a2, a3, a4, a5, 0);
 }

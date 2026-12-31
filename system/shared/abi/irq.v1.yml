@@ -8,7 +8,7 @@ kind: Interface
 id: irq.v1
 version: 1.0.0
 status: draft
-summary: 通用中断核心。注册 handler、使能 IRQ、分发和 EOI；控制器细节由 irq-controller.v1 提供。
+summary: 通用中断核心。注册 handler、使能 IRQ、分发、分发结束回调和 EOI；控制器细节由 irq-controller.v1 提供。
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
@@ -16,6 +16,9 @@ types:
   irq_handler:
     kind: alias
     of: "void (*)(unsigned int, void *)"
+  irq_end_hook:
+    kind: alias
+    of: "void (*)(unsigned int, void *, void *)"
 
 methods:
   - name: irq_init
@@ -69,6 +72,28 @@ methods:
     invariants:
       - 未注册的 IRQ 是 no-op
       - handler 运行在中断上下文，必须短小
+
+  - name: irq_dispatch_end
+    summary: IRQ 分发收尾；在调度完成并确定最终恢复的 trap frame 后调用，触发已注册的结束 hook。
+    inputs:
+      - { name: irq, type: u32 }
+      - { name: frame, type: "void *" }
+    output: void
+    side_effects: none
+    invariants:
+      - frame 非空时调用已注册的结束 hook
+      - 未注册结束 hook 时是 no-op
+
+  - name: irq_set_end_hook
+    summary: 注册全局 IRQ 分发结束回调；在最终返回 frame 确定后调用。
+    inputs:
+      - { name: fn, type: irq_end_hook }
+      - { name: arg, type: "void *" }
+    output: i32
+    side_effects: none
+    invariants:
+      - fn 为 NULL 时清除结束 hook
+      - 后注册的回调覆盖先前的
 
   - name: irq_eoi
     summary: 通知中断控制器 IRQ 处理完成。

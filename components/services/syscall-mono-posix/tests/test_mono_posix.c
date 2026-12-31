@@ -20,6 +20,7 @@
 #include "signal_mt.h"
 #include "thread.h"
 #include "timer.h"
+#include "irq.h"
 #include "usercopy.h"
 #include "serial.h"
 
@@ -60,6 +61,10 @@ int mono_syscall_register(unsigned int nr, mono_syscall_fn fn) {
         return -22;
     }
     g_handlers[nr] = fn;
+    return 0;
+}
+
+void *mono_syscall_current_frame(void) {
     return 0;
 }
 
@@ -144,6 +149,15 @@ static void *g_timer_arg;
 int timer_set_handler(oa_timer_handler_t handler, void *arg) {
     g_timer_handler = handler;
     g_timer_arg = arg;
+    return 0;
+}
+
+static oa_irq_end_hook_t g_irq_end_hook;
+static void *g_irq_end_hook_arg;
+
+int irq_set_end_hook(oa_irq_end_hook_t fn, void *arg) {
+    g_irq_end_hook = fn;
+    g_irq_end_hook_arg = arg;
     return 0;
 }
 
@@ -813,9 +827,13 @@ static void test_file_handlers(void) {
 int main(void) {
     CHECK(mono_posix_init() == 0);
     CHECK(g_timer_handler != 0);
+    CHECK(g_irq_end_hook != 0);
+    CHECK(g_irq_end_hook_arg == 0);
     CHECK(g_handlers[OA_MONO_SYS_MMAP] != 0);
     CHECK(g_handlers[OA_MONO_SYS_MUNMAP] != 0);
     CHECK(g_handlers[OA_MONO_SYS_MPROTECT] != 0);
+    CHECK(g_handlers[OA_MONO_SYS_SIG_ASYNC_RETURN] != 0);
+    CHECK(dispatch(OA_MONO_SYS_SIG_ASYNC_RETURN, 0, 0, 0, 0, 0, 0) == 0);
     CHECK(dispatch(127, 0, 0, 0, 0, 0, 0) == -38);
 
     /* Anonymous RW mmap allocates pages and backs them demand-paged. */

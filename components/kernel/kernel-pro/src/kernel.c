@@ -39,8 +39,6 @@ __attribute__((weak)) int oa_app_start(void) {
 __attribute__((weak)) int mono_posix_init(void) {
     return 0;
 }
-__attribute__((weak)) void mono_posix_async_signal_tick(void *frame, int tid);
-__attribute__((weak)) void mono_posix_async_signal_return(void *frame);
 
 static void halt(const char *message) {
     serial_puts("[oa] ");
@@ -217,16 +215,6 @@ static void *thread_fault(void *frame) {
     return thread_reschedule(frame);
 }
 
-static void *maybe_async_signal(void *frame) {
-    if (frame && mono_posix_async_signal_tick) {
-        oa_tid_t tid = thread_current();
-        if (tid > 0) {
-            mono_posix_async_signal_tick(frame, (int)tid);
-        }
-    }
-    return frame;
-}
-
 static void *thread_trap(void *frame) {
     unsigned int irq = intc_ack();
     if (irq < 1020) {
@@ -242,7 +230,9 @@ static void *thread_trap(void *frame) {
             }
             return thread_frame(thread_current());
         }
-        return maybe_async_signal(thread_reschedule(frame));
+        frame = thread_reschedule(frame);
+        irq_dispatch_end(irq, frame);
+        return frame;
     }
     return thread_fault(frame);
 }
@@ -258,17 +248,12 @@ static void *thread_svc(void *frame) {
     (void)context_frame_get(frame, OA_CONTEXT_REG_SYSCALL_ARG3, &a3);
     (void)context_frame_get(frame, OA_CONTEXT_REG_SYSCALL_ARG4, &a4);
     (void)context_frame_get(frame, OA_CONTEXT_REG_SYSCALL_ARG5, &a5);
-    if (nr == OA_MONO_SYS_SIG_ASYNC_RETURN) {
-        if (mono_posix_async_signal_return) {
-            mono_posix_async_signal_return(frame);
-        }
-        return frame;
-    }
     unsigned long old_pc = 0;
     (void)context_frame_get(frame, OA_CONTEXT_REG_PC, &old_pc);
-    long ret = mono_syscall_dispatch((unsigned int)nr,
-                                     (long)a0, (long)a1, (long)a2,
-                                     (long)a3, (long)a4, (long)a5);
+    long ret = mono_syscall_dispatch_frame((unsigned int)nr,
+                                           (long)a0, (long)a1, (long)a2,
+                                           (long)a3, (long)a4, (long)a5,
+                                           frame);
     unsigned long new_pc = old_pc;
     (void)context_frame_get(frame, OA_CONTEXT_REG_PC, &new_pc);
     if (new_pc == old_pc) {
