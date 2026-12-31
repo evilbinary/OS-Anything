@@ -73,4 +73,9 @@
 
 #define LWIP_CHKSUM_ALGORITHM           2
 
+/* Allow an ICMP ping to 127.0.0.1 to leave the netif so a host-backed
+ * net.v1 provider can forward it to the real host network stack. */
+#define LWIP_HOOK_IP4_ROUTE(dest) \
+    (ip4_addr_isloopback(dest) ? netif_default : 0)
+
 #endif /* LWIPOPTS_H */

@@ -9,7 +9,7 @@ id: net-sim
 role: driver
 version: 0.1.0
 status: experimental
-description: "host 模拟以太网设备：提供 net.v1，内置最小 ARP/DHCP/ICMP 网关应答（10.0.2.2 / 10.0.2.15），供 lwIP 与 ping-musl 在 musl-sim 上验证 socket 网络链路。"
+description: "host 模拟以太网设备：提供 net.v1，真实调用宿主网络（获取本机 IPv4/掩码/网关/DNS/MAC、宿主 ARP 解析与宿主 ICMP echo），供 lwIP 与 ping-musl 在 musl-sim 上验证 socket 网络链路。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -31,4 +31,4 @@ implementations:
     source: src/net_sim.c
     include:
       - ../../common/include
-    description: host 模拟网卡/网关（ARP + DHCP + ICMP echo）
+    description: host 真实网络适配（host adapter config + ARP + ICMP echo）

@@ -1207,6 +1207,8 @@ def build(
             "-Wl,--disable-high-entropy-va",
             "-lgdi32",
             "-luser32",
+            "-lws2_32",
+            "-liphlpapi",
         ]
     else:
         link_cmd += ["-pthread"]

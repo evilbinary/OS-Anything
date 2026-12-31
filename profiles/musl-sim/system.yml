@@ -28,8 +28,8 @@ verify:
     - "[musl-test] malloc=malloc z=0"
     - "[musl-test] ctype M u 1 1"
     - "[musl-test] done"
-    - "[ping-musl] local 10.0.2.15"
-    - "[ping-musl] 40 bytes from 10.0.2.2: icmp_seq=1"
+    - "[ping-musl] local "
+    - "[ping-musl] 40 bytes from 127.0.0.1: icmp_seq=1"
     - "[ping-musl] 1 packets transmitted, 1 received, 0% packet loss"
     - "[ping-musl] done"
 
@@ -99,5 +99,5 @@ build:
   user_libs: [musl]
   boot_script: |
     musl-test
-    ping-musl -c 1 10.0.2.2
+    ping-musl -c 1 127.0.0.1
     poweroff
