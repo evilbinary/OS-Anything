@@ -264,11 +264,11 @@ void __stack_chk_fail(void) { abort(); }
 
 /* ---- pprocess stubs ------------------------------------------------------ */
 
-pid_t vfork(void) { return fork(); }
+__attribute__((__weak__)) pid_t vfork(void) { return fork(); }
 __attribute__((__weak__)) int execv(const char *path, char *const argv[]) {
     return execve(path, argv, NULL);
 }
-int execl(const char *path, const char *arg, ...) {
+__attribute__((__weak__)) int execl(const char *path, const char *arg, ...) {
     (void)path;
     (void)arg;
     errno = ENOSYS;
@@ -1098,43 +1098,43 @@ void __cxa_guard_release(uint64_t *guard) {
 }
 void __cxa_guard_abort(uint64_t *guard) { (void)guard; }
 
-void _Unwind_Resume(void *exc) { (void)exc; abort(); }
-void _Unwind_DeleteException(void *exc) { (void)exc; }
-void _Unwind_SetIP(void *ctx, uintptr_t ip) {
+__attribute__((__weak__)) void _Unwind_Resume(void *exc) { (void)exc; abort(); }
+__attribute__((__weak__)) void _Unwind_DeleteException(void *exc) { (void)exc; }
+__attribute__((__weak__)) void _Unwind_SetIP(void *ctx, uintptr_t ip) {
     (void)ctx;
     (void)ip;
 }
-void _Unwind_SetGR(void *ctx, int idx, uintptr_t val) {
+__attribute__((__weak__)) void _Unwind_SetGR(void *ctx, int idx, uintptr_t val) {
     (void)ctx;
     (void)idx;
     (void)val;
 }
-uintptr_t _Unwind_GetIP(void *ctx) {
+__attribute__((__weak__)) uintptr_t _Unwind_GetIP(void *ctx) {
     (void)ctx;
     return 0;
 }
-uintptr_t _Unwind_GetIPInfo(void *ctx, int *ip_before_insn) {
+__attribute__((__weak__)) uintptr_t _Unwind_GetIPInfo(void *ctx, int *ip_before_insn) {
     (void)ctx;
     if (ip_before_insn) *ip_before_insn = 0;
     return 0;
 }
-uintptr_t _Unwind_GetLanguageSpecificData(void *ctx) {
+__attribute__((__weak__)) uintptr_t _Unwind_GetLanguageSpecificData(void *ctx) {
     (void)ctx;
     return 0;
 }
-uintptr_t _Unwind_GetRegionStart(void *ctx) {
+__attribute__((__weak__)) uintptr_t _Unwind_GetRegionStart(void *ctx) {
     (void)ctx;
     return 0;
 }
-uintptr_t _Unwind_GetDataRelBase(void *ctx) {
+__attribute__((__weak__)) uintptr_t _Unwind_GetDataRelBase(void *ctx) {
     (void)ctx;
     return 0;
 }
-uintptr_t _Unwind_GetTextRelBase(void *ctx) {
+__attribute__((__weak__)) uintptr_t _Unwind_GetTextRelBase(void *ctx) {
     (void)ctx;
     return 0;
 }
-int _Unwind_Backtrace(int (*fn)(void *, void *), void *arg) {
+__attribute__((__weak__)) int _Unwind_Backtrace(int (*fn)(void *, void *), void *arg) {
     (void)fn;
     (void)arg;
     return 0;
@@ -1148,14 +1148,14 @@ int _Unwind_Backtrace(int (*fn)(void *, void *), void *arg) {
 #include <sys/eventfd.h>
 #include <sys/socket.h>
 
-int socket(int domain, int type, int proto) {
+__attribute__((__weak__)) int socket(int domain, int type, int proto) {
     (void)domain;
     (void)type;
     (void)proto;
     errno = ENOSYS;
     return -1;
 }
-int socketpair(int domain, int type, int proto, int sv[2]) {
+__attribute__((__weak__)) int socketpair(int domain, int type, int proto, int sv[2]) {
     (void)domain;
     (void)type;
     (void)proto;
@@ -1163,14 +1163,14 @@ int socketpair(int domain, int type, int proto, int sv[2]) {
     errno = ENOSYS;
     return -1;
 }
-int connect(int fd, const struct sockaddr *addr, socklen_t len) {
+__attribute__((__weak__)) int connect(int fd, const struct sockaddr *addr, socklen_t len) {
     (void)fd;
     (void)addr;
     (void)len;
     errno = ENOSYS;
     return -1;
 }
-ssize_t send(int fd, const void *buf, size_t len, int flags) {
+__attribute__((__weak__)) ssize_t send(int fd, const void *buf, size_t len, int flags) {
     (void)fd;
     (void)buf;
     (void)len;
@@ -1178,7 +1178,7 @@ ssize_t send(int fd, const void *buf, size_t len, int flags) {
     errno = ENOSYS;
     return -1;
 }
-ssize_t recv(int fd, void *buf, size_t len, int flags) {
+__attribute__((__weak__)) ssize_t recv(int fd, void *buf, size_t len, int flags) {
     (void)fd;
     (void)buf;
     (void)len;
@@ -1186,27 +1186,27 @@ ssize_t recv(int fd, void *buf, size_t len, int flags) {
     errno = ENOSYS;
     return -1;
 }
-ssize_t sendmsg(int fd, const struct msghdr *msg, int flags) {
+__attribute__((__weak__)) ssize_t sendmsg(int fd, const struct msghdr *msg, int flags) {
     (void)fd;
     (void)msg;
     (void)flags;
     errno = ENOSYS;
     return -1;
 }
-ssize_t recvmsg(int fd, struct msghdr *msg, int flags) {
+__attribute__((__weak__)) ssize_t recvmsg(int fd, struct msghdr *msg, int flags) {
     (void)fd;
     (void)msg;
     (void)flags;
     errno = ENOSYS;
     return -1;
 }
-int shutdown(int fd, int how) {
+__attribute__((__weak__)) int shutdown(int fd, int how) {
     (void)fd;
     (void)how;
     errno = ENOSYS;
     return -1;
 }
-int getsockopt(int fd, int level, int name, void *val, socklen_t *len) {
+__attribute__((__weak__)) int getsockopt(int fd, int level, int name, void *val, socklen_t *len) {
     (void)fd;
     (void)level;
     (void)name;
@@ -1215,7 +1215,7 @@ int getsockopt(int fd, int level, int name, void *val, socklen_t *len) {
     errno = ENOSYS;
     return -1;
 }
-int getaddrinfo(const char *node, const char *service,
+__attribute__((__weak__)) int getaddrinfo(const char *node, const char *service,
                 const struct addrinfo *hints, struct addrinfo **res) {
     (void)node;
     (void)service;
@@ -1223,8 +1223,8 @@ int getaddrinfo(const char *node, const char *service,
     (void)res;
     return EAI_FAIL;
 }
-void freeaddrinfo(struct addrinfo *res) { (void)res; }
-const char *gai_strerror(int err) {
+__attribute__((__weak__)) void freeaddrinfo(struct addrinfo *res) { (void)res; }
+__attribute__((__weak__)) const char *gai_strerror(int err) {
     (void)err;
     return "offline";
 }
@@ -1234,52 +1234,52 @@ __attribute__((__weak__)) int eventfd(unsigned int initval, int flags) {
     errno = ENOSYS;
     return -1;
 }
-int posix_spawn_file_actions_init(posix_spawn_file_actions_t *fa) {
+__attribute__((__weak__)) int posix_spawn_file_actions_init(posix_spawn_file_actions_t *fa) {
     (void)fa;
     return ENOSYS;
 }
-int posix_spawn_file_actions_destroy(posix_spawn_file_actions_t *fa) {
+__attribute__((__weak__)) int posix_spawn_file_actions_destroy(posix_spawn_file_actions_t *fa) {
     (void)fa;
     return 0;
 }
-int posix_spawn_file_actions_adddup2(posix_spawn_file_actions_t *fa,
+__attribute__((__weak__)) int posix_spawn_file_actions_adddup2(posix_spawn_file_actions_t *fa,
                                      int fd, int newfd) {
     (void)fa;
     (void)fd;
     (void)newfd;
     return ENOSYS;
 }
-int posix_spawn_file_actions_addchdir_np(posix_spawn_file_actions_t *fa,
+__attribute__((__weak__)) int posix_spawn_file_actions_addchdir_np(posix_spawn_file_actions_t *fa,
                                          const char *path) {
     (void)fa;
     (void)path;
     return ENOSYS;
 }
-int posix_spawnattr_init(posix_spawnattr_t *attr) {
+__attribute__((__weak__)) int posix_spawnattr_init(posix_spawnattr_t *attr) {
     (void)attr;
     return ENOSYS;
 }
-int posix_spawnattr_destroy(posix_spawnattr_t *attr) {
+__attribute__((__weak__)) int posix_spawnattr_destroy(posix_spawnattr_t *attr) {
     (void)attr;
     return 0;
 }
-int posix_spawnattr_setflags(posix_spawnattr_t *attr, short flags) {
+__attribute__((__weak__)) int posix_spawnattr_setflags(posix_spawnattr_t *attr, short flags) {
     (void)attr;
     (void)flags;
     return ENOSYS;
 }
-int posix_spawnattr_setpgroup(posix_spawnattr_t *attr, pid_t pgrp) {
+__attribute__((__weak__)) int posix_spawnattr_setpgroup(posix_spawnattr_t *attr, pid_t pgrp) {
     (void)attr;
     (void)pgrp;
     return ENOSYS;
 }
-int posix_spawnattr_setsigdefault(posix_spawnattr_t *attr,
+__attribute__((__weak__)) int posix_spawnattr_setsigdefault(posix_spawnattr_t *attr,
                                   const sigset_t *set) {
     (void)attr;
     (void)set;
     return ENOSYS;
 }
-int posix_spawnp(pid_t *pid, const char *file,
+__attribute__((__weak__)) int posix_spawnp(pid_t *pid, const char *file,
                  const posix_spawn_file_actions_t *fa,
                  const posix_spawnattr_t *attr, char *const argv[],
                  char *const envp[]) {
@@ -1291,7 +1291,7 @@ int posix_spawnp(pid_t *pid, const char *file,
     (void)envp;
     return ENOSYS;
 }
-int execvp(const char *file, char *const argv[]) {
+__attribute__((__weak__)) int execvp(const char *file, char *const argv[]) {
     (void)file;
     (void)argv;
     errno = ENOSYS;
@@ -1303,7 +1303,7 @@ __attribute__((__weak__)) int futimens(int fd,
     (void)times;
     return 0;
 }
-int chroot(const char *path) {
+__attribute__((__weak__)) int chroot(const char *path) {
     (void)path;
     errno = ENOSYS;
     return -1;

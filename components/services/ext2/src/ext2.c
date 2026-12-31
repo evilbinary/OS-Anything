@@ -66,6 +66,24 @@ static unsigned int rd32(const unsigned char *p) {
            ((unsigned int)p[2] << 16) | ((unsigned int)p[3] << 24);
 }
 
+#if defined(__GNUC__) || defined(__clang__)
+extern long long oa_clock_ms_for(int clockid) __attribute__((weak));
+#endif
+
+static unsigned long ext2_now_sec(void) {
+    long long ms = 0;
+#if defined(__GNUC__) || defined(__clang__)
+    if (oa_clock_ms_for) {
+        ms = oa_clock_ms_for(0);
+    }
+#endif
+    if (ms <= 0) {
+        return 315532800UL;
+    }
+    unsigned long sec = (unsigned long)(ms / 1000);
+    return sec < 315532800UL ? 315532800UL : sec;
+}
+
 static int text_equal_n(const char *a, const char *b, unsigned int n) {
     for (unsigned int i = 0; i < n; i++) {
         if (a[i] != b[i]) {
@@ -622,6 +640,10 @@ static int create_node(int parent, const char *name, int type, int *ino_out) {
     node.size = type == OA_EXT2_TYPE_DIR ? g_block_size : 0;
     node.links = type == OA_EXT2_TYPE_DIR ? 2 : 1;
     node.blocks = g_block_size / EXT2_SECTOR_SIZE;
+    node.atime = (unsigned int)ext2_now_sec();
+    node.ctime = node.atime;
+    node.mtime = node.atime;
+    node.dtime = 0;
     node.block[0] = block;
     rc = write_inode((int)ino, &node);
     if (rc < 0) {
@@ -901,6 +923,10 @@ long ext2_write(int ino, unsigned long offset, const void *buf,
         node.size = (unsigned int)end;
     }
     node.blocks += g_alloc_track * (g_block_size / EXT2_SECTOR_SIZE);
+    unsigned int now = (unsigned int)ext2_now_sec();
+    node.atime = now;
+    node.mtime = now;
+    node.ctime = now;
     rc = write_inode(ino, &node);
     if (rc < 0) {
         return rc;
@@ -927,6 +953,10 @@ int ext2_truncate(int ino, unsigned long size) {
         }
     }
     node.size = (unsigned int)size;
+    unsigned int now = (unsigned int)ext2_now_sec();
+    node.atime = now;
+    node.mtime = now;
+    node.ctime = now;
     return write_inode(ino, &node);
 }
 
@@ -1156,6 +1186,9 @@ int ext2_stat(int ino, oa_ext2_stat_t *out) {
     out->mode = node.mode;
     out->uid = node.uid;
     out->gid = node.gid;
+    out->atime = node.atime;
+    out->mtime = node.mtime;
+    out->ctime = node.ctime;
     return 0;
 }
 
@@ -1169,6 +1202,7 @@ int ext2_chmod(int ino, unsigned int mode) {
         return rc;
     }
     node.mode = (unsigned short)((node.mode & 0xF000U) | (mode & 07777U));
+    node.ctime = (unsigned int)ext2_now_sec();
     return write_inode(ino, &node);
 }
 
@@ -1187,5 +1221,6 @@ int ext2_chown(int ino, int uid, int gid) {
     if (gid >= 0) {
         node.gid = (unsigned short)((unsigned int)gid & 0xffffU);
     }
+    node.ctime = (unsigned int)ext2_now_sec();
     return write_inode(ino, &node);
 }

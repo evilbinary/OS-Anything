@@ -40,7 +40,10 @@ typedef struct {
     unsigned int first_block;
     unsigned int blocks;
     unsigned int size;
-    unsigned int reserved[26];
+    unsigned int atime;
+    unsigned int mtime;
+    unsigned int ctime;
+    unsigned int reserved[23];
 } oafs2_inode_t;
 
 typedef struct {
@@ -61,6 +64,24 @@ static unsigned char g_sector[OAFS2_SECTOR_SIZE] __attribute__((aligned(16)));
 int strcmp(const char *a, const char *b);
 void *memcpy(void *dst, const void *src, unsigned long n);
 void *memset(void *dst, int c, unsigned long n);
+
+#if defined(__GNUC__) || defined(__clang__)
+extern long long oa_clock_ms_for(int clockid) __attribute__((weak));
+#endif
+
+static unsigned long oafs2_now_sec(void) {
+    long long ms = 0;
+#if defined(__GNUC__) || defined(__clang__)
+    if (oa_clock_ms_for) {
+        ms = oa_clock_ms_for(0);
+    }
+#endif
+    if (ms <= 0) {
+        return 315532800UL;
+    }
+    unsigned long sec = (unsigned long)(ms / 1000);
+    return sec < 315532800UL ? 315532800UL : sec;
+}
 
 static int bytes_equal(const char *a, const char *b, unsigned long n) {
     for (unsigned long i = 0; i < n; i++) {
@@ -319,6 +340,9 @@ static int create_node(int parent, const char *name, int type, int *ino_out) {
     g_inodes[ino].first_block = first_block;
     g_inodes[ino].blocks = blocks;
     g_inodes[ino].size = (unsigned int)(blocks * OAFS2_SECTOR_SIZE);
+    g_inodes[ino].atime = (unsigned int)oafs2_now_sec();
+    g_inodes[ino].mtime = g_inodes[ino].atime;
+    g_inodes[ino].ctime = g_inodes[ino].atime;
 
     rc = dir_add(parent, name, ino, type);
     if (rc < 0) {
@@ -613,6 +637,10 @@ long oafs2_write(int ino, unsigned long offset, const void *buf,
     if (new_size > node.size) {
         node.size = (unsigned int)new_size;
     }
+    unsigned int now = (unsigned int)oafs2_now_sec();
+    node.atime = now;
+    node.mtime = now;
+    node.ctime = now;
     g_inodes[ino] = node;
     rc = write_inode(ino);
     if (rc < 0) {
@@ -647,6 +675,10 @@ int oafs2_truncate(int ino, unsigned long size) {
         node.blocks = 0;
     }
     node.size = (unsigned int)size;
+    unsigned int now = (unsigned int)oafs2_now_sec();
+    node.atime = now;
+    node.mtime = now;
+    node.ctime = now;
     g_inodes[ino] = node;
     return write_inode(ino);
 }
@@ -773,5 +805,8 @@ int oafs2_stat(int ino, oa_oafs2_stat_t *out) {
     }
     out->type = (int)node.type;
     out->size = node.size;
+    out->atime = node.atime;
+    out->mtime = node.mtime;
+    out->ctime = node.ctime;
     return 0;
 }

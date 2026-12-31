@@ -177,7 +177,7 @@ def _musl_include_dirs() -> list[Path]:
     source = thirdparty.ensure_component_source(ROOT, component, component_dir)
     port = component_dir / "port"
     return [
-        port / "include",
+        port / "include" / "aarch64",
         source / "arch" / "aarch64",
         source / "arch" / "generic",
         source / "include",

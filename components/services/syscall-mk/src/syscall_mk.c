@@ -100,6 +100,30 @@ static void shm_maybe_free(mk_shm_t *shm) {
     }
 }
 
+/* NOCACHE SHM is mapped Normal non-cacheable into EL0 and may be read by
+ * DMA/GPU masters.  The kernel zeros it through its cached linear mapping,
+ * so those writes must be cleaned to the point of coherency before the
+ * pages are handed out; otherwise stale DRAM contents remain visible until
+ * the cache lines happen to evict. */
+static void shm_clean_nocache(mk_shm_t *shm, unsigned int flags) {
+    if (!shm || !(flags & MK_SHM_CREATE_NOCACHE) || shm->pages_count == 0) {
+        return;
+    }
+    unsigned int i = 0;
+    while (i < shm->pages_count) {
+        unsigned long start = (unsigned long)shm->pages[i];
+        unsigned int run = 1;
+        while (i + run < shm->pages_count &&
+               (unsigned long)shm->pages[i + run] ==
+                   start + (unsigned long)run * MK_SHM_PAGE) {
+            run++;
+        }
+        cpu_cache_clean_range(
+            start, start + (unsigned long)run * MK_SHM_PAGE);
+        i += run;
+    }
+}
+
 static void shm_unmap_record(mk_shm_map_t *rec) {
     if (!rec || !rec->used) {
         return;
@@ -216,6 +240,7 @@ static long sys_shm_create(long size, long rights, long a2, long a3, long a4,
             }
             shm->pages_count = pages;
         }
+        shm_clean_nocache(shm, flags);
         int token = cap_grant_base(pid, OA_CAP_OBJ_SHM,
                                     (unsigned int)(i + 1), value);
         if (token < 0) {

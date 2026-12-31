@@ -15,6 +15,9 @@
 typedef struct {
     int type;
     unsigned int size;
+    unsigned long atime;
+    unsigned long mtime;
+    unsigned long ctime;
 } oa_fat32_stat_t;
 
 typedef struct {

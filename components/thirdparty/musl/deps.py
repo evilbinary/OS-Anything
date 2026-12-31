@@ -24,7 +24,7 @@ add_includedirs(
     str(_musl_src / "include"),
     str(_musl_src / "arch" / "aarch64"),
     str(_musl_src / "arch" / "generic"),
-    str(ROOT / "components" / "thirdparty" / "musl" / "port" / "include"),
+    str(ROOT / "components" / "thirdparty" / "musl" / "port" / "include" / "aarch64"),
     str(ROOT / "components" / "thirdparty" / "musl" / "port" / "arch"),
     str(ROOT / "components" / "thirdparty" / "musl" / "port" / "override"),
 )

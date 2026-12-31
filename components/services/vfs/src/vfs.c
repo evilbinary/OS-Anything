@@ -81,11 +81,20 @@ typedef struct {
 } oa_vfs_snapshot_node_t;
 
 typedef struct {
+    unsigned long atime;
+    unsigned long mtime;
+    unsigned long ctime;
+} oa_vfs_snapshot_time_t;
+
+typedef struct {
     unsigned int magic;
     unsigned int version;
     unsigned int nodes;
     unsigned int reserved;
     oa_vfs_snapshot_node_t data[OA_VFS_PERSIST_NODES];
+    /* Appended after the v5 node array so older OAFS snapshots remain
+     * readable; zero timestamps from old snapshots are initialized on load. */
+    oa_vfs_snapshot_time_t times[OA_VFS_PERSIST_NODES];
 } oa_vfs_snapshot_t;
 
 typedef struct oa_vfs_ofd {
@@ -148,8 +157,19 @@ typedef struct {
 
 __attribute__((weak)) unsigned long long timer_ticks(void);
 __attribute__((weak)) unsigned int timer_freq(void);
+#if defined(__GNUC__) || defined(__clang__)
+extern long long oa_clock_ms_for(int clockid) __attribute__((weak));
+#endif
 
 static unsigned long vfs_now_sec(void) {
+#if defined(__GNUC__) || defined(__clang__)
+    if (oa_clock_ms_for) {
+        long long ms = oa_clock_ms_for(0);
+        if (ms > 0) {
+            return (unsigned long)(ms / 1000);
+        }
+    }
+#endif
     unsigned long long ticks = timer_ticks ? timer_ticks() : 0;
     unsigned int freq = timer_freq ? timer_freq() : 0;
     if (freq == 0) {
@@ -1108,6 +1128,9 @@ static void snapshot_build(void) {
         dst->gid = entry->gid;
         dst->link_target = entry->link_target;
         memcpy(dst->name, entry->name, sizeof(dst->name));
+        g_snapshot.times[i].atime = entry->atime;
+        g_snapshot.times[i].mtime = entry->mtime;
+        g_snapshot.times[i].ctime = entry->ctime;
         if (entry->data && entry->size > 0) {
             unsigned long copy = entry->size < OA_VFS_FILE_MAX
                                      ? entry->size
@@ -1136,6 +1159,15 @@ static void snapshot_restore(void) {
         entry->uid = src->uid;
         entry->gid = src->gid;
         entry->link_target = src->link_target;
+        entry->atime = g_snapshot.times[i].atime;
+        entry->mtime = g_snapshot.times[i].mtime;
+        entry->ctime = g_snapshot.times[i].ctime;
+        if (entry->used && entry->atime == 0 && entry->mtime == 0 &&
+            entry->ctime == 0) {
+            entry->atime = vfs_now_sec();
+            entry->mtime = entry->atime;
+            entry->ctime = entry->atime;
+        }
         entry->volatile_node = 0;
         memcpy(entry->name, src->name, sizeof(entry->name));
         if (src->used && src->size > 0 && src->size <= OA_VFS_FILE_MAX &&

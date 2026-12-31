@@ -1264,7 +1264,7 @@ def source_lists():
         mesal / "src" / "util" / "format",
         ROOT / "components" / "thirdparty" / "musl" / "port" / "arch",
         ROOT / "components" / "thirdparty" / "musl" / "port" / "override",
-        ROOT / "components" / "thirdparty" / "musl" / "port" / "include",
+        ROOT / "components" / "thirdparty" / "musl" / "port" / "include" / "aarch64",
         musl / "include",
         musl / "arch" / "aarch64",
         musl / "arch" / "generic",

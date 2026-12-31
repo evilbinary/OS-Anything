@@ -18,6 +18,9 @@ typedef struct {
     unsigned int mode;
     unsigned int uid;
     unsigned int gid;
+    unsigned long atime;
+    unsigned long mtime;
+    unsigned long ctime;
 } oa_ext2_stat_t;
 
 typedef struct {

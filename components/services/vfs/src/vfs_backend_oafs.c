@@ -105,6 +105,9 @@ static int oafs2_fs_stat(int node, oa_vfs_stat_t *out) {
     out->mode = st.type == OA_VFS_TYPE_DIR ? 0755U : 0644U;
     out->uid = 0;
     out->gid = 0;
+    out->atime = st.atime;
+    out->mtime = st.mtime;
+    out->ctime = st.ctime;
     return 0;
 }
 

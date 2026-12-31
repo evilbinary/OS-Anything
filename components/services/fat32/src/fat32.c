@@ -33,6 +33,9 @@ typedef struct {
     unsigned int chain_count;
     int chain_valid;
     int entry_dirty;
+    unsigned long atime;
+    unsigned long mtime;
+    unsigned long ctime;
 } fat32_handle_t;
 
 static int g_ready;
@@ -65,6 +68,7 @@ static unsigned long long g_device_sectors;
 int strcmp(const char *a, const char *b);
 void *memcpy(void *dst, const void *src, unsigned long n);
 void *memset(void *dst, int c, unsigned long n);
+static int fat_sector_load(unsigned long lba);
 
 static unsigned int rd16(const unsigned char *p) {
     return (unsigned int)p[0] | ((unsigned int)p[1] << 8);
@@ -73,6 +77,167 @@ static unsigned int rd16(const unsigned char *p) {
 static unsigned int rd32(const unsigned char *p) {
     return (unsigned int)p[0] | ((unsigned int)p[1] << 8) |
            ((unsigned int)p[2] << 16) | ((unsigned int)p[3] << 24);
+}
+
+static void wr16(unsigned char *p, unsigned int value) {
+    p[0] = (unsigned char)(value & 0xFF);
+    p[1] = (unsigned char)((value >> 8) & 0xFF);
+}
+
+#if defined(__GNUC__) || defined(__clang__)
+extern long long oa_clock_ms_for(int clockid) __attribute__((weak));
+#endif
+
+#define FAT32_EPOCH_1980 315532800UL
+
+static unsigned long fat_now_sec(void) {
+    long long ms = 0;
+#if defined(__GNUC__) || defined(__clang__)
+    if (oa_clock_ms_for) {
+        ms = oa_clock_ms_for(0);
+    }
+#endif
+    if (ms <= 0) {
+        return FAT32_EPOCH_1980;
+    }
+    unsigned long sec = (unsigned long)(ms / 1000);
+    if (sec < FAT32_EPOCH_1980) {
+        sec = FAT32_EPOCH_1980;
+    }
+    return sec;
+}
+
+static long long fat_days_from_civil(int y, unsigned int m, unsigned int d) {
+    y -= m <= 2;
+    int era = (y >= 0 ? y : y - 399) / 400;
+    unsigned int yoe = (unsigned int)(y - era * 400);
+    unsigned int doy =
+        (153U * (m > 2U ? m - 3U : m + 9U) + 2U) / 5U + d - 1U;
+    unsigned int doe = yoe * 365U + yoe / 4U - yoe / 100U + doy;
+    return (long long)era * 146097LL + (long long)doe - 719468LL;
+}
+
+static void fat_civil_from_days(long long z, int *y, unsigned int *m,
+                                unsigned int *d) {
+    z += 719468LL;
+    long long era = (z >= 0 ? z : z - 146096LL) / 146097LL;
+    unsigned int doe = (unsigned int)(z - era * 146097LL);
+    unsigned int yoe =
+        (doe - doe / 1460U + doe / 36524U - doe / 146096U) / 365U;
+    int yy = (int)yoe + (int)era * 400;
+    unsigned int doy = doe - (365U * yoe + yoe / 4U - yoe / 100U);
+    unsigned int mp = (5U * doy + 2U) / 153U;
+    unsigned int dd = doy - (153U * mp + 2U) / 5U + 1U;
+    unsigned int mm = mp < 10U ? mp + 3U : mp - 9U;
+    yy += (mm <= 2);
+    *y = yy;
+    *m = mm;
+    *d = dd;
+}
+
+static void fat_epoch_to_fields(unsigned long epoch, unsigned int *date_out,
+                                unsigned int *time_out) {
+    if (epoch < FAT32_EPOCH_1980) {
+        epoch = FAT32_EPOCH_1980;
+    }
+    long long days = (long long)(epoch / 86400UL);
+    unsigned int secs = (unsigned int)(epoch % 86400UL);
+    int year = 1980;
+    unsigned int month = 1;
+    unsigned int day = 1;
+    fat_civil_from_days(days, &year, &month, &day);
+    if (year < 1980) {
+        year = 1980;
+    } else if (year > 2107) {
+        year = 2107;
+        month = 12;
+        day = 31;
+        secs = 86398U;
+    }
+    unsigned int hour = secs / 3600U;
+    unsigned int minute = (secs % 3600U) / 60U;
+    unsigned int second = secs % 60U;
+    *date_out = ((unsigned int)(year - 1980) << 9) |
+                ((month & 0xFU) << 5) | (day & 0x1FU);
+    *time_out = ((hour & 0x1FU) << 11) | ((minute & 0x3FU) << 5) |
+                (((second / 2U) & 0x1FU));
+}
+
+static unsigned long fat_fields_to_epoch(unsigned int date,
+                                         unsigned int time) {
+    if (date == 0) {
+        return 0;
+    }
+    int year = 1980 + (int)((date >> 9) & 0x7FU);
+    unsigned int month = (date >> 5) & 0xFU;
+    unsigned int day = date & 0x1FU;
+    unsigned int hour = (time >> 11) & 0x1FU;
+    unsigned int minute = (time >> 5) & 0x3FU;
+    unsigned int second = (time & 0x1FU) * 2U;
+    if (month < 1U || month > 12U || day < 1U || day > 31U ||
+        hour > 23U || minute > 59U || second > 58U) {
+        return 0;
+    }
+    long long days = fat_days_from_civil(year, month, day);
+    long long epoch = days * 86400LL + (long long)hour * 3600LL +
+                      (long long)minute * 60LL + (long long)second;
+    return epoch > 0 ? (unsigned long)epoch : 0;
+}
+
+static void fat_entry_set_times(unsigned char *entry, unsigned long epoch) {
+    unsigned int date = 0;
+    unsigned int time = 0;
+    fat_epoch_to_fields(epoch, &date, &time);
+    entry[13] = 0;
+    wr16(entry + 14, time);
+    wr16(entry + 16, date);
+    wr16(entry + 18, date);
+    wr16(entry + 22, time);
+    wr16(entry + 24, date);
+}
+
+static void fat_entry_get_times(const unsigned char *entry,
+                                unsigned long *atime, unsigned long *mtime,
+                                unsigned long *ctime) {
+    unsigned int wdate = rd16(entry + 24);
+    unsigned int wtime = rd16(entry + 22);
+    unsigned int adate = rd16(entry + 18);
+    unsigned int ctime16 = rd16(entry + 14);
+    unsigned int cdate = rd16(entry + 16);
+    unsigned long m = fat_fields_to_epoch(wdate, wtime);
+    unsigned long a = fat_fields_to_epoch(adate, 0);
+    unsigned long c = fat_fields_to_epoch(cdate, ctime16);
+    if (atime) {
+        *atime = a;
+    }
+    if (mtime) {
+        *mtime = m;
+    }
+    if (ctime) {
+        *ctime = c;
+    }
+}
+
+static int fat_entry_load_times(unsigned long lba, unsigned int off,
+                                unsigned long *atime, unsigned long *mtime,
+                                unsigned long *ctime) {
+    if (lba == 0) {
+        if (atime) {
+            *atime = 0;
+        }
+        if (mtime) {
+            *mtime = 0;
+        }
+        if (ctime) {
+            *ctime = 0;
+        }
+        return 0;
+    }
+    if (fat_sector_load(lba) != 0 || off + 32U > FAT32_SECTOR_SIZE) {
+        return -5;
+    }
+    fat_entry_get_times(g_sector + off, atime, mtime, ctime);
+    return 0;
 }
 
 /* Single-sector metadata cache and a file-data read cache.  File data is
@@ -220,6 +385,12 @@ static int handle_for(unsigned int cluster, unsigned int size, unsigned int attr
             g_handles[i].tail_cluster = 0;
             g_handles[i].chain_count = 0;
             g_handles[i].chain_valid = 0;
+            if (!g_handles[i].entry_dirty) {
+                (void)fat_entry_load_times(entry_lba, entry_off,
+                                           &g_handles[i].atime,
+                                           &g_handles[i].mtime,
+                                           &g_handles[i].ctime);
+            }
             return i;
         }
     }
@@ -240,6 +411,13 @@ static int handle_for(unsigned int cluster, unsigned int size, unsigned int attr
             g_handles[i].chain_count = 0;
             g_handles[i].chain_valid = 0;
             g_handles[i].entry_dirty = 0;
+            g_handles[i].atime = 0;
+            g_handles[i].mtime = 0;
+            g_handles[i].ctime = 0;
+            (void)fat_entry_load_times(entry_lba, entry_off,
+                                       &g_handles[i].atime,
+                                       &g_handles[i].mtime,
+                                       &g_handles[i].ctime);
             return i;
         }
     }
@@ -950,6 +1128,16 @@ static void put_cluster(unsigned char *entry, unsigned int cluster) {
     entry[27] = (unsigned char)((cluster >> 8) & 0xFF);
 }
 
+static void fat_handle_touch(fat32_handle_t *handle) {
+    if (!handle) {
+        return;
+    }
+    unsigned long now = fat_now_sec();
+    handle->atime = now;
+    handle->mtime = now;
+    handle->entry_dirty = 1;
+}
+
 static int update_entry(fat32_handle_t *handle) {
     if (handle->entry_lba == 0) {
         return 0;
@@ -960,6 +1148,19 @@ static int update_entry(fat32_handle_t *handle) {
     unsigned char *entry = g_sector + handle->entry_off;
     put_cluster(entry, handle->first_cluster);
     wr32(entry + 28, handle->size);
+    if (handle->mtime != 0) {
+        unsigned int date = 0;
+        unsigned int time = 0;
+        fat_epoch_to_fields(handle->mtime, &date, &time);
+        wr16(entry + 22, time);
+        wr16(entry + 24, date);
+    }
+    if (handle->atime != 0) {
+        unsigned int date = 0;
+        unsigned int time = 0;
+        fat_epoch_to_fields(handle->atime, &date, &time);
+        wr16(entry + 18, date);
+    }
     return fat_sector_store(handle->entry_lba, g_sector);
 }
 
@@ -1193,6 +1394,7 @@ static int dir_iter(int handle, unsigned long index, char *name, int *type,
 static int create_entry_with_cluster(int parent, const char *name,
                                      unsigned int attr, unsigned int cluster,
                                      unsigned int size,
+                                     const unsigned char *times,
                                      unsigned long *out_lba,
                                      unsigned int *out_off) {
     if (!g_ready || parent < 0 || parent >= FAT32_HANDLES ||
@@ -1246,6 +1448,11 @@ static int create_entry_with_cluster(int parent, const char *name,
     entry[11] = (unsigned char)attr;
     put_cluster(entry, cluster);
     wr32(entry + 28, size);
+    if (times) {
+        memcpy(entry + 13, times, 13);
+    } else {
+        fat_entry_set_times(entry, fat_now_sec());
+    }
     unsigned long short_lba = entry_lba;
     unsigned int short_off = entry_off;
     if (lfn_count > 0) {
@@ -1328,6 +1535,7 @@ static int create_node(int parent, const char *name, unsigned int attr,
         }
     }
 
+    unsigned long now = fat_now_sec();
     unsigned char entry[32];
     for (int i = 0; i < 32; i++) {
         entry[i] = 0;
@@ -1337,6 +1545,7 @@ static int create_node(int parent, const char *name, unsigned int attr,
     }
     entry[11] = (unsigned char)attr;
     put_cluster(entry, cluster);
+    fat_entry_set_times(entry, now);
 
     unsigned long short_lba = entry_lba;
     unsigned int short_off = entry_off;
@@ -1368,6 +1577,7 @@ static int create_node(int parent, const char *name, unsigned int attr,
         dir[0] = '.';
         dir[11] = FAT32_ATTR_DIR;
         put_cluster(dir, cluster);
+        fat_entry_set_times(dir, now);
         for (int i = 0; i < 11; i++) {
             dir[32 + i] = ' ';
         }
@@ -1375,6 +1585,7 @@ static int create_node(int parent, const char *name, unsigned int attr,
         dir[33] = '.';
         dir[32 + 11] = FAT32_ATTR_DIR;
         put_cluster(dir + 32, g_handles[parent].first_cluster);
+        fat_entry_set_times(dir + 32, now);
         if (fat_sector_store(lba, dir) != 0) {
             fat_free_chain(cluster);
             return -5;
@@ -1751,6 +1962,7 @@ long fat32_write(int handle, unsigned long offset, const void *buf,
     file->write_cluster = final_cur;
     file->write_index = final_index;
     file->write_valid = 1;
+    fat_handle_touch(file);
     return (long)len;
 }
 
@@ -1783,7 +1995,7 @@ int fat32_truncate(int handle, unsigned long size) {
     file->chain_count = 0;
     file->chain_valid = 0;
     file->size = (unsigned int)size;
-    file->entry_dirty = 1;
+    fat_handle_touch(file);
     g_read_cache_valid = 0;
     return fat32_sync(handle);
 }
@@ -1908,6 +2120,12 @@ int fat32_rename(int old_parent, const char *old_name, int new_parent,
     if (old_attr & FAT32_ATTR_DIR) {
         return -21;
     }
+    unsigned char old_times[13];
+    if (fat_sector_load(old_lba) != 0 ||
+        old_off + 32U > FAT32_SECTOR_SIZE) {
+        return -5;
+    }
+    memcpy(old_times, g_sector + old_off + 13, 13);
     unsigned long new_lba = 0;
     unsigned int new_off = 0;
     unsigned int new_cluster = 0;
@@ -1934,8 +2152,8 @@ int fat32_rename(int old_parent, const char *old_name, int new_parent,
         unsigned long created_lba = 0;
         unsigned int created_off = 0;
         rc = create_entry_with_cluster(new_parent, new_name, old_attr,
-                                       old_cluster, old_size, &created_lba,
-                                       &created_off);
+                                       old_cluster, old_size, old_times,
+                                       &created_lba, &created_off);
         if (rc < 0) {
             return rc;
         }
@@ -1957,6 +2175,7 @@ int fat32_rename(int old_parent, const char *old_name, int new_parent,
     put_cluster(entry, old_cluster);
     wr32(entry + 28, old_size);
     entry[11] = (unsigned char)old_attr;
+    memcpy(entry + 13, old_times, 13);
     if (fat_sector_store(new_lba, g_sector) != 0) {
         return -5;
     }
@@ -2458,5 +2677,8 @@ int fat32_stat(int handle, oa_fat32_stat_t *out) {
     out->type = (g_handles[handle].attr & FAT32_ATTR_DIR) ? OA_FAT32_TYPE_DIR
                                                           : OA_FAT32_TYPE_FILE;
     out->size = g_handles[handle].size;
+    out->atime = g_handles[handle].atime;
+    out->mtime = g_handles[handle].mtime;
+    out->ctime = g_handles[handle].ctime;
     return 0;
 }

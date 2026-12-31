@@ -214,7 +214,7 @@ def main(argv: list[str]) -> int:
         musl_source / "include",
         musl_source / "arch" / "aarch64",
         musl_source / "arch" / "generic",
-        ROOT / "components" / "thirdparty" / "musl" / "port" / "include",
+        ROOT / "components" / "thirdparty" / "musl" / "port" / "include" / "aarch64",
     ]
     net_stubs = COMPONENT_DIR / "port" / "ffmpeg_net_stubs.c"
     net_obj = tools / "ffmpeg_net_stubs.o"
@@ -241,7 +241,7 @@ RUST_LLD="{Path(rust_lld).resolve().as_posix() if Path(rust_lld).is_absolute() e
 CFG_A="{cfg_a.resolve().as_posix()}"
 CRT0="{crt0_o.resolve().as_posix()}"
 MUSL="{musl_source.resolve().as_posix()}"
-PORT="{(ROOT / 'components' / 'thirdparty' / 'musl' / 'port' / 'include').resolve().as_posix()}"
+PORT="{(ROOT / 'components' / 'thirdparty' / 'musl' / 'port' / 'include' / 'aarch64').resolve().as_posix()}"
 
 mode=link
 has_input=0

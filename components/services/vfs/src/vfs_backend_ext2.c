@@ -49,6 +49,9 @@ static int ext2_fs_stat(int node, oa_vfs_stat_t *out) {
     out->mode = st.mode & 07777U;
     out->uid = st.uid;
     out->gid = st.gid;
+    out->atime = st.atime;
+    out->mtime = st.mtime;
+    out->ctime = st.ctime;
     return 0;
 }
 

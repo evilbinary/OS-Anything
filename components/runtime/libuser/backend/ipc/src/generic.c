@@ -325,6 +325,56 @@ long oa_kill_remote(long pid, long sig) {
     return mk_kill_sig((int)pid, (int)sig);
 }
 
+/* Microkernel clients use the typed libuser/mk APIs rather than raw POSIX
+ * syscall numbers; keep the ABI defined for musl's fallback paths. */
+long oa_syscall(long nr, long arg) {
+    (void)nr;
+    (void)arg;
+    return OA_IPC_ENOSYS;
+}
+
+long oa_syscall3(long nr, long a0, long a1, long a2) {
+    (void)nr;
+    (void)a0;
+    (void)a1;
+    (void)a2;
+    return OA_IPC_ENOSYS;
+}
+
+long oa_syscall6(long nr, long a0, long a1, long a2, long a3, long a4,
+                 long a5) {
+    (void)nr;
+    (void)a0;
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
+    (void)a5;
+    return OA_IPC_ENOSYS;
+}
+
+long oa_tkill(long tid, long sig) {
+    if (tid <= 0) {
+        return -22;
+    }
+    if (tid == oa_gettid()) {
+        if (sig == 0) {
+            return 0;
+        }
+        return oa_raise((int)sig);
+    }
+    return OA_IPC_ENOSYS;
+}
+
+long oa_sigqueue(long pid, long sig, long value) {
+    (void)value;
+    return oa_kill(pid, sig);
+}
+
+void oa_sig_register_trampoline(unsigned long addr) {
+    (void)addr;
+}
+
 long oa_setpgid(long pid, long pgid) {
     (void)pid;
     (void)pgid;

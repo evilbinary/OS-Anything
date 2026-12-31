@@ -222,7 +222,7 @@ def main(argv: list[str]) -> int:
         musl_source / "include",
         musl_source / "arch" / "aarch64",
         musl_source / "arch" / "generic",
-        ROOT / "components" / "thirdparty" / "musl" / "port" / "include",
+        ROOT / "components" / "thirdparty" / "musl" / "port" / "include" / "aarch64",
     ]
     base_cflags = [
         *thirdparty_toolchain.ARCH_CFLAGS,

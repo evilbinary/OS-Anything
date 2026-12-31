@@ -18,7 +18,7 @@
 #define UA_MAX_BYTES (2UL * 1024UL * 1024UL)
 #define UA_MAX_GRANULES (UA_MAX_BYTES / UA_GRANULE)
 #define UA_BITMAP_BYTES (UA_MAX_GRANULES / 8UL)
-#define UA_MAX_ALLOCS 1024
+#define UA_MAX_ALLOCS 2048
 
 typedef struct {
     unsigned char *base;
