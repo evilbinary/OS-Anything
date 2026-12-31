@@ -24,6 +24,13 @@
     return Date.now();
   }
 
+  function interpretCode(code) {
+    if (code === 3) return { ok: true, waiting: true, stopped: false };
+    if (code === 2) return { ok: true, waiting: false, stopped: true };
+    if (code === 0) return { ok: true, waiting: false, stopped: true };
+    return { ok: false, waiting: false, stopped: true };
+  }
+
   function createSession(config, opts) {
     opts = opts || {};
     config = config || {};
@@ -35,13 +42,16 @@
       throw new Error("createSession requires opts.readFile");
     }
     var inputLines = Array.isArray(opts.inputLines) ? opts.inputLines.slice() : [];
+    var injectedLines = [];
     var pendingInput = new Uint8Array(0);
     var decoder = textDecoder || new TextDecoder("utf-8");
     var encoder = textEncoder || new TextEncoder();
     var instance = null;
     var started = false;
+    var waiting = false;
 
     function nextInputLine() {
+      if (injectedLines.length > 0) return injectedLines.shift();
       if (inputLines.length > 0) return inputLines.shift();
       if (typeof opts.pullInput === "function") {
         var line = opts.pullInput();
@@ -93,11 +103,10 @@
 
     async function runBoot() {
       if (started) {
-        return { ok: true, code: 0, stopped: true, commands: [] };
+        return { ok: true, code: 0, waiting: waiting, stopped: !waiting, commands: [] };
       }
       started = true;
       var wasmRel = config.wasm || "os.wasm";
-      var code = 0;
       try {
         var bytes = await readFile(wasmRel);
         var result = await WebAssembly.instantiate(bytes, imports);
@@ -111,19 +120,50 @@
         if (!instance.exports || typeof instance.exports.oa_wasm_main !== "function") {
           throw new Error("missing oa_wasm_main export");
         }
-        instance.exports.oa_wasm_main();
+        var code = instance.exports.oa_wasm_main();
+        var state = interpretCode(code);
+        waiting = state.waiting;
+        var tail = decoder.decode();
+        if (tail) emit(tail);
+        return { ok: state.ok, code: code, waiting: waiting, stopped: state.stopped, commands: [] };
       } catch (err) {
         emit("\n[web-runtime] " + (err && err.message ? err.message : String(err)) + "\n");
-        code = 1;
+        var tailErr = decoder.decode();
+        if (tailErr) emit(tailErr);
+        return { ok: false, code: 1, waiting: false, stopped: true, commands: [] };
       }
-      var tail = decoder.decode();
-      if (tail) emit(tail);
-      return { ok: code === 0, code: code, stopped: true, commands: [] };
+    }
+
+    function sendLine(line) {
+      if (!instance) {
+        return { ok: false, code: 1, waiting: false, stopped: true, error: "not booted" };
+      }
+      if (!waiting) {
+        return { ok: false, code: 1, waiting: false, stopped: true, error: "not waiting for input" };
+      }
+      injectedLines.push(String(line === undefined || line === null ? "" : line));
+      waiting = false;
+      try {
+        if (typeof instance.exports.oa_wasm_resume_input !== "function") {
+          throw new Error("missing oa_wasm_resume_input export");
+        }
+        var code = instance.exports.oa_wasm_resume_input();
+        var state = interpretCode(code);
+        waiting = state.waiting;
+        var tail = decoder.decode();
+        if (tail) emit(tail);
+        return { ok: state.ok, code: code, waiting: waiting, stopped: state.stopped };
+      } catch (err) {
+        emit("\n[web-runtime] " + (err && err.message ? err.message : String(err)) + "\n");
+        return { ok: false, code: 1, waiting: false, stopped: true };
+      }
     }
 
     return {
       runBoot: runBoot,
-      isStopped: function () { return started; }
+      sendLine: sendLine,
+      isStopped: function () { return started; },
+      isWaiting: function () { return waiting; }
     };
   }
 

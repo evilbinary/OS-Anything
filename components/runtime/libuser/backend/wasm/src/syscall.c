@@ -40,6 +40,14 @@ long oa_yield(void) {
     return oa_syscall3(OA_SYS_YIELD, 0, 0, 0);
 }
 
+/* Console read has no pending byte: suspend the whole wasm system so the
+ * host can resume it once the terminal supplies the next line. */
+extern void oa_wasm_unwind(int reason) __attribute__((noreturn));
+
+void oa_backend_console_wait(void) {
+    oa_wasm_unwind(3);
+}
+
 /* Signal delivery uses the raw entry to avoid re-entering signal checks. */
 static long oa_syscall3_raw(long nr, long a0, long a1, long a2) {
     return oa_wasm_syscall_trap((unsigned int)nr, a0, a1, a2, 0, 0, 0);

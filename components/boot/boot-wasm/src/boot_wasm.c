@@ -35,6 +35,11 @@ static void boot_body(void *arg) {
     kernel_main(info);
 }
 
+static void resume_body(void *arg) {
+    (void)arg;
+    oa_wasm_resume_console();
+}
+
 int oa_wasm_main(void) {
     block_wasm_attach(sim_disk_work_image, sim_disk_work_image_offset,
                       sim_disk_work_image_size);
@@ -60,4 +65,8 @@ int oa_wasm_main(void) {
 
     oa_boot_banner(g_boot_info.ram_size, 0);
     return oa_wasm_boot_guard(boot_body, &g_boot_info);
+}
+
+int oa_wasm_resume_input(void) {
+    return oa_wasm_boot_guard(resume_body, 0);
 }

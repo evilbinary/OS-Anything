@@ -970,6 +970,7 @@ def build(
         wasm_ld,
         "--no-entry",
         "--export=oa_wasm_main",
+        "--export=oa_wasm_resume_input",
         "--export=__stack_pointer",
         "--export-memory",
         f"--initial-memory={WASM_INITIAL_MEMORY}",

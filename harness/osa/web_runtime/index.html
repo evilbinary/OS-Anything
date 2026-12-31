@@ -86,6 +86,32 @@
       line-height: 1.55;
       font-family: inherit;
     }
+    form#input-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 14px;
+      background: var(--panel-2);
+      border-top: 1px solid var(--border);
+    }
+    form#input-bar input {
+      flex: 1;
+      min-width: 0;
+      padding: 7px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: #0a1017;
+      color: var(--text);
+      font: inherit;
+      font-size: 13px;
+      outline: none;
+    }
+    form#input-bar input:focus {
+      border-color: var(--accent-dim);
+    }
+    form#input-bar input:disabled {
+      opacity: 0.55;
+    }
     footer.hint {
       padding: 6px 14px 8px;
       font-size: 11px;
@@ -107,7 +133,11 @@
     <section id="terminal" aria-label="OS-Anything terminal">
       <pre id="screen"></pre>
     </section>
-    <footer class="hint">单一 wasm 系统模块：复用 kernel-posix/process/posix/vfs 与 musl 1.2.5，低层替换为 *-wasm；boot script 由系统内 sh 从 OAFS2 镜像读取执行，浏览器 ping 使用 lwIP loopback 127.0.0.1。</footer>
+    <form id="input-bar" autocomplete="off">
+      <input id="command" type="text" spellcheck="false" autocomplete="off"
+             placeholder="输入命令后回车（如 musl-test、ping-musl -c 1 127.0.0.1、poweroff）" disabled>
+    </form>
+    <footer class="hint">单一 wasm 系统模块：复用 kernel-posix/process/posix/vfs 与 musl 1.2.5，低层替换为 *-wasm；boot script 由系统内 sh 从 OAFS2 镜像读取执行，结束后进入交互 shell（oa&gt;）。</footer>
   </main>
   <script src="./config.js"></script>
   <script src="./runtime.js"></script>
@@ -119,6 +149,8 @@
       var terminal = document.getElementById("terminal");
       var status = document.getElementById("status");
       var title = document.getElementById("title");
+      var form = document.getElementById("input-bar");
+      var input = document.getElementById("command");
 
       function append(text) {
         if (!text) return;
@@ -148,13 +180,40 @@
         setStatus("booting", "");
         try {
           var res = await session.runBoot();
-          setStatus(res.ok ? "ready" : "failed", res.ok ? "ok" : "failed");
-          if (!res.ok) append("\n[web] system boot failed\n");
+          if (!res.ok) {
+            setStatus("failed", "failed");
+            append("\n[web] system boot failed\n");
+            return;
+          }
+          if (res.waiting) {
+            setStatus("ready", "ok");
+            input.disabled = false;
+            input.focus();
+          } else {
+            setStatus("stopped", "");
+          }
         } catch (err) {
           setStatus("error", "failed");
           append("\n[web] " + (err && err.message ? err.message : String(err)) + "\n");
         }
       }
+
+      form.addEventListener("submit", function (event) {
+        event.preventDefault();
+        if (input.disabled) return;
+        var line = input.value;
+        input.value = "";
+        var res = session.sendLine(line);
+        if (!res.ok) {
+          append("\n[web] " + (res.error || "command failed") + "\n");
+          return;
+        }
+        if (!res.waiting) {
+          input.disabled = true;
+          setStatus("stopped", "");
+        }
+        input.focus();
+      });
 
       boot();
     })();

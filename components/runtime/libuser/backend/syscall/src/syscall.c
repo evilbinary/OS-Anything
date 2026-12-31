@@ -506,6 +506,8 @@ long oa_poweroff(void) {
     return oa_syscall(OA_SYS_POWEROFF, 0);
 }
 
+extern void oa_backend_console_wait(void) __attribute__((weak));
+
 long oa_read_line(char *buf, int max) {
     int len = 0;
     static int swallow_lf = 0;
@@ -513,6 +515,9 @@ long oa_read_line(char *buf, int max) {
         char c = 0;
         long n = oa_syscall3(OA_SYS_READ, 0, (long)&c, 1);
         if (n <= 0) {
+            if (len == 0 && oa_backend_console_wait) {
+                oa_backend_console_wait();
+            }
             continue;
         }
         if (c == '\n' && swallow_lf) {

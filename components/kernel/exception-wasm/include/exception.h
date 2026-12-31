@@ -46,4 +46,9 @@ void oa_wasm_unwind(int reason) __attribute__((noreturn));
 void oa_wasm_quit(void) __attribute__((noreturn));
 int oa_wasm_boot_guard(void (*fn)(void *), void *arg);
 
+/* Console input suspension: reason 3 unwinds to the host, which feeds the
+ * next terminal line and resumes the waiting process. */
+void oa_wasm_record_console_wait(void);
+int oa_wasm_resume_console(void);
+
 #endif

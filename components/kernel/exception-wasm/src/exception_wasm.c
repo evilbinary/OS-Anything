@@ -27,6 +27,7 @@
 extern int posix_take_exec_pending(void);
 
 static exception_dispatch_t g_dispatch;
+static int g_console_wait_pid;
 
 int exception_init(void) {
     g_dispatch = 0;
@@ -66,6 +67,23 @@ static void oa_wasm_run_pid(int pid) {
         }
         return;
     }
+}
+
+void oa_wasm_record_console_wait(void) {
+    int pid = process_current();
+    if (pid > 0) {
+        g_console_wait_pid = pid;
+    }
+}
+
+int oa_wasm_resume_console(void) {
+    int pid = g_console_wait_pid;
+    if (pid <= 0) {
+        return 0;
+    }
+    g_console_wait_pid = 0;
+    oa_wasm_run_pid(pid);
+    return 0;
 }
 
 int exception_irq_enable(void) {

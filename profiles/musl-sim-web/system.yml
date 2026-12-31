@@ -99,4 +99,3 @@ build:
   boot_script: |
     musl-test
     ping-musl -c 1 127.0.0.1
-    poweroff

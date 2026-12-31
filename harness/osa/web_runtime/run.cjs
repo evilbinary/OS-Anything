@@ -18,7 +18,10 @@ const runtime = require("./runtime.js");
     readFile: async (rel) => fs.readFileSync(path.join(dir, rel)),
     onOutput: (text) => {
       process.stdout.write(text);
-    }
+    },
+    // Non-interactive smoke runner: send the shell a terminal `poweroff` line
+    // after its boot script completes so verification terminates cleanly.
+    inputLines: ["poweroff"]
   });
   const missing = Array.isArray(result.missing) ? result.missing : [];
   const ok = result.ok && missing.length === 0;

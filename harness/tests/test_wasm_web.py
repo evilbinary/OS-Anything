@@ -91,6 +91,10 @@ class WasmWebContractTest(unittest.TestCase):
         instances = plan["assembly"]["instances"]
         for name in ("sh", "musl-test", "ping-musl", "lwip"):
             self.assertIn(name, instances, name)
+        profile_text = profile.read_text(encoding="utf-8")
+        self.assertNotIn("poweroff", profile_text)
+        self.assertIn("musl-test", profile_text)
+        self.assertIn("ping-musl -c 1 127.0.0.1", profile_text)
 
     def test_no_js_banner_or_host_api_in_libuser(self) -> None:
         # Boot/startup/banner must come from repository components, not the
@@ -162,6 +166,21 @@ if (first.ok) throw new Error('empty wasm must fail (missing oa_wasm_main)');
 if (!captured.includes('oa_wasm_main')) throw new Error('missing error output: ' + captured);
 if (captured.includes('echo should-not-run')) throw new Error('JS must not parse boot_script');
 if (!second.ok) throw new Error('second run must be a no-op');
+const wasmBytes = new Uint8Array([
+  0,97,115,109,1,0,0,0,
+  1,5,1,96,0,1,127,
+  3,3,2,0,0,
+  7,39,2,12,111,97,95,119,97,115,109,95,109,97,105,110,0,0,
+  20,111,97,95,119,97,115,109,95,114,101,115,117,109,101,95,105,110,112,117,116,0,1,
+  10,11,2,4,0,65,3,11,4,0,65,2,11
+]);
+const shellSession = runtime.createSession({{ wasm: 'os.wasm' }}, {{
+  readFile: async () => wasmBytes
+}});
+const booted = await shellSession.runBoot();
+if (!booted.ok || !booted.waiting) throw new Error('expected waiting state');
+const resumed = shellSession.sendLine('poweroff');
+if (!resumed.ok || resumed.waiting || !resumed.stopped) throw new Error('expected stopped after resume');
 console.log('runtime-ok');
 """
             proc = self._run_node(script, tmp)

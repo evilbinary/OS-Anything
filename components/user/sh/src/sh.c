@@ -853,21 +853,31 @@ static void execute_line(char *line) {
     }
 }
 
+static int g_shell_started = 0;
+static int g_prompt_shown = 0;
+
 int main(int argc, char **argv, char **envp) {
     (void)argc;
     (void)argv;
     (void)envp;
-    oa_puts("[sh] OS-Anything shell\n");
-    if (!file_exists("/ext2/interactive")) {
-        run_boot_script_real();
+    if (!g_shell_started) {
+        oa_puts("[sh] OS-Anything shell\n");
+        if (!file_exists("/ext2/interactive")) {
+            run_boot_script_real();
+        }
+        oa_puts("[sh] ready\n");
+        g_shell_started = 1;
     }
-    oa_puts("[sh] ready\n");
     char line[160];
     for (;;) {
         job_reap();
-        oa_puts("oa> ");
+        if (!g_prompt_shown) {
+            oa_puts("oa> ");
+            g_prompt_shown = 1;
+        }
         int n = oa_read_line(line, sizeof(line));
         if (n >= 0) {
+            g_prompt_shown = 0;
             execute_line(line);
         }
     }

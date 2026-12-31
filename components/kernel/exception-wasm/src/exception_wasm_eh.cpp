@@ -11,6 +11,8 @@
  * through every boundary up to boot-wasm.
  */
 
+extern "C" void oa_wasm_record_console_wait(void);
+
 extern "C" int oa_wasm_call_protected(void *entry, int argc, char **argv,
                                       char **envp) {
     try {
@@ -22,6 +24,10 @@ extern "C" int oa_wasm_call_protected(void *entry, int argc, char **argv,
         return 0;
     } catch (int reason) {
         if (reason == 2) {
+            throw;
+        }
+        if (reason == 3) {
+            oa_wasm_record_console_wait();
             throw;
         }
         return reason;
