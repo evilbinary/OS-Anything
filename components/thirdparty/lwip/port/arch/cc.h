@@ -22,14 +22,22 @@
 #ifndef INT_MAX
 #define INT_MAX 2147483647
 #endif
-#if defined(__aarch64__) || defined(ARM64)
-typedef long ssize_t;
+#if defined(__SIZEOF_POINTER__) && __SIZEOF_POINTER__ == 8
+#if defined(__SIZEOF_LONG__) && __SIZEOF_LONG__ < 8
+typedef long long ssize_t;
 #else
-typedef int ssize_t;
+typedef long ssize_t;
+#endif
+#else
+typedef long ssize_t;
 #endif
 #define __DEFINED_ssize_t
 #ifndef SSIZE_MAX
-#define SSIZE_MAX 2147483647
+#if defined(__SIZEOF_POINTER__) && __SIZEOF_POINTER__ == 8
+#define SSIZE_MAX 0x7fffffffffffffffLL
+#else
+#define SSIZE_MAX 2147483647L
+#endif
 #endif
 
 #define PACK_STRUCT_BEGIN

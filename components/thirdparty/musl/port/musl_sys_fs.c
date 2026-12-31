@@ -1259,28 +1259,40 @@ long musl_sys_fs(long nr, long a0, long a1, long a2, long a3,
         }
         return total;
     }
-    case SYS_ppoll: {
+    case SYS_ppoll:
+#ifdef SYS_poll
+    case SYS_poll:
+#endif
+    {
         struct pollfd *fds = (struct pollfd *)(unsigned long)a0;
         unsigned long nfds = (unsigned long)a1;
-        const struct timespec *ts = (const struct timespec *)(unsigned long)a2;
+        long timeout = -1;
+#ifdef SYS_poll
+        if (nr == SYS_poll) {
+            timeout = (long)a2;
+        } else
+#endif
+        {
+            const struct timespec *ts =
+                (const struct timespec *)(unsigned long)a2;
+            if (ts) {
+                if (ts->tv_sec < 0 || ts->tv_nsec < 0 ||
+                    ts->tv_nsec >= 1000000000L) {
+                    return -EINVAL;
+                }
+                long long ms = (long long)ts->tv_sec * 1000LL +
+                               (ts->tv_nsec + 999999L) / 1000000L;
+                if (ms > 0x7fffffffLL) {
+                    ms = 0x7fffffffLL;
+                }
+                timeout = (long)ms;
+            }
+        }
         if (!fds && nfds > 0) {
             return -EFAULT;
         }
         if (nfds > 256) {
             return -EINVAL;
-        }
-        long timeout = -1;
-        if (ts) {
-            if (ts->tv_sec < 0 || ts->tv_nsec < 0 ||
-                ts->tv_nsec >= 1000000000L) {
-                return -EINVAL;
-            }
-            long long ms = (long long)ts->tv_sec * 1000LL +
-                           (ts->tv_nsec + 999999L) / 1000000L;
-            if (ms > 0x7fffffffLL) {
-                ms = 0x7fffffffLL;
-            }
-            timeout = (long)ms;
         }
         oa_pollfd_t ofds[256];
         for (unsigned long i = 0; i < nfds; i++) {

@@ -799,6 +799,72 @@ def build(
 
     module_includes = list(dict.fromkeys(module_includes))
 
+    def collect_provider_assets(
+        provider_id: str,
+        providers: dict[str, str],
+        seen: set[str],
+        sources: list[Path],
+        includes: list[Path],
+    ) -> None:
+        if provider_id in seen:
+            return
+        seen.add(provider_id)
+        try:
+            provider_doc = spec.load_component(root, provider_id)
+        except Exception:
+            return
+        impl = (provider_doc.get("implementations") or {}).get("default") or {}
+        if not impl:
+            return
+        provider_dir = spec.component_dir(root, provider_id)
+        arch_impl = impl.get(arch) if isinstance(impl.get(arch), dict) else {}
+        user_impl = impl.get("user") or {}
+        if user_impl:
+            role = str(provider_doc.get("role") or "")
+            if role in ("service", "driver"):
+                rels = [
+                    user_impl.get("source"),
+                    *(user_impl.get("sources") or []),
+                ]
+                for rel in rels:
+                    if not rel:
+                        continue
+                    path = spec.resolve_component_path(
+                        root,
+                        provider_dir,
+                        provider_doc,
+                        rel,
+                        progress=resolve_download,
+                        arch=arch,
+                    ).resolve()
+                    if path not in sources:
+                        sources.append(path)
+            for rel in [
+                *(user_impl.get("include") or []),
+                *(arch_impl.get("include") or []),
+            ]:
+                inc = spec.resolve_component_path(
+                    root,
+                    provider_dir,
+                    provider_doc,
+                    rel,
+                    progress=resolve_download,
+                    arch=arch,
+                ).resolve()
+                if inc.is_dir() and inc not in includes:
+                    includes.append(inc)
+            default_inc = provider_dir / "include"
+            if default_inc.is_dir():
+                default_inc = default_inc.resolve()
+                if default_inc not in includes:
+                    includes.append(default_inc)
+        for interface_id in provider_doc.get("requires") or []:
+            next_id = providers.get(str(interface_id))
+            if next_id:
+                collect_provider_assets(
+                    next_id, providers, seen, sources, includes
+                )
+
     apps = assembly.user_apps(plan.get("assembly") or {})
     if not apps:
         return finish_error("host-os profile has no user apps")
@@ -831,6 +897,25 @@ def build(
                 app_includes.append(inc)
         if (comp_dir / "include").is_dir():
             app_includes.append((comp_dir / "include").resolve())
+        provider_sources: list[Path] = []
+        provider_includes: list[Path] = []
+        providers = assembly.providers_for(
+            plan.get("assembly") or {}, app_id
+        )
+        seen_providers: set[str] = set()
+        for interface_id in doc.get("requires") or []:
+            provider_id = providers.get(str(interface_id))
+            if provider_id:
+                collect_provider_assets(
+                    provider_id,
+                    providers,
+                    seen_providers,
+                    provider_sources,
+                    provider_includes,
+                )
+        for inc in provider_includes:
+            if inc not in app_includes:
+                app_includes.append(inc)
         for rel in app_sources:
             src = spec.resolve_component_path(
                 root, comp_dir, doc, rel, arch=arch
@@ -848,6 +933,25 @@ def build(
                     app_includes,
                     f"{app_id}:{src.name}",
                     f"user app {app_id} compile failed: {src.name}",
+                )
+            )
+        provider_objs: list[Path] = []
+        for idx, src in enumerate(provider_sources):
+            if not src.is_file():
+                return finish_error(
+                    f"user app {app_id}: provider source not found: {src}"
+                )
+            obj = modules_dir / f"prov-{ident}-{idx:03d}-{src.stem}.o"
+            provider_objs.append(obj)
+            module_jobs.append(
+                make_compile_job(
+                    src,
+                    obj,
+                    [],
+                    module_tools["compile"],
+                    app_includes,
+                    f"{app_id}:provider:{src.name}",
+                    f"user app {app_id} provider compile failed: {src.name}",
                 )
             )
 
@@ -893,6 +997,7 @@ def build(
                 "script": script,
                 "elf_path": elf_path,
                 "app_objs": app_objs,
+                "provider_objs": provider_objs,
                 "entry_obj": entry_obj,
             }
         )
@@ -917,6 +1022,7 @@ def build(
         link_objects = [
             *common_objs,
             *user_lib_objs,
+            *info["provider_objs"],
             *info["app_objs"],
             info["entry_obj"],
         ]

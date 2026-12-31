@@ -1,0 +1,34 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-31
+
+apiVersion: osa/v0
+kind: Component
+id: net-sim
+role: driver
+version: 0.1.0
+status: experimental
+description: "host 模拟以太网设备：提供 net.v1，内置最小 ARP/DHCP/ICMP 网关应答（10.0.2.2 / 10.0.2.15），供 lwIP 与 ping-musl 在 musl-sim 上验证 socket 网络链路。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [host]
+toolchains: [native]
+
+provides: [net.v1]
+requires: []
+
+architectures: [x86_64, arm64]
+
+compatibility:
+  families: [sim]
+  domain: host
+  isa: [x86_64, armv8a]
+
+implementations:
+  default:
+    source: src/net_sim.c
+    include:
+      - ../../common/include
+    description: host 模拟网卡/网关（ARP + DHCP + ICMP echo）

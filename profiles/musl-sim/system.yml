@@ -9,7 +9,7 @@ metadata:
   name: musl-sim
   version: 0.1.0
   channel: edge
-  description: "Host 原生 musl 模拟 OS：在完整复用 kernel-posix/process/posix/vfs/syscall/usercopy/libuser host 后端与 runtime-c 的宿主模拟器（x86_64）上运行真实 musl 1.2.5 与 musl-test 用户程序，验证 musl stdio/string/malloc/mmap/ctype 在 host sim 的完整闭环。"
+  description: "Host 原生 musl 模拟 OS：在完整复用 kernel-posix/process/posix/vfs/syscall/usercopy/libuser host 后端与 runtime-c 的宿主模拟器（x86_64）上运行真实 musl 1.2.5、musl-test 与标准 POSIX socket 的 ping-musl，验证 musl libc/文件系统/malloc/mmap 与 lwIP socket 链路在 host sim 的完整闭环。"
   author: "evilbinary <rootntsd@gmail.com>"
   license: Apache-2.0
 
@@ -28,12 +28,25 @@ verify:
     - "[musl-test] malloc=malloc z=0"
     - "[musl-test] ctype M u 1 1"
     - "[musl-test] done"
+    - "[ping-musl] local 10.0.2.15"
+    - "[ping-musl] 40 bytes from 10.0.2.2: icmp_seq=1"
+    - "[ping-musl] 1 packets transmitted, 1 received, 0% packet loss"
+    - "[ping-musl] done"
 
 assembly:
   domains:
     host:
       kind: host
       entry: boot
+    sh:
+      kind: process
+      entry: sh
+    musl-test:
+      kind: process
+      entry: musl-test
+    ping-musl:
+      kind: process
+      entry: ping-musl
   instances:
     boot: { component: boot-sim@0.1.0, domain: host }
     loader: { component: loader-elf@0.1.0, domain: host }
@@ -67,15 +80,17 @@ assembly:
     fat32: { component: fat32@0.1.0, domain: host }
     ext2: { component: ext2@0.1.0, domain: host }
     block: { component: block-sim@0.1.0, domain: host }
+    net: { component: net-sim@0.1.0, domain: host }
     runtime-core: { component: runtime-core@0.1.0, domain: host }
     iface: { component: iface@0.1.0, domain: host }
     runtime-kernel: { component: runtime-kernel@0.1.0, domain: host }
-  apps:
-    sh: { component: sh@0.1.0, embed: true }
-    musl-test: musl-test@0.1.0
+    sh: { component: sh@0.1.0, domain: sh, config: { embed: true } }
+    musl-test: { component: musl-test@0.1.0, domain: musl-test }
+    ping-musl: { component: ping-musl@0.1.0, domain: ping-musl }
+    lwip: { component: lwip@2.2.1, domain: ping-musl }
 
 policy:
-  network: deny
+  network: allow
   files: []
 
 build:
@@ -84,4 +99,5 @@ build:
   user_libs: [musl]
   boot_script: |
     musl-test
+    ping-musl -c 1 10.0.2.2
     poweroff

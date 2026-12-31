@@ -13,13 +13,13 @@ description: "第三方 lwIP 2.2.1 协议栈（NO_SYS=1 单线程 raw API 移植
 author: "evilbinary <rootntsd@gmail.com>"
 license: BSD-3-Clause
 language: c
-targets: [qemu, metal]
-toolchains: [aarch64-none-elf]
+targets: [host, qemu, metal]
+toolchains: [native, aarch64-none-elf]
 
 provides: [tcpip.v1]
 requires: [net.v1]
 
-architectures: [arm64]
+architectures: [x86_64, arm64]
 
 third_party:
   urls:
@@ -32,9 +32,9 @@ third_party:
   strip: 1
 
 compatibility:
-  families: [baremetal, microkernel]
+  families: [sim, baremetal, microkernel]
   domain: process
-  isa: armv8a
+  isa: [x86_64, armv8a]
 
 implementations:
   default:
