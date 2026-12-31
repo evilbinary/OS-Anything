@@ -108,6 +108,18 @@ int process_mt_add_lifecycle_hook(process_mt_lifecycle_hook_t fn) {
     return OA_PROCESS_MT_EAGAIN;
 }
 
+static int dispatch_lifecycle(process_mt_event_t *ev) {
+    for (int i = 0; i < OA_PROCESS_MT_LIFECYCLE_HOOKS; i++) {
+        if (g_lifecycle_hooks[i]) {
+            int rc = g_lifecycle_hooks[i](ev);
+            if (rc != 0) {
+                return rc;
+            }
+        }
+    }
+    return 0;
+}
+
 static int notify_lifecycle(process_mt_event_type_t type,
                             process_mt_pid_t pid,
                             process_mt_pid_t parent,
@@ -122,15 +134,8 @@ static int notify_lifecycle(process_mt_event_type_t type,
     ev.tid = tid;
     ev.parent_tid = parent_tid;
     ev.code = code;
-    for (int i = 0; i < OA_PROCESS_MT_LIFECYCLE_HOOKS; i++) {
-        if (g_lifecycle_hooks[i]) {
-            int rc = g_lifecycle_hooks[i](&ev);
-            if (rc != 0) {
-                return rc;
-            }
-        }
-    }
-    return 0;
+    ev.nocldwait = 0;
+    return dispatch_lifecycle(&ev);
 }
 
 int process_mt_add_cleanup_hook(process_mt_cleanup_hook_t fn) {
@@ -832,13 +837,20 @@ int process_mt_exit(process_mt_pid_t pid, int code) {
     }
     p->state = OA_PROCESS_MT_STATE_DEAD;
     p->exit_code = code;
-    (void)notify_lifecycle(OA_PROCESS_MT_EVENT_PROCESS_EXIT, pid, parent,
-                           0, 0, code);
+    process_mt_t *parent_proc = parent > 0 ? find_process(parent) : 0;
+    int nocldwait = parent_proc && parent_proc->nocldwait;
+    process_mt_event_t exit_ev;
+    memset(&exit_ev, 0, sizeof(exit_ev));
+    exit_ev.type = OA_PROCESS_MT_EVENT_PROCESS_EXIT;
+    exit_ev.pid = pid;
+    exit_ev.parent = parent;
+    exit_ev.code = code;
+    exit_ev.nocldwait = nocldwait;
+    (void)dispatch_lifecycle(&exit_ev);
     p->exec_restore_pending = 0;
     notify_cleanup(p);
     (void)thread_exit_group(pid, code);
     wake_process_thread_waiters(pid);
-    process_mt_t *parent_proc = parent > 0 ? find_process(parent) : 0;
     if (parent_proc && parent_proc->nocldwait) {
         p->parent = 0;
         return 0;

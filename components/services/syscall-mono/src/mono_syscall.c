@@ -467,8 +467,20 @@ static int syscall_signal_lifecycle(const process_mt_event_t *ev) {
         return signal_mt_process_fork((signal_mt_pid_t)ev->parent,
                                       (signal_mt_pid_t)ev->pid);
     case OA_PROCESS_MT_EVENT_PROCESS_REMOVE:
+        (void)signal_mt_process_remove((signal_mt_pid_t)ev->pid);
+        return 0;
     case OA_PROCESS_MT_EVENT_PROCESS_EXIT:
         (void)signal_mt_process_remove((signal_mt_pid_t)ev->pid);
+        if (ev->parent > 0 && !ev->nocldwait) {
+            process_mt_info_t info;
+            if (process_mt_info((process_mt_pid_t)ev->parent, &info) == 0 &&
+                info.state != 3) {
+                int code = ev->code;
+                (void)signal_mt_process_send_info(
+                    (signal_mt_pid_t)ev->parent, 17, (int)ev->pid,
+                    code < 0 ? 2 : 1, code);
+            }
+        }
         return 0;
     case OA_PROCESS_MT_EVENT_PARENT_STATUS:
         (void)signal_mt_process_send_info((signal_mt_pid_t)ev->parent, 17,

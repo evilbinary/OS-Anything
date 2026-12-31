@@ -1844,7 +1844,8 @@ static long mono_posix_signal_take(long mask, long a1, long a2, long a3,
     long long value = 0;
     process_mt_tid_t tid = process_mt_thread_current();
     if (tid > 0) {
-        (void)signal_mt_thread_take((signal_mt_tid_t)tid, &sig, &sender);
+        (void)signal_mt_thread_take_mask((signal_mt_tid_t)tid,
+                                         (unsigned long)mask, &sig, &sender);
     }
     if (sig <= 0 &&
         (signal_mt_process_take_info((signal_mt_pid_t)pid,
@@ -1886,8 +1887,9 @@ static long mono_posix_signal_take_info(long mask, long out_ptr, long a2,
     long long value = 0;
     process_mt_tid_t tid = process_mt_thread_current();
     if (tid > 0) {
-        (void)signal_mt_thread_take_info((signal_mt_tid_t)tid, &sig, &sender,
-                                                 &code, &value);
+        (void)signal_mt_thread_take_info_mask((signal_mt_tid_t)tid,
+                                              (unsigned long)mask, &sig,
+                                              &sender, &code, &value);
     }
     if (sig <= 0) {
         if (signal_mt_process_take_info((signal_mt_pid_t)pid,

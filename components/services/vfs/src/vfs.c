@@ -59,7 +59,7 @@ static int vfs_streq(const char *a, const char *b) {
 #define OA_VFS_VOLATILE_FILE_MAX (4UL * 1024UL * 1024UL)
 
 #define OA_VFS_SNAPSHOT_MAGIC 0x31534656U
-#define OA_VFS_SNAPSHOT_VERSION 4U
+#define OA_VFS_SNAPSHOT_VERSION 5U
 
 #define OA_VFS_MODE_FILE 0644U
 #define OA_VFS_MODE_DIR 0755U

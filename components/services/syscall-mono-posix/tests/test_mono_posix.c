@@ -567,9 +567,42 @@ int signal_mt_thread_take(signal_mt_tid_t tid, int *sig, int *sender) {
     return 0;
 }
 
+int signal_mt_thread_take_mask(signal_mt_tid_t tid, unsigned long mask,
+                               int *sig, int *sender) {
+    (void)tid;
+    (void)mask;
+    if (sig) {
+        *sig = 0;
+    }
+    if (sender) {
+        *sender = 0;
+    }
+    return 0;
+}
+
 int signal_mt_thread_take_info(signal_mt_tid_t tid, int *sig, int *sender,
                                int *code, long long *value) {
     (void)tid;
+    if (sig) {
+        *sig = 0;
+    }
+    if (sender) {
+        *sender = 0;
+    }
+    if (code) {
+        *code = 0;
+    }
+    if (value) {
+        *value = 0;
+    }
+    return 0;
+}
+
+int signal_mt_thread_take_info_mask(signal_mt_tid_t tid, unsigned long mask,
+                                    int *sig, int *sender, int *code,
+                                    long long *value) {
+    (void)tid;
+    (void)mask;
     if (sig) {
         *sig = 0;
     }

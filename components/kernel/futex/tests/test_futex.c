@@ -79,12 +79,25 @@ unsigned long aspace_translate(void *space, unsigned long va) {
     return 0;
 }
 
+static int g_irq_disabled;
+static int g_irq_save_count;
+
 unsigned long cpu_flags_save(void) {
     return 0;
 }
 
 void cpu_flags_restore(unsigned long flags) {
     (void)flags;
+    g_irq_disabled = 0;
+}
+
+void cpu_irq_disable(void) {
+    g_irq_disabled = 1;
+    g_irq_save_count++;
+}
+
+void cpu_irq_enable(void) {
+    g_irq_disabled = 0;
 }
 
 static void reset_state(void) {

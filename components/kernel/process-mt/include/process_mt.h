@@ -153,6 +153,7 @@ typedef struct {
     process_mt_tid_t tid;
     process_mt_tid_t parent_tid;
     int code;
+    int nocldwait;
 } process_mt_event_t;
 
 typedef int (*process_mt_lifecycle_hook_t)(const process_mt_event_t *ev);

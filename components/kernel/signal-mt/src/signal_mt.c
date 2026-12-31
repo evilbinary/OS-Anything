@@ -271,8 +271,9 @@ int signal_mt_thread_send(signal_mt_tid_t tid, int sig, int sender) {
     return signal_mt_thread_send_info(tid, sig, sender, 0, 0);
 }
 
-int signal_mt_thread_take_info(signal_mt_tid_t tid, int *sig, int *sender,
-                               int *code, long long *value) {
+int signal_mt_thread_take_info_mask(signal_mt_tid_t tid, unsigned long mask,
+                                    int *sig, int *sender, int *code,
+                                    long long *value) {
     if (sig) {
         *sig = 0;
     }
@@ -292,7 +293,7 @@ int signal_mt_thread_take_info(signal_mt_tid_t tid, int *sig, int *sender,
     int max = signal_max();
     for (int i = 0; i < max; i++) {
         unsigned long bit = 1UL << i;
-        if ((t->pending & bit) == 0) {
+        if ((t->pending & bit) == 0 || (mask & bit) == 0) {
             continue;
         }
         t->pending &= ~bit;
@@ -316,8 +317,19 @@ int signal_mt_thread_take_info(signal_mt_tid_t tid, int *sig, int *sender,
     return OA_SIGNAL_MT_OK;
 }
 
+int signal_mt_thread_take_info(signal_mt_tid_t tid, int *sig, int *sender,
+                               int *code, long long *value) {
+    return signal_mt_thread_take_info_mask(tid, ~0UL, sig, sender, code,
+                                           value);
+}
+
 int signal_mt_thread_take(signal_mt_tid_t tid, int *sig, int *sender) {
     return signal_mt_thread_take_info(tid, sig, sender, 0, 0);
+}
+
+int signal_mt_thread_take_mask(signal_mt_tid_t tid, unsigned long mask,
+                               int *sig, int *sender) {
+    return signal_mt_thread_take_info_mask(tid, mask, sig, sender, 0, 0);
 }
 
 int signal_mt_thread_clear(signal_mt_tid_t tid) {

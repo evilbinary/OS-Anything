@@ -32,11 +32,14 @@ unsigned int cpu_id(void) {
 }
 
 unsigned long cpu_flags_save(void) {
-    return 0;
+    unsigned int value;
+    __asm__ volatile("rsr %0, intenable" : "=r"(value));
+    return (unsigned long)value;
 }
 
 void cpu_flags_restore(unsigned long flags) {
-    (void)flags;
+    __asm__ volatile("wsr %0, intenable" :: "r"((unsigned int)flags));
+    __asm__ volatile("rsync" ::: "memory");
 }
 
 void cpu_wfi(void) {

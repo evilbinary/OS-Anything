@@ -15,14 +15,22 @@
 
 __attribute__((weak)) unsigned long cpu_flags_save(void);
 __attribute__((weak)) void cpu_flags_restore(unsigned long flags);
+__attribute__((weak)) void cpu_irq_disable(void);
+__attribute__((weak)) void cpu_irq_enable(void);
 
 static unsigned long futex_irq_save(void) {
-    return cpu_flags_save ? cpu_flags_save() : 0;
+    unsigned long flags = cpu_flags_save ? cpu_flags_save() : 0;
+    if (cpu_irq_disable) {
+        cpu_irq_disable();
+    }
+    return flags;
 }
 
 static void futex_irq_restore(unsigned long flags) {
     if (cpu_flags_restore) {
         cpu_flags_restore(flags);
+    } else if (cpu_irq_enable) {
+        cpu_irq_enable();
     }
 }
 
@@ -247,6 +255,7 @@ int futex_wake_expired(unsigned long long now_ticks) {
 
 int futex_remove_tid(int tid) {
     int removed = 0;
+    unsigned long flags = futex_irq_save();
     for (int i = 0; i < OA_FUTEX_WAITERS; i++) {
         if (g_waiters[i].used && g_waiters[i].tid == tid) {
             g_waiters[i].used = 0;
@@ -254,11 +263,13 @@ int futex_remove_tid(int tid) {
             removed++;
         }
     }
+    futex_irq_restore(flags);
     return removed;
 }
 
 int futex_interrupt_pid(int pid) {
     int interrupted = 0;
+    unsigned long flags = futex_irq_save();
     for (int i = 0; i < OA_FUTEX_WAITERS; i++) {
         if (!g_waiters[i].used || g_waiters[i].pid != pid) {
             continue;
@@ -271,6 +282,7 @@ int futex_interrupt_pid(int pid) {
             interrupted++;
         }
     }
+    futex_irq_restore(flags);
     return interrupted;
 }
 

@@ -46,8 +46,13 @@ int signal_mt_thread_send(signal_mt_tid_t tid, int sig, int sender);
 int signal_mt_thread_send_info(signal_mt_tid_t tid, int sig, int sender,
                                int code, long long value);
 int signal_mt_thread_take(signal_mt_tid_t tid, int *sig, int *sender);
+int signal_mt_thread_take_mask(signal_mt_tid_t tid, unsigned long mask,
+                               int *sig, int *sender);
 int signal_mt_thread_take_info(signal_mt_tid_t tid, int *sig, int *sender,
                                int *code, long long *value);
+int signal_mt_thread_take_info_mask(signal_mt_tid_t tid, unsigned long mask,
+                                    int *sig, int *sender, int *code,
+                                    long long *value);
 int signal_mt_thread_clear(signal_mt_tid_t tid);
 int signal_mt_thread_copy(signal_mt_tid_t from_tid, signal_mt_tid_t to_tid);
 int signal_mt_thread_deliverable(signal_mt_tid_t tid);

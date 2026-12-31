@@ -19,28 +19,30 @@ void sched_thread_reset(void) {
     }
 }
 
+static int find_index(const int *tids, int count, int tid) {
+    for (int i = 0; i < count; i++) {
+        if (tids[i] == tid) {
+            return i;
+        }
+    }
+    return -1;
+}
+
 int sched_thread_pick(int cpu, int current, const int *tids, int count) {
     if (cpu < 0 || cpu >= OA_SCHED_THREAD_CPUS || !tids || count <= 0) {
         return -1;
     }
-    if (count == 1) {
-        g_cursor[cpu] = tids[0];
-        return tids[0];
-    }
-    int ref = current > 0 ? current : g_cursor[cpu];
-    int best = -1;
-    int best_delta = 0x7fffffff;
-    for (int i = 0; i < count; i++) {
-        int tid = tids[i];
-        int delta = tid - ref;
-        if (delta <= 0) {
-            delta += 0x100000;
-        }
-        if (delta < best_delta) {
-            best_delta = delta;
-            best = tid;
+    int start = 0;
+    int index = current > 0 ? find_index(tids, count, current) : -1;
+    if (index >= 0) {
+        start = (index + 1) % count;
+    } else {
+        int last_index = find_index(tids, count, g_cursor[cpu]);
+        if (last_index >= 0) {
+            start = (last_index + 1) % count;
         }
     }
-    g_cursor[cpu] = best;
-    return best;
+    int next = tids[start];
+    g_cursor[cpu] = next;
+    return next;
 }
